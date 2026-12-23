@@ -395,6 +395,7 @@ static void capturarDicasD01D04(SDL_Window *win, const char *dir) {
         central_atualizar(1.0f / 60.0f, gAg);
 
         home_atualizar(1.0f / 60.0f, gAg);
+        if (f > 40 && f < 150) continue;   /* so o tempo anda: o desenho em software e lento */
         home_desenhar(gAg);
         if (spainel_visivel()) spainel_desenhar(gAg);
         if (ctx_aberto()) ctx_desenhar(gAg);
@@ -424,6 +425,7 @@ static void capturarDicasD01D04(SDL_Window *win, const char *dir) {
         for (int f = 0; f < 200; f++) {
           quadroIni();
           dicascontrole_atualizar(1.0f / 60.0f, gAg);
+          if (f > 12 && f < 160) continue;
           home_desenhar(gAg);
           dicascontrole_desenhar(gAg);
           assert(gfx_modal_blur_passadas <= 2);
@@ -520,7 +522,7 @@ int main(void) {
   if (cat_n() == 0) popularCatalogo();
   aquecerHome(win, 30);
 
-  capturarGuiaV01V04(win, outDir);
+  if (!getenv("F09_C6_SO_DICAS")) capturarGuiaV01V04(win, outDir);   /* rodada curta so das dicas */
   capturarDicasD01D04(win, outDir);
 
   printf("f09_c6_render: tudo ok\n");

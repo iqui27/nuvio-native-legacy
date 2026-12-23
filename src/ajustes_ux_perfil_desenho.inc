@@ -149,13 +149,10 @@ static void pfRelogio(void) {
 #ifdef AJUSTES_TESTE
   if (pfHoraTeste[0]) snprintf(hora, sizeof hora, "%s", pfHoraTeste);
 #endif
-  TxtLinha t = pfTexto(PERFIS_TXT(BODY_L), hora, 180);
-  float w = fmaxf(57, t.w);
-  GfxRect r = { 1752 - w, 31, 108 + w, 58 };
-  perfis_ui_cor(r, 29, ajVid() ? NV_C_GLASS_ISLAND : NV_C_GLASS_SOLID, 1);
-  perfis_ui_texto(t, (GfxRect){ r.x + 24, 31, w, 58 }, 1);
-  perfis_ui_cor((GfxRect){ 1791, 50, 1, 20 }, 0, NV_C_GLASS_DIVIDER, 1);
-  pfAvatar(pfPerfil(perfis_ativo()), (GfxRect){ 1806, 41, 38, 38 }, 1);
+  float w = rel_largura(hora);
+  GfxRect r = { NV_TELA_W - REL_MARGEM_D - w, REL_TOPO, w, REL_H };
+  perfis_ui_cor(r, REL_H / 2, ajVid() ? NV_C_GLASS_ISLAND : NV_C_GLASS_SOLID, 1);
+  rel_desenhar(r.x + r.w - REL_PAD, REL_YC, hora, 1);
 }
 
 static void pfFundo(float w, float h) {

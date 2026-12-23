@@ -247,6 +247,22 @@ static void addonDeMentira(void) {
   AddonRemoto a = { "AIOStreams", "http://127.0.0.1:8799/manifest.json", 1 };
   addons_definir_lista(&a, 1);
 }
+// O7-04: a fonte respondeu em 0,4 s e o primeiro quadro nunca chegou.
+static void naoAbriu(void) {
+  static VideoSimulacao v;
+  VideoStats s;
+  titulo(0, 0);
+  fontes(); rede(38000);
+  memset(&v, 0, sizeof v);
+  v.aceita = 1; v.iniciando = 1;
+  simulado = &v; video_simular(&v);
+  video_stats_vazio(&s); s.primeiroByteMs = 400;
+  video_simular_estatisticas(&s);
+  segurar = 0;
+  espera(1500);
+  senseui_abrir_frase("Por que o vídeo não abre?");
+  espera(2500); foto("V0kx8c");
+}
 static void subirPausa(void) {
   for (int i = 0; i < 40 && !pausao_visivel(); i++) espera(500);
   espera(1200);
@@ -334,6 +350,12 @@ static void voltaCompleta(void) {
   avisos_teste_envio(3, AVISOS_ENVIO_OFFLINE, 0, "", 0, 0);
   espera(900);
   foto("relatorio-falhou");
+  avisos_teste_envio(1, 0, 0, "", 0, 0);   /* a rede voltou: o app reenvia sozinho e a tela acompanha */
+  espera(1400);
+  avisos_teste_envio(2, 0, 200, "7K2Q4M", 180000, 900);
+  espera(700);
+  foto("relatorio-reenviado");
+  assert(!strcmp(senseui_shot_rotulo_focado(), "Pronto"));
   tecla(SDLK_ESCAPE);
   espera(700);
   tecla(SDLK_ESCAPE);
@@ -352,7 +374,7 @@ int main(int argc, char **argv) {
   dados_iniciar(dados);
   snprintf(aj, sizeof aj, "idioma %s\nidiomaAutoLocal 0\nhomeLayoutLocal 2\nescalaTextoLocal 2\nescalaTextoVersaoLocal 1\n"
            "seekrLocal 0\nseekrFitaLocal 0\npausaElencoLocal 0\nnotaEpisodio 3\nchaptersKindsLocal 7\n%s%s",
-           idioma ? idioma : sev ? "1" : "0", getenv("ACENTO") ? "focoAcentoLocal 0\n" : "", getenv("REDUZIDO") ? "animacoes 1\n" : "");
+           idioma ? idioma : sev ? "1" : "0", getenv("ACENTO") ? "focoAcentoLocal 0\n" : "", getenv("REDUZIDO") ? "performanceAutoVersaoLocal 1\nanimacoes 1\n" : "");
   assert(dados_gravar("ajustes.txt", aj));
   assert(dados_gravar("ajustes-p1.txt", "marcarCenaLocal 0\noQuePerdiLocal 0\npausaElencoLocal 0\nnotaEpisodio 3\nchaptersKindsLocal 7\n"));
   assert(dados_gravar("perfis.txt", sev ? "1\t0\t1\t0\t#44308C\tAna\t\t\t0\n" : "1\t0\t1\t0\t#44308C\tMarina\t\t\t0\n"));
@@ -384,12 +406,19 @@ int main(int argc, char **argv) {
   if (!sev) senseui_shot_inicial("M");
   if (!strcmp(cena, "conta") || !strcmp(cena, "canais")) contaAoVivo();
   espera(300);
+  if (!strcmp(cena, "semvideo")) {   /* O7-06 na home, pelo pedido por frase */
+    senseui_abrir_frase("Como está a reprodução nesta TV?");
+    espera(2500); foto("wQKcx");
+    return 0;
+  }
+  if (!strcmp(cena, "naoabriu")) { naoAbriu(); return 0; }
   titulo(sev, !strcmp(cena, "liso") ? 0 : 3);
   fontes();
   if (strcmp(cena, "liso")) { rede(8000); paradas(3); } else rede(60000);
   subirPausa();
   addonDeMentira();   /* depois do arranque: a sessao de mentira esquece a lista */
   printf("AJUSTES acento=%d reduzido=%d vidro=%d\n", ajustes_foco_acento(), ajustes_animacoes_reduzidas(), ajustes_vidro());
+  assert(ajustes_animacoes_reduzidas() == (getenv("REDUZIDO") != NULL));
   if (sev) { espera(1500); foto("TOWCD"); return 0; }
   if (!strcmp(cena, "conta")) { voltaCompleta(); return 0; }
   if (!strcmp(cena, "pergunta")) historicoTocando();
@@ -420,6 +449,24 @@ int main(int argc, char **argv) {
     tecla(SDLK_ESCAPE); espera(900); foto("volta-pergunta");
     tecla(SDLK_ESCAPE); espera(900); foto("volta-pausa");
     assert(!senseui_aberto() && pausao_visivel() && pausao_foco_zona() == 1);
+  }
+  if (!strcmp(cena, "pensando")) {
+    /* Cancelar um pedido feito da pausa devolve o resumo; recolhido com Voltar e
+       reaberto na linha do Sense, o pedido segue com a frase na pilula */
+    tecla(SDLK_UP); tecla(SDLK_RETURN);
+    senseacao_shot_definir_estado(SENSE_EST_PENSANDO, NULL);
+    espera(600); foto("pensando");
+    tecla(SDLK_RETURN); espera(700); foto("cancelado");
+    assert(senseui_aberto() && !strcmp(senseui_shot_foco_id(), "sp-voltar"));
+    tecla(SDLK_UP); tecla(SDLK_RETURN);
+    senseacao_shot_definir_estado(SENSE_EST_PENSANDO, NULL);
+    espera(300); tecla(SDLK_ESCAPE); espera(900);
+    assert(!senseui_aberto() && pausao_visivel());
+    abrirSense(); espera(900); foto("reaberto");
+    assert(senseui_pediu_resposta());
+    senseacao_shot_definir_estado(SENSE_EST_LIVRE, NULL); quadro(0.016f);
+    tecla(SDLK_ESCAPE); espera(700);
+    assert(!strcmp(senseui_shot_foco_id(), "sp-voltar"));
   }
   if (!strcmp(cena, "diagnostico") || !strcmp(cena, "canais")) {
     int canais = !strcmp(cena, "canais");

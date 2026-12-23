@@ -63,32 +63,59 @@ static void movimento(void) {
   int anim = valor[AJ_ANIM], atmos = valor[AJ_ATMOS];
   valor[AJ_ANIM] = 0;
   for (int hz = 30; hz <= 120; hz *= 2) {
-    float dt = 1.0f / hz, antes;
-    // Entrar numa seção: 1 - 2^(-10t) em $motion-settings-depth-ms, igual em qualquer taxa.
+    float dt = 1.0f / hz, antes, t;
+    int juntos = 0, vazio = 0;
+    // Entrar numa seção: um movimento só, em mola, igual em qualquer taxa.
     triIniciar(); triIrSecoes(); pgAtualizar(0);
     assert(pgDest == 0 && pgP == 0);
     triEntrar(AJS_APARENCIA); pgAtualizar(0);
     assert(pgDest == 1 && pgP == 0);   // sem salto no quadro da tecla
     for (int i = 0; i < hz/10; ++i) pgAtualizar(dt);
-    antes = pgP;
-    assert(fabsf(antes - (1.0f - exp2f(-10.0f * (hz/10) * dt / TRI_SETTINGS_DEPTH_SEC))) < .0001f);
+    antes = pgP; t = PG_W * (hz/10) * dt;
+    assert(fabsf(antes - (1.0f - (1.0f + t) * expf(-t))) < .001f);
     pgAtualizar(0);
     assert(pgP == antes);
-    // Voltar no meio parte de onde está: a lista sai (120 ms) e só então o menu abre.
+    // Voltar no meio parte de onde está, com a velocidade que tinha: nada salta.
     triIrSecoes(); pgAtualizar(0);
     assert(pgP == antes);
-    for (int i = 0; i < hz/10; ++i) pgAtualizar(dt);
-    assert(fabsf(pgP - antes) < .00001f && pgListaA < 0.2f);
-    for (int i = 0; i < hz/5; ++i) pgAtualizar(dt);
-    assert(pgP > 0 && pgP < antes);
-    for (int i = 0; i < hz; ++i) pgAtualizar(dt);
-    assert(pgP == 0 && pgListaA == 0);
-    // Seção nova: a lista só aparece com o trilho quase recolhido; depois a troca cruza.
-    triEntrar(AJS_APARENCIA); pgAtualizar(dt); assert(pgListaA == 0);
-    for (int i = 0; i < hz; ++i) pgAtualizar(dt);
+    for (int i = 0; i < 2 * hz; ++i) {
+      float p = pgP;
+      pgAtualizar(dt);
+      assert(fabsf(pgP - p) < 9.0f * dt && pgP >= 0 && pgP <= 1);
+      if (pgP > 0 && pgP < 1 && pgListaA > 0 && pgListaA < 1) juntos++;
+    }
+    assert(pgP == 0 && pgListaA == 0 && juntos > 0);
+    // Seção nova: a lista aparece ENQUANTO o trilho recolhe, e nunca há um quadro vazio.
+    juntos = 0;
+    triEntrar(AJS_APARENCIA);
+    for (int i = 0; i < 2 * hz; ++i) {
+      pgAtualizar(dt);
+      if (pgP > 0 && pgP < 1 && pgListaA > 0) juntos++;
+      if (fmaxf(pgListaA, 1 - pgSuave((pgP - 0.2f) / 0.5f)) < 0.35f) vazio++;
+    }
+    assert(juntos > 1 && !vazio);
     assert(pgP == 1 && pgListaA == 1 && pgTroca == 1);
     focar(block(AJS_APARENCIA, "Cores e vidro")); triSubEntrar(focoItem); pgSujo = 1; pgAtualizar(dt);
     assert(pgTroca > 0 && pgTroca < 0.5f && pgP == 1);   // só o conteúdo muda
+    // A tecla que troca de página monta a lista nova antes do quadro: a que sai
+    // continua a ser a de antes.
+    assert(pgAnt.sub < 0 && pgAnt.n > 0 && pgV.sub >= 0);
+    for (int i = 0; i < 2 * hz; ++i) pgAtualizar(dt);
+    // A lista é uma coluna que rola: o foco nunca sai da janela, nem com a tecla presa.
+    { float rol = pgRol;
+      int andou = 0;
+      for (int k = 0; k < pgV.n + 4; ++k) {
+        key(SDLK_DOWN);
+        for (int i = 0; i < 3; ++i) {
+          pgAtualizar(dt);
+          assert(pgY[pgV.foco] - pgRol > 56.0f && pgY[pgV.foco] + 64.0f - pgRol < 880.0f);
+          if (pgRol != rol) andou++;
+          rol = pgRol;
+        }
+      }
+      for (int i = 0; i < 3 * hz; ++i) pgAtualizar(dt);
+      assert(pgRol == pgRolAlvo());
+      if (pgV.n > 14) assert(andou > 6); }
     // Movimento reduzido: o trilho chega no mesmo quadro.
     valor[AJ_ANIM] = 1; triIrSecoes(); pgAtualizar(dt); assert(pgP == 0);
     triEntrar(AJS_APARENCIA); pgAtualizar(dt); assert(pgP == 1);

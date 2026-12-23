@@ -8,6 +8,7 @@
 #include "travaui.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "focovivo.h"
 #include "idioma.h"
 #include "layout.h"
 #include "ponteiro.h"
@@ -35,6 +36,10 @@
 #define DM_ICONE_MAIS  (26.0f / 64.0f)  // o glifo 26 do circular de 64 (KvIBz)
 #define DM_SOMBRA_DY   24.0f   // $flow00-shadow da ilha (YZKiZ)
 #define DM_SOMBRA_BLUR 60.0f
+#define DM_SOLTA        0.08f   // fechando: daqui para baixo o circular ja e o da pagina
+#define DM_CASCATA_MS   160.0f  // da primeira a ultima linha, no fim da abertura
+#define DM_CONTEUDO_EM  0.6f    // o conteudo comeca com a superficie neste ponto
+#define DM_MOLA_SAI    45.0f    // e sai mais rapido do que entra
 // Rotulo das linhas: $txt-body-l (22/500); a cor vem do foco.
 #define DM_TXT txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT)
 
@@ -46,18 +51,19 @@ static int aberto, n, foco, rol, okArmado, okLinha;
 // o filtro de teclado/ponteiro poderia descartar. -1 = nenhuma.
 static int nativaPend = -1;
 static int linhas[DMAIS_N];
-static float vis, visV, content, contentV, focoAnim[DMAIS_N];
+static float vis, visV, content, contentV;
+static float rolY, rolYV;   // `rol` como a tela o ve: a lista corre, nao troca de pagina
 static GfxRect origem;
 static int temOrigem;
-// Cinema B (CB-22): estilo, tempo desde que as linhas comecaram a entrar
-// (cascata) e a linha do foco que desliza (em linhas, a partir de `rol`).
+// Cinema B (CB-22): estilo e tempo desde que as linhas comecaram a entrar
+// (cascata).
 #define DM_CB_W     520.0f
 #define DM_CB_TOPO   67.0f   // a caixa sobe ate aqui (abaixo do cabecalho)
 #define DM_CB_ICONE  28.0f
 #define DM_CB_ROTULO 66.0f   // rotulo a 66 da borda da linha
 #define DM_CB_SETA   24.0f
 static int estiloCb;
-static float cbT, cbFocoY = -1.0f;
+static float cbT;
 void detmais_estilo_cb(int on) { estiloCb = on; }
 static Uint32 tickAnt;
 #ifdef NV_SHOT_HOOKS
@@ -69,6 +75,8 @@ void detmais_shot_mola(float p) { shotMola = p; }
 void detmais_abrir(const int disp[DMAIS_N]) {
   int i;
   n = 0;
+  // Reaberta no meio do fechamento, a ilha continua da pose em que esta.
+  if (vis < 0.01f) { cbT = 0.0f; rolY = rolYV = 0.0f; }
   // Os servidores moram no fim da lista de acoes (a ordem do miolo e a da
   // prancha), mas aparecem junto de Fontes.
   if (disp && disp[DMAIS_FONTES]) linhas[n++] = DMAIS_FONTES;
@@ -76,17 +84,18 @@ void detmais_abrir(const int disp[DMAIS_N]) {
   for (i = DMAIS_FONTES + 1; i < DMAIS_PLEX; i++) if (disp && disp[i]) linhas[n++] = i;
   if (!n) return;
   aberto = 1; foco = 0; rol = 0; okArmado = 0; nativaPend = -1;
-  cbT = 0.0f; cbFocoY = -1.0f;
-  for (i = 0; i < DMAIS_N; i++) focoAnim[i] = 0.0f;
 }
 void detmais_fechar(void) { aberto = 0; okArmado = 0; }
 void detmais_soltar_ok(void) { okArmado = 0; }
 void detmais_zerar(void) {
-  detmais_fechar(); rol = 0; vis = visV = content = contentV = 0.0f;
+  detmais_fechar(); rol = 0; rolY = rolYV = 0.0f; vis = visV = content = contentV = 0.0f;
   temOrigem = 0; tickAnt = 0;
 }
 int detmais_aberto(void) { return aberto; }
 float detmais_visivel(void) { return vis; }
+// A ilha esta no lugar do "…". No fim da volta ela ja e o circular: o botao
+// acende por baixo enquanto ela se desfaz, em vez de esperar a cauda da mola.
+int detmais_cobre(void) { return vis >= (aberto ? .003f : DM_SOLTA); }
 int detmais_n(void) { return n; }
 int detmais_acao(int l) { return l >= 0 && l < n ? linhas[l] : -1; }
 int detmais_foco(void) { return foco; }
@@ -267,51 +276,76 @@ static int grupoCb(int acao) {
     default: return 0;
   }
 }
-// As linhas do Cinema B: foco $accent-title com $accent-ink que desliza;
+// As linhas do Cinema B: foco $accent-title com $accent-ink, aceso no lugar;
 // icone 28 em $glass-fg-62, rotulo 28/600; "›" nas que abrem opcoes; as
-// linhas entram em cascata ($motion-stagger-ms) depois de a caixa assentar.
-static void linhasCb(GfxRect fim, float pc) {
-  int i, visLinhas = linhasVisiveis();
+// linhas entram em cascata ($motion-stagger-ms) quando a caixa ja tem lugar.
+// f = quanto a linha esta acesa; cada linha acende e apaga no lugar.
+static const char linhasFoco;
+static float linhaFoco(int i, int animado) {
+  return animado ? foco_vivo(&linhasFoco, linhas[i], i == foco) : (float)(i == foco);
+}
+// As linhas em cena enquanto a lista corre: a que sai e a que entra juntas.
+static void faixaVisivel(int animado, int *ini, int *ult) {
+  float y;
+  focoVisivel();
+  y = animado ? rolY : (float)rol;
+  *ini = (int)y;
+  *ult = (int)ceilf(y - 0.001f) + linhasVisiveis() - 1;
+  if (*ini < 0) *ini = 0;
+  if (*ult > n - 1) *ult = n - 1;
+}
+// A linha que passa da borda da janela some no respiro da caixa.
+static float dobraRolagem(float k) {
+  float fora = fmaxf(-k, k - (float)(linhasVisiveis() - 1));
+  return 1.0f - anim_clamp(fora * 1.6f, 0.0f, 1.0f);
+}
+// A tinta multiplica uma linha BRANCA: nenhuma textura nova por quadro de foco.
+#define TOM(a, b, f, r, g, bl) do { \
+  (r) = anim_mistura(GFX_TOK_R(a), GFX_TOK_R(b), (f)); \
+  (g) = anim_mistura(GFX_TOK_G(a), GFX_TOK_G(b), (f)); \
+  (bl) = anim_mistura(GFX_TOK_B(a), GFX_TOK_B(b), (f)); } while (0)
+static void linhasCb(GfxRect fim, GfxRect r, float pc, int animado) {
+  int i, ini, ult;
+  float ar, ag, ab;
   TxtEstilo est = TXT_CB_28B, estV = TXT_CB_22B;   // CB-22: rotulo 28/600, valor 22/600
   float lx = fim.x + DM_PAD, lw = fim.w - DM_PAD * 2.0f;
-  focoVisivel();
-  gfx_recorte(fim.x, fim.y, fim.w, fim.h);
-  if (aberto) {
-    float ar, ag, ab;
-    GfxRect h = { lx, fim.y + DM_PAD + cbFocoY * (DM_LINHA + DM_GAP), lw, DM_LINHA };
-    ajustes_acento(&ar, &ag, &ab);
-    gfx_cor(h, 0.5f, ar, ag, ab, pc);
-  }
-  for (i = rol; i < n && i < rol + visLinhas; i++) {
-    int acao = linhas[i], k = i - rol;
-    GfxRect l = { lx, fim.y + DM_PAD + (float)k * (DM_LINHA + DM_GAP), lw, DM_LINHA };
-    float ra = pc * (ajustes_animacoes_reduzidas() ? 1.0f
-                     : anim_atraso(cbT, k, (float)NV_MOTION_STAGGER_MS, 300.0f));
-    int f = aberto && i == foco;
-    unsigned corI = f ? NV_C_ACCENT_INK : NV_C_GLASS_FG_62, corT = f ? NV_C_ACCENT_INK : NV_C_GLASS_FG;
+  ajustes_acento(&ar, &ag, &ab);
+  faixaVisivel(animado, &ini, &ult);
+  gfx_recorte(r.x, r.y, r.w, r.h);
+  for (i = ini; i <= ult; i++) {
+    int acao = linhas[i];
+    float k = (float)i - (animado ? rolY : (float)rol);
+    GfxRect l = { lx, fim.y + DM_PAD + k * (DM_LINHA + DM_GAP), lw, DM_LINHA };
+    float ra = pc * dobraRolagem(k) * (ajustes_animacoes_reduzidas() ? 1.0f
+                     : anim_atraso(cbT, 1, fmaxf(0, k) * fminf(DM_CASCATA_MS / (float)linhasVisiveis(), (float)NV_MOTION_STAGGER_MS), 180.0f));
+    float f = linhaFoco(i, animado);
+    float cr, cg, cb, ci;
+    TOM(NV_C_GLASS_FG, NV_C_ACCENT_INK, f, cr, cg, cb);
+    ci = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_62), GFX_TOK_A(NV_C_ACCENT_INK), f);
     float direita = l.x + l.w - 20.0f;
     TxtLinha t;
-    if (k > 0 && grupoCb(acao) != grupoCb(linhas[i - 1]))
+    if (i > ini && grupoCb(acao) != grupoCb(linhas[i - 1]))
       gfx_cor((GfxRect){ l.x + 20.0f, l.y - 3.0f, l.w - 40.0f, 2.0f }, 0,
               GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * ra);
     if (ra <= 0.002f) continue;
+    if (f > 0.004f) gfx_cor(l, 0.5f, ar, ag, ab, f * ra);
     gfx_icone((GfxRect){ l.x + 20.0f, l.y + (l.h - DM_CB_ICONE) * 0.5f, DM_CB_ICONE, DM_CB_ICONE },
-              detmais_icone(acao), GFX_TOK_RGB(corI), GFX_TOK_A(corI) * ra);
+              detmais_icone(acao), cr, cg, cb, ci * ra);
     if (acao == DMAIS_FONTES || acao == DMAIS_ESTILO || detmais_servidor(acao) >= 0) {
       gfx_icone((GfxRect){ direita - DM_CB_SETA, l.y + (l.h - DM_CB_SETA) * 0.5f, DM_CB_SETA, DM_CB_SETA },
-                "aj_chevron-right", GFX_TOK_RGB(corI), GFX_TOK_A(corI) * ra);
+                "aj_chevron-right", cr, cg, cb, ci * ra);
       direita -= DM_CB_SETA + 18.0f;
     }
     if (acao == DMAIS_ESTILO) {
-      TxtLinha v = txt_linha(estV, i18n(ajustes_pagina_estilo_nome()), GFX_TOK_BYTES(f ? NV_C_ACCENT_INK : NV_C_GLASS_FG_62), 255);
+      TxtLinha v = txt_linha(estV, i18n(ajustes_pagina_estilo_nome()), 255, 255, 255, 255);
       direita -= (float)v.w;
-      txt_desenhar_alpha(v, direita, l.y + (l.h - v.h) * 0.5f, ra * (f ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_62)));
+      txt_desenhar_tom(v, direita, l.y + (l.h - v.h) * 0.5f, cr, cg, cb, ci * ra);
       direita -= 18.0f;
     }
     // CB-22 (20/12): no Cinema B a reassistida aparece como "Rever do começo".
-    t = txt_linha_corta(est, i18n(acao == DMAIS_REWATCH ? "Rever do começo" : detmais_rotulo(acao)), GFX_TOK_BYTES(corT), 255,
+    t = txt_linha_corta(est, i18n(acao == DMAIS_REWATCH ? "Rever do começo" : detmais_rotulo(acao)), 255, 255, 255, 255,
                         direita - (l.x + DM_CB_ROTULO));
-    txt_desenhar_alpha(t, l.x + DM_CB_ROTULO, l.y + (l.h - t.h) * 0.5f, ra);
+    txt_desenhar_tom(t, l.x + DM_CB_ROTULO, l.y + (l.h - t.h) * 0.5f, cr, cg, cb, ra);
     if (detmais_pronto()) ponteiro_alvo(l.x, l.y, l.w, l.h, ptrFocar, NULL, i, 0);
   }
   gfx_sem_recorte();
@@ -348,28 +382,22 @@ void detmais_desenhar(GfxRect anc, float a) {
 // AS MOLAS (k22 a superficie, k26 o conteudo, que so entra com ela assentada)
 // e o foco das linhas. detmais_desenhar chama a cada quadro; o teste, direto.
 void detmais_avancar(float dt) {
-  int i;
-  // Fade content only once the spring has settled; reverse that order on Back.
-  content = det_mola(&contentV, content, aberto && vis > .96f ? 1 : 0, dt, DMAIS_MOLA_CONTEUDO);
-  vis = det_mola(&visV, vis, aberto || content > .01f ? 1 : 0, dt, DMAIS_MOLA_SUPERFICIE);
+  // Um movimento so: as linhas entram nos ultimos 40% da abertura; no Voltar a
+  // superficie recolhe na hora e elas somem na frente dela.
+  content = det_mola(&contentV, content, aberto && vis > DM_CONTEUDO_EM ? 1 : 0, dt,
+                     aberto ? DMAIS_MOLA_CONTEUDO : DM_MOLA_SAI);
+  vis = det_mola(&visV, vis, aberto ? 1 : 0, dt, DMAIS_MOLA_SUPERFICIE);
 #ifdef NV_SHOT_HOOKS
-  // O conteudo so entra com a superficie assentada (> .96): parada antes, nada.
+  // Parada na pose do meio (F77sU), a captura mostra a superficie sem linhas.
   if (shotMola >= 0.0f) { vis = shotMola; visV = 0; if (vis <= .96f) content = contentV = 0; }
 #endif
-  // Cinema B: a cascata conta do momento em que o conteudo comeca a entrar;
-  // o foco desliza de uma linha a outra ($motion-focus-k).
-  if (aberto && vis > .96f) cbT += dt;
-  { float alvo = (float)(foco - rol);
-    if (cbFocoY < 0.0f || ajustes_animacoes_reduzidas()) cbFocoY = alvo;
-    else cbFocoY = anim_mola(cbFocoY, alvo, dt, (float)NV_MOTION_FOCUS_K); }
-  for (i = 0; i < DMAIS_N; i++) {
-    float alvo = aberto && i == foco ? 1.0f : 0.0f;
-    focoAnim[i] = ajustes_animacoes_reduzidas() ? alvo
-                  : focoAnim[i] + (alvo - focoAnim[i]) * anim_clamp(dt * 18.0f, 0.0f, 1.0f);
-  }
+  // Cinema B: a cascata conta do momento em que o conteudo comeca a entrar.
+  if (aberto && vis > DM_CONTEUDO_EM) cbT += dt;
+  if (ajustes_animacoes_reduzidas()) { rolY = (float)rol; rolYV = 0.0f; }
+  else rolY = anim_mola2(&rolYV, rolY, (float)rol, dt, NV_MOLA2_SCROLL);
 }
-// PRONTA = as linhas ja estao na tela: o conteudo (k26) so comeca com a
-// superficie assentada, e a linha so vale com ele pelo menos a meio caminho.
+// PRONTA = as linhas ja estao na tela: a superficie assentou e o conteudo esta
+// pelo menos a meio caminho.
 // Antes disso Cima/Baixo/OK nao andam (o foco observado tambem e vazio).
 int detmais_pronto(void) { return aberto && vis > .96f && content >= .5f; }
 void detmais_escolha_nativa(int linha) {
@@ -434,6 +462,7 @@ static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado) {
     // nasce, sem linhas prontas) nao cai no "fora" e nao fecha a ilha.
     ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, NULL, 0, 0);
   }
+  if (focoAnimado && !aberto) a *= anim_clamp(p / DM_SOLTA, 0, 1);
   superficie(r, raio, a);
   // The original circular chip and its ellipsis dissolve into the same surface.
   float pill = 1 - anim_clamp(p * 5, 0, 1);
@@ -444,23 +473,26 @@ static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado) {
               "aj_ellipsis", GFX_TOK_RGB(NV_C_GLASS_FG), pill * a);
   }
   if (pc <= 0.002f) return;
-  if (estiloCb) { linhasCb(fim, pc); return; }
+  if (estiloCb) { linhasCb(fim, r, pc, focoAnimado); return; }
   gfx_recorte(r.x, r.y, r.w, r.h);
-  { int visLinhas = linhasVisiveis();
-  focoVisivel();
-  for (i = rol; i < n && i < rol + visLinhas; i++) {
-    GfxRect l = { fim.x + DM_PAD, fim.y + DM_PAD + (float)(i - rol) * (DM_LINHA + DM_GAP),
+  { int ini, ult;
+  faixaVisivel(focoAnimado, &ini, &ult);
+  for (i = ini; i <= ult; i++) {
+    float k = (float)i - (focoAnimado ? rolY : (float)rol), pl = pc * dobraRolagem(k);
+    GfxRect l = { fim.x + DM_PAD, fim.y + DM_PAD + k * (DM_LINHA + DM_GAP),
                   fim.w - DM_PAD * 2.0f, DM_LINHA };
-    float f = aberto && focoAnimado ? focoAnim[i] : (i == foco ? 1.0f : 0.0f);
-    unsigned cor = f >= 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_66;
+    float f = linhaFoco(i, focoAnimado);
+    // FG e FG_66 sao a mesma tinta: so a opacidade anda.
+    unsigned cor = NV_C_GLASS_FG;
+    float ta = pl * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), GFX_TOK_A(NV_C_GLASS_FG), f);
     TxtLinha t;
-    if (f > 0.01f) gfx_cor(l, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * f * pc);
+    if (f > 0.01f) gfx_cor(l, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * f * pl);
     gfx_icone((GfxRect){ l.x + DM_ICONE_X, l.y + (l.h - DM_ICONE) * 0.5f, DM_ICONE, DM_ICONE },
-              detmais_icone(linhas[i]), GFX_TOK_RGB(cor), GFX_TOK_A(cor) * pc);
+              detmais_icone(linhas[i]), GFX_TOK_RGB(cor), ta);
     t = txt_linha_corta(DM_TXT, i18n(detmais_rotulo(linhas[i])), GFX_TOK_BYTES(cor), 255,
                         l.w - DM_ICONE_X - DM_ICONE - DM_ICONE_ROTULO - DM_ICONE_X);
     txt_desenhar_alpha(t, l.x + DM_ICONE_X + DM_ICONE + DM_ICONE_ROTULO, l.y + (l.h - t.h) * 0.5f,
-                       GFX_TOK_A(cor) * pc);
+                       ta);
     // As linhas so recebem o ponteiro com a ilha pronta (a mesma condicao do
     // teclado e do foco observado): o primeiro foco de YZKiZ fica na 1a linha.
     if (detmais_pronto()) ponteiro_alvo(l.x, l.y, l.w, l.h, ptrFocar, NULL, i, 0);

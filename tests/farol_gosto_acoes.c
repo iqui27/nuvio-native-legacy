@@ -600,7 +600,7 @@ static void testarAjustesEGostoUI(void) {
   montarCatalogoComFarol();
   teclaAj(SDLK_RETURN);
   assert(farolgostoui_modo() == 2 && farolgostoui_foco() == 1);
-  teclaFgui(SDLK_LEFT, 0);
+  teclaFgui(SDLK_RIGHT, 0);   // G12: "Cancelar" a esquerda, "Zerar gosto" a direita
   assert(farolgostoui_foco() == 0);
   teclaFgui(SDLK_RETURN, 1); // repeat ignorado
   assert(farolgostoui_modo() == 2);

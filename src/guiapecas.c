@@ -3,6 +3,8 @@
 #include "ajustes.h"
 #include "idioma.h"
 #include "layout.h"
+#include "relogiocap.h"
+#include "horafmt.h"
 #include "logoapp.h"
 #include "menu.h"
 #include "nv_tokens.h"
@@ -198,7 +200,7 @@ void gpc_alertas(float x, float y, float a) {
 static void salvo(const char *rel, const char *nome, const char *meta, float f, float x, float y, float a) {
   gpc_img(rel, (GfxRect){ x + 30, y, 36, 54 }, 8, a);
   tx(TXT_VOD_14M, nome, 1, x + 76, y + 15, 0, 380, FG, a);
-  tx(TXT_VOD_13M, meta, 1, x + 76, y + 32, 0, 380, FG66, a);
+  tx(TXT_VOD_13M, meta, 1, x + 76, y + 33, 0, 380, FG66, a);
   if (f >= 0.0f) barra(x + 76, y + 43, 384, 4, f, FG, a);
 }
 void gpc_salvos(float x, float y, float a) {
@@ -495,12 +497,17 @@ static void cenaJuntos(void) {
     float w = chip("aj_play", "Começar agora", 594, 296, 48, TXT_VOD_18M, 1, 1);
     chip("aj_user-plus", "Convidar", 604 + w, 296, 48, TXT_VOD_18M, 0, 1);
   }
-  gpc_painel((GfxRect){ 726, 430, 328, 60 }, 30, 1);
-  avatar("R", NV_C_PROFILE_3, 760, 460, 36, 1);
-  tx(TXT_VOD_18M, "Que cena!", 0, 790, 460, 0, 240, FG, 1);
-  gpc_painel((GfxRect){ 902, 504, 152, 60 }, 30, 1);
-  avatar("B", NV_C_PROFILE_2, 936, 534, 36, 1);
-  ico("jt_coracao", 988, 534, 26, NV_C_PRESSURE_CRIT, 1);
+  {
+    /* Baloes da largura do que dizem, encostados na direita como na sala. */
+    float w = 64 + (float)txt_linha_corta(TXT_VOD_18M, i18n("Que cena!"), GFX_TOK_BYTES(FG), 255, 240).w + 24;
+    float x = 1054 - w;
+    gpc_painel((GfxRect){ x, 430, w, 60 }, 30, 1);
+    avatar("R", NV_C_PROFILE_3, x + 34, 460, 36, 1);
+    tx(TXT_VOD_18M, "Que cena!", 0, x + 64, 460, 0, 240, FG, 1);
+  }
+  gpc_painel((GfxRect){ 934, 504, 120, 60 }, 30, 1);
+  avatar("B", NV_C_PROFILE_2, 968, 534, 36, 1);
+  ico("jt_coracao", 1018, 534, 26, NV_C_PRESSURE_CRIT, 1);
 }
 static void cenaAjustes(void) {
   static const struct { const char *ic, *t; } L[6] = {
@@ -583,13 +590,6 @@ void gpc_cena(int c) {
 // Relogio e rosto no topo da tela opaca: a ilha fica por baixo dela.
 void gpc_relogio(float xDir, float cy, float a) {
   char hora[16] = "";
-  time_t ag = time(NULL);
-  struct tm b, *t = localtime_r(&ag, &b);
-  float ax = xDir - 36.0f;
-  TxtLinha l;
-  if (t) snprintf(hora, sizeof hora, "%02d:%02d", t->tm_hour, t->tm_min);
-  menu_avatar(ax, cy - 18.0f, 36.0f, a);
-  cor((GfxRect){ ax - 15.0f, cy - 10.0f, 1.0f, 20.0f }, 0, NV_C_GLASS_DIVIDER, a);
-  l = txt_linha_bruta(TXT_PAPEL_BODY, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  txt_desenhar_alpha(l, ax - 29.0f - (float)l.w, cy - (float)l.h * 0.5f, a);
+  hora_tela_t(hora, sizeof hora, time(NULL));
+  rel_desenhar(xDir, cy, hora, a);
 }

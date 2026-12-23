@@ -87,6 +87,7 @@ void stream_audioext_versao(const Stream *s, char *out, unsigned n) { snprintf(o
 void plrui_decimal(char *s) { (void)s; }
 void plrui_material(GfxRect r, float raio, int modoMat, float a) { (void)r; (void)raio; (void)modoMat; (void)a; }
 void plrui_linha_foco(GfxRect r, float raio, float a) { (void)r; (void)raio; (void)a; }
+void plrui_linha_foco_aro(GfxRect r, float raio, float a) { (void)r; (void)raio; (void)a; }
 float plrui_dicas(const char *const *k, const char *const *rt, int n, float x, float y, int dir, float a) {
   (void)k; (void)x; (void)y; (void)dir; (void)a;
   lastHintN = n < 4 ? n : 4;

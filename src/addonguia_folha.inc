@@ -3,6 +3,7 @@
 // vencido. A chave, o servidor do QR e o que vem depois sao os de addonguia.c; o
 // celular, o desktop e a TV em pe seguem no cartao central.
 #include "folhatv.h"
+#include "ajustes_folha_foco.h"
 enum { AGF_VOLTAR = 4, AGF_NOVO, AGF_CONCLUIR };
 static Folha agF;
 static int agAvulso, agRecebido, agSujo = 1, agQuadro, agResumo;   // avulso: aberto direto dos Ajustes, sem guia por tras
@@ -104,7 +105,7 @@ static void agDesenhar(void) {
   if (!agAberto2() && foco > 3) foco = serv;   // o Voltar do QR hospedado e do celbotao
   if (agVencido() && foco == AGF_VOLTAR && !(agResumo & 128)) foco = AGF_NOVO;   // venceu: o foco vai para refazer
   if (!agVencido() && foco == AGF_NOVO) foco = AGF_VOLTAR;
-  if (agSujo || r != agResumo || !agF.montou || ++agQuadro % (ponteiro_ativo() ? 6 : 30) == 0) { agSujo = 0; agResumo = r; agMontar(); }
+  if (agSujo || r != agResumo || !agF.montou || ++agQuadro % (ponteiro_ativo() ? 6 : 30) == 0) { agSujo = 0; agResumo = r; agMontar(); affMontada(&agF); }
   tfDesenhar(&agF);
 }
 // A chave chegou e valeu: quem esperava a fonte segue na hora; o resto confirma na folha.

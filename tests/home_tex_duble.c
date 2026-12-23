@@ -34,3 +34,7 @@ __attribute__((weak)) int gfx_hero_m6(GfxRect r, GLuint tex, float texAsp, unsig
   (void)r; (void)tex; (void)texAsp; (void)bgCor;
   return 0;
 }
+
+// Sem o menu de contexto aberto o painel Row style nao muda o alfa nem o corte
+// das fileiras (alfaFileiraHome).
+__attribute__((weak)) float ctx_estilo_t(void) { return 0.0f; }
