@@ -867,7 +867,7 @@ static void panel(float x,float y,float w,float h){if(g5p_ativo()){g5p_painel((G
 static float modal_t=1,page_t=1,modal_sai_t;
 /* Guia <-> tela propria (Multiview, fontes): a que sai some em 80 ms embaixo
  * da que entra em 160, em vez de abrir um buraco preto. */
-static char g5_sai[48];static float g5_sai_ms=1e3f;
+static char g5_sai[48],g5_volta[48];static float g5_sai_ms=1e3f,g5_volta_ms=1e3f;
 /* Com outra pagina saindo por baixo a entrada espera 40 ms: os dois textos nunca
  * se leem um sobre o outro a meio tom, e nenhum quadro fica vazio. */
 static float g5_entra(float t,int troca){
@@ -1627,6 +1627,23 @@ static void g5_fundo(void){
   else
     gfx_cor((GfxRect){0,0,1920,1080},0,.045,.047,.051,1);
 }
+/* Fontes, configuracao e controle dos pais: paginas simples fora do Guia. */
+static int g5_comum(const char *s){return s[0]&&!gv_is(s)&&!modal_tela(s)&&strncmp(s,"vod-",4)&&strncmp(s,"multiview-",10);}
+static void g5_volta_topo(void){g5_fundo();top();}
+static void gv_como(const char *nome,void (*f)(void));
+static void gv_saindo(const char *nome,void (*f)(void),float ms);
+/* De volta ao Guia a pagina velha sai por cima dele: o conteudo some em 80 ms e
+ * o fundo e o cabecalho descobrem o Guia logo atras. */
+static void g5_volta_desenhar(float dt){
+  if(g5_volta_ms>=160)return;
+  g5_volta_ms+=dt*1000;
+  float og=gfx_opacidade_grupo,b=1-anim_suave((g5_volta_ms-40)/120);
+  if(b<=0)return;
+  int sf=sem_foco,sp=gd_sem_ponteiro;
+  sem_foco=1;gd_sem_ponteiro=1;gfx_opacidade_grupo=og*b;gv_como(g5_volta,g5_volta_topo);
+  gfx_opacidade_grupo=og;sem_foco=sf;gd_sem_ponteiro=sp;
+  gv_saindo(g5_volta,page_draw,g5_volta_ms);
+}
 int g5ui_draw(void){
   if(!screen[0])return 0;
   g5_quadro_seq++;
@@ -1637,12 +1654,15 @@ int g5ui_draw(void){
   /* New screen rises in; a modal grows over its page and, closed, shrinks and
    * fades out over the page it returns to. Same T21 ramps as the guide. */
   static char ult[48];static Uint32 ult_ms;Uint32 ms=SDL_GetTicks();
-  float dt=ult_ms&&ms>ult_ms?fminf((float)(ms-ult_ms)/1000.0f,.05f):0;ult_ms=ms;
+  float dt=ult_ms&&ms>ult_ms?fminf((float)(ms-ult_ms)/1000.0f,.05f):0;
+  int seguida=ult_ms&&ms-ult_ms<250;ult_ms=ms;   /* reaberta depois de fechada nao tem de onde sair */
   if(strcmp(ult,screen)){
     v21_vm5_trocou(ult,screen);
     if(modal_tela(screen))modal_t=0;else if(!modal_tela(ult)&&!v21_vm7_par(ult,screen)&&strcmp(screen,"vod-kids")&&!v21_vm5_ida()&&(strncmp(ult,"multiview-",10)||strncmp(screen,"multiview-",10))){
       page_t=0;g5_sai_ms=1e3f;
-      if(!gv_reduzir_movimento()&&(gv_is(ult)?(gv_overlay_nome(ult)||!strcmp(ult,gv_pag_ult))&&gv_pag_fantasma(gv_pag_ult)&&!gv_is(screen):!strncmp(ult,"multiview-",10)&&gv_is(screen))){
+      if(!seguida);
+      else if(g5_comum(ult)&&gv_is(screen)){g5_volta_ms=0;snprintf(g5_volta,sizeof g5_volta,"%s",ult);}
+      else if(!gv_reduzir_movimento()&&(gv_is(ult)?(gv_overlay_nome(ult)||!strcmp(ult,gv_pag_ult))&&gv_pag_fantasma(gv_pag_ult)&&!gv_is(screen):g5_comum(ult)?g5_comum(screen):!strncmp(ult,"multiview-",10)&&gv_is(screen))){
         g5_sai_ms=0;snprintf(g5_sai,sizeof g5_sai,"%s",ult);
       }
     }   /* V-21: a entrada e a do VM15; a da aba, a do VM5; entre 2, 1 + 2 e 2 x 2 so as caixas andam (T8) */
@@ -1660,7 +1680,7 @@ int g5ui_draw(void){
      gd_ilha_sync_est();
      if(!strcmp(modal_sai,"parental-pin")&&!gd_ilha_est.ativa){modal_sai[0]=0;modal_sai_t=0;}
    }}
-  if(gv_is(screen)){gd_faixa_quadro=1;gv_screen();gd_faixa_quadro=0;}
+  if(gv_is(screen)){gd_faixa_quadro=1;gv_screen();gd_faixa_quadro=0;g5_volta_desenhar(dt);}
   else{
     gv_dt=dt;
     if(!strncmp(screen,"vod-",4))v21_lado_passo(dt);
@@ -1672,7 +1692,7 @@ int g5ui_draw(void){
     /* VM5 ida: o fundo do Guia fica sob a cena que entra; o heroi e a dock
      * da Grade saem por cima dela, sob o conteudo do VOD. */
     if(vm5){v21_vm5_cena_a=v21_vm5_cena();if(v21_vm5_cena_a<1)v21_vm5_fantasma(v21_vm5_guia_video,1);}
-    g5_sai_desenhar(dt,g5_sai_guia);
+    g5_sai_desenhar(dt,gv_is(g5_sai)?g5_sai_guia:page_draw);
     if(!strncmp(cur,"multiview-",10));   /* fundo e barra proprios (M-01..M-06) */
     else if(md){
       int sem0=sem_foco,ptr0=gd_sem_ponteiro,cf0=gd_cab_fundo;
