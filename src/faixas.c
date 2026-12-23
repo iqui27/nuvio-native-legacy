@@ -4263,14 +4263,14 @@ static void secaoLista(float x, float y, float w, float h, const char *titulo, f
 }
 
 static int extInicioSecao(void) {
-  if (!extMenu()) return -1;
 #if defined(NV_TPK) || defined(NV_WEBOS)
+  if (!extMenu()) return -1;
   auMontar();
   for (int i = 0; i < auLN; i++)
     if (auL[i].tipo != FXA_IDIOMA && auL[i].tipo != FXA_FAIXA) return i;
   return -1;
 #else
-  return video_n_audio();
+  return nExtras() ? video_n_audio() : -1;
 #endif
 }
 
