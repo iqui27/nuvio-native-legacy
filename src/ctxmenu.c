@@ -357,7 +357,7 @@ enum { OP_LISTA = 1, OP_ASSISTIDO, OP_TIRAR_CONTINUAR, OP_RECOMENDAR, OP_DISPENS
        OP_COMPARAR_LIMPAR = 40, OP_P_ABRIR = 41, OP_PICK_LISTA = 50,   // OP_PICK_LISTA + k = a k-esima lista da pessoa
        OP_EXTRA = 100 };   // OP_EXTRA + k = extras[k] (modo social)
 #define CTX_CMP_MAX 3
-static struct { int catIdx; char imdb[64]; } cmpSel[CTX_CMP_MAX];
+static struct { char imdb[64]; } cmpSel[CTX_CMP_MAX];
 static int nCmpSel, cmpPerfil = -1;
 int ctx_comparar_contar(void) {
   int p = perfis_ativo();
@@ -366,6 +366,32 @@ int ctx_comparar_contar(void) {
 }
 void ctx_comparar_limpar(void) {
   nCmpSel = 0; memset(cmpSel, 0, sizeof cmpSel); cmpPerfil = -1;
+}
+// Uma selecao so para o app: a pagina do titulo (detail.c) e o menu do cartaz somam
+// aqui, e a comparacao comecada numa tela continua na outra.
+void ctx_comparar_somar(int catIdx, const CatItem *ci) {
+  int idxs[CTX_CMP_MAX], ni = 0, i, j;
+  if (!ci || !ci->imdb[0]) return;
+  ctx_comparar_contar();   // troca de perfil zera
+  for (i = 0; i < nCmpSel && strcmp(cmpSel[i].imdb, ci->imdb); i++) ;
+  if (i == nCmpSel) {
+    if (nCmpSel >= CTX_CMP_MAX) { nCmpSel = 0; memset(cmpSel, 0, sizeof cmpSel); }
+    snprintf(cmpSel[nCmpSel].imdb, sizeof cmpSel[nCmpSel].imdb, "%s", ci->imdb);
+    nCmpSel++;
+  }
+  for (i = 0; i < nCmpSel; i++) {
+    int k = cat_indice_por_imdb(cmpSel[i].imdb);
+    if (k < 0 && !strcmp(cmpSel[i].imdb, ci->imdb)) k = catIdx;
+    for (j = 0; k >= 0 && j < ni && idxs[j] != k; j++) ;
+    if (k >= 0 && j == ni) idxs[ni++] = k;
+  }
+  if (ni >= 2 && farolcompara_abrir_titulos) farolcompara_abrir_titulos(idxs, ni, NULL, 0);
+  else {
+    char msg[160];
+    snprintf(msg, sizeof msg, i18n("%s (1/2) — escolha outro título"),
+             ci->titulo[0] ? ci->titulo : i18n(FT_COMPARAR_COM));
+    ilha_avisar("farol-compara", ILHA_INFO, "aj_scale", msg, 4000u, 0);
+  }
 }
 // "Mover para categoria" pedido no modo painel: o IMDb do titulo, consumido
 // uma vez pelo painel (ctx_pediu_categoria), que abre a escolha dele.
@@ -1991,49 +2017,11 @@ static void aplicar(void) {
       opsScroll = 0.0f;
       break;
     }
-    case OP_COMPARAR_COM: {
-      int pAt = perfis_ativo(), ja = 0, i;
-      if (cmpPerfil != pAt) { nCmpSel = 0; memset(cmpSel, 0, sizeof cmpSel); cmpPerfil = pAt; }
-      for (i = 0; i < nCmpSel; i++) {
-        if (!strcmp(cmpSel[i].imdb, ci->imdb)) {
-          cmpSel[i].catIdx = atual;
-          ja = 1;
-          break;
-        }
-      }
-      if (!ja) {
-        if (nCmpSel >= CTX_CMP_MAX) { nCmpSel = 0; memset(cmpSel, 0, sizeof cmpSel); }
-        cmpSel[nCmpSel].catIdx = atual;
-        snprintf(cmpSel[nCmpSel].imdb, sizeof cmpSel[nCmpSel].imdb, "%s", ci->imdb);
-        nCmpSel++;
-      }
-      if (nCmpSel >= 2 && farolcompara_abrir_titulos) {
-        int idxs[CTX_CMP_MAX], ni = 0;
-        for (i = 0; i < nCmpSel; i++) {
-          int ciIdx = cat_indice_por_imdb(cmpSel[i].imdb);
-          if (ciIdx >= 0) {
-            int dup = 0, j;
-            for (j = 0; j < ni; j++) if (idxs[j] == ciIdx) { dup = 1; break; }
-            if (!dup) idxs[ni++] = ciIdx;
-          }
-        }
-        if (ni >= 2) farolcompara_abrir_titulos(idxs, ni, NULL, 0);
-        else {
-          char msg[160];
-          snprintf(msg, sizeof msg, i18n("%s (1/2) — escolha outro título"),
-                   ci->titulo[0] ? ci->titulo : i18n(FT_COMPARAR_COM));
-          ilha_avisar("farol-compara", ILHA_INFO, "aj_scale", msg, 4000u, 0);
-        }
-      } else {
-        char msg[160];
-        snprintf(msg, sizeof msg, i18n("%s (1/2) — escolha outro título"),
-                 ci->titulo[0] ? ci->titulo : i18n(FT_COMPARAR_COM));
-        ilha_avisar("farol-compara", ILHA_INFO, "aj_scale", msg, 4000u, 0);
-      }
+    case OP_COMPARAR_COM:
+      ctx_comparar_somar(atual, ci);
       aberto = 0;
       pagina = 0;
       break;
-    }
     case OP_COMPARAR_LIMPAR:
       ctx_comparar_limpar();
       aberto = 0;

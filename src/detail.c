@@ -166,8 +166,7 @@ extern int  farol_recusar_titulo(const char *imdb) __attribute__((weak));
 extern int  farol_restaurar_titulo(const char *imdb) __attribute__((weak));
 extern int  farolcompara_abrir_titulos(const int *catIndices, int n,
                                        const int32_t *pontos, int tempoMin) __attribute__((weak));
-static struct { char imdb[24]; int catIdx; } detCmpSel[3];
-static int detCmpN, detCmpPerfil = -1;
+extern void ctx_comparar_somar(int catIdx, const CatItem *ci) __attribute__((weak));
 static void detDesfazerNaoEParaMim(const void *p) {
   const CatItem *item = p;
   int ativo = perfis_ativo ? perfis_ativo() : 0;
@@ -4480,40 +4479,7 @@ static void executarMais(int dm, int doMais) {
       if (ilhaacao_feita) ilhaacao_feita(&a);
     }
   } else if (dm == DMAIS_COMPARAR) {
-    const CatItem *ci = cat_item(idx);
-    int pAt = perfis_ativo ? perfis_ativo() : 0, ja = 0, i;
-    if (ci && ci->imdb[0]) {
-      if (detCmpPerfil != pAt) { detCmpN = 0; memset(detCmpSel, 0, sizeof detCmpSel); detCmpPerfil = pAt; }
-      for (i = 0; i < detCmpN; i++) {
-        if (!strcmp(detCmpSel[i].imdb, ci->imdb)) {
-          detCmpSel[i].catIdx = idx;
-          ja = 1;
-          break;
-        }
-      }
-      if (!ja) {
-        if (detCmpN >= 3) { detCmpN = 0; memset(detCmpSel, 0, sizeof detCmpSel); }
-        detCmpSel[detCmpN].catIdx = idx;
-        snprintf(detCmpSel[detCmpN].imdb, sizeof detCmpSel[detCmpN].imdb, "%s", ci->imdb);
-        detCmpN++;
-      }
-      if (detCmpN >= 2 && farolcompara_abrir_titulos) {
-        int idxs[3], ni = 0;
-        for (i = 0; i < detCmpN; i++) {
-          int ciIdx = cat_indice_por_imdb(detCmpSel[i].imdb);
-          if (ciIdx < 0) ciIdx = detCmpSel[i].catIdx;
-          if (ciIdx >= 0) {
-            int dup = 0, j;
-            for (j = 0; j < ni; j++) if (idxs[j] == ciIdx) { dup = 1; break; }
-            if (!dup) idxs[ni++] = ciIdx;
-          }
-        }
-        if (ni >= 2) farolcompara_abrir_titulos(idxs, ni, NULL, 0);
-      } else {
-        ilha_avisar("farol-compara", ILHA_INFO, "aj_scale",
-                    i18n(FT_COMPARAR_COM), 4000u, 0);
-      }
-    }
+    if (ctx_comparar_somar) ctx_comparar_somar(idx, cat_item(idx));
   }
 }
 

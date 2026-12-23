@@ -216,6 +216,8 @@ void ctx_centro_dica(float cx);
 // Titulos marcados para "Comparar com..." (ate 3 distintos).
 int  ctx_comparar_contar(void);
 void ctx_comparar_limpar(void);
+// Marca `ci` (indice `catIdx` do catalogo); com dois ou mais, abre a comparacao.
+void ctx_comparar_somar(int catIdx, const CatItem *ci);
 // F06/F07: menu da fileira "Continuar assistindo" (folha 640 px P5 + P6).
 void ctx_abrir_continuar(int indice);
 int  ctx_cobre_ilha(void);
