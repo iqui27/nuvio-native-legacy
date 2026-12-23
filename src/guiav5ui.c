@@ -703,6 +703,7 @@ static void persist(void){
   erase(draft.password,sizeof draft.password);use_saved=1;dirty=1;committed=1;
 }
 #include "jsw.h"
+#include "paginajs.h"
 static void save_rules(void){
   perfil_infantil_definir(profile,rules.kids);
   char file[64];Jsw w;jsw_iniciar(&w);jsw_obj_ini(&w);
@@ -785,14 +786,14 @@ static void phone(void){
     "$('finish').onclick=async()=>{try{const r=await post({step:3});if(r.ok){$('finish').disabled=true;$('finish').textContent=$('s3 h1').textContent;}}catch(e){fail();}};$('f').onsubmit=()=>false;</script></html>",
     i18n("Guia TV"),i18n("Guia TV"),
     i18n("Sua fonte. Pronta para a sua TV."),i18n("Use os dados enviados pelo seu provedor."),
-    i18n("Nome da fonte"),i18n("Ex.: IPTV da sala"),i18n("Servidor"),i18n("Usuário"),i18n("Usuário do provedor"),i18n("Senha"),i18n("Senha do provedor"),i18n("URL da lista M3U"),i18n("Arquivo"),
+    i18n("Nome da fonte"),PAGINA_ATR(i18n("Ex.: IPTV da sala")),i18n("Servidor"),i18n("Usuário"),PAGINA_ATR(i18n("Usuário do provedor")),i18n("Senha"),PAGINA_ATR(i18n("Senha do provedor")),i18n("URL da lista M3U"),i18n("Arquivo"),
     i18n("Os dados ficam só na sua TV."),i18n("Testar conexão"),i18n("Conectado à TV"),
     i18n("Escolha o que importar"),i18n("Canais ao vivo"),i18n("Filmes"),i18n("Séries"),i18n("Guia de programação"),
     i18n("Selecionar tudo"),i18n("Categorias"),i18n("Conteúdo adulto oculto por padrão."),i18n("URL XMLTV"),i18n("Revisar e adicionar à TV"),i18n("Voltar"),
     i18n("Tudo certo. Olhe para a TV."),i18n("Suas escolhas já estão na tela grande."),i18n("Canais ao vivo"),i18n("Filmes e séries"),i18n("Conteúdo adulto"),i18n("Oculto"),
     i18n("Concluir"),i18n("Guia TV"),
-    i18n("Não foi possível conectar"),i18n("Conectado. Escolha o conteúdo e os grupos antes de importar."),
-    i18n("canais"),i18n("títulos"),i18n("Arquivo muito grande. Use uma URL."),i18n("Testando conexão…"));
+    PAGINA_JS(i18n("Não foi possível conectar")),PAGINA_JS(i18n("Conectado. Escolha o conteúdo e os grupos antes de importar.")),
+    PAGINA_JS(i18n("canais")),PAGINA_JS(i18n("títulos")),PAGINA_JS(i18n("Arquivo muito grande. Use uma URL.")),PAGINA_JS(i18n("Testando conexão…")));
   if(celular_abrir_sessao("Guia TV",html))go("setup-celular-tv");else snprintf(message,sizeof message,"%s",i18n("Não foi possível conectar"));
 }
 /* Short public session status for the phone page: state and counts only. */
