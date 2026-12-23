@@ -97,6 +97,9 @@ int player_regra_perguntar_retomar(double posSalva, double durSalva,
                                    int semRetomada, int passiva,
                                    int partes, int juntos);
 int  player_retomar_pergunta_aberta(void);
+// A proxima abertura deste titulo retoma sem perguntar: a pessoa ja escolheu
+// "Retomar" (cartao da ilha). Vale para uma abertura; "" ou NULL desfaz.
+void player_retomar_decidido(const char *imdb);
 void player_retomar_pergunta_responder(int retomar);
 #ifdef NV_ANDROID
 // Prepara a mesma retomada do Play sem abrir sessao nem gravar progresso.

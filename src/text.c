@@ -1139,7 +1139,9 @@ static int decorativo(Uint32 cp) {
   if (cp >= 0x2000  && cp <= 0x2BFF)  return 1;  // pontuacao, setas, simbolos, dingbats
   if (cp >= 0x2E00  && cp <= 0x2E7F)  return 1;  // pontuacao suplementar
   if (cp >= 0xFE00  && cp <= 0xFE0F)  return 1;  // seletores de variacao
-  if (cp >= 0x1F000 && cp <= 0x1FAFF) return 1;  // emoji e pictogramas
+  if (cp >= 0x1F000 && cp <= 0x1FBFF) return 1;  // emoji, pictogramas e blocos
+  if (cp >= 0xE000  && cp <= 0xF8FF)  return 1;  // uso privado: icone da fonte do addon
+  if (cp >= 0xF0000)                  return 1;  // idem, planos 15 e 16 (Nerd Fonts)
   return 0;
 }
 

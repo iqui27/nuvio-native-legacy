@@ -11005,6 +11005,7 @@ void app_atualizar(float dt, Uint32 agora) {
           cwTocarT = cwTocarE = 0; cwEspera = 0; cwRewatch = -1;
           if (o == ILHA_PEDIU_TOCAR && ic.serie && ic.t >= 0 && ic.e > 0) { cwTocarT = ic.t; cwTocarE = ic.e; }
           cwRetomar = o == ILHA_PEDIU_TOCAR;
+          player_retomar_decidido(o == ILHA_PEDIU_TOCAR && qual == ILHA_VIVO ? ic.imdb : NULL);
           if (o == ILHA_PEDIU_TOCAR) detail_pedir_reproduzir();
         }
       } else {
@@ -12933,6 +12934,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
 
   cwRetidoSincronizar();
+  ilha_vivo_retida_definir(player_retido() && !player_retido_so_voo());
 #ifdef NV_TOUCH_UI
   { static float guiaW, guiaH;
     if (guiaW != NV_TELA_W || guiaH != NV_TELA_H) {
