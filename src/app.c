@@ -1848,9 +1848,6 @@ static void trocaCongelar(void);
 static void trocaCongelarTudo(void);
 static void trocaSoltar(void);
 static int  trocaAtiva(void);
-// Os Ajustes so pedem para sair depois de se apagarem e soltarem as miniaturas:
-// a copia deles e o fundo liso, de onde a tela nova surge.
-static int trocaApagada;
 static int  appTratarTeclaCor(const SDL_Event *e, int contexto);
 static void abrirTelaFilha(Tela nova);
 static void trocarTela(Tela nova) {
@@ -11304,7 +11301,6 @@ void app_atualizar(float dt, Uint32 agora) {
               || (tela == TELA_AJUSTES    && ajustes_quer_sair())
               || (tela == TELA_DIAGNOSTICO && diagnostico_quer_sair());
     if (fechar) {
-      trocaApagada = tela == TELA_AJUSTES;
       // ESQUERDA na borda abre a barra SOBRE a tela atual. Voltar continua
       // sendo a saída normal para a Home; assim o foco da tela não é perdido
       // só para alcançar a navegação principal.
@@ -11348,7 +11344,6 @@ void app_atualizar(float dt, Uint32 agora) {
         voltarTela();
       }
       saiuPorEsquerda = saiuPorCima = 0;
-      trocaApagada = 0;
     }
   } else if (home_quer_sair()) {
     sair = 1;
@@ -13073,7 +13068,7 @@ static void desenharCtxDoPainel(Uint32 agora) {
 static void desenharCena(Uint32 agora) {
   // "Ver tudo" cobre a tela de tras por completo (fundo opaco), entao a home
   // nao precisa ser desenhada por baixo — a mesma conta do detail_cobre_tela.
-  if (!detail_cobre_tela() && !vertudo_aberta()) {
+  if (!detail_cobre_tela() && !vertudo_cobre_tela()) {
 #ifdef NV_TOUCH_UI
     sidebarToqueRegistrar(0);
 #endif
@@ -13130,7 +13125,7 @@ static void trocaCongelarCom(int tudo) {
   if (!troca.viva || troca.inteira || (player_visivel() && !sala) || gfx_mini_ativo() || gfx_snap_ativo()) return;
   // Os Ajustes assam as proprias miniaturas ao desenhar, e uma miniatura dentro da
   // outra encerra a de fora: a primeira passada, na tela que sera refeita, as apronta.
-  if (tela == TELA_AJUSTES && !trocaApagada && !sala) desenharCena(agora);
+  if (tela == TELA_AJUSTES && !sala) desenharCena(agora);
   if (!gfx_mini_alvo(&novo, (int)(NV_TELA_W * esc + 0.5f), (int)(NV_TELA_H * esc + 0.5f))) return;
   gfx_mini_comecar(&novo, 0.0f, 0.0f, esc);
   gfx_opacidade_grupo = 1.0f;
@@ -13138,7 +13133,7 @@ static void trocaCongelarCom(int tudo) {
   if (tela == TELA_LOGIN) login_desenhar(agora);
   else if (tela == TELA_ESCOLHA_PERFIL) perfilsel_desenhar(agora);
   else if (sala) juntosui_desenhar(agora);
-  else if (!trocaApagada) {
+  else {
     desenharCena(agora);
     if (srvsetup_aberto()) srvsetup_desenhar(agora);
     if (!detail_cobre_tela()) vertudo_desenhar(agora);
@@ -13391,7 +13386,7 @@ static void desenharTelas(Uint32 agora) {
   mnDesenhar(agora);
   // O overlay do guia vai POR CIMA do player — o video continua atras do fundo
   // a 94%, que e o que diz "a TV nao parou" enquanto se troca de canal.
-  if (guia_overlay_aberta()) { ponteiro_camada(); guia_desenhar(agora); }
+  if (guia_overlay_aberta() || (guia_overlay_saindo() && player_visivel())) { ponteiro_camada(); guia_desenhar(agora); }
   CAMADA_SE(episodios_aberto());
   episodios_desenhar();
   // Watch Together lobby stays UNDER the shared Sources sheet while it opens
@@ -13605,7 +13600,7 @@ void app_desenhar(Uint32 agora) {
     resolver_desenhar(agora);
     return;
   }
-  if (novcartao_aberto() && !registro_aberto() && !player_aberto()) {
+  if (novcartao_cobre() && !registro_aberto() && !player_aberto()) {
     gfx_sem_recorte();
     gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0,
             NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
@@ -13833,7 +13828,7 @@ void app_desenhar(Uint32 agora) {
       ) && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
     ilhaSocial = relogioSocial();
     const int sobGuia = relogioSobGuia();
-    ilha_relogio_visivel((ilhaSocial || sobGuia || relogioCabe()) && ajustes_relogio_ligado());
+    ilha_relogio_visivel((ilhaSocial || sobGuia || relogioCabe() || spainel_da_ilha()) && ajustes_relogio_ligado());
     int perfilTv = layout_tv_ativo() && !detail_aberto() &&
                    (tela == TELA_PERFIL || tela == TELA_DIARIO ||
                     (tela == TELA_EXPLORAR && paraagora_ativo()));   // EI-15: hora com avatar
@@ -13851,16 +13846,16 @@ void app_desenhar(Uint32 agora) {
       spainel_recolher_para(ok, ix, iy, iw, ih); }
     // O CARTAO DA ATUALIZACAO e a pilula crescida (atualizacao.c): enquanto
     // ele esta na tela, ela fica por baixo, medindo, sem se desenhar.
-    ilha_coberta(!ilhaSocial && (sobGuia || salaui_aberta() || companionui_busca_folha() ||
-                 farolvozui_ativo() || farolconsentui_visivel() || farolenvioui_ativo() ||
-                 spainel_visivel() || atualizacao_cobre_ilha() ||
-                 novidades20_visivel() ||
-                 (detail_aberto() && detail_cobre_ilha()) ||
-                 (tela == TELA_DIARIO && diarioui_cobre_ilha()) ||
-                 home_cobre_ilha() || g5ui_cobre_ilha() || ctx_cobre_ilha() || farolgostoui_aberto() ||
-                 juntosui_cobre_ilha() || travaui_cobre_ilha() ||
-                 (layout_tv_ativo() && ((ctx_aberto() && !relogioSobVeu()) || teclado_aberto() || avisos_aberto() ||
-                                         (tela == TELA_AGENDA && agendaui_menu_aberto())))));
+    // Quem nasce da pilula a desenha: a da ilha sai seca e volta seca. Sob uma
+    // camada que so passa por cima, ela apaga e acende no lugar.
+    int some = sobGuia || spainel_visivel() || atualizacao_cobre_ilha() || novidades20_visivel() ||
+               (detail_aberto() && detail_cobre_ilha()) || home_cobre_ilha() || g5ui_cobre_ilha() ||
+               ctx_cobre_ilha() || juntosui_cobre_ilha() || travaui_cobre_ilha();
+    int funde = salaui_aberta() || companionui_busca_folha() || farolvozui_ativo() || farolconsentui_visivel() ||
+                farolenvioui_ativo() || farolgostoui_aberto() || (tela == TELA_DIARIO && diarioui_cobre_ilha()) ||
+                (layout_tv_ativo() && ((ctx_aberto() && !relogioSobVeu()) || teclado_aberto() || avisos_aberto() ||
+                                       (tela == TELA_AGENDA && agendaui_menu_aberto())));
+    ilha_coberta(ilhaSocial ? 0 : some ? 1 : funde ? ILHA_FUNDE : 0);
 #ifdef NV_TOUCH_UI
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());
 #endif

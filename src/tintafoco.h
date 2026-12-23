@@ -20,9 +20,11 @@ static inline unsigned tintafoco(unsigned clara) {
   return 1.05f / (y + 0.05f) >= 3.0f ? clara : NV_C_FOCUS_ROW_INK;
 }
 // A tinta de uma peca que acende no lugar: sai da de repouso e chega na do foco
-// com o mesmo `f` da pilula, sem trocar seca no meio.
+// com o mesmo `f` da pilula. A virada cabe no meio dele, onde a pilula ja e dela ou
+// ainda e do outro: mais larga, o rotulo passava quadros na cor do fundo.
 static inline unsigned tintaviva(unsigned repouso, unsigned clara, float f) {
   unsigned alvo = tintafoco(clara), cor = 0;
+  f = fminf(1.0f, fmaxf(0.0f, (f - 0.42f) / 0.16f));
   if (f <= 0.0f || alvo == repouso) return repouso;
   if (f >= 1.0f) return alvo;
   for (int b = 0; b < 32; b += 8) {
