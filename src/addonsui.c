@@ -42,7 +42,7 @@ static int clampAddons(void) {
   return n;
 }
 
-static void atZerar(void);
+static void atZerar(void), atParar(void);
 static int atTv(void), atQrAbrir(int a), atEvento(const SDL_Event *e);
 
 void addonsui_abrir(void) {
@@ -56,7 +56,7 @@ void addonsui_abrir(void) {
 
 // NA SAIDA DA TELA, e nao a cada alteracao: refaz o ciclo uma unica vez.
 int addonsui_quer_sair(void) {
-  if (sair) atZerar();
+  if (sair) atParar();
   if (sair && mexeu) { mexeu = 0; desc_tirar_fileiras_de_addons_ausentes(); desc_repetir(); }
   return sair;
 }
