@@ -17,6 +17,7 @@
 #include <android/log.h>
 #include <jni.h>
 #include <pthread.h>
+#include <sys/resource.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -698,16 +699,57 @@ char *android_http_seguro(const char *verbo, const char *url, const char *cabs,
 // biblioteca passam por aqui. Quem ja pede tamanho (descoberta.c, mapa.c) fica
 // como esta.
 #define AND_PILHA_FIO (8u << 20)
+// PRIORIDADE DOS FIOS. No Linux o nice vale por fio e quem nasce HERDA o de quem
+// criou. MEDIDO na TCL Smart TV Pro (23/12/2026): o fio de desenho e todos os
+// nossos fios de rede, disco e decodificacao rodavam com o mesmo -4, e na hora em
+// que varios trabalhavam o desenho ficava sem nucleo: quadros de 80 a 118 ms sem
+// uma funcao culpada. O desenho sobe ao nivel que o Android reserva para a tela
+// (THREAD_PRIORITY_URGENT_DISPLAY) e os demais nascem abaixo do normal; quem quer
+// outro nivel (decodificacao, gravador) pede depois de nascer.
+#define AND_NICE_DESENHO (-8)
+#define AND_NICE_FIO 4
+void android_prioridade(int nice) { setpriority(PRIO_PROCESS, (id_t)gettid(), nice); }
+void android_prioridade_desenho(void) {
+  android_prioridade(AND_NICE_DESENHO);
+  printf("[fios] desenho em nice %d, fundo em %d\n", getpriority(PRIO_PROCESS, (id_t)gettid()), AND_NICE_FIO);
+}
+typedef struct { void *(*f)(void *); int (*fSdl)(void *); void *arg; } AndFio;
+static void *andFioInicio(void *p) {
+  AndFio v = *(AndFio *)p;
+  free(p);
+  android_prioridade(AND_NICE_FIO);
+  return v.f(v.arg);
+}
+static int andFioInicioSdl(void *p) {
+  AndFio v = *(AndFio *)p;
+  free(p);
+  android_prioridade(AND_NICE_FIO);
+  return v.fSdl(v.arg);
+}
 int __real_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg);
 int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg) {
   pthread_attr_t at;
+  AndFio *v = malloc(sizeof *v);
   int r;
-  if (a) return __real_pthread_create(t, a, f, arg);
-  pthread_attr_init(&at);
-  pthread_attr_setstacksize(&at, AND_PILHA_FIO);
-  r = __real_pthread_create(t, &at, f, arg);
-  pthread_attr_destroy(&at);
+  if (v) { *v = (AndFio){ .f = f, .arg = arg }; f = andFioInicio; arg = v; }
+  if (a) r = __real_pthread_create(t, a, f, arg);
+  else {
+    pthread_attr_init(&at);
+    pthread_attr_setstacksize(&at, AND_PILHA_FIO);
+    r = __real_pthread_create(t, &at, f, arg);
+    pthread_attr_destroy(&at);
+  }
+  if (r) free(v);
   return r;
+}
+SDL_Thread *__real_SDL_CreateThread(SDL_ThreadFunction f, const char *nome, void *arg);
+SDL_Thread *__wrap_SDL_CreateThread(SDL_ThreadFunction f, const char *nome, void *arg) {
+  AndFio *v = malloc(sizeof *v);
+  SDL_Thread *t;
+  if (!v) return __real_SDL_CreateThread(f, nome, arg);
+  *v = (AndFio){ .fSdl = f, .arg = arg };
+  if (!(t = __real_SDL_CreateThread(andFioInicioSdl, nome, v))) free(v);
+  return t;
 }
 
 // VIGIA DO ARRANQUE (#266). TVs Android 11 (TCL 43P745, Shield, uma caixa)

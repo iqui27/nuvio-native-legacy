@@ -1148,7 +1148,7 @@ class NuvioActivity : SDLActivity() {
     private fun aplicarCampoModo() {
         val c = campo ?: return
         c.alpha = if (interfaceMobile) 1f else 0f
-        c.visibility = if (interfaceMobile && !campoAberto) View.GONE else View.VISIBLE
+        c.visibility = if (campoAberto) View.VISIBLE else View.GONE
         c.layoutParams = if (interfaceMobile) RelativeLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             addRule(RelativeLayout.ALIGN_PARENT_TOP)
@@ -1176,7 +1176,10 @@ class NuvioActivity : SDLActivity() {
         campoImeVisto = false
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(c.windowToken, 0)
-        if (interfaceMobile) c.visibility = View.GONE
+        // Tambem na TV: um campo visivel, mesmo de 1 px e alfa 0, mantem a janela da
+        // Activity na composicao, e a TV passa a juntar as camadas pela GPU (MEDIDO na
+        // TCL: DEVICE vira CLIENT em toda tela depois da primeira busca).
+        c.visibility = View.GONE
         c.clearFocus()
         mSurface?.requestFocus()
         telaCheiaTouch()
@@ -1209,10 +1212,8 @@ class NuvioActivity : SDLActivity() {
             campoAberto = true
             campoImeVisto = false
             teclaDesceuNoCampo = 0
-            if (interfaceMobile) {
-                c.visibility = View.VISIBLE
-                c.bringToFront()
-            }
+            c.visibility = View.VISIBLE
+            if (interfaceMobile) c.bringToFront()
             c.requestFocus()
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             val ok = imm.showSoftInput(c, InputMethodManager.SHOW_IMPLICIT)
@@ -1430,6 +1431,7 @@ class NuvioActivity : SDLActivity() {
 
     // Controle remoto: troca a tecla ANTES do SDL, para cair no SDLK que o app espera.
     override fun dispatchKeyEvent(ev: KeyEvent): Boolean {
+        NvPlayer.ultimaTecla = android.os.SystemClock.elapsedRealtime()
         if (ev.action == KeyEvent.ACTION_DOWN && !campoAberto && mSurface?.isFocused == false) {
             Log.w("Nuvio", "foco fora da SDLSurface: devolvendo antes da tecla ${ev.keyCode}")
             devolverFoco()

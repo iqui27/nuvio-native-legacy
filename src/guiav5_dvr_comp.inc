@@ -144,8 +144,8 @@ static void gv_edremoto_sessao(int novo){
     i18n("Código válido por 48h"),code,
     i18n("Aplicar automaticamente na TV"),
     i18n("Embelezar nomes"),i18n("Enviar para a TV"),
-    ch_json,base_json,gv_edremoto_reset_seq,i18n("Oculto"),i18n("Visível"),i18n("Alterações descartadas"),
-    i18n("Enviado; confirme o resultado na TV."),i18n("Falha na conexão"),i18n("Falha na conexão"));
+    ch_json,base_json,gv_edremoto_reset_seq,PAGINA_JS(i18n("Oculto")),PAGINA_JS(i18n("Visível")),PAGINA_JS(i18n("Alterações descartadas")),
+    PAGINA_JS(i18n("Enviado; confirme o resultado na TV.")),PAGINA_JS(i18n("Falha na conexão")),PAGINA_JS(i18n("Falha na conexão")));
   celular_fechar();
   celular_sessao_opcoes(48*3600,0);
   celular_abrir_sessao("Editor remoto",ed_html);
