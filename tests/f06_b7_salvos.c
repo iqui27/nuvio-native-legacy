@@ -607,6 +607,40 @@ static void testBotoesDepoisDeUmaSenha(void) {
   printf("  [PASS] Botoes do teclado fechado nao herdam o campo de senha\n");
 }
 
+// A Agenda da Dock promete "salve um filme que ainda nao estreou": o filme
+// salvo com estreia futura entra junto das series, na ordem das datas, e o
+// filtro Filmes de D7-02 mostra so ele. O que ja saiu nao entra.
+static void testAgendaComFilmeSalvo(void) {
+  seedCatalogAndSaved(4, 0);   // tt9000001/3 series, tt9000002/4 filmes
+  agenda_definir_hoje("2026-09-16");
+  agenda_registrar("tt9000001", "Serie A", "", "Returning Series", 2, 1, "", "2026-09-18", "");
+  agenda_registrar("tt9000003", "Serie B", "", "Returning Series", 1, 5, "", "2026-10-30", "");
+  agenda_registrar("tt9000002", "Filme A", "", "Planned", 0, 0, "", "2026-10-02", "");
+  agenda_registrar("tt9000004", "Filme B", "", "Released", 0, 0, "", "", "2026-03-05");
+  spainel_abrir();
+  spainel_ir_aba(SP_ABA_AGENDA);
+  stepMs(300u, 10u);
+  assert(aba == SP_ABA_AGENDA && nAg == 3 && agFilmes == 1);
+  assert(!strcmp(agItem(agIdx[0])->imdb, "tt9000001"));
+  assert(!strcmp(agItem(agIdx[1])->imdb, "tt9000002"));
+  assert(!strcmp(agItem(agIdx[2])->imdb, "tt9000003"));
+  agMesAbrir();
+  assert(nAgMes == 3);
+  agMesLin = 1; agMesChip = 2; agMesOk();
+  assert(nAgMes == 1 && !strcmp(agItem(agMesIdx[0])->imdb, "tt9000002"));
+  agMesChip = 1; agMesOk();
+  assert(nAgMes == 2);
+  // OK na linha do filme abre o filme.
+  agMesChip = 2; agMesOk();
+  agMesLin = 2; agMesOk();
+  assert(temPedido && !strcmp(pedido, "tt9000002"));
+  temPedido = 0;
+  spainel_fechar();
+  stepMs(250u, 10u);
+  agenda_definir_hoje(NULL);
+  printf("  [PASS] Agenda da Dock com filme salvo por estrear, em ordem de data e no filtro Filmes\n");
+}
+
 int main(void) {
   const char *dir = getenv("NUVIO_DADOS");
   assert(dir && dir[0]);
@@ -621,6 +655,7 @@ int main(void) {
   testPointerAndMaterialContracts();
   testConfirmacaoCategoriaG04();
   testBotoesDepoisDeUmaSenha();
+  testAgendaComFilmeSalvo();
   printf("PASSOU: todos os cenarios de F06 B7 Salvos Dock D1 + B0-M1.3.\n");
   return 0;
 }
