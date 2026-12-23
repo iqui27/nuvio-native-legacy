@@ -586,6 +586,14 @@ static void cbCapsulaF(GfxRect r, float f, float a) {
   if (f < 1.0f) cbCapsula(r, NV_C_GLASS_CHIP, a);
   if (f > 0.0f) cbCapsula(r, NV_C_GLASS_SEG_ON, a * f);
 }
+// O lugar de uma imagem que ainda nao chegou, ou que nao existe, com o canto da
+// propria peca: em capsula, um retrato 2:3 virava um oval com pontas.
+static void cbPlaca(GfxRect r, float raioPx, float a) {
+  float raio = raioPx / r.h;
+  if (a <= 0.002f || r.w <= 0) return;
+  if (ajustes_vidro()) gfx_vidro_chip(r, raio, 0.0f, a);
+  gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
+}
 static void cbCapsulaVidro(GfxRect r, unsigned cor, float a) {
   if (a <= 0.002f || r.w <= 0) return;
   if (ajustes_vidro()) gfx_vidro_chip(r, 0.5f, 0.0f, a);
@@ -2030,7 +2038,7 @@ static float cbElPos, cbElPosV;
 static void cbRetrato(const char *url, GfxRect r, float raio, float a) {
   GLuint tex = url && url[0] && !tex_falhou(url) ? tex_obter(url) : 0;
   float f = url && url[0] ? arteChega(url, tex != 0) : 0.0f;
-  if (f < 1.0f || !tex) cbCapsula(r, NV_C_GLASS_CHIP, tex ? a * focoPassoA(0, f) : a);
+  if (f < 1.0f || !tex) cbPlaca(r, raio, tex ? a * focoPassoA(0, f) : a);
   if (tex) gfx_arte_cover_pb(r, tex, tex_aspecto(url), raio, 0, 0.0f, a * f);
 }
 // M-04 (AO5YV): o retrato seguinte cresce e viaja da fila para o lugar do foco
@@ -2850,8 +2858,9 @@ static void cbTrFila(float a) {
     if (d < 0.0f) op = 1.0f + d;   // o que sai da fila para o foco apaga
     else { float t = d - (float)q; op = anim_mistura(OP[q > 3 ? 3 : q], OP[q + 1 > 3 ? 3 : q + 1], t); }
     if (op * a <= 0.002f) continue;
-    if (tex) gfx_arte_cover(r, tex, tex_aspecto(u), (float)NV_R_CARD, 0, a * op);
-    else cbCapsula(r, NV_C_GLASS_CHIP, a * op);
+    { float f = u && u[0] ? arteChega(u, tex != 0) : 0.0f;
+      if (f < 1.0f || !tex) cbPlaca(r, (float)NV_R_CARD, a * op * (tex ? focoPassoA(0, f) : 1.0f));
+      if (tex) gfx_arte_cover(r, tex, tex_aspecto(u), (float)NV_R_CARD, 0, a * op * f); }
     txt_bloco_corta_bruto(TXT_CB_24B, extras_trailer_nome(i), GFX_TOK_BYTES(d < 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_88),
                           x, 852.0f, 360.0f, 35.0f, a * op, 2);
   }
@@ -3056,8 +3065,9 @@ static void cbMusica(float a) {
   capa = tex_obter_larg(al.capa, 480.0f);
   if (!musicaui_visivel()) {
     gfx_sombra_caixa(CB_MU_CAPA, (float)NV_R_CARD, 0.0f, 16.0f, 40.0f, cbAlfa(NV_C_FLOW00_SHADOW, a));
-    if (capa) gfx_arte_cover(CB_MU_CAPA, capa, 1.0f, (float)NV_R_CARD, 0, a);
-    else cbCapsula(CB_MU_CAPA, NV_C_GLASS_CHIP, a);
+    { float f = arteChega(al.capa, capa != 0);
+      if (f < 1.0f || !capa) cbPlaca(CB_MU_CAPA, (float)NV_R_CARD, capa ? a * focoPassoA(0, f) : a);
+      if (capa) gfx_arte_cover(CB_MU_CAPA, capa, 1.0f, (float)NV_R_CARD, 0, a * f); }
   }
   // Faixa: posicao e compositor, nome, album.
   x = 656.0f;
