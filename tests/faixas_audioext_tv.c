@@ -164,12 +164,14 @@ void stream_audioext_entrada(const Stream *s, AudioExtEntrada *e) {
   snprintf(e->idiomas[0], sizeof e->idiomas[0], "%.7s", s->provedor);
 }
 void stream_audioext_versao(const Stream *s, char *out, unsigned n) { snprintf(out, n, "%s", s->rotulo); }
+#ifdef NV_TB_QUEIMA
+int video_tpk_queimada(void) { return -1; }
+int video_tpk_doador_na_queima(void) { return 0; }
+#endif
 #if TV_AUDIO
 int doa_disponivel(void) { return 1; }
 int doa_faixas_arquivo(DoaRendicao *out, int max) { (void)out; (void)max; return 0; }
 int video_tv_dts(void) { return 0; }
-int video_tpk_queimada(void) { return -1; }
-int video_tpk_doador_na_queima(void) { return 0; }
 int video_audio_arquivo(VideoFaixa *out, int max) {
   int n = arqN_ < max ? arqN_ : max;
   memcpy(out, arqF_, sizeof *out * (size_t)n);
@@ -341,6 +343,7 @@ void plrui_decimal(char *s) { }
 float plrui_dicas(const char *const *k, const char *const *rt, int n, float x, float y, int dir, float a) { return 0.0f; }
 void plrui_limpar_sep(char *s) { }
 void plrui_linha_foco(GfxRect r, float raioPx, float a) { focoDesenhado = r; }
+void plrui_linha_foco_aro(GfxRect r, float raioPx, float a) { focoDesenhado = r; }
 void plrui_material(GfxRect r, float raioPx, int modal, float a) { }
 float plrui_seg(const char *const *rotulos, const int *contagem, int n, float sel, float ed, float x, float y, float a) { static float z; return z; }
 float plrui_seg_largura(const char *const *rotulos, const int *contagem, int n, float sel, float ed, float x, float y, float a, float largura) { static float z; return z; }
