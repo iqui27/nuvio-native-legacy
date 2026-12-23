@@ -5,6 +5,9 @@
 // da conta (675 KB, uns 40 arquivos lidos) com a trava da sessao tomada, e a
 // fileira Sense da Home pede essa trava uma vez por minuto, no desenho.
 //
+// E a procura de ajuste mudado (os mesmos arquivos) rodava no desenho, dentro de
+// sync_iniciar, no quadro em que o player fecha. Agora e do fio do ciclo.
+//
 // Aqui o sync.c e o de verdade; a costura dublada para no meio ate o teste
 // mandar seguir, e nesse intervalo o "desenho" (o fio principal) tenta a trava,
 // troca de perfil ou solta a base. Rede, disco e o resto: syncordem.c.
@@ -85,6 +88,18 @@ char *rewatch_blob_costurar(const char *b) {
   return s;
 }
 
+// ---- a procura de ajuste mudado
+static unsigned long long ajustesHash = 1;
+static pthread_t principalFio;
+static int hashNoDesenho, hashFeitos, pararHash;
+unsigned long long ajustes_sync_hash(void) {
+  unsigned long long h = __atomic_load_n(&ajustesHash, __ATOMIC_RELAXED);
+  if (pthread_equal(pthread_self(), principalFio)) hashNoDesenho++;
+  else __atomic_add_fetch(&hashFeitos, 1, __ATOMIC_RELAXED);
+  if (pararHash) { pararHash = 0; meio(); }
+  return h;
+}
+
 static int pushes, pushes1;            // todos, e os do perfil 1
 static char corpoPush[4096];
 char *sessao_rpc(const char *f, const char *c, int *st) {
@@ -134,6 +149,7 @@ int main(void) {
   pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
   pthread_mutex_init(&sessao, &a);
   setvbuf(stdout, NULL, _IOLBF, 0);
+  principalFio = pthread_self();
   modoBlob = 1;                       // a conta tem blob nos dois perfis
   escolher(1);
   ciclo();                            // a conta aplica o dela: daqui em diante a TV manda
@@ -155,6 +171,28 @@ int main(void) {
   ciclo();
   confere("o que subiu nao fica pendente", !costuras && !pushes);
   if (falhas) return 1;               // daqui em diante a trava presa trancaria o teste
+
+  printf("-- ajuste mudado sem aviso (so o arquivo)\n");
+  zerar();
+  hashNoDesenho = hashFeitos = 0;
+  ajustesHash = 2;
+  ciclo();
+  confere("achado no fio do ciclo, nao no desenho", hashFeitos == 1 && !hashNoDesenho);
+  confere("e sobe nesse mesmo ciclo", pushes == 1);
+  zerar();
+  ciclo();
+  confere("sem mudanca nova, nada sobe", !costuras && !pushes);
+  dados_apagar("ajustes-locais.txt");
+  ajustesHash = 3;
+  pararHash = 1;
+  parada();
+  sync_reaplicar_ajustes();           // a conta passa a mandar no meio da leitura
+  ajustesHash = 4;                    // e o blob dela muda os ajustes: nao foi a pessoa
+  solta();
+  ateTerminar();
+  { char *g = dados_ler("ajustes-locais.txt");
+    confere("a conta mandou no meio da leitura: nada e marcado", !g && !pushes);
+    free(g); }
 
   printf("-- troca de perfil no meio, com pendencia no perfil que entra\n");
   sync_marcar_ajustes_pendentes_perfil(2);

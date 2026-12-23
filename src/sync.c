@@ -229,6 +229,7 @@ static int ajustesRestaurando = 1;
 // Detect file-backed edits without building the full account JSON on the UI.
 static unsigned long long ajustesUltimoLocal;
 static int ajustesTemLocal;
+static unsigned ajustesLocalGer;   // sobe em sync_reaplicar_ajustes
 static void ajustesDetectarMudancas(void) {
   if (__atomic_load_n(&ajustesRestaurando, __ATOMIC_ACQUIRE)) return;
   unsigned long long hash = ajustes_sync_hash();
@@ -1591,6 +1592,25 @@ static void *fioProgresso(void *u) {
   return NULL;
 }
 
+// ajustesDetectarMudancas no comeco de cada ciclo, no fio dele. Sao uns 40
+// arquivos abertos, e sync_iniciar os lia no desenho, no quadro em que o player
+// fecha (TCL: 23 ms no bloco que chama sync_periodico). Roda antes do primeiro
+// pull, entao a protecao vale para o blob deste ciclo como antes. Sessao trocada ou ajustes entregues a conta (sync_reaplicar_ajustes,
+// que sobe ajustesLocalGer) no meio da leitura: nada e comparado nem marcado.
+static void ajustesDetectarNoCiclo(void) {
+  unsigned ger = __atomic_load_n(&ajustesLocalGer, __ATOMIC_ACQUIRE);
+  unsigned long long hash;
+  if (__atomic_load_n(&ajustesRestaurando, __ATOMIC_ACQUIRE)) return;
+  hash = ajustes_sync_hash();
+  if (!nv_perfil_sessao_travar(sessaoDoCiclo)) return;
+  if (ger == __atomic_load_n(&ajustesLocalGer, __ATOMIC_ACQUIRE) &&
+      !__atomic_load_n(&ajustesRestaurando, __ATOMIC_ACQUIRE)) {
+    if (ajustesTemLocal && hash != ajustesUltimoLocal) sync_proteger_ajustes_locais();
+    ajustesUltimoLocal = hash; ajustesTemLocal = 1;
+  }
+  nv_perfil_sessao_destravar();
+}
+
 static void *rodar(void *u) {
   int puxouAddons, nProgresso = -1;
   ProgressoSync *progresso = NULL;
@@ -1602,6 +1622,7 @@ static void *rodar(void *u) {
   addonsCiclo = 0;
   copiaQuandoCiclo = 0;
   addonsLidosCiclo = 0;
+  ajustesDetectarNoCiclo();
 #ifdef NV_WEBOS
   rede_cancelamento_fio(&syncParando);
   if (!PRONTO_LER(syncParando))
@@ -1822,7 +1843,6 @@ void sync_iniciar(void) {
   pedidoComFioVivo = 0;
   pedidoSemListaComFioVivo = 0;
   if (nuvem_freio_ativo()) return;
-  ajustesDetectarMudancas();
   addonsPerfilCiclo = perfis_ativo_addons();
   cicloInterrompido = 0;
   perfilDoCiclo = perfis_ativo();
@@ -2547,6 +2567,10 @@ int sync_empurrar_credencial(const char *provider, const char *credJson) {
 }
 
 void sync_reaplicar_ajustes(void) {
+  // O fio do ciclo pode estar em ajustesDetectarNoCiclo: ou ele ja terminou, e
+  // as linhas abaixo apagam o que marcou, ou ve o contador novo e nao marca.
+  __atomic_add_fetch(&ajustesLocalGer, 1u, __ATOMIC_ACQ_REL);
+  if (nv_perfil_sessao_travar(nv_perfil_sessao_ler())) nv_perfil_sessao_destravar();
   ajustesTemLocal = 0;
   cat_historico_contexto(sessao_usuario(), perfis_ativo());
   // A conta ou o perfil ativo mudou: solta pins dos dois grupos para que cada
@@ -2715,9 +2739,9 @@ void sync_proteger_ajustes_locais(void) {
 }
 
 void sync_esquecer_usuario(void) {
-  ajustesTemLocal = 0;
   // Reject old worker publications before any private cache is purged.
   perfis_invalidar_sessao();
+  ajustesTemLocal = 0;   // depois: o fio do ciclo ainda o escreve na sessao velha
   mdblist_sync_logout();
   extras_definir_chave("");
   cat_historico_contexto("", 0);
