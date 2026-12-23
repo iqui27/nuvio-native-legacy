@@ -559,7 +559,7 @@ static void cbLogo(float a) {
     if (w > CB_LOGO_WMAX) { w = CB_LOGO_WMAX; h = w / asp; }
     gfx_tex_aspect_atual = 0.0f;
     gfx_rect((GfxRect){ CB_LOGO_X, CB_LOGO_Y + (CB_LOGO_H - h) * 0.5f, w, h }, tex,
-             tex_logo_tom_unico(arq) == 1 || (tex_cor_fundo(arq, &fr, &fg, &fb) == 2 && tex_marca_escura(arq)) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0.0f,
+             tex_logo_tom_unico(arq) == 1 || (tex_cor_fundo(arq, &fr, &fg, &fb) == 2 && tex_luminancia(arq) < 80) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0.0f,
              GFX_TOK_RGB(NV_C_GLASS_FG), a);
     return;
   }
