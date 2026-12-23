@@ -14367,7 +14367,11 @@ static const char *textoValor(int op) {
     int v = valor[op];
     return v > 0 && v <= selospacote_n() ? selospacote_nome(v - 1) : "Do Nuvio";
   }
-  if (op == AJ_URL_LISTA) return urlNomeValor(valor[op]);
+  if (op == AJ_URL_LISTA) {
+    // Sem escolha feita, "Nenhuma" parecia lista apagada: mostra quantas ha.
+    if (valor[op] < 1 && urlN > 0) { snprintf(buf, sizeof buf, "%d", urlN); return buf; }
+    return urlNomeValor(valor[op]);
+  }
   if (op == AJ_VIDRO && ajVidroTvModo()) return valor[op] == 1 ? "Sólido" : "Automática";
   if (op == AJ_FUNDO && layout_tv_ativo()) {
     int v = valor[op];

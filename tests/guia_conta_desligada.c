@@ -97,6 +97,19 @@ int main(int argc, char **argv) {
   sessaoNova(); guia_limpar_lista(); concluir();
   CHECK(chamar() == 1 && estado == G_FALHOU && chamar() == 1, "fonte ligada sem resposta segue como falha e tenta de novo");
 
+  // Troca de perfil: a carga que guia_atualizar dispara antes de guia_carregar
+  // le as fontes desligadas e as listas por URL do perfil.
+  fixtureM3uBody = "#EXTM3U\n#EXTINF:-1,Canal A\nhttps://s.invalid/1\n";
+  xtInativa = 0;
+  ltv_pref_carregar(perfis_ativo());
+  ltv_pref("xt", 1)->desligada = 1; ltv_pref_gravar();
+  ltv_pref_carregar(77); ltv_urls_carregar(77);   // o que estava na memoria era de outro perfil
+  guia_abrir_sessao(); resetPublished();
+  iniciarCarga(); concluir();
+  CHECK(temCanal("Canal A"), "a carga antes de guia_carregar ja traz a lista por URL do perfil");
+  CHECK(!ltv_fonte_ligada("xt"), "e ja sabe que a fonte desligada esta desligada");
+  CHECK(cargasEm(3) == 0, "e o Guia nao precisa carregar de novo ao abrir");
+
   puts(falhou ? "FAIL guia_conta_desligada" : "PASS guia_conta_desligada");
   return falhou;
 }

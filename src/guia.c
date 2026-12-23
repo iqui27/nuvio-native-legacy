@@ -2856,11 +2856,24 @@ static void adotarStaging(void) {
   empacotar();
 }
 
+static int perfilPrefs = -999;
+// As fontes desligadas e as listas por URL sao do PERFIL. Toda carga precisa
+// delas lidas: guia_atualizar roda fora do Guia e, na troca de perfil, disparava
+// a primeira carga antes de guia_carregar as ler. A lista M3U ficava de fora ate
+// o proximo arranque e a fonte desligada ia a rede (TCL, 23/12).
+static void perfilConfigGarantir(void) {
+  if (perfilPrefs == perfis_ativo()) return;
+  perfilPrefs = perfis_ativo();
+  ltv_pref_carregar(perfilPrefs);
+  ltv_urls_carregar(perfilPrefs);
+}
+
 // Le o cache do disco direto para a lista publicada (fio de desenho, antes de
 // qualquer fio de carga). 1 se a tela ja tem lista.
 static int cacheLer(void) {
   char nome[48], *t, *p;
   if (fioVivo) return 0;
+  perfilConfigGarantir();
   // Spotlight can reach the cache before Guide loads the active profile's URLs.
   ltv_urls_carregar(perfis_ativo());
   cacheNomeIndice(nome, sizeof nome);
@@ -3034,6 +3047,7 @@ static void iniciarCarga(void) {
   // Sem portaria por nFontes: a sonda de manifestos dentro do fio pode achar
   // catalogo de canal que nenhuma fileira montou.
   if (fioVivo) return;
+  perfilConfigGarantir();
   fltGarantir(); sFltLive = fltLive;categoriasCopiar();
   snprintf(sInventarioCat, sizeof sInventarioCat, "%s", fInventarioCat);
   sInventarioInicio = fInventarioInicio;
@@ -3073,13 +3087,8 @@ static void iniciarCarga(void) {
 // A parte "carregar" da abertura, sem a parte "mostrar". O zap por CH+/-
 // funciona com o guia nunca aberto: o primeiro toque dispara a carga e nao
 // troca nada (a lista nao existe ainda), o seguinte ja troca.
-static int perfilPrefs = -999;
 void guia_carregar(void) {
-  if (perfilPrefs != perfis_ativo()) {
-    perfilPrefs = perfis_ativo();
-    ltv_pref_carregar(perfilPrefs);
-    ltv_urls_carregar(perfilPrefs);
-  }
+  perfilConfigGarantir();
   if (!favLido) favLer();
   if (!modoLido) modoLer();
   if (!previewLido) previewLer();
