@@ -324,6 +324,7 @@ typedef struct {
   int  total;                   // o que a fonte ofereceu
   int  cortada;                 // passou do teto: so parte entrou
   int  deCache;                 // a rede falhou e a lista e a do disco
+  int  semResposta;             // a rede falhou nesta carga (lista guardada ou nenhuma)
   int  respondeu;               // successful fetch, including filtered-empty results
   long long atualizada;         // epoch da lista
   long long snapshotStamp, snapshotIdentity;
@@ -403,6 +404,7 @@ static int reativarCache;
 // Guide v5 M3U channels: copied on the UI thread, added as a source by the load thread.
 static G5Item *cargaG5; static int nCargaG5;
 static GFonteLtv cargaDesligadas[G_MAX_LTV];static int nCargaDesligadas;
+static int sSoDesligadas;   // a carga so achou contas desligadas: nao ha o que buscar, e nao e falha
 static GuiaCorte sCorte;       // staging: o que a carga deixou de fora
 static GuiaCorte corte;        // publicado: o que o cabecalho mostra
 static int sOk;                 // staging: a carga achou canal (antes de pendPronto)
@@ -2202,6 +2204,22 @@ static void cacheGravar(void) {
   fflush(stdout);
 }
 
+// Conta desligada nas contas IPTV: a fonte aparece em Gerenciar fontes, mas a
+// lista guardada dela nao e lida (empacotar jogava fora canal por canal). O
+// arquivo fica: religar le o cache antes da rede (guia_fonte_alternar).
+static int contaDesligadaRegistrar(const char *ch, const IptvConta *contas, int n) {
+  for (int i = 0; i < n; i++) {
+    char chave[LTV_CHAVE];
+    contaChave(&contas[i], chave, sizeof chave);
+    if (strcmp(chave, ch)) continue;
+    if (contas[i].ativa) return 0;
+    int f = sFonteChave(ch, contas[i].tipo == IPTV_XTREAM ? LTV_XTREAM : contas[i].tipo == IPTV_STALKER ? LTV_STALKER : LTV_M3U,
+                        contas[i].nome, "");
+    if (f >= 0 && !sLtvF[f].nCanais) sLtvF[f].atualizada = 0;   // nada foi buscado agora
+    return 1;
+  }
+  return 0;
+}
 // Check installed sources directly: disabling an add-on must preserve its saved data.
 static int chaveConfigurada(const char *ch) {
   const LtvPref *pref=ltv_pref(ch,0);if(pref&&pref->removida)return 0;
@@ -2350,6 +2368,7 @@ static void fonteVaziaRecupera(int tipo, const char *ref, const char *nome, cons
   for (i = 0; i < sNLtvF && strcmp(sLtvF[i].chave, ch); i++) {}
   if (i == sNLtvF) i = sFonte(tipo, ref, nome, base);
   if (i < 0) return;
+  sLtvF[i].semResposta = 1;
   if (r > 0) {
     sLtvF[i].saude = LTV_SAUDE_DEGRADADA;
     printf("[ltv] fonte %s (%s) nao respondeu: fica a lista do cache, %d canais\n",
@@ -2404,9 +2423,10 @@ static void sugerirSecoes(void) {
 
 static void stagingAprontar(void);
 static void *fioGuia(void *u) {
-  int ok = 0, i, nu;
+  int ok = 0, i, nu, contasOff = 0;
   LtvUrl urls[LTV_URLS_MAX];
   (void)u;
+  sSoDesligadas = 0;
   stagingZerar();
   sTeto = tetoCarga;
   for(int f=0;f<nCargaDesligadas;f++){
@@ -2437,7 +2457,7 @@ static void *fioGuia(void *u) {
     const IptvConta *c = &cargaContas[i];
     char chave[LTV_CHAVE]; int n = 0, tipo;
     contaChave(c, chave, sizeof chave);
-    if (!c->ativa){sFonteChave(chave,c->tipo==IPTV_XTREAM?LTV_XTREAM:c->tipo==IPTV_STALKER?LTV_STALKER:LTV_M3U,c->nome,"");cacheFonteLer(chave);continue;}
+    if (contaDesligadaRegistrar(chave,cargaContas,nCargaContas)) { contasOff++; continue; }
     tipo = c->tipo == IPTV_XTREAM ? LTV_XTREAM : c->tipo == IPTV_STALKER ? LTV_STALKER : LTV_M3U;
     if(!ltv_fonte_ligada(chave)){sFonteChave(chave,tipo,c->nome,"");continue;}
     if (cacheFonteFresca(chave)) { ok = 1; continue; }
@@ -2454,7 +2474,7 @@ static void *fioGuia(void *u) {
       int fl = sFonteChave(chave, tipo, c->nome, "");
       if (fl>=0 && !sLtvF[fl].respondeu) {
         int r=cacheFonteLer(chave);
-        sLtvF[fl].saude=r>0?LTV_SAUDE_DEGRADADA:LTV_SAUDE_FORA;
+        sLtvF[fl].saude=r>0?LTV_SAUDE_DEGRADADA:LTV_SAUDE_FORA;sLtvF[fl].semResposta=1;
       }
     }
   }
@@ -2492,7 +2512,8 @@ static void *fioGuia(void *u) {
   for (i = 0; i < sNLtvF; i++) if (sLtvF[i].nCanais > 0 || sLtvF[i].respondeu) ok = 1;
   // FONTE ACHADA E NENHUMA PAGINA RESPONDEU tambem e "nao respondeu".
   if (sNFontes > 0 && !ok) sFalhas++;
-  sOk = ok || sFiltrados > 0 || sNMixedVod>0 || nCargaDesligadas>0;
+  sSoDesligadas = contasOff > 0 && sNLtvF <= contasOff;
+  sOk = ok || sFiltrados > 0 || sNMixedVod>0 || nCargaDesligadas>0 || sSoDesligadas;
   free(addonsCarga); addonsCarga = NULL; nAddonsCarga = 0;
   // Pagina de inventario e carga cancelada nao publicam lista: nada a aprontar.
   if (!sInventarioCat[0] && cargaAtual()) stagingAprontar();
@@ -2845,6 +2866,8 @@ static int cacheLer(void) {
   cacheNomeIndice(nome, sizeof nome);
   t = dados_ler(nome);
   if (!t) return 0;
+  IptvConta contas[IPTV_MAX_CONTAS];
+  int nContas = iptv_contas(contas, IPTV_MAX_CONTAS);
   fltGarantir(); sFltLive = fltLive;categoriasCopiar();
   stagingZerar();
   sTeto = tetoCarga;
@@ -2856,8 +2879,8 @@ static int cacheLer(void) {
     // FALHOU a rede continua configurada e entra normal.
     if (k && k < sizeof ch) {
       memcpy(ch, p, k); ch[k] = 0;
-      if (chaveConfigurada(ch)) cacheFonteLer(ch);
-      else guia_fonte_esquecer(ch);
+      if (!chaveConfigurada(ch)) guia_fonte_esquecer(ch);
+      else if (!contaDesligadaRegistrar(ch, contas, nContas)) cacheFonteLer(ch);
     }
     p += k; while (*p == '\r' || *p == '\n') p++;
   }
@@ -2955,7 +2978,7 @@ static void publicar(void) {
   int lidos = sPronta ? sLidos : sNCanais, filtrados = sPronta ? sLidosFiltrados : sFiltrados;
   // REDE VAZIA NAO APAGA A LISTA QUE HA: sem resposta nenhuma (todos fora), a
   // lista de ontem continua valendo mais que uma tela vazia.
-  if (lidos == 0 && nCanais > 0 && !filtrados&&!sNMixedVod&&!nCargaDesligadas) {
+  if (lidos == 0 && nCanais > 0 && !filtrados&&!sNMixedVod&&!nCargaDesligadas&&!sSoDesligadas) {
     falhas = sFalhas; xtFalha = sXtFalha; xtHttp = sXtHttp;
     memcpy(sabe, sSabe, sizeof sSabe); nSabe = sNSabe;
     stagingZerar();
@@ -3073,7 +3096,8 @@ void guia_carregar(void) {
     long long stamp = catsnap_refresh_stamp(perfis_ativo());
     for (int i = 0; i < nLtvF; i++) {
       const GFonteLtv *f = &ltvF[i];
-      if (ltv_fonte_ligada(f->chave) && catsnap_needs_fetch(1, CATSNAP_VERSION,
+      // Conta desligada nao tem data (nada foi buscado) e nunca pede rede.
+      if (fonteAtiva(i) && catsnap_needs_fetch(1, CATSNAP_VERSION,
           f->snapshotIdentity == cacheIdentidade(f->chave), f->snapshotStamp != stamp,
           f->atualizada, time(NULL))) { estado = G_PARADO; break; }
     }
@@ -3535,6 +3559,7 @@ void guia_adotar_canal(const char *id) {
   overlay = 0; overlayCheio = 0; overlayTransp = 0; aberta = 1;
   guia_focar_id(id);
   previewUltLin = focoLin; previewUltCol = focoCol;
+  if (g5ui_active()) g5ui_focar_canal(id);
 }
 
 int guia_pediu_preview(CatItem *it) {
@@ -5692,6 +5717,11 @@ static void fmtHora(time_t t, char *dst, size_t n) {
 #define G_LOGO_CLARO 0.965f
 #define G_LOGO_ESC   0.08f
 
+// 1 enquanto a FAIXA do mini guia desenha. Ela fica sobre o plano de video (o
+// quadro pode ser branco), entao a tinta e as celulas vem dos tokens de vidro
+// do player; a lista do guia, sobre fundo opaco, segue com os tons dela.
+static int gNaBanda;
+
 // Iniciais do canal para o azulejo de espera: a primeira letra das duas
 // primeiras palavras ("Telecine Action" -> "TA", "GNT" -> "GN"), inteiras em
 // UTF-8. Palavra que comeca com digito entra tambem ("Canal 24h" -> "C2").
@@ -5765,6 +5795,7 @@ void guia_logo_desenhar(const char *logo, const char *nome, GfxRect cx,
     else       gfx_cor(az, 0.22f, 1.0f, 1.0f, 1.0f, 0.075f * a);
     if (ini[0]) {
       l = claro ? txt_linha_corta_bruta(lado >= 80.0f ? TXT_HEADLINE : TXT_PG_ROTULO, ini, 70, 72, 80, 255, lado - 8.0f)
+                : gNaBanda ? txt_linha_corta_bruta(TXT_PG_ROTULO, ini, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, lado)
                 : txt_linha_corta_bruta(lado >= 80.0f ? TXT_HEADLINE : TXT_PG_ROTULO, ini, 150, 153, 162, 255, lado - 8.0f);
       txt_desenhar_alpha(l, az.x + (az.w - (float)l.w) * 0.5f, az.y + (az.h - (float)l.h) * 0.5f, a);
     }
@@ -7090,13 +7121,14 @@ static void desenharReguaEm(float a, time_t ini, float yR) {
     if (x >= G_AREA_DIR) break;
     a = a0 * anim_clamp(1.0f + (x - G_L_FAIXA_X) / 60.0f, 0.0f, 1.0f) * anim_clamp((G_AREA_DIR - x) / 60.0f, 0.0f, 1.0f);
     fmtHora(tick, h, sizeof h);
-    t = txt_linha_bruta(TXT_DET_META2, h, 160, 163, 172, 255);
+    t = gNaBanda ? txt_linha_bruta(TXT_DET_META2, h, GFX_TOK_BYTES(NV_C_GLASS_FG), 255)
+                 : txt_linha_bruta(TXT_DET_META2, h, 160, 163, 172, 255);
     // Rotulo logo a direita do tique, como nas grades de referencia: o tique
     // marca o instante, o rotulo le junto dele.
 #ifdef NV_TOUCH_UI
     if (!gRetrato() || (float)t.w <= G_AREA_DIR - x - 10.0f)
 #endif
-      txt_desenhar_alpha(t, x + 10.0f, yR + 2.0f, a);
+      txt_desenhar_alpha(t, x + 10.0f, yR + 2.0f, gNaBanda ? GFX_TOK_A(NV_C_GLASS_FG_66) * a : a);
     gfx_cor((GfxRect){ x, yR + 4.0f, 1.0f, 30.0f }, 0.0f, 1, 1, 1, 0.20f * a);
     // Meio da meia hora: tique curto.
     if (!gRetrato() || x + 15.0f * ppm < G_AREA_DIR)
@@ -7134,6 +7166,8 @@ static const char *gIdNoAr = "";
 // titulo e medido nela, para o texto nao ser refeito a cada quadro da rolagem.
 static float  gFocoF;
 static time_t gIniAlvo;
+// Tinta de apoio da faixa: $glass-fg-66 em repouso, $glass-fg-88 na linha em foco.
+static float gBandaTinta(float f) { return anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), GFX_TOK_A(NV_C_GLASS_FG_88), f); }
 static float gCinza(float repouso, float foco, float f) { return (repouso + (foco - repouso) * f) / 255.0f; }
 static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
                                time_t agoraT, time_t ini, time_t tFoco,
@@ -7169,7 +7203,8 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
     char num[16];
     TxtLinha n;
     snprintf(num, sizeof num, "%d", c->numero);
-    n = txt_linha_bruta(textoRetrato ? TXT_DET_META2 : TXT_ILHA_HORA, num, 115, 114, 113, 255);
+    n = gNaBanda ? txt_linha_bruta(textoRetrato ? TXT_DET_META2 : TXT_ILHA_HORA, num, GFX_TOK_BYTES(NV_C_GLASS_FG), 255)
+                 : txt_linha_bruta(textoRetrato ? TXT_DET_META2 : TXT_ILHA_HORA, num, 115, 114, 113, 255);
     { GfxRect cx = { G_AREA_X + 14.0f, y + (h - 44.0f) * 0.5f, 84.0f, 44.0f };
       logoNaCaixa(c, cx, 76.0f, 36.0f, G_LOGO_CLARO, a); }
     { float nx = G_AREA_X + 120.0f;
@@ -7179,7 +7214,7 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
       TxtLinha t = txt_linha_corta_bruta(textoRetrato ? TXT_V2_ROT : TXT_ILHA_NOME, nomeDisp, 255, 255, 255, 255, tw);
       float bloco = (float)t.h + (float)n.h - 2.0f;
       txt_desenhar_tom(t, nx, y + (h - bloco) * 0.5f, ct, ct, ct - 4.0f / 255.0f, a);
-      txt_desenhar_alpha(n, nx, y + (h - bloco) * 0.5f + (float)t.h - 2.0f, a);
+      txt_desenhar_alpha(n, nx, y + (h - bloco) * 0.5f + (float)t.h - 2.0f, gNaBanda ? gBandaTinta(gFocoF) * a : a);
       if (c->fav) {
         TxtLinha st = txt_linha_bruta(TXT_DET_META2, "\xe2\x98\x85", 255, 214, 90, 255);
         txt_desenhar_alpha(st, G_AREA_X + G_L_COL - 16.0f - (float)st.w,
@@ -7207,7 +7242,7 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
       float fc = foco_vivo(&celDono, (int)((unsigned)c->numero * 2654435761u ^ (unsigned)ps[k].ini), foc);
       if (passo == 0) {
         // Superficie branca em alfa: foco 18%, no ar 8%, futuro 4%.
-        float l = atual ? 0.08f : 0.04f;
+        float l = atual ? (gNaBanda ? GFX_TOK_A(NV_C_GLASS_CHIP) : 0.08f) : (gNaBanda ? GFX_TOK_A(NV_C_GLASS_INFO) : 0.04f);
         l += (0.18f - l) * fc;
         gfx_cor(b, raioB, 1, 1, 1, l * a);
         if (atual && ps[k].fim > ps[k].ini) {
@@ -7229,7 +7264,8 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
       // Rotulo so onde cabe: a regra da casa e desenhar MENOS rotulos, nunca
       // fonte menor. Titulo acima de 64 px, horario acima de 150.
       if (b.w > 64.0f) {
-        float ct = gCinza(atual ? 238.0f : 150.0f, 255.0f, fc), corte = b.w;
+        float ct = gCinza(atual ? 238.0f : gNaBanda ? 243.0f : 150.0f, 255.0f, fc), corte = b.w;
+        float at = gNaBanda && !atual ? anim_mistura(gBandaTinta(gFocoF), 1.0f, fc) * a : a;
         int anda = gIniAlvo && gIniAlvo != ini;
         GfxRecorteAnt clip = { 0 };
         if (anda) {
@@ -7260,9 +7296,9 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
         if (h < 70.0f) {
           // Celula baixa (faixa): so o titulo, centrado, e a barra do quanto
           // ja passou no programa do ar — a regua em cima diz os horarios.
-          txt_desenhar_tom(t, tx, y + (h - (float)t.h) * 0.5f - 2.0f, ct, ct, ct, a);
+          txt_desenhar_tom(t, tx, y + (h - (float)t.h) * 0.5f - 2.0f, ct, ct, ct, at);
         } else
-        txt_desenhar_tom(t, tx, y + 7.0f, ct, ct, ct, a);
+        txt_desenhar_tom(t, tx, y + 7.0f, ct, ct, ct, at);
         if (b.w > 120.0f && h >= 70.0f) {
           char h1[12], h2[12], faixa[24];
           int cm = foc ? 200 : 146;
@@ -7286,7 +7322,9 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
   { GfxRect b = { G_L_FAIXA_X + 3.0f, y, G_L_FAIXA_W - 6.0f, h };
     if (focada && alvo) *alvo = b;
     if (passo == 0) {
-      if (epg == -1) gfx_esqueleto(b, raioB, 0.095f, 0.097f, 0.105f, a);
+      if (gNaBanda && epg == -1) gfx_esqueleto(b, raioB, GFX_TOK_RGB(NV_C_SOLID_SEG), 0.6f * a);
+      else if (gNaBanda) gfx_cor(b, raioB, 1, 1, 1, anim_mistura(GFX_TOK_A(NV_C_GLASS_INFO), GFX_TOK_A(NV_C_GLASS_CHIP), gFocoF) * a);
+      else if (epg == -1) gfx_esqueleto(b, raioB, 0.095f, 0.097f, 0.105f, a);
       else {
         float l = 0.068f + 0.037f * gFocoF;
         gfx_cor(b, raioB, l, l, l, a);
@@ -7300,7 +7338,8 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
       float tx = agoraX > b.x + 20.0f ? agoraX + 18.0f : b.x + 20.0f;
       TxtLinha t = txt_linha_corta_bruta(TXT_DET_META, m, 255, 255, 255, 255,
                                    b.x + b.w - 20.0f - tx);
-      txt_desenhar_tom(t, tx, y + (h - (float)t.h) * 0.5f, ct, ct + 2.0f / 255.0f, ct + 8.0f / 255.0f, a);
+      if (gNaBanda) txt_desenhar_tom(t, tx, y + (h - (float)t.h) * 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), gBandaTinta(gFocoF) * a);
+      else txt_desenhar_tom(t, tx, y + (h - (float)t.h) * 0.5f, ct, ct + 2.0f / 255.0f, ct + 8.0f / 255.0f, a);
     } }
 }
 
@@ -7661,9 +7700,17 @@ static void desenharBanda(float a, Uint32 agora) {
   // ILHA baixa a 40 das bordas sobre o veu leve (era um veu de 94% da
   // metade da tela), com o titulo, as dicas em teclas e a linha focada em
   // superficie — o anel de acento em volta da celula sai.
-  float transp = ajustes_guia_transparente() ? 0.72f : 1.0f;
   gfx_veu_css((GfxRect){ 0, NV_TELA_H - 300.0f, NV_TELA_W, 300.0f }, 0, 1.0f, 1.0f, (ajustes_guia_transparente() ? 0.38f : 0.60f) * a);
-  plrui_material((GfxRect){ 40.0f, topo - 26.0f, NV_TELA_W - 80.0f, NV_TELA_H - 40.0f - (topo - 26.0f) }, 36.0f, 0, transp * a);
+  // O vidro sobre video nao desfoca: so a placa protege o texto. Translucido, a
+  // ilha do player com a camada de leitura das folhas (plrui_folha_leitura,
+  // aqui tambem com os efeitos leves); sem ele, o material modal. Um alfa geral
+  // de 0,72 por cima do material deixava o painel em 47% e a grade sumia num
+  // quadro claro (TCL, 23/12).
+  { GfxRect p = { 40.0f, topo - 26.0f, NV_TELA_W - 80.0f, NV_TELA_H - 40.0f - (topo - 26.0f) };
+    int transp = ajustes_guia_transparente();
+    plrui_material(p, 36.0f, transp ? 0 : 1, a);
+    if (transp && ajustes_vidro()) gfx_cor(p, 36.0f / p.h, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * a); }
+  gNaBanda = 1;
 
   // Quem entra: sobe ate dois a partir do foco e completa descendo.
   { int l = focoLin, c = focoCol;
@@ -7716,9 +7763,13 @@ static void desenharBanda(float a, Uint32 agora) {
   if (anda) clip = gfx_recorte_dentro(40.0f, y0 - 7.0f, NV_TELA_W - 80.0f, (float)G_B_LINHAS * G_B_ROW + 6.0f);
   for (k = 0; k < n; k++) {
     ff[k] = foco_vivo(&linDono, ll[k] * 8192 + cc[k], ll[k] == focoLin && cc[k] == focoCol);
-    if (ff[k] > 0.0f)
-      plrui_linha_foco((GfxRect){ G_AREA_X - 14.0f, yL + (float)k * G_B_ROW - 5.0f,
-                                  G_AREA_W + 28.0f, G_B_ROW - 2.0f }, 22.0f, a * ff[k]);
+    if (ff[k] > 0.0f) {
+      GfxRect r = { G_AREA_X - 14.0f, yL + (float)k * G_B_ROW - 5.0f, G_AREA_W + 28.0f, G_B_ROW - 2.0f };
+      plrui_linha_foco(r, 22.0f, a * ff[k]);
+      // Num quadro claro a placa do foco e tao escura quanto o painel: o branco
+      // de $glass-row-focus por cima a separa em qualquer imagem.
+      if (ajustes_vidro()) gfx_cor(r, 22.0f / r.h, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * a * ff[k]);
+    }
   }
   for (passo = 0; passo < 2; passo++) {
     for (k = 0; k < n; k++) {
@@ -7741,6 +7792,7 @@ static void desenharBanda(float a, Uint32 agora) {
   }
   if (anda) gfx_recorte_voltar(clip);
   gCel = G_L_CEL;
+  gNaBanda = 0;
   gIdNoAr = "";
   gFocoF = 0.0f; gIniAlvo = 0;
   if (agoraVis) {
@@ -8520,6 +8572,7 @@ int guia_fonte_saude(int i, GuiaFonteSaude *o) {
   o->nome = pref&&pref->nome[0]?pref->nome:F->nome[0] ? F->nome : ltv_tipo_nome(F->tipo);
   o->saude = F->saude; o->canais = F->nCanais; o->comGuia = F->epgCom;
   o->deCache = F->deCache; o->atualizada = F->atualizada; o->chave = F->chave;
+  o->semResposta = F->semResposta;
   return 1;
 }
 const char *guia_canal_fonte(int i){

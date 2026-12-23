@@ -3605,7 +3605,9 @@ void player_abrir(int indiceCatalogo, const char *url) {
     // interativa e o pior caso do #415 — o comentario antigo prometia e o
     // `aberto=0` da miniatura desligava (rev #415).
     avisarCascaAberto(aberto || mini || comVideo);
-    if (ci && ci->imdb[0] && !canalSessao && ajustes_classif_player()) parental_pedir(ci->imdb);
+    // Sempre: sem titulo proprio (canal, ajuste desligado) o pedido vazio apaga
+    // a guia do titulo anterior.
+    parental_pedir(ci && !canalSessao && ajustes_classif_player() ? ci->imdb : NULL);
     // A grade EPG comeca a baixar ja: o banner "agora/a seguir" do OSD e o
     // overlay do guia dependem dela. Idempotente.
     if (canalSessao) { guia_carregar(); epg_iniciar(); } }
@@ -10497,6 +10499,7 @@ static void ponteiroBuscar(int a, int b) {
 // played, pause/scrub keep the button; a new source (tocarFonteInterno) clears it.
 static int skipDisponivel(void) {
   if (player_carregando() || erroFonte || saindo || cine.veu > 0.01f || dvtela_ativa()) return 0;
+  if (ehCanal()) return 0;   // canal ao vivo nao tem trecho de titulo
   if (posplay_visivel()) return 0;   // F11-27: o cartao "A seguir" ocupa o canto do pular
   if (!comVideo) return 1;   // host/screenshot: no pipeline to wait for
   if (!skipLiberado)
@@ -12118,7 +12121,7 @@ void player_desenhar(Uint32 agora) {
   // disso nao volta nesta reproducao.
   {
     // Ajustes > Reproducao > Classificacao no player: desligada, nada da guia sobe.
-    int np = ajustes_classif_player() ? parental_n() : 0;
+    int np = ajustes_classif_player() && !ehCanal() ? parental_n() : 0;
     // A JANELA COMECA QUANDO A RESPOSTA CHEGA, e nao no primeiro quadro.
     //
     // Era `tg < PG_SEG_TOTAL`, com tg contado do primeiro quadro: sete
