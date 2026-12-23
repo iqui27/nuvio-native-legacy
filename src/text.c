@@ -51,11 +51,14 @@ typedef struct {
   unsigned char pagina;
 } AtlasPosGlifo;
 
+// Tudo o que decide a imagem de uma linha, com o texto em hash e tamanho.
+typedef struct { unsigned long long h; unsigned n; int trk, esc; unsigned short estilo;
+                 unsigned char fam, enf, var, cam, piso; } LinhaDe;
+
 typedef struct {
   char chave[288];
   unsigned long hash;   // FNV-1a da chave, para pular o strcmp
-  unsigned long long cruH;   // o texto como o chamador o passou (lcMem)
-  unsigned cruN;
+  LinhaDe cru;          // o pedido como o chamador o fez (lcMem)
   TxtLinha linha;
   float larg;           // txt_tracking: a largura com o espacamento
   unsigned long uso;
@@ -1329,13 +1332,12 @@ static TTF_Font *arLogada;
 // O CAMINHO CURTO DA LINHA JA PRONTA. Achar no cache uma linha que nao mudou
 // custava, por linha e por quadro, a escolha da fonte, a troca de decorativos
 // (glifo a glifo se ha um "·"), um snprintf da chave e o strcmp dela. Aqui o
-// texto CRU leva direto a casa: a entrada guarda o hash de 64 bits e o tamanho
-// dele, zerados quando a casa e liberada. Fonte nova pode mudar a limpeza do
-// texto, entao a tabela e esquecida junto com lgMem.
+// texto CRU leva direto a casa. A entrada guarda o pedido INTEIRO (LinhaDe), zerado
+// quando a casa e liberada: so com o texto, a casa reciclada para o mesmo titulo em
+// outro estilo devolvia a linha errada. Fonte nova pode mudar a limpeza do texto,
+// entao a tabela e esquecida junto com lgMem.
 #define LC_MEM 1024
-typedef struct { unsigned long long h; unsigned n; int trk, esc; unsigned short estilo;
-                 unsigned char fam, enf, var, cam, piso; } LinhaDe;
-static struct { LinhaDe k; unsigned char ok; int slot; } lcMem[LC_MEM];
+static int lcMem[LC_MEM];   // casa do cache + 1; 0 = nada
 // Onde a linha foi cortada para caber: sem espaco no nome do arquivo o corte
 // anda letra a letra, com uma medida a cada uma. `n` < 0: coube inteira.
 #define CT_MEM 256
@@ -3345,9 +3347,9 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   if (curta) {
     cru = linhaDe(estilo, s, familia, enfase, trk);
     casa = linhaDeCasa(&cru, LC_MEM);
-    if (lcMem[casa].ok && !memcmp(&lcMem[casa].k, &cru, sizeof cru)) {
-      Entrada *e = &cache[lcMem[casa].slot];
-      if (e->ocupado && e->cruH == cru.h && e->cruN == cru.n) {
+    if (lcMem[casa]) {
+      Entrada *e = &cache[lcMem[casa] - 1];
+      if (e->ocupado && !memcmp(&e->cru, &cru, sizeof cru)) {
         e->uso = ++relogio;
         e->quadroUso = quadroTxt;
         if (larg) *larg = e->larg;
@@ -3423,8 +3425,8 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
       cache[i].quadroUso = quadroTxt;
       if (larg) *larg = cache[i].larg;
       if (curta) {
-        lcMem[casa].k = cru; lcMem[casa].slot = i; lcMem[casa].ok = 1;
-        cache[i].cruH = cru.h; cache[i].cruN = cru.n;
+        lcMem[casa] = i + 1;
+        cache[i].cru = cru;
       }
       return linhaTinta(cache[i].linha, tinta, tr, tg, tb);
     }
