@@ -475,6 +475,16 @@ test("assinar push (validacoes SSRF/chaves), chamar push (allowlist, sem vazar P
   const txtDec = JSON.stringify(dec);
   assert.ok(!txtDec.includes("busca-secreta-123") && !txtDec.includes("9876") && !txtDec.includes("minha-senha-secreta"));
 
+  // Titulo e perfil so em `detalhe`; o texto padrao e discreto.
+  await apiTv("tok-a", "POST", "/v1/companion/push/chamar", {
+    tvId: TV_A, celId, motivo: "convite_sala", perfilNome: "Henrique", titulo: "Duna",
+  });
+  const sala = JSON.parse(new TextDecoder().decode(
+    await descriptografarWebPushParaTeste(ch.uaKP.privateKey, ch.p256dh, ch.auth, ultimoPushBody)
+  ));
+  assert.deepEqual([sala.title, sala.body], ["TV", "Convite para assistir junto na TV"]);
+  assert.deepEqual(sala.detalhe, { title: "TV (Henrique)", body: "Convite para assistir junto: Duna" });
+
   const chamadaGrupo = await apiTv("tok-a", "POST", "/v1/companion/push/chamar", {
     tvId: TV_A, celId, motivo: "chamar_grupo",
   });
@@ -494,8 +504,8 @@ test("assinar push (validacoes SSRF/chaves), chamar push (allowlist, sem vazar P
   const lista2 = await apiTv("tok-a", "GET", `/v1/companion/dispositivos?tvId=${TV_A}`);
   assert.equal(lista2.body.dispositivos[0].pushAtivo, 0);
 
-  // Rate limit 10/min por conta em push/chamar (3 ja foram usados acima, +7 ok, 11o -> 429).
-  for (let i = 0; i < 7; i++) {
+  // Rate limit 10/min por conta em push/chamar (4 ja foram usados acima, +6 ok, 11o -> 429).
+  for (let i = 0; i < 6; i++) {
     assert.equal((await apiTv("tok-a", "POST", "/v1/companion/push/chamar", { tvId: TV_A, motivo: "chamar_central" })).status, 200);
   }
   assert.equal((await apiTv("tok-a", "POST", "/v1/companion/push/chamar", { tvId: TV_A, motivo: "chamar_central" })).status, 429);
@@ -513,6 +523,47 @@ test("assinar push (validacoes SSRF/chaves), chamar push (allowlist, sem vazar P
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM companion_dispositivo WHERE cel_id = 'cccccccccccccccccccccccccccccccc'").get().n, 0);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM companion_dispositivo WHERE cel_id = 'dddddddddddddddddddddddddddddddd'").get().n, 1);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM companion_dispositivo WHERE cel_id = ?").get(celId).n, 1);
+});
+
+test("push respeita perfil, exceto, validade por motivo e desconexao pelo celular", async (t) => {
+  t.mock.method(Date, "now", () => 1_760_000_040_000);
+  const ch = await gerarChavesTeste();
+  const { env, apiTv, apiPub } = cenario(t);
+  Object.assign(env, { VAPID_PUBLICA: ch.vapidPublica, VAPID_PRIVADA: ch.vapidPrivada, VAPID_CONTATO: "mailto:contato@nuvio.app" });
+  const cels = {};
+  for (const [nome, perfil, escopo] of [["p1", 1, "perfil"], ["p2", 2, "perfil"], ["casa", 1, "casa"]]) {
+    await apiTv("tok-a", "POST", "/v1/companion/tv/sessao", { tvId: TV_A, nomeTv: "Sala", perfil }, perfil);
+    const ini = await apiTv("tok-a", "POST", "/v1/companion/parear/iniciar", { tvId: TV_A, escopo, perfilDono: perfil }, perfil);
+    const { celId, celSegredo } = (await apiPub("/v1/companion/parear/resgatar", { codigo: ini.body.codigo, nomeCel: nome })).body;
+    await apiTv("tok-a", "POST", "/v1/companion/parear/confirmar", { tvId: TV_A, celId, aceitar: 1 }, perfil);
+    assert.equal((await apiPub("/v1/companion/push/assinar", {
+      tvId: TV_A, celId, celSegredo, endpoint: `https://fcm.googleapis.com/fcm/send/${nome}`, p256dh: ch.p256dh, auth: ch.auth,
+    })).status, 200);
+    cels[nome] = { tvId: TV_A, celId, celSegredo };
+  }
+  const origFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = origFetch; });
+  let foi = [];
+  globalThis.fetch = async (u, init) => {
+    foi.push([String(u).split("/").pop(), init.headers.ttl, init.headers.urgency]);
+    return new Response("", { status: 201 });
+  };
+  const chamar = async (corpo) => {
+    foi = [];
+    const r = await apiTv("tok-a", "POST", "/v1/companion/push/chamar", { tvId: TV_A, ...corpo }, 1);
+    assert.equal(r.status, 200);
+    return foi.map((x) => x[0]).sort();
+  };
+  assert.deepEqual(await chamar({ motivo: "convite_sala", titulo: "Duna" }), ["casa", "p1"]);
+  assert.deepEqual(foi[0].slice(1), ["600", "high"]);
+  assert.deepEqual(await chamar({ motivo: "convite_sala", celId: cels.p2.celId }), []);
+  assert.deepEqual(await chamar({ motivo: "chamar_resenha", exceto: cels.p1.celId }), ["casa"]);
+  assert.deepEqual(foi[0].slice(1), ["43200", "normal"]);
+
+  assert.equal((await apiPub("/v1/companion/celular/desconectar", { ...cels.p1, celSegredo: "errado" })).status, 403);
+  assert.equal((await apiPub("/v1/companion/celular/desconectar", cels.p1)).status, 200);
+  assert.equal((await apiPub("/v1/companion/celular/sessao", cels.p1)).status, 403);
+  assert.deepEqual(await chamar({ motivo: "chamar_diario" }), ["casa"]);
 });
 
 test("limites de taxa: iniciar 20/h por conta e resgatar 15/10min por IP; codigo expirado -> 404", async (t) => {

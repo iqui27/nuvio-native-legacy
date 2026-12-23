@@ -782,7 +782,19 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
       copiar_str(m->pushPend.celId, sizeof m->pushPend.celId, cId);
       copiar_str(m->pushPend.motivo, sizeof m->pushPend.motivo,
                  motivo_seguro(mot));
+      m->pushPend.exceto[0] = '\0';
     } else if (suprimido || envWs > 0) {
+      char exceto[sizeof m->pushPend.exceto] = {0};
+      js_texto_raiz_em(ini, fim, "pushExceto", exceto, sizeof exceto);
+      if (exceto[0]) {
+        /* Um celular viu na tela; os outros ainda recebem push. */
+        m->pushPend.ativo = 1;
+        m->pushPend.celId[0] = '\0';
+        js_texto_raiz_em(ini, fim, "motivo", m->pushPend.motivo, sizeof m->pushPend.motivo);
+        copiar_str(m->pushPend.motivo, sizeof m->pushPend.motivo,
+                   motivo_seguro(m->pushPend.motivo));
+        copiar_str(m->pushPend.exceto, sizeof m->pushPend.exceto, exceto);
+      }
       push_aviso_motor(m, i18n("Aviso enviado para o celular."));
     }
     return 1;
@@ -996,6 +1008,7 @@ typedef struct CompHttpReq {
   char       via[64];
   char       perfilHdr[32];
   int        isPost;
+  int        silencioso; /* sem aviso na TV: já houve um pelo WS */
   char       celId[COMP_ID_MAX];
   int        aceitar;
   int        escopoCasa;
@@ -1008,6 +1021,7 @@ typedef struct CompHttpResp {
   int        status;
   char      *corpo;
   size_t     nCorpo;
+  int        silencioso;
   char       celId[COMP_ID_MAX];
   int        aceitar;
   int        escopoCasa;
@@ -1217,6 +1231,7 @@ static void *companion_worker(void *arg) {
       int nc = 0;
       memset(&resp, 0, sizeof resp);
       resp.op = req.op;
+      resp.silencioso = req.silencioso;
       copiar_str(resp.celId, sizeof resp.celId, req.celId);
       resp.aceitar = req.aceitar;
       resp.escopoCasa = req.escopoCasa;
@@ -1525,6 +1540,7 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
       break;
 
     case COMP_HTTP_PUSH_CHAMAR:
+      if (rr->silencioso) break;
       if (rr->status >= 200 && rr->status < 300 && c) {
         int env = js_int(c, fim, "enviados", 0.0);
         int semVapid = js_num(c, fim, "semVapid", 0.0) ? 1 : 0;
@@ -1605,7 +1621,7 @@ int companion_disponivel(void) {
 }
 
 static void montar_corpo_push_locked(const char *celId, const char *motivo,
-                                     char *dst, size_t n) {
+                                     const char *exceto, char *dst, size_t n) {
   Jsw w;
   const char *txt;
   if (!dst || n == 0) return;
@@ -1615,6 +1631,7 @@ static void montar_corpo_push_locked(const char *celId, const char *motivo,
   jsw_cs(&w, "tvId", G.tvId);
   if (celId && celId[0]) jsw_cs(&w, "celId", celId);
   jsw_cs(&w, "motivo", motivo_seguro(motivo));
+  if (exceto && exceto[0]) jsw_cs(&w, "exceto", exceto);
   if (!G.motor.restrito) {
     const char *tit = G.motor.estado.titulo[0]
                           ? G.motor.estado.titulo
@@ -1718,8 +1735,9 @@ void companion_atualizar(uint32_t agora) {
           garantir_tv_id_locked();
           r.op = COMP_HTTP_PUSH_CHAMAR;
           r.isPost = 1;
+          r.silencioso = G.motor.pushPend.exceto[0] != '\0';
           snprintf(r.url, sizeof r.url, "%s/v1/companion/push/chamar", base);
-          montar_corpo_push_locked(cId, mot, r.corpo, sizeof r.corpo);
+          montar_corpo_push_locked(cId, mot, G.motor.pushPend.exceto, r.corpo, sizeof r.corpo);
           enfileirar_http_locked(&r);
         }
       }
@@ -2145,6 +2163,12 @@ int companion_chamar_celular(const char *celId, const char *motivo) {
     return 1;
   }
 
+  /* Cancelar só retira o aviso de quem está com o app aberto; nunca vira push. */
+  if (strcmp(mot, "cancelado") == 0) {
+    pthread_mutex_unlock(&G.mtx);
+    return 0;
+  }
+
   /* WS offline or unavailable: go directly to Web Push endpoint. */
   {
     CompHttpReq r;
@@ -2163,7 +2187,7 @@ int companion_chamar_celular(const char *celId, const char *motivo) {
     r.isPost = 1;
     if (celId && celId[0]) copiar_str(r.celId, sizeof r.celId, celId);
     snprintf(r.url, sizeof r.url, "%s/v1/companion/push/chamar", base);
-    montar_corpo_push_locked(celId, mot, r.corpo, sizeof r.corpo);
+    montar_corpo_push_locked(celId, mot, NULL, r.corpo, sizeof r.corpo);
     int enviado = enfileirar_http_locked(&r);
     pthread_mutex_unlock(&G.mtx);
     return enviado;
