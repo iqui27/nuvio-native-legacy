@@ -1124,7 +1124,7 @@ static void wizard(void){
       if(draft.type!=0&&i==1)value=draft.playlist;
       label(g5p_ativo()?TXT_ILHA_SUB:TXT_ILHA_CORPO,i18n(draft.type!=0&&i==1?"URL da lista M3U":fields[i]),474,g5p_ativo()?y-6:y,700,1);
       g5p_campo((GfxRect){474,y+26,702,60});
-      button(id,i==3?(draft.password[0]?"••••••••":i18n("Senha")):value[0]?value:i18n(i==0?"Sua fonte":i==1?"Servidor":"Usuário"),NULL,474,y+26,702,60,1);
+      button(id,i==3?(draft.password[0]?"••••••••":i18n("Senha")):value[0]?value:i18n(i==0?"Sua fonte":i==2?"Usuário":draft.type?"Endereço HTTP ou HTTPS":"Servidor"),NULL,474,y+26,702,60,1);
     }
     if(g5p_ativo())g5p_nicho((GfxRect){1218,340,610,112});else panel(1218,340,610,112);
     gfx_icone((GfxRect){1246,365,28,28},"aj_smartphone",.9,.9,.9,1);
