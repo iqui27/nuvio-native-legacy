@@ -7066,7 +7066,8 @@ static int celebracaoCoberta(void) {
 #define MAO_TETO_MS  5000u
 static Uint32 maoEm;
 static int maoParada(Uint32 *ultimo, Uint32 agora) {
-  if (maoEm && agora - maoEm < MAO_PARADA_MS && agora - *ultimo < MAO_TETO_MS) return 0;
+  // (Sint32): `agora` e o do inicio do quadro e a tecla pode ser mais nova.
+  if (maoEm && (Sint32)(agora - maoEm) < (Sint32)MAO_PARADA_MS && agora - *ultimo < MAO_TETO_MS) return 0;
   *ultimo = agora;
   return 1;
 }
