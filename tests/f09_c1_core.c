@@ -24,6 +24,7 @@ int ajustes_vidro(void) { return stVidro; }
 int ajustes_vidro_contorno(void) { return stContorno; }
 int ajustes_animacoes_reduzidas(void) { return stReduzida; }
 unsigned ajustes_tinta_sobre_acento(void) { return stTintaAcento; }
+unsigned gfx_mat_foco_tinta(void) { return 0x0B0C0EFFu; }
 int gfx_efeitos_leves(void) { return stLeves; }
 int gfx_efeitos_minimos(void) { return stMinimos; }
 
