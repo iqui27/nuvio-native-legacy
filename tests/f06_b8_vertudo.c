@@ -313,7 +313,8 @@ int desc_vertudo_item(int i, CatItem *dst) {
   return 1;
 }
 int desc_vertudo_item_bruto(int i, CatItem *dst) { return desc_vertudo_item(i, dst); }
-void desc_vertudo_mais(void) {}
+static int stub_desc_pedidos;
+void desc_vertudo_mais(void) { stub_desc_pedidos++; }
 int desc_vertudo_n(void) { return stub_desc_n; }
 int desc_vertudo_n_bruto(void) { return stub_desc_n; }
 int desc_vertudo_pagina(void) { return 0; }
@@ -1348,6 +1349,12 @@ static void teste_diretor_sem_fonte(void) {
   dirCur = DIR_SEGUIR; vtDirOk();
   enviar_tecla(SDLK_DOWN); enviar_tecla(SDLK_RETURN);
   assert(vertudo_pediu_reproduzir() == -1 && vertudo_pediu_abrir() == -1);
+  /* Nem pede a pagina seguinte do catalogo anterior, por quadro ou por tecla. */
+  stub_desc_fim = 0; stub_desc_pedidos = 0;
+  vertudo_atualizar(0.016f, 1300u);
+  tabFocus = 0; enviar_tecla(SDLK_DOWN);
+  assert(!stub_desc_pedidos);
+  stub_desc_fim = 1;
 
   /* Com endereco, a mesma colecao volta a ter "A seguir". */
   snprintf(fonte.base, sizeof fonte.base, "https://nuvio.example");
