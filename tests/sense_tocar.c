@@ -1,4 +1,4 @@
-// O NUVIO SENSE PEDE PARA TOCAR: os pedidos passam pelo roteador real
+// O NUVIO SENSE PEDE PARA TOCAR: os tres pedidos passam pelo roteador real
 // (app.c entra pelo include; pagina, trava, player e fonte guardada sao os do
 // app). So a entrega da URL ao player e do teste.
 //
@@ -6,6 +6,9 @@
 //      mesmo episodio do inicio, nao do ponto salvo; Voltar descarta a
 //      intencao e um "Retomar" segurado continua retomando, com a fonte
 //      guardada.
+//   2. "Retomar" com "Escolher a fonte ao reproduzir" e "Reusar o ultimo link"
+//      ligados: a fonte guardada toca, como no card de Continuar assistindo.
+//      "Do inicio" segue esperando a escolha, como o da pagina.
 //
 //   bash tests/sense_tocar.sh
 #include <assert.h>
@@ -157,6 +160,35 @@ static void doInicioPelaTrava(void) {
   episodioAtual(2);
 }
 
+static void retomarComFonteGuardada(void) {
+  gravarAjustes("escolherFonteManual 0\n");
+  assert(ajustes_fonte_manual() && ajustes_link_reusar());
+  fontevolta_configurar(ajustes_link_reusar(), ajustes_link_prazo_s());
+
+  guardarFonte(2);
+  abrirPagina();
+  pedir(2, 0);
+  assert(player_aberto() && entregas == 0);
+  puts("ok fonte: pedido comum espera a escolha");
+
+  abrirPagina();
+  senseTocarNaPagina(0, PED_RETOMAR, 2, 2);
+  rotearDetalhe();
+  conferirPlayer(2, 0);
+  assert(entregas == 1 && !strcmp(urlDoPlayer, FONTE) && !cwRetomar);
+  puts("ok fonte: Retomar pelo Sense toca a fonte guardada");
+
+  guardarFonte(2);
+  abrirPagina();
+  senseTocarNaPagina(0, PED_INICIO, 2, 2);
+  rotearDetalhe();
+  conferirPlayer(2, 1);
+  assert(entregas == 0);
+  puts("ok fonte: Do inicio pelo Sense espera a escolha");
+  gravarAjustes("escolherFonteManual 1\n");
+  abrirPagina();
+}
+
 int main(void) {
   const char *dados = getenv("NUVIO_DADOS");
   assert(dados && dados[0]);
@@ -173,6 +205,7 @@ int main(void) {
   serie.temporadas[0] = 1; serie.temporadas[1] = 2; serie.nTemporadas = 2;
   cat_definir(&serie, 1);
   doInicioPelaTrava();
+  retomarComFonteGuardada();
   puts("sense_tocar: ok");
   return 0;
 }

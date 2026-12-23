@@ -1608,7 +1608,7 @@ static void abrirTituloDoPainel(void) {
     if (ret && c && c->temporada == rt && c->episodio == re && c->progresso > 0 && c->progresso < 100 &&
         detail_aberto() && perfilPermiteReproduzir(k)) {
       cwEspera = 0; cwRewatch = -1;
-      cwTocarT = rt; cwTocarE = re;
+      cwTocarT = rt; cwTocarE = re; cwRetomar = 1;
       detail_pedir_reproduzir();
       printf("[sense] retomar T%dE%d de %s\n", rt, re, alvo); fflush(stdout);
     }
@@ -10068,6 +10068,18 @@ static void appTempo(Uint32 *marca, const char *bloco) {
 #define APP_TEMPO(bloco) ((void)0)
 #endif
 
+// O Sense abriu a pagina do titulo `k` e pediu para tocar T/E nela, pelo caminho
+// do cartao de retomada. Retomar vale como o do card de Continuar assistindo:
+// "Reusar o ultimo link" toca a fonte guardada sem pedir a escolha de novo.
+static void senseTocarNaPagina(int k, int modo, int t, int e) {
+  if (k < 0 || !detail_aberto() || detail_indice() != k || !perfilPermiteReproduzir(k)) return;
+  cwEspera = 0; cwRewatch = -1;
+  if (e > 0) { cwTocarT = t; cwTocarE = e; }
+  cwRetomar = modo == PED_RETOMAR;
+  if (modo == PED_INICIO) detail_pedir_do_inicio();
+  else detail_pedir_reproduzir();
+}
+
 void app_atualizar(float dt, Uint32 agora) {
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   Uint32 marcaUi = SDL_GetTicks();
@@ -10155,12 +10167,7 @@ void app_atualizar(float dt, Uint32 agora) {
          O indice e conferido de novo: o catalogo pode ter mudado no meio. */
       { int sTocar = senseui_pediu_tocar(), k = sTocar ? cat_indice_por_imdb(simdb) : -1;
         const CatItem *c = k >= 0 ? cat_item(k) : NULL;
-        if (c && detail_aberto() && detail_indice() == k && perfilPermiteReproduzir(k)) {
-          cwEspera = 0; cwRewatch = -1;
-          if (c->episodio > 0) { cwTocarT = c->temporada; cwTocarE = c->episodio; }
-          if (sTocar == PED_INICIO) detail_pedir_do_inicio();
-          else { cwRetomar = 1; detail_pedir_reproduzir(); }
-        } }
+        if (c) senseTocarNaPagina(k, sTocar, c->temporada, c->episodio); }
     }
   }
   {
