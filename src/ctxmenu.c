@@ -2245,6 +2245,13 @@ void ctx_evento(const SDL_Event *e) {
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) { aplicar(); return; }
 }
 
+// A fusao de 120 ms das Animacoes reduzidas. anim_rampa salta quando a politica
+// reduzida esta ligada, e o menu abria e fechava seco.
+static float fusaoReduzida(float v, float alvo, float dt) {
+  float passo = dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS;
+  return alvo > v ? fminf(alvo, v + passo) : fmaxf(alvo, v - passo);
+}
+
 void ctx_atualizar(float dt, Uint32 agora) {
   int i;
   int atual;
@@ -2266,7 +2273,7 @@ void ctx_atualizar(float dt, Uint32 agora) {
   {
     const int menuSolidoF06 = doBibCartaz || doItemLista || (doLista && !doFil);
     if (ajustes_animacoes_reduzidas() || anim_politica_reduzida)
-      anim = anim_rampa(anim, abertoMenu ? 1.0f : 0.0f, dt, (float)NV_MOTION_FADE_REDUCED_MS);
+      anim = fusaoReduzida(anim, abertoMenu ? 1.0f : 0.0f, dt);
     else if (menuSolidoF06)
       anim = anim_rampa(anim, abertoMenu ? 1.0f : 0.0f, dt, 160.0f);
     else if (inlineOn && doPainel) {
@@ -2295,7 +2302,7 @@ void ctx_atualizar(float dt, Uint32 agora) {
   if (aberto) {
     float alvo = pagina == 2 && confNoMenu() ? 1.0f : 0.0f;
     confT = ajustes_animacoes_reduzidas()
-      ? anim_rampa(confT, alvo, dt, (float)NV_MOTION_FADE_REDUCED_MS)
+      ? fusaoReduzida(confT, alvo, dt)
       : anim_mola(confT, alvo, dt, 14.0f);
     if (confT < 0.004f && alvo < 0.5f) confT = 0.0f;
   }
@@ -2305,20 +2312,20 @@ void ctx_atualizar(float dt, Uint32 agora) {
   if (estSaindo) {
     if (!aberto || pagina == 1) estPag = 0.0f;
     else if (ajustes_animacoes_reduzidas())
-      estPag = anim_rampa(estPag, 0.0f, dt, (float)NV_MOTION_FADE_REDUCED_MS);
+      estPag = fusaoReduzida(estPag, 0.0f, dt);
     else estPag = anim_mola(estPag, 0.0f, dt, 14.0f);
     if (estPag < 0.01f) { estPag = 0.0f; estSaindo = 0; }
   } else if (!aberto || pagina != 1) {
     estPag = pagina == 1 ? 1.0f : 0.0f;
   } else if (ajustes_animacoes_reduzidas()) {
-    estPag = soFileira ? 1.0f : anim_rampa(estPag, 1.0f, dt, (float)NV_MOTION_FADE_REDUCED_MS);
+    estPag = soFileira ? 1.0f : fusaoReduzida(estPag, 1.0f, dt);
   } else {
     estPag = anim_mola(estPag, 1.0f, dt, 14.0f);
   }
   if (aberto && pagina == 1 && gradeTv() && !socialEstiloTv()) {
     const int red = ajustes_animacoes_reduzidas(), nasce = estPag < 0.05f;
     #define PASSO_GRADE(v, alvo, mola) (v) = red || nasce ? (alvo) : anim_mola((v), (alvo), dt, (mola))
-    gradeListaT = red && !nasce ? anim_rampa(gradeListaT, gradeMais ? 1.0f : 0.0f, dt, (float)NV_MOTION_FADE_REDUCED_MS)
+    gradeListaT = red && !nasce ? fusaoReduzida(gradeListaT, gradeMais ? 1.0f : 0.0f, dt)
                 : nasce ? (gradeMais ? 1.0f : 0.0f) : anim_mola(gradeListaT, gradeMais ? 1.0f : 0.0f, dt, 14.0f);
     PASSO_GRADE(gradeTamX, (float)gradeTam, NV_MOLA_FOCO);
     for (i = 0; i < 7; i++)

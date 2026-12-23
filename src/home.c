@@ -5418,10 +5418,12 @@ static void home_atualizar_(float dt, Uint32 agora) {
     palcoItemA = fminf(1.0f, palcoItemA + k);
   }
 
+  // Reduzidas: a cena funde em 120 ms no lugar, sem deslize nem corte seco.
+  const float fusaoCenaMs = motionReduzido ? (float)NV_MOTION_FADE_REDUCED_MS : NV_HERO_FADE_MS;
   if (heroSai > 0.0f) {
-    heroSai -= dt * (1000.0f / NV_HERO_FADE_MS);
+    heroSai -= dt * (1000.0f / fusaoCenaMs);
     if (heroSai < 0.0f) heroSai = 0.0f;
-    heroEntra = motionReduzido ? 1.0f : 1.0f - heroSai;
+    heroEntra = 1.0f - heroSai;
   } else {
     heroEntra = 1.0f;
   }
@@ -5442,12 +5444,12 @@ static void home_atualizar_(float dt, Uint32 agora) {
       // deixava a tela no fundo no meio de cada passo. A seta segurada espera a
       // troca em curso e vale a ultima pasta.
       float *fa = &heroEspecialAlpha[r];
-      if (heroEspecialCol[r] != foco.coluna && (motionReduzido || *fa >= 1.0f || *fa <= 0.0f)) {
+      if (heroEspecialCol[r] != foco.coluna && (*fa >= 1.0f || *fa <= 0.0f)) {
         heroEspecialAnt[r] = *fa >= 1.0f ? heroEspecialCol[r] : foco.coluna;
         heroEspecialCol[r] = foco.coluna;
         *fa = 0.0f;
       }
-      *fa = motionReduzido ? 1.0f : anim_rampa(*fa, 1.0f, dt, NV_HERO_FADE_MS);
+      *fa = fminf(1.0f, *fa + dt * (1000.0f / fusaoCenaMs));
     }
     int nAnim = fileiras[r].n + (fileiras[r].verTudo ? 1 : 0);
     if (nAnim > MAX_CARDS) nAnim = MAX_CARDS;
@@ -7359,7 +7361,7 @@ static void desenhaHero(Uint32 agora, float saida) {
       // estourado o prazo, o lado que entra seria vazio passando pela tela, e
       // ai vale o esvanecimento de sempre. Efeitos minimos (GPU fraca) tambem
       // esvanecem: o deslize pinta duas artes de tela por quadro durante a
-      // troca. Animacoes reduzidas: troca seca, como antes.
+      // troca. Animacoes reduzidas: funde no lugar.
       int desliza = heroDirDesejado != 0 && !heroEstourou && !motionReduzido &&
                     ajustes_hero_deslizar() && !gfx_efeitos_minimos();
       heroEstourou = 0;
@@ -7373,8 +7375,8 @@ static void desenhaHero(Uint32 agora, float saida) {
         heroDeslizaDir = heroDirDesejado;
       } else {
         heroDesliza = 1.0f;
-        heroSai = (motionReduzido || !arteD) ? 0.0f : 1.0f;
-        heroEntra = (motionReduzido || !arteD) ? 1.0f : 0.0f;
+        heroSai = !arteD ? 0.0f : 1.0f;
+        heroEntra = !arteD ? 1.0f : 0.0f;
       }
       heroDirDesejado = 0;
       heroTrocaEm = SDL_GetTicks() + NV_HERO_INTERVALO_MS;
