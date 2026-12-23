@@ -4182,7 +4182,7 @@ static void dvTelaNota(int recusa, int perfil) {
   // No relogio do quadro (como o aviso do audio que a TV nao toca): a nota
   // nasce no mesmo quadro em que a tela comeca a esvair.
   snprintf(toastTexto, sizeof toastTexto, "%s", t);
-  snprintf(toastIcone, sizeof toastIcone, "aj_info"); toastCor = 0;
+  snprintf(toastIcone, sizeof toastIcone, "aj_info"); toastCor = 1;   // F2Cwo: recuo do DV em ambar
   toastAte = dvRelogio() + 7000u;
 }
 // Por quadro: os sinais reais do backend para a maquina, e o que cada saida
@@ -7652,7 +7652,7 @@ static void corpoCenas(GfxRect r, float a, void *u) {
     marcacena_tempo(m[idx].seg, tbuf, sizeof tbuf);
     if (ajustes_vidro()) gfx_cor(lr, 14.0f / rowH, 1, 1, 1, 0.04f * a * (1.0f - f));
     else gfx_cor(lr, 14.0f / rowH, 0.14f, 0.15f, 0.17f, 0.65f * a * (1.0f - f));
-    plrui_linha_foco(lr, 14.0f, a * f);
+    plrui_linha_foco_aro(lr, 14.0f, a * f);
     gfx_icone((GfxRect){ x + 16.0f, y + (rowH - 18.0f) * 0.5f, 18.0f, 18.0f },
               "pl_star-f", 0.91f, 0.776f, 0.502f, a * 0.95f);
     { TxtLinha lt = txt_linha(TXT_G21B, tbuf, 243, 242, 239, 255);
