@@ -60,7 +60,7 @@ panel-left list-x bell audio-lines layers type sliders-horizontal book-open user
 alarm-clock badge-check captions chart-column chevrons-down circle-check circle-dot compass droplet feather film funnel globe image image-plus inbox key key-round layout-list life-buoy link list-ordered list-video loader log-in map maximize-2 menu message-square monitor-play mouse-pointer move-horizontal pause picture-in-picture-2 play quote send server settings-2 shield sparkle stethoscope telescope thumbs-up unlink wand sparkles corner-up-left book-open-text
 pipette blend spotlight paint-roller
 trophy crosshair circle contrast hexagon ribbon
-lock lock-open lock-keyhole corner-down-left bell-ring bookmark-x folder-input circle-minus folder cloud-off circle-help step-forward circle-slash chevron-left
+lock lock-open lock-keyhole corner-down-left bell-ring bell-off bookmark-x folder-input circle-minus folder cloud-off circle-help step-forward circle-slash chevron-left
 ellipsis
 hard-drive volume-2 volume-x package tag radio-tower newspaper
 tv layout-grid unplug chevron-down chevron-up arrow-left arrow-right
@@ -76,6 +76,7 @@ usb monitor-x calendar-clock calendar-plus calendar-x skip-back arrow-up-right l
 library-big triangle diamond notebook-pen
 bell-off bell-plus calendar-check
 columns-3 panels-top-left users-round
+rectangle-horizontal bookmark-plus scan-line list-filter
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e
@@ -91,6 +92,8 @@ LOCAIS="farol smile"
 # A linha "columns-3 panels-top-left users-round" e do FLUXO 04 (overlay do Sense,
 # 22/12): Abrir no Comparar (UWCYc), Personalizar o inicio (rfEqe) e A dois
 # (JJRj8). SVG da tag 1.48.0 transcritos a mao.
+# "rectangle-horizontal bookmark-plus scan-line list-filter" e do FLUXO 04 (D3-03, D4-05, O1-07,
+# D8-05): o estilo Paisagem, o vazio dos Salvos e o Diagnosticar da Saude. SVG transcritos a mao da tag 1.48.0.
 # A linha "list-music copy-plus circle-user" e do CINEMA B (fluxo 02, 17/12):
 # Ver faixas e Salvar no Apple Music da secao Musica (CB-11/12), e
 # a autora da resenha em Resenhas (CB-14). O "skip-back"

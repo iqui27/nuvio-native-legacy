@@ -23,6 +23,9 @@
 
 // Abre no menu "Encontrar pessoas". 1 quando abriu.
 int  pessoas_abrir(void);
+// O mesmo, ja com o teclado da busca aberto (D6-05 da Dock). `modo` = 0 para
+// digitar ou TECLADO_MODO_* (teclado.h) para falar ou usar o celular.
+int  pessoas_abrir_busca(int modo);
 // Abre direto em "Meu perfil".
 int  pessoas_abrir_perfil(void);
 

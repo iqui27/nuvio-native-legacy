@@ -110,12 +110,17 @@ enum {
   SP_SENSE_ESCOLHA5,
   SP_SENSE_SOFA,
   SP_SENSE_FAMILIA,
-  SP_SENSE_FRASE      // D8-07: frase digitada no campo (spainel_sense_frase)
+  SP_SENSE_FRASE,     // D8-07: frase digitada no campo (spainel_sense_frase)
+  SP_SENSE_RESPOSTA   // a resposta pronta so cabe no overlay (comparar, sofa, lista...)
 };
 void spainel_abrir_sense(void);
 int  spainel_pediu_sense(int *arg);
 // D8-07/08: a frase digitada no campo da aba Sense (fica ao voltar do painel).
 const char *spainel_sense_frase(void);
+// O1-02 a O1-07: a resposta do pedido feito por voz volta para dentro da Dock.
+// 1 = a Dock mostra (chame spainel_retomar_sense); 0 = fica no overlay.
+int  spainel_sense_assumir(const char *frase);
+void spainel_sense_voltou_perguntas(void);   // I1-08
 void spainel_sense_desfazer_saude(void);
 int  spainel_sense_desfazer_saude_alvo(const char *chave, int hdr);
 int  spainel_sense_comparar_indices(int *catIndices, int max);

@@ -186,6 +186,14 @@ static void semearResumo(const char *imdb, const char *sinopse) {
   extras_resumo_definir(imdb, &r);
 }
 
+// Abre na aba Salvos (o Sense e a primeira da faixa) e espera a trava da entrada,
+// que conta quadros de 1/60 s e nao o relogio.
+static void abrirSalvos(SDL_Window *w) {
+  spainel_abrir();
+  spainel_ir_aba(0);   /* SP_ABA_SALVOS (salvospainel.c) */
+  quadros(w, 40);
+}
+
 int main(int argc, char **argv) {
   const char *dir = getenv("NUVIO_DADOS");
   char id1[24], id2[24], id3[24];
@@ -260,8 +268,7 @@ int main(int argc, char **argv) {
   quadros(w, 30);
 
   printf("\ntoque curto:\n");
-  spainel_abrir();
-  durante(w, 400);
+  abrirSalvos(w);
   empurrar(SDL_KEYDOWN, SDLK_RETURN);
   quadros(w, 2);
   confere("KEYDOWN sozinho ainda nao abre nada", spainel_aberto() && !ctx_aberto());
@@ -273,8 +280,7 @@ int main(int argc, char **argv) {
   durante(w, 300);
 
   printf("\nsegurar OK:\n");
-  spainel_abrir();
-  durante(w, 400);
+  abrirSalvos(w);
   toque(w, SDLK_DOWN);                         // segunda linha: tem indice
   empurrar(SDL_KEYDOWN, SDLK_RETURN);
   durante(w, NV_HOLD_MS / 2);
@@ -299,7 +305,9 @@ int main(int argc, char **argv) {
 
   printf("\nremover dos salvos:\n");
   r0 = spainel_n_reconstrucoes();
-  // "Remover dos Salvos" e a PRIMEIRA opcao desde que "Mais informações" saiu.
+  // "Tirar dos Salvos" e a ULTIMA opcao (D2-05: Abrir, Mover, Marcar, Tirar); a
+  // lista nao da a volta, entao Baixo de sobra para nela.
+  for (i = 0; i < 6; i++) toque(w, SDLK_DOWN);
   capturaAssentada(w, "salvos-segurar-remover.png", 20);
   toque(w, SDLK_RETURN);
   quadros(w, 4);
@@ -316,8 +324,7 @@ int main(int argc, char **argv) {
   durante(w, 300);
 
   printf("\nextensao no lugar de mais informacoes:\n");
-  spainel_abrir();
-  durante(w, 400);
+  abrirSalvos(w);
   toque(w, SDLK_DOWN); toque(w, SDLK_DOWN);    // quarta linha (a segunda saiu),
   toque(w, SDLK_DOWN);                         // que so existe na lista local
   empurrar(SDL_KEYDOWN, SDLK_RETURN);
