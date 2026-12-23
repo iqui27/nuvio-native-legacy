@@ -12,6 +12,7 @@
 
 // Complete apps link both producers. Legacy isolated fixtures may omit them;
 // an absent cleanup boundary defers deletion, never invents addon absence.
+extern unsigned addons_versao(void) NV_PERFIL_OPCIONAL;
 extern int fil_addon_ausente(const char *, const char *) NV_PERFIL_OPCIONAL;
 extern int col_podar_fontes_addon(int (*)(const char *, const char *)) NV_PERFIL_OPCIONAL;
 extern int cf_precisa_migrar(void) NV_PERFIL_OPCIONAL;
@@ -60,8 +61,10 @@ void colfileiras_contexto(void) {
 // A MESMA RESPOSTA DE NOVO. A conta manda a lista inteira em todo ciclo de sync, e
 // reler ~500 KB de JSON no fio de desenho parava a tela por 52-61 ms (TCL) para
 // concluir que nada mudou. Vale so enquanto a colecao em memoria for exatamente a
-// que essa resposta deixou: mesma revisao, mesmo perfil.
-static struct { unsigned long long hash; size_t tam; unsigned rev, ger; int r; } ultimaConta;
+// que essa resposta deixou: mesma revisao, mesmo perfil. E a mesma lista de addons:
+// a poda tira as fontes de quem foi desinstalado, e so a releitura as devolve quando
+// o addon volta. addons_versao so sobe quando a lista muda de verdade.
+static struct { unsigned long long hash; size_t tam; unsigned rev, ger, addons; int r; } ultimaConta;
 static unsigned long long hashJson(const char *s, size_t *tam) {
   unsigned long long h = 14695981039346656037ull;
   const char *p = s;
@@ -73,9 +76,12 @@ static unsigned long long hashJson(const char *s, size_t *tam) {
 static int receber(const char *json, int fresco, int semente) {
   size_t tam = 0;
   unsigned long long hash = fresco && json ? hashJson(json, &tam) : 0;
+  // Lida antes da poda: se a lista trocar no meio, a proxima resposta e relida.
+  unsigned addons = addons_versao ? addons_versao() : 0;
   colfileiras_contexto();
   if (tam && tam == ultimaConta.tam && hash == ultimaConta.hash &&
       ultimaConta.rev == col_revisao() && ultimaConta.ger == fil_perfil_geracao() &&
+      ultimaConta.addons == addons &&
       geracaoCol == ultimaConta.ger && !sementeCol && col_tem_conta() && col_conta_fresca() &&
       !(cf_precisa_migrar && cf_precisa_migrar())) return ultimaConta.r;
   ultimaConta.tam = 0;
@@ -145,6 +151,7 @@ static int receber(const char *json, int fresco, int semente) {
   if (tam && valida && col_tem_conta()) {
     ultimaConta.hash = hash; ultimaConta.tam = tam; ultimaConta.r = r;
     ultimaConta.rev = col_revisao(); ultimaConta.ger = fil_perfil_geracao();
+    ultimaConta.addons = addons;
   }
   return r;
 }
