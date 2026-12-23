@@ -601,10 +601,13 @@ static float trocaT = 1.0f, trocaV;
 // A opacidade anda num relogio proprio, nao na mola: com ela o corpo novo levava
 // ~7 quadros para se ler (um vazio no meio da troca) e os dois titulos se
 // escreviam um sobre o outro. Titulo: sai em 80 ms, entra em 120. Corpo: o que
-// sai e pintado uma vez num alvo proprio (corpoAnt) e se apaga em 90 ms enquanto
-// o novo acende por cima; sem ele o painel ficava preto por tres quadros.
+// sai e pintado uma vez num alvo proprio (corpoAnt) e se apaga em 80 ms; o novo
+// acende a partir de 40, quando o antigo ja vai no fim. Sem ele o painel ficava
+// preto por tres quadros; juntos desde o comeco, as listas se escreviam uma
+// sobre a outra.
 static float trocaMs = 1000.0f;
-#define SP_CORPO_SAI_MS 90.0f
+#define SP_CORPO_SAI_MS   80.0f
+#define SP_CORPO_ENTRA_MS 40.0f
 static GfxMini corpoAnt;
 static float corpoAntH;
 static void corpoAntGuardar(void);
@@ -613,6 +616,8 @@ static int trocaDir;
 // Animacoes reduzidas: a aba so funde, nada desliza.
 static float trocaAnda(void) { return ajustes_animacoes_reduzidas() ? 0.0f : 1.0f; }
 static char tituloAnt[96];
+static float tituloAntY;                      // a linha do titulo muda com o resumo
+static char resumoAgora[160], resumoAnt[160];   // o resumo acima do titulo, "" sem ele
 // O cabecalho em foco: a faixa de abas aberta (D1-09) e o titulo em pilula
 // (D1-08), cada um na mola do foco. focoMemoria e quanto a linha de origem fica
 // marcada enquanto o controle esta la em cima.
@@ -2946,6 +2951,8 @@ static void trocaIniciar(int dir) {
   if (!aberto || entrada < 0.9f) { trocaT = 1.0f; trocaV = 0.0f; return; }
   if (trocaT < 0.02f) return;   // ja armada neste quadro (Editar -> outra aba)
   snprintf(tituloAnt, sizeof tituloAnt, "%s", tituloAgora());
+  tituloAntY = SP_TIT_Y;
+  snprintf(resumoAnt, sizeof resumoAnt, "%s", resumoAgora);
   corpoAntGuardar();
   trocaDir = dir < 0 ? -1 : 1; trocaT = 0.0f; trocaV = 0.0f; trocaMs = 0.0f; trocaSoCorpo = 0;
 }
@@ -8949,10 +8956,15 @@ static void desenharPainel(Uint32 agora) {
   // fade curto (some na primeira metade do deslize). O resumo e o titulo novos
   // entram do lado da aba nova, o titulo antigo sai para o outro; so alfa e
   // posicao, as linhas de texto ficam no cache de text.c.
-  { float tt = trocaT, ft = tt >= 1.0f ? 1.0f : anim_clamp((trocaMs - (corpoAntH > 0.0f ? 24.0f : 0.0f)) / 100.0f, 0.0f, 1.0f);
-    if (spComKicker) dkTexto(20, 500, buf, NV_C_GLASS_FG_66,
+  { float tt = trocaT, ft = tt >= 1.0f ? 1.0f : anim_clamp((trocaMs - (corpoAntH > 0.0f ? SP_CORPO_ENTRA_MS : 0.0f)) / 100.0f, 0.0f, 1.0f);
+    float sai = 1.0f - anim_clamp(trocaMs / 80.0f, 0.0f, 1.0f), fr = tt >= 1.0f ? 1.0f : anim_clamp((trocaMs - 80.0f) / 120.0f, 0.0f, 1.0f);
+    snprintf(resumoAgora, sizeof resumoAgora, "%s", spComKicker ? buf : "");
+    if (!strcmp(resumoAgora, resumoAnt)) fr = 1.0f;
+    else if (tt < 0.999f && resumoAnt[0] && sai > 0.0f)
+      dkTexto(20, 500, resumoAnt, NV_C_GLASS_FG_66, SP_X + x + 32.0f, SP_KICK_Y, SP_INTERNO, a * sai);
+    if (resumoAgora[0]) dkTexto(20, 500, resumoAgora, NV_C_GLASS_FG_66,
                              SP_X + x + 32.0f + (float)trocaDir * trocaAnda() * SP_TITULO_DESLIZE * 0.5f * (1.0f - tt),
-                             SP_KICK_Y, SP_INTERNO, a * ft);
+                             SP_KICK_Y, SP_INTERNO, a * fr);
     // O que vem abaixo (barra de opcoes e lista) entra deslizando.
     xl = (float)trocaDir * trocaAnda() * SP_TROCA_DESLIZE * (1.0f - tt);
     al = ft; }
@@ -8968,7 +8980,7 @@ static void desenharPainel(Uint32 agora) {
     float des = (float)trocaDir * trocaAnda() * SP_TITULO_DESLIZE;
     if (tt < 0.999f && tituloAnt[0]) {
       float fo = 1.0f - anim_clamp(trocaMs / 80.0f, 0.0f, 1.0f);
-      if (fo > 0.0f) dkTitulo(40, 700, tituloAnt, NV_C_GLASS_FG, tx - des * tt, SP_TIT_Y, maxT, -0.7f, a * fo);
+      if (fo > 0.0f) dkTitulo(40, 700, tituloAnt, NV_C_GLASS_FG, tx - des * tt, tituloAntY, maxT, -0.7f, a * fo);
     }
     if (editando) {
       // D1-03: o lapis de 26 e "Editar abas" em 40/700, 36 a direita dele.
