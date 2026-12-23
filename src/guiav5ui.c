@@ -315,9 +315,11 @@ static void clear_catalog(void){
   for(int k=0;k<2;k++){free(vod_done[k]);vod_done[k]=NULL;}
   free(inventory);free(series_catalog);inventory=series_catalog=NULL;count=total=series_count=0;source_loaded=categories_missing=vod_categories_pending=0;vod_lazy=vod_failed=vod_cache_checked=vod_snapshot_served=0;vod_cache_key[0]=0;memset(vod_done_count,0,sizeof vod_done_count);vod_selected_slot=-1;vod_revision++;vod_free(&vod_data);free(vod_order);free(vod_layout);vod_order=NULL;vod_layout=NULL;vod_size=vod_rows=0;}
 static void gs_reset(void);
+static void input_fechar(void);
 static void context(void){
   int p=perfis_ativo();const char *owner=sessao_usuario();if(!owner)owner="";
   if(profile==p&&!strcmp(account,owner))return;
+  input_fechar();
   sources_cancel();sources_edit[0]=0;
   gs_reset();catalog_group[0]=0;
   if(atomic_load(&busy))worker_cancel=1;
@@ -544,6 +546,7 @@ static void v21_restaurar_catalogo(void){
   episodes_mode=0;
 }
 static void go(const char *name){
+  input_fechar();
   if(!strcmp(screen,"edremoto-tv")&&strcmp(name,"edremoto-tv")){
     edremoto_encerrar();
     celular_fechar();
@@ -622,7 +625,7 @@ static int merge_mixed_vod(void){
 void g5ui_open(const char *name){context();
   /* Perfil Kids: o VOD abre na Biblioteca Kids (V-21, VM15). */
   if(!strcmp(name,"vod-filmes")&&rules.kids)name="vod-kids";
-  if(gv_is(screen)&&!gv_is(name))gv_deixa();go(name);edit=-1;
+  if(gv_is(screen)&&!gv_is(name))gv_deixa();go(name);
   if(!strcmp(name,"busca")){go(gv_pagina);gv_busca_abrir();return;}
   if(gv_is(name))gv_abrir(name);
   else{gv_side_open=0;vod_sidebar=0;}
@@ -684,6 +687,7 @@ void g5ui_forget(void){
   profile=-1;
 }
 void g5ui_close(void){
+  input_fechar();
   if(mv_aberto){
     video_mv_parar_todos();memset(&mvctl,0,sizeof mvctl);memset(mv_extra_on,0,sizeof mv_extra_on);
     mv_main_req=0;mv_aberto=0;for(int i=0;i<4;i++){mv_ok[i]=0;mv_born[i]=0;}
@@ -691,7 +695,7 @@ void g5ui_close(void){
   if(!strcmp(screen,"edremoto-tv"))edremoto_encerrar();
   gv_numero[0]=0;gv_numero_desde=0;gv_ok_pressionado=gv_ok_solta_consumir=0;gv_consumir_keyup=0;
   memset(&gd_ilha_est,0,sizeof gd_ilha_est);gd_folha_troca_reset();
-  sources_cancel();gs_reset();celular_fechar();phone_stage=0;screen[0]=0;edit=-1;worker_cancel=1;erase(draft.password,sizeof draft.password);nav=-1;
+  sources_cancel();gs_reset();celular_fechar();phone_stage=0;screen[0]=0;worker_cancel=1;erase(draft.password,sizeof draft.password);nav=-1;
 }
 int g5ui_active(void){return screen[0]!=0;}
 static void persist(void){
@@ -720,9 +724,35 @@ void g5ui_save_source(const char *playlist,const char *xml,int type,int live,int
   jsw_chave(&w,"groups");jsw_arr_ini(&w);for(int i=0;i<group_count;i++){jsw_obj_ini(&w);jsw_cs(&w,"name",groups[i]);jsw_ci(&w,"on",group_on[i]);jsw_obj_fim(&w);}jsw_arr_fim(&w);
   jsw_obj_fim(&w);filename(file,sizeof file,"source");save_failed=!jsw_texto_final(&w)||!dados_gravar(file,jsw_texto_final(&w));jsw_livre(&w);
 }
-static void input(int field,const char *title,const char *initial,int secret){
-  edit=field;teclado_contexto("Guia TV");teclado_abrir_com(title,"",field==1||field==2?95:TECLADO_LONGO,alphabet,initial);
-  if(secret)teclado_mascarar(1);
+/* input(): o teclado do app (teclado.h) por cima da pagina, em toda plataforma:
+ * grade na TV, campo do sistema no celular, folha no desktop. Ele pertence a
+ * tela que o abriu: sair dela fecha o teclado e descarta o que foi digitado. */
+static char edit_tela[48];
+static Uint32 edit_saida;   /* fechado com resultado: o cartao ainda apaga sobre a pagina */
+static SDL_Keycode edit_tecla;   /* a tecla que o fechou; a repeticao dela morre aqui */
+#define INPUT_SAIDA_MS 400
+static void input(int field,const char *title,const char *initial,int senha){
+  edit=field;edit_saida=0;snprintf(edit_tela,sizeof edit_tela,"%s",screen);
+  gv_ok_desde=0;gv_ok_longo=0;   /* o soltar deste OK vai para o teclado */
+  teclado_contexto("Guia TV");teclado_abrir_com(title,"",field==1||field==2?95:TECLADO_LONGO,alphabet,initial);
+  if(senha){teclado_tipo(TECLADO_TIPO_SENHA);teclado_mascarar(1);}
+}
+static void input_fechar(void){
+  if(edit<0&&!edit_saida)return;
+  if(edit>=0||!teclado_aberto())teclado_fechar_imediato();
+  if(edit==8)sources_edit[0]=0;
+  if(edit==9||edit==10)gv_ed_canal_id[0]=0;
+  edit=-1;edit_saida=0;
+}
+static void input_passo(void){
+  static Uint32 ultimo;Uint32 ms=SDL_GetTicks(),d=ms-ultimo;ultimo=ms;
+  if(edit>=0&&strcmp(edit_tela,screen))input_fechar();
+  if(edit<0&&!edit_saida)return;
+  if(edit_saida&&(teclado_aberto()||ms-edit_saida>INPUT_SAIDA_MS)){
+    if(!teclado_aberto())teclado_esquecer();
+    edit_saida=0;return;
+  }
+  teclado_atualizar(d?fminf((float)d,50)/1000:1.0f/60,ms);
 }
 /* Phone setup: a short pairing SESSION (test -> choices -> done), same token,
  * Host/Origin and expiry as the single-use pairing. The page only builds JSON
@@ -1731,9 +1761,7 @@ int g5ui_draw(void){
     modal_draw(modal_sai);gv_ff_camada=NULL;gv_ff_parado=0;gd_sem_ponteiro=0;sem_foco=0;
     gfx_sem_transformar();gfx_opacidade_grupo=og;
   }
-#ifdef NV_DESKTOP_UI
-  if(edit>=0)teclado_desenhar(SDL_GetTicks());   /* input(): the desktop text field */
-#endif
+  if(edit>=0||edit_saida)teclado_desenhar(SDL_GetTicks());   /* input() */
   return 1;
 }
 /* Minha noite (minhanoite.h): the personal channel chip; guia.c relays it. */
@@ -1782,7 +1810,7 @@ static void activate(int id){
       go("setup-teste");test_ok=0;start(1);return;}
     credential_field=id;
     if(draft.type==0)input(id,id==0?"Servidor":id==1?"Usuário":"Senha",id==0?draft.server:id==1?draft.user:draft.password,id==2);
-    else input(3,"URL da lista M3U",draft.playlist,1);return;
+    else input(3,"URL da lista M3U",draft.playlist,0);return;
   }
   if(!strcmp(screen,"setup-teste")){if(id==1)go("setup-credenciais");else if(test_ok)go("setup-importar");else start(1);return;}
   if(!strcmp(screen,"setup-importar")){
@@ -1798,7 +1826,7 @@ static void activate(int id){
     else if(id>=2&&id<2+group_count){if(adult_group(groups[id-2]))want_pin(2);else group_on[id-2]=!group_on[id-2];}
     return;
   }
-  if(!strcmp(screen,"setup-epg")){if(id==0)draft.epg=!draft.epg;else if(id==1)input(4,"URL XMLTV",draft.xmltv,1);else{persist();if(save_failed)snprintf(message,sizeof message,"%s",i18n("Não foi possível salvar a lista"));else go("setup-pronto");}return;}
+  if(!strcmp(screen,"setup-epg")){if(id==0)draft.epg=!draft.epg;else if(id==1)input(4,"URL XMLTV",draft.xmltv,0);else{persist();if(save_failed)snprintf(message,sizeof message,"%s",i18n("Não foi possível salvar a lista"));else go("setup-pronto");}return;}
   if(!strcmp(screen,"setup-pronto")){if(id==0)gv_voltar();else if(id==1)go("vod-filmes");else{pg_n=0;go("fontes-gerenciar");}return;}
   if(!strcmp(screen,"parental-pin")){
     size_t n=strlen(pin_value);
@@ -1949,19 +1977,22 @@ int g5ui_event(const SDL_Event *e){
     }
     if(gv_consumir_keyup&&ku==gv_consumir_keyup){gv_consumir_keyup=0;return 1;}
   }
-#ifdef NV_DESKTOP_UI
+  /* Voltar segurado fecha so o teclado: a repeticao nao desce para a pagina. */
+  if(e->type==SDL_KEYDOWN&&edit_tecla){
+    if(e->key.repeat&&e->key.keysym.sym==edit_tecla)return 1;
+    edit_tecla=0;
+  }
   /* Prioridade estrita: confirmacao/PIN (exceto teclado proprio edit==7) > teclado > resto. */
   int pin_frente=(!strcmp(screen,"parental-pin")||!strcmp(screen,"parental-desbloqueio"))&&edit!=7;
   if(!pin_frente&&edit>=0&&teclado_aberto()){
     teclado_evento(e);
+    gv_ok_desde=0;gv_ok_longo=0;
     if(!teclado_aberto()){
-      if(e->type==SDL_KEYDOWN)gv_consumir_keyup=e->key.keysym.sym;
+      if(e->type==SDL_KEYDOWN)gv_consumir_keyup=edit_tecla=e->key.keysym.sym;
       if(gv_ok_pressionado)gv_ok_solta_consumir=1;
-      gv_ok_desde=0;gv_ok_longo=0;
     }
     return 1;
   }
-#endif
   if(e->type==SDL_KEYDOWN&&gv_arrow(e->key.keysym.sym))gv_exit_armed=0;
   int handled=g5ui_event_inner(e);
   if(e->type==SDL_KEYDOWN&&!e->key.repeat&&gv_arrow(e->key.keysym.sym)&&pose==gv_foco_pose()){
@@ -1971,14 +2002,13 @@ int g5ui_event(const SDL_Event *e){
   }return handled;
 }
 static int gv_sports(void);
+static int gs_picker_busca(const char *texto);
 void g5ui_update(void){
   context();
   if(!atomic_load(&busy)&&!strncmp(screen,"vod-",4)&&guia_catalog_refresh_revision()!=vod_refresh_revision){
     if(draft.type==0)vod_begin();else{action[0]=0;start(2);}
   }
-#ifdef NV_DESKTOP_UI
-  if(edit>=0)teclado_atualizar(1.0f/60,SDL_GetTicks());
-#endif
+  input_passo();
   if(gv_is(screen))gv_tick();
   gs_tick();
   {int agora=!strncmp(screen,"multiview-",10);
@@ -2078,7 +2108,8 @@ void g5ui_update(void){
           if(strcmp(screen,"setup-epg")){draft.epg=1;g5ui_save_source(draft.playlist,draft.xmltv,draft.type,draft.live,draft.movies,draft.series,draft.epg);epg_recarregar();guia_recarregar(0);}
         }else glem_aviso_curto(i18n("Endereço inválido"));
       }
-      else if(field==5){snprintf(query,sizeof query,"%s",t);gd_busca_invalidar();focus=!strcmp(screen,"busca-tv")?5150:-1;}
+      else if(field==5&&gs_picker_busca(t));
+      else if(field==5){snprintf(query,sizeof query,"%s",t);gd_busca_invalidar();focus=!strcmp(screen,"busca-tv")?5150:gv_sports()?focus:-1;}
       else if(field==6)snprintf(draft.name,sizeof draft.name,"%s",t);
       else if(field==7){snprintf(pin_value,sizeof pin_value,"%s",t);start(3);}
       else if(field==8&&sources_edit[0]){
@@ -2104,7 +2135,8 @@ void g5ui_update(void){
           gv_snap_force=1;dirty=1;
         }else if(field==10)glem_aviso_curto(i18n("Endereço inválido"));
       }
-    }if(field==8)sources_edit[0]=0;if(field==9||field==10)gv_ed_canal_id[0]=0;teclado_esquecer();
+    }if(field==8)sources_edit[0]=0;if(field==9||field==10)gv_ed_canal_id[0]=0;
+    edit_saida=SDL_GetTicks()|1;   /* o texto e apagado da memoria quando o cartao termina de sair */
   }
   if(!strcmp(screen,"setup-celular-tv")||(!strcmp(screen,"setup-pronto")&&phone_stage==3)){
     char data[CEL_CORPO_MAX+1];
@@ -3835,9 +3867,8 @@ static int gv_activate(void){
     if(focus==5134){gv_go("ajustes");return 1;}
     return 1;}
   if(!strcmp(screen,"busca-tv")){
-    /* Campo: no desktop o teclado do app; na TV o teclado de input() nao e
-     * desenhado nem recebe teclas, entao o campo abre a Busca do Spotlight
-     * (teclado proprio, IME e voz), como Voz e Usar o celular. */
+    /* Campo: no desktop o teclado do app; na TV o campo abre a Busca do
+     * Spotlight (teclado proprio, IME e voz), como Voz e Usar o celular. */
     if(focus==5150){
 #ifdef NV_DESKTOP_UI
       input(5,i18n("Buscar"),query,0);
@@ -3925,7 +3956,7 @@ static int gv_activate(void){
           if(gv_aj_sub==1937){guia_fonte_alternar(gv_aj_source_off+focus-1985);gv_snap_force=1;}
           else epg_recarregar();
         }else if(focus==1955)g5ui_open("setup-tipo");
-        else if(focus==1975)input(4,"URL XMLTV",draft.xmltv,1);
+        else if(focus==1975)input(4,"URL XMLTV",draft.xmltv,0);
         else if(focus==1956||focus==1957){gv_aj_source_off+=focus==1956?-6:6;focus=1985;}
         return 1;
       }
@@ -3947,7 +3978,7 @@ static int gv_activate(void){
       if(focus==1960)gv_voltar();else if(focus==1961)gv_go("epg-verificando");
     }else if(!strcmp(screen,"epg-saude")){
       gd_saude_montar();
-      if(focus==1975)input(4,"URL XMLTV",draft.xmltv,1);
+      if(focus==1975)input(4,"URL XMLTV",draft.xmltv,0);
       else if(focus==1976&&gd_saude_pag>0){gd_saude_pag--;focus=1970;}
       else if(focus==1977&&(gd_saude_pag+1)*GD_SAUDE_PAG<gd_saude_total){gd_saude_pag++;focus=1970;}
       else if(focus>=1970&&focus<1970+GD_SAUDE_PAG){
@@ -3974,7 +4005,7 @@ static int gv_activate(void){
     }
     else if(focus==1710){guia_recarregar(0);gv_snap_force=1;}
     else if(focus==1700||focus==1701){use_saved=0;draft.type=focus==1700?1:0;draft.live=draft.movies=draft.series=draft.epg=1;g5ui_open("setup-credenciais");}
-    else if(focus==1702){input(4,"URL XMLTV",draft.xmltv,1);}
+    else if(focus==1702){input(4,"URL XMLTV",draft.xmltv,0);}
     else if(focus==1703){use_saved=0;draft.live=draft.movies=draft.series=draft.epg=1;phone();}
     else g5ui_open("fontes-gerenciar");
     return 1;
@@ -4435,11 +4466,12 @@ static void gv_tick(void){
   }
 }
 
-/* Camada bloqueante (PIN parental ou confirmacao explicita no Guia):
+/* Camada bloqueante (PIN parental, teclado ou confirmacao explicita no Guia):
  * enquanto ativa, o lembrete E-04 e adiado e nao intercepta teclado. */
 int g5ui_camada_bloqueante(void){
   if(!g5ui_active())return 0;
   if(!strcmp(screen,"parental-pin")||!strcmp(screen,"parental-desbloqueio"))return 1;
+  if(edit>=0&&teclado_aberto())return 1;
   if(!strcmp(screen,"dvr-lista")&&dvr_conf_ativo)return 1;
   if(!strcmp(screen,"fontes-gerenciar")&&sources_remove>=0)return 1;
   return 0;

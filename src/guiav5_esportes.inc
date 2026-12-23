@@ -1307,6 +1307,15 @@ static int gs_picker_arrow(SDL_Keycode k) {
   return 1;
 }
 
+/* O texto do campo "Buscar competições" filtra a coluna das ligas. */
+static int gs_picker_busca(const char *texto) {
+  if (!gs_picker_open || !gv_sports()) return 0;
+  snprintf(gs_picker_query, sizeof gs_picker_query, "%s", texto);
+  gs_picker_league = 0;
+  focus = 3239;
+  return 1;
+}
+
 static int gs_picker_activate(void) {
   if (!gs_picker_open) return 0;
   int spIds[16], nSp = gs_picker_sports(spIds);
