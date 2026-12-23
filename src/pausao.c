@@ -77,6 +77,7 @@ static int    visivel;
 static float  anim;            // 0..1, entrada/saida (mola normal; fade linear 120 ms reduzido)
 static Uint32 desdeQuando;     // quando a condicao passou a valer; 0 = nao vale
 static Uint32 comT0;           // quando o painel subiu: relogio da rotacao dos comentarios
+static Uint32 ambT0;           // relogio da tela ambiente: o Sense aberto por cima o segura
 static int    comProntos;      // havia comentarios quando o painel subiu (nao pula depois)
 static int    idxItem = -1;
 static char   idItem[64];      // o titulo de idxItem (#190; ver pausao.h)
@@ -160,6 +161,12 @@ static void painelSaindo(void) {
 // on the next frame, which is exactly what the web's schedulePauseOverlay() does.
 void pausao_activity(void) {
   desdeQuando = 0;
+}
+
+// O Sense aberto por cima da pausa: ler o painel dele nao conta como espera, e
+// Voltar devolve o Painel de Pausa, nao a tela ambiente.
+void pausao_segurar_ambiente(Uint32 agora) {
+  if (visivel && ambOverride == 0 && ambAlfa <= 0.0f) ambT0 = agora;
 }
 
 void pausao_dispensar(void) {
@@ -370,7 +377,7 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
     if (!desdeQuando) desdeQuando = agora;
     if (!visivel && agora - desdeQuando >= PAUSAO_ESPERA_MS) {
       painelResetInteracao();
-      visivel = 1; comT0 = agora;
+      visivel = 1; comT0 = ambT0 = agora;
       // So entra no painel o que ja chegou: comentario tardio faria a ficha
       // inteira subir 140 px no meio da leitura.
       comProntos = pausacom_n() > 0;
@@ -414,7 +421,7 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
   if (visivel) {
     const CatItem *c = cat_item(pausao_indice());
     const char *arte = c && c->backdrop[0] ? artehero_url(c) : NULL;
-    unsigned ms = agora - comT0;
+    unsigned ms = agora - ambT0;
     int liga = ajustes_pausa_ambiente();
     if (ambOverride > 0) {
       GLuint t = (liga && arte && arte[0]) ? tex_obter_hero(arte) : 0;
