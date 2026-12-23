@@ -15,16 +15,45 @@
 
 // F11: o mesmo degradê de borda no OSD e na pausa. Compor a camada de
 // tela cheia na própria rampa mantém uma passada com dither (GFX_GRAD4).
-static inline void plrVeuBase(float w, float h, float altura, float base, float ponto, float meio, float fim) {
-  if (w <= 0 || h <= 0 || altura <= 0) return;
+static inline GfxRect plrVeuParadas(float w, float h, float altura, float base, float ponto, float meio, float fim,
+                                    float pos[3], unsigned cor[3]) {
   float topo = fmaxf(0, h - altura);
   GfxRect r = {0, base > 0 ? 0 : topo, w, base > 0 ? h : h - topo};
   float inicio = (topo - r.y) / r.h;
-  float pos[] = {inicio, inicio + ponto * (1 - inicio), 1};
-  unsigned cor[] = {(unsigned)lroundf(255 * base),
-                    (unsigned)lroundf(255 * (base + (1 - base) * meio)),
-                    (unsigned)lroundf(255 * (base + (1 - base) * fim))};
+  pos[0] = inicio; pos[1] = inicio + ponto * (1 - inicio); pos[2] = 1;
+  cor[0] = (unsigned)lroundf(255 * base);
+  cor[1] = (unsigned)lroundf(255 * (base + (1 - base) * meio));
+  cor[2] = (unsigned)lroundf(255 * (base + (1 - base) * fim));
+  return r;
+}
+static inline void plrVeuBase(float w, float h, float altura, float base, float ponto, float meio, float fim) {
+  float pos[3];
+  unsigned cor[3];
+  if (w <= 0 || h <= 0 || altura <= 0) return;
+  GfxRect r = plrVeuParadas(w, h, altura, base, ponto, meio, fim, pos, cor);
   gfx_degrade(r, 0, 0, 3, pos, cor);
+}
+
+// Os veus de leitura da P3: a tela com a base (plrVeuBase) e as sombras atras da
+// ficha e, com `direita`, do elenco. `a` = a pausa, `painel` = a ficha (0 na tela
+// ambiente). Uma passada; as tres de antes quando ela nao pode sair.
+static inline void plrVeuPausa(float w, float h, float altura, float base, float ponto, float a, float painel, int direita) {
+  const unsigned cheia[3] = {NV_C_FLOW00_HERO_SCRIM_65, NV_C_VEU_TELA_SOLIDO, NV_C_FLOW00_HERO_SCRIM_OPEN};
+  float dy = h - 1080.0f;
+  GfxVeuElipse el[2] = {{{-560, 260 + dy, 1570, 680}, {0.45f, 0.68f, 1}}, {{560, 285 + dy, 1744, 640}, {0.35f, 0.62f, 1}}};
+  unsigned cor[3];
+  for (int i = 0; i < 3; i++) cor[i] = (cheia[i] & ~255u) | (unsigned)((cheia[i] & 255u) * painel);
+  if (painel > 0.004f && base > 0 && w > 0 && h > 0 && altura > 0) {
+    float pos[3], f = (float)((cor[0] & 255u) + (cor[1] & 255u)) / (float)((cheia[0] & 255u) + (cheia[1] & 255u));
+    float forca[2] = {f, direita ? f : 0};
+    unsigned corV[3];
+    plrVeuParadas(w, h, altura, base, ponto, 0.55f * a, 0.85f * a, pos, corV);
+    if (gfx_veu_leitura(w, h, pos, corV, el, cheia, forca)) return;
+  }
+  plrVeuBase(w, h, altura, base, ponto, 0.55f * a, 0.85f * a);
+  if (painel <= 0.004f) return;
+  for (int i = 0; i < 1 + (direita != 0); i++)
+    gfx_degrade_radial(el[i].r, 0.5f, 0.5f, 0.5f, 0.5f, 3, el[i].pos, cor);
 }
 
 // P3 · M5 (prancha u5l3PM): luz que atravessa a peca de ponta a ponta a cada
