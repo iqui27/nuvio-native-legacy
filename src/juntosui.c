@@ -135,11 +135,6 @@ static void unpackTok(uint32_t tok, float *r, float *g, float *b, float *a) {
   if (a) *a = (float)(tok & 255u) / 255.0f;
 }
 
-static unsigned packRGBA(int r, int g, int b, int a) {
-  return ((unsigned)(r & 255) << 24) | ((unsigned)(g & 255) << 16) |
-         ((unsigned)(b & 255) << 8) | (unsigned)(a & 255);
-}
-
 static void corTok(GfxRect r, float raio, uint32_t tok, float aMult) {
   float cr, cg, cb, ca;
   unpackTok(tok, &cr, &cg, &cb, &ca);
