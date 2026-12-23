@@ -2263,9 +2263,12 @@ static void desenhaFaixaAberta(const CatItem *ci, int r, float px, float py,
     // O logo ocupa a esquerda da mesma faixa. Se os outros chips consumirem
     // todo o espaço, omitir o par é melhor que atravessar o logo ou o canto
     // arredondado do card.
-    if (badgeX >= xMin) {
+    // No meio da abertura o cartao alarga e passa a caber: o selo acende, nao pula.
+    static char donoSelo;
+    float cabe = foco_vivo(&donoSelo, (int)((uintptr_t)ci >> 4), badgeX >= xMin);
+    if (cabe > 0.004f) {
       cx = badgeX;
-      badge_imdb(cx, cy + (ch - BADGE_H) * 0.5f, imdbRating, 0, a);
+      badge_imdb(cx, cy + (ch - BADGE_H) * 0.5f, imdbRating, 0, a * cabe);
     }
   }
   // 5. Progresso em andamento: fio na base, dentro do raio do card.
