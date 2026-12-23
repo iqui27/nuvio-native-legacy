@@ -469,13 +469,15 @@ static void corpoFilmo(GfxRect r,float a,void *u) {
   if(folhaAnterior!=5&&(selecionado<0||selecionado>=fd_ficha()->n))return;
   GfxRect fim=area((GfxRect){1090,50,770,980}),g=ilha_corpo_rect();
   float dx=r.x+r.w-(fim.x+fim.w),dy=r.y-fim.y;
-  /* content appears only once the growing island holds it whole */
-  float cob=fminf(g.w/fim.w,g.h/fim.h),rev=fminf(1,fmaxf(0,(cob-.96f)/.04f));
+  // O conteudo entra nos ultimos 40% da ilha, recortado por ela, no lugar final.
+  float cob=fminf(g.w/fim.w,g.h/fim.h),rev=anim_suave((cob-.6f)/.36f);
   int atual=camada; float pa=alpha;
   camada=folhaAnterior; alpha=a*entrada*rev;
+  GfxRecorteAnt corte=gfx_recorte_dentro(g.x,g.y,g.w,g.h);
   gfx_transformar(0,0,1,dx,dy);
   overlay(fd_ficha());
   gfx_sem_transformar();
+  gfx_recorte_voltar(corte);
   if(atual&&rev>.5f)alvosFolha(atual,dx,dy);
   camada=atual; alpha=pa;
 }
