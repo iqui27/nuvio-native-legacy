@@ -1,3 +1,6 @@
+#ifdef NV_ANDROID
+#include "android.h"
+#endif
 #include "tex_cache.h"
 #include "tick32.h"
 #include "marco.h"
@@ -3347,7 +3350,11 @@ static int threadDecode(void *arg) {
   // jank que justificou o LOW era do decode INTEIRO + media de area; com o
   // decode escalado e a bilinear o trabalho por arte caiu 5x, e a TV tem
   // quatro nucleos. Se o pior quadro voltar a 40 ms com pend>0, volta o LOW.
+#ifdef NV_ANDROID
+  android_prioridade(0);   // o SDL de Android nao muda o nice daqui (visto na TCL: ficava em -4)
+#else
   SDL_SetThreadPriority(SDL_THREAD_PRIORITY_NORMAL);
+#endif
   for (;;) {
     SDL_LockMutex(mtx);
     while (rodando && (decIni == decFim || !decodeCabe()))
