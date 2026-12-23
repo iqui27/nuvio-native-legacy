@@ -1112,6 +1112,7 @@ int vertudo_pediu_relogio(void) { int v = pedRelogio; pedRelogio = 0; return v; 
 
 static int nItens(void) {
   if (servidorAtivo) return servidorN > 0 ? servidorN : 0;
+  if (semFonte) return 0;   // nada foi pedido: a lista guardada e a da colecao anterior
   int n = desc_vertudo_n();
   if (!vitTudo || !vitTudoFiltro) return n;
   unsigned rev = desc_vertudo_revisao();
