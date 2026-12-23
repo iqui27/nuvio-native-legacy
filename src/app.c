@@ -10101,6 +10101,21 @@ static void playerTentarDeNovo(void) {
     aguardandoFonte = 1;
   }
 }
+// O diagnostico tambem oferece "Tentar de novo" com o video tocando (pausas,
+// buffer baixo). Ai a mesma fonte reabre no lugar, no ponto exato: a guardada e
+// a parte de um pacote nao tem lugar na lista (stream_atual() < 0), e o caminho
+// do erro largaria o arquivo delas para buscar outro. Recusou, ou ja falhou:
+// vale o do erro.
+static void senseTentarAberto(void) {
+  if (!player_id_canal()[0] && !player_quer_sair() && aguardandoFonte == 0 && !player_fonte_falhou() &&
+      !video_falhou() && player_recarregar_vod()) {
+    // O prazo da abertura e o de recarregarFonteVOD.
+    if (fonteVODAutomatica) fonteVODDesde = SDL_GetTicks() | 1u;
+    else fonteManualDesde = SDL_GetTicks() | 1u;
+    return;
+  }
+  playerTentarDeNovo();
+}
 // O diagnostico conta a falha por alguns minutos com o player ja fechado: a
 // nova tentativa abre a pagina do titulo da sessao e retoma o episodio dela.
 static void senseTentarFechado(void) {
@@ -12526,7 +12541,7 @@ void app_atualizar(float dt, Uint32 agora) {
   cenas_atualizar();
   if (senseTentar) {
     senseTentar = 0;
-    if (aguardandoFonte != 2 && player_aberto()) playerTentarDeNovo();
+    if (aguardandoFonte != 2 && player_aberto()) senseTentarAberto();
   }
   { int daSense = senseFontes && player_aberto();
   senseFontes = 0;

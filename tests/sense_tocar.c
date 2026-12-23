@@ -10,7 +10,8 @@
 //      ligados: a fonte guardada toca, como no card de Continuar assistindo.
 //      "Do inicio" segue esperando a escolha, como o da pagina.
 //   3. "Tentar de novo" do diagnostico: com o player aberto, a fonte da sessao
-//      reabre no mesmo episodio (sem fonte, a busca recomeca); com ele ja
+//      reabre no mesmo episodio (sem fonte, a busca recomeca); se o video
+//      ainda toca, ela recarrega no lugar, sem nova busca; com o player ja
 //      fechado, a pagina do titulo abre e retoma o episodio.
 //
 //   bash tests/sense_tocar.sh
@@ -29,7 +30,12 @@ static void testeDefinirFonte(const char *u) {
 static const char *testeUsuario(void) { return "conta"; }
 #define sessao_usuario testeUsuario
 #define player_definir_fonte testeDefinirFonte
+// O pipeline de verdade nao existe aqui: o teste diz se ele aceita recarregar.
+static int recargaAceita, recargas;
+static int testeRecarregar(void) { recargas += recargaAceita; return recargaAceita; }
+#define player_recarregar_vod testeRecarregar
 #include "../src/app.c"
+#undef player_recarregar_vod
 #undef player_definir_fonte
 
 // Fora do formato do IMDb: nenhum fio de rede sai para a ficha.
@@ -208,6 +214,24 @@ static void tentarDeNovo(void) {
   playerTentarDeNovo();
   assert(player_aberto() && aguardandoFonte == 1 && entregas == 0);
   puts("ok tentar: sem fonte, a busca recomeca");
+
+  // Video de pe pela fonte guardada, que nao tem lugar na lista: recarrega no
+  // lugar. Recusada a recarga, ou com o erro na tela, vale a busca.
+  recargaAceita = 1; recargas = 0;
+  aguardandoFonte = 0;
+  senseTentarAberto();
+  assert(recargas == 1 && player_aberto() && aguardandoFonte == 0 && entregas == 0);
+  recargaAceita = 0;
+  senseTentarAberto();
+  assert(recargas == 1 && aguardandoFonte == 1);
+  recargaAceita = 1;
+  aguardandoFonte = 0;
+  player_erro_fonte();
+  assert(player_fonte_falhou());
+  senseTentarAberto();
+  assert(recargas == 1 && aguardandoFonte == 1 && !player_fonte_falhou());
+  recargaAceita = 0;
+  puts("ok tentar: video de pe recarrega no lugar; recusado ou com erro, busca");
 
   // Com fonte: a mesma reabre, no mesmo episodio e no ponto salvo.
   cat_id_stream(0, 2, 2, alvo, sizeof alvo);
