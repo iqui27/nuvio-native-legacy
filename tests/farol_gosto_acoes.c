@@ -62,6 +62,7 @@ static SDL_Event mkKey(SDL_Keycode sym, int repeat) {
 
 static void teclaAj(SDL_Keycode sym) {
   SDL_Event e = mkKey(sym, 0);
+  for (int q = 0; q < 60; q++) ajustes_atualizar(0.016f, gMs);   // keys wait for the page to open (320 ms)
   ajustes_evento(&e);
   ajustes_atualizar(0.016f, gMs);
 }
@@ -519,12 +520,12 @@ static void testarAjustesEGostoUI(void) {
     int steps = 0;
     while (triSecFoco != AJS_SOBRE && steps++ < AJ_MAX_SECOES) teclaAj(SDLK_DOWN);
     assert(triSecFoco == AJS_SOBRE);
-    teclaAj(SDLK_RETURN);
+    teclaAj(SDLK_RETURN);   // the topic is "Sense" since 22/12/2026 (prancha E2Dt7h)
     assert(triIlha == TRI_LISTA);
     steps = 0;
-    while (!(triTopico(focoItem) && !strcmp(TELA[focoItem].titulo, "Farol")) &&
+    while (!(triTopico(focoItem) && !strcmp(TELA[focoItem].titulo, "Sense")) &&
            steps++ < AJ_N_TELA) teclaAj(SDLK_DOWN);
-    assert(triTopico(focoItem) && !strcmp(TELA[focoItem].titulo, "Farol"));
+    assert(triTopico(focoItem) && !strcmp(TELA[focoItem].titulo, "Sense"));
     teclaAj(SDLK_RETURN);
     assert(triSubmenu >= 0);
     steps = 0;

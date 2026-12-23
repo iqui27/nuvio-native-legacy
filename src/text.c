@@ -809,6 +809,14 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 22, PESO_TXT_R },   // TXT_VOD_22R
   { 40, PESO_TXT_B },   // TXT_VOD_40B (título das páginas sociais)
   { 52, PESO_TXT_B },   // TXT_VOD_52B (resultado da votação em grupo)
+  { 68, PESO_TXT_B },   // TXT_VOD_68B (Ajustes em ilhas)
+  { 57, PESO_TXT_B },   // TXT_VOD_57B (Ajustes em ilhas)
+  { 50, PESO_TXT_B },   // TXT_VOD_50B (Ajustes em ilhas)
+  { 46, PESO_TXT_B },   // TXT_VOD_46B (Ajustes em ilhas)
+  { 44, PESO_TXT_B },   // TXT_VOD_44B (Ajustes em ilhas)
+  { 42, PESO_TXT_B },   // TXT_VOD_42B (Ajustes em ilhas)
+  { 31, PESO_TXT_B },   // TXT_VOD_31B (Ajustes em ilhas)
+  { 23, PESO_TXT_S },   // TXT_VOD_23S (Ajustes em ilhas)
   { 66, PESO_TXT_S },   // TXT_VOD_66S
   { 32, PESO_TXT_S },   // TXT_VOD_32S
   { 32, PESO_TXT_M },   // TXT_VOD_32M

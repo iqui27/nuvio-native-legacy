@@ -206,6 +206,7 @@ static void uxAbrirEditor(int op) {
     }
     iptvListaSessao=nv_perfil_sessao_ler();
   }
+  if(op==AJ_IPTV_ACOES && ajIptvLinhaPropria())ajIptvAlvoAtual();
   uxOp = op; uxOriginal = uxValorAtual(op); uxPendente = uxOriginal;
   if(op==AJ_IPTV_CONTA || ajIptvGerenciador(op))iptvListaSessao=nv_perfil_sessao_ler();
   if(ajIptvGerenciador(op))iptvTipoPagina=ajIptvTipo(op);
@@ -239,6 +240,12 @@ static int ajIptvSelecionarAlvo(void) {
   }
   return 0;
 }
+// A conta escolhida vira o alvo das acoes e da remocao (linhas da propria pagina).
+static int ajIptvAlvoAtual(void) {
+  if(!iptv_conta_selecionada(&iptvAlvo))return 0;
+  iptvAlvoSessao=nv_perfil_sessao_ler();return 1;
+}
+static int ajIptvLinhaPropria(void) { return triBladeLayout() && (focoOp==AJ_IPTV_REMOVER || focoOp==AJ_IPTV_ACOES); }
 static void ajIptvListaAbrir(int tipo) {
   ajIptvLimparForm();
   int op=AJ_IPTV_LISTA_XTREAM+tipo-IPTV_XTREAM;
@@ -264,6 +271,7 @@ static void ajIptvNovaAbrir(int op) {
 static void ajIptvVoltar(void) {
   int op=uxEditor?uxOp:-1;
   uxCancelar();
+  if((op==AJ_IPTV_EXCLUIR || op==AJ_IPTV_ACOES) && ajIptvLinhaPropria())return;   // aberto da propria linha
   if(op==AJ_IPTV_EXCLUIR) { uxAbrirEditor(AJ_IPTV_ACOES);return; }
   if(op==AJ_IPTV_ACOES) { ajIptvListaAbrir(iptvTipoPagina);return; }
   if(ajIptvGerenciador(op)) { iptvTipoPagina=0;return; }
@@ -272,7 +280,7 @@ static void ajIptvVoltar(void) {
   int tipo=iptvForm.tipo,nova=iptvForm.nova;
   ajIptvLimparForm();teclado_esquecer();
   if(nova)ajIptvListaAbrir(tipo);
-  else if(ajIptvSelecionarAlvo())uxAbrirEditor(AJ_IPTV_ACOES);
+  else if(ajIptvSelecionarAlvo()) { focarOpcao(AJ_IPTV_LISTA_XTREAM+tipo-IPTV_XTREAM);uxAbrirEditor(AJ_IPTV_ACOES); }
   else ajIptvListaAbrir(tipo);
 }
 static void ajIptvEsquecer(const IptvConta *c) {
@@ -339,7 +347,7 @@ static void uxAplicar(void) {
       uxCancelar();ajIptvLimparForm();iptvForm.tipo=iptvAlvo.tipo;iptvForm.sessao=iptvAlvoSessao;
       focarOpcao(AJ_IPTV_NOME);scrollY=velY=0;return;
     }
-    if(!uxPendente) { uxAbrirEditor(AJ_IPTV_ACOES);return; }
+    if(!uxPendente) { if(ajIptvLinhaPropria())uxCancelar();else uxAbrirEditor(AJ_IPTV_ACOES);return; }
     IptvConta c;
     if(!iptv_conta_remover(&c)) { uxNotificar("Não foi possível agora. Tente novamente.");return; }
     ajIptvEsquecer(&c);ajIptvEspelhar();guia_recarregar(1);ajIptvListaAbrir(c.tipo);return;
