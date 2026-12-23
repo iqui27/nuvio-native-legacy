@@ -42,6 +42,7 @@ extern int sensepolitica_tem_restricao_dura(const SensePolitica *p) __attribute_
 #ifndef NV_FAROLDICA_PURO
 #include "ajustes.h"
 #include "modal21.h"
+#include "anim.h"
 #include "text.h"
 #include "focoprof.h"
 #include "ponteiro.h"
