@@ -62,4 +62,4 @@ rm -f "$outdir"/f10-*.png "$outdir/SHA256SUMS.txt"
   ls -1 f10-*.png | sort | xargs "${sha[@]}" > SHA256SUMS.txt
   "${sha[@]}" -c SHA256SUMS.txt
 )
-echo "f10_shot_all: PASS (61 captures 1920x1080 + SHA256SUMS verified in $outdir)"
+echo "f10_shot_all: PASS (77 captures 1920x1080 + SHA256SUMS verified in $outdir)"
