@@ -36,6 +36,7 @@ void perfisedit_fechar(void);
 void perfisedit_evento(const SDL_Event *e);
 void perfisedit_atualizar(float dt, Uint32 agora);
 void perfisedit_desenhar(Uint32 agora);
+void perfisedit_desenhar_saida(Uint32 agora, float a);   // o painel fechado, enquanto o véu sai
 // Com o mural de filmes atrás, o véu só escurece.
 void perfisedit_sem_desfoque(int sem);
 // Foco da lista, para os testes.
