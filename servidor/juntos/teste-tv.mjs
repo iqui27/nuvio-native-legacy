@@ -377,7 +377,8 @@ test("companion.js: PWA e sw.js validos em sintaxe, CSP, manifest e sem jargao t
 
   // Safari iOS: push sempre chama event.waitUntil(self.registration.showNotification(...))
   assert.match(sw, /addEventListener\("push"/);
-  assert.match(sw, /event\.waitUntil\(\s*self\.registration\.showNotification\(/);
+  assert.match(sw, /event\.waitUntil\(avisar\(event\)\)/);
+  assert.match(sw, /return self\.registration\.showNotification\(/);
   assert.match(sw, /addEventListener\("notificationclick"/);
 
   // Extrai o <script> inline da PWA e valida ambos via `node --check`
@@ -790,6 +791,24 @@ test("Companion: clicar no push de busca volta ao controle e foca o teclado", as
   clients.matchAll = async () => [];
   await clicar("chamar_busca");
   assert.equal(janelaAberta, "/c");
+});
+
+test("sw.js: titulo e perfil so aparecem no aviso quando a opcao esta ligada", async () => {
+  for (const [ligada, esperado] of [[undefined, "TV"], [false, "TV"], [true, "TV (Ana)"]]) {
+    const eventos = {};
+    let titulo, espera;
+    const caches = ligada === undefined ? undefined : { open: async () => ({ match: async () => (ligada ? {} : undefined) }) };
+    vm.runInNewContext(swCompanion(), { URL, caches, self: {
+      addEventListener(tipo, fn) { eventos[tipo] = fn; },
+      registration: { showNotification(t) { titulo = t; } },
+    } });
+    eventos.push({
+      data: { json: () => ({ title: "TV", body: "Convite", detalhe: { title: "TV (Ana)", body: "Duna" } }) },
+      waitUntil(p) { espera = p; },
+    });
+    await espera;
+    assert.equal(titulo, esperado);
+  }
 });
 
 test("companion.js Onda 5: rotas /g/:codigo, zero jargao PT/EN/ES, parse local CSV/ZIP e validacoes", async () => {

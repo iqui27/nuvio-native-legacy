@@ -475,6 +475,16 @@ test("assinar push (validacoes SSRF/chaves), chamar push (allowlist, sem vazar P
   const txtDec = JSON.stringify(dec);
   assert.ok(!txtDec.includes("busca-secreta-123") && !txtDec.includes("9876") && !txtDec.includes("minha-senha-secreta"));
 
+  // Titulo e perfil so em `detalhe`; o texto padrao e discreto.
+  await apiTv("tok-a", "POST", "/v1/companion/push/chamar", {
+    tvId: TV_A, celId, motivo: "convite_sala", perfilNome: "Henrique", titulo: "Duna",
+  });
+  const sala = JSON.parse(new TextDecoder().decode(
+    await descriptografarWebPushParaTeste(ch.uaKP.privateKey, ch.p256dh, ch.auth, ultimoPushBody)
+  ));
+  assert.deepEqual([sala.title, sala.body], ["TV", "Convite para assistir junto na TV"]);
+  assert.deepEqual(sala.detalhe, { title: "TV (Henrique)", body: "Convite para assistir junto: Duna" });
+
   const chamadaGrupo = await apiTv("tok-a", "POST", "/v1/companion/push/chamar", {
     tvId: TV_A, celId, motivo: "chamar_grupo",
   });
@@ -494,8 +504,8 @@ test("assinar push (validacoes SSRF/chaves), chamar push (allowlist, sem vazar P
   const lista2 = await apiTv("tok-a", "GET", `/v1/companion/dispositivos?tvId=${TV_A}`);
   assert.equal(lista2.body.dispositivos[0].pushAtivo, 0);
 
-  // Rate limit 10/min por conta em push/chamar (3 ja foram usados acima, +7 ok, 11o -> 429).
-  for (let i = 0; i < 7; i++) {
+  // Rate limit 10/min por conta em push/chamar (4 ja foram usados acima, +6 ok, 11o -> 429).
+  for (let i = 0; i < 6; i++) {
     assert.equal((await apiTv("tok-a", "POST", "/v1/companion/push/chamar", { tvId: TV_A, motivo: "chamar_central" })).status, 200);
   }
   assert.equal((await apiTv("tok-a", "POST", "/v1/companion/push/chamar", { tvId: TV_A, motivo: "chamar_central" })).status, 429);

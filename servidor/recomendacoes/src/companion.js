@@ -733,10 +733,13 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
       const subs = (q.results || []).filter((s) => !exceto.has(s.cel_id));
       if (!subs.length) return noStore(h.json({ ok: 1, enviados: 0, removidos: 0 }));
 
-      const msg = textoNotificacao(motivo, tv.nome_tv, corpo?.perfilNome, corpo?.titulo);
+      // Tela bloqueada: sem titulo nem perfil. O celular so mostra `detalhe` se a pessoa ligar a opcao.
+      const msg = textoNotificacao(motivo, tv.nome_tv);
+      const detalhe = textoNotificacao(motivo, tv.nome_tv, corpo?.perfilNome, corpo?.titulo);
       const payload = {
         title: msg.title,
         body: msg.body,
+        ...(detalhe.title !== msg.title || detalhe.body !== msg.body ? { detalhe } : {}),
         url: PUSH_POR_MOTIVO[motivo].url,
         tag: `nuvio-companion-${tvId}-${motivo}`,
         motivo,
