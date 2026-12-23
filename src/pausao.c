@@ -930,26 +930,15 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   }
 
   // --- VEUS P3 (sem divisor horizontal): veu de tela 30% Vidro / 42% Solido +
-  // veu de borda 520 px numa passada unica com dither. ------------------------
+  // veu de borda 520 px e as sombras de leitura de P3, sem arestas visiveis no
+  // quadro congelado, numa passada unica com dither. --------------------------
   { int vid = ajustes_vidro();
     unsigned veuTelaTok = vid ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO;
     float baseA = GFX_TOK_A(veuTelaTok) * panelA;
     float bordaH = anim_mistura(PAUSAO_VEU_BORDA, 400.0f, ambA);
     float ponto = anim_mistura(0.45f, 0.55f, ambA);
-    plrVeuBase(NV_TELA_W, NV_TELA_H, bordaH, baseA, ponto, 0.55f * a, 0.85f * a); }
-
-  // Sombras de leitura de P3, sem arestas visiveis no quadro congelado.
-  if (panelA > 0.004f) {
-    float pos[] = {0.45f, 0.68f, 1};
-    unsigned cor[] = {(NV_C_FLOW00_HERO_SCRIM_65 & ~255u) | (unsigned)((NV_C_FLOW00_HERO_SCRIM_65 & 255u) * panelA),
-                      (unsigned)((NV_C_VEU_TELA_SOLIDO & 255u) * panelA), NV_C_FLOW00_HERO_SCRIM_OPEN};
-    float dy = NV_TELA_H - 1080.0f;
-    gfx_degrade_radial((GfxRect){-560, 260 + dy, 1570, 680}, 0.5f, 0.5f, 0.5f, 0.5f, 3, pos, cor);
-    if (NV_TELA_W >= 1500.0f && (comProntos || (ajustes_pausa_elenco() && c->nElenco))) {
-      pos[0] = 0.35f; pos[1] = 0.62f;
-      gfx_degrade_radial((GfxRect){560, 285 + dy, 1744, 640}, 0.5f, 0.5f, 0.5f, 0.5f, 3, pos, cor);
-    }
-  }
+    int direita = NV_TELA_W >= 1500.0f && (comProntos || (ajustes_pausa_elenco() && c->nElenco));
+    plrVeuPausa(NV_TELA_W, NV_TELA_H, bordaH, baseA, ponto, a, panelA, direita); }
 
   // --- A PILULA DA ILHA diz "Pausado" (suprimida em P3-F10 sem Ilha ou sem relogio) ---
   if (visivel && !semIlha && ajustes_relogio_ligado() && !(cena && cena->temAviso)) {

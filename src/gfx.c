@@ -58,6 +58,7 @@ typedef struct {
   GLint vtex, vdensv, vamostrav;   // os mesmos dados no vertex shader (solve uma vez por rect)
   GLint g4c[4], g4p;   // uG4c0..3 e uG4p: GFX_GRAD4, GFX_SOMBRA_CX, GFX_BRILHO
   GLint g4d, g4q;      // uG4d[4] e uG4q: o segundo degrade do GFX_DEGRADE_PAR
+  GLint rampa;         // uRampa[4]: o PV_GRAD (ver rampaReta)
   GLint giro;    // uGiro do VS: rotacao de grupo (gfx_girar)
   float giroAtual[4];
   float ditherAtual;
@@ -87,7 +88,7 @@ static int b3Ativo = -1;
 // quadro: sombra 6,8 ms, cartao 6,4, degrade 5,7, brilho 4,3. gfx_rect troca de
 // programa sozinho quando os uniforms garantem o MESMO pixel (varEscolher).
 enum { PV_CARD, PV_CARD_VEU, PV_FUNDO, PV_SOMBRA, PV_BRILHO, PV_ARTE, PV_ARTE_VEU, PV_FUNDO_VEU, PV_JANELA_VEUS, PV_FUNDO_TAB,
-       PV_VITRINE_DIN, PV_VEU_CSS, PV_VITRINE_DUAS, PV_COPIA, PV_N };
+       PV_VITRINE_DIN, PV_VEU_CSS, PV_VITRINE_DUAS, PV_COPIA, PV_GRAD, PV_GRAD_LEVE, PV_N };
 static const struct { short modo; const char *defs; } PV[PV_N] = {
   [PV_COPIA]     = { GFX_COPIA,    "#define NV_VAR_COPIA 1\n" },
   [PV_CARD]     = { GFX_CARD,      "#define NV_VAR_REPOUSO 1\n" },
@@ -103,12 +104,16 @@ static const struct { short modo; const char *defs; } PV[PV_N] = {
   [PV_VITRINE_DIN] = { GFX_VITRINE_DIN, "#define NV_VAR_PARADA 1\n" },
   [PV_VEU_CSS]   = { GFX_VEU_CSS,  "#define NV_VAR_RETA 1\n" },
   [PV_VITRINE_DUAS] = { GFX_VITRINE_DIN, "#define NV_VAR_PARADA 1\n#define NV_VAR_DUAS 1\n" },
+  // O par difere so no pontilhado: cada TV usa (e monta) um dos dois.
+  [PV_GRAD]      = { GFX_GRAD4,    "#define NV_VAR_RETO 1\n#define NV_DITHER_BAYER 1\n#define NV_RUIDO_FIXO nv_ruido_bayer()\n" },
+  [PV_GRAD_LEVE] = { GFX_GRAD4,    "#define NV_VAR_RETO 1\n#define NV_RUIDO_FIXO nv_ruido_leve()\n" },
 };
 static Programa progsVar[PV_N];
 static int varFalhou[PV_N];
 static GLuint sombraTab;        // sombraTabela: a textura do PV_SOMBRA
 #define FUNDO_TAB_W 64
 static struct { GLuint tex[3]; int lado, h; float chave[7]; short *ruido; unsigned char *px; } fundoTab;   // ver fundoTabela
+static struct { GLuint tex; float chave[17]; int leve, falhou; } leitura;   // ver gfx_veu_leitura
 unsigned gfx_var_desligadas;   // bit n = PV_n desligada (testes e medida na TV)
 static int janelaVeusPedido;   // gfx_janela_veus: o proximo GFX_JANELA leva as duas rampas
 static int arteVeuPedido;      // gfx_arte_cover_veu: o proximo GFX_ARTE_M6 leva o degrade
@@ -163,6 +168,7 @@ static int gfxOptB3Ler(void) {
 // chama preenche antes do gfx_rect; so esses programas declaram os uniforms.
 static float gfxG4c[4][4], gfxG4p[4];
 static float gfxG4d[4][4], gfxG4q[4];
+static float gfxRampa[4][4];   // so varEscolher escreve: gfxG4c/gfxG4p servem a mais de um gfx_rect
 static int progAtual = -1;
 // Proporcao da textura corrente, para o "cover". Fica global porque o desenho e
 // imediato: quem chama define antes de cada rect com textura.
@@ -592,9 +598,14 @@ static const char *FS_CABECA =
   // inteiro, entao todo fragmento toma o mesmo lado.
   "uniform float uLeve;\n"
   "uniform float uDither;\n"
+  // NV_RUIDO_FIXO: o programa ja nasce com UM dos dois. A escolha por uniform faz
+  // a GPU contar os dois em cada ponto.
+  "#ifndef NV_RUIDO_FIXO\n"
+  "#define NV_RUIDO_FIXO (uLeve > 0.5 ? nv_ruido_leve() : nv_ruido())\n"
+  "#endif\n"
   "vec4 nv_dither(vec3 c, float a){\n"
   "  if (uDither == 0.0) return vec4(c, a);\n"
-  "  float n = ((uLeve > 0.5 ? nv_ruido_leve() : nv_ruido()) - 0.5) * (uDither / 255.0);\n"
+  "  float n = (NV_RUIDO_FIXO - 0.5) * (uDither / 255.0);\n"
   // The TV mixes the video plane using framebuffer alpha. RGB noise alone
   // cannot break its bands. Opaque/transparent endpoints must stay exact;
   // over opaque GL content the separate alpha blend still yields one.
@@ -2083,6 +2094,18 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // horizontal (rotation 270), senao vertical (180). Interpolacao em RGBA nao
   // pre-multiplicado, como o Pencil; o alfa da parada multiplica o do grupo.
   [GFX_GRAD4] =
+  // Variante enxuta: canto vivo, uma tinta so (os veus de leitura) e sem radial.
+  // O alfa e a soma de tres rampas saturadas. uRampa: inicios + alfa inicial,
+  // inversos + eixo, degraus, tinta (rampaReta).
+  "#ifdef NV_VAR_RETO\n"
+  "uniform vec4 uRampa[4];\n"
+  "void main(){\n"
+  "  float t = uRampa[1].w > 0.5 ? vUv.x : vUv.y;\n"
+  "  vec3 k = clamp((vec3(t) - uRampa[0].xyz) * uRampa[1].xyz, 0.0, 1.0);\n"
+  "  float a = (uRampa[0].w + dot(k, uRampa[2].xyz)) * uCor.a;\n"
+  "  gl_FragColor = nv_dither(uRampa[3].rgb, a > 0.0005 ? a : 0.0);\n"
+  "}\n"
+  "#else\n"
   "uniform vec4 uG4c0;\n"
   "uniform vec4 uG4c1;\n"
   "uniform vec4 uG4c2;\n"
@@ -2106,7 +2129,8 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float a = c.a * uCor.a * m;\n"
   "  if (a <= 0.0005) discard;\n"
   "  gl_FragColor = nv_dither(c.rgb, a);\n"
-  "}\n",
+  "}\n"
+  "#endif\n",
   // GFX_SOMBRA_CX — box-shadow do CSS em forma fechada. O quad e o retangulo
   // da sombra crescido 3 sigma; uG4p e a caixa (ja deslocada) em fracao do
   // quad e uG4c0.x o sigma em fracao da ALTURA do quad. Retangulo desfocado
@@ -2354,6 +2378,20 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  if (alpha <= 0.0005) discard;\n"
   "  gl_FragColor = vec4((a.rgb * wa + b.rgb * b.a) / alpha, alpha);\n"
   "}\n",
+  [GFX_VEU_LEITURA] =
+  // O que passa (1 - alfa) por cada camada multiplica: e a conta das tres passadas
+  // em qualquer ponto da fusao. A textura traz as duas manchas em forca cheia (R e G
+  // o alfa, B e A a tinta ja multiplicada por ele). Sai em cor pre-multiplicada.
+  "uniform vec4 uG4p, uG4c0, uG4c1, uG4c2;\n"
+  "void main(){\n"
+  "  vec2 k = clamp((vec2(vUv.y) - uG4p.xy) * uG4p.zw, 0.0, 1.0);\n"
+  "  vec4 e = texture2D(uTex, vUv);\n"
+  "  vec2 t = 1.0 - uG4c1.xy * e.xy;\n"
+  "  float a = 1.0 - (uG4c0.x - dot(k, uG4c0.yz)) * t.x * t.y;\n"
+  "  float q = uG4c1.x * e.z * t.y + uG4c1.y * e.w;\n"
+  "  float n = (NV_RUIDO_FIXO - 0.5) * (uDither / 255.0) * min(a * 250.0, 1.0);\n"
+  "  gl_FragColor = vec4(uG4c2.rgb * q + n, a + 2.0 * n);\n"
+  "}\n",
 };
 
 // Cada corpo declara o que usa; montar so o necessario mantem o shader enxuto.
@@ -2412,7 +2450,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,1},   /* GFX_ARTE_CB */
   {0,0},   /* GFX_VEUS_CB */
   {0,0},   /* GFX_FUNDO_VEU */
-  {1,0}    /* GFX_DEGRADE_PAR — SDF dos cantos */
+  {1,0},   /* GFX_DEGRADE_PAR — SDF dos cantos */
+  {0,0}    /* GFX_VEU_LEITURA */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -2518,6 +2557,7 @@ static int progMontarDef(Programa *dst, int m, int usarBayer, const char *defs) 
   dst->g4p    = glGetUniformLocation(p, "uG4p");
   dst->g4d    = glGetUniformLocation(p, "uG4d");
   dst->g4q    = glGetUniformLocation(p, "uG4q");
+  dst->rampa  = glGetUniformLocation(p, "uRampa");
   for (int v = 0; v < VID_NU; v++) dst->vid[v] = glGetUniformLocation(p, VID_NOMES[v]);
   dst->vtex = glGetUniformLocation(p, "uTexV");
   dst->vdensv = glGetUniformLocation(p, "uDensV");
@@ -2657,6 +2697,8 @@ void gfx_encerrar(void) {
     varFalhou[i] = 0;
   }
   if (sombraTab) { glDeleteTextures(1, &sombraTab); sombraTab = 0; }
+  if (leitura.tex) glDeleteTextures(1, &leitura.tex);
+  memset(&leitura, 0, sizeof leitura);
   glDeleteTextures(3, fundoTab.tex);   // 0 e ignorado
   free(fundoTab.px); free(fundoTab.ruido); memset(&fundoTab, 0, sizeof fundoTab);
   b3Ativo = -1;
@@ -3768,7 +3810,20 @@ static void vitrineCover(float *o, float razao, float asp, float anc) {
   if (asp > 0.0f && ra > 1.0f) { o[1] = anc * (1.0f - 1.0f / ra); o[3] = 1.0f / ra; }
   else if (asp > 0.0f) { o[0] = 0.5f - 0.5f * ra; o[2] = ra; }
 }
-static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float parx, const float *cor, float ca, GLuint *tex) {
+// As paradas de gfxG4c/gfxG4p como tres rampas que somam: 0 = tintas diferentes ou
+// um degrau curto demais para a soma dar o mesmo que o trecho a trecho do corpo.
+static int rampaReta(float eixo) {
+  for (int i = 0; i < 3; i++) {
+    float d = gfxG4p[i + 1] - gfxG4p[i];
+    if (memcmp(gfxG4c[i + 1], gfxG4c[0], 3 * sizeof(float)) || !(d >= 0.0001f)) return 0;
+    gfxRampa[0][i] = gfxG4p[i]; gfxRampa[1][i] = 1.0f / d;
+    gfxRampa[2][i] = gfxG4c[i + 1][3] - gfxG4c[i][3];
+    gfxRampa[3][i] = gfxG4c[0][i];
+  }
+  gfxRampa[0][3] = gfxG4c[0][3]; gfxRampa[1][3] = eixo;
+  return 1;
+}
+static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float parx, float pary, const float *cor, float ca, GLuint *tex) {
   float razao = r.h > 0.0f ? r.w / r.h : 1.0f;
   int v = -1;
   if (modo == GFX_FUNDO_DIN) {
@@ -3804,6 +3859,8 @@ static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float pa
       v = u[1] > 0.0f || u[3] > 0.0f ? PV_CARD_VEU : PV_CARD;
   } else if (modo == GFX_SOMBRA_CX) {
     if (gfxG4p[2] * razao >= 6.0f * gfxG4c[0][0] && gfxG4p[3] >= 6.0f * gfxG4c[0][0]) v = PV_SOMBRA;
+  } else if (modo == GFX_GRAD4) {
+    if (raio <= 0.0f && pary <= 0.5f && b3Ativo > 0 && rampaReta(parx)) v = efeitosLeves ? PV_GRAD_LEVE : PV_GRAD;
   } else if (modo == GFX_BRILHO) {
     if (parx <= 0.5f) v = PV_BRILHO;
   } else if (modo == GFX_JANELA) {
@@ -4298,7 +4355,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     }
   }
   int miolo = 0;
-  { int v = varEscolher(modo, r, raio, foco, parx, (const float[3]){ cr, cg, cb }, ca, &tex);
+  { int v = varEscolher(modo, r, raio, foco, parx, pary, (const float[3]){ cr, cg, cb }, ca, &tex);
     miolo = (v == PV_CARD || v == PV_CARD_VEU || v == PV_ARTE || v == PV_ARTE_VEU) && varMiolo(r, raio, ca);
     if (v >= 0) { P = &progsVar[v]; progId = GFX_NMODOS + 2 + v; } }
   if (progAtual != progId) { glUseProgram(P->prog); progAtual = progId; gfx_n_prog++; }
@@ -4403,6 +4460,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     glUniform4fv(P->g4p, 1, gfxG4p);
     if (P->g4q >= 0) { glUniform4fv(P->g4q, 1, gfxG4q); glUniform4fv(P->g4d, 4, gfxG4d[0]); }
   }
+  if (P->rampa >= 0) glUniform4fv(P->rampa, 4, gfxRampa[0]);
   if (duplo) {
     glUniform1f(P->texAspB, camAspB);
     glUniform1f(P->alfaB, camAlfaB * gfx_opacidade_grupo);
@@ -8278,6 +8336,98 @@ void gfx_degrade_par(GfxRect r, float raioPx, int nx, const float *px, const uns
   memcpy(subAtual, sub, sizeof sub);
 }
 
+// OS VEUS DE LEITURA DA PAUSA NUMA PASSADA: o veu de tela com a rampa da base e as
+// duas manchas elipticas. Eram tres GFX_GRAD4 com mistura, dois deles com raiz por
+// ponto, e a pausa PARADA ficava em 39 fps na TCL (Mali-G52, 23/12: 2,07 telas de
+// GFX_GRAD4, 25,6 ms). As manchas nao mudam de lugar: vao em forca cheia numa
+// textura pequena e a forca de cada uma entra no desenho.
+#define LEIT_W 320
+#define LEIT_H 180
+static int leituraMontar(void) {
+  if (progs[GFX_VEU_LEITURA].prog && leitura.leve == efeitosLeves) return 1;
+  if (leitura.falhou) return 0;
+  if (progs[GFX_VEU_LEITURA].prog) glDeleteProgram(progs[GFX_VEU_LEITURA].prog);
+  progs[GFX_VEU_LEITURA].prog = 0;
+  leitura.leve = efeitosLeves;
+  leitura.falhou = !progMontarDef(&progs[GFX_VEU_LEITURA], GFX_VEU_LEITURA, 0, efeitosLeves
+      ? "#define NV_RUIDO_FIXO nv_ruido_leve()\n" : "#define NV_RUIDO_FIXO nv_ruido_bayer()\n");
+  progAtual = -1;
+  return !leitura.falhou;
+}
+static GLuint leituraTextura(float tw, float th, const GfxVeuElipse el[2], const unsigned cor[3]) {
+  float k[17], a0 = (float)(cor[0] & 255u) / 255.0f, a1 = (float)(cor[1] & 255u) / 255.0f;
+  unsigned char *px;
+  GLint alin = 4;
+  int m = 0;
+  for (int i = 0; i < 2; i++) {
+    k[m++] = el[i].r.x; k[m++] = el[i].r.y; k[m++] = el[i].r.w; k[m++] = el[i].r.h;
+    for (int j = 0; j < 3; j++) k[m++] = el[i].pos[j];
+  }
+  k[m++] = tw; k[m++] = th; k[m++] = a0 + 2.0f * a1;
+  if (leitura.tex && !memcmp(k, leitura.chave, sizeof k)) return leitura.tex;
+  px = calloc(LEIT_W * LEIT_H, 4);
+  if (!px) return 0;
+  for (int i = 0; i < 2; i++) {
+    const float *p = el[i].pos;
+    for (int y = 0; y < LEIT_H; y++) {
+      float dy = ((((float)y + 0.5f) / LEIT_H * th - el[i].r.y) / el[i].r.h - 0.5f) * 2.0f;
+      if (dy * dy >= 1.0f) continue;
+      for (int x = 0; x < LEIT_W; x++) {
+        float dx = ((((float)x + 0.5f) / LEIT_W * tw - el[i].r.x) / el[i].r.w - 0.5f) * 2.0f;
+        float d2 = dx * dx + dy * dy, t, a, w;   // w = quanto da tinta das pontas (a do meio e preta)
+        if (d2 >= p[2] * p[2]) continue;
+        t = sqrtf(d2);
+        if (t <= p[0]) a = a0, w = 1.0f;
+        else if (t <= p[1]) { w = 1.0f - (t - p[0]) / (p[1] - p[0]); a = a1 + (a0 - a1) * w; }
+        else { w = (t - p[1]) / (p[2] - p[1]); a = a1 * (1.0f - w); }
+        px[(y * LEIT_W + x) * 4 + i] = (unsigned char)(a * 255.0f + 0.5f);
+        px[(y * LEIT_W + x) * 4 + 2 + i] = (unsigned char)(a * w * 255.0f + 0.5f);
+      }
+    }
+  }
+  glActiveTexture(GL_TEXTURE0);
+  if (leitura.tex) gfx_tex_rgba_destruir(leitura.tex);
+  glGetIntegerv(GL_UNPACK_ALIGNMENT, &alin);
+  leitura.tex = gfx_tex_rgba_criar(LEIT_W, LEIT_H, px);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, alin);
+  free(px);
+  if (leitura.tex) memcpy(leitura.chave, k, sizeof k);
+  return leitura.tex;
+}
+int gfx_veu_leitura(float w, float h, const float pos[3], const unsigned cor[3], const GfxVeuElipse el[2],
+                    const unsigned corEl[3], const float forca[2]) {   // w x h: a tela na escala de quem chama
+  const float g = gfx_opacidade_grupo;
+  float a[3];
+  GLuint tex;
+  if (!blendLigado || misturaEspecial || gfx_modos_desligados || b3Ativo <= 0 || ((gfx_var_desligadas >> PV_GRAD) & 1u) ||
+      subAtual[0] != 0.0f || subAtual[1] != 0.0f || subAtual[2] != 1.0f || subAtual[3] != 1.0f) return 0;
+  for (int i = 0; i < 3; i++) { a[i] = (float)(cor[i] & 255u) / 255.0f; if (cor[i] >> 8) return 0; }
+  for (int i = 0; i < 2; i++)
+    if (!(pos[i + 1] - pos[i] >= 0.0001f) || !(el[i].pos[0] < el[i].pos[1] && el[i].pos[1] < el[i].pos[2]) ||
+        el[i].pos[2] > 1.0f || el[i].r.w <= 0.0f || el[i].r.h <= 0.0f) return 0;
+  if ((corEl[0] ^ corEl[2]) >> 8 || corEl[1] >> 8 || (corEl[2] & 255u)) return 0;
+  // O link nunca cai na entrada ou na saida: se nao foi feito antes (gfx_aquecer), espera a pausa parar.
+  if ((!progs[GFX_VEU_LEITURA].prog || leitura.leve != efeitosLeves) && (forca[0] < 0.98f || !leituraMontar())) return 0;
+  tex = leituraTextura(w, h, el, corEl);
+  if (!tex) return 0;
+  if (dinPendente) dinDescarregar();   // antes de trocar a mistura
+  if (ambPendente) gfx_ambiente_descarregar();
+  memset(gfxG4c, 0, sizeof gfxG4c);
+  for (int i = 0; i < 2; i++) {
+    gfxG4p[i] = pos[i]; gfxG4p[2 + i] = 1.0f / (pos[i + 1] - pos[i]);
+    gfxG4c[0][1 + i] = (a[i + 1] - a[i]) * g;
+    gfxG4c[1][i] = forca[i] * g;
+  }
+  gfxG4c[0][0] = 1.0f - a[0] * g;
+  corRgba(corEl[0], gfxG4c[2]);
+  misturaEspecial = 1;
+  glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  gfx_rect((GfxRect){ 0, 0, w, h }, tex, GFX_VEU_LEITURA, 0, 0, 0, 0, 1, 1, 1, 1);
+  glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  misturaEspecial = 0;
+  return 1;
+}
+
 // Os programas que so nascem no meio de um movimento (entrada do titulo, troca de
 // secao, veu da Busca): um por chamada, com a tela parada, para o link nao cair no
 // primeiro quadro da animacao.
@@ -8289,9 +8439,9 @@ void gfx_aquecer(void) {
   if (ger != gfxCtxGen) { ger = gfxCtxGen; i = 0; }
   // Primeiro os enxutos: sao os que a tela parada ja esta desenhando.
   for (int v = 0; v < PV_N; v++)
-    if (!progsVar[v].prog && !varFalhou[v]) { varMontar(v); return; }
+    if (v != (efeitosLeves ? PV_GRAD : PV_GRAD_LEVE) && !progsVar[v].prog && !varFalhou[v]) { varMontar(v); return; }
   while (i < sizeof LISTA / sizeof *LISTA && progs[LISTA[i].modo].prog) i++;
-  if (i >= sizeof LISTA / sizeof *LISTA) return;
+  if (i >= sizeof LISTA / sizeof *LISTA) { leituraMontar(); return; }
   progMontarEm(&progs[LISTA[i].modo], LISTA[i].modo, LISTA[i].bayer);
   progAtual = -1;
   i++;
