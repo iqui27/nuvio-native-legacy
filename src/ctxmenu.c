@@ -390,7 +390,7 @@ static const char *senseAviso;
 static int dispensarPend, dispensarOp;
 static int  pagina, soFileira;
 static float opsScroll, opsScrollV;
-#define NV_MOLA_CTX_ALTURA 15.0f   // a altura da extensao, o mesmo passo de 22 % a 60 q/s
+#define NV_MOLA_CTX_ALTURA 14.9f   // a altura da extensao, o mesmo passo de 22 % a 60 q/s
 #define NV_MOLA_CTX_FECHA  16.0f   // a ilha sai mais depressa do que entra
 // PAGINA 3: "ADICIONAR A UMA LISTA" (Trakt). As linhas sao as listas da pessoa
 // (lst_minha), no mesmo ops[]; o rotulo e o titulo, que mora aqui porque ops[].rot

@@ -9841,6 +9841,15 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
     gfx_opacidade_grupo = og; }
   if (pose.rotDeg != 0.0f) gfx_sem_girar();
 }
+// NO MEIO DO CAMINHO AS DUAS ARTES ENCHEM O CARTAO. O shader do cartao mostra a
+// arte inteira, com faixas, quando ela nao tem a forma dele: enquanto o cartaz
+// alarga, isso punha tarjas cinza nos lados de uma arte e em cima da outra. Arte
+// de proporcao fora do comum continua como repousa, para nao pular no fim.
+static float cartaoCobre(const CartaoFoco *k, const char *arte, int aberta) {
+  if (!k->tD || k->abre <= 0.004f || k->abre >= 0.996f) return 0.0f;
+  float a = tex_aspecto(arte);
+  return (aberta ? a > 1.5f && a < 2.0f : a > 0.55f && a < 0.8f) ? 1.0f : 0.0f;
+}
 static void pintarCartaoBase(const CartaoFoco *k, float raio) {
   const int r = k->r, c = k->c; const TipoFileira tipo = k->tipo; const CatItem *cItem = k->cItem;
   const char *caminho = k->caminho; const GLuint t = k->t; const float aArte = k->aArte;
@@ -9903,6 +9912,7 @@ static void pintarCartaoBase(const CartaoFoco *k, float raio) {
           // Sem arte e com trailer, o "card sem arte" (superficie solida) nao
           // pode tapar o video: o mesmo desenho, com o alfa que sobra.
           arteSobreTrailer = k->trailer > 0.004f;
+          gfx_card_forcar_cover_atual = cartaoCobre(k, caminho, 0);
           if ((!arteSobreTrailer || (t && aArteCard > 0.004f)) && (k->mist < 0.999f || !k->tD))
             desenhaArteCard(card, tipo, caminho, t, cItem, f, raio, aArteCard,
                             varreFoco);
@@ -9910,10 +9920,12 @@ static void pintarCartaoBase(const CartaoFoco *k, float raio) {
             const int sobre = arteSobreTrailer;
             arteSobreTrailer = sobre || k->mist < 0.999f;   // por cima do cartaz: sem esqueleto
             if (!t) veusDoCard(cItem, tipo, deitado, abre, 1);
+            gfx_card_forcar_cover_atual = cartaoCobre(k, k->caminhoD, 1);
             desenhaArteCard(card, tipo, k->caminhoD, k->tD, cItem, f, raio, aArteCard * k->mist, varreFoco);
             arteSobreTrailer = sobre;
           }
           arteSobreTrailer = 0;
+          gfx_card_forcar_cover_atual = 0.0f;
           if (t) gfx_veu_na_arte = 1; else gfx_veu_card_limpar();
           // SOBRE O TRAILER so ficam o anel e o logo do card aberto (o mesmo
           // principio do modo cinema): selos, rotulo, faixa e o resto apagam
