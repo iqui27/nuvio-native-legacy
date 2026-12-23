@@ -95,7 +95,19 @@ typedef struct CompEstadoTela {
   int  resenhaSpoiler;
   char resenhaLinkLb[COMP_URL_MAX];
   int  diarioTotal;
+  /* Cor de destaque do perfil, "rrggbb"; vazio = ainda nao se sabe.
+     marca = a mesma cor legivel como texto sobre o escuro. */
+  char acento[8];
+  char acentoTinta[8];
+  char acentoMarca[8];
 } CompEstadoTela;
+
+/* Segura a cor enquanto ela anima: so sai a que ficou parada. */
+#define COMP_ACENTO_ASSENTA_MS 600u
+typedef struct CompAcento {
+  int      temValor, temCand, perfil, modo;
+  uint32_t rgb, cand, candEm;
+} CompAcento;
 
 typedef struct CompDispositivo {
   char     celId[COMP_ID_MAX];
@@ -204,6 +216,11 @@ typedef struct CompMotor {
 /* Pure motor API (always compiled; usable standalone with -DCOMP_MOTOR_PURO). */
 void     comp_motor_iniciar(CompMotor *m, uint32_t semente);
 int      comp_motor_restrito_estado(const CompEstadoTela *st);
+/* 1 = a cor `rgb` assentou e deve ser publicada. `seguir`=0 mantem a ultima
+   (tema dinamico na Home: navegar nao pode virar uma mensagem por titulo).
+   Trocar de perfil ou de `modo` esquece a anterior. */
+int      comp_acento_assentar(CompAcento *a, int perfil, int modo, uint32_t rgb,
+                              int seguir, uint32_t agora);
 int      comp_motor_publicar_estado(CompMotor *m, const CompEstadoTela *st);
 void     comp_motor_marcar_ws_aberto(CompMotor *m, int aberto);
 int      comp_motor_gerar_estado_json(CompMotor *m, char *dst, size_t n);

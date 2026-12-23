@@ -280,6 +280,53 @@ static void testar_backoff_limites(void) {
   }
 }
 
+static void testar_acento_do_perfil(void) {
+  CompMotor m;
+  CompEstadoTela st;
+  CompAcento a;
+  char buf[4096];
+
+  /* So a cor parada sai; a transicao nao gera mensagem. */
+  memset(&a, 0, sizeof a);
+  assert(comp_acento_assentar(&a, 1, 0, 0x6468d9u, 1, 1000u) == 0);
+  assert(comp_acento_assentar(&a, 1, 0, 0x6468d9u, 1, 1599u) == 0);
+  assert(comp_acento_assentar(&a, 1, 0, 0x6468d9u, 1, 1600u) == 1);
+  assert(a.rgb == 0x6468d9u);
+  assert(comp_acento_assentar(&a, 1, 0, 0x6468d9u, 1, 9000u) == 0);
+  assert(comp_acento_assentar(&a, 1, 0, 0x111111u, 1, 9100u) == 0);
+  assert(comp_acento_assentar(&a, 1, 0, 0x222222u, 1, 9800u) == 0);
+  assert(comp_acento_assentar(&a, 1, 0, 0x222222u, 1, 10400u) == 1);
+  /* Dinamico na Home: segura a ultima. Outro perfil: comeca de novo. */
+  assert(comp_acento_assentar(&a, 1, 0, 0x333333u, 0, 11000u) == 0);
+  assert(comp_acento_assentar(&a, 1, 0, 0x333333u, 0, 12000u) == 0);
+  assert(a.rgb == 0x222222u);
+  assert(comp_acento_assentar(&a, 2, 1, 0x333333u, 0, 12100u) == 0);
+  assert(comp_acento_assentar(&a, 2, 1, 0x333333u, 0, 12700u) == 1);
+
+  comp_motor_iniciar(&m, 0x51505150u);
+  comp_motor_marcar_ws_aberto(&m, 1);
+  memset(&st, 0, sizeof st);
+  snprintf(st.tela, sizeof st.tela, "%s", "home");
+  st.perfil = 1;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "acento") == NULL);
+  snprintf(st.acento, sizeof st.acento, "%s", "6468d9");
+  snprintf(st.acentoTinta, sizeof st.acentoTinta, "%s", "ffffff");
+  snprintf(st.acentoMarca, sizeof st.acentoMarca, "%s", "bec6fe");
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "\"acento\":\"6468d9\"") != NULL);
+  assert(strstr(buf, "\"acentoTinta\":\"ffffff\"") != NULL);
+  assert(strstr(buf, "\"acentoMarca\":\"bec6fe\"") != NULL);
+  assert(comp_motor_publicar_estado(&m, &st) == 0);
+  /* PIN: a cor de quem esta atras do PIN nao sai. */
+  st.pinAtivo = 1;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "acento") == NULL);
+}
+
 static void testar_onda5_espelho_e_privacidade(void) {
   CompMotor m;
   CompEstadoTela st, st2;
@@ -556,6 +603,7 @@ int main(void) {
   testar_dedup_e_privacidade();
   testar_foco_unico_pareamento_revogar();
   testar_backoff_limites();
+  testar_acento_do_perfil();
   testar_onda5_espelho_e_privacidade();
   testar_onda5_comandos_roundtrip();
   printf("companion_motor: ok\n");

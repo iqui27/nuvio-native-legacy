@@ -8667,6 +8667,32 @@ static int compContemSemCaso(const char *hay, const char *ndl) {
   return 0;
 }
 
+static unsigned compRgb(float r, float g, float b) {
+  return ((unsigned)(r * 255.0f + 0.5f) << 16) | ((unsigned)(g * 255.0f + 0.5f) << 8) |
+         (unsigned)(b * 255.0f + 0.5f);
+}
+
+// O celular usa a cor de destaque do perfil. Nos temas dinamicos ela segue a
+// arte: so vai com um titulo aberto, e a que assentou, nunca a transicao.
+static void companionAcento(CompEstadoTela *st) {
+  static CompAcento a;
+  static char cor[8], tinta[8], marca[8];
+  float r, g, b;
+  int modo = ajustes_cor_viva();
+  int seguir = !modo || player_aberto() || detail_aberto();
+  ajustes_acento(&r, &g, &b);
+  if (a.perfil != st->perfil) cor[0] = tinta[0] = marca[0] = '\0';
+  if (comp_acento_assentar(&a, st->perfil, modo, compRgb(r, g, b), seguir, SDL_GetTicks())) {
+    snprintf(cor, sizeof cor, "%06x", a.rgb & 0xffffffu);
+    snprintf(tinta, sizeof tinta, "%06x", ajustes_tinta_sobre_acento() & 0xffffffu);
+    ajustes_acento_marca(&r, &g, &b);
+    snprintf(marca, sizeof marca, "%06x", compRgb(r, g, b) & 0xffffffu);
+  }
+  compCopiar(st->acento, sizeof st->acento, cor);
+  compCopiar(st->acentoTinta, sizeof st->acentoTinta, tinta);
+  compCopiar(st->acentoMarca, sizeof st->acentoMarca, marca);
+}
+
 static void companionPublicarEstado(void) {
   CompEstadoTela st;
   memset(&st, 0, sizeof st);
@@ -8695,6 +8721,8 @@ static void companionPublicarEstado(void) {
     companion_publicar_estado(&st);
     return;
   }
+
+  companionAcento(&st);
 
   if (companionui_busca_ativa()) {
     compCopiar(st.tela, sizeof st.tela, "busca");
