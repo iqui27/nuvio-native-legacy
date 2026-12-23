@@ -227,13 +227,12 @@ void dethero_veus_janela(GfxRect r, float raioPx, float ox, float a) {
   const float py[3] = { DH_VEU_BASE_INI, DH_VEU_BASE_MEIO, 1.0f };
   const unsigned cx[3] = { scrim(sobre(l95, l65) * a), scrim(l65 * a), scrim(0.0f) };
   const unsigned cy[3] = { scrim(0.0f), scrim(b90 * a), scrim(a) };
-  float p[3];
+  float p[3], q[3];
   int i;
   if (a <= 0.002f || r.w <= 0.0f || r.h <= 0.0f) return;
   for (i = 0; i < 3; i++) p[i] = (px[i] * NV_TELA_W + ox - r.x) / r.w;
-  gfx_degrade(r, raioPx, 1, 3, p, cx);
-  for (i = 0; i < 3; i++) p[i] = (py[i] * NV_TELA_H - r.y) / r.h;
-  gfx_degrade(r, raioPx, 0, 3, p, cy);
+  for (i = 0; i < 3; i++) q[i] = (py[i] * NV_TELA_H - r.y) / r.h;
+  gfx_degrade_par(r, raioPx, 3, p, cx, 3, q, cy);
 }
 
 // ---------------------------------------------------------------- botoes

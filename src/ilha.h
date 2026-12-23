@@ -369,6 +369,8 @@ int  ilha_rect(float *x, float *y, float *w, float *h);
 float ilha_relogio_largura(void);
 // 1 = outra superficie nasceu da pilula e esta no lugar dela (o painel de
 // Salvos): a ilha continua medindo, mas nao se desenha. Vale um quadro.
+// ILHA_FUNDE = uma camada so passa por cima: ela apaga e acende em 120 ms.
+#define ILHA_FUNDE 2
 void ilha_coberta(int coberta);
 
 // Recebe os eventos da janela e do aplicativo antes dos atalhos da interface.

@@ -11976,7 +11976,7 @@ static void carFundo(void) {
 // summary); the mock's "Sua nota" tile is the prompt, so only the open card draws.
 static void reacaoPendente(float s) {
   (void)s;
-  if (reacao_aberta()) reacao_detalhe_dica(cat_item(idx), 0.0f);
+  if (reacao_detalhe_visivel()) reacao_detalhe_dica(cat_item(idx), 0.0f);
 }
 
 // O FUNDO DA PAGINA DO TITULO, inteiro, numa funcao so.

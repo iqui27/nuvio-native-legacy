@@ -48,7 +48,6 @@
 #include "perfisessao.h"
 #include "guia.h"
 #include "folhatv.h"
-#include "ajustes_folha_foco.h"
 #include "epg.h"
 #include "xtepg.h"
 #include "teclado.h"
@@ -9325,6 +9324,7 @@ int ajustes_iniciar(void) {
   return 1;
 }
 static int fileirasBusca;  // network cycle owed; run once when Settings closes
+static void pgLiberar(void);
 void ajustes_encerrar(void) {
   debFolhaFechar();
 #ifndef NV_ANDROID
@@ -9339,17 +9339,15 @@ void ajustes_encerrar(void) {
   if (fileirasBusca) { fileirasBusca = 0; desc_repetir(); }
   ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
   pediuRelogio = 0; faRetornarFolha = 0; pfSaida(); uxCancelar(); uxRetornarOp = -1; guiaFechar(); ajlog_vazar_tudo();
+  pgLiberar();
 }
 void ajustes_suspender(void){
   if(sessao_logada())sync_iniciar();
   ajIptvLimparForm();byokEditorFechar();teclado_esquecer();pfSaida();
 }
 void ajustes_retomar(void){sair=0;sairArmado=0;screenReveal=0;screenRoute=-1;pediuRelogio=0;}
-static void pgLiberar(void);   // ajustes_tri_pagina.inc: miniaturas e a base assada
 int ajustes_quer_sair(void) {
-  int v = sair && screenReveal<.002f;
-  if (v) pgLiberar();
-  return v;
+  return sair;
 }
 int ajustes_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 

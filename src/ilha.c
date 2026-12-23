@@ -128,7 +128,8 @@ static int temCartao[ILHA_N_CARTOES];
 static int cartaoVez = -1;              // o da vez neste quadro (-1 = nenhum)
 static IlhaCartao mostraC;              // o DESENHADO (pode atrasar o da vez)
 static int mostraQual;
-static int coberta;
+static int coberta;            // 0, 1 (seco) ou ILHA_FUNDE
+static float descobertaA = 1.0f;
 static GfxRect ultRect;
 static int ultRectOk;
 
@@ -3860,9 +3861,11 @@ static void horaNoLugar(float x, int dir, float y, float a) {
 }
 
 void ilha_desenhar(Uint32 agora) {
+  float grupo = gfx_opacidade_grupo;
   ESCALA_INI();
   ilha_desenharCorpo_(agora);
   ESCALA_FIM();
+  gfx_opacidade_grupo = grupo;
 }
 static void ilha_desenharCorpo_(Uint32 agora) {
   float dt = ultQuadro ? (float)(agora - ultQuadro) / 1000.0f : 1.0f / 60.0f;
@@ -4004,7 +4007,11 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   if (vis && entrando == 2) entrando = alvoW >= W ? 1 : -1;
   // Sumindo, ela encolhe para uma gota antes de apagar (e nasce dela).
   if (!vis) entrando = 2;
-  if (!vis) alvoW = alvoH = pilH() * 0.6f;
+  // A HORA da TV nao: outra tela pode desenhar a mesma hora no mesmo lugar, entao
+  // ela so apaga e acende, na medida, e o par se le como uma hora parada.
+  int soHoraTv = layout_tv_ativo() && alvo == M_RELOGIO && mostra == M_RELOGIO && dsVez == DS_DESLIGADO;
+  if (soHoraTv && A < 0.01f) { W = alvoW; H = alvoH; vW = vH = 0.0f; conteudoA = 1.0f; entrando = 0; }
+  if (!vis && !soHoraTv) alvoW = alvoH = pilH() * 0.6f;
   if (W <= 0.0f) { W = pilH() * 0.6f; H = W; }
   if (reduz) {
     if (!reduziu) {
@@ -4061,7 +4068,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     GfxRect pf = { dir ? x - pw : x, y, pw, layout_tv_ativo() ? pilH() : NV_ILHA_H_ABERTA };
     vooPasso(agora);
     if (A < 0.01f && (!reduz || !vis)) {
-      if (!vis) { mostra = alvo; dsMostra = dsVez; conteudoA = 0.0f; W = H = pilH() * 0.6f; vW = vH = 0.0f; }
+      if (!vis && !soHoraTv) { mostra = alvo; dsMostra = dsVez; conteudoA = 0.0f; W = H = pilH() * 0.6f; vW = vH = 0.0f; }
       ancDef = 0; ultRectOk = 0; coberta = 0; ultDesenho = 0;
       if (voo) { desenharVoo(pf, 0); desenharVoo(pf, 1); }
       desenharVooFade(0, agora); desenharVooFade(1, agora);
@@ -4161,9 +4168,16 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     }
     ultRect = R; ultRectOk = 1;
     repouso = modalT <= 0.0f && corpoT <= 0.0f;
-    if (coberta) { coberta = 0; ultDesenho = 0; return; }
+    if (coberta == ILHA_FUNDE || (!coberta && descobertaA < 1.0f)) {
+      descobertaA = anim_clamp(descobertaA + (coberta ? -dt : dt) * 1000.0f / NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f);
+      gfx_opacidade_grupo *= descobertaA;
+    } else descobertaA = 1.0f;
+    { int some = coberta && (coberta != ILHA_FUNDE || descobertaA <= 0.0f);
+      if (coberta) ultDesenho = 0;
+      if (some) { coberta = 0; return; } }
     // Passou pelo corte de cobertura: a pilula vai aparecer neste quadro.
-    ultDesenho = agora;
+    if (!coberta) ultDesenho = agora;
+    coberta = 0;
     // O MODAL ESCURECE A TELA DE TRAS (veu do mockup, 45% vidro / 42% solido):
     // a captura 480x270 (<= 2 passadas) roda antes do veu e alimenta o morph.
     GLuint blurFonte = 0;
