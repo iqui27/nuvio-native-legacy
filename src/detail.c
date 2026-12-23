@@ -12039,8 +12039,8 @@ static int detalheFundo(float s) {
   int comTrailer = trailerFade > 0.005f && trailer_aberto() && !trailer_cheia();
   // Backdrop em tela cheia: pede o teto de 1920.
   GLuint tex = arte ? tex_obter_hero(arte) : 0;
-  // Chegou com a pagina ainda entrando: quem a acende e a propria entrada.
-  if (tex && opac < 0.6f) revFundo.esperou = 0;
+  // Chegou com a pagina mal comecando: quem a acende e a propria entrada.
+  if (tex && opac < 0.15f) revFundo.esperou = 0;
   float arteAlpha = heroArteChega(tex != 0);
   if (pg > 0.01f && !detail_cobre_tela()) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
