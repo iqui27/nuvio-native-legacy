@@ -1141,11 +1141,16 @@ static void triRodape(void) {
   if (triBladeLayout()) {
     // Palco: SEM barra de dicas (o mockup claude-c nao tem; as teclas moram no
     // proprio controle). So o aviso "Ajuste salvo..." quando existe.
-    if (triRodapeAviso()) {
-      TxtLinha t = ajTxtC(TXT_V2_24, uxAviso, 700.0f);
+    static char dito[sizeof uxAviso];
+    static float a;
+    int ha = triRodapeAviso();
+    if (ha) snprintf(dito, sizeof dito, "%s", uxAviso);
+    a = anim_dt_quadro > 0 ? triClamp(a + (ha ? 1 : -1) * anim_dt_quadro * 1000.0f / (ajustes_animacoes_reduzidas() ? (float)NV_MOTION_FADE_REDUCED_MS : 160.0f), 0, 1) : (float)ha;
+    if (a > 0.004f) {
+      TxtLinha t = ajTxtC(TXT_V2_24, dito, 700.0f);
       xd = triAvisoFim(xd, yc);
-      ajIcone("aj_check", xd - t.w - 34.0f, yc - 11.0f, 22.0f, 0.7f);
-      txt_desenhar_alpha(t, xd - t.w, yc - t.h * 0.5f, 0.75f);
+      ajIcone("aj_check", xd - t.w - 34.0f, yc - 11.0f, 22.0f, 0.7f * a);
+      txt_desenhar_alpha(t, xd - t.w, yc - t.h * 0.5f, 0.75f * a);
     }
     return;
   }
@@ -1224,7 +1229,7 @@ static void triDesenhar(void) {
     if (uxEditor && !modal)
 #endif
       ponteiro_alvo(0, 0, (float)NV_TELA_W, (float)NV_TELA_H, NULL, NULL, 0, 0);
-    pgDesenhar(modal);
+    pgDesenhar();
     triRodape();
     gfx_opacidade_grupo = 1.0f;
     ajDesenharModais();
