@@ -54,6 +54,32 @@ extern __attribute__((weak)) int player_aberto(void);
 extern __attribute__((weak)) int ilhasalvar_perguntar(const CatItem *ci, int entrar);
 extern __attribute__((weak)) void ilhasalvar_executar(const CatItem *ci, int entrar);
 
+// O Sense aberto do Painel de Pausa (sensepausaui.h). Fracos: os testes montam
+// senseui.c sem o player, o diagnostico nem os avisos.
+#pragma weak pausao_segurar_ambiente
+#pragma weak ajustes_foco_acento
+#pragma weak gfx_foco_placa
+#pragma weak sensepausa_ler
+#pragma weak sensepausa_trocar
+#pragma weak sensepausa_tocando
+#pragma weak diagnostico_objetivo
+#pragma weak diagnostico_definir_objetivo
+#pragma weak diagnostico_vazao_pausa_iniciar
+#pragma weak diagnostico_vazao_pausa_ler
+#pragma weak diagnostico_vazao_pausa_encerrar
+#pragma weak avisos_enviar_registro_atual
+#pragma weak avisos_envio_info
+#pragma weak resolverregra_codigo_exibir
+#pragma weak gfx_modal_blur_obter
+#pragma weak gfx_modal_blur_w
+#pragma weak gfx_modal_blur_h
+#include "avisos.h"
+#include "diagnostico.h"
+#include "resolverregra.h"
+#include "pausao.h"
+#include "sensepausa.h"
+enum { SP_NADA = 0, SP_RESUMO, SP_OBJETIVO, SP_VELOC, SP_RELAT };
+
 static float barraTopo(void);
 #define SUI_W          larguraSense()
 #define SUI_H_MAX       980.0f
@@ -137,6 +163,8 @@ typedef enum {
 
 typedef struct {
   int           aberta;
+  int           pausa;            // SP_*: a cena do Painel de Pausa no palco
+  int           daPausa;          // aberto da pausa: Voltar da resposta cai nela
   SuiOverlay    overlay;
   uint64_t      overlayGen;
   int           overlayBloco;     // bloco da lista em S.resp.blocos
@@ -256,11 +284,22 @@ static float capaColuna(void) { float w = capaLargura(); return w > 0.0f ? w + 2
 static float larguraSense(void);
 static int cenaTempo(void);
 static int cenaGuiada(void);
+static void psConstruir(void);
+static void psAcionar(const SuiTarg *t);
+static int psEvento(const SDL_Event *e);
+static void psPasso(float dt, Uint32 agora);
+static uint32_t psCenaId(void);
+static void psDesenhar(float a);
+static const char *psCampo(void);
+static void psAbrir(void);
+static void psFundo(GfxRect tela, float a);
+static void psIr(int cena);
 /* Margem interna medida nas refs do pacote: 56 na maioria das cenas; a acao
  * heroi (SENSE.md 8: "margens internas de 32"), a Escolha 5 e a guiada
  * ficam com a margem propria. */
 static float padBaseSense(void) {
   float w = larguraSense();
+  if (S.pausa) return 32.0f;
   if (S.overlay) return 56.0f;
   if (S.est == SENSE_EST_PRONTO && senseacao_escolha5_ativo()) return 32.0f;
   if (cenaSaude()) return 64.0f;   /* yBL1F: colunas em x+64 e x+776 */
@@ -277,6 +316,7 @@ static float padBaseSense(void) {
 static int acaoTemPartSessao(const SenseBloco *bl);
 static int sofaSessaoCena(void);
 static float larguraSense(void) {
+  if (S.pausa) return 1480;   /* D5g54z */
   if (S.overlay) {   /* a previa da lista usa a grade de 200 da resposta; sem cartaz, 1120 */
     int n = S.overlay == OVERLAY_CONFIRMA ? S.resp.blocos[S.overlayBloco].nTitulos : 0;
     float w = 112.0f + (float)n * SUIP_POST_W + (float)(n - 1) * SUIP_POST_GAP;
@@ -335,6 +375,7 @@ static float larguraSense(void) {
 // Qual das quatro superficies do palco a cena usa (ver desenharPalco).
 static int palcoTipo(void) {
   const SenseBloco *b = S.resp.blocos;
+  if (S.pausa) return PALCO_GUIA;
   if (S.overlay) return PALCO_PACOTE;   /* erro, lista a confirmar e lista desfeita */
   if (cenaSaude()) return PALCO_SAUDE;
   if (S.est == SENSE_EST_LIVRE) return PALCO_GUIA;
@@ -805,6 +846,8 @@ static void verificarTrocaPerfilSessao(int fecharSeAberto) {
   S.foco = 0;
   recolhida = 0;   /* I1-05: troca de perfil descarta o pedido recolhido */
   if (fecharSeAberto) {
+    if (S.pausa && diagnostico_vazao_pausa_encerrar) diagnostico_vazao_pausa_encerrar();
+    S.pausa = S.daPausa = SP_NADA;
     daDock = voltarDock = 0;
     S.aberta = 0;
     S.alpha = 0.0f;
@@ -992,6 +1035,7 @@ void senseui_abrir(int iniciarOuvindo) {
   revelarDock = 1;
   verificarTrocaPerfilSessao(0);
   S.aberta = 1;
+  S.pausa = S.daPausa = SP_NADA;
   S.pediuCentral = 0;
   S.temPedTitulo = 0;
   S.pedTocar = 0;
@@ -1020,6 +1064,19 @@ void senseui_abrir(int iniciarOuvindo) {
   if (S.est != SENSE_EST_PRONTO || S.foco < 0 || S.foco >= S.nTargs)
     S.foco = alvoInicialCena();
   garantirFocoValido();
+}
+
+// OK na linha "Nuvio Sense" do Painel de Pausa (S-26 -> S-27). Um pedido que
+// ficou recolhido na ilha continua valendo: ele abre primeiro e o Voltar dele
+// cai no resumo da pausa.
+void senseui_abrir_pausa(void) {
+  int pendente = recolhida && senseacao_estado(NULL) != SENSE_EST_LIVRE;
+  senseui_abrir(0);
+  if (!sensepausa_ler) return;
+  S.daPausa = 1;
+  S.frase[0] = S.parcial[0] = 0;
+  psAbrir();
+  if (!pendente) psIr(SP_RESUMO);
 }
 
 void senseui_abrir_frase(const char *frase) {
@@ -1115,6 +1172,7 @@ void senseui_fechar(void) {
   verificarTrocaPerfilSessao(1);
   if (S.aberta && S.overlay == OVERLAY_CONFIRMA)
     senseacao_overlay_lista(S.resp.geracao, 0);
+  if (S.pausa && diagnostico_vazao_pausa_encerrar) diagnostico_vazao_pausa_encerrar();
   pararVozSeAtiva();
   if (S.aberta) postarFeitoIlha();
   if (senseacao_escolha5_ativo()) { senseacao_escolha5_guardar(); senseacao_escolha5_descartar(); }
@@ -1437,6 +1495,14 @@ static void construirTargets(float dt) {
   char oldFocusedId[64];
   if (S.foco >= 0 && S.foco < prevCount) copiarTxtUi(oldFocusedId, sizeof oldFocusedId, S.targs[S.foco].id);
   else oldFocusedId[0] = 0;
+
+  if (S.pausa) {
+    S.temPagLabel = 0;
+    S.overlay = OVERLAY_NENHUM;
+    psConstruir();
+    animarFocoAlvos(dt);
+    return;
+  }
 
   S.nTargs = 0;
   S.temPagLabel = 0;
@@ -2048,6 +2114,7 @@ static void acionarTarget(int tIdx) {
   if (tIdx < 0 || tIdx >= S.nTargs) return;
   const SuiTarg *t = &S.targs[tIdx];
 
+  if (S.pausa) { SuiTarg alvo = *t; psAcionar(&alvo); return; }
   if (t->tipo == TARG_LISTA_CANCELAR || t->tipo == TARG_LISTA_CRIAR ||
       t->tipo == TARG_OVERLAY_RESULTADOS) {
     if (t->tipo == TARG_OVERLAY_RESULTADOS) {
@@ -2615,6 +2682,7 @@ void senseui_evento(const SDL_Event *e) {
   verificarTrocaPerfilSessao(1);
   if (!e || !S.aberta) return;
   if (st_evento && st_evento(e)) return;
+  if (S.pausa && psEvento(e)) return;
 
   if ((S.est == SENSE_EST_PENSANDO || S.overlay) && e->type == SDL_TEXTINPUT) return;
   if (daDock && e->type == SDL_KEYDOWN && e->key.repeat &&
@@ -2667,6 +2735,12 @@ void senseui_evento(const SDL_Event *e) {
   if (nv_tecla_voltar(e)) {
     if (S.overlay == OVERLAY_CONFIRMA) {
       acionarTarget(0);
+    } else if (S.daPausa && S.est != SENSE_EST_PENSANDO) {
+      /* a resposta nasceu do resumo da pausa: Voltar devolve a ele */
+      if (e->key.repeat) return;
+      pararVozSeAtiva();
+      S.frase[0] = S.parcial[0] = 0;
+      psIr(SP_RESUMO);
     } else {
       /* D8-08 (G175v): o pedido que nasceu na Dock volta a Dock com a frase;
          a resposta continua reabrivel pela ilha */
@@ -2778,8 +2852,10 @@ void senseui_atualizar(float dt, Uint32 agora) {
 
   SenseEstado prevEst = S.est;
   S.est = senseacao_overlay_estado(&S.resp);
+  if (S.daPausa && pausao_segurar_ambiente) pausao_segurar_ambiente(agora);
+  if (S.pausa) psPasso(dt, agora);
 #ifdef NV_SHOT_HOOKS
-  if (shotRespFixaAtiva && S.est != SENSE_EST_PRONTO) {
+  if (shotRespFixaAtiva && !S.pausa && S.est != SENSE_EST_PRONTO) {
     // Pensando/Erro fabricados: senseacao_estado esvazia a resposta fora do
     // PRONTO; a copia fixa devolve fala/legendas para a cena da captura.
     S.resp = shotRespFixa;
@@ -2816,6 +2892,7 @@ void senseui_atualizar(float dt, Uint32 agora) {
   // sem deslocamento, so a opacidade.
   { float w = SUI_W, h = S.stageH > 8.0f ? S.stageH : 220.0f;
     uint32_t id = (uint32_t)S.est * 131071u + (uint32_t)S.resp.geracao * 31u + (uint32_t)senseacao_pagina_atual() + (uint32_t)S.overlay * 65537u;
+    if (S.pausa) id = psCenaId();
     if (red || S.palcoW < 1.0f || S.alpha < 0.05f) { S.palcoW = w; S.palcoH = h; S.palcoVW = S.palcoVH = 0.0f; }
     else {
       S.palcoW = anim_mola2(&S.palcoVW, S.palcoW, w, dt, NV_MOTION_GLIDE_W);
@@ -3282,13 +3359,14 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
     gfx_icone((GfxRect){ selo.x + 4.0f, selo.y + 4.0f, 12.0f, 12.0f }, ico, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
   }
 
-  { const char *visTexto = S.frase[0] ? S.frase : (S.parcial[0] ? S.parcial : NULL);
+  { const char *visTexto = S.frase[0] && S.pausa <= SP_RESUMO ? S.frase : S.pausa ? psCampo() : (S.parcial[0] ? S.parcial : NULL);
     float textX = r.x + 62.0f, textMaxW = r.w - 62.0f - 66.0f;
     if (visTexto) txtC(TXT_PAPEL_BODY_L, visTexto, 255, 255, 255, textX, cy, textMaxW, a);
     else txtC(TXT_PAPEL_BODY_L, S.ouvindo ? i18n(FT_SENSE_OV_OUVINDO) : i18n("Pergunte ao Sense ou peça uma ação"),
               GFX_TOK_BYTES(NV_C_GLASS_FG), textX, cy, textMaxW, a);
-    /* enviar (36, centro a 30 da ponta); apagado com o campo vazio */
-    { GfxRect ev = { r.x + r.w - 48.0f, cy - 18.0f, 36.0f, 36.0f };
+    /* enviar (36, centro a 30 da ponta); apagado com o campo vazio. Nas telas de
+       dentro da pausa o campo e so o nome da tela (JeojL, kUzPP). */
+    if (S.pausa <= SP_RESUMO) { GfxRect ev = { r.x + r.w - 48.0f, cy - 18.0f, 36.0f, 36.0f };
       float k = visTexto || S.ouvindo ? 1.0f : 0.5f;
       /* O campo em foco: o enviar vira papel, como as outras pilulas do palco. No
          repouso (rfEqe) o campo e o foco inicial da cena e fica como na prancha. */
@@ -4474,6 +4552,8 @@ static void desenharEscutaCompacta(float a) {
   if (rel) corTok((GfxRect){ x + 67.0f + wt, yc - 10.0f, 1.0f, 20.0f }, 0.0f, NV_C_GLASS_SEG_ON, ct);
 }
 
+#include "sensepausaui.h"
+
 void senseui_desenhar(Uint32 agora) {
   float a = S.alpha * S.alpha * (3.0f - 2.0f * S.alpha);   /* desaceleracao suave */
   a *= daDock ? revelarDock : 1;
@@ -4486,6 +4566,7 @@ void senseui_desenhar(Uint32 agora) {
   if (escutaCompacta()) { desenharEscutaCompacta(a); return; }
 
   GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
+  if (S.daPausa) psFundo(tela, a);
   gfx_cor(tela, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), (S.veu > 0.0f ? S.veu : 0.854f) * a);
   gfx_vidro_cobrir();
   float stageH = S.palcoH > 8.0f ? S.palcoH : S.stageH > 8.0f ? S.stageH : 220.0f;
@@ -4508,7 +4589,9 @@ void senseui_desenhar(Uint32 agora) {
   else
     gfx_recorte(SUI_X + 4.0f, SUI_VIEW_Y - 2.0f, 1.0f, 1.0f);
 
-  if (S.overlay) {
+  if (S.pausa) {
+    psDesenhar(a);
+  } else if (S.overlay) {
     desenharOverlay(a);
   } else if (S.est == SENSE_EST_PENSANDO) {
     // Titulo do pedido (a fala, quando ja veio no job), os cinco cartazes

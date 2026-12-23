@@ -178,6 +178,8 @@ int   pausao_foco_acao_idx(void);
 float pausao_anim_alfa(void);
 float pausao_anim_desloc(void);
 int   pausao_ambiente_ativo(void);
+// Segura o relogio da tela ambiente enquanto o Sense esta aberto por cima.
+void  pausao_segurar_ambiente(Uint32 agora);
 int   pausao_com_indice(void);
 void  pausao_preparar_acoes_teste(int temPerdi, int temMarcar, int nCenas,
                                   int temAmbiente, int nCom);
