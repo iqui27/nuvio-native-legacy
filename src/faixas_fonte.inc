@@ -487,33 +487,37 @@ static float alturaExt(void) {
 static void exLinhaCand(const AudioExtCand *c, float x, float y, float w, float f, float a) {
   const Stream *st = extFonteIdx(c->indice);
   char sub[224];
-  int dim = 0, cs = 122;
+  int dim = 0;
 #if defined(NV_TPK) || defined(NV_WEBOS)
   int ativo = st && (audioext_tocando() || audioext_carregando()) && audioext_marcada(st->url);
 #else
   int ativo = st && (audioext_tocando() || audioext_carregando()) && audioext_marcada_nome(st->url, st->rotulo);
 #endif
-  float da, dir = x + w - 22.0f;
+  float da, ds, dr, dir = x + w - 22.0f;
   extDetalhes(c->indice, c->idioma, sub, sizeof sub, &dim);
-  da = dim ? a * 0.5f : a;
+  // Not cached: one step below on the island's text scale, never under the
+  // floor of readable text (DESIGN.md: secondary glass-fg-66, metadata glass-fg-55).
+  da = dim ? a * GFX_TOK_A(NV_C_GLASS_FG_66) : a;
+  ds = a * GFX_TOK_A(dim ? NV_C_GLASS_FG_55 : NV_C_GLASS_FG_66);
+  dr = dim ? a * GFX_TOK_A(NV_C_GLASS_FG_88) : a;
   plrui_linha_foco_aro((GfxRect){ x, y, w, IL_LN_H }, 22.0f, a * f);
   rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f },
-              c->idioma[0] ? c->idioma : "?", NULL, f, da);
+              c->idioma[0] ? c->idioma : "?", NULL, f, dr);
   if (ativo) dir -= 46.0f;
   { float tx = x + 22.0f + 52.0f + 18.0f, tw = dir - tx;
     TxtLinha ln = brancaCorta(TXT_ILHA_FORTE, extNomeIdioma(c->idioma), tw * 0.6f);
-    TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, cs, cs, cs - 2, 255, tw);
+    TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
     float th = (float)ln.h + 5.0f + (float)ls.h, ty = y + (IL_LN_H - th) * 0.5f;
     txtTom(ln, tx, ty, anim_mistura(219.0f, 255.0f, f), da);
-    txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, da);
+    txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, ds);
     // What the add-on itself says ("[TB+] Torrentio 1080p", "[TB⌛] Comet"),
     // like the source list, on the right of the language: its own cache mark
     // stays in sight whatever the line below has room for.
     if (st && st->rotulo[0]) {
       float lw = tw - (float)ln.w - 18.0f;
       if (lw > 60.0f) {
-        TxtLinha lr = txt_linha_corta(TXT_ILHA_GENERO, st->rotulo, cs, cs, cs - 2, 255, lw);
-        txt_desenhar_alpha(lr, tx + tw - (float)lr.w, ty + (float)(ln.h - lr.h) * 0.5f, da);
+        TxtLinha lr = txt_linha_corta(TXT_ILHA_GENERO, st->rotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, lw);
+        txt_desenhar_alpha(lr, tx + tw - (float)lr.w, ty + (float)(ln.h - lr.h) * 0.5f, ds);
       }
     } }
   if (ativo) {
@@ -529,7 +533,7 @@ static void exLinhaCand(const AudioExtCand *c, float x, float y, float w, float 
 static void exLinhaFaixa(int k, float x, float y, float w, float f, float a) {
   const VideoFaixa *fa = arqFaixa(k);
   char nome[64], sub[160], t[96];
-  int cs = 122, ativo = k == video_audio_arquivo_atual();
+  int ativo = k == video_audio_arquivo_atual();
   float dir = x + w - 22.0f;
   partirRotulo(fa ? fa->rotulo : "", nome, sizeof nome, t, sizeof t);
   sub[0] = 0;
@@ -540,10 +544,10 @@ static void exLinhaFaixa(int k, float x, float y, float w, float f, float a) {
   if (ativo) dir -= 46.0f;
   { float tx = x + 22.0f + 52.0f + 18.0f, tw = dir - tx;
     TxtLinha ln = brancaCorta(TXT_ILHA_FORTE, nome[0] ? nome : (fa ? fa->rotulo : ""), tw);
-    TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, cs, cs, cs - 2, 255, tw);
+    TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
     float th = (float)ln.h + (sub[0] ? 5.0f + (float)ls.h : 0.0f), ty = y + (IL_LN_H - th) * 0.5f;
     txtTom(ln, tx, ty, anim_mistura(219.0f, 255.0f, f), a);
-    if (sub[0]) txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, a); }
+    if (sub[0]) txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66)); }
   if (ativo) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);

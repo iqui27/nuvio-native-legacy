@@ -3633,6 +3633,10 @@ static void chaveFaixas(float x, float cy, float f, float a) {
   gfx_cor((GfxRect){x + 4 + 25 * f, cy - 11.5f, 23, 23}, .5f, tinta, tinta, tinta, a);
 }
 
+static void iconeLinha(GfxRect lr, const char *icone, const char *grande, float f, float a);
+static float valorLinha(const char *val, const char *larga, int acento, GfxRect lr, int sel, float f, float a, float aRep,
+                        int pont, PonteiroFn focar, PonteiroFn passo);
+
 // A row of the audio of another source: Audio sync, Match automatically,
 // this file's own audio, or "From another source" (the count and a chevron;
 // while one plays, "Now: Español · DD+ 5.1 · WEB-DL 1080p · 4.2 GB").
@@ -3748,6 +3752,29 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float f, flo
     return;
   }
   focoLinhaFolha(lr, 16.0f, a * f);
+  if (compact) {
+    // The same anatomy as the rows around it: 24 px icon, name and detail at
+    // x + 56, and the value with the sound rows' < > discs.
+    GfxRect lv = lr;
+    float tx = x + 56.0f, tw, k = anim_mistura(243.0f, 255.0f, f) / 255.0f, hSub, ty;
+    int cd = (int)anim_mistura(243.0f, 255.0f, f);
+    iconeLinha(lr, icone, icone, f, da);
+#if defined(NV_TPK) || defined(NV_WEBOS)
+    if (tipo == FXA_SINC) {   // OK opens the sync editor
+      gfx_icone((GfxRect){ dir - 24.0f, y + lh * 0.5f - 12.0f, 24.0f, 24.0f }, "pl_chevron-right", 1, 1, 1, anim_mistura(0.66f, 1.0f, f) * a);
+      dir -= 24.0f + 10.0f; lv.w -= 24.0f + 10.0f;
+    }
+#endif
+    if (val[0]) dir = valorLinha(val, "+0000 ms", audioext_offset_ms() != 0, lv, sel, f, a, a, pont && tipo == FXA_SINC,
+                                 ponteiroExtSyncFocar, ponteiroExtSyncPasso);
+    tw = dir - tx;
+    { TxtLinha l0 = brancaCorta(TXT_VOD_22M, nome, tw), l1 = f > 0.002f ? brancaCorta(TXT_VOD_22B, nome, tw) : l0;
+      hSub = txt_bloco(TXT_VOD_16M, sub, cd, cd, cd, tx, 0, tw, 21, 0, 2);
+      ty = y + (lh - ((float)l0.h + 3.0f + hSub)) * 0.5f;
+      plrTextoMorfa(l0, l1, f, tx, ty + (float)l0.h * 0.5f, k, k, k - 2.0f / 255.0f, da);
+      txt_bloco(TXT_VOD_16M, sub, cd, cd, cd, tx, ty + (float)l0.h + 3.0f, tw, 21, anim_mistura(0.66f, 1.0f, f) * da, 2); }
+    return;
+  }
   rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, f, da);
 #if defined(NV_TPK) || defined(NV_WEBOS)
   if (tipo == FXA_SINC) {
