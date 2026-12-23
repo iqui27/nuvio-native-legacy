@@ -27,10 +27,14 @@ void epg_conta_ids(int tipo, unsigned id, const char *const *ids, int n) {
   char chave[24]; if (!contaChave(tipo,id,chave)) return;
   pthread_mutex_lock(&trava);
   for (int i=0;i<nExtras;i++) if (!strcmp(extras[i].chave,chave)) {
-    EpgExtraInt novo;
-    extraMontar(&novo,chave,extras[i].url,ids,n,NULL,0);
-    int mudou=novo.hFiltro!=extras[i].hFiltro;
-    extraSoltar(&extras[i]); extras[i]=novo;
+    EpgExtraCru novo; EpgExtraInt de,para;
+    EpgExtra v={.chave=chave,.url=extras[i].url,.ids=ids,.nIds=n};
+    if (!cruGuardar(&novo,&v)) break;
+    // The stored request is raw; compare the normalised filters, order-free.
+    cruMontar(&de,&extras[i]); cruMontar(&para,&novo);
+    int mudou=para.hFiltro!=de.hFiltro;
+    extraSoltar(&de); extraSoltar(&para);
+    free(extras[i].url); extras[i]=novo;
     if (mudou) {
       extraMudou=1;
       if (fioVivo) { carga.cancelada=1; reiniciarPend=1; }
