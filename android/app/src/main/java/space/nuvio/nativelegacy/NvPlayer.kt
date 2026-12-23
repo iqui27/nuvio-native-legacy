@@ -3137,7 +3137,7 @@ object NvPlayer {
         }
         // Its header first, over what plays: a dead link or a clip in place of
         // the file is known before the picture stops for anything.
-        val s = SondaDoador(act.applicationContext, ped.url, ped.cab)
+        val s = SondaDoador(act.applicationContext, ped.url, ped.cab, (player?.let { duracaoMs(it) } ?: 0) / 1000L)
         doadorPreAbrindo = s; doadorPendente = ped
         val minha = sessao
         Thread({
@@ -3315,9 +3315,10 @@ object NvPlayer {
     // Tracks of a version for the menus (audioext_sondar). C polls from its own thread.
     private val sondas = java.util.concurrent.ConcurrentHashMap<Int, SondaDoador>()
     private val sondaSeq = AtomicInteger()
-    @JvmStatic fun doadorSondar(url: String, cab: String): Int {
+    // videoMs: the length of the title that plays, 0 none.
+    @JvmStatic fun doadorSondar(url: String, cab: String, videoMs: Int): Int {
         val ctx = contexto() ?: return 0
-        val s = SondaDoador(ctx, url, cab)
+        val s = SondaDoador(ctx, url, cab, videoMs / 1000L)
         val id = sondaSeq.incrementAndGet()
         sondas[id] = s
         Thread({ s.executar() }, "nv-doador-sonda").start()

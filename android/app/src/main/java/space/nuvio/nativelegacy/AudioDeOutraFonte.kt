@@ -175,6 +175,13 @@ internal fun cobertura(posMs: Long, offsetMs: Long, duracaoMs: Long, videoMs: Lo
     else -> 0
 }
 
+/**
+ * The debrid's placeholder clip in place of a version: under two minutes and under half of what plays.
+ * A short episode's own versions are short too. [videoS] 0 = nothing playing to compare with.
+ */
+internal fun clipeProvisorio(durS: Long, videoS: Long): Boolean =
+    durS in 1 until DOADOR_CLIPE_S && (videoS <= 0L || durS < videoS / 2)
+
 /** One donor opened next to a video. The playback thread reads it, the main thread writes offset. */
 internal class DoadorAudio(val url: String, offsetMs: Int, private val aoCair: (DoadorAudio) -> Unit) {
     @Volatile var offsetUs = offsetMs * 1000L
@@ -516,9 +523,9 @@ internal open class SeletorPar(context: Context, val escolha: EscolhaAudio) :
 
 /**
  * Reads a version's header: its audio tracks, before anything playing is touched. Blocking.
- * [n] = tracks, -1 = did not open, -3 = the debrid's placeholder clip.
+ * [n] = tracks, -1 = did not open, -3 = the debrid's placeholder clip ([videoS]: see [clipeProvisorio]).
  */
-internal class SondaDoador(private val context: Context, private val url: String, private val cab: String) {
+internal class SondaDoador(private val context: Context, private val url: String, private val cab: String, private val videoS: Long) {
     @Volatile var cancelada = false
         private set
     @Volatile var n = -2
@@ -547,11 +554,15 @@ internal class SondaDoador(private val context: Context, private val url: String
         }
         try {
             e.setDataSource(Uri.parse(url), 0L)
+            var durS = 0L
+            for (i in 0 until e.trackCount) {
+                val m = e.getTrackFormat(i)
+                if (m.containsKey(android.media.MediaFormat.KEY_DURATION))
+                    durS = maxOf(durS, m.getLong(android.media.MediaFormat.KEY_DURATION) / 1_000_000L)
+            }
             synchronized(mapa) { faixas.addAll(mapa.values) }
-            // Um doador curto nao e clipe provisorio por si so: a duracao dele
-            // so pode ser julgada contra a do video, em avaliarDoador.
-            if (faixas.isEmpty()) motivo = "sem faixa de áudio"
-            n = faixas.size
+            if (clipeProvisorio(durS, videoS)) { motivo = DOADOR_NAO_PRONTO; n = -3 }
+            else { if (faixas.isEmpty()) motivo = "sem faixa de áudio"; n = faixas.size }
         } catch (t: Throwable) {   // an Error too: C polls until there is a result
             motivo = if (t.message == "timeout") "timeout" else motivoDoErro(t)
             n = -1

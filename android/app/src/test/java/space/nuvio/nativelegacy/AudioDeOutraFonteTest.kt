@@ -59,6 +59,17 @@ class AudioDeOutraFonteTest {
         assertEquals(listOf(0, 1, 2), (0..2).map { semAtmos.lugar(it) })
     }
 
+    @Test fun versaoCurtaDeUmVideoCurtoNaoEOAvisoDoServico() {
+        assertEquals("episodio de 90 s, versao igual", false, clipeProvisorio(90, 90))
+        assertEquals("versao um pouco menor", false, clipeProvisorio(100, 180))
+        assertEquals("aviso de 30 s no lugar de um filme", true, clipeProvisorio(30, 7_200))
+        assertEquals("no lugar de um episodio de 5 min", true, clipeProvisorio(30, 300))
+        assertEquals("quase dois minutos no lugar de um filme", true, clipeProvisorio(119, 7_200))
+        assertEquals("nada tocando para comparar", true, clipeProvisorio(90, 0))
+        assertEquals("dois minutos ou mais", false, clipeProvisorio(120, 7_200))
+        assertEquals("duracao desconhecida", false, clipeProvisorio(0, 7_200))
+    }
+
     @Test fun nomeCurtoDoCodec() {
         assertEquals("eac3", codecCurto("audio/eac3-joc"))
         assertEquals("dts", codecCurto("audio/vnd.dts.hd"))

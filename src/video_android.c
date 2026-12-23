@@ -181,7 +181,7 @@ static int resolverMetodosEm(JNIEnv *env, jclass cls) {
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mOutroAudio = NULL; }
   mDoadorAjustar = (*env)->GetStaticMethodID(env, cls, "doadorAjustar", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDoadorAjustar = NULL; }
-  mDoadorSondar = (*env)->GetStaticMethodID(env, cls, "doadorSondar", "(Ljava/lang/String;Ljava/lang/String;)I");
+  mDoadorSondar = (*env)->GetStaticMethodID(env, cls, "doadorSondar", "(Ljava/lang/String;Ljava/lang/String;I)I");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDoadorSondar = NULL; }
   mDoadorSondaResultado = (*env)->GetStaticMethodID(env, cls, "doadorSondaResultado", "(I)Ljava/lang/String;");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDoadorSondaResultado = NULL; }
@@ -1024,7 +1024,8 @@ static int doadorSonda(const char *url, const char *cab, AudioExtFaixa *out, int
   char *p, t[4096];
   if (!env || !mDoadorSondar || !mDoadorSondaResultado) return -1;
   u = paraJString(env, nv_media_url(url)); c = paraJString(env, cab ? cab : "");
-  if (u && c) id = (*env)->CallStaticIntMethod(env, gCls, mDoadorSondar, u, c);
+  if (u && c) id = (*env)->CallStaticIntMethod(env, gCls, mDoadorSondar, u, c,
+      (jint)(playerSessao && video_ativo() ? durMs : 0));   // a trailer is no measure for it
   if (u) (*env)->DeleteLocalRef(env, u);
   if (c) (*env)->DeleteLocalRef(env, c);
   fimChamada(env);
