@@ -303,6 +303,10 @@ static int excedeDecoder(const Stream *s);
 static int incompatRegra(const Stream *s);
 static int incompatOculta(const Stream *s);
 static _Atomic int incompatRevelada;
+// "Mostrar todas" da folha vazia: os filtros gravados e o do Farol deixam de
+// esconder fontes DESTE titulo, sem mudar o ajuste. Volta ao trocar de titulo
+// ou ao mexer num filtro pela folha ou pelo Farol. O automatico continua respeitando os filtros.
+static _Atomic int filtroRevelado;
 static _Atomic int audioCap[5] = {-1,-1,-1,-1,-1}; // TrueHD, DTS core, DTS-HD, EAC3, AC3
 #if defined(__EMSCRIPTEN__) && !defined(NV_VIDAA)
 #include <emscripten.h>
@@ -518,7 +522,7 @@ static int fitLinhas(int i) {
   return r.razao == SF_BITRATE_ESTIMADO ? 2 : 1;
 }
 void stream_definir_alvo(const char *id) {
-  if (strcmp(alvoPedido, id ? id : "")) { incompatRevelada = 0; atomic_fetch_add(&folhaRevisao, 1); }
+  if (strcmp(alvoPedido, id ? id : "")) { incompatRevelada = filtroRevelado = 0; atomic_fetch_add(&folhaRevisao, 1); }
   scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
   snprintf(alvoPedido, sizeof alvoPedido, "%s", id ? id : "");
   audioext_alvo(alvoPedido);
@@ -609,6 +613,7 @@ static void filtroEscopo(Stream *s) {
 }
 void stream_filtro_atualizar(void) {
   pthread_mutex_lock(&verTrava);
+  filtroRevelado = 0;
   for (int i = 0; i < n; i++) filtroEscopo(&lista[i]);
   atomic_fetch_add(&folhaRevisao, 1);
   scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
@@ -630,6 +635,8 @@ int stream_filtro_permite(const Stream *s) {
   fontefalha_filtro(&cfg); stream_filtro_dados(s, &dados);
   return fontefiltro_permite(&cfg, &dados);
 }
+// A mesma pergunta para a LISTA e para a escolha a dedo nela.
+static int filtroDaListaPermite(const Stream *s) { return s && (filtroRevelado || stream_filtro_permite(s)); }
 static int filtroPermiteStream(const FonteFiltroConfig *cfg, const Stream *s) {
   FonteFiltroDados dados;
   stream_filtro_dados(s, &dados);
@@ -2668,7 +2675,7 @@ int stream_resolver_escolhida(int i, unsigned geracao, char *url, unsigned nu,
   }
   modo = addonmodo_get(lista[i].addonIdentidade);
   if (lista[i].appResolvido && (modo == AM_P2P || modo == AM_DIRETO)) lista[i].url[0] = 0;
-  if (stream_nzb_pendente(&lista[i]) || !stream_filtro_permite(&lista[i])) {
+  if (stream_nzb_pendente(&lista[i]) || !filtroDaListaPermite(&lista[i])) {
     pthread_mutex_unlock(&verTrava);
     return 0;
   }
@@ -2930,6 +2937,8 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
     c[q].indice = i; c[q].nativa = s->infoHash[0] != 0;
     c[q].pontos = pts[fila[q]];
     stream_filtro_dados(s, &c[q].filtro);
+    // A escolhida veio de "Mostrar todas"; as alternativas seguem filtradas.
+    if (i == escolhida && filtroRevelado) c[q].filtro.naoVod = 1;
     c[q].ordemAddon = s->addonOrdem;
     snprintf(c[q].addon, sizeof c[q].addon, "%s", s->addonChave);
     c[q].identidade = id;
@@ -3455,6 +3464,7 @@ int stream_falha_semear_manual(FonteFalhaSessao *sessao, int indice,
     // O snapshot do parse nao tem o estado de cache vivo; a folha exibe com
     // stream_filtro_dados, entao a semeadura usa o mesmo dado (F67).
     stream_filtro_dados(s, &c.filtro);
+    if (filtroRevelado) c.filtro.naoVod = 1;   // ja tocando, por escolha
     c.ordemAddon = s->addonOrdem;
     snprintf(c.addon, sizeof c.addon, "%s", s->addonChave);
     int servico = s->infoHash[0] && s->debridServico > 0 ? s->debridServico - 1
@@ -4873,7 +4883,7 @@ static int folhaFiltrosCfgOcultos, folhaFarolOcultos, folhaQuarentenaAddons;
 static void detalheAbrirTransparencia(void);
 static int farolFiltroOcultaStream(const Stream *s) {
   FonteFiltroConfig temp;
-  if (canalFolha || !s || s->filtro.naoVod) return 0;
+  if (canalFolha || filtroRevelado || !s || s->filtro.naoVod) return 0;
   if (!farolacao_fonte_filtro_temporario || !farolacao_fonte_filtro_temporario(&temp)) return 0;
   FonteFiltroDados dados;
   stream_filtro_dados(s, &dados);
@@ -4881,7 +4891,7 @@ static int farolFiltroOcultaStream(const Stream *s) {
 }
 static int filtroCfgOcultaStream(const Stream *s) {
   FonteFiltroConfig cfg;
-  if (canalFolha || !s || s->filtro.naoVod || !fontefalha_filtro_ativo()) return 0;
+  if (canalFolha || filtroRevelado || !s || s->filtro.naoVod || !fontefalha_filtro_ativo()) return 0;
   fontefalha_filtro(&cfg);
   FonteFiltroDados dados;
   stream_filtro_dados(s, &dados);
@@ -4906,7 +4916,7 @@ static int chipsOk(int i) {
 }
 static int passaChips(int i) {
   if (incompatOculta(&lista[i])) return 0;
-  if (!canalFolha && !stream_filtro_permite(&lista[i])) return 0;
+  if (!canalFolha && !filtroDaListaPermite(&lista[i])) return 0;
   return chipsOk(i);
 }
 // QUANTAS FONTES OS FILTROS RAPIDOS ESCONDEM na aba em vista, e quais. Sem isso
@@ -6733,7 +6743,7 @@ static void folhaDados(void) {
   static int busy, valid;
   static struct FolhaChave {
     unsigned revisao, regras, mortas, memoria, abas;
-    int valores[36];
+    int valores[37];
     char audio[96], qualidade[32];
     FonteFalhaConfig falhas;
     int decoder[8];
@@ -6761,7 +6771,7 @@ static void folhaDados(void) {
     ajustes_tamanho_min_gb(), ajustes_tamanho_max_gb(), ajustes_idioma(),
     ondever_n(alvoPedido), fitN, filtroServidor, incompatRevelada,
     ajustes_fonte_ocultar(0), ajustes_fonte_ocultar(1), ajustes_fonte_ocultar(2),
-    farolAtivo, qAddons};
+    farolAtivo, qAddons, filtroRevelado};
   memcpy(key.valores, v, sizeof v);
   snprintf(key.audio, sizeof key.audio, "%s", idiomaFiltroAudio());
   snprintf(key.qualidade, sizeof key.qualidade, "%s", ajustes_qualidade());
@@ -6810,7 +6820,7 @@ static void folhaDados(void) {
     }
     if (byFarol) folhaFarolOcultos++;
     else if (byCfg) folhaFiltrosCfgOcultos++;
-    if (pref[0]) audioDiagContar(i, pref, canalFolha || stream_filtro_permite(&lista[i]), passa);
+    if (pref[0]) audioDiagContar(i, pref, canalFolha || filtroDaListaPermite(&lista[i]), passa);
     if (passa) {
       if (em & 1u) folhaContagens[0]++;
       for (int p = 1; p < nProvedores; p++)
@@ -6818,7 +6828,7 @@ static void folhaDados(void) {
           if (filtroServidor < 0 || (em & (1u << p))) folhaContagens[p]++;
           break;
         }
-    } else if ((canalFolha || stream_filtro_permite(&lista[i])) && !chipsOk(i) &&
+    } else if ((canalFolha || filtroDaListaPermite(&lista[i])) && !chipsOk(i) &&
         (filtro <= 0 || filtro >= nProvedores || doProvedor(&lista[i], filtro))) folhaOcultos++;
   }
   if (scanOk) {
@@ -6828,7 +6838,7 @@ static void folhaDados(void) {
       if (atomic_compare_exchange_weak(&scanSelo, &s, quer)) { scanSeloPublicado = quer; break; }
     }
   }
-  folhaBloqueada = stream_filtro_bloqueou();
+  folhaBloqueada = !filtroRevelado && stream_filtro_bloqueou();
   folhaVisiveis = filtrosVisiveisCalcular();
   folhaAuto = automaticoDaFolhaModoCalcular();
   if (memcmp(audioDiag, audioDiagLog, sizeof audioDiag)) audioDiagEmitir();
@@ -6920,9 +6930,17 @@ static int vazioF11(void) {
 static const char *vazioF11Botao(int v) {
   return v == FV_FILTRO ? "Mostrar todas" : v == FV_SEM ? "Recarregar" : NULL;
 }
+static void mostrarTodas(void) {
+  filtroRevelado = 1;
+  if (incompatContar()) incompatRevelada = 1;
+  atomic_fetch_add(&folhaRevisao, 1);
+  scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
+  soMp4 = soCache = soDub = 0;
+  rolagem = 0; velRol = 0; grupo = 1; foco = 0;
+}
 static int vazioF11Acao(void) {
   int v = vazioF11();
-  if (v == FV_FILTRO) limparChips();
+  if (v == FV_FILTRO) mostrarTodas();
   else if (v == FV_SEM) recarregar = 1;
   return v != FV_NAO;
 }
@@ -10094,11 +10112,11 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         cw = plrui_kicker(contexto[0] ? contexto : i18n("Fontes"),tx,oy+74,243,242,239,ctA*.45f) + 22.0f; ch = 18.0f;
       }
       if (n > 0 && addons_ocupado() && rw-360-cw > 80) {
-        if (cw > 0) gfx_cor((GfxRect){tx+cw-13.5f,oy+74+ch*.5f-2.5f,5,5},.5f,.5f,.5f,.49f,ctA);
+        if (cw > 0) gfx_cor((GfxRect){tx+cw-13.5f,oy+74+ch*.5f-2.5f,5,5},.5f,GFX_TOK_RGB(NV_C_HOME21_C_80807D),ctA);
         txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,"Buscando mais fontes…",ai,(int)(ag*255),(int)(ab*255),255,rw-360-cw),tx+cw,oy+72,ctA);
       } else if (grupo == 1 && fonteSegurarAceita(filtrado(foco)) && rw-360-cw > 80) {
         const char *dica = fonteAceitaAudio(filtrado(foco)) ? "Segure OK: opções da fonte" : "Segure OK: todos os arquivos";
-        if (cw > 0) gfx_cor((GfxRect){tx+cw-13.5f,oy+74+ch*.5f-2.5f,5,5},.5f,.5f,.5f,.49f,ctA);
+        if (cw > 0) gfx_cor((GfxRect){tx+cw-13.5f,oy+74+ch*.5f-2.5f,5,5},.5f,GFX_TOK_RGB(NV_C_HOME21_C_80807D),ctA);
         txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,dica,130,130,128,255,rw-360-cw),tx+cw,oy+72,ctA);
       } }
     medirCabecalho();
@@ -10213,7 +10231,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
           streamsCorTok(r, .5f, NV_C_GLASS_SEG_ON, repouso);
           if (!abasVod) { float dr, dg, db, da; streamsTok(NV_C_GLASS_DIVIDER, &dr, &dg, &db, &da);
             gfx_anel(r, .5f, 1.0f, dr, dg, db, da * repouso); }
-        } else if (ajustes_vidro()) gfx_cor(r,.5f,1,1,1,.12f*repouso); else gfx_cor(r,.5f,.204f,.212f,.243f,repouso);
+        } else if (ajustes_vidro()) gfx_cor(r,.5f,1,1,1,.12f*repouso); else gfx_cor(r,.5f,GFX_TOK_RGB(NV_C_SOLID_SEG_ON),repouso);
         if (vodF11) streamsCorTok(r, .5f, NV_C_GLASS_FG_38, aceso);   // no player o foco e neutro
         else focoFonte(r,.5f,aceso);
       }
@@ -10372,7 +10390,9 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     GfxRect r={lx,y,rw,h};
     const float fLinha = foco_vivo(ordem, i, sel), aLinha = anim;
     FOCO_PASSOS(passo, fLinha) {
-    const int sel = passo, ptr = aberta && rowAlpha > .5f && passo == passoFim;
+    // A linha VOD que nao cabe inteira some da borda: sem desenho nao ha o que clicar.
+    const int sel = passo, ptr = aberta && rowAlpha > .5f && passo == passoFim &&
+                                 (!linhasVod || vodLinhaPresenca(row) > .5f);
     anim = aLinha * focoPassoA(passo, fLinha);
     if (i <= -2) {
       OndeVer o;

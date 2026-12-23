@@ -1112,6 +1112,7 @@ int vertudo_pediu_relogio(void) { int v = pedRelogio; pedRelogio = 0; return v; 
 
 static int nItens(void) {
   if (servidorAtivo) return servidorN > 0 ? servidorN : 0;
+  if (semFonte) return 0;   // nada foi pedido: a lista guardada e a da colecao anterior
   int n = desc_vertudo_n();
   if (!vitTudo || !vitTudoFiltro) return n;
   unsigned rev = desc_vertudo_revisao();
@@ -3222,7 +3223,7 @@ void vertudo_evento(const SDL_Event *e) {
   // Chegando perto do fim, pede a proxima pagina. Antes de o dono ver o vazio,
   // e nao quando ele ja esta olhando para ele.
   if (vitTudo && vitTudoFiltro) vitTudoAvancar(n);
-  else if (!vtCb && vertudo_quer_mais(ordenaPorAno(), n, foco, 600, desc_vertudo_carregando(),
+  else if (!vtCb && !semFonte && vertudo_quer_mais(ordenaPorAno(), n, foco, 600, desc_vertudo_carregando(),
                         desc_vertudo_fim(), desc_vertudo_erro())) desc_vertudo_mais();
 }
 
@@ -3256,7 +3257,8 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   if (n > VT_UI_MAX) n = VT_UI_MAX;
   vitTudoAvancar(n);
   // Tela cronologica pede todas as paginas sem esperar o foco descer.
-  if (!(vitTudo && vitTudoFiltro) && ordenaPorAno() && vertudo_quer_mais(1, n, foco, VT_UI_MAX + 1, desc_vertudo_carregando(),
+  // Sem fonte, a pagina seguinte seria a da colecao anterior.
+  if (!(vitTudo && vitTudoFiltro) && !semFonte && ordenaPorAno() && vertudo_quer_mais(1, n, foco, VT_UI_MAX + 1, desc_vertudo_carregando(),
                                           desc_vertudo_fim(), desc_vertudo_erro()))
     desc_vertudo_mais();
   // A SONDA PODE CHEGAR DEPOIS DA TELA. Enquanto a fonte nao tem endereco,
@@ -3311,9 +3313,9 @@ void vertudo_atualizar(float dt, Uint32 agora) {
     { contarVistos(n); vistosEm = agora; }
   // Mira a linha focada a 30% da altura util, como o resto do app faz.
   if (vtDirAtivo()) {
-    // Tudo visto, lista vazia ou erro: sem "A seguir" o foco pousa no segmento
+    // Tudo visto, lista vazia, sem fonte ou erro: sem "A seguir" o foco pousa no segmento
     // da exibicao, em vez de ficar num botao que nao existe.
-    if (dirCur == DIR_SEGUIR && dirSeguinte < 0 && (n > 0 || desc_vertudo_erro() || desc_vertudo_fim()))
+    if (dirCur == DIR_SEGUIR && dirSeguinte < 0 && (n > 0 || semFonte || desc_vertudo_erro() || desc_vertudo_fim()))
       dirCur = lay == VT_LAY_LINHA ? DIR_LINHA : DIR_GRADE;
     const float e = vtB8Esc(), util = NV_TELA_W - vtDirX() - 60.0f * e;
     float ax = 0.0f, mx = n ? celX[lay == VT_LAY_LINHA ? n - 1 : 0] + VT_DIR_CARD_W * e - util : 0.0f;
