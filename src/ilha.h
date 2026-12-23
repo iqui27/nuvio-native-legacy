@@ -91,7 +91,7 @@ typedef struct {
   int  tipo;                // a luz do canto (ILHA_ERRO no Trakt), como na pilula
   int  salvos;              // 1 = "Salvos ›" na ponta, como nos cartoes
   int  nBotoes;
-  char botao[ILHA_MODAL_BOTOES][40];       // rotulo JA traduzido
+  char botao[ILHA_MODAL_BOTOES][64];       // rotulo JA traduzido (a opcao da enquete tem ate 63)
   char botaoIcone[ILHA_MODAL_BOTOES][32];  // "" = sem icone
   // A ILHA DO RELOGIO CRESCIDA (mockup do registro, quadro 14): 880 de largura,
   // cabecalho de 64 com o icone, o `kicker` e a hora, e embaixo titulo, texto

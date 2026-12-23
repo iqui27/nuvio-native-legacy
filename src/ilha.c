@@ -156,6 +156,10 @@ static char avPedidoChave[80];
 static int avDispensou;               // ilha_aviso_dispensado (Voltar)
 static char avDispensouChave[80];
 static float modalAvisoH = 414.0f;   // altura do modal de aviso (layoutModalAviso)
+// Onde cada botao do aviso foi desenhado, quando eles passam de uma linha
+// (modalBotoesLinhas): Cima e Baixo trocam de linha por aqui.
+static int modalBotaoLinhas = 1;
+static GfxRect modalBotaoR[ILHA_MODAL_BOTOES];
 #ifdef NV_TOUCH_UI
 static ToqueRolagem toqueModal;
 static float toqueModalY;
@@ -834,6 +838,42 @@ static int modalBotaoDesabilitado(int idx) {
 static int modalLista(void) {
   return modalAviso && modalAvisoLista(&modalM);
 }
+// O botao da linha de cima (dir -1) ou de baixo (1) mais perto do foco; -1 = nao ha.
+static int modalBotaoNaLinha(int dir) {
+  int n = nBotoes(), melhor = -1;
+  float md = 0.0f, cf = modalBotaoR[modalFoco].x + modalBotaoR[modalFoco].w * 0.5f;
+  float yq = modalBotaoR[modalFoco].y + (float)dir * (MODAL21_BOTAO_H + MODAL21_BOTAO_GAP);
+  for (int i = 0; i < n; i++) {
+    float d = fabsf(modalBotaoR[i].x + modalBotaoR[i].w * 0.5f - cf);
+    if (modalBotaoDesabilitado(i) || fabsf(modalBotaoR[i].y - yq) > 1.0f) continue;
+    if (melhor < 0 || d < md) { melhor = i; md = d; }
+  }
+  return melhor;
+}
+// Os botoes do aviso em `w`: lado a lado quando cabem e, se nao, em mais linhas —
+// uma opcao de voto nunca sai cortada. `dividir` = os de cada linha repartem a
+// largura (a Pergunta). Devolve a altura do bloco.
+static float modalBotoesLinhas(float x, float y, float w, int dividir, GfxRect *r) {
+  float nat[ILHA_MODAL_BOTOES] = {0}, larg[ILHA_MODAL_BOTOES] = {0}, bx = x;
+  int linha[ILHA_MODAL_BOTOES] = {0}, n = nBotoes(), nl;
+  for (int i = 0; i < n; i++)
+    nat[i] = larg[i] = fminf(w, modal21_botao_largura(rotuloBotao(i), dividir ? NULL : iconeBotao(i)));
+  nl = modalAviso ? modal21_botoes_linhas(w, n, nat, linha) : 1;
+  for (int i = 0, j; dividir && i < n; i = j) {
+    for (j = i; j < n && linha[j] == linha[i]; j++) ;
+    modal21_botoes_dividir(w, j - i, nat + i, larg + i);
+  }
+  for (int i = 0; i < n; i++) {
+    if (i && linha[i] != linha[i - 1]) bx = x;
+    r[i] = (GfxRect){ bx, y + (float)linha[i] * (MODAL21_BOTAO_H + MODAL21_BOTAO_GAP), larg[i], MODAL21_BOTAO_H };
+    bx += larg[i] + MODAL21_BOTAO_GAP;
+  }
+  return (float)nl * (MODAL21_BOTAO_H + MODAL21_BOTAO_GAP) - MODAL21_BOTAO_GAP;
+}
+static void modalBotoesGuardar(const GfxRect *r, float alt) {
+  memcpy(modalBotaoR, r, sizeof modalBotaoR);
+  modalBotaoLinhas = alt > MODAL21_BOTAO_H + 1.0f ? 2 : 1;
+}
 static int modalPrimeiroHabilitado(int pref) {
   int n = nBotoes();
   if (pref >= 0 && pref < n && !modalBotaoDesabilitado(pref)) return pref;
@@ -1128,6 +1168,11 @@ int ilha_evento(const SDL_Event *e) {
     else if (k == SDLK_LEFT || k == SDLK_RIGHT) return 1;
   }
   if (e->key.repeat && k != SDLK_LEFT && k != SDLK_RIGHT) return 1;
+  if ((k == SDLK_UP || k == SDLK_DOWN) && modalAviso && modalBotaoLinhas > 1) {
+    int cand = modalBotaoNaLinha(k == SDLK_UP ? -1 : 1);
+    if (cand >= 0) { modalFoco = cand; modalOkFoco = -1; }
+    return 1;
+  }
   if (k == SDLK_LEFT) {
     int cand = modalFoco - 1;
     while (cand >= 0 && modalBotaoDesabilitado(cand)) cand--;
@@ -2776,8 +2821,12 @@ static float layoutPilulaCrescida(GfxRect m, const PilulaCrescida *c, float a, i
     }
     by = y + 24.0f;
   }
-  if (!desenha) return by + MODAL21_BOTAO_H + MD_PAD - m.y;
+  GfxRect bot[ILHA_MODAL_BOTOES] = {{0}};
+  float salvosW = c->salvos ? 20.0f + 6.0f + (float)txt_linha(TXT_PAPEL_LABEL_S, i18n("Salvos"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255).w + 24.0f : 0.0f;
+  float botH = modalBotoesLinhas(ax, by, m.w - 2.0f * MD_PAD - salvosW, 0, bot);
+  if (!desenha) return by + botH + MD_PAD - m.y;
   if (a < 0.01f) return 0.0f;
+  modalBotoesGuardar(bot, botH);
   if (!semArte) {
     GfxRect ra = { ax, ay, lw, lh };
     GLuint tex = c->arte && c->arte[0] ? tex_obter_larg(c->arte, lw) : 0;
@@ -2846,13 +2895,12 @@ static float layoutPilulaCrescida(GfxRect m, const PilulaCrescida *c, float a, i
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, pontFora, 0, 0);
     ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
   }
-  { float x = ax;
+  { float x;
     unsigned chip = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
-    for (int i = 0; i < nBotoes(); i++) {
+    for (int i = 0; i < nBotoes(); i++) { x = bot[i].x; by = bot[i].y;
       GfxRect r = { x, by, modal21_botao_largura(rotuloBotao(i), iconeBotao(i)), MODAL21_BOTAO_H };
       gfx_cor(r, 0.5f, GFX_TOK_RGB(chip), GFX_TOK_A(chip) * a * (1.0f - focoModal(i)));
       botaoModalTV(r, i, iconeBotao(i), modalAviso ? modalEstiloBotao(i) : MODAL21_BTN_NORMAL, a);
-      x += r.w + MODAL21_BOTAO_GAP;
     } }
   if (c->salvos) {   // "Salvos" e a seta: o lado para onde a tecla leva
     float xr = m.x + m.w - MD_PAD, yc = by + MODAL21_BOTAO_H * 0.5f, ap = a * GFX_TOK_A(NV_C_GLASS_FG_66);
@@ -2881,6 +2929,7 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
     } else if (!c->salvos && strcmp(modalChave, ILHA_ACAO_CHAVE)) p.texto = c->rodape;   // o782PK
     return layoutPilulaCrescida(m, &p, a, desenha);
   }
+  if (desenha) modalBotaoLinhas = 1;
   if (c->cabecalho == 2) return layoutModalPergunta(m, a, desenha);
   if (c->cabecalho) return layoutModalCabecalho(m, a, desenha);
   if (modalLista()) return layoutModalLista(m, a, desenha);
@@ -3028,40 +3077,33 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
     float corpoFim = colFim > ladoFim ? colFim : ladoFim;
     float by = corpoFim + MODAL21_ACOES_VAO;
     float rodapeGap = 0.0f, rodapeH = 0.0f;
+    GfxRect bot[ILHA_MODAL_BOTOES] = {{0}};
+    int temSalvos = c->salvos != 0;
+    TxtLinha tr = { 0 }, tv = { 0 };
+    float rodapeW = 0.0f;
+    if (temSalvos) {
+      tr = txt_linha(TXT_PAPEL_CAPTION, i18n("Salvos"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      tv = txt_linha(TXT_PAPEL_BODY_L, "\xe2\x80\xba", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      rodapeW = (float)tr.w + 8.0f + (float)tv.w;
+    }
+    float areaW = m.w - 2.0f * pad - (rodapeW > 0.0f ? rodapeW + 24.0f : 0.0f);
+    if (areaW < 120.0f) areaW = 120.0f;
+    float botH = modalBotoesLinhas(x, by, areaW, 1, bot);
     if (!c->salvos && c->rodape[0] && !ehPedido) {
       rodapeGap = 14.0f;
       rodapeH = txt_bloco_corta(TXT_PAPEL_CAPTION, c->rodape, GFX_TOK_BYTES(NV_C_GLASS_FG),
-                                x, by + MODAL21_BOTAO_H + rodapeGap, m.w - 2.0f * pad, 24.0f,
+                                x, by + botH + rodapeGap, m.w - 2.0f * pad, 24.0f,
                                 desenha ? a * GFX_TOK_A(NV_C_GLASS_FG_66) : 0.0f, 2);
     }
-    if (!desenha) return by + MODAL21_BOTAO_H + rodapeGap + rodapeH + pad - m.y;
+    if (!desenha) return by + botH + rodapeGap + rodapeH + pad - m.y;
+    modalBotoesGuardar(bot, botH);
     if (a > 0.3f) {
       ponteiro_camada();
       ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, pontFora, 0, 0);
       ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
     }
     {
-      int temSalvos = c->salvos != 0;
-      TxtLinha tr = { 0 }, tv = { 0 };
-      float rodapeW = 0.0f;
-      if (temSalvos) {
-        tr = txt_linha(TXT_PAPEL_CAPTION, i18n("Salvos"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-        tv = txt_linha(TXT_PAPEL_BODY_L, "\xe2\x80\xba", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-        rodapeW = (float)tr.w + 8.0f + (float)tv.w;
-      }
-      int n = nBotoes();
-      float areaW = m.w - 2.0f * pad - (rodapeW > 0.0f ? rodapeW + 24.0f : 0.0f);
-      if (areaW < 120.0f) areaW = 120.0f;
-      float natW[ILHA_MODAL_BOTOES] = {0}, outW[ILHA_MODAL_BOTOES] = {0};
-      for (int i = 0; i < n; i++) natW[i] = modal21_botao_largura(rotuloBotao(i), NULL);
-      modal21_botoes_dividir(areaW, n, natW, outW);
-      float bx = x;
-      for (int i = 0; i < n; i++) {
-        GfxRect r = { bx, by, outW[i], MODAL21_BOTAO_H };
-        int est = modalEstiloBotao(i);
-        botaoModalTV(r, i, NULL, est, a);
-        bx += outW[i] + MODAL21_BOTAO_GAP;
-      }
+      for (int i = 0; i < nBotoes(); i++) botaoModalTV(bot[i], i, NULL, modalEstiloBotao(i), a);
       if (temSalvos) {
         float xr = m.x + m.w - pad, yc = by + MODAL21_BOTAO_H * 0.5f;
         float x0 = xr - rodapeW;
@@ -3070,7 +3112,7 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
         if (a > 0.3f) ponteiro_alvo(x0 - 10.0f, by, xr - x0 + 20.0f, MODAL21_BOTAO_H, NULL, pontSalvos, 0, 0);
       }
     }
-    return by + MODAL21_BOTAO_H + rodapeGap + rodapeH + pad - m.y;
+    return by + botH + rodapeGap + rodapeH + pad - m.y;
   }
   float ax = m.x + MD_PAD, ay = m.y + MD_PAD;
   int arte = c->arte[0] != 0, rosto = !arte && (c->rosto[0] || c->rostoNome[0]);
@@ -3928,7 +3970,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     // no quadro seguinte, senao o modal nasceria curto para sempre.
     int antes = txt_pendentes;
     {
-      float mwMed = modalLista() ? MODAL21_FOLHA_W : (!telefoneui_ativo() && layout_tv_ativo() && modalM.cabecalho != 2)
+      float mwMed = modalLista() ? MODAL21_FOLHA_W : (!telefoneui_ativo() && layout_tv_ativo() && modalM.cabecalho != 2 && !avisoFormaIlha())
         ? MODAL21_PERGUNTA_W
         : telefoneui_largura(modalM.cabecalho ? larguraModalAviso() : MD_W, NV_TELA_W, 40);
       modalAvisoH = layoutModalAviso((GfxRect){ 0, 0, mwMed, MD_H }, 0.0f, 0);
