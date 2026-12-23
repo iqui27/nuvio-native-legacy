@@ -3591,6 +3591,13 @@ static void abrirBuscaListas(void) {
   teclado_permitir_vazio(1);
 }
 
+// OK na vista que ja esta acesa nao troca nada: sem isto a grade piscava a toa.
+static void porExibicao(int nova) {
+  if (nova == exibicao) return;
+  exibicao = nova;
+  gravarPref(); remapear(0);
+}
+
 static void biblioteca_evento_(const SDL_Event *e) {
   pediuRelogio = 0;
   if (e->type == SDL_WINDOWEVENT &&
@@ -4061,12 +4068,12 @@ static void biblioteca_evento_(const SDL_Event *e) {
           if (pickSel == 0) { tipo = (tipo + 1) % BIB_N_TIPOS; reconstruir(); }
           else if (pickSel == 1) { generoSel = (generoSel + 1) % (sizeof generos / sizeof generos[0]); reconstruir(); }
           else if (pickSel == 2) { ordem = (ordem + 1) % BIB_N_ORD; reconstruir(); }
-          else { exibicao = pickSel == 4 ? VIS_LISTA : VIS_CARTAZ; exibicaoAntesAssistidos = -1; gravarPref(); remapear(0); }
+          else { exibicaoAntesAssistidos = -1; porExibicao(pickSel == 4 ? VIS_LISTA : VIS_CARTAZ); }
         } else if (pickSel == 0) { tipo = (tipo + 1) % BIB_N_TIPOS; reconstruir(); }
         else if (pickSel == 1) { generoSel = (generoSel + 1) % (sizeof generos / sizeof generos[0]); reconstruir(); }
         else if (pickSel == 2) { ordem = (ordem + 1) % BIB_N_ORD; reconstruir(); }
         else if (pickSel == 3) { esconderVistos = !esconderVistos; reconstruir(); }
-        else { exibicao = pickSel == 5 ? VIS_LISTA : VIS_CARTAZ; gravarPref(); remapear(0); }
+        else porExibicao(pickSel == 5 ? VIS_LISTA : VIS_CARTAZ);
       }
       foco.fileira = BIB_FIL_PICK; foco.coluna = pickSel;
     }
