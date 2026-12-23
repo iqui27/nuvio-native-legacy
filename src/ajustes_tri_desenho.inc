@@ -1044,7 +1044,7 @@ static void triPontSwatch(int v, int b) {
 // Amostra de uma dinamica (Dinamicas/Textura): TEMA_ACENTO dela nao tem cor
 // (o disco saia preto, vazio). O disco leva a cor que ela tiraria da arte agora
 // (aj2CorDin, como a regua antiga) e o icone do que ela faz.
-static void triBolinhaDin(int v, float cx, float cy, float f, int gravada) {
+static void triBolinhaDin(int v, float cx, float cy, float f, float gravada) {
   static const char *const IC[5] = { "aj_pipette", "aj_blend", "aj_spotlight", "aj_paint-roller", "aj_feather" };
   const char *ic = v == AJ_TEMA_DINAMICA ? IC[0] : v == AJ_TEMA_GRADIENTE ? IC[1] : v == AJ_TEMA_IMERSIVA ? IC[2] :
                    v == AJ_TEMA_TEXTURA ? IC[3] : IC[4];
@@ -1058,10 +1058,12 @@ static void triBolinhaDin(int v, float cx, float cy, float f, int gravada) {
   }
   gfx_cor((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, 0.5f, c1[0], c1[1], c1[2], 1);
   k = 0.2126f * c1[0] + 0.7152f * c1[1] + 0.0722f * c1[2] > 0.6f ? 18.0f / 255.0f : 1.0f;
-  gfx_icone((GfxRect){ cx - s * 0.5f, cy - s * 0.5f, s, s }, gravada ? "aj_check" : ic, k, k, k, 1);
+  if (gravada < 0.996f) gfx_icone((GfxRect){ cx - s * 0.5f, cy - s * 0.5f, s, s }, ic, k, k, k, 1 - gravada);
+  if (gravada > 0.004f) gfx_icone((GfxRect){ cx - s * 0.5f, cy - s * 0.5f, s, s }, "aj_check", k, k, k, gravada);
 }
 // O BLADE DA PALETA (prof. 3, mockup claude-c): as fileiras de acentos, a
 // amostroca em foco cresce, a gravada leva o visto; embaixo o nome e a ajuda.
+static float pgPaletaNome(const char *s, float x, float y, float w);
 static void triPaletaBlade(GfxRect m) {
   static const char *const KICK[4][2] = {
     { "Claros", "Tinta escura" }, { "Profundos", "Tinta branca" },
@@ -1093,16 +1095,15 @@ static void triPaletaBlade(GfxRect m) {
 #ifdef NV_TOUCH_UI
         if (f < 2) ajToqueEscolhaAlvo(r, v, uxOp, AJ_TOPO, AJ_BASE);
 #endif
-        if (f >= 2 && uxOp != AJ_FUNDO_DIN_COR) triBolinhaDin(v, cx, cy, fv, v == sel && !foco);
-        else aj2Bolinha(uxOp == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[v] : v, cx, cy, fv, v == sel && !foco, uxOp != AJ_FUNDO_DIN_COR, 1);
+        if (f >= 2 && uxOp != AJ_FUNDO_DIN_COR) triBolinhaDin(v, cx, cy, fv, v == sel ? 1 - fv : 0);
+        else aj2Bolinha(uxOp == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[v] : v, cx, cy, fv, v == sel ? 1 - fv : 0, uxOp != AJ_FUNDO_DIN_COR, 1);
         lx += d + 8.0f;
       }
       aj2BolinhaK = 1.0f;
       y += d + 22.0f; }
   }
   // O nome da cor em foco (a pendente) e a ajuda da opcao.
-  { TxtLinha t = ajTxtC(TXT_V2_LN_B, i18n(V_TEMA[uxOp == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[alvo] : alvo]), w);
-    txt_desenhar(t, x, y); y += t.h + 10.0f; }
+  y += pgPaletaNome(i18n(V_TEMA[uxOp == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[alvo] : alvo]), x, y, w) + 10.0f;
   ajBloco(TXT_V2_18, ajudaOpcao(uxOp), x, y, w, 28.0f, 0.55f, 3);
 }
 #include "ajustes_tri_pagina.inc"

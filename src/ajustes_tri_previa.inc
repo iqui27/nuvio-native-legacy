@@ -33,7 +33,7 @@ typedef struct { GfxRect r; unsigned char cor[3]; } PvLinhaViva;
 typedef struct {
   GfxMini mini;
   unsigned chave;
-  int pronta, faltas, onda, zoom, nLin;
+  int pronta, faltas, onda, zoom, nLin, tipo;
   float idade;            // segundos desde a ultima pintura com arte faltando
   float oy, H;
   PvLinhaViva lin[PV_VIVO_MAX];
@@ -983,7 +983,7 @@ static int pvPrepararEsc(PvCena *c, const PvEst *e, unsigned chave, float reduz)
     pvPintar(e);
     gfx_mini_terminar();
     pvAlvo = NULL;
-    c->oy = pvOy; c->H = e->H;
+    c->oy = pvOy; c->H = e->H; c->tipo = e->tipo;
     c->faltas = ajCenaFaltas + (txt_pendentes - tp); c->idade = 0; c->chave = chave; c->pronta = 1;
     ajCenaFaltas = f0; gfx_opacidade_grupo = g0; }
   return 1;

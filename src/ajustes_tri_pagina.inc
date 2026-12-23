@@ -198,6 +198,16 @@ static void pgTitDes(const PgTit *q, TxtEstilo e, float x, float yc, int r, int 
   pgTx(e, q->ant, x, yc, r, g, b, w, pgTitA(q, 1));
   pgTx(e, q->cur, x, yc, r, g, b, w, pgTitA(q, 0));
 }
+// O nome da cor em foco na paleta (triPaletaBlade): troca como o titulo do inspetor. Devolve a altura.
+static PgTit pgTitP = { .t = 1 };
+static float pgPaletaNome(const char *s, float x, float y, float w) {
+  TxtLinha t;
+  pgTitPor(&pgTitP, s, 0, pgTitP.t < 1);
+  if (pgTitA(&pgTitP, 1) > 0.004f) txt_desenhar_alpha(ajTxtC(TXT_V2_LN_B, pgTitP.ant, w), x, y, pgTitA(&pgTitP, 1));
+  t = ajTxtC(TXT_V2_LN_B, s, w);
+  txt_desenhar_alpha(t, x, y, pgTitA(&pgTitP, 0));
+  return t.h;
+}
 static void pgIcCor(const char *n, float cx, float cy, float lado, int r, int g, int b, float a) {
   if (n && a > 0.004f) gfx_icone((GfxRect){ cx - lado * 0.5f, cy - lado * 0.5f, lado, lado }, n, r / 255.0f, g / 255.0f, b / 255.0f, a);
 }
@@ -1383,7 +1393,11 @@ static int pgPvCobre(int i, GfxRect r) { float k = pvCena[i].H > 0 ? r.h / r.w *
 static void pgPvMostrarEm(GfxRect r, float raio, float a) {
   float k = pgPvTem ? pgSuave(pgPvK) : 0, sai = 1 - k;
   int cobre = pgPvTem && pgPvCobre(pgPvC, r);
-  if (!cobre && k < 1) { k = pgSuave(pgPvK / 0.7f); sai = 1 - pgSuave((pgPvK - 0.3f) / 0.7f); }   // tamanhos diferentes: a velha so sai com a nova ja acesa
+  if (!cobre && k < 1) {   // tamanhos diferentes: a velha so sai com a nova ja acesa
+    // A mesma peca noutra altura e quase o mesmo desenho: troca num trecho curto, sem o escrito dobrado.
+    int mesma = pvCena[0].tipo && pvCena[0].tipo == pvCena[1].tipo;
+    k = pgSuave(mesma ? (pgPvK - 0.3f) / 0.3f : pgPvK / 0.7f); sai = 1 - pgSuave(mesma ? (pgPvK - 0.45f) / 0.3f : (pgPvK - 0.3f) / 0.7f);
+  }
   if (!cobre || (k < 1 && !pvCena[1 - pgPvC].pronta)) gfx_cor(r, raio / r.h, 1, 1, 1, 0.05f * a);
   if (pgPvK < 1 && pgPvTem > 1) pgPvCena(1 - pgPvC, r, raio, a * (cobre && a >= 0.999f ? 1 : sai));
   if (pgPvTem) pgPvCena(pgPvC, r, raio, a * k);
@@ -1944,7 +1958,7 @@ static void pgAtualizar(float dt) {
   pgRaizDim = triClamp(pgRaizDim + (pgRaizSec != triSecFoco && pgRaizSegura ? -dt : dt) * 1000.0f / 160.0f, 0.4f, 1);
   pgSujo = 0;
   { float passo = dt * 1000.0f / (red ? PG_RED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS);
-    pgRaizT = fminf(1, pgRaizT + passo); pgTitI.t = fminf(1, pgTitI.t + passo); pgTitR.t = fminf(1, pgTitR.t + passo); }
+    pgRaizT = fminf(1, pgRaizT + passo); pgTitI.t = fminf(1, pgTitI.t + passo); pgTitR.t = fminf(1, pgTitR.t + passo); pgTitP.t = fminf(1, pgTitP.t + passo); }
   pgTroca = fminf(1, pgTroca + dt * 1000.0f / (red ? PG_RED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS));
   pgInT = fminf(1, pgInT + dt * 1000.0f / (red ? PG_RED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS));
   // O editor no lugar do inspetor: um texto apaga em 80 ms, o outro acende em 160.
