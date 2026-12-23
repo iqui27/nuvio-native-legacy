@@ -13113,16 +13113,18 @@ static void trocaCongelarCom(int tudo) {
   GfxMini novo = {0};
   float esc = gfx_px_por_unidade(), grupo = gfx_opacidade_grupo;
   Uint32 agora = SDL_GetTicks();
-  if (!troca.viva || troca.inteira || player_visivel() || gfx_mini_ativo() || gfx_snap_ativo()) return;
+  const int sala = juntosui_cobre_tela();   // o lobby esconde ate o player que carrega por baixo
+  if (!troca.viva || troca.inteira || (player_visivel() && !sala) || gfx_mini_ativo() || gfx_snap_ativo()) return;
   // Os Ajustes assam as proprias miniaturas ao desenhar, e uma miniatura dentro da
   // outra encerra a de fora: a primeira passada, na tela que sera refeita, as apronta.
-  if (tela == TELA_AJUSTES && !trocaApagada) desenharCena(agora);
+  if (tela == TELA_AJUSTES && !trocaApagada && !sala) desenharCena(agora);
   if (!gfx_mini_alvo(&novo, (int)(NV_TELA_W * esc + 0.5f), (int)(NV_TELA_H * esc + 0.5f))) return;
   gfx_mini_comecar(&novo, 0.0f, 0.0f, esc);
   gfx_opacidade_grupo = 1.0f;
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
   if (tela == TELA_LOGIN) login_desenhar(agora);
   else if (tela == TELA_ESCOLHA_PERFIL) perfilsel_desenhar(agora);
+  else if (sala) juntosui_desenhar(agora);
   else if (!trocaApagada) {
     desenharCena(agora);
     if (srvsetup_aberto()) srvsetup_desenhar(agora);
@@ -13146,6 +13148,7 @@ static void trocaCongelarCom(int tudo) {
   troca.ativa = troca.inteira = 1;
 }
 static void trocaCongelar(void) { trocaCongelarCom(0); }
+void app_cena_congelar(void) { trocaCongelar(); }
 // Para o login e a escolha de perfil, que nao desenham menu nem ilha: os dois saem
 // junto com a cena, em vez de sumirem num quadro.
 static void trocaCongelarTudo(void) { trocaCongelarCom(1); }
