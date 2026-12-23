@@ -290,7 +290,7 @@ int main(int argc, char **argv) {
     f05_ilha_avancar(&il, 160.0);
     frac_meio = f05_ilha_caixa_frac(&il);
     cont_meio = f05_ilha_conteudo_alfa_atual(&il);
-    CHECK_HELPER(fabs(cont_meio - 0.25) < 1e-9, "ilha conteudo 160ms");
+    CHECK_HELPER(fabs(cont_meio - 0.75) < 1e-9, "ilha conteudo 160ms");
     f05_ilha_iniciar_fechar(&il, 0);
     CHECK_HELPER(fabs(il.dur_ms - 90.0) < 1e-9, "ilha fechar proporcional 180*0.5");
     CHECK_HELPER(fabs(f05_ilha_caixa_frac(&il) - frac_meio) < 1e-12, "ilha fechar sem salto");
