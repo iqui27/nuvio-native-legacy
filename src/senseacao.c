@@ -2844,6 +2844,43 @@ static int obraPeloNome(const char *nome) {
   }
   return melhor;
 }
+// O atalho "Abrir <titulo>" no idioma da tela; o titulo longo sai cortado.
+static void atalhoAbrir(const char *titulo, char *dst, size_t cap) {
+  char t[64];
+  copiarTxt(t, sizeof t, titulo);
+  snprintf(dst, cap, txtLoc("Abrir %s"), t);
+}
+// A obra do atalho que voltou como pergunta. A posicao do verbo muda por idioma
+// ("Ouvrir Dune", "Dune öffnen"), entao a frase inteira e comparada com a que o
+// titulo formaria: identica ou, com letras que o ASCII cobre, sem acento e caixa.
+static int obraDoAtalho(const char *limpa) {
+  char fc[SENSE_FRASE_MAX], norm[SENSE_FRASE_MAX];
+  int n = cat_n ? cat_n() : 0;
+  if (!cat_item) return -1;
+  dobrarAscii(limpa, norm, sizeof norm);
+  canonFraseBusca(norm, fc, sizeof fc);
+  for (int i = 0; i < n; i++) {
+    const CatItem *ci = cat_item(i);
+    char bruto[80], sg[80], nt[180], c[180], ct[180];
+    int igual;
+    if (!itemSeguroParaPerfil(ci) || !ci->titulo[0]) continue;
+    atalhoAbrir(ci->titulo, bruto, sizeof bruto);
+    limparTextoSimples(bruto, sg, sizeof sg);
+    dobrarAscii(ci->titulo, nt, sizeof nt);
+    canonFraseBusca(nt, ct, sizeof ct);
+    igual = !strcmp(sg, limpa);
+    if (!igual && ct[0] && strstr(fc, ct)) {
+      dobrarAscii(sg, nt, sizeof nt);
+      canonFraseBusca(nt, c, sizeof c);
+      igual = strcmp(c, ct) && !strcmp(c, fc);   /* o verbo que o ASCII apaga nao conta */
+    }
+    if (igual) {   /* homonimos: a mesma escolha do titulo digitado */
+      int k = ct[0] ? obraPeloNome(ct) : -1;
+      return k >= 0 ? k : i;
+    }
+  }
+  return -1;
+}
 static void textoDuracao(int min, char *dst, size_t cap) {
   if (min >= 60) snprintf(dst, cap, txtLoc("%d h %02d min"), min / 60, min % 60);
   else snprintf(dst, cap, txtLoc("%d min"), min);
@@ -2854,27 +2891,27 @@ static int minutosDoItem(const CatItem *ci) {
 // "continuar Ruptura" (O3-01), "abrir Duna: Parte Dois" (O3-02) e o filme que
 // ainda nao estreou (O3-03). So com o titulo exato no catalogo: sem ele a frase
 // segue o caminho de antes. Nada roda sozinho, a pessoa escolhe na pilula.
-static int resolverObra(const char *norm, SenseResposta *out) {
+static int resolverObra(const char *limpa, const char *norm, SenseResposta *out) {
   static const char *const RETOMAR[] = { "continuar a ver ", "continuar assistindo ", "continuar vendo ", "continuar ", "continua ",
                                          "continue watching ", "continue ", "retomar ", "retome ", "resume " };
   static const char *const ABRIR[] = { "abrir ", "abre ", "abra ", "open " };
   static const char *const CAUDA[] = { " de onde parei", " where i left off", " por favor", " please" };
   char canon[SENSE_FRASE_MAX], nome[SENSE_FRASE_MAX], aux[160];
   const char *r;
-  int querRetomar = 0, idx;
+  int querRetomar = 0, idx = -1;
   const CatItem *ci;
   SenseBloco *b;
   canonFraseBusca(norm, canon, sizeof canon);
   { size_t f = strlen(canon); while (f && canon[f - 1] == ' ') canon[--f] = 0; }
   if ((r = restoDoComando(canon, RETOMAR, sizeof RETOMAR / sizeof *RETOMAR))) querRetomar = 1;
   else r = restoDoComando(canon, ABRIR, sizeof ABRIR / sizeof *ABRIR);
-  if (!r) return 0;
   copiarTxt(nome, sizeof nome, r);
   for (size_t i = 0; i < sizeof CAUDA / sizeof *CAUDA; i++) {
     size_t a = strlen(nome), k = strlen(CAUDA[i]);
     if (a > k && !strcmp(nome + a - k, CAUDA[i])) nome[a - k] = 0;
   }
-  idx = obraPeloNome(nome);
+  if (r) idx = obraPeloNome(nome);
+  if (idx < 0 && !querRetomar) idx = obraDoAtalho(limpa);
   if (idx < 0) return 0;
   ci = cat_item(idx);
   copiarTxt(out->intencao, sizeof out->intencao, "obra");
@@ -3373,7 +3410,7 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     }
     return;
   }
-  if (resolverObra(norm, out) || resolverParecidos(norm, out)) return;
+  if (resolverObra(limpa, norm, out) || resolverParecidos(norm, out)) return;
 
   soFilme = temSubstr(norm, "film") || temSubstr(norm, "movie");
   soSerie = temSubstr(norm, "serie") || temSubstr(norm, "temporada") || temSubstr(norm, "episodio") ||
@@ -6806,7 +6843,7 @@ static int revalidarByokNoCatalogo(SenseResposta *r, unsigned revEsperada) {
 static void fichaComoResposta(SenseResposta *r) {
   SenseBloco *b = &r->blocos[0], *f;
   int ja = b->tipo == SENSE_B_TEXTO && r->nBlocos == 2 && r->blocos[1].tipo == SENSE_B_FICHA;
-  char linha[320] = "", sg[80], t[64];
+  char linha[320] = "", sg[80];
   size_t u;
   if (r->nBlocos < 1) return;
   f = ja ? &r->blocos[1] : b;
@@ -6823,8 +6860,7 @@ static void fichaComoResposta(SenseResposta *r) {
   if (linha[0]) snprintf(b->corpo + u, sizeof b->corpo - u, "%s%s", u ? "\n" : "", linha);
   b->nFatos = 0;
   r->nBlocos = 1;
-  copiarTxt(t, sizeof t, b->titulos[0].titulo);
-  snprintf(sg, sizeof sg, txtLoc("Abrir %s"), t);
+  atalhoAbrir(b->titulos[0].titulo, sg, sizeof sg);
   if (r->nSugestoes > 1) r->nSugestoes = 1;   /* ECIpi: duas pilulas, uma fileira */
   memmove(r->sugestoes[1], r->sugestoes[0], sizeof r->sugestoes[0] * (size_t)r->nSugestoes);
   copiarTxt(r->sugestoes[0], sizeof r->sugestoes[0], sg);

@@ -769,6 +769,25 @@ static void testar_cenas_do_palco(void) {
   assert(senseacao_pedir("Me fala sobre Duna") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
   assert(r.nBlocos == 1 && b->tipo == SENSE_B_TEXTO && b->nTitulos == 1 && strstr(b->corpo, "Denis Villeneuve"));
   assert(!strcmp(r.sugestoes[0], "Abrir Duna"));
+  /* o atalho volta como pergunta e abre a obra em qualquer idioma, com o verbo
+     antes, depois ou colado no titulo */
+  { static const int LINGUA[] = { IDIOMA_PT, IDIOMA_EN, IDIOMA_FR, IDIOMA_DE, IDIOMA_RU, IDIOMA_TR, IDIOMA_JA, IDIOMA_AR };
+    for (size_t i = 0; i < sizeof LINGUA / sizeof *LINGUA; i++) {
+      char atalho[80];
+      mockIdioma = LINGUA[i];
+      assert(senseacao_pedir("Me fala sobre Duna") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+      snprintf(atalho, sizeof atalho, i18n("Abrir %s"), "Duna");
+      assert(r.nSugestoes > 0 && !strcmp(r.sugestoes[0], atalho));
+      assert(senseacao_pedir(atalho) > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+      assert(!strcmp(r.intencao, "obra") && b->nTitulos == 1 && !strcmp(b->titulos[0].titulo, "Duna"));
+    }
+    mockIdioma = IDIOMA_FR;
+    senseacao_resolver_local("ouvrir duna", &r);
+    assert(!strcmp(r.intencao, "obra"));
+    mockIdioma = IDIOMA_JA;
+    senseacao_resolver_local("Duna", &r);
+    assert(strcmp(r.intencao, "obra"));
+    mockIdioma = IDIOMA_PT; }
   mockConsent = FAROL_CONSENT_SIM;
 
   /* O2-04: quatro linhas posicionais, a vazia fica vazia; o mais curto na manchete */
