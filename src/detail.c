@@ -6023,8 +6023,9 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // M-16 reduzido: a lista abre de uma vez em $motion-fade-reduced-ms.
   if (anim_politica_reduzida) { float alvo = colListaAberta ? 1.0f : 0.0f, p = dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS;
     colListaEntrada = alvo > colListaEntrada ? fminf(alvo, colListaEntrada + p) : fmaxf(alvo, colListaEntrada - p); }
-  else colListaEntrada=anim_mola(colListaEntrada,colListaAberta ? 1 : 0,dt,NV_MOLA_FOCO);
-  lowerEnter=anim_clamp(anim_mola(lowerEnter,lowerList ? 1 : 0,dt,NV_MOLA_FOCO),0,1);
+  // Superficie, e nao foco: o 1o quadro fica abaixo de 25%; a saida e mais rapida.
+  else colListaEntrada=anim_mola(colListaEntrada,colListaAberta ? 1 : 0,dt,NV_MOLA_TELA*(colListaAberta ? 1.5f : 1.8f));
+  lowerEnter=anim_clamp(anim_mola(lowerEnter,lowerList ? 1 : 0,dt,NV_MOLA_TELA*(lowerList ? 1.5f : 1.8f)),0,1);
 #ifdef NV_TOUCH_UI
   if (toquerol_livre(&toqueLower)) { lowerScroll=layout_scroll_assentar(lowerScroll,toqueLower.minimo,toqueLower.maximo,dt); lowerTarget=lowerScroll; lowerScrollVel=0; }
   else
@@ -10581,23 +10582,21 @@ static void desenhaListaColecao(float a) {
     float ly = colecaoTopo() + (float)i * passo - colListaScroll;
     GfxRect lin = { lx, ly, lw, COLL_LIN_H };
     int foc = (i == colListaFoco);
+    float f = foco_vivo(&colListaFoco, i, foc);
     float tx = lx + 13.0f + COLL_PO_W + 32.0f, tw = lx + lw - 32.0f - tx, ty;
     if (ly + COLL_LIN_H < 0.0f || ly > NV_TELA_H) continue;
 #ifdef NV_TOUCH_UI
     ponteiro_alvo_faixa(lx, ly, lw, COLL_LIN_H, colecaoTopo(), NV_TELA_H - 60,
                        toqueColecaoFocar, NULL, i, 0);
 #endif
-    if (foc) {
-      plrui_linha_foco(lin, 20.0f, a);   // a mesma linha em foco dos Ajustes/Agenda
-    } else {
-      moldura(lin, 20.0f, a * 0.55f);
-    }
+    if (f < 1) moldura(lin, 20.0f, a * 0.55f * (1 - f));
+    if (f > 0) plrui_linha_foco(lin, 20.0f, a * f);   // a mesma linha em foco dos Ajustes/Agenda
     { GfxRect rp = { lx + 13.0f, ly + (COLL_LIN_H - COLL_PO_H) * 0.5f,
                      COLL_PO_W, COLL_PO_H };
       if (foc) { colFocoRect = rp; snprintf(colFocoArte, sizeof colFocoArte, "%s", extras_colecao_poster(i)); }
       cartazColecao(rp, extras_colecao_poster(i), a); }
     ty = ly + 30.0f;
-    { int c = foc ? 255 : 232;
+    { float c = (232 + 23 * f) / 255;
       float wSelo = 0.0f;
       TxtLinha lsel = { 0 };
       if (i == atual) {
@@ -10605,8 +10604,8 @@ static void desenhaListaColecao(float a) {
         wSelo = lsel.w + 28.0f + 16.0f;
       }
       { TxtLinha lt = txt_linha_corta(TXT_ROW_TITULO, extras_colecao_titulo(i),
-                                      c, c, c, 255, tw - wSelo);
-        txt_desenhar_alpha(lt, tx, ty, a);
+                                      255, 255, 255, 255, tw - wSelo);
+        txt_desenhar_tom(lt, tx, ty, c, c, c, a);
         if (i == atual) {
           float ar, ag, ab;
           int tin;
@@ -12106,7 +12105,8 @@ static void detail_desenhar_(Uint32 agora) {
       // Hero [spec] (ZnzeM): a moldura nova, com a busca de 10 s nas dicas,
       // em todo alvo nativo (webOS incluso: a moldura mede pela tela ativa).
       else if (heroSpecAtivo()) {
-        if (trailer_osd_visivel()) {
+        float osd = foco_vivo_k(&trailerCheioNome, 0, trailer_osd_visivel(), 16.0f);
+        if (osd > .002f) {
           DetHeroTrailer tr;
           tr.serie = ct ? ct->titulo : "";
           { char nm[96];
@@ -12117,7 +12117,7 @@ static void detail_desenhar_(Uint32 agora) {
             tr.n = f == TRF_YOUTUBE && kk >= 0 ? extras_n_trailers() : 0; }
           tr.pos = trailer_posicao(); tr.dur = video_duracao();
           tr.pausado = trailer_pausado();
-          dethero_trailer_moldura(&tr, 1.0f);
+          dethero_trailer_moldura(&tr, osd);
         }
       } else
       trailer_osd_desenhar(ct ? ct->titulo : "", 1.0f); }
