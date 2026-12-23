@@ -2622,8 +2622,8 @@ static int epAntes(const CatEp *a, const CatEp *b) {
 // the other, and Play may show a wrong episode until the final list
 // replaces the early one.
 static int proximoDosVistosContar(const CatItem *ci, long long agora, int *temp, int *epis) {
-  const CatEp *ultimo = NULL, *prox = NULL, *futuro = NULL;
-  int n = vistoep_conhecido(ci->imdb) ? cat_n_episodios(idx) : 0, i, semData = 0;
+  const CatEp *ultimo = NULL, *prox = NULL, *futuro = NULL, *semData = NULL;
+  int n = vistoep_conhecido(ci->imdb) ? cat_n_episodios(idx) : 0, i;
   for (i = 0; i < n; i++) {
     const CatEp *x = cat_episodio(idx, i);
     if (!x || x->temporada <= 0 || x->episodio <= 0 ||
@@ -2638,13 +2638,11 @@ static int proximoDosVistosContar(const CatItem *ci, long long agora, int *temp,
         x->temporada < ultimo->temporada ||
         (x->temporada == ultimo->temporada && x->episodio <= ultimo->episodio)) continue;
     { long long estreia = prox_episodio_data_ms(x);
-      if (estreia != PROX_SEM_DATA && estreia > agora) {
-        if (!futuro || epAntes(x, futuro)) futuro = x;
-        continue;
-      }
-      if (!prox || epAntes(x, prox)) { prox = x; semData = estreia == PROX_SEM_DATA; } }
+      const CatEp **p = estreia == PROX_SEM_DATA ? &semData : estreia > agora ? &futuro : &prox;
+      if (!*p || epAntes(x, *p)) *p = x; }
   }
-  if (!prox || (semData && futuro && epAntes(futuro, prox))) return 0;
+  if (semData && (!futuro || epAntes(semData, futuro)) && (!prox || epAntes(semData, prox))) prox = semData;
+  if (!prox) return 0;
   if (temp) *temp = prox->temporada;
   if (epis) *epis = prox->episodio;
   return 1;

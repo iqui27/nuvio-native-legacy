@@ -108,6 +108,16 @@ int main(void) {
   strcpy(eps[18].dataIso, "2020-01-23T00:00:00.000Z");
   cat_definir_episodios(0, eps, 20);
   abrir(); alvo(2, 9); ancora(2, 9);
+  // Also with one without a date between it and the one still to air.
+  strcpy(eps[19].dataIso, "2020-01-30T00:00:00.000Z");
+  eps[18].dataIso[0] = 0;
+  cat_definir_episodios(0, eps, 20);
+  abrir(); alvo(2, 10); ancora(2, 10);
+  // One without a date and none to air before it still comes first.
+  eps[17].dataIso[0] = 0;
+  strcpy(eps[18].dataIso, "2099-01-23T00:00:00.000Z");
+  cat_definir_episodios(0, eps, 20);
+  abrir(); alvo(2, 8); ancora(2, 8);
   // No dates at all: the next one, as before.
   for (int i = 16; i < 20; i++) eps[i].dataIso[0] = 0;
   cat_definir_episodios(0, eps, 20);
