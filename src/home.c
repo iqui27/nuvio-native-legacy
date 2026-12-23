@@ -11656,16 +11656,18 @@ static void home_desenhar_(Uint32 agora) {
               foco_pode_pressao_longa() && focus_indice(&foco, r, c)) {
             float bx = px + NV_HOME_TEXT_GUTTER;
             float bw = w - NV_HOME_TEXT_GUTTER * 2.0f;
+            // Os primeiros 150 ms sao um toque: a dica piscava em todo OK.
+            float dicaA = anim_clamp((okHold * (float)NV_HOLD_MS - 150.0f) / 120.0f, 0.0f, 1.0f);
             GfxRect trilho = { bx, py + h - 12.0f, bw, 4.0f };
-            if (ajustes_vidro()) gfx_vidro_chip(trilho, 0.5f, 0.92f, 1.0f);
-            else gfx_cor(trilho, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2E3038), 0.92f);
+            if (ajustes_vidro()) gfx_vidro_chip(trilho, 0.5f, 0.92f, dicaA);
+            else gfx_cor(trilho, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2E3038), 0.92f * dicaA);
             gfx_cor((GfxRect){ bx, trilho.y, bw * okHold, trilho.h },
-                    0.5f, GFX_TOK_RGB(NV_C_HOME21_C_EBEDF5), 1.0f);
+                    0.5f, GFX_TOK_RGB(NV_C_HOME21_C_EBEDF5), dicaA);
             TxtLinha dica = txt_linha(TXT_MINI,
                                       okHold >= 1.0f ? "Solte para abrir opções"
                                                      : "Segure para opções",
                                       225, 228, 235, 255);
-            txt_desenhar_alpha(dica, bx, py + h - 38.0f, 0.92f);
+            txt_desenhar_alpha(dica, bx, py + h - 38.0f, 0.92f * dicaA);
           }
         }
       }

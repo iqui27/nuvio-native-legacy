@@ -202,7 +202,7 @@ static void fcCartaz(const FmCredito *c, GfxRect r, const char *tam, float a) {
   if (!t || f < 0.998f) {
     gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
     txt_bloco_centro_bruto(TXT_CB_22B, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x + 20.0f,
-                           r.y + r.h * 0.39f, r.w - 40.0f, 26.0f, a, 3);
+                           r.y + r.h * 0.39f, r.w - 40.0f, 26.0f, a * anim_clamp(1.0f - 2.5f * f, 0.0f, 1.0f), 3);   // sai antes de o cartaz se ler
   }
   // Na cor do arquivo: o GFX_CARD sem foco escurece 20% (CS-01, CF-07).
   if (t) gfx_arte_cover(r, t, tex_aspecto(u), ajustes_raio_poster_px(), 0, a * f);

@@ -8263,7 +8263,8 @@ static void barraHold(GfxRect r, float a) {
   float h;
   if (!okDesde || ctx_aberto()) return;
   h = anim_clamp((float)(SDL_GetTicks() - okDesde) / (float)NV_HOLD_MS, 0.0f, 1.0f);
-  if (h <= 0.0f) return;
+  a *= anim_clamp((h * (float)NV_HOLD_MS - 150.0f) / 120.0f, 0.0f, 1.0f);   // antes disso e um toque
+  if (a <= 0.0f) return;
   { float g = r.w > 400.0f ? 28.0f : 16.0f;
     float bx = r.x + g, bw = r.w - g * 2.0f;
     GfxRect trilho = { bx, r.y + r.h - 16.0f, bw, 4.0f };

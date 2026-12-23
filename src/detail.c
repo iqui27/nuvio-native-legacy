@@ -179,6 +179,7 @@ static void detDesfazerNaoEParaMim(const void *p) {
 static void ponteiroDetalhe(int r, int c);   // ponteiro do Magic Remote (#99)
 static int moverFileira(int dy);
 static void heroReiniciar(void);
+static Uint32 heroSobreEm;   // abriu por cima de outro titulo: a pagina que sai (app.c) apaga antes de o texto novo acender
 
 static int detalheRetrato(void) {
 #ifdef NV_TOUCH_UI
@@ -2497,7 +2498,7 @@ void detail_abrir(const HomeItem *it) {
   // Quem abre o detalhe por fora do roteador de app.c (ilha, player, pos-play)
   // tambem fica sem a lista de episodios; pedir aqui e idempotente.
   if (it) desc_episodios_garantir(it->indice);
-  if (replacing) t = pg = 1.0f; // Switch titles directly without exposing Home.
+  if (replacing) { t = pg = 1.0f; heroSobreEm = SDL_GetTicks(); } // Switch titles directly without exposing Home.
 }
 
 // Monta a pagina do titulo que a tira deixou em cena. Adiada ate a tira
@@ -11997,6 +11998,9 @@ static void reacaoPendente(float s) {
 // cobre; < 1 pede a antiga por baixo.
 #define ARTE_CRUZA_MS 200.0f
 static struct { char de[600], para[600]; int idx, poster; Uint32 em; } arteCruza = { .idx = -1 };
+// "Trocar arte": o texto da pagina sai na primeira metade, e so entao a folha
+// escreve o logo e a grade no mesmo lugar.
+static float trocaSaiTexto(void) { return anim_clamp(1.0f - 2.2f * trocaarte_visivel(), 0.0f, 1.0f); }
 static float arteCruzaPasso(const char *arte, int poster, int tem) {
   if (!arte || !tem) return 1.0f;
   if (arteCruza.idx != idx || strcmp(arteCruza.para, arte)) {
@@ -12127,7 +12131,7 @@ static int detalheFundo(float s) {
 static void maisDesenhar(void) {
   if (detmais_aberto() && nivel != 0) detmais_fechar();
   detmais_estilo_cb(cbAtivo());   // CB-22: a caixa do Cinema B
-  detmais_desenhar(maisAncora, 1.0f - trocaarte_visivel());
+  detmais_desenhar(maisAncora, trocaSaiTexto());
 }
 
 static void detail_desenhar_(Uint32 agora) {
@@ -12237,9 +12241,15 @@ static void detail_desenhar_(Uint32 agora) {
     // ~0 so para rasterizar as linhas; `pend` diz quantas o orcamento recusou.
     float gh = textogate_aberto(&gateHero) ? 1.0f : 0.0f;
     { int pend0 = txt_pendentes;
-      float k = (1.0f - c) * (1.0f - ta);
+      float k = (1.0f - c) * trocaSaiTexto();
       if (gh > 0.0f) {
         float f = textogate_passo(&gateHero, 0, SDL_GetTicks());
+        if (heroSobreEm) {
+          float falta = (float)(SDL_GetTicks() - heroSobreEm), espera = anim_politica_reduzida ? 60.0f : 110.0f;
+          float e = anim_clamp((falta - espera) / (anim_politica_reduzida ? 60.0f : 150.0f), 0.0f, 1.0f);
+          if (e >= 1.0f) heroSobreEm = 0;
+          f *= e * e * (3.0f - 2.0f * e);
+        }
         float aCar = 1.0f, dyCar = 0.0f;
         if (carro) {
           // O texto e do titulo MONTADO e anda com o cartao dele na tira:
@@ -12303,7 +12313,7 @@ static void detail_desenhar_(Uint32 agora) {
     // CB-24: no carrossel a dica de Episodios so entra no fim da abertura
     // (de 60 % da janela em diante).
     if (!nivel && cbVisHero < 0.999f)
-      cbDicaHero(a2 * (1.0f - cbVisHero) * (1.0f - trocaarte_visivel()) * (carro ? anim_clamp((1.0f - cartao - 0.6f) / 0.4f, 0.0f, 1.0f) : 1.0f));
+      cbDicaHero(a2 * (1.0f - cbVisHero) * trocaSaiTexto() * (carro ? anim_clamp((1.0f - cartao - 0.6f) / 0.4f, 0.0f, 1.0f) : 1.0f));
     cbDesenhar(secaoCb);
     if (pessoaAberta) { ponteiro_camada(); desenhaPessoa(s); }
     if (colListaAberta || colListaEntrada > .005f) { ponteiro_camada(); cbListaSaga(s); }   // CB-12 · CF-13
@@ -12336,7 +12346,7 @@ static void detail_desenhar_(Uint32 agora) {
   }
   // As duas fileiras da primeira tela da serie entram com o heroi, e nao com
   // a rolagem (pg fica em 0 com o foco nelas).
-  { float aTopo = a2 * (1.0f - trailercinema_t(&trailerCinema)) * (1.0f - trocaarte_visivel());
+  { float aTopo = a2 * (1.0f - trailercinema_t(&trailerCinema)) * trocaSaiTexto();
     for (int r = 0; r < N_SECOES; r++) {
       float e = secaoEntra(r, agora);
       if (e <= 0.0f) continue;

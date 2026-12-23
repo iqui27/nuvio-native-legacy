@@ -1075,7 +1075,7 @@ static void cbEpCartao(const CatEp *e, float d, float dx, float a) {
     // Sem a imagem ainda: a placa com o canto do cartao (nao a capsula).
     gfx_cor(r, r.h > 0.0f ? raio / r.h : 0.0f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * ap);
     txt_bloco_corta_bruto(TXT_CB_22X, epOculto(e) ? i18n("Sem spoilers") : e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x + 20.0f, r.y + 20.0f,
-                          r.w - 40.0f, 31.0f, ap, 2);
+                          r.w - 40.0f, 31.0f, al * anim_clamp(1.0f - 2.5f * chega, 0.0f, 1.0f), 2);
   }
   if (tex) gfx_arte_cover_pb(r, tex, tex_aspecto(url), raio, 0, pb, al * chega);
   if (g > 0.01f) cbEpFaixa(e, r, al * anim_clamp((g - 0.5f) * 2.0f, 0.0f, 1.0f));
@@ -2046,8 +2046,8 @@ static void cbRetrato(const char *url, GfxRect r, float raio, float a) {
 }
 // M-04 (AO5YV): o retrato seguinte cresce e viaja da fila para o lugar do foco
 // enquanto a fila anda (uma mola so, cbElPos) e a pessoa anterior desliza e
-// some na primeira metade. O nome troca ja na tecla, atras dos retratos que
-// passam. Reduzido: troca por opacidade.
+// some na primeira metade. O nome novo acende quando o retrato que chega descobre
+// a coluna dele: atras dos que passam ele aparecia cortado. Reduzido: opacidade.
 static int   cbElDe = -1;
 static float cbElT = 10.0f;
 static CbTroca cbElTxt = CB_TROCA_PRONTA;
@@ -2240,7 +2240,10 @@ static void cbElenco(float a) {
   }
   cbTrocaPasso(&cbElTxt, cbDt);
   if (cbElTxt.sai > 0.0f && cbElDe >= 0 && cbElDe < n) cbElTexto(ci, cbElDe, n, NULL, a * cbElTxt.sai);
-  cbElTexto(ci, cbElFoco, n, &cbElTxt, a);
+  // O retrato que viaja passa por cima desta coluna: o nome novo so acende quando
+  // ele a descobre. Com a tecla presa ela fica livre, em vez de piscar a cada um.
+  { float falta = anim_clamp((fabsf((float)cbElFoco - cbElPos) - 0.06f) / 0.22f, 0.0f, 1.0f);
+    cbElTexto(ci, cbElFoco, n, &cbElTxt, a * (1.0f - anim_suave(falta))); }
   // Retratos: d = posicao relativa ao foco animado. d em (0,1) viaja da fila
   // para o foco crescendo; d em (-1,0) e quem saiu, deslizando e apagando.
   for (i = n - 1; i >= 0; i--) {

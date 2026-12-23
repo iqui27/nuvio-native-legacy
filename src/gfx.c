@@ -7194,6 +7194,31 @@ void gfx_icones_dir(const char *dirArte) {
   snprintf(dirIcones, sizeof dirIcones, "%s/icones", dirArte ? dirArte : ".");
 }
 
+// ICONE FRIO: o primeiro uso espera o decode e o traco surgia inteiro num quadro.
+// Quem foi visto esperando acende em 120 ms; o que ja estava no cache, nunca.
+#define ICONE_FRIO_N 256
+#define ICONE_FRIO_MS 120.0f
+static float iconeAcende(const char *nome, int tem) {
+  static struct { unsigned h; Uint32 espera, chegou; } frio[ICONE_FRIO_N];
+  unsigned h = 2166136261u;
+  Uint32 agora = SDL_GetTicks();
+  for (const char *c = nome; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+  int i = (int)(h % ICONE_FRIO_N);
+  if (!tem) {
+    frio[i].h = h; frio[i].espera = agora ? agora : 1u; frio[i].chegou = 0;
+    return 0.0f;
+  }
+  if (frio[i].h != h || !frio[i].espera) return 1.0f;
+  if (!frio[i].chegou) {
+    // Saiu da tela antes de chegar: quem volta encontra o icone pronto.
+    if (agora - frio[i].espera > 200u) { frio[i].espera = 0; return 1.0f; }
+    frio[i].chegou = agora ? agora : 1u;
+  }
+  float a = ((float)(agora - frio[i].chegou) + 16.0f) / ICONE_FRIO_MS;
+  if (a >= 1.0f) { frio[i].espera = 0; return 1.0f; }
+  return a;
+}
+
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) {
   char cam[600];
   GLuint t;
@@ -7208,6 +7233,7 @@ void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float 
     // Pede pela largura de desenho: um icone de 38px nao precisa dos 128 do
     // arquivo, e o teto por uso e o que mantem o cache fora do vermelho.
     t = tex_obter_larg(cam, r.w);
+    ca *= iconeAcende(nome, t != 0);
   }
   if (!t) return;
   gfx_tex_aspect_atual = 0.0f;   // o arquivo ja e quadrado
