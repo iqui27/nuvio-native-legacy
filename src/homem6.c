@@ -79,6 +79,14 @@ static void veu2(GfxRect r, float raioPx, float p0, unsigned c0, float p1, unsig
   gfx_degrade(r, raioPx, 0, 2, pos, cor);
 }
 
+// O mesmo veu no cartao inteiro, junto da arte quando ha arte.
+static void arteVeu2(const M6Cartao *k, GfxRect r, float raio, float a, float p0, unsigned c0, float p1, unsigned c1) {
+  const float pos[2] = { p0, p1 };
+  const unsigned cor[2] = { c0, c1 };
+  if (k->arte) gfx_arte_cover_veu(r, k->arte, k->arteAsp, raio, a, 0.0f, r.h, 2, pos, cor);
+  else gfx_degrade(r, raio, 0, 2, pos, cor);
+}
+
 // --- quando o M6 vale --------------------------------------------------------
 int m6_ativo(void) {
   // EXPERIMENTO (dono, 14/12/2026): Home volta a abrir como na 2.0.8 (hero
@@ -550,9 +558,7 @@ static void paisagem(const M6Cartao *k) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CARD;
   float x = r.x + 18.0f, tw = r.w - 36.0f;
-  if (k->arte) {
-    gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
-  } else {
+  if (!k->arte) {
     corTok(r, raio, NV_C_GLASS_SOLID, a);
     if (k->estilo != M6_PROXIMOS) {
       float s = r.h / 236.0f;
@@ -562,7 +568,7 @@ static void paisagem(const M6Cartao *k) {
       txtEm(pu, r.x + (r.w - (float)pu.w) * 0.5f, iy + 32.0f + (float)NV_SP_IN_BADGE, a);
     }
   }
-  veu2(r, raio, 0.34f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  arteVeu2(k, r, raio, a, 0.34f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
   const CatItem *ci = k->item;
   if (ci) {
     if (k->estilo == M6_PROXIMOS) {
@@ -698,9 +704,8 @@ static void pasta(const M6Cartao *k, int redonda) {
 static void paisLogo(const M6Cartao *k, int medio) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CARD, s = escalaDe(k);
-  gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
   if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
-  veu2(r, raio, 0.35f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  arteVeu2(k, r, raio, a, 0.35f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
   const CatItem *ci = k->item;
   float x = r.x + (medio ? lerp(24.0f, 25.0f, f) : lerp(18.0f, 19.0f, f)) * s;
   float tw = r.w - (x - r.x) * 2.0f;
@@ -805,7 +810,6 @@ static void pgp(const M6Cartao *k) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CONTAINER, s = escalaDe(k);
   float x = r.x + lerp(19.0f, 21.0f, f) * s, tw = r.w - (x - r.x) * 2.0f;
-  gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
   if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
   // A ficha mora na BASE do cartao, proporcional a altura — medidas fixas em
   // px punham o texto por cima do logo da arte nos tamanhos M e G (Jlrpo/
@@ -814,7 +818,8 @@ static void pgp(const M6Cartao *k) {
   { float y0 = r.h - 236.0f * s;
     const float pos[3] = { 0.0f, 0.45f, 1.0f };
     const unsigned cor[3] = { NV_C_FLOW00_VIGNETTE_OPEN, NV_C_GLASS_TINTA, NV_C_GLASS_TINTA };
-    gfx_degrade((GfxRect){ r.x, r.y + y0, r.w, 236.0f * s }, raio, 0, 3, pos, cor); }
+    if (k->arte) gfx_arte_cover_veu(r, k->arte, k->arteAsp, raio, a, y0, 236.0f * s, 3, pos, cor);
+    else gfx_degrade((GfxRect){ r.x, r.y + y0, r.w, 236.0f * s }, raio, 0, 3, pos, cor); }
   const CatItem *ci = k->item;
   if (ci) {
     // saEGY: "Movie · Sci-fi · 2024" — genero e ano, a meta em uma linha; a

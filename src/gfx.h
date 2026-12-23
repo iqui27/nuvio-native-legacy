@@ -1049,6 +1049,9 @@ extern int gfx_brilho_geracoes, gfx_brilho_fbo_trocas;
 // Arte em cover puro com cantos de `raioPx` (so os de cima com `soTopo`).
 void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a);
 // O mesmo, com `pb` de 0 (cor) a 1 (preto e branco).
+int  gfx_programas_enxutos(void);
+void gfx_arte_cover_veu(GfxRect r, GLuint tex, float texAsp, float raioPx, float a,
+                        float y0, float h, int n, const float *pos, const unsigned *cor);
 void gfx_arte_cover_pb(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float pb, float a);
 // Logo com a cor e o alfa da propria imagem (r ja no aspecto dela).
 void gfx_logo(GfxRect r, GLuint tex, float a);
