@@ -5029,7 +5029,10 @@ int tex_marca_escura(const char *caminho) {
   // lum < 0 e "ainda nao medi": responde NAO, para nao tingir arte que ainda
   // vai chegar. Errar para o lado de nao mexer.
   if (i >= 0 && itens[i].tex && itens[i].lum >= 0)
-    r = (itens[i].lum < NV_LOGO_LUM_MIN && itens[i].croma < NV_LOGO_CROMA_MAX);
+    // Varios tons (Breaking Bad: quadros claros com letra escura) vira bloco
+    // chapado quando a cor sai so do alfa: fica com as cores dele.
+    r = (itens[i].lum < NV_LOGO_LUM_MIN && itens[i].croma < NV_LOGO_CROMA_MAX &&
+         itens[i].desvio1 - 1 <= NV_LOGO_TOM_UNICO_DESVIO);
   SDL_UnlockMutex(mtx);
   return r;
 }

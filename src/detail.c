@@ -85,6 +85,7 @@ static TituloTempo detalheTempo;
 #include "anim.h"
 #include "trailercinema.h"
 #include "revela.h"
+#include "fusao.h"
 #include "textogate.h"
 #include "layout.h"
 #include "relogiocap.h"
@@ -11991,6 +11992,24 @@ static void reacaoPendente(float s) {
 // depende da arte nitida para ter contraste — o veu de leitura do heroi
 // (veuLeitura) e desenhado por cima, fora desta funcao.
 // Retorna 1 apenas se o snapshot ja trouxe tambem os veus do hero.
+// A arte trocada com a pagina aberta (previa de "Trocar arte") funde sobre a que
+// estava: a nova so chega aqui com a textura pronta. Devolve quanto da nova ja
+// cobre; < 1 pede a antiga por baixo.
+#define ARTE_CRUZA_MS 200.0f
+static struct { char de[600], para[600]; int idx, poster; Uint32 em; } arteCruza = { .idx = -1 };
+static float arteCruzaPasso(const char *arte, int poster, int tem) {
+  if (!arte || !tem) return 1.0f;
+  if (arteCruza.idx != idx || strcmp(arteCruza.para, arte)) {
+    int mesma = arteCruza.idx == idx && !poster && !arteCruza.poster && arteCruza.para[0];
+    snprintf(arteCruza.de, sizeof arteCruza.de, "%s", mesma ? arteCruza.para : "");
+    snprintf(arteCruza.para, sizeof arteCruza.para, "%s", arte);
+    arteCruza.idx = idx; arteCruza.poster = poster; arteCruza.em = SDL_GetTicks();
+  }
+  if (!arteCruza.de[0]) return 1.0f;
+  float t = (SDL_GetTicks() - arteCruza.em) / (anim_politica_reduzida ? FUSAO_REDUZIDA_MS : ARTE_CRUZA_MS);
+  if (t >= 1.0f || !tex_obter_hero(arteCruza.de)) { arteCruza.de[0] = 0; return 1.0f; }
+  return t * t * (3.0f - 2.0f * t);
+}
 static int detalheFundo(float s) {
   // No hero [spec] em tela cheia a arte (ou a base que a espera) ja cobre tudo:
   // o chao seria mais uma tela pintada enquanto a home ainda esta por baixo.
@@ -12045,6 +12064,7 @@ static int detalheFundo(float s) {
   // Chegou com a pagina mal comecando: quem a acende e a propria entrada.
   if (tex && opac < 0.15f) revFundo.esperou = 0;
   float arteAlpha = heroArteChega(tex != 0);
+  float cruza = comTrailer ? 1.0f : arteCruzaPasso(arte, artePoster, tex != 0);
   if (pg > 0.01f && !detail_cobre_tela()) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, pg);
@@ -12054,19 +12074,22 @@ static int detalheFundo(float s) {
   // backdrop disponível e o desenho de reserva cobre a falta de imagem.
   if (heroSpecAtivo() && !comTrailer && tex && !artePoster) {
     if (cbAtivo() && !saindo && s == 1.0f &&
-        !rolagemTransitando() && arteAlpha == 1.0f && aEntrada == 1.0f &&
+        !rolagemTransitando() && arteAlpha == 1.0f && aEntrada == 1.0f && cruza == 1.0f &&
         alvo.x == 0 && alvo.y == 0 && alvo.w == NV_TELA_W && alvo.h == NV_TELA_H &&
         gfx_fundo_fixo(tex, tex_aspecto(arte), -1, cbFundoFixo)) return 1;
     fundoEsperaArte(alvo, aEntrada * (1.0f - arteAlpha));
-    desenhaArteDetalhe(alvo, tex, arte, 0, arteAlpha * aEntrada, pg);
+    if (cruza < 1.0f) desenhaArteDetalhe(alvo, tex_obter_hero(arteCruza.de), arteCruza.de, 0, arteAlpha * aEntrada, pg);
+    desenhaArteDetalhe(alvo, tex, arte, 0, arteAlpha * aEntrada * cruza, pg);
     return 0;
   }
   // Frost independe da textura; a arte e apenas a camada opcional do topo.
   if (modo == FUNDO_ARTE || comTrailer ||
       (modo != FUNDO_FROST && (artePoster || !tex))) {
     if (!comTrailer) fundoEsperaArte(alvo, aEntrada * (1.0f - arteAlpha));
+    if (tex && cruza < 1.0f)
+      desenhaArteDetalhe(alvo, tex_obter_hero(arteCruza.de), arteCruza.de, 0, arteAlpha * aEntrada * (1.0f - 0.85f * pg), pg);
     if (tex) desenhaArteDetalhe(alvo, tex, arte, artePoster,
-                               arteAlpha * aEntrada * (1.0f - 0.85f * pg), pg);
+                               arteAlpha * aEntrada * cruza * (1.0f - 0.85f * pg), pg);
     return 0;
   }
   { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
@@ -12280,7 +12303,7 @@ static void detail_desenhar_(Uint32 agora) {
     // CB-24: no carrossel a dica de Episodios so entra no fim da abertura
     // (de 60 % da janela em diante).
     if (!nivel && cbVisHero < 0.999f)
-      cbDicaHero(a2 * (1.0f - cbVisHero) * (carro ? anim_clamp((1.0f - cartao - 0.6f) / 0.4f, 0.0f, 1.0f) : 1.0f));
+      cbDicaHero(a2 * (1.0f - cbVisHero) * (1.0f - trocaarte_visivel()) * (carro ? anim_clamp((1.0f - cartao - 0.6f) / 0.4f, 0.0f, 1.0f) : 1.0f));
     cbDesenhar(secaoCb);
     if (pessoaAberta) { ponteiro_camada(); desenhaPessoa(s); }
     if (colListaAberta || colListaEntrada > .005f) { ponteiro_camada(); cbListaSaga(s); }   // CB-12 · CF-13

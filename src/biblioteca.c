@@ -808,6 +808,9 @@ static int modoChips;             // modo cujos chips estavam na tela antes da t
 static Faixa06 modoSaiA, modoSaiX, modoEntraA, modoEntraX;
 #define BIB_FUSAO_VELHA_MS 170.0f
 #define BIB_FUSAO_NOVA_MS 230.0f
+static float vistaVelhaA(void);
+static float vistaPiso;           // quanto da vista ja estava na tela ao inverter no meio
+static float bibSuave(float t) { t = anim_clamp(t, 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); }
 static float bibCobre(float t) { float v = 1.0f - anim_clamp(t, 0.0f, 1.0f); return 1.0f - v * v; }
 static uint32_t listaMorphFase;
 static int listaMorphAtivo, listaMorphAbrindo;
@@ -1504,6 +1507,8 @@ static void remapear(int preservar) {
   }
   modoChips = vistaModo;
   vazioSai = vazioTv; vazioTv.vivo = 0;
+  vistaPiso = vistaTipo == 2 && nVistaAnterior && modoAnterior == modo && exibicaoAnterior == exibicao
+              ? vistaVelhaA() : 0.0f;
   if (!temAberta && nVistaAtual) {
     memcpy(vistaAnterior, vistaAtual, nVistaAtual * sizeof *vistaAtual);
     nVistaAnterior = nVistaAtual;
@@ -1610,12 +1615,11 @@ static const char *metaFiltro(int v) {
 // lista) so fundem. Reduzido: fade de 120 ms, sem deslocamento.
 static float vistaVelhaA(void) {
   if (vistaTipo == 1) return valor06(modoSaiA, bibRelogioAtual());
-  float v = 1.0f - anim_clamp(vistaMs / (bibReduzido() ? 120.0f : BIB_FUSAO_VELHA_MS), 0, 1);
-  // Cartaz <-> lista: as linhas de texto ficavam legiveis por cima dos cartazes e
-  // saem depressa; os cartazes, que enchem a area, descem ate as linhas estarem la.
-  if (vistaTipo != 2) return v;
-  float ate = (modoLinha() ? 0.5f : 0.7f) - (bibReduzido() ? 0.2f : 0.0f);   // 120 ms: mais quadros
-  return anim_clamp((v - ate) / (1.0f - ate), 0.0f, 1.0f);
+  // Cartaz <-> lista: as duas vistas tem texto no mesmo lugar. A que sai passa da
+  // metade antes de a nova aparecer; as duas se cruzam abaixo de 1/4.
+  if (vistaTipo == 2)
+    return bibReduzido() ? 1.0f - anim_clamp(vistaMs / 80.0f, 0, 1) : 1.0f - bibSuave(vistaMs / 190.0f);
+  return 1.0f - anim_clamp(vistaMs / (bibReduzido() ? 120.0f : BIB_FUSAO_VELHA_MS), 0, 1);
 }
 static float vistaVelhaX(void) {
   if (vistaTipo == 1) return valor06(modoSaiX, bibRelogioAtual());
@@ -1623,6 +1627,9 @@ static float vistaVelhaX(void) {
 }
 static float vistaNovaA(void) {
   if (vistaTipo == 1) return bibCobre(valor06(modoEntraA, bibRelogioAtual()));
+  if (vistaTipo == 2)
+    return vistaPiso + (1.0f - vistaPiso) *
+           (bibReduzido() ? anim_clamp((vistaMs - 40.0f) / 80.0f, 0, 1) : bibSuave((vistaMs - 60.0f) / 200.0f));
   return bibCobre(vistaMs / (bibReduzido() ? 120.0f : BIB_FUSAO_NOVA_MS));
 }
 static float vistaNovaX(void) {
