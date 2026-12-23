@@ -37,7 +37,8 @@ open class DefaultTrackSelector(act: Activity) {
         }
     }
 }
-class SeletorAudioPreparo(act: Activity, val language: String) : DefaultTrackSelector(act)
+open class SeletorPar(act: Activity, val escolha: Any) : DefaultTrackSelector(act)
+class SeletorAudioPreparo(act: Activity, val language: String, escolha: Any) : SeletorPar(act, escolha)
 class ExoPlayer(val selector: DefaultTrackSelector) {
     var audioSessionId = 0
     var trackSelectionParameters = DefaultTrackSelector.Parameters()
@@ -56,6 +57,7 @@ class ExoPlayer(val selector: DefaultTrackSelector) {
 }
 class Thread { val looper = Any() }
 class RecursosPlayer(val idiomaAudio: String) {
+    val escolha = Any(); val stereoDownmix = false; var seletor: DefaultTrackSelector? = null
     val renderizadores = Any(); val carga = Any(); val fabricaMidia = Any()
     val fioPreparo: Thread? = null; val bandaPreparo: Any? = null
     lateinit var p: ExoPlayer

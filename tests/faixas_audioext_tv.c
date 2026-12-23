@@ -62,6 +62,8 @@ void legimagem_valores(int *l, int *p, int *a) {
 #define VARIANTE "tv-webos"
 #elif defined(NV_TOUCH_UI)
 #define VARIANTE "touch"
+#elif defined(NV_ANDROID)
+#define VARIANTE "android"
 #else
 #define VARIANTE "desktop"
 #endif
@@ -116,7 +118,11 @@ Uint32 SDL_GetTicks(void) { return fakeTicks; }
 const char *i18n(const char *s) { return s; }
 int perfis_ativo(void) { return 0; }
 char *dados_ler(const char *nome) { (void)nome; return NULL; }
-int ajustes_audio_externo(void) { return 1; }
+static int mockExt = 1;
+int ajustes_audio_externo(void) { return mockExt; }
+#ifdef NV_ANDROID
+int ajustes_rapido_op(const char *chave) { return !strcmp(chave, "externalAudioLocal") ? 7001 : -1; }
+#endif
 int ajustes_audio_externo_avisar_grande(void) { return 0; }
 int ajustes_audio_externo_ocultar_fora_cache(void) { return 0; }
 int ajustes_audio_externo_ocultar_copias(void) { return 1; }
@@ -158,12 +164,14 @@ void stream_audioext_entrada(const Stream *s, AudioExtEntrada *e) {
   snprintf(e->idiomas[0], sizeof e->idiomas[0], "%.7s", s->provedor);
 }
 void stream_audioext_versao(const Stream *s, char *out, unsigned n) { snprintf(out, n, "%s", s->rotulo); }
+#ifdef NV_TB_QUEIMA
+int video_tpk_queimada(void) { return -1; }
+int video_tpk_doador_na_queima(void) { return 0; }
+#endif
 #if TV_AUDIO
 int doa_disponivel(void) { return 1; }
 int doa_faixas_arquivo(DoaRendicao *out, int max) { (void)out; (void)max; return 0; }
 int video_tv_dts(void) { return 0; }
-int video_tpk_queimada(void) { return -1; }
-int video_tpk_doador_na_queima(void) { return 0; }
 int video_audio_arquivo(VideoFaixa *out, int max) {
   int n = arqN_ < max ? arqN_ : max;
   memcpy(out, arqF_, sizeof *out * (size_t)n);
@@ -253,7 +261,11 @@ int ajustes_leg2_op(int campo) { static int z; return z; }
 void ajustes_leg2_restaurar(void) { }
 unsigned ajustes_leg_borda_rgb(int corBorda) { static unsigned z; return z; }
 int ajustes_modo_noite(void) { static int z; return z; }
-int ajustes_op_definir(int op, int v) { static int z; return z; }
+int ajustes_op_definir(int op, int v) {
+#ifdef NV_ANDROID
+  if (op == 7001 && v == 0) return mockExt = 1;
+#endif
+  (void)op; (void)v; return 0; }
 int ajustes_op_indice(int op) { static int z; return z; }
 int ajustes_op_n(int op) { static int z; return z; }
 const char * ajustes_op_texto(int op) { return ""; }
@@ -535,6 +547,29 @@ int main(void) {
   mk_faixa(1, "de", "ac3", 6);
   audioext_alvo("tt0120737");
   audioext_inicio_reproducao(curVideoUrl);
+
+#ifdef NV_ANDROID
+  /* 0. The setting is off out of the box: the switch is still on the sheet
+   * while there are other sources, and OK on it turns the setting on. */
+  mockExt = 0;
+  totalSources = 1;
+  faixas_abrir_em(0);
+  quadro();
+  CHECA(!focarLinha(FXA_ENTRADA, NULL), "no other source: no row");
+  totalSources = 3;
+  faixas_abrir_em(0);
+  quadro();
+  CHECA(viu("Áudio de outra versão"), "the row is drawn with the setting off");
+  CHECA(focarLinha(FXA_ENTRADA, NULL), "the row takes the focus with the setting off");
+  tecla(SDLK_RETURN);
+  CHECA(mockExt == 1, "OK turns the setting on");
+  CHECA(exPagAtiva() && exPag == EXP_LISTA, "and opens the other source's page");
+  quadro();
+  CHECA(viu("Library 1080p PL"), "with its versions");
+  while (exPagAtiva()) tecla(SDLK_ESCAPE);
+  tecla(SDLK_ESCAPE);
+  OK("0. the row is offered with the setting off and OK turns it on");
+#endif
 
   /* 1. The sheet, then the other source's page. */
   faixas_abrir_em(0);
