@@ -15,6 +15,7 @@
 #include "ajustes.h"
 #include "progresso.h"
 #include "teclado.h"
+#include "corviva.h"
 #include "celular.h"
 #include "celbotao.h"
 #include "guia.h"
@@ -686,8 +687,9 @@ void g5ui_forget(void){
   for(int p=1;p<=32;p++){char file[80];const char *parts[]={"source","rules"};for(int k=0;k<2;k++){snprintf(file,sizeof file,"guiav5-%s-p%d.json",parts[k],p);dados_apagar(file);}}
   profile=-1;
 }
+static void g5p_tab_soltar(void);
 void g5ui_close(void){
-  input_fechar();
+  input_fechar();g5p_tab_soltar();
   if(mv_aberto){
     video_mv_parar_todos();memset(&mvctl,0,sizeof mvctl);memset(mv_extra_on,0,sizeof mv_extra_on);
     mv_main_req=0;mv_aberto=0;for(int i=0;i<4;i++){mv_ok[i]=0;mv_born[i]=0;}
@@ -897,6 +899,7 @@ static void point_activate(int id,int unused){
 static int g5p_ativo(void){return layout_tv_ativo()&&strncmp(screen,"vod-",4);}
 static void g5p_label(TxtEstilo style,const char *text,float x,float y,float width,int dim);
 static void g5p_painel(GfxRect r,int folha,float a);
+#define G5_FUNDO_RGB .045f,.047f,.051f   /* o fundo chapado das paginas fora do Guia */
 static void g5p_botao(int id,const char *text,const char *icon,GfxRect r,int row,float f,int lit);
 static void g5p_cartao(GfxRect r,float raio,float f);
 static void label(TxtEstilo style,const char *text,float x,float y,float width,int dim){
@@ -1676,7 +1679,7 @@ static void g5_fundo(void){
   if(gv_is(screen)&&guia_overlay_transparente())
     gfx_cor((GfxRect){0,0,1920,1080},0,.027f,.035f,.051f,.66f);
   else
-    gfx_cor((GfxRect){0,0,1920,1080},0,.045,.047,.051,1);
+    gfx_cor((GfxRect){0,0,1920,1080},0,G5_FUNDO_RGB,1);
 }
 /* Fontes, configuracao e controle dos pais: paginas simples fora do Guia. */
 static int g5_comum(const char *s){return s[0]&&!gv_is(s)&&!modal_tela(s)&&strncmp(s,"vod-",4)&&strncmp(s,"multiview-",10);}
@@ -3226,7 +3229,88 @@ static void g5p_label(TxtEstilo style,const char *text,float x,float y,float wid
     :style==TXT_ILHA_CORPO?GD_BODYL:style==TXT_ILHA_SUB?GD_APOIO:style==TXT_ILHA_APOIO||style==TXT_V2_KICK?GD_CAP:style;
   gd_tx(e,text,g5p_tinta(x,y,dim),x,y,width);
 }
+/* PAINEL PARADO SOBRE O FUNDO CHAPADO. O vidro e o degrade da prancha eram duas
+ * camadas com mistura cobrindo 3/4 da tela: 18 ms de GPU por quadro na TCL, com
+ * a tela parada, so para tingir uma cor lisa. O vidro de um fundo liso e uma cor
+ * por linha: as duas camadas saem contadas numa tabela, com o mesmo pontilhado,
+ * e o miolo vira uma copia opaca. Quem se move ou tem outra coisa por tras
+ * continua nas duas camadas de sempre. */
+#define G5P_TAB_W 128   /* o ruido do shader se repete a cada 64 pontos */
+static struct{GLuint tex;unsigned ctx;int h,y;float chave[14];}g5p_tab;
+static int g5p_tab_desligada;   /* testes: compara com as duas camadas */
+/* A cor final na fracao t (0 = topo): gfx_vidro_material(ILHA) sobre o fundo,
+ * mais gd_painel_cor. O brilho do canto superior (.055) entra pela media da
+ * linha; no fosco, menor, porque a copia desfocada perde parte dele nos 8 bits. */
+static void g5p_cor_linha(float t,float *c){
+  static const float fundo[3]={G5_FUNDO_RGB},placa[3]={.067f,.075f,.094f};
+  int fosco=gfx_vidro_fosco_efetivo();
+  float vidro=fosco?.62f+.10f*t:.78f+.06f*t,luz=.10f*nv_ambiente_forca,brilho=0;
+  for(int i=0;i<8;i++){
+    float x=(i+.5f)/8-.22f,y=(t+.35f)*1.25f,g=anim_clamp(1-(x*x+y*y)*1.2f,0,1);
+    brilho+=g*g*(fosco?.033f:.055f)/8;
+  }
+  if(gfx_efeitos_minimos())brilho=0;
+  float dg=anim_mistura(217,242,t)/255.0f;
+  const float topo[3]={GFX_TOK_RGB(NV_C_HOME21_C_171B23)},base[3]={GFX_TOK_RGB(NV_C_HOME21_C_0B0D10)};
+  for(int i=0;i<3;i++){
+    float v=fosco?anim_mistura(anim_mistura(fundo[i],placa[i],vidro),nv_luz_viva[i],luz)+brilho
+                 :anim_mistura(fundo[i],anim_mistura(placa[i],nv_luz_viva[i],luz)+brilho,vidro);
+    c[i]=anim_mistura(v,anim_mistura(topo[i],base[i],t),dg);
+  }
+}
+static void g5p_tab_soltar(void){
+  if(g5p_tab.tex&&g5p_tab.ctx==gfx_ctx_geracao())gfx_tex_rgba_destruir(g5p_tab.tex);
+  memset(&g5p_tab,0,sizeof g5p_tab);
+}
+static GLuint g5p_tabela(int y0,int h){
+  float k[14],amp=ajustes_suavizar_degrades();int leve=gfx_efeitos_leves(),igual;
+  for(int i=0;i<4;i++)g5p_cor_linha(i/3.0f,k+i*3);
+  k[12]=amp;k[13]=leve;
+  igual=g5p_tab.tex&&g5p_tab.h==h&&g5p_tab.y==y0&&g5p_tab.ctx==gfx_ctx_geracao()&&k[12]==g5p_tab.chave[12]&&k[13]==g5p_tab.chave[13];
+  for(int i=0;igual&&i<12;i++)igual=fabsf(k[i]-g5p_tab.chave[i])<.25f/255;   /* a luz viva anda devagar */
+  if(igual)return g5p_tab.tex;
+  unsigned char *px=malloc((size_t)h*G5P_TAB_W*4),*p=px;
+  if(!px)return 0;
+  for(int y=0;y<h;y++){
+    float c[3];g5p_cor_linha((y+.5f)/h,c);
+    int gy=NV_TELA_H-1-y0-y;   /* gl_FragCoord conta de baixo */
+    for(int x=0;x<G5P_TAB_W;x++,p+=4){
+      float n;
+      if(leve){int a=x&1,b=gy&1;n=.5f*a+.75f*b-a*b+.125f;}
+      else{float f=(x+.5f)*.06711056f+(gy+.5f)*.00583715f;f=52.9829189f*(f-floorf(f));n=f-floorf(f);}
+      for(int i=0;i<3;i++)p[i]=(unsigned char)(anim_clamp(c[i]*255+(n-.5f)*amp,0,255)+.5f);
+      p[3]=255;
+    }
+  }
+  g5p_tab_soltar();
+  g5p_tab.tex=gfx_tex_rgba_criar(G5P_TAB_W,h,px);free(px);
+  g5p_tab.ctx=gfx_ctx_geracao();g5p_tab.h=h;g5p_tab.y=y0;memcpy(g5p_tab.chave,k,sizeof k);
+  return g5p_tab.tex;
+}
+static int g5p_painel_parado(GfxRect r){
+  float R=GD_RAIO;int h=(int)r.h;
+  if(g5p_tab_desligada||!ajustes_vidro()||!g5_comum(screen)||sem_foco||page_t<1||gv_side>.001f||
+     gfx_opacidade_grupo<.999f||gfx_transformado()||gfx_snap_ativo()||gfx_mini_ativo()||h!=r.h||h<4*R)return 0;
+  GLuint tex=g5p_tabela((int)r.y,h);
+  if(!tex)return 0;
+  for(int i=0;i<2;i++){   /* topo e base: so a faixa do canto, com o mesmo SDF */
+    float c[2][3],y=i?r.y+r.h-2*R:r.y,pos[2]={0,1};unsigned cor[2];
+    for(int k=0;k<2;k++){
+      g5p_cor_linha((y+k*2*R-r.y)/r.h,c[k]);
+      cor[k]=(unsigned)(c[k][0]*255+.5f)<<24|(unsigned)(c[k][1]*255+.5f)<<16|(unsigned)(c[k][2]*255+.5f)<<8|255u;
+    }
+    GfxRecorteAnt ant=gfx_recorte_dentro(r.x,i?r.y+r.h-R:r.y,r.w,R);
+    gfx_degrade((GfxRect){r.x,y,r.w,2*R},R,0,2,pos,cor);
+    gfx_recorte_voltar(ant);
+  }
+  GfxRecorteAnt ant=gfx_recorte_dentro(r.x,r.y+R,r.w,r.h-2*R);
+  for(int x=(int)r.x/G5P_TAB_W*G5P_TAB_W;x<r.x+r.w;x+=G5P_TAB_W)   /* o ruido no lugar em que o shader o poe */
+    gfx_rect((GfxRect){x,r.y,G5P_TAB_W,r.h},tex,GFX_SNAP,0,0,0,0,1,1,1,1);
+  gfx_recorte_voltar(ant);
+  return 1;
+}
 static void g5p_painel(GfxRect r,int folha,float a){
+  if(!folha&&a>=1&&g5p_painel_parado(r))return;
   if(folha)gd_sombra(r,NV_R_ISLAND,a);
   gd_painel(r,folha?(float)NV_R_ISLAND:GD_RAIO,folha,a);
 }
