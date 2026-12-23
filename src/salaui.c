@@ -22,7 +22,7 @@
 #include "f07_social.h"
 #include "perfis.h"
 #include "companion.h"
-#include "conviteui.h"
+#include "focovivo.h"
 
 #define SU_CARTAS      20     // cabe em celular.c (pagina de 24 KB) com folga
 #define SU_VALIDADE_S  1800   // a sala fica de pe meia hora
@@ -507,12 +507,36 @@ static void suPoster(const Carta *c, GfxRect r, float a) {
   gfx_arte_cover(r, tex, tex_aspecto(c->poster), NV_R_CARD, 0, a);
 }
 
+// A caixa ja mede o peso forte: so a placa, a tinta e o peso acompanham o foco.
+static void suBotaoVivo(GfxRect r, const char *rotulo, const char *icone, float f, float a) {
+  static const TxtEstilo pesos[] = {TXT_PAPEL_BODY_L, TXT_PAPEL_T22B};
+  unsigned tinta = ajustes_tinta_sobre_acento();
+  float cor[3], offset = icone ? MODAL21_BOTAO_ICONE + MODAL21_BOTAO_ICONE_GAP : 0;
+  TxtLinha l[2];
+  for (int i = 0; i < 3; i++)
+    cor[i] = anim_mistura((float)(NV_C_GLASS_FG >> (24 - 8 * i) & 255u), (float)(tinta >> (16 - 8 * i) & 255u), f) / 255.0f;
+  if (f > 0) {
+    float red, green, blue;
+    ajustes_acento(&red, &green, &blue);
+    gfx_cor(r, 0.5f, red, green, blue, a * f);
+  }
+  for (int i = 0; i < 2; i++)
+    l[i] = txt_linha_corta_bruta(pesos[i], rotulo, 255, 255, 255, 255, r.w - offset - 24);
+  float inicio = r.x + (r.w - anim_mistura((float)l[0].w, (float)l[1].w, f) - offset) / 2;
+  if (icone) gfx_icone((GfxRect){inicio, r.y + 17, 22, 22}, icone, cor[0], cor[1], cor[2], a);
+  for (int i = 0; i < 2; i++) {
+    float peso = i ? f : 1 - f;
+    if (peso > 0) txt_desenhar_tom(l[i], inicio + offset, r.y + (r.h - l[i].h) / 2, cor[0], cor[1], cor[2], a * peso);
+  }
+}
+
 static float suBotao(float x, float y, const char *rotulo, const char *icone, int i, float a) {
   // A medida independe da disponibilidade de texturas no quadro do crossfade.
   float largura = txt_largura(TXT_PAPEL_BODY_L_STRONG, rotulo) + 2 * MODAL21_BOTAO_PAD_X;
   if (icone) largura += MODAL21_BOTAO_ICONE + MODAL21_BOTAO_ICONE_GAP + 20;
   GfxRect r = {x, y, largura, MODAL21_BOTAO_H};
-  convite_botao(r, rotulo, icone, suFoco == i, a);
+  static const char dono;
+  suBotaoVivo(r, rotulo, icone, foco_vivo(&dono, i, suFoco == i), a);
   if (interativa()) ponteiro_alvo(x,y,r.w,r.h,suFocar,suAtivar,i,0);
   return x+largura+MODAL21_BOTAO_GAP;
 }
@@ -895,7 +919,7 @@ static void suPrepararResultado(void) {
   static const struct { TxtEstilo estilo; const char *texto; unsigned cor; } linhas[] = {
     {TXT_PAPEL_T22B, "Reproduzir", 0},
     {TXT_PAPEL_T22B, "Nova rodada", 0},
-    {TXT_PAPEL_BODY_L, "Nova rodada", NV_C_GLASS_FG},
+    {TXT_PAPEL_BODY_L, "Nova rodada", 0},
     {TXT_PAPEL_MIN, "Votou", NV_C_PRESSURE_OK},
     {TXT_PAPEL_CAPTION, "Escolha de hoje", NV_C_GLASS_FG_66},
     {TXT_PAPEL_CAPTION_STRONG, "Placar final", NV_C_GLASS_FG_88},
@@ -911,7 +935,7 @@ static void suPrepararResultado(void) {
   int fixas = (int)(sizeof linhas / sizeof linhas[0]);
   int i = linhaPreparar;
   if (i < fixas) {
-    unsigned cor = linhas[i].cor ? linhas[i].cor : (ajustes_tinta_sobre_acento() << 8) | 255u;
+    unsigned cor = linhas[i].cor ? linhas[i].cor : 0xffffffffu;   // botoes: linha branca, tinta no desenho
     txt_linha_bruta(linhas[i].estilo, i18n(linhas[i].texto), GFX_TOK_BYTES(cor), 255);
   } else {
     int carta = (i - fixas) / 2;
@@ -939,6 +963,17 @@ void salaui_desenhar(void) {
   float a = suTela.alfaConteudo;
   if (a <= 0) return;
   GfxRecorteAnt recorte = modal21_p5_recorte_iniciar(&suTela);
+  // Trocar de pagina dentro da sala: a nova entra como o resultado, de 55% a 100%.
+  // A primeira pagina vem com a abertura da propria tela.
+  static int paginaAntes = -1;
+  static float paginaMs = SU_TRANSICAO_MS;
+  int pagina = espera ? 0 : semBaralho || semRede ? 1 : sala.fase < SALA_DECIDIDO ? 2 : 3;
+  if (suTela.estado != M21_ABERTO) paginaMs = SU_TRANSICAO_MS;
+  else if (pagina != paginaAntes && paginaAntes >= 0 && pagina != 3) paginaMs = 0;
+  else paginaMs = fminf(SU_TRANSICAO_MS, paginaMs + anim_dt_quadro * 1000.0f);
+  if (anim_dt_quadro <= 0) paginaMs = SU_TRANSICAO_MS;
+  paginaAntes = pagina;
+  a *= modal21_crossfade(paginaMs, SU_TRANSICAO_MS, reduzido());
   if (espera) suEntradaSemParticipantes(a);
   else if (semBaralho || semRede) suIndisponivel(a);
   else if (sala.fase < SALA_DECIDIDO) suEntrada(&sala, a);
