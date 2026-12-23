@@ -1133,7 +1133,7 @@ int main(int argc, char **argv) {
     SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN;
     agendaviso_evento(&e);
     AgItem aviso; assert(agendaviso_tomar_filme(&aviso));
-    assert(!strcmp(aviso.imdb, IMDB_FILME)); assert(!agenda_lembrete(IMDB_FILME));
+    assert(!strcmp(aviso.imdb, IMDB_FILME)); assert(!agenda_filme_devido(&aviso));
     return 0;
   }
 #ifndef NV_LEGACY_PROOF
