@@ -60,6 +60,7 @@ typedef struct {
   int rola;                  // indice do TFC_ROLA (-1 = sem)
   float rolH;                // altura do conteudo que rola
   int pergunta;
+  int luzPropria;            // a cena desenha os proprios focos (teclado): a tinta ja vem certa dela
   short tit;
   TfCmd c[TF_CMD];
   char s[TF_POOL];
@@ -213,7 +214,7 @@ static inline TfCena *tfMontar(Folha *f, int id, int etapa, float w, const char 
   } else if (!f->aberta) { f->troca = 1; f->fOn = 0; f->rol = 0; }
   f->id = id; f->etapa = etapa; f->montou = 1;
   c = tfCena(f);
-  c->n = c->u = 0; c->ft = TFF_NADA; c->rola = -1; c->rolH = 0; c->fRola = 0;
+  c->n = c->u = 0; c->ft = TFF_NADA; c->rola = -1; c->rolH = 0; c->fRola = 0; c->luzPropria = 0;
   c->w = w; c->h = 0; c->pergunta = pergunta;
   c->tit = tfGuardar(c, titulo ? titulo : "");
   return c;
@@ -359,7 +360,7 @@ static inline void tfCenaDesenhar(const Folha *f, const TfCena *c, float x0, flo
     const TfCmd *m = &c->c[i];
     GfxRect r = { x0 + m->r.x, y0 + m->r.y - dy, m->r.w, m->r.h };
     float k = GFX_TOK_A(m->cor) * m->a * a, tom[3] = { GFX_TOK_RGB(m->cor) };
-    int vira = vivo && (m->t == TFC_TX || m->t == TFC_IC) && (m->cor == NV_C_GLASS_FG || m->cor == NV_C_OSK_FOCUS_INK);
+    int vira = vivo && !c->luzPropria && (m->t == TFC_TX || m->t == TFC_IC) && (m->cor == NV_C_GLASS_FG || m->cor == NV_C_OSK_FOCUS_INK);
     if (vira) {
       float ic = m->t == TFC_IC ? 0.5f : 0, u = modal21_tinta(tfClara(f, m->r.x + m->r.w * ic, m->r.y + m->r.h * ic));
       const float de[3] = { GFX_TOK_RGB(NV_C_GLASS_FG) }, ate[3] = { GFX_TOK_RGB(NV_C_OSK_FOCUS_INK) };
@@ -427,7 +428,7 @@ static inline void tfDesenhar(Folha *f) {
   if (!f->semTopo) tfTopo(r, f->perg, f->p5.reduzida ? 1 : f->p5.p, f->p5.formaA);
   ant = modal21_p5_recorte_iniciar(&f->p5);
 #define TF_X0(q) ((q)->pergunta ? r.x + (r.w - (q)->w) * 0.5f : r.x + r.w - (q)->w)
-  { float k = f->troca, sai = anim_clamp(1 - k * 2, 0, 1), entra = red ? k : anim_clamp(k * 2 - 0.4f, 0, 1);
+  { float k = f->troca, sai = anim_clamp(1 - k * 2.5f, 0, 1), entra = red ? k : anim_clamp(k * 1.7f - 0.6f, 0, 1);
     float x = c->pergunta ? 48 : TF_LADO, ty = c->pergunta ? 68 : 32;
     float vx = v->pergunta ? 48 : TF_LADO, vy = v->pergunta ? 68 : 32;
     int mesmo = c->pergunta == v->pergunta && !strcmp(c->s + c->tit, v->s + v->tit);
@@ -457,11 +458,11 @@ static inline void tfPainelAtualizar(Folha *f, float dt) {
 }
 static inline void tfPainelDesenhar(Folha *f, GfxRect r, float a, int vivo) {
   const TfCena *c = tfCena(f), *v = &f->cena[f->at ^ 1];
-  float k = f->troca, entra = tfReduz() ? k : anim_clamp(k * 2 - 0.4f, 0, 1), dy = tfReduz() || k >= 1 ? 0 : (float)NV_MOTION_ENTER_DY * (1 - anim_suave(k));
+  float k = f->troca, entra = tfReduz() ? k : anim_clamp(k * 1.7f - 0.6f, 0, 1), dy = tfReduz() || k >= 1 ? 0 : (float)NV_MOTION_ENTER_DY * (1 - anim_suave(k));
   GfxRecorteAnt ant;
   if (!f->aberta) return;
   ant = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
-  if (k < 1) tfCenaDesenhar(f, v, r.x, r.y, a * anim_clamp(1 - k * 2, 0, 1), f->rolAnt, 0, r.h);
+  if (k < 1) tfCenaDesenhar(f, v, r.x, r.y, a * anim_clamp(1 - k * 2.5f, 0, 1), f->rolAnt, 0, r.h);
   tfCenaDesenhar(f, c, r.x, r.y + dy, a * (k < 1 ? entra : 1), f->rol, vivo, r.h);
   gfx_recorte_voltar(ant);
 }

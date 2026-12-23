@@ -703,6 +703,7 @@ static void persist(void){
   erase(draft.password,sizeof draft.password);use_saved=1;dirty=1;committed=1;
 }
 #include "jsw.h"
+#include "paginajs.h"
 static void save_rules(void){
   perfil_infantil_definir(profile,rules.kids);
   char file[64];Jsw w;jsw_iniciar(&w);jsw_obj_ini(&w);
@@ -785,14 +786,14 @@ static void phone(void){
     "$('finish').onclick=async()=>{try{const r=await post({step:3});if(r.ok){$('finish').disabled=true;$('finish').textContent=$('s3 h1').textContent;}}catch(e){fail();}};$('f').onsubmit=()=>false;</script></html>",
     i18n("Guia TV"),i18n("Guia TV"),
     i18n("Sua fonte. Pronta para a sua TV."),i18n("Use os dados enviados pelo seu provedor."),
-    i18n("Nome da fonte"),i18n("Ex.: IPTV da sala"),i18n("Servidor"),i18n("Usuário"),i18n("Usuário do provedor"),i18n("Senha"),i18n("Senha do provedor"),i18n("URL da lista M3U"),i18n("Arquivo"),
+    i18n("Nome da fonte"),PAGINA_ATR(i18n("Ex.: IPTV da sala")),i18n("Servidor"),i18n("Usuário"),PAGINA_ATR(i18n("Usuário do provedor")),i18n("Senha"),PAGINA_ATR(i18n("Senha do provedor")),i18n("URL da lista M3U"),i18n("Arquivo"),
     i18n("Os dados ficam só na sua TV."),i18n("Testar conexão"),i18n("Conectado à TV"),
     i18n("Escolha o que importar"),i18n("Canais ao vivo"),i18n("Filmes"),i18n("Séries"),i18n("Guia de programação"),
     i18n("Selecionar tudo"),i18n("Categorias"),i18n("Conteúdo adulto oculto por padrão."),i18n("URL XMLTV"),i18n("Revisar e adicionar à TV"),i18n("Voltar"),
     i18n("Tudo certo. Olhe para a TV."),i18n("Suas escolhas já estão na tela grande."),i18n("Canais ao vivo"),i18n("Filmes e séries"),i18n("Conteúdo adulto"),i18n("Oculto"),
     i18n("Concluir"),i18n("Guia TV"),
-    i18n("Não foi possível conectar"),i18n("Conectado. Escolha o conteúdo e os grupos antes de importar."),
-    i18n("canais"),i18n("títulos"),i18n("Arquivo muito grande. Use uma URL."),i18n("Testando conexão…"));
+    PAGINA_JS(i18n("Não foi possível conectar")),PAGINA_JS(i18n("Conectado. Escolha o conteúdo e os grupos antes de importar.")),
+    PAGINA_JS(i18n("canais")),PAGINA_JS(i18n("títulos")),PAGINA_JS(i18n("Arquivo muito grande. Use uma URL.")),PAGINA_JS(i18n("Testando conexão…")));
   if(celular_abrir_sessao("Guia TV",html))go("setup-celular-tv");else snprintf(message,sizeof message,"%s",i18n("Não foi possível conectar"));
 }
 /* Short public session status for the phone page: state and counts only. */
@@ -820,7 +821,11 @@ static int vod_item_focus(int id){return id>=VOD_ITEM&&id<VOD_ITEM+vod_size?id:V
 static void filter(int kind){nindices=0;for(int i=0;i<count;i++)if(visible_item(i,kind))indices[nindices++]=i;}
 static void select_item(int i){if(i<0||i>=count)return;selected=i;locked_item=inventory[i];
   if(restricted(&inventory[i])){snprintf(previous,sizeof previous,"%s",screen);go("parental-canal-bloqueado");return;}
-  go(inventory[i].kind==G5_SERIES?"vod-serie-temporadas":"vod-titulo");
+  int serie=inventory[i].kind==G5_SERIES;
+  go(serie?"vod-serie-temporadas":"vod-titulo");
+  /* Abrir um titulo nao e voltar: a ficha anterior ainda no historico (ficha,
+   * Buscar, outro titulo) nao empresta o foco dela. */
+  focus=serie?V21_ID_TEMPORADA:0;
 }
 static void want_pin(int settings){if(gv_is(screen))gv_deixa();gv_side_open=0;pin_settings=settings;erase(pin_value,sizeof pin_value);if(strcmp(screen,"parental-canal-bloqueado")&&strcmp(screen,"parental-pin"))snprintf(previous,sizeof previous,"%s",screen);go("parental-pin");focus=20;}
 /* Back from the episode list: the series page, focus on Load episodes. */
@@ -2720,7 +2725,7 @@ static void gv_topbar(void){
   for(int i=0;i<4;i++){
     GfxRect r={x,GV_TOP_Y+4,ws[i],GV_TOP_H-8};
     int on=i==ativa;float f=gv_ff_de(gv_ff_dono(1100+i),1100+i,g?gv_btn_foc(1100+i):nav==i);
-    if(on&&f<1){if(ajustes_vidro())gfx_cor(r,.5f,1,1,1,T21_SEG_SELECTED);else gfx_cor(r,.5f,.204f,.212f,.243f,1);}
+    if(on&&f<1){if(ajustes_vidro())gfx_cor(r,.5f,1,1,1,T21_SEG_SELECTED);else gfx_cor(r,.5f,GFX_TOK_RGB(NV_C_SOLID_SEG_ON),1);}
     gv_pilula_foco(r,f);
     float c=anim_mistura(on?.953f:.62f,gv_pilula_tinta(),gv_ff_tinta(f));
     int quiet_vod=!g&&ativa==3&&on;
@@ -2830,7 +2835,7 @@ static void gv_sheet_head(float x,float y,const char *title,const char *sub){
 /* Linha de folha: so a focada ganha superficie (plrui_linha_foco). */
 static void gv_opt(int id,const char *icon,const char *name,const char *sub,float x,float y,float w,int h){
   GfxRect r={x,y,w,h};float rr=20.0f/h,f=gv_ff(id);
-  if(ajustes_vidro())gfx_cor(r,rr,1,1,1,.05f*(1-f));else if(f<1)gfx_cor(r,rr,.114f,.118f,.137f,1);
+  if(ajustes_vidro())gfx_cor(r,rr,1,1,1,.05f*(1-f));else if(f<1)gfx_cor(r,rr,GFX_TOK_RGB(NV_C_SOLID_SEG),1);
   gv_linha_foco(r,20,f);
   gfx_icone((GfxRect){x+20,y+(h-25)/2,25,25},icon,.953f,.949f,.937f,1);
   if(sub){gv_label(TXT_ILHA_NOME,name,x+60,y+(h-54)/2,w-80,0);gv_label(TXT_ILHA_SUB,sub,x+60,y+(h-54)/2+30,w-80,1);}

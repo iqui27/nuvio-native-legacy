@@ -1170,7 +1170,7 @@ static void gs_picker_draw(void) {
         int kc = lgIdx[i], vis = i >= off && i < off + GS_PICKER_JANELA, id = 3240 + i - off;
         const EspLiga *l = esportes_catalogo_liga(kc);
         if (!l) continue;
-        float f = gv_ff_de(gv_ff_dono(id), 0x4000000 + i, vis && interactive && gv_btn_foc(id)), v = gv_ff_tinta(f);
+        float f = gv_ff_de(gv_ff_dono(id), (1 << 26) + i, vis && interactive && gv_btn_foc(id)), v = gv_ff_tinta(f);
         rr = gv_ff_ceder(rr, f);
         gd_papel_foco(rr, (float)NV_R_TILE, f);
         unsigned forte = gd_mistura(NV_C_TEXT_PRIMARY, GD_PAPEL_TINTA, v);
