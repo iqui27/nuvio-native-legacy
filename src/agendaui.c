@@ -1214,8 +1214,8 @@ void agendaui_atualizar(float dt, Uint32 agora) {
       if (arteCur.imdb[0]) { arteAnt = arteCur; arteT = 0.0f; }
       else arteT = 1.0f;
     }
-    if (f && f != &arteCur) arteCur = *f;
-    else memset(&arteCur, 0, sizeof arteCur);
+    if (!f) memset(&arteCur, 0, sizeof arteCur);
+    else if (f != &arteCur) arteCur = *f;   // esperando: a cena atual fica
     arteT = reduz ? 1.0f : arteT + dt / 0.24f;
     if (arteT > 1.0f) arteT = 1.0f; }
   if (!agColunaUnica()) { tvAtualizar(dt, reduz); return; }
