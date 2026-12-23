@@ -2474,10 +2474,6 @@ int main(int argc, char **argv) {
     // varios segundos e uma animacao daria um salto. Piso nao existe mais —
     // quadro curto tem de ser um dt curto.
     Uint64 cQuadro = SDL_GetPerformanceCounter();
-    { static Uint64 animQuadroUlt;
-      anim_dt_quadro = anim_dt_contador(cQuadro, animQuadroUlt, perFreq, 0.1f);
-      animQuadroUlt = cQuadro;
-      anim_quadro_id++; }
     double dtms = quadroc_quadro(&quadroRel, cQuadro, perFreq, agora);
     if (dtms < 0.0) dtms = 0.0;
     perfTvFrame(agora, dtms);
@@ -2524,9 +2520,18 @@ int main(int argc, char **argv) {
     // muito acima disso, e o numero que existia para revelar isso escondia.
     //
     // O teto continua onde sempre precisou estar: voltar de suspensao entrega
-    // um dt de varios segundos e a animacao daria um salto.
-    double dtAnim = dtms > 100.0 ? 100.0 : dtms;
-    float dt = (float)(dtAnim / 1000.0);
+    // um dt de varios segundos e a animacao daria um salto. 50 ms, o mesmo teto da
+    // anim_mola2: depois de um quadro perdido o movimento segue de onde estava.
+    // UM passo por quadro, este, para quem recebe `dt` e para quem le
+    // anim_dt_quadro.
+    static float restoDt;
+#if defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS)
+    float dt = anim_passo_tela((float)(dtms / 1000.0), hzUi, 0.05f, &restoDt);
+#else
+    float dt = anim_passo_tela((float)(dtms / 1000.0), 0, 0.05f, &restoDt);
+#endif
+    anim_dt_quadro = dt;
+    anim_quadro_id++;
     // Ignore startup only, not the first 21 frames of every sample: at 5 fps
     // a three-second window has only 15 frames and otherwise reports 0 ms.
     txtMsQuadro = txt_ms; txtNQuadro = txt_rasterizadas;
