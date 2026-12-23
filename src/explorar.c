@@ -1435,6 +1435,10 @@ static void exsvFundo(float e) {
  * esquerda e para baixo ate #080B12 (F-04, F-06, F-08, F-10). F-06M: a arte
  * anterior fica ate a proxima estar pronta e as duas cruzam em 240 ms; a
  * textura so e pedida, nunca baixada por quadro. */
+/* A pagina que surge: reduzida, so a fusao de 120 ms. */
+static float exSurge(float dur) {
+  return ajustes_animacoes_reduzidas() ? anim_clamp(entrada / 0.12f, 0.0f, 1.0f) : suave(entrada / dur);
+}
 static void exFundoDesenhar(GLuint t, const char *url, float al) {
   GfxRect ar = { 410.0f, 0.0f, 1510.0f, 740.0f };
   gfx_tex_aspect_atual = tex_aspecto(url);
@@ -1445,16 +1449,16 @@ static void exFundoArte(const char *url, float e) {
   static char atual[NV_ARTE_URL_MAX], antes[NV_ARTE_URL_MAX];
   static Uint32 tTroca;
   GLuint tNova, tVelha = 0;
-  float u = 1.0f, al;
+  float u = 1.0f, al, dur = ajustes_animacoes_reduzidas() ? 120.0f : 240.0f;
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_HOME21_C_080B12), e);
   tNova = url && url[0] ? tex_obter_larg(url, 1510.0f) : 0;
-  if (tTroca && !ajustes_animacoes_reduzidas()) u = anim_clamp((float)(SDL_GetTicks() - tTroca) / 240.0f, 0.0f, 1.0f);
+  if (tTroca) u = anim_clamp((float)(SDL_GetTicks() - tTroca) / dur, 0.0f, 1.0f);
   /* no meio de uma troca a proxima espera: recomecar daqui saltava a antiga para cheia */
   if (tNova && u >= 1.0f && strcmp(url, atual)) {
     snprintf(antes, sizeof antes, "%s", atual);
     snprintf(atual, sizeof atual, "%s", url);
     tTroca = SDL_GetTicks();
-    if (!ajustes_animacoes_reduzidas()) u = 0.0f;
+    u = 0.0f;
   }
   tNova = atual[0] ? tex_obter_larg(atual, 1510.0f) : 0;
   if (antes[0] && u < 1.0f) tVelha = tex_obter_larg(antes, 1510.0f);
@@ -1479,7 +1483,8 @@ static int exFundoCobre(void) {
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) return 0;
 #endif
-  if (!ajustes_animacoes_reduzidas() && entrada < dur) return 0;
+  if (ajustes_animacoes_reduzidas()) dur = 0.12f;
+  if (entrada < dur) return 0;
   if (modo == MODO_CLIMA) return clAberto >= 0 && clAberto < climas.n;
   if (modo == MODO_CLIMAS)
     return exsvAtivo || (climas.n > 0 && clFoco >= 0 && clFoco < climas.n && climas.c[clFoco].n > 0);
@@ -1489,7 +1494,7 @@ static int exFundoCobre(void) {
 /* F-04M/F-05M: titulo, acoes e fileiras entram em 115, 160 e 205 ms, 260 ms cada */
 static float exEtapa(float atraso) {
   float u;
-  if (ajustes_animacoes_reduzidas()) return 1.0f;
+  if (ajustes_animacoes_reduzidas()) return exSurge(0.12f);
   u = (entrada - atraso) / 0.26f;
   if (u <= 0.0f) return 0.0f;
   if (u >= 1.0f) return 1.0f;
@@ -1692,7 +1697,7 @@ static void desenharDockSense(float x0) {
   /* F-05 (dO1lT): cada acao leva o seu glifo — pergunta, relogio, olho
      fechado, surpresa, shuffle e a grade do Para agora. */
   static const char *const ICONS[EX_DOCK_N] = { "aj_sparkles", "aj_sparkles", "aj_clock", "aj_eye-off", "aj_wand-sparkles", "aj_shuffle" };
-  float e = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.35f);
+  float e = exSurge(0.35f);
   int i, red = ajustes_animacoes_reduzidas();
   float px = 76.0f, by = exsvDockY();
   GfxRect dock;
@@ -1787,14 +1792,14 @@ static void desenharClimas(void) {
   if (exsvAtivo) {
     // A visao sense substitui o titulo e a grade de climas: a dock sobe para
     // o topo da tela e o miolo e do fluxo ativo (refs/zmqSv, refs/dTDdm).
-    exsvFundo(ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.35f));
+    exsvFundo(exSurge(0.35f));
     desenharDockSense(x0);
     desenharSenseInline(x0);
     return;
   }
   /* F-06: a cena do clima focado ao fundo, escurecida */
   if (climas.n > 0 && clFoco >= 0 && clFoco < climas.n && climas.c[clFoco].n > 0)
-    exFundoArte(climas.c[clFoco].itens[0].fundo, ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.35f));
+    exFundoArte(climas.c[clFoco].itens[0].fundo, exSurge(0.35f));
   desenharTitulo(i18n("Escolha um clima e siga a história."));
   desenharDockSense(x0);
   if (climas.n <= 0 || cat_n() <= 0) {
@@ -1811,7 +1816,7 @@ static void desenharClimas(void) {
     int col = i % EX_CL_COLS, lin = i / EX_CL_COLS, k, nk;
     float e = ajustes_animacoes_reduzidas() ? 1.0f : suave((entrada - 0.04f * (float)i) / 0.45f);
     int focClima = (exDockFoco < 0 && i == clFoco);
-    float f = foco_vivo(&clFoco, i, focClima), a = e;
+    float f = foco_vivo(&clFoco, i, focClima), a = ajustes_animacoes_reduzidas() ? exSurge(0.12f) : e;
     GfxRect r = { 48.0f + (float)col * 460.0f, 282.0f + (float)lin * 242.0f + 18.0f * (1.0f - e), 444.0f, 226.0f };
     float rr = 24.0f / r.h;
     char s[96];
@@ -1918,7 +1923,7 @@ static void desenharClima(void) {
   const MapaClima *c;
   /* F-08 (W0MO5): trilha "Explorar > Climas", titulo 44/600, descricao
      23/400, rotulos 28/500 e duas fileiras de 196 x 294 em y=297 e 711. */
-  float x0 = 48.0f, a = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.24f), caBase = 240.0f;   /* F-06M: 240 ms */
+  float x0 = 48.0f, a = exSurge(0.24f), caBase = 240.0f;   /* F-06M: 240 ms */
   char s[120];
   if (clAberto < 0 || clAberto >= climas.n) return;
   c = &climas.c[clAberto];
@@ -2348,7 +2353,7 @@ static void desenharViz(void) {
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) { desenharVizTelefone(); return; }
 #endif
-  float a = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.24f);   /* F-06M: 240 ms */
+  float a = exSurge(0.24f);   /* F-06M: 240 ms */
   desenharVizTV(a);
 }
 
