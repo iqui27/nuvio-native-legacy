@@ -393,13 +393,13 @@ static CbVeu cbVeuDaSecao(int s) {
 static int cbVeuPasso(int s, float dt) {
   CbVeu alvo;
   if (s != cbVeuSec) {
-    cbVeuT = cbVeuSec == -2 || anim_politica_reduzida ? 1.0f : 0.0f;
+    cbVeuT = cbVeuSec == -2 ? 1.0f : 0.0f;
     cbVeuDe = cbVeuAgora;   // do que esta na tela, tambem no meio de outra troca
     cbVeuSec = s;
   }
   alvo = cbVeuDaSecao(s);
   if (cbVeuT < 1.0f) {
-    float k = cbVeuT = anim_mola(cbVeuT, 1.0f, dt, NV_MOTION_VEIL_K);
+    float k = cbVeuT = cbFunde(cbVeuT, 1.0f, dt, NV_MOTION_VEIL_K);
     if (cbVeuT > 0.995f) cbVeuT = 1.0f;
     cbVeuAgora.v = cbDegMix(cbVeuDe.v, alvo.v, k);
     if (cbVeuDe.tipo == alvo.tipo) { cbVeuAgora.o = cbDegMix(cbVeuDe.o, alvo.o, k); cbVeuAgora.tipo = alvo.tipo; }
@@ -494,11 +494,10 @@ static void cbFundo(int s, float a, float dt) {
       snprintf(cbArteAnt, sizeof cbArteAnt, "%s", cbArte);
       snprintf(cbArte, sizeof cbArte, "%s", alvo);
       cbArteAntZ = cbArteZ; cbArteZ = z;
-      cbArteT = anim_politica_reduzida ? 1.0f : 0.0f;
+      cbArteT = 0.0f;
     }
   }
-  cbArteT = anim_politica_reduzida ? anim_rampa(cbArteT, 1, dt, NV_MOTION_FADE_REDUCED_MS)
-                                   : anim_mola(cbArteT, 1.0f, dt, NV_MOTION_VEIL_K);
+  cbArteT = cbFunde(cbArteT, 1.0f, dt, NV_MOTION_VEIL_K);
   if (cbArteT > 0.995f) { cbArteT = 1.0f; cbArteAnt[0] = 0; }
   if (cbArteAnt[0] && cbArteT < 1.0f) ta = tex_obter_hero(cbArteAnt);
   if (cbArte[0]) tn = tex_obter_hero(cbArte);
@@ -619,7 +618,7 @@ static void cbMenu(float a, float dt) {
   Uint32 agora = SDL_GetTicks();
   if (a <= 0.002f || cbAt <= 0) return;
   quieto = (Sint32)(agora - cbUltTecla) >= NV_MOTION_MENU_REST_MS;
-  cbMenuW = anim_rampa(cbMenuW, quieto ? 0.0f : 1.0f, dt, quieto ? 600.0f : 320.0f);
+  cbMenuW = cbRampa(cbMenuW, quieto ? 0.0f : 1.0f, dt, quieto ? 600.0f : 320.0f);
   o = anim_suave(cbMenuW);
   g = 0.78f + 0.22f * o;   // as linhas se juntam a atual ao recolher
   if (!cbMarcaPronta) { cbRodaP = (float)cbAt; cbRodaPV = 0; cbMarcaPronta = 1; }
@@ -2774,10 +2773,9 @@ static void cbTrPasso(void) {
     if (u) cbTrAbrir(u, q, 0, 0);
   }
   tocando = cbTrDono && trailer_aberto() && !trailer_cheia() && trailer_tocando() && trailer_mostra_video();
-  cbTrFade = anim_politica_reduzida ? anim_rampa(cbTrFade, tocando ? 1.0f : 0.0f, cbDt, NV_MOTION_FADE_REDUCED_MS)
-                                    : anim_mola(cbTrFade, tocando ? 1.0f : 0.0f, cbDt, NV_MOTION_VEIL_K);
+  cbTrFade = cbFunde(cbTrFade, tocando ? 1.0f : 0.0f, cbDt, NV_MOTION_VEIL_K);
   if (!tocando) cbTrAviso = 0.0f;
-  else cbTrAviso = anim_rampa(cbTrAviso, 1.0f, cbDt, 350.0f);
+  else cbTrAviso = cbRampa(cbTrAviso, 1.0f, cbDt, 350.0f);
   cbTrVolta = anim_rampa(cbTrVolta, 1.0f, cbDt, 400.0f);
 }
 static void cbTrTipo(int k, const char **ico, const char **rot) {
@@ -2917,8 +2915,8 @@ static int cbTrailerCheia(void) {
   }
   // Controles: entram 495-900 ms, ficam $motion-osd-ms, saem em $motion-exit-ms.
   { int vis = (agora - cbTrCheiaEm) < (Uint32)(900 + NV_MOTION_OSD_MS) || trailer_osd_visivel();
-    if (vis && t >= 0.495f) cbTrOsd = anim_rampa(cbTrOsd, 1.0f, dt, 405.0f);
-    else if (!vis) cbTrOsd = anim_rampa(cbTrOsd, 0.0f, dt, NV_MOTION_EXIT_MS); }
+    if (vis && t >= 0.495f) cbTrOsd = cbRampa(cbTrOsd, 1.0f, dt, 405.0f);
+    else if (!vis) cbTrOsd = cbRampa(cbTrOsd, 0.0f, dt, NV_MOTION_EXIT_MS); }
   aOsd = cbTrOsd;
   // A linha da previa desce e vira a barra (90-900 ms, mola).
   if (t >= 0.09f) cbTrBarra = anim_mola2(&cbTrBarraV, cbTrBarra, 1.0f, dt, NV_MOTION_GLIDE_W);
@@ -3667,7 +3665,7 @@ static void cbRwLeitura(float a, float dy) {
   if (n < 1 || i >= n) return;
   // Rolagem: anim_mola, uma linha por toque (M-08, prancha CB-14b).
   cbRwRol = anim_politica_reduzida ? cbRwRolAlvo : anim_mola2(&cbRwRolV, cbRwRol, cbRwRolAlvo, cbDt, NV_MOTION_GLIDE_W);
-  cbRwCurtirSai = anim_rampa(cbRwCurtirSai, 0.0f, cbDt, (float)NV_MOTION_EXIT_MS);
+  cbRwCurtirSai = cbRampa(cbRwCurtirSai, 0.0f, cbDt, (float)NV_MOTION_EXIT_MS);
   cbTrocaT(&cbReT);
   cbTrocaPasso(&cbReTxt, cbDt);
   cbReX = anim_mola2(&cbReXV, cbReX, 0.0f, cbDt, NV_MOTION_GLIDE_W);
@@ -3791,7 +3789,7 @@ static void cbRwDesenhar(float a0) {
   int qual = cbRw ? cbRw : cbRwSaindo;
   float alvo = cbRw ? 1.0f : 0.0f, dy, a;
   if (!qual) return;
-  if (anim_politica_reduzida) cbRwE = anim_rampa(cbRwE, alvo, cbDt, NV_MOTION_FADE_REDUCED_MS);
+  if (anim_politica_reduzida) cbRwE = cbRampa(cbRwE, alvo, cbDt, NV_MOTION_FADE_REDUCED_MS);
   else cbRwE = anim_mola2(&cbRwEV, cbRwE, alvo, cbDt, NV_MOTION_GLIDE_W);
   if (!cbRw && cbRwE < 0.01f) { cbRwE = 0.0f; cbRwSaindo = 0; return; }
   a = a0 * anim_clamp(cbRwE, 0, 1);
@@ -4285,8 +4283,7 @@ static int cbIniciarQuadro(void) {
   cbEntraT += dt;
   cbConferirTitulo();
   cbMontar();
-  cbVis = anim_politica_reduzida ? anim_rampa(cbVis, nivel ? 1.0f : 0.0f, dt, NV_MOTION_FADE_REDUCED_MS)
-                                 : anim_mola(cbVis, nivel ? 1.0f : 0.0f, dt, NV_MOTION_VEIL_K);
+  cbVis = cbFunde(cbVis, nivel ? 1.0f : 0.0f, dt, NV_MOTION_VEIL_K);
   if (fabsf(cbVis - (nivel ? 1.0f : 0.0f)) < 0.004f) cbVis = nivel ? 1.0f : 0.0f;
   if (cbVis <= 0.002f) { cbVeuSec = -2; cbArteEntra = 1; return -1; }
   s = cbSecao();
@@ -4301,6 +4298,7 @@ static void cbDesenhar(int s) {
   if (s == CB_TRAIL && cbSecao() == CB_TRAIL) cbTrPasso();
   else if (cbTrDono && !trailer_cheia()) cbTrFechar();
   cbFundo(s, a, dt);
+  a = cbMeia(a);
   if (nivel) cbPreCarregar();   // a volta ao hero ja pediu na dica
   if (nivel && ehSerie()) {
     const CatItem *ci = cat_item(idx);
@@ -4311,13 +4309,13 @@ static void cbDesenhar(int s) {
   // sem a tela vazia no meio (MOVIMENTO.md, regra 5).
   sai = cbSaida > 0.0f && cbDe > 0 && cbDe <= cbN && cbLista[cbDe] != s;
   if (sai) {
-    cbSaida = anim_rampa(cbSaida, 0.0f, dt, CB_SAI_MS);
+    cbSaida = cbRampa(cbSaida, 0.0f, dt, CB_SAI_MS);
     if (cbSaida > 0.002f) {
       float dy = cbDescer(cbLista[cbDe]) - (anim_politica_reduzida ? 0.0f : (float)cbDir * (float)NV_MOTION_ENTER_DY * (1.0f - cbSaida));
       if (dy != 0.0f) gfx_transformar(0, 0, 1, 0, dy);
       // Uma troca rapida nao pode fazer a nota saltar para o valor final nem
       // revelar barras que ainda nao haviam entrado.
-      cbConteudo(cbLista[cbDe], a * anim_suave(cbSaida), cbRelogioSaida);
+      cbConteudo(cbLista[cbDe], a * (anim_politica_reduzida ? cbMeia(cbSaida) : anim_suave(cbSaida)), cbRelogioSaida);
       if (dy != 0.0f) gfx_sem_transformar();
     }
   } else cbSaida = 0.0f;
@@ -4325,7 +4323,7 @@ static void cbDesenhar(int s) {
   if (cbChegaT >= 0.0f) {
     float dy = cbDescer(s);   // Sobre e Ficha: o pe do bloco em CB_PE_Y
     cbRelogio += dt;
-    cbChegaA = anim_politica_reduzida ? anim_rampa(cbChegaA, 1.0f, dt, NV_MOTION_FADE_REDUCED_MS) : anim_rampa(cbChegaA, 1.0f, dt, 240.0f);
+    cbChegaA = cbRampa(cbChegaA, 1.0f, dt, 240.0f);
     cbChegaDy = anim_mola(cbChegaDy, 0.0f, dt, NV_MOTION_GLIDE_W);
     if (fabsf(cbChegaDy) < 0.2f) cbChegaDy = 0.0f;
     dy += cbChegaDy;
@@ -4336,7 +4334,7 @@ static void cbDesenhar(int s) {
     if (cbChegaT < CB_CHEGA_S && !anim_politica_reduzida)
       gfx_cascata((float)cbDir * 2.0f * (float)NV_MOTION_ENTER_DY, cbChegaT, CB_CHEGA_CASC, CB_CHEGA_DUR);
     if (dx != 0.0f || dy != 0.0f) gfx_transformar(0, 0, 1, dx, dy);   // sacode na horizontal (borda de ← →)
-    cbConteudo(s, a * cbChegaA, cbRelogio);
+    cbConteudo(s, a * cbMeia(cbChegaA), cbRelogio);
     if (dx != 0.0f || dy != 0.0f) gfx_sem_transformar();
     gfx_cascata(0, 0, 0, 1);
   }
@@ -4344,7 +4342,7 @@ static void cbDesenhar(int s) {
   if (s == CB_RESEN && cbSecao() == CB_RESEN) { cbRwPasso(dt); cbRwDesenhar(a); }
   else if (cbRwCurtindo >= 0) cbRwPasso(dt);
   else if (cbRwAberta() || cbRwSaindo) { cbRwFechar(); cbRwSaindo = 0; cbRwE = 0.0f; }
-  cbLsSai = anim_rampa(cbLsSai, colListaAberta ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS);
+  cbLsSai = cbRampa(cbLsSai, colListaAberta ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS);
   { float sai = colListaAberta ? cbLsSai : fminf(cbLsSai, colListaEntrada);
     cbLogo(a * (1.0f - sai));   // a leitura e a escrita mantem o logo (A8Tl2, ogBNu)
     cbMenu(a * (1.0f - fmaxf(sai, anim_clamp(cbRwE, 0, 1))), dt); }

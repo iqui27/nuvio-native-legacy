@@ -372,7 +372,7 @@ static void fcTrocarTitulo(int novo, int dir) {
 // ja mostra quase so o novo, e outra pode comecar dali.
 static void fcArteVai(int *na, int *ant, float *k, float passa) {
   if (*na == fcAtual) return;
-  if (*na < 0 || anim_politica_reduzida) { *na = fcAtual; *ant = -1; *k = 1.0f; return; }
+  if (*na < 0) { *na = fcAtual; *ant = -1; *k = 1.0f; return; }
   if (*k < passa || (fcSegura && fcPasso < CB_TROCA_CORRE_S)) return;
   *ant = *na; *na = fcAtual; *k = 0.0f;
 }
@@ -401,8 +401,8 @@ static void fcAtualizar(float dt) {
     fcArteVai(&fcCz, &fcCzAnt, &fcCartazK, 0.85f);
     if (fcCartazK < antes) fcCartazV = 0.0f;
     fcArteVai(&fcFu, &fcFuAnt, &fcFundoK, 0.9f); }
-  fcCartazK = anim_mola2(&fcCartazV, fcCartazK, 1.0f, dt, NV_MOTION_GLIDE_W);
-  if (fcFundoK > 0.0f || (fcPasso >= 0.12f && fcFuPronto)) fcFundoK = anim_mola(fcFundoK, 1.0f, dt, NV_MOTION_VEIL_K);
+  fcCartazK = anim_politica_reduzida ? cbRampa(fcCartazK, 1.0f, dt, 1.0f) : anim_mola2(&fcCartazV, fcCartazK, 1.0f, dt, NV_MOTION_GLIDE_W);
+  if (fcFundoK > 0.0f || (fcPasso >= 0.12f && fcFuPronto)) fcFundoK = cbFunde(fcFundoK, 1.0f, dt, NV_MOTION_VEIL_K);
   if (fcFundoK > 0.98f) fcFundoK = 1.0f;
   fcFiltroAfunda = anim_rampa(fcFiltroAfunda, 0.0f, dt, 160.0f);
   anim_borda_passo(&fcBorda, dt, anim_politica_reduzida);
@@ -565,7 +565,7 @@ static void fcBarra(float a) {
 // ---- Historia (CF-06, CS-01) ------------------------------------------------
 // `unico` >= 0: a arte do titulo unico do filtro (CF-08), sem troca.
 static void fcFundo(const FdFicha *d, int unico, float a) {
-  float k = anim_politica_reduzida || unico >= 0 ? 1.0f : fcFundoK;
+  float k = unico >= 0 ? 1.0f : fcFundoK;
   int lado[2] = { fcFuAnt, unico >= 0 ? unico : fcFu };
   const FmCredito *c1 = lado[1] >= 0 && lado[1] < d->n ? &d->c[lado[1]] : NULL;
   GLuint novo = c1 && c1->fundo[0] ? tex_obter_larg(c1->fundo, 1280) : 0;
@@ -673,7 +673,7 @@ static void fcHistoria(const FdFicha *d, float a) {
     float v[2] = { 0, 0 }, tem[2] = { 0, 0 };
     // O antigo fica inteiro por baixo ate o novo cobrir: sem buraco no meio.
     if (ant >= 0) fcCartaz(&d->c[ant], r, "w500", a);
-    { float e = 0.94f + 0.06f * kCartaz;
+    { float e = anim_politica_reduzida ? 1.0f : 0.94f + 0.06f * kCartaz;
       GfxRect g = { r.x + r.w * (1 - e) * 0.5f, r.y + r.h * (1 - e) * 0.5f, r.w * e, r.h * e };
       fcCartaz(&d->c[na], g, "w500", ant >= 0 ? a * kCartaz : a); }
     for (int i = 0; i < 2; i++) {

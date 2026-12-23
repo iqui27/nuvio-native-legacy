@@ -2567,7 +2567,7 @@ static void carPasso(int d) {
 // cartaz da fileira <-> cartao (abrir/fechar, t).
 static GfxRect carBuraco(float *raioPx) {
   GfxRect c = { CAR_X, CAR_Y, NV_TELA_W - 2.0f * CAR_X, NV_TELA_H - CAR_Y - CAR_BAIXO };
-  float k = layout_desktop_ativo() ? 0 : cartao, s = suave(t), r;
+  float k = layout_desktop_ativo() ? 0 : cartao, s = anim_politica_reduzida ? 1.0f : suave(t), r;
   GfxRect h = { c.x * k, c.y * k, NV_TELA_W + (c.w - NV_TELA_W) * k, NV_TELA_H + (c.h - NV_TELA_H) * k };
   r = CAR_RAIO * k;
   if (s < 0.9999f) {
@@ -2926,14 +2926,14 @@ int detail_assentado(void) {
 // isto nao chega a 1.
 static float paginaOpac(void) { return anim_suave(t / 0.65f); }
 static void backdropRect(GfxRect *r, float *opac) {
-  float s = paginaOpac();
+  float opaca = paginaOpac(), s = anim_politica_reduzida ? 1.0f : opaca;   // reduzido: so a opacidade anda
   GfxRect de;
   home_hero_rect(&de.x, &de.y, &de.w, &de.h);
   r->x = de.x + (0.0f - de.x) * s;
   r->y = de.y + (0.0f - de.y) * s;
   r->w = de.w + (NV_TELA_W - de.w) * s;
   r->h = de.h + (NV_TELA_H - de.h) * s;
-  *opac = s;
+  *opac = opaca;
 }
 
 int detail_cobre_tela(void) {
@@ -6217,7 +6217,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
       // No cartao o bloco de texto fica: o modo cinema e da tela cheia.
       // A previa da secao Trailers do Cinema B nao esconde nada nem come tecla.
       int toca = alvo > 0.5f && !trailer_cheia() && !(carro && cartao > 0.01f) && !cbTrPrevia();
-      trailerFade = anim_mola(trailerFade, alvo, dt, NV_MOLA_SCROLL);
+      trailerFade = cbFunde(trailerFade, alvo, dt, NV_MOLA_SCROLL);
       trailercinema_passo(&trailerCinema, toca, dt, ajustes_animacoes_reduzidas()); }
   }
   // O CATALOGO TROCOU: OS EPISODIOS FORAM JUNTO, E NINGUEM OS REPEDIA.
@@ -6446,7 +6446,8 @@ static void detail_atualizar_(float dt, Uint32 agora) {
       espera += dt;
       k *= 0.3f;
     }
-    t = anim_mola(t, saindo ? 0.0f : 1.0f, dt, k); }
+    // Reduzido: a fusao de 120 ms termina em paginaOpac() = 1 (t = 0,65).
+    t = anim_politica_reduzida ? cbRampa(t, saindo ? 0.0f : 1.0f, dt * 0.65f, 1.0f) : anim_mola(t, saindo ? 0.0f : 1.0f, dt, k); }
   // Rigidez propria: o web leva 0.8s para apagar o backdrop (cubic-bezier
   // .4,0,.2,1), e a mola de NV_MOLA_TELA assenta em ~330ms.
   // Temporadas e episodios da serie moram na PRIMEIRA tela (Glass UI): com o
@@ -11856,6 +11857,16 @@ static int fundoCarEspecial(void) {
 static int carVeusCb(void) {
   return carDesenhaFundo() && estiloVitrine() && heroSpecAtivo() && !fundoCarEspecial();
 }
+// A arte do hero que chega depois da pagina acende tambem em movimento reduzido
+// (e fusao de cena); revela_arte a poria inteira num quadro.
+static float heroArteChega(int tem) {
+  int red = anim_politica_reduzida;
+  float a;
+  anim_politica_reduzida = 0;
+  a = revela_arte(&revFundo, tem, SDL_GetTicks());
+  anim_politica_reduzida = red;
+  return a;
+}
 static void carFundo(void) {
   int veusCb = carVeusCb();
   float s = suave(t), raio, passo, veuPag, veu, a;
@@ -11863,7 +11874,7 @@ static void carFundo(void) {
   float expandida = 1.0f - cartao, chao = veusCb ? 0.0f : expandida, salvaAmb = nv_ambiente_forca;
   const char *arteAtual = arteDe(idx);
   GLuint texAtual = arteAtual ? tex_obter_hero(arteAtual) : 0;
-  float arteAlpha = revela_arte(&revFundo, texAtual != 0, SDL_GetTicks());
+  float arteAlpha = heroArteChega(texAtual != 0);
   int k;
   int comTrailer = trailerFade > 0.005f && trailer_aberto() && !trailer_cheia();
   int especial = !comTrailer && fundoCarEspecial();
@@ -12030,7 +12041,7 @@ static int detalheFundo(float s) {
   GLuint tex = arte ? tex_obter_hero(arte) : 0;
   // Chegou com a pagina ainda entrando: quem a acende e a propria entrada.
   if (tex && opac < 0.6f) revFundo.esperou = 0;
-  float arteAlpha = revela_arte(&revFundo, tex != 0, SDL_GetTicks());
+  float arteAlpha = heroArteChega(tex != 0);
   if (pg > 0.01f && !detail_cobre_tela()) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, pg);
@@ -12155,7 +12166,7 @@ static void detail_desenhar_(Uint32 agora) {
     gfx_sem_recorte();
     const char *hero = arteDe(idx);
     GLuint tex = hero ? tex_obter_hero(hero) : 0;
-    revela_arte(&revFundo, tex != 0, agora);
+    heroArteChega(tex != 0);
   } else {
     int veusFixos = detalheFundo(s);
     float veus = carro ? carFolha() : paginaOpac();   // os veus andam presos a arte
@@ -12229,7 +12240,7 @@ static void detail_desenhar_(Uint32 agora) {
           // Cinema B: o hero apaga sob a secao, sem rolar.
           if (cbAtivo()) {   // M-18: o bloco sobe 48 px e some antes de a secao assentar
             dyHero = anim_politica_reduzida ? 0.0f : -cbVis * 2.0f * (float)NV_MOTION_ENTER_DY;
-            aRola = anim_clamp(1.0f - cbVis * (anim_politica_reduzida ? 1.0f : 1.6f), 0.0f, 1.0f);
+            aRola = anim_clamp(1.0f - cbVis * (anim_politica_reduzida ? 2.0f : 1.6f), 0.0f, 1.0f);
           }
           // B-02/RYnu5: com o foco na barra de abas das Tabs/vitrine o hero
           // NAO apaga — ele e o fundo vivo da barra (pg fica em 0).

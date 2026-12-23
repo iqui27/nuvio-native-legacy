@@ -26,13 +26,33 @@ static inline void linhaPintar(TxtLinha l, unsigned cor, float x, float y, float
   if (linhaDoVidro(cor)) txt_desenhar_alpha(l, x, y, a * GFX_TOK_A(cor));
   else txt_desenhar_tom(l, x, y, GFX_TOK_RGB(cor), a * GFX_TOK_A(cor));
 }
+// Superficie e cena com relogio proprio. Em movimento reduzido anim_rampa e
+// anim_mola vao direto ao alvo, e a troca viraria um corte: aqui ela segue como
+// a fusao de $motion-fade-reduced-ms (MOVIMENTO.md, regra 8).
+static inline float cbRampa(float p, float alvo, float dt, float ms) {
+  float passo;
+  if (dt <= 0.0f) return anim_politica_reduzida ? alvo : p;
+  passo = dt * 1000.0f / (anim_politica_reduzida ? (float)NV_MOTION_FADE_REDUCED_MS : ms);
+  return alvo > p ? fminf(alvo, p + passo) : fmaxf(alvo, p - passo);
+}
+static inline float cbFunde(float p, float alvo, float dt, float mola) {
+  return anim_politica_reduzida ? cbRampa(p, alvo, dt, 1.0f) : anim_mola(p, alvo, dt, mola);
+}
+// Texto numa fusao reduzida: o que sai apaga na primeira metade e o que entra
+// acende na segunda, para os dois nunca se lerem ao mesmo tempo.
+static inline float cbMeia(float k) { return anim_politica_reduzida ? anim_clamp(2.0f * k - 1.0f, 0.0f, 1.0f) : k; }
 // Imagem que chega depois da placa acende sobre ela em vez de aparecer inteira
 // num quadro. A chave e a propria imagem: a que ja estava pronta na primeira
 // vez que e desenhada nasce acesa.
 static inline float arteChega(const char *url, int pronta) {
   unsigned h = 2166136261u;
   for (; *url; url++) h = (h ^ (unsigned char)*url) * 16777619u;
-  return foco_vivo_k((const void *)(uintptr_t)(h | 1u), 0, pronta, (float)NV_MOTION_VEIL_K);
+  int red = anim_politica_reduzida;
+  float v;
+  anim_politica_reduzida = 0;   // e fusao, nao foco: vale tambem em reduzido
+  v = foco_vivo_k((const void *)(uintptr_t)(h | 1u), 0, pronta, (float)NV_MOTION_VEIL_K);
+  anim_politica_reduzida = red;
+  return v;
 }
 // TROCA DE TEXTO NO MESMO LUGAR (MOVIMENTO.md, regra 5): o antigo sai em 80 ms e
 // o novo entra em 160. Com a tecla presa o texto so troca, sem apagar: ele
@@ -53,10 +73,10 @@ static inline int cbTrocaVai(CbTroca *c) {
 }
 static inline void cbTrocaPasso(CbTroca *c, float dt) {
   int red = anim_politica_reduzida;
-  float fade = (float)NV_MOTION_FADE_REDUCED_MS;
+  float meio = (float)NV_MOTION_FADE_REDUCED_MS * 0.5f;   // reduzido: um sai, depois o outro entra
   c->t += dt;
-  c->sai = fmaxf(0.0f, c->sai - dt * 1000.0f / (red ? fade : CB_TROCA_SAI_MS));
-  if (red || c->ent > 0.0f || c->t >= 0.03f) c->ent = fminf(1.0f, c->ent + dt * 1000.0f / (red ? fade : CB_TROCA_ENTRA_MS));
+  c->sai = fmaxf(0.0f, c->sai - dt * 1000.0f / (red ? meio : CB_TROCA_SAI_MS));
+  if (red ? c->sai <= 0.0f : c->ent > 0.0f || c->t >= 0.03f) c->ent = fminf(1.0f, c->ent + dt * 1000.0f / (red ? meio : CB_TROCA_ENTRA_MS));
 }
 // As linhas do bloco entram uma atras da outra dentro dos mesmos 160 ms.
 static inline float cbTrocaLinha(const CbTroca *c, int i) {

@@ -37,6 +37,7 @@ static int navigationMove(SDL_Keycode);
 #include <stdlib.h>
 #include <math.h>
 #include <time.h>
+#include "detail_troca.inc"
 // Approved prototype: header, four tabs, chapters/year rail, nine-column grid.
 static int aba,zona,col,cap,ano,ruido,topo,camada,op,selecionado=-1,pedido=-1,bioPagina;
 static int indices[FM_MAX],ni,anos[FM_MAX],na;
@@ -77,7 +78,7 @@ static float chipX[8], chipW[8];
 static int atualizar(float dt) {
   preparar();
   int red = ajustes_animacoes_reduzidas();
-  entrada = red ? !saindo : anim_mola(entrada, !saindo, dt, NV_MOLA_TELA);
+  entrada = cbFunde(entrada, !saindo, dt, NV_MOLA_TELA);
   if (camada) folhaAnterior = camada;
   if (ultimaAba != aba) {
     tempo = 0; ultimaAba = aba;

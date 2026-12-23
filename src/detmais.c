@@ -96,7 +96,11 @@ int detmais_aberto(void) { return aberto; }
 float detmais_visivel(void) { return vis; }
 // A ilha esta no lugar do "…". No fim da volta ela ja e o circular: o botao
 // acende por baixo enquanto ela se desfaz, em vez de esperar a cauda da mola.
-int detmais_cobre(void) { return vis >= (aberto ? .003f : DM_SOLTA); }
+int detmais_cobre(void) {
+  // Reduzido: a caixa so acende, o circular fica por baixo ate ela cobrir.
+  if (estiloCb && ajustes_animacoes_reduzidas()) return vis >= .96f;
+  return vis >= (aberto ? .003f : DM_SOLTA);
+}
 int detmais_n(void) { return n; }
 int detmais_acao(int l) { return l >= 0 && l < n ? linhas[l] : -1; }
 int detmais_foco(void) { return foco; }

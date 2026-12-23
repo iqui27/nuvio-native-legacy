@@ -14,6 +14,7 @@
 #include "teclavoltar.h"
 #include "nv_tokens.h"
 #include "extras.h"
+#include "detail_troca.inc"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -350,7 +351,8 @@ void musicaui_atualizar(Uint32 agora) {
     if (!musicaui_visivel()) return;
     float dt=aberturaTick ? (agora-aberturaTick)*.001f : 0;
     aberturaTick=agora;
-    abertura=anim_mola2_reduzida(&aberturaVel,abertura,ui.aberta ? 1 : 0,dt,ui.aberta ? 18 : 24,ajustes_animacoes_reduzidas());
+    if (ajustes_animacoes_reduzidas()) { abertura=cbRampa(abertura,ui.aberta ? 1 : 0,fminf(dt,.05f),1); aberturaVel=0; }
+    else abertura=anim_mola2(&aberturaVel,abertura,ui.aberta ? 1 : 0,dt,ui.aberta ? 18 : 24);
     if (!ui.aberta && abertura<.001f) { musicaui_fechar(); return; }
   }
   ui.agora = agora;
@@ -506,6 +508,7 @@ static GfxRect misturar(GfxRect a, GfxRect b, float k) {
   return (GfxRect){a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k,a.w+(b.w-a.w)*k,a.h+(b.h-a.h)*k};
 }
 GfxRect musicaui_painel(void) {
+  if (ajustes_animacoes_reduzidas()) return MODAL;   // so a opacidade anda
   return misturar(origem.w>0 ? origem : (GfxRect){280,158,1360,765},MODAL,abertura);
 }
 static void rotulo(TxtEstilo e, const char *s, float x, float y, float w, float tom, float a, int direita) {
@@ -585,7 +588,7 @@ static void desenharCb(Uint32 agora) {
   c = red ? k : anim_clamp((k - 0.45f) / 0.55f, 0.0f, 1.0f);
   dx = (1.0f - c) * 48.0f;
   // Capa (ou o QR) — a capa viaja; o QR nasce no lugar dela.
-  ui.qrT = red ? (float)ui.qrMostra : anim_rampa(ui.qrT, ui.qrMostra ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS * 2.2f);
+  ui.qrT = cbRampa(ui.qrT, ui.qrMostra ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS * 2.2f);
   capaR = red ? CB_CAPA : misturar(ini, CB_CAPA, k);
   capa = tex_obter_larg(ui.a.capa, 600);
   if (ui.qrT < 0.999f) {
@@ -701,11 +704,12 @@ void musicaui_desenhar(Uint32 agora) {
   gfx_cor((GfxRect){0,0,1920,1080},0,0,0,0,(ajustes_vidro() ? .30f : .42f)*k);
   gfx_rect((GfxRect){p.x-p.w*.03f,p.y+p.h*.02f,p.w*1.06f,p.h*1.08f},0,GFX_SOMBRA,.36f,0,0,36/p.w,0,0,0,k);
   // Same material as the card, so the morph reads as one surface.
-  gfx_cor(p,raio,.04f,.05f,.07f,1);
+  float pa=ajustes_animacoes_reduzidas() ? k : 1;
+  gfx_cor(p,raio,.04f,.05f,.07f,pa);
   GLuint capa = tex_obter_larg(ui.a.capa, 600);
   GLuint ambiente=musicaui_ambiente(ui.a.capa);
-  if (ambiente) gfx_rect(p,ambiente,GFX_ARTE,0,0,0,raio,0,0,0,ajustes_vidro() ? .9f : 1);
-  gfx_anel(p,raio,1,1,1,1,.09f);
+  if (ambiente) gfx_rect(p,ambiente,GFX_ARTE,0,0,0,raio,0,0,0,pa*(ajustes_vidro() ? .9f : 1));
+  gfx_anel(p,raio,1,1,1,1,.09f*pa);
   GfxRecorteAnt corte=gfx_recorte_dentro(p.x,p.y,p.w,p.h);
   gfx_transformar(0,0,s,p.x,p.y);
   gfx_opacidade_grupo=previousAlpha*(ajustes_animacoes_reduzidas() ? k : ease((k-.4f)/.6f));
