@@ -223,17 +223,19 @@ int main(void) {
   gv_go("esportes-ligas"); gv_zone = 5; focus = 1100; gv_side_open = 0;
   tap(SDLK_LEFT);
   CHECK(!gv_side_open, "Esquerda em 1100 em Esportes nao abre Biblioteca local do Guia");
-  /* Mola de 1a ordem k=25/s no indicador do cabecalho: no maximo 1 passo por quadro. */
+  /* O foco do cabecalho acende na aba e apaga na que saiu, sem viajar; no maximo 1 passo por quadro. */
   gv_go("grade"); gv_zone = 5; focus = 1100;
-  gd_aba.ok = 0;
+  anim_dt_quadro = .016f; anim_quadro_id += 100;
   step_draw(16);
-  double x0 = gd_aba.x;
-  focus = 1102;
-  step_draw(20);
-  double x1 = gd_aba.x;
-  gd_cabecalho(); /* 2a chamada no mesmo g5_quadro_seq nao pode avancar a mola */
-  CHECK(x1 > x0 && fabs(gd_aba.x - x1) < 1e-6,
-        "cabecalho usa mola 1a ordem k=25/s com no maximo um passo por quadro");
+  focus = 1102; anim_quadro_id++;
+  step_draw(16);
+  int novo;
+  float sai = foco_vivo_acha(gv_ff_dono(1100), 1100, &novo)->v, entra = foco_vivo_acha(gv_ff_dono(1102), 1102, &novo)->v;
+  gd_cabecalho(); /* 2a chamada no mesmo quadro nao pode avancar a mola */
+  CHECK(sai > .5f && sai < 1 && entra > 0 && entra < .5f &&
+        foco_vivo_acha(gv_ff_dono(1102), 1102, &novo)->v == entra,
+        "cabecalho acende a aba nova enquanto a antiga apaga, um passo por quadro");
+  anim_dt_quadro = 0;
 
   gv_zone=1;gv_pin=0;focus=-1;
   tap(SDLK_LEFT);
@@ -346,15 +348,15 @@ int main(void) {
   CHECK(fabsf(gd_heroi_alfa()) < 0.01f, "T4 reduzido conclui fade do heroi em 120 ms");
   anim_politica_reduzida = 0; gd_doca_alta = 0; gd_doca_p = 0.0f;
 
-  /* 3. T5 (F05Ilha): abrir 320 ms, conteudo 120-280 ms, veu 160 ms, interrupcao proporcional, 0 hitboxes no fundo/saida, relogio 1x. */
+  /* 3. T5 (F05Ilha): abrir 320 ms, conteudo 40-200 ms, veu 160 ms, interrupcao proporcional, 0 hitboxes no fundo/saida, relogio 1x. */
   gv_go("grade"); gv_zone = 0; gv_lin = 2;
   step_draw(16);
   gv_go("opcoes");
   CHECK(gd_ilha_est.ativa && gd_ilha_est.abrindo && fabs(gd_ilha_est.dur_ms - 320.0) < 1e-6,
         "T5 Opcoes inicia abertura em F05Ilha de 320 ms");
   step_draw(40); step_draw(40); /* 80 ms */
-  CHECK(fabsf(gv_veu_t - 0.5f) < 0.02f && gd_ilha_a == 0.0f,
-        "T5 em 80 ms: veu unico em 0.5 (160 ms) e conteudo ainda em 0");
+  CHECK(fabsf(gv_veu_t - 0.5f) < 0.02f && fabsf(gd_ilha_a - 0.25f) < 0.02f,
+        "T5 em 80 ms: veu unico em 0.5 (160 ms) e conteudo entrando com a caixa");
   CHECK(spy_avatar_n == 1 && !spy_tem_alvo(1100) && !spy_tem_alvo(GD_ID_LINHA + 0),
         "T5 com folha aberta desenha relogio/avatar UMA unica vez e zera hitboxes do fundo");
   CHECK(spy_saw_altura_dock && spy_saw_editar_celular,

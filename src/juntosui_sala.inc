@@ -243,6 +243,18 @@ static void f10s_desenhar_relogio(const F10UiCtx *ctx, const JsMotor *m,
   }
 }
 
+/* Linha branca com a cor do meio do caminho, e o rotulo de 22 nos dois pesos. */
+static void f10s_linha_vivo(TxtLinha l, float x, float y, uint32_t tok, float a) {
+  txt_desenhar_tom(l, x, y, GFX_TOK_RGB(tok), a * GFX_TOK_A(tok));
+}
+static void f10s_texto_vivo(const char *s, float x, float y, uint32_t tok, float f, float a, float maxW) {
+  F10Rotulo r;
+  if (!s || !s[0] || a <= 0.005f) return;
+  r = f10_rotulo(TXT_PAPEL_BODY_L, TXT_PAPEL_LABEL, s, maxW, f);
+  if (f < 1.0f) f10s_linha_vivo(r.l[0], x, y, tok, a * (1.0f - f));
+  if (f > 0.0f) f10s_linha_vivo(r.l[1], x, y, tok, a * f);
+}
+
 /* Foco de linha canonico: NV_C_FOCUS_ROW_BG + contorno interno branco 2 px. */
 static void f10s_desenhar_foco_linha(const F10UiCtx *ctx, GfxRect r, float raio, float a) {
   F10FocusPalette pal;
@@ -272,34 +284,33 @@ static void f10s_desenhar_botao_em(const F10UiCtx *ctx, GfxRect r, const char *r
                                    const char *ic, int focado, int desab,
                                    int transparenteRepouso, int vid, float a, int grande) {
   F10FocusPalette pal = f10_ui_focus_palette();
-  float alpha = desab ? a * 0.38f : a;
+  float alpha = desab ? a * 0.38f : a, f;
   uint32_t inkTok;
-  TxtLinha l;
+  F10Rotulo l;
   float cw, cx;
+  static char dono;
   if (alpha <= 0.005f) return;
 
-  if (!desab && focado) {
-    gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 4.0f, 16.0f,
-                     f10s_pack_rgba(0, 0, 0, (int)(110.0f * alpha)));
-    f10s_desenhar_foco_linha(ctx, r, 0.5f, alpha);
-    inkTok = pal.ink;
-  } else {
-    if (!transparenteRepouso) {
-      f10s_cor_tok(r, 0.5f, vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, alpha);
-      f10s_anel_tok(r, 0.5f, 1.0f, vid ? NV_C_STROKE_SOFT : NV_C_ISLAND_SOLID_STROKE, alpha);
-    }
-    inkTok = NV_C_GLASS_FG;
+  f = foco_vivo(&dono, f10_foco_id(ic && ic[0] ? ic : rot), !desab && focado);
+  if (!transparenteRepouso && f < 1.0f) {
+    f10s_cor_tok(r, 0.5f, vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, alpha * (1.0f - f));
+    f10s_anel_tok(r, 0.5f, 1.0f, vid ? NV_C_STROKE_SOFT : NV_C_ISLAND_SOLID_STROKE, alpha * (1.0f - f));
   }
+  if (f > 0.0f) {
+    gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 4.0f, 16.0f,
+                     f10s_pack_rgba(0, 0, 0, (int)(110.0f * alpha * f)));
+    f10s_desenhar_foco_linha(ctx, r, 0.5f, alpha * f);
+  }
+  inkTok = f10_meio(NV_C_GLASS_FG, pal.ink, f);
 
-  l = f10s_medir_tok(f10s_estilo_botao(grande, !desab && focado),
-                     rot ? rot : "", inkTok, r.w - 24.0f);
-  cw = (float)l.w + (ic && ic[0] ? 30.0f : 0.0f);
+  l = f10_rotulo(f10s_estilo_botao(grande, 0), f10s_estilo_botao(grande, 1), rot ? rot : "", r.w - 24.0f, f);
+  cw = l.w + (ic && ic[0] ? 30.0f : 0.0f);
   cx = r.x + (r.w - cw) * 0.5f;
   if (ic && ic[0]) {
     f10s_icone_tok((GfxRect){ cx, r.y + (r.h - 20.0f) * 0.5f, 20.0f, 20.0f }, ic, inkTok, alpha);
     cx += 30.0f;
   }
-  txt_desenhar_alpha(l, cx, r.y + (r.h - (float)l.h) * 0.5f, alpha);
+  f10_rotulo_desenhar(&l, cx, r.y + r.h * 0.5f, inkTok, f, alpha);
 }
 
 static void f10s_desenhar_botao(const F10UiCtx *ctx, GfxRect r, const char *rot,
@@ -331,24 +342,22 @@ static void f10s_desenhar_superficie(GfxRect r, float raioPx, int vid,
 }
 
 static void f10s_desenhar_switch(float x, float y, int ligado, int vid,
-                                 int focado, int desab, float a) {
+                                 float f, int desab, float a) {
+  static char dono;
+  const float lig = foco_vivo(&dono, 0, ligado);   /* o botao corre junto com a cor */
   float op = desab ? a * 0.40f : a;
   GfxRect r = { x, y, 64.0f, 36.0f };
   GfxRect knob;
   uint32_t trackTok, borderTok, knobTok;
   if (op <= 0.005f) return;
-  if (ligado) {
-    trackTok = focado ? NV_C_FOCUS_ROW_INK : (vid ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON);
-    borderTok = focado ? NV_C_FOCUS_ROW_INK : (desab ? NV_C_GLASS_FG : NV_C_GLASS_FG_45);
-    knobTok = focado ? NV_C_FOCUS_ROW_BG : NV_C_GLASS_FG;
-  } else {
-    trackTok = focado ? NV_C_FOCUS_ROW_DETAIL : (vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP);
-    borderTok = focado ? NV_C_FOCUS_ROW_INK : NV_C_GLASS_DIVIDER;
-    knobTok = focado ? NV_C_FOCUS_ROW_BG : NV_C_GLASS_FG_45;
-  }
+  trackTok = f10_meio(f10_meio(vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, NV_C_FOCUS_ROW_DETAIL, f),
+                      f10_meio(vid ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, NV_C_FOCUS_ROW_INK, f), lig);
+  borderTok = f10_meio(f10_meio(NV_C_GLASS_DIVIDER, NV_C_FOCUS_ROW_INK, f),
+                       f10_meio(desab ? NV_C_GLASS_FG : NV_C_GLASS_FG_45, NV_C_FOCUS_ROW_INK, f), lig);
+  knobTok = f10_meio(f10_meio(NV_C_GLASS_FG_45, NV_C_GLASS_FG, lig), NV_C_FOCUS_ROW_BG, f);
   f10s_cor_tok(r, 0.5f, trackTok, op);
-  f10s_anel_tok(r, 0.5f, ligado ? 2.0f : 1.5f, borderTok, op);
-  knob = (GfxRect){ ligado ? (x + 32.0f) : (x + 4.0f), y + 4.0f, 28.0f, 28.0f };
+  f10s_anel_tok(r, 0.5f, 1.5f + 0.5f * lig, borderTok, op);
+  knob = (GfxRect){ x + 4.0f + 28.0f * lig, y + 4.0f, 28.0f, 28.0f };
   f10s_cor_tok(knob, 0.5f, knobTok, op);
 }
 
@@ -2381,29 +2390,30 @@ static void f10s_desenhar_ajustes(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
   for (i = 0; i < 6; i++, ry += 64.0f) {
     GfxRect lr = { r.x + 32.0f, ry, r.w - 64.0f, 60.0f };
     int desab = !items[i].enabled;
-    int foc = !desab && (i == focusedIdx);
-    uint32_t inkTok = desab ? NV_C_GLASS_FG_66 : (foc ? pal.ink : NV_C_GLASS_FG);
-    uint32_t detTok = desab ? NV_C_GLASS_FG_66 : (foc ? pal.detail : NV_C_GLASS_FG_66);
+    static char dono;
+    const float f = foco_vivo(&dono, i, !desab && i == focusedIdx);
+    uint32_t inkTok = f10_meio(desab ? NV_C_GLASS_FG_66 : NV_C_GLASS_FG, pal.ink, f);
+    uint32_t detTok = f10_meio(NV_C_GLASS_FG_66, pal.detail, f);
+    uint32_t icTok = f10_meio(NV_C_GLASS_FG_88, pal.ink, f);
 
     if (regPtr && !desab) {
       f10s_pont_alvo(ctx, lr, f10s_ptr_focar_ajustes, f10s_ptr_ativar_ajustes, i, 0);
     }
-    if (foc) f10s_desenhar_foco_linha(ctx, lr, NV_R_CARD / lr.h, bodyA);
+    f10s_desenhar_foco_linha(ctx, lr, NV_R_CARD / lr.h, bodyA * f);
     f10s_icone_tok((GfxRect){ lr.x + 16.0f, lr.y + 18.0f, 24.0f, 24.0f },
-                   ICONS[i], desab ? NV_C_GLASS_FG_66 : (foc ? pal.ink : NV_C_GLASS_FG_88), bodyA);
-    f10s_texto_tok(foc ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, labels[i],
-                   lr.x + 54.0f, lr.y + 16.0f, inkTok, bodyA, i == 5 ? 400.0f : 270.0f);
+                   ICONS[i], desab ? NV_C_GLASS_FG_66 : icTok, bodyA);
+    f10s_texto_vivo(labels[i], lr.x + 54.0f, lr.y + 16.0f, inkTok, f, bodyA, i == 5 ? 400.0f : 270.0f);
     if (i < 5) {
       float rx = lr.x + lr.w - 16.0f;
       f10s_icone_tok((GfxRect){ rx - 20.0f, lr.y + 20.0f, 20.0f, 20.0f },
-                     "aj_chevron-right", foc ? pal.ink : NV_C_GLASS_FG_88, bodyA);
+                     "aj_chevron-right", icTok, bodyA);
       if (vals[i][0]) {
-        TxtLinha vl = f10s_medir_tok(TXT_PAPEL_BODY, vals[i], detTok, 240.0f);
-        f10s_linha_tok(vl, rx - 34.0f - (float)vl.w, lr.y + (lr.h - (float)vl.h) * 0.5f, detTok, bodyA);
+        TxtLinha vl = f10s_medir_tok(TXT_PAPEL_BODY, vals[i], 0xffffffffu, 240.0f);
+        f10s_linha_vivo(vl, rx - 34.0f - (float)vl.w, lr.y + (lr.h - (float)vl.h) * 0.5f, detTok, bodyA);
       }
     } else {
       f10s_desenhar_switch(lr.x + lr.w - 16.0f - 64.0f, lr.y + 12.0f,
-                           vid ? 1 : ctx->arteFundoSolido, vid, foc, desab, bodyA);
+                           vid ? 1 : ctx->arteFundoSolido, vid, f, desab, bodyA);
     }
   }
   }
@@ -2580,15 +2590,17 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
       if (regPtr && itemIdxCel >= 0) {
         f10s_pont_alvo(ctx, rowCel, f10s_ptr_focar_convite, f10s_ptr_ativar_convite, itemIdxCel, 0);
       }
-      if (fCel) f10s_desenhar_foco_linha(ctx, rowCel, NV_R_CARD / rowCel.h, bodyA);
+      static char dono;
+      const float f = foco_vivo(&dono, 0, fCel);
+      const uint32_t icTok = f10_meio(NV_C_GLASS_FG_88, pal.ink, f);
+      f10s_desenhar_foco_linha(ctx, rowCel, NV_R_CARD / rowCel.h, bodyA * f);
       f10s_icone_tok((GfxRect){ rowCel.x + 26.0f, rowCel.y + 18.0f, 24.0f, 24.0f },
-                     "aj_smartphone", fCel ? pal.ink : NV_C_GLASS_FG_88, bodyA);
+                     "aj_smartphone", icTok, bodyA);
       snprintf(envTxt, sizeof envTxt, i18n("Enviar para o celular de %s"), celNome);
-      f10s_texto_tok(fCel ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, envTxt,
-                     rowCel.x + 74.0f, rowCel.y + 16.0f,
-                     fCel ? pal.ink : NV_C_GLASS_FG, bodyA, bw - 120.0f);
+      f10s_texto_vivo(envTxt, rowCel.x + 74.0f, rowCel.y + 16.0f,
+                      f10_meio(NV_C_GLASS_FG, pal.ink, f), f, bodyA, bw - 120.0f);
       f10s_icone_tok((GfxRect){ rowCel.x + rowCel.w - 36.0f, rowCel.y + 20.0f, 20.0f, 20.0f },
-                     "aj_chevron-right", fCel ? pal.ink : NV_C_GLASS_FG_88, bodyA);
+                     "aj_chevron-right", icTok, bodyA);
     }
   }
 
@@ -2601,15 +2613,27 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
     return;
   }
 
-  /* A linha do celular reduz a área disponível. Mantenha o amigo em foco visível. */
-  i = 0;
-  if (focusedIdx >= 0 && items[focusedIdx].kind == F10_FK_FRIEND) {
-    int linhas = (int)((r.y + r.h - 12.0f - y + 4.0f) / 68.0f);
-    if (linhas > 0 && items[focusedIdx].action_id >= linhas)
-      i = items[focusedIdx].action_id - linhas + 1;
+  /* A linha do celular reduz a área disponível. O amigo em foco fica visível: a
+   * lista rola por mola, e quem cruza a borda apaga antes de sair dela. */
+  static float rolagem, rolVel;
+  static unsigned rolQuadro;
+  const int linhas = (int)((r.y + r.h - 12.0f - y + 4.0f) / 68.0f);
+  int primeiro = 0;
+  if (focusedIdx >= 0 && items[focusedIdx].kind == F10_FK_FRIEND &&
+      linhas > 0 && items[focusedIdx].action_id >= linhas)
+    primeiro = items[focusedIdx].action_id - linhas + 1;
+  if (red || anim_dt_quadro <= 0.0f || anim_quadro_id - rolQuadro > FOCO_VIVO_VAO) {
+    rolagem = (float)primeiro;
+    rolVel = 0.0f;
+  } else if (rolQuadro != anim_quadro_id) {
+    rolagem = anim_mola2(&rolVel, rolagem, (float)primeiro, fminf(anim_dt_quadro, 0.05f), NV_MOLA2_SCROLL);
   }
-  for (; i < ctx->nAmigos && y + 64.0f <= r.y + r.h - 12.0f; i++, y += 68.0f) {
-    GfxRect lr = { bx, y, bw, 64.0f };
+  rolQuadro = anim_quadro_id;
+  const float corpoA = bodyA, listaY = y;
+  for (i = (int)rolagem; i < ctx->nAmigos && (float)i < rolagem + (float)linhas; i++) {
+    const float pos = (float)i - rolagem;
+    bodyA = corpoA * anim_clamp(1.0f - 2.0f * fmaxf(-pos, pos - (float)(linhas - 1)), 0.0f, 1.0f);
+    GfxRect lr = { bx, listaY + pos * 68.0f, bw, 64.0f };
     int dentro = 0, j, foc = 0, itemIdx = -1;
     const char *stRot, *ic;
     uint32_t stTok;
@@ -2628,23 +2652,27 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
         items[focusedIdx].action_id == i) {
       foc = 1;
     }
-    if (foc) f10s_desenhar_foco_linha(ctx, lr, NV_R_CARD / lr.h, bodyA);
+    static char dono;
+    const float f = foco_vivo(&dono, i, foc);
+    const uint32_t detTok = f10_meio(NV_C_GLASS_FG_66, pal.detail, f);
+    f10s_desenhar_foco_linha(ctx, lr, NV_R_CARD / lr.h, bodyA * f);
     f10s_desenhar_avatar_disco((GfxRect){ lr.x + 16.0f, lr.y + 10.0f, 44.0f, 44.0f },
                                ctx->amigos[i].av, ctx->amigos[i].nome, ctx->amigos[i].id,
                                i + 1, bodyA);
-    f10s_texto_tok(foc ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, ctx->amigos[i].nome,
-                   lr.x + 74.0f, lr.y + 18.0f, foc ? pal.ink : NV_C_GLASS_FG, bodyA, bw - 240.0f);
+    f10s_texto_vivo(ctx->amigos[i].nome, lr.x + 74.0f, lr.y + 18.0f,
+                    f10_meio(NV_C_GLASS_FG, pal.ink, f), f, bodyA, bw - 240.0f);
 
     ic = (dentro || ctx->amigos[i].marcado) ? "aj_circle-check" : "aj_user-plus";
-    stRot = dentro ? i18n("Na sala") : ctx->amigos[i].marcado ? i18n("Convidado") : foc ? i18n("Convidar") : "";
+    stRot = dentro ? i18n("Na sala") : ctx->amigos[i].marcado ? i18n("Convidado") : f > 0.0f ? i18n("Convidar") : "";
     stTok = (dentro || ctx->amigos[i].marcado) ? NV_C_PRESSURE_OK
-          : foc ? pal.ink : NV_C_GLASS_FG_66;
+          : f10_meio(NV_C_GLASS_FG_66, pal.ink, f);
     rx = lr.x + lr.w - 16.0f;
     if (stRot[0]) {
-      TxtLinha sl = f10s_medir_tok(TXT_PAPEL_BODY, stRot, foc ? pal.detail : NV_C_GLASS_FG_66, 140.0f);
-      rx -= (float)sl.w;
-      f10s_linha_tok(sl, rx, lr.y + (lr.h - (float)sl.h) * 0.5f, foc ? pal.detail : NV_C_GLASS_FG_66, bodyA);
-      rx -= 8.0f;
+      /* «Convidar» so existe com o foco: abre o lugar e acende com ele. */
+      const float soFoco = dentro || ctx->amigos[i].marcado ? 1.0f : f;
+      TxtLinha sl = f10s_medir_tok(TXT_PAPEL_BODY, stRot, 0xffffffffu, 140.0f);
+      f10s_linha_vivo(sl, rx - (float)sl.w, lr.y + (lr.h - (float)sl.h) * 0.5f, detTok, bodyA * soFoco * soFoco);
+      rx -= ((float)sl.w + 8.0f) * soFoco;
     }
     f10s_icone_tok((GfxRect){ rx - 22.0f, lr.y + 21.0f, 22.0f, 22.0f }, ic, stTok, bodyA);
   }

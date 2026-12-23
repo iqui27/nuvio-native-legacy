@@ -283,7 +283,7 @@ int main(int argc,char **argv){
     /* uma volta antes: a pose mede o arranjo, nao a primeira rasterizacao. */
     gd_doca_alta=1;for(int f=0;f<60;f++){quadro();SDL_GL_SwapWindow(w);SDL_Delay(12);}
     gd_doca_alta=0;for(int f=0;f<60;f++){quadro();SDL_GL_SwapWindow(w);SDL_Delay(12);}
-    float y0=gd_doca().y;gd_doca_alta=1;gd_doca_p=.03f;gv_gfoco.y+=gd_doca().y-y0;SDL_Delay(70);quadro();salvar(dir,"smjVf");SDL_GL_SwapWindow(w);gd_doca_alta=0;gd_doca_p=0;}
+    gd_doca_alta=1;gd_doca_p=.03f;SDL_Delay(70);quadro();salvar(dir,"smjVf");SDL_GL_SwapWindow(w);gd_doca_alta=0;gd_doca_p=0;}
   if(quer("zlvdD")){base("grade");gv_tempo_passo(1);captura(w,dir,"zlvdD");}
   if(quer("lyYfb")){base("grade");abre("canal-opcoes",1923);abre("vincular-epg",5141);captura(w,dir,"lyYfb");}
   if(quer("M6EJSG")){
@@ -373,8 +373,8 @@ int main(int argc,char **argv){
   if(quer("wA7Od")){base("cartoes");gv_zone=6;gd_cart_lado=0;gv_card=2;captura(w,dir,"wA7Od");
     /* LT-18: a lista e as categorias rolam com mola; o papel fica no lugar. */
     gd_cart_lado=1;gd_cart_lin=gv_lin=gv_off+3;captura(w,dir,"cartoes-lista");
-    int topo=gv_off;gv_event(SDLK_DOWN,0);assert(gv_off==topo+1);
-    for(int f=0;f<5;f++){quadro();if(f==4){salvar(dir,"cartoes-rolando");assert(gd_cart_rol_l>topo&&gd_cart_rol_l<topo+1);}SDL_GL_SwapWindow(w);SDL_Delay(12);}
+    int topo=gv_off;gv_event(SDLK_DOWN,0);assert(gv_off==topo+2);
+    for(int f=0;f<5;f++){quadro();if(f==4){salvar(dir,"cartoes-rolando");assert(gd_cart_rol_l>topo&&gd_cart_rol_l<topo+2);}SDL_GL_SwapWindow(w);SDL_Delay(12);}
     captura(w,dir,"cartoes-rolou");assert(gd_cart_rol_l==(float)gv_off);}
   /* Folhas antigas na Ilha do guia (sem prancha propria). */
   if(quer("ajustes-grade")){base("grade");abre("opcoes",5134);gv_event(SDLK_RETURN,0);captura(w,dir,"ajustes-grade");

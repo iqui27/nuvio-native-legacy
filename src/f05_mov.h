@@ -132,8 +132,10 @@ static inline double f05_ilha_fechar_restante(double t_ms, double dur_ms) {
   return 1.0 - f05_ease_in(t_ms / dur_ms);
 }
 
+/* O conteudo acompanha a forma (40..200 ms): em 120..280 a caixa ja estava
+ * parada e vazia, e a abertura se lia em duas etapas. */
 static inline double f05_ilha_conteudo_alfa(double t_ms) {
-  return f05_sat((t_ms - 120.0) / 160.0);
+  return f05_sat((t_ms - 40.0) / 160.0);
 }
 
 static inline double f05_ilha_t6_fechar_conteudo_alfa(double origem_alfa,

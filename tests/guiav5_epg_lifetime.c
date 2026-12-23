@@ -39,6 +39,7 @@ TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return T
 void txt_estilo_medidas(TxtEstilo e, int *corpo, int *peso) { (void)e; if (corpo) *corpo = 22; if (peso) *peso = 500; }
 void txt_desenhar(TxtLinha l, float x, float y) { (void)l; (void)x; (void)y; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
   (void)r; (void)raio; (void)cr; (void)cg; (void)cb; (void)a;
 }
