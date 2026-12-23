@@ -5371,12 +5371,13 @@ static void home_atualizar_(float dt, Uint32 agora) {
     // MENU DO CARTAZ ABERTO = O CARTAO NAO EXPANDE (dono, 03/10: "se esta com
     // o menu contextual aberto ele nao expande"). O relogio nao anda e a mola
     // fica onde esta: o que ja abriu continua aberto, o que nao abriu espera.
-    // Ao fechar, a contagem do atraso recomeca do zero — sem salto.
+    // Ao fechar, a contagem do atraso recomeca do zero — sem salto. O que foi
+    // pego no meio da abertura so termina de abrir.
     if (ctx_aberto() || (okPressionando && okHold > 0.0f)) {
-      if (expAbre < 0.999f) expDesde = agora;
+      if (expAbre < 0.02f) expDesde = agora;
     } else
     { float atraso = ajustes_expandir_poster_atraso();
-      int pronto = expDesde && (agora - expDesde) >= (Uint32)(atraso * 1000.0f);
+      int pronto = expAbre > 0.98f || (expDesde && (agora - expDesde) >= (Uint32)(atraso * 1000.0f));
       // Fileira DEITADA (e a de continuar assistindo) ja mostra a arte larga:
       // nao ha para o que expandir.
       if (pronto && podeExpandir(foco.fileira) &&
