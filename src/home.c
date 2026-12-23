@@ -1125,6 +1125,10 @@ static float heroVisivelToque(void) {
 #define M6_DIN_TOPO_LIVRE 116.0f
 #define M6_DIN_SUBIDA 410.0f
 
+// Sem "Destaque" nada mora em cima das fileiras: na TV a primeira sobe para o topo
+// em todos os layouts (dono, 23/12) e o foco nasce nela, nao no destaque ausente.
+static int semDestaqueTV(void) { return layout_tv_ativo() && !m6_ativo() && !ajustes_hero_ligado(); }
+
 static float topoFileiras(void) {
   if (m6_dinamica()) return ajustes_hero_ligado() ? M6_DIN_TOPO_HERO : M6_DIN_TOPO_LIVRE;
   if (m6_ativo()) return M6_CAB_Y;
@@ -1135,7 +1139,7 @@ static float topoFileiras(void) {
     case HOME_LAYOUT_PADRAO:
       return ANC(heroOn ? NV_PAD_TOPO_FIL : NV_DIN_TOPO_FIL - 10.0f);
     case HOME_LAYOUT_DINAMICA: return ANC(NV_DIN_TOPO_FIL);
-    default:                   return ANC(NV_SHELF_TOP);
+    default:                   return ANC(semDestaqueTV() ? NV_DIN_TOPO_FIL - 10.0f : NV_SHELF_TOP);
   }
 }
 // Acima disto nada de fileira se desenha (o gfx_recorte): a Moderna deixa as
@@ -1160,7 +1164,7 @@ static float corteFileiras(void) {
     case HOME_LAYOUT_PADRAO:
       return ajustes_hero_ligado() ? ANC(NV_PAD_BANNER_Y + NV_PAD_BANNER_H + 8.0f) : 0.0f;
     case HOME_LAYOUT_DINAMICA: return 0.0f;
-    default:                   return ANC(NV_SHELF_TOP - (heroCompactoTelefone() ? 0.0f : 96.0f));
+    default:                   return semDestaqueTV() ? 0.0f : ANC(NV_SHELF_TOP - (heroCompactoTelefone() ? 0.0f : 96.0f));
   }
 }
 // Quanto as fileiras DESCEM com o foco no destaque (a rolagem vale menos isto).
@@ -1171,7 +1175,7 @@ static float empurraHero(void) {
   // M6: o hero e fixo e a primeira fileira fica no lugar com o foco nele.
   if (m6_ativo()) return 0.0f;
   int heroOn = ajustes_hero_ligado();
-  if (homeRetratoTelefone() && !heroOn) return 0.0f;
+  if ((homeRetratoTelefone() && !heroOn) || semDestaqueTV()) return 0.0f;
   switch (layoutHome()) {
     case HOME_LAYOUT_PADRAO:   return 0.0f;
     case HOME_LAYOUT_DINAMICA: return heroOn ? repousoFileirasDin() - topoFileiras() : 0.0f;
@@ -2565,17 +2569,17 @@ static float homeFileiraX(int r, int c) {
        + (fileiras[r].tipo == FILEIRA_FICHA ? fichaOffset(r, c) : 0);
 }
 
-// ROLAGEM CENTRADA DA DINAMICA (dono, 01/10: "o foco fica na fileira do meio e
-// a lista rola por baixo, como o Apple TV"). `off` e a soma das fileiras acima
-// da `r` — a rolagem que a ancoraria em NV_DIN_TOPO_FIL, como era. Daqui sai a
-// rolagem que poe o CENTRO dela (titulo + cartoes) em NV_DIN_CENTRO_FIL, presa
-// nos extremos: nunca abaixo de zero (a primeira fileira nao desce do topo, nao
-// sobra vao em cima) e nunca alem do ponto em que a ultima fica a
-// NV_DIN_FOLGA_BASE da base (nao sobra vao embaixo; a folga e a do aviso de
-// "cabem mais fileiras"). Lista curta que cabe inteira: fica em zero.
+// ROLAGEM DA DINAMICA. `off` e a soma das fileiras acima da `r`: a rolagem que a
+// ancora em NV_DIN_TOPO_FIL. A tela sempre comeca numa fileira inteira: a
+// anterior a do foco quando as duas cabem (OrpmB, nPzN0: a em foco fica no meio
+// e a lista rola por baixo), senao a propria. Centrar pela altura deixava a de
+// cima cortada, ela apagava inteira e sobrava um vao no alto (dono, 23/12). No
+// fim da lista vale a primeira fileira que ja mostra a ultima com
+// NV_DIN_FOLGA_BASE embaixo (a folga e a do aviso de "cabem mais fileiras").
 #define HOME_AVISO_DY    30.0f    // da base da ultima fileira ao aviso de fim
 #define HOME_AVISO_FOLGA 140.0f   // aviso de duas linhas ate a margem segura
-static float dinRolagemCentrada(int r, float off) {
+#define DIN_FOLGA_FOCO   40.0f    // da base da fileira em foco a borda da tela
+static float dinRolagemTopo(int r, float off) {
   float total = 0.0f, s, sMax;
   int i;
   if (r < 0 || r >= nFileiras) return off;
@@ -2590,13 +2594,21 @@ static float dinRolagemCentrada(int r, float off) {
     return off + NV_DIN_TOPO_FIL - (fileiras[r].tipo == FILEIRA_HEROI ? 98.0f : 78.0f);
   for (i = 0; i < nFileiras; i++)
     total += HOME_CAB_H + alturaTotalFil(i) + (i ? fileiraGap() : 0.0f);
-  s = ANC(NV_DIN_TOPO_FIL) + off + 0.5f * (HOME_CAB_H + alturaTotalFil(r))
-    - ANC(NV_DIN_CENTRO_FIL);
   // Com o aviso de fim na TV, a ultima fileira para acima dele (G93hW).
   const int fora = layout_tv_ativo() ? desc_catalogos_fora() + cortadasPeloLimite : 0;
   sMax = ANC(NV_DIN_TOPO_FIL) + total -
          (NV_TELA_H - ANC(fora > 0 ? HOME_AVISO_FOLGA : NV_DIN_FOLGA_BASE));
-  if (s > sMax) s = sMax;
+  s = off;
+  if (r > 0) {
+    const float acima = HOME_CAB_H + alturaTotalFil(r - 1) + fileiraGap();
+    if (ANC(NV_DIN_TOPO_FIL) + acima + HOME_CAB_H + alturaTotalFil(r) <= NV_TELA_H - DIN_FOLGA_FOCO)
+      s = off - acima;
+  }
+  if (s > sMax) {
+    float topo = 0.0f;
+    for (i = 0; i < r && topo < sMax; i++) topo += HOME_CAB_H + alturaTotalFil(i) + fileiraGap();
+    if (topo < s) s = topo;
+  }
   if (s < 0.0f) s = 0.0f;
   return s;
 }
@@ -3161,6 +3173,13 @@ static int primeiraFileiraNavegavel(void) {
   return -1;
 }
 
+// Onde o Voltar ja nao tem para onde subir: o destaque ou, sem ele, o primeiro cartao.
+static int focoNoTopo(void) {
+  const int p = primeiraFileiraNavegavel();
+  return focoHero || (semDestaqueTV() && p >= 0 && foco.fileira == p &&
+                      foco.coluna <= fileiraColMin(&fileiras[p]));
+}
+
 // Restaura a chave somente quando tem cards. Se ficou vazia, usa a primeira
 // fileira navegavel; sem nenhuma, conserva o destaque.
 static char fm1FocoPend[192];
@@ -3676,7 +3695,7 @@ static void home_evento_(const SDL_Event *e) {
           dicaSincronizarCache();
           return;
         }
-        if (!layout_desktop_ativo() && !focoHero) {
+        if (!layout_desktop_ativo() && !focoNoTopo()) {
           focoHero = 1;
           foco.fileira = 0;
           foco.coluna = 0;
@@ -3702,7 +3721,7 @@ static void home_evento_(const SDL_Event *e) {
     //   1. Fora do destaque, Voltar sobe ate ele.
     //   2. No destaque, o primeiro Voltar arma o aviso por HOME_SAIR_MS (3 s);
     //      o segundo dentro da janela fecha no aparelho (ou via SDLK_AC_BACK).
-    if (!focoHero) {
+    if (!focoNoTopo()) {
       focoHero = 1;
       foco.fileira = 0;
       foco.coluna = 0;
@@ -4158,7 +4177,8 @@ static void sincronizarFileiras(void) {
   // do mesmo tamanho (arranjo). Roda so no fio de desenho.
   static Fileira antigas[MAX_FIL];
   int nAntigas = nFileiras;
-  memcpy(antigas, fileiras, sizeof antigas);
+  // So as que existem: no Android sao 248 vagas de ~3 KB, ~770 KB por remontagem.
+  memcpy(antigas, fileiras, sizeof *antigas * (size_t)nAntigas);
 #ifdef NV_TOUCH_UI
   int livresAntes[MAX_FIL], toqueAntes = toqueFileira;
   memcpy(livresAntes, toqueLivreX, sizeof livresAntes);
@@ -4349,11 +4369,17 @@ static void sincronizarFileiras(void) {
     static unsigned sementePastas;
     static int sementePastasOk;
     if (!sementePastasOk) { sementePastasOk = 1; sementePastas = SDL_GetTicks() | 1u; }
+    const ColFolder *anterior=NULL;
     for(int i=0;i<col_n() && destino<MAX_FIL;i++) {
       const ColFolder *folder=col_folder(i);
       int grupoVisto=0;
       char chaveGrupo[192];
       if(!folder||!folder->group[0])continue;
+      // Pastas do mesmo grupo vem juntas: a anterior ja decidiu por esta, e a
+      // chave (snprintf) com a procura nas fileiras so rodam uma vez por grupo.
+      if(anterior&&!strcmp(anterior->groupId,folder->groupId)&&
+         !strcmp(anterior->group,folder->group))continue;
+      anterior=folder;
       col_chave_pasta(folder,chaveGrupo,sizeof chaveGrupo);
       for(int j=0;j<destino;j++) {
         if(!strcmp(fileiras[j].chave,chaveGrupo)){grupoVisto=1;break;}
@@ -4362,7 +4388,9 @@ static void sincronizarFileiras(void) {
       { Fileira v={0};
         v.n=col_grupo_chave(chaveGrupo,v.folders,MAX_CARDS);
         if(!v.n)continue;
-        col_ordenar_pastas(v.folders,v.n,fil_ordem(chaveGrupo),sementePastas);
+        // Uma pasta nao se ordena: sem pedir a trava das fileiras por nada (a
+        // espera nela aparece duas vezes na pilha do quadro de 58 ms).
+        if(v.n>1)col_ordenar_pastas(v.folders,v.n,fil_ordem(chaveGrupo),sementePastas);
         v.tipo=FILEIRA_CATALOGOS;
         v.forma=col_grupo_forma_chave(chaveGrupo);
         snprintf(v.chave,sizeof v.chave,"%s",chaveGrupo);
@@ -5009,8 +5037,11 @@ void home_oculta(int oculta) { homeOculta = oculta ? 1 : 0; }
 // quadro inicial dela (texto em opacidade 0, arte velha ja despejada), que a
 // copia guardava ate fechar o painel (relato do dono, 13/10: sem fileiras e sem
 // destaque atras do painel).
+// 2 = a copia parada esta na tela (Salvos, Sense, Busca cheia): nem a troca do
+// destaque nem a abertura do cartao em foco andam por baixo, senao ao fechar a
+// Home sai da copia ja noutra pose, num corte. 1 = o menu, com a Home viva atras.
 static int homePainel, homePainelFoi;
-void home_painel_aberto(int aberto) { homePainel = aberto ? 1 : 0; }
+void home_painel_aberto(int aberto) { homePainel = aberto; }
 static int homeSobMenu;
 static float sobMenuFade = 1.0f;
 // A copia do destaque sai sob a barra e com Row style aberto: a fileira da previa
@@ -5097,6 +5128,14 @@ static void home_atualizar_(float dt, Uint32 agora) {
   if (!menu_ocupado(agora)) {
     sincronizarFileiras();
     homeAtualizarReferenciasArte();
+  }
+  if (focoHero && semDestaqueTV()) {
+    const int p = primeiraFileiraNavegavel();
+    if (p >= 0) {
+      focoHero = 0;
+      foco.fileira = p;
+      foco.coluna = foco.colunaLembrada[p] = fileiraColMin(&fileiras[p]);
+    }
   }
   // A FILEIRA DE AMIGOS tem tantas colunas quantos rostos (+ "Adicionar"), e
   // isso muda sem o catalogo mudar (um amigo novo chega do recomenda.c).
@@ -5220,7 +5259,11 @@ static void home_atualizar_(float dt, Uint32 agora) {
   //
   // Enquanto ha foco num card, o carrossel automatico nao roda: duas fontes
   // mexendo na mesma arte dariam trocas em cima da escolha do usuario.
-  if (!heroOculto
+  //
+  // Sob o menu a troca que o cartao em foco ja pediu termina: parada, a Home voltava
+  // de outra tela com o destaque anterior e so entao trocava.
+  const int soMenu = homePainel == 1 && !detail_aberto() && !player_aberto() && !homeOculta;
+  if ((!heroOculto || (soMenu && !focoHero && foco.fileira >= 0))
 #ifdef NV_TOUCH_UI
       && !toqueHero.estado
 #endif
@@ -5285,7 +5328,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
       if (heroDesejado != heroPendente) heroDesejadoEm = agora;
       heroDesejado = heroPendente;
       heroDirDesejado = 0;   // seguir o cartaz nao e carrossel: esvanece
-    } else if (alvo < 0 && agora >= heroTrocaEm && !m6HeroParado &&
+    } else if (alvo < 0 && !heroOculto && agora >= heroTrocaEm && !m6HeroParado &&
                (!focoHero || agora - heroUltTecla >= HOME_HERO_OCIO_MS) &&
                !heroAutoDesligado &&
 #ifdef NV_SHOT_HOOKS
@@ -5331,12 +5374,12 @@ static void home_atualizar_(float dt, Uint32 agora) {
     // Hero no comando e nenhuma virada em curso: aquece os vizinhos (ver
     // heroVizBase). Com card em foco (alvo>=0) o hero segue o card, e durante a
     // virada (heroDesejado>=0) o pedido de quem esta chegando e que manda.
-    if (alvo < 0 && heroDesejado < 0 && !homeOculta && !m6HeroParado) heroAquecerVizinhos(agora);
+    if (alvo < 0 && !heroOculto && heroDesejado < 0 && !homeOculta && !m6HeroParado) heroAquecerVizinhos(agora);
     heroPreItem = -1;
     { const int janela = agora + NV_HERO_PRE_MS >= heroTrocaEm;
       const int seg = heroTrailerSegurando(agora);
       const int tocando = heroTrailerTocando();
-      if (alvo < 0 && heroDesejado < 0 && !heroAutoDesligado && janela && !m6HeroParado &&
+      if (alvo < 0 && !heroOculto && heroDesejado < 0 && !heroAutoDesligado && janela && !m6HeroParado &&
 #ifdef NV_SHOT_HOOKS
           !heroTesteParado &&
 #endif
@@ -5381,7 +5424,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
     // fica onde esta: o que ja abriu continua aberto, o que nao abriu espera.
     // Ao fechar, a contagem do atraso recomeca do zero — sem salto. O que foi
     // pego no meio da abertura so termina de abrir.
-    if (ctx_aberto() || (okPressionando && okHold > 0.0f)) {
+    if (ctx_aberto() || homePainel == 2 || (okPressionando && okHold > 0.0f)) {
       if (expAbre < 0.02f) expDesde = agora;
     } else
     { float atraso = ajustes_expandir_poster_atraso();
@@ -5543,7 +5586,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
     const float soma = alvoY;
     if (r == 0 && retomadaInicialTV()) alvoY -= recuoRetomadaTV();
     if (layoutHome() == HOME_LAYOUT_DINAMICA || m6_dinamica())
-      alvoY = dinRolagemCentrada(r, alvoY);
+      alvoY = dinRolagemTopo(r, alvoY);
     // ROW STYLE ABERTO (prancha mHmxn; dono, 14/12/2026): o painel fica no
     // alto e a fileira em foco desce para logo abaixo dele, onde a previa do
     // estilo e vista inteira. A mola de sempre faz a ida e a volta.
@@ -5682,6 +5725,10 @@ static float dinPasso(Uint32 agora, const char *arte) {
   e = (primeiro || ajustes_animacoes_reduzidas()) ? 1.0f : 1.0f - expf(-dt / tau);
   for (int k = 0; k < 3; k++) dinCor[k] += (dinAlvo[k] - dinCor[k]) * e;
   dinQueda += (dinQuedaAlvo - dinQueda) * e;
+  // Encaixa no alvo a menos de 1/4 de nivel: a exponencial mexia nos bits por 4 s
+  // depois de a cor parar aos olhos, e a tabela do fundo (gfx.c) era refeita todo quadro.
+  for (int k = 0; k < 3; k++) if (fabsf(dinAlvo[k] - dinCor[k]) < 0.25f / 255.0f) dinCor[k] = dinAlvo[k];
+  if (fabsf(dinQuedaAlvo - dinQueda) < 0.001f) dinQueda = dinQuedaAlvo;
   return dt;
 }
 // A arte de onde a cor sai: a do destaque no ar, ou (sem destaque) a do
@@ -6145,7 +6192,7 @@ static float heroBaseTexto;   // base do botao do destaque no ultimo quadro (x44
 // O BRILHO DO FOCO, um quadro atrasado (ver o ponto de brilhoGuardar no laco
 // das fileiras): guardado durante o desenho, pintado antes da primeira fileira.
 #define HOME_BRILHO_MAX 12
-typedef struct { GfxRect capa, capaF; char arte[512]; float larg, asp, a, grupo; int r; float sx; } HomeBrilho;
+typedef struct { GfxRect capa, capaF; char arte[512]; float larg, asp, a, grupo; int r, opaco; float sx; } HomeBrilho;
 static HomeBrilho homeBrilho[HOME_BRILHO_MAX];
 static int homeBrilhoN;
 static float brilhoY;   // topo da pilha das fileiras quando os brilhos foram guardados
@@ -6156,6 +6203,7 @@ static void brilhoGuardar(int r, GfxRect capa, GfxRect capaF, const char *arte, 
   b = &homeBrilho[homeBrilhoN++];
   b->capa = capa; b->capaF = capaF; b->larg = larg; b->asp = asp; b->a = a;
   b->grupo = gfx_opacidade_grupo;
+  b->opaco = 0;
   b->r = r; b->sx = r >= 0 && r < MAX_FIL ? scrollX[r] : 0.0f;
   snprintf(b->arte, sizeof b->arte, "%s", arte);
   homeBrilhoEm = SDL_GetTicks();
@@ -6175,7 +6223,11 @@ static void brilhosPintar(float y0) {
       gfx_opacidade_grupo = b->grupo;
       if (b->r >= 0 && b->r < MAX_FIL && fileiras[b->r].tipo != FILEIRA_PALCO) b->capa.x -= scrollX[b->r] - b->sx;
       b->capa.y += dy * subidaFator(b->r);
-      m6_brilho_estavel(b->capa, b->capaF, t, b->asp, b->a);
+      // O cartao opaco pinta o proprio miolo logo depois: a luz ali e desperdicio
+      // (3 ms de GPU na TCL). A folga cobre o quadro de atraso e o canto redondo.
+      GfxRect furo = { b->capa.x + 40.0f, b->capa.y + 40.0f, b->capa.w - 80.0f, b->capa.h - 80.0f };
+      if (!b->opaco) furo.w = 0.0f;
+      m6_brilho_fora(b->capa, b->capaF, t, b->asp, b->a, furo);
     }
   homeBrilhoN = 0;
   gfx_opacidade_grupo = grupo;
@@ -7476,11 +7528,29 @@ static void desenhaHero(Uint32 agora, float saida) {
       heroCheioT > 0.0f && heroCheioT < 1.0f) enquadres = 2;
   for (int enq = 0; enq < enquadres; enq++) {
   if (enquadres == 2) {
-    r = heroArtworkRect(lay, enq);
+    // As duas camadas andam no mesmo retangulo: com cada uma no seu, o rosto da
+    // arte aparecia em dois lugares. No reduzido nada anda: funde no lugar.
+    if (motionReduzido) r = heroArtworkRect(lay, enq);
+    else {
+      GfxRect ra = heroArtworkRect(lay, 0), rb = heroArtworkRect(lay, 1);
+      float e = anim_suave(heroCheioT);
+      r = (GfxRect){ anim_mistura(ra.x, rb.x, e), anim_mistura(ra.y, rb.y, e),
+                     anim_mistura(ra.w, rb.w, e), anim_mistura(ra.h, rb.h, e) };
+    }
     modoHero = enq ? GFX_HERO_CHEIO : GFX_HERO;
     aArte = enq ? aArteFinal * anim_suave(heroCheioT) : aArteFinal;
   }
-  if (deslizando) {
+  int empurrou = 0, noDedo = 0;
+#ifdef NV_TOUCH_UI
+  noDedo = toqueHero.estado != 0;   // o arrasto pode nao ter arte do outro lado
+#endif
+  if (deslizando && !noDedo && modoHero == GFX_VITRINE && tAnt && tAtu && vitRaio <= 0.0f && aArte >= 0.999f) {
+    float aspA = 0.0f, aspB = 0.0f;
+    if (heroArtePlana(ci, arteA, &aspA) && heroArtePlana(cAnt, arteB, &aspB))
+      empurrou = gfx_vitrine_desliza(r, tAtu, aspA, dAtu, tAnt, aspB, dAnt, vitVeu, vitAncora, vitDissolve, vitVeuIni);
+  }
+  if (empurrou) {
+  } else if (deslizando) {
     m6FundoDescarregar(agora);
     // O que sai do retangulo da arte nao pinta: o shader corta a arte de tela,
     // e o recorte aqui corta o poster e o marcador, que andam o rect inteiro.
@@ -7549,8 +7619,11 @@ static void desenhaHero(Uint32 agora, float saida) {
   if (enq == 0 && tAnt && tAtu && heroSai > 0.004f && heroEntra > 0.0f && aArte > 0.004f) {
     float aspA = 0.0f, aspB = 0.0f;
     if (heroArtePlana(ci, arteA, &aspA) && heroArtePlana(cAnt, arteB, &aspB))
-      camadas = gfx_hero_camadas(r, modoHero, tAtu, aspA, anim_suave(heroEntra) * aArte,
-                                 tAnt, aspB, heroSaiAlfa() * aArte);
+      camadas = modoHero == GFX_VITRINE
+        ? gfx_vitrine_duas(r, tAtu, aspA, anim_suave(heroEntra) * aArte, tAnt, aspB, heroSaiAlfa() * aArte,
+                           vitVeu, vitAncora, vitDissolve, vitRaio, vitVeuIni)
+        : gfx_hero_camadas(r, modoHero, tAtu, aspA, anim_suave(heroEntra) * aArte,
+                           tAnt, aspB, heroSaiAlfa() * aArte);
   }
   if (camadas) {
   } else if (tAnt) {
@@ -11584,9 +11657,16 @@ static void home_desenhar_(Uint32 agora) {
             float hF = h * kF / (esc > 0.01f ? esc : 1.0f);
             GfxRect capa = { px, py, w, h };
             float asp = caminho ? tex_aspecto(caminho) : 0.0f;
-            if (mist < 0.999f)
+            if (mist < 0.999f) {
+              int antes = homeBrilhoN;
               brilhoGuardar(r, capa, (GfxRect){ px, py, wF, hF }, caminho, fixa ? lw : lw * esc,
                             asp > 0.01f ? asp : lw / artH, f * aArte * (1.0f - mist));
+              // PNG, WebP e GIF podem ter furo; o circulo e o palco nao enchem a caixa.
+              if (homeBrilhoN > antes)
+                homeBrilho[antes].opaco = !fixa && mist <= 0.0f && aArte >= 0.999f && gfx_opacidade_grupo >= 0.999f &&
+                                          !fm1Pede && !(fm1Chave[0] && !strcmp(fileiras[r].chave, fm1Chave)) &&   // F-M1: o cartao anda
+                                          !strstr(caminho, ".png") && !strstr(caminho, ".webp") && !strstr(caminho, ".gif");
+            }
             if (mist > 0.0f) {
               asp = tex_aspecto(caminhoD);
               brilhoGuardar(r, capa, (GfxRect){ px, py, wAberto, artH * kF }, caminhoD, wAberto,
@@ -11629,16 +11709,18 @@ static void home_desenhar_(Uint32 agora) {
               foco_pode_pressao_longa() && focus_indice(&foco, r, c)) {
             float bx = px + NV_HOME_TEXT_GUTTER;
             float bw = w - NV_HOME_TEXT_GUTTER * 2.0f;
+            // Os primeiros 150 ms sao um toque: a dica piscava em todo OK.
+            float dicaA = anim_clamp((okHold * (float)NV_HOLD_MS - 150.0f) / 120.0f, 0.0f, 1.0f);
             GfxRect trilho = { bx, py + h - 12.0f, bw, 4.0f };
-            if (ajustes_vidro()) gfx_vidro_chip(trilho, 0.5f, 0.92f, 1.0f);
-            else gfx_cor(trilho, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2E3038), 0.92f);
+            if (ajustes_vidro()) gfx_vidro_chip(trilho, 0.5f, 0.92f, dicaA);
+            else gfx_cor(trilho, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2E3038), 0.92f * dicaA);
             gfx_cor((GfxRect){ bx, trilho.y, bw * okHold, trilho.h },
-                    0.5f, GFX_TOK_RGB(NV_C_HOME21_C_EBEDF5), 1.0f);
+                    0.5f, GFX_TOK_RGB(NV_C_HOME21_C_EBEDF5), dicaA);
             TxtLinha dica = txt_linha(TXT_MINI,
                                       okHold >= 1.0f ? "Solte para abrir opções"
                                                      : "Segure para opções",
                                       225, 228, 235, 255);
-            txt_desenhar_alpha(dica, bx, py + h - 38.0f, 0.92f);
+            txt_desenhar_alpha(dica, bx, py + h - 38.0f, 0.92f * dicaA);
           }
         }
       }

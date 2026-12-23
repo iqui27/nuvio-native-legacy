@@ -400,7 +400,7 @@ static void vitrineTvPonteiro(void) {
 static void vitrineGeometriaHome(void) {
   // 10. VITRINE NO LAYOUT DA HOME (13/10): o destaque e as fileiras seguem a
   // Moderna, o Padrao (fileiras rente ao banner) e a Dinamica (arte inteira;
-  // a primeira fileira apresenta o destaque no pe e, ao descer, o foco centra).
+  // a primeira fileira apresenta o destaque no pe).
   int L;
   for (L = HOME_LAYOUT_MODERNA; L < HOME_LAYOUT_N; L++) {
     char cam[700]; FILE *f;
@@ -415,8 +415,8 @@ static void vitrineGeometriaHome(void) {
 
     // #711: fora da Dinamica a rolagem continua ancorando a fileira em foco no
     // topo aprovado. Na Dinamica a primeira fileira apresenta o destaque no pe;
-    // ao descer, titulo+cartazes ficam centrados como na Home Dinamica, com a
-    // ultima fileira presa pela folga da base.
+    // ao descer, a tela comeca numa fileira inteira, como na Home Dinamica, com a
+    // ultima fileira acima da folga da base.
     { int nAntes = vitN, frAntes = vitFR;
       float scrollAntes = vitScroll, pas = vitPasso(), conteudo = vitConteudoH();
       vitN = 12;
@@ -425,18 +425,20 @@ static void vitrineGeometriaHome(void) {
         assert(vitAlvoRolagem() == 0.0f);
         vitFR = 4;
         float alvo = vitAlvoRolagem();
-        float centro = vitTopo() + 4.0f * pas + conteudo * 0.5f - alvo;
-        assert(fabsf(centro - vitAnc(NV_DIN_CENTRO_FIL)) < 0.51f);
+        // A tela comeca numa fileira inteira: a anterior se as duas cabem.
+        int cabem = vitAnc(NV_DIN_TOPO_FIL) + pas + conteudo <= NV_TELA_H - 40.0f;
+        float topo = vitTopo() + (cabem ? 3.0f : 4.0f) * pas - alvo;
+        assert(fabsf(topo - vitAnc(NV_DIN_TOPO_FIL)) < 0.51f);
         vitScroll = alvo;
         assert(vitHeroTextoVisivel() < 0.01f);
         vitFR = 11;
         alvo = vitAlvoRolagem();
         float base = vitTopo() + 11.0f * pas + conteudo - alvo;
-        assert(fabsf(base - (NV_TELA_H - vitAnc(NV_DIN_FOLGA_BASE))) < 0.51f);
+        assert(base <= NV_TELA_H - vitAnc(NV_DIN_FOLGA_BASE) + 0.51f);
         assert(vitCorteTopo(vitTopo()) == vitCabLinhaY() + NV_CTRL_H * 0.5f + 8.0f);
         assert(vitCorteTopo(vitTopo()) < vitTopo() - 8.0f);
 #ifdef NV_TOUCH_UI
-        assert(fabsf(vitToqueMaxY() - alvo) < 0.51f);
+        assert(vitToqueMaxY() <= alvo + 0.51f);
 #endif
       } else {
         vitFR = 4;
