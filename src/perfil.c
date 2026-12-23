@@ -1752,6 +1752,18 @@ static const char *tituloPorta(int idx) {
 
 // A legenda do Diário e os cabeçalhos sociais abrem espaço para
 // o conteúdo até o início da janela de entrada da página.
+// A curva parte depressa: medido por `p`, na volta o conteudo da pagina sumia num
+// quadro e o hub so comecava abaixo de p = 0,6 — a cena ficava vazia no meio. O
+// conteudo apaga em 110 ms de relogio e o hub ja aparece por tras do cartao.
+static float t01ConteudoA(void) {
+  if (t01.red || t01.dir >= 0) return f07_morph_conteudo(&t01);
+  F07Morph antes = t01;
+  antes.p = t01.p0;
+  return f07_morph_conteudo(&antes) * (1.0f - f07_c01(t01.s / 110.0f));
+}
+static float t01HubA(void) {
+  return t01.red ? f07_morph_hub_alfa(&t01) : 1.0f - f07_c01((t01.p - 0.25f) / 0.65f);
+}
 static float t01ProgressoPorta(void) {
   float t = f07_c01(t01.p / .75f);
   return t * t * (3.f - 2.f * t);
@@ -3091,8 +3103,8 @@ static void t01TituloSocial(GfxRect r, float tam, float a) {
 // quatro portas. Só o Diário mantém o painel no destino.
 static void desenharCenaMorph(Uint32 ms, float a, void (*pagina)(float alfa)) {
   int diario = t01Porta == 0;
-  float p = t01.p, u = f07_morph_conteudo(&t01);
-  float hub = f07_morph_hub_alfa(&t01);
+  float p = t01.p, u = t01ConteudoA();
+  float hub = t01HubA();
   float q = t01.red ? 1.f : p;
   float x0 = PF_PAGE_X + (float)t01Porta * (PF_DOOR_W + PF_DOOR_GAP);
   float origem[4] = { x0, PF_DOOR_Y, PF_DOOR_W, PF_DOOR_H };
@@ -3250,7 +3262,7 @@ void perfil_desenhar(Uint32 agora) {
 
   if (t01Porta >= 2 && t01.dir) {
     // Uma luz só. Do Hub (0x66) à página social (0x55) e de volta.
-    unsigned luz = (unsigned)(0x66 - (0x66 - 0x55) * f07_morph_conteudo(&t01) + .5f);
+    unsigned luz = (unsigned)(0x66 - (0x66 - 0x55) * t01ConteudoA() + .5f);
     f07_fundo_radial(a, NV_C_HERO_PURPLE, luz, .08f, .02f);
   } else if (emTravas) f07_social_fundo(a);
   else desenharFundo(a);
@@ -3278,7 +3290,7 @@ void perfil_desenhar(Uint32 agora) {
 void perfil_teste_t01_avancar(float dt) { f07_morph_passo(&t01, dt); }
 
 float perfil_teste_t01_progresso(float *conteudo) {
-  if (conteudo) *conteudo = f07_morph_conteudo(&t01);
+  if (conteudo) *conteudo = t01ConteudoA();
   return t01.p;
 }
 
