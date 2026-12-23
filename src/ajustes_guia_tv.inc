@@ -413,6 +413,7 @@ static void guiaTvDesenhar(float a) {
   float g0 = gfx_opacidade_grupo;
   if (guiaAberto) { gtMontarLista(); gtMontarInsp(); gtVisualQuerer(); gtPreparar(); }
   gtFundo(1, a);
+  a = pgSobreA(a);
   if (guiaExemplo) gfx_opacidade_grupo = g0 * 0.16f;
   if (gtL.idx == GI_NOVO) snprintf(sub, sizeof sub, "%s", i18n("Novo na 2.0"));
   else snprintf(sub, sizeof sub, i18n("Capítulo %d de %d"), gtL.idx - GI_CAP0 + 1, GUIA_NCAPS);
@@ -432,7 +433,7 @@ static void guiaTvDesenhar(float a) {
 }
 static void guiaTvAtualizar(float dt) {
   int red = ajustes_animacoes_reduzidas();
-  guiaVis = anim_mola(guiaVis, guiaAberto ? 1.0f : 0.0f, dt, 14.0f);
+  guiaVis = pgMola(&guiaVisV, guiaVis, guiaAberto ? 1.0f : 0.0f, dt, PG_W_SOBRE);
   if (!guiaAberto) {
     gtB.aberta = 0;
     if (guiaVis < 0.01f) {
@@ -442,7 +443,7 @@ static void guiaTvAtualizar(float dt) {
         gfx_mini_liberar(&gtPlaca); gfx_mini_liberar(&guiaMiniEx);
         memset(gtVs, 0, sizeof gtVs); gtI.chave = gtIAnt.chave = 0; gtL.feita = 0; gtTx = gtLk = gtVk = gtDim = 1; gtPend = 0; gtFocoViu = 0;
       }
-      guiaVis = 0;
+      guiaVis = guiaVisV = 0;
     }
     return;
   }
@@ -707,6 +708,7 @@ static void tourTvDesenhar(float a) {
   ttMontar();
   ttPreparar();
   gtFundo(2, a);
+  a = pgSobreA(a);
   snprintf(q, sizeof q, i18n("%d de %d funções ligadas"), tourLigadas(), TOUR_N);
   gtTitulo(i18n("O que o Nuvio faz?"), q, a);
   gfx_recorte(0, topo, NV_VTELA_W, base - topo);

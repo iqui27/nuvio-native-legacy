@@ -11,7 +11,7 @@
 
 enum { AFF_N = 8, AFF_SEM_PLACA = 64 };
 typedef struct { GfxRect r; float raio, a; int ft, rola; } AffPlaca;
-static struct { AffPlaca p[AFF_N]; int n, alvo, etapa, ger; unsigned q; } aff;
+static struct { AffPlaca p[AFF_N]; int n, alvo, etapa, ger; float rolY; unsigned q; } aff;
 
 static void affDesenhar(GfxRect o, int p, float a) {
   int i;
@@ -32,7 +32,7 @@ static void affDesenhar(GfxRect o, int p, float a) {
   for (i = 0; i < aff.n; i++) {
     AffPlaca b = aff.p[i];
     if (b.rola != (p & 1)) continue;
-    b.r.x += o.x; b.r.y += o.y;
+    b.r.x += o.x; b.r.y += o.y - (b.rola ? aff.rolY : 0);   // a placa ja vem na medida da cena
     tfFocoDesenhar(b.ft, b.r, b.raio, a * b.a);
   }
 }
@@ -65,7 +65,7 @@ static void affMontada(Folha *f) {
     }
     c->ft += AFF_SEM_PLACA;
   }
-  if (c->rola >= 0) affPor(c, c->rola + 1, 1);
+  if (c->rola >= 0) { aff.rolY = c->c[c->rola].r.y; affPor(c, c->rola + 1, 1); }
   affPor(c, 0, 0);
 }
 #endif

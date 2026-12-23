@@ -1041,7 +1041,7 @@ static void pgChips(float g0, float a) {
   gfx_opacidade_grupo = g0 * a;
   for (i = 0; i < TRI_C_N; i++) {
     int av = i == TRI_C_AV && lig(AJ_AVANCADAS);
-    float w, tx, wt, f = foco_vivo(pgDono + PGD_CHIP, i, triIlha == TRI_CHIPS && !triUtil && i == triChip), tt = pgTinta(f);
+    float w, tx, wt, f = foco_vivo(pgDono + PGD_CHIP, i, triIlha == TRI_CHIPS && !triUtil && i == triChip && !ilha_relogio_focado()), tt = pgTinta(f);
     PgCor base = av ? PG_COR(r8, g8, b8) : PG_COR(PG_FG), esc = { tinta, tinta, tinta };
     char cont[16] = "";
     GfxRect r;
@@ -1222,7 +1222,7 @@ static void pgPontPar(int i, int b) {
 }
 static int pgAntResto; static float pgAntRestoA;
 static void pgListaCorpo(const PgVista *v, float g0, float a, GfxRect ilha, float dy, int viva) {
-  int i, esta = v == &pgV, ed = pgEdOp >= 0 || pgPnFocado() || (uxEditor && uxOp >= 0), folha = ajFolhaVisivel() || registro_legal_aberto();
+  int i, esta = v == &pgV, ed = pgEdOp >= 0 || pgPnFocado() || (uxEditor && uxOp >= 0), folha = ajFolhaVisivel() || registro_legal_aberto() || ilha_relogio_focado();
   float rol = esta ? pgRol : pgAntRol, rA = esta ? pgRestoA : pgAntRestoA;
   int resto = esta ? pgResto : pgAntResto;
   if (a <= 0.01f) return;
@@ -1783,9 +1783,13 @@ static void pgBaseGuardar(void) {
   pgBaseChave = c; pgBasePronta = 1;
 }
 
+// O guia e o tour cobrem a pagina: as ilhas fundem por todo o caminho; o texto de
+// baixo sai no comeco e o de cima entra depois, sem um escrito sobre o outro.
+static float pgSobreA(float a) { return pgSuave((a - 0.2f) / 0.8f); }
+
 // --- A TELA ------------------------------------------------------------------------------------
 static void pgDesenhar(int modal) {
-  float g0 = gfx_opacidade_grupo, nomes = pgNomes(), la = pgListaA, k = pgTroca >= 1 ? 1 : pgEntraT(pgTroca), so = pgLarg() > 0.5f;
+  float gt = gfx_opacidade_grupo, g0 = gt * (1 - pgSuave(fmaxf(guiaVis, tourVis) / 0.6f)), nomes = pgNomes(), la = pgListaA, k = pgTroca >= 1 ? 1 : pgEntraT(pgTroca), so = pgLarg() > 0.5f;
   int red = ajustes_animacoes_reduzidas(), voo = pgP > 0 && pgP < 1;
   GfxRect lista = pgListaAgora(), insp = pgInspAgora(), fim = pgListaIlha();
   pgBaseQuem = 0;
@@ -1812,7 +1816,7 @@ static void pgDesenhar(int modal) {
     pgInspetor(g0, la * (pgP >= 1 ? pgInspA() : so ? 0.0f : 1.0f));
     if (voo) gfx_recorte_voltar(ant);
   }
-  gfx_opacidade_grupo = g0;
+  gfx_opacidade_grupo = gt;
   (void)modal;
 }
 
