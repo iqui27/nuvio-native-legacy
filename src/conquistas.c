@@ -1958,14 +1958,22 @@ static void cor(GfxRect r, float raio, Tinta t, float a) {
   gfx_cor(r, raio / fminf(r.w, r.h), canal(t, 24), canal(t, 16), canal(t, 8), canal(t, 0) * a);
 }
 
+// A linha e branca e a cor entra no desenho: a tinta do foco anda sem rasterizar.
+static void texto_tom(TxtLinha l, float x, float y, Tinta t, float a) {
+  float escala = gfx_escala_txt();
+  l.w /= escala; l.h /= escala;
+  TXT_INI();
+  txt_desenhar_tom(l, x / escala, y / escala, canal(t, 24), canal(t, 16), canal(t, 8), a * canal(t, 0));
+  TXT_FIM();
+}
+
 static void texto(TxtEstilo est, const char *s, float x, float y, float w, Tinta t, float a) {
-  TxtLinha l = t21_texto_linha(est, s, t >> 24, (t >> 16) & 255, (t >> 8) & 255, 255, w);
-  t21_texto_desenhar(l, x, y, a * canal(t, 0));
+  texto_tom(t21_texto_linha(est, s, 255, 255, 255, 255, w), x, y, t, a);
 }
 
 static void centro(TxtEstilo est, const char *s, GfxRect r, Tinta t, float a) {
-  TxtLinha l = t21_texto_linha(est, s, t >> 24, (t >> 16) & 255, (t >> 8) & 255, 255, r.w - 12);
-  t21_texto_desenhar(l, r.x + (r.w - l.w) * .5f, r.y + (r.h - l.h) * .5f, a * canal(t, 0));
+  TxtLinha l = t21_texto_linha(est, s, 255, 255, 255, 255, r.w - 12);
+  texto_tom(l, r.x + (r.w - l.w) * .5f, r.y + (r.h - l.h) * .5f, t, a);
 }
 
 static void corpo(const char *s, float x, float y, float w, float a) {
@@ -1988,14 +1996,26 @@ static void linha_foco(GfxRect r, int id, float a) {
   if (ajustes_vidro()) gfx_anel(r, 24.0f / fminf(r.w, r.h), 1.0f, 1, 1, 1, 0.14f * f * a);
 }
 
+static Tinta tinta_entre(Tinta de, Tinta ate, float f) {
+  Tinta r = 0;
+  for (int k = 0; k < 32; k += 8)
+    r |= (Tinta)(anim_mistura((float)((de >> k) & 255), (float)((ate >> k) & 255), f) + .5f) << k;
+  return r;
+}
+static Tinta tinta_foco(void) {
+  float rr, gg, bb;
+  return ajustes_acento_tinta(&rr, &gg, &bb) < .5f ? NV_C_GLASS_TINTA : NV_C_ACCENT_INK;
+}
+
 static Tinta capsula(GfxRect r, int id, int sel, float a) {
   float f = qf(id), rr, gg, bb;
   int vidro = ajustes_vidro();
   if (id >= B_SW_HOME && id <= B_SW_AMIGOS && f > 0) {
-    cor(r, r.h / 2, vidro ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a);
+    cor(r, r.h / 2, vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1 - f));
+    cor(r, r.h / 2, vidro ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a * f);
     return PRI;
   }
-  if (!sel && (id == B_FIL_FALTA || id == B_FIL_ORDEM) && f <= 0) return SEC;
+  Tinta repouso = id == B_SW_PARAR ? NV_C_STATUS_RED : !sel && (id == B_FIL_FALTA || id == B_FIL_ORDEM) ? SEC : PRI;
   if (sel && id != T_HUB_JOR && id != T_HUB_CONQ)
     cor(r, r.h / 2, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
   else if (id == B_SW_PARAR)
@@ -2006,10 +2026,10 @@ static Tinta capsula(GfxRect r, int id, int sel, float a) {
            !(id >= T_ABA0 && id < T_ABA0 + A_N)) {
     cor(r, r.h / 2, vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);   // sem contorno (regra de foco unica)
   }
-  if (f <= 0) return id == B_SW_PARAR ? NV_C_STATUS_RED : PRI;
-  float tinta = ajustes_acento_tinta(&rr, &gg, &bb);
+  if (f <= 0) return repouso;
+  ajustes_acento_tinta(&rr, &gg, &bb);
   gfx_cor(r, T21_R_PILL, rr, gg, bb, f * a);
-  return f > .5f && tinta < .5f ? NV_C_GLASS_TINTA : NV_C_ACCENT_INK;
+  return tinta_entre(repouso, tinta_foco(), f);
 }
 
 static void foto(GfxRect r, const char *url, float raio, float a) {
@@ -2724,8 +2744,8 @@ static void botao(Item item, const CacaInfo *ci, float a) {
     sel = (id == T_HUB_JOR) == (hubSub == HUB_JORNADAS);
     Tinta t = capsula(r, id, sel, a);
     float w = largura(PAPEL(CAPTION), cont);
-    texto(PAPEL(BODY_L), nome, r.x + 22, r.y + 10, r.w - w - 52, sel || foco == id ? t : SEC, a);
-    texto(PAPEL(CAPTION), cont, r.x + r.w - w - 22, r.y + 14, w + 2, foco == id ? t : SEC, a);
+    texto(PAPEL(BODY_L), nome, r.x + 22, r.y + 10, r.w - w - 52, sel ? t : tinta_entre(SEC, tinta_foco(), qf(id)), a);
+    texto(PAPEL(CAPTION), cont, r.x + r.w - w - 22, r.y + 14, w + 2, tinta_entre(SEC, tinta_foco(), qf(id)), a);
     return;
   }
   if (id >= T_ABA0 && id < T_ABA0 + A_N) {
@@ -2734,8 +2754,8 @@ static void botao(Item item, const CacaInfo *ci, float a) {
     sel = k == aba;
     Tinta t = capsula(r, id, sel, a);
     float w = largura(PAPEL(CAPTION), s);
-    texto(PAPEL(BODY_L), i18n(tabs[k]), r.x + 22, r.y + 14, r.w - 54 - w, sel || foco == id ? t : SEC, a);
-    texto(PAPEL(CAPTION), s, r.x + r.w - 22 - w, r.y + 18, w + 2, foco == id ? t : SEC, a);
+    texto(PAPEL(BODY_L), i18n(tabs[k]), r.x + 22, r.y + 14, r.w - 54 - w, sel ? t : tinta_entre(SEC, tinta_foco(), qf(id)), a);
+    texto(PAPEL(CAPTION), s, r.x + r.w - 22 - w, r.y + 18, w + 2, tinta_entre(SEC, tinta_foco(), qf(id)), a);
     return;
   }
   switch (id) {
