@@ -77,6 +77,7 @@ library-big triangle diamond notebook-pen
 bell-off bell-plus calendar-check
 columns-3 panels-top-left users-round
 rectangle-horizontal bookmark-plus scan-line list-filter
+headphones cable panel-bottom message-square-text expand award target corner-down-right arrow-big-up arrow-big-up-dash filter-x heart-pulse radar router
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e
@@ -86,6 +87,8 @@ rectangle-horizontal bookmark-plus scan-line list-filter
 # o pacote lucide-static@1.48.0 publica icons/smile.svg): o SVG guardado veio
 # de la, sem editar, e nao e baixado de novo.
 LOCAIS="farol smile"
+# A linha "headphones cable ..." e dos AJUSTES em ilhas (Fluxo 08, 22/12): icones
+# dos topicos e das previas. SVG da tag 1.48.0 transcritos a mao.
 # A linha "library-big triangle diamond notebook-pen" e da BIBLIOTECA (fluxo 06):
 # a pilula do cabecalho, Jellyfin e Emby no seletor de fontes e a nota de B4.
 # SVG da tag transcritos a mao, como a trava.
