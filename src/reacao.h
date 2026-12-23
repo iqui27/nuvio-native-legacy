@@ -85,6 +85,7 @@ void reacao_desenhar(Uint32 agora, float baseY);
 // Fecha sem responder (a pendencia, se houve pergunta, fica). Titulo novo.
 void reacao_fechar(void);
 int  reacao_aberta(void);
+int  reacao_detalhe_visivel(void);   // aberta ou ainda saindo da pagina do titulo
 // F11-28 (P5c): Folha 640 px nascendo da Ilha (aberta por Cima de P5b).
 // Pausa a contagem e escurece P5b a 55% enquanto ativa; pos-voto exibe Salvo + Desfazer (4 s).
 #define REACAO_P5C_SALVO_MS 4000u

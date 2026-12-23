@@ -32,7 +32,7 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t ms) { draws++; 
 void f10_sala_desenhar_t39(F10UiCtx *ctx, uint64_t ms) { draws++; }
 static int hostVidro(void *u) { return 0; }
 static void corTok(GfxRect r, float raio, uint32_t token, float alfa) { draws++; }
-static void f10s_desenhar_superficie(GfxRect r, float raio, int vid, uint32_t tok, float alfa) { draws++; }
+static void f10s_desenhar_superficie(GfxRect r, float raio, int vid, uint32_t tok, float alfa, int sombra) { draws++; }
 static void desenharPedido(void) { draws++; }
 #include "juntos_ui_boundary.h"
 

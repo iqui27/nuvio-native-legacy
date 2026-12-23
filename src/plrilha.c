@@ -647,8 +647,11 @@ static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float
 }
 
 static void plrilha_desenharCorpo_(Uint32 agora);
+#define CORPO_ENTRA     0.33f
+#define CORPO_ENTRA_DUR 0.45f
 // O CORPO NASCE DA PILULA (M6): a caixa abre em 320 ms expo-out, volta em 180 ms
-// ease-in, e o miolo aparece nos ultimos 40%. Trocar de folha com a casca de pe
+// ease-in, e o miolo aparece quando a caixa ja tem 90% da forma (CORPO_ENTRA).
+// Esperar 60% do TEMPO deixava o painel pronto e vazio por ~130 ms. Trocar de folha com a casca de pe
 // anima so o que mudou, a partir do tamanho atual. Reduzido: a caixa nao se
 // deforma; a folha inteira entra e sai em fade de 120 ms (`trocando` segura o
 // tamanho velho ate o fade zerar).
@@ -684,8 +687,8 @@ static void formaDoCorpo(float wAntes, float hAntes, float alvoW, float alvoH, i
   if (!fol.abre && u >= 1.0f) fol.on = 0;
 }
 // M11a: a PERGUNTA central (erro de fonte, Retomar) nasce da caixa da Ilha em
-// 320 ms expo-out e volta para ela em 180 ms ease-in; corpo e botoes so nos
-// ultimos 40%. Interrompida, parte da caixa atual. Reduzido: fade no lugar.
+// 320 ms expo-out e volta para ela em 180 ms ease-in; corpo e botoes entram em
+// CORPO_ENTRA. Interrompida, parte da caixa atual. Reduzido: fade no lugar.
 static int perguntaDaIlha(const PlrIlhaPedido *p) {
   return p->modal == 1 && p->destino.w > 0.0f && layout_tv_ativo() && !player_eh_canal() &&
          !(anim_politica_reduzida || ajustes_animacoes_reduzidas());
@@ -712,7 +715,7 @@ static void perguntaMorph(int quer, float dt) {
     per.raio = anim_mistura(per.deRaio, quer ? RAIO_CORPO : per.origem.h * 0.5f, c); }
   if (quer) {
     cenA = fmaxf(cenA, anim_clamp(u / 0.20f, 0.0f, 1.0f));   // sem a capsula no ar, a caixa acende no comeco
-    cenCorpoA = fmaxf(per.deC, anim_clamp((u - 0.60f) / 0.40f, 0.0f, 1.0f));
+    cenCorpoA = fmaxf(per.deC, anim_clamp((u - CORPO_ENTRA) / CORPO_ENTRA_DUR, 0.0f, 1.0f));
   } else {
     cenA = fminf(cenA, 1.0f - anim_clamp((u - 0.60f) / 0.40f, 0.0f, 1.0f));
     cenCorpoA = per.deC * (1.0f - anim_clamp(u / 0.40f, 0.0f, 1.0f));
@@ -994,7 +997,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   { float alvoC = 0.0f;
     if (corpo && fabsf(H - alvoH) < 0.35f * alvoH && fabsf(W - alvoW) < 0.35f * alvoW) alvoC = 1.0f;
     if (red) corpoA = fol.trocando && !corpo ? 1.0f : alvoC;
-    else if (fol.on) corpoA = fol.abre ? fmaxf(corpoA, anim_clamp((fol.t / fol.dur - 0.60f) / 0.40f, 0.0f, 1.0f))
+    else if (fol.on) corpoA = fol.abre ? fmaxf(corpoA, anim_clamp((fol.t / fol.dur - CORPO_ENTRA) / CORPO_ENTRA_DUR, 0.0f, 1.0f))
                                        : fminf(corpoA, 1.0f - anim_clamp(fol.t / fol.dur / 0.40f, 0.0f, 1.0f));
     else corpoA = anim_mola(corpoA, alvoC, dt, alvoC > corpoA ? NV_MOLA_TELA : NV_MOLA_DESFOCO);
     if (!corpo && corpoA < 0.02f) { corpoA = 0.0f; temUlt = 0; } }
@@ -1167,6 +1170,9 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         gfx_cor((GfxRect){ R.x, R.y + CAB_H, R.w, 1.0f }, 0.0f, 1, 1, 1, 0.07f * A * cresce);
       if (temUlt && corpoA > 0.01f && ult.corpo && h > CAB_H + 4.0f) {
         GfxRect c = { R.x, R.y + CAB_H, R.w, h - CAB_H };
+        // Com a caixa em movimento o miolo ja fica na largura e no lugar finais;
+        // senao o texto deslizava e era medido de novo a cada quadro.
+        if (fol.on && ult.w > 0.0f && ult.w <= PAINEL_CENTRO_W0) { if (dir) c.x += R.w - ult.w; c.w = ult.w; }
         ult.corpo(c, A * corpoA, ult.u);
       }
       if (dsP != DS_DESLIGADO && dsA > 0.01f && h > CAB_H + 4.0f)

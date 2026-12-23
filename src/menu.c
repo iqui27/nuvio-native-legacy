@@ -284,6 +284,7 @@ static void tvToqueLimpar(void);
 static void tvAtualizar(float dt);
 static void tvDesenhar(void);
 static void iconeTraco(int d, float cx, float cy, float s, float r, float g, float b, float a);
+static void iconesProntos(Uint32 agora);
 static void topoAtualizar(float dt);
 static void topoDesenhar(void);
 static void topoMover(int dir);
@@ -436,21 +437,23 @@ static void desenhaMaterial(const MenuGeo *g, float a) {
 static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, float aTexto);
 
 // O PAINEL nas duas larguras. `e` vai de 0 (rail: so icones) a 1 (aberto, com
-// rotulos; passa um pouco no repique); `a` e a opacidade do painel todo;
+// rotulos; passa um pouco no repique); `a` e a opacidade do material e `ai` a do
+// conteudo;
 // `focos` diz se as molas de foco valem (a rail parada nao tem foco: a
 // primeira tecla abre o painel); `entrada` e o deslize da Padrao recolhida.
-static void desenhaBarra(float e, float a, int focos, float entrada) {
+static void desenhaBarra(float e, float a, float ai, int focos, float entrada) {
   float ar, ag, ab;
   float ec = limita01(e);
   MenuGeo g = geoEm(e, entrada);
   // O rotulo entra com a largura, nao antes dela: `e` ao quadrado segura a
   // palavra ate o painel ter espaco de verdade, senao ela nasce espremida
   // contra o icone.
-  float aRot = ec * ec * a;
+  float aRot = ec * ec * ai;
   float icx = g.x + anim_mistura(NV_MENU_ICONE_RAIL, NV_MENU_ICONE_ABRE, ec);
   int k = 0;
   ajustes_acento(&ar, &ag, &ab);
   desenhaMaterial(&g, a);
+  a = ai;   // daqui para baixo e o conteudo
 
   // Tudo daqui para baixo fica preso ao painel. Sem o recorte, o rotulo — que
   // e desenhado no x fixo do texto — vaza para o conteudo enquanto o painel
@@ -786,6 +789,8 @@ void menu_atualizar(float dt, Uint32 agora) {
     // seria um defeito, nao um repique).
     if (!aberto && expande < 0.0f) { expande = 0.0f; if (expandeV < 0.0f) expandeV = 0.0f; }
   }
+  // Reduzidas: a mola salta, e a linha acesa sumia antes do painel que apaga.
+  if (!aberto && !railFixa() && (anim_politica_reduzida || ajustes_animacoes_reduzidas())) return;
   for (int i = 0; i < NV_MENU_FOCOS; i++) {
     float a = (aberto && i == linha) ? 1.0f : 0.0f;
     // Quem sai apaga na MESMA mola de quem entra (MOVIMENTO.md, regra 1): com
@@ -1070,8 +1075,8 @@ static void menu_desenharCorpo_(Uint32 agora) {
 #ifdef NV_TOUCH_UI
   if (layout_modo_mobile() && !aberto && !ponteiro_borda_registrada()) return;
 #endif
-  (void)agora;
   if (layout_desktop_ativo()) { desktopDesenhar(); return; }
+  iconesProntos(agora);
   if (tvAtivo()) { tvDesenhar(); return; }
   if (topo()) { topoDesenhar(); return; }
   // Rail fixa sempre presente, como no shell legacy: a pilula estreita, so
@@ -1081,7 +1086,7 @@ static void menu_desenharCorpo_(Uint32 agora) {
   if (!aberto && desliza < 0.002f && expande <= 0.004f) {
     if (fixa) {
       MenuGeo g = geoEm(0.0f, 1.0f);
-      desenhaBarra(0.0f, 1.0f, 0, 1.0f);
+      desenhaBarra(0.0f, 1.0f, 1.0f, 0, 1.0f);
       alvosDasLinhas(&g, g.x, g.w);
     } else {
       // Recolhida, a rail nao existe na tela; uma faixa na borda faz o papel
@@ -1106,14 +1111,25 @@ static void menu_desenharCorpo_(Uint32 agora) {
   // desliza de fora da tela pela esquerda.
   { int entraDeFora = !fixa && padrao() && !anim_politica_reduzida && !ajustes_animacoes_reduzidas();
     float a = fixa || entraDeFora ? 1.0f : entrada;
-    float ent = entraDeFora ? entrada : 1.0f;
+    float ent = entraDeFora ? entrada : 1.0f, ai = a;
     MenuGeo g = geoEm(e, ent);
+    // Nascendo no lugar, o painel cobre a Home em ~90 ms e so entao os rotulos
+    // acendem: na mesma rampa, eles se escreviam sobre a sinopse e os titulos.
+    if (!fixa && !entraDeFora) {
+      if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
+        a = limita01(desliza * 1.5f);          // a mesma ordem dentro dos 120 ms
+        ai = limita01((desliza - 0.4f) / 0.6f);
+      } else {
+        a = anim_suave(limita01(desliza * 2.4f));
+        ai = anim_suave(limita01((desliza - 0.3f) / 0.6f));
+      }
+    }
     if (aberto) {
       ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroFora, 0, 0);
       ponteiro_alvo(g.x, g.y, g.w, g.h, NULL, NULL, 0, 0);
       alvosDasLinhas(&g, g.x, g.w);
     }
-    desenhaBarra(e, a, 1, ent); }
+    desenhaBarra(e, a, ai, 1, ent); }
 }
 
 // ===========================================================================
@@ -1452,6 +1468,15 @@ static void tvChip(float cx, float cy, float foco, float alfa) {
   float a = anim_mistura(TV_CHIP_REPOUSO, TV_CHIP_FOCO, limita01(foco));
   gfx_cor((GfxRect){ cx - TV_CHIP * 0.5f, cy - TV_CHIP * 0.5f, TV_CHIP, TV_CHIP },
           0.5f, c, c, c, a * alfa);
+}
+// Os icones sobem um por quadro: pedidos so na abertura, pingavam na lista ja
+// aberta. Fechado, um por vez fora da tela os mantem prontos.
+static void iconesProntos(Uint32 agora) {
+  static Uint32 em; static int k;
+  if (aberto || agora - em < 120u) return;
+  em = agora; k = (k + 1) % MENU_N;
+  if (tvAtivo()) icone(k, -100.0f, -100.0f, TV_ICONE, 1, 1, 1, 1);
+  else iconeTraco(k, -100.0f, -100.0f, NV_MENU_ICONE, 1, 1, 1, 1);
 }
 
 // Icone de linha, sem bolha atras: branco a 85% em repouso, a tinta escura
