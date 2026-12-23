@@ -64,6 +64,8 @@ const CatItem *cat_item(int i) { return i == detailIdx ? &item : NULL; }
 #ifdef NV_TOUCH_UI
 static int layout_modo_mobile(void) { return mobile; }
 #endif
+static float bibVeu;
+static float biblioteca_veu(void) { return bibVeu; }
 static int relogioQuer, relogioFocado;
 static float modalT, corpoT, relogioFocoA = 1.0f;
 static int anelN;
@@ -297,8 +299,17 @@ int main(void) {
   CHECK(!relogioCabe(), "menu comum esconde o relogio");
   state_ctx_sob_relogio=1;
   CHECK(relogioCabe() && !relogioFocoPedir(1), "menu da Biblioteca mantem o relogio sem foco");
+  CHECK(relogioSemClique(), "sob o veu do menu o clique no relogio e do fundo do menu");
   state_detail_aberto=1;
   CHECK(!relogioCabe(), "pagina do titulo sobre a Biblioteca segue a regra geral");
+  CHECK(!relogioSemClique(), "pagina do titulo sobre a Biblioteca: o relogio segue a propria regra");
+  limpar(); state_layout_tv_ativo=1; tela=TELA_BIBLIOTECA;
+  CHECK(!relogioSemClique(), "Biblioteca sem menu: o relogio aceita o clique");
+  bibVeu=.42f;
+  CHECK(relogioSemClique(), "painel da propria Biblioteca tambem fica com o clique");
+  tela=TELA_HOME;
+  CHECK(!relogioSemClique(), "fora da Biblioteca o veu antigo dela nao vale");
+  bibVeu=0;
   printf("relogio_foco: %d checks passed\n",checks);
   return 0;
 }
