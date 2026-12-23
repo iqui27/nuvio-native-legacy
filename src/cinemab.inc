@@ -2651,7 +2651,7 @@ static void cbListaSaga(float a0) {
       gfx_sem_recorte();
       cbLsCartaz(r, po, i == atual, anim_mistura((float)NV_R_CONTAINER, (float)NV_R_CARD, cbLsVoo), a);
       gfx_recorte(0, 175.0f, NV_TELA_W, 780.0f);
-    } else cbLsCartaz(r, po, i == atual, (float)NV_R_CARD, red ? aT * e : a * (cbLequeRect(i, &ini) ? 1.0f : e));
+    } else cbLsCartaz(r, po, i == atual, (float)NV_R_CARD, a * (cbLequeRect(i, &ini) ? 1.0f : e));
   }
   gfx_sem_recorte();
   if (dy != 0.0f) gfx_sem_transformar();

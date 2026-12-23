@@ -579,14 +579,14 @@ static void desenharCb(Uint32 agora) {
   p = red ? CB_MODAL : misturar(ini, CB_MODAL, k);
   raio = (float)NV_R_CARD + ((float)NV_R_ISLAND - (float)NV_R_CARD) * (red ? 1.0f : k);
   {
-    float pa = red ? k : anim_clamp(k * 3.0f, 0.0f, 1.0f);
+    float pa = anim_clamp(k * (red ? 2.0f : 3.0f), 0.0f, 1.0f);
     gfx_sombra_caixa(p, raio, 0, 24, 64, (NV_C_FLOW00_SHADOW & 0xFFFFFF00u) | (unsigned)(GFX_TOK_A(NV_C_FLOW00_SHADOW) * 255.0f * pa));
     campo = musicaui_campo(1, ui.a.capa, CB_MODAL, (GfxRect){ -156, -206, 1200, 1200 }, 70.0f, 0.55f, NV_C_GLASS_BG, 1);
     if (campo) gfx_arte_cover(p, campo, CB_MODAL.w / CB_MODAL.h, raio, 0, pa);
     else corTok(p, raio / p.h, NV_C_GLASS_BG, pa);
   }
-  c = red ? k : anim_clamp((k - 0.45f) / 0.55f, 0.0f, 1.0f);
-  dx = (1.0f - c) * 48.0f;
+  c = red ? cbMeia(k) : anim_clamp((k - 0.45f) / 0.55f, 0.0f, 1.0f);
+  dx = red ? 0.0f : (1.0f - c) * 48.0f;
   // Capa (ou o QR) — a capa viaja; o QR nasce no lugar dela.
   ui.qrT = cbRampa(ui.qrT, ui.qrMostra ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS * 2.2f);
   capaR = red ? CB_CAPA : misturar(ini, CB_CAPA, k);
