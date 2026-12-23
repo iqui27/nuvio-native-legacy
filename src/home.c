@@ -2466,6 +2466,7 @@ static float alturaTotalFil(int r) {
                          ? NV_POSTER_COPY_H : 0.0f) + extraTipo(fileiras[r].tipo);
 }
 static float alfaFileiraHomeBase(int r, float y, float topo, float corte);
+static float subidaTrecho(int r);
 // ROW STYLE ABERTO: a previa e a fileira inteira, mesmo quando ela sobe acima do
 // lugar de sempre para caber (o esvanecer do topo a apagava); as de cima saem.
 static float alfaFileiraHome(int r, float y, float topo, float corte) {
@@ -2478,6 +2479,9 @@ static float alfaFileiraHomeBase(int r, float y, float topo, float corte) {
   // passava de y 480 e apagava.
   if (m6_ativo()) topo -= m6SubidaAviso;
   float fade = anim_clamp((y - (topo - 80.0f)) / 80.0f, 0.0f, 1.0f);
+  // Ao quadrado: o titulo da fileira que sobe passa por cima dos cartoes desta,
+  // e na reta os dois textos ficavam a meio tom no mesmo lugar.
+  if (subidaTrecho(r) > 0.0f) fade *= fade;
   if (m6_ativo() && !m6_dinamica()) {
     float passoV = HOME_CAB_H + alturaTotalFil(r) + fileiraGap();
     float alcance = fmaxf(passoV * 0.82f, 80.0f);
