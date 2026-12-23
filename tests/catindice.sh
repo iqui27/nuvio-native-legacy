@@ -3,7 +3,7 @@
 # mesma resposta da varredura, em todo tipo de troca do catalogo.
 #
 #   bash tests/catindice.sh              SANITIZE=1 | SANITIZE=thread
-set -eu
+set -euo pipefail   # sem pipefail a queda do teste some no grep
 cd "$(dirname "$0")/.."
 flags=()
 case "${SANITIZE:-0}" in

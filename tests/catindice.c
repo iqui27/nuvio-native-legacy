@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 // Dubles do que catalogo.c pede para ligar sozinho.
 int ajustes_idioma(void) { return 1; }
@@ -108,12 +109,18 @@ static void publicar(CatItem *v, int n) {
   cat_definir_tudo(v, n, f, 2);
 }
 
-// Leitor sem trava durante os acrescimos: todo item visivel esta inteiro.
-static volatile int parar;
+// Leitor sem trava durante os acrescimos: todo item visivel esta inteiro. Ele
+// faz o papel do DESENHO, entao e ele quem vira o quadro: cat_quadro noutro fio
+// liberaria o bloco no meio da varredura, o que o app nunca faz (com a maquina
+// cheia, 69 de 400 execucoes caiam assim).
+static int parar, quadros;
 static void *leitor(void *u) {
   (void)u;
   while (!__atomic_load_n(&parar, __ATOMIC_ACQUIRE)) {
-    int n = cat_n();
+    int n;
+    cat_quadro();
+    __atomic_add_fetch(&quadros, 1, __ATOMIC_RELEASE);
+    n = cat_n();
     for (int i = 0; i < n; i++) {
       const CatItem *c = cat_item(i);
       if (c && i >= 60) assert(!strcmp(c->tipo, "movie") || !strcmp(c->tipo, "series"));
@@ -167,7 +174,10 @@ int main(void) {
     for (int i = 0; i < 300; i++) {
       encher(lote, 3); cat_acrescentar_lote(lote, 3, NULL);
       if (i % 40 == 39) publicar(v, 200);
-      cat_quadro();
+      if (i % 40 == 39) {              // a fila de aposentados tem teto: espera o quadro
+        int q = __atomic_load_n(&quadros, __ATOMIC_ACQUIRE);
+        while (__atomic_load_n(&quadros, __ATOMIC_ACQUIRE) < q + 2) usleep(200);
+      }
     }
     __atomic_store_n(&parar, 1, __ATOMIC_RELEASE); pthread_join(t, NULL); }
   printf("ok  leitor sem trava durante o acrescimo\n");

@@ -4,7 +4,7 @@
 #
 #   bash tests/socialentrada.sh          SANITIZE=1
 #   NUVIO_DUMP=1 SOCIALVIS=<copia antiga>/socialvis.c bash tests/socialentrada.sh
-set -eu
+set -euo pipefail   # sem pipefail a queda do teste some no grep
 cd "$(dirname "$0")/.."
 flags=()
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
