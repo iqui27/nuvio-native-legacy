@@ -567,7 +567,8 @@ static void desenharTV(int modo, float prensa, float gesto, float a) {
   // Titulo e frase da dica trocam juntos (T7b).
   {
     float y = 353, at = a * troca;
-    y += txt_bloco_corta(TXT_PAPEL_HERO, acaoTV(modo, pagina), GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 57, at, 1) + 13;
+    /* A quarta acao nao cabe em 50 numa linha: o titulo diz a tecla, a lista diz onde. */
+    y += txt_bloco_corta(TXT_PAPEL_HERO, pagina == 3 ? "Segure OK" : acaoTV(modo, pagina), GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 57, at, 1) + 13;
     txt_bloco_corta(TXT_PAPEL_BODY_L, frases[pagina], GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 32,
                     at * GFX_TOK_A(NV_C_GLASS_FG_66), 2);
   }
