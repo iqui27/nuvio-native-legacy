@@ -2024,6 +2024,50 @@ static void teDicas(const char **ks, const char **ls, int n, float x0, float by,
   }
 }
 
+// O TEXTO NUM CAMPO DE UMA LINHA. A linha inteira numa textura so passa do
+// limite da GPU (4096 px sao umas 200 letras, uma URL de lista comum) e sai um
+// retangulo preto. Cabendo no campo ela e a de sempre; sem caber, so o trecho a
+// vista vira textura, no lugar exato em que a linha inteira o poria.
+static float teLarguraAte(const char *s, int b) {
+  char ate[TECLADO_LONGO * 3 + SDL_TEXTEDITINGEVENT_TEXT_SIZE + 1];
+  if (b >= (int)sizeof ate) b = (int)sizeof ate - 1;
+  memcpy(ate, s, (size_t)b); ate[b] = 0;
+  return (float)txt_largura_familia(TXT_AJ_INSP, ate, txt_fonte_interface());
+}
+static int teMeioChar(char c) { return ((unsigned char)c & 0xC0) == 0x80; }
+// A ultima fronteira de caractere cujo texto anterior mede no maximo `x`.
+static int teByteEm(const char *s, int len, float x) {
+  int a = 0, b = len;
+  while (a < b) {
+    int m = (a + b + 1) / 2;
+    while (m > a && teMeioChar(s[m])) m--;
+    if (m == a) { m++; while (m < b && teMeioChar(s[m])) m++; }
+    if (teLarguraAte(s, m) <= x) a = m;
+    else { b = m - 1; while (b > a && teMeioChar(s[b])) b--; }
+  }
+  return a;
+}
+// `rol` e quanto da linha ja passou da borda esquerda; `w` a largura da linha;
+// `h` > 0 centra nessa altura, 0 poe o topo em `y`.
+static void teLinhaCampo(const char *s, float w, float x, float rol, float larg, float y, float h, float a) {
+  char trecho[TECLADO_LONGO * 3 + SDL_TEXTEDITINGEVENT_TEXT_SIZE + 1];
+  int len = (int)strlen(s), ini = 0, fim = len;
+  float fimX = x + w;
+  if (w > larg) {
+    ini = teByteEm(s, len, rol);
+    if (ini > 0) do ini--; while (ini > 0 && teMeioChar(s[ini]));   // a sobra do traco de quem saiu
+    fim = teByteEm(s, len, rol + larg);
+    if (fim < len) do fim++; while (fim < len && teMeioChar(s[fim]));   // o cortado pela borda direita
+    if (fim - ini >= (int)sizeof trecho) return;
+    if (ini) x += teLarguraAte(s, ini);
+    memcpy(trecho, s + ini, (size_t)(fim - ini)); trecho[fim - ini] = 0;
+    s = trecho;
+  }
+  TxtLinha t = txt_linha_bruta(TXT_AJ_INSP, s, 243, 242, 239, 255);
+  if (ini && fim == len) x = fimX - t.w;   // com o fim a vista e ele que nao anda
+  txt_desenhar_alpha(t, x - rol, h > 0 ? y + (h - t.h) * 0.5f : y, a);
+}
+
 #ifdef NV_TOUCH_UI
 typedef struct { int id; const char *rotulo; GfxRect r; } TePhoneControle;
 typedef struct {
@@ -2194,26 +2238,28 @@ static int tePhoneEvento(const SDL_Event *e) {
 static void tePhoneRecorte(GfxRect r) { gfx_recorte(r.x, r.y, r.w, r.h); }
 static void tePhoneCampo(GfxRect r, GfxRect corpo, float a, Uint32 agora) {
   char pontos[TECLADO_LONGO * 3 + 1], q[48];
+  int nChars = teContarChars(texto);
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   teNeutro(r, 20, .08f, .13f, .14f, .16f, a);
   if (tePhoneFoco == TE_P_CAMPO) teNeutro(r, 20, .15f, .22f, .23f, .26f, a);
   if (mascarar) {
-    for (int i = 0; i < n; i++) memcpy(pontos + i * 3, "\xE2\x80\xA2", 3);
-    pontos[n * 3] = 0;
+    for (int i = 0; i < nChars; i++) memcpy(pontos + i * 3, "\xE2\x80\xA2", 3);
+    pontos[nChars * 3] = 0;
   }
-  TxtLinha t = txt_linha(TXT_AJ_INSP, mascarar ? pontos : texto, 243, 242, 239, 255);
-  float largura = r.w - 40, desloc = fmaxf(0, t.w - largura + 6);
+  const char *vis = mascarar ? pontos : texto;
+  float w = teLarguraAte(vis, (int)strlen(vis));
+  float largura = r.w - 40, desloc = fmaxf(0, w - largura + 6);
   float y0 = fmaxf(r.y + 12, corpo.y), y1 = fminf(r.y + 62, corpo.y + corpo.h);
   if (y1 > y0) {
     gfx_recorte(r.x + 20, y0, largura, y1 - y0);
-    txt_desenhar_alpha(t, r.x + 20 - desloc, r.y + 14, a);
+    teLinhaCampo(vis, w, r.x + 20, desloc, largura, r.y + 14, 0, a);
     float op = ajustes_animacoes_reduzidas() ? .95f : (agora / 500 % 2 ? .35f : .95f);
-    gfx_cor((GfxRect){ r.x + 20 + t.w - desloc + 3, r.y + 16, 2, 32 }, .5f, ar, ag, ab, op * a);
+    gfx_cor((GfxRect){ r.x + 20 + w - desloc + 3, r.y + 16, 2, 32 }, .5f, ar, ag, ab, op * a);
   }
   tePhoneRecorte(corpo);
   if (teclado_contador_visivel()) {
-    snprintf(q, sizeof q, n == 1 ? i18n("%d caractere") : i18n("%d caracteres"), n);
+    snprintf(q, sizeof q, nChars == 1 ? i18n("%d caractere") : i18n("%d caracteres"), nChars);
     TxtLinha contagem = txt_linha_corta(TXT_ILHA_APOIO, q, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, r.w - 40);
     txt_desenhar_alpha(contagem, r.x + 20, r.y + 68, .5f * a);
   }
@@ -2381,8 +2427,7 @@ static void deDesenhar(Uint32 agora) {
       gfx_cor((GfxRect){ deTextoX + s0, campo.y + 16, s1 - s0, campo.h - 32 }, 0.1f, ar, ag, ab, 0.38f * a);
     }
     if (k) {
-      TxtLinha t = txt_linha_bruta(TXT_AJ_INSP, vis, 243, 242, 239, 255);
-      txt_desenhar_alpha(t, deTextoX, campo.y + (campo.h - t.h) * 0.5f, a);
+      teLinhaCampo(vis, teLarguraAte(vis, k), tx, deRolagem, larg + 4.0f, campo.y, campo.h, a);
     } else {
       TxtLinha t = txt_linha_corta(TXT_AJ_INSP, tituloAtual, 243, 242, 239, 255, larg);
       txt_desenhar_alpha(t, tx, campo.y + (campo.h - t.h) * 0.5f, 0.32f * a);
@@ -3017,15 +3062,15 @@ static void teDesenhar(Uint32 agora) {
       }
       if (n) {
         char pontos[TECLADO_LONGO * 3 + 1];
-        TxtLinha t;
-        float ox;
+        float ox, w;
         if (mascarar) {
           int i2;
           for (i2 = 0; i2 < nChars && i2 < TECLADO_LONGO; i2++) memcpy(pontos + i2 * 3, "\xE2\x80\xA2", 3);
           pontos[i2 * 3] = 0;
         }
         float pw = -1.0f;   // largura do trecho ANTES do cursor, se ele esta no meio do texto
-        t = txt_linha(TXT_AJ_INSP, mascarar ? pontos : texto, 243, 242, 239, 255);
+        const char *vis = mascarar ? pontos : texto;
+        w = teLarguraAte(vis, (int)strlen(vis));
         // Cursor movido para dentro do texto (Esquerda/Direita no teclado do sistema, .tpk).
         { char antes[TECLADO_LONGO * 3 + 1];
           int meio = 0;
@@ -3036,18 +3081,18 @@ static void teDesenhar(Uint32 agora) {
             size_t b = busca_byte_cursor(texto, cursorApp);   // cursor do teclado do app
             memcpy(antes, texto, b); antes[b] = 0; meio = 1;
           }
-          if (meio) pw = (float)txt_linha(TXT_AJ_INSP, antes, 243, 242, 239, 255).w;
+          if (meio) pw = teLarguraAte(antes, (int)strlen(antes));
         }
-        ox = t.w > larg ? t.w - larg : 0.0f;
+        ox = w > larg ? w - larg : 0.0f;
         if (pw >= 0.0f) {   // o cursor fica a vista
           if (pw - ox > larg) ox = pw - larg;
           if (pw < ox) ox = pw;
         }
         gfx_recorte(tx, campo.y, larg, campo.h);
-        txt_desenhar_alpha(t, tx - ox, campo.y + (campo.h - t.h) * 0.5f, a);
+        teLinhaCampo(vis, w, tx, ox, larg, campo.y, campo.h, a);
         gfx_sem_recorte();
         // No vao entre as letras quando o cursor esta no meio do texto.
-        cursorX = tx - ox + (pw >= 0.0f ? pw + 1.0f : (float)t.w + 5.0f);
+        cursorX = tx - ox + (pw >= 0.0f ? pw + 1.0f : w + 5.0f);
       }
       ajustes_ui_cursor(cursorX, campo.y + 38.0f, 36.0f, agora, a);
       y += 76.0f;
