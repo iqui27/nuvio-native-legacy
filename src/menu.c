@@ -15,6 +15,7 @@
 #include "menu.h"
 #include "avatar_inicial.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "avatar_store.h"
 
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
@@ -1910,7 +1911,7 @@ static void tvDesenhar(void) {
 // A27: the track, the avatar chip and the clock island are one 60 px line
 // (NV_CHROME_*), the tab capsules 48 inside a 6 px inset, pad 22, gap 2.
 #define TOPO_X         TK(NV_CHROME_EDGE)
-#define TOPO_CY        TK(NV_CHROME_TOP + NV_CHROME_H * 0.5f)   // linha de centro da ilha
+#define TOPO_CY        TK(layout_tv_ativo() ? REL_YC : NV_CHROME_TOP + NV_CHROME_H * 0.5f)   // linha de centro da ilha
 #define TOPO_PILULA_H  TK(NV_CHROME_H - 2.0f * NV_CHROME_INSET)
 #define TOPO_PAD       TK(22.0f)    // de cada lado do rotulo
 #define TOPO_VAO       TK(2.0f)     // entre duas pilulas

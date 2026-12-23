@@ -162,6 +162,7 @@
 #include "agenda.h"
 #include "gfx.h"
 #include "ilha.h"
+#include "relogiocap.h"
 #include "text.h"
 #include "sinopse.h"
 #include "tex_cache.h"

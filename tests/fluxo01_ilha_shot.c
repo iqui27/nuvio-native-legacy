@@ -119,7 +119,6 @@ static void passo(Uint32 ms) {
   ilha_relogio_visivel(contexto != CONTEXTO && contexto != PAINEL && contexto != CENTRAL);
   ilha_posicionar(contexto == AJUSTES ? 3 : contexto == DETALHE ? 2 : contexto == BIBLIOTECA ? ILHA_POS_BIBLIOTECA :
                   contexto == AGENDA ? ILHA_POS_AGENDA : 1);
-  if (contexto == BIBLIOTECA) biblioteca_ancorar_relogio();
   ilha_coberta(contexto == CONTEXTO || contexto == PAINEL || contexto == CENTRAL);
   ilha_desenhar(agora);
   if (contexto == PAINEL) { spainel_atualizar(ms / 1000.f, agora); spainel_desenhar(agora); }

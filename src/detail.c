@@ -86,6 +86,7 @@ static TituloTempo detalheTempo;
 #include "revela.h"
 #include "textogate.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "corviva.h"
 #include "trocaarte.h"
 #include "telefoneui.h"
@@ -2609,8 +2610,8 @@ int detail_relogio_oculto(void) {
 void detail_relogio_ancorar(void) {
   float k = aberto && carro && estiloVitrine() && layout_tv_ativo() ? cartao * suave(t) : 0.0f;
   if (k <= 0.002f) return;
-  ilha_ancorar(NV_TELA_W - NV_ILHA_MARGEM_D - (CAR_X + CAR_RELOGIO_D - NV_ILHA_MARGEM_D) * k,
-               NV_ILHA_Y + (CAR_Y + CAR_RELOGIO_Y - NV_ILHA_Y) * k, 1);
+  ilha_ancorar(NV_TELA_W - REL_MARGEM_D - (CAR_X + CAR_RELOGIO_D - REL_MARGEM_D) * k,
+               REL_TOPO + (CAR_Y + CAR_RELOGIO_Y - REL_TOPO) * k, 1);
 }
 // #407: detail_pediu_social saiu (CIMA no topo nao abre mais o painel); a
 // accessor fica para o linkage e diz 0, para o caminho de app.c nao crescer

@@ -46,6 +46,7 @@
 #include "edremoto.h"
 #include "companion.h"
 #include "menu.h"
+#include "relogiocap.h"
 #include "idiomacod.h"
 #include "idbase.h"
 #include "f05_mov.h"

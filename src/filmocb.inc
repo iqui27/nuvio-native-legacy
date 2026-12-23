@@ -451,7 +451,7 @@ static void fcBarra(float a) {
   // relogio em repouso, nao a pilula: um aviso da ilha passa por cima sem
   // mexer no cabecalho.
   if (ajustes_relogio_ligado()) {
-    float esq = (NV_LAYOUT_REAL_W - NV_ILHA_MARGEM_D - ilha_relogio_largura()) * NV_TELA_W / NV_LAYOUT_REAL_W;
+    float esq = (NV_LAYOUT_REAL_W - REL_MARGEM_D - ilha_relogio_largura()) * NV_TELA_W / NV_LAYOUT_REAL_W;
     if (esq - 16.0f < 1727.0f) xC = esq - 16.0f - wC;
   }
   xS = xC - 16.0f - wS;

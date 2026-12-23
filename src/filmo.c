@@ -7,6 +7,7 @@
 #include "focoprof.h"
 #include "idioma.h"
 #include "layout.h"
+#include "relogiocap.h"
 #define NV_TXT_TELA
 #include "tela21.h"
 #include "conquistas.h"
