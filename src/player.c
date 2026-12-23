@@ -10564,8 +10564,10 @@ static void desenharAcoesEpisodioCorpo(void){
     float y = anim_mistura(NV_VTELA_H - PLR_ACAO_BASE, transporteBarraY() - 48 - PLR_ACAO_H, anim) + dy;
     float alfa = entrada * sa * (1.0f - capAnim);
     if (alfa <= 0.005f) return;
-    if (!visivel) {
-      float veu = alfa * (1 - anim);
+    // Cruza com o veu dos controles: tira-lo no quadro em que eles sao pedidos
+    // piscava o rodape claro.
+    float veu = alfa * (1 - anim);
+    if (veu > 0.004f) {
       plrVeuBase(NV_VTELA_W, NV_VTELA_H, 300, 0, 0.45f, 0.55f * veu, 0.60f * veu);
     }
     GfxRect p = plrAcaoDesenhar(acao, x, y, alfa);
