@@ -2941,8 +2941,13 @@ static void desenhaFundo(void) {
 #ifdef NV_ANDROID
   // No Android o primeiro FBO da Busca pode ficar atras do desmonte do plano
   // de video no compositor e impedir a tela de aparecer ao abrir por deep
-  // link. O desenho direto e o mesmo fallback visual dos casos acima.
-  semCache = 1;
+  // link. O desenho direto e o mesmo fallback visual dos casos acima. So na
+  // chegada: depois de 1,5 s o plano ja saiu, e gelo mais veu em tela cheia a
+  // cada quadro era o que segurava o teclado na TCL.
+  { static float aberta; static unsigned vista;
+    if (!vista || anim_quadro_id - vista > 12u) aberta = 0.0f;
+    vista = anim_quadro_id; aberta += anim_dt_quadro;
+    if (aberta < 1.5f) semCache = 1; }
 #endif
   if (semCache) {
     gfx_mini_liberar(&fundoBusca);
