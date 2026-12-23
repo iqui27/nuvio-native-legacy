@@ -177,14 +177,14 @@ typedef struct {
   float seatX[F10_UI_SEATS_MAX], seatVx[F10_UI_SEATS_MAX];
   JsMembro seatCopia[F10_UI_SEATS_MAX];
   JsMembro seatSaiu;
-  int seatSaiuVazio, seatVis;
+  int seatSaiuVazio, seatVis, seatPend;
+  float seatFunde;     /* reduzido: a fileira inteira apaga e acende quando alguem entra ou sai */
+  float rotuloJuntos;  /* 0 «Comecar agora», 1 «Comecar juntos»; no meio o rotulo esta apagado */
   float seatSaiuX, seatSaiuA;
   F10StatusLinha statusLinha;
   F10SwapAnim statusSwap;
   int statusFrozenS;
   int discosVoando;    /* contagem: os rostos ja sairam dos lugares */
-  int convModo, convModoAnt;
-  float convTroca, convH, convVh;
 
   /* Contagem C-01..C-04 e Cinema M5/M6 (Trilha A) */
   F10Countdown countdown;
@@ -225,6 +225,7 @@ typedef struct {
   F10ChatLine chat[F10_UI_CHAT_MAX];
   F10ChatLine chatHist[F10_UI_CHAT_MAX];
   int chatHistN;
+  F10ChatLine chatHistSaiu;     /* a linha que a ultima chegada empurrou para fora */
   char pausaPedidaId[JSP_ID];
   char pausaPedidaNome[JSP_NOME];
   char pausaPedidaAv[256];

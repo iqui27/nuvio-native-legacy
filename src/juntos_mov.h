@@ -130,7 +130,7 @@ typedef struct {
   double h;
 } F10Rect;
 
-static inline F10Rect f10_rect_island_rest(void)    { return (F10Rect){ 1699.0,  31.0,  173.0,   64.0 }; }
+static inline F10Rect f10_rect_island_rest(void)    { return (F10Rect){ 1683.0,  31.0,  189.0,   64.0 }; }
 static inline F10Rect f10_rect_lobby(void)          { return (F10Rect){ 1112.0,  31.0,  760.0,  497.0 }; }
 static inline F10Rect f10_rect_ajustes(void)        { return (F10Rect){ 1232.0,  31.0,  640.0,  488.0 }; }
 static inline F10Rect f10_rect_painel(void)         { return (F10Rect){ 1112.0,  31.0,  760.0,  842.0 }; }

@@ -246,6 +246,7 @@ static int has_scale_near(float sc) {
 /* ---- Stubs de subsistemas para src/juntosui_sala.inc --------------------- */
 int gfx_vidro_sem_aro = 0;
 int gfx_vidro_camada;
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
 float gfx_escala_ui(void) { return 1.0f; }
 const char *i18n(const char *s) { return s ? s : ""; }
 int ajustes_vidro(void) { return g_vidro; }
@@ -1841,6 +1842,12 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   TxtLinha l = txt_linha(e, s, r, g, b, a);
   if ((float)l.w > maxW) l.w = (int)maxW;
   return l;
+}
+TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float maxW) {
+  return txt_linha_corta(e, s, r, g, b, a, maxW);
+}
+TxtLinha txt_linha_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a) {
+  return txt_linha_corta(e, s, r, g, b, a, 4096.0f);
 }
 TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return TXT_BODY; }
 float txt_tracking(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float a, float tr) {

@@ -26,6 +26,7 @@ float gfx_hdr_ui = 1.0f;
 float gfx_card_forcar_cover_atual = 0.0f;
 int gfx_vidro_sem_aro = 0;
 int gfx_vidro_camada;
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
 
 static int s_vidro = 1;
 static int s_reduzido = 0;

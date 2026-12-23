@@ -14,6 +14,7 @@ float gfx_hdr_ui = 1.0f;
 float gfx_card_forcar_cover_atual = 0.0f;
 int gfx_vidro_sem_aro = 0;
 int gfx_vidro_camada;
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
 float (*stream_folha_sala_h)(void) = NULL;
 void (*stream_folha_sala_desenhar)(float x, float y, float w, float a) = NULL;
 
@@ -453,7 +454,7 @@ static void test_lobby_15_12_and_seats(void) {
 
   // Ready state switches label to "Começar juntos"
   snprintf(fakeMotor.sala.m[1].st, sizeof fakeMotor.sala.m[1].st, "pronto");
-  stepFrames(5, 16);
+  stepFrames(12, 16);
   assert(hasText("Começar juntos"));
   keyPress(SDLK_RETURN);
   assert(comecarCalls == 1);

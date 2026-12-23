@@ -189,7 +189,8 @@ static void hostDesenharFundoLobby(void *u, GfxRect tela, float a, double pushSc
   if (artAlpha > 0.005) {
     const char *arte = arteSala();
     GLuint t = arte ? tex_obter_hero(arte) : 0;
-    float aa = (float)artAlpha * a;
+    static char dono;   /* a arte que chega do disco acende, em vez de estalar */
+    float pronta = foco_vivo(&dono, 0, t != 0), aa = (float)artAlpha * a * pronta * pronta;
     if (t) {
       float z = (float)(pushScale - 1.0);
       GfxRect zr = {

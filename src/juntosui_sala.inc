@@ -282,7 +282,7 @@ static TxtEstilo f10s_estilo_botao(int grande, int focado) {
 
 static void f10s_desenhar_botao_em(const F10UiCtx *ctx, GfxRect r, const char *rot,
                                    const char *ic, int focado, int desab,
-                                   int transparenteRepouso, int vid, float a, int grande) {
+                                   int transparenteRepouso, int vid, float a, int grande, float rotA) {
   F10FocusPalette pal = f10_ui_focus_palette();
   float alpha = desab ? a * 0.38f : a, f;
   uint32_t inkTok;
@@ -310,13 +310,13 @@ static void f10s_desenhar_botao_em(const F10UiCtx *ctx, GfxRect r, const char *r
     f10s_icone_tok((GfxRect){ cx, r.y + (r.h - 20.0f) * 0.5f, 20.0f, 20.0f }, ic, inkTok, alpha);
     cx += 30.0f;
   }
-  f10_rotulo_desenhar(&l, cx, r.y + r.h * 0.5f, inkTok, f, alpha);
+  f10_rotulo_desenhar(&l, cx, r.y + r.h * 0.5f, inkTok, f, alpha * rotA);
 }
 
 static void f10s_desenhar_botao(const F10UiCtx *ctx, GfxRect r, const char *rot,
                                 const char *ic, int focado, int desab,
                                 int transparenteRepouso, int vid, float a) {
-  f10s_desenhar_botao_em(ctx, r, rot, ic, focado, desab, transparenteRepouso, vid, a, 0);
+  f10s_desenhar_botao_em(ctx, r, rot, ic, focado, desab, transparenteRepouso, vid, a, 0, 1.0f);
 }
 
 static void f10s_desenhar_superficie(GfxRect r, float raioPx, int vid,
@@ -1137,6 +1137,12 @@ static float f10s_lugar_x(int nm, int i, float *largura) {
 }
 
 /* Casa os lugares de antes com a sala de agora pelo id. */
+static int f10s_lugares_mudaram(const F10UiCtx *ctx, const JsMotor *m, int nm) {
+  int i, mudou = ctx->seatVis != (nm < F10_UI_SEATS_MAX ? nm + 1 : F10_UI_SEATS_MAX);
+  for (i = 0; i < nm; i++) mudou |= strcmp(ctx->seatMemberId[i], m->sala.m[i].id) != 0;
+  return mudou;
+}
+
 static void f10s_lugares_casar(F10UiCtx *ctx, const JsMotor *m, int nm, int red) {
   char ids[F10_UI_SEATS_MAX][JSP_ID];
   F10SeatAnim an[F10_UI_SEATS_MAX];
@@ -1144,11 +1150,9 @@ static void f10s_lugares_casar(F10UiCtx *ctx, const JsMotor *m, int nm, int red)
   JsMembro cop[F10_UI_SEATS_MAX];
   double fo[F10_UI_SEATS_MAX];
   float x[F10_UI_SEATS_MAX], vx[F10_UI_SEATS_MAX];
-  int usado[F10_UI_SEATS_MAX] = { 0 }, i, j, mudou;
+  int usado[F10_UI_SEATS_MAX] = { 0 }, i, j;
   const int vis = nm < F10_UI_SEATS_MAX ? nm + 1 : F10_UI_SEATS_MAX, visAnt = ctx->seatVis;
-  mudou = vis != visAnt;
-  for (i = 0; i < nm; i++) mudou |= strcmp(ctx->seatMemberId[i], m->sala.m[i].id) != 0;
-  if (!mudou) return;
+  if (!f10s_lugares_mudaram(ctx, m, nm)) return;
   ctx->seatVis = vis;
   memcpy(ids, ctx->seatMemberId, sizeof ids);
   memcpy(an, ctx->seatAnim, sizeof an);
@@ -1169,17 +1173,15 @@ static void f10s_lugares_casar(F10UiCtx *ctx, const JsMotor *m, int nm, int red)
       ctx->seatFocus[i] = fo[j];
       ctx->seatX[i] = x[j];
       ctx->seatVx[i] = vx[j];
-      /* Reduzido: nao desliza; troca de lugar por fusao. */
-      if (red && fabsf(x[j] - f10s_lugar_x(nm, i, NULL)) > 0.5f) ctx->seatAnim[i].t_ms = (double)F10_FADE * 0.4;
       continue;
     }
-    ctx->seatAnim[i] = (F10SeatAnim){ 0.0, i < vis };
+    ctx->seatAnim[i] = (F10SeatAnim){ red ? (double)F10_FADE : 0.0, i < vis };
     f10_m10_reset(&ctx->seatSpin[i]);
     ctx->seatFocus[i] = 0.0;
     ctx->seatX[i] = f10s_lugar_x(nm, i, NULL);
     ctx->seatVx[i] = 0.0f;
   }
-  for (j = 0; j < visAnt; j++) {
+  for (j = 0; j < visAnt && !red; j++) {
     if (usado[j]) continue;
     ctx->seatSaiu = cop[j];
     ctx->seatSaiuVazio = !ids[j][0];
@@ -1274,6 +1276,9 @@ void f10_sala_abrir(F10UiCtx *ctx, uint64_t agoraMs) {
       if (m && i < nm && f10s_membro_pronto(&m->sala.m[i])) f10_m10_assentar(&ctx->seatSpin[i]);
     }
     ctx->seatVis = nm < F10_UI_SEATS_MAX ? nm + 1 : F10_UI_SEATS_MAX;
+    ctx->seatPend = 0;
+    ctx->seatFunde = 1.0f;
+    ctx->rotuloJuntos = f10s_todos_prontos(ctx, m) ? 1.0f : 0.0f;
     f10_m4_init(&ctx->statusSwap, f10s_status_id(ctx, m));
   }
 }
@@ -1665,9 +1670,15 @@ void f10_sala_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, float
       if (focusedIdx >= 0) f10_focus_capture(&ctx->focoSala, items, total, focusedIdx);
     }
 
-    f10s_lugares_casar(ctx, m, nm, red);
+    /* Reduzido: a fileira velha apaga inteira e a nova acende no lugar, sem deslizar. */
+    ctx->seatPend = red && ctx->seatVis > 0 && f10s_lugares_mudaram(ctx, m, nm);
+    ctx->seatFunde = !red ? 1.0f : (float)f10_unit(ctx->seatFunde + (ctx->seatPend ? -dtMs : dtMs) / (F10_FADE * 0.5));
+    if (ctx->seatFunde <= 0.0f) ctx->seatPend = 0;
+    if (!ctx->seatPend) f10s_lugares_casar(ctx, m, nm, red);
+    { const float alvo = f10s_todos_prontos(ctx, m) ? 1.0f : 0.0f, passo = (float)(dtMs / (red ? 120.0 : 180.0));
+      ctx->rotuloJuntos = alvo > ctx->rotuloJuntos ? fminf(alvo, ctx->rotuloJuntos + passo) : fmaxf(alvo, ctx->rotuloJuntos - passo); }
     if (ctx->seatSaiuA > 0.0f) ctx->seatSaiuA = fmaxf(0.0f, ctx->seatSaiuA - (float)(dtMs / (red ? 120.0 : 160.0)));
-    for (i = 0; i < F10_UI_SEATS_MAX; i++) {
+    for (i = 0; i < F10_UI_SEATS_MAX && !ctx->seatPend; i++) {
       const JsMembro *p = (m && i < nm) ? &m->sala.m[i] : NULL;
       const float alvoX = f10s_lugar_x(nm, i, NULL);
       int present = (i < nm) || (i == nm && nm < F10_UI_SEATS_MAX && !t28b);
@@ -2897,8 +2908,8 @@ static void f10s_corpo_pergunta(F10UiCtx *ctx, const F10sPergunta *q, F10Frame f
     }
     {
       const int temFoco = fr.focus || !ctx->surfPergunta.open;
-      f10s_desenhar_botao_em(ctx, rb0, q->b0, q->ic0, temFoco && ctx->focoPergunta == 0, 0, 0, vid, bodyA, 1);
-      f10s_desenhar_botao_em(ctx, rb1, q->b1, q->ic1, temFoco && ctx->focoPergunta == 1, 0, 0, vid, bodyA, 1);
+      f10s_desenhar_botao_em(ctx, rb0, q->b0, q->ic0, temFoco && ctx->focoPergunta == 0, 0, 0, vid, bodyA, 1, 1.0f);
+      f10s_desenhar_botao_em(ctx, rb1, q->b1, q->ic1, temFoco && ctx->focoPergunta == 1, 0, 0, vid, bodyA, 1, 1.0f);
     }
   }
 }
@@ -2931,15 +2942,21 @@ static void f10s_corpo_sala(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, F
   {
     const int vis = nm < F10_UI_SEATS_MAX ? nm + 1 : F10_UI_SEATS_MAX;
     const float mx = r.x + r.w * 0.5f, sy = r.y + 88.0f;
+    const float filA = bodyA * ctx->seatFunde;
     float seatW;
-    (void)f10s_lugar_x(nm, 0, &seatW);
+    (void)f10s_lugar_x(ctx->seatPend ? ctx->seatVis - 1 : nm, 0, &seatW);
+    for (i = 0; ctx->seatPend && i < ctx->seatVis; i++) {
+      const int vazio = !ctx->seatMemberId[i][0];
+      f10s_desenhar_lugar(ctx, m, i, vazio ? NULL : &ctx->seatCopia[i], vazio,
+                          mx + ctx->seatX[i] - seatW * 0.5f, sy, seatW, 214.0f, filA, 0);
+    }
     if (ctx->seatSaiuA > 0.0f) {
       f10s_desenhar_lugar(ctx, m, -1, &ctx->seatSaiu, ctx->seatSaiuVazio,
                           mx + ctx->seatSaiuX - seatW * 0.5f, sy, seatW, 214.0f, bodyA, 0);
     }
-    for (i = 0; i < vis; i++) {
+    for (i = 0; !ctx->seatPend && i < vis; i++) {
       f10s_desenhar_lugar(ctx, m, i, i < nm ? &m->sala.m[i] : NULL, i >= nm,
-                          mx + ctx->seatX[i] - seatW * 0.5f, sy, seatW, 214.0f, bodyA,
+                          mx + ctx->seatX[i] - seatW * 0.5f, sy, seatW, 214.0f, filA,
                           regPtr && (i < nm || !t28b));
     }
   }
@@ -3009,7 +3026,7 @@ static void f10s_corpo_sala(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, F
       const char *ic = NULL;
       switch (items[nSeats + i].action_id) {
         case F10_ACT_COMECAR:
-          rot = f10s_todos_prontos(ctx, m) ? i18n("Começar juntos") : i18n("Começar agora");
+          rot = ctx->rotuloJuntos > 0.5f ? i18n("Começar juntos") : i18n("Começar agora");
           ic = "aj_play";
           break;
         case F10_ACT_ESCOLHER_FONTE:
@@ -3061,8 +3078,9 @@ static void f10s_corpo_sala(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, F
       }
       /* L-09: durante a reconexao as acoes continuam com a tinta normal; o OK
        * ja as ignora (f10s_executar_sala_ok). */
-      f10s_desenhar_botao(ctx, br, rots[i], ics[i], focusedIdx == idx, 0,
-                          items[idx].destructive, vid, bodyA);
+      f10s_desenhar_botao_em(ctx, br, rots[i], ics[i], focusedIdx == idx, 0,
+                             items[idx].destructive, vid, bodyA, 0,
+                             items[idx].action_id == F10_ACT_COMECAR ? fabsf(1.0f - 2.0f * ctx->rotuloJuntos) : 1.0f);
     }
   }
 }
@@ -3279,7 +3297,7 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
   islandA = (float)f10_unit(fr.g);
   if (islandA <= 0.005f) return;
   /* A tela inteira entra macia; a ilha, que e pequena, vem na frente. */
-  f10s_desenhar_fundo(ctx, m, f10s_reduzido(ctx) ? islandA : (float)f10_smoothstep(fr.g), 1.0f);
+  f10s_desenhar_fundo(ctx, m, (float)f10_smoothstep(fr.g), 1.0f);
   f10s_desenhar_titulos(ctx, m, islandA);
   f10s_desenhar_camadas(ctx, m, agoraMs, 1, fr, 1.0f);
 }
