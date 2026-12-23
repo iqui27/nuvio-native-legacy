@@ -860,6 +860,7 @@ object NvPlayer {
 
     private fun prepararMain(s: Preparo, espera: Long) {
         if (!preparoAtual(s)) return
+        soltarAdiado()
         val act = activity
         if (!s.proximo && liberacoesEmCurso.get() > 0 && SystemClock.elapsedRealtime() - espera < 3000L) {
             principal.postDelayed({ prepararMain(s, espera) }, 25)
@@ -1281,6 +1282,13 @@ object NvPlayer {
         cancelarPreparo(0)
         val pedido = pedidos.incrementAndGet()
         principal.post { if (pedido == pedidos.get()) liberar() }
+    }
+    // O trailer que sai de cena: some na hora, mas o decoder so e solto depois
+    // da animacao de quem o fechou (ver ADIA_SOLTAR_MS).
+    @JvmStatic fun pararDepois() {
+        cancelarPreparo(0)
+        val pedido = pedidos.incrementAndGet()
+        principal.post { if (pedido == pedidos.get()) liberar(adiar = true) }
     }
     @Volatile private var pausaPedida = false
     @Volatile private var miniaturaTocou = false
@@ -1981,7 +1989,8 @@ object NvPlayer {
 
     // Sobe a sessao e solta tudo; qualquer callback pendente do player velho
     // morre na conferencia do numero.
-    private fun liberar() {
+    private fun liberar(adiar: Boolean = false) {
+        soltarAdiado()
         AudioFeedDiagnostics.report(force=true)
         recuperacaoLive?.cancel()
         recuperacaoLive = null
@@ -2021,11 +2030,23 @@ object NvPlayer {
             // Remove listeners before posting stop/release to the application looper.
             try { if (ouv != null) p.removeListener(ouv) } catch (e: Exception) { }
             try { if (ana != null) p.removeAnalyticsListener(ana) } catch (e: Exception) { }
-            // Esconde sem destruir a superficie (destruir acorda o callback do Media3).
-            try { sv?.layoutParams = FrameLayout.LayoutParams(1, 1) } catch (e: Exception) { }
             // A superficie velha fica com o player velho; a proxima abertura cria outra.
             superficie = null
-            liberarEmFundo(p, sv) { recursos?.let { liberarFontePreparo(it) } }
+            val soltar = Runnable {
+                // Esconde sem destruir a superficie (destruir acorda o callback do Media3).
+                try { sv?.layoutParams = FrameLayout.LayoutParams(1, 1) } catch (e: Exception) { }
+                liberarEmFundo(p, sv) { recursos?.let { liberarFontePreparo(it) } }
+            }
+            if (adiar) {
+                // O fim do decoder segura a GPU por um quadro inteiro (190-207 ms
+                // na TCL, 23/12), bem no comeco da animacao de quem fechou o
+                // trailer (o menu abrindo). O som para ja, a tela ja cobre o
+                // video, e o player so e solto depois da animacao. Qualquer
+                // abertura nova solta antes (soltarAdiado).
+                try { p.playWhenReady = false } catch (e: Exception) { Log.w(TAG, "pausa do adiado: $e") }
+                adiado = soltar
+                principal.postDelayed(soltarNoPrazo, ADIA_SOLTAR_MS)
+            } else soltar.run()
         }
         // F07: the session cache goes with its player (released and deleted
         // off the main thread, after the canceled loaders unwind).
@@ -2085,6 +2106,16 @@ object NvPlayer {
         override fun surfaceDestroyed(h: SurfaceHolder) {
             Log.i(TAG, "[player] superficie destruida: Media3 segurou o fio principal por ${SystemClock.elapsedRealtime() - destruirIni} ms")
         }
+    }
+
+    private const val ADIA_SOLTAR_MS = 600L
+    private var adiado: Runnable? = null
+    private val soltarNoPrazo = Runnable { soltarAdiado() }
+    private fun soltarAdiado() {
+        val r = adiado ?: return
+        adiado = null
+        principal.removeCallbacks(soltarNoPrazo)
+        r.run()
     }
 
     // Media3 requires both calls on its application looper. Heavy renderer

@@ -77,6 +77,7 @@
 #define NV_CLASSE "space/nuvio/nativelegacy/NvPlayer"
 
 static jclass    gCls;      // GlobalRef: FindClass de fio do SDL nao acha classe do app
+static jmethodID mPararDepois;
 static jmethodID mAbrir, mParar, mPausar, mBuscar, mVolume, mJanela, mEscolher;
 static jmethodID mAbrirPosicao, mJanelaPronta, mLimitedConnections;
 static jmethodID mMudo;
@@ -119,6 +120,8 @@ JNIEXPORT jboolean JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSyn
 static int resolverMetodosEm(JNIEnv *env, jclass cls) {
   mAbrir    = (*env)->GetStaticMethodID(env, cls, "abrir", "(Ljava/lang/String;Ljava/lang/String;)V");
   mParar    = (*env)->GetStaticMethodID(env, cls, "parar", "()V");
+  mPararDepois = (*env)->GetStaticMethodID(env, cls, "pararDepois", "()V");
+  if (!mPararDepois) (*env)->ExceptionClear(env);
   mPausar   = (*env)->GetStaticMethodID(env, cls, "pausar", "(I)V");
   mBuscar   = (*env)->GetStaticMethodID(env, cls, "buscar", "(I)V");
   mVolume   = (*env)->GetStaticMethodID(env, cls, "volume", "(I)V");
@@ -1917,8 +1920,14 @@ void video_bombear(void) {
     }
   }
 }
+// O proximo video_parar solta o decoder so depois da animacao (o trailer da
+// Home e da pagina do titulo, trailer.c): solto na hora ele segura a GPU por
+// um quadro de ~200 ms na TCL, no comeco do movimento de quem o fechou.
+static int soltarDepois;
+void video_android_soltar_depois(int sim) { soltarDepois = sim; }
 void video_parar(void) {
-  int estavaAtivo = 0;
+  int estavaAtivo = 0, depois = soltarDepois;
+  soltarDepois = 0;
   novaRetomada(-1, 0, &estavaAtivo);
   capmkv_zerar();   // fio de capitulos em voo nao alimenta o proximo titulo
   amostraZerar();
@@ -1932,7 +1941,7 @@ void video_parar(void) {
     JNIEnv *env = ambiente();
     if (preparoAdotar && env && mPararMantendoPreparo)
       kInt(mPararMantendoPreparo, (int)preparoAdotar);
-    else { preparoAdotar = 0; kSemArg(mParar); }
+    else { preparoAdotar = 0; kSemArg(depois && mPararDepois ? mPararDepois : mParar); }
   }
   prontoLoad = primeiroQuadro = tocando = 0; superficieEstavel = 0;
   pausaPedida = pausaVista = 0;

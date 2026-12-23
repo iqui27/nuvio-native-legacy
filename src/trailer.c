@@ -837,9 +837,15 @@ void trailer_rect(GfxRect r) {
 
 void trailer_no_cartao(int sim) { noCartao = sim ? 1 : 0; }
 
+#ifdef NV_ANDROID
+void video_android_soltar_depois(int sim);   // video_android.c
+#endif
 void trailer_fechar(void) {
   noCartao = 0;
   if (!aberto) return;
+#ifdef NV_ANDROID
+  video_android_soltar_depois(1);
+#endif
 #ifdef __EMSCRIPTEN__
   trailer_js_fechar();
 #else
@@ -869,6 +875,9 @@ void trailer_fechar(void) {
 #else
     video_parar();
 #endif
+#endif
+#ifdef NV_ANDROID
+  video_android_soltar_depois(0);   // nada a soltar: nao vale para o proximo video
 #endif
   aberto = 0; cheia = 0; osdAte = 0; buscaAlvo = -1.0;
   trailer_definir_fonte(-1, NULL, -1);
