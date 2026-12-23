@@ -2580,11 +2580,11 @@ int main(int argc, char **argv) {
     // uploads e o texto rasterizado. O [quadro] de 3 s mostra UM pior por
     // janela; para achar o que causa cada tranco da navegacao e preciso ver
     // todos, na ordem, ao lado das teclas.
-    if (rastroQuadros && dtms > 25.0)
+    if (rastroQuadros && (dtms > 25.0 || rastroQuadros > 1))
       printf("[qd] %.3fms ev=%.1f bomb=%.1f(%d tex %.1fMB) upd=%.1f clr=%.1f des=%.1f aux=%.1f swap=%.1f"
-             " [prep=%.1f glclear=%.1f] txt=%.1fms/%d rects=%d fill=%.2f assados=%d gpu~=%.1f %s\n", dtms, fEv, fBomb, fUplN, fUplB / 1048576.0,
-             fUpd, fClr, fDes, fAux, fSwap, fPrep, fGlClr, txtMsQuadro, txtNQuadro, fNRect, fFill, gfx_n_assados, gputempo_ultimo(), home_rastro_foco());
-    if (rastroQuadros && dtms > 25.0) {
+             " [prep=%.1f glclear=%.1f] txt=%.1fms/%d rects=%d fill=%.2f assados=%d glifos=%d gpu~=%.1f %s\n", dtms, fEv, fBomb, fUplN, fUplB / 1048576.0,
+             fUpd, fClr, fDes, fAux, fSwap, fPrep, fGlClr, txtMsQuadro, txtNQuadro, fNRect, fFill, gfx_n_assados, txt_c3_glifo_uploads, gputempo_ultimo(), home_rastro_foco());
+    if (rastroQuadros && (dtms > 25.0 || rastroQuadros > 1)) {
       int k; printf("[qd-fill]");
       for (k = 0; k < GFX_NMODOS; k++) if (gfx_fill_modo[k] > 0.02) printf(" %d=%.2f", k, gfx_fill_modo[k]);
       printf("\n");
@@ -2697,7 +2697,7 @@ int main(int argc, char **argv) {
     t0 = NV_T0();
     gfx_novo_quadro();
     // Amostra: os desenhos grandes de UM quadro a cada 30 (meio segundo).
-    gfx_rastro_grandes = rastroQuadros && (quadros % 30) == 0;
+    gfx_rastro_grandes = rastroQuadros > 1 || (rastroQuadros && (quadros % 30) == 0);
     if (gfx_rastro_grandes) printf("[qd-rect] --- quadro\n");
     tex_novo_quadro();
     gfx_sem_recorte();
@@ -3131,7 +3131,10 @@ int main(int argc, char **argv) {
       // Instrumento de campo (gfx.h, gfx_modos_desligados): a lista em
       // /tmp/nuvio-gfx-off desliga modos de desenho; e o preenchimento do
       // ultimo quadro por modo, para saber quem pesa sem recompilar.
-      { FILE *fq = fopen("/tmp/nuvio-quadros", "r"); rastroQuadros = fq != NULL; if (fq) fclose(fq); }
+      { FILE *fq = fopen("/tmp/nuvio-quadros", "r");
+        // "todos" escrito no arquivo: cada quadro, mesmo o rapido (a bancada tem relogio proprio)
+        rastroQuadros = fq != NULL;
+        if (fq) { if (fgetc(fq) == 't') rastroQuadros = 2; fclose(fq); } }
       { FILE *fo = fopen("/tmp/nuvio-gfx-off", "r");
         unsigned long long m = 0; int n;
         if (fo) { while (fscanf(fo, "%d", &n) == 1) if (n >= 0 && n < 64 && n < GFX_NMODOS) m |= 1ull << n; fclose(fo); }
