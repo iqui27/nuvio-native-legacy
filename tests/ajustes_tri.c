@@ -223,7 +223,7 @@ int main(void) {
   // "Restaurar tudo" goes through the batch review before anything changes.
   memcpy(valor, before, sizeof before); valor[AJ_QUALIDADE] = 3; valor[AJ_GPU_EFEITOS] = 1; assert(gravar());
   triIniciar(); triIlha = TRI_CHIPS; triChip = TRI_C_DIF; key(SDLK_RETURN);
-  assert(triUtil == TRI_U_DIF && uxNDifs >= 2 && uxIndice == 1 && triProfundidade() == 1);
+  assert(triUtil == TRI_U_DIF && uxNDifs >= 2 && uxIndice == 1 && triProfundidade() == 0);
   { int n = uxNDifs; key(SDLK_DOWN); for (int i = 1; i < n; i++) key(SDLK_DOWN); assert(triAcao == 1); }
   { int q = valor[AJ_QUALIDADE]; key(SDLK_RETURN); assert(triUtil == TRI_U_REVISAO && rvN == uxNDifs && valor[AJ_QUALIDADE] == q); }
   key(SDLK_RIGHT); assert(triAcao == 2); key(SDLK_RETURN); assert(triUtil == TRI_U_DIF && valor[AJ_QUALIDADE] == 3);
@@ -236,8 +236,8 @@ int main(void) {
   key(SDLK_ESCAPE); assert(!triUtil && triIlha == TRI_CHIPS && triChip == TRI_C_DIF && uxIndice >= 2);
   // Presets: OK previews, Manter keeps, Aplicar applies; a saved preset round-trips.
   triChip = TRI_C_PRESETS; key(SDLK_RETURN); assert(triUtil == TRI_U_PRESETS && triLinha == 0);
-  // Utility route is 1 level deep even after visiting a deeper section.
-  assert(triProfundidade() == 1);
+  // A folha da TV mora sobre a raiz (pranchas SFXpL e kRhfo): a pilha fica no nivel 0, mesmo depois de uma secao funda.
+  assert(triProfundidade() == 0);
   valor[AJ_DET_BLUR_NAO_VISTOS] = 1; valor[AJ_PAUSA_ELENCO] = 1; valor[AJ_HERO_TRAILER] = 1;
   key(SDLK_DOWN); key(SDLK_DOWN); assert(triLinha == 2);
   key(SDLK_RETURN); assert(triUtil == TRI_U_REVISAO && rvN == 3 && triUtilVolta == TRI_U_PRESETS);
