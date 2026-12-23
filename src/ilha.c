@@ -1617,10 +1617,10 @@ static float sensePrefixoW(void) {
   senseEst = senseui_ilha_estado ? senseui_ilha_estado(senseTxt, sizeof senseTxt) : 0;
   if (!senseEst || senseEst == 4) return sensePreW = 0.0f;
   if (senseEst == 3) return sensePreW = SENSE_DISCO + fio;
-  senseLin = txt_linha_corta(TXT_CB_22B, senseTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, senseEst == 5 ? 270.0f : 310.0f);   /* 22/600 */
+  senseLin = txt_linha_corta(TXT_PA_CAP, senseTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, senseEst == 5 ? 270.0f : 310.0f);   /* 22/600 */
   w = (senseEst == 5 ? SENSE_DISCO : SENSE_MARCA) + SENSE_VAO + (float)senseLin.w;
   if (senseEst == 1) return sensePreW = w + (relogioQuer ? fio + SENSE_TXT_FIO - SENSE_VAO : 0.0f);
-  senseCaps = txt_linha(TXT_CB_18S, senseEst == 5 ? i18n("Desfazer") : "OK", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  senseCaps = txt_linha(TXT_PA_KBD, senseEst == 5 ? i18n("Desfazer") : "OK", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   return sensePreW = w + SENSE_TXT_CAPS + SENSE_CAPS_PAD * 2.0f + (float)senseCaps.w + fio;
 }
 // O1 relogio: o glifo entra em 240 ms a cada troca de estado e o Pronto da
@@ -2013,7 +2013,8 @@ static GfxRect modalAlvo(GfxRect p, int dir) {
     float mw = MODAL21_FOLHA_W, mh = 313.0f;
     // Mesma ancora das outras Ilhas de 640 (1232,31); a pilula da Home fica em
     // 1856 e a forma anda esses 16 px junto com a mola.
-    GfxRect m = { dir ? p.x + p.w + 16.0f - mw : p.x, p.y - 1.0f, mw, mh };
+    // Onde a pilula ja mora mais a direita (Biblioteca), a borda fica em 1872.
+    GfxRect m = { dir ? fminf(p.x + p.w + 16.0f, NV_TELA_W - (float)NV_SP_TV_SAFE) - mw : p.x, p.y - 1.0f, mw, mh };
     if (m.x + m.w > NV_TELA_W - 40.0f) m.x = NV_TELA_W - 40.0f - m.w;
     if (m.x < 40.0f) m.x = 40.0f;
     return m;
