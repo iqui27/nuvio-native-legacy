@@ -262,7 +262,7 @@ static void rolagemAbas(float y, float a) {
   // B-03/B-04 (nGLkT): a ilha "Mais opções" sobe por cima da página — a barra
   // de abas sai de cena enquanto ela está visível (abertura, aberta e saída),
   // como nas pranchas; o mesmo portão do botão More do hero (maisOculto).
-  if (detmais_visivel() >= .003f) return;
+  if (detmais_cobre()) return;
   for (int c=0; c<n; c++) {
     largura[c]=txt_largura(ROL_TXT(LABEL),rolagemRotulo(rolagemSecaoDaAba(c)))+2*NV_SP_BLOCKS;
     total+=largura[c];
@@ -1498,7 +1498,7 @@ static void vitrineCartoes(float a) {
     dx = vitrineDx; }
   // S-03 (eMZh8): com o More visivel os cartoes seguem no quadro, mas a ilha
   // e quem recebe o ponteiro — o mesmo portao da barra de chips das Tabs.
-  int alvos = !rolagemTransitando() && detmais_visivel() < .003f;
+  int alvos = !rolagemTransitando() && !detmais_cobre();
   for (int c = 0; c < n; c++) {
     int sec = rolagemSecaoDaAba(c);
     float x = 96.0f + c * passo - dx;

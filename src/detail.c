@@ -4827,8 +4827,8 @@ static void detail_evento_(const SDL_Event *e) {
     if (dm >= 0) executarMais(dm, 1);
     return;
   }
-  // Keep focus on More until its closing surface reaches the source pill.
-  if (detmais_visivel() >= .003f) return;
+  // Keep focus on More until its closing surface is most of the way back.
+  if (detmais_visivel() >= .5f) return;
   // MODO CINEMA: a primeira tecla so devolve o bloco de texto (o trailer
   // segue); Voltar fecha o trailer e fica na pagina.
   if (trailerCinema.oculta && e->type == SDL_KEYDOWN && !e->key.repeat) {
@@ -6546,7 +6546,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     maisAcoes = nivel == 0 && botao >= 2 && !focoVersao && !focoTrava && !focoAmigos &&
                 focoServidor < 0 && !pediuRelogio && !pediuMenu;
     if (maisAcoes) acoesJuntos = temJuntos();
-    if (!detmais_aberto() && detmais_visivel() < .003f)
+    if (!detmais_cobre())
       acoesVis = det_mola(&acoesVel, acoesVis, maisAcoes ? 1 : 0, dt, 16);
   }
   versaoFoco=anim_mola(versaoFoco,focoVersao ? 1 : 0,dt,NV_MOLA_FOCO);
@@ -7789,7 +7789,7 @@ static void heroSpec(float a, float desloc) {
     for (b = 0; b < n; b++)
       d.foco[heroSpecAcao(acaoEm(b))] = focoBotao(b, nivel == 0 && !relogio && botao == b);
     d.focoEtiqueta = nivel == 0 && !relogio ? heroSpecAcao(acaoEm(botao)) : -1; }
-  d.maisOculto = detmais_visivel() >= .003f;
+  d.maisOculto = detmais_cobre();
   { // STAGE: o bloco do hero senta DENTRO da moldura (x 160 contra 120).
     // CB-23/24 · cartao do carrossel: a coluna segue heroDx (o voo, a tira
     // de titulos e a mola do texto carTxt, ja com os 72 da borda do cartao;
@@ -8286,10 +8286,10 @@ static void heroWeb(float a, float desloc) {
         float grow = 1 + .04f * f;
         maisAncora = (GfxRect){r.x-r.w*(grow-1)*.5f,r.y-r.h*(grow-1)*.5f,r.w*grow,r.h*grow};
       }
-      if (!more || (!detmais_aberto() && detmais_visivel() < .003f))
+      if (!more || !detmais_cobre())
         desenhaBotao(r,NULL,action,f,a * (more ? 1 : p));
       if (heroFocus && botao == button && (more || maisAcoes) &&
-          !detmais_aberto() && detmais_visivel() < .003f)
+          !detmais_cobre())
         desenhaDicaBotao(r,i18n(more ? "Mais opções" : i ? "Assistir Juntos" : "Avaliar"),a*(more ? 1 : p));
       if (a > .3f && (more || (maisAcoes && p > .85f)))
         ponteiro_alvo(r.x,r.y,r.w,r.h,ponteiroDetalhe,NULL,-1,button);
@@ -11412,7 +11412,7 @@ static void estiloBarraAbas(float a) {
   // B-03/B-04 (nGLkT): a ilha "Mais opções" sobe por cima da página — a barra
   // fixa de abas sai de cena enquanto ela está visível (abertura, aberta e
   // saída), como nas pranchas; o mesmo portão do botão More do hero.
-  if (detmais_visivel() >= .003f) return;
+  if (detmais_cobre()) return;
   const int n = N_ABAS_ROLAGEM - !ehSerie();
   float largura[N_ABAS_ROLAGEM], total = 12 + (n - 1) * NV_SP_ICON_LABEL;
   for (int c = 0; c < n; c++) {
