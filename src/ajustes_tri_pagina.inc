@@ -1951,12 +1951,12 @@ static void pgAtualizar(float dt) {
     if (ed) { pgEdOp = uxOp; pgEdPend = uxPendente; }
     if (pgPnOn != (pgPnTipo() != PN_NADA) || pgSujo0 || pgQuadros % 12 == 0) pgPnMontar();
     if (pgPnOn || ajPenParentEditor >= 0) ed = 1;
-    else if (pgPn.tipo && pgEdT <= 0 && pgEdA <= 0) pgPn.tipo = PN_NADA;
+    else if (pgPn.tipo && pgEdT <= 0 && pgEdA <= 0 && pgInA >= 1) pgPn.tipo = PN_NADA;
     pgEdT = red ? (float)ed : pgRampa(pgEdT, (float)ed, dt, ed ? (float)NV_MOTION_SETTINGS_DEPTH_MS : (float)NV_MOTION_SETTINGS_SCENE_MS);
-    { float um = red ? PG_RED_MS / 240.0f : 1;   // reduzido: a mesma ordem em 120 ms
+    { float um = red ? 0.75f : 1;   // reduzido: a mesma ordem, em 60 e 120 ms
       if (ed || pgEdA <= 0.35f) pgInA = pgRampa(pgInA, (float)!ed, dt, um * (ed ? 80.0f : 160.0f));
       if (!ed || pgInA <= 0.35f) pgEdA = pgRampa(pgEdA, (float)ed, dt, um * (ed ? 160.0f : 80.0f)); }
-    if (!ed && pgEdT <= 0 && pgEdA <= 0) pgEdOp = -1;
+    if (!ed && pgEdT <= 0 && pgEdA <= 0 && pgInA >= 1) pgEdOp = -1;
     if (!pgDest || red) { pgLargT = (float)pgLargAlvo(); pgLargV = 0; }
     else if (pgLargT != (float)pgLargAlvo()) pgLargT = pgMola(&pgLargV, pgLargT, (float)pgLargAlvo(), dt, PG_W); }
   { float h = pgI.est21 ? PV_H21 : PV_HN1;
