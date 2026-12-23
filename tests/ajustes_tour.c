@@ -113,7 +113,10 @@ static void tourNavigation(void) {
     key(SDLK_ESCAPE);
     assert(!sair && focoIndice);
     assert(secAtual == uxSecaoDe(AJ_SEEKR_LIGADO) && triIlha == TRI_SECOES && triSecFoco == secAtual);
-    key(SDLK_RIGHT); key(SDLK_RIGHT);
+    // 22/12/2026: OK enters the section (Right goes to the root shortcuts); keys wait
+    // for the rail to collapse (320 ms) before reaching the list.
+    key(SDLK_RETURN); for (int frame = 0; frame < 60; frame++) ajustes_atualizar(dt, SDL_GetTicks());
+    key(SDLK_RIGHT); for (int frame = 0; frame < 60; frame++) ajustes_atualizar(dt, SDL_GetTicks());
     assert(!focoIndice && focoOp == AJ_SEEKR_LIGADO && !sair);
   }
 
