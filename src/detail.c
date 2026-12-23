@@ -2581,7 +2581,8 @@ static GfxRect carBuraco(float *raioPx) {
 // O carrossel desenha o fundo neste quadro (folha + cartoes)? Na pagina cheia
 // assentada volta o desenho de sempre (desenhaArteDetalhe), que e o mesmo
 // pixel com a janela do tamanho da tela.
-static float carFolha(void) { return anim_clamp(suave(t) * 3.0f, 0.0f, 1.0f); }
+// Mais curta que paginaOpac: e a home sob a folha que pesa na C9.
+static float carFolha(void) { return anim_suave(t / 0.45f); }
 static int carDesenhaFundo(void) {
   return carro && (cartao > 0.002f || suave(t) < 0.999f || saindo);
 }
@@ -2623,7 +2624,7 @@ int detail_pediu_social(void) { return 0; }
 // que o produz e a mesma do desenho — dois relogios diferentes descasariam.
 // No carrossel a home NAO desce: o cartaz abre por cima dela, que fica parada
 // por baixo da folha ate ser coberta.
-float detail_progresso(void) { return aberto && !carro ? suave(t) : 0.0f; }
+float detail_progresso(void) { return aberto && !carro ? t : 0.0f; }
 
 // The episode after the last one watched, in watch order. The list is not
 // kept in that order, so both are searched for. Episodes not aired yet are
@@ -2915,17 +2916,22 @@ int detail_assentado(void) {
 // Retangulo do backdrop NESTE quadro e a opacidade com que ele sai. Uma conta
 // so, usada por detail_cobre_tela e por detail_desenhar — se as duas
 // divergirem, a home some um quadro antes de a arte cobrir e a tela pisca.
+// A PAGINA COBRE A TELA DE TRAS EM UM MOVIMENTO SO: a arte, a base dela e os
+// veus sobem juntos em ~7 quadros e o texto entra por cima (fase2). Era
+// `suave(t) * 3`, que ja vale 1 no primeiro quadro: a home sumia de uma vez, a
+// tela ficava escura ate o texto entrar, e na volta os veus saiam antes da
+// arte, que se apagava num quadro no fim. A home desenha por baixo so enquanto
+// isto nao chega a 1.
+static float paginaOpac(void) { return anim_suave(t / 0.65f); }
 static void backdropRect(GfxRect *r, float *opac) {
-  float s = suave(t);
+  float s = paginaOpac();
   GfxRect de;
   home_hero_rect(&de.x, &de.y, &de.w, &de.h);
   r->x = de.x + (0.0f - de.x) * s;
   r->y = de.y + (0.0f - de.y) * s;
   r->w = de.w + (NV_TELA_W - de.w) * s;
   r->h = de.h + (NV_TELA_H - de.h) * s;
-  // Sobe RAPIDO (s*3, nao s): a arte por baixo e a mesma, entao a rampa so
-  // troca a vinheta do hero pela do detalhe.
-  *opac = anim_clamp(s * 3.0f, 0.0f, 1.0f);
+  *opac = s;
 }
 
 int detail_cobre_tela(void) {
@@ -2940,9 +2946,9 @@ int detail_cobre_tela(void) {
   // ou mais).
   //
   // Agora a pergunta e a certa: o retangulo do backdrop ja alcancou as quatro
-  // bordas E ja esta opaco? Com o hero em tela cheia ele nasce praticamente do
-  // tamanho da tela, entao a resposta chega em t ~ 0,13 — a home sai seis vezes
-  // mais cedo. Quando a origem NAO cobre (hero em faixa, ou o detalhe aberto da
+  // bordas E ja esta opaco? Os dois chegam juntos em t = 0,65 (paginaOpac): a
+  // home fica por baixo ~7 quadros, sem o chao chapado entre as duas (ver
+  // detalheFundo). Quando a origem NAO cobre (hero em faixa, ou o detalhe aberto da
   // busca), a conta responde `nao` e a home continua desenhada: e por isso que
   // isto e uma medida de cobertura e nao um limiar novo em `t`.
   if (!aberto) return 0;
@@ -6426,7 +6432,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // contagem do quadro anterior deixaria o layout um quadro atrasado — visivel
   // como um tranco quando o elenco ou os trailers chegam.
   recalcularLayout();
-  t  = anim_mola(t,  saindo ? 0.0f : 1.0f, dt, NV_MOLA_TELA);
+  t  = anim_mola(t,  saindo ? 0.0f : 1.0f, dt, saindo ? NV_MOLA_TELA * 1.6f : NV_MOLA_TELA);
   // Rigidez propria: o web leva 0.8s para apagar o backdrop (cubic-bezier
   // .4,0,.2,1), e a mola de NV_MOLA_TELA assenta em ~330ms.
   // Temporadas e episodios da serie moram na PRIMEIRA tela (Glass UI): com o
@@ -11868,7 +11874,7 @@ static void carFundo(void) {
           CAR_FOLHA_G + (NV_COR_FUNDO_G - CAR_FOLHA_G) * chao,
           CAR_FOLHA_B + (NV_COR_FUNDO_B - CAR_FOLHA_B) * chao, carFolha());
   passo = h.w + CAR_VAO;
-  a = anim_clamp(s * 3.0f, 0.0f, 1.0f);
+  a = carFolha();
   // A folha cinza vira a base da pagina enquanto o cartao cresce. Assim o
   // GFX_JANELA encontra os mesmos pixels sob a arte ao chegar ao detalhe;
   // a pagina assentada continua usando uma unica passada de arte.
@@ -11970,13 +11976,20 @@ static void reacaoPendente(float s) {
 // (veuLeitura) e desenhado por cima, fora desta funcao.
 // Retorna 1 apenas se o snapshot ja trouxe tambem os veus do hero.
 static int detalheFundo(float s) {
-  if (!detail_cobre_tela() && !carDesenhaFundo()) {
+  // No hero [spec] em tela cheia a arte (ou a base que a espera) ja cobre tudo:
+  // o chao seria mais uma tela pintada enquanto a home ainda esta por baixo.
+  float opac = paginaOpac();
+  GfxRect origem;
+  home_hero_rect(&origem.x, &origem.y, &origem.w, &origem.h);
+  int cheia = heroSpecAtivo() && origem.x <= 0.5f && origem.y <= 0.5f &&
+              origem.x + origem.w >= NV_TELA_W - 0.5f && origem.y + origem.h >= NV_TELA_H - 0.5f;
+  if (!cheia && !detail_cobre_tela() && !carDesenhaFundo()) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-    gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, s);   // #0d0d0d, o fundo do web
+    gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, opac);   // #0d0d0d, o fundo do web
     // Imersiva: a MESMA luz que main.c pinta depois do clear, subindo junto
     // com o fundo. Sem ela, no quadro em que o detalhe passa a cobrir a tela
     // (a home deixa de ser desenhada) a luz de baixo aparecia de uma vez.
-    gfx_ambiente(s);
+    gfx_ambiente(opac);
   }
   gfx_sem_recorte();
 
@@ -12141,8 +12154,9 @@ static void detail_desenhar_(Uint32 agora) {
     revela_arte(&revFundo, tex != 0, agora);
   } else {
     int veusFixos = detalheFundo(s);
-    if (heroSpecAtivo() && !carDesenhaFundo()) rolagemVeus(s, veusFixos);
-    else if (heroSpecAtivo() && !fundoCarEspecial() && !carVeusCb()) dethero_veus(s * anim_suave(1.0f - cartao));
+    float veus = carro ? carFolha() : paginaOpac();   // os veus andam presos a arte
+    if (heroSpecAtivo() && !carDesenhaFundo()) rolagemVeus(veus, veusFixos);
+    else if (heroSpecAtivo() && !fundoCarEspecial() && !carVeusCb()) dethero_veus(veus * anim_suave(1.0f - cartao));
   }
   if (heroSpecAtivo() && !estiloPalco() && !estiloVitrine() && !rolagemTransitando() && pg > .85f)
     rolagemLogo(a2 * anim_clamp((pg-.85f)/.15f,0,1));

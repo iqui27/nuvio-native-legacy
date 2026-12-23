@@ -13,6 +13,14 @@
 // texto sao as duas que ja existiam; nada e rasterizado por quadro.
 #define FOCO_PASSOS(passo, f) for (int passo = (f) >= 1.0f, passo##Fim = (f) > 0.0f; passo <= passo##Fim; passo++)
 static inline float focoPassoA(int passo, float f) { return passo ? f : 1.0f - f * f; }
+// Imagem que chega depois da placa acende sobre ela em vez de aparecer inteira
+// num quadro. A chave e a propria imagem: a que ja estava pronta na primeira
+// vez que e desenhada nasce acesa.
+static inline float arteChega(const char *url, int pronta) {
+  unsigned h = 2166136261u;
+  for (; *url; url++) h = (h ^ (unsigned char)*url) * 16777619u;
+  return foco_vivo_k((const void *)(uintptr_t)(h | 1u), 0, pronta, (float)NV_MOTION_VEIL_K);
+}
 // TROCA DE TEXTO NO MESMO LUGAR (MOVIMENTO.md, regra 5): o antigo sai em 80 ms e
 // o novo entra em 160. Com a tecla presa o texto so troca, sem apagar: ele
 // corre junto com o foco e nunca some nem pisca. A opacidade e estado, e nao

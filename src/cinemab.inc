@@ -91,6 +91,7 @@ static char  cbIdTitulo[64];
 // A arte em cena e a que esta saindo (a troca so comeca com a nova pronta).
 static char  cbArte[512], cbArteAnt[512];
 static float cbArteT = 1.0f, cbArteZ = 1.0f, cbArteAntZ = 1.0f;
+static int   cbArteEntra = 1;               // a pagina vem do hero: a arte guardada e de outra visita
 
 static void cbZerarSecoes(void);   // o foco de cada secao, ao trocar de titulo
 // Pe do bloco de texto (Sobre, Ficha): o quadro anterior mede, o seguinte
@@ -466,10 +467,28 @@ static void cbFundo(int s, float a, float dt) {
   float z = cbArteZoom(s);
   int veuAnda = cbVeuPasso(s, dt);
   if (!alvo) alvo = "";
+  // Vindo do hero parte da arte dele (ou ja da secao, se pronta), e nao da
+  // ultima secao visitada, que apareceria no meio da passagem.
+  if (cbArteEntra) {
+    const char *hero = arteDe(idx);
+    int pronta = alvo[0] && tex_obter_hero(alvo) != 0;
+    cbArteEntra = 0;
+    snprintf(cbArte, sizeof cbArte, "%s", pronta || !alvo[0] || !hero ? alvo : hero);
+    cbArteAnt[0] = 0; cbArteT = 1.0f; cbArteZ = pronta ? z : 1.0f;
+  }
   // Com o foco andando a arte de tras espera ele parar.
   if (cbCenaT < CB_CENA_ESPERA_S && cbArte[0]) { alvo = cbArte; z = cbArteZ; }
   // O zoom da secao tambem e troca: a mesma arte cruza de um enquadramento ao outro.
-  if (strcmp(alvo, cbArte) || (alvo[0] && z != cbArteZ)) {
+  // Tecla no meio da passagem: voltar para a que sai so inverte; ir a uma
+  // terceira espera a atual assentar, senao a mistura na tela saltaria.
+  if (cbArteAnt[0] && cbArteT < 1.0f && !strcmp(alvo, cbArteAnt) && z == cbArteAntZ && strcmp(alvo, cbArte)) {
+    snprintf(cbArteAnt, sizeof cbArteAnt, "%s", cbArte);
+    cbArteAntZ = cbArteZ;
+    snprintf(cbArte, sizeof cbArte, "%s", alvo);
+    cbArteZ = z; cbArteT = 1.0f - cbArteT;
+  } else if (cbArteAnt[0] && cbArteT < 0.92f) {
+    // espera
+  } else if (strcmp(alvo, cbArte) || (alvo[0] && z != cbArteZ)) {
     GLuint pronta = alvo[0] ? tex_obter_hero(alvo) : 1;
     if (pronta || (alvo[0] && tex_falhou(alvo))) {
       snprintf(cbArteAnt, sizeof cbArteAnt, "%s", cbArte);
@@ -1041,13 +1060,16 @@ static void cbEpCartao(const CatEp *e, float d, float dx, float a) {
     if (tb) tex = tb;
     else tex = 0;
   }
-  if (tex) gfx_arte_cover_pb(r, tex, tex_aspecto(url), raio, 0, pb, al);
-  else {
+  // A chave e a miniatura, e nao o tamanho: o w780 que chega sobre o w300 so afia.
+  float chega = e->thumb[0] ? arteChega(e->thumb, tex != 0) : 0.0f;
+  if (!tex || chega < 1.0f) {
+    float ap = tex ? al * focoPassoA(0, chega) : al;
     // Sem a imagem ainda: a placa com o canto do cartao (nao a capsula).
-    gfx_cor(r, r.h > 0.0f ? raio / r.h : 0.0f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * al);
+    gfx_cor(r, r.h > 0.0f ? raio / r.h : 0.0f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * ap);
     txt_bloco_corta_bruto(TXT_CB_22X, epOculto(e) ? i18n("Sem spoilers") : e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x + 20.0f, r.y + 20.0f,
-                          r.w - 40.0f, 31.0f, al, 2);
+                          r.w - 40.0f, 31.0f, ap, 2);
   }
+  if (tex) gfx_arte_cover_pb(r, tex, tex_aspecto(url), raio, 0, pb, al * chega);
   if (g > 0.01f) cbEpFaixa(e, r, al * anim_clamp((g - 0.5f) * 2.0f, 0.0f, 1.0f));
 }
 // "Episodio 4 · ⏱ 54 min · TMDB 8,1" e o titulo, ao lado do cartao em foco.
@@ -2005,8 +2027,9 @@ static int   cbElFoco;
 static float cbElPos, cbElPosV;
 static void cbRetrato(const char *url, GfxRect r, float raio, float a) {
   GLuint tex = url && url[0] && !tex_falhou(url) ? tex_obter(url) : 0;
-  if (tex) gfx_arte_cover_pb(r, tex, tex_aspecto(url), raio, 0, 0.0f, a);
-  else cbCapsula(r, NV_C_GLASS_CHIP, a);
+  float f = url && url[0] ? arteChega(url, tex != 0) : 0.0f;
+  if (f < 1.0f || !tex) cbCapsula(r, NV_C_GLASS_CHIP, tex ? a * focoPassoA(0, f) : a);
+  if (tex) gfx_arte_cover_pb(r, tex, tex_aspecto(url), raio, 0, 0.0f, a * f);
 }
 // M-04 (AO5YV): o retrato seguinte cresce e viaja da fila para o lugar do foco
 // enquanto a fila anda (uma mola so, cbElPos) e a pessoa anterior desliza e
@@ -4242,7 +4265,7 @@ static int cbIniciarQuadro(void) {
   cbVis = anim_politica_reduzida ? anim_rampa(cbVis, nivel ? 1.0f : 0.0f, dt, NV_MOTION_FADE_REDUCED_MS)
                                  : anim_mola(cbVis, nivel ? 1.0f : 0.0f, dt, NV_MOTION_VEIL_K);
   if (fabsf(cbVis - (nivel ? 1.0f : 0.0f)) < 0.004f) cbVis = nivel ? 1.0f : 0.0f;
-  if (cbVis <= 0.002f) { cbVeuSec = -2; return -1; }
+  if (cbVis <= 0.002f) { cbVeuSec = -2; cbArteEntra = 1; return -1; }
   s = cbSecao();
   if (s < 0 && cbDe >= 0 && cbDe <= cbN) s = cbLista[cbDe];   // voltando ao hero
   return s;

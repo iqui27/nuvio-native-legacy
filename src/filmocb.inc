@@ -566,15 +566,18 @@ static void fcFundo(const FdFicha *d, int unico, float a) {
   int lado[2] = { fcFuAnt, unico >= 0 ? unico : fcFu };
   const FmCredito *c1 = lado[1] >= 0 && lado[1] < d->n ? &d->c[lado[1]] : NULL;
   GLuint novo = c1 && c1->fundo[0] ? tex_obter_larg(c1->fundo, 1280) : 0;
+  // Sob um veu de 90% a arte que entra com a mesma opacidade dele passa clara
+  // demais no meio do caminho: ela sobe so ate onde o veu a deixaria.
+  float art = a * 0.1f / (1.0f - 0.9f * a);
   if (a <= 0.002f) return;
   // O fundo antigo fica inteiro por baixo ate o novo cobrir; sem arte nova, ele apaga.
   if (unico < 0) fcFuPronto = novo || !c1 || !c1->fundo[0] || fcPasso > 1.5f;
   if (k < 1.0f && lado[0] >= 0 && lado[0] < d->n && d->c[lado[0]].fundo[0]) {
     const char *u = d->c[lado[0]].fundo;
     GLuint t = tex_obter_larg(u, 1280);
-    if (t) gfx_arte_cover((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, t, tex_aspecto(u), 0.0f, 0, a * (novo ? 1.0f : 1.0f - k));
+    if (t) gfx_arte_cover((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, t, tex_aspecto(u), 0.0f, 0, art * (novo ? 1.0f : 1.0f - k));
   }
-  if (novo && k > 0.002f) gfx_arte_cover((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, novo, tex_aspecto(c1->fundo), 0.0f, 0, a * k);
+  if (novo && k > 0.002f) gfx_arte_cover((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, novo, tex_aspecto(c1->fundo), 0.0f, 0, art * k);
   // CS-01 (20/12): a arte inteira sob o veu $flow00-hero-scrim-90 ate a
   // metade, fechando em $bg-neutral a partir de 90%.
   { float pos[4] = { 0, 0.5f, 0.9f, 1 };
