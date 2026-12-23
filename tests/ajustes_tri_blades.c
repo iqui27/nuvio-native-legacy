@@ -264,6 +264,51 @@ static void diagnosticoArabe(void) {
   valor[AJ_IDIOMA] = idioma;
 }
 
+// Quem recebe o ponteiro em (x, y) da folha: o último alvo da cena que contém o ponto.
+static const TfCmd *folhaAlvo(float x, float y) {
+  const TfCena *c = tfCena(&ajFolha);
+  const TfCmd *m = NULL;
+  for (int i = 0; i < c->n; i++) {
+    const TfCmd *k = &c->c[i];
+    if (k->t == TFC_ALVO && x >= k->r.x && x < k->r.x + k->r.w && y >= k->r.y && y < k->r.y + k->r.h) m = k;
+  }
+  return m;
+}
+// As listas da folha: o botão dentro da linha ganha o ponteiro, e o resto é da linha.
+static void folhaBotoesDaLinha(void) {
+  int setas = 0, linhas = 0;
+  frAberta = 7; frFoco = 2; frCol = 1; frMontar();   // Ordem das notas: subir (0) e descer (1)
+  ajFolha.id = AF_ORDEM; afMontarOrdem();
+  for (int i = 0; i < tfCena(&ajFolha)->n; i++) {
+    const TfCmd *k = &tfCena(&ajFolha)->c[i], *m;
+    if (k->t != TFC_ALVO) continue;
+    if (k->q < 0) { m = folhaAlvo(k->r.x + 80, k->r.y + 36); linhas++; }
+    else { m = folhaAlvo(k->r.x + k->r.w * 0.5f, k->r.y + k->r.h * 0.5f); setas++; }
+    assert(m == k);
+    m->f1(m->p, m->q);
+    assert(frFoco == k->p && (k->q < 0 || frCol == k->q));
+  }
+  assert(linhas > 1 && setas == 2 * (linhas - 1));   // a primeira linha e "Padrão", sem setas
+  frAberta = 0; frFoco = frCol = 0;
+  // Fileiras fora da Home: "Adicionar à Home" na linha em foco.
+  fil_registrar("org.teste_movie_top", "Populares", "Teste", "movie", 10);
+  fil_registrar("org.teste_series_new", "Novidades", "Teste", "series", 10);
+  for (int i = 0; i < fil_n(); i++) if (fil_estado(i) != FIL_FORA) fil_remover(i);
+  filAba = 1; filNaBarra = filPegou = filFoco = 0; filCampo = 1; filMontarLista();
+  assert(filListaN == 2);
+  afMontarFileiras(); setas = 0;
+  for (int i = 0; i < tfCena(&ajFolha)->n; i++) {
+    const TfCmd *k = &tfCena(&ajFolha)->c[i];
+    if (k->t != TFC_ALVO || k->p < 0 || k->q != 1) continue;
+    assert(folhaAlvo(k->r.x + k->r.w * 0.5f, k->r.y + k->r.h * 0.5f) == k);
+    k->f1(k->p, k->q); setas++;
+    assert(filFoco == k->p && filCampo == 1);
+  }
+  assert(setas == 1);
+  filAba = filFoco = filCampo = 0; filMontarLista();
+  afSujo = 1;
+}
+
 int main(void) {
   char dir[1024];
   snprintf(dir, sizeof dir, "%s/nuvio-ajustes-blades-XXXXXX", nvt_dir());
@@ -275,6 +320,7 @@ int main(void) {
   gfx_escala_txt_definir(ajustes_escala_texto());
   diagnosticoPonteiro();
   diagnosticoArabe();
+  folhaBotoesDaLinha();
   assert(triBladeLayout());
   float s = ajustes_tamanho_ajustes();
   float x0 = triX0() * s, xf = triXFim() * s;
