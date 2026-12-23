@@ -2758,7 +2758,9 @@ int main(int argc, char **argv) {
     fGfxMs = gfx_ms_rect; fTexMs = tex_ms_busca;
     fNRect = gfx_n_rect; fNProg = gfx_n_prog; fNBind = gfx_n_bind; fNBusca = tex_n_busca;
     fOutMs = gfx_ms_outros; fNOut = gfx_n_outros;
-    fFill = gfx_fill; fNCheio = gfx_n_cheio;
+    // Pelo alvo de verdade: a luz assada (320x180) e o brilho entravam como telas
+    // cheias, e a troca de tela lia 10x quando a GPU pintava 4.
+    fFill = gfx_fill_gpu; fNCheio = gfx_n_cheio_gpu;
     fTela = esmaecer_descanso() ? "descanso" : app_tela_nome();
     fTrans = detail_transicao();
     // Media e pico do preenchimento real na janela de 3 s ([gpu-modos] fill).
