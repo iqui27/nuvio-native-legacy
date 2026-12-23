@@ -832,7 +832,8 @@ static int generosNegadosDaFrase(const char *norm, char *consulta, size_t cap, c
     w[k] = 0; p += k;
     if (!w[0]) break;
     if (!strcmp(w, "sem") || !strcmp(w, "no") || !strcmp(w, "without") || !strcmp(w, "nada") ||
-        !strcmp(w, "menos") || !strcmp(w, "exceto") || !strcmp(w, "except")) { neg = 1; continue; }
+        !strcmp(w, "menos") || !strcmp(w, "exceto") || !strcmp(w, "except") ||
+        !strcmp(w, "nem")) { neg = 1; continue; }   /* «sem terror nem anime» */
     if (neg) {
       const char *ga = mapearGeneroAlias(w);
       size_t u = strlen(consulta);

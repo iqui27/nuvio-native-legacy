@@ -818,6 +818,8 @@ static void testar_cenas_do_palco(void) {
     senseacao_resolver_local("Filmes sem ação até 23h30", &r);
     assert(!strcmp(r.intencao, "janela") && b->tipo == SENSE_B_TEXTO && !strcmp(r.fala, "Nenhum título termina até 23h30"));
     assert(strstr(b->corpo, "110 minutos") && strstr(b->corpo, "153 minutos") && !strstr(b->corpo, "95 minutos"));
+    senseacao_resolver_local("Filmes sem terror nem ação até 23h30", &r);
+    assert(b->tipo == SENSE_B_TEXTO && strstr(b->corpo, "110 minutos") && !strstr(b->corpo, "95 minutos"));
     senseacao_resolver_local("Filmes sem terror nem anime até 23h30", &r);
     assert(b->tipo == SENSE_B_TITULOS && !strcmp(b->titulos[0].titulo, "Matrix"));
     /* a propria sugestao e um pedido */
