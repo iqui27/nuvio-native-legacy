@@ -1250,7 +1250,7 @@ static int puxarAjustesPerfil(const char *corpo) {
 // conta fechada ou base solta no meio (sync_reaplicar_ajustes) descartam a
 // costura sem mexer nas pendencias, que ja sao de quem entrou.
 static void empurrarAjustes(void) {
-  char *mesclado = NULL, *base, *r;
+  char *mesclado = NULL, *copia, *r;
   unsigned geracao;
   int semAjustes = 0, semRewatch = 0;
   Jsw w;
@@ -1267,11 +1267,11 @@ static void empurrarAjustes(void) {
     printf("[sync] ajustes locais pendentes, mas sem blob da conta para costurar: nada enviado\n");
     return;
   }
-  base = strdup(ajustesBlob);
+  copia = strdup(ajustesBlob);
   geracao = ajustesBlobGeracao;
   nv_perfil_sessao_destravar();
-  if (!base) return;   // sem memoria: a pendencia fica para o proximo ciclo
-  if (sujoAjustes && (ajustes_mesclar_blob(base, &mesclado) <= 0 || !mesclado)) {
+  if (!copia) return;   // sem memoria: a pendencia fica para o proximo ciclo
+  if (sujoAjustes && (ajustes_mesclar_blob(copia, &mesclado) <= 0 || !mesclado)) {
     // Nada diferente do que a conta ja tem: pendencia resolvida sem viagem.
     free(mesclado);
     mesclado = NULL;
@@ -1280,12 +1280,12 @@ static void empurrarAjustes(void) {
   if (rewatchPendente) {
     // As sessoes de reassistir entram como UMA chave nova do blob (rewatch.h),
     // sobre a base ja costurada. Igual ao que a conta tem: sem viagem.
-    const char *sobre = mesclado ? mesclado : base;
-    char *com = rewatch_blob_costurar(sobre);
-    if (com && strcmp(com, sobre)) { free(mesclado); mesclado = com; }
+    const char *base = mesclado ? mesclado : copia;
+    char *com = rewatch_blob_costurar(base);
+    if (com && strcmp(com, base)) { free(mesclado); mesclado = com; }
     else { free(com); semRewatch = 1; }
   }
-  free(base);
+  free(copia);
   if (!nv_perfil_sessao_travar(sessaoDoCiclo)) { free(mesclado); return; }
   if (!ajustesBlob || ajustesBlobGeracao != geracao) {
     nv_perfil_sessao_destravar();
