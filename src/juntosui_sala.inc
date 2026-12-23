@@ -1672,8 +1672,8 @@ void f10_sala_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, float
 
     /* Reduzido: a fileira velha apaga inteira e a nova acende no lugar, sem deslizar. */
     ctx->seatPend = red && ctx->seatVis > 0 && f10s_lugares_mudaram(ctx, m, nm);
-    ctx->seatFunde = !red ? 1.0f : (float)f10_unit(ctx->seatFunde + (ctx->seatPend ? -dtMs : dtMs) / (F10_FADE * 0.5));
-    if (ctx->seatFunde <= 0.0f) ctx->seatPend = 0;
+    ctx->seatFunde = !red ? 1.0f : fmaxf(0.2f, fminf(1.0f, ctx->seatFunde + (float)((ctx->seatPend ? -dtMs : dtMs) / (F10_FADE * 0.6))));
+    if (ctx->seatFunde <= 0.2f) ctx->seatPend = 0;   /* troca antes de zerar: a fileira nunca fica vazia */
     if (!ctx->seatPend) f10s_lugares_casar(ctx, m, nm, red);
     { const float alvo = f10s_todos_prontos(ctx, m) ? 1.0f : 0.0f, passo = (float)(dtMs / (red ? 120.0 : 180.0));
       ctx->rotuloJuntos = alvo > ctx->rotuloJuntos ? fminf(alvo, ctx->rotuloJuntos + passo) : fmaxf(alvo, ctx->rotuloJuntos - passo); }
