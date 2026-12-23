@@ -13643,6 +13643,7 @@ void app_desenhar(Uint32 agora) {
       float opIlha = gfx_opacidade_grupo;
       if (layout_tv_ativo() && tela == TELA_BIBLIOTECA && !detail_aberto() && !vertudo_aberta())
         gfx_opacidade_grupo *= (1.0f - biblioteca_veu()) * (1.0f - ctx_veu());
+      ilha_relogio_clicavel(!relogioSobVeu());
       ilha_desenhar(agora);
       gfx_opacidade_grupo = opIlha;
     }
