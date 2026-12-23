@@ -298,6 +298,9 @@ typedef struct {
   const char *grupoOriginal; // fallback before suggestions; persist this in source cache
   int varianteGrupo, varianteProxima; // Published indexes + 1; zero means ungrouped.
   const char *nomeGrupo;
+  // Derivados puros de nome e epgId (canaisDerivar), na mesma arena do canal:
+  // o fio de carga ja os entrega prontos. NULL = ainda nao calculado.
+  const char *nomeLimpo, *nomeBase, *epgBase;
 } GCanal;
 
 typedef struct {
@@ -383,6 +386,13 @@ static int sCacheN[G_MAX_LTV], sCacheErro[G_MAX_LTV], sCacheCortada[G_MAX_LTV];
 #define G_CANDIDATOS_MAX 30000 // Bounded input; visible caps apply only in selecionarSecoes().
 static int sPendentes;
 static size_t sTextoSubstituido;
+// O fio de carga entrega o staging ja selecionado, compactado e com os nomes
+// derivados (stagingAprontar); publicar so confere que a escolha de grupos nao
+// mudou no caminho. S_LIDO = selecionou mas faltou memoria para compactar.
+enum { S_CRU, S_LIDO, S_PRONTO };
+static int sPronta;
+static int sLidos, sLidosFiltrados;    // contagens de antes da selecao
+static unsigned long sAssinaturaLida, sSelecaoLida;
 
 enum { G_PARADO, G_BAIXANDO, G_PRONTO, G_FALHOU };
 static int estado = G_PARADO;
@@ -480,6 +490,7 @@ static void stagingZerar(void) {
   sHashesInvalidar();
   memset(sLtvF, 0, sizeof sLtvF); sNLtvF = 0;
   sPendentes = 0; sTextoSubstituido = 0;
+  sPronta = S_CRU;
 }
 
 static void mixedVodAdd(int f,int kind,const char *id,const char *name,const char *url,const char *logo,const char *group){
@@ -1255,14 +1266,22 @@ static void vistaMontar(void) {
     filtro = i < nFontes ? G_FILTRO_ADDON_BASE + i : G_FILTRO_TODAS;
   }
   categoriasGarantir();
+  // Fonte e categoria respondem igual para todos os canais delas: uma pergunta
+  // por fonte e por grupo, e nao por canal (cada uma faz sscanf e hash; o laco
+  // por canal segurava ~4 ms do quadro da publicacao na TCL).
+  unsigned char visF[G_MAX_LTV], *visC = malloc((size_t)nCats + 1);
+  if (!visC) { nFavOrd = nVis = nZapL = 0; return; }
+  for (i = 0; i < nLtvF; i++) visF[i] = (unsigned char)fonteVisivel(i);
+  for (i = 0; i < nCats; i++) visC[i] = !categoriaOculta(i);
+#define G_NA_VISTA(f, c) ((f) >= 0 && (f) < nLtvF && visF[f] && ((c) < 0 || (c) >= nCats || visC[c]))
   nFavOrd=0;
   for(i=0;i<nCanais && nFavOrd<G_MAX_FAV;i++)
-    if(varianteVisivel(i) && canais[i].fav && fonteVisivel(canais[i].fonte) && !categoriaOculta(canais[i].cat))favOrd[nFavOrd++]=i;
+    if(varianteVisivel(i) && canais[i].fav && G_NA_VISTA(canais[i].fonte, canais[i].cat))favOrd[nFavOrd++]=i;
   nVis = 0; nZapL = 0;
-  if (!vetorCabe(&vis, &capVis, nCats) || !vetorCabe(&zapL, &capZapL, nCanais)) return;
+  if (!vetorCabe(&vis, &capVis, nCats) || !vetorCabe(&zapL, &capZapL, nCanais)) { free(visC); return; }
   if (filtro != G_FILTRO_FAV)
     for (i = 0; i < nCats; i++) {
-      int ok = catN[i] > 0 && fonteVisivel(cats[i].fonte) && !categoriaOculta(i);
+      int ok = catN[i] > 0 && G_NA_VISTA(cats[i].fonte, i);
       if (!ok) continue;
       if (filtro == G_FILTRO_TODAS || filtro == G_FILTRO_FAV) { /* todas as categorias */ }
       else if (filtro >= G_FILTRO_ADDON_BASE) {
@@ -1278,8 +1297,10 @@ static void vistaMontar(void) {
     for (i = 0; i < nFavOrd; i++) zapL[nZapL++] = favOrd[i];
   else
     for (i = 0; i < nCanais; i++)
-      if (varianteVisivel(i) && fonteVisivel(canais[i].fonte) && !categoriaOculta(canais[i].cat) && canalPassaFiltro(i))
+      if (varianteVisivel(i) && G_NA_VISTA(canais[i].fonte, canais[i].cat) && canalPassaFiltro(i))
         zapL[nZapL++] = i;
+#undef G_NA_VISTA
+  free(visC);
 }
 
 static void filtroDefinir(int f) {
@@ -2380,6 +2401,7 @@ static void sugerirSecoes(void) {
   free(nomes); free(sec); free(sem); free(idx);
 }
 
+static void stagingAprontar(void);
 static void *fioGuia(void *u) {
   int ok = 0, i, nu;
   LtvUrl urls[LTV_URLS_MAX];
@@ -2471,6 +2493,8 @@ static void *fioGuia(void *u) {
   if (sNFontes > 0 && !ok) sFalhas++;
   sOk = ok || sFiltrados > 0 || sNMixedVod>0 || nCargaDesligadas>0;
   free(addonsCarga); addonsCarga = NULL; nAddonsCarga = 0;
+  // Pagina de inventario e carga cancelada nao publicam lista: nada a aprontar.
+  if (!sInventarioCat[0] && cargaAtual()) stagingAprontar();
   atomic_store_explicit(&pendPronto, 1, memory_order_release);
   return NULL;
 }
@@ -2526,18 +2550,34 @@ static int logoAchar(const GLogoK *v, int n, unsigned long long h, int excluir) 
     if (v[lo].i != excluir && !logoFalhou(canais[v[lo].i].logo)) return v[lo].i;
   return -1;
 }
+// O que so depende do nome e do epgId do canal: nome de grupo, nome-base e as
+// chaves de logo. Rodava duas vezes por canal a cada publicacao, no desenho (~20 ms
+// na TCL); agora uma vez por canal, no fio de carga, e aqui so para quem chegou
+// sem (lista do cache lida no arranque).
+static void canaisDerivar(GCanal *v, int n, LtvArena *a) {
+  for (int i = 0; i < n; i++) {
+    GCanal *c = &v[i];
+    char limpo[512], b[160];
+    if (c->nomeBase) continue;
+    nv_nome_limpo(c->nome, limpo, sizeof limpo);
+    nv_dobrar(limpo, b, sizeof b);          // = nv_nome_base
+    c->logoNome = b[0] ? hLogo("n", b) : 0;
+    c->logoId = c->epgId && c->epgId[0] ? hLogo("i", c->epgId) : 0;
+    limpo[159] = 0;                         // o nome de grupo cabe em 160
+    c->nomeLimpo = !limpo[0] || !strcmp(limpo, c->nome) ? c->nome : ltv_dup(a, limpo);
+    c->nomeBase = !strcmp(b, c->nomeLimpo) ? c->nomeLimpo : ltv_dup(a, b);
+    nv_dobrar(c->epgId, b, sizeof b);
+    c->epgBase = c->epgId && !strcmp(b, c->epgId) ? c->epgId : ltv_dup(a, b);
+  }
+}
 static void logosEmprestar(void) {
   GLogoK *m3u = malloc(sizeof *m3u * (size_t)(nCanais * 2 + 1)), *todos = malloc(sizeof *todos * (size_t)(nCanais + 1));
   int nm = 0, nt = 0, i;
-  char b[160];
   free(logoM3u); free(logoVar);
   logoM3u = logoVar = NULL; nLogoM3u = nLogoVar = 0;
   if (!m3u || !todos) { free(m3u); free(todos); return; }
   for (i = 0; i < nCanais; i++) {
     GCanal *c = &canais[i];
-    nv_nome_base(c->nome, b, sizeof b);
-    c->logoNome = b[0] ? hLogo("n", b) : 0;
-    c->logoId = c->epgId && c->epgId[0] ? hLogo("i", c->epgId) : 0;
     if (!c->logo || !c->logo[0]) continue;
     if (c->logoNome) todos[nt++] = (GLogoK){ c->logoNome, i };
     if (c->fonte < 0 || c->fonte >= nLtvF || ltvF[c->fonte].tipo != LTV_M3U) continue;
@@ -2568,12 +2608,19 @@ static void empacotar(void) {
   }
   nLogoM3u = nLogoVar = 0;  // Invalidate indexes even if repacking runs out of memory.
   // Apply current visibility rules even when an offline refresh keeps this list.
+  // Fonte e addon uma vez so: a base e um ponteiro por fonte, igual nos canais dela.
+  unsigned char fonteFica[G_MAX_LTV];
+  const char *baseVista = NULL; int baseFica = 1;
+  for (i = 0; i < nLtvF; i++) fonteFica[i] = fonteAtiva(i) || !ltv_fonte_ligada(ltvF[i].chave);
+#define G_BASE_FICA(b) ((b) == baseVista ? baseFica : \
+    (baseVista = (b), baseFica = !(b)[0] || (baseLigada(b) && !baseOculta(b))))
   for (i = 0, w = 0; i < nCanais; i++)
-    if ((fonteAtiva(canais[i].fonte)||!ltv_fonte_ligada(ltvF[canais[i].fonte].chave)) && (!canais[i].base[0] || (baseLigada(canais[i].base) && !baseOculta(canais[i].base))) &&
+    if (canais[i].fonte >= 0 && canais[i].fonte < nLtvF && fonteFica[canais[i].fonte] && G_BASE_FICA(canais[i].base) &&
         !guiafiltro_canal_oculto_fonte(&fltLive, ltvF[canais[i].fonte].chave, canais[i].id) &&
         !(canais[i].cat >= 0 && guiafiltro_cat_oculta(&fltLive, cats[canais[i].cat].nome)) &&
         !g5ui_channel_hidden(canais[i].id, canais[i].nome, canais[i].cat >= 0 ? cats[canais[i].cat].nome : "", canais[i].base))
       canais[w++] = canais[i];
+#undef G_BASE_FICA
   nCanais = w;
   for (i = 0; i < nLtvF; i++) {
     LtvPref *p = ltv_pref(ltvF[i].chave, 0);
@@ -2618,6 +2665,7 @@ static void empacotar(void) {
   free(ordem); free(mapa); free(pos); free(tmp);
   for (i = 0; i < nCanais; i++) if (canais[i].fonte >= 0 && canais[i].fonte < nLtvF && ltv_fonte_ligada(ltvF[canais[i].fonte].chave)) ltvF[canais[i].fonte].nCanais++;
   for (i = 0; i < nCats; i++) if (cats[i].fonte >= 0 && cats[i].fonte < nLtvF && ltv_fonte_ligada(ltvF[cats[i].fonte].chave)) ltvF[cats[i].fonte].nGrupos++;
+  canaisDerivar(canais, nCanais, &arena);
   logosEmprestar();
   variantesMontar();
   favAplicar();
@@ -2702,6 +2750,7 @@ static int compactarStaging(void) {
     }
     cs[i].cat = mapa[g->cat];
     cs[i].base = fontesNovas[g->fonte].base;
+    cs[i].nomeLimpo = cs[i].nomeBase = cs[i].epgBase = NULL;   // eram da arena velha
 #define CHANNEL_TEXT(field) COPY_TEXT(cs[i].field, g->field)
     CHANNEL_TEXT(id); CHANNEL_TEXT(nome); CHANNEL_TEXT(logo); CHANNEL_TEXT(desc);
     CHANNEL_TEXT(epgId); CHANNEL_TEXT(tvgNome); CHANNEL_TEXT(url);
@@ -2732,10 +2781,37 @@ falhou:
   return 0;
 }
 
+// Os grupos escolhidos por fonte: o unico dado de selecionarSecoes que a tela
+// pode trocar com a carga no ar (filtros e categorias o fio ja le por copia).
+static unsigned long selecaoAssinatura(void) {
+  unsigned long h = 2166136261UL;
+  for (int f = 0; f < sNLtvF; f++) {
+    const LtvPref *p = ltv_pref(sLtvF[f].chave, 0);
+    h = (h ^ ltv_hash(p ? p->grupos : "")) * 16777619UL;
+  }
+  return h;
+}
+
+// O pesado da publicacao, ainda no fio de carga. No desenho isto e o resto de
+// adotarStaging seguravam 45 a 60 ms de um quadro na entrada da Home (TCL).
+static void stagingAprontar(void) {
+  sLidos = sNCanais; sLidosFiltrados = sFiltrados;
+  sAssinaturaLida = assinaturaDe(sCanais, sNCanais, sCats, sLtvF);
+  sSelecaoLida = selecaoAssinatura();     // antes de selecionar: troca no meio refaz
+  sPronta = S_LIDO;
+  selecionarSecoes();
+  if (!compactarStaging()) return;
+  canaisDerivar(sCanais, sNCanais, &sArena);
+  sPronta = S_PRONTO;
+}
+
 // O staging vira a lista publicada (fio parado). O que era publicado e solto.
 static void adotarStaging(void) {
-  selecionarSecoes();
-  if (!compactarStaging()) { stagingZerar(); return; }
+  if (sPronta != S_PRONTO || sSelecaoLida != selecaoAssinatura()) {
+    selecionarSecoes();
+    if (!compactarStaging()) { stagingZerar(); return; }
+  }
+  sPronta = S_CRU;
   free(mixedVod);mixedVod=sMixedVod;nMixedVod=sNMixedVod;sMixedVod=NULL;sNMixedVod=0;
   fontesLtvSoltar(ltvF, nLtvF);
   ltv_arena_soltar(&arena);
@@ -2875,9 +2951,10 @@ static void publicar(void) {
   char idFoco[80] = "";
   unsigned long nova;
   int i, igual;
+  int lidos = sPronta ? sLidos : sNCanais, filtrados = sPronta ? sLidosFiltrados : sFiltrados;
   // REDE VAZIA NAO APAGA A LISTA QUE HA: sem resposta nenhuma (todos fora), a
   // lista de ontem continua valendo mais que uma tela vazia.
-  if (sNCanais == 0 && nCanais > 0 && !sFiltrados&&!sNMixedVod&&!nCargaDesligadas) {
+  if (lidos == 0 && nCanais > 0 && !filtrados&&!sNMixedVod&&!nCargaDesligadas) {
     falhas = sFalhas; xtFalha = sXtFalha; xtHttp = sXtHttp;
     memcpy(sabe, sSabe, sizeof sSabe); nSabe = sNSabe;
     stagingZerar();
@@ -2885,7 +2962,7 @@ static void publicar(void) {
     fflush(stdout);
     return;
   }
-  nova = assinaturaDe(sCanais, sNCanais, sCats, sLtvF);
+  nova = sPronta ? sAssinaturaLida : assinaturaDe(sCanais, sNCanais, sCats, sLtvF);
   igual = nCanais > 0 && nova == assinaturaPublicada;
   { GCanal *f = linhaItem(focoLin, focoCol);
     if (f) snprintf(idFoco, sizeof idFoco, "%s", f->id); }
