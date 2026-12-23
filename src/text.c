@@ -54,6 +54,8 @@ typedef struct {
 typedef struct {
   char chave[288];
   unsigned long hash;   // FNV-1a da chave, para pular o strcmp
+  unsigned long long cruH;   // o texto como o chamador o passou (lcMem)
+  unsigned cruN;
   TxtLinha linha;
   float larg;           // txt_tracking: a largura com o espacamento
   unsigned long uso;
@@ -1324,7 +1326,21 @@ static unsigned lgRelogio, addonLayoutRevisao;
 #define AR_FONTES 8
 static struct { TTF_Font *f; unsigned char viu[(AR_N + 7) / 8], tem[(AR_N + 7) / 8]; } arMem[AR_FONTES];
 static TTF_Font *arLogada;
-static void fdEsquecer(void) { addonLayoutRevisao++; memset(fdMem, 0, sizeof fdMem); memset(lgMem, 0, sizeof lgMem); memset(arMem, 0, sizeof arMem); arLogada = NULL; }
+// O CAMINHO CURTO DA LINHA JA PRONTA. Achar no cache uma linha que nao mudou
+// custava, por linha e por quadro, a escolha da fonte, a troca de decorativos
+// (glifo a glifo se ha um "·"), um snprintf da chave e o strcmp dela. Aqui o
+// texto CRU leva direto a casa: a entrada guarda o hash de 64 bits e o tamanho
+// dele, zerados quando a casa e liberada. Fonte nova pode mudar a limpeza do
+// texto, entao a tabela e esquecida junto com lgMem.
+#define LC_MEM 1024
+typedef struct { unsigned long long h; unsigned n; int trk, esc; unsigned short estilo;
+                 unsigned char fam, enf, var, cam, piso; } LinhaDe;
+static struct { LinhaDe k; unsigned char ok; int slot; } lcMem[LC_MEM];
+// Onde a linha foi cortada para caber: sem espaco no nome do arquivo o corte
+// anda letra a letra, com uma medida a cada uma. `n` < 0: coube inteira.
+#define CT_MEM 256
+static struct { LinhaDe k; unsigned char ok; float maxW; int n; } ctMem[CT_MEM];
+static void fdEsquecer(void) { memset(lcMem, 0, sizeof lcMem); memset(ctMem, 0, sizeof ctMem); addonLayoutRevisao++; memset(fdMem, 0, sizeof fdMem); memset(lgMem, 0, sizeof lgMem); memset(arMem, 0, sizeof arMem); arLogada = NULL; }
 
 // Fonte com que a linha `s` deve ser desenhada. Devolve a principal quando ela
 // da conta — que e o caso da esmagadora maioria das linhas.
@@ -3261,6 +3277,24 @@ static int linhaMaisVelha(int soComTex) {
   return slot;
 }
 
+static LinhaDe linhaDe(TxtEstilo estilo, const char *s, TxtFamilia familia, int enfase, const float *trk) {
+  LinhaDe k;
+  const unsigned char *p = (const unsigned char *)s;
+  memset(&k, 0, sizeof k);
+  k.h = 1469598103934665603ull;
+  for (; *p; p++) { k.h ^= *p; k.h *= 1099511628211ull; }
+  k.n = (unsigned)(p - (const unsigned char *)s);
+  k.trk = trk ? (int)(*trk * 100.0f + (*trk < 0 ? -0.5f : 0.5f)) * 2 + 1 : 0;
+  k.esc = camada ? (int)(escCam * 100.0f + 0.5f) : 0;
+  k.piso = camada ? (unsigned char)pisoCam[camada] : 0;
+  k.estilo = (unsigned short)estilo; k.fam = (unsigned char)familia;
+  k.enf = (unsigned char)enfase; k.var = (unsigned char)variacaoCjk(); k.cam = (unsigned char)camada;
+  return k;
+}
+static unsigned linhaDeCasa(const LinhaDe *k, unsigned casas) {
+  return (unsigned)(k->h ^ (k->h >> 32) ^ k->estilo * 31u ^ k->fam * 131u ^ k->enf * 7u ^ (unsigned)k->trk * 17u) % casas;
+}
+
 static TxtLinha linhaTinta(TxtLinha l, int tinta, int r, int g, int b) {
   l.tinta = (unsigned char)tinta;
   l.corR = (unsigned char)r; l.corG = (unsigned char)g; l.corB = (unsigned char)b;
@@ -3304,8 +3338,24 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   importadasAtualizar();
   if (!familiaImportada(familia) && (familia < TXT_FAMILIA_INTER || familia >= TXT_FAMILIA_N))
     familia = TXT_FAMILIA_INTER;
-  if (!s || !*s || estilo < 0 || estilo >= TXT_NFONTES ||
-      !fonteDe(familia, estilo, s)) return vazia;
+  if (!s || !*s || estilo < 0 || estilo >= TXT_NFONTES) return vazia;
+  const int curta = !addonVerbatim && !familiaImportada(familia);
+  LinhaDe cru;
+  unsigned casa = 0;
+  if (curta) {
+    cru = linhaDe(estilo, s, familia, enfase, trk);
+    casa = linhaDeCasa(&cru, LC_MEM);
+    if (lcMem[casa].ok && !memcmp(&lcMem[casa].k, &cru, sizeof cru)) {
+      Entrada *e = &cache[lcMem[casa].slot];
+      if (e->ocupado && e->cruH == cru.h && e->cruN == cru.n) {
+        e->uso = ++relogio;
+        e->quadroUso = quadroTxt;
+        if (larg) *larg = e->larg;
+        return linhaTinta(e->linha, 1, r & 255, g & 255, b & 255);
+      }
+    }
+  }
+  if (!fonteDe(familia, estilo, s)) return vazia;
 
   // ANTES DA CHAVE do cache, para que a linha limpa seja a linha guardada: duas
   // entradas que diferem so por um emoji que ninguem desenha passam a ser a
@@ -3372,6 +3422,10 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
       cache[i].uso = ++relogio;
       cache[i].quadroUso = quadroTxt;
       if (larg) *larg = cache[i].larg;
+      if (curta) {
+        lcMem[casa].k = cru; lcMem[casa].slot = i; lcMem[casa].ok = 1;
+        cache[i].cruH = cru.h; cache[i].cruN = cru.n;
+      }
       return linhaTinta(cache[i].linha, tinta, tr, tg, tb);
     }
   }
@@ -4128,9 +4182,29 @@ static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
                              int enfase) {
   // Callers translate UI keys before measuring; provider content stays verbatim.
   // Mede sem rasterizar: so a linha FINAL vira textura (ver larguraLinha).
-  if (!s || !*s || (float)larguraLinha(estilo, s, familia, enfase) <= maxW)
-    return linhaFamilia(estilo, s, r, g, b, a, familia, enfase);
+  if (!s || !*s) return linhaFamilia(estilo, s, r, g, b, a, familia, enfase);
+  camadaAtualizar();
+  importadasAtualizar();
+  const int lembra = !addonVerbatim && !familiaImportada(familia);
+  LinhaDe k;
+  unsigned casa = 0;
   char buf[512];
+  if (lembra) {
+    k = linhaDe(estilo, s, familia, enfase, NULL);
+    casa = linhaDeCasa(&k, CT_MEM);
+    if (ctMem[casa].ok && ctMem[casa].maxW == maxW && !memcmp(&ctMem[casa].k, &k, sizeof k)) {
+      int c = ctMem[casa].n;
+      if (c < 0) return linhaFamilia(estilo, s, r, g, b, a, familia, enfase);
+      memcpy(buf, s, (size_t)c);
+      memcpy(buf + c, "\xe2\x80\xa6", 4);
+      return linhaFamilia(estilo, buf, r, g, b, a, familia, enfase);
+    }
+  }
+#define LEMBRA_CORTE(c) do { if (lembra) { ctMem[casa].k = k; ctMem[casa].maxW = maxW; ctMem[casa].n = (c); ctMem[casa].ok = 1; } } while (0)
+  if ((float)larguraLinha(estilo, s, familia, enfase) <= maxW) {
+    LEMBRA_CORTE(-1);
+    return linhaFamilia(estilo, s, r, g, b, a, familia, enfase);
+  }
   size_t n = strlen(s);
   if (n >= sizeof buf - 4) n = sizeof buf - 4;
   memcpy(buf, s, n); buf[n] = 0;
@@ -4147,9 +4221,13 @@ static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
     if (!n) break;
     char t[520];
     snprintf(t, sizeof t, "%s\xe2\x80\xa6", buf);
-    if ((float)larguraLinha(estilo, t, familia, enfase) <= maxW)
+    if ((float)larguraLinha(estilo, t, familia, enfase) <= maxW) {
+      LEMBRA_CORTE((int)n);
       return linhaFamilia(estilo, t, r, g, b, a, familia, enfase);
+    }
   }
+  LEMBRA_CORTE(0);
+#undef LEMBRA_CORTE
   return linhaFamilia(estilo, "\xe2\x80\xa6", r, g, b, a, familia, enfase);
 }
 
