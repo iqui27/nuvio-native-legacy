@@ -1756,13 +1756,15 @@ static const char *tituloPorta(int idx) {
 // quadro e o hub so comecava abaixo de p = 0,6 — a cena ficava vazia no meio. O
 // conteudo apaga em 110 ms de relogio e o hub ja aparece por tras do cartao.
 static float t01ConteudoA(void) {
-  if (t01.red || t01.dir >= 0) return f07_morph_conteudo(&t01);
+  // Reduzido: as duas paginas ocupam o mesmo lugar, entao uma sai e a outra entra.
+  if (t01.red) return f07_c01((t01.p - 0.35f) / 0.65f);
+  if (t01.dir >= 0) return f07_morph_conteudo(&t01);
   F07Morph antes = t01;
   antes.p = t01.p0;
   return f07_morph_conteudo(&antes) * (1.0f - f07_c01(t01.s / 110.0f));
 }
 static float t01HubA(void) {
-  return t01.red ? f07_morph_hub_alfa(&t01) : 1.0f - f07_c01((t01.p - 0.25f) / 0.65f);
+  return 1.0f - (t01.red ? f07_c01(t01.p / 0.65f) : f07_c01((t01.p - 0.25f) / 0.65f));
 }
 static float t01ProgressoPorta(void) {
   float t = f07_c01(t01.p / .75f);
