@@ -259,7 +259,7 @@ export async function descriptografarWebPushParaTeste(uaPrivateKey, uaPubB64u, a
   return padded.slice(0, fim - 1);
 }
 
-export async function enviarWebPush(sub, payloadJson, env, agoraS = Math.floor(Date.now() / 1000)) {
+export async function enviarWebPush(sub, payloadJson, env, agoraS = Math.floor(Date.now() / 1000), { ttl = 60, urgency = "high" } = {}) {
   const u = endpointPushValido(sub?.endpoint);
   if (!u) return { status: 0, ok: false, apagar: false, erro: "endpoint invalido" };
   if (!env?.VAPID_PUBLICA || !env?.VAPID_PRIVADA || !env?.VAPID_CONTATO) {
@@ -286,8 +286,8 @@ export async function enviarWebPush(sub, payloadJson, env, agoraS = Math.floor(D
         authorization: `vapid t=${jwt}, k=${pub.b64u}`,
         "content-encoding": "aes128gcm",
         "content-type": "application/octet-stream",
-        ttl: "60",
-        urgency: "high",
+        ttl: String(ttl),
+        urgency,
       },
       body: corpo,
     });

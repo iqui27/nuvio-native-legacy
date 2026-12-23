@@ -916,6 +916,13 @@ int main(void) {
   assert(mkHttpPushCnt == 1);
   assert(strstr(mkUltimoPushBody, "\"motivo\":\"chamar_busca\"") != NULL);
 
+  /* 6b. Um celular viu na tela: push segue para os outros, sem o que já viu. */
+  mk_ws_injetar("{\"t\":\"push_resultado\",\"suprimido\":1,\"enviadosWs\":1,\"dispararPush\":0,\"celId\":\"\",\"motivo\":\"chamar_resenha\",\"pushExceto\":\"cel1,cel2\"}");
+  rodar_frames(4600u, 20);
+  assert(mkHttpPushCnt == 2);
+  assert(strstr(mkUltimoPushBody, "\"exceto\":\"cel1,cel2\"") != NULL);
+  assert(strstr(mkUltimoPushBody, "\"motivo\":\"chamar_resenha\"") != NULL);
+
   /* 7. Watch Together bridge sends sala_bilhete on WS. */
   int antesBilhete = mkWsAtual->txN;
   mkPerfilAtivo = 1;
