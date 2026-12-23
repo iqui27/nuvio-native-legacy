@@ -4461,8 +4461,12 @@ static void ctx_desenharCorpo_(Uint32 agora) {
       m.x += (alvo.x - m.x) * t; m.y += (alvo.y - m.y) * t;
       m.w += (alvo.w - m.w) * t; m.h += (alvo.h - m.h) * t;
     }
-    ilhaCtx(m, (float)NV_R_PANEL_LG, a);
-    gfx_anel(m, (float)NV_R_PANEL_LG / m.h, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
+    // O vidro cobre um passo antes de as linhas acenderem (e apaga um passo
+    // depois): na mesma rampa elas se escreviam sobre os cartazes.
+    float aVidro = anim_suave(anim_clamp(a * 1.25f, 0.0f, 1.0f));
+    a = anim_clamp((a - 0.2f) / 0.8f, 0.0f, 1.0f);
+    ilhaCtx(m, (float)NV_R_PANEL_LG, aVidro);
+    gfx_anel(m, (float)NV_R_PANEL_LG / m.h, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * aVidro);
     if (confT > 0.5f) { confMenuDesenhar(ci, confMenuCaixa(ci, (GfxRect){ x, y, larg, alt }), a * (confT * 2.0f - 1.0f)); return; }
     a *= 1.0f - confT * 2.0f;
   } else ilhaCtx((GfxRect){ x, y, larg, alt }, CTX_ILHA_RAIO, a);
