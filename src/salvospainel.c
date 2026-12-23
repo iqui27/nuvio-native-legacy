@@ -600,8 +600,15 @@ static float spPainelDx(void);
 static float trocaT = 1.0f, trocaV;
 // A opacidade anda num relogio proprio, nao na mola: com ela o corpo novo levava
 // ~7 quadros para se ler (um vazio no meio da troca) e os dois titulos se
-// escreviam um sobre o outro. Titulo: sai em 80 ms, entra em 120; corpo em 100.
+// escreviam um sobre o outro. Titulo: sai em 80 ms, entra em 120. Corpo: o que
+// sai e pintado uma vez num alvo proprio (corpoAnt) e se apaga em 90 ms enquanto
+// o novo acende por cima; sem ele o painel ficava preto por tres quadros.
 static float trocaMs = 1000.0f;
+#define SP_CORPO_SAI_MS 90.0f
+static GfxMini corpoAnt;
+static float corpoAntH;
+static void corpoAntGuardar(void);
+static void corpoAntSoltar(void) { gfx_mini_liberar(&corpoAnt); corpoAntH = 0.0f; }
 static int trocaDir;
 // Animacoes reduzidas: a aba so funde, nada desliza.
 static float trocaAnda(void) { return ajustes_animacoes_reduzidas() ? 0.0f : 1.0f; }
@@ -2939,6 +2946,7 @@ static void trocaIniciar(int dir) {
   if (!aberto || entrada < 0.9f) { trocaT = 1.0f; trocaV = 0.0f; return; }
   if (trocaT < 0.02f) return;   // ja armada neste quadro (Editar -> outra aba)
   snprintf(tituloAnt, sizeof tituloAnt, "%s", tituloAgora());
+  corpoAntGuardar();
   trocaDir = dir < 0 ? -1 : 1; trocaT = 0.0f; trocaV = 0.0f; trocaMs = 0.0f; trocaSoCorpo = 0;
 }
 static void agMesAbrir(void) {
@@ -8782,12 +8790,12 @@ static void painelSolido(GfxRect p, float raioPx, float a) {
                             (NV_C_HOME21_C_0F1012 & 0xFFFFFF00u) | al };
   gfx_degrade(p, raioPx, 0, 3, pos, cor);
 }
+static void desenharCorpo(float xp, float x, float a, Uint32 agora);
 static void desenharPainel(Uint32 agora) {
-  float a = entrada, vf = spVeuFator(), x, y, xp, xl, al;
+  float a = entrada, vf = spVeuFator(), x, xp, xl, al;
   float ph = spAltura();
   float raioPainel = painelAmigos() ? NV_R_ISLAND : SP_RAIO;
   float raioForma = ph > 1.0f ? raioPainel / ph : 0.0f;   // fracao da ALTURA
-  int i;
   const int vid = ajustes_vidro() != 0;
   GLuint blurTex = 0;
   char buf[160];
@@ -8795,6 +8803,7 @@ static void desenharPainel(Uint32 agora) {
   if (raioForma > 0.5f) raioForma = 0.5f;
   morfOn = 0;
   spPont = 0;
+  if (corpoAnt.tex && (trocaMs >= 1000.0f || entrada < 0.2f)) corpoAntSoltar();
   if (entrada < 0.002f && vf < 0.002f) return;
   spPont = entrada > 0.999f && trocaT >= 0.999f && spPontVale();
 
@@ -8940,7 +8949,7 @@ static void desenharPainel(Uint32 agora) {
   // fade curto (some na primeira metade do deslize). O resumo e o titulo novos
   // entram do lado da aba nova, o titulo antigo sai para o outro; so alfa e
   // posicao, as linhas de texto ficam no cache de text.c.
-  { float tt = trocaT, ft = tt >= 1.0f ? 1.0f : anim_clamp(trocaMs / 100.0f, 0.0f, 1.0f);
+  { float tt = trocaT, ft = tt >= 1.0f ? 1.0f : anim_clamp((trocaMs - (corpoAntH > 0.0f ? 24.0f : 0.0f)) / 100.0f, 0.0f, 1.0f);
     if (spComKicker) dkTexto(20, 500, buf, NV_C_GLASS_FG_66,
                              SP_X + x + 32.0f + (float)trocaDir * trocaAnda() * SP_TITULO_DESLIZE * 0.5f * (1.0f - tt),
                              SP_KICK_Y, SP_INTERNO, a * ft);
@@ -8986,8 +8995,18 @@ static void desenharPainel(Uint32 agora) {
     }
     if (temAbas()) desenhaAbas(x, a, SP_W - 2.0f * SP_ABAS_X);
   }
-  float base = listaBase();
-  x = xp + xl; a *= al;   // dai para baixo e o corpo, que desliza na troca
+  if (corpoAntH > 0.0f && trocaMs < SP_CORPO_SAI_MS) {
+    float some = 1.0f - trocaMs / SP_CORPO_SAI_MS;
+    gfx_mini_desenhar(&corpoAnt, (GfxRect){ SP_X + xp - (float)trocaDir * trocaAnda() * SP_TROCA_DESLIZE * trocaT, SP_Y, SP_W, corpoAntH },
+                      0.0f, a * some);
+  }
+  // dai para baixo e o corpo, que desliza na troca
+  desenharCorpo(xp, xp + xl, a * al, agora);
+}
+// So o corpo da aba (ou da folha que a cobre), dentro do recorte de quem chama.
+static void desenharCorpo(float xp, float x, float a, Uint32 agora) {
+  float base = listaBase(), y;
+  int i;
   if (catForm && !editando) {
     desenhaCatForm(x, a);
     gfx_sem_recorte();
@@ -9279,7 +9298,26 @@ static void desenharPainel(Uint32 agora) {
     }
     gfx_sem_recorte();
   }
-  if (!painelAmigos()) spDesenhaFadeInferior(xp, base, ph, a, vid, blurTex != 0);
+  // O esvanecer da base mora sobre o material do painel: fora dele (corpoAnt) nao ha o que cobrir.
+  if (!painelAmigos() && !gfx_mini_ativo())
+    spDesenhaFadeInferior(xp, base, spAltura(), a, ajustes_vidro() != 0, spUltimoBlurUsado);
+}
+// Pinta o corpo que esta saindo, antes de a aba mudar. Com a tecla presa nao: a
+// faixa corre e o corpo so assenta no fim.
+static void corpoAntGuardar(void) {
+  float esc = gfx_px_por_unidade(), grupo = gfx_opacidade_grupo;
+  int pont = spPont;
+  int corre = trocaMs < 160.0f;
+  corpoAntH = 0.0f;
+  if (corre || gfx_mini_ativo() || gfx_snap_ativo()) return;
+  if (!gfx_mini_alvo(&corpoAnt, (int)(SP_W * esc + 0.5f), (int)(spAltura() * esc + 0.5f))) return;
+  gfx_mini_comecar(&corpoAnt, SP_X, SP_Y, esc);
+  gfx_opacidade_grupo = 1.0f; spPont = 0;
+  desenharCorpo(0.0f, 0.0f, 1.0f, SDL_GetTicks());
+  gfx_opacidade_grupo = grupo; spPont = pont;
+  if (!gfx_mini_ativo()) return;
+  gfx_mini_terminar();
+  corpoAntH = spAltura();
 }
 
 const char *spainel_foco_social(void) {
