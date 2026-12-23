@@ -381,6 +381,15 @@ typedef enum {
   TXT_VOD_34S,
   TXT_VOD_66B,
   TXT_VOD_17S,
+  // Sense · Fluxo 04 (corpos que as pranchas O4..O7 pedem e nao existiam)
+  TXT_SENSE_40,     // manchete de Sofa, TV e Mix (O4..O6)                 40/600
+  TXT_SENSE_42,     // "Como posso ajudar?" (O7-07)                        42/600
+  TXT_SENSE_48,     // titulo de obra na acao (O3) e manchete da Saude     48/600
+  TXT_SENSE_56,     // pergunta da escolha guiada (O7-01/02/08)            56/600
+  TXT_SENSE_28,     // titulo do cartao no comparar e da Escolha 5         28/600
+  TXT_SENSE_26,     // titulo dos cartoes de pergunta e de repouso (O7)     26/600
+  TXT_SENSE_26M,    // duracao da janela sob o relogio (O6-05)             26/500
+  TXT_SENSE_17M,    // meta dos cartazes e legenda da pagina (O2, O3)      17/500
   TXT_NFONTES
 } TxtEstilo;
 
