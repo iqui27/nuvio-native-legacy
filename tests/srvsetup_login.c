@@ -1,5 +1,6 @@
 // O passo de login do assistente de servidores na folha da TV, sem janela e sem
-// rede: o que uma senha digitada deixa para o proximo login.
+// rede: o que uma senha digitada deixa para o proximo login, e a saida de quem
+// usa um servidor que nao lista usuarios.
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -41,9 +42,28 @@ static void senhaNaoPassaDeUmLogin(void) {
   srvsetup_fechar();
 }
 
+// A resposta da lista de usuarios, como srvsetup_atualizar a deixa.
+static void usuarios(int n) { worker.kind = JOB_USERS; worker.alive = 0; worker.n = nUsers = n; srvsetup_atualizar(1000); }
+static void semListaAbreOFormulario(void) {
+  srvsetup_abrir(1); change(CODE); acionar(2);   // "Usar usuário e senha" do Quick Connect
+  assert(screen == USERS);
+  usuarios(2); assert(screen == USERS);
+  usuarios(0); assert(screen == PASSWORD && !username[0] && selected == 0);
+  back(); assert(screen == CODE);                // Voltar sai do login, sem ricochete
+  usuarios(0); assert(screen == CODE);
+  // Conexao que nao aceita mais o login: "Usuário e senha".
+  change(ERROR_SCREEN); recoveryAuth = 1; acionar(1);
+  assert(screen == USERS);
+  usuarios(0); assert(screen == PASSWORD);
+  // O caminho que ja existia: conectar pelo endereco.
+  change(LOGIN); usuarios(0); assert(screen == PASSWORD);
+  srvsetup_fechar();
+}
+
 int main(void) {
   srvTeste = 1;
   senhaNaoPassaDeUmLogin();
+  semListaAbreOFormulario();
   puts("srvsetup_login: PASS");
   return 0;
 }
