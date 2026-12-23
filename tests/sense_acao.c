@@ -804,6 +804,16 @@ static void testar_cenas_do_palco(void) {
     /* a propria sugestao e um pedido */
     senseacao_resolver_local("Até meia-noite", &r);
     assert(!strcmp(r.intencao, "janela") && b->tipo == SENSE_B_TITULOS && strstr(r.fala, "0h"));
+    /* as 21h40, "ate 11h" passa das 12 h: nao vira uma duracao de 11 horas nem
+       reaproveita o tempo dito antes */
+    mockConsent = FAROL_CONSENT_SO_TV;
+    senseacao_janela_definir(3600);
+    assert(senseacao_pedir("O que dá tempo de ver até 11h?") > 0);
+    assert(senseacao_janela_segundos() == 0);
+    senseacao_resolver_local("O que dá tempo de ver até 11h?", &r);
+    assert(strcmp(r.intencao, "janela"));
+    assert(senseacao_pedir("Tenho 2 horas") > 0 && senseacao_janela_segundos() == 7200);
+    mockConsent = FAROL_CONSENT_SIM;
     static const char *const DURACAO[] = { "filmes de até 90 min", "filmes de até 2h", "algo de até 2 horas", "filme até 2 horas" };
     for (int i = 0; i < 4; i++) { senseacao_resolver_local(DURACAO[i], &r); assert(strcmp(r.intencao, "janela")); }
     senseacao_janela_definir(0);

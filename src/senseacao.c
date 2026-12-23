@@ -3014,7 +3014,8 @@ int senseacao_avisar_titulo(void) {
 
 // ------------------------------------------------ o que cabe no tempo (O6) --
 // Segundos daqui ate a hora dita ("ate 23h30", "ate as 22h", "ate meia-noite",
-// "until 23:30"); 0 sem hora. Passou da hora, vale a de amanha, ate 12 h.
+// "until 23:30"); 0 sem hora. Passou da hora, vale a de amanha, ate 12 h; mais
+// longe que isso devolve -1: a frase disse uma hora, que nao e uma duracao.
 static int segundosAteDaFrase(const char *norm) {
   static const char *const ATE[] = { "ate as ", "ate a ", "ate ", "until ", "till ", "before ", "antes das ", "by " };
   char loc[48];
@@ -3051,7 +3052,7 @@ static int segundosAteDaFrase(const char *norm) {
   if (h < 0 || !horaLocal(agoraParede(), &tmv)) return 0;
   d = (h * 60 + m) * 60 - (tmv.tm_hour * 60 + tmv.tm_min) * 60;
   if (d <= 0) d += 86400;
-  return d <= 12 * 3600 ? d : 0;
+  return d <= 12 * 3600 ? d : -1;
 }
 // O6-05/06: o que termina antes da hora. As duracoes sao as do catalogo; sem
 // duracao o titulo entra por ultimo e sem promessa.
@@ -3063,6 +3064,7 @@ static int resolverJanela(const char *norm, int soFilme, int soSerie, SenseRespo
   struct tm t0, tf;
   time_t agora = agoraParede();
   SenseBloco *b;
+  if (seg < 0) return 0;
   dobrarAscii(txtLoc("Só filmes"), so, sizeof so);
   if (!seg && !(temSubstr(norm, "da tempo") || temSubstr(norm, "time for") || !strcmp(norm, "so filmes") || !strcmp(norm, so))) return 0;
   if (!seg) seg = senseacao_janela_segundos();
@@ -5331,8 +5333,8 @@ uint64_t senseacao_pedir(const char *frase) {
 
   dobrarAscii(limpa, norm, sizeof norm);
   { int j = segundosAteDaFrase(norm);
-    if (j <= 0) j = janelaDeFrase(norm);
-    if (j > 0) senseacao_janela_definir(j); }
+    if (!j) j = janelaDeFrase(norm);
+    if (j) senseacao_janela_definir(j); }   /* a hora fora da janela tambem encerra a anterior */
   pthread_mutex_lock(&trava);
   temRespAnterior = estadoAtual == SENSE_EST_PRONTO && respAtual.nBlocos > 0;
   if (temRespAnterior) {
