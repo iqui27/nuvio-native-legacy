@@ -10327,6 +10327,9 @@ void app_atualizar(float dt, Uint32 agora) {
     home_oculta(1);          // montada, nao pintada: o destaque nao gira
     home_atualizar(dt, agora);
     home_oculta(0);
+    // O menu que pediu a troca termina de fechar atras da pergunta: parado aqui, ele
+    // reaparecia inteiro por cima da Home na volta.
+    menu_atualizar(dt, agora);
     perfilsel_atualizar(dt, agora);
     if (perfilsel_pediu_repetir()) { sync_iniciar(); return; }
     int saidaPerfil = perfilsel_quer_sair();
