@@ -4177,7 +4177,8 @@ static void sincronizarFileiras(void) {
   // do mesmo tamanho (arranjo). Roda so no fio de desenho.
   static Fileira antigas[MAX_FIL];
   int nAntigas = nFileiras;
-  memcpy(antigas, fileiras, sizeof antigas);
+  // So as que existem: no Android sao 248 vagas de ~3 KB, ~770 KB por remontagem.
+  memcpy(antigas, fileiras, sizeof *antigas * (size_t)nAntigas);
 #ifdef NV_TOUCH_UI
   int livresAntes[MAX_FIL], toqueAntes = toqueFileira;
   memcpy(livresAntes, toqueLivreX, sizeof livresAntes);
@@ -4368,11 +4369,17 @@ static void sincronizarFileiras(void) {
     static unsigned sementePastas;
     static int sementePastasOk;
     if (!sementePastasOk) { sementePastasOk = 1; sementePastas = SDL_GetTicks() | 1u; }
+    const ColFolder *anterior=NULL;
     for(int i=0;i<col_n() && destino<MAX_FIL;i++) {
       const ColFolder *folder=col_folder(i);
       int grupoVisto=0;
       char chaveGrupo[192];
       if(!folder||!folder->group[0])continue;
+      // Pastas do mesmo grupo vem juntas: a anterior ja decidiu por esta, e a
+      // chave (snprintf) com a procura nas fileiras so rodam uma vez por grupo.
+      if(anterior&&!strcmp(anterior->groupId,folder->groupId)&&
+         !strcmp(anterior->group,folder->group))continue;
+      anterior=folder;
       col_chave_pasta(folder,chaveGrupo,sizeof chaveGrupo);
       for(int j=0;j<destino;j++) {
         if(!strcmp(fileiras[j].chave,chaveGrupo)){grupoVisto=1;break;}
@@ -4381,7 +4388,9 @@ static void sincronizarFileiras(void) {
       { Fileira v={0};
         v.n=col_grupo_chave(chaveGrupo,v.folders,MAX_CARDS);
         if(!v.n)continue;
-        col_ordenar_pastas(v.folders,v.n,fil_ordem(chaveGrupo),sementePastas);
+        // Uma pasta nao se ordena: sem pedir a trava das fileiras por nada (a
+        // espera nela aparece duas vezes na pilha do quadro de 58 ms).
+        if(v.n>1)col_ordenar_pastas(v.folders,v.n,fil_ordem(chaveGrupo),sementePastas);
         v.tipo=FILEIRA_CATALOGOS;
         v.forma=col_grupo_forma_chave(chaveGrupo);
         snprintf(v.chave,sizeof v.chave,"%s",chaveGrupo);

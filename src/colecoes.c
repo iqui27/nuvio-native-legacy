@@ -1432,21 +1432,27 @@ void col_chave_pasta(const ColFolder *f, char *dst, unsigned n) {
   snprintf(dst, n, "collection_%s", f ? (f->groupId[0] ? f->groupId : f->group) : "");
 }
 
+// A chave desta pasta e `chave`? A pergunta de col_chave_pasta + strcmp sem
+// montar o texto: a montagem da Home a faz pastas x grupos vezes, duas vezes
+// por grupo, e o snprintf aparecia na pilha do quadro de 104 ms da TCL. Os dois
+// nomes cabem inteiros na chave (64 + 11 < 192), entao nada e cortado.
+static int colPastaTemChave(const ColFolder *f, const char *chave) {
+  const char *id = f->groupId[0] ? f->groupId : f->group;
+  return !strncmp(chave, "collection_", 11) && !strcmp(chave + 11, id);
+}
+
 int col_grupo_chave(const char *chave, int *indices, int max) {
   int n = 0;
-  for (int i = 0; i < count && n < max; i++) {
-    char k[192]; col_chave_pasta(&PASTA(i), k, sizeof k);
-    if (!strcmp(k, chave)) indices[n++] = i;
-  }
+  for (int i = 0; i < count && n < max; i++)
+    if (colPastaTemChave(&PASTA(i), chave)) indices[n++] = i;
   return n;
 }
 
 int col_grupo_forma_chave(const char *chave) {
   int conta[COL_FORMA_N] = {0}, primeiro = -1, melhor;
   for (int i = 0; i < count; i++) {
-    char k[192]; col_chave_pasta(&PASTA(i), k, sizeof k);
     int f = PASTA(i).forma;
-    if (strcmp(k, chave) || f < 0 || f >= COL_FORMA_N) continue;
+    if (!colPastaTemChave(&PASTA(i), chave) || f < 0 || f >= COL_FORMA_N) continue;
     if (primeiro < 0) primeiro = f;
     conta[f]++;
   }
