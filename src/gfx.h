@@ -1050,6 +1050,11 @@ extern int gfx_brilho_geracoes, gfx_brilho_fbo_trocas;
 void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a);
 // O mesmo, com `pb` de 0 (cor) a 1 (preto e branco).
 int  gfx_programas_enxutos(void);
+// O cartao do titulo (GFX_JANELA, janela em gfx_janela_atual) com as duas rampas de
+// tres paradas da mesma tinta, em x e em y (fracao de r), numa passada. `pg`/`e` =
+// uPar do GFX_JANELA. Devolve 0 sem desenhar nada quando nao da para juntar.
+int gfx_janela_veus(GfxRect r, GLuint tex, float texAsp, float raioPx, float pg, float e, float a,
+                    const float *px, const unsigned *cx, const float *py, const unsigned *cy);
 void gfx_arte_cover_veu(GfxRect r, GLuint tex, float texAsp, float raioPx, float a,
                         float y0, float h, int n, const float *pos, const unsigned *cor);
 void gfx_arte_cover_pb(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float pb, float a);

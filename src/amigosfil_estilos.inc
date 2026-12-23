@@ -70,12 +70,6 @@ static void afAnelTok(GfxRect r, float raioPx, float esp, unsigned c, float a) {
   gfx_anel(r, raio, esp, afCanal(c, 24), afCanal(c, 16), afCanal(c, 8), afCanal(c, 0) * a);
 }
 
-static void afVeu2(GfxRect r, float raioPx, float p0, unsigned c0, float p1, unsigned c1) {
-  const float pos[2] = { p0, p1 };
-  const unsigned cor[2] = { c0, c1 };
-  gfx_degrade(r, raioPx, 0, 2, pos, cor);
-}
-
 static TxtLinha afTxt(TxtEstilo e, const char *s, unsigned c) {
   return txt_linha(e, s ? s : "", afCanalI(c, 24), afCanalI(c, 16), afCanalI(c, 8), afCanalI(c, 0));
 }
@@ -703,12 +697,20 @@ static void afDesenharCartaoB(int i, GfxRect base, float f, int foco, float a) {
   const CatItem *ci = idxCat >= 0 ? cat_item(idxCat) : NULL;
   const char *u = afArteDeitada(&b->repr);
   GLuint tex = u && u[0] ? tex_obter_larg(u, base.w) : 0;
-  if (tex) gfx_arte_cover(capa, tex, tex_aspecto(u), NV_R_CARD, 0, a);
-  else afCorTok(capa, NV_R_CARD, NV_C_GLASS_SOLID, a);
-
-  afVeu2((GfxRect){ capa.x, capa.y, capa.w, capa.h * 0.48f }, NV_R_CARD,
-         0.0f, NV_C_FLOW00_HERO_SCRIM_65, 1.0f, NV_C_FLOW00_VIGNETTE_OPEN);
-  afVeu2(capa, NV_R_CARD, 0.36f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  // Os dois veus da prancha (topo 65 % ate 0,48; base de 0,36 ao pe) num degrade
+  // so de quatro paradas, no mesmo fragmento da arte: 0,36 e 0,48 levam a soma
+  // dos dois. Eram duas passadas a mais por cartao, e com cinco cartoes na tela
+  // a Home caia de 60 para 40 fps na TCL (23/12).
+  { const float pos[4] = { 0.0f, 0.36f, 0.48f, 1.0f };
+    const unsigned topo = NV_C_FLOW00_HERO_SCRIM_65, pe = NV_C_FLOW00_TITLE_SCRIM;
+    const unsigned cor[4] = {
+      topo, (topo & ~255u) | (unsigned)((float)(topo & 255u) * (1.0f - 0.36f / 0.48f) + 0.5f),
+      (pe & ~255u) | (unsigned)((float)(pe & 255u) * (0.12f / 0.64f) + 0.5f), pe };
+    if (tex) gfx_arte_cover_veu(capa, tex, tex_aspecto(u), NV_R_CARD, a, 0.0f, capa.h, 4, pos, cor);
+    else {
+      afCorTok(capa, NV_R_CARD, NV_C_GLASS_SOLID, a);
+      gfx_degrade(capa, NV_R_CARD, 0, 4, pos, cor);
+    } }
 
   afLogoOuTituloB(ci, b->titulo, capa, a);
 

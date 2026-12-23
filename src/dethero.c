@@ -220,7 +220,8 @@ void dethero_veus(float a) {
 static unsigned scrim(float alfa) {
   return (NV_C_BG_NEUTRAL & 0xFFFFFF00u) | (unsigned)(anim_clamp(alfa, 0.0f, 1.0f) * 255.0f + 0.5f);
 }
-void dethero_veus_janela(GfxRect r, float raioPx, float ox, float a) {
+// A arte do cartao e os veus juntos (gfx_janela_veus); 0 = desenhe os dois.
+static int veusJanela(GfxRect r, float raioPx, float ox, float a, GLuint tex, float asp, float pg, float e) {
   const float l95 = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95), l65 = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_65);
   const float b90 = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_90);
   const float px[3] = { 0.0f, DH_VEU_LADO_MEIO, DH_VEU_LADO_FIM };
@@ -229,10 +230,16 @@ void dethero_veus_janela(GfxRect r, float raioPx, float ox, float a) {
   const unsigned cy[3] = { scrim(0.0f), scrim(b90 * a), scrim(a) };
   float p[3], q[3];
   int i;
-  if (a <= 0.002f || r.w <= 0.0f || r.h <= 0.0f) return;
+  if (a <= 0.002f || r.w <= 0.0f || r.h <= 0.0f) return 0;
   for (i = 0; i < 3; i++) p[i] = (px[i] * NV_TELA_W + ox - r.x) / r.w;
   for (i = 0; i < 3; i++) q[i] = (py[i] * NV_TELA_H - r.y) / r.h;
+  if (tex) return gfx_janela_veus(r, tex, asp, raioPx, pg, e, a, p, cx, q, cy);
   gfx_degrade_par(r, raioPx, 3, p, cx, 3, q, cy);
+  return 1;
+}
+void dethero_veus_janela(GfxRect r, float raioPx, float ox, float a) { veusJanela(r, raioPx, ox, a, 0, 0.0f, 0.0f, 0.0f); }
+int dethero_janela(GfxRect r, GLuint tex, float asp, float raioPx, float ox, float pg, float e, float a) {
+  return tex ? veusJanela(r, raioPx, ox, a, tex, asp, pg, e) : 0;
 }
 
 // ---------------------------------------------------------------- botoes

@@ -11967,6 +11967,8 @@ static void carFundo(void) {
                           ak * expandida * (1.0f - (especial ? pg : 0.85f * pg)), pg);
         continue;
       }
+      if (veusCb && !especial &&
+          dethero_janela(r, tex, gfx_tex_aspect_atual, raio, r.x - h.x, 0.85f * pg, expandida, ak)) continue;
       gfx_rect(r, tex, GFX_JANELA, veu, (especial ? pg : 0.85f * pg), expandida,
                raio / r.h, 1, 1, 1, ak * (especial ? 1.0f - 0.002f * expandida : 1.0f));
       if (veusCb) dethero_veus_janela(r, raio, r.x - h.x, ak); }

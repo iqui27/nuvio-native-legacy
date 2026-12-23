@@ -86,7 +86,7 @@ static int b3Ativo = -1;
 // MEDIDO na TCL Smart TV Pro (Mali-G52, 23/12/2026), fileira da Home parada, por
 // quadro: sombra 6,8 ms, cartao 6,4, degrade 5,7, brilho 4,3. gfx_rect troca de
 // programa sozinho quando os uniforms garantem o MESMO pixel (varEscolher).
-enum { PV_CARD, PV_CARD_VEU, PV_FUNDO, PV_SOMBRA, PV_BRILHO, PV_ARTE, PV_ARTE_VEU, PV_N };
+enum { PV_CARD, PV_CARD_VEU, PV_FUNDO, PV_SOMBRA, PV_BRILHO, PV_ARTE, PV_ARTE_VEU, PV_FUNDO_VEU, PV_JANELA_VEUS, PV_N };
 static const struct { short modo; const char *defs; } PV[PV_N] = {
   [PV_CARD]     = { GFX_CARD,      "#define NV_VAR_REPOUSO 1\n" },
   [PV_CARD_VEU] = { GFX_CARD,      "#define NV_VAR_REPOUSO 1\n#define NV_VAR_VEU 1\n" },
@@ -95,11 +95,14 @@ static const struct { short modo; const char *defs; } PV[PV_N] = {
   [PV_BRILHO]   = { GFX_BRILHO,    "#define NV_VAR_DESENHO 1\n" },
   [PV_ARTE]     = { GFX_ARTE_M6,   "#define NV_VAR_ARTE 1\n" },
   [PV_ARTE_VEU] = { GFX_ARTE_M6,   "#define NV_VAR_ARTE 1\n#define NV_VAR_VEU 1\n" },
+  [PV_FUNDO_VEU] = { GFX_FUNDO_VEU, "#define NV_VAR_UMA 1\n" },
+  [PV_JANELA_VEUS] = { GFX_JANELA, "#define NV_VAR_VEUS 1\n" },
 };
 static Programa progsVar[PV_N];
 static int varFalhou[PV_N];
 static GLuint sombraTab;        // sombraTabela: a textura do PV_SOMBRA
 unsigned gfx_var_desligadas;   // bit n = PV_n desligada (testes e medida na TV)
+static int janelaVeusPedido;   // gfx_janela_veus: o proximo GFX_JANELA leva as duas rampas
 static int arteVeuPedido;      // gfx_arte_cover_veu: o proximo GFX_ARTE_M6 leva o degrade
 
 static int gfxModoB3Idx(int m) {
@@ -1635,10 +1638,27 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "}\n",
   // GFX_JANELA — o cartao do carrossel. Ver a nota em gfx.h.
   // uFoco = forca do veu, uPar.x = apagar da pagina rolada, uPar.y = qual veu.
+  // Variante enxuta (gfx_janela_veus): a arte e as duas rampas da prancha num
+  // fragmento so, um pontilhado. uG4p = deslocamento e escala do cover, ja
+  // contados no C; uG4c0/1 = rampa em x, uG4c2/3 = em y (posicoes e alfas).
+  "#ifdef NV_VAR_VEUS\n"
+  "uniform vec4 uG4c0, uG4c1, uG4c2, uG4c3;\n"
+  "uniform NV_HP vec4 uG4p;\n"
+  "void main(){\n"
+  "  float m = bordaR(vUv, uRaio, uAspect);\n"
+  "  vec3 c = texture2D(uTex, clamp(uG4p.xy + vUv * uG4p.zw, 0.0, 1.0)).rgb;\n"
+  "  c = mix(c, uFundo, uPar.x * (1.0 - uPar.y));\n"
+  "  float h = uG4c1.x + dot(clamp((vUv.xx - uG4c0.xz) * uG4c0.yw, 0.0, 1.0), uG4c1.yz);\n"
+  "  float v = uG4c3.x + dot(clamp((vUv.yy - uG4c2.xz) * uG4c2.yw, 0.0, 1.0), uG4c3.yz);\n"
+  "  float w = 1.0 - (1.0 - h) * (1.0 - v), aj = uCor.a * (1.0 - uPar.x * uPar.y);\n"
+  "  float a = 1.0 - (1.0 - aj) * (1.0 - w);\n"
+  "  gl_FragColor = nv_dither((c * aj * (1.0 - w) + uCor.rgb * w) / max(a, 0.0001), a * m);\n"
+  "}\n"
+  "#else\n"
   "void main(){\n"
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
-  "  vec2 u = uJan.xy + vUv * uJan.zw;\n"
+  "  NV_HP vec2 u = uJan.xy + vUv * uJan.zw;\n"
   // No estado de CARTAO o veu e so o canto de baixo a esquerda, sob o texto
   // (uPar.y = 0); na pagina cheia, a vinheta do GFX_DETALHE (uPar.y = 1).
   // SO O VEU DO ESTADO EM CENA E CALCULADO: assentado (uPar.y 0 ou 1) o outro
@@ -1664,7 +1684,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  if (uCor.r < 0.5) { float va = clamp(a, 0.0, 1.0) * uFoco;\n"
   "    va = 1.0 - (1.0 - va) * (1.0 - uPar.x * (1.0 - uPar.y));\n"
   "    gl_FragColor = nv_dither(uFundo, va * uCor.a * m * (1.0 - uPar.x * uPar.y)); return; }\n"
-  "  vec2 uv = u;\n"
+  "  NV_HP vec2 uv = u;\n"
   "  if (uTexAsp > 0.0) { float ra = 1.7777778 / uTexAsp;\n"
   "    if (ra > 1.0) uv.y = (uv.y - 0.5) / ra + 0.5; else uv.x = (uv.x - 0.5) * ra + 0.5; }\n"
   "  vec3 c = texture2D(uTex, clamp(uv, 0.0, 1.0)).rgb;\n"
@@ -1679,7 +1699,8 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // Efeitos leves: sem dither onde a arte domina (v < 0.5), como no destaque.
   "  float aj = uCor.a * m * (1.0 - v * vaz) * (1.0 - uPar.x * e);\n"
   "  gl_FragColor = (uLeve > 0.5 && v < 0.5) ? vec4(c, aj) : nv_dither(c, aj);\n"
-  "}\n",
+  "}\n"
+  "#endif\n",
 
   // GFX_VEU_CSS — degrade de uma borda a outra (ver gfx.h). Sem SDF: o veu e
   // sempre um retangulo de borda de tela.
@@ -2236,6 +2257,18 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   [GFX_FUNDO_VEU] =
   // O GFX_SNAP de uma fonte FBO e o GFX_VEU_CSS por cima dele, na mesma passada
   // opaca. O fundo e arredondado a 8 bits antes do veu, como saia na tela.
+  // Variante enxuta: rampa reta (uFoco 1, o veu da Busca) e UM pontilhado so, no
+  // fim. Dois pontilhados e um pow por pixel da tela inteira seguravam a Busca
+  // parada em 48 fps na TCL; sem este modo ela dava 60 (23/12).
+  "#ifdef NV_VAR_UMA\n"
+  "void main(){\n"
+  "  float b = uPar.x - 8.0 * step(7.5, uPar.x);\n"
+  "  vec3 c = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)).rgb;\n"
+  "  float d = b < 0.5 ? 1.0 - vUv.y : b < 1.5 ? vUv.y : b < 2.5 ? vUv.x : 1.0 - vUv.x;\n"
+  "  float g = 1.0 - clamp(d / max(uPar.y, 0.001), 0.0, 1.0);\n"
+  "  gl_FragColor = nv_dither(mix(c, uCor.rgb, uRaio + (1.0 - uRaio) * uCor.a * g), 1.0);\n"
+  "}\n"
+  "#else\n"
   "void main(){\n"
   "  float pont = step(7.5, uPar.x), b = uPar.x - 8.0 * pont;\n"
   "  vec3 c = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)).rgb;\n"
@@ -2246,7 +2279,8 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float g = uFoco > 0.0 ? pow(1.0 - d, uFoco) : 1.0 - smoothstep(0.0, 1.0, d);\n"
   "  vec4 v = nv_dither(uCor.rgb, uRaio + (1.0 - uRaio) * uCor.a * g);\n"
   "  gl_FragColor = vec4(mix(c, v.rgb, v.a), 1.0);\n"
-  "}\n",
+  "}\n"
+  "#endif\n",
   [GFX_DEGRADE_PAR] =
   // Dois GFX_GRAD4 cruzados do mesmo rect (uG4c/uG4p em x, uG4d/uG4q em y),
   // compostos aqui: cada um com o seu dither, como nas duas passadas.
@@ -3605,6 +3639,8 @@ static int varEscolher(GfxModo modo, float foco, float parx, float ca, float raz
   int v = -1;
   if (modo == GFX_FUNDO_DIN) {
     if (parx <= 0.0f && ca * gfx_opacidade_grupo >= 0.999f) v = PV_FUNDO;
+  } else if (modo == GFX_FUNDO_VEU) {
+    if (foco == 1.0f) v = PV_FUNDO_VEU;
   } else if (!blendLigado || misturaEspecial) return -1;   // sem `discard`, a mistura e que apaga o canto
   else if (modo == GFX_CARD) {
     static const float zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -3617,6 +3653,8 @@ static int varEscolher(GfxModo modo, float foco, float parx, float ca, float raz
     if (gfxG4p[2] * razao >= 6.0f * gfxG4c[0][0] && gfxG4p[3] >= 6.0f * gfxG4c[0][0]) v = PV_SOMBRA;
   } else if (modo == GFX_BRILHO) {
     if (parx <= 0.5f) v = PV_BRILHO;
+  } else if (modo == GFX_JANELA) {
+    if (janelaVeusPedido) v = PV_JANELA_VEUS;
   } else if (modo == GFX_ARTE_M6) {
     if (arteVeuPedido) v = PV_ARTE_VEU;
     else if (parx <= 0.5f && foco <= 0.0f) v = PV_ARTE;
@@ -8250,6 +8288,38 @@ void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTop
 // A arte do cartao com o degrade vertical por cima (`y0` e `h` em px a partir do
 // topo de `r`; paradas e cores como em gfx_degrade), numa passada so. Com a arte
 // ainda entrando, ou sem o programa pronto, sai em duas, como antes.
+// O CARTAO DO TITULO COM OS VEUS DA PRANCHA NUMA PASSADA. Separados eram a arte
+// com mistura e duas rampas de tela quase cheia por cima, em cada quadro: a pagina
+// do titulo em forma de cartao ficava em 19 fps na TCL (23/12). As paradas tem a
+// mesma tinta; so o alfa muda. 0 = nao da para juntar, desenhe separado.
+int gfx_janela_veus(GfxRect r, GLuint tex, float texAsp, float raioPx, float pg, float e, float a,
+                    const float *px, const unsigned *cx, const float *py, const unsigned *cy) {
+  float c[4], f[4], ra, sx, sy, ox, oy;
+  if (!tex || r.w <= 0.0f || r.h <= 0.0f || !blendLigado || misturaEspecial || gfx_modos_desligados ||
+      gfx_desliza_atual != 0.0f || !progsVar[PV_JANELA_VEUS].prog ||
+      ((gfx_var_desligadas >> PV_JANELA_VEUS) & 1u)) return 0;
+  for (int i = 0; i < 3; i++)
+    if ((cx[i] ^ cx[0]) & ~255u || (cy[i] ^ cx[0]) & ~255u) return 0;
+  for (int k = 0; k < 2; k++) {
+    const float *p = k ? py : px;
+    const unsigned *q = k ? cy : cx;
+    for (int i = 0; i < 3; i++) f[i] = (float)(q[i] & 255u) / 255.0f;
+    gfxG4c[2 * k][0] = p[0]; gfxG4c[2 * k][1] = 1.0f / fmaxf(p[1] - p[0], 0.0001f);
+    gfxG4c[2 * k][2] = p[1]; gfxG4c[2 * k][3] = 1.0f / fmaxf(p[2] - p[1], 0.0001f);
+    gfxG4c[2 * k + 1][0] = f[0]; gfxG4c[2 * k + 1][1] = f[1] - f[0];
+    gfxG4c[2 * k + 1][2] = f[2] - f[1]; gfxG4c[2 * k + 1][3] = 0.0f;
+  }
+  ox = gfx_janela_atual[0]; oy = gfx_janela_atual[1]; sx = gfx_janela_atual[2]; sy = gfx_janela_atual[3];
+  ra = texAsp > 0.0f ? 1.7777778f / texAsp : 1.0f;
+  if (ra > 1.0f) { oy = (oy - 0.5f) / ra + 0.5f; sy /= ra; }
+  else { ox = (ox - 0.5f) * ra + 0.5f; sx *= ra; }
+  gfxG4p[0] = ox; gfxG4p[1] = oy; gfxG4p[2] = sx; gfxG4p[3] = sy;
+  corRgba(cx[0], c);
+  janelaVeusPedido = 1;
+  gfx_rect(r, tex, GFX_JANELA, 0.0f, pg, e, raioPx > 0.0f ? fminf(raioPx / r.h, 0.5f) : 0.0f, c[0], c[1], c[2], a);
+  janelaVeusPedido = 0;
+  return 1;
+}
 void gfx_arte_cover_veu(GfxRect r, GLuint tex, float texAsp, float raioPx, float a,
                         float y0, float h, int n, const float *pos, const unsigned *cor) {
   int junta = tex && n >= 2 && n <= 4 && raioPx > 0.0f && r.w > 0.0f && r.h > 0.0f && a >= 0.999f &&

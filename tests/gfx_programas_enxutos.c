@@ -150,6 +150,33 @@ static void cRadial3(void) {
   gfx_degrade_radial((GfxRect){ 0, 0, W, H }, .2f, .3f, .8f, .9f, 3, pos, cor);
 }
 
+static void cFundoVeu(void) {   // o fundo da Busca: assado pendente + veu reto
+  cRadial3();
+  gfx_veu_css_base((GfxRect){ 0, 0, W, H }, 0, 1.0f, 1.0f, 0.60f, 0.45f);
+}
+
+// O cartao do titulo e o vizinho, com as rampas de dethero_veus_janela.
+static void janela(GfxRect r, float raio, float pg, float e, float a) {
+  const float px[3] = { -.08f, .37f, .76f }, py[3] = { .5f, .87f, 1.02f };
+  const unsigned cx[3] = { 0x0B0B0CDAu, 0x0B0B0CA6u, 0x0B0B0C00u }, cy[3] = { 0x0B0B0C00u, 0x0B0B0CE6u, 0x0B0B0CFFu };
+  unsigned x[3], y[3];
+  for (int i = 0; i < 3; i++) {
+    x[i] = (cx[i] & ~255u) | (unsigned)((cx[i] & 255u) * a + .5f);
+    y[i] = (cy[i] & ~255u) | (unsigned)((cy[i] & 255u) * a + .5f);
+  }
+  if (gfx_janela_veus(r, arte, 16.0f / 9.0f, raio, pg, e, a, px, x, py, y)) return;
+  gfx_tex_aspect_atual = 16.0f / 9.0f;
+  gfx_rect(r, arte, GFX_JANELA, 0, pg, e, raio / r.h, 1, 1, 1, a);
+  gfx_tex_aspect_atual = 0;
+  gfx_degrade_par(r, raio, 3, px, x, 3, py, y);
+}
+static void cJanela(void) {
+  gfx_janela_atual[0] = .068f; gfx_janela_atual[1] = .024f; gfx_janela_atual[2] = .865f; gfx_janela_atual[3] = .952f;
+  janela((GfxRect){ 130, 26, 1660, 1028 }, 40, 0, 0, 1);
+  janela((GfxRect){ 1824, 26, 1660, 1028 }, 40, 0, 0, .5f);
+  gfx_janela_atual[0] = gfx_janela_atual[1] = 0; gfx_janela_atual[2] = gfx_janela_atual[3] = 1;
+}
+
 static unsigned char *pinta(void (*f)(void), unsigned desligadas) {
   unsigned char *b = malloc(W * H * 4);
   assert(b);
@@ -177,7 +204,7 @@ static int caso(const char *nome, void (*f)(void), int tol, long bordaMax) {
     for (long i = 0; i < (long)W * H * 4; i++) {
       int x = abs((int)a[i] - (int)b[i]);
       if (x > pior) pior = x;
-      if (x > tol + d) fora++;
+      if (x > tol + d) { fora++; if (getenv("ONDE") && fora % 4001 == 1) printf("  %s x=%ld y=%ld c=%ld a=%d b=%d\n", nome, i / 4 % W, H - 1 - i / 4 / W, i % 4, a[i], b[i]); }
       mudou |= x != 0;
     }
     printf("%s %-10s dither=%d pior=%d fora=%ld%s\n", fora > bordaMax ? "FALHOU" : "ok", nome, d, pior, fora, mudou ? "" : " (identico)");
@@ -212,7 +239,7 @@ int main(void) {
   gfx_tamanho_alvo(W, H);
   assert(gfx_iniciar());
   for (int i = 0; i < 24; i++) gfx_aquecer();
-  assert(gfx_programas_enxutos() == 7);
+  assert(gfx_programas_enxutos() == 9);
   arte = textura(512, 288); arteAlta = textura(200, 300);
   falhou |= caso("card", cCard, 1, 64);   // quina: a mistura arredonda alfa 254/255
   falhou |= caso("contem", cContem, 0, 0);
@@ -222,8 +249,10 @@ int main(void) {
   falhou |= caso("brilho", cBrilho, 1, 0);
   falhou |= caso("arte", cArte, 1, 0);
   falhou |= caso("arte+veu", cArteVeu, 2, 6000);
+  falhou |= caso("janela", cJanela, 3, 6000);   // a franja clara do canto some
   falhou |= caso("radial", cRadial, 2, 0);
   falhou |= caso("radial3", cRadial3, 2, 0);
+  falhou |= caso("fundo+veu", cFundoVeu, 2, 0);
   { int antes = gfx_n_fundo_assados;   // assado uma vez, nao por quadro
     for (int i = 0; i < 5; i++) free(pinta(cRadial, 0));
     if (gfx_n_fundo_assados != antes + 1) { puts("FALHOU radial assado por quadro"); falhou = 1; } }
