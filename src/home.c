@@ -5158,7 +5158,8 @@ static void home_atualizar_(float dt, Uint32 agora) {
 
   const int motionReduzido = ajustes_animacoes_reduzidas();
   { float alvoSob = homeSobMenu ? 0.0f : 1.0f;
-    sobMenuFade = motionReduzido ? alvoSob
+    float passo = dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS;
+    sobMenuFade = motionReduzido ? anim_clamp(alvoSob, sobMenuFade - passo, sobMenuFade + passo)
                 : anim_mola(sobMenuFade, alvoSob, dt, NV_MOLA_TELA); }
 #ifdef NV_TOUCH_UI
   toqueHeroAtualizar(dt, agora, heroOculto, motionReduzido);

@@ -789,6 +789,8 @@ void menu_atualizar(float dt, Uint32 agora) {
     // seria um defeito, nao um repique).
     if (!aberto && expande < 0.0f) { expande = 0.0f; if (expandeV < 0.0f) expandeV = 0.0f; }
   }
+  // Reduzidas: a mola salta, e a linha acesa sumia antes do painel que apaga.
+  if (!aberto && !railFixa() && (anim_politica_reduzida || ajustes_animacoes_reduzidas())) return;
   for (int i = 0; i < NV_MENU_FOCOS; i++) {
     float a = (aberto && i == linha) ? 1.0f : 0.0f;
     // Quem sai apaga na MESMA mola de quem entra (MOVIMENTO.md, regra 1): com
