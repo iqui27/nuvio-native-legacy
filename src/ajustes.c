@@ -9107,7 +9107,15 @@ static int foraDestaPlataforma(int op) {
 #if !defined(NV_WEBOS) || !defined(NV_DV7_CONVERSION) || !defined(NV_MP4_BD_TEST) || defined(NV_TPK) || defined(NV_ANDROID)
   if (op == AJ_MP4_BD_TEST) return 1;
 #endif
-#if defined(NV_TPK) || defined(NV_ANDROID) || defined(__EMSCRIPTEN__)
+  // Audio from another version: neither player reads the audio alone from a
+  // file, and only the LG/Samsung servers follow another cut while it plays.
+#if defined(NV_TPK) || defined(NV_ANDROID)
+  if (op == AJ_EXT_AUDIO_MODO) return 1;
+#endif
+#ifdef NV_ANDROID
+  if (op == AJ_EXT_AUDIO_SEGUIR || op == AJ_EXT_AUDIO_AVISO) return 1;
+#endif
+#ifdef __EMSCRIPTEN__
   if ((op >= AJ_EXT_AUDIO && op <= AJ_EXT_AUDIO_AUTO) || op == AJ_EXT_AUDIO_COPIAS || op == AJ_EXT_AUDIO_ORDEM) return 1;
 #endif
   // Legacy depth keys remain positional, but only switch/intensity are shown.
