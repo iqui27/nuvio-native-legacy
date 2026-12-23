@@ -13,6 +13,7 @@
 // Icones derivados dos SVGs originais do sidebar, com alpha e recortes reais.
 #include "horafmt.h"
 #include "menu.h"
+#include "fusao.h"
 #include "avatar_inicial.h"
 #include "layout.h"
 #include "relogiocap.h"
@@ -274,6 +275,9 @@ static Uint32 buscaDesde;
 enum { CONTA_TROCAR, CONTA_PERFIL, CONTA_AJUSTES, CONTA_N };
 static int   conta = 0, contaLinha = 0, contaSoltarOk = 0;
 static float contaAbre = 0.0f;
+// Escolheu em Sua conta: a barra fecha escondida, em vez de reacender por baixo.
+static int   contaEscolheu;
+static float corpoA = 1.0f;
 static void icone(int d, float cx, float cy, float s, float r, float g, float b, float a);
 static void corAvatar(const char *hex, float *r, float *g, float *b);
 static int  tvAtivo(void);
@@ -626,6 +630,7 @@ int menu_pediu_spotlight(void) { int p = pediuSpot; pediuSpot = 0; return p; }
 static int contaMostra(int i) { return i != CONTA_PERFIL || mostra(MENU_PERFIL); }
 static void contaAtivar(void) {
   conta = 0;
+  contaEscolheu = 1;
   if (contaLinha == CONTA_TROCAR) {
     escolheu = 1;
     pediuTrocar = 1;
@@ -732,11 +737,9 @@ void menu_evento(const SDL_Event *e) {
 
 void menu_atualizar(float dt, Uint32 agora) {
   if (!aberto) conta = 0;
-  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
-    contaAbre = conta ? 1.0f : 0.0f;
-  } else {
-    contaAbre = anim_mola(contaAbre, conta ? 1.0f : 0.0f, dt, conta ? NV_MOLA_CONTA_ABRE : NV_MOLA_CONTA_FECHA);
-  }
+  contaAbre = fusao_mola(contaAbre, conta ? 1.0f : 0.0f, dt, conta ? NV_MOLA_CONTA_ABRE : NV_MOLA_CONTA_FECHA);
+  if (contaEscolheu && (aberto || (contaAbre < 0.01f && expande < 0.01f))) contaEscolheu = 0;
+  corpoA = contaEscolheu ? 0.0f : fusao_rampa(corpoA, 1.0f, dt, 160.0f);
   if (buscaOk && !buscaLongo && aberto && segurar_venceu(agora, buscaDesde ? buscaDesde : 1, "menu busca")) {
     buscaLongo = 1;
     pediuSpot = 1;   // o Spotlight abre por cima de tudo: nao fecha a camada
@@ -973,6 +976,7 @@ static void contaDesenhar(float a) {
   float tw = NV_LAYOUT_REAL_W / gfx_escala(), th = NV_LAYOUT_REAL_H / gfx_escala();
   float vr, vg, vb, va, y = 120.0f + 8.0f * (1.0f - a);
   int vidro = ajustes_vidro(), k = 0;
+  float pa = anim_clamp(a * 1.8f, 0.0f, 1.0f);   // a placa cobre a da barra antes de ela sair
   GfxRect painel = { 48.0f, y, 400.0f, 354.0f };
   GfxRect av = { 76.0f, y + 28.0f, 56.0f, 56.0f };
   float raio = (float)NV_R_PANEL_LG / painel.h;
@@ -988,16 +992,17 @@ static void contaDesenhar(float a) {
   { float b = 40.0f, dy = 14.0f;
     GfxRect s = { painel.x - b, painel.y + dy - b, painel.w + 2.0f * b, painel.h + 2.0f * b };
     gfx_sombra_sob(s, 1.0f, b * 1.41f * gfx_escala(), ((float)NV_R_PANEL_LG + b) / s.h,
-                   0, 0, 0, (vidro ? 0.36f : 0.45f) * a, painel, (float)NV_R_PANEL_LG, vidro ? 0.0f : a); }
+                   0, 0, 0, (vidro ? 0.36f : 0.45f) * pa, painel, (float)NV_R_PANEL_LG, vidro ? 0.0f : pa); }
   if (vidro) {
     gfx_vidro_camada = 1;
-    gfx_vidro_material(painel, raio, .86f, a);
+    gfx_vidro_material(painel, raio, .86f, pa);
     gfx_vidro_camada = 0;
   } else {
     float sr, sg, sb, sa;
     contaTok(NV_C_SOLID_INFO, &sr, &sg, &sb, &sa);
-    gfx_cor(painel, raio, sr, sg, sb, sa * a);
+    gfx_cor(painel, raio, sr, sg, sb, sa * pa);
   }
+  a = anim_suave(anim_clamp((a - 0.35f) / 0.65f, 0.0f, 1.0f));   // o conteudo, depois da placa
 
   { GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
     GLuint tex = avLocal ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
@@ -1061,9 +1066,11 @@ void menu_desenhar(Uint32 agora) {
   if(!layout_desktop_ativo() && destino==MENU_AJUSTES && !aberto && desliza<.002f && expande<=.004f)return;
   float ant = gfx_escala();
   // O corpo do menu e "Sua conta" se fundem: nenhum dos dois some num quadro.
-  if (contaAbre < 0.99f) {
+  // As linhas ocupam o mesmo lugar: as da barra saem antes de as da conta acenderem.
+  float corpo = corpoA * (1.0f - anim_suave(anim_clamp(contaAbre / 0.6f, 0.0f, 1.0f)));
+  if (corpo > 0.002f) {
     const float og = gfx_opacidade_grupo;
-    gfx_opacidade_grupo = og * (1.0f - contaAbre);
+    gfx_opacidade_grupo = og * corpo;
     gfx_escala_sair(NV_MENU_ESCALA);   // fator FIXO, nao o do Tamanho da interface
     menu_desenharCorpo_(agora);
     gfx_escala_sair(ant);
