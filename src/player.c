@@ -13701,6 +13701,7 @@ void player_shot_quadro_cru(int sim) { shotQuadroCru = sim; }
 void player_shot_engasgos(Uint32 agora, int n) {
   engasgoN = n < PLR_ENGASGO_MAX ? n : PLR_ENGASGO_MAX;
   for (int i = 0; i < engasgoN; i++) engasgoT[i] = agora - 20000u * (Uint32)(i + 1);
+  abertoEm = (agora - PLR_ENGASGO_JANELA_MS) | 1u;   // os 2 min da janela sao desta reproducao
 }
 // O furo de verdade (alfa 0, como na TV) em vez da arte fazendo de video.
 void player_shot_furo_real(void) { shotSemFuro = 0; }
