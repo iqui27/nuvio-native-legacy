@@ -92,7 +92,8 @@ static void psTextos(void) {
     if (f->quadros == 1) copiarTxtUi(P.playerTxt, sizeof P.playerTxt, i18n("Um quadro descartado"));
     else snprintf(P.playerTxt, sizeof P.playerTxt, i18n("%d quadros descartados"), (int)f->quadros);
     P.playerCor = f->quadros >= 100 ? 2 : 0;
-  } else { copiarTxtUi(P.playerTxt, sizeof P.playerTxt, i18n("Decodificação sem erro")); P.playerCor = 1; }
+  } else if (f->player == SP_PLAYER_OK) { copiarTxtUi(P.playerTxt, sizeof P.playerTxt, i18n("Decodificação sem erro")); P.playerCor = 1; }
+  else { copiarTxtUi(P.playerTxt, sizeof P.playerTxt, i18n("Sem dado")); P.playerCor = 0; }   /* a TV nao conta quadros */
 }
 static void psVeredito(void) {
   const SensePausaFatos *f = &P.f;
@@ -416,7 +417,7 @@ static float psPlacaFoco(GfxRect r, float raio, float f, float a) {
   if (f <= 0.01f) return 0.0f;
   gfx_sombra_caixa(r, raio, 0.0f, 10.0f, 24.0f, corPx(0, 0, 0, 0.34f * f * a));
   if (ajustes_foco_acento && gfx_foco_placa && ajustes_foco_acento() && gfx_foco_placa(r, rn, f, a)) return 0.0f;
-  gfx_cor(r, rn, 248.0f / 255.0f, 250.0f / 255.0f, 1.0f, f * a);
+  gfx_cor(r, rn, GFX_TOK_RGB(NV_C_HOME21_C_F8FAFF), f * a);
   if (ajustes_vidro_contorno()) gfx_anel_fora(r, rn, 3.0f, 2.0f, 1, 1, 1, 0.92f * f * a);
   return f;
 }
@@ -510,7 +511,7 @@ static void psDesenharVelocidade(float a) {
       txtC(TXT_VOD_88B, b, TINTA_FALA, PS_L, PY(192.0f), PS_LW, a);
     } else tituloC(TXT_SENSE_56, i18n("Medindo…"), PS_L, PY(192.0f), PS_LW, a);
     gfx_cor(tr, 0.5f, 1, 1, 1, 0.16f * a);
-    if (P.barra > 0.004f) gfx_cor((GfxRect){ tr.x, tr.y, tr.w * (P.barra > 1.0f ? 1.0f : P.barra), 6.0f }, 0.5f, 246.0f / 255.0f, 248.0f / 255.0f, 1.0f, a);
+    if (P.barra > 0.004f) gfx_cor((GfxRect){ tr.x, tr.y, tr.w * (P.barra > 1.0f ? 1.0f : P.barra), 6.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F6F8FF), a);
     if (P.v.fonte[0]) snprintf(b, sizeof b, i18n("Baixando da fonte %s · %d de %d s"), P.v.fonte, P.v.segundo, P.v.janela);
     else copiarTxtUi(b, sizeof b, i18n("Perguntando as fontes a cada add-on"));
     txtC(TXT_PAPEL_CAPTION, b, TINTA_CORPO, PS_L, PY(301.0f), PS_LW, a);
