@@ -13669,7 +13669,7 @@ void app_desenhar(Uint32 agora) {
     // A Home parada na copia continua a vista: sem isto a copia refeita aos 4 s e
     // o fechar liam a ausencia como volta de outra tela, e as fileiras sumiam
     // um quadro para entrar de novo em cascata.
-    if ((parar ? pronto : regCongelado) && tela == TELA_HOME && !detail_aberto()) home_fileiras_vistas(SDL_GetTicks());
+    if ((parar ? pronto : regCongelado) && tela == TELA_HOME && !detail_aberto()) home_fileiras_vistas(agora);
     if (parar && pronto) { gfx_snap_desenhar(); spotVeuPronto = !sense; }
     else if (parar) {
       gfx_snap_comecar();
