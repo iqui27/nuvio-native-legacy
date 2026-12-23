@@ -1676,8 +1676,11 @@ static float bibEase(float t) { return bibBezier(anim_clamp(t, 0.0f, 1.0f), 0.2f
 static float vistaVelhaA(void) {
   if (vistaTipo == 1) return valor06(modoSaiA, bibRelogioAtual());
   float v = 1.0f - anim_clamp(vistaMs / (bibReduzido() ? 120.0f : BIB_FUSAO_VELHA_MS), 0, 1);
-  // Cartaz <-> lista: as linhas de texto ficavam legiveis por cima dos cartazes.
-  return vistaTipo == 2 ? anim_clamp((v - 0.7f) / 0.3f, 0.0f, 1.0f) : v;
+  // Cartaz <-> lista: as linhas de texto ficavam legiveis por cima dos cartazes e
+  // saem depressa; os cartazes, que enchem a area, descem ate as linhas estarem la.
+  if (vistaTipo != 2) return v;
+  float ate = modoLinha() ? 0.5f : 0.7f;
+  return anim_clamp((v - ate) / (1.0f - ate), 0.0f, 1.0f);
 }
 static float vistaVelhaX(void) {
   if (vistaTipo == 1) return valor06(modoSaiX, bibRelogioAtual());
