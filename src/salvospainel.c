@@ -1510,10 +1510,14 @@ int spainel_sense_assumir(const char *frase) {
   foco = 2;
   return 1;
 }
-// I1-08: a volta da escolha guiada ("3 perguntas") com a sugestao no cartao.
-void spainel_sense_voltou_perguntas(void) {
-  if (senseSimples() || senseFmt != SFMT_DESTAQUE || senseCartasN < 1) return;
-  respCarta = senseCartas[0];
+// I1-08: a volta da escolha guiada ("3 perguntas") com o resultado dela no cartao.
+void spainel_sense_voltou_perguntas(const SenseResposta *r) {
+  const SenseBloco *ti;
+  if (!r) return;
+  respR = *r;
+  ti = respBloco(SENSE_B_TITULOS);
+  if (!ti || ti->nTitulos < 1 || !respCartaDe(&ti->titulos[0])) return;
+  respTit = 0;
   respFrase[0] = respPedido[0] = 0;
   senseRespMudar(RESP_RETORNO);
   foco = 0; senseHeroCol = 1;
@@ -1545,7 +1549,7 @@ static void senseRespOk(void) {
       return;
     case RESP_AC_PORQUE: respWhy = !respWhy; respT = SDL_GetTicks(); return;
     case RESP_AC_OUTRA: {
-      const SenseBloco *ti = respEst == RESP_PRONTO ? respBloco(SENSE_B_TITULOS) : NULL;
+      const SenseBloco *ti = respEst == RESP_PRONTO || respEst == RESP_RETORNO ? respBloco(SENSE_B_TITULOS) : NULL;
       if (ti && ti->nTitulos > 1) {
         respTit = (respTit + 1) % ti->nTitulos;
         respCartaDe(&ti->titulos[respTit]);
@@ -8184,9 +8188,11 @@ static void respCartao(GfxRect c, float f, float a) {
     dkTitulo(g ? 40 : 34, 600, respCarta.titulo, NV_C_GLASS_FG, x, c.y + (g ? 225.0f : 232.0f), c.w - 52.0f, -1.25f, a);
     dkTexto(21, 500, senseMetaLarga(respCarta.meta, m, sizeof m), NV_C_GLASS_FG_88, x + 2.0f, c.y + (g ? 283.0f : 281.0f), c.w - 56.0f, a);
     if (respWhy) {
-      const SenseBloco *ti = pronto ? respBloco(SENSE_B_TITULOS) : NULL;
+      const SenseBloco *ti = respBloco(SENSE_B_TITULOS);
       char mot[240];
-      if (ti && respTit < ti->nTitulos && ti->titulos[respTit].motivo[0]) snprintf(mot, sizeof mot, "%s", ti->titulos[respTit].motivo);
+      if (g && ti && ti->corpo[0]) snprintf(mot, sizeof mot, i18n("Você pediu “%s”."), ti->corpo);   /* as respostas dadas */
+      else if (g && ti && ti->cabecalho[0]) snprintf(mot, sizeof mot, "%s", ti->cabecalho);
+      else if (pronto && ti && respTit < ti->nTitulos && ti->titulos[respTit].motivo[0]) snprintf(mot, sizeof mot, "%s", ti->titulos[respTit].motivo);
       else if (pronto && respFrase[0]) snprintf(mot, sizeof mot, i18n("Você pediu “%s”."), respFrase);
       else snprintf(mot, sizeof mot, "%s", i18n("Sorteado entre os títulos que cabem neste filtro."));
       dkIcone("aj_sparkles", x + 2.0f, c.y + (g ? 328.0f : 324.0f), 22.0f, NV_C_GLASS_FG_88, a);

@@ -16,6 +16,7 @@
 #include <SDL2/SDL.h>
 #include <stddef.h>
 #include "gfx.h"
+#include "senseacao.h"
 
 void spainel_abrir(void);
 #ifdef NV_DESKTOP_UI
@@ -120,7 +121,9 @@ const char *spainel_sense_frase(void);
 // O1-02 a O1-07: a resposta do pedido feito por voz volta para dentro da Dock.
 // 1 = a Dock mostra (chame spainel_retomar_sense); 0 = fica no overlay.
 int  spainel_sense_assumir(const char *frase);
-void spainel_sense_voltou_perguntas(void);   // I1-08
+// I1-08: a volta das 3 perguntas com o resultado delas (senseui_guiada_resultado);
+// NULL = saiu antes do fim, a Dock fica como estava.
+void spainel_sense_voltou_perguntas(const SenseResposta *r);
 void spainel_sense_desfazer_saude(void);
 int  spainel_sense_desfazer_saude_alvo(const char *chave, int hdr);
 int  spainel_sense_comparar_indices(int *catIndices, int max);

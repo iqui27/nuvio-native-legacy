@@ -7285,7 +7285,7 @@ void app_evento(const SDL_Event *e) {
     senseui_evento(e);
     if (senseui_voltou_dock()) {
       spainel_retomar_sense();
-      if (senseDockPedido == SP_SENSE_PERGUNTAS) spainel_sense_voltou_perguntas();   /* I1-08 */
+      if (senseDockPedido == SP_SENSE_PERGUNTAS) spainel_sense_voltou_perguntas(senseui_guiada_resultado());   /* I1-08 */
       senseDockPedido = SP_SENSE_NADA;
     }
     return;

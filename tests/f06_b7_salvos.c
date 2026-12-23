@@ -560,6 +560,28 @@ static void testPointerAndMaterialContracts(void) {
   assert(respEst != RESP_PENSANDO);
   senseRespLimpar(0);
 
+  // I1-08: a volta das 3 perguntas mostra o resultado delas, nunca a sugestao
+  // que a Dock ja tinha; sair antes do fim nao abre cartao nenhum
+  { static SenseResposta g;
+    senseCartasN = 1;
+    snprintf(senseCartas[0].titulo, sizeof senseCartas[0].titulo, "Sugestao antiga da Dock");
+    spainel_sense_voltou_perguntas(NULL);
+    assert(respEst == RESP_NADA);
+    snprintf(g.intencao, sizeof g.intencao, "escolha_guiada");
+    g.nBlocos = 1;
+    g.blocos[0].tipo = SENSE_B_TITULOS; g.blocos[0].nTitulos = 2;
+    for (int i = 0; i < 2; i++) {
+      g.blocos[0].titulos[i].catIndice = -1;
+      snprintf(g.blocos[0].titulos[i].titulo, sizeof g.blocos[0].titulos[i].titulo, "Resultado %d", i + 1);
+      snprintf(g.blocos[0].titulos[i].tipo, sizeof g.blocos[0].titulos[i].tipo, "movie");
+    }
+    spainel_sense_voltou_perguntas(&g);
+    assert(respEst == RESP_RETORNO && !strcmp(respCarta.titulo, "Resultado 1"));
+    respCol = 2;   // Outra sugestao: a proxima do mesmo resultado
+    senseRespOk();
+    assert(respEst == RESP_RETORNO && !strcmp(respCarta.titulo, "Resultado 2"));
+    senseRespLimpar(0); }
+
   spainel_fechar();
   stepMs(250u, 10u);
   assert(!spainel_visivel());

@@ -1137,6 +1137,11 @@ void senseui_perguntas_dock(void) {
   senseui_abrir_frase("Me ajuda a escolher?");
   daDock = 1;
 }
+const SenseResposta *senseui_guiada_resultado(void) {
+  const SenseBloco *b = &S.resp.blocos[0];
+  return S.resp.nBlocos > 0 && b->tipo == SENSE_B_TITULOS && b->nTitulos > 0 &&
+         !strcmp(S.resp.intencao, "escolha_guiada") ? &S.resp : NULL;
+}
 
 void senseui_abrir_pedido(SensePedidoLocal pedido) {
   senseui_abrir(0);
