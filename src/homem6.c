@@ -1058,6 +1058,7 @@ void m6_aviso_fim(float yTopo, const char *linha1, const char *linha2, float alf
   gfx_icone((GfxRect){ x, yTopo + 1.5f, 22.0f, 22.0f }, "aj_layout-list",
             canal(NV_C_GLASS_FG_55, 24), canal(NV_C_GLASS_FG_55, 16), canal(NV_C_GLASS_FG_55, 8),
             canal(NV_C_GLASS_FG_55, 0) * alfa);
+  alfa *= canal(NV_C_GLASS_FG_55, 0);   // a textura do texto sai opaca: o alfa do token entra aqui
   txtEm(l, x + 34.0f, yTopo + (25.0f - (float)l.h) * 0.5f, alfa);
   if (linha2) txtEm(c, (NV_TELA_W - (float)c.w) * 0.5f, yTopo + 36.0f, alfa);
 }

@@ -42,6 +42,7 @@ Uint32 SDL_GetTicks(void) { return (Uint32)fakeNow; }
 float gfx_escala_ui(void) { return 1; }
 const char *i18n(const char *s) { return s; }
 int addons_n(void){return 0;}
+AddEstado addons_estado(void){return ADD_PRONTO;}
 unsigned addons_parcial_rev(void){return 0;}
 int addons_parcial_abas(AddonAba *out,int max){(void)out;(void)max;return 0;}
 int aioui_detectar(int addon){(void)addon;return 0;}
