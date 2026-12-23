@@ -70,6 +70,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "logoapp.h"
 #include "registro.h"
 #include "entrada_texto.h"
+#include "espalha.h"
 #include "addonsui.h"
 #include "aiostreamsui.h"
 #include "pluginsui.h"
@@ -6149,6 +6150,9 @@ static void perfilEncerrarSessao(void) {
   farolcompor_trocar_perfil();
 }
 
+// O primeiro nome le diario-nomes.txt inteiro; no fio de tras nao custa quadro.
+static void aquecerNomesDoDiario(void) { diario_nome("tt0", NULL, 0, NULL, NULL, 0); }
+
 static void perfilAbrirSessao(int antes) {
   uint64_t sessao = perfis_sessao_geracao();
   farolPendCancelar();
@@ -6200,6 +6204,10 @@ static void perfilAbrirSessao(int antes) {
   juntos_perfil_trocado();
   simkl_biblioteca_iniciar();   // biblioteca Simkl: copia guardada + rede em 2o plano
   farolcompor_carregar_cache_home();
+  // O diario do perfil novo carrega atras da escolha de perfil, e nao no
+  // primeiro quadro da Home. O dono antes: arquivo de outra conta nao e lido.
+  diario_dono(sessao_usuario());
+  farolsinal_aquecer(aquecerNomesDoDiario);
   perfilSessaoAplicada = sessao;
 }
 
@@ -10128,6 +10136,39 @@ static void senseTentarFechado(void) {
   senseTocarNaPagina(k, PED_RETOMAR, t, e);
 }
 
+// OS PASSOS QUE PODEM ESPERAR NA PRIMEIRA HOME (espalha.h), um grupo por
+// quadro, na ordem da fila. Ficam de fora, em todo quadro: a conferencia de dono
+// (diario_dono, caca_dono_passo, dormiu_passo), as travas (travarede_passo), a
+// supressao do perfil infantil (farolcompor_passo), o sync e o player.
+// O Farol vem primeiro porque ele so acorda o fio que carrega o diario.
+enum { PASSO_FAROL, PASSO_DIARIO, PASSO_NOMES, PASSO_CACA, PASSO_GUIA,
+       PASSO_TRAILER, PASSO_AVISOS, PASSO_NUVEM, PASSOS_N };
+static Espalha passos;
+static uint64_t passosSessao;   // sessao de perfil que ja abriu a janela; 0 = nenhuma
+
+// So com a Home sozinha: player, pagina, painel ou pedido da pessoa pode usar o
+// que um passo adiado atualiza.
+static int passosPodemEsperar(void) {
+  return tela == TELA_HOME && !aguardandoFonte &&
+         !player_aberto() && !player_retido() && !player_mini_ativo() && !trailer_aberto() &&
+         !detail_aberto() && !vertudo_aberta() && !trilhas_aberta() && !conquistas_aberto() &&
+         !ctx_aberto() && !spainel_aberto() && !central_aberta() && !senseui_aberto() &&
+         !ilha_modal_aberto() && !spot_aberto() && !resolver_aberto() &&
+         !avisos_aberto() && !avisos_cartao_aberto() &&
+         !guia_visivel() && !guia_overlay_saindo();
+}
+static void passosQuadro(void) {
+  if (passosSessao != perfilSessaoAplicada) {
+    passosSessao = perfilSessaoAplicada;
+    espalha_abrir(&passos, PASSOS_N);
+  } else espalha_quadro(&passos);
+}
+// Confere a cada chamada: o pedido pode nascer no meio deste mesmo quadro.
+static int passoVez(int grupo) {
+  if (espalha_aberta(&passos) && !passosPodemEsperar()) espalha_fechar(&passos);
+  return espalha_vez(&passos, grupo);
+}
+
 void app_atualizar(float dt, Uint32 agora) {
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   Uint32 marcaUi = SDL_GetTicks();
@@ -10410,6 +10451,7 @@ void app_atualizar(float dt, Uint32 agora) {
   if (!player_aberto()) simkl_scrobble_retentar();
 
   if (tela == TELA_ESCOLHA_PERFIL) {
+    passosSessao = 0;   // nenhum passo roda aqui: a Home que volta espalha de novo
     sync_passo((unsigned)agora);
     // A HOME CONTINUA SE MONTANDO POR TRAS DA PERGUNTA.
     //
@@ -10863,11 +10905,14 @@ void app_atualizar(float dt, Uint32 agora) {
     // DIARIO: ouvintes, gravacao com folga, vistos da conta, nomes do titulo
     // aberto e a pergunta do "Pegou no sono" na pagina do titulo.
     diario_dono(sessao_usuario());   // troca de conta solta o que estava carregado
-    diario_passo();
-    diariofontes_passo();
-    diarionuvem_passo();
-    diariotrakt_passo();
-    diariosimkl_passo();
+    passosQuadro();
+    if (passoVez(PASSO_DIARIO)) diario_passo();
+    if (passoVez(PASSO_NOMES)) diariofontes_passo();
+    if (passoVez(PASSO_NUVEM)) {
+      diarionuvem_passo();
+      diariotrakt_passo();
+      diariosimkl_passo();
+    }
     if (ab && detail_assentado()) diariofontes_nome(ab);
     dormiu_passo();
     if (tela == TELA_DIARIO && diarioui_pediu_sync()) {
@@ -10876,7 +10921,7 @@ void app_atualizar(float dt, Uint32 agora) {
     }
     // pendencias de ficha, varredura e gravacao do gosto — o aquecimento e a
     // fila lenta so andam em momentoBom (sem player), como o caca_passo.
-    farolsinal_passo(!player_aberto());
+    if (passoVez(PASSO_FAROL)) farolsinal_passo(!player_aberto());
     farolcompor_passo();
     travarede_passo(agora);
     // O "Reconectar" do Trakt (modal da ilha): Ajustes, na linha do Trakt.
@@ -12938,7 +12983,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // O guia publica o fio de carga e bombeia o EPG mesmo fechado — barato, e e
   // o que deixa o zap por CH+/- responder na segunda tecla em vez de na
   // vigesima. Com o player num canal, epg_passo alimenta o banner "agora".
-  guia_atualizar(dt, agora);
+  if (passoVez(PASSO_GUIA)) guia_atualizar(dt, agora);
   if (player_aberto()) epg_passo();
   ctx_atualizar(dt, agora);
   { int reprodIdx = -1;
@@ -13000,13 +13045,15 @@ void app_atualizar(float dt, Uint32 agora) {
   // TRAILER NO DESTAQUE: so com a home na frente de tudo. A lista e a mesma
   // ordem de app_evento — o que come tecla antes da home tambem esta na
   // frente dela na tela.
-  { const char *porque = homeTrailerBloqueio();
+  if (passoVez(PASSO_TRAILER)) {
+    const char *porque = homeTrailerBloqueio();
     home_trailer_topo_motivo(porque);
     home_trailer_passo(porque == NULL, dt, agora); }
   trailer_atualizar(agora);
   // A Caca anda em toda tela: o aviso de conquista sai sem player (depois
   // dos creditos, na volta a Home), nunca durante o filme.
-  caca_passo(agora, !player_aberto());
+  caca_dono_passo();
+  if (passoVez(PASSO_CACA)) caca_passo(agora, !player_aberto());
   homekit_passo();
   { char hkMsg[200]; if (homekit_consumir_aviso(hkMsg, sizeof hkMsg)) glem_aviso_curto(hkMsg); }
   if (tela == TELA_CACA) cacaui_atualizar(dt, agora);
@@ -13045,7 +13092,7 @@ void app_atualizar(float dt, Uint32 agora) {
   if (comecar_pedido() == COMECAR_PEDIU_TOUR) novidades20_abrir(loginNovo);
   novidades201_atualizar(dt, agora);
   novidades202_atualizar(dt, agora);
-  resolver_atualizar(dt, agora);
+  if (passoVez(PASSO_AVISOS)) resolver_atualizar(dt, agora);
   novcartao_atualizar(dt, agora);
 #ifndef NV_DESKTOP_UI
   dicascontrole_home_livre(app_home_recebe_teclas(), dt);
@@ -13058,7 +13105,7 @@ void app_atualizar(float dt, Uint32 agora) {
   recintro_atualizar(dt, agora);
   atualizacao_atualizar(dt, agora);
   agendaviso_atualizar(dt, agora);
-  avisos_atualizar(dt, agora);
+  if (passoVez(PASSO_AVISOS)) avisos_atualizar(dt, agora);
   // Lembretes de programa: so com alguem dentro do app (nao no login nem na
   // escolha de perfil), uma conferencia por segundo no maximo.
   if (sessao_logada() && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
