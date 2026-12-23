@@ -83,7 +83,19 @@ static void testarRede(void) {
   puts("PASS a rede da pausa e so a desta reproducao");
 }
 
+// O Tizen nativo e o webOS nao contam quadros perdidos: sem dado nao e "sem erro"
+static void testarPlayer(void) {
+  perdidos = -1; ler();
+  assert(P.f.player == SP_PLAYER_SEM_DADO && !strcmp(P.playerTxt, "Sem dado") && P.playerCor == 0);
+  perdidos = 0; ler();
+  assert(P.f.player == SP_PLAYER_OK && !strcmp(P.playerTxt, "Decodificação sem erro") && P.playerCor == 1);
+  perdidos = 1; ler();
+  assert(P.f.player == SP_PLAYER_PERDEU && !strcmp(P.playerTxt, "Um quadro descartado") && P.playerCor == 0);
+  puts("PASS a decodificacao so e aprovada quando a TV conta os quadros");
+}
+
 int main(void) {
   testarRede();
+  testarPlayer();
   return 0;
 }

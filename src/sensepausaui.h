@@ -92,7 +92,8 @@ static void psTextos(void) {
     if (f->quadros == 1) copiarTxtUi(P.playerTxt, sizeof P.playerTxt, i18n("Um quadro descartado"));
     else snprintf(P.playerTxt, sizeof P.playerTxt, i18n("%d quadros descartados"), (int)f->quadros);
     P.playerCor = f->quadros >= 100 ? 2 : 0;
-  } else { copiarTxtUi(P.playerTxt, sizeof P.playerTxt, i18n("Decodificação sem erro")); P.playerCor = 1; }
+  } else if (f->player == SP_PLAYER_OK) { copiarTxtUi(P.playerTxt, sizeof P.playerTxt, i18n("Decodificação sem erro")); P.playerCor = 1; }
+  else { copiarTxtUi(P.playerTxt, sizeof P.playerTxt, i18n("Sem dado")); P.playerCor = 0; }   /* a TV nao conta quadros */
 }
 static void psVeredito(void) {
   const SensePausaFatos *f = &P.f;
