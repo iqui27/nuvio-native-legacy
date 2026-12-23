@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Add-on de mentira para tests/sense_pausa_shot.c: um manifesto, tres fontes em
 enderecos locais diferentes (127.0.0.1/2/3) e o corpo do arquivo baixado no
-ritmo pedido, segundo a segundo. So escuta no proprio aparelho."""
+ritmo pedido, segundo a segundo. So escuta no proprio aparelho: um socket por
+endereco de loopback, nunca 0.0.0.0. No macOS o 127.0.0.2 e o 127.0.0.3 so
+existem depois de `sudo ifconfig lo0 alias 127.0.0.2` (e .3)."""
 import http.server, json, socketserver, sys, threading, time
 
 PORTA = int(sys.argv[1]) if len(sys.argv) > 1 else 8799
@@ -60,4 +62,11 @@ class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
 
 
-S(("0.0.0.0", PORTA), H).serve_forever()
+for fim in (2, 3):
+    try:
+        extra = S((f"127.0.0.{fim}", PORTA), H)
+    except OSError as e:
+        print(f"127.0.0.{fim}:{PORTA} fora: {e}", file=sys.stderr, flush=True)
+        continue
+    threading.Thread(target=extra.serve_forever, daemon=True).start()
+S(("127.0.0.1", PORTA), H).serve_forever()
