@@ -293,12 +293,14 @@ static void pgPnDesenhar(GfxRect m, float g0, float a) {
 // Objetivo, iniciar, velocidade e o que o Sense mudou nesta TV: quarentenas de
 // add-on (addonstats) e o pacote "Avaliar TV" (ajSenseMarca), com Desfazer.
 #if !defined(_WIN32)
-extern __attribute__((weak)) int diagnostico_objetivo(int novo);
+extern __attribute__((weak)) int diagnostico_objetivo(void);
+extern __attribute__((weak)) void diagnostico_definir_objetivo(int modo);
 #ifndef farolacao_addon_desfazer   // o teste das pranchas troca por um sintetico
 extern __attribute__((weak)) int farolacao_addon_desfazer(const char *chave);
 #endif
 #else
-int diagnostico_objetivo(int novo);
+int diagnostico_objetivo(void);
+void diagnostico_definir_objetivo(int modo);
 int farolacao_addon_desfazer(const char *chave);
 #endif
 enum { PG_D_OBJ = 0, PG_D_INI, PG_D_VEL, PG_D_HIST, PG_HIST_MAX = 5 };
@@ -335,7 +337,7 @@ static void pgDiagMontar(PgVista *v) {
     l->item = -1; l->op = (short)(-60 - i); l->liga = -1; l->chev = 1;
     if (i == PG_D_OBJ) {
       l->ic = "aj_target"; snprintf(l->rot, sizeof l->rot, "%s", i18n("Objetivo"));
-      snprintf(l->val, sizeof l->val, "%s", i18n(diagnostico_objetivo && diagnostico_objetivo(-1) ? "Desempenho" : "Qualidade"));
+      snprintf(l->val, sizeof l->val, "%s", i18n(diagnostico_objetivo && diagnostico_objetivo() ? "Desempenho" : "Qualidade"));
     } else if (i == PG_D_INI) {
       l->ic = "aj_activity"; snprintf(l->rot, sizeof l->rot, "%s", i18n("Iniciar diagnóstico"));
       snprintf(l->sub, sizeof l->sub, "%s", pgTexto("5 etapas · até 8 minutos", ""));
@@ -368,7 +370,7 @@ static void pgHistPainel(PgPainel *q) {
   int i;
   q->foco = pgHistFoco;
   if (triLinha == PG_D_OBJ) {
-    int d = diagnostico_objetivo ? diagnostico_objetivo(-1) : 0;
+    int d = diagnostico_objetivo ? diagnostico_objetivo() : 0;
     q->H = PV_HN1; q->cena = PV_A_DIAGNOSTICO;
     snprintf(q->tit, sizeof q->tit, "%s", i18n("Objetivo"));
     q->nDesc = pgQuebrar(TXT_VOD_21R, pgTexto("Qualidade mantém as artes mais nítidas que esta TV aguenta. Desempenho troca nitidez por fluidez.", ""), 780.0f, q->desc, 2);
@@ -430,7 +432,7 @@ static int pgDiagEvento(SDL_Keycode k) {
     else if (k == SDLK_RIGHT) { if (pgHistFoco + 1 < nb) pgHistFoco++; }
     else if (uxOk(k)) {
       int f = pgHistFoco;
-      if (triLinha == PG_D_OBJ) { if (diagnostico_objetivo) diagnostico_objetivo(f); pgHistFoco = -1; return 1; }
+      if (triLinha == PG_D_OBJ) { if (diagnostico_definir_objetivo) diagnostico_definir_objetivo(f); pgHistFoco = -1; return 1; }
       if (!p) { pgHistFoco = -1; return 1; }
       if (p->tipo == 2) { if (pgSenseDesfazer()) uxNotificar("Desfeito."); else uxNotificar("Não foi possível salvar. O valor anterior foi mantido."); pgHistFoco = -1; return 1; }
       if (p->tipo == 1 && f == 0) {
@@ -451,7 +453,7 @@ static int pgDiagEvento(SDL_Keycode k) {
   if (k == SDLK_UP) { if (triLinha > 0) triLinha--; return 1; }
   if (k == SDLK_DOWN) { if (triLinha + 1 < PG_D_HIST + pgNHist) triLinha++; return 1; }
   if (!uxOk(k) && k != SDLK_RIGHT) return 1;
-  if (triLinha == PG_D_OBJ) pgHistFoco = diagnostico_objetivo && diagnostico_objetivo(-1) ? 1 : 0;
+  if (triLinha == PG_D_OBJ) pgHistFoco = diagnostico_objetivo && diagnostico_objetivo() ? 1 : 0;
   else if (triLinha == PG_D_INI) pediuDiagnostico = 1;
   else if (triLinha == PG_D_VEL) pediuVelocidade = 1;
   else if (p) pgHistFoco = 0;
