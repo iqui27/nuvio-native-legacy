@@ -68,6 +68,11 @@ void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float px, float py, float
   if (t == 7) { qr = r; nQr++; }
 }
 void gfx_tex_esquecer(GLuint t) { (void)t; }
+// Um desenho que recorte a textura tambem liga aqui: a margem e que o reprova.
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  GfxRecorteAnt r = {0}; (void)x; (void)y; (void)w; (void)h; return r;
+}
+void gfx_recorte_voltar(GfxRecorteAnt r) { (void)r; }
 
 int main(void) {
   float modulo, simbolo, margem;
