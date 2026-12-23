@@ -2375,6 +2375,17 @@ static int retomadaPreparada(double alvo) {
   return 0;
 #endif
 }
+// O seek tardio para o ponto salvo. Com o ponto no comeco e o pipeline ja la
+// (troca de fonte antes do primeiro segundo) ele so recarregaria o mesmo trecho.
+static void buscarPontoSalvo(double alvo, int recusado) {
+  if (alvo <= 1.0 && video_pos() <= 1.0) return;
+  if (recusado) {
+    printf("[player] retomada: a abertura nao aplicou o ponto salvo; seek depois do pronto\n");
+    fflush(stdout);
+  }
+  marco("abrir: seek para o ponto salvo");
+  video_buscar(alvo);
+}
 void player_retomar_pergunta_responder(int retomar) {
   if (!retomarDialogo) return;
   retomarDialogo = 0;
@@ -8894,8 +8905,9 @@ void player_atualizar(float dt, Uint32 agora) {
           if (comVideo) video_pausar(1);
           tocando = 0;
         } else if (alvoP8 > 0.0 && alvoP8 <= PLAYER_RETOMAR_MIN_SEG) {
-          // <= 2:00: comeca do inicio. Se a preparacao ja abriu no ponto
-          // salvo (so o percentual sem duracao conhecida), volta a 0:00.
+          // <= 2:00: comeca do inicio. O host aplica o mesmo piso ao percentual e
+          // responde "sem ponto" (-1): ja esta em 0:00. So volta se ele abriu
+          // adiante (a duracao dele e outra e o ponto passou de 2:00 la).
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK) || defined(NV_NATIVE_SEEK_TEST)
           if (retomadaNaPreparacao && comVideo && retomadaPreparada(alvoP8)) video_buscar(0.0);
 #endif
@@ -8913,13 +8925,8 @@ void player_atualizar(float dt, Uint32 agora) {
         retomadaAplicada = 1;
         if (estado > 0) marco("abrir: ponto salvo na preparacao");
         if (estado < 0 && (retomarFonteSeg >= 0.0 || retomarSeg > 0.0 || retomarPct > 0)) {
-          if (retomadaNaPreparacao) {
-            printf("[player] retomada: a abertura nao aplicou o ponto salvo; seek depois do pronto\n");
-            fflush(stdout);
-          }
-          marco("abrir: seek para o ponto salvo");
-          video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg :
-                       retomarSeg > 0.0 ? retomarSeg : d * retomarPct / 100.0);
+          buscarPontoSalvo(retomarFonteSeg >= 0.0 ? retomarFonteSeg :
+                           retomarSeg > 0.0 ? retomarSeg : d * retomarPct / 100.0, retomadaNaPreparacao);
         }
       }
 #elif defined(NV_TPK)
@@ -8930,10 +8937,8 @@ void player_atualizar(float dt, Uint32 agora) {
         retomadaAplicada = 1;
         if (estado > 0) marco("abrir: ponto salvo aplicado pelo host antes do Start");
         else if (retomarFonteSeg >= 0.0 || retomarSeg > 0.0 || retomarPct > 0) {
-          if (retomadaNaPreparacao) { printf("[player] retomada: a abertura nao aplicou o ponto salvo; seek depois do pronto\n"); fflush(stdout); }
-          marco("abrir: seek para o ponto salvo");
-          video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg :
-                       retomarSeg > 0.0 ? retomarSeg : d * retomarPct / 100.0);
+          buscarPontoSalvo(retomarFonteSeg >= 0.0 ? retomarFonteSeg :
+                           retomarSeg > 0.0 ? retomarSeg : d * retomarPct / 100.0, retomadaNaPreparacao);
         }
       }
 #elif defined(NV_WEBOS)
@@ -8948,18 +8953,12 @@ void player_atualizar(float dt, Uint32 agora) {
       if (direta && fabs(video_pos() - ponto) <= 3.0) {
         marco("abrir: ponto salvo veio na abertura (webOS)");
       } else if (retomarFonteSeg >= 0.0 || ponto > 0.0 || retomarPct > 0) {
-        if (direta) {
-          printf("[player] retomada: a abertura nao aplicou o ponto salvo; seek depois do pronto\n");
-          fflush(stdout);
-        }
-        marco("abrir: seek para o ponto salvo");
-        video_buscar(alvo);
+        buscarPontoSalvo(alvo, direta);
       }
 #else
       retomadaAplicada=1;
       if(retomarFonteSeg>=0.0 || retomarPct>0) {
-        marco("abrir: seek para o ponto salvo");
-        video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg : d*retomarPct/100.0);
+        buscarPontoSalvo(retomarFonteSeg >= 0.0 ? retomarFonteSeg : d*retomarPct/100.0, 0);
       }
 #endif
       }

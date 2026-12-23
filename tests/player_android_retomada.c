@@ -179,7 +179,7 @@ int main(void) {
   player_definir_fonte("https://example.invalid/seek-back-zero.mp4");
   assert(inicio == 0 && inicioPct == 0); // o antigo percentual nao reaparece
   pronto = 1; ack = -1; quadro(); quadro();
-  assert(buscas == n + 1 && posicao == 0);
+  assert(buscas == n && posicao == 0); // ja aberta em 0: um seek carregaria duas vezes
   player_encerrar();
   puts("ok failover preserva inicio valido sem reintroduzir percentual antigo");
 

@@ -161,6 +161,50 @@ int main(void) {
   player_encerrar();
   puts("ok ate 2:00 nao pergunta");
 
+  // 4b) So o percentual e ate 2:00 (5% de 30 min = 90 s): o host aplica o mesmo piso,
+  // responde "sem ponto" e ja esta em 0:00. Uma carga, nenhum seek.
+  { int n = buscas, c = cargas;
+    abrir("fixture-curto-conta", "movie", 5, 0, 0); fonteAbrir();
+    pronto = 1; ack = -1; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta() && tocando);
+    assert(cargas == c + 1 && buscas == n && posicao == 0);
+    player_encerrar(); }
+  puts("ok percentual ate 2:00: uma carga no comeco, zero seek");
+
+#ifndef NV_WEBOS
+  // 4c) O host abriu adiante (a duracao dele era outra): ai sim volta a 0:00.
+  { int n = buscas;
+    abrir("fixture-curto-adiante", "movie", 5, 0, 0); fonteAbrir();
+    pronto = 1; ack = 1; posicao = 126; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta() && buscas == n + 1 && posicao == 0);
+    player_encerrar(); }
+  puts("ok aberto adiante do piso: um seek de volta a 0:00");
+#endif
+
+  // 4d) Troca de fonte pedida em 64 s: retoma em 64 s, o piso de 2:00 nao vale.
+  { int n = buscas;
+    abrir("fixture-troca", "movie", 5, 0, 0);
+    player_definir_retomada_fonte(64.0); fonteAbrir();
+    assert(inicio == 64.0 && inicioPct == 0);
+    pronto = 1; ack = 1; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta() && buscas == n && posicao == 64.0);
+    player_encerrar(); }
+  puts("ok troca de fonte em 64 s retoma exatamente la");
+
+  // 4e) Troca de fonte em 0 s: com o pipeline no comeco, nenhum seek; adiante, um.
+  { int n = buscas;
+    abrir("fixture-troca-zero", "movie", 5, 0, 0);
+    player_definir_retomada_fonte(0.0); fonteAbrir();
+    pronto = 1; ack = -1; quadro(); quadro();
+    assert(buscas == n && posicao == 0);
+    player_encerrar();
+    abrir("fixture-troca-zero-b", "movie", 5, 0, 0);
+    player_definir_retomada_fonte(0.0); fonteAbrir();
+    pronto = 1; ack = -1; posicao = 30; quadro(); quadro();
+    assert(buscas == n + 1 && posicao == 0);
+    player_encerrar(); }
+  puts("ok troca de fonte em 0 s so busca se o pipeline estiver adiante");
+
   SDL_Quit();
   puts("player Android P8: PASS (abre no ponto salvo; Retomar sem seek; Do inicio busca 0)");
   return 0;
