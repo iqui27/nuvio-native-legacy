@@ -22,6 +22,7 @@ typedef struct { float x,y,w,h; } GfxRect;
 #include "relogio_tela.inc"
 #include "relogio_ok.inc"
 #include "../src/nv_tokens.h"
+#include "../src/anim.h"
 #define GFX_TOK_RGB(c) ((c >> 24) & 255u)/255.f, ((c >> 16) & 255u)/255.f, ((c >> 8) & 255u)/255.f
 
 // Cada booleano e uma fronteira independente: nenhuma regra de elegibilidade
@@ -63,8 +64,10 @@ const CatItem *cat_item(int i) { return i == detailIdx ? &item : NULL; }
 #ifdef NV_TOUCH_UI
 static int layout_modo_mobile(void) { return mobile; }
 #endif
+static float bibVeu;
+static float biblioteca_veu(void) { return bibVeu; }
 static int relogioQuer, relogioFocado;
-static float modalT, corpoT;
+static float modalT, corpoT, relogioFocoA = 1.0f;
 static int anelN;
 static GfxRect anelRect;
 static void gfx_anel_fora(GfxRect r, float raio, float folga, float esp,
@@ -265,7 +268,8 @@ int main(void) {
 
   limpar(); focar(); GfxRect r={100,20,140,52}; desenharFocoRelogio(r,26,1);
   CHECK(anelN==1 && anelRect.x==100 && anelRect.w==140,"foco desenha contorno na pilula real");
-  modalT=.1f; desenharFocoRelogio(r,26,1); modalT=0; corpoT=.1f; desenharFocoRelogio(r,26,1);
+  // o contorno apaga no primeiro quarto do crescimento
+  modalT=.25f; desenharFocoRelogio(r,26,1); modalT=0; corpoT=.25f; desenharFocoRelogio(r,26,1);
   CHECK(anelN==1,"contorno nao aparece sobre modal ou corpo expandindo");
   corpoT=0; ilha_relogio_visivel(0); desenharFocoRelogio(r,26,1);
   CHECK(!ilha_relogio_focado() && anelN==1,"ocultar relogio limpa foco e contorno");
@@ -295,8 +299,17 @@ int main(void) {
   CHECK(!relogioCabe(), "menu comum esconde o relogio");
   state_ctx_sob_relogio=1;
   CHECK(relogioCabe() && !relogioFocoPedir(1), "menu da Biblioteca mantem o relogio sem foco");
+  CHECK(relogioSemClique(), "sob o veu do menu o clique no relogio e do fundo do menu");
   state_detail_aberto=1;
   CHECK(!relogioCabe(), "pagina do titulo sobre a Biblioteca segue a regra geral");
+  CHECK(!relogioSemClique(), "pagina do titulo sobre a Biblioteca: o relogio segue a propria regra");
+  limpar(); state_layout_tv_ativo=1; tela=TELA_BIBLIOTECA;
+  CHECK(!relogioSemClique(), "Biblioteca sem menu: o relogio aceita o clique");
+  bibVeu=.42f;
+  CHECK(relogioSemClique(), "painel da propria Biblioteca tambem fica com o clique");
+  tela=TELA_HOME;
+  CHECK(!relogioSemClique(), "fora da Biblioteca o veu antigo dela nao vale");
+  bibVeu=0;
   printf("relogio_foco: %d checks passed\n",checks);
   return 0;
 }
