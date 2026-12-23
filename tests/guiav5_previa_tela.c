@@ -82,6 +82,7 @@ static void contar(const char *estado) {
   for (int i = 0; i < GFX_NMODOS; i++) if (gfx_fill_modo[i] > .02) printf(" %d=%.2f", i, gfx_fill_modo[i]);
   printf("\n");
 }
+static double fillFim;   /* preenchimento do ultimo quadro do passo */
 static void passar(const char *nome, SDL_Keycode tecla, int quadros) {
   double soma = 0, max = 0;
   if (tecla) gv_event(tecla, 0);
@@ -89,6 +90,7 @@ static void passar(const char *nome, SDL_Keycode tecla, int quadros) {
     quadro_main(); conferir(nome); capturas += gfx_vidro_capturas;
     soma += gfx_fill_gpu; if (gfx_fill_gpu > max) max = gfx_fill_gpu;
   }
+  fillFim = gfx_fill_gpu;
   printf("[media %.2f max %.2f] ", soma / quadros, max);
   contar(nome);
 }
@@ -102,6 +104,16 @@ static void ao_vivo(void) {
   static const VideoSimulacao sim = { .aceita = 1, .pronto = 1, .tocando = 1 };
   video_simular(&sim); player_definir_fonte("https://example.invalid/live.m3u8");
   assert(guia_preview_no_ar());
+}
+/* Parada, a dock custa uma camada (a copia), nunca as duas de vidro e degrade. */
+static int magro(const char *onde, double teto) {
+#ifndef GUIAV_BASE
+  if (!gfx_cena_ligada || fillFim <= teto) return 0;
+  printf("FALHOU: %s parada preenche %.2f telas (teto %.2f)\n", onde, fillFim, teto);
+  return 1;
+#else
+  return 0;
+#endif
 }
 static int sim_env(const char *n) { const char *v = getenv(n); return v && atoi(v); }
 
@@ -149,6 +161,7 @@ int main(void) {
   gv_snap_force = 1; gv_snapshot();
   passar("grade entra", 0, 60);
   passar("grade parada", 0, 30);
+  if (ajustes_vidro()) falha |= magro("a Grade", vivo ? 1.35 : 0.85);
   if (papel && !strcmp(papel, "furo")) {
     unsigned char p[4];
     glReadPixels(1800, 1079 - 300, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p);
@@ -167,8 +180,15 @@ int main(void) {
   gv_zone = 5; focus = 1105; gv_go("opcoes"); passar("folha opcoes abre", 0, 60);
   gv_event(SDLK_ESCAPE, 0); passar("folha opcoes fecha", 0, 60);
   gv_zone = 0; focus = 0; gv_go("cartoes"); passar("cartoes", 0, 60);
+  if (ajustes_vidro()) falha |= magro("Cartoes", vivo ? 1.35 : 0.85);
   passar("cartoes direita", SDLK_RIGHT, 40);
   gv_go("grade"); passar("volta a grade", 0, 60);
+  /* A Grade parada (dock na copia) saindo para outra tela: na fusao de 80 ms a dock e
+   * redesenhada fora do gv_screen e tem de levar o painel junto. */
+  go("fontes-gerenciar"); passar("sai para fontes", 0, 12);
+  g5ui_open("grade"); passar("volta de fontes", 0, 60);
+  g5ui_open("multiview-2"); passar("sai para o multiview", 0, 12);
+  g5ui_open("grade"); passar("volta do multiview", 0, 60);
 #ifndef GUIAV_BASE
   printf("vidro fosco %d, %d capturas no roteiro\n", gfx_vidro_fosco_efetivo(), capturas);
   printf("cena: %d copias, %d quadros saidos da copia, de %d\n", gfx_cena_copias, gfx_cena_usos, nq);

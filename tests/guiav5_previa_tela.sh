@@ -42,15 +42,20 @@ par() {   # par NOME ESCRITOR LEITOR: quadro a quadro, por FIFO
 falhou=0
 montar novo "$aqui"
 [ -z "${BASE:-}" ] || montar base "$BASE" -DGUIAV_BASE
-echo "== furo com a luz pendente"
-PAPEL=furo VIVO=1 LUZ=1 rodar novo > "$work/furo.log" 2>&1 || falhou=1
-grep -a "alto direito\|FALHOU\|Assert\|grade parada" "$work/furo.log" || tail -5 "$work/furo.log"
-if [ -n "${BASE:-}" ]; then
-  echo "== furo na base (esperado: falha)"
-  PAPEL=furo VIVO=1 LUZ=1 rodar base > "$work/furo.log" 2>&1 || true
-  grep -a "alto direito\|FALHOU\|Assert\|grade parada" "$work/furo.log" || tail -5 "$work/furo.log"
-fi
+CASOS=${CASOS:-furo previa sem}   # um pedaco so: CASOS=sem bash tests/guiav5_previa_tela.sh
 quem=novo; [ -z "${BASE:-}" ] || quem=base
-VIVO=1 LUZ=0 par "previa no ar: passadas ($quem) x cena parada" $quem novo
-VIVO=0 LUZ=1 par "sem previa: passadas ($quem) x cena parada" $quem novo
+for caso in $CASOS; do case $caso in
+furo)
+  echo "== furo com a luz pendente"
+  PAPEL=furo VIVO=1 LUZ=1 rodar novo > "$work/furo.log" 2>&1 || falhou=1
+  grep -a "alto direito\|FALHOU\|Assert\|grade parada" "$work/furo.log" || tail -5 "$work/furo.log"
+  if [ -n "${BASE:-}" ]; then
+    echo "== furo na base (esperado: falha)"
+    PAPEL=furo VIVO=1 LUZ=1 rodar base > "$work/furo.log" 2>&1 || true
+    grep -a "alto direito\|FALHOU\|Assert\|grade parada" "$work/furo.log" || tail -5 "$work/furo.log"
+  fi;;
+previa) VIVO=1 LUZ=0 par "previa no ar: passadas ($quem) x cena parada" $quem novo;;
+sem)    VIVO=0 LUZ=1 par "sem previa: passadas ($quem) x cena parada" $quem novo;;
+*) echo "caso desconhecido: $caso"; exit 2;;
+esac; done
 exit $falhou

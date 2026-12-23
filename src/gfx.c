@@ -7406,6 +7406,10 @@ int gfx_furo_veu_guia(float baixo) {
 // uma textura, e os quadros seguintes a escrevem numa passada opaca. A imagem e a
 // mesma por construcao: a copia e do que as passadas pintaram, no mesmo tamanho.
 //
+// So o pedaco que `desenhar` tocou e copiado e escrito (cenaCaixa). Sem previa o fundo
+// e um glClear, que nao custa fragmento: ele vem em `fundo` e segue pintado todo quadro,
+// e a copia fica do tamanho da dock (0,5 tela no lugar de vidro + degrade, 1,0).
+//
 // Quem diz que nada mudou sao os proprios desenhos: `desenhar` roda todo quadro. Com
 // a copia pronta ele roda MUDO (so as contas: o hash e a lista de vidros seguem como
 // no quadro pintado, e o vidro desenhado depois nao percebe diferenca) e a soma do que
@@ -7424,7 +7428,9 @@ static struct {
   int w, h, iguais, pronta;
   unsigned soma, quadro;
   Uint32 uso;
+  int cx[4];   // o pedaco copiado, em pixels do alvo, origem no topo
 } cenas[GFX_CENAS];
+static float cenaCaixa[4];   // o que `desenhar` tocou nesta passada, em layout
 static int cenaFalhou;
 static void cenaSoltar(int i) {
   if (cenas[i].tex) { gfx_tex_esquecer(cenas[i].tex); glDeleteTextures(1, &cenas[i].tex); }
@@ -7446,6 +7452,8 @@ static void cenaSomar(GfxRect r, GLuint tex, GfxModo modo, float foco, float par
   const int e[] = { (int)modo, (int)tex, blendLigado, misturaEspecial, recorteAtivo, efeitosLeves,
                     b3Ativo, telaW, telaH, progs[modo].prog != 0 };
   cenaSoma = vidroSomaBuf32(vidroSomaBuf32(cenaSoma, v, sizeof v), e, sizeof e);
+  cenaCaixa[0] = fminf(cenaCaixa[0], r.x); cenaCaixa[2] = fmaxf(cenaCaixa[2], r.x + r.w);
+  cenaCaixa[1] = fminf(cenaCaixa[1], r.y); cenaCaixa[3] = fmaxf(cenaCaixa[3], r.y + r.h);
   if (recorteAtivo) cenaSoma = vidroSomaBuf32(cenaSoma, recorteBox, sizeof recorteBox);
   if (progs[modo].g4p >= 0) {
     cenaSoma = vidroSomaBuf32(cenaSoma, gfxG4c, sizeof gfxG4c);
@@ -7472,8 +7480,20 @@ static int cenaPode(void) {
          escAtiva == 1.0f && gfx_opacidade_grupo == 1.0f && gfx_hdr_ui >= 0.999f && !gfx_hdr_output &&
          subAtual[0] == 0.0f && subAtual[1] == 0.0f && subAtual[2] == 1.0f && subAtual[3] == 1.0f;
 }
+static void cenaCaixaZerar(void) {
+  cenaCaixa[0] = NV_TELA_W; cenaCaixa[1] = NV_TELA_H; cenaCaixa[2] = cenaCaixa[3] = 0.0f;
+}
 static void cenaCopiar(int i) {
   GLint ant = 0;
+  const float ex = (float)telaW / NV_TELA_W, ey = (float)telaH / NV_TELA_H;
+  // 2 px a mais: a rampa de borda do SDF pinta 1 px para fora do retangulo.
+  int x0 = (int)floorf(cenaCaixa[0] * ex) - 2, x1 = (int)ceilf(cenaCaixa[2] * ex) + 2;
+  int y0 = (int)floorf(cenaCaixa[1] * ey) - 2, y1 = (int)ceilf(cenaCaixa[3] * ey) + 2;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 > telaW) x1 = telaW;
+  if (y1 > telaH) y1 = telaH;
+  if (x1 <= x0 || y1 <= y0) return;
   int nova = !cenas[i].tex || cenas[i].w != telaW || cenas[i].h != telaH;
   GFX_OUTRO_INI();
   glActiveTexture(GL_TEXTURE0);
@@ -7492,7 +7512,8 @@ static void cenaCopiar(int i) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   } else glBindTexture(GL_TEXTURE_2D, cenas[i].tex);
-  glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, telaW, telaH);
+  glCopyTexSubImage2D(GL_TEXTURE_2D, 0, x0, telaH - y1, x0, telaH - y1, x1 - x0, y1 - y0);
+  cenas[i].cx[0] = x0; cenas[i].cx[1] = y0; cenas[i].cx[2] = x1; cenas[i].cx[3] = y1;
   // Uma tela sem alfa, ou sem memoria: seguem as passadas de sempre.
   if (nova && glGetError() != GL_NO_ERROR) { cenaSoltar(i); cenaFalhou = 1; }
   else cenas[i].pronta = 1;
@@ -7501,22 +7522,35 @@ static void cenaCopiar(int i) {
   gfx_cena_copias++;
   if (nova && !cenaFalhou) varMontar(PV_COPIA);
 }
-void gfx_cena_parada(int i, void (*desenhar)(void *), void *ctx) {
+void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), void *ctx) {
   const GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-  if (!cenaPode()) { cenas[i].iguais = 0; desenhar(ctx); return; }
+  if (!cenaPode()) {
+    cenas[i].iguais = 0;
+    if (fundo) fundo(ctx);
+    desenhar(ctx);
+    return;
+  }
+  int capturas = gfx_vidro_capturas;
+  double copia = gfx_vidro_copia;
+  unsigned somaFundo;
   cenas[i].uso = SDL_GetTicks();
+  cenaSoma = 2166136261u;
+  if (fundo) { cenaModo = 2; fundo(ctx); cenaModo = 0; }
+  somaFundo = cenaSoma;
   if (cenas[i].pronta && cenas[i].w == telaW && cenas[i].h == telaH) {
-    int capturas = gfx_vidro_capturas;
-    double copia = gfx_vidro_copia;
     CENA_ESTADO(CENA_GUARDA)
-    cenaModo = 1; cenaSoma = 2166136261u;
+    cenaModo = 1;
     desenhar(ctx);
     cenaModo = 0;
     if (cenaSoma == cenas[i].soma && capturas == gfx_vidro_capturas && copia == gfx_vidro_copia) {
       float asp = gfx_tex_aspect_atual;
+      const int *c = cenas[i].cx;
+      subAtual[0] = (float)c[0] / telaW; subAtual[1] = (float)c[1] / telaH;
+      subAtual[2] = (float)c[2] / telaW; subAtual[3] = (float)c[3] / telaH;
       cenaModo = 3; gfxBlend(0);
       gfx_rect(tela, cenas[i].tex, GFX_COPIA, 0, 0, 1, 0, 1, 1, 1, 1);
       gfxBlend(1); cenaModo = 0;
+      subAtual[0] = subAtual[1] = 0.0f; subAtual[2] = subAtual[3] = 1.0f;
       gfx_tex_aspect_atual = asp;
       gfx_cena_usos++;
       return;
@@ -7525,10 +7559,10 @@ void gfx_cena_parada(int i, void (*desenhar)(void *), void *ctx) {
     // Uma captura feita aqui leu a tela ainda sem o fundo: nao serve para ninguem.
     if (capturas != gfx_vidro_capturas || copia != gfx_vidro_copia) gfx_vidro_sujar();
     cenas[i].pronta = cenas[i].iguais = 0;
+    capturas = gfx_vidro_capturas; copia = gfx_vidro_copia;
   }
-  int capturas = gfx_vidro_capturas;
-  double copia = gfx_vidro_copia;
-  cenaModo = 2; cenaSoma = 2166136261u;
+  cenaModo = 2; cenaSoma = somaFundo;
+  cenaCaixaZerar();
   desenhar(ctx);
   cenaModo = 0;
   cenas[i].iguais = cenas[i].iguais && capturas == gfx_vidro_capturas &&

@@ -3545,7 +3545,7 @@ static void gv_screen(void){
     gfx_sem_transformar();gfx_opacidade_grupo=og;
   }else{
     gfx_opacidade_grupo=og*pa;if(gv_pag_t<1&&!vm5)gfx_transformar(960,540,1,0,sobe);
-    gd_pagina(sai&&!ov);
+    gd_pagina(sai&&!ov);gd_doca_na_cena=0;
     gfx_sem_transformar();gfx_opacidade_grupo=og;
     gv_reg=topo&&gv_side_open&&!ov;gd_lado();gv_reg=0;
     gfx_opacidade_grupo=cab;gv_reg=topo&&!ov;gd_cabecalho();gv_reg=0;gfx_opacidade_grupo=og;
