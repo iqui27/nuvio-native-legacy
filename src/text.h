@@ -370,6 +370,11 @@ typedef enum {
   TXT_VOD_88B,  // tempo registrado no hub do Perfil
   TXT_VOD_28M,
   TXT_VOD_24S,
+  // AGENDA (Fluxo 02, AG-01..AG-11): Inter de texto, como o VOD. So os pares que
+  // faltavam; 52, 40, 32, 28 e 26 em 700 sao os TXT_VOD_*B.
+  TXT_VOD_28S,   // numero do dia, acoes, episodios
+  TXT_VOD_56B, TXT_VOD_48B, TXT_VOD_36B, TXT_VOD_34B, TXT_VOD_30B,
+  TXT_VOD_28R, TXT_VOD_26R,
   TXT_NFONTES
 } TxtEstilo;
 
