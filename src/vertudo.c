@@ -192,6 +192,7 @@ static int vtCb;
 static GfxRect vtB8PanRect(void);
 static GfxRect vtB8ChipsRect(void);
 static void vtB8LimparEstado(void);
+static void vtB8LimparEscolha(void);
 static void vtPainelInvalidarPedido(void);
 static void vtPainelSincronizar(uint32_t agora);
 static float anim, scrollY, velY;
@@ -861,7 +862,8 @@ static void openSource(void) {
   genPend=0;
   genCarregar(s);
   foco=0;scrollY=velY=0;orderN=-1;celLay=-1;armarOnda();
-  vtB8LimparEstado();
+  vtB8LimparEscolha();
+  vtPainelInvalidarPedido();
   limparFocoCatalogo();
   resolverLayout();
   // VITRINE: cada aba vira uma fileira, com pedidos independentes e limitados.
@@ -5095,13 +5097,20 @@ static void vtPainelZerar(void) {
   memset(&panLogo, 0, sizeof panLogo);
 }
 
-static void vtB8LimparEstado(void) {
+// Trocar de fonte com a tela aberta: o painel fica com o ultimo titulo e apaga (vtPanA).
+static void vtB8LimparEscolha(void) {
   panAcaoFoco = 0;
   panAcao = 0;
   genRol = 0.0f;
   vtLimparReproduzirPendente();
   vtFocoFaixasLimpar();
+}
+
+static int vtSaiN;   // cartazes vistos por ultimo: esvanecem sobre o esqueleto da troca
+static void vtB8LimparEstado(void) {
+  vtB8LimparEscolha();
   vtPainelZerar();
+  vtSaiN = 0;
 }
 
 static int vtPainelAplicarDados(uint32_t pedidoSeq, const CatItem *dados) {
@@ -5256,6 +5265,8 @@ static void vtPainelSincronizar(uint32_t agora) {
   CatItem it;
   int n = nItens();
   int red = ajustes_animacoes_reduzidas();
+  // Lista nova a caminho: o ultimo titulo fica para o painel poder apagar.
+  if (n < 1 && desc_vertudo_carregando()) return;
   if (n < 1 || foco < 0 || foco >= n || !viewItem(foco, &it)) {
     vtPainelZerar();
     return;
@@ -5954,6 +5965,30 @@ static int vtEsqueleto;   // a grade que entra encontrou o esqueleto na tela
 static void vtB8Esqueleto(GfxRect r, float a) {
   gfx_cor(r, (float)NV_R_TILE * vtB8Esc() / r.h, GFX_TOK_RGB(NV_C_BIBLIO_LOAD), GFX_TOK_A(NV_C_BIBLIO_LOAD) * a);
 }
+/* TROCA DE LISTA: painel e cartazes que estavam na tela apagam em vez de sumir
+ * num quadro; o esqueleto ja esta por baixo e a lista nova acende por cima. */
+typedef struct { char url[NV_ARTE_URL_MAX]; GfxRect r; } VtSai;
+static VtSai vtSai[24];
+static float vtSaiA, vtPanA;
+static unsigned vtTrocaQ;
+static void vtB8TrocaPasso(int n) {
+  int salto = anim_quadro_id - vtTrocaQ > 12u || anim_dt_quadro <= 0.0f;
+  float passo = anim_dt_quadro * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS;
+  int espera = n < 1 && desc_vertudo_carregando();
+  if (anim_quadro_id == vtTrocaQ && !salto) return;
+  vtTrocaQ = anim_quadro_id;
+  if (salto) { vtPanA = n > 0 ? 1.0f : 0.0f; vtSaiA = 0.0f; return; }
+  vtPanA = anim_clamp(vtPanA + (n > 0 ? passo : -passo), 0.0f, 1.0f);
+  vtSaiA = espera ? fmaxf(0.0f, vtSaiA - passo) : 1.0f;
+}
+static void vtB8Saindo(float a) {
+  float raio = (float)NV_R_TILE * vtB8Esc();
+  for (int i = 0; i < vtSaiN && vtSaiA > 0.01f; i++) {
+    GLuint t = tex_obter_larg(vtSai[i].url, vtSai[i].r.w);
+    if (t) gfx_arte_cover(vtSai[i].r, t, tex_aspecto(vtSai[i].url), raio, 0, a * vtSaiA);
+  }
+}
+
 static void vtB8Desenhar(float a, Uint32 agora) {
   float e = vtB8Esc();
   int n = atualizarGrade();
@@ -5982,7 +6017,8 @@ static void vtB8Desenhar(float a, Uint32 agora) {
   /* Fundo neutro do Fluxo 06 ($bg-neutral). */
   gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), vtFundoOpac());
 
-  if (!vtCb) vtPainelSincronizar(agora);
+  if (!vtCb) { vtPainelSincronizar(agora); vtB8TrocaPasso(n); }
+  if (n > 0) vtSaiN = 0;
 
   /* Grade rolavel recortada em y = 1032 (sem cortar cartaz ampliado na 1a/ultima coluna). */
   gfx_recorte(0.0f, corteTopo, corteW, corteY - corteTopo);
@@ -6015,6 +6051,10 @@ static void vtB8Desenhar(float a, Uint32 agora) {
     if (!viewItem(i, &it)) continue;
     float peso = vtFocoFaixaPeso(&it, agora, sel, red);
     GfxRect r0 = { cx, cy, w, h };
+    if (!vtCb && vtSaiN < 24) {
+      snprintf(vtSai[vtSaiN].url, sizeof vtSai[0].url, "%s", artePoster(&it));
+      vtSai[vtSaiN++].r = r0;
+    }
     if (sel) {
       focoVisIdx = i;
       focoVisItem = it;
@@ -6043,6 +6083,7 @@ static void vtB8Desenhar(float a, Uint32 agora) {
     int cols = vtB8Cols();
     float w = vtB8CardW(), h = vtB8CardH(), px = vtB8PassoX();
     for (int i = 0; i < cols; i++) vtB8Esqueleto((GfxRect){ x0 + (float)i * px, gradeY, w, h }, a);
+    if (!vtCb) vtB8Saindo(a);
     vtEsqueleto = 1;
   } else if (!ondaEm) vtEsqueleto = 0;
 
@@ -6075,7 +6116,7 @@ static void vtB8Desenhar(float a, Uint32 agora) {
     botaoExibicao(a, VT_B8_CAB_Y * e + VT_B8_CAB_H * e * 0.5f);
 
   /* Painel lateral (1320, 140) 552x892 com arte, logo, meta, sinopse e acoes. */
-  if (n > 0) vtB8DesenharPainel(a, n, agora);
+  if (vtPanA > 0.01f) vtB8DesenharPainel(a * vtPanA, n, agora);
 }
 
 void vertudo_desenhar(Uint32 agora) {
