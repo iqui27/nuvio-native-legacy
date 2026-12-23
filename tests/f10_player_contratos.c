@@ -1100,6 +1100,10 @@ int main(void) {
 /* =========================================================================
  * MODO 3: src/travaui.c hook P-23 T41 (540,276 . 840x529, 3 acoes 66px, licenca)
  * ========================================================================= */
+void plrui_folha_leitura(GfxRect r, float ra, float a) { (void)r; (void)ra; (void)a; }
+void abrecine_acordou(AbreCine *c, int carregando) { (void)c; (void)carregando; }
+void glem_aviso_curto(const char *t) { (void)t; }
+
 #elif defined(F10_TEST_TRAVA)
 
 #include "travaui.h"

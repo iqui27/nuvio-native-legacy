@@ -7,6 +7,7 @@
 #include "proximopreparo.h"
 #include "jfid.h"
 #include "idioma.h"
+#include "idiomacod.h"
 #include "catalogo.h"
 #include "extras.h"
 #include "posterprov.h"
@@ -24,6 +25,8 @@
 #include "vistoep.h"
 #include "player.h"
 #include "plrui.h"
+#include "plracao.h"
+#include "plrcurva.h"
 #include "modal21.h"
 #include "plrilha.h"
 #include "velocidade.h"
@@ -477,14 +480,9 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
   if (creditosSeg <= 1.0) creditosSeg = video_creditos();
   ultimoAgoraPP = agora;
   { int red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
-    float alvoAnim = visivel ? 1.0f : 0.0f;
-    if (red) {
-      float passo = dt * (1000.0f / (float)NV_MOTION_FADE_REDUCED_MS);
-      if (alvoAnim > anim) anim = fminf(alvoAnim, anim + passo);
-      else anim = fmaxf(alvoAnim, anim - passo);
-    } else {
-      anim = anim_mola(anim, alvoAnim, dt, visivel ? NV_MOLA_TELA : NV_MOLA_FOCO);
-    }
+    // M8: o cartao entra em 320 ms expo-out e sai em 180 ms ease-in.
+    static PlrCurvaAnim curva;
+    anim = passoCurvaAnim(&curva, anim, visivel, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red);
     for (int bi = 0; bi < 2; bi++) {
       float ba = (visivel && !pausadoAval && foco == bi) ? 1.0f : 0.0f;
       btnFocoA[bi] = red ? ba : anim_mola(btnFocoA[bi], ba, dt,
@@ -798,14 +796,12 @@ static void materialCartaoP5b(GfxRect r, float a) {
   } else {
     gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
                    0, 0, 0, 0.45f * a, r, raioPx, a);
-    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_PANEL), a);
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_SOLID_SHEET_BG), a);
   }
-  gfx_anel(r, raio, (float)NV_BORDER_FLOW00_HAIRLINE,
-           GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
 }
 
 // F11-27 (P5b): botao pilula 60 px — foco em pilula branca ($cta-focus-base / NV_C_AC_GRAFITE)
-// com tinta escura (NV_C_GLASS_BG), repouso com placa sutil e hairline 1 px (z4a9K1.png).
+// com tinta escura (NV_C_GLASS_BG), repouso sem placa, so o fio de 1 px (z4a9K1, XQrYc).
 static float posplayBotaoP5b(float x, float y, const char *rotulo, const char *icone,
                               float foco, float a, float limite) {
   float f = anim_clamp(foco, 0.0f, 1.0f);
@@ -823,16 +819,50 @@ static float posplayBotaoP5b(float x, float y, const char *rotulo, const char *i
   }
   if (f < 0.995f) {
     float ra = a * (1.0f - f);
-    if (ajustes_vidro())
-      gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * ra);
-    else
-      gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), ra);
     gfx_anel(r, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE,
-             GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * ra);
+             GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * ra);
   }
   gfx_icone((GfxRect){ tx, y + 19.0f, 22.0f, 22.0f }, icone, GFX_TOK_RGB(cor), a);
   txt_desenhar_alpha(l, tx + 32.0f, y + (60.0f - (float)l.h) * 0.5f, a);
   return w;
+}
+
+// "25 de fevereiro de 2022" -> "Fev 2022" (F11-27). O episodio so guarda a data
+// por extenso no idioma da interface, entao o mes sai por comparacao com a
+// propria desc_data_extenso; data que nao casa fica como veio. Uma conta por
+// episodio, nao por quadro.
+static const char *dataMesAno(const char *data) {
+  static char ultima[40], curta[40];
+  static int ultIdioma = -1;
+  char ano[5] = "", iso[16], ext[40], mes[24];
+  int nums[4], n = 0, m, i, idi = ajustes_idioma();
+  const char *q;
+  if (!data || !data[0]) return "";
+  if (idi == ultIdioma && !strcmp(data, ultima)) return curta;
+  ultIdioma = idi;
+  snprintf(ultima, sizeof ultima, "%s", data);
+  snprintf(curta, sizeof curta, "%s", data);
+  for (q = data; *q; ) {
+    size_t k = strspn(q, "0123456789");
+    if (k == 4 && !ano[0]) { memcpy(ano, q, 4); ano[4] = 0; }
+    else if (k && k <= 2 && n < 4) nums[n++] = atoi(q);
+    q += k ? k : 1;
+  }
+  for (i = 0; ano[0] && i < n; i++) for (m = 1; m <= 12; m++) {
+    snprintf(iso, sizeof iso, "%s-%02d-%02d", ano, m, nums[i]);
+    desc_data_extenso(iso, ext, sizeof ext);
+    if (strcmp(ext, data)) continue;
+    { const char *mc = idioma_mes_curto(idi, m - 1);
+      char ini[8] = "", mai[12] = "";
+      size_t b = 1;
+      while ((mc[b] & 0xC0) == 0x80 && b < 4) b++;
+      memcpy(ini, mc, b); ini[b] = 0;
+      idioma_maiusc_em(idi, mai, sizeof mai, ini);
+      snprintf(mes, sizeof mes, "%s%s", mai, mc + b); }
+    idioma_mes_ano(idi, mes, atoi(ano), curta, sizeof curta);
+    return curta;
+  }
+  return curta;
 }
 
 static void posplay_desenharCorpo_(Uint32 agora, float baseY);
@@ -860,8 +890,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     if (cx < 40.0f) cx = (NV_TELA_W - 1180.0f) * 0.5f;
     GfxRect ilha = { cx, NV_TELA_H - 252.0f + sobe, 1180.0f, 140.0f };
     float by = ilha.y + 40.0f, bw;
-    gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 400.0f, NV_TELA_W, 400.0f }, 0, GFX_VEU_BAIXO,
-             0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.62f * cardA);
+    plrVeuBase(NV_TELA_W, NV_TELA_H, 400.0f, 0.0f, 0.45f, 0.55f * cardA, 0.62f * cardA);
     materialCartaoP5b(ilha, cardA);
     bw = posplayBotaoP5b(ilha.x + 28.0f, by, "Cena pós-créditos — continuar assistindo", "pl_play-f", 1.0f, cardA, ilha.w - 56.0f);
     if (visivel && !pausadoAval && a > 0.99f && a < 1.01f)
@@ -886,8 +915,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       if (e && e->temporada == proxT && e->episodio == proxE) { px = e; break; }
     }
     // O VIDEO SEGUE EM TELA CHEIA atras do cartao (R8): veu de 560 px na base.
-    gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 560.0f, NV_TELA_W, 560.0f }, 0, GFX_VEU_BAIXO,
-             0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.62f * cardA);
+    plrVeuBase(NV_TELA_W, NV_TELA_H, 560.0f, 0.0f, 0.45f, 0.55f * cardA, 0.62f * cardA);
     materialCartaoP5b(ilha, cardA);
     tr = (GfxRect){ ilha.x + 48.0f, ilha.y + 48.0f, thumbW, thumbW * 9.0f / 16.0f };
     if (thumbW > 0.0f) {
@@ -939,7 +967,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
                                   tx, ty, tw, 34.0f, cardA, 2) + 12.0f;
       if (px && (px->data[0] || dur[0])) {
         char est[96];
-        snprintf(est, sizeof est, "%s%s%s", dur, dur[0] && px->data[0] ? " \xc2\xb7 " : "", px->data);
+        snprintf(est, sizeof est, "%s%s%s", dur, dur[0] && px->data[0] ? " \xc2\xb7 " : "", dataMesAno(px->data));
         TxtLinha l = txt_linha_corta(TXT_PAPEL_CAPTION, est, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
         txt_desenhar_alpha(l, tx, ty + (19.0f - (float)l.h) * 0.5f, secundario);
         ty += 19.0f + 12.0f;
@@ -994,7 +1022,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
                                      podeCtrl ? "Próximo episódio" : "Aguardando anfitrião",
                                      "pl_skip-forward", pausadoAval ? 0.0f : btnFocoA[0], cardA, limite);
           float b1 = posplayBotaoP5b(tx + b0 + 12.0f, by,
-                                     "Ficar nos créditos", "pl_list-video",
+                                     "Ficar nos créditos", "pl_list-end",
                                      pausadoAval ? 0.0f : btnFocoA[1], cardA, limite);
           if (visivel && !pausadoAval && a > 0.99f && a < 1.01f) {
             ponteiro_alvo(tx, by, b0, 60.0f, ponteiroProximoBtn, NULL, 0, 0);
@@ -1014,8 +1042,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     float y = ilha.y + 26.0f, cx;
     if (n > PP_MAX) n = PP_MAX;
     gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, GFX_TOK_A(veuTok) * a);
-    gfx_rect((GfxRect){ 0.0f, NV_TELA_H - 520.0f, NV_TELA_W, 520.0f }, 0, GFX_VEU_BAIXO,
-             0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.85f * a);
+    plrVeuBase(NV_TELA_W, NV_TELA_H, 520.0f, 0.0f, 0.45f, 0.55f * a, 0.85f * a);
     { float kx = ilha.x + 34.0f, yc = y + 15.0f;
       float kickerW = plrui_kicker("Mais como este", kx, yc - 9.0f, GFX_TOK_BYTES(NV_C_GLASS_FG), a * 0.66f);
       if (telefoneui_ativo()) yc += 34.0f;

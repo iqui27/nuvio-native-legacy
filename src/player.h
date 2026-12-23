@@ -418,6 +418,12 @@ void player_mini_guia_preencher(int on);
 int  player_mini_no_guia_ativo(void);
 void player_minimizar_para_guia(float x, float y, float w, float h);
 int  player_janela_animando(float *x, float *y, float *w, float *h);
+// 1 nos 120 ms da abertura com movimento reduzido (M10a), quando a pagina de
+// onde se abriu ainda precisa ser desenhada por baixo do crossfade.
+int  player_abertura_cruzando(void);
+// Depois de player_retomar_retido: o video cresce deste retangulo (a mini capa
+// do cartao da Ilha) ate a tela cheia, 320 ms expo-out; reduzido, cruza em 120.
+void player_crescer_de(float x, float y, float w, float h);
 
 // --- MODOS DE PROPORCAO -----------------------------------------------------
 // Os OITO modos do app web, na mesma ordem e com os mesmos fatores
@@ -518,6 +524,7 @@ void player_shot_estado(Uint32 agora, float pos, float dur, int tocando, int bot
 void player_shot_foco(int botao, int barra);
 void player_shot_toast(Uint32 agora, const char *texto, const char *icone, int ambar, int modo);
 void player_shot_esconder(void);
+void player_shot_retomar(Uint32 agora, double pos, double dur, int foco);
 const char *player_shot_toast_texto(Uint32 agora);
 void player_shot_carregando(int sim);
 void player_shot_buscando(int sim);
