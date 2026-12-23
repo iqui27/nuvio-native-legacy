@@ -392,6 +392,7 @@ void pausacom_definir_teste(const PcComentario *lista, int n) {
     nItens = n;
   }
   mudou = 0;
+  aguarda = 0;   // senao a nova tentativa de 30 s apaga a lista do teste
   geracao++;
   pthread_mutex_unlock(&trava);
 }

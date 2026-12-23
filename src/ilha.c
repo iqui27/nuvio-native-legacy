@@ -33,6 +33,7 @@
 #include "plrui.h"
 #include "modal21.h"
 #include "modal21_topo.h"
+#include "relogiofim.h"
 #include "desempenho.h"
 #include "trailer.h"
 #include "idioma.h"
@@ -172,6 +173,10 @@ static char vooArte[NV_ARTE_URL_MAX], vooCapa[NV_ARTE_URL_MAX];
 // TCL, 02/10: lento demais para a saida.)
 #define VOO_DISSOLVE_MS 150u
 static int vooDissolve;
+// MOVIMENTO REDUZIDO (M12b): sem voo; a Home aparece em 120 ms com a pilula ja
+// pousada. vooFade = pedido, e o relogio comeca no primeiro quadro desenhado.
+static int vooFade;
+static Uint32 vooFadeDesde, vooFadePedido;
 // SALVAR (ilha_salvar): a capa voa ate o icone do aviso "salvar-aviso".
 #define SALVAR_CHAVE ILHA_ACAO_CHAVE
 static int svooQuer, svoo;           // quer = pedido a espera do aviso na tela
@@ -663,7 +668,7 @@ void ilha_cartao_invalidar(int qual) {
     memset(&pedidoC, 0, sizeof pedidoC);
   }
   if (qual == ILHA_VIVO) {
-    voo = vooDissolve = vooAlvoOk = 0; pousouEm = 0;
+    voo = vooDissolve = vooAlvoOk = vooFade = 0; pousouEm = 0;
     vooArte[0] = vooCapa[0] = 0;
   }
 }
@@ -727,6 +732,17 @@ void ilha_coberta(int c) {
 int ilha_rect(float *x, float *y, float *w, float *h) {
   if (!ultRectOk) return 0;
   *x = ultRect.x; *y = ultRect.y; *w = ultRect.w; *h = ultRect.h;
+  return 1;
+}
+
+// Geometria da mini capa do F11-29, a mesma que desenharModal usa.
+static GfxRect vivoCapa(GfxRect m) { return (GfxRect){ m.x + 28.0f, m.y + 88.0f, 168.0f, 96.0f }; }
+int ilha_vivo_capa_rect(float *x, float *y, float *w, float *h) {
+  GfxRect c;
+  if (!modalAberto || modalAviso || modalAtividade || modalQual != ILHA_VIVO || !ultRectOk ||
+      !layout_tv_ativo() || telefoneui_ativo()) return 0;
+  c = vivoCapa(ultRect);
+  *x = c.x; *y = c.y; *w = c.w; *h = c.h;
   return 1;
 }
 
@@ -1836,6 +1852,21 @@ typedef struct { TxtLinha hora, tit, meta; float ds; } LinhasCartao;
 // "T1E3 · 32 min restantes" / "T2E5 · hoje". O FORMATO passa por i18n inteiro
 // quando existe; na estreia sao duas partes ja traduzidas juntadas por " · ",
 // que nao e palavra.
+static void statusVivo(const IlhaCartao *c, char *dst, size_t n) {
+  if (c && c->durSeg > 1.0 && c->posSeg >= 0.0 && c->posSeg < c->durSeg) {
+    char pos[24], dur[24], fim[RELOGIO_FIM_MAX], em[48], de[48];
+    plrui_tempo(pos, sizeof pos, c->posSeg);
+    plrui_tempo(dur, sizeof dur, c->durSeg);
+    snprintf(em, sizeof em, i18n("em %s"), pos);
+    snprintf(de, sizeof de, i18n("de %s"), dur);
+    relogio_fim_ilha(fim, sizeof fim, time(NULL), c->durSeg - c->posSeg);
+    snprintf(dst, n, "%s %s %s · %s", i18n("Pausado"), em, de, fim);
+    return;
+  }
+  { int mi = c && c->restanteMin > 0 ? c->restanteMin : 1;
+    snprintf(dst, n, i18n("%d min restantes"), mi); }
+}
+
 static void metaCartao(const IlhaCartao *c, int qual, char *b, size_t n) {
   if (qual == ILHA_JUNTOS) { snprintf(b, n, "%s", c->pessoa); return; }
   if (qual == ILHA_AMIGO) { snprintf(b, n, i18n("%s · agora"), c->titulo); return; }
@@ -1975,11 +2006,13 @@ static GfxRect modalAlvo(GfxRect p, int dir) {
     return (GfxRect){ (NV_TELA_W - MODAL21_PERGUNTA_W) * 0.5f,
                       roundf((NV_TELA_H - modalAvisoH) * 0.5f),
                       MODAL21_PERGUNTA_W, modalAvisoH };
-  // F11-29 (P10): Ilha expandida minimizada na Home (640 x 308, ancorada em x1872/y31).
+  // F11-29 (P10): Ilha expandida minimizada na Home (640 x 313, ancorada em x1872/y31).
   if (!compacto && !modalAviso && !modalAtividade && modalQual == ILHA_VIVO &&
       layout_tv_ativo() && !telefoneui_ativo()) {
-    float mw = MODAL21_FOLHA_W, mh = 308.0f;
-    GfxRect m = { dir ? p.x + p.w - mw : p.x, p.y, mw, mh };
+    float mw = MODAL21_FOLHA_W, mh = 313.0f;
+    // Mesma ancora das outras Ilhas de 640 (1232,31); a pilula da Home fica em
+    // 1856 e a forma anda esses 16 px junto com a mola.
+    GfxRect m = { dir ? p.x + p.w + 16.0f - mw : p.x, p.y - 1.0f, mw, mh };
     if (m.x + m.w > NV_TELA_W - 40.0f) m.x = NV_TELA_W - 40.0f - m.w;
     if (m.x < 40.0f) m.x = 40.0f;
     return m;
@@ -2105,22 +2138,46 @@ static float modalTelefone(GfxRect m, const IlhaModal *c, float a, int desenha, 
 }
 #endif
 // A variante com cabecalho (IlhaModal.cabecalho): a ilha do relogio crescida (F09 Pergunta na TV).
+// "21:20 | A" no canto direito de um cartao do player. Devolve o x da hora.
+static float ilhaHoraAvatar(float dir, float yc, float a) {
+  char hora[16];
+  time_t tt = time(NULL);
+  struct tm tmv;
+  localtime_r(&tt, &tmv);
+  hora_tela(hora, sizeof hora, &tmv);
+  float avD = 36.0f, avX = dir - avD, sepX = avX - 14.0f;
+  TxtLinha hl = txt_linha(TXT_PAPEL_BODY, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  float hx = sepX - 14.0f - (float)hl.w;
+  txt_desenhar_alpha(hl, hx, yc - (float)hl.h * 0.5f, a);
+  gfx_cor((GfxRect){ sepX, yc - 10.0f, 1.0f, 20.0f }, 0.0f,
+          GFX_TOK_RGB(NV_C_GLASS_DIVIDER), fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
+  menu_avatar(avX, yc - avD * 0.5f, avD, a);
+  return hx;
+}
+
 static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
   const IlhaModal *c = &modalM;
   if (layout_tv_ativo() && !telefoneui_ativo()) {
-    // G07 (b2YOZ/gbvQY): 840 x 285 com uma linha. A altura acompanha a tradução.
+    // Pergunta W1WJJ (d55FtS): 48 de margem, cabeçalho de 40, 24 até o texto em
+    // linhas de 29, 36 até as ações de 60. G07 (b2YOZ/gbvQY) guarda as ações de 56.
     int perigo = modalConfirmacaoPerigoTV();
-    float pad = perigo ? 48.0f : 32.0f, x = m.x + pad, cw = m.w - 2.0f * pad;
+    float pad = 48.0f, x = m.x + pad, cw = m.w - 2.0f * pad;
     float ad = desenha ? a : 0.0f;
     const char *cabTit = c->titulo[0] ? c->titulo : c->kicker;
-    float y = modal21_cabecalho_relogio(m, pad, m.y + pad, cabTit, ad);
-    if (perigo) y = m.y + pad + 40.0f + 24.0f;
+    float y = m.y + pad + 40.0f + 24.0f;
+    if (perigo) modal21_cabecalho_relogio(m, pad, m.y + pad, cabTit, ad);
+    else if (ad > 0.002f) {
+      // Mesmo topo das perguntas do player (F11-24/25): hora em $glass-fg, fio e avatar de 36.
+      float esq = ilhaHoraAvatar(m.x + m.w - pad, m.y + pad + 20.0f, ad);
+      modal21_cabecalho((GfxRect){ m.x, m.y, esq - 20.0f + pad - m.x, m.h }, pad, m.y + pad,
+                        cabTit, NULL, NULL, 0, ad);
+    }
     if (c->texto[0]) {
       float th = txt_bloco_corta(TXT_PAPEL_BODY_L, c->texto, GFX_TOK_BYTES(NV_C_GLASS_FG),
-                                 x, y, cw, perigo ? 29.0f : 30.0f, ad * GFX_TOK_A(NV_C_GLASS_FG_88), 4);
+                                 x, y, cw, 29.0f, ad * GFX_TOK_A(perigo ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66), 4);
       y += th;
     }
-    y += perigo ? 40.0f : 28.0f;
+    y += perigo ? 40.0f : 36.0f;
     float by = y;
     float btnH = perigo ? MODAL21_BOTAO_H : 60.0f; // TpX3G 60 px (W1WJJ / P11)
     if (!desenha) return by + btnH + pad - m.y;
@@ -2141,6 +2198,8 @@ static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
         GfxRect r = { bx, by, outW[i], btnH };
         int est = modalEstiloBotao(i);
         modal21_botao(r, rot, ic, (i == modalFoco) && est != MODAL21_BTN_DESABILITADO, est, a);
+        if (!perigo && i != modalFoco)
+          gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
         if (a > 0.3f && est != MODAL21_BTN_DESABILITADO)
           ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
         bx += outW[i] + MODAL21_BOTAO_GAP;
@@ -2843,62 +2902,50 @@ static void desenharModal(GfxRect m, float a) {
   // Cabecalho com ponto verde + relogio/avatar, mini-capa 16:9 com barra de
   // progresso, titulo/ep/estado, hairline e trio TpX3G 60 px sem dicas soltas.
   if (!modalAtividade && modalQual == ILHA_VIVO && layout_tv_ativo() && !telefoneui_ativo()) {
-    float pad = 28.0f, x0 = m.x + pad, y0 = m.y + 22.0f, iw = m.w - 2.0f * pad;
+    float pad = 28.0f, x0 = m.x + pad, y0 = m.y + 28.0f, iw = m.w - 2.0f * pad;
     // Cabecalho: ponto verde + "Em segundo plano · volta sem recarregar" | 21:20 | A
-    { char hora[16];
-      time_t tt = time(NULL);
-      struct tm tmv;
-      localtime_r(&tt, &tmv);
-      hora_tela(hora, sizeof hora, &tmv);
-      float avD = 36.0f, avX = m.x + m.w - pad - avD, sepX = avX - 14.0f;
-      TxtLinha hl = txt_linha(TXT_ILHA_NOME, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      float hx = sepX - 14.0f - (float)hl.w;
-      float yc = y0 + avD * 0.5f;
+    { float yc = y0 + 20.0f, hx = ilhaHoraAvatar(m.x + m.w - pad, yc, a);
       gfx_cor((GfxRect){ x0, yc - 5.0f, 10.0f, 10.0f }, 0.5f, GFX_TOK_RGB(NV_C_STATUS_GREEN), a);
-      { TxtLinha st = txt_linha_corta(TXT_CAPTION, i18n("Em segundo plano · volta sem recarregar"),
+      { TxtLinha st = txt_linha_corta(TXT_PAPEL_CAPTION_STRONG, i18n("Em segundo plano · volta sem recarregar"),
                                       GFX_TOK_BYTES(NV_C_GLASS_FG), 255, hx - x0 - 32.0f);
-        txt_desenhar_alpha(st, x0 + 18.0f, yc - (float)st.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88)); }
-      txt_desenhar_alpha(hl, hx, yc - (float)hl.h * 0.5f, a);
-      gfx_cor((GfxRect){ sepX, yc - 10.0f, 1.0f, 20.0f }, 0.0f,
-              GFX_TOK_RGB(NV_C_GLASS_DIVIDER), fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
-      menu_avatar(avX, y0, avD, a); }
-    y0 += 54.0f;
-    // Mini-capa 16:9 (168x95) + barra de progresso na base + titulo/ep/estado
+        txt_desenhar_alpha(st, x0 + 20.0f, yc - (float)st.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88)); }
+    }
+    y0 += 60.0f;
+    // Mini-capa 16:9 (168x96) + barra de progresso na base + titulo/ep/estado
     { const char *arte = c->arte[0] ? c->arte : c->poster;
-      GfxRect capa = { x0, y0, 168.0f, 95.0f };
+      GfxRect capa = vivoCapa(m);
       GLuint tex = arte[0] ? tex_obter_larg(arte, capa.w) : 0;
       float pr = anim_clamp(c->progresso, 0.0f, 1.0f);
       if (tex) {
         gfx_tex_aspect_atual = tex_aspecto(arte);
-        gfx_rect(capa, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, 12.0f / capa.h, 0, 0, 0, a);
+        gfx_rect(capa, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, (float)NV_R_CARD / capa.h, 0, 0, 0, a);
         gfx_tex_aspect_atual = 0.0f;
       } else {
-        gfx_cor(capa, 12.0f / capa.h, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
+        gfx_cor(capa, (float)NV_R_CARD / capa.h, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
       }
-      { GfxRect tr = { capa.x + 10.0f, capa.y + capa.h - 10.0f, capa.w - 20.0f, 4.0f };
+      { GfxRect tr = { capa.x + 8.0f, capa.y + capa.h - 12.0f, capa.w - 16.0f, 4.0f };
         gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_FLOW00_PROGRESS_TRACK), GFX_TOK_A(NV_C_FLOW00_PROGRESS_TRACK) * a);
         if (tr.w * pr > 4.0f)
           gfx_cor((GfxRect){ tr.x, tr.y, tr.w * pr, tr.h }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a); }
-      { float tx = capa.x + capa.w + 20.0f, tw = m.x + m.w - pad - tx, ty = y0 + 2.0f;
+      { float tx = capa.x + capa.w + 20.0f, tw = m.x + m.w - pad - tx, ty = y0 + 1.0f;
         TxtLinha lt = txt_linha_corta(TXT_PAPEL_TITLE, c->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, tw);
-        txt_desenhar_alpha(lt, tx, ty, a);
-        ty += (float)lt.h + 6.0f;
+        txt_desenhar_alpha(lt, tx, ty + 16.0f - (float)lt.h * 0.5f, a);
+        ty += 38.0f;
         if (c->serie && c->t > 0 && c->e > 0) {
           char ep[200];
           if (c->epNome[0]) snprintf(ep, sizeof ep, i18n("T%dE%d · %s"), c->t, c->e, c->epNome);
           else snprintf(ep, sizeof ep, i18n("T%dE%d"), c->t, c->e);
-          TxtLinha le = txt_linha_corta(TXT_PAPEL_BODY, ep, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
-          txt_desenhar_alpha(le, tx, ty, a * GFX_TOK_A(NV_C_GLASS_FG_88));
-          ty += (float)le.h + 6.0f;
+          TxtLinha le = txt_linha_corta(TXT_PAPEL_BODY_L, ep, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
+          txt_desenhar_alpha(le, tx, ty + 14.5f - (float)le.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+          ty += 35.0f;
         }
-        { char st[128];
-          int mi = c->restanteMin < 1 ? 1 : c->restanteMin;
-          snprintf(st, sizeof st, i18n("%d min restantes"), mi);
-          TxtLinha ls = txt_linha_corta(TXT_CAPTION, st, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
-          txt_desenhar_alpha(ls, tx, ty, a * GFX_TOK_A(NV_C_GLASS_FG_66)); } } }
-    y0 += 95.0f + 22.0f;
+        { char st[RELOGIO_FIM_MAX + 96];
+          statusVivo(c, st, sizeof st);
+          TxtLinha ls = txt_linha_corta(TXT_PAPEL_CAPTION, st, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
+          txt_desenhar_alpha(ls, tx, ty + 10.5f - (float)ls.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66)); } } }
+    y0 += 96.0f + 20.0f;
     gfx_cor((GfxRect){ x0, y0, iw, 1.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
-    y0 += 18.0f;
+    y0 += 21.0f;
     if (a > 0.3f) {
       ponteiro_camada();
       ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, pontFora, 0, 0);
@@ -2911,9 +2958,13 @@ static void desenharModal(GfxRect m, float a) {
       modal21_botoes_dividir(iw, n, natW, outW);
       float bx = x0;
       for (i = 0; i < n; i++) {
-        const char *rot = rotuloBotao(i), *ic = iconeBotao(i);
+        const char *rot = rotuloBotao(i), *ic = i == 0 ? "aj_play" : iconeBotao(i);
         GfxRect r = { bx, y0, outW[i], 60.0f };
-        modal21_botao(r, rot, ic, i == modalFoco, MODAL21_BTN_NORMAL, a);
+        modal21_botao(r, rot, ic, i == modalFoco,
+                      (i == 0 && modalQual == ILHA_VIVO) ? MODAL21_BTN_FOCO_BRANCO : MODAL21_BTN_NORMAL,
+                      a);
+        if (i != modalFoco)
+          gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
         if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
         bx += outW[i] + MODAL21_BOTAO_GAP;
       } }
@@ -3040,18 +3091,21 @@ int ilha_minimizar(const char *fundoReserva) {
   if (!temCartao[ILHA_VIVO] || !ajustes_relogio_ligado()) return 0;
   altBase = SDL_GetTicks();
   cartaoCiclo = ILHA_VIVO; cartaoMudouEm = altBase;
-  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { voo = 0; return 1; }
   snprintf(vooArte, sizeof vooArte, "%s", c->arte[0] ? c->arte : fundoReserva ? fundoReserva : "");
   // A arte do episodio pode nunca ter sido decodificada nesta sessao (serie
   // aberta pelo Continuar): o fundo do titulo, que a pagina acabou de mostrar.
   if (vooArte[0] && !tex_obter_larg_qualquer(vooArte, 960.0f) && fundoReserva && fundoReserva[0])
     snprintf(vooArte, sizeof vooArte, "%s", fundoReserva);
+  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
+    voo = vooDissolve = 0; vooFade = 1; vooFadeDesde = 0; vooFadePedido = altBase;
+    return 1;
+  }
   snprintf(vooCapa, sizeof vooCapa, "%s", c->poster);
   vooDissolve = 0;
   // vooDesde = 0: o relogio do voo comeca no primeiro quadro DESENHADO. O
   // ultimo quadro da ilha foi antes do player, e um dt de minutos daria o
   // primeiro passo inteiro de uma vez.
-  voo = 1; vooT = 0.0f; vooDesde = 0; vooAlvoOk = 0; pousouEm = 0;
+  voo = 1; vooFade = 0; vooT = 0.0f; vooDesde = 0; vooAlvoOk = 0; pousouEm = 0;
   printf("[ilha] minimizar: %s -> mini capa\n", c->imdb);
   return 1;
 }
@@ -3059,7 +3113,7 @@ int ilha_minimizar(const char *fundoReserva) {
 int ilha_minimizando(void) { return voo; }
 
 void ilha_minimizar_dissolver(int sim) {
-  if (voo) vooDissolve = sim ? 1 : 0;
+  if (voo || vooFade) vooDissolve = sim ? 1 : 0;
   if (voo && sim) printf("[ilha] minimizar: dissolve a partir do video parado\n");
 }
 
@@ -3146,6 +3200,25 @@ static void desenharVoo(GfxRect pilulaFinal, int fase) {
     if (d >= 1.0f) vooDissolve = 0;
     else gfx_dissolver_tela(d * d * (3.0f - 2.0f * d));
   }
+}
+
+// O fade do reduzido. Com o video parado no plano de baixo (Android) o quadro
+// inteiro entra por alfa; sem ele, a arte que abriria o voo (ou o preto)
+// se apaga sobre a Home, com a pilula ja por cima. fase como em desenharVoo.
+static void desenharVooFade(int fase, Uint32 agora) {
+  float d;
+  if (!vooFade) return;
+  // Ilha coberta na saida: o pedido velho nao vira um piscar preto depois.
+  if (!vooFadeDesde && SDL_GetTicks() - vooFadePedido > 500u) { vooFade = vooDissolve = 0; return; }
+  if (!vooFadeDesde) vooFadeDesde = agora ? agora : 1;
+  d = (float)(agora - vooFadeDesde) / (float)NV_MOTION_FADE_REDUCED_MS;
+  if (d >= 1.0f) { vooFade = vooDissolve = 0; return; }
+  if (fase == 0 && !vooDissolve) {
+    GfxRect t = { 0, 0, NV_TELA_W, NV_TELA_H };
+    if (vooArte[0] && tex_obter_larg_qualquer(vooArte, 960.0f)) vooArteEm(vooArte, t, 0.0f, 1.0f - d);
+    else gfx_cor(t, 0.0f, 0, 0, 0, 1.0f - d);
+  }
+  else if (fase == 1 && vooDissolve) gfx_dissolver_tela(d);
 }
 
 static void vooPasso(Uint32 agora) {
@@ -3427,9 +3500,11 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       if (!vis) { mostra = alvo; dsMostra = dsVez; conteudoA = 0.0f; W = H = NV_ILHA_H * 0.6f; vW = vH = 0.0f; }
       ancDef = 0; ultRectOk = 0; coberta = 0; ultDesenho = 0;
       if (voo) { desenharVoo(pf, 0); desenharVoo(pf, 1); }
+      desenharVooFade(0, agora); desenharVooFade(1, agora);
       return;
     }
     if (voo) desenharVoo(pf, 0);
+    desenharVooFade(0, agora);
     vooPf = pf; }
   ancDef = 0;
   { float w = W < H ? H : W, h = H < 8.0f ? 8.0f : H;
@@ -3458,7 +3533,8 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     if (modalT > 0.0f) {
       GfxRect M = modalAlvo(r, dir);
       float t = modalT > 1.06f ? 1.06f : modalT, tr = t > 1.0f ? 1.0f : t, rpx;
-      float mRaio = ((modalAviso && modalM.cabecalho == 2) || modalConfirmacaoPerigoTV()) ? 36.0f : MD_RAIO;
+      float mRaio = ((modalAviso && modalM.cabecalho == 2) ||
+                     (modalAviso && modalM.cabecalho == 1 && layout_tv_ativo() && !telefoneui_ativo())) ? 36.0f : MD_RAIO;
       R.x = r.x + (M.x - r.x) * t; R.y = r.y + (M.y - r.y) * t;
       R.w = r.w + (M.w - r.w) * t; R.h = r.h + (M.h - r.h) * t;
       rpx = r.h * 0.5f + (mRaio - r.h * 0.5f) * tr;
@@ -3543,6 +3619,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     // (com a hora e a mini capa do pouso) passa por cima — nunca o video
     // cobrindo o relogio que e o destino dele.
     if (voo) desenharVoo(vooPf, 1);
+    desenharVooFade(1, agora);
     // At rest (no modal, no body) the island is the A27 top chrome: the same
     // material and tint as the bar and the avatar chip (gfx_chrome).
     if (repouso && clockSocial && mostra == M_RELOGIO && !senseEst && dsMostra == DS_DESLIGADO) {
@@ -3550,7 +3627,15 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       gfx_cor(R, raio, GFX_TOK_RGB(tom), GFX_TOK_A(tom) * camadaA);
     } else if (diario && !ajustes_vidro())
       gfx_cor(R, raio, GFX_TOK_RGB(NV_C_GLASS_SOLID), camadaA);
-    else if (layout_tv_ativo() && !ajustes_vidro()) ilha_material_solido(R, raio, fmaxf(modalT, corpoT), camadaA);
+    else if (layout_tv_ativo() && !ajustes_vidro()) {
+      ilha_material_solido(R, raio, fmaxf(modalT, corpoT), camadaA);
+      if (modalQual == ILHA_VIVO && !modalAtividade && !modalAviso && modalT > 0.01f)   // F11-29
+        gfx_cor(R, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), anim_clamp(modalT, 0.0f, 1.0f) * camadaA);
+      else if (modalAviso && modalM.cabecalho == 1 && modalT > 0.01f) {                 // F11-30: #181A1F
+        gfx_cor(R, raio, GFX_TOK_RGB(NV_C_SOLID_LOBBY_BG), anim_clamp(modalT, 0.0f, 1.0f) * camadaA);
+        plrui_folha_leitura(R, raio * R.h, anim_clamp(modalT, 0.0f, 1.0f) * camadaA);
+      }
+    }
     else if (repouso && clockSettings && !layout_tv_ativo()) {
       if(ajustes_vidro())gfx_vidro_miolo(R,raio,.045f,.047f,.058f,.80f,camadaA);
       else gfx_cor(R,raio,GFX_TOK_RGB(NV_C_HOME21_C_0B0C0F),.96f*camadaA);
@@ -3564,6 +3649,12 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       gfx_vidro_camada = 1;
       gfx_vidro_material(R, raio, fundo, camadaA);
       if (diario) gfx_cor(R, raio, GFX_TOK_RGB(NV_C_GLASS_ISLAND), GFX_TOK_A(NV_C_GLASS_ISLAND) * camadaA);
+      // F11-29: o cartao do player minimizado e $glass-modal sobre a Home.
+      else if (modalQual == ILHA_VIVO && !modalAtividade && !modalAviso && modalT > 0.01f && layout_tv_ativo())
+        gfx_cor(R, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), GFX_TOK_A(NV_C_GLASS_MODAL) * tr * camadaA);
+      // Pergunta W1WJJ (F11-30): a mesma camada neutra das perguntas do player.
+      else if (modalAviso && modalM.cabecalho == 1 && modalT > 0.01f && layout_tv_ativo())
+        plrui_folha_leitura(R, raio * R.h, tr * camadaA);
       if (blurFonte) gfx_vidro_fonte_fixa(ant);
       gfx_vidro_camada = camAnt;
       // Minimum dark readability backing matching t21_ilha_folha (non-TV only).

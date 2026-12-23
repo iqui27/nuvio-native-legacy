@@ -339,6 +339,8 @@ static int player_retomar_retido(const char *id, int t, int e) {
   stubPlayerAberto = 1;
   return 1;
 }
+int ilha_vivo_capa_rect(float *x, float *y, float *w, float *h) { *x = *y = *w = *h = 0; return 0; }
+void player_crescer_de(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
 int ilhacart_vivo_vale(const IlhaCartao *c) { (void)c; return stubValidIsland; }
 void ilhacart_dispensar(int c) { (void)c; }
 void ilhacart_adiar(int c) { (void)c; }

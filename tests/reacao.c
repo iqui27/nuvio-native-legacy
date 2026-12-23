@@ -407,6 +407,7 @@ static void p5c(void) {
   SDL_Event e;
   Uint32 agora = 50000;
   reacao_fechar();
+  CHECA(reacao_p5c_altura_corpo() == 403.0f, "P5c corpo mede 403 px para a folha de 467 px");
   // F11-28 (P5c): Folha 640 px nascendo da Ilha com foco inicial em Gostei (0) e dim 55% em P5b.
   CHECA(reacao_p5c_abrir(&s, 1, 1, 4) == 1, "P5c abre no contexto player");
   CHECA(reacao_p5c_ativa() == 1 && posplay_pausado_por_avaliacao() == 1, "P5c ativa pausa/escurece P5b");
