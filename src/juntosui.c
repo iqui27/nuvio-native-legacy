@@ -1860,7 +1860,7 @@ void juntosui_shot_trava_abrir(void) {
 void juntosui_desenhar(Uint32 agora) {
   static float vis;
   static unsigned quadro;
-  const int aberta = f10Iniciado && juntosui_codigo_tela();
+  const int aberta = juntosui_codigo_tela();
   desenharJuntos(agora);
   if (anim_dt_quadro <= 0.0f || anim_quadro_id - quadro > FOCO_VIVO_VAO) vis = 0.0f;
   if (quadro != anim_quadro_id || anim_dt_quadro <= 0.0f) {
