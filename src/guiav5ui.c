@@ -869,7 +869,7 @@ static float modal_t=1,page_t=1,modal_sai_t;
  * da que entra em 160, em vez de abrir um buraco preto. */
 static char g5_sai[48],g5_volta[48];static float g5_sai_ms=1e3f,g5_volta_ms=1e3f;
 /* No movimento reduzido a pagina nao anda, mas continua entrando em fusao. */
-static float g5_passo(float t,float dt){return anim_rampa(t,1,dt,T21_ENTER_MS);}
+static float g5_passo(float t,float dt){return fminf(1,t+dt*1000/T21_ENTER_MS);}
 static float g5_sobe(float t){return gv_reduzir_movimento()?0:18*(1-anim_suave(t));}
 /* Com outra pagina saindo por baixo a entrada espera 40 ms: os dois textos nunca
  * se leem um sobre o outro a meio tom, e nenhum quadro fica vazio. */
@@ -2663,7 +2663,7 @@ static void gv_linha_foco(GfxRect r,float raioPx,float a){
 static int gv_btn_foc(int id){
   if(!strcmp(screen,"parental-pin"))return !sem_foco&&nav<0&&focus==id;
   if(!gv_is(screen))return id>=1100&&id<1108?nav>=0&&nav==id-1100:!sem_foco&&nav<0&&focus==id;
-  if(focus!=id)return 0;
+  if(focus!=id||sem_foco)return 0;
   if(gv_lista())return gv_reg;
   return gv_zone==2||gv_zone==5||gv_zone==7||gv_zone==8;
 }
@@ -3533,7 +3533,8 @@ static void gv_screen(void){
     gfx_opacidade_grupo=cab;gv_reg=topo&&!ov;gd_cabecalho();gv_reg=0;
     gfx_opacidade_grupo=og*pa;if(gv_pag_t<1)gfx_transformar(960,540,1,0,sobe);
     if(gv_side_open||gd_lado_alfa>.001f){gv_reg=topo&&gv_side_open&&!ov;gd_lado();gv_reg=0;}
-    if(ov){gfx_sem_transformar();gfx_opacidade_grupo=og;gv_como(gv_pagina,gv_sports_screen);}
+    if(ov){gfx_sem_transformar();gfx_opacidade_grupo=og;
+      int sf=sem_foco;sem_foco=1;gv_como(gv_pagina,gv_sports_screen);sem_foco=sf;}   /* focus e da folha */
     else{gv_reg=1;gv_sports_screen();gv_reg=0;}
     gfx_sem_transformar();gfx_opacidade_grupo=og;
   }else{
@@ -4003,7 +4004,8 @@ static int gv_activate(void){
   if(gv_zone==6&&!gd_cart_lado){
     GdTile t;
     if(gd_tile_get(gv_card,&t)){char g[64];snprintf(g,sizeof g,"%s",t.grupo);int k=gv_card;
-      gv_fonte[0]=0;gv_filtrar(g,"cartoes");gv_zone=6;gd_cart_lado=0;gv_card=k;gd_cart_revelar();}
+      gv_fonte[0]=0;float rol=gv_card_scroll;gv_filtrar(g,"cartoes");gv_card_scroll=rol;   /* a grade de cartoes nao anda no OK */
+      gv_zone=6;gd_cart_lado=0;gv_card=k;gd_cart_revelar();}
     return 1;}
   if(gv_zone==6||gv_zone==0){c=gv_canal_focado();
     if(c){EpgProg *p=gv_prog(c);

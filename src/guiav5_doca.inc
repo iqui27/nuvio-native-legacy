@@ -355,7 +355,7 @@ static int gd_doca_t5_oculta_visual(void){
 
 static float gd_doca_opcoes_curva(float t,int ocultar,int reduzido){
   if(t>=1)return ocultar?0:1;
-  if(reduzido)return ocultar?1-t:t;
+  if(reduzido)return anim_clamp(ocultar?1-1.5f*t:1.5f*t-.5f,0,1);   /* sai em 80 ms; volta depois da folha */
   if(ocultar)return 1-gv_bezier_eval(t,.4f,0,1,1);
   return 1-exp2f(-10*t);
 }
@@ -408,7 +408,7 @@ static void gd_doca_passo(float dt){
   f05_rampa_alvo(&gd_doca_rampa,alvo);
   gd_doca_fade=1.0f;
   if(red){
-    double heroi_alvo=alvo?0.0:1.0;
+    double heroi_alvo=alvo&&!gv_cartoes()?0.0:1.0;
     if(gd_doca_p!=(float)alvo||fabs(gd_heroi_red_tr.alvo-heroi_alvo)>1e-6){
       double cur_a=f05_trecho_valor_linear(&gd_heroi_red_tr);
       gd_doca_p=(float)alvo;
@@ -424,8 +424,8 @@ static void gd_doca_passo(float dt){
    f05_trecho_iniciar(&gd_heroi_red_tr,ha,ha,0.0);}
 }
 static float gd_heroi_alfa(void){
-  float a=gv_reduzir_movimento()?(float)f05_trecho_valor_linear(&gd_heroi_red_tr):(float)f05_t4_heroi_alfa(gd_doca_b());
-  return anim_mistura(a,1,gd_cart_geo);
+  if(gv_reduzir_movimento())return (float)f05_trecho_valor_linear(&gd_heroi_red_tr);
+  return anim_mistura((float)f05_t4_heroi_alfa(gd_doca_b()),1,gd_cart_geo);
 }
 /* Faixa dentro da dock: 2 = erro de fonte (grade salva), 1 = Smart Pin. */
 static int gv_fonte_falha(GuiaFonteSaude *f);
@@ -1183,7 +1183,7 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
     float sino=bell>0;
     if(f>.5f&&gv_reg){
       static unsigned de;static float t;unsigned eu=gv_ff_hash(c->id)^(unsigned)p->ini;
-      t=eu==de?gv_ramp_ms(t,gv_dt,bell>0,120):sino;de=eu;sino=anim_suave(t);
+      t=eu==de?anim_clamp(t+(bell>0?gv_dt:-gv_dt)*1000/120,0,1):sino;de=eu;sino=anim_suave(t);
     }
     if(sino>0){
       gfx_opacidade_grupo=og*sino;
@@ -1715,6 +1715,8 @@ static void gd_ilha_sync_est(void){
   gd_ilha_k=(float)f05_ilha_caixa_frac(&gd_ilha_est);
   gd_ilha_forma_a=(float)f05_ilha_forma_alfa(&gd_ilha_est);
   gd_ilha_a=(float)f05_ilha_conteudo_alfa_atual(&gd_ilha_est);
+  /* Reduzido: a folha assenta no lugar, entao o texto dela espera a dock sair. */
+  if(gd_ilha_est.reduzido)gd_ilha_a=fmaxf(0,1.5f*gd_ilha_a-.5f);
 }
 static void gd_folha_troca_iniciar(const char *ant){
   if(ant&&ant[0])snprintf(gd_folha_ant,sizeof gd_folha_ant,"%s",ant);
