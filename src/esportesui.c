@@ -626,6 +626,16 @@ void esportesui_cartao(const EspEvento *ev,GfxRect rect,int focused,int slot){
   }
 }
 void esportesui_logo(const char *url,int sport,GfxRect rect){logo(url,sport,rect);}
+/* So a arte da modalidade, sem escurecer: o veu e o da prancha de quem chama. */
+int esportesui_fundo_limpo(GfxRect r,int m,float raioPx) {
+  if(!dirEsportes[0] || !esportes_modalidade(m) || r.h<=0)return 0;
+  int q=esportes_fundo_qualidade(),baixo=q==1 || (!q && fundoAutoBaixo);
+  char caminho[1200];snprintf(caminho,sizeof caminho,"%s/esportes/%s-%s.jpg",dirEsportes,esportes_modalidade(m)->id,baixo?"low":"high");
+  GLuint t=tex_obter_larg(caminho,baixo?fminf(r.w,320):r.w);if(!t)return 0;
+  gfx_tex_aspect_atual=tex_aspecto(caminho);
+  gfx_rect(r,t,GFX_ARTE,0,0,0,raioPx/r.h,1,1,1,1);gfx_tex_aspect_atual=0;
+  return 1;
+}
 int esportesui_fundo(GfxRect rect,int sport,int focused){return fundoCartao(rect,sport,focused);}
 static void menuModalidades(void) {
   float pos[32],larg[32],total=0;

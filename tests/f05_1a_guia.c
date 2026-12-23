@@ -53,8 +53,8 @@ static TxtLinha spy_texto(TxtEstilo e, const char *s, int r, int g, int b, int a
   if (s) {
     if (!strcmp(s, "Tentar novamente")) spy_saw_tentar_novamente = 1;
     if (!strcmp(s, "Tentar de novo")) spy_saw_tentar_de_novo = 1;
-    if (!strcmp(s, "Altura da dock")) spy_saw_altura_dock = 1;
-    if (!strcmp(s, "Editar canais pelo celular")) spy_saw_editar_celular = 1;
+    if (!strcmp(s, "Altura do guia")) spy_saw_altura_dock = 1;
+    if (!strcmp(s, "Editar no celular")) spy_saw_editar_celular = 1;
     if (!strcmp(s, "Limpar busca")) spy_saw_limpar_busca = 1;
     if (!strcmp(s, "Nenhum canal com esse número")) spy_saw_nenhum_num = 1;
     if (!strcmp(s, "PIN do perfil")) spy_saw_pin_titulo = 1;
@@ -215,11 +215,10 @@ int main(void) {
   tap(SDLK_RETURN);
   CHECK(!strcmp(screen, "cartoes") && gd_cab_pagina_ativa() == 1,
         "OK sem repeat confirma aba candidata Cartoes");
-  /* Esquerda em 1100 abre Biblioteca apenas na rota local do Guia. */
+  /* G-16: a biblioteca lateral nao abre mais pelo cabecalho. */
   gv_go("grade"); gv_zone = 5; focus = 1100; gv_side_open = 0;
   tap(SDLK_LEFT);
-  CHECK(gv_side_open == 1 && gv_zone == 3, "Esquerda em 1100 no Guia local abre Biblioteca");
-  gv_side_leave();
+  CHECK(!gv_side_open && gv_zone == 5 && focus == 1100, "Esquerda em 1100 fica na primeira aba");
   /* Em Esportes, Esquerda em 1100 nao abre a Biblioteca do Guia. */
   gv_go("esportes-ligas"); gv_zone = 5; focus = 1100; gv_side_open = 0;
   tap(SDLK_LEFT);
@@ -246,6 +245,25 @@ int main(void) {
   tap(SDLK_RETURN);tap(SDLK_RIGHT);tap(SDLK_RETURN);
   CHECK(!strcmp(gv_grupo,GV_FAV), "G-17: OK aplica Favoritos");
   gv_filtrar("","grade");
+  /* G-16: na faixa a seta troca a categoria e a grade muda na hora. */
+  gd_filtros_entrar();
+  CHECK(gv_zone==8 && focus==GD_ID_FILTRO, "G-16: a faixa entra na categoria aplicada");
+  tap(SDLK_RIGHT);
+  CHECK(gv_zone==8 && focus==GD_ID_FILTRO+1 && !strcmp(gv_grupo,GV_FAV), "G-16: direita aplica na hora e fica na faixa");
+  tap(SDLK_LEFT);tap(SDLK_LEFT);
+  CHECK(gv_zone==8 && focus==GD_ID_FILTRO && !gv_grupo[0], "G-16: esquerda no primeiro filtro fica");
+  /* Segurar so anda; os canais trocam ao soltar. */
+  send_key(SDL_KEYDOWN,SDLK_RIGHT,0);send_key(SDL_KEYDOWN,SDLK_RIGHT,1);
+  CHECK(focus==GD_ID_FILTRO+2 && !strcmp(gv_grupo,GV_FAV), "G-16: segurar anda sem trocar os canais");
+  send_key(SDL_KEYUP,SDLK_RIGHT,0);
+  CHECK(focus==GD_ID_FILTRO+2 && !strcmp(gv_grupo,GV_RECENT), "G-16: soltar aplica a categoria em foco");
+  gv_filtrar("","grade");
+  /* Voltar na grade sobe para a faixa; de novo, sai do Guia. */
+  gv_zone=0;gv_tfoc=0;tap(SDLK_ESCAPE);
+  CHECK(gv_zone==8 && gv_exit_armed, "G-16: Voltar na grade sobe para a faixa");
+  tap(SDLK_DOWN);
+  CHECK(gv_zone!=8, "G-16: baixo volta aos canais");
+  gv_filtrar("","grade");
   /* Um toque não precisa de hover prévio. */
   point_activate(GD_ID_TODAS,0);
   CHECK(gv_zone==9 && focus==GD_ID_CATEGORIA, "G-17: clique sem hover abre a grade");
@@ -266,9 +284,7 @@ int main(void) {
   tap(SDLK_ESCAPE);
   int pins_antes=gv_npins;gv_npins=0;
   tap(SDLK_RIGHT);
-  CHECK(gv_zone==1 && gv_pin==0,"G-16: sem fixados, direita alcança biblioteca");
-  tap(SDLK_LEFT);
-  CHECK(gv_zone==8 && focus==GD_ID_TODAS,"G-16: sem fixados, esquerda retorna a Todas");
+  CHECK(gv_zone==8 && focus>=GD_ID_FILTRO+2,"G-16: sem fixados, direita continua na faixa");
   gv_npins=pins_antes;gv_filtrar("","grade");
   step_draw(16);
   {
@@ -283,7 +299,7 @@ int main(void) {
       gv_restaurar_foco_id(&origem);
       CHECK(gv_zone==zona && focus==primeiro+1,"G-16/17: restaura pelo nome após reordenação");
       gv_cats=1;gv_restaurar_foco_id(&origem);
-      CHECK(focus==(zona==8?GD_ID_TODAS:GD_ID_CATEGORIA),"G-16/17: categoria removida tem destino válido");
+      CHECK(focus==(zona==8?GD_ID_FILTRO+gd_filtro_ativo():GD_ID_CATEGORIA),"G-16/17: categoria removida tem destino válido");
       gv_cats=2;strcpy(gv_cat[0],"Cinema");strcpy(gv_cat[1],"Esportes");
     }
     memcpy(gv_cat,nomes,sizeof nomes);gv_cats=antes;
@@ -342,7 +358,7 @@ int main(void) {
   CHECK(spy_avatar_n == 1 && !spy_tem_alvo(1100) && !spy_tem_alvo(GD_ID_LINHA + 0),
         "T5 com folha aberta desenha relogio/avatar UMA unica vez e zera hitboxes do fundo");
   CHECK(spy_saw_altura_dock && spy_saw_editar_celular,
-        "G-04 usa rotulos Altura da dock e Editar canais pelo celular");
+        "G-04 usa rotulos Altura do guia e Editar no celular");
   step_draw(16); /* 96 ms = 0.30 de 320 ms */
   {
     float k_inter = gd_ilha_k;
