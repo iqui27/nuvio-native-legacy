@@ -14,6 +14,9 @@ ctr_image_exists "$SDK_X64" ||
   ctr_build --platform linux/amd64 -f tools/tpk/Dockerfile.x64 -t "$SDK_X64" tools/tpk/
 
 source tools/tpk/libass-nv/preparar.sh
+# The extra flags tune for the TV's ARM core; the x86_64 compiler rejects them.
+sed "s/-mtune=[^ ]*//" "$CACHE/src/libass-nv/.nv-cflags" > "$CACHE/nv-cflags.x64"
+mv "$CACHE/nv-cflags.x64" "$CACHE/src/libass-nv/.nv-cflags"
 
 if [ ! -f "$CACHE/prefix/lib/libSDL2.a" ] || [ ! -f "$CACHE/prefix/lib/libSDL2_ttf.a" ] ||
    [ ! -f "$CACHE/prefix/lib/.sdl-pulse-dinamico" ] ||
