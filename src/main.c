@@ -2805,6 +2805,7 @@ int main(int argc, char **argv) {
     if (!nvPrimeiroQuadroFeito) arranque_etapa("primeiro SwapWindow");
     NV_PASSO("swap");
 #ifdef NV_ANDROID
+    android_taxa_interface(player_ui_wants_rate(video_ativo(), player_aberto(), playerUi));
     if (player_skip_present(player_aberto(), playerUi, ultimoNu, gfx_furo_assin, ultimoFuro)) {
       quadrosPulados++;
       swapInt.ult = 0.0;   // the next swap after a skipped run is not an interval

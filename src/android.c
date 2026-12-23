@@ -319,6 +319,22 @@ int android_hdr_interface(int ativa) {
   return ok;
 }
 
+void android_taxa_interface(int ativa) {
+  static int atual;
+  ativa = ativa ? 1 : 0;
+  if (ativa == atual) return;
+  JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+  jobject act = (jobject)SDL_AndroidGetActivity();
+  if (!env || !act) return;
+  atual = ativa;
+  jclass cls = (*env)->GetObjectClass(env, act);
+  jmethodID m = cls ? (*env)->GetMethodID(env, cls, "taxaInterface", "(Z)V") : NULL;
+  if (m) (*env)->CallVoidMethod(env, act, m, ativa ? JNI_TRUE : JNI_FALSE);
+  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+  if (cls) (*env)->DeleteLocalRef(env, cls);
+  (*env)->DeleteLocalRef(env, act);
+}
+
 int android_pedir_superficie(int w, int h) {
   JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
   jobject act = (jobject)SDL_AndroidGetActivity();
