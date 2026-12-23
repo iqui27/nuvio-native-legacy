@@ -88,19 +88,20 @@ int main(void) {
   tecla(SDL_KEYDOWN, SDLK_RETURN, 0);
   // 5. TIRAR SO DEPOIS DA CONFIRMACAO (dono, 02/10). O OK na opcao abre a
   //    pergunta e nada e apagado; Voltar e "Cancelar" devolvem ao menu sem
-  //    tocar na retomada; so o OK em "Tirar da fileira" (o foco inicial) tira.
+  //    tocar na retomada; so o OK em "Tirar da fileira" (a direita) tira. O foco
+  //    nasce em "Cancelar" (Fluxo 09, G06).
   assert(ctx_aberto() && cat_item(0)->progresso == 42);
   tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0);                  // Voltar = cancelar
   assert(ctx_aberto() && cat_item(0)->progresso == 42);
   tecla(SDL_KEYDOWN, SDLK_RETURN, 0);                  // de volta a pergunta
-  tecla(SDL_KEYDOWN, SDLK_RIGHT, 0);                   // "Cancelar"
+  tecla(SDL_KEYDOWN, SDLK_LEFT, 0);                    // "Cancelar", ja em foco
   tecla(SDL_KEYDOWN, SDLK_RETURN, 0);
   assert(ctx_aberto() && cat_item(0)->progresso == 42);
   tecla(SDL_KEYDOWN, SDLK_RETURN, 0);                  // pergunta de novo
   tecla(SDL_KEYDOWN, SDLK_RETURN, 1);                  // repeticao nao confirma
   assert(ctx_aberto() && cat_item(0)->progresso == 42);
-  tecla(SDL_KEYDOWN, SDLK_RIGHT, 0);
-  tecla(SDL_KEYDOWN, SDLK_LEFT, 0);                    // "Tirar da fileira"
+  tecla(SDL_KEYDOWN, SDLK_LEFT, 0);
+  tecla(SDL_KEYDOWN, SDLK_RIGHT, 0);                   // "Tirar da fileira"
   tecla(SDL_KEYDOWN, SDLK_RETURN, 0);
   assert(!ctx_aberto());
   assert(cat_item(0)->progresso == 0);

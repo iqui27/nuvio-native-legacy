@@ -39,7 +39,8 @@ void ilhaacao_feita(const IlhaAcao *a) {
     snprintf(m.texto, sizeof m.texto, "%s", a->frase);
   }
   if (a->onde) snprintf(m.nota, sizeof m.nota, "%s", a->onde);
-  if (a->arte && a->arte[0] && !tex_falhou(a->arte)) {
+  // Na TV o "Feito" leva o cartaz (KwGrm); a arte larga so quando ele falta.
+  if (a->arte && a->arte[0] && !tex_falhou(a->arte) && !(layout_tv_ativo() && a->thumb && a->thumb[0])) {
     snprintf(m.arte, sizeof m.arte, "%s", a->arte);
     tex_obter_larg(a->arte, 480.0f);   // aquece: o modal abre depois do voo
   } else if (a->thumb && a->thumb[0]) snprintf(m.arte, sizeof m.arte, "%s", a->thumb);
@@ -48,7 +49,7 @@ void ilhaacao_feita(const IlhaAcao *a) {
   m.voltarMantem = a->voltarMantem && ultFn != NULL;
   if (ultFn) {
     snprintf(m.botao[m.nBotoes], sizeof m.botao[0], "%s", i18n("Desfazer"));
-    snprintf(m.botaoIcone[m.nBotoes++], sizeof m.botaoIcone[0], "aj_rotate-cw");
+    snprintf(m.botaoIcone[m.nBotoes++], sizeof m.botaoIcone[0], "%s", layout_tv_ativo() ? "aj_undo-2" : "aj_rotate-cw");
   }
   snprintf(m.botao[m.nBotoes++], sizeof m.botao[0], "%s", i18n("Ok"));
   ilha_acao(a->icone, a->frase, a->tipo, a->voar ? a->thumb : NULL, NULL, &m);
