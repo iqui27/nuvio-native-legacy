@@ -56,12 +56,17 @@ double cat_relogio_ms(void) {
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
 }
+// Quantos fios esperam por ela agora: quem copia o acervo por partes
+// (cwCopiar) da a vez antes de pega-la de novo.
+static int catEsperando;
 static void catTravar(void) {
   double t0, ms;
   static double ultimoLog;
   if (pthread_mutex_trylock(&pubTrava) == 0) return;
   t0 = cat_relogio_ms();
+  __atomic_add_fetch(&catEsperando, 1, __ATOMIC_RELAXED);
   pthread_mutex_lock(&pubTrava);
+  __atomic_sub_fetch(&catEsperando, 1, __ATOMIC_RELAXED);
   ms = cat_relogio_ms() - t0;
   if (ms > 8.0 && t0 - ultimoLog > 1000.0) {
     ultimoLog = t0;
@@ -88,6 +93,14 @@ extern void NV_CAT_TEST_CACHE_MEIO(void);
 #define CAT_TESTE_CACHE_MEIO() NV_CAT_TEST_CACHE_MEIO()
 #else
 #define CAT_TESTE_CACHE_MEIO() ((void)0)
+#endif
+#ifdef NV_CAT_TEST_CW_MEIO
+// Teste (tests/cwtrava.c): outro fio entra entre duas partes da copia de
+// cat_trocar_continuar. Chamado sem trava nenhuma.
+extern void NV_CAT_TEST_CW_MEIO(void);
+#define CAT_TESTE_CW_MEIO() NV_CAT_TEST_CW_MEIO()
+#else
+#define CAT_TESTE_CW_MEIO() ((void)0)
 #endif
 
 // --- QUANDO O BLOCO VELHO PODE MORRER ----------------------------------------
@@ -4110,41 +4123,129 @@ void cat_definir_tudo(const CatItem *lista, int qtd,
 // disjuntas, entao nenhuma outra muda de conteudo. Fileira esvaziada sai da
 // lista; fileira que nao existia entra na posicao 0, onde montar() a poria.
 //
-// Roda sob pubTrava: a descoberta pode estar trocando o catalogo neste mesmo
-// instante, e duas trocas simultaneas liberariam o mesmo bloco duas vezes.
+// A TROCA roda sob pubTrava: a descoberta pode estar trocando o catalogo neste
+// mesmo instante, e duas trocas simultaneas liberariam o mesmo bloco duas vezes.
+//
+// A COPIA DO ACERVO, NAO. Sao 3,6 MB em ~200 itens, e copiar tudo com a trava
+// tomada segurava o desenho que pedisse o catalogo: 24 a 51 ms na TCL ao sair
+// do player ("[perf] cat: espera de 17 ms ... (fio principal)"). O bloco novo e
+// montado antes, com a trava so por parte copiada, e vale se bloco, contagem e
+// catMudancas (que sobe em toda escrita de item) forem os mesmos do comeco ao
+// fim: o resultado e o de ter copiado tudo no instante da troca. Mudou no meio,
+// refaz; mudou de novo, copia tudo com a trava, como sempre foi.
+typedef struct {
+  const CatItem *bloco;
+  unsigned mud;
+  int total;                       // `n` inteiro, com a cauda manual
+  int cw, ini, n;                  // a janela velha; cw = -1 sem a fileira
+  int baseN, qtd, delta, novoN;    // o bloco novo
+} CwPlano;
+
+// Sob pubTrava. A cauda manual não participa de fileiras nem pode deslocar a
+// janela do CW. A cirurgia opera sobre o catálogo de rede (no máximo CAT_MAX);
+// a cauda é descartada junto desta revisão e o detalhe a recria pela cópia se
+// ainda estiver aberto.
+static void cwPlanejar(CwPlano *p, int qtd) {
+  int r;
+  p->bloco = itens; p->total = n;
+  p->mud = __atomic_load_n(&catMudancas, __ATOMIC_ACQUIRE);
+  p->cw = -1; p->ini = p->n = 0;
+  for (r = 0; r < nFils; r++)
+    if (!strcmp(fils[r].chave, "continue_watching")) {
+      p->cw = r; p->ini = fils[r].ini; p->n = fils[r].n; break;
+    }
+  p->baseN = n > CAT_MAX ? CAT_MAX : n;
+  p->qtd = qtd;
+  p->delta = qtd - p->n;
+  p->novoN = p->baseN + p->delta;
+  if (p->novoN > CAT_MAX) {
+    p->qtd -= p->novoN - CAT_MAX;
+    p->delta = p->qtd - p->n; p->novoN = CAT_MAX;
+  }
+}
+static int cwMesmo(const CwPlano *p) {
+  return itens == p->bloco && n == p->total &&
+         __atomic_load_n(&catMudancas, __ATOMIC_ACQUIRE) == p->mud;
+}
+static CatItem *cwAlocar(const CwPlano *p) {
+  return malloc(sizeof(CatItem) * (size_t)((p->novoN > 0 ? p->novoN : 1) + CAT_FOLGA_LOTE));
+}
+// itens[de..de+k) -> dst. Com `partes`, sem trava na entrada: pega-a a cada
+// CW_PARTE itens e devolve 0 se o catalogo mudou no meio. Sem, ela ja e de quem
+// chama.
+#define CW_PARTE 8
+static int cwCopiar(CatItem *dst, const CwPlano *p, int de, int k, int partes) {
+  if (k <= 0) return 1;
+  if (!partes) { memcpy(dst, itens + de, sizeof(CatItem) * (size_t)k); return 1; }
+  while (k > 0) {
+    int q = k < CW_PARTE ? k : CW_PARTE, vez, mesmo;
+    size_t o;
+    CAT_TESTE_CW_MEIO();
+    // Bloco recem-alocado: a primeira escrita em cada pagina e do nucleo do
+    // sistema, e custa mais que a copia. Fora da trava.
+    for (o = 0; o < sizeof(CatItem) * (size_t)q; o += 4096) ((volatile char *)dst)[o] = 0;
+    // A trava do sistema nao e justa: soltar e pegar em seguida passaria na
+    // frente de quem ja dormia nela. Com teto, para nunca virar espera sem fim.
+    for (vez = 0; vez < 20 && __atomic_load_n(&catEsperando, __ATOMIC_RELAXED) > 0; vez++)
+      usleep(100);
+    catTravar();
+    mesmo = cwMesmo(p);
+    if (mesmo) memcpy(dst, itens + de, sizeof(CatItem) * (size_t)q);
+    pthread_mutex_unlock(&pubTrava);
+    if (!mesmo) return 0;
+    dst += q; de += q; k -= q;
+  }
+  return 1;
+}
+static int cwMontar(CatItem *novo, const CwPlano *p, const CatItem *lista,
+                    const ProgRegistro *regs, int nRegs, int partes) {
+  if (!cwCopiar(novo, p, 0, p->ini, partes)) return 0;
+  if (p->qtd > 0) memcpy(novo + p->ini, lista, sizeof(CatItem) * (size_t)p->qtd);
+  if (!cwCopiar(novo + p->ini + p->qtd, p, p->ini + p->n,
+                p->baseN - p->ini - p->n, partes)) return 0;
+  // Ainda privado: ninguem mais enxerga `novo`.
+  aplicarProgressoEm(novo, p->novoN, regs, nRegs);
+  return 1;
+}
+
 void cat_trocar_continuar(const CatItem *lista, int qtd) {
   // static (40 KB): so e usado depois de pubTrava, que serializa as chamadas.
   static CatFileira novas[CAT_FIL_MAX];
-  CatItem *novo;
-  int r, cw = -1, cwIni = 0, cwN = 0, delta, novoN, nv = 0, nRegs, baseN;
-  double tTrava, tProg;
+  CatItem *novo = NULL;
+  CwPlano p;
+  int r, cw, cwIni, cwN, delta, novoN, nv = 0, nRegs, vez;
+  double tTrava, tFora = cat_relogio_ms();
   // O disco e lido ANTES da trava (#203); a aplicacao e no bloco novo, antes
-  // de ele ser publicado. Ver aplicarProgressoEm.
+  // de ele ser publicado. Ver aplicarProgressoEm. E relido a cada copia: a
+  // mudanca que a refaz pode ser o progresso que o player acabou de gravar, e o
+  // retrato velho o apagaria do item.
   ProgRegistro *regs;
   if (qtd < 0) qtd = 0;
-  regs = lerProgresso(&nRegs);
-  catTravar();
-  tTrava = cat_relogio_ms();
-  for (r = 0; r < nFils; r++)
-    if (!strcmp(fils[r].chave, "continue_watching")) {
-      cw = r; cwIni = fils[r].ini; cwN = fils[r].n; break;
+  for (vez = 0; ; vez++) {
+    regs = lerProgresso(&nRegs);
+    catTravar();
+    cwPlanejar(&p, qtd);
+    if (p.novoN < 0) { pthread_mutex_unlock(&pubTrava); free(regs); return; }
+    if (vez == 2) break;                       // segue com a trava, la embaixo
+    pthread_mutex_unlock(&pubTrava);
+    novo = cwAlocar(&p);
+    if (!novo) { free(regs); return; }
+    if (cwMontar(novo, &p, lista, regs, nRegs, 1)) {
+      catTravar();
+      if (cwMesmo(&p)) break;
+      pthread_mutex_unlock(&pubTrava);
     }
-  // A cauda manual não participa de fileiras nem pode deslocar a janela do
-  // CW. A cirurgia opera sobre o catálogo de rede (no máximo CAT_MAX); a cauda
-  // é descartada junto desta revisão e o detalhe a recria pela cópia se ainda
-  // estiver aberto.
-  baseN = n > CAT_MAX ? CAT_MAX : n;
-  delta = qtd - cwN;
-  novoN = baseN + delta;
-  if (novoN > CAT_MAX) { qtd -= novoN - CAT_MAX; delta = qtd - cwN; novoN = CAT_MAX; }
-  if (novoN < 0) { pthread_mutex_unlock(&pubTrava); free(regs); return; }
-  novo = malloc(sizeof(CatItem) * (size_t)((novoN > 0 ? novoN : 1) + CAT_FOLGA_LOTE));
-  if (!novo) { pthread_mutex_unlock(&pubTrava); free(regs); return; }
-  if (cwIni) memcpy(novo, itens, sizeof(CatItem) * (size_t)cwIni);
-  if (qtd) memcpy(novo + cwIni, lista, sizeof(CatItem) * (size_t)qtd);
-  if (baseN - cwIni - cwN > 0)
-    memcpy(novo + cwIni + qtd, itens + cwIni + cwN,
-           sizeof(CatItem) * (size_t)(baseN - cwIni - cwN));
+    free(novo); novo = NULL;
+    free(regs);
+  }
+  tTrava = cat_relogio_ms();
+  tFora = tTrava - tFora;
+  if (!novo) {
+    novo = cwAlocar(&p);
+    if (!novo) { pthread_mutex_unlock(&pubTrava); free(regs); return; }
+    cwMontar(novo, &p, lista, regs, nRegs, 0);
+  }
+  cw = p.cw; cwIni = p.ini; cwN = p.n; qtd = p.qtd; delta = p.delta; novoN = p.novoN;
   for (r = 0; r < nFils; r++) {
     CatFileira f = fils[r];
     if (r == cw) { f.n = qtd; }
@@ -4161,11 +4262,6 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
     novas[0].ini = 0; novas[0].n = qtd;
     nv++;
   }
-  // Ainda privado: ninguem mais enxerga `novo`. O custo fica dentro da trava
-  // (o bloco so pode ser montado com ela), e e medido abaixo.
-  tProg = cat_relogio_ms();
-  aplicarProgressoEm(novo, novoN, regs, nRegs);
-  tProg = cat_relogio_ms() - tProg;
   __atomic_store_n(&n, 0, __ATOMIC_RELEASE);
   nFils = 0;
   aposentar(itens);
@@ -4194,8 +4290,8 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
   pthread_mutex_unlock(&pubTrava);
   tTrava = cat_relogio_ms() - tTrava;
   free(regs);
-  printf("[cat] continuar assistindo refeita: %d item(ns), trava %.1f ms (progresso %.1f ms)\n",
-         qtd, tTrava, tProg);
+  printf("[cat] continuar assistindo refeita: %d item(ns), trava %.1f ms (fora dela %.1f ms, %d copia(s))\n",
+         qtd, tTrava, tFora, vez + 1);
   fflush(stdout);
 }
 
