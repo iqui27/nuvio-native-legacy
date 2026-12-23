@@ -1245,7 +1245,8 @@ static void desenharFolha(void) {
     y -= folhaScroll;
     for (i = 0; i < folhaLinhas(); i++) {
       GfxRect l = { r.x + 32.0f, y, r.w - 64.0f, 64.0f };
-      float f = (f10.camada == F10_CAM_FOLHA && foco == i) ? 1.0f : 0.0f;
+      static char dono;
+      float f = foco_vivo(&dono, i, f10.camada == F10_CAM_FOLHA && foco == i);
       if (f10.camada == F10_CAM_FOLHA)
         pontAlvoFaixa(l, clipY0, clipY1, pontFocarFolha, pontAtivarFolha, i, 0);
       if (i < f10.nAmigos) {
@@ -1275,26 +1276,34 @@ static void desenharFolha(void) {
 
 // S-37 (CkF9e / srehA). Os alvos seguem as caixas medidas com o idioma
 // ativo. A mesma seleção governa o controle, o ponteiro e a tinta do texto.
+static int codigoComAlvos;   // 0 na saida: a pagina so se desfaz
+
+static float focoCodigo(int pos) {
+  static char dono;
+  return foco_vivo(&dono, pos, codPos == pos);
+}
+
 static unsigned superficieCodigo(GfxRect r, float raio, int pos, unsigned repouso) {
-  if (codPos == pos) {
+  const float f = focoCodigo(pos);
+  if (f < 1.f) corTok(r, raio, repouso, 1.f);
+  if (f > 0.f) {
     float cr, cg, cb;
     ajustes_acento(&cr, &cg, &cb);
-    gfx_cor(r, raio, cr, cg, cb, 1.f);
-    return (ajustes_tinta_sobre_acento() << 8) | 255u;
+    gfx_cor(r, raio, cr, cg, cb, f);
   }
-  corTok(r, raio, repouso, 1.f);
-  return NV_C_GLASS_FG;
+  return f10_meio(NV_C_GLASS_FG, (ajustes_tinta_sobre_acento() << 8) | 255u, f);
 }
 
 static void botaoCodigo(float x, float y, float w, int pos, const char *rotulo) {
-  float f = codPos == pos ? 1.f : 0.f;
-  float largura = fminf(w, pessoas_botao_largura(rotulo, "aj_users", f));
+  float f = focoCodigo(pos);
+  float largura = fminf(w, anim_mistura(pessoas_botao_largura(rotulo, "aj_users", 0.f),
+                                        pessoas_botao_largura(rotulo, "aj_users", 1.f), f));
   GfxRect botao = {x, y, largura, NV_PESSOAS_CONTROLE_H};
-  pontAlvo(botao, pontFocarCodigo, pos == 6 ? pontEntrarCodigo : pontEscolherGrupo, pos, 0);
+  if (codigoComAlvos) pontAlvo(botao, pontFocarCodigo, pos == 6 ? pontEntrarCodigo : pontEscolherGrupo, pos, 0);
   pessoas_botao(botao, rotulo, "aj_users", f, 1.f);
 }
 
-static void desenharCodigoTela(void) {
+static void desenharCodigoTela(int comAlvos) {
   const float margem = MODAL21_FOLHA_MARGEM, bloco = NV_SP_BLOCKS;
   const float teclaW = 2 * NV_SP_COLUMNS, teclaH = 110.f; // tecla do código no Pencil
   const float cabecalho = 184.f, legendaH = 19.f, linhaH = 29.f;
@@ -1307,9 +1316,12 @@ static void desenharCodigoTela(void) {
                     2 * NV_PESSOAS_CONTROLE_H + MODAL21_BOTAO_GAP};
   float x = painel.x + margem, y = painel.y + margem;
   origemX = origemY = 0;
-  ponteiro_camada();
-  ponteiro_alvo(0, 0, NV_VTELA_W, NV_VTELA_H, NULL, pontVoltarCodigo, 0, 0);
-  pontAlvo(painel, NULL, pontSemAcao, 0, 0);
+  codigoComAlvos = comAlvos;
+  if (comAlvos) {
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, NV_VTELA_W, NV_VTELA_H, NULL, pontVoltarCodigo, 0, 0);
+    pontAlvo(painel, NULL, pontSemAcao, 0, 0);
+  }
   TxtLinha titulo = f10s_medir_tok(TXT_VOD_40B, i18n("Assistir Juntos"), NV_C_GLASS_FG, painel.w);
   txt_desenhar_alpha(titulo, painel.x, (cabecalho - MODAL21_BOTAO_GAP - titulo.h) * .5f, 1.f);
   corTok(painel, NV_R_ISLAND / painel.h, vidro ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, 1.f);
@@ -1321,11 +1333,11 @@ static void desenharCodigoTela(void) {
   for (int i = 0; i < 6; i++) {
     float coluna = i * (teclaW + NV_SP_BUTTONS) + (i >= 3 ? NV_SP_FLOW00_COMPACT : 0);
     GfxRect tecla = {x + coluna, y, teclaW, teclaH};
-    pontAlvo(tecla, pontFocarCodigo, pontAtivarCodigo, i, 0);
+    if (comAlvos) pontAlvo(tecla, pontFocarCodigo, pontAtivarCodigo, i, 0);
     unsigned tinta = superficieCodigo(tecla, NV_R_TILE / tecla.h, i, vidro ? NV_C_GLASS_KEY : NV_C_SOLID_KEY);
     char letra[2] = { cod[i], 0 };
-    TxtLinha linha = f10s_medir_tok(NV_PE_FONTE(TITLE), letra, tinta, tecla.w);
-    txt_desenhar_alpha(linha, tecla.x + (tecla.w - linha.w) * .5f, y + (tecla.h - linha.h) * .5f, 1.f);
+    TxtLinha linha = f10s_medir_tok(NV_PE_FONTE(TITLE), letra, 0xffffffffu, tecla.w);
+    f10s_linha_vivo(linha, tecla.x + (tecla.w - linha.w) * .5f, y + (tecla.h - linha.h) * .5f, tinta, 1.f);
   }
   y += teclaH + bloco;
   botaoCodigo(x, y, largura, 6, i18n("Entrar na sala"));
@@ -1347,7 +1359,7 @@ static void desenharCodigo(void) {
   for (i = 0; i < 6; i++) {
     GfxRect c = { r.x + 64.0f + (float)i * 98.0f + (i >= 3 ? 20.0f : 0.0f), r.y + 190.0f, 80.0f, 110.0f };
     char s[2] = { cod[i], 0 };
-    float f = (f10.camada == F10_CAM_CODIGO && codPos == i) ? 1.0f : 0.0f;
+    float f = focoCodigo(i);
     int tinta;
     TxtLinha l;
     if (f10.camada == F10_CAM_CODIGO) pontAlvo(c, pontFocarCodigo, pontAtivarCodigo, i, 0);
@@ -1358,16 +1370,17 @@ static void desenharCodigo(void) {
   {
     GfxRect btn = { r.x + 48.0f, r.y + 360.0f, r.w - 96.0f, BOTAO_H_SECUNDARIO };
     if (f10.camada == F10_CAM_CODIGO) pontAlvo(btn, pontFocarCodigo, pontEntrarCodigo, 6, 0);
-    botao_pilula(btn, i18n("Entrar na sala"), "aj_users", (codPos == 6) ? 1.0f : 0.0f, 1, 0, 1.0f);
+    botao_pilula(btn, i18n("Entrar na sala"), "aj_users", focoCodigo(6), 1, 0, 1.0f);
   }
   if (!f10.lobbyAberto) {
     GfxRect btnGrp = { r.x + 48.0f, r.y + 430.0f, r.w - 96.0f, BOTAO_H_SECUNDARIO };
     if (f10.camada == F10_CAM_CODIGO) pontAlvo(btnGrp, pontFocarCodigo, pontEscolherGrupo, 7, 0);
-    botao_pilula(btnGrp, i18n("Escolher em grupo"), "aj_users", (codPos == 7) ? 1.0f : 0.0f, 0, 0, 1.0f);
+    botao_pilula(btnGrp, i18n("Escolher em grupo"), "aj_users", focoCodigo(7), 0, 0, 1.0f);
   }
 }
 
 static void desenharPedido(void) {
+  static char focoPedido;
   GfxRect r = { 610.0f, 360.0f, 700.0f, 340.0f };
   const char *b0 = i18n("Deixar entrar");
   const char *b1 = i18n("Recusar");
@@ -1384,8 +1397,8 @@ static void desenharPedido(void) {
   textoTok(TXT_ILHA_TITULO, i18n("Quer entrar na sala"), r.x + 132.0f, r.y + 52.0f, NV_C_GLASS_FG, 1.0f, r.w - 180.0f);
   txt_bloco_corta(TXT_ILHA_CORPO, pedidoNome, GFX_TOK_BYTES(NV_C_GLASS_FG_88),
                   r.x + 48.0f, r.y + 136.0f, r.w - 96.0f, 34.0f, 1.0f, 3);
-  botao_pilula(rb0, b0, NULL, foco == 0 ? 1.0f : 0.0f, 1, 0, 1.0f);
-  botao_pilula(rb1, b1, NULL, foco == 1 ? 1.0f : 0.0f, 0, 0, 1.0f);
+  botao_pilula(rb0, b0, NULL, foco_vivo(&focoPedido, 0, foco == 0), 1, 0, 1.0f);
+  botao_pilula(rb1, b1, NULL, foco_vivo(&focoPedido, 1, foco == 1), 0, 0, 1.0f);
 }
 
 static void desenharCorpo(GfxRect c, float a, void *u) {
@@ -1408,7 +1421,7 @@ static void desenharCorpo(GfxRect c, float a, void *u) {
 }
 
 // --- desenho principal unificado (Trilha A + Trilha B + D-01 T39) ------------------------------
-void juntosui_desenhar(Uint32 agora) {
+static void desenharJuntos(Uint32 agora) {
   uint64_t agoraMs;
   const JsMotor *m;
   float esc;
@@ -1423,13 +1436,7 @@ void juntosui_desenhar(Uint32 agora) {
   if (juntos_ativo() && !juntos_no_player() && !f10.t39Ativo && !f10.surfT39.active) return;
   if (f10.camada == F10_CAM_PAINEL && central_aberta()) return;
 
-  if (juntosui_codigo_tela()) {
-    f07_social_fundo(1.f);
-    esc = gfx_escala_entrar();
-    desenharCodigoTela();
-    gfx_escala_sair(esc);
-    return;
-  }
+  if (juntosui_codigo_tela()) return;
 
   pedidoVis = (f10.camada == F10_CAM_PEDIDO);
   int emSalaCheia = !f10.escolhendoFilme && (f10.lobbyAberto || f10.countdown.active || f10.cinemaAtivo);
@@ -1847,3 +1854,31 @@ void juntosui_shot_trava_abrir(void) {
   f10_open_guard_reset(&f10.navGuard);
 }
 #endif
+
+// A entrada por codigo e uma pagina: ela se funde por cima da tela de onde veio e
+// se desfaz do mesmo jeito, mais depressa, com o que veio depois ja por baixo.
+void juntosui_desenhar(Uint32 agora) {
+  static float vis;
+  static unsigned quadro;
+  const int aberta = f10Iniciado && juntosui_codigo_tela();
+  desenharJuntos(agora);
+  if (anim_dt_quadro <= 0.0f || anim_quadro_id - quadro > FOCO_VIVO_VAO) vis = 0.0f;
+  if (quadro != anim_quadro_id || anim_dt_quadro <= 0.0f) {
+    const float ms = anim_politica_reduzida ? (float)NV_MOTION_FADE_REDUCED_MS
+                   : (float)NV_MOTION_SETTINGS_SCENE_MS * (aberta ? 1.0f : 0.7f);
+    const float passo = fminf(anim_dt_quadro, 0.05f) * 1000.0f / ms;
+    vis = anim_dt_quadro <= 0.0f ? (float)aberta : anim_clamp(vis + (aberta ? passo : -passo), 0.0f, 1.0f);
+  }
+  quadro = anim_quadro_id;
+  if (vis <= 0.0f) return;
+  {
+    const float grupo = gfx_opacidade_grupo, a = anim_suave(vis);
+    float esc;
+    f07_social_fundo(a);
+    esc = gfx_escala_entrar();
+    gfx_opacidade_grupo *= a;
+    desenharCodigoTela(aberta);
+    gfx_opacidade_grupo = grupo;
+    gfx_escala_sair(esc);
+  }
+}

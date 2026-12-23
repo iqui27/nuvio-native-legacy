@@ -8,6 +8,7 @@
 #ifndef NV_JUNTOSUI_PRIV_H
 #define NV_JUNTOSUI_PRIV_H
 
+#include "focovivo.h"
 #include "gfx.h"
 #include "juntos.h"
 #include "juntos_mov.h"
@@ -241,6 +242,48 @@ typedef struct {
 } F10FocusPalette;
 
 /* Foco de linha oficial (implementacao-c.md): bg, ink, detail e aro interno branco 2 px. */
+/* Foco vivo (focovivo.h): a cor do meio entre o repouso e o foco, e o rotulo
+ * nos dois pesos cedendo um ao outro no lugar. As linhas sao brancas e a cor
+ * entra no desenho: interpolar em txt_linha criaria textura por quadro. */
+static inline uint32_t f10_meio(uint32_t repouso, uint32_t foco, float f) {
+  uint32_t r = 0u;
+  int k;
+  if (f <= 0.0f) return repouso;
+  if (f >= 1.0f) return foco;
+  for (k = 0; k < 32; k += 8) {
+    float a = (float)((repouso >> k) & 255u), b = (float)((foco >> k) & 255u);
+    r |= (uint32_t)(a + (b - a) * f + 0.5f) << k;
+  }
+  return r;
+}
+
+typedef struct { TxtLinha l[2]; float w; } F10Rotulo;   /* w ja no meio do caminho */
+
+static inline F10Rotulo f10_rotulo(TxtEstilo repouso, TxtEstilo foco, const char *s, float maxW, float f) {
+  F10Rotulo r;
+  r.l[0] = txt_linha_corta(repouso, s, 255, 255, 255, 255, maxW > 0.0f ? maxW : 4096.0f);
+  r.l[1] = txt_linha_corta(foco, s, 255, 255, 255, 255, maxW > 0.0f ? maxW : 4096.0f);
+  r.w = anim_mistura((float)r.l[0].w, (float)r.l[1].w, f);
+  return r;
+}
+
+/* cy: centro vertical da linha. */
+static inline void f10_rotulo_desenhar(const F10Rotulo *r, float x, float cy, uint32_t cor, float f, float a) {
+  int i;
+  for (i = 0; i < 2; i++) {
+    float peso = i ? f : 1.0f - f;
+    if (peso > 0.004f)
+      txt_desenhar_tom(r->l[i], x, cy - (float)r->l[i].h * 0.5f, GFX_TOK_RGB(cor), a * peso * GFX_TOK_A(cor));
+  }
+}
+
+/* Item estavel de foco para acoes nomeadas pelo icone, unico em cada superficie. */
+static inline int f10_foco_id(const char *s) {
+  uint32_t h = 2166136261u;
+  for (; s && *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+  return (int)(h & 0x7fffffffu);
+}
+
 static inline F10FocusPalette f10_ui_focus_palette(void) {
   return (F10FocusPalette){
     NV_C_FOCUS_ROW_BG,
