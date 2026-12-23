@@ -1,5 +1,7 @@
 package space.nuvio.nativelegacy
 
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -42,6 +44,19 @@ class AudioDeOutraFonteTest {
         assertEquals("o do outro", 1 to 0, parParaCasar(meu, listOf(f(0, "es")), 0, 0))
         assertEquals("nenhum em comum: o que toca", 0 to 0, parParaCasar(meu, listOf(f(0, "pt")), 0, 0))
         assertEquals(-1 to -1, parParaCasar(meu, emptyList(), 0, 0))
+    }
+
+    @Test fun aFaixaDepoisDeUmaAtmosEALidaNoExtrator() {
+        fun fmt(mime: String) = Format.Builder().setSampleMimeType(mime).build()
+        val p = PistasDoExtrator()
+        p.chegou(0, fmt(MimeTypes.AUDIO_E_AC3_JOC))   // the extractor lists it twice: Atmos, then plain E-AC-3
+        p.chegou(1, fmt(MimeTypes.AUDIO_AC3))
+        p.chegou(0, fmt(MimeTypes.AUDIO_E_AC3_JOC))   // a format said again is not a new track
+        p.chegou(2, fmt(MimeTypes.AUDIO_AAC))
+        assertEquals(listOf(0, 2, 3, -1), listOf(p.lugar(0), p.lugar(1), p.lugar(2), p.lugar(3)))
+        val semAtmos = PistasDoExtrator()
+        for (i in 0..2) semAtmos.chegou(i, fmt(MimeTypes.AUDIO_E_AC3))
+        assertEquals(listOf(0, 1, 2), (0..2).map { semAtmos.lugar(it) })
     }
 
     @Test fun nomeCurtoDoCodec() {

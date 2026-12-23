@@ -12,6 +12,7 @@ import androidx.media3.common.Format
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.MediaExtractorCompat
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
@@ -29,6 +30,22 @@ internal fun parParaCasar(proprias: List<FaixaDoador>, doador: List<FaixaDoador>
     igual(doador, a).let { if (it >= 0) return ia to it }
     igual(proprias, b).let { if (it >= 0) return it to ib }
     return ia to ib
+}
+
+/**
+ * [MediaExtractorCompat]'s own track list, in the order it is built: each audio track as its first
+ * format arrives, and right after an Atmos (E-AC-3 JOC) one a second entry that plays it as plain
+ * E-AC-3. The place in that list is not the place in the file.
+ */
+internal class PistasDoExtrator {
+    private val ordinais = ArrayList<Int>()
+    fun chegou(ordinal: Int, f: Format) {
+        if (ordinal in ordinais) return
+        ordinais.add(ordinal)
+        if (MediaCodecUtil.getAlternativeCodecMimeType(f) != null) ordinais.add(ordinal)
+    }
+    /** Where the file's audio track [ordinal] is in the extractor's list, -1 none. */
+    fun lugar(ordinal: Int): Int = ordinais.indexOf(ordinal)
 }
 
 /**
@@ -95,13 +112,14 @@ internal class CasadorAudio(
         val bytes = AtomicLong()
         val faixas: List<FaixaDoador>
         private val formatos = java.util.TreeMap<Int, Format>()
+        private val pistas = PistasDoExtrator()
         private val e: MediaExtractorCompat
         private var amostra = ByteBuffer.allocate(64 * 1024)
         private var prazo = SystemClock.elapsedRealtime() + DOADOR_ABRIR_MS
 
         init {
             val rede = fabricaRedeDoador(context, cab)
-            e = MediaExtractorCompat(ExtratoresSoAudio { i, f -> synchronized(formatos) { formatos[i] = f } }) {
+            e = MediaExtractorCompat(ExtratoresSoAudio { i, f -> synchronized(formatos) { formatos[i] = f; pistas.chegou(i, f) } }) {
                 val d = rede.createDataSource()
                 object : DataSource by d {
                     override fun open(dataSpec: DataSpec): Long { conferir(); return d.open(dataSpec) }
@@ -124,10 +142,10 @@ internal class CasadorAudio(
         /** Decodes [duraMs] of track [n] into the matcher's side [lado]; the time (us) of its first sample, -1 none. */
         fun ler(lado: Int, n: Int, deMs: Long, duraMs: Long): Long {
             if (duraMs < 5_000L) return -1L
-            val ordinal = faixas[n].ordinal
-            val formato = synchronized(formatos) { formatos[ordinal] } ?: return -1L
+            val formato = synchronized(formatos) { formatos[faixas[n].ordinal] } ?: return -1L
+            val pista = synchronized(formatos) { pistas.lugar(faixas[n].ordinal) }
             prazo = SystemClock.elapsedRealtime() + LER_MS
-            for (i in 0 until e.trackCount) if (i == ordinal) e.selectTrack(i) else e.unselectTrack(i)
+            for (i in 0 until e.trackCount) if (i == pista) e.selectTrack(i) else e.unselectTrack(i)
             e.seekTo(deMs * 1000L, MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC)
             val primeiro = e.sampleTime
             if (primeiro < 0 || abs(primeiro / 1000L - deMs) > 30_000L) return -1L
