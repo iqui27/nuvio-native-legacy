@@ -1708,13 +1708,21 @@ static int notasCatNumero(int t, int i) {
   return 0;
 }
 static int notasCatNEps(int t) {
+  // One pass over the list: this runs several times a frame, and a search of
+  // it for each rating is 80,000 steps for a season of One Piece.
   int num = notasCatTemp(t), et = notasExtraTemp(num), n = 0;
-  for (int k = 0; k < cat_n_episodios(idx); k++) {
+  int nEx = et >= 0 ? extras_n_eps(et) : 0, nCat = cat_n_episodios(idx);
+  unsigned char tem[4096 / 8] = {0};
+  for (int k = 0; k < nCat; k++) {
     const CatEp *ep = cat_episodio(idx, k);
-    if (ep && ep->temporada == num) n++;
+    if (!ep || ep->temporada != num) continue;
+    n++;
+    if (ep->episodio >= 0 && ep->episodio < 4096) tem[ep->episodio >> 3] |= (unsigned char)(1u << (ep->episodio & 7));
   }
-  if (et >= 0) for (int k = 0; k < extras_n_eps(et); k++)
-    if (!notasCatPorNumero(num, extras_ep_numero(et, k))) n++;
+  for (int k = 0; k < nEx; k++) {
+    int e = extras_ep_numero(et, k);
+    if (e >= 0 && e < 4096 ? !(tem[e >> 3] & (1u << (e & 7))) : !notasCatPorNumero(num, e)) n++;
+  }
   return n;
 }
 static int notasCatNota(int t, int i) {
@@ -3393,8 +3401,9 @@ static int secaoN(int r) {
         return n < SA_EP_MAX ? n : SA_EP_MAX;
       }
       int pos = 0, num = extras_temporada_numero(t);
-      while (pos < notasDados()->nTemp && notasDados()->tempNum(pos) != num) pos++;
-      n = pos < notasDados()->nTemp ? notasDados()->nEps(pos) : 0;
+      const NotasSecao *s = notasDados();   // once: it goes through all the seasons itself
+      while (pos < s->nTemp && s->tempNum(pos) != num) pos++;
+      n = pos < s->nTemp ? s->nEps(pos) : 0;
       return n < SA_EP_MAX ? n : SA_EP_MAX;
     }
     case SEC_AUD_RADAR:
@@ -10956,7 +10965,8 @@ static SaBloco dadosNumeros(int sel) {
   memset(&b, 0, sizeof b);
   b.temporada = numero;
   b.tempIdx = 0;
-  while (b.tempIdx < notasDados()->nTemp && notasDados()->tempNum(b.tempIdx) != numero) b.tempIdx++;
+  const NotasSecao *notas = notasDados();   // once, as in secaoN
+  while (b.tempIdx < notas->nTemp && notas->tempNum(b.tempIdx) != numero) b.tempIdx++;
   b.sel = sel;
   if (b.sel < 0 || b.sel >= secaoN(SEC_NUMEROS)) b.sel = 0;
   b.selEp = notasDados()->epNum(b.tempIdx, b.sel);
