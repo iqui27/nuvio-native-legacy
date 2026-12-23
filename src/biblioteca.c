@@ -8762,8 +8762,10 @@ static void biblioteca_desenhar_(Uint32 agora) {
 
   // F06 L1: cabecalho de COLUNAS REAIS (Caption em $glass-fg-66, caixa normal),
   // cada rotulo no x da sua coluna acima da 1a linha (y=302 na TV).
-  if (modoLinha() && estado() == EST_TITULOS && nCelulas > 0) {
-    float x = bibX(), w = bibW();
+  // Entre cartaz e lista ele acende e apaga com as linhas.
+  float cabA = vistaTipo != 2 || temAberta ? (float)!!modoLinha() : modoLinha() ? vistaNovaA() : bibTv() ? vistaVelhaA() : 0.0f;
+  if (cabA > 0.0f && estado() == EST_TITULOS && nCelulas > 0) {
+    float x = bibX() - (bibTv() && !modoLinha() ? bibTvFolga() : 0.0f), w = bibW();
     float y = bibTv() ? ANC(264.0f) : ANC(BIB_GRADE_Y_TITULOS) + BIB_TL_CAB_Y;
     float tx = BIB_TL_PAD + BIB_TL_MINI_W + BIB_TL_TX_GAP;
     const char *rotA[] = { "Título", "Origem", "Progresso", "Disponibilidade" };
@@ -8777,12 +8779,12 @@ static void biblioteca_desenhar_(Uint32 agora) {
       const char *rW[] = { "Título", "Assistido em", "Fontes" };
       for (int i = 0; i < nCols; i++)
         txt_desenhar_alpha(txt_linha(TXT_VOD_21M, vis ? rW[i] : rA[i], BIB_FG, 255),
-                           x + (vis ? xW[i] : xA[i]) * bibTlK(), ANC(256.0f), BIB_A(NV_C_GLASS_FG_88));
+                           x + (vis ? xW[i] : xA[i]) * bibTlK(), ANC(256.0f), BIB_A(NV_C_GLASS_FG_88) * cabA);
       nCols = 0;
     }
     for (int i = 0; i < nCols; i++)
       txt_desenhar_alpha(txt_linha(TXT_PAPEL_CAPTION, vis ? rotW[i] : rotA[i], BIB_FG, 255),
-                         x + (vis ? cxW[i] : cxA[i]), y, BIB_FG66);
+                         x + (vis ? cxW[i] : cxA[i]), y, BIB_FG66 * cabA);
   }
   if (ondaArmada && nCelulas) { ondaEm = agora ? agora : 1u; ondaArmada = 0; }
   if (temAberta && trilha && nCelulas) {
