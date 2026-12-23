@@ -53,7 +53,9 @@
 //      Ver a nota em salvos.h: existe UM destino de leitura, de proposito.
 //   2. progresso.h — series com posicao guardada no PERFIL ATIVO. Quem esta no
 //      meio da 3a temporada segue a serie mesmo sem nunca ter apertado "+".
-// Filme fica de fora: nao tem proximo episodio.
+// Filme nao tem proximo episodio e fica fora de agenda_lista(). O que tem e a
+// ESTREIA: o filme salvo que ainda nao saiu vem a parte, em agenda_filme(), e a
+// Dock junta os dois por data.
 #ifndef NV_AGENDA_H
 #define NV_AGENDA_H
 
@@ -164,6 +166,10 @@ void agenda_filmes_atualizar(void);
 int agenda_montar(void);
 int agenda_n(void);
 const AgItem *agenda_lista(int i);
+// Os filmes salvos com estreia de hoje em diante, por data; `dataProx` e a
+// estreia e temporada/episodio ficam em 0. Valem ate o proximo agenda_montar.
+int agenda_filmes_n(void);
+const AgItem *agenda_filme(int i);
 
 // --- datas ------------------------------------------------------------------
 // "hoje" em ISO ("2026-09-16"). Substituivel para teste; passar NULL ou ""
@@ -240,6 +246,8 @@ int agenda_lembretes_pendentes(void);
 //   2. Trakt next/last_episode   — so com o Trakt vinculado (trakt_ativo);
 //   3. Cinemeta /meta/series     — sempre: sem chave, e o que sobra para quem
 //                                  chega do app web com o TMDB desligado.
+// Os filmes salvos que ainda podem estrear entram na mesma fila, com a estreia
+// de TMDB /movie/<id> ou do Cinemeta /meta/movie.
 // Antes desta revisao era so o TMDB, e sem chave a funcao voltava na hora.
 void agenda_atualizar_seguidas(void);
 int  agenda_atualizando(void);
@@ -268,6 +276,7 @@ typedef struct {
   char nome[120];
   char data[12];     // ISO do dia em que foi ao ar
   int  visto;        // 1 visto, 0 nao visto, -1 ninguem sabe (vistoep_estado)
+  int  nota;         // decimos (86 = 8,6), do MESMO corpo do Cinemeta; 0 = sem nota
 } AgEp;
 
 enum { AG_HIST_NADA = 0, AG_HIST_BUSCANDO, AG_HIST_PRONTO, AG_HIST_FALHOU };

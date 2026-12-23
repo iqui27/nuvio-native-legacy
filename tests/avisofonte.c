@@ -18,6 +18,11 @@ static void esperar(atomic_int *v) {
   for (int i = 0; i < 2000 && !atomic_load(v); i++) usleep(1000);
   assert(atomic_load(v));
 }
+static int lembreteFonte(const char *id) {
+  for (int i = 0; i < nLembretes; i++)
+    if (lembretes[i].filme && !strcmp(lembretes[i].imdb, id)) return 1;
+  return 0;
+}
 
 int main(void) {
   const char *dir = getenv("NUVIO_DADOS");
@@ -32,7 +37,7 @@ int main(void) {
   assert(!agenda_filme_elegivel("2025-01-01", "", 2));
   assert(!agenda_filme_elegivel("2025-01-01", "", -1));
   assert(agenda_filme_alternar("tt33768016", "The Odyssey", "poster.jpg"));
-  assert(agenda_lembrete("tt33768016"));
+  assert(lembreteFonte("tt33768016"));
   AgLembrete *l = &lembretes[0];
   assert(filmeVenceu(l, 100000));
   l->ultima = 100000;
@@ -53,8 +58,8 @@ int main(void) {
   AgItem it;
   assert(agenda_filme_devido(&it));
   assert(!strcmp(it.imdb, "tt33768016"));
-  agenda_marcar_avisado(it.imdb);
-  assert(!agenda_lembrete(it.imdb));
+  agenda_filme_aberto(it.imdb);
+  assert(!lembreteFonte(it.imdb));
   assert(!agenda_filme_devido(&it));
   // Old four-column series records keep their meaning.
   dados_gravar(arquivo("lembretes"), "tt10986410\t2026-10-19\t0\t2026-10-18\n");
@@ -90,8 +95,23 @@ int main(void) {
   agenda_filmes_atualizar();
   assert(agenda_filme_devido(&it));
   agenda_filme_aberto(it.imdb);
-  assert(!agenda_filme_devido(&it) && !agenda_lembrete(it.imdb));
+  assert(!agenda_filme_devido(&it) && !lembreteFonte(it.imdb));
   assert(agenda_filme_alternar("tt33768016", "The Odyssey", "poster.jpg"));
+
+  // Alerta de fonte e lembrete da estreia coexistem no mesmo IMDb: desligar um
+  // nunca remove o outro.
+  agenda_registrar("tt33768017", "Filme por vir", "poster.jpg", "Planned", 0, 0,
+                   "", "2027-01-01", "");
+  assert(agenda_alternar_lembrete("tt33768017") == 1);
+  assert(agenda_filme_alternar("tt33768017", "Filme por vir", "poster.jpg") == 1);
+  assert(agenda_lembrete("tt33768017"));
+  assert(lembreteFonte("tt33768017"));
+  assert(agenda_filme_alternar("tt33768017", "Filme por vir", "poster.jpg") == 0);
+  assert(agenda_lembrete("tt33768017"));
+  assert(!lembreteFonte("tt33768017"));
+  assert(agenda_alternar_lembrete("tt33768017") == 0);
+  assert(!agenda_lembrete("tt33768017"));
+
   // Unavailable response stays armed; restart does not bypass six hours.
   for (int i = 0; i < nLembretes; i++) if (lembretes[i].filme) lembretes[i].ultima = time(NULL);
   gravarLembretes(); perfilCarregado = -1; agenda_iniciar();
@@ -108,9 +128,9 @@ int main(void) {
   addons_esquecer(); agenda_filmes_atualizar();
   assert(!agenda_filme_devido(&it));
   perfis_definir_ativo(2); agenda_iniciar();
-  assert(!agenda_lembrete("tt33768016"));
+  assert(!lembreteFonte("tt33768016"));
   perfis_definir_ativo(1); agenda_iniciar();
-  assert(agenda_lembrete("tt33768016"));
+  assert(lembreteFonte("tt33768016"));
   puts("PASS: eligibility, persistence, transition, throttle, worker, cancel/rearm, profile isolation");
   return 0;
 }
