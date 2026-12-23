@@ -1159,7 +1159,8 @@ static void desenharVirtual(Uint32 agora) {
     if (longe > 24.0f && palcoA > 0.0f) {
       palcoA = fmaxf(0.0f, palcoA - dtq * 1000.0f / (NV_MOTION_FADE_REDUCED_MS * 0.4f));
       segura = palcoA > 0.0f;
-      if (!segura) { for (i = 0; i <= EV_TAM_N; i++) contA[i] = i == atual ? 1.0f : 0.0f; dicaA = aberto && !editando ? 1.0f : 0.0f; }
+      if (!segura) { for (i = 0; i <= EV_TAM_N; i++) contA[i] = i == atual ? 1.0f : 0.0f; dicaA = aberto && !editando ? 1.0f : 0.0f;
+                     palcoA = dtq * 1000.0f / (NV_MOTION_FADE_REDUCED_MS * 0.6f); }   // ja acende neste quadro
     } else palcoA = fminf(1.0f, palcoA + dtq * 1000.0f / (NV_MOTION_FADE_REDUCED_MS * 0.6f));
   } else palcoA = 1.0f;
   o *= palcoA;
