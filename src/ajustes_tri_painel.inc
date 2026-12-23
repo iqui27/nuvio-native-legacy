@@ -37,6 +37,12 @@ static int pgPnTipo(void) {
 static int pgPnTipoNada(void) { return pgPnTipo() == PN_NADA; }
 // A linha da lista fica em negrito, sem placa, quando o foco esta nas acoes.
 static int pgPnFocado(void) { int t = pgPnTipo(); return t && (t != PN_HIST || pgHistFoco >= 0); }
+// uxEvento troca ← e → no arabe, mas os botoes do painel nao mudam de lado: aqui a
+// seta volta a valer como esta na tela (as acoes de Debrid e servidores ja vem assim).
+static SDL_Keycode pgPnSeta(SDL_Keycode k) {
+  if (!triRTL()) return k;
+  return k == SDLK_LEFT ? SDLK_RIGHT : k == SDLK_RIGHT ? SDLK_LEFT : k;
+}
 static int pgAcoesNoInsp(void) { int t = pgPnTipo(); return (t == PN_DEB || t == PN_BYOK || t == PN_SRV) && !teclado_aberto() && !ajVinculoAtivo(); }
 static void pgHora(unsigned tick, char *b, size_t n) {   // "Hoje, 19:52" a partir do relogio do SDL
   time_t q = time(NULL) - (time_t)((SDL_GetTicks() - tick) / 1000);
@@ -204,6 +210,7 @@ static int pgVincEvento(SDL_Keycode k) {
   int op = pgVinc;
   if (op < 0) return 0;
   pgSujo = 1;
+  k = pgPnSeta(k);
   if (!pgVincConectado(op) || uxVoltar(k) || (k == SDLK_LEFT && !pgVincFoco)) { pgVinc = -1; return 1; }
   if (k == SDLK_LEFT || k == SDLK_UP) pgVincFoco = 0;
   else if (k == SDLK_RIGHT || k == SDLK_DOWN) pgVincFoco = 1;
@@ -238,7 +245,8 @@ static void pgPnDesenhar(GfxRect m, float g0, float a) {
   int i, viva = pgPnOn && a > 0.5f;
   if (a <= 0.01f || !q->tipo) return;
   gfx_opacidade_grupo = g0 * a;
-  if (viva) pgCamada();
+  // No Diagnostico o painel segue a linha em foco: a lista ao lado continua clicavel.
+  if (viva && q->tipo != PN_HIST) pgCamada();
   if (q->H > 0) y = m.y + triU(q->H + 23.0f);   // o quadro da previa e de pgPreviaDes
   if (q->sense) pgSenseIc(x + 15, y + triU(44), 30, 1);
   pgTx(TXT_VOD_28B, q->tit, x + (q->sense ? 41 : 0), y + triU(45), PG_FG, w, 1);
@@ -424,6 +432,7 @@ static int pgDiagEvento(SDL_Keycode k) {
   int nb = triLinha == PG_D_OBJ || (p && p->tipo == 1) ? 2 : 1;
   pgSujo = 1;
   if (pgHistFoco >= 0) {
+    k = pgPnSeta(k);
     if (uxVoltar(k) || (k == SDLK_LEFT && !pgHistFoco)) { pgHistFoco = -1; return 1; }
     if (k == SDLK_LEFT) pgHistFoco--;
     else if (k == SDLK_RIGHT) { if (pgHistFoco + 1 < nb) pgHistFoco++; }

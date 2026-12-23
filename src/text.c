@@ -67,6 +67,7 @@ typedef struct {
   GLuint fallbackTex;
   int nGlifos, atlasLarguraPx, atlasAlturaPx;
   int atlasTrk; float atlasTrkPx;   // linha de txt_tracking: o espaco entre as letras
+  unsigned atlasLote;   // o envio em que os glifos dela sobem (atlasEnviar)
   unsigned char atlasOk;
 } Entrada;
 
@@ -210,6 +211,7 @@ static Entrada cache[MAX_LINHAS];
 int txt_c3_atlas_linhas = 0;
 int txt_c3_fallback_linhas = 0;
 int txt_c3_glifo_uploads = 0;
+int txt_c3_atlas_envios = 0;
 int txt_c3_tex_criadas = 0;
 int txt_c3_atlas_resets = 0;
 
@@ -248,11 +250,33 @@ typedef struct {
   short adv;
   short minx;
   short maxx;
+  short dir;   // so com TXT_SEM_GSUB: onde a linha acaba se acabar neste glifo
 } AtlasGlifo;
+
+// Um glifo rasterizado que ainda nao subiu: `px` em luminancia + alfa, linha com
+// passo multiplo de 4.
+typedef struct {
+  unsigned char *px;
+  short x, y, w, h;
+  unsigned char pagina;
+} AtlasEnvio;
+#define ATLAS_ENVIOS_MAX 64
+
+// O passo da caneta de uma letra para a seguinte (avanco, kerning e arredondamento).
+typedef struct {
+  TTF_Font *fonte;
+  Uint16 a, b;
+  short passo;
+} AtlasPar;
+#define ATLAS_PARES (TXT_SEM_GSUB ? 4096 : 1)
 
 static AtlasPagina atlasPaginas[ATLAS_MAX_PAGINAS];
 static AtlasGlifo atlasGlifos[ATLAS_GLIFOS_MAX];
 static int atlasNGlifos = 0;
+static AtlasEnvio atlasEnvios[ATLAS_ENVIOS_MAX];
+static int atlasNEnvios = 0;
+static unsigned atlasLote = 1;
+static AtlasPar atlasPares[ATLAS_PARES];
 static int atlasResetPendente = 0;
 static unsigned atlasLinhaGen = 0;
 // AQUECIMENTO (txt_aquecer): os estilos ja pedidos em cada camada e quantas das
@@ -344,6 +368,9 @@ static void atlasDestruir(void) {
   }
   memset(atlasPaginas, 0, sizeof atlasPaginas);
   memset(atlasGlifos, 0, sizeof atlasGlifos);
+  memset(atlasPares, 0, sizeof atlasPares);   // como os glifos: a chave e o TTF_Font
+  for (int i = 0; i < atlasNEnvios; i++) free(atlasEnvios[i].px);
+  atlasNEnvios = 0;
   memset(aquecido, 0, sizeof aquecido);
   atlasNGlifos = 0;
   atlasResetPendente = 0;
@@ -2655,6 +2682,53 @@ static int atlasCriarPagina(int p) {
   return 1;
 }
 
+static void atlasSubir(int pagina, int x, int y, int w, int h, const unsigned char *px) {
+  glBindTexture(GL_TEXTURE_2D, atlasPaginas[pagina].tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, px);
+  txt_c3_atlas_envios++;
+}
+
+// ENVIO JUNTO. Cada glifo novo subia sozinho, a uma pagina que a GPU ainda usava: na
+// TCL a espera do driver em glTexSubImage2D era a pilha de texto mais vista nos quadros
+// acima de 22 ms da entrada na Home (6 amostras de ~4 ms). Agora os glifos esperam aqui
+// e sobem antes do primeiro desenho que precisa deles. Os vizinhos de prateleira vao num
+// retangulo so: entre o primeiro e o ultimo so ha eles e o fundo da pagina
+// (atlasCriarPagina), entao nao e preciso guardar copia dela.
+static void atlasEnviar(void) {
+  if (!atlasNEnvios) return;
+  for (int i = 0, j; i < atlasNEnvios; i = j) {
+    const AtlasEnvio *a = &atlasEnvios[i];
+    int w = a->w, h = a->h;
+    for (j = i + 1; j < atlasNEnvios && atlasEnvios[j].pagina == a->pagina && atlasEnvios[j].y == a->y; j++) {
+      w = atlasEnvios[j].x + atlasEnvios[j].w - a->x;
+      h = SDL_max(h, atlasEnvios[j].h);
+    }
+    int passo = (w * 2 + 3) & ~3;
+    unsigned char *tira = j > i + 1 ? malloc((size_t)passo * (size_t)h) : NULL;
+    if (tira) {
+      for (int k = 0; k < passo * h; k += 2) { tira[k] = 255; tira[k + 1] = 0; }
+      for (int k = i; k < j; k++) {
+        const AtlasEnvio *e = &atlasEnvios[k];
+        int pe = (e->w * 2 + 3) & ~3;
+        for (int y = 0; y < e->h; y++)
+          memcpy(tira + (size_t)y * (size_t)passo + (size_t)(e->x - a->x) * 2,
+                 e->px + (size_t)y * (size_t)pe, (size_t)e->w * 2);
+      }
+      atlasSubir(a->pagina, a->x, a->y, w, h, tira);
+      free(tira);
+    } else
+      for (int k = i; k < j; k++) {
+        const AtlasEnvio *e = &atlasEnvios[k];
+        atlasSubir(e->pagina, e->x, e->y, e->w, e->h, e->px);
+      }
+  }
+  gfx_tex_esquecer(0);
+  for (int i = 0; i < atlasNEnvios; i++) free(atlasEnvios[i].px);
+  atlasNEnvios = 0;
+  atlasLote++;
+}
+
 static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
   uintptr_t fp = (uintptr_t)fonte;
   unsigned h = (unsigned)((fp >> 4) ^ (fp >> 16) ^ ((unsigned)cp * 2654435761u));
@@ -2702,6 +2776,12 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
   // SDL_ttf desloca o bitmap isolado para baixo quando excede o ascendente.
   // Tire esse recuo aqui para depois aplicar um unico recuo a toda a linha.
   g->recuoY = (short)SDL_max(0, maxy - TTF_FontAscent(fonte));
+  if (TXT_SEM_GSUB) {
+    const Uint16 so[2] = {cp, 0};
+    int w = 0;
+    TTF_SizeUNICODE(fonte, so, &w, NULL);
+    g->dir = (short)(w + SDL_min(0, minx));
+  }
 
   if (x1 < x0 || y1 < y0) {
     SDL_FreeSurface(cv);
@@ -2752,11 +2832,8 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
   }
   SDL_FreeSurface(cv);
 
-  glBindTexture(GL_TEXTURE_2D, atlasPaginas[pag].tex);
-  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-  glTexSubImage2D(GL_TEXTURE_2D, 0, px, py, gw, gh, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, pack);
-  gfx_tex_esquecer(0);
-  free(pack);
+  if (atlasNEnvios == ATLAS_ENVIOS_MAX) atlasEnviar();
+  atlasEnvios[atlasNEnvios++] = (AtlasEnvio){pack, (short)px, (short)py, (short)gw, (short)gh, (unsigned char)pag};
   txt_c3_glifo_uploads++;
 
   g->pagina = (unsigned char)pag;
@@ -2784,6 +2861,7 @@ static int atlasPublicar(int slot, TxtEstilo estilo, const char *s, TxtFamilia f
   cache[slot].atlasLarguraPx = lineW;
   cache[slot].atlasAlturaPx = lineH;
   cache[slot].atlasOk = 1;
+  cache[slot].atlasLote = atlasLote;
   atlasLinhaGen++;
   cache[slot].linha.tex = (GLuint)(ATLAS_TEX_TAG | ((atlasLinhaGen & 1023u) << 10) | (unsigned)(slot + 1));
   cache[slot].linha.w = (int)(lineW / ESC_T + 0.5f);
@@ -2822,6 +2900,44 @@ static int atlasAceita(TxtEstilo estilo, const char *s, TxtFamilia familia) {
   int corpoPx = (int)(corpoAtual(estilo) * ESC_T + 0.5f);
   if (corpoPx < 8 || corpoPx > ATLAS_MAX_CORPO_PX) return 0;
   return s && *s && !temRtl(s) && !bidi_tem_arabe(s) && familiaCarregada[familia];
+}
+
+// O passo da caneta de `a` para `b`, tirado da medida do par. 0 se a medida nao o
+// determina (um glifo inteiro dentro do outro).
+static int atlasPasso(TTF_Font *fonte, const AtlasGlifo *a, const AtlasGlifo *b, int *passo) {
+  uintptr_t fp = (uintptr_t)fonte;
+  unsigned h = (unsigned)((fp >> 4) ^ (fp >> 16)) ^ ((a->cp * 31u + b->cp) * 2654435761u >> 16);
+  AtlasPar *par = &atlasPares[h % ATLAS_PARES];
+  if (par->fonte != fonte || par->a != a->cp || par->b != b->cp) {
+    const Uint16 dois[3] = {a->cp, b->cp, 0};
+    int w = 0, esq = SDL_min(0, a->minx), x;
+    if (TTF_SizeUNICODE(fonte, dois, &w, NULL) != 0) return 0;
+    x = w + esq - b->dir;
+    if (x + b->dir <= SDL_max(0, a->maxx) || x + b->minx <= esq) return 0;
+    *par = (AtlasPar){fonte, a->cp, b->cp, (short)x};
+  }
+  *passo = par->passo;
+  return 1;
+}
+
+// A LARGURA DE CADA PREFIXO DE UMA VEZ. Medir "A", "Ab", "Abc"... com TTF_SizeUTF8
+// percorre a linha inteira a cada letra (kerning e, com dois glifos na mesma casa do
+// cache de 256 do SDL_ttf, TT_Load_Glyph de novo): 60 linhas de amostra faziam
+// 30.699 FT_Get_Kerning, e fazem 2.370. Sem HarfBuzz a caneta anda em pixel inteiro e o passo
+// so depende do par, entao a mesma conta de TTF_Size_Internal (SDL_ttf 2.22) sai numa
+// passada. Tem de fechar com a linha medida; 0 = meca prefixo a prefixo.
+static int atlasPrefixos(TTF_Font *fonte, AtlasGlifo *const *gs, int n, int lineW, int *larg) {
+  int x = 0, esq = 0, dir = 0;
+  if (!TXT_SEM_GSUB) return 0;
+  for (int i = 0; i < n; i++) {
+    int passo = 0;
+    if (i && !atlasPasso(fonte, gs[i - 1], gs[i], &passo)) return 0;
+    x += passo;
+    esq = SDL_min(esq, x + gs[i]->minx);
+    dir = SDL_max(dir, x + gs[i]->maxx);
+    larg[i] = SDL_max(dir, x + gs[i]->dir) - esq;
+  }
+  return larg[n - 1] == lineW;
 }
 
 static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s, TxtFamilia familia) {
@@ -2869,6 +2985,8 @@ static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s, TxtFamili
 
   int lead = SDL_max(0, -gs[0]->minx);
   char pref[1024];
+  int larg[ATLAS_MAX_LINHA_CPS];
+  const int medido = nVis > 1 && atlasPrefixos(fonte, gs, nCps, lineW, larg);
   int out = 0;
   for (int i = 0; i < nCps; i++) {
     const AtlasGlifo *glifo = gs[i];
@@ -2876,7 +2994,8 @@ static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s, TxtFamili
     int gx = lead + glifo->offX;
     if (i > 0) {
       int wp = lineW;
-      if (i < nCps - 1) {
+      if (medido) wp = larg[i];
+      else if (i < nCps - 1) {
         int bl = byteEnd[i];
         memcpy(pref, s, (size_t)bl);
         pref[bl] = 0;
@@ -2996,12 +3115,14 @@ void txt_aquecer(double ms) {
           (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / freq >= ms) {
         estiloVez = k;
         camada = antes;
+        atlasEnviar();
         return;
       }
       atlasObterGlifo(f, COMUNS[aquecido[c][e]++], &cheio);
     }
   }
   camada = antes;
+  atlasEnviar();
 }
 
 int txt_estilos_usados(char *out, size_t cap) {
@@ -3087,6 +3208,12 @@ static int atlasDesenhar(int slot, GfxRect r, float cr, float cg, float cb, floa
   Entrada *e = &cache[slot];
   if (e->nGlifos <= 0 || !e->glifos) return 1;
   if (gfx_texto_lote_falhou()) return 0;
+  if (e->atlasLote == atlasLote && atlasNEnvios) {
+    // Continua na conta de texto do quadro (msTeto), como quando subia ao montar.
+    Uint64 t0 = SDL_GetPerformanceCounter();
+    atlasEnviar();
+    txt_ms += (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+  }
   float sx = r.w / e->atlasLarguraPx, sy = r.h / e->atlasAlturaPx;
   GfxGlifoQuad quads[ATLAS_MAX_LINHA_CPS];
   for (int p = 0; p < ATLAS_MAX_PAGINAS; p++) {

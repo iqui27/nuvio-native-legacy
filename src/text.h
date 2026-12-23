@@ -665,7 +665,8 @@ float txt_bloco_dir(TxtEstilo estilo, const char *s, int r, int g, int b,
 int txt_c3_ativo(void);
 extern int txt_c3_atlas_linhas;
 extern int txt_c3_fallback_linhas;
-extern int txt_c3_glifo_uploads;
+extern int txt_c3_glifo_uploads;   // glifos novos no atlas
+extern int txt_c3_atlas_envios;    // glTexSubImage2D que os levaram
 extern int txt_c3_tex_criadas;
 extern int txt_c3_atlas_resets;
 
