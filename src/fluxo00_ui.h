@@ -12,10 +12,10 @@
 static inline TxtEstilo fluxo00_txt(int corpo, int peso) {
   static const struct { short corpo, peso; TxtEstilo estilo; } pares[] = {
     {52, 700, TXT_VOD_52B}, {40, 700, TXT_VOD_40B},
-    {88, 700, TXT_F07_88B}, {66, 600, TXT_F00_66S}, {32, 600, TXT_F00_32S}, {32, 500, TXT_F00_32M},
-    {30, 600, TXT_F00_30S}, {30, 500, TXT_F00_30M}, {26, 600, TXT_F00_26S},
-    {26, 500, TXT_F00_26M}, {25, 600, TXT_F00_25S}, {25, 500, TXT_F00_25M},
-    {23, 500, TXT_F00_23M}, {17, 700, TXT_F00_17B},
+    {88, 700, TXT_VOD_88B}, {66, 600, TXT_VOD_66S}, {32, 600, TXT_VOD_32S}, {32, 500, TXT_VOD_32M},
+    {30, 600, TXT_VOD_30S}, {30, 500, TXT_VOD_30M}, {26, 600, TXT_VOD_26S},
+    {26, 500, TXT_VOD_26M}, {25, 600, TXT_VOD_25S}, {25, 500, TXT_VOD_25M},
+    {23, 500, TXT_VOD_23M}, {17, 700, TXT_VOD_17B},
   };
   for (unsigned i = 0; i < sizeof pares / sizeof *pares; i++)
     if (pares[i].corpo == corpo && pares[i].peso == peso) return pares[i].estilo;

@@ -337,6 +337,26 @@ void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
 }
 GLuint gfx_desfocado(GLuint src, const char *chave) { (void)chave; return src; }
 int gfx_efeitos_leves(void) { return 0; }
+int gfx_efeitos_minimos(void) { return 0; }
+void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
+void gfx_sem_transformar(void) {}
+int gfx_transformado(void) { return 0; }
+void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance, float cr, float cg, float cb, float ca) {
+  (void)r; (void)raio; (void)cx; (void)cy; (void)alcance; (void)cr; (void)cg; (void)cb; (void)ca;
+}
+void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur, unsigned cor) {
+  (void)raioPx;
+  if (spy_sombras_n < 64) spy_sombras[spy_sombras_n++] = (SpySombra){ card, dx, dy, blur, cor, 1.0f };
+}
+void gfx_vidro_chip(GfxRect r, float raio, float fundo, float a) { (void)r; (void)raio; (void)fundo; (void)a; }
+int desc_estudio_total(long tmdbId, int rede, int serie) { (void)tmdbId; (void)rede; (void)serie; return 0; }
+int tex_cor_fundo(const char *caminho, float *r, float *g, float *b) { (void)caminho; (void)r; (void)g; (void)b; return 0; }
+int tex_falhou(const char *caminho) { (void)caminho; return 0; }
+float txt_bloco_centro_bruto(TxtEstilo estilo, const char *s, int r, int g, int b, float x, float y, float larg,
+                             float leading, float alpha, int maxLinhas) {
+  (void)estilo; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)larg; (void)alpha; (void)maxLinhas;
+  return leading;
+}
 float gfx_escala(void) { return 1.0f; }
 void gfx_escala_sair(float anterior) { (void)anterior; }
 float gfx_escala_txt(void) { return 1.0f; }
@@ -720,7 +740,18 @@ static void teste_geometria_e_clamp_parcial(void) {
   vertudo_desenhar(2660u); /* 160ms depois: foco assentado em peso=1.0 */
   assert(spy_recortes_n > 0);
   assert(approx(spy_recortes[0].y + spy_recortes[0].h, 1032.0f, 0.5f));
-  assert(spy_sombras_n >= 4); /* 3 sombras do cartaz focado + 1 sombra do painel */
+  /* B8-01 (yRxT0, 22/12): profundidade 0,30 blur 50 e halo claro blur 44 no
+   * cartaz focado; o painel nao tem sombra. */
+  assert(spy_sombras_n == 2);
+  {
+    int fundo = 0, halo = 0;
+    for (int i = 0; i < spy_sombras_n; i++) {
+      if (!approx(spy_sombras[i].r.w, 222.0f, 0.5f)) continue;
+      if (approx(spy_sombras[i].dy, 30.0f, 0.1f) && approx(spy_sombras[i].blur, 50.0f, 0.1f)) fundo++;
+      if (approx(spy_sombras[i].dy, 0.0f, 0.1f) && approx(spy_sombras[i].blur, 44.0f, 0.1f)) halo++;
+    }
+    assert(fundo == 1 && halo == 1);
+  }
   {
     int achouCartaz222 = 0;
     for (int i = 0; i < spy_artes_n; i++) {
