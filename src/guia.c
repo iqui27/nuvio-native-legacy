@@ -47,6 +47,7 @@
 #include "guiaaddons.h"
 #include "guiafiltro.h"
 #include "plrui.h"
+#include "focovivo.h"
 #include "badges.h"   /* marcas de resolucao no heroi */
 #include "aovivo.h"
 #include "fontecache.h"
@@ -3090,14 +3091,11 @@ static float animTopo[G_TOPO_N];
 static char  heroId[80];
 static float heroA = 1.0f;
 
-// ANEL DE FOCO DA GRADE, que DESLIZA de celula a celula em vez de saltar. O
-// alvo e medido no desenho (e la que se sabe onde cada celula caiu) em
-// coordenadas de CONTEUDO (y sem a rolagem), e a mola persegue o alvo no
-// proprio desenho, com o dt tirado do relogio que guia_desenhar recebe. Um
-// alvo longe demais (troca de modo, salto de secao) e assumido de uma vez.
-static GfxRect focoAnel, focoAnelAlvo;
-static int     focoAnelOk, focoAnelTem;
-static Uint32  focoAnelTick;
+// FAIXA DO MINI GUIA: o foco acende no lugar e quem anda e a lista. bandaLin e
+// o quanto ela ainda falta rolar (linhas), bandaMin a janela de tempo na tela.
+static float  bandaLin, bandaLinV, bandaMin, bandaMinV;
+static int    bandaL0, bandaC0;
+static Uint32 bandaTick;
 
 // Modo lista: deslocamento da janela de tempo (min, multiplo de 30) e a
 // rolagem vertical propria — a de cartoes anda em fileiras, esta em linhas de
@@ -3486,7 +3484,7 @@ void guia_overlay_abrir(void) {
   overlayDesde = bandaUlt = SDL_GetTicks();
   okDesde = 0; okLongo = 0;
   focoTopo = 0; painel = 0; catAberto = 0; opcoesAberto = 0;
-  janelaDesl = 0; focoAnelOk = 0;
+  janelaDesl = 0; bandaTick = 0;
   focoValido();
 }
 
@@ -3502,7 +3500,7 @@ void guia_overlay_completo_abrir(int transparente) {
   overlayDesde = bandaUlt = SDL_GetTicks();
   okDesde = 0; okLongo = 0;
   focoTopo = 0; painel = 0; catAberto = 0; opcoesAberto = 0;
-  janelaDesl = 0; focoAnelOk = 0;
+  janelaDesl = 0; bandaTick = 0;
   focoValido();
   g5ui_open("grade");
 }
@@ -6989,25 +6987,22 @@ static void desenharRegua(float a, time_t ini) { desenharReguaEm(a, ini, G_TOPO)
 static void desenharReguaEm(float a, time_t ini, float yR) {
   float ppm = G_L_FAIXA_W / (float)G_L_JANELA_MIN;
   int i, n = G_L_JANELA_MIN / G_L_PASSO_MIN;
-#ifdef NV_TOUCH_UI
-  time_t reguaIni = ini;
-  if (telefoneui_ativo()) {
-    reguaIni = (ini / (G_L_PASSO_MIN * 60)) * (G_L_PASSO_MIN * 60);
-    n++;
-  }
-#endif
+  float a0 = a;
+  // A janela pode parar entre dois tiques (dedo, ou a faixa rolando): o tique
+  // fica na meia hora cheia e some ao chegar na borda.
+  time_t reguaIni = (ini / (G_L_PASSO_MIN * 60)) * (G_L_PASSO_MIN * 60);
+  if (reguaIni != ini) n++;
   for (i = 0; i < n; i++) {
     char h[12];
-    float x = G_L_FAIXA_X + (float)(i * G_L_PASSO_MIN) * ppm;
+    time_t tick = reguaIni + (time_t)i * G_L_PASSO_MIN * 60;
+    float x = G_L_FAIXA_X + (float)(tick - ini) / 60.0f * ppm;
     TxtLinha t;
 #ifdef NV_TOUCH_UI
-    time_t tick = reguaIni + (time_t)i * G_L_PASSO_MIN * 60;
-    x = G_L_FAIXA_X + (float)(tick - ini) / 60.0f * ppm;
     if (telefoneui_ativo() && (x < G_L_FAIXA_X || x >= G_AREA_DIR)) continue;
-    fmtHora(tick, h, sizeof h);
-#else
-    fmtHora(ini + (time_t)i * G_L_PASSO_MIN * 60, h, sizeof h);
 #endif
+    if (x >= G_AREA_DIR) break;
+    a = a0 * anim_clamp(1.0f + (x - G_L_FAIXA_X) / 60.0f, 0.0f, 1.0f) * anim_clamp((G_AREA_DIR - x) / 60.0f, 0.0f, 1.0f);
+    fmtHora(tick, h, sizeof h);
     t = txt_linha_bruta(TXT_DET_META2, h, 160, 163, 172, 255);
     // Rotulo logo a direita do tique, como nas grades de referencia: o tique
     // marca o instante, o rotulo le junto dele.
@@ -7021,6 +7016,7 @@ static void desenharReguaEm(float a, time_t ini, float yR) {
       gfx_cor((GfxRect){ x + 15.0f * ppm, yR + 26.0f, 1.0f, 8.0f }, 0.0f,
               1, 1, 1, 0.12f * a);
   }
+  a = a0;
   gfx_cor((GfxRect){ G_AREA_X, yR + 34.0f, G_AREA_W, 1.0f }, 0.0f,
           1, 1, 1, 0.08f * a);
 }
@@ -7047,6 +7043,11 @@ static float gCel = 72.0f;
 // O canal no ar ganha a barra na cor de realce na coluna (so na faixa, onde
 // o foco pode estar longe dele).
 static const char *gIdNoAr = "";
+// Foco 0..1 da linha desenhada, e a janela em que a faixa vai parar: o corte do
+// titulo e medido nela, para o texto nao ser refeito a cada quadro da rolagem.
+static float  gFocoF;
+static time_t gIniAlvo;
+static float gCinza(float repouso, float foco, float f) { return (repouso + (foco - repouso) * f) / 255.0f; }
 static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
                                time_t agoraT, time_t ini, time_t tFoco,
                                int passo, float agoraX, GfxRect *alvo) {
@@ -7070,7 +7071,7 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
     // superficie da LINHA inteira (desenhada por quem chama). So o logo
     // ganha uma placa.
     GfxRect pl = { G_AREA_X + 8.0f, y + (h - 52.0f) * 0.5f, 96.0f, 52.0f };
-    gfx_cor(pl, 0.28f, 1, 1, 1, (focada ? 0.12f : 0.07f) * a);
+    gfx_cor(pl, 0.28f, 1, 1, 1, (0.07f + 0.05f * gFocoF) * a);
     if (gIdNoAr[0] && !strcmp(c->id, gIdNoAr)) {
       float ar, ag, ab;
       ajustes_acento(&ar, &ag, &ab);
@@ -7086,11 +7087,11 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
       logoNaCaixa(c, cx, 76.0f, 36.0f, G_LOGO_CLARO, a); }
     { float nx = G_AREA_X + 120.0f;
       float tw = G_L_COL - 120.0f - 16.0f - (c->fav ? 30.0f : 0.0f);
-      int ct = focada ? 255 : 222;
+      float ct = gCinza(222.0f, 255.0f, gFocoF);
       char disp[160]; const char *nomeDisp = guia_nome_tela(c->nome, disp, sizeof disp);
-      TxtLinha t = txt_linha_corta_bruta(textoRetrato ? TXT_V2_ROT : TXT_ILHA_NOME, nomeDisp, ct, ct, ct - 4, 255, tw);
+      TxtLinha t = txt_linha_corta_bruta(textoRetrato ? TXT_V2_ROT : TXT_ILHA_NOME, nomeDisp, 255, 255, 255, 255, tw);
       float bloco = (float)t.h + (float)n.h - 2.0f;
-      txt_desenhar_alpha(t, nx, y + (h - bloco) * 0.5f, a);
+      txt_desenhar_tom(t, nx, y + (h - bloco) * 0.5f, ct, ct, ct - 4.0f / 255.0f, a);
       txt_desenhar_alpha(n, nx, y + (h - bloco) * 0.5f + (float)t.h - 2.0f, a);
       if (c->fav) {
         TxtLinha st = txt_linha_bruta(TXT_DET_META2, "\xe2\x98\x85", 255, 214, 90, 255);
@@ -7115,9 +7116,12 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
       if (b.w < 6.0f) continue;
       desenhou = 1;
       if (foc && alvo) *alvo = b;
+      static const char celDono;
+      float fc = foco_vivo(&celDono, (int)((unsigned)c->numero * 2654435761u ^ (unsigned)ps[k].ini), foc);
       if (passo == 0) {
         // Superficie branca em alfa: foco 18%, no ar 8%, futuro 4%.
-        float l = foc ? 0.18f : atual ? 0.08f : 0.04f;
+        float l = atual ? 0.08f : 0.04f;
+        l += (0.18f - l) * fc;
         gfx_cor(b, raioB, 1, 1, 1, l * a);
         if (atual && ps[k].fim > ps[k].ini) {
           float f = anim_clamp((float)(agoraT - ps[k].ini) / (float)(ps[k].fim - ps[k].ini), 0.0f, 1.0f);
@@ -7138,7 +7142,16 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
       // Rotulo so onde cabe: a regra da casa e desenhar MENOS rotulos, nunca
       // fonte menor. Titulo acima de 64 px, horario acima de 150.
       if (b.w > 64.0f) {
-        int ct = foc ? 255 : atual ? 238 : 150;
+        float ct = gCinza(atual ? 238.0f : 150.0f, 255.0f, fc), corte = b.w;
+        int anda = gIniAlvo && gIniAlvo != ini;
+        GfxRecorteAnt clip = { 0 };
+        if (anda) {
+          time_t c0 = ps[k].ini > gIniAlvo ? ps[k].ini : gIniAlvo;
+          time_t c1 = ps[k].fim < gIniAlvo + (fimJ - ini) ? ps[k].fim : gIniAlvo + (fimJ - ini);
+          corte = (float)(c1 - c0) / 60.0f * ppm - 6.0f;
+          if (corte <= 64.0f) corte = fminf(G_L_FAIXA_W, (float)(ps[k].fim - ps[k].ini) / 60.0f * ppm) - 6.0f;
+          clip = gfx_recorte_dentro(b.x, b.y, b.w, b.h);
+        }
         // O titulo do programa que comecou antes da janela comeca na borda
         // visivel dela. Texto vem DEPOIS do veu do passado, entao o do
         // programa no ar continua claro mesmo nascendo antes da linha agora.
@@ -7147,8 +7160,8 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
         // horario do programa leva o lembrete junto (ver lembrete.h).
         int li = ps[k].ini > agoraT ? guia_lembrete_achar(c->id, ps[k].ini, ps[k].titulo) : -1;
         float sinoW = li >= 0 && b.w > 64.0f ? 30.0f : 0.0f;
-        TxtLinha t = txt_linha_corta_bruta(textoRetrato ? TXT_V2_ROT : TXT_CW_TITULO, ps[k].titulo, ct, ct, ct, 255,
-                                     b.x + b.w - 14.0f - tx - sinoW);
+        TxtLinha t = txt_linha_corta_bruta(textoRetrato ? TXT_V2_ROT : TXT_CW_TITULO, ps[k].titulo, 255, 255, 255, 255,
+                                     fmaxf(8.0f, corte - 28.0f - sinoW));
         if (li >= 0) {
           float ar2, ag2, ab2;
           const Lembrete *lm = lembrete_item(li);
@@ -7160,9 +7173,9 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
         if (h < 70.0f) {
           // Celula baixa (faixa): so o titulo, centrado, e a barra do quanto
           // ja passou no programa do ar — a regua em cima diz os horarios.
-          txt_desenhar_alpha(t, tx, y + (h - (float)t.h) * 0.5f - 2.0f, a);
+          txt_desenhar_tom(t, tx, y + (h - (float)t.h) * 0.5f - 2.0f, ct, ct, ct, a);
         } else
-        txt_desenhar_alpha(t, tx, y + 7.0f, a);
+        txt_desenhar_tom(t, tx, y + 7.0f, ct, ct, ct, a);
         if (b.w > 120.0f && h >= 70.0f) {
           char h1[12], h2[12], faixa[24];
           int cm = foc ? 200 : 146;
@@ -7174,6 +7187,7 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
           if ((float)m.w <= b.x + b.w - 14.0f - tx)
             txt_desenhar_alpha(m, tx, y + (gRetrato() ? 58.0f : 41.0f), a);
         }
+        if (anda) gfx_recorte_voltar(clip);
       }
     }
     if (desenhou) return;
@@ -7187,19 +7201,19 @@ static void desenharLinhaLista(GCanal *c, float y, int focada, float a,
     if (passo == 0) {
       if (epg == -1) gfx_esqueleto(b, raioB, 0.095f, 0.097f, 0.105f, a);
       else {
-        float l = focada ? 0.105f : 0.068f;
+        float l = 0.068f + 0.037f * gFocoF;
         gfx_cor(b, raioB, l, l, l, a);
       }
     } else {
-      int ct = focada ? 176 : 118;
+      float ct = gCinza(118.0f, 176.0f, gFocoF);
       const char *m = epg == -1 ? i18n("Carregando programação…")
                     : epg == -3 ? i18n("Não foi possível carregar a programação")
                : epg == -2 ? i18n("Sem grade de programação")
                                 : i18n("Sem próximos programas");
       float tx = agoraX > b.x + 20.0f ? agoraX + 18.0f : b.x + 20.0f;
-      TxtLinha t = txt_linha_corta_bruta(TXT_DET_META, m, ct, ct + 2, ct + 8, 255,
+      TxtLinha t = txt_linha_corta_bruta(TXT_DET_META, m, 255, 255, 255, 255,
                                    b.x + b.w - 20.0f - tx);
-      txt_desenhar_alpha(t, tx, y + (h - (float)t.h) * 0.5f, a);
+      txt_desenhar_tom(t, tx, y + (h - (float)t.h) * 0.5f, ct, ct + 2.0f / 255.0f, ct + 8.0f / 255.0f, a);
     } }
 }
 
@@ -7491,39 +7505,19 @@ static void desenharPainelFiltros(float a) {
       140, 142, 150, x, NV_TELA_H - 78.0f, w, 24.0f, a, 2);
 }
 
-// O anel que desliza. `alvo` em coordenadas de CONTEUDO (y + rolagem): a mola
-// persegue o alvo com o dt do relogio do desenho, e a rolagem e subtraida so
-// na hora de pintar — rolar a grade nao faz o anel "correr atras" da celula.
-__attribute__((unused)) static void desenharAnelFoco(float a, Uint32 agora, float rol) {
-  float dt, ar, ag, ab;
-  GfxRect r;
-  if (!focoAnelTem) { focoAnelOk = 0; return; }
-  dt = focoAnelTick ? (float)(agora - focoAnelTick) / 1000.0f : 0.0f;
-  if (dt < 0.0f) dt = 0.0f;
-  if (dt > 0.05f) dt = 0.05f;
-  focoAnelTick = agora;
-  if (!focoAnelOk || fabsf(focoAnelAlvo.y - focoAnel.y) > 3.0f * G_L_ROW) {
-    focoAnel = focoAnelAlvo; focoAnelOk = 1;
-  } else {
-    // 20/s: ~150 ms para 95% — um pouco mais lento que o anel de cartaz, que
-    // SALTA; aqui o deslize e o que diz de que celula o foco veio.
-    focoAnel.x = anim_mola(focoAnel.x, focoAnelAlvo.x, dt, 20.0f);
-    focoAnel.y = anim_mola(focoAnel.y, focoAnelAlvo.y, dt, 20.0f);
-    focoAnel.w = anim_mola(focoAnel.w, focoAnelAlvo.w, dt, 20.0f);
-    focoAnel.h = anim_mola(focoAnel.h, focoAnelAlvo.h, dt, 20.0f);
-  }
-  ajustes_acento(&ar, &ag, &ab);
-  // Anel POR FORA da celula, encostado nela: 3 px de traco (3/4 de
-  // NV_ANEL_FOCO), concentrico com o canto de 10 px da celula (raioB).
-  r = (GfxRect){ focoAnel.x, focoAnel.y - rol, focoAnel.w, focoAnel.h };
-  if (r.h > 0.0f)
-    gfx_anel_fora(r, 10.0f / r.h, 0.0f, NV_ANEL_FOCO * 0.75f, ar, ag, ab, a);
-}
-
 // --- a faixa do mini guia ------------------------------------------------------
 #define G_B_LINHAS   5
 #define G_B_ROW     66.0f
 #define G_B_CEL     58.0f
+#define G_B_SOBRA    4      // linhas a mais de cada lado enquanto a faixa rola
+
+// Mola da faixa em passos (linha ou meia hora): com a tecla presa a distancia
+// cresce e ela acelera junto, para o foco nao sair da tela.
+static float bandaRolar(float *v, float x, float alvo) {
+  float d = fabsf(alvo - x);
+  if (d > (float)G_B_SOBRA) { x = alvo + (x < alvo ? -(float)G_B_SOBRA : (float)G_B_SOBRA); d = G_B_SOBRA; }
+  return anim_mola2(v, x, alvo, anim_dt_quadro, NV_MOLA2_SCROLL + 12.0f * fmaxf(0.0f, d - 1.0f));
+}
 
 // O vizinho de (l, c) na ordem da lista, atravessando as categorias. 0 quando
 // nao ha.
@@ -7548,11 +7542,17 @@ static int vizinhoLista(int *l, int *c, int dir) {
 // que da, dois de cada lado. O canal no ar tem a barra na cor de realce.
 static void desenharBanda(float a, Uint32 agora) {
   time_t agoraT = time(NULL);
-  time_t ini = janelaIni(agoraT);
-  time_t tFoco = tempoDesloc() > 0 ? ini + 10 * 60 : agoraT;
-  float topo = NV_TELA_H - 36.0f - (float)G_B_LINHAS * G_B_ROW - 42.0f - 44.0f;
+  time_t iniAlvo = janelaIni(agoraT);
+  time_t tFoco = tempoDesloc() > 0 ? iniAlvo + 10 * 60 : agoraT;
+  // Aberta agora, no reduzido e nos testes: tudo nasce no lugar.
+  int direto = anim_politica_reduzida || anim_dt_quadro <= 0.0f, nasce = !bandaTick || agora - bandaTick > 200u;
+  if (nasce || direto) { bandaMin = tempoDesloc(); bandaMinV = 0.0f; }
+  else bandaMin = bandaRolar(&bandaMinV, bandaMin / (float)G_L_PASSO_MIN, tempoDesloc() / (float)G_L_PASSO_MIN) * (float)G_L_PASSO_MIN;
+  bandaTick = agora ? agora : 1;
+  time_t ini = iniAlvo + (time_t)lroundf((bandaMin - tempoDesloc()) * 60.0f);
+  float topo = (direto ? 0.0f : 28.0f * (1.0f - a)) + NV_TELA_H - 36.0f - (float)G_B_LINHAS * G_B_ROW - 42.0f - 44.0f;
   float yR = topo + 44.0f, y0 = yR + 42.0f, fimY = y0 + (float)G_B_LINHAS * G_B_ROW - 8.0f;
-  int ll[G_B_LINHAS], cc[G_B_LINHAS], n = 0, k, passo, subiu = 0;
+  int ll[G_B_LINHAS + 2 * G_B_SOBRA], cc[G_B_LINHAS + 2 * G_B_SOBRA], n = 0, k, passo, subiu = 0, acima = 0;
   int agoraVis = agoraT >= ini && agoraT < ini + (time_t)G_L_JANELA_MIN * 60;
   float agoraX = agoraVis ? G_L_FAIXA_X + (float)(agoraT - ini) / 60.0f
                             * (G_L_FAIXA_W / (float)G_L_JANELA_MIN) : 0.0f;
@@ -7591,28 +7591,56 @@ static void desenharBanda(float a, Uint32 agora) {
       ll[0] = l2; cc[0] = c2; n++;
     } }
 
+  // A primeira linha mudou: a lista parte de onde estava e rola ate aqui.
+  if (nasce || direto) bandaLin = bandaLinV = 0.0f;
+  else if (ll[0] != bandaL0 || cc[0] != bandaC0) {
+    int desceu = ll[0] > bandaL0 || (ll[0] == bandaL0 && cc[0] > bandaC0), l = ll[0], c = cc[0], d = 0;
+    while (d < G_B_SOBRA && (l != bandaL0 || c != bandaC0) && vizinhoLista(&l, &c, desceu ? -1 : 1)) d++;
+    bandaLin += (float)(desceu ? d : -d);
+  }
+  bandaL0 = ll[0]; bandaC0 = cc[0];
+  if (!direto) bandaLin = bandaRolar(&bandaLinV, bandaLin, 0.0f);
+  int anda = fabsf(bandaLin) > 0.002f;
+  for (; bandaLin > (float)acima && acima < G_B_SOBRA; acima++) {
+    int l = ll[0], c = cc[0];
+    if (!vizinhoLista(&l, &c, -1)) break;
+    memmove(ll + 1, ll, sizeof(int) * (size_t)n); memmove(cc + 1, cc, sizeof(int) * (size_t)n);
+    ll[0] = l; cc[0] = c; n++;
+  }
+  for (k = 0; -bandaLin > (float)k && k < G_B_SOBRA; k++) {
+    int l = ll[n - 1], c = cc[n - 1];
+    if (!vizinhoLista(&l, &c, 1)) break;
+    ll[n] = l; cc[n] = c; n++;
+  }
+  float yL = y0 + (bandaLin - (float)acima) * G_B_ROW;
+
   { TxtLinha t = txt_linha(TXT_G30B, "Guia de canais", 243, 242, 239, 255);
     txt_desenhar_alpha(t, G_AREA_X, topo - 2.0f, a); }
   desenharReguaEm(a, ini, yR);
 
   gCel = G_B_CEL;
   gIdNoAr = player_id_canal();
-  focoAnelTem = 0;
-  for (k = 0; k < n; k++)
-    if (ll[k] == focoLin && cc[k] == focoCol)
-      plrui_linha_foco((GfxRect){ G_AREA_X - 14.0f, y0 + (float)k * G_B_ROW - 5.0f,
-                                  G_AREA_W + 28.0f, G_B_ROW - 2.0f }, 22.0f, a);
+  gIniAlvo = iniAlvo;
+  float ff[G_B_LINHAS + 2 * G_B_SOBRA];
+  static const char linDono;
+  GfxRecorteAnt clip = { 0 };
+  if (anda) clip = gfx_recorte_dentro(40.0f, y0 - 7.0f, NV_TELA_W - 80.0f, (float)G_B_LINHAS * G_B_ROW + 6.0f);
+  for (k = 0; k < n; k++) {
+    ff[k] = foco_vivo(&linDono, ll[k] * 8192 + cc[k], ll[k] == focoLin && cc[k] == focoCol);
+    if (ff[k] > 0.0f)
+      plrui_linha_foco((GfxRect){ G_AREA_X - 14.0f, yL + (float)k * G_B_ROW - 5.0f,
+                                  G_AREA_W + 28.0f, G_B_ROW - 2.0f }, 22.0f, a * ff[k]);
+  }
   for (passo = 0; passo < 2; passo++) {
     for (k = 0; k < n; k++) {
       int foc = ll[k] == focoLin && cc[k] == focoCol;
-      GfxRect alvo;
-      float y = y0 + (float)k * G_B_ROW;
+      float y = yL + (float)k * G_B_ROW;
 #ifdef NV_TOUCH_UI
       if (passo == 0 && a > 0.99f) ponteiro_alvo(G_AREA_X, y, G_AREA_W, G_B_ROW, ponteiroCanal, NULL, ll[k], cc[k]);
 #endif
+      gFocoF = ff[k];
       desenharLinhaLista(linhaItem(ll[k], cc[k]), y, foc, a, agoraT, ini, tFoco,
-                         passo, agoraX, foc ? &alvo : NULL);
-      if (foc && passo == 0) { focoAnelAlvo = alvo; focoAnelTem = 1; }
+                         passo, agoraX, NULL);
     }
     if (passo == 0 && agoraVis) {
       if (agoraX > G_L_FAIXA_X)
@@ -7622,10 +7650,10 @@ static void desenharBanda(float a, Uint32 agora) {
               ar, ag, ab, 0.85f * a);
     }
   }
+  if (anda) gfx_recorte_voltar(clip);
   gCel = G_L_CEL;
   gIdNoAr = "";
-  (void)agora;
-  focoAnelOk = 0;   // na banda o foco e a superficie da linha, sem anel
+  gFocoF = 0.0f; gIniAlvo = 0;
   if (agoraVis) {
     char hora[12];
     int tf = ajustes_tinta_foco();
@@ -8155,7 +8183,6 @@ void guia_desenhar(Uint32 agora) {
   // Fileiras de canais. G_BAIXANDO com linhas publicadas e a RECARGA pedida
   // pelo painel de addons: a lista antiga fica na tela ate a nova chegar, em
   // vez de sumir por segundos (o subtitulo ja diz "Carregando canais…").
-  focoAnelTem = 0;
   if (modoLista && temLinhas) {
     time_t ini = janelaIni(agoraT);
     int agoraVis = agoraT >= ini && agoraT < ini + (time_t)G_L_JANELA_MIN * 60;
@@ -8195,7 +8222,6 @@ void guia_desenhar(Uint32 agora) {
         y += G_L_HEAD;
         for (i = 0; i < n; i++, y += G_L_ROW) {
           int foc = l == focoLin && i == focoCol && !focoTopo;
-          GfxRect alvo;
           if (y + G_L_ROW < G_L_TOPO - 8.0f || y > G_L_BASE) continue;
           if (passo == 0 && a > 0.99f)
             ponteiro_alvo_faixa(G_AREA_X - 14.0f, y - 4.0f, G_AREA_W + 28.0f, G_L_CEL + 8.0f,
@@ -8205,11 +8231,9 @@ void guia_desenhar(Uint32 agora) {
             if (foc) plrui_linha_foco(row, 0.0f, a * dim);
             else gfx_cor(row, 0, 1, 1, 1, 0.025f * a * dim);
           }
+          gFocoF = (float)foc;
           desenharLinhaLista(linhaItem(l, i), y, foc, a * dim, agoraT, ini, tFoco,
-                             passo, agoraX, foc ? &alvo : NULL);
-          if (foc && passo == 0) {
-            focoAnelAlvo = alvo; focoAnelAlvo.y += rolL; focoAnelTem = 1;
-          }
+                             passo, agoraX, NULL);
         }
       }
       // O PASSADO, entre as duas passadas: um veu da cor do fundo da borda da
@@ -8222,7 +8246,7 @@ void guia_desenhar(Uint32 agora) {
                 0.0f, ar, ag, ab, 0.85f * a);
       }
     }
-    focoAnelOk = 0;   // Glass UI: foco e superficie, sem anel
+    gFocoF = 0.0f;
     (void)agora;
     // Dither the scroll boundary into the page, without stacked alpha strips.
     if (maisAcima)
@@ -8512,7 +8536,7 @@ void guia_abrir_sessao(void) {
   previewPreso = pedPreview = pedPararPreview = pedRestaurar = pedGuiaCheio = 0;
   previewUltLin = previewUltCol = -1; previewFocoMudou = 0;
   memset(&pedido, 0, sizeof pedido); memset(&pedPreviewItem, 0, sizeof pedPreviewItem);
-  focoAnelOk = focoAnelTem = 0; focoAnelTick = 0;
+  bandaTick = 0;
   janelaDesl = painel = paFoco = paMexeu = paLigou = paN = paErroCheio = 0;
   paErro = -1; paRol = paVelRol = 0.0f; paOkTick = 0;
   ultTentativa = overlayDesde = bandaUlt = dicaDesde = 0;

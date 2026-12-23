@@ -223,17 +223,19 @@ int main(void) {
   gv_go("esportes-ligas"); gv_zone = 5; focus = 1100; gv_side_open = 0;
   tap(SDLK_LEFT);
   CHECK(!gv_side_open, "Esquerda em 1100 em Esportes nao abre Biblioteca local do Guia");
-  /* Mola de 1a ordem k=25/s no indicador do cabecalho: no maximo 1 passo por quadro. */
+  /* O foco do cabecalho acende na aba e apaga na que saiu, sem viajar; no maximo 1 passo por quadro. */
   gv_go("grade"); gv_zone = 5; focus = 1100;
-  gd_aba.ok = 0;
+  anim_dt_quadro = .016f; anim_quadro_id += 100;
   step_draw(16);
-  double x0 = gd_aba.x;
-  focus = 1102;
-  step_draw(20);
-  double x1 = gd_aba.x;
-  gd_cabecalho(); /* 2a chamada no mesmo g5_quadro_seq nao pode avancar a mola */
-  CHECK(x1 > x0 && fabs(gd_aba.x - x1) < 1e-6,
-        "cabecalho usa mola 1a ordem k=25/s com no maximo um passo por quadro");
+  focus = 1102; anim_quadro_id++;
+  step_draw(16);
+  int novo;
+  float sai = foco_vivo_acha(gv_ff_dono(1100), 1100, &novo)->v, entra = foco_vivo_acha(gv_ff_dono(1102), 1102, &novo)->v;
+  gd_cabecalho(); /* 2a chamada no mesmo quadro nao pode avancar a mola */
+  CHECK(sai > .5f && sai < 1 && entra > 0 && entra < .5f &&
+        foco_vivo_acha(gv_ff_dono(1102), 1102, &novo)->v == entra,
+        "cabecalho acende a aba nova enquanto a antiga apaga, um passo por quadro");
+  anim_dt_quadro = 0;
 
   gv_zone=1;gv_pin=0;focus=-1;
   tap(SDLK_LEFT);
