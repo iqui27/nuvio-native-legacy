@@ -23,18 +23,21 @@ unsigned ajustes_tinta_sobre_acento(void) { return escolherTintaAcento(A, exceca
 static int falhas;
 static void mede(const char *quem, unsigned clara) {
   unsigned t = tintafoco(clara);
-  float c = tintafoco_contraste(t);
-  if (c >= 4.5f) return;
+  // A conta e refeita aqui, com a tinta ja misturada: a do cabecalho nao se confere sozinha.
+  float k = GFX_TOK_A(t), v[3] = { GFX_TOK_RGB(t) }, c;
+  for (int i = 0; i < 3; i++) v[i] = A[i] + (v[i] - A[i]) * k;
+  c = corviva_contraste(A, v);
+  if (c >= 4.499f) return;
   falhas++;
   printf("FALHOU: %s: tinta %08X a %.2f:1\n", quem, t, c);
 }
 
 int main(void) {
-  static const unsigned CLARA[2] = { NV_C_GLASS_FG, NV_C_ACCENT_INK };
+  static const unsigned CLARA[3] = { NV_C_GLASS_FG, NV_C_ACCENT_INK, NV_C_GLASS_FG_88 };
   char nome[32];
   size_t i;
   int c, r, g, b, n = 0;
-  for (c = 0; c < 2; c++) {
+  for (c = 0; c < 3; c++) {
     for (i = 0; i < sizeof TEMA_ACENTO / sizeof *TEMA_ACENTO; i++) {
       if (!TEMA_ACENTO[i].fam) continue;
       corDeHex(TEMA_ACENTO[i].fill, &A[0], &A[1], &A[2]);

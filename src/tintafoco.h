@@ -18,11 +18,13 @@ static inline float tintafoco_lin(float c) {
 static inline float tintafoco_lum(float r, float g, float b) {
   return 0.2126f * tintafoco_lin(r) + 0.7152f * tintafoco_lin(g) + 0.0722f * tintafoco_lin(b);
 }
-// O contraste de `cor` sobre o acento de agora (1 a 21).
+// O contraste de `cor` sobre o acento de agora (1 a 21). A cor translucida conta
+// ja misturada com ele: $glass-fg-88 le menos que a cheia.
 static inline float tintafoco_contraste(unsigned cor) {
-  float r, g, b, y, t = tintafoco_lum(GFX_TOK_RGB(cor));
+  float r, g, b, y, t, k = GFX_TOK_A(cor);
   ajustes_acento(&r, &g, &b);
   y = tintafoco_lum(r, g, b);
+  t = tintafoco_lum(r + (GFX_TOK_R(cor) - r) * k, g + (GFX_TOK_G(cor) - g) * k, b + (GFX_TOK_B(cor) - b) * k);
   return (fmaxf(y, t) + 0.05f) / (fminf(y, t) + 0.05f);
 }
 static inline unsigned tintafoco(unsigned clara) {
