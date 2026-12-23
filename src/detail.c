@@ -2605,10 +2605,15 @@ int detail_pediu_social(void) { return 0; }
 // por baixo da folha ate ser coberta.
 float detail_progresso(void) { return aberto && !carro ? suave(t) : 0.0f; }
 
+static int epAntes(const CatEp *a, const CatEp *b) {
+  return a->temporada < b->temporada || (a->temporada == b->temporada && a->episodio < b->episodio);
+}
+
 // The episode after the last one watched, in watch order. The list is not
 // kept in that order, so both are searched for. Episodes not aired yet are
 // left out: caught up on a show still airing, Play would open one with no
-// sources. One without a date counts as aired.
+// sources. One without a date counts as aired, unless one still to air comes
+// before it (One-Punch Man: S3E13 and E14 dated, E15 on without a date).
 //
 // It also runs on the early list (epsParciais), before the add-on's final
 // list arrives. On a show whose add-on list renumbers the seasons (anime:
@@ -2617,8 +2622,8 @@ float detail_progresso(void) { return aberto && !carro ? suave(t) : 0.0f; }
 // the other, and Play may show a wrong episode until the final list
 // replaces the early one.
 static int proximoDosVistosContar(const CatItem *ci, long long agora, int *temp, int *epis) {
-  const CatEp *ultimo = NULL, *prox = NULL;
-  int n = vistoep_conhecido(ci->imdb) ? cat_n_episodios(idx) : 0, i;
+  const CatEp *ultimo = NULL, *prox = NULL, *futuro = NULL;
+  int n = vistoep_conhecido(ci->imdb) ? cat_n_episodios(idx) : 0, i, semData = 0;
   for (i = 0; i < n; i++) {
     const CatEp *x = cat_episodio(idx, i);
     if (!x || x->temporada <= 0 || x->episodio <= 0 ||
@@ -2633,12 +2638,13 @@ static int proximoDosVistosContar(const CatItem *ci, long long agora, int *temp,
         x->temporada < ultimo->temporada ||
         (x->temporada == ultimo->temporada && x->episodio <= ultimo->episodio)) continue;
     { long long estreia = prox_episodio_data_ms(x);
-      if (estreia != PROX_SEM_DATA && estreia > agora) continue; }
-    if (!prox || x->temporada < prox->temporada ||
-        (x->temporada == prox->temporada && x->episodio < prox->episodio))
-      prox = x;
+      if (estreia != PROX_SEM_DATA && estreia > agora) {
+        if (!futuro || epAntes(x, futuro)) futuro = x;
+        continue;
+      }
+      if (!prox || epAntes(x, prox)) { prox = x; semData = estreia == PROX_SEM_DATA; } }
   }
-  if (!prox) return 0;
+  if (!prox || (semData && futuro && epAntes(futuro, prox))) return 0;
   if (temp) *temp = prox->temporada;
   if (epis) *epis = prox->episodio;
   return 1;
