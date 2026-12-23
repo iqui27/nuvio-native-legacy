@@ -55,6 +55,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import space.nuvio.nativelegacy.audiosync.SyncLog
 import space.nuvio.nativelegacy.audiosync.selectedAudioFormat
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.WrappingMediaSource
 import androidx.media3.exoplayer.source.preload.PreloadException
 import androidx.media3.exoplayer.source.preload.PreloadMediaSource
@@ -189,6 +190,7 @@ object NvPlayer {
     // identifica ASS na legenda. trilhaMkv = Format.id/TrackNumber do Matroska.
     @JvmStatic external fun nativeFaixa(tipo: Int, idx: Int, lingua: String, flags: Int, nome: String, mime: String, canais: Int, trilhaMkv: Int)
     @JvmStatic external fun nativeFaixasFim(selAudio: Int, selLeg: Int)
+    @JvmStatic external fun nativeDoador(geracao: Int, evento: Int, a: Int, texto: String)
     @JvmStatic external fun nativeLegenda(texto: String, durMs: Int)
     @JvmStatic external fun nativeLive(): Boolean
     @JvmStatic external fun nativeLiveRequest(geracao: Int)
@@ -571,8 +573,8 @@ object NvPlayer {
         }
     }
 
-    private class SeletorAudioPreparo(context: Context, private val preferencia: String) :
-        DefaultTrackSelector(context) {
+    private class SeletorAudioPreparo(context: Context, private val preferencia: String, escolha: EscolhaAudio) :
+        SeletorPar(context, escolha) {
 
         private data class FaixaAudio(
             val renderer: Int,
@@ -604,6 +606,7 @@ object NvPlayer {
                     if (grupo.type != C.TRACK_TYPE_AUDIO) continue
                     for (i in 0 until grupo.length) {
                         if (mappedTrackInfo.getTrackSupport(r, g, i) != C.FORMAT_HANDLED) continue
+                        if (ordinalDoador(grupo.getFormat(i)) != null) continue
                         val selecao = definicoes[r]
                         faixas.add(FaixaAudio(r, grupo, i, codigoPublicado(grupo.getFormat(i).language),
                             selecao != null && selecao.group == grupo && i in selecao.tracks))
@@ -728,6 +731,8 @@ object NvPlayer {
     private class RecursosPlayer(val carga: CargaPlayer, val alvoMs: Int, val idiomaAudio: String,
                                  val stereoDownmix: Boolean) {
         lateinit var p: ExoPlayer
+        val escolha = EscolhaAudio()
+        var seletor: SeletorPar? = null
         lateinit var origem: OrigemPlayer
         lateinit var rede: (Long) -> DataSource.Factory
         lateinit var renderizadores: androidx.media3.exoplayer.DefaultRenderersFactory
@@ -949,7 +954,7 @@ object NvPlayer {
         val h = Handler(fio.looper)
         val banda = DefaultBandwidthMeter.Builder(act).build() // do not change current playback's ABR meter
         r.bandaPreparo = banda
-        val seletor = SeletorAudioPreparo(act, s.idiomaAudio)
+        val seletor = SeletorAudioPreparo(act, s.idiomaAudio, EscolhaAudio())
         seletor.init({}, banda)
         seletor.parameters = seletor.parameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         r.seletorPreparo = seletor
@@ -1059,7 +1064,7 @@ object NvPlayer {
             val r = s?.recursos
             if (preparoPedido == pedidosPreparo.get() && s != null && r != null && s.token == token &&
                 s.url == url && s.cab == cabecalhos && s.inicioMs == inicio && s.fracao == f &&
-                s.idiomaAudio == idiomaAudio &&
+                s.idiomaAudio == idiomaAudio && doadorProximo == null &&
                 r.stereoDownmix == nativeStereoDownmix() &&
                 s.buffer == bufferPreset && s.cacheMb == cacheMbPedido && (!r.construido() || r.p.playerError == null) &&
                 (f == 0 || s.inicioAceito || s.fracaoPendente > 0)) {
@@ -1359,6 +1364,7 @@ object NvPlayer {
                 seekAudit.set(audit)
                 Log.i(TAG, "[seek-audit] request id=${audit.id} session=$sessao targetMs=$target beforeMs=${p.currentPosition} bufferedMs=${p.bufferedPosition} state=${p.playbackState} toleranceBeforeUs=${p.seekParameters.toleranceBeforeUs} toleranceAfterUs=${p.seekParameters.toleranceAfterUs}")
                 relatarAudio(sessao, "seek alvoMs=$ms")
+                cobrirDoador(p, target)
                 p.seekTo(target)
             }
         }
@@ -1776,8 +1782,9 @@ object NvPlayer {
             // Renderer teardown runs on Media3's playback thread. Bound UI waits.
             .setReleaseTimeoutMs(200)
             .setDetachSurfaceTimeoutMs(200)
-        val seletor = if (r.idiomaAudio.isNotEmpty()) SeletorAudioPreparo(act, r.idiomaAudio)
-                      else DefaultTrackSelector(act)
+        val seletor = if (r.idiomaAudio.isNotEmpty()) SeletorAudioPreparo(act, r.idiomaAudio, r.escolha)
+                      else SeletorPar(act, r.escolha)
+        r.seletor = seletor
         seletor.parameters = seletor.parameters.buildUpon()
             .setTunnelingEnabled(nativeTunneling() && !r.stereoDownmix).build()
         builder.setTrackSelector(seletor)
@@ -1810,6 +1817,9 @@ object NvPlayer {
         }
         val espera = if (esperaInicio < 0) SystemClock.elapsedRealtime() else esperaInicio
         if (esperaInicio < 0) {
+            // A reopen of this same session (decoder fallback) keeps the other file's audio.
+            doadorDaAbertura = if (reabrindo) doadorPedido else doadorProximo
+            if (!reabrindo) doadorProximo = null
             liberar()
             // O C envia ganho/pausa depois de abrir; a espera nao pode apaga-los.
             ganhoPct = 100
@@ -1912,17 +1922,20 @@ object NvPlayer {
 
             if (preparada == null) {
                 val mediaItem = itemMidia(url)
+                val par = doadorDaAbertura?.let { montarPar(act, r, url, it, inicioMs.toLong()) }
+                doadorDaAbertura = null
+                fun definir(ms: Long) { if (par != null) p.setMediaSource(par, ms) else p.setMediaItem(mediaItem, ms) }
                 var inicioAceito = false
                 if (inicioMs > 0) {
                     try {
                         // Set position before prepare; no redundant initial Range.
-                        p.setMediaItem(mediaItem, inicioMs.toLong())
+                        definir(inicioMs.toLong())
                         inicioAceito = true
                     } catch (e: Exception) {
                         Log.w(TAG, "posicao inicial recusada; usando retomada normal: $e")
-                        p.setMediaItem(mediaItem)
+                        definir(C.TIME_UNSET)
                     }
-                } else p.setMediaItem(mediaItem)
+                } else definir(C.TIME_UNSET)
                 if (inicioMs <= 0 && fracaoAtual > 0) fracaoPendente = fracaoAtual
                 else confirmarRetomada(geracao, inicioAceito)
                 p.playWhenReady = !pausaPedida
@@ -1991,6 +2004,8 @@ object NvPlayer {
         temJanela = false
         assinatura = ""
         audios = ArrayList(); legendas = ArrayList()
+        audioEscolhido = -1; legendaEscolhida = -1
+        esquecerDoador()
         decoderDv = false
         ultHdr = ""; ultDv = -1; ultAtmos = -1
         avisouSemAudio = false
@@ -2098,6 +2113,8 @@ object NvPlayer {
             try { nativePos(p.currentPosition, p.bufferedPosition, p.isCurrentMediaItemLive,
                 recursosAtuais?.carga?.allocator?.totalBytesAllocated ?: -1, geracaoNative)
             } catch (e: UnsatisfiedLinkError) { }
+            avaliarDoador(p)
+            vigiarDoador(p)
             recursosAtuais?.reserva?.tique(p.currentPosition, p.duration.takeIf { it != C.TIME_UNSET } ?: 0L)
             thumbnailBufferMs = (p.bufferedPosition - p.currentPosition).coerceAtLeast(0)
             thumbnailAllocatedBytes = recursosAtuais?.carga?.allocator?.totalBytesAllocated?.toLong() ?: -1L
@@ -2493,6 +2510,7 @@ object NvPlayer {
     // --- escolha de faixa ----------------------------------------------------
 
     private fun escolherMain(tipo: Int, idx: Int) {
+        if (tipo == 4) { escolherFaixaDoDoador(idx); return }
         if (tipo == 2) { atrasoMs = idx; return }
         if (tipo == 3) { tap.ligado = idx != 0; return }   // F06: escuta de PCM liga/desliga
         val p = player ?: return
@@ -2502,6 +2520,7 @@ object NvPlayer {
                 val (g, i) = audios.getOrNull(idx) ?: return
                 relatarAudio(sessao, "escolha indice=$idx grupoIndice=$i mime=${g.getTrackFormat(i).sampleMimeType}")
                 par.setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                audioEscolhido = idx
             } else if (tipo == 1) {
                 if (idx < 0) {
                     par.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -2510,6 +2529,7 @@ object NvPlayer {
                     par.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                         .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
                 }
+                legendaEscolhida = idx
             } else return
             p.trackSelectionParameters = par.build()
         } catch (e: Exception) { Log.w(TAG, "escolher $tipo/$idx: $e") }
@@ -2565,6 +2585,7 @@ object NvPlayer {
                 Player.STATE_ENDED -> ev(EV_FIM)
                 else -> {}
             }
+            avaliarDoador(p)
             medirEstado(p)
         }
 
@@ -2607,6 +2628,7 @@ object NvPlayer {
             }
             if (!pronto) { aplicarFracao(p); avisarRetomadaSemRange(p, minha); return }
             val d = duracaoMs(p)
+            if (d == 0 && trocandoPar) return   // the same video, re-reading its header
             if (d != duracaoEnviada) { duracaoEnviada = d; ev(EV_PRONTO, d) }   // so a duracao muda
         }
 
@@ -2650,8 +2672,10 @@ object NvPlayer {
         override fun onTracksChanged(tracks: Tracks) {
             if (!atual(minha)) return
             publicarFaixas(tracks)
+            player?.let { avaliarDoador(it) }
             relatarPreviewAudio()
-            recursosAtuais?.reserva?.controlador?.onAudioTrackSelected(tracks.selectedAudioFormat())
+            recursosAtuais?.reserva?.controlador?.onAudioTrackSelected(
+                tracks.selectedAudioFormat()?.takeIf { ordinalDoador(it) == null })
             for (g in tracks.groups) if (g.type == C.TRACK_TYPE_AUDIO) {
                 for (i in 0 until g.length) if (g.isTrackSelected(i)) {
                     val f = g.getTrackFormat(i)
@@ -2746,8 +2770,12 @@ object NvPlayer {
             val decoder = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                 error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
             val audioFallback = decoder && tipo == C.TRACK_TYPE_AUDIO && !preferirFfmpegAudio
-            if (audioFallback || (decoder && cedo && !retentou && !preferirFfmpegAudio)) {
-                retentou = true
+            // The other file's audio (or joining it) failed for good: this file's own, at the same place.
+            val doPar = doadorPedido != null && (exo?.type == ExoPlaybackException.TYPE_UNEXPECTED ||
+                error.cause is MergingMediaSource.IllegalMergeException || (tipo == C.TRACK_TYPE_AUDIO && !audioFallback))
+            if (doPar) doadorSaiu("${error.errorCodeName} (${error.errorCode})")
+            if (doPar || audioFallback || (decoder && cedo && !retentou && !preferirFfmpegAudio)) {
+                if (!doPar) retentou = true
                 if (audioFallback) preferirFfmpegAudio = true
                 val u = urlAtual
                 val c = cabAtual
@@ -2873,12 +2901,16 @@ object NvPlayer {
     // quando a LISTA muda; troca de selecao nao reenvia (o C reiniciaria a
     // legenda). Legenda sobe sempre desligada.
     private fun publicarFaixas(tracks: Tracks) {
+        if (trocandoPar && tracks.groups.isEmpty()) return   // between two sources of the same video
         val a = ArrayList<Pair<Tracks.Group, Int>>()
         val l = ArrayList<Pair<Tracks.Group, Int>>()
+        val deFora = ArrayList<Pair<Tracks.Group, Int>>()
         var temAudio = false
         for (g in tracks.groups) {
             for (i in 0 until g.length) {
-                if (g.type == C.TRACK_TYPE_AUDIO) {
+                if (g.type == C.TRACK_TYPE_AUDIO && ordinalDoador(g.getTrackFormat(i)) != null) {
+                    if (g.isTrackSupported(i) && deFora.size < FAIXAS_MAX) deFora.add(g to i)
+                } else if (g.type == C.TRACK_TYPE_AUDIO) {
                     temAudio = true
                     if (g.isTrackSupported(i) && a.size < FAIXAS_MAX) a.add(g to i)
                 } else if (g.type == C.TRACK_TYPE_TEXT && g.isTrackSupported(i) && l.size < FAIXAS_MAX) {
@@ -2890,10 +2922,17 @@ object NvPlayer {
         if (temAudio && a.isEmpty() && !avisouSemAudio) { avisouSemAudio = true; ev(EV_AUDIO_SEM_DECODER) }
 
         val sig = StringBuilder()
-        for ((g, i) in a) sig.append('a').append(g.getTrackFormat(i).id).append(g.getTrackFormat(i).language).append(';')
-        for ((g, i) in l) sig.append('l').append(g.getTrackFormat(i).id).append(g.getTrackFormat(i).language).append(';')
+        for ((g, i) in a) sig.append('a').append(idProprio(g.getTrackFormat(i))).append(g.getTrackFormat(i).language).append(';')
+        for ((g, i) in l) sig.append('l').append(idProprio(g.getTrackFormat(i))).append(g.getTrackFormat(i).language).append(';')
         val nova = sig.toString()
-        if (nova == assinatura) return
+        audiosDoador = deFora
+        if (nova == assinatura) {
+            if (trocandoPar) { trocandoPar = false; audios = a; legendas = l; religarEscolhas() }
+            devolverListaPropria()
+            return
+        }
+        trocandoPar = false
+        audioEscolhido = -1; legendaEscolhida = -1
         val tinhaLegenda = legendas.isNotEmpty()
         assinatura = nova
         audios = a
@@ -2919,7 +2958,7 @@ object NvPlayer {
                 val flags = (if (f.selectionFlags and C.SELECTION_FLAG_FORCED != 0) 1 else 0) or
                     (if (f.roleFlags and C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0) 2 else 0)
                 val trilhaMkv = if (f.containerMimeType == MimeTypes.VIDEO_MATROSKA || f.containerMimeType == MimeTypes.VIDEO_WEBM)
-                    f.id?.toIntOrNull() ?: -1 else -1
+                    idProprio(f)?.toIntOrNull() ?: -1 else -1
                 // Media3 1.8 transcodifica legendas durante a extracao: sampleMimeType vira
                 // application/x-media3-cues e o MIME original (text/x-ssa) fica em codecs.
                 val mimeLeg = if (f.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES && !f.codecs.isNullOrEmpty())
@@ -2929,6 +2968,275 @@ object NvPlayer {
             nativeFaixasFim(sel, -1)
         } catch (e: UnsatisfiedLinkError) { Log.w(TAG, "faixas sem lib: $e") }
     }
+
+    // --- audio de outra fonte (AudioDeOutraFonte.kt; contrato em src/audioext.h) ---
+
+    private const val DOA_TOCANDO = 1
+    private const val DOA_FALHOU = 2
+    private const val DOA_CENA = 3
+    private const val DOA_LENTO = 4
+    // A donor that holds the picture this long is dropped, before the core's own reconnection (30 s).
+    private const val DOA_TRAVA_MS = 15_000L
+
+    @Volatile private var doadorProximo: PedidoDoador? = null
+    private var doadorDaAbertura: PedidoDoador? = null
+    private var doadorPedido: PedidoDoador? = null
+    private var doador: DoadorAudio? = null
+    private var doadorTocando = false
+    private var doadorConferido = false
+    private var doadorCobertura = 0
+    private var doadorTravas = 0
+    private var doadorTravadoEm = 0L
+    private var doadorPreAbrindo: SondaDoador? = null
+    private var trocandoPar = false
+    private var devolverLista = false
+    private var audiosDoador = ArrayList<Pair<Tracks.Group, Int>>()
+    private var audioEscolhido = -1
+    private var legendaEscolhida = -1
+
+    /** The merged source puts "0:" before the ids of the video's own file. */
+    private fun idProprio(f: Format): String? = if (doador != null) f.id?.removePrefix("0:") else f.id
+
+    // From C, any thread. vivo = 0: for the next open; 1: now, on what plays.
+    // An empty url asks for the file's own audio.
+    @JvmStatic fun outroAudio(geracao: Int, vivo: Int, url: String, cab: String, idiomas: String, faixa: Int, offsetMs: Int,
+                              dicaIdioma: String, dicaCodec: String, dicaTitulo: String, dicaCanais: Int) {
+        val ped = if (url.isEmpty()) null else PedidoDoador(geracao, url, cab, idiomas, faixa, offsetMs,
+            if (dicaIdioma.isEmpty() && dicaCodec.isEmpty()) null else DicaFaixa(dicaIdioma, dicaCodec, dicaTitulo, dicaCanais))
+        if (vivo == 0) { doadorProximo = ped; return }
+        val sessaoPedida = pedidos.get()
+        principal.post {
+            if (sessaoPedida != pedidos.get() || pedidoAtivo != sessaoPedida) return@post
+            if (ped != null) usarDoador(ped) else usarProprio()
+        }
+    }
+
+    // CH+/CH-: the audio alone is read again at the new place, from the buffer.
+    @JvmStatic fun doadorAjustar(offsetMs: Int) {
+        principal.post {
+            val d = doador ?: return@post
+            if (doadorPedido == null || d.offsetUs == offsetMs * 1000L) return@post
+            d.offsetUs = offsetMs * 1000L
+            relatarAudio(sessao, "outra fonte: sincronia $offsetMs ms")
+            val r = recursosAtuais ?: return@post
+            player?.let { r.escolha.usarDoador = coberto(d, it.currentPosition) == 0 }
+            r.seletor?.refazer()
+        }
+    }
+
+    private fun montarPar(act: Activity, r: RecursosPlayer, url: String, ped: PedidoDoador, posMs: Long): MediaSource {
+        val d = DoadorAudio(ped.url, ped.offsetMs) { principal.post { player?.let { p -> avaliarDoador(p) } } }
+        doador = d; doadorPedido = ped
+        doadorTocando = false; doadorConferido = false; doadorCobertura = 0
+        doadorTravas = 0; doadorTravadoEm = 0L; devolverLista = false
+        r.escolha.pedido = ped
+        r.escolha.usarDoador = coberto(d, posMs) == 0
+        val video = FonteComDuracao(r.fabricaMidia.createMediaSource(itemMidia(url))) { t ->
+            if (!t.isEmpty) t.getWindow(0, Timeline.Window()).durationUs.let { if (it != C.TIME_UNSET) d.videoFimUs = it }
+        }
+        return MergingMediaSource(false, false, video, FonteDoador(act, ped.cab, d))
+    }
+
+    private fun usarDoador(ped: PedidoDoador) {
+        val act = activity ?: return
+        val r = recursosAtuais ?: return
+        doadorPreAbrindo?.cancelar(); doadorPreAbrindo = null
+        val d = doador
+        if (d != null && d.url == ped.url && !d.caiu) {   // the same file: another track, or back to it
+            doadorPedido = ped
+            d.offsetUs = ped.offsetMs * 1000L
+            r.escolha.pedido = ped
+            r.escolha.usarDoador = coberto(d, player?.currentPosition ?: 0L) == 0
+            doadorTocando = false; devolverLista = false
+            r.seletor?.refazer()
+            return
+        }
+        // Its header first, over what plays: a dead link or a clip in place of
+        // the file is known before the picture stops for anything.
+        val s = SondaDoador(act.applicationContext, ped.url, ped.cab)
+        doadorPreAbrindo = s
+        val minha = sessao
+        Thread({
+            s.executar()
+            principal.post {
+                if (doadorPreAbrindo !== s || !atual(minha)) return@post
+                doadorPreAbrindo = null
+                if (s.n <= 0) { avisarDoador(ped, DOA_FALHOU, 0, s.motivo); return@post }
+                val p = player ?: return@post
+                if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) return@post
+                val pos = p.currentPosition
+                relatarAudio(minha, "outra fonte: troca em $pos ms, sincronia ${ped.offsetMs} ms")
+                trocandoPar = true
+                p.setMediaSource(montarPar(act, r, urlAtual, ped, pos), pos)
+                p.prepare()
+            }
+        }, "nv-doador-abre").start()
+    }
+
+    // The pair stays joined: coming back to the other file costs nothing.
+    private fun usarProprio() {
+        doadorPreAbrindo?.cancelar(); doadorPreAbrindo = null
+        if (doadorPedido == null) return
+        doadorPedido = null
+        doadorTocando = false
+        soltarEscolha()
+        relatarAudio(sessao, "outra fonte: volta ao audio deste arquivo")
+    }
+
+    private fun soltarEscolha() {
+        val r = recursosAtuais ?: return
+        devolverLista = true
+        r.escolha.usarDoador = false
+        r.escolha.pedido = null
+        r.seletor?.refazer()
+    }
+
+    private fun esquecerDoador() {
+        doadorPreAbrindo?.cancelar(); doadorPreAbrindo = null
+        doadorPedido = null; doador = null
+        doadorTocando = false; trocandoPar = false; devolverLista = false
+        audiosDoador = ArrayList()
+    }
+
+    private fun avisarDoador(ped: PedidoDoador, evento: Int, a: Int, texto: String = "") {
+        relatarAudio(sessao, "outra fonte: evento=$evento a=$a $texto")
+        try { nativeDoador(ped.geracao, evento, a, texto) } catch (e: UnsatisfiedLinkError) { Log.w(TAG, "doador sem lib: $e") }
+    }
+
+    private fun doadorSaiu(motivo: String) {
+        val ped = doadorPedido ?: return
+        doadorPedido = null; doador?.cair(motivo); doadorTocando = false
+        soltarEscolha()
+        avisarDoador(ped, DOA_FALHOU, 0, motivo)
+    }
+
+    private fun coberto(d: DoadorAudio, posMs: Long): Int {
+        val dur = d.duracaoUs; val video = d.videoFimUs
+        return cobertura(posMs, d.offsetUs / 1000L, if (dur == C.TIME_UNSET || video == C.TIME_UNSET) 0L else dur / 1000L,
+            if (video == C.TIME_UNSET) 0L else video / 1000L)
+    }
+
+    /** A place the other file lacks plays with this file's audio; before a seek, so that it lands on the right one. */
+    private fun cobrirDoador(p: ExoPlayer, posMs: Long) {
+        val d = doador ?: return
+        val r = recursosAtuais ?: return
+        if (doadorPedido == null || d.caiu) return
+        val usar = coberto(d, posMs) == 0
+        if (usar == r.escolha.usarDoador) return
+        r.escolha.usarDoador = usar
+        r.seletor?.refazer()
+    }
+
+    private fun avaliarDoador(p: ExoPlayer) {
+        val d = doador ?: return
+        val ped = doadorPedido ?: return
+        d.motivo?.let { doadorSaiu(it); return }
+        if (trocandoPar || !d.preparado || p.currentTracks.groups.isEmpty()) return
+        if (audiosDoador.isEmpty()) { doadorSaiu("no decoder for its audio"); return }
+        val dur = d.duracaoUs / 1_000_000L; val video = d.videoFimUs / 1_000_000L
+        if (!doadorConferido && d.duracaoUs != C.TIME_UNSET && d.videoFimUs != C.TIME_UNSET) {
+            doadorConferido = true
+            // The same two checks as the converter (doador_tpk.c conferirDoador).
+            if (dur < DOADOR_CLIPE_S && video > 600) { doadorSaiu(DOADOR_NAO_PRONTO); return }
+            if (dur < video / 2) { doadorSaiu("External audio: the other version lasts $dur s, this one $video s"); return }
+        }
+        cobrirDoador(p, p.currentPosition)
+        if (p.playbackState != Player.STATE_READY) return
+        val onde = coberto(d, p.currentPosition)
+        if (!doadorTocando) {
+            val sel = escolherFaixaDoador(audiosDoador.map { (g, i) -> g.getTrackFormat(i).let { faixaDoador(ordinalDoador(it) ?: -1, it) } },
+                ped.faixa, ped.dica, ped.idiomas)
+            if (onde == 0 && !audiosDoador[sel].let { (g, i) -> g.isTrackSelected(i) }) return   // on its way
+            doadorTocando = true
+            avisarDoador(ped, DOA_TOCANDO, if (doadorConferido) (dur - video).toInt() else 0)
+            mandarAudios(audiosDoador, sel, -2)
+        }
+        if (onde != doadorCobertura) {
+            doadorCobertura = onde
+            avisarDoador(ped, DOA_CENA, if (onde < 0) 1 else if (onde > 0) 6 else 2)
+        }
+    }
+
+    // The video's loader waits for the slower of the two files. When that is
+    // the other one, three stops are worth a word and a long one ends it.
+    private fun vigiarDoador(p: ExoPlayer) {
+        val d = doador ?: return
+        val ped = doadorPedido ?: return
+        val r = recursosAtuais ?: return
+        val agora = SystemClock.elapsedRealtime()
+        val preso = doadorTocando && r.escolha.usarDoador && p.playbackState == Player.STATE_BUFFERING && p.playWhenReady &&
+            d.bufferFimUs / 1000L <= p.bufferedPosition + 100L
+        if (!preso) { doadorTravadoEm = 0L; return }
+        if (doadorTravadoEm == 0L) {
+            doadorTravadoEm = agora
+            if (!thumbnailSeekRecent() && ++doadorTravas == 3) avisarDoador(ped, DOA_LENTO, 2)
+        } else if (agora - doadorTravadoEm >= DOA_TRAVA_MS) doadorSaiu("timeout")
+    }
+
+    private fun escolherFaixaDoDoador(idx: Int) {
+        val ped = doadorPedido ?: return
+        val r = recursosAtuais ?: return
+        val (g, i) = audiosDoador.getOrNull(idx) ?: return
+        val novo = PedidoDoador(ped.geracao, ped.url, ped.cab, ped.idiomas, ordinalDoador(g.getTrackFormat(i)) ?: return, ped.offsetMs, null)
+        doadorPedido = novo
+        r.escolha.pedido = novo
+        r.seletor?.refazer()
+    }
+
+    // The tracks are the same, their groups are new objects (another source): what was picked, picked again.
+    private fun religarEscolhas() {
+        val p = player ?: return
+        val par = p.trackSelectionParameters.buildUpon()
+        audios.getOrNull(audioEscolhido)?.let { (g, i) -> par.setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)) }
+        legendas.getOrNull(legendaEscolhida)?.let { (g, i) ->
+            par.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+        }
+        p.trackSelectionParameters = par.build()
+    }
+
+    private fun devolverListaPropria() {
+        if (!devolverLista) return
+        val sel = audios.indexOfFirst { (g, i) -> player?.currentTracks?.groups?.any { it.mediaTrackGroup == g.mediaTrackGroup && it.isTrackSelected(i) } == true }
+        if (sel < 0 && audios.isNotEmpty()) return
+        devolverLista = false
+        mandarAudios(audios, sel, -3)
+    }
+
+    /** Only the audio list: -2 the other file's tracks, -3 this file's again. The subtitles stay as they are. */
+    private fun mandarAudios(v: List<Pair<Tracks.Group, Int>>, sel: Int, qual: Int) {
+        try {
+            for ((n, par) in v.withIndex()) {
+                val f = par.first.getTrackFormat(par.second)
+                // Another file's track goes by its place in that file (audioext_faixa).
+                nativeFaixa(0, ordinalDoador(f) ?: n, f.language ?: "", 0, if (qual == -2) f.label ?: "" else "", f.sampleMimeType ?: "",
+                    f.channelCount.coerceAtLeast(0), -1)
+            }
+            nativeFaixasFim(sel, qual)
+        } catch (e: UnsatisfiedLinkError) { Log.w(TAG, "faixas sem lib: $e") }
+    }
+
+    // Tracks of a version for the menus (audioext_sondar). C polls from its own thread.
+    private val sondas = java.util.concurrent.ConcurrentHashMap<Int, SondaDoador>()
+    private val sondaSeq = AtomicInteger()
+    @JvmStatic fun doadorSondar(url: String, cab: String): Int {
+        val ctx = contexto() ?: return 0
+        val s = SondaDoador(ctx, url, cab)
+        val id = sondaSeq.incrementAndGet()
+        sondas[id] = s
+        Thread({ s.executar() }, "nv-doador-sonda").start()
+        return id
+    }
+    /** null = still reading; else the count, then one record (0x1E) of 0x1F fields per track. */
+    @JvmStatic fun doadorSondaResultado(id: Int): String? {
+        val s = sondas[id] ?: return "-1"
+        if (s.n == -2) return null
+        sondas.remove(id)
+        fun limpo(t: String) = t.replace('\u001e', ' ').replace('\u001f', ' ')
+        return s.n.toString() + s.faixas.joinToString("") {
+            "\u001e${it.ordinal}\u001f${it.canais}\u001f${limpo(it.codec)}\u001f${limpo(it.idioma)}\u001f${limpo(it.titulo)}"
+        }
+    }
+    @JvmStatic fun doadorSondaCancelar(id: Int) { sondas.remove(id)?.cancelar() }
 
     // HDR do Format do video selecionado; Atmos do audio selecionado (E-AC-3
     // JOC). Dolby Vision so quando o decoder escolhido e DV. Manda so se mudou.

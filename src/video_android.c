@@ -46,6 +46,7 @@
 #include "idioma.h"
 #include "linguas.h"
 #include "audioescolha.h"
+#include "audioext.h"
 #include "streamfitpassiva.h"
 #include "legsync.h"
 #ifdef LEGSYNC_AUDIO_TRECHOS
@@ -95,6 +96,9 @@ static jmethodID mTitulo, mDescartar, mMorno, mQuadro;
 // #202 (opcional, como os de cima): velocidade(centesimos). Casca sem ele =
 // sem a linha da velocidade.
 static jmethodID mVelocidade;
+// Audio from another source (AudioDeOutraFonte.kt; optional as a set): a shell
+// without them never registers the track reader, and the menus stay hidden.
+static jmethodID mOutroAudio, mDoadorAjustar, mDoadorSondar, mDoadorSondaResultado, mDoadorSondaCancelar;
 
 #ifdef LEGSYNC_AUDIO_TRECHOS
 static jmethodID mAudioSyncArmar, mAudioSyncAssumir, mAudioSyncParar;
@@ -167,6 +171,17 @@ static int resolverMetodosEm(JNIEnv *env, jclass cls) {
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mAbrirPausada = NULL; }
   mPararMantendoPreparo = (*env)->GetStaticMethodID(env, cls, "pararMantendoPreparo", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mPararMantendoPreparo = NULL; }
+  mOutroAudio = (*env)->GetStaticMethodID(env, cls, "outroAudio",
+      "(IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;I)V");
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mOutroAudio = NULL; }
+  mDoadorAjustar = (*env)->GetStaticMethodID(env, cls, "doadorAjustar", "(I)V");
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDoadorAjustar = NULL; }
+  mDoadorSondar = (*env)->GetStaticMethodID(env, cls, "doadorSondar", "(Ljava/lang/String;Ljava/lang/String;)I");
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDoadorSondar = NULL; }
+  mDoadorSondaResultado = (*env)->GetStaticMethodID(env, cls, "doadorSondaResultado", "(I)Ljava/lang/String;");
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDoadorSondaResultado = NULL; }
+  mDoadorSondaCancelar = (*env)->GetStaticMethodID(env, cls, "doadorSondaCancelar", "(I)V");
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDoadorSondaCancelar = NULL; }
 #ifdef LEGSYNC_AUDIO_TRECHOS
   mAudioSyncArmar = (*env)->GetStaticMethodID(env, cls, "audioSyncArmar", "(I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mAudioSyncArmar = NULL; }
@@ -332,6 +347,13 @@ static void kInt(jmethodID m, int v) {
   JNIEnv *env = ambiente();
   if (!env) return;
   (*env)->CallStaticVoidMethod(env, gCls, m, (jint)v);
+  fimChamada(env);
+}
+
+static void kEscolher(int tipo, int idx) {
+  JNIEnv *env = ambiente();
+  if (!env) return;
+  (*env)->CallStaticVoidMethod(env, gCls, mEscolher, (jint)tipo, (jint)idx);
   fimChamada(env);
 }
 
@@ -797,6 +819,162 @@ static int erroDeRede(int cod) { return (cod >= 2000 && cod <= 2002) ||
 
 void video_escolher_audio(int i);
 
+// --- audio from another source (audioext.h) ------------------------------------
+// The state lives in audioext.c and belongs to the app's thread; the Kotlin
+// player (main thread) only leaves events here, video_bombear hands them over.
+enum { DOA_TOCANDO = 1, DOA_FALHOU = 2, DOA_CENA = 3, DOA_LENTO = 4 };
+typedef struct { int ger, evento, a; char texto[160]; } DoaEvento;
+#define DOA_FILA 16
+static DoaEvento doaFila[DOA_FILA];
+static int doaIni, doaN;
+static pthread_mutex_t travaDoa = PTHREAD_MUTEX_INITIALIZER;
+static int doaGer;                    // of the request in force; an event of an older one is dropped
+static int doaProximo;                // the last open went with one: the next must say it does not
+static int doaLigado;                 // the Kotlin player was asked for another file's audio
+static unsigned doaPedidoVisto, doaOffsetVisto;
+static int doaOffsetEnviado;
+static Uint32 doaOffsetEm;            // last CH+/CH- press not applied yet (0 none)
+#define DOA_OFFSET_ESPERA_MS 250u     // held key: one re-read of the audio, not one per press
+// The audio list the app reads is the other file's; the file's own choice waits here.
+static volatile int listaDoador, audioProprio;
+
+// The picture playing can take another file's audio: a title's own session, not
+// a trailer, a channel or an account limited to one connection.
+static int doadorPossivel(void) {
+  return mOutroAudio && playerSessao && urlAtual[0] && !player_eh_canal() && !xtream_url_limitada(urlAtual) &&
+         audioext_pedido(urlAtual);
+}
+static void doadorPedir(int vivo) {
+  JNIEnv *env = ambiente();
+  AudioExtFaixa h;
+  char langs[64];
+  const AudioLembrada *lem = audioesc_tem_lembrada() ? audioesc_lembrada() : NULL;
+  int quer = doadorPossivel();
+  jstring u, c, l, hi, hc, ht;
+  if (!env || !mOutroAudio || (!quer && !(vivo ? doaLigado : doaProximo))) return;
+  if (!vivo) doaProximo = quer;
+  memset(&h, 0, sizeof h);
+  if (!audioext_faixa_dica(&h)) memset(&h, 0, sizeof h);
+  // The one picked for this title, the one remembered by hand, the account's two.
+  snprintf(langs, sizeof langs, "%s,%s,%s,%s", audioext_idioma(), lem && lem->idioma[0] ? lem->idioma : "", ling_audio(), ling_audio2());
+  doaGer++;
+  doaLigado = quer;
+  doaOffsetVisto = audioext_offset_geracao(); doaOffsetEm = 0; doaOffsetEnviado = audioext_offset_ms();
+  audioext_tocando_definir(0); audioext_carregando_definir(quer);
+  u = paraJString(env, quer ? nv_media_url(audioext_url()) : ""); c = paraJString(env, quer ? audioext_cabecalhos() : "");
+  l = paraJString(env, langs); hi = paraJString(env, h.idioma); hc = paraJString(env, h.codec); ht = paraJString(env, h.titulo);
+  if (u && c && l && hi && hc && ht)
+    (*env)->CallStaticVoidMethod(env, gCls, mOutroAudio, (jint)doaGer, (jint)vivo, u, c, l, (jint)audioext_faixa(),
+                                 (jint)audioext_offset_ms(), hi, hc, ht, (jint)h.canais);
+  if (u) (*env)->DeleteLocalRef(env, u);
+  if (c) (*env)->DeleteLocalRef(env, c);
+  if (l) (*env)->DeleteLocalRef(env, l);
+  if (hi) (*env)->DeleteLocalRef(env, hi);
+  if (hc) (*env)->DeleteLocalRef(env, hc);
+  if (ht) (*env)->DeleteLocalRef(env, ht);
+  fimChamada(env);
+  printf("[ext-audio] android: %s%s, offset %+d ms, track %d, languages %s\n",
+         quer ? "audio from " : "this file's own audio", quer ? audioext_nome() : "", audioext_offset_ms(), audioext_faixa(), langs);
+  fflush(stdout);
+}
+JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeDoador(JNIEnv *env, jclass cls, jint ger, jint evento, jint a, jstring texto) {
+  (void)cls;
+  pthread_mutex_lock(&travaDoa);
+  if (doaN < DOA_FILA) {
+    DoaEvento *e = &doaFila[(doaIni + doaN++) % DOA_FILA];
+    e->ger = ger; e->evento = evento; e->a = a;
+    deJString(env, texto, e->texto, sizeof e->texto);
+  }
+  pthread_mutex_unlock(&travaDoa);
+}
+static int doaTomar(DoaEvento *e) {
+  int tem;
+  pthread_mutex_lock(&travaDoa);
+  if ((tem = doaN > 0)) { *e = doaFila[doaIni]; doaIni = (doaIni + 1) % DOA_FILA; doaN--; }
+  pthread_mutex_unlock(&travaDoa);
+  return tem;
+}
+static void doadorBombear(double pos) {
+  DoaEvento e;
+  unsigned g;
+  while (doaTomar(&e)) {
+    if (e.ger != doaGer || !doaLigado) continue;
+    if (e.evento == DOA_TOCANDO) {
+      audioext_carregando_definir(0); audioext_tocando_definir(1);
+      audioext_diferenca(e.a, 0);
+    } else if (e.evento == DOA_FALHOU) {
+      doaLigado = 0;
+      audioext_tocando_definir(0); audioext_carregando_definir(0);
+      // Clears the mark, or queues another copy of it (a new request below).
+      audioext_falhou(!strcmp(e.texto, "timeout") ? i18n("A fonte não respondeu a tempo.") : e.texto);
+    } else if (e.evento == DOA_CENA) audioext_seguir_evento(e.a, audioext_offset_ms());
+    else if (e.evento == DOA_LENTO) audioext_lento_marcar(e.a);
+  }
+  if (!playerSessao || !video_ativo()) return;
+  g = audioext_pedido_geracao();
+  if (g != doaPedidoVisto) { doaPedidoVisto = g; doadorPedir(1); }
+  if (!doaLigado) return;
+  if (audioext_tocando()) audioext_posicao(pos);
+  g = audioext_offset_geracao();
+  if (g != doaOffsetVisto) { doaOffsetVisto = g; doaOffsetEm = SDL_GetTicks() | 1; }
+  if (doaOffsetEm && SDL_GetTicks() - doaOffsetEm >= DOA_OFFSET_ESPERA_MS) {
+    doaOffsetEm = 0;
+    if (audioext_offset_ms() != doaOffsetEnviado && mDoadorAjustar) {
+      doaOffsetEnviado = audioext_offset_ms();
+      kInt(mDoadorAjustar, doaOffsetEnviado);
+    }
+  }
+}
+// audioext's reader thread: the header is read by Kotlin, polled here so that a
+// cancel (*cancel != 0) answers at once.
+static int doadorSonda(const char *url, const char *cab, AudioExtFaixa *out, int max, const int *cancel) {
+  JNIEnv *env = ambiente();
+  jstring u, c, js = NULL;
+  int id = 0, n = -1, i;
+  char *p, t[4096];
+  if (!env || !mDoadorSondar || !mDoadorSondaResultado) return -1;
+  u = paraJString(env, nv_media_url(url)); c = paraJString(env, cab ? cab : "");
+  if (u && c) id = (*env)->CallStaticIntMethod(env, gCls, mDoadorSondar, u, c);
+  if (u) (*env)->DeleteLocalRef(env, u);
+  if (c) (*env)->DeleteLocalRef(env, c);
+  fimChamada(env);
+  while (id && !js) {
+    if (cancel && __atomic_load_n(cancel, __ATOMIC_ACQUIRE)) {
+      if (mDoadorSondaCancelar) (*env)->CallStaticVoidMethod(env, gCls, mDoadorSondaCancelar, (jint)id);
+      fimChamada(env);
+      return -1;
+    }
+    js = (jstring)(*env)->CallStaticObjectMethod(env, gCls, mDoadorSondaResultado, (jint)id);
+    if ((*env)->ExceptionCheck(env)) { fimChamada(env); return -1; }
+    if (!js) SDL_Delay(40);
+  }
+  if (!js) return -1;
+  deJString(env, js, t, sizeof t);
+  (*env)->DeleteLocalRef(env, js);
+  n = atoi(t);
+  if (n < 0) return n == AUDIOEXT_SONDA_PLACEHOLDER ? n : -1;
+  for (i = 0, p = strchr(t, 0x1E); p && i < max; i++) {
+    char *campo[5] = { "", "", "", "", "" }, *fim = strchr(p + 1, 0x1E);
+    int k;
+    if (fim) *fim = 0;
+    for (k = 0, p++; p && k < 5; k++) { campo[k] = p; if ((p = strchr(p, 0x1F)) != NULL) *p++ = 0; }
+    memset(&out[i], 0, sizeof out[i]);
+    out[i].stream = atoi(campo[0]); out[i].canais = atoi(campo[1]);
+    snprintf(out[i].codec, sizeof out[i].codec, "%s", campo[2]);
+    snprintf(out[i].idioma, sizeof out[i].idioma, "%s", campo[3]);
+    snprintf(out[i].titulo, sizeof out[i].titulo, "%s", campo[4]);
+    p = fim;
+  }
+  return i;
+}
+static void doadorIniciarPonte(void) {
+  if (mOutroAudio && mDoadorSondar && mDoadorSondaResultado) audioext_definir_sonda_segura(doadorSonda);
+}
+static void doadorFechar(void) {
+  doaLigado = 0; doaGer++; doaOffsetEm = 0; listaDoador = 0;
+  audioext_tocando_definir(0); audioext_carregando_definir(0);
+}
+
 // A ORDEM DO AUDIO (audioescolha.h), como no video_tpk.c; sem regra que
 // decida, fica a do arquivo.
 static void escolherAudioPreferido(void) {
@@ -914,7 +1092,18 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFaixasFim(JN
   // do audio (HLS que publica as faixas depois de tocar): a legenda que o app
   // ja escolheu fica.
   int releitura = (nAudio || nLeg) && !nNovasL && nLeg;
-  (void)env; (void)cls; (void)selLeg;
+  (void)env; (void)cls;
+  // Only the audio list changed hands (-2 another file's tracks, -3 this
+  // file's again): nothing to choose, the subtitles stay.
+  if (selLeg == -2 || selLeg == -3) {
+    if (selLeg == -2 && !listaDoador) audioProprio = audioAtual;
+    memcpy(faixaAudio, novasA, sizeof novasA);
+    nAudio = nNovasA; nNovasA = nNovasL = 0;
+    listaDoador = selLeg == -2;
+    audioAtual = selAudio >= 0 ? selAudio : 0;
+    return;
+  }
+  listaDoador = 0;
   memcpy(faixaAudio, novasA, sizeof novasA);
   audioAtual = selAudio >= 0 ? selAudio : 0;
   if (!releitura) {
@@ -1295,7 +1484,9 @@ int  video_iniciar(void) {
   JNIEnv *env;
   if (!travaLeg) travaLeg = SDL_CreateMutex();
   env = (JNIEnv *)SDL_AndroidGetJNIEnv();
-  return env && garantirPonte(env);
+  if (!env || !garantirPonte(env)) return 0;
+  doadorIniciarPonte();
+  return 1;
 }
 int  video_iniciar_auto(void) { return video_iniciar(); }
 int  video_registro_negado(void) { return 0; }
@@ -1321,7 +1512,7 @@ static int abrirSessao(int inicioMs, int fracao) {
   memset(&redeFit, 0, sizeof redeFit); redeKbps = playerSessao ? fonteKbpsSessao : 0;
   pthread_mutex_unlock(&travaStats);
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; legAte = 0;
-  nNovasA = nNovasL = 0;
+  nNovasA = nNovasL = 0; listaDoador = 0;
   temEnv = 0;   // a SurfaceView nova ainda nao recebeu janela nenhuma
   if (!travaLeg) travaLeg = SDL_CreateMutex();
   unsigned geracao = novaRetomada(-1, 1, NULL);
@@ -1356,6 +1547,7 @@ static int abrirSessao(int inicioMs, int fracao) {
       snprintf(tituloEnviado, sizeof tituloEnviado, "%s", tituloSessao);
     }
   }
+  doadorPedir(0);
   {
     jstring u = paraJString(env, nv_media_url(urlAtual));
     jstring c = u && !(*env)->ExceptionCheck(env) ? paraJString(env, cabecalhos) : NULL;
@@ -1475,6 +1667,8 @@ int video_tocar_retomada(const char *u, double segundos, double pct) {
   cacheArmado = -1;
   snprintf(tituloSessao, sizeof tituloSessao, "%s", playerSessao ? tituloArmado : "");
   tituloArmado[0] = 0;
+  if (playerSessao && !limited && !player_eh_canal()) audioext_inicio_reproducao(urlAtual);
+  doaPedidoVisto = audioext_pedido_geracao();
   return abrirSessao(inicioMs, fracao);
 }
 int video_tocar_posicao(const char *u, double segundos) { return video_tocar_retomada(u, segundos, 0.0); }
@@ -1520,7 +1714,7 @@ int video_recarregar(void) {
   if (!video_ativo() || !prontoLoad || !urlAtual[0] || falhou || terminou ||
       erroPendente() || video_reconectando() || recarregarPausa >= 0 ||
       alvo < 0 || !ambiente()) return 0;
-  reconAudio = audioAtual; reconLeg = legAtual; reconFaixasPend = 1;
+  reconAudio = listaDoador ? audioProprio : audioAtual; reconLeg = legAtual; reconFaixasPend = 1;
   reconBuscarMs = -1;
   recarregarPosMs = alvo;
   if (!abrirSessao(alvo, 0)) {
@@ -1596,7 +1790,7 @@ void video_bombear(void) {
           nv_recon_erro(&recon, rede, SDL_GetTicks(),
                         eraRecarga ? recarregarPosMs / 1000.0 : pos)) {
         if (!antes && !eraRecarga) {
-          reconAudio = audioAtual; reconLeg = legAtual;
+          reconAudio = listaDoador ? audioProprio : audioAtual; reconLeg = legAtual;
           reconPausado = pausaPedida;
         }
         if (recon.tentativa != antes) {
@@ -1616,6 +1810,7 @@ void video_bombear(void) {
       }
     }
   }
+  doadorBombear(pos);
   if (falhou) recarregarPausa = -1;
   if (nv_recon_vencida(&recon, SDL_GetTicks())) {
     printf("[video] reconectando: alvo %.0fs, tentativa %d\n", recon.alvo, recon.tentativa);
@@ -1643,6 +1838,7 @@ void video_parar(void) {
   nv_recon_zerar(&recon);
   reconFaixasPend = 0; reconBuscarMs = -1; reconPausado = 0;
   recarregarPausa = -1;
+  doadorFechar();
   if (estavaAtivo) {
     // Troca de episodio: o consumidor ja destacou o proximo buffer. Soltar
     // o decoder atual nao pode cancelar esse preparo nem o token da abertura.
@@ -1925,6 +2121,19 @@ void video_escolher_audio(int i) {
   if (i < 0 || i >= nAudio) return;
   audioAtual = i;
   acaoMs = SDL_GetTicks();   // the switch rebuffers: not a network stall
+  // The rows are the other file's tracks: this title's choice and the series'.
+  if (listaDoador) {
+    AudioExtFaixa f;
+    memset(&f, 0, sizeof f);
+    f.stream = faixaAudio[i].numero; f.canais = faixaAudio[i].canais;
+    snprintf(f.codec, sizeof f.codec, "%.23s", faixaAudio[i].codec);
+    snprintf(f.idioma, sizeof f.idioma, "%s", faixaAudio[i].idioma);
+    snprintf(f.titulo, sizeof f.titulo, "%.63s", faixaAudio[i].nome);
+    audioext_definir_faixa(f.stream);
+    audioext_lembrar_faixa_serie(&f);
+    kEscolher(4, i);   // by its place in the list, like the file's own
+    return;
+  }
   {
     JNIEnv *env = ambiente();
     if (!env) return;

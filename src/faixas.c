@@ -1023,13 +1023,18 @@ static unsigned extEpGerVisto;
 static int extFontesN(void) { return exEpN > 0 ? audioextep_n() : stream_n(); }
 static const Stream *extFonte(int i) { return exEpN > 0 ? audioextep_item(i) : stream_item(i); }
 static int extMenu(void) {
-#if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
-  return ajustes_audio_externo() && !player_id_canal()[0];
+#if !defined(NV_TPK) && !defined(__EMSCRIPTEN__)
+  return !queimando() && ajustes_audio_externo() && !player_id_canal()[0];
 #else
   return 0;
 #endif
 #endif
 }
+#ifdef NV_ANDROID
+// The setting is off out of the box: with other sources in hand the Audio
+// sheet still shows its switch, off, and OK there turns the setting on.
+static int extOferta(void) { return !queimando() && !ajustes_audio_externo() && !player_id_canal()[0] && stream_n() > 1; }
+#endif
 // The version's cut against the picture playing: -1 the same length
 // (measured this session), 1 another cut (measured, or a cut name the
 // picture does not share), 0 unknown. *seg: the measured difference.
@@ -1150,8 +1155,13 @@ static void extMontar(int forcar) {
   o.semDts = 0;
 #endif
 #else
-  // DTS conversion off: another version's DTS only on a TV that decodes it.
+  // DTS conversion off: another version's DTS only on a TV that decodes it
+  // (the Android player always does: passthrough or its own decoder).
+#ifdef NV_ANDROID
+  o.semDts = 0;
+#else
   o.semDts = ajustes_dts_desligado() && !video_tv_dts();
+#endif
 #endif
   o.ocultarCopias = ajustes_audio_externo_ocultar_copias();
   o.ordemAddon = ajustes_audio_externo_ordem_addon();
@@ -1185,7 +1195,11 @@ static int auGrupoDe(const char *l) {
   return -1;
 #else
 static int nExtras(void) {
+#ifdef NV_ANDROID
+  if (!extMenu()) return extOferta();
+#else
   if (!extMenu()) return 0;
+#endif
   return (audioext_tocando() ? 2 : 0) + audioOutraVersao() + (extEntradaVisivel() ? 1 : 0);
 #endif
 }
@@ -2577,6 +2591,12 @@ static void ativarExterna(int row) {
 #if defined(NV_TPK) || defined(NV_WEBOS)
     exAbrir(-1);  // all external versions, independent of the language pages
 #else
+#ifdef NV_ANDROID
+    if (!ajustes_audio_externo()) {
+      int op = ajustes_rapido_op("externalAudioLocal");
+      if (op < 0 || !ajustes_op_definir(op, 0)) return;
+    }
+#endif
     exAbrir();
 #endif
   }
@@ -3543,6 +3563,8 @@ static void extDetalhes(int indice, const char *idioma, char *sub, size_t tam, i
 #ifdef NV_TPK
   // DTS, TrueHD and the others reach the TV as AC-3 5.1 or AAC stereo.
   if (audioext_converte(en->codec)) {
+#elif defined(NV_ANDROID)
+  if (0) {   // the Android player opens every codec as it is
 #else
   // DTS, TrueHD and the others reach the TV as AC-3 5.1 or AAC stereo; DTS
   // as it is when conversion is off and the TV decodes DTS.

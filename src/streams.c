@@ -1035,9 +1035,21 @@ int stream_lista_tem_addon(const char *chave) {
   for (int indice = 0; indice < n; indice++) if (!strcmp(lista[indice].addonChave, chave)) return 1;
   return 0;
 }
+#if !defined(NV_TPK) && !defined(__EMSCRIPTEN__)
+// DTS of another version with the DTS conversion off. The Android player needs
+// no conversion: passthrough or its own decoder.
+static int audioextSemDts(const AudioExtEntrada *e) {
+#ifdef NV_ANDROID
+  (void)e;
+  return 0;
+#else
+  return e->codec == AEXT_DTS && ajustes_dts_desligado();
+#endif
+}
+#endif
 static void audioextSerie(void) {
   AudioExtIdent id;
-#if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
+#if !defined(NV_TPK) && !defined(__EMSCRIPTEN__)
   if (!ajustes_audio_externo() || !alvoLista[0] || strcmp(alvoLista, alvoPedido)) return;
   if (!audioext_serie_procura(alvoPedido, &id)) return;
   int achou = -1, nivel = 0;
@@ -1046,7 +1058,7 @@ static void audioextSerie(void) {
     int lingua = 0, k;
     if (filtroAddonAudioext && !filtroAddonAudioext(lista[i].addonChave)) continue;
     stream_audioext_entrada(&lista[i], &e);
-    if (!e.temUrl || e.hls || e.naoVideo || (e.codec == AEXT_DTS && ajustes_dts_desligado())) continue;
+    if (!e.temUrl || e.hls || e.naoVideo || audioextSemDts(&e)) continue;
     for (int j = 0; j < e.nIdiomas; j++) if (ling_casa(e.idiomas[j], id.idioma)) lingua = 1;
     if (!id.idioma[0]) lingua = e.nIdiomas == 0;
     if (!lingua) continue;
@@ -7801,12 +7813,12 @@ static float fmAnim;
 static char fmUrl[NV_MEDIA_URL_MAX];   // the source by its link: the list can grow while the menu is open
 
 static int fonteAceitaAudio(int i) {
-#if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
+#if !defined(NV_TPK) && !defined(__EMSCRIPTEN__)
   AudioExtEntrada e;
   if (!ajustes_audio_externo() || canalFolha || i < 0 || i >= n) return 0;
   stream_audioext_entrada(&lista[i], &e);
   if (e.cache < 0 && ajustes_audio_externo_ocultar_fora_cache()) return 0;   // Settings: versions out of cache hidden
-  return e.temUrl && !e.hls && !e.naoVideo && !(e.codec == AEXT_DTS && ajustes_dts_desligado());
+  return e.temUrl && !e.hls && !e.naoVideo && !audioextSemDts(&e);
 #else
   (void)i;
   return 0;
@@ -8021,7 +8033,7 @@ static int fonteMenuEvento(const SDL_Event *e) {
   if (k == SDLK_UP && fmFoco > 0) fmFoco--;
   else if (k == SDLK_DOWN && fmFoco < fmLinhas() - 1) fmFoco++;
   else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) fonteMenuEscolher();
-#if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
+#if !defined(NV_TPK) && !defined(__EMSCRIPTEN__)
   else if (!fmModoFaixas && ((int)e->key.keysym.scancode == NV_SCANCODE_BLUE || k == SDLK_F4)) {
     for (int row = 0; row < fmN; row++) if (fmAcoes[row] == FM_AUDIOEXT) { fmFoco = row; fonteMenuEscolher(); break; }
   }
@@ -8092,8 +8104,8 @@ void stream_folha_evento(const SDL_Event *e) {
   }
   if(k==SDLK_r) {recarregar=1;return;}
   // Test build: BLUE (or F4) = "Use as audio" of the hold-OK menu on the
-  // source in focus (fonteMarcarAudio). Only the webOS converter plays it.
-#if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
+  // source in focus (fonteMarcarAudio). The webOS converter and the Android player play it.
+#if !defined(NV_TPK) && !defined(__EMSCRIPTEN__)
   if(grupo==1 && !canalFolha && !e->key.repeat && ajustes_audio_externo() &&
      ((int)e->key.keysym.scancode==NV_SCANCODE_BLUE || k==SDLK_F4)) {
     int i=filtrado(foco);
