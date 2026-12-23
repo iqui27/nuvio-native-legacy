@@ -128,7 +128,7 @@ static int gv_n, gv_off, gv_match, gv_top, gv_total_n, gv_favs, gv_recent_n, gv_
 static SDL_Keycode gv_consumir_keyup;
 static int gv_overlay(void);
 static char gv_ed_canal_id[80];
-static int gd_erro_faixa_visto, gd_doca_opcoes_ret_ativo;
+static int gd_doca_opcoes_ret_ativo;
 typedef struct{
   int ativo;
   char pagina[48], canal_id[80], grupo[64], fonte[LTV_CHAVE], categoria[64];
@@ -322,7 +322,7 @@ static void context(void){
   gs_reset();catalog_group[0]=0;
   if(atomic_load(&busy))worker_cancel=1;
   if(screen[0]){if(!strcmp(screen,"edremoto-tv"))edremoto_encerrar();celular_fechar();}phone_stage=0;screen[0]=0;
-  gv_numero[0]=0;gv_numero_desde=0;gd_erro_faixa_visto=0;gd_doca_opcoes_ret_ativo=0;
+  gv_numero[0]=0;gv_numero_desde=0;gd_doca_opcoes_ret_ativo=0;
   gv_ok_pressionado=gv_ok_solta_consumir=0;gv_consumir_keyup=0;
   memset(&gd_ilha_est,0,sizeof gd_ilha_est);gd_folha_troca_reset();
   profile=p;snprintf(account,sizeof account,"%s",owner);
@@ -2817,9 +2817,10 @@ static GVCh *gv_canal_focado(void){
 }
 static GVCh *gv_canal_focado_ou_primeiro(void){GVCh *c=gv_canal_focado();return c?c:gv_n?&gv_ch[0]:NULL;}
 /* --- faixa de erro das fontes (fontes-erro) -------------------------------- */
-/* The first source that failed or fell back to its cached list. */
+/* The first enabled source whose last fetch failed. A source the owner turned
+ * off and a list still fresh on disk are not failures. */
 static int gv_fonte_falha(GuiaFonteSaude *f){
-  for(int i=0;guia_fonte_saude(i,f);i++)if(f->saude==LTV_SAUDE_FORA||f->deCache)return 1;
+  for(int i=0;guia_fonte_saude(i,f);i++)if(guia_fonte_ligada(i)&&(f->saude==LTV_SAUDE_FORA||f->semResposta))return 1;
   return 0;
 }
 
@@ -3513,11 +3514,6 @@ static void gv_screen(void){
     if(gv_ov_origem.ativo){gv_restaurar_foco_id(&gv_ov_origem);gv_ov_origem.ativo=0;}
     else{gv_zone=5;focus=1105;}
   }
-  /* G-11: foco na chegada da faixa de erro de fonte (Tentar novamente 1710). */
-  {int fx_tipo=gd_faixa();
-   if(fx_tipo==2&&!ov&&!gv_side_open&&!gv_sports()&&!gv_cartoes()){
-     if(!gd_erro_faixa_visto){gd_erro_faixa_visto=1;gv_zone=7;focus=1710;}
-   }else if(fx_tipo!=2)gd_erro_faixa_visto=0;}
   int topo=gv_lista();   /* Tabs and content share the same focus registry. */
   gd_video();
   /* VM5 volta: o backdrop do VOD fica sobre o video e cruza quando a previa
@@ -3642,7 +3638,7 @@ static void gv_deixa(void){
 /* Abertura vinda de fora (guia_abrir): a pagina entra e o foco volta a grade
  * no agora. Folhas abertas assim ficam sobre a pagina corrente. */
 static void gv_abrir(const char *name){
-  gv_npilha=0;gv_saida[0]=0;gd_erro_faixa_visto=0;gd_doca_opcoes_ret_ativo=0;
+  gv_npilha=0;gv_saida[0]=0;gd_doca_opcoes_ret_ativo=0;
   gv_numero[0]=0;gv_numero_desde=0;gv_ov_origem.ativo=0;
   gd_doca_opcoes.alfa=gd_doca_opcoes.tempo=1;
   gd_doca_opcoes.ocultar=0;

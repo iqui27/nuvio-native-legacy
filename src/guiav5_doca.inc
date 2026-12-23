@@ -988,6 +988,21 @@ static void gd_filtro_vazio(GfxRect d,int saindo){
   if(gd_vazio_fav)gd_tx(GD_BODY,i18n("Segure OK num canal · opções do canal"),NV_C_GLASS_FG_88,x,y+46,w);
   gd_pilula(GD_ID_VER_TODOS,"aj_tv",i18n("Todos os canais"),x,y+91,56,0);
 }
+/* Subtitulo da faixa de erro. A hora sozinha so vale para hoje: «as 17:04»
+ * lido as 15:58 e de ontem, entao o dia entra na frente dela. */
+static void gd_grade_salva(char *dst,size_t n,time_t quando,time_t agora){
+  static const char *const DIA[7]={"dom","seg","ter","qua","qui","sex","sáb"};
+  char hh[16],dia[24];struct tm q,a;
+  if(quando<=0||!localtime_r(&quando,&q)||!localtime_r(&agora,&a)){snprintf(dst,n,"%s",i18n("Exibindo a grade salva"));return;}
+  hora_tela_t(hh,sizeof hh,quando);
+  struct tm dq=q,da=a;dq.tm_hour=da.tm_hour=12;dq.tm_min=dq.tm_sec=da.tm_min=da.tm_sec=0;dq.tm_isdst=da.tm_isdst=-1;
+  long dias=lround(difftime(mktime(&da),mktime(&dq))/86400.0);
+  if(dias<=0){snprintf(dst,n,i18n("Exibindo a grade salva às %s"),hh);return;}
+  if(dias==1)snprintf(dia,sizeof dia,"%s",i18n("ontem"));
+  else if(dias<7)snprintf(dia,sizeof dia,"%s",i18n(DIA[q.tm_wday]));
+  else snprintf(dia,sizeof dia,"%02d/%02d",q.tm_mday,q.tm_mon+1);
+  snprintf(dst,n,"%s · %s %s",i18n("Exibindo a grade salva"),dia,hh);
+}
 /* Faixa dentro da dock (Smart Pin ou erro de fonte), 72 px, raio 20. */
 static void gd_faixa_desenhar(GfxRect d){
   int tipo=gd_faixa_tipo,viva=gd_faixa()==tipo;float og=gfx_opacidade_grupo,a=gd_faixa_alfa();
@@ -1002,8 +1017,7 @@ static void gd_faixa_desenhar(GfxRect d){
     icone="aj_wifi-off";
     if(viva)snprintf(t,sizeof t,i18n("%s não respondeu"),f.nome);
     if(!viva){}
-    else if(f.atualizada){char hh[16];hora_tela_t(hh,sizeof hh,(time_t)f.atualizada);snprintf(s,sizeof s,i18n("Exibindo a grade salva às %s"),hh);}
-    else snprintf(s,sizeof s,"%s",i18n("Exibindo a grade salva"));
+    else gd_grade_salva(s,sizeof s,(time_t)f.atualizada,time(NULL));
     b1=i18n("Tentar novamente");i1="aj_rotate-ccw";id1=1710;b2=i18n("Diagnóstico");i2="aj_activity";id2=1711;
   }else{
     GVCh *c=gd_sugerido();

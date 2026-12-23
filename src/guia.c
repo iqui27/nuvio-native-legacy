@@ -324,6 +324,7 @@ typedef struct {
   int  total;                   // o que a fonte ofereceu
   int  cortada;                 // passou do teto: so parte entrou
   int  deCache;                 // a rede falhou e a lista e a do disco
+  int  semResposta;             // a rede falhou nesta carga (lista guardada ou nenhuma)
   int  respondeu;               // successful fetch, including filtered-empty results
   long long atualizada;         // epoch da lista
   long long snapshotStamp, snapshotIdentity;
@@ -2202,6 +2203,22 @@ static void cacheGravar(void) {
   fflush(stdout);
 }
 
+// Conta desligada nas contas IPTV: a fonte aparece em Gerenciar fontes, mas a
+// lista guardada dela nao e lida (empacotar jogava fora canal por canal). O
+// arquivo fica: religar le o cache antes da rede (guia_fonte_alternar).
+static int contaDesligadaRegistrar(const char *ch, const IptvConta *contas, int n) {
+  for (int i = 0; i < n; i++) {
+    char chave[LTV_CHAVE];
+    contaChave(&contas[i], chave, sizeof chave);
+    if (strcmp(chave, ch)) continue;
+    if (contas[i].ativa) return 0;
+    int f = sFonteChave(ch, contas[i].tipo == IPTV_XTREAM ? LTV_XTREAM : contas[i].tipo == IPTV_STALKER ? LTV_STALKER : LTV_M3U,
+                        contas[i].nome, "");
+    if (f >= 0 && !sLtvF[f].nCanais) sLtvF[f].atualizada = 0;   // nada foi buscado agora
+    return 1;
+  }
+  return 0;
+}
 // Check installed sources directly: disabling an add-on must preserve its saved data.
 static int chaveConfigurada(const char *ch) {
   const LtvPref *pref=ltv_pref(ch,0);if(pref&&pref->removida)return 0;
@@ -2350,6 +2367,7 @@ static void fonteVaziaRecupera(int tipo, const char *ref, const char *nome, cons
   for (i = 0; i < sNLtvF && strcmp(sLtvF[i].chave, ch); i++) {}
   if (i == sNLtvF) i = sFonte(tipo, ref, nome, base);
   if (i < 0) return;
+  sLtvF[i].semResposta = 1;
   if (r > 0) {
     sLtvF[i].saude = LTV_SAUDE_DEGRADADA;
     printf("[ltv] fonte %s (%s) nao respondeu: fica a lista do cache, %d canais\n",
@@ -2437,7 +2455,7 @@ static void *fioGuia(void *u) {
     const IptvConta *c = &cargaContas[i];
     char chave[LTV_CHAVE]; int n = 0, tipo;
     contaChave(c, chave, sizeof chave);
-    if (!c->ativa){sFonteChave(chave,c->tipo==IPTV_XTREAM?LTV_XTREAM:c->tipo==IPTV_STALKER?LTV_STALKER:LTV_M3U,c->nome,"");cacheFonteLer(chave);continue;}
+    if (contaDesligadaRegistrar(chave,cargaContas,nCargaContas)) continue;
     tipo = c->tipo == IPTV_XTREAM ? LTV_XTREAM : c->tipo == IPTV_STALKER ? LTV_STALKER : LTV_M3U;
     if(!ltv_fonte_ligada(chave)){sFonteChave(chave,tipo,c->nome,"");continue;}
     if (cacheFonteFresca(chave)) { ok = 1; continue; }
@@ -2454,7 +2472,7 @@ static void *fioGuia(void *u) {
       int fl = sFonteChave(chave, tipo, c->nome, "");
       if (fl>=0 && !sLtvF[fl].respondeu) {
         int r=cacheFonteLer(chave);
-        sLtvF[fl].saude=r>0?LTV_SAUDE_DEGRADADA:LTV_SAUDE_FORA;
+        sLtvF[fl].saude=r>0?LTV_SAUDE_DEGRADADA:LTV_SAUDE_FORA;sLtvF[fl].semResposta=1;
       }
     }
   }
@@ -2845,6 +2863,8 @@ static int cacheLer(void) {
   cacheNomeIndice(nome, sizeof nome);
   t = dados_ler(nome);
   if (!t) return 0;
+  IptvConta contas[IPTV_MAX_CONTAS];
+  int nContas = iptv_contas(contas, IPTV_MAX_CONTAS);
   fltGarantir(); sFltLive = fltLive;categoriasCopiar();
   stagingZerar();
   sTeto = tetoCarga;
@@ -2856,8 +2876,8 @@ static int cacheLer(void) {
     // FALHOU a rede continua configurada e entra normal.
     if (k && k < sizeof ch) {
       memcpy(ch, p, k); ch[k] = 0;
-      if (chaveConfigurada(ch)) cacheFonteLer(ch);
-      else guia_fonte_esquecer(ch);
+      if (!chaveConfigurada(ch)) guia_fonte_esquecer(ch);
+      else if (!contaDesligadaRegistrar(ch, contas, nContas)) cacheFonteLer(ch);
     }
     p += k; while (*p == '\r' || *p == '\n') p++;
   }
@@ -8521,6 +8541,7 @@ int guia_fonte_saude(int i, GuiaFonteSaude *o) {
   o->nome = pref&&pref->nome[0]?pref->nome:F->nome[0] ? F->nome : ltv_tipo_nome(F->tipo);
   o->saude = F->saude; o->canais = F->nCanais; o->comGuia = F->epgCom;
   o->deCache = F->deCache; o->atualizada = F->atualizada; o->chave = F->chave;
+  o->semResposta = F->semResposta;
   return 1;
 }
 const char *guia_canal_fonte(int i){

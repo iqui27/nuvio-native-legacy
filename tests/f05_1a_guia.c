@@ -511,19 +511,44 @@ int main(void) {
   CHECK(!spy_tem_alvo(GD_ID_LINHA + 0), "G-10 esqueleto de carregamento nao registra ponteiro_alvo");
   spy_epg_estado_override = -99;
 
-  /* 9. G-11: faixa de erro usa Tentar novamente e foco na chegada vai para 1710. */
+  /* 9. G-11: faixa de erro usa Tentar novamente; o foco de chegada fica na grade. */
   {
-    LtvPref *p = ltv_pref(sLtvF[0].chave, 1);
-    (void)p;
+    LtvPref *p = ltv_pref(ltvF[0].chave, 1);
     ltvF[0].saude = LTV_SAUDE_FORA;
-    gd_erro_faixa_visto = 0; gv_zone = 0; focus = -1;
+    gv_zone = 0; focus = -1;
     step_draw(16);
     CHECK(gd_faixa() == 2 && spy_saw_tentar_novamente && !spy_saw_tentar_de_novo &&
-          gv_zone == 7 && focus == 1710,
-          "G-11 erro de fonte usa Tentar novamente e leva foco de chegada a 1710");
+          gv_zone == 0 && focus == -1,
+          "G-11 erro de fonte usa Tentar novamente e deixa o foco de chegada na grade");
+    gv_lin = 0; gv_event(SDLK_UP, 0);
+    CHECK(gv_zone == 7 && focus == 1710, "G-11 a faixa de erro segue ao alcance: CIMA da primeira linha");
+    gv_zone = 0; focus = -1;
+    /* Fonte desligada pelo dono: nem aviso, nem lista guardada. */
+    p->desligada = 1;
+    step_draw(16);
+    CHECK(gd_faixa() == 0, "fonte desligada nao avisa falha");
+    p->desligada = 0;
+    /* Lista guardada ainda fresca nao e falha; so a rede sem resposta e. */
+    ltvF[0].saude = LTV_SAUDE_DEGRADADA; ltvF[0].deCache = 1; ltvF[0].semResposta = 0;
+    step_draw(16);
+    CHECK(gd_faixa() == 0, "lista guardada fresca nao vira aviso de falha");
+    ltvF[0].semResposta = 1;
+    step_draw(16);
+    CHECK(gd_faixa() == 2, "fonte ligada que nao respondeu avisa");
+    ltvF[0].deCache = ltvF[0].semResposta = 0;
+    { char t1[120]; struct tm q = {.tm_year = 126, .tm_mon = 11, .tm_mday = 22, .tm_hour = 17, .tm_min = 4, .tm_isdst = -1};
+      time_t salva = mktime(&q);
+      gd_grade_salva(t1, sizeof t1, salva, salva + 3600);
+      CHECK(!strcmp(t1, "Exibindo a grade salva às 17:04"), "grade salva hoje leva so a hora");
+      gd_grade_salva(t1, sizeof t1, salva, salva + 23 * 3600 - 6 * 60);
+      CHECK(!strcmp(t1, "Exibindo a grade salva · ontem 17:04"), "grade salva ontem leva o dia");
+      gd_grade_salva(t1, sizeof t1, salva, salva + 3 * 86400);
+      CHECK(!strcmp(t1, "Exibindo a grade salva · ter 17:04"), "grade salva na semana leva o dia da semana");
+      gd_grade_salva(t1, sizeof t1, salva, salva + 20 * 86400);
+      CHECK(!strcmp(t1, "Exibindo a grade salva · 22/12 17:04"), "grade salva antiga leva a data"); }
     ltvF[0].saude = LTV_SAUDE_OK;
     step_draw(16);
-    CHECK(gd_erro_faixa_visto == 0, "G-11 limpa flag de chegada quando fonte se recupera");
+    CHECK(gd_faixa() != 2, "G-11 a faixa sai quando a fonte se recupera");
   }
 
   /* 10. T10-lat (G-12) e G-13 (guarda de categoria nomeada vazia + restauracao por identidade). */
