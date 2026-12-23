@@ -788,7 +788,7 @@ static void semear_multiview(int ntelas) {
   memset(mv_fonte, 0, sizeof mv_fonte);
   memset(mv_born, 0, sizeof mv_born);
   memset(mv_box, 0, sizeof mv_box);
-  memset(mv_glide, 0, sizeof mv_glide);
+  memset(mv_ok, 0, sizeof mv_ok);
   mv_box_mode = 0;
   for (int i = 0; i < ntelas && i < 4; i++) {
     mv_items[i].kind = G5_LIVE;

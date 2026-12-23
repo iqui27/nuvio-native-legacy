@@ -461,7 +461,7 @@ int main(void) {
           fabsf(test_last_comp_preview.y - 324.0f) < 0.01f,
           "E-02 MUST NOT move E-05 preview (1152,324,720,405)");
     CHECK(test_scrim_hits_preview == 0, "E-02 scrim MUST NOT darken E-05 preview");
-    CHECK(f05_ilha_conteudo_alfa(44.0) == 0.0, "T6 content alpha is 0 before 120 ms");
+    CHECK(f05_ilha_conteudo_alfa(40.0) == 0.0 && f05_ilha_conteudo_alfa(44.0) > 0.0, "T6 content starts with the box still moving");
   }
   test_watch_preview_guard_on = 0;
 
@@ -478,8 +478,8 @@ int main(void) {
 
   /* Interrupt T6 mid-open (160 ms total -> 50% -> proportional 90 ms close, 0 hitboxes on exit frame 1!) */
   frame_dt(116); /* now at 160 ms (50% of 320 ms) */
-  CHECK(fabs(f05_ilha_conteudo_alfa(200.0) - 0.5) < 1e-6 && f05_ilha_conteudo_alfa(280.0) == 1.0,
-        "T6 content fade matches 120..280 ms window");
+  CHECK(fabs(f05_ilha_conteudo_alfa(120.0) - 0.5) < 1e-6 && f05_ilha_conteudo_alfa(200.0) == 1.0,
+        "T6 content fade matches 40..200 ms window");
   send_key(SDLK_ESCAPE);
   CHECK(!gs_picker_open && gs_picker_ilha.ativa && fabs(gs_picker_ilha.dur_ms - 90.0) < 0.5,
         "T6 Back mid-open freezes and closes in proportional 180ms * frac (90 ms)");

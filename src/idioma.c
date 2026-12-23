@@ -345,6 +345,16 @@ static void conferirOrdem(void) {
 #define I18N_CACHE 1024
 static struct { unsigned long long h; unsigned n; int idx; } cache[I18N_CACHE];
 
+#include "audioext_pt.inc"
+static const char *audioextPt(const char *s) {
+  int lo = 0, hi = (int)(sizeof AUDIOEXT_PT / sizeof *AUDIOEXT_PT) - 1;
+  while (lo <= hi) {
+    int m = (lo + hi) / 2, c = strcmp(s, AUDIOEXT_PT[m][0]);
+    if (!c) return AUDIOEXT_PT[m][1];
+    if (c < 0) hi = m - 1; else lo = m + 1;
+  }
+  return s;
+}
 const char *i18n(const char *s) {
   int lo = 0, hi = TAB_N - 1;
   unsigned long long h = 1469598103934665603ull;
@@ -401,7 +411,7 @@ const char *i18n(const char *s) {
       if (!strcmp(s, DESKTOP[d][0])) { s = DESKTOP[d][1]; break; } }
 #endif
   lg = ajustes_idioma();
-  if (lg == IDIOMA_PT) return s;
+  if (lg == IDIOMA_PT) return audioextPt(s);
   if (ordemOk < 0) conferirOrdem();
   if (!ordemOk) return s;
   for (p = (const unsigned char *)s; *p; p++, n++) { h ^= *p; h *= 1099511628211ull; }

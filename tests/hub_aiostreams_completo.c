@@ -148,6 +148,7 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, 
   return (TxtLinha){0};
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float alpha) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)alpha; }
 float plrui_dicas(const char *const *teclas, const char *const *rotulos, int n, float x, float yc, int alinhaDir, float a) {
   (void)x; (void)yc; (void)alinhaDir; (void)a;
   for (int i = 0; i < n; i++) {

@@ -287,24 +287,27 @@ static float hub3BotaoAcao(float x, float y, float h, const char *nome, const ch
   float effA = disabled ? (0.36f * alpha) : alpha;
   int ringOk = !hubPerguntaOpen && !lateral;
 
-  if (!disabled && primAccent && focused) {
+  /* Um dono so: as acoes de cada pagina do hub tem o par (alvo, indice) proprio. */
+  static char dono;
+  const float f = foco_vivo(&dono, (int)((uintptr_t)fnFoco * 31u) ^ (a * 64 + b), !disabled && focused);
+  if (f > 0.0f && primAccent) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
-    gfx_cor(r, hubRaio(h, NV_R_PILL), ar, ag, ab, effA);
-    if (ringOk) hubAnel(r, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * effA);
-  } else if (!disabled && focused) {
-    hubCor(r, NV_R_PILL, hubFocusTok(), effA);
-    if (ringOk) hubAnel(r, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * effA);
+    gfx_cor(r, hubRaio(h, NV_R_PILL), ar, ag, ab, effA * f);
+    if (ringOk) hubAnel(r, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * effA * f);
+  } else if (f > 0.0f) {
+    hubCor(r, NV_R_PILL, hubFocusTok(), effA * f);
+    if (ringOk) hubAnel(r, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * effA * f);
   }
 
   float ix = x + 20.0f;
   if (ic && ic[0]) {
     gfx_icone((GfxRect){ ix, y + (h - 20.0f) * 0.5f, 20.0f, 20.0f }, ic,
-              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), effA * (focused ? 1.0f : 0.84f));
+              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), effA * (0.84f + 0.16f * f));
     ix += 30.0f;
   }
   hubTxtBruta(est, nome, ix, y + (h - 26.0f) * 0.5f, tw + 8.0f,
-              NV_C_TEXT_PRIMARY, effA * (focused ? 1.0f : 0.88f), 0);
+              NV_C_TEXT_PRIMARY, effA * (0.88f + 0.12f * f), 0);
   if (!disabled && fnFoco && fnClick) {
     ponteiro_alvo(r.x, r.y, r.w, r.h, fnFoco, fnClick, a, b);
   }
@@ -735,7 +738,6 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
 
     int checked = (p->rascunhoMask & (1u << (unsigned)i)) != 0u;
     int isOriginal = (p->originalMask & (1u << (unsigned)i)) != 0u;
-    int isFocused = (hub3Pick.focoPainel == 0 && p->foco == i);
     float f = hub3FocusEase(hub3Pick.focoAnim[i], red);
     int dimmed = (atMax && !checked);
     float rowAlpha = dimmed ? 0.48f : 1.0f;
@@ -774,10 +776,14 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
                               120.0f, NV_C_GLASS_MUT, 1.0f, 1) + 16.0f;
     }
 
-    TxtEstilo lblEst = hubPapel(NV_TXT_BODY_L_SIZE,
-                                (isFocused || checked) ? NV_TXT_BODY_L_STRONG_WEIGHT : NV_TXT_BODY_L_WEIGHT);
-    hubTxtBruta(lblEst, p->rotulos[i], cx + 38.0f, yy + (rowH - 26.0f) * 0.5f,
-                rightLim - (cx + 38.0f), NV_C_TEXT_PRIMARY, rowAlpha, 0);
+    /* Os dois pesos cedem um ao outro no lugar, com o mesmo f da superficie. */
+    const float forte = checked ? 1.0f : f;
+    if (forte < 1.0f)
+      hubTxtBruta(hubPapel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT), p->rotulos[i], cx + 38.0f,
+                  yy + (rowH - 26.0f) * 0.5f, rightLim - (cx + 38.0f), NV_C_TEXT_PRIMARY, rowAlpha * (1.0f - forte), 0);
+    if (forte > 0.004f)
+      hubTxtBruta(hubPapel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_STRONG_WEIGHT), p->rotulos[i], cx + 38.0f,
+                  yy + (rowH - 26.0f) * 0.5f, rightLim - (cx + 38.0f), NV_C_TEXT_PRIMARY, rowAlpha * forte, 0);
 
     if (yy >= listTop - 4.0f && yy + rowH <= listTop + viewH + 4.0f) {
       ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub3PickerPtrFoco, hub3PickerPtrClick, i, 0);
