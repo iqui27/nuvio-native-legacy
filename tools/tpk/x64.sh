@@ -13,10 +13,13 @@ SDK_X64=nuvio-tpk-sdk-x64:sdl-audio
 ctr_image_exists "$SDK_X64" ||
   ctr_build --platform linux/amd64 -f tools/tpk/Dockerfile.x64 -t "$SDK_X64" tools/tpk/
 
+source tools/tpk/libass-nv/preparar.sh
+
 if [ ! -f "$CACHE/prefix/lib/libSDL2.a" ] || [ ! -f "$CACHE/prefix/lib/libSDL2_ttf.a" ] ||
    [ ! -f "$CACHE/prefix/lib/.sdl-pulse-dinamico" ] ||
    [ ! -f "$CACHE/prefix/lib/libwebp.a" ] || [ ! -f "$CACHE/prefix/lib/.sdlimage-webp" ] ||
-   [ ! -f "$CACHE/prefix/lib/libass.a" ] || [ ! -f "$CACHE/prefix/lib/.ttf-freetype-externo" ]; then
+   [ ! -f "$CACHE/prefix/lib/libass.a" ] || [ ! -f "$CACHE/prefix/lib/.ttf-freetype-externo" ] ||
+   [ "$(cat "$CACHE/prefix/lib/.libass-nv" 2>/dev/null)" != "$NV_ASS_STAMP" ]; then
   echo "[deps] x86_64 static dependencies (first build takes a while)"
   mkdir -p "$CACHE/src"
   for u in https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz \
@@ -25,8 +28,7 @@ if [ ! -f "$CACHE/prefix/lib/libSDL2.a" ] || [ ! -f "$CACHE/prefix/lib/libSDL2_t
            https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.4.0.tar.gz \
            https://download-mirror.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz \
            https://github.com/fribidi/fribidi/releases/download/v1.0.16/fribidi-1.0.16.tar.xz \
-           https://github.com/harfbuzz/harfbuzz/releases/download/10.4.0/harfbuzz-10.4.0.tar.xz \
-           https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz; do
+           https://github.com/harfbuzz/harfbuzz/releases/download/10.4.0/harfbuzz-10.4.0.tar.xz; do
     d="$(basename "$u")"; d="${d%.tar.*}"
     [ -d "$CACHE/src/$d" ] || { curl -fsSL "$u" | tar x -C "$CACHE/src"; }
   done

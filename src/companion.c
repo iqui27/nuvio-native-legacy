@@ -238,6 +238,10 @@ static void sanitizar_estado_copia(const CompEstadoTela *in, CompEstadoTela *out
     out->acento[0] = '\0';
     out->acentoTinta[0] = '\0';
     out->acentoMarca[0] = '\0';
+    out->salvo = 0;
+    memset(out->legendas, 0, sizeof out->legendas);
+    memset(out->audios, 0, sizeof out->audios);
+    memset(out->recentes, 0, sizeof out->recentes);
   } else {
     if (!out->tela[0]) copiar_str(out->tela, sizeof out->tela, "home");
     if (out->grupoMembros < 0) out->grupoMembros = 0;
@@ -283,7 +287,11 @@ static int estados_discretos_iguais(const CompEstadoTela *a, const CompEstadoTel
          strcmp(a->resenhaLinkLb, b->resenhaLinkLb) == 0 &&
          strcmp(a->acento, b->acento) == 0 &&
          strcmp(a->acentoTinta, b->acentoTinta) == 0 &&
-         strcmp(a->acentoMarca, b->acentoMarca) == 0;
+         strcmp(a->acentoMarca, b->acentoMarca) == 0 &&
+         a->salvo == b->salvo &&
+         memcmp(a->legendas, b->legendas, sizeof a->legendas) == 0 &&
+         memcmp(a->audios, b->audios, sizeof a->audios) == 0 &&
+         memcmp(a->recentes, b->recentes, sizeof a->recentes) == 0;
 }
 
 void comp_motor_iniciar(CompMotor *m, uint32_t semente) {
@@ -360,6 +368,12 @@ int comp_motor_publicar_estado(CompMotor *m, const CompEstadoTela *st) {
     return 1;
   }
 
+  /* Tique normal nao gera mensagem; pulo na TV gera, para a barra do celular. */
+  if (abs(san.pos - m->estado.pos) > COMP_SALTO_POS_S) {
+    m->estado.pos = san.pos;
+    m->estadoSujo = 1;
+    return 1;
+  }
   m->estado.pos = san.pos;
   return 0;
 }
@@ -381,6 +395,13 @@ void comp_motor_marcar_ws_aberto(CompMotor *m, int aberto) {
       m->disps[i].emFoco = 0;
     }
   }
+}
+
+static void jsw_lista(Jsw *w, const char *chave, const char itens[][COMP_TRACK_MAX], int cap) {
+  jsw_chave(w, chave);
+  jsw_arr_ini(w);
+  for (int i = 0; i < cap && itens[i][0]; i++) jsw_str(w, itens[i]);
+  jsw_arr_fim(w);
 }
 
 int comp_motor_gerar_estado_json(CompMotor *m, char *dst, size_t n) {
@@ -429,6 +450,10 @@ int comp_motor_gerar_estado_json(CompMotor *m, char *dst, size_t n) {
     jsw_cs(&w, "acentoTinta", pub.acentoTinta);
     jsw_cs(&w, "acentoMarca", pub.acentoMarca);
   }
+  jsw_ci(&w, "salvo", pub.salvo ? 1 : 0);
+  jsw_lista(&w, "legendas", pub.legendas, COMP_LISTA_FAIXAS);
+  jsw_lista(&w, "audios", pub.audios, COMP_LISTA_FAIXAS);
+  jsw_lista(&w, "recentes", pub.recentes, COMP_LISTA_RECENTES);
   jsw_obj_fim(&w);
   txt = jsw_texto_final(&w);
   if (!txt || strlen(txt) >= n) {
@@ -803,10 +828,26 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
     return 1;
   }
 
+  if (strcmp(tipo, "chamado_aberto") == 0) {
+    char nome[COMP_NOME_MAX] = {0}, aviso[COMP_AVISO_MAX];
+    if (m->restrito) return 0;
+    if (js_int(ini, fim, "id", 0.0) == m->chamadoId) m->chamadoId = 0;
+    js_texto_raiz_em(ini, fim, "nome", nome, sizeof nome);
+    snprintf(aviso, sizeof aviso, i18n("Aberto no celular de %s"), nome[0] ? nome : i18n("Celular"));
+    push_aviso_motor(m, aviso);
+    return 1;
+  }
+
   if (strcmp(tipo, "push_resultado") == 0) {
     int disparar = js_num(ini, fim, "dispararPush", 0.0) ? 1 : 0;
     int suprimido = js_num(ini, fim, "suprimido", 0.0) ? 1 : 0;
     int envWs = clamp_int_num(js_num(ini, fim, "enviadosWs", 0.0), 0, 1000, 0);
+    char motCh[32] = {0};
+    js_texto_raiz_em(ini, fim, "motivo", motCh, sizeof motCh);
+    /* Servidor antigo nao manda id: sem espera. Resenha e afins nao tem pressa. */
+    m->chamadoId = !strcmp(motCh, COMP_MOTIVO_RESENHA) || !strcmp(motCh, "chamar_diario") ||
+                   !strcmp(motCh, "convite_trava") ? 0 : js_int(ini, fim, "id", 0.0);
+    m->chamadoEm = 0u;
     if (disparar) {
       char cId[COMP_ID_MAX] = {0}, mot[32] = {0};
       js_texto_raiz_em(ini, fim, "celId", cId, sizeof cId);
@@ -1005,6 +1046,13 @@ void comp_motor_resetar_backoff(CompMotor *m) {
 
 void comp_motor_tick_pareamento(CompMotor *m, uint32_t agora) {
   if (!m) return;
+  if (m->chamadoId) {
+    if (!m->chamadoEm) m->chamadoEm = agora ? agora : 1u;
+    else if ((uint32_t)(agora - m->chamadoEm) >= COMP_CHAMADO_SEM_RESPOSTA_MS) {
+      m->chamadoId = 0;
+      push_aviso_motor(m, i18n("Sem resposta"));
+    }
+  }
   if (m->par.estado == COMP_PAR_PRONTO && m->parExpiraMs != 0u) {
     int32_t diff = (int32_t)(m->parExpiraMs - agora);
     if (diff <= 0) {
@@ -1581,6 +1629,8 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
           push_aviso_motor(&G.motor, i18n("Chamado enviado para o celular."));
         else if (semVapid)
           push_aviso_motor(&G.motor, i18n("O celular precisa estar aberto para receber avisos."));
+        else if (js_num(c, fim, "silenciados", 0.0) > 0)   /* avisos ligados, mas em silencio */
+          push_aviso_motor(&G.motor, i18n("Não foi possível chamar o celular agora."));
         else
           push_aviso_motor(&G.motor, i18n("Este celular ainda não ativou notificações."));
       } else {
@@ -1734,7 +1784,7 @@ void companion_atualizar(uint32_t agora) {
         G.wsOutN--;
       }
       if (G.motor.estadoSujo) {
-        char json[4096];
+        char json[8192];
         if (comp_motor_gerar_estado_json(&G.motor, json, sizeof json))
           dws_enviar(G.ws, json);
       }

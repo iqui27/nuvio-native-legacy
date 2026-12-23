@@ -13,6 +13,7 @@ import { deflateRawSync } from "node:zlib";
 import { assinar, conferir, assinarCompanion, conferirCompanion } from "./src/bilhete.js";
 import { TvLogica } from "./src/tvlogica.js";
 import { manifestCompanion, paginaCompanion, respostaCompanion, swCompanion } from "./src/companion.js";
+import { respostaPassagem } from "./src/passagem.js";
 
 const SEGREDO = "segredo-companion-teste-32-chars!";
 const SEGREDO_ANTIGO = "segredo-antigo-companion-teste-ok";
@@ -373,7 +374,7 @@ test("companion.js: PWA e sw.js validos em sintaxe, CSP, manifest e sem jargao t
   assert.equal(mf.name, "Nuvio Companion");
   assert.equal(mf.display, "standalone");
   assert.equal(mf.start_url, "/c");
-  assert.ok(Array.isArray(mf.icons) && mf.icons.every((i) => i.src.startsWith("data:image/svg+xml,")));
+  assert.ok(Array.isArray(mf.icons) && mf.icons.every((i) => /^\/c\/icone-.*\.png$/.test(i.src)));
 
   // Safari iOS: push sempre chama event.waitUntil(self.registration.showNotification(...))
   assert.match(sw, /addEventListener\("push"/);
@@ -430,7 +431,7 @@ test("companion.js: PWA e sw.js validos em sintaxe, CSP, manifest e sem jargao t
   assert.doesNotMatch(rEvil.headers.get("content-security-policy"), /evil\.attacker/);
 });
 
-test("Tv DO e index.js: hibernacao, auto-response de ping, limite 4096 e roteamento", async () => {
+test("Tv DO e index.js: hibernacao, auto-response de ping, limite 8192 e roteamento", async () => {
   const cfHook = `export async function load(url, ctx, next) {
     if (url === "cloudflare:workers") {
       return {
@@ -595,8 +596,8 @@ test("Tv DO e index.js: hibernacao, auto-response de ping, limite 4096 e roteame
     assert.equal(tvWs.enviados.at(-1).suprimido, 1);
     assert.equal(celWs.enviados.at(-1).t, "chamado");
 
-    // Mensagem > 4096 bytes fecha socket com 1009
-    await tvHibernado.webSocketMessage(celWs, "x".repeat(4097));
+    // Mensagem > 8192 bytes fecha socket com 1009
+    await tvHibernado.webSocketMessage(celWs, "x".repeat(8193));
     assert.equal(celWs.fechado.codigo, 1009);
   } finally {
     globalThis.Response = origResponse;
@@ -763,6 +764,68 @@ test("Companion: a pagina usa a cor de destaque do perfil e guarda para a proxim
   assert.equal(vars["--acento"], "#6468d9");
   vm.runInContext("limparCredencial()", ctx);
   assert.deepEqual(vars, {});
+});
+
+test("TvLogica: o chamado espera o celular abrir e a TV sabe quem abriu", () => {
+  let t = 1000000;
+  const l = new TvLogica({ agora: () => t });
+  const tv = l.conectar({ tipo: "tv", tvId: TV_ID, conta: "nuvio:acc1", geracao: 1, nomeTv: "Sala", perfil: 1 }).cx;
+  l.mensagem(tv, { t: "estado", tela: "home", perfil: 1 });
+  const cel = (id, extra = {}) => l.conectar({ tipo: "cel", tvId: TV_ID, celId: id, conta: "nuvio:acc1", escopo: "perfil", perfilDono: 1, nome: id, pendente: 0, ...extra }).cx;
+  const r = l.mensagem(tv, { t: "chamar_celular", motivo: "convite_sala" });
+  const id = enviosPara(r, "tv", "push_resultado")[0].id;
+  assert.ok(id > 0);
+  // Outro perfil abre e nao ve; o dono abre e recebe uma vez so
+  const outro = cel("outro", { perfilDono: 2 });
+  assert.equal(enviosPara(l.mensagem(outro, { t: "visivel", v: 1 }), "cel:outro", "chamado").length, 0);
+  const dono = cel("dono");
+  assert.equal(enviosPara(l.mensagem(dono, { t: "visivel", v: 1 }), "cel:dono", "chamado")[0].id, id);
+  l.mensagem(dono, { t: "visivel", v: 0 });
+  assert.equal(enviosPara(l.mensagem(dono, { t: "visivel", v: 1 }), "cel:dono", "chamado").length, 0);
+  assert.equal(enviosPara(l.mensagem(outro, { t: "chamado_aberto", id }), "tv", "chamado_aberto").length, 0);
+  assert.equal(enviosPara(l.mensagem(dono, { t: "chamado_aberto", id }), "tv", "chamado_aberto")[0].nome, "dono");
+  // Terminou no primeiro; vencido e cancelado tambem nao voltam
+  const b = cel("b");
+  assert.equal(enviosPara(l.mensagem(b, { t: "visivel", v: 1 }), "cel:b", "chamado").length, 0);
+  l.mensagem(b, { t: "visivel", v: 0 });
+  l.mensagem(dono, { t: "visivel", v: 0 });
+  l.mensagem(tv, { t: "chamar_celular", motivo: "chamar_busca" });
+  t += 121000;
+  assert.equal(enviosPara(l.mensagem(b, { t: "visivel", v: 1 }), "cel:b", "chamado").length, 0);
+  l.mensagem(b, { t: "visivel", v: 0 });
+  l.mensagem(tv, { t: "chamar_celular", motivo: "chamar_busca" });
+  l.mensagem(tv, { t: "chamar_celular", motivo: "cancelado" });
+  assert.equal(enviosPara(l.mensagem(b, { t: "visivel", v: 1 }), "cel:b", "chamado").length, 0);
+});
+
+test("TvLogica: quem abre no meio do filme recebe a posicao de agora", () => {
+  let t = 1000000;
+  const l = new TvLogica({ agora: () => t });
+  const tv = l.conectar({ tipo: "tv", tvId: TV_ID, conta: "nuvio:acc1", geracao: 1, nomeTv: "Sala", perfil: 1 }).cx;
+  l.mensagem(tv, { t: "estado", tela: "player", perfil: 1, tocando: 1, pos: 100, dur: 1000 });
+  t += 60000;
+  const c = l.conectar({ tipo: "cel", tvId: TV_ID, celId: "x", conta: "nuvio:acc1", escopo: "casa", nome: "x", pendente: 0 });
+  assert.equal(enviosPara(c, "cel:x", "estado")[0].estado.pos, 160);
+  assert.equal(enviosPara(l.mensagem(tv, { t: "estado", tela: "player", perfil: 1, tocando: 1, pos: 161, dur: 1000 }), "cel:x", "estado").length, 0);
+  assert.equal(enviosPara(l.mensagem(tv, { t: "estado", tela: "player", perfil: 1, tocando: 1, pos: 100, dur: 1000 }), "cel:x", "estado")[0].estado.pos, 100);
+});
+
+test("Passagem: leva o pareamento ao app instalado uma vez, cifrado", async () => {
+  const env = { SALA_SEGREDO: "s".repeat(40) };
+  const pede = (rota, corpo, h = {}, agora = 1000) => respostaPassagem(new Request("https://juntos.test" + rota, {
+    method: "POST", body: JSON.stringify(corpo), headers: { origin: "https://juntos.test", ...h } }), new URL("https://juntos.test" + rota), env, agora);
+  const cred = { tvId: "a".repeat(32), celId: "b".repeat(32), celSegredo: "segredo-do-celular", nomeTv: "Sala", nomeCel: "iPhone" };
+  const ck = (await pede("/c/passagem", { cred })).headers.get("set-cookie");
+  assert.match(ck, /HttpOnly; SameSite=Strict/);
+  assert.equal(ck.includes("segredo-do-celular"), false);
+  const par = ck.split(";")[0];
+  const abriu = await pede("/c/passagem/abrir", {}, { cookie: par });
+  assert.deepEqual((await abriu.json()).cred, cred);
+  assert.match(abriu.headers.get("set-cookie"), /Max-Age=0/);
+  assert.equal((await (await pede("/c/passagem/abrir", {}, { cookie: par }, 1000 + 8 * 86400)).json()).cred, null);
+  assert.equal((await (await pede("/c/passagem/abrir", {}, { cookie: par.slice(0, -4) + "AAAA" })).json()).cred, null);
+  assert.equal((await pede("/c/passagem/abrir", {}, { cookie: par, origin: "https://evil.test" })).status, 403);
+  assert.equal((await pede("/c/passagem", { cred: { ...cred, tvId: "x" } })).status, 400);
 });
 
 test("Companion: depois de parear, o codigo usado sai do endereco", () => {

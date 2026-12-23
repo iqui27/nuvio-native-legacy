@@ -249,6 +249,56 @@ static void testar_foco_unico_pareamento_revogar(void) {
   }
 }
 
+static void testar_chamado_e_listas(void) {
+  CompMotor m;
+  CompEstadoTela st;
+  static char buf[8192];
+  char aviso[COMP_AVISO_MAX];
+
+  comp_motor_iniciar(&m, 7u);
+  while (comp_motor_pegar_aviso(&m, aviso, sizeof aviso)) {}
+  /* Sem resposta: avisa uma vez, 20 s depois do envio. */
+  assert(comp_motor_receber_ws(&m, "{\"t\":\"push_resultado\",\"id\":3,\"suprimido\":0,\"dispararPush\":1,\"celId\":\"\",\"motivo\":\"chamar_busca\"}", 10) == 1);
+  comp_motor_tick_pareamento(&m, 1000u);
+  comp_motor_tick_pareamento(&m, 20999u);
+  assert(!comp_motor_pegar_aviso(&m, aviso, sizeof aviso));
+  comp_motor_tick_pareamento(&m, 21000u);
+  assert(comp_motor_pegar_aviso(&m, aviso, sizeof aviso) && strstr(aviso, "Sem resposta"));
+  comp_motor_tick_pareamento(&m, 50000u);
+  assert(!comp_motor_pegar_aviso(&m, aviso, sizeof aviso));
+  /* Aberto: diz em qual celular e encerra a espera. */
+  assert(comp_motor_receber_ws(&m, "{\"t\":\"push_resultado\",\"id\":4,\"suprimido\":0,\"dispararPush\":1,\"celId\":\"\",\"motivo\":\"chamar_busca\"}", 60) == 1);
+  assert(comp_motor_receber_ws(&m, "{\"t\":\"chamado_aberto\",\"id\":4,\"motivo\":\"chamar_busca\",\"celId\":\"c1\",\"nome\":\"Pixel\"}", 61) == 1);
+  assert(comp_motor_pegar_aviso(&m, aviso, sizeof aviso) && strstr(aviso, "Pixel"));
+  comp_motor_tick_pareamento(&m, 60000u);
+  comp_motor_tick_pareamento(&m, 90000u);
+  assert(!comp_motor_pegar_aviso(&m, aviso, sizeof aviso));
+  /* Servidor antigo (sem id) e resenha nao esperam. */
+  assert(comp_motor_receber_ws(&m, "{\"t\":\"push_resultado\",\"dispararPush\":1,\"motivo\":\"chamar_busca\"}", 100) == 1);
+  assert(m.chamadoId == 0);
+  assert(comp_motor_receber_ws(&m, "{\"t\":\"push_resultado\",\"id\":5,\"dispararPush\":1,\"motivo\":\"chamar_resenha\"}", 101) == 1);
+  assert(m.chamadoId == 0);
+
+  /* Listas, salvo e pulo de posicao; perfil infantil nao publica nada disso. */
+  memset(&st, 0, sizeof st);
+  st.perfil = 1;
+  strcpy(st.tela, "player");
+  st.tocando = 1; st.pos = 100; st.dur = 5000; st.salvo = 1;
+  strcpy(st.legendas[0], "Português"); strcpy(st.audios[0], "English"); strcpy(st.recentes[0], "duna");
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "\"legendas\":[\"Português\"]") && strstr(buf, "\"audios\":[\"English\"]"));
+  assert(strstr(buf, "\"recentes\":[\"duna\"]") && strstr(buf, "\"salvo\":1"));
+  st.pos = 101;
+  assert(comp_motor_publicar_estado(&m, &st) == 0);
+  st.pos = 400;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  st.infantil = 1;
+  comp_motor_publicar_estado(&m, &st);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "\"legendas\":[]") && strstr(buf, "\"recentes\":[]") && !strstr(buf, "duna"));
+}
+
 static void testar_backoff_limites(void) {
   CompMotor a, b;
   int i, diferenca = 0;
@@ -602,6 +652,7 @@ int main(void) {
   testar_limites_perfil_presenca();
   testar_dedup_e_privacidade();
   testar_foco_unico_pareamento_revogar();
+  testar_chamado_e_listas();
   testar_backoff_limites();
   testar_acento_do_perfil();
   testar_onda5_espelho_e_privacidade();
