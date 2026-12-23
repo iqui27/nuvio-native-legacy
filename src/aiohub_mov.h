@@ -939,7 +939,8 @@ static inline void hubWizardAnimAtualizar(HubWizardAnim *w, float dt, int reduzi
 
 static inline float hubWizardEntraAlfa(const HubWizardAnim *w, int reduzido) {
   if (!w || !w->ativo) return 1.0f;
-  return reduzido ? hubMovClamp(w->prog, 0.0f, 1.0f) : hubMovExpoOut(w->prog);
+  float t = hubMovClamp(w->prog, 0.0f, 1.0f);
+  return reduzido ? t : t * t * (3.0f - 2.0f * t);   // so o deslize e expo: a fusao em expo trocava metade no 1o quadro
 }
 
 static inline float hubWizardSaiAlfa(const HubWizardAnim *w, int reduzido) {

@@ -504,7 +504,8 @@ static void test_mv09_skeleton_e_mv10_wizard(void) {
   hubWizardAnimTrocar(&wz, 1, +1);
   hubWizardAnimAtualizar(&wz, 0.044f, 0); /* 20% of 220 ms */
   assert(hubWizardEntraDx(&wz, 0) > 0.0f && hubWizardSaiDx(&wz, 0) < 0.0f);
-  assert(hubWizardEntraAlfa(&wz, 0) > 0.7f);
+  /* a fusao acompanha o deslize sem trocar metade da tela no primeiro quadro */
+  assert(hubWizardEntraAlfa(&wz, 0) > 0.05f && hubWizardEntraAlfa(&wz, 0) < 0.25f);
   for (int i = 0; i < 5; i++) hubWizardAnimAtualizar(&wz, 0.044f, 0);
   assert(!wz.ativo && hubWizardEntraDx(&wz, 0) == 0.0f);
 

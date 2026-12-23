@@ -100,7 +100,8 @@ static float sucessoTempo;
 static float saida = 1.0f;
 static float codigoOp, codigoChegada, codigoVel;
 static char codigoAnterior[16], codigoMostrado[16];
-static int telaMotion, telaAnterior, largoMostrado;
+static int telaMotion, telaAnterior, largoMostrado, largoAntes;
+static GfxRect painelAntes;
 static float antesOp, tituloRecuo, tituloVel, gradeVis;
 static int medirPainel, somenteConteudo, vidroMotion, conteudoAntigo;
 static float entradaColuna[3];
@@ -914,6 +915,7 @@ static float trocaEntrada(int red) { return red ? troca : anim_clamp((troca - 0.
 // A grade do teclado toma o lugar do formulario: os dois se fundem (gradeVis),
 // senao o cartao some um quadro antes de a grade aparecer.
 static int sobGrade(void) { return !teclado_credencial_ime() && teclado_fluxo00_ativo(); }
+static GfxRect cartaoCentrado(float w, float h);
 static int temTitulo(int v) { return v == LV_EMAIL_MOTION || (v >= 0 && v < LV_D65); }
 // O titulo desce para dar lugar ao kicker; em cima da troca ele desliza.
 static float recuoTitulo(int v) {
@@ -1011,12 +1013,17 @@ void login_atualizar(float dt, Uint32 agora) {
     vistaAnt = (int)v;
   }
   int visual = modo == LG_EMAIL && lgNuvem() && !lgLogada() ? LV_EMAIL_MOTION : (int)v;
-  if (visual != telaMotion) {
+  // O codigo que chega depois do QR abre a segunda coluna: e outra pose da mesma vista.
+  int largoAgora = visual == LV_AGUARDANDO ? qrTemNovo() : largoMostrado;
+  if (visual != telaMotion || (visual == LV_AGUARDANDO && largoAgora != largoMostrado)) {
     // Trocar no meio de outra troca: despede-se quem estava mais visivel, do
     // ponto em que estava. A que mal tinha aparecido nao acende para sair.
     float saiAntes = telaAnterior >= 0 ? antesOp * trocaSaida(red) : 0.0f, mostrada = trocaEntrada(red);
     if (telaAnterior >= 0 && saiAntes >= mostrada) antesOp = saiAntes;
-    else { telaAnterior = telaMotion; antesOp = mostrada; }
+    else {
+      telaAnterior = telaMotion; antesOp = mostrada; largoAntes = largoMostrado;
+      painelAntes = cartaoCentrado(painelW, painelH);
+    }
     if (telaAnterior < 0) tituloRecuo = recuoTitulo(visual);
     telaMotion = visual;
     troca = telaAnterior < 0 ? 1.0f : 0.0f;
@@ -1024,6 +1031,7 @@ void login_atualizar(float dt, Uint32 agora) {
   }
   gradeVis = anim_clamp(gradeVis + (visual == LV_EMAIL_MOTION && sobGrade() ? 1 : -1) * dt * 1000.0f /
                         (red ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_SETTINGS_SCENE_MS), 0.0f, 1.0f);
+  largoMostrado = largoAgora;
   tituloRecuo = anim_mola2_reduzida(&tituloVel, tituloRecuo, recuoTitulo(visual), dt, NV_MOTION_GLIDE_W, red);
   troca = red ? fminf(1, troca + dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS) :
           anim_mola2(&trocaVel, troca, 1, dt, NV_MOTION_GLIDE_W);
@@ -1514,8 +1522,7 @@ static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
 }
 
 static void desenharAguardando(void) {
-  int largo = conteudoAntigo ? largoMostrado : qrTemNovo();
-  largoMostrado = largo;
+  int largo = conteudoAntigo ? largoAntes : qrTemNovo();
   float w = largo ? lgCartaoLargoW((float)NV_TELA_W) : LG_CARTAO_W, in = w - 2.0f * LG_PAD;
   const char *sub = "Aponte a câmera do celular para o código:";
   float hCab = cabecalho(0, 0, in, NULL, sub, 0), hCol = colunaQrAltura(), hDir = 0.0f, hCorpo, x, y;
@@ -2031,6 +2038,9 @@ void login_desenhar(Uint32 agora) {
     if (visual == LV_EMAIL_MOTION && teclado_credencial_ime()) painel.y = painelAlvo.y;
     painel.y += dy;
   }
+  // Reduzido: o cartao nao muda de tamanho andando, entao um se dissolve no outro.
+  int fundePainel = red && temPainel && telaAnterior >= 0 && troca < 1.0f && painelAntes.h > 0.0f &&
+                    (fabsf(painelAntes.w - painelW) > 0.5f || fabsf(painelAntes.h - painelH) > 0.5f);
   int usouSnap = 0;
   if (a1 && grupo >= 0.999f && !gfx_transformado() &&
       gfx_snap_ok() && !gfx_snap_ativo() && !gfx_mini_ativo() &&
@@ -2041,7 +2051,7 @@ void login_desenhar(Uint32 agora) {
     boot_fundo_info(&bi);
     int fundoEstatico = bi.ativo ? bi.estatico : (fundoVeus.tex && fundoVeus.w > 0 && fundoVeus.h > 0);
     int painelAssentado = !temPainel ||
-        (p >= 0.999f && op >= 0.999f && fabsf(dy) < 0.05f &&
+        (!fundePainel && p >= 0.999f && op >= 0.999f && fabsf(dy) < 0.05f &&
          fabsf(painelW - painelAlvo.w) < 0.05f && fabsf(painelH - painelAlvo.h) < 0.05f &&
          fabsf(painelVW) < 0.5f && fabsf(painelVH) < 0.5f);
     if (fundoEstatico && painelAssentado)
@@ -2051,7 +2061,11 @@ void login_desenhar(Uint32 agora) {
   if (temPainel) {
     if (!usouSnap) {
       /* Halo e vinheta pertencem ao fundo e permanecem durante o fade do painel. */
-      gfx_opacidade_grupo = op;
+      if (fundePainel) {
+        gfx_opacidade_grupo = op * antesOp * trocaSaida(red);
+        cartao(painelAntes);
+      }
+      gfx_opacidade_grupo = op * (fundePainel ? trocaEntrada(red) : 1.0f);
       vidroMotion = cartao(painel);
       gfx_opacidade_grupo = grupo;
     }
@@ -2062,7 +2076,8 @@ void login_desenhar(Uint32 agora) {
     if (telaAnterior >= 0 && ant > 0.001f) {
       gfx_opacidade_grupo = op * ant;
       conteudoAntigo = 1;
-      gfx_recorte(painel.x, painel.y, painel.w, painel.h);
+      GfxRect rec = fundePainel ? painelAntes : painel;
+      gfx_recorte(rec.x, rec.y, rec.w, rec.h);
       loginConteudo(telaAnterior);
       gfx_sem_recorte();
       conteudoAntigo = 0;
