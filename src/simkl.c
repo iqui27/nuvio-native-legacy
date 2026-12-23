@@ -2533,6 +2533,24 @@ static const char *pausaVencida(const CatItem *d, const BibOnde *b, int numero, 
   return NULL;
 }
 
+// What is paused, read past the row's size: one that no longer belongs must
+// not hold the place of one behind it.
+typedef struct {
+  long long ids[SMK_PROX_MAX], simkl[SMK_PROX_MAX];
+  BibOnde onde[SMK_PROX_MAX];
+  CatItem d[];
+} Pausas;
+
+static Pausas *lerPausas(const char *play, const char *lib, int *n) {
+  int total = 0;
+  for (const char *p = js_raiz_array(play); p && *p == '{' && total < SMK_PROX_MAX; p = js_prox(js_fim(p))) total++;
+  Pausas *t = malloc(sizeof *t + sizeof(CatItem) * (size_t)total);
+  if (!t) return NULL;
+  *n = simkl_ler_playback_ids(play, t->d, t->ids, t->simkl, total);
+  bibAchar(lib, t->simkl, *n, t->onde);
+  return t;
+}
+
 int simkl_continuar(CatItem *saida, int max) {
   CatItem *prox;
   long long ids[SMK_PLAY_MAX];
@@ -2584,16 +2602,14 @@ int simkl_continuar(CatItem *saida, int max) {
     free(ativ); free(lib); free(cPlay); free(cAssist); free(cAnime); free(cPtwS); free(cPtwA); return 0;
   }
   long long simklPausados[SMK_PLAY_MAX] = {0};
-  n = simkl_ler_playback_ids(cPlay, saida, ids, simklPausados, max);
-  BibOnde onde[SMK_PLAY_MAX];
-  bibAchar(lib, simklPausados, n, onde);
-  for (i = k = 0; i < n; i++) {
-    const char *motivo = pausaVencida(&saida[i], &onde[i], pausaNumero(cPlay, ids[i]), ativ);
-    if (motivo) { printf("[simkl] paused id=%s: dropped (%s)\n", saida[i].imdb, motivo); continue; }
-    if (k != i) { saida[k] = saida[i]; ids[k] = ids[i]; simklPausados[k] = simklPausados[i]; }
-    k++;
+  int nLidas = 0;
+  Pausas *lidas = lerPausas(cPlay, lib, &nLidas);
+  for (i = n = 0; i < nLidas && n < max; i++) {
+    const char *motivo = pausaVencida(&lidas->d[i], &lidas->onde[i], pausaNumero(cPlay, lidas->ids[i]), ativ);
+    if (motivo) { printf("[simkl] paused id=%s: dropped (%s)\n", lidas->d[i].imdb, motivo); continue; }
+    saida[n] = lidas->d[i]; ids[n] = lidas->ids[i]; simklPausados[n++] = lidas->simkl[i];
   }
-  n = k;
+  free(lidas);
   free(ativ);
   int nPausados = n;
   prox = malloc(sizeof(CatItem) * SMK_PROX_MAX);

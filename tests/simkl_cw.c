@@ -903,6 +903,26 @@ static void retomadaPausaVelha(void) {
     for (int i = 0; i < n; i++) pausados += v[i].progresso == 45;
     assert(pausados == 4 && temCartao(v, n, "tt70:1:8", 0) && temCartao(v, n, "tt75:1:5", 45) &&
            temCartao(v, n, "tt73:2:17", 45) && temCartao(v, n, "tt72:1:5", 45) && temCartao(v, n, "tt77:1:5", 45)); }
+  // A row's worth of dropped shows first: the paused ones behind them come in,
+  // up to the row's size, in the answer's order.
+  { static char play[20000], largados[20000];
+    size_t k = (size_t)snprintf(play, sizeof play, "["), q = (size_t)snprintf(largados, sizeof largados, "{\"shows\":[");
+    for (int i = 0; i < 60; i++) {
+      k += (size_t)snprintf(play + k, sizeof play - k, "%s{\"id\":%d,\"progress\":45,\"paused_at\":\"2026-11-10T10:00:00Z\",\"type\":\"episode\","
+        "\"episode\":{\"season\":1,\"number\":5},\"show\":{\"title\":\"P\",\"ids\":{\"simkl\":%d,\"imdb\":\"tt6%03d\"}}}", i ? "," : "", 600 + i, 6000 + i, i);
+      if (i < 40) q += (size_t)snprintf(largados + q, sizeof largados - q, "%s{\"next_to_watch\":\"S01E05\",\"last_watched_at\":\"" VELHO "\","
+        "\"show\":{\"title\":\"P\",\"ids\":{\"simkl\":%d,\"imdb\":\"tt6%03d\"}}}", i ? "," : "", 6000 + i, i);
+    }
+    snprintf(play + k, sizeof play - k, "]"); snprintf(largados + q, sizeof largados - q, "]}");
+    PLAYBACK = play; DROPPED = largados; WATCHING = WATCHING_ANIME = NADA;
+    n = refazerRetomada(v, 16);
+    assert(n == 16);
+    for (int i = 40; i < 56; i++) {
+      char id[24];
+      snprintf(id, sizeof id, "tt6%03d:1:5", i);
+      assert(temCartao(v, n, id, 45));
+    }
+  }
   WATCHING = a; WATCHING_ANIME = b; FEITO_SERIES = c; FEITO_ANIME = d; HOLD = h; DROPPED = x; PLAYBACK = p;
   simkl_esquecer(); free(bibTexto); bibTexto = NULL;
   OK("a pause left behind goes; one newer than the library stays");
