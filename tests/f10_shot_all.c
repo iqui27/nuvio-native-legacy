@@ -100,7 +100,8 @@ static void writeFixtures(const char *dados) {
   snprintf(p, sizeof p, "%s/perfis.txt", dados);
   f = fopen(p, "w");
   assert(f != NULL);
-  fprintf(f, "1\t0\t1\t0\t#7C5CFF\tAna\t\t\t0\n");
+  fprintf(f, "1\t0\t1\t0\t#7C5CFF\tAna\t%s%s\t\t0\n", getenv("NUVIO_F10_ROSTOS") ? getenv("NUVIO_F10_ROSTOS") : "",
+          getenv("NUVIO_F10_ROSTOS") ? "/a.png" : "");
   fclose(f);
 
   snprintf(p, sizeof p, "%s/perfil.txt", dados);
@@ -229,7 +230,7 @@ static void keyPress(SDL_Keycode k) {
 }
 
 static void refreshAuto12s(void) {
-  motor.sala.autoMs = jsr_servidor(&motor.rel, (double)nv_ticks64()) + 11900.0;
+  motor.sala.autoMs = jsr_servidor(&motor.rel, (double)fakeTick) + 12000.0 + 24.0 * 16.0;
 }
 
 static void setupCatalogAndPlayer(void) {
@@ -248,6 +249,7 @@ static void setupCatalogAndPlayer(void) {
   ci.nElenco = 4;
   snprintf(ci.poster, sizeof ci.poster, "%s", posterPath);
   snprintf(ci.backdrop, sizeof ci.backdrop, "%s", heroPath);
+  if (getenv("NUVIO_F10_LOGO")) snprintf(ci.logo, sizeof ci.logo, "%s", getenv("NUVIO_F10_LOGO"));
   ci.progresso = 35;
   ci.temporada = 2;
   ci.episodio = 4;
@@ -299,32 +301,51 @@ static void mensagemRafa(void) {
   juntosui_evento(&ev);
 }
 
-static void seedChat3(void) {
+/* `nova`: 1 = a reacao de Bia chega por ultimo. A pilha do video poe a mais nova
+ * em cima (P-01 e P-02); o painel lista da mais antiga para a mais nova (P-03). */
+static void seedChat3Ordem(int nova) {
   JsEvento ev1 = {0}, ev2 = {0};
   ev1.tipo = JSV_REACAO;
   snprintf(ev1.quem, sizeof ev1.quem, "nuvio:2");
   snprintf(ev1.nome, sizeof ev1.nome, "Bia");
   snprintf(ev1.k, sizeof ev1.k, "coracao");
-  juntosui_evento(&ev1);
+  if (!nova) juntosui_evento(&ev1);
+  else mensagemRafa();
 
   ev2.tipo = JSV_FRASE;
   snprintf(ev2.quem, sizeof ev2.quem, "nuvio:1");
   snprintf(ev2.nome, sizeof ev2.nome, "Rafa");
   snprintf(ev2.k, sizeof ev2.k, "que_cena");
+  motor.sala.m[1].cel = 0;   /* a frase saiu da TV; o texto livre, do celular */
+  snprintf(motor.sala.m[1].plat, sizeof motor.sala.m[1].plat, "lg");
   juntosui_evento(&ev2);
 
-  mensagemRafa();
+  motor.sala.m[1].cel = 1;
+  if (!nova) mensagemRafa();
+  else juntosui_evento(&ev1);
+}
+static void seedChat3(void) { seedChat3Ordem(0); }
+
+/* Rostos sinteticos das pranchas (arquivos locais), se a pasta vier no ambiente. */
+static const char *rosto(const char *arquivo) {
+  static char p[4][600];
+  static int k;
+  const char *dir = getenv("NUVIO_F10_ROSTOS");
+  if (!dir || !dir[0]) return "";
+  k = (k + 1) & 3;
+  snprintf(p[k], sizeof p[k], "%s/%s", dir, arquivo);
+  return p[k];
 }
 
 static void setupBaseRoom(int inLobby) {
-  /* IDs: nuvio:0=Bia (convidada), nuvio:1=Rafa (na sala), nuvio:2=Caio (fora no lobby de 2) */
-  const char *friends[] = { "Bia", "Rafa", "Caio" };
+  /* Mesma ordem da prancha: Rafa ja esta na sala; Bia e Caio ainda nao. */
+  const char *friends[] = { "Rafa", "Bia", "Caio" };
   juntosui_shot_reset();
   plrilha_shot_hora(makeLocalTime(21, 20));
   juntosui_shot_hora("21:20");
   juntosui_shot_perfil("A");
-  juntosui_shot_meta(NULL, "Série · Temporada 2 · Episódio 4 · 52 min");
-  juntosui_shot_arte(heroPath);
+  juntosui_shot_meta(getenv("NUVIO_F10_LOGO"), "Série · Temporada 2 · Episódio 4 · 52 min");
+  juntosui_shot_arte(getenv("NUVIO_F10_ARTE_SALA") ? getenv("NUVIO_F10_ARTE_SALA") : heroPath);
   juntosui_shot_arte_fundo(0);
   juntosui_shot_t28(0);
   juntosui_shot_t38(0);
@@ -333,6 +354,9 @@ static void setupBaseRoom(int inLobby) {
   juntosui_shot_cinema_frame(NULL);
   juntosui_shot_qr_estado(0, "Ana");
   juntosui_shot_folha(0, friends, 3);
+  juntosui_shot_amigo(0, "nuvio:1", rosto("r.png"));
+  juntosui_shot_amigo(1, "nuvio:2", rosto("b.png"));
+  juntosui_shot_amigo(2, "nuvio:3", rosto("c.png"));
   juntosui_shot_player(1);
 
   setupCatalogAndPlayer();
@@ -390,6 +414,10 @@ static void setupBaseRoom(int inLobby) {
   snprintf(motor.sala.m[2].plat, sizeof motor.sala.m[2].plat, "wgt");
   motor.sala.m[2].altura = 1080;
   motor.sala.m[2].on = 1;
+  {
+    static const char *const R[3] = { "a.png", "r.png", "b.png" };
+    for (int i = 0; i < 3; i++) snprintf(motor.sala.m[i].av, sizeof motor.sala.m[i].av, "%s", rosto(R[i]));
+  }
 
   if (inLobby) {
     motor.sala.n = 2; // Canonical 2-member lobby + 1 empty seat
@@ -480,14 +508,14 @@ static void capturarPlayerPorTema(int vid) {
   ajustes_definir_vidro(vid);
   // P-01 (vidro & solido): Chat M7 a direita sem superficie (reacao + frase + texto), Ilha em repouso
   setupBaseRoom(0);
-  seedChat3();
+  seedChat3Ordem(1);
   juntosui_shot_ilha_aviso(0, NULL, NULL, 0);
   renderFrames(16, 0, 1, 0);
   capturaPlayer(1, vid);
 
   // P-02 (vidro & solido): Regua M8 (1200x80, 5 reacoes + 3 frases, foco 0 = coracao, sem veu)
   setupBaseRoom(0);
-  seedChat3();
+  seedChat3Ordem(1);
   juntosui_shot_ilha_aviso(0, NULL, NULL, 0);
   juntosui_shot_abrir_regua(0);
   renderFrames(24, 0, 1, 0);
@@ -579,12 +607,15 @@ static void capturarPlayerPorTema(int vid) {
     renderFrames(24, 0, 1, 0);
   }
   motor.sala.rel.estado = JSE_ESPERANDO;
-  motor.n05PrazoLocalMs = nv_ticks64() + 17000u;
+  motor.n05PrazoLocalMs = juntosui_shot_relogio() + 17000u;
   snprintf(motor.n05Quem, sizeof motor.n05Quem, "nuvio:1");
   snprintf(motor.n05Nome, sizeof motor.n05Nome, "Rafa");
   juntosui_shot_ilha_aviso((int)F10_AVISO_N05_ESPERA, "Rafa", "Esperando Rafa · 12 s", 12);
   assert(juntosui_suprime_plrilha_player() == 1);
   renderFrames(24, 0, 1, 0);
+  /* O relógio da sala é o real: acerta o prazo no fim para a captura mostrar os 12 s da prancha. */
+  motor.n05PrazoLocalMs = juntosui_shot_relogio() + 12000u;
+  renderFrames(2, 0, 1, 0);
   capturaPlayer(12, vid);
   pausao_fechar();
 
@@ -602,12 +633,14 @@ static void capturarPlayerPorTema(int vid) {
 
   // P-14 (vidro & solido): Ilha N02 anfitriao saiu + contagem de posse
   setupBaseRoom(0);
-  motor.n02PrazoLocalMs = nv_ticks64() + 24000u;
+  motor.n02PrazoLocalMs = juntosui_shot_relogio() + 24000u;
   snprintf(motor.n02AntigoAnf, sizeof motor.n02AntigoAnf, "Rafa");
   snprintf(motor.n02ProximoAnf, sizeof motor.n02ProximoAnf, "nuvio:eu");
   juntosui_shot_ilha_aviso((int)F10_AVISO_N02_CONTROLE, "Rafa", "Rafa saiu · controle em 24 s", 24);
   assert(juntosui_suprime_plrilha_player() == 1);
   renderFrames(24, 0, 1, 0);
+  motor.n02PrazoLocalMs = juntosui_shot_relogio() + 24000u;
+  renderFrames(2, 0, 1, 0);
   capturaPlayer(14, vid);
 
   // P-15 (vidro & solido): Ilha N02 posse confirmada ("Voce controla a sala") com avatar do usuario
@@ -670,6 +703,7 @@ static void capturarPlayerPorTema(int vid) {
   // P-21 (vidro & solido): Perfil infantil -> Regua compacta 672x80 (so 5 reacoes, coracao #F34468) + chat filtrado
   setupBaseRoom(0);
   jsm_definir_infantil(&motor, 1);
+  motor.sala.m[1].cel = 0; /* a prancha não mostra "pelo celular" no perfil infantil */
   {
     JsEvento evR = {0}, evC = {0};
     evR.tipo = JSV_REACAO;
@@ -718,7 +752,8 @@ int main(int argc, char **argv) {
   const char *arte = getenv("NUVIO_F10_ARTE");
   snprintf(heroPath, sizeof heroPath, "%s", arte && arte[0] ? arte : "deploy/app/art/00.jpg");
   snprintf(detailPath, sizeof detailPath, "deploy/app/art/01.jpg");
-  snprintf(posterPath, sizeof posterPath, "deploy/app/art/02.jpg");
+  snprintf(posterPath, sizeof posterPath, "%s",
+           getenv("NUVIO_F10_POSTER") ? getenv("NUVIO_F10_POSTER") : "deploy/app/art/02.jpg");
 
   writeFixtures(dados);
   writeAjustes(dados, 0, 1);
@@ -817,6 +852,53 @@ int main(int argc, char **argv) {
     captura(vid ? "f10-L-04-vidro.png" : "f10-L-04-solido.png");
   }
 
+  // L-05: foco no lugar de Rafa. O foco inicial está em Convidar.
+  for (int vid = 1; vid >= 0; vid--) {
+    ajustes_definir_vidro(vid);
+    setupBaseRoom(1);
+    keyPress(SDLK_LEFT);
+    refreshAuto12s();
+    renderFrames(24, 0, 0, 0);
+    captura(vid ? "f10-L-05-vidro.png" : "f10-L-05-solido.png");
+  }
+
+  // L-06: convite pelo QR. L-08: convite pelo celular pareado.
+  for (int vid = 1; vid >= 0; vid--) {
+    ajustes_definir_vidro(vid);
+    setupBaseRoom(1);
+    keyPress(SDLK_RETURN);
+    refreshAuto12s();
+    renderFrames(24, 0, 0, 0);
+    captura(vid ? "f10-L-06-vidro.png" : "f10-L-06-solido.png");
+    setupBaseRoom(1);
+    juntosui_shot_qr_estado(2, "Ana");
+    keyPress(SDLK_RETURN);
+    refreshAuto12s();
+    renderFrames(24, 0, 0, 0);
+    captura(vid ? "f10-L-08-vidro.png" : "f10-L-08-solido.png");
+  }
+
+  // L-09 a L-11: reconexão, queda e convidado sem fonte.
+  for (int vid = 1; vid >= 0; vid--) {
+    ajustes_definir_vidro(vid);
+    setupBaseRoom(1);
+    fase = JF_RECONECTANDO;
+    refreshAuto12s();
+    renderFrames(24, 0, 0, 0);
+    captura(vid ? "f10-L-09-vidro.png" : "f10-L-09-solido.png");
+    fase = JF_DENTRO;
+    setupBaseRoom(1);
+    lobbyCaiu = 1;
+    renderFrames(24, 0, 0, 0);
+    captura(vid ? "f10-L-10-vidro.png" : "f10-L-10-solido.png");
+    lobbyCaiu = 0;
+    setupBaseRoom(1);
+    snprintf(motor.sala.m[1].st, sizeof motor.sala.m[1].st, "semfonte");
+    motor.sala.autoMs = 0.0;
+    renderFrames(24, 0, 0, 0);
+    captura(vid ? "f10-L-11-vidro.png" : "f10-L-11-solido.png");
+  }
+
   // L-07 (vidro): QR expirado (N04) + "Gerar outro" focado
   ajustes_definir_vidro(1);
   setupBaseRoom(1);
@@ -865,11 +947,30 @@ int main(int argc, char **argv) {
     setupBaseRoom(1);
     snprintf(motor.sala.m[1].st, sizeof motor.sala.m[1].st, "pronto");
     motor.sala.rel.estado = JSE_TOCANDO;
-    motor.sala.rel.t0 = jsr_servidor(&motor.rel, (double)nv_ticks64()) + 3000.0;
+    motor.sala.rel.t0 = jsr_servidor(&motor.rel, (double)fakeTick) + 3000.0;
+    juntosui_shot_arte(heroPath);   /* a prancha usa a arte inteira, sem o recorte da sala */
     juntosui_shot_contagem(3);
     renderFrames(12, 0, 0, 0);
     captura(vid ? "f10-C-01-vidro.png" : "f10-C-01-solido.png");
     juntosui_shot_contagem(0);
+  }
+
+  // C-02 e C-03: os outros dois dígitos da contagem.
+  for (int n = 2; n >= 1; n--) {
+    for (int vid = 1; vid >= 0; vid--) {
+      char nome[64];
+      ajustes_definir_vidro(vid);
+      setupBaseRoom(1);
+      snprintf(motor.sala.m[1].st, sizeof motor.sala.m[1].st, "pronto");
+      motor.sala.rel.estado = JSE_TOCANDO;
+      motor.sala.rel.t0 = jsr_servidor(&motor.rel, (double)fakeTick) + 1000.0 * n;
+      juntosui_shot_arte(heroPath);
+      juntosui_shot_contagem(n);
+      renderFrames(12, 0, 0, 0);
+      snprintf(nome, sizeof nome, "f10-C-%02d-%s.png", 4 - n, vid ? "vidro" : "solido");
+      captura(nome);
+      juntosui_shot_contagem(0);
+    }
   }
 
   // C-04 (vidro): O titulo comecou (Cinema)
@@ -878,7 +979,8 @@ int main(int argc, char **argv) {
   snprintf(motor.sala.m[0].st, sizeof motor.sala.m[0].st, "tocando");
   snprintf(motor.sala.m[1].st, sizeof motor.sala.m[1].st, "tocando");
   motor.sala.rel.estado = JSE_TOCANDO;
-  motor.sala.rel.t0 = jsr_servidor(&motor.rel, (double)nv_ticks64()) - 5000.0;
+  motor.sala.rel.t0 = jsr_servidor(&motor.rel, (double)fakeTick) - 5000.0;
+  juntosui_shot_arte(heroPath);
   motor.prontoAnterior = 1;
   motor.playArmado = 0;
   juntosui_shot_cinema_frame(heroPath);
@@ -939,6 +1041,6 @@ int main(int argc, char **argv) {
   IMG_Quit();
   SDL_Quit();
   printf("f10_shot_all: ALL %d CAPTURES 1920x1080 OK\n", shotCount);
-  assert(shotCount == 15 + 2 * 23);
+  assert(shotCount == 15 + 2 * 8 + 2 * 23);
   return 0;
 }

@@ -393,6 +393,7 @@ void gfx_arco(GfxRect r, float esp, float inicio, float fracao,
   }
   g_lastArcoStart = inicio;
 }
+int layout_modo_mobile(void) { return 0; }
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) {
   (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -643,7 +644,7 @@ static void test_geometria_superficies_e_relogio(void) {
   assert(has_text("Sala privada"));
   /* Foco canonico no disco circular Convidar (P2-01/P2-07: anel externo #F2F7FC sem caixa retangular) */
   assert(!has_rect_near(1614.0f, 111.0f, 220.0f, 214.0f, NV_C_FOCUS_ROW_BG));
-  assert(has_ring_near(1668.0f, 123.0f, 112.0f, 112.0f, 3.5f, NV_C_FOCUS_ROW_BG));
+  assert(has_ring_near(1662.0f, 118.0f, 124.0f, 124.0f, 4.0f, NV_C_GLASS_FG));
   assert(has_text_tok("Convidar", NV_C_GLASS_FG));
   assert(has_text_tok("Lugar livre", NV_C_GLASS_FG_88));
 
@@ -713,7 +714,7 @@ static void test_navegacao_2d_foco_id_e_m12(void) {
   reset_draws();
   f10_sala_desenhar(&ctx, &g_motor, 1800u);
   assert(has_scale_near(1.05f));
-  assert(has_ring_near(1668.0f, 123.0f, 112.0f, 112.0f, 3.5f, NV_C_FOCUS_ROW_BG));
+  assert(has_ring_near(1662.0f, 118.0f, 124.0f, 124.0f, 4.0f, NV_C_GLASS_FG));
 
   /* Esquerda percorre fileira de lugares: Convidar (2) -> Rafa (1) -> Voce (0) */
   ev = make_key(SDLK_LEFT);
