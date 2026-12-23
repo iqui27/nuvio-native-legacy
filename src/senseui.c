@@ -2939,7 +2939,7 @@ void senseui_atualizar(float dt, Uint32 agora) {
     }
     { float meio = red ? (float)NV_MOTION_FADE_REDUCED_MS * 0.5f : 0.0f;
       if (cenaSaiA > 0.0f) cenaSaiA = fmaxf(0.0f, cenaSaiA - dt * 1000.0f / (red ? meio : CENA_SAI_MS));
-      if (cenaSaiA <= 0.0f) S.cenaT = fminf(1.0f, S.cenaT + dt * 1000.0f / (red ? meio : CENA_ENTRA_MS)); }
+      if (cenaSaiA <= (red ? 0.0f : 0.5f)) S.cenaT = fminf(1.0f, S.cenaT + dt * 1000.0f / (red ? meio : CENA_ENTRA_MS)); }
     { float alvo = palcoTipo() == PALCO_RESPOSTA ? 0.94f : 0.854f;
       S.veu = red || S.veu <= 0.0f ? alvo : anim_mola(S.veu, alvo, dt, NV_MOTION_VEIL_K); } }
   // Guardada no fim do passo: a tecla do proximo quadro ja pode mudar a resposta.
@@ -4889,11 +4889,14 @@ void senseui_desenhar(Uint32 agora) {
   else
     gfx_recorte(SUI_X + 4.0f, SUI_VIEW_Y - 2.0f, 1.0f, 1.0f);
 
-  // A cena que sai apaga no lugar antes de a nova entrar: nunca as duas a meia luz,
-  // nem um quadro de palco vazio.
+  // A que sai apaga no lugar e a nova comeca nos ultimos 40 ms dela: nem um quadro
+  // de palco vazio, nem duas perguntas legiveis ao mesmo tempo.
   if (cenaSegura > 0.0f) desenharCenaVelha(&cenaAntes, cenaAntesPs, a);
-  else if (cenaSaiA > 0.0f) desenharCenaVelha(&cenaVelha, cenaVelhaPs, a * cenaSaiA);
-  else { float u = anim_clamp(S.cenaT, 0.0f, 1.0f); desenharCena(a * u * u * (3.0f - 2.0f * u)); }
+  else {
+    float u = anim_clamp(S.cenaT, 0.0f, 1.0f);
+    if (cenaSaiA > 0.0f) desenharCenaVelha(&cenaVelha, cenaVelhaPs, a * cenaSaiA);
+    if (cenaSaiA <= 0.0f || u > 0.0f) desenharCena(a * u * u * (3.0f - 2.0f * u));
+  }
   gfx_sem_recorte();
 }
 

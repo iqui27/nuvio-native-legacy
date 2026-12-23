@@ -448,13 +448,15 @@ static void par(float x, float y, float w, float h, const char *mais, const char
     rotulo(TXT_VOD_18S, menos, x + w * .5f, y + h - 24, NV_C_GLASS_FG, .5f * a);
     return;
   }
-  // A apagada antes: o brilho da acesa passa por cima dela.
-  if (tk != TK_CHMAIS) metade(x, y, w, h * .5f, 1, mais, "CH+", 0, g, a);
-  if (tk != TK_CHMENOS) metade(x, y + h * .5f, w, h * .5f, 0, menos, "CH-", 0, g, a);
-  if (tk == TK_CHMAIS) metade(x, y, w, h * .5f, 1, mais, "CH+", 1, g, a);
-  if (tk == TK_CHMENOS) metade(x, y + h * .5f, w, h * .5f, 0, menos, "CH-", 1, g, a);
+  // A apagada antes: o brilho da acesa passa por cima dela. Na troca de dica uma
+  // tecla apaga enquanto a outra acende, cada uma no seu lugar.
+  float fm = modal21_foco(&saiPag, TK_CHMAIS, tk == TK_CHMAIS), fn = modal21_foco(&saiPag, TK_CHMENOS, tk == TK_CHMENOS);
+  if (fm < 0.998f) metade(x, y, w, h * .5f, 1, mais, "CH+", 0, g, a);
+  if (fn < 0.998f) metade(x, y + h * .5f, w, h * .5f, 0, menos, "CH-", 0, g, a);
+  if (fm > 0.002f) metade(x, y, w, h * .5f, 1, mais, "CH+", 1, g, a * fm);
+  if (fn > 0.002f) metade(x, y + h * .5f, w, h * .5f, 0, menos, "CH-", 1, g, a * fn);
 }
-static void roda(float cx, float cy, float d, float miolo, int oval, int on, Gesto g, float a) {
+static void rodaDesenhar(float cx, float cy, float d, float miolo, int oval, int on, Gesto g, float a) {
   disco(cx, cy, d, NV_C_GLASS_BG, .42f * a);
   aro(cx - d * .5f, cy - d * .5f, d, d, d * .5f, .5f * a);
   anotar("OK", on);
@@ -462,6 +464,11 @@ static void roda(float cx, float cy, float d, float miolo, int oval, int on, Ges
   if (oval && !on) quad(cx - 11, cy - 28, 22, 56, 11, NV_C_HOME21_C_2C3649, a);
   else disco(cx, cy, miolo - 2 * g.prensa * on * 2.5f, on ? NV_C_GLASS_FG : NV_C_HOME21_C_2C3649, a);
   if (on) rotulo(TXT_VOD_16S, "OK", cx, cy, NV_C_GLASS_TINTA, a);
+}
+static void roda(float cx, float cy, float d, float miolo, int oval, int on, Gesto g, float a) {
+  float f = modal21_foco(&saiPag, TK_OK, on);
+  if (f < 0.998f) rodaDesenhar(cx, cy, d, miolo, oval, 0, g, a);
+  if (f > 0.002f) rodaDesenhar(cx, cy, d, miolo, oval, 1, g, a * f);
 }
 static void corpo(float x, float y, float w, float h, float raio, unsigned topo, unsigned base, float a) {
   const float pos[] = { 0, 1 };
