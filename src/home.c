@@ -1653,7 +1653,11 @@ static int heroArtePlana(const CatItem *item, const char *path, float *asp) {
 // transparente) vai inteiro sobre a placa clara $glass-fg-88, com a cor dele;
 // marca clara de um tom so sumiria nela e fica sem placa. Capa que ja e uma
 // composicao fechada (borda opaca) nao passa por aqui.
-static int logoRecortado(const char *url) { return url && url[0] && tex_cor_fundo(url, NULL, NULL, NULL) == 2; }
+// A borda opaca sozinha nao basta: o Marvel Studios enche a caixa dele, passava
+// por capa e saia como uma tarja preta (o transparente vira preto no cover).
+static int logoRecortado(const char *url) {
+  return url && url[0] && (tex_cor_fundo(url, NULL, NULL, NULL) == 2 || tex_vazada(url));
+}
 static int logoClaro(const char *url) { return tex_luminancia(url) >= 200 && tex_logo_tom_unico(url) == 1; }
 static void logoContido(GfxRect caixa, GLuint t, float asp, int esquerda, float a) {
   float w = caixa.w, h;
@@ -2423,7 +2427,7 @@ static float alturaTotalFil(int r) {
   }
   // Fileira de amigos: cartao de 236 mais as tres linhas (M5); o cabecalho
   // seguinte fica 384 px abaixo do topo dos cartoes (z1XtmW: 556 e 940).
-  if (fileiras[r].tipo == FILEIRA_SOCIAL)
+  if (fileiras[r].tipo == FILEIRA_SOCIAL && layout_tv_ativo())
     return m6_social_altura_total(layoutHome() == HOME_LAYOUT_DINAMICA) - fileiraGap();
   if (r == 0 && retomadaInicialTV())
     return alturaFil(r) * (1.0f + HOME_CW_FOCO) + NV_SP_BLOCKS;
@@ -5592,7 +5596,7 @@ static const char *dinArteDaCor(void) {
             f->tipo == FILEIRA_HEROI ||
             f->tipo == FILEIRA_CONTINUE || f->tipo == FILEIRA_RETORNO ||
             (f->tipo != FILEIRA_POSTER && f->tipo != FILEIRA_TOP10_NUM &&
-             f->tipo != FILEIRA_TOP10 && ajustes_posteres_deitados());
+             f->tipo != FILEIRA_TOP10 && f->tipo != FILEIRA_LINHA_TEMPO && ajustes_posteres_deitados());
   return arte_por_identidade(idx, deitado);
 }
 // O BANNER DA COLECAO NA DINAMICA. Com o foco num grupo de colecao o destaque
@@ -10095,7 +10099,7 @@ static void homeResidencia(void) {
     float lw = larguraFil(r);
     int deitado = editorial(tipo) || tipo == FILEIRA_LARGA || tipo == FILEIRA_HEROI ||
       (tipo != FILEIRA_TOP10_NUM && tipo != FILEIRA_TOP10 && tipo != FILEIRA_CONTINUE &&
-       tipo != FILEIRA_POSTER_GRANDE && tipo != FILEIRA_HEROI_DIVIDIDO && ajustes_posteres_deitados());
+       tipo != FILEIRA_POSTER_GRANDE && tipo != FILEIRA_HEROI_DIVIDIDO && tipo != FILEIRA_LINHA_TEMPO && ajustes_posteres_deitados());
     for (int c = 0; c < fileiras[r].n; c++) {
       float x = homeFileiraX(r, c);
       if (x < -lw * 1.5f || x > NV_TELA_W + lw) continue;
@@ -10712,7 +10716,8 @@ static void home_desenhar_(Uint32 agora) {
                        tipo == FILEIRA_HEROI_DIVIDIDO ? 59.0f : HOME_CAB_H);
 
     int deitado = editorial(tipo) || tipo == FILEIRA_LARGA || tipo == FILEIRA_HEROI ||
-                  ((tipo != FILEIRA_POSTER && tipo != FILEIRA_TOP10_NUM && tipo != FILEIRA_TOP10 && tipo != FILEIRA_CONTINUE && tipo != FILEIRA_POSTER_GRANDE && tipo != FILEIRA_HEROI_DIVIDIDO && tipo != FILEIRA_PALCO) &&
+                  ((tipo != FILEIRA_POSTER && tipo != FILEIRA_TOP10_NUM && tipo != FILEIRA_TOP10 && tipo != FILEIRA_CONTINUE && tipo != FILEIRA_POSTER_GRANDE && tipo != FILEIRA_HEROI_DIVIDIDO && tipo != FILEIRA_PALCO &&
+                    tipo != FILEIRA_LINHA_TEMPO) &&   // o cartao dela e sempre em pe (ufo31)
                    ajustes_posteres_deitados());
     int rotuloFora = temRotulo(tipo);
     if (m6FileiraAtiva(r)) {
@@ -11560,7 +11565,7 @@ static void home_desenhar_(Uint32 agora) {
       float lw = larguraFil(r);
       int deitado = editorial(tipo) || tipo == FILEIRA_LARGA || tipo == FILEIRA_HEROI ||
                     (tipo != FILEIRA_TOP10_NUM && tipo != FILEIRA_TOP10 &&
-                     tipo != FILEIRA_CONTINUE && tipo != FILEIRA_POSTER_GRANDE && tipo != FILEIRA_HEROI_DIVIDIDO &&
+                     tipo != FILEIRA_CONTINUE && tipo != FILEIRA_POSTER_GRANDE && tipo != FILEIRA_HEROI_DIVIDIDO && tipo != FILEIRA_LINHA_TEMPO &&
                      ajustes_posteres_deitados());
       for (int c = 0; c < fileiras[r].n && !pediu; c++) {
         float x = homeFileiraX(r, c);

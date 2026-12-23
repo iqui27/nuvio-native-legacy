@@ -165,6 +165,11 @@ unsigned long tex_hash_public(const char *caminho);
 // usa o proprio azulejo); 0 enquanto a textura nao carregou. Para o guia
 // pintar o cartao em foco com a cor por tras do logo do canal.
 int  tex_cor_fundo(const char *caminho, float *r, float *g, float *b);
+// 1 quando menos de NV_ARTE_VAZADA_OPACO % da arte e opaca: e um logo recortado
+// mesmo que a borda seja opaca (marca que enche a propria caixa, caso em que
+// tex_cor_fundo devolve 1). Azulejo de cantos redondos fica acima de 90%.
+#define NV_ARTE_VAZADA_OPACO 70
+int  tex_vazada(const char *caminho);
 // Luminancia media dos pixels opacos, 0..255; -1 enquanto nao carregou. E a
 // mesma medida de tex_marca_escura, exposta crua: o guia a usa para escolher
 // um azulejo ESCURO sob logo claro (o Paramount+ branco sumia no claro).

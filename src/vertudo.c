@@ -1208,12 +1208,14 @@ static void contarVistos(int n) {
   static char ids[VT_UI_MAX][64], tipos[VT_UI_MAX][8];
   int ne = 0;
   sagaVistos = 0;
+  dirSeguinte = -1;   // o "A seguir" do diretor anda junto com as marcas de visto
   for (int i = 0; i < n && i < VT_UI_MAX; i++) {
     CatItem it;
     int ok = viewItem(i, &it);
     celVisto[i] = ok && vistoItem(&it);
     sagaVistos += celVisto[i];
     if (!ok) continue;
+    if (dirSeguinte < 0 && !celVisto[i]) dirSeguinte = i;
     snprintf(ids[ne], sizeof ids[ne], "%s", it.imdb);
     snprintf(tipos[ne], sizeof tipos[ne], "%s", it.tipo);
     ent[ne] = (VcEntrada){ ids[ne], it.tmdb, tipos[ne], celVisto[i] };
@@ -1270,12 +1272,8 @@ static void montar(int n) {
     const float e = vtB8Esc();
     int cols = lay == VT_LAY_LINHA ? n : (int)((NV_TELA_W - vtDirX() - 60.0f * e + (VT_DIR_PASSO_X - VT_DIR_CARD_W) * e) / (VT_DIR_PASSO_X * e));
     if (cols < 1) cols = 1;
-    dirSeguinte = -1;
-    for (i = 0; i < n; i++) {
-      CatItem it;
+    for (i = 0; i < n; i++)
       cel(i, (i % cols) * VT_DIR_PASSO_X * e, (i / cols) * VT_DIR_PASSO_Y * e, VT_DIR_CARD_W * e, VT_DIR_CARD_H * e, i / cols, i % cols);
-      if (dirSeguinte < 0 && viewItem(i, &it) && !vistoItem(&it)) dirSeguinte = i;
-    }
   } else switch (lay) {
     case VT_LAY_FLUXO:
       // Uma linha so: esquerda/direita andam no tempo, cima vai as abas.
@@ -3079,7 +3077,7 @@ void vertudo_evento(const SDL_Event *e) {
   // #414: OK on the current catalog retries even while the header has focus.
   // Other tabs, the layout button and the Menu selector (menuOk) keep theirs.
   if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && desc_vertudo_erro() &&
-      ((!n && (!collection || !tabFocus)) || (collection && tabFocus && estiloAbas() != VT_AB_MENU && tabCursor < cabN() && tabCursor == cursorInicial()))) {
+      ((!n && (!collection || !tabFocus || (vtDirAtivo() && dirCur != DIR_EXIB))) || (collection && tabFocus && estiloAbas() != VT_AB_MENU && tabCursor < cabN() && tabCursor == cursorInicial()))) {
     desc_vertudo_mais(); return;
   }
   if (vtDirAtivo() && tabFocus == 1) {
@@ -3303,6 +3301,10 @@ void vertudo_atualizar(float dt, Uint32 agora) {
     { contarVistos(n); vistosEm = agora; }
   // Mira a linha focada a 30% da altura util, como o resto do app faz.
   if (vtDirAtivo()) {
+    // Tudo visto, lista vazia ou erro: sem "A seguir" o foco pousa no segmento
+    // da exibicao, em vez de ficar num botao que nao existe.
+    if (dirCur == DIR_SEGUIR && dirSeguinte < 0 && (n > 0 || desc_vertudo_erro() || desc_vertudo_fim()))
+      dirCur = lay == VT_LAY_LINHA ? DIR_LINHA : DIR_GRADE;
     const float e = vtB8Esc(), util = NV_TELA_W - vtDirX() - 60.0f * e;
     float ax = 0.0f, mx = n ? celX[lay == VT_LAY_LINHA ? n - 1 : 0] + VT_DIR_CARD_W * e - util : 0.0f;
     alvo = n && !tabFocus ? celY[foco] : 0.0f;
