@@ -135,6 +135,8 @@ int   avisos_lista_n(void);
 // Fluxo 04: a aba Avisos da Dock pede o desenho da prancha; colX = foco no X.
 void  avisos_lista_estilo_dock(int on, int colX);
 void  avisos_lista_confirmar(int estado);   // D5-07: 0 fechada, 1 Cancelar, 2 Dispensar todos
+void  avisos_lista_animar(const float *focos, int nf, float col, float menu);   // foco por linha, X e menu aberto, 0..1
+void  avisos_lista_esquecer_dispensado(void);
 float avisos_lista_altura(void);
 float avisos_lista_altura_linha(int linha, int focoLinha);
 float avisos_lista_y(int linha, int focoLinha);
