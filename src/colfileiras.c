@@ -56,8 +56,28 @@ void colfileiras_contexto(void) {
   if (fil_conta_dono(sessao_usuario()) && col_tem_conta()) col_esquecer_perfil();
 }
 
+// A MESMA RESPOSTA DE NOVO. A conta manda a lista inteira em todo ciclo de sync, e
+// reler ~500 KB de JSON no fio de desenho parava a tela por 52-61 ms (TCL) para
+// concluir que nada mudou. Vale so enquanto a colecao em memoria for exatamente a
+// que essa resposta deixou: mesma revisao, mesmo perfil.
+static struct { unsigned long long hash; size_t tam; unsigned rev, ger; int r; } ultimaConta;
+static unsigned long long hashJson(const char *s, size_t *tam) {
+  unsigned long long h = 14695981039346656037ull;
+  const char *p = s;
+  for (; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211ull;
+  *tam = (size_t)(p - s);
+  return h;
+}
+
 static int receber(const char *json, int fresco, int semente) {
+  size_t tam = 0;
+  unsigned long long hash = fresco && json ? hashJson(json, &tam) : 0;
   colfileiras_contexto();
+  if (tam && tam == ultimaConta.tam && hash == ultimaConta.hash &&
+      ultimaConta.rev == col_revisao() && ultimaConta.ger == fil_perfil_geracao() &&
+      geracaoCol == ultimaConta.ger && !sementeCol && col_tem_conta() && col_conta_fresca() &&
+      !(cf_precisa_migrar && cf_precisa_migrar())) return ultimaConta.r;
+  ultimaConta.tam = 0;
   // Resolve pending pins against the current snapshot before a fresh reply can
   // remove their account folder and make a homonymous Kit folder look valid.
   // Validate early only on this rare legacy path; normal syncs validate once.
@@ -121,6 +141,10 @@ static int receber(const char *json, int fresco, int semente) {
     if (!existe) fil_colecao_catalogo_removido(antes[i]);
   }
   free(antes);
+  if (tam && valida && col_tem_conta()) {
+    ultimaConta.hash = hash; ultimaConta.tam = tam; ultimaConta.r = r;
+    ultimaConta.rev = col_revisao(); ultimaConta.ger = fil_perfil_geracao();
+  }
   return r;
 }
 
