@@ -225,6 +225,7 @@ int layout_modo_mobile(void) { return 0; }
 void gfx_vidro_miolo(GfxRect r, float raio, float cr, float cg, float cb, float ca, float a) {
   (void)r; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca; (void)a;
 }
+float gfx_opacidade_grupo = 1.0f;
 float gfx_tex_aspect_atual;       // dados citados pelo desenho (nao usado aqui)
 float gfx_card_forcar_cover_atual;
 int   gfx_n_rect;

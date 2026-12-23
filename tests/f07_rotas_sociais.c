@@ -11,6 +11,7 @@
 #include <strings.h>
 
 typedef uint32_t Uint32;
+typedef int32_t Sint32;
 typedef uint64_t NvPerfilSessao;
 typedef enum { TELA_HOME, TELA_PERFIL, TELA_LOGIN, TELA_ESCOLHA_PERFIL, TELA_SOCIAL } Tela;
 typedef struct { int type, voltar; } SDL_Event;
@@ -132,6 +133,7 @@ static void celebracaoSaiuDoPlayer(void);
 #include "rotas.inc"
 
 static void testarGrupo(void) {
+  (void)maoParada;   // in the extracted range, used by the parts left out
   const SDL_Event back = {SDL_KEYDOWN, 1}, soltar = {SDL_KEYUP, 1};
   painel = 1;
   infantil = 1;
