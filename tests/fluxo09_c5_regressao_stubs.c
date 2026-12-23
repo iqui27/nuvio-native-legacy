@@ -78,6 +78,11 @@ void gfx_material_tv(GfxRect r, float raio, int papel, float a) {
   }
 }
 
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float alpha) {
+  (void)r; (void)g; (void)b;
+  if (x != -1.0f) txt_desenhar_alpha(l, x, y, alpha);
+}
+
 #ifndef C5_SENSE
 TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g, int b,
                               int a, float max_w) {

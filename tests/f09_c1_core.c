@@ -105,6 +105,12 @@ void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
   (void)l; (void)x; (void)y; (void)alpha;
   cntTxtDraw++;
 }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float alpha) {
+  (void)r; (void)g; (void)b;
+  txt_desenhar_alpha(l, x, y, alpha);
+}
+void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
+void gfx_sem_transformar(void) {}
 
 static SDL_Event mkKey(Uint32 tipo, SDL_Keycode sym, int repeat) {
   SDL_Event e;
