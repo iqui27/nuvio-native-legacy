@@ -1491,6 +1491,7 @@ static int podeAbrirPorIndice(const CatItem *c) {
   return c && (c->backdrop[0] || c->poster[0]);
 }
 
+static void trocaCongelar(void);
 static int abrirTitulo(const HomeItem *it, int exigeArte, int descartarRetido) {
   if (!it || (exigeArte && !it->arte)) return 0;
   if (farolPendExec) farolPendCancelar();
@@ -1499,6 +1500,9 @@ static int abrirTitulo(const HomeItem *it, int exigeArte, int descartarRetido) {
   if (descartarRetido) player_descartar_retido();
   // Discovery serves native tmdb: ids through Nuvio, including titles with
   // no IMDb mapping. Open the existing card and let its metadata load there.
+  // De um titulo para outro (relacionado, credito, voltar): a pagina que sai se
+  // funde na nova, em vez de cortar para o fundo vazio ate a arte chegar.
+  if (detail_aberto()) trocaCongelar();
   detail_abrir(it);
   cenaPainelAssociarFicha(it->indice >= 0 ? cat_item(it->indice) : NULL);
   return 1;

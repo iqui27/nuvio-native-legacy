@@ -8,7 +8,6 @@
 #include "agenda.h"
 #include "ajustes.h"
 #include "anim.h"
-#include "corviva.h"
 #include "idioma.h"
 #include "idiomacod.h"
 #include "layout.h"
@@ -16,6 +15,7 @@
 #include "ponteiro.h"
 #include "reacao.h"
 #include "text.h"
+#include "tintafoco.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -278,16 +278,6 @@ static void brilho(GfxRect r, float k, float a) {
         ((unsigned)(ab * 255.0f + 0.5f) << 8) | (unsigned)(al * 255.0f + 0.5f);
   gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, DH_GLOW_DY, DH_GLOW_BLUR, cor);
 }
-// A TINTA SOBRE O ACENTO: $glass-fg (branco), como na prancha, enquanto ele ler.
-// O acento do titulo pode ser claro (arte sem cor da branco quente, um amarelo
-// vivo) e ai o rotulo sumia na pilula: abaixo de 3:1 vale $black. A troca de cor
-// entre dois titulos passa pelo mesmo limite, entao o rotulo nunca some no meio.
-static unsigned tintaFoco(unsigned clara) {
-  static const float BRANCO[3] = { 1.0f, 1.0f, 1.0f };
-  float c[3];
-  ajustes_acento(&c[0], &c[1], &c[2]);
-  return corviva_contraste(c, BRANCO) >= 3.0f ? clara : NV_C_BLACK;
-}
 static void fundoFoco(GfxRect r, float raioPx, float k, float a) {
   float ar, ag, ab;
   corRet(r, raioPx, NV_C_GLASS_CHIP, (1.0f - k) * a);
@@ -304,7 +294,7 @@ void dethero_botao(GfxRect r, int acao, const char *rotulo, int salvo, float k, 
     // CB-01/CB-19: no foco o texto e $accent-ink sobre $accent-title; em
     // repouso, vidro $glass-chip com $glass-fg-88. O conteudo fica no centro
     // da pilula tambem quando ela cresce no foco.
-    unsigned cor = k >= 0.5f ? tintaFoco(NV_C_ACCENT_INK) : NV_C_GLASS_FG_88;
+    unsigned cor = k >= 0.5f ? tintafoco(NV_C_ACCENT_INK) : NV_C_GLASS_FG_88;
     TxtEstilo est = vitrineFilme ? TXT_CB_22B : TXT_CB_22X;
     float ic = vitrineFilme ? DHV_PRIMF_ICONE : DH_ICONE_CIRC;
     float x = r.x + (vitrineFilme ? DHV_PRIMF_PAD : DHV_PRIM_PAD) + (r.w - larguraPrimario(rotulo)) * 0.5f;
@@ -315,7 +305,7 @@ void dethero_botao(GfxRect r, int acao, const char *rotulo, int salvo, float k, 
     return;
   }
   if (acao == DET_HERO_CONTINUAR) {
-    unsigned cor = k >= 0.5f ? tintaFoco(NV_C_GLASS_FG) : NV_C_GLASS_FG_88;
+    unsigned cor = k >= 0.5f ? tintafoco(NV_C_GLASS_FG) : NV_C_GLASS_FG_88;
     float x = r.x + (float)NV_SP_FLOW00_INSET;
     gfx_icone((GfxRect){ x, r.y + (r.h - DH_ICONE_PRIM) * 0.5f, DH_ICONE_PRIM, DH_ICONE_PRIM },
               iconeAcao(acao, salvo), GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
@@ -323,7 +313,7 @@ void dethero_botao(GfxRect r, int acao, const char *rotulo, int salvo, float k, 
     textoEm(DH_TXT(LABEL), rotulo, cor, x, r.y, r.h, r.x + r.w - x, a);
     return;
   }
-  { unsigned cor = k >= 0.5f ? tintaFoco(NV_C_GLASS_FG) : NV_C_GLASS_FG;
+  { unsigned cor = k >= 0.5f ? tintafoco(NV_C_GLASS_FG) : NV_C_GLASS_FG;
   gfx_icone((GfxRect){ r.x + (r.w - DH_ICONE_CIRC) * 0.5f, r.y + (r.h - DH_ICONE_CIRC) * 0.5f,
                        DH_ICONE_CIRC, DH_ICONE_CIRC },
             iconeAcao(acao, salvo), GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a); }
@@ -671,7 +661,7 @@ float dethero_pilula(GfxRect r, const char *icone, const char *rot, float k, flo
   float tw = rot && rot[0] ? (float)txt_largura(est, rot) : 0.0f;
   float iw = icone ? DH_ICONE_PRIM + (float)NV_SP_BUTTONS : 0.0f;
   float w = 2.0f * (float)NV_SP_FLOW00_INSET + iw + tw;
-  unsigned cor = k >= 0.5f ? tintaFoco(NV_C_GLASS_FG) : NV_C_GLASS_FG_88;
+  unsigned cor = k >= 0.5f ? tintafoco(NV_C_GLASS_FG) : NV_C_GLASS_FG_88;
   float x;
   if (r.w <= 0.0f || a <= 0.002f) return w;
   brilho(r, k, a);

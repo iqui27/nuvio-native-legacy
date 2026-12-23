@@ -2274,8 +2274,8 @@ static void cbElenco(float a) {
   if (ehSerie()) {
     GfxRect b = { 596.0f, anim_mistura(694.0f, 740.0f, cbElEpsT), 22.0f + 32.0f + 12.0f + cbTextoLarg(TXT_CB_24B, i18n("Filmografia")) + 30.0f, 64.0f };
     cbCapsula(b, NV_C_GLASS_SEG_ON, a);
-    cbIcone("aj_clapperboard", b.x + 22.0f, b.y + 16.0f, 32.0f, NV_C_GLASS_FG, a);
-    cbTexto(TXT_CB_24B, i18n("Filmografia"), NV_C_GLASS_FG, b.x + 66.0f, b.y + 18.0f, a);
+    cbIcone("aj_clapperboard", b.x + 22.0f, b.y + 16.0f, 32.0f, tintafoco(NV_C_GLASS_FG), a);
+    cbTexto(TXT_CB_24B, i18n("Filmografia"), tintafoco(NV_C_GLASS_FG), b.x + 66.0f, b.y + 18.0f, a);
   } else cbAcaoP(596.0f, 742.0f, "aj_clapperboard", i18n("Filmografia"), 1, a);
   if (!cbRelHost(CB_ELENCO)) return;
   // Recolhido: "Elenco principal · N pessoas", "Elenco", Ver elenco e dois

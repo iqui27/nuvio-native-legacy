@@ -79,6 +79,7 @@ static TituloTempo detalheTempo;
 #include "botoes.h"
 #include "vertudo.h"
 #include "text.h"
+#include "tintafoco.h"
 #include "tex_cache.h"
 #include "focus.h"
 #include "anim.h"
