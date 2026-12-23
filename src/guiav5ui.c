@@ -733,10 +733,22 @@ static char edit_tela[48];
 static Uint32 edit_saida;   /* fechado com resultado: o cartao ainda apaga sobre a pagina */
 static SDL_Keycode edit_tecla;   /* a tecla que o fechou; a repeticao dela morre aqui */
 #define INPUT_SAIDA_MS 400
+/* Quanto cabe onde o texto de cada campo e guardado. O teclado para ali, em vez
+ * de aceitar mais e o fim sumir calado ao gravar. */
+static int input_max(int field){
+  size_t cabe=field==0?sizeof draft.server:field==1?sizeof draft.user:field==2?sizeof draft.password:
+    field==3?sizeof draft.playlist:field==4?sizeof draft.xmltv:field==5?sizeof query:field==6?sizeof draft.name:
+    field==7?sizeof pin_value:field==8?sizeof ((LtvPref *)0)->nome:
+    field==9?sizeof ((EdremotoCanalEdicao *)0)->nome:field==10?sizeof ((EdremotoCanalEdicao *)0)->logo:TECLADO_LONGO+1;
+  return cabe>TECLADO_LONGO?TECLADO_LONGO:(int)cabe-1;
+}
 static void input(int field,const char *title,const char *initial,int senha){
   edit=field;edit_saida=0;snprintf(edit_tela,sizeof edit_tela,"%s",screen);
   gv_ok_desde=0;gv_ok_longo=0;   /* o soltar deste OK vai para o teclado */
-  teclado_contexto("Guia TV");teclado_abrir_com(title,"",field==1||field==2?95:TECLADO_LONGO,alphabet,initial);
+  teclado_contexto("Guia TV");teclado_abrir_com(title,"",input_max(field),alphabet,initial);
+  /* Nome, busca, usuario e senha levam acento, e o endereco guardado (celular)
+   * pode levar: sem isto o Concluir sem mexer em nada ja tirava letras. */
+  teclado_aceitar_utf8(1);
   if(senha){teclado_tipo(TECLADO_TIPO_SENHA);teclado_mascarar(1);}
 }
 /* Teclas ao lado dos campos de "Dados do provedor": as mesmas 7 colunas, com o
@@ -1817,7 +1829,7 @@ static void activate(int id){
       char *value=credential_field==6?draft.name:credential_field==1?draft.user:credential_field==2?draft.password:draft.type?draft.playlist:draft.server;
       size_t cap=credential_field==6?sizeof draft.name:credential_field==1?sizeof draft.user:credential_field==2?sizeof draft.password:draft.type?sizeof draft.playlist:sizeof draft.server;
       size_t n=strlen(value);
-      if(id==100+CRED_APAGA){if(n)value[n-1]=0;}else if(n+1<cap){value[n]=cred_tecla(id-100);value[n+1]=0;}use_saved=0;return;
+      if(id==100+CRED_APAGA){int fim=-1;busca_apagar_antes(value,n,&fim);}else if(n+1<cap){value[n]=cred_tecla(id-100);value[n+1]=0;}use_saved=0;return;
     }
     if(id==5){pg_tras();return;}
     if(id==6){credential_field=6;credential_caixa=0;input(6,"Nome",draft.name,0);return;}
