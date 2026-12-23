@@ -20,6 +20,7 @@
 #include "rede.h"
 #include "tex_cache.h"
 #include "text.h"
+#include "artechega.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -789,11 +790,13 @@ void trocaarte_desenhar(const char *logoPagina) {
     }
     if (aba == 0) {
       GLuint t = tex_obter_larg(c->mostra, TA_W);
+      float k = arte_chega(c->mostra, t != 0, SDL_GetTicks());
+      if (k < 1.0f) gfx_esqueleto(r, 12.0f / r.h, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
       if (t) {
         gfx_tex_aspect_atual = tex_aspecto(c->mostra);
-        gfx_rect(r, t, GFX_CARD, 0, 0, 0, 12.0f / r.h, 0, 0, 0, a);
+        gfx_rect(r, t, GFX_CARD, 0, 0, 0, 12.0f / r.h, 0, 0, 0, a * k);
         gfx_tex_aspect_atual = 0.0f;
-      } else gfx_esqueleto(r, 12.0f / r.h, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
+      }
     } else {
       // Logo sobre um cinza medio-escuro: o preto chapado some com o logo
       // escuro (GFX_MARCA pinta branco, mas o PNG colorido nao).

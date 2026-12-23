@@ -41,6 +41,7 @@
 #include "companion.h"
 #include "companionui.h"
 
+#include "artechega.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -1569,18 +1570,18 @@ static void desenharDestaques(Uint32 agora, float a) {
       if (fd > 0.0f) doorSuperficieFoco((GfxRect){ cx - 12.0f, PF_DEST_Y - 12.0f, PF_CARD_W + 24.0f,
                                             PF_CARD_ART_H + 74.0f + 24.0f }, fd, a);
       GLuint tex = art[0] ? tex_obter_larg(art, PF_CARD_W) : 0;
+      float k = arte_chega(art, tex != 0, agora);
+      if (k < 1.0f) painelSuperficie(ar, 20.0f, a);
       if (tex) {
         gfx_tex_aspect_atual = tex_aspecto(art);
-        gfx_rect(ar, tex, GFX_VITRINE, 0, .5f, 0, NV_R_TILE / ar.h, 0, 0, 0, a);
+        gfx_rect(ar, tex, GFX_VITRINE, 0, .5f, 0, NV_R_TILE / ar.h, 0, 0, 0, a * k);
         gfx_tex_aspect_atual = 0;
         // A vinheta começa na metade inferior e não escurece a lateral.
         GfxRect base = { ar.x, ar.y + ar.h * .5f, ar.w, ar.h * .5f };
         gfx_rect(base, 0, GFX_BRILHO_TOPO, 0, 1.f, .01f, NV_R_TILE / base.h,
-                 GFX_TOK_RGB(NV_C_BG), a * .45f);
+                 GFX_TOK_RGB(NV_C_BG), a * k * .45f);
         if (ajustes_vidro()) gfx_anel(ar, NV_R_TILE / ar.h, 1.f, GFX_TOK_RGB(NV_C_GLASS_HIGHLIGHT),
-                                     GFX_TOK_A(NV_C_GLASS_HIGHLIGHT) * a);
-      } else {
-        painelSuperficie(ar, 20.0f, a);
+                                     GFX_TOK_A(NV_C_GLASS_HIGHLIGHT) * a * k);
       }
     }
     escreverTokBruta(papelBodyL(), dc->tit, NV_C_GLASS_FG,
@@ -1717,12 +1718,12 @@ static void desenharCartazesDiario(GfxRect dr, int semDadosMsg, float a) {
     for (int k = 0; k < np; k++) {
       GfxRect pr = { sx + (float)k * (pw + pgap), sy, pw, ph };
       GLuint tex = tex_obter_larg(previasPosters[k], pw);
+      float aArte = arte_chega(previasPosters[k], tex != 0, SDL_GetTicks());
+      if (aArte < 1.0f) corTok(pr, 8.0f / ph, NV_C_GLASS_INFO, a);
       if (tex) {
         gfx_tex_aspect_atual = tex_aspecto(previasPosters[k]);
-        gfx_rect(pr, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 8.0f / ph, 0.0f, 0.0f, 0.0f, a);
+        gfx_rect(pr, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 8.0f / ph, 0.0f, 0.0f, 0.0f, a * aArte);
         gfx_tex_aspect_atual = 0;
-      } else {
-        corTok(pr, 8.0f / ph, NV_C_GLASS_INFO, a);
       }
     }
   }
@@ -1751,6 +1752,20 @@ static const char *tituloPorta(int idx) {
 
 // A legenda do Diário e os cabeçalhos sociais abrem espaço para
 // o conteúdo até o início da janela de entrada da página.
+// A curva parte depressa: medido por `p`, na volta o conteudo da pagina sumia num
+// quadro e o hub so comecava abaixo de p = 0,6 — a cena ficava vazia no meio. O
+// conteudo apaga em 110 ms de relogio e o hub ja aparece por tras do cartao.
+static float t01ConteudoA(void) {
+  // Reduzido: as duas paginas ocupam o mesmo lugar, entao uma sai e a outra entra.
+  if (t01.red) return f07_c01((t01.p - 0.35f) / 0.65f);
+  if (t01.dir >= 0) return f07_morph_conteudo(&t01);
+  F07Morph antes = t01;
+  antes.p = t01.p0;
+  return f07_morph_conteudo(&antes) * (1.0f - f07_c01(t01.s / 110.0f));
+}
+static float t01HubA(void) {
+  return 1.0f - (t01.red ? f07_c01(t01.p / 0.65f) : f07_c01((t01.p - 0.25f) / 0.65f));
+}
 static float t01ProgressoPorta(void) {
   float t = f07_c01(t01.p / .75f);
   return t * t * (3.f - 2.f * t);
@@ -2080,7 +2095,8 @@ static void desenharSobreDireita(float a) {
         char titEp[192], sub[160], rot[24] = "", dat[40] = "";
         time_t tx = (time_t)sn->quando;
         struct tm tmS;
-        if (em) doorSuperficieFoco((GfxRect){ lr.x - 10.0f, lr.y, lr.w + 20.0f, lr.h }, 1.0f, a);
+        float fs = foco_vivo(&sonoIdx, i, em);
+        if (fs > 0.0f) doorSuperficieFoco((GfxRect){ lr.x - 10.0f, lr.y, lr.w + 20.0f, lr.h }, fs, a);
         {
           CatItem ci;
           const char *art = "";
@@ -2089,12 +2105,12 @@ static void desenharSobreDireita(float a) {
           else if (diario_nome(sn->id, tb, sizeof tb, NULL, pb, sizeof pb)) art = pb;
           GfxRect th = { lr.x, lr.y + 7.0f, 120.0f, 68.0f };
           GLuint tex = art[0] ? tex_obter_larg(art, 120.0f) : 0;
+          float k = arte_chega(art, tex != 0, SDL_GetTicks());
+          if (k < 1.0f) painelSuperficie(th, 10.0f, a);
           if (tex) {
             gfx_tex_aspect_atual = tex_aspecto(art);
-            gfx_rect(th, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 10.0f / th.h, 0.0f, 0.0f, 0.0f, a);
+            gfx_rect(th, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 10.0f / th.h, 0.0f, 0.0f, 0.0f, a * k);
             gfx_tex_aspect_atual = 0;
-          } else {
-            painelSuperficie(th, 10.0f, a);
           }
         }
         if (sn->t || sn->e) snprintf(titEp, sizeof titEp, "%s · S%d · E%d", sn->titulo, sn->t, sn->e);
@@ -2108,8 +2124,8 @@ static void desenharSobreDireita(float a) {
         plrui_limpar_sep(sub);
         escreverTokBruta(papelBodyL(), titEp, NV_C_GLASS_FG, lr.x + 140.0f, lr.y + 12.0f, 620.0f, a);
         escreverTokBruta(papelCap(), sub, NV_C_GLASS_FG_45, lr.x + 140.0f, lr.y + 44.0f, 620.0f, a);
-        escreverTok(papelCap(), i18n("Retomar"), em ? NV_C_GLASS_FG : NV_C_GLASS_FG_66,
-                    lr.x + lr.w - 90.0f, lr.y + 28.0f, 90.0f, a);
+        escreverTok(papelCap(), i18n("Retomar"), NV_C_GLASS_FG, lr.x + lr.w - 90.0f, lr.y + 28.0f, 90.0f,
+                    a * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1.0f, fs));
       }
     }
   }
@@ -2119,7 +2135,8 @@ static void desenharSobreDireita(float a) {
     GfxRect mr = { SB_MAPA_X, SB_MAPA_Y, SB_MAPA_W, SB_MAPA_H };
     int k, maxQ = 1;
     char leg[128];
-    if (focoZ2 == Z2_MAPA) doorSuperficieFoco((GfxRect){ mr.x - 16.0f, mr.y - 12.0f, mr.w + 32.0f, mr.h + 24.0f }, 1.0f, a);
+    float fm = foco_vivo(&mapaDados, 0, focoZ2 == Z2_MAPA);
+    if (fm > 0.0f) doorSuperficieFoco((GfxRect){ mr.x - 16.0f, mr.y - 12.0f, mr.w + 32.0f, mr.h + 24.0f }, fm, a);
     escreverTok(papelTitle(), i18n("Mapa de Descobertas"), NV_C_GLASS_FG, mr.x, mr.y, mr.w, a);
     for (k = 0; k < CQD_DECADAS; k++) if (mapaDados.decadaQtd[k] > maxQ) maxQ = mapaDados.decadaQtd[k];
     for (k = 0; k < CQD_DECADAS; k++) {
@@ -2169,8 +2186,8 @@ static void desenharMapaTelaCheia(float a) {
     snprintf(anoS, sizeof anoS, "%d", CQD_DECADA_INI + k * 10);
     if (q == 1) snprintf(qtdS, sizeof qtdS, "%s", i18n("1 título"));
     else snprintf(qtdS, sizeof qtdS, i18n("%d títulos"), q);
-    escreverTokBruta(papelBodyL(), anoS, q > 0 || f > 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_45,
-                     cr.x + 18.0f, cr.y + 20.0f, 100.0f, a);
+    escreverTokBruta(papelBodyL(), anoS, NV_C_GLASS_FG, cr.x + 18.0f, cr.y + 20.0f, 100.0f,
+                     a * (q > 0 ? 1.0f : anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_45), 1.0f, f)));
     escreverTokBruta(papelCap(), qtdS, NV_C_GLASS_FG_66, cr.x + 18.0f, cr.y + 68.0f, 110.0f, a);
 
     // Barra na base do card
@@ -2195,9 +2212,10 @@ static void desenharMapaTelaCheia(float a) {
       if (e < 2 && mapaDados.decadaEx[mapaDecIdx][e][0]) {
         const char *pb = mapaPosters[mapaDecIdx][e];
         GLuint tex = pb[0] ? tex_obter_larg(pb, pr.w) : 0;
+        float k = arte_chega(pb, tex != 0, SDL_GetTicks());
         if (tex) {
           gfx_tex_aspect_atual = tex_aspecto(pb);
-          gfx_rect(pr, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 14.0f / pr.h, 0.0f, 0.0f, 0.0f, a);
+          gfx_rect(pr, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 14.0f / pr.h, 0.0f, 0.0f, 0.0f, a * k);
           gfx_tex_aspect_atual = 0;
         } else {
           corTok(pr, 14.0f / pr.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_INFO, a);
@@ -3087,8 +3105,8 @@ static void t01TituloSocial(GfxRect r, float tam, float a) {
 // quatro portas. Só o Diário mantém o painel no destino.
 static void desenharCenaMorph(Uint32 ms, float a, void (*pagina)(float alfa)) {
   int diario = t01Porta == 0;
-  float p = t01.p, u = f07_morph_conteudo(&t01);
-  float hub = f07_morph_hub_alfa(&t01);
+  float p = t01.p, u = t01ConteudoA();
+  float hub = t01HubA();
   float q = t01.red ? 1.f : p;
   float x0 = PF_PAGE_X + (float)t01Porta * (PF_DOOR_W + PF_DOOR_GAP);
   float origem[4] = { x0, PF_DOOR_Y, PF_DOOR_W, PF_DOOR_H };
@@ -3246,7 +3264,7 @@ void perfil_desenhar(Uint32 agora) {
 
   if (t01Porta >= 2 && t01.dir) {
     // Uma luz só. Do Hub (0x66) à página social (0x55) e de volta.
-    unsigned luz = (unsigned)(0x66 - (0x66 - 0x55) * f07_morph_conteudo(&t01) + .5f);
+    unsigned luz = (unsigned)(0x66 - (0x66 - 0x55) * t01ConteudoA() + .5f);
     f07_fundo_radial(a, NV_C_HERO_PURPLE, luz, .08f, .02f);
   } else if (emTravas) f07_social_fundo(a);
   else desenharFundo(a);
@@ -3274,7 +3292,7 @@ void perfil_desenhar(Uint32 agora) {
 void perfil_teste_t01_avancar(float dt) { f07_morph_passo(&t01, dt); }
 
 float perfil_teste_t01_progresso(float *conteudo) {
-  if (conteudo) *conteudo = f07_morph_conteudo(&t01);
+  if (conteudo) *conteudo = t01ConteudoA();
   return t01.p;
 }
 
