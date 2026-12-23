@@ -39,7 +39,7 @@ int main(void){
   gv_top=5;gv_lin=5;gv_rol=5;gv_rol_v=0;gv_dt=1.0f/60;
   key(SDLK_UP);CHECK(gv_zone==0&&gv_lin==4,"visible grid top Up reaches previous channel");
   gd_grade(gd_doca());
-  CHECK(gv_top==4&&gv_rol>4&&gv_rol<5,"Up scrolls smoothly above visible window");
+  CHECK(gv_top==3&&gv_rol>3&&gv_rol<5,"Up scrolls smoothly and keeps the previous channel in view");
   for(int row=3;row>=0;row--){
     key(SDLK_UP);CHECK(gv_zone==0&&gv_lin==row,"Up reaches every earlier channel");gd_grade(gd_doca());
   }
@@ -52,7 +52,7 @@ int main(void){
   gv_top=0;gv_lin=vis-1;gv_rol=0;gv_rol_v=0;
   key(SDLK_DOWN);CHECK(gv_zone==0&&gv_lin==vis,"visible grid bottom Down reaches next channel");
   gd_grade(gd_doca());
-  CHECK(gv_top==1&&gv_rol>0&&gv_rol<1,"Down scrolls smoothly beyond visible window");
+  CHECK(gv_top==2&&gv_rol>0&&gv_rol<2,"Down scrolls smoothly and keeps the next channel in view");
   for(int row=gv_lin+1;row<gv_match;row++){
     key(SDLK_DOWN);CHECK(gv_zone==0&&gv_lin==row,"Down reaches every later channel");gd_grade(gd_doca());
   }
@@ -120,7 +120,7 @@ int main(void){
   snprintf(gv_pagina,sizeof gv_pagina,"grade");
   CHECK(failures==0,"layout contract complete");
   gv_fonte[0]=0;gv_grupo[0]=0;gd_doca_alta=0;gd_doca_p=0;
-  gv_edge_x=0;gv_edge_y=0;gv_top=0;gv_lin=0;gv_rol=0;gv_rol_v=0;gv_gfoco.ok=0;
+  gv_edge_x=0;gv_edge_y=0;gv_top=0;gv_lin=0;gv_rol=0;gv_rol_v=0;gd_foco_grade.w=0;
   failures+=guiav5_existing_main();
   return failures?1:0;
 }
