@@ -8,16 +8,19 @@ float gfx_escala_txt(void) { return 1.0f; }
 static float rail = 144.0f;
 float ajustes_rail_largura_fixa(void) { return rail; }
 static AgItem itens[3];
+static AgItem *diaFalso;        // the day panel's own list
 static int nItens;
 static const char *depois[3];   // the order the next agenda_montar leaves
 int agenda_n(void) { return nItens; }
-const AgItem *agenda_lista(int i) { return i >= 0 && i < nItens ? &itens[i] : NULL; }
+const AgItem *agenda_lista(int i) { return i >= 0 && i < nItens ? &(diaFalso ? diaFalso : itens)[i] : NULL; }
 int agenda_montar(void) {
   for (nItens = 0; nItens < 3 && depois[nItens]; nItens++)
     snprintf(itens[nItens].imdb, sizeof itens[0].imdb, "%s", depois[nItens]);
   return nItens;
 }
-int agenda_dias(const char *data) { (void)data; return -1; }
+static int diasDe = -1;
+int agenda_dias(const char *data) { (void)data; return diasDe; }
+int agenda_semana(const char *iso) { (void)iso; return 2; }
 
 // Drag a scrollable Agenda list: only Mobile may capture it (TV drag = arrows).
 static void agendaArrasto(int mobile) {
@@ -73,6 +76,33 @@ static void remontagem(void) {
   foco = 0; ctxItem = -1;
 }
 
+// TV, a day with two episodes: walking down to the last one brings the three
+// upcoming releases into the panel, and that episode still fits whole.
+static void diaComDois(void) {
+  static AgItem dia[5];
+  static const char *const datas[5] = { "2026-12-23", "2026-12-23", "2026-12-24", "2026-12-26", "2027-01-02" };
+  float janela = tvArea().h - 127.0f, passo = TV_DIA_CARD + TV_DIA_VAO;
+  diaFalso = dia; nItens = 5; diasDe = 1;
+  for (int i = 0; i < 5; i++) snprintf(dia[i].dataProx, sizeof dia[i].dataProx, "%s", datas[i]);
+  vistaMes = 1; ctxAberto = 0; focoCabecalho = 0;
+  selecionaData(2026, 12, 23);
+  assert(eventosDoDia(NULL, 0) == 2 && tvDiaProx() == 3);
+  calPainel = 1; calEvento = 0;
+  tvAtualizar(0.016f, 1);
+  assert(tvDiaY == 0.0f);
+  calEvento = 1;
+  tvAtualizar(0.016f, 1);
+  assert(tvDiaY <= passo);                                                   // the card's top
+  assert(2.0f * passo + 64.0f + 77.0f * 3.0f - 10.0f - tvDiaY <= janela);    // the last release
+  calEvento = 0;
+  tvAtualizar(0.016f, 1);
+  assert(tvDiaY == 0.0f);
+  nItens = 2; calEvento = 1;                                                 // nothing upcoming
+  tvAtualizar(0.016f, 1);
+  assert(tvDiaY <= passo && passo + TV_DIA_CARD - tvDiaY <= janela);
+  diaFalso = NULL; nItens = 0; diasDe = -1; vistaMes = calPainel = calEvento = 0;
+}
+
 int main(void) {
   remontagem();
   agendaArrasto(0);
@@ -81,6 +111,7 @@ int main(void) {
   layout_modo_definir(0);
   agendaTv(0.0f);     // the boards
   agendaTv(144.0f);   // the sidebar pinned open
+  diaComDois();
 
   // Same aspect ratio in Mobile retains the stacked, scrollable calendar.
   layout_modo_definir(1);
