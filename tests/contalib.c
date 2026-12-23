@@ -154,10 +154,13 @@ int cat_acrescentar_lote(const CatItem *v, int qtd, int *saidaIdx) {
 
 static char histId[16][24];
 static char histTipo[16][8];
+static long long histMs[16];
 static int  nHist;
 
-void cat_historico_definir_id(const char *imdb, const char *tipo, int visto) {
+// A data de "assistido em" vem da conta: o duble guarda o instante recebido.
+void cat_historico_definir_tempo(const char *imdb, const char *tipo, int visto, long long ms) {
   if (!visto || nHist >= 16) return;
+  histMs[nHist] = ms;
   snprintf(histId[nHist], sizeof histId[nHist], "%s", imdb ? imdb : "");
   snprintf(histTipo[nHist], sizeof histTipo[nHist], "%s", tipo ? tipo : "");
   nHist++;
@@ -166,6 +169,12 @@ void cat_historico_definir_id(const char *imdb, const char *tipo, int visto) {
 static int histTem(const char *imdb) {
   int i;
   for (i = 0; i < nHist; i++) if (!strcmp(histId[i], imdb)) return 1;
+  return 0;
+}
+
+static long long histMsDe(const char *imdb) {
+  int i;
+  for (i = 0; i < nHist; i++) if (!strcmp(histId[i], imdb)) return histMs[i];
   return 0;
 }
 
@@ -339,6 +348,8 @@ int main(void) {
   confere("o filme foi marcado", histTem("tt0111161"), 1);
   confere("a serie sem episodio tambem", histTem("tt0944947"), 1);
   confere("os episodios NAO marcaram a serie inteira", histTem("tt0903747"), 0);
+  confere("o filme levou a data que a conta mandou", histMsDe("tt0111161") == 1788124500000LL, 1);
+  confere("a serie tambem levou a dela", histMsDe("tt0944947") == 1756300000000LL, 1);
   confere("vistos vazio tambem e recusado", contalib_ler_vistos("[]"), -1);
   confere("e os guardados sobrevivem", contalib_n_vistos(), 4);
 
