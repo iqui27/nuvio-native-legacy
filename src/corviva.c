@@ -789,8 +789,8 @@ void corviva_quadro(float dt, int modo, int usarLogo, int reduzido) {
     }
     deForca = nv_ambiente_forca; paraForca = forca; alvoForca = forca;
     deReserva = nv_acento_reserva; paraReserva = fonteOk ? 0.0f : 1.0f;
-    // Primeiro quadro (cor do arranque) e animacoes reduzidas: sem transicao.
-    t = (!iniciado || reduzido) ? 1.0f : 0.0f;
+    // Primeiro quadro (cor do arranque): sem transicao.
+    t = iniciado ? 0.0f : 1.0f;
     if (iniciado) retargets++;
     iniciado = 1;
     if (t >= 1.0f) {
@@ -805,10 +805,10 @@ void corviva_quadro(float dt, int modo, int usarLogo, int reduzido) {
   alvoGrad = grad;
   if (t < 1.0f) {
     float e, u;
-    t += dt / CV_DURACAO_S;
-    if (reduzido || t > 1.0f) t = 1.0f;
+    t += dt / (reduzido ? 0.120f : CV_DURACAO_S);
+    if (t > 1.0f) t = 1.0f;
     u = 1.0f - t;
-    e = 1.0f - u * u * u;
+    e = reduzido ? t : 1.0f - u * u * u;
     for (k = 0; k < CV_NCOR; k++) {
       if (t >= 1.0f) { memcpy(corAtual(k), alvo[k], sizeof alvo[k]); continue; }
       { float l[3] = { deL[k][0] + (paraL[k][0] - deL[k][0]) * e,

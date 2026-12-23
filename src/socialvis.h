@@ -228,6 +228,9 @@ const SvEvento *socialvis_evento(int i);
 // Os eventos CRUS (antes da limpeza), mais novo primeiro, com o que me
 // mandaram (SV_MANDOU). E de onde amigostitulo.c tira progresso e reacoes.
 int  socialvis_n_brutos(void);
+// Sobe quando os eventos brutos mudam, mesmo que o feed limpo e as pessoas
+// fiquem iguais (ai socialvis_revisao nao anda).
+unsigned socialvis_revisao_brutos(void);
 const SvEvento *socialvis_bruto(int i);
 // A limpeza do feed, pura (para o teste). `ev` ja ordenado (agora na frente,
 // mais novo primeiro). Devolve quantos foram para `saida`.

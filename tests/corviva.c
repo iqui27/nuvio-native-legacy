@@ -270,11 +270,11 @@ int main(void) {
   quadros(40, 1 / 60.0f, CORVIVA_IMERSIVA, 0, NULL, 0);
   ok(igual3(nv_cor_fundo_viva, FUNDO, 0.002f), "fundo fica #0D0D0D em qualquer modo");
   quadros(40, 1 / 60.0f, CORVIVA_SIMPLES, 0, NULL, 0);
-  // animacoes reduzidas: troca no primeiro quadro depois do assentar
+  // animacoes reduzidas: funde em 120 ms depois do assentar
   { float a[3];
-    quadros(10, 1 / 60.0f, CORVIVA_SIMPLES, 1, "https://arte/laranja", CORVIVA_PLAYER);
+    quadros(20, 1 / 60.0f, CORVIVA_SIMPLES, 1, "https://arte/laranja", CORVIVA_PLAYER);
     corviva_acento(&a[0], &a[1], &a[2]);
-    ok(igual3(a, laranja.acento, 0.002f), "animacoes reduzidas: sem transicao"); }
+    ok(igual3(a, laranja.acento, 0.002f), "animacoes reduzidas: funde em 120 ms"); }
   // desligado: rosa de reserva
   { float a[3]; quadros(40, 1 / 60.0f, CORVIVA_DESLIGADA, 0, NULL, 0);
     corviva_acento(&a[0], &a[1], &a[2]);

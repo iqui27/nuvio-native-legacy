@@ -92,7 +92,7 @@ static int optDesligadaEm(const char *s) {
 void gpun_opt_b2_atualizar(void) {
   int desligado = optDesligadaEm(getenv("NUVIO_OPT_OFF"));
   if (!desligado) {
-    FILE *fp = fopen("/tmp/nuvio-opt-off", "r");
+    FILE *fp = nv_opt_arquivo();
     if (fp) {
       char buf[256];
       size_t lido = fread(buf, 1, sizeof buf - 1, fp);

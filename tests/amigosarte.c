@@ -8,7 +8,7 @@
 static SvEvento brutos[SV_EVENTOS_MAX], feed[SV_EVENTOS_MAX], *externo;
 static SvAmigo amigos[SV_AMIGOS_MAX];
 static int nBrutos, nFeed, nAmigos, nExterno, nCtts, temExterno;
-static unsigned rev, hashUlt;
+static unsigned rev, hashUlt, revBrutos, hashBrutos, entradaUlt;
 static CatItem catalog[8];
 static int count = 1, batches;
 int cat_indice_por_imdb(const char *id) {
@@ -21,14 +21,14 @@ int cat_acrescentar_lote(const CatItem *v, int n, int *indices) {
   assert(count + n <= 8);
   memcpy(catalog + count, v, sizeof *v * n); count += n; return n;
 }
-static int svDoServidor(SvEvento *v, int n) { (void)v; (void)n; return -1; }
+static int svDoServidor(SvEvento *v, int n, int *igual) { (void)v; (void)n; (void)igual; return -1; }
 #define REC_CONTATOS_MAX 1
 static int ctts[1];
 static int recomenda_contatos(int *v, int n) { (void)v; (void)n; return 0; }
 static void dasRecomendacoes(void) {}
 static void svDoQueExiste(void) {}
 static void agrupar(void) { nFeed = nBrutos; memcpy(feed, brutos, sizeof *feed * nFeed); }
-static unsigned fnv(unsigned h, const void *p, size_t n) {
+static unsigned hashLargo(unsigned h, const void *p, size_t n) {
   const unsigned char *b = p; while (n--) h = (h ^ *b++) * 16777619u; return h;
 }
 #include "feed.inc"
