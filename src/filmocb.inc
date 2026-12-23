@@ -88,10 +88,27 @@ static float fcTextoCorta(TxtEstilo est, const char *s, unsigned cor, float x, f
   if (a > 0.002f) txt_desenhar_alpha(l, x, y, a * GFX_TOK_A(cor));
   return (float)l.w;
 }
+// Um trecho da meta escrito por desc_duracao_min, lido pelo mesmo molde do
+// idioma ("1 時間 35 分", "1t 35min"). 0 = nao e uma duracao.
+static int fcDuracaoLida(const char *s) {
+  static const char *const MOLDE[3] = { "%dh %dmin", "%dh", "%dmin" };
+  for (int k = 0; k < 3; k++) {
+    char m[96];
+    int a = 0, b = 0, fim = 0;
+    snprintf(m, sizeof m, "%s%%n", i18n(MOLDE[k]));
+    if (k ? sscanf(s, m, &a, &fim) != 1 : sscanf(s, m, &a, &b, &fim) != 2) continue;
+    while (fim && s[fim] == ' ') fim++;
+    if (fim && (!s[fim] || !strncmp(s + fim, "\xc2\xb7", 2))) return k == 0 ? a * 60 + b : k == 1 ? a * 60 : a;
+  }
+  return 0;
+}
 // Minutos do fim da meta do filme ("2015 · 1h 35min"); 0 = o catalogo nao tem.
 static int fcMetaMin(const CatItem *it) {
   const char *s = it && !strcmp(it->tipo, "movie") ? strstr(it->meta, "\xc2\xb7") : NULL;
   int total = 0;
+  for (const char *p = s; p; p = strstr(p + 2, "\xc2\xb7"))
+    if ((total = fcDuracaoLida(p + 2)) > 0) return total;
+  // Meta de outra origem ou gravada noutro idioma: "1h 35min", "95 min".
   for (s = s ? s + 2 : ""; *s;) {
     int v = 0;
     if (*s < '0' || *s > '9') { s++; continue; }
