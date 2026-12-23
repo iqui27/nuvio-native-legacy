@@ -1842,6 +1842,9 @@ static const char *appLiveTvMotivo(void) {
 static void appAbrirTelaInicialPerfil(void);
 static void trocaCongelar(void);
 static void trocaCongelarTudo(void);
+// Os Ajustes so pedem para sair depois de se apagarem e soltarem as miniaturas:
+// a copia deles e o fundo liso, de onde a tela nova surge.
+static int trocaApagada;
 static int  appTratarTeclaCor(const SDL_Event *e, int contexto);
 static void abrirTelaFilha(Tela nova);
 static void trocarTela(Tela nova) {
@@ -11267,6 +11270,7 @@ void app_atualizar(float dt, Uint32 agora) {
               || (tela == TELA_AJUSTES    && ajustes_quer_sair())
               || (tela == TELA_DIAGNOSTICO && diagnostico_quer_sair());
     if (fechar) {
+      trocaApagada = tela == TELA_AJUSTES;
       // ESQUERDA na borda abre a barra SOBRE a tela atual. Voltar continua
       // sendo a saída normal para a Home; assim o foco da tela não é perdido
       // só para alcançar a navegação principal.
@@ -11310,6 +11314,7 @@ void app_atualizar(float dt, Uint32 agora) {
         voltarTela();
       }
       saiuPorEsquerda = saiuPorCima = 0;
+      trocaApagada = 0;
     }
   } else if (home_quer_sair()) {
     sair = 1;
@@ -13087,19 +13092,28 @@ static void trocaCongelarCom(int tudo) {
   float esc = gfx_px_por_unidade(), grupo = gfx_opacidade_grupo;
   Uint32 agora = SDL_GetTicks();
   if (!troca.viva || troca.inteira || player_visivel() || gfx_mini_ativo() || gfx_snap_ativo()) return;
+  // Os Ajustes assam as proprias miniaturas ao desenhar, e uma miniatura dentro da
+  // outra encerra a de fora: a primeira passada, na tela que sera refeita, as apronta.
+  if (tela == TELA_AJUSTES && !trocaApagada) desenharCena(agora);
   if (!gfx_mini_alvo(&novo, (int)(NV_TELA_W * esc + 0.5f), (int)(NV_TELA_H * esc + 0.5f))) return;
   gfx_mini_comecar(&novo, 0.0f, 0.0f, esc);
   gfx_opacidade_grupo = 1.0f;
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
   if (tela == TELA_LOGIN) login_desenhar(agora);
   else if (tela == TELA_ESCOLHA_PERFIL) perfilsel_desenhar(agora);
-  else {
+  else if (!trocaApagada) {
     desenharCena(agora);
     if (srvsetup_aberto()) srvsetup_desenhar(agora);
     if (!detail_cobre_tela()) vertudo_desenhar(agora);
     detail_desenhar(agora);
     if (tudo && menu_visivel() && sidebar_permitida()) menu_desenhar(agora);
     if (tudo) ilha_desenhar(agora);
+  }
+  if (!gfx_mini_ativo()) {   // a cena encerrou o alvo: sem copia boa, sem fusao
+    gfx_opacidade_grupo = grupo;
+    gfx_mini_liberar(&novo);
+    trocaSoltar();
+    return;
   }
   if (troca.ativa) trocaPintar();
   gfx_mini_terminar();

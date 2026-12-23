@@ -958,31 +958,38 @@ void salaui_desenhar(void) {
   if (suTela.estado == M21_FECHADO) return;
   int linhasAntes = txt_rasterizadas;
   ponteiro_camada();
+  // A espera do celular e uma pagina inteira: ela se funde por cima da votacao, ao
+  // entrar e ao sair, e a votacao nao chega a apagar.
+  static float esperaVis;
   int espera = suEsperaCelular();
-  if (!espera || suTela.estado != M21_ABERTO) suFundo();
+  float passo = anim_dt_quadro * 1000.0f / (reduzido() ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_SETTINGS_SCENE_MS);
+  if (suTela.estado != M21_ABERTO || passo <= 0) esperaVis = espera;
+  else esperaVis = anim_clamp(esperaVis + (espera ? passo : -passo), 0, 1);
+  int soEspera = esperaVis >= 1;
+  if (!soEspera || suTela.estado != M21_ABERTO) suFundo();
   float a = suTela.alfaConteudo;
   if (a <= 0) return;
   GfxRecorteAnt recorte = modal21_p5_recorte_iniciar(&suTela);
-  // Trocar de pagina dentro da sala: a nova entra como o resultado, de 55% a 100%.
-  // A primeira pagina vem com a abertura da propria tela.
+  // As outras trocas: a nova entra como o resultado, de 55% a 100%.
   static int paginaAntes = -1;
   static float paginaMs = SU_TRANSICAO_MS;
-  int pagina = espera ? 0 : semBaralho || semRede ? 1 : sala.fase < SALA_DECIDIDO ? 2 : 3;
-  if (suTela.estado != M21_ABERTO) paginaMs = SU_TRANSICAO_MS;
-  else if (pagina != paginaAntes && paginaAntes >= 0 && pagina != 3) paginaMs = 0;
+  int pagina = espera ? paginaAntes : semBaralho || semRede ? 1 : sala.fase < SALA_DECIDIDO ? 2 : 3;
+  if (suTela.estado != M21_ABERTO || soEspera) paginaMs = SU_TRANSICAO_MS;
+  else if (pagina != paginaAntes && paginaAntes >= 0 && pagina != 3 && esperaVis <= 0) paginaMs = 0;
   else paginaMs = fminf(SU_TRANSICAO_MS, paginaMs + anim_dt_quadro * 1000.0f);
   if (anim_dt_quadro <= 0) paginaMs = SU_TRANSICAO_MS;
   paginaAntes = pagina;
-  a *= modal21_crossfade(paginaMs, SU_TRANSICAO_MS, reduzido());
-  if (espera) suEntradaSemParticipantes(a);
-  else if (semBaralho || semRede) suIndisponivel(a);
-  else if (sala.fase < SALA_DECIDIDO) suEntrada(&sala, a);
+  float ap = a * modal21_crossfade(paginaMs, SU_TRANSICAO_MS, reduzido());
+  if (soEspera) { }
+  else if (semBaralho || semRede) suIndisponivel(ap);
+  else if (sala.fase < SALA_DECIDIDO) suEntrada(&sala, ap);
   else {
     /* T1/T2: superficie unica, entrada linear 55% -> 100% em 160 ms (corte em RM). */
     float t = modal21_crossfade(transicaoMs, SU_TRANSICAO_MS, reduzido());
-    suResultado(a * t);
+    suResultado(ap * t);
   }
-  if (!espera) suRelogio(1850, 63, a);
+  if (!soEspera) suRelogio(1850, 63, ap);
+  if (esperaVis > 0) suEntradaSemParticipantes(a * anim_suave(esperaVis));
   modal21_p5_recorte_encerrar(recorte);
   if (interativa() && !semRede && !semBaralho && sala.fase < SALA_DECIDIDO &&
       txt_rasterizadas == linhasAntes) suPrepararResultado();
