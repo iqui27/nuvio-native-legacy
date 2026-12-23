@@ -29,6 +29,7 @@ typedef struct {
   const StreamfitDiagControle *controle;
   uint64_t inicioMs;
   int n, invalida;
+  int trecho; /* extra connection: counts only on a real 206 */
   uint64_t bytes;
   int kbps[STREAMFIT_AMOSTRAS_MAX];
 } Medida;
@@ -45,7 +46,9 @@ static void intervalo(const RedeIntervalo *v, void *arg) {
   if (m->n >= STREAMFIT_AMOSTRAS_MAX || v->bytes > UINT64_MAX / 8) { m->invalida = 1; return; }
   taxa = v->bytes * 8 / v->ms; /* bits/ms == kbps; actual interval duration */
   if (taxa > 10000000) { m->invalida = 1; return; }
-  if (diagnostico_vazao_viva) {
+  /* A 200 on an extra connection is the file from byte 0 again: the final
+   * result drops it, so the live number must not add it either. */
+  if (diagnostico_vazao_viva && (!m->trecho || v->status == 206)) {
     uint64_t gasto = streamfit_agora_ms() - m->inicioMs, corpo = (uint64_t)v->inicio_ms + v->ms;
     diagnostico_vazao_viva(m->n, (int)taxa, gasto >= corpo && gasto - corpo < 60000 ? (int)(gasto - corpo) : -1);
   }
@@ -84,7 +87,7 @@ static void *extraFio(void *a) {
   Extra *x = a;
   RedePedido p = {0}; RedeResposta r;
   const char *vet[66]; char faixa[64]; int nc = 0;
-  x->m.controle = x->ctl;
+  x->m.controle = x->ctl; x->m.trecho = 1;
   if (x->cab) for (; nc < 64 && x->cab[nc]; nc++) vet[nc] = x->cab[nc];
   snprintf(faixa, sizeof faixa, "Range: bytes=%ld-", x->inicio); vet[nc++] = faixa; vet[nc] = NULL;
   p.url = x->url; p.cabecalhos = vet; p.seguir = 1;
