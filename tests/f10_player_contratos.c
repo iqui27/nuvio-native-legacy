@@ -245,6 +245,9 @@ void gfx_arco(GfxRect r, float esp, float ini, float frac, float cr, float cg, f
   s_lastArcoRect = r;
   s_lastArcoFrac = frac;
 }
+int layout_modo_mobile(void) { return 0; }
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) {}
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) {
   (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca;
 }
