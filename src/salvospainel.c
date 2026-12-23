@@ -144,7 +144,11 @@ static void pessoaTexto(float x0, float y, float h, float larg, const char *nome
 static void addTecla(SDL_Keycode k, int voltar, int repete);
 #define spComKicker    (comResumo())
 #define SP_KICK_Y      (SP_Y + 32.0f)
-#define SP_CAB_Y       (SP_Y + (spComKicker ? 62.0f : 32.0f))   /* a linha de 56 */
+#define SP_CAB_POUSO   (SP_Y + (spComKicker ? 62.0f : 32.0f))   /* a linha de 56 */
+// Na troca de aba a linha desce ou sobe os 30 do resumo na mola do foco; o corpo
+// ja nasce no lugar final. cabDy e o que falta para o pouso.
+static float cabDy;
+#define SP_CAB_Y       (SP_CAB_POUSO + cabDy)
 #define SP_CAB_H       56.0f
 #define SP_TIT_Y       (SP_CAB_Y + 4.0f)
 // ABAS. Elas so existem quando o servico de recomendacoes foi compilado
@@ -164,7 +168,7 @@ static void addTecla(SDL_Keycode k, int voltar, int repete);
 #define SP_FOCO_AR      (painelAmigos() ? 0.f : 14.0f)
 /* O conteudo comeca 16 abaixo do cabecalho (y174 com resumo, y144 sem); o
    recorte da lista abre SP_FOCO_AR antes dele. */
-#define SP_LISTA_Y     (SP_CAB_Y + SP_CAB_H + 16.0f - 14.0f)
+#define SP_LISTA_Y     (SP_CAB_POUSO + SP_CAB_H + 16.0f - 14.0f)
 // ALTURA PELO CONTEUDO (D1 ZaUJW, regra geral): cada aba mede onde o conteudo
 // termina (spFim/senseFim, sem a rolagem) e o painel fica com esse fim + 24,
 // piso 360 (624 em lista ou grade que rola), teto 992. spAltAtual anda ate o
@@ -616,7 +620,6 @@ static int trocaDir;
 // Animacoes reduzidas: a aba so funde, nada desliza.
 static float trocaAnda(void) { return ajustes_animacoes_reduzidas() ? 0.0f : 1.0f; }
 static char tituloAnt[96];
-static float tituloAntY;                      // a linha do titulo muda com o resumo
 static char resumoAgora[160], resumoAnt[160];   // o resumo acima do titulo, "" sem ele
 // O cabecalho em foco: a faixa de abas aberta (D1-09) e o titulo em pilula
 // (D1-08), cada um na mola do foco. focoMemoria e quanto a linha de origem fica
@@ -2366,7 +2369,7 @@ static int nVisiveis(void) {
 
 // A BARRA DE OPCOES (Ordenar, Agrupar, Estilo, categorias) mora entre as abas
 // e a lista, e empurra a lista SP_OPC_EXTRA para baixo so quando existe.
-#define SP_OPC_Y     (SP_CAB_Y + SP_CAB_H + (aba == SP_ABA_SOCIAL ? 16.0f : 24.0f))   /* vgCDw: chips em y182; OK9s4: 174 */
+#define SP_OPC_Y     (SP_CAB_POUSO + SP_CAB_H + (aba == SP_ABA_SOCIAL ? 16.0f : 24.0f))   /* vgCDw: chips em y182; OK9s4: 174 */
 #define SP_INTERNO_D2 696.0f
 #define SP_OPC_H     (aba == SP_ABA_SOCIAL ? 40.0f : 44.0f)   /* vgCDw: 44; OK9s4: 40 */
 #define SP_OPC_EXTRA (SP_OPC_Y + SP_OPC_H + (aba == SP_ABA_SOCIAL ? 16.0f : 24.0f) - 14.0f - SP_LISTA_Y)   /* 1a linha em y250; OK9s4: y230 */
@@ -2951,7 +2954,6 @@ static void trocaIniciar(int dir) {
   if (!aberto || entrada < 0.9f) { trocaT = 1.0f; trocaV = 0.0f; return; }
   if (trocaT < 0.02f) return;   // ja armada neste quadro (Editar -> outra aba)
   snprintf(tituloAnt, sizeof tituloAnt, "%s", tituloAgora());
-  tituloAntY = SP_TIT_Y;
   snprintf(resumoAnt, sizeof resumoAnt, "%s", resumoAgora);
   corpoAntGuardar();
   trocaDir = dir < 0 ? -1 : 1; trocaT = 0.0f; trocaV = 0.0f; trocaMs = 0.0f; trocaSoCorpo = 0;
@@ -4944,6 +4946,11 @@ void spainel_atualizar(float dt, Uint32 agora) {
     entrada = anim_clamp(entradaP, 0.0f, 1.0f);
   }
   trocaMs = fminf(1000.0f, trocaMs + dt * 1000.0f);
+  { static float pouso = -1.0f;
+    float p = SP_CAB_POUSO;
+    if (pouso >= 0.0f && trocaT < 1.0f) cabDy += pouso - p;   // continua de onde a linha estava
+    pouso = p;
+    cabDy = entrada < 0.9f || ajustes_animacoes_reduzidas() ? 0.0f : anim_mola(cabDy, 0.0f, dt, NV_MOLA_FOCO); }
   if (ajustes_animacoes_reduzidas()) { trocaT = fminf(1.0f, trocaT + dt * 1000.0f / SP_MOV_REDUZIDO_MS); trocaV = 0.0f; }
   else trocaT = mov_mola_assenta(&trocaV, trocaT, 1.0f, dt, MOV_CORPO_W, MOV_CORPO_Z);
   for (i = 0; i < nVisiveis() && i < SP_MAX; i++) {
@@ -8980,7 +8987,7 @@ static void desenharPainel(Uint32 agora) {
     float des = (float)trocaDir * trocaAnda() * SP_TITULO_DESLIZE;
     if (tt < 0.999f && tituloAnt[0]) {
       float fo = 1.0f - anim_clamp(trocaMs / 80.0f, 0.0f, 1.0f);
-      if (fo > 0.0f) dkTitulo(40, 700, tituloAnt, NV_C_GLASS_FG, tx - des * tt, tituloAntY, maxT, -0.7f, a * fo);
+      if (fo > 0.0f) dkTitulo(40, 700, tituloAnt, NV_C_GLASS_FG, tx - des * tt, SP_TIT_Y, maxT, -0.7f, a * fo);
     }
     if (editando) {
       // D1-03: o lapis de 26 e "Editar abas" em 40/700, 36 a direita dele.
