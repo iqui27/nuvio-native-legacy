@@ -151,6 +151,8 @@ static int aberto, decidido, novo, pedido, essencial, devForcado = -1;
 static int lista[N20_NCAP + 3], nLista, idx;
 static int focoHero, focoCap, focoFim, saindo, focoSair;
 static float entrada, troca = 1.0f, trocaMs = 160.0f;
+static float cenaMs = MODAL21_TROCA_MS, cenaK = 1.0f;   // relogio da troca de tela e o alfa que a anterior tinha
+static int cenaSai = -1;
 static Modal21P5 telaP5, sairP5;
 static int sairBlurCapturado;
 #ifdef NV_TOUCH_UI
@@ -216,6 +218,9 @@ static void irPara(int i) {
   if (i < 0) i = 0;
   if (i >= nLista) i = nLista - 1;
   if (i == idx) return;
+  cenaSai = idx;
+  { float s; modal21_troca(cenaMs, &s, &cenaK); }
+  cenaMs = ajustes_animacoes_reduzidas() ? MODAL21_TROCA_MS : 0.0f;
   idx = i;
   if (ajustes_animacoes_reduzidas()) {
     trocaMs = 160.0f;
@@ -299,6 +304,7 @@ void novidades20_abrir(int n) {
   sairBlurCapturado = 0;
   trocaMs = 160.0f;
   troca = 1.0f;
+  cenaMs = MODAL21_TROCA_MS;
   memset(&sairP5, 0, sizeof sairP5);
   entrada = telaP5.alfaConteudo;
 #ifdef NV_TOUCH_UI
@@ -602,9 +608,11 @@ void novidades20_atualizar(float dt, Uint32 agora) {
   if (red) {
     troca = 1.0f;
     trocaMs = 160.0f;
+    cenaMs = MODAL21_TROCA_MS;
     miniCruza = 1.0f;
     return;
   }
+  if (cenaMs < MODAL21_TROCA_MS) cenaMs += dt > 0.0f ? dt * 1000.0f : 0.0f;
   if (troca < 1.0f) {
     trocaMs += (dt > 0.0f ? dt * 1000.0f : 0.0f);
     troca = modal21_crossfade(trocaMs, 160.0f, 0);
@@ -1352,8 +1360,11 @@ void novidades20_desenhar(Uint32 agora) {
     int recortado = (telaP5.estado != M21_ABERTO);
     GfxRecorteAnt rec = { 0 };
     if (recortado) rec = modal21_p5_recorte_iniciar(&telaP5);
-    if (troca < 1.0f) {
-      desenharTelaIdx(idx, a * troca, 1, 0);
+    if (cenaMs < MODAL21_TROCA_MS) {
+      float sai, entra;
+      modal21_troca(cenaMs, &sai, &entra);
+      desenharTelaIdx(cenaSai, a * sai * cenaK, 1, 1);
+      desenharTelaIdx(idx, a * entra, 1, 0);
       if (!sairVis) gpc_relogio(1850.0f, 63.0f, a);
     } else {
       desenharTelaIdx(idx, a, sairVis, 0);

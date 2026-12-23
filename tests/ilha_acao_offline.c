@@ -143,6 +143,18 @@ float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
   return r.w > 0.0f ? r.w : 120.0f;
 }
 
+float modal21_botao_f(GfxRect r, const char *rotulo, const char *icone,
+                      float foco, int estilo, float a) {
+  return modal21_botao(r, rotulo, icone, foco > 0.5f, estilo, a);
+}
+void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
+void gfx_sem_transformar(void) {}
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  (void)x; (void)y; (void)w; (void)h;
+  return (GfxRecorteAnt){ 0 };
+}
+void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
+
 void ilhasalvar_acao(const char *c, int b) { (void)c; (void)b; }
 void ilhasalvar_passo(Uint32 a)          { (void)a; }
 void lstesc_passo(void)                  {}
