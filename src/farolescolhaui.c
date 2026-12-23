@@ -23,6 +23,7 @@
 #include "sistexto.h"
 #include "tex_cache.h"
 #include "text.h"
+#include "artechega.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -1094,11 +1095,8 @@ static void desenha_card(int i, const CatItem *ci, float x, float y, float a) {
   arte = posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster);
   if (!arte || !arte[0]) arte = ci->backdrop[0] ? ci->backdrop : NULL;
   tex = (arte && arte[0]) ? tex_obter_larg(arte, p.w) : 0;
-  if (tex) {
-    gfx_tex_aspect_atual = tex_aspecto(arte);
-    gfx_rect(p, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, raio, 0, 0, 0, a);
-    gfx_tex_aspect_atual = 0.0f;
-  } else {
+  float k = arte_chega(arte, tex != 0, SDL_GetTicks());
+  if (k < 1.0f) {
     if (arte && arte[0] && !tex_falhou(arte))
       gfx_esqueleto(p, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
     else
@@ -1106,6 +1104,11 @@ static void desenha_card(int i, const CatItem *ci, float x, float y, float a) {
     gfx_icone((GfxRect){ p.x + p.w * 0.5f - 28.0f, p.y + p.h * 0.5f - 28.0f, 56.0f, 56.0f },
               ehSerieTipo(ci->tipo) ? "aj_tv-minimal-play" : "aj_film",
               0.72f, 0.74f, 0.78f, 0.45f * a);
+  }
+  if (tex) {
+    gfx_tex_aspect_atual = tex_aspecto(arte);
+    gfx_rect(p, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, raio, 0, 0, 0, a * k);
+    gfx_tex_aspect_atual = 0.0f;
   }
   if (f > 0.01f) {
     float fr, fg, fb;

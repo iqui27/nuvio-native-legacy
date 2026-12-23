@@ -91,6 +91,7 @@
 #include "relogiocap.h"
 #include "teclado.h"
 #include "trakt.h"
+#include "artechega.h"
 #include <pthread.h>
 #include "simkl.h"
 #include "gfx.h"
@@ -4842,13 +4843,17 @@ static void bibAcaoTom(GfxRect r, const char *rotulo, const char *icone, float f
   BibTom ti = bibTomFoco(f, NV_C_GLASS_FG);
   if (fundo) bibChipFundo(r, (1.0f - f) * a);
   bibFocoControle(r, f, a);
-  TxtLinha l = txt_linha_bruta(f > .5f ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, rotulo, 255, 255, 255, 255);
-  float x = r.x + (r.w - (float)l.w - (icone ? 32.0f : 0.0f)) * 0.5f;
+  // Os dois pesos partem do mesmo ponto e se fundem: trocar um pelo outro no meio
+  // do foco, centrados, fazia o nome andar de lado.
+  TxtLinha l0 = txt_linha_bruta(TXT_PAPEL_BODY_L, rotulo, 255, 255, 255, 255);
+  TxtLinha l1 = f > 0.0f ? txt_linha_bruta(TXT_PAPEL_T22B, rotulo, 255, 255, 255, 255) : l0;
+  float x = r.x + (r.w - anim_mistura((float)l0.w, (float)l1.w, f) - (icone ? 32.0f : 0.0f)) * 0.5f;
   if (icone) {
     gfx_icone((GfxRect){ x, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, icone, ti.r, ti.g, ti.b, a);
     x += 32.0f;
   }
-  bibLinhaTom(l, x, r.y + (r.h - (float)l.h) * 0.5f, bibTomFoco(f, tom), a);
+  if (f < 0.995f) bibLinhaTom(l0, x, r.y + (r.h - (float)l0.h) * 0.5f, bibTomFoco(f, tom), a * (1.0f - f));
+  if (f > 0.005f) bibLinhaTom(l1, x, r.y + (r.h - (float)l1.h) * 0.5f, bibTomFoco(f, tom), a * f);
 }
 static void bibAcao(GfxRect r, const char *rotulo, const char *icone, float f, int fundo, float a) {
   bibAcaoTom(r, rotulo, icone, f, fundo, NV_C_GLASS_FG, a);
@@ -6963,11 +6968,12 @@ static void bibMosaico(GfxRect arte, char capas[4][NV_ARTE_URL_MAX], int n, floa
     // A capa da ponta sobra para dentro: o canto interno fica reto no recorte.
     if (n > 1 && k == 0) p.w += BIB_MOS_RAIO;
     if (n > 1 && k == n - 1) { p.x -= BIB_MOS_RAIO; p.w += BIB_MOS_RAIO; }
-    if (tex) gfx_arte_cover(p, tex, tex_aspecto(capas[k]), borda ? BIB_MOS_RAIO : 0, 0, ac);
-    else {
+    float aArte = arte_chega(capas[k], tex != 0, SDL_GetTicks());
+    if (aArte < 1.0f) {
       const unsigned cor[] = { bibCorAlpha(topo[k & 3], ac), bibCorAlpha(0x101114FFu, ac) };
       gfx_degrade(p, borda ? BIB_MOS_RAIO : 0, 0, 2, pos, cor);
     }
+    if (tex) gfx_arte_cover(p, tex, tex_aspecto(capas[k]), borda ? BIB_MOS_RAIO : 0, 0, ac * aArte);
     gfx_recorte_voltar(rec);
   }
 }

@@ -29,6 +29,7 @@
 #include "trakt.h"
 #include "perfisessao.h"
 
+#include "artechega.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -1382,12 +1383,12 @@ static void desenharEditorial(float a, int ptr, int paginaAtiva) {
   {
     GfxRect ar = { x, y, w, w * 9.0f / 16.0f };
     GLuint tex = post[0] ? tex_obter_larg(post, w) : 0;
+    float k = arte_chega(post, tex != 0, SDL_GetTicks());
+    if (k < 1.0f) desenharSuperficie(ar, 20.0f, 0, aEd);
     if (tex) {
       gfx_tex_aspect_atual = tex_aspecto(post);
-      gfx_rect(ar, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 20.0f / ar.h, 0.0f, 0.0f, 0.0f, aEd);
+      gfx_rect(ar, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 20.0f / ar.h, 0.0f, 0.0f, 0.0f, aEd * k);
       gfx_tex_aspect_atual = 0;
-    } else {
-      desenharSuperficie(ar, 20.0f, 0, aEd);
     }
   }
 
@@ -1467,12 +1468,12 @@ static void desenharMural(float a, int ptr, int fadeT01) {
     if (fc > 0.005f) f07_hd_foco(cell, NV_R_CONTAINER, fc * (fadeT01 ? (float)S.aberto : em ? a0 : a));
     nomeParaUi(e, tit, sizeof tit, post, sizeof post);
     GLuint tex = post[0] ? tex_obter_larg(post, DU_SLOT_W) : 0;
+    float k = arte_chega(post, tex != 0, SDL_GetTicks());
+    if (k < 1.0f) desenharSuperficie(artR, 14.0f, 0, a);
     if (tex) {
       gfx_tex_aspect_atual = tex_aspecto(post);
-      gfx_rect(artR, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 14.0f / artR.h, 0.0f, 0.0f, 0.0f, a);
+      gfx_rect(artR, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 14.0f / artR.h, 0.0f, 0.0f, 0.0f, a * k);
       gfx_tex_aspect_atual = 0;
-    } else {
-      desenharSuperficie(artR, 14.0f, 0, a);
     }
 
     escreverTokBruta(papelBodyL(), tit, NV_C_GLASS_FG,

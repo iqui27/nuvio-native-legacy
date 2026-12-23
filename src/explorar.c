@@ -51,6 +51,7 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "sensemix.h"
 #include "farol.h"
 #include "nv_tokens.h"
+#include "artechega.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -346,12 +347,12 @@ static void cartaz(const MapaObra *obra, GfxRect r, float f, float a) {
   // O anel vai POR BAIXO: sem vidro, foco_anel e um retangulo cheio na cor do
   // realce um pouco maior que o cartaz, e o cartaz cobre o miolo.
   foco_anel(r, raio, f, a);
+  float k = arte_chega(url, t != 0, SDL_GetTicks());
+  if (k < 1.0f) gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
   if (t) {
     gfx_tex_aspect_atual = tex_aspecto(url);
-    gfx_rect(r, t, GFX_CARD, f, 0, 0, raio, 1, 1, 1, a);
+    gfx_rect(r, t, GFX_CARD, f, 0, 0, raio, 1, 1, 1, a * k);
     gfx_tex_aspect_atual = 0.0f;
-  } else {
-    gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
   }
 }
 
@@ -1354,12 +1355,12 @@ static void exsvCartaz(const CatItem *ci, GfxRect r, float f, float a) {
     gfx_rect((GfxRect){ r.x - 40.0f, r.y - 20.0f, r.w + 80.0f, r.h + 80.0f }, 0,
              GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.5f * f * a);
   foco_anel(r, raio, f, a);
+  float k = arte_chega(url, t != 0, SDL_GetTicks());
+  if (k < 1.0f) gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
   if (t) {
     gfx_tex_aspect_atual = tex_aspecto(url);
-    gfx_rect(r, t, GFX_CARD, f, 0, 0, raio, 1, 1, 1, a);
+    gfx_rect(r, t, GFX_CARD, f, 0, 0, raio, 1, 1, 1, a * k);
     gfx_tex_aspect_atual = 0.0f;
-  } else {
-    gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
   }
 }
 
@@ -1849,10 +1850,11 @@ static void desenharClimas(void) {
     gfx_cor(r, rr, GFX_TOK_RGB(NV_C_HOME21_C_0E1320), 0.94f * a);
     if (c->n > 0 && c->itens[0].fundo[0]) {
       GLuint t = tex_obter_larg(c->itens[0].fundo, 480.0f);
+      float k = arte_chega(c->itens[0].fundo, t != 0, SDL_GetTicks());
       if (t) {
         GfxRecorteAnt ant = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
         gfx_tex_aspect_atual = tex_aspecto(c->itens[0].fundo);
-        gfx_rect(r, t, GFX_CARD, 0, 0, 0, rr, 1, 1, 1, 0.55f * a);
+        gfx_rect(r, t, GFX_CARD, 0, 0, 0, rr, 1, 1, 1, 0.55f * a * k);
         gfx_tex_aspect_atual = 0.0f;
         gfx_recorte_voltar(ant);
       }

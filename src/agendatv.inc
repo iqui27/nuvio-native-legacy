@@ -257,8 +257,9 @@ static void tvMonograma(const char *nome, float x, float y, float lado, float ra
 static void tvCartaz(const AgItem *it, GfxRect r, float raioPx, float a) {
   GLuint t = it->poster[0] ? tex_obter_larg(it->poster, r.w) : 0;
   float asp = t ? tex_aspecto(it->poster) : 0.0f;
-  if (t && asp > 0.0f) gfx_arte_cover(r, t, asp, raioPx, 0, a);
-  else tvCor(r, raioPx, TV_CHIP, a);
+  float k = arte_chega(it->poster, t && asp > 0.0f, SDL_GetTicks());
+  if (k < 1.0f) tvCor(r, raioPx, TV_CHIP, a);
+  if (k > 0.0f) gfx_arte_cover(r, t, asp, raioPx, 0, a * k);
 }
 
 // A arte da serie cobrindo a moldura inteira (as pranchas cortam, nunca encolhem).
@@ -269,7 +270,10 @@ static void tvArteEm(GfxRect r, const AgItem *it, float raioPx, float larg, floa
   if (it && it->fundo[0] && a > 0.001f) {
     GLuint t = tex_obter_larg(it->fundo, larg);
     float asp = t ? tex_aspecto(it->fundo) : 0.0f;
-    if (t && asp > 0.0f) { gfx_arte_cover(r, t, asp, raioPx, 0, a); return; }
+    float k = arte_chega(it->fundo, t && asp > 0.0f, SDL_GetTicks());
+    if (k < 1.0f) arteItem(r, it, raioPx, a);
+    if (k > 0.0f) gfx_arte_cover(r, t, asp, raioPx, 0, a * k);
+    return;
   }
   arteItem(r, it, raioPx, a);
 }
@@ -723,6 +727,7 @@ static void tvVazia(const TvArea *A) {
 typedef struct { int de, ate, quer; float ms, calma; unsigned q; } TvFusao;
 static TvFusao tvFusVista, tvFusMes, tvFusDia;
 static int tvFusMuda;             // desenhando a vista que sai
+static float tvFusTxt = 1.0f;     // no mes: o texto troca em sequencia, as casas em fusao
 static void tvFusaoPasso(TvFusao *u, int quer, int espera) {
   float dt = anim_dt_quadro;
   int nova = !u->q || anim_quadro_id - u->q > 12u || dt <= 0.0f || anim_politica_reduzida;
@@ -752,7 +757,8 @@ static void tvComDia(int chave, void (*pinta)(const TvArea *), const TvArea *A) 
   calAno = a; calMes = m; calDia = d;
 }
 // `texto`: o que sai e o que entra sao linhas no mesmo lugar. Sai em 80 ms e so
-// entao entra em 160, para as duas datas nao se lerem uma por cima da outra.
+// entao entra em 160, para as duas datas nao se lerem uma por cima da outra. No mes
+// so os numeros fazem isso (tvFusTxt): as casas ficam, senao a grade piscaria.
 static void tvFundido(TvFusao *u, void (*pinta)(const TvArea *), const TvArea *A, int texto) {
   const float op = gfx_opacidade_grupo;
   const int antes = tvFusMuda;
@@ -760,11 +766,15 @@ static void tvFundido(TvFusao *u, void (*pinta)(const TvArea *), const TvArea *A
   if (velha > 0.0f && !antes) {
     gfx_opacidade_grupo = op * velha;
     tvFusMuda = 1;
+    tvFusTxt = (1.0f - tvLim(u->ms / 80.0f)) / velha;
     tvComDia(u->de, pinta, A);
     tvFusMuda = antes;
   }
+  { float nova = texto ? 0.0f : tvFusNova(u);
+    tvFusTxt = nova > 0.0f ? tvLim((u->ms - 60.0f) / 160.0f) / nova : 1.0f; }
   gfx_opacidade_grupo = op * (texto ? tvLim((u->ms - 60.0f) / 160.0f) : tvFusNova(u));
   tvComDia(u->ate, pinta, A);
+  tvFusTxt = 1.0f;
   gfx_opacidade_grupo = op;
 }
 
@@ -795,12 +805,12 @@ static void tvCelula(GfxRect r, int c, const char *iso, int mesmoMes, const AgIt
   snprintf(num, sizeof num, "%d", agenda_dia(iso));
   if (hoje) {
     TxtLinha l = txt_linha(TXT_VOD_26B, num, txt[0], txt[1], txt[2], 255);
-    tvSinal((GfxRect){ r.x + 8.0f, r.y + 7.0f, 42.0f, 42.0f }, 1.0f);
-    txt_desenhar_alpha(l, r.x + 29.0f - (float)l.w * 0.5f, r.y + 13.0f, 1.0f);
-  } else tvTxt(TXT_VOD_28S, num, !mesmoMes ? NV_C_GLASS_FG_32 : it ? NV_C_TEXT_PRIMARY : TV_CLARO, r.x + 14.0f, r.y + 9.0f, 80.0f, 1.0f);
+    tvSinal((GfxRect){ r.x + 8.0f, r.y + 7.0f, 42.0f, 42.0f }, tvFusTxt);
+    txt_desenhar_alpha(l, r.x + 29.0f - (float)l.w * 0.5f, r.y + 13.0f, tvFusTxt);
+  } else tvTxt(TXT_VOD_28S, num, !mesmoMes ? NV_C_GLASS_FG_32 : it ? NV_C_TEXT_PRIMARY : TV_CLARO, r.x + 14.0f, r.y + 9.0f, 80.0f, tvFusTxt);
   if (qtd > 1) {
     snprintf(num, sizeof num, "+%d", qtd - 1);
-    tvTxtDir(TXT_VOD_26B, num, NV_C_TEXT_PRIMARY, r.x + r.w - 14.0f, r.y + r.h - 40.0f, 80.0f, op);
+    tvTxtDir(TXT_VOD_26B, num, NV_C_TEXT_PRIMARY, r.x + r.w - 14.0f, r.y + r.h - 40.0f, 80.0f, op * tvFusTxt);
   }
   if (c == calCelula && !tvFusMuda && f < 0.998f) gfx_anel(r, TV_R_PEQ / r.h, 2.0f, GFX_TOK_RGB(TV_ROTULO), GFX_TOK_A(TV_ROTULO) * (1.0f - f));
   if (f > 0.002f) gfx_anel(r, TV_R_PEQ / r.h, 4.0f, GFX_TOK_RGB(TV_CTA), f);
@@ -820,7 +830,7 @@ static void tvGradeMes(const TvArea *A) {
   int cont[42] = { 0 }, ev[42], c, i, semana;
   capital(nome, sizeof nome, i18n(agenda_mes_nome(calMes)));
   idioma_mes_ano(ajustes_idioma(), nome, calAno, rot, sizeof rot);
-  tvTitulo(TXT_VOD_40B, rot, -0.5f, ilha.x + 28.0f, ilha.y + 34.0f, tvMesDir - ilha.x - 48.0f, 1.0f);
+  tvTitulo(TXT_VOD_40B, rot, -0.5f, ilha.x + 28.0f, ilha.y + 34.0f, tvMesDir - ilha.x - 48.0f, tvFusTxt);
   dataIso(calAno, calMes, 1, rot, sizeof rot);
   semana = agenda_semana(rot);
   if (semana < 0) semana = 0;
@@ -938,8 +948,9 @@ static void tvPainelDia(const TvArea *A) {
 
 // --- AG-06, AG-07: o modal da serie -------------------------------------------
 
-static GfxRect tvModalR(float w, float h, float a) {
-  return (GfxRect){ (NV_TELA_W - w) * 0.5f, floorf((NV_TELA_H - h) * 0.5f) + (1.0f - a) * (float)NV_MOTION_ENTER_DY, w, h };
+static GfxRect tvModalR(float w, float h) {
+  float dy = anim_politica_reduzida ? 0.0f : (1.0f - tvFolhaA) * (float)NV_MOTION_ENTER_DY;
+  return (GfxRect){ (NV_TELA_W - w) * 0.5f, floorf((NV_TELA_H - h) * 0.5f) + dy, w, h };
 }
 
 // Onde assistir: os provedores que a ficha do catalogo ja carrega (assinatura,
@@ -1036,7 +1047,7 @@ static void tvEpisodios(const AgItem *it, const AgModal *m, float x, float y, fl
 
 static void tvModalSerie(const AgItem *it, float a) {
   static const char *const ICONE[AC_N] = { "aj_play", "aj_tv", "aj_newspaper", "aj_check-check", "aj_bell-plus" };
-  GfxRect r = tvModalR(1320.0f, 746.0f, a);
+  GfxRect r = tvModalR(1320.0f, 746.0f);
   float x = r.x + 44.0f, y = r.y + 44.0f, tx = x + 152.0f, xe = x + 658.0f, we = 574.0f;
   char buf[260], parte[80];
   AgModal m;
@@ -1047,7 +1058,7 @@ static void tvModalSerie(const AgItem *it, float a) {
   { // Os episodios podem chegar com a folha ainda abrindo e por "Assistir" na
     // frente da lista: o foco ja nasce nele, sem passar pela acao de baixo.
     static int nAcAntes;
-    if (a < 0.99f && m.nAc != nAcAntes) tvAcaoEncaixa = 1;
+    if (tvFolhaA < 0.999f && m.nAc != nAcAntes) tvAcaoEncaixa = 1;
     nAcAntes = m.nAc; }
   if (tvAcaoEncaixa) { for (i = 0; i < AC_N; i++) tvAcaoF[i] = i == tvAcaoFoco; tvAcaoEncaixa = 0; }
   tvModalFundo(r, a);
@@ -1103,7 +1114,12 @@ static void tvCapa(const NoticiaTexto *nx, int est, int vindo, const char *veicu
   const char *img = nx ? nx->l.imagem : "";
   GLuint t = img[0] ? tex_obter_larg(img, r.w) : 0;
   float asp = t ? tex_aspecto(img) : 0.0f;
-  if (t && asp > 0.0f) { gfx_arte_cover(r, t, asp, TV_R_PEQ, 0, a); return; }
+  float k = arte_chega(img, t && asp > 0.0f, SDL_GetTicks());
+  if (k > 0.0f) {
+    if (k < 1.0f) tvCor(r, TV_R_PEQ, TV_CARTA, a);
+    gfx_arte_cover(r, t, asp, TV_R_PEQ, 0, a * k);
+    return;
+  }
   if (vindo || est == NTC_BUSCANDO || (img[0] && !tex_falhou(img))) {
     gfx_esqueleto(r, TV_R_PEQ / r.h, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
     return;
@@ -1156,7 +1172,7 @@ static void tvManchetes(const AgItem *it, float a) {
   GfxRect r;
   char buf[200];
   if (n > NOT_MAX) n = NOT_MAX;
-  r = tvModalR(1160.0f, 163.0f + janela + 100.0f, a);
+  r = tvModalR(1160.0f, 163.0f + janela + 100.0f);
   tvModalFundo(r, a);
   tvTitulo(TXT_VOD_48B, tvTituloDe(it), -1.0f, r.x + 44.0f, r.y + 44.0f, 1072.0f, a);
   tvRotulo(i18n("Últimas notícias · Google News"), 0, r.x + 44.0f, r.y + 108.0f, 800.0f, a);
@@ -1339,7 +1355,7 @@ static void tvArtigo(const AgItem *it, float a) {
   // 1200x700, so com o QR 1280x590.
   notHAlvo = est == NTC_FALHOU ? 590.0f : 700.0f;
   h = notH > 0.0f ? notH : notHAlvo;
-  r = tvModalR(1200.0f + 80.0f * tvLim((700.0f - h) / 110.0f), h, a);
+  r = tvModalR(1200.0f + 80.0f * tvLim((700.0f - h) / 110.0f), h);
   tvModalFundo(r, a);
   if (est == NTC_FALHOU) tvArtigoQr(nt, veiculo, quando, qrUrl, onde, r, a * tvLim((680.0f - h) / 60.0f));
   else tvArtigoTexto(nt, nx, est, veiculo, quando, qrUrl, onde, r, a);
@@ -1364,7 +1380,10 @@ static void tvContexto(float a) {
     if (mudou && !anim_politica_reduzida && anim_dt_quadro > 0.0f) { sai = era; tvFolhaDe = tvFolhaR; tvFolhaT = 0.0f; }
     if (a <= 0.5f && !ctxAberto) tvFolhaT = 1.0f;
     era = qual;
+    // A superficie cobre primeiro e o conteudo entra por cima dela; na saida, o
+    // contrario. Juntos, os textos da folha e os da lista se liam misturados.
     tvFolhaA = a;
+    a = tvLim((a - 0.35f) / 0.65f);
     if (tvFolhaT >= 1.0f) { tvModal(it, qual, a); return; }
     { float ms = tvFolhaT * 260.0f;
       tvModal(it, qual, a * tvLim((ms - 60.0f) / 180.0f));
