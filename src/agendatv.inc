@@ -751,16 +751,19 @@ static void tvComDia(int chave, void (*pinta)(const TvArea *), const TvArea *A) 
   pinta(A);
   calAno = a; calMes = m; calDia = d;
 }
-static void tvFundido(TvFusao *u, void (*pinta)(const TvArea *), const TvArea *A) {
+// `texto`: o que sai e o que entra sao linhas no mesmo lugar. Sai em 80 ms e so
+// entao entra em 160, para as duas datas nao se lerem uma por cima da outra.
+static void tvFundido(TvFusao *u, void (*pinta)(const TvArea *), const TvArea *A, int texto) {
   const float op = gfx_opacidade_grupo;
   const int antes = tvFusMuda;
-  if (u->ms < TV_FUSAO_VELHA && !antes) {
-    gfx_opacidade_grupo = op * tvFusVelha(u);
+  float velha = texto ? 1.0f - tvLim(u->ms / 80.0f) : tvFusVelha(u);
+  if (velha > 0.0f && !antes) {
+    gfx_opacidade_grupo = op * velha;
     tvFusMuda = 1;
     tvComDia(u->de, pinta, A);
     tvFusMuda = antes;
   }
-  gfx_opacidade_grupo = op * tvFusNova(u);
+  gfx_opacidade_grupo = op * (texto ? tvLim((u->ms - 60.0f) / 160.0f) : tvFusNova(u));
   tvComDia(u->ate, pinta, A);
   gfx_opacidade_grupo = op;
 }
@@ -857,7 +860,7 @@ static void tvGrade(const TvArea *A) {
   for (c = 0; c < 7; c++)
     tvRotulo(i18n(agenda_semana_nome(c)), 0, tvCelulaR(ilha, c).x + 14.0f, ilha.y + 108.0f, tvCelulaR(ilha, c).w - 14.0f, 1.0f);
   if (!tvFusMuda) tvFusaoPasso(&tvFusMes, (calAno * 12 + calMes) * 32 + 1, 0);
-  tvFundido(&tvFusMes, tvGradeMes, A);
+  tvFundido(&tvFusMes, tvGradeMes, A, 0);
 }
 
 // --- AG-05: o painel do dia --------------------------------------------------
@@ -930,7 +933,7 @@ static void tvPainelDiaCorpo(const TvArea *A) {
 static void tvPainelDia(const TvArea *A) {
   tvIlha(tvDiaIlha(A));
   if (!tvFusMuda) tvFusaoPasso(&tvFusDia, (calAno * 12 + calMes) * 32 + calDia, !calPainel);
-  tvFundido(&tvFusDia, tvPainelDiaCorpo, A);
+  tvFundido(&tvFusDia, tvPainelDiaCorpo, A, 1);
 }
 
 // --- AG-06, AG-07: o modal da serie -------------------------------------------
