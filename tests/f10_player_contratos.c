@@ -965,7 +965,7 @@ void perdifio_cancelar(void) {}
 unsigned perdifio_pedir(const char *c, char *b) { (void)c; free(b); return 0u; }
 void playinfo_open(void) {}
 void plrilha_hora_atual(char *h, size_t n) { snprintf(h, n, "21:30"); }
-int plrilha_rect(GfxRect *r) { if (r) *r = (GfxRect){ 1677.0f, 31.0f, 195.0f, 64.0f }; return 1; }
+int plrilha_rect(GfxRect *r) { if (r) *r = (GfxRect){ 1683.0f, 31.0f, 189.0f, 64.0f }; return 1; }
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int ia, int ib) { (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)ia; (void)ib; }
 void ponteiro_alvo_faixa(float x, float y, float w, float h, float y0, float y1, PonteiroFn f, PonteiroFn a, int ia, int ib) { (void)x; (void)y; (void)w; (void)h; (void)y0; (void)y1; (void)f; (void)a; (void)ia; (void)ib; }
 int ponteiro_ativo(void) { return 0; }

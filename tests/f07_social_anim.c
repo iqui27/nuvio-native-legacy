@@ -144,7 +144,7 @@ static const int FPS[3] = { 60, 120, 1000 };
 // ------------------------------------------------------------------ T-04 r3 (puro)
 static void t04_geometria_e_veu(void) {
   GfxRect o = espRect(0.0f), d = espRect(1.0f);
-  CHECK(perto(o.x, 1677.0f, .01f) && perto(o.y, 31.0f, .01f) && perto(o.w, 195.0f, .01f) && perto(o.h, 64.0f, .01f));
+  CHECK(perto(o.x, 1683.0f, .01f) && perto(o.y, 31.0f, .01f) && perto(o.w, 189.0f, .01f) && perto(o.h, 64.0f, .01f));
   CHECK(perto(o.x + o.w, 1872.0f, .01f));  // UWhIr em JQG5w
   CHECK(perto(d.x, 540.0f, .01f) && perto(d.y, 296.0f, .01f) && perto(d.w, 840.0f, .01f) && perto(d.h, 488.0f, .01f));
   CHECK(perto(espRaio(0.0f), 32.0f, .01f) && perto(espRaio(1.0f), 36.0f, .01f));
