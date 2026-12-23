@@ -1,3 +1,6 @@
+#ifdef NV_ANDROID
+#include "android.h"
+#endif
 #include "tex_cache.h"
 #include "tick32.h"
 #include "marco.h"
@@ -3347,7 +3350,11 @@ static int threadDecode(void *arg) {
   // jank que justificou o LOW era do decode INTEIRO + media de area; com o
   // decode escalado e a bilinear o trabalho por arte caiu 5x, e a TV tem
   // quatro nucleos. Se o pior quadro voltar a 40 ms com pend>0, volta o LOW.
+#ifdef NV_ANDROID
+  android_prioridade(0);   // o SDL de Android nao muda o nice daqui (visto na TCL: ficava em -4)
+#else
   SDL_SetThreadPriority(SDL_THREAD_PRIORITY_NORMAL);
+#endif
   for (;;) {
     SDL_LockMutex(mtx);
     while (rodando && (decIni == decFim || !decodeCabe()))
@@ -5029,7 +5036,10 @@ int tex_marca_escura(const char *caminho) {
   // lum < 0 e "ainda nao medi": responde NAO, para nao tingir arte que ainda
   // vai chegar. Errar para o lado de nao mexer.
   if (i >= 0 && itens[i].tex && itens[i].lum >= 0)
-    r = (itens[i].lum < NV_LOGO_LUM_MIN && itens[i].croma < NV_LOGO_CROMA_MAX);
+    // Varios tons (Breaking Bad: quadros claros com letra escura) vira bloco
+    // chapado quando a cor sai so do alfa: fica com as cores dele.
+    r = (itens[i].lum < NV_LOGO_LUM_MIN && itens[i].croma < NV_LOGO_CROMA_MAX &&
+         itens[i].desvio1 - 1 <= NV_LOGO_TOM_UNICO_DESVIO);
   SDL_UnlockMutex(mtx);
   return r;
 }

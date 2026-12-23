@@ -81,6 +81,11 @@ int main(void) {
   account = "A"; caca_passo(3, 0);
   assert(caca_n() == 1 && slots[0].i.ganhos == CONQ_COMPLETA);
   assert(!(slots[0].i.flags & CACA_F_PRIVADA));
+  // The owner check alone (caca_passo deferred) must already swap the hunts.
+  account = "B"; caca_dono_passo();
+  assert(caca_n() == 1 && slots[0].i.alvo == 7);
+  account = "A"; caca_dono_passo();
+  assert(caca_n() == 1 && slots[0].i.ganhos == CONQ_COMPLETA);
   nFila = 0;
   postarConquista(&slots[0], CONQ_COMPLETA);
   assert(nFila == 1);
