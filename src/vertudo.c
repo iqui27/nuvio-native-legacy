@@ -5981,6 +5981,7 @@ static void vtB8TrocaPasso(int n) {
   if (salto) { vtPanA = n > 0 ? 1.0f : 0.0f; vtSaiA = 0.0f; return; }
   vtPanA = anim_clamp(vtPanA + (n > 0 ? passo : -passo), 0.0f, 1.0f);
   vtSaiA = espera ? fmaxf(0.0f, vtSaiA - passo) : 1.0f;
+  if (vtPanA <= 0.0f && panB8.valido) vtPainelZerar();   // o titulo antigo nao reacende com a lista nova
 }
 static void vtB8Saindo(float a) {
   float raio = (float)NV_R_TILE * vtB8Esc();

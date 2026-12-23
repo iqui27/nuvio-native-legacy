@@ -1680,7 +1680,7 @@ static float vistaVelhaA(void) {
   // Cartaz <-> lista: as linhas de texto ficavam legiveis por cima dos cartazes e
   // saem depressa; os cartazes, que enchem a area, descem ate as linhas estarem la.
   if (vistaTipo != 2) return v;
-  float ate = modoLinha() ? 0.5f : 0.7f;
+  float ate = (modoLinha() ? 0.5f : 0.7f) - (bibReduzido() ? 0.2f : 0.0f);   // 120 ms: mais quadros
   return anim_clamp((v - ate) / (1.0f - ate), 0.0f, 1.0f);
 }
 static float vistaVelhaX(void) {
