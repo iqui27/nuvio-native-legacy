@@ -284,6 +284,7 @@ static void tvToqueLimpar(void);
 static void tvAtualizar(float dt);
 static void tvDesenhar(void);
 static void iconeTraco(int d, float cx, float cy, float s, float r, float g, float b, float a);
+static void iconesProntos(Uint32 agora);
 static void topoAtualizar(float dt);
 static void topoDesenhar(void);
 static void topoMover(int dir);
@@ -1072,8 +1073,8 @@ static void menu_desenharCorpo_(Uint32 agora) {
 #ifdef NV_TOUCH_UI
   if (layout_modo_mobile() && !aberto && !ponteiro_borda_registrada()) return;
 #endif
-  (void)agora;
   if (layout_desktop_ativo()) { desktopDesenhar(); return; }
+  iconesProntos(agora);
   if (tvAtivo()) { tvDesenhar(); return; }
   if (topo()) { topoDesenhar(); return; }
   // Rail fixa sempre presente, como no shell legacy: a pilula estreita, so
@@ -1112,9 +1113,14 @@ static void menu_desenharCorpo_(Uint32 agora) {
     MenuGeo g = geoEm(e, ent);
     // Nascendo no lugar, o painel cobre a Home em ~90 ms e so entao os rotulos
     // acendem: na mesma rampa, eles se escreviam sobre a sinopse e os titulos.
-    if (!fixa && !entraDeFora && !anim_politica_reduzida && !ajustes_animacoes_reduzidas()) {
-      a = anim_suave(limita01(desliza * 2.4f));
-      ai = anim_suave(limita01((desliza - 0.3f) / 0.6f));
+    if (!fixa && !entraDeFora) {
+      if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
+        a = limita01(desliza * 1.7f);          // a mesma ordem dentro dos 120 ms
+        ai = limita01((desliza - 0.4f) / 0.6f);
+      } else {
+        a = anim_suave(limita01(desliza * 2.4f));
+        ai = anim_suave(limita01((desliza - 0.3f) / 0.6f));
+      }
     }
     if (aberto) {
       ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroFora, 0, 0);
@@ -1460,6 +1466,15 @@ static void tvChip(float cx, float cy, float foco, float alfa) {
   float a = anim_mistura(TV_CHIP_REPOUSO, TV_CHIP_FOCO, limita01(foco));
   gfx_cor((GfxRect){ cx - TV_CHIP * 0.5f, cy - TV_CHIP * 0.5f, TV_CHIP, TV_CHIP },
           0.5f, c, c, c, a * alfa);
+}
+// Os icones sobem um por quadro: pedidos so na abertura, pingavam na lista ja
+// aberta. Fechado, um por vez fora da tela os mantem prontos.
+static void iconesProntos(Uint32 agora) {
+  static Uint32 em; static int k;
+  if (aberto || agora - em < 120u) return;
+  em = agora; k = (k + 1) % MENU_N;
+  if (tvAtivo()) icone(k, -100.0f, -100.0f, TV_ICONE, 1, 1, 1, 1);
+  else iconeTraco(k, -100.0f, -100.0f, NV_MENU_ICONE, 1, 1, 1, 1);
 }
 
 // Icone de linha, sem bolha atras: branco a 85% em repouso, a tinta escura
