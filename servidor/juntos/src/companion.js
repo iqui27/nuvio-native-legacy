@@ -1332,6 +1332,12 @@ function erroApi(res, padrao) {
 }
 
 // ---- Pareamento & Sessao Companion (Onda 3) ---------------------------------
+// O codigo da URL vale uma vez: sem tira-lo, recarregar pergunta "outra TV?".
+function limparCodigoDaUrl() {
+  st.codigoUrl = "";
+  const limpo = location.pathname.replace(/\\/[0-9]{6}\\/?$/, "");
+  if (limpo !== location.pathname) history.replaceState(null, "", limpo + location.search + location.hash);
+}
 async function resgatarCodigo() {
   const d = st.codigoForm.replace(/\\D/g, "");
   if (d.length !== 6) {
@@ -1354,7 +1360,7 @@ async function resgatarCodigo() {
     const d0 = res.dados;
     st.cred = { tvId: d0.tvId, celId: d0.celId, celSegredo: d0.celSegredo, nomeTv: d0.nomeTv || T.tvPadrao, nomeCel };
     salvarCredencial(st.cred);
-    st.codigoUrl = "";
+    limparCodigoDaUrl();
     st.substituirConfirmado = false;
     st.wsUrl = d0.ws || "";
     st.bilhete = d0.bilhete || "";
@@ -2927,7 +2933,7 @@ document.addEventListener("click", async (ev) => {
   if (act === "ir-parear") { st.tab = "controle"; render(); return; }
   if (act === "usar-novo-codigo") { sairDaTv(); st.codigoForm = fmtCod(CODIGO_URL); render(); return; }
   if (act === "manter-tv") {
-    st.codigoUrl = "";
+    limparCodigoDaUrl();
     st.substituirConfirmado = true;
     render();
     renovarSessao().then((ok) => {
