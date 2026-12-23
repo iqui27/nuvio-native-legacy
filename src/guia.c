@@ -3535,6 +3535,7 @@ void guia_adotar_canal(const char *id) {
   overlay = 0; overlayCheio = 0; overlayTransp = 0; aberta = 1;
   guia_focar_id(id);
   previewUltLin = focoLin; previewUltCol = focoCol;
+  if (g5ui_active()) g5ui_focar_canal(id);
 }
 
 int guia_pediu_preview(CatItem *it) {

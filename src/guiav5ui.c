@@ -3780,6 +3780,37 @@ static void gv_numero_confirmar(void){
   gv_assistir(escolhido);
   if(achou){gv_snap_force=1;gv_snapshot();}
 }
+/* Volta da tela cheia: a linha do canal que esta no ar recebe o foco. Trocar
+ * de canal pelo mini guia muda o canal sem passar pela Grade, e o cabecalho e
+ * o foco continuavam no de antes. Quem ja esta na linha certa fica como esta;
+ * o filtro so cai quando o canal nao cabe nele. */
+void g5ui_focar_canal(const char *id){
+  if(!id||!id[0]||!gv_is(gv_pagina)||(strcmp(gv_pagina,"grade")&&!gv_cartoes()))return;
+  char alvo[96];snprintf(alvo,sizeof alvo,"%s",guia_canal_grupo_id(id));
+  gv_snap_force=1;gv_snapshot();
+  GVCh *l=gv_focus(),*c=gv_canal_focado();
+  if((l&&!strcmp(l->id,alvo))||(c&&!strcmp(c->id,alvo)))return;
+  int pos=gv_achar_canal_pos(alvo);
+  if(pos<0&&(gv_grupo[0]||gv_fonte[0])){
+    char grupo[sizeof gv_grupo],fonte[sizeof gv_fonte];
+    memcpy(grupo,gv_grupo,sizeof grupo);memcpy(fonte,gv_fonte,sizeof fonte);
+    int off=gv_off;
+    gv_grupo[0]=gv_fonte[0]=0;gv_off=0;gv_snap_force=1;gv_snapshot();
+    pos=gv_achar_canal_pos(alvo);
+    if(pos<0){   /* canal fora do Guia (oculto, lista antiga): o filtro fica */
+      memcpy(gv_grupo,grupo,sizeof grupo);memcpy(gv_fonte,fonte,sizeof fonte);
+      gv_off=off;gv_snap_force=1;gv_snapshot();
+    }
+  }
+  if(pos<0)return;
+  snprintf(gv_foco_manter,sizeof gv_foco_manter,"%s",alvo);
+  gv_prev_trava[0]=0;gv_tfoc=0;gv_tdesl=0;
+  gv_snap_force=1;gv_snapshot();
+  gv_lin=pos;
+  if(gv_cartoes()){gd_cart_lado=1;gd_cart_lin=pos;gv_zone=6;}
+  else{gv_zone=0;gv_janela();}
+  gv_side_open=0;focus=-1;
+}
 static int gv_activate(void){
   if(!gv_overlay()&&!gv_sports()&&gv_total_n&&(gv_zone==8||gv_zone==9)){
     int faixa=gd_filtro_foco();
