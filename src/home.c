@@ -7531,14 +7531,15 @@ static void desenhaHero(Uint32 agora, float saida) {
     modoHero = enq ? GFX_HERO_CHEIO : GFX_HERO;
     aArte = enq ? aArteFinal * anim_suave(heroCheioT) : aArteFinal;
   }
-  int empurrou = 0;
-#ifndef NV_TOUCH_UI
-  if (deslizando && modoHero == GFX_VITRINE && tAnt && tAtu && vitRaio <= 0.0f && aArte >= 0.999f) {
+  int empurrou = 0, noDedo = 0;
+#ifdef NV_TOUCH_UI
+  noDedo = toqueHero.estado != 0;   // o arrasto pode nao ter arte do outro lado
+#endif
+  if (deslizando && !noDedo && modoHero == GFX_VITRINE && tAnt && tAtu && vitRaio <= 0.0f && aArte >= 0.999f) {
     float aspA = 0.0f, aspB = 0.0f;
     if (heroArtePlana(ci, arteA, &aspA) && heroArtePlana(cAnt, arteB, &aspB))
       empurrou = gfx_vitrine_desliza(r, tAtu, aspA, dAtu, tAnt, aspB, dAnt, vitVeu, vitAncora, vitDissolve, vitVeuIni);
   }
-#endif
   if (empurrou) {
   } else if (deslizando) {
     m6FundoDescarregar(agora);
