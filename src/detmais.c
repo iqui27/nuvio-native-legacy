@@ -433,7 +433,8 @@ int detmais_pediu_nativa(void) { int a = nativaPend; nativaPend = -1; return a; 
 // e o miolo $glass-modal por cima, com o raio da ilha.
 static void superficie(GfxRect r, float raio, float a) {
   if (r.h <= 0.0f || r.w <= 0.0f) return;
-  gfx_sombra_caixa(r, raio, 0.0f, DM_SOMBRA_DY, DM_SOMBRA_BLUR, NV_C_FLOW00_SHADOW);
+  gfx_sombra_caixa(r, raio, 0.0f, DM_SOMBRA_DY, DM_SOMBRA_BLUR,
+                   (NV_C_FLOW00_SHADOW & 0xFFFFFF00u) | (unsigned)(GFX_TOK_A(NV_C_FLOW00_SHADOW) * 255.0f * a));
   { int rim = gfx_vidro_sem_aro;
     gfx_vidro_sem_aro = 1;
     if (ajustes_vidro()) gfx_vidro_material(r, raio / r.h, 0.0f, a);

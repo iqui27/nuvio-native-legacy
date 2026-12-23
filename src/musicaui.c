@@ -351,7 +351,7 @@ void musicaui_atualizar(Uint32 agora) {
     if (!musicaui_visivel()) return;
     float dt=aberturaTick ? (agora-aberturaTick)*.001f : 0;
     aberturaTick=agora;
-    if (ajustes_animacoes_reduzidas()) { abertura=cbRampa(abertura,ui.aberta ? 1 : 0,fminf(dt,.05f),1); aberturaVel=0; }
+    if (ajustes_animacoes_reduzidas()) { if (dt > 0) abertura=cbRampa(abertura,ui.aberta ? 1 : 0,fminf(dt,.05f),1); aberturaVel=0; }
     else abertura=anim_mola2(&aberturaVel,abertura,ui.aberta ? 1 : 0,dt,ui.aberta ? 18 : 24);
     if (!ui.aberta && abertura<.001f) { musicaui_fechar(); return; }
   }
@@ -593,7 +593,7 @@ static void desenharCb(Uint32 agora) {
   capa = tex_obter_larg(ui.a.capa, 600);
   if (ui.qrT < 0.999f) {
     gfx_sombra_caixa(capaR, (float)NV_R_CARD, 0, 16, 40,
-                     (NV_C_FLOW00_SHADOW & 0xFFFFFF00u) | (unsigned)((NV_C_FLOW00_SHADOW & 255u) * (1.0f - ui.qrT)));
+                     (NV_C_FLOW00_SHADOW & 0xFFFFFF00u) | (unsigned)((NV_C_FLOW00_SHADOW & 255u) * (red ? k : 1.0f) * (1.0f - ui.qrT)));
     if (capa) gfx_arte_cover(capaR, capa, 1.0f, (float)NV_R_CARD, 0, (red ? k : 1.0f) * (1.0f - ui.qrT));
   }
   if (ui.qrT > 0.001f && ui.qr) {

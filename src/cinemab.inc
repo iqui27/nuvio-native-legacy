@@ -2559,7 +2559,7 @@ static void cbLsFundo(float a) {
     tex_obter_larg(u, 120);
     if (!strcmp(u, cbLsCampoUrl[!cbLsCampoAt]) || cbLsCampoGerar(!cbLsCampoAt, u)) { cbLsCampoAt = !cbLsCampoAt; cbLsCampoF = cbLsT < 0.05f ? 1.0f : 0.0f; }
   }
-  cbLsCampoF = anim_mola(cbLsCampoF, 1.0f, cbDt, NV_MOTION_VEIL_K);
+  cbLsCampoF = cbFunde(cbLsCampoF, 1.0f, cbDt, NV_MOTION_VEIL_K);
   if (cbLsCampoF > 0.995f) cbLsCampoF = 1.0f;
   gfx_cor(tela, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
   if (cbLsCampoF < 0.995f && cbLsCampoTex[!cbLsCampoAt]) gfx_arte_cover(tela, cbLsCampoTex[!cbLsCampoAt], 16.0f / 9.0f, 0, 0, a);
@@ -2651,7 +2651,7 @@ static void cbListaSaga(float a0) {
       gfx_sem_recorte();
       cbLsCartaz(r, po, i == atual, anim_mistura((float)NV_R_CONTAINER, (float)NV_R_CARD, cbLsVoo), a);
       gfx_recorte(0, 175.0f, NV_TELA_W, 780.0f);
-    } else cbLsCartaz(r, po, i == atual, (float)NV_R_CARD, a * (cbLequeRect(i, &ini) ? 1.0f : e));
+    } else cbLsCartaz(r, po, i == atual, (float)NV_R_CARD, red ? aT * e : a * (cbLequeRect(i, &ini) ? 1.0f : e));
   }
   gfx_sem_recorte();
   if (dy != 0.0f) gfx_sem_transformar();
