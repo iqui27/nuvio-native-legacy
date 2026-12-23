@@ -505,19 +505,28 @@ static void test_mv09_skeleton_e_mv10_wizard(void) {
   hubWizardAnimAtualizar(&wz, 0.044f, 0); /* 20% of 220 ms */
   assert(hubWizardEntraDx(&wz, 0) > 0.0f && hubWizardSaiDx(&wz, 0) < 0.0f);
   /* a fusao acompanha o deslize sem trocar metade da tela no primeiro quadro */
-  assert(hubWizardEntraAlfa(&wz, 0) > 0.05f && hubWizardEntraAlfa(&wz, 0) < 0.25f);
+  assert(hubWizardSaiAlfa(&wz, 0) > 0.25f && hubWizardEntraAlfa(&wz, 0) < 0.25f);
+  hubWizardAnimAtualizar(&wz, 0.044f, 0); /* 40%: os dois textos nunca a meio tom juntos */
+  assert(hubWizardSaiAlfa(&wz, 0) < 0.15f && hubWizardEntraAlfa(&wz, 0) < 0.35f);
   for (int i = 0; i < 5; i++) hubWizardAnimAtualizar(&wz, 0.044f, 0);
   assert(!wz.ativo && hubWizardEntraDx(&wz, 0) == 0.0f);
 
   hubWizardAnimTrocar(&wz, 0, -1); /* back inverts direction */
   hubWizardAnimAtualizar(&wz, 0.044f, 0);
   assert(hubWizardEntraDx(&wz, 0) < 0.0f && hubWizardSaiDx(&wz, 0) > 0.0f);
+  /* desistir no meio: cada passo parte da pose em que estava */
+  float volta = hubWizardSaiAlfa(&wz, 0), voltaDx = hubWizardSaiDx(&wz, 0);
+  hubWizardAnimTrocar(&wz, 1, +1);
+  assert(wz.passoAtual == 1 && wz.passoAnterior == 0);
+  assert(nearf(hubWizardEntraAlfa(&wz, 0), volta, 0.001f) && nearf(hubWizardEntraDx(&wz, 0), voltaDx, 0.001f));
+  for (int i = 0; i < 6; i++) hubWizardAnimAtualizar(&wz, 0.044f, 0);
+  assert(!wz.ativo);
   assert(hubWizardEntraDx(&wz, 1) == 0.0f && hubWizardSaiDx(&wz, 1) == 0.0f);
 
   hubWizardAnimTrocar(&wz, 2, +1);
   hubWizardAnimAtualizar(&wz, 0.030f, 1);
-  assert(nearf(hubWizardEntraAlfa(&wz, 1), 0.25f, 0.01f));
-  assert(nearf(hubWizardSaiAlfa(&wz, 1), 0.75f, 0.01f));
+  assert(nearf(hubWizardSaiAlfa(&wz, 1), 0.50f, 0.01f));
+  assert(hubWizardEntraAlfa(&wz, 1) == 0.0f);
   assert(hubWizardEntraDx(&wz, 1) == 0.0f);
 }
 

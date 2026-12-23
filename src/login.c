@@ -102,7 +102,7 @@ static float codigoOp, codigoChegada, codigoVel;
 static char codigoAnterior[16], codigoMostrado[16];
 static int telaMotion, telaAnterior, largoMostrado, largoAntes;
 static GfxRect painelAntes;
-static float antesOp, tituloRecuo, tituloVel, gradeVis;
+static float antesOp, tituloRecuo, tituloRecuoAntes, tituloVel, gradeVis;
 static int medirPainel, somenteConteudo, vidroMotion, conteudoAntigo;
 static float entradaColuna[3];
 static GfxRect painelAlvo;
@@ -910,8 +910,11 @@ void login_evento(const SDL_Event *e) {
 }
 
 // Peso de quem sai e de quem entra no cartao, a partir do relogio da troca.
-static float trocaSaida(int red) { return red ? 1 - troca : fmaxf(0, 1 - 2.5f * troca); }
-static float trocaEntrada(int red) { return red ? troca : anim_clamp((troca - 0.25f) / 0.75f, 0, 1); }
+static float trocaSaida(int red) { return fmaxf(0, 1 - (red ? 2.0f : 2.5f) * troca); }
+static float trocaEntrada(int red) {
+  float de = red ? 0.5f : 0.25f;   // reduzido: parados no lugar, os textos nao podem se cruzar
+  return anim_clamp((troca - de) / (1 - de), 0, 1);
+}
 // A grade do teclado toma o lugar do formulario: os dois se fundem (gradeVis),
 // senao o cartao some um quadro antes de a grade aparecer.
 static int sobGrade(void) { return !teclado_credencial_ime() && teclado_fluxo00_ativo(); }
@@ -1023,6 +1026,7 @@ void login_atualizar(float dt, Uint32 agora) {
     else {
       telaAnterior = telaMotion; antesOp = mostrada; largoAntes = largoMostrado;
       painelAntes = cartaoCentrado(painelW, painelH);
+      tituloRecuoAntes = tituloRecuo;
     }
     if (telaAnterior < 0) tituloRecuo = recuoTitulo(visual);
     telaMotion = visual;
@@ -2062,10 +2066,10 @@ void login_desenhar(Uint32 agora) {
     if (!usouSnap) {
       /* Halo e vinheta pertencem ao fundo e permanecem durante o fade do painel. */
       if (fundePainel) {
-        gfx_opacidade_grupo = op * antesOp * trocaSaida(red);
+        gfx_opacidade_grupo = op * fminf(1, 2 - 2 * troca);   // a de chegada ja cobre: sem buraco
         cartao(painelAntes);
       }
-      gfx_opacidade_grupo = op * (fundePainel ? trocaEntrada(red) : 1.0f);
+      gfx_opacidade_grupo = op * (fundePainel ? fminf(1, 2 * troca) : 1.0f);
       vidroMotion = cartao(painel);
       gfx_opacidade_grupo = grupo;
     }
@@ -2097,6 +2101,13 @@ void login_desenhar(Uint32 agora) {
     float aTitulo = temTitulo(visual) ? (telaAnterior < 0 || temTitulo(telaAnterior) ? 1.0f : atual) :
                     temTitulo(telaAnterior) ? ant : 0.0f;
     aTitulo *= form;
+    // Reduzido: o titulo nao desliza, entao o de cima se funde no de baixo.
+    if (red && temTitulo(visual) && temTitulo(telaAnterior) && troca < 1.0f && fabsf(tituloRecuoAntes - tituloRecuo) > 0.5f) {
+      if (ant > 0.001f)
+        tituloCartao(painel.x + LG_PAD, (fundePainel ? painelAntes.y : painel.y) + LG_PAD + tituloRecuoAntes,
+                     painel.w - 2 * LG_PAD, ant * form);
+      aTitulo *= atual;
+    }
     if (aTitulo > 0.001f)
       tituloCartao(painel.x + LG_PAD, painel.y + LG_PAD + tituloRecuo, painel.w - 2 * LG_PAD, aTitulo);
     gfx_opacidade_grupo = grupo;

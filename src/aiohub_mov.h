@@ -907,6 +907,8 @@ typedef struct {
   int direcao; /* +1 forward, -1 backward */
   int ativo;
   float prog;
+  float alfa0[2], dx0[2];   /* pose de quem sai [0] e de quem entra [1] quando a troca comecou */
+  int reduzido;
 } HubWizardAnim;
 
 static inline void hubWizardAnimReset(HubWizardAnim *w, int passoInicial) {
@@ -918,10 +920,51 @@ static inline void hubWizardAnimReset(HubWizardAnim *w, int passoInicial) {
   w->prog = 1.0f;
 }
 
+/* Quem sai some antes de quem entra acender: os dois textos nunca ficam juntos a meio tom. */
+static inline float hubWizardEntraAlfa(const HubWizardAnim *w, int reduzido) {
+  if (!w || !w->ativo) return 1.0f;
+  float ini = w->alfa0[1] > 0.0f ? 0.0f : 0.28f;
+  float t = hubMovClamp((w->prog - ini) / (1.0f - ini), 0.0f, 1.0f);
+  if (!reduzido) t = 1.0f - (1.0f - t) * (1.0f - t);
+  return w->alfa0[1] + (1.0f - w->alfa0[1]) * t;
+}
+
+static inline float hubWizardSaiAlfa(const HubWizardAnim *w, int reduzido) {
+  if (!w || !w->ativo) return 0.0f;
+  float t = hubMovClamp(w->prog / 0.50f, 0.0f, 1.0f);
+  if (!reduzido) t = t * t * (3.0f - 2.0f * t);
+  return w->alfa0[0] * (1.0f - t);
+}
+
+static inline float hubWizardEntraDx(const HubWizardAnim *w, int reduzido) {
+  if (!w || !w->ativo || reduzido) return 0.0f;
+  return w->dx0[1] * (1.0f - hubMovExpoOut(w->prog));
+}
+
+static inline float hubWizardSaiDx(const HubWizardAnim *w, int reduzido) {
+  if (!w || !w->ativo || reduzido) return 0.0f;
+  float fim = -(float)w->direcao * HUB_MOV_WIZARD_DX_PX;
+  return w->dx0[0] + (fim - w->dx0[0]) * hubMovExpoOut(w->prog);
+}
+
 static inline void hubWizardAnimTrocar(HubWizardAnim *w, int novoPasso, int direcao) {
   if (!w) return;
   int dir = direcao < 0 ? -1 : (direcao > 0 ? 1 : (novoPasso >= w->passoAtual ? 1 : -1));
-  w->passoAnterior = w->passoAtual;
+  /* No meio de outra troca cada passo parte da pose em que esta: voltar devolve o que
+     saia; um terceiro passo despede quem estava mais visivel. */
+  float sai = hubWizardSaiAlfa(w, w->reduzido), entra = hubWizardEntraAlfa(w, w->reduzido);
+  float saiDx = hubWizardSaiDx(w, w->reduzido), entraDx = hubWizardEntraDx(w, w->reduzido);
+  int volta = w->ativo && novoPasso == w->passoAnterior && sai > 0.0f;
+  if (w->ativo && !volta && sai > entra) {
+    w->alfa0[0] = sai;
+    w->dx0[0] = saiDx;
+  } else {
+    w->passoAnterior = w->passoAtual;
+    w->alfa0[0] = entra;
+    w->dx0[0] = entraDx;
+  }
+  w->alfa0[1] = volta ? sai : 0.0f;
+  w->dx0[1] = volta ? saiDx : (float)dir * HUB_MOV_WIZARD_DX_PX;
   w->passoAtual = novoPasso;
   w->direcao = dir;
   w->prog = 0.0f;
@@ -930,32 +973,12 @@ static inline void hubWizardAnimTrocar(HubWizardAnim *w, int novoPasso, int dire
 
 static inline void hubWizardAnimAtualizar(HubWizardAnim *w, float dt, int reduzido) {
   if (!w || !w->ativo) return;
+  w->reduzido = reduzido;
   w->prog = hubRampa(w->prog, 1.0f, dt, HUB_MOV_WIZARD_MS, reduzido);
   if (w->prog >= 1.0f) {
     w->prog = 1.0f;
     w->ativo = 0;
   }
-}
-
-static inline float hubWizardEntraAlfa(const HubWizardAnim *w, int reduzido) {
-  if (!w || !w->ativo) return 1.0f;
-  float t = hubMovClamp(w->prog, 0.0f, 1.0f);
-  return reduzido ? t : t * t * (3.0f - 2.0f * t);   // so o deslize e expo: a fusao em expo trocava metade no 1o quadro
-}
-
-static inline float hubWizardSaiAlfa(const HubWizardAnim *w, int reduzido) {
-  if (!w || !w->ativo) return 0.0f;
-  return hubMovClamp(1.0f - hubWizardEntraAlfa(w, reduzido), 0.0f, 1.0f);
-}
-
-static inline float hubWizardEntraDx(const HubWizardAnim *w, int reduzido) {
-  if (!w || !w->ativo || reduzido) return 0.0f;
-  return (float)w->direcao * HUB_MOV_WIZARD_DX_PX * (1.0f - hubMovExpoOut(w->prog));
-}
-
-static inline float hubWizardSaiDx(const HubWizardAnim *w, int reduzido) {
-  if (!w || !w->ativo || reduzido) return 0.0f;
-  return -(float)w->direcao * HUB_MOV_WIZARD_DX_PX * hubMovExpoOut(w->prog);
 }
 
 #endif

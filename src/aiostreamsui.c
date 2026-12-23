@@ -3549,21 +3549,21 @@ static void setup(void) {
   int red = hubReduzido(), antes = hubWizAnim.ativo && hubWizAnim.passoAnterior < PAINEL ? hubWizAnim.passoAnterior : pagina;
   float entra = antes == pagina ? 1.0f : hubWizardEntraAlfa(&hubWizAnim, red);
   int muda = strcmp(setupHero(antes), setupHero(pagina)) != 0 || setupEtapa(antes) != setupEtapa(pagina);
-  if (muda && entra < 1.0f) setupTitulo(antes, 1.0f - entra);
+  float sai = hubWizardSaiAlfa(&hubWizAnim, red);
+  if (muda && sai > 0.0f) setupTitulo(antes, sai);
   setupTitulo(pagina, muda ? entra : 1.0f);
   for (int i = 0; i < 3; i++) {
     int igual = setupEstado(antes, i) == setupEstado(pagina, i);
-    if (!igual && entra < 1.0f) setupMarca(antes, i, 1.0f - entra);
+    if (!igual && sai > 0.0f) setupMarca(antes, i, sai);
     setupMarca(pagina, i, igual ? 1.0f : entra);
   }
 
   /* MV-10: recorta apenas a coluna de ação à direita do divisor; história permanece fixa. */
   GfxRecorteAnt clip = gfx_recorte_dentro(705.0f, HUB_ISLAND_Y, HUB_RAIL_X + HUB_WIZ_W - 705.0f, HUB_ISLAND_H);
   if (hubWizAnim.ativo) {
-    float saiA = hubWizardSaiAlfa(&hubWizAnim, red);
     float saiDx = hubWizardSaiDx(&hubWizAnim, red);
-    if (saiA > 0.002f && hubWizAnim.passoAnterior != pagina && hubWizAnim.passoAnterior < PAINEL) {
-      setupActionCol(hubWizAnim.passoAnterior, saiDx, saiA, 0);
+    if (sai > 0.002f && hubWizAnim.passoAnterior != pagina && hubWizAnim.passoAnterior < PAINEL) {
+      setupActionCol(hubWizAnim.passoAnterior, saiDx, sai, 0);
     }
     setupActionCol(pagina, hubWizardEntraDx(&hubWizAnim, red), hubWizardEntraAlfa(&hubWizAnim, red), 1);
   } else {
