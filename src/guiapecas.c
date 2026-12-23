@@ -198,7 +198,7 @@ void gpc_alertas(float x, float y, float a) {
 static void salvo(const char *rel, const char *nome, const char *meta, float f, float x, float y, float a) {
   gpc_img(rel, (GfxRect){ x + 30, y, 36, 54 }, 8, a);
   tx(TXT_VOD_14M, nome, 1, x + 76, y + 15, 0, 380, FG, a);
-  tx(TXT_VOD_13M, meta, 1, x + 76, y + 32, 0, 380, FG66, a);
+  tx(TXT_VOD_13M, meta, 1, x + 76, y + 33, 0, 380, FG66, a);
   if (f >= 0.0f) barra(x + 76, y + 43, 384, 4, f, FG, a);
 }
 void gpc_salvos(float x, float y, float a) {

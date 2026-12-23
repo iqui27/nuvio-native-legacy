@@ -704,6 +704,7 @@ static void capturarPlayerPorTema(int vid) {
   setupBaseRoom(0);
   jsm_definir_infantil(&motor, 1);
   motor.sala.m[1].cel = 0; /* a prancha não mostra "pelo celular" no perfil infantil */
+  snprintf(motor.sala.m[1].plat, sizeof motor.sala.m[1].plat, "lg");
   {
     JsEvento evR = {0}, evC = {0};
     evR.tipo = JSV_REACAO;
