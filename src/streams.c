@@ -10390,7 +10390,9 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     GfxRect r={lx,y,rw,h};
     const float fLinha = foco_vivo(ordem, i, sel), aLinha = anim;
     FOCO_PASSOS(passo, fLinha) {
-    const int sel = passo, ptr = aberta && rowAlpha > .5f && passo == passoFim;
+    // A linha VOD que nao cabe inteira some da borda: sem desenho nao ha o que clicar.
+    const int sel = passo, ptr = aberta && rowAlpha > .5f && passo == passoFim &&
+                                 (!linhasVod || vodLinhaPresenca(row) > .5f);
     anim = aLinha * focoPassoA(passo, fLinha);
     if (i <= -2) {
       OndeVer o;
