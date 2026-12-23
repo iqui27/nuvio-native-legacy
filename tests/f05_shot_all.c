@@ -29,10 +29,16 @@ static int f05_player_passivo(void) { return f05_mn_force ? 1 : player_passivo()
 #define player_visivel f05_player_visivel
 #define player_minha_noite f05_player_minha_noite
 #define player_passivo f05_player_passivo
+static float f05_player_duracao_seg(void) { return f05_mn_force ? 3192.0f : player_duracao_seg(); }
+static float f05_player_posicao_seg(void) { return f05_mn_force ? 1872.0f : player_posicao_seg(); }
+#define player_duracao_seg f05_player_duracao_seg
+#define player_posicao_seg f05_player_posicao_seg
 #include "../src/app.c"
 #undef player_visivel
 #undef player_minha_noite
 #undef player_passivo
+#undef player_duracao_seg
+#undef player_posicao_seg
 
 void f05_shot_render_d07(Uint32 agora) {
   f05_mn_force = 1;
@@ -40,10 +46,10 @@ void f05_shot_render_d07(Uint32 agora) {
   snprintf(mnSessId, sizeof mnSessId, "tt31510819");
   mnSessT = 2;
   mnSessE = 4;
-  mnSessDurS = 57 * 60;
+  mnSessDurS = 3192;
   mnOfertaT = 2;
   mnOfertaE = 4;
-  mnFracao = 35.0 / 57.0;
+  mnFracao = 1872.0 / 3192.0;   /* 31:12, faltam 22 min (YxTRE) */
   mnOferta = 1;
   mnOfertaFoco = 0;
   mnOfertaFechando = 0;
@@ -115,7 +121,7 @@ static int fk_ngr;
 static char fk_dvr_dir[512] = "/tmp";
 
 static int fk_dvr_suportado(char *motivo, size_t n) {
-  if (motivo && n) snprintf(motivo, n, "%s", fk_dvr_sup ? "" : "Esta TV não permite gravar em segundo plano.");
+  if (motivo && n) snprintf(motivo, n, "%s", fk_dvr_sup ? "" : "Nesta TV, o webOS não permite gravar em disco nem enviar gravações pela rede.");
   return fk_dvr_sup;
 }
 static int fk_dvr_listar_agendados(DvrAgendamento *out, int max) {
@@ -247,7 +253,19 @@ static unsigned gs_preview_fixture;
 static float gs_preview_fixture_asp;
 static int shot_extras = 3;
 #define video_mv_max() shot_extras
+/* D-01 (JyyG9): 5,1 GB livres de 32 GB. */
+#include <sys/statvfs.h>
+static int shot_statvfs(const char *p, struct statvfs *sv) {
+  (void)p;
+  memset(sv, 0, sizeof *sv);
+  sv->f_bsize = sv->f_frsize = 1024 * 1024;
+  sv->f_blocks = 32 * 1024;
+  sv->f_bfree = sv->f_bavail = 5222;
+  return 0;
+}
+#define statvfs(p, sv) shot_statvfs(p, sv)
 #include "../src/guiav5ui.c"
+#undef statvfs
 #undef video_mv_max
 #undef player_aberto
 #undef player_mini_no_guia_ativo
@@ -565,6 +583,18 @@ static int quer(const char *code) {
   return !s || !*s || !strcmp(s, code);
 }
 
+/* A fileira inteira que player.c (avBotoes) monta: a captura prova a tela do
+ * player, nao so as quatro acoes da prancha. */
+static int botoes_reais(int *ids, int atraso) {
+  static const int resto[] = {AV_B_GUIA, AV_B_PROX, AV_B_ANT, AV_B_FAV, AV_B_AUDIO, AV_B_LEGENDA,
+                              AV_B_INFO, AV_B_RECARREGAR, AV_B_FONTE, AV_B_ULTIMO, AV_B_ASPECTO};
+  int n = 0;
+  ids[n++] = AV_B_PAUSA;
+  if (atraso) { ids[n++] = AV_B_VOLTAR30; ids[n++] = AV_B_AOVIVO; }
+  for (size_t i = 0; i < sizeof resto / sizeof *resto; i++) ids[n++] = resto[i];
+  return n;
+}
+
 /* --- Fixtures Guia & Canais ----------------------------------------------- */
 typedef struct { const char *id, *nome; int cat, fav, num; const char *p[3]; } FxCh;
 static const FxCh FX_CH[] = {
@@ -701,7 +731,7 @@ static void semear_dvr(int com_itens) {
 
   fk_nag = 2;
   snprintf(fk_ag[0].canalId, sizeof fk_ag[0].canalId, "c102");
-  snprintf(fk_ag[0].canalNome, sizeof fk_ag[0].canalNome, "Sky Sports HD");
+  snprintf(fk_ag[0].canalNome, sizeof fk_ag[0].canalNome, "Sky Sports");
   snprintf(fk_ag[0].titulo, sizeof fk_ag[0].titulo, "Futebol de sexta");
   fk_ag[0].ini = shot_agora - 33 * 60;
   fk_ag[0].fim = shot_agora + 32 * 60;
@@ -723,7 +753,7 @@ static void semear_dvr(int com_itens) {
     .smbEstado=DVR_SMB_NAO_CONFIGURADO,.bytes=2458ULL*1024*1024};
   for(int i=0;i<fk_ngr;i++){
     snprintf(fk_gr[i].arquivoLocal,sizeof fk_gr[i].arquivoLocal,"/tmp/f05_rec_%03d.ts",i+1);
-    fk_gr[i].ini=shot_agora-(24+i*2)*3600;
+    fk_gr[i].ini=shot_agora-(i==2?72:24+i*2)*3600;
     fk_gr[i].fim=fk_gr[i].ini+3600;
   }
 }
@@ -1109,11 +1139,11 @@ int main(int argc, char **argv) {
   assert(dadosDir && dadosDir[0]);
   dados_iniciar(dadosDir);
   dados_gravar("ajustes.txt",
-               "idioma 0\nidiomaAutoLocal 0\nselected_theme 2\n"
+               "idioma 0\nidiomaAutoLocal 0\nselected_theme 6\n"
                "escalaTextoLocal 2\nescalaTextoVersaoLocal 1\nguiaDiasLocal 1\n");
   ajustes_dir(dadosDir);
   gfx_escala_txt_definir(ajustes_escala_texto());
-  ajustes_definir_vidro(1);
+  ajustes_definir_vidro(!getenv("NUVIO_SHOT_SOLIDO"));
   ajustes_definir_guia_previa_sem_som(1);
   assert(ajustes_idioma() == 0);
 
@@ -1221,7 +1251,7 @@ int main(int argc, char **argv) {
   /* =========================================================================
    * 2. LIVE PLAYER / TIMESHIFT / MINHA NOITE / LEMBRETE (D-05, D-06, D-07, E-04)
    * ========================================================================= */
-  if (quer("D-05") || quer("D-06")) {
+  if (quer("D-05") || quer("D-05-atraso") || quer("D-06") || quer("D-06-mais")) {
     time_t h = shot_agora - shot_agora % 3600;
     AoVivoOsd osd;
     memset(&osd, 0, sizeof osd);
@@ -1230,8 +1260,8 @@ int main(int argc, char **argv) {
     osd.logo = "../images/f05/logos/hbo-tv-white.png";
     osd.numero = 101;
     osd.total = 24;
-    osd.favorito = 1;
-    snprintf(osd.res, sizeof osd.res, "4K");
+    osd.favorito = 0;
+    snprintf(osd.res, sizeof osd.res, "HD");
     osd.epg.temAgora = 1;
     osd.epg.temProx = 1;
     snprintf(osd.epg.agoraTit, sizeof osd.epg.agoraTit, "The Last of Us");
@@ -1247,11 +1277,7 @@ int main(int argc, char **argv) {
       osd.atrasoS = 134;
       osd.janelaS = 1800;
       osd.tsUsbEstado = 1;
-      osd.nBotoes = 4;
-      osd.botoes[0] = AV_B_PAUSA;
-      osd.botoes[1] = AV_B_VOLTAR30;
-      osd.botoes[2] = AV_B_AOVIVO;
-      osd.botoes[3] = AV_B_GUIA;
+      osd.nBotoes = botoes_reais(osd.botoes, 1);
       osd.foco = 0;
       for (int f = 0; f < 30; f++) {
         SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(16); gfx_novo_quadro();
@@ -1263,26 +1289,70 @@ int main(int argc, char **argv) {
         SDL_GL_SwapWindow(w); SDL_Delay(6);
       }
     }
-    if (quer("D-06")) {
-      /* D-06 (K5fgf): sem USB, exibe Pausar, Guia, Canal +, Canal - (P2-03). */
-      osd.pausado = 0;
-      osd.atrasoS = 0;
-      osd.janelaS = 0;
-      osd.tsUsbEstado = 2; /* Sem USB: icone aj_usb + aviso padronizado */
-      osd.nBotoes = 4;
-      osd.botoes[0] = AV_B_PAUSA;
-      osd.botoes[1] = AV_B_GUIA;
-      osd.botoes[2] = AV_B_PROX;
-      osd.botoes[3] = AV_B_ANT;
-      osd.foco = 0;
+    if (getenv("NUVIO_SHOT_SO") && !strcmp(getenv("NUVIO_SHOT_SO"), "D-05-atraso")) {
+      /* s7FBCc: tocando atrasado, com Pausar no lugar de Retomar. */
+      osd.pausado = 0; osd.atrasoS = 134; osd.janelaS = 1800; osd.tsUsbEstado = 1;
+      osd.nBotoes = botoes_reais(osd.botoes, 1); osd.foco = 0;
       for (int f = 0; f < 30; f++) {
         SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(16); gfx_novo_quadro();
         glClearColor(0.031f, 0.035f, 0.043f, 1.0f); glClear(GL_COLOR_BUFFER_BIT);
         pintar_fundo_cheio(art_live_bg);
         aovivo_osd_desenhar(&osd, 1.0f);
         plrilha_desenhar(SDL_GetTicks());
-        if (f == 29) salvar(dir, "D-06");
+        if (f == 29) salvar(dir, "D-05-atraso");
         SDL_GL_SwapWindow(w); SDL_Delay(6);
+      }
+    }
+    if (quer("D-06") || quer("D-06-mais")) {
+      /* D-06-mais: o foco na 4a acao revela as outras da fileira. */
+      int mais = getenv("NUVIO_SHOT_SO") && !strcmp(getenv("NUVIO_SHOT_SO"), "D-06-mais");
+      /* D-06 (K5fgf): sem USB, exibe Pausar, Guia, Canal +, Canal - (P2-03). */
+      osd.pausado = 0;
+      osd.atrasoS = 0;
+      osd.janelaS = 0;
+      osd.tsUsbEstado = 2; /* Sem USB: icone aj_usb + aviso padronizado */
+      osd.nBotoes = botoes_reais(osd.botoes, 0);
+      osd.foco = mais ? 3 : 0;
+      for (int f = 0; f < 30; f++) {
+        SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(16); gfx_novo_quadro();
+        glClearColor(0.031f, 0.035f, 0.043f, 1.0f); glClear(GL_COLOR_BUFFER_BIT);
+        pintar_fundo_cheio(art_live_bg);
+        aovivo_osd_desenhar(&osd, 1.0f);
+        plrilha_desenhar(SDL_GetTicks());
+        if (f == 29) salvar(dir, mais ? "D-06-mais" : "D-06");
+        SDL_GL_SwapWindow(w); SDL_Delay(6);
+      }
+    }
+  }
+
+  /* LT-15: numero, zapping e erro do canal, sem prancha propria (seguem G-07 e
+   * D-05). So saem pedidos pelo nome: o lote continua com os 51 PNGs de sempre. */
+  { const char *so = getenv("NUVIO_SHOT_SO");
+    static const char *LT[] = {"LT-15-numero", "LT-15-meio", "LT-15-sem-canal", "LT-15-zap", "LT-15-salto", "LT-15-erro", "LT-15-largura"};
+    for (int i = 0; so && i < 7; i++) if (!strcmp(so, LT[i])) {
+      const char *logo = "../images/f05/logos/hbo-tv-white.png";
+      int n = i == 1 ? 3 : 60;
+      for (int f = 0; f < n; f++) {
+        SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(16); gfx_novo_quadro();
+        glClearColor(0.031f, 0.035f, 0.043f, 1.0f); glClear(GL_COLOR_BUFFER_BIT);
+        pintar_fundo_cheio(art_live_bg);
+        if (i <= 1) { aovivo_numero_contexto(logo, 0.62f); aovivo_numero_desenhar("1 0 1", "HBO HD", "", 1.0f); }
+        else if (i == 2) { aovivo_numero_contexto(NULL, 0.62f); aovivo_numero_desenhar("9 9 9", NULL, "", 1.0f); }
+        else if (i <= 4 || i == 6) {
+          /* LT-15-largura: nome curto por 50 quadros e o comprido nos ultimos: a caixa vai em mola. */
+          int longo = i == 4 || (i == 6 && f >= n - 4);
+          AoVivoBanner b; memset(&b, 0, sizeof b);
+          b.nome = longo ? "National Geographic Wild UHD Leste" : "HBO HD"; b.logo = logo; b.agoraTit = "The Last of Us";
+          b.numero = 101; b.salto = longo ? 3 : 1;
+          aovivo_banner_desenhar(&b, 1.0f);
+        } else {
+          aovivo_erro_foco(0);
+          aovivo_erro_desenhar("HBO HD", logo, "", "", 1.0f);
+        }
+        aovivo_troca_fechar(1.0f);
+        plrilha_desenhar(SDL_GetTicks());
+        if (f == n - 1) salvar(dir, LT[i]);
+        SDL_GL_SwapWindow(w); SDL_Delay(12);
       }
     }
   }
@@ -1386,6 +1456,27 @@ int main(int argc, char **argv) {
     assert(focus == 2920);
     dvr_aberto = 0;
   }
+  /* So pelo nome: sete agendamentos encerrados acima do que esta gravando. O
+   * foco de chegada precisa aparecer inteiro na folha. */
+  if (getenv("NUVIO_SHOT_SO") && !strcmp(getenv("NUVIO_SHOT_SO"), "D-01-encerrados")) {
+    semear_dvr(1);
+    fk_ag[7] = fk_ag[0];
+    for (int i = 0; i < 7; i++) {
+      fk_ag[i] = fk_ag[7];
+      fk_ag[i].ini -= (7 - i) * 86400; fk_ag[i].fim -= (7 - i) * 86400;
+      fk_ag[i].estado = DVR_AG_CONCLUIDO;
+    }
+    fk_nag = 8;
+    dvr_conf_reset();
+    base_guia("grade");
+    abre_folha("dvr-lista", 2907);
+    captura_guia(w, dir, "D-01-encerrados", 90);
+    assert(focus == 2907);
+    printf("D-01-encerrados linha y %.0f..%.0f folha ate %.0f\n", dvr_item_y[7] - dvr_scroll,
+           dvr_item_y[7] + dvr_item_h[7] - dvr_scroll, GD_ILHA_Y + (float)GV_DVR_D1_H);
+    assert(dvr_item_y[7] + dvr_item_h[7] - dvr_scroll <= GD_ILHA_Y + (float)GV_DVR_D1_H);
+    dvr_aberto = 0;
+  }
   if (quer("D-01-confirm")) {
     semear_dvr(1);
     base_guia("grade");
@@ -1447,6 +1538,47 @@ int main(int argc, char **argv) {
     gv_folha_t = 1;
     gv_veu_raw = 1;
     captura_guia(w, dir, "D-04c", 45);
+    gv_voltar();
+  }
+  if (quer("D-04b") || quer("D-04d")) {
+    for (int venceu = 0; venceu < 2; venceu++) {
+      const char *cod = venceu ? "D-04d" : "D-04b";
+      if (!quer(cod)) continue;
+      base_guia("grade");
+      gv_edremoto_sessao(1);
+      snprintf(gv_ed_nome, sizeof gv_ed_nome, "%s", venceu ? "" : "Marina");
+      gv_ed_modo = GV_ED_QR_AVISO;
+      gv_ed_convite_ativo = 0;
+      gv_ed_seq++;
+      gv_go("edremoto-tv");
+      focus = 2942;
+      gv_folha_t = 1;
+      gv_veu_raw = 1;
+      if (venceu) edremoto_encerrar();
+      captura_guia(w, dir, cod, 45);
+      gv_voltar();
+    }
+  }
+  if (quer("D-08")) {
+    char cod[40] = "", lote[400];
+    time_t exp = 0;
+    int usado = 0;
+    base_guia("grade");
+    gv_edremoto_sessao(1);
+    edremoto_codigo_atual(cod, sizeof cod, &exp, &usado);
+    snprintf(lote, sizeof lote,
+             "{\"codigo\":\"%s\",\"edicoes\":[{\"id\":\"c101\",\"nome\":\"HBO\"},"
+             "{\"id\":\"c102\",\"oculto\":true},{\"id\":\"c103\",\"oculto\":true}]}", cod);
+    edremoto_aplicar_lote(lote, 0);
+    gv_ed_modo = GV_ED_REVISAR;
+    gv_ed_convite_ativo = 0;
+    gv_ed_seq++;
+    gv_go("edremoto-tv");
+    focus = 2940;
+    gv_folha_t = 1;
+    gv_veu_raw = 1;
+    captura_guia(w, dir, "D-08", 45);
+    edremoto_descartar();
     gv_voltar();
   }
 
