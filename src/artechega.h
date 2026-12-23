@@ -7,6 +7,8 @@
 //   float r = arte_chega(url, t != 0, SDL_GetTicks());   // opacidade da arte
 //
 // Uma tabela por arquivo que inclui o cabecalho; cheia, sai o endereco menos usado.
+// A mesma arte em dois lugares (o cartao e a ficha) tem tamanhos e esperas proprias:
+// a linha de quem chama entra na chave, senao a que falta apagava a que ja estava la.
 #ifndef NV_ARTECHEGA_H
 #define NV_ARTECHEGA_H
 #include <stdint.h>
@@ -14,9 +16,10 @@
 
 #define ARTE_CHEGA_N 64u
 
-static inline float arte_chega(const char *url, int tem, Uint32 agora) {
+#define arte_chega(url, tem, agora) arte_chega_em(__LINE__, url, tem, agora)
+static inline float arte_chega_em(int lugar, const char *url, int tem, Uint32 agora) {
   static struct { uint64_t k; Uint32 uso; RevelaArte r; } tab[ARTE_CHEGA_N];
-  uint64_t k = 1469598103934665603ull;
+  uint64_t k = 1469598103934665603ull ^ (uint64_t)lugar;
   unsigned i, velho = 0;
   if (!url || !url[0]) return tem ? 1.0f : 0.0f;
   for (const char *p = url; *p; p++) k = (k ^ (unsigned char)*p) * 1099511628211ull;

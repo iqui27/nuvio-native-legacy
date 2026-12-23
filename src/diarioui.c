@@ -1371,6 +1371,49 @@ void diarioui_desenhar_foco_trava(void) {
   txt_desenhar_alpha(rot, x + DU_CHIP_ICON + DU_CHIP_GAP, r.y + (r.h - rot.h) * .5f, 1.f);
 }
 
+static void editorialArteUma(GfxRect ar, const char *post, float a) {
+  GLuint tex = post[0] ? tex_obter_larg(post, ar.w) : 0;
+  float k = arte_chega(post, tex != 0, SDL_GetTicks());
+  if (a <= 0.002f) return;
+  if (k < 1.0f) desenharSuperficie(ar, 20.0f, 0, a);
+  if (tex) {
+    gfx_tex_aspect_atual = tex_aspecto(post);
+    gfx_rect(ar, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 20.0f / ar.h, 0.0f, 0.0f, 0.0f, a * k);
+    gfx_tex_aspect_atual = 0;
+  }
+}
+// So o texto apaga na troca de registro. A arte antiga fica ate a nova estar pronta, e
+// a nova sobe por cima dela: o quadro grande nunca passa por vazio.
+#define DU_ED_ARTE_MS   180.0f
+#define DU_ED_ESPERA_MS 500.0f
+static void desenharEditorialArte(GfxRect ar, const char *visivel, float a) {
+  static char antes[512], agora[512];
+  static float ms, espera;
+  static unsigned quadro;
+  const DiarioEntrada *alvo = S.muralSel >= 0 && S.muralSel < S.nItens ? &S.itens[S.muralSel] : NULL;
+  char tit[160], quer[512] = "";
+  float dt = anim_dt_quadro * 1000.0f;
+  if (alvo) nomeParaUi(alvo, tit, sizeof tit, quer, sizeof quer);
+  else snprintf(quer, sizeof quer, "%s", visivel);
+  if (dt <= 0.0f || anim_quadro_id - quadro > 12u) {
+    snprintf(agora, sizeof agora, "%s", quer);
+    ms = DU_ED_ARTE_MS;
+  } else if (strcmp(quer, agora)) {
+    espera += dt;
+    if ((quer[0] && tex_obter_larg(quer, ar.w)) || espera >= DU_ED_ESPERA_MS) {
+      memcpy(antes, agora, sizeof antes);
+      snprintf(agora, sizeof agora, "%s", quer);
+      ms = espera = 0.0f;
+    }
+  } else espera = 0.0f;
+  quadro = anim_quadro_id;
+  ms += dt;
+  float k = anim_clamp(ms / DU_ED_ARTE_MS, 0.0f, 1.0f);
+  k = 1.0f - (1.0f - k) * (1.0f - k);
+  if (k < 1.0f) editorialArteUma(ar, antes, a);
+  editorialArteUma(ar, agora, a * k);
+}
+
 // D-01 Pose B: Editorial com linha de tags reservada -> botoes em y = 836 sempre!
 static void desenharEditorial(float a, int ptr, int paginaAtiva) {
   const DiarioEntrada *e = entradaVisual();
@@ -1380,17 +1423,7 @@ static void desenharEditorial(float a, int ptr, int paginaAtiva) {
   if (!e) return;
 
   nomeParaUi(e, tit, sizeof tit, post, sizeof post);
-  {
-    GfxRect ar = { x, y, w, w * 9.0f / 16.0f };
-    GLuint tex = post[0] ? tex_obter_larg(post, w) : 0;
-    float k = arte_chega(post, tex != 0, SDL_GetTicks());
-    if (k < 1.0f) desenharSuperficie(ar, 20.0f, 0, aEd);
-    if (tex) {
-      gfx_tex_aspect_atual = tex_aspecto(post);
-      gfx_rect(ar, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 20.0f / ar.h, 0.0f, 0.0f, 0.0f, aEd * k);
-      gfx_tex_aspect_atual = 0;
-    }
-  }
+  desenharEditorialArte((GfxRect){ x, y, w, w * 9.0f / 16.0f }, post, S.edDip.ativo ? a : aEd);
 
   escreverTokBruta(papelTitle(), tit, NV_C_GLASS_FG, x, y + 330.f, w, aEd);
   formatarMetaCartao(e, meta, sizeof meta);
@@ -2178,7 +2211,7 @@ static void desenharFolhaOverlay(float a) {
 
   int ptr = S.aberto && S.folha != FOLHA_NADA && ka > 0.5f;
   // A superficie chega primeiro; o texto entra quando ela ja cobre a pagina.
-  float kc = red ? ka : anim_clamp((S.folhaAnim - 0.35f) / 0.65f, 0.0f, 1.0f) * a;
+  float kc = red ? ka : anim_clamp((S.folhaAnim - 0.6f) / 0.4f, 0.0f, 1.0f) * a;
   if (fVis == FOLHA_DIAS) desenharFolhaDias(sh, kc, ptr);
   else if (fVis == FOLHA_NOTA) desenharFolhaNota(sh, kc, ptr);
   else if (fVis == FOLHA_ACOES) desenharFolhaAcoes(sh, kc, ptr);
