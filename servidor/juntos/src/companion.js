@@ -810,7 +810,7 @@ export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle" }
 <title>Nuvio Companion</title>
 <style>
 :root{
-  --ink:#f3f2ef;--sub:#b8b9b9;--focus:#ffd06c;--surface:rgba(14,15,18,.91);
+  --ink:#f3f2ef;--sub:#b8b9b9;--focus:#ffd06c;--acento:#ffd06c;--acento-tinta:#241b0c;--acento-fraco:#ffd06c2e;--surface:rgba(14,15,18,.91);
   --bg:#0d0d0d;--card:#141518;--ok:#89d6ab;--warn:#f2debc;--err:#f29b9b;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -828,7 +828,7 @@ header{display:flex;gap:10px;align-items:center;justify-content:space-between;
 .place{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:650;letter-spacing:-.02em}
 .connection{display:flex;align-items:center;gap:6px;color:#bac3bc;margin-top:3px;font-size:11.5px}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
-.dot.warn{background:var(--focus)}
+.dot.warn{background:#ffd06c}
 .dot.off{background:#6d6e72}
 .avatar{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;
   background:#594936;color:#ffdcac;font-weight:650;flex:none}
@@ -837,7 +837,7 @@ header{display:flex;gap:10px;align-items:center;justify-content:space-between;
 .tabs button{min-height:36px;padding:6px 4px;border-radius:10px;font-size:12px;font-weight:650;
   background:#1f2024;color:#c9c8c4;border:0;box-shadow:inset 0 0 0 1px #ffffff14;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tabs button[aria-pressed="true"]{background:var(--focus);color:#241b0c;box-shadow:none}
+.tabs button[aria-pressed="true"]{background:var(--acento);color:var(--acento-tinta);box-shadow:none}
 .phone-body{flex:1;display:flex;flex-direction:column;gap:15px;padding:18px 17px 18px}
 .ey{font-size:10px;text-transform:uppercase;font-weight:650;letter-spacing:.09em;color:var(--sub)}
 .mut{color:var(--sub);line-height:1.48}
@@ -854,12 +854,12 @@ button{touch-action:manipulation;color:inherit;border:0;background:#27282a;borde
   padding:.6em 1em;font-weight:600;line-height:1.2;min-height:40px;transition:transform .1s ease,background .12s ease}
 button:hover:not(:disabled){background:#37383c}
 button:active:not(:disabled){transform:translateY(1px)}
-button.primary{background:var(--focus);color:#241b0c;min-height:44px}
-button.primary:hover:not(:disabled){background:#ffd985}
+button.primary{background:var(--acento);color:var(--acento-tinta);min-height:44px}
+button.primary:hover:not(:disabled){background:var(--acento);filter:brightness(1.08)}
 button.ghost{background:transparent;box-shadow:inset 0 0 0 1px #ffffff24;color:#d8d7d3}
 button.textbtn{background:transparent;color:var(--focus);padding:.35em .2em;min-height:34px;border-radius:8px;justify-self:start}
 button.danger{background:#2c1d1e;color:#f3b4b4;box-shadow:inset 0 0 0 1px #ffffff16}
-button[aria-pressed="true"]:not(.tab-btn){background:#3a311e;color:var(--focus);box-shadow:inset 0 0 0 1px #ffd06c66}
+button[aria-pressed="true"]:not(.tab-btn){background:var(--acento-fraco);color:var(--focus);box-shadow:inset 0 0 0 1px var(--acento)}
 button:disabled,input:disabled,textarea:disabled,select:disabled{cursor:default;opacity:.52}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 select{color:inherit;border:0;background:#27282a;border-radius:12px;padding:.55em .9em;font-weight:600;min-height:38px;max-width:100%}
@@ -879,10 +879,10 @@ button .icon{pointer-events:none}
 .notice{border-radius:12px;background:#332e23;padding:12px;display:grid;gap:8px}
 .notice button{justify-self:start}
 .notice p{color:var(--warn)}
-.call-banner{border-radius:14px;background:linear-gradient(135deg,#3f3218,#262118);
-  box-shadow:inset 0 0 0 1px #ffd06c55;padding:12px 13px;display:flex;align-items:center;
+.call-banner{border-radius:14px;background:var(--acento-fraco);
+  box-shadow:inset 0 0 0 1px var(--acento-fraco);padding:12px 13px;display:flex;align-items:center;
   justify-content:space-between;gap:10px}
-.call-banner b{font-size:13.5px;color:#fff4dc}
+.call-banner b{font-size:13.5px;color:var(--ink)}
 .call-banner button{min-height:34px;padding:.4em .85em;font-size:12px}
 .erro{color:var(--err);font-size:13px;min-height:18px}
 .status-msg{color:var(--ok);font-size:12.5px;min-height:16px}
@@ -915,7 +915,7 @@ button .icon{pointer-events:none}
 .edit-title{display:grid;grid-template-columns:46px minmax(0,1fr);gap:11px;align-items:center}
 .stars-wrap{display:grid;gap:6px}
 .stars{position:relative;width:max-content;color:#57524c;letter-spacing:2px;font-size:24px;line-height:1.1}
-.stars span{position:absolute;inset:0 auto 0 0;overflow:hidden;color:var(--focus)}
+.stars span{position:absolute;inset:0 auto 0 0;overflow:hidden;color:#ffd06c}
 input[type="range"]{width:100%;accent-color:var(--focus);margin:0;min-height:28px}
 .check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink);cursor:pointer;min-height:34px}
 .check input{width:17px;height:17px;accent-color:var(--focus);flex:none}
@@ -1149,7 +1149,20 @@ function lerCredencial() {
 function salvarCredencial(cred) {
   try { localStorage.setItem(CHAVE_STORAGE, JSON.stringify(cred)); } catch {}
 }
+// Cor de destaque do perfil da TV. Fica com a credencial para o app ja abrir
+// na cor certa; sem ela (TV antiga), vale a cor padrao do CSS.
+function pintarAcento(c) {
+  const hex = /^[0-9a-f]{6}$/;
+  if (!c || !hex.test(c.acento) || !hex.test(c.acentoTinta) || !hex.test(c.acentoMarca)) return false;
+  const s = document.documentElement.style;
+  s.setProperty("--acento", "#" + c.acento);
+  s.setProperty("--acento-tinta", "#" + c.acentoTinta);
+  s.setProperty("--acento-fraco", "#" + c.acento + "2e");
+  s.setProperty("--focus", "#" + c.acentoMarca);
+  return true;
+}
 function limparCredencial() {
+  for (const v of ["--acento", "--acento-tinta", "--acento-fraco", "--focus"]) document.documentElement.style?.removeProperty(v);
   try { localStorage.removeItem(CHAVE_STORAGE); } catch {}
 }
 function lerGrupoSessao() {
@@ -1163,6 +1176,7 @@ function salvarGrupoSessao(o) {
 }
 
 const credInicial = lerCredencial();
+pintarAcento(credInicial);
 const sessaoGrupoSalva = lerGrupoSessao();
 
 // Tela que o aviso abre com o app fechado (mesmos hashes de PUSH_POR_MOTIVO no servidor).
@@ -1496,6 +1510,10 @@ function tratarMensagemWs(m) {
     }
     if (m.status === "ativo" && m.estado) {
       const e = m.estado;
+      if (st.cred && e.acento !== st.cred.acento && pintarAcento(e)) {
+        Object.assign(st.cred, { acento: e.acento, acentoTinta: e.acentoTinta, acentoMarca: e.acentoMarca });
+        salvarCredencial(st.cred);
+      }
       st.posLocal = Number(e.pos) || 0;
       st.posBaseEm = Date.now();
       if (e.salaId && st.salaSalaId && e.salaId !== st.salaSalaId) {

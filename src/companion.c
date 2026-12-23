@@ -235,6 +235,9 @@ static void sanitizar_estado_copia(const CompEstadoTela *in, CompEstadoTela *out
     out->resenhaSpoiler = 0;
     out->resenhaLinkLb[0] = '\0';
     out->diarioTotal = 0;
+    out->acento[0] = '\0';
+    out->acentoTinta[0] = '\0';
+    out->acentoMarca[0] = '\0';
   } else {
     if (!out->tela[0]) copiar_str(out->tela, sizeof out->tela, "home");
     if (out->grupoMembros < 0) out->grupoMembros = 0;
@@ -277,7 +280,10 @@ static int estados_discretos_iguais(const CompEstadoTela *a, const CompEstadoTel
          strcmp(a->grupoFase, b->grupoFase) == 0 &&
          strcmp(a->grupoVencedor, b->grupoVencedor) == 0 &&
          strcmp(a->resenhaImdb, b->resenhaImdb) == 0 &&
-         strcmp(a->resenhaLinkLb, b->resenhaLinkLb) == 0;
+         strcmp(a->resenhaLinkLb, b->resenhaLinkLb) == 0 &&
+         strcmp(a->acento, b->acento) == 0 &&
+         strcmp(a->acentoTinta, b->acentoTinta) == 0 &&
+         strcmp(a->acentoMarca, b->acentoMarca) == 0;
 }
 
 void comp_motor_iniciar(CompMotor *m, uint32_t semente) {
@@ -286,6 +292,28 @@ void comp_motor_iniciar(CompMotor *m, uint32_t semente) {
   m->geracao = 1u;
   m->backoffSemente = semente ? semente : 0x9e3779b9u;
   copiar_str(m->estado.tela, sizeof m->estado.tela, "home");
+}
+
+int comp_acento_assentar(CompAcento *a, int perfil, int modo, uint32_t rgb,
+                         int seguir, uint32_t agora) {
+  if (!a) return 0;
+  if (a->perfil != perfil || a->modo != modo) {
+    memset(a, 0, sizeof *a);
+    a->perfil = perfil;
+    a->modo = modo;
+  }
+  if (a->temValor && (!seguir || a->rgb == rgb)) { a->temCand = 0; return 0; }
+  if (!a->temCand || a->cand != rgb) {
+    a->temCand = 1;
+    a->cand = rgb;
+    a->candEm = agora;
+    return 0;
+  }
+  if (agora - a->candEm < COMP_ACENTO_ASSENTA_MS) return 0;
+  a->temCand = 0;
+  a->temValor = 1;
+  a->rgb = rgb;
+  return 1;
 }
 
 int comp_motor_publicar_estado(CompMotor *m, const CompEstadoTela *st) {
@@ -396,6 +424,11 @@ int comp_motor_gerar_estado_json(CompMotor *m, char *dst, size_t n) {
   jsw_ci(&w, "resenhaSpoiler", pub.resenhaSpoiler ? 1 : 0);
   jsw_cs(&w, "resenhaLinkLb", pub.resenhaLinkLb);
   jsw_ci(&w, "diarioTotal", pub.diarioTotal);
+  if (pub.acento[0]) {
+    jsw_cs(&w, "acento", pub.acento);
+    jsw_cs(&w, "acentoTinta", pub.acentoTinta);
+    jsw_cs(&w, "acentoMarca", pub.acentoMarca);
+  }
   jsw_obj_fim(&w);
   txt = jsw_texto_final(&w);
   if (!txt || strlen(txt) >= n) {

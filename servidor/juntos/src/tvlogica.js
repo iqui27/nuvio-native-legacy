@@ -79,6 +79,10 @@ function limparPoster(v) {
   return typeof v === "string" && /^https:\/\/[^\s"'()<>\\]+$/.test(v) ? v.slice(0, 512) : "";
 }
 
+function limparCor(v) {
+  return typeof v === "string" && /^[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : "";
+}
+
 function limparLinkLb(v) {
   if (typeof v !== "string") return "";
   const s = v.trim();
@@ -134,6 +138,9 @@ function estadoVazio() {
     resenhaSpoiler: 0,
     resenhaLinkLb: "",
     diarioTotal: 0,
+    acento: "",
+    acentoTinta: "",
+    acentoMarca: "",
     legendas: [],
     audios: [],
     recentes: [],
@@ -668,6 +675,12 @@ export class TvLogica {
       src.resenhaLinkLb !== undefined ? limparLinkLb(src.resenhaLinkLb) : prevEstado.resenhaLinkLb;
     const nextDiarioTotal =
       src.diarioTotal !== undefined ? int(src.diarioTotal, 0, 1000000, prevEstado.diarioTotal) : prevEstado.diarioTotal;
+    // Cor de destaque do perfil. TV antiga nao manda: fica a que havia, menos
+    // quando o perfil muda, porque a cor era da outra pessoa.
+    const cor = (c) => limparCor(src[c]) || (perfilMudou ? "" : prevEstado[c] || "");
+    const nextAcento = cor("acento");
+    const nextAcentoTinta = cor("acentoTinta");
+    const nextAcentoMarca = cor("acentoMarca");
     const nextLegendas =
       src.legendas !== undefined ? listaTextos(src.legendas, 20, 48) : prevEstado.legendas;
     const nextAudios = src.audios !== undefined ? listaTextos(src.audios, 20, 48) : prevEstado.audios;
@@ -708,6 +721,9 @@ export class TvLogica {
       nextResenhaSpoiler !== prevEstado.resenhaSpoiler ||
       nextResenhaLinkLb !== prevEstado.resenhaLinkLb ||
       nextDiarioTotal !== prevEstado.diarioTotal ||
+      nextAcento !== (prevEstado.acento || "") ||
+      nextAcentoTinta !== (prevEstado.acentoTinta || "") ||
+      nextAcentoMarca !== (prevEstado.acentoMarca || "") ||
       JSON.stringify(nextLegendas) !== JSON.stringify(prevEstado.legendas) ||
       JSON.stringify(nextAudios) !== JSON.stringify(prevEstado.audios) ||
       JSON.stringify(nextRecentes) !== JSON.stringify(prevEstado.recentes) ||
@@ -760,6 +776,9 @@ export class TvLogica {
       resenhaSpoiler: nextResenhaSpoiler,
       resenhaLinkLb: nextResenhaLinkLb,
       diarioTotal: nextDiarioTotal,
+      acento: nextAcento,
+      acentoTinta: nextAcentoTinta,
+      acentoMarca: nextAcentoMarca,
       legendas: nextLegendas,
       audios: nextAudios,
       recentes: nextRecentes,

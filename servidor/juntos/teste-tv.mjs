@@ -630,6 +630,9 @@ test("TvLogica Onda 5: espelho compacto, comandos novos e ocultacao estrita em P
     resenhaSpoiler: 1,
     resenhaLinkLb: "https://letterboxd.com/henrique/film/arrival-2016/",
     diarioTotal: 42,
+    acento: "6468D9",
+    acentoTinta: "ffffff",
+    acentoMarca: "bec6fe",
   });
   const snap = enviosPara(estOut, "cel:cel-o5", "estado")[0];
   assert.equal(snap.estado.grupoCod, "619482");
@@ -642,6 +645,13 @@ test("TvLogica Onda 5: espelho compacto, comandos novos e ocultacao estrita em P
   assert.equal(snap.estado.resenhaSpoiler, 1);
   assert.equal(snap.estado.resenhaLinkLb, "https://letterboxd.com/henrique/film/arrival-2016/");
   assert.equal(snap.estado.diarioTotal, 42);
+  assert.equal(snap.estado.acento, "6468d9");
+  assert.equal(snap.estado.acentoTinta, "ffffff");
+  assert.equal(snap.estado.acentoMarca, "bec6fe");
+
+  // Cor malformada nao passa e nao apaga a que havia
+  const corRuim = l.mensagem(tvCx, { t: "estado", titulo: "Outro", acento: "red;}" });
+  assert.equal(enviosPara(corRuim, "cel:cel-o5", "estado")[0].estado.acento, "6468d9");
 
   // Link invalido nao entra no espelho
   const invLink = l.mensagem(tvCx, {
@@ -678,6 +688,7 @@ test("TvLogica Onda 5: espelho compacto, comandos novos e ocultacao estrita em P
   assert.equal(snapPin.estado.grupoCod, undefined);
   assert.equal(snapPin.estado.resenhaImdb, undefined);
   assert.equal(snapPin.estado.diarioTotal, undefined);
+  assert.equal(snapPin.estado.acento, undefined);
   const intEstado = l.serializar().estado;
   assert.equal(intEstado.grupoCod, "");
   assert.equal(intEstado.grupoVencedor, "");
@@ -734,6 +745,25 @@ function contextoCompanion(script, serviceWorker) {
   vm.runInContext(script, ctx);
   return ctx;
 }
+
+test("Companion: a pagina usa a cor de destaque do perfil e guarda para a proxima abertura", () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const vars = {}, salvo = [];
+  ctx.document.documentElement.style = { setProperty: (k, v) => { vars[k] = v; }, removeProperty: (k) => { delete vars[k]; } };
+  ctx.localStorage.setItem = (k, v) => salvo.push(JSON.parse(v));
+  ctx.document.getElementById = () => ctx.document.createElement();
+  const st = vm.runInContext("st", ctx);
+  st.cred = { tvId: "t", celId: "c", celSegredo: "s" };
+  const estado = (e) => vm.runInContext("tratarMensagemWs", ctx)({ t: "estado", status: "ativo", geracao: 1, tela: "home", estado: { tela: "home", ...e } });
+  estado({ acento: "6468d9", acentoTinta: "ffffff", acentoMarca: "bec6fe" });
+  assert.deepEqual(vars, { "--acento": "#6468d9", "--acento-tinta": "#ffffff", "--acento-fraco": "#6468d92e", "--focus": "#bec6fe" });
+  assert.equal(salvo.at(-1).acento, "6468d9");
+  // TV antiga, sem cor: fica como estava
+  estado({});
+  assert.equal(vars["--acento"], "#6468d9");
+  vm.runInContext("limparCredencial()", ctx);
+  assert.deepEqual(vars, {});
+});
 
 test("Companion: clicar no push de busca volta ao controle e foca o teclado", async () => {
   let receberMensagem;
