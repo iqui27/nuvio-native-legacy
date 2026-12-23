@@ -425,9 +425,10 @@ static void cbLogo(float a) {
   if (tex) {
     // Logo empilhado (duas linhas) em 36 de altura fica minusculo: a altura
     // cresce ate 60 para a marca ocupar perto de 200 de largura. Logo recortado
-    // (borda transparente) sai em $glass-fg pela forma do alfa, como na prancha:
-    // o vermelho-escuro do Blade Runner 2049 sumia sobre o fundo. Com fundo
-    // proprio fica como veio, senao viraria um bloco chapado.
+    // (borda transparente) ESCURO sai em $glass-fg pela forma do alfa, como na
+    // prancha: o vermelho-escuro do Blade Runner 2049 sumia sobre o fundo. O
+    // claro de varios tons (Breaking Bad) e o de fundo proprio ficam como
+    // vieram: pela forma do alfa virariam um bloco chapado.
     float asp = tex_aspecto(arq), h, w, fr, fg, fb;
     if (asp <= 0.0f) asp = 1.0f;
     h = anim_clamp((ehSerie() ? 188.0f : 200.0f) / asp, 24.0f, 60.0f);   // CB: 188 x 36; CF: 200 x 41
@@ -435,7 +436,7 @@ static void cbLogo(float a) {
     if (w > CB_LOGO_WMAX) { w = CB_LOGO_WMAX; h = w / asp; }
     gfx_tex_aspect_atual = 0.0f;
     gfx_rect((GfxRect){ CB_LOGO_X, CB_LOGO_Y + (CB_LOGO_H - h) * 0.5f, w, h }, tex,
-             tex_cor_fundo(arq, &fr, &fg, &fb) == 2 || tex_logo_tom_unico(arq) == 1 ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0.0f,
+             tex_logo_tom_unico(arq) == 1 || (tex_cor_fundo(arq, &fr, &fg, &fb) == 2 && tex_luminancia(arq) < 80) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0.0f,
              GFX_TOK_RGB(NV_C_GLASS_FG), a);
     return;
   }
@@ -3793,7 +3794,7 @@ static float cbDeMarca(const char *logo, float x, float y, float hMax, float wMa
   gfx_tex_aspect_atual = 0.0f;
   if (tex_cor_fundo(logo, &fr, &fg, &fb) == 1)
     gfx_rect((GfxRect){ x, y + (hMax - h) * 0.5f, w, h }, t, GFX_ARTE, 0, 0, 0, 8.0f / h, 1, 1, 1, a);
-  else if (tex_logo_tom_unico(logo) == 0 && (tex_luminancia(logo) >= 80 || !tex_marca_escura(logo)))   // colorida (Breaking Bad): tingir a forma do alfa vira bloco branco
+  else if (tex_logo_tom_unico(logo) == 0 && tex_luminancia(logo) >= 80)
     gfx_rect((GfxRect){ x, y + (hMax - h) * 0.5f, w, h }, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
   else gfx_rect((GfxRect){ x, y + (hMax - h) * 0.5f, w, h }, t, GFX_MARCA, 0, 0, 0, 0.0f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
   return w;
