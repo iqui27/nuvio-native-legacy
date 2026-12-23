@@ -66,6 +66,7 @@ typedef struct {
   int atlasCamada;
   GLuint fallbackTex;
   int nGlifos, atlasLarguraPx, atlasAlturaPx;
+  int atlasTrk; float atlasTrkPx;   // linha de txt_tracking: o espaco entre as letras
   unsigned char atlasOk;
 } Entrada;
 
@@ -2770,7 +2771,49 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
   return g;
 }
 
-static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s, TxtFamilia familia) {
+// A linha montada vira uma entrada da tabela.
+static int atlasPublicar(int slot, TxtEstilo estilo, const char *s, TxtFamilia familia,
+                         AtlasPosGlifo *pos, int n, int lineW, int lineH) {
+  cache[slot].atlasTexto = strdup(s);
+  if (!cache[slot].atlasTexto) { free(pos); return 0; }
+  cache[slot].atlasEstilo = estilo;
+  cache[slot].atlasFamilia = familia;
+  cache[slot].atlasCamada = camada;
+  cache[slot].glifos = pos;
+  cache[slot].nGlifos = n;
+  cache[slot].atlasLarguraPx = lineW;
+  cache[slot].atlasAlturaPx = lineH;
+  cache[slot].atlasOk = 1;
+  atlasLinhaGen++;
+  cache[slot].linha.tex = (GLuint)(ATLAS_TEX_TAG | ((atlasLinhaGen & 1023u) << 10) | (unsigned)(slot + 1));
+  cache[slot].linha.w = (int)(lineW / ESC_T + 0.5f);
+  cache[slot].linha.h = (int)(lineH / ESC_T + 0.5f);
+  cache[slot].linha.pw = camada ? lineW : 0;
+  cache[slot].linha.ph = camada ? lineH : 0;
+  txt_c3_atlas_linhas++;
+  return 1;
+}
+
+// O quad de um glifo com o canto da tinta em (gx, gy), recortado na linha lw x lh.
+// Meio texel transparente suporta toda a rampa do GL_LINEAR na escala.
+static int atlasPosGlifo(const AtlasGlifo *g, int gx, int gy, int lw, int lh, AtlasPosGlifo *out) {
+  float x0 = SDL_max(0.0f, gx - 0.5f);
+  float y0 = SDL_max(0.0f, gy - 0.5f);
+  float x1 = SDL_min((float)lw, gx + g->w + 0.5f);
+  float y1 = SDL_min((float)lh, gy + g->h + 0.5f);
+  if (x1 <= x0 || y1 <= y0) return 0;
+  *out = (AtlasPosGlifo){
+    .dx = x0, .dy = y0, .w = x1 - x0, .h = y1 - y0,
+    .u0 = (g->x + x0 - gx) / ATLAS_W,
+    .v0 = (g->y + y0 - gy) / ATLAS_H,
+    .u1 = (g->x + x1 - gx) / ATLAS_W,
+    .v1 = (g->y + y1 - gy) / ATLAS_H,
+    .pagina = g->pagina,
+  };
+  return 1;
+}
+
+static int atlasAceita(TxtEstilo estilo, const char *s, TxtFamilia familia) {
   // Os filtros de GSUB (calt/complexos) foram auditados so para a Inter padrao.
   // As demais familias, inclusive as importadas, preservam ligaduras e calt
   // via HarfBuzz na rota de linha inteira (onde ha HarfBuzz).
@@ -2778,9 +2821,13 @@ static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s, TxtFamili
       (familia != TXT_FAMILIA_INTER && !TXT_SEM_GSUB)) return 0;
   int corpoPx = (int)(corpoAtual(estilo) * ESC_T + 0.5f);
   if (corpoPx < 8 || corpoPx > ATLAS_MAX_CORPO_PX) return 0;
-  if (!s || !*s || temRtl(s) || bidi_tem_arabe(s)) return 0;
+  return s && *s && !temRtl(s) && !bidi_tem_arabe(s) && familiaCarregada[familia];
+}
+
+static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s, TxtFamilia familia) {
+  if (!atlasAceita(estilo, s, familia)) return 0;
   TTF_Font *fonte = fonteLegendaDe(estilo, s, familia), *alt1, *alt2;
-  if (!fonte || !familiaCarregada[familia]) return 0;
+  if (!fonte) return 0;
   int st = TTF_GetFontStyle(fonte);
   if (st & (TTF_STYLE_ITALIC | TTF_STYLE_UNDERLINE | TTF_STYLE_STRIKETHROUGH)) return 0;
   altDe(familia, estilo, fonte, &alt1, &alt2);
@@ -2839,39 +2886,58 @@ static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s, TxtFamili
       gx = wp - over - glifo->adv + glifo->offX;
     }
     int gy = glifo->offY + recuoY;
-    // Meio texel transparente suporta toda a rampa do GL_LINEAR na escala.
-    // Recorte os quads nos limites da superficie de linha do SDL_ttf.
-    float x0 = SDL_max(0.0f, gx - 0.5f);
-    float y0 = SDL_max(0.0f, gy - 0.5f);
-    float x1 = SDL_min((float)lineW, gx + glifo->w + 0.5f);
-    float y1 = SDL_min((float)lineH, gy + glifo->h + 0.5f);
-    if (x1 <= x0 || y1 <= y0) continue;
-    pos[out++] = (AtlasPosGlifo){
-      .dx = x0, .dy = y0, .w = x1 - x0, .h = y1 - y0,
-      .u0 = (glifo->x + x0 - gx) / ATLAS_W,
-      .v0 = (glifo->y + y0 - gy) / ATLAS_H,
-      .u1 = (glifo->x + x1 - gx) / ATLAS_W,
-      .v1 = (glifo->y + y1 - gy) / ATLAS_H,
-      .pagina = glifo->pagina,
-    };
+    out += atlasPosGlifo(glifo, gx, gy, lineW, lineH, &pos[out]);
   }
-  cache[slot].atlasTexto = strdup(s);
-  if (!cache[slot].atlasTexto) { free(pos); return 0; }
-  cache[slot].atlasEstilo = estilo;
-  cache[slot].atlasFamilia = familia;
-  cache[slot].atlasCamada = camada;
-  cache[slot].glifos = pos;
-  cache[slot].nGlifos = out;
-  cache[slot].atlasLarguraPx = lineW;
-  cache[slot].atlasAlturaPx = lineH;
-  cache[slot].atlasOk = 1;
-  atlasLinhaGen++;
-  cache[slot].linha.tex = (GLuint)(ATLAS_TEX_TAG | ((atlasLinhaGen & 1023u) << 10) | (unsigned)(slot + 1));
-  cache[slot].linha.w = (int)(lineW / ESC_T + 0.5f);
-  cache[slot].linha.h = (int)(lineH / ESC_T + 0.5f);
-  cache[slot].linha.pw = camada ? lineW : 0;
-  cache[slot].linha.ph = camada ? lineH : 0;
-  txt_c3_atlas_linhas++;
+  return atlasPublicar(slot, estilo, s, familia, pos, out, lineW, lineH);
+}
+
+// A linha de txt_tracking com os glifos do atlas: cada letra e uma linha de um glifo
+// so, na conta de rasterTracking. A letra que a fonte da linha nao tem manda tudo
+// para la.
+static int atlasMontarTracking(int slot, TxtEstilo estilo, const char *s, TxtFamilia familia,
+                               float trk, float *larg) {
+  AtlasPosGlifo pos[128], *guarda;
+  int n = 0, out = 0, w = 0, h = 0;
+  float lx = 0.0f;
+  TTF_Font *fonte = NULL;
+  struct { AtlasGlifo *g; int px; } l[128];
+  if (!atlasAceita(estilo, s, familia) || strlen(s) >= 1024) return 0;
+  for (const unsigned char *p = (const unsigned char *)s; *p && n < 128; n++) {
+    char c[8];
+    int nb = 1, lw = 0, lh = 0, cheio = 0;
+    Uint32 cp = decodifica(p, &nb);
+    TTF_Font *f;
+    memcpy(c, p, (size_t)nb); c[nb] = 0;
+    p += nb;
+    f = fonteDe(familia, estilo, c);
+    if (!fonte) fonte = f;
+    if (!f || f != fonte || cpComplexoAtlas(cp) || !TTF_GlyphIsProvided(f, (Uint16)cp) ||
+        TTF_GetFontStyle(f) & (TTF_STYLE_ITALIC | TTF_STYLE_UNDERLINE | TTF_STYLE_STRIKETHROUGH) ||
+        TTF_SizeUTF8(f, c, &lw, &lh) != 0) return 0;
+    l[n].g = atlasObterGlifo(f, (Uint16)cp, &cheio);
+    if (!l[n].g) {
+      if (cheio) atlasResetPendente = 1;
+      return 0;
+    }
+    l[n].px = (int)(lx * ESC_T + 0.5f);
+    if (l[n].px + lw > w) w = l[n].px + lw;
+    if (lh > h) h = lh;
+    lx += (float)(int)(lw / ESC_T + 0.5f);   // em duas somas, como la: o arredondamento conta
+    lx += trk;
+  }
+  if (!n || w <= 0 || h <= 0) return 0;
+  for (int i = 0; i < n; i++) {
+    const AtlasGlifo *g = l[i].g;
+    if (g->w > 0 && g->h > 0)
+      out += atlasPosGlifo(g, l[i].px + SDL_max(0, -g->minx) + g->offX, g->offY + g->recuoY, w, h, &pos[out]);
+  }
+  guarda = out ? malloc((size_t)out * sizeof *guarda) : NULL;
+  if (out && !guarda) return 0;
+  if (out) memcpy(guarda, pos, (size_t)out * sizeof *guarda);
+  if (!atlasPublicar(slot, estilo, s, familia, guarda, out, w, h)) return 0;
+  cache[slot].atlasTrk = 1;
+  cache[slot].atlasTrkPx = trk;
+  *larg = lx > 0.0f ? lx - trk : 0.0f;
   return 1;
 }
 
@@ -3005,8 +3071,10 @@ static GLuint atlasFallback(int slot) {
     int anterior = camada;
     camada = entrada->atlasCamada;
     SDL_Color cor = {255, 255, 255, 255};
-    SDL_Surface *cv = rasterLinha(entrada->atlasEstilo, entrada->atlasTexto, cor,
-                                  entrada->atlasFamilia, 0);
+    float w;
+    SDL_Surface *cv = entrada->atlasTrk
+      ? rasterTracking(entrada->atlasEstilo, entrada->atlasTexto, cor, entrada->atlasFamilia, entrada->atlasTrkPx, &w)
+      : rasterLinha(entrada->atlasEstilo, entrada->atlasTexto, cor, entrada->atlasFamilia, 0);
     camada = anterior;
     if (!cv) return 0;
     entrada->fallbackTex = texturaLinha(cv);
@@ -3075,6 +3143,26 @@ static TxtLinha linhaTinta(TxtLinha l, int tinta, int r, int g, int b) {
 static void corDaLinha(const TxtLinha *l, float *cr, float *cg, float *cb) {
   if (!l->tinta) return;
   *cr *= l->corR / 255.0f; *cg *= l->corG / 255.0f; *cb *= l->corB / 255.0f;
+}
+
+// A largura de txt_tracking sem montar a linha: a que ele devolve quando a linha fica
+// para o proximo quadro, senao o rotulo ancorado por ela pula.
+static float larguraTracking(TxtEstilo estilo, const char *s, TxtFamilia familia, float trk) {
+  float lx = 0.0f;
+  int n = 0;
+  for (const unsigned char *p = (const unsigned char *)s; *p && n < 128; n++) {
+    char c[8];
+    int nb = 1, w = 0;
+    TTF_Font *f;
+    decodifica(p, &nb);
+    memcpy(c, p, (size_t)nb); c[nb] = 0;
+    p += nb;
+    f = fonteDe(familia, estilo, c);
+    if (f) TTF_SizeUTF8(f, c, &w, NULL);
+    lx += (float)(int)(w / ESC_T + 0.5f);
+    lx += trk;
+  }
+  return lx > 0.0f ? lx - trk : 0.0f;
 }
 
 // `trk` != NULL: a linha de txt_tracking, letra a letra com *trk entre elas,
@@ -3174,7 +3262,7 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
       if (vazia.w > 0 && TTF_SizeUTF8(fonteDe(familia, estilo, s), " ", NULL, &hp) == 0)
         vazia.h = (int)(hp / ESC_T + 0.5f);
       if (vazia.h <= 0) vazia.w = 0;
-    }
+    } else if (larg) *larg = larguraTracking(estilo, s, familia, *trk);
     return vazia;
   }
   rastNesteQuadro++;
@@ -3192,13 +3280,14 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
     if (!camada) estilosUsadosRev++;
   }
   Uint64 t0 = SDL_GetPerformanceCounter();
-  if (!trk && !enfase && !addonVerbatim && !atlasResetPendente && c3_opt_ativo() &&
-      !gfx_texto_lote_falhou() && atlasMontarLinha(slot, estilo, s, familia)) {
+  float w = 0.0f;
+  if (!enfase && !addonVerbatim && !atlasResetPendente && c3_opt_ativo() && !gfx_texto_lote_falhou() &&
+      (trk ? atlasMontarTracking(slot, estilo, s, familia, *trk, &w) : atlasMontarLinha(slot, estilo, s, familia))) {
     cache[slot].ocupado = 1;
     cache[slot].hash = h;
     strncpy(cache[slot].chave, chave, sizeof cache[slot].chave - 1);
     cache[slot].chave[sizeof cache[slot].chave - 1] = 0;
-    cache[slot].larg = (float)cache[slot].linha.w;
+    cache[slot].larg = trk ? w : (float)cache[slot].linha.w;
     txt_rasterizadas++;
     txt_ms += (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
     cache[slot].uso = ++relogio;
@@ -3208,7 +3297,6 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   }
 
   SDL_Color cor = { (Uint8)r, (Uint8)g, (Uint8)b, (Uint8)a };
-  float w = 0.0f;
   SDL_Surface *cv = trk ? rasterTracking(estilo, s, cor, familia, *trk, &w)
                         : rasterLinha(estilo, s, cor, familia, enfase);
   // O slot ja perdeu a textura: sem linha nova ele sai da tabela.
@@ -3232,6 +3320,7 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   cache[slot].linha.pw = camada ? cv->w : 0;
   cache[slot].linha.ph = camada ? cv->h : 0;
   cache[slot].larg = w;
+  if (larg) *larg = w;
   txt_rasterizadas++;
   txt_ms += (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
   cache[slot].uso = ++relogio;

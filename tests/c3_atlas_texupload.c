@@ -448,6 +448,25 @@ static void desenharCenaPontuacao(const char *const *casos, size_t nCasos, int t
   }
 }
 
+// txt_tracking: rotulo em caixa alta com espaco entre as letras, positivo e negativo.
+static void desenharCenaTracking(int atlas) {
+  static const char *const casos[] = {"CONTINUAR ASSISTINDO", "TEMPORADA 2 · AÇÃO", "ÉPOCA À MÃO", "ajuste j'y"};
+  static const float trk[] = {2.1f, -0.6f, 0.35f};
+  (void)atlas;
+  txt_novo_quadro();
+  gfx_novo_quadro();
+  glClearColor(0, 0, 0, 1);
+  glClear(GL_COLOR_BUFFER_BIT);
+  for (size_t i = 0; i < SDL_arraysize(ESTILOS_METRICAS); i++)
+    for (size_t j = 0; j < SDL_arraysize(casos); j++) {
+      float y = 8 + 45.0f * (i * SDL_arraysize(casos) + j), t = trk[(i + j) % SDL_arraysize(trk)];
+      float medida = txt_tracking(ESTILOS_METRICAS[i], casos[j], 245, 228, 207, -1.0f, 0, 1, t);
+      // A medida vale desde a primeira chamada, mesmo com a linha adiada.
+      assert(medida > 40.0f);
+      assert(txt_tracking(ESTILOS_METRICAS[i], casos[j], 245, 228, 207, 24.0f, y, 1, t) == medida);
+    }
+}
+
 static size_t caltLinhasPagina(void) {
   return SDL_min(CALT_LINHAS_PAGINA, SDL_arraysize(CASOS_CALT) - caltInicio);
 }
@@ -955,6 +974,7 @@ int main(int argc, char **argv) {
   testarParidade(desenharCenaMetricas, "metricas PT 16/22/28/40/52px", 900, LIMITE_PONTUACAO, bufOff, bufOn);
   testarParidade(desenharCenaEscalada, "txt_desenhar_rect", 500, 10, bufOff, bufOn);
   testarCalt(bufOff, bufOn, outDir);
+  testarParidade(desenharCenaTracking, "txt_tracking", 950, LIMITE_PONTUACAO, bufOff, bufOn);
   testarParidade(desenharCenaPontoMedio, "ponto medio no atlas", 350, 55, bufOff, bufOn);
   testarFalhaLote(bufOff, bufOn);
   testarAtlasCheio(bufOff, bufOn);
