@@ -212,6 +212,16 @@ int txt_c3_glifo_uploads = 0;
 int txt_c3_tex_criadas = 0;
 int txt_c3_atlas_resets = 0;
 
+// O SDL_ttf do APK e compilado sem HarfBuzz (android/): sem GSUB, a linha inteira
+// sai igual a dos glifos isolados em TODA familia do pacote, e horario ou hifen nao
+// pedem textura propria. Com HarfBuzz so a Inter usa o atlas.
+#ifndef TXT_SEM_GSUB
+#ifdef NV_ANDROID
+#define TXT_SEM_GSUB 1
+#else
+#define TXT_SEM_GSUB 0
+#endif
+#endif
 #define ATLAS_W 1024
 #define ATLAS_H 1024
 #define ATLAS_PAD 2
@@ -2597,12 +2607,7 @@ static int cpComplexoAtlas(Uint32 cp) {
 // no contexto ("1080 × 720", "≈42 min assistidos"). O atlas usa glifos
 // isolados. O ponto medio (U+00B7) e as reticencias (U+2026) ficam no atlas.
 static int cpGatilhoCaltAtlas(uint32_t cp) {
-#ifdef NV_ANDROID
-  // O SDL_ttf do APK e compilado sem HarfBuzz (android/): sem GSUB, a linha
-  // inteira sai igual a do atlas e horario ou hifen nao precisa de textura propria.
-  (void)cp;
-  return 0;
-#endif
+  if (TXT_SEM_GSUB) return 0;
   if (cp > 0 && cp < 128u) return strchr("()[]{}:-+<>=*~@", (int)cp) != NULL;
   if ((cp >= 0x2196u && cp <= 0x2199u) ||
       (cp >= 0x27F5u && cp <= 0x27FAu) ||
@@ -2768,13 +2773,14 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
 static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s, TxtFamilia familia) {
   // Os filtros de GSUB (calt/complexos) foram auditados so para a Inter padrao.
   // As demais familias, inclusive as importadas, preservam ligaduras e calt
-  // via HarfBuzz na rota de linha inteira.
-  if (familia != TXT_FAMILIA_INTER) return 0;
+  // via HarfBuzz na rota de linha inteira (onde ha HarfBuzz).
+  if (familia < TXT_FAMILIA_INTER || familia >= TXT_FAMILIA_N ||
+      (familia != TXT_FAMILIA_INTER && !TXT_SEM_GSUB)) return 0;
   int corpoPx = (int)(corpoAtual(estilo) * ESC_T + 0.5f);
   if (corpoPx < 8 || corpoPx > ATLAS_MAX_CORPO_PX) return 0;
   if (!s || !*s || temRtl(s) || bidi_tem_arabe(s)) return 0;
   TTF_Font *fonte = fonteLegendaDe(estilo, s, familia), *alt1, *alt2;
-  if (!fonte || !familiaCarregada[TXT_FAMILIA_INTER]) return 0;
+  if (!fonte || !familiaCarregada[familia]) return 0;
   int st = TTF_GetFontStyle(fonte);
   if (st & (TTF_STYLE_ITALIC | TTF_STYLE_UNDERLINE | TTF_STYLE_STRIKETHROUGH)) return 0;
   altDe(familia, estilo, fonte, &alt1, &alt2);
@@ -2891,8 +2897,9 @@ void txt_aquecer(double ms) {
   const double freq = (double)SDL_GetPerformanceFrequency();
   const Uint64 t0 = SDL_GetPerformanceCounter();
   const int antes = camada;
-  if (fonteInterface != TXT_FAMILIA_INTER || !familiaCarregada[TXT_FAMILIA_INTER] ||
-      !c3_opt_ativo() || atlasResetPendente || gfx_texto_lote_falhou()) return;
+  const TxtFamilia fam = fonteInterface;
+  if (fam < TXT_FAMILIA_INTER || fam >= TXT_FAMILIA_N || (fam != TXT_FAMILIA_INTER && !TXT_SEM_GSUB) ||
+      !familiaCarregada[fam] || !c3_opt_ativo() || atlasResetPendente || gfx_texto_lote_falhou()) return;
   // Os arquivos dos pesos sob demanda, um por chamada: ler 1 MB no quadro em que o
   // titulo abre e um engasgo visivel.
   for (int i = 0; i < (int)SDL_arraysize(PESOS); i++) {
@@ -2901,7 +2908,7 @@ void txt_aquecer(double ms) {
     size_t n;
     if (pesosLidos & (1u << i)) continue;
     pesosLidos |= 1u << i;
-    bytesDoPeso(TXT_FAMILIA_INTER, &peso, &b, &n);
+    bytesDoPeso(fam, &peso, &b, &n);
     return;
   }
   for (int v = 0; v < TXT_NCAM * TXT_NFONTES; v++) {
@@ -2910,13 +2917,13 @@ void txt_aquecer(double ms) {
     if (!estiloEmUso[c][e] || aquecido[c][e] >= N_COMUNS || (c && escCamSlot[c] <= 0.0f)) continue;
     camada = c;
     corpo = (int)(corpoAtual((TxtEstilo)e) * ESC_T + 0.5f);
-    if (estiloEmUso[c][e] == ESTILO_PREVISTO && !fontes[TXT_FAMILIA_INTER][e]) {
+    if (estiloEmUso[c][e] == ESTILO_PREVISTO && !fontes[fam][e]) {
       if (previstas >= PREVISTAS_MAX) { aquecido[c][e] = N_COMUNS; continue; }
-      fonteDe(TXT_FAMILIA_INTER, (TxtEstilo)e, "a");
-      previstas += rwFonte[TXT_FAMILIA_INTER][e] != NULL;
+      fonteDe(fam, (TxtEstilo)e, "a");
+      previstas += rwFonte[fam][e] != NULL;
     }
-    f = corpo >= 8 && corpo <= ATLAS_MAX_CORPO_PX ? fonteDe(TXT_FAMILIA_INTER, (TxtEstilo)e, "a") : NULL;
-    if (!f || f != fontes[TXT_FAMILIA_INTER][e]) { aquecido[c][e] = N_COMUNS; continue; }
+    f = corpo >= 8 && corpo <= ATLAS_MAX_CORPO_PX ? fonteDe(fam, (TxtEstilo)e, "a") : NULL;
+    if (!f || f != fontes[fam][e]) { aquecido[c][e] = N_COMUNS; continue; }
     while (aquecido[c][e] < N_COMUNS) {
       int cheio;
       if (atlasPaginas[ATLAS_AQUECE_PAGINAS].tex || atlasNGlifos >= ATLAS_AQUECE_GLIFOS ||
@@ -3180,7 +3187,7 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
     liberarEntrada(&cache[slot]);
   }
 
-  if (familia == TXT_FAMILIA_INTER && estiloEmUso[camada][estilo] != ESTILO_USADO) {
+  if (familia == fonteInterface && estiloEmUso[camada][estilo] != ESTILO_USADO) {
     estiloEmUso[camada][estilo] = ESTILO_USADO;
     if (!camada) estilosUsadosRev++;
   }
