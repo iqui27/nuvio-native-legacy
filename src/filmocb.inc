@@ -197,14 +197,15 @@ static void fcCartaz(const FmCredito *c, GfxRect r, const char *tam, float a) {
   if (a <= 0.002f) return;
   // O tamanho maior ainda chegando: o da fila (w342), que ja esta na memoria.
   if (!t && u[0] && strcmp(tam, "w342")) { u = fcUrlTam(c->poster, "w342"); t = tex_obter_larg(u, 240); }
-  if (t) {
-    // Na cor do arquivo: o GFX_CARD sem foco escurece 20% (CS-01, CF-07).
-    gfx_arte_cover(r, t, tex_aspecto(u), ajustes_raio_poster_px(), 0, a);
-  } else {
+  // O cartaz que chega acende sobre a placa em vez de aparecer num quadro.
+  float f = c->poster[0] ? arteChega(c->poster, t != 0) : 0.0f;
+  if (!t || f < 0.998f) {
     gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
     txt_bloco_centro_bruto(TXT_CB_22B, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x + 20.0f,
                            r.y + r.h * 0.39f, r.w - 40.0f, 26.0f, a, 3);
   }
+  // Na cor do arquivo: o GFX_CARD sem foco escurece 20% (CS-01, CF-07).
+  if (t) gfx_arte_cover(r, t, tex_aspecto(u), ajustes_raio_poster_px(), 0, a * f);
 }
 // Visto no cartaz (CF-06, CF-07): a arte apagada, o disco com o check no meio,
 // VISTO em 22/700 e a barra cheia no pe. O mesmo desenho da fila de Conquistas.
@@ -1775,7 +1776,7 @@ static void fcDesenhar(float a) {
   float dx = fcBorda.x;
   // O chao e a arte cobrem a pagina do titulo antes de o texto entrar: os dois
   // nomes nunca se leem um por cima do outro. Na volta, o contrario.
-  float cont = anim_clamp(2.0f * a - 1.0f, 0.0f, 1.0f);
+  float cont = anim_clamp((a - 0.4f) / 0.6f, 0.0f, 1.0f);
   a = anim_clamp(1.4f * a, 0.0f, 1.0f);
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
   if (d->pronto && aba == 0 && fcAtual >= 0) fcFundo(d, -1, a);
