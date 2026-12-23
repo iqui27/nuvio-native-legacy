@@ -404,6 +404,7 @@ static int reativarCache;
 // Guide v5 M3U channels: copied on the UI thread, added as a source by the load thread.
 static G5Item *cargaG5; static int nCargaG5;
 static GFonteLtv cargaDesligadas[G_MAX_LTV];static int nCargaDesligadas;
+static int sSoDesligadas;   // a carga so achou contas desligadas: nao ha o que buscar, e nao e falha
 static GuiaCorte sCorte;       // staging: o que a carga deixou de fora
 static GuiaCorte corte;        // publicado: o que o cabecalho mostra
 static int sOk;                 // staging: a carga achou canal (antes de pendPronto)
@@ -2422,9 +2423,10 @@ static void sugerirSecoes(void) {
 
 static void stagingAprontar(void);
 static void *fioGuia(void *u) {
-  int ok = 0, i, nu;
+  int ok = 0, i, nu, contasOff = 0;
   LtvUrl urls[LTV_URLS_MAX];
   (void)u;
+  sSoDesligadas = 0;
   stagingZerar();
   sTeto = tetoCarga;
   for(int f=0;f<nCargaDesligadas;f++){
@@ -2455,7 +2457,7 @@ static void *fioGuia(void *u) {
     const IptvConta *c = &cargaContas[i];
     char chave[LTV_CHAVE]; int n = 0, tipo;
     contaChave(c, chave, sizeof chave);
-    if (contaDesligadaRegistrar(chave,cargaContas,nCargaContas)) continue;
+    if (contaDesligadaRegistrar(chave,cargaContas,nCargaContas)) { contasOff++; continue; }
     tipo = c->tipo == IPTV_XTREAM ? LTV_XTREAM : c->tipo == IPTV_STALKER ? LTV_STALKER : LTV_M3U;
     if(!ltv_fonte_ligada(chave)){sFonteChave(chave,tipo,c->nome,"");continue;}
     if (cacheFonteFresca(chave)) { ok = 1; continue; }
@@ -2510,7 +2512,8 @@ static void *fioGuia(void *u) {
   for (i = 0; i < sNLtvF; i++) if (sLtvF[i].nCanais > 0 || sLtvF[i].respondeu) ok = 1;
   // FONTE ACHADA E NENHUMA PAGINA RESPONDEU tambem e "nao respondeu".
   if (sNFontes > 0 && !ok) sFalhas++;
-  sOk = ok || sFiltrados > 0 || sNMixedVod>0 || nCargaDesligadas>0;
+  sSoDesligadas = contasOff > 0 && sNLtvF <= contasOff;
+  sOk = ok || sFiltrados > 0 || sNMixedVod>0 || nCargaDesligadas>0 || sSoDesligadas;
   free(addonsCarga); addonsCarga = NULL; nAddonsCarga = 0;
   // Pagina de inventario e carga cancelada nao publicam lista: nada a aprontar.
   if (!sInventarioCat[0] && cargaAtual()) stagingAprontar();
@@ -2975,7 +2978,7 @@ static void publicar(void) {
   int lidos = sPronta ? sLidos : sNCanais, filtrados = sPronta ? sLidosFiltrados : sFiltrados;
   // REDE VAZIA NAO APAGA A LISTA QUE HA: sem resposta nenhuma (todos fora), a
   // lista de ontem continua valendo mais que uma tela vazia.
-  if (lidos == 0 && nCanais > 0 && !filtrados&&!sNMixedVod&&!nCargaDesligadas) {
+  if (lidos == 0 && nCanais > 0 && !filtrados&&!sNMixedVod&&!nCargaDesligadas&&!sSoDesligadas) {
     falhas = sFalhas; xtFalha = sXtFalha; xtHttp = sXtHttp;
     memcpy(sabe, sSabe, sizeof sSabe); nSabe = sNSabe;
     stagingZerar();
@@ -3093,7 +3096,8 @@ void guia_carregar(void) {
     long long stamp = catsnap_refresh_stamp(perfis_ativo());
     for (int i = 0; i < nLtvF; i++) {
       const GFonteLtv *f = &ltvF[i];
-      if (ltv_fonte_ligada(f->chave) && catsnap_needs_fetch(1, CATSNAP_VERSION,
+      // Conta desligada nao tem data (nada foi buscado) e nunca pede rede.
+      if (fonteAtiva(i) && catsnap_needs_fetch(1, CATSNAP_VERSION,
           f->snapshotIdentity == cacheIdentidade(f->chave), f->snapshotStamp != stamp,
           f->atualizada, time(NULL))) { estado = G_PARADO; break; }
     }
