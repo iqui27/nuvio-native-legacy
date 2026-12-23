@@ -13681,7 +13681,6 @@ void app_desenhar(Uint32 agora) {
                       tela == TELA_AGENDA && !vertudo_aberta() ? ILHA_POS_AGENDA : 0;
     ilha_posicionar(ilhaSocial || perfilTv ? ILHA_POS_PERFIL : cabecalhoTv ? cabecalhoTv : tela == TELA_AJUSTES ? 3 :
                     (layout_tv_ativo() ? detail_aberto() : detail_tem_servidores()) ? 2 : 1);
-    if (cabecalhoTv == ILHA_POS_BIBLIOTECA) biblioteca_ancorar_relogio();
     detail_relogio_ancorar();
     // O painel de Salvos que nasceu da pilula recolhe para ela (o retangulo
     // do quadro anterior) e, enquanto esta na tela, a cobre.

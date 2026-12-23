@@ -141,7 +141,6 @@ static void quadroP(const char *png) {
   }
   // Como app.c (relogioCabe): com um menu aberto a pilula do relogio sai.
   ilha_relogio_visivel(!ctx_aberto() && !home_sair_modal_aberto()); ilha_posicionar(1);
-  if (vt && vertudo_cabecalho_b8()) biblioteca_ancorar_relogio();
   if (detail_aberto()) detail_relogio_ancorar();
   ctx_atualizar(dt, agora);
   if (ctx_aberto()) ilha_desenhar(agora);

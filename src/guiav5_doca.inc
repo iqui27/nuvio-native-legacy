@@ -51,11 +51,7 @@
 #define GD_CAPS_R GD_ILHA_R               /* capsula do relogio D21 (lib inTkf): x1872, y31, h64 */
 #define GD_CAPS_Y 31.0f
 #define GD_CAPS_H 64.0f
-#define GD_REL_PAD 22.0f                  /* Wgw4Y: hora numa vaga de 64, fio, avatar de 36, gaps de 14 */
-#define GD_REL_HORA 64.0f
-#define GD_REL_GAP 14.0f
-#define GD_REL_AV 36.0f
-#define GD_REL_W (GD_REL_HORA+GD_REL_GAP+1+GD_REL_GAP+GD_REL_AV)
+#define GD_REL_PAD REL_PAD                /* a capsula do relogio e a do app inteiro (relogiocap.h) */
 #define GD_IRCANAL_W 540.0f
 #define GD_IRCANAL_H 80.0f
 #define GD_T4_MS 500.0f
@@ -134,69 +130,13 @@ static void gd_grupo(const char *t,float x,float y){
 }
 
 /* --- relogio e avatar: a mesma linha na capsula, nas folhas e no Ir para canal --- */
-/* Relogio D21 (lib Wgw4Y, «21/500»): da borda direita `dir` para a esquerda,
- * avatar de 36 a 22 da borda, fio 1 x 20 e a hora em Body/500 centrada numa vaga de 64,
- * centrados na linha da capsula (y 63). */
-#define GD_REL_YC (GD_CAPS_Y+GD_CAPS_H*.5f)
-#define GD_HORA txt_papel_vod(NV_TXT_BODY_SIZE,NV_TXT_BODY_L_WEIGHT)
-static void gd_relogio(float dir,float a){
-  time_t now=time(NULL);char hh[16];hora_tela_t(hh,sizeof hh,now);
-  float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*a;
-  float ax=dir-GD_REL_PAD-GD_REL_AV,fx=ax-GD_REL_GAP-1,hx=fx-GD_REL_GAP-GD_REL_HORA;
-  {float w=gd_larg(GD_HORA,hh);gd_tx(GD_HORA,hh,NV_C_GLASS_FG,hx+fmaxf(0,GD_REL_HORA-w)*.5f,GD_REL_YC-gd_caixa(GD_HORA)*.5f,fmaxf(GD_REL_HORA,w)+4);}
-  gd_cor((GfxRect){fx,GD_REL_YC-10,1,20},0,NV_C_GLASS_DIVIDER,1);
-  menu_avatar_d21(ax,GD_REL_YC-GD_REL_AV*.5f,GD_REL_AV,og*a);
-  gfx_opacidade_grupo=og;
-}
-/* Avatar cheio de 38 das folhas e do Ir para canal (G-05, G-07): a cor do
- * perfil sem o veu da capsula. Com foto, a foto. */
-static void gd_avatar_cheio(float x,float y,float lado,int grande,float a){
-  const ContaPerfil *p=perfis_item_ativo();
-  if(p&&p->avatarUrl[0]){menu_avatar_d21(x,y,lado,a);return;}
-  unsigned cor=NV_C_AVATAR_VIOLET,v=0;
-  if(p&&p->corHex[0]&&sscanf(p->corHex[0]=='#'?p->corHex+1:p->corHex,"%6x",&v)==1)cor=(v<<8)|255u;
-  gd_cor((GfxRect){x,y,lado,lado},lado*.5f,cor,a);
-  char ini[8];gv_iniciais(p&&p->nome[0]?p->nome:"?",ini,sizeof ini);
-  TxtEstilo e=grande?GD_BODYL:GD_PAPEL(NV_TXT_CAPTION_SIZE,NV_TXT_TITLE_WEIGHT);
-  gd_tx(e,ini,NV_C_TEXT_PRIMARY,x+(lado-gd_larg(e,ini))*.5f,y+(lado-gd_caixa(e))*.5f,lado);
-}
-/* Relogio das folhas: hora em Title/700 e avatar de 38 a 24 da borda; o fio
- * fica antes da hora (G-05) ou entre a hora e o avatar (Ir para canal, G-07). */
-static void gd_relogio_folha_em(float dir,float yc,float a,int fio_depois){
-  if(a<=.002f)return;
-  time_t now=time(NULL);char hh[16];hora_tela_t(hh,sizeof hh,now);
-  float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*a;
-  float ax=dir-24-38,w=gd_larg(GD_TITLE,hh),hx=ax-14-w;
-  if(fio_depois){hx-=15;gd_cor((GfxRect){ax-15,yc-10,1,20},0,NV_C_GLASS_SEG_ON,1);}
-  else gd_cor((GfxRect){hx-15,yc-10,1,20},0,NV_C_GLASS_DIVIDER,1);
-  gd_tx(GD_TITLE,hh,NV_C_GLASS_FG,hx,yc-17,w+4);
-  gd_avatar_cheio(ax,yc-19,38,fio_depois,1);
-  gfx_opacidade_grupo=og;
-}
-static void gd_relogio_folha(float dir,float a,int fio_depois){gd_relogio_folha_em(dir,64,a,fio_depois);}
-/* Capsula de Esportes e do Match Center (E-01, C-01): 58 de alto, a hora ja em
- * Title/700, fio entre a hora e o avatar de 38 a 16 da borda. */
-#define GD_CAPS_ESP_H 58.0f
-#define GD_CAPS_ESP_YC (GD_CAPS_Y+GD_CAPS_ESP_H*.5f)
-#define GD_CAPS_ESP_FOLGA 8.0f   /* o relogio das folhas recua 24; aqui, 16 */
-static float gd_caps_esp_w(void){
-  char hh[16];hora_tela_t(hh,sizeof hh,time(NULL));
-  return 24+gd_larg(GD_TITLE,hh)+15+14+38+16;
-}
-/* A hora cresce de D21 (21) para Title (28) com a caixa da ilha (k). A troca de
- * corpo acontece nos primeiros 40% do curso: mais tarde as duas linhas ja
- * tem larguras diferentes e a hora aparecia dobrada (T6, 44 ms). */
-static void gd_relogio_cresce(float dir,float k,int fio_depois){
-  float q=(float)f05_sat((double)k/0.4);
-  if(gv_sports()){
-    /* Aqui a hora ja nasce em Title: so desliza para a margem da folha. */
-    float d2=dir+(float)f05_mix(GD_CAPS_ESP_FOLGA,fio_depois==2?-2.0:0.0,(double)k),yc=(float)f05_mix(GD_CAPS_ESP_YC,64.0,(double)k);
-    if(fio_depois)gd_relogio_folha_em(d2,yc,1,1);
-    else{gd_relogio_folha_em(d2,yc,1-q,1);gd_relogio_folha_em(d2,yc,q,0);}
-    return;
-  }
-  gd_relogio(dir,1-q);gd_relogio_folha(dir-2.0f*(fio_depois==2?k:0),q,fio_depois!=0);
-}
+/* O relogio do app inteiro (relogiocap.h) a partir da borda direita `dir` da
+ * superficie: a hora e o avatar nao saem do lugar quando a capsula vira folha. */
+#define GD_REL_YC REL_YC
+static const char *gd_rel_hora(void){static char hh[16];hora_tela_t(hh,sizeof hh,time(NULL));return hh;}
+static float gd_rel_w(void){return rel_vaga(rel_hora_w(gd_rel_hora()))+REL_COLA;}
+static void gd_relogio(float dir,float a){rel_desenhar(dir-REL_PAD,GD_REL_YC,gd_rel_hora(),a);}
+static void gd_relogio_cresce(float dir,float k,int fio_depois){(void)k;(void)fio_depois;gd_relogio(dir,1);}
 /* Capsula de repouso (lib RPskZ/inTkf): com «Prévia ao vivo · » quando o
  * video toca (previa: sim), so relogio e avatar no VOD e sem video. */
 static int gd_vivo_fixture;
@@ -236,8 +176,7 @@ static float gd_caps_pulso(void){
   return .825f+.175f*cosf(6.2831853f*(float)(SDL_GetTicks()-gd_caps.pulso0)/GD_CAPS_PULSO_MS);
 }
 static GfxRect gd_capsula(void){
-  if(gv_sports()){float w=gd_caps_esp_w();return (GfxRect){GD_CAPS_R-w,GD_CAPS_Y,w,GD_CAPS_ESP_H};}
-  float w=GD_REL_PAD+GD_REL_W+GD_REL_PAD+gd_vivo_w()*gd_caps_p();
+  float w=GD_REL_PAD+gd_rel_w()+GD_REL_PAD+gd_vivo_w()*gd_caps_p();
   return (GfxRect){GD_CAPS_R-w,GD_CAPS_Y,w,GD_CAPS_H};
 }
 static int gd_ilha_aberta(void);
@@ -251,12 +190,11 @@ static void gd_capsula_desenhar(void){
   /* Sombra (0, 6, 18) e superficie D21 do player (plrilha), sem traco (pranchas de 22/12). */
   gfx_sombra_sob((GfxRect){r.x-12,r.y-2,r.w+24,r.h+24},1,0,.5f,GFX_TOK_RGB(NV_C_FLOW00_SHADOW),.42f,r,raio,1);
   {int s=gfx_vidro_sem_aro;gfx_vidro_sem_aro=1;plrui_material_s(r,raio,0,1,1);gfx_vidro_sem_aro=s;}
-  if(gv_sports()){gd_relogio_folha_em(r.x+r.w+GD_CAPS_ESP_FOLGA,GD_CAPS_ESP_YC,1,1);return;}
   float seg=gd_caps_a_em(SDL_GetTicks());
   if(seg>.002f){
     /* O segmento fica na pose final (a partir do relogio) e a borda esquerda
      * da capsula o recorta enquanto ela cresce. */
-    float x=GD_CAPS_R-(GD_REL_PAD+GD_REL_W+GD_REL_PAD+gd_vivo_w())+GD_REL_PAD,cy=GD_REL_YC,ch=gd_caixa(GD_CAP16);
+    float x=GD_CAPS_R-(GD_REL_PAD+gd_rel_w()+GD_REL_PAD+gd_vivo_w())+GD_REL_PAD,cy=GD_REL_YC,ch=gd_caixa(GD_CAP16);
     float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*seg;
     GfxRecorteAnt clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);
     gd_cor((GfxRect){x,cy-4,8,8},4,NV_C_STATUS_RED,gd_caps_pulso());x+=16;

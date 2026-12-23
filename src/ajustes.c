@@ -3,6 +3,7 @@
 // cancela. A lista mostra valor e chevron, a ficha explica alcance e padrao.
 // IDs, chaves persistidas e indices de valores continuam os legados.
 #include "ajustes.h"
+#include "relogiocap.h"
 #include "psestilos.h"
 #include "nv_tokens.h"
 #include "assperf.h"   // ass_novo_registrar: a chave do motor ASS mora aqui

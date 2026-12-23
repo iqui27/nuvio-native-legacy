@@ -1,4 +1,5 @@
 #include "sense_movimento.h"
+#include "relogiocap.h"
 #include "amigoslista.h"
 #include "ilha.h"
 #include "senseacao.h"
@@ -3504,7 +3505,7 @@ static float tempoSense;
 // uma caixa fixa: a escuta acontece dentro da propria pilula.
 static GfxRect ilhaSense(void) {
   GfxRect r = ilha_relogio_repouso();
-  if (r.w < 8.0f) r = (GfxRect){ 1856.0f - 190.0f, 32.0f, 190.0f, 60.0f };
+  if (r.w < 8.0f) r = (GfxRect){ NV_TELA_W - REL_MARGEM_D - REL_W, REL_TOPO, REL_W, REL_H };
   return r;
 }
 void spainel_recolher_sense(void) {

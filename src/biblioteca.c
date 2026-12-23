@@ -379,12 +379,6 @@ static float bibVeuA(void) {
 // sob o veu dos paineis: cada veu se anuncia aqui e app.c apaga a pilula junto.
 static float veuQuadro;
 static float bibVeu(float a) { if (a > veuQuadro) veuQuadro = a; return a; }
-// Nas pranchas da Biblioteca e do Ver tudo o relogio divide a linha do
-// cabecalho: 48 do topo e da direita. Nas outras telas ele segue em 32 / 64.
-void biblioteca_ancorar_relogio(void) {
-  float t = gfx_escala_txt();
-  ilha_ancorar(NV_LAYOUT_REAL_W / gfx_escala_ui() - nv_inset_d - NV_SP_TV_SAFE / t, nv_inset_t + NV_SP_TV_SAFE / t, 1);
-}
 float biblioteca_veu(void) { return anim_clamp(veuQuadro, 0.0f, 1.0f); }
 
 // CARTAO DE LISTA (o modo Listas em exibicao de cartaz): CINCO por linha.

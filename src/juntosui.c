@@ -21,6 +21,7 @@
 #include "juntos.h"
 #include "juntosfonte.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "nv_ticks.h"
 #include "nv_tokens.h"
 #include "perfis.h"
@@ -291,16 +292,14 @@ static void obterInicialPerfil(char *out, size_t n, const char **urlOut, const c
 void juntosui_desenhar_relogio(float rightEdge, float y, float a) {
   char hora[16], inic[8];
   const char *avUrl = NULL, *avNome = NULL;
-  float x = rightEdge - 129.0f;
-  TxtLinha th;
+  float yc = y + 20.0f, fim = rightEdge - REL_COLA;   // fim da vaga da hora
   GfxRect av;
   if (a <= 0.005f) return;
   obterHoraTexto(hora, sizeof hora);
   obterInicialPerfil(inic, sizeof inic, &avUrl, &avNome);
-  th = txt_linha(TXT_PAPEL_BODY, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  txt_desenhar_alpha(th, x + (64.0f - (float)th.w) * 0.5f, y + (40.0f - (float)th.h) * 0.5f, a);
-  corTok((GfxRect){ x + 78.0f, y + 10.0f, 1.0f, 20.0f }, 0.0f, NV_C_GLASS_DIVIDER, a);
-  av = (GfxRect){ x + 93.0f, y + 2.0f, 36.0f, 36.0f };
+  rel_so_hora(fim, yc, hora, a);
+  rel_fio(fim + REL_GAP, yc, a);
+  av = (GfxRect){ rightEdge - REL_AV, yc - REL_AV * 0.5f, REL_AV, REL_AV };
   if (avUrl && avUrl[0] && tex_obter_larg(avUrl, 36.0f)) {
     rec_avatar(av, avUrl, avNome, avNome, a);
   } else {

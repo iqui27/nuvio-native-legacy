@@ -3,6 +3,8 @@
 #include "ajustes.h"
 #include "idioma.h"
 #include "layout.h"
+#include "relogiocap.h"
+#include "horafmt.h"
 #include "logoapp.h"
 #include "menu.h"
 #include "nv_tokens.h"
@@ -583,13 +585,6 @@ void gpc_cena(int c) {
 // Relogio e rosto no topo da tela opaca: a ilha fica por baixo dela.
 void gpc_relogio(float xDir, float cy, float a) {
   char hora[16] = "";
-  time_t ag = time(NULL);
-  struct tm b, *t = localtime_r(&ag, &b);
-  float ax = xDir - 36.0f;
-  TxtLinha l;
-  if (t) snprintf(hora, sizeof hora, "%02d:%02d", t->tm_hour, t->tm_min);
-  menu_avatar(ax, cy - 18.0f, 36.0f, a);
-  cor((GfxRect){ ax - 15.0f, cy - 10.0f, 1.0f, 20.0f }, 0, NV_C_GLASS_DIVIDER, a);
-  l = txt_linha_bruta(TXT_PAPEL_BODY, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  txt_desenhar_alpha(l, ax - 29.0f - (float)l.w, cy - (float)l.h * 0.5f, a);
+  hora_tela_t(hora, sizeof hora, time(NULL));
+  rel_desenhar(xDir, cy, hora, a);
 }

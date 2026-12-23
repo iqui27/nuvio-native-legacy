@@ -18,6 +18,7 @@
 #include "anim.h"
 #include "idioma.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "menu.h"
 #include "modal21.h"
 #include "nv_tokens.h"
@@ -42,10 +43,10 @@
 #define Y_TOPO  ((float)MODAL21_FOLHA_TOPO)
 #define CAB_H   64.0f
 #define PIL_H   64.0f
-#define PIL_MIN_W 173.0f
-#define PIL_AVATAR_D 36.0f
-#define PIL_AVATAR_PAD_D 22.0f
-#define PIL_AVATAR_GAP 14.0f
+#define PIL_MIN_W REL_W              // a capsula do relogio, a mesma do app (relogiocap.h)
+#define PIL_AVATAR_D REL_AV
+#define PIL_AVATAR_PAD_D REL_PAD
+#define PIL_AVATAR_GAP REL_GAP
 #define RAIO_CORPO 36.0f
 // A frase do aviso no player: mais larga que a da ilha de fora (760), porque
 // os avisos de fonte do player sao frases inteiras e nao ha nada ao lado.
@@ -122,11 +123,6 @@ static float pilMorphT, pilMorphDur, pilMorphDeW, pilMorphParaW;
 static float pilFadeEntra = 1.0f, pilFadeSai = 0.0f;
 /* E-08 / T10-PAAPc: ancora limpa do player ao vivo (1682, 35, 182, 58) e
  * supressao coordenada durante o lembrete E-04 para manter relogio unico. */
-#define PLRILHA_PAAPC_DIR  1864.0f
-#define PLRILHA_PAAPC_Y      35.0f
-#define PLRILHA_PAAPC_W     182.0f
-#define PLRILHA_PAAPC_H      58.0f
-#define PLRILHA_PAAPC_AV     38.0f
 static int plrilhaLiveGlemEraAtivo;
 static float plrilhaLiveGlemFechaMs;
 
@@ -317,7 +313,7 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
   L->temIcone = p && p->icone;
   L->temTxt = p && p->texto;
   L->temFim = (!p || !p->semFim) && fim[0];
-  L->hora = txt_linha(modoD21 || (p && p->folha) ? TXT_HERO_META : (p && p->tituloP5c ? TXT_PAPEL_BODY : horaEst()), h,
+  L->hora = txt_linha(horaEst(), h,
                       GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   if (L->temIcone) w += modoD21 ? D21_ICONE + D21_ICONE_VAO : 24.0f + 12.0f;
   if (p && p->respira) w += 10.0f + 14.0f;
@@ -831,24 +827,23 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
 
   if (!temPed && temUlt && corpoA > 0.02f) p = &ult;
   dsP = p == &vazio && quer && !liveP0 ? desempenho_forma() : DS_DESLIGADO;
-  pilH = liveP0 ? PLRILHA_PAAPC_H : CAB_H;
+  pilH = CAB_H;
   d21Pilula = !corpo && dsP == DS_DESLIGADO && !(p->insetEsq > 0.0f);
 
   if (d21Pilula) {
     char hStr[16];
     float clockW, leftW;
     horaAgora(hStr, sizeof hStr, NULL, 0, 1);
-    clockW = (float)txt_largura(horaEst(), hStr);
+    clockW = rel_vaga((float)txt_largura(horaEst(), hStr));
     if (liveP0) {
       memset(&novoPil, 0, sizeof novoPil);
-      alvoW = 24.0f + clockW + 14.0f + 1.0f + 14.0f + PLRILHA_PAAPC_AV + 16.0f;
-      if (alvoW < PLRILHA_PAAPC_W) alvoW = PLRILHA_PAAPC_W;
-      alvoH = PLRILHA_PAAPC_H;
+      alvoW = REL_PAD + clockW + REL_COLA + REL_PAD;
+      alvoH = CAB_H;
     } else {
-      // Keep P0 at 173 px with only clock + avatar unless OSD/toast supplies left content.
+      // Keep P0 at REL_W with only clock + avatar unless OSD/toast supplies left content.
       capturarConteudoD21(temPed ? p : NULL, relA > 0.01f || (horaAte && (int)(horaAte - agora) > 0), anelAtivo, &novoPil);
       leftW = larguraEsquerdaD21(&novoPil);
-      alvoW = (leftW > 0.0f ? 24.0f + leftW + 29.0f : 28.0f) + clockW + 29.0f + PIL_AVATAR_D + PIL_AVATAR_PAD_D;
+      alvoW = (leftW > 0.0f ? 24.0f + leftW + 29.0f : REL_PAD) + clockW + 29.0f + PIL_AVATAR_D + PIL_AVATAR_PAD_D;
       if (alvoW < PIL_MIN_W) alvoW = PIL_MIN_W;
       if (liveCanal && novoPil.fim[0] && alvoW < 330.0f) alvoW = 330.0f;
       alvoH = CAB_H;
@@ -981,10 +976,10 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   if (A < 0.01f && !fol.trocando && !quer) { ultOk = 0; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0; fol.on = 0; vol.on = 0; return; }
   if (A < 0.01f) { ultOk = 0; return; }
 
-  x = liveP0 ? (dir ? PLRILHA_PAAPC_DIR : X_ESQ) : (dir ? NV_TELA_W - X_ESQ : X_ESQ);
+  x = (dir ? NV_TELA_W - X_ESQ : X_ESQ);
   { float w = (W < H && H <= CAB_H) ? H : W, h = H < 8.0f ? 8.0f : H;
     float topo = p->topoPersonalizado > 0.0f ? p->topoPersonalizado : Y_TOPO;
-    GfxRect R = { dir ? x - w : x, liveP0 ? PLRILHA_PAAPC_Y : topo, w, h };
+    GfxRect R = { dir ? x - w : x, topo, w, h };
     // O painel superior de 1776 px nasce da pilula ancorada a direita e termina
     // CENTRADO (x = 72..1848): a ancora escorrega com a largura, sem salto.
     if (dir && w > PAINEL_CENTRO_W0) {
@@ -1036,22 +1031,21 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     if (d21Pilula) {
       float hc = !liveP0 && h > CAB_H ? CAB_H : h;   // a folha ainda encolhendo: a hora fica no lugar
       float yc = R.y + hc * 0.5f;
-      float avD = liveP0 ? PLRILHA_PAAPC_AV : PIL_AVATAR_D;
-      float avPad = liveP0 ? 16.0f : PIL_AVATAR_PAD_D;
+      float avD = PIL_AVATAR_D, avPad = PIL_AVATAR_PAD_D;
       float ax = R.x + R.w - avPad - avD;
       float ay = R.y + (hc - avD) * 0.5f;
       float sepX = ax - PIL_AVATAR_GAP - 1.0f;
-      float hx = sepX - PIL_AVATAR_GAP - (float)L.hora.w;
-      float leftSepX = hx - PIL_AVATAR_GAP - 1.0f;
+      float vaga = rel_vaga((float)L.hora.w), vx = sepX - PIL_AVATAR_GAP - vaga;
+      float hx = vx + (vaga - (float)L.hora.w) * 0.5f;
+      float leftSepX = vx - PIL_AVATAR_GAP - 1.0f;
       float xLeftEnd = leftSepX - PIL_AVATAR_GAP;
 #ifdef NV_SHOT_HOOKS
       shotTxtX = hx; shotFimX = hx + (float)L.hora.w; shotTemFim = 0;
 #endif
       if (conteudoVivo) {
       txt_desenhar_alpha(L.hora, hx, yc - (float)L.hora.h * 0.5f, A);
-      gfx_cor((GfxRect){ sepX, yc - 10.0f, 1.0f, 20.0f }, 0.0f,
-              GFX_TOK_RGB(NV_C_GLASS_DIVIDER), fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * A);
-      menu_avatar(ax, ay, avD, A);
+      rel_fio(sepX, yc, A);
+      menu_avatar_d21(ax, ay, avD, A);
       }
       if (conteudoVivo) {
         float leftA = 0.0f;
@@ -1080,6 +1074,8 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       // medidor) a linha encosta nos 28 px de sempre.
       int cabAv = (corpo || p == &ult || (temUlt && corpoA > 0.01f)) && dsP == DS_DESLIGADO;   // `ult`: no quadro em que o corpo zera a hora nao salta
       float bordaD = cabAv ? recuoAvatar + PIL_AVATAR_D + PIL_AVATAR_GAP + 1.0f + PIL_AVATAR_GAP : 28.0f;
+      // A hora fica no meio da vaga, no pixel da capsula de onde a folha nasceu.
+      if (cabAv && !L.temFim) bordaD += (rel_vaga((float)L.hora.w) - (float)L.hora.w) * 0.5f;
       if (conteudoVivo) {
         float lx = R.x + (R.w - L.w) * 0.5f;
         int ins = p->insetEsq > 0.0f && L.temTxt;
@@ -1092,10 +1088,8 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         if (cabAv && k > 0.0f) {
           float ax = R.x + R.w - recuoAvatar - PIL_AVATAR_D;
           float aa = A * textoA * k;
-          gfx_cor((GfxRect){ ax - PIL_AVATAR_GAP - 1.0f, yc - 11.0f, 1.0f, 22.0f }, 0.0f,
-                  GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
-                  fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * aa);
-          menu_avatar(ax, yc - PIL_AVATAR_D * 0.5f, PIL_AVATAR_D, aa);
+          rel_fio(ax - PIL_AVATAR_GAP - 1.0f, yc, aa);
+          menu_avatar_d21(ax, yc - PIL_AVATAR_D * 0.5f, PIL_AVATAR_D, aa);
         }
       }
       if (conteudoVivo && p->direita && k > 0.0f)
