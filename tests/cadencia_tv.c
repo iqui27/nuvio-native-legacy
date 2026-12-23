@@ -77,7 +77,7 @@ static void crossfade(GLuint art, int section, float a, int two) {
     else {
       assert(gfx_fill_modo[GFX_ARTE_CB] == 1.0 && gfx_fill_modo[GFX_VEUS_CB] == 1.0);
       assert(gfx_fill_gpu < before);
-      compareFrame(3); // intermediate RGBA8 framebuffer rounding
+      compareFrame(4); // four layers, each rounded to 8 bits in the reference
     }
   }
 }
@@ -93,7 +93,49 @@ static void homeFrames(GLuint art, float fade) {
     if (!fused) readFrame(refPx);
     else {
       assert(gfx_fill_modo[GFX_LUZ_DIN] > 0 && !gfx_fill_modo[GFX_FUNDO_DIN]);
-      compareFrame(1);  // One fewer 8-bit rounding step.
+      compareFrame(2);  // One fewer 8-bit rounding step.
+    }
+  }
+}
+// A full-screen background held back until its veil arrives leaves in one opaque pass.
+static void heldVeil(GLuint art, int dither, int side) {
+  GfxRect full = {0, 0, NV_TELA_W, NV_TELA_H};
+  for (int fused = 0; fused <= 1; ++fused) {
+    beginFrame();
+    assert(gfx_luz_canal_adiar(art, dither));
+    if (!fused) gfx_ambiente_descarregar();
+    if (side < 0) gfx_cor(full, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), .58f);
+    else gfx_veu_css_base(full, side, 1.0f, 1.0f, .60f, .45f);
+    if (!fused) readFrame(refPx);
+    else {
+      compareFrame(2);  // the blend unit rounds the veil and each product to 8 bits
+      assert(gfx_fill_gpu == 1);
+      assert(side < 0 || gfx_fill_modo[GFX_FUNDO_VEU] == 1);
+    }
+  }
+}
+// The horizontal and the vertical veil of one rect: same image, crossing painted once.
+static void crossedVeils(GLuint art, GfxRect r, float radius) {
+  static const float px[4] = {0, .28f, .52f, .78f}, py[3] = {.5f, .86f, 1}, pm[4] = {0, .2f, .7f, .9f};
+  static const unsigned cx[4] = {0x040711FAu, 0x070914BDu, 0x07091440u, 0x07091400u},
+                        cy[3] = {0x080B1200u, 0x080B12E6u, 0x080B12FFu},
+                        cm[4] = {0x030610BAu, 0x03061000u, 0x070A1100u, 0x070A11FFu};
+  for (int shape = 0; shape < 2; ++shape) {
+    int ny = shape ? 4 : 3;
+    const float *p = shape ? pm : py;
+    const unsigned *c = shape ? cm : cy;
+    double before = 0;
+    for (int fused = 0; fused <= 1; ++fused) {
+      beginFrame();
+      gfx_arte_cover((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, art, 1.35f, 0, 0, 1);
+      if (fused) gfx_degrade_par(r, radius, 4, px, cx, ny, p, c);
+      else { gfx_degrade(r, radius, 1, 4, px, cx); gfx_degrade(r, radius, 0, ny, p, c); }
+      if (!fused) { readFrame(refPx); before = gfx_fill_gpu; }
+      else {
+        compareFrame(3);  // two dithered layers rounded on their way in
+        assert(gfx_fill_modo[GFX_DEGRADE_PAR] > 0 && gfx_fill_gpu < before);
+        printf("crossed veils: %.2f -> %.2f screens\n", before, gfx_fill_gpu);
+      }
     }
   }
 }
@@ -127,11 +169,15 @@ int main(void) {
   for (int section = -1; section < CB_NSEC; ++section)
     if (section != CB_MUSICA && section != CB_TRAIL && section != CB_PROG) detailFrames(art, section);
   for (int s = 0; s < CB_NSEC; ++s) {
-    if (s == CB_TRAIL || s == CB_PROG || s == CB_ELENCO || s == CB_EPI) continue;
+    // The film's Reviews veil has five slopes, one more than GFX_VEUS_CB packs.
+    if (s == CB_TRAIL || s == CB_PROG || s == CB_ELENCO || (s == CB_RESEN && !ehSerie())) continue;
     crossfade(art, s, .18f, 0);
     crossfade(art, s, .73f, 1);
     crossfade(art, s, 1, 1);
   }
+  for (int side = -1; side < 4; ++side) { heldVeil(art, 0, side); heldVeil(art, 1, side); }
+  crossedVeils(art, (GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0);
+  crossedVeils(art, (GfxRect){131.5f, 77.25f, 1403, 811}, 32);
   homeFrames(art, 0); homeFrames(art, .5f);
   gfx_snap_encerrar(); gfx_tex_rgba_destruir(art); gfx_encerrar(); SDL_Quit();
   puts("PASS cached detail + Dynamic Home crossfade");

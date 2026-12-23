@@ -333,7 +333,12 @@ typedef enum {
   // Compostos opcionais: o diagnostico de 64 bits usa os modos originais.
   GFX_ARTE_CB = 64,
   GFX_VEUS_CB = 65,
-  GFX_NMODOS = 66
+  // Um fundo de tela cheia adiado (gfx_luz_canal_adiar) com o GFX_VEU_CSS que veio
+  // por cima. So gfx_rect escolhe este modo.
+  GFX_FUNDO_VEU = 66,
+  // O par de degrades cruzados de gfx_degrade_par numa passada.
+  GFX_DEGRADE_PAR = 67,
+  GFX_NMODOS = 68
 } GfxModo;
 
 // Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.
@@ -1019,6 +1024,12 @@ int   gfx_sense_material(GfxRect r, float raioPx, int mat, float still, float p1
 float gfx_sense_relogio(void);
 void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
                  const float *pos, const unsigned *cor);
+// O degrade horizontal e, por cima dele, o vertical do MESMO rect: a mesma
+// imagem das duas chamadas de gfx_degrade, sem pintar duas vezes onde se cruzam.
+void gfx_degrade_par(GfxRect r, float raioPx, int nx, const float *px, const unsigned *cx,
+                     int ny, const float *py, const unsigned *cy);
+// Com a tela parada: monta um dos programas que so apareceriam no meio de um movimento.
+void gfx_aquecer(void);
 // box-shadow: `card` e o retangulo da peca, `dx`/`dy` o offset e `blur` o
 // raio do Pencil/CSS (sigma = blur / 2). `raioPx` e o canto da peca.
 void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur,
