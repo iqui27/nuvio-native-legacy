@@ -20,6 +20,7 @@
 // atalho mais rapido do controle abriria vazio por ~20 s toda vez que a TV
 // liga, que e justamente quando alguem aperta.
 #include "salvospainel.h"
+#include "focovivo.h"
 #include "anos.h"
 #include "desktop_native.h"
 #include "home.h"
@@ -224,16 +225,11 @@ static float desenhaVazioDock(float dx, const char *ic, float tam, const char *t
 #define SP_VEU_VIDRO  0.45f
 #define SP_VEU_SOLIDO 0.78f
 #define SP_VEU   (ajustes_vidro() ? SP_VEU_VIDRO : SP_VEU_SOLIDO)
-// O RASTRO. A linha focada aqui e um bloco inteiro na cor de realce, e nao um
-// anel: com a mesma mola nos dois sentidos (95 % em 120 ms) e a tecla presa
-// descendo a ~10 linhas/s, duas ou tres linhas acima da focada ainda estavam
-// acesas pela metade — uma cauda de pilulas atras do foco. E a explicacao
-// mais provavel para o "deixando rastro" do dono (24/09/2026), somada ao
-// ritmo irregular de 52 fps; nao foi conferida na TV. A que perde o foco
-// apaga em ~50 ms (95 %);
-// a que ganha continua na mola do app. A mola e exp(-k*dt): o tempo e o mesmo
-// a 60 ou a 30 quadros por segundo.
-#define SP_MOLA_DESFOCO 60.0f
+// O FOCO APAGA NA MESMA MOLA EM QUE ACENDE (docs/ui-direto/MOVIMENTO.md). A saida
+// em 50 ms vinha de quando a linha era um bloco cheio no realce e parecia deixar
+// rastro; com a superficie neutra ela lia como um corte: a luz sumia de uma linha
+// antes de chegar na outra. A 10 linhas/s a de tras ja esta em 8 % no passo seguinte.
+#define NV_MOLA_VEU_ABA 12.0f   // o veu do Sense acompanha a troca de aba (~200 ms)
 
 // Teto de linhas do painel. ERA 200, com a lista local podendo ter 300 e a
 // conta mais 200: o que passasse de 200 sumia do painel sem aviso, e como a
@@ -598,8 +594,8 @@ static int teclaOkHeldNow(void) {
 static float spPainelDx(void);
 // TROCA DE ABA (e de/para a folha Editar): `trocaT` vai de 0 a 1 na mola do
 // corpo; a lista entra deslizando do lado em que a aba nova esta (`trocaDir`),
-// o titulo antigo sai para o lado oposto e a pilula do seletor anda ate a aba
-// nova na mola da pilula.
+// o titulo antigo sai para o lado oposto. No seletor a aba nova acende no lugar
+// dela enquanto a antiga apaga: nenhuma pilula corre por baixo dos icones.
 static float trocaT = 1.0f, trocaV;
 static int trocaDir;
 static char tituloAnt[96];
@@ -610,8 +606,6 @@ static float animFaixa, animTitulo;
 static float focoMemoria(void) {
   return foco != SP_FOCO_ABAS || editLapis ? 0.0f : animFaixa > animTitulo ? animFaixa : animTitulo;
 }
-static float pilX, pilXv, pilW, pilWv, pilAlvoX, pilAlvoW;
-static int pilIni;     // 0 = a pilula ainda nao tem posicao (cola no alvo)
 #define SP_TROCA_DESLIZE 72.0f   // quanto a lista anda ao entrar
 #define SP_TITULO_DESLIZE 28.0f
 // Velocidade da rolagem de 2a ordem (anim_mola2): partida macia, como na home.
@@ -792,6 +786,12 @@ static GfxRect senseZoom(GfxRect r, float f, int poster) {
 static float senseAnimFoco(int row) {
   if (row >= 0 && row < SP_MAX) return animFoco[row];
   return (aberto && aba == SP_ABA_SENSE && row == foco) ? 1.0f : 0.0f;
+}
+
+// Linha com mais de um controle: cada um acende e apaga no proprio lugar.
+static float senseFocoCol(int row, int col, int atual) {
+  static char dono;
+  return foco_vivo(&dono, row * 16 + col, aberto && foco == row && atual == col);
 }
 
 static const char *senseSaudeEstadoChave(SenseSaudeEstado e) {
@@ -4809,7 +4809,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
   }
   if (!aberto && entrada < 0.002f && (!movAtivo || spVeuFator() < 0.002f)) {
     if (entrada != 0.0f) entrada = 0.0f;
-    entradaP = entradaV = 0.0f; movAtivo = 0; pilIni = 0; trocaT = 1.0f; trocaV = 0.0f;
+    entradaP = entradaV = 0.0f; movAtivo = 0; trocaT = 1.0f; trocaV = 0.0f;
     deIlha = morfSense = 0; faixaExpandida = 0;
       gfx_modal_blur_invalidar();
     return;
@@ -4922,20 +4922,16 @@ void spainel_atualizar(float dt, Uint32 agora) {
     entrada = anim_clamp(entradaP, 0.0f, 1.0f);
   }
   trocaT = mov_mola_assenta(&trocaV, trocaT, 1.0f, dt, MOV_CORPO_W, MOV_CORPO_Z);
-  if (pilIni) {
-    pilX = mov_mola_assenta(&pilXv, pilX, pilAlvoX, dt, MOV_PILULA_W, MOV_PILULA_Z);
-    pilW = mov_mola_assenta(&pilWv, pilW, pilAlvoW, dt, MOV_PILULA_W, MOV_PILULA_Z);
-  }
   for (i = 0; i < nVisiveis() && i < SP_MAX; i++) {
     float a = (aberto && i == foco) ? 1.0f : 0.0f;
     animFoco[i] = ajustes_animacoes_reduzidas()
       ? a
       : anim_mola(animFoco[i], a, dt,
-                  a > animFoco[i] ? NV_MOLA_FOCO : SP_MOLA_DESFOCO);
+                  NV_MOLA_FOCO);
   }
   // D5-06: o foco escorrega da linha para o X na mola do foco.
   avColT = ajustes_animacoes_reduzidas() ? (float)avisosCol
-         : anim_mola(avColT, (float)avisosCol, dt, avisosCol ? NV_MOLA_FOCO : SP_MOLA_DESFOCO);
+         : anim_mola(avColT, (float)avisosCol, dt, NV_MOLA_FOCO);
   if (ctx_do_painel() && foco >= 0) menuAncorar();
   // A BOLA DO INTERRUPTOR, na mesma mola do foco (NV_MOLA_FOCO, 95% em 120 ms):
   // as duas coisas acontecem no mesmo OK e tempos diferentes leriam como bug.
@@ -4952,19 +4948,19 @@ void spainel_atualizar(float dt, Uint32 agora) {
   for (i = 0; i < SPB_N; i++) {
     float a = (aberto && foco == SP_FOCO_BARRA && i == barraFoco && !pop) ? 1.0f : 0.0f;
     animBarra[i] = ajustes_animacoes_reduzidas() ? a
-      : anim_mola(animBarra[i], a, dt, a > animBarra[i] ? NV_MOLA_FOCO : SP_MOLA_DESFOCO);
+      : anim_mola(animBarra[i], a, dt, NV_MOLA_FOCO);
   }
   { float af = aberto && (editando || (foco == SP_FOCO_ABAS && !focoTitulo)) ? 1.0f : 0.0f;
     float at = aberto && foco == SP_FOCO_ABAS && focoTitulo && !editando ? 1.0f : 0.0f;
     int red = ajustes_animacoes_reduzidas();
-    animFaixa = red ? af : anim_mola(animFaixa, af, dt, af > animFaixa ? NV_MOLA_FOCO : SP_MOLA_DESFOCO);
-    animTitulo = red ? at : anim_mola(animTitulo, at, dt, at > animTitulo ? NV_MOLA_FOCO : SP_MOLA_DESFOCO); }
+    animFaixa = red ? af : anim_mola(animFaixa, af, dt, NV_MOLA_FOCO);
+    animTitulo = red ? at : anim_mola(animTitulo, at, dt, NV_MOLA_FOCO); }
   if (agMes) {
     int red = ajustes_animacoes_reduzidas(), sel = agMesLin == 0 ? 0 : agMesLin == 1 ? 1 + agMesChip : 2 + agMesLin;
     float jan = SP_Y + SP_H - 24.0f - AGMES_TOPO, al = agMesRol, fimL = nAgMes > 0 ? agMesY(nAgMes - 1) + AGMES_ROW_H : 0.0f;
     for (i = 0; i < 4 + nAgMes; i++) {
       float a = aberto && i == sel ? 1.0f : 0.0f, *v = &agMesAnim[i];
-      *v = red ? a : anim_mola(*v, a, dt, a > *v ? NV_MOLA_FOCO : SP_MOLA_DESFOCO);
+      *v = red ? a : anim_mola(*v, a, dt, NV_MOLA_FOCO);
     }
     if (agMesLin >= 2 && nAgMes > 0) {
       float t = agMesY(agMesLin - 2), b = t + AGMES_ROW_H + (agMesLin - 2 < nAgMes - 1 ? 24.0f : 0.0f);
@@ -4978,7 +4974,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
   if (gerCats) for (i = 0; i < 2 * (SORG_CAT_MAX + 1); i++) {
     float *v = &animGer[i / 2][i % 2];
     float a = aberto && !pop && !catForm && i / 2 == gerLin && i % 2 == gerCol ? 1.0f : 0.0f;
-    *v = ajustes_animacoes_reduzidas() ? a : anim_mola(*v, a, dt, a > *v ? NV_MOLA_FOCO : SP_MOLA_DESFOCO);
+    *v = ajustes_animacoes_reduzidas() ? a : anim_mola(*v, a, dt, NV_MOLA_FOCO);
   }
   if (editando) {
     int ids[SP_ABA_N], n = editIds(ids);
@@ -4987,19 +4983,19 @@ void spainel_atualizar(float dt, Uint32 agora) {
       *l = ajustes_animacoes_reduzidas() ? (float)i : anim_mola(*l, (float)i, dt, NV_MOLA_FOCO);
       for (int c = 0; c < 3; c++) {
         float *v = &editAnim[ids[i]][c], a = aberto && i == editLin && c == editCol ? 1.0f : 0.0f;
-        *v = ajustes_animacoes_reduzidas() ? a : anim_mola(*v, a, dt, a > *v ? NV_MOLA_FOCO : SP_MOLA_DESFOCO);
+        *v = ajustes_animacoes_reduzidas() ? a : anim_mola(*v, a, dt, NV_MOLA_FOCO);
       }
     }
   }
   if (addAberto) for (i = 0; i < AD_N; i++) {
     float a = aberto && !pessoas_aberto() && i == addFoco ? 1.0f : 0.0f;
     animAdd[i] = ajustes_animacoes_reduzidas() ? a
-      : anim_mola(animAdd[i], a, dt, a > animAdd[i] ? NV_MOLA_FOCO : SP_MOLA_DESFOCO);
+      : anim_mola(animAdd[i], a, dt, NV_MOLA_FOCO);
   }
   if (catForm) for (i = 0; i < CF_N; i++) {
     float a = aberto && !tecladoPara && i == catFormFoco ? 1.0f : 0.0f;
     animForm[i] = ajustes_animacoes_reduzidas() ? a
-      : anim_mola(animForm[i], a, dt, a > animForm[i] ? NV_MOLA_FOCO : SP_MOLA_DESFOCO);
+      : anim_mola(animForm[i], a, dt, NV_MOLA_FOCO);
   }
   // A ESCOLHA: entra em 140 ms, o foco na mola de sempre, e a lista dela rola
   // o minimo para a opcao focada caber (sete categorias ja passam da janela).
@@ -5009,7 +5005,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
     for (i = 0; i < popN && i < POP_MAX; i++) {
       float a = i == popFoco ? 1.0f : 0.0f;
       popAnim[i] = ajustes_animacoes_reduzidas() ? a
-        : anim_mola(popAnim[i], a, dt, a > popAnim[i] ? NV_MOLA_FOCO : SP_MOLA_DESFOCO);
+        : anim_mola(popAnim[i], a, dt, NV_MOLA_FOCO);
     }
     if (topoR + popLinhaAlt(popFoco) - alvoR > janela) alvoR = topoR + popLinhaAlt(popFoco) - janela;
     if (topoR < alvoR) alvoR = topoR;
@@ -5107,6 +5103,15 @@ static void quandoTexto(char *dst, size_t tam, long long quandoS) {
 static float focoVisual(float f) {
   f = anim_clamp(f, 0.0f, 1.0f);
   return f * f * (3.0f - 2.0f * f);
+}
+
+// Tinta a meio caminho entre duas do mesmo tom (as fracoes de $glass-fg): quem
+// muda e o alfa, entao a linha de texto pronta serve para o caminho todo.
+static unsigned tintaEntre(unsigned de, unsigned ate, float k) {
+  unsigned out = 0;
+  for (int d = 24; d >= 0; d -= 8)
+    out |= (unsigned)(anim_mistura((float)((de >> d) & 255u), (float)((ate >> d) & 255u), anim_clamp(k, 0.0f, 1.0f)) + 0.5f) << d;
+  return out;
 }
 
 // GLASS UI (dono, 02/10, mockup "ilha" tela 3): FOCO DE LINHA = SUPERFICIE UM
@@ -5919,16 +5924,30 @@ static float abaAtivaW(int cont) {
   { float w = 21.0f + 6.0f + dkLargura(16, 600, b) + 16.0f, piso = faixaMist(68.0f, 74.0f);
     return w < piso ? piso : w; }
 }
+// Quanto a aba esta aberta (0 a 1): acende e apaga no lugar.
+static float abaAcesa(int i) {
+  static char dono;
+  return foco_vivo(&dono, i, !editando && i == aba);
+}
+// A largura do item, com o numero contado por quanto a aba esta aberta. As duas
+// abas da troca se compensam, e os vizinhos andam junto em vez de pular.
+static float abaLarguraItem(int i, float ligada, int *cont) {
+  const float iw = faixaMist(D1_ITEM_W, 50.0f);
+  int novo = 0;
+  *cont = ligada > 0.004f ? contaDaAba(i, &novo) : 0;
+  return *cont > 0 ? anim_mistura(iw, abaAtivaW(*cont), ligada) : iw;
+}
 static float abasLarguraD1(void) {
-  int n = abasD1N(), nv = 0;
+  int n = abasD1N(), cont;
   float extra = 0.0f, iw = faixaMist(D1_ITEM_W, 50.0f);
   /* A pilula da aba ativa cresce com o numero: a faixa inteira precisa saber,
      senao o lapis sai pelo lado de fora. */
-  if (!editando && abaNaFaixa(aba)) { int c0 = contaDaAba(aba, &nv);
-    if (c0 > 0) extra = abaAtivaW(c0) - iw; }
+  if (!editando) for (int pos = 0; pos < SP_ABA_N; pos++) if (abaNaFaixa(abaOrdem[pos]))
+    extra += abaLarguraItem(abaOrdem[pos], abaAcesa(abaOrdem[pos]), &cont) - iw;
   return D1_PAD * 2.0f + (float)n * iw + (float)(n - 1) * D1_GAP + extra;
 }
 static void desenhaAbas(float dx, float a, float larguraDisp) {
+  static char donoFoco;
   (void)larguraDisp;
   const float w0 = abasLarguraD1(), h0 = faixaMist(50.0f, 56.0f);
   const float iw = faixaMist(D1_ITEM_W, 50.0f), ih = faixaMist(D1_ITEM_H, 46.0f);
@@ -5936,51 +5955,33 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
   GfxRect caixa = { x0, y0, w0, h0 };
   dkFundo(caixa, 32.0f, NV_C_GLASS_SEG, a);
   dkAroBranco(caixa, 32.0f, 0x14, a);
-  // Primeiro a pilula, depois os icones: no caminho entre duas abas ela passa por
-  // baixo dos do meio, sem apaga-los.
-  for (int passo = 0; passo < 2; passo++) {
   float x = x0 + D1_PAD;
   for (int pos = 0; pos <= SP_ABA_N; pos++) {
-    int lapis = (pos == SP_ABA_N);
+    int lapis = (pos == SP_ABA_N), cont = 0;
     int i = lapis ? -1 : abaOrdem[pos];
     if (!lapis && !abaNaFaixa(i)) continue;
     if (lapis && editando) continue;
-    int ativa = !lapis && i == aba;
-    int focada = foco == SP_FOCO_ABAS && !focoTitulo && !editando && (lapis ? editLapis : (ativa && !editLapis));
-    int cont = 0, novo = 0;
-    if (ativa && !editando) cont = contaDaAba(i, &novo);
-    GfxRect p = { x, y0 + D1_PAD, cont > 0 ? abaAtivaW(cont) : iw, ih };
-    if (passo) goto icone;
+    int focada = foco == SP_FOCO_ABAS && !focoTitulo && !editando && (lapis ? editLapis : (i == aba && !editLapis));
+    float liga = lapis ? 0.0f : abaAcesa(i), fz = foco_vivo(&donoFoco, lapis ? SP_ABA_N : i, focada);
+    GfxRect p = { x, y0 + D1_PAD, lapis ? iw : abaLarguraItem(i, liga, &cont), ih };
     if (spPont) ponteiro_alvo(p.x, y0, p.w, h0, ponteiroAbasFoco,
                               lapis ? ponteiroLapisAbrir : ponteiroAbaAbrir, i, lapis);
-    if (ativa) {
-      pilAlvoX = p.x - x0; pilAlvoW = p.w;
-      if (!pilIni || ajustes_animacoes_reduzidas()) { pilX = pilAlvoX; pilW = pilAlvoW; pilXv = pilWv = 0.0f; pilIni = 1; }
-      GfxRect d = { x0 + pilX, p.y, pilW, p.h };
-      dkFundo(d, 24.0f, NV_C_GLASS_SEG_ON, a * (focada ? 1.0f - animFaixa : 1.0f));
-      if (focada) dkFocoSeg(d, 24.0f, animFaixa, a);
-    } else if (focada) dkFocoSeg(p, 24.0f, animFaixa, a);
-    x += p.w + D1_GAP;
-    continue;
-  icone:;
-    unsigned tinta = ativa || focada ? NV_C_GLASS_FG : NV_C_GLASS_FG_66;
-    float py = p.y + (p.h - 21.0f) * 0.5f;
+    if (liga > 0.004f) dkFundo(p, 24.0f, NV_C_GLASS_SEG_ON, a * liga * (1.0f - fz * animFaixa));
+    dkFocoSeg(p, 24.0f, fz * animFaixa, a);
+    unsigned tinta = tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, liga > fz ? liga : fz);
+    float py = p.y + (p.h - 21.0f) * 0.5f, ix = p.x + (p.w - 21.0f) * 0.5f;
     if (cont > 0) {
       char b[8];
-      float nw, ix;
+      float nw;
       snprintf(b, sizeof b, "%d", cont > 99 ? 99 : cont);
       nw = dkLargura(16, 600, b);
-      ix = p.x + (p.w - 21.0f - 6.0f - nw) * 0.5f;
-      if (i == SP_ABA_SENSE) senseMarca((GfxRect){ ix, py, 21.0f, 21.0f }, a);
-      else dkIcone(iconeAba(i), ix, py, 21.0f, tinta, a);
-      dkTextoEm(16, 600, b, tinta, ix + 27.0f, p.y, p.h, 0.0f, a);
-    } else {
-      float ix = p.x + (p.w - 21.0f) * 0.5f;
-      if (i == SP_ABA_SENSE) senseMarca((GfxRect){ ix, py, 21.0f, 21.0f }, a);
-      else dkIcone(lapis ? "aj_pencil" : iconeAba(i), ix, py, 21.0f, tinta, a);
+      ix -= (6.0f + nw) * 0.5f * liga;
+      // O numero so aparece quando ja ha lugar para ele ao lado do icone.
+      dkTextoEm(16, 600, b, tinta, ix + 27.0f, p.y, p.h, 0.0f, a * anim_clamp(liga * 2.0f - 1.0f, 0.0f, 1.0f));
     }
+    if (i == SP_ABA_SENSE) senseMarca((GfxRect){ ix, py, 21.0f, 21.0f }, a);
+    else dkIcone(lapis ? "aj_pencil" : iconeAba(i), ix, py, 21.0f, tinta, a);
     x += p.w + D1_GAP;
-  }
   }
 }
 
@@ -6066,9 +6067,9 @@ static float barraAltura(void) {
 /* atualizacao 15/12 §1: faixa de chips D2. Altura 44, intervalo 10, chip =
    14 + icone 20 + 8 + valor 18/500 + 8 + seta 16 + 14. Em excesso a faixa
    rola para mostrar o chip focado inteiro; recorte sem fade sobre o rotulo. */
-static float barraRol;
+static float barraRol, barraRolV;
 // Em excesso a faixa rola para mostrar o chip focado inteiro.
-static float barraRol;
+static float barraRol, barraRolV;
 static float chipD1Largura(int k) {
   ChipD1 c = chipD1(k);
   return 28.0f + dkLargura(20, 500, i18n(c.val)) + (c.icone ? 22.0f : 0.0f) + (c.seta ? 20.0f : 0.0f);
@@ -6084,7 +6085,8 @@ static void desenhaBarraD1(float dx, float a) {
     if (xs[barraFoco] < alvo) alvo = xs[barraFoco];
     if (alvo > tot - SP_INTERNO_D2) alvo = tot - SP_INTERNO_D2;
   }
-  barraRol = ajustes_animacoes_reduzidas() ? alvo : barraRol + (alvo - barraRol) * 0.25f;
+  barraRol = ajustes_animacoes_reduzidas() || anim_dt_quadro <= 0.0f ? alvo
+           : anim_mola2(&barraRolV, barraRol, alvo, anim_dt_quadro, NV_MOLA2_SCROLL);
   if (fabsf(alvo - barraRol) < 0.5f) barraRol = alvo;
   float x0 = SP_X + dx + 32.0f;
   GfxRecorteAnt rAnt = gfx_recorte_dentro(x0 - 2.0f, SP_OPC_Y - 4.0f, SP_INTERNO_D2 + 4.0f, SP_OPC_H + 8.0f);
@@ -6093,7 +6095,7 @@ static void desenhaBarraD1(float dx, float a) {
     int aberto1 = pop && popDoChip && k == barraFoco;
     float v = aberto1 ? 0.0f : focoVisual(animBarra[k]), tx;
     GfxRect r = { x0 + xs[k] - barraRol, SP_OPC_Y, ws[k], SP_OPC_H };
-    unsigned tinta = c.cheio || aberto1 || v > 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
+    unsigned tinta = c.cheio || aberto1 ? NV_C_GLASS_FG : tintaEntre(NV_C_GLASS_FG_88, NV_C_GLASS_FG, v);
     if (spPont) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroChip, NULL, k, 0);
     if (k == barraFoco) popChipR = r;
     if (c.cheio || aberto1) dkFundo(r, 999.0f, NV_C_GLASS_SEG_ON, a * (1.0f - v));
@@ -6572,7 +6574,7 @@ static void desenhaVisivel(int i, float dx, float y, float a) {
   w = agBotaoLargura(n ? "aj_users" : "aj_lock", rot);
   visivelLinha(i, dx, y, 76.0f, "aj_eye", i18n("Quem vê sua atividade"), rot, 604.0f - w - 16.0f, a);
   visivelPilula(dx, y, 76.0f, n ? "aj_users" : "aj_lock", rot,
-                focoVisual(animFoco[i < SP_MAX ? i : 0]) > 0.5f ? NV_C_GLASS_SEG_ON : NV_C_SOLID_ROW_FOCUS, a);
+                tintaEntre(NV_C_SOLID_ROW_FOCUS, NV_C_GLASS_SEG_ON, focoVisual(animFoco[i < SP_MAX ? i : 0])), a);
   // A escolha nasce por cima da pilula, com a borda direita na da coluna.
   if (foco == i) popChipR = (GfxRect){ SP_X + dx + 727.0f, y - 33.0f, 1.0f, 0.0f };
 }
@@ -6701,7 +6703,8 @@ static void desenhaAlcanceSeg(int i, float dx, float y, float alt, float a) {
   for (k = 0; k < 3; k++) {
     GfxRect sg = { t.x + 4.0f + sw * (float)k, t.y + 4.0f, sw, 38.0f };
     int aceso = k == cur;
-    unsigned cor = aceso || (k == sel && v > 0.5f) ? NV_C_GLASS_FG : NV_C_GLASS_FG_66;
+    float vk = focoVisual(foco_vivo(&alcCol, k, aberto && foco == i && alcCol == k));
+    unsigned cor = aceso ? NV_C_GLASS_FG : tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, vk);
     const char *rot = i18n(ALC_SEG[k]);
     float lw = fminf(dkLargura(20, 600, rot), sw - (aceso ? 39.0f : 16.0f)), lx = sg.x + (sg.w - lw - (aceso ? 23.0f : 0.0f)) * 0.5f;
     if (aceso) {
@@ -6709,7 +6712,7 @@ static void desenhaAlcanceSeg(int i, float dx, float y, float alt, float a) {
       dkIcone("aj_check", lx, sg.y + 10.5f, 17.0f, NV_C_GLASS_FG, a);
       lx += 23.0f;
     }
-    if (k == sel) dkFocoSeg(sg, 19.0f, v, a);
+    dkFocoSeg(sg, 19.0f, vk, a);
     dkTextoEm(20, 600, rot, cor, lx, sg.y, sg.h, sw - (aceso ? 39.0f : 16.0f), a);
 #ifdef NV_TOUCH_UI
     toqueSocialAlvo(i, k, sg);
@@ -6806,7 +6809,7 @@ static void desenhaConta(int i, float dx, float y, float alt, float a, Uint32 ag
   w = agBotaoLargura(ic, i18n(pilula));
   visivelLinha(i, dx, y, h, "aj_link", SERVICO[sv].nome, sub, 588.0f - w, a);
   px = visivelPilula(dx, y, h, ic, i18n(pilula),
-                     focoVisual(i < SP_MAX ? animFoco[i] : 0.0f) > 0.5f ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP,
+                     tintaEntre(NV_C_GLASS_CHIP, NV_C_GLASS_SEG_ON, focoVisual(i < SP_MAX ? animFoco[i] : 0.0f)),
                      a * (reduz ? suave(t / 0.4f) : 0.35f + 0.65f * suave((t - 0.5f) / 0.5f)));
   if (indo) {
     // VINCULANDO: o ponto do Nuvio e o do servico, um em volta do outro.
@@ -6894,15 +6897,14 @@ static void desenhaSugLinha(int i, int idx, float dx, float y, float a, Uint32 a
 // entre os dois por `pedCol`.
 static void desenhaPedidoLinha(int i, int idx, float dx, float y, float a, Uint32 agora) {
   const RecPessoa *pp = &peds[idx];
-  float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f;
   float x0 = SP_X + dx + 32.0f, w = agBotaoLargura("aj_check", i18n("Aceitar"));
   const char *nome = pp->apelido[0] ? pp->apelido : (pp->nome[0] ? pp->nome : "?");
   GfxRect xb = { x0 + 634.0f, y + 14.0f, 48.0f, 48.0f };
   GfxRect p = { xb.x - 16.0f - w, y + 10.0f, w, 56.0f };
   rostoIlha((GfxRect){ x0 + 14.0f, y + 14.0f, 48.0f, 48.0f }, pp->avatar, nome, pp->pub, 0, a, agora);
   pessoaTexto(x0, y, 76.0f, p.x - 16.0f - (x0 + 78.0f), nome, pp->bio[0] ? pp->bio : i18n("Quer ser seu amigo"), a);
-  agBotao(&p, "aj_check", i18n("Aceitar"), pedCol == 0 ? f : 0.0f, a);
-  circBotao(xb, "aj_x", pedCol == 1 ? f : 0.0f, a);
+  agBotao(&p, "aj_check", i18n("Aceitar"), foco_vivo(&pedCol, i * 2, aberto && foco == i && pedCol == 0), a);
+  circBotao(xb, "aj_x", foco_vivo(&pedCol, i * 2 + 1, aberto && foco == i && pedCol == 1), a);
 #ifdef NV_TOUCH_UI
   toqueSocialAlvo(i, 0, p);
   toqueSocialAlvo(i, 1, xb);
@@ -6944,7 +6946,7 @@ static void desenhaAmigoLinha(int i, int idx, float dx, float y, float a, Uint32
 static float desenhaAtividadeVazia(float dx, float a) {
   return desenhaVazioDock(dx, "aj_activity", 56.0f, "Nenhuma atividade ainda",
                           "Veja aqui o que você e seus amigos assistiram a cada dia.",
-                          "aj_user-plus", "Encontrar amigos", foco == 0 ? animFoco[0] : 0.0f, a);
+                          "aj_user-plus", "Encontrar amigos", animFoco[0], a);
 }
 // O DIA (D1-10): 21/600 em $glass-fg e o fio #313134 ate a borda.
 static void desenhaDia(float x, float y, const char *rot, float a) {
@@ -7107,7 +7109,7 @@ static float cartaoEstado(float dx, float y, const char *ic, const char *tit, co
     const char *rot = k ? rot2 : rot1;
     GfxRect b = { -cx, y + 211.0f + 72.0f * (float)k, 0, 56.0f };
     if (!rot) break;
-    agBotao(&b, k ? ic2 : ic1, i18n(rot), foco == k ? animFoco[k] : 0.0f, a);
+    agBotao(&b, k ? ic2 : ic1, i18n(rot), animFoco[k], a);
     if (spPont) ponteiro_alvo(b.x, b.y, b.w, b.h, ponteiroLinhaAba, NULL, k, 0);
   }
   return y + h;
@@ -7271,7 +7273,7 @@ static void desenhaSimklCartao(float x0, float y, float a) {
   dkTexto(21, 400, i18n("Conecte o Simkl para ver o que salvou em outros dispositivos."), NV_C_GLASS_FG_66,
           c.x + 24.0f, c.y + 61.0f, 648.0f, a);
   { GfxRect b = { c.x + 24.0f, c.y + 98.0f, 0, 56.0f };
-    agBotao(&b, "aj_qr-code", i18n("Ligar o Simkl"), foco == simklIdx() ? animFoco[k] : 0.0f, a);
+    agBotao(&b, "aj_qr-code", i18n("Ligar o Simkl"), animFoco[k], a);
     if (spPont) ponteiro_alvo(b.x, b.y, b.w, b.h, ponteiroLinhaAba, NULL, simklIdx(), 0); }
 }
 // ESTADO VAZIO da Dock (D4-05, D5-04): o icone em y208, a frase 38/600 e o apoio
@@ -7319,7 +7321,7 @@ static void desenhaVazio(float dx, float a) {
   desenhaVazioDock(dx, "aj_bookmark-plus", 54.0f, semSimkl ? semSimkl : "Sua lista está vazia",
                    semSimkl ? "O + salva no Plan to Watch do Simkl, e ele ainda não está vinculado nesta TV."
                             : "Salve filmes e séries no Explorar para encontrá-los aqui.",
-                   "aj_compass", "Abrir o Explorar", foco == 0 ? animFoco[0] : 0.0f, a);
+                   "aj_compass", "Abrir o Explorar", animFoco[0], a);
 }
 
 // 1 = o veu ja esta no fundo (a copia parada foi pintada com ele).
@@ -7707,7 +7709,7 @@ static void senseDesenharCalibrar(GfxRect cr, int row, float a) {
     for (c = 0; c < 2; c++) {
       GfxRect b = { bx, cr.y + 116.0f, 0.0f, 56.0f };
       sensePilula(&b, c ? NULL : "aj_arrow-right", i18n(c ? "Mais tarde" : "Continuar"), 500, 24.0f, 1,
-                  foco == row && senseCalCol == c ? senseAnimFoco(row) : 0.0f, a);
+                  senseFocoCol(row, c, senseCalCol), a);
       if (spPont) ponteiro_alvo_faixa(b.x, b.y, b.w, b.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, c);
       bx += b.w + 12.0f;
     } }
@@ -7785,7 +7787,7 @@ static void senseLinhaServico(GfxRect r, int row, const SenseSaudeLinha *ln, flo
   if (senseSaudeFocavel(row)) {
     GfxRect b = { r.x, r.y + 16.0f, 0.0f, 50.0f };
     b.x = r.x + r.w - 20.0f - (72.0f + dkLargura(21, 600, i18n(FT_SENSE_SAUDE_RETOMAR)));
-    sensePilula(&b, "aj_play", i18n(FT_SENSE_SAUDE_RETOMAR), 600, 21.0f, 0, foco == row ? senseAnimFoco(row) : 0.0f, a);
+    sensePilula(&b, "aj_play", i18n(FT_SENSE_SAUDE_RETOMAR), 600, 21.0f, 0, senseAnimFoco(row), a);
     if (spPont) ponteiro_alvo_faixa(b.x, b.y, b.w, b.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, 0);
     fimTxt = b.x - 16.0f;
   } else if (ln->respostas > 0) {
@@ -7883,7 +7885,7 @@ static void senseResumoSaude(GfxRect r, int row, float a) {
     for (c = 0; c < 2; c++) {
       GfxRect b = { bx, r.y + 118.0f, 0.0f, 50.0f };
       sensePilula(&b, c ? "aj_monitor" : "aj_scan-line", i18n(c ? "Verificar TV" : FT_SENSE_DIAGNOSTICAR), 600, 21.0f, 0,
-                  foco == row && senseSaudeCol == c ? senseAnimFoco(row) : 0.0f, a);
+                  senseFocoCol(row, c, senseSaudeCol), a);
       if (spPont) ponteiro_alvo_faixa(b.x, b.y, b.w, b.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, c);
       bx += b.w + 12.0f;
     } }
@@ -7902,7 +7904,7 @@ static void senseMudou(GfxRect r, int row, float a) {
   if (!corpo[0] && farolacao_rede_hdr_desligado_ativo())
     snprintf(corpo, sizeof corpo, "%s", i18n("O Sense desligou o HDR para o vídeo não travar. Desfaça para ligar de novo."));
   dkBloco(21, 400, corpo, NV_C_GLASS_FG_88, r.x + 24.0f, r.y + 71.0f, r.w - 48.0f, a, 2);
-  sensePilula(&b, "aj_undo-2", i18n(FT_ACAO_DESFAZER), 600, 21.0f, 0, foco == row ? senseAnimFoco(row) : 0.0f, a);
+  sensePilula(&b, "aj_undo-2", i18n(FT_ACAO_DESFAZER), 600, 21.0f, 0, senseAnimFoco(row), a);
   if (spPont) ponteiro_alvo_faixa(b.x, b.y, b.w, b.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, 0);
 }
 // A meta dos cartoes do palco com o respiro da prancha entre as partes.
@@ -8193,7 +8195,7 @@ static void desenhaSenseResp(float dx, float a) {
   dkTitulo(pronto ? 28 : 36, 600, h, NV_C_GLASS_FG, lx, y0 + 94.0f, w, pronto ? -0.7f : -1.15f, a);
   dkTexto(pronto ? 20 : 26, 400, p, NV_C_GLASS_FG_88, lx, y0 + (pronto ? 132.0f : 140.0f), w, a);
   // O CAMPO: com "3 perguntas" ao lado ou, na resposta pronta, sozinho com a luz.
-  { float f0 = foco == 0 && (pronto || senseHeroCol == 0) ? senseAnimFoco(0) : 0.0f, v = focoVisual(f0);
+  { float f0 = senseFocoCol(0, 0, pronto ? 0 : senseHeroCol), v = focoVisual(f0);
     GfxRect r = { lx, y0 + respY(0), pronto ? w : 460.0f, 64.0f };
     if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 0, 0);
     if (pronto) senseCampo(r, f0, 0, a);
@@ -8213,7 +8215,7 @@ static void desenhaSenseResp(float dx, float a) {
     }
     if (!pronto) {
       GfxRect q = { lx + 472.0f, r.y, 224.0f, 64.0f };
-      float f1 = foco == 0 && senseHeroCol == 1 ? senseAnimFoco(0) : 0.0f, v1 = focoVisual(f1);
+      float f1 = senseFocoCol(0, 1, senseHeroCol), v1 = focoVisual(f1);
       if (spPont) ponteiro_alvo_faixa(q.x, q.y, q.w, q.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 0, 1);
       dkFundo(q, 32.0f, DK_COR(0x1B, 0x1B, 0x1E, 0xF2), a);
       dkAroBranco(q, 32.0f, 0x30, a * (1.0f - v1));
@@ -8233,28 +8235,28 @@ static void desenhaSenseResp(float dx, float a) {
     for (c = ini; c < SPSENSE_CH_N; c++) {
       const char *rot = i18n(c < 0 ? FT_SENSE_TRES_PERGUNTAS : CH_ROT[c]);
       int ativo = senseChip == c, col = c - ini;
-      float f = foco == 1 && senseChipCol == col ? senseAnimFoco(1) : 0.0f;
+      float f = senseFocoCol(1, col, senseChipCol);
       GfxRect r = { x, y, ws[c + 1], 42.0f }, al = { x - 11.0f, y, ws[c + 1] + 22.0f, 42.0f };
       if (spPont) ponteiro_alvo_faixa(al.x, al.y, al.w, al.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 1, col);
       senseFocoLinha(al, 21.0f, f, a);
       if (c < 0) dkIcone("aj_compass", r.x, r.y + 9.0f, 24.0f, NV_C_GLASS_FG_88, a);
-      dkTitulo(corpo, ativo ? 600 : 500, rot, ativo || f > 0.5f ? NV_C_GLASS_FG : pronto ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66,
+      dkTitulo(corpo, ativo ? 600 : 500, rot, ativo ? NV_C_GLASS_FG : tintaEntre(pronto ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66, NV_C_GLASS_FG, f),
                r.x + (c < 0 ? 30.0f : 0.0f), r.y + (pronto ? 10.0f : 8.0f), 0.0f, c < 0 ? 0.0f : -0.5f, a);
       if (ativo) dkFundo((GfxRect){ r.x, r.y + (pronto ? 40.0f : 39.5f), r.w, pronto ? 2.0f : 3.0f }, 0.0f, NV_C_GLASS_FG, a * (1.0f - focoVisual(f)));
       x += ws[c + 1] + vao;
     } }
-  respCartao((GfxRect){ lx, y0 + respY(2), w, 502.0f }, foco == 2 ? senseAnimFoco(2) : 0.0f, a);
+  respCartao((GfxRect){ lx, y0 + respY(2), w, 502.0f }, senseAnimFoco(2), a);
   // ATALHOS, sem o fio.
   { float xs[3] = { lx, lx + 316.0f, lx + 541.0f }, y = y0 + respY(3) + 9.0f;
     for (c = 0; c < 3; c++) {
-      float tw = dkLargura(20, 500, rodape[c]), ix = c == 2 ? 6.0f : 4.0f, f = foco == 3 && senseSofaCol == c ? senseAnimFoco(3) : 0.0f;
+      float tw = dkLargura(20, 500, rodape[c]), ix = c == 2 ? 6.0f : 4.0f, f = senseFocoCol(3, c, senseSofaCol);
       GfxRect r = { xs[c], y, ix + 30.0f + tw + 12.0f, 48.0f }, al;
       if (c == 2 && r.x + r.w > lx + w) r.x = lx + w - r.w;
       al = (GfxRect){ r.x - 8.0f, r.y, r.w + 8.0f, r.h };
       if (spPont) ponteiro_alvo_faixa(al.x, al.y, al.w, al.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 3, c);
       senseFocoLinha(al, 24.0f, f, a);
       dkIcone(IC[c], r.x + ix, r.y + 13.0f, 22.0f, NV_C_GLASS_FG_88, a);
-      dkTexto(20, 500, rodape[c], f > 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, r.x + ix + 30.0f, r.y + 12.0f, 0.0f, a);
+      dkTexto(20, 500, rodape[c], tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, f), r.x + ix + 30.0f, r.y + 12.0f, 0.0f, a);
     } }
   senseFim = SP_Y + 914.0f;
   gfx_sem_recorte();
@@ -8299,7 +8301,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     dkTexto(20, 500, i18n("Só nesta TV"), NV_C_TEXT_PRIMARY, lx + 16.0f, y + senseAntes(0) - 40.0f, wFull - 32.0f, a);
 
   // O CAMPO: sozinho na largura toda (modo simples e Saude) ou com "3 perguntas".
-  { float ry = y + senseAntes(0), f0 = foco == 0 && (simples || senseHeroCol == 0) ? senseAnimFoco(0) : 0.0f;
+  { float ry = y + senseAntes(0), f0 = senseFocoCol(0, 0, simples ? 0 : senseHeroCol);
     GfxRect r = { lx, ry, simples ? wFull : 480.0f, 64.0f };
     float ix = simples ? 20.0f : 24.0f;
     if (r.y + r.h >= senseClipTopo && r.y <= SP_LISTA_BASE) {
@@ -8316,10 +8318,10 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       }
       if (!simples) {
         GfxRect p = { lx + 492.0f, ry, 204.0f, 64.0f };
-        float v = focoVisual(foco == 0 && senseHeroCol == 1 ? senseAnimFoco(0) : 0.0f);
+        float v = focoVisual(senseFocoCol(0, 1, senseHeroCol));
         if (spPont) ponteiro_alvo_faixa(p.x, p.y, p.w, p.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 0, 1);
         dkFundo(p, 32.0f, NV_C_GLASS_CHIP, a * (1.0f - v));
-        senseFocoLinha(p, 32.0f, foco == 0 && senseHeroCol == 1 ? senseAnimFoco(0) : 0.0f, a);
+        senseFocoLinha(p, 32.0f, senseFocoCol(0, 1, senseHeroCol), a);
         dkIcone("aj_compass", p.x + 24.0f, p.y + 21.0f, 22.0f, NV_C_GLASS_FG_88, a);
         dkTexto(21, 600, i18n(FT_SENSE_TRES_PERGUNTAS), NV_C_GLASS_FG, p.x + 62.0f, p.y + 20.0f, p.w - 70.0f, a);
       }
@@ -8369,14 +8371,14 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     for (c = ini; c < SPSENSE_CH_N; c++) {
       GfxRect r = { cx + xs[c + 1] - rolChips, py, ws[c + 1], h };
       int ativo = senseChip == c && c >= 0, col = simples ? c + 1 : c;
-      float f = foco == rCh && senseChipCol == col ? senseAnimFoco(rCh) : 0.0f;
+      float f = senseFocoCol(rCh, col, senseChipCol);
       const char *rot = i18n(c < 0 ? "Me ajuda a escolher?" : CH_ROT[c]);
       GfxRect alvo = simples ? r : (GfxRect){ r.x - 11.0f, r.y, r.w + 22.0f, r.h };
       if (simples && (r.x < lx - 0.5f || r.x + r.w > lx + trilho + 0.5f)) continue;   /* nenhum rotulo corta */
       fimVis = r.x + r.w;
       if (spPont) ponteiro_alvo_faixa(alvo.x, alvo.y, alvo.w, alvo.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, rCh, col);
       senseFocoLinha(alvo, alvo.h * 0.5f, f, a);
-      dkTexto(21, ativo ? 600 : 500, rot, ativo || f > 0.5f ? NV_C_GLASS_FG : simples ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66,
+      dkTexto(21, ativo ? 600 : 500, rot, ativo ? NV_C_GLASS_FG : tintaEntre(simples ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66, NV_C_GLASS_FG, f),
               r.x + pad, r.y + (simples ? 8.0f : 9.0f), 0.0f, a);
       if (ativo) dkFundo((GfxRect){ r.x, r.y + r.h - 2.0f, r.w, 2.0f }, 0.0f, NV_C_GLASS_FG, a * (1.0f - focoVisual(f)));
     }
@@ -8517,7 +8519,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           int outra = t[c] == SACAO_OUTRA;
           const char *rot = i18n(outra ? "Outra sugestão" : t[c] == SACAO_CMP ? (senseCartasN == 2 ? "Comparar os dois" : "Comparar os três") : FT_SENSE_VER_MAIS);
           const char *ic = outra ? "aj_refresh-cw" : t[c] == SACAO_CMP ? "aj_scale" : "aj_compass";
-          float pad = outra ? 18.0f : 2.0f, f = foco == row && senseFootCol == c ? senseAnimFoco(row) : 0.0f;
+          float pad = outra ? 18.0f : 2.0f, f = senseFocoCol(row, c, senseFootCol);
           GfxRect br = { bx, ry, pad * 2.0f + 32.0f + dkLargura(21, 600, rot), 46.0f };
           GfxRect al = outra ? br : (GfxRect){ br.x - 12.0f, br.y, br.w + 24.0f, br.h };
           if (spPont) ponteiro_alvo_faixa(al.x, al.y, al.w, al.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, c);
@@ -8536,7 +8538,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
         int c;
         dkBranco((GfxRect){ lx, ry, wFull, 1.0f }, 0.0f, 0x1D, a);
         for (c = 0; c < 3; c++) {
-          float w = dkLargura(20, 500, rot[c]), f = foco == row && senseSofaCol == c ? senseAnimFoco(row) : 0.0f, ix = c == 2 ? 6.0f : 4.0f;
+          float w = dkLargura(20, 500, rot[c]), f = senseFocoCol(row, c, senseSofaCol), ix = c == 2 ? 6.0f : 4.0f;
           GfxRect br = { xs[c], ry + 15.0f, ix + 30.0f + w + 12.0f, 48.0f };
           if (c == 2 && br.x + br.w > lx + wFull) br.x = lx + wFull - br.w;
           if (c == 0) br.x -= 4.0f, br.w += 4.0f, ix += 4.0f;
@@ -8739,7 +8741,7 @@ static int amigosLinha(int i, float dx, float y, float a) {
     gfx_icone((GfxRect){fim - ic, cy - ic * .5f, ic, ic}, "aj_check", cr, cg, cb, a);
     fim -= ic + NV_SP_ITEMS;
   }
-  unsigned tinta = f > .5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
+  unsigned tinta = tintaEntre(NV_C_GLASS_FG_88, NV_C_GLASS_FG, f);
   if (contato) {
     static const unsigned cores[] = {NV_C_PROFILE_2, NV_C_PROFILE_3, NV_C_PROFILE_4, NV_C_PROFILE_5, NV_C_PROFILE_6};
     const char *url = am && am->avatar[0] ? am->avatar : contato->avatar;
@@ -8864,8 +8866,8 @@ static void desenharPainel(Uint32 agora) {
     gfx_anel(p, raioForma, 1.0f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * as);
     /* VEU DE SEDA: 760x300 no topo, so na aba Sense (D1-07, D8-*). As outras
        abas sao neutras. */
-    { float opVeu = aba == SP_ABA_SENSE ? 1.0f : 0.0f;
-      if (editando) opVeu = 0.0f;
+    { static char donoVeu;
+      float opVeu = foco_vivo_k(&donoVeu, 0, aba == SP_ABA_SENSE && !editando, NV_MOLA_VEU_ABA);
       if (opVeu > 0.0f)
         gfx_sense_material((GfxRect){ p.x, p.y, p.w, 300.0f < p.h ? 300.0f : p.h }, raioForma * p.h,
                            GFX_SM_SEDA, ajustes_animacoes_reduzidas() ? 1.0f : 0.0f, 0, 0, as * opVeu); }
@@ -8929,7 +8931,7 @@ static void desenharPainel(Uint32 agora) {
   // fade curto (some na primeira metade do deslize). O resumo e o titulo novos
   // entram do lado da aba nova, o titulo antigo sai para o outro; so alfa e
   // posicao, as linhas de texto ficam no cache de text.c.
-  { float tt = trocaT, ft = anim_clamp(tt / 0.55f, 0.0f, 1.0f);
+  { float tt = trocaT, ft = anim_clamp(tt / 0.35f, 0.0f, 1.0f);
     if (spComKicker) dkTexto(20, 500, buf, NV_C_GLASS_FG_66,
                              SP_X + x + 32.0f + (float)trocaDir * SP_TITULO_DESLIZE * 0.5f * (1.0f - tt),
                              SP_KICK_Y, SP_INTERNO, a * ft);
@@ -9060,7 +9062,7 @@ static void desenharPainel(Uint32 agora) {
     }
     if (nAg > 0) {
       GfxRect br = { SP_X + x + 32.0f, y + 10.0f, 0, 56.0f };
-      agBotao(&br, "aj_calendar-days", i18n("Abrir agenda completa"), animFoco[nAg < SP_MAX ? nAg : 0] * (foco == nAg), a);
+      agBotao(&br, "aj_calendar-days", i18n("Abrir agenda completa"), animFoco[nAg < SP_MAX ? nAg : 0], a);
       if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, topoA, base, ponteiroLinhaAba, NULL, nAg, 0);
       spFim = y + 10.0f + 56.0f + scrollY;
     }

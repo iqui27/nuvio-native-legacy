@@ -171,22 +171,22 @@ int main(void) {
   assert(PERTO(g.sel[0], g.x[0], 0.01f) && PERTO(g.sel[2], 1.0f, 0.001f));
   x0 = g.x[0]; x1 = g.x[1]; w1 = g.w[1];
 
-  // DIREITA: a capsula parte macia (mola critica), passa pelo meio, nao passa do alvo.
+  // DIREITA: nada viaja. A pilula nova acende no lugar dela enquanto a antiga apaga.
   tecla(SDLK_RIGHT);
   passo(0.016f, 1);
   menu_topo_geo(&g);
-  printf("1 quadro: foc x %.1f (de %.1f a %.1f), w %.1f, tinta %.2f/%.2f\n",
-         g.foc[0], x0, x1, g.foc[1], g.foco[0], g.foco[1]);
-  assert(g.foc[0] > x0 && g.foc[0] < x0 + 0.25f * (x1 - x0));
-  assert(g.foco[0] > 0.0f && g.foco[0] < 1.0f && g.foco[1] < 1.0f);
-  ultimo = g.foc[0];
+  printf("1 quadro: foc x %.1f (alvo %.1f), w %.1f, luz %.2f/%.2f\n",
+         g.foc[0], x1, g.foc[1], g.foco[0], g.foco[1]);
+  assert(PERTO(g.foc[0], x1, 0.01f) && PERTO(g.foc[1], w1, 0.01f));
+  assert(g.foco[0] > 0.0f && g.foco[0] < 1.0f && g.foco[1] > 0.0f && g.foco[1] < 0.4f);
+  assert(PERTO(g.foco[0] + g.foco[1], 1.0f, 0.02f));   // sem buraco na troca
+  ultimo = g.foco[1];
   for (i = 0; i < 40; i++) {
     passo(0.016f, 1);
     menu_topo_geo(&g);
-    assert(g.foc[0] >= ultimo - 0.001f && g.foc[0] <= x1 + 0.001f);   // monotona, sem repique
-    ultimo = g.foc[0];
+    assert(g.foco[1] >= ultimo - 0.001f && g.foco[1] <= 1.001f);   // monotona, sem repique
+    ultimo = g.foco[1];
   }
-  assert(PERTO(g.foc[0], x1, 0.5f) && PERTO(g.foc[1], w1, 0.5f));
   assert(g.foco[1] > 0.98f && g.foco[0] < 0.02f);
   assert(PERTO(g.sel[0], x0, 0.01f));   // a selecao e a pagina, nao o foco
 
