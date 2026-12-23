@@ -268,6 +268,7 @@ typedef struct {
   char nome[120];
   char data[12];     // ISO do dia em que foi ao ar
   int  visto;        // 1 visto, 0 nao visto, -1 ninguem sabe (vistoep_estado)
+  int  nota;         // decimos (86 = 8,6), do MESMO corpo do Cinemeta; 0 = sem nota
 } AgEp;
 
 enum { AG_HIST_NADA = 0, AG_HIST_BUSCANDO, AG_HIST_PRONTO, AG_HIST_FALHOU };
