@@ -5492,9 +5492,13 @@ static void home_atualizar_(float dt, Uint32 agora) {
       int col = r == foco.fileira ? foco.coluna : foco.colunaLembrada[r];
       float abre = (r == expFileira && col == expColuna) ? expAbre : 0.0f;
       float alvo = alvoScrollFil(r, col, scrollX[r], abre);
+      // SETA SEGURADA: a 20 cartoes por segundo a mola fica ~3,5 passos atras e o
+      // foco corria fora da tela. Acima de um passo e meio de atraso ela aperta
+      // (ate 2x); o passo solto continua na mola de sempre.
+      const float atraso = fabsf(alvo - scrollX[r]) / fmaxf(passoFil(r), 1.0f);
       if (fileiras[r].tipo != FILEIRA_PALCO)
         scrollX[r] = anim_mola2_reduzida(&velX[r], scrollX[r], alvo, dt,
-                                       NV_MOLA2_SCROLL, motionReduzido);
+                                       NV_MOLA2_SCROLL * anim_clamp(atraso / 1.5f, 1.0f, 2.0f), motionReduzido);
     }
   }
 
@@ -9222,7 +9226,8 @@ static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho,
     gfx_card_forcar_cover_atual = (tipo == FILEIRA_DESTAQUE_QUADRADO ||
                                    tipo == FILEIRA_RETORNO ||
                                    tipo == FILEIRA_HEROI ||
-                                   tipo == FILEIRA_POSTER_GRANDE) ? 1.0f : 0.0f;
+                                   tipo == FILEIRA_POSTER_GRANDE) ? 1.0f
+                                   : gfx_card_forcar_cover_atual;   // o cartao no meio da abertura (cartaoCobre)
     gfx_tex_aspect_atual = tex_aspecto(caminho);
     // O esqueleto fica por baixo so enquanto a arte esvanece: um
     // desenho do tamanho do card por ~220 ms, e depois nenhum.
