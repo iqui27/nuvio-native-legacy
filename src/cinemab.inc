@@ -3096,21 +3096,29 @@ static void cbMusica(float a) {
   // Controles.
   cbMuBotao(0, "aj_skip-back", 656.0f, yC, 64.0f, 28.0f, a);
   { float t = foco_vivo(&cbMuTentou, 0, toca);
+    unsigned tinta = tintaviva(NV_C_GLASS_FG, NV_C_GLASS_FG, cbMuF(1));
     cbMuBotao(1, NULL, 736.0f, yC, 64.0f, 36.0f, a);
-    cbIcone("aj_play", 750.0f, yC + 14.0f, 36.0f, NV_C_GLASS_FG, a * (1.0f - t));
-    cbIcone("aj_pause", 750.0f, yC + 14.0f, 36.0f, NV_C_GLASS_FG, a * t); }
+    cbIcone("aj_play", 750.0f, yC + 14.0f, 36.0f, tinta, a * (1.0f - t));
+    cbIcone("aj_pause", 750.0f, yC + 14.0f, 36.0f, tinta, a * t); }
   cbMuBotao(2, "aj_skip-forward", 816.0f, yC, 64.0f, 28.0f, a);
   { float w;
     if (filme) w = cbAcaoP(896.0f, yC, "aj_list-music", i18n("Ver faixas"), cbMuF(3), a);
     else {
       w = 62.0f + cbTextoLarg(TXT_CB_24B, i18n("Ver faixas")) + 28.0f;
       cbMuBotao(3, "aj_list-music", 896.0f, yC, w, 32.0f, a);
-      cbTexto(TXT_CB_24B, i18n("Ver faixas"), NV_C_GLASS_FG, 958.0f, yC + 18.0f, a);
+      cbTexto(TXT_CB_24B, i18n("Ver faixas"), tintaviva(NV_C_GLASS_FG, NV_C_GLASS_FG, cbMuF(3)), 958.0f, yC + 18.0f, a);
     }
     { const char *m = extras_caminho_marca_nome("apple-music-ouca");
       GLuint t = m[0] ? tex_obter(m) : 0;
       float asp = t ? tex_aspecto(m) : 4.64f, bw = 40.0f * (asp > 0 ? asp : 4.64f), bx = 896.0f + w + 16.0f;
-      cbMuBotao(4, NULL, bx, yC, bw + 46.0f, 0, a);
+      if (tintafoco(NV_C_GLASS_FG) == NV_C_GLASS_FG) cbMuBotao(4, NULL, bx, yC, bw + 46.0f, 0, a);
+      else {   // o selo da Apple e branco: sobre acento claro o foco fica no aro
+        GfxRect b = { bx, yC, bw + 46.0f, 64.0f };
+        float ar, ag, ab;
+        ajustes_acento(&ar, &ag, &ab);
+        cbCapsula(b, NV_C_GLASS_CHIP, a);
+        gfx_anel(b, 0.5f, NV_FOCUS_RING_W, ar, ag, ab, a * cbMuF(4));
+      }
       if (t && a > 0.002f) {
         gfx_tex_aspect_atual = 0.0f;
         gfx_rect((GfxRect){ bx + 20.0f, yC + 12.0f, bw, 40.0f }, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
