@@ -31,6 +31,7 @@
 #include "nv_ticks.h"
 #include "streams.h"
 #include "juntos.h"
+#include "janela_recorte.h"
 #include "video.h"
 #include "trailer.h"
 #include "player.h"
@@ -647,6 +648,7 @@ static char cabecalhos[2048];
 // ULTIMA JANELA ENTREGUE ao Kotlin (dedupe de reenvio; ver janelaSeMudou, la
 // embaixo, onde a regra vive junto das funcoes que enviam).
 static int envX, envY, envW, envH, envEnc, temEnv;
+static int prevista;   // a janela em vigor saiu de video_janela_prevista
 // prontoLoad = o player preparou (evento 1); primeiroQuadro = evento 8.
 // video_pronto() so e 1 com imagem (ver o cabecalho).
 static _Atomic int superficieEstavel;
@@ -1604,6 +1606,7 @@ static int abrirSessao(int inicioMs, int fracao) {
   pthread_mutex_unlock(&travaStats);
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; legAte = 0;
   nNovasA = nNovasL = 0; listaDoador = 0;
+  prevista = 0;
   temEnv = 0;   // a SurfaceView nova ainda nao recebeu janela nenhuma
   if (!travaLeg) travaLeg = SDL_CreateMutex();
   unsigned geracao = novaRetomada(-1, 1, NULL);
@@ -2011,7 +2014,7 @@ int video_janela_pronta(void) {
   fimChamada(env);
   return pronta;
 }
-void video_janela(int x, int y, int w, int h) { janelaSeMudou(x, y, w, h, 1); }
+void video_janela(int x, int y, int w, int h) { prevista = 0; janelaSeMudou(x, y, w, h, 1); }
 
 // RECORTE DE FONTE PELO RETANGULO DE DESTINO AMPLIADO. Mesma conta do ROI do
 // .tpk (video_tpk.c, #178): desenhar o recorte (sx,sy,sw,sh) dentro de
@@ -2022,34 +2025,47 @@ void video_janela(int x, int y, int w, int h) { janelaSeMudou(x, y, w, h, 1); }
 // layout na SurfaceView e o pai recorta o excedente, sem a restricao do Tizen.
 static int ultX, ultY, ultW, ultH, temUlt;
 void video_janela_fonte(int sx, int sy, int sw, int sh, int dx, int dy, int dw, int dh) {
-  double qw = largura, qh = altura, ex, ey;
-  int X, Y, W, H;
+  double qw = largura, qh = altura;
+  int inteiro;
+  NvJanela j;
 
   // Sem as dimensoes do quadro nao ha recorte a calcular: janela lisa (encaixa).
   if (qw < 2.0 || qh < 2.0 || sw <= 0 || sh <= 0) { temUlt = 0; video_janela(dx, dy, dw, dh); return; }
   // Quadro INTEIRO num destino que o chamador ja calculou (Original encaixado,
   // Esticar, Encaixar altura): o destino e EXATO, nao se encaixa de novo —
   // senao Esticar virava Original.
-  if (sx <= 0 && sy <= 0 && sw >= (int)qw && sh >= (int)qh) { temUlt = 0; janelaSeMudou(dx, dy, dw, dh, 0); return; }
-
-  ex = (double)dw / (double)sw;
-  ey = (double)dh / (double)sh;
-  W  = (int)(qw * ex + 0.5);
-  H  = (int)(qh * ey + 0.5);
-  X  = (int)(dx - sx * ex + (dx - sx * ex < 0 ? -0.5 : 0.5));
-  Y  = (int)(dy - sy * ey + (dy - sy * ey < 0 ? -0.5 : 0.5));
+  inteiro = sx <= 0 && sy <= 0 && sw >= (int)qw && sh >= (int)qh;
+  j = nv_janela_recorte(qw, qh, sx, sy, sw, sh, dx, dy, dw, dh);
+  // A SUPERFICIE JA NASCEU ASSIM (video_janela_prevista): por alguns pixels de
+  // arredondamento nao se troca a janela, que na TCL recria a superficie.
+  if (prevista && temEnv && !envEnc && nv_janela_serve((NvJanela){ envX, envY, envW, envH }, j))
+    j = (NvJanela){ envX, envY, envW, envH };
+  else prevista = 0;
+  if (inteiro) { temUlt = 0; janelaSeMudou(j.x, j.y, j.w, j.h, 0); return; }
 
   // O chamador repete a mesma janela todo quadro (preview do guia, multiview):
   // logar so a mudanca — o logcat da TV afogava (~30 linhas/s) sem informacao.
   { static int lSx = -1, lSy, lSw, lSh, lX, lY, lW, lH;
-    if (sx != lSx || sy != lSy || sw != lSw || sh != lSh || X != lX || Y != lY || W != lW || H != lH) {
-      lSx = sx; lSy = sy; lSw = sw; lSh = sh; lX = X; lY = Y; lW = W; lH = H;
+    if (sx != lSx || sy != lSy || sw != lSw || sh != lSh || j.x != lX || j.y != lY || j.w != lW || j.h != lH) {
+      lSx = sx; lSy = sy; lSw = sw; lSh = sh; lX = j.x; lY = j.y; lW = j.w; lH = j.h;
       printf("[video] android recorte %d,%d %dx%d de %.0fx%.0f -> janela %d,%d %dx%d\n",
-             sx, sy, sw, sh, qw, qh, X, Y, W, H);
+             sx, sy, sw, sh, qw, qh, j.x, j.y, j.w, j.h);
       fflush(stdout);
     } }
-  ultX = X; ultY = Y; ultW = W; ultH = H; temUlt = 1;
-  janelaSeMudou(X, Y, W, H, 0);
+  ultX = j.x; ultY = j.y; ultW = j.w; ultH = j.h; temUlt = 1;
+  janelaSeMudou(j.x, j.y, j.w, j.h, 0);
+}
+// A JANELA FINAL ANTES DO PRIMEIRO QUADRO (trailer.c). Na TCL a superficie fica
+// presa na geometria com que nasce, e mudar depois e recriar: o plano de video
+// religa e o compositor segura a tela por ~175 ms (medido em 23/12/2026, a cada
+// trailer com zoom). `qw`x`qh` e o quadro que se espera; se o video vier noutra
+// proporcao, video_janela_fonte corrige como antes.
+void video_janela_prevista(int qw, int qh, int sx, int sy, int sw, int sh, int dx, int dy, int dw, int dh) {
+  NvJanela j;
+  if (qw < 2 || qh < 2 || sw <= 0 || sh <= 0) { video_janela(dx, dy, dw, dh); return; }
+  j = nv_janela_recorte(qw, qh, sx, sy, sw, sh, dx, dy, dw, dh);
+  temUlt = 0; prevista = 1;
+  janelaSeMudou(j.x, j.y, j.w, j.h, 0);
 }
 int  video_recorte_fonte(void) { return 1; }
 void video_recorte_reaplicar(void) { if (temUlt) janelaKt(ultX, ultY, ultW, ultH, 0); }

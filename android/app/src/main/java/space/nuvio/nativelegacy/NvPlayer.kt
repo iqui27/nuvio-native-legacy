@@ -2320,7 +2320,11 @@ object NvPlayer {
         lp.gravity = gravidade
         lp.leftMargin = x0
         lp.topMargin = y0
+        // A superficie que ainda nao existe nasce com este layout: nao ha plano
+        // preso na geometria de antes, entao nao ha o que recriar.
+        val nasce = !quadroVisto && sv.holder.surface?.isValid != true
         sv.layoutParams = lp
+        if (nasce) return
         // A TCL PRENDE A GEOMETRIA DO PLANO DE VIDEO: aplica o primeiro tamanho
         // e posicao da superficie e ignora as mudancas seguintes (o dono: "entra
         // recortado e nao sai; entra no esticar e fica esticado"). Recriar a
