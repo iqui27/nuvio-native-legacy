@@ -100,7 +100,7 @@ void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
 }
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float a) {
   (void)r; (void)cr; (void)cg; (void)cb; (void)a;
-  if (nome && !strcmp(nome, "pl_chevron-right")) chevronCount++;
+  if (nome && a > 0.0f && !strcmp(nome, "pl_chevron-right")) chevronCount++;
 }
 TxtLinha txt_linha(TxtEstilo fonte, const char *t, int r, int g, int b, int a) {
   (void)fonte; (void)r; (void)g; (void)b; (void)a;
