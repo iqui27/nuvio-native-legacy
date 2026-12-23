@@ -68,7 +68,8 @@ int main(void) {
   usleep(50000);
   assert(prog_gravar_local("tt0000001", 0, 0, 900, 6000, 1) && strstr(arquivo, "\t900\t"));
   usleep(1000000);
-  assert(strstr(arquivo, "\t900\t") && gravacoes >= 2 && gravacoes <= 3);
+  // Uma so se o fio do disco acorda tarde (maquina cheia): a adiada ja foi junto.
+  assert(strstr(arquivo, "\t900\t") && gravacoes >= 1 && gravacoes <= 3);
   // Adiada e reabertura: a releitura espera o disco.
   prog_disco_adiado(1); assert(prog_gravar_local("tt0000001", 0, 0, 1000, 6000, 1)); prog_disco_adiado(0);
   prog_invalidar();
