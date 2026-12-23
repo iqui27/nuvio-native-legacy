@@ -203,8 +203,8 @@ int main(int argc,char **argv) {
     uxCancelar(); uxIndice=salvoInd; focarOpcao(AJ_AUD_LINGUA); }
   // The batch review names what changes before anything is applied.
   assert(ajustes_teste_quadro("tri-revisao"));
-  watch("Prévia da mudança","Aplicar mudanças","Manter como está",NULL);frame(win,output,"revisao");
-  expect(seen[0]&&seen[1]&&!clipped[1]&&seen[2]&&!clipped[2],"review names both actions unclipped");
+  watch(triBladeLayout()?"Aplicar «":"Prévia da mudança","Aplicar mudanças","Manter como está",NULL);frame(win,output,"revisao");
+  expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1]&&seen[2]&&!clipped[2],"review names both actions unclipped");
   // Wave 1: Dynamic Parental inspector switches between 4-digit profile PIN and 4-8 digit TV admin PIN.
   triIniciar();triEntrar(nSecoes);pgParGrupo=0;   // "Perfil infantil e PIN"
   triLinha=TRI_P_PIN;watch("Um código de 4 dígitos",NULL,NULL,NULL);frame(win,output,"parental-pin");

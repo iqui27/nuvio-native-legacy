@@ -659,6 +659,14 @@ int aioui_detectar(int i) {
     !strncasecmp(addons_id_manifesto(i),"aiostreams",10) ||
     !strncasecmp(addons_id_manifesto(i),AIO_ID_PREFIX,sizeof AIO_ID_PREFIX-1));
 }
+// A marca do add-on nas linhas dos Ajustes: o quadro e o desenho dela (o PNG
+// tem um terco de margem transparente de cada lado).
+void aioui_marca(GfxRect r, float a) {
+  GLuint logo = tex_obter(arteLogo);
+  gfx_cor(r, 12.0f / r.h, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
+  if (logo) gfx_rect((GfxRect){ r.x - r.w * 0.17f, r.y - r.h * 0.17f, r.w * 1.34f, r.h * 1.34f }, logo, GFX_MARCA, 0, 0, 0, 0, 1, 1, 1, a);
+  else gfx_icone((GfxRect){ r.x + r.w * 0.22f, r.y + r.h * 0.22f, r.w * 0.56f, r.h * 0.56f }, "aj_layers", GFX_TOK_RGB(NV_C_GLASS_FG), a);
+}
 int aioui_instancias(int *indices, int max) {
   int n = addons_n(), found = 0;
   for (int i = 0; i < n; i++) {

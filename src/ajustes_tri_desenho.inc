@@ -962,15 +962,15 @@ static void triEditorEscolha(GfxRect m) {
     ajBloco(TXT_V2_18, ajuda, m.x + 24.0f, yAjuda, m.w - 48.0f, 28.0f, 0.55f, (int)((base - yAjuda) / 28.0f) > linhasAjuda ? linhasAjuda : (int)((base - yAjuda) / 28.0f));
   triEditorRodape(m);
 }
-static void triEditorNumero(GfxRect m) {
+// O cartao do numero em (x, y): valor, menos e mais, regua. Devolve a altura.
+static float triNumeroCartao(float x, float y, float w) {
   const Opcao *o = &OPCOES[uxOp];
-  float y = triEditorCabecalho(m), x = m.x + 24.0f, w = m.w - 48.0f, ar, ag, ab, base = triEditorBase(m);
+  float ar, ag, ab;
   char v[64], salvo[64], uni[64], sv[96], t[64];
   float fr = ajMovFracao(uxOp, uxPendente), fp = ajPadraoVisual(uxOp) >= 0 ? ajFracao(uxOp, ajPadraoVisual(uxOp)) : -1.0f;
   GfxRect r = { x, y, w, 196.0f };
   float tx = r.x + 24.0f, tw = r.w - 48.0f, cy = r.y + 62.0f, ty = r.y + 134.0f;
   TxtLinha big, u, ls, l;
-  const char *ef = efeitoOpcao(uxOp);
   ajustes_acento(&ar, &ag, &ab);
   snprintf(v, sizeof v, "%d", uxPendente);
   if (uxOp == AJ_HERO_TRAILER_ESPERA) snprintf(v, sizeof v, "%d,%d", uxPendente / 10, uxPendente % 10);
@@ -1013,7 +1013,12 @@ static void triEditorNumero(GfxRect m) {
   if (fp >= 0) gfx_cor((GfxRect){ tx + tw * fp - 1.5f, ty - 9.0f, 3, 26 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.6f);
   snprintf(t, sizeof t, "%d", o->min); l = ajTxt(TXT_V2_18, t); txt_desenhar_alpha(l, tx, ty + 20.0f, 0.5f);
   snprintf(t, sizeof t, "%d", o->max); l = ajTxt(TXT_V2_18, t); txt_desenhar_alpha(l, tx + tw - l.w, ty + 20.0f, 0.5f);
-  y += r.h + 20.0f;
+  return r.h;
+}
+static void triEditorNumero(GfxRect m) {
+  float y = triEditorCabecalho(m), x = m.x + 24.0f, w = m.w - 48.0f, base = triEditorBase(m);
+  const char *ef = efeitoOpcao(uxOp);
+  y += triNumeroCartao(x, y, w) + 20.0f;
   if (ef && ef[0] && y + 28.0f * 2 <= base) {
     TxtLinha lp = ajTxt(TXT_V3_INSP_B, "O que muda:");
     txt_desenhar_alpha(lp, x, y, 0.95f); y += lp.h + 4.0f;
@@ -1103,6 +1108,14 @@ static void triPaletaBlade(GfxRect m) {
 // Palco: o rodape so mostra o aviso ("✓ Ajuste salvo nesta TV.") alinhado a
 // direita; quem desenha dicas nessa faixa de baixo cede a vez a ele.
 static int triRodapeAviso(void) { return triBladeLayout() && uxAviso[0] && !uxEditor; }
+// A folha alta (130%, listas cheias) chega ao rodape: o aviso para antes dela.
+static float triAvisoFim(float xd, float yc) {
+  const TfCena *c = tfCena(&ajFolha);
+  float k;
+  if (!tfVisivel(&ajFolha) || c->pergunta) return xd;
+  k = tfEscala(&ajFolha, c) / ajustes_tamanho_ajustes();
+  return (ajFolha.cx.y + ajFolha.cx.h) * k > yc - 22.0f ? fminf(xd, ajFolha.cx.x * k - (float)MODAL21_FOLHA_MARGEM) : xd;
+}
 static void triRodape(void) {
   AjDica d[4];
   int nd;
@@ -1127,6 +1140,7 @@ static void triRodape(void) {
     // proprio controle). So o aviso "Ajuste salvo..." quando existe.
     if (triRodapeAviso()) {
       TxtLinha t = ajTxtC(TXT_V2_24, uxAviso, 700.0f);
+      xd = triAvisoFim(xd, yc);
       ajIcone("aj_check", xd - t.w - 34.0f, yc - 11.0f, 22.0f, 0.7f);
       txt_desenhar_alpha(t, xd - t.w, yc - t.h * 0.5f, 0.75f);
     }
@@ -1173,9 +1187,9 @@ static void triDesenhar(void) {
 #ifdef NV_TOUCH_UI
   ajPontInline = 0;
 #endif
-  if (triBladeLayout() && !filAberta) pgPreparar();   // miniaturas, fora da tela; pgDesenhar pinta o fundo
+  if (triBladeLayout()) pgPreparar();   // miniaturas, fora da tela; pgDesenhar pinta o fundo
   else ajFundo();
-  if (filAberta) return;   // a folha de fileiras ocupa a tela (desenhada depois)
+  if (filAberta && !triBladeLayout()) return;   // fora da TV a folha de fileiras ocupa a tela (desenhada depois)
   if (fundoOp < 1.0f) gfx_opacidade_grupo *= fundoOp;
   g0 = gfx_opacidade_grupo;
   if (!triBladeLayout()) triCabecalho();
@@ -1210,8 +1224,6 @@ static void triDesenhar(void) {
     pgDesenhar(modal);
     triRodape();
     gfx_opacidade_grupo = 1.0f;
-    if (modal && !(uxEditor && (uxRestaurar || uxAvisoRisco || uxEditor == 2)) && !riscoFolha && !teclado_aberto() &&
-        !triSheetModo && triBuscaAuthOp < 0) ajVeuModal();
     ajDesenharModais();
     if (registro_envio_aberto()) registro_envio_desenhar();
     return;

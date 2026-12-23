@@ -31,6 +31,7 @@
 #define NV_TECLADO_H
 #include <SDL2/SDL.h>
 #include "arteurl.h"
+#include "gfx.h"
 
 // Os 36 caracteres da grade, em ordem de leitura (6 fileiras de 6).
 const char *teclado_alfabeto(void);
@@ -74,6 +75,11 @@ void teclado_abrir_com(const char *titulo, const char *dica, int max,
 // Opt-in after opening an optional field: Concluir may submit empty text to
 // clear its saved value. Every new keyboard resets this to disabled.
 void teclado_permitir_vazio(int permitir);
+// Depois de abrir: ja mostra o QR do "Digitar pelo celular" (a linha da busca).
+void teclado_celular_abrir(void);
+void teclado_comecar_maiusculas(void);   // depois de abrir: maiusculas travadas (chaves so em caixa alta)
+int  teclado_voz_disponivel(void);   // a TV tem ditado e o teclado pode usa-lo
+void teclado_voz_abrir(void);         // com o teclado aberto: comeca a ouvir, como o botao "Falar"
 // Depois de teclado_abrir_com: que campo e este. SENHA mostra um ponto por
 // caractere; EMAIL e SENHA pedem o teclado certo ao sistema (Android). A
 // proxima abertura volta a TEXTO.
@@ -124,6 +130,12 @@ void teclado_fechar_imediato(void);
 // fixa na direita, com o campo e a grade na MESMA ilha (o teclado embutido do
 // mock de servidores). O modo volta a 0 depois de abrir.
 void teclado_apresentacao(int modo);
+// O teclado da folha da TV (teclado_folha.inc): quem abre monta e desenha a folha
+// com teclado_folha_montar (folhatv.h) enquanto teclado_folha() for 1.
+enum { TECLADO_FOLHA_TV = 2 };
+int  teclado_folha(void);
+// PIN (alfabeto so de digitos e tipo SENHA): de quem e. Depois de abrir.
+void teclado_folha_dono(const char *nome, void (*avatar)(GfxRect r, int p, float a), int p);
 // Os botoes de fora que ja dizem COMO escrever (Dock, D3-05: "Falar" e "Pelo
 // celular"): teclado_modo_existe diz se o aparelho tem o modo, e
 // teclado_iniciar_modo, chamado depois de abrir, entra nele direto.
