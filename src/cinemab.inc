@@ -2554,9 +2554,12 @@ static void cbLsFundo(float a) {
   if (cbLsCampoF < 0.995f && cbLsCampoTex[!cbLsCampoAt]) gfx_arte_cover(tela, cbLsCampoTex[!cbLsCampoAt], 16.0f / 9.0f, 0, 0, a);
   if (cbLsCampoTex[cbLsCampoAt]) gfx_arte_cover(tela, cbLsCampoTex[cbLsCampoAt], 16.0f / 9.0f, 0, 0, a * cbLsCampoF);
 }
+// O texto entra enquanto os cartazes pousam: 140 ms depois da tecla.
+#define CB_LS_TXT_S  0.14f
+#define CB_LS_TXT_MS 260.0f
 static void cbListaSaga(float a0) {
   int n = extras_n_colecao(), atual = parteAtualColecao(), i, red = anim_politica_reduzida;
-  float ent = anim_clamp(colListaEntrada, 0, 1), a, fundo, vis, dy = 0.0f;
+  float ent = anim_clamp(colListaEntrada, 0, 1), a, aT, fundo, dy = 0.0f;
   char lin[64];
   if (n < 1) return;
   // Reaberta antes de sumir, segue da pose em que esta.
@@ -2567,10 +2570,11 @@ static void cbListaSaga(float a0) {
   cbLsEra = colListaAberta;
   cbLsT += cbDt;
   if (anim_borda_passo(&cbLsBorda, cbDt, red)) dy = cbLsBorda.x;
-  // A opacidade e a mola da pagina (colListaEntrada) na ida e na volta.
-  vis = ent;
-  if (vis <= 0.002f) return;
-  a = a0 * vis;
+  // Fundo e cartazes na primeira parte da mola da pagina, texto na segunda: na
+  // volta o texto da lista ja saiu quando o da secao aparece embaixo dela.
+  if (ent <= 0.002f) return;
+  a = a0 * anim_suave(ent / 0.6f);
+  aT = a0 * anim_clamp((ent - 0.5f) / 0.5f, 0.0f, 1.0f);
   fundo = red ? anim_clamp(cbLsT * 1000.0f / NV_MOTION_FADE_REDUCED_MS, 0, 1) : anim_clamp(cbLsT * 1000.0f / NV_MOTION_EXIT_MS, 0, 1);
   // Fechando, os cartazes voltam para o leque, mais depressa do que vieram.
   cbLsVoo = anim_mola2(&cbLsVooV, cbLsVoo, colListaAberta ? 1.0f : 0.0f, cbDt, NV_MOTION_GLIDE_W * (colListaAberta ? 1.0f : 1.8f));
@@ -2579,10 +2583,10 @@ static void cbListaSaga(float a0) {
     cbLsRol = red ? alvo : anim_mola2(&cbLsRolV, cbLsRol, alvo, cbDt, NV_MOTION_GLIDE_W); }
   cbLsFundo(a * fundo);
   // "← Colecao" no lugar do logo e do menu.
-  cbIcone("aj_arrow-left", 120.0f, 44.0f, 36.0f, NV_C_GLASS_FG, a * fundo);
-  cbTexto(TXT_CB_24B, i18n("Coleção"), NV_C_GLASS_FG, 170.0f, 48.0f, a * fundo);
+  cbIcone("aj_arrow-left", 120.0f, 44.0f, 36.0f, NV_C_GLASS_FG, aT * fundo);
+  cbTexto(TXT_CB_24B, i18n("Coleção"), NV_C_GLASS_FG, 170.0f, 48.0f, aT * fundo);
   // Esquerda: capa, nome, chips, sinopse.
-  { float e = red ? fundo : anim_atraso(cbLsT - 0.30f, 0, NV_MOTION_STAGGER_LG_MS, 400.0f), ae = a * e, y, x;
+  { float e = red ? fundo : anim_atraso(cbLsT - CB_LS_TXT_S, 0, NV_MOTION_STAGGER_MS, CB_LS_TXT_MS), ae = aT * e, y, x;
     float d2 = (1.0f - e) * NV_MOTION_ENTER_DY;
     const char *capa = extras_colecao_capa();
     { GfxRect cp = { 120.0f, 140.0f + d2, 240.0f, 360.0f };
@@ -2606,25 +2610,25 @@ static void cbListaSaga(float a0) {
       txt_bloco_corta_bruto(TXT_CB_22M, extras_colecao_sinopse(), GFX_TOK_BYTES(NV_C_GLASS_FG_88), 120.0f, y, 520.0f, 32.0f,
                             ae * GFX_TOK_A(NV_C_GLASS_FG_88), 6); }
   // Direita: as partes.
-  cbTexto(TXT_CB_22B, i18n("Ordem de lançamento"), NV_C_GLASS_FG_62, CB_LS_X + 20.0f, 140.0f, a * fundo);
+  cbTexto(TXT_CB_22B, i18n("Ordem de lançamento"), NV_C_GLASS_FG_62, CB_LS_X + 20.0f, 140.0f, aT * fundo);
   if (dy != 0.0f) gfx_transformar(0, 0, 1, 0, dy);
   gfx_recorte(0, 175.0f, NV_TELA_W, 780.0f);
-  // A placa do foco, por ultimo na cascata, acende na propria linha.
+  // A placa do foco acende na propria linha, junto com o texto dela.
   for (i = 0; i < n; i++) {
     float f = foco_vivo(cbLsCampoUrl, i, i == colListaFoco), e;
     GfxRect pl = { CB_LS_X, CB_LS_Y0 + (float)i * CB_LS_PASSO - cbLsRol, 1100.0f, CB_LS_H };
     if (f <= 0.0f || pl.y > 955.0f || pl.y + pl.h < 175.0f) continue;
-    e = f * (red ? fundo : anim_atraso(cbLsT - 0.30f, n + 1, NV_MOTION_STAGGER_LG_MS, 400.0f));
-    if (ajustes_vidro()) gfx_vidro_chip(pl, (float)NV_R_CONTAINER / pl.h, 0.0f, a * e);
-    gfx_cor(pl, (float)NV_R_CONTAINER / pl.h, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a * e);
-    cbIcone("aj_chevron-right", pl.x + pl.w - 60.0f, pl.y + pl.h * 0.5f - 20.0f, 40.0f, NV_C_GLASS_FG, a * e);
+    e = f * (red ? fundo : anim_atraso(cbLsT - CB_LS_TXT_S, colListaFoco - (int)(cbLsRol / CB_LS_PASSO) + 1, NV_MOTION_STAGGER_MS, CB_LS_TXT_MS));
+    if (ajustes_vidro()) gfx_vidro_chip(pl, (float)NV_R_CONTAINER / pl.h, 0.0f, aT * e);
+    gfx_cor(pl, (float)NV_R_CONTAINER / pl.h, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * aT * e);
+    cbIcone("aj_chevron-right", pl.x + pl.w - 60.0f, pl.y + pl.h * 0.5f - 20.0f, 40.0f, NV_C_GLASS_FG, aT * e);
   }
   for (i = 0; i < n; i++) {
     float y = CB_LS_Y0 + (float)i * CB_LS_PASSO - cbLsRol, e;
     GfxRect fim = { CB_LS_X + 20.0f, y + 20.0f, 120.0f, 180.0f }, r = fim, ini;
     const char *po = extras_colecao_poster(i);
     if (y > 955.0f || y + CB_LS_H < 175.0f) continue;
-    e = red ? fundo : anim_atraso(cbLsT - 0.30f, i + 1, NV_MOTION_STAGGER_LG_MS, 400.0f);
+    e = red ? fundo : anim_atraso(cbLsT - CB_LS_TXT_S, i - (int)(cbLsRol / CB_LS_PASSO) + 1, NV_MOTION_STAGGER_MS, CB_LS_TXT_MS);
     // O voo: do leque ate a linha (quem nao esta no leque so aparece).
     if (cbLequeRect(i, &ini) && cbLsVoo < 0.999f) {
       r.x = anim_mistura(ini.x, fim.x, cbLsVoo); r.y = anim_mistura(ini.y, fim.y, cbLsVoo);
@@ -2633,15 +2637,15 @@ static void cbListaSaga(float a0) {
       cbLsCartaz(r, po, i == atual, anim_mistura((float)NV_R_CONTAINER, (float)NV_R_CARD, cbLsVoo), a);
       gfx_recorte(0, 175.0f, NV_TELA_W, 780.0f);
     } else cbLsCartaz(r, po, i == atual, (float)NV_R_CARD, a * (cbLequeRect(i, &ini) ? 1.0f : e));
-    cbListaLinha(i, atual, y, foco_vivo(cbLsCampoUrl, i, i == colListaFoco), e, a);
+    cbListaLinha(i, atual, y, foco_vivo(cbLsCampoUrl, i, i == colListaFoco), e, aT);
   }
   gfx_sem_recorte();
   if (dy != 0.0f) gfx_sem_transformar();
   // Dicas do pe.
-  { float e = red ? fundo : anim_atraso(cbLsT - 0.30f, n + 2, NV_MOTION_STAGGER_LG_MS, 400.0f);
+  { float e = red ? fundo : anim_atraso(cbLsT - CB_LS_TXT_S, 4, NV_MOTION_STAGGER_MS, CB_LS_TXT_MS);
     char dica[240];
     snprintf(dica, sizeof dica, "↑ ↓  %s   ·   OK  %s   ·   %s  %s", i18n("Escolher filme"), i18n("Ver detalhes"), i18n("Voltar"), i18n("Coleção"));
-    cbTexto(TXT_CB_22B, dica, NV_C_GLASS_FG_62, CB_LS_X + 20.0f, 972.0f, a * e); }
+    cbTexto(TXT_CB_22B, dica, NV_C_GLASS_FG_62, CB_LS_X + 20.0f, 972.0f, aT * e); }
 }
 
 // ---- Trailers (CB-08 Ptpe3, CB-09 WkeG7, CB-10 xdqPY; M-05 uA8AD, M-06 Mh5JU)
