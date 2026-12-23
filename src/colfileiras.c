@@ -60,9 +60,8 @@ void colfileiras_contexto(void) {
 // A MESMA RESPOSTA DE NOVO. A conta manda a lista inteira em todo ciclo de sync, e
 // reler ~500 KB de JSON no fio de desenho parava a tela por 52-61 ms (TCL) para
 // concluir que nada mudou. Vale so enquanto a colecao em memoria for exatamente a
-// que essa resposta deixou: mesma revisao, mesmo perfil e mesma lista de addons
-// (reinstalar um addon tem de reimportar as fontes que a poda tirou).
-static struct { unsigned long long hash; size_t tam; unsigned rev, ger, av; int r; } ultimaConta;
+// que essa resposta deixou: mesma revisao, mesmo perfil.
+static struct { unsigned long long hash; size_t tam; unsigned rev, ger; int r; } ultimaConta;
 static unsigned long long hashJson(const char *s, size_t *tam) {
   unsigned long long h = 14695981039346656037ull;
   const char *p = s;
@@ -77,7 +76,6 @@ static int receber(const char *json, int fresco, int semente) {
   colfileiras_contexto();
   if (tam && tam == ultimaConta.tam && hash == ultimaConta.hash &&
       ultimaConta.rev == col_revisao() && ultimaConta.ger == fil_perfil_geracao() &&
-      ultimaConta.av == addons_versao() &&
       geracaoCol == ultimaConta.ger && !sementeCol && col_tem_conta() && col_conta_fresca() &&
       !(cf_precisa_migrar && cf_precisa_migrar())) return ultimaConta.r;
   ultimaConta.tam = 0;
@@ -147,7 +145,6 @@ static int receber(const char *json, int fresco, int semente) {
   if (tam && valida && col_tem_conta()) {
     ultimaConta.hash = hash; ultimaConta.tam = tam; ultimaConta.r = r;
     ultimaConta.rev = col_revisao(); ultimaConta.ger = fil_perfil_geracao();
-    ultimaConta.av = addons_versao();
   }
   return r;
 }
