@@ -840,6 +840,7 @@ static int doaLigado;                 // the Kotlin player was asked for another
 static unsigned doaPedidoVisto, doaOffsetVisto;
 static int doaOffsetEnviado;
 static int doaAutoFeito, doaAuto;     // the match at start (Settings), once per version; the one running is it
+static unsigned doaVersao;            // that version (hash of its link), 0 none yet in this playback
 static Uint32 doaOffsetEm;            // last CH+/CH- press not applied yet (0 none)
 #define DOA_OFFSET_ESPERA_MS 250u     // held key: one re-read of the audio, not one per press
 // The audio list the app reads is the other file's; the file's own choice waits here.
@@ -865,7 +866,15 @@ static void doadorPedir(int vivo) {
   // The one picked for this title, the one remembered by hand, the account's two.
   snprintf(langs, sizeof langs, "%s,%s,%s,%s", audioext_idioma(), lem && lem->idioma[0] ? lem->idioma : "", ling_audio(), ling_audio2());
   doaGer++;
-  doaLigado = quer; doaAutoFeito = doaAuto = 0;
+  doaLigado = quer; doaAuto = 0;
+  // A reconnection or another track of it keeps the sync it has.
+  if (quer) {
+    unsigned v = 5381;
+    for (const char *p = audioext_url(); *p; p++) v = v * 33u ^ (unsigned char)*p;
+    if (v != doaVersao) { doaVersao = v; doaAutoFeito = 0; }
+  }
+  // The match in progress was of the request before this one.
+  if (audioext_dopasuj_ativo()) audioext_dopasuj_parar();
   doaOffsetVisto = audioext_offset_geracao(); doaOffsetEm = 0; doaOffsetEnviado = audioext_offset_ms();
   audioext_tocando_definir(0); audioext_carregando_definir(quer);
   u = paraJString(env, quer ? nv_media_url(audioext_url()) : ""); c = paraJString(env, quer ? audioext_cabecalhos() : "");
@@ -1746,7 +1755,7 @@ int video_tocar_retomada(const char *u, double segundos, double pct) {
   snprintf(tituloSessao, sizeof tituloSessao, "%s", playerSessao ? tituloArmado : "");
   tituloArmado[0] = 0;
   if (playerSessao && !limited && !player_eh_canal()) audioext_inicio_reproducao(urlAtual);
-  doaPedidoVisto = audioext_pedido_geracao();
+  doaPedidoVisto = audioext_pedido_geracao(); doaVersao = 0;
   return abrirSessao(inicioMs, fracao);
 }
 int video_tocar_posicao(const char *u, double segundos) { return video_tocar_retomada(u, segundos, 0.0); }

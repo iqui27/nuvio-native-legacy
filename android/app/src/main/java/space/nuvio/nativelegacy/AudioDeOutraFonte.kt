@@ -81,7 +81,7 @@ internal class DicaFaixa(val idioma: String, val codec: String, val titulo: Stri
 /** What the C core asked for (audioext.h): the marked version and how to pick its track. */
 internal class PedidoDoador(
     val geracao: Int, val url: String, val cab: String, val idiomas: String,
-    val faixa: Int, val offsetMs: Int, val dica: DicaFaixa?,
+    val faixa: Int, @Volatile var offsetMs: Int, val dica: DicaFaixa?,
 )
 
 internal data class FaixaDoador(val ordinal: Int, val idioma: String, val codec: String, val canais: Int, val titulo: String)
@@ -530,7 +530,7 @@ internal class SondaDoador(private val context: Context, private val url: String
             synchronized(mapa) { faixas.addAll(mapa.values) }
             if (durS in 1 until DOADOR_CLIPE_S.toLong()) { motivo = DOADOR_NAO_PRONTO; n = -3 }
             else { if (faixas.isEmpty()) motivo = "sem faixa de áudio"; n = faixas.size }
-        } catch (t: Exception) {
+        } catch (t: Throwable) {   // an Error too: C polls until there is a result
             motivo = if (t.message == "timeout") "timeout" else motivoDoErro(t)
             n = -1
         } finally {

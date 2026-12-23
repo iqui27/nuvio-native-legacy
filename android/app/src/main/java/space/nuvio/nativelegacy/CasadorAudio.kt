@@ -83,7 +83,7 @@ internal class CasadorAudio(
                     }
                 }
             }
-        } catch (t: Exception) {
+        } catch (t: Throwable) {
             Log.w(TAG, "casar: ${if (cancelado) "cancelado" else motivoDoErro(t)}")
         }
         Log.i(TAG, "casar: $melhor em ${SystemClock.elapsedRealtime() - ini} ms")

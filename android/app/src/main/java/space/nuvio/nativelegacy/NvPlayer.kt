@@ -1822,7 +1822,7 @@ object NvPlayer {
         val espera = if (esperaInicio < 0) SystemClock.elapsedRealtime() else esperaInicio
         if (esperaInicio < 0) {
             // A reopen of this same session (decoder fallback) keeps the other file's audio.
-            doadorDaAbertura = if (reabrindo) doadorPedido else doadorProximo
+            doadorDaAbertura = if (reabrindo) doadorPendente ?: doadorPedido else doadorProximo
             if (!reabrindo) doadorProximo = null
             liberar()
             // O C envia ganho/pausa depois de abrir; a espera nao pode apaga-los.
@@ -2936,6 +2936,7 @@ object NvPlayer {
             return
         }
         trocandoPar = false
+        doadorTocando = false; devolverLista = false   // the whole list goes to C below: the other file's again after it
         audioEscolhido = -1; legendaEscolhida = -1
         val tinhaLegenda = legendas.isNotEmpty()
         assinatura = nova
@@ -2970,6 +2971,7 @@ object NvPlayer {
                 nativeFaixa(1, n, f.language ?: "", flags, f.label ?: "", mimeLeg, 0, trilhaMkv)
             }
             nativeFaixasFim(sel, -1)
+            listaDele = false
         } catch (e: UnsatisfiedLinkError) { Log.w(TAG, "faixas sem lib: $e") }
     }
 
@@ -2986,6 +2988,7 @@ object NvPlayer {
     @Volatile private var doadorProximo: PedidoDoador? = null
     private var doadorDaAbertura: PedidoDoador? = null
     private var doadorPedido: PedidoDoador? = null
+    private var doadorPendente: PedidoDoador? = null   // its header is being read, over what plays
     private var doador: DoadorAudio? = null
     private var doadorTocando = false
     private var doadorConferido = false
@@ -2995,6 +2998,7 @@ object NvPlayer {
     private var doadorPreAbrindo: SondaDoador? = null
     private var trocandoPar = false
     private var devolverLista = false
+    private var listaDele = false                      // the audio list C has is the other file's
     private var audiosDoador = ArrayList<Pair<Tracks.Group, Int>>()
     private var audioEscolhido = -1
     private var legendaEscolhida = -1
@@ -3019,6 +3023,10 @@ object NvPlayer {
     // CH+/CH-: the audio alone is read again at the new place, from the buffer.
     @JvmStatic fun doadorAjustar(offsetMs: Int) {
         principal.post {
+            // Kept in the request too: a version still opening, or a reopen (decoder fallback), starts from it.
+            doadorDaAbertura?.offsetMs = offsetMs
+            doadorPendente?.let { it.offsetMs = offsetMs; return@post }
+            doadorPedido?.offsetMs = offsetMs
             val d = doador ?: return@post
             if (doadorPedido == null || d.offsetUs == offsetMs * 1000L) return@post
             d.offsetUs = offsetMs * 1000L
@@ -3037,8 +3045,8 @@ object NvPlayer {
             val act = activity ?: return@post
             val p = player ?: return@post
             doadorCasando?.cancelar()
-            val c = CasadorAudio(act.applicationContext, urlAtual, cabAtual, audioEscolhido, ped.url, ped.cab, ped.faixa,
-                p.currentPosition, offsetMs, dicaMs)
+            val c = CasadorAudio(act.applicationContext, urlAtual, cabAtual, audioEscolhido, ped.url, ped.cab,
+                recursosAtuais?.escolha?.ordinal ?: ped.faixa, p.currentPosition, offsetMs, dicaMs)
             doadorCasando = c
             relatarAudio(sessao, "outra fonte: casando em ${p.currentPosition} ms, sincronia $offsetMs ms, dica $dicaMs ms")
             Thread({
@@ -3070,7 +3078,7 @@ object NvPlayer {
     private fun usarDoador(ped: PedidoDoador) {
         val act = activity ?: return
         val r = recursosAtuais ?: return
-        doadorPreAbrindo?.cancelar(); doadorPreAbrindo = null
+        doadorPreAbrindo?.cancelar(); doadorPreAbrindo = null; doadorPendente = null
         val d = doador
         if (d != null && d.url == ped.url && !d.caiu) {   // the same file: another track, or back to it
             doadorPedido = ped
@@ -3084,16 +3092,22 @@ object NvPlayer {
         // Its header first, over what plays: a dead link or a clip in place of
         // the file is known before the picture stops for anything.
         val s = SondaDoador(act.applicationContext, ped.url, ped.cab)
-        doadorPreAbrindo = s
+        doadorPreAbrindo = s; doadorPendente = ped
         val minha = sessao
         Thread({
             s.executar()
             principal.post {
                 if (doadorPreAbrindo !== s || !atual(minha)) return@post
                 doadorPreAbrindo = null
-                if (s.n <= 0) { avisarDoador(ped, DOA_FALHOU, 0, s.motivo); return@post }
+                if (s.n <= 0) {
+                    usarProprio()   // the version that was playing goes too: C is back to this file's audio
+                    avisarDoador(ped, DOA_FALHOU, 0, s.motivo)
+                    return@post
+                }
                 val p = player ?: return@post
+                // Idle: about to be opened again, which takes doadorPendente.
                 if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) return@post
+                doadorPendente = null
                 val pos = p.currentPosition
                 relatarAudio(minha, "outra fonte: troca em $pos ms, sincronia ${ped.offsetMs} ms")
                 trocandoPar = true
@@ -3106,7 +3120,7 @@ object NvPlayer {
     // The pair stays joined: coming back to the other file costs nothing.
     private fun usarProprio() {
         pararDeCasar()
-        doadorPreAbrindo?.cancelar(); doadorPreAbrindo = null
+        doadorPreAbrindo?.cancelar(); doadorPreAbrindo = null; doadorPendente = null
         if (doadorPedido == null) return
         doadorPedido = null
         doadorTocando = false
@@ -3116,17 +3130,20 @@ object NvPlayer {
 
     private fun soltarEscolha() {
         val r = recursosAtuais ?: return
-        devolverLista = true
+        devolverLista = listaDele
         r.escolha.usarDoador = false
         r.escolha.pedido = null
         r.seletor?.refazer()
+        devolverListaPropria()   // this file's audio was already playing (past the other's end): no track event comes
     }
 
     private fun esquecerDoador() {
+        // A reopen in the middle of a match: C is told, or it would wait for the result for good.
+        if (doadorCasando != null) doadorPedido?.let { avisarDoador(it, DOA_CASOU, 0, "0") }
         pararDeCasar()
-        doadorPreAbrindo?.cancelar(); doadorPreAbrindo = null
+        doadorPreAbrindo?.cancelar(); doadorPreAbrindo = null; doadorPendente = null
         doadorPedido = null; doador = null
-        doadorTocando = false; trocandoPar = false; devolverLista = false
+        doadorTocando = false; trocandoPar = false; devolverLista = false; listaDele = false
         audiosDoador = ArrayList()
     }
 
@@ -3245,6 +3262,7 @@ object NvPlayer {
                     f.channelCount.coerceAtLeast(0), -1)
             }
             nativeFaixasFim(sel, qual)
+            listaDele = qual == -2
         } catch (e: UnsatisfiedLinkError) { Log.w(TAG, "faixas sem lib: $e") }
     }
 
