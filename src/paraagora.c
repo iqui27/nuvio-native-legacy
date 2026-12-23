@@ -1054,10 +1054,12 @@ static void cor(GfxRect r, float raio, unsigned c, float a) {
 
 // Capa que faltava quando o lugar apareceu acende sobre o esqueleto (200 ms) em
 // vez de estalar. Quem ja estava pronta entra inteira: nao ha registro dela.
+static float faltaHa;   // segundos que a ultima arte pedida a chegada() esperou
 static float chegada(const char *url, int pronta) {
-  static struct { unsigned h, q; float u; } falta[32];
+  static struct { unsigned h, q; float u, ha; } falta[32];
   unsigned h = 2166136261u;
   int i, livre = 0;
+  faltaHa = 0.0f;
   if (!url || !url[0]) return pronta ? 1.0f : 0.0f;
   for (const char *p = url; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
   if (!h) h = 1;
@@ -1065,22 +1067,28 @@ static float chegada(const char *url, int pronta) {
     if (falta[livre].h && (!falta[i].h || anim_quadro_id - falta[i].q > anim_quadro_id - falta[livre].q)) livre = i;
   }
   if (!pronta) {
-    if (i == 32) { i = livre; falta[i].h = h; }
+    if (i == 32) { i = livre; falta[i].h = h; falta[i].ha = 0.0f; falta[i].q = 0; }
+    if (falta[i].q != anim_quadro_id) falta[i].ha += anim_dt_quadro;
     falta[i].u = 0.0f; falta[i].q = anim_quadro_id;
+    faltaHa = falta[i].ha;
     return 0.0f;
   }
   if (i == 32) return 1.0f;
   if (anim_dt_quadro <= 0.0f || anim_quadro_id - falta[i].q > 12u) falta[i].u = 1.0f;
   else if (falta[i].q != anim_quadro_id) falta[i].u += anim_dt_quadro / (anim_politica_reduzida ? 0.12f : 0.2f);
   falta[i].q = anim_quadro_id;
+  faltaHa = falta[i].ha;
   if (falta[i].u >= 1.0f) { falta[i].h = 0; return 1.0f; }
   return falta[i].u;
 }
 
-// O logo que chega depois: o nome escrito sai na primeira metade e ele entra na outra.
+// O logo que chega depois: o nome escrito sai na primeira metade e ele entra na
+// outra. O nome so aparece se o logo tardar: escrever e apagar em 200 ms piscava.
 static float logoEntra(const char *url, int pronto, float *nome) {
   float u = url[0] ? chegada(url, pronto) : 0.0f;
-  *nome = 1.0f - anim_clamp(u * 2.0f, 0, 1);
+  float ha = url[0] ? anim_clamp((faltaHa - 0.4f) / 0.16f, 0, 1) : 1.0f;
+  *nome = ha * (1.0f - anim_clamp(u * 2.0f, 0, 1));
+  if (ha <= 0.0f) return u;
   return anim_clamp(u * 2.0f - 1.0f, 0, 1);
 }
 

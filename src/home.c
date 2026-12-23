@@ -5247,7 +5247,11 @@ static void home_atualizar_(float dt, Uint32 agora) {
   //
   // Enquanto ha foco num card, o carrossel automatico nao roda: duas fontes
   // mexendo na mesma arte dariam trocas em cima da escolha do usuario.
-  if (!heroOculto
+  //
+  // Sob o menu a troca que o cartao em foco ja pediu termina: parada, a Home voltava
+  // de outra tela com o destaque anterior e so entao trocava.
+  const int soMenu = homePainel && !detail_aberto() && !player_aberto() && !homeOculta;
+  if ((!heroOculto || (soMenu && !focoHero && foco.fileira >= 0))
 #ifdef NV_TOUCH_UI
       && !toqueHero.estado
 #endif
@@ -5312,7 +5316,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
       if (heroDesejado != heroPendente) heroDesejadoEm = agora;
       heroDesejado = heroPendente;
       heroDirDesejado = 0;   // seguir o cartaz nao e carrossel: esvanece
-    } else if (alvo < 0 && agora >= heroTrocaEm && !m6HeroParado &&
+    } else if (alvo < 0 && !heroOculto && agora >= heroTrocaEm && !m6HeroParado &&
                (!focoHero || agora - heroUltTecla >= HOME_HERO_OCIO_MS) &&
                !heroAutoDesligado &&
 #ifdef NV_SHOT_HOOKS
@@ -5358,12 +5362,12 @@ static void home_atualizar_(float dt, Uint32 agora) {
     // Hero no comando e nenhuma virada em curso: aquece os vizinhos (ver
     // heroVizBase). Com card em foco (alvo>=0) o hero segue o card, e durante a
     // virada (heroDesejado>=0) o pedido de quem esta chegando e que manda.
-    if (alvo < 0 && heroDesejado < 0 && !homeOculta && !m6HeroParado) heroAquecerVizinhos(agora);
+    if (alvo < 0 && !heroOculto && heroDesejado < 0 && !homeOculta && !m6HeroParado) heroAquecerVizinhos(agora);
     heroPreItem = -1;
     { const int janela = agora + NV_HERO_PRE_MS >= heroTrocaEm;
       const int seg = heroTrailerSegurando(agora);
       const int tocando = heroTrailerTocando();
-      if (alvo < 0 && heroDesejado < 0 && !heroAutoDesligado && janela && !m6HeroParado &&
+      if (alvo < 0 && !heroOculto && heroDesejado < 0 && !heroAutoDesligado && janela && !m6HeroParado &&
 #ifdef NV_SHOT_HOOKS
           !heroTesteParado &&
 #endif
@@ -7503,7 +7507,15 @@ static void desenhaHero(Uint32 agora, float saida) {
       heroCheioT > 0.0f && heroCheioT < 1.0f) enquadres = 2;
   for (int enq = 0; enq < enquadres; enq++) {
   if (enquadres == 2) {
-    r = heroArtworkRect(lay, enq);
+    // As duas camadas andam no mesmo retangulo: com cada uma no seu, o rosto da
+    // arte aparecia em dois lugares. No reduzido nada anda: funde no lugar.
+    if (motionReduzido) r = heroArtworkRect(lay, enq);
+    else {
+      GfxRect ra = heroArtworkRect(lay, 0), rb = heroArtworkRect(lay, 1);
+      float e = anim_suave(heroCheioT);
+      r = (GfxRect){ anim_mistura(ra.x, rb.x, e), anim_mistura(ra.y, rb.y, e),
+                     anim_mistura(ra.w, rb.w, e), anim_mistura(ra.h, rb.h, e) };
+    }
     modoHero = enq ? GFX_HERO_CHEIO : GFX_HERO;
     aArte = enq ? aArteFinal * anim_suave(heroCheioT) : aArteFinal;
   }
