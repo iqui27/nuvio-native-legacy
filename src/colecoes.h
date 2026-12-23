@@ -135,6 +135,10 @@ int col_n(void);
 // Muda sempre que o conjunto de pastas muda. Quem decide remontar a tela deve
 // olhar ISTO e nao col_n(): trocar N pastas por outras N mantem o numero.
 unsigned col_revisao(void);
+/* Sobe quando uma fonte sem URL ganha a base do addon num acesso (resolverBases).
+   Nao entra em col_revisao: a Home nao remonta por isso, mas a chave de catalogo
+   da fonte pode ser outra. */
+unsigned col_bases_revisao(void);
 // A complete account snapshot was accepted for this profile, even when empty.
 int col_tem_conta(void);
 int col_conta_fresca(void);

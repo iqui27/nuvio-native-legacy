@@ -313,10 +313,19 @@ static int lerBase(const char *s, const char *se, const char *chave, ColSource *
            (unsigned long)sizeof a->base - 1);
   return 1;
 }
+static unsigned revBases;   // ver col_bases_revisao; sob colTrava
 static void resolverBases(ColFolder *v) {
   for (int s = 0; s < v->nSources; s++)
-    if (!v->sources[s].prov[0] && !v->sources[s].base[0] && v->sources[s].addonId[0])
+    if (!v->sources[s].prov[0] && !v->sources[s].base[0] && v->sources[s].addonId[0]) {
       baseCabe(&v->sources[s], addons_base_por_id(v->sources[s].addonId));
+      if (v->sources[s].base[0]) revBases++;
+    }
+}
+unsigned col_bases_revisao(void) {
+  pthread_mutex_lock(&colTrava);
+  unsigned n = revBases;
+  pthread_mutex_unlock(&colTrava);
+  return n;
 }
 const ColFolder *col_folder(int i) {
   pthread_mutex_lock(&colTrava);

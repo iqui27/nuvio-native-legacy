@@ -469,6 +469,24 @@ int catordem_oculta(const char *chave, const char *chaveDesativar) {
   return r;
 }
 
+// Era uma volta em catordem_n/catordem_chave por fileira visivel, duas travas de
+// mutex por par: centenas de fileiras x centenas de chaves da conta, boa parte
+// dos 15-25 ms de colfileiras_sincronizar na TCL. A tabela da ordem ja existia.
+void catordem_situacao(const char *const *chaves, int n, int *ocultas, char *naOrdem) {
+  pthread_mutex_lock(&trava);
+  const Banca *b = vivo;
+  for (int i = 0; i < n; i++) {
+    unsigned x;
+    ocultas[i] = hashOcultaTem(b, chaves[i]);
+    naOrdem[i] = 0;
+    // Sem itens as cabecas podem estar zeradas (catordem_esquecer), nao vazias.
+    if (!b->no || !chaves[i] || !chaves[i][0]) continue;
+    for (x = b->ordCab[hashChave(chaves[i]) & (CATORD_HASH - 1u)]; x != CATORD_VAZIO; x = b->ordProx[x])
+      if (!strcmp(BANCA_ORD(b, x), chaves[i])) { naOrdem[i] = 1; break; }
+  }
+  pthread_mutex_unlock(&trava);
+}
+
 int catordem_tem_ocultar_nao_lancados(void) { return lerInt(&temNLanc); }
 int catordem_ocultar_nao_lancados(void)     { return lerInt(&valNLanc); }
 int catordem_tem_ocultar_sublinhado(void)   { return lerInt(&temSublinhado); }
