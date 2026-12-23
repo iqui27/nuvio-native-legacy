@@ -1125,6 +1125,10 @@ static float heroVisivelToque(void) {
 #define M6_DIN_TOPO_LIVRE 116.0f
 #define M6_DIN_SUBIDA 410.0f
 
+// Sem "Destaque" nada mora em cima das fileiras: na TV a primeira sobe para o topo
+// em todos os layouts (dono, 23/12) e o foco nasce nela, nao no destaque ausente.
+static int semDestaqueTV(void) { return layout_tv_ativo() && !m6_ativo() && !ajustes_hero_ligado(); }
+
 static float topoFileiras(void) {
   if (m6_dinamica()) return ajustes_hero_ligado() ? M6_DIN_TOPO_HERO : M6_DIN_TOPO_LIVRE;
   if (m6_ativo()) return M6_CAB_Y;
@@ -1135,7 +1139,7 @@ static float topoFileiras(void) {
     case HOME_LAYOUT_PADRAO:
       return ANC(heroOn ? NV_PAD_TOPO_FIL : NV_DIN_TOPO_FIL - 10.0f);
     case HOME_LAYOUT_DINAMICA: return ANC(NV_DIN_TOPO_FIL);
-    default:                   return ANC(NV_SHELF_TOP);
+    default:                   return ANC(semDestaqueTV() ? NV_DIN_TOPO_FIL - 10.0f : NV_SHELF_TOP);
   }
 }
 // Acima disto nada de fileira se desenha (o gfx_recorte): a Moderna deixa as
@@ -1160,7 +1164,7 @@ static float corteFileiras(void) {
     case HOME_LAYOUT_PADRAO:
       return ajustes_hero_ligado() ? ANC(NV_PAD_BANNER_Y + NV_PAD_BANNER_H + 8.0f) : 0.0f;
     case HOME_LAYOUT_DINAMICA: return 0.0f;
-    default:                   return ANC(NV_SHELF_TOP - (heroCompactoTelefone() ? 0.0f : 96.0f));
+    default:                   return semDestaqueTV() ? 0.0f : ANC(NV_SHELF_TOP - (heroCompactoTelefone() ? 0.0f : 96.0f));
   }
 }
 // Quanto as fileiras DESCEM com o foco no destaque (a rolagem vale menos isto).
@@ -1171,7 +1175,7 @@ static float empurraHero(void) {
   // M6: o hero e fixo e a primeira fileira fica no lugar com o foco nele.
   if (m6_ativo()) return 0.0f;
   int heroOn = ajustes_hero_ligado();
-  if (homeRetratoTelefone() && !heroOn) return 0.0f;
+  if ((homeRetratoTelefone() && !heroOn) || semDestaqueTV()) return 0.0f;
   switch (layoutHome()) {
     case HOME_LAYOUT_PADRAO:   return 0.0f;
     case HOME_LAYOUT_DINAMICA: return heroOn ? repousoFileirasDin() - topoFileiras() : 0.0f;
@@ -3169,6 +3173,13 @@ static int primeiraFileiraNavegavel(void) {
   return -1;
 }
 
+// Onde o Voltar ja nao tem para onde subir: o destaque ou, sem ele, o primeiro cartao.
+static int focoNoTopo(void) {
+  const int p = primeiraFileiraNavegavel();
+  return focoHero || (semDestaqueTV() && p >= 0 && foco.fileira == p &&
+                      foco.coluna <= fileiraColMin(&fileiras[p]));
+}
+
 // Restaura a chave somente quando tem cards. Se ficou vazia, usa a primeira
 // fileira navegavel; sem nenhuma, conserva o destaque.
 static char fm1FocoPend[192];
@@ -3684,7 +3695,7 @@ static void home_evento_(const SDL_Event *e) {
           dicaSincronizarCache();
           return;
         }
-        if (!layout_desktop_ativo() && !focoHero) {
+        if (!layout_desktop_ativo() && !focoNoTopo()) {
           focoHero = 1;
           foco.fileira = 0;
           foco.coluna = 0;
@@ -3710,7 +3721,7 @@ static void home_evento_(const SDL_Event *e) {
     //   1. Fora do destaque, Voltar sobe ate ele.
     //   2. No destaque, o primeiro Voltar arma o aviso por HOME_SAIR_MS (3 s);
     //      o segundo dentro da janela fecha no aparelho (ou via SDLK_AC_BACK).
-    if (!focoHero) {
+    if (!focoNoTopo()) {
       focoHero = 1;
       foco.fileira = 0;
       foco.coluna = 0;
@@ -5105,6 +5116,14 @@ static void home_atualizar_(float dt, Uint32 agora) {
   if (!menu_ocupado(agora)) {
     sincronizarFileiras();
     homeAtualizarReferenciasArte();
+  }
+  if (focoHero && semDestaqueTV()) {
+    const int p = primeiraFileiraNavegavel();
+    if (p >= 0) {
+      focoHero = 0;
+      foco.fileira = p;
+      foco.coluna = foco.colunaLembrada[p] = fileiraColMin(&fileiras[p]);
+    }
   }
   // A FILEIRA DE AMIGOS tem tantas colunas quantos rostos (+ "Adicionar"), e
   // isso muda sem o catalogo mudar (um amigo novo chega do recomenda.c).
