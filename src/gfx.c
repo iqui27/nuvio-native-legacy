@@ -8374,13 +8374,30 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
 }
 
 void gfx_brilho_desenhar(int id, GfxRect box, float blur, float a) {
+  gfx_brilho_desenhar_fora(id, box, blur, a, (GfxRect){ 0, 0, 0, 0 });
+}
+void gfx_brilho_desenhar_fora(int id, GfxRect box, float blur, float a, GfxRect furo) {
   float sig = blur * 0.5f;
   if (id < 1 || id > NV_BRILHO_N) return;
   const Brilho *b = &bri[id - 1];
   if (!b->ok || !b->outTex || box.w <= 0.0f || box.h <= 0.0f || a <= 0.0f) return;
   GfxRect q = { box.x - 3.0f * sig, box.y - 3.0f * sig, box.w + 6.0f * sig, box.h + 6.0f * sig };
   gfx_tex_aspect_atual = 0.0f;
-  gfx_rect(q, b->outTex, GFX_BRILHO, 0, 0.0f, b->flipY ? 1.0f : 0.0f, 0.0f, 1, 1, 1, a);
+  float x0 = clamp01Gfx((furo.x - q.x) / q.w), x1 = clamp01Gfx((furo.x + furo.w - q.x) / q.w);
+  float y0 = clamp01Gfx((furo.y - q.y) / q.h), y1 = clamp01Gfx((furo.y + furo.h - q.y) / q.h);
+  if (furo.w <= 0.0f || furo.h <= 0.0f || x1 <= x0 || y1 <= y0 || giroOn || progs[GFX_BRILHO].sub < 0 ||
+      subAtual[0] != 0.0f || subAtual[1] != 0.0f || subAtual[2] != 1.0f || subAtual[3] != 1.0f) {
+    gfx_rect(q, b->outTex, GFX_BRILHO, 0, 0.0f, b->flipY ? 1.0f : 0.0f, 0.0f, 1, 1, 1, a);
+    return;
+  }
+  gfx_ambiente_descarregar();
+  const float faixas[4][4] = { { 0, 0, 1, y0 }, { 0, y0, x0, y1 }, { x1, y0, 1, y1 }, { 0, y1, 1, 1 } };
+  for (int i = 0; i < 4; i++) {
+    if (faixas[i][2] <= faixas[i][0] || faixas[i][3] <= faixas[i][1]) continue;
+    memcpy(subAtual, faixas[i], sizeof subAtual);
+    gfx_rect(q, b->outTex, GFX_BRILHO, 0, 0.0f, b->flipY ? 1.0f : 0.0f, 0.0f, 1, 1, 1, a);
+  }
+  subAtual[0] = subAtual[1] = 0.0f; subAtual[2] = subAtual[3] = 1.0f;
 }
 
 void gfx_logo(GfxRect r, GLuint tex, float a) {

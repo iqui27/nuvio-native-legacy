@@ -1722,10 +1722,22 @@ static void desktopDesenhar(void) {
 // vez e pelo shader mais barato (GFX_COR). MEDIDO na C9 (01/10): com uma
 // sombra radial (GFX_LUZ, 1000x1080) + aro no painel a barra aberta ficava em
 // 47-49 fps contra 60 fechada.
-static void tvSombra(float a) {
+// `R` = o painel. Solido (Vidro desligado, a 98%), o veu embaixo dele nao se ve:
+// so as faixas em volta sao pintadas.
+static void tvSombra(float a, GfxRect R, float raioPx) {
   if (a <= 0.01f) return;
-  float edge = TV_PAINEL_X + TV_PAINEL_W + 12.0f;
-  gfx_cor((GfxRect){ 0, 0, edge, NV_TELA_H }, 0.0f, 0, 0, 0, 0.22f * a);
+  float edge = TV_PAINEL_X + TV_PAINEL_W + 12.0f, m = raioPx * 0.3f + 2.0f;
+  float x0 = ceilf(R.x + m), y0 = ceilf(R.y + m), x1 = floorf(R.x + R.w - m), y1 = floorf(R.y + R.h - m);
+  if (!ajustes_vidro() && a >= 0.999f && x1 > x0 && y1 > y0 && x0 >= 0.0f && y0 >= 0.0f && x1 <= edge && y1 <= NV_TELA_H) {
+    const GfxRect f[4] = { { 0, 0, edge, y0 }, { 0, y0, x0, y1 - y0 }, { x1, y0, edge - x1, y1 - y0 },
+                           { 0, y1, edge, NV_TELA_H - y1 } };
+    for (int i = 0; i < 4; i++) {
+      if (f[i].w <= 0.0f || f[i].h <= 0.0f) continue;
+      GfxRecorteAnt ant = gfx_recorte_dentro(f[i].x, f[i].y, f[i].w, f[i].h);
+      gfx_cor((GfxRect){ 0, 0, edge, NV_TELA_H }, 0.0f, 0, 0, 0, 0.22f * a);
+      gfx_recorte_voltar(ant);
+    }
+  } else gfx_cor((GfxRect){ 0, 0, edge, NV_TELA_H }, 0.0f, 0, 0, 0, 0.22f * a);
   gfx_rect((GfxRect){ edge, 0, 300.0f, NV_TELA_H }, 0, GFX_VEU_CSS, 1.0f, 2.0f, 1.0f, 0.0f, 0, 0, 0, 0.22f * a);
 }
 
@@ -1781,8 +1793,6 @@ static void tvDesenhar(void) {
     if (pa <= 0.01f) return;
   }
 
-  tvSombra(s);
-
   // O painel NASCE da pilula: o retangulo e o raio vao de um ao outro na mola.
   R.x = anim_mistura(P.x, Q.x, s);
   R.y = anim_mistura(P.y, Q.y, s);
@@ -1790,6 +1800,7 @@ static void tvDesenhar(void) {
   R.h = anim_mistura(P.h, qh, s);
   raioPx = anim_mistura(P.h * 0.5f, TV_RAIO, s);
   A = pa + (1.0f - pa) * (s * 3.0f > 1.0f ? 1.0f : s * 3.0f);
+  tvSombra(s, R, raioPx);
 
   if (aberto) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroFora, 0, 0);

@@ -1044,6 +1044,8 @@ void gfx_sombra_caixa_sob(GfxRect card, float raioPx, float dx, float dy, float 
 // chamador segue sem brilho). `desenhar` pinta a vaga em `box`, alfa `a`.
 int  gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blur);
 void gfx_brilho_desenhar(int vaga, GfxRect box, float blur, float a);
+// O mesmo, pulando `furo`: o miolo que um cartao OPACO pinta em seguida.
+void gfx_brilho_desenhar_fora(int vaga, GfxRect box, float blur, float a, GfxRect furo);
 void gfx_brilho_encerrar(void);
 extern int gfx_brilho_geracoes, gfx_brilho_fbo_trocas;
 // Arte em cover puro com cantos de `raioPx` (so os de cima com `soTopo`).

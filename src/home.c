@@ -6179,7 +6179,7 @@ static float heroBaseTexto;   // base do botao do destaque no ultimo quadro (x44
 // O BRILHO DO FOCO, um quadro atrasado (ver o ponto de brilhoGuardar no laco
 // das fileiras): guardado durante o desenho, pintado antes da primeira fileira.
 #define HOME_BRILHO_MAX 12
-typedef struct { GfxRect capa, capaF; char arte[512]; float larg, asp, a, grupo; int r; float sx; } HomeBrilho;
+typedef struct { GfxRect capa, capaF; char arte[512]; float larg, asp, a, grupo; int r, opaco; float sx; } HomeBrilho;
 static HomeBrilho homeBrilho[HOME_BRILHO_MAX];
 static int homeBrilhoN;
 static float brilhoY;   // topo da pilha das fileiras quando os brilhos foram guardados
@@ -6190,6 +6190,7 @@ static void brilhoGuardar(int r, GfxRect capa, GfxRect capaF, const char *arte, 
   b = &homeBrilho[homeBrilhoN++];
   b->capa = capa; b->capaF = capaF; b->larg = larg; b->asp = asp; b->a = a;
   b->grupo = gfx_opacidade_grupo;
+  b->opaco = 0;
   b->r = r; b->sx = r >= 0 && r < MAX_FIL ? scrollX[r] : 0.0f;
   snprintf(b->arte, sizeof b->arte, "%s", arte);
   homeBrilhoEm = SDL_GetTicks();
@@ -6209,7 +6210,11 @@ static void brilhosPintar(float y0) {
       gfx_opacidade_grupo = b->grupo;
       if (b->r >= 0 && b->r < MAX_FIL && fileiras[b->r].tipo != FILEIRA_PALCO) b->capa.x -= scrollX[b->r] - b->sx;
       b->capa.y += dy * subidaFator(b->r);
-      m6_brilho_estavel(b->capa, b->capaF, t, b->asp, b->a);
+      // O cartao opaco pinta o proprio miolo logo depois: a luz ali e desperdicio
+      // (3 ms de GPU na TCL). A folga cobre o quadro de atraso e o canto redondo.
+      GfxRect furo = { b->capa.x + 40.0f, b->capa.y + 40.0f, b->capa.w - 80.0f, b->capa.h - 80.0f };
+      if (!b->opaco) furo.w = 0.0f;
+      m6_brilho_fora(b->capa, b->capaF, t, b->asp, b->a, furo);
     }
   homeBrilhoN = 0;
   gfx_opacidade_grupo = grupo;
@@ -11626,9 +11631,15 @@ static void home_desenhar_(Uint32 agora) {
             float hF = h * kF / (esc > 0.01f ? esc : 1.0f);
             GfxRect capa = { px, py, w, h };
             float asp = caminho ? tex_aspecto(caminho) : 0.0f;
-            if (mist < 0.999f)
+            if (mist < 0.999f) {
+              int antes = homeBrilhoN;
               brilhoGuardar(r, capa, (GfxRect){ px, py, wF, hF }, caminho, fixa ? lw : lw * esc,
                             asp > 0.01f ? asp : lw / artH, f * aArte * (1.0f - mist));
+              // PNG, WebP e GIF podem ter furo; o circulo e o palco nao enchem a caixa.
+              if (homeBrilhoN > antes)
+                homeBrilho[antes].opaco = !fixa && mist <= 0.0f && aArte >= 0.999f && gfx_opacidade_grupo >= 0.999f &&
+                                          !strstr(caminho, ".png") && !strstr(caminho, ".webp") && !strstr(caminho, ".gif");
+            }
             if (mist > 0.0f) {
               asp = tex_aspecto(caminhoD);
               brilhoGuardar(r, capa, (GfxRect){ px, py, wAberto, artH * kF }, caminhoD, wAberto,

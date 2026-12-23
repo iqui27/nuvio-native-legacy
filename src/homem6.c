@@ -299,12 +299,15 @@ GfxRect m6_caixa_brilho(GfxRect c) {
 }
 
 void m6_brilho_estavel(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa) {
+  m6_brilho_fora(capa, capaFoco, tex, texAsp, alfa, (GfxRect){ 0, 0, 0, 0 });
+}
+void m6_brilho_fora(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa, GfxRect furo) {
   if (!tex || alfa <= 0.003f) return;
   GfxRect b = m6_caixa_brilho(capa);
   GfxRect bf = m6_caixa_brilho(capaFoco.w > 1.0f && capaFoco.h > 1.0f ? capaFoco : capa);
   float gw = floorf(bf.w + 0.5f), gh = floorf(bf.h + 0.5f);
   int vaga = gfx_brilho_gerar(tex, texAsp, gw, gh, M6_BRILHO_BLUR);
-  if (vaga) gfx_brilho_desenhar(vaga, b, M6_BRILHO_BLUR, M6_BRILHO_ALFA * alfa);
+  if (vaga) gfx_brilho_desenhar_fora(vaga, b, M6_BRILHO_BLUR, M6_BRILHO_ALFA * alfa, furo);
 }
 
 void m6_brilho(GfxRect capa, GLuint tex, float texAsp, float alfa) {
