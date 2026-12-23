@@ -9,6 +9,8 @@ typedef enum {
 } DiagnosticoModo;
 
 void diagnostico_iniciar(void);
+// Objetivo com que a tela abre (0 qualidade, 1 desempenho); novo < 0 = so ler.
+int  diagnostico_objetivo(int novo);
 // Pede que o PROXIMO diagnostico_iniciar abra direto no teste de velocidade,
 // sem apresentacao nem objetivo; o Voltar do resultado sai da tela. Chamar
 // antes de trocar para TELA_DIAGNOSTICO (o atalho de Ajustes, em app.c).
