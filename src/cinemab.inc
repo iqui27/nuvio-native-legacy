@@ -1300,7 +1300,7 @@ static void cbEpisodios(float a) {
     static int corre;
     float d = fabsf(cbEpPos - (float)cbEpCol);
     if (d > 1.3f) corre = 1; else if (d <= 0.0f) corre = 0;
-    cbEpTexto(cbEp(cbEpCol), a * (corre ? 1.0f : anim_clamp((0.45f - d) / 0.3f, 0.0f, 1.0f)), &cbEpTxt); }
+    cbEpTexto(cbEp(cbEpCol), a * (corre ? 1.0f : anim_clamp((0.14f - d) * 10.0f, 0.0f, 1.0f)), &cbEpTxt); }
   // Troca de temporada (M-19): a tira velha sai enquanto a nova entra, as duas
   // para o mesmo lado (140 px); na ponta da temporada elas seguem emendadas.
   if (cbEpSaiTemp >= 0)
