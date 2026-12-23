@@ -33,6 +33,7 @@
 #include "progresso.h"
 #include <time.h>
 #include "ctxmenu.h"
+#include "relogiocap.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
 #include "telefoneui.h"
@@ -126,8 +127,8 @@ enum { VT_PAN_ACAO_PLAY = 0, VT_PAN_ACAO_DETALHES, VT_PAN_ACAO_SALVAR, VT_PAN_AC
 static float genRol;
 /* Geometria B8 (1920x1080 logicos, INTEGRACAO.md / CAPTURE-MAP.json). */
 #define VT_B8_CAB_X           48.0f
-#define VT_B8_CAB_Y           48.0f
 #define VT_B8_CAB_H           60.0f
+#define VT_B8_CAB_Y           (REL_YC - VT_B8_CAB_H * 0.5f)   // centrada na capsula do relogio
 #define VT_B8_CHIPS_X        120.0f
 #define VT_B8_CHIPS_Y        140.0f
 #define VT_B8_CHIPS_W       1160.0f

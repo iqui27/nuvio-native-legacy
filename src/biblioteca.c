@@ -88,6 +88,7 @@
 #include "listasescrita.h"
 #include "celbotao.h"
 #include "ilha.h"
+#include "relogiocap.h"
 #include "teclado.h"
 #include "trakt.h"
 #include <pthread.h>
@@ -446,7 +447,9 @@ float biblioteca_veu(void) { return anim_clamp(veuQuadro, 0.0f, 1.0f); }
 // os tabs ate ao lado do library". In the title tabs the tabs share the row of
 // the Library pill (or title), and the summary, chips, Origens and grid rise by
 // BIB_SUBIDA. Listas and an open list keep their own approved headers.
-#define BIB_LINHA1_Y      48.0f   // cabecalho (48, 48) 1824x60
+// Na TV a linha do cabecalho e centrada na capsula do relogio (REL_YC), que tem
+// uma posicao so no app; fora dela segue em 48.
+#define BIB_LINHA1_Y      (bibTv() ? REL_YC - 30.0f : 48.0f)
 #define BIB_SUBIDA       152.0f   // chips 312 -> 160, grid 388 -> 236
 #define BIB_SEG_H         (bibFone() ? hpt(40.0f) : bibTv() ? 60.0f : (float)NV_CTRL_H)   // .seg: 5 + (23 + 2 x 11) + 5
 #define BIB_SEG_PAD        5.0f

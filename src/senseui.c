@@ -47,7 +47,7 @@ extern __attribute__((weak)) int farolsinal_recomendar(void);
 extern __attribute__((weak)) int sensesofa_ativo(void);
 #include "sensesaude.h"
 extern __attribute__((weak)) GLuint avatar_store_textura(int indice);
-extern __attribute__((weak)) void menu_avatar(float x, float y, float size, float alpha);
+extern __attribute__((weak)) void menu_avatar_d21(float x, float y, float size, float alpha);
 extern unsigned sensesaude_prazo_ref_ms(void) __attribute__((weak));
 extern __attribute__((weak)) int senseacao_saude_linhas(SenseSaudeLinha *out, int max);
 extern __attribute__((weak)) int farolacao_rede_hdr_desligado_ativo(void);
@@ -3281,6 +3281,15 @@ static void desenharPilhaVidro(GfxRect r, const char *rotulo, int ehChaveI18n,
 // Chrome da direita: ajustes do Sense, relogio e avatar (seta de recolher fica
 // integrada na propria pilula da frase, como nos refs).
 static void avatarSense(int indice, const char *nome, GfxRect av, TxtEstilo est, float a);
+// O rosto da capsula do relogio: o MESMO disco de todas as telas, para a pilula
+// da Home virar a barra do Sense sem trocar de avatar no caminho.
+static void avatarRelogio(float dir, float yc, float a) {
+  const ContaPerfil *cp;
+  if (menu_avatar_d21) { menu_avatar_d21(dir - REL_AV, yc - REL_AV * 0.5f, REL_AV, a); return; }
+  cp = perfis_item_ativo();
+  avatarSense(cp ? cp->indice : 0, cp && cp->nome[0] ? cp->nome : "M", (GfxRect){ dir - REL_AV, yc - REL_AV * 0.5f, REL_AV, REL_AV },
+              TXT_PAPEL_CAPTION_STRONG, a);
+}
 static void horaBarra(char *hora, size_t cap) {
   time_t agoraSeg = time(NULL);
   struct tm tmv;
@@ -3305,9 +3314,7 @@ static void desenharChromeDireita(float a) {
     horaBarra(hora, sizeof hora);
     rel_so_hora(dir - REL_PAD - REL_COLA, cy, hora, a); }
   rel_fio(dir - REL_PAD - REL_AV - REL_GAP - 1.0f, cy, a);
-  { const ContaPerfil *cp = perfis_item_ativo();
-    avatarSense(cp ? cp->indice : 0, cp && cp->nome[0] ? cp->nome : "M", (GfxRect){ dir - REL_PAD - REL_AV, cy - REL_AV * 0.5f, REL_AV, REL_AV },
-                TXT_PAPEL_CAPTION_STRONG, a); }
+  avatarRelogio(dir - REL_PAD, cy, a);
 }
 
 // A pilula da frase com o glifo vivo, ondas de voz / seta integrada e badge no orbe.
@@ -4541,14 +4548,11 @@ static void desenharEscutaCompacta(float a) {
   gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.16f * a);
   x = r.x + r.w - w;   /* o conteudo fica ancorado a direita enquanto ela abre */
   if (rel) {
-    const ContaPerfil *cp = perfis_item_ativo();
     float xh = x + 50.0f + wt + 26.0f;
     rel_so_hora(xh + wh, yc, hora, a);
     rel_fio(xh + wh + REL_GAP, yc, a);
     /* o mesmo rosto da pilula do relogio, na cor do perfil ($profile) */
-    if (menu_avatar) menu_avatar(xh + wh + REL_COLA - REL_AV, yc - REL_AV * 0.5f, REL_AV, a);
-    else avatarSense(cp ? cp->indice : 0, cp && cp->nome[0] ? cp->nome : "M", (GfxRect){ xh + wh + REL_COLA - REL_AV, yc - REL_AV * 0.5f, REL_AV, REL_AV },
-                TXT_PAPEL_CAPTION_STRONG, a);
+    avatarRelogio(xh + wh + REL_COLA, yc, a);
   }
   ct = anim_clamp((u - 0.45f) / 0.55f, 0.0f, 1.0f) * a;
   if (ct < 0.01f) return;
