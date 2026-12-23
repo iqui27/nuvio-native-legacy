@@ -10788,8 +10788,7 @@ static float cabecalhoComentarios(float x, float y, float a) {
       // Por isso o FOCO nao pode ser a inversao: a inversao ja e o estado
       // "escolhida". Fica o anel branco, que e a outra linguagem de foco do app
       // e nao colide com nada.
-      float f = (nivel >= 1 && foco.fileira == fileira && foco.coluna == k)
-                ? animFoco[fileira][k] : 0.0f;
+      float f = k < N_ITENS ? animFoco[fileira][k] : 0.0f;
       int sel = (comentEp == k);
       // FOCO: anel branco na pilula ESCURA, CRESCIMENTO na pilula branca.
       //
