@@ -939,6 +939,7 @@ double legsync_posicao(double p) { return p; }
 void legtemp_zerar(LegTemp *t) { (void)t; }
 void menu_avatar(float x, float y, float s, float a) { (void)x; (void)y; (void)s; (void)a; }
 void menu_avatar_d21(float x, float y, float s, float a) { (void)x; (void)y; (void)s; (void)a; }
+int layout_modo_mobile(void) { return 0; }
 int modal21_p5_abrir(Modal21P5 *m, int f, GfxRect o, float ro, GfxRect d, float rd, int oc, int ok, int r) {
   (void)f; (void)o; (void)ro; (void)oc; (void)ok; (void)r;
   m->estado = M21_ABERTO;
