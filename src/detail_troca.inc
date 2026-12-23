@@ -76,7 +76,7 @@ static inline void cbTrocaPasso(CbTroca *c, float dt) {
   float meio = (float)NV_MOTION_FADE_REDUCED_MS * 0.5f;   // reduzido: um sai, depois o outro entra
   c->t += dt;
   c->sai = fmaxf(0.0f, c->sai - dt * 1000.0f / (red ? meio : CB_TROCA_SAI_MS));
-  if (red ? c->sai <= 0.0f : c->ent > 0.0f || c->t >= 0.03f) c->ent = fminf(1.0f, c->ent + dt * 1000.0f / (red ? meio : CB_TROCA_ENTRA_MS));
+  if (red ? c->sai <= 0.0f : c->ent > 0.0f || c->sai <= 0.25f) c->ent = fminf(1.0f, c->ent + dt * 1000.0f / (red ? meio : CB_TROCA_ENTRA_MS));
 }
 // As linhas do bloco entram uma atras da outra dentro dos mesmos 160 ms.
 static inline float cbTrocaLinha(const CbTroca *c, int i) {
