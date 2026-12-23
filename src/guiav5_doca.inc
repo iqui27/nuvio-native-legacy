@@ -494,7 +494,8 @@ static void gd_troca_bater(GDTroca *t){
   t->ult=a?a:1;
 }
 static float gd_troca_sai(const GDTroca *t){return t->tem?anim_clamp(1-t->ms/80,0,1):0;}
-static float gd_troca_entra(const GDTroca *t){return t->ult?anim_suave(t->ms/160):1;}
+/* Entra 40 ms depois: dois textos no mesmo lugar nunca ficam ambos a meio tom. */
+static float gd_troca_entra(const GDTroca *t){return t->ult?anim_suave((t->ms-40)/110):1;}
 /* G-17: «Todas as categorias» cresce da pose atual ate a dock cheia com a
  * mesma rampa da T4. gd_cat_geo leva a caixa, gd_cat_mix cruza o conteudo;
  * no reduzido a caixa assenta e so o conteudo cruza em 120 ms. */

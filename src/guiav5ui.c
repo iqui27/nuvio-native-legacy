@@ -868,7 +868,12 @@ static float modal_t=1,page_t=1,modal_sai_t;
 /* Guia <-> tela propria (Multiview, fontes): a que sai some em 80 ms embaixo
  * da que entra em 160, em vez de abrir um buraco preto. */
 static char g5_sai[48];static float g5_sai_ms=1e3f;
-static float g5_entra(float t){return anim_clamp(t*T21_ENTER_MS/160.0f,0,1);}
+/* Com outra pagina saindo por baixo a entrada espera 40 ms: os dois textos nunca
+ * se leem um sobre o outro a meio tom, e nenhum quadro fica vazio. */
+static float g5_entra(float t,int troca){
+  float ms=t*T21_ENTER_MS;
+  return troca?anim_suave((ms-40)/120):anim_clamp(ms/160,0,1);
+}
 static void g5_sai_desenhar(float dt,void (*f)(void));
 static char modal_sai[48];   /* closing modal, drawn shrinking and fading out */
 static void modal(float x,float y,float w,float h){
@@ -1636,7 +1641,7 @@ int g5ui_draw(void){
   if(strcmp(ult,screen)){
     v21_vm5_trocou(ult,screen);
     if(modal_tela(screen))modal_t=0;else if(!modal_tela(ult)&&!v21_vm7_par(ult,screen)&&strcmp(screen,"vod-kids")&&!v21_vm5_ida()&&(strncmp(ult,"multiview-",10)||strncmp(screen,"multiview-",10))){
-      page_t=0;
+      page_t=0;g5_sai_ms=1e3f;
       if(!gv_reduzir_movimento()&&(gv_is(ult)?!strcmp(ult,gv_pagina)&&gv_pag_fantasma(ult)&&!gv_is(screen):!strncmp(ult,"multiview-",10)&&gv_is(screen))){
         g5_sai_ms=0;snprintf(g5_sai,sizeof g5_sai,"%s",ult);
       }
@@ -1661,7 +1666,7 @@ int g5ui_draw(void){
     if(!strncmp(screen,"vod-",4))v21_lado_passo(dt);
     else gv_side=anim_mola2(&gv_side_v,gv_side,(vod_sidebar||gv_side_open)?1:0,dt,T21_SCROLL);
     int vm5=v21_vm5_ida();
-    float og=gfx_opacidade_grupo,pa=vm5?v21_vm5_entra():g5_entra(page_t);
+    float og=gfx_opacidade_grupo,pa=vm5?v21_vm5_entra():g5_entra(page_t,g5_sai_ms<1e3f);
     char cur[48];snprintf(cur,sizeof cur,"%s",screen);
     int md=modal_tela(cur);
     /* VM5 ida: o fundo do Guia fica sob a cena que entra; o heroi e a dock
@@ -3213,11 +3218,14 @@ static void gv_saindo(const char *nome,void (*f)(void),float ms){
   gv_dt=dt;gv_reg=reg;sem_foco=sf;gd_sem_ponteiro=sp;gv_ff_parado=pa;gfx_opacidade_grupo=og;
 }
 /* A pagina que sai some em 80 ms embaixo da que entra, em vez de cortar. */
+static GfxMini gv_pag_copia;static float gv_pag_copia_ms=1e3f;
+static int gv_pag_tarde;   /* a pagina de agora entrou com outra saindo */
 static void gv_pag_trocar(const char *nova,int vm5){
   if(strcmp(gv_pag_ult,nova)){
     int esp=!strncmp(nova,"esportes-",9)&&!strncmp(gv_pag_ult,"esportes-",9);
     gv_pag_ms=!vm5&&!esp&&!(v21_vm5_guia(nova)&&v21_vm5_guia(gv_pag_ult))&&gv_pag_t<.5f&&gv_pag_fantasma(gv_pag_ult)?0:1e3f;
     snprintf(gv_pag_de,sizeof gv_pag_de,"%s",gv_pag_ult);snprintf(gv_pag_ult,sizeof gv_pag_ult,"%s",nova);
+    gv_pag_tarde=gv_pag_ms<80||gv_pag_copia_ms<80;
   }
   if(gv_pag_ms>=80)return;
   gv_pag_ms+=gv_dt*1000;
@@ -3225,7 +3233,6 @@ static void gv_pag_trocar(const char *nova,int vm5){
 }
 /* As paginas de Esportes repartem lista, filtro e rolagem: a que sai nao pode ser
  * redesenhada com o estado da nova, entao fica uma copia dela para a fusao. */
-static GfxMini gv_pag_copia;static float gv_pag_copia_ms=1e3f;
 static void gv_pag_copia_soltar(void){gfx_mini_liberar(&gv_pag_copia);gv_pag_copia_ms=1e3f;}
 static void gv_pag_copiar(const char *nova){
   /* jogo e competicao saem do proprio cartao (T0b, T7); folha nao troca de pagina */
@@ -3482,12 +3489,12 @@ static void gv_screen(void){
   int vm5=v21_vm5_volta();
   if(vm5){v21_vm5_cena_a=v21_vm5_cena();v21_cena_desenhar();v21_vm5_cena_a=1;v21_vm5_fantasma(page_draw,v21_vm5_sai());}
   g5_sai_desenhar(gv_dt,mv_fantasma);
-  /* Troca de pagina: o conteudo entra subindo, nunca aparece de estalo. */
-  float pa=vm5?v21_vm5_entra():g5_entra(gv_pag_t),sobe=18*(1-anim_suave(gv_pag_t));
-  if(gv_pag_t>=1)g5_sai_ms=1e3f;
-  float cab=g5_sai_ms<1e3f?og*pa:og;   /* vindo do Multiview o cabecalho entra com a pagina */
   gv_pag_trocar(ov?gv_pagina:screen,vm5);
   gv_pag_copia_desenhar();
+  /* Troca de pagina: o conteudo entra subindo, nunca aparece de estalo. */
+  float pa=vm5?v21_vm5_entra():g5_entra(gv_pag_t,gv_pag_tarde||g5_sai_ms<1e3f),sobe=18*(1-anim_suave(gv_pag_t));
+  if(gv_pag_t>=1)g5_sai_ms=1e3f;
+  float cab=g5_sai_ms<1e3f?og*pa:og;   /* vindo do Multiview o cabecalho entra com a pagina */
   int esp=!strncmp(ov?gv_pagina:screen,"esportes-",9);
   int ptr_ant=gd_sem_ponteiro;
   if(ov)gd_sem_ponteiro=1;   /* camada de origem desenha sem registrar eventos/hitboxes */
