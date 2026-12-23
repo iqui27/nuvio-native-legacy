@@ -2565,17 +2565,17 @@ static float homeFileiraX(int r, int c) {
        + (fileiras[r].tipo == FILEIRA_FICHA ? fichaOffset(r, c) : 0);
 }
 
-// ROLAGEM CENTRADA DA DINAMICA (dono, 01/10: "o foco fica na fileira do meio e
-// a lista rola por baixo, como o Apple TV"). `off` e a soma das fileiras acima
-// da `r` — a rolagem que a ancoraria em NV_DIN_TOPO_FIL, como era. Daqui sai a
-// rolagem que poe o CENTRO dela (titulo + cartoes) em NV_DIN_CENTRO_FIL, presa
-// nos extremos: nunca abaixo de zero (a primeira fileira nao desce do topo, nao
-// sobra vao em cima) e nunca alem do ponto em que a ultima fica a
-// NV_DIN_FOLGA_BASE da base (nao sobra vao embaixo; a folga e a do aviso de
-// "cabem mais fileiras"). Lista curta que cabe inteira: fica em zero.
+// ROLAGEM DA DINAMICA. `off` e a soma das fileiras acima da `r`: a rolagem que a
+// ancora em NV_DIN_TOPO_FIL. A tela sempre comeca numa fileira inteira: a
+// anterior a do foco quando as duas cabem (OrpmB, nPzN0: a em foco fica no meio
+// e a lista rola por baixo), senao a propria. Centrar pela altura deixava a de
+// cima cortada, ela apagava inteira e sobrava um vao no alto (dono, 23/12). No
+// fim da lista vale a primeira fileira que ja mostra a ultima com
+// NV_DIN_FOLGA_BASE embaixo (a folga e a do aviso de "cabem mais fileiras").
 #define HOME_AVISO_DY    30.0f    // da base da ultima fileira ao aviso de fim
 #define HOME_AVISO_FOLGA 140.0f   // aviso de duas linhas ate a margem segura
-static float dinRolagemCentrada(int r, float off) {
+#define DIN_FOLGA_FOCO   40.0f    // da base da fileira em foco a borda da tela
+static float dinRolagemTopo(int r, float off) {
   float total = 0.0f, s, sMax;
   int i;
   if (r < 0 || r >= nFileiras) return off;
@@ -2590,13 +2590,21 @@ static float dinRolagemCentrada(int r, float off) {
     return off + NV_DIN_TOPO_FIL - (fileiras[r].tipo == FILEIRA_HEROI ? 98.0f : 78.0f);
   for (i = 0; i < nFileiras; i++)
     total += HOME_CAB_H + alturaTotalFil(i) + (i ? fileiraGap() : 0.0f);
-  s = ANC(NV_DIN_TOPO_FIL) + off + 0.5f * (HOME_CAB_H + alturaTotalFil(r))
-    - ANC(NV_DIN_CENTRO_FIL);
   // Com o aviso de fim na TV, a ultima fileira para acima dele (G93hW).
   const int fora = layout_tv_ativo() ? desc_catalogos_fora() + cortadasPeloLimite : 0;
   sMax = ANC(NV_DIN_TOPO_FIL) + total -
          (NV_TELA_H - ANC(fora > 0 ? HOME_AVISO_FOLGA : NV_DIN_FOLGA_BASE));
-  if (s > sMax) s = sMax;
+  s = off;
+  if (r > 0) {
+    const float acima = HOME_CAB_H + alturaTotalFil(r - 1) + fileiraGap();
+    if (ANC(NV_DIN_TOPO_FIL) + acima + HOME_CAB_H + alturaTotalFil(r) <= NV_TELA_H - DIN_FOLGA_FOCO)
+      s = off - acima;
+  }
+  if (s > sMax) {
+    float topo = 0.0f;
+    for (i = 0; i < r && topo < sMax; i++) topo += HOME_CAB_H + alturaTotalFil(i) + fileiraGap();
+    if (topo < s) s = topo;
+  }
   if (s < 0.0f) s = 0.0f;
   return s;
 }
@@ -5543,7 +5551,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
     const float soma = alvoY;
     if (r == 0 && retomadaInicialTV()) alvoY -= recuoRetomadaTV();
     if (layoutHome() == HOME_LAYOUT_DINAMICA || m6_dinamica())
-      alvoY = dinRolagemCentrada(r, alvoY);
+      alvoY = dinRolagemTopo(r, alvoY);
     // ROW STYLE ABERTO (prancha mHmxn; dono, 14/12/2026): o painel fica no
     // alto e a fileira em foco desce para logo abaixo dele, onde a previa do
     // estilo e vista inteira. A mola de sempre faz a ida e a volta.
