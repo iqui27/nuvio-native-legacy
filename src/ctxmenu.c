@@ -2542,18 +2542,12 @@ static unsigned corMistura(unsigned de, unsigned ate, float k) {
     out |= (unsigned)(anim_mistura((float)((de >> d) & 255u), (float)((ate >> d) & 255u), k) + 0.5f) << d;
   return out;
 }
-// O PESO DO FOCO FUNDE, NAO TROCA. As duas linhas prontas (leve e forte) ficam
-// no mesmo lugar e se revezam com o foco; a tinta e so tom, nao textura nova.
+// O PESO DO FOCO TROCA NO MEIO, junto da virada da tinta. Fundir as duas linhas
+// (leve e forte) escrevia o rotulo dobrado: a forte e mais larga. O x nao muda.
 static void rotuloPesos(TxtEstilo leve, TxtEstilo forte, const char *rot, float maxW,
                         float x, float cy, float cr, float cg, float cb, float a, float k) {
-  if (k < 0.99f) {
-    TxtLinha t = txt_linha_corta(leve, rot, 255, 255, 255, 255, maxW);
-    txt_desenhar_tom(t, x, cy - (float)t.h * 0.5f, cr, cg, cb, a * (k > 0.01f ? 1.0f - k : 1.0f));
-  }
-  if (k > 0.01f) {
-    TxtLinha t = txt_linha_corta(forte, rot, 255, 255, 255, 255, maxW);
-    txt_desenhar_tom(t, x, cy - (float)t.h * 0.5f, cr, cg, cb, a * (k < 0.99f ? k : 1.0f));
-  }
+  TxtLinha t = txt_linha_corta(k > 0.5f ? forte : leve, rot, 255, 255, 255, 255, maxW);
+  txt_desenhar_tom(t, x, cy - (float)t.h * 0.5f, cr, cg, cb, a);
 }
 static void linhaCtxTinta(GfxRect r, const char *rot, const char *icone, float f, float a,
                           float tinta, int listaTv) {
