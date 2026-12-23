@@ -1072,7 +1072,7 @@ static void desenhaEdicao(GfxRect p, float a) {
     float f = foco_vivo(&focoEd, row, row == focoEd);
     if (f > 0.002f) {
       if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.17f * a * f);
-      else gfx_cor(r, 0.5f, 0.195f, 0.20f, 0.223f, a * f);
+      else gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_323339), a * f);
     }
     gfx_icone((GfxRect){r.x + 14, r.y + 12, 22, 22}, tileIcone[id], 0.953f, 0.949f, 0.937f, a);
     TxtLinha label = txt_linha_corta(TXT_ILHA_SUB, i18n(tileNome[id]), EVU_TX, w - 110);

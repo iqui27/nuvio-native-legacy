@@ -1876,7 +1876,7 @@ static void icone_t(GfxRect r, const char *nome, Tinta t, float a) {
 static void superficie(GfxRect r, float raioPx, float f, float a, Tinta *pri, Tinta *sec) {
   *pri = (Tinta){ 243, 242, 239 };
   *sec = (Tinta){ 186, 192, 204 };
-  if (f < 0.998f) gfx_cor(r, raioPx / r.h, 0.14f, 0.15f, 0.17f, 0.92f * (1.0f - f) * a);
+  if (f < 0.998f) gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(NV_C_HOME21_C_24262B), 0.92f * (1.0f - f) * a);
   if (f > 0.002f) {
     float fr, fg, fb, t = botao_cor_foco(&fr, &fg, &fb);
     int p = (int)(t * 255.0f + 0.5f);

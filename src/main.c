@@ -1277,6 +1277,7 @@ int main(int argc, char **argv) {
 #endif
 #ifdef NV_ANDROID
   android_iniciar();   // [tv] no log + espelho no logcat (android.c)
+  android_prioridade_desenho();
 #endif
   if (!getenv("XDG_RUNTIME_DIR")) setenv("XDG_RUNTIME_DIR", "/tmp/xdg", 1);
 

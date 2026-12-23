@@ -107,7 +107,7 @@ static int salvoAntes;                 // naLista antes do pedido de salvar
 // Vigia do Desfazer do salvar: o Desfazer acontece no modal da ilha
 // (ilhasalvar), entao a tela percebe pela volta do naLista.
 static struct { char imdb[64]; int estado, deSalvos; Uint32 ate; } vigia;
-static int nSalvos;                    // filmes salvos (rotulo "Salvos · N")
+static int nSalvos;                    // obras salvas (rotulo "Salvos · N")
 // O que esta salvo, pelo mesmo criterio do "+" do app (biblioteca_na_lista:
 // naLista com o bit do destino de Ajustes), relido a cada 500 ms e logo
 // depois de salvar. biblioteca_na_lista varre o catalogo por item; aqui a
@@ -204,6 +204,8 @@ static void montarEscolhasEm(PaNivel *out) {
 }
 static void montarEscolhas(void) { montarEscolhasEm(&lista); }
 
+// O que cabe em Seus salvos: filme e serie, como a ficha salva.
+static int obraSalvavel(const CatItem *c) { return ehFilme(c) || (c && !strcmp(c->tipo, "series")); }
 static void salvosLer(void) {
   unsigned bit = 1u << ajustes_fonte_biblioteca();
   nSalvosIds = 0; nSalvos = 0;
@@ -214,7 +216,7 @@ static void salvosLer(void) {
     for (int k = 0; k < nSalvosIds; k++) if (!strcmp(salvosIds[k], c->imdb)) { rep = 1; break; }
     if (rep) continue;
     snprintf(salvosIds[nSalvosIds++], sizeof salvosIds[0], "%s", c->imdb);
-    if (ehFilme(c)) nSalvos++;
+    if (obraSalvavel(c)) nSalvos++;
   }
 }
 static int ehSalvo(const CatItem *c) {
@@ -223,13 +225,13 @@ static int ehSalvo(const CatItem *c) {
   return 0;
 }
 
-// Seus salvos: os filmes da lista, na ordem do catalogo (chave canonica IMDb).
+// Seus salvos: os filmes e as series da lista, na ordem do catalogo (chave canonica IMDb).
 static int montarSalvos(PaNivel *out) {
   memset(out, 0, sizeof *out);
   out->modo = M_SALVOS;
   for (int i = 0; i < cat_n() && out->n < PA_LISTA; i++) {
     const CatItem *c = cat_item(i);
-    if (!c || !ehFilme(c) || !c->imdb[0] || !c->poster[0] || !ehSalvo(c)) continue;
+    if (!obraSalvavel(c) || !c->imdb[0] || !c->poster[0] || !ehSalvo(c)) continue;
     int rep = 0;
     for (int k = 0; k < out->n; k++) if (!strcmp(out->ids[k], c->imdb)) { rep = 1; break; }
     if (!rep) snprintf(out->ids[out->n++], 64, "%s", c->imdb);
@@ -1054,10 +1056,12 @@ static void cor(GfxRect r, float raio, unsigned c, float a) {
 
 // Capa que faltava quando o lugar apareceu acende sobre o esqueleto (200 ms) em
 // vez de estalar. Quem ja estava pronta entra inteira: nao ha registro dela.
+static float faltaHa;   // segundos que a ultima arte pedida a chegada() esperou
 static float chegada(const char *url, int pronta) {
-  static struct { unsigned h, q; float u; } falta[32];
+  static struct { unsigned h, q; float u, ha; } falta[32];
   unsigned h = 2166136261u;
   int i, livre = 0;
+  faltaHa = 0.0f;
   if (!url || !url[0]) return pronta ? 1.0f : 0.0f;
   for (const char *p = url; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
   if (!h) h = 1;
@@ -1065,22 +1069,28 @@ static float chegada(const char *url, int pronta) {
     if (falta[livre].h && (!falta[i].h || anim_quadro_id - falta[i].q > anim_quadro_id - falta[livre].q)) livre = i;
   }
   if (!pronta) {
-    if (i == 32) { i = livre; falta[i].h = h; }
+    if (i == 32) { i = livre; falta[i].h = h; falta[i].ha = 0.0f; falta[i].q = 0; }
+    if (falta[i].q != anim_quadro_id) falta[i].ha += anim_dt_quadro;
     falta[i].u = 0.0f; falta[i].q = anim_quadro_id;
+    faltaHa = falta[i].ha;
     return 0.0f;
   }
   if (i == 32) return 1.0f;
   if (anim_dt_quadro <= 0.0f || anim_quadro_id - falta[i].q > 12u) falta[i].u = 1.0f;
   else if (falta[i].q != anim_quadro_id) falta[i].u += anim_dt_quadro / (anim_politica_reduzida ? 0.12f : 0.2f);
   falta[i].q = anim_quadro_id;
+  faltaHa = falta[i].ha;
   if (falta[i].u >= 1.0f) { falta[i].h = 0; return 1.0f; }
   return falta[i].u;
 }
 
-// O logo que chega depois: o nome escrito sai na primeira metade e ele entra na outra.
+// O logo que chega depois: o nome escrito sai na primeira metade e ele entra na
+// outra. O nome so aparece se o logo tardar: escrever e apagar em 200 ms piscava.
 static float logoEntra(const char *url, int pronto, float *nome) {
   float u = url[0] ? chegada(url, pronto) : 0.0f;
-  *nome = 1.0f - anim_clamp(u * 2.0f, 0, 1);
+  float ha = url[0] ? anim_clamp((faltaHa - 0.4f) / 0.16f, 0, 1) : 1.0f;
+  *nome = ha * (1.0f - anim_clamp(u * 2.0f, 0, 1));
+  if (ha <= 0.0f) return u;
   return anim_clamp(u * 2.0f - 1.0f, 0, 1);
 }
 
@@ -1217,7 +1227,7 @@ static void placaFoco(GfxRect r, float f, float a) {
     if (r.w > r.h) cor((GfxRect){ r.x + 30.0f, r.y, r.w - 60.0f, 1.0f }, 0, NV_C_GLASS_HIGHLIGHT, a * (1.0f - f));
   }
   if (f > 0.005f) {
-    gfx_sombra_caixa(r, 30.0f, 0, 12.0f, 32.0f, corMix(0x00000000u, NV_C_HOME21_C_00000066, f * a));
+    gfx_sombra_caixa(r, 30.0f, 0, 12.0f, 32.0f, corMix(0u, NV_C_HOME21_C_00000066, f * a));
     cor(r, 0.5f, NV_C_HOME21_C_F4F5F7FF, a * f);
   }
 }
@@ -1325,7 +1335,7 @@ static void menuAbas(float a) {
 
 static void anelCapa(GfxRect r, float raioPx, float f, float a) {
   if (f <= 0.005f) return;
-  gfx_sombra_caixa(r, raioPx, 0, 12.0f, 32.0f, corMix(0x00000000u, NV_C_HOME21_C_00000066, f * a));
+  gfx_sombra_caixa(r, raioPx, 0, 12.0f, 32.0f, corMix(0u, NV_C_HOME21_C_00000066, f * a));
   GfxRect anel = { r.x - 4.0f, r.y - 4.0f, r.w + 8.0f, r.h + 8.0f };
   cor(anel, (raioPx + 4.0f) / anel.w, 0xFFFFFFFFu, a * f);
 }
@@ -1481,8 +1491,8 @@ static void ponte(float a, int esconderOrigem) {
   linhaCorta(TXT_PA_TRILHA, tr, PA_X, 143.0f + 14.0f, 1748.0f, 0xCCD9ECFFu, a);
   GfxRect dest = { PA_DIR - 208.0f, PONTE_ORIGEM.y, 208.0f, 312.0f };
   float y = PONTE_ORIGEM.y;
-  gfx_sombra_caixa(PONTE_ORIGEM, 17.0f, 0, 12.0f, 40.0f, corMix(0x00000000u, NV_C_HOME21_C_00000077, a));
-  gfx_sombra_caixa(dest, 17.0f, 0, 12.0f, 40.0f, corMix(0x00000000u, NV_C_HOME21_C_00000077, a));
+  gfx_sombra_caixa(PONTE_ORIGEM, 17.0f, 0, 12.0f, 40.0f, corMix(0u, NV_C_HOME21_C_00000077, a));
+  gfx_sombra_caixa(dest, 17.0f, 0, 12.0f, 40.0f, corMix(0u, NV_C_HOME21_C_00000077, a));
   if (!esconderOrigem) ponteCapa(o, PONTE_ORIGEM, a);
   ponteTexto(o, PONTE_ORIGEM, 0, a);
   { const CatItem *velho = !paginaMuda && destAnt[0] ? itemDe(destAnt, NULL) : NULL, *novo = paginaMuda ? d : itemDe(destId, NULL);
@@ -2106,7 +2116,7 @@ static void fichaFrente(float a, GfxRect cr, float anel) {
   // A capa em voo passa por cima dos textos que ainda entram.
   float cap = reduzido() ? fichaK : 1.0f;   // sem voo a capa so funde
   anelCapa(cr, anim_mistura(19.0f, 22.0f, fichaK), anel, a * cap);
-  gfx_sombra_caixa(cr, 22.0f, 0, 30.0f, 70.0f, corMix(0x00000000u, NV_C_HOME21_C_000000AA, fichaK));
+  gfx_sombra_caixa(cr, 22.0f, 0, 30.0f, 70.0f, corMix(0u, NV_C_HOME21_C_000000AA, fichaK));
   imagem(capaUrl(c), cr, anim_mistura(19.0f, 22.0f, fichaK) / cr.w, a * cap, 440.0f);
 }
 

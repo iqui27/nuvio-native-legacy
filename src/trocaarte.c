@@ -681,7 +681,7 @@ void trocaarte_desenhar(const char *logoPagina) {
   // O LOGO, onde a pagina o poria: e metade do "resultado" que se esta vendo.
   { const char *lg = logoPagina;
     if (aba == 1 && previaLogoTem) lg = previaLogo;
-    desenhaLogo(lg, (GfxRect){ NV_DETW2_X, 120.0f, 620.0f, 230.0f }, a, 1); }
+    desenhaLogo(lg, (GfxRect){ NV_DETW2_X, 120.0f, 620.0f, 230.0f }, anim_clamp((a - 0.45f) / 0.55f, 0.0f, 1.0f), 1); }
 
   // VEU de baixo: da metade para baixo a grade precisa de chao escuro, e a
   // metade de cima fica limpa para a previa.

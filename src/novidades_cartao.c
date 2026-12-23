@@ -758,7 +758,7 @@ static void desenharCorpo(void) {
       ESCALA_REAL_INI();
       gfx_mini_comecar(&fundoMini, 0, 0, .05f);
       gfx_rect((GfxRect){0, 0, 1920, 1080}, blur, GFX_CARD, 0, 0, 0, 0, 1, 1, 1, 1);
-      if (fundoA < 1.0f) gfx_cor((GfxRect){0, 0, 1920, 1080}, 0, .025f, .03f, .045f, 1.0f - anim_suave(fundoA));
+      if (fundoA < 1.0f) gfx_cor((GfxRect){0, 0, 1920, 1080}, 0, GFX_TOK_RGB(NV_C_HOME21_C_06080B), 1.0f - anim_suave(fundoA));
       gfx_mini_terminar();
       ESCALA_REAL_FIM();
       fundoFosco = fundoMini.tex;

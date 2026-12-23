@@ -19,6 +19,7 @@
 #include "layout.h"
 #include "segurar.h"
 #include "anim.h"
+#include "fusao.h"
 #include "movimento.h"
 #include "ajustes.h"
 #include "progresso.h"
@@ -356,7 +357,7 @@ enum { OP_LISTA = 1, OP_ASSISTIDO, OP_TIRAR_CONTINUAR, OP_RECOMENDAR, OP_DISPENS
        OP_COMPARAR_LIMPAR = 40, OP_P_ABRIR = 41, OP_PICK_LISTA = 50,   // OP_PICK_LISTA + k = a k-esima lista da pessoa
        OP_EXTRA = 100 };   // OP_EXTRA + k = extras[k] (modo social)
 #define CTX_CMP_MAX 3
-static struct { int catIdx; char imdb[64]; } cmpSel[CTX_CMP_MAX];
+static struct { char imdb[64]; } cmpSel[CTX_CMP_MAX];
 static int nCmpSel, cmpPerfil = -1;
 int ctx_comparar_contar(void) {
   int p = perfis_ativo();
@@ -365,6 +366,32 @@ int ctx_comparar_contar(void) {
 }
 void ctx_comparar_limpar(void) {
   nCmpSel = 0; memset(cmpSel, 0, sizeof cmpSel); cmpPerfil = -1;
+}
+// Uma selecao so para o app: a pagina do titulo (detail.c) e o menu do cartaz somam
+// aqui, e a comparacao comecada numa tela continua na outra.
+void ctx_comparar_somar(int catIdx, const CatItem *ci) {
+  int idxs[CTX_CMP_MAX], ni = 0, i, j;
+  if (!ci || !ci->imdb[0]) return;
+  ctx_comparar_contar();   // troca de perfil zera
+  for (i = 0; i < nCmpSel && strcmp(cmpSel[i].imdb, ci->imdb); i++) ;
+  if (i == nCmpSel) {
+    if (nCmpSel >= CTX_CMP_MAX) { nCmpSel = 0; memset(cmpSel, 0, sizeof cmpSel); }
+    snprintf(cmpSel[nCmpSel].imdb, sizeof cmpSel[nCmpSel].imdb, "%s", ci->imdb);
+    nCmpSel++;
+  }
+  for (i = 0; i < nCmpSel; i++) {
+    int k = cat_indice_por_imdb(cmpSel[i].imdb);
+    if (k < 0 && !strcmp(cmpSel[i].imdb, ci->imdb)) k = catIdx;
+    for (j = 0; k >= 0 && j < ni && idxs[j] != k; j++) ;
+    if (k >= 0 && j == ni) idxs[ni++] = k;
+  }
+  if (ni >= 2 && farolcompara_abrir_titulos) farolcompara_abrir_titulos(idxs, ni, NULL, 0);
+  else {
+    char msg[160];
+    snprintf(msg, sizeof msg, i18n("%s (1/2) — escolha outro título"),
+             ci->titulo[0] ? ci->titulo : i18n(FT_COMPARAR_COM));
+    ilha_avisar("farol-compara", ILHA_INFO, "aj_scale", msg, 4000u, 0);
+  }
 }
 // "Mover para categoria" pedido no modo painel: o IMDb do titulo, consumido
 // uma vez pelo painel (ctx_pediu_categoria), que abre a escolha dele.
@@ -1990,49 +2017,11 @@ static void aplicar(void) {
       opsScroll = 0.0f;
       break;
     }
-    case OP_COMPARAR_COM: {
-      int pAt = perfis_ativo(), ja = 0, i;
-      if (cmpPerfil != pAt) { nCmpSel = 0; memset(cmpSel, 0, sizeof cmpSel); cmpPerfil = pAt; }
-      for (i = 0; i < nCmpSel; i++) {
-        if (!strcmp(cmpSel[i].imdb, ci->imdb)) {
-          cmpSel[i].catIdx = atual;
-          ja = 1;
-          break;
-        }
-      }
-      if (!ja) {
-        if (nCmpSel >= CTX_CMP_MAX) { nCmpSel = 0; memset(cmpSel, 0, sizeof cmpSel); }
-        cmpSel[nCmpSel].catIdx = atual;
-        snprintf(cmpSel[nCmpSel].imdb, sizeof cmpSel[nCmpSel].imdb, "%s", ci->imdb);
-        nCmpSel++;
-      }
-      if (nCmpSel >= 2 && farolcompara_abrir_titulos) {
-        int idxs[CTX_CMP_MAX], ni = 0;
-        for (i = 0; i < nCmpSel; i++) {
-          int ciIdx = cat_indice_por_imdb(cmpSel[i].imdb);
-          if (ciIdx >= 0) {
-            int dup = 0, j;
-            for (j = 0; j < ni; j++) if (idxs[j] == ciIdx) { dup = 1; break; }
-            if (!dup) idxs[ni++] = ciIdx;
-          }
-        }
-        if (ni >= 2) farolcompara_abrir_titulos(idxs, ni, NULL, 0);
-        else {
-          char msg[160];
-          snprintf(msg, sizeof msg, i18n("%s (1/2) — escolha outro título"),
-                   ci->titulo[0] ? ci->titulo : i18n(FT_COMPARAR_COM));
-          ilha_avisar("farol-compara", ILHA_INFO, "aj_scale", msg, 4000u, 0);
-        }
-      } else {
-        char msg[160];
-        snprintf(msg, sizeof msg, i18n("%s (1/2) — escolha outro título"),
-                 ci->titulo[0] ? ci->titulo : i18n(FT_COMPARAR_COM));
-        ilha_avisar("farol-compara", ILHA_INFO, "aj_scale", msg, 4000u, 0);
-      }
+    case OP_COMPARAR_COM:
+      ctx_comparar_somar(atual, ci);
       aberto = 0;
       pagina = 0;
       break;
-    }
     case OP_COMPARAR_LIMPAR:
       ctx_comparar_limpar();
       aberto = 0;
@@ -4239,29 +4228,27 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   infoDesenhada = 0;
   // So no painel de Salvos (dicaCx): na home o cartao pressionado ja tem a
   // propria barra (home.c), e esta, no meio da tela, era a sobra duplicada.
-  if (!aberto && holdAtivo && dicaCx >= 0.0f) {
-    float p = (float)(SDL_GetTicks() - holdDesde) / (float)NV_HOLD_MS;
-    TxtLinha t;
-    // O centro e o da tela, ou o do painel de Salvos quando e nele que o dedo
-    // esta (ctx_centro_dica): centrada na tela a barra ficava metade no veu,
-    // metade sob o painel.
-    float cx = dicaCx >= 0.0f ? dicaCx : NV_TELA_W * 0.5f;
-    if (p > 1.0f) p = 1.0f;
-    t = txt_linha(TXT_CAPTION2,
-                  p >= 1.0f ? "Solte para abrir opções" : "Segure OK para opções",
-                  220, 224, 232, 255);
-    // No painel a dica cai EM CIMA da ultima linha da lista (ela vai ate a
-    // borda de baixo), e o texto dos dois se misturava: "Salvo agoraSegure
-    // OK". Uma placa na cor do cartao por baixo separa as duas leituras.
-    if (dicaCx >= 0.0f)
+  // O toque curto nao a mostra: acendendo com a tecla, a placa piscava a cada OK.
+  { static float dA, p, cx;
+    Uint32 seg = SDL_GetTicks() - holdDesde;
+    int viva = !aberto && holdAtivo && dicaCx >= 0.0f && seg >= 150u;
+    if (viva) { cx = dicaCx; p = fminf(1.0f, (float)seg / (float)NV_HOLD_MS); }
+    dA = fusao_rampa(dA, viva, anim_dt_quadro, FUSAO_REDUZIDA_MS);
+    if (dA > 0.004f) {
+      TxtLinha t = txt_linha(TXT_CAPTION2,
+                    p >= 1.0f ? "Solte para abrir opções" : "Segure OK para opções",
+                    220, 224, 232, 255);
+      // No painel a dica cai EM CIMA da ultima linha da lista (ela vai ate a
+      // borda de baixo), e o texto dos dois se misturava: "Salvo agoraSegure
+      // OK". Uma placa na cor do cartao por baixo separa as duas leituras.
       gfx_cor((GfxRect){ cx - 250.0f, NV_TELA_H - 140.0f, 500.0f, 84.0f },
-              0.3f, GFX_TOK_RGB(NV_C_HOME21_C_0E0F11), 0.94f);
-    txt_desenhar_alpha(t, cx - t.w * 0.5f, NV_TELA_H - 124.0f, 0.94f);
-    gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f,
-                       420.0f, 8.0f }, 4.0f, GFX_TOK_RGB(NV_C_HOME21_C_2E333B), 0.96f);
-    gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f,
-                       420.0f * p, 8.0f }, 4.0f, GFX_TOK_RGB(NV_C_HOME21_C_C7D6F5), 0.98f);
-  }
+              0.3f, GFX_TOK_RGB(NV_C_HOME21_C_0E0F11), 0.94f * dA);
+      txt_desenhar_alpha(t, cx - t.w * 0.5f, NV_TELA_H - 124.0f, 0.94f * dA);
+      gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f, 420.0f, 8.0f },
+              0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2E333B), 0.96f * dA);
+      gfx_cor((GfxRect){ cx - 210.0f, NV_TELA_H - 82.0f, fmaxf(8.0f, 420.0f * p), 8.0f },
+              0.5f, GFX_TOK_RGB(NV_C_HOME21_C_C7D6F5), 0.98f * dA);
+    } }
   if (a < 0.01f) { iconesProntos(agora); return; }
   if (modoInline() && pagina == 0) return;   // a linha do painel se abre sozinha (salvospainel.c)
   if (painelVertical()) { desenhaPainelVertical(a); return; }
