@@ -43,7 +43,8 @@ echo "[1/3] libnuvio.so (x86_64, glibc <= 2.28)"
 ENVF=$(mktemp "${TMPDIR:-/tmp}/nuvio-tpk-x64-env.XXXXXXXX")
 trap 'rm -f "$ENVF"' EXIT
 tools/env.sh --env-file "$ENVF"
-ctr_run --rm --platform linux/amd64 --env-file "$ENVF" \
+# The default Apple Container VM (1 GB) gets cc1 killed on qjs.c.
+ctr_run --rm --platform linux/amd64 --memory "${NUVIO_TPK_MEMORIA:-8g}" --env-file "$ENVF" \
   -e NUVIO_BUILD_JOBS="${NUVIO_BUILD_JOBS:-6}" \
   -e NUVIO_SDK_ID="$(ctr_image_inspect "$SDK_X64"):$CACHE" \
   -e NUVIO_EXTRA_CFLAGS="${NUVIO_EXTRA_CFLAGS:-}" -e NV_TPK_SEM_ASS="${NV_TPK_SEM_ASS:-}" \
