@@ -29,6 +29,7 @@
 
 
 #include "anim.h"
+#include "focovivo.h"
 
 // Match the clock's top and screen inset. Fixed sizes keep live samples from
 // moving the panel; reserve an internal footer at every size.
@@ -1067,9 +1068,10 @@ static void desenhaEdicao(GfxRect p, float a) {
   for (int row = 0; row < 6; row++) {
     int id = ofertaTile(row), tem = row < nTiles[tamanho];
     GfxRect r = { x, p.y + 64 + row * 50, w, 46 };
-    if (row == focoEd) {
-      if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.17f * a);
-      else gfx_cor(r, 0.5f, 0.195f, 0.20f, 0.223f, a);
+    float f = foco_vivo(&focoEd, row, row == focoEd);
+    if (f > 0.002f) {
+      if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.17f * a * f);
+      else gfx_cor(r, 0.5f, 0.195f, 0.20f, 0.223f, a * f);
     }
     gfx_icone((GfxRect){r.x + 14, r.y + 12, 22, 22}, tileIcone[id], 0.953f, 0.949f, 0.937f, a);
     TxtLinha label = txt_linha_corta(TXT_ILHA_SUB, i18n(tileNome[id]), EVU_TX, w - 110);
