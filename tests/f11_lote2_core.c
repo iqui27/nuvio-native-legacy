@@ -230,6 +230,13 @@ void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry, int n
   assert(r.w > 0 && r.h > 0 && cx == 0.5f && cy == 0.5f && rx == 0.5f && ry == 0.5f);
   assert(n == 3 && pos[2] == 1 && (cor[2] & 255u) == 0);
 }
+// 0 = as tres passadas: as asserts de cima e de gfx_degrade conferem a geometria delas.
+int gfx_veu_leitura(float w, float h, const float pos[3], const unsigned cor[3], const GfxVeuElipse el[2],
+                    const unsigned corEl[3], const float forca[2]) {
+  assert(w > 0 && h > 0 && pos[0] < pos[1] && pos[1] < pos[2] && pos[2] == 1 && !(cor[0] >> 8));
+  assert(el[0].r.w > 0 && el[1].r.w > 0 && (corEl[2] & 255u) == 0 && forca[0] > 0 && forca[0] <= 1 && forca[1] <= forca[0]);
+  return 0;
+}
 void gfx_arte_cover(GfxRect r, GLuint tex, float asp, float raio, int topo, float a) {
   (void)r; (void)tex; (void)asp; (void)raio; (void)topo; (void)a;
 }
