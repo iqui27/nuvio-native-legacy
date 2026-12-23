@@ -1340,6 +1340,11 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeRetomada(JNI
   if ((unsigned)geracao == sessao) retomadaInicialEstado = aceita ? 1 : -1;
   pthread_mutex_unlock(&travaRetomada);
 }
+// O piso de 2:00 (player.h) para o Kotlin: a preparacao so aplica o percentual acima dele.
+JNIEXPORT jint JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeRetomarMinMs(JNIEnv *env, jclass cls) {
+  (void)env; (void)cls;
+  return (jint)(PLAYER_RETOMAR_MIN_SEG * 1000.0);
+}
 int video_retomada_inicial_estado(void) {
   int estado;
   pthread_mutex_lock(&travaRetomada);
