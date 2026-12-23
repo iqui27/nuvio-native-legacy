@@ -48,6 +48,7 @@
 #include "perfisessao.h"
 #include "guia.h"
 #include "folhatv.h"
+#include "ajustes_folha_foco.h"
 #include "epg.h"
 #include "xtepg.h"
 #include "teclado.h"
