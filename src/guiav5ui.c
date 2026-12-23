@@ -593,6 +593,7 @@ static void pg_tras(void){
 /* The guide page under every v5 screen: leaving a sub-screen returns there
  * instead of exposing the legacy guide drawn when screen[] is empty. */
 static char gv_pagina[48]="grade";
+static int gv_pag_fantasma(const char *s);static void g5_sai_guia(void);static void mv_fantasma(void);
 static char gv_pag_ult[48];   /* pagina do ultimo desenho; vazia = Guia recem-aberto */
 static void gv_tecla_solta(SDL_Keycode k);
 static int gv_is(const char *s);
@@ -654,7 +655,7 @@ void g5ui_open(const char *name){context();
         G5Item *it=&mv_items[0];memset(it,0,sizeof *it);it->kind=G5_LIVE;it->age=-1;
         snprintf(it->id,sizeof it->id,"%s",id);snprintf(it->name,sizeof it->name,"%s",title);snprintf(it->poster,sizeof it->poster,"%s",logo);snprintf(it->group,sizeof it->group,"%s",group);snprintf(it->source,sizeof it->source,"%s",base);
         const char *k=guia_canal_fonte(picked);snprintf(mv_fonte[0],sizeof mv_fonte[0],"%s",k?k:"");
-        mv_count=1;mv_born[0]=SDL_GetTicks();
+        mv_count=1;   /* sem nascer: ja entra com a pagina */
       }
     }
     mode=!strcmp(name,"multiview-4")?4:!strcmp(name,"multiview-3")?3:2;
@@ -864,6 +865,11 @@ static void panel(float x,float y,float w,float h){if(g5p_ativo()){g5p_painel((G
  * material and the .96 -> 1 entrance of the guide sheets. Only the modal's
  * controls stay in the D-pad, never the page behind it. */
 static float modal_t=1,page_t=1,modal_sai_t;
+/* Guia <-> tela propria (Multiview, fontes): a que sai some em 80 ms embaixo
+ * da que entra em 160, em vez de abrir um buraco preto. */
+static char g5_sai[48];static float g5_sai_ms=1e3f;
+static float g5_entra(float t){return anim_clamp(t*T21_ENTER_MS/160.0f,0,1);}
+static void g5_sai_desenhar(float dt,void (*f)(void));
 static char modal_sai[48];   /* closing modal, drawn shrinking and fading out */
 static void modal(float x,float y,float w,float h){
   float t=anim_suave(sem_foco?modal_sai_t:modal_t);
@@ -1625,7 +1631,12 @@ int g5ui_draw(void){
   float dt=ult_ms&&ms>ult_ms?fminf((float)(ms-ult_ms)/1000.0f,.05f):0;ult_ms=ms;
   if(strcmp(ult,screen)){
     v21_vm5_trocou(ult,screen);
-    if(modal_tela(screen))modal_t=0;else if(!modal_tela(ult)&&!v21_vm7_par(ult,screen)&&strcmp(screen,"vod-kids")&&!v21_vm5_ida()&&(strncmp(ult,"multiview-",10)||strncmp(screen,"multiview-",10)))page_t=0;   /* V-21: a entrada e a do VM15; a da aba, a do VM5; entre 2, 1 + 2 e 2 x 2 so as caixas andam (T8) */
+    if(modal_tela(screen))modal_t=0;else if(!modal_tela(ult)&&!v21_vm7_par(ult,screen)&&strcmp(screen,"vod-kids")&&!v21_vm5_ida()&&(strncmp(ult,"multiview-",10)||strncmp(screen,"multiview-",10))){
+      page_t=0;
+      if(!gv_reduzir_movimento()&&(gv_is(ult)?!strcmp(ult,gv_pagina)&&gv_pag_fantasma(ult)&&!gv_is(screen):!strncmp(ult,"multiview-",10)&&gv_is(screen))){
+        g5_sai_ms=0;snprintf(g5_sai,sizeof g5_sai,"%s",ult);
+      }
+    }   /* V-21: a entrada e a do VM15; a da aba, a do VM5; entre 2, 1 + 2 e 2 x 2 so as caixas andam (T8) */
     if(modal_tela(ult)&&!modal_tela(screen)){snprintf(modal_sai,sizeof modal_sai,"%s",ult);modal_sai_t=1;}
     snprintf(ult,sizeof ult,"%s",screen);
   }
@@ -1646,12 +1657,13 @@ int g5ui_draw(void){
     if(!strncmp(screen,"vod-",4))v21_lado_passo(dt);
     else gv_side=anim_mola2(&gv_side_v,gv_side,(vod_sidebar||gv_side_open)?1:0,dt,T21_SCROLL);
     int vm5=v21_vm5_ida();
-    float og=gfx_opacidade_grupo,pa=vm5?v21_vm5_entra():anim_suave(page_t);
+    float og=gfx_opacidade_grupo,pa=vm5?v21_vm5_entra():g5_entra(page_t);
     char cur[48];snprintf(cur,sizeof cur,"%s",screen);
     int md=modal_tela(cur);
     /* VM5 ida: o fundo do Guia fica sob a cena que entra; o heroi e a dock
      * da Grade saem por cima dela, sob o conteudo do VOD. */
     if(vm5){v21_vm5_cena_a=v21_vm5_cena();if(v21_vm5_cena_a<1)v21_vm5_fantasma(v21_vm5_guia_video,1);}
+    g5_sai_desenhar(dt,g5_sai_guia);
     if(!strncmp(cur,"multiview-",10));   /* fundo e barra proprios (M-01..M-06) */
     else if(md){
       int sem0=sem_foco,ptr0=gd_sem_ponteiro,cf0=gd_cab_fundo;
@@ -1662,7 +1674,7 @@ int g5ui_draw(void){
     v21_vm5_cena_a=1;
     if(vm5)v21_vm5_fantasma(v21_vm5_guia_conteudo,v21_vm5_sai());
     gfx_opacidade_grupo=og*pa;
-    if(pa<1&&!vm5)gfx_transformar(960,540,1,0,18*(1-pa));
+    if(page_t<1&&!vm5)gfx_transformar(960,540,1,0,18*(1-anim_suave(page_t)));
     const char *pg=md?modal_pagina():cur;
     if(pg){
       if(md){snprintf(screen,sizeof screen,"%s",pg);sem_foco=1;gd_sem_ponteiro=1;}
@@ -3184,6 +3196,14 @@ static void gv_como(const char *nome,void (*f)(void)){
 /* So as paginas cujo desenho nao muda nada fora dele podem sair em fusao. */
 static int gv_pag_fantasma(const char *s){return !strcmp(s,"grade")||!strcmp(s,"cartoes")||!strcmp(s,"esportes-ligas");}
 static void gv_pag_desenhar_velha(void){if(!strcmp(screen,"esportes-ligas"))gv_sports_screen();else gd_pagina(0);}
+/* Desenha a tela `nome`, parada e sem alvos, a `ms` da saida de 80 ms. */
+static void gv_saindo(const char *nome,void (*f)(void),float ms){
+  float og=gfx_opacidade_grupo,dt=gv_dt;int reg=gv_reg,sf=sem_foco,sp=gd_sem_ponteiro,pa=gv_ff_parado;
+  gfx_opacidade_grupo=og*anim_clamp(1-ms/80,0,1);
+  gv_dt=0;gv_reg=0;sem_foco=1;gd_sem_ponteiro=1;gv_ff_parado=1;
+  gv_como(nome,f);
+  gv_dt=dt;gv_reg=reg;sem_foco=sf;gd_sem_ponteiro=sp;gv_ff_parado=pa;gfx_opacidade_grupo=og;
+}
 /* A pagina que sai some em 80 ms embaixo da que entra, em vez de cortar. */
 static void gv_pag_trocar(const char *nova,int vm5){
   if(strcmp(gv_pag_ult,nova)){
@@ -3193,11 +3213,12 @@ static void gv_pag_trocar(const char *nova,int vm5){
   }
   if(gv_pag_ms>=80)return;
   gv_pag_ms+=gv_dt*1000;
-  float og=gfx_opacidade_grupo,dt=gv_dt;int reg=gv_reg,sf=sem_foco,sp=gd_sem_ponteiro,pa=gv_ff_parado;
-  gfx_opacidade_grupo=og*anim_clamp(1-gv_pag_ms/80,0,1);
-  gv_dt=0;gv_reg=0;sem_foco=1;gd_sem_ponteiro=1;gv_ff_parado=1;
-  gv_como(gv_pag_de,gv_pag_desenhar_velha);
-  gv_dt=dt;gv_reg=reg;sem_foco=sf;gd_sem_ponteiro=sp;gv_ff_parado=pa;gfx_opacidade_grupo=og;
+  gv_saindo(gv_pag_de,gv_pag_desenhar_velha,gv_pag_ms);
+}
+static void g5_sai_guia(void){gd_cabecalho();gv_pag_desenhar_velha();}
+static void g5_sai_desenhar(float dt,void (*f)(void)){
+  if(g5_sai_ms>=80)return;
+  g5_sai_ms+=dt*1000;gv_saindo(g5_sai,f,g5_sai_ms);
 }
 static int gv_ilha_nome(const char *s){return gd_folha_ilha(s)||!strcmp(s,"numero");}
 static void gv_folha(void){
@@ -3344,7 +3365,9 @@ static void gv_restaurar_foco_id(const G5FocoId *src){
 }
 static void gv_screen(void){
   static Uint32 ult;Uint32 agora=SDL_GetTicks();
-  gv_dt=ult&&agora>ult?fminf((float)(agora-ult)/1000.0f,.05f):0;ult=agora;
+  gv_dt=ult&&agora>ult?fminf((float)(agora-ult)/1000.0f,.05f):0;
+  if(agora-ult>400)gv_dt=1/60.0f;   /* voltando de outra tela: o 1o quadro nao gasta 50 ms da entrada */
+  ult=agora;
   gv_snapshot();gv_janela();
   GuiaFonteSaude falha;
   int err=!strcmp(screen,"fontes-erro")&&gv_fonte_falha(&falha),ov=gv_overlay();
@@ -3425,25 +3448,28 @@ static void gv_screen(void){
    * reabre; as fileiras do VOD saem por cima da Grade, que entra sem subir. */
   int vm5=v21_vm5_volta();
   if(vm5){v21_vm5_cena_a=v21_vm5_cena();v21_cena_desenhar();v21_vm5_cena_a=1;v21_vm5_fantasma(page_draw,v21_vm5_sai());}
+  g5_sai_desenhar(gv_dt,mv_fantasma);
   /* Troca de pagina: o conteudo entra subindo, nunca aparece de estalo. */
-  float pa=vm5?v21_vm5_entra():anim_suave(gv_pag_t);
+  float pa=vm5?v21_vm5_entra():g5_entra(gv_pag_t),sobe=18*(1-anim_suave(gv_pag_t));
+  if(gv_pag_t>=1)g5_sai_ms=1e3f;
+  float cab=g5_sai_ms<1e3f?og*pa:og;   /* vindo do Multiview o cabecalho entra com a pagina */
   gv_pag_trocar(ov?gv_pagina:screen,vm5);
   int esp=!strncmp(ov?gv_pagina:screen,"esportes-",9);
   int ptr_ant=gd_sem_ponteiro;
   if(ov)gd_sem_ponteiro=1;   /* camada de origem desenha sem registrar eventos/hitboxes */
   if(esp){
-    gv_reg=topo&&!ov;gd_cabecalho();gv_reg=0;
-    gfx_opacidade_grupo=og*pa;if(pa<1)gfx_transformar(960,540,1,0,18*(1-pa));
+    gfx_opacidade_grupo=cab;gv_reg=topo&&!ov;gd_cabecalho();gv_reg=0;
+    gfx_opacidade_grupo=og*pa;if(gv_pag_t<1)gfx_transformar(960,540,1,0,sobe);
     if(gv_side_open||gd_lado_alfa>.001f){gv_reg=topo&&gv_side_open&&!ov;gd_lado();gv_reg=0;}
     if(ov){gfx_sem_transformar();gfx_opacidade_grupo=og;gv_como(gv_pagina,gv_sports_screen);}
     else{gv_reg=1;gv_sports_screen();gv_reg=0;}
     gfx_sem_transformar();gfx_opacidade_grupo=og;
   }else{
-    gfx_opacidade_grupo=og*pa;if(pa<1&&!vm5)gfx_transformar(960,540,1,0,18*(1-pa));
+    gfx_opacidade_grupo=og*pa;if(gv_pag_t<1&&!vm5)gfx_transformar(960,540,1,0,sobe);
     gd_pagina(sai&&!ov);
     gfx_sem_transformar();gfx_opacidade_grupo=og;
     gv_reg=topo&&gv_side_open&&!ov;gd_lado();gv_reg=0;
-    gv_reg=topo&&!ov;gd_cabecalho();gv_reg=0;
+    gfx_opacidade_grupo=cab;gv_reg=topo&&!ov;gd_cabecalho();gv_reg=0;gfx_opacidade_grupo=og;
   }
   gd_sem_ponteiro=ptr_ant;
   if(ov||sai){
