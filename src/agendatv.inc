@@ -730,11 +730,12 @@ static int tvFusMuda;             // desenhando a vista que sai
 static float tvFusTxt = 1.0f;     // no mes: o texto troca em sequencia, as casas em fusao
 static void tvFusaoPasso(TvFusao *u, int quer, int espera) {
   float dt = anim_dt_quadro;
-  int nova = !u->q || anim_quadro_id - u->q > 12u || dt <= 0.0f || anim_politica_reduzida;
+  int nova = !u->q || anim_quadro_id - u->q > 12u || dt <= 0.0f;
   if (u->q == anim_quadro_id && u->q) return;
   u->q = anim_quadro_id;
   if (nova) { u->de = u->ate = u->quer = quer; u->ms = 1.0e6f; u->calma = 1.0f; return; }
-  u->ms += dt * 1000.0f;
+  // Reduzido, a fusao inteira cabe em 120 ms.
+  u->ms += dt * 1000.0f * (anim_politica_reduzida ? TV_FUSAO_NOVA / 120.0f : 1.0f);
   if (quer != u->quer) {
     // O primeiro passo depois de um descanso troca ja; os seguidos esperam.
     int seguido = espera && u->calma < TV_FUSAO_CALMA * 1.8f;

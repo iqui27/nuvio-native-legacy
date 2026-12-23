@@ -17,6 +17,7 @@ __attribute__((weak)) int travaui_aberta(void) { return 0; }
 #include "svdesenho.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "fusao.h"
 #include "gfx.h"
 #include "text.h"
 #include "tex_cache.h"
@@ -602,7 +603,7 @@ void amigoperfil_atualizar(float dt, Uint32 agora) {
   f07_seg_passo(&apAbas, dt);
   if (apAbas.red) apAbas.atual = apAbas.para;
   if (apDescer && (!apAbas.ativo || apAbas.ms >= F07_T1_ABRE_MS * .5f)) apDescerDaAba();
-  entrada = red ? 1.0f : anim_mola(entrada, 1.0f, dt, NV_MOLA_TELA);
+  entrada = fusao_mola(entrada, 1.0f, dt, NV_MOLA_TELA);
   if (apSincronizarTrava()) return;
   for (i = 0; i < AP_AMIGO_MAX; i++) {
     float alvo = (!apVisao && fila == AP_F_AMIGOS && col == i) ? 1.0f : 0.0f;

@@ -15,6 +15,7 @@
 #include "tex_cache.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "fusao.h"
 #include "f07_motion.h"
 #include "movimento.h"
 #include "revela.h"
@@ -1689,7 +1690,6 @@ void conquistas_abrir(void) {
   filtrar();
   foco = hubSub == HUB_JORNADAS ? inicial_jornada() : inicial_conquistas();
   guardar_foco();
-  if (ajustes_animacoes_reduzidas()) entrada = 1.0f;
 }
 
 void conquistas_abrir_do_perfil(void) {
@@ -3106,5 +3106,5 @@ void conquistas_atualizar(float dt, Uint32 agora) {
   if (!aberto) t7Dip.ativo = 0;
   hubPrev = hubSub;
   viewPrev = view;
-  entrada = red ? (float)aberto : anim_rampa(entrada, (float)aberto, dt, aberto ? ABRIR_MS : FECHAR_MS);
+  entrada = fusao_rampa(entrada, (float)aberto, dt, aberto ? ABRIR_MS : FECHAR_MS);
 }

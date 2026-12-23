@@ -20,6 +20,7 @@
 #include "f06_mov.h"
 #include "anim.h"
 #include "focovivo.h"
+#include "fusao.h"
 #include "artechega.h"
 #include "revela.h"
 #include "ajustes.h"
@@ -3236,7 +3237,7 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   if (!layout_rolagem_livre()) toqueLivre = toqueNasAbas = 0;
 #endif
   float alvo, maxY;
-  anim = anim_mola(anim, aberta ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  anim = fusao_mola(anim, aberta ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (!aberta) { ctxhold_cancelar(&hold); return; }
   vtRepouso = ajustes_animacoes_reduzidas() ? (tabFocus ? 0.0f : 1.0f)
                                             : anim_mola(vtRepouso, tabFocus ? 0.0f : 1.0f, dt, NV_MOLA_FOCO);

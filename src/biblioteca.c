@@ -93,6 +93,7 @@
 #include "trakt.h"
 #include "artechega.h"
 #include "textopeso.h"
+#include "fusao.h"
 #include <pthread.h>
 #include "simkl.h"
 #include "gfx.h"
@@ -4415,8 +4416,8 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
 #ifdef NV_TOUCH_UI
   if (!layout_rolagem_livre()) toqueLivre = 0;
 #endif
-  animTela = anim_mola(animTela, sair ? 0 : 1, dt, NV_MOLA_TELA);
-  animVista = anim_rampa(animVista, 1, dt, 160);
+  animTela = fusao_mola(animTela, sair ? 0 : 1, dt, NV_MOLA_TELA);
+  animVista = fusao_rampa(animVista, 1, dt, 160);
   vistaMs = fminf(vistaMs + dt * 1000.0f, 5000.0f);
   // B0-M2 T1: morph lista <-> mosaico (500 ms normal, 120 ms reduzido).
   if (listaMorphAtivo) {
@@ -4440,7 +4441,7 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
     biblioteca_evento_(&seta);
   }
   if (setaPendenteVista && vistaTipo != 2) setaPendenteVista = 0;
-  animFonteCab = anim_rampa(animFonteCab, 1, dt, 240);
+  animFonteCab = fusao_rampa(animFonteCab, 1, dt, 240);
   // Uma camada por cima apaga o foco daqui com a mesma mola, e nao de um quadro
   // para o outro.
   const int camada = bibCamadaSobre();
@@ -4453,7 +4454,7 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
 #ifdef NV_TPK
   if (modo == MODO_LISTAS && !temAberta && listaTab == 4) torboxbib_ui_atualizar();
 #endif
-  compartA = anim_mola(compartA, compartilha, dt, NV_MOLA_TELA);
+  compartA = fusao_mola(compartA, compartilha, dt, NV_MOLA_TELA);
   compartForma = mov_mola_assenta(&compartFormaV, compartForma, compartilha, dt, MOV_MODAL_W, MOV_MODAL_Z);
   {
     int red = bibReduzido();
@@ -4478,7 +4479,7 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
   { int i = celulaEmFoco();
     if (listasMinhas() && i >= 0 && i != painelIdx) { painelIdx = i; animPainelTroca = 0; }
     if (painelIdx >= nCelulas) painelIdx = -1;
-    animPainelTroca = anim_rampa(animPainelTroca, 1, dt, 160); }
+    animPainelTroca = fusao_rampa(animPainelTroca, 1, dt, 160); }
   lerPref();
   atualizarFonte();
   if (teclado_aberto()) teclado_atualizar(dt, agora);
@@ -9098,7 +9099,7 @@ void biblioteca_desenhar(Uint32 agora) {
   TXT_INI();
   float opacity = gfx_opacidade_grupo;
   gfx_opacidade_grupo *= animTela;
-  gfx_transformar(0, 0, 1, 0, (1 - animTela) * NV_ENTRA_DY);
+  gfx_transformar(0, 0, 1, 0, bibReduzido() ? 0 : (1 - animTela) * NV_ENTRA_DY);
   biblioteca_desenhar_(agora);
   if (origensOverlay()) {
     float hs = gfx_escala();

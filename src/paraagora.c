@@ -10,6 +10,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "anim.h"
+#include "fusao.h"
 #include "focovivo.h"
 #include "ajustes.h"
 #include "idioma.h"
@@ -920,17 +921,17 @@ void paraagora_ilha_x(float x) { if (x > 1000.0f) xIlha = x; }
 // Abre com a mola da tela; sair e mais rapido. Reduzido: fade de 120 ms.
 static void telaPasso(float *k, float *v, int aberta, float dt) {
   float alvo = aberta ? 1.0f : 0.0f;
-  if (reduzido()) { *k = anim_rampa(*k, alvo, dt, 120.0f); *v = 0; return; }
+  if (reduzido()) { *k = fusao_rampa(*k, alvo, dt, 120.0f); *v = 0; return; }
   *k = anim_clamp(anim_mola2(v, *k, alvo, dt, aberta ? 12.0f : 15.0f), 0.0f, 1.0f);
   if (fabsf(*k - alvo) < 0.002f && fabsf(*v) < 0.05f) { *k = alvo; *v = 0; }
 }
 static int destParado(void) { return !focoRapido || relMs() - focoEm >= 140u; }
 static float destEntra(void) {
-  return reduzido() ? anim_clamp(destMs / 120.0f, 0, 1) : anim_clamp((destMs - 50.0f) / (PA_DEST_MS - 50.0f), 0, 1);
+  return reduzido() ? anim_clamp((destMs - 50.0f) / 70.0f, 0, 1) : anim_clamp((destMs - 50.0f) / (PA_DEST_MS - 50.0f), 0, 1);
 }
 static void arteVida(PaArte *a, float dt, int comPressa) {
   a->vida += dt * 1000.0f;
-  a->u = anim_rampa(a->u, 1.0f, dt, reduzido() ? 120.0f : comPressa ? 160.0f : PA_ARTE_MS);
+  a->u = fusao_rampa(a->u, 1.0f, dt, reduzido() ? 120.0f : comPressa ? 160.0f : PA_ARTE_MS);
 }
 static void focoPasso(float dt) {
   const CatItem *c = vista == V_QUIZ ? NULL : atual(NULL);
@@ -1069,8 +1070,8 @@ static float chegada(const char *url, int pronta) {
     return 0.0f;
   }
   if (i == 32) return 1.0f;
-  if (anim_politica_reduzida || anim_dt_quadro <= 0.0f || anim_quadro_id - falta[i].q > 12u) falta[i].u = 1.0f;
-  else if (falta[i].q != anim_quadro_id) falta[i].u += anim_dt_quadro / 0.2f;
+  if (anim_dt_quadro <= 0.0f || anim_quadro_id - falta[i].q > 12u) falta[i].u = 1.0f;
+  else if (falta[i].q != anim_quadro_id) falta[i].u += anim_dt_quadro / (anim_politica_reduzida ? 0.12f : 0.2f);
   falta[i].q = anim_quadro_id;
   if (falta[i].u >= 1.0f) { falta[i].h = 0; return 1.0f; }
   return falta[i].u;
@@ -1370,7 +1371,7 @@ static void trocaObra(void (*fn)(const CatItem *, float, float), const CatItem *
   if (paginaMuda) { fn(c, a, dy); return; }
   const CatItem *novo = itemDe(destId, NULL), *velho = destAnt[0] ? itemDe(destAnt, NULL) : NULL;
   if (destMs >= PA_DEST_MS || !velho) { fn(novo && vista == V_INICIO ? novo : c, a, dy); return; }
-  float sai = destDe * (1.0f - anim_clamp(destMs / (reduzido() ? 120.0f : 80.0f), 0, 1)), entra = destEntra();
+  float sai = destDe * (1.0f - anim_clamp(destMs / (reduzido() ? 50.0f : 80.0f), 0, 1)), entra = destEntra();
   if (sai > 0.004f) fn(velho, a * sai, dy);
   if (entra > 0.004f && novo) fn(novo, a * entra, dy);
 }
