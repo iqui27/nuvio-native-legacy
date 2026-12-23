@@ -5267,15 +5267,6 @@ static void dkFocoSeg(GfxRect r, float raioPx, float v, float a) {
   dkAro(r, raioPx, 2.0f, NV_C_TEXT_PRIMARY, v * a);
 }
 
-// CARTAO NEUTRO em repouso (#FFFFFF08 com fio #FFFFFF14), que recebe o foco de
-// linha por cima quando ele mesmo e o alvo.
-static void superficieCaixa(GfxRect r, float raio, float f, float a) {
-  float px = raio * (r.w < r.h ? r.w : r.h);
-  dkBranco(r, px, 0x08, a);
-  dkAroBranco(r, px, 0x14, a);
-  superficieItem(r, raio, f, a);
-}
-
 // FOCO DE BOTAO: repouso em $glass-chip; em foco a pilula clara #F4F5F7 com a
 // tinta #101828 (D3-05 Criar, D4-05 Abrir o Explorar).
 #define DK_BTN_FOCO NV_C_HOME21_C_F4F5F7FF
@@ -5453,12 +5444,6 @@ static void capaIlha(float dx, float y, float h, const char *url, float a) {
   GfxRect c = { SP_X + dx + SP_LINHA_X + SP_LINHA_W - SP_LINHA_PADX - SPI_CAP_W,
                 y + (h - SPI_CAP_H) * 0.5f, SPI_CAP_W, SPI_CAP_H };
   capaArte(c, url, SPI_CAP_RAIO, a);
-}
-// Nota do IMDb em texto ("IMDb 8,1"), com o separador do idioma.
-static void notaTexto(char *dst, size_t tam, int nota) {
-  if (nota <= 0) { dst[0] = 0; return; }
-  snprintf(dst, tam, idioma_ponto_decimal(ajustes_idioma()) ? "IMDb %d.%d" : "IMDb %d,%d",
-           nota / 10, nota % 10);
 }
 // Junta `parte` ao fim de `dst` com " · ".
 static void juntar(char *dst, size_t tam, const char *parte) {

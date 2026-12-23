@@ -69,9 +69,9 @@ enum { PAUSAO_FOCO_ACOES = 0,
        PAUSAO_FOCO_SENSE = 1,
        PAUSAO_FOCO_COM   = 2 };
 
-#define PAUSAO_ACOES_H_PX 48.0f
+#define PAUSAO_ACOES_H_PX 60.0f
 #define PAUSAO_SENSE_W_PX 728.0f
-#define PAUSAO_SENSE_H_PX 56.0f
+#define PAUSAO_SENSE_H_PX 52.0f
 
 // Uma vez por quadro, ANTES do desenho. `podeSubir` e a traducao de
 // canShowPauseOverlay (:7299) e quem a monta e o player, que e o unico que sabe
