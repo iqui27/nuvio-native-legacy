@@ -229,6 +229,7 @@ static SenseUi S;
 static SenseUi cenaAntes, cenaVelha;
 static int     cenaAntesPs[2], cenaVelhaPs[2], cenaSemAlvos;
 static float   cenaSaiA;                 /* alfa da cena que sai; 0 = nenhuma */
+static float   cenaSegura;               /* s restantes com a pergunta anterior no ar enquanto a proxima nao chega */
 #define SUI_FOCO_K     17.0f
 #define CENA_SAI_MS    80.0f
 #define CENA_ENTRA_MS  160.0f
@@ -900,6 +901,7 @@ static void pararVozSeAtiva(void) {
 static void pedirGuiada(const char *estado) {
   S.scrollY = S.scrollAlvo = 0.0f;
   S.ultimaGenFoco = 0;
+  cenaSegura = 0.6f;
   senseacao_pedir(estado);
   S.est = senseacao_overlay_estado(&S.resp);
   construirTargets(0.0f);
@@ -2845,7 +2847,7 @@ void senseui_atualizar(float dt, Uint32 agora) {
     S.dotAlpha = 0.0f;
     S.palcoW = S.veu = 0.0f;
     S.cenaId = 0;
-    cenaSaiA = 0.0f;
+    cenaSaiA = cenaSegura = 0.0f;
     liberarMinis();
     return;
   }
@@ -2868,10 +2870,6 @@ void senseui_atualizar(float dt, Uint32 agora) {
     }
   }
 
-  if (S.cenaId && S.alpha > 0.05f && cenaSaiA <= 0.0f) {
-    cenaAntes = S;
-    psEstados(&cenaAntesPs[0], &cenaAntesPs[1]);
-  }
   SenseEstado prevEst = S.est;
   S.est = senseacao_overlay_estado(&S.resp);
   if (S.daPausa && pausao_segurar_ambiente) pausao_segurar_ambiente(agora);
@@ -2915,6 +2913,12 @@ void senseui_atualizar(float dt, Uint32 agora) {
   { float w = SUI_W, h = S.stageH > 8.0f ? S.stageH : 220.0f;
     uint32_t id = (uint32_t)S.est * 131071u + (uint32_t)S.resp.geracao * 31u + (uint32_t)senseacao_pagina_atual() + (uint32_t)S.overlay * 65537u;
     if (S.pausa) id = psCenaId();
+    if (S.est != SENSE_EST_PENSANDO || !S.cenaId) cenaSegura = 0.0f;
+    else if (cenaSegura > 0.0f) {   /* passo da guiada: nada de palco vazio no meio */
+      cenaSegura = fmaxf(0.0f, cenaSegura - dt);
+      id = S.cenaId;
+      w = S.palcoW; h = S.palcoH;
+    }
     if (red || S.palcoW < 1.0f || S.alpha < 0.05f) { S.palcoW = w; S.palcoH = h; S.palcoVW = S.palcoVH = 0.0f; }
     else {
       S.palcoW = anim_mola2(&S.palcoVW, S.palcoW, w, dt, NV_MOTION_GLIDE_W);
@@ -2938,7 +2942,11 @@ void senseui_atualizar(float dt, Uint32 agora) {
       if (cenaSaiA <= 0.0f) S.cenaT = fminf(1.0f, S.cenaT + dt * 1000.0f / (red ? meio : CENA_ENTRA_MS)); }
     { float alvo = palcoTipo() == PALCO_RESPOSTA ? 0.94f : 0.854f;
       S.veu = red || S.veu <= 0.0f ? alvo : anim_mola(S.veu, alvo, dt, NV_MOTION_VEIL_K); } }
-
+  // Guardada no fim do passo: a tecla do proximo quadro ja pode mudar a resposta.
+  if (S.cenaId && S.alpha > 0.05f && cenaSaiA <= 0.0f && cenaSegura <= 0.0f) {
+    cenaAntes = S;
+    psEstados(&cenaAntesPs[0], &cenaAntesPs[1]);
+  }
 }
 
 // ------------------------------------------------------------ desenho --------
@@ -4108,15 +4116,12 @@ static void desenharCenaGuiada(const SenseBloco *bl, float curY, float a) {
 static void desenharCenaPergunta(const SenseBloco *bl, float curY, float a) {
   /* F-22M (x1tW71/uv2vG): cada etapa troca em 240 ms — indicador, texto e
      cartoes juntos, subindo 8 px; reduzido troca direto. O ancoradouro do
-     painel (topo direito) nao se mexe. */
-  { static uint64_t genVista; static Uint32 tEtapa;
-    Uint32 agora = SDL_GetTicks();
-    if (S.resp.geracao != genVista) { genVista = S.resp.geracao; tEtapa = agora; }
-    if (!ajustes_animacoes_reduzidas() && agora - tEtapa < 240u) {
-      float u = (float)(agora - tEtapa) / 240.0f, ec = 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);
-      a *= ec;
-      curY += 8.0f * (1.0f - ec);
-    } }
+     painel (topo direito) nao se mexe. A opacidade ja vem da troca de cena
+     (80 de saida + 160 de entrada): aqui so os 8 px, no mesmo relogio. */
+  if (!ajustes_animacoes_reduzidas()) {
+    float v = 1.0f - anim_clamp(S.cenaT, 0.0f, 1.0f);
+    curY += 8.0f * v * v * v;
+  }
   if (perguntaTempo(bl)) desenharCenaTempo(bl, curY, a);
   else desenharCenaGuiada(bl, curY, a);
 }
@@ -4839,13 +4844,13 @@ static void desenharCena(float a) {
   }
 }
 // A cena anterior, pelo estado guardado quando ela trocou (80 ms de saida).
-static void desenharCenaVelha(float a) {
+static void desenharCenaVelha(const SenseUi *cena, const int *ps, float a) {
   static SenseUi atual;
   int v, r;
   atual = S;
   psEstados(&v, &r);
-  S = cenaVelha;
-  psPorEstados(cenaVelhaPs[0], cenaVelhaPs[1]);
+  S = *cena;
+  psPorEstados(ps[0], ps[1]);
   cenaSemAlvos = 1;
   desenharCena(a);
   cenaSemAlvos = 0;
@@ -4886,7 +4891,8 @@ void senseui_desenhar(Uint32 agora) {
 
   // A cena que sai apaga no lugar antes de a nova entrar: nunca as duas a meia luz,
   // nem um quadro de palco vazio.
-  if (cenaSaiA > 0.0f) desenharCenaVelha(a * cenaSaiA);
+  if (cenaSegura > 0.0f) desenharCenaVelha(&cenaAntes, cenaAntesPs, a);
+  else if (cenaSaiA > 0.0f) desenharCenaVelha(&cenaVelha, cenaVelhaPs, a * cenaSaiA);
   else { float u = anim_clamp(S.cenaT, 0.0f, 1.0f); desenharCena(a * u * u * (3.0f - 2.0f * u)); }
   gfx_sem_recorte();
 }
