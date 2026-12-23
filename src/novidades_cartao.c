@@ -60,7 +60,7 @@
 #define ICONE         44.0f
 #define ABRIR_MS     320.0f
 #define FECHAR_MS    180.0f
-#define PAGINA_MS    420.0f
+#define PAGINA_MS    320.0f
 // A previa: 4,2 s por cena (o conteudo pode pedir mais), 0,55 s de passagem.
 #define CICLO_S        4.2f
 #define TROCA_S        0.55f
@@ -602,7 +602,6 @@ static void paginaNovidades(int pg, float y0, float a, float dx) {
   int i, g = 0, ng = 0, n = 0, k = 0;
   float fimAnterior = 0.0f;
   if (a <= 0.004f) return;
-  cabecalho(y0, a, dx);
   for (i = 0; i < nVis; i++) {
     if (pgVis[i] != pg) continue;
     n++;
@@ -727,16 +726,15 @@ static void rodape(float y0, float altura, float a) {
 }
 
 // A pagina `i` vista do ponto `pag` da troca: a que sai desliza para a
-// esquerda e some cedo; a que chega vem da direita e aparece depois (as duas
-// nunca cruzam inteiras). Igual a 2.0.2 com duas paginas.
+// esquerda e some antes de a outra aparecer: nunca um texto por cima do outro.
 static void visPagina(int i, float *alfa, float *dx) {
   float t = pag - (float)i, anda = ajustes_animacoes_reduzidas() ? 0.0f : 28.0f;
   if (t >= 0.0f) {
-    *alfa = 1.0f - anim_clamp(t * 1.6f, 0.0f, 1.0f);
+    *alfa = 1.0f - anim_clamp(t / 0.42f, 0.0f, 1.0f);
     *dx = -anda * sai3(t);
   } else {
     float u = 1.0f + t;
-    *alfa = anim_clamp((u - 0.35f) / 0.65f, 0.0f, 1.0f);
+    *alfa = anim_clamp((u - 0.38f) / 0.62f, 0.0f, 1.0f);
     *dx = anda * (1.0f - sai3(u));
   }
 }
@@ -781,7 +779,7 @@ static void desenharCorpo(void) {
     float hq = q < paginaApoio() ? alturaPag[q] : N_H;
     float t = pag - (float)p;
     // A pagina maior precisa caber enquanto estiver visivel (visPagina).
-    t = hp > hq ? anim_clamp((t - 0.625f) / 0.375f, 0, 1)
+    t = hp > hq ? anim_clamp((t - 0.42f) / 0.58f, 0, 1)
                 : anim_clamp(t / 0.35f, 0, 1);
     altura = lerp(hp, hq, t);
   }
@@ -809,6 +807,10 @@ static void desenharCorpo(void) {
                 0.55f * sai3(rec) * a); }
   }
 
+  // Entre duas paginas de novidades o titulo e o mesmo: fica parado.
+  { float al = 1.0f, dx = 0.0f;
+    if (pag >= (float)paginaApoio() - 1.0f) visPagina(paginaApoio() - 1, &al, &dx);
+    if (al > 0.004f) cabecalho(y0, a * al, dx); }
   for (i = 0; i <= paginaApoio(); i++) {
     float al, dx;
     if (fabsf(pag - (float)i) >= 1.0f) continue;
