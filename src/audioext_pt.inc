@@ -18,6 +18,7 @@ static const char *const AUDIOEXT_PT[][2] = {
   { "Audio from: %s · CH+/CH- to sync", "Áudio de: %s · CH+/CH- sincroniza" },
   { "Audio later", "Áudio mais tarde" },
   { "Audio of episode %d (this one)", "Áudio do episódio %d (este)" },
+  { "Audio source", "Fonte do áudio" },
   { "Audio sync", "Sincronia do áudio" },
   { "Audio sync adjusted by itself (%s).", "Sincronia do áudio ajustada sozinha (%s)." },
   { "Audio sync saved: %s", "Sincronia do áudio salva: %s" },
