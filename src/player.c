@@ -10553,7 +10553,9 @@ static void desenharAcoesEpisodioCorpo(void){
                     tipo==INTRO_CREDITOS?"Pular encerramento":"Pular abertura";
     int sel=sai?saiSel:(skipFoco&&visivel)||!visivel;
     saiTipo=tipo; saiSel=sel;
-    float sa = skipAnimAtivo ? skipAnim : 1.0f;
+    // O trecho nasce neste desenho e a curva so parte no proximo passo: ate la
+    // vale 0, senao o botao pisca inteiro por um quadro antes de entrar.
+    float sa = skipAnimAtivo || comVideo ? skipAnim : 1.0f;
     float dy = playerAnimReduzida() ? 0.0f : (1.0f - sa) * 16.0f;
     PlrAcaoTV acao = plrAcaoMedir("pl_skip-forward", i18n(rot), foco_vivo(&skipFoco, 0, sel), NULL, 0);
     acao.largura = fminf(acao.largura, NV_VTELA_W - 2 * PLR_MARGEM);
