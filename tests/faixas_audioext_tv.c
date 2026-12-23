@@ -299,6 +299,8 @@ void legenda_desligar(void) { }
 const char * legenda_idioma(const char *idioma, const char *arquivo) { return ""; }
 void legendasui_abrir(void) { }
 float legendasui_altura(void) { static float z; return z; }
+int legendasui_pagina(void) { return 0; }
+void legendasui_corpo_de(int pagina, GfxRect corpo, float a) { (void)pagina; (void)corpo; (void)a; }
 void legendasui_corpo(GfxRect corpo, float a) { }
 int legendasui_evento(const SDL_Event *e) { static int z; return z; }
 void legendasui_id_addon(const Legenda *l, char out[24]) { out[0] = 0; }
@@ -347,6 +349,17 @@ int tex_falhou(const char *caminho) { static int z; return z; }
 GLuint tex_obter_larg(const char *caminho, float largLayout) { static GLuint z; return z; }
 float txt_bloco(TxtEstilo estilo, const char *s, int r, int g, int b, float x, float y, float larg, float leading, float alpha, int maxLinhas) { static float z; return z; }
 float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b, float x, float y, float larg, float leading, float alpha, int maxLinhas) { static float z; return z; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
+  (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a;
+}
+void txt_desenhar_rect(TxtLinha l, GfxRect q, float r, float g, float b, float a) {
+  (void)l; (void)q; (void)r; (void)g; (void)b; (void)a;
+}
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  (void)x; (void)y; (void)w; (void)h;
+  return (GfxRecorteAnt){0};
+}
+void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { }
 int txt_largura(TxtEstilo estilo, const char *s) { static int z; return z; }
 TxtLinha txt_linha_corta_familia(TxtEstilo estilo, const char *s, int r, int g, int b, int a, float maxW, TxtFamilia familia) { (void)familia; return txt_linha_corta(estilo, s, r, g, b, a, maxW); }

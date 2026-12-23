@@ -5026,13 +5026,45 @@ static void corpoSinc(GfxRect c, float a) {
 }
 #include "faixas_fonte.inc"
 
+// TROCA DE PAGINA DENTRO DA MESMA ILHA: o corpo antigo sai em 80 ms e o novo
+// entra em 160, cada um no tamanho FINAL dele e preso a borda direita. A caixa
+// muda em volta; o texto nao estica nem anda com ela.
+enum { PG_NADA, PG_ESTILO, PG_LEGENDAS, PG_SINC, PG_FONTE, PG_AUDIO, PG_N };
+static struct { int pag, sub, antes, subAntes; float ms, w[PG_N], h[PG_N]; unsigned quadro; } ilPag;
+
+static int pagDeAgora(void) {
+  if (faixas_estilo_topo() || (!aberta && animTopo > 0.5f)) return PG_ESTILO;
+  return modo ? PG_LEGENDAS : sincEd ? PG_SINC : exPagAtiva() ? PG_FONTE : PG_AUDIO;
+}
+static void corpoPagina(int pag, int sub, GfxRect c, float a) {
+  float w = ilPag.w[pag], h = ilPag.h[pag];
+  if (a <= 0.002f) return;
+  if (w > 0.0f && !telefoneui_ativo()) c = (GfxRect){ c.x + (c.w - w) * (plrilha_direita() ? 1.0f : 0.0f), c.y, w, h };
+  if (pag == PG_ESTILO) corpoEstilo(c, a);
+  else if (pag == PG_LEGENDAS) {
+    if (modo && sub == legendasui_pagina()) legendasui_corpo(c, a);
+    else legendasui_corpo_de(sub, c, a);
+  } else if (pag == PG_SINC) corpoSinc(c, a);
+  else if (pag == PG_FONTE) corpoExt(c, a);
+  else { int m = modo; modo = 0; corpoLista(c, a); modo = m; }
+}
 static void corpoIlha(GfxRect c, float a, void *u) {
+  int pag = pagDeAgora(), sub = pag == PG_LEGENDAS ? legendasui_pagina() : 0;
   (void)u;
-  if (faixas_estilo_topo() || (!aberta && animTopo > 0.5f)) corpoEstilo(c, a);
-  else if (modo) legendasui_corpo(c, a);
-  else if (sincEd) corpoSinc(c, a);
-  else if (exPagAtiva()) corpoExt(c, a);
-  else corpoLista(c, a);
+  if (!anim_quadro_id || ilPag.quadro != anim_quadro_id) {
+    ilPag.ms = fminf(1000.0f, ilPag.ms + anim_dt_quadro * 1000.0f);
+    if (anim_dt_quadro <= 0.0f || anim_quadro_id - ilPag.quadro > 12u) {   // a ilha acabou de abrir
+      ilPag.pag = pag; ilPag.sub = sub; ilPag.ms = 1000.0f;
+    } else if (pag != ilPag.pag || sub != ilPag.sub) {
+      ilPag.antes = ilPag.pag; ilPag.subAntes = ilPag.sub; ilPag.pag = pag; ilPag.sub = sub; ilPag.ms = 0.0f;
+      // A pagina de fonte e a de sincronia ja perderam o estado: so entra a nova.
+      if (ilPag.antes == PG_FONTE || ilPag.antes == PG_SINC) ilPag.antes = PG_NADA;
+    }
+    ilPag.quadro = anim_quadro_id;
+  }
+  if (ilPag.antes && ilPag.ms < 80.0f)
+    corpoPagina(ilPag.antes, ilPag.subAntes, c, a * (1.0f - (ilPag.ms + 16.0f) / 96.0f));
+  corpoPagina(pag, sub, c, a * anim_clamp((ilPag.ms - (ilPag.antes ? 56.0f : -16.0f)) / (ilPag.antes ? 144.0f : 160.0f), 0.0f, 1.0f));
 }
 
 static void faixas_desenharCorpo_(Uint32 agora);
@@ -5076,6 +5108,7 @@ static void faixas_desenharCorpo_(Uint32 agora) {
       }
       p.w = est ? NV_TELA_W - 144.0f : (!sincEd && !exPagAtiva() && !telefoneui_ativo() ? 640.0f : IL_W);
       p.h = est ? alturaEstilo() : modo ? legendasui_altura() : sincEd ? alturaSinc() : exPagAtiva() ? alturaExt() : alturaLista(0);
+      { int pg = pagDeAgora(); ilPag.w[pg] = p.w; ilPag.h[pg] = p.h; }
       p.corpo = corpoIlha;
       plrilha_pedir(&p); } }
 }

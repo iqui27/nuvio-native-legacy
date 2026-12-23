@@ -1795,6 +1795,17 @@ void legendasui_corpo(GfxRect c, float a) {
     gfx_recorte(c.x, c.y, c.w, c.h);
   }
 }
+int legendasui_pagina(void) { return (mais ? 1 : 0) | (ver ? 2 : 0) | (verQ ? 4 : 0) | alvo << 3; }
+void legendasui_corpo_de(int pagina, GfxRect c, float a) {
+  int m = mais, v = ver, q = verQ, al = alvo, f = foco, r = rolagem;
+  char chave[sizeof focoChave];
+  memcpy(chave, focoChave, sizeof chave);
+  mais = pagina & 1; ver = (pagina & 2) != 0; verQ = (pagina & 4) != 0; alvo = pagina >> 3;
+  legendasui_corpo(c, a);
+  mais = m; ver = v; verQ = q; alvo = al; foco = f; rolagem = r;
+  memcpy(focoChave, chave, sizeof chave);
+  montarLinhas();
+}
 
 // --- the second subtitle on screen ---------------------------------------------------
 // TOP BAND. The primary keeps the bottom (where the person's position setting
