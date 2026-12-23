@@ -1087,6 +1087,8 @@ IGNORAR_POR_ARQUIVO = {
     # Local do pc no relatorio de queda (log e arquivo do crash), nunca tela.
     "src/queda.c": {"0x%lx (fora de qualquer modulo)"},
     "src/senseacao.c": {
+        # Consulta interna do buscador do catalogo ("sem terror"); nunca aparece.
+        "sem %s ",
         # Stopwords e palavras-chave de busca da base local do Nuvio Sense.
         "uma", "dos", "para", "sem", "que", "assistir", "fileira", "sobre", "entre",
         # Caudas removidas ao extrair nomes e prefixos das ações de voz/texto.
