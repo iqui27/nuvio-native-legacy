@@ -65,6 +65,9 @@ static int nPilha;
 static int pediuAbrir, pediuAbrirIdx;
 static int sair, pediuRelogio, pediuSalvar, pediuSalvarIdx, pediuPerguntas;
 static int reduzLocal;
+// Aberto pela pagina do titulo ("Mais como este"): a obra de origem. Voltar na
+// ficha dela devolve a pagina (pediuAbrir) em vez de cair nas escolhas.
+static char origemPagina[64];
 static unsigned revLista;           // cat_revisao() da montagem
 static float tempo;
 // Movimento
@@ -260,7 +263,7 @@ static int montarConexoes(const char *origem, PaNivel *out) {
   for (int nivel = 3; nivel >= 1; nivel--)
     for (int i = 0; i < cat_n() && out->n < PA_ESCOLHAS; i++) {
       const CatItem *c = cat_item(i);
-      if (!c || !ehFilme(c) || !c->imdb[0] || !c->poster[0]) continue;
+      if (!c || ehFilme(c) != ehFilme(o) || !c->imdb[0] || !c->poster[0]) continue;
       if (!strcmp(c->imdb, origem) || naPilha(c->imdb)) continue;
       if (ligacao(o, c) != nivel) continue;
       int rep = 0;
@@ -377,7 +380,7 @@ static int trocarModo(int m) {
     if (mixLista.n == 0) { avisar(i18n("Ainda n\xc3\xa3o h\xc3\xa1 filmes para sortear.")); return 0; }
     lista = mixLista; lista.pos = 0;
   } else montarEscolhas();
-  nPilha = 0;
+  nPilha = 0; origemPagina[0] = 0;
   lista.pos = 0; trilhaPosicionar(0);
   vista = V_INICIO;
   paginaT0 = reduzido() ? 0 : SDL_GetTicks();
@@ -688,9 +691,22 @@ static void qEvento(SDL_Keycode k) {
 }
 
 
+// Fecha a ficha da obra que veio da pagina do titulo: a pagina volta, com as
+// escolhas do dia por baixo. 0 = a ficha nao e a de origem.
+static int voltarParaPagina(void) {
+  int idx;
+  if (vista != V_FICHA || nPilha || !origemPagina[0] || !atual(&idx) || idx < 0
+      || strcmp(lista.ids[lista.pos], origemPagina)) return 0;
+  pediuAbrir = 1; pediuAbrirIdx = idx;
+  origemPagina[0] = 0;
+  montarEscolhas(); trilhaPosicionar(0);
+  vista = V_INICIO; area = F_CAPA; fichaT0 = voltaT0 = 0;
+  return 1;
+}
+
 static void voltar(void) {
   if (vista == V_QUIZ) { if (qIdx > 0) qPergunta(qIdx - 1); else qParaOrigem(); return; }
-  if (vista == V_FICHA) { fecharFicha(); return; }
+  if (vista == V_FICHA) { if (!voltarParaPagina()) fecharFicha(); return; }
   if (nPilha > 0) {        // de uma lista de conexoes: a ficha de origem
     lista = pilha[--nPilha];
     trilhaPosicionar(0);
@@ -732,7 +748,7 @@ void paraagora_evento(const SDL_Event *e) {
         else if (nPilha > 0) voltar();          // fim da trilha: Retomar trilha
       } else if (fichaFoco == 1) {
         int idx; if (atual(&idx)) pedirSalvar(idx);
-      } else fecharFicha();
+      } else voltar();
     }
     return;
   }
@@ -757,13 +773,13 @@ void paraagora_evento(const SDL_Event *e) {
   }
   switch (area) {
   case F_CAPA:
-    if (k == SDLK_LEFT) escolher(lista.pos - 1);
+    if (k == SDLK_LEFT) { if (lista.pos > 0) escolher(lista.pos - 1); else sair = 1; }   // borda: a barra
     else if (k == SDLK_RIGHT) escolher(lista.pos + 1);
     else if (k == SDLK_UP) { area = F_ACAO; acaoFoco = 0; }
     else if (ehOk(k)) abrirFicha(1);
     break;
   case F_ACAO:
-    if (k == SDLK_LEFT && acaoFoco > 0) acaoFoco--;
+    if (k == SDLK_LEFT) { if (acaoFoco > 0) acaoFoco--; else sair = 1; }
     else if (k == SDLK_RIGHT && acaoFoco < nAcoes - 1) acaoFoco++;
     else if (k == SDLK_RIGHT && mix) { area = F_CAPA; lista.pos = 0; }
     else if (k == SDLK_DOWN) { if (!mix) area = F_CAPA; }
@@ -779,7 +795,7 @@ void paraagora_evento(const SDL_Event *e) {
     }
     break;
   case F_NAV:
-    if (k == SDLK_LEFT && navFoco > 0) navFoco--;
+    if (k == SDLK_LEFT) { if (navFoco > 0) navFoco--; else sair = 1; }
     else if (k == SDLK_RIGHT && navFoco < 4) navFoco++;
     else if (k == SDLK_DOWN) { area = F_ACAO; acaoFoco = 0; }
     else if (k == SDLK_UP) pediuRelogio = 1;
@@ -799,7 +815,7 @@ void paraagora_evento(const SDL_Event *e) {
 void paraagora_iniciar(void) {
   ativo = 1;
   vista = V_INICIO; area = F_CAPA; navFoco = 0; acaoFoco = 0; fichaFoco = 0;
-  nPilha = 0; pediuAbrir = 0; sair = pediuRelogio = pediuSalvar = pediuPerguntas = 0;
+  nPilha = 0; origemPagina[0] = 0; pediuAbrir = 0; sair = pediuRelogio = pediuSalvar = pediuPerguntas = 0;
   tempo = 0.0f; cenaUrl[0] = cenaAntes[0] = 0; cenaT0 = 0;
   fichaT0 = voltaT0 = 0; paginaT0 = 0;
   status[0] = 0; statusT0 = 0; desfazerAte = 0; vigia.ate = 0;
@@ -809,7 +825,20 @@ void paraagora_iniciar(void) {
   montarEscolhas();
   trilhaPosicionar(0);
 }
-void paraagora_encerrar(void) { ativo = 0; }
+void paraagora_encerrar(void) { ativo = 0; origemPagina[0] = 0; }
+int  paraagora_abrir_obra(const char *imdb) {
+  int idx; const CatItem *c = itemDe(imdb, &idx);
+  if (!c || idx < 0) return 0;
+  paraagora_iniciar();
+  memset(&lista, 0, sizeof lista);
+  lista.modo = M_TODOS; lista.n = 1;
+  snprintf(lista.ids[0], sizeof lista.ids[0], "%s", imdb);
+  trilhaPosicionar(0);
+  snprintf(origemPagina, sizeof origemPagina, "%s", imdb);
+  abrirFicha(0);
+  paginaT0 = reduzido() ? 0 : SDL_GetTicks();   // entra pela troca de pagina
+  return 1;
+}
 int  paraagora_ativo(void) { return ativo; }
 int  paraagora_quer_sair(void) { int v = sair; sair = 0; return v; }
 int  paraagora_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
@@ -998,8 +1027,9 @@ static void sombras(const float noite[3], float luz, float a) {
     unsigned c[4] = { 0x040711FAu, 0x070914BDu, 0x07091440u, 0x07091400u };
     for (int i = 0; i < 4; i++) c[i] = (c[i] & 0xFFFFFF00u) | (unsigned)((c[i] & 255) * a);
     gfx_degrade(t, 0, 1, 4, pos, c); }
-  { float pos[4] = { 0.0f, 0.36f, 0.63f, 0.80f };   // de cima: 0deg invertido
+  { float pos[4] = { 0.0f, 0.36f, 0.63f, 0.80f };   // de cima: 0deg invertido; fecha opaca em 864, senao a arte clara corta em linha
     unsigned c[4] = { 0x030610BAu, 0x03061019u, 0x070A1100u, 0x070A11DFu };
+    c[3] = NV_C_HOME21_C_070A11FF;
     for (int i = 0; i < 4; i++) c[i] = (c[i] & 0xFFFFFF00u) | (unsigned)((c[i] & 255) * a);
     gfx_degrade(t, 0, 0, 4, pos, c);
     cor((GfxRect){ 0, 864.0f, 1920.0f, 216.0f }, 0, NV_C_HOME21_C_070A11FF, a); }
@@ -1072,7 +1102,7 @@ static void rodape(const char *rotOk, float a) {
   kbd(&x, cy, "aj_arrow-left", "aj_arrow-right", NULL, i18n("Navegar"), a);
   kbd(&x, cy, "aj_arrow-up", "aj_arrow-down", NULL, i18n("Mudar de \xc3\xa1rea"), a);
   kbd(&x, cy, NULL, NULL, "OK", rotOk, a);
-  kbd(&x, cy, NULL, NULL, "Esc", i18n("Voltar"), a);
+  kbd(&x, cy, "aj_corner-up-left", NULL, NULL, i18n("Voltar"), a);   // controle de TV nao tem Esc
   // Estado a direita (#status, #b3dcd4): o foco no Movimento diz o que o OK faz.
   const char *st = NULL; float sa = 1.0f;
   if (area == F_NAV && navFoco == 4 && vista == V_INICIO && !(statusT0 && agora - statusT0 < 6000u))
@@ -1244,7 +1274,7 @@ static void ponte(float a) {
   for (int i = 0; i < nPilha; i++) {
     const CatItem *c = itemDe(pilha[i].ids[pilha[i].pos], NULL);
     if (!c) continue;
-    if (tr[0]) strncat(tr, "\xe3\x80\x80\xe2\x80\xba\xe3\x80\x80", sizeof tr - strlen(tr) - 1);
+    if (tr[0]) strncat(tr, " \xe2\x80\xba ", sizeof tr - strlen(tr) - 1);
     strncat(tr, c->titulo, sizeof tr - strlen(tr) - 1);
   }
   linhaCorta(TXT_PA_TRILHA, tr, PA_X, 143.0f + 14.0f, 1748.0f, 0xCCD9ECFFu, a);
@@ -1732,7 +1762,7 @@ static void quizTela(float a) {
   kbd(&x, cy, "aj_arrow-left", "aj_arrow-right", NULL, qIdx == 1 ? i18n("Mudar g\xc3\xaanero") : i18n("Ajustar"), a);
   kbd(&x, cy, "aj_arrow-up", "aj_arrow-down", NULL, i18n("Navegar"), a);
   kbd(&x, cy, NULL, NULL, "OK", i18n("Selecionar"), a);
-  kbd(&x, cy, NULL, NULL, "Esc", i18n("Voltar"), a);
+  kbd(&x, cy, "aj_corner-up-left", NULL, NULL, i18n("Voltar"), a);   // controle de TV nao tem Esc
 }
 
 // "Suas respostas" do resultado (d19): vidro a direita, 495 de largura.
@@ -1848,15 +1878,15 @@ static void ficha(float a) {
   duracaoTxt(minutosDe(c), dur, sizeof dur);
   al = subir(0, &dy);
   gfx_icone((GfxRect){ x, y + 2.0f + dy, 24.0f, 24.0f }, "aj_sparkle", tom[0], tom[1], tom[2], a * al);
-  linha(TXT_PA_KICK, i18n("Ficha do filme"), x + 36.0f, y + 14.0f + dy, 0xC4D9FFFFu, a * al);
+  linha(TXT_PA_KICK, i18n(ehFilme(c) ? "Ficha do filme" : "Ficha da s\xc3\xa9rie"), x + 36.0f, y + 14.0f + dy, 0xC4D9FFFFu, a * al);
   size_t nt = strlen(c->titulo);
   TxtEstilo te = nt > 25 ? TXT_PA_TIT49 : nt > 13 ? TXT_PA_TIT74 : TXT_PA_TIT88;
   al = subir(1, &dy);
   linhaCorta(te, c->titulo, x, 257.0f + dy, 1180.0f, 0xF6F8FFFFu, a * al);
   meta[0] = 0;
   if (anoDe(c)) snprintf(meta, sizeof meta, "%d", anoDe(c));
-  if (dur[0]) { if (meta[0]) strncat(meta, "\xe3\x80\x80\xc2\xb7\xe3\x80\x80", sizeof meta - strlen(meta) - 1); strncat(meta, dur, sizeof meta - strlen(meta) - 1); }
-  if (gen[0]) { if (meta[0]) strncat(meta, "\xe3\x80\x80\xc2\xb7\xe3\x80\x80", sizeof meta - strlen(meta) - 1); strncat(meta, gen, sizeof meta - strlen(meta) - 1); }
+  if (dur[0]) { if (meta[0]) strncat(meta, "    \xc2\xb7    ", sizeof meta - strlen(meta) - 1); strncat(meta, dur, sizeof meta - strlen(meta) - 1); }
+  if (gen[0]) { if (meta[0]) strncat(meta, "    \xc2\xb7    ", sizeof meta - strlen(meta) - 1); strncat(meta, gen, sizeof meta - strlen(meta) - 1); }
   al = subir(2, &dy);
   linhaCorta(TXT_PA_META, meta, x, 335.0f + dy, 1180.0f, 0xD3DDEEFFu, a * al);
   float ty = 372.0f;
@@ -1920,12 +1950,12 @@ static void ficha(float a) {
   { int base = nPilha > 0 ? pilha[0].modo : lista.modo;
     const char *nb = base == M_SALVOS ? i18n("Seus salvos") : base == M_MIX ? i18n("Mix surpresa")
                    : i18n("Escolhas do Sense");
-    snprintf(cam, sizeof cam, "%s\xe3\x80\x80\xe2\x80\xba\xe3\x80\x80%s", i18n("Explorar"), nb); }
+    snprintf(cam, sizeof cam, "%s \xe2\x80\xba %s", i18n("Explorar"), nb); }
   for (int i = 1; i < nPilha; i++) {
     const CatItem *k = itemDe(pilha[i].ids[pilha[i].pos], NULL);
-    if (k) { strncat(cam, "\xe3\x80\x80\xe2\x80\xba\xe3\x80\x80", sizeof cam - strlen(cam) - 1); strncat(cam, k->titulo, sizeof cam - strlen(cam) - 1); }
+    if (k) { strncat(cam, " \xe2\x80\xba ", sizeof cam - strlen(cam) - 1); strncat(cam, k->titulo, sizeof cam - strlen(cam) - 1); }
   }
-  strncat(cam, "\xe3\x80\x80\xe2\x80\xba\xe3\x80\x80", sizeof cam - strlen(cam) - 1);
+  strncat(cam, " \xe2\x80\xba ", sizeof cam - strlen(cam) - 1);
   strncat(cam, c->titulo, sizeof cam - strlen(cam) - 1);
   linhaCorta(TXT_PA_TRILHA, cam, 90.0f, 960.0f, 1650.0f, 0xC8D3E8FFu, a);
   rodape(i18n("Selecionar"), a);

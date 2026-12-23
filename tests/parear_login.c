@@ -81,6 +81,7 @@ int boot_ativo(void) { return 0; }
 int boot_painel_liberado(void) { return 1; }
 void boot_pular(void) {}
 
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return (TxtEstilo)0; }
 TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return (TxtEstilo)0; }
 int txt_largura(TxtEstilo estilo, const char *texto) { (void)estilo; (void)texto; return 10; }
 TxtLinha txt_linha(TxtEstilo estilo, const char *texto, int r, int g, int b, int a) {
