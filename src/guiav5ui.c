@@ -580,6 +580,8 @@ static void go(const char *name){
     gd_ilha_sync_est();
   }
   if(fechou_modal)num_focus=0;
+  /* O campo das teclas ao lado era da outra fonte: a senha do Xtream recebia a URL. */
+  if(!strcmp(name,"setup-credenciais"))credential_field=credential_caixa=0;
   snprintf(screen,sizeof screen,"%s",name);focus=volta?vfoco:!strcmp(name,"multiview-escolher")?899:!strcmp(name,"multiview-limite")?810:modal_tela(name)?-1:!strncmp(name,"vod-",4)&&strcmp(name,"vod-titulo")&&strcmp(name,"vod-serie-temporadas")?VOD_ITEM:!strcmp(name,"vod-serie-temporadas")?V21_ID_TEMPORADA:0;nav=-1;message[0]=0;
 }
 static void gv_voltar(void);
