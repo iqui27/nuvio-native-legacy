@@ -73,9 +73,64 @@ static unsigned long long hashJson(const char *s, size_t *tam) {
   return h;
 }
 
-static int receber(const char *json, int fresco, int semente) {
+// O CORPO JA LIDO e somado no fio do sync: colecoes.c monta as pastas, e a soma
+// que reconhece a resposta repetida tambem percorre os ~500 KB.
+struct ColFilPronta { ColPronta *c; unsigned long long hash; size_t tam; };
+
+ColFilPronta *colfileiras_preparar(const char *json) {
+  ColFilPronta *p = json ? calloc(1, sizeof *p) : NULL;
+  if (!p) return NULL;
+  if (!(p->c = col_preparar(json))) { free(p); return NULL; }
+  p->hash = hashJson(json, &p->tam);
+  return p;
+}
+void colfileiras_soltar(ColFilPronta *p) {
+  if (!p) return;
+  col_soltar(p->c);
+  free(p);
+}
+
+// As chaves de todas as fontes de agora, para perguntar por muitas: uma por uma
+// remontava a chave de cada fonte do conjunto (e a trava dos addons) por pergunta.
+typedef struct { char (*chave)[FIL_CHAVE]; int *slot, cap; } ChavesFontes;
+static unsigned somaChave(const char *s) {
+  unsigned h = 2166136261u;
+  while (*s) h = (h ^ (unsigned char)*s++) * 16777619u;
+  return h;
+}
+// Posicao da chave na tabela, ou a vaga onde ela entraria.
+static int vagaChave(const ChavesFontes *t, const char *chave) {
+  unsigned h = somaChave(chave) & (unsigned)(t->cap - 1);
+  while (t->slot[h] && strcmp(t->chave[t->slot[h] - 1], chave)) h = (h + 1) & (unsigned)(t->cap - 1);
+  return (int)h;
+}
+static int chavesMontar(ChavesFontes *t) {
+  int total = 0, n = 0;
+  for (int j = 0; j < col_n(); j++) {
+    const ColFolder *f = col_folder(j);
+    if (f && f->nSources > 0) total += f->nSources;
+  }
+  for (t->cap = 16; t->cap < total * 2;) t->cap *= 2;
+  t->chave = malloc((size_t)(total + 1) * FIL_CHAVE);
+  t->slot = calloc((size_t)t->cap, sizeof *t->slot);
+  if (!t->chave || !t->slot) { free(t->chave); free(t->slot); return 0; }
+  for (int j = 0; j < col_n(); j++) {
+    const ColFolder *f = col_folder(j);
+    for (int k = 0; f && k < f->nSources && n < total; k++) {
+      if (!chaveFonte(&f->sources[k], t->chave[n])) continue;
+      int v = vagaChave(t, t->chave[n]);
+      if (!t->slot[v]) t->slot[v] = ++n;
+    }
+  }
+  return 1;
+}
+
+// Consome `p`; NULL: a leitura acontece aqui.
+static int receber(const char *json, int fresco, int semente, ColFilPronta *p) {
   size_t tam = 0;
-  unsigned long long hash = fresco && json ? hashJson(json, &tam) : 0;
+  unsigned long long hash = 0;
+  if (fresco && p) { hash = p->hash; tam = p->tam; }
+  else if (fresco && json) hash = hashJson(json, &tam);
   // Lida antes da poda: se a lista trocar no meio, a proxima resposta e relida.
   unsigned addons = addons_versao ? addons_versao() : 0;
   colfileiras_contexto();
@@ -83,20 +138,22 @@ static int receber(const char *json, int fresco, int semente) {
       ultimaConta.rev == col_revisao() && ultimaConta.ger == fil_perfil_geracao() &&
       ultimaConta.addons == addons &&
       geracaoCol == ultimaConta.ger && !sementeCol && col_tem_conta() && col_conta_fresca() &&
-      !(cf_precisa_migrar && cf_precisa_migrar())) return ultimaConta.r;
+      !(cf_precisa_migrar && cf_precisa_migrar())) { colfileiras_soltar(p); return ultimaConta.r; }
   ultimaConta.tam = 0;
+  // NULL aqui e falta de memoria: vale a leitura direta de colecoes.c.
+  ColPronta *c = p ? p->c : col_preparar(json);
+  if (p) p->c = NULL;
+  colfileiras_soltar(p);
+  int valida = c ? col_pronta_valida(c) : col_resposta_valida(json);
   // Resolve pending pins against the current snapshot before a fresh reply can
   // remove their account folder and make a homonymous Kit folder look valid.
-  // Validate early only on this rare legacy path; normal syncs validate once.
   int migracaoAnteriorOk = 1;
   if (fresco && col_conta_fresca() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado &&
-      cf_precisa_migrar() && col_resposta_valida(json)) {
+      cf_precisa_migrar() && valida) {
     migracaoAnteriorOk = cf_migrar_legado(-1);
   }
   unsigned rev = col_revisao();
   int cap = 0, n = 0;
-  // col_definir_json validates the response on the normal path. Only the rare
-  // pending-migration path above validates early, before it can change pins.
   // The removal diff compares the previous snapshot with this one; a previous
   // snapshot from another profile says nothing about this profile's rows.
   int mesmoPerfil = col_tem_conta() && geracaoCol == fil_perfil_geracao() && !sementeCol;
@@ -108,6 +165,7 @@ static int receber(const char *json, int fresco, int semente) {
   char (*antes)[FIL_CHAVE] = cap ? calloc((size_t)cap, FIL_CHAVE) : NULL;
   if (cap && !antes) {
     printf("[collections] account snapshot deferred: allocation failed\n");
+    col_soltar(c);
     return 0;
   }
   if (antes) for (int i = 0; i < col_n(); i++) {
@@ -119,8 +177,7 @@ static int receber(const char *json, int fresco, int semente) {
     for (int j = 0; j < f->nSources && n < cap; j++)
       if (chaveFonte(&f->sources[j], antes[n])) n++;
   }
-  int valida = col_resposta_valida(json);
-  int r = fresco ? col_definir_json(json) : col_definir_json_cache(json);
+  int r = c ? col_adotar(c, fresco) : fresco ? col_definir_json(json) : col_definir_json_cache(json);
   if (col_tem_conta()) {
     geracaoCol = fil_perfil_geracao();
     sementeCol = semente;
@@ -134,9 +191,11 @@ static int receber(const char *json, int fresco, int semente) {
   // Todo reimport (inclusive o mesmo JSON em cache) respeita a desinstalacao.
   if (colDoPerfil() && fil_addon_ausente && col_podar_fontes_addon)
     col_podar_fontes_addon(fil_addon_ausente);
+  ChavesFontes agora;
+  int temAgora = antes && n && rev != col_revisao() && chavesMontar(&agora);
   if (antes && rev != col_revisao()) for (int i = 0; i < n; i++) {
-    int existe = 0;
-    for (int j = 0; j < col_n() && !existe; j++) {
+    int existe = temAgora && agora.slot[vagaChave(&agora, antes[i])];
+    for (int j = 0; !temAgora && j < col_n() && !existe; j++) {
       const ColFolder *f = col_folder(j);
       for (int k = 0; f && k < f->nSources && !existe; k++) {
         char chave[FIL_CHAVE];
@@ -147,6 +206,7 @@ static int receber(const char *json, int fresco, int semente) {
       existe = !strcmp(catordem_chave(j), antes[i]) && !catordem_oculta(antes[i], antes[i]);
     if (!existe) fil_colecao_catalogo_removido(antes[i]);
   }
+  if (temAgora) { free(agora.chave); free(agora.slot); }
   free(antes);
   if (tam && valida && col_tem_conta()) {
     ultimaConta.hash = hash; ultimaConta.tam = tam; ultimaConta.r = r;
@@ -156,12 +216,16 @@ static int receber(const char *json, int fresco, int semente) {
   return r;
 }
 
-int colfileiras_receber(const char *json) { return receber(json, 1, 0); }
-int colfileiras_receber_cache(const char *json) { return receber(json, 0, 0); }
+int colfileiras_receber(const char *json) { return receber(json, 1, 0, NULL); }
+int colfileiras_receber_cache(const char *json) { return receber(json, 0, 0, NULL); }
 // Copia herdada do perfil principal: vale para montar a Home, mas nao e uma
 // resposta deste perfil. A primeira resposta propria que a substituir nao pode
 // marcar os catalogos herdados como removidos por escolha deste perfil.
-int colfileiras_receber_semente(const char *json) { return receber(json, 0, 1); }
+int colfileiras_receber_semente(const char *json) { return receber(json, 0, 1, NULL); }
+int colfileiras_adotar(ColFilPronta *p, int fresco, int semente) {
+  return p ? receber(NULL, fresco && !semente, semente, p) : 0;
+}
+
 // O QUE A ULTIMA PASSADA VIU. Na TCL cada passada custava 15 a 25 ms do fio de
 // desenho e a entrada da Home faz pelo menos quatro. Ela so e dispensada quando a
 // anterior foi um ponto fixo (leu isto, rodou e nao mudou nada disto) e nada do que
