@@ -108,21 +108,20 @@ void homeluz_fundo(GfxRect tela, float pFileira, float cxFileira, float alfa) {
   const HomeLuzCor *c = homeluz_cor();
   const float p = pFileira < 0.0f ? 0.0f : pFileira > 1.0f ? 1.0f : pFileira;
   if (alfa <= 0.004f) return;
-  // Veu lateral (u = x / 1920): F5, B8, 24, 00 na base.
-  { const float pos[4] = {0.0f, 0.30f, 0.56f, 0.80f};
-    const unsigned cor[4] = {homeluz_rgba(c->base, byteA(0xF5, alfa)),
-                             homeluz_rgba(c->base, byteA(0xB8, alfa)),
-                             homeluz_rgba(c->base, byteA(0x24, alfa)),
-                             homeluz_rgba(c->base, 0)};
-    gfx_degrade(tela, 0.0f, 1, 4, pos, cor); }
-  // Veu vertical: o do destaque e o da fileira, no mesmo progresso do foco.
-  { const float pos[4] = {lerp(0.32f, 0.18f, p), lerp(0.60f, 0.46f, p),
+  // Veu lateral (u = x / 1920): F5, B8, 24, 00 na base. Por cima, o vertical: o do
+  // destaque e o da fileira, no mesmo progresso do foco.
+  { const float lado[4] = {0.0f, 0.30f, 0.56f, 0.80f};
+    const unsigned corLado[4] = {homeluz_rgba(c->base, byteA(0xF5, alfa)),
+                                 homeluz_rgba(c->base, byteA(0xB8, alfa)),
+                                 homeluz_rgba(c->base, byteA(0x24, alfa)),
+                                 homeluz_rgba(c->base, 0)};
+    const float pos[4] = {lerp(0.32f, 0.18f, p), lerp(0.60f, 0.46f, p),
                           lerp(0.86f, 0.66f, p), 1.0f};
     const unsigned cor[4] = {homeluz_rgba(c->base, 0),
                              homeluz_rgba(c->base, byteA(lerp(0x45, 0x77, p), alfa)),
                              homeluz_rgba(c->base, byteA(lerp(0xDA, 0xEB, p), alfa)),
                              homeluz_rgba(c->base, byteA(0xFF, alfa))};
-    gfx_degrade(tela, 0.0f, 0, 4, pos, cor); }
+    gfx_degrade_par(tela, 0.0f, 4, lado, corLado, 4, pos, cor); }
   // Luz radial: luz 49 no centro, sombra 66 em 0,58, base 00 na borda.
   { const float pos[3] = {0.0f, 0.58f, 1.0f};
     const unsigned cor[3] = {homeluz_rgba(c->luz, byteA(0x49, alfa)),
