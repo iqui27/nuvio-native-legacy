@@ -167,6 +167,7 @@
 #include "sinopse.h"
 #include "tex_cache.h"
 #include "anim.h"
+#include "fusao.h"
 #include "layout.h"
 #include "ajustes.h"
 #include "idioma.h"

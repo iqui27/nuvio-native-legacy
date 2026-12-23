@@ -4908,7 +4908,9 @@ void senseui_desenhar(Uint32 agora) {
     }
   }
   desenharPilhaFrase(barraA, agora);
-  desenharChromeDireita(a);
+  // A hora da pilula do app esta 20 px acima desta: uma so aparece depois que a
+  // outra some, senao as duas ficavam a meio tom, dobradas.
+  desenharChromeDireita(anim_clamp(a * 2.0f - 1.0f, 0.0f, 1.0f));
 
   // Conteudo dentro de area recortada
   if (stageH > 84.0f)

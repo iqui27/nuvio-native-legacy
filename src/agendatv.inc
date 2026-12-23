@@ -984,7 +984,9 @@ static void tvOndeLer(const char *imdb) {
   tvOndePor(ci.provNome); tvOndePor(ci.alugNome); tvOndePor(ci.compNome);
 }
 
+static float tvChega = 1.0f;   // 0..1 desde que os episodios chegaram com a folha ja aberta
 static void tvEpisodios(const AgItem *it, const AgModal *m, float x, float y, float w, float a) {
+  const float sai = a * (1.0f - tvLim(tvChega / 0.4f));
   const char *desde = agenda_lembrete_desde(it->imdb);
   char rot[160], resumo[64] = "";
   int i, vistos = 0, sabidos = 0, comNota = 0;
@@ -1006,14 +1008,17 @@ static void tvEpisodios(const AgItem *it, const AgModal *m, float x, float y, fl
       tvTxtDir(TXT_VOD_26M, resumo, TV_APOIO, x + w, y, w, a);
   }
   y += 45.0f;
-  if (m->estado == AG_HIST_BUSCANDO || m->estado == AG_HIST_NADA) {
-    tvTxt(TXT_VOD_28M, i18n("Carregando episódios…"), TV_APOIO, x, y + 12.0f, w, a);
+  const int vindo = m->estado == AG_HIST_BUSCANDO || m->estado == AG_HIST_NADA;
+  if (vindo || sai > 0.002f) {   // o esqueleto sai antes de a lista acender no lugar dele
+    const float ae = vindo ? a : sai;
+    tvTxt(TXT_VOD_28M, i18n("Carregando episódios…"), TV_APOIO, x, y + 12.0f, w, ae);
     for (i = 1; i < AG_HIST_VIS; i++) {
       GfxRect sk = { x + 42.0f, y + 58.0f * (float)i + 20.0f, (w - 42.0f) * (i % 3 == 1 ? 0.62f : 0.78f), 18.0f };
-      gfx_esqueleto(sk, 0.5f, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
+      gfx_esqueleto(sk, 0.5f, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, ae);
     }
     return;
   }
+  a *= tvLim((tvChega - 0.4f) / 0.6f);
   if (m->estado == AG_HIST_FALHOU || m->n == 0) {
     const char *msg = m->estado == AG_HIST_FALHOU ? i18n("Não foi possível carregar os episódios.")
                     : it->lembrete ? i18n("Nada foi lançado desde o lembrete.") : i18n("Nenhum episódio lançado ainda.");
@@ -1061,6 +1066,26 @@ static void tvModalSerie(const AgItem *it, float a) {
     static int nAcAntes;
     if (tvFolhaA < 0.999f && m.nAc != nAcAntes) tvAcaoEncaixa = 1;
     nAcAntes = m.nAc; }
+  // Com a folha ja aberta, o que chega entra em fusao e as acoes abrem o lugar.
+  static float de[AC_N], em[AC_N];   // a linha de onde cada acao parte e onde esta; -1 = nao estava
+  static int linhaAntes[AC_N], vindoAntes;
+  const int vindo = m.estado == AG_HIST_BUSCANDO || m.estado == AG_HIST_NADA;
+  int linha[AC_N], mudou = 0;
+  for (i = 0; i < AC_N; i++) linha[i] = -1;
+  for (i = 0; i < m.nAc; i++) linha[m.ac[i]] = i;
+  for (i = 0; i < AC_N; i++) mudou |= linha[i] != linhaAntes[i];
+  tvChega = fusao_rampa(tvChega, 1.0f, anim_dt_quadro, anim_politica_reduzida ? (float)NV_MOTION_FADE_REDUCED_MS : 240.0f);
+  if (tvAcaoEncaixa || vindo) tvChega = 1.0f;
+  else if (mudou || vindoAntes) {
+    tvChega = 0.0f;
+    for (i = 0; i < AC_N; i++) de[i] = linhaAntes[i] < 0 ? -1.0f : em[i];
+  }
+  for (i = 0; i < AC_N; i++) {
+    linhaAntes[i] = linha[i];
+    em[i] = tvChega >= 1.0f || anim_politica_reduzida || de[i] < 0.0f ? (float)linha[i]
+          : anim_mistura(de[i], (float)linha[i], anim_suave(tvChega));
+  }
+  vindoAntes = vindo;
   if (tvAcaoEncaixa) { for (i = 0; i < AC_N; i++) tvAcaoF[i] = i == tvAcaoFoco; tvAcaoEncaixa = 0; }
   tvModalFundo(r, a);
 
@@ -1080,13 +1105,14 @@ static void tvModalSerie(const AgItem *it, float a) {
   for (i = 0; i < m.nAc; i++) {
     int ac = m.ac[i];
     float f = tvAcaoF[ac];
-    GfxRect l = { x, y + 216.0f + 76.0f * (float)i, 610.0f, 70.0f };
+    float al = tvChega < 1.0f && de[ac] < 0.0f ? a * tvLim((tvChega - 0.4f) / 0.6f) : a;
+    GfxRect l = { x, y + 216.0f + 76.0f * em[ac], 610.0f, 70.0f };
     const char *rot = rotuloAcao(it, &m, ac, buf, sizeof buf);
     const char *ic = ac == AC_LEMBRETE && it->lembrete ? "aj_bell-off" : ICONE[ac];
     if (a > 0.99f && ctxAberto == 1) ponteiro_alvo(l.x, l.y, l.w, l.h, ponteiroAcao, NULL, i, 0);
-    tvCta(l, 20.0f, f * a);
-    tvIconePar(ic, l.x + 22.0f, l.y + 21.0f, 28.0f, TV_APOIO, TV_TINTA, f, a);
-    tvPar(TXT_VOD_28S, TV_CLARO, TXT_VOD_28B, TV_TINTA, rot, l.x + 66.0f, l.y + 18.0f, l.w - 88.0f, f, a);
+    tvCta(l, 20.0f, f * al);
+    tvIconePar(ic, l.x + 22.0f, l.y + 21.0f, 28.0f, TV_APOIO, TV_TINTA, f, al);
+    tvPar(TXT_VOD_28S, TV_CLARO, TXT_VOD_28B, TV_TINTA, rot, l.x + 66.0f, l.y + 18.0f, l.w - 88.0f, f, al);
   }
 
   tvEpisodios(it, &m, xe, y, we, a);
