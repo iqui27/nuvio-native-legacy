@@ -375,6 +375,12 @@ typedef enum {
   TXT_VOD_28S,   // numero do dia, acoes, episodios
   TXT_VOD_56B, TXT_VOD_48B, TXT_VOD_36B, TXT_VOD_34B, TXT_VOD_30B,
   TXT_VOD_28R, TXT_VOD_26R,
+  // Pranchas V-01..V-18 e D-01..D-07 (22/12): pares que caiam em Body 21/400.
+  TXT_VOD_19B,
+  TXT_VOD_20B,
+  TXT_VOD_34S,
+  TXT_VOD_66B,
+  TXT_VOD_17S,
   TXT_NFONTES
 } TxtEstilo;
 
