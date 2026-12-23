@@ -5,7 +5,7 @@
 #include "folhatv_assist.h"
 
 enum { SF_CANCELAR = 200, SF_SERVIDOR, SF_MOSTRAR, SF_TENTAR, SF_ENDERECO, SF_CONCLUIR };
-static int sfSujo, sfMostra, sfQuadro, sfPadrao;
+static int sfSujo, sfQuadro, sfPadrao;
 static unsigned sfResumo;
 static const char *const SF_ENTRAR[] = { "Entrar no Plex", "Entrar no Jellyfin", "Entrar no Emby" };
 
