@@ -2004,7 +2004,7 @@ int g5ui_event(const SDL_Event *e){
     SDL_Keycode ku=e->key.keysym.sym;
     if(ku==SDLK_RETURN||ku==SDLK_KP_ENTER){
       gv_ok_pressionado=0;
-      if(gv_ok_solta_consumir){gv_ok_solta_consumir=0;gv_ok_desde=0;gv_ok_longo=0;return 1;}
+      if(gv_ok_solta_consumir){gv_ok_solta_consumir=0;gv_ok_desde=0;gv_ok_longo=0;if(gv_consumir_keyup==ku)gv_consumir_keyup=0;return 1;}
     }
     if(gv_consumir_keyup&&ku==gv_consumir_keyup){gv_consumir_keyup=0;return 1;}
   }
