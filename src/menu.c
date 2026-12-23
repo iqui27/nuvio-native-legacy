@@ -255,6 +255,9 @@ static int   sobre   = 0, semRail = 0, escolheu = 0;
 static float desliza = 0.0f;
 static float expande = 0.0f, expandeV = 0.0f;
 static int railFixa(void);
+// A tinta vira rapido no meio do caminho: na mesma reta da capsula clara, texto
+// e fundo ficavam do mesmo tom por dois quadros e o rotulo sumia no passo.
+static float tintaVira(float f) { return anim_clamp((f - 0.38f) / 0.24f, 0.0f, 1.0f); }
 static float animFoco[NV_MENU_FOCOS_TV];
 static int   pediuColecao = -1;   // col_folder da pasta escolhida na barra
 // SEGURAR OK EM "BUSCAR" abre o Spotlight (spotlight.h). E o caminho da LG,
@@ -1890,7 +1893,7 @@ static void tvDesenhar(void) {
         }
         { TxtLinha l = txt_linha_corta_bruta(TXT_TV_ROTULO, rot, 255, 255, 255, 255,
                                              pill.w - TV_ROT_X - 16.0f);
-          float ink = anim_mistura(235.0f, TINTA_FOCO, limita01(f)) / 255.0f;
+          float ink = anim_mistura(235.0f, TINTA_FOCO, tintaVira(f)) / 255.0f;
           txt_desenhar_tom(l, pill.x + TV_ROT_X, cy - l.h * 0.5f, ink, ink, ink, ac); } }
       ac = ac0;
       if (aberto && ponteiro_ativo() && y >= Q.y - 1.0f && y + TV_LINHA_H <= Q.y + Q.h + 1.0f)
@@ -2120,9 +2123,9 @@ static void topoDesenhar(void) {
     // As capsulas por BAIXO do rotulo: selecao, e o foco por cima dela.
     topoCapsula(r, 0, sm * a);
     topoCapsula(r, 1, fm * a);
-    tr = anim_mistura(0xf3, 0x12, fm) / 255.0f;
-    tg = anim_mistura(0xf2, 0x13, fm) / 255.0f;
-    tb = anim_mistura(0xef, 0x16, fm) / 255.0f;
+    tr = anim_mistura(0xf3, 0x12, tintaVira(fm)) / 255.0f;
+    tg = anim_mistura(0xf2, 0x13, tintaVira(fm)) / 255.0f;
+    tb = anim_mistura(0xef, 0x16, tintaVira(fm)) / 255.0f;
     ta = a * anim_mistura(ajustes_vidro() && !gfx_efeitos_minimos() ? .74f : .80f, 1.0f, fmaxf(sm, fm));
     if (ponteiro_ativo() && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroLinha, NULL, i, 0);
     if (i == MENU_BUSCAR) iconeTraco(i, r.x + r.w * 0.5f, y + TOPO_PILULA_H * 0.5f, TOPO_ICONE, tr, tg, tb, ta);

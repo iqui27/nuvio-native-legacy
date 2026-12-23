@@ -2533,6 +2533,9 @@ static void kickerCtx(const char *t, float x, float y, float a) {
 // a 1 = a linha SOBRE UMA SUPERFICIE CHEIA (o painel da aba, no realce): texto
 // e icone nessa tinta e o foco e a propria tinta a 12 %, que escurece o
 // realce claro e clareia o escuro.
+// A tinta vira rapido no meio do caminho: na mesma reta da placa, texto e fundo
+// ficavam do mesmo tom por dois quadros e o rotulo sumia no passo.
+static float tintaVira(float k) { return anim_clamp((k - 0.38f) / 0.24f, 0.0f, 1.0f); }
 static unsigned corMistura(unsigned de, unsigned ate, float k) {
   unsigned out = 0;
   for (int d = 24; d >= 0; d -= 8)
@@ -2726,7 +2729,7 @@ static void desenhaTamanhos(GfxRect r, int i, float a) {
 // UMA LINHA: glifo, nome e, em foco, a pilula branca com a tinta escura.
 static void linhaEstilo(GfxRect r, const char *rot, int tipo, float f, float a) {
   float k = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
-  float tinta = 0.95f + (0.1f - 0.95f) * k;      // claro em repouso, escuro na pilula
+  float tinta = 0.95f + (0.1f - 0.95f) * tintaVira(k);      // claro em repouso, escuro na pilula
   int t8 = (int)(tinta * 255.0f + 0.5f);
   float lum = (0.72f + 0.28f * k) * a;
   float tx = r.x + 16.0f + EST_GLIFO + 12.0f;
@@ -2786,9 +2789,9 @@ static void linhaCtxAcento(GfxRect r, const char *rot, const char *icone, float 
                            int gira) {
   float k = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
   unsigned tinta = ajustes_tinta_sobre_acento();
-  int cr = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 24) & 255u), (float)((tinta >> 16) & 255u), k);
-  int cg = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 16) & 255u), (float)((tinta >> 8) & 255u), k);
-  int cb = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 8) & 255u), (float)(tinta & 255u), k);
+  int cr = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 24) & 255u), (float)((tinta >> 16) & 255u), tintaVira(k));
+  int cg = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 16) & 255u), (float)((tinta >> 8) & 255u), tintaVira(k));
+  int cb = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 8) & 255u), (float)(tinta & 255u), tintaVira(k));
   float lum = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_2), 1.0f, k);
   placaAcento(r, k, a);
   if (icone && icone[0]) {
@@ -2955,9 +2958,9 @@ static void gradeNome(int tipo, char *dst, size_t n) {
 static float gradeAplicado(float dir, float cy, float f, float a) {
   float k = anim_clamp(f, 0.0f, 1.0f);
   unsigned tinta = ajustes_tinta_sobre_acento();
-  int cr = (int)anim_mistura((float)((NV_C_GLASS_FG >> 24) & 255u), (float)((tinta >> 16) & 255u), k);
-  int cg = (int)anim_mistura((float)((NV_C_GLASS_FG >> 16) & 255u), (float)((tinta >> 8) & 255u), k);
-  int cb = (int)anim_mistura((float)((NV_C_GLASS_FG >> 8) & 255u), (float)(tinta & 255u), k);
+  int cr = (int)anim_mistura((float)((NV_C_GLASS_FG >> 24) & 255u), (float)((tinta >> 16) & 255u), tintaVira(k));
+  int cg = (int)anim_mistura((float)((NV_C_GLASS_FG >> 16) & 255u), (float)((tinta >> 8) & 255u), tintaVira(k));
+  int cb = (int)anim_mistura((float)((NV_C_GLASS_FG >> 8) & 255u), (float)(tinta & 255u), tintaVira(k));
   TxtLinha t = txt_linha(TXT_M6_CAP, i18n("Aplicado"), 255, 255, 255, 255);
   float w = (float)t.w + 24.0f;
   gfx_icone((GfxRect){dir - w, cy - 8.0f, 16.0f, 16.0f}, "aj_check", cr / 255.0f, cg / 255.0f, cb / 255.0f, a);
@@ -3338,9 +3341,9 @@ static GfxRect confMenuCaixa(const CatItem *ci, GfxRect menu) {
 static void confMenuBotao(GfxRect r, const char *rot, const char *icone, float f, float a) {
   float k = anim_clamp(f, 0.0f, 1.0f);
   unsigned tinta = ajustes_tinta_sobre_acento();
-  int cr = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 24) & 255u), (float)((tinta >> 16) & 255u), k);
-  int cg = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 16) & 255u), (float)((tinta >> 8) & 255u), k);
-  int cb = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 8) & 255u), (float)(tinta & 255u), k);
+  int cr = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 24) & 255u), (float)((tinta >> 16) & 255u), tintaVira(k));
+  int cg = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 16) & 255u), (float)((tinta >> 8) & 255u), tintaVira(k));
+  int cb = (int)anim_mistura((float)((NV_C_GLASS_FG_2 >> 8) & 255u), (float)(tinta & 255u), tintaVira(k));
   float lum = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_2), 1.0f, k) * a;
   // O miolo e centrado: a largura anda com o foco, sem pular na troca de peso.
   float tw = anim_mistura((float)txt_linha_corta(TXT_PAPEL_LABEL, rot, 255, 255, 255, 255, r.w - 96.0f).w,
@@ -3888,7 +3891,8 @@ void ctx_inline_desenhar(float x, float y, float w, float faixaH, float a) {
       // Foco do menu (D2-05 i7Rsy2/gy00G): #F4F5F7, raio 16, tinta #101934, sem
       // contorno.
       if (f > 0.01f) gfx_cor(r, 16.0f / r.h, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), f * a);
-      icCor = corMistura(icCor, CTX_DK_TINTA, f); txCor = corMistura(txCor, CTX_DK_TINTA, f); stCor = corMistura(stCor, CTX_DK_TINTA, f);
+      const float ti = tintaVira(f);
+      icCor = corMistura(icCor, CTX_DK_TINTA, ti); txCor = corMistura(txCor, CTX_DK_TINTA, ti); stCor = corMistura(stCor, CTX_DK_TINTA, ti);
       if (aberto && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
       gfx_icone((GfxRect){ r.x + 20.0f, r.y + 17.5f, 23.0f, 23.0f }, icone, GFX_TOK_RGB(icCor), GFX_TOK_A(icCor) * a);
       rotuloPesos(txt_papel_vod(21, 500), txt_papel_vod(21, 600), i18n(pilulaRot(i, ci)), r.w - 61.0f - 50.0f,
@@ -3995,7 +3999,7 @@ static void desenhaPainelVertical(float a) {
     for (i = 0; i < nOps; i++) {
       const char *rot = painelRot(i, ci, buf, sizeof buf);
       float f = anim_clamp(focoAnim[i], 0.0f, 1.0f);
-      unsigned cor = corMistura(NV_C_TEXT_PRIMARY, CTX_DK_TINTA_BTN, f);
+      unsigned cor = corMistura(NV_C_TEXT_PRIMARY, CTX_DK_TINTA_BTN, tintaVira(f));
       // A largura anda com o foco: o vizinho nao pula quando o peso troca.
       GfxRect r = { x, p.y + 46.0f, 70.0f + anim_mistura((float)txt_largura(txt_papel_vod(21, 500), rot),
                                                          (float)txt_largura(txt_papel_vod(21, 600), rot), f), 52.0f };
