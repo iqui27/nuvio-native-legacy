@@ -1141,7 +1141,7 @@ static void luDesenharSecao(float x, float y, float w, const char *titulo, float
   txt_desenhar_alpha(t, x + 16.0f, y + 5.0f + (LU_SEC_H - (float)t.h) * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
 }
 static void luLinhaFoco(GfxRect lr, float raioPx, float a) {
-  plrui_linha_foco(lr, raioPx, a);
+  plrui_linha_foco_aro(lr, raioPx, a);
   gfx_anel(lr, raioPx / (lr.h > 1.0f ? lr.h : 1.0f), (float)NV_BORDER_FLOW00_FIELD,
            GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
 }

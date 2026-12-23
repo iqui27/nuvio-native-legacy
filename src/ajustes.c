@@ -13867,6 +13867,15 @@ void ajustes_atualizar(float dt, Uint32 agora) {
   guiaAtualizar(dt);
   tourAtualizar(dt);
   ffAtualizar(dt);
+  // P-19 (sGVST): na TV o PIN criado e dito pela pilula do relogio, sem o ponto final.
+  if (uxAviso[0] && layout_tv_ativo() && !telefoneui_ativo() && !strcmp(uxAviso, "PIN do perfil criado.")) {
+    char dito[160];
+    snprintf(dito, sizeof dito, "%s", i18n(uxAviso));
+    size_t n = strlen(dito);
+    if (n && dito[n - 1] == '.') dito[n - 1] = 0;
+    ilha_avisar("ajustes-pin", ILHA_OK, "aj_check", dito, 4500u, 0);
+    uxAviso[0] = 0;
+  }
   if (uxAviso[0] && SDL_TICKS_PASSED(agora, uxAvisoAte)) uxAviso[0] = 0;
   montarTela();
   valor[AJ_PERFIL_PESQ] = recomenda_pesquisavel() ? 0 : 1;   // V_LIGA: 0 = Ligado
@@ -15054,12 +15063,13 @@ static void byokEditorEvento(const SDL_Event *e) {
 
 static void byokEditorDesenhar(void) {
   int qrOk = (celular_segredo_disponivel && celular_segredo_disponivel()) ? 1 : 0;
-  float pad = 32.0f;
-  int retrato = ajRetrato();
+  // I09 (JbHzy): Pergunta de 840, margem de 48, acoes 40 abaixo do texto.
+  int retrato = ajRetrato(), tv = layout_tv_ativo() && !retrato;
+  float pad = tv ? MODAL21_PERGUNTA_PAD : 32.0f;
   float w = retrato ? (NV_VTELA_W - 80.0f) : MODAL21_PERGUNTA_W;
   const char *r0 = i18n(FT_SENSE_BYOK_TECLADO);
-  const char *r1 = i18n("Enviar pelo celular");
-  const char *r2 = i18n("Obter uma chave");
+  const char *r1 = tv ? i18n("Enviar do celular") : i18n("Enviar pelo celular");
+  const char *r2 = tv ? i18n("Obter chave") : i18n("Obter uma chave");
   float natW[3] = {
     modal21_botao_largura(r0, NULL),
     modal21_botao_largura(r1, NULL),
@@ -15072,6 +15082,7 @@ static void byokEditorDesenhar(void) {
                   : modoBotoes == 2 ? (MODAL21_BOTAO_H + MODAL21_BOTAO_GAP) : 0.0f;
   float h = byokEditorQrAtivo ? 488.0f : (byokEditorMsg[0] ? 284.0f : 244.0f);
   if (retrato && byokEditorQrAtivo) h = 580.0f;
+  if (tv) h = 285.0f + (byokEditorQrAtivo ? 242.0f : 0.0f) + (byokEditorMsg[0] ? 41.0f : 0.0f);
   h += extraBtnH;
   if (byokEditorFoco == 1 && !qrOk) byokEditorFoco = 0;
   GfxRect m = { (NV_VTELA_W - w) * 0.5f, (NV_VTELA_H - h) * 0.5f, w, h };
@@ -15080,19 +15091,19 @@ static void byokEditorDesenhar(void) {
 #ifdef NV_TOUCH_UI
   ajToqueCamada();
 #endif
-  modal21_desenhar_fundo((GfxRect){ 0.0f, 0.0f, NV_VTELA_W, NV_VTELA_H }, m, (float)NV_R_ISLAND_MODAL, 1.0f);
+  modal21_desenhar_fundo((GfxRect){ 0.0f, 0.0f, NV_VTELA_W, NV_VTELA_H }, m, (float)NV_R_ISLAND, 1.0f);
   ponteiro_alvo(0.0f, 0.0f, NV_VTELA_W, NV_VTELA_H, NULL, byokPontFechar, 0, 0);
   ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
 
   float x = m.x + pad;
   char cab[160];
-  snprintf(cab, sizeof cab, i18n("Chave da API — %s"), byokProvNome(byokEditorProv));
+  snprintf(cab, sizeof cab, tv ? i18n("Chave da API %s") : i18n("Chave da API — %s"), byokProvNome(byokEditorProv));
   float y = modal21_cabecalho_relogio(m, pad, m.y + pad, cab, 1.0f);
 
-  TxtLinha sub = txt_linha_corta(TXT_PAPEL_BODY_L, i18n(FT_SENSE_BYOK_SO_NESTA_TV),
+  TxtLinha sub = txt_linha_corta(TXT_PAPEL_BODY_L, tv ? i18n("A chave fica só nesta TV e nunca vai para a sua conta.") : i18n(FT_SENSE_BYOK_SO_NESTA_TV),
                                  GFX_TOK_BYTES(NV_C_GLASS_FG), 255, areaW);
-  txt_desenhar_alpha(sub, x, y, GFX_TOK_A(NV_C_GLASS_FG_66));
-  y += (float)sub.h + 22.0f;
+  txt_desenhar_alpha(sub, x, tv ? y + (MODAL21_LINHA - (float)sub.h) * 0.5f : y, GFX_TOK_A(NV_C_GLASS_FG_66));
+  y += tv ? MODAL21_LINHA + 24.0f : (float)sub.h + 22.0f;
 
   if (byokEditorQrAtivo && celular_url && celular_url()[0]) {
     float qLado = retrato ? 180.0f : 200.0f;

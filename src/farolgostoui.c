@@ -447,8 +447,9 @@ void farolgostoui_evento(const SDL_Event *e) {
       else if (foco <= AP_REGRAS && !usoInfantil) usoVisivel = 1;
     }
   } else if (modoAtual == FGUI_ZERAR) {
-    if (k == SDLK_LEFT || k == SDLK_UP) foco = 0;
-    else if (k == SDLK_RIGHT || k == SDLK_DOWN) foco = 1;
+    // G12 (TJe9w): "Cancelar" (1) a esquerda, "Zerar gosto" (0) a direita.
+    if (k == SDLK_LEFT || k == SDLK_UP) foco = 1;
+    else if (k == SDLK_RIGHT || k == SDLK_DOWN) foco = 0;
   } else if (modoAtual == FGUI_REGRAS) {
     if (k == SDLK_UP) {
       if (foco > 0 && foco < FGUI_RG_N) foco--;
@@ -782,27 +783,31 @@ void farolgostoui_desenhar(Uint32 agora) {
   }
   float s = anim_mistura(T21_SHEET_SCALE, 1.0f, a);
   float sheetW = fminf(MODAL21_PERGUNTA_W, sw - 2 * T21_SHEET_MARGIN) * s;
-  float sheetH = fminf(256, sh - 2 * T21_SHEET_MARGIN) * s;
+  const char *corpoZ = i18n("O Sense esquece os gêneros, temas e pessoas aprendidos neste perfil. Isso não pode ser desfeito.");
+  float corpoH = txt_bloco_corta(TXT_PAPEL_BODY_L, corpoZ, GFX_TOK_BYTES(NV_C_GLASS_FG), 0, -4000.0f,
+                                 MODAL21_PERGUNTA_W - 2.0f * MODAL21_PERGUNTA_PAD, MODAL21_LINHA, 0.0f, 3);
+  float sheetH = fminf(2.0f * MODAL21_PERGUNTA_PAD + MODAL21_CAB_H + corpoH + MODAL21_ACOES_VAO + MODAL21_BOTAO_H,
+                       sh - 2 * T21_SHEET_MARGIN) * s;
   GfxRect r = {(sw - sheetW) / 2, (sh - sheetH) / 2, sheetW, sheetH};
-  modal21_desenhar_fundo((GfxRect){0, 0, sw, sh}, r, NV_R_ISLAND_MODAL, a);
-  float pad = 32.0f;
+  modal21_desenhar_fundo((GfxRect){0, 0, sw, sh}, r, NV_R_ISLAND, a);
+  float pad = MODAL21_PERGUNTA_PAD;
   float areaW = r.w - 2.0f * pad;
   float y = modal21_cabecalho_relogio(r, pad, r.y + pad, i18n("Zerar o que o Sense aprendeu?"), a);
-  txt_bloco_corta(TXT_PAPEL_BODY_L, i18n(FT_GOSTO_ZERAR_CONF),
+  txt_bloco_corta(TXT_PAPEL_BODY_L, corpoZ,
                   GFX_TOK_BYTES(NV_C_GLASS_FG), r.x + pad, y, areaW,
-                  28.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66), 2);
-  const char *labels[2] = { i18n("Zerar o gosto"), i18n("Cancelar") };
-  float natW[2] = { colecao_botao_largura(labels[0], NULL),
-                    colecao_botao_largura(labels[1], NULL) };
+                  MODAL21_LINHA, a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+  const char *labels[2] = { i18n("Cancelar"), i18n("Zerar gosto") };
+  float natW[2] = { modal21_botao_largura(labels[0], NULL),
+                    modal21_botao_largura(labels[1], NULL) };
   float outW[2] = { natW[0], natW[1] };
   modal21_botoes_dividir(areaW, 2, natW, outW);
   float bx = r.x + pad, by = r.y + r.h - pad - MODAL21_BOTAO_H;
   for (int i = 0; i < 2; i++) {
     GfxRect br = { bx, by, outW[i], MODAL21_BOTAO_H };
-    if (i == 0 && foco != i) modal21_botao(br, labels[i], NULL, 0, MODAL21_BTN_PERIGO, a);
-    else colecao_botao(br, labels[i], NULL, foco == i, 0, a);
+    int id = 1 - i;   // ids de sempre: 0 zera, 1 cancela
+    modal21_botao(br, labels[i], NULL, foco == id, i ? MODAL21_BTN_PERIGO : MODAL21_BTN_NORMAL, a);
     if (querAberto && a > 0.5f)
-      ponteiro_alvo(br.x, br.y, br.w, br.h, onHoverBotao, onClickBotao, i, 0);
+      ponteiro_alvo(br.x, br.y, br.w, br.h, onHoverBotao, onClickBotao, id, 0);
     bx += outW[i] + MODAL21_BOTAO_GAP;
   }
 }

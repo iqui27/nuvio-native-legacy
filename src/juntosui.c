@@ -443,6 +443,7 @@ void juntosui_convite_confirmado(const char *id) {
 }
 
 // --- convite (ilha externa / toast) ------------------------------------------------------------
+static int convSeguro;   // na TV a ordem e Agora nao, Entrar
 void juntosui_convite(const JuntosConvite *c) {
   static IlhaModal m;
   IlhaAvisoEx e;
@@ -465,6 +466,16 @@ void juntosui_convite(const JuntosConvite *c) {
   snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Agora não"));
   snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Não receber convites desta pessoa"));
   snprintf(m.botaoIcone[2], sizeof m.botaoIcone[2], "aj_x");
+  convSeguro = layout_tv_ativo();
+  if (convSeguro) {   // I07 (EF7JT): a pergunta no titulo, "Agora não" primeiro e em foco
+    snprintf(m.titulo, sizeof m.titulo, i18n("Assistir %s juntos?"), c->titulo);
+    m.linha[0] = 0;
+    snprintf(m.texto, sizeof m.texto, "%s",
+             i18n("Cada pessoa assiste na própria conta. Se sua fonte for outra versão, o Nuvio avisa."));
+    snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Agora não"));
+    snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Entrar"));
+    memset(m.botaoIcone, 0, sizeof m.botaoIcone);
+  }
   snprintf(txt, sizeof txt, i18n("%s te chamou para assistir %s"), ilha_forte(f1, sizeof f1, c->deNome),
            ilha_forte(f2, sizeof f2, c->titulo));
   snprintf(chave, sizeof chave, "juntos:c:%s", c->id);
@@ -486,6 +497,7 @@ void juntosui_acao(const char *chave, int botao) {
   if (!strncmp(chave, "juntos:c:", 9)) {
     const char *id = chave + 9;
     if (strcmp(id, conv.id)) return;
+    if (convSeguro && (botao == 1 || botao == 2)) botao = 3 - botao;
     if (botao == 1) juntos_entrar_id(id);
     else if (botao == 2) juntos_recusar(id);
     else if (botao == 3) { juntos_silenciar(conv.deId); juntos_recusar(id); }
@@ -1134,11 +1146,13 @@ void juntosui_atualizar(Uint32 agora) {
     const JsMembro *host = NULL;
     int i;
     snprintf(c.chave, sizeof c.chave, "juntos:active:%s", juntos_id());
-    snprintf(c.titulo, sizeof c.titulo, "%s", i18n("Assistir Juntos em andamento"));
+    // Na TV o cartao e do TITULO, com quem abriu a sala na linha (Y3eKNA).
+    int tv = layout_tv_ativo() && juntos_titulo()[0];
+    snprintf(c.titulo, sizeof c.titulo, "%s", tv ? juntos_titulo() : i18n("Assistir Juntos em andamento"));
     for (i = 0; i < sala->sala.n; i++) {
       if (sala->sala.m[i].anf) { host = &sala->sala.m[i]; break; }
     }
-    snprintf(c.pessoa, sizeof c.pessoa, "%s · %s", host ? host->nome : "", juntos_titulo());
+    snprintf(c.pessoa, sizeof c.pessoa, "%s · %s", host ? host->nome : "", tv ? i18n("Assistir Juntos") : juntos_titulo());
     snprintf(c.poster, sizeof c.poster, "%s", sala->sala.poster);
     c.progresso = -1;
     ilha_cartao(ILHA_JUNTOS, &c);
