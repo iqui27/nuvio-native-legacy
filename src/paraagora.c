@@ -1090,10 +1090,10 @@ static void imagem(const char *url, GfxRect r, float raio, float a, float larg) 
 // Pede a arte e desenha a fusao: `r1` e o retangulo em escala 1, com a origem
 // da aproximacao em (ox, oy). A que sai fica no zoom em que estava.
 static void arteDesenha(PaArte *p, const char *url, float larg, GfxRect r1, float ox, float oy, int aproxima, float a) {
-  if (url && url[0] && strcmp(url, p->url) && p->u >= 1.0f && destParado() && tex_obter_larg(url, larg)) {
+  if (url && url[0] && strcmp(url, p->url) && (p->u >= 1.0f || !p->url[0]) && destParado() && tex_obter_larg(url, larg)) {
     snprintf(p->antes, sizeof p->antes, "%s", p->url);
     snprintf(p->url, sizeof p->url, "%s", url);
-    p->sAntes = p->s; p->u = p->antes[0] ? 0.0f : 1.0f; p->vida = 0;
+    p->sAntes = p->s; p->u = 0.0f; p->vida = 0;   // a primeira tambem acende: chegar inteira estalava a tela
   }
   p->s = !aproxima || reduzido() ? 1.0f
        : 1.01f + 0.075f * modal21_bezier(0.21f, 0.6f, 0.3f, 1.0f, anim_clamp(p->vida / 15000.0f, 0, 1));
@@ -1129,11 +1129,18 @@ static unsigned corMix(unsigned a, unsigned b, float t) {
     r |= (unsigned)(anim_mistura((float)((a >> i) & 255u), (float)((b >> i) & 255u), t) + 0.5f) << i;
   return r;
 }
-static void degradeMix(int horizontal, int n, const float *p0, const unsigned *c0,
+// `alto` corta o que outra camada ja cobre; a ponta transparente nao se pinta.
+static void degradeMix(int horizontal, float alto, int n, const float *p0, const unsigned *c0,
                        const float *p1, const unsigned *c1, float t) {
   float pos[5]; unsigned c[5];
   for (int i = 0; i < n; i++) { pos[i] = anim_mistura(p0[i], p1[i], t); c[i] = corMix(c0[i], c1[i], t); }
-  gfx_degrade((GfxRect){ 0, 0, 1920.0f, 1080.0f }, 0, horizontal, n, pos, c);
+  GfxRect r = { 0, 0, 1920.0f, alto };
+  if (horizontal && pos[n - 1] < 1.0f && !(c[n - 1] & 255u)) {
+    float fim = pos[n - 1];
+    r.w *= fim;
+    for (int i = 0; i < n; i++) pos[i] /= fim;
+  }
+  gfx_degrade(r, 0, horizontal, n, pos, c);
 }
 // #shade + #light: leitura a esquerda e embaixo, luz da noite da obra. O inicio,
 // a ficha (k) e as perguntas (q) tem as mesmas camadas com outros valores: a
@@ -1149,8 +1156,9 @@ static void sombras(float k, float q) {
                         dF[5] = { 0x03061000u, 0x03061000u, 0x070A1100u, 0x070A1100u, 0x070A1100u },
                         dQ[5] = { 0x080B1290u, 0x080B1200u, 0x080B1200u, 0x080B12B8u, 0x080B12FFu };
   float t = q > 0.0f ? q : k;
-  degradeMix(1, 4, hI, cI, q > 0.0f ? hQ : hF, q > 0.0f ? cQ : cF, t);
-  if (k < 1.0f) degradeMix(0, 5, vI, dI, q > 0.0f ? vQ : vI, q > 0.0f ? dQ : dF, t);
+  // No inicio parado a vertical fecha opaca em 864: a horizontal para ali.
+  degradeMix(1, k <= 0.0f && q <= 0.0f ? 864.0f : 1080.0f, 4, hI, cI, q > 0.0f ? hQ : hF, q > 0.0f ? cQ : cF, t);
+  if (k < 1.0f) degradeMix(0, 1080.0f, 5, vI, dI, q > 0.0f ? vQ : vI, q > 0.0f ? dQ : dF, t);
   float luz = anim_mistura(0.54f, 0.13f, k) * (1.0f - q);
   if (luz > 0.004f)
     gfx_luz_canto((GfxRect){ 0, 0, 1920.0f, 1080.0f }, 0, anim_mistura(230.4f, 230.0f, k), 702.0f, 900.0f,
@@ -2103,10 +2111,12 @@ void paraagora_desenhar(Uint32 agora) {
   float k = fichaK, q = quizK, m = fmaxf(k, q);
   float sai = reduzido() ? 1.0f - m : 1.0f - anim_clamp(m / 0.45f, 0, 1);
   float qa = reduzido() ? q : anim_clamp((q - 0.35f) / 0.65f, 0, 1);
-  cor((GfxRect){ 0, 0, 1920.0f, 1080.0f }, 0, NV_C_HOME21_C_080B12, 1.0f);
+  const CatItem *c = vista == V_QUIZ ? itemDe(focoId, NULL) : atual(NULL);
+  float conex = vista == V_FICHA ? visto.l.n && visto.l.modo == M_CONEX : lista.modo == M_CONEX;
+  // Parado no inicio, a arte inteira e a sombra opaca de baixo escondem o fundo liso.
+  int coberto = m <= 0.0f && c && !conex && arteCena.u >= 1.0f && arteCena.url[0] && tex_obter_larg(arteCena.url, 1920.0f);
+  if (!coberto) cor((GfxRect){ 0, 0, 1920.0f, 1080.0f }, 0, NV_C_HOME21_C_080B12, 1.0f);
   if (q < 1.0f) {
-    const CatItem *c = vista == V_QUIZ ? itemDe(focoId, NULL) : atual(NULL);
-    float conex = vista == V_FICHA ? visto.l.n && visto.l.modo == M_CONEX : lista.modo == M_CONEX;
     if (c) cena(c, anim_mistura(867.0f, 1080.0f, k), anim_mistura(conex ? 0.28f : 1.0f, 0.84f, k));
   }
   if (q > 0.0f) qFundo(qExemplo(), q);
