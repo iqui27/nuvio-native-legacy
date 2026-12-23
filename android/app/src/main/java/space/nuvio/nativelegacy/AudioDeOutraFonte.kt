@@ -101,14 +101,40 @@ internal fun codecCurto(mime: String?): String = when (mime) {
     else -> mime.removePrefix("audio/").take(23)
 }
 
+private fun baixoAscii(s: String): String = buildString(s.length) {
+    for (c in s) append(if (c in 'A'..'Z') (c.code + 32).toChar() else c)
+}
+
+// The same ISO 639-2/T aliases as src/linguas.c: MKV labels "por"/"eng" while
+// MP4 and the app prefer "pt"/"en", and comparing the raw tags misses the common language.
+private val familiasAudio = mapOf(
+    "pob" to "pt", "por" to "pt", "ptb" to "pt", "pt-br" to "pt", "pt_br" to "pt", "br" to "pt",
+    "eng" to "en", "en-us" to "en", "en_us" to "en", "en-gb" to "en", "en_gb" to "en",
+    "spa" to "es", "esp" to "es", "fre" to "fr", "fra" to "fr", "ger" to "de", "deu" to "de",
+    "ita" to "it", "jpn" to "ja", "kor" to "ko", "chi" to "zh", "zho" to "zh",
+    "rus" to "ru", "ara" to "ar", "hin" to "hi", "dut" to "nl", "nld" to "nl",
+    "swe" to "sv", "nor" to "no", "dan" to "da", "fin" to "fi", "pol" to "pl",
+    "tur" to "tr", "heb" to "he", "tha" to "th", "cze" to "cs", "gre" to "el",
+    "hun" to "hu", "rum" to "ro", "ron" to "ro", "ukr" to "uk", "vie" to "vi", "ind" to "id",
+    "ces" to "cs", "ell" to "el", "slk" to "sk", "slo" to "sk", "bul" to "bg",
+    "msa" to "ms", "may" to "ms", "srp" to "sr", "scc" to "sr", "hrv" to "hr",
+    "scr" to "hr", "slv" to "sl", "est" to "et", "lav" to "lv", "lit" to "lt",
+    "cat" to "ca", "eus" to "eu", "baq" to "eu", "glg" to "gl", "isl" to "is",
+    "ice" to "is", "fas" to "fa", "per" to "fa", "fil" to "tl", "tgl" to "tl",
+    "nob" to "no", "nno" to "no", "nb" to "no", "nn" to "no", "iw" to "he",
+    "chs" to "zh", "cht" to "zh", "zht" to "zh", "zhe" to "zh", "ze" to "zh",
+    "pb" to "pt", "ptbr" to "pt", "spn" to "es", "ea" to "es",
+    "jp" to "ja", "cz" to "cs", "du" to "nl", "gr" to "el", "in" to "id", "ma" to "ms",
+    "bos" to "bs", "hbs" to "sh"
+)
+
 internal fun idiomaCurto(codigo: String?): String {
-    val c = codigo?.trim().orEmpty()
+    val c = baixoAscii(codigo?.trim().orEmpty())
     if (c.isEmpty() || c == "und" || c == "unknown" || c == "zxx") return ""
-    return when (val n = Util.normalizeLanguageCode(c).orEmpty().substringBefore('-').substringBefore('_')) {
-        "pob", "pb", "ptbr" -> "pt"
-        "nob", "nno", "nb", "nn" -> "no"
-        else -> n
-    }
+    familiasAudio[c]?.let { return it }
+    val n = baixoAscii(Util.normalizeLanguageCode(c).orEmpty())
+    familiasAudio[n]?.let { return it }
+    return n.substringBefore('-').substringBefore('_')
 }
 
 /**
@@ -521,15 +547,11 @@ internal class SondaDoador(private val context: Context, private val url: String
         }
         try {
             e.setDataSource(Uri.parse(url), 0L)
-            var durS = 0L
-            for (i in 0 until e.trackCount) {
-                val m = e.getTrackFormat(i)
-                if (m.containsKey(android.media.MediaFormat.KEY_DURATION))
-                    durS = maxOf(durS, m.getLong(android.media.MediaFormat.KEY_DURATION) / 1_000_000L)
-            }
             synchronized(mapa) { faixas.addAll(mapa.values) }
-            if (durS in 1 until DOADOR_CLIPE_S.toLong()) { motivo = DOADOR_NAO_PRONTO; n = -3 }
-            else { if (faixas.isEmpty()) motivo = "sem faixa de áudio"; n = faixas.size }
+            // Um doador curto nao e clipe provisorio por si so: a duracao dele
+            // so pode ser julgada contra a do video, em avaliarDoador.
+            if (faixas.isEmpty()) motivo = "sem faixa de áudio"
+            n = faixas.size
         } catch (t: Throwable) {   // an Error too: C polls until there is a result
             motivo = if (t.message == "timeout") "timeout" else motivoDoErro(t)
             n = -1

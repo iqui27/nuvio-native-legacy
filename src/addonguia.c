@@ -337,7 +337,7 @@ void addonguia_atualizar(int permitir) {
   if(saindo)return;
   addonmodo_preparar(perfis_dono()[0]?perfis_dono():sessao_usuario(),perfis_ativo_addons());
   if(tela==AG_CONECTAR) {
-    if(!celb_disponivel()&&debrid_ativo()&&(!agFolha()||!agAvulso||(syncDebridPedido&&!sync_manual_addons_rodando()))&&
+    if(!celb_disponivel()&&(serv>=0&&serv<DEBRID_N?debrid_servico_disponivel(serv):debrid_ativo())&&(!agFolha()||!agAvulso||(syncDebridPedido&&!sync_manual_addons_rodando()))&&
        (!repetirAposDebrid||(syncDebridPedido&&!sync_manual_addons_rodando())))
       agFolha()?agChegou():debrid_conectado();
     char chave[256];

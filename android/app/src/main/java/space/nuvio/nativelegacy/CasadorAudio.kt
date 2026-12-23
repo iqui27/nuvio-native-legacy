@@ -124,9 +124,10 @@ internal class CasadorAudio(
         /** Decodes [duraMs] of track [n] into the matcher's side [lado]; the time (us) of its first sample, -1 none. */
         fun ler(lado: Int, n: Int, deMs: Long, duraMs: Long): Long {
             if (duraMs < 5_000L) return -1L
-            val formato = synchronized(formatos) { formatos[faixas[n].ordinal] } ?: return -1L
+            val ordinal = faixas[n].ordinal
+            val formato = synchronized(formatos) { formatos[ordinal] } ?: return -1L
             prazo = SystemClock.elapsedRealtime() + LER_MS
-            for (i in 0 until e.trackCount) if (i == n) e.selectTrack(i) else e.unselectTrack(i)
+            for (i in 0 until e.trackCount) if (i == ordinal) e.selectTrack(i) else e.unselectTrack(i)
             e.seekTo(deMs * 1000L, MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC)
             val primeiro = e.sampleTime
             if (primeiro < 0 || abs(primeiro / 1000L - deMs) > 30_000L) return -1L

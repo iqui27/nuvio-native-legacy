@@ -422,7 +422,7 @@ static char cenaPainelImdb[sizeof(((CatItem *)0)->imdb)];
 static void cenaPainelLimpar(void);
 // O pedido da confirmacao do hero [spec] segurado pela trava de serie
 // (app_atualizar): alvo, intencao e ciclo da pagina, ate a liberacao.
-static struct { int ativo, t, e, doInicio; unsigned ciclo; char imdb[64], tipo[16]; } confPend;
+static struct { int ativo, t, e, doInicio, deCw; unsigned ciclo; char imdb[64], tipo[16]; } confPend;
 // A INTENCAO "DO INICIO" DA SESSAO ABERTA (Start over): titulo (id + tipo),
 // episodio e o ciclo da pagina. A escolha manual de fonte reabre o player
 // (tocarFonteInterno -> reabrirTitulo -> player_abrir zera semRetomada); a
@@ -9535,7 +9535,7 @@ static void rotearDetalhe(void) {
           confAplicado = 1;
           snprintf(confPend.imdb, sizeof confPend.imdb, "%s", aImdb);
           snprintf(confPend.tipo, sizeof confPend.tipo, "%s", aTipo);
-          confPend.t = aT; confPend.e = aE; confPend.ciclo = aCiclo; confPend.doInicio = doInicio;
+          confPend.t = aT; confPend.e = aE; confPend.ciclo = aCiclo; confPend.doInicio = doInicio; confPend.deCw = cwRetomar;
           if (aE > 0) { cwTocarT = aT; cwTocarE = aE; cwRewatch = -1; cenaPainelLimpar(); }
         }
       } else if (confPend.ativo && querTocar && lib && !strcmp(lImdb, confPend.imdb) && lT == confPend.t &&
@@ -9548,7 +9548,7 @@ static void rotearDetalhe(void) {
                  lE == confPend.e && lCiclo == confPend.ciclo) {
         // A liberacao DESTA espera: o pedido externo herda o alvo e a intencao.
         confAplicado = 1;
-        doInicio = confPend.doInicio;
+        doInicio = confPend.doInicio; cwRetomar = confPend.deCw;
         if (confPend.e > 0) { cwTocarT = confPend.t; cwTocarE = confPend.e; cwRewatch = -1; cenaPainelLimpar(); }
         printf("[detail] confirmacao liberada pela trava: %s T%dE%d %s\n", confPend.imdb, confPend.t,
                confPend.e, doInicio ? "do inicio" : "retomar");
@@ -9596,6 +9596,13 @@ static void rotearDetalhe(void) {
         cwTocarT = cwTocarE = 0;
         querTocar = 0; travaSegurouAlvo = travaE > 0;
         if (confAplicado) confPend.ativo = 1;   // a confirmacao espera a liberacao
+        else if (doInicio && travaE > 0 && ciTrava) {
+          snprintf(confPend.imdb, sizeof confPend.imdb, "%s", ciTrava->imdb);
+          snprintf(confPend.tipo, sizeof confPend.tipo, "%s", ciTrava->tipo);
+          confPend.t = travaT; confPend.e = travaE; confPend.ciclo = detail_ciclo();
+          confPend.doInicio = 1; confPend.deCw = cwRetomar; confPend.ativo = 1;
+        }
+        cwRetomar = 0;
       }
     }
     // PERFIL INFANTIL (perfilinfantil.h): so classificacao livre ou ate 10 anos.
@@ -10146,7 +10153,7 @@ void app_atualizar(float dt, Uint32 agora) {
           cwEspera = 0; cwRewatch = -1;
           if (c->episodio > 0) { cwTocarT = c->temporada; cwTocarE = c->episodio; }
           if (sTocar == PED_INICIO) detail_pedir_do_inicio();
-          else detail_pedir_reproduzir();
+          else { cwRetomar = 1; detail_pedir_reproduzir(); }
         } }
     }
   }
@@ -13867,6 +13874,7 @@ void app_desenhar(Uint32 agora) {
       float opIlha = gfx_opacidade_grupo;
       if (layout_tv_ativo() && tela == TELA_BIBLIOTECA && !detail_aberto() && !vertudo_aberta())
         gfx_opacidade_grupo *= (1.0f - biblioteca_veu()) * (1.0f - ctx_veu());
+      ilha_relogio_clicavel(!relogioSobVeu());
       ilha_desenhar(agora);
       gfx_opacidade_grupo = opIlha;
     }
