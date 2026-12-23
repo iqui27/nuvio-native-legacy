@@ -2224,10 +2224,8 @@ static GfxRect modalAlvo(GfxRect p, int dir) {
   if (!compacto && !modalAviso && !modalAtividade && modalQual == ILHA_VIVO &&
       layout_tv_ativo() && !telefoneui_ativo()) {
     float mw = MODAL21_FOLHA_W, mh = 313.0f;
-    // Mesma ancora das outras Ilhas de 640 (1232,31); a pilula da Home fica em
-    // 1856 e a forma anda esses 16 px junto com a mola.
-    // Onde a pilula ja mora mais a direita (Biblioteca), a borda fica em 1872.
-    GfxRect m = { dir ? fminf(p.x + p.w + 16.0f, NV_TELA_W - (float)NV_SP_TV_SAFE) - mw : p.x, p.y - 1.0f, mw, mh };
+    // Mesma ancora das outras Ilhas de 640 (1232,31), que e a da pilula.
+    GfxRect m = { dir ? fminf(p.x + p.w + 16.0f, NV_TELA_W - (float)NV_SP_TV_SAFE) - mw : p.x, p.y, mw, mh };
     if (m.x + m.w > NV_TELA_W - 40.0f) m.x = NV_TELA_W - 40.0f - m.w;
     if (m.x < 40.0f) m.x = 40.0f;
     return m;
