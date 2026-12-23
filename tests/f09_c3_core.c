@@ -204,6 +204,12 @@ void menu_avatar_d21(float x, float y, float size, float a) { (void)x; (void)y; 
 void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)r; (void)g; (void)b; txt_desenhar_alpha(l, x, y, a); }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
+float gfx_escala(void) { return 1.0f; }
+void gfx_degrade(GfxRect r, float raio, int h, int n, const float *pos, const unsigned *cor) { (void)r; (void)raio; (void)h; (void)n; (void)pos; (void)cor; }
+void gfx_sombra_caixa_sob(GfxRect r, float raio, float dx, float dy, float blur, unsigned cor, float a) { (void)r; (void)raio; (void)dx; (void)dy; (void)blur; (void)cor; (void)a; }
+int ponteiro_ativo(void) { return 0; }
+int ajustes_relogio_12h(void) { return 0; }
+int txt_largura_familia(TxtEstilo e, const char *s, TxtFamilia f) { (void)f; return txt_largura(e, s); }
 void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float a) {
   (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)a;
 }
@@ -295,7 +301,7 @@ static void inspectText(const char *s, int r, int g, int b, int a) {
 static TxtLinha makeTxt(const char *s, int r, int g, int b, int a) {
   inspectText(s, r, g, b, a);
   int n = s ? (int)strlen(s) : 0;
-  return (TxtLinha){ 1u, n * 9, 20, 0, 0 };
+  return (TxtLinha){ .tex = 1u, .w = n * 9, .h = 20 };
 }
 
 int txt_largura(TxtEstilo estilo, const char *s) {

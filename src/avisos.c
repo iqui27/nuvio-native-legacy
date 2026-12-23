@@ -1587,6 +1587,7 @@ static float alturaAvisoF(int i, int focado) {
   return h < 92.0f ? 92.0f : h;
 }
 static float alturaAviso(int i) { return alturaAvisoF(i, 0); }
+static float canalH[AV_MAX];   // recado do canal aberto por inteiro, por linha
 // ESTILO DA DOCK (Fluxo 04 D1-12 cfdZk e D5-05 a D5-08): linhas de 73 (passo
 // 81) com disco de 48, titulo 21/600 e apoio 20/500. O aviso que pede uma
 // decisao com contexto (queda do app, texto que nao cabe numa linha) abre em foco
@@ -1868,13 +1869,15 @@ void avisos_lista_desenhar_ptr(float x, float y0, float w, float a, int focoLinh
   for (i = 0; i < n; i++) {
     const Aviso *av = &itens[i];
     int f = (i == focoLinha);
-    int expande = f && av->tipo == AV_CANAL;
     float tx = x + AVL_PADX + 52.0f + 18.0f, tw = w - (tx - x) - AVL_PADX;
     float rowH;
     larguraTextoAviso = tw;
-    rowH = expande ? alturaCanalFoco : alturaAvisoF(i, f);
-    GfxRect row = { x, y, w, rowH };
+    // A linha cresce com o foco dela, como na Dock: as de baixo descem junto em
+    // vez de saltar 22 px no primeiro quadro.
     float vf = modal21_foco(&larguraTextoAviso, i, f);
+    float cheia = av->tipo == AV_CANAL && canalH[i] > 0.0f ? canalH[i] : alturaAvisoF(i, 1);
+    rowH = anim_mistura(alturaAviso(i), cheia, vf);
+    GfxRect row = { x, y, w, rowH };
     const char *acao = NULL;
     if (focar) ponteiro_alvo_faixa(x, y, w, rowH, clipY0, clipY1, focar, NULL, i, 0);
     if (vf > 0.002f) {
@@ -1899,14 +1902,17 @@ void avisos_lista_desenhar_ptr(float x, float y0, float w, float a, int focoLinh
     { TxtLinha t = txt_linha_corta(TXT_ILHA_NOME, av->titulo, 255, 255, 255, 255, tw);
       txt_desenhar_tom(t, tx, y + 18.0f, anim_mistura(fr, 1.0f, vf), anim_mistura(fg, 1.0f, vf), anim_mistura(fb, 1.0f, vf),
                        a * anim_mistura(0.88f, 1.0f, vf)); }
-    if (expande) {
-      float h = txt_bloco(TXT_ILHA_SUB, av->texto, 243, 242, 239, tx, y + 51.0f, tw, 25.0f, a * 0.62f,
+    if (av->tipo == AV_CANAL && vf > 0.002f) {
+      float h = txt_bloco(TXT_ILHA_SUB, av->texto, 243, 242, 239, tx, y + 51.0f, tw, 25.0f, a * 0.62f * vf,
                           AVL_LINHAS_CANAL);
       float nova = 51.0f + h + 4.0f + 18.0f + 18.0f;   // em foco: sempre a linha de acao
       if (nova < alturaAviso(i)) nova = alturaAviso(i);
-      alturaCanalFoco = nova;
+      canalH[i] = cheia = nova;
+      if (f) alturaCanalFoco = nova;
     }
-    else txt_bloco(TXT_ILHA_SUB, av->texto, 243, 242, 239, tx, y + 51.0f, tw, 25.0f, a * 0.62f, 2);
+    if (av->tipo != AV_CANAL || vf < 0.998f)
+      txt_bloco(TXT_ILHA_SUB, av->texto, 243, 242, 239, tx, y + 51.0f, tw, 25.0f,
+                a * 0.62f * (av->tipo == AV_CANAL ? 1.0f - vf : 1.0f), 2);
     switch (av->tipo) {
       case AV_REC:    acao = i18n("OK abre Salvos"); break;
       case AV_PEDIDO: acao = i18n("OK abre Amigos para aceitar"); break;
@@ -1918,13 +1924,17 @@ void avisos_lista_desenhar_ptr(float x, float y0, float w, float a, int focoLinh
     }
     // Em foco, a acao ganha o segundo gesto: segurar OK dispensa (o menu na
     // aba Avisos de Salvos, direto no painel proprio da central).
-    { char linhaAcao[200];
-      if (f) snprintf(linhaAcao, sizeof linhaAcao, acao ? "%s  ·  %s" : "%s%s",
-                      acao ? acao : "", i18n("Segure OK para dispensar"));
-      else snprintf(linhaAcao, sizeof linhaAcao, "%s", acao ? acao : "");
-      if (linhaAcao[0]) {
-        TxtLinha t = txt_linha_corta(TXT_ILHA_HORA, linhaAcao, 243, 242, 239, 255, tw);
-        txt_desenhar_alpha(t, tx, y + rowH - 18.0f - 18.0f, a * anim_mistura(0.38f, 0.62f, vf));
+    { float ya = y + cheia - 18.0f - 18.0f, xa = tx;
+      if (acao) {
+        TxtLinha t = txt_linha_corta(TXT_ILHA_HORA, acao, 243, 242, 239, 255, tw);
+        txt_desenhar_alpha(t, xa, ya, a * anim_mistura(0.38f, 0.62f, vf));
+        xa += (float)t.w;
+      }
+      if (vf > 0.002f && tx + tw - xa > 60.0f) {
+        char gesto[200];
+        snprintf(gesto, sizeof gesto, "%s%s", acao ? "  ·  " : "", i18n("Segure OK para dispensar"));
+        TxtLinha t = txt_linha_corta(TXT_ILHA_HORA, gesto, 243, 242, 239, 255, tx + tw - xa);
+        txt_desenhar_alpha(t, xa, ya, a * 0.62f * vf);
       } }
     y += rowH;
   }
