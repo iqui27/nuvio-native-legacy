@@ -495,12 +495,17 @@ static void cenaJuntos(void) {
     float w = chip("aj_play", "Começar agora", 594, 296, 48, TXT_VOD_18M, 1, 1);
     chip("aj_user-plus", "Convidar", 604 + w, 296, 48, TXT_VOD_18M, 0, 1);
   }
-  gpc_painel((GfxRect){ 726, 430, 328, 60 }, 30, 1);
-  avatar("R", NV_C_PROFILE_3, 760, 460, 36, 1);
-  tx(TXT_VOD_18M, "Que cena!", 0, 790, 460, 0, 240, FG, 1);
-  gpc_painel((GfxRect){ 902, 504, 152, 60 }, 30, 1);
-  avatar("B", NV_C_PROFILE_2, 936, 534, 36, 1);
-  ico("jt_coracao", 988, 534, 26, NV_C_PRESSURE_CRIT, 1);
+  {
+    /* Baloes da largura do que dizem, encostados na direita como na sala. */
+    float w = 64 + (float)txt_linha_corta(TXT_VOD_18M, i18n("Que cena!"), GFX_TOK_BYTES(FG), 255, 240).w + 24;
+    float x = 1054 - w;
+    gpc_painel((GfxRect){ x, 430, w, 60 }, 30, 1);
+    avatar("R", NV_C_PROFILE_3, x + 34, 460, 36, 1);
+    tx(TXT_VOD_18M, "Que cena!", 0, x + 64, 460, 0, 240, FG, 1);
+  }
+  gpc_painel((GfxRect){ 934, 504, 120, 60 }, 30, 1);
+  avatar("B", NV_C_PROFILE_2, 968, 534, 36, 1);
+  ico("jt_coracao", 1018, 534, 26, NV_C_PRESSURE_CRIT, 1);
 }
 static void cenaAjustes(void) {
   static const struct { const char *ic, *t; } L[6] = {

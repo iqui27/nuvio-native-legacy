@@ -184,8 +184,9 @@ static void hostDesenharRelogio(void *u, float rightEdge, float y, float a) {
   juntosui_desenhar_relogio(rightEdge, y, a);
 }
 
+/* So a base e a arte: o veu e as rampas sao de f10s_desenhar_fundo, que sabe se
+ * a tela e o lobby ou a contagem. */
 static void hostDesenharFundoLobby(void *u, GfxRect tela, float a, double pushScale, double artAlpha) {
-  int vid = ajustes_vidro() ? 1 : 0;
   (void)u;
   corTok(tela, 0.0f, NV_C_SOLID_LOBBY_BG, a);
   if (artAlpha > 0.005) {
@@ -201,18 +202,6 @@ static void hostDesenharFundoLobby(void *u, GfxRect tela, float a, double pushSc
         tela.h * (1.0f + z)
       };
       gfx_arte_cover(zr, t, tex_aspecto(arte), 0.0f, 0, aa);
-    }
-    corTok(tela, 0.0f, vid ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, aa);
-    {
-      const float posB[2] = { 0.0f, 1.0f };
-      const unsigned corB[2] = { packRGBA(0, 0, 0, 0), packRGBA(0, 0, 0, (int)(210.0f * aa)) };
-      float yB = tela.y + tela.h * 0.50f;
-      gfx_degrade((GfxRect){ tela.x, yB, tela.w, (tela.y + tela.h) - yB + 2.0f }, 0.0f, 0, 2, posB, corB);
-    }
-    {
-      const float posT[2] = { 0.0f, 1.0f };
-      const unsigned corT[2] = { packRGBA(0, 0, 0, (int)(92.0f * aa)), packRGBA(0, 0, 0, 0) };
-      gfx_degrade((GfxRect){ tela.x, tela.y, tela.w, 200.0f }, 0.0f, 0, 2, posT, corT);
     }
   }
 }
