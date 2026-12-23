@@ -19,6 +19,7 @@
 #include "nv_tokens.h"
 #include "f06_mov.h"
 #include "anim.h"
+#include "focovivo.h"
 #include "revela.h"
 #include "ajustes.h"
 #include "diretor.h"
@@ -384,10 +385,11 @@ static void vtCbTomar(void) {
   memset(vtCbPl, 0, sizeof vtCbPl); memset(vtCbPlV, 0, sizeof vtCbPlV);
 }
 // ESTILO DAS ABAS (#205). Menu suspenso: lista aberta e o item sob o cursor.
-// Barra central: onde esta o realce que desliza. Paginas: o deslize do carrossel
+// Paginas: o deslize do carrossel
 // (+1 entrando da direita, -1 da esquerda, 0 em repouso).
 static int   ddAberto, ddCursor;
-static float ddAnim, ddMenuX, ddMenuW, ddMenuY, ddAreaW, barraX, barraW = -1.0f, barraAlvoX, barraAlvoW, pgSlide;
+static float ddAnim, ddMenuX, ddMenuW, ddMenuY, ddAreaW, pgSlide;
+static int pgAnt;                // a pagina que sai no deslize
 // GENERO DO CATALOGO (issue #656): opcoes do manifesto, escolha manual nesta
 // sessao. genSel=-1 e "Todos"; senao indice em genOps.
 #define GEN_MAX 32
@@ -399,10 +401,6 @@ static int genN, genSel = -1, genAtivo, genObrigatorio, genTemCustom, genPend;
 static Uint32 genPendEm;
 static float genAnim;
 static int tabAntesExib = -1;
-// CAPSULA DO FOCO QUE DESLIZA entre as abas de sempre (chips/topo): o mesmo
-// modelo da barra central. capA e o alfa (foco na fileira de abas ou nao),
-// capX/capW a posicao animada, capAlvoX/capAlvoW a aba com o cursor.
-static float capX, capW = -1.0f, capAlvoX, capAlvoW, capA;
 static void abasReiniciar(void);
 static float celX[VT_UI_MAX], celY[VT_UI_MAX], celW[VT_UI_MAX], celH[VT_UI_MAX];
 static short celLin[VT_UI_MAX], celCol[VT_UI_MAX];
@@ -544,6 +542,21 @@ static void corFocoFonte(float *r, float *g, float *b) {
   ajustes_acento(r, g, b);
 }
 
+// Texto que vai da cor de repouso (cinza `base`) a tinta do foco: a linha e
+// branca e a cor entra no desenho, sem rasterizar de novo a cada degrau.
+static float vtTinta(float base, float f) { return anim_mistura(base, (float)ajustes_tinta_foco(), f) / 255.0f; }
+static void vtTexto(TxtLinha l, float x, float y, float c, float a) { txt_desenhar_tom(l, x, y, c, c, c, a); }
+// Faixa de abas/chips: rola com a mola da rolagem, sem pular a pagina.
+typedef struct { float v; unsigned q; } VtRol;
+static void vtRolar(float *rol, VtRol *r, float alvo) {
+  if (anim_quadro_id == r->q) return;
+  int nova = anim_quadro_id - r->q > 12u;
+  r->q = anim_quadro_id;
+  if (nova || anim_dt_quadro <= 0.0f || anim_politica_reduzida) { *rol = alvo; r->v = 0; return; }
+  *rol = anim_mola2(&r->v, *rol, alvo, anim_dt_quadro, NV_MOLA2_SCROLL);
+  if (fabsf(*rol - alvo) < 0.4f && fabsf(r->v) < 4.0f) { *rol = alvo; r->v = 0; }
+}
+static VtRol rolAbas, rolGen;
 static void focoAbaFonte(GfxRect r, float f, float a) {
   float ar, ag, ab, sr, sg, sb;
   GfxRect luz;
@@ -1612,20 +1625,7 @@ static int cursorInicial(void) {
   return nAbas() ? source : 0;
 }
 static void abasReiniciar(void) {
-  ddAberto = ddCursor = 0; ddAnim = pgSlide = 0.0f; barraW = -1.0f;
-  capW = -1.0f; capA = 0.0f;
-}
-// A capsula do foco nas abas de sempre: persegue a aba com o cursor com a
-// mola do resto do foco (NV_MOLA_FOCO), em vez de acender e apagar no lugar
-// (o "tudo meio duro" da Netflix na TCL). Nos outros estilos ela fica fora.
-static void abasCapsulaAtualizar(float dt) {
-  int est = estiloAbas();
-  float alvoA = collection && tabFocus == 1 && tabCursor < cabN() &&
-                (est == VT_AB_CHIPS || est == VT_AB_TOPO) ? 1.0f : 0.0f;
-  capA = anim_mola(capA, alvoA, dt, alvoA > capA ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
-  if (capW < 0.0f) { capX = capAlvoX; capW = capAlvoW; }
-  else { capX = anim_mola(capX, capAlvoX, dt, NV_MOLA_FOCO * 0.6f);
-         capW = anim_mola(capW, capAlvoW, dt, NV_MOLA_FOCO * 0.6f); }
+  ddAberto = ddCursor = 0; ddAnim = pgSlide = 0.0f;
 }
 static void alternarEstiloAbas(void) {
   ajustes_definir_abas_estilo((ajustes_abas_estilo() + 1) % (VT_AB_TOPO + 1));
@@ -1649,7 +1649,7 @@ static int ddJanela(int n, int cursor, float py, int *vis) {
 // Paginas: trocar de pagina e abrir a fonte; o deslize e so da pagina nova.
 static void irPagina(int novo) {
   pgSlide = anim_politica_reduzida ? 0.0f : (novo > source ? 1.0f : -1.0f);
-  source = novo; openSource();
+  pgAnt = source; source = novo; openSource();
 }
 // Menu suspenso: OK num botao de tipo escolhe o primeiro catalogo dele (se o
 // tipo ja e o da fonte aberta, mantem) e abre a lista; OK no catalogo abre.
@@ -3268,11 +3268,8 @@ void vertudo_atualizar(float dt, Uint32 agora) {
     const ColSource *s = fonteAtual();
     if (baseDaFonte(s)[0]) openSource();
   }
-  for (int i = 0; i < COL_SOURCE_MAX; i++) {
-    float alvoTab = collection && tabFocus == 1 && i == tabCursor && i < cabN() ? 1.0f : 0.0f;
-    tabAnim[i] = anim_mola(tabAnim[i], alvoTab, dt,
-                           alvoTab > tabAnim[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
-  }
+  for (int i = 0; i < COL_SOURCE_MAX; i++)
+    tabAnim[i] = foco_vivo(tabAnim, i, collection && tabFocus == 1 && i == tabCursor && i < cabN());
   { float alvoP = collection && tabFocus == 1 && tabCursor == cabN() && (!vtDirAtivo() || dirCur == DIR_EXIB) ? 1.0f : 0.0f;
     pillAnim = anim_mola(pillAnim, alvoP, dt, alvoP > pillAnim ? NV_MOLA_FOCO : NV_MOLA_DESFOCO); }
   { float alvoG = genTem() && tabFocus == 3 ? 1.0f : 0.0f;
@@ -3281,13 +3278,9 @@ void vertudo_atualizar(float dt, Uint32 agora) {
     float target = servidorAtivo && tabFocus == 2 && servidorControle == i ? 1.f : 0.f;
     servidorControleAnim[i] = anim_mola(servidorControleAnim[i], target, dt, NV_MOLA_FOCO);
   }
-  abasCapsulaAtualizar(dt);
   if (!tabFocus) ddAberto = 0;
   ddAnim = anim_mola(ddAnim, ddAberto ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
   pgSlide = anim_mola(pgSlide, 0.0f, dt, NV_MOLA_TELA);
-  if (barraW < 0.0f) { barraX = barraAlvoX; barraW = barraAlvoW; }
-  else { barraX = anim_mola(barraX, barraAlvoX, dt, NV_MOLA_FOCO * 0.6f);
-         barraW = anim_mola(barraW, barraAlvoW, dt, NV_MOLA_FOCO * 0.6f); }
   if (lay == VT_LAY_VITRINE) { vitAtualizar(dt, agora); return; }
   n = atualizarGrade();
   if ((lay == VT_LAY_LINHA || vtDirAtivo()) && celN > 0) {
@@ -3636,16 +3629,15 @@ static void ponteiroCab(int i, int b) {
 }
 // Pilula de texto centrado: realce na cor do tema quando `sel`, vidro leve no
 // resto; o foco (fa) acende por cima como nas abas de sempre.
-static void abaPilula(GfxRect p, const char *s, int f, int sel, float fa, float a, float tw) {
+static void abaPilula(GfxRect p, const char *s, int sel, float fa, float a, float tw) {
   if (sel) {
     float sr, sg, sb; corFocoFonte(&sr, &sg, &sb);
     gfx_cor(p, NV_RAIO_PILL, sr, sg, sb, a * (0.62f + 0.38f * fa));
   } else if (ajustes_vidro()) gfx_vidro_folha(p, NV_RAIO_PILL, a * (1 - fa));
   else gfx_cor(p, NV_RAIO_PILL, 1, 1, 1, .04f * a * (1 - fa));
   if (fa > .001f) focoAbaFonte(p, fa, a);
-  int cor = f ? ajustes_tinta_foco() : sel ? ajustes_tinta_foco2() : 176;
-  TxtLinha t = txt_linha_corta(TXT_HERO_META, s, cor, cor, cor, 255, tw);
-  txt_desenhar_alpha(t, p.x + (p.w - t.w) * .5f, p.y + (p.h - t.h) * .5f, a);
+  TxtLinha t = txt_linha_corta(TXT_HERO_META, s, 255, 255, 255, 255, tw);
+  vtTexto(t, p.x + (p.w - t.w) * .5f, p.y + (p.h - t.h) * .5f, vtTinta(sel ? ajustes_tinta_foco2() : 176, fa), a);
 }
 
 // MENU SUSPENSO: [Filmes] [Séries] [catalogo v] e a lista caindo do catalogo.
@@ -3659,12 +3651,12 @@ static void abasMenu(float x0, float W, char rot[][180], float a) {
     float tw = fminf(420.0f, W - PAD * 2 - (isCat ? SETA : 0));
     float w = abaTexto(s, tw) + PAD * 2 + (isCat ? SETA : 0);
     GfxRect p = {x, Y, w, H};
-    int f = tabFocus && tabCursor == i, sel = !isCat && tipos && abaSerie(source) == i;
+    int sel = !isCat && tipos && abaSerie(source) == i;
     ponteiro_alvo(p.x, p.y, p.w, p.h, ponteiroCab, NULL, i, 0);
-    abaPilula(p, s, f, sel, tabAnim[i], a, tw);
+    abaPilula(p, s, sel, tabAnim[i], a, tw);
     if (isCat) {
-      int cor = f ? ajustes_tinta_foco() : 176;
-      abaSeta(p.x + p.w - PAD - 5.0f, p.y + H * .5f + ddAnim * -1.0f, 0, cor / 255.0f, cor / 255.0f, cor / 255.0f, a);
+      float c = vtTinta(176, tabAnim[i]);
+      abaSeta(p.x + p.w - PAD - 5.0f, p.y + H * .5f + ddAnim * -1.0f, 0, c, c, c, a);
       catX = p.x; catW = p.w;
     }
     x += w + GAP;
@@ -3688,19 +3680,18 @@ static void abasMenuDropdown(float x0, float a) {
   gfx_vidro_material((GfxRect){px, py, pw, ph}, 22.0f, GFX_VIDRO_DENS, aa);
   for (int k = base; k < base + vis; k++) {
     GfxRect row = {px + 6.0f, py + 6.0f + (k - base) * RH, pw - 12.0f, RH};
-    int f = ddAberto && ddCursor == k, atual = idx[k] == source;
+    int atual = idx[k] == source;
+    float f = foco_vivo(&ddCursor, k, ddAberto && ddCursor == k), sr, sg, sb;
     if (ddAberto) ponteiro_alvo(row.x, row.y, row.w, row.h, ponteiroDd, NULL, k, 0);
-    if (f) {
-      float sr, sg, sb; corFocoFonte(&sr, &sg, &sb);
-      gfx_cor(row, NV_RAIO_PILL, sr, sg, sb, aa * .85f);
-    } else if (atual) gfx_cor(row, NV_RAIO_PILL, 1, 1, 1, .07f * aa);
-    int cor = f ? ajustes_tinta_foco() : atual ? 245 : 190;
-    TxtLinha t = txt_linha_corta(TXT_HERO_META, rot[idx[k]], cor, cor, cor, 255, pw - RPAD * 2);
-    txt_desenhar_alpha(t, row.x + RPAD, row.y + (RH - t.h) * .5f, aa);
+    corFocoFonte(&sr, &sg, &sb);
+    if (atual) gfx_cor(row, NV_RAIO_PILL, 1, 1, 1, .07f * aa * (1.0f - f));
+    gfx_cor(row, NV_RAIO_PILL, sr, sg, sb, aa * .85f * f);
+    TxtLinha t = txt_linha_corta(TXT_HERO_META, rot[idx[k]], 255, 255, 255, 255, pw - RPAD * 2);
+    vtTexto(t, row.x + RPAD, row.y + (RH - t.h) * .5f, vtTinta(atual ? 245 : 190, f), aa);
   }
 }
 
-// BARRA CENTRAL: todas as abas numa pilula de vidro no meio; o realce desliza.
+// BARRA CENTRAL: todas as abas numa pilula de vidro no meio; o realce acende no lugar.
 // Devolve 0 quando nao cabe (o chamador cai nas pilulas rolaveis).
 static int abasBarra(float x0, float W, char rot[][180], int n, float a) {
   const float H = VT_AB_H - 8.0f, PAD = 20.0f, GAP = 4.0f, Y = vtAbasY(), IN = 4.0f;
@@ -3714,34 +3705,23 @@ static int abasBarra(float x0, float W, char rot[][180], int n, float a) {
   float cx = x0 + (W - cw) * .5f, x = cx + IN;
   int alvo = tabFocus ? tabCursor : source;
   if (alvo >= n) alvo = source;
-  float ax = x, aw = larg[0], pos[COL_SOURCE_MAX];
-  for (int i = 0; i < n; i++) {
-    pos[i] = x;
-    if (i == alvo) { ax = x; aw = larg[i]; }
-    x += larg[i] + GAP;
-  }
-  barraAlvoX = ax; barraAlvoW = aw;
-  if (barraW < 0.0f) { barraX = ax; barraW = aw; }
+  float pos[COL_SOURCE_MAX];
+  for (int i = 0; i < n; i++) { pos[i] = x; x += larg[i] + GAP; }
   gfx_vidro_painel((GfxRect){cx, Y, cw, VT_AB_H}, VT_AB_H * .5f, .55f, a);
-  float fo = 0;
-  for (int i = 0; i < n; i++) fo = fmaxf(fo, tabAnim[i]);
   float sr, sg, sb; corFocoFonte(&sr, &sg, &sb);
-  GfxRect hl = {barraX, Y + IN, barraW, H};
-  gfx_cor(hl, NV_RAIO_PILL, sr, sg, sb, a * (0.62f + 0.38f * fo));
-  if (fo > .001f) focoAbaFonte(hl, fo, a);
+  float comFoco = foco_vivo(&ddMenuX, 0, tabFocus && tabCursor < n);
   for (int i = 0; i < n; i++) {
     GfxRect p = {pos[i], Y + IN, larg[i], H};
+    float h = foco_vivo(&ddMenuW, i, i == alvo);
     ponteiro_alvo(p.x, p.y, p.w, p.h, ponteiroAba, NULL, i, 0);
-    // O realce so esta em cima da aba sob o cursor quando ele chega; ate la a
-    // tinta acompanha o realce pela distancia ao centro dele.
-    float cobre = 1.0f - fminf(1.0f, fabsf((p.x + p.w * .5f) - (barraX + barraW * .5f)) / (p.w * .5f + barraW * .5f));
-    int sobre = cobre > .5f;
-    int cor = sobre ? (tabFocus ? ajustes_tinta_foco() : ajustes_tinta_foco2()) : 176;
-    TxtLinha t = txt_linha_corta(TXT_HERO_META, rot[i], cor, cor, cor, 255, larg[i] - PAD * 2);
-    txt_desenhar_alpha(t, p.x + (p.w - t.w) * .5f, p.y + (H - t.h) * .5f, a);
+    gfx_cor(p, NV_RAIO_PILL, sr, sg, sb, a * h * (0.62f + 0.38f * comFoco));
+    focoAbaFonte(p, h * comFoco, a);
+    float tinta = anim_mistura(ajustes_tinta_foco2(), ajustes_tinta_foco(), comFoco);
+    TxtLinha t = txt_linha_corta(TXT_HERO_META, rot[i], 255, 255, 255, 255, larg[i] - PAD * 2);
+    vtTexto(t, p.x + (p.w - t.w) * .5f, p.y + (H - t.h) * .5f, anim_mistura(176, tinta, h) / 255.0f, a);
     // A aberta, quando o cursor esta em outra: um ponto embaixo do nome.
-    if (i == source && alvo != source)
-      gfx_cor((GfxRect){p.x + p.w * .5f - 2.0f, Y + VT_AB_H - 7.0f, 4, 4}, .5f, sr, sg, sb, a);
+    if (i == source)
+      gfx_cor((GfxRect){p.x + p.w * .5f - 2.0f, Y + VT_AB_H - 7.0f, 4, 4}, .5f, sr, sg, sb, a * (1.0f - h));
   }
   return 1;
 }
@@ -3753,7 +3733,6 @@ static void abasPaginas(float x0, float W, char rot[][180], int n, float a) {
   for (int i = 0; i < n; i++) pw = fmaxf(pw, abaTexto(rot[i], 420.0f));
   pw = fminf(pw + PAD * 2, fmaxf(120.0f, W - H * 2 - GAP * 2 - n * 20.0f));
   float tw = pw - PAD * 2, x = x0;
-  int f = tabFocus && tabCursor < n;
   float sr, sg, sb; corFocoFonte(&sr, &sg, &sb);
   for (int lado = 0; lado < 2; lado++) {
     int alvo = source + (lado ? 1 : -1), ok = alvo >= 0 && alvo < n;
@@ -3765,15 +3744,17 @@ static void abasPaginas(float x0, float W, char rot[][180], int n, float a) {
   }
   x = x0 + H + GAP;
   GfxRect p = {x, Y, pw, H};
-  float fa = tabAnim[source < n ? source : 0];
-  if (f) gfx_cor(p, NV_RAIO_PILL, sr, sg, sb, a * (0.62f + 0.38f * fa));
-  else gfx_vidro_painel(p, NV_RAIO_PILL, .55f, a);
+  float fa = foco_vivo(&pgAnt, 0, tabFocus && tabCursor < n), c = vtTinta(240, fa), d = fminf(1.0f, fabsf(pgSlide));
+  if (fa < 0.995f) gfx_vidro_painel(p, NV_RAIO_PILL, .55f, a * (1.0f - fa));
+  gfx_cor(p, NV_RAIO_PILL, sr, sg, sb, a * fa);
   if (fa > .001f) focoAbaFonte(p, fa, a);
-  int cor = f ? ajustes_tinta_foco() : 240;
-  TxtLinha t = txt_linha_corta(TXT_HERO_META, rot[source], cor, cor, cor, 255, tw);
+  // O nome que sai desliza para um lado enquanto o novo entra pelo outro.
   gfx_recorte(p.x, p.y, p.w, p.h);
-  txt_desenhar_alpha(t, p.x + (p.w - t.w) * .5f + pgSlide * 56.0f, p.y + (H - t.h) * .5f,
-                     a * (1.0f - fminf(1.0f, fabsf(pgSlide))));
+  for (int k = d > 0.004f && pgAnt < n ? 0 : 1; k < 2; k++) {
+    TxtLinha t = txt_linha_corta(TXT_HERO_META, rot[k ? source : pgAnt], 255, 255, 255, 255, tw);
+    vtTexto(t, p.x + (p.w - t.w) * .5f + (k ? pgSlide : pgSlide - (pgSlide > 0 ? 1.0f : -1.0f)) * 56.0f,
+            p.y + (H - t.h) * .5f, c, a * (k ? 1.0f - d : d));
+  }
   gfx_sem_recorte();
   // Pontos: a pagina aberta e a mais larga, na cor do tema.
   float dx = x0 + H + GAP + pw + GAP + H + 18.0f;
@@ -3936,11 +3917,6 @@ static void themeHeader(float a,float x0) {
     // Estilos novos (#205): desenham o proprio arranjo; a barra que nao cabe na
     // largura cai nas pilulas rolaveis (as de sempre), sem mudar o D-pad.
     int est=estiloAbas();
-    // Onde a capsula do foco vai: a aba com o cursor, nos estilos que a usam.
-    if(est==VT_AB_CHIPS||est==VT_AB_TOPO) {
-      int focoAba=tabFocus&&tabCursor<nAbas?tabCursor:-1;
-      if(focoAba>=0){capAlvoX=pos[focoAba];capAlvoW=larg[focoAba];}
-    }
     {
       if(est==VT_AB_MENU){abasMenu(x0,W,rot,a);return;}
       if(est==VT_AB_PAGINAS){abasPaginas(x0,W,rot,nAbas,a);return;}
@@ -3956,35 +3932,18 @@ static void themeHeader(float a,float x0) {
 #ifdef NV_TOUCH_UI
     if (!toquerol_livre(&toqueAbas))
 #endif
-      tabRol=abaRolRecentrar(tabRol,ini,fim,fmaxf(0.0f,px-GAP-W),W);
+      vtRolar(&tabRol,&rolAbas,abaRolRecentrar(tabRol,ini,fim,fmaxf(0.0f,px-GAP-W),W));
 #ifdef NV_TOUCH_UI
     tabRol = anim_clamp(tabRol, 0.0f, fmaxf(0.0f, px-GAP-W));
     toquerol_vincular(&toqueAbas, (GfxRect){x0-margem,abY-9.0f,W+2*margem,H+12}, gfx_escala(),
                      0.0f, fmaxf(0.0f, px-GAP-W), 0, &tabRol);
 #endif
     gfx_recorte(x0-margem,abY-9.0f,W+2*margem,H+12);
-    // A CAPSULA DO FOCO DESLIZA da aba antiga para a nova (mola, como a barra
-    // central): no Topo e um sublinhado na cor do acento; nas pílulas e o
-    // preenchimento com a luz de sempre. Sem foco nas abas ela desvanece.
-    // VEM ANTES das abas: os rotulos ficam por cima dela — desenhada por
-    // ultimo, a capsula tampava o texto da aba focada (Chips, Netflix na TCL).
-    if(capA>.01f) {
-      // capX e relativo a faixa (pos[]); as abas desenham em x0+pos-tabRol.
-      // Sem o +x0 a capsula nasce x0 px a esquerda da aba (sob o logo).
-      float cx=x0+capX-tabRol;
-      float ca=a*abaFade(cx,capW,x0,W,tabRol>0.5f,px-GAP-tabRol>W+0.5f)*capA;
-      if(ca>.005f) {
-        if(est==VT_AB_TOPO) {
-          float sr,sg,sb;corFocoFonte(&sr,&sg,&sb);
-          gfx_cor((GfxRect){cx+PAD,abY+H-4.0f,fmaxf(4.0f,capW-PAD*2),3.0f},.5f,sr,sg,sb,ca);
-        } else focoAbaFonte((GfxRect){cx,abY,capW,H},1.0f,ca);
-      }
-    }
     int maisEsq = tabRol > 0.5f, maisDir = px - GAP - tabRol > W + 0.5f;
     for(int i=0;i<nAbas;i++) {
       float x=x0+pos[i]-tabRol;
       if(x+larg[i]<=x0-margem||x>=x0+W+margem)continue;
-      int f=tabFocus == 1 &&tabCursor==i,selecionada=source==i;
+      int selecionada=source==i;
       float fa=tabAnim[i];
       float ah=a*abaFade(x,larg[i],x0,W,maisEsq,maisDir);
       GfxRect pill={x,abY,larg[i],H};
@@ -3992,20 +3951,18 @@ static void themeHeader(float a,float x0) {
       ponteiro_alvo(fmaxf(pill.x,x0-margem),pill.y,fminf(pill.x+pill.w,x0+W+margem)-fmaxf(pill.x,x0-margem),pill.h,ponteiroAba,NULL,i,0);
       if(est==VT_AB_TOPO) {
         // Foco de botao = pilula cheia no acento, sem anel (layout.h).
-        int cor=f?ajustes_tinta_foco():selecionada?255:160;
-        if(f)focoAbaFonte(pill,1,ah);
-        TxtLinha t=txt_linha_corta(selecionada?TXT_ILHA_SECAO:TXT_HERO_META,rot[i],cor,cor,cor,255,textoW);
-        txt_desenhar_alpha(t,x+PAD,pill.y+(H-t.h)*.5f,ah);
-        // Uma marca so para a aba aberta: a capsula deslizante ja e o foco,
-        // entao ela nao acende quando o cursor esta em cima (igual ao Chips).
-        if(selecionada&&!f)gfx_cor((GfxRect){x+PAD,pill.y+H-4,fminf(t.w,32.0f),3},.5f,1,1,1,ah);
+        focoAbaFonte(pill,fa,ah);
+        TxtLinha t=txt_linha_corta(selecionada?TXT_ILHA_SECAO:TXT_HERO_META,rot[i],255,255,255,255,textoW);
+        vtTexto(t,x+PAD,pill.y+(H-t.h)*.5f,vtTinta(selecionada?255:160,fa),ah);
+        // Uma marca so para a aba aberta: ela apaga quando o foco acende em cima.
+        if(selecionada)gfx_cor((GfxRect){x+PAD,pill.y+H-4,fminf(t.w,32.0f),3},.5f,1,1,1,ah*(1.0f-fa));
         continue;
       }
       if(ajustes_vidro())gfx_vidro_folha(pill,NV_RAIO_PILL,ah*(1-fa));
       else gfx_cor(pill,NV_RAIO_PILL,1,1,1,.04f*ah*(1-fa));
-      int cor=f?ajustes_tinta_foco():selecionada?255:176;
-      TxtLinha t=txt_linha_corta(TXT_HERO_META,rot[i],cor,cor,cor,255,textoW);
-      txt_desenhar_alpha(t,x+PAD,pill.y+(H-t.h)*.5f,ah);
+      focoAbaFonte(pill,fa,ah);
+      TxtLinha t=txt_linha_corta(TXT_HERO_META,rot[i],255,255,255,255,textoW);
+      vtTexto(t,x+PAD,pill.y+(H-t.h)*.5f,vtTinta(selecionada?255:176,fa),ah);
       // A aba aberta, sem o foco em cima: a mesma marca curta do estilo Topo,
       // branca — sobre o degradê da marca a pílula da cor do tema sozinha nao
       // marcava nada (Netflix na TCL, "sem indicador de aba aberta").
@@ -4037,11 +3994,10 @@ static void themeHeader(float a,float x0) {
     for (int i = 0; i < SRV_CONTROLES; i++) {
       if (!servidorControleDisponivel(i, total)) continue;
       float maxTexto = i >= SRV_ANTERIOR ? maxPagina : maxFiltro;
-      TxtLinha l = txt_linha_corta(TXT_V2_SEG, i18n(rot[i]), 242, 243, 247, 255, maxTexto);
+      TxtLinha l = txt_linha_corta(TXT_V2_SEG, i18n(rot[i]), 255, 255, 255, 255, maxTexto);
       GfxRect r = {x, 328, l.w + 50, 52};
-      if (servidorControleAnim[i] > .001f) { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab); gfx_cor(r, .5f, ar, ag, ab, a * servidorControleAnim[i]);
-        int c = ajustes_tinta_foco(); l = txt_linha_corta(TXT_V2_SEG, i18n(rot[i]), c, c, c, 255, maxTexto); }
-      txt_desenhar_alpha(l, x + 25, r.y + (r.h - l.h) * .5f, a);
+      if (servidorControleAnim[i] > .001f) { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab); gfx_cor(r, .5f, ar, ag, ab, a * servidorControleAnim[i]); }
+      vtTexto(l, x + 25, r.y + (r.h - l.h) * .5f, vtTinta(243, servidorControleAnim[i]), a);
       if (i >= SRV_ANTERIOR) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ponteiroServidorPagina, i, 0);
       x += r.w + 18;
     }
@@ -4054,12 +4010,10 @@ static void generoDesenhar(float a, float x0) {
     TxtLinha val = txt_linha_corta(TXT_HERO_SEC, genRotulo(), 255, 255, 255, 255, 420.0f);
     float w = rot.w + 8.0f + val.w + 78.0f, h = 52.0f;
     GfxRect chip = { x0, y, w, h };
-    int f = tabFocus == 3;
     if (ajustes_vidro()) gfx_vidro_folha(chip, NV_RAIO_PILL, a * (1.0f - 0.35f * genAnim));
     else gfx_cor(chip, NV_RAIO_PILL, 1, 1, 1, .06f * a * (1.0f - 0.35f * genAnim));
-    if (f) focoAbaFonte(chip, genAnim, a);
-    int tinta = f ? ajustes_tinta_foco() : 245;
-    float c = tinta / 255.0f;
+    focoAbaFonte(chip, genAnim, a);
+    float c = vtTinta(245, genAnim);
     gfx_icone((GfxRect){chip.x + 18, chip.y + 15, 22, 22}, "aj_funnel", c, c, c, a);
     txt_desenhar_tom(rot, chip.x + 52.0f, chip.y + (h - rot.h) * .5f, c, c, c, a);
     txt_desenhar_tom(val, chip.x + 52.0f + rot.w + 8.0f, chip.y + (h - val.h) * .5f, c, c, c, a);
@@ -4182,15 +4136,17 @@ static float raioCard(float w, float h) {
 // A ARTE DE UM CARTAO, com o foco do app (anel ou crescimento, focoprof.h), o
 // esqueleto enquanto a arte nao chega e a chegada esvanecendo (revela.h).
 // Devolve a caixa desenhada (maior que r0 quando o foco cresce).
+static float vtFocoCartao(int i, int sel) { return foco_vivo(celY, i, sel); }
 static GfxRect cartaoArte(int i, GfxRect r0, const char *arte, float ac, Uint32 agora, int sel) {
   GfxRect r = r0;
   float raio = raioCard(r0.w, r0.h), aArte;
   GLuint t;
-  if (sel) {
-    r = foco_zoom(r0, 1.0f);
-    gfx_vidro_elevacao(r, 1.0f, ac);
+  float f = vtFocoCartao(i, sel);
+  if (f > 0.0f) {
+    r = foco_zoom(r0, f);
+    gfx_vidro_elevacao(r, f, ac);
     if (layout_desktop_ativo() && !ponteiro_mouse())
-      foco_anel(r, raio, 1.0f, ac);
+      foco_anel(r, raio, f, ac);
   }
   t = arte && arte[0] ? tex_obter_larg(arte, r0.w) : 0;
   // Reveal state belongs to the poster, even after the final chronological sort.
@@ -4200,7 +4156,7 @@ static GfxRect cartaoArte(int i, GfxRect r0, const char *arte, float ac, Uint32 
     gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, ac);
   if (t) {
     gfx_tex_aspect_atual = tex_aspecto(arte);
-    gfx_rect(r, t, GFX_CARD, sel ? 1.0f : 0.0f, 0, 0, raio, 0, 0, 0, ac * aArte);
+    gfx_rect(r, t, GFX_CARD, f, 0, 0, raio, 0, 0, 0, ac * aArte);
     gfx_tex_aspect_atual = 0.0f;
   }
   return r;
@@ -4304,18 +4260,18 @@ static const char *arteDeitada(const CatItem *it) {
 // um ranking o numero pequeno contornado de sempre.
 static void cartazGrade(int i, const CatItem *it, float cx, float cy, float w, float h,
                         float ac, Uint32 agora, int sel) {
-  int c = sel ? 255 : 214;
+  float f = vtFocoCartao(i, sel);
   if (lay == VT_LAY_GRADE) {
     // A GRADE DE SEMPRE, pixel por pixel: o mesmo raio e o mesmo foco de antes.
     GfxRect r0 = { cx, cy, w, h }, r = r0;
     float raio = ajustes_raio_poster_px() / VT_CARD_W, aArte;
     const char *arteCard = artePoster(it);
     GLuint t;
-    if (sel) {
-      r = foco_zoom(r0, 1.0f);
-      gfx_vidro_elevacao(r, 1.0f, ac);
+    if (f > 0.0f) {
+      r = foco_zoom(r0, f);
+      gfx_vidro_elevacao(r, f, ac);
       if (layout_desktop_ativo() && !ponteiro_mouse())
-        foco_anel(r, raio, 1.0f, ac);
+        foco_anel(r, raio, f, ac);
     }
     t = arteCard[0] ? tex_obter_larg(arteCard, w) : 0;
     aArte = i < VT_UI_MAX ? revela_arte(&revArte[i], t != 0, agora) : 1.0f;
@@ -4323,13 +4279,13 @@ static void cartazGrade(int i, const CatItem *it, float cx, float cy, float w, f
       gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, ac);
     if (t) {
       gfx_tex_aspect_atual = tex_aspecto(arteCard);
-      gfx_rect(r, t, GFX_CARD, sel ? 1.0f : 0.0f, 0, 0, raio, 0, 0, 0, ac * aArte);
+      gfx_rect(r, t, GFX_CARD, f, 0, 0, raio, 0, 0, 0, ac * aArte);
       gfx_tex_aspect_atual = 0.0f;
     }
   } else cartaoArte(i, (GfxRect){ cx, cy, w, h }, artePoster(it), ac, agora, sel);
   marcaEstado((GfxRect){ cx, cy, w, h }, it, ac);
-  if (lay != VT_LAY_GRADE || vtTelefone()) { TxtLinha l = txt_linha_corta(TXT_DET_META2, it->titulo, c, c, c, 255, w);
-    txt_desenhar_alpha(l, cx, cy + h + 10.0f, ac * (sel ? 1.0f : 0.86f)); }
+  if (lay != VT_LAY_GRADE || vtTelefone()) { TxtLinha l = txt_linha_corta(TXT_DET_META2, it->titulo, 255, 255, 255, 255, w);
+    vtTexto(l, cx, cy + h + 10.0f, anim_mistura(214, 255, f) / 255.0f, ac * anim_mistura(0.86f, 1.0f, f)); }
   if (ranked && lay == VT_LAY_GRADE) {
     char rank[8];snprintf(rank,sizeof rank,"%d",it->ranking > 0 ? it->ranking : i+1);
     TxtLinha edge=txt_linha(TXT_RANK,rank,234,236,241,255),ink=txt_linha(TXT_RANK,rank,17,18,22,255);
@@ -4357,9 +4313,9 @@ static void rankingCard(int i, const CatItem *it, float cx, float cy, float w, f
   }
   cartaoArte(i, (GfxRect){ cx, cy, w, h }, artePoster(it), ac, agora, sel);
   marcaEstado((GfxRect){ cx, cy, w, h }, it, ac);
-  { int c = sel ? 255 : 214;
-    TxtLinha l = txt_linha_corta(TXT_DET_META2, it->titulo, c, c, c, 255, w);
-    txt_desenhar_alpha(l, cx, cy + h + 10.0f, ac * (sel ? 1.0f : 0.86f)); }
+  { float f = vtFocoCartao(i, sel);
+    TxtLinha l = txt_linha_corta(TXT_DET_META2, it->titulo, 255, 255, 255, 255, w);
+    vtTexto(l, cx, cy + h + 10.0f, anim_mistura(214, 255, f) / 255.0f, ac * anim_mistura(0.86f, 1.0f, f)); }
 }
 
 // SAGA: o capitulo deitado com o numero dele e, acima da linha, a TRILHA: um
@@ -4378,11 +4334,11 @@ static void sagaCard(int i, const CatItem *it, float cx, float cy, float w, floa
     if (aceso) gfx_cor((GfxRect){ x1, ty - 2.0f, x2 - x1, 4.0f }, 0.5f, ar, ag, ab, ac * 0.9f);
     else gfx_cor((GfxRect){ x1, ty - 1.0f, x2 - x1, 2.0f }, 0.5f, 1, 1, 1, ac * 0.20f);
   }
-  { float d = sel ? 22.0f : 16.0f;
+  { float f = vtFocoCartao(i, sel), d = 16.0f + 6.0f * f;
     GfxRect no = { cx + w * 0.5f - d * 0.5f, ty - d * 0.5f, d, d };
     if (visto) gfx_cor(no, 0.5f, ar, ag, ab, ac);
     else { gfx_cor(no, 0.5f, 0.12f, 0.13f, 0.15f, ac);
-           gfx_rect(no, 0, GFX_ANEL, 0, 2.0f / d, 0, 0.5f, 1, 1, 1, ac * (sel ? 0.95f : 0.45f)); } }
+           gfx_rect(no, 0, GFX_ANEL, 0, 2.0f / d, 0, 0.5f, 1, 1, 1, ac * anim_mistura(0.45f, 0.95f, f)); } }
   { GfxRect r = cartaoArte(i, (GfxRect){ cx, cy, w, h }, arteDeitada(it), ac, agora, sel);
     char nn[8];
     TxtLinha l;
@@ -4395,11 +4351,10 @@ static void sagaCard(int i, const CatItem *it, float cx, float cy, float w, floa
     else if (it->progresso > 0) badges_progresso(r, it->progresso / 100.0f, ac); }
   snprintf(cap, sizeof cap, i18n("Capítulo %d"), i + 1);
   { TxtLinha e = txt_linha(TXT_MINI, cap, 170, 176, 188, 255);
-    int c = sel ? 255 : 226;
-    TxtLinha t = txt_linha_corta(TXT_CW_TITULO, it->titulo, c, c, c, 255, w);
+    TxtLinha t = txt_linha_corta(TXT_CW_TITULO, it->titulo, 255, 255, 255, 255, w);
     char ano[16]; int y = yearOf(it);
     txt_desenhar_alpha(e, cx, cy + h + 12.0f, ac * 0.9f);
-    txt_desenhar_alpha(t, cx, cy + h + 12.0f + e.h + 4.0f, ac);
+    vtTexto(t, cx, cy + h + 12.0f + e.h + 4.0f, anim_mistura(226, 255, vtFocoCartao(i, sel)) / 255.0f, ac);
     if (y != 9999) {
       TxtLinha a; snprintf(ano, sizeof ano, "%d", y);
       a = txt_linha(TXT_MINI, ano, 170, 176, 188, 255);
@@ -4417,7 +4372,7 @@ static void muralTile(int i, const CatItem *it, float cx, float cy, float w, flo
   gfx_veu_base(r, raioCard(r.w, r.h), grande ? 0.55f : 0.62f, 0.85f * ac);
   int nome = ajustes_mural_titulos();   // #521
   if (grande && it->meta[0]) {
-    TxtLinha m = txt_linha_corta(TXT_HERO_META, it->meta, 222, 226, 234, 255, r.w - 2 * pad);
+    TxtLinha m = txt_linha_corta(TXT_HERO_META, it->meta, 222, 226, 234, 255, w - 2 * pad);
     yb -= m.h; txt_desenhar_alpha(m, r.x + pad, yb, ac * 0.92f); yb -= 8.0f;
   }
   if (nome) { GLuint tl = grande && it->logo[0] ? tex_obter_logo_larg(it->logo, 320.0f) : 0;
@@ -4428,10 +4383,9 @@ static void muralTile(int i, const CatItem *it, float cx, float cy, float w, flo
       gfx_rect((GfxRect){ r.x + pad, yb - hl, wl, hl }, tl,
                tex_marca_escura(it->logo) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, ac);
     } else {
-      int c = sel ? 255 : 236;
-      TxtLinha t = txt_linha_corta(grande ? TXT_TITULO2 : TXT_DET_META2, it->titulo, c, c, c, 255,
-                                   r.w - 2 * pad);
-      txt_desenhar_alpha(t, r.x + pad, yb - t.h, ac);
+      TxtLinha t = txt_linha_corta(grande ? TXT_TITULO2 : TXT_DET_META2, it->titulo, 255, 255, 255, 255,
+                                   w - 2 * pad);
+      vtTexto(t, r.x + pad, yb - t.h, anim_mistura(236, 255, vtFocoCartao(i, sel)) / 255.0f, ac);
     } }
 }
 
@@ -4498,10 +4452,12 @@ static void botaoExibicao(float a, float cy) {
   float f = pillAnim, xd = NV_TELA_W - (vtTelefone() ? 48.0f : NV_ILHA_MARGEM_D);
   int est = nAbas() > 0, fe = tabFocus && tabCursor == cabN() + 1, nl = (int)sizeof LAY_CICLO;
   // RECOLHIDO (dono, 15/10): so a exibicao aberta, ate o OK abrir o trilho.
-  int aberto = exibAberta && tabFocus && tabCursor == cabN() && !vtTelefone(), so = !aberto;
-  int tinta = gfx_vidro_tinta(f), tn = gfx_vidro_tinta(aberto && LAY_CICLO[exibCursor] != lay ? 0.0f : f);
-  TxtLinha nome = txt_linha_corta(TXT_AJ_SEG, LAY_NOME[lay], tn, tn, tn, 255, 260.0f);
-  float selW = 50.0f + nome.w + 20.0f, w = P * 2.0f + S * ((so ? 0 : nl - 1) + est) + selW;
+  int noBotao = tabFocus && tabCursor == cabN(), aberto = exibAberta && noBotao && !vtTelefone(), so = !aberto;
+  // O trilho abre e fecha pela esquerda, com os outros segmentos acendendo junto.
+  float abre = foco_vivo_k(&exibCursor, 1000, aberto, 16.0f);
+  float t0 = gfx_vidro_tinta(0.0f) / 255.0f, t1 = gfx_vidro_tinta(1.0f) / 255.0f;
+  TxtLinha nome = txt_linha_corta(TXT_AJ_SEG, LAY_NOME[lay], 255, 255, 255, 255, 260.0f);
+  float selW = 50.0f + nome.w + 20.0f, w = P * 2.0f + S * ((nl - 1) * abre + est) + selW;
   float x = xd - w, sx = x + P;
   GfxRect trilho = { x, cy - H * 0.5f, w, H };
   cabSw = trilho; cabFim = fmaxf(cabFim, trilho.y + trilho.h);
@@ -4522,15 +4478,16 @@ static void botaoExibicao(float a, float cy) {
   else { gfx_cor(trilho, NV_RAIO_PILL, 0.12f, 0.124f, 0.143f, 0.92f * a);
          gfx_anel(trilho, NV_RAIO_PILL, 1.5f, 1, 1, 1, 0.085f * a); }
   for (int k = 0; k < nl; k++) {
-    int sel = LAY_CICLO[k] == lay, cur = aberto ? k == exibCursor : sel;
-    if (so && !sel) continue;
-    GfxRect s = { sx, trilho.y + P, sel ? selW : S, H - P * 2.0f };
-    float ic = cur && f > 0.5f ? tinta / 255.0f : 1.0f;
-    if (sel) gfx_cor(s, NV_RAIO_PILL, 1, 1, 1, 0.14f * (1.0f - (cur ? f : 0.0f)) * a);
-    if (cur) gfx_vidro_pilula_cheia(s, NV_RAIO_PILL, f, a);
-    if (sel) txt_desenhar_alpha(nome, s.x + 50.0f, s.y + (s.h - nome.h) * 0.5f, a);
+    int sel = LAY_CICLO[k] == lay;
+    float fk = foco_vivo(&exibCursor, k, noBotao && (aberto ? k == exibCursor : sel)), ls = sel ? 1.0f : abre;
+    if (ls < 0.01f) continue;
+    GfxRect s = { sx, trilho.y + P, sel ? selW : S * abre, H - P * 2.0f };
+    float ic = anim_mistura(t0, t1, fk);
+    if (sel) gfx_cor(s, NV_RAIO_PILL, 1, 1, 1, 0.14f * (1.0f - fk) * a);
+    if (fk > 0.004f) gfx_vidro_pilula_cheia(s, NV_RAIO_PILL, fk, a * ls);
+    if (sel) vtTexto(nome, s.x + 50.0f, s.y + (s.h - nome.h) * 0.5f, ic, a);
     gfx_icone((GfxRect){ s.x + 15.0f, s.y + (s.h - 22.0f) * 0.5f, 22, 22 }, LAY_ICONE[LAY_CICLO[k]],
-              ic, ic, ic, (sel || cur ? 1.0f : 0.58f) * a);
+              ic, ic, ic, (sel ? 1.0f : anim_mistura(0.58f, 1.0f, fk)) * ls * a);
     if (!vtTelefone() && aberto)
       ponteiro_alvo(s.x, s.y, s.w, s.h, ponteiroExibOpHover, ponteiroExibOpClick, k, 0);
     sx += s.w;
@@ -4540,11 +4497,11 @@ static void botaoExibicao(float a, float cy) {
                   ponteiroCab, ponteiroExibClick, cabN(), 0);
   if (est) {   // o estilo das abas: o ultimo segmento do mesmo trilho
     GfxRect seg = { sx, trilho.y + P, S, H - P * 2.0f };
-    float c = fe ? gfx_vidro_tinta(1.0f) / 255.0f : 1.0f;
-    if (fe) gfx_vidro_pilula_cheia(seg, NV_RAIO_PILL, 1.0f, a);
-    else gfx_cor((GfxRect){ seg.x, seg.y + 10.0f, 1.0f, seg.h - 20.0f }, 0, 1, 1, 1, 0.14f * a);
+    float ff = foco_vivo(&exibCursor, 1001, fe), c = anim_mistura(1.0f, t1, ff);
+    if (ff > 0.004f) gfx_vidro_pilula_cheia(seg, NV_RAIO_PILL, ff, a);
+    gfx_cor((GfxRect){ seg.x, seg.y + 10.0f, 1.0f, seg.h - 20.0f }, 0, 1, 1, 1, 0.14f * a * (1.0f - ff));
     gfx_icone((GfxRect){ seg.x + 15.0f, seg.y + (seg.h - 22.0f) * 0.5f, 22, 22 }, "aj_layout-list", c, c, c,
-              (fe ? 1.0f : 0.58f) * a);
+              anim_mistura(0.58f, 1.0f, ff) * a);
     ponteiro_alvo(seg.x, seg.y, seg.w, seg.h, ponteiroCab, ponteiroEstiloClick, cabN() + 1, 0);
   }
   if (f > 0.05f) {   // a dica so no foco, na mesma linha: a grade fica livre
@@ -4553,16 +4510,17 @@ static void botaoExibicao(float a, float cy) {
   }
 }
 
+static char temMaisVistosFoco;   // dono do foco vivo do botao
 static void botaoMaisVistos(float a, float x0, float y, int linha) {
   if (!temMaisVistos()) return;
   float f = !tabFocus && (lay != VT_LAY_VITRINE || (vitFR < vitN && vitLin[vitFR].mais)) ? 1.0f : 0.0f, h = 60.0f;
-  int cor = f > 0.5f ? ajustes_tinta_foco() : 214;
+  f = foco_vivo(&temMaisVistosFoco, linha, f > 0.5f);
   float livre = fmaxf(1.0f, vtFim() - x0 - 44.0f);
-  TxtLinha t = txt_linha_corta(TXT_HERO_META, i18n("Carregar mais"), cor, cor, cor, 255, livre);
+  TxtLinha t = txt_linha_corta(TXT_HERO_META, i18n("Carregar mais"), 255, 255, 255, 255, livre);
   GfxRect botao = { x0, y, t.w + 44.0f, h };
   gfx_cor(botao, NV_RAIO_PILL, 1, 1, 1, 0.07f * a);
   focoAbaFonte(botao, f, a);
-  txt_desenhar_alpha(t, botao.x + 22.0f, botao.y + (h - t.h) * 0.5f, a);
+  vtTexto(t, botao.x + 22.0f, botao.y + (h - t.h) * 0.5f, vtTinta(214, f), a);
   ponteiro_alvo(botao.x, botao.y, botao.w, botao.h,
                 ponteiroMaisVistos, carregarMaisVistos, linha, 0);
 }
@@ -5395,26 +5353,25 @@ static void vtB8DesenharCabecalho(float a, int n) {
   }
 }
 
-static void vtB8DesenharChip(GfxRect p, const char *rotulo, int focado, int selecionado, float a, float padX) {
-  float e = vtB8Esc();
-  if (focado) {
-    float ar, ag, ab;
-    ajustes_acento(&ar, &ag, &ab);
-    gfx_cor(p, NV_RAIO_PILL, ar, ag, ab, a);
-  } else {
-    // Selecao sem superficie propria: o chip escolhido so ganha peso e tinta.
-    unsigned bg = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
-    gfx_cor(p, NV_RAIO_PILL, GFX_TOK_RGB(bg), GFX_TOK_A(bg) * a);
+static void vtB8DesenharChip(GfxRect p, const char *rotulo, float f, int selecionado, float a, float padX) {
+  float e = vtB8Esc(), ar, ag, ab, larg = fmaxf(20.0f * e, p.w - padX);
+  ajustes_acento(&ar, &ag, &ab);
+  // Selecao sem superficie propria: o chip escolhido so ganha peso e tinta.
+  unsigned bg = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
+  gfx_cor(p, NV_RAIO_PILL, GFX_TOK_RGB(bg), GFX_TOK_A(bg) * a * (1.0f - f));
+  gfx_cor(p, NV_RAIO_PILL, ar, ag, ab, a * f);
+  // Sem selecao os dois pesos se fundem; com ela o peso ja e o cheio e so a tinta anda.
+  float fraco = selecionado ? 0.0f : 1.0f - f;
+  if (fraco > 0.005f) {
+    TxtLinha t = txt_linha_corta_bruta(TXT_VOD_22M, rotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg);
+    txt_desenhar_alpha(t, p.x + (p.w - (float)t.w) * 0.5f, p.y + (p.h - (float)t.h) * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_88) * a * fraco);
   }
-  {
-    int forte = focado || selecionado, ink = ajustes_tinta_foco();
-    TxtLinha t = txt_linha_corta_bruta(forte ? TXT_VOD_22B : TXT_VOD_22M, rotulo,
-                                       focado ? ink : (int)(NV_C_GLASS_FG >> 24),
-                                       focado ? ink : (int)((NV_C_GLASS_FG >> 16) & 255u),
-                                       focado ? ink : (int)((NV_C_GLASS_FG >> 8) & 255u), 255,
-                                       fmaxf(20.0f * e, p.w - padX));
-    txt_desenhar_alpha(t, p.x + (p.w - (float)t.w) * 0.5f, p.y + (p.h - (float)t.h) * 0.5f,
-                       (forte ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88)) * a);
+  if (fraco < 0.995f) {
+    TxtLinha t = txt_linha_corta_bruta(TXT_VOD_22B, rotulo, 255, 255, 255, 255, larg);
+    float k = selecionado ? f : 1.0f, tinta = (float)ajustes_tinta_foco() / 255.0f;
+    txt_desenhar_tom(t, p.x + (p.w - (float)t.w) * 0.5f, p.y + (p.h - (float)t.h) * 0.5f,
+                     anim_mistura(GFX_TOK_R(NV_C_GLASS_FG), tinta, k), anim_mistura(GFX_TOK_G(NV_C_GLASS_FG), tinta, k),
+                     anim_mistura(GFX_TOK_B(NV_C_GLASS_FG), tinta, k), a * (1.0f - fraco));
   }
 }
 
@@ -5454,7 +5411,7 @@ static void vtB8DesenharChipsFontes(float a, GfxRect area) {
 #ifdef NV_TOUCH_UI
   if (!toquerol_livre(&toqueAbas))
 #endif
-    tabRol = abaRolRecentrar(tabRol, pos[alvo], pos[alvo] + larg[alvo], fimMax, area.w);
+    vtRolar(&tabRol, &rolAbas, abaRolRecentrar(tabRol, pos[alvo], pos[alvo] + larg[alvo], fimMax, area.w));
 #ifdef NV_TOUCH_UI
   tabRol = anim_clamp(tabRol, 0.0f, fimMax);
   toquerol_vincular(&toqueAbas, area, gfx_escala(), 0.0f, fimMax, 0, &tabRol);
@@ -5465,7 +5422,7 @@ static void vtB8DesenharChipsFontes(float a, GfxRect area) {
     float cx = area.x + pos[i] - tabRol;
     if (cx + larg[i] <= area.x || cx >= area.x + area.w) continue;
     GfxRect pill = { cx, area.y, larg[i], area.h };
-    int f = tabFocus == 1 && tabCursor == i;
+    float f = tabAnim[i];
     int sel = source == i;
     float hl = fmaxf(pill.x, area.x), hr = fminf(pill.x + pill.w, area.x + area.w);
     if (hr > hl) ponteiro_alvo(hl, pill.y, hr - hl, pill.h, ponteiroAba, NULL, i, 0);
@@ -5496,14 +5453,14 @@ static void vtB8DesenharChipsGenero(float a, GfxRect area) {
   if (!nc) return;
   float totalW = fmaxf(0.0f, px - gap);
   float fimMax = fmaxf(0.0f, totalW - area.w);
-  genRol = abaRolRecentrar(genRol, pos[alvoIdx], pos[alvoIdx] + larg[alvoIdx], fimMax, area.w);
+  vtRolar(&genRol, &rolGen, abaRolRecentrar(genRol, pos[alvoIdx], pos[alvoIdx] + larg[alvoIdx], fimMax, area.w));
   int maisEsq = genRol > 0.5f, maisDir = totalW - genRol > area.w + 0.5f;
   gfx_recorte(area.x, area.y, area.w, area.h);
   for (int k = 0; k < nc; k++) {
     float cx = area.x + pos[k] - genRol;
     if (cx + larg[k] <= area.x || cx >= area.x + area.w) continue;
     GfxRect pill = { cx, area.y, larg[k], area.h };
-    int f = tabFocus == 3 && sels[k] == genSel;
+    float f = foco_vivo(genOps, sels[k], tabFocus == 3 && sels[k] == genSel);
     int sel = sels[k] == genSel;
     float hl = fmaxf(pill.x, area.x), hr = fminf(pill.x + pill.w, area.x + area.w);
     if (hr > hl) ponteiro_alvo(hl, pill.y, hr - hl, pill.h, ponteiroGeneroChipHover, ponteiroGeneroChipClick, sels[k], 0);
@@ -5513,12 +5470,13 @@ static void vtB8DesenharChipsGenero(float a, GfxRect area) {
   gfx_sem_recorte();
 }
 
-static void vtCbCartaz(int i, const CatItem *it, GfxRect r, float ac, Uint32 agora, int sel);
+static void vtCbCartaz(int i, const CatItem *it, GfxRect r, float ac, Uint32 agora, float f);
 static void vtCbCabecalhoCorpo(float a, int n, float x, float e);
 static void vtB8DesenharCartaz(int i, const CatItem *it, GfxRect r0, float ac,
                                Uint32 agora, int sel, float peso, int reduzido) {
   float e = vtB8Esc();
-  if (vtCb) { (void)peso; (void)reduzido; vtCbCartaz(i, it, r0, ac, agora, sel); return; }
+  (void)sel;
+  if (vtCb) { vtCbCartaz(i, it, r0, ac, agora, peso); return; }
   GfxRect r = vtB8CartazFocoRect(r0, peso, reduzido);
   float raioPx = (float)NV_R_TILE * e;
   float raio = raioPx / r.h;
@@ -5572,12 +5530,13 @@ static void vtB8DesenharCartaz(int i, const CatItem *it, GfxRect r0, float ac,
 
   /* Titulo abaixo do cartaz: negrito e mais claro no foco, deslocado sob a caixa ampliada. */
   {
-    int forte = sel || peso >= 0.5f;
-    TxtEstilo est = forte ? TXT_VOD_22B : TXT_VOD_22M;
-    unsigned corTok = forte ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
-    float ty = r.y + r.h + 12.0f * e;
-    TxtLinha l = txt_linha_corta_bruta(est, it->titulo, GFX_TOK_BYTES(corTok), 255, r.w);
-    txt_desenhar_alpha(l, r.x, ty, GFX_TOK_A(corTok) * ac);
+    // Cada peso mede na largura em que assenta: na da arte, que cresce, o nome
+    // seria rasterizado de novo a cada quadro.
+    float ty = r.y + r.h + 12.0f * e, f = anim_clamp(peso, 0.0f, 1.0f);
+    if (f < 0.995f) txt_desenhar_alpha(txt_linha_corta_bruta(TXT_VOD_22M, it->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, r0.w),
+                                       r.x, ty, GFX_TOK_A(NV_C_GLASS_FG_88) * ac * (1.0f - f));
+    if (f > 0.005f) txt_desenhar_alpha(txt_linha_corta_bruta(TXT_VOD_22B, it->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                                             vtB8CartazFocoRect(r0, 1.0f, reduzido).w), r.x, ty, ac * f);
   }
 }
 
@@ -5767,94 +5726,54 @@ static void vtB8DesenharPainel(float a, int n, Uint32 agora) {
         wPlay = floorf(disp * (wPlay / tot));
         wDet = floorf(disp - wPlay);
       }
-      /* Play */
-      {
-        GfxRect bp = { bx, btnY, wPlay, btnH };
-        int f = panAcaoFoco && panAcao == VT_PAN_ACAO_PLAY;
-        ponteiro_alvo(bp.x, bp.y, bp.w, bp.h, ponteiroPanAcaoHover, ponteiroPanAcaoClick, VT_PAN_ACAO_PLAY, 0);
-        if (f) {
-          gfx_cor(bp, NV_RAIO_PILL, ar, ag, ab, a);
-          int ink = ajustes_tinta_foco();
-          float ic = (float)ink / 255.0f;
-          TxtLinha t = txt_linha_corta_bruta(estBtn, rotPlay, ink, ink, ink, 255, fmaxf(20.0f * e, bp.w - ico - 32.0f * e));
-          float cx = bp.x + (bp.w - (ico + 12.0f * e + (float)t.w)) * 0.5f;
-          gfx_icone((GfxRect){ cx, bp.y + (bp.h - ico) * 0.5f, ico, ico }, "aj_play", ic, ic, ic, a);
-          txt_desenhar_alpha(t, cx + ico + 12.0f * e, bp.y + (bp.h - (float)t.h) * 0.5f, a);
-        } else {
-          gfx_cor(bp, NV_RAIO_PILL, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
-          TxtLinha t = txt_linha_corta_bruta(estBtn, rotPlay, GFX_TOK_BYTES(NV_C_BG_NEUTRAL), 255, fmaxf(20.0f * e, bp.w - ico - 32.0f * e));
-          float cx = bp.x + (bp.w - (ico + 12.0f * e + (float)t.w)) * 0.5f;
-          gfx_icone((GfxRect){ cx, bp.y + (bp.h - ico) * 0.5f, ico, ico }, "aj_play", GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
-          txt_desenhar_alpha(t, cx + ico + 12.0f * e, bp.y + (bp.h - (float)t.h) * 0.5f, a);
-        }
-        bx += bp.w + gap;
-      }
-      /* Details */
-      {
-        GfxRect bd = { bx, btnY, wDet, btnH };
-        int f = panAcaoFoco && panAcao == VT_PAN_ACAO_DETALHES;
-        unsigned bg = vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
-        ponteiro_alvo(bd.x, bd.y, bd.w, bd.h, ponteiroPanAcaoHover, ponteiroPanAcaoClick, VT_PAN_ACAO_DETALHES, 0);
-        if (f) {
-          gfx_cor(bd, NV_RAIO_PILL, ar, ag, ab, a);
-          int ink = ajustes_tinta_foco();
-          float ic = (float)ink / 255.0f;
-          TxtLinha t = txt_linha_corta_bruta(estBtn, rotDet, ink, ink, ink, 255, fmaxf(20.0f * e, bd.w - ico - 32.0f * e));
-          float cx = bd.x + (bd.w - (ico + 12.0f * e + (float)t.w)) * 0.5f;
-          gfx_icone((GfxRect){ cx, bd.y + (bd.h - ico) * 0.5f, ico, ico }, "aj_info", ic, ic, ic, a);
-          txt_desenhar_alpha(t, cx + ico + 12.0f * e, bd.y + (bd.h - (float)t.h) * 0.5f, a);
-        } else {
-          gfx_cor(bd, NV_RAIO_PILL, GFX_TOK_RGB(bg), GFX_TOK_A(bg) * a);
-          TxtLinha t = txt_linha_corta_bruta(estBtn, rotDet, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, fmaxf(20.0f * e, bd.w - ico - 32.0f * e));
-          float cx = bd.x + (bd.w - (ico + 12.0f * e + (float)t.w)) * 0.5f;
-          gfx_icone((GfxRect){ cx, bd.y + (bd.h - ico) * 0.5f, ico, ico }, "aj_info", GFX_TOK_RGB(NV_C_GLASS_FG), a);
-          txt_desenhar_alpha(t, cx + ico + 12.0f * e, bd.y + (bd.h - (float)t.h) * 0.5f, a);
-        }
-        bx += bd.w + gap;
+      const float ink = (float)ajustes_tinta_foco() / 255.0f;
+      const unsigned chip = vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
+      const char *rots[2] = { rotPlay, rotDet };
+      const float larg[2] = { wPlay, wDet };
+      const int qual[2] = { VT_PAN_ACAO_PLAY, VT_PAN_ACAO_DETALHES };
+      /* Play e Details: o fundo de repouso da lugar ao acento e a tinta acompanha. */
+      for (int k = 0; k < 2; k++) {
+        GfxRect b = { bx, btnY, larg[k], btnH };
+        float f = foco_vivo(&panAcao, qual[k], panAcaoFoco && panAcao == qual[k]);
+        unsigned bg = k ? chip : NV_C_TEXT_PRIMARY, fg = k ? NV_C_GLASS_FG : NV_C_BG_NEUTRAL;
+        float cr = anim_mistura(GFX_TOK_R(fg), ink, f), cg = anim_mistura(GFX_TOK_G(fg), ink, f), cb = anim_mistura(GFX_TOK_B(fg), ink, f);
+        ponteiro_alvo(b.x, b.y, b.w, b.h, ponteiroPanAcaoHover, ponteiroPanAcaoClick, qual[k], 0);
+        // O repouso solido do Play fica por baixo: trocar os dois por alfa abriria um vao.
+        gfx_cor(b, NV_RAIO_PILL, GFX_TOK_RGB(bg), (k ? GFX_TOK_A(bg) * (1.0f - f) : f < 0.995f ? 1.0f : 0.0f) * a);
+        gfx_cor(b, NV_RAIO_PILL, ar, ag, ab, a * f);
+        TxtLinha t = txt_linha_corta_bruta(estBtn, rots[k], 255, 255, 255, 255, fmaxf(20.0f * e, b.w - ico - 32.0f * e));
+        float cx = b.x + (b.w - (ico + 12.0f * e + (float)t.w)) * 0.5f;
+        gfx_icone((GfxRect){ cx, b.y + (b.h - ico) * 0.5f, ico, ico }, k ? "aj_info" : "aj_play", cr, cg, cb, a);
+        txt_desenhar_tom(t, cx + ico + 12.0f * e, b.y + (b.h - (float)t.h) * 0.5f, cr, cg, cb, a);
+        bx += b.w + gap;
       }
       /* + / Salvo */
       {
         GfxRect bs = { bx, btnY, wPlus, btnH };
-        int f = panAcaoFoco && panAcao == VT_PAN_ACAO_SALVAR;
-        unsigned bg = vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
+        float f = foco_vivo(&panAcao, VT_PAN_ACAO_SALVAR, panAcaoFoco && panAcao == VT_PAN_ACAO_SALVAR);
+        float mr = GFX_TOK_R(NV_C_GLASS_FG), mg = GFX_TOK_G(NV_C_GLASS_FG), mb = GFX_TOK_B(NV_C_GLASS_FG);
         const float ico = 26.0f * e;
-        const char *icNome = salvo ? "aj_check" : "aj_plus";
         ponteiro_alvo(bs.x, bs.y, bs.w, bs.h, ponteiroPanAcaoHover, ponteiroPanAcaoClick, VT_PAN_ACAO_SALVAR, 0);
-        if (f) {
-          gfx_cor(bs, NV_RAIO_PILL, ar, ag, ab, a);
-          int ink = ajustes_tinta_foco();
-          float ic = (float)ink / 255.0f;
-          gfx_icone((GfxRect){ bs.x + (bs.w - ico) * 0.5f, bs.y + (bs.h - ico) * 0.5f, ico, ico },
-                    icNome, ic, ic, ic, a);
-        } else {
-          gfx_cor(bs, NV_RAIO_PILL, GFX_TOK_RGB(bg), GFX_TOK_A(bg) * a);
-          if (salvo) {
-            float mr, mg, mb;
-            ajustes_acento_marca(&mr, &mg, &mb);
-            gfx_icone((GfxRect){ bs.x + (bs.w - ico) * 0.5f, bs.y + (bs.h - ico) * 0.5f, ico, ico },
-                      icNome, mr, mg, mb, a);
-          } else {
-            gfx_icone((GfxRect){ bs.x + (bs.w - ico) * 0.5f, bs.y + (bs.h - ico) * 0.5f, ico, ico },
-                      icNome, GFX_TOK_RGB(NV_C_GLASS_FG), a);
-          }
-        }
+        if (salvo) ajustes_acento_marca(&mr, &mg, &mb);
+        gfx_cor(bs, NV_RAIO_PILL, GFX_TOK_RGB(chip), GFX_TOK_A(chip) * a * (1.0f - f));
+        gfx_cor(bs, NV_RAIO_PILL, ar, ag, ab, a * f);
+        gfx_icone((GfxRect){ bs.x + (bs.w - ico) * 0.5f, bs.y + (bs.h - ico) * 0.5f, ico, ico }, salvo ? "aj_check" : "aj_plus",
+                  anim_mistura(mr, ink, f), anim_mistura(mg, ink, f), anim_mistura(mb, ink, f), a);
       }
     }
   }
 }
 
 // ---- Cinema B: titulos do estudio / canal (CF-20, CF-21, CS-09, CS-10) -----
-static int vtCbFocoDe = -1;
-static float vtCbFocoT = 1.0f;
-static void vtCbCapsula(GfxRect r, int foco, float a) {
+static void vtCbCapsula(GfxRect r, float f, float a) {
   if (a <= 0.002f) return;
   if (ajustes_vidro()) gfx_vidro_chip(r, 0.5f, 0.0f, a);
-  gfx_cor(r, 0.5f, GFX_TOK_RGB(foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP),
-          GFX_TOK_A(foco ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP) * a);
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a * (1.0f - f));
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a * f);
 }
 // Cartaz 256 x 384, nome (ate 2 linhas) e «ano · TMDB n,n». No foco a placa
 // de vidro envolve cartaz e texto. Sem cartaz: o nome no lugar da arte.
-static void vtCbCartaz(int i, const CatItem *it, GfxRect r, float ac, Uint32 agora, int sel) {
+static void vtCbCartaz(int i, const CatItem *it, GfxRect r, float ac, Uint32 agora, float f) {
   float e = vtB8Esc(), raioPx = (float)NV_R_CARD * e, tw = r.w;
   const char *arte = artePoster(it);
   GLuint t = arte[0] ? tex_obter_larg(arte, r.w) : 0;
@@ -5867,14 +5786,12 @@ static void vtCbCartaz(int i, const CatItem *it, GfxRect r, float ac, Uint32 ago
   else if (ano > 0) snprintf(meta, sizeof meta, "%d   \xc2\xb7   %s", ano, i18n("Sem nota"));
   else if (it->nota > 0) { char nt[8]; badge_nota_texto(nt, sizeof nt, it->nota); snprintf(meta, sizeof meta, "%s   \xc2\xb7   TMDB %s", i18n("Sem data"), nt); }
   else snprintf(meta, sizeof meta, "%s   \xc2\xb7   %s", i18n("Sem data"), i18n("Sem nota"));
-  if (sel) {
-    if (vtCbFocoDe != i) { vtCbFocoDe = i; vtCbFocoT = ajustes_animacoes_reduzidas() ? 1.0f : 0.0f; }
-    vtCbFocoT = anim_rampa(vtCbFocoT, 1.0f, 1.0f / 60.0f, (float)NV_MOTION_EXIT_MS);
+  if (f > 0.005f) {
     // CF-20: placa de 284 (14 de cada lado), raio $r-container, $glass-seg-on.
     float p = VT_CB_PLACA * e;
     GfxRect pl = { r.x - p, r.y - p, r.w + 2.0f * p, r.h + (12.0f + 2.0f + 28.0f) * e + hTit * e + 2.0f * p };
-    if (ajustes_vidro()) gfx_vidro_chip(pl, (float)NV_R_CONTAINER * e / pl.h, 0.0f, ac * vtCbFocoT);
-    gfx_cor(pl, (float)NV_R_CONTAINER * e / pl.h, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * ac * vtCbFocoT);
+    if (ajustes_vidro()) gfx_vidro_chip(pl, (float)NV_R_CONTAINER * e / pl.h, 0.0f, ac * f);
+    gfx_cor(pl, (float)NV_R_CONTAINER * e / pl.h, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * ac * f);
   }
   if (!t || aArte < 0.999f) {
     // CS-10: sem cartaz no TMDB, placa $glass-chip com o nome no alto do meio.
@@ -5894,11 +5811,10 @@ static void vtCbCartaz(int i, const CatItem *it, GfxRect r, float ac, Uint32 ago
     gfx_cor(b, 0.5f, ar, ag, ab, ac);
   }
   { float ty = r.y + r.h + 12.0f * e;
-    unsigned cm = sel ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_62;
     txt_bloco_corta_bruto(TXT_CB_22B, it->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG),
                           r.x, ty, tw, VT_CB_NOME_LD * e, ac, 2);
-    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_22M, meta, GFX_TOK_BYTES(cm), 255, tw),
-                       r.x, ty + (hTit + 2.0f) * e, ac * GFX_TOK_A(cm)); }
+    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_22M, meta, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw),
+                       r.x, ty + (hTit + 2.0f) * e, ac * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_62), GFX_TOK_A(NV_C_GLASS_FG_88), f)); }
 }
 // «Carregar mais» abaixo da ultima linha, enquanto ha pagina por vir.
 static void vtCbCarregarMais(float a, float x0, float gradeY, int n) {
@@ -5908,7 +5824,7 @@ static void vtCbCarregarMais(float a, float x0, float gradeY, int n) {
   GfxRect b = { x0, gradeY + celFim + 150.0f * e - scrollY, (float)l.w + (20.0f + 32.0f + 10.0f + 30.0f) * e, 64.0f * e };
   vtCbMaisA = anim_rampa(vtCbMaisA, vtCbMais ? 1.0f : 0.0f, 1.0f / 60.0f, (float)NV_MOTION_EXIT_MS);
   if (n < 1 || desc_vertudo_fim() || b.y > NV_TELA_H) return;
-  vtCbCapsula(b, vtCbMais, a);
+  vtCbCapsula(b, foco_vivo(&vtCbMais, 0, vtCbMais), a);
   gfx_icone((GfxRect){ b.x + 20.0f * e, b.y + (b.h - 32.0f * e) * 0.5f, 32.0f * e, 32.0f * e }, "aj_chevron-down",
             GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG) * a);
   txt_desenhar_alpha(l, b.x + (20.0f + 32.0f + 10.0f) * e, b.y + (b.h - (float)l.h) * 0.5f, a);

@@ -410,7 +410,8 @@ static void celb_desenharCorpo_(void) {
   if (y < 24.0f) y = 24.0f;
   if (x < 32.0f) x = 32.0f;
   if (x + w > NV_TELA_W - 32.0f) x = NV_TELA_W - 32.0f - w;
-  if (dono == CELB_LOG) { x = (NV_TELA_W - w) * 0.5f; y = fmaxf(24.0f, (NV_TELA_H - h) * 0.5f); }
+  // Sem botao desenhado (o convite de amigos da Home, o registro): no centro.
+  if (dono == CELB_LOG || r.w <= 0.0f) { x = (NV_TELA_W - w) * 0.5f; y = fmaxf(24.0f, (NV_TELA_H - h) * 0.5f); }
   y += (1.0f - a) * -10.0f;
   cartao = (GfxRect){ x, y, w, h };
 

@@ -598,7 +598,13 @@ static float spPainelDx(void);
 // o titulo antigo sai para o lado oposto. No seletor a aba nova acende no lugar
 // dela enquanto a antiga apaga: nenhuma pilula corre por baixo dos icones.
 static float trocaT = 1.0f, trocaV;
+// A opacidade anda num relogio proprio, nao na mola: com ela o corpo novo levava
+// ~7 quadros para se ler (um vazio no meio da troca) e os dois titulos se
+// escreviam um sobre o outro. Titulo: sai em 80 ms, entra em 120; corpo em 100.
+static float trocaMs = 1000.0f;
 static int trocaDir;
+// Animacoes reduzidas: a aba so funde, nada desliza.
+static float trocaAnda(void) { return ajustes_animacoes_reduzidas() ? 0.0f : 1.0f; }
 static char tituloAnt[96];
 // O cabecalho em foco: a faixa de abas aberta (D1-09) e o titulo em pilula
 // (D1-08), cada um na mola do foco. focoMemoria e quanto a linha de origem fica
@@ -2933,7 +2939,7 @@ static void trocaIniciar(int dir) {
   if (!aberto || entrada < 0.9f) { trocaT = 1.0f; trocaV = 0.0f; return; }
   if (trocaT < 0.02f) return;   // ja armada neste quadro (Editar -> outra aba)
   snprintf(tituloAnt, sizeof tituloAnt, "%s", tituloAgora());
-  trocaDir = dir < 0 ? -1 : 1; trocaT = 0.0f; trocaV = 0.0f; trocaSoCorpo = 0;
+  trocaDir = dir < 0 ? -1 : 1; trocaT = 0.0f; trocaV = 0.0f; trocaMs = 0.0f; trocaSoCorpo = 0;
 }
 static void agMesAbrir(void) {
   trocaIniciar(1); trocaSoCorpo = 1;
@@ -4922,7 +4928,9 @@ void spainel_atualizar(float dt, Uint32 agora) {
     entradaP = mov_mola_assenta(&entradaV, entradaP, aberto ? 1.0f : 0.0f, dt, MOV_MODAL_W, MOV_MODAL_Z);
     entrada = anim_clamp(entradaP, 0.0f, 1.0f);
   }
-  trocaT = mov_mola_assenta(&trocaV, trocaT, 1.0f, dt, MOV_CORPO_W, MOV_CORPO_Z);
+  trocaMs = fminf(1000.0f, trocaMs + dt * 1000.0f);
+  if (ajustes_animacoes_reduzidas()) { trocaT = fminf(1.0f, trocaT + dt * 1000.0f / SP_MOV_REDUZIDO_MS); trocaV = 0.0f; }
+  else trocaT = mov_mola_assenta(&trocaV, trocaT, 1.0f, dt, MOV_CORPO_W, MOV_CORPO_Z);
   for (i = 0; i < nVisiveis() && i < SP_MAX; i++) {
     float a = (aberto && i == foco) ? 1.0f : 0.0f;
     animFoco[i] = ajustes_animacoes_reduzidas()
@@ -8932,12 +8940,12 @@ static void desenharPainel(Uint32 agora) {
   // fade curto (some na primeira metade do deslize). O resumo e o titulo novos
   // entram do lado da aba nova, o titulo antigo sai para o outro; so alfa e
   // posicao, as linhas de texto ficam no cache de text.c.
-  { float tt = trocaT, ft = anim_clamp(tt / 0.35f, 0.0f, 1.0f);
+  { float tt = trocaT, ft = tt >= 1.0f ? 1.0f : anim_clamp(trocaMs / 100.0f, 0.0f, 1.0f);
     if (spComKicker) dkTexto(20, 500, buf, NV_C_GLASS_FG_66,
-                             SP_X + x + 32.0f + (float)trocaDir * SP_TITULO_DESLIZE * 0.5f * (1.0f - tt),
+                             SP_X + x + 32.0f + (float)trocaDir * trocaAnda() * SP_TITULO_DESLIZE * 0.5f * (1.0f - tt),
                              SP_KICK_Y, SP_INTERNO, a * ft);
     // O que vem abaixo (barra de opcoes e lista) entra deslizando.
-    xl = (float)trocaDir * SP_TROCA_DESLIZE * (1.0f - tt);
+    xl = (float)trocaDir * trocaAnda() * SP_TROCA_DESLIZE * (1.0f - tt);
     al = ft; }
   // Reuse the same localized title for the incoming and outgoing animation.
   if (painelAmigos() && foco != SP_FOCO_ABAS) {
@@ -8947,10 +8955,10 @@ static void desenharPainel(Uint32 agora) {
   } else {
     float maxT = temAbas() ? SP_W - 64.0f - abasLarguraD1() - 20.0f : SP_INTERNO;
     float tt = trocaSoCorpo ? 1.0f : trocaT, tx = SP_X + x + 32.0f;
-    float ta = a * anim_clamp((tt - 0.2f) / 0.5f, 0.0f, 1.0f);
-    float des = (float)trocaDir * SP_TITULO_DESLIZE;
+    float ta = a * (tt >= 1.0f ? 1.0f : anim_clamp((trocaMs - 80.0f) / 120.0f, 0.0f, 1.0f));
+    float des = (float)trocaDir * trocaAnda() * SP_TITULO_DESLIZE;
     if (tt < 0.999f && tituloAnt[0]) {
-      float fo = 1.0f - anim_clamp(tt / 0.35f, 0.0f, 1.0f);
+      float fo = 1.0f - anim_clamp(trocaMs / 80.0f, 0.0f, 1.0f);
       if (fo > 0.0f) dkTitulo(40, 700, tituloAnt, NV_C_GLASS_FG, tx - des * tt, SP_TIT_Y, maxT, -0.7f, a * fo);
     }
     if (editando) {

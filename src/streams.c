@@ -9986,6 +9986,14 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         ? "Mostrando só containers MP4 (útil para achar Dolby Vision em MP4). OK tira o filtro."
         : "Filtra a lista para fontes em MP4. OK liga o filtro.";
   }
+  // A ajuda e o contexto dividem o lugar: um sai antes de o outro entrar, e a
+  // ajuda de um botao cruza com a do vizinho.
+  static CbTxt ajudaTxt;
+  static const char *ajudaUlt;
+  if (!polida && folhaFone()) ajuda = NULL;
+  if (ajuda) ajudaUlt = ajuda;
+  float ajF = foco_vivo(&ajudaUlt, 0, ajuda != NULL);
+  float ajA = anim * anim_clamp(ajF * 2.0f - 1.0f, 0.0f, 1.0f), ctA = anim * anim_clamp(1.0f - ajF * 2.0f, 0.0f, 1.0f);
   if (polida) {
     // VOD Guia (BUAiF): titulo em y 42, subtitulo em y 92, abas em 129 e controles em 191.
     // F10 sala: titulo em y 45, subtitulo em y 86, abas em 122 e controles em 184.
@@ -9995,8 +10003,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, i18n("Fontes"), 243, 242, 239, 255, 420.0f), lx, titY, anim);
     if (f10 && juntosui_desenhar_relogio) juntosui_desenhar_relogio(x + w - 22.0f, 43.0f, anim);
     if (ajuda && !vodF11) {
-      float sr, sg, sb, sa; streamsTok(NV_C_GLASS_FG_55, &sr, &sg, &sb, &sa);
-      txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_CAPTION, ajuda, (int)(sr*255), (int)(sg*255), (int)(sb*255), 255, 696.0f), lx, subY, sa * anim);
+      cbTextoVivo(&ajudaTxt, TXT_PAPEL_CAPTION, i18n(ajuda), NV_C_GLASS_FG_55, lx, subY, 696.0f, 0, anim);
     } else if (vodGuia || (vodF11 && !(n > 0 && addons_ocupado()) && plrilha_fim_atual(fimF11, sizeof fimF11))) {
       const char *complemento = vodGuia ? vodComplemento : fimF11;
       // pz49n / F11-13: contexto ($glass-fg-66) · ponto 4 px ($glass-fg-38) · complemento ($glass-fg-55).
@@ -10040,20 +10047,19 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       }
     }
   } else {
-    if (folhaFone()) ajuda = NULL;
-    if (ajuda) txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,ajuda,160,160,158,255,rw-FOLHA_TXT),tx,oy+70,anim);
-    else { float cw = 0, ch = 0;
+    if (ajA > .002f && ajudaUlt) cbTextoVivo(&ajudaTxt, TXT_HERO_META, i18n(ajudaUlt), 0xA0A09EFFu, tx, oy+70, rw-FOLHA_TXT, 0, ajA);
+    if (ctA > .002f) { float cw = 0, ch = 0;
       if (contexto[0] || folhaFone()) {
         // Kicker do Glass UI: 15/700 em caixa alta espacada, cinza 45%.
-        cw = plrui_kicker(contexto[0] ? contexto : i18n("Fontes"),tx,oy+74,243,242,239,anim*.45f) + 22.0f; ch = 18.0f;
+        cw = plrui_kicker(contexto[0] ? contexto : i18n("Fontes"),tx,oy+74,243,242,239,ctA*.45f) + 22.0f; ch = 18.0f;
       }
       if (n > 0 && addons_ocupado() && rw-360-cw > 80) {
-        if (cw > 0) gfx_cor((GfxRect){tx+cw-13.5f,oy+74+ch*.5f-2.5f,5,5},.5f,.5f,.5f,.49f,anim);
-        txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,"Buscando mais fontes…",ai,(int)(ag*255),(int)(ab*255),255,rw-360-cw),tx+cw,oy+72,anim);
+        if (cw > 0) gfx_cor((GfxRect){tx+cw-13.5f,oy+74+ch*.5f-2.5f,5,5},.5f,.5f,.5f,.49f,ctA);
+        txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,"Buscando mais fontes…",ai,(int)(ag*255),(int)(ab*255),255,rw-360-cw),tx+cw,oy+72,ctA);
       } else if (grupo == 1 && fonteSegurarAceita(filtrado(foco)) && rw-360-cw > 80) {
         const char *dica = fonteAceitaAudio(filtrado(foco)) ? "Segure OK: opções da fonte" : "Segure OK: todos os arquivos";
-        if (cw > 0) gfx_cor((GfxRect){tx+cw-13.5f,oy+74+ch*.5f-2.5f,5,5},.5f,.5f,.5f,.49f,anim);
-        txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,dica,130,130,128,255,rw-360-cw),tx+cw,oy+72,anim);
+        if (cw > 0) gfx_cor((GfxRect){tx+cw-13.5f,oy+74+ch*.5f-2.5f,5,5},.5f,.5f,.5f,.49f,ctA);
+        txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,dica,130,130,128,255,rw-360-cw),tx+cw,oy+72,ctA);
       } }
     medirCabecalho();
     txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_TITULO,"Fontes",243,242,239,255,titMaxCab),tx,oy+94,anim);

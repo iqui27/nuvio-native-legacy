@@ -227,6 +227,9 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   (void)e; (void)s; (void)r; (void)g; (void)b; (void)a; (void)w;
   TxtLinha l = { 0, 40, 20, 0, 0 }; return l;
 }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
+  (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a;
+}
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b,
                       float x, float y, float w, float ld, float a, int ml) {

@@ -101,7 +101,7 @@ static float saida = 1.0f;
 static float codigoOp, codigoChegada, codigoVel;
 static char codigoAnterior[16], codigoMostrado[16];
 static int telaMotion, telaAnterior, largoMostrado;
-static float antesOp, tituloRecuo, tituloVel;
+static float antesOp, tituloRecuo, tituloVel, gradeVis;
 static int medirPainel, somenteConteudo, vidroMotion, conteudoAntigo;
 static float entradaColuna[3];
 static GfxRect painelAlvo;
@@ -720,7 +720,7 @@ void login_iniciar(void) {
   troca = codigoOp = codigoChegada = 1.0f;
   codigoVel = 0.0f;
   codigoAnterior[0] = codigoMostrado[0] = 0;
-  telaMotion = telaAnterior = -1;
+  telaMotion = telaAnterior = -1; gradeVis = 0.0f;
   tentouConvidado = voltaConvidado = upgradeDispensado = veioUpgrade = 0;
   d64Visto = 0; d64Codigo[0] = 0; d64Restante = -1;
   painelAlvo = (GfxRect){0};
@@ -911,6 +911,9 @@ void login_evento(const SDL_Event *e) {
 // Peso de quem sai e de quem entra no cartao, a partir do relogio da troca.
 static float trocaSaida(int red) { return red ? 1 - troca : fmaxf(0, 1 - 2.5f * troca); }
 static float trocaEntrada(int red) { return red ? troca : anim_clamp((troca - 0.25f) / 0.75f, 0, 1); }
+// A grade do teclado toma o lugar do formulario: os dois se fundem (gradeVis),
+// senao o cartao some um quadro antes de a grade aparecer.
+static int sobGrade(void) { return !teclado_credencial_ime() && teclado_fluxo00_ativo(); }
 static int temTitulo(int v) { return v == LV_EMAIL_MOTION || (v >= 0 && v < LV_D65); }
 // O titulo desce para dar lugar ao kicker; em cima da troca ele desliza.
 static float recuoTitulo(int v) {
@@ -1019,6 +1022,8 @@ void login_atualizar(float dt, Uint32 agora) {
     troca = telaAnterior < 0 ? 1.0f : 0.0f;
     trocaVel = 0.0f;
   }
+  gradeVis = anim_clamp(gradeVis + (visual == LV_EMAIL_MOTION && sobGrade() ? 1 : -1) * dt * 1000.0f /
+                        (red ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_SETTINGS_SCENE_MS), 0.0f, 1.0f);
   tituloRecuo = anim_mola2_reduzida(&tituloVel, tituloRecuo, recuoTitulo(visual), dt, NV_MOTION_GLIDE_W, red);
   troca = red ? fminf(1, troca + dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS) :
           anim_mola2(&trocaVel, troca, 1, dt, NV_MOTION_GLIDE_W);
@@ -1681,9 +1686,8 @@ static void desenharEmail(void) {
   int tipoIme = teclado_credencial_ime();
   int ime = tipoIme == TECLADO_TIPO_EMAIL ? LE_EMAIL : tipoIme == TECLADO_TIPO_SENHA ? LE_SENHA : -1;
   int ctasFocaveis = ime < 0;
-  int sobGrade = ime < 0 && teclado_fluxo00_ativo();
   GfxRect c;
-  if (sobGrade && !email[0] && campoAberto == LE_EMAIL) {
+  if (gradeVis >= 1.0f && !email[0] && campoAberto == LE_EMAIL) {
     if (medirPainel) painelAlvo = (GfxRect){0};
     return;
   }
@@ -1699,7 +1703,7 @@ static void desenharEmail(void) {
   }
   in = c.w - 2.0f * LG_PAD;
   if (medirPainel) { painelAlvo = c; return; }
-  if (sobGrade) return;
+  if (gradeVis >= 1.0f) return;
   x = c.x + LG_PAD; y = c.y + LG_PAD;
   y += cabecalho(x, y, in, "BEM-VINDO DE VOLTA", sub, 1) + LG_GAP;
   campo(x, y, in, LE_EMAIL, "E-mail", ime == LE_EMAIL ? teclado_texto() : email, 0, ime);
@@ -2022,6 +2026,7 @@ void login_desenhar(Uint32 agora) {
     sai = red ? saida : anim_saida(saida);
     dy = red ? 0 : (1 - p - sai * 0.5f) * NV_MOTION_ENTER_DY;
     op = grupo * p * (1 - sai);
+    if (visual == LV_EMAIL_MOTION && !email[0] && campoAberto == LE_EMAIL) op *= 1 - gradeVis;
     painel = cartaoCentrado(painelW, painelH);
     if (visual == LV_EMAIL_MOTION && teclado_credencial_ime()) painel.y = painelAlvo.y;
     painel.y += dy;
@@ -2062,18 +2067,22 @@ void login_desenhar(Uint32 agora) {
       gfx_sem_recorte();
       conteudoAntigo = 0;
     }
-    gfx_opacidade_grupo = op * atual;
+    float form = visual == LV_EMAIL_MOTION && (email[0] || campoAberto != LE_EMAIL) ? 1 - gradeVis : 1.0f;
+    gfx_opacidade_grupo = op * atual * form;
     float desloc = dy + (red ? 0 : (1 - troca) * NV_MOTION_ENTER_DY * 0.5f);
     if (fabsf(desloc) > 0.05f) gfx_transformar(0, 0, 1, 0, desloc);
     if (visual != LV_EMAIL_MOTION) gfx_recorte(painel.x, painel.y - desloc, painel.w, painel.h);
+    conteudoAntigo = visual == LV_EMAIL_MOTION && sobGrade();   // sob a grade nada recebe toque
     loginConteudo(visual);
+    conteudoAntigo = 0;
     if (visual != LV_EMAIL_MOTION) gfx_sem_recorte();
     if (fabsf(desloc) > 0.05f) gfx_sem_transformar();
     somenteConteudo = 0;
     gfx_opacidade_grupo = op;
     float aTitulo = temTitulo(visual) ? (telaAnterior < 0 || temTitulo(telaAnterior) ? 1.0f : atual) :
                     temTitulo(telaAnterior) ? ant : 0.0f;
-    if (aTitulo > 0.001f && !(visual == LV_EMAIL_MOTION && !teclado_credencial_ime() && teclado_fluxo00_ativo()))
+    aTitulo *= form;
+    if (aTitulo > 0.001f)
       tituloCartao(painel.x + LG_PAD, painel.y + LG_PAD + tituloRecuo, painel.w - 2 * LG_PAD, aTitulo);
     gfx_opacidade_grupo = grupo;
   }
