@@ -284,6 +284,7 @@ GLuint tex_obter_larg(const char *caminho, float largLayout) {
 float tex_aspecto(const char *caminho) { (void)caminho; return 0.67f; }
 
 TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return TXT_G21B; }
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return TXT_G21B; }
 TxtFamilia txt_fonte_interface(void) { return TXT_FAMILIA_INTER; }
 int txt_largura_familia(TxtEstilo estilo, const char *s, TxtFamilia familia) {
   (void)estilo; (void)familia; return s ? (int)strlen(s) * 10 : 0;

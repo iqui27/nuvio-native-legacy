@@ -282,6 +282,9 @@ int dados_apagar(const char *n) {
 }
 Uint32 SDL_GetTicks(void) { return 1000u; }
 int perfis_ativo(void) { return gPerfil; }
+int rede_saude_offline(void) { return 0; }
+const ContaPerfil *perfis_item_ativo(void) { return NULL; }
+
 uint64_t perfis_sessao_geracao(void) { return 1u; }
 int perfis_sessao_atual(uint64_t g) { return g == 1u; }
 void reacao_nota_sincronizar(const char *imdb, int nota) { (void)imdb; (void)nota; }
@@ -519,6 +522,7 @@ int gfx_efeitos_minimos(void) { return 0; }
 const char *i18n(const char *s) { return s ? s : ""; }
 Uint32 SDL_GetTicks(void) { return gTicks; }
 unsigned cat_revisao_itens(void) { return 0u; }
+int cat_n(void) { return 0; }
 void spotpessoa_pedir(const char *q, Uint32 ag) { (void)q; (void)ag; }
 void spotpessoa_atualizar(Uint32 ag) { (void)ag; }
 unsigned spotpessoa_geracao(void) { return 0u; }
@@ -528,6 +532,7 @@ void busca_normalizar(const char *in, char *out, size_t n) { snprintf(out, n, "%
 int busca_codepoints(const char *s) { return (int)strlen(s ? s : ""); }
 size_t busca_apagar_ultimo(char *s, size_t n) { (void)n; size_t l = strlen(s); if (l) s[--l] = 0; return l; }
 TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return (TxtEstilo)0; }
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return (TxtEstilo)0; }
 const char *desc_chave_tmdb(void) { return ""; }
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn fo, PonteiroFn at, int a, int b) {
   (void)x; (void)y; (void)w; (void)h; (void)fo; (void)at; (void)a; (void)b;
@@ -1305,6 +1310,8 @@ void psestilos_iniciar(void) {}
 void p8_veu_desenhar(const P8 *c, int r, float a) { (void)c; (void)r; (void)a; }
 const ContaPerfil *perfis_item_ativo(void) { for (int i = 0; i < gTotal; i++) if (gPs[i].indice == gAtivo) return &gPs[i]; return NULL; }
 void perfisedit_atualizar(float dt, Uint32 ag) { (void)dt; (void)ag; }
+int perfisedit_veu(void) { return PERFISEDIT_VEU_GERENCIAR; }
+void gfx_modal_blur_invalidar(void) {}
 PerfilAcao perfis_acao(int i) {
   if (i < 0 || i >= gTotal) return PERFIL_ACAO_NADA;
   if (gPs[i].temPin) return PERFIL_ACAO_PIN;
