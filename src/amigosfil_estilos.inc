@@ -39,7 +39,8 @@ static AfGrupoB afGrupos[AF_FEED_MAX];
 static SvEvento afDiario[AF_FEED_MAX];
 static int afDiarioAmigo[AF_FEED_MAX];
 static int afN, afEstilo = -1;
-static unsigned afRev = ~0u, afCatRev = ~0u;
+static unsigned afRev = ~0u, afCatRev = ~0u, afBrutosRev = ~0u;
+static unsigned afImdbHash[AF_FEED_MAX];   // do afGrupos[i].imdb, na montagem
 static GfxRect afFoco, afAncoraTela, afBaseFocoUlt;
 static int afTemAncora, afTemCartaoFocoUlt, afFocadaUlt, afColUlt;
 static float afFocus[AF_FEED_MAX], afBriA[AF_FEED_MAX], afScrollTarget;
@@ -70,12 +71,6 @@ static void afAnelTok(GfxRect r, float raioPx, float esp, unsigned c, float a) {
   gfx_anel(r, raio, esp, afCanal(c, 24), afCanal(c, 16), afCanal(c, 8), afCanal(c, 0) * a);
 }
 
-static void afVeu2(GfxRect r, float raioPx, float p0, unsigned c0, float p1, unsigned c1) {
-  const float pos[2] = { p0, p1 };
-  const unsigned cor[2] = { c0, c1 };
-  gfx_degrade(r, raioPx, 0, 2, pos, cor);
-}
-
 static TxtLinha afTxt(TxtEstilo e, const char *s, unsigned c) {
   return txt_linha(e, s ? s : "", afCanalI(c, 24), afCanalI(c, 16), afCanalI(c, 8), afCanalI(c, 0));
 }
@@ -90,8 +85,8 @@ static void afTxtEm(TxtLinha l, float x, float y, float a) {
 }
 
 static void afContorno(GfxRect r, float raioPx, float f, float a) {
-  afAnelTok(r, raioPx, NV_BORDER_FLOW00_HAIRLINE,
-            f > 0.5f ? NV_C_GLASS_ROW_FOCUS : NV_C_GLASS_DIVIDER, a);
+  if (f < 1.0f) afAnelTok(r, raioPx, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a * (1.0f - f));
+  if (f > 0.0f) afAnelTok(r, raioPx, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_ROW_FOCUS, a * f);
 }
 
 static void afPrimeiroNome(const char *nome, char *dst, size_t tam) {
@@ -180,12 +175,17 @@ static int afAcharAmigoPorId(const char *pessoaId, const char *nome) {
 static void afAcumularB(const SvEvento *e, int idxAmigoFallback) {
   if (!afEventoElegivel(e)) return;
   int g = -1;
+  // Um grupo tem ~14 KB: sem o hash cada evento tocava o comeco de todos eles
+  // (ate 64 x 48 falhas de cache; aparecia na pilha do quadro de 72 ms).
+  unsigned h = 2166136261u;
+  for (const char *s = e->imdb; *s; s++) h = (h ^ (unsigned char)*s) * 16777619u;
   for (int i = 0; i < afN; i++) {
-    if (!strcmp(afGrupos[i].imdb, e->imdb)) { g = i; break; }
+    if (afImdbHash[i] == h && !strcmp(afGrupos[i].imdb, e->imdb)) { g = i; break; }
   }
   if (g < 0) {
     if (afN >= AF_FEED_MAX) return;
     g = afN++;
+    afImdbHash[g] = h;
     memset(&afGrupos[g], 0, sizeof afGrupos[g]);
     afGrupos[g].vivoIdx = -1;
     snprintf(afGrupos[g].imdb, sizeof afGrupos[g].imdb, "%s", e->imdb);
@@ -271,8 +271,13 @@ static void afMontar(void) {
   if (estilo < 0 || estilo > 2) estilo = 0;
   unsigned rev = socialvis_revisao(), crev = cat_revisao();
   if (afRev == rev && afCatRev == crev && afEstilo == estilo) return;
+  // SO O CATALOGO MUDOU: nada daqui le o catalogo, so as pessoas, o feed (rev)
+  // e os eventos brutos. Na entrada da Home ele e publicado varias vezes, e
+  // cada uma remontava grupos de ~14 KB para dar no mesmo.
+  unsigned brev = socialvis_revisao_brutos();
+  if (afRev == rev && afBrutosRev == brev && afEstilo == estilo) { afCatRev = crev; return; }
   int mudouEstilo = afEstilo != estilo;
-  afRev = rev; afCatRev = crev; afEstilo = estilo; afN = 0;
+  afRev = rev; afCatRev = crev; afBrutosRev = brev; afEstilo = estilo; afN = 0;
   if (mudouEstilo) {
     scroll = vScroll = afScrollTarget = 0.0f;
     memset(afFocus, 0, sizeof afFocus);
@@ -294,17 +299,32 @@ static void afMontar(void) {
         for (int j = 0; j < a->nTit; j++) afAcumularB(&a->tit[j], i);
       }
     }
-    for (int i = 1; i < afN; i++) {
-      for (int j = i; j > 0; j--) {
-        const AfGrupoB *a = &afGrupos[j], *b = &afGrupos[j - 1];
+    // Insercao sobre POSICOES: trocar os grupos a cada passo eram tres copias de
+    // ~14 KB (a pilha do quadro de 28 ms parava nelas). Cada um anda uma vez.
+    int pos[AF_FEED_MAX];
+    for (int i = 0; i < afN; i++) {
+      const AfGrupoB *a = &afGrupos[i];
+      int j = i;
+      for (; j > 0; j--) {
+        const AfGrupoB *b = &afGrupos[pos[j - 1]];
         int sobe = a->nAmigos > b->nAmigos ||
                    (a->nAmigos == b->nAmigos && a->temVivo > b->temVivo) ||
                    (a->nAmigos == b->nAmigos && a->temVivo == b->temVivo && a->maisNovo > b->maisNovo);
         if (!sobe) break;
-        AfGrupoB tmp = afGrupos[j];
-        afGrupos[j] = afGrupos[j - 1];
-        afGrupos[j - 1] = tmp;
+        pos[j] = pos[j - 1];
       }
+      pos[j] = i;
+    }
+    for (int i = 0; i < afN; i++) {
+      if (pos[i] == i) continue;
+      AfGrupoB tmp = afGrupos[i];
+      int j = i;
+      while (pos[j] != i) {
+        int de = pos[j];
+        afGrupos[j] = afGrupos[de];
+        pos[j] = j; j = de;
+      }
+      afGrupos[j] = tmp; pos[j] = j;
     }
     return;
   }
@@ -703,12 +723,20 @@ static void afDesenharCartaoB(int i, GfxRect base, float f, int foco, float a) {
   const CatItem *ci = idxCat >= 0 ? cat_item(idxCat) : NULL;
   const char *u = afArteDeitada(&b->repr);
   GLuint tex = u && u[0] ? tex_obter_larg(u, base.w) : 0;
-  if (tex) gfx_arte_cover(capa, tex, tex_aspecto(u), NV_R_CARD, 0, a);
-  else afCorTok(capa, NV_R_CARD, NV_C_GLASS_SOLID, a);
-
-  afVeu2((GfxRect){ capa.x, capa.y, capa.w, capa.h * 0.48f }, NV_R_CARD,
-         0.0f, NV_C_FLOW00_HERO_SCRIM_65, 1.0f, NV_C_FLOW00_VIGNETTE_OPEN);
-  afVeu2(capa, NV_R_CARD, 0.36f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  // Os dois veus da prancha (topo 65 % ate 0,48; base de 0,36 ao pe) num degrade
+  // so de quatro paradas, no mesmo fragmento da arte: 0,36 e 0,48 levam a soma
+  // dos dois. Eram duas passadas a mais por cartao, e com cinco cartoes na tela
+  // a Home caia de 60 para 40 fps na TCL (23/12).
+  { const float pos[4] = { 0.0f, 0.36f, 0.48f, 1.0f };
+    const unsigned topo = NV_C_FLOW00_HERO_SCRIM_65, pe = NV_C_FLOW00_TITLE_SCRIM;
+    const unsigned cor[4] = {
+      topo, (topo & ~255u) | (unsigned)((float)(topo & 255u) * (1.0f - 0.36f / 0.48f) + 0.5f),
+      (pe & ~255u) | (unsigned)((float)(pe & 255u) * (0.12f / 0.64f) + 0.5f), pe };
+    if (tex) gfx_arte_cover_veu(capa, tex, tex_aspecto(u), NV_R_CARD, a, 0.0f, capa.h, 4, pos, cor);
+    else {
+      afCorTok(capa, NV_R_CARD, NV_C_GLASS_SOLID, a);
+      gfx_degrade(capa, NV_R_CARD, 0, 4, pos, cor);
+    } }
 
   afLogoOuTituloB(ci, b->titulo, capa, a);
 
@@ -761,8 +789,9 @@ static void afDesenharCartaoB(int i, GfxRect base, float f, int foco, float a) {
   char l1[96];
   snprintf(l1, sizeof l1, b->nAmigos == 1 ? i18n("%d amigo assistiu") : i18n("%d amigos assistiram"),
            b->nAmigos);
-  TxtLinha t1 = afTxtCorta(TXT_PAPEL_BODY_L_STRONG, l1, f > 0.5f ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_2, tw);
-  afTxtEm(t1, tx, ty, a);
+  TxtLinha t1 = afTxtCorta(TXT_PAPEL_BODY_L_STRONG, l1, NV_C_GLASS_FG_2, tw);
+  if (f < 1.0f) afTxtEm(t1, tx, ty, a);
+  if (f > 0.0f) afTxtEm(afTxtCorta(TXT_PAPEL_BODY_L_STRONG, l1, NV_C_TEXT_PRIMARY, tw), tx, ty, a * f);
   ty += (float)t1.h + NV_SP_BUTTONS;
 
   if (b->ultTemp > 0 && b->ultEp > 0) {
@@ -900,9 +929,13 @@ static void afDesenharCartaoC1(int i, GfxRect base, float f, int foco, float a) 
   } else {
     snprintf(tit, sizeof tit, "%s", e->titulo);
   }
-  { unsigned ct = f > 0.5f ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_2;
-    ty += txt_bloco(TXT_PAPEL_BODY_L, tit, afCanalI(ct, 24), afCanalI(ct, 16), afCanalI(ct, 8),
-                    tx, ty, tw, 27.0f, a * afCanal(ct, 0), 2) + 6.0f; }
+  { float hTit = 0.0f;
+    for (int k = f >= 1.0f; k <= (f > 0.0f); k++) {
+      const unsigned ct = k ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_2;
+      hTit = txt_bloco(TXT_PAPEL_BODY_L, tit, afCanalI(ct, 24), afCanalI(ct, 16), afCanalI(ct, 8),
+                       tx, ty, tw, 27.0f, a * (k ? f : 1.0f) * afCanal(ct, 0), 2);
+    }
+    ty += hTit + 6.0f; }
 
   if (afEventoGostou(e)) {
     float ar, ag, ab;
@@ -1048,22 +1081,28 @@ static void afDesenharVazioM5(float x0, float y, int focada, int semAtiv, float 
                   afCanalI(NV_C_GLASS_FG_2, 8), tx, ty, wFrase, 26.0f, afCanal(NV_C_GLASS_FG_2, 0) * a, 2);
   ty += hFrase + 8.0f;
 
-  int aceso = focada && f > 0.5f;
-  unsigned tintaBtn = aceso ? (ajustes_tinta_sobre_acento() << 8) | 255u : NV_C_TEXT_PRIMARY;
-  TxtLinha tb = afTxt(TXT_PAPEL_LABEL_S, cta, tintaBtn);
+  // A pilula acende com a mola do cartao, e a tinta vira com ela.
+  const float tinta = modal21_tinta(f);
+  const unsigned sobre = (ajustes_tinta_sobre_acento() << 8) | 255u;
+  TxtLinha tb = afTxt(TXT_PAPEL_LABEL_S, cta, NV_C_TEXT_PRIMARY), ts = tinta > 0.0f ? afTxt(TXT_PAPEL_LABEL_S, cta, sobre) : tb;
   GfxRect pil = { tx, ty, 20.0f + 20.0f + 8.0f + (float)tb.w + 20.0f, 48.0f };
-  if (aceso) {
+  if (f < 1.0f) {
+    afCorTok(pil, NV_R_PILL, NV_C_GLASS_CHIP, a * (1.0f - f));
+    afAnelTok(pil, NV_R_PILL, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a * (1.0f - f));
+  }
+  if (f > 0.0f) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
-    gfx_cor(pil, 0.5f, ar, ag, ab, a);
-  } else {
-    afCorTok(pil, NV_R_PILL, NV_C_GLASS_CHIP, a);
-    afAnelTok(pil, NV_R_PILL, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
+    gfx_cor(pil, 0.5f, ar, ag, ab, a * f);
   }
-  gfx_icone((GfxRect){ pil.x + 20.0f, pil.y + 14.0f, 20.0f, 20.0f },
-            semAtiv ? "aj_users" : "aj_user-plus",
-            afCanal(tintaBtn, 24), afCanal(tintaBtn, 16), afCanal(tintaBtn, 8), a);
-  afTxtEm(tb, pil.x + 48.0f, pil.y + (pil.h - (float)tb.h) * 0.5f, a);
+  for (int k = 0; k < 2; k++) {
+    const float ka = a * (k ? tinta : 1.0f - tinta);
+    const unsigned c = k ? sobre : NV_C_TEXT_PRIMARY;
+    if (ka <= 0.0f) continue;
+    gfx_icone((GfxRect){ pil.x + 20.0f, pil.y + 14.0f, 20.0f, 20.0f }, semAtiv ? "aj_users" : "aj_user-plus",
+              afCanal(c, 24), afCanal(c, 16), afCanal(c, 8), ka);
+    afTxtEm(k ? ts : tb, pil.x + 48.0f, pil.y + (pil.h - (float)tb.h) * 0.5f, ka);
+  }
   if (c2[0]) afTxtEm(tc, tx, ty + 48.0f + 8.0f, a);
 
   afContorno(r, NV_R_CARD, f, a);

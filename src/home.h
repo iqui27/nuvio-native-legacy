@@ -135,7 +135,7 @@ int home_streaming_barra(const int **pastas);
 // A home continua se montando mas NAO esta na tela (escolha de perfil): o
 // destaque nao gira nem pre-busca enquanto estiver escondida.
 void home_oculta(int oculta);
-void home_painel_aberto(int aberto);   // painel de Salvos/Social na frente: o carrossel nao gira
+void home_painel_aberto(int aberto);   // 1 menu, 2 copia parada (Salvos/Social, Sense, Busca): o carrossel nao gira
 void home_sob_menu(int sim);           // sidebar aberta por cima da Home: esmaece texto do hero
 void home_encerrar(void);
 // Registra o titulo interrompido para a faixa contextual "Retomar agora".

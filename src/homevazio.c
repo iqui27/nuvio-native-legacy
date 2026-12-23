@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "homevazio.h"
@@ -17,7 +18,6 @@
 #define HV_W 1240.0f
 #define HV_H 520.0f
 #define HV_PLACA 368.0f    // a placa branca do QR (ZM1Ie)
-#define HV_QR_MARGEM 14.0f // da placa ate o primeiro modulo
 int homevazio_ativo(int fileiras) {
   if (sessao_logada() && sync_estado() != SYNC_PRONTO && !sync_ultimo_ok()) return 0;
   if (fileiras || desc_montando()) return 0;
@@ -28,10 +28,8 @@ int homevazio_ativo(int fileiras) {
 }
 
 static GLuint texQr;
-static int qrLado;   // modulos do simbolo, sem a margem de 4 que a textura traz
 static GLuint qrTextura(void) {
-  Qr q;
-  if (!texQr && qr_gerar(&q, HOMEVAZIO_URL) && qr_textura_q(&texQr, &q)) qrLado = q.lado;
+  if (!texQr) qr_textura(&texQr, HOMEVAZIO_URL);
   return texQr;
 }
 
@@ -42,8 +40,8 @@ static float token(TxtEstilo e, const char *t, unsigned cor, float x, float y, f
 }
 
 // ZM1Ie: cartao de 1240 x 520, o texto a esquerda, o botao embaixo e a placa do
-// QR a direita. A margem do simbolo e a da placa: a branca que vem na textura
-// fica fora do recorte.
+// QR a direita. A textura ja traz os quatro modulos brancos que a camera pede em
+// volta do simbolo; ela so recua o bastante para caber no canto da placa.
 void homevazio_desenhar(float alfa) {
   GfxRect p = { (NV_TELA_W - HV_W) * 0.5f, (NV_TELA_H - HV_H) * 0.5f + 40.0f, HV_W, HV_H };
   GfxRect placa = { p.x + p.w - HV_PLACA - 56.0f, p.y + (p.h - HV_PLACA) * 0.5f + 4.0f, HV_PLACA, HV_PLACA };
@@ -74,13 +72,11 @@ void homevazio_desenhar(float alfa) {
   ponteiro_alvo(b.x, b.y, b.w, b.h, NULL, ok, 0, 0);
   gfx_cor(placa, (float)NV_R_CARD / placa.h, 1, 1, 1, alfa);
   t = qrTextura();
-  if (t && qrLado > 0) {
-    float lado = HV_PLACA - 2.0f * HV_QR_MARGEM, folga = lado / (float)qrLado * 4.0f;
-    GfxRecorteAnt rec = gfx_recorte_dentro(placa.x + HV_QR_MARGEM, placa.y + HV_QR_MARGEM, lado, lado);
+  if (t) {
+    float d = ceilf((float)NV_R_CARD * 0.3f);
     gfx_tex_aspect_atual = 0.0f;
-    gfx_rect((GfxRect){ placa.x + HV_QR_MARGEM - folga, placa.y + HV_QR_MARGEM - folga, lado + 2.0f * folga, lado + 2.0f * folga },
+    gfx_rect((GfxRect){ placa.x + d, placa.y + d, placa.w - 2.0f * d, placa.h - 2.0f * d },
              t, GFX_SNAP, 0, 0, 0, 0, 0, 0, 0, alfa);
-    gfx_recorte_voltar(rec);
   }
 }
 
