@@ -1300,7 +1300,7 @@ static void cbEpisodios(float a) {
     static int corre;
     float d = fabsf(cbEpPos - (float)cbEpCol);
     if (d > 1.3f) corre = 1; else if (d <= 0.0f) corre = 0;
-    cbEpTexto(cbEp(cbEpCol), a * (corre ? 1.0f : anim_clamp((0.14f - d) * 10.0f, 0.0f, 1.0f)), &cbEpTxt); }
+    cbEpTexto(cbEp(cbEpCol), a * (corre ? 1.0f : anim_clamp((0.09f - d) * 14.0f, 0.0f, 1.0f)), &cbEpTxt); }
   // Troca de temporada (M-19): a tira velha sai enquanto a nova entra, as duas
   // para o mesmo lado (140 px); na ponta da temporada elas seguem emendadas.
   if (cbEpSaiTemp >= 0)
@@ -4302,7 +4302,8 @@ static void cbDesenhar(int s) {
   if (s == CB_TRAIL && cbSecao() == CB_TRAIL) cbTrPasso();
   else if (cbTrDono && !trailer_cheia()) cbTrFechar();
   cbFundo(s, a, dt);
-  a = cbMeia(a);
+  // O texto do hero vive ate cbVis .62 (detail.c): o da secao so acende depois.
+  a = anim_politica_reduzida ? cbMeia(a) : anim_clamp(1.6f * a - 0.6f, 0.0f, 1.0f);
   if (nivel) cbPreCarregar();   // a volta ao hero ja pediu na dica
   if (nivel && ehSerie()) {
     const CatItem *ci = cat_item(idx);
