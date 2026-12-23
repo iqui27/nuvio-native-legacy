@@ -1677,7 +1677,7 @@ static float vistaVelhaA(void) {
   if (vistaTipo == 1) return valor06(modoSaiA, bibRelogioAtual());
   float v = 1.0f - anim_clamp(vistaMs / (bibReduzido() ? 120.0f : BIB_FUSAO_VELHA_MS), 0, 1);
   // Cartaz <-> lista: as linhas de texto ficavam legiveis por cima dos cartazes.
-  return vistaTipo == 2 ? v * v * v : v;
+  return vistaTipo == 2 ? anim_clamp((v - 0.7f) / 0.3f, 0.0f, 1.0f) : v;
 }
 static float vistaVelhaX(void) {
   if (vistaTipo == 1) return valor06(modoSaiX, bibRelogioAtual());
@@ -6668,8 +6668,10 @@ static void bibTextoFoco(TxtEstilo e0, float y0, float h0, unsigned c0, TxtEstil
     txt_desenhar_alpha(l, x, anim_mistura(y0, y1, f) + (h0 - (float)l.h) * 0.5f, a * anim_mistura(BIB_A(c0), BIB_A(c1), f));
     return;
   }
-  if (f < 0.995f) bibTextoCx(e0, s, x, y0, h0, larg, c0, a * (1.0f - f));
-  if (f > 0.005f) bibTextoCx(e1, s, x, y1, h1, larg, c1, a * f);
+  texto_peso(txt_linha_corta_bruta(e0, s, 255, 255, 255, 255, larg), txt_linha_corta_bruta(e1, s, 255, 255, 255, 255, larg),
+             x, anim_mistura(y0 + h0 * 0.5f, y1 + h1 * 0.5f, f), f,
+             anim_mistura(bibCorR(c0), bibCorR(c1), f), anim_mistura(bibCorG(c0), bibCorG(c1), f),
+             anim_mistura(bibCorB(c0), bibCorB(c1), f), a * anim_mistura(BIB_A(c0), BIB_A(c1), f));
 }
 // A LINHA DA TABELA NA TV (B1-02 fAlRp, B1-04 iL4d8). x e y de cada coluna sao
 // os da prancha a partir da borda da linha (104); K segura o tamanho quando a

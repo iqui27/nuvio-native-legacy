@@ -1383,7 +1383,7 @@ static void tvContexto(float a) {
     // A superficie cobre primeiro e o conteudo entra por cima dela; na saida, o
     // contrario. Juntos, os textos da folha e os da lista se liam misturados.
     tvFolhaA = a;
-    a = tvLim((a - 0.6f) / 0.4f);
+    a = tvLim((a - 0.78f) / 0.22f);
     if (tvFolhaT >= 1.0f) { tvModal(it, qual, a); return; }
     { float ms = tvFolhaT * 260.0f;
       tvModal(it, qual, a * tvLim((ms - 60.0f) / 180.0f));
