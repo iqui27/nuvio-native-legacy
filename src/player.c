@@ -4786,6 +4786,16 @@ static int lembrarAudio(const char *alvo, const char *url) {
   }
   return fontevolta_guardar_audio(alvo, sessao_usuario(), perfis_ativo(), url, &a);
 }
+// The choice also goes in at the checkpoints: an app killed in the background or
+// a TV switched off never reaches fecharSessao, and the next start brought back
+// the choice from before. A donor still opening says nothing yet.
+static void lembrarAudioAgora(void) {
+  char alvo[64];
+  if (ehCanal() || !comVideo || !video_pronto() || erroFonte || video_falhou()) return;
+  if (audioext_carregando() || (audioext_tem_marca() && !audioext_tocando())) return;
+  alvoStream(alvo, sizeof alvo);
+  lembrarAudio(alvo, video_url_atual());
+}
 static void lembrarFonte(void) {
   const Stream *s = stream_item(stream_atual());
   const char *url = video_url_atual();
@@ -5304,6 +5314,7 @@ static float parcialSeek;
 #define PLR_PARCIAL_LIMIAR_S 5.0
 static void gravarProgressoParcial(int conta, const char *porque) {
   atualizarIdentidade();
+  if (identidadeValida() && !esperandoFonte) lembrarAudioAgora();
   const CatItem *ci = item();
   double base;
   int chegou, ia;
@@ -8487,6 +8498,9 @@ void player_atualizar(float dt, Uint32 agora) {
         player_toast_ex(t, 6000, "aj_triangle-alert", 1);
       } }
     extVisto = audioext_tocando(); }
+  // Picked or turned off in the menu: the saved source learns it now.
+  { static unsigned gerGuardada;
+    if (gerGuardada != audioext_pedido_geracao()) { gerGuardada = audioext_pedido_geracao(); lembrarAudioAgora(); } }
   if (comVideo && audioext_tocando()) {
     static unsigned prefGer;
     static double prefFim = -1;
