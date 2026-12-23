@@ -2720,7 +2720,7 @@ static void gv_topbar(void){
   for(int i=0;i<4;i++){
     GfxRect r={x,GV_TOP_Y+4,ws[i],GV_TOP_H-8};
     int on=i==ativa;float f=gv_ff_de(gv_ff_dono(1100+i),1100+i,g?gv_btn_foc(1100+i):nav==i);
-    if(on&&f<1){if(ajustes_vidro())gfx_cor(r,.5f,1,1,1,T21_SEG_SELECTED);else gfx_cor(r,.5f,.204f,.212f,.243f,1);}
+    if(on&&f<1){if(ajustes_vidro())gfx_cor(r,.5f,1,1,1,T21_SEG_SELECTED);else gfx_cor(r,.5f,GFX_TOK_RGB(NV_C_SOLID_SEG_ON),1);}
     gv_pilula_foco(r,f);
     float c=anim_mistura(on?.953f:.62f,gv_pilula_tinta(),gv_ff_tinta(f));
     int quiet_vod=!g&&ativa==3&&on;
@@ -2830,7 +2830,7 @@ static void gv_sheet_head(float x,float y,const char *title,const char *sub){
 /* Linha de folha: so a focada ganha superficie (plrui_linha_foco). */
 static void gv_opt(int id,const char *icon,const char *name,const char *sub,float x,float y,float w,int h){
   GfxRect r={x,y,w,h};float rr=20.0f/h,f=gv_ff(id);
-  if(ajustes_vidro())gfx_cor(r,rr,1,1,1,.05f*(1-f));else if(f<1)gfx_cor(r,rr,.114f,.118f,.137f,1);
+  if(ajustes_vidro())gfx_cor(r,rr,1,1,1,.05f*(1-f));else if(f<1)gfx_cor(r,rr,GFX_TOK_RGB(NV_C_SOLID_SEG),1);
   gv_linha_foco(r,20,f);
   gfx_icone((GfxRect){x+20,y+(h-25)/2,25,25},icon,.953f,.949f,.937f,1);
   if(sub){gv_label(TXT_ILHA_NOME,name,x+60,y+(h-54)/2,w-80,0);gv_label(TXT_ILHA_SUB,sub,x+60,y+(h-54)/2+30,w-80,1);}

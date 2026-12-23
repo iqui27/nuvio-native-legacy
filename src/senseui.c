@@ -3054,7 +3054,7 @@ static void desenharPalco(GfxRect st, float a) {
     gfx_mini_desenhar(&lavagem, st, raio, op * a);
     S.washPasses = 1;
   } else if (tipo == PALCO_SAUDE) {
-    gfx_cor(st, rn, 11.0f / 255.0f, 15.0f / 255.0f, 27.0f / 255.0f, op * a);
+    gfx_cor(st, rn, GFX_TOK_RGB(NV_C_HOME21_C_0B0F1B), op * a);
   } else {
     const float pos[3] = { 0.0f, 0.35f, 1.0f };
     const unsigned cor[3] = { corPx(23, 34, 56, op * a), corPx(17, 24, 38, op * a), corPx(16, 19, 28, op * a) };
@@ -3297,7 +3297,7 @@ static void pilulaFundo(GfxRect r, float fo, float a, int primaria) {
   }
   if (fo > 0.01f) {
     if (palcoTipo() == PALCO_RESPOSTA) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F2F6FF), fo * a);
-    else gfx_cor(r, 0.5f, 248.0f / 255.0f, 250.0f / 255.0f, 1.0f, fo * a);
+    else gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F8FAFF), fo * a);
     if (ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.92f * fo * a);
   }
 }
@@ -3393,7 +3393,7 @@ static void barraFundo(GfxRect r, float a) {
     else if (S.ouvindo) gfx_sense_material(r, raio, GFX_SM_RIM, stl, 1.0f, 0, a);
     else gfx_sense_fluxo(r, raio, faseSense(0.0f), 2, a);
   } else {
-    gfx_cor(r, 0.5f, 9.0f / 255.0f, 16.0f / 255.0f, 32.0f / 255.0f, a);
+    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_091020), a);
     if (tipo == PALCO_SAUDE) gfx_sense_fluxo(r, raio, faseSense(SENSE_FASE_PRANCHA), 1, 0.45f * a);
     else if (S.ouvindo) gfx_sense_material(r, raio, GFX_SM_RIM, stl, 1.0f, 0, a);
     else gfx_sense_material(r, raio, GFX_SM_FLUIDO, stl, 0, 0, 0.62f * a);
@@ -3793,7 +3793,7 @@ static void desenharCenaTv(float curY, float a) {
   { GfxRect c = { L, curY + tvCartaoY(), W, tvCartaoH() };
     int st = tvStatus(btv), conflito = aplicado && st == TV_ST_CONFLITO;
     char cab[160];
-    gfx_cor(c, normR(18.0f, c.h), 29.0f / 255.0f, 43.0f / 255.0f, 67.0f / 255.0f, a);
+    gfx_cor(c, normR(18.0f, c.h), GFX_TOK_RGB(NV_C_HOME21_C_1D2B43), a);
     gfx_anel(c, normR(18.0f, c.h), 1.0f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), 0.20f * a);
     if (conflito) snprintf(cab, sizeof cab, i18n(nProp == 1 ? "Histórico de %d ajuste anterior" : "Histórico de %d ajustes anteriores"), nProp);
     else if (st == TV_ST_DESFEITO) snprintf(cab, sizeof cab, i18n(nProp == 1 ? "Revisão concluída · %d ajuste para aplicar" : "Revisão concluída · %d ajustes para aplicar juntos"), nProp);
@@ -3828,7 +3828,7 @@ static void desenharCenaMix(const SenseBloco *bl, float curY, float a) {
       if (m == mAtivo) {
         /* Ltnmh: o tipo ativo e o chip azul do Sense com fio claro */
         int k = (int)(255.0f - 239.0f * f), kg = (int)(255.0f - 231.0f * f), kb = (int)(255.0f - 216.0f * f);
-        gfx_cor(t->r, 0.5f, 48.0f / 255.0f, 66.0f / 255.0f, 100.0f / 255.0f, (1.0f - f) * a);
+        gfx_cor(t->r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_304264), (1.0f - f) * a);
         gfx_anel(t->r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), 0.75f * (1.0f - f) * a);
         if (f > 0.01f) pilulaFundo(t->r, f, a * f, 0);
         TxtLinha tm = txt_linha_corta(TXT_PAPEL_BODY_L, MIX_CHIP_ROTS[m], k, kg, kb, 255, t->r.w - 28.0f);
@@ -3920,7 +3920,7 @@ static int minutosAgora(void) {
 }
 static void ponteiroRelogio(float ox, float oy, float volta, float comp, float esp, float a) {
   gfx_girar(volta * 6.2831853f, ox, oy);
-  gfx_cor((GfxRect){ ox - esp * 0.5f, oy - comp, esp, comp + esp }, esp * 0.5f / (comp + esp), 245.0f / 255.0f, 250.0f / 255.0f, 1.0f, a);
+  gfx_cor((GfxRect){ ox - esp * 0.5f, oy - comp, esp, comp + esp }, esp * 0.5f / (comp + esp), GFX_TOK_RGB(NV_C_HOME21_C_F5FAFF), a);
   gfx_sem_girar();
 }
 static void desenharRelogioJanela(float ox, float oy, float R, int rotulo, float a) {
@@ -3931,12 +3931,12 @@ static void desenharRelogioJanela(float ox, float oy, float R, int rotulo, float
   float ini = (float)(agora % 720) / 720.0f, frac = (float)jan / 720.0f;
   GfxRect fora = { ox - R, oy - R, 2 * R, 2 * R }, tr = { ox - 92.5f * k, oy - 92.5f * k, 185.0f * k, 185.0f * k };
   if (frac > 1.0f) frac = 1.0f;
-  gfx_cor(fora, .5f, 29.0f / 255.0f, 40.0f / 255.0f, 64.0f / 255.0f, a);
-  gfx_cor((GfxRect){ ox - 86.0f * k, oy - 86.0f * k, 172.0f * k, 172.0f * k }, .5f, 31.0f / 255.0f, 41.0f / 255.0f, 61.0f / 255.0f, a);
+  gfx_cor(fora, .5f, GFX_TOK_RGB(NV_C_HOME21_C_1D2840), a);
+  gfx_cor((GfxRect){ ox - 86.0f * k, oy - 86.0f * k, 172.0f * k, 172.0f * k }, .5f, GFX_TOK_RGB(NV_C_HOME21_C_1F293D), a);
   gfx_arco(tr, 6.4f * k, 0.0f, 1.0f, 68.0f / 255.0f, 78.0f / 255.0f, 98.0f / 255.0f, a);
   for (int i = 0; i < 12; i++) {
     gfx_girar((float)i * 6.2831853f / 12.0f, ox, oy);
-    gfx_cor((GfxRect){ ox - 1.25f * k, oy - 80.0f * k, 2.5f * k, 8.5f * k }, 0, 174.0f / 255.0f, 185.0f / 255.0f, 204.0f / 255.0f, a);
+    gfx_cor((GfxRect){ ox - 1.25f * k, oy - 80.0f * k, 2.5f * k, 8.5f * k }, 0, GFX_TOK_RGB(NV_C_HOME21_C_AEB9CC), a);
     gfx_sem_girar();
   }
   for (int i = 16; i >= 1; i--) {
@@ -3949,7 +3949,7 @@ static void desenharRelogioJanela(float ox, float oy, float R, int rotulo, float
     gfx_cor((GfxRect){ px - 5.3f * k, py - 5.3f * k, 10.6f * k, 10.6f * k }, .5f, 1, 1, 1, a); }
   ponteiroRelogio(ox, oy, ini, 41.0f * k, 6.5f * k, a);
   ponteiroRelogio(ox, oy, (float)(agora % 60) / 60.0f, 61.5f * k, 4.2f * k, a);
-  gfx_cor((GfxRect){ ox - 5.5f * k, oy - 5.5f * k, 11.0f * k, 11.0f * k }, .5f, 245.0f / 255.0f, 250.0f / 255.0f, 1.0f, a);
+  gfx_cor((GfxRect){ ox - 5.5f * k, oy - 5.5f * k, 11.0f * k, 11.0f * k }, .5f, GFX_TOK_RGB(NV_C_HOME21_C_F5FAFF), a);
   if (rotulo) {
     char b[32];
     if (jan >= 60) snprintf(b, sizeof b, i18n("%d h %02d min"), jan / 60, jan % 60);
@@ -4015,7 +4015,7 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
     dialMostra = dialDe + ((float)dialMin - dialDe) * (1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u)); }
   { float ox = td->r.x + 224.0f, oy = td->r.y + 224.0f, frac = dialMostra / 180.0f;
     GfxRect ar = { ox - 198.0f, oy - 198.0f, 396.0f, 396.0f };
-    gfx_cor((GfxRect){ ox - 182.0f, oy - 182.0f, 364.0f, 364.0f }, .5f, 30.0f / 255.0f, 39.0f / 255.0f, 60.0f / 255.0f, a);
+    gfx_cor((GfxRect){ ox - 182.0f, oy - 182.0f, 364.0f, 364.0f }, .5f, GFX_TOK_RGB(NV_C_HOME21_C_1E273C), a);
     gfx_arco(ar, 16.0f, 0.0f, 1.0f, 36.0f / 255.0f, 46.0f / 255.0f, 66.0f / 255.0f, a);
     gfx_arco((GfxRect){ ox - 182.0f, oy - 182.0f, 364.0f, 364.0f }, 1.5f, 0.0f, 1.0f, 17.0f / 255.0f, 24.0f / 255.0f, 38.0f / 255.0f, a);
     for (int i = 0; i < 60; i++) {
@@ -4065,7 +4065,7 @@ static void desenharPassosGuia(const SenseBloco *bl, float cx, float yc, float a
   if (total < 1) total = 3;
   for (int i = 0; i < total; i++) {
     GfxRect r = { cx + (float)i * 48.0f, yc - 2.0f, 40.0f, 6.0f };
-    if (i + 1 < passo) gfx_cor(r, .5f, 143.0f / 255.0f, 176.0f / 255.0f, 1.0f, a);
+    if (i + 1 < passo) gfx_cor(r, .5f, GFX_TOK_RGB(NV_C_HOME21_C_8FB0FF), a);
     else gfx_cor(r, .5f, 1, 1, 1, (i + 1 == passo ? 1.0f : .22f) * a);
   }
   snprintf(pb, sizeof pb, i18n("Pergunta %d de %d"), passo, total);
@@ -4084,7 +4084,7 @@ static void cartaoGuia(GfxRect r, float raio, const int tom[3], float f, float a
     gfx_degrade(r, raio, 0, 2, pos, cor);
   }
   if (f > 0.01f) {
-    gfx_cor(r, rn, 248.0f / 255.0f, 250.0f / 255.0f, 1.0f, f * a);
+    gfx_cor(r, rn, GFX_TOK_RGB(NV_C_HOME21_C_F8FAFF), f * a);
     if (ajustes_vidro_contorno()) gfx_anel_fora(r, rn, 3.0f, 2.0f, 1, 1, 1, 0.92f * f * a);
   }
 }
@@ -4223,7 +4223,7 @@ static void desenharGraficoBuffer(GfxRect c, const int *vals, const int *pauses,
   float wl = (float)txt_largura(TXT_G18M, i18n("Pausa para carregar")), xl = c.x + c.w - 10.0f - wl;
   if (n > 0 && (float)n * passo > c.w - 40.0f) { passo = (c.w - 40.0f) / (float)n; bw = passo * 0.5f; }
   txtC(TXT_PAPEL_BODY_L_STRONG, i18n("Histórico do buffer"), TINTA_FALA, c.x + 24.0f, c.y + 38.0f, c.w * 0.5f, a);
-  gfx_cor((GfxRect){ xl - 22.0f, c.y + 34.0f, 13.0f, 13.0f }, 0.5f, 1.0f, 190.0f / 255.0f, 115.0f / 255.0f, a);
+  gfx_cor((GfxRect){ xl - 22.0f, c.y + 34.0f, 13.0f, 13.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_FFBE73), a);
   txtC(TXT_G18M, i18n("Pausa para carregar"), 255, 190, 115, xl, c.y + 40.0f, 400.0f, a);
   for (int i = 0; i < n; i++) {
     float x = x0 + (float)i * passo;
@@ -4237,9 +4237,9 @@ static void desenharGraficoBuffer(GfxRect c, const int *vals, const int *pauses,
       gfx_degrade((GfxRect){ x, base - h, bw, h }, bw * 0.5f, 0, 2, pos, cor);
     } else if (pauses[i]) {
       GfxRect p = { x + bw * 0.5f - 13.0f, base - 26.0f, 26.0f, 26.0f };
-      gfx_cor(p, 0.5f, 1.0f, 190.0f / 255.0f, 115.0f / 255.0f, a);
-      gfx_cor((GfxRect){ p.x + 8.0f, p.y + 7.0f, 3.5f, 12.0f }, 0.14f, 90.0f / 255.0f, 58.0f / 255.0f, 22.0f / 255.0f, a);
-      gfx_cor((GfxRect){ p.x + 14.5f, p.y + 7.0f, 3.5f, 12.0f }, 0.14f, 90.0f / 255.0f, 58.0f / 255.0f, 22.0f / 255.0f, a);
+      gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_FFBE73), a);
+      gfx_cor((GfxRect){ p.x + 8.0f, p.y + 7.0f, 3.5f, 12.0f }, 0.14f, GFX_TOK_RGB(NV_C_HOME21_C_5A3A16), a);
+      gfx_cor((GfxRect){ p.x + 14.5f, p.y + 7.0f, 3.5f, 12.0f }, 0.14f, GFX_TOK_RGB(NV_C_HOME21_C_5A3A16), a);
     }
   }
   { const char *fim = i18n("Agora"), *meio = i18n("Lacunas indicam falta de dados");
@@ -4263,7 +4263,7 @@ static void desenharMedidorBuffer(GfxRect c, float nivel, float a) {
     gfx_arco(ar, esp, ini < 0 ? ini + 1.0f : ini, larg, 51.0f / 255.0f, 64.0f / 255.0f, 87.0f / 255.0f, a);
     for (int p = 0; p < 2; p++) {   /* pontas redondas */
       float an = (ini + (p ? larg : 0.0f)) * 6.2831853f;
-      gfx_cor((GfxRect){ ox + sinf(an) * rm - 7.0f, oy - cosf(an) * rm - 7.0f, 14.0f, 14.0f }, .5f, 51.0f / 255.0f, 64.0f / 255.0f, 87.0f / 255.0f, a);
+      gfx_cor((GfxRect){ ox + sinf(an) * rm - 7.0f, oy - cosf(an) * rm - 7.0f, 14.0f, 14.0f }, .5f, GFX_TOK_RGB(NV_C_HOME21_C_334057), a);
     }
     if (cheio > 0.0f) {
       float ab = cheio >= 1.0f || s == 0 ? 1.0f : 0.35f;
@@ -4288,7 +4288,7 @@ static void desenharMedidorBuffer(GfxRect c, float nivel, float a) {
     int on = u <= nivel;
     gfx_girar((-135.0f + 270.0f * u) * 6.2831853f / 360.0f, ox, oy);
     if (on) gfx_cor((GfxRect){ ox - 0.9f, oy - 89.5f, 1.8f, 6.5f }, 0, c0[0] + (c1[0] - c0[0]) * u * 2.0f, c0[1] + (c1[1] - c0[1]) * u * 2.0f, c0[2] + (c1[2] - c0[2]) * u * 2.0f, 0.75f * a);
-    else gfx_cor((GfxRect){ ox - 0.9f, oy - 89.5f, 1.8f, 6.5f }, 0, 96.0f / 255.0f, 118.0f / 255.0f, 158.0f / 255.0f, 0.85f * a);
+    else gfx_cor((GfxRect){ ox - 0.9f, oy - 89.5f, 1.8f, 6.5f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_60769E), 0.85f * a);
     gfx_sem_girar();
   }
   { const char *st = rotuloReserva(baixo), *rot = i18n("Nível do buffer");
@@ -4383,7 +4383,7 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
     txtC(TXT_EX_SUB, ap, TINTA_APOIO, L, curY + 194.0f, SUI_W - 112.0f, a);
   } else {
     GfxRect q = { L, curY + 182.0f, SUI_W - 112.0f, 116.0f };                                /* wQKcx */
-    gfx_cor(q, normR(28.0f, q.h), 28.0f / 255.0f, 34.0f / 255.0f, 54.0f / 255.0f, a);
+    gfx_cor(q, normR(28.0f, q.h), GFX_TOK_RGB(NV_C_HOME21_C_1C2236), a);
     gfx_icone((GfxRect){ q.x + 24.0f, q.y + 37.0f, 42.0f, 42.0f }, "aj_monitor-play", 159.0f / 255.0f, 184.0f / 255.0f, 1.0f, a);
     txtC(TXT_SENSE_26, bl->nFatos > 0 && bl->fatos[0][0][0] ? bl->fatos[0][0] : i18n("Nenhum vídeo em reprodução"), TINTA_FALA,
          q.x + 92.0f, q.y + 42.0f, q.w - 116.0f, a);
@@ -4441,7 +4441,7 @@ static void sauBotao(int ti, const char *ico, int primaria, int icoDepois, float
     if (f > 0.01f) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F2F6FF), f * a);
   } else {
     corTok(r, 0.5f, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_CHIP, (1.0f - f) * a);
-    if (f > 0.01f) gfx_cor(r, 0.5f, 58.0f / 255.0f, 78.0f / 255.0f, 124.0f / 255.0f, f * a);
+    if (f > 0.01f) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_3A4E7C), f * a);
   }
   if (f > 0.01f && ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.92f * f * a);
   { int cr = primaria ? 16 : 255, cg = primaria ? 25 : 255, cb = primaria ? 52 : 255;
@@ -4500,9 +4500,9 @@ static void desenharCenaSaude(float a) {
     int fora = l->estado == SENSE_SAUDE_FORA || l->quarentena, lento = l->estado == SENSE_SAUDE_LENTO;
     GfxRect dot = { R, yc - 7.0f, 14.0f, 14.0f };
     if (fora) gfx_cor(dot, 0.5f, GFX_TOK_RGB(NV_C_STATUS_RED), a);
-    else if (lento) gfx_cor(dot, 0.5f, 232.0f / 255.0f, 168.0f / 255.0f, 75.0f / 255.0f, a);
-    else if (l->estado == SENSE_SAUDE_OK) gfx_cor(dot, 0.5f, 61.0f / 255.0f, 220.0f / 255.0f, 132.0f / 255.0f, a);
-    else gfx_cor(dot, 0.5f, 90.0f / 255.0f, 100.0f / 255.0f, 118.0f / 255.0f, a);
+    else if (lento) gfx_cor(dot, 0.5f, GFX_TOK_RGB(NV_C_AMBER), a);
+    else if (l->estado == SENSE_SAUDE_OK) gfx_cor(dot, 0.5f, GFX_TOK_RGB(NV_C_GREEN), a);
+    else gfx_cor(dot, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_5A6476), a);
     txtC(TXT_PAPEL_BODY_L, l->nome, 255, 255, 255, R + 30.0f, yc - (fora ? 12.0f : 14.0f), fora ? 400.0f : 600.0f, a);
     if (fora) {
       char st[96];
@@ -4603,7 +4603,7 @@ static void desenharEscutaCompacta(float a) {
   r = (GfxRect){ 0, c.y, c.w + (w - c.w) * u, c.h };
   r.x = c.x + c.w - r.w; yc = r.y + r.h * 0.5f;
   gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 5.0f, 18.0f, corPx(0, 0, 0, 0.25f * a));
-  gfx_cor(r, 0.5f, 11.0f / 255.0f, 17.0f / 255.0f, 32.0f / 255.0f, a);
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_0B1120), a);
   if (!gfx_sense_material(r, r.h * 0.5f, GFX_SM_FLUIDO, red ? 1.0f : 0.0f, 0, 0, a))
     gfx_cor((GfxRect){ r.x + 28.0f, r.y + r.h - 9.0f, r.w - 56.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8C73FF), 0.3f * a);
   gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.16f * a);

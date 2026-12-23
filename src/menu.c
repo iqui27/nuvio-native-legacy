@@ -2111,7 +2111,7 @@ void menu_topo_geo(MenuTopoGeo *o) {
 // aro, blur nem sombra; a de foco, #F3F2EF opaco, a excecao ao material.
 static void topoCapsula(GfxRect r, int foco, float a) {
   if (a <= 0.004f) return;
-  gfx_cor(r, 0.5f, 0xf3 / 255.0f, 0xf2 / 255.0f, 0xef / 255.0f, (foco ? 1.0f : .18f) * a);
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), (foco ? 1.0f : .18f) * a);
 }
 
 static void topoDesenhar(void) {

@@ -5902,7 +5902,7 @@ static float bibRepousoA(float base, float f) {
 // escrito embaixo, entao nao se repete dentro da arte.
 static void bibCapaVazia(GfxRect r, float raio, float a) {
   static const float pos[] = { 0.0f, 1.0f };
-  const unsigned cor[] = { bibCorAlpha(0x6B2A2EFFu, a), bibCorAlpha(0x101114FFu, a) };
+  const unsigned cor[] = { bibCorAlpha(NV_C_HOME21_C_6B2A2E, a), bibCorAlpha(NV_C_HOME21_C_101114, a) };
   gfx_degrade(r, raio, 0, 2, pos, cor);
   if (r.w >= 100.0f)
     bibIcone((GfxRect){ r.x + (r.w - 44.0f) * 0.5f, r.y + (r.h - 44.0f) * 0.5f, 44.0f, 44.0f },
@@ -6883,7 +6883,7 @@ static void bibMosaico(GfxRect arte, char capas[4][NV_ARTE_URL_MAX], int n, floa
     if (n > 1 && k == n - 1) { p.x -= BIB_MOS_RAIO; p.w += BIB_MOS_RAIO; }
     float aArte = arte_chega(capas[k], tex != 0, SDL_GetTicks());
     if (aArte < 1.0f) {
-      const unsigned cor[] = { bibCorAlpha(topo[k & 3], ac), bibCorAlpha(0x101114FFu, ac) };
+      const unsigned cor[] = { bibCorAlpha(topo[k & 3], ac), bibCorAlpha(NV_C_HOME21_C_101114, ac) };
       gfx_degrade(p, borda ? BIB_MOS_RAIO : 0, 0, 2, pos, cor);
     }
     if (tex) gfx_arte_cover(p, tex, tex_aspecto(capas[k]), borda ? BIB_MOS_RAIO : 0, 0, ac * aArte);

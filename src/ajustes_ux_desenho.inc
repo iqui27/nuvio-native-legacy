@@ -653,8 +653,8 @@ static void aj2Bolinha(int v, float cx, float cy, float f, float gravada, int eA
   corDeHex(TEMA_ACENTO[v].fill, &r, &g, &b);
   if (f > 0.004f) {
     gfx_rect((GfxRect){ cx - d * 0.5f - 14, cy - d * 0.5f, d + 28, d + 34 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.5f * f * a);
-    gfx_cor((GfxRect){ cx - d * 0.5f - 6, cy - d * 0.5f - 6, d + 12, d + 12 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.92f * f * a);
-    gfx_cor((GfxRect){ cx - d * 0.5f - 3.5f, cy - d * 0.5f - 3.5f, d + 7, d + 7 }, 0.5f, 0.055f, 0.059f, 0.071f, f * a);
+    gfx_cor((GfxRect){ cx - d * 0.5f - 6, cy - d * 0.5f - 6, d + 12, d + 12 }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), 0.92f * f * a);
+    gfx_cor((GfxRect){ cx - d * 0.5f - 3.5f, cy - d * 0.5f - 3.5f, d + 7, d + 7 }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ISLAND), f * a);
   }
   gfx_cor((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, 0.5f, r, g, b, a);
   if (gravada > 0.004f) {

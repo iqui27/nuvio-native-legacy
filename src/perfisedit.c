@@ -1315,7 +1315,7 @@ static void gradeCorTV(float x, float y, int marcada, int base,
           unsigned v = (CORES[i] >> k) & 255u;
           claro |= (v == maiorCanal ? 255u : v + (255u - v) * 45u / 100u) << k;
         }
-        fluxo00_sombra(r, raio, 3, 24, claro, 2 * 0x90 / 255.0f * a * f);
+        fluxo00_sombra(r, raio, 3, 24, claro, 2 * 144.0f / 255.0f * a * f);
       }
       perfis_ui_cor(r, raio, CORES[i], a);
       if (i == marcada) {

@@ -330,7 +330,7 @@ static void desenhaQrPrivadoIlustrativo(GfxRect box, float a) {
   GfxRect circ = { box.x + (box.w - 64.0f) * 0.5f, box.y + (box.h - 64.0f) * 0.5f, 64.0f, 64.0f };
   if (!gfx_efeitos_minimos()) gfx_sombra_caixa(circ, 32.0f, 0.0f, 8.0f, 20.0f, bibCorAlpha(NV_C_BIBLIO_DEPTH, a));
   bibCorRect(circ, 0.5f, NV_C_GLASS_SOLID, a);
-  gfx_anel(circ, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f, 0x24 / 255.0f * a);
+  gfx_anel(circ, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f, GFX_TOK_A(NV_C_STROKE_SOFT) * a);
   bibIcone((GfxRect){ circ.x + 18.0f, circ.y + 18.0f, 28.0f, 28.0f }, "aj_lock", NV_C_GLASS_FG, a);
 }
 
@@ -402,7 +402,7 @@ static void desenhaSeloPrivacidade(GfxRect card, int privada, float a) {
   TxtLinha tl = txt_linha_bruta(TXT_VOD_16S, i18n(privada ? "Privada" : "Pública"), GFX_TOK_BYTES(tinta), 255);
   float pw = (float)tl.w + 54.0f;
   GfxRect pill = { card.x + card.w - 40.0f - pw, card.y + 48.0f, pw, 35.0f };
-  bibCorRect(pill, 0.5f, privada ? COR_BRANCO(0x12u) : bibCorAlpha(NV_C_PRESSURE_OK, 0x1F / 255.0f), a);
+  bibCorRect(pill, 0.5f, privada ? COR_BRANCO(0x12u) : bibCorAlpha(NV_C_PRESSURE_OK, 31.0f / 255.0f), a);
   bibIcone((GfxRect){ pill.x + 14.0f, pill.y + 8.5f, 18.0f, 18.0f }, privada ? "aj_lock" : "aj_globe", tinta, a);
   txt_desenhar_alpha(tl, pill.x + 40.0f, pill.y + (pill.h - (float)tl.h) * 0.5f, a * BIB_A(tinta));
 }
@@ -490,7 +490,7 @@ static void desenhaCompartilharTv(Uint32 agora) {
     desenhaQrPrivadoIlustrativo(qr, ca);
     txt_bloco_corta(TXT_PAPEL_BODY_L, "Só você vê esta lista. Torne-a pública no Trakt para compartilhar um QR code.",
                     BIB_FG_R, BIB_FG_G, BIB_FG_B, tx, r.y + 140.0f, tw, 30.8f, ca, 2);
-    bibModalItem(tx, r.y + 218.0f, tw, 36.0f, "aj_globe", bibCorAlpha(NV_C_PRESSURE_OK, 0x26 / 255.0f), NV_C_PRESSURE_OK,
+    bibModalItem(tx, r.y + 218.0f, tw, 36.0f, "aj_globe", bibCorAlpha(NV_C_PRESSURE_OK, 38.0f / 255.0f), NV_C_PRESSURE_OK,
                  "Qualquer pessoa pode ver esta lista no Trakt", "Suas outras listas e seu histórico não mudam.", ca);
     bibModalItem(tx, r.y + 282.0f, tw, 36.0f, "aj_rotate-ccw", NV_C_GLASS_CHIP, NV_C_GLASS_FG_88,
                  "Você pode torná-la privada novamente", "Escolha Tornar privada na próxima tela.", ca);
@@ -526,7 +526,7 @@ static void desenhaCompartilharTv(Uint32 agora) {
     GfxRect url = { tx, r.y + 261.0f, tw, 49.0f };
     float rUrl = raioPx((float)NV_R_COMPACT, url.w, url.h);
     bibCorRect(url, rUrl, COR_BRANCO(0x0Au), ca);
-    gfx_anel(url, rUrl, 1.0f, 1.0f, 1.0f, 1.0f, 0x14 / 255.0f * ca);
+    gfx_anel(url, rUrl, 1.0f, 1.0f, 1.0f, 1.0f, GFX_TOK_A(NV_C_SURFACE) * ca);
     bibIcone((GfxRect){ url.x + 16.0f, url.y + 15.5f, 18.0f, 18.0f }, "aj_link", NV_C_GLASS_FG_66, ca);
     if (p.qr) {
       const char *curta = strncmp(urlLista, "https://", 8) == 0 ? urlLista + 8
@@ -551,7 +551,7 @@ static void desenhaCompartilharTv(Uint32 agora) {
 
 // Vermelhos da confirmacao (Xg8i9): sem token no .pen, valor literal da prancha.
 #define BIB_PERIGO    0xE5484DFFu
-#define BIB_PERIGO_FG 0xFF6B6EFFu
+#define BIB_PERIGO_FG NV_C_HOME21_C_FF6B6E
 static void desenhaConfirmApagar(Uint32 agora) {
   if (!modal06Ativo || modal06.tela != EXCLUIR06) return;
   Pose06 p = pose06(&modal06, agora, 0);
@@ -631,11 +631,11 @@ static void desenhaConfirmApagar(Uint32 agora) {
   { GfxRect box = { r.x + 40.0f, r.y + 204.0f, 700.0f, 148.0f };
     float rb = raioPx((float)NV_R_TILE, box.w, box.h);
     bibCorRect(box, rb, COR_BRANCO(0x08u), ca);
-    gfx_anel(box, rb, 1.0f, 1.0f, 1.0f, 1.0f, 0x0F / 255.0f * ca);
-    bibModalItem(box.x + 20.0f, box.y + 20.0f, 660.0f, 40.0f, "aj_x", bibCorAlpha(BIB_PERIGO, 0x26 / 255.0f), BIB_PERIGO_FG,
+    gfx_anel(box, rb, 1.0f, 1.0f, 1.0f, 1.0f, GFX_TOK_A(NV_C_GLASS_SEG) * ca);
+    bibModalItem(box.x + 20.0f, box.y + 20.0f, 660.0f, 40.0f, "aj_x", bibCorAlpha(BIB_PERIGO, 38.0f / 255.0f), BIB_PERIGO_FG,
                  "Removida do Trakt em todos os dispositivos",
                  "Não dá para desfazer e links compartilhados param de funcionar.", ca);
-    bibModalItem(box.x + 20.0f, box.y + 82.0f, 660.0f, 40.0f, "aj_check", bibCorAlpha(NV_C_PRESSURE_OK, 0x26 / 255.0f), NV_C_PRESSURE_OK,
+    bibModalItem(box.x + 20.0f, box.y + 82.0f, 660.0f, 40.0f, "aj_check", bibCorAlpha(NV_C_PRESSURE_OK, 38.0f / 255.0f), NV_C_PRESSURE_OK,
                  "Sua Biblioteca continua igual", "Histórico e progresso são mantidos.", ca);
   }
   { const float by = r.y + 380.0f;

@@ -10094,11 +10094,11 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
         cw = plrui_kicker(contexto[0] ? contexto : i18n("Fontes"),tx,oy+74,243,242,239,ctA*.45f) + 22.0f; ch = 18.0f;
       }
       if (n > 0 && addons_ocupado() && rw-360-cw > 80) {
-        if (cw > 0) gfx_cor((GfxRect){tx+cw-13.5f,oy+74+ch*.5f-2.5f,5,5},.5f,.5f,.5f,.49f,ctA);
+        if (cw > 0) gfx_cor((GfxRect){tx+cw-13.5f,oy+74+ch*.5f-2.5f,5,5},.5f,GFX_TOK_RGB(NV_C_HOME21_C_80807D),ctA);
         txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,"Buscando mais fontes…",ai,(int)(ag*255),(int)(ab*255),255,rw-360-cw),tx+cw,oy+72,ctA);
       } else if (grupo == 1 && fonteSegurarAceita(filtrado(foco)) && rw-360-cw > 80) {
         const char *dica = fonteAceitaAudio(filtrado(foco)) ? "Segure OK: opções da fonte" : "Segure OK: todos os arquivos";
-        if (cw > 0) gfx_cor((GfxRect){tx+cw-13.5f,oy+74+ch*.5f-2.5f,5,5},.5f,.5f,.5f,.49f,ctA);
+        if (cw > 0) gfx_cor((GfxRect){tx+cw-13.5f,oy+74+ch*.5f-2.5f,5,5},.5f,GFX_TOK_RGB(NV_C_HOME21_C_80807D),ctA);
         txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,dica,130,130,128,255,rw-360-cw),tx+cw,oy+72,ctA);
       } }
     medirCabecalho();
@@ -10213,7 +10213,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
           streamsCorTok(r, .5f, NV_C_GLASS_SEG_ON, repouso);
           if (!abasVod) { float dr, dg, db, da; streamsTok(NV_C_GLASS_DIVIDER, &dr, &dg, &db, &da);
             gfx_anel(r, .5f, 1.0f, dr, dg, db, da * repouso); }
-        } else if (ajustes_vidro()) gfx_cor(r,.5f,1,1,1,.12f*repouso); else gfx_cor(r,.5f,.204f,.212f,.243f,repouso);
+        } else if (ajustes_vidro()) gfx_cor(r,.5f,1,1,1,.12f*repouso); else gfx_cor(r,.5f,GFX_TOK_RGB(NV_C_SOLID_SEG_ON),repouso);
         if (vodF11) streamsCorTok(r, .5f, NV_C_GLASS_FG_38, aceso);   // no player o foco e neutro
         else focoFonte(r,.5f,aceso);
       }

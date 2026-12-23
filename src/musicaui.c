@@ -705,7 +705,7 @@ void musicaui_desenhar(Uint32 agora) {
   gfx_rect((GfxRect){p.x-p.w*.03f,p.y+p.h*.02f,p.w*1.06f,p.h*1.08f},0,GFX_SOMBRA,.36f,0,0,36/p.w,0,0,0,k);
   // Same material as the card, so the morph reads as one surface.
   float pa=ajustes_animacoes_reduzidas() ? k : 1;
-  gfx_cor(p,raio,.04f,.05f,.07f,pa);
+  gfx_cor(p,raio,GFX_TOK_RGB(NV_C_HOME21_C_0A0D12),pa);
   GLuint capa = tex_obter_larg(ui.a.capa, 600);
   GLuint ambiente=musicaui_ambiente(ui.a.capa);
   if (ambiente) gfx_rect(p,ambiente,GFX_ARTE,0,0,0,raio,0,0,0,pa*(ajustes_vidro() ? .9f : 1));

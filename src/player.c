@@ -5776,7 +5776,7 @@ void player_mini_desenhar(Uint32 agora) {
       TxtLinha l = txt_linha(TXT_MINI, av, 255, 255, 255, 255);
       float tw = txt_tracking(TXT_MINI, av, 255, 255, 255, -1.0f, 0.0f, 1.0f, 1.3f);   // medido COM o tracking
       float w = 12.0f + 8.0f + 8.0f + tw + 12.0f;
-      gfx_cor((GfxRect){ x, yc - 14.0f, w, 28.0f }, 0.5f, 0.898f, 0.282f, 0.302f, ia);
+      gfx_cor((GfxRect){ x, yc - 14.0f, w, 28.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_E5484D), ia);
       gfx_cor((GfxRect){ x + 12.0f, yc - 4.0f, 8.0f, 8.0f }, 0.5f, 1, 1, 1, ia);
       txt_tracking(TXT_MINI, av, 255, 255, 255, x + 28.0f, yc - (float)l.h * 0.5f, ia, 1.3f);
       x += w + 12.0f; }
@@ -7651,7 +7651,7 @@ static void corpoCenas(GfxRect r, float a, void *u) {
     char tbuf[16];
     marcacena_tempo(m[idx].seg, tbuf, sizeof tbuf);
     if (ajustes_vidro()) gfx_cor(lr, 14.0f / rowH, 1, 1, 1, 0.04f * a * (1.0f - f));
-    else gfx_cor(lr, 14.0f / rowH, 0.14f, 0.15f, 0.17f, 0.65f * a * (1.0f - f));
+    else gfx_cor(lr, 14.0f / rowH, GFX_TOK_RGB(NV_C_HOME21_C_24262B), 0.65f * a * (1.0f - f));
     plrui_linha_foco_aro(lr, 14.0f, a * f);
     gfx_icone((GfxRect){ x + 16.0f, y + (rowH - 18.0f) * 0.5f, 18.0f, 18.0f },
               "pl_star-f", 0.91f, 0.776f, 0.502f, a * 0.95f);

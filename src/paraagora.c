@@ -1225,7 +1225,7 @@ static void placaFoco(GfxRect r, float f, float a) {
     if (r.w > r.h) cor((GfxRect){ r.x + 30.0f, r.y, r.w - 60.0f, 1.0f }, 0, NV_C_GLASS_HIGHLIGHT, a * (1.0f - f));
   }
   if (f > 0.005f) {
-    gfx_sombra_caixa(r, 30.0f, 0, 12.0f, 32.0f, corMix(0x00000000u, NV_C_HOME21_C_00000066, f * a));
+    gfx_sombra_caixa(r, 30.0f, 0, 12.0f, 32.0f, corMix(0u, NV_C_HOME21_C_00000066, f * a));
     cor(r, 0.5f, NV_C_HOME21_C_F4F5F7FF, a * f);
   }
 }
@@ -1333,7 +1333,7 @@ static void menuAbas(float a) {
 
 static void anelCapa(GfxRect r, float raioPx, float f, float a) {
   if (f <= 0.005f) return;
-  gfx_sombra_caixa(r, raioPx, 0, 12.0f, 32.0f, corMix(0x00000000u, NV_C_HOME21_C_00000066, f * a));
+  gfx_sombra_caixa(r, raioPx, 0, 12.0f, 32.0f, corMix(0u, NV_C_HOME21_C_00000066, f * a));
   GfxRect anel = { r.x - 4.0f, r.y - 4.0f, r.w + 8.0f, r.h + 8.0f };
   cor(anel, (raioPx + 4.0f) / anel.w, 0xFFFFFFFFu, a * f);
 }
@@ -1489,8 +1489,8 @@ static void ponte(float a, int esconderOrigem) {
   linhaCorta(TXT_PA_TRILHA, tr, PA_X, 143.0f + 14.0f, 1748.0f, 0xCCD9ECFFu, a);
   GfxRect dest = { PA_DIR - 208.0f, PONTE_ORIGEM.y, 208.0f, 312.0f };
   float y = PONTE_ORIGEM.y;
-  gfx_sombra_caixa(PONTE_ORIGEM, 17.0f, 0, 12.0f, 40.0f, corMix(0x00000000u, NV_C_HOME21_C_00000077, a));
-  gfx_sombra_caixa(dest, 17.0f, 0, 12.0f, 40.0f, corMix(0x00000000u, NV_C_HOME21_C_00000077, a));
+  gfx_sombra_caixa(PONTE_ORIGEM, 17.0f, 0, 12.0f, 40.0f, corMix(0u, NV_C_HOME21_C_00000077, a));
+  gfx_sombra_caixa(dest, 17.0f, 0, 12.0f, 40.0f, corMix(0u, NV_C_HOME21_C_00000077, a));
   if (!esconderOrigem) ponteCapa(o, PONTE_ORIGEM, a);
   ponteTexto(o, PONTE_ORIGEM, 0, a);
   { const CatItem *velho = !paginaMuda && destAnt[0] ? itemDe(destAnt, NULL) : NULL, *novo = paginaMuda ? d : itemDe(destId, NULL);
@@ -2114,7 +2114,7 @@ static void fichaFrente(float a, GfxRect cr, float anel) {
   // A capa em voo passa por cima dos textos que ainda entram.
   float cap = reduzido() ? fichaK : 1.0f;   // sem voo a capa so funde
   anelCapa(cr, anim_mistura(19.0f, 22.0f, fichaK), anel, a * cap);
-  gfx_sombra_caixa(cr, 22.0f, 0, 30.0f, 70.0f, corMix(0x00000000u, NV_C_HOME21_C_000000AA, fichaK));
+  gfx_sombra_caixa(cr, 22.0f, 0, 30.0f, 70.0f, corMix(0u, NV_C_HOME21_C_000000AA, fichaK));
   imagem(capaUrl(c), cr, anim_mistura(19.0f, 22.0f, fichaK) / cr.w, a * cap, 440.0f);
 }
 
