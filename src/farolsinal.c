@@ -3394,6 +3394,7 @@ static int trabPendente(long long agora) {   // com a trava tomada
            ((S.sujo || S.fichaSujo || S.usoSujo) &&
             agora - S.ultGrav >= FSIN_GRAVA_S)));
 }
+static void (*aquecerTambem)(void);   // com a trava tomada (farolsinal_aquecer)
 static void trabFatia(void) {
   char id[DIARIO_ID_MAX]; int t, p, ger;
   long long agora;
@@ -3428,9 +3429,12 @@ static void trabFatia(void) {
     p = S.perfil; ger = S.esqGer;
     int restaurado = !S.estadoFalhou && !S.curRest &&
                      S.cur == LLONG_MIN && S.curSeq == FSIN_SEQ_TODA;
+    void (*tambem)(void) = aquecerTambem;
+    aquecerTambem = NULL;
     S.diaFrio = 0;
     DTRAVA();
     if (!fioMorre) aqueceDiario(p);
+    if (!fioMorre && tambem) tambem();
     // So um backup sem estado precisa da fronteira entre o diario que ja
     // entrou no modelo e o proximo lote. Mede fora da trava do Farol.
     if (restaurado && !fioMorre) {
@@ -3472,6 +3476,20 @@ static void *fioTrab(void *u) {
 #endif
   }
   return NULL;
+}
+
+void farolsinal_aquecer(void (*tambem)(void)) {
+#ifndef NV_UM_FIO
+  TRAVA();
+  if (!fioMorre) {
+    aquecerTambem = tambem;
+    garante_i();
+    if (trabPendente(agoraS())) acordaTrab();
+  }
+  DTRAVA();
+#else
+  (void)tambem;
+#endif
 }
 
 void farolsinal_passo(int momentoBom) {
