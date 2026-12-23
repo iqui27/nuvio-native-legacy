@@ -92,7 +92,11 @@ int m6_ativo(void) {
   // EXPERIMENTO (dono, 14/12/2026): Home volta a abrir como na 2.0.8 (hero
   // grande, fileiras empurram a hero). A M6 fica desligada enquanto
   // comparamos ao vivo.
-  if (getenv("NUVIO_M6") == NULL) return 0;
+  // Uma leitura so: varias chamadas por cartao e por quadro, e o getenv do
+  // Android varre o ambiente (7 de 46 amostras dos quadros lentos na TCL).
+  static int m6 = -1;
+  if (m6 < 0) m6 = getenv("NUVIO_M6") != NULL;
+  if (!m6) return 0;
   // Desktop e telefone tem as proprias composicoes; o M6 e da TV (10 pes).
   if (layout_desktop_ativo()) return 0;
 #ifdef NV_TOUCH_UI
