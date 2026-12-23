@@ -767,10 +767,29 @@ void android_etapa(const char *nome) {
 void android_quadro(void) { __atomic_add_fetch(&quadrosFeitos, 1, __ATOMIC_RELAXED); }
 
 /* SDL thread only. Coalesce progress saves and asynchronous Home refreshes. */
+// Do que a fileira da TV e feita. Refazer le todo o progresso, copia os cartoes e
+// monta o JSON: picos de 20 a 39 ms na TCL (23/12/2026), a cada 2 s e tambem com
+// o filme tocando, quase sempre para achar o mesmo texto. O minuto cobre a estreia que chega.
+typedef struct {
+  int profile, minimo, concluido, proximo, idioma;
+  unsigned prog, bloco, itens, eps, epsGer, futuros, minuto;
+} TvHomeChave;
+static TvHomeChave tvHomeChave(int profile, Uint32 now) {
+  TvHomeChave k;
+  memset(&k, 0, sizeof k);
+  k.profile = profile; k.minimo = ajustes_cw_minimo(); k.concluido = ajustes_cw_concluido();
+  k.proximo = ajustes_cw_proximo(); k.idioma = ajustes_idioma();
+  k.prog = prog_revisao(); k.bloco = cat_revisao(); k.itens = cat_revisao_itens();
+  k.eps = cat_versao_episodios(); k.epsGer = cat_geracao_episodios(); k.futuros = cwo_revisao();
+  k.minuto = now / 60000u;
+  return k;
+}
 static void tvHomeAtualizar(int ready, int forcar) {
   static Uint32 last;
   static int supported = -1, previousProfile = -1;
   static char *previous;
+  static TvHomeChave pronta;
+  static int temPronta;
   static ProgRegistro records[PROG_MAX];
   static CatItem cards[TVHOME_MAX];
   static TvHomeItem items[TVHOME_MAX];
@@ -784,6 +803,9 @@ static void tvHomeAtualizar(int ready, int forcar) {
                   ? ativo : 0;
   if (!forcar && previousProfile == profile && now - last < 2000) return;
   last = now;
+  // Lida antes dos dados: o que mudar durante a montagem refaz na proxima.
+  TvHomeChave chave = tvHomeChave(profile, now);
+  if (!forcar && temPronta && !memcmp(&chave, &pronta, sizeof chave)) return;
   JNIEnv *env = SDL_AndroidGetJNIEnv();
   jobject act = env ? SDL_AndroidGetActivity() : NULL;
   if (!act) return;
@@ -844,6 +866,8 @@ static void tvHomeAtualizar(int ready, int forcar) {
     }
     if (text) (*env)->DeleteLocalRef(env, text);
   }
+  // Publicada (agora ou antes): so volta aqui quando algo mudar. Falhou, tenta de novo.
+  if (json && previous && !strcmp(previous, json)) { pronta = chave; temPronta = 1; }
   jsw_livre(&w);
 done:
   if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
