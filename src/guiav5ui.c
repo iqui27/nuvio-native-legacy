@@ -3218,7 +3218,7 @@ static unsigned g5p_tinta(float x,float y,int dim){
     GfxRect r=g5p_papel[i].r;
     if(g5p_papel[i].seq==g5_quadro_seq&&x>=r.x&&x<r.x+r.w&&y>=r.y&&y<r.y+r.h)f=fmaxf(f,g5p_papel[i].f);
   }
-  return gd_mistura(dim?NV_C_GLASS_FG_66:NV_C_GLASS_FG,dim?GD_COM_ALFA(GD_PAPEL_TINTA,178):GD_PAPEL_TINTA,gv_ff_tinta(f));
+  return gd_mistura(dim?NV_C_GLASS_FG_66:NV_C_GLASS_FG,GD_PAPEL_TINTA,gv_ff_tinta(f));
 }
 static void g5p_label(TxtEstilo style,const char *text,float x,float y,float width,int dim){
   TxtEstilo e=style==TXT_TITULO2||style==TXT_V2_A3TIT||style==TXT_ILHA_TITULO?TXT_VOD_40B
