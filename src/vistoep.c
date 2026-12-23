@@ -245,6 +245,18 @@ int vistoep_estado(const char *imdb, int temporada, int episodio) {
   return r;
 }
 
+int vistoep_so_simkl(const char *imdb, int temporada, int episodio) {
+  char id[16];
+  int i, r;
+  base(imdb, id, sizeof id);
+  if (!id[0]) return 0;
+  veTravar();
+  i = achar(id, temporada, episodio);
+  r = i >= 0 && marcado(&mapa[i]) && !mapa[i].visto;
+  veDestravar();
+  return r;
+}
+
 int vistoep_origem(const char *imdb, int temporada, int episodio, VistoOrigem *o) {
   char id[16];
   int i;

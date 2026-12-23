@@ -552,6 +552,20 @@ static const char *nomeModo(int modo) {
   return modo == VM_ESTE ? "este" : modo == VM_ATE ? "ate aqui" :
          modo == VM_DAQUI ? "daqui em diante" : "temporada";
 }
+static void enviarLote(const char *imdb, const char *tipo, int dica, const VistoPar *pares, int n,
+                       int visto, int destinos) {
+  for (int i = 0; i < n; i += SMK_LOTE_MAX) {
+    int qtd = n - i;
+    if (qtd > SMK_LOTE_MAX) qtd = SMK_LOTE_MAX;
+    visto_episodios_item(dica, imdb, tipo && tipo[0] ? tipo : "series",
+                         pares + i, qtd, visto, destinos);
+  }
+}
+// Weak: a few tests link this file with a stand-in for the map.
+extern __attribute__((weak)) int vistoep_so_simkl(const char *imdb, int temporada, int episodio);
+static int eSoSimkl(const char *imdb, VistoPar p) {
+  return vistoep_so_simkl && vistoep_so_simkl(imdb, p.temporada, p.episodio);
+}
 // A ESCRITA DE UM LOTE, so pela IDENTIDADE (id + tipo copiados por quem pede):
 // vistoep, o fechamento da retomada (prog), a reassistida e o envio aos
 // destinos. Nenhum slot do catalogo e lido aqui: o catalogo pode ser
@@ -561,18 +575,23 @@ static const char *nomeModo(int modo) {
 // outro titulo. O video_id do episodio vem por id (cat_id_stream_por_id).
 static int gravarLote(const char *imdb, const char *tipo, int dica, VistoPar *lote, int n, int visto,
                       const char *modo, int t, int e) {
-  VistoPar envio[VM_LOTE];
-  int mudou, ja = 0;
+  VistoPar envio[VM_LOTE], soSimkl[VM_LOTE];
+  int mudou, ja = 0, nSo = 0;
   if (!imdb || !imdb[0] || n < 1) return 0;
   // Faixa grande: so o que falta mudar, para o proximo gesto poder avancar.
   if (n > VISTONAO_MAX) {
     int k = 0;
     for (int i = 0; i < n && k < VISTONAO_MAX; i++)
-      if (vistoep_estado(imdb, lote[i].temporada, lote[i].episodio) != visto)
+      if (vistoep_estado(imdb, lote[i].temporada, lote[i].episodio) != visto ||
+          (visto && eSoSimkl(imdb, lote[i])))
         lote[k++] = lote[i];
     n = k;
   }
   if (n < 1) return 0;
+  // Watched on Simkl alone: already marked here, but the other services still
+  // need it. Simkl itself does not. Asked before the gesture makes it everyone's.
+  if (visto && !rewatch_ativa(imdb))
+    for (int i = 0; i < n; i++) if (eSoSimkl(imdb, lote[i])) soSimkl[nSo++] = lote[i];
   mudou = vistoep_aplicar(imdb, lote, n, visto, envio, &ja);
   // #698: marked watched ends the resume, even if the map already said watched.
   // Complete the row like the player does: deleting it lets an old cloud row return.
@@ -602,8 +621,10 @@ static int gravarLote(const char *imdb, const char *tipo, int dica, VistoPar *lo
   }
   printf("[visto] menu: %s %s %s S%dE%d: %d enviados, %d ja estavam\n",
          modo, visto ? "marcar" : "desmarcar", imdb, t, e, mudou, ja);
+  if (nSo) printf("[visto] menu: %d only on Simkl, sent to the other services\n", nSo);
   fflush(stdout);
-  if (!mudou) return 0;
+  enviarLote(imdb, tipo, dica, soSimkl, nSo, visto, visto_destinos() & ~VISTO_SIMKL);
+  if (!mudou) return nSo;
   if (visto) {
     printf("[visto] marcado por episodios-manual pos=0 dur=0 assistido=0s id=%s n=%d\n", imdb, mudou); fflush(stdout);
     if (diariofontes_marcar_manual) {
@@ -619,13 +640,8 @@ static int gravarLote(const char *imdb, const char *tipo, int dica, VistoPar *lo
       }
     }
   }
-  for (int i = 0; i < mudou; i += SMK_LOTE_MAX) {
-    int qtd = mudou - i;
-    if (qtd > SMK_LOTE_MAX) qtd = SMK_LOTE_MAX;
-    visto_episodios_item(dica, imdb, tipo && tipo[0] ? tipo : "series",
-                         envio + i, qtd, visto, visto_destinos());
-  }
-  return mudou;
+  enviarLote(imdb, tipo, dica, envio, mudou, visto, visto_destinos());
+  return mudou + nSo;
 }
 static int aplicarVisto(int modo, int visto) {
   CatItem copia;

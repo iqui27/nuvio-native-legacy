@@ -93,6 +93,8 @@ int  vistoep_simkl(const char *imdb, const VistoPar *pares, const VistoOrigem *o
 int  vistoep_origem(const char *imdb, int temporada, int episodio, VistoOrigem *o);
 // Simkl was unlinked: its answer goes, for every show. The others' stay.
 void vistoep_simkl_esquecer(void);
+// Is the episode watched because of Simkl alone? The other services do not have it.
+int  vistoep_so_simkl(const char *imdb, int temporada, int episodio);
 // vistoep_contar without the episodes that only Simkl has.
 int  vistoep_contar_sem_simkl(const char *imdb);
 // DESMARCAR GANHA (vistonao.h). app.c liga aqui o juiz das desmarcacoes:
