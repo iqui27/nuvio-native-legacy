@@ -18,6 +18,20 @@ static Uint32 test_ticks(void) { return agora_ms; }
 #endif
 #include GUIAV5_UNDER_TEST
 
+void teste_app_no_guia(void);
+int teste_app_tela_do_guia(void);
+void app_evento(const SDL_Event *e);
+void teclado_teste_cursor(int antes_do_fim);
+void teclado_teste_campo(int *x0, int *x1, int *y0, int *y1);
+void teclado_teste_sistema(const char *t);   /* o texto que volta do teclado do sistema, da voz ou do celular */
+
+/* text.c sobe as linhas por aqui: a largura da maior textura de texto. */
+static int linha_max;
+void teste_linha_tex(GLenum alvo, GLint nivel, GLint interno, GLsizei w, GLsizei h, GLint borda, GLenum fmt, GLenum tipo, const void *px) {
+  if (w > linha_max) linha_max = w;
+  glTexImage2D(alvo, nivel, interno, w, h, borda, fmt, tipo, px);
+}
+
 static int falhas;
 #define CHECK(ok, nome) do { \
   if (!(ok)) { printf("FALHOU: %s (linha %d)\n", nome, __LINE__); falhas++; } \
@@ -141,6 +155,140 @@ static void sair_fecha(void) {
   teclado_fechar_imediato(); edit = -1;
 }
 
+static int utf8_inteiro(const char *s) { return !strchr(s, '?') && SDL_utf8strlen(s) * 2 == strlen(s); }
+/* Texto humano volta inteiro do teclado do sistema, e cabe onde e guardado. */
+static void texto_do_sistema(void) {
+  char longo[2100];
+  credenciais(0); snprintf(draft.name, sizeof draft.name, "Televisão"); focus = 6; aperta(SDLK_RETURN);
+  teclado_teste_sistema("Televisão"); concluir();
+  CHECK(!strcmp(draft.name, "Televisão"), "o nome da fonte volta com acento");
+  activate(100 + CRED_APAGA); activate(100 + CRED_APAGA);
+  CHECK(!strcmp(draft.name, "Televis"), "apagar tira a letra acentuada inteira");
+  draft.name[0] = 0; focus = 6; aperta(SDLK_RETURN);
+  for (int i = 0; i < 60; i++) memcpy(longo + i * 2, "é", 3);
+  teclado_teste_sistema(longo); concluir();
+  CHECK(strlen(draft.name) == 94 && utf8_inteiro(draft.name), "o nome para numa letra inteira");
+  draft.name[0] = 0;
+  focus = 2; aperta(SDLK_RETURN); teclado_teste_sistema("señha"); concluir();
+  CHECK(!strcmp(draft.password, "señha"), "a senha aceita o que o provedor aceita"); draft.password[0] = 0;
+  focus = 0; aperta(SDLK_RETURN);
+  memset(longo, 'a', 400); longo[400] = 0; teclado_teste_sistema(longo);
+  CHECK(strlen(teclado_texto()) == sizeof draft.server - 1, "o servidor para no que cabe");
+  aperta(SDLK_AC_BACK);
+  g5ui_open("setup-categorias"); quadros(40); focus = 0; aperta(SDLK_RETURN);
+  teclado_teste_sistema("Новости"); concluir();
+  CHECK(!strcmp(query, "Новости"), "a busca aceita cirilico"); query[0] = 0;
+  for (int i = 0; i < 100; i++) memcpy(longo + i * 2, "é", 3);
+  focus = 0; aperta(SDLK_RETURN); teclado_teste_sistema(longo); concluir();
+  CHECK(strlen(query) == 138 && utf8_inteiro(query), "a busca para numa letra inteira"); query[0] = 0;
+  g5ui_open("setup-epg"); quadros(40); focus = 1; aperta(SDLK_RETURN);
+  memset(longo, 'a', 2000); longo[2000] = 0; memcpy(longo, "http://a.b/", 11); teclado_teste_sistema(longo);
+  CHECK(strlen(teclado_texto()) == sizeof draft.xmltv - 1, "a URL XMLTV para no que cabe");
+  aperta(SDLK_AC_BACK); draft.xmltv[0] = 0;
+  /* Renomear a fonte, na lista: o teclado e o mesmo. */
+  g5ui_open("fontes-gerenciar"); quadros(20);
+  snprintf(sources_edit, sizeof sources_edit, "g5m3u"); input(8, "Nome da fonte", "", 0); quadros(2);
+  teclado_teste_sistema("Televisão"); concluir();
+  LtvPref *pref = ltv_pref("g5m3u", 0);
+  CHECK(pref && !strcmp(pref->nome, "Televisão"), "renomear a fonte grava o nome");
+}
+
+/* Trocar o tipo da fonte devolve as teclas ao lado para o endereco. */
+static void teclas_seguem_a_fonte(void) {
+  credenciais(0); draft.password[0] = draft.playlist[0] = 0;
+  focus = 2; aperta(SDLK_RETURN); aperta(SDLK_AC_BACK);
+  credenciais(1); activate(100); activate(101);
+  CHECK(!strcmp(draft.playlist, "ab") && !draft.password[0], "as teclas ao lado escrevem na URL, nao na senha da outra fonte");
+  draft.playlist[0] = 0;
+}
+
+/* O OK que concluiu a busca nao come o soltar do proximo. */
+static void ok_depois_de_concluir(void) {
+  g5ui_open("esportes-ligas"); quadros(40);
+  focus = 2021; aperta(SDLK_RETURN);
+  CHECK(teclado_aberto(), "a busca de esportes abre o teclado");
+  digita("copa"); concluir();
+  query[0] = 0; gv_zone = 0; focus = 2200;
+  tecla(SDLK_RETURN, SDL_KEYDOWN, 0); int contando = gv_ok_desde != 0;
+  tecla(SDLK_RETURN, SDL_KEYUP, 0);
+  CHECK(contando && !gv_ok_desde, "o proximo OK solta a contagem do segurar");
+}
+
+/* As teclas de cor do Guia esperam o teclado fechar (rota real, app_evento). */
+static void teclas_de_cor(void) {
+  SDL_Event e = {0};
+  e.type = SDL_KEYDOWN;
+  teste_app_no_guia();
+  for (int acao = AJ_COR_GUIA_ESPORTES; acao <= AJ_COR_GUIA_MULTIVIEW; acao++) {
+    ajustes_definir_tecla_cor(AJ_COR_CTX_GUIA, AJ_COR_AMARELA, acao);
+    credenciais(1); focus = 0; aperta(SDLK_RETURN); digita("http://a.b/lista");
+    e.key.keysym.sym = SDLK_F3; app_evento(&e);
+    e.key.keysym.sym = 0; e.key.keysym.scancode = NV_SCANCODE_YELLOW; app_evento(&e);
+    e.key.keysym.scancode = 0; quadros(2);
+    CHECK(teste_app_tela_do_guia() && !strcmp(screen, "setup-credenciais") && !strcmp(teclado_texto(), "http://a.b/lista"),
+          "a tecla de cor nao joga fora o que se digita");
+    aperta(SDLK_AC_BACK);
+    e.key.keysym.sym = SDLK_F3; app_evento(&e); quadros(2);
+    CHECK(strcmp(screen, "setup-credenciais"), "com o teclado fechado a tecla de cor age");
+  }
+  ajustes_definir_tecla_cor(AJ_COR_CTX_GUIA, AJ_COR_AMARELA, AJ_COR_GUIA_NADA);
+}
+
+static const char *fotos;   /* NUVIO_TECLADO_FOTOS: tela crua de cada texto */
+static int campo_x0, campo_x1, campo_y0, campo_y1;
+static void foto(const char *nome, const char *texto, int senha, int recua) {
+  teclado_abrir_com("URL da lista M3U", "", TECLADO_LONGO, alphabet, NULL);
+  if (senha) { teclado_tipo(TECLADO_TIPO_SENHA); teclado_mascarar(1); }
+  teclado_aceitar_utf8(1);
+  edit = 3; edit_saida = 0; snprintf(edit_tela, sizeof edit_tela, "%s", screen);
+  agora_ms = 1000000; quadros(60);
+  teclado_teste_sistema(texto);
+  if (recua) teclado_teste_cursor(recua);
+  quadros(2); ler(tela_a);
+  teclado_teste_campo(&campo_x0, &campo_x1, &campo_y0, &campo_y1);
+  if (fotos) {
+    char path[600]; snprintf(path, sizeof path, "%s/%s.rgba", fotos, nome);
+    FILE *f = fopen(path, "wb"); fwrite(tela_a, 1, sizeof tela_a, f); fclose(f);
+  }
+  capturar(nome);
+  input_fechar(); quadros(2);
+}
+/* Tinta clara do texto dentro do campo, em colunas de 1 px. */
+static int colunas_com_letra(void) {
+  int n = 0;
+  for (int x = campo_x0; x < campo_x1; x++) {
+    int claro = 0;
+    for (int y = campo_y0; y < campo_y1; y++) claro |= tela_a[((1079 - y) * 1920 + x) * 4 + 1] > 200;
+    n += claro;
+  }
+  return n;
+}
+static void url_comprida(void) {
+  static const char LETRAS[] = "abcdefghij/klmno=pqrs&tuv_wxyz-0123456789";
+  static char t[2100];
+  credenciais(1); nav = 0; quadros(30);
+  /* As fotos dos textos curtos servem para comparar com outro teclado.c. */
+  foto("curto-1", "a", 0, 0); foto("curto-url", "http://a.b/lista.m3u", 0, 0);
+  foto("curto-acento", "Televisão", 0, 0); foto("curto-cirilico", "Новости", 0, 0);
+  foto("curto-senha", "segredo", 1, 0); foto("curto-cursor", "http://a.b/lista", 0, 6);
+  int curto = colunas_com_letra();
+  for (int i = 0; i < 2000; i++) t[i] = LETRAS[i % 41];
+  t[60] = 0; foto("medio-60", t, 0, 0); t[60] = LETRAS[60 % 41];
+  t[100] = 0; foto("medio-100", t, 0, 0); foto("medio-cursor", t, 0, 20); foto("medio-senha", t, 1, 0);
+  t[100] = LETRAS[100 % 41];
+  linha_max = 0;
+  t[210] = 0; foto("longo-210", t, 0, 0); t[210] = LETRAS[210 % 41];
+  int cheio = colunas_com_letra();
+  t[2000] = 0; foto("longo-2000", t, 0, 0);
+  CHECK(colunas_com_letra() > curto && cheio > curto, "a URL comprida aparece no campo");
+  foto("longo-cursor", t, 0, 900); CHECK(colunas_com_letra() > curto, "e com o cursor no meio");
+  foto("longo-senha", t, 1, 0);
+  for (int i = 0; i < 1000; i++) memcpy(t + i * 2, i & 1 ? "ã" : "é", 2);
+  t[2000] = 0; foto("longo-utf8", t, 0, 0);
+  printf("   maior textura de linha: %d px\n", linha_max);
+  CHECK(linha_max > 0 && linha_max < 2048, "nenhuma linha passa do limite de textura de uma TV");
+}
+
 static void teclas_ao_lado(void) {
   char feitas[128] = "";
   credenciais(1); draft.playlist[0] = 0; credential_field = 0;
@@ -196,6 +344,7 @@ static void painel_parado(void) {
 
 int main(int argc, char **argv) {
   saida = argc > 1 ? argv[1] : NULL;
+  fotos = getenv("NUVIO_TECLADO_FOTOS");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG);
 #ifdef __linux__
@@ -223,7 +372,12 @@ int main(int argc, char **argv) {
   campo_na_tv();
   sair_fecha();
   outros_campos();
+  texto_do_sistema();
+  teclas_seguem_a_fonte();
+  ok_depois_de_concluir();
   teclas_ao_lado();
+  url_comprida();
+  teclas_de_cor();
 #ifndef GUIAV5_SEM_TABELA
   painel_parado();
 #endif
