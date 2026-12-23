@@ -64,17 +64,22 @@ static void rolagemBloco(TxtEstilo estilo, const char *s, unsigned cor,
 static float rolagemPilula(const char *s, float x, float y, float h, int escolhida,
                            int focada, int secao, int c, float a) {
   TxtEstilo estilo = ROL_TXT(BODY_L_STRONG);
-  TxtLinha l = txt_linha_bruta(estilo, s, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  static const char pilulaVivo;
+  float f = secao < 0 ? 0 : foco_vivo(&pilulaVivo, secao*1000+c, focada);
+  float e = secao < 0 ? escolhida : foco_vivo(&pilulaVivo, -1-secao*1000-c, escolhida);
+  unsigned tinta = tintaviva(NV_C_GLASS_FG, NV_C_GLASS_FG, f);
+  TxtLinha l = linhaTinta(estilo, s, tinta, 0);
   float w = l.w + NV_SP_BLOCKS;
   GfxRect r = {x,y,w,h};
-  rolagemCor(r, NV_R_PILL, escolhida ? NV_C_GLASS_SEG_ON : NV_C_GLASS_SEG, a);
-  if (focada) {
+  if (e < 1) rolagemCor(r, NV_R_PILL, NV_C_GLASS_SEG, a*(1-e));
+  if (e > 0) rolagemCor(r, NV_R_PILL, NV_C_GLASS_SEG_ON, a*e);
+  if (f > 0) {
     float cr,cg,cb;
     ajustes_acento(&cr,&cg,&cb);
-    gfx_sombra_caixa(r,r.h/2,0,12,NV_BLUR_SURFACE,NV_C_ACCENT_GLOW);
-    gfx_cor(r,.5f,cr,cg,cb,a);
+    brilhofoco(r,r.h/2,12,NV_BLUR_SURFACE,a*f);
+    gfx_cor(r,.5f,cr,cg,cb,a*f);
   }
-  txt_desenhar_alpha(l, x + (w-l.w)*.5f, y + (h-l.h)*.5f, a*(focada || escolhida ? 1 : .72f));
+  linhaPintar(l, tinta, x + (w-l.w)*.5f, y + (h-l.h)*.5f, a*anim_mistura(.72f,1,fmaxf(f,e)));
   if (secao >= 0 && !rolagemTransitando()) ponteiro_alvo(x,y,w,h,ponteiroDetalhe,NULL,secao,c);
   return w + NV_SP_ICON_LABEL;
 }
@@ -258,6 +263,22 @@ static void rolagemLogo(float a) {
   }
 }
 
+// Chip da barra de abas: a pilula do acento acende no lugar e o peso do rotulo
+// cruza por cima dele, no mesmo `f`.
+static void rolagemAbaChip(int c, GfxRect chip, float f, float a) {
+  const char *s=rolagemRotulo(rolagemSecaoDaAba(c));
+  unsigned tinta=tintaviva(NV_C_GLASS_FG_62,NV_C_GLASS_FG,f);
+  if (f>0) {
+    float cr,cg,cb; ajustes_acento(&cr,&cg,&cb);
+    brilhofoco(chip,chip.h/2,12,NV_BLUR_SURFACE,a*f);
+    gfx_cor(chip,.5f,cr,cg,cb,a*f);
+  }
+  FOCO_PASSOS(p,f) {
+    TxtLinha l=linhaTinta(p ? txt_papel(NV_TXT_LABEL_SIZE,NV_TXT_LABEL_S_WEIGHT) : ROL_TXT(LABEL),s,tinta,chip.w-12);
+    linhaPintar(l,tinta,chip.x+(chip.w-l.w)/2,chip.y+(chip.h-l.h)/2,a*focoPassoA(p,f));
+  }
+}
+
 static void rolagemAbas(float y, float a) {
   const int n=N_ABAS_ROLAGEM-!ehSerie();
   float largura[N_ABAS_ROLAGEM], total=12+(n-1)*NV_SP_ICON_LABEL;
@@ -273,17 +294,8 @@ static void rolagemAbas(float y, float a) {
   rolagemCor((GfxRect){ROL_X,y,total*escala,68},NV_R_PILL,NV_C_GLASS_SEG,a);
   float x=ROL_X+6;
   for (int c=0;c<n;c++) {
-    int f=nivel && !rolagemTransitando() && focus_indice(&foco,SEC_ABAS_INFO,c);
     GfxRect chip={x,y+6,largura[c]*escala,56};
-    if (f) {
-      float cr,cg,cb; ajustes_acento(&cr,&cg,&cb);
-      gfx_sombra_caixa(chip,chip.h/2,0,12,NV_BLUR_SURFACE,NV_C_ACCENT_GLOW);
-      gfx_cor(chip,.5f,cr,cg,cb,a);
-    }
-    TxtEstilo estilo=f ? txt_papel(NV_TXT_LABEL_SIZE,NV_TXT_LABEL_S_WEIGHT) : ROL_TXT(LABEL);
-    const char *s=rolagemRotulo(rolagemSecaoDaAba(c));
-    TxtLinha l=txt_linha_corta_bruta(estilo,s,GFX_TOK_BYTES(NV_C_GLASS_FG),255,chip.w-12);
-    txt_desenhar_alpha(l,chip.x+(chip.w-l.w)/2,chip.y+(chip.h-l.h)/2,a*(f ? 1 : GFX_TOK_A(NV_C_GLASS_FG_62)));
+    rolagemAbaChip(c,chip,foco_vivo(&foco,SEC_ABAS_INFO*1000+c,nivel && !rolagemTransitando() && focus_indice(&foco,SEC_ABAS_INFO,c)),a);
     if (!rolagemTransitando()) ponteiro_alvo(chip.x,chip.y,chip.w,chip.h,ponteiroDetalhe,NULL,SEC_ABAS_INFO,c);
     x+=chip.w+NV_SP_ICON_LABEL;
   }
@@ -1515,14 +1527,13 @@ static void vitrineCartoes(float a) {
     int sec = rolagemSecaoDaAba(c);
     float x = 96.0f + c * passo - dx;
     GfxRect card = {x, y, 226, 147};
-    int f = nivel && !rolagemTransitando() && focus_indice(&foco, SEC_ABAS_INFO, c);
-    if (f)
-      gfx_sombra_caixa(card, NV_R_CARD, 0, 12, NV_BLUR_SURFACE, NV_C_ACCENT_GLOW);
+    float f = foco_vivo(&foco, SEC_ABAS_INFO * 1000 + c, nivel && !rolagemTransitando() && focus_indice(&foco, SEC_ABAS_INFO, c));
+    brilhofoco(card, NV_R_CARD, 12, NV_BLUR_SURFACE, a * f);
     rolagemCor(card, NV_R_CARD, NV_C_GLASS_TINTA, a);
-    if (f) {
+    if (f > 0) {
       float cr, cg, cb;
       ajustes_acento(&cr, &cg, &cb);
-      gfx_cor(card, fminf(.5f, (float)NV_R_CARD / card.h), cr, cg, cb, a * .35f);
+      gfx_cor(card, fminf(.5f, (float)NV_R_CARD / card.h), cr, cg, cb, a * f * .35f);
     }
     const char *arte = vitrinePreviaArte(sec, ci);
     GLuint tex = arte[0] ? tex_obter(arte) : 0;

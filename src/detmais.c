@@ -14,6 +14,7 @@
 #include "ponteiro.h"
 #include "text.h"
 #include "nv_tokens.h"
+#include "tintafoco.h"
 #include "okgesto.h"
 // A ilha nasce na camada de quem chama: a tela e a da escala ATIVA.
 #define NV_ESCALA_TELA_ATIVA
@@ -309,6 +310,7 @@ static void linhasCb(GfxRect fim, GfxRect r, float pc, int animado) {
   float ar, ag, ab;
   TxtEstilo est = TXT_CB_28B, estV = TXT_CB_22B;   // CB-22: rotulo 28/600, valor 22/600
   float lx = fim.x + DM_PAD, lw = fim.w - DM_PAD * 2.0f;
+  unsigned tinta = tintafoco(NV_C_ACCENT_INK);
   ajustes_acento(&ar, &ag, &ab);
   faixaVisivel(animado, &ini, &ult);
   gfx_recorte(r.x, r.y, r.w, r.h);
@@ -320,8 +322,8 @@ static void linhasCb(GfxRect fim, GfxRect r, float pc, int animado) {
                      : anim_atraso(cbT, 1, fmaxf(0, k) * fminf(DM_CASCATA_MS / (float)linhasVisiveis(), (float)NV_MOTION_STAGGER_MS), 180.0f));
     float f = linhaFoco(i, animado);
     float cr, cg, cb, ci;
-    TOM(NV_C_GLASS_FG, NV_C_ACCENT_INK, f, cr, cg, cb);
-    ci = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_62), GFX_TOK_A(NV_C_ACCENT_INK), f);
+    TOM(NV_C_GLASS_FG, tinta, f, cr, cg, cb);
+    ci = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_62), GFX_TOK_A(tinta), f);
     float direita = l.x + l.w - 20.0f;
     TxtLinha t;
     if (i > ini && grupoCb(acao) != grupoCb(linhas[i - 1]))

@@ -6,6 +6,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "layout.h"
+#include "tintafoco.h"
 #include <stdio.h>
 #include <string.h>
 // Foco vivo de peca com dois desenhos prontos (repouso e foco): enquanto acende
@@ -13,6 +14,18 @@
 // texto sao as duas que ja existiam; nada e rasterizado por quadro.
 #define FOCO_PASSOS(passo, f) for (int passo = (f) >= 1.0f, passo##Fim = (f) > 0.0f; passo <= passo##Fim; passo++)
 static inline float focoPassoA(int passo, float f) { return passo ? f : 1.0f - f * f; }
+// Linha na tinta `cor`. As tintas do vidro ($glass-fg e as opacidades dela)
+// dividem a mesma linha; qualquer outra tinge uma linha branca, para a cor poder
+// andar com o foco sem rasterizar o texto a cada quadro.
+static inline int linhaDoVidro(unsigned cor) { return !((cor ^ NV_C_GLASS_FG) >> 8); }
+static inline TxtLinha linhaTinta(TxtEstilo est, const char *s, unsigned cor, float larg) {
+  unsigned r = linhaDoVidro(cor) ? cor : 0xFFFFFFFFu;
+  return larg > 0.0f ? txt_linha_corta_bruta(est, s, GFX_TOK_BYTES(r), 255, larg) : txt_linha_bruta(est, s, GFX_TOK_BYTES(r), 255);
+}
+static inline void linhaPintar(TxtLinha l, unsigned cor, float x, float y, float a) {
+  if (linhaDoVidro(cor)) txt_desenhar_alpha(l, x, y, a * GFX_TOK_A(cor));
+  else txt_desenhar_tom(l, x, y, GFX_TOK_RGB(cor), a * GFX_TOK_A(cor));
+}
 // Imagem que chega depois da placa acende sobre ela em vez de aparecer inteira
 // num quadro. A chave e a propria imagem: a que ja estava pronta na primeira
 // vez que e desenhada nasce acesa.
@@ -71,9 +84,8 @@ static inline float cbTextoVivo(CbTxt *v, TxtEstilo est, const char *s, unsigned
     float ak = a * (k ? v->c.sai : v->c.ent);
     TxtLinha l;
     if (!v->s[k][0] || (k && ak <= 0.002f)) continue;
-    l = larg > 0.0f ? txt_linha_corta_bruta(est, v->s[k], GFX_TOK_BYTES(cor), 255, larg)
-                    : txt_linha_bruta(est, v->s[k], GFX_TOK_BYTES(cor), 255);
-    if (ak > 0.002f) txt_desenhar_alpha(l, dir ? x - (float)l.w : x, y, ak * GFX_TOK_A(cor));
+    l = linhaTinta(est, v->s[k], cor, larg);
+    if (ak > 0.002f) linhaPintar(l, cor, dir ? x - (float)l.w : x, y, ak);
     if (!k) w = (float)l.w;
   }
   return w;

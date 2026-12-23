@@ -8,6 +8,7 @@
 #include "perfis.h"
 #include "dethero.h"
 #include "nv_tokens.h"
+#include "tintafoco.h"
 #include "plrui.h"
 #include "ponteiro.h"
 #include "layout.h"
@@ -355,15 +356,16 @@ static float cabecalhoAcoes(float x, float y, float a) {
 // brilho do acento — e o alvo de foco do leitor de spoiler (uChfo).
 static void pilulaAcento(GfxRect r, const char *icone, const char *rotulo, float a, PonteiroFn ativar) {
   float cr, cg, cb;
+  unsigned tinta = tintafoco(NV_C_GLASS_FG);
   ajustes_acento(&cr, &cg, &cb);
-  gfx_sombra_caixa(r, r.h / 2.0f, 0, 10, NV_BLUR_SURFACE, NV_C_ACCENT_GLOW);
+  brilhofoco(r, r.h / 2.0f, 10, NV_BLUR_SURFACE, a);
   gfx_cor(r, 0.5f, cr, cg, cb, a);
   TxtLinha t = txt_linha_bruta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT),
-                               rotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+                               rotulo, GFX_TOK_BYTES(tinta), 255);
   float conteudo = 22.0f + 14.0f + t.w;
   float xi = r.x + (r.w - conteudo) * 0.5f;
   gfx_icone((GfxRect){ xi, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, icone,
-            GFX_TOK_RGB(NV_C_GLASS_FG), a);
+            GFX_TOK_RGB(tinta), a);
   txt_desenhar_alpha(t, xi + 22.0f + 14.0f, r.y + (r.h - t.h) * 0.5f, a);
   if (ativar) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ativar, 0, 0);
 }

@@ -10489,16 +10489,15 @@ static void desenhaColecao(float x, float y, float f, float a) {
   // neutro, em foco o botao no ACENTO com a tinta de foco — o sinal de foco que
   // existe com o anel ligado ou desligado, e o que diz que o OK abre a saga.
   { float ar, ag, ab, pf = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
-    TxtLinha lr = txt_linha(TXT_DET_META2, i18n("Ver coleção"), 235, 238, 245, 255);
+    TxtLinha lr = txt_linha(TXT_DET_META2, i18n("Ver coleção"), 255, 255, 255, 255);
     GfxRect pil = { x + COL_CARD_PAD, y + COL_CARD_H - COL_CARD_PAD - 48.0f,
                     lr.w + 52.0f, 48.0f };
-    int tin = ajustes_tinta_foco(), cc;
+    float tin = (float)ajustes_tinta_foco() / 255.0f;
     ajustes_acento(&ar, &ag, &ab);
     gfx_cor(pil, 0.5f, 1.0f, 1.0f, 1.0f, 0.14f * (1.0f - pf) * a);
     if (pf > 0.01f) gfx_cor(pil, 0.5f, ar, ag, ab, pf * a);
-    cc = (int)(235.0f + (float)(tin - 235) * pf);
-    lr = txt_linha(TXT_DET_META2, i18n("Ver coleção"), cc, cc, cc, 255);
-    txt_desenhar_alpha(lr, pil.x + 26.0f, pil.y + (pil.h - lr.h) * 0.5f, a); }
+    txt_desenhar_tom(lr, pil.x + 26.0f, pil.y + (pil.h - lr.h) * 0.5f, anim_mistura(.922f, tin, pf),
+                     anim_mistura(.933f, tin, pf), anim_mistura(.961f, tin, pf), a); }
 }
 
 
@@ -11443,18 +11442,7 @@ static void estiloBarraAbas(float a) {
   float x = ROL_X + 6;
   for (int c = 0; c < n; c++) {
     GfxRect chip = { x, y + 6, largura[c] * escala, 56 };
-    const char *s = rolagemRotulo(rolagemSecaoDaAba(c));
-    int f = nivel && focus_indice(&foco, SEC_ABAS_INFO, c);
-    if (f) {
-      float cr, cg, cb;
-      ajustes_acento(&cr, &cg, &cb);
-      gfx_sombra_caixa(chip, chip.h / 2, 0, 12, NV_BLUR_SURFACE, NV_C_ACCENT_GLOW);
-      gfx_cor(chip, .5f, cr, cg, cb, a);
-    }
-    TxtEstilo estilo = f ? txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT) : ROL_TXT(LABEL);
-    TxtLinha l = txt_linha_corta_bruta(estilo, s, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, chip.w - 12);
-    txt_desenhar_alpha(l, chip.x + (chip.w - l.w) / 2, chip.y + (chip.h - l.h) / 2,
-                       a * (f ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_62)));
+    rolagemAbaChip(c, chip, foco_vivo(&foco, SEC_ABAS_INFO * 1000 + c, nivel && focus_indice(&foco, SEC_ABAS_INFO, c)), a);
     ponteiro_alvo(chip.x, chip.y, chip.w, chip.h, ponteiroDetalhe, NULL, SEC_ABAS_INFO, c);
     x += chip.w + NV_SP_ICON_LABEL;
   }
