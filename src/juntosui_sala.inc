@@ -120,6 +120,11 @@ static void f10s_texto_tok(TxtEstilo es, const char *s, float x, float y,
   txt_desenhar_alpha(l, x, y, a * ca);
 }
 
+/* Linha ja medida: o alfa do token (66% dos detalhes) entra aqui. */
+static void f10s_linha_tok(TxtLinha l, float x, float y, uint32_t tok, float a) {
+  txt_desenhar_alpha(l, x, y, a * GFX_TOK_A(tok));
+}
+
 static float f10s_texto_centro_tok(TxtEstilo es, const char *s, float cx, float y,
                                    uint32_t tok, float a, float maxW) {
   float cr, cg, cb, ca;
@@ -253,12 +258,19 @@ static void f10s_desenhar_foco_linha(const F10UiCtx *ctx, GfxRect r, float raio,
 
 static float f10s_medir_botao(const char *rot, const char *ic) {
   TxtLinha l = f10s_medir_tok(TXT_PAPEL_LABEL, rot ? rot : "", NV_C_GLASS_FG, 0.0f);
-  return 44.0f + (ic && ic[0] ? 20.0f + 10.0f : 0.0f) + (float)l.w;
+  return 64.0f + (ic && ic[0] ? 20.0f + 10.0f : 0.0f) + (float)l.w;
 }
 
-static void f10s_desenhar_botao(const F10UiCtx *ctx, GfxRect r, const char *rot,
-                                const char *ic, int focado, int desab,
-                                int transparenteRepouso, int vid, float a) {
+/* Botao de 60 com o rotulo em 24 (L-04 e C-04): so estes dois tem o corpo
+ * maior; as outras acoes da sala seguem $txt-label (22). */
+static TxtEstilo f10s_estilo_botao(int grande, int focado) {
+  if (grande && layout_tv_ativo()) return focado ? TXT_CB_24S : TXT_CB_24M;
+  return focado ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L;
+}
+
+static void f10s_desenhar_botao_em(const F10UiCtx *ctx, GfxRect r, const char *rot,
+                                   const char *ic, int focado, int desab,
+                                   int transparenteRepouso, int vid, float a, int grande) {
   F10FocusPalette pal = f10_ui_focus_palette();
   float alpha = desab ? a * 0.38f : a;
   uint32_t inkTok;
@@ -279,7 +291,7 @@ static void f10s_desenhar_botao(const F10UiCtx *ctx, GfxRect r, const char *rot,
     inkTok = NV_C_GLASS_FG;
   }
 
-  l = f10s_medir_tok((!desab && focado) ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L,
+  l = f10s_medir_tok(f10s_estilo_botao(grande, !desab && focado),
                      rot ? rot : "", inkTok, r.w - 24.0f);
   cw = (float)l.w + (ic && ic[0] ? 30.0f : 0.0f);
   cx = r.x + (r.w - cw) * 0.5f;
@@ -288,6 +300,12 @@ static void f10s_desenhar_botao(const F10UiCtx *ctx, GfxRect r, const char *rot,
     cx += 30.0f;
   }
   txt_desenhar_alpha(l, cx, r.y + (r.h - (float)l.h) * 0.5f, alpha);
+}
+
+static void f10s_desenhar_botao(const F10UiCtx *ctx, GfxRect r, const char *rot,
+                                const char *ic, int focado, int desab,
+                                int transparenteRepouso, int vid, float a) {
+  f10s_desenhar_botao_em(ctx, r, rot, ic, focado, desab, transparenteRepouso, vid, a, 0);
 }
 
 static void f10s_desenhar_superficie(GfxRect r, float raioPx, int vid,
@@ -2067,7 +2085,9 @@ static void f10s_ptr_ativar_cinema(int idx, int b) {
 }
 
 /* ---- Desenho: Fundo do lobby (Vidro x Solido + M13 + M14) ---------------- */
-static void f10s_desenhar_fundo(const F10UiCtx *ctx, const JsMotor *m, float a, int semVeu) {
+/* `rampas`: 1 no lobby; na contagem as rampas do topo e da base somem com o
+ * veu do momento, que e chapado (C-01). */
+static void f10s_desenhar_fundo(const F10UiCtx *ctx, const JsMotor *m, float a, int semVeu, float rampas) {
   GfxRect tela = f10s_tela_real(ctx);
   int vid = f10s_vidro(ctx);
   int red = f10s_reduzido(ctx);
@@ -2099,15 +2119,15 @@ static void f10s_desenhar_fundo(const F10UiCtx *ctx, const JsMotor *m, float a, 
     if (!semVeu) {
       f10s_cor_tok(tela, 0.0f, vid ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, aa);
     }
-    {
+    if (rampas > 0.005f) {
       const float posB[2] = { 0.0f, 1.0f };
-      const unsigned corB[2] = { f10s_pack_rgba(0, 0, 0, 0), f10s_pack_rgba(0, 0, 0, (int)(210.0f * aa)) };
-      float yB = tela.y + tela.h * 0.50f;
+      const unsigned corB[2] = { f10s_pack_rgba(0, 0, 0, 0), f10s_pack_rgba(0, 0, 0, (int)(204.0f * aa * rampas)) };
+      float yB = tela.y + tela.h * (560.0f / 1080.0f);
       gfx_degrade((GfxRect){ tela.x, yB, tela.w, (tela.y + tela.h) - yB + 2.0f }, 0.0f, 0, 2, posB, corB);
     }
-    {
+    if (rampas > 0.005f) {
       const float posT[2] = { 0.0f, 1.0f };
-      const unsigned corT[2] = { f10s_pack_rgba(0, 0, 0, (int)(92.0f * aa)), f10s_pack_rgba(0, 0, 0, 0) };
+      const unsigned corT[2] = { f10s_pack_rgba(0, 0, 0, (int)(89.0f * aa * rampas)), f10s_pack_rgba(0, 0, 0, 0) };
       gfx_degrade((GfxRect){ tela.x, tela.y, tela.w, 200.0f }, 0.0f, 0, 2, posT, corT);
     }
   }
@@ -2140,14 +2160,15 @@ static void f10s_desenhar_lugar(F10UiCtx *ctx, const JsMotor *m, int i,
   F10SeatPose m3 = f10_m3_eval(&ctx->seatAnim[i], red);
   F10M12Pose m12 = f10_m12_pose(ctx->seatFocus[i], red);
   float cardA = a * (float)m3.alpha;
-  float cy = y + (float)m3.dy + (float)m12.lift_y;
+  /* L-01 e L-05: o foco cresce 1,05 no lugar, sem subir. */
+  float cy = y + (float)m3.dy;
   float cx = x + w * 0.5f;
-  float maxW = w - 12.0f;
+  float maxW = w - 8.0f;
   GfxRect hitR = { x + 6.0f, cy, w - 12.0f, h };
-  GfxRect avBox = { cx - 52.0f, cy + 16.0f, 104.0f, 104.0f };
-  GfxRect focRing = { avBox.x - 4.0f, avBox.y - 4.0f, avBox.w + 8.0f, avBox.h + 8.0f };
-  GfxRect avCir = { avBox.x + 8.0f, avBox.y + 8.0f, 88.0f, 88.0f };
-  int foc = m12.color_t > 0.5;
+  GfxRect avBox = { cx - 59.0f, cy + 2.0f, 118.0f, 118.0f };
+  GfxRect focRing = { avBox.x - 3.0f, avBox.y - 3.0f, avBox.w + 6.0f, avBox.h + 6.0f };
+  GfxRect avCir = { avBox.x + 11.0f, avBox.y + 11.0f, 96.0f, 96.0f };
+  const TxtEstilo esSub = layout_tv_ativo() ? TXT_VOD_18M : TXT_PAPEL_CAPTION;
   uint32_t nameTok = NV_C_GLASS_FG;
   uint32_t subTok = vid ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66;
 
@@ -2161,18 +2182,14 @@ static void f10s_desenhar_lugar(F10UiCtx *ctx, const JsMotor *m, int i,
   /* P2-01 / P2-07: discos limpos sem caixas retangulares; foco em anel externo branco #F2F7FC. */
   if (vazio) {
     f10s_cor_tok(avCir, 0.5f, vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, cardA);
-    f10s_anel_tok(avCir, 0.5f, 1.5f, NV_C_STROKE_SOFT, cardA);
+    f10s_anel_tok(avCir, 0.5f, 2.0f, NV_C_GLASS_FG_45, cardA);
     if (m12.color_t > 0.01) {
-      f10s_anel_tok(focRing, 0.5f, 3.5f, NV_C_FOCUS_ROW_BG, (float)m12.color_t * cardA);
-    } else {
-      f10s_anel_tok(avBox, 0.5f, 1.5f, NV_C_STROKE_SOFT, 0.65f * cardA);
+      f10s_anel_tok(focRing, 0.5f, 4.0f, NV_C_GLASS_FG, (float)m12.color_t * cardA);
     }
-    f10s_icone_tok((GfxRect){ avCir.x + 27.0f, avCir.y + 27.0f, 34.0f, 34.0f },
+    f10s_icone_tok((GfxRect){ avCir.x + 30.0f, avCir.y + 30.0f, 36.0f, 36.0f },
                    "aj_user-plus", NV_C_GLASS_FG, cardA);
-    f10s_texto_centro_tok(foc ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L,
-                          i18n("Convidar"), cx, cy + 134.0f, nameTok, cardA, maxW);
-    f10s_texto_centro_tok(TXT_PAPEL_CAPTION, i18n("Lugar livre"), cx, cy + 168.0f,
-                          subTok, cardA, maxW);
+    f10s_texto_centro_tok(TXT_PAPEL_LABEL, i18n("Convidar"), cx, cy + 134.0f, nameTok, cardA, maxW);
+    f10s_texto_centro_tok(esSub, i18n("Lugar livre"), cx, cy + 167.0f, subTok, cardA, maxW);
     gfx_transformar(960.0f, 540.0f, 1.0f, ctx->origemX, ctx->origemY);
     return;
   }
@@ -2197,10 +2214,10 @@ static void f10s_desenhar_lugar(F10UiCtx *ctx, const JsMotor *m, int i,
     if (semFonte) {
       f10s_anel_tok(avBox, 0.5f, 3.0f, NV_C_AMBER, cardA);
     } else if (pronto) {
-      GfxRect selo = { avBox.x + 74.0f, avBox.y + 74.0f, 30.0f, 30.0f };
+      GfxRect selo = { avBox.x + 85.0f, avBox.y + 85.0f, 32.0f, 32.0f };
       f10s_anel_tok(avBox, 0.5f, 3.0f, NV_C_PRESSURE_OK, cardA);
       f10s_cor_tok(selo, 0.5f, NV_C_PRESSURE_OK, cardA);
-      f10s_icone_tok((GfxRect){ selo.x + 6.0f, selo.y + 6.0f, 18.0f, 18.0f },
+      f10s_icone_tok((GfxRect){ selo.x + 7.0f, selo.y + 7.0f, 18.0f, 18.0f },
                      "aj_check", NV_C_GLASS_BG, cardA);
     } else if (p->on) {
       F10Spinner spCopy = ctx->seatSpin[i];
@@ -2213,7 +2230,7 @@ static void f10s_desenhar_lugar(F10UiCtx *ctx, const JsMotor *m, int i,
                sr, sg, sb, sa * (float)sp.ring_alpha * cardA);
     }
     if (m12.color_t > 0.01) {
-      f10s_anel_tok(focRing, 0.5f, 3.5f, NV_C_FOCUS_ROW_BG, (float)m12.color_t * cardA);
+      f10s_anel_tok(focRing, 0.5f, 4.0f, NV_C_GLASS_FG, (float)m12.color_t * cardA);
     }
 
     if (m && !strcmp(p->id, m->eu)) {
@@ -2224,19 +2241,18 @@ static void f10s_desenhar_lugar(F10UiCtx *ctx, const JsMotor *m, int i,
     } else {
       snprintf(nomeBuf, sizeof nomeBuf, "%s", quem ? quem : "");
     }
-    f10s_texto_centro_tok(foc ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L,
-                          nomeBuf, cx, cy + 134.0f, nameTok, cardA, maxW);
+    f10s_texto_centro_tok(TXT_PAPEL_LABEL, nomeBuf, cx, cy + 134.0f, nameTok, cardA, maxW);
 
     if (semFonte) {
       stTxTok = NV_C_AMBER;
       snprintf(stBuf, sizeof stBuf, "%s", i18n("Sem fonte"));
       {
-        TxtLinha tl = f10s_medir_tok(TXT_PAPEL_CAPTION, stBuf, stTxTok, maxW - 22.0f);
+        TxtLinha tl = f10s_medir_tok(esSub, stBuf, stTxTok, maxW - 22.0f);
         float totW = 16.0f + 6.0f + (float)tl.w;
         float sx = cx - totW * 0.5f;
-        f10s_icone_tok((GfxRect){ sx, cy + 168.0f + ((float)tl.h - 16.0f) * 0.5f, 16.0f, 16.0f },
+        f10s_icone_tok((GfxRect){ sx, cy + 167.0f + ((float)tl.h - 16.0f) * 0.5f, 16.0f, 16.0f },
                        "aj_triangle-alert", NV_C_AMBER, cardA);
-        txt_desenhar_alpha(tl, sx + 22.0f, cy + 168.0f, cardA);
+        txt_desenhar_alpha(tl, sx + 22.0f, cy + 167.0f, cardA);
       }
     } else {
       if (pronto) {
@@ -2259,7 +2275,7 @@ static void f10s_desenhar_lugar(F10UiCtx *ctx, const JsMotor *m, int i,
           snprintf(stBuf, sizeof stBuf, "%s", i18n("Carregando"));
         }
       }
-      f10s_texto_centro_tok(TXT_PAPEL_CAPTION, stBuf, cx, cy + 168.0f, stTxTok, cardA, maxW);
+      f10s_texto_centro_tok(esSub, stBuf, cx, cy + 167.0f, stTxTok, cardA, maxW);
     }
   }
 
@@ -2309,7 +2325,7 @@ static void f10s_desenhar_ajustes(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
   if (bodyA <= 0.005f) return;
 
   f10s_texto_tok(TXT_PAPEL_TITLE, i18n("Ajustes da sala"),
-                 r.x + 32.0f, r.y + 15.0f, NV_C_GLASS_FG, bodyA, r.w - 200.0f);
+                 r.x + 32.0f, r.y + 11.0f, NV_C_GLASS_FG, bodyA, r.w - 200.0f);
 
   {
     const char *tit = m->sala.titulo[0] ? m->sala.titulo : juntos_titulo();
@@ -2369,10 +2385,10 @@ static void f10s_desenhar_ajustes(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
     if (i < 5) {
       float rx = lr.x + lr.w - 16.0f;
       f10s_icone_tok((GfxRect){ rx - 20.0f, lr.y + 20.0f, 20.0f, 20.0f },
-                     "aj_chevron-right", detTok, bodyA);
+                     "aj_chevron-right", foc ? pal.ink : NV_C_GLASS_FG_88, bodyA);
       if (vals[i][0]) {
         TxtLinha vl = f10s_medir_tok(TXT_PAPEL_BODY, vals[i], detTok, 240.0f);
-        txt_desenhar_alpha(vl, rx - 30.0f - (float)vl.w, lr.y + (lr.h - (float)vl.h) * 0.5f, bodyA);
+        f10s_linha_tok(vl, rx - 34.0f - (float)vl.w, lr.y + (lr.h - (float)vl.h) * 0.5f, detTok, bodyA);
       }
     } else {
       f10s_desenhar_switch(lr.x + lr.w - 16.0f - 64.0f, lr.y + 12.0f,
@@ -2480,8 +2496,8 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
     f10s_texto_tok(TXT_PAPEL_CAPTION, i18n("Código da sala"), bx, y, NV_C_GLASS_FG_66, bodyA, 300.0f);
     f10s_texto_tok(TXT_PAPEL_HERO, codFmt, bx, y + 22.0f, NV_C_GLASS_FG, bodyA, 320.0f);
     {
-      float wBtn = f10s_medir_botao(i18n("Usar QR"), "aj_qr-code") + 20.0f;
-      GfxRect bQr = { bx + bw - wBtn, y + 22.0f, wBtn, 60.0f };
+      float wBtn = f10s_medir_botao(i18n("Usar QR"), "aj_qr-code");
+      GfxRect bQr = { bx + bw - wBtn, y + 26.0f, wBtn, 60.0f };
       if (regPtr && itemIdxQr >= 0) {
         f10s_pont_alvo(ctx, bQr, f10s_ptr_focar_convite, f10s_ptr_ativar_convite, itemIdxQr, 0);
       }
@@ -2531,10 +2547,10 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
     if (modo == 1) {
       int fGerar = (focusedIdx >= 0 && items[focusedIdx].kind == F10_FK_ACTION &&
                     items[focusedIdx].action_id == F10_ACT_GERAR_OUTRO_QR);
-      float wGerar = f10s_medir_botao(i18n("Gerar outro"), "aj_refresh-cw") + 20.0f;
+      float wGerar = f10s_medir_botao(i18n("Gerar outro"), "aj_refresh-cw");
       GfxRect bGerar;
       f10s_bloco_tok(TXT_PAPEL_BODY_L, i18n("O QR venceu. O código continua valendo."),
-                     cx, cy, cw, 28.0f, NV_C_GLASS_FG_88, bodyA, 2);
+                     cx, cy, fminf(cw, 320.0f), 28.0f, NV_C_GLASS_FG_88, bodyA, 2);
       cy = y + 172.0f;
       bGerar = (GfxRect){ cx, cy, fminf(cw, wGerar), 60.0f };
       if (regPtr && itemIdxGerar >= 0) {
@@ -2561,7 +2577,7 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
                      rowCel.x + 74.0f, rowCel.y + 16.0f,
                      fCel ? pal.ink : NV_C_GLASS_FG, bodyA, bw - 120.0f);
       f10s_icone_tok((GfxRect){ rowCel.x + rowCel.w - 36.0f, rowCel.y + 20.0f, 20.0f, 20.0f },
-                     "aj_chevron-right", fCel ? pal.detail : NV_C_GLASS_FG_66, bodyA);
+                     "aj_chevron-right", fCel ? pal.ink : NV_C_GLASS_FG_88, bodyA);
     }
   }
 
@@ -2611,17 +2627,21 @@ static void f10s_desenhar_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
     ic = (dentro || ctx->amigos[i].marcado) ? "aj_circle-check" : "aj_user-plus";
     stRot = dentro ? i18n("Na sala") : ctx->amigos[i].marcado ? i18n("Convidado") : foc ? i18n("Convidar") : "";
     stTok = (dentro || ctx->amigos[i].marcado) ? NV_C_PRESSURE_OK
-          : foc ? pal.detail : NV_C_GLASS_FG_66;
+          : foc ? pal.ink : NV_C_GLASS_FG_66;
     rx = lr.x + lr.w - 16.0f;
     if (stRot[0]) {
       TxtLinha sl = f10s_medir_tok(TXT_PAPEL_BODY, stRot, foc ? pal.detail : NV_C_GLASS_FG_66, 140.0f);
       rx -= (float)sl.w;
-      txt_desenhar_alpha(sl, rx, lr.y + (lr.h - (float)sl.h) * 0.5f, bodyA);
-      rx -= 10.0f;
+      f10s_linha_tok(sl, rx, lr.y + (lr.h - (float)sl.h) * 0.5f, foc ? pal.detail : NV_C_GLASS_FG_66, bodyA);
+      rx -= 8.0f;
     }
     f10s_icone_tok((GfxRect){ rx - 22.0f, lr.y + 21.0f, 22.0f, 22.0f }, ic, stTok, bodyA);
   }
   }
+}
+
+static TxtEstilo f10s_estilo_pergunta(void) {
+  return layout_tv_ativo() ? TXT_VOD_32B : TXT_PAPEL_T34B;
 }
 
 /* ---- Desenho: Pergunta M2 (L-04 Trocar de sala? / Sair da sala?) --------- */
@@ -2652,7 +2672,7 @@ static void f10s_desenhar_pergunta(F10UiCtx *ctx, const JsMotor *m, uint64_t ago
              i18n("Você sai desta sala e outra pessoa assume o controle."));
     b0 = i18n("Ficar nesta sala");
     b1 = i18n("Sair e entrar");
-    ic0 = "aj_corner-up-left";
+    ic0 = "aj_undo-2";
     ic1 = "aj_log-in";
   } else {
     char sucNome[F10_NAME_MAX];
@@ -2672,15 +2692,15 @@ static void f10s_desenhar_pergunta(F10UiCtx *ctx, const JsMotor *m, uint64_t ago
     }
     b0 = i18n("Ficar");
     b1 = i18n("Sair da sala");
-    ic0 = "aj_corner-up-left";
+    ic0 = "aj_undo-2";
     ic1 = "aj_log-out";
   }
 
   /* Medir altura antes de centralizar (idiomas longos; PT-BR fica exatamente 540,399 . 840x283). */
   base = f10_rect_pergunta();
-  titH = f10s_bloco_tok(TXT_PAPEL_T34B, titulo, 0.0f, 0.0f,
+  titH = f10s_bloco_tok(f10s_estilo_pergunta(), titulo, 0.0f, 0.0f,
                         (float)base.w - 96.0f - 140.0f, 40.0f, NV_C_GLASS_FG, 0.0f, 2);
-  bodyH = f10s_bloco_tok(TXT_V2_26, corpoBuf, 0.0f, 0.0f,
+  bodyH = f10s_bloco_tok(layout_tv_ativo() ? TXT_CB_24R : TXT_V2_26, corpoBuf, 0.0f, 0.0f,
                          (float)base.w - 96.0f, 32.0f, NV_C_GLASS_FG_88, 0.0f, 3);
   calcH = 44.0f + titH + 16.0f + bodyH + 28.0f + 68.0f + 44.0f;
   if (calcH > (float)base.h) {
@@ -2710,10 +2730,11 @@ static void f10s_desenhar_pergunta(F10UiCtx *ctx, const JsMotor *m, uint64_t ago
     if (bodyA <= 0.005f) return;
 
     /* Padding 44 vertical, 48 horizontal; titulo 34, corpo 24, acoes 68, intervalo 16. */
-    f10s_bloco_tok(TXT_PAPEL_T34B, titulo, r.x + 48.0f, r.y + 44.0f,
+    f10s_bloco_tok(f10s_estilo_pergunta(), titulo, r.x + 48.0f, r.y + 45.0f,
                    r.w - 96.0f - 140.0f, 40.0f, NV_C_GLASS_FG, bodyA, 2);
-    f10s_bloco_tok(TXT_V2_26, corpoBuf, r.x + 48.0f, r.y + 44.0f + titH + 16.0f,
-                   r.w - 96.0f, 32.0f, NV_C_GLASS_FG_66, bodyA, 3);
+    f10s_bloco_tok(layout_tv_ativo() ? TXT_CB_24R : TXT_V2_26, corpoBuf,
+                   r.x + 48.0f, r.y + 44.0f + titH + 20.0f,
+                   r.w - 96.0f, 32.0f, NV_C_GLASS_FG_88, bodyA, 3);
 
     btnW = (r.w - 96.0f - 16.0f) * 0.5f;
     rb0 = (GfxRect){ r.x + 48.0f, r.y + r.h - 44.0f - 68.0f, btnW, 68.0f };
@@ -2722,8 +2743,8 @@ static void f10s_desenhar_pergunta(F10UiCtx *ctx, const JsMotor *m, uint64_t ago
       f10s_pont_alvo(ctx, rb0, f10s_ptr_focar_pergunta, f10s_ptr_ativar_pergunta, 0, 0);
       f10s_pont_alvo(ctx, rb1, f10s_ptr_focar_pergunta, f10s_ptr_ativar_pergunta, 1, 0);
     }
-    f10s_desenhar_botao(ctx, rb0, b0, ic0, fr.focus && ctx->focoPergunta == 0, 0, 0, vid, bodyA);
-    f10s_desenhar_botao(ctx, rb1, b1, ic1, fr.focus && ctx->focoPergunta == 1, 0, 0, vid, bodyA);
+    f10s_desenhar_botao_em(ctx, rb0, b0, ic0, fr.focus && ctx->focoPergunta == 0, 0, 0, vid, bodyA, 1);
+    f10s_desenhar_botao_em(ctx, rb1, b1, ic1, fr.focus && ctx->focoPergunta == 1, 0, 0, vid, bodyA, 1);
   }
 }
 
@@ -2775,11 +2796,11 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
   if (islandA <= 0.005f) return;
 
   /* 1. Fundo em tela cheia (Solido #181A1F chapado ou Vidro com arte + M13/M14) */
-  f10s_desenhar_fundo(ctx, m, islandA, 0);
+  f10s_desenhar_fundo(ctx, m, islandA, 0, 1.0f);
 
   /* 2. Topo esquerdo: "Assistir Juntos" */
-  f10s_texto_tok(TXT_PAPEL_TITLE, i18n("Assistir Juntos"),
-                 96.0f, 59.0f, NV_C_GLASS_FG, islandA, 700.0f);
+  f10s_texto_tok(layout_tv_ativo() ? TXT_VOD_30B : TXT_PAPEL_TITLE, i18n("Assistir Juntos"),
+                 96.0f, 60.0f, NV_C_GLASS_FG, islandA, 700.0f);
 
   /* 3. Rodape esquerdo: logo do titulo + meta */
   {
@@ -2798,7 +2819,7 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
     } else {
       snprintf(meta, sizeof meta, "%s", tit);
     }
-    f10s_texto_tok(TXT_PAPEL_T28M, meta, 96.0f, 900.0f, NV_C_GLASS_FG_88, islandA, 820.0f);
+    f10s_texto_tok(layout_tv_ativo() ? TXT_VOD_26M : TXT_PAPEL_T28M, meta, 96.0f, 901.0f, NV_C_GLASS_FG_88, islandA, 820.0f);
   }
 
   /* 4. Avalia superficies superiores para ocultar a Ilha atras de Folhas/Pergunta/Fontes (P1-01/P1-02/P1-03) */
@@ -2821,31 +2842,18 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
                   f10s_pont_pronto(ctx, &ctx->surfSala));
 
     f10s_desenhar_superficie(r, NV_R_ISLAND, vid, NV_C_SOLID_SHEET_BG, islandA);
-    f10s_desenhar_relogio(ctx, m, r.x + r.w - 22.0f, r.y + 12.0f, islandA);
+    /* Na Ilha do lobby a hora acompanha a margem de 32 dos lugares; nas Folhas, 22. */
+    f10s_desenhar_relogio(ctx, m, r.x + r.w - 22.0f - 10.0f * (float)f10_unit(fr.g),
+                          r.y + 12.0f + 4.0f * (float)f10_unit(fr.g), islandA);
 
     if (bodyA > 0.005f) {
-      /* Cabecalho da Ilha (P2-01: L-12 branco limpo sem icone ambar extra no titulo) */
-      float hx = r.x + 32.0f;
+      /* Cabecalho da Ilha: so o titulo, branco, nos seis estados (L-01, L-09, L-10, L-12). */
+      const float hx = r.x + 32.0f;
       const char *hdrTitulo = t28b ? i18n("Conexão perdida")
                             : t28a ? i18n("Reconectando…")
                             : semLocal ? i18n("Sem fonte nesta TV")
                             : i18n("Sala privada");
-      uint32_t hdrTok = t28b ? NV_C_AMBER : NV_C_GLASS_FG;
-      if (t28a) {
-        F10Spinner spCopy = ctx->reconSpin;
-        F10SpinnerPose sp = f10_m10_step(&spCopy, 0.0, 1, 0, red);
-        float sr, sg, sb, sa;
-        GfxRect irSp = { hx, r.y + 20.0f, 24.0f, 24.0f };
-        f10s_anel_tok(irSp, 0.5f, 2.5f, NV_C_GLASS_DIVIDER, bodyA);
-        f10s_unpack_tok(NV_C_GLASS_FG, &sr, &sg, &sb, &sa);
-        gfx_arco(irSp, 2.5f, (float)sp.start_turns, (float)sp.sweep_turns,
-                 sr, sg, sb, sa * (float)sp.ring_alpha * bodyA);
-        hx += 34.0f;
-      } else if (t28b) {
-        f10s_icone_tok((GfxRect){ hx, r.y + 20.0f, 24.0f, 24.0f }, "aj_wifi-off", NV_C_AMBER, bodyA);
-        hx += 34.0f;
-      }
-      f10s_texto_tok(TXT_PAPEL_TITLE, hdrTitulo, hx, r.y + 15.0f, hdrTok, bodyA, r.w - 220.0f);
+      f10s_texto_tok(TXT_PAPEL_TITLE, hdrTitulo, hx, r.y + 16.0f, NV_C_GLASS_FG, bodyA, r.w - 220.0f);
 
       /* Fileira de lugares: 3 lugares de 232 px com margem de 32 px (32 + 3*232 + 32 = 760). */
       total = f10s_sala_build_items(ctx, m, items, &nSeats, &nActs, &prefSafe);
@@ -2855,7 +2863,8 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
 
       nm = m->sala.n < F10_UI_SEATS_MAX ? m->sala.n : F10_UI_SEATS_MAX;
       {
-        int visSlots = t28b ? nm : (nm < F10_UI_SEATS_MAX ? nm + 1 : F10_UI_SEATS_MAX);
+        /* L-10: na queda o lugar livre continua a vista, sem receber foco. */
+        int visSlots = nm < F10_UI_SEATS_MAX ? nm + 1 : F10_UI_SEATS_MAX;
         float seatW = (visSlots <= 3) ? 232.0f : (696.0f / (float)visSlots);
         float rowW = (float)visSlots * seatW;
         float sx = r.x + 32.0f + (696.0f - rowW) * 0.5f;
@@ -2864,7 +2873,7 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
           if (i < nm) {
             f10s_desenhar_lugar(ctx, m, i, &m->sala.m[i], 0, sx + (float)i * seatW, sy, seatW, 214.0f, bodyA, regPtrSala);
           } else {
-            f10s_desenhar_lugar(ctx, m, i, NULL, 1, sx + (float)i * seatW, sy, seatW, 214.0f, bodyA, regPtrSala);
+            f10s_desenhar_lugar(ctx, m, i, NULL, 1, sx + (float)i * seatW, sy, seatW, 214.0f, bodyA, regPtrSala && !t28b);
           }
         }
       }
@@ -2873,12 +2882,13 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
       {
         F10SwapAnim swCopy = ctx->statusSwap;
         F10SwapPose sw = f10_m4_step(&swCopy, 0.0, red);
-        float sy = r.y + 324.0f + (float)sw.dy;
+        float sy = r.y + 321.0f + (float)sw.dy;
         float stA = bodyA * (float)sw.alpha;
         char statusTxt[200];
         char segTxt[24] = "";
         uint32_t stTok = NV_C_GLASS_FG_88;
-        int prontos = 0, falta = -1, semOutro = -1, temSpin = 0;
+        int prontos = 0, falta = -1, semOutro = -1, temSpin = 0, temAviso = 0;
+        char prontosTxt[96] = "";
 
         for (i = 0; i < nm; i++) {
           if (f10s_membro_sem_fonte(ctx, m, &m->sala.m[i])) {
@@ -2904,7 +2914,7 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
           f10s_rosto_membro(ctx, m, &m->sala.m[semOutro], &u, &qn);
           snprintf(statusTxt, sizeof statusTxt, i18n("%d de %d prontos. %s está sem fonte."),
                    prontos, nm, qn ? qn : "");
-          stTok = NV_C_AMBER;
+          temAviso = 1;
         } else if (f10s_todos_prontos(ctx, m)) {
           snprintf(statusTxt, sizeof statusTxt, "%s", i18n("Todos prontos"));
           stTok = NV_C_PRESSURE_OK;
@@ -2913,7 +2923,17 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
           char ag[96];
           f10s_rosto_membro(ctx, m, &m->sala.m[falta], &u, &qn);
           snprintf(ag, sizeof ag, i18n("Aguardando %s"), qn ? qn : "");
+          /* «1 de 2 prontos  ·  Aguardando Rafa  ·  12 s»: tres partes com o
+           * mesmo vao. Se o idioma mudar a ordem, a frase inteira fica junta. */
           snprintf(statusTxt, sizeof statusTxt, i18n("%d de %d prontos · %s"), prontos, nm, ag);
+          {
+            char *sep = strstr(statusTxt, " · ");
+            if (sep && !strcmp(sep + strlen(" · "), ag)) {
+              *sep = '\0';
+              snprintf(prontosTxt, sizeof prontosTxt, "%s", statusTxt);
+              snprintf(statusTxt, sizeof statusTxt, "%s", ag);
+            }
+          }
           temSpin = 1;
         } else {
           snprintf(statusTxt, sizeof statusTxt, "%s", i18n("Aguardando a conexão com a sala"));
@@ -2921,63 +2941,68 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
         }
 
         /* M11: contador tabular em caixa fixa (congelado em L-10 / M10b). */
-        if (!semLocal && semOutro < 0 && m->sala.rel.estado == JSE_LOBBY && m->sala.autoMs > 0.0) {
+        /* A frase da queda e a da reconexao vao sem contagem (L-09, L-10). */
+        if (!semLocal && !t28a && !t28b && semOutro < 0 && m->sala.rel.estado == JSE_LOBBY && m->sala.autoMs > 0.0) {
           uint64_t autoLocal = (uint64_t)fmax(0.0, jsr_local(&m->rel, m->sala.autoMs));
           int faltaS = (int)f10_seconds(autoLocal, agoraMs);
-          if (t28b) {
-            if (ctx->statusFrozenS < 0) ctx->statusFrozenS = faltaS > 0 ? faltaS : 12;
-            faltaS = ctx->statusFrozenS;
-          } else {
-            ctx->statusFrozenS = -1;
-          }
           if (faltaS > 0) snprintf(segTxt, sizeof segTxt, i18n("%d s"), faltaS);
         }
 
         {
-          const float spinW = temSpin ? 32.0f : 0.0f;
-          TxtLinha lDot = f10s_medir_tok(TXT_PAPEL_BODY_L, "·", NV_C_GLASS_FG_66, 0.0f);
-          TxtLinha lSeg = segTxt[0] ? f10s_medir_tok(TXT_PAPEL_BODY_L, segTxt, NV_C_GLASS_FG_66, 60.0f) : (TxtLinha){0};
-          const float segBoxW = segTxt[0] ? (10.0f + (float)lDot.w + 10.0f + 50.0f) : 0.0f;
-          TxtLinha tl = f10s_medir_tok(TXT_PAPEL_BODY_L, statusTxt, stTok, 680.0f - spinW - segBoxW);
-          float totW = spinW + (float)tl.w + segBoxW;
+          const float marcaW = temSpin ? 42.0f : temAviso ? 40.0f : 0.0f;
+          const float vaoPonto = 12.0f;
+          TxtLinha lDot = f10s_medir_tok(TXT_PAPEL_BODY_L, "·", stTok, 0.0f);
+          TxtLinha lSeg = segTxt[0] ? f10s_medir_tok(TXT_PAPEL_BODY_L, segTxt, stTok, 70.0f) : (TxtLinha){0};
+          TxtLinha lPro = prontosTxt[0] ? f10s_medir_tok(TXT_PAPEL_BODY_L, prontosTxt, stTok, 320.0f) : (TxtLinha){0};
+          const float juncao = vaoPonto + (float)lDot.w + vaoPonto;
+          /* Caixa de dois digitos: o segundo troca sem mexer na linha centrada. */
+          const float segBoxW = segTxt[0] ? juncao + fmaxf(38.0f, (float)lSeg.w) : 0.0f;
+          const float proW = prontosTxt[0] ? (float)lPro.w + juncao : 0.0f;
+          TxtLinha tl = f10s_medir_tok(TXT_PAPEL_BODY_L, statusTxt, stTok, 690.0f - marcaW - proW - segBoxW);
+          float totW = marcaW + proW + (float)tl.w + segBoxW;
           float tx = r.x + (r.w - totW) * 0.5f;
+          float txA = stA * GFX_TOK_A(stTok);
           if (temSpin) {
-            F10Spinner spCopy = (falta >= 0 && falta < F10_UI_SEATS_MAX) ? ctx->seatSpin[falta] : ctx->reconSpin;
+            F10Spinner spCopy = (falta >= 0 && falta < F10_UI_SEATS_MAX && !t28a) ? ctx->seatSpin[falta] : ctx->reconSpin;
             F10SpinnerPose sp = f10_m10_step(&spCopy, 0.0, 1, 0, red);
             float sr, sg, sb, sa;
-            GfxRect irSp = { tx, sy + ((float)tl.h - 22.0f) * 0.5f, 22.0f, 22.0f };
-            f10s_anel_tok(irSp, 0.5f, 2.2f, NV_C_GLASS_DIVIDER, stA);
+            GfxRect irSp = { tx, sy + ((float)tl.h - 30.0f) * 0.5f, 30.0f, 30.0f };
+            f10s_anel_tok(irSp, 0.5f, 3.0f, NV_C_GLASS_DIVIDER, stA);
             f10s_unpack_tok(NV_C_GLASS_FG, &sr, &sg, &sb, &sa);
-            gfx_arco(irSp, 2.2f, (float)sp.start_turns, (float)sp.sweep_turns,
+            gfx_arco(irSp, 3.0f, (float)sp.start_turns, (float)sp.sweep_turns,
                      sr, sg, sb, sa * (float)sp.ring_alpha * stA);
-            tx += spinW;
+          } else if (temAviso) {
+            f10s_icone_tok((GfxRect){ tx, sy + ((float)tl.h - 26.0f) * 0.5f, 26.0f, 26.0f },
+                           "aj_triangle-alert", NV_C_AMBER, stA);
           }
-          txt_desenhar_alpha(tl, tx, sy, stA);
+          tx += marcaW;
+          if (prontosTxt[0]) {
+            txt_desenhar_alpha(lPro, tx, sy, txA);
+            tx += (float)lPro.w + vaoPonto;
+            txt_desenhar_alpha(lDot, tx, sy, txA);
+            tx += (float)lDot.w + vaoPonto;
+          }
+          txt_desenhar_alpha(tl, tx, sy, txA);
           if (segTxt[0]) {
-            float dx = tx + (float)tl.w + 10.0f;
-            txt_desenhar_alpha(lDot, dx, sy, stA * GFX_TOK_A(NV_C_GLASS_FG_66));
-            txt_desenhar_alpha(lSeg, dx + (float)lDot.w + 10.0f, sy, stA * GFX_TOK_A(NV_C_GLASS_FG_66));
+            float dx = tx + (float)tl.w + vaoPonto;
+            txt_desenhar_alpha(lDot, dx, sy, txA);
+            txt_desenhar_alpha(lSeg, dx + (float)lDot.w + vaoPonto, sy, txA);
           }
         }
       }
 
       /* Divisor + Fileira de acoes na base da Ilha */
-      f10s_cor_tok((GfxRect){ r.x + 32.0f, r.y + 392.0f, 696.0f, 1.0f }, 0.0f, NV_C_GLASS_DIVIDER, bodyA);
+      f10s_cor_tok((GfxRect){ r.x + 32.0f, r.y + 376.0f, 696.0f, 1.0f }, 0.0f, NV_C_GLASS_DIVIDER, bodyA);
       if (nActs > 0) {
-        float gap = 12.0f;
-        float btnW = (696.0f - gap * (float)(nActs - 1)) / (float)nActs;
-        float bx = r.x + 32.0f;
-        float by = r.y + 410.0f;
+        /* Cada acao do tamanho do seu rotulo, a fileira centrada (L-01, L-10, L-12). */
+        const float gap = 10.0f, pad = 16.0f;
+        float larg[F10S_MAX_ITEMS], somaW = gap * (float)(nActs - 1), bx;
+        float by = r.y + 405.0f;
+        const char *rots[F10S_MAX_ITEMS], *ics[F10S_MAX_ITEMS];
         for (i = 0; i < nActs; i++) {
-          int idx = nSeats + i;
-          int32_t act = items[idx].action_id;
-          int foc = (focusedIdx == idx);
-          int desab = (t28a && (act == F10_ACT_COMECAR || act == F10_ACT_AJUSTES || act == F10_ACT_CONVIDAR));
-          int transp = items[idx].destructive;
-          GfxRect br = { bx + (float)i * (btnW + gap), by, btnW, 60.0f };
           const char *rot = "";
           const char *ic = NULL;
-          switch (act) {
+          switch (items[nSeats + i].action_id) {
             case F10_ACT_COMECAR:
               rot = f10s_todos_prontos(ctx, m) ? i18n("Começar juntos") : i18n("Começar agora");
               ic = "aj_play";
@@ -3009,10 +3034,30 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
             default:
               break;
           }
-          if (regPtrSala && !desab) {
+          rots[i] = rot;
+          ics[i] = ic;
+          /* Medida sempre com o peso do foco: a fileira nao se mexe ao navegar.
+           * «Escolher fonte» e o convite principal da L-12 e leva folga dupla. */
+          larg[i] = f10s_medir_botao(rot, ic) - 64.0f +
+                    2.0f * (items[nSeats + i].action_id == F10_ACT_ESCOLHER_FONTE ? 32.0f : pad);
+          somaW += larg[i];
+        }
+        if (somaW > 696.0f) {   /* idioma longo: divide a linha por igual, com reticencias */
+          for (i = 0; i < nActs; i++) larg[i] = (696.0f - gap * (float)(nActs - 1)) / (float)nActs;
+          somaW = 696.0f;
+        }
+        bx = r.x + (r.w - somaW) * 0.5f;
+        for (i = 0; i < nActs; i++) {
+          int idx = nSeats + i;
+          GfxRect br = { bx, by, larg[i], 60.0f };
+          bx += larg[i] + gap;
+          if (regPtrSala) {
             f10s_pont_alvo(ctx, br, f10s_ptr_focar_sala, f10s_ptr_ativar_sala, idx, 0);
           }
-          f10s_desenhar_botao(ctx, br, rot, ic, foc, desab, transp, vid, bodyA);
+          /* L-09: durante a reconexao as acoes continuam com a tinta normal; o OK
+           * ja as ignora (f10s_executar_sala_ok). */
+          f10s_desenhar_botao(ctx, br, rots[i], ics[i], focusedIdx == idx, 0,
+                              items[idx].destructive, vid, bodyA);
         }
       }
     }
@@ -3072,7 +3117,7 @@ void f10_sala_desenhar_contagem(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraM
   /* Vidro: arte + veu unico 30% -> 60% exato (NV_C_VEU_MOMENTO_VIDRO). Solido: chapado #181A1F sem blur! */
   if (vid) {
     float veilRatio = (float)(ent.veil / F10_VEIL_GLASS_COUNTDOWN);
-    f10s_desenhar_fundo(ctx, m, 1.0f, 1);
+    f10s_desenhar_fundo(ctx, m, 1.0f, 1, fmaxf(0.0f, fminf(1.0f, (1.0f - veilRatio) * 2.0f)));
     if (veilRatio > 0.002f) {
       f10s_cor_tok(tela, 0.0f, NV_C_VEU_MOMENTO_VIDRO, veilRatio);
     }
@@ -3090,7 +3135,8 @@ void f10_sala_desenhar_contagem(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraM
     if (colon) (void)sscanf(colon + 1, "%d:%d", &tNum, &eNum);
     if (tNum > 0 && eNum > 0) snprintf(meta, sizeof meta, i18n("%s · Temporada %d · Episódio %d"), tit, tNum, eNum);
     else snprintf(meta, sizeof meta, "%s", tit);
-    f10s_texto_tok(TXT_PAPEL_CAPTION, meta, 120.0f + (float)th.w + 24.0f, 53.0f, NV_C_GLASS_FG_66, 1.0f, 900.0f);
+    f10s_texto_tok(layout_tv_ativo() ? TXT_VOD_18M : TXT_PAPEL_CAPTION, meta,
+                   120.0f + (float)th.w + 24.0f, 52.0f, NV_C_GLASS_FG_88, 1.0f, 900.0f);
   }
   if (ctx->surfPergunta.active) (void)f10_surf_eval(&ctx->surfPergunta, agoraMs, red);
   if (!ctx->surfPergunta.active || ctx->surfPergunta.last.g <= 0.005) {
@@ -3112,17 +3158,17 @@ void f10_sala_desenhar_contagem(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraM
     }
 
     snprintf(sDig, sizeof sDig, "%d", digit);
-    lNum = f10s_medir_tok(TXT_PAPEL_FLOW00_INITIAL, sDig, NV_C_GLASS_FG, 0.0f);
-    gfx_transformar(960.0f, 300.0f + (float)lNum.h * 0.5f, digSc * 1.32f, ctx->origemX, ctx->origemY);
-    txt_desenhar_alpha(lNum, (1920.0f - (float)lNum.w) * 0.5f, 300.0f, digA);
+    /* Numero de 112/600 na caixa de 112 (y 300 a 412); a frase comeca em 436. */
+    lNum = f10s_medir_tok(layout_tv_ativo() ? TXT_VOD_112S : TXT_PAPEL_FLOW00_INITIAL,
+                          sDig, NV_C_GLASS_FG, 0.0f);
+    gfx_transformar(960.0f, 356.0f, digSc, ctx->origemX, ctx->origemY);
+    txt_desenhar_alpha(lNum, (1920.0f - (float)lNum.w) * 0.5f, 356.0f - (float)lNum.h * 0.5f, digA);
     gfx_transformar(960.0f, 540.0f, 1.0f, ctx->origemX, ctx->origemY);
-    yFrase = 300.0f + (float)lNum.h * 1.24f + 24.0f;
-  } else {
-    yFrase = 412.0f;
   }
+  yFrase = 436.0f;
   f10s_frase_contagem(ctx, m, frase, sizeof frase);
-  lFr = f10s_medir_tok(TXT_PAPEL_BODY_L, frase, NV_C_GLASS_FG_88, 1200.0f);
-  txt_desenhar_alpha(lFr, (1920.0f - (float)lFr.w) * 0.5f, yFrase, 1.0f);
+  lFr = f10s_medir_tok(layout_tv_ativo() ? TXT_CB_24M : TXT_PAPEL_BODY_L, frase, NV_C_GLASS_FG_88, 1200.0f);
+  f10s_linha_tok(lFr, (1920.0f - (float)lFr.w) * 0.5f, yFrase, NV_C_GLASS_FG_88, 1.0f);
 
   /* Discos dos membros voando dos lugares da Ilha ate a fileira central (anim_saida 320 ms) */
   if (m && m->sala.n > 0) {
@@ -3131,28 +3177,31 @@ void f10_sala_desenhar_contagem(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraM
     float gap = 40.0f, itemW = 88.0f;
     float totW = (float)nm * itemW + (float)(nm - 1) * gap;
     float baseX = (1920.0f - totW) * 0.5f;
-    float baseY = yFrase + (float)lFr.h + 60.0f;
+    float baseY = 529.0f;
     float tDisc = (float)ent.disc_t;
 
     for (i = 0; i < nm; i++) {
       const JsMembro *p = &m->sala.m[i];
       const char *url = NULL, *quem = NULL;
-      float srcX = 1144.0f + (float)i * 232.0f + 72.0f;
-      float srcY = 135.0f;
+      /* Sai do anel de 118 do lugar e chega ao de 88 da fileira. */
+      float srcX = 1144.0f + (float)i * 232.0f + 57.0f;
+      float srcY = 121.0f;
+      float lado = 118.0f + (88.0f - 118.0f) * tDisc;
+      float esc = lado / 88.0f;
       float dstX = baseX + (float)i * (itemW + gap);
       float dstY = baseY;
       float px = srcX + (dstX - srcX) * tDisc;
       float py = srcY + (dstY - srcY) * tDisc;
       float discA = p->on ? 1.0f : (float)F10_M5_DROP_ALPHA;
-      GfxRect ring = { px, py, 88.0f, 88.0f };
-      GfxRect av = { px + 8.0f, py + 8.0f, 72.0f, 72.0f };
+      GfxRect ring = { px, py, lado, lado };
+      GfxRect av = { px + 8.0f * esc, py + 8.0f * esc, 72.0f * esc, 72.0f * esc };
 
       f10s_rosto_membro(ctx, m, p, &url, &quem);
       f10s_anel_tok(ring, 0.5f, 3.0f, p->on ? NV_C_PRESSURE_OK : NV_C_GLASS_DIVIDER, discA);
       f10s_desenhar_avatar_disco(av, url, quem, p->id, i, discA);
       f10s_texto_centro_tok(TXT_PAPEL_CAPTION,
                             !strcmp(p->id, m->eu) ? i18n("Você") : (quem ? quem : ""),
-                            px + 44.0f, py + 100.0f, NV_C_GLASS_FG_88, discA, 110.0f);
+                            px + lado * 0.5f, py + lado + 12.0f, NV_C_GLASS_FG_88, discA, 110.0f);
     }
   }
 
@@ -3190,8 +3239,8 @@ void f10_sala_desenhar_cinema(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs)
   f10s_cor_tok(tela, 0.0f, vid ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, veilA);
   {
     const float posT[2] = { 0.0f, 1.0f };
-    const unsigned corT[2] = { f10s_pack_rgba(0, 0, 0, (int)(110.0f * headerA)), f10s_pack_rgba(0, 0, 0, 0) };
-    gfx_degrade((GfxRect){ tela.x, tela.y, tela.w, 180.0f }, 0.0f, 0, 2, posT, corT);
+    const unsigned corT[2] = { f10s_pack_rgba(0, 0, 0, (int)(89.0f * headerA)), f10s_pack_rgba(0, 0, 0, 0) };
+    gfx_degrade((GfxRect){ tela.x, tela.y, tela.w, 200.0f }, 0.0f, 0, 2, posT, corT);
   }
   {
     const float posB[2] = { 0.0f, 1.0f };
@@ -3229,7 +3278,7 @@ void f10_sala_desenhar_cinema(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs)
       } else {
         snprintf(leg, sizeof leg, "%s", tit);
       }
-      f10s_texto_tok(TXT_PAPEL_CAPTION, leg, 120.0f + (float)th.w + 24.0f, 53.0f,
+      f10s_texto_tok(layout_tv_ativo() ? TXT_VOD_18M : TXT_PAPEL_CAPTION, leg, 120.0f + (float)th.w + 24.0f, 52.0f,
                      NV_C_GLASS_FG_88, headerA, 1080.0f);
     }
 
@@ -3340,7 +3389,7 @@ float f10_sala_bloco_fontes_h(const F10UiCtx *ctx, const JsMotor *m) {
   (void)ctx;
   if (!m || m->sala.n <= 0) return 0.0f;
   n = m->sala.n < F10_UI_SEATS_MAX ? m->sala.n : F10_UI_SEATS_MAX;
-  return 44.0f + 12.0f + (float)n * 60.0f + 16.0f;
+  return 44.0f + 12.0f + (float)n * 60.0f + 21.0f;
 }
 
 void f10_sala_bloco_fontes_desenhar(F10UiCtx *ctx, const JsMotor *m,
@@ -3380,9 +3429,10 @@ void f10_sala_bloco_fontes_desenhar(F10UiCtx *ctx, const JsMotor *m,
                                url, quem, p->id, i, p->on ? a : 0.45f * a);
 
     nomeExib = !strcmp(p->id, m->eu) ? i18n("Você") : (quem ? quem : "");
-    f10s_texto_tok(TXT_PAPEL_BODY, nomeExib, x + 76.0f, ry + 8.0f, NV_C_GLASS_FG, a, w * 0.42f);
+    f10s_texto_tok(TXT_PAPEL_BODY_L, nomeExib, x + 76.0f, ry + 4.0f, NV_C_GLASS_FG, a, w * 0.42f);
 
-    if (p->on && p->fonte[0] && !sem) {
+    /* Sem a fonte pronta a linha diz o aparelho (L-13: «Samsung · Tizen»). */
+    if (p->on && p->fonte[0] && pr) {
       if (p->altura > 0) {
         char res[24];
         snprintf(res, sizeof res, "%dp", p->altura);
@@ -3393,7 +3443,7 @@ void f10_sala_bloco_fontes_desenhar(F10UiCtx *ctx, const JsMotor *m,
     } else {
       snprintf(detBuf, sizeof detBuf, "%s", f10s_plataforma_texto(p));
     }
-    f10s_texto_tok(TXT_PAPEL_CAPTION, detBuf, x + 76.0f, ry + 34.0f, NV_C_GLASS_FG_66, a, w * 0.42f);
+    f10s_texto_tok(TXT_PAPEL_CAPTION, detBuf, x + 76.0f, ry + 35.0f, NV_C_GLASS_FG_66, a, w * 0.42f);
 
     stTok = sem ? NV_C_AMBER : pr ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_88;
     if (sem) {

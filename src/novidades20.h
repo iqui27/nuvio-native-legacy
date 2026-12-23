@@ -1,11 +1,9 @@
 // GUIA DAS NOVIDADES DA 2.0 (mockup aprovado 05-whatsnew-20.html).
 //
 // Tela inteira, no lugar do cartao da 1.8.0 como o UNICO "primeira vez" daqui
-// em diante: hero (Começar o guia / Só o que muda pra mim / Ver depois), dez
-// capitulos com uma cena viva a esquerda (OK troca o estado da cena), a faixa
-// de capitulos por tema, o resumo "O que muda pra você" em tres colunas, a
-// tela final apontando para Ajustes › Sobre e ajuda › Guia de uso e o dialogo
-// "Sair do guia?".
+// em diante: abertura (V01: Iniciar guia / Só o que mudou / Ver depois), onze
+// capitulos com a parte do app de que falam a direita (V02), o resumo "O que
+// muda pra você" em tres colunas, a tela final (V03) e "Sair do guia?" (V04).
 //
 // QUANDO ABRE (decisao do dono, 05/10): UMA vez, na primeira abertura da 2.0,
 // para TODO MUNDO — quem atualiza e quem instala do zero (este ganha tambem o
@@ -51,14 +49,13 @@ void novidades20_aparelho(int dev);   // forca o aparelho (-1 = o da build)
 int  novidades20_dev(void);
 int  novidades20_telas(void);         // telas na lista atual (hero..fim)
 int  novidades20_tela(void);          // indice da tela atual
-int  novidades20_tela_tipo(int i);    // capitulo 0..9 ou N20_HERO/RESUMO/FIM
-int  novidades20_estado(int cap);     // estado da cena do capitulo
-int  novidades20_estados(int cap);
+int  novidades20_tela_tipo(int i);    // capitulo 0..10 ou N20_HERO/RESUMO/FIM
 int  novidades20_essencial(void);
 int  novidades20_saindo(void);        // "Sair do guia?" aberto
 int  novidades20_foco(void);          // botao em foco (hero, fim ou dialogo)
-// 1 = a linha `l` (0..2) ou o "Também" `e` (3..) do capitulo existe aqui.
-int  novidades20_disponivel(int cap, int item);
+// 1 = o item (0..N20_NAPARELHO-1) da coluna "No seu aparelho" existe aqui.
+#define N20_NAPARELHO 6
+int  novidades20_disponivel(int item);
 const char *novidades20_cap_nome(int cap);
 void novidades20_ir(int tela);        // pula sem transicao (capturas)
 const char *novidades20_dev_nome(void);
