@@ -16,6 +16,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "f07_motion.h"
+#include "relogiocap.h"
 
 #define CEL_FN static __attribute__((unused))
 #ifndef CEL_ROTULAR
@@ -879,7 +880,7 @@ static void celPasso(float dt) {
 // Geometria do atlas Rtf01. A Ilha do player (A-01, A-10, A-11) e compacta.
 // Fora do player J-12/J-17 usam a versao larga, com ate tres cristais.
 enum {
-  NV_CEL_ILHA_Y = 31, NV_CEL_CAPSULA_W = 173, NV_CEL_CAPSULA_H = 64,
+  NV_CEL_ILHA_Y = 31, NV_CEL_CAPSULA_W = (int)REL_W, NV_CEL_CAPSULA_H = 64,
   NV_CEL_ILHA_W = 640, NV_CEL_ILHA_H = 176, NV_CEL_J_W = 700, NV_CEL_J_H = 200,
   NV_CEL_SELO_ILHA = 80, NV_CEL_SELO_J = 96, NV_CEL_SELO_ALTO = 260, NV_CEL_SELO_PLATINA = 300,
   NV_CEL_BRILHO = 820, NV_CEL_BRILHO_PECAS = 620, NV_CEL_FLASH = 720, NV_CEL_PECA = 120,

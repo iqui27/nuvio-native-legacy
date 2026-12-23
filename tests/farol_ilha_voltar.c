@@ -155,6 +155,8 @@ void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float raio, float s,
   (void)r; (void)t; (void)m; (void)f; (void)raio; (void)s; (void)a;
   (void)cr; (void)cg; (void)cb; (void)ca;
 }
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) {}
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
   (void)r; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -259,6 +261,10 @@ void  desempenho_linha(int forma, float x, float yc, float a)  { (void)forma; (v
 float desempenho_linha_w(int forma)                            { (void)forma; return 0.0f; }
 void  menu_avatar(float x, float y, float size, float alpha)   { (void)x; (void)y; (void)size; (void)alpha; }
 void menu_avatar_perfil(float x, float y, float size, float alpha) { menu_avatar(x, y, size, alpha); }
+void menu_avatar_d21(float x, float y, float size, float alpha) { menu_avatar(x, y, size, alpha); }
+unsigned gfx_mat_foco_tinta(void) { return GFX_CINZA_RGB(16); }
+int   ajustes_idioma(void) { return 0; }
+TxtEstilo sinopse_estilo(TxtEstilo original) { return original; }
 unsigned ajustes_tinta_sobre_acento(void) { return GFX_CINZA_RGB(255); }
 float plrui_botao(float x, float y, const char *rotulo, const char *icone, float foco, float a) {
   (void)x; (void)y; (void)rotulo; (void)icone; (void)foco; (void)a; return 0.0f;

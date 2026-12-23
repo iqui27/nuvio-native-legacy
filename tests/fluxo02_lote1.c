@@ -97,9 +97,10 @@ static void ilhaMais(void) {
   CONF(detmais_foco() == 0, "nascendo: Baixo nao anda");
   CONF(mais(SDL_KEYDOWN, SDLK_RETURN) == -1 && mais(SDL_KEYUP, SDLK_RETURN) == -1 && detmais_aberto(),
        "nascendo: OK nao escolhe linha invisivel");
-  // O QUADRO EM QUE A SUPERFICIE PASSA DE 0,96: as linhas ainda estao em 0.
-  for (i = 0; i < 400 && detmais_visivel() <= .96f; i++) detmais_avancar(1.0f / 60.0f);
-  CONF(detmais_visivel() > .96f && !detmais_pronto(), "superficie assentou, linhas ainda invisiveis: nao pronta");
+  // Um movimento so: as linhas entram com a superficie ainda crescendo, e a
+  // ilha so fica pronta quando ela assenta. Ate la o OK nao escolhe.
+  for (i = 0; i < 400 && detmais_visivel() <= .9f; i++) detmais_avancar(1.0f / 60.0f);
+  CONF(detmais_visivel() < .96f && !detmais_pronto(), "superficie a 90%: ainda nao pronta");
   CONF(mais(SDL_KEYDOWN, SDLK_RETURN) == -1 && mais(SDL_KEYUP, SDLK_RETURN) == -1 && detmais_aberto(),
        "nesse quadro o OK ainda nao escolhe");
   for (i = 0; i < 90; i++) detmais_avancar(1.0f / 60.0f);

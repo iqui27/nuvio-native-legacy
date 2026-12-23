@@ -65,6 +65,13 @@ void gfx_luz_canto(GfxRect r, float raio, float x, float y, float alcance,
 int ajustes_relogio_12h(void) { return 0; }
 unsigned ajustes_tinta_sobre_acento(void) { return NV_C_ACCENT_INK >> 8; }
 
+/* Fracos: a suíte que liga o arquivo de produção fica com o dele. */
+__attribute__((weak)) unsigned gfx_mat_foco_tinta(void) { return NV_C_ACCENT_INK; }
+__attribute__((weak)) int layout_modo_mobile(void) { return 0; }
+__attribute__((weak)) void menu_avatar_d21(float x, float y, float size, float alpha) {
+  (void)x; (void)y; (void)size; (void)alpha;
+}
+
 void gfx_material_tv(GfxRect r, float raio, int papel, float a) {
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.001f) return;
   if (papel == GFX_MAT_FOCO) {

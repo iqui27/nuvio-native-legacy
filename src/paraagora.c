@@ -78,7 +78,7 @@ static Uint32 cenaT0;               // troca da arte 520 ms + aproximacao 15 s
 static char cenaUrl[NV_ARTE_URL_MAX], cenaAntes[NV_ARTE_URL_MAX];
 static Uint32 paginaT0;             // troca de pagina 300 ms
 static float navLarg[5], navRot[5];
-static float xIlha = 1667.0f;
+static float xIlha = 1683.0f;
 // Rodape: a frase de estado a direita ("Salvo neste dispositivo", "Acao
 // desfeita"...), 6 s. desfazerAte: ate quando o OK abre a confirmacao da ilha.
 static char status[128]; static Uint32 statusT0;
@@ -1159,7 +1159,7 @@ static void cabecalho(int comMenu, float a) {
     x += larg[i] + 4.0f;
   }
   // Movimento: disco de vidro a esquerda da ilha do relogio.
-  GfxRect m = { xIlha - 17.0f - 56.0f, 34.0f, 56.0f, 56.0f };
+  GfxRect m = { xIlha - 17.0f - 56.0f, 35.0f, 56.0f, 56.0f };
   int mf = area == F_NAV && navFoco == 4 && vista == V_INICIO;
   if (mf) cor(m, 0.5f, NV_C_HOME21_C_F4F5F7FF, a);
   else { if (ajustes_vidro()) gfx_vidro_chip(m, 0.5f, 0.0f, a); cor(m, 0.5f, NV_C_GLASS_ISLAND, a); }

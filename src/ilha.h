@@ -161,6 +161,9 @@ typedef struct {
   // ilha_aviso_dispensado entrega a chave uma vez (o Farol cala o veredito
   // por 24 h). So vale com a pilula desenhada no quadro anterior.
   int dispensavel;
+  // P-19 (sGVST): 1 = na TV a hora, o fio e o avatar do relogio seguem na ponta
+  // direita da pilula, ao lado da frase. Com o relogio desligado, so a frase.
+  int comHora;
 } IlhaAvisoEx;
 void ilha_avisar_ex(const IlhaAvisoEx *a);
 // Embrulha `s` em ILHA_FORTE em `dst` (devolve dst), para passar como %s.

@@ -185,6 +185,10 @@ typedef struct {
   // e tingir o segundo como marca pinta um QUADRADO CHAPADO (o "logo branco"
   // do guia na C9, 25/09/2026). Ver tex_logo_tom_unico.
   int desvio1;
+  // QUANTO DA ARTE E OPACO, em %, MAIS UM (0 = ainda nao medido, como desvio1).
+  // Um logo recortado pode encostar nas quatro bordas (as letras cheias do
+  // Marvel Studios) e a borda dele sai opaca: so a area diz que ele e vazado.
+  int opaco1;
   // COR DE FUNDO da arte: a media da BORDA quando ela e opaca (logo com
   // fundo proprio), -2 quando a borda e transparente (logo recortado), -1
   // enquanto nao se sabe. Ver tex_cor_fundo.
@@ -3574,7 +3578,7 @@ static int threadDecode(void *arg) {
     // na mao e roda em prioridade baixa. Amostra de 4 em 4 nos dois eixos —
     // 1/16 dos pixels bastam para dizer se uma arte e escura, e a conta inteira
     // num logo de 700x271 seria trabalho sem retorno.
-    int lumMedia = -1, cromaMedia = 0, desvio1 = 0;
+    int lumMedia = -1, cromaMedia = 0, desvio1 = 0, opaco1 = 0;
     int corR = -1, corG = 0, corB = 0, opaca = 0;
     // OPACA DE PONTA A PONTA? JPEG e WebP lossy simples respondem pelo formato,
     // sem custo; os formatos/casos com alfa possivel continuam na varredura exata (para no primeiro
@@ -3584,13 +3588,14 @@ static int threadDecode(void *arg) {
     opaca = arteOpaca(conv, fmtDec, nFmtDec);
     if (conv && conv->format->BytesPerPixel == 4) {
       const unsigned char *px = (const unsigned char *)conv->pixels;
-      long soma = 0, somaC = 0, n = 0;
+      long soma = 0, somaC = 0, n = 0, nTudo = 0;
       double soma2 = 0.0;
       int yy, xx;
       for (yy = 0; yy < conv->h; yy += 4) {
         const unsigned char *ln = px + (size_t)yy * conv->pitch;
         for (xx = 0; xx < conv->w; xx += 4) {
           const unsigned char *q = ln + (size_t)xx * 4;   // ABGR8888: R,G,B,A
+          nTudo++;
           if (q[3] < 200) continue;                       // so o que e opaco
           { int lu = (q[0] * 299 + q[1] * 587 + q[2] * 114) / 1000;
             soma += lu; soma2 += (double)lu * (double)lu; }
@@ -3600,6 +3605,7 @@ static int threadDecode(void *arg) {
           n++;
         }
       }
+      if (nTudo > 0) opaco1 = (int)(n * 100 / nTudo) + 1;
       if (n > 0) {
         double m = (double)soma / (double)n, v = soma2 / (double)n - m * m;
         lumMedia = (int)(soma / n); cromaMedia = (int)(somaC / n);
@@ -3720,6 +3726,7 @@ static int threadDecode(void *arg) {
         }
       itens[idx].croma = cromaMedia;
       itens[idx].desvio1 = desvio1;
+      itens[idx].opaco1 = opaco1;
       itens[idx].corR = corR; itens[idx].corG = corG; itens[idx].corB = corB;
       itens[idx].sup = conv;
       if (conv) {
@@ -4984,6 +4991,19 @@ int tex_cor_fundo(const char *caminho, float *r, float *g, float *b) {
   }
   SDL_UnlockMutex(mtx);
   return ok;
+}
+
+int tex_vazada(const char *caminho) {
+  int r = 0;
+  unsigned long h;
+  int i;
+  if (!caminho || !*caminho) return 0;
+  h = hashCaminho(caminho);
+  BUSCA_MEDIDA(i, caminho, h);
+  if (i >= 0 && itens[i].tex && itens[i].opaco1 > 0)
+    r = itens[i].opaco1 - 1 < NV_ARTE_VAZADA_OPACO;
+  SDL_UnlockMutex(mtx);
+  return r;
 }
 
 int tex_logo_tom_unico(const char *caminho) {

@@ -97,6 +97,8 @@ void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float px, float py,
   (void)r; (void)t; (void)m; (void)f; (void)px; (void)py; (void)ra;
   (void)cr; (void)cg; (void)cb; (void)ca;
 }
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) {}
 void gfx_cor(GfxRect r, float ra, float cr, float cg, float cb, float ca) {
   (void)r; (void)ra; (void)cr; (void)cg; (void)cb; (void)ca;
 }

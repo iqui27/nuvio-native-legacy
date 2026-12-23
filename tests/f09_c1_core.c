@@ -11,6 +11,7 @@
 static int stVidro = 1, stContorno = 1, stReduzida = 0, stLeves = 0, stMinimos = 0;
 static unsigned stTintaAcento = NV_C_OSK_FOCUS_INK >> 8;
 int gfx_vidro_sem_aro = 0;
+int layout_modo_mobile(void) { return 0; }
 static int cntFocoDraw = 0, cntMatTv = 0, cntBlurObter = 0, cntCor = 0, cntTxtDraw = 0;
 static int cntRecortePush = 0, cntRecortePop = 0;
 static GfxRect lastRecorte = {0};
@@ -24,6 +25,7 @@ int ajustes_vidro(void) { return stVidro; }
 int ajustes_vidro_contorno(void) { return stContorno; }
 int ajustes_animacoes_reduzidas(void) { return stReduzida; }
 unsigned ajustes_tinta_sobre_acento(void) { return stTintaAcento; }
+unsigned gfx_mat_foco_tinta(void) { return 0x0B0C0EFFu; }
 int gfx_efeitos_leves(void) { return stLeves; }
 int gfx_efeitos_minimos(void) { return stMinimos; }
 

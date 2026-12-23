@@ -14,6 +14,7 @@
 // (Pessoas, Modo, PIN, Botoes). Numeros do controle digitam o PIN; sem eles,
 // setas navegam no teclado S-33 e OK confirma. P-23 mantém o seletor original.
 #include "travaui.h"
+#include "relogiocap.h"
 #include "trava.h"
 #include "travarede.h"
 #include "perfis.h"
@@ -225,7 +226,7 @@ enum { PIN_ALVO_NADA = 0, PIN_ALVO_ASSISTIR, PIN_ALVO_GERENCIAR, PIN_ALVO_DESFAZ
 // A Ilha-relogio em repouso (origem do morph).
 #define TU_ILHA_X   (NV_TELA_W - NV_SP_TV_SAFE - TU_ILHA_W)
 #define TU_ILHA_Y     31.0f
-#define TU_ILHA_W    173.0f
+#define TU_ILHA_W    REL_W
 #define TU_ILHA_H     64.0f
 // Tempos T-04 r3 (ms): abrir expo, marco M, fecho 180 x g0, reduzido fixo 120.
 #define TU_ABRIR_MS  320.0f
@@ -2983,7 +2984,7 @@ static void desenhaEsperaF10(float a, Uint32 agora) {
   snprintf(lbl[2], sizeof lbl[2], "%s", i18n("Sair desta trava"));
 
   txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_T34B, hdr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
-                                     r.w - padX * 2.0f - 150.0f),
+                                     r.w - padX * 2.0f - 170.0f),
                      r.x + padX, r.y + 42.0f, a);
   juntosui_desenhar_relogio(r.x + r.w - padX, r.y + 40.0f, a);
 
