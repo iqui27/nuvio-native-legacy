@@ -40,6 +40,9 @@ void senseui_desenhar(Uint32 agora);
 // Consumidores one-shot lidos por app.c a cada quadro:
 int  senseui_pediu_central(void);
 int  senseui_pediu_titulo(char *imdbOut, size_t cap, int *catIdxOut);
+// Junto do titulo pedido: tocar do ponto salvo ou do comeco (O3-01). Consome.
+enum { PED_ABRIR = 0, PED_RETOMAR, PED_INICIO };
+int  senseui_pediu_tocar(void);
 int  senseui_pediu_titulo_ep(char *imdbOut, size_t cap, int *catIdxOut,
                              int *tempOut, int *epOut);
 int  senseui_pediu_comparar(int *catIndices, int max);
