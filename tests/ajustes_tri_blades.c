@@ -118,8 +118,25 @@ static void movimento(void) {
       if (pgV.n > 14) assert(andou > 6); }
     // Movimento reduzido: o trilho chega no mesmo quadro.
     valor[AJ_ANIM] = 1; triIrSecoes(); pgAtualizar(dt); assert(pgP == 0);
-    triEntrar(AJS_APARENCIA); pgAtualizar(dt); assert(pgP == 1);
+    for (int i = 0; i < hz; ++i) pgAtualizar(dt);
+    assert(pgListaA == 0);
+    // o conteúdo funde em 120 ms, sem corte seco.
+    triEntrar(AJS_APARENCIA); pgAtualizar(0.02f); assert(pgP == 1 && pgListaA > 0 && pgListaA < 0.5f);
+    for (int i = 0; i < hz; ++i) pgAtualizar(dt);
+    assert(pgListaA == 1);
     valor[AJ_ANIM] = 0;
+    // Uma chave que esconde as linhas de baixo: elas apagam onde estavam, o texto
+    // do inspetor funde e a página não troca.
+    { int bloco = block(AJS_FONTES, "Servidores pessoais"), antesN;
+      triIrSecoes(); triEntrar(AJS_FONTES); focar(bloco); triSubEntrar(bloco); pgSujo = 1;
+      for (int i = 0; i < 2 * hz; ++i) pgAtualizar(dt);
+      antesN = pgV.n;
+      key(SDLK_RETURN); pgSujo = 1; pgAtualizar(dt);
+      assert(pgV.n != antesN && pgInT < 1 && pgTroca == 1);
+      if (pgV.n > antesN) { for (int i = 0; i < hz; ++i) pgAtualizar(dt); antesN = pgV.n; key(SDLK_RETURN); pgSujo = 1; pgAtualizar(dt); }
+      assert(pgV.n < antesN && pgSaem.n == antesN - pgV.n && pgSaemT < 1);
+      for (int i = 0; i < hz; ++i) pgAtualizar(dt);
+      assert(pgSaemT == 1); }
 
     ajMovReiniciar();
     valor[AJ_ATMOS] = 1;

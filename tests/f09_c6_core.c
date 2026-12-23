@@ -289,9 +289,11 @@ static void testarT7aCrossfade(void) {
   assentarN20();
   assert(novidades20_tela_estado() == M21_FECHADO);
 
-  /* RM contract: MT (telaP5) dry cut 0 ms on open/close, P5 Pergunta (sairP5) 120 ms fade */
+  /* RM contract: MT (telaP5) 120 ms fade on open/close (was a dry cut), P5 Pergunta (sairP5) 120 ms fade */
   valor[AJ_ANIM] = 1;
   novidades20_abrir(0);
+  assert(novidades20_tela_estado() == M21_ABRINDO);
+  novidades20_atualizar(0.125f, 3115u);
   assert(novidades20_tela_estado() == M21_ABERTO);
   enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
   assert(novidades20_saindo() == 1 && novidades20_sair_estado() == M21_ABRINDO);
@@ -301,6 +303,7 @@ static void testarT7aCrossfade(void) {
   assert(novidades20_sair_estado() == M21_ABERTO);
   enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
   enviarTecla(SDLK_RETURN, 0, novidades20_evento);
+  novidades20_atualizar(0.125f, 3366u);
   assert(novidades20_tela_estado() == M21_FECHADO);
   valor[AJ_ANIM] = 0;
   assentarN20();

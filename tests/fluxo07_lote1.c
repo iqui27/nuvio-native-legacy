@@ -312,6 +312,9 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g, in
   (void)maxW; return txt_linha_bruta(estilo, s, r, g, b, a);
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float alpha) {
+  (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)alpha;
+}
 
 void plrui_limpar_sep(char *s) { (void)s; }
 void plrui_material_plano(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }

@@ -204,6 +204,9 @@ static int cartaoCiclo = -1;
 static IlhaFade fadeVis, fadeModal, fadeCorpo;
 static Uint32 conteudoDesde;
 static int reduziu;
+// Reduzido: a pilula apaga neste comeco do fade e o painel acende no resto
+// (e ao contrario ao fechar). Um de cada vez, sem corte e sem um sobre o outro.
+#define REDUZ_TROCA 0.34f
 static struct {
   int alvo, cartao;
   Uint32 desde;
@@ -4023,14 +4026,17 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       snprintf(mostraChave, sizeof mostraChave, "%s", ch);
       mostraC = cartoes[cartaoVez]; mostraQual = cartaoVez;
     }
-    if (reduz && (trocando || !reduziu)) {
+    // No reduzido o conteudo velho apaga em 48 ms, com a pilula parada, e o novo
+    // acende nos 72 que faltam: trocar os dois num quadro deixava a pilula vazia.
+    if (reduz && (!reduziu || A < 0.05f) && (trocando || !reduziu)) {
       mostra = alvo; conteudoDesde = agora; dsMostra = dsVez; trocando = 0;
       snprintf(mostraChave, sizeof mostraChave, "%s", ch);
     }
     if (trocando) {
-      conteudoA = ajustes_animacoes_reduzidas() ? 0.0f : conteudoA - dt / CONTEUDO_SAI_S;
+      conteudoA -= reduz ? dt * 1000.0f / (NV_MOTION_FADE_REDUCED_MS * 0.4f) : dt / CONTEUDO_SAI_S;
       if (conteudoA < 0.02f) {
-        mostra = alvo; conteudoA = 0.0f; dsMostra = dsVez; trocando = 0; entrando = 2;
+        mostra = alvo; conteudoA = 0.0f; dsMostra = dsVez; trocando = 0; entrando = reduz ? 0 : 2;
+        conteudoDesde = agora - (Uint32)(dt * 1000.0f);   // ja acende neste quadro
         snprintf(mostraChave, sizeof mostraChave, "%s", ch);
         if (alvo == M_CARTAO) { mostraC = cartoes[cartaoVez]; mostraQual = cartaoVez; }
         if (alvo == M_AVISO) mostraA = cur;
@@ -4071,12 +4077,13 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       fadeModal = (IlhaFade){agora, anim_clamp(modalT, 0.0f, 1.0f), modalT >= 1.0f};
       fadeCorpo = (IlhaFade){agora, anim_clamp(corpoT, 0.0f, 1.0f), corpoT >= 1.0f};
     }
-    if (vis || A <= 0.0f) { W = alvoW; H = alvoH; }
+    if (!trocando && (vis || A <= 0.0f)) { W = alvoW; H = alvoH; }
     vW = vH = 0.0f;
     A = ilha_fade_passo(&fadeVis, agora, vis);
-    conteudoA = anim_clamp((float)(agora - conteudoDesde) / NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f);
+    if (!trocando) conteudoA = anim_clamp((float)(agora - conteudoDesde) / (NV_MOTION_FADE_REDUCED_MS * 0.6f), 0.0f, 1.0f);
     alfaModal = ilha_fade_passo(&fadeModal, agora, modalAberto);
     alfaCorpo = ilha_fade_passo(&fadeCorpo, agora, corpoT > 0.0f);
+    corpoT = alfaCorpo > REDUZ_TROCA ? 1.0f : 0.0f;
   } else {
     W = molaIlha(&vW, W, alvoW, dt);
     H = molaIlha(&vH, H, alvoH, dt);
@@ -4093,10 +4100,10 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   relogioFocoA = modal21_foco(&relogioFocado, 0, relogioFocado);
   if (perguntaDiario()) {
     modalV = 0.0f;
-    modalT = reduz && (modalAberto || d12.folha.v > 0.0f) ? 1.0f : d12.folha.v;
+    modalT = reduz ? (d12.folha.v > REDUZ_TROCA ? 1.0f : 0.0f) : d12.folha.v;
     alfaModal = d12.folha.v;
     fadeModal = (IlhaFade){agora, alfaModal, modalAberto};
-  } else if (reduz) { modalT = modalAberto ? 1.0f : 0.0f; modalV = 0.0f; }
+  } else if (reduz) { modalT = alfaModal > REDUZ_TROCA ? 1.0f : 0.0f; modalV = 0.0f; }
   else modalT = molaIlhaWZ(&modalV, modalT, modalAberto ? 1.0f : 0.0f, dt, MODAL_MOLA_W, MODAL_MOLA_Z);
   if (!modalAberto && (perguntaDiario() ? d12.folha.v <= 0.0f : modalT < 0.01f)) {
     modalT = 0.0f; modalV = 0.0f;
@@ -4170,7 +4177,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       // Um sai quando o outro entra: o cartao nunca atravessa a tela vazio.
       aPil = 1.0f - modalT / 0.42f; if (aPil < 0.0f) aPil = 0.0f;
       aMod = (modalT - 0.38f) / 0.50f; aMod = aMod < 0.0f ? 0.0f : aMod > 1.0f ? 1.0f : aMod;
-      if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { aPil = modalAberto ? 0.0f : 1.0f; aMod = modalAberto ? 1.0f : 0.0f; }
+      if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { aPil = 0.0f; aMod = 1.0f; }
     }
     // O CORPO E A MESMA PILULA ESTICADA, como o modal: um retangulo so, da
     // pilula ao painel ancorado no canto dela. A hora (relogio sozinho) nao
@@ -4198,14 +4205,14 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       if (anim_politica_reduzida || ajustes_animacoes_reduzidas() || gfx_efeitos_minimos())
         aMod = corpoT >= 0.5f ? 1.0f : 0.0f;
     }
-    if (diario) {
+    if (diario && (!reduz || modalT > 0.0f)) {
       aPil = 0.0f;
       aMod = reduz ? 1.0f : anim_suave((modalT - .60f) / .40f);
     }
     if (reduz) {
-      if (modalT > 0.0f) { aMod = 1.0f; camadaA *= alfaModal; }
-      else if (corpoT > 0.0f) { aMod = aHora = 1.0f; camadaA *= alfaCorpo; }
-      else camadaA *= 1.0f - fmaxf(alfaModal, alfaCorpo);
+      if (modalT > 0.0f) { aMod = 1.0f; camadaA *= (alfaModal - REDUZ_TROCA) / (1.0f - REDUZ_TROCA); }
+      else if (corpoT > 0.0f) { aMod = aHora = 1.0f; camadaA *= (alfaCorpo - REDUZ_TROCA) / (1.0f - REDUZ_TROCA); }
+      else camadaA *= 1.0f - fmaxf(alfaModal, alfaCorpo) / REDUZ_TROCA;
     }
     // A PILULA RECEBE O QUADRO: depois do pouso ela cresce ~6% e assenta
     // (ilha_voo_pulso), em volta do proprio centro. So o vidro; o conteudo

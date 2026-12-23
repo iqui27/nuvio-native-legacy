@@ -245,11 +245,14 @@ static int has_scale_near(float sc) {
 
 /* ---- Stubs de subsistemas para src/juntosui_sala.inc --------------------- */
 int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada;
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
 float gfx_escala_ui(void) { return 1.0f; }
 const char *i18n(const char *s) { return s ? s : ""; }
 int ajustes_vidro(void) { return g_vidro; }
 int ajustes_animacoes_reduzidas_usuario(void) { return g_reduzido; }
 int stream_folha_aberta(void) { return g_folhaAberta; }
+float stream_folha_anim(void) { return g_folhaAberta ? 1.0f : 0.0f; }
 int cat_n(void) { return 0; }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
 const ContaPerfil *perfis_item_ativo(void) { return NULL; }
@@ -1084,6 +1087,11 @@ static void test_l09_l10_l11_l12_reconexao_e_fontes(void) {
   f10_sala_atualizar(&ctx, &g_motor, 7200u, 0.05f);
   reset_draws();
   f10_sala_desenhar(&ctx, &g_motor, 7200u);
+  assert(!has_text("Rafa está sem fonte."));   /* M4: a frase de antes ainda esta saindo */
+  f10_sala_atualizar(&ctx, &g_motor, 7200u, 0.12f);
+  f10_sala_atualizar(&ctx, &g_motor, 7200u, 0.12f);
+  reset_draws();
+  f10_sala_desenhar(&ctx, &g_motor, 7200u);
   assert(has_text("Rafa está sem fonte."));
 
   /* L-12: usuario local sem fonte -> oferece "Escolher fonte", abre L-13,
@@ -1558,6 +1566,7 @@ void juntosui_desenhar_relogio(float rightEdge, float y, float a) {
 /* ---- Stubs minimos para streams.c headless ------------------------------- */
 float gfx_tex_aspect_atual = 0.0f;
 int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada;
 float (*stream_folha_sala_h)(void) = NULL;
 void (*stream_folha_sala_desenhar)(float x, float y, float w, float a) = NULL;
 
@@ -1833,6 +1842,12 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   TxtLinha l = txt_linha(e, s, r, g, b, a);
   if ((float)l.w > maxW) l.w = (int)maxW;
   return l;
+}
+TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float maxW) {
+  return txt_linha_corta(e, s, r, g, b, a, maxW);
+}
+TxtLinha txt_linha_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a) {
+  return txt_linha_corta(e, s, r, g, b, a, 4096.0f);
 }
 TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return TXT_BODY; }
 float txt_tracking(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float a, float tr) {

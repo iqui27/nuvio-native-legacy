@@ -15,6 +15,7 @@
 #include "tex_cache.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "fusao.h"
 #include "f07_motion.h"
 #include "movimento.h"
 #include "revela.h"
@@ -26,6 +27,7 @@
 #include "trilhasdados.h"
 #define NV_TXT_TELA
 #include "tela21.h"
+#include "artechega.h"
 #include <limits.h>
 #include <float.h>
 #include <math.h>
@@ -1688,7 +1690,6 @@ void conquistas_abrir(void) {
   filtrar();
   foco = hubSub == HUB_JORNADAS ? inicial_jornada() : inicial_conquistas();
   guardar_foco();
-  if (ajustes_animacoes_reduzidas()) entrada = 1.0f;
 }
 
 void conquistas_abrir_do_perfil(void) {
@@ -2035,14 +2036,16 @@ static Tinta capsula(GfxRect r, int id, int sel, float a) {
 
 static void foto(GfxRect r, const char *url, float raio, float a) {
   GLuint t = url && *url ? tex_obter_larg(url, r.w) : 0;
+  float k = arte_chega(url, t != 0, SDL_GetTicks());
+  if (k < 1) {
+    cor(r, raio, NV_C_SOLID_INFO, a);
+    gfx_luz_canto(r, raio / fminf(r.w, r.h), r.w / 2, 0, r.h, 1, 1, 1, .12f * a);
+  }
   if (t) {
     gfx_tex_aspect_atual = tex_aspecto(url);
     GfxModo modo = raio * 2 == r.h && r.h == r.w ? GFX_AVATAR : GFX_ARTE_M6;
-    gfx_rect(r, t, modo, 0, 0, 0, raio / r.h, 1, 1, 1, a);
+    gfx_rect(r, t, modo, 0, 0, 0, raio / r.h, 1, 1, 1, a * k);
     gfx_tex_aspect_atual = 0;
-  } else {
-    cor(r, raio, NV_C_SOLID_INFO, a);
-    gfx_luz_canto(r, raio / fminf(r.w, r.h), r.w / 2, 0, r.h, 1, 1, 1, .12f * a);
   }
 }
 static char dirArteCq[256];
@@ -3103,5 +3106,5 @@ void conquistas_atualizar(float dt, Uint32 agora) {
   if (!aberto) t7Dip.ativo = 0;
   hubPrev = hubSub;
   viewPrev = view;
-  entrada = red ? (float)aberto : anim_rampa(entrada, (float)aberto, dt, aberto ? ABRIR_MS : FECHAR_MS);
+  entrada = fusao_rampa(entrada, (float)aberto, dt, aberto ? ABRIR_MS : FECHAR_MS);
 }

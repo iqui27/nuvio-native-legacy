@@ -220,7 +220,7 @@ static void irPara(int i) {
   if (i == idx) return;
   cenaSai = idx;
   { float s; modal21_troca(cenaMs, &s, &cenaK); }
-  cenaMs = ajustes_animacoes_reduzidas() ? MODAL21_TROCA_MS : 0.0f;
+  cenaMs = 0.0f;
   idx = i;
   if (ajustes_animacoes_reduzidas()) {
     trocaMs = 160.0f;
@@ -608,11 +608,11 @@ void novidades20_atualizar(float dt, Uint32 agora) {
   if (red) {
     troca = 1.0f;
     trocaMs = 160.0f;
-    cenaMs = MODAL21_TROCA_MS;
+    if (cenaMs < MODAL21_TROCA_MS) cenaMs += modal21_troca_passo(dt, 1);
     miniCruza = 1.0f;
     return;
   }
-  if (cenaMs < MODAL21_TROCA_MS) cenaMs += dt > 0.0f ? dt * 1000.0f : 0.0f;
+  if (cenaMs < MODAL21_TROCA_MS) cenaMs += modal21_troca_passo(dt, 0);
   if (troca < 1.0f) {
     trocaMs += (dt > 0.0f ? dt * 1000.0f : 0.0f);
     troca = modal21_crossfade(trocaMs, 160.0f, 0);

@@ -57,6 +57,7 @@ typedef struct {
   GLint vid[VID_NU];   // os uniforms do GFX_VIDRO (VID_NOMES), postos por gfx_vidro
   GLint vtex, vdensv, vamostrav;   // os mesmos dados no vertex shader (solve uma vez por rect)
   GLint g4c[4], g4p;   // uG4c0..3 e uG4p: GFX_GRAD4, GFX_SOMBRA_CX, GFX_BRILHO
+  GLint g4d, g4q;      // uG4d[4] e uG4q: o segundo degrade do GFX_DEGRADE_PAR
   GLint giro;    // uGiro do VS: rotacao de grupo (gfx_girar)
   float giroAtual[4];
   float ditherAtual;
@@ -125,6 +126,7 @@ static int gfxOptB3Ler(void) {
 // Parametros dos modos do Fluxo 01 (GFX_GRAD4, GFX_SOMBRA_CX, GFX_BRILHO): quem
 // chama preenche antes do gfx_rect; so esses programas declaram os uniforms.
 static float gfxG4c[4][4], gfxG4p[4];
+static float gfxG4d[4][4], gfxG4q[4];
 static int progAtual = -1;
 // Proporcao da textura corrente, para o "cover". Fica global porque o desenho e
 // imediato: quem chama define antes de cada rect com textura.
@@ -2149,6 +2151,39 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float wa = a.a*(1.0-b.a), alpha = wa+b.a;\n"
   "  gl_FragColor = vec4((a.rgb*wa + b.rgb*b.a) / max(alpha,0.0001),alpha);\n"
   "}\n",
+  [GFX_FUNDO_VEU] =
+  // O GFX_SNAP de uma fonte FBO e o GFX_VEU_CSS por cima dele, na mesma passada
+  // opaca. O fundo e arredondado a 8 bits antes do veu, como saia na tela.
+  "void main(){\n"
+  "  float pont = step(7.5, uPar.x), b = uPar.x - 8.0 * pont;\n"
+  "  vec3 c = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)).rgb;\n"
+  "  if (pont > 0.5) c = nv_dither(c, 1.0).rgb;\n"
+  "  c = floor(c * 255.0 + 0.5) / 255.0;\n"
+  "  float d = b < 0.5 ? 1.0 - vUv.y : b < 1.5 ? vUv.y : b < 2.5 ? vUv.x : 1.0 - vUv.x;\n"
+  "  d = clamp(d / max(uPar.y, 0.001), 0.0, 1.0);\n"
+  "  float g = uFoco > 0.0 ? pow(1.0 - d, uFoco) : 1.0 - smoothstep(0.0, 1.0, d);\n"
+  "  vec4 v = nv_dither(uCor.rgb, uRaio + (1.0 - uRaio) * uCor.a * g);\n"
+  "  gl_FragColor = vec4(mix(c, v.rgb, v.a), 1.0);\n"
+  "}\n",
+  [GFX_DEGRADE_PAR] =
+  // Dois GFX_GRAD4 cruzados do mesmo rect (uG4c/uG4p em x, uG4d/uG4q em y),
+  // compostos aqui: cada um com o seu dither, como nas duas passadas.
+  "uniform vec4 uG4c0, uG4c1, uG4c2, uG4c3, uG4p;\n"
+  "uniform vec4 uG4d[4], uG4q;\n"
+  "vec4 rampa(float t, vec4 p, vec4 a, vec4 b, vec4 c, vec4 d){\n"
+  "  vec3 k = clamp((vec3(t) - p.xyz) / max(p.yzw - p.xyz, vec3(0.0001)), 0.0, 1.0);\n"
+  "  return t > p.z ? mix(c, d, k.z) : t > p.y ? mix(b, c, k.y) : mix(a, b, k.x);\n"
+  "}\n"
+  "void main(){\n"
+  "  float m = bordaR(vUv, uRaio, uAspect) * uCor.a;\n"
+  "  vec4 a = rampa(clamp(vUv.x,0.0,1.0), uG4p, uG4c0, uG4c1, uG4c2, uG4c3);\n"
+  "  vec4 b = rampa(clamp(vUv.y,0.0,1.0), uG4q, uG4d[0], uG4d[1], uG4d[2], uG4d[3]);\n"
+  "  a = a.a * m > 0.0005 ? nv_dither(a.rgb, a.a * m) : vec4(0.0);\n"
+  "  b = b.a * m > 0.0005 ? nv_dither(b.rgb, b.a * m) : vec4(0.0);\n"
+  "  float wa = a.a * (1.0 - b.a), alpha = wa + b.a;\n"
+  "  if (alpha <= 0.0005) discard;\n"
+  "  gl_FragColor = vec4((a.rgb * wa + b.rgb * b.a) / alpha, alpha);\n"
+  "}\n",
 };
 
 // Cada corpo declara o que usa; montar so o necessario mantem o shader enxuto.
@@ -2205,7 +2240,9 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,1},   /* GFX_HERO_M6 — cover + veus lateral/base numa passada opaca */
   {0,1},   /* GFX_LUZ_DIN */
   {0,1},   /* GFX_ARTE_CB */
-  {0,0}    /* GFX_VEUS_CB */
+  {0,0},   /* GFX_VEUS_CB */
+  {0,0},   /* GFX_FUNDO_VEU */
+  {1,0}    /* GFX_DEGRADE_PAR — SDF dos cantos */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -2309,6 +2346,8 @@ static int progMontarEm(Programa *dst, int m, int usarBayer) {
   dst->g4c[2] = glGetUniformLocation(p, "uG4c2");
   dst->g4c[3] = glGetUniformLocation(p, "uG4c3");
   dst->g4p    = glGetUniformLocation(p, "uG4p");
+  dst->g4d    = glGetUniformLocation(p, "uG4d");
+  dst->g4q    = glGetUniformLocation(p, "uG4q");
   for (int v = 0; v < VID_NU; v++) dst->vid[v] = glGetUniformLocation(p, VID_NOMES[v]);
   dst->vtex = glGetUniformLocation(p, "uTexV");
   dst->vdensv = glGetUniformLocation(p, "uDensV");
@@ -2754,7 +2793,7 @@ static int vidroFundoModo(GfxRect r, GfxModo m) {
     return 1;
   if (gpun_opt_b2()) {
     if (m == GFX_ARTE_M6 && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W) return 1;
-    if (m == GFX_GRAD4 && r.x <= 0.0f && r.x + r.w >= NV_TELA_W) return 1;
+    if ((m == GFX_GRAD4 || m == GFX_DEGRADE_PAR) && r.x <= 0.0f && r.x + r.w >= NV_TELA_W) return 1;
   }
   return 0;
 }
@@ -3009,6 +3048,7 @@ static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float 
         if (P->g4p >= 0) {
           vidroBackdropSomaQ(gfxG4p, 4);
           for (int gi = 0; gi < 4; gi++) if (P->g4c[gi] >= 0) vidroBackdropSomaQ(gfxG4c[gi], 4);
+          if (P->g4q >= 0) { vidroBackdropSomaQ(gfxG4q, 4); vidroBackdropSomaQ(gfxG4d[0], 16); }
         }
         if (P->tempo >= 0 || usaAmb) {
           float tqModal = floorf(nv_tempo_viva);
@@ -3080,6 +3120,10 @@ static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float 
           for (int gi = 0; gi < 4; gi++) if (P->g4c[gi] >= 0) {
             vidroSomaQ(gfxG4c[gi], 4);
             if (modalMask) vidroSomaBufQ(&dm, gfxG4c[gi], 4);
+          }
+          if (P->g4q >= 0) {
+            vidroSomaQ(gfxG4q, 4); vidroSomaQ(gfxG4d[0], 16);
+            if (modalMask) { vidroSomaBufQ(&dm, gfxG4q, 4); vidroSomaBufQ(&dm, gfxG4d[0], 16); }
           }
         }
         if (P->tempo >= 0 || usaAmb) {
@@ -3697,6 +3741,20 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
       return;
     }
   }
+  // O MESMO COM O VEU EM DEGRADE (o da Busca): fundo e veu numa passada opaca.
+  if (ambPendente && modo == GFX_VEU_CSS && ambPendAlfa >= 0.999f && gfx_opacidade_grupo >= 0.999f && blendLigado &&
+      !misturaEspecial && !giroOn && !recorteAtivo && !gfx_modos_desligados && gfx_desliza_atual == 0.0f &&
+      r.x == 0.0f && r.y == 0.0f && r.w == NV_TELA_W && r.h == NV_TELA_H && subAtual[0] == 0.0f &&
+      subAtual[1] == 0.0f && subAtual[2] == 1.0f && subAtual[3] == 1.0f) {
+    static int falhou;
+    if (!progs[GFX_FUNDO_VEU].prog && !falhou) { falhou = !progMontar(GFX_FUNDO_VEU); progAtual = -1; }
+    if (!falhou) {
+      ambPendente = 0;
+      modo = GFX_FUNDO_VEU;
+      tex = ambPendTex; opaco = 1;
+      if (ambPendPont) parx += 8.0f;
+    }
+  }
   // ARTE COM RAMPA SOBRE A LUZ AMBIENTE INTACTA, opaca: o shader le a luz
   // (uAmb) e faz a mistura. So com alfa 1, sem deslize (o `dentro` do shader
   // deixaria o lado de fora transparente), sem o modo "so a rampa" (uPar.x) e
@@ -3950,6 +4008,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   if (P->g4p >= 0) {
     for (int i = 0; i < 4; i++) if (P->g4c[i] >= 0) glUniform4fv(P->g4c[i], 1, gfxG4c[i]);
     glUniform4fv(P->g4p, 1, gfxG4p);
+    if (P->g4q >= 0) { glUniform4fv(P->g4q, 1, gfxG4q); glUniform4fv(P->g4d, 4, gfxG4d[0]); }
   }
   if (duplo) {
     glUniform1f(P->texAspB, camAspB);
@@ -7452,7 +7511,7 @@ static int rampasCb(const GfxVeuCb *d, float a, int max, float *inicio, float *i
     }
     ultimo = b;
   }
-  return d->p[d->n-1] == 1.0f || !ultimo;
+  return 1;   // depois da ultima parada a soma das rampas fica no alfa dela, como em cbDegrade
 }
 
 int gfx_veus_cb(const GfxVeuCb *vertical, const GfxVeuCb *segundo, int horizontal, float alfa) {
@@ -7500,6 +7559,70 @@ void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
     }
   }
   gfx_rect(r, 0, GFX_GRAD4, 0.0f, horizontal ? 1.0f : 0.0f, 0.0f, raio, 1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+// gfx_degrade(r, raioPx, 1, nx...) e, por cima, gfx_degrade(r, raioPx, 0, ny...):
+// o par de veus de leitura (lado e base) de quase toda arte grande. Onde os dois
+// se cruzam o pixel e pintado uma vez so.
+void gfx_degrade_par(GfxRect r, float raioPx, int nx, const float *px, const unsigned *cx,
+                     int ny, const float *py, const unsigned *cy) {
+  static int falhou;
+  float x0 = 0.0f, x1 = 1.0f, y0 = 0.0f, y1 = 1.0f, raio, sub[4];
+  int i, junta = nx > 0 && ny > 0 && px && py && cx && cy && r.w > 0.0f && r.h > 0.0f && b3Ativo &&
+                 blendLigado && !misturaEspecial && !gfx_modos_desligados && progM6(GFX_GRAD4) &&
+                 subAtual[0] == 0.0f && subAtual[1] == 0.0f && subAtual[2] == 1.0f && subAtual[3] == 1.0f;
+  if (junta && !progs[GFX_DEGRADE_PAR].prog) {
+    if (!falhou) { falhou = !progMontarEm(&progs[GFX_DEGRADE_PAR], GFX_DEGRADE_PAR, 1); progAtual = -1; }
+    junta = !falhou;
+  }
+  if (nx > 4) nx = 4;
+  if (ny > 4) ny = 4;
+  if (junta) {
+    for (i = 0; i < 4; i++) {
+      corRgba(cx[i < nx ? i : nx - 1], gfxG4c[i]); gfxG4p[i] = i < nx ? px[i] : 1.0f + (float)i;
+      corRgba(cy[i < ny ? i : ny - 1], gfxG4d[i]); gfxG4q[i] = i < ny ? py[i] : 1.0f + (float)i;
+    }
+    junta = degradeIntervaloAtivo(nx, px, gfxG4c, r.w, &x0, &x1) &&
+            degradeIntervaloAtivo(ny, py, gfxG4d, r.h, &y0, &y1);
+  }
+  if (!junta) {
+    gfx_degrade(r, raioPx, 1, nx, px, cx);
+    gfx_degrade(r, raioPx, 0, ny, py, cy);
+    return;
+  }
+  raio = raioPx > 0.0f ? fminf(raioPx / r.h, 0.5f) : 0.0f;
+  if (ambPendente) gfx_ambiente_descarregar();   // antes do uSub, como em gfx_degrade
+  if (progs[GFX_DEGRADE_PAR].sub < 0) y0 = 0.0f, y1 = 1.0f;
+  memcpy(sub, subAtual, sizeof sub);
+  subAtual[1] = y0; subAtual[3] = y1;
+  gfx_rect(r, 0, GFX_DEGRADE_PAR, 0.0f, 0.0f, 0.0f, raio, 1.0f, 1.0f, 1.0f, 1.0f);
+  // Fora da faixa do vertical so ha o lateral.
+  subAtual[0] = x0; subAtual[2] = x1;
+  if (y0 > 0.0f) {
+    subAtual[1] = 0.0f; subAtual[3] = y0;
+    gfx_rect(r, 0, GFX_GRAD4, 0.0f, 1.0f, 0.0f, raio, 1.0f, 1.0f, 1.0f, 1.0f);
+  }
+  if (y1 < 1.0f) {
+    subAtual[1] = y1; subAtual[3] = 1.0f;
+    gfx_rect(r, 0, GFX_GRAD4, 0.0f, 1.0f, 0.0f, raio, 1.0f, 1.0f, 1.0f, 1.0f);
+  }
+  memcpy(subAtual, sub, sizeof sub);
+}
+
+// Os programas que so nascem no meio de um movimento (entrada do titulo, troca de
+// secao, veu da Busca): um por chamada, com a tela parada, para o link nao cair no
+// primeiro quadro da animacao.
+void gfx_aquecer(void) {
+  static const struct { unsigned char modo, bayer; } LISTA[] = {
+    {GFX_ARTE_CB, 0}, {GFX_VEUS_CB, 1}, {GFX_GRAD4, 1}, {GFX_DEGRADE_PAR, 1}, {GFX_FUNDO_VEU, 0},
+    {GFX_LUZ_DIN, 0}, {GFX_SOMBRA_CX, 0} };
+  static unsigned i, ger;
+  if (ger != gfxCtxGen) { ger = gfxCtxGen; i = 0; }
+  while (i < sizeof LISTA / sizeof *LISTA && progs[LISTA[i].modo].prog) i++;
+  if (i >= sizeof LISTA / sizeof *LISTA) return;
+  progMontarEm(&progs[LISTA[i].modo], LISTA[i].modo, LISTA[i].bayer);
+  progAtual = -1;
+  i++;
 }
 
 // Fluxo 01 · luz ambiente (piloto B): degrade radial eliptico de ate 3

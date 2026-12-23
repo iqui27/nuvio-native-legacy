@@ -29,6 +29,7 @@
 #define NV_ESCALA_TELA_ATIVA
 #define NV_TXT_TELA
 #include "tela21.h"
+#include "plrcurva.h"
 
 #include <limits.h>
 #include <math.h>
@@ -496,7 +497,6 @@ void companionui_abrir_gerenciar(void) {
   U.t8Kind = T8_NADA;
   U.t8Fila = 0;
   U.ultRefreshMs = SDL_GetTicks();
-  if (ajustes_animacoes_reduzidas_usuario()) U.entrada = 1.0f;
   companion_recarregar_dispositivos();
   sincronizar_dispositivos_local();
   ponteiro_ocultar();
@@ -525,7 +525,6 @@ void companionui_abrir_parear(void) {
   U.parSeg = (F07Seg){ .atual = (float)U.parEscopo };
   U.listaSaindo = U.folhaSaindo = 0;
   U.toast[0] = '\0';
-  if (ajustes_animacoes_reduzidas_usuario()) U.entrada = 1.0f;
   U.parInfo = (CompPareamentoInfo){0};
   companion_iniciar_pareamento(U.parEscopo);
   companion_estado_pareamento(&U.parInfo);
@@ -573,7 +572,7 @@ void companionui_fechar(void) {
   U.aberta = 0;
   U.t8Kind = T8_NADA;
   U.t8Fila = 0;
-  if (U.folhaSaindo || (U.perfilP5 && U.listaSaindo) || ajustes_animacoes_reduzidas_usuario()) {
+  if (U.folhaSaindo || (U.perfilP5 && U.listaSaindo)) {
     U.entrada = 0.0f;
     U.modo = COMP_UI_FECHADA;
   }
@@ -916,7 +915,7 @@ void companionui_atualizar(float dt, Uint32 agora) {
   if (U.modo == COMP_UI_FECHADA && !U.aberta) return;
 
   if (red) {
-    U.entrada = U.aberta ? 1.0f : 0.0f;
+    U.entrada = passoFadeReduzido(U.entrada, U.aberta ? 1.0f : 0.0f, dt);
   } else {
     U.entrada = t21_entrada(U.entrada, dt, U.aberta);
   }

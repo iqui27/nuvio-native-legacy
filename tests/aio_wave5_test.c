@@ -180,6 +180,14 @@ int celb_pegar(int d, char *dst, size_t n) { (void)d; if (!mockPhoneOpened) retu
 void celb_fechar_dono(int d) { (void)d; mockPhoneOpened = 0; mockPhoneServer = 0; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) { }
+float gfx_px_por_unidade(void) { return 1.0f; }
+int gfx_snap_ativo(void) { return 0; }
+int gfx_mini_ativo(void) { return 0; }
+int gfx_mini_alvo(GfxMini *m, int w, int h) { (void)m; (void)w; (void)h; return 0; }
+void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc) { (void)m; (void)x0; (void)y0; (void)esc; }
+void gfx_mini_terminar(void) {}
+void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a) { (void)m; (void)r; (void)raioPx; (void)a; }
+void gfx_mini_liberar(GfxMini *m) { (void)m; }
 void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
 void gfx_sem_girar(void) { }
 int ajustes_fonte_prioridade(void) { return 0; }
