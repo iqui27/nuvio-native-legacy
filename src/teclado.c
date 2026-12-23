@@ -21,6 +21,7 @@
 #include "desktop_native.h"
 #include "nv_tokens.h"
 #include "f06_mov.h"
+#include "folhatv.h"
 #include <ctype.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -193,7 +194,7 @@ static int tePhoneEvento(const SDL_Event *e);
 static void tePhoneDesenhar(Uint32 agora);
 #endif
 
-static int folhaDireitaPend, folhaDireita;
+static int folhaDireitaPend, folhaDireita, folhaTv;   // folhaTv: teclado_folha.inc
 void teclado_apresentacao(int modo) { folhaDireitaPend = modo; }
 static float gradeW(void) {
   return (float)nCols * TE_TECLA + (float)(nCols - 1) * TE_GAP;   // 504 com 6
@@ -359,10 +360,10 @@ static int   nAtalhos;
 // Alfabeto de uma caixa so (padrao, portal, MAC, e-mail) nao tem camada
 // nenhuma e continua pixel por pixel como era.
 #define TE_COLS_CAMADA 10
-enum { TE_K_CAIXA = 0, TE_K_SINAIS, TE_K_ESPACO, TE_K_HIFEN };
+enum { TE_K_CAIXA = 0, TE_K_SINAIS, TE_K_ESPACO, TE_K_HIFEN, TE_K_COM, TE_K_TV, TE_K_GMAIL, TE_K_HOTMAIL, TE_K_OUTLOOK };
 static char celula[2][TE_FILEIRAS_MAX][TE_COLS_MAX];
 static int  nCel[2][TE_FILEIRAS_MAX];
-static int  emCamadas, camada, teclaCam[4], nTeclasCam;
+static int  emCamadas, camada, teclaCam[8], nTeclasCam;
 // 0 minuscula, 1 so a PROXIMA letra (um toque), 2 travada (dois toques).
 static int  caixa;
 
@@ -397,7 +398,12 @@ static int teEncher(int cam, int f, const char *src, int n, int teto) {
 }
 // Monta a grade a partir do alfabeto: as celulas de cada camada, colunas e
 // fileiras. `email` = a grade de 13 colunas com a fileira de atalhos.
+static void teMontarFolha(int email);
+static const char *teFolhaAtalho(int k);
+static int teFolhaEvento(SDL_Keycode k), tePin(void);
+static void tePinEvento(SDL_Keycode k, int repete);
 static void teMontar(int email) {
+  if (folhaTv) { teMontarFolha(email); return; }
   const char *a = email && fluxo00 ? "abcdefghijklmnopqrstuvwxyz@1234567890._-+" : alfa(), *p;
   int letras = (int)strlen(a), teto, f;
   memset(celula, 0, sizeof celula);
@@ -517,7 +523,8 @@ void teclado_tipo(int tipo) {
   tipoIme = tipo == TECLADO_TIPO_EMAIL ? ST_IME_EMAIL : tipo == TECLADO_TIPO_SENHA ? ST_IME_SENHA : ST_IME_TEXTO;
   ehSenha = tipo == TECLADO_TIPO_SENHA || ehSegredo;
   mascarar = ehSenha;
-  semCel = tipo == TECLADO_TIPO_EMAIL || ehSenha;
+  // Na folha da TV (I-41, I-43) a senha tambem pode vir do celular; o PIN e o segredo, nao.
+  semCel = tipo == TECLADO_TIPO_EMAIL || ehSegredo || (ehSenha && !(folhaTv && strcmp(alfa(), "0123456789")));
   // 13 colunas (a-m / n-z / 0-9@._ / -+) + atalhos: 6 fileiras, a altura
   // do teclado padrao, em vez de 8 de 6 colunas.
   if (tipo == TECLADO_TIPO_EMAIL && !ehSegredo) teMontar(1);
@@ -530,7 +537,7 @@ void teclado_tipo(int tipo) {
   // Onde o teclado do sistema abre sozinho (Android), ele ja vem aberto: quem
   // toca no campo de e-mail quer o teclado do aparelho, nao a grade.
   if (aberto && imeOk() && (modoTeclado() == 2 ||
-      (!fluxo00 && semCel && st_abre_sozinho() && modoTeclado() == 0))) {
+      (!fluxo00 && (semCel || ehSenha) && st_abre_sozinho() && modoTeclado() == 0))) {
     voltaF = 0; voltaC = 0;
     fileira = -1; coluna = campoFocavel() ? TE_B_CAMPO : TE_B_IME;
     abrirImeAgora();
@@ -596,6 +603,9 @@ void teclado_contexto(const char *kicker) {
 #ifdef AJUSTES_TESTE
 void teclado_teste_texto(const char *t) { snprintf(texto, sizeof texto, "%s", t); n = (int)strlen(texto); cursorApp = -1; }
 void teclado_teste_foco(int f, int c) { fileira = f; coluna = c; eixoGrade = -1.0f; }
+static void fechar(int r);
+void teclado_teste_concluir(void) { fechar(TECLADO_PRONTO); }
+int teclado_teste_fileira(void) { return fileira; }   // < 0: a barra dos modos
 // O texto que chega do celular ou do teclado do sistema: o MESMO filtro de
 // alfabeto e teto de definirDoSistema (#390).
 static void definirDoSistema(const char *t);
@@ -712,7 +722,7 @@ static void abrirCom(const char *titulo, const char *dica, int max,
   imeCredencial = imeIndisponivel = 0;
   eixoGrade = -1.0f;
   // Uma abertura consome o modo pedido: a proxima volta a modal central.
-  folhaDireita = folhaDireitaPend == 1; folhaDireitaPend = 0;
+  folhaDireita = folhaDireitaPend == 1; folhaTv = folhaDireitaPend == TECLADO_FOLHA_TV; folhaDireitaPend = 0;
   teMontar(0);
   aberto = 1;
   fileira = 0; coluna = 0; colunaAntes = 0;
@@ -1016,6 +1026,7 @@ static void okBarra(void) {
     st_fechar(ST_TECLADO);
     if (!celb_embutido(CELB_TECLADO) || celular_estado() != CEL_ESPERANDO)
       celb_abrir_embutido(CELB_TECLADO, tituloAtual);
+    else if (folhaTv) celb_fechar_dono(CELB_TECLADO);   // o botao virou "Fechar QR"
     return;
   }
   celb_fechar_dono(CELB_TECLADO);   // um modo de cada vez
@@ -1028,6 +1039,19 @@ static void okBarra(void) {
     }
   }
   else abrirImeAgora();
+}
+
+void teclado_comecar_maiusculas(void) { if (emCamadas) caixa = 2; }
+int teclado_voz_disponivel(void) { return vozOk(); }
+void teclado_voz_abrir(void) {
+  if (!teclado_aberto() || !vozOk()) return;
+  fileira = -1; coluna = TE_B_FALAR;
+  okBarra();
+}
+void teclado_celular_abrir(void) {
+  if (!teclado_aberto() || !celb_digitar_disponivel()) return;
+  fileira = -1; coluna = TE_B_CEL;
+  okBarra();
 }
 
 // Os modos que existem agora: rotulo e alvo de foco de cada um, na ordem em
@@ -1418,6 +1442,10 @@ static void aplicar(void) {
     else if (k == TE_K_HIFEN) {
       if (tePodeInserirTexto("-"))
         n = (int)busca_inserir(texto, (size_t)n, (size_t)maxN + 1, &cursorApp, "-");
+    } else if (teFolhaAtalho(k)) {
+      const char *a = teFolhaAtalho(k);
+      if (a[0] == '@' && strchr(texto, '@')) a++;
+      if (tePodeInserirTexto(a)) n = (int)busca_inserir(texto, (size_t)n, (size_t)maxN + 1, &cursorApp, a);
     } else if (tePodeInserirTexto(" ")) {
       n = (int)busca_inserir(texto, (size_t)n, (size_t)maxN + 1, &cursorApp, " ");
     }
@@ -1635,6 +1663,8 @@ static void teclado_evento_(const SDL_Event *e) {
 #ifdef NV_TOUCH_UI
   if (teTelefoneIme() && tePhoneEvento(e)) return;
 #endif
+  if (tePin()) { tePinEvento(k, e->key.repeat); return; }
+  if (folhaTv && teFolhaEvento(k)) return;
   if (fileira < 0) {
     const char *rot[4];
     int col[4], nm = teModos(rot, col), i, ini, fim;
@@ -2372,6 +2402,7 @@ static void deDesenhar(Uint32 agora) {
 #endif
 // TV follows text scale; the virtual viewport keeps the modal centered.
 void teclado_desenhar(Uint32 agora) {
+  if (folhaTv) return;   // quem abriu desenha a folha
   if (teNativo()) return;
 #ifdef NV_DESKTOP_UI
   { TXT_INI(); deDesenhar(agora); TXT_FIM(); }
@@ -3142,7 +3173,7 @@ static void teDesenhar(Uint32 agora) {
 
 int teclado_painel_furo(float *x, float *y, float *w, float *h) {
   if (!x || !y || !w || !h) return 0;
-  if (!gfx_opt_a4_ativo() || teNativo()) return 0;
+  if (!gfx_opt_a4_ativo() || teNativo() || folhaTv) return 0;
 #ifdef NV_DESKTOP_UI
   return 0;
 #else
@@ -3197,3 +3228,5 @@ int teclado_painel_furo(float *x, float *y, float *w, float *h) {
   return 1;
 #endif
 }
+
+#include "teclado_folha.inc"

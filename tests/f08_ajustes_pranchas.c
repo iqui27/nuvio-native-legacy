@@ -28,19 +28,48 @@ const char *extplayer_app_nome(int i) { (void)i; return ""; }
 #include "../src/openseek.h"
 #include "../src/jellyfin.h"
 #include "../src/plex.h"
+#include "../src/debrid.h"
 #include "../src/addons.h"
 #include "../src/traktauth.h"
 #include "../src/descoberta.h"
 #include "../src/farolacao_addon.h"
-static int fzKit, fzOs, fzJf, fzTrakt, fzQuar;
+static int fzPro, fzKit, fzOs, fzJf, fzTrakt, fzQuar;
 static int fzDesisolar(const char *c) { (void)c; if (!fzQuar) return 0; fzQuar = 0; return 1; }
-#define traktauth_estado() (fzTrakt ? TRA_LIGADO : traktauth_estado())
+static int fzVinc;   // folha de vinculo: 1 Trakt, 2 Trakt vencido, 3 Simkl, 4 Simkl vencido, 5 Trakt pedindo
+#include "../src/simklauth.h"
+#include "../src/addonguia.h"
+#include "../src/addonsui.h"
+#include "../src/perfisessao.h"
+#include "../src/pluginsui.h"
+#include "../src/aiostreamsui.h"
+#include "../src/importarfluxo.h"
+#include "../src/farolacao_addon.h"
+#include "../src/addonstats.h"
+#include "../src/celbotao.h"
+#include "../src/celbotao.h"
+void addonguia_shot_passo(float dt);
+#define traktauth_estado() (fzVinc == 1 ? TRA_AGUARDANDO : fzVinc == 2 ? TRA_ERRO : fzVinc == 5 ? TRA_PEDINDO : fzTrakt ? TRA_LIGADO : traktauth_estado())
+#define traktauth_codigo() (fzVinc == 1 ? "7F3C2A9B" : fzVinc ? "" : traktauth_codigo())
+#define traktauth_url() (fzVinc ? "https://trakt.tv/activate" : traktauth_url())
+#define traktauth_erro() (fzVinc == 2 ? "o código expirou" : traktauth_erro())
+#define traktauth_restante_s(t) (fzVinc == 1 ? (*(t) = 600, 540) : traktauth_restante_s(t))
+#define traktauth_cancelar() (fzVinc ? (void)(fzVinc = 0) : traktauth_cancelar())
+#define traktauth_comecar() (fzVinc ? (void)(fzVinc = 1) : traktauth_comecar())
+#define simklauth_estado() (fzVinc == 3 ? SMK_AGUARDANDO : fzVinc == 4 ? SMK_ERRO : simklauth_estado())
+#define simklauth_codigo() (fzVinc == 3 ? "K4M2Q" : fzVinc ? "" : simklauth_codigo())
+#define simklauth_url() (fzVinc ? "https://simkl.com/pin" : simklauth_url())
+#define simklauth_erro() (fzVinc == 4 ? "o código expirou" : simklauth_erro())
+#define simklauth_restante_s() (fzVinc == 3 ? 840 : simklauth_restante_s())
+#define simklauth_cancelar() (fzVinc ? (void)(fzVinc = 0) : simklauth_cancelar())
+#define simklauth_comecar() (fzVinc ? (void)(fzVinc = 3) : simklauth_comecar())
 #define desc_ultimo_ok() (fzTrakt ? 1u : desc_ultimo_ok())
 #define addons_n() (fzQuar ? 3 : addons_n())
 #define addons_nome(i) (fzQuar ? ((const char *[]){ "Cinemeta", "Torrentio", "OpenSubtitles" })[(i) % 3] : addons_nome(i))
 #define addons_isolado_s(i) (fzQuar && (i) == 1 ? 1800 : fzQuar ? 0 : addons_isolado_s(i))
 #define addons_chave_estatistica(i, k) (fzQuar ? (snprintf(k, 32, "t%d", (i)), 1) : addons_chave_estatistica(i, k))
 #define farolacao_addon_desfazer fzDesisolar
+#define debrid_tb_plano() (fzPro ? 2 : debrid_tb_plano())
+#define debrid_tb_disponivel() (fzPro ? 1 : debrid_tb_disponivel())
 #define homekit_tem() (fzKit ? 1 : homekit_tem())
 #define openseek_papel() (fzOs ? OS_PAPEL_CONVIDADO : openseek_papel())
 #define openseek_pareado() (fzOs ? 1 : openseek_pareado())
@@ -52,6 +81,7 @@ static int fzDesisolar(const char *c) { (void)c; if (!fzQuar) return 0; fzQuar =
 #include <assert.h>
 #include <time.h>
 #include <SDL2/SDL_image.h>
+void ponteiro_teste_relogio(Uint32 (*fn)(void));
 extern int gfx_n_rect, gfx_n_text, gfx_n_outros;
 extern double gfx_fill, gfx_fill_vis;
 static SDL_Window *win;
@@ -59,18 +89,66 @@ static Uint32 relogio = 1000;
 static const char *saida = ".";
 static int erros;
 static Uint32 agoraTeste(void) { return relogio; }
-static void tecla(SDL_Keycode k) { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = k; ajustes_evento(&e); e.type = SDL_KEYUP; ajustes_evento(&e); }
+// Gerenciar add-ons e Plugins sao telas do app: abrem pelo pedido dos Ajustes e voltam a eles.
+static int outraTela;
+static void irTelas(void) {
+  if (!outraTela && ajustes_pediu_addons()) { addonsui_abrir(); outraTela = 1; }
+  if (!outraTela && ajustes_pediu_plugins()) { pluginsui_abrir(); outraTela = 2; }
+  if (outraTela == 1 && addonsui_quer_sair()) { outraTela = 0; ajustes_voltar_de_lista(0); }
+  if (outraTela == 2 && pluginsui_quer_sair()) { outraTela = 0; ajustes_voltar_de_lista(1); }
+}
+#undef addons_n
+#undef addons_nome
+#undef addons_isolado_s
+#undef addons_chave_estatistica
+#undef farolacao_addon_desfazer
+// Quatro add-ons sinteticos, com o manifesto recebido e a memoria de resposta desta TV.
+static void addonsCena(const char *q) {
+  static const char *const N[4] = { "AIOStreams", "Cinemeta", "OpenSubtitles", "Torrentio" }, *const R[4] = { "stream", "catalog\",\"meta", "subtitles", "stream" };
+  static AddonRemoto L[40];
+  char j[400], k[32];
+  int i, t, n = !strcmp(q, "vazio") ? 0 : !strcmp(q, "muitos") ? 40 : 4;
+  memset(L, 0, sizeof L);
+  addons_esquecer();
+  for (i = 0; i < n; i++) { snprintf(L[i].nome, 64, i < 4 ? "%s" : "Add-on de exemplo %d", N[i % 4]); if (i >= 4) snprintf(L[i].nome, 64, "Add-on de exemplo %d", i + 1); snprintf(L[i].url, sizeof L[i].url, i ? "https://a%d.exemplo.app/manifest.json" : "https://aio.exemplo.app/manifest.json", i); L[i].ativo = 1; }
+  if (n) addons_definir_lista(L, n);
+  for (i = 0; i < n; i++) {
+    snprintf(j, sizeof j, "{\"id\":\"org.exemplo.%d\",\"name\":\"%s\",\"version\":\"1.0.0\",\"resources\":[\"%s\"],\"types\":[\"movie\",\"series\"],\"catalogs\":[%s]}", i, L[i].nome, R[i % 4], i % 4 == 1 ? "{\"type\":\"movie\",\"id\":\"top\",\"name\":\"Populares\"}" : "");
+    addons_manifesto_recebido(addons_base(i), addons_versao(), nv_perfil_sessao_ler(), j);
+  }
+  if (strcmp(q, "quar")) return;
+  for (t = 0; t < 6; t++) { if (addons_chave_estatistica(0, k)) addonstats_registrar(k, 9400, 1); if (addons_chave_estatistica(1, k)) addonstats_registrar(k, 120, 1); }
+  if (addons_chave_estatistica(3, k)) printf("DBG isolar %d\n", farolacao_addon_isolar(k));
+}
+// O .wgt nao tem "Digitar pelo celular": com -Wl,--wrap=celb_digitar_disponivel, `modos` finge isso tambem fora do teclado.
+static int fzCel = -1;
+int __real_celb_digitar_disponivel(void) __attribute__((weak));
+int __wrap_celb_digitar_disponivel(void) { return fzCel >= 0 ? fzCel : __real_celb_digitar_disponivel ? __real_celb_digitar_disponivel() : 0; }
+static void tecla(SDL_Keycode k) {
+  SDL_Event e = {0};
+  e.key.keysym.sym = k; e.type = SDL_KEYDOWN;
+  if (srvsetup_aberto()) { srvsetup_evento(&e); return; }
+  if (addonguia_aberto()) { if (!(celb_evento(&e))) addonguia_evento(&e); return; }
+  if (outraTela) { if (celb_evento(&e)) return; if (outraTela == 1) addonsui_evento(&e); else pluginsui_evento(&e); irTelas(); return; }
+  if (!registro_evento(&e)) ajustes_evento(&e);
+  irTelas(); if (outraTela) return;
+  e.type = SDL_KEYUP; if (!registro_evento(&e)) ajustes_evento(&e);
+}
 // `inteiro` desenha todo quadro (medidas e transicoes); fora dele, para a
 // captura andar no rasterizador de software, so um em cada oito e os finais.
 static int inteiro;
 static void quadros(int n) {
   while (n-- > 0) {
     SDL_PumpEvents(); txt_novo_quadro(); gfx_novo_quadro(); tex_novo_quadro(); tex_bombear(6);
-    ajustes_atualizar(1.0f / 60, relogio);
+    if (outraTela == 1) addonsui_atualizar(1.0f / 60, relogio); else if (outraTela == 2) pluginsui_atualizar(1.0f / 60, relogio); else ajustes_atualizar(1.0f / 60, relogio);
+    irTelas(); celb_atualizar(1.0f / 60); srvsetup_atualizar(relogio); addonguia_atualizar(0); addonguia_shot_passo(1.0f / 60);
     if (inteiro || n < 5 || n % 8 == 0) {
       glClearColor(.025f, .025f, .03f, 1); glClear(GL_COLOR_BUFFER_BIT);
       ponteiro_quadro(relogio);
-      ajustes_desenhar(relogio);
+      if (outraTela == 1) addonsui_desenhar(relogio); else if (outraTela == 2) pluginsui_desenhar(relogio); else ajustes_desenhar(relogio);
+      if (srvsetup_aberto()) { ponteiro_camada(); srvsetup_desenhar(relogio); }
+      if (addonguia_aberto()) { ponteiro_camada(); addonguia_desenhar(); }
+      registro_desenhar();
       ponteiro_desenhar();
     }
     relogio += 16;
@@ -107,7 +185,10 @@ static int opChave(const char *c) {
   if (c[0] == '#') return atoi(c + 1);
   return -1;
 }
+void srvsetup_teste(const char *estado, int quem);
 static void novo(void) {
+  outraTela = 0; sair = 0; screenReveal = 1; afBTxt[0] = 0;
+  filAberta = filPegou = filNaBarra = filAba = filCampo = filFoco = frAberta = capFolha = hcAberta = 0; if (teclado_aberto()) { teclado_fechar_imediato(); quadros(2); } if (afCt.passo) { afCtPasso(0, 1); ajIptvLimparForm(); } guiaAberto = tourAberto = 0; pfFechar(); if (srvsetup_aberto()) { srvsetup_fechar(); quadros(40); } if (addonguia_aberto()) { addonguia_fechar(); quadros(4); }
   uxCancelar(); stCampo = 0; triIniciar(); focarSecao(0); triIniciar(); triIlha = TRI_SECOES; focoIndice = 1; triSecFoco = 0; quadros(30);
 }
 // Um valor pelo texto dele, como a prancha o escreve.
@@ -134,7 +215,8 @@ static void prepara(int n) {
     case 21: L1(AJ_DV7); break;
     case 23: L1(AJ_RAM_OVERLAY); break;
     case 24: L1(AJ_P2P_LIGADO); break;
-    case 28: L1(AJ_LEG_QUEIMAR); break;
+    case 27: L0(AJ_LEG_QUEIMAR); fzPro = 0; break;
+    case 28: L1(AJ_LEG_QUEIMAR); fzPro = 1; break;
     case 29: L1(AJ_LEG_SYNC_AUDIO); L0(AJ_LEG_SYNC_AUDIO_MOVEL); break;
     case 30: L1(AJ_LEG_SYNC_AUDIO); L1(AJ_LEG_SYNC_AUDIO_MOVEL); break;
     case 33: case 34: V(AJ_LEG_LINGUA2, "Inglês"); break;
@@ -229,9 +311,10 @@ static void ordem(char *l) {
   else if (!strcmp(cmd, "avancado")) { valor[AJ_AVANCADAS] = atoi(strtok(NULL, " ")) ? 0 : 1; telaMontada = 0; montarTela(); }
   else if (!strcmp(cmd, "idioma")) { idiomaEfetivo = atoi(strtok(NULL, " ")); telaMontada = 0; montarTela(); }
   else if (!strcmp(cmd, "mouse")) {   // Magic Remote: o ponteiro anda ate x y
-    SDL_Event e = {0}; e.type = SDL_MOUSEMOTION; e.motion.x = atoi(strtok(NULL, " ")); e.motion.y = atoi(strtok(NULL, " "));
-    e.motion.xrel = 4; e.motion.yrel = 4; ponteiro_evento(&e, ajustes_evento); quadros(2);
-    e.motion.x += 2; ponteiro_evento(&e, ajustes_evento); quadros(2);
+    SDL_Event e = {0}; int x = atoi(strtok(NULL, " ")), y = atoi(strtok(NULL, " ")), k;
+    void (*fn)(const SDL_Event *) = outraTela == 1 ? addonsui_evento : outraTela == 2 ? pluginsui_evento : ajustes_evento;
+    e.type = SDL_MOUSEMOTION; e.motion.y = y; e.motion.xrel = 4; e.motion.yrel = 4;
+    for (quadros(26), k = 3; k >= 0; k--) { e.motion.x = x - 40 * k; ponteiro_evento(&e, fn); quadros(3); }
   }
   else if (!strcmp(cmd, "prepara")) prepara(atoi(strtok(NULL, " ")));
   else if (!strcmp(cmd, "ir")) {   // ir Rotulo: anda ate a opcao com esse rotulo (o da tela)
@@ -271,6 +354,50 @@ static void ordem(char *l) {
     if (atoi(strtok(NULL, " "))) sensebyok_definir_chave(SENSE_BYOK_GEMINI, "AIzaTESTE0000000000000000000000000003fQ");
     telaMontada = 0; montarTela();
   }
+  else if (!strcmp(cmd, "perfis")) {   // perfis sinteticos da prancha: Marina, Rui, José, Ana
+    static const char *const N[] = { "Marina", "Rui", "José", "Ana" }; static const int P[] = { 0, 0, 0, 0 };
+    void perfis_teste_definir(const char *const *, const int *, int, int);
+    perfis_teste_definir(N, P, 4, 1);
+  }
+  else if (!strcmp(cmd, "fileiras")) {   // as da prancha P-13: 16 na Home, 24 fora
+    static const char *const T[] = { "Continuar assistindo", "Spotlight no topo", "Em alta", "Minha lista", "Lançamentos", "Kit Cinemateca · Clássicos", "Trakt · Recomendados", "Séries populares", "Documentários", "Animação", "Ficção científica", "Cinema brasileiro", "Suspense", "Comédias", "Entre amigos", "Premiados" };
+    static const int Y[] = { 0, FIL_TIPO_DESTAQUE, FIL_TIPO_CARTAZ, FIL_TIPO_CARTAZ, FIL_TIPO_LARGA, FIL_TIPO_CARTAZ, FIL_TIPO_CARTAZ };
+    static const int M[] = { 1, 2, 1, 1, 1, 0, 1 };
+    char c[64], t[64];
+    a = strtok(NULL, " ");
+    fil_definir_limite(a ? atoi(a) : 16);
+    for (i = 0; i < 40; i++) {
+      snprintf(c, sizeof c, i ? "teste.%s_movie_c%02d" : "continue_watching", i < 20 ? "cinemeta" : "aio", i);
+      snprintf(t, sizeof t, i < 16 ? "%s" : "Catálogo %d", i < 16 ? T[i] : "");
+      if (i >= 16) snprintf(t, sizeof t, "%c Catálogo %d", 'A' + i % 20, i);
+      fil_registrar(c, t, i ? i < 20 ? "Cinemeta" : "AIOMetadata" : "", i ? "Filmes" : "", 20);
+      { int k; for (k = 0; k < fil_n(); k++) if (!strcmp(fil_chave(k), c)) { if (i < 7) { int g = 9; fil_definir_tipo(c, Y[i]); while (fil_linha_tam(k) != M[i] && g--) fil_ciclar_tam(k); } if (i >= 16) fil_remover(k); break; } }
+    }
+  }
+  else if (!strcmp(cmd, "agdeb")) { extern void addonguia_folha_chegou(void), celular_teste_validade_s(int); a = strtok(NULL, " ");
+    if (!strcmp(a, "abre")) { a = strtok(NULL, " "); ajAbrirPedido(opChave(a), 1); }
+    else if (!strcmp(a, "chegou")) addonguia_folha_chegou();
+    else if (!strcmp(a, "validade")) celular_teste_validade_s(atoi(strtok(NULL, " ")));
+    else if (!strcmp(a, "dorme")) SDL_Delay(2500); }
+  else if (!strcmp(cmd, "addons")) addonsCena(strtok(NULL, " "));
+  else if (!strcmp(cmd, "importa")) { a = strtok(NULL, " "); i = atoi(strtok(NULL, " "));   // fonte (stremio|aiom) e estado de importarfluxo.h
+    importarfluxo_teste(!strcmp(a, "stremio") ? IMPF_STREMIO : IMPF_AIOM, i, !strcmp(a, "stremio") ? "K7QX2M" : "", "https://link.stremio.com", 5, 18); }
+  else if (!strcmp(cmd, "srv")) { a = strtok(NULL, " "); srvsetup_teste(a, atoi(strtok(NULL, " "))); }
+  else if (!strcmp(cmd, "modos")) { int m[3]; void teclado_teste_modos(int, int, int);   // modos ime voz cel (-1 = o do aparelho)
+    for (i = 0; i < 3; i++) { a = strtok(NULL, " "); m[i] = a ? atoi(a) : -1; }
+    teclado_teste_modos(m[0], m[1], m[2]); fzCel = m[2]; }
+  else if (!strcmp(cmd, "recebe")) { char c[512]; const char *celular_url(void);   // recebe texto: o celular envia pela pagina do QR
+    a = strtok(NULL, "");
+    snprintf(c, sizeof c, "curl -s -m 5 -o /dev/null -w 'DBG envio %%{http_code}\\n' --data-urlencode 't=%s' '%s'", a ? a : "", celular_url());
+    fflush(stdout); if (system(c)) printf("ERRO recebe\n"); }
+  else if (!strcmp(cmd, "adminok")) pfAdminOk = perfis_ativo();
+  else if (!strcmp(cmd, "infantil")) { i = atoi(strtok(NULL, " ")); perfil_infantil_definir(i, 1); a = strtok(NULL, " "); if (a) perfil_ajustes_travar(i, atoi(a)); }
+  else if (!strcmp(cmd, "vinculo")) fzVinc = atoi(strtok(NULL, " "));
+  else if (!strcmp(cmd, "digita")) { SDL_Event e = {0}; a = strtok(NULL, ""); teclado_teste_texto(a ? a : ""); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; e.key.keysym.scancode = SDL_SCANCODE_RETURN; { void teclado_teste_concluir(void); teclado_teste_concluir(); } }
+  else if (!strcmp(cmd, "escreve")) { a = strtok(NULL, ""); teclado_teste_texto(a ? a : ""); }   // texto no campo, sem concluir
+  else if (!strcmp(cmd, "tecf06")) teclado_abrir_f06(atoi(strtok(NULL, " ")) ? "Descrição da lista" : "Buscar listas públicas", "Trakt e MDBList", 500, NULL, "Filmes curtos para sábado");
+  else if (!strcmp(cmd, "preset")) { ajPenSavedLoad(); ajPenSavedSave(strtok(NULL, "")); }
+  else if (!strcmp(cmd, "legal")) { a = strtok(NULL, ""); if (a) registro_aviso_legal_conta(a); else registro_legal_abrir(); }
   else if (!strcmp(cmd, "inteiro")) inteiro = atoi(strtok(NULL, " "));
   else if (!strcmp(cmd, "png")) png(strtok(NULL, " "));
   else if (!strcmp(cmd, "perf")) { a = strtok(NULL, " "); { char *n = strtok(NULL, " "); perf(a, n ? atoi(n) : 10); } }
@@ -310,11 +437,11 @@ int main(int argc, char **argv) {
   assert(win && SDL_GL_CreateContext(win)); SDL_GL_SetSwapInterval(0);
   glViewport(0, 0, 1920, 1080); gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar() && txt_iniciar("deploy/app", 1)); tex_iniciar(64);
-  gfx_icones_dir("deploy/app/art"); ajustes_recursos("deploy/app/art"); badges_carregar("deploy/app/art");
+  gfx_icones_dir("deploy/app/art"); ajustes_recursos("deploy/app/art"); badges_carregar("deploy/app/art"); aioui_arte("deploy/app/art");
   dados_iniciar(dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); player_dir(dir); fontefalha_dir(dir);
   ajustes_iniciar(); idiomaEfetivo = IDIOMA_PT; assert(gravar());
   layout_modo_definir(0); layout_tela_definir(1920, 1080);
-  ponteiro_iniciar(); (void)agoraTeste;
+  ponteiro_iniciar(); ponteiro_teste_relogio(agoraTeste);
   novo();
   f = fopen(argv[1], "r"); assert(f);
   while (fgets(l, sizeof l, f)) { char *a = l, *b; l[strcspn(l, "\r\n")] = 0; for (; a; a = b) { b = strchr(a, ';'); if (b) *b++ = 0; ordem(a); } }

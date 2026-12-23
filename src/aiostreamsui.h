@@ -2,6 +2,7 @@
 #define NV_AIOSTREAMSUI_H
 #include <SDL2/SDL.h>
 #include "aiostreams.h"
+#include "gfx.h"
 void aioui_arte(const char *dir);
 void aioui_abrir(int addon);
 void aioui_inspecionar(const char *id, const char *tipo);
@@ -13,6 +14,7 @@ void aioui_desenhar(Uint32 agora);
 int aioui_detectar(int addon);
 // Multi-instance selection & safe redacted labels (for Fontes & Hub).
 int aioui_instancias(int *indices, int max);
+void aioui_marca(GfxRect r, float a);   // o quadro com a marca, nas linhas dos Ajustes
 int aioui_instancia_ativa(void);
 int aioui_selecionar_instancia(int addon);
 int aioui_instancia_rotulo(int addon, char *dst, size_t n);

@@ -37,7 +37,6 @@ static int rec_txt_n;
 static RecPtr rec_ptr[MAX_REC_PTR];
 static int rec_ptr_n;
 static int rec_blur_n;
-static int test_borda_foco;
 
 static void rec_reset(void) {
   rec_cor_n = 0; rec_anel_n = 0; rec_txt_n = 0; rec_ptr_n = 0; rec_blur_n = 0;
@@ -115,7 +114,6 @@ static void mock_ponteiro_alvo(float x, float y, float w, float h,
 static float mock_badge(float x, float y, const char *s, BadgeEstilo st, float a) {
   (void)x; (void)y; (void)st; (void)a; rec_add_txt(s); return 80.0f;
 }
-static int mock_borda_foco(void) { return test_borda_foco; }
 
 /* Controle sincrono de worker Xtream para Caso 07 (resposta tardia). */
 static pthread_mutex_t c7_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -189,12 +187,10 @@ static char *mock_xtream(const char *server, const char *user, const char *passw
 #define plrui_linha_foco(...) ((void)0)
 #define plrui_kicker(...) ((void)0)
 #define ajustes_ui_interruptor(...) ((void)0)
-#define ajustes_borda_foco mock_borda_foco
 #define xtream_consultar mock_xtream
 #include "../src/guiav5ui.c"
 #undef SDL_GetTicks
 #undef xtream_consultar
-#undef ajustes_borda_foco
 
 static int passed, failed;
 #define CHECK(cond, msg) do { \
@@ -245,7 +241,6 @@ static void reset_vod_fixture(void) {
   rules.kids = 0; rules.hide_adult = 1; rules.hide_locked = 0; rules.ask_unrated = 0; rules.max_age = 18;
   ajustes_definir_vidro(1);
   anim_politica_reduzida = 0;
-  test_borda_foco = 0;
   vod_failed = 0; vod_lazy = 0; source_loaded = 1;
   query[0] = 0; catalog_group[0] = 0; vod_sidebar = 0; gv_side = 0; gv_side_open = 0;
   v21_cw_menu.ativo = 0; v21_origem_guia = 0; v21_origem_set = 0;
@@ -315,20 +310,11 @@ static void test_v01_and_decision_d(void) {
   CHECK(V21_CARTAO_W == 214.0f && V21_CARTAO_H == 321.0f && V21_PASSO == 242.0f,
         "V-01 geometria cartao 214x321 -> 234x351 passo 242");
 
-  /* Sem gfx_anel em poster por padrao (ajustes_borda_foco() == 0). */
+  /* Sem gfx_anel no poster: a borda de foco saiu do catalogo na 2.1. */
   int poster_anel = 0;
   for (int i = 0; i < rec_anel_n; i++)
     if (rec_anel[i].y >= V21_FILA_Y - 5 && rec_anel[i].h >= 300.0f) poster_anel++;
-  CHECK(poster_anel == 0, "V-01 zero gfx_anel em poster sem acessibilidade");
-
-  /* Com acessibilidade ligada, anel aparece no poster focado. */
-  test_borda_foco = 1;
-  draw_step(16);
-  poster_anel = 0;
-  for (int i = 0; i < rec_anel_n; i++)
-    if (rec_anel[i].y >= V21_FILA_Y - 5 && rec_anel[i].h >= 300.0f) poster_anel++;
-  CHECK(poster_anel >= 1, "V-01 gfx_anel ativo somente quando ajustes_borda_foco()=1");
-  test_borda_foco = 0;
+  CHECK(poster_anel == 0, "V-01 zero gfx_anel no poster em foco");
 
   /* Pilula clara h40 r12 6px abaixo da arte (y = 534 + 351 + 6 = 891) + hitbox inclui legenda (+46). */
   draw_step(16);

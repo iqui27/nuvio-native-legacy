@@ -950,7 +950,7 @@ static void pvPintar(const PvEst *e) {
     default: pvFundoNoite(0); break;
   }
   if ((e->pg == 0 || e->H > PV_H21) && !pvSemSelo && e->H >= PV_H21)
-    pvN1Selo(i18n(e->tipo == PV_A_DIAGNOSTICO ? "Prévia · como funciona" : "Prévia · como está agora"));
+    pvN1Selo(i18n(e->tipo == PV_A_DIAGNOSTICO || (e->tipo == PV_A_ADDONS && addons_n() == 0) ? "Prévia · como funciona" : "Prévia · como está agora"));
 }
 static unsigned pvMistura(unsigned h, const char *s) {
   while (s && *s) h = (h ^ (unsigned char)*s++) * 16777619u;
