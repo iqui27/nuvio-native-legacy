@@ -20,7 +20,10 @@ import kotlin.math.abs
 import space.nuvio.nativelegacy.audiosync.AnalisadorPcm
 import space.nuvio.nativelegacy.audiosync.AudioSyncDecoder
 
-/** Which track of each file to compare: a language both have (the same voices), else what plays in each. */
+/**
+ * Which track of each file to compare: a language both have (the same voices), the ones that play
+ * first, then any other; else what plays in each.
+ */
 internal fun parParaCasar(proprias: List<FaixaDoador>, doador: List<FaixaDoador>, tocaPropria: Int, tocaDoador: Int): Pair<Int, Int> {
     val a = proprias.getOrNull(tocaPropria) ?: proprias.firstOrNull() ?: return -1 to -1
     val b = doador.getOrNull(tocaDoador) ?: doador.firstOrNull() ?: return -1 to -1
@@ -29,6 +32,7 @@ internal fun parParaCasar(proprias: List<FaixaDoador>, doador: List<FaixaDoador>
     val ia = proprias.indexOf(a); val ib = doador.indexOf(b)
     igual(doador, a).let { if (it >= 0) return ia to it }
     igual(proprias, b).let { if (it >= 0) return it to ib }
+    for ((i, f) in proprias.withIndex()) igual(doador, f).let { if (it >= 0) return i to it }
     return ia to ib
 }
 

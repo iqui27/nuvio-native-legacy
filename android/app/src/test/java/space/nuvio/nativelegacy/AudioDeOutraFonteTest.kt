@@ -42,6 +42,8 @@ class AudioDeOutraFonteTest {
         val meu = listOf(f(0, "en"), f(1, "es"))
         assertEquals("o do arquivo", 0 to 1, parParaCasar(meu, listOf(f(0, "pt"), f(1, "eng")), 0, 0))
         assertEquals("o do outro", 1 to 0, parParaCasar(meu, listOf(f(0, "es")), 0, 0))
+        assertEquals("nenhum dos que tocam, mas ha um em comum", 1 to 2,
+            parParaCasar(meu, listOf(f(0, "pt"), f(1, ""), f(2, "spa")), 0, 0))
         assertEquals("nenhum em comum: o que toca", 0 to 0, parParaCasar(meu, listOf(f(0, "pt")), 0, 0))
         assertEquals(-1 to -1, parParaCasar(meu, emptyList(), 0, 0))
     }
