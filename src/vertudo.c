@@ -3313,9 +3313,9 @@ void vertudo_atualizar(float dt, Uint32 agora) {
     { contarVistos(n); vistosEm = agora; }
   // Mira a linha focada a 30% da altura util, como o resto do app faz.
   if (vtDirAtivo()) {
-    // Tudo visto, lista vazia ou erro: sem "A seguir" o foco pousa no segmento
+    // Tudo visto, lista vazia, sem fonte ou erro: sem "A seguir" o foco pousa no segmento
     // da exibicao, em vez de ficar num botao que nao existe.
-    if (dirCur == DIR_SEGUIR && dirSeguinte < 0 && (n > 0 || desc_vertudo_erro() || desc_vertudo_fim()))
+    if (dirCur == DIR_SEGUIR && dirSeguinte < 0 && (n > 0 || semFonte || desc_vertudo_erro() || desc_vertudo_fim()))
       dirCur = lay == VT_LAY_LINHA ? DIR_LINHA : DIR_GRADE;
     const float e = vtB8Esc(), util = NV_TELA_W - vtDirX() - 60.0f * e;
     float ax = 0.0f, mx = n ? celX[lay == VT_LAY_LINHA ? n - 1 : 0] + VT_DIR_CARD_W * e - util : 0.0f;
