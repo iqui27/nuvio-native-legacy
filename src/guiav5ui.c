@@ -3304,12 +3304,13 @@ static void gv_folha_em(float t){
     if(gd_ilha_troca&&gv_reg){
       int red=gv_reduzir_movimento();
       gd_ilha_k=1.0f;gd_ilha_forma_a=1.0f;
-      gd_ilha_a=(float)(red?f05_reduzido_alfa(gd_folha_troca_ms):f05_ilha_conteudo_alfa(gd_folha_troca_ms));
+      /* a folha velha sai em 80 ms e a nova espera 40: os dois textos nao se cruzam a meio tom */
+      gd_ilha_a=(float)(red?f05_sat((gd_folha_troca_ms-40.0)/80.0):f05_ilha_conteudo_alfa(gd_folha_troca_ms));
       gv_folha();
-      if(gd_folha_ant[0]&&gd_folha_troca_ms<F05_DUR_REDUZIDO_MS){
+      if(gd_folha_ant[0]&&gd_folha_troca_ms<80.0){
         int reg0=gv_reg,ptr0=gd_sem_ponteiro;float a0=gd_ilha_a;
         gv_reg=0;gd_sem_ponteiro=1;gd_folha_so_conteudo=1;gv_ff_parado=1;
-        gd_ilha_a=(float)(1.0-f05_reduzido_alfa(gd_folha_troca_ms));
+        gd_ilha_a=(float)(1.0-gd_folha_troca_ms/80.0);
         gv_como(gd_folha_ant,gv_folha);
         gv_ff_parado=0;gd_folha_so_conteudo=0;gd_ilha_a=a0;gd_sem_ponteiro=ptr0;gv_reg=reg0;
       }
