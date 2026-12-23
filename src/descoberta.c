@@ -11,7 +11,9 @@
 #include "fileiras.h"
 #include "farol.h"      // farol_home_fileiras, farol_ativo (issue 45)
 #include "simkleps.h"
+#include "simklprox.h"
 #include <stdint.h>
+#include <unistd.h>
 // Os fixtures de teste que incluem descoberta.c sem linkar src/farol.c so
 // existem se estes simbolos forem opcionais: fraco no PONTO DE USO (o mesmo
 // esquema de tend_registrar em catalogo.c), nunca uma definicao fraca aqui —
@@ -7214,23 +7216,26 @@ static int idiomaNaoIngles(void) {
 // mais de um lugar (texto, episodios, generos) e um addon lento custava o
 // timeout INTEIRO a cada vez — o detalhe parava de responder por ele.
 #define META_NEG_N 24
-static struct { char chave[96]; long quando; } metaNeg[META_NEG_N];
-static int metaNegProx;
+// [1] is only for the lists Simkl asks for in the background (`simkl`): a page
+// must not skip an add-on, or forget one that failed, because of a card on Home.
+static struct { char chave[96]; long quando; } metaNeg[2][META_NEG_N];
+static int metaNegProx[2];
 
-static int metaNegAtiva(const char *chave) {
+static int metaNegAtiva(const char *chave, int simkl) {
   int i, r = 0;
   pthread_mutex_lock(&metaTrava);
   for (i = 0; i < META_NEG_N; i++)
-    if (metaNeg[i].chave[0] && !strcmp(metaNeg[i].chave, chave) &&
-        time(NULL) - metaNeg[i].quando < 300) { r = 1; break; }
+    if (metaNeg[simkl][i].chave[0] && !strcmp(metaNeg[simkl][i].chave, chave) &&
+        time(NULL) - metaNeg[simkl][i].quando < 300) { r = 1; break; }
   pthread_mutex_unlock(&metaTrava);
   return r;
 }
-static void metaNegGuardar(const char *chave) {
+static void metaNegGuardar(const char *chave, int simkl) {
   pthread_mutex_lock(&metaTrava);
-  snprintf(metaNeg[metaNegProx].chave, sizeof metaNeg[0].chave, "%s", chave);
-  metaNeg[metaNegProx].quando = (long)time(NULL);
-  metaNegProx = (metaNegProx + 1) % META_NEG_N;
+  int k = metaNegProx[simkl];
+  snprintf(metaNeg[simkl][k].chave, sizeof metaNeg[simkl][k].chave, "%s", chave);
+  metaNeg[simkl][k].quando = (long)time(NULL);
+  metaNegProx[simkl] = (k + 1) % META_NEG_N;
   pthread_mutex_unlock(&metaTrava);
 }
 __attribute__((unused))   // so o teste limpa (tests/detalheanime.c)
@@ -7245,7 +7250,7 @@ static void metaNegLimpar(void) {
 // chamador ja tem) ou nao respondeu. A URL carrega credencial: nada aqui a loga.
 // `prazo` em segundos: o texto localizado espera 15; a ficha do catalogo 8, para
 // um addon lento nao segurar a pagina.
-static char *metaDoAddonT(int i, const char *tipo, const char *id, int prazo) {
+static char *metaDoAddonDe(int i, const char *tipo, const char *id, int prazo, int simkl) {
   char url[NV_ADDON_PEDIDO_MAX], chave[96], idUrl[768], *c;
   const char *base;
   unsigned h;
@@ -7257,13 +7262,16 @@ static char *metaDoAddonT(int i, const char *tipo, const char *id, int prazo) {
   snprintf(chave, sizeof chave, "%08x/%s/%s", h, tipo, id);
   c = metaCacheObter(chave);
   if (c) return c;
-  if (metaNegAtiva(chave)) return NULL;
+  if (metaNegAtiva(chave, 0) || (simkl && metaNegAtiva(chave, 1))) return NULL;
   if (!descPedidoCoube(base, nv_addon_url(url, sizeof url, base, "/meta/%s/%s.json", tipo, idUrl),
                        sizeof url)) return NULL;
   c = metaprov_get_rede(url, prazo, NULL, NULL);
   if (c) metaCacheGuardar(chave, c);
-  else metaNegGuardar(chave);
+  else metaNegGuardar(chave, simkl);
   return c;
+}
+static char *metaDoAddonT(int i, const char *tipo, const char *id, int prazo) {
+  return metaDoAddonDe(i, tipo, id, prazo, 0);
 }
 static char *metaDoAddon(int i, const char *tipo, const char *id) {
   return metaDoAddonT(i, tipo, id, 15);
@@ -9516,15 +9524,19 @@ typedef struct {
   SimklepsFonte fonte;
 } TempsPub;
 
-// `geral`: the body came from metaprov (the Nuvio catalog or Cinemeta), not
-// from an add-on.
+// Whose numbers a body from metaprov uses: the Nuvio catalog's or Cinemeta's.
+static SimklepsFonte simklFonteDe(const char *corpo) {
+  int quem = metaprov_quem(corpo);
+  return quem == METAPROV_NUVIO ? SIMKLEPS_NUVIO
+       : quem == METAPROV_CINEMETA ? SIMKLEPS_CINEMETA : SIMKLEPS_ADDON;
+}
+
+// `geral`: the body came from metaprov, not from an add-on.
 static void tempsListaDe(TempsPub *tp, const char *corpo, int geral) {
-  int quem = geral ? metaprov_quem(corpo) : -1;
   if (!simklvisto_lista || !corpo) return;
   free(tp->lista);
   tp->lista = strdup(corpo);
-  tp->fonte = quem == METAPROV_NUVIO ? SIMKLEPS_NUVIO
-            : quem == METAPROV_CINEMETA ? SIMKLEPS_CINEMETA : SIMKLEPS_ADDON;
+  tp->fonte = geral ? simklFonteDe(corpo) : SIMKLEPS_ADDON;
 }
 
 // The show's list in one provider's own numbering, from the page's cache when
@@ -9539,7 +9551,7 @@ static char *simklReferencia(const char *id, SimklepsFonte fonte) {
   if (quer == METAPROV_CINEMETA && !idbase_e_imdb(id)) return NULL;   // it knows no other
   snprintf(chave, sizeof chave, "ref%d/series/%s", quer, id);
   if ((c = metaCacheObter(chave))) return c;
-  if (metaNegAtiva(chave)) return NULL;
+  if (metaNegAtiva(chave, 1)) return NULL;
   // The page's own limit: Nuvio is paused for everyone when it runs out.
   if (quer == METAPROV_NUVIO) {
     c = metaprov_meta("series", id, 25, &prov);
@@ -9553,7 +9565,7 @@ static char *simklReferencia(const char *id, SimklepsFonte fonte) {
   // Nuvio's under the page's own key: the page takes it from there if the
   // add-on turns out to have nothing.
   if (c) metaCacheGuardar(quer == METAPROV_NUVIO ? pagina : chave, c);
-  else metaNegGuardar(chave);
+  else metaNegGuardar(chave, 1);
   return c;
 }
 
@@ -9932,16 +9944,17 @@ static int publicarEpisodiosPendentes(const char *corpo, int alvoItem,
 // base (provedor geral, com a arbitragem de sempre). Devolve o melhor corpo
 // /meta de addon ou NULL. Cada resposta fica no metaCache de metaDoAddon, entao
 // a consulta seguinte do fluxo nao repete pedido.
-static char *metaExternoDeAddon(const char *serie) {
+// `simkl`: a Simkl card asks (simklPagina), not the page.
+static char *metaExternoDeAddon(const char *serie, int simkl) {
   char *melhor = NULL;
   int melhorN = 0, i, n = addons_n(), avisado = 0;
   for (i = 0; i < n; i++) {
-    if (!avisado && addons_ativo(i) && addons_sondado(i) && addons_fornece(i, ADD_META) &&
+    if (!simkl && !avisado && addons_ativo(i) && addons_sondado(i) && addons_fornece(i, ADD_META) &&
         addons_base(i) && !strstr(addons_base(i), "cinemeta")) {
       simklAntecipar(serie);
       avisado = 1;
     }
-    char *c2 = metaDoAddon(i, "series", serie);
+    char *c2 = metaDoAddonDe(i, "series", serie, 15, simkl);
     int n2, brutos = 0;
     if (!c2) continue;
     n2 = metaContarEpisodios(c2, &brutos);
@@ -9952,26 +9965,17 @@ static char *metaExternoDeAddon(const char *serie) {
   return melhor;
 }
 
-// O Cinemeta as vezes conhece MENOS episodios que o addon de metadados do
-// usuario (#174: "Mis muertos tristes" tinha 1 de 4; #175: a serie so estava
-// completa noutra fonte). Pergunta o /meta/series de cada addon ativo que
-// declara o resource "meta" e, se algum trouxer mais episodios que o Cinemeta,
-// publica a lista dele no lugar. So troca por lista MAIOR: quem ja estava
-// completo continua como estava. A URL do addon carrega credencial, entao o
-// log diz so o nome.
-//
-// COM `aplicar` (#176: a ficha do addon preferida, ou idioma que nao e o
-// ingles sem TMDB para traduzir) o addon tambem manda no TEXTO: se a lista dele
-// nao e menor, vira a base (o Cinemeta completa still/duracao/data que faltem);
-// se e menor, a do Cinemeta fica e leva nome e sinopse do addon nos episodios
-// que os dois tem. Devolve 1 quando o texto do addon entrou.
-static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
-                            const char *corpoCine, int nCine, int aplicar, TempsPub *tp) {
+// The add-on list that competes with the provider's (`corpoCine`, `nCine`
+// episodes), or NULL. *melhor = its episodes; *melhorArq = a list of files.
+static char *melhorListaDeAddon(const char *serie, const char *titulo, const char *corpoCine,
+                                int nCine, int simkl, int *melhor, int *melhorArq,
+                                const char **melhorNome) {
   char *melhorCorpo = NULL;
-  const char *melhorNome = "";
-  int melhor = 0, melhorArq = 0, i, n = addons_n(), usouTexto = 0;
+  int i, n = addons_n();
+  *melhor = *melhorArq = 0;
+  *melhorNome = "";
   for (i = 0; i < n; i++) {
-    char *c2 = metaDoAddon(i, "series", serie);
+    char *c2 = metaDoAddonDe(i, "series", serie, 15, simkl);
     int n2, brutos = 0, arq;
     if (!c2) continue;
     // Episodios DISTINTOS: pela contagem bruta, a lista de arquivos de um addon
@@ -9998,11 +10002,37 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
     }
     // Entre addons, mais episodios ganha; no empate, a lista de verdade tira a
     // de arquivos.
-    if (n2 > melhor || (n2 == melhor && melhorArq && !arq)) {
+    if (n2 > *melhor || (n2 == *melhor && *melhorArq && !arq)) {
       free(melhorCorpo);
-      melhorCorpo = c2; melhor = n2; melhorArq = arq; melhorNome = addons_nome(i);
+      melhorCorpo = c2; *melhor = n2; *melhorArq = arq; *melhorNome = addons_nome(i);
     } else free(c2);
   }
+  return melhorCorpo;
+}
+
+// Does that list take the place of the provider's?
+static int listaDeAddonVence(int melhor, int melhorArq, int nCine, int aplicar) {
+  return melhorArq || melhor > nCine || (aplicar && melhor >= nCine);
+}
+
+// O Cinemeta as vezes conhece MENOS episodios que o addon de metadados do
+// usuario (#174: "Mis muertos tristes" tinha 1 de 4; #175: a serie so estava
+// completa noutra fonte). Pergunta o /meta/series de cada addon ativo que
+// declara o resource "meta" e, se algum trouxer mais episodios que o Cinemeta,
+// publica a lista dele no lugar. So troca por lista MAIOR: quem ja estava
+// completo continua como estava. A URL do addon carrega credencial, entao o
+// log diz so o nome.
+//
+// COM `aplicar` (#176: a ficha do addon preferida, ou idioma que nao e o
+// ingles sem TMDB para traduzir) o addon tambem manda no TEXTO: se a lista dele
+// nao e menor, vira a base (o Cinemeta completa still/duracao/data que faltem);
+// se e menor, a do Cinemeta fica e leva nome e sinopse do addon nos episodios
+// que os dois tem. Devolve 1 quando o texto do addon entrou.
+static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
+                            const char *corpoCine, int nCine, int aplicar, TempsPub *tp) {
+  const char *melhorNome;
+  int melhor, melhorArq, usouTexto = 0;
+  char *melhorCorpo = melhorListaDeAddon(serie, titulo, corpoCine, nCine, 0, &melhor, &melhorArq, &melhorNome);
   if (!melhorCorpo) return 0;
   if (melhorArq) {
     // So chegou aqui por saber MAIS episodios. A lista e dela; o texto nao:
@@ -10016,7 +10046,7 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
                                 DESC_MESCLA_TEXTO, tp);
     tempsListaDe(tp, melhorCorpo, 0);
     arte_reserva_episodios(serie, melhorCorpo);
-  } else if (melhor > nCine || (aplicar && melhor >= nCine)) {
+  } else if (listaDeAddonVence(melhor, melhorArq, nCine, aplicar)) {
     printf("[desc] %s: %s tem %d episodios contra %d do Cinemeta; usando a lista do addon\n",
            titulo, melhorNome, melhor, nCine);
     fflush(stdout);
@@ -10035,6 +10065,101 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
   }
   free(melhorCorpo);
   return usouTexto;
+}
+
+// THE LIST THE PAGE OF `id` WOULD SHOW, for the next episode of a Simkl anime
+// (simklprox.h): the choice buscarEps makes, without publishing anything. A
+// card has no source add-on, so its page never goes through metaCatalogo.
+static int simklFichaAplicar(void) {   // `aplicar` of buscarEps
+  int externo = ajustes_meta_externo() && !ajustes_meta_so_cinemeta();
+  return externo || (idiomaNaoIngles() && !(desc_chave_tmdb()[0] && ajustes_tmdb_basico()));
+}
+
+// Are the account's add-ons here, with their manifests? The page asks only
+// those (metaDoAddonDe).
+static int simklAddonsProntos(void) {
+  if (esperaAddons && esperaAddons()) return 0;
+  for (int i = 0, n = addons_n(); i < n; i++) {
+    const char *base = addons_base(i);
+    if (addons_ativo(i) && base && base[0] && !strstr(base, "cinemeta") && !addons_sondado(i)) return 0;
+  }
+  return 1;
+}
+
+#ifndef SIMKL_ESPERA_ADDONS_MS
+#define SIMKL_ESPERA_ADDONS_MS 30000   // the account's list 10 s, a manifest 20
+#endif
+static unsigned simklDesistiu;   // 1 + the list (addons_versao) not waited for any more; 0 = none
+static int simklEsperarAddons(void) {
+  uint64_t sessao = nv_perfil_sessao_ler();
+  int ms = 0;
+  for (; ms < SIMKL_ESPERA_ADDONS_MS && !simklAddonsProntos(); ms += 50) {
+    // At launch the profile opens in the middle of this, before its add-ons.
+    if (!nv_perfil_sessao_atual(sessao)) return 0;
+    // One full wait is enough for an add-on that does not answer. Not for the
+    // profile's own list: this one may still be the last profile's.
+    if (__atomic_load_n(&simklDesistiu, __ATOMIC_RELAXED) == addons_versao() + 1 && !(esperaAddons && esperaAddons())) break;
+    usleep(50 * 1000);
+  }
+  if (ms >= SIMKL_ESPERA_ADDONS_MS) __atomic_store_n(&simklDesistiu, addons_versao() + 1, __ATOMIC_RELAXED);
+  return nv_perfil_sessao_atual(sessao);
+}
+
+static char *simklPagina(const char *id, SimklepsFonte *fonte, int *firme) {
+  char chave[96], *corpo = NULL, *doAddon;
+  const char *nome;
+  int melhor, arq, nCine, n = addons_n();
+  unsigned versao = addons_versao();
+  uint64_t sessao = nv_perfil_sessao_ler();
+  *fonte = SIMKLEPS_ADDON;
+  *firme = 2;
+  if (ajustes_meta_externo() && !ajustes_meta_so_cinemeta()) corpo = metaExternoDeAddon(id, 1);
+  if (!corpo) {
+    desc_meta_chave(chave, sizeof chave, "series", id);
+    corpo = metaCacheObter(chave);
+    if (!corpo) corpo = simklReferencia(id, SIMKLEPS_NUVIO);
+    if (!corpo) corpo = simklReferencia(id, SIMKLEPS_CINEMETA);
+    if (!corpo) return NULL;
+    *fonte = simklFonteDe(corpo);
+    // Nuvio may only be down for a moment.
+    if (*fonte != SIMKLEPS_NUVIO && !ajustes_meta_so_cinemeta()) *firme = 1;
+    nCine = desc_meta_n_episodios(corpo);
+    doAddon = melhorListaDeAddon(id, id, corpo, nCine, 1, &melhor, &arq, &nome);
+    if (doAddon && listaDeAddonVence(melhor, arq, nCine, simklFichaAplicar())) {
+      free(corpo);
+      corpo = doAddon;
+      *fonte = SIMKLEPS_ADDON;
+    } else free(doAddon);
+  }
+  if (addons_versao() != versao || !nv_perfil_sessao_atual(sessao)) *firme = 0;
+  for (int i = 0; i < n && *firme; i++) {
+    const char *base = addons_base(i);
+    if (!addons_ativo(i) || !base || !base[0] || strstr(base, "cinemeta")) continue;
+    if (!addons_sondado(i)) {   // skipped above, as the page does; fine if it was waited for
+      *firme = __atomic_load_n(&simklDesistiu, __ATOMIC_RELAXED) == versao + 1;
+      continue;
+    }
+    snprintf(chave, sizeof chave, "%08x/series/%s", hashBaseAddon(base), id);
+    if (addons_fornece(i, ADD_META) && addons_aceita_id(i, "series", id) &&
+        (metaNegAtiva(chave, 0) || metaNegAtiva(chave, 1))) *firme = 1;
+  }
+  return corpo;
+}
+
+// Everything simklPagina's choice depends on, besides the answers.
+static unsigned simklPaginaAssinatura(void) {
+  unsigned h = 2166136261u;
+  char s[64];
+  snprintf(s, sizeof s, "%d%d%d%.40s", !!ajustes_meta_externo(), !!ajustes_meta_so_cinemeta(),
+           simklFichaAplicar(), desc_tmdb_idioma());
+  h = (h ^ hashBaseAddon(s)) * 16777619u;
+  for (int i = 0, n = addons_n(); i < n; i++)
+    if (addons_ativo(i)) h = (h ^ hashBaseAddon(addons_base(i))) * 16777619u;
+  return h;
+}
+
+void desc_simkl_listas(SimklProxListas *l) {
+  *l = (SimklProxListas){ simklEsperarAddons, simklPagina, simklReferencia, simklPaginaAssinatura };
 }
 
 // genres[] de um /meta -> "A · B · C" (o separador do web). Vazio sem generos.
@@ -10784,7 +10909,7 @@ static void *buscarEps(void *u) {
     ehFilme = mf.ehFilme;
   } else {
   if (externo && !strcmp(tipos[0], "series"))
-    corpoExt = metaExternoDeAddon(serie);
+    corpoExt = metaExternoDeAddon(serie, 0);
   for (ti = 0; ti < nTipos && !corpoExt; ti++) {
     char chave[96];
     int ultimo = ti == nTipos - 1;

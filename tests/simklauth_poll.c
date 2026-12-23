@@ -58,6 +58,9 @@ static void anda(unsigned ate_ms) {
   while (teste_agora < ate_ms) { teste_agora += 1000; simklauth_passo(teste_agora); usleep(1500); }
 }
 
+// Optional in simklauth.c, but macOS does not link a weak symbol nobody defines.
+void simklprox_esquecer(void) {}
+
 int main(void) {
   char t[64];
   // --- classificacao

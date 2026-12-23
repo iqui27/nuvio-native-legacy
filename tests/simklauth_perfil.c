@@ -95,6 +95,9 @@ static int rodaAte(int (*c)(void), int ms) {
 }
 static int ligadoP2(void) { return contem("simkl-p2.txt", "SIMKL-FALSO-P2"); }
 
+// Optional in simklauth.c, but macOS does not link a weak symbol nobody defines.
+void simklprox_esquecer(void) {}
+
 int main(void) {
   simklauth_esquecer();
   dados_gravar("simkl.txt", "SIMKL-FALSO-P1\n");

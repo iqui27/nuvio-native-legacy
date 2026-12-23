@@ -103,6 +103,7 @@
 #include "sync.h"
 #include "traktauth.h"
 #include "simklauth.h"
+#include "simklprox.h"
 #include "app.h"
 #include "okgesto.h"
 #include "conquistas.h"
@@ -2022,6 +2023,7 @@ int main(int argc, char **argv) {
   // passar do metahub (1920, barato) para a reserva do TMDB sem pedir duas
   // vezes a mesma arte que nao existe. Ver artehero.h.
   artehero_definir_falhou(tex_falhou);
+  artehero_definir_foto(arte_reserva_foto);
   // "Destaque com outra arte" confere se a outra arte nao e o MESMO arquivo
   // do card (mesma url real ou mesmos bytes) — artereserva.h.
   artehero_definir_igual(arte_mesma_imagem);
@@ -2048,6 +2050,7 @@ int main(int argc, char **argv) {
   // Se a tela de escolha trocar o perfil, app.c chama traktauth_trocar_perfil.
   traktauth_carregar_perfil(perfis_ativo());
   simklauth_carregar_perfil(perfis_ativo());
+  simklprox_fotos();
   NV_ETAPA("app_iniciar");
   arranque_etapa("app_iniciar");
   if (!app_iniciar(dirArte)) return 1;
@@ -2122,6 +2125,7 @@ int main(int argc, char **argv) {
   trakt_carregar(dirArte);
   desc_tmdb(dirArte);
   desc_espera_addons_definir(esperaAddonsDaConta);
+  { SimklProxListas l; desc_simkl_listas(&l); simklprox_listas(&l); }
 #if defined(NV_DESKTOP_RELEASE) || defined(NV_LINUX_DESKTOP)
   if (!getenv("NUVIO_UI_PREVIEW") || strcmp(getenv("NUVIO_UI_PREVIEW"), "1"))
 #endif

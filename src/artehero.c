@@ -43,6 +43,10 @@ static int (*jaFalhou)(const char *) = NULL;
 void artehero_definir_falhou(int (*falhou)(const char *caminho)) {
   jaFalhou = falhou;
 }
+static int (*fotoDaLista)(const char *, int, int, char *, size_t) = NULL;
+void artehero_definir_foto(int (*foto)(const char *imdb, int temp, int ep, char *foto, size_t tam)) {
+  fotoDaLista = foto;
+}
 static int falhou(const char *u) { return u && jaFalhou && jaFalhou(u); }
 
 static int (*mesmaImagem)(const char *, const char *) = NULL;
@@ -137,6 +141,15 @@ const char *artehero_url_card(const CatItem *item) {
 const char *artehero_url_episodio(const CatItem *item) {
   char buf[512];
   if (!item) return NULL;
+  // The picture from the episode's own list, when the card came with one:
+  // metahub may have another episode under this number (arte_reserva_still).
+  if (fotoDaLista && item->temporada > 0 && item->episodio > 0 && !strncmp(item->imdb, "tt", 2) &&
+      fotoDaLista(item->imdb, item->temporada, item->episodio, buf, sizeof buf)) {
+    // On low, TMDB's at w780, as metahub's below.
+    char *w = qualidadeImg == 0 ? strstr(buf, "image.tmdb.org/t/p/w1280/") : NULL;
+    if (w) { w += strlen("image.tmdb.org/t/p/"); memmove(w + 4, w + 5, strlen(w + 5) + 1); memcpy(w, "w780", 4); }
+    if (!falhou(buf)) return fixar(buf, buf);
+  }
   // NA BAIXA O STILL VEM EM w780: e a mesma imagem, no tamanho que o metahub
   // serve mais rapido. O destaque amplia, e nesse nivel e isso que se pediu.
   if (qualidadeImg == 0) {

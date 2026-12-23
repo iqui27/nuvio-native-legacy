@@ -6,7 +6,7 @@
 
 // FORMATO (texto; os corpos vao com o tamanho na frente, entao podem ter
 // quebras de linha):
-//   nuvio-simkl-biblioteca 2
+//   nuvio-simkl-biblioteca 3
 //   conta <assinatura, 16 hex>
 //   atividades <bytes>
 //   <corpo>
@@ -15,8 +15,9 @@
 // Mudar o formato = subir SIMKLBIB_VERSAO; a versao velha cai na leitura cheia.
 // 2: same format, but the library now carries each episode's TMDB number
 // (full_seasons_tmdb), which only the whole pull brings to old entries.
+// 3: the same for the next episode's title and date (next_watch_info).
 #define SIMKLBIB_MAGIA  "nuvio-simkl-biblioteca"
-#define SIMKLBIB_VERSAO 2
+#define SIMKLBIB_VERSAO 3
 
 typedef struct { char s[40]; } BibNome;
 static BibNome nome(int perfil) {

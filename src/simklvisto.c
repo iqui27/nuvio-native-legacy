@@ -3,6 +3,7 @@
 #include "js.h"
 #include "perfisessao.h"
 #include "simkl.h"
+#include "simkllista.h"
 #include "vistoep.h"
 
 #include <pthread.h>
@@ -10,10 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-
-// Rows with their texts in one block, so a page's list costs ~100 KB and not
-// the ~1 MB of a long show's /meta body.
-typedef struct { SimklepsLinha *l; int n; char *texto; } Lista;
 
 // One lock for the matching: two threads working the same show out at once
 // would undo each other's marks. Never held during a download, and never taken
@@ -29,8 +26,8 @@ typedef struct {
   char id[24];
   uint64_t sessao;
   SimklepsFonte fonte;
-  Lista lista;
-  Lista ref[3];         // the providers' own lists, by SimklepsFonte
+  SimklLista lista;
+  SimklLista ref[3];         // the providers' own lists, by SimklepsFonte
   unsigned falta;       // SIMKLEPS_FALTA_*: lists that would settle more episodes
   unsigned pedidas;     // the same bits, already asked for since the list came
   int buscando;         // a thread is getting them
@@ -47,54 +44,7 @@ void simklvisto_referencia(char *(*f)(const char *, SimklepsFonte)) {
   pthread_mutex_unlock(&trava);
 }
 
-static void listaLiberar(Lista *x) {
-  free(x->l); free(x->texto);
-  memset(x, 0, sizeof *x);
-}
-
-static int linhaComparar(const void *a, const void *b) {
-  const SimklepsLinha *x = a, *y = b;
-  if (x->t != y->t) return x->t < y->t ? -1 : 1;
-  if (x->e != y->e) return x->e < y->e ? -1 : 1;
-  return x->nome < y->nome ? -1 : x->nome > y->nome;   // as the body had them
-}
-
-// The regular episodes of a /meta body, in order and without repeats: the same
-// reading of "season" and "episode" as descoberta.c's list.
-static int listaLer(const char *corpo, Lista *x) {
-  size_t usado = 0, cabe = 0;
-  int n = 0, cap = 0, w = 0;
-  memset(x, 0, sizeof *x);
-  if (!corpo || js_videos_temporadas_falsas(corpo)) return 0;
-  for (const char *p = js_array(corpo, NULL, "videos"); p; p = js_prox(js_fim(p))) cap++;
-  if (!cap) return 0;
-  cabe = (size_t)cap * (12 + 122);
-  x->l = malloc((size_t)cap * sizeof *x->l);
-  x->texto = malloc(cabe);
-  if (!x->l || !x->texto) { listaLiberar(x); return 0; }
-  for (const char *p = js_array(corpo, NULL, "videos"); p && n < cap; p = js_prox(js_fim(p))) {
-    const char *f = js_fim(p);
-    int t = js_int(p, f, "season", -1), e = js_int(p, f, "episode", 0);
-    char *data = x->texto + usado, *nome = data + 12;
-    if (t < 0) t = 1;
-    if (t < 1 || e < 1) continue;
-    data[0] = nome[0] = 0;
-    { char d[40] = "";
-      if (!js_texto(p, f, "released", d, sizeof d) || !d[0]) js_texto(p, f, "firstAired", d, sizeof d);
-      snprintf(data, 12, "%.10s", d); }
-    if (!js_texto(p, f, "title", nome, 122) || !nome[0]) js_texto(p, f, "name", nome, 122);
-    x->l[n++] = (SimklepsLinha){ t, e, data, nome };
-    usado += 12 + strlen(nome) + 1;
-  }
-  qsort(x->l, (size_t)n, sizeof *x->l, linhaComparar);
-  for (int i = 0; i < n; i++)
-    if (!w || x->l[i].t != x->l[w - 1].t || x->l[i].e != x->l[w - 1].e) x->l[w++] = x->l[i];
-  x->n = w;
-  if (!w) listaLiberar(x);
-  return w;
-}
-
-static SimklepsLista ver(const Lista *x) { return (SimklepsLista){ x->l, x->n }; }
+static SimklepsLista ver(const SimklLista *x) { return (SimklepsLista){ x->l, x->n }; }
 
 // The show a page's id names, without the episode; 0 = none that Simkl's
 // library can be searched by.
@@ -122,7 +72,7 @@ static void *buscarFio(void *arg) {
   while ((v = vagaDe(b.id, b.sessao)) && nv_perfil_sessao_atual(b.sessao)) {
     char *(*f)(const char *, SimklepsFonte) = referencia;
     SimklepsFonte qual;
-    Lista nova;
+    SimklLista nova;
     char *corpo;
     unsigned falta = v->falta & ~v->pedidas;
     if (!falta || !f) break;
@@ -131,13 +81,13 @@ static void *buscarFio(void *arg) {
     v->pedidas |= v->voando;
     pthread_mutex_unlock(&trava);
     corpo = f(b.id, qual);
-    listaLer(corpo, &nova);
+    simkllista_ler(corpo, &nova);
     free(corpo);
     pthread_mutex_lock(&trava);
     // By show, not by list: the page may have changed its list meanwhile, and
     // the comparison serves the new one just as well. Gone = nobody needs it.
-    if (!(v = vagaDe(b.id, b.sessao))) { listaLiberar(&nova); break; }
-    if (nova.n) { listaLiberar(&v->ref[qual]); v->ref[qual] = nova; }
+    if (!(v = vagaDe(b.id, b.sessao))) { simkllista_liberar(&nova); break; }
+    if (nova.n) { simkllista_liberar(&v->ref[qual]); v->ref[qual] = nova; }
     v->voando = 0;
     refazer(v);
   }
@@ -234,8 +184,8 @@ static Vaga *vagaPara(const char *id, uint64_t sessao) {
   if (!v) {
     v = &vagas[0];
     for (int i = 1; i < VAGAS; i++) if (vagas[i].uso < v->uso) v = &vagas[i];
-    listaLiberar(&v->lista);
-    for (int i = 0; i < 3; i++) listaLiberar(&v->ref[i]);
+    simkllista_liberar(&v->lista);
+    for (int i = 0; i < 3; i++) simkllista_liberar(&v->ref[i]);
     memset(v, 0, sizeof *v);
     snprintf(v->id, sizeof v->id, "%s", id);
     v->sessao = sessao;
@@ -264,17 +214,17 @@ void simklvisto_antecipar(const char *imdb, uint64_t sessao) {
 }
 
 void simklvisto_lista(const char *imdb, SimklepsFonte fonte, const char *corpo, uint64_t sessao) {
-  Lista nova;
+  SimklLista nova;
   Vaga *v;
   char id[24];
   // Kept with Simkl not linked too: once it is, a page opened before does not
   // load its list again, so nothing else would bring it here.
-  if (!tituloDe(imdb, id, sizeof id) || !listaLer(corpo, &nova)) return;
+  if (!tituloDe(imdb, id, sizeof id) || !simkllista_ler(corpo, &nova)) return;
   pthread_mutex_lock(&trava);
   v = vagaPara(id, sessao);
   // The same show again keeps what it was compared with, so its marks do not
   // blink; what could not be fetched is asked for once more.
-  listaLiberar(&v->lista);
+  simkllista_liberar(&v->lista);
   v->lista = nova;
   v->fonte = fonte;
   if (!v->buscando) v->pedidas = 0;
