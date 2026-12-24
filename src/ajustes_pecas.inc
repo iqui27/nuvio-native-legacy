@@ -111,15 +111,17 @@ static TxtEstilo pcEstilo(float px, int peso) {
   return (TxtEstilo)E[m].e;
 }
 static void pcTexto(float x, float y, float w, const char *s, float z, unsigned c, float o, int peso, int al, const char *fonte) {
-  // A traducao pode passar da caixa do desenho: usa a folga ate a borda antes de cortar.
-  float maxW = al == 0 ? 314.0f - x : al == 1 ? fminf(w + 28.0f, 2.0f * fminf(x + w * 0.5f, 320.0f - x - w * 0.5f) - 4.0f) : x + w - 6.0f, tx, px = z * pcK;
+  // A traducao pode passar da caixa do desenho: encolhe ate 3/4 e so entao corta.
+  float maxW = al == 0 ? fminf(w + 4.0f, 314.0f - x) : al == 1 ? fminf(w + 28.0f, 2.0f * fminf(x + w * 0.5f, 320.0f - x - w * 0.5f) - 4.0f) : x + w - 6.0f, tx, px = z * pcK;
   int i, fam = -1;
   TxtEstilo e;
   TxtLinha l;
   if (!s || !s[0] || o <= 0.004f) return;
   e = pcEstilo(px, peso);
   for (i = 1; fonte && i < TXT_FAMILIA_N; i++) if (!strcmp(fonte, TXT_FAMILIAS_PT[i])) fam = i;
-  if (maxW < w) maxW = w;
+  if (al != 0 && maxW < w) maxW = w;
+  { float larg = (float)txt_largura_familia(e, s, fam > 0 ? (TxtFamilia)fam : txt_fonte_interface());
+    if (larg > maxW * pcK) e = pcEstilo(px * fmaxf(0.75f, maxW * pcK / larg), peso); }
   l = fam > 0 ? txt_linha_corta_familia(e, s, 255, 255, 255, 255, maxW * pcK, (TxtFamilia)fam) : txt_linha_corta_bruta(e, s, 255, 255, 255, 255, maxW * pcK);
   tx = pcX0 + (al == 0 ? x * pcK : al == 1 ? (x + w * 0.5f) * pcK - l.w * 0.5f : (x + w) * pcK - l.w);
   txt_desenhar_tom(l, tx, pcY0 + (y + z * 0.605f) * pcK - l.h * 0.5f, PC_RGB(c), fminf(o, 1));

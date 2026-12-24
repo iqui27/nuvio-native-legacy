@@ -15637,6 +15637,7 @@ int ajustes_teste_quadro(const char *id) {
   if (!strncmp(id, "r2-", 3)) {   // Fluxo 08 rodada 2: "r2-<teclas>" a partir das secoes, no vidro
     const char *t;
     if (!ajustes_teste_quadro("bl-frost-indice")) return 0;
+    if (getenv("NUVIO_SHOT_IDIOMA")) valor[AJ_IDIOMA] = atoi(getenv("NUVIO_SHOT_IDIOMA"));   // o indice de "Idioma do app"
     for (t = id + 3; *t; t++) {
       SDL_Event e = { 0 };
       e.type = SDL_KEYDOWN;
