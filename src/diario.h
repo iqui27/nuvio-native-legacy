@@ -295,7 +295,14 @@ void diario_parar_de_ouvir(DiarioOuvinte fn, void *ctx);
 #define DIARIO_NUVEM_NAO            2
 unsigned diario_dono_geracao(void);
 unsigned diario_dono_hash(void);
+// O que falta contar ao servidor: a escolha da pessoa, ou apagar a copia de um
+// perfil removido desta vaga (vem antes de tudo o que o perfil novo pedir).
+#define DIARIO_PEND_CONSENT 1
+#define DIARIO_PEND_APAGAR  2
 int  diario_nuvem_consent_pendente(int perfil);
+// O perfil `p` saiu da conta: apaga o Diario local dele e deixa pedida a
+// exclusao da copia na nuvem. 1 quando nada ficou no disco. Laco principal.
+int  diario_perfil_apagar(int p);
 void diario_nuvem_consent_confirmar(int perfil, int estado);
 int  diario_nuvem_estado(int perfil);
 void diario_nuvem_definir(int perfil, int estado);

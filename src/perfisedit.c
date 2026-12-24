@@ -31,6 +31,7 @@
 #include "modal21.h"
 #include "avatar_store.h"
 #include "avatar_studio.h"
+#include "perfilvaga.h"
 
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
 #define PEX_WEAK __attribute__((weak_import))
@@ -53,6 +54,8 @@ extern void   avatar_studio_desenhar(Uint32 agora) PEX_WEAK;
 extern GLuint avatar_store_textura(int indice) PEX_WEAK;
 extern void   avatar_store_apagar_perfil(int indice) PEX_WEAK;
 extern int    tex_opaca(const char *caminho) PEX_WEAK;
+extern void   perfil_vaga_removida(int indice) PEX_WEAK;
+extern void   perfil_vaga_ocupada(int indice) PEX_WEAK;
 #endif
 
 // A paleta e os valores gravados na conta sao os mesmos do app oficial.
@@ -482,10 +485,14 @@ static void concluirEdicao(int repetir) {
       }
       return;
     }
+    // So depois da conta confirmar a criacao: com a lista desta TV velha, a
+    // vaga "livre" podia ser de um perfil vivo criado em outro aparelho.
+    if (PEX_TEM(perfil_vaga_ocupada)) perfil_vaga_ocupada(novo);
   }
   pexIdentidade = 0;
   if (pexApagarIndice > 0) {
     if (PEX_TEM(avatar_store_apagar_perfil)) avatar_store_apagar_perfil(pexApagarIndice);
+    if (PEX_TEM(perfil_vaga_removida)) perfil_vaga_removida(pexApagarIndice);
     pexApagarIndice = 0;
   }
   pexNovoIndice = pexCriacaoPendente = 0;

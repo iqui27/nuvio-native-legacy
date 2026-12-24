@@ -695,16 +695,26 @@ static void pedirCofre(int perfil, int ligado) {
   Job *j = calloc(1, sizeof *j);
   if (!j) return;
   if (!cabecalhos(j)) { free(j); return; }
+  if (diario_nuvem_consent_pendente(perfil) == DIARIO_PEND_APAGAR) ligado = 0;
   if (j->perfil != perfil) {
     const ContaPerfil *p = NULL;
+    int temPrimario = 0;
     for (int i = 0; i < perfis_n(); i++) {
       const ContaPerfil *candidate = perfis_item(i);
-      if (candidate && candidate->indice == perfil) { p = candidate; break; }
+      if (candidate && candidate->primario) temPrimario = 1;
+      if (candidate && candidate->indice == perfil) p = candidate;
     }
-    if (!p) { free(j); return; }
+    // Perfil removido nao esta na lista, mas a copia dele ainda tem de sair.
+    // O antigo principal (vaga 1) nao leva sufixo: com outro no lugar, o
+    // endereco da copia ja e desse outro, e apagar seria apagar a dele.
+    if (!p && (ligado || (perfil == 1 && temPrimario))) {
+      diario_nuvem_consent_confirmar(perfil, DIARIO_NUVEM_NAO);
+      free(j);
+      return;
+    }
     j->perfil = perfil;
     j->pf[0] = 0;
-    if (!p->primario) snprintf(j->pf, sizeof j->pf, "X-Nuvio-Perfil: %d", p->indice);
+    if (p ? !p->primario : perfil != 1) snprintf(j->pf, sizeof j->pf, "X-Nuvio-Perfil: %d", perfil);
   }
   j->tipo = J_COFRE; j->ligado = ligado;
   snprintf(j->url, sizeof j->url, "%s/v1/diario/cofre", NV_REC_URL);
@@ -768,7 +778,7 @@ static void tratar(Job *j) {
   } else if (j->tipo == J_COFRE) {
     int avisarExclusao = !j->ligado && j->perfil == perfis_ativo() &&
                          diario_nuvem_estado(j->perfil) == DIARIO_NUVEM_NAO &&
-                         diario_nuvem_consent_pendente(j->perfil);
+                         diario_nuvem_consent_pendente(j->perfil) == DIARIO_PEND_CONSENT;
     diario_nuvem_consent_confirmar(j->perfil, j->ligado ? DIARIO_NUVEM_SIM : DIARIO_NUVEM_NAO);
     printf("[diarionuvem] cofre %s\n", j->ligado ? "ligado" : "desligado (apagado no servidor)");
     erroSync[p] = 0;
