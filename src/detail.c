@@ -7802,6 +7802,15 @@ static void heroSpec(float a, float desloc) {
     if (carro) heroSpecSaida.botao[b].x += heroDx - (120.0f - 96.0f) * carTxt;
   }
   maisAncora = heroSpecSaida.botao[DET_HERO_MAIS];
+  // A abertura do player continua este quadro: o logo vai ao centro e a linha
+  // de progresso se curva ate virar o anel (sem linha, o Play vira o anel).
+  { float dx = (estiloPalco() ? 40.0f : 0.0f) + (carro ? heroDx - (120.0f - 96.0f) * carTxt : 0.0f);
+    GfxRect lg = heroSpecSaida.logo, tr = heroSpecSaida.trilho;
+    lg.x += dx; lg.y += desloc; tr.x += dx; tr.y += desloc;
+    if (a > 0.3f) {
+      player_morph_de(lg, heroSpecSaida.botao[DET_HERO_CONTINUAR]);
+      if (tr.w > 0.0f) player_morph_linha(tr, d.progressoPct, heroSpecSaida.trilhoCor);
+    } }
   if (a > 0.3f)
     for (b = 0; b < n; b++) {
       GfxRect r = heroSpecSaida.botao[heroSpecAcao(acaoEm(b))];

@@ -4877,7 +4877,8 @@ static const char *VEU_FITA_FS =
   "uniform vec4 uRet;\nuniform vec3 uCor;\nuniform float uLinha;\nuniform float uModo;\nuniform float uAlfa;\n"
   "void main(){\n"
   "  float w = 0.0;\n"
-  "  if (uModo > 0.5) { w = max(0.0, 1.0 - dot(vDado.xy, vDado.xy)); w = w*w*vDado.z; }\n"
+  "  if (uModo > 1.5) w = vDado.z*clamp(vDado.y + 0.5 - abs(vDado.x), 0.0, 1.0);\n"
+  "  else if (uModo > 0.5) { w = max(0.0, 1.0 - dot(vDado.xy, vDado.xy)); w = w*w*vDado.z; }\n"
   "  else {\n"
   "    float px = abs(vDado.x)*uRet.w*vUv.z, vao = abs(vDado.y)*uRet.w;\n"
   "    float q = vDado.x/(abs(vDado.y) < 0.001 ? 0.001 : vDado.y);\n"
@@ -4954,7 +4955,7 @@ int gfx_veu_malha(GfxRect r, const GfxVeuVert *v, int n, int modo,
   glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, passo, (const void *)offsetof(GfxVeuVert, d));
   glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, passo, (const void *)offsetof(GfxVeuVert, inc));
   glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)n * passo, v, GL_STREAM_DRAW);
-  glDrawArrays(modo ? GL_TRIANGLES : GL_TRIANGLE_STRIP, 0, n);
+  glDrawArrays(modo == 1 ? GL_TRIANGLES : GL_TRIANGLE_STRIP, 0, n);
   glDisableVertexAttribArray(2);
   glDisableVertexAttribArray(1);
   glBindBuffer(GL_ARRAY_BUFFER, quadVbo);

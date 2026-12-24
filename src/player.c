@@ -11177,10 +11177,46 @@ void player_fundo_fora_do_furo(GfxRect furo, int recuado, const CatItem *c) {
 }
 
 // A3: o logo e o Play do detalhe no ultimo quadro dele (player_morph_de).
-static GfxRect morphLogo, morphPlay;
+static GfxRect morphLogo, morphPlay, morphTrilho;
+static float morphPct, morphCor[3];
 static Uint32 morphEm;
 void player_morph_de(GfxRect logo, GfxRect play) {
   morphLogo = logo; morphPlay = play; morphEm = SDL_GetTicks();
+  morphTrilho.w = 0.0f;
+}
+void player_morph_linha(GfxRect trilho, float pct, const float cor[3]) {
+  morphTrilho = trilho;
+  morphPct = anim_clamp(pct, 0.0f, 1.0f);
+  memcpy(morphCor, cor, sizeof morphCor);
+}
+
+// A LINHA QUE VIRA ANEL. Um arco cujo meio vai do centro do trilho a base do
+// anel; k = 0 e a reta, k = 1 a volta fechada, com as pontas se encontrando no
+// topo. `ate` = fracao desenhada a partir da ponta esquerda. 0 = sem shader.
+static int linhaAnel(GfxRect t, GfxRect anel, float k, float ate, const float cor[3], float a) {
+  enum { SEG = 72 };
+  static GfxVeuVert v[2 * (SEG + 1)];
+  const float giro = 2.0f * (float)M_PI * k, volta = (float)M_PI * (anel.w - 3.0f);
+  const float comp = t.w + (volta - t.w) * k, meia = (t.h + (3.0f - t.h) * k) * 0.5f, borda = meia + 1.0f;
+  const float mx = t.x + t.w * 0.5f + (anel.x + anel.w * 0.5f - t.x - t.w * 0.5f) * k;
+  const float my = t.y + t.h * 0.5f + (anel.y + anel.h - 1.5f - t.y - t.h * 0.5f) * k;
+  const float rgb[3] = { cor[0] * 255.0f, cor[1] * 255.0f, cor[2] * 255.0f };
+  int i, l;
+  if (ate <= 0.0f || a <= 0.0f) return 1;
+  for (i = 0; i <= SEG; i++) {
+    float s = ate * (float)i / (float)SEG - 0.5f, ang = giro * s;
+    float x = mx + comp * s, y = my;
+    if (giro > 0.01f) {
+      float raio = comp / giro;
+      x = mx + raio * sinf(ang); y = my - raio * (1.0f - cosf(ang));
+    }
+    for (l = 0; l < 2; l++) {
+      float d = l ? borda : -borda;
+      v[2 * i + l] = (GfxVeuVert){ (x + sinf(ang) * d) / NV_TELA_W, (y + cosf(ang) * d) / NV_TELA_H,
+                                   d, meia, 1.0f, 0.0f, 0.0f };
+    }
+  }
+  return gfx_veu_malha((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, v, 2 * (SEG + 1), 2, rgb, 0.0f, a);
 }
 
 // A TELA CINEMA DA ABERTURA (#205, abrecine.h). Tudo multiplicado pelo veu,
@@ -11274,7 +11310,9 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   // do detalhe so se ele estava na tela quando a abertura comecou.
   static Uint32 morphDe;
   static int morph;
-  static GfxRect l0, p0;
+  static GfxRect l0, p0, t0;
+  static float pct0, cor0[3];
+  int linha;
   // B3 (Canto): same morph, same art and veil; only the targets move. Logo at the
   // bottom left (x 96, 0.744 of the A3 size), the 44 px ring under it, lines beside the ring.
   int canto = ajustes_abertura_estilo();
@@ -11288,10 +11326,12 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   if (v <= 0.0f) return;
   if (morphDe != cine.desde) {
     morphDe = cine.desde; l0 = morphLogo; p0 = morphPlay;
+    t0 = morphTrilho; pct0 = morphPct; memcpy(cor0, morphCor, sizeof cor0);
     morph = !reduz && morphEm && p0.w > 0.0f && (Sint32)(cine.desde - morphEm) < 1000;
   }
   tm = !morph || t >= 0.9f ? 1.0f : t > 0.0f ? t / 0.9f : 0.0f;
   k = tm >= 1.0f ? 1.0f : 1.0f - powf(2.0f, -10.0f * tm);
+  linha = morph && t0.w > 0.0f && gfx_veu_pronto();
   entra = morph || reduz ? 1.0f : (t < 0.4f ? t / 0.4f : 1.0f);
   if (furou || !player_carregando()) gfx_cor(tela, 0.0f, 0, 0, 0, v);
   fundoAbertura(c, v, f, morph ? k : entra, !canto && !dv);
@@ -11320,18 +11360,24 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
 
   // O PLAY VIRA O ANEL: a pilula encolhe ate o circulo (raio = h/2), o branco
   // some nos primeiros 45% e a borda vira o trilho; o arco acende nos ultimos 40%.
-  if (morph) {
+  // COM LINHA DE PROGRESSO quem vira o anel e ela, no mesmo tempo e sem quique:
+  // o avanco segue nela ate fechar e da lugar ao arco da espera.
+  if (linha) {
+    float kl = tm * tm * (3.0f - 2.0f * tm);
+    if (tm < 1.0f) linhaAnel(t0, anel, kl, 1.0f, (const float[3]){ 1, 1, 1 }, 0.16f * v);
+    linhaAnel(t0, anel, kl, pct0, cor0, 0.9f * v * anim_clamp(1.0f - (t - 0.9f) / 0.2f, 0.0f, 1.0f));
+  } else if (morph) {
     float aw = 1.0f - tm / 0.45f;
     ra.x = p0.x + (anel.x - p0.x) * k; ra.y = p0.y + (anel.y - p0.y) * k;
     ra.w = p0.w + (anel.w - p0.w) * k; ra.h = p0.h + (anel.h - p0.h) * k;
     if (aw > 0.0f) gfx_cor(ra, 0.5f, 1, 1, 1, aw * v);
   }
-  gfx_anel(ra, 0.5f, 3.0f, 1, 1, 1, 0.16f * v * entra);
+  if (!linha || tm >= 1.0f) gfx_anel(ra, 0.5f, 3.0f, 1, 1, 1, 0.16f * v * entra);
   // Como na carga da Home: o arco so enche com progresso medido.
   // Samsung informa porcentagem; segundos de buffer dos demais nao sao %.
   { VideoStats stats;
     int pct;
-    float r, g, b, aa = v * entra * (morph ? (tm - 0.6f) / 0.4f : 1.0f);
+    float r, g, b, aa = v * entra * (linha ? anim_clamp((t - 0.9f) / 0.2f, 0.0f, 1.0f) : morph ? (tm - 0.6f) / 0.4f : 1.0f);
     video_estatisticas(&stats);
     pct = !esperandoFonte && stats.bufferPct >= 0 && stats.bufferPct <= 100 ? stats.bufferPct : -1;
     r = GFX_TOK_R(NV_C_GLASS_FG); g = GFX_TOK_G(NV_C_GLASS_FG); b = GFX_TOK_B(NV_C_GLASS_FG);

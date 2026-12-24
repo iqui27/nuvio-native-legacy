@@ -25,6 +25,8 @@ void player_abrir(int indiceCatalogo, const char *url);
 // A3: o logo e o Play do detalhe neste quadro; a abertura que comeca logo
 // depois parte deles (o logo vai ao centro, o Play vira o anel).
 void player_morph_de(GfxRect logo, GfxRect play);
+// Logo depois dela: a linha de progresso da pagina (0..1), que vira o anel no lugar do Play.
+void player_morph_linha(GfxRect trilho, float pct, const float cor[3]);
 void player_definir_episodio(int temporada, int episodio);
 int player_reassistindo(void);
 void player_rewatch(int sim); // 0: retomada normal mesmo com reprise ativa

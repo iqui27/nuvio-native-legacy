@@ -1020,6 +1020,7 @@ int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a);
 // Fita (modo 0, tira): d = distancia ao centro, s = vao da fita (com sinal),
 // op = intensidade, corpo = intensidade do leque, inc = cosseno da inclinacao.
 // Particula (modo 1, triangulos): d e s = posicao no disco (-1..1), op = brilho.
+// Traco (modo 2, tira): d = distancia ao eixo e s = meia espessura, em px de layout.
 // 0 = o shader nao montou: quem chama desenha as fitas de outro jeito.
 typedef struct { float x, y, d, s, op, corpo, inc; } GfxVeuVert;
 int gfx_veu_pronto(void);
