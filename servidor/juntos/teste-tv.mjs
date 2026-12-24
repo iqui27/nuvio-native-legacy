@@ -749,6 +749,157 @@ function contextoCompanion(script, serviceWorker) {
   return ctx;
 }
 
+test("Companion: atalhos e compartilhamento preservam a identidade e retiram dados da URL", async () => {
+  for (const base of ["/c", "/c/novo"]) {
+    const mf = JSON.parse(manifestCompanion(base));
+    assert.deepEqual(mf.shortcuts.map((x) => x.url), ["agora", "buscar", "juntos", "diario"].map((a) => base + "#atalho=" + a));
+    for (const atalho of mf.shortcuts) {
+      const icone = new URL(atalho.icons[0].src, "https://juntos.test");
+      const png = Buffer.from(await respostaCompanion(new Request(icone), icone).arrayBuffer());
+      assert.equal(png.readUInt32BE(16), 96);
+      assert.equal(png.readUInt32BE(20), 96);
+    }
+    assert.equal(mf.share_target.method, "POST");
+    assert.equal(mf.share_target.action, base + "/receber");
+    const url = new URL(mf.share_target.action, "https://juntos.test");
+    const pedido = () => new Request(url, { method: "POST", body: new URLSearchParams({ titulo: "Duna", texto: "https://imdb.com/title/tt1160419/?ref_=privado" }) });
+    const res = await respostaCompanion(pedido(), url);
+    assert.equal(res.status, 303);
+    const destino = new URL(res.headers.get("location"));
+    assert.equal(destino.pathname, base);
+    assert.equal(destino.search, "");
+    const eventos = {};
+    vm.runInNewContext(swCompanion(), { self: { location: url, addEventListener: (n, f) => { eventos[n] = f; } }, URL, URLSearchParams, Response });
+    let local;
+    eventos.fetch({ request: pedido(), respondWith: (p) => { local = p; } });
+    assert.equal((await local).headers.get("location"), destino.href);
+    const ctx = contextoCompanion(paginaCompanion({ base }).match(/<script>([\s\S]*?)<\/script>/)[1]);
+    const app = ctx.document.createElement();
+    ctx.document.getElementById = (id) => id === "app" ? app : null;
+    ctx.location = destino;
+    ctx.history = { replaceState(a, b, u) { assert.equal(u, base); destino.hash = ""; } };
+    vm.runInContext('nEntrada(); st.cred = { celId: "c" }; st.snap = { status: "ativo", geracao: 1 }; st.wsStatus = "online"; ws = {readyState:1, send: (v) => envios.push(JSON.parse(v))}', ctx);
+    assert.equal(destino.hash, "");
+    ctx.envios = [];
+    const estado = vm.runInContext("tratarMensagemWs", ctx);
+    estado({ t: "estado", status: "ativo", tvOnline: 1, perfil: 3, geracao: 9, estado: { tela: "player" } });
+    assert.match(app.innerHTML, /tt1160419/);
+    assert.doesNotMatch(app.innerHTML, /privado/);
+    assert.equal(ctx.envios.length, 0);
+    vm.runInContext("nEnviarFilme()", ctx);
+    assert.deepEqual(ctx.envios.map((x) => [x.op, x.imdb]), [["assistir", "tt1160419"]]);
+    assert.doesNotMatch(app.innerHTML, /tt1160419/);
+    destino.hash = "#atalho=juntos";
+    vm.runInContext("nEntrada()", ctx);
+    assert.match(app.innerHTML, /id="grupoForm"/);
+  }
+});
+
+test("Companion: reconhece links de filme sem abrir URLs nem confiar em dominios parecidos", () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const ler = vm.runInContext("nLerFilme", ctx);
+  assert.equal(ler("Veja https://m.imdb.com/title/tt0133093/?utm=1").imdb, "tt0133093");
+  assert.equal(ler("https://letterboxd.com/film/central-do-brasil/").titulo, "central do brasil");
+  assert.equal(ler("https://www.themoviedb.org/movie/603-the-matrix?language=pt-BR").titulo, "the matrix");
+  assert.equal(ler("https://imdb.com.evil.test/title/tt0133093/").imdb, "");
+  assert.equal(ler("https://example.com/filme?token=privado").titulo, "");
+  assert.equal(ler("https://www.imdb.com/title/tt1234567x/").imdb, "");
+  assert.equal(ler("https://example.com", "Duna (2021) - IMDb").titulo, "Duna");
+  assert.equal(ler("Duna: Parte Dois").titulo, "Duna: Parte Dois");
+  assert.equal(ler("nuvio-legacy://meta/movie/tt0133093").imdb, "tt0133093");
+});
+
+test("Companion: atalho do Diario carrega a resenha e compartilhar nunca atravessa o PIN", () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const app = ctx.document.createElement();
+  ctx.document.getElementById = (id) => id === "app" ? app : null;
+  ctx.location = new URL("https://juntos.test/c#atalho=diario");
+  ctx.history = { replaceState() { ctx.location.hash = ""; } };
+  vm.runInContext('nEntrada(); st.cred = { celId: "c" }; st.wsStatus = "online"', ctx);
+  const estado = vm.runInContext("tratarMensagemWs", ctx);
+  const filme = { t: "estado", status: "ativo", geracao: 1, perfil: 1, tvOnline: 1, estado: { tela: "player", imdb: "tt1375666", titulo: "A Origem" } };
+  estado(filme);
+  assert.equal(vm.runInContext("st.resenha.carregadoImdb", ctx), "tt1375666");
+  ctx.location.hash = "#filme=" + encodeURIComponent(JSON.stringify(["https://letterboxd.com/film/parasite-2019/"]));
+  vm.runInContext("nEntrada()", ctx);
+  assert.match(app.innerHTML, /parasite 2019/);
+  estado({ ...filme, status: "restrito", estado: { tela: "pin" } });
+  estado({ ...filme, perfil: 2, geracao: 2 });
+  assert.doesNotMatch(app.innerHTML, /parasite 2019/);
+  assert.equal(vm.runInContext("nFilme || nRecebido", ctx), null);
+});
+
+test("TvLogica: abrir busca com titulo respeita geracao e o foco de outro celular", () => {
+  const { l, tvCx } = criarTv();
+  l.mensagem(tvCx, { t: "estado", tela: "home", perfil: 1 });
+  const cel = (celId) => l.conectar({ tipo: "cel", tvId: TV_ID, celId, conta: "nuvio:acc1", escopo: "casa", nome: celId, pendente: 0 }).cx;
+  const a = cel("a"), b = cel("b");
+  const busca = (geracao) => l.mensagem(a, { t: "cmd", op: "abrir_busca", geracao, valor: "O Auto da Compadecida" });
+  assert.equal(enviosPara(busca(1), "tv", "cmd")[0].valor, "O Auto da Compadecida");
+  assert.equal(enviosPara(busca(undefined), "tv", "cmd").length, 0);
+  l.mensagem(tvCx, { t: "estado", tela: "busca", perfil: 1 });
+  l.mensagem(b, { t: "texto", q: "Outra busca", geracao: 1 });
+  assert.equal(enviosPara(busca(1), "cel:a", "recusado")[0].motivo, "sem_foco");
+});
+
+test("Companion: voz envia so o resultado final e descarta respostas depois de perder o foco ou perfil", () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const app = ctx.document.createElement();
+  ctx.document.getElementById = (id) => id === "app" ? app : null;
+  ctx.envios = [];
+  vm.runInContext('st.cred = { celId: "c" }; st.wsStatus = "online"; ws = {readyState:1, send: (v) => envios.push(JSON.parse(v))}', ctx);
+  const estado = (extra) => vm.runInContext("tratarMensagemWs", ctx)({ t: "estado", status: "ativo", tvOnline: 1, perfil: 1, geracao: 1, estado: { tela: "busca" }, ...extra });
+  estado();
+  assert.doesNotMatch(app.innerHTML, /data-n="voz"/);
+  let mic, parou = 0;
+  ctx.window.webkitSpeechRecognition = class { start() { mic = this; } abort() { parou++; } };
+  const iniciar = () => vm.runInContext("nVozIniciar()", ctx);
+  iniciar();
+  assert.equal(mic.lang, "pt-BR");
+  const falar = (isFinal) => mic.onresult({ results: [{ isFinal, 0: { transcript: "  Ainda estou aqui  " } }] });
+  falar(false);
+  assert.equal(ctx.envios.length, 0);
+  falar(true);
+  assert.deepEqual(ctx.envios, [{ t: "texto", geracao: 1, q: "Ainda estou aqui" }]);
+  iniciar();
+  estado({ focoTeclado: { celId: "outro" } });
+  falar(true);
+  estado();
+  iniciar();
+  estado({ perfil: 2, geracao: 2 });
+  falar(true);
+  assert.ok(parou >= 2);
+  assert.equal(ctx.envios.length, 1);
+});
+
+test("Companion: tela acesa so no controle e na votacao, inclusive com permissao tardia", async () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const app = ctx.document.createElement();
+  ctx.document.getElementById = (id) => id === "app" ? app : null;
+  let ativar, pedidos = 0, liberacoes = 0;
+  ctx.navigator.wakeLock = { request: (tipo) => { assert.equal(tipo, "screen"); pedidos++; return new Promise((r) => { ativar = () => r({ release: async () => liberacoes++, addEventListener() {} }); }); } };
+  const rodar = (s) => vm.runInContext(s, ctx);
+  rodar('st.cred = { celId: "c" }; st.wsStatus = "online"; st.snap = { status: "ativo", tvOnline: 1, estado: { tela: "player" } }; render(); render()');
+  assert.equal(pedidos, 1);
+  rodar('nIr("tv")');
+  ativar(); await new Promise(setImmediate);
+  assert.equal(liberacoes, 1);
+  rodar('st.grupo.wsStatus = "online"; st.grupo.snap = { fase: "votando", pilha: [{id:"a", titulo:"A"}] }; nIr("juntos")');
+  assert.equal(pedidos, 2);
+  ativar(); await new Promise(setImmediate);
+  ctx.document.visibilityState = "hidden";
+  rodar("render()");
+  assert.equal(liberacoes, 2);
+  ctx.document.visibilityState = "visible";
+  ctx.navigator.wakeLock.request = async () => { pedidos++; throw Object.assign(Error("sem permissao"), { name: "NotAllowedError" }); };
+  rodar("render()"); await new Promise(setImmediate);
+  rodar("render(); nTentarTela({ isTrusted: false })");
+  assert.equal(pedidos, 3);
+  rodar("nTentarTela({ isTrusted: true })"); await new Promise(setImmediate);
+  rodar("nTentarTela({ isTrusted: true }); render()");
+  assert.equal(pedidos, 4);
+});
+
 test("Companion: a pagina usa a cor de destaque do perfil e guarda para a proxima abertura", () => {
   const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
   const vars = {}, salvo = [];

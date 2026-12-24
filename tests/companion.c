@@ -237,6 +237,18 @@ static void testar_foco_unico_pareamento_revogar(void) {
   assert(comp_motor_pegar_cmd(&m, &cmd) == 1);
   assert(cmd.tipo == COMP_CMD_SEEK_REL && cmd.delta == -10);
 
+  /* Voz e compartilhamento usam os mesmos comandos das TVs já instaladas. */
+  {
+    const char busca[] = "{\"t\":\"cmd\",\"geracao\":1,\"celId\":\"c1\",\"op\":\"abrir_busca\",\"valor\":\"Cidade de Deus\"}";
+    const char filme[] = "{\"t\":\"cmd\",\"geracao\":1,\"celId\":\"c1\",\"op\":\"assistir\",\"imdb\":\"tt1160419\"}";
+    assert(comp_motor_receber_ws(&m, busca, sizeof busca - 1) == 1);
+    assert(comp_motor_pegar_cmd(&m, &cmd) == 1);
+    assert(cmd.tipo == COMP_CMD_ABRIR_BUSCA && strcmp(cmd.valor, "Cidade de Deus") == 0);
+    assert(comp_motor_receber_ws(&m, filme, sizeof filme - 1) == 1);
+    assert(comp_motor_pegar_cmd(&m, &cmd) == 1);
+    assert(cmd.tipo == COMP_CMD_ASSISTIR && strcmp(cmd.imdb, "tt1160419") == 0);
+  }
+
   assert(comp_motor_gerar_sala_bilhete_json("S1", "445566", NULL, buf, sizeof buf) == 1);
   assert(strstr(buf, "\"t\":\"sala_bilhete\"") != NULL && strstr(buf, "445566") != NULL);
 
