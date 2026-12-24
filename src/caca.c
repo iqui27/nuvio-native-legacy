@@ -996,11 +996,19 @@ static Slot *slotPorChave(const char *chave) {
   return NULL;
 }
 
-void caca_passo(unsigned agora, int momentoBom) {
-  int i, adotou = 0;
+void caca_dono_passo(void) {
   char dono[sizeof donoLido];
   arquivoCacas(dono, sizeof dono);
-  if (strcmp(donoLido, dono)) caca_perfil_trocado();
+  if (!strcmp(donoLido, dono)) return;
+  caca_perfil_trocado();
+  // As fileiras do dono anterior saem ja, sem esperar o recalculo.
+  extrasSujos = 0;
+  aplicarExtras();
+}
+
+void caca_passo(unsigned agora, int momentoBom) {
+  int i, adotou = 0;
+  caca_dono_passo();
   // Adota o que o fio trouxe.
   pthread_mutex_lock(&trava);
   for (i = 0; i < nRes; i++) {

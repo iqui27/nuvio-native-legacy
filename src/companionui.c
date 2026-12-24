@@ -16,6 +16,7 @@
 #include "teclavoltar.h"
 #include "okgesto.h"
 #include "text.h"
+#include "relogiocap.h"
 #ifndef TESTE_UI
 #include "celular.h"
 #include "faroltexto.h"
@@ -987,14 +988,12 @@ static void buscaRelogio(const BuscaQuadro *q, GfxRect box, float a) {
     TxtLinha ini = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, q->inicial,
                                          GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 32.0f);
     txt_desenhar_alpha(ini, avatar.x + (avatar.w - ini.w) * 0.5f, cy - ini.h * 0.5f, a);
-    direita = avatar.x - 15.0f;
-    gfx_cor((GfxRect){ direita, cy - 10.0f, 1.0f, 20.0f }, 0,
-            GFX_TOK_RGB(NV_C_GLASS_DIVIDER), a * GFX_TOK_A(NV_C_GLASS_DIVIDER));
-    direita -= 14.0f;
+    direita = avatar.x - REL_GAP - 1.0f;
+    rel_fio(direita, cy, a);
+    direita -= REL_GAP;
   }
   if (q->hora && q->hora[0]) {
-    TxtLinha hora = txt_linha(TXT_PAPEL_BODY, q->hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    txt_desenhar_alpha(hora, direita - hora.w, cy - hora.h * 0.5f, a);
+    rel_so_hora(direita, cy, q->hora, a);
   }
 }
 

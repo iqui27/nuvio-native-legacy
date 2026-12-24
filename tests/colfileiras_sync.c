@@ -24,7 +24,8 @@ void addons_catalogo_chave(const char *id, const char *base, const char *type,
 // is covered by fileiras_removidas; any borrowed scope here must be exact.
 static pthread_mutex_t addonListLock = PTHREAD_MUTEX_INITIALIZER;
 static _Thread_local unsigned addonListDepth;
-unsigned addons_versao(void) { return 1; }
+static unsigned versaoAddons = 1;
+unsigned addons_versao(void) { return versaoAddons; }
 int addons_travar_lista(unsigned versao, int perfil) {
   assert(versao == addons_versao() && perfil == 1);
   assert(!addonListDepth);
@@ -237,6 +238,27 @@ int main(void) {
     fil_definir_perfil(11);
     assert(idx("addon.demo_movie_onlyB") >= 0 && idx("collection_ga1") < 0);
     puts("ok #294: profile switch A->B->A keeps A's Home order, collections included");
+  }
+
+  // Desinstalar poda as fontes; reinstalar com a MESMA resposta da conta as
+  // devolve. A resposta repetida com a mesma lista continua sem releitura.
+  {
+    const char *ids[] = {"addon.demo"}, *bases[] = {"https://fixture.example"};
+    fil_definir_perfil(12); col_esquecer_perfil(); catordem_esquecer();
+    fil_podar_catalogos(ids, bases, 1, 12);
+    assert(colfileiras_receber(duas) == 2); colfileiras_sincronizar();
+    assert(idx("collection_c1") >= 0 && idx("collection_c2") >= 0);
+    fil_podar_catalogos(ids, bases, 0, 12); versaoAddons++;
+    for (int i = 0; i < 2; i++) { colfileiras_receber(duas); colfileiras_sincronizar(); }
+    assert(col_n() == 0 && idx("collection_c1") < 0);
+    unsigned rev = col_revisao();
+    colfileiras_receber(duas); colfileiras_sincronizar();
+    assert(col_n() == 0 && col_revisao() == rev);
+    fil_podar_catalogos(ids, bases, 1, 12); versaoAddons++;
+    colfileiras_receber(duas); colfileiras_sincronizar();
+    assert(col_n() == 2 && col_folder(0)->nSources == 1);
+    assert(idx("collection_c1") >= 0 && idx("collection_c2") >= 0);
+    puts("ok: collections return after the add-on is reinstalled, with the same account reply");
   }
   return 0;
 }

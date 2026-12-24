@@ -141,7 +141,7 @@ static inline F10Rect f10_rect_regua(int infantil) {
   return infantil ? (F10Rect){ 1200.0, 31.0, 672.0, 80.0 }
                   : (F10Rect){  672.0, 31.0, 1200.0, 80.0 };
 }
-static inline F10Rect f10_rect_detalhe_capsula(void){ return (F10Rect){ 1743.0,  32.0,  113.0,   60.0 }; }
+static inline F10Rect f10_rect_detalhe_capsula(void){ return (F10Rect){ 1683.0,  31.0,  189.0,   64.0 }; }
 static inline F10Rect f10_rect_t39_aviso(void)      { return (F10Rect){ 1472.0,  31.0,  400.0,   64.0 }; }
 
 /* ---- Curvas puras compartilhadas ----------------------------------------- */

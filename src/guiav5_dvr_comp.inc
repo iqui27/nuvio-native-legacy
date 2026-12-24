@@ -389,20 +389,6 @@ static float dvr_pilula_perigo(int id,const char *icon,const char *txt,float x,f
 }
 /* Relogio das folhas D-01..D-03: fio, hora em Title/700 e avatar cheio de 38 a
  * 24 da borda (iMdRh). */
-static void dvr_relogio_folha(float dir){
-  time_t now=time(NULL);char hh[16];hora_tela_t(hh,sizeof hh,now);
-  float ax=dir-24.0f-38.0f,w=gd_larg(GD_TITLE,hh),hx=ax-14.0f-w;
-  gd_cor((GfxRect){hx-15.0f,54.0f,1,20},0,NV_C_GLASS_DIVIDER,1);
-  gd_tx(GD_TITLE,hh,NV_C_GLASS_FG,hx,47.0f,w+4.0f);
-  const ContaPerfil *p=perfis_item_ativo();
-  if(p&&p->avatarUrl[0]){menu_avatar_d21(ax,45.0f,38.0f,1);return;}
-  unsigned cor=NV_C_AVATAR_VIOLET,v=0;
-  if(p&&p->corHex[0]&&sscanf(p->corHex[0]=='#'?p->corHex+1:p->corHex,"%6x",&v)==1)cor=(v<<8)|255u;
-  gd_cor((GfxRect){ax,45.0f,38,38},19.0f,cor,1);
-  char ini[8];gv_iniciais(p&&p->nome[0]?p->nome:"?",ini,sizeof ini);
-  TxtEstilo e=dvr_f(NV_TXT_CAPTION_SIZE,NV_TXT_TITLE_WEIGHT);
-  dvr_tx(NV_TXT_CAPTION_SIZE,NV_TXT_TITLE_WEIGHT,ini,NV_C_ACCENT_INK,ax+(38.0f-gd_larg(e,ini))*.5f,45.0f+(38.0f-dvr_caixa(NV_TXT_CAPTION_SIZE))*.5f,38.0f);
-}
 /* Folhas D-01..D-04d: a forma e a morph T5 da folha comum, com o corpo em
  * degrade neutro, sem traco. `editor` = familia D-04a..d (raio 36, fio sob o
  * titulo e o relogio compacto da capsula). */
@@ -438,7 +424,7 @@ static GfxRect dvr_folha_corpo(int w,int h,const char *tit,int editor){
     const unsigned c[2]={dvr_alfa(editor?NV_C_HOME21_C_1B2029:NV_C_HOME21_C_212636,(vidro?.96f:1)*fa),
                          dvr_alfa(editor?NV_C_GLASS_TINTA:NV_C_HOME21_C_14171D,(vidro?.97f:1)*fa)};
     gfx_degrade(r,raio,0,2,p,c);
-    if(editor)gd_relogio(r.x+r.w,1);else dvr_relogio_folha(r.x+r.w);
+    gd_relogio(r.x+r.w,1);
   }
   gd_folha_og=gfx_opacidade_grupo;gfx_opacidade_grupo=gd_folha_og*gd_ilha_a;
   gd_folha_clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);gd_folha_recorta=1;

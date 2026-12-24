@@ -192,14 +192,16 @@ static void dgObjetivo(void) {
   for (i = 0; i < 2; i++) {
     float cw = (w - 16) * 0.5f;
     GfxRect c = { x + i * (cw + 16), y, cw, 126 };
+    static char dono;
     int sel = focoModo == i;
+    float f = foco_vivo(&dono, i, sel && !focoLinha), fs = foco_vivo(&dono, 2 + i, sel);
     ponteiro_alvo(c.x, c.y, c.w, c.h, ponteiroModo, ponteiroModo, i, 0);
-    if (sel && !focoLinha) ajustes_ui_foco_linha(c, 26);
-    else ajustes_ui_neutro(c, 26, sel ? 0.14f : 0.05f);
+    if (f < 0.996f) ajustes_ui_neutro(c, 26, (0.05f + 0.09f * fs) * (1 - f));
+    if (f > 0.004f) gfx_vidro_foco(c, 26 / c.h, f, 1);
     { TxtLinha t = dgT(TXT_AJ_NOME, i ? "Desempenho" : "Qualidade");
       float tx = c.x + 26;
-      if (sel) { gfx_cor((GfxRect){ tx, c.y + 26 + t.h * 0.5f - 4, 8, 8 }, 0.5f, ar, ag, ab, 1); tx += 18; }
-      txt_desenhar_alpha(t, tx, c.y + 26, sel ? 1.0f : 0.8f);
+      if (fs > 0.004f) { gfx_cor((GfxRect){ tx, c.y + 26 + t.h * 0.5f - 4, 8, 8 }, 0.5f, ar, ag, ab, fs); tx += 18 * fs; }
+      txt_desenhar_alpha(t, tx, c.y + 26, 0.8f + 0.2f * fs);
       dgBloco(TXT_AJ_ESTADO, i ? "Fontes mais leves, menos antecipação e menor pressão de memória"
                                : "Nitidez na resolução exibida e preferências atuais preservadas",
               c.x + 26, c.y + 26 + t.h + 10, c.w - 52, 24.6f, 0.58f, 2); }

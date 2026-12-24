@@ -949,7 +949,7 @@ void diarionuvem_mostrar_pergunta(void) {
   m.tipo = ILHA_ACENTO; m.nBotoes = 2;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Guardar"));
   snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Agora não"));
-  a.chave = "diario-cofre"; a.tipo = ILHA_ACENTO; a.icone = "aj_shield-check";
+  a.chave = "diario-cofre"; a.tipo = ILHA_ACENTO; a.icone = "aj_shield";
   a.texto = i18n("Guardar seu diário na sua conta?"); a.ms = 15000u; a.modal = &m; a.abrir = 1;
   ilha_avisar_ex(&a);
 }

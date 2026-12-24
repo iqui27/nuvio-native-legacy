@@ -86,7 +86,8 @@ static float guiaExT, guiaRol, guiaRolAlvo, guiaRolV;
 static GuiaVista gv = { GI_CAP0, GC_INDICE, -1, 0, 0, 0 };
 static GfxMini guiaMiniVis, guiaMiniEx;
 static int guiaSoAssar;          // a TV assa a cena agora e desenha depois (ajustes_guia_tv.inc)
-static float guiaVis;            // na TV o guia entra e sai por cima da pagina
+#define PG_W_SOBRE 22.0f         // guia e tour por cima da pagina
+static float guiaVis, guiaVisV;  // na TV o guia entra e sai por cima da pagina
 static int guiaDesenhandoMini;   // dentro da miniatura do proprio guia: sem FBO aninhado
 #ifdef NV_TOUCH_UI
 static float guiaIdxRol, guiaInspRol;

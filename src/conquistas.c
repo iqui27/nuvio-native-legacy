@@ -1,5 +1,6 @@
 // Fluxo 07, secao J. D-pad e ponteiro compartilham os alvos de montar().
 #include "conquistas.h"
+#include "relogiocap.h"
 #include "spotpessoa.h"
 #include "buscanorm.h"
 #include "descoberta.h"
@@ -2039,26 +2040,10 @@ static void relogio(float direita, float y, int aviso, float a) {
   if (!ajustes_relogio_ligado()) return;
   char hora[32];
   plrilha_hora_atual(hora, sizeof hora);
+  float w = rel_largura(hora);
   if (!aviso)
-    cor((GfxRect){direita - 165, y, 165, 58}, 29, ajustes_vidro() ? NV_C_GLASS_ISLAND : NV_C_GLASS_SOLID, a);
-  centro(PAPEL(BODY_L), hora, (GfxRect){direita - 160, y, 92, 58}, PRI, a);
-  cor((GfxRect){direita - 69, y + 19, 1, 20}, 0, NV_C_GLASS_DIVIDER, a);
-  const ContaPerfil *p = perfis_item_ativo();
-  GfxRect av = {direita - 54, y + 10, 38, 38};
-  if (p && p->avatarUrl[0])
-    foto(av, p->avatarUrl, 19, a);
-  else {
-    cor(av, 19, NV_C_PROFILE_1, a);
-    if (p && p->nome[0]) {
-      char inicial[5] = {0};
-      int n = 1;
-      while (n < 4 && (p->nome[n] & 0xc0) == 0x80)
-        n++;
-      memcpy(inicial, p->nome, n);
-      centro(PAPEL(MIN), inicial, av, PRI, a);
-    } else
-      gfx_icone((GfxRect){av.x + 8, av.y + 8, 22, 22}, "aj_user", 1, 1, 1, a);
-  }
+    cor((GfxRect){direita - w, y, w, REL_H}, REL_H / 2, ajustes_vidro() ? NV_C_GLASS_ISLAND : NV_C_GLASS_SOLID, a);
+  rel_desenhar(direita - REL_PAD, y + REL_H / 2, hora, a);
 }
 
 static void regua(float x, float y, int nivel, float a) {
@@ -3025,7 +3010,7 @@ void conquistas_desenhar(Uint32 agora) {
   } else {
     desenharVista(view, hubSub, a, 0.0f, 1, 1);
   }
-  if (!travaui_cobre_ilha()) relogio(1860, 31, 0, alfaRelogio);
+  if (!travaui_cobre_ilha()) relogio(NV_TELA_W - REL_MARGEM_D, REL_TOPO, 0, alfaRelogio);
   ESCALA_REAL_FIM();
 }
 

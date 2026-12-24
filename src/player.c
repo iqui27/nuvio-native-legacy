@@ -118,6 +118,7 @@ extern __attribute__((weak)) void farolsinal_uso_tocada(const CatItem *ci);
 #include "tex_cache.h"
 #include "anim.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "playerosd.h"
 #include "plracao.h"
 #include "telefoneui.h"
@@ -10774,29 +10775,12 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
 
 static void perguntaCabecalhoW1WJJ(GfxRect r, const char *titulo, float a, float *outY) {
   char hStr[16] = "";
-  const float avD = 36.0f, clockGap = 14.0f;
   float x = r.x + PERGUNTA_W1WJJ_PAD, y = r.y + PERGUNTA_W1WJJ_PAD;
-  float ax = r.x + r.w - PERGUNTA_W1WJJ_PAD - avD;
-  float sepX = ax - clockGap - 1.0f;
-  float hx = sepX;
-  TxtLinha lHora = { 0 };
+  float yc = y + PERGUNTA_W1WJJ_HEADER_H * 0.5f, rowH = PERGUNTA_W1WJJ_HEADER_H;
   plrilha_hora_atual(hStr, sizeof hStr);
-  if (hStr[0]) {
-    lHora = txt_linha(TXT_PAPEL_BODY, hStr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    hx = sepX - clockGap - (float)lHora.w;
-  }
-  float maxTitW = hx - 20.0f - x;
-  if (maxTitW < 200.0f) maxTitW = 200.0f;
+  float maxTitW = fmaxf(200.0f, rel_desenhar(r.x + r.w - PERGUNTA_W1WJJ_PAD, yc, hStr, a) - 20.0f - x);
   TxtLinha lTit = txt_linha_corta(TXT_PAPEL_TITLE, i18n(titulo), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, maxTitW);
-  float rowH = fmaxf(PERGUNTA_W1WJJ_HEADER_H, (float)lTit.h);
-  float yc = y + rowH * 0.5f;
   txt_desenhar_alpha(lTit, x, yc - (float)lTit.h * 0.5f, a);
-  if (lHora.w > 0) {
-    txt_desenhar_alpha(lHora, hx, yc - (float)lHora.h * 0.5f, a);
-    gfx_cor((GfxRect){ sepX, yc - 11.0f, 1.0f, 22.0f }, 0.0f,
-            GFX_TOK_RGB(NV_C_GLASS_DIVIDER), fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
-  }
-  menu_avatar(ax, yc - avD * 0.5f, avD, a);
   if (outY) *outY = y + rowH + PERGUNTA_W1WJJ_GAP;
 }
 
@@ -12773,7 +12757,7 @@ static void opcoesAbrir(int viaOk, int focoItem) {
   GfxRect orig;
   juntosui_cancelar_pressao_foco();
   if (!plrilha_rect(&orig) || orig.w <= 0.0f)
-    orig = (GfxRect){ NV_VTELA_W - (float)NV_SP_TV_SAFE - 173.0f, (float)MODAL21_FOLHA_TOPO, 173.0f, 64.0f };
+    orig = (GfxRect){ NV_VTELA_W - REL_MARGEM_D - REL_W, REL_TOPO, REL_W, REL_H };
   opcoes.voltarAtivo = 0;
   opcoes.voltarT = 0.0f;
   opcoes.scroll = 0.0f;
@@ -12996,17 +12980,7 @@ static void opcoesDesenhar(Uint32 agora) {
 
   { char hStr[16];
     plrilha_hora_atual(hStr, sizeof hStr);
-    TxtLinha lHora = txt_linha(TXT_HERO_META, hStr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    float yc = R.y + 32.0f;
-    float ax = R.x + R.w - 22.0f - 36.0f;
-    float ay = R.y + 14.0f;
-    float sepX = ax - 15.0f;
-    float hx = sepX - 14.0f - (float)lHora.w;
-    txt_desenhar_alpha(lHora, hx, yc - (float)lHora.h * 0.5f, headAlpha);
-    gfx_cor((GfxRect){ sepX, yc - 11.0f, 1.0f, 22.0f }, 0.0f,
-            GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
-            fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * headAlpha);
-    menu_avatar(ax, ay, 36.0f, headAlpha);
+    rel_desenhar(R.x + R.w - REL_PAD, R.y + REL_H * 0.5f, hStr, headAlpha);
   }
 
   if (ac > 0.005f) {

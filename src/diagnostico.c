@@ -42,6 +42,7 @@
 #include "avisos.h"
 #include "dados.h"
 #include "gfx.h"
+#include "focovivo.h"
 #include "idioma.h"
 #include "ajustes.h"
 #include "layout.h"

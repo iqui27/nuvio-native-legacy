@@ -544,11 +544,11 @@ static void palcoRetorno(void) {
   triIniciar(); triEntrar(AJS_REPRODUCAO); quadros(60);
   float inicial = palcoX();
   triIrSecoes(); quadros(4);
-  confere(pgP == 1.0f && palcoX() == inicial && pgListaA > 0.0f && pgListaA < 1.0f,
-          "returning: the Playback list leaves first, with the rail still collapsed");
-  quadros(8);
-  confere(pgP > 0.05f && pgP < 0.95f && palcoX() > inicial + 10.0f && palcoX() < inicial + 290.0f && pgListaA == 0.0f,
-          "returning: the menu then opens following the depth");
+  confere(pgP > 0.05f && pgP < 0.99f && palcoX() > inicial && palcoX() < inicial + 290.0f,
+          "returning: the menu opens from the very first frames");
+  quadros(4);
+  confere(pgP > 0.05f && pgP < 0.95f && pgListaA > 0.0f && pgListaA < 1.0f && palcoX() > inicial + 10.0f,
+          "returning: the Playback list fades while the menu opens, as one motion");
   triIniciar(); triEntrar(AJS_REPRODUCAO); quadros(4);
   float antes = palcoX();
   triIrSecoes();

@@ -37,6 +37,12 @@ static int pgPnTipo(void) {
 static int pgPnTipoNada(void) { return pgPnTipo() == PN_NADA; }
 // A linha da lista fica em negrito, sem placa, quando o foco esta nas acoes.
 static int pgPnFocado(void) { int t = pgPnTipo(); return t && (t != PN_HIST || pgHistFoco >= 0); }
+// uxEvento troca ← e → no arabe, mas os botoes do painel nao mudam de lado: aqui a
+// seta volta a valer como esta na tela (as acoes de Debrid e servidores ja vem assim).
+static SDL_Keycode pgPnSeta(SDL_Keycode k) {
+  if (!triRTL()) return k;
+  return k == SDLK_LEFT ? SDLK_RIGHT : k == SDLK_RIGHT ? SDLK_LEFT : k;
+}
 static int pgAcoesNoInsp(void) { int t = pgPnTipo(); return (t == PN_DEB || t == PN_BYOK || t == PN_SRV) && !teclado_aberto() && !ajVinculoAtivo(); }
 static void pgHora(unsigned tick, char *b, size_t n) {   // "Hoje, 19:52" a partir do relogio do SDL
   time_t q = time(NULL) - (time_t)((SDL_GetTicks() - tick) / 1000);
@@ -204,6 +210,7 @@ static int pgVincEvento(SDL_Keycode k) {
   int op = pgVinc;
   if (op < 0) return 0;
   pgSujo = 1;
+  k = pgPnSeta(k);
   if (!pgVincConectado(op) || uxVoltar(k) || (k == SDLK_LEFT && !pgVincFoco)) { pgVinc = -1; return 1; }
   if (k == SDLK_LEFT || k == SDLK_UP) pgVincFoco = 0;
   else if (k == SDLK_RIGHT || k == SDLK_DOWN) pgVincFoco = 1;
@@ -225,8 +232,11 @@ static float pgPnPilula(float x, float y, const char *ic, const char *rot, int f
     if (pgPn.tipo == PN_BYOK) ponteiro_alvo(r.x, r.y, r.w, r.h, byokPontBotao, byokPontAtivar, i, 0);
     else ponteiro_alvo(r.x, r.y, r.w, r.h, pgPnFocar, NULL, i, 0);
   }
-  if (foco && !off) { int t = ajTinta(); ajPilulaAcento(r, r.h * 0.5f, 1); pgIcCor(ic, x + 32, yc, 24, t, t, t, 1); pgTx(TXT_VOD_22B, s, x + tx, yc, t, t, t, 0, 1); }
-  else { float a = off ? 0.38f : 1.0f; pgIcCor(ic, x + 32, yc, 24, PG_FG, a); pgTx(TXT_VOD_22M, s, x + tx, yc, PG_FG, 0, a); }
+  { float f = foco_vivo(pgDono + PGD_PN, pgPn.tipo * 64 + pgPn.op * 512 + i, foco && !off), tt = pgTinta(f), a = off ? 0.38f : 1.0f;
+    PgCor c = pgMist(PG_COR(PG_FG), PG_COR(ajTinta(), ajTinta(), ajTinta()), tt);
+    if (f > 0.004f) ajPilulaAcento(r, r.h * 0.5f, f);
+    pgIcCor(ic, x + 32, yc, 24, PG_RGB(c), a);
+    pgTx(f > 0.5f ? TXT_VOD_22B : TXT_VOD_22M, s, x + tx, yc, PG_RGB(c), 0, a); }
   return w;
 }
 static void pgPnDesenhar(GfxRect m, float g0, float a) {
@@ -235,14 +245,9 @@ static void pgPnDesenhar(GfxRect m, float g0, float a) {
   int i, viva = pgPnOn && a > 0.5f;
   if (a <= 0.01f || !q->tipo) return;
   gfx_opacidade_grupo = g0 * a;
-  if (viva) pgCamada();
-  if (q->H > 0) {
-    float e = pgPvEsc();
-    GfxRect r = { x, m.y + triU(28), PV_W * e, q->H * e };
-    if (pgPvA < 0.999f) gfx_cor(r, 20 * e / r.h, 1, 1, 1, 0.05f);
-    pvEsc = e; pvMostrar(&pvCena[0], r.x, r.y, q->H, 20.0f, pgPvA); pvEsc = 1;
-    y = m.y + triU(q->H + 23.0f);
-  }
+  // No Diagnostico o painel segue a linha em foco: a lista ao lado continua clicavel.
+  if (viva && q->tipo != PN_HIST) pgCamada();
+  if (q->H > 0) y = m.y + triU(q->H + 23.0f);   // o quadro da previa e de pgPreviaDes
   if (q->sense) pgSenseIc(x + 15, y + triU(44), 30, 1);
   pgTx(TXT_VOD_28B, q->tit, x + (q->sense ? 41 : 0), y + triU(45), PG_FG, w, 1);
   for (i = 0; i < q->nDesc; i++) pgTx(TXT_VOD_21R, q->desc[i], x, y + triU((q->sense ? 100 : 87) + 29.4f * i), PG_FG, 0, 0.88f);
@@ -427,6 +432,7 @@ static int pgDiagEvento(SDL_Keycode k) {
   int nb = triLinha == PG_D_OBJ || (p && p->tipo == 1) ? 2 : 1;
   pgSujo = 1;
   if (pgHistFoco >= 0) {
+    k = pgPnSeta(k);
     if (uxVoltar(k) || (k == SDLK_LEFT && !pgHistFoco)) { pgHistFoco = -1; return 1; }
     if (k == SDLK_LEFT) pgHistFoco--;
     else if (k == SDLK_RIGHT) { if (pgHistFoco + 1 < nb) pgHistFoco++; }
