@@ -593,6 +593,8 @@ static void pg_tras(void){
   else if(!strcmp(screen,"multiview-fonte"))go("multiview-slot");
   else if(!strncmp(screen,"multiview-",10)&&modal_tela(screen))go(mode==4?"multiview-4":mode==3?"multiview-3":"multiview-2");
   else if(!strcmp(screen,"parental-desbloqueio")||!strcmp(screen,"parental-lista"))go("parental-ajustes");
+  /* O Guia sem canais ja e a escolha do tipo (G-09): sem historico, volta a ele. */
+  else if(layout_tv_ativo()&&!gv_total_n&&(!strcmp(screen,"setup-credenciais")||!strcmp(screen,"setup-celular-tv")))gv_voltar();
   else if(!strncmp(screen,"setup-",6)&&strcmp(screen,"setup-tipo"))go("setup-tipo");
   else gv_voltar();
 }
@@ -1083,7 +1085,10 @@ static void v21k_ativar(int id);
 static void v21_serie_carregar(int season);
 /* The guide's own top bar on every v5 page; nav>=0 is its focus (tab index).
  * VOD pages (Fluxo 05 Lote 6) use the Guide header over the title scene. */
+static int en_ativo(void);   /* adicionar fonte na TV: guiav5_entrada.inc */
+static void en_tela(void);
 static void top(void){
+  if(en_ativo())return;   /* a folha traz o relogio; sem abas no meio da configuracao */
   if(!strcmp(screen,"vod-kids"))v21k_topo();
   else{v21k_ativo=0;if(!strncmp(screen,"vod-",4))v21_topo();
   else if(!strcmp(screen,"parental-pin")||(!strcmp(screen,"parental-canal-bloqueado")&&locked_item.kind!=G5_LIVE))gd_cabecalho();
@@ -1679,7 +1684,8 @@ static int gv_activate(void);
 static void gv_tick(void);
 static void gs_tick(void);
 static void page_draw(void){
-  if(!strcmp(screen,"setup-celular-tv")||(!strcmp(screen,"setup-pronto")&&phone_stage==3))phone_screen();
+  if(en_ativo())en_tela();
+  else if(!strcmp(screen,"setup-celular-tv")||(!strcmp(screen,"setup-pronto")&&phone_stage==3))phone_screen();
   else if(!strncmp(screen,"setup-",6))wizard();
   else if(!strcmp(screen,"fontes-gerenciar"))sources_screen();
   else if(!strcmp(screen,"vod-titulo")||!strcmp(screen,"vod-serie-temporadas"))title_screen();
@@ -1963,7 +1969,7 @@ static int g5ui_event_inner(const SDL_Event *e){
     pg_tras();return 1;
   }
   int md=modal_tela(screen);   /* a modal keeps the D-pad inside it */
-  if(k==SDLK_TAB){if(!rep&&!md)nav=nav<0?0:-1;return 1;}
+  if(k==SDLK_TAB){if(!rep&&!md&&!en_ativo())nav=nav<0?0:-1;return 1;}
   if(nav>=0){
     /* Cabecalho 1100..1103: setas movem apenas candidato; OK confirma; Baixo cancela. */
     if(k==SDLK_LEFT&&nav>0)nav--;
@@ -1986,11 +1992,11 @@ static int g5ui_event_inner(const SDL_Event *e){
 
       if(!strcmp(screen,"setup-categorias")&&focus>=2&&focus<2+group_count){
         int vis[G5_GROUPS],nv=cat_vis(vis),p=0;for(int j=0;j<nv;j++)if(vis[j]==focus-2)p=j;
-        int t=p+2*d;if(d>0&&t>=nv&&(p/2+1)*2<nv)t=nv-1;
+        int col=en_ativo()?1:2,t=p+col*d;if(d>0&&t>=nv&&(p/2+1)*2<nv)t=nv-1;
         if(t>=0&&t<nv){focus=2+vis[t];return 1;}
       }
     }
-    if(!nav_spatial(k)&&k==SDLK_UP&&!md)nav=0;
+    if(!nav_spatial(k)&&k==SDLK_UP&&!md&&!en_ativo())nav=0;
     return 1;
   }
   if((k==SDLK_RETURN||k==SDLK_KP_ENTER)&&!rep&&focus>=0)activate(focus);
@@ -3217,6 +3223,7 @@ static size_t gv_json_esc(char *dst,size_t cap,const char *src){
   return w;
 }
 #include "guiav5_doca.inc"
+#include "guiav5_entrada.inc"
 #include "guiav5_dvr_comp.inc"
 #include "guiav5_multiview.inc"
 #include "guiav5_vod21.inc"
@@ -3521,7 +3528,7 @@ static void gv_salvar_foco_id(G5FocoId *dst){
 static void gv_restaurar_foco_id(const G5FocoId *src){
   if(!src||!src->ativo)return;
   if(gv_snap_force||!gv_n)gv_snapshot();
-  if(!gv_total_n){gv_zone=5;focus=1700;return;}
+  if(!gv_total_n){gv_zone=5;focus=layout_tv_ativo()?1703:1700;return;}
   int z=src->zona;
   if(z==8||z==9){
     gv_zone=z;
@@ -4425,7 +4432,7 @@ static int gv_event(SDL_Keycode k,int repeat){
       if(k==SDLK_RIGHT){if(focus<1103)focus++;return 1;}
       if(k==SDLK_DOWN){
         if(gv_zone==5&&gv_return_focus>=1700){gv_zone=gv_return_zone;focus=gv_return_focus;return 1;}
-        if(!gv_sports()&&!gv_total_n){focus=1104;return 1;}
+        if(!gv_sports()&&!gv_total_n&&!layout_tv_ativo()){focus=1104;return 1;}
         if(gv_sports()&&gv_return_focus>=2000){gv_zone=gv_return_zone;focus=gv_return_focus;return 1;}
         nav_spatial(SDLK_DOWN);return 1;
       }
