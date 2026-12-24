@@ -165,7 +165,7 @@ int main(int argc, char **argv) {
     static char b[4000]; snprintf(b, sizeof b, "%s", rot); for (int i = 0; i < 90; i++) quadro(NULL);
     for (char *p = strtok(b, ","); p; p = strtok(NULL, ",")) {
       if (!strncmp(p, "shot:", 5)) quadro(p + 5);
-      else if (!strncmp(p, "par:", 4)) { char n[40]; for (int q = 0; q < 2; q++) { snprintf(n, sizeof n, "%s%c", p + 4, 'a' + q); quadro(n); } }
+      else if (!strncmp(p, "par:", 4)) { char n[40]; for (int q = 0; q < 4; q++) { snprintf(n, sizeof n, "%s%c", p + 4, 'a' + q); quadro(n); } }
       else if (*p == 'b') { fundo = atoi(p + 1); ajusta(acab); }
       else if (*p == 'c') { cor = atoi(p + 1); ajusta(acab); }
       else if (*p == 's') { int n = atoi(p + 1); pior = 0; while (n--) quadro(NULL); printf("[lab] pior quadro %.0f ms\n", pior); }

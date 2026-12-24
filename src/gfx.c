@@ -51,7 +51,7 @@ typedef struct {
   GLint peso;    // uPeso: GFX_TEXTO faux-bold scale/offsets in highp
   GLint dither;  // uDither: amplitude, 0 disables colour and alpha noise
   GLint azul;    // uAzul: ruido azul dos degrades escuros (unidade 4)
-  GLint fase;    // uFase: 0 ou 0,5, alternando por quadro
+  GLint fase;    // uFase: 0, 1/2, 1/4, 3/4 em quadros seguidos
   GLint leve;    // uLeve: 1 = efeitos leves (sem dither), ver gfx_definir_efeitos_leves
   GLint sub;     // uSub do VS: o pedaco do rect desenhado (gfx_sombra_vazada)
   float subAtual[4];
@@ -625,23 +625,27 @@ static const char *FS_COVER =
   "vec2 cover(vec2 uv){ return coverAsp(uv, uTexAsp); }\n"
   "";
 
-// PONTILHADO DOS DEGRADES ESCUROS (OLED; dono, 24/12/2026: "granulado com linhas
-// de degrade nos cantos"). Ruido azul uniforme de +-meio nivel, a MENOR dose que
-// devolve a media exata. Vermelho e azul levam o ruido do verde ao contrario: o brilho
-// de um desconta o do outro, e o olho ve brilho, nao cor, num ponto tao pequeno.
-// RUIDO VIVO (uFase 0 / 0,5 em quadros alternados): o ponto que subiu num quadro desce
-// no seguinte e o olho soma os dois. Parado nos alvos assados,
-// no ajuste Forte e em NUVIO_OPT_OFF=vivo. NV_ESC = quantas
-// vezes os alvos pequenos guardam a cor: 2,5x mais niveis onde o OLED mostra degrau.
+// PONTILHADO DOS DEGRADES ESCUROS (OLED; dono, 24/12/2026: "consigo ver as linhas").
+// O quadro que sai daqui ja era liso, mas a TV o converte para brilho+cor de video em
+// 8 bits e arredonda DE NOVO, com menos niveis (16-235): ruido fraco, ou com o brilho
+// compensado entre canais, some nessa conta e a escada volta no painel. Escolhido por
+// simulacao dessa conversao: azul triangular, independente por canal, +-1,5 nivel, em
+// ciclo de 4 quadros (o olho soma os quatro). nv_azul_min e a dose dos alvos assados.
+// NV_ESC = quantas vezes os alvos pequenos guardam a cor (mais niveis no escuro).
 #define NV_ESC "2.5"
 #define NV_ESC_SALA "3.5"   // o teto de luz da sala deixa cada canal abaixo de 0,28
 #define FS_AZUL \
   "uniform sampler2D uAzul;\n" \
   "uniform float uFase;\n" \
-  "vec3 nv_azul(){\n" \
+  "vec3 nv_azul_u(){\n" \
   "  NV_HP vec2 g = gl_FragCoord.xy * 0.015625;\n" \
-  "  float n = fract(texture2D(uAzul, g).g * 0.99609 + uFase) * 2.0 - 1.0;\n" \
-  "  return vec3(-n, n, -n) * (min(uDither, 1.5) * 0.5 / 255.0);\n" \
+  "  return fract(texture2D(uAzul, g).rgb * 0.99609 + uFase) * 2.0 - 1.0;\n" \
+  "}\n" \
+  "vec3 nv_azul_min(){ return uDither == 0.0 ? vec3(0.0) : nv_azul_u() * (0.5 / 255.0); }\n" \
+  "vec3 nv_azul(){\n" \
+  "  if (uDither == 0.0) return vec3(0.0);\n" \
+  "  vec3 u = nv_azul_u();\n" \
+  "  return sign(u) * (1.0 - sqrt(max(1.0 - abs(u), 0.0))) * ((1.0 + 0.5 * uDither) / 255.0);\n" \
   "}\n"
 static const char *FS_CORPO[GFX_NMODOS] = {
   // GFX_CARD — arte inteira com cantos e especular no foco (sem zoom nem corte)
@@ -953,7 +957,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  c += (texture2D(uTex, vUv + uPar*2.0).rgb    + texture2D(uTex, vUv - uPar*2.0).rgb)    * 0.1224;\n"
   "  c += (texture2D(uTex, vUv + uPar*3.0).rgb    + texture2D(uTex, vUv - uPar*3.0).rgb)    * 0.0836;\n"
   "  c += (texture2D(uTex, vUv + uPar*4.0).rgb    + texture2D(uTex, vUv - uPar*4.0).rgb)    * 0.0477;\n"
-  "  if (uFoco > 0.5) c += nv_azul();\n"
+  "  if (uFoco > 0.5) c += nv_azul_min();\n"
   "  gl_FragColor = vec4(c, 1.0);\n"
   "}\n",
 
@@ -2248,7 +2252,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    vec3 c = tinta(texture2D(uTex, vec2(clamp(x + 0.5, 0.02, 0.98), 0.96 - vUv.y * 0.5)).rgb, 2.2);\n"
   "    float lado = 1.0 - smoothstep(0.26 + 0.05 * vUv.y, 0.40 + 0.10 * vUv.y, abs(x));\n"
   "    float q = 1.0 - clamp(vUv.y, 0.0, 1.0);\n"
-  "    gl_FragColor = vec4(clamp(c + nv_azul() * 2.0, 0.0, 1.0), clamp(lado * q * sqrt(q) * uCor.a, 0.0, 1.0));\n"
+  "    gl_FragColor = vec4(clamp(c + nv_azul() * 1.5, 0.0, 1.0), clamp(lado * q * sqrt(q) * uCor.a, 0.0, 1.0));\n"
   "    return;\n"
   "  }\n"
   "  vec2 e = (vUv - uPar) * vec2(1.05, 1.25);\n"
@@ -2259,7 +2263,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // TETO DE LUZ do fundo: o texto cinza por cima fica >= 4,5:1 com qualquer arte.
   "  float l = max(dot(c, vec3(0.299,0.587,0.114)), max(c.r, max(c.g, c.b)) * 0.60);\n"
   "  c *= 0.150 / (0.150 + l * l / (0.150 + l));\n"
-  "  gl_FragColor = vec4(clamp(c * " NV_ESC_SALA " + nv_azul(), 0.0, 1.0), 1.0);\n"
+  "  gl_FragColor = vec4(clamp(c * " NV_ESC_SALA " + nv_azul_min(), 0.0, 1.0), 1.0);\n"
   "}\n",
   [GFX_FUNDO_FINO] =
   FS_AZUL
@@ -2275,21 +2279,27 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "uniform vec4 uG4c1;\n"
   "uniform vec4 uG4c2;\n"
   "uniform vec4 uG4p;\n"
-  "float r4(float t, vec4 p, vec4 a){\n"
-  "  float v = mix(a.x, a.y, clamp((t - p.x) / (p.y - p.x), 0.0, 1.0));\n"
-  "  v = t > p.y ? mix(a.y, a.z, clamp((t - p.y) / (p.z - p.y), 0.0, 1.0)) : v;\n"
-  "  return t > p.z ? mix(a.z, a.w, clamp((t - p.z) / (p.w - p.z), 0.0, 1.0)) : v;\n"
+  // Curva suave (Hermite monotona) PELOS MESMOS PONTOS da prancha: em trechos retos
+  // a inclinacao quebra em cada parada, e o olho ve uma linha ali (banda de Mach).
+  "float hm(float t, float x0, float x1, float y0, float y1, float m0, float m1){\n"
+  "  float h = x1 - x0, u = clamp((t - x0) / h, 0.0, 1.0), u2 = u * u, u3 = u2 * u;\n"
+  "  return y0 * (2.0*u3 - 3.0*u2 + 1.0) + y1 * (3.0*u2 - 2.0*u3) + h * (m0 * (u3 - 2.0*u2 + u) + m1 * (u3 - u2));\n"
+  "}\n"
+  "float r4(float t, vec4 p, vec4 a, vec4 m){\n"
+  "  if (t < p.y) return hm(t, p.x, p.y, a.x, a.y, m.x, m.y);\n"
+  "  if (t < p.z) return hm(t, p.y, p.z, a.y, a.z, m.y, m.z);\n"
+  "  return hm(t, p.z, p.w, a.z, a.w, m.z, m.w);\n"
   "}\n"
   "vec4 sobre(vec4 b, vec3 c, float a){ return vec4(b.rgb * (1.0 - a) + c * a, b.a + a - b.a * a); }\n"
   "void main(){\n"
   "  vec4 v = vec4(0.0);\n"
-  "  v = sobre(v, uG4c0.rgb, r4(vUv.x, vec4(0.0, 0.30, 0.56, 0.80), vec4(0.9608, 0.7216, 0.1412, 0.0)) * uG4p.x);\n"
-  "  v = sobre(v, uG4c0.rgb, r4(vUv.y, vec4(0.32, 0.60, 0.86, 1.0), vec4(0.0, 0.2706, 0.8549, 1.0)) * uG4p.x);\n"
+  "  v = sobre(v, uG4c0.rgb, r4(vUv.x, vec4(0.0, 0.30, 0.56, 0.80), vec4(0.9608, 0.7216, 0.1412, 0.0), vec4(-0.40, -1.175, -0.931, 0.0)) * uG4p.x);\n"
+  "  v = sobre(v, uG4c0.rgb, r4(vUv.y, vec4(0.32, 0.60, 0.86, 1.0), vec4(0.0, 0.2706, 0.8549, 1.0), vec4(0.0, 1.351, 1.418, 0.0)) * uG4p.x);\n"
   "  float t = clamp(length((vUv - vec2(0.08, 0.93)) / vec2(0.625, 0.61)), 0.0, 1.0);\n"
-  "  float k1 = clamp(t / 0.58, 0.0, 1.0), k2 = clamp((t - 0.58) / 0.42, 0.0, 1.0);\n"
+  "  float k1 = smoothstep(0.0, 0.58, t), k2 = smoothstep(0.58, 1.0, t);\n"
   "  vec3 c = mix(mix(uG4c2.rgb, uG4c1.rgb, k1), uG4c0.rgb, k2);\n"
   "  v = sobre(v, c, mix(mix(0.2863, 0.4, k1), 0.0, k2) * uG4p.x);\n"
-  "  vec3 n = nv_azul();\n"
+  "  vec3 n = nv_azul_min();\n"
   "  gl_FragColor = clamp(vec4(v.rgb * " NV_ESC " + n, v.a + n.g), 0.0, 1.0);\n"
   "}\n",
   [GFX_HERO_LUZ] =
@@ -3682,9 +3692,11 @@ static void azulLigar(void) {
   glActiveTexture(GL_TEXTURE4);
   if (!azulTex) {
     static unsigned char px[64 * 64 * 4];
-    for (int i = 0; i < 4096; i++) {   // R e B = o avesso do G
-      px[i * 4 + 1] = NV_RUIDO_AZUL[i];
-      px[i * 4] = px[i * 4 + 2] = (unsigned char)(255 - NV_RUIDO_AZUL[i]);
+    for (int i = 0; i < 4096; i++) {   // um deslocamento por canal: independentes
+      int x = i & 63, y = i >> 6;
+      px[i * 4] = NV_RUIDO_AZUL[i];
+      px[i * 4 + 1] = NV_RUIDO_AZUL[((y + 23) & 63) * 64 + ((x + 41) & 63)];
+      px[i * 4 + 2] = NV_RUIDO_AZUL[((y + 46) & 63) * 64 + ((x + 18) & 63)];
       px[i * 4 + 3] = 255;
     }
     glGenTextures(1, &azulTex);
@@ -4217,8 +4229,9 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     memcpy(P->subAtual, subAtual, sizeof subAtual);
   }
   if (P->azul >= 0) {
+    static const float FASES[4] = { 0.0f, 0.5f, 0.25f, 0.75f };
     azulLigar();
-    glUniform1f(P->fase, azulVivo && ajustes_suavizar_degrades() == 1.0f && !miniAtiva && !snapAtivo ? 0.5f * (float)(azulQuadro & 1u) : 0.0f);
+    glUniform1f(P->fase, azulVivo && !miniAtiva && !snapAtivo ? FASES[azulQuadro & 3u] : 0.0f);
   }
   if (P->dither >= 0) {
     float amplitude = ajustes_suavizar_degrades();
