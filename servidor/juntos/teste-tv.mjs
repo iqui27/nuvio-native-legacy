@@ -1095,3 +1095,29 @@ test("/c/novo: mesmo script com o visual novo; /c continua igual", async () => {
   assert.equal(ctx.enviados.length, 0);                                     // nao fecha o video sozinho
   for (const lingua of Object.values(vm.runInContext("N_TEXTOS", ctx))) assert.deepEqual(Object.keys(lingua), Object.keys(vm.runInContext("N_TEXTOS.pt", ctx)));
 });
+
+test("Cofre: o servidor repassa o envelope sem ler, so para quem pode", () => {
+  const { l, tvCx } = criarTv();
+  const c = l.conectar({ tipo: "cel", tvId: TV_ID, conta: "nuvio:acc1", celId: "cel-a", nome: "iPhone", escopo: "perfil", perfilDono: 1, pendente: 0, geracao: 1, exp: 9_999_999_999 });
+  assert.ok(c.ok);
+  const k = "A".repeat(43) + "=", n = "B".repeat(32), cifra = "C".repeat(40);
+  l.mensagem(tvCx, { t: "estado", tela: "home", chave: k, campoId: 7, campoTitulo: "Senha", campoSenha: 1, campoMax: 48, valor: "segredo" });
+  const e = l.snapshotPara(l.s.celulares["cel-a"]).estado;
+  assert.deepEqual([e.chave, e.campoId, e.campoTitulo, e.campoSenha, e.campoMax], [k, 7, "Senha", 1, 48]);
+  assert.doesNotMatch(JSON.stringify(l.serializar()), /segredo/);
+  const manda = (x = {}) => l.mensagem(c.cx, { t: "cofre", geracao: l.s.geracao, k, n, c: cifra, ...x });
+  const ida = enviosPara(manda({ op: "lixo" }), "tv", "cofre");
+  assert.deepEqual(ida, [{ t: "cofre", geracao: l.s.geracao, celId: "cel-a", celNome: "iPhone", k, n, c: cifra }]);
+  assert.doesNotMatch(JSON.stringify(l.serializar()), /CCCC/);
+  assert.equal(enviosPara(manda({ k: "curta" }), "tv").length, 0);
+  assert.equal(enviosPara(manda({ geracao: 0 }), "cel:cel-a", "recusado")[0].motivo, "geracao");
+  assert.equal(enviosPara(l.mensagem(tvCx, { t: "cofre", celId: "cel-a", k, n, c: cifra }), "cel:cel-a", "cofre").length, 1);
+  assert.equal(l.mensagem(tvCx, { t: "cofre", celId: "__proto__", k, n, c: cifra }).envios.length, 0);
+  for (let i = 0; i < 6; i++) manda();
+  assert.equal(enviosPara(manda(), "cel:cel-a", "recusado")[0].motivo, "rapido");
+  l.mensagem(tvCx, { t: "estado", tela: "home", campoId: 0 });
+  assert.equal(l.s.estado.campoTitulo, "");
+  l.mensagem(tvCx, { t: "estado", tela: "pin", pinAtivo: 1 });
+  assert.equal(enviosPara(manda({ geracao: l.s.geracao }), "tv").length, 0);
+  assert.equal(enviosPara(l.mensagem(tvCx, { t: "cofre", celId: "cel-a", k, n, c: cifra }), "cel:cel-a", "cofre").length, 0);
+});

@@ -150,10 +150,12 @@ echo "[1/6] Pure CompMotor unit tests (no SDL, no network)"
 echo "[2/6] Compile check src/companion.c WITHOUT NV_REC_URL"
 "$CC" "${CFLAGS[@]}" -Isrc -I"$TMP" -c src/companion.c -o "$TMP/comp_no_url.o"
 
+"$CC" -std=gnu11 -O2 -Isrc -c src/tweetnacl.c -o "$TMP/nacl.o"   # deslocamentos de proposito: sem -Werror nem UBSan
+
 echo "[3/6] Async client integration tests WITH NV_REC_URL"
 "$CC" "${CFLAGS[@]}" -DNV_TESTE -DTESTE_CLIENTE -DNV_REC_URL='"https://rec.nuvio.example"' \
   -Isrc -I"$TMP" \
-  src/companion.c src/js.c src/jsw.c tests/companion.c \
+  src/companion.c src/compcofre.c "$TMP/nacl.o" src/js.c src/jsw.c tests/companion.c \
   -pthread -o "$TMP/test_cliente"
 "$TMP/test_cliente"
 
