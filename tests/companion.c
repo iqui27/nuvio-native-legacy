@@ -1534,6 +1534,10 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, 
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
   (void)l; (void)x; (void)y; (void)alpha;
 }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float alpha) {
+  (void)r; (void)g; (void)b;
+  txt_desenhar_alpha(l, x, y, alpha);
+}
 float txt_bloco_bruto(TxtEstilo e, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading, float alpha, int maxLinhas) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)larg; (void)leading; (void)alpha; (void)maxLinhas;

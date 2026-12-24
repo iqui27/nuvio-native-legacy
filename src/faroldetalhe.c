@@ -1704,7 +1704,7 @@ void faroldetalhe_desenhar(float x, float y, float larg, float a,
       for (i = 0; i < sn.nSelos; i++) {
         float w = sn.selos[i].larg;
         float f = sn.seloFoco[i];
-        int tinta;
+        float tinta;
         GfxRect pill;
         TxtLinha ts;
         if (somaW > disp && w > tetoW) w = tetoW;
@@ -1713,11 +1713,11 @@ void faroldetalhe_desenhar(float x, float y, float larg, float a,
         pill = (GfxRect){ sx, sy, w, FD_SELO_H };
         plrui_botao_repouso(pill, aCard);
         if (f > 0.003f) plrui_pilula_foco(pill, f * aCard);
-        tinta = f > 0.5f ? plrui_tinta() : 235;
+        tinta = anim_mistura(235.0f, (float)plrui_tinta(), f) / 255.0f;
         ts = txt_linha_corta(TXT_ILHA_SUB, sn.selos[i].rotulo,
-                             tinta, tinta, tinta, 255, w - FD_SELO_PAD_X * 2.0f);
-        txt_desenhar_alpha(ts, pill.x + (pill.w - (float)ts.w) * 0.5f,
-                           pill.y + (pill.h - (float)ts.h) * 0.5f, aCard);
+                             255, 255, 255, 255, w - FD_SELO_PAD_X * 2.0f);
+        txt_desenhar_tom(ts, pill.x + (pill.w - (float)ts.w) * 0.5f,
+                         pill.y + (pill.h - (float)ts.h) * 0.5f, tinta, tinta, tinta, aCard);
         if (ptrFn && aCard > 0.3f)
           ponteiro_alvo(pill.x, pill.y, pill.w, pill.h, ptrFn, NULL, ptrRow, i);
         sx += w + FD_SELO_GAP;

@@ -6,6 +6,7 @@
 #include "ajustes.h"
 #include "descoberta.h"
 #include "botoes.h"
+#include "focovivo.h"
 #include "gfx.h"
 #include "idioma.h"
 #include "js.h"
@@ -57,6 +58,7 @@ static int naFiltro;         // ...e, nela, no chip de idioma
 static char filtro[8];       // idioma mostrado nas duas abas ("" = todos, "-" = sem texto)
 static int foco[2];          // indice em cand[aba], nao na lista visivel
 static int topo[2];          // primeira linha visivel da grade
+static float topoA[2], topoV[2];   // a mesma, na mola da rolagem (em linhas)
 #ifdef NV_TOUCH_UI
 static ToqueRolagem toque[2];
 static float toqueY[2];
@@ -477,6 +479,9 @@ void trocaarte_atualizar(float dt) {
   else if (mola > alvo) mola = mola - passo < alvo ? alvo : mola - passo;
   if (!aberto) return;
   pthread_mutex_lock(&trava);
+  if (mola <= passo + 0.001f || anim_politica_reduzida)   // abrindo: a grade nasce no lugar
+    for (int k = 0; k < 2; k++) { topoA[k] = (float)topo[k]; topoV[k] = 0.0f; }
+  for (int k = 0; k < 2; k++) topoA[k] = anim_mola2(&topoV[k], topoA[k], (float)topo[k], dt, NV_MOLA2_SCROLL);
   { int v[TA_MAX], n = visiveis(aba, v), p;
     if (n > 0) {
       p = posDe(v, n, foco[aba]);
@@ -647,16 +652,16 @@ static void desenhaLogo(const char *u, GfxRect caixa, float a, int esq) {
            t, tex_marca_escura(u) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
 }
 
-static void desenhaAba(GfxRect r, const char *rot, int ativa, int focada, float a) {
-  float cr = 0.14f, cg = 0.15f, cb = 0.17f, tinta = 235.0f / 255.0f;
-  int c;
-  if (focada) { tinta = ajustes_acento_tinta(&cr, &cg, &cb); botao_luz(r, 1.0f, a); }
-  else if (ativa) { cr = cg = cb = 0.92f; tinta = 0.06f; }
-  gfx_cor(r, NV_RAIO_PILL, cr, cg, cb, a);
-  c = (int)(tinta * 255.0f + 0.5f);
-  { TxtLinha l = telefoneui_ativo() ? txt_linha_corta(TXT_DET_META2, rot, c, c, c, 255, r.w - 40)
-                                  : txt_linha(TXT_DET_META2, rot, c, c, c, 255);
-    txt_desenhar_alpha(l, r.x + (r.w - l.w) * 0.5f, r.y + (r.h - l.h) * 0.5f, a); }
+static void desenhaAba(GfxRect r, const char *rot, int ativa, int focada, int item, float a) {
+  float f = foco_vivo(&naAba, item, focada), at = foco_vivo(&naAba, 10 + item, ativa);
+  float fr, fg, fb, tinta = ajustes_acento_tinta(&fr, &fg, &fb);
+  float cr = anim_mistura(0.14f, 0.92f, at), cg = anim_mistura(0.15f, 0.92f, at), cb = anim_mistura(0.17f, 0.92f, at);
+  float c = anim_mistura(anim_mistura(235.0f / 255.0f, 0.06f, at), tinta, f);
+  if (f > 0.005f) botao_luz(r, 1.0f, a * f);
+  gfx_cor(r, NV_RAIO_PILL, anim_mistura(cr, fr, f), anim_mistura(cg, fg, f), anim_mistura(cb, fb, f), a);
+  { TxtLinha l = telefoneui_ativo() ? txt_linha_corta(TXT_DET_META2, rot, 255, 255, 255, 255, r.w - 40)
+                                  : txt_linha(TXT_DET_META2, rot, 255, 255, 255, 255);
+    txt_desenhar_tom(l, r.x + (r.w - l.w) * 0.5f, r.y + (r.h - l.h) * 0.5f, c, c, c, a); }
 }
 
 void trocaarte_desenhar(const char *logoPagina) {
@@ -705,7 +710,7 @@ void trocaarte_desenhar(const char *logoPagina) {
         TxtLinha l = txt_linha(TXT_DET_META2, rot[k], 255, 255, 255, 255);
         GfxRect r = { x, y, l.w + 56.0f, 52.0f };
         if (telefoneui_ativo()) r.w = fminf(r.w, (NV_TELA_W - TA_X0 * 2 - 14) * .5f);
-        desenhaAba(r, rot[k], aba == k, naAba && !naFiltro && aba == k, a);
+        desenhaAba(r, rot[k], aba == k, naAba && !naFiltro && aba == k, k, a);
         if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroFoco, NULL, -1, k);
         x += r.w + 14.0f;
       }
@@ -721,7 +726,7 @@ void trocaarte_desenhar(const char *logoPagina) {
           if (telefoneui_ativo() && NV_TELA_W < 1500) { x = TA_X0 - 22; y += 64; }
           r = (GfxRect){ x + 22.0f, y, lf.w + 56.0f, 52.0f };
           if (telefoneui_ativo()) r.w = fminf(r.w, NV_TELA_W - TA_X0 - r.x);
-          desenhaAba(r, rf, filtro[0] != 0, naAba && naFiltro, a);
+          desenhaAba(r, rf, filtro[0] != 0, naAba && naFiltro, 2, a);
           if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroFoco, NULL, -2, 0);
         } else if (naFiltro) naFiltro = 0;
       } }
@@ -732,6 +737,13 @@ void trocaarte_desenhar(const char *logoPagina) {
 
   // GRADE.
   int primeira = topo[aba] * TA_COLS, ultima = (topo[aba] + TA_LINHAS) * TA_COLS;
+  // A linha que chega e a que sai aparecem durante a rolagem, dentro do recorte.
+  { int de = (int)floorf(topoA[aba]) * TA_COLS, ate = ((int)ceilf(topoA[aba] + TA_LINHAS)) * TA_COLS;
+    if (de < primeira) primeira = de < 0 ? 0 : de;
+    if (ate > ultima) ultima = ate; }
+  int rolando = !telefoneui_ativo() && fabsf(topoA[aba] - (float)topo[aba]) > 0.002f;
+  GfxRecorteAnt recGrade = {0};
+  if (rolando) recGrade = gfx_recorte_dentro(0.0f, TA_Y0 - 22.0f, NV_TELA_W, NV_TELA_H - TA_Y0 + 22.0f);
   if (ultima > n) ultima = n;
 #ifdef NV_TOUCH_UI
   if (layout_modo_mobile()) {
@@ -745,7 +757,8 @@ void trocaarte_desenhar(const char *logoPagina) {
 #endif
   for (i = primeira; i < ultima; i++) {
     const TaCand *c = &cand[aba][v[i]];
-    int lin = i / TA_COLS - topo[aba], col = i % TA_COLS;
+    float lin = (float)(i / TA_COLS) - topoA[aba];
+    int col = i % TA_COLS;
     int focado = !naAba && i == p;
     int vigente = c->url[0] ? !strcmp(c->url, escolhido[aba]) : !escolhido[aba][0];
     GfxRect r = { TA_X0 + col * (TA_W + TA_GAP), TA_Y0 + lin * TA_PASSO, TA_W, TA_H };
@@ -755,12 +768,16 @@ void trocaarte_desenhar(const char *logoPagina) {
       if (r.y + TA_PASSO <= TA_Y0 || r.y >= TA_Y0 + TA_LINHAS * TA_PASSO) continue;
     }
 #endif
-    if (focado) {
+    // Fora da janela das duas linhas a celula entra e sai com a propria rolagem.
+    float dentro = anim_clamp(fminf(lin + 1.0f, (float)TA_LINHAS - lin), 0.0f, 1.0f), f = foco_vivo(cand[aba], v[i], focado);
+    const float aTela = a;
+    if (!telefoneui_ativo()) a *= dentro;
+    if (f > 0.0f) {
       float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
-      r.w *= 1.06f; r.h *= 1.06f; r.x = cx - r.w * 0.5f; r.y = cy - r.h * 0.5f;
+      r.w *= 1.0f + 0.06f * f; r.h *= 1.0f + 0.06f * f; r.x = cx - r.w * 0.5f; r.y = cy - r.h * 0.5f;
       { float fr, fg, fb; ajustes_acento_tinta(&fr, &fg, &fb);
-        botao_luz(r, 1.0f, a);
-        gfx_cor((GfxRect){ r.x - 5, r.y - 5, r.w + 10, r.h + 10 }, 17.0f / (r.h + 10.0f), fr, fg, fb, a); }
+        botao_luz(r, 1.0f, a * f);
+        gfx_cor((GfxRect){ r.x - 5, r.y - 5, r.w + 10, r.h + 10 }, 17.0f / (r.h + 10.0f), fr, fg, fb, a * f); }
     }
     if (a > 0.3f) {
 #ifdef NV_TOUCH_UI
@@ -791,14 +808,16 @@ void trocaarte_desenhar(const char *logoPagina) {
       gfx_cor(d, NV_RAIO_PILL, fr, fg, fb, a);
       gfx_icone((GfxRect){ d.x + 8, d.y + 8, 20, 20 }, "check", tinta, tinta, tinta, a);
     }
-    { TxtLinha l = txt_linha_corta(TXT_MINI, i18n(c->rotulo), focado ? 245 : 170,
-                                   focado ? 248 : 174, focado ? 255 : 184, 255, TA_W);
+    { TxtLinha l = txt_linha_corta(TXT_MINI, i18n(c->rotulo), 255, 255, 255, 255, TA_W);
       float legendaY = TA_Y0 + lin * TA_PASSO + TA_H + 12.0f;
 #ifdef NV_TOUCH_UI
       if (layout_modo_mobile()) legendaY = r.y + r.h + 12.0f;
 #endif
-      txt_desenhar_alpha(l, TA_X0 + col * (TA_W + TA_GAP), legendaY, a); }
+      txt_desenhar_tom(l, TA_X0 + col * (TA_W + TA_GAP), legendaY, anim_mistura(170, 245, f) / 255.0f,
+                       anim_mistura(174, 248, f) / 255.0f, anim_mistura(184, 255, f) / 255.0f, a); }
+    a = aTela;
   }
+  if (rolando) gfx_recorte_voltar(recGrade);
 #ifdef NV_TOUCH_UI
   if (layout_modo_mobile()) gfx_sem_recorte();
 #endif

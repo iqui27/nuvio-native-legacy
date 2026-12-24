@@ -24,6 +24,7 @@
 // nas outras telas; Voltar sobe um nivel (e, no topo, sai).
 #include "menu.h"
 #include "explorar.h"
+#include "focovivo.h"
 #include "paraagora.h"
 #include "mapa.h"
 #include "posterprov.h"
@@ -173,7 +174,7 @@ typedef struct {
 static int modo;
 static int vozSobreAchados;
 static int sair, pediuAbrir, pediuIndice, pediuEpT, pediuEpE, abrindo, pediuRelogio;
-static float tempo, entrada, focoT;
+static float tempo, entrada;
 static int exDockFoco = -1, exSenseConsentPend, exSenseConsentArg;
 static float exDockAnim[EX_DOCK_N];
 
@@ -197,6 +198,8 @@ static int   exsvFoco = -1;         // >= EXSV_FOCO_GRID: poster; acao: ver abai
 #define EXSV_FOCO_GRID 10
 #define EXSV_FOCO_ACAO 5            // +0 shuffle, +1 pin
 static Uint32 exsvTrocaT;
+static int exsvVelho[EXSV_MAX], exsvVelhoN;
+static unsigned exsvVelhoRev;
 static char  exsvResTit[160], exsvResImdb[EXSV_MAX][64];
 static int   exsvResIdx[EXSV_MAX], exsvResN;
 static GfxRect exIlhaR;          /* F-04M: de onde a resposta veio (pilula da ilha) */
@@ -284,6 +287,8 @@ static ExPasso trilha[EX_TRILHA_MAX];
 static int nTrilha;
 static int origem;
 static int vzLinha = -1, vzCol;       // -1 = botao "Abrir titulo"
+static float vzRolY, vzRolX[MAPA_VIZ_GRUPOS], vzVelY, vzVelX[MAPA_VIZ_GRUPOS];   // TV: a grade rola, nao pagina
+static float caVel[2];
 
 // --- utilidades -----------------------------------------------------------------
 
@@ -440,7 +445,6 @@ static void trocarModo(int m) {
   if (m == MODO_SENSE_VOZ) vozSobreAchados = modo == MODO_SENSE_ACHAR;
   modo = m;
   entrada = 0.0f;
-  focoT = 0.0f;
   abrindo = 0;
 }
 
@@ -626,7 +630,6 @@ static void descer(const MapaVizGrupo *g, const MapaVizItem *it) {
   pedirPasso(p);
   vzLinha = 0; vzCol = 0;
   entrada = 0.0f;
-  focoT = 0.0f;
   abrindo = 0;
 }
 
@@ -772,7 +775,6 @@ static void eventoClimas(SDL_Keycode k) {
       /* F-17: sem itens e sem acoes o foco fica no filtro confirmado */
       if (exsvAtivo && !exsvTemAcoes() && exsvN() <= 0) return;
       exDockFoco = -1;
-      focoT = 0.0f;
       if (exsvAtivo) { exsvDescerDaDock(); return; }
       return;
     } else if (ehOk(k)) {
@@ -806,7 +808,7 @@ static void eventoClimas(SDL_Keycode k) {
   else if (k == SDLK_UP) {
     if (clFoco >= cols) clFoco -= cols;
     else if (!tel) { int alvo = clFoco < EX_DOCK_N ? clFoco : EX_DOCK_N - 1;
-                     exDockFoco = alvo < 1 ? 1 : alvo; focoT = 0.0f; return; }
+                     exDockFoco = alvo < 1 ? 1 : alvo; return; }
     else if (ajustes_menu_topo()) sair = 1;
     else pediuRelogio = 1;
   }
@@ -816,7 +818,6 @@ static void eventoClimas(SDL_Keycode k) {
   }
   else if (ehOk(k)) { abrirClima(clFoco); return; }
   else return;
-  focoT = 0.0f;
 }
 
 static void eventoClima(SDL_Keycode k) {
@@ -831,7 +832,6 @@ static void eventoClima(SDL_Keycode k) {
     return;
   }
   else return;
-  focoT = 0.0f;
 }
 
 static void eventoViz(SDL_Keycode k) {
@@ -855,7 +855,6 @@ static void eventoViz(SDL_Keycode k) {
     else return;
     vizAjustarFoco();
   }
-  focoT = 0.0f;
   abrindo = 0;
 }
 
@@ -999,7 +998,7 @@ static void ponteiroClimas(int i, int b) {
   (void)b;
   if (modo != MODO_CLIMAS || i < 0 || i >= climas.n || (i == clFoco && exDockFoco < 0)) return;
   exDockFoco = -1;
-  clFoco = i; focoT = 0.0f;
+  clFoco = i;
 }
 static void ponteiroClima(int linha, int col) {
 #ifdef NV_TOUCH_UI
@@ -1007,7 +1006,7 @@ static void ponteiroClima(int linha, int col) {
 #endif
   if (modo != MODO_CLIMA || linha < 0 || linha > 1 || col < 0 || col >= caN[linha]) return;
   if (linha == caLinha && caCol[linha] == col) return;
-  caLinha = linha; caCol[linha] = col; focoT = 0.0f;
+  caLinha = linha; caCol[linha] = col;
 }
 static void ponteiroViz(int linha, int col) {
 #ifdef NV_TOUCH_UI
@@ -1017,7 +1016,7 @@ static void ponteiroViz(int linha, int col) {
   if (modo != MODO_VIZ || (linha == vzLinha && (linha < 0 || col == vzCol))) return;
   vzLinha = linha; vzCol = linha < 0 ? 0 : col;
   if (linha >= 0) vizAjustarFoco();
-  focoT = 0.0f; abrindo = 0;
+  abrindo = 0;
 }
 
 // --- desenho: comum ----------------------------------------------------------------
@@ -1204,12 +1203,12 @@ static void desenharClimasTelefone(void) {
   gfx_recorte(x-10,topo-10,EX_DIR-x+20,baixo-topo+10);
   for(int i=0;i<n;i++) {
     float e=ajustes_animacoes_reduzidas() ? 1 : suave((entrada-.04f*i)/.45f);
-    float f=i==clFoco ? focoT : 0;
+    float f=foco_vivo(&clFoco,i,i==clFoco);
     GfxRect r=cards[i]; r.y+=18*(1-e)-clRolar;
     if(e<=.01f || r.y+r.h<topo-10 || r.y>=baixo)continue;
     float y0=fmaxf(r.y,topo-10), y1=fminf(r.y+r.h,baixo);
     if(y1>y0)ponteiro_alvo(r.x,y0,r.w,y1-y0,ponteiroClimas,NULL,i,0);
-    if(i==clFoco)r=crescer(r,.03f*f);
+    if(f>0)r=crescer(r,.03f*f);
     painelComFoco(r,18/r.h,f,e);
     climaConteudoTelefone(&climas.c[i],r.x+24,r.y+24,r.w-48,e);
   }
@@ -1344,6 +1343,9 @@ static void exsvLegenda(const CatItem *ci, char *dst, size_t cap) {
   }
 }
 
+// O nome sob o cartaz: o que sai apaga antes de o do vizinho acender.
+static float exNomeA(float f) { return anim_clamp(2.0f * f - 1.0f, 0.0f, 1.0f); }
+
 static void exsvCartaz(const CatItem *ci, GfxRect r, float f, float a) {
   const char *url = ci ? posterprov_card(ci->imdb, ci->tmdb, ci->tipo, ci->poster) : NULL;
   float raio = 19.0f / r.w;   /* F-04: raio 19 */
@@ -1396,16 +1398,18 @@ static void ponteiroInlineCard(int idx, int b) {
 /* F-05/F-18/F-20: acoes do Mix em (48,219), 56 de altura, vao 16; a focada
  * e a pilula clara #F2F6FF com tinta #101827 (aro so com Contorno). */
 static void exsvChipAcao(GfxRect r, const char *rotulo, int ehChave, const char *icone, int emFoco, float a) {
-  int tr = emFoco ? 0x10 : 0xF6, tg = emFoco ? 0x18 : 0xF7, tb = emFoco ? 0x27 : 0xFB;
-  TxtLinha l = ehChave ? txt_linha(TXT_G21B, rotulo, tr, tg, tb, 255) : txt_linha_bruta(TXT_G21B, rotulo, tr, tg, tb, 255);
-  if (emFoco) {
-    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F2F6FF), a);
-    if (ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.9f * a);
-  } else gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2A2F3D), 0.92f * a);
+  float f = foco_vivo(&exsvFoco, ehChave, emFoco);
+  float tr = anim_mistura(0xF6, 0x10, f) / 255.0f, tg = anim_mistura(0xF7, 0x18, f) / 255.0f, tb = anim_mistura(0xFB, 0x27, f) / 255.0f;
+  TxtLinha l = ehChave ? txt_linha(TXT_G21B, rotulo, 255, 255, 255, 255) : txt_linha_bruta(TXT_G21B, rotulo, 255, 255, 255, 255);
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2A2F3D), 0.92f * (1.0f - f) * a);
+  if (f > 0.0f) {
+    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F2F6FF), f * a);
+    if (ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.9f * f * a);
+  }
   if (icone) {
-    gfx_icone((GfxRect){ r.x + 24.0f, r.y + (r.h - 20.0f) * 0.5f, 20.0f, 20.0f }, icone, tr / 255.0f, tg / 255.0f, tb / 255.0f, a);
-    txt_desenhar_alpha(l, r.x + 54.0f, r.y + (r.h - (float)l.h) * 0.5f, a);
-  } else txt_desenhar_alpha(l, r.x + (r.w - (float)l.w) * 0.5f, r.y + (r.h - (float)l.h) * 0.5f, a);
+    gfx_icone((GfxRect){ r.x + 24.0f, r.y + (r.h - 20.0f) * 0.5f, 20.0f, 20.0f }, icone, tr, tg, tb, a);
+    txt_desenhar_tom(l, r.x + 54.0f, r.y + (r.h - (float)l.h) * 0.5f, tr, tg, tb, a);
+  } else txt_desenhar_tom(l, r.x + (r.w - (float)l.w) * 0.5f, r.y + (r.h - (float)l.h) * 0.5f, tr, tg, tb, a);
 }
 static float exsvChipLarg(const char *rot, int ehChave) {
   return (float)(ehChave ? txt_largura(TXT_G21B, i18n(rot)) : txt_largura(TXT_G21B, rot)) + 78.0f;
@@ -1490,7 +1494,7 @@ static float exEtapa(float atraso) {
 }
 static void desenharSenseInline(float x0) {
   char titulo[160], sub[160];
-  float e = exEtapa(0.115f);
+  float e = exEtapa(0.115f), velha = 0.0f;
   int i, n, mix = exsvAtivo == EXSV_MIX;
   float pw, ph, y0, passoV;
   (void)x0;
@@ -1536,12 +1540,19 @@ static void desenharSenseInline(float x0) {
     if (!ajustes_animacoes_reduzidas() && exsvTrocaT && SDL_GetTicks() - exsvTrocaT < 200u) {
       float u = (float)(SDL_GetTicks() - exsvTrocaT) / 200.0f;
       eg = e * u * u * (3.0f - 2.0f * u);
+      velha = e * (1.0f - u);
     }
     e = eg; }
   /* sete colunas: x = 48 + round(j * (1824 - w) / 6). Filtros 216 x 324 em
      y=224 passo 407; Mix 202 x 303 em y=302 passo 386 (uma linha: 232 x 348). */
   if (mix) { if (n <= 7) { pw = 232.0f; ph = 348.0f; } else { pw = 202.0f; ph = 303.0f; } y0 = 302.0f; passoV = 386.0f; }
   else { pw = 216.0f; ph = 324.0f; y0 = 224.0f; passoV = 407.0f; }
+  // O sorteio anterior apaga por baixo enquanto o novo acende: a grade nunca some.
+  for (i = 0; velha > 0.0f && i < exsvVelhoN && exsvVelhoRev == cat_revisao(); i++) {
+    const CatItem *ci = exsvVelho[i] >= 0 && exsvVelho[i] < cat_n() ? cat_item(exsvVelho[i]) : NULL;
+    if (ci) exsvCartaz(ci, (GfxRect){ 48.0f + roundf((float)(i % EXSV_COLS) * (1824.0f - pw) / 6.0f),
+                                      y0 + (float)(i / EXSV_COLS) * passoV, pw, ph }, 0.0f, velha);
+  }
   for (i = 0; i < n && i < EXSV_MAX; i++) {
     const CatItem *ci = exsvItem(i);
     int col = i % EXSV_COLS, lin = i / EXSV_COLS;
@@ -1549,7 +1560,7 @@ static void desenharSenseInline(float x0) {
     int sel = exsvFoco == EXSV_FOCO_GRID + i;
     char leg[64];
     if (!ci) continue;
-    exsvCartaz(ci, r, sel ? focoT : 0.0f, e);
+    exsvCartaz(ci, r, foco_vivo(&exsvFoco, 100 + i, sel), e);
     ponteiro_alvo(r.x, r.y, r.w, r.h + EXSV_LABEL_H, ponteiroInlineCard, NULL, i, 0);
     { TxtLinha l = txt_linha_corta_bruta(TXT_G21B, ci->titulo, 0xF6, 0xF7, 0xFB, 255, pw);
       txt_desenhar_alpha(l, r.x, r.y + r.h + 12.0f, e); }
@@ -1564,12 +1575,13 @@ static void desenharSenseInline(float x0) {
 // Embaralha de verdade: outra semente, outro sorteio deterministico.
 static void exsvEmbaralhar(void) {
   exsvTrocaT = SDL_GetTicks();
+  exsvVelhoRev = cat_revisao();
+  for (exsvVelhoN = 0; exsvVelhoN < exsvN() && exsvVelhoN < EXSV_MAX; exsvVelhoN++) exsvVelho[exsvVelhoN] = exsvIndiceCat(exsvVelhoN);
   exsvSemente = exsvSemente * 1664525u + 1013904223u;
   exsvCarregado = 0;
   exsvFixada[0] = 0;
   exsvCarregar();
   exsvFoco = EXSV_FOCO_ACAO;
-  focoT = 0.0f;
 }
 
 // Fixa o mix como fileira do usuario na Home (mesmo caminho do farolachaui);
@@ -1604,7 +1616,6 @@ static int exsvTemAcoes(void) { return exsvAtivo == EXSV_MIX; }
 static void exsvDescerDaDock(void) {
   if (exsvTemAcoes()) exsvFoco = EXSV_FOCO_ACAO;
   else if (exsvN() > 0) exsvFoco = EXSV_FOCO_GRID;
-  focoT = 0.0f;
 }
 
 static void exsvEvento(SDL_Keycode k) {
@@ -1619,7 +1630,6 @@ static void exsvEvento(SDL_Keycode k) {
     } else if (k == SDLK_UP) {
       exsvFoco = -1;
       exDockFoco = exsvIndiceBarra() >= 1 ? exsvIndiceBarra() : 1;
-      focoT = 0.0f;
       return;
     } else if (k == SDLK_DOWN) {
       if (n > 0) exsvFoco = EXSV_FOCO_GRID;
@@ -1628,7 +1638,6 @@ static void exsvEvento(SDL_Keycode k) {
       else exsvFixarHome();
       return;
     } else return;
-    focoT = 0.0f;
     return;
   }
   if (idx >= 0) {
@@ -1653,7 +1662,6 @@ static void exsvEvento(SDL_Keycode k) {
       if (ci >= 0) { pediuIndice = ci; pediuAbrir = 1; }
       return;
     } else return;
-    focoT = 0.0f;
   }
 }
 
@@ -1829,7 +1837,7 @@ static void desenharClimas(void) {
     int col = i % EX_CL_COLS, lin = i / EX_CL_COLS, k, nk;
     float e = ajustes_animacoes_reduzidas() ? 1.0f : suave((entrada - 0.04f * (float)i) / 0.45f);
     int focClima = (exDockFoco < 0 && i == clFoco);
-    float f = focClima ? focoT : 0.0f, a = e;
+    float f = foco_vivo(&clFoco, i, focClima), a = e;
     GfxRect r = { 48.0f + (float)col * 460.0f, 282.0f + (float)lin * 242.0f + 18.0f * (1.0f - e), 444.0f, 226.0f };
     float rr = 24.0f / r.h;
     char s[96];
@@ -1908,18 +1916,19 @@ static void fileiraClima(int linha, float y, float w, float h, float a) {
   for (i = 0; i < caN[linha]; i++, x += w + gap) {
     const MapaObra *o = &c->itens[caIdx[linha][i]];
     int sel = focada && i == caCol[linha];
-    float f = sel ? focoT : 0.0f;
+    float f;
     GfxRect r = { x, y, w, h };
     if (x + w < 0.0f || x > NV_TELA_W) continue;
+    f = foco_vivo(caCol, linha * 1000 + i, sel);
 #ifdef NV_TOUCH_UI
     explorarAlvoFileira(r.x, r.y, r.w, r.h, x0, EX_DIR, ponteiroClima, linha, i);
 #else
     ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroClima, NULL, linha, i);
 #endif
     cartaz(o, r, f, a);
-    if (sel) {   /* W0MO5: nome sob o cartaz focado, sem crescer */
+    if (exNomeA(f) > 0.0f) {   /* W0MO5: nome sob o cartaz focado, sem crescer */
       TxtLinha t = txt_linha_corta_bruta(TXT_EX_META, o->titulo, 0xF6, 0xF7, 0xFB, 255, w + 120.0f);
-      txt_desenhar_alpha(t, x, r.y + r.h + 10.0f, a);
+      txt_desenhar_alpha(t, x, r.y + r.h + 10.0f, a * exNomeA(f));
     }
   }
 #ifdef NV_TOUCH_UI
@@ -2212,7 +2221,7 @@ static void desenharClimaTelefone(void) {
       if(px+pw<=x || px>=x+exPlano.w)continue;
       const MapaObra *o=&c->itens[caIdx[l][i]];GfxRect r={px,cy,pw,exPlano.cardH[l]};
       telefoneAlvo(r,ponteiroClima,l,i);
-      cartaz(o,(GfxRect){px,cy,pw,ph},l==caLinha && i==caCol[l]?focoT:0,a);
+      cartaz(o,(GfxRect){px,cy,pw,ph},foco_vivo(caCol,l*1000+i,l==caLinha && i==caCol[l]),a);
       telefoneTexto(o->titulo,px,cy+ph+16,pw,a,240,241,245);
     }
     gfx_sem_recorte();
@@ -2259,7 +2268,7 @@ static void desenharVizTelefone(void) {
       const MapaVizItem *it=&g->itens[i];int sel=l==vzLinha && i==vzCol;
       telefoneAlvo(r,ponteiroViz,l,i);
       if(sel)painel(r,16/r.h,a*.8f);
-      GfxRect p={r.x+12,r.y+12,160,240};cartaz(&it->obra,p,sel?focoT:0,a);if(it->visto)telefoneVisto(p,a);
+      GfxRect p={r.x+12,r.y+12,160,240};cartaz(&it->obra,p,foco_vivo(&vzCol,l*1000+i,sel),a);if(it->visto)telefoneVisto(p,a);
       float th=telefoneTexto(it->obra.titulo,r.x+184,r.y+12,tw,a,240,241,245),ty=r.y+12+th+12;
       char pq[140];porque(g,it,pq,sizeof pq);telefoneTexto(pq,r.x+184,ty,tw,a,170,176,196);
     }
@@ -2281,7 +2290,7 @@ static void desenharVizTelefone(void) {
 static void desenharVizTV(float a) {
   const MapaObra *o = &viz.foco;
   char meta[120];
-  float f = vzLinha < 0 ? focoT : 0.0f;
+  float f = foco_vivo(&vzLinha, 0, vzLinha < 0);
   GfxRect p = { 48.0f, 196.0f, 344.0f, 516.0f };
   float y;
   exFundoArte(o->fundo, a);
@@ -2300,17 +2309,18 @@ static void desenharVizTV(float a) {
   }
   { const char *rot = i18n(abrindo ? "Abrindo…" : "Abrir título");
     GfxRect bt = { 48.0f, 936.0f, 344.0f, 60.0f };
-    int ti = f > 0.5f ? 0x10 : 0xF6;
-    TxtLinha l = txt_linha_bruta(TXT_G21B, rot, ti, ti + (f > 0.5f ? 0x08 : 1), ti + (f > 0.5f ? 0x17 : 5), 255);
+    TxtLinha l = txt_linha_bruta(TXT_G21B, rot, 255, 255, 255, 255);
     ponteiro_alvo(bt.x, bt.y, bt.w, bt.h, ponteiroViz, NULL, -1, 0);
     gfx_cor(bt, 0.5f, GFX_HEXBYTE_F(0x2A) + (0xF2 - 0x2A) / 255.0f * f, GFX_HEXBYTE_F(0x2F) + (0xF6 - 0x2F) / 255.0f * f,
             GFX_HEXBYTE_F(0x3D) + (0xFF - 0x3D) / 255.0f * f, 0.95f * a);
     if (f > 0.05f && ajustes_vidro_contorno()) gfx_anel_fora(bt, 0.5f, 3.0f, 2.0f, 1, 1, 1, f * a);
-    txt_desenhar_alpha(l, bt.x + (bt.w - (float)l.w) * 0.5f, bt.y + (bt.h - (float)l.h) * 0.5f, a); }
+    txt_desenhar_tom(l, bt.x + (bt.w - (float)l.w) * 0.5f, bt.y + (bt.h - (float)l.h) * 0.5f,
+                     anim_mistura(0xF6, 0x10, f) / 255.0f, anim_mistura(0xF7, 0x18, f) / 255.0f,
+                     anim_mistura(0xFB, 0x27, f) / 255.0f, a); }
 
   { int g[MAPA_VIZ_GRUPOS], n = gruposVisiveis(g), li, i;
     float x0 = 468.0f, larg = EX_DIR - x0;
-    float yOff = vzLinha > 1 ? (float)(vzLinha - 1) * 416.0f : 0.0f;
+    float yOff = vzRolY;
     if (viz.carregando && n == 0) {
       float pulso = ajustes_animacoes_reduzidas() ? 1.0f : 0.55f + 0.45f * sinf(tempo * 3.0f);
       TxtLinha l = txt_linha(TXT_SENSE_TIT, i18n("Cruzando histórias…"), 0xF6, 0xF7, 0xFB, 255);
@@ -2327,31 +2337,32 @@ static void desenharVizTV(float a) {
     for (li = 0; li < n; li++) {
       const MapaVizGrupo *gr = &viz.g[g[li]];
       float e = ajustes_animacoes_reduzidas() ? 1.0f : suave((entrada - 0.06f * (float)li) / 0.4f);
-      float ae = a * e, gy = 196.0f + (float)li * 416.0f - yOff, off = 0.0f;
+      float ae = a * e, gy = 196.0f + (float)li * 416.0f - yOff, off = vzRolX[li];
       char cab[140];
-      if (ae <= 0.01f || gy < 120.0f || gy > NV_TELA_H) continue;
+      ae *= anim_clamp((gy - 40.0f) / 120.0f, 0.0f, 1.0f);   // some antes de alcancar a ilha
+      if (ae <= 0.01f || gy > NV_TELA_H) continue;
       cabecalhoGrupo(gr, cab, sizeof cab);
       { TxtLinha l = txt_linha_corta(TXT_PAPEL_T28M, cab, 0xF6, 0xF7, 0xFB, 255, larg);
         txt_desenhar_alpha(l, x0, gy, ae); }
-      if (vzLinha == li && (float)(vzCol + 1) * 230.0f - 34.0f > larg)
-        off = (float)(vzCol + 1) * 230.0f - 34.0f - larg;
       { GfxRecorteAnt ant = gfx_recorte_dentro(x0 - 12.0f, gy + 40.0f, larg + 24.0f, 380.0f);
       for (i = 0; i < gr->n; i++) {
         const MapaVizItem *it = &gr->itens[i];
         int sel = vzLinha == li && vzCol == i;
-        float fi = sel ? focoT : 0.0f;
+        float fi;
         GfxRect pp = { x0 + (float)i * 230.0f - off, gy + 56.0f, 196.0f, 294.0f };
         if (pp.x + pp.w < x0 - 12.0f || pp.x > EX_DIR + 12.0f) continue;
+        fi = foco_vivo(&vzCol, li * 1000 + i, sel);
         ponteiro_alvo(pp.x, pp.y, pp.w, pp.h, ponteiroViz, NULL, li, i);
         cartaz(&it->obra, pp, fi, ae);
         if (it->visto) seloVisto(pp, ae);
-        if (sel) {
+        if (exNomeA(fi) > 0.0f) {
+          float an = ae * exNomeA(fi);
           char pq[140];
           TxtLinha t = txt_linha_corta_bruta(TXT_EX_META, it->obra.titulo, 0xF6, 0xF7, 0xFB, 255, 300.0f);
           porque(gr, it, pq, sizeof pq);
-          txt_desenhar_alpha(t, pp.x, pp.y + pp.h + 10.0f, ae);
+          txt_desenhar_alpha(t, pp.x, pp.y + pp.h + 10.0f, an);
           { TxtLinha q = txt_linha_corta_bruta(TXT_EX_META, pq, 0xAD, 0xBA, 0xD0, 255, 420.0f);
-            txt_desenhar_alpha(q, pp.x + (float)t.w + 18.0f, pp.y + pp.h + 10.0f, ae); }
+            txt_desenhar_alpha(q, pp.x + (float)t.w + 18.0f, pp.y + pp.h + 10.0f, an); }
         }
       }
       gfx_recorte_voltar(ant); }
@@ -2556,8 +2567,17 @@ void explorar_atualizar(float dt, Uint32 agora) {
   tempo += reduzida ? 0.0f : dt;
   entrada += dt;
   if (reduzida) entrada = 10.0f;
-  focoT = reduzida ? 1.0f : anim_mola(focoT, 1.0f, dt, 14.0f);
   if (abrindo && !desc_titulo_buscando()) abrindo = 0;
+  if (modo == MODO_VIZ) {
+    // Toca que acabou de abrir nasce na pose; depois disso tudo rola.
+    int parada = reduzida || entrada <= dt * 1.5f;
+    float larg = EX_DIR - 468.0f, alvoY = vzLinha > 1 ? (float)(vzLinha - 1) * 416.0f : 0.0f;
+    vzRolY = anim_mola2_reduzida(&vzVelY, vzRolY, alvoY, dt, NV_MOLA2_SCROLL, parada);
+    for (int k = 0; k < MAPA_VIZ_GRUPOS; k++) {
+      float alvo = vzLinha == k ? fmaxf(0.0f, (float)(vzCol + 1) * 230.0f - 34.0f - larg) : 0.0f;
+      vzRolX[k] = anim_mola2_reduzida(&vzVelX[k], vzRolX[k], alvo, dt, NV_MOLA2_SCROLL, parada);
+    }
+  }
   // Rolagem das fileiras do clima: o cartaz em foco sempre inteiro na tela.
   if (modo == MODO_CLIMA) {
     int k;
@@ -2575,7 +2595,7 @@ void explorar_atualizar(float dt, Uint32 agora) {
       if (toquerol_livre(&toqueCa[k])) caRolar[k] = anim_clamp(caRolar[k], 0.0f, fmaxf(0.0f, max));
       else
 #endif
-        caRolar[k] = reduzida ? alvo : anim_mola(caRolar[k], alvo, dt, 10.0f);
+        caRolar[k] = anim_mola2_reduzida(&caVel[k], caRolar[k], alvo, dt, NV_MOLA2_SCROLL, reduzida);
     }
   }
 }
@@ -2654,19 +2674,18 @@ void explorar_shot_focar_dock(int idx) {
 }
 int explorar_shot_dock_foco(void) { return exDockFoco; }
 /* F-16/F-18/F-20/F-21: foco dentro da visao inline (5 Sortear, 6 Fixar, 10+i cartaz) */
-void explorar_shot_inline_foco(int foco) { exDockFoco = -1; exsvFoco = foco; focoT = 1.0f; }
-void explorar_shot_embaralhar(void) { exsvEmbaralhar(); focoT = 1.0f; }
+void explorar_shot_inline_foco(int foco) { exDockFoco = -1; exsvFoco = foco; }
+void explorar_shot_embaralhar(void) { exsvEmbaralhar(); }
 void explorar_shot_fixar(void) { exsvFixarHome(); }
 /* F-06..F-13: volta aos climas e manda teclas pelo caminho real */
 void explorar_shot_climas(void) {
   exsvAtivo = EXSV_NADA; exsvFoco = -1; exsvCarregado = 0; exsvFixada[0] = 0;
-  modo = MODO_CLIMAS; exDockFoco = -1; clFoco = 0; focoT = 1.0f;
+  modo = MODO_CLIMAS; exDockFoco = -1; clFoco = 0;
 }
 void explorar_shot_tecla(int k) {
   SDL_Event ev; SDL_zero(ev);
   ev.type = SDL_KEYDOWN; ev.key.keysym.sym = (SDL_Keycode)k;
   explorar_evento(&ev);
-  focoT = 1.0f;
 }
 int explorar_shot_inline_ativo(void) { return exsvAtivo; }
 void explorar_shot_chip_foco_rgb(int *r, int *g, int *b) {

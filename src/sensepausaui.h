@@ -92,7 +92,8 @@ static void psTextos(void) {
     if (f->quadros == 1) copiarTxtUi(P.playerTxt, sizeof P.playerTxt, i18n("Um quadro descartado"));
     else snprintf(P.playerTxt, sizeof P.playerTxt, i18n("%d quadros descartados"), (int)f->quadros);
     P.playerCor = f->quadros >= 100 ? 2 : 0;
-  } else { copiarTxtUi(P.playerTxt, sizeof P.playerTxt, i18n("Decodificação sem erro")); P.playerCor = 1; }
+  } else if (f->player == SP_PLAYER_OK) { copiarTxtUi(P.playerTxt, sizeof P.playerTxt, i18n("Decodificação sem erro")); P.playerCor = 1; }
+  else { copiarTxtUi(P.playerTxt, sizeof P.playerTxt, i18n("Sem dado")); P.playerCor = 0; }   /* a TV nao conta quadros */
 }
 static void psVeredito(void) {
   const SensePausaFatos *f = &P.f;
@@ -315,6 +316,9 @@ static void psPasso(float dt, Uint32 agora) {
     if (P.relEstado != antes) { construirTargets(0.0f); psFocar("sp-principal"); }
   } else if (agora - P.lidoEm > PS_FATOS_MS) psLerFatos(0);
 }
+// O que decide a tela de dentro alem de S.pausa: a cena que sai e desenhada com o dela.
+static void psEstados(int *veloc, int *relatorio) { *veloc = (int)P.v.estado; *relatorio = P.relEstado; }
+static void psPorEstados(int veloc, int relatorio) { P.v.estado = veloc; P.relEstado = relatorio; }
 static uint32_t psCenaId(void) {
   return (5u << 28) + (uint32_t)S.pausa * 64u + (uint32_t)(S.pausa == SP_VELOC ? P.v.estado : S.pausa == SP_RELAT ? P.relEstado : 0);
 }

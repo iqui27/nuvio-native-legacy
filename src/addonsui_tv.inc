@@ -18,8 +18,10 @@ static char atUrl[700];
 static void atPontBotao(int i, int b);
 
 static int atTv(void) { return ajustes_tv(); }
+static void atParar(void) { if (atM == AT_AIOM || atM == AT_STREMIO) importarfluxo_cancelar(); }
+// So na abertura: zerar na saida apagava o foco no quadro que a troca de tela copia.
 static void atZerar(void) {
-  if (atM == AT_AIOM || atM == AT_STREMIO) importarfluxo_cancelar();
+  atParar();
   atM = AT_LISTA; atF = 0; atSujo = 1; atQuadro = 0; atVi = 0;
   tfSumir(&atL); tfSumir(&atI);
 }

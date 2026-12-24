@@ -101,7 +101,7 @@ void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
 }
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float a) {
   (void)r; (void)cr; (void)cg; (void)cb; (void)a;
-  if (nome && !strcmp(nome, "pl_chevron-right")) chevronCount++;
+  if (nome && a > 0.0f && !strcmp(nome, "pl_chevron-right")) chevronCount++;
 }
 TxtLinha txt_linha(TxtEstilo fonte, const char *t, int r, int g, int b, int a) {
   (void)fonte; (void)r; (void)g; (void)b; (void)a;
@@ -111,6 +111,18 @@ TxtLinha txt_linha(TxtEstilo fonte, const char *t, int r, int g, int b, int a) {
 TxtLinha txt_linha_corta(TxtEstilo fonte, const char *t, int r, int g, int b, int a, float maxW) {
   (void)maxW; return txt_linha(fonte, t, r, g, b, a);
 }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
+  (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a;
+}
+void txt_desenhar_rect(TxtLinha l, GfxRect q, float r, float g, float b, float a) {
+  (void)l; (void)q; (void)r; (void)g; (void)b; (void)a;
+}
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  (void)x; (void)y; (void)w; (void)h;
+  return (GfxRecorteAnt){0};
+}
+void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
+void plrui_linha_foco_aro(GfxRect r, float raio, float a) { (void)r; (void)raio; (void)a; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
 
 static void reset_draw(void) { drawnTextN = 0; gfxCorN = 0; lastHintN = 0; chevronCount = 0; }
