@@ -41,7 +41,7 @@ static void tvPosicionar(void) {
         l->w = fminf((float)txt_linha(TV_CHIP, l->t1, SP_TINTA, 255).w + SP_R(56), W - 2.0f * pad);
         l->h = SP_R(56); break;
       case L_CARTAZ: l->w = (W - 2.0f * pad - 3.0f * SP_R(16)) / 4.0f; l->h = l->w * 1.5f + SP_R(38); break;
-      case L_PESSOA: l->w = (W - pad) * 0.5f; l->h = SP_R(80); break;
+      case L_PESSOA: l->w = (W - pad) * 0.5f; l->h = SP_R(112); break;
       case L_TOPO: l->w = W; l->h = anim_mistura(SP_R(80), SP_R(168), k); break;
       default: l->w = W; l->h = SP_R(80); break;
     }
@@ -103,7 +103,7 @@ static int tvVizinha(int dx, int dy) {
 }
 static void tvMover(int dx, int dy) {
   int v = tvVizinha(dx, dy);
-  if (v >= 0) { focoL = v; return; }
+  if (v >= 0) { focoL = v; andouLista = 1; return; }
   if (dy < 0) { painel = P_CAMPO; return; }
   // ESQUERDA sai da lista para o teclado, na tecla de onde o foco veio. Onde quem
   // digita e o teclado do sistema, para o campo.
@@ -377,12 +377,13 @@ static void tvSinopse(const CatItem *ci, float x, float y, float w, float base, 
 static void tvPreviaTitulo(const Linha *l, const CatItem *ci, float x, float y, float w, float a) {
   const float pad = SP_R(12), base = y + spTeclasH();
   char fatos[240] = "", nota[24] = "", est[120];
-  const int larga = ci->backdrop[0] && strcmp(ci->backdrop, ci->poster) && !tex_falhou(ci->backdrop);
+  const char *fundo = l->fundoCerto ? l->fundo : ci->backdrop;
+  const int larga = fundo[0] && strcmp(fundo, ci->poster) && !tex_falhou(fundo);
   const int estado = tvEstado(ci, est, sizeof est) != NULL;
   if (ci->nota > 0) snprintf(nota, sizeof nota, "\xe2\x98\x85 %d%c%d", ci->nota / 10, ajustes_idioma_ingles() ? '.' : ',', ci->nota % 10);
   if (larga) {
     GfxRect r = { x, y, w, w * 9.0f / 16.0f };
-    arte(r, ci->backdrop, SP_R(NV_R_TILE) / r.h, 0, a);
+    arte(r, fundo, SP_R(NV_R_TILE) / r.h, 0, a);
     if (ci->progresso > 0 && ci->progresso < 90) {   // quanto ja foi visto, dentro da imagem
       GfxRect t = { r.x + pad, r.y + r.h - SP_R(16), r.w - 2.0f * pad, SP_R(6) };
       gfx_cor(t, .5f, 0, 0, 0, .55f * a);
@@ -416,35 +417,61 @@ static void tvPreviaTitulo(const Linha *l, const CatItem *ci, float x, float y, 
   tvSinopse(ci, x, y, w, base, a * anim_suave(prevInfo));
 }
 
-// PESSOA: retrato, de onde a pessoa vem e ate tres titulos dela que ja estao aqui.
-static int prevFilmes[3], prevNFilmes;
+// PESSOA: o retrato em pe, como um cartaz, com o nome e o papel ao lado, e
+// embaixo os titulos pelos quais e conhecida (os do TMDB; senao, os que ja estao
+// no catalogo com ela no elenco).
+static struct { char nome[96], url[240]; } prevFilmes[3];
+static int prevNFilmes;
 static void tvFilmesDaPessoa(void) {
+  SpotPessoa sp;
   int i, j, k;
   prevNFilmes = 0;
   if (prevL.tipo != L_PESSOA || prevL.tmdb <= 0) return;
-  for (i = 0; i < cat_n() && prevNFilmes < 3; i++) {
+  for (i = 0; i < SPP_MAX && spotpessoa_item(consulta, i, &sp); i++) {
+    if (sp.tmdb != prevL.tmdb) continue;
+    for (k = 0; k < 3; k++) if (sp.filmes[k].nome[0] && sp.filmes[k].poster[0] == '/') {
+      snprintf(prevFilmes[prevNFilmes].nome, sizeof prevFilmes[0].nome, "%s", sp.filmes[k].nome);
+      snprintf(prevFilmes[prevNFilmes++].url, sizeof prevFilmes[0].url, "https://image.tmdb.org/t/p/w342%s", sp.filmes[k].poster);
+    }
+  }
+  for (i = 0; !(prevNFilmes >= 3) && i < cat_n(); i++) {
     const CatItem *ci = cat_item(i);
-    if (!ci || !ci->poster[0] || !perfil_regra_busca(ci->classificacao)) continue;
+    if (!ci || !ci->poster[0] || strlen(ci->poster) >= sizeof prevFilmes[0].url || !perfil_regra_busca(ci->classificacao)) continue;
     for (j = 0; j < ci->nElenco; j++) if (ci->elenco[j].tmdb == prevL.tmdb) break;
     if (j >= ci->nElenco) continue;
-    for (k = 0; k < prevNFilmes; k++) if (!strcmp(cat_item(prevFilmes[k])->imdb, ci->imdb)) break;
-    if (k == prevNFilmes) prevFilmes[prevNFilmes++] = i;
+    for (k = 0; k < prevNFilmes; k++) if (!strcmp(prevFilmes[k].nome, ci->titulo)) break;
+    if (k < prevNFilmes) continue;
+    snprintf(prevFilmes[prevNFilmes].nome, sizeof prevFilmes[0].nome, "%s", ci->titulo);
+    snprintf(prevFilmes[prevNFilmes++].url, sizeof prevFilmes[0].url, "%s", ci->poster);
   }
 }
 static void tvPreviaPessoa(const Linha *l, float x, float y, float w, float a) {
-  GfxRect r = { x, y, SP_R(184), SP_R(184) };
-  float fx = x + r.w + SP_R(20), fw = w - r.w - SP_R(20), hN;
-  TxtLinha um = txt_linha(TV_GRANDE, l->t1, SP_TINTA, 255);
-  tvArte(l, r, 0, a);
-  hN = ((float)um.w > fw ? 2.0f : 1.0f) * SP_R(44);
-  txt_bloco_corta(TV_GRANDE, l->t1, SP_TINTA, fx, y + (r.h - hN) * .5f, fw, SP_R(44), a, 2);
-  y += r.h + SP_R(20); x += SP_R(12); w -= SP_R(24);
-  if (l->t2[0]) y += txt_bloco_corta(TV_DET, l->t2, SP_TINTA, x, y, w, SP_R(31), SP_A_META * a, 3) + SP_R(16);
-  for (int i = 0; i < prevNFilmes; i++) {
-    const CatItem *ci = prevFilmes[i] < cat_n() ? cat_item(prevFilmes[i]) : NULL;
-    float cw = (w - 2.0f * SP_R(14)) / 3.0f;
+  const float pad = SP_R(12);
+  GfxRect r = { x, y, SP_R(208), SP_R(208) };
+  float fx = x + r.w + SP_R(24), fw = w - r.w - SP_R(24) - pad, fy, cw;
+  char foto[sizeof l->arte], rot[80], *p185;
+  int i;
+  snprintf(foto, sizeof foto, "%s", l->arte);
+  if ((p185 = strstr(foto, "/w185/"))) memcpy(p185, "/h632/", 6);   // aqui a foto e grande
+  if (foto[0] && !tex_falhou(foto)) arte(r, foto, .5f, 1, a);
+  else tvLadrilho(r, r.h * .5f, "aj_user-round", SP_R(80), a);
+  snprintf(rot, sizeof rot, i18n("Conhecido por  %s"), "");
+  for (size_t n = strlen(rot); n && rot[n - 1] == ' '; ) rot[--n] = 0;
+  { // nome e rotulo centrados ao lado do retrato; os titulos sao os cartazes embaixo
+    TxtLinha n = txt_linha(TV_GRANDE, l->t1, SP_TINTA, 255);
+    int linhas = n.w > fw ? 2 : 1;
+    fy = r.y + (r.h - (float)linhas * SP_R(44) - SP_R(36)) * .5f;
+    fy += txt_bloco_corta(TV_GRANDE, l->t1, SP_TINTA, fx, fy, fw, SP_R(44), a, 2) + SP_R(8);
+    if (prevNFilmes) tvTexto(TV_DET, rot, fx, fy, fw, SP_A_APOIO * a);
+    else if (l->t2[0]) txt_bloco_corta(TV_DET, l->t2, SP_TINTA, fx, fy, fw, SP_R(31), SP_A_META * a, 3);
+  }
+  y += r.h + SP_R(20);
+  cw = (w - 2.0f * SP_R(14)) / 3.0f;
+  for (i = 0; i < prevNFilmes; i++) {
     GfxRect p = { x + (float)i * (cw + SP_R(14)), y, cw, cw * 1.5f };
-    if (ci) arte(p, arteDe(ci, 0), SP_R(16) / p.h, 0, a);
+    if (!tex_falhou(prevFilmes[i].url)) arte(p, prevFilmes[i].url, SP_R(16) / p.h, 0, a);
+    else tvLadrilho(p, SP_R(16), "aj_clapperboard", SP_R(48), a);
+    txt_bloco_corta(TXT_ILHA_APOIO, prevFilmes[i].nome, SP_TINTA, p.x + SP_R(4), p.y + p.h + SP_R(8), cw - SP_R(4), SP_R(24), SP_A_META * a, 2);
   }
 }
 

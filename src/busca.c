@@ -244,6 +244,7 @@ static struct {
   int  ref2;               // indice de catalogo de onde veio do elenco; -1 = TMDB
   char nome[96];
   char foto[200];
+  char conhecido[200];     // "Duna · Wolverine": a linha de baixo do cartao (TV)
 } pess[BU_MAX_PESS];
 static int nPess = 0;
 static unsigned gerPessoa = 0;
@@ -600,6 +601,7 @@ static void pessoaAcrescentar(long tmdb, const char *nome, const char *foto, int
   pess[nPess].ref2 = ref2;
   snprintf(pess[nPess].nome, sizeof pess[nPess].nome, "%s", nome);
   snprintf(pess[nPess].foto, sizeof pess[nPess].foto, "%s", foto ? foto : "");
+  pess[nPess].conhecido[0] = 0;
   nPess++;
 }
 
@@ -622,12 +624,34 @@ static void montarPessoas(const char *alvo) {
       deElenco++;
     }
   }
-  { int nt = spotpessoa_n(consulta);
+  if (layout_tv_ativo())
+    for (i = 0; i < nPess; i++) {
+      const CatItem *ci = cat_item(pess[i].ref2);
+      if (ci) snprintf(pess[i].conhecido, sizeof pess[i].conhecido, "%s", ci->titulo);
+    }
+  { int nt = spotpessoa_n(consulta), exatas = 0;
+    // O TMDB devolve nomes so parecidos ("silo" -> Shiloh): na TV eles ficam de
+    // fora quando ha alguem com o termo no nome.
+    if (layout_tv_ativo())
+      for (i = 0; i < nt; i++) {
+        SpotPessoa sp;
+        if (!spotpessoa_item(consulta, i, &sp)) break;
+        busca_normalizar(sp.nome, nome, sizeof nome);
+        if (nomeCasa(nome, alvo)) exatas++;
+        for (j = 0; j < nPess; j++) if (pess[j].tmdb == sp.tmdb) {
+          if (sp.conhecido[0]) snprintf(pess[j].conhecido, sizeof pess[j].conhecido, "%s", sp.conhecido);
+          if (!pess[j].foto[0]) snprintf(pess[j].foto, sizeof pess[j].foto, "%s", sp.foto);
+        }
+      }
+    if (layout_tv_ativo() && nPess) exatas++;
     for (i = 0; i < nt && nPess < SPP_MAX && nPess < BU_MAX_PESS; i++) {
       SpotPessoa sp;
       if (!spotpessoa_item(consulta, i, &sp)) break;
       if (pessoaJa(sp.tmdb)) continue;
+      busca_normalizar(sp.nome, nome, sizeof nome);
+      if (exatas && !nomeCasa(nome, alvo)) continue;
       pessoaAcrescentar(sp.tmdb, sp.nome, sp.foto, -1, sp.tituloTmdb, sp.tituloTipo);
+      snprintf(pess[nPess - 1].conhecido, sizeof pess[0].conhecido, "%s", sp.conhecido);
     } }
 }
 
@@ -717,13 +741,17 @@ static int cenaIgual(const BuCena *c) {
 }
 
 static void refiltrarCorpo(void);
+static BuCena antes;       // a cena de antes do refiltrar corrente (com animRes/revRes dela)
+static int refiltroMesma;  // 1 = o refiltrar corrente foi do mesmo texto (chegou resposta)
 static void refiltrar(void) {
-  static BuCena antes;
   int recAntes = cenaVista == 2, longoAntes = cenaVista == 3;
   cenaGuardar(&antes);
   antes.recentes = recAntes; antes.vazioLongo = longoAntes;
   refiltrarCorpo();
   if (!cenaVista || anim_politica_reduzida || cenaIgual(&antes)) return;
+  // TV: resposta que chega para o MESMO texto so acrescenta. A fusao refazia a
+  // coluna inteira, e o foco e as capas piscavam a cada addon.
+  if (layout_tv_ativo() && refiltroMesma && antes.nFil && nFil) return;
   // No comeco de uma fusao o que se ve ainda e a cena velha: ela continua sendo.
   if (fusaoMs > BU_FUSAO_VELHA_MS * 0.5f) cenaAnt = antes;
   fusaoMs = 0.0f;
@@ -737,11 +765,129 @@ static void redeDisparar(void) {
   desc_buscar(consulta);
 }
 
+// ORDEM E ARTE COM O TMDB, as mesmas do Spotlight (spottitulo_*): dentro de cada
+// fileira os titulos vao do mais provavel ao menos; a fileira do melhor de todos
+// sobe, e dela sai o "Melhor resultado". O que nao tem o termo no nome e o TMDB
+// nao conhece sai, se houver resultado de verdade.
+#define BU_ARTES 160
+static struct { int idx; char poster[128], fundo[128]; long tmdb; } buArtes[BU_ARTES];
+static int buNArtes;
+static int buArteIdx(int idx) {
+  for (int i = 0; i < buNArtes; i++) if (buArtes[i].idx == idx) return i;
+  return -1;
+}
+static const char *buPoster(int idx, const CatItem *ci) {
+  int k = buArteIdx(idx);
+  if (k < 0 || !buArtes[k].poster[0] || posterprov_addon_vence(ci->origem, ci->poster))
+    return posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster);
+  return posterprov_card_addon(ci->origem, ci->imdb, buArtes[k].tmdb, ci->tipo, buArtes[k].poster);
+}
+static void buOrdenar(const char *alvo) {
+  static SpotTitulo t[SPT_MAX];
+  int nt, r, i, j, melhorF = -1, melhorP = -1, bons = 0;
+  int pont[BU_MAX_FILEIRAS][BU_MAX_POR_FIL];
+  buNArtes = 0;
+  if (!layout_tv_ativo() || (nt = spottitulo_lista(consulta, t, SPT_MAX)) <= 0) return;
+  for (r = 0; r < nFil; r++)
+    for (i = 0; i < fil[r].n; i++) {
+      const CatItem *ci = cat_item(fil[r].itens[i]);
+      char nome[320];
+      int k = ci ? spottitulo_casa(t, nt, ci) : -1, p = 0;
+      if (ci) {
+        normalizar(ci->titulo, nome, sizeof nome);
+        if (k >= 0 || spottitulo_nome(nome, alvo))
+          p = spottitulo_placar(alvo, ci, k >= 0 ? &t[k] : NULL, ci->naLista || ci->progresso > 0);
+      }
+      if (k >= 0 && buNArtes < BU_ARTES && buArteIdx(fil[r].itens[i]) < 0) {
+        buArtes[buNArtes].idx = fil[r].itens[i]; buArtes[buNArtes].tmdb = t[k].tmdb;
+        buArtes[buNArtes].poster[0] = buArtes[buNArtes].fundo[0] = 0;
+        if (t[k].poster[0]) snprintf(buArtes[buNArtes].poster, 128, "https://image.tmdb.org/t/p/w342%s", t[k].poster);
+        if (t[k].fundo[0]) snprintf(buArtes[buNArtes].fundo, 128, "https://image.tmdb.org/t/p/w780%s", t[k].fundo);
+        buNArtes++;
+      }
+      // insercao estavel: empate mantem a ordem do addon
+      { int v = fil[r].itens[i];
+        for (j = i; j > 0 && pont[r][j - 1] < p; j--) { pont[r][j] = pont[r][j - 1]; fil[r].itens[j] = fil[r].itens[j - 1]; }
+        pont[r][j] = p; fil[r].itens[j] = v; }
+      if (p > 0) bons++;
+    }
+  if (!bons) return;
+  for (r = 0, j = 0; r < nFil; r++) {
+    while (fil[r].n > 0 && pont[r][fil[r].n - 1] <= 0) fil[r].n--;
+    if (!fil[r].n) continue;
+    if (pont[r][0] > melhorP) { melhorP = pont[r][0]; melhorF = j; }
+    if (j != r) fil[j] = fil[r];
+    j++;
+  }
+  nFil = j;
+  if (melhorF > 0) {
+    typeof(fil[0]) x = fil[melhorF];
+    memmove(&fil[1], &fil[0], sizeof fil[0] * (size_t)melhorF);
+    fil[0] = x;
+  }
+}
+// O FOCO ESTA NA LISTA: o que ja estava la fica onde estava e o novo entra no fim
+// (da fileira ou da tela). Sem isto o cartao focado trocava de lugar a cada resposta.
+static int filMesma(const typeof(fil[0]) *a, const typeof(fil[0]) *b) {
+  return a->melhor == b->melhor && a->pessoas == b->pessoas &&
+         !strcmp(a->titulo ? a->titulo : "", b->titulo ? b->titulo : "") &&
+         !strcmp(a->origem ? a->origem : "", b->origem ? b->origem : "");
+}
+static int filTem(const typeof(fil[0]) *a, int idx) {
+  for (int i = 0; i < a->n; i++) if (a->itens[i] == idx) return 1;
+  return 0;
+}
+static void buEstabilizar(void) {
+  static typeof(fil) novo;
+  int usada[BU_MAX_FILEIRAS] = { 0 }, nn = nFil, melhor = -1, melhorNovo = -1, r = 0, j, k, i;
+  memcpy(novo, fil, sizeof novo);
+  for (j = 0; j < nn; j++) if (novo[j].melhor && novo[j].n) melhorNovo = novo[j].itens[0];
+  for (k = 0; k < antes.nFil; k++) if (antes.fil[k].melhor && antes.fil[k].n)
+    for (j = 0; j < nn; j++) if (!novo[j].pessoas && filTem(&novo[j], antes.fil[k].itens[0])) melhor = antes.fil[k].itens[0];
+  if (melhor < 0) melhor = melhorNovo;
+  for (k = 0; k < antes.nFil && r < BU_MAX_FILEIRAS; k++) {
+    for (j = 0; j < nn; j++) if (!usada[j] && filMesma(&novo[j], &antes.fil[k])) break;
+    if (j == nn) continue;
+    usada[j] = 1;
+    fil[r] = novo[j];
+    if (novo[j].melhor) fil[r].itens[0] = melhor;
+    else if (!novo[j].pessoas) {
+      fil[r].n = 0;
+      for (i = 0; i < antes.fil[k].n; i++) {
+        int v = antes.fil[k].itens[i];
+        if (v != melhor && (v == melhorNovo || filTem(&novo[j], v))) fil[r].itens[fil[r].n++] = v;
+      }
+      for (i = 0; i < novo[j].n && fil[r].n < BU_MAX_POR_FIL; i++)
+        if (novo[j].itens[i] != melhor && !filTem(&fil[r], novo[j].itens[i])) fil[r].itens[fil[r].n++] = novo[j].itens[i];
+      if (!fil[r].n) continue;
+    }
+    r++;
+  }
+  for (j = 0; j < nn && r < BU_MAX_FILEIRAS; j++) if (!usada[j]) fil[r++] = novo[j];
+  nFil = r;
+  // O melhor de agora saiu da fileira dele para o tile; como o tile nao troca, ele volta.
+  if (melhorNovo >= 0 && melhorNovo != melhor) {
+    int ha = 0, primeira = -1;
+    for (r = 0; r < nFil; r++) if (!fil[r].pessoas && !fil[r].melhor) {
+      if (primeira < 0) primeira = r;
+      ha |= filTem(&fil[r], melhorNovo);
+    }
+    if (!ha && primeira >= 0 && fil[primeira].n < BU_MAX_POR_FIL) fil[primeira].itens[fil[primeira].n++] = melhorNovo;
+  }
+}
 static void refiltrarCorpo(void) {
   char alvo[BU_MAX_CONSULTA * 2];
   SensePoliticaSnap pSnap;
   float focoAntes = 0.0f;
   int anterior = -1, mesmaConsulta = !strcmp(consultaFiltrada, consulta);
+  int filAntes = focoRes.fileira, colAntes = focoRes.coluna;
+  long pessoaAntes = 0;
+  static float animAntes[BU_MAX_FILEIRAS][BU_MAX_POR_FIL];
+  static RevelaArte revAntes[BU_MAX_FILEIRAS][BU_MAX_POR_FIL];
+  memcpy(animAntes, animRes, sizeof animAntes); memcpy(revAntes, revRes, sizeof revAntes);
+  refiltroMesma = mesmaConsulta;
+  if (mesmaConsulta && painel == 1 && filAntes < nFil && fil[filAntes].pessoas && colAntes < fil[filAntes].n)
+    pessoaAntes = pess[fil[filAntes].itens[colAntes]].tmdb;
   memset(&pSnap, 0, sizeof pSnap);
   if (sensepolitica_atual) sensepolitica_atual(&pSnap);
   if (farol_selo) {
@@ -930,6 +1076,7 @@ static void refiltrarCorpo(void) {
   // O MELHOR RESULTADO (mockup): o primeiro titulo da primeira fileira sai dela
   // e vira uma entrada propria, de um item, desenhada como o tile grande. Foco,
   // abertura e onda tratam essa entrada como qualquer fileira.
+  buOrdenar(alvo);
   for (int i = 0; i < nFil; i++) { fil[i].melhor = 0; fil[i].pessoas = 0; }
   if (nFil > 0 && nFil < BU_MAX_FILEIRAS && fil[0].n > 0) {
     int melhorIdx = fil[0].itens[0];
@@ -957,6 +1104,7 @@ static void refiltrarCorpo(void) {
     for (int i = 0; i < nPess; i++) fil[pos].itens[i] = i;
   }
 montado:
+  if (layout_tv_ativo() && mesmaConsulta && painel == 1 && !sugestao && antes.nFil && nFil) buEstabilizar();
   // Quem ja estava na tela herda o estado da onda; quem nao estava e nova.
   { char chaveAntes[BU_MAX_FILEIRAS][96];
     Uint32 entraAntes[BU_MAX_FILEIRAS];
@@ -997,15 +1145,39 @@ montado:
     int encontrado = 0;
     for (int r = 0; r < nFil && !encontrado; r++)
       for (int c = 0; c < fil[r].n; c++)
-        if (fil[r].itens[c] == anterior) {
+        if (!fil[r].pessoas && fil[r].itens[c] == anterior) {
           focoRes.fileira = r; focoRes.coluna = c;
           focoRes.colunaLembrada[r] = c;
           encontrado = 1; break;
         }
+    // O focado saiu da lista: o foco fica no lugar, nao volta ao topo.
+    if (!encontrado && layout_tv_ativo() && nFil > 0) {
+      int r = filAntes < nFil ? filAntes : nFil - 1, c = colAntes < fil[r].n ? colAntes : fil[r].n - 1;
+      focoRes.fileira = r; focoRes.coluna = focoRes.colunaLembrada[r] = c < 0 ? 0 : c;
+    }
   }
+  if (pessoaAntes)
+    for (int r = 0; r < nFil; r++) if (fil[r].pessoas)
+      for (int c = 0; c < fil[r].n; c++) if (pess[fil[r].itens[c]].tmdb == pessoaAntes) {
+        focoRes.fileira = r; focoRes.coluna = focoRes.colunaLembrada[r] = c;
+        anterior = -1; focoAntes = 1.0f;
+      }
   if (nFil == 0 && painel == 1 && !buResultadosPagina()) painel = 0;
   memset(animRes, 0, sizeof animRes); memset(revRes, 0, sizeof revRes);
   if (anterior >= 0 && focoRes.coluna < BU_MAX_POR_FIL) animRes[focoRes.fileira][focoRes.coluna] = focoAntes;
+  // Quem ja estava na tela mantem o foco e a capa que ja apareceu.
+  if (layout_tv_ativo() && mesmaConsulta)
+    for (int r = 0; r < nFil; r++)
+      for (int c = 0; c < fil[r].n && c < BU_MAX_POR_FIL; c++)
+        for (int k = 0, achou = 0; k < antes.nFil && !achou; k++) {
+          if (antes.fil[k].pessoas != fil[r].pessoas || antes.fil[k].melhor != fil[r].melhor) continue;
+          for (int q = 0; q < antes.fil[k].n; q++) {
+            int igual = fil[r].pessoas ? antes.pess[antes.fil[k].itens[q]].tmdb == pess[fil[r].itens[c]].tmdb
+                                       : antes.fil[k].itens[q] == fil[r].itens[c];
+            if (!igual) continue;
+            animRes[r][c] = animAntes[k][q]; revRes[r][c] = revAntes[k][q]; achou = 1; break;
+          }
+        }
   if (!mesmaConsulta) {
 #ifdef NV_TOUCH_UI
     toqueBuscaLimpar();
@@ -1724,7 +1896,7 @@ static float buCartazW(void) {
   return buTecladoNativo() || w < BU_CARTAZ_W ? w : BU_CARTAZ_W;
 }
 // PESSOAS: avatar 64 + 14 + nome (18), vao 26 entre pessoas (o .av do mockup).
-#define BU_PESS_AV     (BU_DESKTOP ? 72.0f : buTecladoNativo() ? 96.0f : 64.0f)
+#define BU_PESS_AV     (BU_DESKTOP ? 72.0f : layout_tv_ativo() ? 128.0f : buTecladoNativo() ? 96.0f : 64.0f)
 #define BU_PESS_GAP    26.0f
 #define BU_PESS_NOMEMAX 230.0f
 // x (relativo a coluna) e largura de cada pessoa, preenchidos pelo desenho (a
@@ -1985,9 +2157,17 @@ static void busca_atualizar_(float dt, Uint32 agora) {
   if (redePend && agora - redePendDesde >= BU_ESPERA_REDE_MS) {
     redeDisparar();
   }
+  static char textoVisto[BU_MAX_CONSULTA];
+  static Uint32 textoEm;
+  int segura = 0;
   { static int ultimoCat = -1;
     spotpessoa_atualizar(agora);
-    if (!sugestao && spotpessoa_geracao() != gerPessoa) refiltrar();
+    // TV: TMDB e addons entram juntos. Ate 1,1 s depois da ultima letra a lista
+    // espera o TMDB, que e quem sabe a ordem; depois disso, um refeito por BU_COALESCE_MS.
+    if (strcmp(textoVisto, consulta)) { snprintf(textoVisto, sizeof textoVisto, "%s", consulta); textoEm = agora; }
+    segura = layout_tv_ativo() && !sugestao &&
+             ((spotpessoa_vem(consulta) && agora - textoEm < 1100) || agora - ultimoRefiltro < BU_COALESCE_MS);
+    if (!segura && !sugestao && spotpessoa_geracao() != gerPessoa) { ultimoRefiltro = agora; refiltrar(); }
     if (sugestao && cat_n() != ultimoCat) { ultimoCat = cat_n(); refiltrar(); }
     if (farol_selo) {
       unsigned sl = farol_selo();
@@ -2007,7 +2187,7 @@ static void busca_atualizar_(float dt, Uint32 agora) {
       // Respostas de varios alvos no mesmo instante viram UM refiltrar por
       // BU_COALESCE_MS; `ultimoRemoto` so avanca quando ele roda, entao o
       // resto nao se perde (roda no proximo quadro depois da janela).
-      if ((n != ultimoRemoto || chegou != ultimoChegou) && agora - ultimoRefiltro >= BU_COALESCE_MS) {
+      if (!segura && (n != ultimoRemoto || chegou != ultimoChegou) && agora - ultimoRefiltro >= BU_COALESCE_MS) {
         ultimoRemoto = n; ultimoChegou = chegou; ultimoRefiltro = agora; refiltrar();
       }
     } else {
@@ -2200,7 +2380,9 @@ static void buArte(GfxRect r, const char *url, float raioPx, float a) {
   GLuint tex = (url && url[0]) ? tex_obter_larg(url, r.w) : 0;
   if (tex) {
     gfx_tex_aspect_atual = tex_aspecto(url);
+    if (layout_tv_ativo()) gfx_card_forcar_cover_atual = 1.0f;
     gfx_rect(r, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, raio, 0, 0, 0, a);
+    gfx_card_forcar_cover_atual = 0.0f;
     gfx_tex_aspect_atual = 0.0f;
   } else if (url && url[0] && !tex_falhou(url))
     gfx_esqueleto(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
@@ -2643,6 +2825,60 @@ static void desenhaRecentes(Uint32 agora, float dy) {
   sugDesloc = (y - dy) + BU_REC_H + BU_SECAO_GAP - BU_RES_Y;
 }
 
+// PESSOAS NA TV: retrato redondo de 120 (recortado no rosto), nome e os titulos
+// pelos quais e conhecida. O foco e a placa atras do cartao inteiro.
+#define BU_PESS_TV_W 420.0f
+static void desenhaPessoasTv(int r, float cy, float grupo, Uint32 agora) {
+  const float d = BU_PESS_AV - 8.0f, tx = d + 22.0f, tw = BU_PESS_TV_W - 20.0f - tx - 18.0f;
+  for (int c = 0; c < fil[r].n && c < BU_MAX_PESS; c++) {
+    int q = fil[r].itens[c];
+    float f = cenaVelha ? 0.0f : animRes[r][c];
+    float entra = filEntraEm[r] ? revela_entra(filEntraEm[r], revela_onda_atraso(c, 0), agora) : 1.0f;
+    GfxRect av = { BU_RES_X + c * BU_PESS_TV_W - scrollX[r], cy + 12.0f + (1.0f - entra) * NV_ENTRA_DY, d, d };
+    GfxRect placa = { av.x - 12.0f, av.y - 10.0f, BU_PESS_TV_W - 8.0f, d + 20.0f };
+    GLuint tex;
+    float h, y;
+    pessX[c] = c * BU_PESS_TV_W; pessW[c] = BU_PESS_TV_W - 20.0f;
+    if (av.x > BU_DIR + 30.0f || av.x + BU_PESS_TV_W < BU_RES_X - 30.0f) continue;
+    buAlvoResultado(placa, ponteiroResultado, r, c);
+    if (f > 0.01f) {
+      gfx_opacidade_grupo = grupo * entra * f;
+      ajustes_ui_foco_linha(placa, NV_R_TILE);
+    }
+    gfx_opacidade_grupo = grupo * entra;
+    tex = pess[q].foto[0] ? tex_obter_larg(pess[q].foto, d) : 0;
+    if (tex) {
+      float asp = tex_aspecto(pess[q].foto);
+      gfx_tex_aspect_atual = asp;
+      // retrato em pe: sobe a janela do recorte para o rosto
+      gfx_rect(av, tex, GFX_AVATAR, 0, 0, asp > 0.0f && asp < 0.9f ? 0.09f : 0.0f, 0.5f, 0, 0, 0, 1);
+      gfx_tex_aspect_atual = 0.0f;
+    } else if (pess[q].foto[0] && !tex_falhou(pess[q].foto))
+      gfx_esqueleto(av, 0.5f, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, 1.0f);
+    else {
+      gfx_cor(av, 0.5f, 0.20f, 0.205f, 0.225f, 1.0f);
+      gfx_icone((GfxRect){ av.x + d * .3f, av.y + d * .3f, d * .4f, d * .4f }, "aj_user-round", .78f, .79f, .82f, 1);
+    }
+    { TxtLinha nm = txt_linha_corta(TXT_ILHA_NOME, pess[q].nome, BU_TX, tw);
+      char rot[80];
+      snprintf(rot, sizeof rot, i18n("Conhecido por  %s"), "");   // o rotulo sozinho, da traducao que ja existe
+      for (size_t n = strlen(rot); n && rot[n - 1] == ' '; ) rot[--n] = 0;
+      TxtLinha k = txt_linha_corta(TXT_ILHA_GENERO, rot, BU_TX, tw);
+      TxtLinha m = txt_linha(TXT_ILHA_GENERO, "Ag", BU_TX);
+      const float lh = m.h + 2.0f;
+      h = nm.h + (pess[q].conhecido[0] ? 6.0f + k.h + 2.0f + 2.0f * lh : 0.0f);
+      y = av.y + (d - h) * 0.5f;
+      txt_desenhar_alpha(nm, av.x + tx, y, anim_mistura(0.92f, 1.0f, f));
+      if (pess[q].conhecido[0]) {
+        y += nm.h + 6.0f;
+        txt_desenhar_alpha(k, av.x + tx, y, 0.50f);
+        txt_bloco_corta(TXT_ILHA_GENERO, pess[q].conhecido, 243, 242, 239, av.x + tx, y + k.h + 2.0f, tw, lh,
+                        anim_mistura(0.72f, 0.92f, f), 2);
+      } }
+  }
+  gfx_opacidade_grupo = grupo;
+}
+
 static void desenhaResultadosCena(Uint32 agora) {
   const int recentes = cenaVelha ? cenaAnt.recentes : recentesVisiveis();
   float varreFoco = cenaVelha ? 0.0f : revela_varre(&revVarre, painel == 1
@@ -2709,6 +2945,7 @@ static void desenhaResultadosCena(Uint32 agora) {
       // PESSOAS (mockup): avatar redondo de 64, nome 18 a 14 ao lado, vao 26.
       // O foco e a pilula de superficie mais clara em volta do conjunto.
       float x = 0.0f;
+      if (layout_tv_ativo()) { desenhaPessoasTv(r, cy, grupo, agora); continue; }
       for (int c = 0; c < fil[r].n && c < BU_MAX_PESS; c++) {
         int q = fil[r].itens[c];
         float f = cenaVelha ? 0.0f : animRes[r][c];
@@ -2779,8 +3016,10 @@ static void desenhaResultadosCena(Uint32 agora) {
         ajustes_ui_foco_linha(t, layout_tv_ativo() ? NV_R_TILE : 26.0f);
         gfx_opacidade_grupo = grupo * entra;
       }
-      { int temFundo = ci->backdrop[0] && strcmp(ci->backdrop, ci->poster) != 0;
-        const char *url = temFundo ? ci->backdrop : ci->poster;
+      { const int kA = buArteIdx(fil[r].itens[0]);
+        const char *fundoC = kA >= 0 && buArtes[kA].fundo[0] ? buArtes[kA].fundo : ci->backdrop;
+        int temFundo = fundoC[0] && strcmp(fundoC, ci->poster) != 0;
+        const char *url = temFundo ? fundoC : kA >= 0 && buArtes[kA].poster[0] ? buArtes[kA].poster : ci->poster;
         float pad = BU_DESKTOP ? 16.0f : layout_tv_ativo() ? BU_MELHOR_PAD : 20.0f;
         GfxRect art = { t.x + pad, t.y + pad,
           (BU_DESKTOP ? 896.0f/3 : 330.0f) * gfx_poster_k(),
@@ -2847,7 +3086,7 @@ static void desenhaResultadosCena(Uint32 agora) {
           if (f > 0.01f)
             gfx_rect((GfxRect){ p.x - 16, p.y - 4, p.w + 32, p.h + 40 }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f,
                      0, 0, 0, 0.50f * f);
-          { const char *arte = posterprov_card_addon(ci->origem, ci->imdb, ci->tmdb, ci->tipo, ci->poster);
+          { const char *arte = buPoster(fil[r].itens[c], ci);
             if (!arte[0]) arte = ci->backdrop[0] ? ci->backdrop : NULL;
             GLuint tex = arte ? tex_obter_larg(arte, p.w) : 0;
             float aArte = cenaVelha ? 1.0f : revela_arte(&revRes[r][c], tex != 0, agora);
@@ -2926,7 +3165,9 @@ static void desenhaFundoDireto(int emFbo) {
   if (buRetratoTelefone())
     fundo_desenhar_modo(FUNDO_FROST, area, 0, NULL, 1);
   else ajustes_ui_fundo();
-  gfx_veu_css_base(area, 0, 1.0f, 1.0f, 0.60f, 0.45f);
+  // TV: o fundo e o de Ajustes, sem veu. Os 45 a 60% de preto apagavam a cor
+  // que o vidro desfoca, e as ilhas viravam chapas pretas.
+  if (!layout_tv_ativo()) gfx_veu_css_base(area, 0, 1.0f, 1.0f, 0.60f, 0.45f);
 }
 static void desenhaFundo(void) {
   static float cor[3], largura, altura;
@@ -3014,8 +3255,12 @@ static void busca_desenhar_(Uint32 agora) {
 
 void busca_evento(const SDL_Event *e) { TXT_INI(); busca_evento_(e); TXT_FIM(); }
 void busca_atualizar(float dt, Uint32 agora) { TXT_INI(); busca_atualizar_(dt, agora); TXT_FIM(); }
-void busca_desenhar(Uint32 agora) { int rim=gfx_vidro_sem_aro;gfx_vidro_sem_aro=1;TXT_INI(); busca_desenhar_(agora); TXT_FIM();gfx_vidro_sem_aro=rim; }
+// TV: o contorno do vidro segue o ajuste, como nos paineis de Ajustes.
+void busca_desenhar(Uint32 agora) { int rim=gfx_vidro_sem_aro;if(!layout_tv_ativo())gfx_vidro_sem_aro=1;TXT_INI(); busca_desenhar_(agora); TXT_FIM();gfx_vidro_sem_aro=rim; }
 
+#ifdef NV_BUSCA_TESTE_CURSOR
+int busca_n_resultados_teste(void) { return sugestao ? 0 : nFil; }
+#endif
 #ifdef NV_BUSCA_TESTE
 // Gancho de teste (tests/busca_debounce.sh): soma dos itens das fileiras de titulos.
 int busca_teste_itens(void) {

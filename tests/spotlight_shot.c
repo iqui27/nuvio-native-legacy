@@ -204,6 +204,32 @@ int main(int argc, char **argv) {
     if ((f = fopen(aj, "w"))) { fprintf(f, "idioma 0\n"); fclose(f); }
     ajustes_dir(dados_dir());
   }
+  // NUVIO_SHOT_VIVO="silo,batman" com NUVIO_TMDB_DIR: so estas buscas, na rede de
+  // verdade (TMDB e Cinemeta), para olhar ordem e artes. Sem conta.
+  if (getenv("NUVIO_SHOT_VIVO") && getenv("NUVIO_TMDB_DIR")) {
+    char termos[200], cd[700], nm[80], *t, *ctx = NULL;
+    desc_tmdb(getenv("NUVIO_TMDB_DIR"));
+    desc_alvos_busca_zerar();
+    { static CatItem sem; memset(&sem, 0, sizeof sem);   // sem Home o catalogo recusa os itens da busca
+      snprintf(sem.imdb, sizeof sem.imdb, "tt0000001"); snprintf(sem.titulo, sizeof sem.titulo, "zzz");
+      snprintf(sem.tipo, sizeof sem.tipo, "movie"); cat_definir(&sem, 1); }
+    snprintf(cd, sizeof cd, "%s/img", dir); mkdir(cd, 0755); tex_cache_dir(cd);
+    ajustes_definir_vidro(1);
+    snprintf(termos, sizeof termos, "%s", getenv("NUVIO_SHOT_VIVO"));
+    for (t = strtok_r(termos, ",", &ctx); t; t = strtok_r(NULL, ",", &ctx)) {
+      int i;
+      spot_abrir(0); digitar(t);
+      snprintf(nm, sizeof nm, "vivo-%s", t); capturaEm(saida, "vivo-espera", 5000);
+      paraLista(); capturaEm(saida, nm, 5000);
+      for (i = 0; i < spot_n_linhas(); i++) printf("vivo %s: tipo %d %s\n", t, spot_linha_tipo(i), spot_linha_texto(i));
+      if ((i = achar(T_PESSOA, NULL)) >= 0) {
+        int k; for (k = 0; k < 30 && spot_linha_focada() != i; k++) tecla(SDLK_DOWN);
+        snprintf(nm, sizeof nm, "vivo-%s-pessoa", t); capturaEm(saida, nm, 4000);
+      }
+      spot_fechar();
+    }
+    return 0;
+  }
   ajustes_definir_vidro(0);   // as capturas comuns sao do solido; -vidro* liga
 
   // Catalogo do pacote em duas fileiras "de addon" (base preenchida: e o que

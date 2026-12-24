@@ -190,6 +190,8 @@ typedef struct {
   char chave[96];    // identidade, para foco e entrada sobreviverem a remontagem
   float y, h;
   float x, w;        // so na TV (spotlight_lista_tv.inc)
+  char fundo[200];   // TV: a imagem deitada confirmada; "" = usar o cartaz
+  int fundoCerto;    // 1 = `fundo` ja foi decidido pelo TMDB
   int serie, estado; // TV: tipo da capa que falta; 1 continuar, 2 assistido, 3 na lista
 } Linha;
 
@@ -377,6 +379,9 @@ static GfxRect teclaRect(int f, int c) {
 }
 
 // --- Montagem da lista --------------------------------------------------------------
+static SpotTitulo tmdbT[SPT_MAX];
+static int tmdbN = -1;             // titulos do TMDB para a consulta montada
+static int spGate(void) { return layout_tv_ativo() && !modoTV && !modoAjustes; }
 static int focavel(int tipo) { return tipo != L_CAB && tipo != L_AVISO; }
 
 static Linha *nova(int tipo) {
@@ -398,33 +403,7 @@ static void cabecalho(const char *t) {
 
 // Quanto o titulo `t` (normalizado) casa com o alvo: igual > comeca com >
 // uma palavra comeca com > contem. 0 = nao casa.
-static const char *pularArtigoNorm(const char *s) {
-  static const char *const art[] = {
-    "the ", "an ", "los ", "las ", "les ", "os ", "as ", "el ", "la ", "le ", "a ", "o ", NULL
-  };
-  if (!s) return "";
-  for (int i = 0; art[i]; i++) {
-    size_t len = strlen(art[i]);
-    if (!strncmp(s, art[i], len) && s[len]) return s + len;
-  }
-  return s;
-}
-static int pontuar(const char *t, const char *alvo) {
-  size_t n = strlen(alvo);
-  const char *p, *st, *sq;
-  if (!strcmp(t, alvo)) return 100;
-  sq = pularArtigoNorm(alvo);
-  st = pularArtigoNorm(t);
-  // Variante com artigo vale menos que o literal: "The Office" fica atras de
-  // "Office" quando o alvo e "Office", mas ainda na frente do prefixo.
-  if (sq == alvo && st != t && !strcmp(st, alvo)) return 90;
-  if (!strncmp(t, alvo, n)) return 80;
-  if (sq == alvo && st != t && !strncmp(st, alvo, n)) return 70;
-  for (p = t; (p = strstr(p, alvo)) != NULL; p++)
-    if (p > t && (p[-1] == ' ' || p[-1] == ':' || p[-1] == '-')) return 60;
-  return strstr(t, alvo) ? 40 : 0;
-}
-
+#define pontuar spottitulo_nome
 static const char *rotuloTipo(const char *tipo) {
   if (!strcmp(tipo, "movie")) return i18n("Filme");
   if (!strcmp(tipo, "series")) return i18n("Série");
@@ -473,6 +452,34 @@ static void limparGeneroDuplicado(const CatItem *ci, char *dst, size_t n) {
   snprintf(dst, n, "%s", g);
 }
 
+static int tituloDoUsuario(const CatItem *ci);
+// A ARTE DO TITULO CERTO. Casado com o TMDB, cartaz e fundo vem de la (o servico
+// de cartazes da pessoa e o addon que ela prefere continuam vencendo). Sem casar,
+// o fundo que o addon mandou so vale se for do TMDB ou de algo que ja e dela: os
+// fundos gerados para titulos obscuros costumam ser de outra obra.
+static void tvArteCerta(Linha *l, const CatItem *ci) {
+  int i = spottitulo_casa(tmdbT, tmdbN, ci);
+  l->fundoCerto = 1;
+  if (i >= 0) {
+    const SpotTitulo *t = &tmdbT[i];
+    if (t->fundo[0]) snprintf(l->fundo, sizeof l->fundo, "https://image.tmdb.org/t/p/w780%s", t->fundo);
+    if (t->poster[0] && !posterprov_addon_vence(ci->origem, ci->poster) &&
+        (l->tipo == L_TOPO || !strcmp(l->arte, ci->poster) || !strcmp(l->arte, ci->backdrop))) {
+      char u[128];
+      snprintf(u, sizeof u, "https://image.tmdb.org/t/p/w342%s", t->poster);
+      const char *p = posterprov_card_addon(ci->origem, ci->imdb, t->tmdb, ci->tipo, u);
+      if (l->tipo == L_TOPO) snprintf(l->base, sizeof l->base, "%s", p);
+      else snprintf(l->arte, sizeof l->arte, "%s", p);
+    }
+    if (l->tipo == L_TOPO && l->fundo[0]) { snprintf(l->arte, sizeof l->arte, "%s", l->fundo); l->paisagem = 1; }
+    if (!ci->meta[0] && t->ano) {   // "Movie" sozinho nao distingue dois homonimos
+      char m[sizeof l->t2];
+      snprintf(m, sizeof m, "%d \xc2\xb7 %.180s", t->ano, l->t2);
+      snprintf(l->t2, sizeof l->t2, "%s", m);
+    }
+  } else if (strstr(ci->backdrop, "image.tmdb.org") || tituloDoUsuario(ci))
+    snprintf(l->fundo, sizeof l->fundo, "%.199s", strlen(ci->backdrop) < sizeof l->fundo ? ci->backdrop : "");
+}
 static void linhaTitulo(int tipo, int idx) {
   const CatItem *ci = cat_item(idx);
   Linha *l;
@@ -485,6 +492,7 @@ static void linhaTitulo(int tipo, int idx) {
   snprintf(l->arte, sizeof l->arte, "%s", arteDe(ci, tipo == L_TOPO));
   snprintf(l->id, sizeof l->id, "%s", ci->imdb);
   limparGeneroDuplicado(ci, l->genero, sizeof l->genero);
+  if (layout_tv_ativo() && tmdbN >= 0) tvArteCerta(l, ci);
   l->paisagem = ci->backdrop[0] && strcmp(ci->backdrop, ci->poster) &&
                 !strcmp(l->arte, ci->backdrop);
   if (tipo == L_TOPO && layout_tv_ativo()) {   // a miniatura da TV e em pe
@@ -502,7 +510,9 @@ static void linhaTitulo(int tipo, int idx) {
            rede_url_log(ci->backdrop, fundo, sizeof fundo),
            rede_url_log(l->arte, escolhida, sizeof escolhida));
   }
-  snprintf(l->chave, sizeof l->chave, "t|%s|%s", ci->imdb, ci->titulo);
+  // So o id: o nome muda quando chega o do idioma, e o foco se perdia.
+  if (ci->imdb[0]) snprintf(l->chave, sizeof l->chave, "t|%s", ci->imdb);
+  else snprintf(l->chave, sizeof l->chave, "t||%.90s", ci->titulo);
 }
 
 typedef struct { int idx, pont, ordem; } Cand;
@@ -524,6 +534,58 @@ static int tipoCanal(const char *tipo) {
   if (!tipo) return 0;
   for (i = 0; tipos[i]; i++) if (!strcasecmp(tipo, tipos[i])) return 1;
   return 0;
+}
+// ORDEM COM FAMA (24/12/2026): nome e popularidade juntos, com o que o TMDB sabe.
+// Sem resposta dele vale o placar por nome de sempre. O que nao tem o termo no
+// nome e o TMDB nao confirma ("Bringing Up Baby" para "silo") sai se houver
+// resultado de verdade para mostrar.
+static char ordemAntes[SP_MAX_TIT][64];
+static int  nOrdemAntes;           // > 0 = a pessoa esta na lista: nao troque a ordem
+static int tvReordenar(const char *alvo, Cand *c, int nc) {
+  int i, w = 0, bons = 0, mesmo[SPT_MAX];
+  for (i = 0; i < SPT_MAX; i++) mesmo[i] = -1;
+  for (i = 0; i < nc; i++) {
+    const CatItem *ci = cat_item(c[i].idx);
+    int t = ci ? spottitulo_casa(tmdbT, tmdbN, ci) : -1;
+    char nome[320];
+    if (!ci) continue;
+    c[i].pont = spottitulo_placar(alvo, ci, t >= 0 ? &tmdbT[t] : NULL, tituloDoUsuario(ci));
+    busca_normalizar(ci->titulo, nome, sizeof nome);
+    if (t < 0 && !pontuar(nome, alvo)) c[i].pont = 0;
+    // A mesma obra por dois addons: fica a de id do IMDb.
+    if (t >= 0) {
+      if (mesmo[t] >= 0) {
+        const CatItem *o = cat_item(c[mesmo[t]].idx);
+        if (o && strncmp(o->imdb, "tt", 2) && !strncmp(ci->imdb, "tt", 2)) c[mesmo[t]].idx = c[i].idx;
+        continue;
+      }
+      mesmo[t] = w;
+    }
+    if (c[i].pont > 0) bons++;
+    c[w++] = c[i];
+  }
+  qsort(c, (size_t)w, sizeof *c, candCmp);
+  // Resultado sem ano: a ficha traz (so lacunas, com cache), e a lista se refaz.
+  { int falta[4], nf = 0;
+    for (i = 0; i < w && nf < 4; i++) {
+      const CatItem *ci = cat_item(c[i].idx);
+      if (ci && c[i].pont > 500 && !isdigit((unsigned char)ci->meta[0]) && !strncmp(ci->imdb, "tt", 2)) falta[nf++] = c[i].idx;
+    }
+    if (nf) desc_ficha_curta(falta, nf); }
+  return bons > 0 ? bons : w;
+}
+static void tvTravarOrdem(Cand *c, int w) {
+  int i, k;
+  // Quem ja estava na tela fica onde estava; novidade entra no fim.
+  for (i = 0, k = 0; k < nOrdemAntes; k++)
+    for (int j = i; j < w; j++) {
+      const CatItem *ci = cat_item(c[j].idx);
+      if (!ci || strcmp(ci->imdb, ordemAntes[k])) continue;
+      Cand x = c[j];
+      memmove(&c[i + 1], &c[i], sizeof *c * (size_t)(j - i));
+      c[i++] = x;
+      break;
+    }
 }
 static void montarTitulos(const char *alvo) {
   int nAlvos = desc_busca_n_alvos(), capacidade = 64 + nAlvos * DESC_BUSCA_POR_ALVO;
@@ -652,6 +714,8 @@ static void montarTitulos(const char *alvo) {
     for (i = 0; i < nc; i++) if (!sai[i]) c[w++] = c[i];
     nc = w;
     qsort(c, (size_t)nc, sizeof *c, candCmp); }
+  if (spGate() && tmdbN > 0) nc = tvReordenar(alvo, c, nc);
+  if (spGate()) tvTravarOrdem(c, nc);
   if (nc > 64) nc = 64;
   if (nc > 0) {
     cabecalho(i18n("Melhor resultado"));
@@ -692,7 +756,16 @@ static void montarPessoas(const char *alvo) {
   // O TMDB completa ate SPP_MAX, na ordem de popularidade dele. Sem resposta
   // ainda (debounce, rede) a lista fica com as do elenco e remonta quando a
   // resposta chega (spot_atualizar).
-  { int nt = spotpessoa_n(consulta);
+  { int nt = spotpessoa_n(consulta), exatas = nv;
+    // "silo" traz Shiloh: os so parecidos ficam de fora quando ha quem tenha o termo no nome.
+    if (layout_tv_ativo())
+      for (i = 0; i < nt; i++) {
+        SpotPessoa sp;
+        if (!spotpessoa_item(consulta, i, &sp)) break;
+        busca_normalizar(sp.nome, nome, sizeof nome);
+        if (pontuar(nome, alvo) >= 60) exatas++;
+      }
+    else exatas = 0;
     for (i = 0; i < nt && nv < SPP_MAX; i++) {
       SpotPessoa sp;
       int k, dup = 0;
@@ -700,6 +773,8 @@ static void montarPessoas(const char *alvo) {
       if (!spotpessoa_item(consulta, i, &sp)) break;
       for (k = 0; k < nv; k++) if (vistos[k] == sp.tmdb) { dup = 1; break; }
       if (dup) continue;
+      busca_normalizar(sp.nome, nome, sizeof nome);
+      if (exatas && pontuar(nome, alvo) < 60) continue;
       if (!cab) { cabecalho(i18n("Pessoas")); cab = 1; }
       if (!(l = nova(L_PESSOA))) return;
       vistos[nv++] = sp.tmdb;
@@ -707,7 +782,8 @@ static void montarPessoas(const char *alvo) {
       l->tituloTmdb = sp.tituloTmdb;
       snprintf(l->tituloTipo, sizeof l->tituloTipo, "%s", sp.tituloTipo);
       snprintf(l->t1, sizeof l->t1, "%s", sp.nome);
-      if (sp.conhecido[0]) snprintf(l->t2, sizeof l->t2, i18n("Conhecido por  %s"), sp.conhecido);
+      if (layout_tv_ativo()) snprintf(l->t2, sizeof l->t2, "%s", sp.conhecido);
+      else if (sp.conhecido[0]) snprintf(l->t2, sizeof l->t2, i18n("Conhecido por  %s"), sp.conhecido);
       snprintf(l->arte, sizeof l->arte, "%s", sp.foto);
       snprintf(l->chave, sizeof l->chave, "p|%ld", l->tmdb);
     } }
@@ -1009,6 +1085,19 @@ static void montarGuia(const char *q) {
 
 static int temResultados(void);
 static void tvPosicionar(void);
+// A PAUSA NA DIGITACAO (TV). Cada letra disparava uma consulta em cada addon (16
+// na conta do dono), esvaziava a lista e a remontava a cada resposta: era o foco
+// piscando. Agora a lista de antes fica ate a nova estar pronta, os addons so sao
+// chamados com o texto parado, e as respostas entram juntas.
+#define SP_PAUSA_MS   280u   // texto parado antes de chamar a rede
+#define SP_PRONTO_MS  1100u  // no maximo isto esperando o TMDB para ordenar
+#define SP_JUNTA_MS   220u   // respostas mais proximas que isto entram numa vez
+static char   pendTermo[SP_MAX_TXT];
+static Uint32 pendDesde, relogio, montadaEm;
+static int    querLista;    // veio de uma pesquisa recente: o foco vai para o resultado
+static int    andouLista;   // a pessoa ja moveu o foco nesta consulta
+static int    pendPediu;
+static int spEsperando(void) { return spGate() && !pendPediu && !strcmp(pendTermo, consulta); }
 static void remontar(void) {
 #ifdef NV_TOUCH_UI
   if (strcmp(montada, consulta)) toquerol_limpar(&toqueSpot);
@@ -1016,12 +1105,24 @@ static void remontar(void) {
   char alvo[SP_MAX_TXT * 2];
   char chaveFoco[96] = "";
   static char chavesAntes[SP_MAX_LIN][96];
-  float entraAntes[SP_MAX_LIN];
+  float entraAntes[SP_MAX_LIN], focoAntes[SP_MAX_LIN];
   int nAntes = nLin, i, j;
   // Publicacao durante a montagem deve continuar pendente no proximo quadro.
   ultimaRevCatalogo = cat_revisao_itens();
   if (focoL >= 0 && focoL < nLin) snprintf(chaveFoco, sizeof chaveFoco, "%s", lin[focoL].chave);
-  for (i = 0; i < nLin; i++) { memcpy(chavesAntes[i], lin[i].chave, 96); entraAntes[i] = entraLin[i]; }
+  for (i = 0; i < nLin; i++) { memcpy(chavesAntes[i], lin[i].chave, 96); entraAntes[i] = entraLin[i]; focoAntes[i] = animLin[i]; }
+  nOrdemAntes = 0;
+  // A ordem so trava depois que a pessoa anda pela lista (ou passados 4 s): numa
+  // pesquisa recente o foco ja nasce aqui, e o melhor titulo pode vir do ultimo
+  // addon a responder. Ate la o foco fica no primeiro, seja ele qual for.
+  if (strcmp(montada, consulta)) andouLista = 0;
+  const int trava = andouLista || (pendPediu && relogio - pendDesde > 4000u);
+  if (spGate() && painel == P_LISTA && !trava) chaveFoco[0] = 0;
+  if (spGate() && painel == P_LISTA && trava && !strcmp(montada, consulta))
+    for (i = 0; i < nLin && nOrdemAntes < SP_MAX_TIT; i++)
+      if (lin[i].tipo == L_TOPO || lin[i].tipo == L_TITULO)
+        snprintf(ordemAntes[nOrdemAntes++], sizeof ordemAntes[0], "%s", lin[i].id);
+  tmdbN = spGate() && nConsulta ? spottitulo_lista(consulta, tmdbT, SPT_MAX) : -1;
   snprintf(montada, sizeof montada, "%s", consulta);
   nLin = 0;
   montadaKb = kbAberto;
@@ -1045,13 +1146,13 @@ static void remontar(void) {
   spotpessoa_pedir(consulta, SDL_GetTicks());
   if (busca_codepoints(alvo) < 2) montarVazio();
   else {
-    desc_buscar(consulta);
+    if (!spEsperando()) desc_buscar(consulta);
     montarTitulos(alvo);
     montarPessoas(alvo);
     montarColecoes(alvo);
     montarCanais(alvo);
     montarCatalogos(alvo);
-    if (desc_buscando()) {
+    if (desc_buscando() || spEsperando()) {
       Linha *l = nova(L_AVISO);
       if (l) { snprintf(l->t1, sizeof l->t1, "%s", i18n("Buscando nos seus addons…"));
                snprintf(l->chave, sizeof l->chave, "aviso"); }
@@ -1077,17 +1178,17 @@ static void remontar(void) {
       // Sem vao extra antes de um grupo: os 50 px do cabecalho ja sao o
       // "22 em cima, 10 embaixo" do kicker do mockup.
       lin[i].y = y; y += lin[i].h;
-      entraLin[i] = 0.0f;
+      entraLin[i] = 0.0f; animLin[i] = 0.0f;
       for (j = 0; j < nAntes; j++)
-        if (lin[i].chave[0] && !strcmp(chavesAntes[j], lin[i].chave)) { entraLin[i] = entraAntes[j]; break; }
+        if (lin[i].chave[0] && !strcmp(chavesAntes[j], lin[i].chave)) { entraLin[i] = entraAntes[j]; animLin[i] = focoAntes[j]; break; }
     } }
   if (layout_tv_ativo()) tvPosicionar();
-  memset(animLin, 0, sizeof animLin);
   focoL = -1;
   if (chaveFoco[0])
     for (i = 0; i < nLin; i++) if (!strcmp(lin[i].chave, chaveFoco)) { focoL = i; break; }
   if (focoL < 0) for (i = 0; i < nLin; i++) if (focavel(lin[i].tipo)) { focoL = i; break; }
   if (focoL < 0 && painel == P_LISTA) painel = P_CAMPO;
+  if (querLista && temResultados()) { querLista = 0; painel = P_LISTA; kbAberto = 0; }
   ultimoRemoto = !modoTV && !modoAjustes && busca_codepoints(alvo) >= 2 ? remotoTotal() : -1;
   ultimoBuscando = modoTV || modoAjustes ? 0 : desc_buscando();
   ultimaGeracao = modoTV || modoAjustes ? 0 : desc_busca_geracao();
@@ -1216,7 +1317,7 @@ static void spotAbrirBase(int voz, int tecladoAuto) {
   corpoH = corpoV = 0.0f; animMic = 0.0f; nivelVoz = 0.0f;
   nConsulta = 0; consulta[0] = 0; montada[0] = 0; cursorApp = -1;
   scrollY = scrollAlvo = velY = 0.0f;
-  temPedido = 0; okPress = okLongo = 0;
+  temPedido = 0; pendTermo[0] = 0; pendPediu = 0; montadaEm = 0; querLista = 0; okPress = okLongo = 0;
   memset(animTecla, 0, sizeof animTecla);
   nLin = 0; focoL = -1;
   memset(entraLin, 0, sizeof entraLin);
@@ -1319,7 +1420,10 @@ int spot_aberto(void)  { return aberto; }
 int spot_visivel(void) { return aberto || entrada > 0.004f; }
 int spot_cheio(void)   { return aberto && entrada >= 0.999f; }
 const char *spot_consulta(void) { return consulta; }
-int spot_n_linhas(void) { return nLin; }
+int spot_n_linhas(void) {
+  if (spGate() && strcmp(montada, consulta)) remontar();   // sem esperar a pausa da digitacao
+  return nLin;
+}
 int spot_linha_tipo(int i) { return i >= 0 && i < nLin ? lin[i].tipo : -1; }
 const char *spot_linha_texto(int i) { return i >= 0 && i < nLin ? lin[i].t1 : ""; }
 int spot_linha_focada(void) { return painel == P_LISTA ? focoL : -1; }
@@ -1360,6 +1464,7 @@ static void acionar(int i) {
       snprintf(consulta, sizeof consulta, "%s", buscasrec_termo(l->ref));
       nConsulta = (int)strlen(consulta); cursorApp = -1;
       buscasrec_registrar(consulta);
+      querLista = spGate();
       remontar();
       return;
     case L_LIMPAR:
@@ -1432,6 +1537,7 @@ static void moverLista(int d) {
 
 // Descer aos resultados FECHA o teclado do app: ele so serve ao campo.
 static void entrarLista(void) {
+  if (spGate() && strcmp(montada, consulta)) remontar();
   if (focoL < 0 || focoL >= nLin || !focavel(lin[focoL].tipo)) focoL = primeiraFocavel();
   if (focoL >= 0) {
     painel = P_LISTA;
@@ -1440,6 +1546,9 @@ static void entrarLista(void) {
   }
 }
 
+static void textoMudou(void) {
+  if (!spGate() || busca_codepoints(consulta) < 2) remontar();   // senao, spot_atualizar
+}
 static void aplicarTecla(void) {
   if (kbF < kbFil) {
     int k = kbF * kbCols + kbC;
@@ -1462,7 +1571,7 @@ static void aplicarTecla(void) {
       default: break;
     }
   }
-  remontar();
+  textoMudou();
 }
 
 static void kbMover(int dx, int dy) {
@@ -1495,7 +1604,7 @@ static void focarLinha(int i, int b) {
 #ifdef NV_TOUCH_UI
   toquerol_limpar(&toqueSpot);
 #endif
-  if (i >= 0 && i < nLin && focavel(lin[i].tipo)) { painel = P_LISTA; focoL = i; }
+  if (i >= 0 && i < nLin && focavel(lin[i].tipo)) { painel = P_LISTA; focoL = i; andouLista = 1; }
 }
 static void focarCampo(int a, int b) { (void)b; painel = a == 2 ? P_CEL : a ? P_MIC : P_CAMPO; }
 
@@ -1508,6 +1617,7 @@ static void descerDaBarra(void) {
 void spot_evento(const SDL_Event *e) {
   SDL_Keycode k;
   if (!aberto) return;
+  if (e->type == SDL_KEYDOWN) querLista = 0;   // qualquer tecla: o foco e dela
 #ifdef NV_TOUCH_UI
   if (toquerol_navegacao(e)) toquerol_limpar(&toqueTeclado);
   if (toquerol_navegacao(e) && toquerol_livre(&toqueSpot)) {
@@ -1525,7 +1635,7 @@ void spot_evento(const SDL_Event *e) {
     if (c >= 0x80 || (c > ' ' && c < 0x7f && !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
                                               (c >= '0' && c <= '9')))) {
       acrescentar(e->text.text);
-      remontar();
+      textoMudou();
     }
     return;
   }
@@ -1574,7 +1684,7 @@ void spot_evento(const SDL_Event *e) {
     return;
   }
   if (k == SDLK_BACKSPACE || k == SDLK_DELETE) {
-    if (nConsulta > 0) { apagar(); remontar(); if (painel == P_LISTA) painel = P_CAMPO; }
+    if (nConsulta > 0) { apagar(); textoMudou(); if (painel == P_LISTA) painel = P_CAMPO; }
     else spot_fechar();
     return;
   }
@@ -1585,7 +1695,7 @@ void spot_evento(const SDL_Event *e) {
     if (k != SDLK_SPACE || cabeEspaco()) {
       char um[2] = { (char)k, 0 };
       acrescentar(um);
-      remontar();
+      textoMudou();
     }
     if (painel == P_LISTA || painel == P_MIC || painel == P_CEL) painel = P_CAMPO;
     return;
@@ -1684,6 +1794,19 @@ static float molaIlha(float *v, float x, float alvo, float dt) {
   return x;
 }
 
+// A resposta nova pode entrar? Com resultado e com o TMDB (que ordena), ou depois
+// do prazo. Sem nada na tela para segurar, entra o que houver.
+static int tvPronta(Uint32 agora) {
+  Uint32 d = agora - pendDesde;
+  if (!temResultados()) return 1;
+  if (!pendPediu) return 0;
+  return (desc_busca_chegou(consulta) && spottitulo_n(consulta) >= 0) || d >= SP_PRONTO_MS;
+}
+static int tvJunta200(Uint32 agora) {
+  if (!spGate()) return 1;
+  if (nConsulta >= 2 && pendPediu && spottitulo_n(consulta) < 0 && agora - pendDesde < SP_PRONTO_MS) return 0;
+  return !montadaEm || agora - montadaEm >= SP_JUNTA_MS;
+}
 void spot_atualizar(float dt, Uint32 agora) {
   int i, f, c;
   entrada = anim_mola(entrada, aberto ? 1.0f : 0.0f, dt, aberto ? 16.0f : 22.0f);
@@ -1702,13 +1825,26 @@ void spot_atualizar(float dt, Uint32 agora) {
   // corrente muda ou quando a busca termina (o aviso "Buscando..." sai).
   if (!modoTV && !modoAjustes) spotpessoa_atualizar(agora);
   int tvMudou = modoTV && tvPasso();
-  if (tvMudou || strcmp(montada, consulta) ||
+  relogio = agora;
+  if (spGate() && busca_codepoints(consulta) >= 2 && strcmp(pendTermo, consulta)) {
+    snprintf(pendTermo, sizeof pendTermo, "%s", consulta);
+    pendDesde = agora; pendPediu = !strcmp(montada, consulta);
+  }
+  if (spEsperando() && agora - pendDesde >= SP_PAUSA_MS) {
+    pendPediu = 1; desc_buscar(consulta); spotpessoa_pedir(consulta, agora);
+    // O mesmo termo de antes nao refaz o pedido nem muda a geracao: sem isto o
+    // "Buscando..." montado durante a pausa ficava na tela para sempre.
+    ultimaGeracao = -1;
+  }
+  if (spGate() && strcmp(montada, consulta) && busca_codepoints(consulta) >= 2 && !tvPronta(agora)) {
+    /* a lista anterior fica: nada pisca entre uma letra e outra */
+  } else if (tvMudou || strcmp(montada, consulta) ||
       (layout_tv_ativo() && !modoTV && !modoAjustes && !nConsulta && montadaKb != kbAberto) ||
-      (!modoTV && !modoAjustes && cat_revisao_itens() != ultimaRevCatalogo)) remontar();
-  else if (!modoTV && !modoAjustes && nConsulta >= 2) {
+      (!modoTV && !modoAjustes && cat_revisao_itens() != ultimaRevCatalogo && tvJunta200(agora))) { remontar(); montadaEm = agora; }
+  else if (!modoTV && !modoAjustes && nConsulta >= 2 && tvJunta200(agora)) {
     int n = remotoTotal(), b = desc_buscando(), g = desc_busca_geracao();
     if (n != ultimoRemoto || b != ultimoBuscando || g != ultimaGeracao ||
-        spotpessoa_geracao() != ultimaGerPessoa) remontar();
+        spotpessoa_geracao() != ultimaGerPessoa) { remontar(); montadaEm = agora; }
   }
   corpoH = molaIlha(&corpoV, corpoH, corpoAlvo(), dt);
   if (corpoH < 0.0f) { corpoH = 0.0f; if (corpoV < 0.0f) corpoV = 0.0f; }
@@ -1812,7 +1948,7 @@ static void ilhaSpot(GfxRect p, float raioPx, float a) {
   if (layout_tv_ativo()) {
     int camAntes = gfx_vidro_camada;
     gfx_vidro_camada = 1;
-    ajustes_ui_ilha_a(p, raioPx, 1, a);   // 1 = o vidro denso de folha sobre outra tela
+    ajustes_ui_ilha_a(p, raioPx, 0, a);   // o mesmo vidro dos paineis de Ajustes e da Busca
     gfx_vidro_camada = camAntes;
     return;
   }
@@ -2068,10 +2204,20 @@ static void desenhaTeclado(float dy, float a) {
 static void arte(GfxRect r, const char *url, float raio, int circulo, float a) {
   GLuint tex = (url && url[0]) ? tex_obter_larg(url, r.w) : 0;
   if (tex) {
-    if (circulo) gfx_rect(r, tex, GFX_AVATAR, 0, 0, 0, 0.0f, 0, 0, 0, a);
+    // RECORTA PARA PREENCHER: o avatar esticava a foto em pe dentro do circulo e o
+    // cartao encolhia a arte de proporcao diferente.
+    if (circulo) {
+      float asp = layout_tv_ativo() ? tex_aspecto(url) : 0.0f;
+      gfx_tex_aspect_atual = asp;
+      // retrato em pe: sobe a janela do recorte para o rosto
+      gfx_rect(r, tex, GFX_AVATAR, 0, 0, asp > 0.0f && asp < 0.9f ? 0.09f : 0.0f, 0.0f, 0, 0, 0, a);
+      gfx_tex_aspect_atual = 0.0f;
+    }
     else {
       gfx_tex_aspect_atual = tex_aspecto(url);
-      gfx_rect(r, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, raio, 0, 0, 0, a);
+      if (layout_tv_ativo()) gfx_card_forcar_cover_atual = 1.0f;
+      gfx_rect(r, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, circulo ? 0.5f : raio, 0, 0, 0, a);
+      gfx_card_forcar_cover_atual = 0.0f;
       gfx_tex_aspect_atual = 0.0f;
     }
   } else if (url && url[0] && !tex_falhou(url))

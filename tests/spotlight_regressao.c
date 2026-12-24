@@ -383,6 +383,7 @@ int main(void) {
   kbAnim = 0;
   check(!strcmp(generoDesenhado, "Drama"), "publicacao entre update e desenho nao mistura titulo e genero");
   spot_atualizar(.016f, 1);
+  spot_atualizar(.016f, 5000);   // passado o prazo do TMDB, que aqui nao responde
   check(lin[1].ref == 1 && !strcmp(lin[1].arte, "fundo-novo-A"),
         "revisao do catalogo atualiza indice e arte sem nova consulta");
 
@@ -391,7 +392,7 @@ int main(void) {
   publicarNaMontagem = 1;
   remontar();
   assert(!publicarNaMontagem && !strcmp(lin[1].arte, "fundo-novo-A"));
-  spot_atualizar(.016f, 2);
+  spot_atualizar(.016f, 6000);
   check(lin[1].ref == 0 && !strcmp(lin[1].arte, publicacao.backdrop),
         "publicacao durante montagem e observada no quadro seguinte");
   // OK chega antes do proximo atualizar (ordem dos eventos no app).
@@ -531,6 +532,17 @@ int main(void) {
       { int f0 = fichas;   // correndo pela lista ninguem para: nenhum pedido
         for (int p = 0; p < 6; p++) { tvMover(0, p % 2 ? -1 : 1); for (int q = 0; q < 6; q++) spot_atualizar(1.0f / 60, 700u + (unsigned)(p * 6 + q)); }
         check(fichas == f0, "passar correndo nao pede ficha"); }
+      { char quem[64]; float f0;   // resposta da rede com o foco na lista: nada pisca nem troca de lugar
+        snprintf(quem, sizeof quem, "%s", lin[focoL].id); f0 = animLin[focoL];
+        remontar();
+        check(!strcmp(quem, lin[focoL].id) && animLin[focoL] == f0 && f0 > .9f, "remontar com o foco na lista nao apaga o foco"); }
+      { char antes[64]; int l0 = nLin;   // letra nova: a lista fica ate a proxima estar pronta
+        snprintf(antes, sizeof antes, "%s", montada);
+        snprintf(consulta, sizeof consulta, "silox"); nConsulta = 5; textoMudou();
+        spot_atualizar(1.0f / 60, 20000u); spot_atualizar(1.0f / 60, 20100u);
+        check(!strcmp(montada, antes) && nLin == l0, "entre uma letra e outra a lista nao some");
+        snprintf(consulta, sizeof consulta, "silo"); nConsulta = 4;
+        spot_atualizar(1.0f / 60, 20200u); }
       { int antes = focoL; tvMover(0, 1); check(focoL > antes, "Baixo desce uma linha"); }
       { int vaza = 0, parou = 1;   // desce a lista toda, quadro a quadro
         quant[0] = 12;
@@ -552,6 +564,29 @@ int main(void) {
         check(parou && scrollY > 0, "em repouso so ha linhas inteiras"); }
       tvMover(-1, 0);
       check(kbAberto && painel == P_TECLADO, "Esquerda na lista reabre o teclado"); }
+    { // O melhor titulo vem do ultimo addon: sobe se ninguem andou, fica no fim se andou.
+      for (int andou = 0; andou < 2; andou++) {
+        int topo = -1, extra = -1;
+        quant[0] = 2; quant[1] = 0;
+        rem[0][0] = item("ttParcA", "movie", "2015", 0); rem[0][1] = item("ttParcB", "movie", "2014", 0);
+        snprintf(rem[0][0].titulo, sizeof rem[0][0].titulo, "Silo Um"); snprintf(rem[0][1].titulo, sizeof rem[0][1].titulo, "Silo Dois");
+        snprintf(consulta, sizeof consulta, "sil"); nConsulta = 3; remontar();
+        snprintf(consulta, sizeof consulta, "silo"); nConsulta = 4; remontar();
+        painel = P_LISTA; focoL = 1; pendDesde = relogio; pendPediu = 1;
+        if (andou) tvMover(0, 1);
+        quant[1] = 1; rem[1][0] = item(andou ? "ttTarde2" : "ttTarde1", "series", "2023", 81);
+        remontar();
+        for (int i = 0; i < nLin; i++) if (!strncmp(lin[i].id, "ttTarde", 7)) { extra = i; break; }
+        for (int i = 0; i < nLin; i++) if (!strcmp(lin[i].id, "ttParcA")) topo = i;
+        if (!andou) check(extra >= 0 && extra < topo && focoL == 1, "melhor titulo atrasado sobe e o foco fica no primeiro");
+        else check(extra > topo && topo >= 0, "depois de andar na lista a novidade entra no fim");
+      } }
+    { int preso = 0;   // termo sem resultado: "Buscando" sai mesmo se a rede nao muda nada
+      quant[0] = quant[1] = 0;
+      snprintf(consulta, sizeof consulta, "zzqx"); nConsulta = 4; painel = P_CAMPO; textoMudou();
+      for (int q = 0; q < 200; q++) spot_atualizar(1.0f / 60, 40000u + (unsigned)q * 16u);
+      for (int i = 0; i < nLin; i++) preso |= lin[i].tipo == L_AVISO && !lin[i].t2[0];
+      check(!strcmp(montada, "zzqx") && !preso, "sem resultado: o aviso de busca nao fica preso"); }
     gfx_escala_txt_definir(1.5f);   // texto no maximo: a grade encolhe para caber
     { float base = SP_KB_Y + SP_KB_PASSO * (kbFil + 1) - SP_TECLA_GAP;
       check(base < NV_TELA_H && SP_CORPO_Y + corpoAlvo() <= NV_TELA_H + .1f &&
