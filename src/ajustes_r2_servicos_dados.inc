@@ -2,7 +2,7 @@
 // Cada item aponta para uma opcao de verdade: o estado escrito e o dela, e OK faz o que a
 // linha dela faz. Uma opcao que nao existe nesta TV nao ocupa lugar.
 enum { PS_CARTAO = 1, PS_CAMPO, PS_LINHA, PS_FUNC, PS_BOTAO, PS_SUB, PS_PASSO, PS_NOTA, PS_DICA, PS_EX };
-enum { PS_AJ_DEBRID = -10, PS_AJ_SRV = -11 };
+enum { PS_AJ_DEBRID = -10, PS_AJ_SRV = -11, PS_AJ_IPTV = -12, PS_AJ_TRAKT = -13 };
 typedef struct { unsigned char t; short op, op2; const char *a, *b, *ic, *bt; unsigned cor; } PsItem;
 typedef struct { const char *peca, *tit, *res; short chave; const char *mais; PsItem it[20]; } PsPagina;
 static const PsPagina PS_PAGINAS[] = {
@@ -20,13 +20,19 @@ static const PsPagina PS_PAGINAS[] = {
     { PS_CARTAO, AJ_PX_ENTRAR, AJ_PX_SAIR, "Plex", "Você confirma no celular com um código. Não digita nada na TV.", "plex", "Conectar", NV_C_AJ_MARCA_PLEX },
     { PS_CARTAO, AJ_JF_ENTRAR, AJ_JF_SAIR, "Jellyfin", "Entre pelo Quick Connect ou com usuário e senha.", "jellyfin", "Conectar", NV_C_AJ_MARCA_JELLYFIN },
     { PS_CARTAO, AJ_EM_ENTRAR, AJ_EM_SAIR, "Emby", "Entre pelo Emby Connect ou com usuário e senha.", "emby", "Conectar", NV_C_AJ_MARCA_EMBY },
+    { PS_PASSO, -1, -1, "Escolha o serviço", "O mesmo que já roda no seu computador ou NAS." },
+    { PS_PASSO, -1, -1, "Entre na sua conta", "O acesso fica só nesta TV e neste perfil." },
+    { PS_PASSO, -1, -1, "Escolha as bibliotecas", "Só o que você marcar aparece no Nuvio." },
     { PS_LINHA, AJ_SRV_GUIADO, -1, "Procurar na rede", "A TV acha o servidor e mostra o passo a passo", "aj_radar" },
     { PS_LINHA, PS_AJ_SRV, -1, "Não sabe qual é o seu?", "O que é, onde achar o endereço e o que fazer se não aparecer", "aj_life-buoy" } } },
-  { "contatv", "Suas contas de TV ao vivo", "O Guia junta os canais de todas as contas ligadas neste perfil.", -1, "Conta escolhida", {
+  { "contatv", "Suas contas de TV ao vivo", "O Guia junta os canais de todas as contas ligadas neste perfil.", -1, NULL, {
+    { PS_SUB, -1, -1, "Conta escolhida" },
+    { PS_FUNC, AJ_IPTV_CONTA, -1 }, { PS_FUNC, AJ_IPTV_ATIVA, -1 }, { PS_FUNC, AJ_IPTV_NOME, -1 }, { PS_FUNC, AJ_IPTV_ORDEM, -1 }, { PS_FUNC, AJ_IPTV_REMOVER, -1 },
     { PS_SUB, -1, -1, "Adicionar outra conta" },
     { PS_CARTAO, AJ_IPTV_ADD_XTREAM, -1, "Xtream", "O provedor mandou servidor, usuário e senha.", "aj_radio-tower", "Adicionar", NV_C_AJ_MARCA_XTREAM },
     { PS_CARTAO, AJ_IPTV_ADD_STALKER, -1, "Stalker", "O provedor mandou um portal e cadastrou um endereço MAC.", "aj_satellite-dish", "Adicionar", NV_C_AJ_MARCA_STALKER },
-    { PS_CARTAO, AJ_IPTV_ADD_M3U, -1, "Lista M3U", "Você tem um link que termina em .m3u ou .m3u8.", "aj_list-music", "Adicionar", NV_C_AJ_MARCA_M3U } } },
+    { PS_CARTAO, AJ_IPTV_ADD_M3U, -1, "Lista M3U", "Você tem um link que termina em .m3u ou .m3u8.", "aj_list-music", "Adicionar", NV_C_AJ_MARCA_M3U },
+    { PS_LINHA, PS_AJ_IPTV, -1, "Não sabe qual é a sua?", "Compare a mensagem do provedor com três exemplos", "aj_life-buoy" } } },
   { "xtream", "Conta Xtream", "Três dados que vieram do seu provedor.", -1, NULL, {
     { PS_CAMPO, AJ_XTREAM_SERVIDOR, -1, "Servidor", NULL, "aj_link" }, { PS_CAMPO, AJ_XTREAM_USUARIO, -1, "Usuário", NULL, "aj_user" }, { PS_CAMPO, AJ_XTREAM_SENHA, -1, "Senha", NULL, "aj_key-round" }, { PS_CAMPO, AJ_XTREAM_CONEXOES, -1, "Limite de conexões", NULL, "aj_network" },
     { PS_BOTAO, AJ_IPTV_ADD_XTREAM, -1, "Adicionar conta", NULL, "aj_plus" }, { PS_BOTAO, AJ_XTREAM_LIMPAR, -1, "Remover conta", NULL, "aj_trash-2" },
@@ -57,8 +63,10 @@ static const PsPagina PS_PAGINAS[] = {
     { PS_CARTAO, AJ_SIMKL, -1, "Simkl", "Uma alternativa ao Trakt, boa para séries e animes.", "simkl", "Conectar", NV_C_AJ_MARCA_SIMKL },
     { PS_CARTAO, AJ_DISCORD, -1, "Discord", "Mostra no seu perfil o que está tocando, com cartaz e tempo.", "aj_messages-square", "Conectar", NV_C_AJ_MARCA_DISCORD },
     { PS_SUB, -1, -1, "O que vai para onde" },
-    { PS_FUNC, AJ_SALVOS_DEST, -1 }, { PS_FUNC, AJ_HIST_CONTA, -1 }, { PS_FUNC, AJ_SOCIAL, -1 }, { PS_FUNC, AJ_DIARIO_NUVEM, -1 } } },
+    { PS_FUNC, AJ_SALVOS_DEST, -1 }, { PS_FUNC, AJ_HIST_CONTA, -1 }, { PS_FUNC, AJ_SOCIAL, -1 }, { PS_FUNC, AJ_DIARIO_NUVEM, -1 },
+    { PS_LINHA, PS_AJ_TRAKT, -1, "Trakt ou Simkl?", "Compare os dois e veja o que cada um guarda", "aj_life-buoy" } } },
   { "perfil", NULL, "Para trocar de perfil, volte à tela de perfis.", -1, NULL, {
+    { PS_FUNC, AJ_PERFIL_ATIVO, -1 }, { PS_FUNC, AJ_SYNC, -1 },
     { PS_LINHA, AJ_PERFIL_EDITAR, -1, "Meu perfil público", "Apelido, bio e o que os amigos veem", "aj_globe" }, { PS_LINHA, AJ_AMIGOS_PERFIS, -1, "Perfis desta conta", "Adicione um deles aos seus amigos", "aj_users" },
     { PS_SUB, -1, -1, "Este perfil" },
     { PS_FUNC, AJ_REMEMBER_PROFILE, -1 }, { PS_FUNC, AJ_LOGIN_CODIGO, -1 }, { PS_FUNC, AJ_PERFIL_PESQ, -1 }, { PS_FUNC, AJ_PERFIL_LIVETV, -1 }, { PS_FUNC, AJ_PERFIL_INFANTIL, -1 },
@@ -71,7 +79,7 @@ static const PsPagina PS_PAGINAS[] = {
     { PS_DICA, -1, -1, "Mude se você mantém o seu próprio servidor Nuvio em casa.", NULL, "aj_house" }, { PS_DICA, -1, -1, "Com o endereço errado, as recomendações e os serviços da conta param.", NULL, "aj_triangle-alert" } } },
   { "openseek", "Miniaturas pelo seu servidor", "O OpenSeek lê o vídeo no computador e manda as cenas para a barra de tempo.", -1, NULL, {
     { PS_CAMPO, AJ_OPENSEEK_SERVIDOR, -1, "Endereço", NULL, "aj_link" }, { PS_CAMPO, AJ_OPENSEEK_PAREAR, -1, "Código de pareamento", NULL, "aj_key-round" }, { PS_CAMPO, AJ_OPENSEEK_COMPART, -1, "Biblioteca compartilhada", NULL, "aj_users" },
-    { PS_BOTAO, AJ_OPENSEEK_ESTADO, -1, "Conferir conexão", NULL, "aj_refresh-cw" }, { PS_NOTA, -1, -1, "Trocar o endereço desfaz o pareamento.", NULL, "aj_shield-check" },
+    { PS_LINHA, AJ_OPENSEEK_ESTADO, -1, "Conferir conexão", NULL, "aj_refresh-cw" }, { PS_NOTA, -1, -1, "Trocar o endereço desfaz o pareamento.", NULL, "aj_shield-check" },
     { PS_DICA, -1, -1, "No computador, abra o OpenSeek e escolha Parear.", NULL, "aj_monitor" }, { PS_DICA, -1, -1, "Digite aqui o código de 8 letras que aparecer.", NULL, "aj_keyboard" } } },
   { "ajuda", "Como podemos ajudar?", "Comece pelo guia. Ele leva você direto ao ajuste certo.", -1, NULL, {
     { PS_LINHA, AJ_GUIA, -1, "Guia de uso", "O que o Nuvio faz, com atalho para cada recurso", "aj_book-open" },
@@ -91,4 +99,12 @@ static const PsDuvida PS_DUVIDAS[] = {
   { PS_AJ_SRV, "Qual deles devo usar?", "Se algum já roda na sua casa, use esse. Dá para ligar mais de um: tudo aparece junto na Biblioteca.", "aj_scale", { "Plex: o mais simples de ligar. Pede uma conta no Plex.", "Jellyfin: gratuito e de código aberto. Não pede conta fora da sua casa.", "Emby: parecido com o Jellyfin. A conta Emby Connect é opcional." } },
   { PS_AJ_SRV, "Onde acho o endereço?", "Quase nunca precisa. A TV procura sozinha na rede. Se não achar, é o IP do computador ou NAS seguido da porta.", "aj_link", { "Plex: porta 32400.", "Jellyfin e Emby: porta 8096." } },
   { PS_AJ_SRV, "Ele não aparece na TV", "Confira nesta ordem. Quase sempre é um dos dois primeiros.", "aj_wifi-off", { "O computador está ligado, com o programa do servidor aberto?", "Estão na mesma rede? Rede de convidados não enxerga o computador.", "O computador está bloqueando? Libere o servidor no firewall.", "Digite o endereço: funciona mesmo quando a busca não acha." } },
+  { PS_AJ_IPTV, "Tem usuário e senha", "É uma conta Xtream. A mensagem do provedor traz servidor, usuário e senha.", "aj_radio-tower", { "Servidor: meu-servidor.tv:8080", "Usuário: marina.sala", "Senha: k8f2-91xz" } },
+  { PS_AJ_IPTV, "Fala em portal e MAC", "É um portal Stalker. O provedor cadastra o endereço MAC do seu aparelho.", "aj_satellite-dish", { "Portal: meu-portal.tv:8080", "MAC: 00:1A:79:4C:20:B7" } },
+  { PS_AJ_IPTV, "É um link só, com m3u no nome", "É uma lista M3U. Às vezes vem um segundo link, com a programação.", "aj_list-music", { "Lista: exemplo.tv/canais.m3u", "Guia: exemplo.tv/guia.xml.gz" } },
+  { PS_AJ_IPTV, "Nenhuma parece", "Pergunte ao provedor se a conta é Xtream, Stalker ou M3U.", "aj_message-circle", { NULL } },
+  { PS_AJ_TRAKT, "O que os dois fazem?", "Os dois guardam o que você assiste. Se já tem conta em um, fique com ele.", "aj_history", { "Marcam o que você viu.", "Continuam de onde parou." } },
+  { PS_AJ_TRAKT, "Trakt", "A lista para ver depois se chama Watchlist.", "aj_circle-play", { "Animes ficam junto com as séries.", "Mostra o que os amigos assistem." } },
+  { PS_AJ_TRAKT, "Simkl", "A lista para ver depois se chama Plan to Watch.", "aj_circle-check", { "Animes ficam em uma lista separada." } },
+  { PS_AJ_TRAKT, "Posso conectar os dois?", "Pode. Em Fonte da biblioteca você escolhe de qual vem a sua lista.", "aj_link", { NULL } },
 };

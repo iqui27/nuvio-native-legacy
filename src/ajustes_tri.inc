@@ -84,6 +84,7 @@ static void r2PlacaChegar(void);
 static void r2Bater(int dir);
 static int psAtiva(void);   // ajustes_r2_servicos.inc: a pagina de servico tem o foco
 static int psEvento(SDL_Keycode k);
+static int psEntrou;        // acabou de entrar num menu: a pagina escolhe o primeiro foco
 static int r2PopupAberto(void);   // ajustes_r2_popup.inc
 static float triChipF[TRI_C_N], triSecF[AJ_MAX_SECOES + 1], triUtilF[AJ_N];
 static float triUtilRol, triUtilRolAlvo;   // rolagem das rotas utilitarias: o desenho acha o alvo, triAtualizar segue
@@ -316,14 +317,14 @@ static void triSubEntrar(int item) {
   if (pai) triPai = item; else triSubmenu = item;
   for (i = item + 1; i < secFim(secAtual); i++) if (focavel(i)) { focar(i); break; }
   if (triBladeLayout() && !r2Ativo()) pgFocarPrimeira();   // a ordem das paginas
-  scrollY = velY = 0; paginaA = 0;
+  scrollY = velY = 0; paginaA = 0; psEntrou = 1;
 }
 // Um nivel para cima, na linha que abriu este.
 static void triSubVoltar(void) {
   int item = triSubmenu >= 0 ? triSubmenu : triPai;
   if (item < 0) return;
   if (triSubmenu >= 0) triSubmenu = -1; else triPai = -1;
-  scrollY = triRolSalva[triPai >= 0]; velY = 0;
+  scrollY = triRolSalva[triPai >= 0]; velY = 0; psEntrou = 0;
   focar(item);
   paginaA = 0;
 }

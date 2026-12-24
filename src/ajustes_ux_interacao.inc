@@ -270,8 +270,10 @@ static void ajIptvNovaAbrir(int op) {
     tipo==IPTV_M3U?1099:64,tipo==IPTV_M3U?CUR_ALFA_URL:ST_ALFA_PORTAL,NULL);
   teclado_permitir_vazio(tipo==IPTV_M3U);
 }
+static int psFecharForm(void);   // ajustes_r2_servicos.inc
 static void ajIptvVoltar(void) {
   int op=uxEditor?uxOp:-1;
+  if(r2Ativo() && psFecharForm())return;
   uxCancelar();
   if((op==AJ_IPTV_EXCLUIR || op==AJ_IPTV_ACOES) && ajIptvLinhaPropria())return;   // aberto da propria linha
   if(op==AJ_IPTV_EXCLUIR) { uxAbrirEditor(AJ_IPTV_ACOES);return; }

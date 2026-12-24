@@ -424,6 +424,71 @@ static void popup(void) {
   triIniciar();
 }
 
+// Service pages: every option of the menu is on the page, nothing overlaps or leaves
+// it, every item is reachable with the arrows, and Left/Back go back to the menus.
+static void servicos(void) {
+  static const int idiomas[] = { 0, 1 + IDIOMA_DE, 1 + IDIOMA_RU };
+  int salvoAv = valor[AJ_AVANCADAS], salvoId = valor[AJ_IDIOMA], salvoJf = valor[AJ_JF_LIGADO], vistas = 0;
+  for (int rodada = 0; rodada < 6; rodada++) {
+    valor[AJ_IDIOMA] = idiomas[rodada / 2]; valor[AJ_AVANCADAS] = rodada & 1 ? 0 : 1; valor[AJ_JF_LIGADO] = rodada & 1;
+    for (int m = 0; m < AJ_N_TELA; m++) {
+      PsAl al[PS_AL_N];
+      unsigned char visto[PS_AL_N] = { 0 };
+      float alt, W;
+      int n, total = 0, achou = 0;
+      if (TELA[m].tipo != IT_ROT || !visivel(m) || !psDoMenu(m)) continue;
+      focarSecao(secDoItem[m]); triIlha = TRI_LISTA; triUtil = 0; triSubmenu = -1; triPai = paiDoItem[m]; focar(m); settle();
+      assert(psQuer() && !psAtiva());
+      key(SDLK_RIGHT); settle();
+      if (!psAtiva()) fprintf(stderr, "nao entrou: %s\n", TELA[m].titulo);
+      assert(psAtiva() && psL == 1);
+      W = psLarg(); n = psMontar(psQuer(), W, al, &alt);
+      assert(n > 0 && n < PS_AL_N && psFoco(al, n) >= 0);
+      for (int i = 0; i < n; i++) {
+        if (al[i].x < 39 || al[i].x + al[i].w > W - 39) fprintf(stderr, "fora: %s item %d\n", TELA[m].titulo, i);
+        assert(al[i].x >= 39 && al[i].x + al[i].w <= W - 39 && al[i].w > 60);
+        for (int j = 0; j < i; j++)
+          if (al[i].x < al[j].x + al[j].w && al[j].x < al[i].x + al[i].w && al[i].y < al[j].y + al[j].h && al[j].y < al[i].y + al[i].h) {
+            fprintf(stderr, "sobrepostos: %s %d %d\n", TELA[m].titulo, i, j); assert(0); }
+        total += psFocavel(&al[i]);
+      }
+      for (int i = m + 1; i < AJ_N_TELA && TELA[i].tipo == IT_OPC; i++) {
+        int tem = 0;
+        if (!visivelSemMais(i)) continue;
+        for (int j = 0; j < n; j++) tem |= al[j].op == TELA[i].op;
+        if (!tem) fprintf(stderr, "sumiu: %s em %s\n", rotuloOpcao(TELA[i].op), TELA[m].titulo);
+        assert(tem);
+      }
+      { int fila[PS_AL_N], a = 0, b = 0;   // walk the whole graph
+        fila[b++] = psFoco(al, n); visto[fila[0]] = 1; achou = 1;
+        while (a < b) {
+          static const SDL_Keycode S[] = { SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT };
+          int de = fila[a++];
+          for (int k = 0; k < 4; k++) {
+            int f;
+            psFocar(&al[de]); assert(psFoco(al, n) == de);
+            if (!psEvento(S[k])) { assert(S[k] == SDLK_LEFT); continue; }
+            f = psFoco(al, n); assert(f >= 0);
+            if (!visto[f]) { visto[f] = 1; achou++; fila[b++] = f; }
+          }
+        } }
+      if (achou != total) fprintf(stderr, "sem alcance: %s %d de %d\n", TELA[m].titulo, achou, total);
+      assert(achou == total);
+      for (int i = 0; i < n; i++) if (al[i].op < -1) {   // the answers open, move and close
+        psFocar(&al[i]); key(SDLK_RETURN); assert(psAjuda == al[i].op);
+        for (int k = 0; k < 8; k++) key(SDLK_DOWN);
+        assert(PS_DUVIDAS[psDuv].de == psAjuda); settle();
+        key(SDLK_ESCAPE); assert(!psAjuda && psAtiva());
+      }
+      key(SDLK_ESCAPE); settle(); assert(!psAtiva() && focoItem == m);
+      vistas++;
+    }
+  }
+  valor[AJ_AVANCADAS] = salvoAv; valor[AJ_IDIOMA] = salvoId; valor[AJ_JF_LIGADO] = salvoJf;
+  printf("servicos: %d paginas\n", vistas); assert(vistas >= 60);
+  triIniciar();
+}
+
 int main(void) {
   char dir[1024];
   snprintf(dir, sizeof dir, "%s/nuvio-ajustes-blades-XXXXXX", nvt_dir());
@@ -434,6 +499,7 @@ int main(void) {
   movimento();
   placa(); viagem();
   popup();
+  servicos();
   gfx_escala_txt_definir(ajustes_escala_texto());
   diagnosticoPonteiro();
   diagnosticoArabe();

@@ -33,6 +33,27 @@ static int countBlockVisible(int sec, const char *titulo) {
 // Percorre a lista aberta por Baixo e desce em todo submenu e grupo.
 static void percorrer(unsigned char *seen, int nivel) {
   assert(nivel < 3);
+  if (psAtiva()) {   // service page: a grid, walked with the four arrows
+    static const SDL_Keycode S[] = { SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT };
+    PsAl al[PS_AL_N];
+    unsigned char visto[PS_AL_N] = { 0 };
+    float alt;
+    int n = psMontar(psQuer(), psLarg(), al, &alt), fila[PS_AL_N], a = 0, b = 0;
+    fila[b++] = psFoco(al, n); assert(fila[0] >= 0); visto[fila[0]] = 1;
+    while (a < b) {
+      int de = fila[a++];
+      if (al[de].op >= 0) seen[al[de].op] = 1;
+      for (int k = 0; k < 4; k++) {
+        int f;
+        psFocar(&al[de]);
+        if (!psEvento(S[k])) continue;
+        f = psFoco(al, n); assert(f >= 0);
+        if (!visto[f]) { visto[f] = 1; fila[b++] = f; }
+      }
+    }
+    psFocar(&al[fila[0]]);
+    return;
+  }
   for (int steps = 0; steps < AJ_N_TELA; steps++) {
     int item = focoItem;
     if (focoOp >= 0) seen[focoOp] = 1;
@@ -95,7 +116,7 @@ int main(void) {
     focar(primeiroDaSecao(s));
     percorrer(seen, 0);
     for (int i = secIni[s] + 1; i < secFim(s); i++)
-      if (TELA[i].tipo == IT_OPC && visivel(i)) assert(seen[TELA[i].op] && "every visible option is reachable by Down");
+      if (TELA[i].tipo == IT_OPC && visivel(i)) assert(seen[TELA[i].op] && "every visible option is reachable with the arrows");
     key(SDLK_ESCAPE); assert(triIlha == TRI_SECOES && triSecFoco == s);
   }
 
