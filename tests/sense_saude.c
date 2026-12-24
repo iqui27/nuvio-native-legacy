@@ -321,11 +321,13 @@ static void testAddonsEstadosEMediana(void) {
   assert(linhas[2].estado == SENSE_SAUDE_OK);
   assert(rev2 != rev1);
 
-  // Sem internet diferencia addon sem amostra para SEM INTERNET
+  // D8-19: sem internet, nenhum servico em uso fica "Fora do ar", "Lento" ou
+  // "OK" por medida velha; todos viram SEM INTERNET.
   mockOffline = 1;
   mockRedeSeq++;
   n = sensesaude_listar(linhas, 16, &rev2);
-  assert(linhas[0].estado == SENSE_SAUDE_OFFLINE);
+  for (int i = 0; i < 4; i++) assert(linhas[i].estado == SENSE_SAUDE_OFFLINE);
+  assert(sensesaude_situacao(linhas, n, 1, NULL) == SENSE_SAUDE_SIT_OFFLINE);
   assert(linhas[4].estado == SENSE_SAUDE_DESLIGADO); // desligado continua desligado
   mockOffline = 0;
 
@@ -426,6 +428,31 @@ static void testDebridsReaisEContratos(void) {
   assert(debrid_saude_copiar(DEBRID_TB, &ds) && ds.amostras == 0);
 }
 
+static void testSituacao(void) {
+  SenseSaudeLinha l[3];
+  SenseSaudeConta c;
+  memset(l, 0, sizeof l);
+#define SIT(a, b, d, off) (l[0].estado = (a), l[1].estado = (b), l[2].estado = (d), sensesaude_situacao(l, 3, (off), &c))
+  assert(SIT(SENSE_SAUDE_OK, SENSE_SAUDE_OK, SENSE_SAUDE_DESLIGADO, 0) == SENSE_SAUDE_SIT_TUDO_CERTO);
+  assert(c.total == 2 && c.ok == 2 && c.iFora == -1 && c.iLento == -1);
+  // O defeito: todos sem conexao caia em "Sem problemas no que foi medido"
+  assert(SIT(SENSE_SAUDE_OFFLINE, SENSE_SAUDE_OFFLINE, SENSE_SAUDE_OFFLINE, 0) == SENSE_SAUDE_SIT_OFFLINE);
+  assert(SIT(SENSE_SAUDE_OK, SENSE_SAUDE_FORA, SENSE_SAUDE_OK, 1) == SENSE_SAUDE_SIT_OFFLINE);
+  assert(SIT(SENSE_SAUDE_DESLIGADO, SENSE_SAUDE_NAO_CONFIGURADO, SENSE_SAUDE_DESLIGADO, 1) == SENSE_SAUDE_SIT_OFFLINE);
+  // Nada medido ainda nao e "sem problemas" (D8-20)
+  assert(SIT(SENSE_SAUDE_SEM_MEDIDA, SENSE_SAUDE_SEM_MEDIDA, SENSE_SAUDE_DESLIGADO, 0) == SENSE_SAUDE_SIT_SEM_MEDIDAS);
+  assert(SIT(SENSE_SAUDE_OK, SENSE_SAUDE_SEM_MEDIDA, SENSE_SAUDE_DESLIGADO, 0) == SENSE_SAUDE_SIT_PARCIAL);
+  assert(SIT(SENSE_SAUDE_DESLIGADO, SENSE_SAUDE_NAO_CONFIGURADO, SENSE_SAUDE_DESLIGADO, 0) == SENSE_SAUDE_SIT_VAZIO);
+  assert(SIT(SENSE_SAUDE_LENTO, SENSE_SAUDE_FORA, SENSE_SAUDE_OK, 0) == SENSE_SAUDE_SIT_PROBLEMAS);
+  assert(c.lento == 1 && c.iLento == 0 && c.fora == 1 && c.iFora == 1);
+  // Isolado conta como fora; sem internet, nao
+  l[2].quarentena = 1;
+  assert(SIT(SENSE_SAUDE_OK, SENSE_SAUDE_OK, SENSE_SAUDE_OK, 0) == SENSE_SAUDE_SIT_PROBLEMAS && c.iFora == 2);
+  l[2].estado = SENSE_SAUDE_OFFLINE;
+  assert(!sensesaude_linha_fora(&l[2]));
+#undef SIT
+}
+
 static void testQuarentenaBoundaryERetomar(void) {
   limparTudo();
   defAddon(0, "Alpha", "ch_a", 1, 1);
@@ -457,7 +484,8 @@ static void testQuarentenaBoundaryERetomar(void) {
 
 static void testSensePaginacaoParidadeESessao(void) {
   limparTudo();
-  // 10 add-ons + 4 debrids = 14 linhas -> 3 paginas (6 + 6 + 2)
+  // 10 add-ons + 1 debrid em uso = 11 linhas -> 2 paginas (8 + 3). Os debrids sem
+  // conta ficam de fora do painel (D8-09), embora sigam no snapshot.
   for (int i = 0; i < 10; i++) {
     char nm[32], ch[32];
     snprintf(nm, sizeof nm, "Addon %02d", i);
@@ -480,11 +508,11 @@ static void testSensePaginacaoParidadeESessao(void) {
   assert(g != 0 && mockHttpSenseCalls == 0);
   assert(senseacao_estado(&r) == SENSE_EST_PRONTO);
   assert(r.usouServidor == 0 && strcmp(r.intencao, "saude") == 0);
-  assert(senseacao_pagina_total() == 3 && senseacao_pagina_atual() == 0);
+  assert(senseacao_pagina_total() == 2 && senseacao_pagina_atual() == 0);
   assert(r.nBlocos >= 2);
-  assert(r.blocos[0].tipo == SENSE_B_FICHA && r.blocos[0].nFatos == 6);
+  assert(r.blocos[0].tipo == SENSE_B_FICHA && r.blocos[0].nFatos == 8);
   // Nomes e ordem coincidem exatamente com o snapshot
-  for (int i = 0; i < 6; i++)
+  for (int i = 0; i < 8; i++)
     assert(strcmp(r.blocos[0].fatos[i][0], snap[i].nome) == 0);
   // Quarentena NAO e executada automaticamente (exige OK explicito)
   assert(r.blocos[1].tipo == SENSE_B_ACAO);
@@ -492,21 +520,17 @@ static void testSensePaginacaoParidadeESessao(void) {
   assert(r.blocos[1].acaoExecutada == 0);
   assert(farolacao_addon_isolado("ch_p_00", NULL) == 1);
 
-  // Navega pelas paginas (6 + 6 + 2)
+  // Navega pelas paginas (8 + 3)
   assert(senseacao_pagina_mover(-1) == 0);
   assert(senseacao_pagina_mover(1) == 1);
   assert(senseacao_pagina_atual() == 1);
   assert(senseacao_estado(&r) == SENSE_EST_PRONTO);
-  assert(r.blocos[0].nFatos == 6 && strcmp(r.blocos[0].fatos[0][0], snap[6].nome) == 0);
-
-  assert(senseacao_pagina_mover(1) == 1);
-  assert(senseacao_pagina_atual() == 2);
-  assert(senseacao_estado(&r) == SENSE_EST_PRONTO);
-  assert(r.blocos[0].nFatos == 2 && strcmp(r.blocos[0].fatos[1][0], snap[13].nome) == 0);
+  assert(r.blocos[0].nFatos == 3 && strcmp(r.blocos[0].fatos[0][0], snap[8].nome) == 0);
+  assert(strcmp(r.blocos[0].fatos[2][0], "TorBox") == 0);
   assert(senseacao_pagina_mover(1) == 0);
 
   // Volta para pagina 0 e retoma addon manualmente
-  assert(senseacao_pagina_mover(-2) == 1);
+  assert(senseacao_pagina_mover(-1) == 1);
   assert(senseacao_retomar_addon("ch_p_00") == 1);
   assert(farolacao_addon_isolado("ch_p_00", NULL) == 0);
   assert(senseacao_estado(&r) == SENSE_EST_PRONTO);
@@ -539,6 +563,18 @@ static void testSensePaginacaoParidadeESessao(void) {
   assert(senseacao_estado(&r) == SENSE_EST_PRONTO);
   assert(strstr(r.fala, FT_SENSE_SAUDE_SEM_MEDIDA) != NULL);
 
+  // Sem internet: nem "nenhum lento" nem "sem medida"
+  mockOffline = 1;
+  g = senseacao_pedir("qual debrid esta lento");
+  assert(senseacao_estado(&r) == SENSE_EST_PRONTO);
+  assert(strcmp(r.fala, FT_SENSE_SAUDE_OFFLINE) == 0);
+  // A internet volta com a Saude aberta: a lista se refaz
+  mockOffline = 0;
+  mockRedeSeq++;
+  senseacao_saude_atualizar();
+  assert(senseacao_estado(&r) == SENSE_EST_PRONTO);
+  assert(strstr(r.fala, FT_SENSE_SAUDE_SEM_MEDIDA) != NULL);
+
   // Troca de perfil/sessao invalida estado do Sense e paginacao
   mockSessaoGen++;
   assert(senseacao_estado(&r) == SENSE_EST_LIVRE);
@@ -548,6 +584,7 @@ static void testSensePaginacaoParidadeESessao(void) {
 int main(void) {
   testAddonsEstadosEMediana();
   testDebridsReaisEContratos();
+  testSituacao();
   testQuarentenaBoundaryERetomar();
   testSensePaginacaoParidadeESessao();
   printf("sense_saude: tudo ok\n");

@@ -2407,6 +2407,7 @@ static void vizPublicar(MapaVizinhos *v, unsigned seq, int carregando, long pess
   pthread_mutex_lock(&travaViz);
   if (seq == vizSeq) {
     v->carregando = carregando;
+    v->falhou = 0;
     v->revisao = ++vizRevPub;
     vizPub = *v;
     vizHashPub = vizChave(&v->foco);
@@ -2416,10 +2417,11 @@ static void vizPublicar(MapaVizinhos *v, unsigned seq, int carregando, long pess
   pthread_mutex_unlock(&travaViz);
 }
 
-static void vizConcluirLocal(unsigned seq) {
+static void vizConcluirLocal(unsigned seq, int falhou) {
   pthread_mutex_lock(&travaViz);
   if (seq == vizSeq) {
     vizPub.carregando = 0;
+    vizPub.falhou = falhou;
     vizPub.revisao = ++vizRevPub;
   }
   pthread_mutex_unlock(&travaViz);
@@ -2611,7 +2613,7 @@ static void *vizTrabalhar(void *arg) {
                              novo.g[MAPA_VIZ_TEMA].n))
         vizPublicar(&novo, seq, 0, pessoaPref, temaPref, temaGenero, temaGenId, trabCatRev);
       else
-        vizConcluirLocal(seq);
+        vizConcluirLocal(seq, 0);
       if (mudou) {
         // O titulo de agora primeiro; o corte leva o mais antigo.
         for (k = 0; k < ca.n; k++)
@@ -2628,7 +2630,7 @@ static void *vizTrabalhar(void *arg) {
     } else {
       // Sem rede (ou o TMDB nao conhece o titulo): fica o retrato local, sem o
       // "cruzando" eterno.
-      vizConcluirLocal(seq);
+      vizConcluirLocal(seq, 1);
     }
     free(ca.s); free(ca.c); free(ca.cq); free(ca.t);
   }
@@ -2661,6 +2663,12 @@ static int vizIndiceDaObra(const MapaObra *o) {
     if (ci && mapa_hash_titulo(ci->titulo) == ht && vizMesmoItem(ci, o)) return i;
   }
   return -1;
+}
+
+void mapa_vizinhos_repetir(void) {
+  pthread_mutex_lock(&travaViz);
+  vizPub.foco.titulo[0] = 0;
+  pthread_mutex_unlock(&travaViz);
 }
 
 void mapa_vizinhos_pedir_genero(const MapaObra *obra, long pessoaPref,

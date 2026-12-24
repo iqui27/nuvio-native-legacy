@@ -1037,11 +1037,20 @@ void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
 // (campo e Pensando; p1 = phase, periodo 5,6 s), GFX_SM_RIM (entrada de voz;
 // p1 = mode 0/1/2), GFX_SM_ILHA (luz da ilha; p1 = state 1 Pronto, 2 Feito,
 // 3 Erro; p2 = variant), GFX_SM_VEU (palco da abertura I1-03; p1 = state).
+// GFX_SM_PAINEL (o veu dos paineis do Sense, shaders/sense-painel-v1.glsl: faixa
+// de 300 px; p1 = largura em px logicos; a dobra fica nos 760 px da direita).
 // `still` 1 = parado (reduzido). Relogio comum: gfx_sense_relogio. 0 = sem
 // shader (use fundo solido e luz estatica).
-enum { GFX_SM_SEDA, GFX_SM_FLUIDO, GFX_SM_RIM, GFX_SM_ILHA, GFX_SM_VEU };
+enum { GFX_SM_SEDA, GFX_SM_FLUIDO, GFX_SM_RIM, GFX_SM_ILHA, GFX_SM_VEU, GFX_SM_PAINEL };
 int   gfx_sense_material(GfxRect r, float raioPx, int mat, float still, float p1, float p2, float a);
 float gfx_sense_relogio(void);
+// A LUZ DA ILHA (senseluz.h, prancha MTIq8): um fio na base cujo desenho sai das
+// medidas do estado. `a` base, altura, abertura, brilho; `b` centro, alcance,
+// quebra, halo; `c` cor e mistura; `d` lugar e forca do brilho que percorre o fio,
+// vago e aro. A MARCA (v2): as quatro petalas com `giro` em quartos de volta,
+// `abre` 0..0,12 e `pulso` 0..1. 0 = sem shader, quem chama desenha outra coisa.
+int gfx_sense_luz(GfxRect r, float raioPx, float fase, const float a[4], const float b[4], const float c[4], const float d[4], float op);
+int gfx_sense_marca(GfxRect r, float giro, float abre, float pulso, float op);
 void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
                  const float *pos, const unsigned *cor);
 // O degrade horizontal e, por cima dele, o vertical do MESMO rect: a mesma

@@ -263,7 +263,7 @@ extern __attribute__((weak)) void stream_farol_fatos(int *fonteDv, int *fonteHdr
 #define SENSE_HTTP_MAX 32768u
 #define SENSE_UNDO_ITEMS 8
 #define SENSE_SAUDE_CACHE_MAX 132
-#define SENSE_SAUDE_POR_PAGINA 6
+#define SENSE_SAUDE_POR_PAGINA 8   /* D8-09: ate oito sem paginar (SAU_POR_PAG) */
 
 typedef struct {
   int         ativa;
@@ -1805,8 +1805,9 @@ static const char *estadoSaudeKey(SenseSaudeEstado e) {
 static void adicionarFato(SenseBloco *b, const char *k, const char *v);
 
 static int saudeGravidade(const SenseSaudeLinha *l) {
-  /* yBL1F: lento e fora sobem juntos, na ordem dos add-ons */
-  if (l->estado == SENSE_SAUDE_FORA || l->quarentena || l->estado == SENSE_SAUDE_LENTO) return 0;
+  /* yBL1F: fora, depois lento, em dia e o resto */
+  if (sensesaude_linha_fora(l)) return 0;
+  if (l->estado == SENSE_SAUDE_LENTO) return 1;
   if (l->estado == SENSE_SAUDE_OK) return 2;
   return 3;
 }
@@ -1854,7 +1855,7 @@ static void preencherPaginaSaude(const SenseSaudeLinha *linhas, int n, int modo,
                                  int pag, SenseResposta *out) {
   SenseBloco *bf;
   int ini, fim, totalPags;
-  int nConfDeb = 0, nMedDeb = 0, nLentoDeb = 0;
+  int nConfDeb = 0, nMedDeb = 0, nLentoDeb = 0, semRede = 0;
   const char *primeiroLento = NULL;
 
   if (!out) return;
@@ -1878,6 +1879,7 @@ static void preencherPaginaSaude(const SenseSaudeLinha *linhas, int n, int modo,
     if (linhas[i].origem != SENSE_SAUDE_DEBRID) continue;
     if (linhas[i].estado != SENSE_SAUDE_NAO_CONFIGURADO) {
       nConfDeb++;
+      if (linhas[i].estado == SENSE_SAUDE_OFFLINE) semRede = 1;
       if (linhas[i].amostras > 0) nMedDeb++;
       if (linhas[i].estado == SENSE_SAUDE_LENTO) {
         nLentoDeb++;
@@ -1890,6 +1892,9 @@ static void preencherPaginaSaude(const SenseSaudeLinha *linhas, int n, int modo,
     if (nConfDeb == 0) {
       copiarTxt(bf->corpo, sizeof bf->corpo, txtLoc(FT_SENSE_SAUDE_NAO_CONFIGURADO));
       copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_SAUDE_NAO_CONFIGURADO));
+    } else if (semRede) {   /* sem internet, "nenhum lento" seria chute */
+      copiarTxt(bf->corpo, sizeof bf->corpo, txtLoc(FT_SENSE_SAUDE_OFFLINE));
+      copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_SAUDE_OFFLINE));
     } else if (nMedDeb == 0) {
       copiarTxt(bf->corpo, sizeof bf->corpo, txtLoc(FT_SENSE_SAUDE_SEM_MEDIDA));
       copiarTxt(out->fala, sizeof out->fala, txtLoc(FT_SENSE_SAUDE_SEM_MEDIDA));
@@ -1912,9 +1917,9 @@ static void preencherPaginaSaude(const SenseSaudeLinha *linhas, int n, int modo,
   for (int i = ini; i < fim; i++) {
     const SenseSaudeLinha *ln = &linhas[i];
     char val[160], msBuf[40] = "", qBuf[48] = "";
-    if (ln->respostas > 0)
+    if (ln->respostas > 0 && ln->estado != SENSE_SAUDE_OFFLINE)
       snprintf(msBuf, sizeof msBuf, txtLoc(FT_SENSE_SAUDE_MEDIANA_MS), ln->medianaMs);
-    if (ln->origem == SENSE_SAUDE_ADDON && ln->quarentena) {
+    if (ln->origem == SENSE_SAUDE_ADDON && ln->quarentena && ln->estado != SENSE_SAUDE_OFFLINE) {
       int hrs = (int)((ln->restamS + 3599u) / 3600u);
       if (hrs < 1) hrs = 1;
       snprintf(qBuf, sizeof qBuf, txtLoc(FT_SENSE_SAUDE_QUARENTENA_RESTA), hrs);
@@ -1933,7 +1938,7 @@ static void preencherPaginaSaude(const SenseSaudeLinha *linhas, int n, int modo,
 
   for (int i = ini; i < fim && out->nBlocos < SENSE_BLOCOS_MAX; i++) {
     const SenseSaudeLinha *ln = &linhas[i];
-    if (ln->origem != SENSE_SAUDE_ADDON || !ln->quarentena || !ln->chave[0]) continue;
+    if (ln->origem != SENSE_SAUDE_ADDON || !ln->quarentena || ln->estado == SENSE_SAUDE_OFFLINE || !ln->chave[0]) continue;
     SenseBloco *ba = &out->blocos[out->nBlocos++];
     int hrs = (int)((ln->restamS + 3599u) / 3600u);
     if (hrs < 1) hrs = 1;
@@ -3280,7 +3285,7 @@ static void construirDiagReproducao(SenseResposta *out) {
     }
     graf[u] = 0;
     if (nPausa == 0) copiarTxt(out->fala, sizeof out->fala, txtLoc("Nenhuma pausa em 30 segundos"));
-    else snprintf(out->fala, sizeof out->fala, txtLoc(nPausa == 1 ? "%d pausa em 30 segundos" : "%d pausas em 30 segundos"), nPausa);
+    else snprintf(out->fala, sizeof out->fala, txtLoc(nPausa == 1 ? "O vídeo parou %d vez em 30 segundos" : "O vídeo parou %d vezes em 30 segundos"), nPausa);
     if (!eF) { copiarTxt(fonte, sizeof fonte, txtLoc(temNivel ? "A fonte respondeu. A TV informa apenas o nível do buffer." : "A fonte respondeu.")); eF = 1; }
     if (dgn.falhou) { copiarTxt(repro, sizeof repro, txtLoc("A reprodução parou. Tente outra fonte.")); eP = 2; }
     else if (temNivel && nivel < 50 && nPausa) { copiarTxt(repro, sizeof repro, txtLoc("Buffer baixo. Tente outra fonte para evitar pausas.")); eP = 2; }
@@ -7027,6 +7032,18 @@ int senseacao_overlay_lista(uint64_t geracao, int criar) {
   }
   pthread_mutex_unlock(&trava);
   return ok;
+}
+
+// O8-04: a gravacao falhou e a pessoa pediu de novo. Volta a mesma resposta, com
+// os mesmos titulos, para senseacao_overlay_lista tentar outra vez.
+void senseacao_overlay_refazer(const SenseResposta *r) {
+  int perfil = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t sessao = nv_perfil_sessao_ler();
+  if (!r) return;
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(perfil, sessao);
+  if (respAtual.geracao == r->geracao) { respAtual = *r; estadoAtual = SENSE_EST_PRONTO; }
+  pthread_mutex_unlock(&trava);
 }
 
 int senseacao_overlay_resultados(uint64_t geracao) {
