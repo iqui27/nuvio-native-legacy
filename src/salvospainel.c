@@ -593,13 +593,16 @@ static int teclaOkHeldNow(void) {
          (SDL_SCANCODE_SPACE < nKeys && st[SDL_SCANCODE_SPACE]);
 }
 static float spPainelDx(void);
-// TROCA DE CONTEUDO (aba, folha Editar, pagina de categoria, filtro do Sense...): uma
-// FUSAO NO LUGAR, pela regra 5 de docs/ui-direto/MOVIMENTO.md. O corpo que sai e
-// pintado uma vez num alvo proprio (corpoAnt) e se apaga em SP_CORPO_SAI_MS; o novo
-// acende por cima desde o primeiro quadro, entao a tela nunca passa pelo vazio. Nada
-// desliza. Corpo, titulo e altura do painel saem do mesmo relogio (trocaMs) e acabam
-// juntos em SP_TROCA_MS. No seletor a aba nova acende no lugar dela enquanto a antiga
-// apaga: nenhuma pilula corre por baixo dos icones.
+// TROCA DE CONTEUDO. O corpo que sai e pintado uma vez num alvo proprio (corpoAnt) e se
+// apaga em SP_CORPO_SAI_MS; o novo acende por cima desde o primeiro quadro, entao a tela
+// nunca passa pelo vazio.
+//   ABA e folha Editar: os dois corpos e os dois titulos viajam juntos, na mola do corpo
+//   (trocaX), para o lado contrario ao da aba nova. Correndo pelas abas a posicao e a
+//   velocidade seguem de onde estavam, sem parada entre uma e outra.
+//   PAGINA, FILTRO, FORMULARIO: fusao no lugar (regra 5 de docs/ui-direto/MOVIMENTO.md).
+// Opacidade e altura do painel saem de um relogio so (trocaMs) e acabam em SP_TROCA_MS.
+// No seletor a aba nova acende no lugar dela enquanto a antiga apaga: nenhuma pilula corre
+// por baixo dos icones. Com movimento reduzido nada desliza.
 #define SP_TROCA_MS        220.0f
 #define SP_CORPO_ENTRA_MS  180.0f
 #define SP_CORPO_SAI_MS     80.0f
@@ -610,6 +613,11 @@ static int   corpoAntTem;
 static float corpoAntA;          // quanto o corpo que sai ja aparecia quando foi pintado
 static void corpoAntGuardar(void);
 static void trocaCorpo(void);
+#define SP_TROCA_DESLIZE  72.0f  // quanto a lista anda ao trocar de aba
+#define SP_TITULO_DESLIZE 28.0f
+static int   trocaDir;           // 0 = fusao no lugar
+static float trocaX, trocaXV;    // onde esta o corpo novo, em viagens inteiras: 1 = entra pela direita, 0 = no lugar
+static float corpoAntX;          // o corpo que sai anda colado no novo, a esta distancia dele
 static void corpoAntSoltar(void) { gfx_mini_liberar(&corpoAnt); corpoAntTem = 0; }
 static float trocaEntra(void) {
   if (trocaT >= 1.0f) return 1.0f;
@@ -2156,6 +2164,8 @@ static void montarLayout(void) {
   if (mini) { cols = SPQ_COLS; w = SPQ_W; h = SPQ_H; passo = SPQ_PASSO; vao = SPQ_VAO; }
   else if (estilo == SORG_ESTILO_GRADE) { cols = SPG_COLS; w = SPG_W; h = SPG_H; passo = SPG_PASSO; vao = SPG_VAO; }
   else if (estilo == SORG_ESTILO_PAISAGEM) { cols = SPP_COLS; w = SPP_W; h = SPP_H; passo = SPP_PASSO; vao = SPP_VAO; }
+  // O cartaz em foco sobe ate 12 px: o rotulo do grupo guarda esse ar para nao ser tocado.
+  if (cols > 1 && (agrupada || soTv)) { sec1 += 8.0f; secN += 8.0f; }
   nSecoes = 0;
   for (i = 0; i < nLinhas; i++) {
     SPLinha *l = &linhas[i];
@@ -2980,20 +2990,37 @@ static const char *tituloAgora(void) {
   if (aba == SP_ABA_SENSE) return "Sense";   /* D8-11: o titulo e so "Sense" */
   return i18n(rotuloAba(aba));
 }
+static int posNaFaixa(int id) {
+  int i;
+  for (i = 0; i < SP_ABA_N; i++) if (abaOrdem[i] == id) return i;
+  return 0;
+}
 static int trocaSoCorpo;   // a pagina muda e o titulo da aba fica (D7-02)
 // Arma a troca: guarda o titulo e o corpo de agora (saem) e zera o relogio. So com o
-// painel de pe; aberto de vez nao ha o que animar.
-static void trocaIniciar(void) {
-  if (!aberto || entrada < 0.9f) { trocaT = 1.0f; return; }
-  if (trocaT < 0.02f) return;   // ja armada neste quadro (Editar -> outra aba)
+// painel de pe; aberto de vez nao ha o que animar. `dir` e o lado de onde a aba nova
+// entra (1 direita, -1 esquerda); 0 funde no lugar.
+static void trocaDeslizar(int dir) {
+  trocaDir = dir;
+  corpoAntX = 0.0f;
+  if (!dir || ajustes_animacoes_reduzidas()) return;
+  corpoAntX = trocaX - (float)dir;
+  trocaX = (float)dir;
+}
+static void trocaIniciar(int dir) {
+  if (!aberto || entrada < 0.9f) { trocaT = 1.0f; trocaX = trocaXV = 0.0f; return; }
+  if (trocaT < 0.02f) {          // ja armada neste quadro (Editar -> outra aba)
+    if (dir && !trocaDir) trocaDeslizar(dir);
+    return;
+  }
   snprintf(tituloAnt, sizeof tituloAnt, "%s", tituloAgora());
   corpoAntGuardar();
+  trocaDeslizar(dir);
   trocaT = 0.0f; trocaMs = 0.0f; trocaSoCorpo = 0;
 }
 // O conteudo muda dentro da mesma aba: o titulo fica.
 static void trocaCorpo(void) {
   int armada = trocaT < 0.02f;
-  trocaIniciar();
+  trocaIniciar(0);
   if (!armada) trocaSoCorpo = 1;
 }
 static void agMesAbrir(void) {
@@ -3024,7 +3051,7 @@ static void agMesOk(void) {
 static void trocarAba(int nova) {
   if (!temAbas() || nova == aba) return;
   alcProposto = REC_ALCANCE_NAO_PERGUNTADO;
-  trocaIniciar();
+  trocaIniciar(posNaFaixa(nova) >= posNaFaixa(aba) ? 1 : -1);
   if (aba == SP_ABA_AVISOS && avisosVisto) avisos_marcar_lidos();
   if (aba == SP_ABA_SALVOS) listaNovaFim();
   aba = nova; agMes = 0;
@@ -3667,7 +3694,7 @@ void spainel_abrir(void) {
   if (consentGrupo.ativo) {
     // A consulta temporária não altera a última aba nem marca avisos lidos.
     aba = SP_ABA_SOCIAL;
-    trocaT = 1.f;
+    trocaT = 1.f; trocaX = trocaXV = 0.0f;
     reconstruirSocial();
     return;
   }
@@ -4281,7 +4308,7 @@ static int nLigadas(void) {
   return n;
 }
 static void abrirEditar(void) {
-  trocaIniciar();
+  trocaIniciar(1);
   editando = 1; editLin = 0; editCol = 0; editLapis = 0; editMovAba = -1;
   { int ids[SP_ABA_N], n = editIds(ids);
     memset(editAnim, 0, sizeof editAnim);
@@ -4349,7 +4376,7 @@ static float spPainelDx(void) {
 }
 
 static void fecharEditar(void) {
-  trocaIniciar();
+  trocaIniciar(-1);
   editando = 0;
   // D1-05: o 1o Voltar salva e deixa a faixa expandida com o foco no lapis; o
   // 2o recolhe e leva o foco ao 1o alvo do conteudo; o 3o fecha a Dock.
@@ -4883,7 +4910,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
   }
   if (!aberto && entrada < 0.002f && (!movAtivo || spVeuFator() < 0.002f)) {
     if (entrada != 0.0f) entrada = 0.0f;
-    entradaP = entradaV = 0.0f; movAtivo = 0; trocaT = 1.0f;
+    entradaP = entradaV = 0.0f; movAtivo = 0; trocaT = 1.0f; trocaX = trocaXV = 0.0f;
     deIlha = morfSense = 0; faixaExpandida = 0;
       gfx_modal_blur_invalidar();
     return;
@@ -4997,6 +5024,8 @@ void spainel_atualizar(float dt, Uint32 agora) {
   }
   trocaMs = fminf(1000.0f, trocaMs + dt * 1000.0f);
   trocaT = fminf(1.0f, trocaT + dt * 1000.0f / (ajustes_animacoes_reduzidas() ? (float)SP_MOV_REDUZIDO_MS : SP_TROCA_MS));
+  if (ajustes_animacoes_reduzidas()) trocaX = trocaXV = 0.0f;
+  else trocaX = mov_mola_assenta(&trocaXV, trocaX, 0.0f, dt, MOV_CORPO_W, MOV_CORPO_Z);
   for (i = 0; i < nVisiveis() && i < SP_MAX; i++) {
     float a = (aberto && i == foco) ? 1.0f : 0.0f;
     animFoco[i] = ajustes_animacoes_reduzidas()
@@ -8970,15 +8999,16 @@ static void desenharPainel(Uint32 agora) {
   } else {
     float maxT = temAbas() ? SP_W - 64.0f - abasLarguraD1() - 20.0f : SP_INTERNO;
     float tx = SP_X + x + 32.0f, ta = trocaSoCorpo ? a : a * al;
+    float des = trocaX * SP_TITULO_DESLIZE, desAnt = des + corpoAntX * SP_TITULO_DESLIZE;
     if (!trocaSoCorpo && tituloAnt[0] && trocaSai() > 0.0f) {   /* leva a tinta e o recuo da pilula */
       float v = focoVisual(animTitulo), to = a * trocaSai();
-      dkTitulo(40, 700, tituloAnt, NV_C_GLASS_FG, tx + 16.0f * v, SP_TIT_Y, maxT, -0.7f, to * (1.0f - v));
-      if (v > 0.001f) dkTitulo(40, 700, tituloAnt, RESP_TINTA, tx + 16.0f * v, SP_TIT_Y, maxT, -0.7f, to * v);
+      dkTitulo(40, 700, tituloAnt, NV_C_GLASS_FG, tx + 16.0f * v + desAnt, SP_TIT_Y, maxT, -0.7f, to * (1.0f - v));
+      if (v > 0.001f) dkTitulo(40, 700, tituloAnt, RESP_TINTA, tx + 16.0f * v + desAnt, SP_TIT_Y, maxT, -0.7f, to * v);
     }
     if (editando) {
       // D1-03: o lapis de 26 e "Editar abas" em 40/700, 36 a direita dele.
       dkIcone("aj_pencil", tx, SP_CAB_Y + 15.0f, 26.0f, NV_C_GLASS_FG, ta);
-      dkTitulo(40, 700, tituloAgora(), NV_C_GLASS_FG, tx + 36.0f, SP_TIT_Y,
+      dkTitulo(40, 700, tituloAgora(), NV_C_GLASS_FG, tx + 36.0f + des, SP_TIT_Y,
                maxT - 36.0f, -0.7f, ta);
     } else {
       // D1-08: o titulo em foco entra numa pilula de 56 (raio 28), com 16 de
@@ -8990,8 +9020,8 @@ static void desenharPainel(Uint32 agora) {
         dkSombraFoco(pt, 28.0f, v * a);
         dkFocoSeg(pt, 28.0f, v, a);
       }
-      dkTitulo(40, 700, tituloAgora(), NV_C_GLASS_FG, tx + 16.0f * v, SP_TIT_Y, maxT, -0.7f, ta * (1.0f - v));
-      if (v > 0.001f) dkTitulo(40, 700, tituloAgora(), RESP_TINTA, tx + 16.0f * v, SP_TIT_Y, maxT, -0.7f, ta * v);
+      dkTitulo(40, 700, tituloAgora(), NV_C_GLASS_FG, tx + 16.0f * v + des, SP_TIT_Y, maxT, -0.7f, ta * (1.0f - v));
+      if (v > 0.001f) dkTitulo(40, 700, tituloAgora(), RESP_TINTA, tx + 16.0f * v + des, SP_TIT_Y, maxT, -0.7f, ta * v);
       if (aba == SP_ABA_SENSE && senseOnde && ((!senseSimples() && senseChip != SPSENSE_CH_SAUDE) || SENSE_AVISO_TIPO() == SENSE_AV_LOCAL)) {
         // D8-11: "Só nesta TV" encostado na faixa, enquanto ela nao abre.
         float lw = dkLargura(20, 500, senseOnde), lx2 = SP_X + x + SP_W - 32.0f - abasLarguraD1() - 14.0f - lw;
@@ -9001,8 +9031,8 @@ static void desenharPainel(Uint32 agora) {
     if (temAbas()) desenhaAbas(x, a, SP_W - 2.0f * SP_ABAS_X);
   }
   if (corpoAntTem)
-    gfx_mini_desenhar(&corpoAnt, (GfxRect){ SP_X + xp, SP_Y, SP_W, SP_H }, 0.0f, a * corpoAntA * trocaSai());
-  desenharCorpo(xp, xp, a * al, agora);
+    gfx_mini_desenhar(&corpoAnt, (GfxRect){ SP_X + xp + (trocaX + corpoAntX) * SP_TROCA_DESLIZE, SP_Y, SP_W, SP_H }, 0.0f, a * corpoAntA * trocaSai());
+  desenharCorpo(xp, xp + trocaX * SP_TROCA_DESLIZE, a * al, agora);
 }
 // So o corpo da aba (ou da folha que a cobre), dentro do recorte de quem chama.
 static void desenharCorpo(float xp, float x, float a, Uint32 agora) {
