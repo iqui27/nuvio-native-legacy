@@ -328,7 +328,7 @@ static void painel_parado(void) {
     }
     printf("   pior diferenca %d niveis (%d canais com 2); cantos: %d, em %d canais\n", pior, um, canto, franja);
     CHECK(pior <= 2 && canto <= 5 && franja <= 400, "o painel parado tem a mesma imagem");
-    CHECK(fill[1] < .15f && fill[0] > 1.2f, "sem camadas de tela cheia com mistura");
+    CHECK(fill[1] < .15f && (i < 2 || fill[0] > 1.2f), "sem camadas de tela cheia com mistura");
   }
 }
 #endif

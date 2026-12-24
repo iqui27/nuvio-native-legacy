@@ -54,6 +54,7 @@ static void alcanca(const char *tela, int ini) {
   for (int i = 0; i < n; i++) if (!visto[i]) { printf("INALCANCAVEL %s id=%d\n", tela, ids[i]); assert(0); }
 }
 int main(int argc, char **argv) {
+  setvbuf(stdout, NULL, _IONBF, 0);
   dir = argc > 1 ? argv[1] : NULL; if (dir) mkdir(dir, 0755);
   assert(!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER)); IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
   janela = SDL_CreateWindow("entrada", 0, 0, 1920, 1080, SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN); assert(janela && SDL_GL_CreateContext(janela));
