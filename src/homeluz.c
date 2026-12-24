@@ -104,29 +104,41 @@ static unsigned byteA(float a, float k) {
 }
 static float lerp(float a, float b, float t) { return a + (b - a) * t; }
 
+// A FORMA dos veus: (u = x / 1920) lateral F5, B8, 24, 00 na base; vertical do destaque e o
+// da fileira no mesmo progresso do foco; luz 49 no centro, sombra 66 em 0,58, 00 na borda.
+static GfxVeuLuz forma(float p, float cxFileira) {
+  return (GfxVeuLuz){
+    .px = {0.0f, 0.30f, 0.56f, 0.80f},
+    .ax = {GFX_HEXBYTE_F(0xF5), GFX_HEXBYTE_F(0xB8), GFX_HEXBYTE_F(0x24), 0.0f},
+    .py = {lerp(0.32f, 0.18f, p), lerp(0.60f, 0.46f, p), lerp(0.86f, 0.66f, p), 1.0f},
+    .ay = {0.0f, lerp(0x45, 0x77, p) / 255.0f, lerp(0xDA, 0xEB, p) / 255.0f, 1.0f},
+    .cx = lerp(0.08f, cxFileira, p), .cy = lerp(0.93f, 0.71f, p),
+    .rx = lerp(0.625f, 0.525f, p), .ry = lerp(0.61f, 0.60f, p),
+    .meio = 0.58f, .aCentro = GFX_HEXBYTE_F(0x49), .aMeio = GFX_HEXBYTE_F(0x66) };
+}
+
+void homeluz_juntar(float alfa) {
+  const HomeLuzCor *c = homeluz_cor();
+  const GfxVeuLuz d = forma(0.0f, 0.0f);
+  if (alfa > 0.004f) gfx_veu_luz_juntar(&d, c->base, c->luz, c->sombra, alfa);
+}
+
 void homeluz_fundo(GfxRect tela, float pFileira, float cxFileira, float alfa) {
   const HomeLuzCor *c = homeluz_cor();
   const float p = pFileira < 0.0f ? 0.0f : pFileira > 1.0f ? 1.0f : pFileira;
   if (alfa <= 0.004f) return;
-  // Veu lateral (u = x / 1920): F5, B8, 24, 00 na base. Por cima, o vertical: o do
-  // destaque e o da fileira, no mesmo progresso do foco.
-  { const float lado[4] = {0.0f, 0.30f, 0.56f, 0.80f};
-    const unsigned corLado[4] = {homeluz_rgba(c->base, byteA(0xF5, alfa)),
-                                 homeluz_rgba(c->base, byteA(0xB8, alfa)),
-                                 homeluz_rgba(c->base, byteA(0x24, alfa)),
-                                 homeluz_rgba(c->base, 0)};
-    const float pos[4] = {lerp(0.32f, 0.18f, p), lerp(0.60f, 0.46f, p),
-                          lerp(0.86f, 0.66f, p), 1.0f};
-    const unsigned cor[4] = {homeluz_rgba(c->base, 0),
-                             homeluz_rgba(c->base, byteA(lerp(0x45, 0x77, p), alfa)),
-                             homeluz_rgba(c->base, byteA(lerp(0xDA, 0xEB, p), alfa)),
-                             homeluz_rgba(c->base, byteA(0xFF, alfa))};
-    gfx_degrade_par(tela, 0.0f, 4, lado, corLado, 4, pos, cor); }
-  // Luz radial: luz 49 no centro, sombra 66 em 0,58, base 00 na borda.
-  { const float pos[3] = {0.0f, 0.58f, 1.0f};
-    const unsigned cor[3] = {homeluz_rgba(c->luz, byteA(0x49, alfa)),
-                             homeluz_rgba(c->sombra, byteA(0x66, alfa)),
+  const GfxVeuLuz d = forma(p, cxFileira);
+  if (gfx_veu_luz(tela, &d, c->base, c->luz, c->sombra, alfa)) return;
+  // Sem o programa pronto, as passadas separadas.
+  { unsigned lado[4], pe[4];
+    for (int i = 0; i < 4; i++) {
+      lado[i] = homeluz_rgba(c->base, byteA(d.ax[i] * 255.0f, alfa));
+      pe[i] = homeluz_rgba(c->base, byteA(d.ay[i] * 255.0f, alfa));
+    }
+    gfx_degrade_par(tela, 0.0f, 4, d.px, lado, 4, d.py, pe); }
+  { const float pos[3] = {0.0f, d.meio, 1.0f};
+    const unsigned cor[3] = {homeluz_rgba(c->luz, byteA(d.aCentro * 255.0f, alfa)),
+                             homeluz_rgba(c->sombra, byteA(d.aMeio * 255.0f, alfa)),
                              homeluz_rgba(c->base, 0)};
-    gfx_degrade_radial(tela, lerp(0.08f, cxFileira, p), lerp(0.93f, 0.71f, p),
-                       lerp(0.625f, 0.525f, p), lerp(0.61f, 0.60f, p), 3, pos, cor); }
+    gfx_degrade_radial(tela, d.cx, d.cy, d.rx, d.ry, 3, pos, cor); }
 }
