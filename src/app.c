@@ -13741,7 +13741,7 @@ void app_desenhar(Uint32 agora) {
                  novidades20_visivel() ||
                  (detail_aberto() && detail_cobre_ilha()) ||
                  (tela == TELA_DIARIO && diarioui_cobre_ilha()) ||
-                 home_cobre_ilha() || ctx_cobre_ilha() || farolgostoui_aberto() ||
+                 home_cobre_ilha() || g5ui_cobre_ilha() || ctx_cobre_ilha() || farolgostoui_aberto() ||
                  juntosui_cobre_ilha() || travaui_cobre_ilha() ||
                  (layout_tv_ativo() && ((ctx_aberto() && !relogioSobVeu()) || teclado_aberto() || avisos_aberto() ||
                                          (tela == TELA_AGENDA && agendaui_menu_aberto())))));

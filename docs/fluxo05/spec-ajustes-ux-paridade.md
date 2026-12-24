@@ -17,9 +17,11 @@
 
 ## Guia e catálogo
 
-- G-16 mantém os filtros na dock. Esquerda no primeiro canal fixado alcança Todas as categorias. O último atalho após os fixados continua abrindo a biblioteca lateral.
-- G-17 mostra Todos, Favoritos e as categorias da fonte em cinco colunas. Recentes permanece na faixa. A última linha incompleta aceita a seta para baixo e limita o foco à última opção válida. Voltar restaura o botão que abriu a grade.
-- Ao reabrir G-17, o foco procura o nome da categoria ativa na fonte atual. Recentes e categorias removidas abrem em Todos. Clique ou toque direto dispensam movimento anterior do ponteiro. A aplicação de um filtro preserva Grade ou Cartões. Sem fixados, Direita no disparador alcança a biblioteca.
+- G-16 mantém os filtros na dock. Esquerda a partir de «agora», em qualquer linha, sobe para a categoria ativa. Na faixa, Esquerda e Direita aplicam a categoria na hora; segurar anda sem aplicar e o filtro vale ao soltar. Baixo entra nos canais. Voltar na grade para na faixa e o Voltar seguinte sai do Guia. A lateral Biblioteca (G-12) ficou sem entrada.
+- G-17 abre por «Todas N ›» e mostra Todos, Favoritos e as categorias da fonte em cinco colunas, com a dock crescendo em 500 ms (120 ms com movimento reduzido). Recentes permanece na faixa. A última linha incompleta aceita a seta para baixo e limita o foco à última opção válida. Voltar restaura o botão que abriu a grade.
+- Ao reabrir G-17, o foco procura o nome da categoria ativa na fonte atual. Recentes e categorias removidas abrem em Todos. Clique ou toque direto dispensam movimento anterior do ponteiro. A aplicação de um filtro preserva Grade ou Cartões.
+- Filtro sem canais: o foco fica na faixa e a dock explica o próximo passo com a ação «Todos os canais».
+- Cartões rolam com a mola `T21_SCROLL`; a linha em foco fica parada e as outras passam por baixo do papel.
 - O Guia permanece visível sob a folha de DVR. A folha vazia explica como agendar pelo guia. O aviso de indisponibilidade identifica a gravação como recurso afetado.
 - A entrada pela agenda em C-02 conserva o foco em Resumo enquanto os controles ainda estão aparecendo.
 - V-12, V-15 e V-18 distinguem perfil infantil, falha de conexão e ausência de catálogo. A mensagem de TV ao vivo só aparece quando há canais confirmados.

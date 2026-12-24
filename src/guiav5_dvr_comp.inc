@@ -501,10 +501,11 @@ static void gv_dvr_sheet(void){
     f05_ilha_avancar(&dvr_ilha,dt_ms);
     if(!dvr_ilha.ativa)dvr_ilha_ativo=0;
   }
-  float k_ant=gd_ilha_k,a_ant=gd_ilha_a;
+  float k_ant=gd_ilha_k,a_ant=gd_ilha_a,f_ant=gd_ilha_forma_a;
   gd_ilha_k=dvr_ilha_ativo?(float)f05_ilha_caixa_frac(&dvr_ilha):(abrindo?1.0f:0.0f);
   gd_ilha_a=dvr_ilha_ativo?(float)f05_ilha_conteudo_alfa_atual(&dvr_ilha):(abrindo?1.0f:0.0f);
-  if(gv_folha_t>=1.0f&&abrindo){gd_ilha_k=1.0f;gd_ilha_a=1.0f;}
+  gd_ilha_forma_a=dvr_ilha_ativo?(float)f05_ilha_forma_alfa(&dvr_ilha):(abrindo?1.0f:0.0f);
+  if(gv_folha_t>=1.0f&&abrindo){gd_ilha_k=1.0f;gd_ilha_a=1.0f;gd_ilha_forma_a=1.0f;}
 
   char motivo[192]="";
   int sup=dvr_suportado(motivo,sizeof motivo);
@@ -519,7 +520,7 @@ static void gv_dvr_sheet(void){
     dvr_estado("aj_tv",DVR_C_ICONE,tit,txt,x,GV_DVR_D2_W-2.0f*GD_PAD,1,&by);
     gd_pilula(GV_DVR_ID_VOLTAR,"aj_arrow-left",i18n("Voltar"),x,by,56.0f,0);
     gd_folha_fim();gd_texto_inter=0;
-    gd_ilha_k=k_ant;gd_ilha_a=a_ant;
+    gd_ilha_k=k_ant;gd_ilha_a=a_ant;gd_ilha_forma_a=f_ant;
     return;
   }
 
@@ -544,7 +545,7 @@ static void gv_dvr_sheet(void){
     bx+=gd_pilula(GV_DVR_ID_CONF_CANCEL,"aj_x",i18n("Cancelar"),bx,by,56.0f,0)+12.0f;
     dvr_pilula_perigo(GV_DVR_ID_CONF_APAGAR,"aj_trash-2",i18n("Apagar"),bx,by);
     gd_folha_fim();gd_texto_inter=0;
-    gd_ilha_k=k_ant;gd_ilha_a=a_ant;
+    gd_ilha_k=k_ant;gd_ilha_a=a_ant;gd_ilha_forma_a=f_ant;
     return;
   }
 
@@ -564,7 +565,7 @@ static void gv_dvr_sheet(void){
     dvr_estado("aj_calendar-plus",DVR_C_ICONE,tit,txt,x,GV_DVR_D2_W-2.0f*GD_PAD,1,&by);
     gd_pilula(GV_DVR_ID_VOLTAR,"aj_arrow-left",i18n("Voltar ao guia"),x,by,56.0f,0);
     gd_folha_fim();gd_texto_inter=0;
-    gd_ilha_k=k_ant;gd_ilha_a=a_ant;
+    gd_ilha_k=k_ant;gd_ilha_a=a_ant;gd_ilha_forma_a=f_ant;
     return;
   }
 
@@ -684,7 +685,7 @@ static void gv_dvr_sheet(void){
   gd_vis_y0=-1e9f;gd_vis_y1=1e9f;
   gfx_recorte_voltar(clip);
   gd_folha_fim();gd_texto_inter=0;
-  gd_ilha_k=k_ant;gd_ilha_a=a_ant;
+  gd_ilha_k=k_ant;gd_ilha_a=a_ant;gd_ilha_forma_a=f_ant;
 }
 
 /* D-04a..d e D-08@DEMJa · Editar canais pelo celular (VM12). Folha 640 em (1232,31):

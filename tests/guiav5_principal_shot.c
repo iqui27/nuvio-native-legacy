@@ -509,15 +509,15 @@ int main(int argc, char **argv) {
       video_simular(&sim);player_definir_fonte("https://example.invalid/live.m3u8");
       assert(guia_preview_no_ar());
     }
-    gv_zone = 0; gv_lin = 0; gv_pin = 0; gv_sb = 3; gv_chipi = 0; gv_card = 0; gv_hbt = 0;
+    gv_zone = 0; gv_lin = 0; gv_pin = 0; gv_sb = 3; gv_chipi = 0; gv_card = 0;
     gv_snap_force = 1; gv_snapshot();
     if (!strcmp(names[n], "grade@rolada")) gv_lin = 6;
     if (!strcmp(names[n], "grade@futuro")) for (int k = 0; k < 3; k++) gv_tempo_passo(1);
-    if (!strcmp(names[n], "grade@heroi")) { gv_zone = 2; gv_hbt = 1; }
+    if (!strcmp(names[n], "grade@heroi")) gv_zone = 2;
     if (!strcmp(names[n], "grade@chips")) { gv_zone = 4; gv_chipi = 1; }
     if (!strcmp(names[n], "grade@topo")) { gv_zone = 5; focus = 1101; }
     if (!strcmp(names[n], "cartoes@lateral")) { gv_zone = 3; gv_sb = 2; }
-    if (!strcmp(names[n], "preview-foco")) { gv_zone = 2; gv_hbt = 2; }
+    if (!strcmp(names[n], "preview-foco")) gv_zone = 2;
     if (!strcmp(names[n], "dock")) gv_zone = 1;
     if (!strcmp(names[n], "categorias")) { gv_zone = 3; gv_sb = 6; }
     if (!strcmp(page, "cartoes") && gv_zone == 0) gv_zone = 6;
