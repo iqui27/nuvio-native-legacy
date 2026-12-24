@@ -51,6 +51,7 @@
 #include "segurar.h"
 #include "okgesto.h"
 #include "ajustes.h"
+#include "corviva.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
 #include "idioma.h"
@@ -7390,6 +7391,22 @@ static void veuInteiro(float alfa) {
 // Agora, se a pintura teve pedido sem textura (tex_n_falta), ela e refeita a
 // cada SP_FUNDO_FALTA_MS — abaixo dos 200 ms que fazem um pedido caducar — ate
 // sair inteira, com um teto para arte que nunca chega.
+// O PISO DO PAINEL. Medido na TCL (24/12/2026): Sense 37 fps e Atividade 40,
+// com a CPU em 3 ms e a troca em 19 — GPU presa em preenchimento. A copia da
+// Home, o veu, a sombra, o vidro, a tinta e o fio somavam ~4 telas por quadro
+// para mostrar a mesma imagem. Com o painel assentado (dois quadros iguais em
+// tudo o que entra na chave) a tela e copiada e o quadro passa a ser a copia
+// mais o que se mexe: a seda do Sense, o cabecalho e o corpo.
+typedef struct {
+  float caixa[4], raio, veu, entrada, real[2], escala;
+  float opacidade, amb, luz[3];
+  unsigned geracao, contexto;
+  int vidro, amigos, leves, minimos, fosco, contorno;
+} SpPiso;
+static SpPiso pisoChave, pisoAnterior;
+static int pisoPronto, pisoNaTela, fundoParado, pisosCopiados, pisoDesligado;
+int  spainel_n_pisos(void) { return pisosCopiados; }
+void spainel_piso_teste(int ligado) { pisoDesligado = !ligado; pisoPronto = 0; }
 static const Uint32 SP_FUNDO_REFAZ_MS[] = { 400, 1500, 4000 };
 #define SP_FUNDO_FALTA_MS   150
 #define SP_FUNDO_FALTA_MAX  80     /* ~12 s de tentativas por invalidacao */
@@ -7445,10 +7462,22 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     motivo = "tempo";
   }
   if (parado && !pronto && !motivo[0]) motivo = "abertura";
+  pisoNaTela = 0;
+  fundoParado = parado;
+  if (!parado) pisoPronto = 0;
+  if (!aberto && entrada < 0.002f) gfx_piso_liberar();
   // No modo Vidro o snap guarda o fundo limpo (sem veu assado): o blur do miolo
   // sai dele e o veu entra em desenharPainel, igual com podeParar=0/1.
   veuNoFundo = parado && !vid;
-  if (parado && pronto) { home_fileiras_vistas(SDL_GetTicks()); gfx_snap_desenhar(); return; }
+  if (parado && pronto) {
+    home_fileiras_vistas(SDL_GetTicks());
+    if (pisoPronto && gfx_piso_ok() && pisoChave.geracao == gfx_snap_geracao() &&
+        pisoChave.contexto == gfx_ctx_geracao()) {
+      gfx_piso_desenhar();
+      pisoNaTela = 1;
+    } else gfx_snap_desenhar();
+    return;
+  }
   if (parado) {
     gfx_snap_comecar();
     gfx_sem_recorte();
@@ -7477,7 +7506,7 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     gfx_snap_terminar();
     fundoGeracao = gfx_snap_geracao();
     if (copiaPreta) {
-      veuNoFundo = 0; pronto = 0;
+      veuNoFundo = 0; pronto = 0; fundoParado = 0;
       if (vid) gfx_modal_blur_invalidar();
       if (fundo) fundo(ctx);
       return;
@@ -8756,6 +8785,30 @@ static void painelSolido(GfxRect p, float raioPx, float a) {
   gfx_degrade(p, raioPx, 0, 3, pos, cor);
 }
 static void desenharCorpo(float xp, float x, float a, Uint32 agora);
+static SpPiso pisoAgora(GfxRect p, float raio, float vf, int vid) {
+  SpPiso k;
+  memset(&k, 0, sizeof k);
+  k.caixa[0] = p.x; k.caixa[1] = p.y; k.caixa[2] = p.w; k.caixa[3] = p.h;
+  k.raio = raio; k.veu = vf; k.entrada = entrada;
+  k.real[0] = NV_LAYOUT_REAL_W; k.real[1] = NV_LAYOUT_REAL_H; k.escala = gfx_escala();
+  k.opacidade = ajustes_vidro_opacidade(); k.amb = nv_ambiente_forca;
+  memcpy(k.luz, nv_luz_viva, sizeof k.luz);
+  k.geracao = gfx_snap_geracao(); k.contexto = gfx_ctx_geracao();
+  k.vidro = vid; k.amigos = painelAmigos();
+  k.leves = gfx_efeitos_leves(); k.minimos = gfx_efeitos_minimos();
+  k.fosco = ajustes_vidro_fosco(); k.contorno = ajustes_vidro_contorno();
+  return k;
+}
+// Veu e painel acabaram de sair inteiros. Igual ao quadro anterior = assentou:
+// copia. Um painel andando nunca copia, porque a chave muda a cada quadro.
+static void pisoGuardar(const SpPiso *k) {
+  int igual = !memcmp(k, &pisoAnterior, sizeof *k);
+  pisoAnterior = *k;
+  if (pisoDesligado || !fundoParado || !igual || morfOn) return;
+  if (pisoPronto && !memcmp(k, &pisoChave, sizeof *k)) return;
+  if (!gfx_piso_copiar()) return;
+  pisoChave = *k; pisoPronto = 1; pisosCopiados++;
+}
 static void desenharPainel(Uint32 agora) {
   float a = entrada, vf = spVeuFator(), x, xp, xl, al;
   float ph = spAltura();
@@ -8789,10 +8842,19 @@ static void desenharPainel(Uint32 agora) {
     morfR = forma;
   }
 
+  const GfxRect caixa = deIlha ? forma : (GfxRect){ SP_X + x, SP_Y, SP_W, spAltura() };
+  const SpPiso piso = pisoAgora(caixa, raioForma, vf, vid);
+  int noPiso = pisoNaTela && !memcmp(&piso, &pisoChave, sizeof piso);
+  // A copia que esta na tela ja nao serve: volta o fundo limpo e pinta tudo.
+  if (pisoNaTela && !noPiso) { gfx_snap_desenhar(); pisoPronto = 0; }
+  pisoNaTela = 0;
+
   // MATERIAL: no Vidro a Home fica nitida sob um veu de 45 % e so o miolo do
   // painel usa o blur compartilhado do modal. A Home continua congelada no snap,
   // entao o veu e um retangulo cheio, sem textura.
-  if (painelAmigos()) {
+  if (noPiso) {
+    /* o veu ja esta na copia */
+  } else if (painelAmigos()) {
     amigosVeu(vf);
     spUltimoVidro = vid;
     spUltimoBlurUsado = 0; // Só o material da folha desfoca. O véu não usa o blur de tela.
@@ -8819,10 +8881,13 @@ static void desenharPainel(Uint32 agora) {
   // uma luz decorativa colorida competindo com posters e selos.
   if (painelAmigos()) {
     GfxRect painel = deIlha ? forma : (GfxRect){SP_X + x, SP_Y, SP_W, spAltura()};
-    amigosFolha(painel, raioForma, deIlha ? entrada : a);
+    if (noPiso) { if (vid) gfx_vidro_registrar(painel); }
+    else { amigosFolha(painel, raioForma, deIlha ? entrada : a); pisoGuardar(&piso); }
   } else { GfxRect p = { SP_X + x, SP_Y, SP_W, spAltura() };
     float as = a;
     if (deIlha) { p = forma; as = entrada > 0.08f ? 1.0f : entrada / 0.08f; }
+    if (noPiso) { if (vid) gfx_vidro_registrar(p); }
+    else {
     // O PAINEL E UMA ILHA (Glass UI, mockup tela 3), no material da folha de
     // Fontes: sombra curta, miolo de vidro ou solido e uma luz larga e fraca
     // no canto de cima. Sem aro decorativo; o traco fino so separa a ilha.
@@ -8846,6 +8911,8 @@ static void desenharPainel(Uint32 agora) {
     // o fundo desfocado.
     if (!vid) painelSolido(p, raioForma * p.h, as);
     gfx_anel(p, raioForma, 1.0f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * as);
+    pisoGuardar(&piso);
+    }
     /* VEU DE SEDA: 760x300 no topo, so na aba Sense (D1-07, D8-*). As outras
        abas sao neutras. */
     { static char donoVeu;

@@ -1,0 +1,181 @@
+// O PISO DO PAINEL DA DOCK (spainel_fundo/pisoGuardar): com o painel assentado
+// as camadas paradas saem de uma copia da tela. A copia so vale se for a MESMA
+// imagem: aqui cada aba, nos dois materiais, e desenhada com o piso e sem ele e
+// os pixels sao comparados. Animacoes reduzidas param a seda do Sense, que e
+// desenhada por cima do piso e andaria entre os dois quadros.
+//
+//   bash tests/spainel_piso.sh
+#include "ajustes.h"
+#include "catalogo.h"
+#include "dados.h"
+#include "gfx.h"
+#include "home.h"
+#include "layout.h"
+#include "salvos.h"
+#include "salvospainel.h"
+#include "tex_cache.h"
+#include "text.h"
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
+#include "gl_compat.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define NFIL   6
+#define PORFIL 20
+#define NCAT   (NFIL * PORFIL)
+
+static SDL_Window *janela;
+static CatItem itens[NCAT];
+static CatFileira fils[NFIL];
+static void homeFundo(void *ctx) { (void)ctx; home_desenhar(SDL_GetTicks()); }
+
+
+static void desenhar(void) {
+  Uint32 agora = SDL_GetTicks();
+  gfx_novo_quadro();
+  tex_novo_quadro();
+  gfx_sem_recorte();
+  glClearColor(0.051f, 0.051f, 0.051f, 1.0f);
+  glClear(GL_COLOR_BUFFER_BIT);
+  txt_novo_quadro();
+  spainel_fundo(1, cat_revisao(), homeFundo, NULL);
+  spainel_desenhar(agora);
+  glFinish();
+}
+static void quadro(void) {
+  float dt = 1.0f / 60.0f;
+  SDL_PumpEvents();
+  tex_bombear(3);
+  home_painel_aberto(spainel_aberto() ? 2 : 0);
+  home_atualizar(dt, SDL_GetTicks());
+  spainel_atualizar(dt, SDL_GetTicks());
+  desenhar();
+  SDL_GL_SwapWindow(janela);
+}
+static void rodarMs(Uint32 ms) {
+  Uint32 ate = SDL_GetTicks() + ms;
+  while (SDL_GetTicks() < ate) { quadro(); SDL_Delay(4); }
+}
+static unsigned char com[1920 * 1080 * 4], sem[1920 * 1080 * 4];
+static int falhas;
+static void comparar(const char *rotulo) {
+  int n0 = spainel_n_pisos(), maior = 0, k;
+  double fCom, fSem;
+  long dif = 0;
+  for (k = 0; k < 3; k++) desenhar();
+  glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, com);
+  fCom = gfx_fill;
+  if (spainel_n_pisos() != n0) { printf("FALHA %s: o painel parado copiou de novo\n", rotulo); falhas++; }
+  spainel_piso_teste(0);
+  for (k = 0; k < 3; k++) desenhar();
+  glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, sem);
+  fSem = gfx_fill;
+  spainel_piso_teste(1);
+  for (k = 0; k < 1920 * 1080 * 4; k++) if (k % 4 != 3) {
+    int d = abs(com[k] - sem[k]);
+    if (d > maior) maior = d;
+    if (d) dif++;
+  }
+  printf("%-22s canais diferentes=%ld maior=%d | telas pintadas %.2f -> %.2f\n", rotulo, dif, maior, fSem, fCom);
+  if (maior > 0) { printf("FALHA %s: a copia nao e a mesma imagem\n", rotulo); falhas++; }
+  if (fCom > fSem - 1.5) { printf("FALHA %s: o piso nao entrou\n", rotulo); falhas++; }
+  if (getenv("PISO_PPM")) {
+    char nome[600]; FILE *f; int x, y;
+    snprintf(nome, sizeof nome, "%s-%s.ppm", getenv("PISO_PPM"), rotulo);
+    if ((f = fopen(nome, "wb"))) {
+      fprintf(f, "P6 1920 1080 255\n");
+      for (y = 1079; y >= 0; y--) for (x = 0; x < 1920; x++) fwrite(com + (y * 1920 + x) * 4, 1, 3, f);
+      fclose(f);
+    }
+  }
+}
+static void povoar(void) {
+  int f, i;
+  memset(itens, 0, sizeof itens);
+  memset(fils, 0, sizeof fils);
+  for (f = 0; f < NFIL; f++) {
+    snprintf(fils[f].chave, sizeof fils[f].chave, f ? "t_movie_%02d" : "continue_watching", f);
+    snprintf(fils[f].titulo, sizeof fils[f].titulo, f ? "Fileira %d" : "Continuar assistindo", f);
+    snprintf(fils[f].tipo, sizeof fils[f].tipo, "movie");
+    fils[f].ini = f * PORFIL;
+    fils[f].n = PORFIL;
+    for (i = 0; i < PORFIL; i++) {
+      int k = f * PORFIL + i, t = k % 40;
+      CatItem *c = &itens[k];
+      snprintf(c->imdb, sizeof c->imdb, "tt%07d", 1000000 + k);
+      snprintf(c->tipo, sizeof c->tipo, "movie");
+      snprintf(c->titulo, sizeof c->titulo, "Titulo %d", k);
+      snprintf(c->meta, sizeof c->meta, "%d", 1990 + t);
+      snprintf(c->genero, sizeof c->genero, "Filme");
+      snprintf(c->poster, sizeof c->poster, "deploy/app/art/%02d.jpg", t);
+      snprintf(c->backdrop, sizeof c->backdrop, "deploy/app/art/%02d.jpg", (t + 7) % 40);
+      if (f == 0) { c->progresso = 30; c->restanteMin = 20; }
+    }
+  }
+  cat_definir_tudo(itens, NCAT, fils, NFIL);
+}
+
+int main(void) {
+  static const char *const ABA[] = { "salvos", "agenda", "atividade", "sense", "avisos", "amigos" };
+  static const int ABAS_ID[] = { 0, 4, 1, 5, 3, 2 };   // SP_ABA_* de salvospainel.c
+  const char *dir = getenv("NUVIO_DADOS");
+  SDL_GLContext gl;
+  int v, k, n;
+  if (!dir || !dir[0]) { printf("NUVIO_DADOS ausente; recusando\n"); return 2; }
+  dados_iniciar(dir);
+  if (strcmp(dados_dir(), dir)) { printf("dados_dir() != NUVIO_DADOS; recusando\n"); return 2; }
+  { char caminho[700]; FILE *f;
+    snprintf(caminho, sizeof caminho, "%s/ajustes.txt", dir);
+    f = fopen(caminho, "w"); assert(f);
+    fprintf(f, "idioma 0\nanimacoes 1\n"); fclose(f);
+    ajustes_dir(dir); }
+  SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
+  assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
+  IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  janela = SDL_CreateWindow("spainel fundo tempo", 0, 0, 1920, 1080,
+                            SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+  assert(janela);
+  gl = SDL_GL_CreateContext(janela);
+  assert(gl);
+  SDL_GL_SetSwapInterval(0);
+  glViewport(0, 0, 1920, 1080);
+  gfx_tamanho_alvo(1920, 1080);
+  assert(gfx_iniciar());
+  gfx_snap_iniciar((int)NV_TELA_W, (int)NV_TELA_H);
+  assert(txt_iniciar("deploy/app", 1));
+  tex_iniciar(getenv("SLOTS") ? atoi(getenv("SLOTS")) : 64);
+  gfx_icones_dir("deploy/app/art");
+  assert(home_iniciar("deploy/app/art"));
+  salvos_iniciar();
+  povoar();
+
+  rodarMs(1500);
+  for (v = 1; v >= 0; v--) {
+    ajustes_definir_vidro(v);
+    spainel_abrir();
+    rodarMs(5500);      // entrada + as tres repinturas da Home
+    for (k = 0; k < (int)(sizeof ABAS_ID / sizeof *ABAS_ID); k++) {
+      char rot[64];
+      spainel_ir_aba(ABAS_ID[k]);
+      rodarMs(1500);
+      snprintf(rot, sizeof rot, "%s-%s", v ? "vidro" : "solido", ABA[k]);
+      comparar(rot);
+    }
+    // Mudou por tras (catalogo republicado): copia nova, e nunca a velha.
+    n = spainel_n_pisos();
+    cat_trocar_continuar(itens, PORFIL);
+    rodarMs(5500);
+    if (spainel_n_pisos() == n) { printf("FALHA: a Home mudou e o piso ficou\n"); falhas++; }
+    comparar(v ? "vidro-republicado" : "solido-republicado");
+    spainel_fechar();
+    rodarMs(1500);
+  }
+  printf(falhas ? "piso do painel: %d FALHA(S)\n" : "piso do painel: ok\n", falhas);
+  SDL_GL_DeleteContext(gl);
+  return falhas ? 1 : 0;
+}
