@@ -1252,19 +1252,23 @@ static int puxarAjustesPerfil(const char *corpo) {
 static void empurrarAjustes(void) {
   char *mesclado = NULL, *copia, *r;
   unsigned geracao;
-  int semAjustes = 0, semRewatch = 0;
+  int semAjustes = 0, semRewatch = 0, semCopias = 0;
   Jsw w;
   int st = 0;
+  // Credential copies left by older versions leave the account even when
+  // nothing changed on this TV. Each pulled blob is checked once.
+  static unsigned blobConferido;
+  int conferir = blobConferido != ajustesBlobGeracao;
   if (rewatch_sujo()) rewatchPendente = 1;
-  if (!sujoAjustes && !rewatchPendente) return;
-  if ((!sujoAjustes && !rewatchPendente) || !temAjustesPerfil || temAjustesBlob ||
+  if ((!sujoAjustes && !rewatchPendente && !conferir) || !temAjustesPerfil || temAjustesBlob ||
       __atomic_load_n(&ajustesRestaurando, __ATOMIC_ACQUIRE)) return;
   if (ajustes_edicao_perfil()) return;
   if (jaAusente("sync_push_profile_settings_blob")) return;
   if (!nv_perfil_sessao_travar(sessaoDoCiclo)) return;
   if (!ajustesBlob) {
     nv_perfil_sessao_destravar();
-    printf("[sync] ajustes locais pendentes, mas sem blob da conta para costurar: nada enviado\n");
+    if (sujoAjustes || rewatchPendente)
+      printf("[sync] ajustes locais pendentes, mas sem blob da conta para costurar: nada enviado\n");
     return;
   }
   copia = strdup(ajustesBlob);
@@ -1285,6 +1289,15 @@ static void empurrarAjustes(void) {
     if (com && strcmp(com, base)) { free(mesclado); mesclado = com; }
     else { free(com); semRewatch = 1; }
   }
+  {
+    // Also outside the lock, on the copy: it reads the whole blob.
+    char *limpo = NULL;
+    int n = ajustes_limpar_segredos(mesclado ? mesclado : copia, &limpo);
+    if (n > 0) {
+      free(mesclado); mesclado = limpo;
+      printf("[sync] backup da conta: %d copia(s) de credencial a remover\n", n);
+    } else semCopias = 1;
+  }
   free(copia);
   if (!nv_perfil_sessao_travar(sessaoDoCiclo)) { free(mesclado); return; }
   if (!ajustesBlob || ajustesBlobGeracao != geracao) {
@@ -1294,6 +1307,7 @@ static void empurrarAjustes(void) {
   }
   if (semAjustes) sujoAjustes = 0;
   if (semRewatch) rewatchPendente = 0;
+  if (semCopias) blobConferido = geracao;
   nv_perfil_sessao_destravar();
   if (!mesclado) return;
   jsw_iniciar(&w);
