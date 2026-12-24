@@ -1151,6 +1151,29 @@ test("Companion: mudar de perfil cancela o gesto e descarta os dados da TV anter
   assert.equal(vm.runInContext('!!(nF.campo.texto || nF.campo.ver || nF.fonte.senha || nF.aio.uuid || nC.l || nR.l || nPega || nPag || nFolha)', ctx), false);
 });
 
+test("Companion: trocar o perfil descarta o diário e para a importação entre lotes", async () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const resultado = await vm.runInContext(`(async () => {
+    st.cred = { tvId: 't', celId: 'c' };
+    st.snap = { status: 'ativo', perfil: 1, geracao: 1, estado: { tela: 'home' } };
+    st.salaUrl = '/j/privado';
+    rascunhoAtual('tt123').texto = 'privado';
+    st.lb.pendentes = Array(401).fill({ texto: 'privado' });
+    st.lb.ligarCofre = true;
+    st.lb.linkUrl = 'privado';
+    const perfis = [];
+    postApi = async (rota, req) => {
+      if (rota.endsWith('/importar')) perfis.push(req.perfil);
+      return { ok: true, dados: { resenha: { texto: 'antigo' }, linkLb: 'antigo', totalTitulos: 401 } };
+    };
+    const pedidos = [confirmarImportacaoLb(), carregarResenhaServidor('tt123'), carregarResumoDiario()];
+    tratarMensagemWs({ t: 'estado', status: 'ativo', perfil: 2, geracao: 2, estado: { tela: 'home' } });
+    await Promise.all(pedidos);
+    return [perfis.join(','), st.salaUrl, st.lb.totalTitulos, st.lb.linkUrl, st.lb.pendentes, rascunhoAtual('tt123').texto];
+  })()`, ctx);
+  assert.deepEqual([...resultado], ['1', '', 0, '', null, '']);
+});
+
 test("TvLogica: reiniciar a TV descarta o campo antigo e sincroniza a geracao sem revalidar comandos velhos", () => {
   const { l, tvCx } = criarTv();
   const cel = l.conectar({ tipo: "cel", tvId: TV_ID, conta: "nuvio:acc1", celId: "c1", escopo: "casa", pendente: 0 }).cx;
