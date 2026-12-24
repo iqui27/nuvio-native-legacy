@@ -375,7 +375,9 @@ int main(void) {
   strcpy(lote[0].genero, "Documentary");
   strcpy(lote[1].backdrop, "fundo-novo-A");
   cat_definir_tudo(lote, 2, &cw, 1);
+  kbAnim = 1;   // na TV o genero aparece no melhor resultado grande (teclado aberto)
   desenhaLinha(1, 0, 0, 1);
+  kbAnim = 0;
   check(!strcmp(generoDesenhado, "Drama"), "publicacao entre update e desenho nao mistura titulo e genero");
   spot_atualizar(.016f, 1);
   check(lin[1].ref == 1 && !strcmp(lin[1].arte, "fundo-novo-A"),
@@ -507,6 +509,41 @@ int main(void) {
     layoutKb = KB_LAYOUT_ARABE; kbMontar(); kbF = 0; kbC = 0;
     kbMover(-1, 0); check(kbC == 1, "arabe: Esquerda segue o desenho");
     aplicarTecla(); check(!strcmp(consulta, "\xd8\xa8"), "arabe digita a letra em foco");
+    // PREVIA (prancha "resultado em foco"): toma o lugar do teclado, um de cada vez.
+    layoutKb = KB_LAYOUT_LATINO; kbMontar();
+    quant[0] = 2; quant[1] = 0;
+    rem[0][0] = item("ttPrevA", "movie", "2021", 60); rem[0][1] = item("ttPrevB", "movie", "2015", 89);
+    snprintf(consulta, sizeof consulta, "silo"); nConsulta = 4; remontar();
+    { int junto = 0; float alto;
+      for (int q = 0; q < 90; q++) spot_atualizar(1.0f / 60, 300u + (unsigned)q);
+      alto = corpoH;
+      check(kbAberto && prevA == 0, "com o teclado aberto nao ha previa");
+      entrarLista();
+      for (int q = 0; q < 90; q++) { spot_atualizar(1.0f / 60, 400u + (unsigned)q); junto |= prevA > .3f && kbAnim > .3f; }
+      check(!kbAberto && prevA == 1 && !strcmp(prevL.chave, lin[focoL].chave), "o resultado em foco vira a previa");
+      check(!junto && fabsf(corpoH - alto) < 1.0f, "teclado e previa nao se sobrepoem e a ilha nao muda de altura");
+      check(fabsf(lin[focoL].h - SP_R(80)) < .1f, "linha de 80 na tela");
+      { int antes = focoL; tvMover(0, 1); check(focoL > antes, "Baixo desce uma linha"); }
+      { int vaza = 0, parou = 1;   // desce a lista toda, quadro a quadro
+        quant[0] = 12;
+        for (int i = 0; i < 12; i++) { char id[24]; snprintf(id, sizeof id, "ttRola%d", i); rem[0][i] = item(id, "movie", "2015", 50); }
+        remontar();
+        for (int p = 0; p < 14; p++) {
+          tvMover(0, 1);
+          for (int q = 0; q < 40; q++) {
+            float vis = corpoH - SP_CPAD_T - SP_CPAD_B;
+            spot_atualizar(1.0f / 60, 900u + (unsigned)(p * 40 + q));
+            for (int i = 0; i < nLin; i++) {
+              float y = lin[i].y - scrollY, b = tvBorda(y, lin[i].h, 0, vis);
+              if (b > .01f && (y < -SP_ILHA_PAD || y + lin[i].h > vis + SP_ILHA_PAD)) vaza = 1;
+              if (q == 39 && b > .01f && b < .97f) parou = 0;
+            }
+          }
+        }
+        check(!vaza, "rolando, nenhuma linha visivel passa da borda da ilha");
+        check(parou && scrollY > 0, "em repouso so ha linhas inteiras"); }
+      tvMover(-1, 0);
+      check(kbAberto && painel == P_TECLADO, "Esquerda na lista reabre o teclado"); }
     gfx_escala_txt_definir(1.5f);   // texto no maximo: a grade encolhe para caber
     { float base = SP_KB_Y + SP_KB_PASSO * (kbFil + 1) - SP_TECLA_GAP;
       check(base < NV_TELA_H && SP_CORPO_Y + corpoAlvo() <= NV_TELA_H + .1f &&

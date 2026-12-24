@@ -120,7 +120,7 @@ static float spCorpoMax(void);
 // Na TV as dicas moram no pe da tela, fora do vidro: rodape 0.
 #define SP_ILHA_VAO  SP_TV(SP_R(16), 20.0f)
 #define SP_ILHA_PAD  SP_TV(SP_R(KBB_PAD), 22.0f)
-#define SP_CPAD_T    (SP_ILHA_VAO + SP_TV(0.0f, 7.0f))
+#define SP_CPAD_T    (SP_ILHA_VAO + SP_TV(SP_ILHA_PAD, 7.0f))
 #define SP_CPAD_B    SP_TV(SP_ILHA_PAD, 0.0f)
 #define SP_RODAPE_H  SP_TV(0.0f, 58.0f)          // 14 + a dica + 4, e os 22 de ar da ilha
 #define SP_MIC_D     SP_TV(SP_R(64), 52.0f)
@@ -165,10 +165,11 @@ enum {
   L_LIMPAR,
   L_AJUSTE,
   L_GUIA,         // recurso do Guia de uso (modo guia)
+  L_CARTAZ,       // TV: cartaz dos populares, com o campo vazio
 };
 // Alturas SEM vao entre as linhas, como as .row do mockup: o melhor resultado
 // e 140 de arte + 16 em cima e embaixo, a linha de titulo 62 de cartaz + 12.
-static const float ALTURA[] = { 50, 64, 172, 86, 86, 86, 86, 72, 72, 64, 64, 80, 76 };
+static const float ALTURA[] = { 50, 64, 172, 86, 86, 86, 86, 72, 72, 64, 64, 80, 76, 278 };
 
 typedef struct {
   int  tipo;
@@ -188,6 +189,7 @@ typedef struct {
   char base[600];
   char chave[96];    // identidade, para foco e entrada sobreviverem a remontagem
   float y, h;
+  float x, w;        // so na TV (spotlight_lista_tv.inc)
 } Linha;
 
 static Linha lin[SP_MAX_LIN];
@@ -213,6 +215,8 @@ static int   kbAberto;
 static float kbAnim;               // 0..1, o teclado do app entrando
 static float corpoH, corpoV;       // altura do corpo (mola da ilha) e velocidade
 static float animMic;
+static float listaX = (1920.0f - SP_BW_BASE) * 0.5f + 22.0f,   // refeito a cada quadro
+             listaW = SP_BW_BASE - 44.0f;
 static int   focoL = -1;           // linha focada (indice em lin)
 static int   kbF, kbC;             // tecla focada
 static char  consulta[SP_MAX_TXT];
@@ -303,8 +307,7 @@ static float spKbFit(void) {
 static float spCorpoMax(void) {
   float m;
   if (!layout_tv_ativo()) return NV_TELA_H - SP_MARGEM_B - SP_CORPO_Y;
-  m = NV_TELA_H - SP_CORPO_Y - SP_R(112);   // deixa o pe da tela para as dicas
-  if (kbAberto) m = fmaxf(m, SP_ILHA_VAO + 2.0f * SP_ILHA_PAD + spTeclasH());
+  m = SP_ILHA_VAO + 2.0f * SP_ILHA_PAD + spTeclasH();   // 584 na tela
   return m;
 }
 static float spTecladoVisivel(void) {
@@ -481,6 +484,10 @@ static void linhaTitulo(int tipo, int idx) {
   limparGeneroDuplicado(ci, l->genero, sizeof l->genero);
   l->paisagem = ci->backdrop[0] && strcmp(ci->backdrop, ci->poster) &&
                 !strcmp(l->arte, ci->backdrop);
+  if (tipo == L_TOPO && layout_tv_ativo()) {   // a miniatura da TV e em pe
+    const char *p = arteDe(ci, 0);
+    if (p && strlen(p) < sizeof l->base) snprintf(l->base, sizeof l->base, "%s", p);
+  }
   // Uma linha por montagem, nao por quadro. URLs redigidas, inclusive addon.
   { char origem[160], poster[256], fundo[256], escolhida[256];
     printf("[spotlight-arte] id=%s tipo=%s meta=%.96s linha=%s fonte=%s paisagem=%d origem=%s poster=%s background=%s escolhida=%s\n",
@@ -790,9 +797,11 @@ static void montarCatalogos(const char *alvo) {
 // CAMPO VAZIO: so as pesquisas recentes, curtas (o dono: "mantenha
 // discreto"). Sem recentes, a barra fica sozinha — nada de "Em alta" nem de
 // frase de ajuda abrindo o corpo antes de a pessoa digitar.
+static int montadaKb;   // o campo vazio com o teclado aberto mostra tambem os populares
+static void tvPopulares(void);
 static void montarVazio(void) {
   int i, n = buscasrec_n();
-  if (n <= 0) return;
+  if (n <= 0) { if (layout_tv_ativo() && kbAberto) tvPopulares(); return; }
   cabecalho(i18n("Pesquisas recentes"));
   for (i = 0; i < n && i < SP_MAX_RECENTES; i++) {
     Linha *l = nova(L_RECENTE);
@@ -803,8 +812,9 @@ static void montarVazio(void) {
     snprintf(l->chave, sizeof l->chave, "r|%s", l->t1);
   }
   { Linha *l = nova(L_LIMPAR);
-    if (l) { snprintf(l->t1, sizeof l->t1, "%s", i18n("Limpar pesquisas recentes"));
+    if (l) { snprintf(l->t1, sizeof l->t1, "%s", i18n(layout_tv_ativo() ? "Limpar" : "Limpar pesquisas recentes"));
              snprintf(l->chave, sizeof l->chave, "limpar"); } }
+  if (layout_tv_ativo() && kbAberto && !nConsulta) tvPopulares();
 }
 
 static void montarAjustes(const char *consultaLocal) {
@@ -994,6 +1004,8 @@ static void montarGuia(const char *q) {
   snprintf(consultaRealce, sizeof consultaRealce, "%s", q);
 }
 
+static int temResultados(void);
+static void tvPosicionar(void);
 static void remontar(void) {
 #ifdef NV_TOUCH_UI
   if (strcmp(montada, consulta)) toquerol_limpar(&toqueSpot);
@@ -1009,6 +1021,7 @@ static void remontar(void) {
   for (i = 0; i < nLin; i++) { memcpy(chavesAntes[i], lin[i].chave, 96); entraAntes[i] = entraLin[i]; }
   snprintf(montada, sizeof montada, "%s", consulta);
   nLin = 0;
+  montadaKb = kbAberto;
   busca_normalizar(consulta, alvo, sizeof alvo);
   if (modoTV) {
     montarTV(alvo);
@@ -1047,6 +1060,7 @@ static void remontar(void) {
       if (l) { snprintf(l->t1, sizeof l->t1, i18n("Nada encontrado para “%s”."), consulta);
                snprintf(l->t2, sizeof l->t2, "%s", i18n("Confira a grafia ou tente o nome original."));
                snprintf(l->chave, sizeof l->chave, "aviso"); }
+      if (layout_tv_ativo()) montarVazio();   // a saida: as pesquisas de antes
     }
   }
   }
@@ -1064,6 +1078,7 @@ static void remontar(void) {
       for (j = 0; j < nAntes; j++)
         if (lin[i].chave[0] && !strcmp(chavesAntes[j], lin[i].chave)) { entraLin[i] = entraAntes[j]; break; }
     } }
+  if (layout_tv_ativo()) tvPosicionar();
   memset(animLin, 0, sizeof animLin);
   focoL = -1;
   if (chaveFoco[0])
@@ -1079,7 +1094,8 @@ static void remontar(void) {
 static int temResultados(void) {
   int i;
   for (i = 0; i < nLin; i++)
-    if (focavel(lin[i].tipo) && lin[i].tipo != L_RECENTE && lin[i].tipo != L_LIMPAR) return 1;
+    if (focavel(lin[i].tipo) && lin[i].tipo != L_RECENTE && lin[i].tipo != L_LIMPAR &&
+        lin[i].tipo != L_CARTAZ) return 1;
   return 0;
 }
 // QUANDO A BUSCA CONTA COMO FEITA: a mesma regra da tela de Busca (busca.c,
@@ -1348,7 +1364,7 @@ static void acionar(int i) {
       painel = P_CAMPO;
       remontar();
       return;
-    case L_TOPO: case L_TITULO:
+    case L_TOPO: case L_TITULO: case L_CARTAZ:
       // Eventos podem chegar antes do atualizar que observa a publicacao.
       pedido.indice = cat_indice_vivo(l->ref, l->id);
       if (pedido.indice < 0) { remontar(); return; }
@@ -1398,9 +1414,11 @@ static int primeiraFocavel(void) {
 }
 
 // Cima da primeira linha volta ao campo (o unico lugar acima dela).
+static void tvMover(int dx, int dy);
 static void moverLista(int d) {
   int i = focoL;
   if (nLin == 0) return;
+  if (layout_tv_ativo()) { tvMover(0, d); return; }
   for (;;) {
     i += d;
     if (i < 0) { if (d < 0) painel = P_CAMPO; return; }
@@ -1412,7 +1430,11 @@ static void moverLista(int d) {
 // Descer aos resultados FECHA o teclado do app: ele so serve ao campo.
 static void entrarLista(void) {
   if (focoL < 0 || focoL >= nLin || !focavel(lin[focoL].tipo)) focoL = primeiraFocavel();
-  if (focoL >= 0) { painel = P_LISTA; kbAberto = 0; }
+  if (focoL >= 0) {
+    painel = P_LISTA;
+    // Na TV quem toma o lugar do teclado e a previa; sem resultado nao ha previa.
+    if (!layout_tv_ativo() || temResultados()) kbAberto = 0;
+  }
 }
 
 static void aplicarTecla(void) {
@@ -1604,7 +1626,9 @@ void spot_evento(const SDL_Event *e) {
     default: break;
   }
   switch (k) {
-    case SDLK_LEFT: case SDLK_TAB: painel = P_CAMPO; break;
+    case SDLK_LEFT: if (layout_tv_ativo()) { tvMover(-1, 0); break; } painel = P_CAMPO; break;
+    case SDLK_RIGHT: if (layout_tv_ativo()) tvMover(1, 0); break;
+    case SDLK_TAB: painel = P_CAMPO; break;
     case SDLK_UP:   moverLista(-1); break;
     case SDLK_DOWN: moverLista(1);  break;
     case SDLK_RETURN: case SDLK_KP_ENTER: acionar(focoL); break;
@@ -1612,13 +1636,22 @@ void spot_evento(const SDL_Event *e) {
   }
 }
 
+static Linha prevL; static float prevA;
+static void tvPrevia(float dt);
+static float tvTopoFoco(void);
+static float tvEncaixe(float alvo, float maximo);
 // Altura que o corpo quer: a lista inteira (ate o teto) ou o teclado do app.
 static float alturaLista(void) { return nLin ? lin[nLin - 1].y + lin[nLin - 1].h : 0.0f; }
 static float alturaTeclado(void) {
   if (layout_tv_ativo()) return spTeclasH() + SP_ILHA_VAO + 2.0f * SP_ILHA_PAD - SP_CPAD_T - SP_CPAD_B;
   return (kbFil + 1) * SP_KB_PASSO - SP_TECLA_GAP + 52.0f;
 }
+static int tvColuna(void);
 static float corpoAlvo(void) {
+  if (layout_tv_ativo()) {   // com coluna a esquerda, a altura e a do teclado, sempre
+    if (tvColuna()) return SP_CORPO_MAX;
+    return nLin ? fminf(SP_CORPO_MAX, alturaLista() + SP_CPAD_T + SP_CPAD_B) : 0.0f;
+  }
   float h = alturaLista(), teto = SP_CORPO_MAX - SP_CPAD_T - SP_CPAD_B - SP_RODAPE_H;
   // LISTA MAIOR QUE A ILHA: a ilha desce ate a margem e a janela mostra o
   // maximo de linhas. O desenho so admite uma linha inteira na borda inferior;
@@ -1667,6 +1700,7 @@ void spot_atualizar(float dt, Uint32 agora) {
   if (!modoTV && !modoAjustes) spotpessoa_atualizar(agora);
   int tvMudou = modoTV && tvPasso();
   if (tvMudou || strcmp(montada, consulta) ||
+      (layout_tv_ativo() && !modoTV && !modoAjustes && !nConsulta && montadaKb != kbAberto) ||
       (!modoTV && !modoAjustes && cat_revisao_itens() != ultimaRevCatalogo)) remontar();
   else if (!modoTV && !modoAjustes && nConsulta >= 2) {
     int n = remotoTotal(), b = desc_buscando(), g = desc_busca_geracao();
@@ -1675,7 +1709,12 @@ void spot_atualizar(float dt, Uint32 agora) {
   }
   corpoH = molaIlha(&corpoV, corpoH, corpoAlvo(), dt);
   if (corpoH < 0.0f) { corpoH = 0.0f; if (corpoV < 0.0f) corpoV = 0.0f; }
-  kbAnim = anim_mola(kbAnim, kbAberto ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  if (layout_tv_ativo()) {   // teclado e previa se revezam no mesmo lugar
+    float antes = kbAnim;
+    tvPrevia(dt);
+    kbAnim = anim_mola(kbAnim, kbAberto && prevA < 0.05f ? 1.0f : 0.0f, dt, NV_MOLA_FOCO * 0.6f);
+    if (fabsf(kbAnim - antes) > 0.0002f) tvPosicionar();
+  } else kbAnim = anim_mola(kbAnim, kbAberto ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   spBW = anim_mistura(SP_BW_BASE, SP_BW_KB, anim_suave(kbAnim));
 #ifdef NV_TOUCH_UI
   if (spTelefone() && kbAberto) {
@@ -1714,9 +1753,10 @@ void spot_atualizar(float dt, Uint32 agora) {
 #endif
   if (painel == P_LISTA && focoL >= 0) {
     float topo = lin[focoL].y, base = topo + lin[focoL].h, vis = listaVisivel();
-    if (focoL > 0 && lin[focoL - 1].tipo == L_CAB) topo = lin[focoL - 1].y;
+    if (layout_tv_ativo()) topo = tvTopoFoco();
+    else if (focoL > 0 && lin[focoL - 1].tipo == L_CAB) topo = lin[focoL - 1].y;
     if (topo - scrollAlvo < 0.0f) scrollAlvo = topo;
-    if (base - scrollAlvo > vis) scrollAlvo = base - vis;
+    if (base - scrollAlvo > vis) scrollAlvo = layout_tv_ativo() ? tvEncaixe(base - vis, lin[focoL].y) : base - vis;
   } else if (painel != P_LISTA) scrollAlvo = 0.0f;
   if (scrollAlvo < 0.0f) scrollAlvo = 0.0f;
 #ifdef NV_TOUCH_UI
@@ -1738,8 +1778,7 @@ void spot_atualizar(float dt, Uint32 agora) {
 }
 
 // --- Desenho -----------------------------------------------------------------------
-static float listaX = (1920.0f - SP_BW_BASE) * 0.5f + 22.0f,   // refeito a cada quadro
-             listaW = SP_BW_BASE - 44.0f;
+
 
 static void spot_veuCorpo_(void);
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
@@ -1770,7 +1809,7 @@ static void ilhaSpot(GfxRect p, float raioPx, float a) {
   if (layout_tv_ativo()) {
     int camAntes = gfx_vidro_camada;
     gfx_vidro_camada = 1;
-    ajustes_ui_ilha_a(p, raioPx, 0, a);
+    ajustes_ui_ilha_a(p, raioPx, 1, a);   // 1 = o vidro denso de folha sobre outra tela
     gfx_vidro_camada = camAntes;
     return;
   }
@@ -2179,7 +2218,10 @@ static void desenhaPreviaAjuste(int op, GfxRect art, float a) {
   ajustes_previa_busca(op, art.x, art.y, art.w, art.h, a);
 }
 
+#include "spotlight_lista_tv.inc"
+
 static void desenhaLinha(int i, float x, float y, float a) {
+  if (layout_tv_ativo()) { tvLinha(i, x + lin[i].x, y, a); return; }
   Linha *l = &lin[i];
   float f = animLin[i], w = listaW;
   int vidro = ajustes_vidro();
@@ -2357,10 +2399,16 @@ static void desenhaLista(float dy, float a) {
                    0.0f, fmaxf(0.0f, alturaLista() - vis), 1, &scrollY);
   ponteiro_rolagem(toqueSpotRolar);
 #endif
-  recorteLista(topo, vis);
+  if (layout_tv_ativo()) gfx_recorte(listaX - SP_ILHA_PAD, topo - SP_ILHA_PAD, listaW + 2.0f * SP_ILHA_PAD, vis + 2.0f * SP_ILHA_PAD);
+  else recorteLista(topo, vis);
   for (i = 0; i < nLin; i++) {
     float y = topo + lin[i].y - scrollY;
     float e = entraLin[i];
+    if (layout_tv_ativo()) {
+      float b = tvBorda(y, lin[i].h, topo, vis);
+      if (b > .01f) desenhaLinha(i, listaX, y + (1.0f - e) * 10.0f, a * e * b);
+      continue;
+    }
     if (y > topo + vis + 20.0f || y + lin[i].h < topo - 20.0f) continue;
     if (!spTelefone() && lin[i].h <= vis && y + lin[i].h + (1.0f - e) * 10.0f > topo + vis + 0.1f) continue;
     // Linha nova sobe 10 px e acende; a que ja estava fica parada.
@@ -2433,7 +2481,7 @@ static void spot_desenharCorpo_(Uint32 agora, int veuPronto) {
     spot_veu();
     gfx_opacidade_grupo = ga;
   }
-  { float ka = anim_suave(kbAnim);
+  if (!layout_tv_ativo()) { float ka = anim_suave(kbAnim);
     listaX = anim_mistura(SP_LISTA_X0, spRetrato() ? SP_LISTA_X0 : SP_LISTA_X1, ka);
     listaW = SP_LISTA_XF - listaX; }
   sup = (GfxRect){ SP_BX, SP_BY + dy, SP_BW, SP_BH + (corpoH > 0.0f ? corpoH : 0.0f) };
@@ -2445,6 +2493,7 @@ static void spot_desenharCorpo_(Uint32 agora, int veuPronto) {
   if (corpoH > 2.0f) {
     gfx_recorte(SP_BX, SP_CORPO_Y + dy, SP_BW, corpoH);
     desenhaTeclado(dy, a);
+    if (layout_tv_ativo()) tvDesenhaPrevia(dy, a);
     gfx_sem_recorte();
     desenhaLista(dy, a);
   }
