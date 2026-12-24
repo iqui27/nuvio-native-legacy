@@ -16,6 +16,7 @@ static void semear(int tipo, const char *id, const char *tit, const char *txt, c
 }
 void avisos_shot_semear(int cena) {
   n = 0;
+  if (cena == 0) return;   /* aba vazia */
   if (cena == 1) {
     snprintf(crashQuando, sizeof crashQuando, "14 de dezembro às 10:14");
     semear(AV_CRASH, "crash", "O app fechou inesperadamente",
