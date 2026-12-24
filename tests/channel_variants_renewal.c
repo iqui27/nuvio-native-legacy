@@ -30,6 +30,7 @@ static int player_mini_ativo(void){return 0;}
 static int player_aberto(void){return 1;}
 static int player_quer_sair(void){return 0;}
 static void player_fechar_mini(void){errors++;}
+static void falhaCanalMini(const char *m){(void)m;errors++;}
 static void player_erro_fonte(void){errors++;}
 static void player_definir_fonte(const char *url){assert(strstr(url,"fresh"));}
 static void stream_definir_atual(int i){assert(i==1);}
