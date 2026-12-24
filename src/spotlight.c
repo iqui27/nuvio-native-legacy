@@ -190,6 +190,7 @@ typedef struct {
   char chave[96];    // identidade, para foco e entrada sobreviverem a remontagem
   float y, h;
   float x, w;        // so na TV (spotlight_lista_tv.inc)
+  int serie, estado; // TV: tipo da capa que falta; 1 continuar, 2 assistido, 3 na lista
 } Linha;
 
 static Linha lin[SP_MAX_LIN];
@@ -477,6 +478,8 @@ static void linhaTitulo(int tipo, int idx) {
   Linha *l;
   if (!ci || !(l = nova(tipo))) return;
   l->ref = idx;
+  l->serie = !strcmp(ci->tipo, "series");
+  l->estado = ci->progresso > 0 && ci->progresso < 90 ? 1 : cat_visto(ci) ? 2 : ci->naLista ? 3 : 0;
   snprintf(l->t1, sizeof l->t1, "%s", ci->titulo);
   metaTitulo(ci, l->t2, sizeof l->t2);
   snprintf(l->arte, sizeof l->arte, "%s", arteDe(ci, tipo == L_TOPO));

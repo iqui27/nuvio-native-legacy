@@ -125,19 +125,43 @@ static float tvTopoFoco(void) {
 // --- Previa: um some, depois o outro aparece ----------------------------------
 
 
+static float prevInfo;      // 0..1: a sinopse acende quando chega
+static float prevParado;    // segundos com a mesma previa inteira na tela
+static const CatItem *tvItem(const Linha *l, int *idx);
+static void tvFilmesDaPessoa(void);
+static void tvTrocaPrevia(void) {
+  const CatItem *ci;
+  prevL = lin[focoL];
+  prevParado = 0.0f;
+  ci = tvItem(&prevL, NULL);
+  prevInfo = ci && ci->sinopse[0] ? 1.0f : 0.0f;
+  tvFilmesDaPessoa();
+}
+// Quem para num titulo pela metade pede a ficha (so lacunas, com cache). Passar
+// correndo pela lista nao gera pedido nenhum.
+static void tvFicha(float dt) {
+  int idx = -1;
+  const CatItem *ci = tvItem(&prevL, &idx);
+  if (!ci || prevA < 1.0f) return;
+  if (ci->sinopse[0]) prevInfo = anim_politica_reduzida ? 1.0f : fminf(1.0f, prevInfo + dt / 0.23f);
+  if (prevParado >= 0.0f && (prevParado += dt) > 0.25f) { prevParado = -1.0f; desc_ficha_curta(&idx, 1); }
+}
 static void tvPrevia(float dt) {
   int quer = !kbAberto && kbAnim < 0.05f && focoL >= 0 && focoL < nLin && temResultados() &&
              focavel(lin[focoL].tipo) && lin[focoL].tipo != L_RECENTE && lin[focoL].tipo != L_LIMPAR;
   int mesma = quer && !strcmp(prevL.chave, lin[focoL].chave);
   if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
     prevA = quer ? 1.0f : 0.0f;
-    if (quer) prevL = lin[focoL];
+    if (quer && !mesma) tvTrocaPrevia();
+    else if (quer) prevL = lin[focoL];
+    tvFicha(dt);
     return;
   }
   if (mesma) prevL = lin[focoL];
   prevA += mesma ? dt / 0.23f : -dt / 0.17f;
   prevA = anim_clamp(prevA, 0.0f, 1.0f);
-  if (prevA <= 0.0f && quer) prevL = lin[focoL];
+  if (prevA <= 0.0f && quer && !mesma) tvTrocaPrevia();
+  tvFicha(dt);
 }
 
 // --- Desenho ------------------------------------------------------------------
@@ -161,7 +185,11 @@ static void tvArte(const Linha *l, GfxRect r, float raio, float a) {
     case L_CATALOGO: case L_ADDON: case L_AJUSTE: case L_GUIA:
       tvLadrilho(r, raio, l->icone, fminf(SP_R(96), r.h * .5f), a);
       break;
-    default: arte(r, l->arte, raio / r.h, 0, a); break;
+    default:
+      // Sem capa: o simbolo do tipo, nao um quadrado vazio.
+      if (l->arte[0] && !tex_falhou(l->arte)) arte(r, l->arte, raio / r.h, 0, a);
+      else tvLadrilho(r, raio, l->serie ? "aj_tv" : "aj_clapperboard", fminf(SP_R(64), r.w * .55f), a);
+      break;
   }
 }
 static float tvTexto(TxtEstilo e, const char *s, float x, float y, float w, float al) {
@@ -268,11 +296,18 @@ static void tvLinha(int i, float x, float y, float a) {
       case L_COLECAO: case L_CANAL: w = SP_R(100); break;
       default: w = h; break;
     }
-    if (l->tipo == L_TOPO && k < .35f && l->base[0])   // miniatura em pe: o cartaz, nao a arte deitada
+    if (l->tipo == L_TOPO && k < .35f && l->base[0] && !tex_falhou(l->base))   // miniatura em pe: o cartaz, nao a arte deitada
       arte((GfxRect){ r.x + pad, r.y + pad, w, h }, l->base, SP_R(NV_R_BADGE) / h, 0, a);
     else tvArte(l, (GfxRect){ r.x + pad, r.y + pad, w, h }, SP_R(NV_R_BADGE), a);
     tx = r.x + pad + w + anim_mistura(SP_R(20), SP_R(28), k);
     tw = r.x + r.w - tx - pad;
+    if (l->estado) {   // continuar, assistido ou na lista, na ponta da linha
+      static const char *const IC[] = { NULL, "aj_play", "aj_check", "aj_bookmark" };
+      float lado = SP_R(26);
+      gfx_icone((GfxRect){ r.x + r.w - pad - SP_R(8) - lado, r.y + (r.h - lado) * .5f, lado, lado }, IC[l->estado],
+                .953f, .949f, .937f, anim_mistura(SP_A_APOIO, 1.0f, f) * a);
+      tw -= lado + SP_R(24);
+    }
     t = txt_linha_corta(k > .5f ? TV_GRANDE : TV_TIT, l->t1, SP_TINTA, 255, tw);
     m = txt_linha_corta(k > .5f ? TV_DET : TV_META, l->t2, SP_TINTA, 255, tw);
     if (k > .5f && l->genero[0]) g = txt_linha_corta(TXT_ILHA_GENERO, l->genero, SP_TINTA, 255, tw);
@@ -285,12 +320,143 @@ static void tvLinha(int i, float x, float y, float a) {
   }
 }
 
+// O titulo por tras da linha, se ainda e o mesmo (o catalogo pode ter mudado).
+static const CatItem *tvItem(const Linha *l, int *idx) {
+  int i;
+  if (modoTV || modoAjustes || (l->tipo != L_TITULO && l->tipo != L_TOPO)) return NULL;
+  i = cat_indice_vivo(l->ref, l->id);
+  if (idx) *idx = i;
+  return i >= 0 ? cat_item(i) : NULL;
+}
+static void tvJunta(char *d, size_t n, const char *s) {
+  size_t k = strlen(d);
+  if (s && s[0] && k < n) snprintf(d + k, n - k, "%s%s", k ? " \xc2\xb7 " : "", s);
+}
+// O que a pessoa ja fez com o titulo: continuar, assistido, na lista.
+static const char *tvEstado(const CatItem *ci, char *d, size_t n) {
+  d[0] = 0;
+  if (ci->progresso > 0 && ci->progresso < 90) {
+    if (ci->temporada > 0 && ci->restanteMin > 0)
+      snprintf(d, n, i18n("Continuar T%d:E%d · faltam %d min"), ci->temporada, ci->episodio, ci->restanteMin);
+    else snprintf(d, n, "%s", i18n("Continuar assistindo"));
+    return "aj_play";
+  }
+  if (cat_visto(ci)) { snprintf(d, n, "%s", i18n("Assistido")); return "aj_check"; }
+  if (ci->naLista) { snprintf(d, n, "%s", i18n("Na sua lista")); return "aj_bookmark"; }
+  return NULL;
+}
+static float tvEstadoDesenha(const CatItem *ci, float x, float y, float w, float a) {
+  char s[120];
+  const char *ic = tvEstado(ci, s, sizeof s);
+  float h, lado = SP_R(22);
+  if (!ic) return 0.0f;
+  h = tvTexto(TV_TIT, s, x + lado + SP_R(10), y, w - lado - SP_R(10), a);
+  gfx_icone((GfxRect){ x, y + (h - lado) * .5f, lado, lado }, ic, .953f, .949f, .937f, a);
+  return h + SP_R(10);
+}
+// Sinopse ate onde couber e, na ultima linha, o elenco (ou a direcao).
+static void tvSinopse(const CatItem *ci, float x, float y, float w, float base, float a) {
+  char gente[220] = "", linha[260] = "";
+  const float lh = SP_R(28);
+  int i, n;
+  for (i = 0; i < ci->nElenco && i < 3; i++) {
+    size_t k = strlen(gente);
+    if (ci->elenco[i].nome[0]) snprintf(gente + k, sizeof gente - k, "%s%s", k ? ", " : "", ci->elenco[i].nome);
+  }
+  if (gente[0]) snprintf(linha, sizeof linha, "%s: %s", i18n("Elenco"), gente);
+  else if (ci->direcao[0]) snprintf(linha, sizeof linha, i18n("Direção de %s"), ci->direcao);
+  n = (int)((base - y - (linha[0] ? SP_R(36) : 0.0f)) / lh);
+  if (n > 6) n = 6;
+  if (ci->sinopse[0] && n > 0)
+    y += txt_bloco_corta(TXT_ILHA_APOIO, ci->sinopse, SP_TINTA, x, y, w, lh, SP_A_META * a, n) + SP_R(10);
+  if (linha[0] && y + lh <= base + 1.0f) tvTexto(TXT_ILHA_APOIO, linha, x, y, w, SP_A_APOIO * a);
+}
+
+// PREVIA DE TITULO, sem vao: a imagem deitada ocupa a largura toda; sem ela, o
+// cartaz fica a esquerda e os fatos preenchem o lado.
+static void tvPreviaTitulo(const Linha *l, const CatItem *ci, float x, float y, float w, float a) {
+  const float pad = SP_R(12), base = y + spTeclasH();
+  char fatos[240] = "", nota[24] = "", est[120];
+  const int larga = ci->backdrop[0] && strcmp(ci->backdrop, ci->poster) && !tex_falhou(ci->backdrop);
+  const int estado = tvEstado(ci, est, sizeof est) != NULL;
+  if (ci->nota > 0) snprintf(nota, sizeof nota, "\xe2\x98\x85 %d%c%d", ci->nota / 10, ajustes_idioma_ingles() ? '.' : ',', ci->nota % 10);
+  if (larga) {
+    GfxRect r = { x, y, w, w * 9.0f / 16.0f };
+    arte(r, ci->backdrop, SP_R(NV_R_TILE) / r.h, 0, a);
+    if (ci->progresso > 0 && ci->progresso < 90) {   // quanto ja foi visto, dentro da imagem
+      GfxRect t = { r.x + pad, r.y + r.h - SP_R(16), r.w - 2.0f * pad, SP_R(6) };
+      gfx_cor(t, .5f, 0, 0, 0, .55f * a);
+      gfx_cor((GfxRect){ t.x, t.y, fmaxf(t.h, t.w * (float)ci->progresso / 100.0f), t.h }, .5f, .953f, .949f, .937f, a);
+    }
+    x += pad; w -= 2.0f * pad; y += r.h + SP_R(14);
+    y += tvTexto(TV_GRANDE, l->t1, x, y, w, a) + SP_R(4);
+    tvJunta(fatos, sizeof fatos, ci->meta); tvJunta(fatos, sizeof fatos, rotuloTipo(ci->tipo));
+    tvJunta(fatos, sizeof fatos, ci->classificacao); tvJunta(fatos, sizeof fatos, nota);
+    tvEspacos(fatos);
+    y += tvMeta(TV_DET, fatos, x, y, w, SP_A_META * a) + SP_R(4);
+    if (estado) y += tvEstadoDesenha(ci, x, y + SP_R(2), w, a);
+    else if (l->genero[0]) y += tvTexto(TXT_ILHA_GENERO, l->genero, x, y, w, SP_A_APOIO * a) + SP_R(10);
+  } else {
+    GfxRect r = { x, y, SP_R(184), SP_R(276) };
+    float fx = x + r.w + SP_R(20), fw = w - r.w - SP_R(20) - pad, fy = y + SP_R(4);
+    if (l->tipo == L_TOPO && l->base[0]) arte(r, l->base, SP_R(NV_R_TILE) / r.h, 0, a);
+    else if (l->arte[0] && !tex_falhou(l->arte)) arte(r, l->arte, SP_R(NV_R_TILE) / r.h, 0, a);
+    else tvLadrilho(r, SP_R(NV_R_TILE), !strcmp(ci->tipo, "series") ? "aj_tv" : "aj_clapperboard", SP_R(64), a);
+    fy += txt_bloco_corta(TV_GRANDE, l->t1, SP_TINTA, fx, fy, fw, SP_R(44), a, 3) + SP_R(8);
+    if (nota[0]) fy += tvMeta(TV_TIT, nota, fx, fy, fw, a) + SP_R(6);
+    tvJunta(fatos, sizeof fatos, rotuloTipo(ci->tipo)); tvJunta(fatos, sizeof fatos, ci->classificacao);
+    fy += tvTexto(TV_DET, fatos, fx, fy, fw, SP_A_META * a) + SP_R(4);
+    if (ci->meta[0]) { snprintf(fatos, sizeof fatos, "%s", ci->meta); tvEspacos(fatos);
+                       fy += tvTexto(TV_DET, fatos, fx, fy, fw, SP_A_META * a) + SP_R(4); }
+    if (l->genero[0] && fy + SP_R(58) < r.y + r.h + SP_R(8))
+      txt_bloco_corta(TXT_ILHA_GENERO, l->genero, SP_TINTA, fx, fy + SP_R(2), fw, SP_R(28), SP_A_APOIO * a, 2);
+    x += pad; w -= 2.0f * pad; y += r.h + SP_R(18);
+    if (estado) y += tvEstadoDesenha(ci, x, y, w, a);
+  }
+  tvSinopse(ci, x, y, w, base, a * anim_suave(prevInfo));
+}
+
+// PESSOA: retrato, de onde a pessoa vem e ate tres titulos dela que ja estao aqui.
+static int prevFilmes[3], prevNFilmes;
+static void tvFilmesDaPessoa(void) {
+  int i, j, k;
+  prevNFilmes = 0;
+  if (prevL.tipo != L_PESSOA || prevL.tmdb <= 0) return;
+  for (i = 0; i < cat_n() && prevNFilmes < 3; i++) {
+    const CatItem *ci = cat_item(i);
+    if (!ci || !ci->poster[0] || !perfil_regra_busca(ci->classificacao)) continue;
+    for (j = 0; j < ci->nElenco; j++) if (ci->elenco[j].tmdb == prevL.tmdb) break;
+    if (j >= ci->nElenco) continue;
+    for (k = 0; k < prevNFilmes; k++) if (!strcmp(cat_item(prevFilmes[k])->imdb, ci->imdb)) break;
+    if (k == prevNFilmes) prevFilmes[prevNFilmes++] = i;
+  }
+}
+static void tvPreviaPessoa(const Linha *l, float x, float y, float w, float a) {
+  GfxRect r = { x, y, SP_R(184), SP_R(184) };
+  float fx = x + r.w + SP_R(20), fw = w - r.w - SP_R(20), hN;
+  TxtLinha um = txt_linha(TV_GRANDE, l->t1, SP_TINTA, 255);
+  tvArte(l, r, 0, a);
+  hN = ((float)um.w > fw ? 2.0f : 1.0f) * SP_R(44);
+  txt_bloco_corta(TV_GRANDE, l->t1, SP_TINTA, fx, y + (r.h - hN) * .5f, fw, SP_R(44), a, 2);
+  y += r.h + SP_R(20); x += SP_R(12); w -= SP_R(24);
+  if (l->t2[0]) y += txt_bloco_corta(TV_DET, l->t2, SP_TINTA, x, y, w, SP_R(31), SP_A_META * a, 3) + SP_R(16);
+  for (int i = 0; i < prevNFilmes; i++) {
+    const CatItem *ci = prevFilmes[i] < cat_n() ? cat_item(prevFilmes[i]) : NULL;
+    float cw = (w - 2.0f * SP_R(14)) / 3.0f;
+    GfxRect p = { x + (float)i * (cw + SP_R(14)), y, cw, cw * 1.5f };
+    if (ci) arte(p, arteDe(ci, 0), SP_R(16) / p.h, 0, a);
+  }
+}
+
 static void tvDesenhaPrevia(float dy, float a) {
   const Linha *l = &prevL;
   float x = SP_KB_X, y = SP_KB_Y + dy, w = SP_KB_W, tx = x + SP_R(12), tw = w - SP_R(24), h;
   GfxRect r = { x, y, w, SP_R(266) };
   a *= anim_suave(prevA);
   if (a < .01f || corpoH < SP_R(300)) return;
+  { const CatItem *ci = tvItem(l, NULL);
+    if (ci) { tvPreviaTitulo(l, ci, x, y, w, a); return; } }
+  if (l->tipo == L_PESSOA) { tvPreviaPessoa(l, x, y, w, a); return; }
   switch (l->tipo) {
     case L_TITULO: r.w = SP_R(260); r.h = SP_R(390); break;
     case L_TOPO: if (!l->paisagem) { r.w = SP_R(260); r.h = SP_R(390); } break;

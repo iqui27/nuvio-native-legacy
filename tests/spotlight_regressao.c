@@ -17,6 +17,7 @@ static void teste_sp_free(void *ptr);
 #define spotpessoa_n teste_pessoas_n
 #define spotpessoa_geracao teste_pessoas_geracao
 #define guia_preparar_busca teste_guia
+#define desc_ficha_curta teste_ficha
 #define guia_logo_desenhar teste_logo
 #define gfx_recorte teste_recorte
 #define tex_obter_larg teste_tex
@@ -98,6 +99,8 @@ void teste_pessoas_atualizar(unsigned a) { (void)a; }
 int teste_pessoas_n(const char *t) { (void)t; return 0; }
 unsigned teste_pessoas_geracao(void) { return 0; }
 void teste_guia(void) {}
+static int fichas, fichaIdx = -1;
+void teste_ficha(const int *idx, int n) { fichas += n; fichaIdx = idx[0]; }
 void teste_logo(const char *url, const char *nome, GfxRect r, float w, float h, float c, float a) {
   (void)url; (void)nome; (void)r; (void)w; (void)h; (void)c; (void)a;
 }
@@ -518,11 +521,16 @@ int main(void) {
       for (int q = 0; q < 90; q++) spot_atualizar(1.0f / 60, 300u + (unsigned)q);
       alto = corpoH;
       check(kbAberto && prevA == 0, "com o teclado aberto nao ha previa");
+      fichas = 0;
       entrarLista();
       for (int q = 0; q < 90; q++) { spot_atualizar(1.0f / 60, 400u + (unsigned)q); junto |= prevA > .3f && kbAnim > .3f; }
       check(!kbAberto && prevA == 1 && !strcmp(prevL.chave, lin[focoL].chave), "o resultado em foco vira a previa");
       check(!junto && fabsf(corpoH - alto) < 1.0f, "teclado e previa nao se sobrepoem e a ilha nao muda de altura");
       check(fabsf(lin[focoL].h - SP_R(80)) < .1f, "linha de 80 na tela");
+      check(fichas == 1 && fichaIdx == lin[focoL].ref, "parar num titulo pede a ficha dele uma vez");
+      { int f0 = fichas;   // correndo pela lista ninguem para: nenhum pedido
+        for (int p = 0; p < 6; p++) { tvMover(0, p % 2 ? -1 : 1); for (int q = 0; q < 6; q++) spot_atualizar(1.0f / 60, 700u + (unsigned)(p * 6 + q)); }
+        check(fichas == f0, "passar correndo nao pede ficha"); }
       { int antes = focoL; tvMover(0, 1); check(focoL > antes, "Baixo desce uma linha"); }
       { int vaza = 0, parou = 1;   // desce a lista toda, quadro a quadro
         quant[0] = 12;

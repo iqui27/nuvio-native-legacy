@@ -8147,8 +8147,10 @@ static void *fioFichaCurta(void *u) {
             else snprintf(e->meta, sizeof e->meta, "%.31s", rt);
           }
         }
+        if (!e->nElenco) desc_meta_elenco(corpo, e, 1);   // a previa do Spotlight mostra quem esta no titulo
         free(corpo);
         if (e->sinopse[0]) descCatSinopse(lista[k], imdb, e->sinopse, NULL);
+        descCatBasico(lista[k], e);
         DESC_PUBLICAR(cat_completar_ficha(lista[k], e));
       }
       free(e);
