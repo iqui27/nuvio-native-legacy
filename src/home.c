@@ -5300,14 +5300,14 @@ static void home_atualizar_(float dt, Uint32 agora) {
 #define DIN_FUNDO_IMERSIVO 2
 #define DIN_FUNDO_CINZA_ESCURO 3
 #define DIN_FUNDO_BRILHO 4   // mockup F01 "Rico em foco": quase preto + a luz da arte (m6LuzDin)
-#define DIN_QUEDA          0.34f   // Imersivo: o que sobra da cor na base da tela
 #define DIN_TROCA_TAU      0.11f   // s; troca de modo ou de cor fixa: ~0,45 s
 #define DIN_IMERSIVO_TAU   0.30f   // s; ~1,2 s para assentar, sem piscada
 #define DIN_ASSENTA_MS     400u    // foco parado ha isto antes de retingir
-#define DIN_IMERSIVO_L0    0.20f   // faixa de L (OKLab) do Imersivo: 0,05 de largura
-#define DIN_IMERSIVO_L1    0.25f
-static const float DIN_CINZA[3] = { 28 / 255.0f, 28 / 255.0f, 30 / 255.0f };   // #1C1C1E
-static const float DIN_CINZA_ESCURO[3] = { 26 / 255.0f, 27 / 255.0f, 31 / 255.0f }; // #1A1B1F; base ~#0E0F12
+static const float DIN_CINZA[3] = { 28 / 255.0f, 28 / 255.0f, 31 / 255.0f };   // #1C1C1F
+#define DIN_QUEDA_BASE 0.46f   // as cinco opcoes caem igual para a base
+#define DIN_COR_L      0.235f  // OKLab: o mesmo peso de luz do Cinza
+#define DIN_COR_CROMA  0.052f
+static const float DIN_CINZA_ESCURO[3] = { 16 / 255.0f, 16 / 255.0f, 18 / 255.0f };   // #101012; base ~#070708
 static char  dinColArte[512];   // banner de colecao mostrado ("" = nenhum), ver dinArteColecao
 static float dinColAlfa = 0.0f;
 static float dinCor[3]  = { 28 / 255.0f, 28 / 255.0f, 30 / 255.0f };
@@ -5329,8 +5329,10 @@ static void dinTinge(const float rgb[3], float l0, float l1, float fator, float 
 }
 static void dinCorDaArte(const char *arte) {
   CorvivaPaleta p;
-  if (!arte || !arte[0] || !corviva_paleta(arte, &p) || !p.ok) return;   // mantem a cor
-  dinTinge(p.acento, DIN_IMERSIVO_L0, DIN_IMERSIVO_L1, 0.45f, 0.045f, dinAlvo);
+  if (!arte || !arte[0]) return;
+  tex_publicar_paleta(arte);
+  if (!corviva_paleta(arte, &p) || !p.ok) return;   // mantem a cor
+  dinTinge(p.acento, DIN_COR_L, DIN_COR_L, 0.55f, DIN_COR_CROMA, dinAlvo);
 }
 // Um passo do fundo: escolhe o alvo do modo e cruza dinCor ate ele. Devolve dt.
 static float dinPasso(Uint32 agora, const char *arte) {
@@ -5338,33 +5340,20 @@ static float dinPasso(Uint32 agora, const char *arte) {
   float dt = dinUlt ? (float)(agora - dinUlt) / 1000.0f : 0.0f, tau = DIN_TROCA_TAU, e;
   if (dt > 0.1f) dt = 0.1f;
   dinUlt = agora ? agora : 1u;
-  if (modo == DIN_FUNDO_CINZA) {
-    memcpy(dinAlvo, DIN_CINZA, sizeof dinAlvo); dinQuedaAlvo = 1.0f;
-  } else if (modo == DIN_FUNDO_CINZA_ESCURO || modo == DIN_FUNDO_BRILHO) {
-    // FUNDO DA PRANCHA (FnOT8, lpX5t, NBVEE; dono, 14/12/2026): quase preto
-    // #0A0A09 com um toque do matiz da arte em foco. Mesma espera do Imersivo
-    // (so retinge com o foco parado), mas L muito baixo e croma com teto
-    // pequeno: o fundo nunca "pisca de cor" (#205), so esquenta ou esfria.
-    static const float PRETO_PRANCHA[3] = { 10 / 255.0f, 10 / 255.0f, 9 / 255.0f };
-    CorvivaPaleta pp;
-    dinQuedaAlvo = 0.56f; tau = DIN_IMERSIVO_TAU;
-    if (arte && arte[0] && strcmp(arte, dinArteVista)) {
-      snprintf(dinArteVista, sizeof dinArteVista, "%s", arte);
-      dinVistaDesde = dinUlt;
-    }
-    if (arte && arte[0] && strcmp(dinArteVista, dinArteAssentada) &&
-        (!dinArteAssentada[0] || dinUlt - dinVistaDesde >= DIN_ASSENTA_MS))
-      snprintf(dinArteAssentada, sizeof dinArteAssentada, "%s", dinArteVista);
-    if (dinArteAssentada[0] && corviva_paleta(dinArteAssentada, &pp) && pp.ok)
-      dinTinge(pp.acento, 0.15f, 0.19f, 0.40f, 0.030f, dinAlvo);
-    else if (primeiro || !dinArteAssentada[0])
-      memcpy(dinAlvo, PRETO_PRANCHA, sizeof dinAlvo);
-  } else if (modo == DIN_FUNDO_COR) {
+  // AS CINCO OPCOES NO MESMO PADRAO (dono, 24/12/2026: "mesmo padrao de
+  // qualidade, melhor contraste, premium"): mesma queda para a base, luz com teto
+  // (o cinza #898C93 do contador fica >= 4,5:1 em todas) e UMA fonte de cor so, o
+  // cartao em foco. Antes a base vinha do destaque e a luz do cartao: duas cores
+  // de titulos diferentes na mesma tela.
+  dinQuedaAlvo = DIN_QUEDA_BASE;
+  if (modo == DIN_FUNDO_CINZA) memcpy(dinAlvo, DIN_CINZA, sizeof dinAlvo);
+  else if (modo == DIN_FUNDO_CINZA_ESCURO || modo == DIN_FUNDO_BRILHO) memcpy(dinAlvo, DIN_CINZA_ESCURO, sizeof dinAlvo);
+  else if (modo == DIN_FUNDO_COR) {
     float c[3];
     ajustes_fundo_din_cor(c);
-    dinTinge(c, 0.27f, 0.27f, 0.5f, 0.07f, dinAlvo); dinQuedaAlvo = 1.0f;
+    dinTinge(c, DIN_COR_L, DIN_COR_L, 0.55f, DIN_COR_CROMA, dinAlvo);
   } else {
-    dinQuedaAlvo = DIN_QUEDA; tau = DIN_IMERSIVO_TAU;
+    tau = DIN_IMERSIVO_TAU;
     if (arte && arte[0] && strcmp(arte, dinArteVista)) {   // o foco andou: recomeca a espera
       snprintf(dinArteVista, sizeof dinArteVista, "%s", arte);
       dinVistaDesde = dinUlt;
@@ -5382,21 +5371,17 @@ static float dinPasso(Uint32 agora, const char *arte) {
 // A arte de onde a cor sai: a do destaque no ar, ou (sem destaque) a do
 // primeiro cartao da fileira em foco — a mesma escolha de antes, sem textura.
 static const char *dinArteDaCor(void) {
-  const Fileira *f;
-  int idx, deitado;
   if (dinColArte[0] && dinColAlfa > 0.3f) return dinColArte;   // colecao em foco
-  if (ajustes_hero_ligado()) return arte_por_identidade(heroAtual, 2);
-  if (foco.fileira < 0 || foco.fileira >= nFileiras) return NULL;
-  f = &fileiras[foco.fileira];
-  if (f->tipo == FILEIRA_SOCIAL || f->tipo == FILEIRA_CATALOGOS) return NULL;
-  idx = fileiraItemIndice(f, 0);
-  if (idx < 0) return NULL;
-  deitado = editorial(f->tipo) || f->tipo == FILEIRA_LARGA ||
-            f->tipo == FILEIRA_HEROI ||
-            f->tipo == FILEIRA_CONTINUE || f->tipo == FILEIRA_RETORNO ||
-            (f->tipo != FILEIRA_POSTER && f->tipo != FILEIRA_TOP10_NUM &&
-             f->tipo != FILEIRA_TOP10 && ajustes_posteres_deitados());
-  return arte_por_identidade(idx, deitado);
+  if (!focoHero && foco.fileira >= 0 && foco.fileira < nFileiras) {
+    const Fileira *f = &fileiras[foco.fileira];
+    if (f->tipo == FILEIRA_SOCIAL) return m6_social_arte_foco();
+    if (f->tipo != FILEIRA_CATALOGOS && foco.coluna >= 0 && foco.coluna < f->n) {
+      const char *a = arte_por_identidade(fileiraItemIndice(f, f->stackN ? foco.coluna * 3 : foco.coluna), 2);
+      if (a && *a) { (void)tex_obter_larg(a, 480.0f); return a; }   // a mesma copia da luz; a paleta sai dela
+    }
+    return NULL;
+  }
+  return ajustes_hero_ligado() ? arte_por_identidade(heroAtual, 2) : NULL;
 }
 // O BANNER DA COLECAO NA DINAMICA. Com o foco num grupo de colecao o destaque
 // ja rolou para fora, entao o banner da pasta focada entra por tras do cabecalho
@@ -5443,6 +5428,8 @@ static float m6DinHeroAlfa(void) {
   return 1.0f - anim_suave(anim_clamp(-dinHeroY() / M6_DIN_SUBIDA, 0.0f, 1.0f));
 }
 
+#define SALA_ASSENTA_MS 350u    // foco parado ha isto antes de trocar a luz (#205: nada de piscar por seta)
+#define SALA_TROCA_MS   1100.0f
 static void m6LuzDin(Uint32 agora) {
   static char atual[sizeof ((CatItem *)0)->backdrop], anterior[sizeof atual];
   static uint64_t sessao;
@@ -5472,6 +5459,11 @@ static void m6LuzDin(Uint32 agora) {
       arte = arte_por_identidade(fileiraItemIndice(f, c), 2);
     }
   }
+  if (!m6_ativo() && arte && *arte) {
+    static char vista[sizeof atual]; static Uint32 desde;
+    if (strcmp(vista, arte)) { snprintf(vista, sizeof vista, "%s", arte); desde = agora; }
+    if (atual[0] && (agora - desde < SALA_ASSENTA_MS || (float)(agora - inicio) < SALA_TROCA_MS)) arte = NULL;
+  }
   if (arte && *arte && strcmp(atual, arte)) {
     GLuint src = tex_obter_larg(arte, 480.0f);
     if (src && gfx_desfocado_tela(src, arte, 140.0f)) {
@@ -5481,10 +5473,11 @@ static void m6LuzDin(Uint32 agora) {
     }
   }
   if (!atual[0]) return;
-  const float duracao = ajustes_animacoes_reduzidas() ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_EXIT_MS;
+  const float duracao = ajustes_animacoes_reduzidas() ? NV_MOTION_FADE_REDUCED_MS
+                      : !m6_ativo() ? SALA_TROCA_MS : NV_MOTION_EXIT_MS;
   const float t = anim_suave(anim_clamp((float)(agora - inicio) / duracao, 0.0f, 1.0f));
   const float alpha = .60f * luz * (1.0f - (NV_C_FLOW00_HERO_SCRIM_65 & 255u) / 255.0f);
-  if (gfx_home_estilo >= 2) {
+  if (!m6_ativo()) {
     // A LUZ DA SALA segue o cartao em foco, com mola, e troca de cor junto.
     static float sx = 0.3f, sy = 0.6f; static Uint32 ult;
     float dt = ult ? fminf((float)(agora - ult) / 1000.0f, 0.1f) : 0.0f, ax = sx, ay = sy;
@@ -5492,8 +5485,8 @@ static void m6LuzDin(Uint32 agora) {
     if (temItemFoco && !focoHero) { ax = (itemFoco.rect.x + itemFoco.rect.w * 0.5f) / NV_TELA_W;
                                     ay = (itemFoco.rect.y + itemFoco.rect.h * 0.5f) / NV_TELA_H; }
     ax = anim_clamp(ax, 0.0f, 1.0f); ay = anim_clamp(ay, 0.1f, 1.0f);
-    sx = anim_mola(sx, ax, dt, 5.0f); sy = anim_mola(sy, ay, dt, 5.0f);
-    const float A = 0.62f * luz;
+    sx = anim_mola(sx, ax, dt, 2.4f); sy = anim_mola(sy, ay, dt, 2.4f);
+    const float A = 0.86f * luz;
     const char *cs[] = { anterior, atual };
     const float as[] = { A * (1.0f - t) / (1.0f - A * t), A * t };
     GLuint ts[2] = { 0, 0 }; float aspS[2] = { 0, 0 };
@@ -5526,7 +5519,8 @@ static void desenhaFundoDin(Uint32 agora) {
     gfx_fundo_din_desenhar(dinCor, dinQueda);
   // BRILHO (dono, 14/12/2026): a arte em foco, bem desfocada, acende o
   // fundo atras das fileiras — a mesma luz da M6 Dinamica (mockup F01).
-  if (ajustes_fundo_din() == DIN_FUNDO_BRILHO || gfx_home_estilo >= 2) m6LuzDin(agora);
+  // O fundo e escolha da pessoa, a mesma em todo acabamento de cartao.
+  if (ajustes_fundo_din() == DIN_FUNDO_BRILHO) m6LuzDin(agora);
   if (!layout_desktop_ativo()) dinArteColecao(dt);
 }
 

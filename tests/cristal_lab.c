@@ -62,16 +62,18 @@ static const struct { const char *chave, *titulo; int tipo, n; } F[] = {
 };
 #define NFIL (int)(sizeof F / sizeof *F)
 static SDL_Window *jan; static int dw, dh;
-static const char *dirLab; static int acab = 1;
+static const char *dirLab; static int acab = 1, fundo = 2, cor = 12;
 // Pelo mesmo arquivo que a TV le: exercita o ajuste de verdade.
 static void ajusta(int v) {
-  static const char *N[] = { "Padrão", "Cristal", "Projeção" }; char c[800], t[200];
+  static const char *N[] = { "Padrão", "Cristal", "Projeção" }; char c[800], t[300];
   acab = v; snprintf(c, sizeof c, "%s/ajustes.txt", dirLab);
   FILE *a = fopen(c, "w");
-  fprintf(a, "idioma 1\ntrailerHero 0\nhomeLayoutLocal 2\nheroSectionEnabled 1\nfundoDinamicaLocal 3\nmodernLandscapePostersEnabled 0\nacabamentoCartaoLocal %d\n", v);
+  fprintf(a, "idioma 1\ntrailerHero 0\nhomeLayoutLocal 2\nheroSectionEnabled 1\nfundoDinamicaLocal %d\nfundoDinamicaCorLocal %d\nmodernLandscapePostersEnabled 0\nacabamentoCartaoLocal %d\n", fundo, cor, v);
   fclose(a); ajustes_dir(dirLab);
   if (ajustes_cartao_acab() != v) printf("[lab] AJUSTE NAO PEGOU %d\n", v);
-  snprintf(t, sizeof t, "Nuvio · Laboratório Cristal · %s   (setas navegam · 1 Padrão · 2 Cristal · 3 Projeção · F tela cheia)", N[v]);
+  static const char *FN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro", "Brilho" };
+  extern const char *ajustes_lab_cor_nome(int);
+  snprintf(t, sizeof t, "Nuvio Lab · %s · fundo %s%s%s   (1 2 3 cartão · B fundo · N cor · F tela cheia)", N[v], FN[fundo], fundo == 1 ? " " : "", fundo == 1 ? ajustes_lab_cor_nome(cor) : "");
   SDL_SetWindowTitle(jan, t);
 }
 static void medir(void) { SDL_GL_GetDrawableSize(jan, &dw, &dh); glViewport(0, 0, dw, dh); gfx_tamanho_alvo(dw, dh); }
@@ -102,6 +104,9 @@ static void quadro(const char *shot) {
 static void tecla(SDL_Keycode k) {
   SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = k; home_evento(&e);
   e.type = SDL_KEYUP; home_evento(&e);
+}
+const char *ajustes_lab_cor_nome(int i) {
+  static const char *C[] = { "0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16" }; return C[i % 17];
 }
 int main(int argc, char **argv) {
   static CatItem it[200]; static CatFileira fl[NFIL]; char c1[800]; int ini = 0; (void)argc; (void)argv;
@@ -160,6 +165,8 @@ int main(int argc, char **argv) {
     static char b[4000]; snprintf(b, sizeof b, "%s", rot); for (int i = 0; i < 90; i++) quadro(NULL);
     for (char *p = strtok(b, ","); p; p = strtok(NULL, ",")) {
       if (!strncmp(p, "shot:", 5)) quadro(p + 5);
+      else if (*p == 'b') { fundo = atoi(p + 1); ajusta(acab); }
+      else if (*p == 'c') { cor = atoi(p + 1); ajusta(acab); }
       else if (*p == 's') { int n = atoi(p + 1); pior = 0; while (n--) quadro(NULL); printf("[lab] pior quadro %.0f ms\n", pior); }
       else if (*p >= '1' && *p <= '3') ajusta(*p - '1');
       else { tecla(!strcmp(p,"down") ? SDLK_DOWN : !strcmp(p,"up") ? SDLK_UP : !strcmp(p,"left") ? SDLK_LEFT : SDLK_RIGHT); quadro(NULL); }
@@ -176,6 +183,8 @@ int main(int argc, char **argv) {
       if (e.type == SDL_KEYDOWN) {
         if (k == SDLK_ESCAPE) return 0;
         if (k == SDLK_f) SDL_SetWindowFullscreen(jan, SDL_GetWindowFlags(jan) & SDL_WINDOW_FULLSCREEN_DESKTOP ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+        if (k == SDLK_b) ajusta((fundo = (fundo + 1) % 5, acab));
+        if (k == SDLK_n) { fundo = 1; cor = (cor + 1) % 17; ajusta(acab); }
         if (k == SDLK_TAB) ajusta(acab ? 0 : 1);
         if (k >= SDLK_1 && k <= SDLK_3) { ajusta(k - SDLK_1); continue; }
       }

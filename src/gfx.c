@@ -2214,10 +2214,13 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    return;\n"
   "  }\n"
   "  vec2 e = (vUv - uPar) * vec2(1.05, 1.25);\n"
-  "  float a = 0.12 + 0.88 * exp(-dot(e, e) * 2.6);\n"
+  "  float a = 0.05 + 0.95 * exp(-dot(e, e) * 4.2);\n"
   "  vec3 c = uG4p.rgb * mix(1.0, uG4p.a, smoothstep(0.0, 1.0, vUv.y));\n"
   "  if (uG4c0.y > 0.0) c = mix(c, tinta(texture2D(uTexB, clamp(coverAsp(vUv, uTexAspB), 0.0, 1.0)).rgb, 3.4), a * uG4c0.y);\n"
   "  if (uG4c0.x > 0.0) c = mix(c, tinta(texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb, 3.4), a * uG4c0.x);\n"
+  // TETO DE LUZ do fundo: o texto cinza por cima fica >= 4,5:1 com qualquer arte.
+  "  float l = max(dot(c, vec3(0.299,0.587,0.114)), max(c.r, max(c.g, c.b)) * 0.60);\n"
+  "  c *= 0.150 / (0.150 + l * l / (0.150 + l));\n"
   "  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n"
   "}\n",
   [GFX_CRISTAL_R] =
