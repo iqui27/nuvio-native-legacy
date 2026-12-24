@@ -1253,7 +1253,7 @@ float ilha_relogio_largura(void) {
   int ds = desempenho_forma();
   float w, bw, bh;
   atualizarHora();
-  if (clockSocial) w = larguraHoraPerfil((float)txt_largura(TXT_VOD_22M, hora));
+  if (clockSocial) w = larguraHoraPerfil((float)txt_largura(TXT_PG_RELOGIO, hora));
   else {
     w = PAD_E + PAD_D + (float)txt_largura(TXT_PG_RELOGIO, hora);
     if (layout_tv_ativo() && clockProfile) w += NV_SP_FLOW00_ROW + NV_TXT_NUM_SIZE;
@@ -1647,8 +1647,9 @@ static float larguraConteudo(int m, TxtLinha *t1, TxtLinha *t2) {
   float w;
   t1->w = t1->h = 0; t2->w = t2->h = 0;
   if (m == M_RELOGIO) {
-    if (clockSocial) *t1 = txt_linha(TXT_VOD_22M, hora, 255, 255, 255, 255);
-    else *t1 = txt_linha(clockSettings?TXT_ILHA_NOME:TXT_PG_RELOGIO, hora, 244, 245, 248, 255);
+    // Um corpo so em todas as telas (26, o da 2.0.8).
+    if (clockSocial) *t1 = txt_linha(TXT_PG_RELOGIO, hora, 255, 255, 255, 255);
+    else *t1 = txt_linha(TXT_PG_RELOGIO, hora, 244, 245, 248, 255);
     { float pw = sensePrefixoW();
       // Relogio desligado com o Sense na pilula: sem hora, enquete nem perfil;
       // a escuta (4) guarda a medida virtual de repouso para a faixa.
@@ -2188,7 +2189,7 @@ static void cabecalhoDiario(GfxRect m, float a) {
   float x = m.x + m.w - 24.0f - PERFIL_AVATAR;
   float y = m.y + 16.0f, cy = y + PERFIL_AVATAR * .5f;
   float divisor = x - PERFIL_VAO - 1;
-  TxtLinha l = txt_linha(TXT_VOD_22M, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  TxtLinha l = txt_linha(TXT_PG_RELOGIO, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   txt_desenhar_alpha(l, divisor - PERFIL_VAO - l.w, cy - l.h * .5f, a);
   gfx_cor((GfxRect){divisor, cy - PERFIL_SEPARADOR_H * .5f, 1, PERFIL_SEPARADOR_H},
           0, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
@@ -3423,7 +3424,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       x = NV_TELA_W - nv_inset_d - 48.0f / gfx_escala_txt();
       y = nv_inset_t + PERFIL_TOPO / gfx_escala_txt();
       dir = 1;
-      w = fmaxf(177.0f, (float)txt_largura(TXT_VOD_22M, hora) + 115.0f);
+      w = fmaxf(177.0f, (float)txt_largura(TXT_PG_RELOGIO, hora) + 115.0f);
       h = 70.0f;
     }
     GfxRect r = { dir ? x - w : x, y, w, h }, R = r;
