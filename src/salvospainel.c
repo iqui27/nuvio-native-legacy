@@ -7404,8 +7404,9 @@ typedef struct {
   int vidro, amigos, leves, minimos, fosco, contorno;
 } SpPiso;
 static SpPiso pisoChave, pisoAnterior;
-static int pisoPronto, pisoNaTela, fundoParado, pisosCopiados, pisoDesligado;
+static int pisoPronto, pisoNaTela, pisoUsado, fundoParado, pisosCopiados, pisoDesligado;
 int  spainel_n_pisos(void) { return pisosCopiados; }
+int  spainel_no_piso(void) { return pisoUsado; }
 void spainel_piso_teste(int ligado) { pisoDesligado = !ligado; pisoPronto = 0; }
 static const Uint32 SP_FUNDO_REFAZ_MS[] = { 400, 1500, 4000 };
 #define SP_FUNDO_FALTA_MS   150
@@ -8847,7 +8848,7 @@ static void desenharPainel(Uint32 agora) {
   int noPiso = pisoNaTela && !memcmp(&piso, &pisoChave, sizeof piso);
   // A copia que esta na tela ja nao serve: volta o fundo limpo e pinta tudo.
   if (pisoNaTela && !noPiso) { gfx_snap_desenhar(); pisoPronto = 0; }
-  pisoNaTela = 0;
+  pisoNaTela = 0; pisoUsado = noPiso;
 
   // MATERIAL: no Vidro a Home fica nitida sob um veu de 45 % e so o miolo do
   // painel usa o blur compartilhado do modal. A Home continua congelada no snap,
