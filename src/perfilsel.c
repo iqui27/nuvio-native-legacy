@@ -6,6 +6,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "tex_cache.h"
+#include "horizonte.h"
 #include "gif.h"
 #include "anim.h"
 #include "f07_motion.h"
@@ -65,6 +66,9 @@ extern void     p8_veu_liberar(void) P8_WEAK;
 extern GLuint   avatar_store_textura(int indice) P8_WEAK;
 extern int      layout_modo_mobile(void) P8_WEAK;
 extern GLuint   tex_obter_hero(const char *caminho) P8_WEAK;
+extern int tex_horizonte(const char *caminho, unsigned char *out) P8_WEAK;
+extern int gfx_cinema_horizonte(GfxRect r, GLuint tex, float ancora, const unsigned char *hz, int n,
+                         const float veu[3], float a) P8_WEAK;
 extern GLuint   tex_obter_logo_larg_qualquer(const char *caminho, float largLayout) P8_WEAK;
 extern int      tex_falhou(const char *caminho) P8_WEAK;
 extern float    tex_aspecto(const char *caminho) P8_WEAK;
@@ -2786,13 +2790,20 @@ static void p8DesenharCinema(float a) {
   if (cinA <= 0.002f) return;
 
   // Ponte suave a partir de Y=630. Como em martian-fade, a arte passa
-  // de transparente a opaca nos primeiros 45% e deixa o veu vivo por baixo.
+  // de transparente a opaca nos primeiros 62% e deixa o veu vivo por baixo.
   GfxRect painel = { 0.0f, 630.0f, 1920.0f, 450.0f };
   float asp = P8_TEM(tex_aspecto) ? tex_aspecto(md->backdropUrl) : (16.0f / 9.0f);
   gfx_tex_aspect_atual = asp > 0.01f ? asp : 16.0f / 9.0f;
-  gfx_rect(painel, md->texBackdrop, GFX_VITRINE, 0.0f, 0.59f, -0.45f, 0.0f,
-           GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_L), GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_R),
-           GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_B), cinA);
+  const float veu[3] = { GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_L), GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_R),
+                         GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_B) };
+  unsigned char hz[HORIZ_N];
+  // Com ceu, a paisagem e recortada no horizonte e o veu continua atras dela.
+  // Sem horizonte claro (rosto, interior), um degrade longo.
+  if (!P8_TEM(tex_horizonte) || !P8_TEM(gfx_cinema_horizonte) ||
+      !tex_horizonte(md->backdropUrl, hz) ||
+      !gfx_cinema_horizonte(painel, md->texBackdrop, 0.59f, hz, HORIZ_N, veu, cinA))
+    gfx_rect(painel, md->texBackdrop, GFX_VITRINE, 0.0f, 0.59f, -0.62f, 0.0f,
+             veu[0], veu[1], veu[2], cinA);
   gfx_tex_aspect_atual = 0.0f;
 
   // Kicker em X=128, Y=805

@@ -2,6 +2,7 @@
 #include "android.h"
 #endif
 #include "tex_cache.h"
+#include "horizonte.h"
 #include "tick32.h"
 #include "marco.h"
 #include "gif.h"
@@ -196,6 +197,9 @@ typedef struct {
   // fundo proprio), -2 quando a borda e transparente (logo recortado), -1
   // enquanto nao se sabe. Ver tex_cor_fundo.
   int corR, corG, corB;
+  // Horizonte da arte larga (horizonte.h), para a previa de Perfis.
+  int temHoriz;
+  unsigned char horiz[HORIZ_N];
   // FURA A FILA. Arte que OCUPA A TELA — o hero da home, o fundo do detalhe —
   // é uma só, é a que a pessoa está olhando, e ela entrava na mesma fila FIFO
   // dos pôsteres da fileira. MEDIDO no aparelho do @rawldon (#55): `pend=17`
@@ -3645,6 +3649,10 @@ static int threadDecode(void *arg) {
         else corR = -2; }
     }
 
+    unsigned char horiz[HORIZ_N];
+    int temHoriz = conv && conv->format->BytesPerPixel == 4 && conv->w >= 900 && opaca &&
+      horizonte_medir((const unsigned char *)conv->pixels, conv->w, conv->h, conv->pitch, horiz);
+
     // COR VIVA: a paleta sai DAQUI, dos pixels que este fio ja tem — nenhuma
     // leitura de volta da GPU, nenhum decode a mais. corviva_extrair amostra
     // uma grade de 32x18 (576 pontos) e nao aloca nada. O custo vai ao log UMA
@@ -3734,6 +3742,8 @@ static int threadDecode(void *arg) {
       itens[idx].croma = cromaMedia;
       itens[idx].desvio1 = desvio1;
       itens[idx].opaco1 = opaco1;
+      itens[idx].temHoriz = temHoriz;
+      if (temHoriz) memcpy(itens[idx].horiz, horiz, sizeof horiz);
       itens[idx].corR = corR; itens[idx].corG = corG; itens[idx].corB = corB;
       itens[idx].sup = conv;
       if (conv) {
@@ -5022,6 +5032,17 @@ int tex_logo_tom_unico(const char *caminho) {
   BUSCA_MEDIDA(i, caminho, h);
   if (i >= 0 && itens[i].tex && itens[i].desvio1 > 0)
     r = (itens[i].desvio1 - 1) <= NV_LOGO_TOM_UNICO_DESVIO;
+  SDL_UnlockMutex(mtx);
+  return r;
+}
+
+int tex_horizonte(const char *caminho, unsigned char *out) {
+  int r = 0, i;
+  unsigned long h;
+  if (!caminho || !*caminho) return 0;
+  h = hashCaminho(caminho);
+  BUSCA_MEDIDA(i, caminho, h);
+  if (i >= 0 && itens[i].tex && itens[i].temHoriz) { memcpy(out, itens[i].horiz, HORIZ_N); r = 1; }
   SDL_UnlockMutex(mtx);
   return r;
 }

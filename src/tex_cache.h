@@ -42,6 +42,9 @@ GLuint tex_obter(const char *caminho);
 // home, backdrop do detalhe, arte do player). Com o teto comum de 960 essas
 // tres eram decodificadas com metade da resolucao e ampliadas na tela.
 GLuint tex_obter_hero(const char *caminho);
+// Copia o horizonte medido no decode (horizonte.h, HORIZ_N bytes). 0 = a arte
+// nao tem ceu com horizonte claro, ou ainda nao chegou.
+int tex_horizonte(const char *caminho, unsigned char *out);
 // Stage backgrounds: fixed 1280px ceiling, independent of quality/buffer scale.
 GLuint tex_obter_palco(const char *caminho);
 // Idem, sem furar a fila (vizinho do carrossel; ver tex_cache.c).

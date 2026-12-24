@@ -1543,7 +1543,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // Cinema do Fluxo00. A imagem e os dois veus entram juntos em alfa
   // sobre o fundo vivo. A borda superior nunca cobre a cor de cada perfil.
   "  if (uPar.y < 0.0) {\n"
-  "    float fade = clamp(vUv.y / -uPar.y, 0.0, 1.0);\n"
+  "    float fade = smoothstep(0.0, 1.0, vUv.y / -uPar.y);\n"
   "    float esq = uCor.r * max(1.0 - vUv.x / 0.55, 0.0);\n"
   "    float dir = uCor.g * max((vUv.x - 0.55) / 0.45, 0.0);\n"
   "    float base = uCor.b * max((vUv.y - 0.25) / 0.75, 0.0);\n"
@@ -2616,6 +2616,8 @@ static void desfEncerrar(void);
 static void iconesEncerrar(void);
 static void vidLiberar(void);
 static int heroM6Falhou;
+static GLuint veuFitaProg, veuFitaVbo, cineProg;
+static int veuFitaFalhou, cineFalhou;
 
 static unsigned gfxCtxGen = 1u;
 unsigned gfx_ctx_geracao(void) { return gfxCtxGen; }
@@ -2631,6 +2633,11 @@ void gfx_encerrar(void) {
   desfEncerrar();
   vidLiberar();
   gfx_brilho_encerrar();
+  if (veuFitaProg) { glDeleteProgram(veuFitaProg); veuFitaProg = 0; }
+  if (veuFitaVbo) { glDeleteBuffers(1, &veuFitaVbo); veuFitaVbo = 0; }
+  veuFitaFalhou = 0;
+  if (cineProg) { glDeleteProgram(cineProg); cineProg = 0; }
+  cineFalhou = 0;
   if (loteProg) { glDeleteProgram(loteProg); loteProg = 0; }
   if (loteVbo) { glDeleteBuffers(1, &loteVbo); loteVbo = 0; }
   if (quadVbo) { glDeleteBuffers(1, &quadVbo); quadVbo = 0; }
@@ -4841,6 +4848,211 @@ int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a) {
                       x1, y0, 1, 0,  x1, y1, 1, 1,  x0, y1, 0, 1 };
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
     glDrawArrays(GL_TRIANGLES, 0, 6); }
+  glDisableVertexAttribArray(1);
+  glBindBuffer(GL_ARRAY_BUFFER, quadVbo);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
+  ambIntacta = 0;
+  return 1;
+}
+
+// --- VEU DE PERFIS: fitas em malha -----------------------------------------
+// O raster de 320x180 (p8_veu.c) ficava com a fita em degraus de 6 px. Aqui
+// cada fita e uma tira que so cobre a propria area, e o fragmento tira a borda
+// da distancia em pixels. Soma na cor e preserva o alfa do destino.
+static GLuint veuFitaProg, veuFitaVbo;
+static GLint veuFitaTela, veuFitaRet, veuFitaCor, veuFitaLinha, veuFitaModo, veuFitaAlfa;
+static int veuFitaFalhou;
+static const char *VEU_FITA_VS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\nprecision highp float;\n#endif\n"
+  "attribute vec2 aPos;\nattribute vec4 aDado;\nattribute float aInc;\n"
+  "varying vec4 vDado;\nvarying vec3 vUv;\n"
+  "uniform vec2 uTela;\nuniform vec4 uRet;\n"
+  "void main(){ vDado = aDado; vUv = vec3(aPos, aInc); vec2 p = uRet.xy + aPos*uRet.zw;\n"
+  "  gl_Position = vec4(p.x/uTela.x*2.0-1.0, 1.0-p.y/uTela.y*2.0, 0.0, 1.0); }\n";
+static const char *VEU_FITA_FS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n#endif\n"
+  "varying vec4 vDado;\nvarying vec3 vUv;\n"
+  "uniform vec4 uRet;\nuniform vec3 uCor;\nuniform float uLinha;\nuniform float uModo;\nuniform float uAlfa;\n"
+  "void main(){\n"
+  "  float w = 0.0;\n"
+  "  if (uModo > 0.5) { w = max(0.0, 1.0 - dot(vDado.xy, vDado.xy)); w = w*w*vDado.z; }\n"
+  "  else {\n"
+  "    float px = abs(vDado.x)*uRet.w*vUv.z, vao = abs(vDado.y)*uRet.w;\n"
+  "    float q = vDado.x/(abs(vDado.y) < 0.001 ? 0.001 : vDado.y);\n"
+  "    if (q >= 0.0 && q < 1.0) {\n"
+  "      vec3 z = vec3(0.10, 0.29, 0.62);\n"
+  "      vec3 fio = max(vec3(0.0), 1.0 - abs(vec3(q) - z)*vao);\n"
+  "      w = (1.0-q)*(1.0-q)*vDado.w*min(px + 0.5, 1.0) + 0.10*vDado.z*dot(1.0 - z, fio);\n"
+  "    }\n"
+  "    w += uLinha*vDado.z*max(0.0, 1.0 - px/1.5);\n"
+  // Mesma mascara eliptica do raster (centro 50%, 42%).
+  "    float r = length(vec2((vUv.x-0.5)*1.41421, (vUv.y-0.42)*1.2192));\n"
+  "    w *= r < 0.49 ? 0.6 + 0.4*clamp((r-0.05)/0.44, 0.0, 1.0) : 1.0 - 0.6*clamp((r-0.49)/0.38, 0.0, 1.0);\n"
+  "  }\n"
+  "  float n = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;\n"
+  "  gl_FragColor = vec4(uCor*(w*uAlfa) + (w > 0.0 ? n/255.0 : 0.0), 1.0);\n"
+  "}\n";
+int gfx_veu_pronto(void) {
+  if (veuFitaProg) return 1;
+  if (veuFitaFalhou) return 0;
+  GLuint vs = compila(GL_VERTEX_SHADER, VEU_FITA_VS);
+  GLuint fs = compila(GL_FRAGMENT_SHADER, VEU_FITA_FS);
+  GLuint p = glCreateProgram();
+  GLint ok = 0;
+  glAttachShader(p, vs); glAttachShader(p, fs);
+  glBindAttribLocation(p, 0, "aPos"); glBindAttribLocation(p, 1, "aDado"); glBindAttribLocation(p, 2, "aInc");
+  linkOcorreu = 1;
+  glLinkProgram(p);
+  glGetProgramiv(p, GL_LINK_STATUS, &ok);
+  glDeleteShader(vs); glDeleteShader(fs);
+  if (!ok) {
+    char log[700];
+    glGetProgramInfoLog(p, 700, NULL, log);
+    printf("gfx link fitas do veu: %s\n", log);
+    glDeleteProgram(p);
+    veuFitaFalhou = 1;
+    return 0;
+  }
+  veuFitaProg = p;
+  veuFitaTela = glGetUniformLocation(p, "uTela");
+  veuFitaRet = glGetUniformLocation(p, "uRet");
+  veuFitaCor = glGetUniformLocation(p, "uCor");
+  veuFitaLinha = glGetUniformLocation(p, "uLinha");
+  veuFitaModo = glGetUniformLocation(p, "uModo");
+  veuFitaAlfa = glGetUniformLocation(p, "uAlfa");
+  progAtual = -1;
+  if (!veuFitaVbo) glGenBuffers(1, &veuFitaVbo);
+  return 1;
+}
+int gfx_veu_malha(GfxRect r, const GfxVeuVert *v, int n, int modo,
+                  const float cor[3], float linha, float a) {
+  const GLsizei passo = (GLsizei)sizeof(GfxVeuVert);
+  if (a <= 0.001f || gfx_opacidade_grupo <= 0.0f || n < 3) return 1;
+  GFX_TR_RECT(r.x, r.y, r.w, r.h);
+  if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; }
+  if (dinPendente) dinDescarregar();
+  if (ambPendente) gfx_ambiente_descarregar();
+  if (!gfx_veu_pronto()) return 0;
+  gfx_n_rect++;
+  glUseProgram(veuFitaProg);
+  progAtual = -1;
+  gfx_n_prog++;
+  gfxBlend(1);
+  glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
+  glUniform2f(veuFitaTela, uTelaW, uTelaH);
+  glUniform4f(veuFitaRet, r.x, r.y, r.w, r.h);
+  glUniform3f(veuFitaCor, cor[0] / 255.0f, cor[1] / 255.0f, cor[2] / 255.0f);
+  glUniform1f(veuFitaLinha, linha);
+  glUniform1f(veuFitaModo, (float)modo);
+  glUniform1f(veuFitaAlfa, a * gfx_opacidade_grupo);
+  glBindBuffer(GL_ARRAY_BUFFER, veuFitaVbo);
+  glEnableVertexAttribArray(1);
+  glEnableVertexAttribArray(2);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, passo, (const void *)offsetof(GfxVeuVert, x));
+  glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, passo, (const void *)offsetof(GfxVeuVert, d));
+  glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, passo, (const void *)offsetof(GfxVeuVert, inc));
+  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)n * passo, v, GL_STREAM_DRAW);
+  glDrawArrays(modo ? GL_TRIANGLES : GL_TRIANGLE_STRIP, 0, n);
+  glDisableVertexAttribArray(2);
+  glDisableVertexAttribArray(1);
+  glBindBuffer(GL_ARRAY_BUFFER, quadVbo);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
+  glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  ambIntacta = 0;
+  return 1;
+}
+
+// --- PREVIA DE PERFIS: a arte recortada pelo horizonte ----------------------
+// A borda de cima da malha E o horizonte: o ceu nao gasta fragmento e o veu
+// vivo aparece atras das montanhas. Os dois veus sao os do GFX_VITRINE (Cinema).
+static GLuint cineProg;
+static GLint cineTela, cineRet, cineUv, cineVeu, cineAlfa;
+static int cineFalhou;
+static const char *CINE_VS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\nprecision highp float;\n#endif\n"
+  "attribute vec2 aPos;\nattribute float aHz;\n"
+  "varying vec2 vUv;\nvarying vec2 vTex;\nvarying float vDist;\n"
+  "uniform vec2 uTela;\nuniform vec4 uRet;\nuniform vec4 uUv;\n"
+  "void main(){ vUv = aPos; vTex = uUv.xy + aPos*uUv.zw; vDist = (aPos.y - aHz)*uRet.w; vec2 p = uRet.xy + aPos*uRet.zw;\n"
+  "  gl_Position = vec4(p.x/uTela.x*2.0-1.0, 1.0-p.y/uTela.y*2.0, 0.0, 1.0); }\n";
+static const char *CINE_FS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n#endif\n"
+  "varying vec2 vUv;\nvarying vec2 vTex;\nvarying float vDist;\n"
+  "uniform sampler2D uTex;\nuniform vec3 uVeu;\nuniform float uAlfa;\n"
+  "void main(){\n"
+  "  vec3 c = texture2D(uTex, vTex).rgb;\n"
+  "  c = mix(c, vec3(16.0, 12.0, 11.0)/255.0, uVeu.x*max(1.0 - vUv.x/0.55, 0.0) + uVeu.y*max((vUv.x - 0.55)/0.45, 0.0));\n"
+  "  c = mix(c, vec3(10.0, 9.0, 12.0)/255.0, uVeu.z*max((vUv.y - 0.25)/0.75, 0.0));\n"
+  // Onde a montanha passa do topo do painel, o degrade curto evita o corte reto.
+  "  float a = smoothstep(1.0, 9.0, vDist)*smoothstep(0.0, 0.14, vUv.y);\n"
+  "  float n = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;\n"
+  "  gl_FragColor = vec4(c + n/255.0, a*uAlfa);\n"
+  "}\n";
+int gfx_cinema_horizonte(GfxRect r, GLuint tex, float ancora, const unsigned char *hz, int n,
+                         const float veu[3], float a) {
+  static GLfloat v[512 * 2 * 3];
+  float ra, texAsp = gfx_tex_aspect_atual > 0.01f ? gfx_tex_aspect_atual : 16.0f / 9.0f;
+  if (!tex || !hz || n < 2 || n > 512 || cineFalhou) return 0;
+  if (a <= 0.001f || gfx_opacidade_grupo <= 0.0f) return 1;
+  if (!cineProg) {
+    GLuint vs = compila(GL_VERTEX_SHADER, CINE_VS), fs = compila(GL_FRAGMENT_SHADER, CINE_FS);
+    GLuint p = glCreateProgram();
+    GLint ok = 0;
+    glAttachShader(p, vs); glAttachShader(p, fs);
+    glBindAttribLocation(p, 0, "aPos"); glBindAttribLocation(p, 1, "aHz");
+    linkOcorreu = 1;
+    glLinkProgram(p);
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    glDeleteShader(vs); glDeleteShader(fs);
+    if (!ok) {
+      char log[700];
+      glGetProgramInfoLog(p, 700, NULL, log);
+      printf("gfx link horizonte: %s\n", log);
+      glDeleteProgram(p);
+      cineFalhou = 1;
+      return 0;
+    }
+    cineProg = p;
+    cineTela = glGetUniformLocation(p, "uTela"); cineRet = glGetUniformLocation(p, "uRet");
+    cineUv = glGetUniformLocation(p, "uUv"); cineVeu = glGetUniformLocation(p, "uVeu");
+    cineAlfa = glGetUniformLocation(p, "uAlfa");
+    if (!veuFitaVbo) glGenBuffers(1, &veuFitaVbo);
+  }
+  GFX_TR_RECT(r.x, r.y, r.w, r.h);
+  if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; }
+  if (dinPendente) dinDescarregar();
+  if (ambPendente) gfx_ambiente_descarregar();
+  gfx_n_rect++;
+  glUseProgram(cineProg);
+  progAtual = -1;
+  gfx_n_prog++;
+  gfxBlend(1);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, tex);
+  glUniform1i(glGetUniformLocation(cineProg, "uTex"), 0);
+  glUniform2f(cineTela, uTelaW, uTelaH);
+  glUniform4f(cineRet, r.x, r.y, r.w, r.h);
+  ra = r.w / r.h / texAsp;
+  if (ra > 1.0f) glUniform4f(cineUv, 0.0f, ancora * (1.0f - 1.0f / ra), 1.0f, 1.0f / ra);
+  else           glUniform4f(cineUv, 0.5f - 0.5f * ra, 0.0f, ra, 1.0f);
+  glUniform3f(cineVeu, veu[0], veu[1], veu[2]);
+  glUniform1f(cineAlfa, a * gfx_opacidade_grupo);
+  for (int i = 0; i < n; i++) {
+    float x = (float)i / (float)(n - 1), h = (float)hz[i] / 510.0f;
+    GLfloat *q = v + i * 6;
+    q[0] = x; q[1] = h; q[2] = h;
+    q[3] = x; q[4] = 1.0f; q[5] = h;
+  }
+  glBindBuffer(GL_ARRAY_BUFFER, veuFitaVbo);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 3 * (GLsizei)sizeof(GLfloat), (const void *)0);
+  glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, 3 * (GLsizei)sizeof(GLfloat), (const void *)(2 * sizeof(GLfloat)));
+  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)n * 6 * sizeof(GLfloat)), v, GL_STREAM_DRAW);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 2 * n);
   glDisableVertexAttribArray(1);
   glBindBuffer(GL_ARRAY_BUFFER, quadVbo);
   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);

@@ -654,6 +654,21 @@ GLuint gfx_tex_rgba_criar(int w, int h, const unsigned char *rgba) {
     return mockNextTex++;
 }
 
+static int malhas = 1, malhaCount = 0;
+int gfx_veu_pronto(void) { return malhas; }
+int gfx_veu_malha(GfxRect r, const GfxVeuVert *v, int n, int modo,
+                  const float cor[3], float linha, float a) {
+    (void)cor; (void)linha;
+    assert(malhas && r.w == 1920.0f && r.h == 1080.0f && n >= 3 && a > 0.0f);
+    for (int i = 0; i < n; i++) {
+        assert(isfinite(v[i].x) && isfinite(v[i].y) && isfinite(v[i].d) && isfinite(v[i].s));
+        assert(v[i].op >= 0.0f && v[i].inc > 0.0f && v[i].inc <= 1.0f);
+        if (!modo && (i & 1)) assert(v[i].y > v[i - 1].y && v[i].x == v[i - 1].x);
+    }
+    malhaCount++;
+    return 1;
+}
+
 void gfx_tex_rgba_destruir(GLuint tex) {
     assert(tex != 0);
     destroyCount++;
