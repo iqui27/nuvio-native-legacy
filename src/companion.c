@@ -110,6 +110,8 @@ static void limpar_pendencias_motor(CompMotor *m) {
   m->cmdIni = 0;
   m->cmdN = 0;
   memset(m->cmds, 0, sizeof m->cmds);
+  m->cofreN = 0;
+  memset(m->cofres, 0, sizeof m->cofres);
   m->confN = 0;
   memset(m->confs, 0, sizeof m->confs);
   m->focoCelId[0] = '\0';
@@ -239,6 +241,11 @@ static void sanitizar_estado_copia(const CompEstadoTela *in, CompEstadoTela *out
     out->acentoTinta[0] = '\0';
     out->acentoMarca[0] = '\0';
     out->salvo = 0;
+    out->campoId = 0;
+    out->campoTitulo[0] = '\0';
+    out->campoDica[0] = '\0';
+    out->campoSenha = 0;
+    out->campoMax = 0;
     memset(out->legendas, 0, sizeof out->legendas);
     memset(out->audios, 0, sizeof out->audios);
     memset(out->recentes, 0, sizeof out->recentes);
@@ -289,6 +296,11 @@ static int estados_discretos_iguais(const CompEstadoTela *a, const CompEstadoTel
          strcmp(a->acentoTinta, b->acentoTinta) == 0 &&
          strcmp(a->acentoMarca, b->acentoMarca) == 0 &&
          a->salvo == b->salvo &&
+         a->campoId == b->campoId &&
+         a->campoSenha == b->campoSenha &&
+         a->campoMax == b->campoMax &&
+         strcmp(a->campoTitulo, b->campoTitulo) == 0 &&
+         strcmp(a->campoDica, b->campoDica) == 0 &&
          memcmp(a->legendas, b->legendas, sizeof a->legendas) == 0 &&
          memcmp(a->audios, b->audios, sizeof a->audios) == 0 &&
          memcmp(a->recentes, b->recentes, sizeof a->recentes) == 0;
@@ -451,6 +463,14 @@ int comp_motor_gerar_estado_json(CompMotor *m, char *dst, size_t n) {
     jsw_cs(&w, "acentoMarca", pub.acentoMarca);
   }
   jsw_ci(&w, "salvo", pub.salvo ? 1 : 0);
+  if (m->chave[0]) jsw_cs(&w, "chave", m->chave);
+  jsw_ci(&w, "campoId", pub.campoId);
+  if (pub.campoId) {
+    jsw_cs(&w, "campoTitulo", pub.campoTitulo);
+    jsw_cs(&w, "campoDica", pub.campoDica);
+    jsw_ci(&w, "campoSenha", pub.campoSenha ? 1 : 0);
+    jsw_ci(&w, "campoMax", pub.campoMax);
+  }
   jsw_lista(&w, "legendas", pub.legendas, COMP_LISTA_FAIXAS);
   jsw_lista(&w, "audios", pub.audios, COMP_LISTA_FAIXAS);
   jsw_lista(&w, "recentes", pub.recentes, COMP_LISTA_RECENTES);
@@ -765,6 +785,23 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
     return 1;
   }
 
+  if (strcmp(tipo, "cofre") == 0) {
+    CompCofre *q;
+    double g = js_num(ini, fim, "geracao", -1.0);
+    if (m->restrito || !(g >= 1.0) || g > 4294967295.0 || (uint32_t)g != m->geracao) return 0;
+    if (m->cofreN == COMP_MAX_COFRES) return 0;   /* cheio: o celular tenta de novo */
+    q = &m->cofres[m->cofreN];
+    memset(q, 0, sizeof *q);
+    js_texto_raiz_em(ini, fim, "celId", q->celId, sizeof q->celId);
+    js_texto_raiz_em(ini, fim, "celNome", q->celNome, sizeof q->celNome);
+    js_texto_raiz_em(ini, fim, "k", q->k, sizeof q->k);
+    js_texto_raiz_em(ini, fim, "n", q->n, sizeof q->n);
+    js_texto_raiz_em(ini, fim, "c", q->c, sizeof q->c);
+    if (!q->celId[0] || !q->k[0] || !q->n[0] || !q->c[0]) return 0;
+    m->cofreN++;
+    return 1;
+  }
+
   if (strcmp(tipo, "cmd") == 0) {
     double g;
     char opStr[32] = {0};
@@ -967,6 +1004,36 @@ int comp_motor_pegar_busca(CompMotor *m, char *dst, size_t n) {
   m->temBusca = 0;
   m->buscaPendente[0] = '\0';
   return 1;
+}
+
+int comp_motor_pegar_cofre(CompMotor *m, CompCofre *out) {
+  if (!m || !out || m->cofreN <= 0) return 0;
+  if (m->restrito) { m->cofreN = 0; return 0; }   /* PIN, infantil ou troca de perfil no meio */
+  *out = m->cofres[0];
+  m->cofreN--;
+  memmove(&m->cofres[0], &m->cofres[1], (size_t)m->cofreN * sizeof m->cofres[0]);
+  return 1;
+}
+
+int comp_motor_gerar_cofre_json(const char *celId, const char *k, const char *n,
+                                const char *c, char *dst, size_t cap) {
+  Jsw w;
+  const char *txt;
+  int ok;
+  if (!celId || !celId[0] || !dst || cap == 0) return 0;
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_cs(&w, "t", "cofre");
+  jsw_cs(&w, "celId", celId);
+  jsw_cs(&w, "k", k);
+  jsw_cs(&w, "n", n);
+  jsw_cs(&w, "c", c);
+  jsw_obj_fim(&w);
+  txt = jsw_texto_final(&w);
+  ok = txt && strlen(txt) < cap;
+  if (ok) copiar_str(dst, cap, txt);
+  jsw_livre(&w);
+  return ok;
 }
 
 int comp_motor_pegar_cmd(CompMotor *m, CompCmd *out) {
@@ -1666,6 +1733,7 @@ int companion_iniciar(void) {
   }
 
   comp_motor_iniciar(&G.motor, 0x6d2b79f5u);
+  copiar_str(G.motor.chave, sizeof G.motor.chave, compcofre_chave());
   G.iniciado = 1;
   return 1;
 }
@@ -2340,6 +2408,28 @@ int companion_pegar_cmd(CompCmd *out) {
   if (!G.iniciado) return 0;
   pthread_mutex_lock(&G.mtx);
   ok = comp_motor_pegar_cmd(&G.motor, out);
+  pthread_mutex_unlock(&G.mtx);
+  return ok;
+}
+
+int companion_pegar_cofre(CompCofre *de, char *texto, size_t n) {
+  int ok;
+  if (!G.iniciado || !de || !texto) return 0;
+  pthread_mutex_lock(&G.mtx);
+  ok = comp_motor_pegar_cofre(&G.motor, de);
+  pthread_mutex_unlock(&G.mtx);
+  return ok && compcofre_abrir(de->k, de->n, de->c, texto, n) > 0;
+}
+
+int companion_responder_cofre(const CompCofre *de, const char *texto) {
+  static char c[COMPCOFRE_C_MAX], json[COMPCOFRE_C_MAX + 512];   /* so o fio de desenho */
+  char n[COMPCOFRE_N_MAX];
+  int ok = 0;
+  if (!G.iniciado || !de || !compcofre_fechar(de->k, texto, n, sizeof n, c, sizeof c)) return 0;
+  /* A chave que volta e a do celular: e por ela que ele sabe qual pedido foi. */
+  if (!comp_motor_gerar_cofre_json(de->celId, de->k, n, c, json, sizeof json)) return 0;
+  pthread_mutex_lock(&G.mtx);
+  if (G.ws && G.motor.wsAberto) ok = dws_enviar(G.ws, json) == 0;
   pthread_mutex_unlock(&G.mtx);
   return ok;
 }

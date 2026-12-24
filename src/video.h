@@ -108,6 +108,13 @@ void video_janela(int x, int y, int w, int h);
 void video_janela_fonte(int sx, int sy, int sw, int sh,
                         int dx, int dy, int dw, int dh);
 
+#ifdef NV_ANDROID
+// O mesmo recorte pedido ANTES do videoInfo, para um quadro esperado de
+// qw x qh: a superficie nasce no tamanho final (video_android.c).
+void video_janela_prevista(int qw, int qh, int sx, int sy, int sw, int sh,
+                           int dx, int dy, int dw, int dh);
+#endif
+
 // 1 quando o alvo CONSEGUE recortar a fonte; 0 quando so sabe encaixar e
 // esticar. Quem oferece os modos de aspecto pergunta antes, para nao anunciar
 // um zoom que nao vai acontecer.

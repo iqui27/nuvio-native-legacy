@@ -71,7 +71,7 @@ enum { ILHA_P1 = 1, ILHA_P2, ILHA_P3 };
 // com 1 a 3 botoes e, no lugar da arte 16:9, o ROSTO de alguem (pedido de
 // amizade) ou um ICONE num ladrilho (versao nova, Trakt, aviso do dono). Todos
 // os campos sao opcionais menos `titulo` e um botao; vazio = a linha some.
-#define ILHA_MODAL_BOTOES 3
+#define ILHA_MODAL_BOTOES 4
 typedef struct {
   char kicker[80];          // linha pequena em maiusculas acima do titulo
   char titulo[160];         // grande (a "logo" do modal)
@@ -83,6 +83,7 @@ typedef struct {
   char chips[3][32];        // generos, em pilulas
   char estado[80];          // na base da coluna ("há 12 min")
   char rodape[120];         // a direita dos botoes ("Recusar não avisa a pessoa.")
+  char logo[512];           // logo do titulo no lugar do nome (so com arte deitada)
   char arte[NV_ARTE_URL_MAX];          // 480x270; com `rosto`, ele vai no canto da arte
   char rosto[256];          // url do avatar (vazio = so a inicial de rostoNome)
   char rostoNome[64];
@@ -90,7 +91,7 @@ typedef struct {
   int  tipo;                // a luz do canto (ILHA_ERRO no Trakt), como na pilula
   int  salvos;              // 1 = "Salvos ›" na ponta, como nos cartoes
   int  nBotoes;
-  char botao[ILHA_MODAL_BOTOES][40];       // rotulo JA traduzido
+  char botao[ILHA_MODAL_BOTOES][64];       // rotulo JA traduzido (a opcao da enquete tem ate 63)
   char botaoIcone[ILHA_MODAL_BOTOES][32];  // "" = sem icone
   // A ILHA DO RELOGIO CRESCIDA (mockup do registro, quadro 14): 880 de largura,
   // cabecalho de 64 com o icone, o `kicker` e a hora, e embaixo titulo, texto
@@ -109,6 +110,11 @@ typedef struct {
   // Fluxo 09 C2: foco inicial (0..ILHA_MODAL_BOTOES-1) e estilo MODAL21_BTN_*.
   int  focoInicial;
   int  botaoEstilo[ILHA_MODAL_BOTOES];
+  // I02 (opXol): os `opcoes` primeiros botoes viram linhas de uma Folha de 640
+  // no topo direito (icone, nome e `opcaoNota`); o ultimo botao fica embaixo.
+  // So na TV; nas outras telas os botoes seguem lado a lado.
+  int  opcoes;
+  char opcaoNota[3][96];
 } IlhaModal;
 
 // O aviso completo. `texto` aceita ENFASE: o trecho entre dois ILHA_FORTE sai
@@ -155,6 +161,9 @@ typedef struct {
   // ilha_aviso_dispensado entrega a chave uma vez (o Farol cala o veredito
   // por 24 h). So vale com a pilula desenhada no quadro anterior.
   int dispensavel;
+  // P-19 (sGVST): 1 = na TV a hora, o fio e o avatar do relogio seguem na ponta
+  // direita da pilula, ao lado da frase. Com o relogio desligado, so a frase.
+  int comHora;
 } IlhaAvisoEx;
 void ilha_avisar_ex(const IlhaAvisoEx *a);
 // Embrulha `s` em ILHA_FORTE em `dst` (devolve dst), para passar como %s.
@@ -218,6 +227,9 @@ int  ilha_ponto_pediu(void);
 // Onde o relogio pode ficar, decidido por quadro por app.c (a home tem o topo
 // esquerdo livre; Ajustes e Explorar tem titulo ali).
 void ilha_relogio_visivel(int visivel);
+// 0 = desenhar a pilula sob um véu sem registrar o clique dela; a camada da
+// frente recebe o toque e se fecha, em vez de o painel abrir por cima dela.
+void ilha_relogio_clicavel(int clicavel);
 // O roteador concede foco ao sair pelo topo de uma pagina; nao altera os
 // cartoes nem o caminho existente de toque/AZUL/CH+.
 void ilha_relogio_focar(int foco);
@@ -246,7 +258,9 @@ void ilha_ancorar(float x, float y, int daDireita);
 
 // Aplica a escolha de Ajustes (Posicao do relogio) ao quadro: chamar antes de
 // ilha_desenhar. `guia` = 1 na tela do Guia (titulo a esquerda: vai a direita).
-enum { ILHA_POS_PERFIL = 4 }; // Perfil e páginas sociais da TV, com avatar
+enum { ILHA_POS_PERFIL = 4,      // Perfil e páginas sociais da TV, com avatar
+       ILHA_POS_BIBLIOTECA = 5,  // Biblioteca e Ver tudo: na linha do cabeçalho
+       ILHA_POS_AGENDA = 6 };    // Agenda: na linha do cabeçalho, com avatar
 void ilha_posicionar(int guia);
 // O retangulo do relogio em repouso (sem mudar o estado da ilha): destino do
 // recolhimento da Dock no Ask Sense e caixa da escuta compacta.
@@ -280,11 +294,14 @@ typedef struct {
   char poster[NV_ARTE_URL_MAX], logo[512], arte[512];   // arte: still do episodio ou fundo
   float progresso;       // 0..1 na ILHA_VIVO; < 0 sem barra
   int  restanteMin;      // ILHA_VIVO
+  double posSeg, durSeg;  // ponto pausado e duração, para o estado detalhado
   char quando[24];       // ILHA_ESTREIA: "hoje" (ja traduzido) ou ""
   char avisoId[72];      // ILHA_ESTREIA: id do aviso em avisos.c
   char pessoa[64], rosto[256];   // ILHA_AMIGO: nome e avatar de quem esta vendo
 } IlhaCartao;
 int ilha_retomar_focado(IlhaCartao *c);
+// 1 = o video da atividade segue pausado atras da home (volta sem recarregar).
+void ilha_vivo_retida_definir(int retida);
 // NULL tira o cartao. A copia e da ilha; quem chama pode descartar o seu.
 void ilha_cartao(int qual, const IlhaCartao *c);
 // Troca de identidade: apaga este cartao e suas copias no modal, no pedido e
@@ -345,6 +362,9 @@ int  ilha_minimizar(const char *fundoReserva);
 // (sessao retida, Android) e o voo nasce dissolvendo a partir dele.
 void ilha_minimizar_dissolver(int sim);
 int  ilha_minimizando(void);
+// A mini capa do cartao expandido do player minimizado (F11-29), de onde o
+// video volta a crescer. 0 = o cartao nao esta aberto nessa forma.
+int  ilha_vivo_capa_rect(float *x, float *y, float *w, float *h);
 
 // Retangulo da pilula (ou do modal, enquanto ele esta na tela) no ultimo
 // quadro: e de onde o painel de Salvos nasce e para onde ele recolhe. 0 quando
@@ -354,6 +374,8 @@ int  ilha_rect(float *x, float *y, float *w, float *h);
 float ilha_relogio_largura(void);
 // 1 = outra superficie nasceu da pilula e esta no lugar dela (o painel de
 // Salvos): a ilha continua medindo, mas nao se desenha. Vale um quadro.
+// ILHA_FUNDE = uma camada so passa por cima: ela apaga e acende em 120 ms.
+#define ILHA_FUNDE 2
 void ilha_coberta(int coberta);
 
 // Recebe os eventos da janela e do aplicativo antes dos atalhos da interface.

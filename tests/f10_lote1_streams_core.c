@@ -78,6 +78,7 @@ void juntosui_desenhar_relogio(float x, float y, float a) { (void)x; (void)y; (v
 
 // ---- Minimal subsystem stubs for headless streams.c ------------------------
 float gfx_tex_aspect_atual = 0.0f;
+float gfx_opacidade_grupo = 1.0f;
 int gfx_vidro_sem_aro = 0;
 float (*stream_folha_sala_h)(void) = NULL;
 void (*stream_folha_sala_desenhar)(float x, float y, float w, float a) = NULL;
@@ -317,6 +318,17 @@ int player_recarregar_fonte(unsigned c) { (void)c; return 0; }
 void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
 
 int plrilha_direita(void) { return 1; }
+int plrilha_fim_atual(char *out, size_t n) { if (n) out[0] = 0; return 0; }
+float modal21_botao_largura(const char *rotulo, const char *icone) { (void)rotulo; (void)icone; return 200.0f; }
+float modal21_botao(GfxRect r, const char *rotulo, const char *icone, int foco, int estilo, float a) {
+  (void)rotulo; (void)icone; (void)foco; (void)estilo; (void)a; return r.w;
+}
+float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
+}
+float txt_bloco_centro_bruto(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
+}
 static PlrIlhaPedido pedido;
 void plrilha_pedir(const PlrIlhaPedido *p) {
   if (p && p->corpo) {
@@ -369,6 +381,18 @@ GLuint tex_obter_larg_qualquer(const char *c, float w) { (void)c; (void)w; retur
 float txt_addon_altura(TxtEstilo st, const char *s, float w, int ml) { (void)st; (void)s; (void)w; (void)ml; return 24.0f; }
 float txt_addon_bloco(TxtEstilo st, const char *s, float x, float y, float w, int g, float a, int *l, float ct, float cb) {
   (void)st; (void)s; (void)x; (void)y; (void)w; (void)g; (void)a; (void)l; (void)ct; (void)cb; return 24.0f;
+}
+int plrilha_fim_atual(char *o, size_t n) { if (o && n) o[0] = 0; return 0; }
+float gfx_opacidade_grupo = 1.0f;
+float modal21_botao_largura(const char *s, const char *ic) { (void)ic; return s ? (float)strlen(s) * 8.0f + 48.0f : 56.0f; }
+float modal21_botao(GfxRect r, const char *s, const char *ic, int f, int e, float a) {
+  (void)s; (void)ic; (void)f; (void)e; (void)a; return r.w;
+}
+float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
+}
+float txt_bloco_centro_bruto(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
 }
 float txt_bloco(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
   (void)e; (void)x; (void)y; (void)w; (void)a; (void)n;

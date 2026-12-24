@@ -269,6 +269,12 @@ float notasui_ladrilhos(const NotasPlano *p, float x, float yc, float vao, int d
     TxtLinha l;
     Png pg = pngDe(f, p->cru[i], 0);
     if (i) x += vao;
+    // MAL, Ebert e MDB não têm PNG. Preserve o nome da fonte e sua largura.
+    if (!pg.nome) {
+      if (desenha) desenhaItem(f, p->cru[i], x, yc, a);
+      x += p->larg[i];
+      continue;
+    }
     textoLinha(f, p->cru[i], v, sizeof v);
     l = txt_linha(txt_papel(NV_TXT_BODY_L_STRONG_SIZE, NV_TXT_BODY_L_STRONG_WEIGHT), v,
                   GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
@@ -278,12 +284,10 @@ float notasui_ladrilhos(const NotasPlano *p, float x, float yc, float vao, int d
       gfx_cor(t, raio, GFX_TOK_RGB(NV_C_GLASS_BG), GFX_TOK_A(NV_C_GLASS_BG) * a);
       corMarca(f, &r, &g, &b);
       gfx_cor(t, raio, r, g, b, 0.16f * a);
-      if (pg.nome) {
-        float ap = tex_aspecto(extras_caminho_marca_nome(pg.nome)), lw = LAD_LOGO, lh = LAD_LOGO;
-        if (ap <= 0.0f) ap = pg.asp;
-        if (ap >= 1.0f) lh = LAD_LOGO / ap; else lw = LAD_LOGO * ap;
-        desenhaPng(pg.nome, (GfxRect){ x + (LAD_LADO - lw) * 0.5f, yc - lh * 0.5f, lw, lh }, a);
-      }
+      float ap = tex_aspecto(extras_caminho_marca_nome(pg.nome)), lw = LAD_LOGO, lh = LAD_LOGO;
+      if (ap <= 0.0f) ap = pg.asp;
+      if (ap >= 1.0f) lh = LAD_LOGO / ap; else lw = LAD_LOGO * ap;
+      desenhaPng(pg.nome, (GfxRect){ x + (LAD_LADO - lw) * 0.5f, yc - lh * 0.5f, lw, lh }, a);
       txt_desenhar_alpha(l, x + LAD_LADO + LAD_GAP, yc - (float)l.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG));
     }
     x += LAD_LADO + LAD_GAP + (float)l.w;

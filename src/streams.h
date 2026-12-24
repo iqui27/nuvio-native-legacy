@@ -567,6 +567,10 @@ int  stream_canal_prazo_longo(int idx);
 struct AudioExtEntradaS;
 void stream_audioext_entrada(const Stream *s, struct AudioExtEntradaS *e);
 void stream_audioext_versao(const Stream *s, char *out, unsigned tam);
+// Etiquetas curtas do cartao de abertura (F11-19): "4K", "HDR10", "Atmos 5.1",
+// "WEB-DL", "MKV". So o que a fonte declara. Devolve quantas escreveu em `out`.
+#define STREAM_ETIQUETA 24
+int stream_etiquetas(const Stream *s, char out[][STREAM_ETIQUETA], int max);
 // The cut named in a version ("Extended", "Director's Cut", "IMAX"...), or NULL.
 const char *stream_edicao(const Stream *s);
 // 1 when two versions are likely different cuts (no name = theatrical).

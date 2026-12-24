@@ -352,11 +352,15 @@ static void gerenciar(void) {
   perfisedit_teste_adiar(1);
   mover(SDLK_RIGHT, 2);
   tecla(SDLK_RETURN);
-  editorFoco(NOVO, 0);
-  assert(!teclado_aberto());
-  tecla(SDLK_RETURN);
+  editorFoco(NOVO, 1); // gYQ2X: o teclado do nome abre por cima do passo da cor.
   tecladoNomeTV("");
   salvar("perfil-criar-vazio", "tecla a do teclado");
+  tecla(SDLK_ESCAPE); // Sem nome nao ha passo da cor: volta direto a fileira.
+  fimTecladoTV();
+  assert(!perfisedit_aberto() && !perfilsel_quer_sair());
+  seletorFoco(2, FILEIRA, 0, -1, 0);
+  tecla(SDLK_RETURN);
+  tecladoNomeTV("");
   tecla(SDLK_RETURN);
   tecladoNomeTV("a");
   for (int i = 0; i < 12 && teclado_foco_tipo() != TECLADO_FOCO_ACOES; i++) tecla(SDLK_DOWN);
@@ -364,24 +368,15 @@ static void gerenciar(void) {
   mover(SDLK_RIGHT, 2);
   tecla(SDLK_RETURN);
   fimTecladoTV();
-  editorFoco(NOVO, 0);
-  tecla(SDLK_DOWN);
-  editorFoco(NOVO, 4); // A primeira cor vem depois do campo Nome.
+  editorFoco(NOVO, 1); // P2Lp8: a primeira cor.
   tecla(SDLK_RIGHT);
-  editorFoco(NOVO, 5);
-  salvar("gerenciar-add-cor", "cor 5 (aro de foco)");
-  tecla(SDLK_RETURN);
-  tecla(SDLK_UP);
-  editorFoco(NOVO, 0);
-  tecla(SDLK_RETURN);
+  editorFoco(NOVO, 2);
+  salvar("gerenciar-add-cor", "cor 2 (elevada, sem aro)");
+  tecla(SDLK_ESCAPE); // Volta ao nome, com o rascunho.
   tecladoNomeTV("a");
   tecla(SDLK_ESCAPE);
   teclaTipo(SDLK_ESCAPE, 1);
   fimTecladoTV();
-  editorFoco(NOVO, 0);
-  tecla(SDLK_DOWN);
-  editorFoco(NOVO, 5);
-  tecla(SDLK_ESCAPE);
   assert(!perfisedit_aberto() && !perfilsel_quer_sair());
   seletorFoco(2, FILEIRA, 0, -1, 0);
 
@@ -476,8 +471,10 @@ static void gerenciar(void) {
   mover(SDLK_DOWN, 2);
   editorFoco(LISTA, 2);
   tecla(SDLK_RETURN);
-  editorFoco(NOVO, 0);
+  editorFoco(NOVO, 1);
+  tecladoNomeTV("");
   tecla(SDLK_ESCAPE);
+  fimTecladoTV();
   editorFoco(LISTA, 2);
   tecla(SDLK_UP);
   editorFoco(LISTA, 1);
@@ -510,7 +507,7 @@ static void gerenciar(void) {
   editorFoco(CORES, 0);
   mover(SDLK_RIGHT, 4);
   editorFoco(CORES, 4);
-  salvar("gerenciar-cor", "cor 5 (aro de foco)");
+  salvar("gerenciar-cor", "cor 5 (elevada, sem aro)");
   mover(SDLK_DOWN, 2);
   editorFoco(CORES, 12);
   mover(SDLK_RIGHT, 5);
@@ -525,7 +522,7 @@ static void gerenciar(void) {
   teclaTpk("KP_Enter", 1, 2);
   editorFoco(CONFIRMA, 0);
   teclaTpk("KP_Enter", 0, 1);
-  assert(!strcmp(i18n("Manter"), "Keep"));
+  assert(!strcmp(i18n("Cancelar"), "Cancel"));
   salvar("gerenciar-remover-confirmar", "Cancel"); // Chave do mapa de capturas do Fluxo 00.
   teclaTipo(SDLK_RETURN, 1);
   editorFoco(CONFIRMA, 0);

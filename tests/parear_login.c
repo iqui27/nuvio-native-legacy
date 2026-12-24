@@ -81,6 +81,7 @@ int boot_ativo(void) { return 0; }
 int boot_painel_liberado(void) { return 1; }
 void boot_pular(void) {}
 
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return (TxtEstilo)0; }
 TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return (TxtEstilo)0; }
 int txt_largura(TxtEstilo estilo, const char *texto) { (void)estilo; (void)texto; return 10; }
 TxtLinha txt_linha(TxtEstilo estilo, const char *texto, int r, int g, int b, int a) {
@@ -90,13 +91,11 @@ TxtLinha txt_linha(TxtEstilo estilo, const char *texto, int r, int g, int b, int
 TxtLinha txt_linha_bruta(TxtEstilo estilo, const char *texto, int r, int g, int b, int a) {
   return txt_linha(estilo, texto, r, g, b, a);
 }
+static int rotuloNovo;
 TxtLinha txt_linha_corta(TxtEstilo estilo, const char *texto, int r, int g, int b, int a, float larg) {
   (void)larg;
   if (!strcmp(texto, "Gerando um código novo…")) mostrouPendente = 1;
-  // O foco do CTA pinta o rotulo na tinta sobre o acento.
-  if (!strcmp(texto, "Novo código"))
-    focoNovo = r == (int)(TINTA_TESTE >> 16) && g == (int)((TINTA_TESTE >> 8) & 255u) &&
-               b == (int)(TINTA_TESTE & 255u);
+  rotuloNovo = !strcmp(texto, "Novo código");
   return txt_linha(estilo, texto, r, g, b, a);
 }
 float txt_tracking(TxtEstilo estilo, const char *texto, int r, int g, int b,
@@ -110,6 +109,14 @@ float txt_tracking(TxtEstilo estilo, const char *texto, int r, int g, int b,
 }
 void txt_desenhar_alpha(TxtLinha linha, float x, float y, float alpha) {
   (void)linha; (void)x; (void)y; (void)alpha;
+}
+void txt_desenhar_tom(TxtLinha linha, float x, float y, float r, float g, float b, float alpha) {
+  // O foco do CTA pinta o rotulo na tinta sobre o acento, no desenho da linha branca.
+  if (rotuloNovo)
+    focoNovo = (int)(r * 255.0f + 0.5f) == (int)(TINTA_TESTE >> 16) &&
+               (int)(g * 255.0f + 0.5f) == (int)((TINTA_TESTE >> 8) & 255u) &&
+               (int)(b * 255.0f + 0.5f) == (int)(TINTA_TESTE & 255u);
+  txt_desenhar_alpha(linha, x, y, alpha);
 }
 float txt_bloco_corta(TxtEstilo estilo, const char *texto, int r, int g, int b,
                      float x, float y, float larg, float leading, float alpha, int maxLinhas) {

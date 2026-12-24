@@ -21,7 +21,7 @@
 // --- dubles: a "configuracao atual" mora aqui --------------------------------
 static int nAddons;
 static const char *bases[128];
-static int xtOk, stOk, addonDisabled;
+static int xtOk, xtInativa, xtFora, stOk, addonDisabled;
 static int perfilAtivo = 1;
 int perfis_ativo(void) { return perfilAtivo; }
 int addons_n(void) { return nAddons; }
@@ -69,7 +69,7 @@ int xtream_ultima_falha(void) {
 #ifdef GUIAFILTRO_LOADER
   return fixtureFailure;
 #else
-  return 0;
+  return xtFora;
 #endif
 }
 int xtream_ultimo_http(void) { return 0; }
@@ -170,7 +170,7 @@ int ajustes_guia_ordem(void) { return 1; }
 int ajustes_guia_fonte(void) { return 0; }
 int iptv_contas(IptvConta *out,int max) {
   int n=0;
-  if(xtOk && n<max)out[n++]=(IptvConta){.tipo=IPTV_XTREAM,.ativa=1,.nome="Xtream"};
+  if(xtOk && n<max)out[n++]=(IptvConta){.tipo=IPTV_XTREAM,.ativa=!xtInativa,.nome="Xtream"};
   if(stOk && n<max)out[n++]=(IptvConta){.tipo=IPTV_STALKER,.ativa=1,.nome="Stalker"};
   return n;
 }

@@ -20,12 +20,30 @@ static int transmitir(const char *url,int (*cb)(const char *,size_t,void *),void
   (void)url;*st=200;*bytes=(long long)strlen(resposta);return cb(resposta,strlen(resposta),u);
 }
 
+// O pedido guardado cru e montado no fio tem de dar o MESMO filtro que montar na
+// hora: mesmas chaves, mesma ordem e mesmo hash (que valida o cache em disco).
+static void equivalencia(void) {
+  const char *ids[]={"Globo.BR","abc",NULL,"","ABC","rai1.it"};
+  const char *nomes[]={"Rede Globo HD","",NULL,"rede globo hd","TV Uni\xc3\xa3o (Fortaleza)","!!!","Canal 24"};
+  EpgExtra v={.chave="m1234abcd",.url="https://guide.invalid/a",.ids=ids,.nIds=6,.nomes=nomes,.nNomes=7};
+  EpgExtraInt a,b; EpgExtraCru c,d;
+  assert(extraMontar(&a,v.chave,v.url,v.ids,v.nIds,v.nomes,v.nNomes));
+  assert(cruGuardar(&c,&v) && cruCopiar(&d,&c)); free(c.url);
+  assert(cruMontar(&b,&d)); free(d.url);
+  assert(!strcmp(a.chave,b.chave) && !strcmp(a.url,b.url) && a.hFiltro==b.hFiltro);
+  assert(a.nIds==3 && a.nIds==b.nIds && a.nNomes==b.nNomes && a.nNomes>2);
+  for(int i=0;i<a.nIds;i++)assert(!strcmp(a.ids[i],b.ids[i]));
+  for(int i=0;i<a.nNomes;i++)assert(!strcmp(a.nomes[i],b.nomes[i]));
+  extraSoltar(&a);extraSoltar(&b);
+}
+
 int main(int argc,char **argv) {
   assert(argc==3);
   pasta=argv[1];
   int modo=atoi(argv[2]);
   assert(!mkdir(pasta,0700));
   responder=transmitir;
+  if (!modo) equivalencia();
 
   time_t now=time(NULL);
   char a[32],b[32];

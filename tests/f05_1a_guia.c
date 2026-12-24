@@ -53,8 +53,8 @@ static TxtLinha spy_texto(TxtEstilo e, const char *s, int r, int g, int b, int a
   if (s) {
     if (!strcmp(s, "Tentar novamente")) spy_saw_tentar_novamente = 1;
     if (!strcmp(s, "Tentar de novo")) spy_saw_tentar_de_novo = 1;
-    if (!strcmp(s, "Altura da dock")) spy_saw_altura_dock = 1;
-    if (!strcmp(s, "Editar canais pelo celular")) spy_saw_editar_celular = 1;
+    if (!strcmp(s, "Altura do guia")) spy_saw_altura_dock = 1;
+    if (!strcmp(s, "Editar no celular")) spy_saw_editar_celular = 1;
     if (!strcmp(s, "Limpar busca")) spy_saw_limpar_busca = 1;
     if (!strcmp(s, "Nenhum canal com esse número")) spy_saw_nenhum_num = 1;
     if (!strcmp(s, "PIN do perfil")) spy_saw_pin_titulo = 1;
@@ -215,26 +215,27 @@ int main(void) {
   tap(SDLK_RETURN);
   CHECK(!strcmp(screen, "cartoes") && gd_cab_pagina_ativa() == 1,
         "OK sem repeat confirma aba candidata Cartoes");
-  /* Esquerda em 1100 abre Biblioteca apenas na rota local do Guia. */
+  /* G-16: a biblioteca lateral nao abre mais pelo cabecalho. */
   gv_go("grade"); gv_zone = 5; focus = 1100; gv_side_open = 0;
   tap(SDLK_LEFT);
-  CHECK(gv_side_open == 1 && gv_zone == 3, "Esquerda em 1100 no Guia local abre Biblioteca");
-  gv_side_leave();
+  CHECK(!gv_side_open && gv_zone == 5 && focus == 1100, "Esquerda em 1100 fica na primeira aba");
   /* Em Esportes, Esquerda em 1100 nao abre a Biblioteca do Guia. */
   gv_go("esportes-ligas"); gv_zone = 5; focus = 1100; gv_side_open = 0;
   tap(SDLK_LEFT);
   CHECK(!gv_side_open, "Esquerda em 1100 em Esportes nao abre Biblioteca local do Guia");
-  /* Mola de 1a ordem k=25/s no indicador do cabecalho: no maximo 1 passo por quadro. */
+  /* O foco do cabecalho acende na aba e apaga na que saiu, sem viajar; no maximo 1 passo por quadro. */
   gv_go("grade"); gv_zone = 5; focus = 1100;
-  gd_aba.ok = 0;
+  anim_dt_quadro = .016f; anim_quadro_id += 100;
   step_draw(16);
-  double x0 = gd_aba.x;
-  focus = 1102;
-  step_draw(20);
-  double x1 = gd_aba.x;
-  gd_cabecalho(); /* 2a chamada no mesmo g5_quadro_seq nao pode avancar a mola */
-  CHECK(x1 > x0 && fabs(gd_aba.x - x1) < 1e-6,
-        "cabecalho usa mola 1a ordem k=25/s com no maximo um passo por quadro");
+  focus = 1102; anim_quadro_id++;
+  step_draw(16);
+  int novo;
+  float sai = foco_vivo_acha(gv_ff_dono(1100), 1100, &novo)->v, entra = foco_vivo_acha(gv_ff_dono(1102), 1102, &novo)->v;
+  gd_cabecalho(); /* 2a chamada no mesmo quadro nao pode avancar a mola */
+  CHECK(sai > .5f && sai < 1 && entra > 0 && entra < .5f &&
+        foco_vivo_acha(gv_ff_dono(1102), 1102, &novo)->v == entra,
+        "cabecalho acende a aba nova enquanto a antiga apaga, um passo por quadro");
+  anim_dt_quadro = 0;
 
   gv_zone=1;gv_pin=0;focus=-1;
   tap(SDLK_LEFT);
@@ -245,6 +246,25 @@ int main(void) {
   CHECK(gv_zone==8 && !gv_side_open, "G-17: Voltar restaura o disparador");
   tap(SDLK_RETURN);tap(SDLK_RIGHT);tap(SDLK_RETURN);
   CHECK(!strcmp(gv_grupo,GV_FAV), "G-17: OK aplica Favoritos");
+  gv_filtrar("","grade");
+  /* G-16: na faixa a seta troca a categoria e a grade muda na hora. */
+  gd_filtros_entrar();
+  CHECK(gv_zone==8 && focus==GD_ID_FILTRO, "G-16: a faixa entra na categoria aplicada");
+  tap(SDLK_RIGHT);
+  CHECK(gv_zone==8 && focus==GD_ID_FILTRO+1 && !strcmp(gv_grupo,GV_FAV), "G-16: direita aplica na hora e fica na faixa");
+  tap(SDLK_LEFT);tap(SDLK_LEFT);
+  CHECK(gv_zone==8 && focus==GD_ID_FILTRO && !gv_grupo[0], "G-16: esquerda no primeiro filtro fica");
+  /* Segurar so anda; os canais trocam ao soltar. */
+  send_key(SDL_KEYDOWN,SDLK_RIGHT,0);send_key(SDL_KEYDOWN,SDLK_RIGHT,1);
+  CHECK(focus==GD_ID_FILTRO+2 && !strcmp(gv_grupo,GV_FAV), "G-16: segurar anda sem trocar os canais");
+  send_key(SDL_KEYUP,SDLK_RIGHT,0);
+  CHECK(focus==GD_ID_FILTRO+2 && !strcmp(gv_grupo,GV_RECENT), "G-16: soltar aplica a categoria em foco");
+  gv_filtrar("","grade");
+  /* Voltar na grade sobe para a faixa; de novo, sai do Guia. */
+  gv_zone=0;gv_tfoc=0;tap(SDLK_ESCAPE);
+  CHECK(gv_zone==8 && gv_exit_armed, "G-16: Voltar na grade sobe para a faixa");
+  tap(SDLK_DOWN);
+  CHECK(gv_zone!=8, "G-16: baixo volta aos canais");
   gv_filtrar("","grade");
   /* Um toque não precisa de hover prévio. */
   point_activate(GD_ID_TODAS,0);
@@ -266,9 +286,7 @@ int main(void) {
   tap(SDLK_ESCAPE);
   int pins_antes=gv_npins;gv_npins=0;
   tap(SDLK_RIGHT);
-  CHECK(gv_zone==1 && gv_pin==0,"G-16: sem fixados, direita alcança biblioteca");
-  tap(SDLK_LEFT);
-  CHECK(gv_zone==8 && focus==GD_ID_TODAS,"G-16: sem fixados, esquerda retorna a Todas");
+  CHECK(gv_zone==8 && focus>=GD_ID_FILTRO+2,"G-16: sem fixados, direita continua na faixa");
   gv_npins=pins_antes;gv_filtrar("","grade");
   step_draw(16);
   {
@@ -283,7 +301,7 @@ int main(void) {
       gv_restaurar_foco_id(&origem);
       CHECK(gv_zone==zona && focus==primeiro+1,"G-16/17: restaura pelo nome após reordenação");
       gv_cats=1;gv_restaurar_foco_id(&origem);
-      CHECK(focus==(zona==8?GD_ID_TODAS:GD_ID_CATEGORIA),"G-16/17: categoria removida tem destino válido");
+      CHECK(focus==(zona==8?GD_ID_FILTRO+gd_filtro_ativo():GD_ID_CATEGORIA),"G-16/17: categoria removida tem destino válido");
       gv_cats=2;strcpy(gv_cat[0],"Cinema");strcpy(gv_cat[1],"Esportes");
     }
     memcpy(gv_cat,nomes,sizeof nomes);gv_cats=antes;
@@ -330,19 +348,19 @@ int main(void) {
   CHECK(fabsf(gd_heroi_alfa()) < 0.01f, "T4 reduzido conclui fade do heroi em 120 ms");
   anim_politica_reduzida = 0; gd_doca_alta = 0; gd_doca_p = 0.0f;
 
-  /* 3. T5 (F05Ilha): abrir 320 ms, conteudo 120-280 ms, veu 160 ms, interrupcao proporcional, 0 hitboxes no fundo/saida, relogio 1x. */
+  /* 3. T5 (F05Ilha): abrir 320 ms, conteudo 40-200 ms, veu 160 ms, interrupcao proporcional, 0 hitboxes no fundo/saida, relogio 1x. */
   gv_go("grade"); gv_zone = 0; gv_lin = 2;
   step_draw(16);
   gv_go("opcoes");
   CHECK(gd_ilha_est.ativa && gd_ilha_est.abrindo && fabs(gd_ilha_est.dur_ms - 320.0) < 1e-6,
         "T5 Opcoes inicia abertura em F05Ilha de 320 ms");
   step_draw(40); step_draw(40); /* 80 ms */
-  CHECK(fabsf(gv_veu_t - 0.5f) < 0.02f && gd_ilha_a == 0.0f,
-        "T5 em 80 ms: veu unico em 0.5 (160 ms) e conteudo ainda em 0");
+  CHECK(fabsf(gv_veu_t - 0.5f) < 0.02f && fabsf(gd_ilha_a - 0.25f) < 0.02f,
+        "T5 em 80 ms: veu unico em 0.5 (160 ms) e conteudo entrando com a caixa");
   CHECK(spy_avatar_n == 1 && !spy_tem_alvo(1100) && !spy_tem_alvo(GD_ID_LINHA + 0),
         "T5 com folha aberta desenha relogio/avatar UMA unica vez e zera hitboxes do fundo");
   CHECK(spy_saw_altura_dock && spy_saw_editar_celular,
-        "G-04 usa rotulos Altura da dock e Editar canais pelo celular");
+        "G-04 usa rotulos Altura do guia e Editar no celular");
   step_draw(16); /* 96 ms = 0.30 de 320 ms */
   {
     float k_inter = gd_ilha_k;
@@ -364,7 +382,7 @@ int main(void) {
   anim_politica_reduzida = 1;
   gv_go("opcoes");
   step_draw(30); step_draw(30); /* 60 ms (dt <= 50 ms por quadro) */
-  CHECK(gd_ilha_k == 1.0f && fabsf(gd_ilha_forma_a - 0.5f) < 0.02f && fabsf(gd_ilha_a - 0.5f) < 0.02f && spy_avatar_n == 1,
+  CHECK(gd_ilha_k == 1.0f && fabsf(gd_ilha_forma_a - 0.5f) < 0.02f && fabsf(gd_ilha_a - 0.25f) < 0.02f && spy_avatar_n == 1,
         "T5 reduzido posiciona caixa imediatamente e aplica fade 120 ms com relogio 1x");
   tap(SDLK_ESCAPE);
   step_draw(40); step_draw(40); step_draw(40);
@@ -493,19 +511,44 @@ int main(void) {
   CHECK(!spy_tem_alvo(GD_ID_LINHA + 0), "G-10 esqueleto de carregamento nao registra ponteiro_alvo");
   spy_epg_estado_override = -99;
 
-  /* 9. G-11: faixa de erro usa Tentar novamente e foco na chegada vai para 1710. */
+  /* 9. G-11: faixa de erro usa Tentar novamente; o foco de chegada fica na grade. */
   {
-    LtvPref *p = ltv_pref(sLtvF[0].chave, 1);
-    (void)p;
+    LtvPref *p = ltv_pref(ltvF[0].chave, 1);
     ltvF[0].saude = LTV_SAUDE_FORA;
-    gd_erro_faixa_visto = 0; gv_zone = 0; focus = -1;
+    gv_zone = 0; focus = -1;
     step_draw(16);
     CHECK(gd_faixa() == 2 && spy_saw_tentar_novamente && !spy_saw_tentar_de_novo &&
-          gv_zone == 7 && focus == 1710,
-          "G-11 erro de fonte usa Tentar novamente e leva foco de chegada a 1710");
+          gv_zone == 0 && focus == -1,
+          "G-11 erro de fonte usa Tentar novamente e deixa o foco de chegada na grade");
+    gv_lin = 0; gv_event(SDLK_UP, 0);
+    CHECK(gv_zone == 7 && focus == 1710, "G-11 a faixa de erro segue ao alcance: CIMA da primeira linha");
+    gv_zone = 0; focus = -1;
+    /* Fonte desligada pelo dono: nem aviso, nem lista guardada. */
+    p->desligada = 1;
+    step_draw(16);
+    CHECK(gd_faixa() == 0, "fonte desligada nao avisa falha");
+    p->desligada = 0;
+    /* Lista guardada ainda fresca nao e falha; so a rede sem resposta e. */
+    ltvF[0].saude = LTV_SAUDE_DEGRADADA; ltvF[0].deCache = 1; ltvF[0].semResposta = 0;
+    step_draw(16);
+    CHECK(gd_faixa() == 0, "lista guardada fresca nao vira aviso de falha");
+    ltvF[0].semResposta = 1;
+    step_draw(16);
+    CHECK(gd_faixa() == 2, "fonte ligada que nao respondeu avisa");
+    ltvF[0].deCache = ltvF[0].semResposta = 0;
+    { char t1[120]; struct tm q = {.tm_year = 126, .tm_mon = 11, .tm_mday = 22, .tm_hour = 17, .tm_min = 4, .tm_isdst = -1};
+      time_t salva = mktime(&q);
+      gd_grade_salva(t1, sizeof t1, salva, salva + 3600);
+      CHECK(!strcmp(t1, "Exibindo a grade salva às 17:04"), "grade salva hoje leva so a hora");
+      gd_grade_salva(t1, sizeof t1, salva, salva + 23 * 3600 - 6 * 60);
+      CHECK(!strcmp(t1, "Exibindo a grade salva · ontem 17:04"), "grade salva ontem leva o dia");
+      gd_grade_salva(t1, sizeof t1, salva, salva + 3 * 86400);
+      CHECK(!strcmp(t1, "Exibindo a grade salva · ter 17:04"), "grade salva na semana leva o dia da semana");
+      gd_grade_salva(t1, sizeof t1, salva, salva + 20 * 86400);
+      CHECK(!strcmp(t1, "Exibindo a grade salva · 22/12 17:04"), "grade salva antiga leva a data"); }
     ltvF[0].saude = LTV_SAUDE_OK;
     step_draw(16);
-    CHECK(gd_erro_faixa_visto == 0, "G-11 limpa flag de chegada quando fonte se recupera");
+    CHECK(gd_faixa() != 2, "G-11 a faixa sai quando a fonte se recupera");
   }
 
   /* 10. T10-lat (G-12) e G-13 (guarda de categoria nomeada vazia + restauracao por identidade). */
@@ -562,6 +605,32 @@ int main(void) {
   anim_politica_reduzida = 1;
   CHECK(gd_caps_pulso() == 1.0f, "VM16 ponto fica estatico no movimento reduzido");
   anim_politica_reduzida = 0; gd_vivo_fixture = 0;
+  /* A previa pedida e ainda sem imagem: a mesma capsula diz o canal e
+   * «Sintonizando…»; quando a imagem chega, o texto troca no lugar. */
+  go("grade"); gv_snap_force = 1; gv_snapshot(); f05_ticks += 1000; (void)gd_capsula(); f05_ticks += 1000;
+  {
+    float so_relogio = gd_capsula().w;
+    CatItem tv = {.tipo = "channel", .imdb = "sem-imagem", .titulo = "Canal que sintoniza"};
+    player_mini_no_guia(0, 0, 1920, 1080); player_manter_mini();
+    cat_acrescentar(&tv); player_abrir(cat_indice_por_imdb("sem-imagem"), NULL); player_marcar_canal(&tv);
+    (void)gd_capsula(); f05_ticks += 1000;
+    float com_texto = gd_capsula().w;
+    CHECK(gd_sintonizando() && gd_status_vivo() == 0 && com_texto > so_relogio + 100 && gd_caps_txt.sint &&
+          !strcmp(gd_caps_txt.nome, "Canal que sintoniza"),
+          "previa sem imagem: a capsula diz o canal e Sintonizando");
+    float cheia = gd_caps_tw(&gd_caps_txt), teto = gd_caps_teto;
+    gd_caps_teto = 160;
+    CHECK(gd_caps_tw(&gd_caps_txt) < cheia, "nome comprido cede para a fileira de abas");
+    gd_caps_teto = teto;
+    static const VideoSimulacao no_ar = {.aceita = 1, .pronto = 1, .tocando = 1};
+    video_simular(&no_ar); player_definir_fonte("https://example.invalid/live.m3u8");
+    float antes = gd_capsula().w; f05_ticks += 1000;
+    CHECK(!gd_sintonizando() && gd_status_vivo() && !gd_caps_txt.sint && fabsf(antes - com_texto) < 1 &&
+          gd_capsula().w < com_texto, "com imagem o texto vira Previa ao vivo sem salto de largura");
+    player_fechar_mini(); video_simular(NULL);
+    CHECK(!gd_sintonizando(), "previa fechada nao fica sintonizando");
+    (void)gd_capsula(); f05_ticks += 1000; (void)gd_capsula();
+  }
 
   /* 13. V-05: PIN parental na Ilha 640x700 em (1232,31), prioridade sobre lateral, 1 relogio, repeat bloqueado. */
   gv_go("grade"); gv_side_open = 1; /* mesmo se lateral estivesse marcada */

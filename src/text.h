@@ -307,6 +307,8 @@ typedef enum {
   TXT_CB_18S,       // selo "Concluído" do episódio visto (CB-02)           18/600
   TXT_CB_14B,       // "VISTO" e "TÍTULOS" nas Conquistas (CF-11, CS-06)    14/700
   TXT_CB_24L,       // sinopse do filme em Sobre (CF-04)                    24/300
+  TXT_CB_28B,       // linhas do menu "..." (CB-22)                         28/600
+  TXT_CB_40S,       // fala longa em serifa (Newsreader 500, CB-15/CF-18)   40/500
   // FLUXO 05 LOTE 6 (VOD palco aberto, V-01..V-21). As pranchas do VOD
   // desenham em Inter de TEXTO ($font-ui = "Inter"), nao na Inter Display
   // do resto do app: a Display e 3-9% mais estreita no mesmo corpo e a
@@ -353,6 +355,70 @@ typedef enum {
   TXT_VOD_22R,
   TXT_VOD_40B,  // Inter 700 de texto, solicitado diretamente pelas páginas sociais
   TXT_VOD_52B,
+  // Ajustes em ilhas (Fluxo 08, pranchas 2.1 · 001 a 103): titulos das previas
+  // e do inspetor, no mesmo corte de texto da Inter.
+  TXT_VOD_68B,
+  TXT_VOD_57B,
+  TXT_VOD_50B,
+  TXT_VOD_46B,
+  TXT_VOD_44B,
+  TXT_VOD_42B,
+  TXT_VOD_31B,
+  TXT_VOD_23S,
+  // FLUXO 00 (pranchas de 22/12): login, Comecar, seletor, PIN e gerenciar
+  // perfis tambem desenham na Inter de TEXTO. So os pares que faltavam na
+  // lista do VOD; quem desenha pede por fluxo00_txt (fluxo00_ui.h).
+  TXT_VOD_66S,  // "Quem está assistindo?" no seletor
+  TXT_VOD_32S,  // tecla do teclado em foco
+  TXT_VOD_32M,  // tecla do teclado em repouso
+  TXT_VOD_30S,  // nome do perfil em foco na fila
+  TXT_VOD_30M,  // nome do perfil em repouso na fila
+  TXT_VOD_26S,  // digitos do PIN e nome em foco com 8 perfis
+  TXT_VOD_26M,  // nome em repouso com 8 perfis
+  TXT_VOD_25S,  // titulo de linha em foco no Comecar
+  TXT_VOD_25M,  // linhas de Gerenciar perfis e do Comecar
+  TXT_VOD_23M,  // subtitulo do seletor
+  TXT_VOD_17B,  // linha pequena acima do titulo do seletor
+  TXT_VOD_88B,  // tempo registrado no hub do Perfil
+  TXT_VOD_28M,
+  TXT_VOD_24S,
+  // AGENDA (Fluxo 02, AG-01..AG-11): Inter de texto, como o VOD. So os pares que
+  // faltavam; 52, 40, 32, 28 e 26 em 700 sao os TXT_VOD_*B.
+  TXT_VOD_28S,   // numero do dia, acoes, episodios
+  TXT_VOD_56B, TXT_VOD_48B, TXT_VOD_36B, TXT_VOD_34B, TXT_VOD_30B,
+  TXT_VOD_28R, TXT_VOD_26R,
+  // Pranchas V-01..V-18 e D-01..D-07 (22/12): pares que caiam em Body 21/400.
+  TXT_VOD_19B,
+  TXT_VOD_20B,
+  TXT_VOD_34S,
+  TXT_VOD_66B,
+  TXT_VOD_17S,
+  // Sense · Fluxo 04 (corpos que as pranchas O4..O7 pedem e nao existiam)
+  TXT_SENSE_40,     // manchete de Sofa, TV e Mix (O4..O6)                 40/600
+  TXT_SENSE_42,     // "Como posso ajudar?" (O7-07)                        42/600
+  TXT_SENSE_48,     // titulo de obra na acao (O3) e manchete da Saude     48/600
+  TXT_SENSE_56,     // pergunta da escolha guiada (O7-01/02/08)            56/600
+  TXT_SENSE_28,     // titulo do cartao no comparar e da Escolha 5         28/600
+  TXT_SENSE_26,     // titulo dos cartoes de pergunta e de repouso (O7)     26/600
+  TXT_SENSE_26M,    // duracao da janela sob o relogio (O6-05)             26/500
+  TXT_SENSE_17M,    // meta dos cartazes e legenda da pagina (O2, O3)      17/500
+  TXT_SENSE_24,     // valores do comparar (os TXT_CB_* sao Inter de texto) 24/600
+  // DOCK (Fluxo 04, pranchas D1-D8 de 22/12): os títulos e rótulos da Dock são
+  // Inter de texto 600 nestes corpos; 38/700 é o título de "Editar abas".
+  TXT_VOD_51S,
+  TXT_VOD_46S,
+  TXT_VOD_42S,
+  TXT_VOD_40S,
+  TXT_VOD_38S,
+  TXT_VOD_27S,
+  TXT_VOD_38B,
+  // Resposta do Sense na Dock (O1-02 a O1-07)
+  TXT_VOD_36S,
+  TXT_VOD_19R,
+  TXT_VOD_27B,  // titulo da celula em foco da grade (Fluxo 05, G-01)
+  TXT_VOD_25B,  // nome do canal nos cartoes (Fluxo 05, G-13)
+  TXT_VOD_29B,  // jogo na troca automatica de canal (Fluxo 05, E-04)
+  TXT_VOD_112S, // numero da contagem do Assistir Juntos (Fluxo 10, C-01 a C-03)
   TXT_NFONTES
 } TxtEstilo;
 
@@ -365,7 +431,12 @@ typedef enum {
 // w/h em unidades de layout. pw/ph = tamanho da textura em pixels, preenchido
 // so para linhas da camada ampliada (gfx_escala); 0 no caminho normal.
 // tex indica uma linha valida; o atlas pode devolver um identificador interno.
-typedef struct { GLuint tex; int w, h; int pw, ph; } TxtLinha;
+// Linha pedida e ainda sem textura (orcamento do quadro): tex 0 com w/h ja certos.
+// corR..corB: a cor pedida, aplicada ao desenhar quando `tinta` (a textura e branca).
+typedef struct {
+  GLuint tex; int w, h; int pw, ph;
+  unsigned char tinta, corR, corG, corB;
+} TxtLinha;
 
 // A selecao de interface e legenda usa IDs compartilhados, mas preferencias
 // independentes. Preserve os IDs legados: ficam gravados em dados existentes.
@@ -448,6 +519,16 @@ void txt_encerrar(void);
 // Zera o orcamento de rasterizacao do quadro. Chamar uma vez por quadro, antes
 // de desenhar; sem isso o orcamento se esgota e o texto some.
 void txt_novo_quadro(void);
+// Diz se a tela esta andando neste quadro: o texto novo gasta menos por quadro.
+void txt_movimento(int andando);
+// Adianta trabalho com a tela parada, por ate `ms`: poe no atlas as letras comuns
+// dos estilos em uso, para a proxima fileira nao rasterizar durante a rolagem.
+void txt_aquecer(double ms);
+// Os estilos que ja apareceram na tela, em texto: quem grava (main.c) devolve na
+// proxima abertura, e txt_aquecer os abre com a tela parada em vez de no meio de
+// uma animacao. O retorno muda quando a lista muda.
+int txt_estilos_usados(char *out, size_t cap);
+void txt_estilos_prever(const char *lista);
 
 TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a);
 // Verbatim add-on block with color emoji, unlimited wrapping and measured height.
@@ -584,7 +665,8 @@ float txt_bloco_dir(TxtEstilo estilo, const char *s, int r, int g, int b,
 int txt_c3_ativo(void);
 extern int txt_c3_atlas_linhas;
 extern int txt_c3_fallback_linhas;
-extern int txt_c3_glifo_uploads;
+extern int txt_c3_glifo_uploads;   // glifos novos no atlas
+extern int txt_c3_atlas_envios;    // glTexSubImage2D que os levaram
 extern int txt_c3_tex_criadas;
 extern int txt_c3_atlas_resets;
 

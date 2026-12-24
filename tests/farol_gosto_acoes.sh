@@ -35,6 +35,11 @@ if grep -nE '\b(printf|fprintf|puts|fputs|syslog|NSLog|__android_log|LOGD|nv_log
   echo "farol_gosto_acoes: FALHA (log encontrado em src/farolgostoui.c/.h)" >&2
   exit 1
 fi
+# A pagina do titulo soma na mesma selecao do menu, sem lista propria.
+if ! grep -q 'ctx_comparar_somar(idx' src/detail.c; then
+  echo "farol_gosto_acoes: FALHA (a comparacao dos detalhes saiu da selecao unica)" >&2
+  exit 1
+fi
 if ! git diff --check; then
   echo "farol_gosto_acoes: FALHA (git diff --check)" >&2
   exit 1

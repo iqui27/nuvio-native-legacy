@@ -247,6 +247,26 @@ int main(int argc, char **argv) {
     assert(evidenciaAudio(&out[5], "tr") == 1 && "Ses: alone still counts Turkish");
     assert(evidenciaAudio(&out[5], "en") != 1 && "the Altyazı: section flag is not audio");
     free(out); }
-  printf("PASS: pacing table; UTF-8 wrap; [Cloud] dedupe; partial culling; badge rows\n");
+
+  // 8. VOD list: a row that does not fit whole is not drawn, so the empty strip
+  fprintf(stderr, "step 8\n");
+  //    at the edge must not be clickable. Every drawn row stays clickable.
+  stream_folha_vod(1, "");
+  setList(src, 24);
+  for (int i = 0; i < 60; i++) frame();
+  assert(modoVodCompacto());
+  { int drawn = 0, hidden = 0;
+    for (int row = 0; row < nOrdem; row++) {
+      float y = FOLHA_TOPO + linhaTopo(row) - rolagem, target = 0;
+      if (y + linhaAltura(row) <= FOLHA_TOPO || y >= folhaBase) continue;
+      for (int i = 0; i < navigationCount; i++)
+        if (navigation[i].group == 1 && navigation[i].id == row) target = navigation[i].rect.h;
+      if (vodLinhaPresenca(row) > .5f) { drawn++; assert(target > 0 && "drawn row must be clickable"); }
+      else { hidden++; assert(target == 0 && "empty strip selects a row nobody sees"); }
+    }
+    printf("vod rows: %d drawn, %d cut at the edge\n", drawn, hidden);
+    assert(drawn > 0 && hidden > 0); }
+  stream_folha_vod(0, NULL);
+  printf("PASS: pacing table; UTF-8 wrap; [Cloud] dedupe; partial culling; badge rows; VOD edge clicks\n");
   return 0;
 }

@@ -32,6 +32,11 @@ static int nFeed;
 static SvAmigo amigos[SV_AMIGOS_MAX];
 static int nAmigos;
 static unsigned rev, hashUlt;
+// Sobe quando `brutos` muda de verdade (socialvis_revisao_brutos): a fileira da
+// Home se monta deles, e rev so olha o feed limpo e as pessoas.
+static unsigned revBrutos, hashBrutos;
+// Assinatura do que ENTROU no ultimo modelo (svDoServidor). 0 = refazer.
+static unsigned entradaUlt;
 static Uint32 refeitoEm;
 static unsigned catRevUlt = ~0u;
 static int recNUlt = -1;
@@ -70,6 +75,19 @@ static unsigned fnv(unsigned h, const void *p, size_t n) {
   size_t i;
   for (i = 0; i < n; i++) { h ^= b[i]; h *= 16777619u; }
   return h;
+}
+
+// O mesmo papel do fnv acima, de 4 em 4 bytes, para comparar o modelo inteiro
+// (~400 KB: byte a byte sao 1 a 2 ms de CPU da TV por passada). So vive na
+// memoria; a assinatura gravada em amigos-vistos.txt continua no fnv.
+static unsigned hashLargo(unsigned h, const void *p, size_t n) {
+  const unsigned char *b = (const unsigned char *)p;
+  for (; n >= 4; n -= 4, b += 4) {
+    unsigned w;
+    memcpy(&w, b, 4);
+    h = (((h << 5) | (h >> 27)) ^ w) * 2654435769u;
+  }
+  return fnv(h, b, n);
 }
 
 static unsigned assinatura(const SvAmigo *a) {
@@ -130,6 +148,7 @@ void socialvis_marcar_visto(const char *id) {
   if (k < 0) return;
   ass = assinatura(&amigos[k]);
   amigos[k].novo = 0;
+  entradaUlt = 0;   // os vistos entram no modelo: a proxima passada refaz
   if (!vistosLidos) lerVistos();
   for (i = 0; i < nVistos; i++)
     if (!strcmp(vistos[i].id, id)) {
@@ -342,8 +361,48 @@ static void svDeRecEvento(const RecEvento *r, SvEvento *e) {
     }
   }
 }
-static int svDoServidor(SvEvento *saida, int max) {
+// Do item do Trakt vai so o que rec_evento_de_trakt (recomenda.c) le: o CatItem
+// inteiro sao ~16 KB por titulo, 256 KB por passada. Campo novo la, campo novo
+// aqui.
+static void svCopiaTrakt(CatItem *d, const CatItem *it) {
+  snprintf(d->imdb, sizeof d->imdb, "%s", it->imdb);
+  snprintf(d->tipo, sizeof d->tipo, "%s", it->tipo);
+  snprintf(d->titulo, sizeof d->titulo, "%s", it->titulo);
+  snprintf(d->poster, sizeof d->poster, "%s", it->poster);
+  snprintf(d->socialNome, sizeof d->socialNome, "%s", it->socialNome);
+  snprintf(d->socialSlug, sizeof d->socialSlug, "%s", it->socialSlug);
+  snprintf(d->socialAvatar, sizeof d->socialAvatar, "%s", it->socialAvatar);
+  snprintf(d->socialAcao, sizeof d->socialAcao, "%s", it->socialAcao);
+  d->temporada = it->temporada;
+  d->episodio = it->episodio;
+}
+// A ASSINATURA DAS ENTRADAS do modelo: o feed unido, a acao que o relogio
+// decide ("agora" vence em 15 min), os contatos, o que me mandaram (a frase sai
+// no idioma da vez) e o catalogo, de onde vem arte e titulo. As structs entram
+// inteiras: um byte de sobra diferente so custa refazer. Nunca 0.
+static unsigned svEntrada(const RecEvento *r, int n) {
+  unsigned h = 2166136261u, m;
+  RecItem x;
+  int i;
+  m = cat_revisao_itens(); h = hashLargo(h, &m, sizeof m);
+  m = cat_revisao();       h = hashLargo(h, &m, sizeof m);
+  h = hashLargo(h, &n, sizeof n);
+  h = hashLargo(h, r, sizeof *r * (size_t)n);
+  for (i = 0; i < n; i++) { int a = svAcaoDe(&r[i]); h = hashLargo(h, &a, sizeof a); }
+  h = hashLargo(h, &nCtts, sizeof nCtts);
+  h = hashLargo(h, ctts, sizeof *ctts * (size_t)nCtts);
+  for (i = 0; i < REC_MAX && recomenda_item(i, &x); i++) {
+    const char *f = rec_frase(&x);
+    h = hashLargo(h, &x, sizeof x);
+    h = fnv(h, f, strlen(f) + 1);
+  }
+  return h ? h : 1u;
+}
+// -1 = sem servidor. `*igual` = 1 quando nada do que entra mudou desde o ultimo
+// modelo: `saida` nao foi tocada e o que esta montado continua valendo.
+static int svDoServidor(SvEvento *saida, int max, int *igual) {
   static RecEvento r[SV_EVENTOS_MAX];
+  unsigned ent;
   CatItem *trakt;
   int nT = 0, n, i, f;
   if (!recomenda_ativo()) return -1;
@@ -355,13 +414,19 @@ static int svDoServidor(SvEvento *saida, int max) {
     if (!cf || strcmp(cf->chave, "social_activity") || cf->socialGeracao != recomenda_geracao()) continue;
     for (i = 0; i < cf->n && nT < 16; i++) {
       const CatItem *it = cat_item(cf->ini + i);
-      if (it && strncmp(it->socialSlug, "nuvio:", 6)) trakt[nT++] = *it;
+      if (it && strncmp(it->socialSlug, "nuvio:", 6)) svCopiaTrakt(&trakt[nT++], it);
     }
     break;
   }
   if (max > SV_EVENTOS_MAX) max = SV_EVENTOS_MAX;
   n = recomenda_feed_unido(r, max, trakt, NULL, nT);
   free(trakt);
+  nCtts = recomenda_contatos(ctts, REC_CONTATOS_MAX);
+  // A passada roda a cada SV_REFAZ_MS com a Home parada na fileira, e quase
+  // sempre para montar exatamente o que ja esta montado.
+  ent = svEntrada(r, n);
+  if (rev && ent == entradaUlt) { *igual = 1; return n; }
+  entradaUlt = ent;
   for (i = 0; i < n; i++) svDeRecEvento(&r[i], &saida[i]);
   return n;
 }
@@ -469,8 +534,8 @@ static int svPerfilDoServidor(const char *id, SvPerfil *p) {
   return 1;
 }
 #else
-static int svDoServidor(SvEvento *saida, int max) {
-  (void)saida; (void)max;
+static int svDoServidor(SvEvento *saida, int max, int *igual) {
+  (void)saida; (void)max; (void)igual;
   return -1;
 }
 static int svPerfilDoServidor(const char *id, SvPerfil *p) {
@@ -499,12 +564,24 @@ static int ordemEvento(const void *pa, const void *pb) {
 static void ordenar(void *base, int n, size_t tam, int (*cmp)(const void *, const void *)) {
   unsigned char *v = (unsigned char *)base, t[sizeof(SvEvento) > sizeof(SvAmigo)
                                                ? sizeof(SvEvento) : sizeof(SvAmigo)];
-  int i, j;
-  for (i = 1; i < n; i++) {
+  int i, j, pos[SV_EVENTOS_MAX > SV_AMIGOS_MAX ? SV_EVENTOS_MAX : SV_AMIGOS_MAX];
+  // Ordena POSICOES e so entao move: cada passo da insercao copiava um evento
+  // de ~3,5 KB (ou uma pessoa de ~11 KB). Assim cada um anda no maximo uma vez.
+  for (i = 0; i < n; i++) {
+    for (j = i; j > 0 && cmp(v + (size_t)pos[j - 1] * tam, v + (size_t)i * tam) > 0; j--)
+      pos[j] = pos[j - 1];
+    pos[j] = i;
+  }
+  for (i = 0; i < n; i++) {
+    if (pos[i] == i) continue;
     memcpy(t, v + (size_t)i * tam, tam);
-    for (j = i; j > 0 && cmp(v + (size_t)(j - 1) * tam, t) > 0; j--)
-      memcpy(v + (size_t)j * tam, v + (size_t)(j - 1) * tam, tam);
+    for (j = i; pos[j] != i;) {
+      int de = pos[j];
+      memcpy(v + (size_t)j * tam, v + (size_t)de * tam, tam);
+      pos[j] = j; j = de;
+    }
     memcpy(v + (size_t)j * tam, t, tam);
+    pos[j] = j;
   }
 }
 
@@ -702,14 +779,18 @@ static void refazer(void) {
     if (nBrutos) memcpy(brutos, externo, sizeof *brutos * (size_t)nBrutos);
     nCtts = recomenda_contatos(ctts, REC_CONTATOS_MAX);
   } else {
-    int n = svDoServidor(brutos, SV_EVENTOS_MAX);
-    if (n >= 0) { nBrutos = n; nCtts = recomenda_contatos(ctts, REC_CONTATOS_MAX); dasRecomendacoes(); }
-    else svDoQueExiste();
+    int igual = 0, n = svDoServidor(brutos, SV_EVENTOS_MAX, &igual);
+    if (igual) return;
+    if (n >= 0) { nBrutos = n; dasRecomendacoes(); }
+    else { entradaUlt = 0; svDoQueExiste(); }
   }
   completarArteFeed();
   agrupar();
-  h = fnv(2166136261u, amigos, sizeof *amigos * (size_t)nAmigos);
-  h = fnv(h, feed, sizeof *feed * (size_t)nFeed);
+  h = hashLargo(2166136261u, &nBrutos, sizeof nBrutos);
+  h = hashLargo(h, brutos, sizeof *brutos * (size_t)nBrutos);
+  if (h != hashBrutos) { hashBrutos = h; revBrutos++; }
+  h = hashLargo(2166136261u, amigos, sizeof *amigos * (size_t)nAmigos);
+  h = hashLargo(h, feed, sizeof *feed * (size_t)nFeed);
   if (h != hashUlt || !rev) { hashUlt = h; rev++; }
 }
 
@@ -724,7 +805,8 @@ static void conferirIdentidade(void) {
     memset(vistos, 0, sizeof vistos); vistosLidos = 0;
     perfilPedido[0] = 0;
     catRevUlt = ~0u; recNUlt = -1; hashUlt = 0; refeitoEm = 0;
-    rev++;
+    hashBrutos = 0; entradaUlt = 0;
+    rev++; revBrutos++;
   }
   temGeracao = 1; geracaoVista = g;
 }
@@ -749,6 +831,7 @@ void socialvis_atualizar(void) {
   refazer();
 }
 
+unsigned socialvis_revisao_brutos(void) { return revBrutos; }
 unsigned socialvis_revisao(void) { return rev + simkl_vistos_revisao(); }
 int socialvis_n_amigos(void) { return nAmigos; }
 const SvAmigo *socialvis_amigo(int i) { return (i >= 0 && i < nAmigos) ? &amigos[i] : NULL; }

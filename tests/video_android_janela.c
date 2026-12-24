@@ -178,5 +178,29 @@ int main(void) {
   assert(chamadasJanela == 7);
   puts("ok abertura nova reentrega; repetidos seguem dedupados");
 
+  // 7. A janela PREVISTA (trailer) sai antes do tamanho do video. O video que
+  // confirma a proporcao nao troca a janela: na TCL trocar recria a superficie.
+  assert(video_tocar_posicao("https://example.invalid/trailer.mp4", 0));
+  video_janela_prevista(1280, 720, 162, 92, 954, 536, 0, 0, 1920, 1080);
+  assert(chamadasJanela == 8 && janelaX == -326 && janelaY == -185 && janelaW == 2576 && janelaH == 1451 && !janelaEncaixa);
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeEvento(NULL, NULL, EV_TAMANHO, 1920, 1080);
+  video_janela_fonte(244, 138, 1432, 804, 0, 0, 1920, 1080);   // poucos pixels de diferenca
+  assert(chamadasJanela == 8);
+  video_recorte_reaplicar();                                    // reenvia a que esta em vigor
+  assert(chamadasJanela == 9 && janelaX == -326 && janelaW == 2576);
+  // Outra proporcao: corrige, e dali em diante a folga nao vale mais.
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeEvento(NULL, NULL, EV_TAMANHO, 1920, 804);
+  video_janela_fonte(246, 0, 1428, 804, 0, 0, 1920, 1080);
+  assert(chamadasJanela == 10 && janelaY == 0 && janelaH == 1080 && janelaW > 2576);
+  video_janela_fonte(244, 0, 1432, 804, 0, 0, 1920, 1080);
+  assert(chamadasJanela == 11);
+  // O player nao herda a folga: um ajuste de poucos pixels chega inteiro.
+  assert(video_tocar_posicao("https://example.invalid/filme.mp4", 0));
+  video_janela(0, 0, 1920, 1080);
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeEvento(NULL, NULL, EV_TAMANHO, 1920, 1080);
+  video_janela_fonte(0, 0, 1920, 1080, 0, 2, 1920, 1076);
+  assert(chamadasJanela == 13 && janelaY == 2 && janelaH == 1076);
+  puts("ok janela prevista: o video que confirma nao troca a janela");
+
   puts("video Android janela: PASS (dedupe do reenvio, reaplicar intacto, reset por sessao)");
 }

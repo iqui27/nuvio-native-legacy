@@ -85,6 +85,9 @@ static int guiaExemplo;
 static float guiaExT, guiaRol, guiaRolAlvo, guiaRolV;
 static GuiaVista gv = { GI_CAP0, GC_INDICE, -1, 0, 0, 0 };
 static GfxMini guiaMiniVis, guiaMiniEx;
+static int guiaSoAssar;          // a TV assa a cena agora e desenha depois (ajustes_guia_tv.inc)
+#define PG_W_SOBRE 22.0f         // guia e tour por cima da pagina
+static float guiaVis, guiaVisV;  // na TV o guia entra e sai por cima da pagina
 static int guiaDesenhandoMini;   // dentro da miniatura do proprio guia: sem FBO aninhado
 #ifdef NV_TOUCH_UI
 static float guiaIdxRol, guiaInspRol;
@@ -177,7 +180,7 @@ static void guiaFechar(void) {
   guiaDoIndice = 0;
   guiaExemplo = 0;
   gfx_mini_liberar(&guiaMiniVis);
-  gfx_mini_liberar(&guiaMiniEx);
+  if (!triBladeLayout()) gfx_mini_liberar(&guiaMiniEx);   // na TV sai depois da despedida
 }
 // Sai pelo Voltar: para o cartao, se veio dele; senao, a linha do guia em
 // Sobre e ajuda.
@@ -591,7 +594,7 @@ static int guiaMiniCena(GfxMini *m, int tipo, int ent, GfxRect r, float x0, floa
   }
   if (fade) gfx_mini_esvanecer((GfxRect){ x0, y0 + (r.h - 60) / esc, r.w / esc, 60 / esc }, 0.85f);
   gfx_mini_terminar();
-  gfx_mini_desenhar(m, r, raio, 1);
+  if (!guiaSoAssar) gfx_mini_desenhar(m, r, raio, 1);
   return 1;
 }
 
@@ -1047,7 +1050,11 @@ static void guiaDesenhar(void) {
   gfx_opacidade_grupo = 1.0f;
   if (guiaExemplo) guiaDesenharExemplo();
 }
+static void guiaTvAtualizar(float dt);
+static void guiaTvEvento(const SDL_Event *e);
 static void guiaAtualizar(float dt) {
+  if (triBladeLayout()) { guiaTvAtualizar(dt); return; }
+  guiaVis = 0;
   if (!guiaAberto) return;
 #ifdef NV_TOUCH_UI
   if (!ajRolagemLivre() || !ajToqueLivre[AJT_LISTA]) {
@@ -1177,6 +1184,7 @@ static void guiaPontVoltar(int passo, int b) {
 static void guiaEvento(const SDL_Event *e) {
   SDL_Keycode k;
   int ok;
+  if (triBladeLayout()) { guiaTvEvento(e); return; }
   if (!e || e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   ok = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;

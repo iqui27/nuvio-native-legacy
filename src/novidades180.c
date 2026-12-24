@@ -26,6 +26,7 @@
 #include "idioma.h"
 #include "idiomacod.h"
 #include "layout.h"
+#include "modal21.h"
 #include "ponteiro.h"
 #include "teclado.h"
 #include "tex_cache.h"
@@ -735,18 +736,20 @@ static void item(int i, float y, float vivo, float a) {
 
 // Pilula do rodape (.btn 60): neutra, a principal no acento a 20% e a focada
 // cheia no acento.
-static float pilula(const char *rot, const char *ic, int pri, int f, float xDir, float y, float a) {
+static float pilula(const char *rot, const char *ic, int pri, float fo, float xDir, float y, float a) {
   float ar, ag, ab, w;
   TxtLinha t;
-  int r8, g8, b8;
+  int r8, g8, b8, f = fo > 0.5f;
   acento(&ar, &ag, &ab);
   acento8(&r8, &g8, &b8);
   t = f ? txtT(TXT_ILHA_ITEM, rot) : pri ? txt_linha(TXT_ILHA_ITEM, rot, r8, g8, b8, 255) : txt(TXT_ILHA_ITEM, rot);
   w = 28 + (ic ? 22 + 12 : 0) + t.w + 28;
   { GfxRect r = { xDir - w, y, w, 60 };
-    if (f) pilulaAcento(r, a);
-    else if (pri) gfx_cor(r, 0.5f, ar, ag, ab, 0.20f * a);
-    else neutro(r, 30, 0.08f, SOL_CHIP, a);
+    if (fo < 0.998f) {
+      if (pri) gfx_cor(r, 0.5f, ar, ag, ab, 0.20f * a);
+      else neutro(r, 30, 0.08f, SOL_CHIP, a);
+    }
+    if (fo > 0.002f) pilulaAcento(r, a * fo);
     if (ic) {
       GfxRect ir = { r.x + 28, y + 19, 22, 22 };
       if (f) { float k = ajustes_tinta_foco() / 255.0f; gfx_icone(ir, ic, k, k, k, a); }
@@ -865,7 +868,7 @@ void novidades180_desenhar(Uint32 agora) {
     static const char *const K1[1] = { "↑" }, *const L1[1] = { "Trocar a prévia" };
     int i;
     for (i = B_N - 1; i >= 0; i--) {
-      float w = pilula(ROT[i], IC[i], i == B_VIDRO, !naPrevia && foco == i, xd, y, a);
+      float w = pilula(ROT[i], IC[i], i == B_VIDRO, modal21_foco(&foco, i, !naPrevia && foco == i), xd, y, a);
       r[i] = (GfxRect){ xd - w, y, w, 60 };
       xd -= w + 12.0f;
     }

@@ -36,7 +36,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        self.send_response(206 if self.headers.get("Range") else 200)
+        # /sem-trechos ignores Range and always sends the file from byte 0.
+        self.send_response(206 if self.headers.get("Range") and path != "/sem-trechos" else 200)
         mime = "text/html" if path == "/html" else "application/octet-stream" if path == "/unknown" else "video/x-matroska"
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", "2147483648")

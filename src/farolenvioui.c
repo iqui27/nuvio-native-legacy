@@ -671,9 +671,10 @@ static float coluna(float x, float y, float w, int inclui, float alfa) {
 static const char *descricao_anexo(void) { return i18n(incluirLog ? FR_ANEXO_ON : FR_ANEXO_OFF); }
 
 static void toggle(GfxRect r, int focado, float alfa) {
+  if (alfa <= .002f) return;
   const float lx = r.x, tw = r.w - 88.0f;
   GfxRect trilha = { r.x + r.w - 64, r.y + (r.h - 36) * .5f, 64, 36 };
-  GfxRect disco = { trilha.x + (incluirLog ? 32 : 4), trilha.y + 4, 28, 28 };
+  GfxRect disco = { trilha.x + 4 + 28 * foco_vivo(&incluirLog, 0, incluirLog), trilha.y + 4, 28, 28 };
   unsigned tinta = FR_TEXTO, meta = FR_SUAVE;
   if (focado) {
     float ar, ag, ab;
@@ -925,9 +926,13 @@ void farolenvioui_desenhar(float ox, float oy, float a) {
   for (int i = 0; i < n; i++) {
     int focado = it[i].id == focoAtual;
     if (it[i].id == FEUI_B_TOGGLE_LOG) {
-      if (alfa > .002f) toggle(it[i].r, focado, alfa);
+      float f = foco_vivo(&incluirLog, 1, focado);
+      toggle(it[i].r, 0, alfa * farol_repouso(f));
+      toggle(it[i].r, 1, alfa * f);
     } else if (it[i].id >= FEUI_B_ENVIADO_0) {
-      desenhar_linha_enviada(&it[i], focado, alfa);
+      float f = foco_vivo(enviados, it[i].id, focado);
+      desenhar_linha_enviada(&it[i], 0, alfa * farol_repouso(f));
+      desenhar_linha_enviada(&it[i], 1, alfa * f);
     } else {
       unsigned cor = it[i].id == FEUI_B_CANCELAR ? NV_C_PRESSURE_CRIT : FR_TEXTO;
       float opacidade = alfa;

@@ -209,6 +209,16 @@ unsigned cat_revisao_itens(void) { return stub_cat_rev; }
 int cat_visto(const CatItem *c) { (void)c; return 0; }
 
 const char *col_banner(const ColFolder *f) { (void)f; return ""; }
+const char *col_capa(const ColFolder *f) { (void)f; return ""; }
+int layout_modo_mobile(void) { return 0; }
+float txt_tracking(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float a, float tracking) {
+  (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)a; return (float)strlen(s) * (10.0f + tracking);
+}
+void diretor_pedir(const char *n) { (void)n; }
+const char *diretor_foto(const char *n) { (void)n; return ""; }
+const char *diretor_hero(const char *n) { (void)n; return ""; }
+const char *diretor_meta(const char *n) { (void)n; return ""; }
+const char *diretor_conhecido(const char *n) { (void)n; return ""; }
 void col_chave_pasta(const ColFolder *pasta, char *dst, unsigned n) {
   snprintf(dst, n, "%s", pasta ? pasta->title : "");
 }
@@ -303,7 +313,8 @@ int desc_vertudo_item(int i, CatItem *dst) {
   return 1;
 }
 int desc_vertudo_item_bruto(int i, CatItem *dst) { return desc_vertudo_item(i, dst); }
-void desc_vertudo_mais(void) {}
+static int stub_desc_pedidos;
+void desc_vertudo_mais(void) { stub_desc_pedidos++; }
 int desc_vertudo_n(void) { return stub_desc_n; }
 int desc_vertudo_n_bruto(void) { return stub_desc_n; }
 int desc_vertudo_pagina(void) { return 0; }
@@ -337,6 +348,26 @@ void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
 }
 GLuint gfx_desfocado(GLuint src, const char *chave) { (void)chave; return src; }
 int gfx_efeitos_leves(void) { return 0; }
+int gfx_efeitos_minimos(void) { return 0; }
+void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
+void gfx_sem_transformar(void) {}
+int gfx_transformado(void) { return 0; }
+void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance, float cr, float cg, float cb, float ca) {
+  (void)r; (void)raio; (void)cx; (void)cy; (void)alcance; (void)cr; (void)cg; (void)cb; (void)ca;
+}
+void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur, unsigned cor) {
+  (void)raioPx;
+  if (spy_sombras_n < 64) spy_sombras[spy_sombras_n++] = (SpySombra){ card, dx, dy, blur, cor, 1.0f };
+}
+void gfx_vidro_chip(GfxRect r, float raio, float fundo, float a) { (void)r; (void)raio; (void)fundo; (void)a; }
+int desc_estudio_total(long tmdbId, int rede, int serie) { (void)tmdbId; (void)rede; (void)serie; return 0; }
+int tex_cor_fundo(const char *caminho, float *r, float *g, float *b) { (void)caminho; (void)r; (void)g; (void)b; return 0; }
+int tex_falhou(const char *caminho) { (void)caminho; return 0; }
+float txt_bloco_centro_bruto(TxtEstilo estilo, const char *s, int r, int g, int b, float x, float y, float larg,
+                             float leading, float alpha, int maxLinhas) {
+  (void)estilo; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)larg; (void)alpha; (void)maxLinhas;
+  return leading;
+}
 float gfx_escala(void) { return 1.0f; }
 void gfx_escala_sair(float anterior) { (void)anterior; }
 float gfx_escala_txt(void) { return 1.0f; }
@@ -506,6 +537,8 @@ float tex_aspecto(const char *caminho) {
   return 2.0f / 3.0f;
 }
 int tex_marca_escura(const char *caminho) { (void)caminho; return 0; }
+int tex_logo_tom_unico(const char *caminho) { (void)caminho; return 1; }
+int tex_luminancia(const char *caminho) { (void)caminho; return 0; }
 GLuint tex_obter_hero(const char *caminho) { return tex_id_por_url(caminho); }
 GLuint tex_obter_larg(const char *caminho, float largLayout) {
   (void)largLayout;
@@ -533,6 +566,7 @@ static TxtLinha txt_medir(const char *s, float maxW) {
   return l;
 }
 TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return TXT_HERO_META; }
+int txt_largura(TxtEstilo estilo, const char *s) { (void)estilo; return (int)txt_medir(s, 0.0f).w; }
 TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a) {
   (void)estilo; (void)r; (void)g; (void)b; (void)a;
   spy_texto_registrar(s);
@@ -720,7 +754,18 @@ static void teste_geometria_e_clamp_parcial(void) {
   vertudo_desenhar(2660u); /* 160ms depois: foco assentado em peso=1.0 */
   assert(spy_recortes_n > 0);
   assert(approx(spy_recortes[0].y + spy_recortes[0].h, 1032.0f, 0.5f));
-  assert(spy_sombras_n >= 4); /* 3 sombras do cartaz focado + 1 sombra do painel */
+  /* B8-01 (yRxT0, 22/12): profundidade 0,30 blur 50 e halo claro blur 44 no
+   * cartaz focado; o painel nao tem sombra. */
+  assert(spy_sombras_n == 2);
+  {
+    int fundo = 0, halo = 0;
+    for (int i = 0; i < spy_sombras_n; i++) {
+      if (!approx(spy_sombras[i].r.w, 222.0f, 0.5f)) continue;
+      if (approx(spy_sombras[i].dy, 30.0f, 0.1f) && approx(spy_sombras[i].blur, 50.0f, 0.1f)) fundo++;
+      if (approx(spy_sombras[i].dy, 0.0f, 0.1f) && approx(spy_sombras[i].blur, 44.0f, 0.1f)) halo++;
+    }
+    assert(fundo == 1 && halo == 1);
+  }
   {
     int achouCartaz222 = 0;
     for (int i = 0; i < spy_artes_n; i++) {
@@ -810,6 +855,9 @@ static void teste_b8_m1_e_descarte_download(void) {
   assert(approx(panB8.escalaVisivel, 1.08f, 0.001f));
   assert(panB8.textoItem == &panB8.novoItem && !strcmp(panB8.textoItem->imdb, "tt0000001"));
 
+  foco = 0;
+  vertudo_desenhar(1000u);   // A assentado na tela
+
   uint32_t seqA = panB8.pedidoSeq;
   vtPainelSelecionar(&stub_desc_itens[1], 1, 2000u, 0);
   assert(panB8.emTransicao && panB8.pedidoSeq != seqA);
@@ -829,17 +877,20 @@ static void teste_b8_m1_e_descarte_download(void) {
   assert(panB8.amostra.textoNovo == 0);
   assert(!strcmp(panB8.textoItem->imdb, "tt0000001"));
 
-  /* Verificar no desenho real: ambas as artes desenhadas e pilula ainda em "1 de 7". */
+  /* Verificar no desenho real: a arte antiga segue inteira por baixo, a nova sobe por
+   * cima (180 ms) e a pilula ainda esta em "1 de 7". */
   foco = 1;
   spy_limpar();
+  anim_dt_quadro = 0.045f;
   vertudo_desenhar(2040u);
+  anim_dt_quadro = 0.0f;
   assert(spy_texto_contem("1 de 7") && !spy_texto_contem("2 de 7"));
   {
     int achouAnt = 0, achouNovo = 0;
     GLuint texA = tex_id_por_url(stub_desc_itens[0].backdrop);
     GLuint texB = tex_id_por_url(stub_desc_itens[1].backdrop);
     for (int i = 0; i < spy_artes_n; i++) {
-      if (spy_artes[i].soTopo && spy_artes[i].tex == texA && approx(spy_artes[i].alpha, 0.75f, 0.02f))
+      if (spy_artes[i].soTopo && spy_artes[i].tex == texA && approx(spy_artes[i].alpha, 1.0f, 0.02f))
         achouAnt = 1;
       if (spy_artes[i].soTopo && spy_artes[i].tex == texB && approx(spy_artes[i].alpha, 0.25f, 0.02f))
         achouNovo = 1;
@@ -1269,11 +1320,57 @@ static void teste_reproduzir_tmdb_intencao(void) {
   vertudo_fechar_seco();
 }
 
+/* 5. Colecao de diretor sem fonte nesta TV: a lista da tela anterior nao pode
+ * virar "A seguir" nem cartaz da colecao aberta. */
+static void teste_diretor_sem_fonte(void) {
+  resetar_fixtures();
+  montar_itens_teste(7, "movie");
+  vertudo_abrir("https://cinemeta.example", "movie", "popular", "Popular");
+  assert(atualizarGrade() == 7);
+
+  ColSource fonte;
+  memset(&fonte, 0, sizeof fonte);   /* o addon dela nao esta instalado: sem endereco */
+  snprintf(fonte.type, sizeof fonte.type, "movie");
+  snprintf(fonte.catId, sizeof fonte.catId, "diretor");
+  ColFolder pasta;
+  memset(&pasta, 0, sizeof pasta);
+  snprintf(pasta.title, sizeof pasta.title, "Diretora");
+  snprintf(pasta.group, sizeof pasta.group, "Directors");
+  pasta.sources = &fonte;
+  pasta.nSources = 1;
+  vertudo_colecao(&pasta);
+  anim = 1.0f;
+  assert(semFonte && vtDirAtivo());
+  assert(atualizarGrade() == 0);
+  assert(dirSeguinte < 0);
+  spy_limpar();
+  vertudo_desenhar(1200u);
+  assert(!spy_texto_contem("A seguir"));
+  dirCur = DIR_SEGUIR; vtDirOk();
+  enviar_tecla(SDLK_DOWN); enviar_tecla(SDLK_RETURN);
+  assert(vertudo_pediu_reproduzir() == -1 && vertudo_pediu_abrir() == -1);
+  /* Nem pede a pagina seguinte do catalogo anterior, por quadro ou por tecla. */
+  stub_desc_fim = 0; stub_desc_pedidos = 0;
+  vertudo_atualizar(0.016f, 1300u);
+  tabFocus = 0; enviar_tecla(SDLK_DOWN);
+  assert(!stub_desc_pedidos);
+  stub_desc_fim = 1;
+
+  /* Com endereco, a mesma colecao volta a ter "A seguir". */
+  snprintf(fonte.base, sizeof fonte.base, "https://nuvio.example");
+  vertudo_colecao(&pasta);
+  assert(!semFonte && atualizarGrade() == 7 && dirSeguinte == 0);
+  vtDirOk();
+  assert(vertudo_pediu_reproduzir() >= 0);
+  vertudo_fechar_seco();
+}
+
 int main(void) {
   teste_geometria_e_clamp_parcial();
   teste_b8_m1_e_descarte_download();
   teste_acoes_rotulos_e_retorno();
   teste_reproduzir_tmdb_intencao();
-  puts("f06_b8_vertudo: PASS (geometria 5x, clamp parcial, B8-M1, descarte download, acoes, rotulos, retorno, tmdb play)");
+  teste_diretor_sem_fonte();
+  puts("f06_b8_vertudo: PASS (geometria 5x, clamp parcial, B8-M1, descarte download, acoes, rotulos, retorno, tmdb play, diretor sem fonte)");
   return 0;
 }

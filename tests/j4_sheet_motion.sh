@@ -8,7 +8,8 @@ blk=$(sed -n '/O CORPO (ilha_corpo): a mola/,/vis = alvo != M_RELOGIO/p' src/ilh
 if grep -q efeitos_minimos <<<"$blk"; then echo "FAIL: minimum effects cut corpo spring"; fail=1; fi
 if grep -n 'ajustes_animacoes_reduzidas() || gfx_efeitos_minimos())' src/ilha.c; then echo "FAIL: minimum effects cut body fade"; fail=1; fi
 if grep -n 'folhaDx=g.x' src/filmo.c; then echo "FAIL: sheet content slides with island edge"; fail=1; fi
-grep -q 'rev=fminf(1,fmaxf(0,(cob' src/filmo.c || { echo "FAIL: content not revealed once it fits"; fail=1; }
+grep -q 'rev=anim_suave((cob-.6f)' src/filmo.c || { echo "FAIL: content not revealed in the last 40% of the island"; fail=1; }
+grep -q 'corte=gfx_recorte_dentro(g.x,g.y,g.w,g.h)' <<<"$(cat src/filmo.c)" || { echo "FAIL: content not clipped by the growing island"; fail=1; }
 if grep -n 'foco_anel' src/filmo.c; then echo "FAIL: touched poster ring uses flagged helper"; fail=1; fi
 body=$(sed -n '/^static void corpoFilmo/,/^}/p' src/filmo.c)
 if grep -q 'TXT_INI' <<<"$body"; then echo "FAIL: sheet body adds a second text-scale layer inside the island"; fail=1; fi

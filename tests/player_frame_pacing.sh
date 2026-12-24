@@ -25,6 +25,12 @@ int main(void) {
   assert(!player_skip_present(1, 0, 1, 7u, 8u)); /* hole moved (zoom, aspect) */
   assert(!player_skip_present(0, 0, 1, 7u, 7u)); /* player closed */
   assert(!player_skip_present(1, 0, 1, 0u, 0u)); /* rounded or no hole */
+  /* The UI asks for the panel rate over a preview or controls, never over a bare film. */
+  assert(player_ui_wants_rate(1, 0, 0));  /* guide preview, trailer behind Home */
+  assert(player_ui_wants_rate(1, 1, 1));  /* controls, mini guide */
+  assert(!player_ui_wants_rate(1, 1, 0)); /* bare film: panel follows the film */
+  assert(!player_ui_wants_rate(0, 0, 0));
+  assert(!player_ui_wants_rate(0, 1, 1)); /* no video, nothing to outvote */
   return 0;
 }
 C
@@ -52,6 +58,7 @@ window_reset = s.index('A recreated Android surface has no presented buffer yet'
 assert s.index('ultimoNu = 0;', window_reset) < s.index('if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST', window_reset)
 foreground = s.index('if (e.type == SDL_APP_DIDENTERFOREGROUND) {')
 assert 'ultimoNu = 0;' in s[foreground:foreground + 500]
+assert 'android_taxa_interface(player_ui_wants_rate(video_ativo(), player_aberto(), playerUi));' in s
 skip = s.index('if (player_skip_present(')
 swap = s.index('SDL_GL_SwapWindow(win);', skip)
 mark = s.index('swapint_marca(&swapInt', skip)

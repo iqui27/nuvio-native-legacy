@@ -17,6 +17,7 @@
 #include <android/log.h>
 #include <jni.h>
 #include <pthread.h>
+#include <sys/resource.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -316,6 +317,22 @@ int android_hdr_interface(int ativa) {
   if (cls) (*env)->DeleteLocalRef(env, cls);
   (*env)->DeleteLocalRef(env, act);
   return ok;
+}
+
+void android_taxa_interface(int ativa) {
+  static int atual;
+  ativa = ativa ? 1 : 0;
+  if (ativa == atual) return;
+  JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+  jobject act = (jobject)SDL_AndroidGetActivity();
+  if (!env || !act) return;
+  atual = ativa;
+  jclass cls = (*env)->GetObjectClass(env, act);
+  jmethodID m = cls ? (*env)->GetMethodID(env, cls, "taxaInterface", "(Z)V") : NULL;
+  if (m) (*env)->CallVoidMethod(env, act, m, ativa ? JNI_TRUE : JNI_FALSE);
+  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+  if (cls) (*env)->DeleteLocalRef(env, cls);
+  (*env)->DeleteLocalRef(env, act);
 }
 
 int android_pedir_superficie(int w, int h) {
@@ -698,16 +715,57 @@ char *android_http_seguro(const char *verbo, const char *url, const char *cabs,
 // biblioteca passam por aqui. Quem ja pede tamanho (descoberta.c, mapa.c) fica
 // como esta.
 #define AND_PILHA_FIO (8u << 20)
+// PRIORIDADE DOS FIOS. No Linux o nice vale por fio e quem nasce HERDA o de quem
+// criou. MEDIDO na TCL Smart TV Pro (23/12/2026): o fio de desenho e todos os
+// nossos fios de rede, disco e decodificacao rodavam com o mesmo -4, e na hora em
+// que varios trabalhavam o desenho ficava sem nucleo: quadros de 80 a 118 ms sem
+// uma funcao culpada. O desenho sobe ao nivel que o Android reserva para a tela
+// (THREAD_PRIORITY_URGENT_DISPLAY) e os demais nascem abaixo do normal; quem quer
+// outro nivel (decodificacao, gravador) pede depois de nascer.
+#define AND_NICE_DESENHO (-8)
+#define AND_NICE_FIO 4
+void android_prioridade(int nice) { setpriority(PRIO_PROCESS, (id_t)gettid(), nice); }
+void android_prioridade_desenho(void) {
+  android_prioridade(AND_NICE_DESENHO);
+  printf("[fios] desenho em nice %d, fundo em %d\n", getpriority(PRIO_PROCESS, (id_t)gettid()), AND_NICE_FIO);
+}
+typedef struct { void *(*f)(void *); int (*fSdl)(void *); void *arg; } AndFio;
+static void *andFioInicio(void *p) {
+  AndFio v = *(AndFio *)p;
+  free(p);
+  android_prioridade(AND_NICE_FIO);
+  return v.f(v.arg);
+}
+static int andFioInicioSdl(void *p) {
+  AndFio v = *(AndFio *)p;
+  free(p);
+  android_prioridade(AND_NICE_FIO);
+  return v.fSdl(v.arg);
+}
 int __real_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg);
 int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *arg) {
   pthread_attr_t at;
+  AndFio *v = malloc(sizeof *v);
   int r;
-  if (a) return __real_pthread_create(t, a, f, arg);
-  pthread_attr_init(&at);
-  pthread_attr_setstacksize(&at, AND_PILHA_FIO);
-  r = __real_pthread_create(t, &at, f, arg);
-  pthread_attr_destroy(&at);
+  if (v) { *v = (AndFio){ .f = f, .arg = arg }; f = andFioInicio; arg = v; }
+  if (a) r = __real_pthread_create(t, a, f, arg);
+  else {
+    pthread_attr_init(&at);
+    pthread_attr_setstacksize(&at, AND_PILHA_FIO);
+    r = __real_pthread_create(t, &at, f, arg);
+    pthread_attr_destroy(&at);
+  }
+  if (r) free(v);
   return r;
+}
+SDL_Thread *__real_SDL_CreateThread(SDL_ThreadFunction f, const char *nome, void *arg);
+SDL_Thread *__wrap_SDL_CreateThread(SDL_ThreadFunction f, const char *nome, void *arg) {
+  AndFio *v = malloc(sizeof *v);
+  SDL_Thread *t;
+  if (!v) return __real_SDL_CreateThread(f, nome, arg);
+  *v = (AndFio){ .fSdl = f, .arg = arg };
+  if (!(t = __real_SDL_CreateThread(andFioInicioSdl, nome, v))) free(v);
+  return t;
 }
 
 // VIGIA DO ARRANQUE (#266). TVs Android 11 (TCL 43P745, Shield, uma caixa)
@@ -725,10 +783,29 @@ void android_etapa(const char *nome) {
 void android_quadro(void) { __atomic_add_fetch(&quadrosFeitos, 1, __ATOMIC_RELAXED); }
 
 /* SDL thread only. Coalesce progress saves and asynchronous Home refreshes. */
+// Do que a fileira da TV e feita. Refazer le todo o progresso, copia os cartoes e
+// monta o JSON: picos de 20 a 39 ms na TCL (23/12/2026), a cada 2 s e tambem com
+// o filme tocando, quase sempre para achar o mesmo texto. O minuto cobre a estreia que chega.
+typedef struct {
+  int profile, minimo, concluido, proximo, idioma;
+  unsigned prog, bloco, itens, eps, epsGer, futuros, minuto;
+} TvHomeChave;
+static TvHomeChave tvHomeChave(int profile, Uint32 now) {
+  TvHomeChave k;
+  memset(&k, 0, sizeof k);
+  k.profile = profile; k.minimo = ajustes_cw_minimo(); k.concluido = ajustes_cw_concluido();
+  k.proximo = ajustes_cw_proximo(); k.idioma = ajustes_idioma();
+  k.prog = prog_revisao(); k.bloco = cat_revisao(); k.itens = cat_revisao_itens();
+  k.eps = cat_versao_episodios(); k.epsGer = cat_geracao_episodios(); k.futuros = cwo_revisao();
+  k.minuto = now / 60000u;
+  return k;
+}
 static void tvHomeAtualizar(int ready, int forcar) {
   static Uint32 last;
   static int supported = -1, previousProfile = -1;
   static char *previous;
+  static TvHomeChave pronta;
+  static int temPronta;
   static ProgRegistro records[PROG_MAX];
   static CatItem cards[TVHOME_MAX];
   static TvHomeItem items[TVHOME_MAX];
@@ -742,6 +819,9 @@ static void tvHomeAtualizar(int ready, int forcar) {
                   ? ativo : 0;
   if (!forcar && previousProfile == profile && now - last < 2000) return;
   last = now;
+  // Lida antes dos dados: o que mudar durante a montagem refaz na proxima.
+  TvHomeChave chave = tvHomeChave(profile, now);
+  if (!forcar && temPronta && !memcmp(&chave, &pronta, sizeof chave)) return;
   JNIEnv *env = SDL_AndroidGetJNIEnv();
   jobject act = env ? SDL_AndroidGetActivity() : NULL;
   if (!act) return;
@@ -802,6 +882,8 @@ static void tvHomeAtualizar(int ready, int forcar) {
     }
     if (text) (*env)->DeleteLocalRef(env, text);
   }
+  // Publicada (agora ou antes): so volta aqui quando algo mudar. Falhou, tenta de novo.
+  if (json && previous && !strcmp(previous, json)) { pronta = chave; temPronta = 1; }
   jsw_livre(&w);
 done:
   if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);

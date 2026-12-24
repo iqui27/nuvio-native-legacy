@@ -47,6 +47,8 @@ float gfx_tex_aspect_atual;
 #ifdef NV_TOUCH_UI
 float nv_layout_w=1920, nv_layout_h=1080;
 int layout_modo_mobile(void) { return mobileMode; }
+#else
+int layout_modo_mobile(void) { return 0; }
 #endif
 
 void fixture_detail_set(const CatItem *, const char *, int);
@@ -68,7 +70,7 @@ float tex_aspecto(const char *u) {(void)u;return fakeAspect;}
 GLuint gfx_desfocado(GLuint t,const char *u) {assert(t==12&&u&&*u);blurRequests++;return 13;}
 void gfx_rect(GfxRect r,GLuint tex,GfxModo mode,float f,float x,float y,float radius,float red,float green,float blue,float alpha) {
   (void)f;(void)x;(void)y;(void)radius;(void)red;(void)green;(void)blue;
-  if((mode==GFX_CARD || mode==GFX_SNAP) && tex==11){pictures++;lastPicture=r;lastAlpha=alpha;if(mode==GFX_SNAP)shadeAlpha=f;}
+  if((mode==GFX_CARD || mode==GFX_ARTE || mode==GFX_SNAP) && tex==11){pictures++;lastPicture=r;lastAlpha=alpha;if(mode==GFX_SNAP)shadeAlpha=f;}
   if(mode==GFX_SNAP && tex==13)snaps++;
   if(mode==GFX_VEU_BAIXO && !tex && r.y==540 && r.h==540)shadeAlpha=alpha;   // A3: half-screen veil
 }

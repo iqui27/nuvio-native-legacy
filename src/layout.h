@@ -319,16 +319,12 @@ void layout_insets_definir(float e, float t, float d, float b);
 // 560 a linha de meta de um episodio quebrava em duas ou tres linhas.
 #define NV_HERO_SIN_W    640.0f
 
-// HERO EDITORIAL DE COLECOES. A arte de uma colecao ja e uma composicao 16:9
-// pronta (gradiente, luz e area de respiro); o texto nao deve competir com uma
-// segunda capa grande no lado direito. As posicoes seguem a referencia da tela
-// de Awards: grupo no alto, logo real da lista no centro-esquerdo e a acao
-// encostando antes do cabecalho da fileira.
-#define NV_COLLECTION_HERO_GROUP_Y      182.0f
-#define NV_COLLECTION_HERO_LOGO_Y       258.0f
-#define NV_COLLECTION_HERO_LOGO_MAX_W   520.0f
-#define NV_COLLECTION_HERO_LOGO_MAX_H   150.0f
-#define NV_COLLECTION_HERO_CAPTION_Y    448.0f
+// HERO DE UMA PASTA DE COLECAO (C0fpc, BpAGi, onLTC). Meio da linha do grupo na
+// Moderna e no Padrao, e a placa do logo; o resto do bloco sai destes tres.
+#define NV_COLLECTION_HERO_GROUP_Y      130.0f
+#define NV_COLLECTION_HERO_PADRAO_Y     106.0f
+#define NV_COLLECTION_HERO_PLACA_W      420.0f
+#define NV_COLLECTION_HERO_PLACA_H      150.0f
 // line-height do CSS: sinopse 22*1.35, meta 21*1.25, secundaria 18*1.35.
 #define NV_LD_HERO_SIN   30
 #define NV_LD_HERO_META  26
@@ -400,8 +396,8 @@ void layout_insets_definir(float e, float t, float d, float b);
 // TV; cartoes de 1026 a 1080), e o bloco do destaque (logo, meta, sinopse,
 // botao) desce junto: o botao termina NV_DIN_TEXTO_BASE acima do fim da zona
 // do texto, ~76 px acima do titulo da fileira, como o Apple TV. Descendo, a
-// fileira em foco fica no MEIO da tela (o centro dela em NV_DIN_CENTRO_FIL) e
-// a lista rola por baixo; as de cima continuam a vista ate sairem pela borda.
+// tela comeca sempre numa fileira inteira em NV_DIN_TOPO_FIL: a anterior a do
+// foco quando as duas cabem, senao a propria (home.c, dinRolagemTopo).
 // Nos extremos a rolagem para: a primeira fileira nao desce de
 // NV_DIN_TOPO_FIL e a ultima nao sobe alem de NV_DIN_FOLGA_BASE da base (sem
 // buraco em cima nem embaixo).
@@ -412,7 +408,6 @@ void layout_insets_definir(float e, float t, float d, float b);
 #define NV_DIN_ARTE_FADE_B 560.0f  // ...e em que ja sumiu
 #define NV_DIN_REPOUSO_FIL 980.0f  // titulo da 1a fileira com o destaque em foco
 #define NV_DIN_TOPO_FIL   150.0f   // titulo da 1a fileira, com o foco nela
-#define NV_DIN_CENTRO_FIL 540.0f   // centro da fileira em foco (titulo + cartoes)
 #define NV_DIN_FOLGA_BASE  96.0f   // da base da ultima fileira a base da tela
 #define NV_DIN_FILEIRA_GAP 60.0f   // vao entre fileiras; prancha MM6l2 ~70 do cartao ao titulo seguinte (dono, 14/12/2026)
 #define NV_DIN_LOGO_H     168.0f

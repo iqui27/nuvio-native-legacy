@@ -33,6 +33,7 @@
 #include "tex_cache.h"
 #include "anim.h"
 #include "layout.h"
+#include "modal21.h"
 #include "idioma.h"
 #include "ponteiro.h"
 #define NV_ESCALA_TELA_ATIVA   // mede pela tela do fator ativo (escala.h)
@@ -606,9 +607,9 @@ static void novidades148_desenharCorpo_(Uint32 agora) {
     GfxRect bV = { bC.x - BOTAO_GAP - wV, yBase - BOTAO_H_PRIMARIO * 0.5f - BOTAO_H_SECUNDARIO * 0.5f,
                    wV, BOTAO_H_SECUNDARIO };
     GfxRect bD = { bV.x - BOTAO_GAP - wD, bV.y, wD, BOTAO_H_SECUNDARIO };
-    botao_pilula(bD, rotD, NULL, foco == B_DEPOIS ? 1.0f : 0.0f, 0, 0, a);
-    botao_pilula(bV, rotV, NULL, foco == B_VELOCIDADE ? 1.0f : 0.0f, 0, 0, a);
-    botao_pilula(bC, rotC, NULL, foco == B_COR ? 1.0f : 0.0f, 1, 0, a);
+    botao_pilula(bD, rotD, NULL, modal21_foco(&foco, B_DEPOIS, foco == B_DEPOIS), 0, 0, a);
+    botao_pilula(bV, rotV, NULL, modal21_foco(&foco, B_VELOCIDADE, foco == B_VELOCIDADE), 0, 0, a);
+    botao_pilula(bC, rotC, NULL, modal21_foco(&foco, B_COR, foco == B_COR), 1, 0, a);
     if (aberto && entrada > 0.99f) {   // so assentado (sem o deslize da entrada)
       ponteiro_alvo(bD.x, bD.y, bD.w, bD.h, ponteiroFoco, NULL, B_DEPOIS, 0);
       ponteiro_alvo(bV.x, bV.y, bV.w, bV.h, ponteiroFoco, NULL, B_VELOCIDADE, 0);

@@ -27,7 +27,8 @@ unsigned detail_ciclo(void);
 void detail_fechar(void);
 // Fecha sem a mola de saida (o player saiu para a home: ilha_minimizar).
 void detail_fechar_seco(void);
-int  detail_relogio_oculto(void);  // 1 no carrossel de titulos (cartao com vizinhos), ainda sem esticar: a ilha do relogio some
+int  detail_relogio_oculto(void);  // 1 no carrossel de titulos (cartao com vizinhos) ainda sem esticar, fora do Cinema B: a ilha do relogio some
+void detail_relogio_ancorar(void); // Cinema B: a pilula do relogio no canto do cartao do carrossel (CB-23), depois de ilha_posicionar
 // 1 com um modal do hero [spec] aberto: a ilha do relogio fica sob o veu.
 int  detail_cobre_ilha(void);
 // O gesto de OK do hero [spec] armado: a tecla fisica (okgesto_id; 0 = nenhum).
@@ -143,6 +144,7 @@ int  detail_pediu_explorar_selo_id(int *tipo, char *fio, size_t capFio, int32_t 
 // progresso. Hoje ele tambem marca `detail_pediu_reproduzir`, porque o roteador
 // ainda nao sabe abrir o player ignorando o ponto salvo.
 int  detail_pediu_do_inicio(void);
+void detail_pedir_do_inicio(void);
 // --- Pagina do titulo (abaixo da dobra) -------------------------------------
 // TUDO daqui para baixo foi medido no app web LOGADO, em 1920x1080, na serie
 // "Silo" (getBoundingClientRect / getComputedStyle), em 2026-08-31. Os numeros

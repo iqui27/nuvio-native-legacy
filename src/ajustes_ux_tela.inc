@@ -77,9 +77,16 @@ static const Item TELA[] = {
       OPCA(AJ_ANDROID_ESTEREO),
 #endif
       OPCA(AJ_DTS_AC3), OPCA(AJ_MODO_NOITE),
-#if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
-      OPCA(AJ_EXT_AUDIO), OPCA(AJ_EXT_AUDIO_CACHE), OPCA(AJ_EXT_AUDIO_PASSO), OPCA(AJ_EXT_AUDIO_GRANDE), OPCA(AJ_EXT_AUDIO_MODO), OPCA(AJ_EXT_AUDIO_SERIE), OPCA(AJ_EXT_AUDIO_SEGUIR), OPCA(AJ_EXT_AUDIO_AVISO), OPCA(AJ_EXT_AUDIO_AUTO),
-      OPCA(AJ_EXT_AUDIO_COPIAS), OPCA(AJ_EXT_AUDIO_ORDEM),
+#ifndef __EMSCRIPTEN__
+      OPCA(AJ_EXT_AUDIO), OPCA(AJ_EXT_AUDIO_CACHE), OPCA(AJ_EXT_AUDIO_PASSO), OPCA(AJ_EXT_AUDIO_GRANDE),
+#if !defined(NV_TPK) && !defined(NV_ANDROID)
+      OPCA(AJ_EXT_AUDIO_MODO),
+#endif
+      OPCA(AJ_EXT_AUDIO_SERIE),
+#ifndef NV_ANDROID
+      OPCA(AJ_EXT_AUDIO_SEGUIR), OPCA(AJ_EXT_AUDIO_AVISO),
+#endif
+      OPCA(AJ_EXT_AUDIO_AUTO), OPCA(AJ_EXT_AUDIO_COPIAS), OPCA(AJ_EXT_AUDIO_ORDEM),
 #endif
 #if defined(NV_TPK) || defined(NV_WEBOS) || defined(NV_ANDROID)
       OPCA(AJ_HDR10P_STRIP),
@@ -154,6 +161,7 @@ static const Item TELA[] = {
       OPC(AJ_LEG2_FUNDO), OPC(AJ_LEG2_POSICAO), OPC(AJ_LEG2_BORDA), OPC(AJ_LEG2_COR_BORDA),
       OPC(AJ_LEG2_NEGRITO), OPC(AJ_LEG2_ATRASO), OPC(AJ_LEG2_RESTAURAR), OPC(AJ_LEG2_POS),
       OPC(AJ_LEG_CONTORNO_COR),
+    MAIS(),
 
   // Tudo o que decide DE ONDE vem o video: os addons, os debrid e os servidores.
   // A escolha da fonte foi para Reproducao (mockup v3, tela 02).
@@ -171,6 +179,7 @@ static const Item TELA[] = {
       OPC(AJ_JF_LIGADO), OPC(AJ_SRV_GUIADO), OPC(AJ_JF_SERVIDOR), OPC(AJ_JF_ENTRAR), OPC(AJ_JF_SAIR),
       OPC(AJ_EM_SERVIDOR), OPC(AJ_EM_ENTRAR), OPC(AJ_EM_SAIR),
       OPC(AJ_PX_ENTRAR), OPC(AJ_PX_SERVIDOR), OPC(AJ_PX_SAIR),
+    MAIS(),
 
   SEC("TV ao vivo", "Provedor e solução de problemas ao assistir canais", "aj_tv-minimal-play"),
     ROT("Contas de TV ao vivo"),
@@ -202,6 +211,7 @@ static const Item TELA[] = {
     ROT("Se o canal não abre"),
       OPC(AJ_LIVETV_DIAG), OPC(AJ_LIVETV_RES), OPC(AJ_LIVETV_ESPERA),
       OPCA(AJ_LIVETV_FORMATO), OPCA(AJ_LIVETV_MODO), OPCA(AJ_LIVETV_PROXY), OPCA(AJ_TIMESHIFT_LOCAL),
+    MAIS(),
 
   // ---- TELAS ---------------------------------------------------------------------
   SEC("Tela inicial", "Estilo, fileiras, barra lateral e Continuar assistindo", "aj_layout-dashboard"),
@@ -244,6 +254,7 @@ static const Item TELA[] = {
       OPC(AJ_PECA, 0), OPC(AJ_PECA_PAREAR, 0),
 #endif
     ROT("Escolha de perfil"), OPC(AJ_PS_FUNDO), OPC(AJ_PS_CONTINUAR), OPC(AJ_PS_TAMANHO),
+    MAIS(),
 
   SEC("Aparência", "Cor, transparência, fonte, animações e relógio", "aj_palette"),
 #ifdef NV_TOUCH_UI
@@ -269,6 +280,7 @@ static const Item TELA[] = {
     // existindo com o que sobra (veu, datas, notas, TMDB).
     ROT("Página do título"),
       OPC(AJ_PAGINA_ESTILO), OPC(AJ_DET_PROG_TRILHA), OPC(AJ_DET_BLUR_NAO_VISTOS),
+    MAIS(),
 
   // NOTAS (decisao do dono, 07/10): as onze "Notas no titulo" ficam a vista.
   // Os oito AJ_MDB_* (qual fonte o MDBList baixa) ficam em Mais opcoes (2.1: nada
@@ -290,6 +302,7 @@ static const Item TELA[] = {
       OPCA(AJ_TMDB_PROD), OPCA(AJ_TMDB_REDES), OPCA(AJ_TMDB_EPS),
       OPCA(AJ_TMDB_TRAILERS), OPCA(AJ_TMDB_MAIS), OPCA(AJ_TMDB_COL), OPCA(AJ_TMDB_CW),
       OPCA(AJ_DET_META_EXT), OPCA(AJ_DET_SO_CINEMETA),
+    MAIS(),
 
   // Cartazes e arte + Trailers numa categoria so (mockup v3, tela 01).
   SEC("Cartazes e trailers", "Cartaz em foco, de onde vem a arte e trailers", "aj_clapperboard"),
@@ -319,6 +332,7 @@ static const Item TELA[] = {
       OPCA(AJ_TRAILER_ZOOM_TPK),
 #endif
       OPC(AJ_LOGO_TRAILER),
+    MAIS(),
 
   // ---- CONTA E SISTEMA -----------------------------------------------------------
   SEC("Conta e serviços", "Perfil, sincronização, Trakt, Simkl e avisos", "aj_user-round"),
@@ -328,7 +342,7 @@ static const Item TELA[] = {
       OPC(AJ_LOGIN_CODIGO, 0), OPC(AJ_SAIR),
     ROT("Trakt e Simkl"),
       OPC(AJ_TRAKT), OPC(AJ_SIMKL), OPC(AJ_SALVOS_DEST), OPC(AJ_HIST_CONTA), OPC(AJ_SOCIAL), OPC(AJ_DISCORD), OPC(AJ_DIARIO_NUVEM),
-    ROT("Servidor Nuvio"), OPCA(AJ_NUVIO_BACKEND_URL),
+    ROT("Servidor Nuvio"), OPC(AJ_NUVIO_BACKEND_URL),
     ROT("Notificações"), OPC(AJ_ENQUETES),
     ROT("Conquistas"), OPC(AJ_CONQ_LIGADO), OPC(AJ_CONQ_AVISO), OPC(AJ_CONQ_DICAS),
     { IT_ROT, -1, "Sessão", NULL, NULL, 0 }, OPC(AJ_SESSAO_SALA, 0),
@@ -340,30 +354,30 @@ static const Item TELA[] = {
     OPC(AJ_TV_HOME), OPC(AJ_LIMPAR_CACHE),
 #endif
     ROT("Memória"), OPCA(AJ_TEX_MB),
+    MAIS(),
 
   SEC("Sobre e ajuda", "Guia de uso, versão, atualização e registros", "aj_info"),
     OPC(AJ_GUIA),
     OPC(AJ_NOVIDADES20), OPC(AJ_DICASCONTROLE),
     OPC(AJ_APOIAR),
     OPC(AJ_AVISO_LEGAL),
-    ROT("Farol"),
+    ROT("Sense"),
       OPC(AJ_FAROL),
       OPC(AJ_FAROL_AVISOS),
       OPC(AJ_FAROL_RECOMENDAR),
       OPC(AJ_FAROL_APRENDEU),
       OPC(AJ_FAROL_ZERAR),
       OPC(AJ_FAROL_LLM_SO_ESTA_TV),
-    ROT("Sense"),
       OPC(AJ_SENSE_SEGURAR_ILHA),
       OPC(AJ_SENSE_BYOK_PROVEDOR),
       OPC(AJ_SENSE_BYOK_CHAVE),
       OPC(AJ_SENSE_BYOK_APAGAR),
     ROTS("App", ""), OPC(AJ_VERSAO_I), OPC(AJ_ATUALIZAR), OPC(AJ_UPDATE_NOTIFICATIONS),
     ROTS("Registro", "para quem faz o app"),
-      OPCA(AJ_VER_REGISTRO), OPCA(AJ_ENVIAR_LOG), OPCA(AJ_ENVIO_AUTO),
-      OPCA(AJ_VAITOCAR), OPCA(AJ_LOG_REDE), OPCA(AJ_DIAGNOSTICS_QR),
+      OPC(AJ_VER_REGISTRO), OPC(AJ_ENVIAR_LOG), OPC(AJ_ENVIO_AUTO),
+      OPC(AJ_VAITOCAR), OPC(AJ_LOG_REDE), OPC(AJ_DIAGNOSTICS_QR),
 #ifdef NV_ANDROID
-      OPCA(AJ_BAIXAR_REGISTRO),
+      OPC(AJ_BAIXAR_REGISTRO),
 #endif
 
 };

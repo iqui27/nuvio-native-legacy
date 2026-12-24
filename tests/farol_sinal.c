@@ -299,8 +299,10 @@ static void (*Prog_fn)(const char *);
 void prog_ao_retirar(void (*fn)(const char *)) { Prog_fn = fn; }
 static pthread_mutex_t T_pmtx = PTHREAD_MUTEX_INITIALIZER;
 static ProgRegistro P_regs[32]; static int P_n;
+static _Atomic int T_progLeu;   // so a varredura de serie largada chama
 int prog_ler(ProgRegistro *saida, int max) {
   int n;
+  T_progLeu++;
   pthread_mutex_lock(&T_pmtx);
   n = P_n < max ? P_n : max;
   memcpy(saida, P_regs, sizeof *P_regs * (size_t)n);

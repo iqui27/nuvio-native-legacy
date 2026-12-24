@@ -380,8 +380,8 @@ int main(void) {
     GfxRect rHeroBtn = {0}, rMod = {0};
     CHECK(find_focus_rect(2060, &rHeroBtn) && rHeroBtn.x >= 48.0f && rHeroBtn.y + rHeroBtn.h <= 208.0f + 496.0f,
           "E-01 Hero CTA sits inside (48,208,1196,496)");
-    CHECK(find_focus_rect(2070, &rMod) && rMod.y >= 728.0f && fabsf(rMod.h - 201.0f) < 1.5f,
-          "E-01 Modalities shelf starts at y>=728 with height 201");
+    CHECK(find_focus_rect(2070, &rMod) && rMod.y >= 728.0f && fabsf(rMod.h - 218.0f) < 1.5f,
+          "E-01 Modalities shelf starts at y>=728 with height 218");
   }
   send_key(SDLK_UP);
   CHECK(focus == 2021, "E-01 Up from Hero reaches Buscar (2021)");
@@ -395,10 +395,10 @@ int main(void) {
   CHECK(!strcmp(screen, "esportes-ligas") && focus == 2003, "E-01 Back from Agenda completa restores 2003");
 
   /* Long-OK hold on Hub agenda card opens C-08 Where to Watch */
-  gs_hub_hold(3000, 0);
+  gs_hub_hold(3001, 0);
   CHECK(!strcmp(screen, "esportes-onde-assistir") && gs_watch_sheet_mode == 1, "E-01 long-OK opens C-08");
   send_key(SDLK_ESCAPE);
-  CHECK(!strcmp(screen, "esportes-ligas") && focus == 3000, "C-08 Back restores Hub agenda card 3000");
+  CHECK(!strcmp(screen, "esportes-ligas") && focus == 3001, "C-08 Back restores Hub agenda card 3001");
 
   /* 2. E-01 Modality card -> E-02 Picker -> E-05 Competition (FA Cup) + E-06 Chave */
   focus = 2070;
@@ -461,7 +461,7 @@ int main(void) {
           fabsf(test_last_comp_preview.y - 324.0f) < 0.01f,
           "E-02 MUST NOT move E-05 preview (1152,324,720,405)");
     CHECK(test_scrim_hits_preview == 0, "E-02 scrim MUST NOT darken E-05 preview");
-    CHECK(f05_ilha_conteudo_alfa(44.0) == 0.0, "T6 content alpha is 0 before 120 ms");
+    CHECK(f05_ilha_conteudo_alfa(40.0) == 0.0 && f05_ilha_conteudo_alfa(44.0) > 0.0, "T6 content starts with the box still moving");
   }
   test_watch_preview_guard_on = 0;
 
@@ -478,8 +478,8 @@ int main(void) {
 
   /* Interrupt T6 mid-open (160 ms total -> 50% -> proportional 90 ms close, 0 hitboxes on exit frame 1!) */
   frame_dt(116); /* now at 160 ms (50% of 320 ms) */
-  CHECK(fabs(f05_ilha_conteudo_alfa(200.0) - 0.5) < 1e-6 && f05_ilha_conteudo_alfa(280.0) == 1.0,
-        "T6 content fade matches 120..280 ms window");
+  CHECK(fabs(f05_ilha_conteudo_alfa(120.0) - 0.5) < 1e-6 && f05_ilha_conteudo_alfa(200.0) == 1.0,
+        "T6 content fade matches 40..200 ms window");
   send_key(SDLK_ESCAPE);
   CHECK(!gs_picker_open && gs_picker_ilha.ativa && fabs(gs_picker_ilha.dur_ms - 90.0) < 0.5,
         "T6 Back mid-open freezes and closes in proportional 180ms * frac (90 ms)");
@@ -603,8 +603,8 @@ int main(void) {
   {
     float top,bot,body,wing,det;
     gs_mc_vidro_geo_atual(&top,&bot,&body,&wing,&det);
-    CHECK(top==12 && bot==708 && body==1040 && wing==1824 && det==300,
-          "C-02: painel de detalhes 1040 x 696 e base 1824");
+    CHECK(top==12 && bot==708 && body==1064 && wing==1824 && det==300,
+          "C-02: painel de detalhes 1064 x 696 e base 1824");
     GfxRect r500 = gs_evento_video_rect_atual();
     CHECK(fabsf(r500.x - 912.0f) < 0.5f && fabsf(r500.y - 222.0f) < 0.5f &&
           fabsf(r500.w - 960.0f) < 0.5f && fabsf(r500.h - 540.0f) < 0.5f,
@@ -612,8 +612,7 @@ int main(void) {
   }
 
   /* T3 instant 0 ms tab switches C-02 -> C-03 -> C-04 -> C-05 */
-  send_key(SDLK_DOWN);
-  CHECK(focus == 2090 && gs_tab == 0, "T1 Down enters Resumo tab (2090)");
+  CHECK(focus == 2090 && gs_tab == 0, "T1 moves focus to the Resumo tab once tabs accept input (2090)");
   send_key(SDLK_RIGHT);
   CHECK(focus == 2091 && gs_tab == 1 && gs_tab_t == 1.0f && gs_tab_prev == -1,
         "T3 arrow Right switches instantaneously (0 ms) to Estatisticas (C-03)");
@@ -680,9 +679,11 @@ int main(void) {
     rowCache[0].eventos[0].estado = 2;
     esp_fixture_revision++;
     frame_dt(500);
-    CHECK(!strcmp(screen, "esportes-ligas") && focus == 3000 &&
-          !strcmp(gs_games[gs_agenda_ids[focus - 3000]].id, openedAgendaId),
-          "T0b-Exit restores focus by exact event identity (3001->3000) even after reorder");
+    /* E-01: o destaque nao se repete na agenda; o jogo que subiu a destaque
+     * recebe o foco no «Assistir» dele. */
+    CHECK(!strcmp(screen, "esportes-ligas") && focus == 2060 &&
+          !strcmp(gs_games[gs_agenda_ids[0]].id, openedAgendaId),
+          "T0b-Exit restores focus by exact event identity (3001->2060) even after reorder");
   }
 
   /* 8. C-06 Future geometry (852,188,1020,416 -> 912,222,960,540) + C-07 Finished (no Seguir) */

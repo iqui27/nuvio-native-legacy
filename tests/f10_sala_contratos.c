@@ -245,11 +245,14 @@ static int has_scale_near(float sc) {
 
 /* ---- Stubs de subsistemas para src/juntosui_sala.inc --------------------- */
 int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada;
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
 float gfx_escala_ui(void) { return 1.0f; }
 const char *i18n(const char *s) { return s ? s : ""; }
 int ajustes_vidro(void) { return g_vidro; }
 int ajustes_animacoes_reduzidas_usuario(void) { return g_reduzido; }
 int stream_folha_aberta(void) { return g_folhaAberta; }
+float stream_folha_anim(void) { return g_folhaAberta ? 1.0f : 0.0f; }
 int cat_n(void) { return 0; }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
 const ContaPerfil *perfis_item_ativo(void) { return NULL; }
@@ -393,6 +396,7 @@ void gfx_arco(GfxRect r, float esp, float inicio, float fracao,
   }
   g_lastArcoStart = inicio;
 }
+int layout_modo_mobile(void) { return 0; }
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) {
   (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -505,6 +509,13 @@ void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) {
     g_txts[g_nTxts].alpha = a;
     g_nTxts++;
   }
+}
+/* A cor vem no desenho: anota a cor pedida, e nao o branco da linha. */
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
+  g_lastMeasuredRGB[0] = (int)(r * 255.0f + 0.5f);
+  g_lastMeasuredRGB[1] = (int)(g * 255.0f + 0.5f);
+  g_lastMeasuredRGB[2] = (int)(b * 255.0f + 0.5f);
+  txt_desenhar_alpha(l, x, y, a);
 }
 float txt_bloco_corta(TxtEstilo es, const char *s, int r, int g, int b,
                       float x, float y, float w, float lh, float a, int maxLinhas) {
@@ -643,7 +654,7 @@ static void test_geometria_superficies_e_relogio(void) {
   assert(has_text("Sala privada"));
   /* Foco canonico no disco circular Convidar (P2-01/P2-07: anel externo #F2F7FC sem caixa retangular) */
   assert(!has_rect_near(1614.0f, 111.0f, 220.0f, 214.0f, NV_C_FOCUS_ROW_BG));
-  assert(has_ring_near(1668.0f, 123.0f, 112.0f, 112.0f, 3.5f, NV_C_FOCUS_ROW_BG));
+  assert(has_ring_near(1662.0f, 118.0f, 124.0f, 124.0f, 4.0f, NV_C_GLASS_FG));
   assert(has_text_tok("Convidar", NV_C_GLASS_FG));
   assert(has_text_tok("Lugar livre", NV_C_GLASS_FG_88));
 
@@ -713,7 +724,7 @@ static void test_navegacao_2d_foco_id_e_m12(void) {
   reset_draws();
   f10_sala_desenhar(&ctx, &g_motor, 1800u);
   assert(has_scale_near(1.05f));
-  assert(has_ring_near(1668.0f, 123.0f, 112.0f, 112.0f, 3.5f, NV_C_FOCUS_ROW_BG));
+  assert(has_ring_near(1662.0f, 118.0f, 124.0f, 124.0f, 4.0f, NV_C_GLASS_FG));
 
   /* Esquerda percorre fileira de lugares: Convidar (2) -> Rafa (1) -> Voce (0) */
   ev = make_key(SDLK_LEFT);
@@ -1074,6 +1085,11 @@ static void test_l09_l10_l11_l12_reconexao_e_fontes(void) {
   /* L-11: outro membro (Rafa) sem fonte -> identifica pelo nome */
   snprintf(g_motor.sala.m[1].st, sizeof g_motor.sala.m[1].st, "semfonte");
   f10_sala_atualizar(&ctx, &g_motor, 7200u, 0.05f);
+  reset_draws();
+  f10_sala_desenhar(&ctx, &g_motor, 7200u);
+  assert(!has_text("Rafa está sem fonte."));   /* M4: a frase de antes ainda esta saindo */
+  f10_sala_atualizar(&ctx, &g_motor, 7200u, 0.12f);
+  f10_sala_atualizar(&ctx, &g_motor, 7200u, 0.12f);
   reset_draws();
   f10_sala_desenhar(&ctx, &g_motor, 7200u);
   assert(has_text("Rafa está sem fonte."));
@@ -1550,6 +1566,7 @@ void juntosui_desenhar_relogio(float rightEdge, float y, float a) {
 /* ---- Stubs minimos para streams.c headless ------------------------------- */
 float gfx_tex_aspect_atual = 0.0f;
 int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada;
 float (*stream_folha_sala_h)(void) = NULL;
 void (*stream_folha_sala_desenhar)(float x, float y, float w, float a) = NULL;
 
@@ -1763,6 +1780,18 @@ void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
 int plrilha_direita(void) { return 1; }
 void plrilha_pedir(const PlrIlhaPedido *p) { (void)p; }
 int plrilha_rect(GfxRect *r) { (void)r; return 0; }
+int plrilha_fim_atual(char *o, size_t n) { if (o && n) o[0] = 0; return 0; }
+float gfx_opacidade_grupo = 1.0f;
+float modal21_botao_largura(const char *s, const char *ic) { (void)ic; return s ? (float)strlen(s) * 8.0f + 48.0f : 56.0f; }
+float modal21_botao(GfxRect r, const char *s, const char *ic, int f, int e, float a) {
+  (void)s; (void)ic; (void)f; (void)e; (void)a; return r.w;
+}
+float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
+}
+float txt_bloco_centro_bruto(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
+}
 void plrui_anel(float cx, float cy, float d, int c, Uint32 ag, float a) { (void)cx; (void)cy; (void)d; (void)c; (void)ag; (void)a; }
 void plrui_decimal(char *s) { (void)s; }
 float plrui_kicker(const char *s, float x, float y, int r, int g, int b, float a) { (void)s; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; return 100.0f; }
@@ -1813,6 +1842,12 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   TxtLinha l = txt_linha(e, s, r, g, b, a);
   if ((float)l.w > maxW) l.w = (int)maxW;
   return l;
+}
+TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float maxW) {
+  return txt_linha_corta(e, s, r, g, b, a, maxW);
+}
+TxtLinha txt_linha_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a) {
+  return txt_linha_corta(e, s, r, g, b, a, 4096.0f);
 }
 TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return TXT_BODY; }
 float txt_tracking(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float a, float tr) {

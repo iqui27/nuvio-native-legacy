@@ -144,12 +144,19 @@ static void testUrlPublicaAndCtxMenu(void) {
   assert(ctx_pediu_lista_compartilhar() == 1);
   assert(!ctx_pediu_lista_opcoes());
 
-  // 4. NUVIO & SIMKL do not expose fake Share/Options actions (LOTES.md:111)
+  // 4. B4-03/04 (22/12): the Nuvio list menu has the same five actions; the
+  // Library answers Share/Options with where to do it. SIMKL has neither.
   ctx_abrir_lista(&nuvioList, (GfxRect){0, 0, 100, 100}, NULL);
   ctxKey(SDL_KEYUP, SDLK_RETURN);
   for (int i = 0; i < 6; i++) ctxKey(SDL_KEYDOWN, SDLK_DOWN);
   ctxKey(SDL_KEYDOWN, SDLK_RETURN);
-  assert(!ctx_pediu_lista_compartilhar() && !ctx_pediu_lista_opcoes());
+  assert(ctx_pediu_lista_opcoes() == 1 && !ctx_pediu_lista_compartilhar());
+  ctx_abrir_lista(&nuvioList, (GfxRect){0, 0, 100, 100}, NULL);
+  ctxKey(SDL_KEYUP, SDLK_RETURN);
+  for (int i = 0; i < 6; i++) ctxKey(SDL_KEYDOWN, SDLK_DOWN);
+  ctxKey(SDL_KEYDOWN, SDLK_UP);
+  ctxKey(SDL_KEYDOWN, SDLK_RETURN);
+  assert(ctx_pediu_lista_compartilhar() == 1 && !ctx_pediu_lista_opcoes());
 
   ctx_abrir_lista(&simklList, (GfxRect){0, 0, 100, 100}, NULL);
   ctxKey(SDL_KEYUP, SDLK_RETURN);

@@ -245,12 +245,26 @@ static void capturarGuiaV01V04(SDL_Window *win, const char *dir) {
     snprintf(nome, sizeof nome, "v02_cap1_%s", suf);
     desenharCenaNovidades(win, 24, dir, nome, vidro);
 
-    /* V02 usa o capítulo 2 do catálogo da 2.1 (Tela de descanso). */
+    /* V02: capítulo 2, "A ilha do relógio". */
     novidades20_ir(2);
     assert(novidades20_cap_atual() == 2 && novidades20_caps_total() == 11);
     aguardarPrevia(win, vidro);
     snprintf(nome, sizeof nome, "v02_%s", suf);
     desenharCenaNovidades(win, 24, dir, nome, vidro);
+
+    /* As cenas dos demais capítulos, sem prancha própria. */
+    if (getenv("F09_C6_CAPS")) {
+      for (int c = 3; c <= 11; c++) {
+        novidades20_ir(c);
+        aguardarPrevia(win, vidro);
+        snprintf(nome, sizeof nome, "v02_cap%02d_%s", c, suf);
+        desenharCenaNovidades(win, 24, dir, nome, vidro);
+      }
+      novidades20_ir(1);
+      aguardarPrevia(win, vidro);
+      novidades20_ir(2);
+      aguardarPrevia(win, vidro);
+    }
 
     if (vidro) {
       /* F3: peekEm slot isolation across Cap 1 <-> Cap 2 and cold Cap 3 */
@@ -381,6 +395,7 @@ static void capturarDicasD01D04(SDL_Window *win, const char *dir) {
         central_atualizar(1.0f / 60.0f, gAg);
 
         home_atualizar(1.0f / 60.0f, gAg);
+        if (f > 40 && f < 150) continue;   /* so o tempo anda: o desenho em software e lento */
         home_desenhar(gAg);
         if (spainel_visivel()) spainel_desenhar(gAg);
         if (ctx_aberto()) ctx_desenhar(gAg);
@@ -394,12 +409,33 @@ static void capturarDicasD01D04(SDL_Window *win, const char *dir) {
         assert(gfx_modal_blur_passadas <= 2);
         if (!vidro) assert(gfx_modal_blur_capturas == 0 && gfx_modal_blur_passadas == 0);
         if (f == 194) {
-          assert(spainel_visivel() && spainel_aba_atual() == 0);
+          /* Na TV a dica desenha a prévia; só o toque abre Salvos de verdade. */
+          if (CASOS[m].modo == DICAS_TOQUE) assert(spainel_visivel() && spainel_aba_atual() == 0);
+          else assert(!spainel_visivel());
           char nome[96];
           snprintf(nome, sizeof nome, "%s_%s", CASOS[m].nome, vidro ? "glass" : "solido");
           salvarPng(dir, nome);
         }
         SDL_GL_SwapWindow(win);
+      }
+
+      /* As outras três dicas da TV, com a prévia já aberta. */
+      for (int p = 1; p < 4 && CASOS[m].modo != DICAS_TOQUE; p++) {
+        enviarTecla(SDLK_DOWN, dicascontrole_evento);
+        for (int f = 0; f < 200; f++) {
+          quadroIni();
+          dicascontrole_atualizar(1.0f / 60.0f, gAg);
+          if (f > 12 && f < 160) continue;
+          home_desenhar(gAg);
+          dicascontrole_desenhar(gAg);
+          assert(gfx_modal_blur_passadas <= 2);
+          if (f == 199) {
+            char nome[96];
+            snprintf(nome, sizeof nome, "%s_dica%d_%s", CASOS[m].nome, p + 1, vidro ? "glass" : "solido");
+            salvarPng(dir, nome);
+          }
+          SDL_GL_SwapWindow(win);
+        }
       }
 
       enviarTecla(SDLK_ESCAPE, dicascontrole_evento);
@@ -486,7 +522,7 @@ int main(void) {
   if (cat_n() == 0) popularCatalogo();
   aquecerHome(win, 30);
 
-  capturarGuiaV01V04(win, outDir);
+  if (!getenv("F09_C6_SO_DICAS")) capturarGuiaV01V04(win, outDir);   /* rodada curta so das dicas */
   capturarDicasD01D04(win, outDir);
 
   printf("f09_c6_render: tudo ok\n");

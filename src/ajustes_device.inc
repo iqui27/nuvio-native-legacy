@@ -407,7 +407,12 @@ static int ajustesDeviceAplicar(const char *json) {
   ppCarregar(); fanartCarregar(); animeskipCarregar(); seekrCarregar(); p2pCarregar(); pstCarregar();
   ajustes_provedores_abrir_sessao();
   fil_recarregar(); fonteregra_carregar(); fontefalha_config_ler();
-  ltv_pref_carregar(perfis_ativo()); ltv_urls_carregar(perfis_ativo());
+  { LtvUrl antes[LTV_URLS_MAX], depois[LTV_URLS_MAX];
+    int na = ltv_urls_copiar(antes, LTV_URLS_MAX), nd;
+    ltv_pref_carregar(perfis_ativo()); ltv_urls_carregar(perfis_ativo());
+    nd = ltv_urls_copiar(depois, LTV_URLS_MAX);
+    // A lista que chegou (ou saiu) pela conta entra no Guia ja carregado.
+    if (na != nd || (nd && memcmp(antes, depois, sizeof *antes * (size_t)nd))) guia_fontes_mudaram(); }
   stalker_carregar(); xtream_carregar();
   jellyfin_carregar(); emby_carregar(); plex_carregar();
   plugins_iniciar(); selospacote_recarregar();

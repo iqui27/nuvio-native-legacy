@@ -34,6 +34,7 @@ typedef struct {
   IlhaDesfazer desfazer; // NULL = sem Desfazer
   const void *ctx;       // copiado (ctxN bytes) para o desfazer
   size_t ctxN;
+  const char *desfeito;  // ja traduzida: o aviso depois do Desfazer; NULL = "Desfeito"
 } IlhaAcao;
 
 void ilhaacao_feita(const IlhaAcao *a);

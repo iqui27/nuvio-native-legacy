@@ -7,7 +7,7 @@
 //      derruba P3 e aciona pausao_focar_barra_consumir().
 //   3. Hook Sense D6 (PAUSAO_SENSE + pausao_sense_consumir()), mantendo P3 aberto.
 //   4. Modo semIlha (P3-F10 / F11-08) suprimindo plrilha_pedir("Pausado").
-//   5. Geometria P3: acoes 48 px com rotulo "Continuar" (so no foco), Linha Sense 728x56,
+//   5. Geometria P3: acoes de 60 px com rotulos persistentes, Linha Sense 728x52,
 //      "Ver quadro" em P3-Amb.
 //   6. Motion M5: fade linear 120 ms sem deslocamento em reduzido + invariancia a dt no normal.
 #include "pausao.h"
@@ -49,11 +49,12 @@ static int stViuRetomar = 0;
 static int stViuSense = 0;
 static int stViuVerQuadro = 0;
 static int stViuIniciaisYV = 0;
-static int stViuAcao48 = 0;
+static int stAcoes60, stRotulos, stIcones;
 static int stViuSense728 = 0;
 static int stViuVeuBase = 0;
 static float stVeuBaseA = 0.0f;
 static float stVeuBordaFim = 0.0f;
+static float stVeuPonto, stVeuFim;
 
 static void resetSpy(void) {
   stIlhaPedidos = 0;
@@ -63,7 +64,7 @@ static void resetSpy(void) {
   stViuSense = 0;
   stViuVerQuadro = 0;
   stViuIniciaisYV = 0;
-  stViuAcao48 = 0;
+  stAcoes60 = stRotulos = stIcones = 0;
   stViuSense728 = 0;
   stViuVeuBase = 0;
   stVeuBaseA = 0.0f;
@@ -100,6 +101,7 @@ const char *idioma_iso(int id) { (void)id; return "pt"; }
 // extras / imdbnota / neste / artehero / tex_cache
 void extras_resumo_pedir(const char *id, int s, int sn) { (void)id; (void)s; (void)sn; }
 int  extras_resumo_obter(const char *id, ExResumo *r) { (void)id; (void)r; return 0; }
+const char *extras_caminho_marca_nome(const char *nome) { (void)nome; return ""; }
 int  imdbnota_obter(const char *id, int n, int s) { (void)id; (void)n; (void)s; return 0; }
 void neste_pedir(const char *id, int t, int e) { (void)id; (void)t; (void)e; }
 NesteEstado neste_estado(const char *id, int t, int e, NesteElenco *out) {
@@ -118,9 +120,8 @@ void  notasui_modo_icone(int m) { (void)m; }
 void  notasui_planejar(NotasPlano *p, const int cru[EX_NFONTES], float disp, float h, const unsigned char *q) {
   (void)cru; (void)disp; (void)h; (void)q; if (p) memset(p, 0, sizeof *p);
 }
-float notasui_plano_largura(const NotasPlano *p, float v) { (void)p; (void)v; return 0.0f; }
-float notasui_desenhar_linha_vao(const NotasPlano *p, float x, float y, float v, float a) {
-  (void)p; (void)x; (void)y; (void)v; (void)a; return 0.0f;
+float notasui_ladrilhos(const NotasPlano *p, float x, float y, float v, int desenha, float a) {
+  (void)p; (void)x; (void)y; (void)v; (void)desenha; (void)a; return 0.0f;
 }
 float sinopse_bloco_corta(TxtEstilo e, const char *t, int r, int g, int b,
                           float x, float y, float w, float ld, float a, int ml) {
@@ -153,8 +154,8 @@ void plrui_tempo(char *b, size_t n, double seg) {
 }
 void ponteiro_alvo(float x, float y, float w, float h, void (*f)(int, int), void (*a)(int, int), int p1, int p2) {
   (void)x; (void)y; (void)f; (void)a; (void)p1; (void)p2;
-  if (fabsf(h - 48.0f) < 0.5f && w >= 48.0f) stViuAcao48 = 1;
-  if (fabsf(w - 728.0f) < 25.0f && fabsf(h - 56.0f) < 3.0f) stViuSense728 = 1;
+  if (fabsf(h - 60.0f) < 0.5f && fabsf(y - 944.0f) < 0.5f && w > 100.0f && x + w <= 1824.5f) stAcoes60++;
+  if (fabsf(w - 728.0f) < 0.5f && fabsf(h - 52.0f) < 0.5f) stViuSense728 = 1;
 }
 
 // text.h
@@ -185,7 +186,18 @@ int txt_largura(TxtEstilo e, const char *s) {
   espionarTexto(s);
   return s ? (int)strlen(s) * 10 : 0;
 }
-void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_alpha(TxtLinha l, float x, float y, float a);
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
+  (void)r; (void)g; (void)b;
+  txt_desenhar_alpha(l, x, y, a);
+}
+void txt_desenhar_rect(TxtLinha l, GfxRect q, float r, float g, float b, float a) {
+  (void)r; (void)g; (void)b;
+  txt_desenhar_alpha(l, q.x, q.y, a);
+}
+void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) {
+  if (fabsf(y + l.h * 0.5f - 974.0f) < 0.5f && x < 1500.0f && l.w > 20 && a > 0.6f) stRotulos++;
+}
 
 // gfx.h
 float gfx_tex_aspect_atual = 0.0f;
@@ -206,20 +218,54 @@ void  gfx_rect(GfxRect r, GLuint t, GfxModo m, float fo, float px, float py, flo
   (void)cr; (void)cg; (void)cb; (void)ca;
 }
 void  gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) {
-  (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca;
+  (void)n; (void)cr; (void)cg; (void)cb;
+  if (fabsf(r.y + r.h * 0.5f - 974.0f) < 0.5f && r.w >= 18 && ca > 0.5f) stIcones++;
 }
 void  gfx_luz_canto(GfxRect r, float ra, float cx, float cy, float alc,
                     float cr, float cg, float cb, float ca) {
   (void)r; (void)ra; (void)cx; (void)cy; (void)alc; (void)cr; (void)cg; (void)cb; (void)ca;
 }
 void  gfx_vidro_painel(GfxRect r, float ra, float d, float a) { (void)r; (void)ra; (void)d; (void)a; }
-void  gfx_veu_css_base(GfxRect r, int borda, float curva, float fim, float a, float base) {
-  (void)r; (void)borda; (void)curva; (void)a;
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry, int n, const float *pos, const unsigned *cor) {
+  assert(r.w > 0 && r.h > 0 && cx == 0.5f && cy == 0.5f && rx == 0.5f && ry == 0.5f);
+  assert(n == 3 && pos[2] == 1 && (cor[2] & 255u) == 0);
+}
+// 0 = as tres passadas: as asserts de cima e de gfx_degrade conferem a geometria delas.
+int gfx_veu_leitura(float w, float h, const float pos[3], const unsigned cor[3], const GfxVeuElipse el[2],
+                    const unsigned corEl[3], const float forca[2]) {
+  assert(w > 0 && h > 0 && pos[0] < pos[1] && pos[1] < pos[2] && pos[2] == 1 && !(cor[0] >> 8));
+  assert(el[0].r.w > 0 && el[1].r.w > 0 && (corEl[2] & 255u) == 0 && forca[0] > 0 && forca[0] <= 1 && forca[1] <= forca[0]);
+  return 0;
+}
+void gfx_arte_cover(GfxRect r, GLuint tex, float asp, float raio, int topo, float a) {
+  (void)r; (void)tex; (void)asp; (void)raio; (void)topo; (void)a;
+}
+void gfx_degrade(GfxRect r, float raio, int horizontal, int n, const float *pos, const unsigned *cor) {
+  if (horizontal) {   // a luz da Linha Nuvio Sense (F11-07): nasce azul na ponta esquerda e apaga
+    assert(r.h >= 52.0f && r.h < 54.0f && fabsf(raio - r.h * 0.5f) < 0.01f && n == 4);
+    assert(pos[0] == 0 && pos[1] < pos[2] && pos[2] < pos[3] && pos[3] == 1);
+    assert((cor[0] & 255u) > (cor[1] & 255u) && (cor[1] & 255u) >= (cor[2] & 255u));
+    return;
+  }
+  assert(r.h > 0 && !raio && !horizontal && n == 3);
+  assert(pos[0] < pos[1] && pos[1] < pos[2] && pos[2] == 1);
+  stVeuPonto = (pos[1] - pos[0]) / (1 - pos[0]);
+  stVeuFim = cor[2] / 255.0f;
+  assert(cor[0] <= cor[1] && cor[1] <= cor[2] && cor[2] <= 255);
   stViuVeuBase = 1;
-  stVeuBaseA = base;
-  stVeuBordaFim = fim;
+  stVeuBaseA = cor[0] / 255.0f;
+  stVeuBordaFim = 1 - pos[0];
 }
 void  gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  (void)x; (void)y; (void)w; (void)h;
+  return (GfxRecorteAnt){ 0 };
+}
+void  gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
+int   gfx_efeitos_leves(void) { return 0; }
+void  gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur, unsigned cor) {
+  (void)card; (void)raioPx; (void)dx; (void)dy; (void)blur; (void)cor;
+}
 void  gfx_sem_recorte(void) {}
 
 // Stubs exigidos por pausacom.c (rede/trakt nunca disparados nos testes locais)
@@ -377,7 +423,7 @@ static void testarMapaFoco(void) {
   assert(pausao_evento(&ev) == PAUSAO_RETOMAR && !pausao_visivel());
 }
 
-// 3. Desenho: semIlha (P3-F10), 48 px "Continuar", Sense 728x56, YV, veus e Ambiente "Ver quadro"
+// 3. Desenho: semIlha (P3-F10), 60 px "Continuar", Sense 728x52, YV, veus e Ambiente "Ver quadro"
 static void testarDesenhoESemIlha(void) {
   PausaoCena cena;
   SDL_Event ev;
@@ -392,21 +438,23 @@ static void testarDesenhoESemIlha(void) {
     pausao_atualizar(1.0f / 60.0f, 34000u + (Uint32)i * 16u, 1, 0, "tt11280740", 1, 4,
                      "T1:E4 \xc2\xb7 O Voce Que Voce E", "");
 
-  // Com Ilha ativa: pede "Pausado" + desenha Continuar (nunca Retomar), Sense 728x56, acoes 48 px, YV
+  // Com Ilha ativa: pede "Pausado" + desenha Continuar (nunca Retomar), Sense 728x52, acoes 60 px, YV
   resetSpy();
   pausao_definir_sem_ilha(0);
   pausao_desenhar(35000u, &cena);
   assert(stIlhaPedidos == 1 && !strcmp(stIlhaTexto, "Pausado"));
   assert(stViuContinuar && !stViuRetomar);
   assert(stViuSense && stViuSense728);
-  assert(stViuAcao48 && stViuIniciaisYV);
+  assert(stAcoes60 == 5 && stRotulos == 5 && stIcones == 5 && stViuIniciaisYV);
   assert(stViuVeuBase && fabsf(stVeuBaseA - GFX_TOK_A(NV_C_VEU_TELA_VIDRO)) < 0.02f);
   assert(fabsf(stVeuBordaFim - (520.0f / 1080.0f)) < 0.02f);
+  assert(fabsf(stVeuPonto - 0.45f) < 0.001f);
 
   // Modo Solido: veu de tela 42% (NV_C_VEU_TELA_SOLIDO)
   stVidro = 0;
   resetSpy();
   pausao_desenhar(35016u, &cena);
+  assert(stAcoes60 == 5 && stRotulos == 5 && stIcones == 5);
   assert(stViuVeuBase && fabsf(stVeuBaseA - GFX_TOK_A(NV_C_VEU_TELA_SOLIDO)) < 0.02f);
 
   // Modo P3-F10 (semIlha): suprime plrilha_pedir("Pausado")
@@ -439,7 +487,8 @@ static void testarDesenhoESemIlha(void) {
   assert(pausao_ambiente_ativo());
   resetSpy();
   pausao_desenhar(37000u, &cena);
-  assert(stViuVerQuadro);
+  assert(stViuVerQuadro && stAcoes60 == 1);
+  assert(stViuVeuBase && fabsf(stVeuPonto - 0.55f) < 0.001f && fabsf(stVeuFim - 0.85f) < 0.01f);
   ev = tecla(SDLK_RETURN);
   assert(pausao_evento(&ev) == PAUSAO_INTERNO);
   for (int i = 0; i < 40; i++)
@@ -482,7 +531,8 @@ static void testarMotionM5(void) {
   for (int i = 0; i < 10; i++)
     pausao_atualizar(0.016f, 64000u + (Uint32)i * 16u, 1, 0, "tt11280740", 1, 4, "", "");
   a60 = pausao_anim_alfa();
-  assert(a60 > 0.5f && a60 < 0.95f && pausao_anim_desloc() > 0.0f);
+  // M5: expo-out de 320 ms; na metade do tempo a curva vale 1 - 2^-5.
+  assert(fabsf(a60 - 0.969f) < 0.02f && pausao_anim_desloc() > 0.0f);
 
   pausao_fechar();
   pausao_atualizar(1.0f / 120.0f, 70000u, 1, 0, "tt11280740", 1, 4, "", "");
@@ -493,15 +543,15 @@ static void testarMotionM5(void) {
 }
 
 int main(void) {
-  assert(PAUSAO_ACOES_H_PX == 48.0f);
+  assert(PAUSAO_ACOES_H_PX == 60.0f);
   assert(PAUSAO_SENSE_W_PX == 728.0f);
-  assert(PAUSAO_SENSE_H_PX == 56.0f);
+  assert(PAUSAO_SENSE_H_PX == 52.0f);
   montarCatalogo();
   testarIniciais();
   testarMapaFoco();
   testarDesenhoESemIlha();
   testarMotionM5();
   pausao_fechar();
-  puts("PASS: f11_lote2_core: Sense D6, mapa foco M5, iniciais 2 letras, semIlha, 48px Continuar e M5 120ms");
+  puts("PASS: f11_lote2_core: Sense D6, mapa foco M5, iniciais 2 letras, semIlha, 60px Continuar e M5 120ms");
   return 0;
 }

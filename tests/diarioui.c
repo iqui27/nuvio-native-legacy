@@ -310,6 +310,15 @@ int gfx_foco_placa(GfxRect r, float raio, float foco, float a) {
   return 1;
 }
 int gfx_efeitos_minimos(void) { return 0; }
+static int gOffline;
+int rede_saude_offline(void) { return gOffline; }
+int ajustes_relogio_12h(void) { return 0; }
+const ContaPerfil *perfis_item_ativo(void) { return NULL; }
+float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
+                        const char *hora, const char *inicial, unsigned corBadge, float a) {
+  (void)box; (void)padX; (void)titulo; (void)hora; (void)inicial; (void)corBadge; (void)a;
+  return topoY + 48.0f;
+}
 int ajustes_vidro_contorno(void) { return 1; }
 
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
@@ -366,6 +375,11 @@ TxtEstilo txt_papel(int corpo, int peso) {
   (void)peso;
   return TXT_G21B;
 }
+TxtEstilo txt_papel_vod(int corpo, int peso) {
+  (void)corpo;
+  (void)peso;
+  return TXT_G21B;
+}
 
 TxtFamilia txt_fonte_interface(void) { return TXT_FAMILIA_INTER; }
 int txt_largura_familia(TxtEstilo estilo, const char *s, TxtFamilia f) {
@@ -406,6 +420,7 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g, in
   if ((float)l.w > maxW && maxW > 0) l.w = (int)maxW;
   return l;
 }
+void menu_avatar_d21(float x, float y, float size, float alpha) { (void)x; (void)y; (void)size; (void)alpha; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
   (void)l; (void)x; (void)y; (void)alpha;
 }
@@ -422,6 +437,11 @@ float txt_bloco_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading, float alpha, int maxLinhas) {
   (void)estilo; (void)s; (void)r; (void)g; (void)b;
   (void)x; (void)y; (void)larg; (void)alpha; (void)maxLinhas;
+  return leading;
+}
+float txt_bloco_corta_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
+                            float x, float y, float largura, float leading, float alfa, int maxLinhas) {
+  (void)estilo; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)largura; (void)alfa; (void)maxLinhas;
   return leading;
 }
 float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
@@ -1199,6 +1219,18 @@ static void testeFolhaAcoesESyncESinais(void) {
   assert(diarioui_cobre_ilha() == 0);
   diarioui_teste_sync_sim(0, 0, NULL, 0, 0, NULL, 0, 0, 0, 0, 0);
 
+  // G08: com uma fonte ligada e a TV sem rede, só Fechar responde.
+  gNuvemSt.disponivel = gNuvemSt.ligado = 1;
+  gOffline = 1;
+  diarioui_teste_abrir_sync();
+  assert(diarioui_teste_folha() == 3 && !strcmp(diarioui_foco_chave(), "sync:fechar"));
+  desenharQuadro();
+  tecla(SDLK_UP); tecla(SDLK_RIGHT);
+  assert(!strcmp(diarioui_foco_chave(), "sync:fechar"));
+  tecla(SDLK_RETURN);
+  assert(diarioui_teste_folha() == 0 && gSyncChamadas == 1 && !diarioui_pediu_sync());
+  gOffline = 0;
+
   // Seta UP no cabecalho: pede relogio quando menu_topo == 0; pede sair quando menu_topo == 1
   tecla(SDLK_UP);
   assert(diarioui_pediu_relogio() == 1);
@@ -1656,6 +1688,19 @@ int main(void) {
   assert(gNuvemDefinirChamadas == 0);
   tecla(SDLK_RETURN); // aciona toggle Cofre (nao Sincronizar)
   assert(gNuvemDefinirChamadas == 1 && gSyncChamadas == 0);
+
+  // Sem rede e sem nenhuma fonte ligada: a folha nao vira a pergunta que so
+  // fecha, e o Cofre continua ao alcance. Com o Cofre ligado, G08.
+  diarioui_teste_sync_offline(1, 0);
+  diarioui_teste_abrir_sync();
+  assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
+  desenharQuadro();
+  tecla(SDLK_RETURN);
+  assert(gNuvemDefinirChamadas == 2 && gSyncChamadas == 0);
+  diarioui_teste_sync_sim_ex(1, 1, 1, "Offline", 0, 0, 0, "Offline", 0, 0, 0, 0, 0, 0);
+  diarioui_teste_abrir_sync();
+  assert(!strcmp(diarioui_foco_chave(), "sync:fechar"));
+  diarioui_teste_sync_offline(0, 0);
 
   // D-15: Cofre desligado mas Trakt ativo permite Sync now
   diarioui_teste_sync_sim_ex(1, 1, 0, "Connected", 1, 0, 0, "Offline", 0, 0, 0, 0, 0, 0);

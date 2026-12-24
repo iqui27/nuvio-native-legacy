@@ -83,23 +83,32 @@ int main(int argc, char **argv) {
     check(ajustes_foco_acento() == c, "accent focus independent of glass", scales[s], g, c, l, -1);
     for (t = 0; t < 6; t++) {
       float previous = gfx_escala_entrar();
-      float rowY = SP_ABAS_Y, kickY = SP_KICK_Y;
-      TxtLinha mini = txt_linha(TXT_MINI, i18n("Ligue ou desligue as abas e mude a ordem."), 243, 242, 239, 255);
       int x0 = (int)roundf(SP_X * scale), y0 = (int)roundf(SP_Y * scale), y;
       gfx_escala_sair(previous);
       aba = t == 5 ? SP_ABA_SOCIAL : t; editando = t == 5; foco = 0;
-      editLapis = 0; pilIni = 0; nAg = 0; nSocial = nAtv = 0;
-      check(rowY + SP_ABAS_H + 12 <= kickY + .01f && kickY + mini.h <= SP_TIT_Y,
-            "tabs above kicker and title", scales[s], g, c, l, t);
+      editLapis = 0; nAg = 0; nSocial = nAtv = 0;
       for (k = 0; k < 2; k++) { frame(); SDL_Delay(2); }
-      if (t != 5) {
-        /* Sample inside the moving selection, clear of its icon/count and rim. */
+      /* D1-01/D1-13: summary line on top, then title and tab strip share one 56 px row. */
+      check(!spComKicker || SP_KICK_Y + 24.0f <= SP_CAB_Y, "summary above the title row", scales[s], g, c, l, t);
+      check(SP_ABAS_Y >= SP_CAB_Y && SP_ABAS_Y + 50.0f <= SP_CAB_Y + SP_CAB_H && SP_TIT_Y >= SP_CAB_Y,
+            "tabs share the title row", scales[s], g, c, l, t);
+      /* Friends leaves the strip without an account (abaNaFaixa): no pill to sample. */
+      if (t != 5 && abaNaFaixa(aba)) {
+        /* Sample inside the lit tab, clear of its icon/count and rim. */
         previous = gfx_escala_entrar();
-        int px = (int)roundf((pilX + pilW / 2) * scale);
+        float tabX = SP_X + SP_W - 32.0f - abasLarguraD1() + D1_PAD, tabW = 0;
+        for (int pos = 0, count; pos < SP_ABA_N; pos++) {
+          if (!abaNaFaixa(abaOrdem[pos])) continue;
+          tabW = abaLarguraItem(abaOrdem[pos], abaAcesa(abaOrdem[pos]), &count);
+          if (abaOrdem[pos] == aba) break;
+          tabX += tabW + D1_GAP;
+        }
+        int px = (int)roundf((tabX + tabW / 2) * scale);
         int py = (int)roundf((SP_ABAS_Y + SP_SEG_PAD + 6) * scale);
         gfx_escala_sair(previous);
         const unsigned char *p = pixels + ((1079 - py) * 1920 + px) * 4;
-        check(!g || !c || p[0] > p[1] + 10, "selected pill accent tint", scales[s], g, c, l, t);
+        /* $glass-seg-on: the open tab is a neutral step lighter, never the accent. */
+        check(abs(p[0] - p[1]) <= 12 && p[0] > 34, "selected pill is neutral", scales[s], g, c, l, t);
       }
       for (y = 0; y < height; y++)
         memcpy((char *)sheet->pixels + (t * height + y) * sheet->pitch,

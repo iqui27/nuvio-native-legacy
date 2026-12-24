@@ -21,6 +21,7 @@ float ajustes_conteudo_x(void) { return 80.0f; }
 int ajustes_menu_topo(void) { return 0; }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
 int cat_n(void) { return 0; }
+int cat_indice_por_imdb(const char *imdb) { (void)imdb; return -1; }
 unsigned cat_revisao(void) { return 1; }
 void desc_pedir_titulo(const char *imdb) { (void)imdb; }
 void desc_pedir_titulo_tmdb(long tmdbId, const char *tipo) { (void)tmdbId; (void)tipo; }
@@ -35,11 +36,37 @@ const char *i18n(const char *s) { return s; }
 void mapa_climas_pedir(void) {}
 void mapa_clima_abrir(int id) { (void)id; }
 int mapa_climas_copiar(MapaClimas *dst, unsigned *revisao) { (void)dst; (void)revisao; return 0; }
+static char pedidoTema[48];
+static int pedidoEhGenero;
+static long pedidoGenero;
 void mapa_vizinhos_pedir_genero(const MapaObra *foco, long pessoaPref, const char *temaPref,
                                 int temaEhGenero, long generoId) {
-  (void)foco; (void)pessoaPref; (void)temaPref; (void)temaEhGenero; (void)generoId;
+  (void)foco; (void)pessoaPref;
+  snprintf(pedidoTema, sizeof pedidoTema, "%s", temaPref ? temaPref : "");
+  pedidoEhGenero = temaEhGenero; pedidoGenero = generoId;
 }
 int mapa_vizinhos_copiar(MapaVizinhos *dst, unsigned *revisao) { (void)dst; (void)revisao; return 0; }
+
+// O Para agora so entra na prova do selo do Farol: a Voz mora nas telas do
+// Sense. `paTem` = o catalogo tem a obra.
+static int paTem, paAtivo;
+void paraagora_iniciar(void) {}
+void paraagora_encerrar(void) { paAtivo = 0; }
+int  paraagora_abrir_obra(const char *imdb) { (void)imdb; return paAtivo = paTem; }
+int  paraagora_ativo(void) { return paAtivo; }
+void paraagora_evento(const SDL_Event *e) { (void)e; }
+void paraagora_atualizar(float dt, Uint32 agora) { (void)dt; (void)agora; }
+void paraagora_desenhar(Uint32 agora) { (void)agora; }
+int  paraagora_quer_sair(void) { return 0; }
+int  paraagora_pediu_relogio(void) { return 0; }
+int  paraagora_pediu_salvar(int *catIdx) { (void)catIdx; return 0; }
+int  paraagora_pediu_abrir(int *idx) { (void)idx; return 0; }
+void paraagora_salvo_mudou(void) {}
+void paraagora_foco_do_relogio(void) {}
+void paraagora_ilha_x(float xIlha) { (void)xIlha; }
+
+// So explorar.c e ligado: o relogio das trocas de tela fica parado.
+Uint32 SDL_GetTicks(void) { return 0; }
 
 static void tecla(SDL_Keycode k) {
   SDL_Event e;
@@ -120,6 +147,26 @@ int main(void) {
   explorar_atualizar(0.016f, 48);
   assert(!nosAchados());
   puts("  pedido -> Voz -> Voltar/cancelamento: Climas como sempre: ok");
+
+  // Selo do Farol: a obra esta no catalogo, mas o tema/genero escolhido so a
+  // toca sabe filtrar. "Mais como este", sem fio, segue no Para agora.
+  { MapaObra o;
+    memset(&o, 0, sizeof o);
+    snprintf(o.imdb, sizeof o.imdb, "tt0816692");
+    snprintf(o.tipo, sizeof o.tipo, "movie");
+    snprintf(o.titulo, sizeof o.titulo, "Interestelar");
+    explorar_encerrar();
+    paTem = 1;
+    explorar_abrir_titulo_selo(&o, "time travel", 0, 0);
+    assert(!paraagora_ativo() && !strcmp(pedidoTema, "time travel") && !pedidoEhGenero);
+    explorar_abrir_titulo_selo(&o, "", 1, 878);
+    assert(!paraagora_ativo() && pedidoEhGenero && pedidoGenero == 878);
+    explorar_abrir_titulo_selo(&o, "", 0, 0);
+    assert(paraagora_ativo());
+    explorar_abrir_titulo(&o);
+    assert(paraagora_ativo());
+    paTem = 0; }
+  puts("  selo do Farol: o tema e o genero chegam ao filtro das conexoes: ok");
 
   explorar_encerrar();
   puts("explorar_voz_volta: ok");
