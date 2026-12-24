@@ -12464,7 +12464,7 @@
   T("Senha necessária", "パスワードが必要です"),
   T("Senha para a nova configuração", "新しい構成のパスワード"),
   T("Senha · Teclado da TV", ""),
-  T("Senha: k8f2-91xz", ""),
+  T("Senha: ••••••••", ""),
   T("Senhas e chaves", "Passwords and keys"),
   T("Senhas, chaves e o caminho dos endereços", "パスワード、鍵、アドレスのパス"),
   T("Senhas, chaves, seu IP", "パスワード、キー、IPアドレス"),

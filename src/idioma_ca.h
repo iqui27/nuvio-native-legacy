@@ -12464,7 +12464,7 @@
   T("Senha necessária", "Cal una contrasenya"),
   T("Senha para a nova configuração", "Contrasenya per a la nova configuració"),
   T("Senha · Teclado da TV", "Contrasenya · Teclat de TV"),
-  T("Senha: k8f2-91xz", ""),
+  T("Senha: ••••••••", ""),
   T("Senhas e chaves", "Contrasenyes i claus"),
   T("Senhas, chaves e o caminho dos endereços", "Contrasenyes, claus i les rutes d'adreça"),
   T("Senhas, chaves, seu IP", "Contrasenyes, claus, la teva IP"),

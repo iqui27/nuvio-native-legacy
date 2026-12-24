@@ -37,7 +37,7 @@ static const PsPagina PS_PAGINAS[] = {
     { PS_CAMPO, AJ_XTREAM_SERVIDOR, -1, "Servidor", NULL, "aj_link" }, { PS_CAMPO, AJ_XTREAM_USUARIO, -1, "Usuário", NULL, "aj_user" }, { PS_CAMPO, AJ_XTREAM_SENHA, -1, "Senha", NULL, "aj_key-round" }, { PS_CAMPO, AJ_XTREAM_CONEXOES, -1, "Limite de conexões", NULL, "aj_network" },
     { PS_BOTAO, AJ_IPTV_ADD_XTREAM, -1, "Adicionar conta", NULL, "aj_plus" }, { PS_BOTAO, AJ_XTREAM_LIMPAR, -1, "Remover conta", NULL, "aj_trash-2" },
     { PS_NOTA, -1, -1, "A senha fica só nesta TV e nunca aparece na tela.", NULL, "aj_shield-check" },
-    { PS_EX, -1, -1, "Servidor", "meu-servidor.tv:8080" }, { PS_EX, -1, -1, "Usuário", "marina.sala" }, { PS_EX, -1, -1, "Senha", "k8f2-91xz" },
+    { PS_EX, -1, -1, "Servidor", "meu-servidor.tv:8080" }, { PS_EX, -1, -1, "Usuário", "marina.sala" }, { PS_EX, -1, -1, "Senha", "••••••••" },
     { PS_DICA, -1, -1, "Escreva o servidor como veio, sem espaço no começo nem no fim.", NULL, "aj_link" },
     { PS_DICA, -1, -1, "Se um canal cai quando você abre outro, troque o limite para uma conexão.", NULL, "aj_tv" } } },
   { "stalker", "Portal Stalker", "O endereço do portal e o MAC que o provedor cadastrou.", -1, NULL, {
@@ -99,7 +99,7 @@ static const PsDuvida PS_DUVIDAS[] = {
   { PS_AJ_SRV, "Qual deles devo usar?", "Se algum já roda na sua casa, use esse. Dá para ligar mais de um: tudo aparece junto na Biblioteca.", "aj_scale", { "Plex: o mais simples de ligar. Pede uma conta no Plex.", "Jellyfin: gratuito e de código aberto. Não pede conta fora da sua casa.", "Emby: parecido com o Jellyfin. A conta Emby Connect é opcional." } },
   { PS_AJ_SRV, "Onde acho o endereço?", "Quase nunca precisa. A TV procura sozinha na rede. Se não achar, é o IP do computador ou NAS seguido da porta.", "aj_link", { "Plex: porta 32400.", "Jellyfin e Emby: porta 8096." } },
   { PS_AJ_SRV, "Ele não aparece na TV", "Confira nesta ordem. Quase sempre é um dos dois primeiros.", "aj_wifi-off", { "O computador está ligado, com o programa do servidor aberto?", "Estão na mesma rede? Rede de convidados não enxerga o computador.", "O computador está bloqueando? Libere o servidor no firewall.", "Digite o endereço: funciona mesmo quando a busca não acha." } },
-  { PS_AJ_IPTV, "Tem usuário e senha", "É uma conta Xtream. A mensagem do provedor traz servidor, usuário e senha.", "aj_radio-tower", { "Servidor: meu-servidor.tv:8080", "Usuário: marina.sala", "Senha: k8f2-91xz" } },
+  { PS_AJ_IPTV, "Tem usuário e senha", "É uma conta Xtream. A mensagem do provedor traz servidor, usuário e senha.", "aj_radio-tower", { "Servidor: meu-servidor.tv:8080", "Usuário: marina.sala", "Senha: ••••••••" } },
   { PS_AJ_IPTV, "Fala em portal e MAC", "É um portal Stalker. O provedor cadastra o endereço MAC do seu aparelho.", "aj_satellite-dish", { "Portal: meu-portal.tv:8080", "MAC: 00:1A:79:4C:20:B7" } },
   { PS_AJ_IPTV, "É um link só, com m3u no nome", "É uma lista M3U. Às vezes vem um segundo link, com a programação.", "aj_list-music", { "Lista: exemplo.tv/canais.m3u", "Guia: exemplo.tv/guia.xml.gz" } },
   { PS_AJ_IPTV, "Nenhuma parece", "Pergunte ao provedor se a conta é Xtream, Stalker ou M3U.", "aj_message-circle", { NULL } },

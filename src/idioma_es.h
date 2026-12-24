@@ -12464,7 +12464,7 @@
   T("Senha necessária", "Contraseña necesaria"),
   T("Senha para a nova configuração", "Contraseña para nueva configuración"),
   T("Senha · Teclado da TV", ""),
-  T("Senha: k8f2-91xz", ""),
+  T("Senha: ••••••••", ""),
   T("Senhas e chaves", "Contraseñas y claves"),
   T("Senhas, chaves e o caminho dos endereços", "Contraseñas, claves y la ruta de las direcciones"),
   T("Senhas, chaves, seu IP", "Contraseñas, claves, tu IP"),

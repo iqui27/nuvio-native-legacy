@@ -12464,7 +12464,7 @@
   T("Senha necessária", "Kata sandi wajib"),
   T("Senha para a nova configuração", "Kata sandi untuk konfigurasi baru"),
   T("Senha · Teclado da TV", ""),
-  T("Senha: k8f2-91xz", ""),
+  T("Senha: ••••••••", ""),
   T("Senhas e chaves", "Passwords and keys"),
   T("Senhas, chaves e o caminho dos endereços", "Kata sandi, kunci, dan jalur alamat"),
   T("Senhas, chaves, seu IP", "Kata sandi, kunci, IP Anda"),

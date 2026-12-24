@@ -12464,7 +12464,7 @@
   { "Senha necessária", "Password required" },
   { "Senha para a nova configuração", "Password for new configuration" },
   { "Senha · Teclado da TV", "Password · TV keyboard" },
-  { "Senha: k8f2-91xz", "Password: k8f2-91xz" },
+  { "Senha: ••••••••", "Password: ••••••••" },
   { "Senhas e chaves", "Passwords and keys" },
   { "Senhas, chaves e o caminho dos endereços", "Passwords, keys and the address paths" },
   { "Senhas, chaves, seu IP", "Passwords, keys, your IP" },

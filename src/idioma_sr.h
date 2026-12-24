@@ -12464,7 +12464,7 @@
   T("Senha necessária", "Potrebna lozinka"),
   T("Senha para a nova configuração", "Lozinka za novu konfiguraciju"),
   T("Senha · Teclado da TV", ""),
-  T("Senha: k8f2-91xz", ""),
+  T("Senha: ••••••••", ""),
   T("Senhas e chaves", "Passwords and keys"),
   T("Senhas, chaves e o caminho dos endereços", "Lozinke, ključevi i putanje adresa"),
   T("Senhas, chaves, seu IP", "Lozinke, ključevi, vaš IP"),

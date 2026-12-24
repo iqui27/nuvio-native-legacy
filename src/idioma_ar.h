@@ -12464,7 +12464,7 @@
   T("Senha necessária", "كلمة المرور مطلوبة"),
   T("Senha para a nova configuração", "كلمة المرور للإعداد الجديد"),
   T("Senha · Teclado da TV", "كلمة المرور · لوحة مفاتيح التلفاز"),
-  T("Senha: k8f2-91xz", "Password: k8f2-91xz"),
+  T("Senha: ••••••••", "Password: ••••••••"),
   T("Senhas e chaves", "Passwords and keys"),
   T("Senhas, chaves e o caminho dos endereços", "كلمات المرور والمفاتيح ومسارات العناوين"),
   T("Senhas, chaves, seu IP", "كلمات المرور والمفاتيح وعنوان IP"),

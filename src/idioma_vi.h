@@ -12464,7 +12464,7 @@
   T("Senha necessária", "Yêu cầu mật khẩu"),
   T("Senha para a nova configuração", "Mật khẩu cho cấu hình mới"),
   T("Senha · Teclado da TV", ""),
-  T("Senha: k8f2-91xz", ""),
+  T("Senha: ••••••••", ""),
   T("Senhas e chaves", "Passwords and keys"),
   T("Senhas, chaves e o caminho dos endereços", "Mật khẩu, khóa và đường dẫn của địa chỉ"),
   T("Senhas, chaves, seu IP", "Mật khẩu, khóa, địa chỉ IP của bạn"),

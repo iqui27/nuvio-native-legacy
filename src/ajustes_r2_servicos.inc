@@ -32,7 +32,7 @@ static int psAtiva(void) { return r2Nivel() == 3 && psQuer() > 0; }
 // Conectado ou preenchido: pergunta a quem sabe; no resto, le o que a linha escreve.
 static const char *psEstado(int op, int *ligado) {
   static const char *const FORA[] = { "Não configurado", "Não conectado", "Nenhuma", "Nenhum", "Desligado", "Desconectado", "Guiado", "conectar", "indisponível nesta versão", "Indisponível nesta plataforma" };
-  const char *s = OPCOES[op].tipo == OP_ACAO ? ajEstadoAcao(op) : textoValor(op);
+  const char *s = OPCOES[op].tipo == OP_ACAO ? ajEstadoAcao(op) : i18n(textoValor(op));
   int k;
   if (op == AJ_TRAKT || op == AJ_SIMKL) {
     *ligado = pgVincConectado(op);

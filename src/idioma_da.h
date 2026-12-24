@@ -12464,7 +12464,7 @@
   T("Senha necessária", "Adgangskode påkrævet"),
   T("Senha para a nova configuração", "Adgangskode til ny konfiguration"),
   T("Senha · Teclado da TV", ""),
-  T("Senha: k8f2-91xz", ""),
+  T("Senha: ••••••••", ""),
   T("Senhas e chaves", "Passwords and keys"),
   T("Senhas, chaves e o caminho dos endereços", "Adgangskoder, nøgler og adressernes stier"),
   T("Senhas, chaves, seu IP", "Adgangskoder, nøgler, din IP"),

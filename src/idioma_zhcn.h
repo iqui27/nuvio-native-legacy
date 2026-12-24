@@ -12464,7 +12464,7 @@
   T("Senha necessária", "需要密码"),
   T("Senha para a nova configuração", "新配置的密码"),
   T("Senha · Teclado da TV", ""),
-  T("Senha: k8f2-91xz", ""),
+  T("Senha: ••••••••", ""),
   T("Senhas e chaves", "Passwords and keys"),
   T("Senhas, chaves e o caminho dos endereços", "密码、密钥和地址路径"),
   T("Senhas, chaves, seu IP", "密码、密钥、您的IP"),

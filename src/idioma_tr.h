@@ -12464,7 +12464,7 @@
   T("Senha necessária", "Şifre gerekli"),
   T("Senha para a nova configuração", "Yeni konfigürasyon için şifre"),
   T("Senha · Teclado da TV", ""),
-  T("Senha: k8f2-91xz", ""),
+  T("Senha: ••••••••", ""),
   T("Senhas e chaves", "Passwords and keys"),
   T("Senhas, chaves e o caminho dos endereços", "Parolalar, anahtarlar ve adres yolları"),
   T("Senhas, chaves, seu IP", "Parolalar, anahtarlar, IP adresiniz"),

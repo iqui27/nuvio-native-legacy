@@ -12464,7 +12464,7 @@
   T("Senha necessária", "Απαιτείται κωδικός"),
   T("Senha para a nova configuração", "Κωδικός πρόσβασης για νέα διαμόρφωση"),
   T("Senha · Teclado da TV", ""),
-  T("Senha: k8f2-91xz", ""),
+  T("Senha: ••••••••", ""),
   T("Senhas e chaves", "Passwords and keys"),
   T("Senhas, chaves e o caminho dos endereços", "Κωδικοί, κλειδιά και η διαδρομή των διευθύνσεων"),
   T("Senhas, chaves, seu IP", "Κωδικοί, κλειδιά, η IP σας"),
