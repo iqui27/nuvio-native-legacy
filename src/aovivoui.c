@@ -212,8 +212,11 @@ static int osdFocoAlvo = -1, erroFocoAlvo = -1;
 #define AV_BTN_PRIM 4
 static float osdExtra;
 static int   osdExtraAlvo, osdExtraPronto;
+static float osdRol, osdDt;        // rolagem da fileira que nao cabe
+static int   osdRolPronto;
 static void osdPasso(float dt) {
   int i, red = ajustes_animacoes_reduzidas();
+  osdDt = red ? 0.0f : dt;
   for (i = 0; i < AV_B_N; i++) {
     float alvo = (i == osdFocoAlvo) ? 1.0f : 0.0f;
     // Cada APARICAO nasce assentada no foco atual (o alvo e zerado quando a
@@ -249,7 +252,7 @@ static float tic(Uint32 *ult, unsigned *quadro, int *reapareceu) {
 static void osdTic(void) {
   int reapareceu;
   float dt = tic(&osdUlt, &osdQuadro, &reapareceu);
-  if (reapareceu) { memset(osdFocoPronto, 0, sizeof osdFocoPronto); osdExtraPronto = 0; }
+  if (reapareceu) { memset(osdFocoPronto, 0, sizeof osdFocoPronto); osdExtraPronto = osdRolPronto = 0; }
   osdPasso(dt);
 }
 static void erroTic(void) {
@@ -274,6 +277,21 @@ static float larguraBotaoAv(const AoVivoOsd *o, int b, float foco) {
     return anim_mistura(wr, wf, foco);
   }
   return anim_mistura(AV_BTN_D, wf, foco);
+}
+
+// Foco dos botoes da Live TV (D-05/D-06): papel claro com tinta escura e a
+// sombra curta do CTA nos dois materiais; com "Foco na cor de destaque", o
+// acento, como no resto do app. `cor` = tinta do rotulo e do icone.
+static void focoBotaoAv(GfxRect r, float f, float a, float cor[3]) {
+  static const float claro[3] = { GFX_TOK_RGB(NV_C_GLASS_FG) }, escuro[3] = { GFX_TOK_RGB(NV_C_HOME21_C_14171D) };
+  int i, acento = ajustes_foco_acento();
+  float v = plrui_tinta_f(f), t = (float)plrui_tinta() / 255.0f;
+  for (i = 0; i < 3; i++) cor[i] = anim_mistura(claro[i], acento ? t : escuro[i], v);
+  if (f <= 0.005f) return;
+  if (acento) { plrui_pilula_foco(r, a * f); return; }
+  gfx_rect((GfxRect){ r.x - 22.0f, r.y - 4.0f, r.w + 44.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
+           1.0f, 0, 0, 0.5f, 0, 0, 0, GFX_TOK_A(NV_C_FLOW00_SHADOW) * a * f);
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), a * f);
 }
 
 // Estado a direita da fileira (D-06 pendrive, D-05 Pausado | atraso, ou buffer).
@@ -378,9 +396,12 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float aFila) 
       if (i == o->foco) { fx = cur; fw = w; break; }
       cur += w + 14.0f;
     }
-    if (fx + fw > rowW) {
-      tvScroll = fx + fw - rowW;
-      x -= tvScroll;
+    tvScroll = fx + fw > rowW ? fx + fw - rowW : 0.0f;
+    // A fileira rola em mola: quem anda e ela, o foco acende no lugar.
+    if (!osdRolPronto || osdDt <= 0.0f) { osdRol = tvScroll; osdRolPronto = 1; }
+    else osdRol = anim_mola(osdRol, tvScroll, osdDt, NV_MOLA_FOCO);
+    if (osdRol > 0.5f || tvScroll > 0.0f) {
+      x -= osdRol;
       gfx_recorte(AV_OSD_X, y - 6.0f, rowW, AV_BTN_D + 12.0f);
       clipped = 1;
     }
@@ -388,11 +409,9 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float aFila) 
   for (i = 0; i < o->nBotoes; i++) {
     int b = o->botoes[i];
     float a = i < AV_BTN_PRIM ? aFila : aFila * osdExtra;
-    // FOCO EM MOLA: 0..1 interpola largura, disco/pilula, icone e rotulo.
-    // A tinta do TEXTO troca no ponto medio (convencao: rasterizado nao
-    // recolore por quadro); superficie e icone crossfadezam de verdade.
+    // FOCO EM MOLA: largura, placa, icone, rotulo e tinta saem do mesmo f. A
+    // linha e branca e a cor entra no desenho; so o peso troca, no meio.
     float f = osdFoco[b], nome = comNome(o, b) ? 1.0f : 0.0f, al = nome > 0.5f ? 1.0f : f;
-    int emFoco = f > 0.5f;
     const char *ic = iconeDe(o, b), *rot = rotuloDe(o, b);
     float w = larguraBotaoAv(o, b, f);
     GfxRect r = { x, y, w, AV_BTN_D };
@@ -404,38 +423,21 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float aFila) 
     if (clipped && (x + w <= AV_OSD_X || x >= maxX)) { x += w + 14.0f; continue; }
 #endif
     if (a <= 0.004f) { x += w + 14.0f; continue; }
-    // Foco do OSD ao vivo (D-05/D-06): papel claro com tinta escura e a sombra
-    // curta do CTA, nos dois materiais.
-    if (f > 0.005f) {
-      gfx_rect((GfxRect){ r.x - 22.0f, r.y - 4.0f, r.w + 44.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
-               1.0f, 0, 0, 0.5f, 0, 0, 0, GFX_TOK_A(NV_C_FLOW00_SHADOW) * a * f);
-      gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), a * f);
-    }
+    float cor[3], v = plrui_tinta_f(f), tx = x + anim_mistura(18.0f, 30.0f, f);
     if (f < 0.995f && !nome) plrui_disco_osd(r, a * (1.0f - f));
-    if (f > 0.005f || nome > 0.5f) {
-      float padL = anim_mistura(18.0f, 30.0f, f);
-      float is = 20.0f;
-      float tx = x + padL;
-      float icA = emFoco ? a : (a * al * GFX_TOK_A(NV_C_GLASS_FG_66));
-      float txA = emFoco ? a : (a * al * GFX_TOK_A(NV_C_GLASS_FG_88));
-      TxtLinha l = emFoco
-          ? txt_linha(txt_papel_vod(21, 700), rot, GFX_TOK_BYTES(NV_C_HOME21_C_14171D), 255)
-          : txt_linha(txt_papel_vod(20, 500), rot, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      if (ic) {
-        if (emFoco) {
-          gfx_icone((GfxRect){ tx, y + (AV_BTN_D - is) * 0.5f, is, is }, ic,
-                    GFX_TOK_RGB(NV_C_HOME21_C_14171D), icA);
-        } else {
-          gfx_icone((GfxRect){ tx, y + (AV_BTN_D - is) * 0.5f, is, is }, ic,
-                    GFX_TOK_RGB(NV_C_GLASS_FG), icA);
-        }
-        tx += is + 10.0f;
-      }
-      txt_desenhar_alpha(l, tx, y + (AV_BTN_D - (float)l.h) * 0.5f, txA);
+    focoBotaoAv(r, f, a, cor);
+    if (ic) {
+      // Um icone so: no disco ele nasce no centro com 24 e assenta com 20 no recuo do rotulo.
+      float is = nome > 0.5f ? 20.0f : anim_mistura(24.0f, 20.0f, f);
+      float ix = nome > 0.5f ? tx : anim_mistura(x + (AV_BTN_D - 24.0f) * 0.5f, tx, f);
+      gfx_icone((GfxRect){ ix, y + (AV_BTN_D - is) * 0.5f, is, is }, ic, cor[0], cor[1], cor[2],
+                a * anim_mistura(GFX_TOK_A(nome > 0.5f ? NV_C_GLASS_FG_66 : NV_C_GLASS_FG_88), 1.0f, v));
+      tx += 30.0f;
     }
-    if (f < 0.995f && ic && !nome) {
-      gfx_icone((GfxRect){ x + (AV_BTN_D - 24.0f) * 0.5f, y + (AV_BTN_D - 24.0f) * 0.5f, 24.0f, 24.0f },
-                ic, GFX_TOK_RGB(NV_C_GLASS_FG), a * (1.0f - f) * GFX_TOK_A(NV_C_GLASS_FG_88));
+    if (f > 0.005f || nome > 0.5f) {
+      TxtLinha l = txt_linha(f > 0.5f ? txt_papel_vod(21, 700) : txt_papel_vod(20, 500), rot, 255, 255, 255, 255);
+      txt_desenhar_tom(l, tx, y + (AV_BTN_D - (float)l.h) * 0.5f, cor[0], cor[1], cor[2],
+                       a * al * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), 1.0f, v));
     }
 #ifdef NV_TOUCH_UI
     if (pont) {
@@ -860,22 +862,17 @@ void aovivo_numero_desenhar(const char *digitos, const char *nome, const char *f
 // Botao do erro: repouso na tecla neutra e foco no papel claro com tinta escura,
 // como a fileira do OSD (D-05/D-06).
 static float botaoErro(float x, float y, const char *rot, const char *ic, float f, float a) {
-  int foco = f > 0.5f;
-  unsigned tinta = foco ? NV_C_HOME21_C_14171D : NV_C_GLASS_FG;
+  float cor[3];
   // Largura no peso do foco: a fileira nao anda quando o foco troca.
   float w = 24.0f + 20.0f + 10.0f + (float)txt_linha(txt_papel_vod(22, 700), rot, 0, 0, 0, 255).w + 28.0f;
-  TxtLinha l = txt_linha(txt_papel_vod(22, foco ? 700 : 500), rot, GFX_TOK_BYTES(tinta), 255);
+  TxtLinha l = txt_linha(txt_papel_vod(22, f > 0.5f ? 700 : 500), rot, 255, 255, 255, 255);
   GfxRect r = { x, y, w, 60.0f };
   unsigned tecla = ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY;
   if (f < 0.995f) gfx_cor(r, 0.5f, GFX_TOK_RGB(tecla), GFX_TOK_A(tecla) * a * (1.0f - f));
-  if (f > 0.005f) {
-    gfx_rect((GfxRect){ r.x - 22.0f, r.y - 4.0f, r.w + 44.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
-             1.0f, 0, 0, 0.5f, 0, 0, 0, GFX_TOK_A(NV_C_FLOW00_SHADOW) * a * f);
-    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), a * f);
-  }
+  focoBotaoAv(r, f, a, cor);
   { float cx = x + (w - (30.0f + (float)l.w)) * 0.5f;
-    gfx_icone((GfxRect){ cx, y + 20.0f, 20.0f, 20.0f }, ic, GFX_TOK_RGB(tinta), a);
-    txt_desenhar_alpha(l, cx + 30.0f, y + (60.0f - (float)l.h) * 0.5f, a); }
+    gfx_icone((GfxRect){ cx, y + 20.0f, 20.0f, 20.0f }, ic, cor[0], cor[1], cor[2], a);
+    txt_desenhar_tom(l, cx + 30.0f, y + (60.0f - (float)l.h) * 0.5f, cor[0], cor[1], cor[2], a); }
   return w;
 }
 static int erroFoco;

@@ -121,7 +121,7 @@ static inline float modal21_foco(const void *dono, int item, int focado) {
 // Quanto da tinta de foco em `f`: a virada fica no meio da placa, para o rotulo
 // nunca passar quadros na mesma cor dela.
 static inline float modal21_tinta(float f) {
-  float u = (f - 0.30f) / 0.40f;
+  float u = (f - 0.42f) / 0.16f;
   u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
   return u * u * (3.0f - 2.0f * u);
 }

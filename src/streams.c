@@ -303,6 +303,10 @@ static int excedeDecoder(const Stream *s);
 static int incompatRegra(const Stream *s);
 static int incompatOculta(const Stream *s);
 static _Atomic int incompatRevelada;
+// "Mostrar todas" da folha vazia: os filtros gravados e o do Farol deixam de
+// esconder fontes DESTE titulo, sem mudar o ajuste. Volta ao trocar de titulo
+// ou ao mexer num filtro pela folha ou pelo Farol. O automatico continua respeitando os filtros.
+static _Atomic int filtroRevelado;
 static _Atomic int audioCap[5] = {-1,-1,-1,-1,-1}; // TrueHD, DTS core, DTS-HD, EAC3, AC3
 #if defined(__EMSCRIPTEN__) && !defined(NV_VIDAA)
 #include <emscripten.h>
@@ -518,7 +522,7 @@ static int fitLinhas(int i) {
   return r.razao == SF_BITRATE_ESTIMADO ? 2 : 1;
 }
 void stream_definir_alvo(const char *id) {
-  if (strcmp(alvoPedido, id ? id : "")) { incompatRevelada = 0; atomic_fetch_add(&folhaRevisao, 1); }
+  if (strcmp(alvoPedido, id ? id : "")) { incompatRevelada = filtroRevelado = 0; atomic_fetch_add(&folhaRevisao, 1); }
   scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
   snprintf(alvoPedido, sizeof alvoPedido, "%s", id ? id : "");
   audioext_alvo(alvoPedido);
@@ -609,6 +613,7 @@ static void filtroEscopo(Stream *s) {
 }
 void stream_filtro_atualizar(void) {
   pthread_mutex_lock(&verTrava);
+  filtroRevelado = 0;
   for (int i = 0; i < n; i++) filtroEscopo(&lista[i]);
   atomic_fetch_add(&folhaRevisao, 1);
   scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
@@ -630,6 +635,8 @@ int stream_filtro_permite(const Stream *s) {
   fontefalha_filtro(&cfg); stream_filtro_dados(s, &dados);
   return fontefiltro_permite(&cfg, &dados);
 }
+// A mesma pergunta para a LISTA e para a escolha a dedo nela.
+static int filtroDaListaPermite(const Stream *s) { return s && (filtroRevelado || stream_filtro_permite(s)); }
 static int filtroPermiteStream(const FonteFiltroConfig *cfg, const Stream *s) {
   FonteFiltroDados dados;
   stream_filtro_dados(s, &dados);
@@ -822,13 +829,17 @@ static float vodPos = 1.0f, vodDe, vodPara = -1.0f;
 static int vodReduzido;
 static Uint32 vodDesde;
 static float vodRolAlvo;
+// Presenca de cada linha da folha VOD: a que nao cabe inteira na area apaga.
+#define VOD_BORDA_MAX 512
+static float vodBorda[VOD_BORDA_MAX];
+static int vodBordaPronta;
 static int modoVodGuia(void) { return folhaVod; }
 void stream_folha_vod(int sim, const char *complemento) {
   // As alturas e a ordem da lista mudam com o modo (linha QuAs5 fixa,
   // promovida no proprio grupo): o cache da montagem nao vale mais.
   if (folhaVod != (sim ? 1 : 0)) atomic_fetch_add(&folhaRevisao, 1);
   folhaVod = sim ? 1 : 0;
-  if (folhaVod) { vodPara = -1.0f; vodRolAlvo = 0.0f; }
+  if (folhaVod) { vodPara = -1.0f; vodRolAlvo = 0.0f; vodBordaPronta = 0; }
   snprintf(vodComplemento, sizeof vodComplemento, "%s", sim && complemento ? complemento : "");
 }
 int stream_folha_vod_ativa(void) { return folhaVod; }
@@ -2664,7 +2675,7 @@ int stream_resolver_escolhida(int i, unsigned geracao, char *url, unsigned nu,
   }
   modo = addonmodo_get(lista[i].addonIdentidade);
   if (lista[i].appResolvido && (modo == AM_P2P || modo == AM_DIRETO)) lista[i].url[0] = 0;
-  if (stream_nzb_pendente(&lista[i]) || !stream_filtro_permite(&lista[i])) {
+  if (stream_nzb_pendente(&lista[i]) || !filtroDaListaPermite(&lista[i])) {
     pthread_mutex_unlock(&verTrava);
     return 0;
   }
@@ -2926,6 +2937,8 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
     c[q].indice = i; c[q].nativa = s->infoHash[0] != 0;
     c[q].pontos = pts[fila[q]];
     stream_filtro_dados(s, &c[q].filtro);
+    // A escolhida veio de "Mostrar todas"; as alternativas seguem filtradas.
+    if (i == escolhida && filtroRevelado) c[q].filtro.naoVod = 1;
     c[q].ordemAddon = s->addonOrdem;
     snprintf(c[q].addon, sizeof c[q].addon, "%s", s->addonChave);
     c[q].identidade = id;
@@ -3451,6 +3464,7 @@ int stream_falha_semear_manual(FonteFalhaSessao *sessao, int indice,
     // O snapshot do parse nao tem o estado de cache vivo; a folha exibe com
     // stream_filtro_dados, entao a semeadura usa o mesmo dado (F67).
     stream_filtro_dados(s, &c.filtro);
+    if (filtroRevelado) c.filtro.naoVod = 1;   // ja tocando, por escolha
     c.ordemAddon = s->addonOrdem;
     snprintf(c.addon, sizeof c.addon, "%s", s->addonChave);
     int servico = s->infoHash[0] && s->debridServico > 0 ? s->debridServico - 1
@@ -4869,7 +4883,7 @@ static int folhaFiltrosCfgOcultos, folhaFarolOcultos, folhaQuarentenaAddons;
 static void detalheAbrirTransparencia(void);
 static int farolFiltroOcultaStream(const Stream *s) {
   FonteFiltroConfig temp;
-  if (canalFolha || !s || s->filtro.naoVod) return 0;
+  if (canalFolha || filtroRevelado || !s || s->filtro.naoVod) return 0;
   if (!farolacao_fonte_filtro_temporario || !farolacao_fonte_filtro_temporario(&temp)) return 0;
   FonteFiltroDados dados;
   stream_filtro_dados(s, &dados);
@@ -4877,7 +4891,7 @@ static int farolFiltroOcultaStream(const Stream *s) {
 }
 static int filtroCfgOcultaStream(const Stream *s) {
   FonteFiltroConfig cfg;
-  if (canalFolha || !s || s->filtro.naoVod || !fontefalha_filtro_ativo()) return 0;
+  if (canalFolha || filtroRevelado || !s || s->filtro.naoVod || !fontefalha_filtro_ativo()) return 0;
   fontefalha_filtro(&cfg);
   FonteFiltroDados dados;
   stream_filtro_dados(s, &dados);
@@ -4902,7 +4916,7 @@ static int chipsOk(int i) {
 }
 static int passaChips(int i) {
   if (incompatOculta(&lista[i])) return 0;
-  if (!canalFolha && !stream_filtro_permite(&lista[i])) return 0;
+  if (!canalFolha && !filtroDaListaPermite(&lista[i])) return 0;
   return chipsOk(i);
 }
 // QUANTAS FONTES OS FILTROS RAPIDOS ESCONDEM na aba em vista, e quais. Sem isso
@@ -5126,7 +5140,7 @@ static void atualizarProvedores(void) {
 static void abaAssentar(void) {
   if (abaAlvo == filtro) return;
   filtro = abaAlvo;
-  foco = 0; rolagem = 0; velRol = 0; vodRolAlvo = 0;
+  foco = 0; rolagem = 0; velRol = 0; vodRolAlvo = 0; vodBordaPronta = 0;
 }
 static int nFiltrados(void) {
   folhaDados();
@@ -6729,7 +6743,7 @@ static void folhaDados(void) {
   static int busy, valid;
   static struct FolhaChave {
     unsigned revisao, regras, mortas, memoria, abas;
-    int valores[36];
+    int valores[37];
     char audio[96], qualidade[32];
     FonteFalhaConfig falhas;
     int decoder[8];
@@ -6757,7 +6771,7 @@ static void folhaDados(void) {
     ajustes_tamanho_min_gb(), ajustes_tamanho_max_gb(), ajustes_idioma(),
     ondever_n(alvoPedido), fitN, filtroServidor, incompatRevelada,
     ajustes_fonte_ocultar(0), ajustes_fonte_ocultar(1), ajustes_fonte_ocultar(2),
-    farolAtivo, qAddons};
+    farolAtivo, qAddons, filtroRevelado};
   memcpy(key.valores, v, sizeof v);
   snprintf(key.audio, sizeof key.audio, "%s", idiomaFiltroAudio());
   snprintf(key.qualidade, sizeof key.qualidade, "%s", ajustes_qualidade());
@@ -6806,7 +6820,7 @@ static void folhaDados(void) {
     }
     if (byFarol) folhaFarolOcultos++;
     else if (byCfg) folhaFiltrosCfgOcultos++;
-    if (pref[0]) audioDiagContar(i, pref, canalFolha || stream_filtro_permite(&lista[i]), passa);
+    if (pref[0]) audioDiagContar(i, pref, canalFolha || filtroDaListaPermite(&lista[i]), passa);
     if (passa) {
       if (em & 1u) folhaContagens[0]++;
       for (int p = 1; p < nProvedores; p++)
@@ -6814,7 +6828,7 @@ static void folhaDados(void) {
           if (filtroServidor < 0 || (em & (1u << p))) folhaContagens[p]++;
           break;
         }
-    } else if ((canalFolha || stream_filtro_permite(&lista[i])) && !chipsOk(i) &&
+    } else if ((canalFolha || filtroDaListaPermite(&lista[i])) && !chipsOk(i) &&
         (filtro <= 0 || filtro >= nProvedores || doProvedor(&lista[i], filtro))) folhaOcultos++;
   }
   if (scanOk) {
@@ -6824,7 +6838,7 @@ static void folhaDados(void) {
       if (atomic_compare_exchange_weak(&scanSelo, &s, quer)) { scanSeloPublicado = quer; break; }
     }
   }
-  folhaBloqueada = stream_filtro_bloqueou();
+  folhaBloqueada = !filtroRevelado && stream_filtro_bloqueou();
   folhaVisiveis = filtrosVisiveisCalcular();
   folhaAuto = automaticoDaFolhaModoCalcular();
   if (memcmp(audioDiag, audioDiagLog, sizeof audioDiag)) audioDiagEmitir();
@@ -6916,9 +6930,17 @@ static int vazioF11(void) {
 static const char *vazioF11Botao(int v) {
   return v == FV_FILTRO ? "Mostrar todas" : v == FV_SEM ? "Recarregar" : NULL;
 }
+static void mostrarTodas(void) {
+  filtroRevelado = 1;
+  if (incompatContar()) incompatRevelada = 1;
+  atomic_fetch_add(&folhaRevisao, 1);
+  scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
+  soMp4 = soCache = soDub = 0;
+  rolagem = 0; velRol = 0; grupo = 1; foco = 0;
+}
 static int vazioF11Acao(void) {
   int v = vazioF11();
-  if (v == FV_FILTRO) limparChips();
+  if (v == FV_FILTRO) mostrarTodas();
   else if (v == FV_SEM) recarregar = 1;
   return v != FV_NAO;
 }
@@ -6975,6 +6997,29 @@ static void folhaGeometria(void) {
       dicaW, 28.0f, 0, 0) : 0.0f;
 }
 static float areaLista(void) { return folhaBase - FOLHA_TOPO; }
+// Onde a linha comeca; a primeira de um grupo comeca no cabecalho dele.
+static float vodLinhaInicio(int row) {
+  float top = linhaTopo(row);
+  for (int g = 0; g < FOLHA_GRUPOS; g++)
+    if (secN[g] && secTopo(g) + FOLHA_SEC_H == top) return secTopo(g);
+  return top;
+}
+static float vodLinhaPresenca(int row) {
+  return row < 0 || row >= VOD_BORDA_MAX || !vodBordaPronta ? 1.0f : anim_suave(vodBorda[row]);
+}
+static float alvoRolagem(void);
+// `solta`: a rolagem segue o dedo e nao tem linha de parada; nada apaga.
+static void vodBordasAtualizar(float dt, int solta) {
+  float area = areaLista(), alvo = solta ? 0.0f : alvoRolagem();
+  for (int row = 0; row < nOrdem && row < VOD_BORDA_MAX; row++) {
+    float top = linhaTopo(row);
+    int cabe = solta || (grupo == 1 && row == foco) ||
+               (top >= alvo - .5f && top + linhaAltura(row) <= alvo + area + .5f);
+    vodBorda[row] = !vodBordaPronta || ajustes_animacoes_reduzidas() ? cabe
+                  : anim_rampa(vodBorda[row], cabe, dt, 160.0f);
+  }
+  vodBordaPronta = 1;
+}
 // A linha em foco no meio da area; a primeira de um grupo leva o cabecalho
 // junto, senao subir ate ela deixaria "4K" escondido acima da borda.
 static float alvoRolagem(void) {
@@ -6993,6 +7038,11 @@ static float alvoRolagem(void) {
     max = alturaTotal - area;
     if (alvo > max) alvo = max;
     if (alvo < 0) alvo = 0;
+    // A lista para sempre numa linha inteira (ou no cabecalho do grupo dela).
+    for (int row = primeiraVisivel(alvo); alvo > 0 && row <= foco; row++) {
+      float inicio = vodLinhaInicio(row);
+      if (inicio >= alvo - .5f) { alvo = inicio; break; }
+    }
     return vodRolAlvo = alvo;
   }
   if (ajustes_fonte_texto_addon() && height>area)
@@ -7093,7 +7143,7 @@ void stream_folha_abrir(void) {
   // fonte qualquer de 4K enquanto a marca "automatica" fica la embaixo.
   aut = automaticaDaFolha();
   melhorFolha = automaticoDaFolhaModo();
-  vodRolAlvo = 0;
+  vodRolAlvo = 0; vodBordaPronta = 0;
   alvo = atual >= 0 ? atual : aut;
   // V-19 (Guia): a folha do VOD abre na recomendada para esta TV, com o
   // cabecalho do grupo a vista; «Reproduzindo agora» segue na linha que toca.
@@ -8151,7 +8201,11 @@ void stream_folha_evento(const SDL_Event *e) {
   // Left/Right switches providers even when a header target lies to the side.
   int dicaVertical = !modoFolhaPolida() && fraseDicaChips() && (grupo==2 ||
       (grupo==1 && foco==0 && k==SDLK_UP) || (grupo==0 && k==SDLK_DOWN));
-  if(k!=SDLK_LEFT && k!=SDLK_RIGHT && !dicaVertical && navigationMove(k))return;
+  // Dentro da lista cima e baixo andam pelo indice. A busca por retangulo so
+  // conhece as linhas desenhadas: com a de cima fora do recorte, ela saltava
+  // para os botoes em vez de rolar.
+  int naLista = grupo==1 && ((k==SDLK_UP && foco>0) || (k==SDLK_DOWN && foco<nf-1));
+  if(k!=SDLK_LEFT && k!=SDLK_RIGHT && !dicaVertical && !naLista && navigationMove(k))return;
   // Nas folhas polidas as abas vem antes dos botoes.
   // ORDEM DO FOCO na folha classica, de cima: fileira de botoes (grupo -1) -> abas de addon
   // (grupo 0) -> lista (grupo 1). CIMA na primeira linha vai as abas; CIMA
@@ -8425,10 +8479,14 @@ void stream_folha_atualizar(float dt, Uint32 agora) {
     focoFixo = -1;
   }
 #ifdef NV_TOUCH_UI
-  if (toquerol_livre(&toqueFontes)) { rolagem = toquerol_clamp(rolagem, 0, fmaxf(0, alturaTotal - areaLista() + 40)); velRol = 0; }
-  else
+  if (toquerol_livre(&toqueFontes)) {
+    rolagem = toquerol_clamp(rolagem, 0, fmaxf(0, alturaTotal - areaLista() + 40)); velRol = 0;
+    if (modoVodCompacto()) vodBordasAtualizar(dt, 1);
+    return;
+  }
 #endif
   rolagem=anim_mola2(&velRol,rolagem,alvoRolagem(),dt,NV_MOLA2_SCROLL);
+  if (modoVodCompacto()) vodBordasAtualizar(dt, 0);
 }
 int stream_folha_escolheu(int *out) {
   if (canaisFolha) return 0;
@@ -8459,7 +8517,7 @@ static int navigationMove(SDL_Keycode key){
   if(skipClose && navigation[next].group==-1 && botaoDe(navigation[next].id)==BT_FECHAR)return 0;
   grupo=navigation[next].group;
   if(grupo==0){
-    if(filtro!=navigation[next].id){filtroServidor=-1;foco=0;rolagem=0;velRol=0;vodRolAlvo=0;}
+    if(filtro!=navigation[next].id){filtroServidor=-1;foco=0;rolagem=0;velRol=0;vodRolAlvo=0;vodBordaPronta=0;}
     filtro=abaAlvo=navigation[next].id;
   }else foco=navigation[next].id;
   return 1;
@@ -8477,7 +8535,7 @@ static void ponteiroFolhaFiltro(int i, int b) {
 #endif
   (void)b;
   if (i < -1 || i >= nProvedores) return;
-  filtroServidor = -1; filtro = abaAlvo = i; foco = 0; rolagem = 0; velRol = 0; vodRolAlvo = 0; grupo = 1;
+  filtroServidor = -1; filtro = abaAlvo = i; foco = 0; rolagem = 0; velRol = 0; vodRolAlvo = 0; vodBordaPronta = 0; grupo = 1;
 }
 #undef ponteiro_alvo
 static void navigationTarget(float x,float y,float w,float h,PonteiroFn fn,PonteiroFn activate,int a,int b){
@@ -10292,7 +10350,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     y=FOLHA_TOPO+secTopo(g)-rolagem;
     if (f10 && !vodGuia && y + FOLHA_SEC_H + 100.0f > folhaBase + 4.0f) continue;
     if(y+FOLHA_SEC_H<FOLHA_TOPO-8||y>NV_TELA_H) continue;
-    if (linhasVod) { vodCabecalhoGrupo(g, lx, rw, y, anim); continue; }
+    if (linhasVod) { vodCabecalhoGrupo(g, lx, rw, y, anim * vodLinhaPresenca(primeiraVisivel(secTopo(g) + FOLHA_SEC_H + 1.0f))); continue; }
     { TxtLinha l=txt_linha(TXT_PAINEL_ITEM,GRUPO_NOME[g/2],242,242,240,255);
       txt_desenhar_alpha(l,tx,y+8,anim);
       // "4K  ULTRA HD  HDR": o nome da resolucao fica (dono gostou), e o
@@ -10321,6 +10379,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     anim = rowAlpha * entry;
     float y=FOLHA_TOPO+linhaTopo(row)-rolagem+12*(1-entry), h=linhaAltura(row), cy, colW, txtW;
     if (y>NV_TELA_H) break;
+    if (linhasVod) anim *= vodLinhaPresenca(row);
     int i=ordem[row], sel=grupo==1&&foco==row;
     const Stream *s=i>=0?&lista[i]:NULL;
     if (s && stream_fonte_estado(i) == FA_CONFERINDO)
@@ -10331,7 +10390,9 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     GfxRect r={lx,y,rw,h};
     const float fLinha = foco_vivo(ordem, i, sel), aLinha = anim;
     FOCO_PASSOS(passo, fLinha) {
-    const int sel = passo, ptr = aberta && rowAlpha > .5f && passo == passoFim;
+    // A linha VOD que nao cabe inteira some da borda: sem desenho nao ha o que clicar.
+    const int sel = passo, ptr = aberta && rowAlpha > .5f && passo == passoFim &&
+                                 (!linhasVod || vodLinhaPresenca(row) > .5f);
     anim = aLinha * focoPassoA(passo, fLinha);
     if (i <= -2) {
       OndeVer o;
