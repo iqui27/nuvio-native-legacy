@@ -69,7 +69,11 @@ void detmais_shot_mola(float p) { shotMola = p; }
 void detmais_abrir(const int disp[DMAIS_N]) {
   int i;
   n = 0;
-  for (i = 0; i < DMAIS_N; i++) if (disp && disp[i]) linhas[n++] = i;
+  // Os servidores moram no fim da lista de acoes (a ordem do miolo e a da
+  // prancha), mas aparecem junto de Fontes.
+  if (disp && disp[DMAIS_FONTES]) linhas[n++] = DMAIS_FONTES;
+  for (i = DMAIS_PLEX; i <= DMAIS_EMBY; i++) if (disp && disp[i]) linhas[n++] = i;
+  for (i = DMAIS_FONTES + 1; i < DMAIS_PLEX; i++) if (disp && disp[i]) linhas[n++] = i;
   if (!n) return;
   aberto = 1; foco = 0; rol = 0; okArmado = 0; nativaPend = -1;
   cbT = 0.0f; cbFocoY = -1.0f;
@@ -95,6 +99,9 @@ void detmais_definir_fontes(const char *rotulo) {
 const char *detmais_rotulo(int acao) {
   switch (acao) {
     case DMAIS_FONTES:     return rotFontes[0] ? rotFontes : "Fontes";
+    case DMAIS_PLEX:       return "Plex";
+    case DMAIS_JELLYFIN:   return "Jellyfin";
+    case DMAIS_EMBY:       return "Emby";
     case DMAIS_LISTA:      return "Adicionar a uma lista";
     case DMAIS_VISTO:      return "Marcar como assistido";
     case DMAIS_VISTO_SAI:  return "Desmarcar como assistido";
@@ -128,6 +135,10 @@ const char *detmais_rotulo(int acao) {
 const char *detmais_icone(int acao) {
   switch (acao) {
     case DMAIS_FONTES:     return "aj_layers";
+    // As marcas moram em art/marcas (gfx_icone conta de art/icones).
+    case DMAIS_PLEX:       return "../marcas/plex";
+    case DMAIS_JELLYFIN:   return "../marcas/jellyfin";
+    case DMAIS_EMBY:       return "../marcas/emby";
     case DMAIS_LISTA:      return "aj_list-plus";
     case DMAIS_VISTO:      return "aj_check-check";
     case DMAIS_VISTO_SAI:  return "aj_x";
@@ -153,16 +164,22 @@ const char *detmais_icone(int acao) {
   return "";
 }
 
+int detmais_servidor(int acao) {
+  return acao >= DMAIS_PLEX && acao <= DMAIS_EMBY ? acao - DMAIS_PLEX : -1;
+}
+
 static float alturaMenu(void) {
   float h = DM_PAD * 2.0f + (float)n * DM_LINHA + (float)(n > 0 ? n - 1 : 0) * DM_GAP;
   float maxH = NV_TELA_H - DM_BORDA * 2.0f;
-  // Cinema B: do pe do "..." ate o cabecalho (dez linhas no Hero); o resto rola.
-  if (estiloCb && temOrigem) maxH = origem.y + origem.h - DM_CB_TOPO;
+  // Cinema B: do pe do "..." ate o cabecalho (dez linhas no Hero). Com mais
+  // linhas (servidores, celular) a caixa desce alem do botao, para nenhuma
+  // ficar escondida; so o que nao cabe na tela rola.
+  if (estiloCb && temOrigem) maxH = NV_TELA_H - DM_BORDA - DM_CB_TOPO;
   return h < maxH ? h : maxH;
 }
 static int linhasVisiveis(void) {
   float livre = alturaMenu() - DM_PAD * 2.0f + DM_GAP;
-  int v = (int)(livre / (DM_LINHA + DM_GAP));
+  int v = (int)((livre + DM_GAP) / (DM_LINHA + DM_GAP));   // a folga absorve o arredondamento da origem (CB-22: dez linhas)
   if (v < 1) v = 1;
   return v < n ? v : n;
 }
@@ -255,8 +272,7 @@ static int grupoCb(int acao) {
 // linhas entram em cascata ($motion-stagger-ms) depois de a caixa assentar.
 static void linhasCb(GfxRect fim, float pc) {
   int i, visLinhas = linhasVisiveis();
-  TxtEstilo est = txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_LABEL_WEIGHT);
-  TxtEstilo estV = txt_papel(NV_TXT_NUM_SIZE, NV_TXT_LABEL_WEIGHT);
+  TxtEstilo est = TXT_CB_28B, estV = TXT_CB_22B;   // CB-22: rotulo 28/600, valor 22/600
   float lx = fim.x + DM_PAD, lw = fim.w - DM_PAD * 2.0f;
   focoVisivel();
   gfx_recorte(fim.x, fim.y, fim.w, fim.h);
@@ -281,7 +297,7 @@ static void linhasCb(GfxRect fim, float pc) {
     if (ra <= 0.002f) continue;
     gfx_icone((GfxRect){ l.x + 20.0f, l.y + (l.h - DM_CB_ICONE) * 0.5f, DM_CB_ICONE, DM_CB_ICONE },
               detmais_icone(acao), GFX_TOK_RGB(corI), GFX_TOK_A(corI) * ra);
-    if (acao == DMAIS_FONTES || acao == DMAIS_ESTILO) {
+    if (acao == DMAIS_FONTES || acao == DMAIS_ESTILO || detmais_servidor(acao) >= 0) {
       gfx_icone((GfxRect){ direita - DM_CB_SETA, l.y + (l.h - DM_CB_SETA) * 0.5f, DM_CB_SETA, DM_CB_SETA },
                 "aj_chevron-right", GFX_TOK_RGB(corI), GFX_TOK_A(corI) * ra);
       direita -= DM_CB_SETA + 18.0f;
@@ -289,7 +305,7 @@ static void linhasCb(GfxRect fim, float pc) {
     if (acao == DMAIS_ESTILO) {
       TxtLinha v = txt_linha(estV, i18n(ajustes_pagina_estilo_nome()), GFX_TOK_BYTES(f ? NV_C_ACCENT_INK : NV_C_GLASS_FG_62), 255);
       direita -= (float)v.w;
-      txt_desenhar_alpha(v, direita, l.y + (l.h - v.h) * 0.5f, ra);
+      txt_desenhar_alpha(v, direita, l.y + (l.h - v.h) * 0.5f, ra * (f ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_62)));
       direita -= 18.0f;
     }
     // CB-22 (20/12): no Cinema B a reassistida aparece como "Rever do começo".
@@ -389,6 +405,8 @@ static void superficie(GfxRect r, float raio, float a) {
     if (ajustes_vidro()) gfx_vidro_material(r, raio / r.h, 0.0f, a);
     gfx_vidro_sem_aro = rim; }
   gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_GLASS_MODAL), GFX_TOK_A(NV_C_GLASS_MODAL) * a);
+  // CB-22 (qIBtq): o fio de 1 px na borda da caixa ($glass-seg).
+  if (estiloCb) gfx_anel(r, raio / r.h, 1.0f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * a);
 }
 
 // Num ponto FIXO da animacao o foco ja esta assentado na linha `foco`.
