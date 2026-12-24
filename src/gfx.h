@@ -340,7 +340,11 @@ typedef enum {
   GFX_DEGRADE_PAR = 67,
   // Os veus de leitura da pausa numa passada. Nao se pede direto: gfx_veu_leitura.
   GFX_VEU_LEITURA = 68,
-  GFX_NMODOS = 69
+  // Os veus e a luz ambiente da Home, sozinhos e na passada da arte. So gfx_veu_luz e
+  // gfx_veu_luz_juntar.
+  GFX_VEU_LUZ = 69,
+  GFX_LUZ_DIN_VEU = 70,
+  GFX_NMODOS = 71
 } GfxModo;
 
 // Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.
@@ -1077,6 +1081,17 @@ void gfx_degrade_par(GfxRect r, float raioPx, int nx, const float *px, const uns
 typedef struct { GfxRect r; float pos[3]; } GfxVeuElipse;
 int gfx_veu_leitura(float w, float h, const float pos[3], const unsigned cor[3], const GfxVeuElipse el[2],
                     const unsigned corEl[3], const float forca[2]);
+// Veu lateral (`px`/`ax`: paradas em fracao da largura e alfa) e vertical (`py`/`ay`) na
+// tinta `base` e, por cima, a luz radial: centro e semi-eixos em fracao de `r`, cor `luz`
+// com alfa `aCentro` no centro, `sombra` com `aMeio` em `meio`, `base` com 0 na borda.
+// `a` multiplica os tres alfas. A mesma imagem de gfx_degrade_par + gfx_degrade_radial.
+// 0 = nao desenhou nada, use os dois.
+typedef struct { float px[4], ax[4], py[4], ay[4], cx, cy, rx, ry, meio, aCentro, aMeio; } GfxVeuLuz;
+int  gfx_veu_luz(GfxRect r, const GfxVeuLuz *d, const float base[3], const float luz[3], const float sombra[3], float a);
+// Pede a luz NA MESMA PASSADA do proximo desenho, se ele for a arte de tela cheia sobre o
+// fundo pendente. Depois dele, gfx_veu_luz_juntou diz se saiu; 0 = desenhe com gfx_veu_luz.
+void gfx_veu_luz_juntar(const GfxVeuLuz *d, const float base[3], const float luz[3], const float sombra[3], float a);
+int  gfx_veu_luz_juntou(void);
 // Com a tela parada: monta um dos programas que so apareceriam no meio de um movimento.
 void gfx_aquecer(void);
 // box-shadow: `card` e o retangulo da peca, `dx`/`dy` o offset e `blur` o

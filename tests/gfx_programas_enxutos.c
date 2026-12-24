@@ -213,6 +213,54 @@ static void cRadial3(void) {
   gfx_degrade_radial((GfxRect){ 0, 0, W, H }, .2f, .3f, .8f, .9f, 3, pos, cor);
 }
 
+// Paineis e luzes com tintas diferentes: canto arredondado (Dock, menus), eixo deitado,
+// degrau seco e a luz translucida da Home.
+static void canto(void) {
+  const float p3[3] = { 0, .22f, 1 }, p4[4] = { .1f, .35f, .6f, .95f };
+  const unsigned solido[3] = { 0x1A1B1FFFu, 0x131417FFu, 0x0F1012FFu };
+  const unsigned cores[4] = { 0xD93FB5E6u, 0x4460D0A0u, 0x20C0A060u, 0x0A0A0D00u };
+  gfx_degrade((GfxRect){ 1104, 24, 792, 1032 }, 36, 0, 3, p3, solido);
+  gfx_degrade((GfxRect){ 40, 40, 700, 300 }, 48, 1, 4, p4, cores);
+  gfx_degrade((GfxRect){ 40, 400, 500, 96 }, 48, 0, 4, p4, cores);
+  gfx_degrade((GfxRect){ 40, 560, 900, 420 }, 0, 0, 4, p4, cores);
+  gfx_degrade((GfxRect){ 600, 400, 96, 96 }, 48, 0, 1, p3, solido);
+}
+static void cCanto(void)     { canto(); }
+static void cCantoLeve(void) { gfx_definir_efeitos_leves(1); canto(); gfx_definir_efeitos_leves(0); }
+static void luzHome(void) {
+  const float pos[3] = { 0, .58f, 1 }, halo[2] = { 0, 1 };
+  const unsigned cor[3] = { 0x7A4A3049u, 0x2C1E3A66u, 0x0B0C0E00u }, corHalo[2] = { 0xC93C8740u, 0xC93C8700u };
+  gfx_degrade_radial((GfxRect){ 0, 0, W, H }, .08f, .93f, .625f, .61f, 3, pos, cor);
+  gfx_degrade_radial((GfxRect){ 1200, 200, 320, 320 }, .5f, .5f, .5f, .5f, 2, halo, corHalo);
+}
+static void cLuzHome(void)     { luzHome(); }
+static void cLuzHomeLeve(void) { gfx_definir_efeitos_leves(1); luzHome(); gfx_definir_efeitos_leves(0); }
+
+// Os veus e a luz da Home (homeluz_fundo): numa passada, e na passada da arte.
+static float gLuz = 1; static int gJunta, gJuntou;
+static void veuLuz(void) {
+  static const GfxVeuLuz d = { { 0, .30f, .56f, .80f }, { .961f, .722f, .141f, 0 }, { .32f, .60f, .86f, 1 }, { 0, .271f, .855f, 1 },
+                               .08f, .93f, .625f, .61f, .58f, .286f, .4f };
+  static const float base[3] = { .063f, .047f, .027f }, luz[3] = { .478f, .290f, .125f }, sombra[3] = { .173f, .118f, .227f };
+  const GfxRect r = { 0, 0, W, H };
+  unsigned lado[4], pe[4], cor[3]; const float pos[3] = { 0, d.meio, 1 };
+#define TINTA(c, a) ((unsigned)(c[0] * 255 + .5f) << 24 | (unsigned)(c[1] * 255 + .5f) << 16 | (unsigned)(c[2] * 255 + .5f) << 8 | (unsigned)((a) * gLuz * 255 + .5f))
+  if (gJunta) gfx_n_rect = 0;   // a passada unica so vale no primeiro desenho do quadro
+  cFundo();
+  if (gJunta) gfx_veu_luz_juntar(&d, base, luz, sombra, gLuz);
+  gfx_arte_cover(r, arte, 16.0f / 9.0f, 0, 0, gLuz);
+  gJuntou = gfx_veu_luz_juntou();
+  if (gJuntou || gfx_veu_luz(r, &d, base, luz, sombra, gLuz)) return;
+  for (int i = 0; i < 4; i++) { lado[i] = TINTA(base, d.ax[i]); pe[i] = TINTA(base, d.ay[i]); }
+  cor[0] = TINTA(luz, d.aCentro); cor[1] = TINTA(sombra, d.aMeio); cor[2] = TINTA(base, 0);
+  gfx_degrade_par(r, 0, 4, d.px, lado, 4, d.py, pe);
+  gfx_degrade_radial(r, d.cx, d.cy, d.rx, d.ry, 3, pos, cor);
+}
+static void cVeuLuz(void)      { veuLuz(); }
+static void cVeuLuzMeio(void)  { gLuz = .5f; veuLuz(); gLuz = 1; }
+static void cVeuLuzJunto(void) { gJunta = 1; veuLuz(); gJunta = 0; }
+static void cVeuLuzJuntoMeio(void) { gLuz = .5f; gJunta = 1; veuLuz(); gJunta = 0; gLuz = 1; }
+
 static void cFundoVeu(void) {   // o fundo da Busca: assado pendente + veu reto
   cRadial3();
   gfx_veu_css_base((GfxRect){ 0, 0, W, H }, 0, 1.0f, 1.0f, 0.60f, 0.45f);
@@ -402,11 +450,11 @@ int main(void) {
   glViewport(0, 0, W, H);
   gfx_tamanho_alvo(W, H);
   assert(gfx_iniciar());
-  for (int i = 0; i < 24; i++) gfx_aquecer();
-  assert(gfx_programas_enxutos() == 15);
+  for (int i = 0; i < 30; i++) gfx_aquecer();
+  assert(gfx_programas_enxutos() == 17);
   gfx_definir_efeitos_leves(1);   // o par do pontilhado leve so e montado onde ele vale
-  for (int i = 0; i < 2; i++) gfx_aquecer();
-  assert(gfx_programas_enxutos() == 16);
+  for (int i = 0; i < 4; i++) gfx_aquecer();
+  assert(gfx_programas_enxutos() == 20);
   { static const float nivel[] = { .02f, .1f, .25f, .4f, .5f, .6f, .75f, .9f, 1 };
     for (int leve = 1; leve >= 0; leve--) {
       if (!leve) { gfx_definir_efeitos_leves(0); gfx_aquecer(); }
@@ -447,6 +495,16 @@ int main(void) {
   falhou |= caso("radial", cRadial, 2, 0);
   falhou |= caso("radial3", cRadial3, 2, 0);
   falhou |= caso("fundo+veu", cFundoVeu, 2, 0);
+  falhou |= caso("canto", cCanto, 1, 0);
+  falhou |= caso("canto lv", cCantoLeve, 1, 0);
+  falhou |= caso("luz home", cLuzHome, 1, 0);
+  falhou |= caso("luz home lv", cLuzHomeLeve, 1, 0);
+  // As passadas separadas arredondam a 8 bits tres vezes; esta, uma: um ponto solto foge 3.
+  falhou |= caso("veu luz", cVeuLuz, 2, 400);
+  falhou |= caso("veu luz .5", cVeuLuzMeio, 2, 400);
+  falhou |= caso("veu luz arte", cVeuLuzJunto, 2, 400);
+  if (!gJuntou) { puts("FALHOU a luz nao saiu na passada da arte"); falhou = 1; }
+  falhou |= caso("veu luz a .5", cVeuLuzJuntoMeio, 2, 400);
   { int antes = gfx_n_fundo_assados;   // assado uma vez, nao por quadro
     for (int i = 0; i < 5; i++) free(pinta(cRadial, 0));
     if (gfx_n_fundo_assados != antes + 1) { puts("FALHOU radial assado por quadro"); falhou = 1; } }
