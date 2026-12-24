@@ -5,7 +5,6 @@
 #include "motion_nuvio.h"
 static char mn_tela[48],mn_velha[48];
 static float mn_ms=1e4f,mn_sai_ms=1e4f;     /* desde a troca; desde a saida da tela velha */
-static NvMola mn_w,mn_h;static int mn_ilha_ok;
 static int mn_saindo;                       /* desenhando o conteudo que sai */
 static int mn_i,mn_fixo;                    /* item da cascata; 1: a proxima peca nao entra em cascata */
 static float mn_og=1;

@@ -97,8 +97,8 @@ int main(int argc, char **argv) {
       focus = 3; tecla(SDLK_RETURN); assert(!strcmp(screen, "setup-credenciais") && credential_field == 0 && focus == 142 && en_erro); foto("s22-erro");
       assert(!en_completo("http://ipt") && !en_completo("iptv.a.b") && en_completo("http://u:p@iptv.a.b:80/x")); snprintf(draft.server, sizeof draft.server, "http://iptv.exemplo.net");
       focus = 3; tecla(SDLK_RETURN); assert(credential_field == 1 && focus == 110); snprintf(draft.server, sizeof draft.server, "%s", sv); credential_field = 1; en_erro = 0; }
-    // The right edge of the keys goes to the island and Left comes back to the same key.
-    focus = 129; tecla(SDLK_RIGHT); assert(focus == 1); tecla(SDLK_LEFT); assert(focus == 129);
+    // The left edge of the keys goes to the field and Right comes back to the same key.
+    focus = 120; tecla(SDLK_LEFT); assert(focus == 1); tecla(SDLK_RIGHT); assert(focus == 120);
     focus = 141; tecla(SDLK_RETURN); assert(!en_simbolos); tecla(SDLK_RETURN); assert(en_simbolos);
     focus = 122; tecla(SDLK_RETURN); focus = 140; tecla(SDLK_RETURN); focus = 122; tecla(SDLK_RETURN); assert(!strcmp(draft.user, "ãÃ"));
     focus = 145; tecla(SDLK_RETURN); assert(!strcmp(draft.user, "ã")); focus = 140; tecla(SDLK_RETURN); focus = 141; tecla(SDLK_RETURN);
