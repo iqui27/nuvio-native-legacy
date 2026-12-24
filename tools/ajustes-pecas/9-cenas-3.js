@@ -25,7 +25,7 @@ Object.assign(PECA,{
  c_EXT_AUDIO_ORDEM:v=>ab(v('EXT_AUDIO_ORDEM'),(X,o)=>[rol(X,o,['PT 5.1','PT 2.0','EN 5.1']),pe1(X,o,'Por qualidade')],(X,o)=>[rol(X,o,['EN 5.1','PT 2.0','PT 5.1']),pe1(X,o,'Como chegaram')]),
  c_EXT_AUDIO_CACHE:v=>ab(v('EXT_AUDIO_CACHE')>.5,(X,o)=>[lnh(X,32,o,.24,'PT 5.1'),ok(X+110,41,o),lnh(X,56,o*.45,.1,'EN 5.1'),lnh(X,80,o*.45,.1,'ES 2.0')],(X,o)=>[lnh(X,32,o,.24,'PT 5.1'),ok(X+110,41,o)],'Mostrar apagadas','Ocultar'),
  c_HDR10P_STRIP:v=>ab(v('HDR10P_STRIP'),(X,o)=>[tvz(X,o),selo(X+36,108,60,'HDR10+',o,AM)],(X,o)=>[tvz(X,o),selo(X+36,108,60,'HDR10',o,L)]),
- c_TUNNELING:(v,x)=>tresT(v('TUNNELING'),['Desligado','Ligado','Automático'],(k,X,o)=>k<.5?[g('film',X+16,46,26,o),g('volume-2',X+50,46,26,o),P(`M${X+29} 80V104M${X+63} 80V96`,L,2,o)]:k<1.5?[g('film',X+16,46,26,o),g('volume-2',X+50,46,26,o),P(`M${X+29} 80V104M${X+63} 80V104M${X+29} 104H${X+63}`,VE,2.400,o)]:g('wand-sparkles',X+28,58,36,o)),
+ c_TUNNELING:v=>ab(v('TUNNELING')>.5,(X,o)=>[g('film',X+26,40,28,o),g('volume-2',X+78,40,28,o),P(`M${X+40} 76V104M${X+92} 76V92`,L,2.400,o)],(X,o)=>[g('film',X+26,40,28,o),g('volume-2',X+78,40,28,o),P(`M${X+40} 76V104H${X+92}V76`,VE,2.400,o)]),
  c_DV_MKV:v=>ab(v('DV_MKV'),(X,o)=>[tvz(X,o*.8),selo(X+36,108,60,'HDR10',o,L)],(X,o)=>[tvz(X,o),selo(X+26,108,80,'Dolby Vision',o,AZ)]),
  c_DV7:v=>ab(v('DV7'),(X,o)=>[tvz(X,o*.6),selo(X+36,108,60,'P7',o,L)],(X,o)=>[tvz(X,o),selo(X+26,108,34,'P7',o),P(`M${X+64} 116H${X+74}`,L,2,o),selo(X+78,108,34,'P8.1',o,VE)]),
  c_DV7_MAPPING:v=>ab(v('DV7_MAPPING'),(X,o)=>[P(`M${X+22} 96L${X+110} 40`,L,3,o),pe1(X,o,'Curva padrão')],(X,o)=>[P(`M${X+22} 96C${X+50} 92 ${X+56} 50 ${X+110} 40`,AZ,3,o),pe1(X,o,'Curva original')]),

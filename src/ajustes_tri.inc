@@ -82,6 +82,8 @@ static void r2Iniciar(void);
 static float r2Aperto;   // o OK afunda a placa e ela volta
 static void r2PlacaChegar(void);
 static void r2Bater(int dir);
+static int psAtiva(void);   // ajustes_r2_servicos.inc: a pagina de servico tem o foco
+static int psEvento(SDL_Keycode k);
 static int r2PopupAberto(void);   // ajustes_r2_popup.inc
 static float triChipF[TRI_C_N], triSecF[AJ_MAX_SECOES + 1], triUtilF[AJ_N];
 static float triUtilRol, triUtilRolAlvo;   // rolagem das rotas utilitarias: o desenho acha o alvo, triAtualizar segue
@@ -380,6 +382,7 @@ static int triSecoesEvento(SDL_Keycode k) {
   return 1;
 }
 static int triListaEvento(SDL_Keycode k) {
+  if (r2Ativo() && psAtiva() && psEvento(k)) return 1;
   if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_PAGEUP || k == SDLK_PAGEDOWN) { uxRetornarOp = -1; sairArmado = 0; }
   if (k == SDLK_LEFT && iptvForm.tipo) { ajIptvVoltar(); return 1; }   // o formulario aberto fecha como em Voltar
   if (uxVoltar(k) || k == SDLK_LEFT) {

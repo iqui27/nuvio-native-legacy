@@ -34,6 +34,7 @@ static void r2Viagem(int n, float g0) {
   float am, ab;
   r2Colunas(r2GeoRaiz ? 0 : 1, lo);
   r2Colunas(1, hc);
+  psEspalhar(&hc[2], &hc[3]);
   s = r2GeoRaiz ? r2MistR(lo[0], hc[0], p) : hc[0];
   m = r2MistR(lo[2], hc[1], p);              // a coluna que muda de lugar
   in = r2GeoRaiz ? r2MistR(lo[3], hc[3], p) : hc[3];
@@ -44,7 +45,7 @@ static void r2Viagem(int n, float g0) {
   if (!r2GeoRaiz) r2IlhaViva(o, r2IlhaA(o));
   ajIlha(m, NV_R_ISLAND, 1, 0);
   r2IlhaViva(b, r2IlhaA(b));
-  ajIlha(in, NV_R_ISLAND, 1, 0);
+  r2IlhaViva(in, r2IlhaA(in));
   ajPalcoSemFundo = 1;
   gfx_opacidade_grupo = g0;
   // O topo: os botoes da raiz dao lugar ao caminho.
@@ -82,7 +83,12 @@ static void r2Viagem(int n, float g0) {
   gfx_recorte_voltar(ra);
   // A coluna que nasce no vao, com as linhas em cascata.
   ab = r2TrechoA(p, 0.2f, 0.7f);
-  if (b.w > 40.0f && ab > 0.004f) {
+  if (b.w > 40.0f && ab > 0.004f && psL > 0.5f) {
+    GfxRect q = { b.x, b.y, hc[2].w, b.h };
+    ra = gfx_recorte_dentro(b.x, b.y, b.w, b.h);
+    psDesenhar(q, r2Viva, ab);
+    gfx_recorte_voltar(ra);
+  } else if (b.w > 40.0f && ab > 0.004f) {
     GfxRect q = { b.x, b.y, hc[2].w, b.h };
     ra = gfx_recorte_dentro(b.x, b.y, b.w, b.h);
     r2CascE = triClamp((p - 0.2f) / 0.75f, 0, 1); r2CascDx = 44.0f;
@@ -92,9 +98,13 @@ static void r2Viagem(int n, float g0) {
     r2CascE = 1; r2CascDx = 0;
     gfx_recorte_voltar(ra);
   }
+  if (in.w > 40.0f) {
   if (r2GeoRaiz) r2ComoK = 1 - r2TrechoA(p, 0, 0.45f);
-  r2InspMorf = in;   // a previa acompanha a largura do inspetor
-  r2Inspetor(in, n, g0, 1);
+  if (psL <= 0) r2InspMorf = in;   // a previa acompanha a largura do inspetor
+  ra = gfx_recorte_dentro(in.x, in.y, in.w, in.h);
+  { GfxRect q = in; if (psL > 0) q.w = lo[3].w; r2Inspetor(q, n, g0, 1 - r2TrechoA(psL > 0 ? p : 0, 0, 0.5f)); }
+  gfx_recorte_voltar(ra);
+  }
   r2InspMorf = (GfxRect){ 0 }; r2ComoK = -1;
   ajPalcoSemFundo = ultimo;
   gfx_opacidade_grupo = gt;

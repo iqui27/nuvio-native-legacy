@@ -47,7 +47,9 @@ static GfxRect r2ListaIlha(void) {
   return n == 1 || n == 2 ? c[1] : c[2];
 }
 
+static void psAtualizar(float dt, int red, int abrindo);   // ajustes_r2_servicos.inc
 static void r2PopupAtualizar(float dt, int red);   // ajustes_r2_popup.inc
+static float rpM;
 static int rpOp = -1;                             // a escolha aberta na lista (fica ate a saida acabar)
 // --- MOVIMENTO -------------------------------------------------------------------
 // Placa: mola critica, 95% em 119 ms. Colunas: 95% em 264 ms, 24 e 38 px.
@@ -177,6 +179,8 @@ static void r2Atualizar(float dt, int red) {
     if (r2Ent > 0.999f) r2Ent = 1.0f;
   }
   r2PopupAtualizar(dt, red);
+  // Vindo da raiz a pagina ja abre no lugar; entre menus, o inspetor recolhe e ela cresce.
+  psAtualizar(dt, red, !e.nivel || (r2GeoViva() && r2GeoRaiz && r2Geo < 0.2f) || r2Chega < 0.2f);
 }
 static void r2PlacaDesenhar(GfxRect r, float a) {
   float raio, ent = r2PlacaIn;
@@ -556,6 +560,16 @@ static void r2ComoEsta(GfxRect c, float y, int menu) {
     y += 42.0f; n++;
   }
 }
+// Com a escolha aberta, "Agora" mostra de onde sai e para onde vai.
+static int rpPend, rpGrav;   // ajustes_r2_popup.inc
+static const char *r2AntesDepois(int op, const char *agora) {
+  static char b[360];
+  char de[160], para[160];
+  if (rpOp != op || rpPend == rpGrav || rpM < 0.5f) return agora;
+  uxValorTexto(op, rpGrav, de, sizeof de); uxValorTexto(op, rpPend, para, sizeof para);
+  snprintf(b, sizeof b, "%s  →  %s", de, para);
+  return b;
+}
 // O texto de uma cena do inspetor (pgI, ou a que esta saindo).
 static float r2InspTexto(const PgInsp *q, GfxRect c, float y, float a) {
   float x = c.x + 28.0f, w = c.w - 56.0f;
@@ -567,7 +581,7 @@ static float r2InspTexto(const PgInsp *q, GfxRect c, float y, float a) {
   if (q->aviso[0]) { pgAviso(q, x, y + 11.0f, w, a); y += 39.0f; }
   if (op >= 0) {
     int tipo = ajTipo(op);
-    if (tipo != AJL_TOG && tipo != AJL_NUM && !strcmp(q->r1, i18n("Agora")) && q->v1[0] && strcmp(q->v1, i18n("Abrir"))) y = r2Fato(c, y, i18n("Agora"), q->v1, a);
+    if (tipo != AJL_TOG && tipo != AJL_NUM && !strcmp(q->r1, i18n("Agora")) && q->v1[0] && strcmp(q->v1, i18n("Abrir"))) y = r2Fato(c, y, i18n("Agora"), r2AntesDepois(op, q->v1), a);
     else if (tipo != AJL_ACAO && q->vp[0]) y = r2Fato(c, y, i18n("Padrão"), q->vp, a);
     if (q->v2[0]) y = r2Fato(c, y, q->r2, q->v2, a);
     else if (q->v1[0] && !strcmp(q->r1, i18n("Vale para"))) y = r2Fato(c, y, q->r1, q->v1, a);
@@ -677,9 +691,10 @@ static void r2Caminho(float a) {
 static void r2Ilhas(const GfxRect c[4], int nivel, GfxRect b, GfxRect in, float ac, float ab, float ai) {
   ajIlha(c[0], NV_R_ISLAND, ac, 0);
   if (nivel) ajIlha(c[1], NV_R_ISLAND, ac, 0);
-  ajIlha(b, NV_R_ISLAND, ab, 0);
-  ajIlha(in, NV_R_ISLAND, ai, 0);
+  if (b.w > 84.0f) ajIlha(b, NV_R_ISLAND, ab, 0);
+  if (in.w > 84.0f) ajIlha(in, NV_R_ISLAND, ai * triClamp((in.w - 84.0f) / 120.0f, 0, 1), 0);
 }
+#include "ajustes_r2_servicos.inc"
 #include "ajustes_r2_viagem.inc"
 static void r2Desenhar(void) {
   int n = r2Nivel(), red = ajustes_animacoes_reduzidas(), ultimo = ajPalcoSemFundo;
@@ -690,6 +705,7 @@ static void r2Desenhar(void) {
   if (r2GeoViva() && !largo && !pgUtilPagina()) { r2Viagem(n, g0); gfx_opacidade_grupo = gt; return; }
   r2Colunas(n, c);
   b = c[2]; in = largo ? triInspR() : c[3];
+  if (n && !largo) psEspalhar(&b, &in);
   b.x += 24.0f * d; in.x += 38.0f * d; ab = ai = a;
   if (r2Chega < 1.0f) {   // abrir: as colunas chegam uma depois da outra
     float q[3];
@@ -698,9 +714,10 @@ static void r2Desenhar(void) {
     c[0].x -= 60.0f * (1.0f - q[0]); b.x += 70.0f * (1.0f - q[1]); in.x += 120.0f * (1.0f - q[2]);
     ac = q[0]; ab *= q[1]; ai *= q[2];
   }
-  assa = e >= 1.0f && !largo && r2Chega >= 1.0f;
-  pgBaseQuem = 3 + n;
-  if (!assa || !pgBaseUsar()) { ajFundo(); r2Ilhas(c, n, b, in, ac, ab, ai); if (assa) pgBaseGuardar(); }
+  assa = e >= 1.0f && !largo && r2Chega >= 1.0f && (!n || psL <= 0 || psL >= 1);
+  if (n) ab *= 1.0f - triClamp(psL / 0.45f, 0, 1);
+  pgBaseQuem = 3 + n + (n && psL >= 1 ? 10 : 0);
+  if (!assa || !pgBaseUsar()) { ajFundo(); r2Ilhas(c, n, b, in, ac, a, ai); if (assa) pgBaseGuardar(); }
   ajPalcoSemFundo = 1;
   gfx_opacidade_grupo = g0;
   if (!n) r2Botoes(ac); else r2Caminho(ac);
@@ -721,7 +738,15 @@ static void r2Desenhar(void) {
     else r2Revela(b, ab);
   }
   r2CascE = 1.0f; r2CascDy = 0;
-  r2Inspetor(in, n, g0, ai);
+  if (n && psL > 0) {
+    psDesenhar(b, r2Viva, triClamp((psL - 0.3f) / 0.6f, 0, 1) * a);
+    ai *= 1.0f - triClamp(psL / 0.5f, 0, 1);
+    if (ai > 0.004f) {
+      GfxRecorteAnt ra = gfx_recorte_dentro(in.x, in.y, in.w, in.h);
+      in.w = c[3].w; r2Inspetor(in, n, g0, ai);
+      gfx_recorte_voltar(ra);
+    }
+  } else r2Inspetor(in, n, g0, ai);
   ajPalcoSemFundo = ultimo;
   gfx_opacidade_grupo = gt;
 }
