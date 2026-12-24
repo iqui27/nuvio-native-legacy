@@ -186,7 +186,7 @@ int main(int argc, char **argv) {
     snprintf(nome, sizeof nome, "%s-cirilico.bmp", saida);
     captura(nome);
     for (i = 0; i < 4; i++) tecla(SDLK_LEFT);      /* espaco (coluna 0) */
-    for (i = 0; i < 7; i++) tecla(SDLK_UP);        /* primeira fileira: "а" */
+    for (i = 0; i < 6; i++) tecla(SDLK_UP);        /* seis fileiras (7 colunas na TV); primeira fileira: "а" */
     tecla(SDLK_RETURN);                            /* а */
     tecla(SDLK_RIGHT); tecla(SDLK_RETURN);         /* б */
     assert(!strcmp(busca_consulta(), "\xd0\xb0\xd0\xb1"));

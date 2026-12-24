@@ -163,6 +163,8 @@ static void focoImediato(int tipo, const char *msg) {
   lin[ultimo].tipo = tipo;
   strcpy(lin[ultimo].t1, "Alvo do foco");
   nomeFoco = lin[ultimo].t1; focoDesenhado = 0;
+  // A lista da TV mostra mais linhas desde o lote 2: a ultima vai para fora da janela.
+  lin[ultimo].y = fmaxf(lin[ultimo].y, SP_CORPO_MAX + 10.0f);
   assert(lin[ultimo].y + lin[ultimo].h - scrollY > listaVisivel());
   SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_DOWN;
   spot_evento(&e);
@@ -473,6 +475,45 @@ int main(void) {
   check(spot_aberto() && painel == P_CAMPO && st_estado() == ST_DIGITANDO,
         "Back from native results restores focused field and IME");
   spot_fechar(); st_teste_ligar(0);
+
+  // TECLADO COMUM COM A BUSCA (lote 2): o campo nao anda, a ilha do teclado tem a
+  // mesma altura em qualquer alfabeto e nenhuma tecla sai dela.
+  { aberto = 0; spot_abrir(0);
+    ESCALA_MIN_INI(SP_ESCALA_MIN);
+    const float bx = SP_BX, bw = SP_BW, alt = alturaTeclado();
+    int dentro = 1, juntas = 1, seis = 1;
+    okCampo();
+    for (int q = 0; q < 60; q++) spot_atualizar(1.0f / 60, (unsigned)q);
+    check(kbAberto && SP_BX == bx && SP_BW == bw, "abrir o teclado nao move nem alarga o campo");
+    check(SP_CORPO_Y + corpoAlvo() <= NV_TELA_H, "a ilha do teclado cabe na tela");
+    for (int passo = 0; passo < 4; passo++) {   // latino, arabe, cirilico (ou o inverso), sinais
+      if (passo == 3) { pagSim = 1; kbMontar(); }
+      seis &= kbFil == 6 && alturaTeclado() == alt;
+      for (int f = 0; f <= kbFil; f++) {
+        float dir = 0;
+        for (int c = 0; c < kbColunas(f); c++) {
+          GfxRect t = teclaRect(f, c);
+          dentro &= t.w > 0 && t.x >= SP_KB_X - .1f && t.x + t.w <= SP_KB_X + SP_KB_W + .1f;
+          dir = fmaxf(dir, t.x + t.w);
+        }
+        if (f == 0 || f == kbFil) juntas &= fabsf(dir - (SP_KB_X + SP_KB_W)) < .2f;
+      }
+      if (passo < 2) { kbF = kbFil; kbC = 4; aplicarTecla(); }
+      if (passo == 2) { kbF = kbFil; kbC = 4; aplicarTecla(); check(layoutKb == KB_LAYOUT_LATINO, "tres trocas voltam ao latino"); }
+    }
+    check(seis, "todo alfabeto usa seis fileiras e a mesma altura");
+    check(dentro && juntas, "teclas dentro da ilha e fileiras ate a borda");
+    kbF = kbFil; kbC = 3; aplicarTecla(); check(!pagSim, "abc sai da pagina de sinais");
+    layoutKb = KB_LAYOUT_ARABE; kbMontar(); kbF = 0; kbC = 0;
+    kbMover(-1, 0); check(kbC == 1, "arabe: Esquerda segue o desenho");
+    aplicarTecla(); check(!strcmp(consulta, "\xd8\xa8"), "arabe digita a letra em foco");
+    gfx_escala_txt_definir(1.5f);   // texto no maximo: a grade encolhe para caber
+    { float base = SP_KB_Y + SP_KB_PASSO * (kbFil + 1) - SP_TECLA_GAP;
+      check(base < NV_TELA_H && SP_CORPO_Y + corpoAlvo() <= NV_TELA_H + .1f &&
+            SP_BX >= 0 && SP_LISTA_XF - SP_LISTA_X1 > 300, "texto a 150%: teclado e lista cabem na tela"); }
+    gfx_escala_txt_definir(1.0f);
+    ESCALA_MIN_FIM();
+    spot_fechar(); }
 
   // CH− da LG (481 cru) fecha o Spotlight, como a AMARELA.
   { aberto = 1;

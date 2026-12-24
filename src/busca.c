@@ -36,6 +36,7 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "tex_cache.h"
 #include "focus.h"
 #include "teclado.h"
+#include "kbbusca.h"
 #include "anim.h"
 #include "revela.h"
 #include "layout.h"
@@ -100,11 +101,12 @@ static unsigned seloBuscaVisto;
 // microfone (Falar) e o celular entram dentro do campo, no fim.
 #define BU_MARG        96.0f
 #define BU_COL_W      buColW()
+#define BU_COL_BASE    (layout_tv_ativo() ? KBB_LARG + 2.0f * KBB_PAD : 520.0f)
 #define BU_COL_GAP     56.0f
 #define BU_CAMPO_H     buCampoH()
-#define BU_ILHA_GAP    22.0f
-#define BU_KB_PAD      20.0f
-#define BU_CAMPO_PADX  28.0f
+#define BU_ILHA_GAP    (layout_tv_ativo() ? 16.0f : 22.0f)
+#define BU_KB_PAD      (layout_tv_ativo() ? KBB_PAD : 20.0f)
+#define BU_CAMPO_PADX  (layout_tv_ativo() ? 30.0f : 28.0f)
 static int buRetrato(void) {
 #ifdef NV_TOUCH_UI
   return layout_modo_mobile() && NV_TELA_H > NV_TELA_W;
@@ -150,7 +152,7 @@ static float buCampoH(void) { return BU_DESKTOP ? 52.0f : buTecladoNativo() ? 10
 static float buMargem(void) { return buTelefone() ? 48.0f : ANC(BU_MARG); }
 static float buX(void)   { return ANC(ajustes_rail_largura_fixa()) + (BU_DESKTOP ? 80.0f : buMargem()); }
 static float buDir(void) { return NV_TELA_W - (BU_DESKTOP ? 224.0f/3 : buRetratoTelefone() ? buX() : buMargem()); }
-static float buColW(void) { return buUmaColuna() ? buDir() - buX() : fminf(520.0f, ANC(520.0f)); }
+static float buColW(void) { return buUmaColuna() ? buDir() - buX() : fminf(BU_COL_BASE, ANC(BU_COL_BASE)); }
 static float buResY(void);
 // A coluna da esquerda desce quando a pilula da Dinamica ocupa o canto. A
 // pilula vem em px REAIS e esta tela mede pela virtual (real / escala de
@@ -165,20 +167,20 @@ static float buTopoEsq(void) {
 
 // --- Teclado -----------------------------------------------------------------
 #define BU_TECLA_W     (buTelefone() ? 66.0f : 72.0f)
-#define BU_TECLA_GAP   10.0f
-#define BU_KB_COLS      6
+#define BU_TECLA_GAP   (layout_tv_ativo() ? KBB_VAO : 10.0f)
+#define BU_KB_COLS      kbCols   // 6; 7 no cirilico da TV
 // FILEIRAS DE TECLAS DE LETRA, no maximo (o layout latino usa 6; o cirilico, 7)
 // mais a de baixo (espaco/apagar/limpar/layout). O numero vivo e kbFil.
 #define BU_KB_MAX_FIL   8
 #define BU_KB_PASSO   (BU_TECLA_W + BU_TECLA_GAP)
-#define BU_KB_W       (BU_KB_COLS * BU_TECLA_W + (BU_KB_COLS - 1) * BU_TECLA_GAP)
+#define BU_KB_W       (6 * BU_TECLA_W + 5 * BU_TECLA_GAP)
 #define BU_KB_X       buX()
 #define BU_KB_Y       (buTopoEsq() + BU_CAMPO_H + BU_ILHA_GAP)   // topo da ilha do teclado
 #define BU_TECLA_RAIO   20.0f
 #define BU_MAX_CONSULTA 48
 
 // --- Coluna da direita --------------------------------------------------------
-#define BU_RES_X       (buUmaColuna() ? buX() : buX() + ANC(520.0f + BU_COL_GAP))
+#define BU_RES_X       (buUmaColuna() ? buX() : buX() + ANC(BU_COL_BASE + BU_COL_GAP))
 #define BU_RES_Y       buResY()
 #define BU_DIR         buDir()
 #define BU_RES_AREA_H  (NV_TELA_H - 48.0f - BU_RES_Y)
@@ -257,7 +259,7 @@ static int nFil = 0;
 static int sair = 0;
 static int pediuRelogio;
 static int pedido = -1;             // indice de catalogo escolhido, -1 = nenhum
-static float animTecla[BU_KB_MAX_FIL + 1][BU_KB_COLS];
+static float animTecla[BU_KB_MAX_FIL + 1][KBB_COLS_MAX];
 static float animRes[BU_MAX_FILEIRAS][BU_MAX_POR_FIL];
 // Arte chegando e luz do foco, as mesmas da home (revela.h).
 static RevelaArte  revRes[BU_MAX_FILEIRAS][BU_MAX_POR_FIL];
@@ -332,30 +334,12 @@ static float   animFocoCampo = 0.0f, animMic = 0.0f, animCel = 0.0f;
 // para o teclado do sistema. A tecla de layout fica sempre disponivel e troca
 // em ciclo; com metadados em cirilico, esse layout continua sendo o primeiro
 // depois do latino, como antes. As teclas moram em kbTeclas como UTF-8, uma por casa.
-#define BU_KB_MAX_TECLAS (BU_KB_MAX_FIL * BU_KB_COLS)
-static const char LAYOUT_CIRILICO[] =
-  "\xd0\xb0" "\xd0\xb1" "\xd0\xb2" "\xd0\xb3" "\xd2\x91" "\xd0\xb4"   /* а б в г ґ д */
-  "\xd0\xb5" "\xd1\x94" "\xd0\xb6" "\xd0\xb7" "\xd0\xb8" "\xd1\x96"   /* е є ж з и і */
-  "\xd1\x97" "\xd0\xb9" "\xd0\xba" "\xd0\xbb" "\xd0\xbc" "\xd0\xbd"   /* ї й к л м н */
-  "\xd0\xbe" "\xd0\xbf" "\xd1\x80" "\xd1\x81" "\xd1\x82" "\xd1\x83"   /* о п р с т у */
-  "\xd1\x84" "\xd1\x85" "\xd1\x86" "\xd1\x87" "\xd1\x88" "\xd1\x89"   /* ф х ц ч ш щ */
-  "\xd1\x8c" "\xd1\x8e" "\xd1\x8f" "\xd1\x8b" "\xd1\x8d" "\xd1\x8a"   /* ь ю я ы э ъ */
-  "\xd1\x91";                                                              /* ё */
-// ا ب ت ث ج ح خ د ذ ر ز س ش ص ض ط ظ ع غ ف ق ك ل م ن ه و ي + variantes usadas em titulos.
-static const char LAYOUT_ARABE[] =
-  "\xd8\xa7\xd8\xa8\xd8\xaa\xd8\xab\xd8\xac\xd8\xad\xd8\xae\xd8\xaf\xd8\xb0\xd8\xb1\xd8\xb2\xd8\xb3"
-  "\xd8\xb4\xd8\xb5\xd8\xb6\xd8\xb7\xd8\xb8\xd8\xb9\xd8\xba\xd9\x81\xd9\x82\xd9\x83\xd9\x84\xd9\x85"
-  "\xd9\x86\xd9\x87\xd9\x88\xd9\x8a\xd8\xa2\xd8\xa3\xd8\xa5\xd8\xa4\xd8\xa6\xd8\xa1\xd8\xa9\xd9\x89";
-enum { KB_LAYOUT_LATINO = 0, KB_LAYOUT_ARABE, KB_LAYOUT_CIRILICO };
+#define BU_KB_MAX_TECLAS (BU_KB_MAX_FIL * 6)
 static int  layoutKb = KB_LAYOUT_LATINO;
-// Pagina de acentos e sinais (tecla ?!#): os acentos que o catalogo usa em
-// titulos ("Amélie") e a pontuacao de "WALL·E" e "Spider-Man: ...". Digitar
-// o acento entra em UTF-8; buscanorm dobra para a base na hora de casar.
-static const char SIMBOLOS[] =
-  "\xc3\xa1\xc3\xa0\xc3\xa2\xc3\xa3\xc3\xa9\xc3\xaa\xc3\xad\xc3\xb3\xc3\xb4\xc3\xb5\xc3\xba\xc3\xa7\xc3\xb1\xc3\xbc"
-  ".,:;'\"!?-_&()/@#+=*\xc2\xb7";
 static char kbTeclas[BU_KB_MAX_TECLAS][5];
 static int  kbN;                           // teclas de letra do layout ativo
+static int  kbCols = 6;                    // letras por fileira
+static float kbLimparW;                    // largura da palavra "limpar" (medida no desenho)
 static int  kbFil = 6;                     // fileiras de letra do layout ativo
 static int  pagSim;                        // 1 = pagina de acentos e sinais (?!#)
 static int  KB_COLUNAS[BU_KB_MAX_FIL + 1] = { 6, 6, 6, 6, 6, 6, 3 };
@@ -366,13 +350,6 @@ static float buResY(void) {
   if (!buRetrato()) return ANC(64.0f);
   return BU_KB_Y + 2.0f * BU_KB_PAD + (kbFil + 1) * BU_TECLA_W
        + kbFil * BU_TECLA_GAP + 92.0f;
-}
-
-// O idioma dos metadados usa cirilico? (ru, uk, be, bg, sr, mk)
-static int idiomaCirilico(void) {
-  const char *l = desc_tmdb_idioma();
-  return l && (!strncmp(l, "ru", 2) || !strncmp(l, "uk", 2) || !strncmp(l, "be", 2) ||
-               !strncmp(l, "bg", 2) || !strncmp(l, "sr", 2) || !strncmp(l, "mk", 2));
 }
 
 // Separa `texto` (UTF-8) em teclas de uma casa cada.
@@ -388,23 +365,11 @@ static void kbCarregar(const char *texto) {
   }
 }
 
-static int kbProximoLayout(void) {
-  int cirPrimeiro = idiomaCirilico();
-  if (layoutKb == KB_LAYOUT_LATINO) return cirPrimeiro ? KB_LAYOUT_CIRILICO : KB_LAYOUT_ARABE;
-  if (layoutKb == KB_LAYOUT_CIRILICO) return cirPrimeiro ? KB_LAYOUT_ARABE : KB_LAYOUT_LATINO;
-  return cirPrimeiro ? KB_LAYOUT_LATINO : KB_LAYOUT_CIRILICO;
-}
-static const char *kbLayoutTexto(int layout) {
-  return layout == KB_LAYOUT_ARABE ? LAYOUT_ARABE : layout == KB_LAYOUT_CIRILICO ? LAYOUT_CIRILICO : teclado_alfabeto();
-}
-static const char *kbLayoutRotulo(int layout) {
-  return layout == KB_LAYOUT_ARABE ? "\xd8\xa7\xd8\xa8\xd8\xaa" : layout == KB_LAYOUT_CIRILICO ? "\xd0\x90\xd0\x91\xd0\x92" : "ABC";
-}
-
 // Monta teclas e colunas do layout ativo.
 static void kbMontar(void) {
   int r, resto;
-  kbCarregar(pagSim ? SIMBOLOS : kbLayoutTexto(layoutKb));
+  kbCarregar(pagSim ? SIMBOLOS : kbb_texto(layoutKb));
+  kbCols = layout_tv_ativo() ? kbb_colunas(layoutKb, pagSim) : 6;
   kbFil = (kbN + BU_KB_COLS - 1) / BU_KB_COLS;
   resto = kbN - (kbFil - 1) * BU_KB_COLS;
   for (r = 0; r < kbFil; r++) KB_COLUNAS[r] = (r == kbFil - 1) ? resto : BU_KB_COLS;
@@ -1273,7 +1238,7 @@ static void aplicarTecla(void) {
     // Troca de pagina (?!#/abc, coluna 3) ou de alfabeto (coluna 4):
     // a tecla de troca continua no mesmo lugar da fileira de baixo.
     int col = focoKb.coluna;
-    if (col == 3) pagSim = !pagSim; else { layoutKb = kbProximoLayout(); pagSim = 0; }
+    if (col == 3) pagSim = !pagSim; else { layoutKb = kbb_proximo(layoutKb); pagSim = 0; }
     kbMontar();
     focus_iniciar(&focoKb, kbFil + 1, KB_COLUNAS);
     focoKb.fileira = kbFil; focoKb.coluna = col == 3 ? 3 : 4;
@@ -1296,8 +1261,11 @@ static GfxRect retanguloTecla(int fileira, int coluna) {
     // O arabe le da direita para a esquerda: a primeira letra fica na ponta
     // direita, sem mudar a ordem logica usada para digitar nem a fileira de baixo.
     if (layoutKb == KB_LAYOUT_ARABE && !pagSim) colunaTela = KB_COLUNAS[fileira] - 1 - coluna;
-    r.x = gx + colunaTela * BU_KB_PASSO;
-    r.w = BU_TECLA_W;
+    r.w = (BU_KB_W - (BU_KB_COLS - 1) * BU_TECLA_GAP) / (float)BU_KB_COLS;
+    r.x = gx + colunaTela * (r.w + BU_TECLA_GAP);
+  } else if (layout_tv_ativo()) {
+    kbb_acao(KB_COLUNAS[kbFil], coluna, kbLimparW, &r.x, &r.w);
+    r.x += gx;
   } else {
     int n = KB_COLUNAS[kbFil];
     r.w = (BU_KB_W - (n - 1) * BU_TECLA_GAP) / (float)n;
@@ -1309,8 +1277,8 @@ static GfxRect retanguloTecla(int fileira, int coluna) {
 }
 
 static int moverTecla(int dx,int dy) {
-  GfxRect rects[(BU_KB_MAX_FIL+1)*BU_KB_COLS];
-  int rows[(BU_KB_MAX_FIL+1)*BU_KB_COLS],cols[(BU_KB_MAX_FIL+1)*BU_KB_COLS],n=0,current=-1;
+  GfxRect rects[(BU_KB_MAX_FIL+1)*KBB_COLS_MAX];
+  int rows[(BU_KB_MAX_FIL+1)*KBB_COLS_MAX],cols[(BU_KB_MAX_FIL+1)*KBB_COLS_MAX],n=0,current=-1;
   for(int r=0;r<=kbFil;r++)for(int c=0;c<KB_COLUNAS[r];c++) {
     if(focoKb.fileira==r&&focoKb.coluna==c)current=n;
     rows[n]=r;cols[n]=c;rects[n++]=retanguloTecla(r,c);
@@ -1736,7 +1704,7 @@ static float buPasso(void) {
   } else {
     // Campo no topo ("Do sistema"): o mesmo passo da tela de duas colunas, e
     // a largura a mais mostra mais cartazes em vez de abrir vaos entre eles.
-    if (buCampoTopo()) larg -= ANC(520.0f + BU_COL_GAP);
+    if (buCampoTopo()) larg -= ANC(BU_COL_BASE + BU_COL_GAP);
     float passo = (larg - 4.0f * 22.0f) / 5.0f + 22.0f;
     return gfx_escala_txt() != 1.0f ? fmaxf(passo, BU_CARTAZ_W + 22.0f) : passo;
   }
@@ -2407,7 +2375,7 @@ static void desenhaBuscaRetrato(Uint32 agora) {
         buPilulaAcento(t, retPt(9.0f), k);
         if (f < kbFil) { snprintf(rot, sizeof rot, "%s", kbTeclas[f * BU_KB_COLS + cc]); s = rot; }
         else s = cc == 0 ? i18n("espaço") : cc == 1 ? i18n("apagar") : cc == 2 ? i18n("limpar")
-               : cc == 3 ? (pagSim ? "abc" : "?!#") : kbLayoutRotulo(kbProximoLayout());
+               : cc == 3 ? (pagSim ? "abc" : "?!#") : kbb_rotulo(kbb_proximo(layoutKb));
         tom = anim_mistura(243.0f, (float)ajustes_tinta_foco(), k);
         if (f < kbFil) retTxt(TXT_G26B, 26.0f, 17.0f, s, t.x + kw * 0.5f, t.y + kh * 0.5f, kw, 1, (int)tom, (int)tom, (int)tom, 1.0f);
         else retTxt(TXT_AJ_SEG, 20.0f, 11.0f, s, t.x + kw * 0.5f, t.y + kh * 0.5f, kw, 1, (int)tom, (int)tom, (int)tom, 1.0f);
@@ -2448,17 +2416,19 @@ static void desenhaCampo(Uint32 agora) {
   TxtEstilo estilo = buTecladoNativo() ? TXT_HEADLINE : TXT_CALLOUT;
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
-  ajustes_ui_ilha(c, 38.0f, 0);
+  const float raioCampo = layout_tv_ativo() ? c.h * 0.5f : 38.0f;
+  ajustes_ui_ilha(c, raioCampo, 0);
   { int temIme = st_ime_disponivel(), temVoz = st_voz_disponivel(),
         temCel = celb_digitar_disponivel(), temComp = buCelDisponivel();
-    float d = c.h - 20.0f, my = c.y + 10.0f;
-    float cx = c.x + c.w - 10.0f - d;
-    float mx = temComp ? cx - 10.0f - d : cx;
+    const float vaoB = layout_tv_ativo() ? 12.0f : 10.0f;   // disco de 64 na TV
+    float d = c.h - 2.0f * vaoB, my = c.y + vaoB;
+    float cx = c.x + c.w - vaoB - d;
+    float mx = temComp ? cx - vaoB - d : cx;
     float fim = temVoz ? mx - 10.0f : temComp ? cx - 10.0f : c.x + c.w;
     if ((temIme || buCursorApp()) && animFocoCampo > 0.01f) {
       const float g = gfx_opacidade_grupo;
       gfx_opacidade_grupo = g * animFocoCampo;
-      ajustes_ui_foco_linha(c, 38.0f);
+      ajustes_ui_foco_linha(c, raioCampo);
       gfx_opacidade_grupo = g;
     }
     if (temIme && ponteiro_ativo())
@@ -2498,7 +2468,7 @@ static void desenhaCampo(Uint32 agora) {
     { float ci = 0.62f + 0.30f * animCampo;
       gfx_icone((GfxRect){ c.x + BU_CAMPO_PADX, c.y + (c.h - 28.0f) * 0.5f, 28.0f, 28.0f },
                 "menu_search", ci, ci, ci + 0.01f, 1.0f); }
-    { float tx = c.x + BU_CAMPO_PADX + 28.0f + 16.0f;
+    { float tx = c.x + BU_CAMPO_PADX + 28.0f + (layout_tv_ativo() ? 18.0f : 16.0f);
       float maxW = fim - tx - 14.0f;
       if (buUmaColuna()) gfx_recorte(tx - 8.0f, c.y + 4.0f, fim - tx, c.h - 8.0f);
       const char *av = st_dono() == ST_BUSCA ? st_aviso() : "";
@@ -2556,7 +2526,7 @@ static void desenhaCampo(Uint32 agora) {
   }
 }
 
-// Ilha do teclado: teclas de 62 (raio 18), a focada na pilula do acento.
+// Ilha do teclado: teclas de 72 (raio 20), a focada na pilula do acento.
 static void desenhaTeclado(void) {
   if (buTecladoNativo() || buSoSistema()) return;
   char rotulo[8];
@@ -2577,12 +2547,21 @@ static void desenhaTeclado(void) {
         s = rotulo;
       } else s = (c == 0) ? i18n("espaço") : (c == 1 ? i18n("apagar")
                : (c == 2 ? i18n("limpar") : c == 3 ? (pagSim ? "abc" : "?!#")
-               : (kbLayoutRotulo(kbProximoLayout()))));
+               : (kbb_rotulo(kbb_proximo(layoutKb)))));
       // The tone eases every frame while focus moves: tint the cached white
       // line at draw time instead of rasterizing one line per tone.
       float tom = anim_mistura(243.0f, (float)ajustes_tinta_foco(), k) / 255.0f;
-      TxtLinha l = f < kbFil ? txt_linha(TXT_G26B, s, 255, 255, 255, 255)
-                             : txt_linha_corta(TXT_AJ_SEG, s, 255, 255, 255, 255, t.w - 8.0f);
+      const int tv = layout_tv_ativo();
+      if (tv && f == kbFil && c < 2) {   // espaco e apagar sao simbolos: iguais em qualquer idioma
+        gfx_icone((GfxRect){ t.x + (t.w - 30.0f) * 0.5f, t.y + (t.h - 30.0f) * 0.5f, 30.0f, 30.0f },
+                  c ? "aj_delete" : "aj_space", tom, tom, tom, 1.0f);
+        continue;
+      }
+      if (tv && f == kbFil && c == 2)
+        kbLimparW = (float)txt_linha(txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT), s, 255, 255, 255, 255).w;
+      TxtLinha l = f < kbFil ? txt_linha(tv ? txt_papel(28, 500) : TXT_G26B, s, 255, 255, 255, 255)
+                             : txt_linha_corta(tv ? txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT) : TXT_AJ_SEG,
+                                               s, 255, 255, 255, 255, t.w - 8.0f);
       txt_desenhar_tom(l, t.x + (t.w - l.w) * 0.5f, t.y + (t.h - l.h) * 0.5f, tom, tom, tom, 1.0f);
     }
   }

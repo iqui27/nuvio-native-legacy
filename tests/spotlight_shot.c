@@ -306,6 +306,17 @@ int main(int argc, char **argv) {
   assert(!spot_consulta()[0] && spot_aberto() && spot_foco_campo() == 0);
   digitar("the");
   captura(saida, "teclado-app");
+  // As trocas de pagina: sinais (4a tecla da fileira de baixo) e alfabeto (5a).
+  { int i;
+    for (i = 0; i < 6; i++) tecla(SDLK_DOWN);
+    for (i = 0; i < 3; i++) tecla(SDLK_RIGHT);
+    tecla(SDLK_RETURN); captura(saida, "teclado-sinais"); tecla(SDLK_RETURN);
+    tecla(SDLK_RIGHT);
+    tecla(SDLK_RETURN); captura(saida, "teclado-alfabeto2");
+    tecla(SDLK_RETURN); captura(saida, "teclado-alfabeto3");
+    tecla(SDLK_RETURN);
+    ajustes_definir_vidro(1); captura(saida, "teclado-vidro"); ajustes_definir_vidro(0); }
+  assert(!strcmp(spot_consulta(), "the"));
   { int i; for (i = 0; i < 6; i++) tecla(SDLK_RIGHT); }   // passa da ultima coluna
   assert(spot_linha_focada() >= 0 && !spot_teclado_app_aberto());
   fechar();
