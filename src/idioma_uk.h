@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "no connection to Discord"),
   T("sem conta", "без облікового запису"),
   T("sem corrida hoje", "сьогодні без перегонів"),
+  T("sem faixa de áudio", "немає звукової доріжки"),
   T("sem falha", "без збою"),
   T("sem fim", "без завершення"),
   T("sem fio", "немає потоку"),

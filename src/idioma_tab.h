@@ -14732,6 +14732,7 @@
   { "sem conexão com o Discord", "no connection to Discord" },
   { "sem conta", "no account" },
   { "sem corrida hoje", "no races today" },
+  { "sem faixa de áudio", "no audio track" },
   { "sem falha", "no failure" },
   { "sem fim", "no end" },
   { "sem fio", "no thread" },

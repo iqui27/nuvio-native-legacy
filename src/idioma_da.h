@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "no connection to Discord"),
   T("sem conta", "ingen konto"),
   T("sem corrida hoje", "intet løb i dag"),
+  T("sem faixa de áudio", "intet lydspor"),
   T("sem falha", "uden fejl"),
   T("sem fim", "uden afslutning"),
   T("sem fio", "ingen tråd"),

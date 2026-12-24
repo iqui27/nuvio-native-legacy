@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "no connection to Discord"),
   T("sem conta", "hesap yok"),
   T("sem corrida hoje", "bugün yarış yok"),
+  T("sem faixa de áudio", "ses parçası yok"),
   T("sem falha", "kesinti yok"),
   T("sem fim", "bitmedi"),
   T("sem fio", "iş parçacığı yok"),

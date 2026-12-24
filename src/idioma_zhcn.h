@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "no connection to Discord"),
   T("sem conta", "无账号"),
   T("sem corrida hoje", "今日无赛事"),
+  T("sem faixa de áudio", "没有音轨"),
   T("sem falha", "无失败"),
   T("sem fim", "未结束"),
   T("sem fio", "无线程"),

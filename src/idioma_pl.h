@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "no connection to Discord"),
   T("sem conta", "brak konta"),
   T("sem corrida hoje", "dziś bez wyścigów"),
+  T("sem faixa de áudio", "brak ścieżki dźwiękowej"),
   T("sem falha", "bez awarii"),
   T("sem fim", "bez końca"),
   T("sem fio", "brak wątku"),

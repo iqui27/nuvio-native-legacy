@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "no connection to Discord"),
   T("sem conta", "không có tài khoản"),
   T("sem corrida hoje", "không có đua hôm nay"),
+  T("sem faixa de áudio", "không có bản âm thanh"),
   T("sem falha", "không lỗi"),
   T("sem fim", "không kết thúc"),
   T("sem fio", "không có luồng"),

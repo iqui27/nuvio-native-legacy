@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "no connection to Discord"),
   T("sem conta", "tanpa akun"),
   T("sem corrida hoje", "tidak ada balapan hari ini"),
+  T("sem faixa de áudio", "tidak ada trek audio"),
   T("sem falha", "tanpa gagal"),
   T("sem fim", "tanpa akhir"),
   T("sem fio", "tanpa thread"),

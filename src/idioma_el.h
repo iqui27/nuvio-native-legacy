@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "no connection to Discord"),
   T("sem conta", "χωρίς λογαριασμό"),
   T("sem corrida hoje", "καμία κούρσα σήμερα"),
+  T("sem faixa de áudio", "δεν υπάρχει κομμάτι ήχου"),
   T("sem falha", "χωρίς αποτυχία"),
   T("sem fim", "χωρίς τέλος"),
   T("sem fio", "χωρίς νήμα"),

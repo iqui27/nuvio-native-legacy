@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "لا اتصال بـDiscord"),
   T("sem conta", "بلا حساب"),
   T("sem corrida hoje", "لا سباقات اليوم"),
+  T("sem faixa de áudio", "لا يوجد مسار صوتي"),
   T("sem falha", "بلا إخفاق"),
   T("sem fim", "بلا نهاية"),
   T("sem fio", "بلا خيط"),

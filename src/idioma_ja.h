@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "no connection to Discord"),
   T("sem conta", "アカウントなし"),
   T("sem corrida hoje", "今日はレースなし"),
+  T("sem faixa de áudio", "音声トラックがありません"),
   T("sem falha", "失敗なし"),
   T("sem fim", "終了なし"),
   T("sem fio", "スレッドなし"),

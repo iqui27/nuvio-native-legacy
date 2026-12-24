@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "no connection to Discord"),
   T("sem conta", "nincs fiók"),
   T("sem corrida hoje", "ma nincs futam"),
+  T("sem faixa de áudio", "nincs hangsáv"),
   T("sem falha", "hiba nélkül"),
   T("sem fim", "nincs vége"),
   T("sem fio", "nincs szál"),

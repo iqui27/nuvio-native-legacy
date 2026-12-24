@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "no connection to Discord"),
   T("sem conta", "nėra paskyros"),
   T("sem corrida hoje", "šiandien lenktynių nėra"),
+  T("sem faixa de áudio", "nėra garso takelio"),
   T("sem falha", "be gedimų"),
   T("sem fim", "be pabaigos"),
   T("sem fio", "nėra gijos"),

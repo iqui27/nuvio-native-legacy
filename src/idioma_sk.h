@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "no connection to Discord"),
   T("sem conta", "bez účtu"),
   T("sem corrida hoje", "dnes žiadne preteky"),
+  T("sem faixa de áudio", "žiadna zvuková stopa"),
   T("sem falha", "bez zlyhania"),
   T("sem fim", "bez konca"),
   T("sem fio", "žiadne vlákno"),

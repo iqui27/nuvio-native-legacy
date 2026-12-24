@@ -14732,6 +14732,7 @@
   T("sem conexão com o Discord", "no connection to Discord"),
   T("sem conta", "fără cont"),
   T("sem corrida hoje", "nicio cursă azi"),
+  T("sem faixa de áudio", "fără pistă audio"),
   T("sem falha", "fără eșec"),
   T("sem fim", "fără final"),
   T("sem fio", "fără fir de execuție"),
