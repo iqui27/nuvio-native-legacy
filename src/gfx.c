@@ -2193,26 +2193,56 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  gl_FragColor = nv_dither(clamp(c, 0.0, 1.0), m * uCor.a);\n"
   "}\n",
   [GFX_SALA] =
-  // uTex ja vem desfocada. uPar = centro da luz; uFoco > 0,5 = projetada.
+  // uFoco > 0,5: a luz projetada (uTex desfocada). Senao o FUNDO DA SALA:
+  // uG4p = topo + queda do degrade; uG4c0 = alfas (atual, anterior); uPar = centro.
+  // Sem dither: sai num alvo pequeno, e quem o amplia (GFX_SNAP) pontilha.
+  "uniform vec4 uG4c0;\n"
+  "uniform vec4 uG4p;\n"
+  "vec3 tinta(vec3 c, float k){\n"
+  "  float l = dot(c, vec3(0.299,0.587,0.114));\n"
+  "  c = max(mix(vec3(l), c, 1.08), 0.0);\n"
+  "  return c / (max(max(l, 0.12), max(c.r, max(c.g, c.b)) * 0.72) * k);\n"
+  "}\n"
   "void main(){\n"
-  "  vec3 c;\n"
-  "  float a;\n"
   "  if (uFoco > 0.5) {\n"
   "    float abre = 1.0 + vUv.y * 0.55;\n"
   "    float x = (vUv.x - 0.5) * 1.55 / abre;\n"
-  "    c = texture2D(uTex, vec2(clamp(x + 0.5, 0.02, 0.98), 0.96 - vUv.y * 0.5)).rgb;\n"
+  "    vec3 c = tinta(texture2D(uTex, vec2(clamp(x + 0.5, 0.02, 0.98), 0.96 - vUv.y * 0.5)).rgb, 2.2);\n"
   "    float lado = 1.0 - smoothstep(0.26 + 0.05 * vUv.y, 0.40 + 0.10 * vUv.y, abs(x));\n"
-  "    a = lado * pow(1.0 - vUv.y, 1.7);\n"
-  "  } else {\n"
-  "    c = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb;\n"
-  "    vec2 e = (vUv - uPar) * vec2(1.05, 1.25);\n"
-  "    a = 0.12 + 0.88 * exp(-dot(e, e) * 2.6);\n"
+  "    float q = 1.0 - clamp(vUv.y, 0.0, 1.0);\n"
+  "    gl_FragColor = nv_dither(clamp(c, 0.0, 1.0), clamp(lado * q * sqrt(q) * uCor.a, 0.0, 1.0));\n"
+  "    return;\n"
   "  }\n"
-  "  float l = dot(c, vec3(0.299,0.587,0.114));\n"
-  "  c = max(mix(vec3(l), c, 1.08), 0.0);\n"
-  "  l = max(max(l, 0.12), max(c.r, max(c.g, c.b)) * 0.72);\n"
-  "  c /= l * (uFoco > 0.5 ? 2.2 : 3.4);\n"
-  "  gl_FragColor = nv_dither(clamp(c, 0.0, 1.0), clamp(a, 0.0, 1.0) * uCor.a);\n"
+  "  vec2 e = (vUv - uPar) * vec2(1.05, 1.25);\n"
+  "  float a = 0.12 + 0.88 * exp(-dot(e, e) * 2.6);\n"
+  "  vec3 c = uG4p.rgb * mix(1.0, uG4p.a, smoothstep(0.0, 1.0, vUv.y));\n"
+  "  if (uG4c0.y > 0.0) c = mix(c, tinta(texture2D(uTexB, clamp(coverAsp(vUv, uTexAspB), 0.0, 1.0)).rgb, 3.4), a * uG4c0.y);\n"
+  "  if (uG4c0.x > 0.0) c = mix(c, tinta(texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb, 3.4), a * uG4c0.x);\n"
+  "  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n"
+  "}\n",
+  [GFX_CRISTAL_R] =
+  // uG4c0 = enquadramento pronto (escala, deslocamento); uG4p = (inicio da
+  // base, tem copia desfocada, 1 px, lado).
+  "uniform vec4 uG4c0;\n"
+  "uniform vec4 uG4p;\n"
+  "void main(){\n"
+  "  float d = sdf(vUv, uRaio, uAspect);\n"
+  "  float m = borda(d);\n"
+  "  if (m <= 0.001) discard;\n"
+  "  vec2 uv = clamp(vUv * uG4c0.xy + uG4c0.zw, 0.004, 0.996);\n"
+  "  vec3 c = texture2D(uTex, uv).rgb;\n"
+  "  if (uG4p.x + uG4p.w > 0.0) {\n"
+  "    float fb = uG4p.x > 0.0 ? clamp((vUv.y - uG4p.x) * uPar.x, 0.0, 1.0) : 0.0;\n"
+  "    float fl = uG4p.w >= 2.0 ? 1.0 : uG4p.w > 0.0 ? clamp((uG4p.w - vUv.x) * uPar.y, 0.0, 1.0) : 0.0;\n"
+  "    float f = max(fb, fl); f = f * f * (3.0 - 2.0 * f);\n"
+  "    if (f > 0.0) {\n"
+  "      vec3 b = mix(c, texture2D(uTexB, uv).rgb, uG4p.y) * 0.42;\n"
+  "      b *= min(1.0, 0.30 / max(dot(b, vec3(0.299,0.587,0.114)), 0.001));\n"
+  "      c = mix(c, b, f);\n"
+  "    }\n"
+  "  }\n"
+  "  c = c * 0.78 + clamp(1.6 + d / uG4p.z, 0.0, 1.0) * 0.07;\n"
+  "  gl_FragColor = vec4(c, m * uCor.a);\n"
   "}\n",
 };
 
@@ -2272,7 +2302,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,1},   /* GFX_ARTE_CB */
   {0,0},   /* GFX_VEUS_CB */
   {1,0},   /* GFX_CRISTAL — SDF; o enquadramento e proprio (ancora) */
-  {0,1}    /* GFX_SALA */
+  {0,1},   /* GFX_SALA */
+  {1,0}    /* GFX_CRISTAL_R */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -3820,7 +3851,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     comAmb = nv_ambiente_forca > 0.001f;
   }
   if (modo == GFX_ARTE_CB) { duplo = 1; opaco = ca == 1.0f; }
-  if (modo == GFX_CRISTAL) duplo = 1;
+  if (modo == GFX_CRISTAL || modo == GFX_CRISTAL_R || modo == GFX_SALA) duplo = 1;
   if (modo == GFX_VITRINE_DIN || modo == GFX_HERO_M6) opaco = 1;
   cheia = !giroOn && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H;
   // COR CHAPADA DE TELA CHEIA, canto vivo e alfa 1 (o fundo opaco que varias
@@ -7892,10 +7923,32 @@ void gfx_brilho_desenhar(int id, GfxRect box, float blur, float a) {
 
 // --- ESTUDO HOME CRISTAL ------------------------------------------------------
 int gfx_home_estilo = 1;
+// Com a fileira ainda entrando (grupo 0) o gfx_rect nao desenha nada, e a copia
+// ficava guardada PRETA. Ela e feita sempre com o grupo cheio.
+static GLuint cristalDesf(GLuint tex) {
+  float g = gfx_opacidade_grupo;
+  gfx_opacidade_grupo = 1.0f;
+  GLuint t = gfx_desfocado(tex, "cristal");
+  gfx_opacidade_grupo = g;
+  return t;
+}
 void gfx_cristal(GfxRect r, GLuint tex, float asp, float raio, float f, float base,
                  float lado, float ancY, float varre, float a) {
-  if (!tex || r.w <= 0.0f || r.h <= 0.0f || a <= 0.0f) return;
+  if (!tex || r.w <= 0.0f || r.h <= 0.0f || a * gfx_opacidade_grupo <= 0.002f) return;
   f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+  if (f <= 0.004f) {
+    float ra = asp > 0.01f ? r.w / r.h / asp : 1.0f;
+    GLuint b = base > 0.0f || lado > 0.0f ? cristalDesf(tex) : 0;
+    gfxG4c[0][0] = ra > 1.0f ? 1.0f : ra; gfxG4c[0][1] = ra > 1.0f ? 1.0f / ra : 1.0f;
+    gfxG4c[0][2] = ra > 1.0f ? 0.0f : 0.5f - 0.5f * ra;
+    gfxG4c[0][3] = ra > 1.0f ? (1.0f - 1.0f / ra) * ancY : 0.0f;
+    gfxG4p[0] = base; gfxG4p[1] = b ? 1.0f : 0.0f; gfxG4p[2] = 1.0f / r.h; gfxG4p[3] = lado;
+    camTexB = b ? b : tex; camAspB = 0.0f; camAlfaB = 1.0f;
+    gfx_tex_aspect_atual = 0.0f;
+    gfx_rect(r, tex, GFX_CRISTAL_R, 0, 1.0f / fmaxf(0.05f, fminf(0.34f, 1.0f - base)),
+             lado > 0.0f ? 1.0f / (lado * 0.55f) : 0.0f, raio, 1, 1, 1, a);
+    return;
+  }
   float menor = fminf(r.w, r.h), t = (float)(SDL_GetTicks() % 7000u) / 1500.0f;
   gfxG4c[0][0] = 0.0f;
   gfxG4c[0][1] = fminf(12.0f, menor * 0.06f) / r.h;
@@ -7903,7 +7956,7 @@ void gfx_cristal(GfxRect r, GLuint tex, float asp, float raio, float f, float ba
   gfxG4c[0][3] = 1.0f / r.h;
   gfxG4p[0] = t < 1.0f && !ajustes_animacoes_reduzidas() ? t * 1.9f - 0.7f : -9.0f;
   // O nome da textura basta como chave: gfx_tex_esquecer solta a copia dela.
-  GLuint desfeita = base > 0.0f || lado > 0.0f || f > 0.004f ? gfx_desfocado(tex, "cristal") : 0;
+  GLuint desfeita = base > 0.0f || lado > 0.0f || f > 0.004f ? cristalDesf(tex) : 0;
   gfxG4p[1] = desfeita ? 1.0f : 0.0f;
   camTexB = desfeita ? desfeita : tex; camAspB = 0.0f; camAlfaB = 1.0f;
   gfx_tex_aspect_atual = asp;
@@ -7912,11 +7965,40 @@ void gfx_cristal(GfxRect r, GLuint tex, float asp, float raio, float f, float ba
   gfx_varre_atual = 0.0f;
   gfx_tex_aspect_atual = 0.0f;
 }
-void gfx_sala(GfxRect r, GLuint tex, float asp, int projetada, float cx, float cy, float a) {
+void gfx_projecao(GfxRect r, GLuint tex, float a) {
   if (!tex || a <= 0.0f) return;
-  gfx_tex_aspect_atual = asp;
-  gfx_rect(r, tex, GFX_SALA, projetada ? 1.0f : 0.0f, cx, cy, 0.0f, 1, 1, 1, a);
+  camTexB = tex; camAspB = 0.0f; camAlfaB = 1.0f;
   gfx_tex_aspect_atual = 0.0f;
+  gfx_rect(r, tex, GFX_SALA, 1.0f, 0, 0, 0.0f, 1, 1, 1, a);
+}
+void gfx_sala_fundo(const float topo[3], float queda, const GLuint tex[2], const float asp[2],
+                    const float a[2], float cx, float cy) {
+  static GfxMini alvo;
+  static float ant[12]; static GLuint antTex[2]; static int pronto;
+  const GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+  float k[12] = { topo[0], topo[1], topo[2], queda, asp[0], asp[1], a[0], a[1], cx, cy, 0, 0 };
+  int mudou = !pronto || !alvo.tex || tex[0] != antTex[0] || tex[1] != antTex[1];
+  for (int i = 0; i < 10 && !mudou; i++) mudou = fabsf(k[i] - ant[i]) > 0.0008f;
+  dinPendente = dinAdiado = 0; ambPendente = 0; ambIntacta = 0;   // cobre a tela, opaco
+  if (mudou && gfx_mini_alvo(&alvo, 240, 135)) {
+    float g = gfx_opacidade_grupo;
+    gfx_opacidade_grupo = 1.0f;
+    gfx_mini_comecar(&alvo, 0, 0, 240.0f / NV_TELA_W);
+    gfxG4c[0][0] = tex[1] ? a[1] : 0.0f; gfxG4c[0][1] = tex[0] ? a[0] : 0.0f;
+    memcpy(gfxG4p, k, 4 * sizeof *k);
+    camTexB = tex[0] ? tex[0] : tex[1]; camAspB = asp[0]; camAlfaB = 1.0f;
+    gfx_tex_aspect_atual = asp[1];
+    gfx_rect(tela, tex[1] ? tex[1] : tex[0], GFX_SALA, 0, cx, cy, 0.0f, 1, 1, 1, 1);
+    gfx_tex_aspect_atual = 0.0f;
+    gfx_mini_terminar();
+    gfx_opacidade_grupo = g;
+    memcpy(ant, k, sizeof ant); antTex[0] = tex[0]; antTex[1] = tex[1]; pronto = 1;
+  }
+  if (!alvo.tex) return;
+  gfx_tex_aspect_atual = 0.0f;
+  ESC_REAL_INI();
+  gfx_rect(tela, alvo.tex, GFX_SNAP, 0, 1.0f, 1.0f, 0.0f, 0, 0, 0, 1.0f);
+  ESC_REAL_FIM();
 }
 
 void gfx_logo(GfxRect r, GLuint tex, float a) {

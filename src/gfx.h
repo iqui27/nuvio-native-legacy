@@ -335,7 +335,10 @@ typedef enum {
   // bisel e luz em dois cantos; e a luz da sala / projetada atras dos cartoes.
   GFX_CRISTAL = 66,
   GFX_SALA = 67,
-  GFX_NMODOS = 68
+  // O mesmo cartao SEM foco: so arte, fosco e fio. O completo custa caro na
+  // Mali-G52 da TCL e so o cartao em foco precisa dele.
+  GFX_CRISTAL_R = 68,
+  GFX_NMODOS = 69
 } GfxModo;
 
 
@@ -1042,8 +1045,13 @@ extern int gfx_home_estilo;
 // lado >= 2 = tudo fosco). `raio` em fracao da altura, como o GFX_CARD.
 void gfx_cristal(GfxRect r, GLuint tex, float asp, float raio, float f, float base,
                  float lado, float ancY, float varre, float a);
-// projetada = 0: luz da sala em torno de (cx,cy) 0..1; 1: a luz que cai do cartao.
-void gfx_sala(GfxRect r, GLuint tex, float asp, int projetada, float cx, float cy, float a);
+// A luz que cai do cartao em foco (acabamento Projecao); `tex` ja desfocada.
+void gfx_projecao(GfxRect r, GLuint tex, float a);
+// FUNDO DA SALA: o degrade da Dinamica (topo, queda) com a luz de ate duas artes
+// ja desfocadas (anterior e atual) em torno de (cx,cy) 0..1. Assado em 240x135 so
+// quando algo muda e posto na tela numa passada opaca, no lugar do fundo.
+void gfx_sala_fundo(const float topo[3], float queda, const GLuint tex[2], const float asp[2],
+                    const float a[2], float cx, float cy);
 void gfx_logo(GfxRect r, GLuint tex, float a);
 // Chave runtime da otimizacao A3 (padrao 1; 0 se NUVIO_OPT_OFF ou
 // /tmp/nuvio-opt-off contiver o token `a3` ou `all`).

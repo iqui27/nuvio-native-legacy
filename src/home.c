@@ -5496,12 +5496,14 @@ static void m6LuzDin(Uint32 agora) {
     const float A = 0.62f * luz;
     const char *cs[] = { anterior, atual };
     const float as[] = { A * (1.0f - t) / (1.0f - A * t), A * t };
+    GLuint ts[2] = { 0, 0 }; float aspS[2] = { 0, 0 };
     for (int i = 0; i < 2; ++i) {
       if (!cs[i][0] || as[i] <= .004f) continue;
       GLuint src = tex_obter_larg(cs[i], 480.0f);
-      GLuint desf = src ? gfx_desfocado_tela(src, cs[i], 140.0f) : 0;
-      if (desf) gfx_sala((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, desf, tex_aspecto(cs[i]), 0, sx, sy, as[i]);
+      ts[i] = src ? gfx_desfocado_tela(src, cs[i], 140.0f) : 0;
+      aspS[i] = tex_aspecto(cs[i]);
     }
+    if (ts[0] || ts[1]) gfx_sala_fundo(dinCor, dinQueda, ts, aspS, as, sx, sy);
     return;
   }
   const GfxRect r = {-200.0f, -200.0f, 2320.0f, 1480.0f};
@@ -5862,7 +5864,7 @@ static void brilhosPintar(void) {
       GLuint d = gfx_desfocado_tela(t, b->arte, 90.0f);
       GfxRect q = { b->capa.x - b->capa.w * 0.275f, b->capa.y + b->capa.h - 6.0f,
                     b->capa.w * 1.55f, fminf(b->capa.h * 0.80f, 260.0f) };
-      gfx_sala(q, d ? d : t, 0.0f, 1, 0, 0, 0.62f * b->a);
+      gfx_projecao(q, d ? d : t, 0.62f * b->a);
     }
   homeBrilhoN = 0;
   gfx_opacidade_grupo = grupo;
