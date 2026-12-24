@@ -51,7 +51,7 @@ typedef struct {
   GLint peso;    // uPeso: GFX_TEXTO faux-bold scale/offsets in highp
   GLint dither;  // uDither: amplitude, 0 disables colour and alpha noise
   GLint azul;    // uAzul: ruido azul dos degrades escuros (unidade 4)
-  GLint fase;    // uFase: 0, 1/2, 1/4, 3/4 em quadros seguidos
+  GLint dose;    // uDose: amplitude do ruido azul (0 = desligado)
   GLint leve;    // uLeve: 1 = efeitos leves (sem dither), ver gfx_definir_efeitos_leves
   GLint sub;     // uSub do VS: o pedaco do rect desenhado (gfx_sombra_vazada)
   float subAtual[4];
@@ -631,21 +631,22 @@ static const char *FS_COVER =
 // compensado entre canais, some nessa conta e a escada volta no painel. Escolhido por
 // simulacao dessa conversao: azul triangular, independente por canal, +-1,5 nivel, em
 // ciclo de 4 quadros (o olho soma os quatro). nv_azul_min e a dose dos alvos assados.
+// A curva e as 4 fases vem prontas em texturas (azulLigar): por ponto, so uma leitura.
 // NV_ESC = quantas vezes os alvos pequenos guardam a cor (mais niveis no escuro).
 #define NV_ESC "2.5"
 #define NV_ESC_SALA "3.5"   // o teto de luz da sala deixa cada canal abaixo de 0,28
 #define FS_AZUL \
   "uniform sampler2D uAzul;\n" \
-  "uniform float uFase;\n" \
-  "vec3 nv_azul_u(){\n" \
-  "  NV_HP vec2 g = gl_FragCoord.xy * 0.015625;\n" \
-  "  return fract(texture2D(uAzul, g).rgb * 0.99609 + uFase) * 2.0 - 1.0;\n" \
-  "}\n" \
-  "vec3 nv_azul_min(){ return uDither == 0.0 ? vec3(0.0) : nv_azul_u() * (0.5 / 255.0); }\n" \
+  "uniform float uDose;\n" \
   "vec3 nv_azul(){\n" \
+  "  NV_HP vec2 g = gl_FragCoord.xy * 0.015625;\n" \
+  "  return (texture2D(uAzul, g).rgb * 2.0 - 1.0) * uDose;\n" \
+  "}\n" \
+  "vec3 nv_azul_min(){\n" \
   "  if (uDither == 0.0) return vec3(0.0);\n" \
-  "  vec3 u = nv_azul_u();\n" \
-  "  return sign(u) * (1.0 - sqrt(max(1.0 - abs(u), 0.0))) * ((1.0 + 0.5 * uDither) / 255.0);\n" \
+  "  NV_HP vec2 g = gl_FragCoord.xy * 0.015625;\n" \
+  "  vec3 t = texture2D(uAzul, g).rgb * 2.0 - 1.0, k = 1.0 - abs(t);\n" \
+  "  return sign(t) * (1.0 - k * k) * (0.5 / 255.0);\n" \
   "}\n"
 static const char *FS_CORPO[GFX_NMODOS] = {
   // GFX_CARD — arte inteira com cantos e especular no foco (sem zoom nem corte)
@@ -2495,7 +2496,7 @@ static int progMontarEm(Programa *dst, int m, int usarBayer) {
   dst->margem = glGetUniformLocation(p, "uMargem");
   dst->dither = glGetUniformLocation(p, "uDither");
   dst->azul = glGetUniformLocation(p, "uAzul");
-  dst->fase = glGetUniformLocation(p, "uFase");
+  dst->dose = glGetUniformLocation(p, "uDose");
   dst->leve   = glGetUniformLocation(p, "uLeve");
   dst->jan    = glGetUniformLocation(p, "uJan");
   dst->sub    = glGetUniformLocation(p, "uSub");
@@ -2612,10 +2613,13 @@ static void vidLiberar(void);
 static int heroM6Falhou;
 
 static unsigned gfxCtxGen = 1u;
+static GLuint azulTex[4];   // uma por fase do ciclo, ja na curva triangular
 unsigned gfx_ctx_geracao(void) { return gfxCtxGen; }
 
 void gfx_encerrar(void) {
   gfxCtxGen++;
+  glDeleteTextures(4, azulTex);   // 0 e ignorado; o contexto novo refaz
+  memset(azulTex, 0, sizeof azulTex);
   gfx_mini_liberar(&warmAlvo);
 #ifdef NV_WEBOS
   gfx_mini_liberar(&veuGuia);
@@ -3687,26 +3691,30 @@ static void arteMedir(GfxRect r, GLuint tex, GfxModo modo) {
     fputs(l, stdout);
 }
 #include "ruidoazul.h"
-static GLuint azulTex;
-static void azulLigar(void) {
+static void azulLigar(int fase) {
   glActiveTexture(GL_TEXTURE4);
-  if (!azulTex) {
+  if (!azulTex[fase]) {
+    static const float FASES[4] = { 0.0f, 0.5f, 0.25f, 0.75f };
     static unsigned char px[64 * 64 * 4];
     for (int i = 0; i < 4096; i++) {   // um deslocamento por canal: independentes
       int x = i & 63, y = i >> 6;
-      px[i * 4] = NV_RUIDO_AZUL[i];
-      px[i * 4 + 1] = NV_RUIDO_AZUL[((y + 23) & 63) * 64 + ((x + 41) & 63)];
-      px[i * 4 + 2] = NV_RUIDO_AZUL[((y + 46) & 63) * 64 + ((x + 18) & 63)];
+      const int de[3] = { i, ((y + 23) & 63) * 64 + ((x + 41) & 63), ((y + 46) & 63) * 64 + ((x + 18) & 63) };
+      for (int c = 0; c < 3; c++) {
+        float u = ((float)NV_RUIDO_AZUL[de[c]] + 0.5f) / 256.0f + FASES[fase], t;
+        u = (u - floorf(u)) * 2.0f - 1.0f;
+        t = 1.0f - sqrtf(1.0f - fabsf(u));
+        px[i * 4 + c] = (unsigned char)((u < 0.0f ? -t : t) * 127.5f + 128.0f);
+      }
       px[i * 4 + 3] = 255;
     }
-    glGenTextures(1, &azulTex);
-    glBindTexture(GL_TEXTURE_2D, azulTex);
+    glGenTextures(1, &azulTex[fase]);
+    glBindTexture(GL_TEXTURE_2D, azulTex[fase]);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-  } else glBindTexture(GL_TEXTURE_2D, azulTex);
+  } else glBindTexture(GL_TEXTURE_2D, azulTex[fase]);
   glActiveTexture(GL_TEXTURE0);
 }
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
@@ -4229,9 +4237,9 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     memcpy(P->subAtual, subAtual, sizeof subAtual);
   }
   if (P->azul >= 0) {
-    static const float FASES[4] = { 0.0f, 0.5f, 0.25f, 0.75f };
-    azulLigar();
-    glUniform1f(P->fase, azulVivo && !miniAtiva && !snapAtivo ? FASES[azulQuadro & 3u] : 0.0f);
+    float d = ajustes_suavizar_degrades();
+    azulLigar(azulVivo && !miniAtiva && !snapAtivo ? (int)(azulQuadro & 3u) : 0);
+    glUniform1f(P->dose, d == 0.0f ? 0.0f : (1.0f + 0.5f * d) / 255.0f);
   }
   if (P->dither >= 0) {
     float amplitude = ajustes_suavizar_degrades();
