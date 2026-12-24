@@ -31,6 +31,7 @@
 #include "idiomacod.h"
 #include "linguas.h"
 #include "mapa.h"
+#include "movfoco.h"
 #include "ondever.h"
 #include "perfilinfantil.h"
 #include "perfis.h"
@@ -97,7 +98,8 @@ typedef struct {
   float   blocoAlpha;
   int     focado;
   int     seloAtual;
-  float   seloFoco[FAROL_SELA_MAX];
+  float   seloFoco[FAROL_SELA_MAX];   // a luz de cada selo
+  MovFoco mov;                         // tamanho, subida e lado dos selos (movfoco.h)
   float   bordaX;
 } FdSnap;
 
@@ -1098,8 +1100,9 @@ void faroldetalhe_atualizar(int catIndice, int epTemp, int epNum,
     }
     for (i = 0; i < FAROL_SELA_MAX; i++) {
       float alvo = (S.snap.focado && i == S.snap.seloAtual) ? 1.0f : 0.0f;
-      S.snap.seloFoco[i] = reduzida ? alvo : anim_mola(S.snap.seloFoco[i], alvo, dt, 18.0f);
+      S.snap.seloFoco[i] = reduzida ? alvo : anim_mola(S.snap.seloFoco[i], alvo, dt, (float)NV_MOTION_FOCUS_K);
     }
+    movfoco_passo(&S.snap.mov, S.snap.focado ? S.snap.seloAtual : -1, foco_toque_g.ap, dt);
     anim_borda_passo(&S.borda, dt, reduzida);
     S.snap.bordaX = S.borda.x;
     FD_UNLOCK();
@@ -1609,8 +1612,9 @@ void faroldetalhe_atualizar(int catIndice, int epTemp, int epNum,
     int i;
     for (i = 0; i < FAROL_SELA_MAX; i++) {
       float alvo = (S.snap.focado && i == S.snap.seloAtual) ? 1.0f : 0.0f;
-      S.snap.seloFoco[i] = reduzida ? alvo : anim_mola(S.snap.seloFoco[i], alvo, dt, 18.0f);
+      S.snap.seloFoco[i] = reduzida ? alvo : anim_mola(S.snap.seloFoco[i], alvo, dt, (float)NV_MOTION_FOCUS_K);
     }
+    movfoco_passo(&S.snap.mov, S.snap.focado ? S.snap.seloAtual : -1, foco_toque_g.ap, dt);
   }
   anim_borda_passo(&S.borda, dt, reduzida);
   S.snap.bordaX = S.borda.x;
@@ -1707,10 +1711,12 @@ void faroldetalhe_desenhar(float x, float y, float larg, float a,
         float tinta;
         GfxRect pill;
         TxtLinha ts;
+        GfxTransforma ant;
         if (somaW > disp && w > tetoW) w = tetoW;
         if (sx + w > colX + colW) w = (colX + colW) - sx;
         if (w < 48.0f) break;
         pill = (GfxRect){ sx, sy, w, FD_SELO_H };
+        ant = movfoco_ini(pill, movfoco_pose(&sn.mov, i, MOVF_BOTAO));
         plrui_botao_repouso(pill, aCard);
         if (f > 0.003f) plrui_pilula_foco(pill, f * aCard);
         tinta = anim_mistura(235.0f, (float)plrui_tinta(), f) / 255.0f;
@@ -1718,6 +1724,7 @@ void faroldetalhe_desenhar(float x, float y, float larg, float a,
                              255, 255, 255, 255, w - FD_SELO_PAD_X * 2.0f);
         txt_desenhar_tom(ts, pill.x + (pill.w - (float)ts.w) * 0.5f,
                          pill.y + (pill.h - (float)ts.h) * 0.5f, tinta, tinta, tinta, aCard);
+        movfoco_fim(ant);
         if (ptrFn && aCard > 0.3f)
           ponteiro_alvo(pill.x, pill.y, pill.w, pill.h, ptrFn, NULL, ptrRow, i);
         sx += w + FD_SELO_GAP;

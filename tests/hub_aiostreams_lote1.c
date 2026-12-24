@@ -139,6 +139,11 @@ float plrui_dicas(const char *const *teclas, const char *const *rotulos, int n, 
 }
 void plrui_anel(float cx, float cy, float d, int cinza, Uint32 agora, float a) { (void)cx; (void)cy; (void)d; (void)cinza; (void)agora; (void)a; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
+GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){0}; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) { (void)cx; (void)cy; (void)s; (void)dx; (void)dy; }
+int ajustes_vidro_contorno(void) { return 1; }   // com o ajuste ligado o anel do foco e conferido
+int ajustes_animacoes_reduzidas(void) { return 0; }
 void gfx_sem_transformar(void) {}
 float gfx_px_por_unidade(void) { return 1.0f; }
 int gfx_snap_ativo(void) { return 0; }
@@ -350,7 +355,7 @@ static void testMotionContracts(void) {
   movimento(0.03f);
   assert(paginaAnterior == SAUDE && corpo == 1.0f);
 
-  // MV-08: Toast at x=176, base y=1032, h=48, 240ms rise 24px, 4s TTL, 180ms fade-out
+  // MV-08: Toast at x=176, base y=1032, h=48, sobe com a mola de chegada (440 ms), 4s TTL, 180ms fade-out
   mockReduced = 0;
   aioui_shot(AVANCADO, &s);
   hubToastMostrar("Edição autenticada indisponível neste transporte (.wgt).", 0, 1000u);
@@ -362,7 +367,7 @@ static void testMotionContracts(void) {
   }
   assert(foundToastStart);
   resetDrawLog();
-  aioui_desenhar(1240u); // settled at y=984 (base=1032)
+  aioui_desenhar(1450u); // settled at y=984 (base=1032)
   int foundToastSettled = 0;
   for (int i = 0; i < drawCorCount; i++) {
     if (drawCors[i].r.x == 176.0f && drawCors[i].r.h == 48.0f && fabsf(drawCors[i].r.y - 984.0f) < 0.1f) foundToastSettled = 1;

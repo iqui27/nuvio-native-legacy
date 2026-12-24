@@ -57,6 +57,20 @@ static int shot_gravacoes(DvrGravacao *o,int n){(void)o;(void)n;return 3;}
 #define dvr_listar_agendados shot_agendados
 #define dvr_listar_gravacoes shot_gravacoes
 #include "../src/guiav5ui.c"
+/* cubic-bezier do CSS, para conferir as curvas que ainda sao dela. */
+static float gv_bezier_eval(float t,float x1,float y1,float x2,float y2){
+  if(t<=0.0f)return 0.0f;if(t>=1.0f)return 1.0f;
+  float u=t;
+  for(int i=0;i<6;i++){
+    float mu=1.0f-u;
+    float xu=3*mu*mu*u*x1+3*mu*u*u*x2+u*u*u;
+    float dx=3*mu*mu*x1+6*mu*u*(x2-x1)+3*u*u*(1.0f-x2);
+    if(fabsf(dx)<1e-6f)break;
+    u-=(xu-t)/dx;if(u<0.0f)u=0.0f;else if(u>1.0f)u=1.0f;
+  }
+  float mu=1.0f-u;
+  return 3*mu*mu*u*y1+3*mu*u*u*y2+u*u*u;
+}
 #undef guia_nome_tela
 #undef guia_canal_epg_tier
 #undef epg_sugerir_pct
@@ -480,33 +494,33 @@ int main(int argc,char **argv){
     base("grade");for(int f=0;f<40;f++){quadro();SDL_GL_SwapWindow(w);SDL_Delay(8);}
     assert(gd_doca_opcoes.alfa>=1);
     abre("opcoes",5101);tef=0;
-    for(int f=0;f<14;f++){quadro();tef+=gv_dt*1000;
+    for(int f=0;f<40;f++){quadro();tef+=gv_dt*1000;
       float lo,hi,a=gd_doca_opcoes.alfa;
       if(red){
-#define C_R_SAI(ms) (1-fminf(1,fmaxf(0,(ms))/120.0f))
+#define C_R_SAI(ms) (1-fminf(1,fmaxf(0,(ms))/80.0f))
         VM_FAIXA(C_R_SAI,tef,lo,hi);
       }else{
-#define C_SAI(ms) (1-gv_bezier_eval(fminf(1,fmaxf(0,(ms))/180.0f),.4f,0,1,1))
+#define C_SAI(ms) ((1+30*fmaxf(0,(ms))*.001f)*expf(-30*fmaxf(0,(ms))*.001f))   /* mola de sair */
         VM_FAIXA(C_SAI,tef,lo,hi);
       }
       VM_CHK("VM6","sai-alfa",tef,a,lo,hi,.05f);
-      if(!red){float dy=gd_doca_opcoes_movendo()?24*(1-a):0;VM_CHK("VM6","sai-y",tef,dy,24*(1-hi),24*(1-lo),2);}
+      if(!red){float dy=gd_doca_opcoes_movendo()?16*(1-a):0;VM_CHK("VM6","sai-y",tef,dy,16*(1-hi),16*(1-lo),2);}
       if(!red&&f==2){snprintf(nm,sizeof nm,"VM6-%s-saindo",m);salvar(dir,nm);}
       SDL_GL_SwapWindow(w);SDL_Delay(8);if(a<=0&&tef>200)break;}
     assert(gd_doca_opcoes.alfa<=0);
     gv_voltar();tef=0;
-    for(int f=0;f<16;f++){quadro();tef+=gv_dt*1000;
+    for(int f=0;f<80;f++){quadro();tef+=gv_dt*1000;
       float lo,hi,a=gd_doca_opcoes.alfa;
       if(red){
-#define C_R_VOLTA(ms) fminf(1,fmaxf(0,(ms))/120.0f)
+#define C_R_VOLTA(ms) fminf(1,fmaxf(0,(ms)-40)/80.0f)
         VM_FAIXA(C_R_VOLTA,tef,lo,hi);
       }else{
-#define C_VOLTA(ms) ((ms)>=320?1:1-exp2f(-10*fmaxf(0,(ms))/320.0f))
+#define C_VOLTA(ms) (1-(1+15*fmaxf(0,(ms))*.001f)*expf(-15*fmaxf(0,(ms))*.001f))   /* mola de chegar */
         VM_FAIXA(C_VOLTA,tef,lo,hi);
       }
       VM_CHK("VM6","volta-alfa",tef,a,lo,hi,.05f);
-      /* Foco: a dock so recebe input com alfa >= 0,5. */
-      n++;if(gd_doca_opcoes_sem_input()!=(a<.5f||gd_doca_opcoes.ocultar)){fora++;printf("[VM6] entrada com alfa %.2f FORA\n",a);}
+      /* Foco: a dock recebe input no mesmo instante de sempre (~32 ms). */
+      n++;if(gd_doca_opcoes_sem_input()!=(a<PLR_CURVA_PRONTO||gd_doca_opcoes.ocultar)){fora++;printf("[VM6] entrada com alfa %.2f FORA\n",a);}
       SDL_GL_SwapWindow(w);SDL_Delay(8);if(a>=1&&tef>340)break;}
     assert(gd_doca_opcoes.alfa>=1&&strcmp(screen,"opcoes"));
     /* VM16: entra (fixture 0 -> 1) e sai (1 -> 0). */

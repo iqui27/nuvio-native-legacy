@@ -13,6 +13,7 @@
 #include "ponteiro.h"
 #include "layout.h"
 #include "rolagemtoque.h"
+#include "detail_troca.inc"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -99,7 +100,7 @@ static struct {
   int frase;                 // leitor de frase (x22br): mesma base, outra folha
   char arte[512], credito[256], logo[512];
   char kicker[96], meta[192], credito1[256], credito2[384];
-  float scroll, destino, max, pagina, passo;
+  float scroll, scrollV, destino, max, pagina, passo;
   Uint32 tick;
   float largura, escala;
   TxtFamilia familia;
@@ -110,9 +111,62 @@ static struct {
   ToqueRolagem toque;
 #endif
 } leitor;
+// O MOVIMENTO DO LEITOR. `ent`: a folha chega na mola da folha e sai mais rapido;
+// `troca`: o conteudo quando a pagina vira com o leitor aberto; as bordas respondem
+// a seta que nao tinha para onde ir. O texto fica guardado ate a saida terminar.
+static struct {
+  float ent, entV, troca, trocaV, dt;
+  int saindo;
+  unsigned quadro;
+  AnimBorda x, y;
+} mov;
 void sinopse_fechar(void) {
   free(leitor.texto); free(leitor.linhas); memset(&leitor, 0, sizeof leitor);
+  mov.saindo = 0;
 }
+// Fechada por quem le: sai de cena em vez de sumir. Sem relogio (testes), direto.
+static void leitorSair(void) {
+  if (anim_dt_quadro <= 0.0f || anim_quadro_id - mov.quadro > FOCO_VIVO_VAO) { sinopse_fechar(); return; }
+  leitor.aberta = 0; mov.saindo = 1;
+}
+// Um passo por quadro. Devolve 0 quando nao ha mais nada a desenhar.
+static int leitorPasso(void) {
+  if (mov.quadro != anim_quadro_id || anim_dt_quadro <= 0.0f) {
+    int parou = anim_quadro_id - mov.quadro > FOCO_VIVO_VAO;   // a tela saiu do ar no meio da saida
+    mov.dt = anim_dt_quadro;
+    if (mov.dt <= 0.0f) { mov.ent = mov.troca = leitor.aberta ? 1.0f : 0.0f; mov.entV = mov.trocaV = 0.0f; }
+    else {
+      mov.ent = cbFolha(&mov.entV, mov.ent, leitor.aberta && !mov.saindo, mov.dt);
+      mov.troca = anim_politica_reduzida ? cbRampa(mov.troca, 1.0f, mov.dt, 1.0f)
+                                         : mov_mola_assenta(&mov.trocaV, mov.troca, 1.0f, mov.dt, MOV_TEXTO);
+    }
+    if (mov.saindo && (parou || mov.ent <= 0.004f || !perfis_sessao_atual(leitor.sessao))) sinopse_fechar();
+    anim_borda_passo(&mov.x, mov.dt, anim_politica_reduzida);
+    anim_borda_passo(&mov.y, mov.dt, anim_politica_reduzida);
+    mov.quadro = anim_quadro_id;
+  }
+  return leitor.aberta || mov.saindo;
+}
+// Depois do veu: a folha sobe NV_MOTION_ENTER_DY (o veu cobre a tela e fica parado).
+static void leitorFolha(void) {
+  float dy = anim_politica_reduzida ? 0.0f : (1.0f - mov.ent) * (float)(mov.saindo ? NV_MOTION_EXIT_DY : NV_MOTION_ENTER_DY);
+  if (dy != 0.0f || mov.x.x != 0.0f) gfx_transformar_sobre(0, 0, 1, mov.x.x, dy);
+}
+// Depois da folha pintada: o que muda de uma pagina para a outra.
+static void leitorConteudo(void) {
+  if (mov.troca == 1.0f) return;
+  gfx_opacidade_grupo *= anim_clamp(mov.troca, 0.0f, 1.0f);
+  gfx_transformar_sobre(0, 0, 1, 0, cbTrocaDy(mov.troca));
+}
+// O texto corre na mola da rolagem do app.
+static void leitorRola(float dt) {
+  if (dt <= 0.0f && anim_dt_quadro <= 0.0f && !leitor.comentario) { leitor.scroll = leitor.destino; leitor.scrollV = 0.0f; return; }
+  leitor.scroll = anim_mola2_reduzida(&leitor.scrollV, leitor.scroll, leitor.destino, dt, NV_MOLA2_SCROLL,
+                                      ajustes_animacoes_reduzidas());
+  if (fabsf(leitor.destino - leitor.scroll) < .1f && fabsf(leitor.scrollV) < 1.0f) { leitor.scroll = leitor.destino; leitor.scrollV = 0.0f; }
+}
+// A pagina vizinha que nao existe (detail.c pagina o leitor): so a folha cede.
+void sinopse_ponta(int lado) { anim_borda_bater(&mov.x, (float)lado); }
 int sinopse_comentario_aberto(void) { return sinopse_aberta() && leitor.comentario; }
 int sinopse_aberta(void) {
   if (leitor.aberta && !perfis_sessao_atual(leitor.sessao)) sinopse_fechar();
@@ -127,7 +181,11 @@ static void copiar(char *dst, size_t cap, const char *src) {
   memcpy(dst, src, n); dst[n] = 0;
 }
 void sinopse_abrir(const char *titulo, const char *texto) {
+  int pagina = leitor.aberta;   // virou a pagina: a folha fica, so o conteudo chega
   sinopse_fechar();
+  if (!pagina) { mov.ent = mov.entV = 0.0f; mov.troca = 1.0f; mov.quadro = anim_quadro_id - 1u; }
+  else mov.troca = 0.0f;
+  mov.trocaV = 0.0f;
   if (!texto || !texto[0]) return;
   copiar(leitor.titulo, sizeof leitor.titulo, titulo ? titulo : "");
   leitor.texto = strdup(texto);
@@ -180,10 +238,10 @@ void sinopse_abrir_ficha(const char *kicker, const char *titulo, const char *met
   copiar(leitor.credito2, sizeof leitor.credito2, credito2 ? credito2 : "");
 }
 int sinopse_ficha_aberta(void) { return sinopse_aberta() && leitor.ficha; }
-static void fecharPonteiro(int a, int b) { (void)a; (void)b; sinopse_fechar(); }
+static void fecharPonteiro(int a, int b) { (void)a; (void)b; if (leitor.aberta) leitorSair(); }
 static void revelarPonteiro(int a, int b) {
   (void)a; (void)b;
-  if (sinopse_comentario_aberto()) leitor.oculto=0;
+  if (sinopse_comentario_aberto() && leitor.oculto) { leitor.oculto=0; mov.troca = mov.trocaV = 0.0f; }
 }
 // C-05: "Marcar como util" alterna a marca do comentario revelado. O feed nao
 // traz id de comentario para curtir na origem: a marca vale para esta leitura.
@@ -204,21 +262,24 @@ void sinopse_evento(const SDL_Event *e) {
   if (leitor.frase && (k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_UP || k == SDLK_DOWN)) return;
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE ||
       ((!leitor.comentario || leitor.frase) && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) || e->key.keysym.scancode == NV_SCANCODE_BACK) {
-    sinopse_fechar(); return;
+    leitorSair(); return;
   }
   if (leitor.comentario && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) {
     if (e->key.repeat) return;
     if (leitor.oculto) revelarPonteiro(0,0);
     else if (leitor.spoiler0 && sinopseTv()) utilPonteiro(0,0);
-    else sinopse_fechar();
+    else leitorSair();
     return;
   }
   if (leitor.oculto) return;
 #ifdef NV_TOUCH_UI
   if (toquerol_navegacao(e)) toquerol_limpar(&leitor.toque);
 #endif
-  float anterior = leitor.scroll;
-  if (leitor.comentario) leitor.scroll = leitor.destino;
+  // Na TV todo leitor desliza ate o alvo; no toque a sinopse segue direta, porque
+  // ali quem manda em `scroll` e o dedo.
+  const int desliza = leitor.comentario || (sinopseTv() && anim_dt_quadro > 0.0f);
+  float anterior = leitor.scroll, alvo = desliza ? leitor.destino : leitor.scroll;
+  if (desliza) leitor.scroll = leitor.destino;
   if (k == SDLK_UP) leitor.scroll -= leitor.passo;
   else if (k == SDLK_DOWN) leitor.scroll += leitor.passo;
   else if (k == SDLK_PAGEUP) leitor.scroll -= leitor.pagina;
@@ -227,7 +288,10 @@ void sinopse_evento(const SDL_Event *e) {
   else if (k == SDLK_END) leitor.scroll = leitor.max;
   if (leitor.scroll < 0) leitor.scroll = 0;
   if (leitor.scroll > leitor.max) leitor.scroll = leitor.max;
-  if (leitor.comentario) { leitor.destino = leitor.scroll; leitor.scroll = anterior; }
+  if (leitor.scroll == alvo && !e->key.repeat && (k == SDLK_UP || k == SDLK_DOWN))
+    anim_borda_bater(&mov.y, k == SDLK_DOWN ? 1.0f : -1.0f);
+  leitor.destino = leitor.scroll;
+  if (desliza) leitor.scroll = anterior;
 }
 
 // Complete UTF-8 wrapping, including a word longer than the viewport. Work in
@@ -280,11 +344,11 @@ static float textoCompleto(TxtEstilo estilo, float x, float y, float w, float le
   if (desenhar) for (i = primeira; i < ultima; i++) {
     float top = (float)i * lead;
     size_t n = leitor.linhas[i].n;
-    if (top + lead < leitor.scroll || top > leitor.scroll + leitor.pagina) continue;
+    if (top + lead < leitor.scroll - mov.y.x || top > leitor.scroll + leitor.pagina - mov.y.x) continue;
     memcpy(linha, leitor.texto + leitor.linhas[i].inicio, n); linha[n] = 0;
     txt_desenhar_alpha(leitor.ficha ? txt_linha_bruta(estilo, linha, GFX_TOK_BYTES(NV_C_GLASS_FG), 255)
                                     : txt_linha(estilo, linha, 243, 242, 239, 255),
-                       x, y + top - leitor.scroll, 1);
+                       x, y + top - leitor.scroll + mov.y.x, 1);
   }
   return (float)leitor.nLinhas * lead;
 }
@@ -358,6 +422,10 @@ static void pilulaAcento(GfxRect r, const char *icone, const char *rotulo, float
   float cr, cg, cb;
   unsigned tinta = tintafoco(NV_C_GLASS_FG);
   ajustes_acento(&cr, &cg, &cb);
+  if (ativar) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ativar, 0, 0);
+  // E o unico alvo da folha, sempre em foco: so afunda no OK.
+  static const char pilulaViva;
+  GfxTransforma antes = gfx_item_ini(r, foco_vivo_escala(&pilulaViva, 0, 1, 1.0f));
   brilhofoco(r, r.h / 2.0f, 10, NV_BLUR_SURFACE, a);
   gfx_cor(r, 0.5f, cr, cg, cb, a);
   TxtLinha t = txt_linha_bruta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT),
@@ -367,7 +435,7 @@ static void pilulaAcento(GfxRect r, const char *icone, const char *rotulo, float
   gfx_icone((GfxRect){ xi, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, icone,
             GFX_TOK_RGB(tinta), a);
   txt_desenhar_alpha(t, xi + 22.0f + 14.0f, r.y + (r.h - t.h) * 0.5f, a);
-  if (ativar) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ativar, 0, 0);
+  gfx_transforma_por(antes);
 }
 static void comentarioTvDesenhar(void) {
   ESCALA_INI();
@@ -377,6 +445,7 @@ static void comentarioTvDesenhar(void) {
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, fecharPonteiro, 0, 0);
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.8f);
+  leitorFolha();
   gfx_cor(folha, 28.0f / fminf(w, h), 0.082f, 0.094f, 0.118f, 1);
   gfx_anel(folha, 28.0f / fminf(w, h), 1, 1, 1, 1, 0.10f);
   ponteiro_alvo(folha.x, folha.y, folha.w, folha.h, NULL, NULL, 0, 0);
@@ -385,6 +454,7 @@ static void comentarioTvDesenhar(void) {
   txt_desenhar_alpha(txt_linha_bruta(txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT),
       i18n("Comentário da comunidade"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255), cx, y + 44.0f, 1);
   cabecalhoAcoes(x + w - pad, y + 44.0f, 1);
+  leitorConteudo();
   // AUTOR: avatar redondo com a inicial, o nome forte e a data embaixo; a nota
   // em acento no canto direito da fileira.
   GfxRect avatar = { cx, y + 160.0f, 56.0f, 56.0f };
@@ -439,9 +509,7 @@ static void comentarioTvDesenhar(void) {
     Uint32 now = SDL_GetTicks();
     float dt = leitor.tick ? fminf((now - leitor.tick) * .001f, .08f) : 0;
     leitor.tick = now;
-    leitor.scroll += (leitor.destino - leitor.scroll) *
-      (ajustes_animacoes_reduzidas() ? 1 : 1 - expf(-18 * dt));
-    if (fabsf(leitor.destino - leitor.scroll) < .1f) leitor.scroll = leitor.destino;
+    leitorRola(dt);
     leitor.max = fmaxf(0, textoCompleto(txt_papel(34, 400), corpo.x, corpo.y, corpo.w, lead, 0) - corpo.h);
     leitor.destino = fmaxf(0, fminf(leitor.max, leitor.destino));
     leitor.scroll = fmaxf(0, fminf(leitor.max, leitor.scroll));
@@ -478,6 +546,7 @@ static void fraseTvDesenhar(void) {
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, fecharPonteiro, 0, 0);
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.82f);
+  leitorFolha();
   gfx_cor(folha, 30.0f / fminf(w, h), 0.075f, 0.086f, 0.11f, 1);
   ponteiro_alvo(folha.x, folha.y, folha.w, folha.h, NULL, NULL, 0, 0);
   // ARTE A ESQUERDA: cover na faixa de 540, com veu de base e o credito.
@@ -512,6 +581,7 @@ static void fraseTvDesenhar(void) {
   txt_desenhar_alpha(txt_linha_bruta(txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT),
       i18n("Frases memoráveis"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255), cx, y + 56.0f, 1);
   cabecalhoAcoes(x + w - pad, y + 52.0f, 1);
+  leitorConteudo();   // a arte e a mesma de uma frase a outra
   { // C-03 (x22br): as aspas da frase sao douradas (a mesma cor da nota do
     // leitor), nao na cor de acento da interface.
     float cr = ((NV_C_GOLD >> 24) & 0xff) / 255.0f;
@@ -563,12 +633,15 @@ static void fichaDesenhar(void) {
   if (altura < vista) vista = altura;
   leitor.pagina = vista; leitor.passo = lead;
   leitor.max = fmaxf(0, altura - vista);
+  if (sinopseTv()) leitorRola(mov.dt);
+  leitor.destino = fmaxf(0, fminf(leitor.max, leitor.destino));
   leitor.scroll = fmaxf(0, fminf(leitor.max, leitor.scroll));
   painel = (GfxRect){ SF_X, SF_Y, SF_W, 2.0f * pad + fixo + vista };
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_LAYOUT_REAL_W / gfx_escala(), NV_LAYOUT_REAL_H / gfx_escala(), NULL, fecharPonteiro, 0, 0);
   ponteiro_alvo(painel.x, painel.y, painel.w, painel.h, NULL, NULL, 0, 0);
   dethero_veu_modal(1.0f);
+  leitorFolha();
   dethero_painel(painel, 1.0f);
   x = painel.x + pad; y = painel.y + pad;
   y += dethero_kicker(x, y, leitor.kicker, 1.0f) + gap;
@@ -601,12 +674,22 @@ static void fichaDesenhar(void) {
 #endif
 }
 
+static void leitorDesenhar(void);
 void sinopse_desenhar(void) {
+  (void)sinopse_aberta();   // outra conta ou perfil: fecha aqui
+  if (!leitorPasso()) return;
+  const GfxTransforma antes = gfx_transforma_ler();
+  const float grupo = gfx_opacidade_grupo;
+  gfx_opacidade_grupo *= anim_clamp(mov.ent, 0.0f, 1.0f);
+  leitorDesenhar();
+  gfx_opacidade_grupo = grupo;
+  gfx_transforma_por(antes);
+}
+static void leitorDesenhar(void) {
   float w, h, pad, x, y, lead, altura;
   GfxRect folha, texto, fechar, toqueFechar;
   TxtLinha cab, titulo, botao;
   TxtEstilo estilo = sinopse_estilo(TXT_DET_SIN);
-  if (!sinopse_aberta()) return;
   if (leitor.ficha) { fichaDesenhar(); return; }
   if (leitor.frase) { fraseTvDesenhar(); return; }
   // Fluxo 02 (Lote 4, RIO4h/DbUQb): na TV o leitor de comentario usa a
@@ -640,10 +723,8 @@ void sinopse_desenhar(void) {
     Uint32 now = SDL_GetTicks();
     float dt = leitor.tick ? fminf((now - leitor.tick) * .001f, .08f) : 0;
     leitor.tick = now;
-    leitor.scroll += (leitor.destino - leitor.scroll) *
-      (ajustes_animacoes_reduzidas() ? 1 : 1 - expf(-18 * dt));
-    if (fabsf(leitor.destino - leitor.scroll) < .1f) leitor.scroll = leitor.destino;
-  }
+    leitorRola(dt);
+  } else if (sinopseTv()) leitorRola(mov.dt);
   altura = leitor.oculto ? 0 : textoCompleto(estilo, texto.x, texto.y, texto.w, lead, 0);
   leitor.max = fmaxf(0, altura - texto.h);
   leitor.destino = fmaxf(0, fminf(leitor.max, leitor.destino));
@@ -653,6 +734,7 @@ void sinopse_desenhar(void) {
   GfxRect fundo = { 0, 0, NV_TELA_W, NV_TELA_H };
   if (leitor.comentario) {
     gfx_cor(fundo, 0, GFX_TOK_RGBA(NV_C_GLASS_BG));
+    leitorFolha();
     gfx_cor(folha, 28 / fminf(w, h), .082f, .094f, .118f, 1);
     gfx_anel(folha, 28 / fminf(w, h), 1, 1, 1, 1, .10f);
     GfxRect avatar = {x + pad, y + pad, 64, 64};
@@ -680,6 +762,7 @@ void sinopse_desenhar(void) {
     txt_desenhar_alpha(pos, x + w - pad - pos.w, y + pad + 62, 1);
   } else {
     gfx_cor(fundo, 0, 0, 0, 0, .65f);
+    leitorFolha();
     plrui_material(folha, 28, 1, 1);
     txt_desenhar_alpha(cab, x + pad, y + pad, 1);
     txt_desenhar_alpha(titulo, x + pad, y + pad + cab.h + 8, .65f);

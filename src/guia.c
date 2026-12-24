@@ -48,6 +48,8 @@
 #include "guiafiltro.h"
 #include "plrui.h"
 #include "focovivo.h"
+#include "plracao.h"
+#include "plrcurva.h"
 #include "badges.h"   /* marcas de resolucao no heroi */
 #include "aovivo.h"
 #include "fontecache.h"
@@ -3208,6 +3210,8 @@ static int    bandaL0, bandaC0;
 static Uint32 bandaTick;
 // A faixa esta na tela: continua verdadeira na saida, com `overlay` ja em 0.
 static int    bandaNaTela;
+static PlrCurvaAnim entradaCurva;   // a velocidade de `entrada` e o lado de onde a faixa vem
+static PlrBorda     bandaBorda;     // seta alem do ultimo canal ou do fim do tempo: a linha cede
 
 // Modo lista: deslocamento da janela de tempo (min, multiplo de 30) e a
 // rolagem vertical propria — a de cartoes anda em fileiras, esta em linhas de
@@ -4897,11 +4901,13 @@ void guia_evento(const SDL_Event *e) {
     bandaUlt = agora;
     if (k == SDLK_UP || k == SDLK_DOWN) {
       if (agora - overlayDesde < G_OVERLAY_REP_MS && k == SDLK_DOWN) return;
+      int l0 = focoLin, c0 = focoCol;
       moverLista(k == SDLK_DOWN ? 1 : -1);
+      if (l0 == focoLin && c0 == focoCol && !e->key.repeat) plrBordaBater(&bandaBorda, 0, k == SDLK_DOWN ? 1 : -1);
       return;
     }
-    if (k == SDLK_LEFT)  { if (janelaDesl > 0) janelaDesl -= G_L_PASSO_MIN; return; }
-    if (k == SDLK_RIGHT) { if (janelaDesl < G_L_DESL_MAX) janelaDesl += G_L_PASSO_MIN; return; }
+    if (k == SDLK_LEFT)  { if (janelaDesl > 0) janelaDesl -= G_L_PASSO_MIN; else if (!e->key.repeat) plrBordaBater(&bandaBorda, -1, 0); return; }
+    if (k == SDLK_RIGHT) { if (janelaDesl < G_L_DESL_MAX) janelaDesl += G_L_PASSO_MIN; else if (!e->key.repeat) plrBordaBater(&bandaBorda, 1, 0); return; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
       // Require a fresh press: the opening OK may repeat past the time guard.
       if (e->key.repeat || agora - overlayDesde < G_OVERLAY_REP_MS) return;
@@ -5518,11 +5524,10 @@ void guia_atualizar(float dt, Uint32 agora) {
   }
   if (guia_visivel()) gTopoMedir();
   if (guia_visivel() && (!overlay || overlayCheio)) bandaNaTela = 0;
-  { float alvo = guia_visivel() ? 1.0f : 0.0f;
+  { int vis = guia_visivel();
     // No reduzido a faixa nao anda, mas ainda acende e apaga em 120 ms.
-    if (anim_politica_reduzida && dt > 0.0f && (bandaNaTela || (overlay && !overlayCheio)))
-      entrada = alvo > entrada ? fminf(alvo, entrada + dt / 0.12f) : fmaxf(alvo, entrada - dt / 0.12f);
-    else entrada = anim_mola(entrada, alvo, dt, NV_MOLA_TELA);
+    if (anim_politica_reduzida && !bandaNaTela && !(overlay && !overlayCheio)) entrada = vis ? 1.0f : 0.0f;
+    else entrada = passoCurvaAnim(&entradaCurva, entrada, vis, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, anim_politica_reduzida);
     if (!guia_visivel() && entrada <= 0.01f) bandaNaTela = 0; }
   int prontoPend = atomic_load_explicit(&pendPronto, memory_order_acquire);
   if (recargaDoPainel && !fioVivo && !recarregarPend && !prontoPend) recargaDoPainel = 0;
@@ -7685,7 +7690,7 @@ static void desenharBanda(float a, Uint32 agora) {
   else bandaMin = bandaRolar(&bandaMinV, bandaMin / (float)G_L_PASSO_MIN, tempoDesloc() / (float)G_L_PASSO_MIN) * (float)G_L_PASSO_MIN;
   bandaTick = agora ? agora : 1;
   time_t ini = iniAlvo + (time_t)lroundf((bandaMin - tempoDesloc()) * 60.0f);
-  float topo = (direto ? 0.0f : 28.0f * (1.0f - a)) + NV_TELA_H - 36.0f - (float)G_B_LINHAS * G_B_ROW - 42.0f - 44.0f;
+  float topo = (direto ? 0.0f : plrCurvaSobe(&entradaCurva, a)) + NV_TELA_H - 36.0f - (float)G_B_LINHAS * G_B_ROW - 42.0f - 44.0f;
   float yR = topo + 44.0f, y0 = yR + 42.0f, fimY = y0 + (float)G_B_LINHAS * G_B_ROW - 8.0f;
   int ll[G_B_LINHAS + 2 * G_B_SOBRA], cc[G_B_LINHAS + 2 * G_B_SOBRA], n = 0, k, passo, subiu = 0, acima = 0;
   int agoraVis = agoraT >= ini && agoraT < ini + (time_t)G_L_JANELA_MIN * 60;
@@ -7766,18 +7771,23 @@ static void desenharBanda(float a, Uint32 agora) {
   gCel = G_B_CEL;
   gIdNoAr = player_id_canal();
   gIniAlvo = iniAlvo;
-  float ff[G_B_LINHAS + 2 * G_B_SOBRA];
+  float ff[G_B_LINHAS + 2 * G_B_SOBRA], afunda[G_B_LINHAS + 2 * G_B_SOBRA];
   static const char linDono;
   GfxRecorteAnt clip = { 0 };
   if (anda) clip = gfx_recorte_dentro(40.0f, y0 - 7.0f, NV_TELA_W - 80.0f, (float)G_B_LINHAS * G_B_ROW + 6.0f);
   for (k = 0; k < n; k++) {
     ff[k] = foco_vivo(&linDono, ll[k] * 8192 + cc[k], ll[k] == focoLin && cc[k] == focoCol);
+    GfxRect r = { G_AREA_X - 14.0f, yL + (float)k * G_B_ROW - 5.0f, G_AREA_W + 28.0f, G_B_ROW - 2.0f };
+    int foc = ll[k] == focoLin && cc[k] == focoCol;
+    // A linha larga nao cresce: afunda no OK e cede na ponta da lista, com o texto dela.
+    afunda[k] = foc ? foco_vivo_escala(&linDono, ll[k] * 8192 + cc[k], foc, 1.0f) : 1.0f;
     if (ff[k] > 0.0f) {
-      GfxRect r = { G_AREA_X - 14.0f, yL + (float)k * G_B_ROW - 5.0f, G_AREA_W + 28.0f, G_B_ROW - 2.0f };
+      GfxTransforma pose = plrItemIni(r, afunda[k], &bandaBorda, foc);
       plrui_linha_foco(r, 22.0f, a * ff[k]);
       // Num quadro claro a placa do foco e tao escura quanto o painel: o branco
       // de $glass-row-focus por cima a separa em qualquer imagem.
       if (ajustes_vidro()) gfx_cor(r, 22.0f / r.h, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * a * ff[k]);
+      gfx_transforma_por(pose);
     }
   }
   for (passo = 0; passo < 2; passo++) {
@@ -7788,8 +7798,10 @@ static void desenharBanda(float a, Uint32 agora) {
       if (passo == 0 && a > 0.99f) ponteiro_alvo(G_AREA_X, y, G_AREA_W, G_B_ROW, ponteiroCanal, NULL, ll[k], cc[k]);
 #endif
       gFocoF = ff[k];
+      GfxTransforma pose = plrItemIni((GfxRect){ G_AREA_X - 14.0f, y - 5.0f, G_AREA_W + 28.0f, G_B_ROW - 2.0f }, afunda[k], &bandaBorda, foc);
       desenharLinhaLista(linhaItem(ll[k], cc[k]), y, foc, a, agoraT, ini, tFoco,
                          passo, agoraX, NULL);
+      gfx_transforma_por(pose);
     }
     if (passo == 0 && agoraVis) {
       if (agoraX > G_L_FAIXA_X)

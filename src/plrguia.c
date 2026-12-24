@@ -48,12 +48,13 @@ static void corpo(GfxRect c, float a, void *u) {
   for (i = 0; i < np; i++) {
     float yl = c.y + TOPO_PAD + i * LIN_H;
     float ts = red ? anim_clamp(tgAtual / ((float)NV_MOTION_FADE_REDUCED_MS / 1000.0f), 0.0f, 1.0f)
-                   : anim_clamp((tgAtual - PLRGUIA_ATRASO_INI_S - i * PLRGUIA_ATRASO_PASSO) / 0.30f, 0.0f, 1.0f);
-    float ag = red ? (a * ts) : (a * (1.0f - (1.0f - ts) * (1.0f - ts)));
+                   : anim_chegar_item(tgAtual - PLRGUIA_ATRASO_INI_S, i);   // em cascata, com a ilha ja aberta
+    float ag = a * ts;
     const char *gv = parental_gravidade(i);
     int forte = gv && (!strcmp(gv, "Severo") || !strcmp(gv, "Severe"));
     TxtLinha lr, lg;
     if (ag <= 0.004f) continue;
+    if (!red) yl += (1.0f - ts) * (float)NV_MOTION_ENTER_DY;
     gfx_cor((GfxRect){ c.x + LADO, yl, c.w - 2.0f * LADO, 1.0f }, 0.0f,
             GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * ag);
     lr = txt_linha_corta(TXT_G19M, parental_rotulo(i), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, c.w - 2.0f * LADO - 160.0f);

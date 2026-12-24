@@ -318,6 +318,7 @@ static void lg_desenha_passo0(float a) {
     float f = focoAnim[id];
     if (id >= B_VOLTAR) continue;
     float grupo = lg_entrada_item(&r, id >= I_INFANTIL ? id - 5 : id >= I_COR0 ? 1 : 0);
+    GfxTransforma tr = cmIni(r, id, id >= I_COR0 && id < I_COR0 + COMECAR_CORES ? NV_MOTION_FOCUS_FACE : 1.0f);
     if (id == I_NOME) {
       float ar, ag, ab, tx = r.x + 28.0f;
       GfxRect q = lg_superficie(r, 24.0f, f, a, &p, &s);
@@ -333,9 +334,9 @@ static void lg_desenha_passo0(float a) {
       lg_alvo(r, id);
     } else if (id >= I_COR0 && id < I_COR0 + COMECAR_CORES) {
       int c = id - I_COR0;
-      float g = f * 5.0f;   // mock: scale 1.14 on focus
-      GfxRect d = { r.x - g, r.y - g, r.w + 2 * g, r.h + 2 * g };
+      GfxRect d = r;   // o rosto cresce 1,15 pela mola do foco (cmIni)
       if (f > .01f) gfx_rect((GfxRect){ d.x - 10, d.y + 4, d.w + 20, d.h + 22 }, 0, GFX_SOMBRA, 1, 0, 0, .5f, 0, 0, 0, .5f * f * a);
+      cmPlacaRosto(d, d.w * .5f, f, a);
       lg_avatar(d.x + d.w * .5f, d.y + d.h * .5f, d.w, c, TXT_ILHA_TITULO, a);
       if (c == dados.cor)   // chosen colour: tick badge, no ring (DESIGN focus rule)
         gfx_icone((GfxRect){ d.x + d.w - 22, d.y - 4, 26, 26 }, "aj_circle-check", 1, 1, 1, a);
@@ -354,6 +355,7 @@ static void lg_desenha_passo0(float a) {
       lg_seta(r, a);
       lg_alvo(r, id);
     }
+    gfx_transforma_por(tr);
     gfx_opacidade_grupo = grupo;
   }
   // O painel da direita: o perfil como vai ficar.
@@ -561,9 +563,11 @@ static void lg_desenha_passo1(float a) {
     int id = it[i].id;
     if (id >= 4) continue;
     float grupo = lg_entrada_item(&r, i);
+    GfxTransforma tr = cmIni(r, id, 1.0f);
     lg_linha_opcao(r, focoAnim[id], OP[id].letra, OP[id].icone, i18n(OP[id].nome), i18n(OP[id].desc), a);
     lg_seta(r, a);
     lg_alvo(r, id);
+    gfx_transforma_por(tr);
     gfx_opacidade_grupo = grupo;
   }
   // O painel da direita explica a opcao em foco; as apagadas dizem a verdade.
@@ -676,7 +680,8 @@ static void lg_desenha_passo2(float a) {
     int ligado = 0, aguarda = 0;
     if (id >= B_VOLTAR) continue;
     float grupo = lg_entrada_item(&r, id >= I_CH_CW ? 3 + id - I_CH_CW : i);
-    if (id >= I_CH_CW) { lg_chip(r, id, f, a); lg_alvo(r, id); gfx_opacidade_grupo = grupo; continue; }
+    GfxTransforma tr = cmIni(r, id, id >= I_CH_CW ? cmMax(r) : 1.0f);
+    if (id >= I_CH_CW) { lg_chip(r, id, f, a); lg_alvo(r, id); gfx_transforma_por(tr); gfx_opacidade_grupo = grupo; continue; }
     if (id == I_TRAKT) {
       TraEstado e = cmTraEstado();
       ligado = cmTrakt();
@@ -702,9 +707,10 @@ static void lg_desenha_passo2(float a) {
         txt_bloco(TXT_CAPTION, i18n("Entre pelo celular com o código:"), s.r, s.g, s.b, r.x + 30.0f, ty + 44.0f, tw, 28.0f, a, 2);
         char ce[32]; lg_codigo_espacado(cod, ce, sizeof ce);
         txt_tracking(TXT_ILHA_TITULO, ce, 248, 249, 252, r.x + 30.0f, ty + 116.0f, a, 5.0f);
-        gfx_transformar(r.x + r.w - 30.0f - q, r.y + (r.h - q) * .5f, k, 0, 0);
+        GfxTransforma tq = gfx_transforma_ler();   // por cima da pagina que desliza e do foco
+        gfx_transformar_sobre(r.x + r.w - 30.0f - q, r.y + (r.h - q) * .5f, k, 0, 0);
         celb_qr_desenhar(url, r.x + r.w - 30.0f - q, r.y + (r.h - q) * .5f, a);
-        gfx_sem_transformar();
+        gfx_transforma_por(tq);
       } else txt_bloco(TXT_CAPTION, i18n(TK[id].desc), s.r, s.g, s.b, r.x + 30.0f, ty + 44.0f, tw, 30.0f, a, 3);
     }
     { float sy = r.y + r.h - 30.0f - 26.0f;
@@ -714,6 +720,7 @@ static void lg_desenha_passo2(float a) {
         lg_txt_em(TXT_ILHA_NOME, i18n(st), r.x + 64.0f, sy - 4.0f, r.w - 94.0f, (int)(ar * 255), (int)(ag * 255), (int)(ab * 255), a);
       } else lg_txt_em(TXT_ILHA_NOME, i18n(st), r.x + 30.0f, sy - 4.0f, r.w - 60.0f, id == I_TV ? 150 : p.r, id == I_TV ? 156 : p.g, id == I_TV ? 168 : p.b, a); }
     lg_alvo(r, id);
+    gfx_transforma_por(tr);
     gfx_opacidade_grupo = grupo;
   }
   lg_kicker("Escolhemos por você · mude se quiser", lg_ox + MARGEM, lg_corpo_y() + lg_tracker_altura() + 46.0f - 4.0f, a);

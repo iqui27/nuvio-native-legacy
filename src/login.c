@@ -9,6 +9,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "anim.h"
+#include "focovivo.h"
 #include "layout.h"
 #include "fluxo00_ui.h"
 #include "teclado.h"
@@ -1085,6 +1086,11 @@ static float paragrafo(TxtEstilo est, float lead, const char *s, unsigned cor,
 }
 
 static float deslocX(int focado) { return focado ? bordaH.x : 0.0f; }
+// O TAMANHO do foco (movimento.h): mola que passa um pouco e volta; a luz fica em
+// animFoco/animFocoQr. Chamar DEPOIS de registrar o ponteiro, que vale no repouso.
+static GfxTransforma itemIni(GfxRect r, const void *dono, int item, int focado, float max) {
+  return gfx_item_ini(r, foco_vivo_escala(dono, item, focado, max));
+}
 static float deslocY(int focado) { return focado ? bordaV.x : 0.0f; }
 
 static unsigned tintaFocoLogin(void) {
@@ -1125,6 +1131,9 @@ static void cta(GfxRect r, const char *rot, const char *icone, float k, int foca
   TxtLinha l;
   if (focar && !conteudoAntigo && !gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, NULL, alvo, 0);
   r.x += deslocX(focado); r.y += deslocY(focado);
+  // Pilula da largura do cartao: 12 px de cada lado, para nao encostar na borda dele.
+  GfxTransforma t = itemIni(r, focar ? (const void *)focar : (const void *)animFoco, focar ? alvo : LE_N + alvo,
+                            focado, fminf(NV_FOCUS_SCALE, 1.0f + 24.0f / r.w));
   ajustes_acento(&ar, &ag, &ab);
   int papel = fluxo00_padrao(ar, ag, ab);
   loginAcentoFocado(ar, ag, ab, principal, &fr, &fg, &fb);
@@ -1152,6 +1161,7 @@ static void cta(GfxRect r, const char *rot, const char *icone, float k, int foca
     x += iw;
   }
   txt_desenhar_tom(l, x, r.y + (r.h - l.h) * 0.5f, GFX_TOK_RGB(tinta), alpha);
+  gfx_transforma_por(t);
 }
 
 // O CARTAO DE VIDRO (Dowc0/b8yM9/i3XWA): sombra externa $flow00-shadow com
@@ -1579,6 +1589,8 @@ static void campo(float x, float y, float larg, int i, const char *rotulo, const
     ponteiro_alvo(cx.x, y, cx.w, cx.h + (cx.y - y), ptFocoEmail, NULL, i, 0);
     cx.x += deslocX(foco == i); cx.y += deslocY(foco == i);
   }
+  // Campo largo nao cresce: acende e afunda no OK.
+  GfxTransforma tr = itemIni(cx, animFoco, i, ime < 0 && foco == i && !teclado_aberto(), 1.0f);
   float raio = ime >= 0 ? NV_R_TILE : NV_R_CARD;
   corRet(cx, raio, NV_C_GLASS_KEY, 1.0f - k);
   aro(cx, raio, NV_C_GLASS_DIVIDER, 1.0f - k);
@@ -1587,7 +1599,7 @@ static void campo(float x, float y, float larg, int i, const char *rotulo, const
     if (fluxo00_padrao(ar, ag, ab)) fluxo00_campo(cx, raio, k);
     else {
       corRet(cx, raio, NV_C_GLASS_SEG_ON, k);
-      gfx_anel(cx, raio / cx.h, (float)NV_FOCUS_RING_W, ar, ag, ab, k);
+      if (ajustes_vidro_contorno()) gfx_anel(cx, raio / cx.h, (float)NV_FOCUS_RING_W, ar, ag, ab, k);
     }
   }
   if (valor[0] || editando) {
@@ -1626,6 +1638,7 @@ static void campo(float x, float y, float larg, int i, const char *rotulo, const
     }
     gfx_sem_recorte();
   }
+  gfx_transforma_por(tr);
 }
 
 // "Mostrar/Ocultar" dentro do campo de senha, a direita (como nos sites):
@@ -1648,6 +1661,7 @@ static void mostrar(float xCampo, float yCampo, float larg, int ime) {
     ponteiro_alvo(b.x, b.y, b.w, b.h, ptFocoEmail, NULL, LE_MOSTRAR, 0);
     b.x += deslocX(foco == LE_MOSTRAR); b.y += deslocY(foco == LE_MOSTRAR);
   }
+  GfxTransforma tr = itemIni(b, animFoco, LE_MOSTRAR, !ime && foco == LE_MOSTRAR && !teclado_aberto(), NV_FOCUS_SCALE);
   corRet(b, b.h * 0.5f, NV_C_GLASS_CHIP, (1.0f - k) * alpha);
   if (k > 0.01f) {
     float fr, fg, fb;
@@ -1664,6 +1678,7 @@ static void mostrar(float xCampo, float yCampo, float larg, int ime) {
   l = txt_linha(LG_TXT(LABEL_S), senhaVisivel ? "Ocultar" : "Mostrar", 255, 255, 255, 255);
   txt_desenhar_tom(l, b.x + (b.w - l.w) * 0.5f, b.y + (b.h - l.h) * 0.5f, GFX_TOK_RGB(tinta),
                    alpha * GFX_TOK_A(tinta));
+  gfx_transforma_por(tr);
 }
 
 // A linha de erro do formulario: icone e texto, a esquerda, alinhados ao texto

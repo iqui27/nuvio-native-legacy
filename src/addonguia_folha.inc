@@ -37,6 +37,7 @@ static void agEvento(const SDL_Event *e) {
   SDL_Keycode k = e->key.keysym.sym;
   int tem = agAberto2(), venceu = agVencido();
   agSujo = 1;
+  tfSeta(&agF, k);
   if (nv_tecla_voltar(e)) { if (tem && !agRecebido) agLargar(); else if (agRecebido) agConcluir(); else agSair(); return; }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { if (!e->key.repeat) agOk(); return; }
   if (foco < 4) {

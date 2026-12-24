@@ -11,6 +11,8 @@
 #include "debrid.h"
 #include "dados.h"
 #include "gfx.h"
+#include "movimento.h"
+#include "focovivo.h"
 #include "idioma.h"
 #include "faroltexto.h"
 #include "p2p.h"
@@ -46,14 +48,19 @@ static float abertura, paginaAlpha=1, entradaTempo, focoAnim[256], listaAnim[256
 static int telaVisivel=-1, folhaTela=-1, desenhandoFolha;
 static GfxRect folhaRect;
 static float folhaTempo;
-static float listaScroll, listaVel, deslocamento;
+static float listaScroll, listaVel, deslocamento, aberturaV;
+static AnimBorda ponta; static int pontaY;   // seta sem vizinho: o item em foco cede (pontaY: na vertical)
 #ifdef NV_SHOT_HOOKS
 static int tempoManual;
 #endif
 static void agAbriu(int avulso),agPassou(float dt);
 static void movimento(float dt) {
   if(ultimaTela==-2) { ultimaTela=tela; telaVisivel=tela; paginaAlpha=0; entradaTempo=0; }
-  abertura=t21_entrada(abertura,dt,!saindo);
+  // Chegar e sair do app; na saida corta quando ja nao ha o que ver.
+  if(!saindo) abertura=mov_mola_assenta(&aberturaV,abertura,1,dt,MOV_CHEGAR);
+  else abertura=mov_mola_assenta(&aberturaV,abertura,0,dt,MOV_SAIR);
+  if(saindo && abertura<.02f) {abertura=0;aberturaV=0;}
+  anim_borda_passo(&ponta,dt,ajustes_animacoes_reduzidas());
   paginaAlpha=anim_rampa(paginaAlpha,telaVisivel==tela,dt,90);
   if(telaVisivel!=tela && paginaAlpha<=0) {
     telaVisivel=tela; ultimaTela=tela; entradaTempo=0;
@@ -82,7 +89,16 @@ static void relogioMovimento(void) {
 }
 static float focoDe(int id) { return id>=0 && id<256?focoAnim[id]:0; }
 static float entradaDe(int id) {
-  return ajustes_animacoes_reduzidas_usuario()?1:revela_entra(1,revela_onda_atraso(id,0),1+(Uint32)(entradaTempo*1000));
+  return ajustes_animacoes_reduzidas_usuario()?1:anim_chegar_item(entradaTempo,id);
+}
+// O item em foco cresce ate `max` (1 = linha ou cartao largo), afunda no OK e cede no
+// limite. Quem chama devolve com gfx_transforma_por; o alvo do ponteiro e o de repouso.
+static GfxTransforma itemIni(GfxRect r,int id,int focado,float max) {
+  static char dono;
+  GfxTransforma t=gfx_transforma_ler();
+  float s=foco_vivo_escala(&dono,id,focado,max), d=focado?ponta.x:0;
+  if(s!=1||d) gfx_transformar_sobre(r.x+r.w*.5f,r.y+r.h*.5f,s,pontaY?0:d,pontaY?d:0);
+  return t;
 }
 static void acentoTexto(const char *s,TxtEstilo estilo,float x,float y) {
   float r,g,b; ajustes_acento(&r,&g,&b);
@@ -134,13 +150,15 @@ static void alvo(GfxRect r,int id) {
   if(tela>=0)ponteiro_alvo(r.x,r.y,r.w,r.h,apontar,NULL,id,0);
 }
 static float botaoEm(const char *rot,const char *ic,float x,float y,int id,int pequeno,int primario) {
-  (void)pequeno;
   float scale=gfx_escala_txt(), w=botao_largura(rot,ic,0)*scale;
   if(x<0)x=-x-w;
   GfxRect r={x/scale,y/scale,w/scale,T21_CTRL_H};
   TXT_INI();
   float f=id>=50 && id<256?listaAnim[id-50]:focoDe(id);
+  // O botao dentro da linha da lista acende com ela: quem cede e a linha inteira.
+  GfxTransforma ant=id>=50&&pequeno?gfx_transforma_ler():itemIni(r,id,!saindo&&foco==id,NV_FOCUS_SCALE);
   botao_pilula(r,rot,ic,f,primario,0,1);
+  gfx_transforma_por(ant);
   TXT_FIM();
   if(id<50)alvo((GfxRect){x,y,w,T21_CTRL_H*scale},id);
   return w;
@@ -193,6 +211,7 @@ static void rotas(float x,float y,float w) {
     float alpha=gfx_opacidade_grupo, entry=entradaDe(i);
     gfx_opacidade_grupo=alpha*entry;
     GfxRect r={x+i*(cw+12),y+60+(1-entry)*NV_ENTRA_DY,cw,w>1200?92:108};
+    GfxTransforma ant=itemIni(r,10+i,!saindo&&foco==10+i,1);
     gfx_cor(r,20/r.h,1,1,1,addonmodo_get(identidade)==i+1?27/255.f:9/255.f);   // mock .route / .route.active
     plrui_linha_foco(r,20,fmaxf(focoDe(10+i),addonmodo_get(identidade)==i+1?.35f:0));
     icone(ICONES[i],r.x+18,r.y+20,21,0.9f);
@@ -208,6 +227,7 @@ static void rotas(float x,float y,float w) {
     TXT_INI();
     txt_bloco_corta(TXT_ILHA_SUB,i18n(DESCR[i]),243,242,239,(r.x+18)/scale,(r.y+50)/scale,(cw-30)/scale,24.0f,0.64f,r.h>100?2:1);
     TXT_FIM();
+    gfx_transforma_por(ant);
     alvo(r,10+i);
     gfx_opacidade_grupo=alpha;
   }
@@ -223,7 +243,7 @@ int addonguia_config_url(int addon,char *out,size_t n) {
 }
 static int configUrl(char *out,size_t n) { return addonguia_config_url(indice,out,n); }
 void addonguia_abrir(int t,int addon,const char *tit) {
-  abertura=0; saindo=0; ultimaTela=-2; ultimoTick=SDL_GetTicks();
+  abertura=0; aberturaV=0; saindo=0; ultimaTela=-2; ultimoTick=SDL_GetTicks();
   tela=t; telaVisivel=t; paginaAlpha=0; entradaTempo=0;
   indice=addon; foco=0;detalhes=0;anterior=AG_MODO;acessoConfig=0;semCel=0;
   repetirAposDebrid=syncDebridPedido=0;
@@ -328,6 +348,11 @@ void addonguia_evento(const SDL_Event *e) {
     if(k!=SDLK_LEFT&&k!=SDLK_RIGHT&&k!=SDLK_UP&&k!=SDLK_DOWN)continue;
     float d=(k==SDLK_LEFT||k==SDLK_RIGHT)?fabsf(dx)+3*fabsf(dy):fabsf(dy)+3*fabsf(dx);
     if(d<best){best=d;novo=alvos[i].id;}
+  }
+  // Nenhum alvo daquele lado: o item cede e volta.
+  if(novo==foco&&!e->key.repeat&&(k==SDLK_LEFT||k==SDLK_RIGHT||k==SDLK_UP||k==SDLK_DOWN)) {
+    pontaY=k==SDLK_UP||k==SDLK_DOWN;
+    anim_borda_bater(&ponta,k==SDLK_LEFT||k==SDLK_UP?-1:1);
   }
   foco=novo;
   if(tela==AG_MODO&&foco>=0&&foco<3)modoSelecionado=foco+1;
@@ -467,9 +492,10 @@ static void modoDesenhar(void) {
     float alpha=gfx_opacidade_grupo, entry=entradaDe(i);
     gfx_opacidade_grupo=alpha*entry;
     r.y+=(1-entry)*NV_ENTRA_DY;
-    t21_ilha_folha(r,28,1);
-    plrui_linha_foco(r,28,fmaxf(focoDe(i),modoSelecionado==i+1?.25f:0));
     alvo(r,i);
+    GfxTransforma ant=itemIni(r,i,!saindo&&foco==i,1);
+    t21_ilha_folha(r,28,1);
+    plrui_linha_foco(r,28,fmaxf(focoDe(i),.25f*foco_vivo(&modoSelecionado,i,modoSelecionado==i+1)));
     kicker(i18n(i==0?"Nesta TV":i==1?"Pela sua conta":"Outras fontes"),r.x+28,r.y+24);
     icone(ICONES[i],r.x+28,r.y+60,36,0.8f);
     texto(TXT_ILHA_NOME_L,i18n(i==0&&ajustes_p2p_url()[0]?"Servidor P2P":MODOS[i]),r.x+28,r.y+116,460,1);
@@ -494,6 +520,7 @@ static void modoDesenhar(void) {
       texto(TXT_ILHA_SUB,i18n("Outros addons ainda podem trazer vídeos."),r.x+28,hy+24,460,0.46f);
       botaoEm(i18n("Ver links diretos"),NULL,r.x+28,r.y+(addonmodo_get(identidade)==AM_DIRETO?342:304),42,1,0);
     }
+    gfx_transforma_por(ant);
     gfx_opacidade_grupo=alpha;
   }
   configuracao(200,760,1598);
@@ -547,8 +574,9 @@ static void lista_(int f) {
     float alpha=gfx_opacidade_grupo, entry=entradaDe(i-inicio);
     gfx_opacidade_grupo=alpha*entry;
     float y=290+(i-scroll)*128+(1-entry)*NV_ENTRA_DY;
-    plrui_linha_foco((GfxRect){200,y,1604,128},24,listaAnim[i]);
     ponteiro_alvo(200,y,1604,128,addonsui_ponteiro,NULL,i,0);
+    GfxTransforma ant=itemIni((GfxRect){200,y,1604,128},1000+i,i==f,1);
+    plrui_linha_foco((GfxRect){200,y,1604,128},24,listaAnim[i]);
     gfx_cor((GfxRect){224,y+35,58,58},18/58.0f,1,1,1,0.06f);
     int h,v,d,t;uint64_t id=addonmodo_id(addons_base(i));addonmodo_fatos(id,&h,&v,&d,&t);
     int catalogo=addons_sondado(i)&&!addons_fornece(i,ADD_STREAM);
@@ -572,6 +600,7 @@ static void lista_(int f) {
     const char *acao=falhou?i18n("Tentar de novo"):catalogo?i18n("Escolher fileiras da Home"):d&&!t?i18n("Configurar pelo celular"):i18n("Escolher como tocar");
     int anteriorFoco=foco;foco=i==f?50+i:-1;
     botaoEm(acao,NULL,-1780,y+38,50+i,1,0);foco=anteriorFoco;
+    gfx_transforma_por(ant);
     gfx_opacidade_grupo=alpha;
   }
   if(f>=addons_n()) {
@@ -757,7 +786,7 @@ static void desenhar_(void) {
   relogioMovimento();
   if(tela<0)return;
   float alpha=gfx_opacidade_grupo;
-  float entry=anim_suave(abertura);
+  float entry=abertura;
   int visivel=telaVisivel<0?tela:telaVisivel;
   if(visivel==AG_CONECTAR && ajustes_tv()) {agDesenhar();return;}
   tfSumir(&agF);

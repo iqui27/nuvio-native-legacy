@@ -89,7 +89,7 @@ int main(void){
   gv_zone=0;gv_top=0;gv_lin=0;gd_doca_alta=0;gd_doca_p=0;
   f05_rampa_iniciar(&gd_doca_rampa,0.0,0,F05_DUR_MORF_MS);
   key(SDLK_t);gd_doca_passo(0.065f);
-  CHECK(gd_doca_alta==1&&fabsf(gd_doca().y-299.0674f)<0.05f,"T4 65 ms ramp matches f05_t4_dock_y(B(p))");
+  CHECK(gd_doca_alta==1&&fabsf(gd_doca().y-(float)f05_t4_dock_y(f05_ilha_abrir(65.0)))<0.05f,"T4 65 ms ramp follows the sheet spring");
   gd_doca_p=1.0f;
   CHECK(gd_doca_alta==1&&gd_doca().y==GD_TOPO_ALTA&&gd_vis(gd_doca())>=7,"high dock geometry expands grid");
   gv_lin=6;key(SDLK_t);gd_doca_p=0.0f;

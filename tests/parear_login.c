@@ -67,6 +67,12 @@ const char *i18n(const char *texto) { return texto; }
 int layout_modo_mobile(void) { return 0; }
 int ajustes_animacoes_reduzidas(void) { return 0; }
 int gfx_transformado(void) { return 0; }
+// Padrao de movimento: o item em foco cresce por transformacao; aqui so liga.
+GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){ 0, 0, 0, 1, 0, 0 }; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  (void)cx; (void)cy; (void)s; (void)dx; (void)dy;
+}
 int parear_codigo_d64(const char *s) {
   if (!s || strlen(s) != 9 || s[4] != '-') return 0;
   for (int i = 0; i < 4; i++)

@@ -125,6 +125,22 @@ static inline int revela_onda_fim(Uint32 inicio, Uint32 agora) {
            (Sint32)(NV_ENTRA_MS + revela_onda_atraso(NV_ENTRA_MAX_COL, NV_ONDA_MAX_FIL) + 40.0f);
 }
 
+// TROCAR O TEXTO no mesmo lugar (regra 8 do MOVIMENTO.md): o antigo sai em 80 ms e so
+// entao o novo entra, subindo NV_MOTION_TEXT_DY. `ms` = desde a troca. Nunca ha dois
+// textos a meio tom: enquanto um tem opacidade o outro vale zero. Reduzido: fusao de
+// 120 ms no lugar.
+#define NV_TEXTO_SAI_MS 80.0f
+static inline float revela_texto_sai(float ms) {
+  return anim_clamp(1.0f - ms / (anim_politica_reduzida ? 60.0f : NV_TEXTO_SAI_MS), 0.0f, 1.0f);
+}
+static inline float revela_texto_entra(float ms) {
+  if (anim_politica_reduzida) return anim_clamp((ms - 60.0f) / 60.0f, 0.0f, 1.0f);
+  return anim_curva_mola((ms - NV_TEXTO_SAI_MS) * 0.001f, (float)NV_MOTION_TEXT_W);
+}
+static inline float revela_texto_dy(float entra) {
+  return anim_politica_reduzida ? 0.0f : (1.0f - entra) * (float)NV_MOTION_TEXT_DY;
+}
+
 // --- BARRA DE PROGRESSO ANIMADA ----------------------------------------------
 //
 // Uma tabela pequena por arquivo (a funcao e static inline, entao cada tela

@@ -76,14 +76,14 @@ void plrui_linha_foco(GfxRect r, float raioPx, float a) {
   gfx_vidro_foco(r, raioDe(r, raioPx), 1.0f, a);
 }
 
-// Linha focada das folhas do player (P4a/P4b/P4c/Fontes): a placa do foco leva
-// o contorno BRANCO de 2 px ($text-primary). Assim a linha ATIVA (so
-// tinta/check) nunca se confunde com a FOCADA (placa + aro branco). O desktop
-// (mouse/aro de acento proprio, gfx_foco_placa) segue sem ele.
+// Linha focada das folhas do player (P4a/P4b/P4c/Fontes): a linha ATIVA tem so
+// tinta/check e a FOCADA tem a placa, entao as duas nunca se confundem. O contorno
+// BRANCO de 2 px ($text-primary) entra com o ajuste de contorno; o desktop (mouse/aro
+// de acento proprio, gfx_foco_placa) segue sem ele.
 void plrui_linha_foco_aro(GfxRect r, float raioPx, float a) {
   if (a <= 0.002f) return;
   plrui_linha_foco(r, raioPx, a);
-  if (!layout_desktop_ativo())
+  if (!layout_desktop_ativo() && ajustes_vidro_contorno())
     gfx_anel(r, raioDe(r, raioPx), 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
 }
 
@@ -361,6 +361,9 @@ static float segTexto(const char *const *rotulos, const char *const *contagem, i
     float cor = anim_mistura(243.0f, (float)tinta, plrui_tinta_f(f)) / 255.0f, k = fmaxf(f, p);
     float yb = y + SEG_PAD + (ih - (float)t[i].h) * 0.5f, tx = xx + (w[i] - cw[i]) * 0.5f;
     GfxRect ir = { xx, y + SEG_PAD, w[i], ih };
+    // O chip em foco cresce ate a borda do trilho, nunca alem, e afunda com o OK.
+    GfxTransforma pose = gfx_item_ini(ir, foco_vivo_escala(sv, i, sv->foco && i == sv->alvo,
+                                                           fminf(NV_FOCUS_SCALE, (w[i] + 2.0f * SEG_PAD) / w[i])));
     // Placa da escolha (glass-seg-on / solid-seg-on); a pilula do foco a cobre.
     if (p * (1.0f - f) > 0.002f) {
       if (vid) gfx_cor(ir, 0.5f, 1, 1, 1, 0.14f * p * (1.0f - f) * a);
@@ -371,6 +374,7 @@ static float segTexto(const char *const *rotulos, const char *const *contagem, i
     if (c[i].w) txt_desenhar_tom(c[i], tx + (float)t[i].w + gap,
                                  yb + (float)t[i].h - (float)c[i].h - 1.0f, cor, cor, cor,
                                  a * anim_mistura(89.0f, 150.0f, f) / 255.0f);
+    gfx_transforma_por(pose);
     xx += w[i] + SEG_VAO;
   }
   return tot;

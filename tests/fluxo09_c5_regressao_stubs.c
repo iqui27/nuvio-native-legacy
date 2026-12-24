@@ -169,6 +169,12 @@ void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raio, float a) {
  * passam pelos mesmos dublês da suíte; o que é só pintura não faz nada. */
 GfxRect c5PalcoSense;
 int ajustes_vidro_contorno(void) { return 0; }
+/* O foco cresce por transformacao (gfx_item_ini): as medidas da suite sao as do repouso. */
+GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){0}; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  (void)cx; (void)cy; (void)s; (void)dx; (void)dy;
+}
 int ajustes_relogio_ligado(void) { return 1; }
 GfxRect ilha_relogio_repouso(void) { return (GfxRect){1740.0f, 32.0f, 132.0f, 56.0f}; }
 void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso) {

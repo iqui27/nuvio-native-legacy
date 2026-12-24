@@ -19,6 +19,10 @@
 #include "gfx.h"
 #include "detrotulo.h"
 
+// O movimento de um botao da linha (movfoco.h): escala e deslocamento do desenho,
+// segundos em foco e o chute do icone. As medidas e os alvos nao mudam.
+struct DetHeroPose { float s, dx, dy, idade, k; };
+
 typedef struct {
   GLuint logo;            // 0 = sem logo: o titulo em $txt-hero no lugar (rMVS2)
   float logoAspecto;      // largura / altura da arte do logo
@@ -47,6 +51,9 @@ typedef struct {
   int vitrine;            // CINEMA B (CB-01 OtT0u): a coluna da srj7l a 26 px,
                           // logo 640x106 em y 478, trilho 760x8, sinopse de 3
                           // linhas no fim. 0 = a coluna de base da srj7l.
+  const struct DetHeroPose *pose;  // [DET_HERO_N]; NULL = sem movimento
+  float chega;            // s desde que a coluna pode aparecer (a cascata da
+                          // abertura); 0 = assentada
 } DetHeroDados;
 
 typedef struct {
@@ -122,6 +129,7 @@ void dethero_nota_fechar(void);
 // chegar depois e orfao). O painel continua aberto.
 void dethero_nota_soltar_ok(void);
 int  dethero_nota_aberta(void);
+int  dethero_nota_visivel(void);   // aberta, ou ainda voltando ao circular do Rate
 int  dethero_nota_foco(void);
 // Come o teclado enquanto aberta. Devolve 1 quando gravou (OK numa reacao).
 int  dethero_nota_evento(const SDL_Event *e);

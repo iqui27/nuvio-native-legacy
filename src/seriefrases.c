@@ -1148,14 +1148,12 @@ float seriefrases_desenhar(GfxRect r) {
     // de NV_COR_FOCO ("FOCO = preenchimento na COR DE REALCE (ajustes_acento,
     // branco por padrao) com texto escuro, SEM anel"), e streams.c, agendaui.c,
     // salvospainel.c e ajustes.c todos chamam ajustes_acento aqui.
+    // Linha larga: nao cresce, so afunda inteira enquanto o OK esta apertado.
+    GfxRect caixa = { r.x - SF_PAD_H, y - SF_PAD_V, r.w + SF_PAD_H, conteudoH + SF_PAD_V * 2.0f };
+    GfxTransforma antes = gfx_item_ini(caixa, foco_vivo_escala(&selecionado, i, i == selecionado, 1.0f));
     if (f > 0.002f) {
-      GfxRect caixa;
       float ar_, ag_, ab_;
       ajustes_acento(&ar_, &ag_, &ab_);
-      caixa.x = r.x - SF_PAD_H;
-      caixa.y = y - SF_PAD_V;
-      caixa.w = r.w + SF_PAD_H;
-      caixa.h = conteudoH + SF_PAD_V * 2.0f;
       // O raio do gfx_cor e FRACAO DA ALTURA, nao pixeis: 14 px so viram 14 px
       // depois de divididos pela altura viva desta citacao, que muda com o
       // numero de linhas.
@@ -1172,6 +1170,7 @@ float seriefrases_desenhar(GfxRect r) {
     sfBloco(TXT_CALLOUT, frases[i].texto, cr, cg, cb,
             xTexto, y, largTexto, SF_LEAD, SF_LINHAS, 1);
     if (atrib.h) txt_desenhar_tom(atrib, xTexto, y + alturaTexto + SF_ATRIB, ar / 255.0f, ag / 255.0f, ab / 255.0f, 1.0f);
+    gfx_transforma_por(antes);
 
     y += conteudoH + SF_PAD_V * 2.0f;
     // FILETE no meio do vao, e nunca depois da ultima: um filete sob o ultimo
@@ -1187,8 +1186,13 @@ float seriefrases_desenhar(GfxRect r) {
     // resolvido TIRANDO OS DOIS, que e o que o desenho quer dizer: a superficie
     // clara ja separa esta citacao das vizinhas, e um filete encostado nela
     // seria o mesmo trabalho feito duas vezes.
-    if (i + 1 < nFrases && i != selecionado && i + 1 != selecionado)
-      sfFilete(r.x, y + SF_GAP * 0.5f, r.w);
+    if (i + 1 < nFrases) {
+      // Sai e volta com a luz das duas vizinhas, e nao num quadro.
+      float grupo = gfx_opacidade_grupo, vizinha = foco_vivo(&selecionado, i + 1, i + 1 == selecionado);
+      gfx_opacidade_grupo *= 1.0f - fmaxf(f, vizinha);
+      if (gfx_opacidade_grupo > 0.002f) sfFilete(r.x, y + SF_GAP * 0.5f, r.w);
+      gfx_opacidade_grupo = grupo;
+    }
     y += SF_GAP;
   }
   return y - r.y - SF_GAP;

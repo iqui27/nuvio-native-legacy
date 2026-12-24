@@ -2,6 +2,7 @@
 #include "amigoperfil.h"
 #include "artechega.h"
 #include "focovivo.h"
+#include "movfoco.h"
 #include "pessoas.h"
 #include "f07_social.h"
 #include "f07_motion.h"
@@ -98,6 +99,17 @@ static float apFocoLink;
 static float apFocoCartaz[2][AP_PRAT_MAX];
 static float apFocoSalvar[2][AP_PRAT_MAX];
 static float apFocoRev[AP_R_N][3];
+// O TAMANHO sai do mesmo foco (movimento.h), com a mola que passa um pouco e volta; a luz
+// fica nos arranjos de cima. O alvo do ponteiro e sempre o do repouso.
+static int apTravaAtiva(void);
+static AnimBorda apBordaX, apBordaY;   // seta alem do ultimo item
+static MovFoco apHeroMov;
+static GfxTransforma apItemIni(GfxRect r, const void *dono, int i, int foco, float max) {
+  foco = foco && !apTravaAtiva();   // com a folha na frente, ninguem aqui tem o foco
+  GfxTransforma t = gfx_item_ini(r, foco_vivo_escala(dono, i, foco, max));
+  if (foco && (apBordaX.x != 0.f || apBordaY.x != 0.f)) gfx_transformar_sobre(0, 0, 1, apBordaX.x, apBordaY.x);
+  return t;
+}
 #ifdef NV_TOUCH_UI
 static ToqueRolagem apToqueShelf;
 static float apToqueX;
@@ -560,7 +572,8 @@ void amigoperfil_evento(const SDL_Event *e) {
         const SvAmigo *am = socialvis_amigo(col);
         if (am) trocarAmigo(am->id, 1);
       }
-    }
+    } else if (!apVisao && fila == AP_F_HERO) movfoco_borda(&apHeroMov, 1);
+    else anim_borda_bater(&apBordaX, 1.f);
   } else if (k == SDLK_UP || k == SDLK_DOWN) {
     int d = (k == SDLK_UP) ? -1 : 1;
     if (apVisao && ((d > 0 && fila == AP_R_ACOES && apRevSel + 1 < apTotalResenhas()) ||
@@ -582,6 +595,7 @@ void amigoperfil_evento(const SDL_Event *e) {
       }
     }
     if (k == SDLK_UP && nf < 0) pediuRelogio = 1;
+    if (k == SDLK_DOWN && nf >= maxF) anim_borda_bater(&apBordaY, 1.f);
   } else if (k == SDLK_s && !apVisao && fila >= AP_F_COMUM) {
     ativarFoco(fila < AP_F_CARTAZ ? AP_F_COMUM_SALVAR : AP_F_SALVAR, col);
   } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
@@ -604,6 +618,8 @@ void amigoperfil_atualizar(float dt, Uint32 agora) {
   if (apAbas.red) apAbas.atual = apAbas.para;
   if (apDescer && (!apAbas.ativo || apAbas.ms >= F07_T1_ABRE_MS * .5f)) apDescerDaAba();
   entrada = fusao_mola(entrada, 1.0f, dt, NV_MOLA_TELA);
+  anim_borda_passo(&apBordaX, dt, red);
+  anim_borda_passo(&apBordaY, dt, red);
   if (apSincronizarTrava()) return;
   for (i = 0; i < AP_AMIGO_MAX; i++) {
     float alvo = (!apVisao && fila == AP_F_AMIGOS && col == i) ? 1.0f : 0.0f;
@@ -751,20 +767,32 @@ static void apBarra(int ativo, float a) {
   if (idx < apAmigosScroll) apAmigosScroll = (float)idx;
   if (idx >= apAmigosScroll + visiveis) apAmigosScroll = (float)(idx - visiveis + 1);
   apAmigosScroll = anim_clamp(apAmigosScroll, 0, fmaxf(0, n - visiveis));
-  for (int i = (int)apAmigosScroll; i < n && i < apAmigosScroll + visiveis; ++i) {
+  // A fileira desliza ate o rosto novo; o que sobra em cada ponta apaga no caminho.
+  static float rola, rolaV;
+  if (anim_dt_quadro <= 0.f || anim_politica_reduzida || fabsf(rola - apAmigosScroll) > visiveis) { rola = apAmigosScroll; rolaV = 0; }
+  else rola = anim_mola2(&rolaV, rola, apAmigosScroll, anim_dt_quadro, NV_MOLA2_SCROLL);
+  if (fabsf(rola - apAmigosScroll) < .002f) rola = apAmigosScroll;
+  const float aFila = a;
+  for (int i = rola > 0 ? (int)rola : 0; i < n && i < rola + visiveis; ++i) {
     const SvAmigo *am = socialvis_amigo(i);
     if (!am) continue;
-    float x = NV_AP_X + (i - apAmigosScroll) * NV_AP_AMIGOS_PASSO;
+    a = aFila * anim_clamp(fminf(1.f + i - rola, rola + visiveis - i), 0.f, 1.f);
+    float x = NV_AP_X + (i - rola) * NV_AP_AMIGOS_PASSO;
     GfxRect r = {x + gap, NV_AP_AMIGOS_Y - d * .5f, d, d};
+    GfxTransforma tr = apItemIni(r, apFocoAmigo, i, !apVisao && fila == AP_F_AMIGOS && col == i,
+                                 fminf(NV_MOTION_FOCUS_FACE, 1.f + (NV_AP_AMIGOS_PASSO - d) / d));
     pessoas_avatar(r, am->avatar, am->nome, apCorAmigo(i), TXT_VOD_14B, a);
     GfxRect aro = {x, r.y - gap, d + gap * 2, d + gap * 2};
     float f = i < AP_AMIGO_MAX ? apFocoAmigo[i] : 0;
+    // O aro marca quem esta aberto; o do foco so com o contorno ligado (o rosto ja cresce).
+    if (!ajustes_vidro_contorno()) f = 0;
     if (i == ativo || f > .001f) {
       float cr, cg, cb;
       ajustes_acento_tinta(&cr, &cg, &cb);
       gfx_anel_fora(r, .5f, NV_SP_ICON_LABEL, NV_FOCUS_RING_W, 1.f + f * (cr - 1.f),
                1.f + f * (cg - 1.f), 1.f + f * (cb - 1.f), (i == ativo ? 1.f : f) * a);
     }
+    gfx_transforma_por(tr);
     if (!apSuspenso)
       ponteiro_alvo(aro.x, aro.y, aro.w, aro.h, apVisao ? NULL : ponteiroFocar,
                     apIrAmigo, AP_F_AMIGOS, i);
@@ -912,17 +940,22 @@ static void apPrateleira(int j, float dy, float dx, float a) {
     GfxRect r = {NV_AP_X + dx + i * (NV_AP_POSTER_W + NV_SP_FLOW00_COMPACT),
                  NV_AP_FILA_Y + dy, NV_AP_POSTER_W, NV_AP_POSTER_H};
     float f = apFocoSalvar[j][i], ativo = fmaxf(f, apFocoCartaz[j][i]);
+    // Cartaz e chip sao uma peca so: cresce com o foco em qualquer dos dois.
+    int emCartaz = !apVisao && col == i && fila == base, emChip = !apVisao && col == i && fila == base + 1;
+    GfxTransforma tr = apItemIni(r, apFocoCartaz, j * AP_PRAT_MAX + i, emCartaz || emChip, NV_FOCUS_SCALE);
     apPoster(r, it, NV_AP_POSTER_RAIO, ativo, a);
     if (!gfx_efeitos_minimos())
       gfx_anel(r, NV_AP_POSTER_RAIO / r.h, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_STROKE_SOFT),
                GFX_TOK_A(NV_C_STROKE_SOFT) * .5f * a);
     if (!apVisao) apAlvo(r, base, i);
-    if (ativo <= .001f) continue;
+    if (ativo <= .001f) { gfx_transforma_por(tr); continue; }
     const char *s = salvos_tem(it->imdb) ? i18n("Salvo") : i18n("Salvar");
     GfxRect chip = {r.x + NV_SP_ICON_LABEL, r.y + r.h - NV_SP_FLOW00_PANEL,
                     r.w - NV_SP_ICON_LABEL * 2, NV_SP_COLUMNS};
     gfx_cor(chip, .5f, GFX_TOK_RGB(NV_C_BG), a * ativo);
+    apItemIni(chip, apFocoSalvar, j * AP_PRAT_MAX + i, emChip, NV_FOCUS_SCALE);
     pessoas_botao(chip, s, NULL, f, a * ativo);
+    gfx_transforma_por(tr);
     if (!apVisao) apAlvo(chip, base + 1, i);
   }
 }
@@ -931,13 +964,22 @@ static void apPerfil(float dx, float a) {
   const char *rot[] = {i18n("Assistir Juntos"), i18n("Travar série")};
   const char *ic[] = {"aj_users", "aj_lock"};
   float x = NV_AP_X + dx;
+  int emHero = !apVisao && fila == AP_F_HERO && !apSuspenso ? col : -1;
+  static unsigned heroQ;
+  if (heroQ != anim_quadro_id || !heroQ) {
+    heroQ = anim_quadro_id;
+    movfoco_passo(&apHeroMov, emHero, 0, anim_dt_quadro);
+    if (emHero >= 0) apHeroMov.toqueEsc = foco_vivo_toque(&apHeroMov, emHero, 1);
+  }
   for (int i = 0; i < 2; ++i) {
     float f = apFocoHero[i];
     GfxRect r = {x, NV_AP_ACOES_Y, pessoas_botao_largura(rot[i], ic[i], f), NV_PESSOAS_CONTROLE_H};
+    GfxTransforma tr = movfoco_ini(r, movfoco_pose_faixa(&apHeroMov, i, MOVF_BOTAO, 0, 1));
     pessoas_botao(r, rot[i], ic[i], f, a);
     if (f < 1 && !gfx_efeitos_minimos())
       gfx_anel(r, .5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_STROKE_SOFT),
                GFX_TOK_A(NV_C_STROKE_SOFT) * .5f * (1 - f) * a);
+    movfoco_fim(tr);
     if (!apVisao) apAlvo(r, AP_F_HERO, i);
     x += r.w + NV_SP_BUTTONS;
   }
@@ -1009,12 +1051,12 @@ static void apReviews(float dx, float a) {
   const float pad = NV_SP_BLOCKS, x = NV_AP_X - pad + dx, w = NV_TELA_W - 2 * (NV_AP_X - pad);
   int inicio = apRevSel >= NV_AP_RESENHAS_POR_PAGINA ? apRevSel - NV_AP_RESENHAS_POR_PAGINA + 1 : 0;
   // A lista rola ate a linha focada; a que sobra em cada ponta apaga no caminho.
-  static float rola;
-  if (anim_dt_quadro <= 0.f || anim_politica_reduzida || fabsf(rola - inicio) > NV_AP_RESENHAS_POR_PAGINA) rola = inicio;
-  else rola = anim_mola(rola, inicio, anim_dt_quadro, NV_MOLA_SCROLL * 2.f);
+  static float rola, rolaV;
+  if (anim_dt_quadro <= 0.f || anim_politica_reduzida || fabsf(rola - inicio) > NV_AP_RESENHAS_POR_PAGINA) { rola = inicio; rolaV = 0; }
+  else rola = anim_mola2(&rolaV, rola, inicio, anim_dt_quadro, NV_MOLA2_SCROLL);
   if (fabsf(rola - inicio) < .002f) rola = inicio;
   const float aLista = a;
-  for (int i = (int)rola; i < n && i < rola + NV_AP_RESENHAS_POR_PAGINA; ++i) {
+  for (int i = rola > 0 ? (int)rola : 0; i < n && i < rola + NV_AP_RESENHAS_POR_PAGINA; ++i) {
     a = aLista * anim_clamp(fminf(1.f + i - rola, rola + NV_AP_RESENHAS_POR_PAGINA - i), 0.f, 1.f);
     ApItem it;
     apDestaqueIndicacao(&it, i);
@@ -1022,6 +1064,8 @@ static void apReviews(float dx, float a) {
     float cy = row.y + row.h * .5f;
     int foco = !apSuspenso && apVisao && i == apRevSel && fila != AP_R_VOLTAR;
     float aceso = foco_vivo(&apRevSel, i, foco);
+    // Linha larga nao cresce: acende e afunda no OK.
+    GfxTransforma tr = apItemIni(row, &apRevSel, i, foco, 1.f);
     if (aceso > 0.f)
       apMaterial(row, NV_R_PANEL / row.h, NV_C_GLASS_ROW_FOCUS, NV_C_SOLID_ROW_FOCUS, a * aceso);
     if (apVisao && !apSuspenso)
@@ -1041,7 +1085,9 @@ static void apReviews(float dx, float a) {
       float f = juntos ? apFocoRev[AP_R_ACOES][1] : 0;
       float bw = pessoas_botao_largura(s, ic, f);
       GfxRect b = {fim - bw, cy - NV_PESSOAS_CONTROLE_H * .5f, bw, NV_PESSOAS_CONTROLE_H};
+      GfxTransforma trB = apItemIni(b, apFocoRev, i, foco && juntos, NV_FOCUS_SCALE);
       pessoas_botao(b, s, ic, f, a * aceso);
+      gfx_transforma_por(trB);
       if (apVisao && foco) ponteiro_alvo(b.x, b.y, b.w, b.h, apFocarResenha, apAtivarResenha, i, juntos);
       fim = b.x - pad;
     }
@@ -1066,8 +1112,9 @@ static void apReviews(float dx, float a) {
                       yy - NV_SP_BUTTONS, fim - tx, NV_SP_BLOCKS, a * GFX_TOK_A(NV_C_GLASS_FG_88), 3);
     } else apTexto(NV_PE_FONTE(BODY), texto, NV_C_GLASS_FG_88, tx, yy, fim - tx, a);
     float aro = foco_vivo(&apSpoilerVisivel, i, foco && fila == AP_R_SPOILER);
-    if (aro > 0.f)
+    if (aro > 0.f && ajustes_vidro_contorno())
       gfx_anel(row, NV_R_PANEL / row.h, NV_FOCUS_RING_W, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a * aro);
+    gfx_transforma_por(tr);
   }
 }
 

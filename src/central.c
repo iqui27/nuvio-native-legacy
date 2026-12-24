@@ -15,6 +15,7 @@
 #include "estatvivoui.h"
 #include "playinfo.h"
 #include "gfx.h"
+#include "sense_movimento.h"
 #include "farolilha.h"
 #include "horafmt.h"
 #include "idioma.h"
@@ -88,6 +89,18 @@ static float animFoco[CENTRAL_MAX + 3], animLig[CENTRAL_MAX + 3];
 static void centralPassoFoco(float dt);
 static float rolaEd;            // rolagem da lista de edicao (px)
 static float rolaBotoes, quadroDt;
+static float velBotoes, velEd;  // as duas rolagens partem macias (anim_mola2)
+static int edNasce;             // a edicao abre ja na linha do foco
+// A seta alem da ponta: a grade ou a lista cede e volta.
+static AnimBorda bordaX, bordaY;
+static void centralLimite(SDL_Keycode k, int mexeu) {
+  if (mexeu) return;
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) anim_borda_bater(&bordaX, k == SDLK_RIGHT ? 1.0f : -1.0f);
+  else if (k == SDLK_UP || k == SDLK_DOWN) anim_borda_bater(&bordaY, k == SDLK_DOWN ? 1.0f : -1.0f);
+}
+// Botoes, edicao e cores trocam no mesmo lugar: a tela antiga sai e a nova sobe.
+static int vista;               // 0 botoes, 1 edicao, 2 cores: a que esta desenhada
+static float vistaSeg = 9.0f;   // s desde o pedido de troca
 #ifdef NV_TOUCH_UI
 static ToqueRolagem toqueCentral;
 static int toqueCentralRolar(const PonteiroRolagem *e) {
@@ -234,7 +247,9 @@ void central_abrir(void) {
   foco = 0;
   memset(animFoco, 0, sizeof animFoco);   // o foco acende com a abertura da ilha
   memset(animLig, 0, sizeof animLig);
-  rolaBotoes = 0;
+  rolaBotoes = velBotoes = 0;
+  bordaX = bordaY = (AnimBorda){ 0 };
+  vista = 0; vistaSeg = 9.0f;
 #ifdef NV_TOUCH_UI
   toquerol_limpar(&toqueCentral);
 #endif
@@ -270,7 +285,7 @@ static void ativarBotao(int i) {
   int op[CENTRAL_MAX + 2], n = botoes(op, NULL);
   if (i == n) {
     int it[64], m = ofertas(it), j;
-    editando = 1; focoEd = 0; rolaEd = 0;
+    editando = 1; focoEd = 0; rolaEd = velEd = 0; edNasce = 1;
 #ifdef NV_TOUCH_UI
     toquerol_limpar(&toqueCentral);
 #endif
@@ -345,31 +360,35 @@ void central_evento(const SDL_Event *e) {
   k = e->key.keysym.sym;
   if (ehCh(e)) { central_fechar(); return; }
   if (escolhendoCor) {
-    int n = ajustes_rapido_cor_n();
+    int n = ajustes_rapido_cor_n(), antes = focoCor;
     if (nv_tecla_voltar(e)) { escolhendoCor = 0; return; }
     if (k == SDLK_LEFT && focoCor % CC_COR_COLS > 0) focoCor--;
     else if (k == SDLK_RIGHT && focoCor % CC_COR_COLS < CC_COR_COLS - 1 && focoCor + 1 < n) focoCor++;
     else if (k == SDLK_UP && focoCor >= CC_COR_COLS) focoCor -= CC_COR_COLS;
     else if (k == SDLK_DOWN && focoCor + CC_COR_COLS < n) focoCor += CC_COR_COLS;
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) corAplicar(focoCor);
+    centralLimite(k, focoCor != antes);
     return;
   }
   if (editando) {
-    int it[64], m = ofertas(it);
+    int it[64], m = ofertas(it), antes = focoEd;
     if (nv_tecla_voltar(e)) { editando = 0; return; }
     if (k == SDLK_UP && focoEd > 0) focoEd--;
     else if (k == SDLK_DOWN && focoEd + 1 < m) focoEd++;
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) alternarOferta(focoEd);
+    if (k == SDLK_UP || k == SDLK_DOWN) centralLimite(k, focoEd != antes);
     return;
   }
   {
     int n = botoes(NULL, NULL) + 1;   // + "Editar atalhos"
     if (foco >= n) foco = n - 1;
+    int antes = foco;
     if (nv_tecla_voltar(e)) { if (origemOpcoes) retornoOpcoes = 1; central_fechar(); return; }
     if (modoLista) {
       if (k == SDLK_UP && foco > 0) foco--;
       else if (k == SDLK_DOWN && foco + 1 < n) foco++;
       else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) ativarBotao(foco);
+      if (k == SDLK_UP || k == SDLK_DOWN) centralLimite(k, foco != antes);
       return;
     }
     if (k == SDLK_LEFT && foco % CC_COLS > 0) foco--;
@@ -378,6 +397,7 @@ void central_evento(const SDL_Event *e) {
     else if (k == SDLK_DOWN && foco + CC_COLS < n) foco += CC_COLS;
     else if (k == SDLK_DOWN && foco / CC_COLS < (n - 1) / CC_COLS) foco = n - 1;
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) ativarBotao(foco);
+    centralLimite(k, foco != antes);
   }
 }
 
@@ -405,6 +425,8 @@ void central_atualizar(float dt, Uint32 agora) {
   if (!aberta) return;
   carregar();
   centralPassoFoco(dt);
+  anim_borda_passo(&bordaX, quadroDt, ajustes_animacoes_reduzidas());
+  anim_borda_passo(&bordaY, quadroDt, ajustes_animacoes_reduzidas());
   if (!player_aberto()) ilha_corpo(CC_W, altura(1), corpo, NULL);
 }
 // No player o pedido vai logo antes de plrilha_desenhar: o ultimo pedido com
@@ -686,8 +708,9 @@ static void cartaoTocando(GfxRect r, const char *tit, const char *meta, float a)
 }
 
 // UM BOTAO: icone em cima, nome curto e, quando nao e interruptor, o valor.
-// Active tiles keep their accent; focus adds frost, a top light and the ring.
-// `ligF` (0..1) e `f` (0..1) sao MOLAS: o realce liga/desliga e o anel entra
+// Active tiles keep their accent; focus adds frost, a top light and size (desenhaBotoes);
+// the ring only comes with "Contorno do vidro".
+// `ligF` (0..1) e `f` (0..1) sao MOLAS: o realce liga/desliga e a luz entra
 // em ~120 ms (NV_MOLA_FOCO), em vez de trocar num quadro. A tinta do TEXTO
 // troca no ponto medio (rasterizado nao recolor por quadro); icone, superficies
 // e anel crossfadezam de verdade.
@@ -706,7 +729,7 @@ static void botao(GfxRect r, const char *icone, const char *rot, const char *val
   if (ligado < 0 || ligF < 0.995f) superficie(r, CC_BOTAO_R, f, a * (1.0f - ligF) * (1.0f - f));
   if (f > 0.01f) {
     gfx_brilho_topo(r, CC_BOTAO_R / r.h, 0.45f, 1, 1, 1, 0.16f * f * a);
-    gfx_anel_fora(r, CC_BOTAO_R / r.h, 3.0f, 2.5f, 1, 1, 1, 0.95f * f * a);
+    if (ajustes_vidro_contorno()) gfx_anel_fora(r, CC_BOTAO_R / r.h, 3.0f, 2.5f, 1, 1, 1, 0.95f * f * a);
   }
   gfx_icone((GfxRect){ r.x + 14.0f, r.y + 14.0f, CC_ICONE, CC_ICONE }, icone, ti, ti, ti,
             anim_mistura(0.88f, 1.0f, ligado >= 0 ? ligF : 0.0f) * a);
@@ -742,7 +765,7 @@ static float rolagemBotoes(float h) {
   float top = (float)(foco / CC_COLS) * passo;
   float maxR = fmaxf(0, (float)linhasBotoes() * passo - CC_GAP - h);
   float alvo = anim_clamp(top - (h - CC_BOTAO_H) * 0.5f, 0, maxR);
-  float r = anim_mola(rolaBotoes, alvo, quadroDt, NV_MOLA_SCROLL);
+  float r = ajustes_animacoes_reduzidas() ? alvo : anim_mola2(&velBotoes, rolaBotoes, alvo, quadroDt, NV_MOLA2_SCROLL);
   return anim_clamp(r, fmaxf(0, top + CC_BOTAO_H - h), fminf(top, maxR));
 }
 
@@ -759,13 +782,17 @@ static void desenhaBotoes(float x, float y, float w, float h, float a) {
     if (!toqueCentral.livre)
 #endif
     rolaBotoes = rolagemBotoes(h);
-    scroll = rolaBotoes;
+    scroll = rolaBotoes - bordaY.x;
+    x += bordaX.x;
   }
   GfxRecorteAnt clip = gfx_recorte_dentro(x - 8.0f, y - 6.0f, w + 16.0f, h + 12.0f);
   for (i = 0; i <= n; i++) {
     GfxRect r = { x + (float)(i % CC_COLS) * (bw + CC_GAP), y + (float)(i / CC_COLS) * (CC_BOTAO_H + CC_GAP) - scroll,
                   bw, CC_BOTAO_H };
     if (r.y + r.h < y || r.y > y + h) continue;
+    // Cresce no lugar (grade nao anda para o lado). A previa pede o quadro final.
+    GfxTransforma tr = gfx_item_ini(r, !previa ? foco_vivo_escala(animFoco, i, i == foco, NV_FOCUS_SCALE)
+                                       : i == foco && !anim_politica_reduzida ? NV_FOCUS_SCALE : 1.0f);
     if (i < n && op[i] == CC_OP_ESTAT) botao(r, "aj_gauge", "Estatísticas", "", -1, 0.0f, animFoco[i], a);
     else if (i < n && op[i] == CC_OP_PLAYINFO) botao(r, "aj_info", "Informações de reprodução", "", -1, 0.0f, animFoco[i], a);
     else if (i < n && op[i] == CC_OP_CELULAR) {
@@ -790,6 +817,7 @@ static void desenhaBotoes(float x, float y, float w, float h, float a) {
         gfx_cor((GfxRect){ r.x + r.w - 14.0f - 14.0f, r.y + 16.0f, 14.0f, 14.0f }, 0.5f, cr, cg, cb, a);
       }
     } else botao(r, "aj_sliders-horizontal", "Editar", "", 0, 0.0f, animFoco[i], a);
+    gfx_transforma_por(tr);
     if (aberta && a > 0.5f && ponteiro_ativo())
       ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, y, y + h, ptFoco, ptOk, i, 0);
   }
@@ -827,7 +855,7 @@ static void linhaLista(GfxRect r, const char *icone, const char *rot, const char
   if (f > 0.005f) {
     if (ajustes_vidro()) gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * f * a);
     else gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_FG), 0.36f * f * a);
-    gfx_anel(r, raio, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), f * a);
+    if (ajustes_vidro_contorno()) gfx_anel(r, raio, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), f * a);
   }
   gfx_icone((GfxRect){ r.x + 16.0f, r.y + (r.h - 24.0f) * 0.5f, 24.0f, 24.0f }, icone, GFX_TOK_RGB(NV_C_GLASS_FG),
             anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1.0f, f) * a);
@@ -865,11 +893,11 @@ static void desenhaLista(float x, float y, float w, float h, float a) {
   if (aberta && a > 0.5f) ponteiro_rolagem(toqueCentralRolar);
   if (!toqueCentral.livre)
 #endif
-  rolaBotoes = anim_clamp(ajustes_animacoes_reduzidas() ? alvo : anim_mola(rolaBotoes, alvo, quadroDt, NV_MOLA_SCROLL),
+  rolaBotoes = anim_clamp(ajustes_animacoes_reduzidas() ? alvo : anim_mola2(&velBotoes, rolaBotoes, alvo, quadroDt, NV_MOLA2_SCROLL),
                           0.0f, maxR);
   clip = gfx_recorte_dentro(x - 8.0f, y - 4.0f, w + 16.0f, h + 8.0f);
   for (i = 0; i <= n; i++) {
-    float ly = y + listaTopo(i, n, item) - rolaBotoes;
+    float ly = y + listaTopo(i, n, item) - rolaBotoes + bordaY.x;
     int s = secaoLinha(i, n, item);
     GfxRect r = { x, ly, w, CL_LINHA_H };
     if (s != sec) {
@@ -878,6 +906,8 @@ static void desenhaLista(float x, float y, float w, float h, float a) {
       sec = s;
     }
     if (r.y + r.h < y || r.y > y + h) continue;
+    // Linha larga acende e so afunda no OK.
+    GfxTransforma tr = gfx_item_ini(r, foco_vivo_escala(animFoco, i, i == foco, 1.0f));
     if (i == n) linhaLista(r, "aj_sliders-horizontal", i18n("Editar atalhos"), "", 1, 0, foco == i, animFoco[i], a);
     else {
       const CentralItem *c = central_catalogo(item[i]);
@@ -891,6 +921,7 @@ static void desenhaLista(float x, float y, float w, float h, float a) {
       linhaLista(r, c->icone, i18n(rotuloLista(c, op[i])), val, op[i] == AJ_RAPIDO_COR || op[i] == CC_OP_CELULAR,
                  op[i] == AJ_RAPIDO_COR, foco == i, animFoco[i], a);
     }
+    gfx_transforma_por(tr);
     if (aberta && a > 0.5f && ponteiro_ativo())
       ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, y, y + h, ptFoco, ptOk, i, 0);
   }
@@ -899,20 +930,27 @@ static void desenhaLista(float x, float y, float w, float h, float a) {
 
 // O SELETOR: 2 fileiras de 9 discos (claros em cima, profundos embaixo, a
 // ordem da regua de Ajustes). O atual leva o visto na tinta que contrasta; o
-// foco, o anel dos botoes. O nome da cor em foco fica embaixo.
+// foco, a placa das linhas por tras e o tamanho (o anel so com "Contorno do vidro"). O nome da cor em foco fica embaixo.
 static void desenhaCores(float x, float y, float w, float a) {
   int n = ajustes_rapido_cor_n(), atual = ajustes_rapido_cor_atual(), i;
   float gap = (w - CC_COR_D * CC_COR_COLS) / (CC_COR_COLS - 1);
+  static char dono;
   if (focoCor >= n) focoCor = n - 1;
   for (i = 0; i < n; i++) {
     float cr, cg, cb;
     unsigned tinta = ajustes_rapido_cor(i, &cr, &cg, &cb);
-    GfxRect r = { x + (float)(i % CC_COR_COLS) * (CC_COR_D + gap),
-                  y + (float)(i / CC_COR_COLS) * (CC_COR_D + CC_COR_LIN_GAP), CC_COR_D, CC_COR_D };
+    GfxRect r = { x + (float)(i % CC_COR_COLS) * (CC_COR_D + gap) + bordaX.x,
+                  y + (float)(i / CC_COR_COLS) * (CC_COR_D + CC_COR_LIN_GAP) + bordaY.x, CC_COR_D, CC_COR_D };
+    int emF = i == focoCor;
+    float f = foco_vivo(&dono, i, emF);
+    GfxTransforma tr = gfx_item_ini(r, foco_vivo_escala(&dono, i, emF, NV_MOTION_FOCUS_CIRCLE));
+    if (f > 0.005f) gfx_cor((GfxRect){ r.x - 5.0f, r.y - 5.0f, r.w + 10.0f, r.h + 10.0f }, 0.5f,
+                            GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * f * a);
     gfx_cor(r, 0.5f, cr, cg, cb, a);
     if (i == atual)
       gfx_icone((GfxRect){ r.x + 9.0f, r.y + 9.0f, 22.0f, 22.0f }, "aj_check", GFX_RGB_NORMALIZADO(tinta), a);
-    if (i == focoCor) gfx_anel_fora(r, 0.5f, 3.0f, 2.5f, 1, 1, 1, 0.95f * a);
+    if (f > 0.01f && ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.5f, 1, 1, 1, 0.95f * f * a);
+    gfx_transforma_por(tr);
     if (aberta && a > 0.5f && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, ptFoco, ptOk, i, 2);
   }
   { float ny = y + 2.0f * CC_COR_D + CC_COR_LIN_GAP + 14.0f;
@@ -929,6 +967,7 @@ static void desenhaEdicao(float x, float y, float w, float h, float a) {
   float passo = CC_LINHA_H + CC_LINHA_GAP;
   float alvo = (float)focoEd * passo - (h - CC_LINHA_H) * 0.5f;
   float maxR = (float)m * passo - CC_LINHA_GAP - h;
+  static char dono;
   if (alvo > maxR) alvo = maxR;
   if (alvo < 0) alvo = 0;
 #ifdef NV_TOUCH_UI
@@ -936,26 +975,31 @@ static void desenhaEdicao(float x, float y, float w, float h, float a) {
   if (aberta && a > 0.5f) ponteiro_rolagem(toqueCentralRolar);
   if (!toquerol_livre(&toqueCentral))
 #endif
-  rolaEd = alvo;
+  rolaEd = edNasce || ajustes_animacoes_reduzidas() ? alvo : anim_mola2(&velEd, rolaEd, alvo, quadroDt, NV_MOLA2_SCROLL);
+  if (edNasce) { velEd = 0.0f; edNasce = 0; }
   GfxRecorteAnt clip = gfx_recorte_dentro(x - 8.0f, y, w + 16.0f, h);
   for (j = 0; j < m; j++) {
     const CentralItem *c = central_catalogo(it[j]);
     int op = opCatalogo(c), tem = centrallista_tem(&lista, it[j]);
     const char *rot = (op == CC_OP_CELULAR) ? c->curto : ajustes_rapido_rotulo(op);
-    GfxRect r = { x, y + (float)j * passo - rolaEd, w, CC_LINHA_H };
+    GfxRect r = { x, y + (float)j * passo - rolaEd + bordaY.x, w, CC_LINHA_H };
     GfxRect ic = { r.x + r.w - 14.0f - 22.0f, r.y + (r.h - 22.0f) * 0.5f, 22, 22 };
     if (r.y + r.h < y || r.y > y + h) continue;
-    if (j == focoEd) superficie(r, r.h * 0.5f, 1.0f, a);
+    int emF = j == focoEd;
+    float f = foco_vivo(&dono, j, emF);
+    GfxTransforma tr = gfx_item_ini(r, foco_vivo_escala(&dono, j, emF, 1.0f));
+    if (f > 0.005f) superficie(r, r.h * 0.5f, 1.0f, f * a);
     gfx_icone((GfxRect){ r.x + 14.0f, r.y + (r.h - 22.0f) * 0.5f, 22, 22 }, c->icone,
-              0.953f, 0.949f, 0.937f, (j == focoEd ? 1.0f : 0.72f) * a);
+              0.953f, 0.949f, 0.937f, anim_mistura(0.72f, 1.0f, f) * a);
     { TxtLinha t = txt_linha_corta(TXT_ILHA_SUB, rot, 243, 242, 239, 255,
                                    r.w - 14.0f - 22.0f - 12.0f - 50.0f);
-      txt_desenhar_alpha(t, r.x + 48.0f, r.y + (r.h - (float)t.h) * 0.5f, (j == focoEd ? 1.0f : 0.72f) * a); }
+      txt_desenhar_alpha(t, r.x + 48.0f, r.y + (r.h - (float)t.h) * 0.5f, anim_mistura(0.72f, 1.0f, f) * a); }
     if (tem) {
       float ar, ag, ab;
       ajustes_acento_marca(&ar, &ag, &ab);
       gfx_icone(ic, "aj_circle-check", ar, ag, ab, a);
     } else gfx_icone(ic, "aj_plus", 0.953f, 0.949f, 0.937f, 0.45f * a);
+    gfx_transforma_por(tr);
     if (aberta && a > 0.5f && ponteiro_ativo()) {
 #ifdef NV_TOUCH_UI
       if (layout_modo_mobile())
@@ -990,6 +1034,7 @@ static void corpo(GfxRect r, float a, void *u) {
   float cx = r.x + CC_PAD, cw = r.w - 2.0f * CC_PAD, y, yc;
   float infoW = u ? cw : cw - 110.0f;   // a hora ocupa a ponta direita da faixa
   Uint32 agora = SDL_GetTicks();
+  int vistaVe;
   if (a < 0.01f) return;
   if (modoLista && !previa) { cx = r.x + CL_PAD; cw = r.w - 2.0f * CL_PAD; }
   if (aberta && a > 0.5f && ponteiro_ativo()) {
@@ -1000,7 +1045,24 @@ static void corpo(GfxRect r, float a, void *u) {
   yc = u ? r.y + (CC_INFO_H - 12.0f) * 0.5f : r.y + CC_INFO_H * 0.5f;
   y = r.y + (u ? CC_INFO_H - 12.0f : CC_INFO_H) + 6.0f;
 
-  if (escolhendoCor) {
+  // Ao fechar, a tela aberta fica ate a ilha recolher.
+  { int nova = !aberta ? vista : escolhendoCor ? 2 : editando ? 1 : 0;
+    if (!previa) {
+      if (nova != vista && vistaSeg > MOV_TEXTO_SAI_S) vistaSeg = 0.0f;
+      else vistaSeg += quadroDt;
+      if (nova != vista && (vistaSeg >= MOV_TEXTO_SAI_S || quadroDt <= 0.0f || anim_politica_reduzida)) {
+        vista = nova;
+        vistaSeg = quadroDt <= 0.0f ? 9.0f : MOV_TEXTO_SAI_S;
+      }
+      if (nova != vista) a *= mov_texto_sai(vistaSeg);
+      else if (vistaSeg < 1.0f) {
+        float en = mov_texto_entra(vistaSeg);
+        a *= en; y += mov_texto_dy(en);
+      }
+    }
+    vistaVe = previa ? 0 : vista; }
+
+  if (vistaVe == 2) {
     float base = r.y + r.h - CC_PAD - CC_DICAS_H;
     ajustes_ui_kicker(i18n("Cor de destaque"), cx, yc - 8.0f, a);
     desenhaCores(cx, y, cw, a);
@@ -1014,7 +1076,7 @@ static void corpo(GfxRect r, float a, void *u) {
     return;
   }
 
-  if (editando) {
+  if (vistaVe == 1) {
     char t[24];
     float kw = ajustes_ui_kicker(i18n("Editar atalhos"), cx, yc - 8.0f, a);
     float base = r.y + r.h - CC_PAD - CC_DICAS_H;

@@ -16,6 +16,7 @@
 #include "svdesenho.h"
 #include "revela.h"
 #include "teclavoltar.h"
+#include "focovivo.h"
 #include <pthread.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -46,6 +47,7 @@ static SocialDados dados, pronto;
 static unsigned geracao;
 static int temPronto, sair, selecionado, escolhido = -1, filtro, zona = 1;
 static float entrada, tempo, rolagem, velocidade, focoAnim[20], segSel, segFoco, revT;
+static AnimBorda bordaX, bordaY;   // a seta bateu na ponta: a aba ou a linha cede e volta
 
 static int slugValido(const char *s) {
   return s && s[0] && strspn(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") == strlen(s);
@@ -205,12 +207,13 @@ void social_evento(const SDL_Event *e){SDL_Keycode k;int v[20],nv;if(!e||e->type
     if((dados.estado==SOCIAL_PRONTO||dados.estado==SOCIAL_ATUALIZANDO)&&selecionado>=0&&selecionado<nv&&dados.atividades[v[selecionado]].imdb[0])escolhido=v[selecionado];return;}
   if(zona==0){
     if(k==SDLK_LEFT){if(filtro>0){filtro--;selecionado=0;revT=tempo;}else sair=1;}
-    else if(k==SDLK_RIGHT&&filtro<2){filtro++;selecionado=0;revT=tempo;}
+    else if(k==SDLK_RIGHT){if(filtro<2){filtro++;selecionado=0;revT=tempo;}else anim_borda_bater(&bordaX,1);}
     else if(k==SDLK_DOWN&&nv)zona=1;
     return;}
   if(k==SDLK_LEFT){sair=1;return;}
   if(k==SDLK_UP){if(selecionado>0)selecionado--;else zona=0;}
-  if(k==SDLK_DOWN&&selecionado+1<nv)selecionado++;
+  if(k==SDLK_DOWN){if(selecionado+1<nv)selecionado++;else anim_borda_bater(&bordaY,1);}
+  if(k==SDLK_RIGHT)anim_borda_bater(&bordaX,1);
 }
 int social_item_selecionado(SocialItemSelecionado *saida){if(escolhido<0||escolhido>=dados.n)return 0;if(saida){snprintf(saida->imdb,sizeof saida->imdb,"%s",dados.atividades[escolhido].imdb);snprintf(saida->titulo,sizeof saida->titulo,"%s",dados.atividades[escolhido].titulo);}escolhido=-1;return 1;}
 void social_atualizar(float dt,Uint32 agora){(void)agora;
@@ -219,6 +222,7 @@ void social_atualizar(float dt,Uint32 agora){(void)agora;
   tempo += dt; entrada = t21_entrada(entrada, dt, !sair);
   pthread_mutex_lock(&trava);if(temPronto){SocialDados novo=pronto;if((novo.estado==SOCIAL_PRIVADO||novo.estado==SOCIAL_INDISPONIVEL||novo.estado==SOCIAL_DESCONECTADO)&&dados.n>0){novo.n=dados.n;memcpy(novo.atividades,dados.atividades,sizeof novo.atividades);novo.estado=SOCIAL_STALE;}dados=novo;temPronto=0;}pthread_mutex_unlock(&trava);
   nv=ativVisiveis(v);if(selecionado>=nv)selecionado=nv?nv-1:0;if(!nv)zona=0;
+  anim_borda_passo(&bordaX,dt,red);anim_borda_passo(&bordaY,dt,red);
   for(int i=0;i<20;i++) focoAnim[i]=red ? (i==selecionado&&zona&&!sair) : anim_mola(focoAnim[i],i==selecionado&&zona&&!sair,dt,NV_MOLA_FOCO);
   segFoco=red?(zona==0&&!sair):anim_mola(segFoco,zona==0&&!sair,dt,NV_MOLA_FOCO);
   segSel=red?filtro:anim_mola(segSel,(float)filtro,dt,NV_MOLA_FOCO);
@@ -290,14 +294,18 @@ void social_desenhar(Uint32 agora) {
     static const char *const ROT[3]={"Tudo","Assistidos","Avaliações"};
     int ok=dados.estado==SOCIAL_PRONTO||dados.estado==SOCIAL_ATUALIZANDO||dados.estado==SOCIAL_STALE;
     if(!ok)c[0]=c[1]=c[2]=-1;
-    plrui_seg_ex(ROT,c,3,filtro,segSel,segFoco,il.x+42,il.y+138,1,0);}
+    GfxTransforma tr=gfx_transforma_ler();
+    if(!zona&&bordaX.x!=0)gfx_transformar_sobre(0,0,1,bordaX.x,0);
+    plrui_seg_ex(ROT,c,3,filtro,segSel,segFoco,il.x+42,il.y+138,1,0);
+    gfx_transforma_por(tr);}
   if(dados.estado!=SOCIAL_PRONTO&&dados.estado!=SOCIAL_ATUALIZANDO&&dados.estado!=SOCIAL_STALE) {
     int loading=dados.estado==SOCIAL_CARREGANDO;float x=il.x+48,y=il.y+SO_LISTA+16;
     if(loading)for(int i=0;i<3;i++)gfx_cor((GfxRect){x+i*18,y+12,8,8},.5f,1,1,1,ajustes_animacoes_reduzidas_usuario()?.7f:.4f+.3f*(1+sinf(tempo*6-i*1.2f)));
     else gfx_icone((GfxRect){x,y,32,32},"aj_users",1,1,1,.62f);
     y+=56+txt_bloco(TXT_ILHA_NOME,i18n(estadoTexto(dados.estado)),243,242,239,x,y+56,il.w-96,32,1,2)+24;
     if(!loading&&dados.estado!=SOCIAL_SEM_ATIVIDADE){TxtLinha l=txt_linha(T21_CHIP,i18n("Tentar de novo"),255,255,255,255);GfxRect b={x,y,l.w+48,T21_CTRL_H};int ink=ajustes_tinta_foco();
-      plrui_pilula_foco(b,1);l=txt_linha(T21_CHIP,i18n("Tentar de novo"),ink,ink,ink,255);txt_desenhar(l,b.x+(b.w-l.w)*.5f,b.y+(b.h-l.h)*.5f);}
+      GfxTransforma tr=gfx_item_ini(b,foco_vivo_toque(&dados,0,1));
+      plrui_pilula_foco(b,1);l=txt_linha(T21_CHIP,i18n("Tentar de novo"),ink,ink,ink,255);txt_desenhar(l,b.x+(b.w-l.w)*.5f,b.y+(b.h-l.h)*.5f);gfx_transforma_por(tr);}
   } else {
     float ly=il.y+SO_LISTA,bot=il.y+il.h-26;
     montarLista(v,nv,now,ry,sec,sy);
@@ -308,7 +316,11 @@ void social_desenhar(Uint32 agora) {
         textoA(TXT_ILHA_SECAO,G[sec[i]],il.x+48,y,il.w-96,e);gfx_cor((GfxRect){il.x+26,y+36,il.w-52,1},0,1,1,1,.08f*e);}
       GfxRect r={il.x+26,ly+ry[i]+dy,il.w-52,SO_LINHA};
       if(r.y+r.h<ly-6||r.y>bot)continue;
+      // Linha larga nao cresce: acende, afunda com o OK e cede na ponta da lista.
+      GfxTransforma tr=gfx_transforma_ler();int foc=zona&&i==selecionado;float s=foco_vivo_toque(focoAnim,i,foc);
+      if(foc&&(s!=1||bordaX.x!=0||bordaY.x!=0))gfx_transformar_sobre(r.x+r.w*.5f,r.y+r.h*.5f,s,bordaX.x,bordaY.x);
       linha(r,&dados.atividades[v[i]],focoAnim[i],e,now);
+      gfx_transforma_por(tr);
     }
     gfx_sem_recorte();
     if(dados.estado==SOCIAL_STALE)textoA(TXT_ILHA_APOIO,"Atualização indisponível · mostrando atividade anterior · OK: tentar novamente",il.x+48,il.y+il.h-44,il.w-96,.62f);

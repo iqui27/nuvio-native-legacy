@@ -38,6 +38,7 @@
 #define TV_FOCO   24.0f     // o quanto a linha cresce em foco (128)
 
 static float tvAbaF[AG_CAB_PROXIMO + 1], tvAcaoF[AC_N], tvCelF[42], tvEvF[AG_MAX], tvManF[NOT_MAX];
+static float tvAbaT[AG_CAB_PROXIMO + 1], tvAcaoT[AC_N], tvCelT[42], tvEvT[AG_MAX], tvManT = 1.0f, tvLinhaT = 1.0f;   // tamanho
 static float tvListaViva = 1.0f;          // 1 = foco na lista, 0 = no cabecalho
 static float tvDiaY, tvDiaV, tvDiaAlvo;   // rolagem do painel do dia
 static float tvManY, tvManV, tvManAlvo;   // rolagem das manchetes
@@ -57,6 +58,8 @@ static TvArea tvArea(void) {
 // --- pecas ------------------------------------------------------------------
 
 static unsigned tvSup(unsigned vidro, unsigned solido) { return ajustes_vidro() ? vidro : solido; }
+#include "movimento.h"
+#include "focovivo.h"
 #define TV_INFO  tvSup(NV_C_GLASS_INFO, NV_C_SOLID_INFO)
 #define TV_CARTA tvSup(NV_C_GLASS_INFO, NV_C_SOLID_KEY)   // cartao dentro da folha: $solid-info some sobre ela
 #define TV_CHIP  tvSup(NV_C_GLASS_CHIP, NV_C_SOLID_CHIP)
@@ -183,6 +186,7 @@ static void tvIlha(GfxRect r) { gfx_material_tv(r, TV_R_ILHA / r.h, GFX_MAT_ILHA
 // do antigo ao novo e o conteudo velho sai antes de o novo entrar.
 static GfxRect tvFolhaR, tvFolhaDe;
 static float tvFolhaT = 1.0f, tvFolhaA;
+static float tvFolhaM, tvFolhaV;   // o tamanho da folha: a mola da superficie
 static int tvFolhaMuda;           // desenhando o conteudo que sai: sem fundo
 static void tvModalFundo(GfxRect r, float a) {
   if (tvFolhaMuda) return;
@@ -459,12 +463,23 @@ static float tvMola(float v, int ligado, float dt, int direto) {
   float alvo = ligado ? 1.0f : 0.0f;
   return direto ? alvo : anim_mola(v, alvo, dt, NV_MOLA_FOCO);
 }
+// O TAMANHO do foco, a parte da luz (movimento.h): passa um pouco do lugar e volta, e
+// afunda no OK. Vai so no desenho; altura, largura de texto e vizinho usam a luz.
+// `vao`: o espaco livre ate o vizinho, em px, que o crescimento nao invade.
+static float tvEscala(float lado, float vao) { float e = 1.0f + vao / lado; return e < NV_FOCUS_SCALE ? e : NV_FOCUS_SCALE; }
+static GfxRect tvGradeIlha(const TvArea *A);
+static GfxRect tvCelulaR(GfxRect ilha, int c);
+static GfxTransforma tvItemIni(GfxRect r, float tam) { return gfx_item_ini(r, tam > 0.0f ? tam : 1.0f); }
 // As molas de foco e as rolagens da TV. Trocar de mes ou de dia nao desliza a
 // grade (guia da Agenda, item 11): o conteudo funde no lugar.
 static void tvAtualizar(float dt, int reduz) {
   int i, n = agenda_n(), mes = calAno * 12 + calMes, dia = mes * 32 + calDia;
   int outroMes = reduz || mes != tvMesEra, outroDia = reduz || dia != tvDiaEra;
-  for (i = AG_CAB_LISTA; i <= AG_CAB_PROXIMO; i++) tvAbaF[i] = tvMola(tvAbaF[i], focoCabecalho == i, dt, reduz);
+  for (i = AG_CAB_LISTA; i <= AG_CAB_PROXIMO; i++) {
+    tvAbaF[i] = tvMola(tvAbaF[i], focoCabecalho == i, dt, reduz);
+    tvAbaT[i] = foco_vivo_escala(tvAbaT, i, focoCabecalho == i,
+                                 i == AG_CAB_ANTERIOR || i == AG_CAB_PROXIMO ? NV_MOTION_FOCUS_CIRCLE : NV_FOCUS_SCALE);
+  }
   tvListaViva = tvMola(tvListaViva, !focoCabecalho, dt, reduz);
   if (ctxAberto != tvCtxEra) {
     if (ctxAberto == 1 && !tvCtxEra) tvAcaoEncaixa = 1;
@@ -474,7 +489,14 @@ static void tvAtualizar(float dt, int reduz) {
     }
     tvCtxEra = ctxAberto;
   }
-  for (i = 0; i < AC_N; i++) tvAcaoF[i] = tvMola(tvAcaoF[i], i == tvAcaoFoco, dt, reduz || tvAcaoEncaixa);
+  for (i = 0; i < AC_N; i++) {
+    tvAcaoF[i] = tvMola(tvAcaoF[i], i == tvAcaoFoco, dt, reduz || tvAcaoEncaixa);
+    tvAcaoT[i] = foco_vivo_escala(tvAcaoT, i, ctxAberto == 1 && i == tvAcaoFoco, 1.0f);   // linha larga: so afunda
+  }
+  tvManT = foco_vivo_toque(&tvManT, notFoco, ctxAberto == 2);
+  tvLinhaT = foco_vivo_toque(&tvLinhaT, foco, !ctxAberto && !vistaMes && !focoCabecalho);
+  tvFolhaM = reduz ? 1.0f : ctxAberto ? mov_mola_assenta(&tvFolhaV, tvFolhaM, 1.0f, dt, MOV_FOLHA)
+                                      : mov_mola_assenta(&tvFolhaV, tvFolhaM, 0.0f, dt, MOV_SAIR);
   if (ctxAberto == 2) {
     const AgItem *it = agenda_lista(ctxItem);
     int nn = it ? noticias_n(it->imdb) : 0;
@@ -488,10 +510,17 @@ static void tvAtualizar(float dt, int reduz) {
   if (vistaMes) {
     TvArea A = tvArea();
     int qtd = eventosDoDia(NULL, 0), prox = tvDiaProx();
-    for (i = 0; i < 42; i++)
-      tvCelF[i] = tvMola(tvCelF[i], i == calCelula && !calPainel && !focoCabecalho, dt, outroMes);
-    for (i = 0; i < AG_MAX; i++)
-      tvEvF[i] = tvMola(tvEvF[i], calPainel && !focoCabecalho && i == calEvento, dt, outroDia);
+    GfxRect cel = tvCelulaR(tvGradeIlha(&A), 0);
+    for (i = 0; i < 42; i++) {
+      int fo = i == calCelula && !calPainel && !focoCabecalho;
+      tvCelF[i] = tvMola(tvCelF[i], fo, dt, outroMes);
+      tvCelT[i] = foco_vivo_escala(tvCelT, i, fo, tvEscala(cel.w, 12.0f));
+    }
+    for (i = 0; i < AG_MAX; i++) {
+      int fo = calPainel && !focoCabecalho && i == calEvento;
+      tvEvF[i] = tvMola(tvEvF[i], fo, dt, outroDia);
+      tvEvT[i] = foco_vivo_escala(tvEvT, i, fo, tvEscala(TV_DIA_CARD, TV_DIA_VAO));
+    }
     if (dia != tvDiaEra) tvDiaY = tvDiaV = tvDiaAlvo = 0.0f;
     // "Próximos lançamentos" nao recebe foco: quem o traz a vista e o ultimo
     // episodio do dia, que cabe inteiro junto com ele.
@@ -547,10 +576,12 @@ static float tvSeletor(float xDir) {
     float f = tvAbaF[id[k]];
     GfxRect r = { x, REL_TOPO + 6.0f, w[k], 52.0f };
     if (!ctxAberto) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCab, NULL, id[k], 0);
+    GfxTransforma tr = tvItemIni(r, tvAbaT[id[k]]);
     if (ativo) tvCor(r, 26.0f, TV_SEGON, 1.0f - f);
     tvCta(r, 26.0f, f);
     tvPar(ativo ? TXT_VOD_26B : TXT_VOD_26S, ativo ? NV_C_GLASS_FG : TV_APOIO, TXT_VOD_26B, TV_TINTA, rot[k],
           x + 28.0f, REL_TOPO + 17.0f, w[k], f, 1.0f);
+    gfx_transforma_por(tr);
     x += w[k] + 4.0f;
   }
   return xDir;
@@ -608,6 +639,11 @@ static void tvEsquerdaTexto(const TvArea *A, const AgItem *it, float a) {
     y += 40.0f + 18.0f; }
   if (aviso) tvBloco(TXT_VOD_26R, aviso, NV_C_STATUS_YELLOW, A->x, y, w, 31.0f, 2, 0.0f, a);
 }
+// Quanto o texto que chega ainda tem de subir, pela entrada dele (0..1).
+static float tvSobe(float entra) {
+  float u = 1.0f - tvLim(entra);
+  return anim_politica_reduzida ? 0.0f : u * u * (float)NV_MOTION_TEXT_DY;
+}
 static void tvEsquerda(const TvArea *A) {
   const AgItem *it = arteCur.imdb[0] ? &arteCur : NULL;
   float t = arteT * arteT * (3.0f - 2.0f * arteT), ms = arteT * 240.0f;
@@ -616,7 +652,12 @@ static void tvEsquerda(const TvArea *A) {
   tvArte(art, it, TV_R_CARD, arteAnt.imdb[0] ? t : 1.0f);
   if (t < 1.0f && arteAnt.imdb[0]) {
     if (ms < 80.0f) tvEsquerdaTexto(A, &arteAnt, 1.0f - ms / 80.0f);
-    if (it && ms > 60.0f) tvEsquerdaTexto(A, it, tvLim((ms - 60.0f) / 180.0f));
+    if (it && ms > 80.0f) {   // o novo sobe ate o lugar, depois de o antigo sair
+      GfxTransforma tr = gfx_transforma_ler();
+      gfx_transformar_sobre(0.0f, 0.0f, 1.0f, 0.0f, tvSobe(tvLim((ms - 80.0f) / 160.0f)));
+      tvEsquerdaTexto(A, it, tvLim((ms - 80.0f) / 160.0f));
+      gfx_transforma_por(tr);
+    }
   } else if (it) tvEsquerdaTexto(A, it, 1.0f);
 }
 
@@ -634,18 +675,20 @@ static void tvPonto(float cx, float cy, int hoje, float f) {
     tvCor(r, 6.0f, NV_C_GLASS_FG, f); }
 }
 
-static void tvLinha(const AgItem *it, GfxRect r, float f) {
+static void tvLinha(const AgItem *it, GfxRect r, float f, float forma) {
   char meta[320];
   int sino = temChip(it);
-  float tw = 152.0f + 24.0f * f, th = 86.0f + 13.0f * f;
+  float tw = 152.0f + 24.0f * f;
   float x = r.x + 14.0f + tw + 20.0f, w = r.x + r.w - (sino ? 68.0f : 20.0f) - x;
   float y = floorf(r.y + (r.h - (71.0f + 3.0f * f)) * 0.5f + 0.5f);
   const char *selo = tvSelo(it);
+  // A luz e a altura seguem `f`; a miniatura cresce com a mola do tamanho.
+  float aw = 152.0f + 24.0f * forma, ah = 86.0f + 13.0f * forma;
   if (f > 0.002f) {
     tvCor(r, TV_R_CARD, TV_ROW, f * tvListaViva);
     tvCor(r, TV_R_CARD, TV_INFO, f * (1.0f - tvListaViva));
   }
-  tvArteEm((GfxRect){ r.x + 14.0f, r.y + (r.h - th) * 0.5f, tw, th }, it, TV_R_PEQ, 176.0f, 1.0f);
+  tvArteEm((GfxRect){ r.x + 14.0f, r.y + (r.h - ah) * 0.5f, aw, ah }, it, TV_R_PEQ, 176.0f, 1.0f);
   if (sino) {
     float ys = r.y + (r.h - 28.0f) * 0.5f;
     if (it->lembrete) tvIconeSinal("aj_bell-ring", r.x + r.w - 48.0f, ys, 28.0f, 1.0f);
@@ -699,7 +742,9 @@ static void tvLista(const TvArea *A, int n) {
     }
     if (r.y + r.h < ilha.y || r.y > ilha.y + ilha.h) continue;
     if (!ctxAberto) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, ilha.y, ilha.y + ilha.h, ponteiroLinha, NULL, i, 0);
-    tvLinha(it, r, animFoco[i]);
+    { GfxTransforma tr = tvItemIni(r, i == foco ? tvLinhaT : 1.0f);
+      tvLinha(it, r, animFoco[i], foco_vivo_forma(tvLinhaY, i, i == foco));
+      gfx_transforma_por(tr); }
     tvPonto(ilha.x + 40.0f, r.y + r.h * 0.5f, temData(it) && agenda_dias(it->dataProx) == 0, animFoco[i]);
   }
   tvVeuFim(ilha, tvDocH - ilha.h - scrollY);
@@ -773,7 +818,7 @@ static void tvComDia(int chave, void (*pinta)(const TvArea *), const TvArea *A) 
   calAno = a; calMes = m; calDia = d;
 }
 // `texto`: o que sai e o que entra sao linhas no mesmo lugar. Sai em 80 ms e so
-// entao entra em 160, para as duas datas nao se lerem uma por cima da outra. No mes
+// entao entra em 160, subindo ate o lugar, para as duas datas nao se lerem uma por cima da outra. No mes
 // so os numeros fazem isso (tvFusTxt): as casas ficam, senao a grade piscaria.
 static void tvFundido(TvFusao *u, void (*pinta)(const TvArea *), const TvArea *A, int texto) {
   const float op = gfx_opacidade_grupo;
@@ -787,9 +832,12 @@ static void tvFundido(TvFusao *u, void (*pinta)(const TvArea *), const TvArea *A
     tvFusMuda = antes;
   }
   { float nova = texto ? 0.0f : tvFusNova(u);
-    tvFusTxt = nova > 0.0f ? tvLim((u->ms - 60.0f) / 160.0f) / nova : 1.0f; }
-  gfx_opacidade_grupo = op * (texto ? tvLim((u->ms - 60.0f) / 160.0f) : tvFusNova(u));
-  tvComDia(u->ate, pinta, A);
+    tvFusTxt = nova > 0.0f ? tvLim((u->ms - 80.0f) / 160.0f) / nova : 1.0f; }
+  gfx_opacidade_grupo = op * (texto ? tvLim((u->ms - 80.0f) / 160.0f) : tvFusNova(u));
+  { GfxTransforma tr = gfx_transforma_ler();
+    if (texto) gfx_transformar_sobre(0.0f, 0.0f, 1.0f, 0.0f, tvSobe((u->ms - 80.0f) / 160.0f));
+    tvComDia(u->ate, pinta, A);
+    gfx_transforma_por(tr); }
   tvFusTxt = 1.0f;
   gfx_opacidade_grupo = op;
 }
@@ -799,10 +847,12 @@ static void tvFundido(TvFusao *u, void (*pinta)(const TvArea *), const TvArea *A
 static void tvBotaoMes(int id, GfxRect r, const char *icone, const char *rot) {
   float f = tvAbaF[id];
   if (!ctxAberto) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCab, NULL, id, 0);
+  GfxTransforma tr = tvItemIni(r, tvAbaT[id]);
   tvCor(r, 30.0f, TV_CHIP, 1.0f - f);
   tvCta(r, 30.0f, f);
   tvIconePar(icone, r.x + (rot ? 26.0f : 16.0f), r.y + 16.0f, 28.0f, TV_CLARO, TV_TINTA, f, 1.0f);
   if (rot) tvPar(TXT_VOD_26S, NV_C_GLASS_FG, TXT_VOD_26B, TV_TINTA, rot, r.x + 64.0f, r.y + 15.0f, r.w, f, 1.0f);
+  gfx_transforma_por(tr);
 }
 
 static void tvCelula(GfxRect r, int c, const char *iso, int mesmoMes, const AgItem *it, int qtd) {
@@ -810,6 +860,8 @@ static void tvCelula(GfxRect r, int c, const char *iso, int mesmoMes, const AgIt
   float f = tvFusMuda ? 0.0f : tvCelF[c], op = mesmoMes ? 1.0f : 0.35f;
   char num[12];
   int hoje = agenda_dias(iso) == 0;
+  // O dia em foco cresce e o numero dele acende; o aro so com o contorno ligado.
+  GfxTransforma tr = tvItemIni(r, tvFusMuda ? 1.0f : tvCelT[c]);
   if (f > 0.002f) gfx_sombra_caixa(r, TV_R_PEQ, 0.0f, 10.0f, 28.0f, tvAlfa(TV_SOMBRA, f));
   if (it) {
     const float pos[2] = { 0.0f, 0.62f };
@@ -818,18 +870,25 @@ static void tvCelula(GfxRect r, int c, const char *iso, int mesmoMes, const AgIt
     gfx_degrade(r, TV_R_PEQ, 0, 2, pos, cor);
     if (it->lembrete) tvIconeSinal("aj_bell-ring", r.x + r.w - 40.0f, r.y + 12.0f, 26.0f, op);
   } else if (mesmoMes) tvCor(r, TV_R_PEQ, TV_INFO, 1.0f);
+  if (!it) tvCor(r, TV_R_PEQ, TV_ROW, f);
   snprintf(num, sizeof num, "%d", agenda_dia(iso));
   if (hoje) {
     TxtLinha l = txt_linha(TXT_VOD_26B, num, txt[0], txt[1], txt[2], 255);
     tvSinal((GfxRect){ r.x + 8.0f, r.y + 7.0f, 42.0f, 42.0f }, tvFusTxt);
     txt_desenhar_alpha(l, r.x + 29.0f - (float)l.w * 0.5f, r.y + 13.0f, tvFusTxt);
+  } else if (f > 0.002f) {
+    TxtLinha l = txt_linha(TXT_VOD_28S, num, tvR(TV_TINTA), tvG(TV_TINTA), tvB(TV_TINTA), 255);
+    tvTxt(TXT_VOD_28S, num, it ? NV_C_TEXT_PRIMARY : TV_CLARO, r.x + 14.0f, r.y + 9.0f, 80.0f, tvFusTxt * (1.0f - f));
+    tvCor((GfxRect){ r.x + 14.0f + (float)l.w * 0.5f - 21.0f, r.y + 9.0f + ((float)l.h - 42.0f) * 0.5f, 42.0f, 42.0f }, 21.0f, TV_CTA, f * tvFusTxt);
+    txt_desenhar_alpha(l, r.x + 14.0f, r.y + 9.0f, f * tvFusTxt);
   } else tvTxt(TXT_VOD_28S, num, !mesmoMes ? NV_C_GLASS_FG_32 : it ? NV_C_TEXT_PRIMARY : TV_CLARO, r.x + 14.0f, r.y + 9.0f, 80.0f, tvFusTxt);
   if (qtd > 1) {
     snprintf(num, sizeof num, "+%d", qtd - 1);
     tvTxtDir(TXT_VOD_26B, num, NV_C_TEXT_PRIMARY, r.x + r.w - 14.0f, r.y + r.h - 40.0f, 80.0f, op * tvFusTxt);
   }
   if (c == calCelula && !tvFusMuda && f < 0.998f) gfx_anel(r, TV_R_PEQ / r.h, 2.0f, GFX_TOK_RGB(TV_ROTULO), GFX_TOK_A(TV_ROTULO) * (1.0f - f));
-  if (f > 0.002f) gfx_anel(r, TV_R_PEQ / r.h, 4.0f, GFX_TOK_RGB(TV_CTA), f);
+  if (f > 0.002f && ajustes_vidro_contorno()) gfx_anel(r, TV_R_PEQ / r.h, 4.0f, GFX_TOK_RGB(TV_CTA), f);
+  gfx_transforma_por(tr);
 }
 
 static GfxRect tvGradeIlha(const TvArea *A) { return (GfxRect){ A->x, TV_Y, 1160.0f * A->k, A->h }; }
@@ -868,8 +927,12 @@ static void tvGradeMes(const TvArea *A) {
     int mesmoMes = agenda_mes(datas[c]) == calMes;
     // So os dias do mes: um dia vizinho trocaria o mes debaixo do cursor.
     if (mesmoMes && !ctxAberto) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroDia, NULL, c, 0);
-    tvCelula(r, c, datas[c], mesmoMes, ev[c] >= 0 ? agenda_lista(ev[c]) : NULL, cont[c]);
+    if (c != calCelula) tvCelula(r, c, datas[c], mesmoMes, ev[c] >= 0 ? agenda_lista(ev[c]) : NULL, cont[c]);
   }
+  // O dia em foco por ultimo: ele cresce sobre os vizinhos.
+  c = calCelula;
+  if (c >= 0 && c < 42)
+    tvCelula(tvCelulaR(ilha, c), c, datas[c], agenda_mes(datas[c]) == calMes, ev[c] >= 0 ? agenda_lista(ev[c]) : NULL, cont[c]);
 }
 
 static void tvGrade(const TvArea *A) {
@@ -928,7 +991,9 @@ static void tvPainelDiaCorpo(const TvArea *A) {
     const AgItem *it = agenda_lista(itens[i]);
     if (!it || r.y + r.h < topo - 8.0f || r.y > fim) continue;
     if (!ctxAberto) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, fim, ponteiroEvento, NULL, i, 0);
-    tvLancamento(it, r, tvFusMuda ? 0.0f : tvEvF[i]);
+    { GfxTransforma tr = tvItemIni(r, tvFusMuda ? 1.0f : tvEvT[i]);
+      tvLancamento(it, r, tvFusMuda ? 0.0f : tvEvF[i]);
+      gfx_transforma_por(tr); }
   }
   if (!qtd) {
     snprintf(rot, sizeof rot, i18n("%d episódios"), 0);
@@ -965,7 +1030,7 @@ static void tvPainelDia(const TvArea *A) {
 // --- AG-06, AG-07: o modal da serie -------------------------------------------
 
 static GfxRect tvModalR(float w, float h) {
-  float dy = anim_politica_reduzida ? 0.0f : (1.0f - tvFolhaA) * (float)NV_MOTION_ENTER_DY;
+  float dy = anim_politica_reduzida ? 0.0f : (1.0f - tvFolhaM) * (float)NV_MOTION_ENTER_DY;
   return (GfxRect){ (NV_TELA_W - w) * 0.5f, floorf((NV_TELA_H - h) * 0.5f) + dy, w, h };
 }
 
@@ -1120,14 +1185,17 @@ static void tvModalSerie(const AgItem *it, float a) {
   for (i = 0; i < m.nAc; i++) {
     int ac = m.ac[i];
     float f = tvAcaoF[ac];
+    GfxTransforma tr;
     float al = tvChega < 1.0f && de[ac] < 0.0f ? a * tvLim((tvChega - 0.4f) / 0.6f) : a;
     GfxRect l = { x, y + 216.0f + 76.0f * em[ac], 610.0f, 70.0f };
     const char *rot = rotuloAcao(it, &m, ac, buf, sizeof buf);
     const char *ic = ac == AC_LEMBRETE && it->lembrete ? "aj_bell-off" : ICONE[ac];
     if (a > 0.99f && ctxAberto == 1) ponteiro_alvo(l.x, l.y, l.w, l.h, ponteiroAcao, NULL, i, 0);
+    tr = tvItemIni(l, tvAcaoT[ac]);
     tvCta(l, 20.0f, f * al);
     tvIconePar(ic, l.x + 22.0f, l.y + 21.0f, 28.0f, TV_APOIO, TV_TINTA, f, al);
     tvPar(TXT_VOD_28S, TV_CLARO, TXT_VOD_28B, TV_TINTA, rot, l.x + 66.0f, l.y + 18.0f, l.w - 88.0f, f, al);
+    gfx_transforma_por(tr);
   }
 
   tvEpisodios(it, &m, xe, y, we, a);
@@ -1242,6 +1310,7 @@ static void tvManchetes(const AgItem *it, float a) {
         ponteiro_alvo_faixa(c.x, c.y, c.w, c.h, topo, topo + janela, ponteiroManchete, NULL, i, 0);
       snprintf(buf, sizeof buf, "%s", nt->fonte);
       { char q[48]; noticias_quando(nt, agora, q, sizeof q); tvJunta(buf, sizeof buf, q); }
+      GfxTransforma tr = tvItemIni(c, i == notFoco ? tvManT : 1.0f);
       tvCor(c, TV_R_CARD, TV_ROW, f * a);
       // O resumo sai cedo e o cartao aberto entra por cima do fim dele.
       if (f > 0.25f) tvMancheteFoco(nt, buf, c, i == notFoco, a * tvLim((f - 0.25f) / 0.75f));
@@ -1251,6 +1320,7 @@ static void tvManchetes(const AgItem *it, float a) {
         tvTxt(TXT_VOD_28S, nt->titulo, NV_C_GLASS_FG, c.x + 96.0f, c.y + 13.0f, 956.0f, s);
         tvTxt(TXT_VOD_26M, buf, TV_APOIO, c.x + 96.0f, c.y + 49.0f, 956.0f, s);
       }
+      gfx_transforma_por(tr);
     }
     gfx_sem_recorte();
   }
@@ -1426,11 +1496,15 @@ static void tvContexto(float a) {
     // de ele sair: os dois textos nao se leem um sobre o outro.
     tvFolhaA = tvLim(a * 1.6f);
     a = tvLim((a - 0.45f) / 0.55f);
-    if (tvFolhaT >= 1.0f) { tvModal(it, qual, a); return; }
-    { float ms = tvFolhaT * 260.0f;
-      tvModal(it, qual, a * tvLim((ms - 60.0f) / 180.0f));
-      if (ms < 90.0f) { tvFolhaMuda = 1; tvModal(it, sai, a * (1.0f - ms / 90.0f)); tvFolhaMuda = 0; }
-      tvFolhaT += anim_dt_quadro * 1000.0f / 260.0f; } }
+    { const GfxTransforma tr = gfx_transforma_ler();   // a folha cresce de 0,96
+      if (!anim_politica_reduzida)
+        gfx_transformar_sobre(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f, anim_mistura(NV_MOTION_SHEET_SCALE, 1.0f, tvFolhaM), 0.0f, 0.0f);
+      if (tvFolhaT >= 1.0f) { tvModal(it, qual, a); gfx_transforma_por(tr); return; }
+      { float ms = tvFolhaT * 260.0f;
+        tvModal(it, qual, a * tvLim((ms - 80.0f) / 180.0f));
+        if (ms < 80.0f) { tvFolhaMuda = 1; tvModal(it, sai, a * (1.0f - ms / 80.0f)); tvFolhaMuda = 0; }
+        tvFolhaT += anim_dt_quadro * 1000.0f / 260.0f; }
+      gfx_transforma_por(tr); } }
 }
 
 static void tvVista(const TvArea *A, int n) {

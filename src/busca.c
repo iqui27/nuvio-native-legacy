@@ -37,6 +37,7 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "focus.h"
 #include "teclado.h"
 #include "anim.h"
+#include "focovivo.h"
 #include "revela.h"
 #include "layout.h"
 #define NV_TXT_TELA
@@ -257,6 +258,12 @@ static int pediuRelogio;
 static int pedido = -1;             // indice de catalogo escolhido, -1 = nenhum
 static float animTecla[BU_KB_MAX_FIL + 1][BU_KB_COLS];
 static float animRes[BU_MAX_FILEIRAS][BU_MAX_POR_FIL];
+// O TAMANHO do resultado em foco anda separado da luz (animRes): e a mola do foco, que
+// passa do ponto de leve ao chegar. Vetor proprio, e nao foco_vivo(), porque a lista se
+// refaz a cada letra e o item em foco leva o valor para o lugar novo (refiltrarCorpo).
+static float formaRes[BU_MAX_FILEIRAS][BU_MAX_POR_FIL], formaResV[BU_MAX_FILEIRAS][BU_MAX_POR_FIL];
+// A seta que bate no fim do teclado, da fileira ou da lista: o item em foco cede e volta.
+static AnimBorda bordaX, bordaY;
 // Arte chegando e luz do foco, as mesmas da home (revela.h).
 static RevelaArte  revRes[BU_MAX_FILEIRAS][BU_MAX_POR_FIL];
 static RevelaVarre revVarre = { -1, 0, 0 };
@@ -773,7 +780,7 @@ static void redeDisparar(void) {
 static void refiltrarCorpo(void) {
   char alvo[BU_MAX_CONSULTA * 2];
   SensePoliticaSnap pSnap;
-  float focoAntes = 0.0f;
+  float focoAntes = 0.0f, formaAntes = 0.0f, formaVAntes = 0.0f;
   int anterior = -1, mesmaConsulta = !strcmp(consultaFiltrada, consulta);
   memset(&pSnap, 0, sizeof pSnap);
   if (sensepolitica_atual) sensepolitica_atual(&pSnap);
@@ -783,7 +790,8 @@ static void refiltrarCorpo(void) {
   }
   if (mesmaConsulta && painel == 1 && focoRes.fileira < nFil && !fil[focoRes.fileira].pessoas &&
       focoRes.coluna < fil[focoRes.fileira].n)
-    { anterior = fil[focoRes.fileira].itens[focoRes.coluna]; focoAntes = animRes[focoRes.fileira][focoRes.coluna]; }
+    { anterior = fil[focoRes.fileira].itens[focoRes.coluna]; focoAntes = animRes[focoRes.fileira][focoRes.coluna];
+      formaAntes = formaRes[focoRes.fileira][focoRes.coluna]; formaVAntes = formaResV[focoRes.fileira][focoRes.coluna]; }
   snprintf(consultaFiltrada, sizeof consultaFiltrada, "%s", consulta);
   normalizar(consulta, alvo, sizeof alvo);
   nFil = 0; nPess = 0;
@@ -1038,7 +1046,11 @@ montado:
   }
   if (nFil == 0 && painel == 1 && !buResultadosPagina()) painel = 0;
   memset(animRes, 0, sizeof animRes); memset(revRes, 0, sizeof revRes);
-  if (anterior >= 0 && focoRes.coluna < BU_MAX_POR_FIL) animRes[focoRes.fileira][focoRes.coluna] = focoAntes;
+  memset(formaRes, 0, sizeof formaRes); memset(formaResV, 0, sizeof formaResV);
+  if (anterior >= 0 && focoRes.coluna < BU_MAX_POR_FIL) {
+    animRes[focoRes.fileira][focoRes.coluna] = focoAntes;
+    formaRes[focoRes.fileira][focoRes.coluna] = formaAntes; formaResV[focoRes.fileira][focoRes.coluna] = formaVAntes;
+  }
   if (!mesmaConsulta) {
 #ifdef NV_TOUCH_UI
     toqueBuscaLimpar();
@@ -1352,6 +1364,7 @@ int busca_iniciar(void) {
   temItemFoco = 0;
   memset(animTecla, 0, sizeof animTecla);
   memset(animRes, 0, sizeof animRes); memset(revRes, 0, sizeof revRes);
+  memset(formaRes, 0, sizeof formaRes); memset(formaResV, 0, sizeof formaResV);
   memset(scrollX, 0, sizeof scrollX); memset(velX, 0, sizeof velX); memset(alvoFilX, 0, sizeof alvoFilX);
   memset(animRec, 0, sizeof animRec);
   focoRec = 0; nRecLayout = 0;
@@ -1574,11 +1587,12 @@ static void busca_evento_(const SDL_Event *e) {
           // desencontra do ESQUERDA, que no comeco da linha volta ao teclado.
           if (focoRec + 1 < nRecLayout && recLin[focoRec + 1] == recLin[focoRec])
             focoRec++;
+          else anim_borda_bater(&bordaX, 1.0f);
           break;
         case SDLK_UP:
           if (!recentesVertical(-1) && ajustes_menu_topo()) sair = 1;
           break;
-        case SDLK_DOWN: recentesVertical(1);  break;
+        case SDLK_DOWN: if (!recentesVertical(1)) anim_borda_bater(&bordaY, 1.0f); break;
         default: break;
       }
       return;
@@ -1601,6 +1615,7 @@ static void busca_evento_(const SDL_Event *e) {
             campoCursorMover(buTecladoNativo() ? TXT_HEADLINE : TXT_CALLOUT, 1)) return;
         if (campoFoco == 1 && st_voz_disponivel()) campoFoco = 2;
         else if (campoFoco < 3 && buCelDisponivel()) campoFoco = 3;
+        else anim_borda_bater(&bordaX, 1.0f);
         return;
       case SDLK_LEFT:
         // No comeco do texto, segurar ESQUERDA para ali; um novo toque sai.
@@ -1645,6 +1660,7 @@ static void busca_evento_(const SDL_Event *e) {
           if (temResultados()) { registrarConsulta(); painel = 1; }
           else if (recentesVisiveis()) recentesEntrar();
           else if (nFil > 0) painel = 1;   // Populares
+          else anim_borda_bater(&bordaX, 1.0f);
         }
         break;
       // GRADE, e nao fileiras: ver focus_mover_grade. Era daqui que saia o
@@ -1662,7 +1678,7 @@ static void busca_evento_(const SDL_Event *e) {
           else pediuRelogio = 1;
         }
         break;
-      case SDLK_DOWN:   moverTecla(0, 1); break;
+      case SDLK_DOWN:   if (!moverTecla(0, 1)) anim_borda_bater(&bordaY, 1.0f); break;
       case SDLK_RETURN: case SDLK_KP_ENTER: aplicarTecla(); break;
       default: break;
     }
@@ -1683,7 +1699,7 @@ static void busca_evento_(const SDL_Event *e) {
       // `fastHorizontalNavigationEnabled`: o web pula de 3 em 3 dentro da
       // fileira quando a preferencia esta ligada. Numa fileira de 12 cards, 4
       // toques em vez de 12 para chegar ao fim.
-      focus_mover(&focoRes, 1, 0);
+      if (!focus_mover(&focoRes, 1, 0)) anim_borda_bater(&bordaX, 1.0f);
       if (ajustes_navegacao_horizontal_rapida()) {
         focus_mover(&focoRes, 1, 0);
         focus_mover(&focoRes, 1, 0);
@@ -1709,7 +1725,7 @@ static void busca_evento_(const SDL_Event *e) {
       else if (!moveu) { if (ajustes_menu_topo()) sair = 1; else pediuRelogio = 1; }
       break;
     }
-    case SDLK_DOWN: focus_mover(&focoRes, 0,  1); break;
+    case SDLK_DOWN: if (!focus_mover(&focoRes, 0,  1)) anim_borda_bater(&bordaY, 1.0f); break;
     case SDLK_RETURN: case SDLK_KP_ENTER: abrirResultado(); break;
     default: break;
   }
@@ -2054,7 +2070,10 @@ static void busca_atualizar_(float dt, Uint32 agora) {
       float alvo = (painel == 1 && focus_indice(&focoRes, r, c)) ? 1.0f : 0.0f;
       animRes[r][c] = anim_mola(animRes[r][c], alvo, dt,
                                 alvo > animRes[r][c] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+      formaRes[r][c] = anim_foco_forma(&formaResV[r][c], formaRes[r][c], alvo > 0.5f, dt);
     }
+  anim_borda_passo(&bordaX, dt, 0);
+  anim_borda_passo(&bordaY, dt, 0);
   animCampo = anim_mola(animCampo, painel == 0 ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
   if (painel != 0) campoFoco = 0;
   animFocoCampo = anim_mola(animFocoCampo, painel == 0 && campoFoco == 1 ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
@@ -2148,6 +2167,20 @@ static void busca_atualizar_(float dt, Uint32 agora) {
 // Sem contorno em lugar nenhum: foco = superficie mais clara (campo, tile) ou
 // pilula no acento (tecla, chip). O corpo do texto e o #F3F2EF do mockup.
 #define BU_TX 243, 242, 239, 255
+
+// Cresce ate a tabela, mas nunca mais que metade do vao de cada lado: a barra de espaco
+// e o chip comprido a 1,06 encostariam no vizinho.
+static float buEscala(float w, float vao) { return fminf(NV_FOCUS_SCALE, 1.0f + vao / w); }
+// O item inteiro (placa, icone e texto) na escala do foco; o que tem o foco tambem cede
+// na ponta. O alvo do ponteiro continua o retangulo de repouso.
+static GfxTransforma buItemIni(GfxRect r, float esc, int foc) {
+  GfxTransforma t = gfx_item_ini(r, esc);
+  if (foc && (bordaX.x != 0.0f || bordaY.x != 0.0f)) gfx_transformar_sobre(0.0f, 0.0f, 1.0f, bordaX.x, bordaY.x);
+  return t;
+}
+static int buResFoco(int r, int c) { return !cenaVelha && painel == 1 && focus_indice(&focoRes, r, c); }
+static float buResForma(int r, int c) { return cenaVelha || anim_politica_reduzida ? 0.0f : formaRes[r][c]; }
+static float buResToque(int r, int c) { return foco_vivo_toque(animRes, r * 64 + c, buResFoco(r, c)); }
 
 static void buAlvoResultado(GfxRect r, PonteiroFn focar, int a, int b) {
   if (cenaVelha) return;
@@ -2260,7 +2293,7 @@ static void retCelula(int i, float x, float y, float w, Uint32 agora, float y0, 
   int r = retR[i], c = retC[i];
   float f = c < BU_MAX_POR_FIL ? animRes[r][c] : 0.0f;
   float entra = filEntraEm[r] ? revela_entra(filEntraEm[r], revela_onda_atraso(i % 3, 0), agora) : 1.0f;
-  float grupo = gfx_opacidade_grupo, esc = 1.0f + 0.05f * f;
+  float grupo = gfx_opacidade_grupo, esc = (1.0f + 0.05f * (c < BU_MAX_POR_FIL ? buResForma(r, c) : 0.0f)) * revela_entra_escala(entra);
   int ehPess = fil[r].pessoas;
   float h = ehPess ? w : w * 1.5f;
   GfxRect p = { x - w * (esc - 1.0f) * 0.5f, y - h * (esc - 1.0f) * 0.5f + (1.0f - entra) * NV_ENTRA_DY,
@@ -2435,13 +2468,16 @@ static void desenhaCampo(Uint32 agora) {
   TxtEstilo estilo = buTecladoNativo() ? TXT_HEADLINE : TXT_CALLOUT;
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
-  ajustes_ui_ilha(c, 38.0f, 0);
   { int temIme = st_ime_disponivel(), temVoz = st_voz_disponivel(),
         temCel = celb_digitar_disponivel(), temComp = buCelDisponivel();
     float d = c.h - 20.0f, my = c.y + 10.0f;
     float cx = c.x + c.w - 10.0f - d;
     float mx = temComp ? cx - 10.0f - d : cx;
     float fim = temVoz ? mx - 10.0f : temComp ? cx - 10.0f : c.x + c.w;
+    // O campo e largo: acende e so afunda no OK, sem crescer.
+    const int focC = painel == 0 && campoFoco == 1;
+    GfxTransforma trC = buItemIni(c, foco_vivo_escala(&campoFoco, 1, focC, 1.0f), focC);
+    ajustes_ui_ilha(c, 38.0f, 0);
     if ((temIme || buCursorApp()) && animFocoCampo > 0.01f) {
       const float g = gfx_opacidade_grupo;
       gfx_opacidade_grupo = g * animFocoCampo;
@@ -2458,11 +2494,14 @@ static void desenhaCampo(Uint32 agora) {
       float k = animCel;
       GfxRect bc = { cx, my, d, d };
       if (ponteiro_ativo()) ponteiro_alvo(cx - 4, c.y, d + 14, c.h, focarCampoPonteiro, NULL, 3, 0);
+      const int focB = painel == 0 && campoFoco == 3;
+      GfxTransforma tr = buItemIni(bc, foco_vivo_escala(&campoFoco, 3, focB, NV_MOTION_FOCUS_CIRCLE), focB);
       buNeutro(bc, d * 0.5f, 0.08f, 1.0f - k);
       if (k > 0.01f) buPilulaAcento(bc, d * 0.5f, k);
       { float t = anim_mistura(220.0f, (float)ajustes_tinta_foco(), k) / 255.0f;
         gfx_icone((GfxRect){ cx + d * 0.27f, my + d * 0.27f, d * 0.46f, d * 0.46f },
                   "aj_smartphone", t, t, t, 1.0f); }
+      gfx_transforma_por(tr);
     }
     if (temComp && companion_conectado_n() > 0) {
       gfx_cor((GfxRect){ cx + d - 10.0f, my + 2.0f, 8.0f, 8.0f },
@@ -2473,6 +2512,8 @@ static void desenhaCampo(Uint32 agora) {
       float k = ouve ? 1.0f : animMic;
       GfxRect m = { mx, my, d, d };
       if (ponteiro_ativo()) ponteiro_alvo(mx - 4, c.y, d + 14, c.h, focarCampoPonteiro, NULL, 2, 0);
+      const int focM = painel == 0 && campoFoco == 2;
+      GfxTransforma tr = buItemIni(m, foco_vivo_escala(&campoFoco, 2, focM, NV_MOTION_FOCUS_CIRCLE), focM);
       buNeutro(m, d * 0.5f, 0.08f, 1.0f - k);
       if (k > 0.01f) {
         if (ouve) gfx_rect((GfxRect){ mx - 12, my - 12, d + 24, d + 24 }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f,
@@ -2481,6 +2522,7 @@ static void desenhaCampo(Uint32 agora) {
       }
       { float t = anim_mistura(220.0f, (float)ajustes_tinta_foco(), k) / 255.0f;
         gfx_icone((GfxRect){ mx + d * 0.27f, my + d * 0.27f, d * 0.46f, d * 0.46f }, "aj_mic", t, t, t, 1.0f); }
+      gfx_transforma_por(tr);
     }
     { float ci = 0.62f + 0.30f * animCampo;
       gfx_icone((GfxRect){ c.x + BU_CAMPO_PADX, c.y + (c.h - 28.0f) * 0.5f, 28.0f, 28.0f },
@@ -2539,6 +2581,7 @@ static void desenhaCampo(Uint32 agora) {
         ajustes_ui_cursor(cursorX, c.y + c.h * 0.5f, 30.0f, agora, 1.0f);
       if (buUmaColuna()) gfx_sem_recorte();
     }
+    gfx_transforma_por(trC);
   }
 }
 
@@ -2555,6 +2598,8 @@ static void desenhaTeclado(void) {
       float k = animTecla[f][c];
       GfxRect t = retanguloTecla(f, c);
       ponteiro_alvo(t.x, t.y, t.w, t.h, ponteiroTecla, NULL, f, c);
+      const int foc = painel == 0 && !campoFoco && focus_indice(&focoKb, f, c);
+      GfxTransforma tr = buItemIni(t, foco_vivo_escala(animTecla, f * BU_KB_COLS + c, foc, buEscala(t.w, BU_TECLA_GAP)), foc);
       buNeutro(t, BU_TECLA_RAIO, 0.07f, 1.0f - k);
       buPilulaAcento(t, BU_TECLA_RAIO, k);
       const char *s;
@@ -2570,6 +2615,7 @@ static void desenhaTeclado(void) {
       TxtLinha l = f < kbFil ? txt_linha(TXT_G26B, s, 255, 255, 255, 255)
                              : txt_linha_corta(TXT_AJ_SEG, s, 255, 255, 255, 255, t.w - 8.0f);
       txt_desenhar_tom(l, t.x + (t.w - l.w) * 0.5f, t.y + (t.h - l.h) * 0.5f, tom, tom, tom, 1.0f);
+      gfx_transforma_por(tr);
     }
   }
 
@@ -2635,6 +2681,8 @@ static void desenhaRecentes(Uint32 agora, float dy) {
     recLin[i] = lin;
     nRecLayout = i + 1;
     buAlvoResultado(recRect[i], ponteiroRecente, i, 0);
+    const int foc = !cenaVelha && painel == 2 && i == focoRec;
+    GfxTransforma tr = buItemIni(recRect[i], cenaVelha ? 1.0f : foco_vivo_escala(animRec, i, foc, buEscala(w, BU_REC_GAP)), foc);
     buNeutro(recRect[i], 28.0f, 0.08f, 1.0f - f);
     buPilulaAcento(recRect[i], 28.0f, f);
     txt_desenhar_tom(l, x + BU_REC_PADX, y + (BU_REC_H - l.h) * 0.5f, tinta, tinta, tinta,
@@ -2645,6 +2693,7 @@ static void desenhaRecentes(Uint32 agora, float dy) {
       GfxRect barra = { x + BU_REC_PADX, y + BU_REC_H - 10.0f, (w - 2.0f * BU_REC_PADX) * p, 4.0f };
       if (barra.w > 1.0f) gfx_cor(barra, 0.5f, t / 255.0f, t / 255.0f, t / 255.0f, 0.9f);
     }
+    gfx_transforma_por(tr);
     x += w + BU_REC_GAP;
   }
   sugDesloc = (y - dy) + BU_REC_H + BU_SECAO_GAP - BU_RES_Y;
@@ -2740,8 +2789,10 @@ static void desenhaResultadosCena(Uint32 agora) {
         buAlvoResultado((GfxRect){av.x - 12.0f, cy - 8.0f, w + 30.0f, BU_PESS_AV + 16.0f},
                         ponteiroResultado, r, c);
         gfx_opacidade_grupo = grupo * entra;
+        GfxRect pil = { av.x - 12.0f, BU_DESKTOP ? cy - 8.0f : av.y - 8.0f, w + 30.0f, BU_PESS_AV + 16.0f };
+        GfxTransforma tr = buItemIni(pil, (1.0f + (buEscala(pil.w, 16.0f) - 1.0f) * buResForma(r, c)) *
+                                          revela_entra_escala(entra) * buResToque(r, c), buResFoco(r, c));
         if (f > 0.01f) {
-          GfxRect pil = { av.x - 12.0f, BU_DESKTOP ? cy - 8.0f : av.y - 8.0f, w + 30.0f, BU_PESS_AV + 16.0f };
           gfx_opacidade_grupo = grupo * entra * f;
           ajustes_ui_foco_linha(pil, pil.h * 0.5f);
           gfx_opacidade_grupo = grupo * entra;
@@ -2761,6 +2812,7 @@ static void desenhaResultadosCena(Uint32 agora) {
         txt_desenhar_alpha(nm, av.x + BU_PESS_AV + 14.0f, av.y + (BU_PESS_AV - nm.h) * 0.5f,
                            anim_mistura(0.75f, 1.0f, f));
 #endif
+        gfx_transforma_por(tr);
       }
       gfx_opacidade_grupo = grupo;
       continue;
@@ -2775,6 +2827,8 @@ static void desenhaResultadosCena(Uint32 agora) {
       GfxRect t = { BU_RES_X, cy + (1.0f - entra) * NV_ENTRA_DY, larg, BU_MELHOR_H };
       buAlvoResultado((GfxRect){BU_RES_X, cy, larg, BU_MELHOR_H}, ponteiroResultado, r, 0);
       gfx_opacidade_grupo = grupo * entra;
+      // Largo: acende e afunda, sem crescer.
+      GfxTransforma tr = buItemIni(t, revela_entra_escala(entra) * buResToque(r, 0), buResFoco(r, 0));
       if (BU_DESKTOP) {
         ajustes_ui_neutro(t, 26.0f, .06f);
         gfx_anel(t,26.0f/t.h,1.333f,.85f,.82f,.78f,.18f);
@@ -2816,6 +2870,7 @@ static void desenhaResultadosCena(Uint32 agora) {
           itemFoco.meta   = ci->meta;
           temItemFoco = 1;
         } }
+      gfx_transforma_por(tr);
       gfx_opacidade_grupo = grupo;
       continue;
     }
@@ -2843,8 +2898,12 @@ static void desenhaResultadosCena(Uint32 agora) {
           }
           float entra = filEntraEm[r]
                       ? revela_entra(filEntraEm[r], revela_onda_atraso(c - c0, 0), agora) : 1.0f;
-          float esc = 1.0f + 0.05f * f;
-          GfxRect p = { px - cw * (esc - 1.0f) * 0.5f, cy - ch * (esc - 1.0f) * 0.5f - 6.0f * f
+          // A pose e a de sempre (5% e 6 px); quem a leva la e a mola do foco.
+          const int foc = buResFoco(r, c);
+          const float fe = buResForma(r, c);
+          float esc = (1.0f + 0.05f * fe) * revela_entra_escala(entra) * buResToque(r, c);
+          GfxRect p = { px - cw * (esc - 1.0f) * 0.5f + (foc ? bordaX.x : 0.0f),
+                        cy - ch * (esc - 1.0f) * 0.5f - 6.0f * fe + (foc ? bordaY.x : 0.0f)
                           + (1.0f - entra) * NV_ENTRA_DY, cw * esc, ch * esc };
           float raio = 14.0f / p.h;
           gfx_opacidade_grupo = grupo * entra;

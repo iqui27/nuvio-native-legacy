@@ -47,6 +47,7 @@
 #include "text.h"
 #include "tex_cache.h"
 #include "anim.h"
+#include "sense_movimento.h"
 #include "layout.h"
 #include "segurar.h"
 #include "ajustes.h"
@@ -177,6 +178,7 @@ typedef struct {
 static Linha lin[SP_MAX_LIN];
 static int   nLin;
 static float animLin[SP_MAX_LIN], entraLin[SP_MAX_LIN];
+static float entraSeg[SP_MAX_LIN];   // s desde que a linha apareceu; negativo = a vez dela na cascata
 
 // --- Estado ----------------------------------------------------------------------
 static int   aberto;
@@ -189,12 +191,14 @@ static char  consultaRealce[SP_MAX_TXT * 2];   // o termo realcado no modo guia
 static int   retornoAjustesValido;
 static char  retornoAjustesConsulta[SP_MAX_TXT];
 static char  retornoAjustesChave[96];
-static float entrada;              // 0..1 (mola)
+static float entrada, entradaV;    // 0..1 (mola)
+// A seta alem da ponta: a lista ou o teclado cede e volta.
+static AnimBorda bordaX, bordaY;
 // Onde esta o foco. O teclado do app so existe com kbAberto.
 enum { P_CAMPO = 0, P_MIC, P_TECLADO, P_LISTA, P_CEL };
 static int   painel;
 static int   kbAberto;
-static float kbAnim;               // 0..1, o teclado do app entrando
+static float kbAnim, kbAnimV;      // 0..1, o teclado do app entrando
 static float corpoH, corpoV;       // altura do corpo (mola da ilha) e velocidade
 static float animMic;
 static int   focoL = -1;           // linha focada (indice em lin)
@@ -960,7 +964,7 @@ static void remontar(void) {
   // Publicacao durante a montagem deve continuar pendente no proximo quadro.
   ultimaRevCatalogo = cat_revisao_itens();
   if (focoL >= 0 && focoL < nLin) snprintf(chaveFoco, sizeof chaveFoco, "%s", lin[focoL].chave);
-  for (i = 0; i < nLin; i++) { memcpy(chavesAntes[i], lin[i].chave, 96); entraAntes[i] = entraLin[i]; }
+  for (i = 0; i < nLin; i++) { memcpy(chavesAntes[i], lin[i].chave, 96); entraAntes[i] = entraSeg[i]; }
   snprintf(montada, sizeof montada, "%s", consulta);
   nLin = 0;
   busca_normalizar(consulta, alvo, sizeof alvo);
@@ -1014,9 +1018,10 @@ static void remontar(void) {
       // Sem vao extra antes de um grupo: os 50 px do cabecalho ja sao o
       // "22 em cima, 10 embaixo" do kicker do mockup.
       lin[i].y = y; y += lin[i].h;
-      entraLin[i] = 0.0f;
+      entraSeg[i] = -(float)(i < 7 ? i : 7) * (float)NV_MOTION_STAGGER_MS / 1000.0f;
       for (j = 0; j < nAntes; j++)
-        if (lin[i].chave[0] && !strcmp(chavesAntes[j], lin[i].chave)) { entraLin[i] = entraAntes[j]; break; }
+        if (lin[i].chave[0] && !strcmp(chavesAntes[j], lin[i].chave)) { entraSeg[i] = entraAntes[j]; break; }
+      entraLin[i] = anim_chegar(entraSeg[i]);
     } }
   memset(animLin, 0, sizeof animLin);
   focoL = -1;
@@ -1146,7 +1151,7 @@ static void spotAbrirBase(int voz, int tecladoAuto) {
   if (!modoAjustes && !modoTV) guia_preparar_busca();
   aberto = 1;
   painel = P_CAMPO; kbF = 0; kbC = 0;
-  kbAberto = 0; kbAnim = 0.0f; spBW = SP_BW_BASE;
+  kbAberto = 0; kbAnim = kbAnimV = 0.0f; bordaX = bordaY = (AnimBorda){ 0 }; spBW = SP_BW_BASE;
   corpoH = corpoV = 0.0f; animMic = 0.0f; nivelVoz = 0.0f;
   nConsulta = 0; consulta[0] = 0; montada[0] = 0; cursorApp = -1;
   scrollY = scrollAlvo = velY = 0.0f;
@@ -1357,7 +1362,7 @@ static void moverLista(int d) {
   for (;;) {
     i += d;
     if (i < 0) { if (d < 0) painel = P_CAMPO; return; }
-    if (i >= nLin) return;
+    if (i >= nLin) { anim_borda_bater(&bordaY, 1.0f); return; }
     if (focavel(lin[i].tipo)) { focoL = i; return; }
   }
 }
@@ -1389,7 +1394,7 @@ static void kbMover(int dx, int dy) {
   if (dy) {
     int nf = kbF + dy;
     if (nf < 0) { painel = P_CAMPO; return; }   // cima da primeira fileira: o campo
-    if (nf > kbFil) return;
+    if (nf > kbFil) { anim_borda_bater(&bordaY, 1.0f); return; }
     // Entre a grade e a fileira de comandos o x e o que conta: a coluna da
     // tecla mais perto do centro da tecla de onde se saiu.
     { GfxRect a = teclaRect(kbF, kbC);
@@ -1404,7 +1409,7 @@ static void kbMover(int dx, int dy) {
       kbF = nf; kbC = alvo; }
     return;
   }
-  if (dx < 0) { if (kbC > 0) kbC--; return; }
+  if (dx < 0) { if (kbC > 0) kbC--; else anim_borda_bater(&bordaX, -1.0f); return; }
   if (kbC + 1 < kbColunas(kbF)) kbC++;
   else entrarLista();
 }
@@ -1519,6 +1524,7 @@ void spot_evento(const SDL_Event *e) {
           if (painel == P_CAMPO && spCursorApp() && busca_cursor_mover(consulta, &cursorApp, 1)) break;
           if (painel == P_CAMPO && ditadoDisponivel()) painel = P_MIC;
           else if (painel != P_CEL && celDisponivel()) painel = P_CEL;
+          else if (painel != P_CAMPO) fila_borda(1);
           break;
         case SDLK_LEFT:
           if (painel == P_CAMPO && spCursorApp()) { busca_cursor_mover(consulta, &cursorApp, -1); break; }
@@ -1592,10 +1598,16 @@ static float molaIlha(float *v, float x, float alvo, float dt) {
 
 void spot_atualizar(float dt, Uint32 agora) {
   int i, f, c;
-  entrada = anim_mola(entrada, aberto ? 1.0f : 0.0f, dt, aberto ? 16.0f : 22.0f);
+  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {   // so o fade
+    entrada = anim_clamp(entrada + (aberto ? dt : -dt) * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f);
+    entradaV = 0.0f;
+  } else if (aberto) entrada = mov_mola_assenta(&entradaV, entrada, 1.0f, dt, MOV_FOLHA);
+  else entrada = mov_mola_assenta(&entradaV, entrada, 0.0f, dt, MOV_SAIR);
+  anim_borda_passo(&bordaX, dt, ajustes_animacoes_reduzidas());
+  anim_borda_passo(&bordaY, dt, ajustes_animacoes_reduzidas());
   if (!aberto) {
     if (entrada < 0.004f) {
-      entrada = 0.0f;
+      entrada = entradaV = 0.0f;
 #ifdef NV_TOUCH_UI
       gfx_mini_liberar(&previaAjuste);
 #endif
@@ -1617,7 +1629,8 @@ void spot_atualizar(float dt, Uint32 agora) {
   }
   corpoH = molaIlha(&corpoV, corpoH, corpoAlvo(), dt);
   if (corpoH < 0.0f) { corpoH = 0.0f; if (corpoV < 0.0f) corpoV = 0.0f; }
-  kbAnim = anim_mola(kbAnim, kbAberto ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  if (kbAberto) kbAnim = mov_mola_assenta(&kbAnimV, kbAnim, 1.0f, dt, MOV_FOLHA);
+  else kbAnim = mov_mola_assenta(&kbAnimV, kbAnim, 0.0f, dt, MOV_SAIR);
   spBW = anim_mistura(SP_BW_BASE, SP_BW_KB, anim_suave(kbAnim));
 #ifdef NV_TOUCH_UI
   if (spTelefone() && kbAberto) {
@@ -1641,7 +1654,8 @@ void spot_atualizar(float dt, Uint32 agora) {
   for (i = 0; i < nLin; i++) {
     float alvo = (painel == P_LISTA && i == focoL) ? 1.0f : 0.0f;
     animLin[i] = anim_mola(animLin[i], alvo, dt, NV_MOLA_FOCO);
-    entraLin[i] = anim_mola(entraLin[i], 1.0f, dt, 14.0f);
+    entraSeg[i] += dt;
+    entraLin[i] = anim_chegar(entraSeg[i]);
   }
   if (painel == P_LISTA && okPress && !okLongo && segurar_venceu(agora, okDesde ? okDesde : 1, "spotlight recentes")) {
     okLongo = 1;
@@ -1670,7 +1684,7 @@ void spot_atualizar(float dt, Uint32 agora) {
     // A rolagem direta continua livre; a navegacao por teclas retoma o foco.
     if (painel == P_LISTA && focoL >= 0 && focoL < nLin) {
       float vis = corpoH - SP_CPAD_T - SP_CPAD_B - SP_RODAPE_H - spListaDesloc();
-      float topo = lin[focoL].y + (1.0f - entraLin[focoL]) * 10.0f;
+      float topo = lin[focoL].y + (1.0f - entraLin[focoL]) * (float)NV_MOTION_ENTER_DY;
       if (vis >= lin[focoL].h) {
         float y = anim_clamp(scrollY, topo + lin[focoL].h - vis, topo);
         if (y != scrollY) { scrollY = y; velY = 0.0f; }
@@ -1822,6 +1836,9 @@ static void desenhaCampo(float dy, float a, Uint32 agora) {
     float cy = barra.y + (barra.h - d) * 0.5f;
     float k = animMic;
     if (ponteiro_ativo()) ponteiro_alvo(cx - 8, barra.y, d + 16, barra.h, focarCampo, NULL, 1, 0);
+    // Falar e Celular sao dois circulos soltos: crescem e abrem espaco (movfoco.h).
+    GfxTransforma tr = movfoco_ini((GfxRect){ cx, cy, d, d },
+                                   fila_pose(&animMic, 0, 0, painel == P_MIC ? 0 : painel == P_CEL ? 1 : -1, MOVF_CIRCULO));
     if (ouve) {
       float anel = 10.0f + 26.0f * nivelVoz + 4.0f * SDL_sinf(agora * 0.006f);
       float aro = 6.0f + 20.0f * nivelVoz;
@@ -1850,12 +1867,15 @@ static void desenhaCampo(float dy, float a, Uint32 agora) {
     { int t = (ouve || k > 0.5f) ? ajustes_tinta_foco() : 224;
       gfx_icone((GfxRect){ cx + 14, cy + 14, d - 28, d - 28 }, "aj_mic",
                 t / 255.0f, t / 255.0f, t / 255.0f, a); }
+    movfoco_fim(tr);
   }
-  // CELULAR: o ultimo da barra, sempre na mesma ponta.
+  // CELULAR: o ultimo da barra, sempre na mesma ponta. O tamanho dele e de celb_botao.
   if (celDisponivel()) {
     float d = SP_MIC_D;
-    celb_botao(CELB_SPOT, (GfxRect){ barra.x + barra.w - 12.0f - d, barra.y + (barra.h - d) * 0.5f, d, d },
-               painel == P_CEL, focarCampo, 2, 0, a);
+    GfxRect rc = { barra.x + barra.w - 12.0f - d, barra.y + (barra.h - d) * 0.5f, d, d };
+    GfxTransforma tr = movfoco_ini(rc, fila_pose(&animMic, 0, 1, painel == P_MIC ? 0 : painel == P_CEL ? 1 : -1, 1.0f));
+    celb_botao(CELB_SPOT, rc, painel == P_CEL, focarCampo, 2, 0, a);
+    movfoco_fim(tr);
   }
 }
 
@@ -1877,11 +1897,11 @@ static void desenhaTeclado(float dy, float a) {
   ajustes_acento(&ar, &ag, &ab);
   for (f = 0; f <= kbFil; f++)
     for (c = 0; c < kbColunas(f); c++) {
-      float k = animTecla[f][c], esc = 1.0f + 0.08f * k;
+      float k = animTecla[f][c], esc = foco_vivo_escala(animTecla, f * SP_KB_COLS + c, painel == P_TECLADO && f == kbF && c == kbC, 1.08f);
       GfxRect b = teclaRect(f, c), t;
       const char *s = "", *ic = NULL;
       int tom;
-      b.y += dy; b.x += sx;
+      b.y += dy + bordaY.x; b.x += sx + bordaX.x;
       t = (GfxRect){ b.x - b.w * (esc - 1) * 0.5f, b.y - b.h * (esc - 1) * 0.5f, b.w * esc, b.h * esc };
       // Tecla em repouso: branco a 7 % no vidro, cinza opaco no solido; o foco
       // e a pilula cheia no acento (foco de botao), como ja era.
@@ -2259,9 +2279,16 @@ static void desenhaLista(float dy, float a) {
     float y = topo + lin[i].y - scrollY;
     float e = entraLin[i];
     if (y > topo + vis + 20.0f || y + lin[i].h < topo - 20.0f) continue;
-    if (!spTelefone() && lin[i].h <= vis && y + lin[i].h + (1.0f - e) * 10.0f > topo + vis + 0.1f) continue;
-    // Linha nova sobe 10 px e acende; a que ja estava fica parada.
-    desenhaLinha(i, listaX, y + (1.0f - e) * 10.0f, a * e);
+    if (!spTelefone() && lin[i].h <= vis && y + lin[i].h > topo + vis + 0.1f) continue;
+    // Linha nova sobe e acende em cascata, cortada pela borda; a que ja estava fica
+    // parada. Em foco a linha larga so acende e afunda no OK (menos a que traz a previa
+    // de Ajustes, que mede a tela).
+    { float yl = y + (1.0f - e) * (float)NV_MOTION_ENTER_DY + (painel == P_LISTA ? bordaY.x : 0.0f);
+      float esc = foco_vivo_escala(lin, i, painel == P_LISTA && i == focoL, 1.0f);
+      GfxTransforma tr = gfx_item_ini((GfxRect){ listaX, yl, listaW, lin[i].h },
+                                      lin[i].tipo == L_AJUSTE && lin[i].ref2 == 1 ? 1.0f : esc);
+      desenhaLinha(i, listaX, yl, a * e);
+      gfx_transforma_por(tr); }
   }
   gfx_sem_recorte();
 }
@@ -2310,8 +2337,8 @@ static void spot_desenharCorpo_(Uint32 agora, int veuPronto) {
   float a, dy;
   GfxRect sup;
   if (entrada < 0.004f) return;
-  a = anim_suave(entrada);
-  dy = (1.0f - a) * -24.0f;
+  a = anim_clamp(entrada, 0.0f, 1.0f);
+  dy = anim_politica_reduzida || ajustes_animacoes_reduzidas() ? 0.0f : (1.0f - entrada) * -(float)NV_MOTION_ENTER_DY;
   ponteiro_camada();
 #ifdef NV_TOUCH_UI
   toqueTeclado.offset = NULL;

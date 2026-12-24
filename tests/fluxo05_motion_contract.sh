@@ -11,7 +11,7 @@ grep -Eq '^#define F05_DUR_REDUZIDO_MS[[:space:]]+120\.0' src/f05_mov.h \
   && pass 'reduced motion fade is 120 ms' || fail 'reduced motion fade token drifted'
 grep -Eq 'F05_DUR_REDUZIDO_MS / 1000\.0f' src/guiav5_esportes_hub.inc \
   && pass 'Hub uses the reduced motion fade token' || fail 'Hub reduced motion fade missing'
-grep -Eq 'F05_DUR_VEU_MS / 1000\.0f' src/guiav5_esportes_hub.inc \
+grep -Eq 'ms / \(float\)F05_DUR_VEU_MS' src/guiav5_esportes_hub.inc \
   && pass 'Hub uses the normal fade token' || fail 'Hub normal fade missing'
 grep -Eq 'gs_hero_prev = gs_hero_idx;' src/guiav5_esportes_hub.inc \
   && pass 'hero keeps the displayed card as transition origin' || fail 'hero transition origin is discarded'

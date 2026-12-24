@@ -178,12 +178,14 @@ static float mv_pill(int id,const char *icon,const char *txt,float x,float y,int
   float f=gv_ff_de(&dono,id,nav<0&&focus==id&&!sem_foco),s=gv_ff_de(&donoSel,id,sel),ax=x,ay=y;
   int sol=!ajustes_vidro();
   r=gv_ff_ceder(r,f);x=r.x;y=r.y;
+  GfxTransforma pose=gv_solto_ini(&dono,id,nav<0&&focus==id&&!sem_foco,r,MOVF_BOTAO);
   if(f<1)gd_cor(r,h*0.5f,gd_mistura(sol?NV_C_SOLID_KEY:NV_C_GLASS_KEY,sol?NV_C_SOLID_SEG_ON:NV_C_GLASS_SEG_ON,s),1);
   plrui_pilula_foco(r,f);
   unsigned ink=gd_mistura(NV_C_TEXT_PRIMARY,gd_tinta_foco(),gv_ff_tinta(f));
   float tx=x+24.0f;
-  if(icon&&icon[0]){gd_icone(icon,tx,y+(h-20.0f)*0.5f,20.0f,ink);tx+=28.0f;}
+  if(icon&&icon[0]){gv_solto_icone((GfxRect){tx,y+(h-20.0f)*0.5f,20.0f,20.0f},icon,GFX_TOK_RGB(ink),GFX_TOK_A(ink));tx+=28.0f;}
   gd_tx(GD_BODYL,txt,ink,tx,y+(h-gd_caixa(GD_BODYL))*0.5f,w-(tx-x)-20.0f);
+  gfx_transforma_por(pose);
   if(!sem_foco){ponteiro_alvo(ax,ay,r.w,r.h,point_focus,point_activate,id,0);reg_focus(id,ax,ay,r.w,r.h);}
   return w;
 }
@@ -582,11 +584,13 @@ static float mv_ilha_linha(int id,const char *icon,const char *rot,const char *a
   float h=duas?67.0f:43.0f;
   GfxRect r={x,y,w,h};
   float f=gv_ff_de(gv_ff_dono(id),id,nav<0&&focus==id&&!sem_foco),v=gv_ff_tinta(f);
+  GfxTransforma pose=gv_ff_ini(gv_ff_dono(id),id,nav<0&&focus==id&&!sem_foco,r,1);
   gd_papel_foco(r,NV_R_TILE,f);
   unsigned ink=gd_mistura(mv_linha_apagada?NV_C_GLASS_FG_45:NV_C_GLASS_FG,GD_PAPEL_TINTA,v);
   if(icon&&icon[0])gd_icone(icon,x+20.0f,y+(h-24.0f)*0.5f,24.0f,ink);
   gd_tx(GD_BODYL,rot,ink,x+60.0f,y+8.0f,w-80.0f-mv_linha_folga);
   if(duas)gd_tx(GD_APOIO,apoio,gd_mistura(mv_linha_apagada?NV_C_GLASS_FG_66:NV_C_TEXT_SECONDARY,GD_PAPEL_TINTA,v),x+60.0f,y+37.0f,w-80.0f);
+  gfx_transforma_por(pose);
   if(!sem_foco){
     ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,id,0);
     reg_focus(id,r.x,r.y,r.w,r.h);
@@ -644,12 +648,12 @@ static GfxRect mv_folha_corpo(float h,const char *tit){
   if(!sem_foco&&fabsf(h-mv_folha.h)>.5f){
     /* Outra folha, ou a lista mudou de tamanho: a altura parte da que se ve. */
     if(mv_folha.h>0){
-      f05_trecho_iniciar(&mv_folha.tr,(double)mv_folha.h_vis,(double)h,gv_reduzir_movimento()?0.0:F05_DUR_ILHA_ABRIR_MS);
+      f05_trecho_iniciar(&mv_folha.tr,(double)mv_folha.h_vis,(double)h,gv_reduzir_movimento()?0.0:F05_DUR_ILHA_MOLA_MS);
       if(!mv_folha.troca){mv_folha.troca=1;mv_folha.t_ms=F05_DUR_ILHA_ABRIR_MS;}
     }
     mv_folha.h=h;
   }
-  mv_folha.h_vis=mv_folha.troca&&f05_trecho_ativo(&mv_folha.tr)?(float)f05_trecho_valor_expo(&mv_folha.tr):h;
+  mv_folha.h_vis=mv_folha.troca&&f05_trecho_ativo(&mv_folha.tr)?(float)f05_trecho_valor_folha(&mv_folha.tr):h;
   return gd_folha_corpo_w(640,(int)(mv_folha.h_vis+.5f),tit);
 }
 static void mv_folha_fechar(void){
@@ -671,10 +675,12 @@ static void mv_escolher_folha(void){
   GfxRect campo={x,118,w,64};
   int f=nav<0&&focus==899&&!sem_foco;
   float fc=gv_ff_de(gv_ff_dono(899),899,f),v=gv_ff_tinta(fc);
+  GfxTransforma pose=gv_ff_ini(gv_ff_dono(899),899,f,campo,1);
   if(fc<1)gd_cor(campo,NV_R_TILE,ajustes_vidro()?NV_C_GLASS_KEY:NV_C_SOLID_KEY,1);
   gd_papel_foco(campo,NV_R_TILE,fc);
   gd_icone("aj_search",x+20,138,24,gd_mistura(NV_C_GLASS_FG,GD_PAPEL_TINTA,v));
   gd_tx(GD_BODYL,query[0]?query:i18n("Buscar canal"),gd_mistura(query[0]?NV_C_GLASS_FG:NV_C_GLASS_FG_66,GD_PAPEL_TINTA,v),x+56,137,w-80);
+  gfx_transforma_por(pose);
   if(!sem_foco){ponteiro_alvo(x,118,w,64,point_focus,point_activate,899,0);reg_focus(899,x,118,w,64);}
   float alvo=rol,lim=fmaxf(0,total-area);
   if(fy>=0){if(fy+59-alvo>area-59)alvo=fy+118-area;if(fy-alvo<59)alvo=fy-59;}
@@ -706,7 +712,10 @@ static void mv_escolher_folha(void){
     if(cortada&&!foc)sem_foco=1;
     mv_linha_apagada=p->disabled;mv_linha_folga=ew;
     mv_ilha_linha(900+i,p->fav?"aj_star":"aj_tv",guia_nome_tela(p->it.name,nb,sizeof nb),NULL,x,y,w);
+    /* O estado afunda junto com a linha dele. */
+    pose=est?gv_ff_ini(gv_ff_dono(900+i),900+i,foc,(GfxRect){x,y,w,43},1):gfx_transforma_ler();
     if(est)gd_tx(GD_APOIO,est,gd_mistura(NV_C_GLASS_FG_45,GD_PAPEL_TINTA,gv_ff_tinta(gv_ff_de(gv_ff_dono(900+i),900+i,foc))),x+w-20-(ew-28),y+(43-gd_caixa(GD_APOIO))*.5f,ew);
+    gfx_transforma_por(pose);
     mv_linha_apagada=0;mv_linha_folga=0;sem_foco=sf;
     y+=h;
   }

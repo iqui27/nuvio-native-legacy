@@ -677,6 +677,7 @@ void srvsetup_evento(const SDL_Event *e) {
   if (teclado_aberto()) { teclado_evento(e); return; }
   if (e->type != SDL_KEYDOWN || e->key.repeat) return;
   SDL_Keycode k = e->key.keysym.sym;
+  if (sfTv()) tfSeta(&sf, k);
   if (nv_tecla_voltar(e)) back();
   else if (k == SDLK_LEFT || k == SDLK_UP || k == SDLK_RIGHT || k == SDLK_DOWN) {
     if (sfTv() && sfSeta(k)) return;
@@ -716,7 +717,7 @@ void srvsetup_atualizar(Uint32 now) {
   page = reduced ? 1 : anim_rampa(page, 1, dt, T21_ENTER_MS);
   // Shell growth accompanies the existing page ramp; content keeps its timing.
   sheetShape = mov_mola_assenta(&sheetVelocity, sheetShape, opened ? 1 : 0,
-    dt, MOV_PILULA_W * 4, MOV_MODAL_Z);
+    dt, opened ? (float)NV_MOTION_SHEET_W : (float)NV_MOTION_OUT_W, opened ? NV_MOTION_SHEET_Z : 1.0f);
   // The step rail walks to the new step instead of relabelling in place.
   stepAnim = reduced || stepAnim < 0 ? stepOf(screen) : anim_mola(stepAnim, stepOf(screen), dt, NV_MOLA_TELA);
   if (page >= 1) gfx_mini_liberar(&previousPage);

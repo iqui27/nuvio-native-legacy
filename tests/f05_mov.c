@@ -70,7 +70,8 @@ static int verificar_curva_live_csv(const char *path, int *out_rows) {
     }
     linha[strcspn(linha, "\r\n")] = '\0';
     b = f05_B((double)t / F05_DUR_MORF_MS);
-    e = f05_ilha_abrir((double)t);
+    /* A tabela e da curva antiga; a Ilha agora usa a mola (conferida nos helpers). */
+    e = f05_expo((double)t / F05_DUR_ILHA_ABRIR_MS);
     snprintf(esperada, sizeof(esperada),
              "%.3f,%.6f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%d",
              (double)t,
@@ -179,7 +180,7 @@ int main(int argc, char **argv) {
   CHECK_LIVE(f05_t4_dock_y(f05_B(0.0 / 500.0)) == 451.0);
   CHECK_LIVE(f05_t4_dock_y(f05_B(500.0 / 500.0)) == 147.0);
   CHECK_LIVE(fabs(f05_t4_dock_y(f05_B(65.0 / 500.0)) - 299.0674) < 0.01);
-  CHECK_LIVE(fabs(f05_mix(1515.0, 48.0, f05_ilha_abrir(44.0)) - 615.1964) < 0.01);
+  CHECK_LIVE(fabs(f05_mix(1515.0, 48.0, f05_expo(44.0 / F05_DUR_ILHA_ABRIR_MS)) - 615.1964) < 0.01);
   CHECK_LIVE(f05_ilha_conteudo_alfa(40.0) == 0.0);
   CHECK_LIVE(f05_ilha_conteudo_alfa(120.0) == 0.5);
   CHECK_LIVE(f05_ilha_conteudo_alfa(200.0) == 1.0);
@@ -284,7 +285,7 @@ int main(int argc, char **argv) {
                  "T0b-R destino 720");
   }
   {
-    F05Ilha il;
+    F05Ilha il = {0};
     double frac_meio, cont_meio;
     f05_ilha_iniciar_abrir(&il, 0);
     f05_ilha_avancar(&il, 160.0);
@@ -292,9 +293,23 @@ int main(int argc, char **argv) {
     cont_meio = f05_ilha_conteudo_alfa_atual(&il);
     CHECK_HELPER(fabs(cont_meio - 0.75) < 1e-9, "ilha conteudo 160ms");
     f05_ilha_iniciar_fechar(&il, 0);
-    CHECK_HELPER(fabs(il.dur_ms - 90.0) < 1e-9, "ilha fechar proporcional 180*0.5");
+    CHECK_HELPER(fabs(frac_meio - 0.7964) < 1e-3, "ilha na mola das folhas em 160ms");
     CHECK_HELPER(fabs(f05_ilha_caixa_frac(&il) - frac_meio) < 1e-12, "ilha fechar sem salto");
-    f05_ilha_avancar(&il, 90.0);
+    CHECK_HELPER(il.origem_vel > 0.0, "ilha fecha com a velocidade que tinha");
+    f05_ilha_avancar(&il, 80.0);
+    CHECK_HELPER(il.ativa && f05_ilha_conteudo_alfa_atual(&il) == 0.0, "texto sai em 80ms");
+    frac_meio = f05_ilha_caixa_frac(&il);
+    f05_ilha_iniciar_abrir(&il, 0);
+    CHECK_HELPER(fabs(f05_ilha_caixa_frac(&il) - frac_meio) < 0.02, "ilha reabre sem salto");
+    {
+      double t, pico = 0.0;
+      for (t = 0.0; t <= F05_DUR_ILHA_MOLA_MS; t += 1.0) pico = fmax(pico, f05_ilha_abrir(t));
+      CHECK_HELPER(pico > 1.0 && pico < 1.01, "repique da folha abaixo de 1%");
+      CHECK_HELPER(fabs(f05_ilha_abrir(F05_DUR_ILHA_MOLA_MS - 0.01) - 1.0) < 1e-3, "abrir assenta sem degrau");
+      CHECK_HELPER(f05_ilha_recolher(F05_DUR_ILHA_SAIR_MS - 0.01, 1.0, 0.0) < 2e-3, "recolher assenta sem degrau");
+    }
+    f05_ilha_iniciar_fechar(&il, 0);
+    f05_ilha_avancar(&il, F05_DUR_ILHA_SAIR_MS);
     CHECK_HELPER(!il.ativa && f05_ilha_caixa_frac(&il) == 0.0, "ilha fechada");
 
     f05_ilha_iniciar_abrir(&il, 1);

@@ -20,6 +20,7 @@
 #include "movimento.h"
 #include "revela.h"
 #include "botoes.h"
+#include "focovivo.h"
 #include "idioma.h"
 #include "ponteiro.h"
 #include "text.h"
@@ -233,6 +234,19 @@ static float qf(int id) {
   if (t1Nova.dir || t2Seg.ativo || t3.movimento.dir || t7Dip.ativo) return (float)(foco == id);
   return (id >= 0 && id < MAX_FOCOS) ? focos[id] : 0.0f;
 }
+// O TAMANHO sai do mesmo foco (movimento.h), com a mola que passa um pouco e volta; a luz
+// fica em focos[]. O alvo do ponteiro e sempre o do repouso.
+static AnimBorda cqBordaX, cqBordaY;   // seta alem do ultimo item
+static GfxTransforma cqItemIni(GfxRect r, int id, float max) {
+  if (view == V_JDET && travaui_foco_espera()) return gfx_transforma_ler();
+  // No T3 o cristal parte do cartao em repouso: o cartao nao pode estar crescido.
+  int meu = aberto && foco == id && !t3.movimento.dir;
+  GfxTransforma t = gfx_item_ini(r, foco_vivo_escala(focos, id, meu, max));
+  if (meu && (cqBordaX.x != 0.f || cqBordaY.x != 0.f)) gfx_transformar_sobre(0, 0, 1, cqBordaX.x, cqBordaY.x);
+  return t;
+}
+// Cresce o padrao, mas nunca mais que 12 px de cada lado: e o respiro entre os cartoes.
+static float cq_max(GfxRect r) { return fminf(NV_FOCUS_SCALE, 1.f + 24.f / r.w); }
 static Uint32 backUltimo;
 static int backPressionado, backVisto;
 static CqEstado st;
@@ -701,8 +715,11 @@ static GfxRect r_pessoa(int i) {
   r.y += i * (r.h + NV_SP_ICON_LABEL);
   return r;
 }
+// O tamanho da folha anda na mola das folhas; o alfa segue no relogio do T1.
+static float t1Forma, t1FormaV;
+static float topoRola, topoRolaV, modalRola, modalRolaV;   // onde a grade e a lista estao agora
 static float t1_escala(void) {
-  return t1Nova.red ? 1 : f07_folha_escala(t1Nova.v);
+  return t1Nova.red ? 1 : f07_folha_escala(t1Forma);
 }
 
 static GfxRect t1_alvo(GfxRect r) {
@@ -1220,6 +1237,14 @@ static void mover(int dx, int dy) {
   }
   mover_geo(dx, dy);
   garantir_visivel();
+}
+
+// A seta que nao muda nada encontra a ponta: o item em foco cede e volta.
+static void mover_ou_ceder(int dx, int dy) {
+  int f = foco, v = view, s = hubSub, m = modalOff, d = t2Descer;
+  mover(dx, dy);
+  if (f != foco || v != view || s != hubSub || m != modalOff || d != t2Descer) return;
+  anim_borda_bater(dx ? &cqBordaX : &cqBordaY, (float)(dx ? dx : dy));
 }
 
 // T3 nasce apenas do cartao ou heroi visivel. Atalhos externos e a lista
@@ -1804,13 +1829,13 @@ static void conquistas_evento_(const SDL_Event *e) {
     return;
   }
   if (k == SDLK_LEFT)
-    mover(-1, 0);
+    mover_ou_ceder(-1, 0);
   else if (k == SDLK_RIGHT)
-    mover(1, 0);
+    mover_ou_ceder(1, 0);
   else if (k == SDLK_UP)
-    mover(0, -1);
+    mover_ou_ceder(0, -1);
   else if (k == SDLK_DOWN)
-    mover(0, 1);
+    mover_ou_ceder(0, 1);
   else if (k == SDLK_TAB) {
     if (view == V_HUB && !modalNova) {
       foco = hubSub == HUB_JORNADAS ? T_HUB_CONQ : T_HUB_JOR;
@@ -1991,8 +2016,9 @@ static float alfa_alvo(int id, float pagina) {
   return foco == id && (t7Dip.ativo || (t3.movimento.dir && t3.movimento.red)) ? 1 : pagina;
 }
 
-static void linha_foco(GfxRect r, int id, float a) {
-  float f = qf(id);
+static void linha_acesa(GfxRect r, float f, float a);
+static void linha_foco(GfxRect r, int id, float a) { linha_acesa(r, qf(id), a); }
+static void linha_acesa(GfxRect r, float f, float a) {
   if (f <= 0) return;
   cor(r, 24, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, f * a);
   if (ajustes_vidro()) gfx_anel(r, 24.0f / fminf(r.w, r.h), 1.0f, 1, 1, 1, 0.14f * f * a);
@@ -2180,6 +2206,7 @@ static void sugestao(int i, float a) {
   CqEntrada e = {.familia = s->familia, .nivel = cqregra_nivel(s->vistos, s->total, 0)};
   if (e.nivel < 1) e.nivel = 1;
   snprintf(e.chave, sizeof e.chave, "%.*s", CQ_CHAVE_MAX, s->chave);
+  GfxTransforma tr = cqItemIni(r, B_SUG0 + i, cq_max(r));
   linha_foco(r, B_SUG0 + i, a);
   float x = r.x + (caca_n() ? 0 : 24), y = r.y + 24;
   if (caca_n() && previas[i].foto[0]) {
@@ -2203,7 +2230,7 @@ static void sugestao(int i, float a) {
   else
     snprintf(sub, sizeof sub, "%s", tipo);
   texto(PAPEL(CAPTION), sub, x + 120, y + 54, r.w - 158, SEC, a);
-  if (caca_n()) return;
+  if (caca_n()) { gfx_transforma_por(tr); return; }
   for (int j = 0; j < 3; j++) {
     GfxRect poster = {x + 176 * j, y + 120, 160, 240};
     if (j >= previas[i].n) {
@@ -2216,6 +2243,7 @@ static void sugestao(int i, float a) {
     }
     foto(poster, previas[i].poster[j], 14, a);
   }
+  gfx_transforma_por(tr);
 }
 
 static void jornadas(float a) {
@@ -2257,12 +2285,22 @@ static void nova_trilha(float a) {
   char s[128];
   snprintf(s, sizeof s, i18n("%d de %d"), modalOff + MODAL_LINHAS < nt ? modalOff + MODAL_LINHAS : nt, nt);
   texto(PAPEL(CAPTION), s, 568, 206, 660, SEC, a);
-  for (int i = 0; i < MODAL_LINHAS && i + modalOff < nt; i++) {
+  GfxRecorteAnt rec = gfx_recorte_dentro(folhaNova.x, 249, folhaNova.w, 94 * MODAL_LINHAS);
+  for (int j = (int)modalRola; j < modalRola + MODAL_LINHAS && j < nt; j++) {
     CacaTrilha t;
-    if (!caca_trilha(i + modalOff, &t)) continue;
+    if (!caca_trilha(j, &t)) continue;
+    int i = j - modalOff;
     GfxRect r = r_modal(i);
-    float linha = modalNova && foco == B_MOD_ITEM0 + i ? 1 : a;
-    linha_foco(r, B_MOD_ITEM0 + i, linha);
+    r.y += (modalOff - modalRola) * 94;
+    // A lista rola ate a linha em foco; a que sobra em cada ponta apaga no caminho.
+    float ponta = anim_clamp(fminf(1.f + j - modalRola, modalRola + MODAL_LINHAS - j), 0.f, 1.f);
+    int meu = modalNova && foco == B_MOD_ITEM0 + i;
+    float linha = (meu ? 1 : a) * ponta;
+    // Linha larga nao cresce: acende e afunda no OK. A luz e da trilha, nao da posicao.
+    float aceso = foco_vivo(&modalOff, j, meu);
+    GfxTransforma tm = gfx_item_ini(r, foco_vivo_escala(&modalOff, j, meu, 1.f));
+    if (meu && cqBordaY.x != 0.f) gfx_transformar_sobre(0, 0, 1, 0, cqBordaY.x);
+    linha_acesa(r, aceso, linha);
     CqEntrada e = {.nivel = 1};
     caca_chave(t.tipo, t.alvo, t.lista, e.chave, sizeof e.chave);
     const CqEntrada *progresso = cqregra_buscar(&st, e.chave);
@@ -2287,7 +2325,9 @@ static void nova_trilha(float a) {
     } else
       snprintf(s, sizeof s, "%s", tipo);
     texto(PAPEL(CAPTION), s, r.x + 108, r.y + 52, 650, SEC, linha);
+    gfx_transforma_por(tm);
   }
+  gfx_recorte_voltar(rec);
   if (nt > MODAL_LINHAS) {
     cor((GfxRect){568, 922, 784, 4}, 2, NV_C_GLASS_SEG_ON, a);
     cor((GfxRect){568 + 784.f * modalOff / nt, 922, 784.f * MODAL_LINHAS / nt, 4}, 2, SEC, a);
@@ -2351,10 +2391,15 @@ static void conquistas_hub(float a) {
     texto(PAPEL(CAPTION), s, 232, 398, 1090, SEC, a);
   } else
     corpo(i18n("Quando você começar uma jornada ou trilha, ela aparece aqui."), 136, 365, 1450, a);
-  for (int i = topo * colunas; i < nvis && i < (topo + linhasVis) * colunas; i++) {
+  // A grade rola ate a fileira nova; a que sobra em cada ponta apaga no caminho.
+  GfxRecorteAnt rec = gfx_recorte_dentro(0, 476 - NV_SP_ICON_LABEL * 2, Q_W, Q_H);
+  for (int i = (int)topoRola * colunas; i < nvis && i / colunas < topoRola + linhasVis; i++) {
     const CqEntrada *e = &st.e[vis[i]];
     GfxRect r = r_card(i);
-    float alfa = alfa_alvo(C_CARD0 + i, a);
+    r.y += (topo - topoRola) * 264;
+    float alfa = alfa_alvo(C_CARD0 + i, a) *
+                 anim_clamp(fminf(1.f + i / colunas - topoRola, topoRola + linhasVis - i / colunas), 0.f, 1.f);
+    GfxTransforma tr = cqItemIni(r, C_CARD0 + i, cq_max(r));
     if (!t3.viajando || vis[i] != detIdx) {
       GfxRect cr = t3_cartao(r);
       linha_foco(r, C_CARD0 + i, alfa);
@@ -2363,7 +2408,9 @@ static void conquistas_hub(float a) {
     texto(PAPEL(BODY_L), i18n(e->nome), r.x + 24, r.y + 148, r.w - 48, e->nivel ? PRI : SEC, alfa);
     descricao_nivel(e, s, sizeof s);
     texto(PAPEL(CAPTION), s, r.x + 24, r.y + 182, r.w - 48, SEC, alfa);
+    gfx_transforma_por(tr);
   }
+  gfx_recorte_voltar(rec);
 }
 
 // Identifica regras por tipo e chave persistida, inclusive quando o titulo vem da rede.
@@ -2403,6 +2450,7 @@ static void todas_familias(float a) {
         1550, SEC, a);
   for (int i = 0; i < CQ_FAM_N; i++) {
     GfxRect r = r_familia(i);
+    GfxTransforma tr = cqItemIni(r, F_CARD0 + i, cq_max(r));
     linha_foco(r, F_CARD0 + i, a);
     CqEntrada e = {.familia = i};
     int ganhos = 0, obtida[3] = {0};
@@ -2431,6 +2479,7 @@ static void todas_familias(float a) {
                 ganho ? a : .45f * a);
       texto(PAPEL(BODY_L), i18n(regra->nome), r.x + 64, y, 480, PRI, a);
     }
+    gfx_transforma_por(tr);
   }
 }
 
@@ -2536,7 +2585,8 @@ static int adiar_foco_trava(Item item) {
 }
 
 static void desenhar_filmes_jornada(float a, const Item *soFoco) {
-  GfxRecorteAnt rec = gfx_recorte_dentro(72, 420, RAIL_W, RAIL_CARD_H);
+  // A folga em cima e embaixo e do cartao em foco, que cresce.
+  GfxRecorteAnt rec = gfx_recorte_dentro(72, 420 - NV_SP_ICON_LABEL * 2, RAIL_W, RAIL_CARD_H + NV_SP_ICON_LABEL * 4);
   char s[256];
   int inicio = soFoco ? soFoco->id - B_FILME0 : 0;
   int fim = soFoco ? inicio + 1 : jdetNMap;
@@ -2546,6 +2596,7 @@ static void desenhar_filmes_jornada(float a, const Item *soFoco) {
     if (r.x + r.w < 72 || r.x > 72 + RAIL_W || !caca_filme(jorIdx, jdetMap[i], &f)) continue;
     if (!soFoco && adiar_foco_trava((Item){B_FILME0 + i, r})) continue;
     float alfa = alfa_alvo(B_FILME0 + i, a);
+    GfxTransforma tr = cqItemIni(r, B_FILME0 + i, cq_max(r));
     linha_foco(r, B_FILME0 + i, alfa);
     CatItem arte;
     if (!f.poster[0]) arte_filme(&f, &arte);
@@ -2558,6 +2609,7 @@ static void desenhar_filmes_jornada(float a, const Item *soFoco) {
       snprintf(s, sizeof s, "%s", estado);
     if (f.visto) gfx_icone((GfxRect){r.x + 12, r.y + 466, 16, 16}, "aj_check", GFX_TOK_RGB(NV_C_GREEN), alfa);
     texto(PAPEL(CAPTION), s, r.x + (f.visto ? 34 : 12), r.y + 464, 250, SEC, alfa);
+    gfx_transforma_por(tr);
   }
   gfx_recorte_voltar(rec);
 }
@@ -2676,8 +2728,10 @@ static void busca_pessoas(float a) {
     const char *s = i < ESPACO ? l : i18n(i == ESPACO ? "Espaço" : i == APAGAR ? "Apagar" : "Limpar");
     int id = B_TECLA0 + i;
     float alfa = alfa_alvo(id, a);
+    GfxTransforma tr = cqItemIni(r, id, cq_max(r));
     Tinta tinta = capsula(r, id, 0, alfa);
     centro(foco == id ? PAPEL(BODY_L_STRONG) : PAPEL(BODY_L), s, r, tinta, alfa);
+    gfx_transforma_por(tr);
   }
   if (consulta[0]) texto(PAPEL(TITLE), i18n("Pessoas"), 840, 144, 920, PRI, a);
   if (!nPessoas && consulta[0]) {
@@ -2697,6 +2751,7 @@ static void busca_pessoas(float a) {
   for (int i = 0; i < nPessoas; i++) {
     GfxRect r = r_pessoa(i);
     float alfa = alfa_alvo(B_PESSOA0 + i, a);
+    GfxTransforma tr = cqItemIni(r, B_PESSOA0 + i, 1.f);
     linha_foco(r, B_PESSOA0 + i, alfa);
     const SpotPessoa *p = &resultados[i];
     foto((GfxRect){r.x + 24, r.y + 16, 88, 88}, p->foto, 44, alfa);
@@ -2705,6 +2760,7 @@ static void busca_pessoas(float a) {
     char andamento[320];
     const char *sub = legenda_pessoa(p, andamento, sizeof andamento);
     texto(PAPEL(CAPTION), sub, x, r.y + r.h * .5f + NV_SP_ICON_LABEL, 848, SEC, alfa);
+    gfx_transforma_por(tr);
   }
   if (escolhida.tmdb) {
     cor((GfxRect){0, 0, Q_W, Q_H}, 0, ajustes_vidro() ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, a);
@@ -2714,11 +2770,18 @@ static void busca_pessoas(float a) {
   }
 }
 
+static void botao_pecas(Item item, const CacaInfo *ci, float a);
 static void botao(Item item, const CacaInfo *ci, float a) {
+  int id = item.id;
+  if ((id >= B_SUG0 && id < B_DET_VER) || id >= B_MOD_ITEM0) return;
+  GfxTransforma tr = cqItemIni(item.r, id, id == B_JOR_ANT || id == B_JOR_PROX ? NV_MOTION_FOCUS_CIRCLE : cq_max(item.r));
+  botao_pecas(item, ci, a);
+  gfx_transforma_por(tr);
+}
+static void botao_pecas(Item item, const CacaInfo *ci, float a) {
   GfxRect r = item.r;
   int id = item.id;
   a = alfa_alvo(id, a);
-  if ((id >= B_SUG0 && id < B_DET_VER) || id >= B_MOD_ITEM0) return;
   char s[256];
   const char *nome = rotulo(id, ci), *icone = NULL;
   int sel = 0;
@@ -3054,6 +3117,9 @@ void conquistas_atualizar(float dt, Uint32 agora) {
   if (aberto) {
     if (view == V_HUB && !modalNova && !t7Dip.ativo) t2_passo(dt);
     f07_folha_passo(&t1Nova, dt);
+    if (t1Nova.v <= 0 && !modalNova) t1Forma = t1FormaV = 0;
+    else if (modalNova) t1Forma = mov_mola_assenta(&t1FormaV, t1Forma, 1, dt, MOV_FOLHA);
+    else t1Forma = mov_mola_assenta(&t1FormaV, t1Forma, 0, dt, MOV_SAIR);
     t7_passo(dt);
     if (view == V_BUSCA && !f07_dip_origem_ativa(&t7Dip)) spotpessoa_atualizar(agora);
     atualizar_dados();
@@ -3063,6 +3129,17 @@ void conquistas_atualizar(float dt, Uint32 agora) {
     float ativo = (float)(aberto && foco == i);
     focos[i] = imediato ? ativo : anim_mola(focos[i], ativo, dt, NV_MOLA_FOCO);
   }
+  // Troca de aba, de familia ou volta de longe nao viaja: ja nasce no lugar.
+  if (view != V_HUB || t2Seg.ativo || fabsf(topoRola - topo) > linhasVis) topoRola = topo, topoRolaV = 0;
+  topoRola = anim_mola2_reduzida(&topoRolaV, topoRola, topo, dt, NV_MOLA2_SCROLL, red);
+  if (fabsf(topoRola - topo) < .002f && fabsf(topoRolaV) < .02f) topoRola = topo;
+  if (!modalNova || t1Nova.dir || fabsf(modalRola - modalOff) > MODAL_LINHAS) modalRola = modalOff, modalRolaV = 0;
+  modalRola = anim_mola2_reduzida(&modalRolaV, modalRola, modalOff, dt, NV_MOLA2_SCROLL, red);
+  if (fabsf(modalRola - modalOff) < .002f && fabsf(modalRolaV) < .02f) modalRola = modalOff;
+  if (topoRola < 0) topoRola = 0;
+  if (modalRola < 0) modalRola = 0;
+  anim_borda_passo(&cqBordaX, dt, red);
+  anim_borda_passo(&cqBordaY, dt, red);
   jdetScrollX = anim_mola2_reduzida(&jdetScrollV, jdetScrollX, jdetScrollAlvo, dt, NV_MOLA2_SCROLL, red);
   // T3 preserva as duas propriedades em uma reversao. A geometria segue B;
   // o conteudo cruza linearmente na janela de 120 a 280 ms.

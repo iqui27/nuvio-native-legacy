@@ -22,6 +22,8 @@ static void desktopSocialMenu(int index,int unused) {
 #include "escala.h"
 #include "layout.h"
 #include "modal21.h"
+#include "movimento.h"
+#include "focovivo.h"
 #include "focoprof.h"
 #include "ponteiro.h"
 #include "idioma.h"
@@ -46,9 +48,6 @@ static void desktopSocialMenu(int index,int unused) {
 #define AF_PAD       14.0f
 #define AF_GAP_CART  16.0f
 #define AF_RAIO_PAINEL 22.0f
-// A mola da ilha (ilha.c, ILHA_MOLA_*): subamortecida, com o "pulo".
-#define AF_MOLA_W    10.0f
-#define AF_MOLA_Z    0.72f
 // Quanto tempo o painel aberto apaga o anel laranja de novidade.
 #define AF_VISTO_MS 1500u
 
@@ -108,16 +107,11 @@ int amigosfil_n_colunas(void) {
   return n > 0 ? n : 1;
 }
 
-static float molaIlha(float *v, float x, float alvo, float dt) {
-  int k;
-  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { *v = 0.0f; return alvo; }
-  if (dt > 0.05f) dt = 0.05f;
-  for (k = 0; k < 4; k++) {
-    float h = dt * 0.25f, ac = AF_MOLA_W * AF_MOLA_W * (alvo - x) - 2.0f * AF_MOLA_Z * AF_MOLA_W * (*v);
-    *v += ac * h;
-    x += *v * h;
-  }
-  return x;
+// O tamanho do item `i` de `dono` (a luz fica em fRosto/fCartao/afFocus). Com animacoes
+// reduzidas ele nao cresce: fica a cor.
+static float afTamanho(const void *dono, int i, int focado) {
+  float f = foco_vivo_forma(dono, i, focado);
+  return anim_politica_reduzida || ajustes_animacoes_reduzidas() ? 0.0f : f;
 }
 
 static float alturaCartao(float alt) { return alt - 4.0f - 2.0f * AF_PAD; }
@@ -130,7 +124,8 @@ static float larguraPainel(int nTit, float alt) {
 // Quanto o painel do rosto `i` empurra os de depois (a abertura ja medida).
 static float empurra(int i, float alt) {
   const SvAmigo *a = socialvis_amigo(i);
-  float t = abre[i] < 0.0f ? 0.0f : abre[i];
+  // O repique e so do painel: os rostos de depois param no lugar.
+  float t = abre[i] < 0.0f ? 0.0f : abre[i] > 1.0f ? 1.0f : abre[i];
   if (!a || a->nTit < 1) return 0.0f;
   return (larguraPainel(a->nTit, alt) + AF_VAO) * t;
 }
@@ -351,7 +346,9 @@ void amigosfil_atualizar(float dt, int focada, int *colunaP) {
     float alvoAbre = (alvo > 0.0f && ai && ai->nTit > 0) ? 1.0f : 0.0f;
     fRosto[i] = red ? alvo : anim_mola(fRosto[i], (alvo > 0.0f && dentro < 0) ? 1.0f : 0.0f, dt,
                                        NV_MOLA_FOCO);
-    abre[i] = molaIlha(&vAbre[i], abre[i], alvoAbre, dt);
+    // Abrir e fechar na mesma mola: o painel que fecha e o que abre trocam de largura
+    // juntos, e os rostos de depois deles quase nao andam.
+    abre[i] = mov_mola_assenta(&vAbre[i], abre[i], alvoAbre, dt, MOV_FOLHA);
   }
   for (i = 0; i < SV_TIT_MAX; i++) {
     float alvo = (focada && i == dentro) ? 1.0f : 0.0f;
@@ -377,7 +374,7 @@ void amigosfil_atualizar(float dt, int focada, int *colunaP) {
 
 static void desenhaConvite(float x0, float y, float alt, int focada, Uint32 agora) {
   float w = amigosfilDireita() - x0, h = alt - 24.0f;
-  float f = focada ? 1.0f : 0.0f, raio = 26.0f / h;
+  float f = foco_vivo(pedTitulo, 0, focada), raio = 26.0f / h, larg;
   GfxRect r;
   const char *cod = recomenda_meu_codigo();
   int cel = recomenda_ativo() && celb_digitar_disponivel();
@@ -385,8 +382,9 @@ static void desenhaConvite(float x0, float y, float alt, int focada, Uint32 agor
   (void)agora;
   if (w > 1180.0f) w = 1180.0f;
   r = (GfxRect){ x0, y + 12.0f, w, h };
+  larg = foco_zoom(r, f).w;   // o corte do texto segue a luz, que nao passa do ponto
+  r = foco_zoom(r, afTamanho(pedTitulo, 0, focada));
   if (f > 0.01f) {
-    r = foco_zoom(r, f);
     gfx_vidro_elevacao(r, f, 1.0f);
     if (layout_desktop_ativo() && !ponteiro_mouse()) foco_anel(r, raio, f, 1.0f);
   }
@@ -404,7 +402,7 @@ static void desenhaConvite(float x0, float y, float alt, int focada, Uint32 agor
     gfx_icone((GfxRect){ r.x + 34.0f + 2 * 58.0f + 30.0f, r.y + (r.h - 36.0f) * 0.5f, 36.0f, 36.0f },
               "mais", 0.85f, 0.84f, 0.88f, 1.0f); }
   tx = r.x + 34.0f + 2.0f * 58.0f + 96.0f + 40.0f;
-  tw = r.x + r.w - tx - (cel ? bd + 64.0f : 40.0f);
+  tw = r.x + larg - tx - (cel ? bd + 64.0f : 40.0f);
   { TxtLinha t1 = txt_linha_corta(TXT_TITULO3, i18n("Adicione amigos"), 246, 246, 250, 255, tw);
     float yy = r.y + 30.0f;
     txt_desenhar(t1, tx, yy);
@@ -480,13 +478,21 @@ void amigosfil_desenhar(float x0, float y, float alt, float corte, int focada,
             if (alvo.x + alvo.w > pr.x + pr.w) alvo.w = pr.x + pr.w - alvo.x;
             if (ca > 0.5f) alvoToque(alvo, corte, i, k); }
 #endif
-          svd_cartao(c, &a->tit[k], fc, ca, agora);
+          { GfxTransforma ant = gfx_item_ini(c, foco_vivo_escala(fCartao, i * SV_TIT_MAX + k,
+                                                                  focada && i == coluna && k == dentro, NV_FOCUS_SCALE));
+            svd_cartao(c, &a->tit[k], fc, ca, agora);
+            gfx_transforma_por(ant); }
         }
         gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte);
       }
     }
     if (rx + AF_D < -40.0f) continue;
-    svd_rosto(face, a, fr, 1.0f, agora);
+    // svd_rosto cresce 8 % com a luz; aqui o tamanho troca a luz pela mola do foco.
+    { int no = focada && i == coluna && dentro < 0;
+      float cresce = (1.0f + 0.08f * afTamanho(fRosto, i, no)) / (1.0f + 0.08f * svd_foco_visual(fr));
+      GfxTransforma ant = gfx_item_ini(face, cresce * foco_vivo_toque(fRosto, i, no));
+      svd_rosto(face, a, fr, 1.0f, agora);
+      gfx_transforma_por(ant); }
 #ifdef NV_TOUCH_UI
     alvoToque((GfxRect){ face.x, face.y, face.w, face.h + 64.0f }, corte, i, -1);
 #endif

@@ -71,6 +71,9 @@ static float rolagemPilula(const char *s, float x, float y, float h, int escolhi
   TxtLinha l = linhaTinta(estilo, s, tinta, 0);
   float w = l.w + NV_SP_BLOCKS;
   GfxRect r = {x,y,w,h};
+  if (secao >= 0 && !rolagemTransitando()) ponteiro_alvo(x,y,w,h,ponteiroDetalhe,NULL,secao,c);
+  // Pilula solta da trilha: cresce no lugar e afunda no OK, sem andar de lado.
+  GfxTransforma t = gfx_item_ini(r, secao < 0 ? 1 : foco_vivo_escala(&pilulaVivo, secao*1000+c, focada, NV_FOCUS_SCALE));
   if (e < 1) rolagemCor(r, NV_R_PILL, NV_C_GLASS_SEG, a*(1-e));
   if (e > 0) rolagemCor(r, NV_R_PILL, NV_C_GLASS_SEG_ON, a*e);
   if (f > 0) {
@@ -80,7 +83,7 @@ static float rolagemPilula(const char *s, float x, float y, float h, int escolhi
     gfx_cor(r,.5f,cr,cg,cb,a*f);
   }
   linhaPintar(l, tinta, x + (w-l.w)*.5f, y + (h-l.h)*.5f, a*anim_mistura(.72f,1,fmaxf(f,e)));
-  if (secao >= 0 && !rolagemTransitando()) ponteiro_alvo(x,y,w,h,ponteiroDetalhe,NULL,secao,c);
+  gfx_transforma_por(t);
   return w + NV_SP_ICON_LABEL;
 }
 
@@ -223,12 +226,13 @@ static void rolagemTemporadas(float y, float a) {
   float dest = rolagemTempDesl;
   if (n > 0) dest = rolagemTempDeslPara(pos[alvo], pos[alvo] + larg[alvo], dest);
   // Movimento reduzido: a trilha salta para o lugar em vez de deslizar, a
-  // mesma politica das molas de foco e secao.
-  if (anim_politica_reduzida) rolagemTempDesl = dest;
-  else {
-    rolagemTempDesl += (dest - rolagemTempDesl) * .35f;
-    if (fabsf(dest - rolagemTempDesl) < .5f) rolagemTempDesl = dest;
-  }
+  // mesma politica das molas de foco e secao. No resto anda na mola da rolagem,
+  // no relogio do quadro: por fracao fixa ela corria o dobro numa TV a 60 fps.
+  static float vel;
+  static unsigned quadro;
+  if (anim_politica_reduzida || anim_dt_quadro <= 0 || anim_quadro_id - quadro > FOCO_VIVO_VAO) { rolagemTempDesl = dest; vel = 0; }
+  else if (quadro != anim_quadro_id) rolagemTempDesl = anim_mola2(&vel, rolagemTempDesl, dest, anim_dt_quadro, NV_MOLA2_SCROLL);
+  quadro = anim_quadro_id;
   GfxRecorteAnt recorte = gfx_recorte_dentro(ROL_X, y - 4, ROL_TEMP_DIR - ROL_X, 56 + 8);
   for (int c = 0; c < nTrilha; c++) {
     float px = pos[c] - rolagemTempDesl;
@@ -312,8 +316,12 @@ static void rolagemAbas(float y, float a) {
   float x=ROL_X+6;
   for (int c=0;c<n;c++) {
     GfxRect chip={x,y+6,largura[c]*escala,56};
-    rolagemAbaChip(c,chip,foco_vivo(&foco,SEC_ABAS_INFO*1000+c,nivel && !rolagemTransitando() && focus_indice(&foco,SEC_ABAS_INFO,c)),a);
+    const int focado=nivel && !rolagemTransitando() && focus_indice(&foco,SEC_ABAS_INFO,c);
     if (!rolagemTransitando()) ponteiro_alvo(chip.x,chip.y,chip.w,chip.h,ponteiroDetalhe,NULL,SEC_ABAS_INFO,c);
+    // Abas coladas numa barra: acendem no lugar e so afundam no OK.
+    GfxTransforma t=gfx_item_ini(chip,foco_vivo_escala(&foco,SEC_ABAS_INFO*1000+c,focado,1));
+    rolagemAbaChip(c,chip,foco_vivo(&foco,SEC_ABAS_INFO*1000+c,focado),a);
+    gfx_transforma_por(t);
     x+=chip.w+NV_SP_ICON_LABEL;
   }
 }
@@ -547,16 +555,30 @@ static void rolagemReacoes(const CatItem *ci,const CatEp *ep,int c,int acaoFocad
     total+=w[i]+gap;
   }
   float x=(NV_TELA_W-total+gap)*.5f;
+  // Linha curta de botoes soltos (movfoco.h). Como nas reacoes do outro estilo, o
+  // acento e do foco; a nota dada fica no fio de 2 px, e um nao se le como o outro.
+  static const char reaVivo;
+  static unsigned quadro;
+  if (quadro!=anim_quadro_id || anim_dt_quadro<=0) movfoco_passo(&orbReaMov,acaoFocada,focoApertado(&reaVivo,acaoFocada),anim_dt_quadro);
+  quadro=anim_quadro_id;
   for (int i=0;i<DETHERO_NOTA_N;i++) {
     const char *s=i==DETHERO_NOTA_SINO ? "" : rolagemReacaoRotulo(i);
     int marcado=i==voto || (i==DETHERO_NOTA_SINO && agenda_lembrete(ci->imdb));
+    const float f=foco_vivo(&reaVivo,i,i==acaoFocada), mk=foco_vivo(&reaVivo,100+i,marcado);
     GfxRect alvo={x,y,w[i],62};
-    if (i==DETHERO_NOTA_SINO) {
-      rolagemCor(alvo,NV_R_PILL,marcado ? NV_C_ACCENT : NV_C_GLASS_CHIP,a);
-      gfx_icone((GfxRect){x+19,y+19,24,24},icones[i],GFX_TOK_RGB(NV_C_GLASS_FG),a*(marcado ? 1 : .65f));
-    } else dethero_pilula(alvo,icones[i],s,marcado ? 1 : 0,a);
-    if (i==acaoFocada) gfx_anel(alvo,.5f,3,GFX_TOK_RGB(NV_C_GLASS_FG),a);
     if (!rolagemTransitando()) ponteiro_alvo(x,y,w[i],alvo.h,rolagemReacaoFocar,rolagemReacaoAtivar,c,i);
+    GfxTransforma t=movfoco_ini(alvo,movfoco_pose(&orbReaMov,i,i==DETHERO_NOTA_SINO ? MOVF_CIRCULO : MOVF_BOTAO));
+    if (i==DETHERO_NOTA_SINO) {
+      float cr,cg,cb; ajustes_acento(&cr,&cg,&cb);
+      unsigned tinta=tintaviva(NV_C_GLASS_FG_66,NV_C_GLASS_FG,f);
+      rolagemCor(alvo,NV_R_PILL,NV_C_GLASS_CHIP,a*(1-f));
+      if (f>0) gfx_cor(alvo,.5f,cr,cg,cb,a*f);
+      movfoco_icone((GfxRect){x+19,y+19,24,24},icones[i],GFX_TOK_RGB(tinta),
+                    a*anim_mistura(GFX_TOK_A(tinta),1,mk),orbReaMov.k[i],movfoco_giro(icones[i]));
+    } else dethero_pilula(alvo,icones[i],s,f,a);
+    if (mk>0) gfx_anel(alvo,.5f,2,GFX_TOK_RGB(NV_C_GLASS_FG_88),a*mk);
+    if (f>0 && ajustes_vidro_contorno()) gfx_anel_fora(alvo,.5f,3,3,GFX_TOK_RGB(NV_C_GLASS_FG),a*f);
+    movfoco_fim(t);
     x+=w[i]+gap;
   }
 }
@@ -627,10 +649,10 @@ static void orbitaTira(int r, const CatItem *ci, float y, int n, int c, float ce
     // perde o foco recua junto com a tira, e nada troca no quadro da tecla.
     const float dist = fabsf(i-centro);
     if (i<0 || i>=n || lado != (i == (int)floorf(centro+.5f) ? 0 : dist > 1.5f ? 2 : 1)) continue;
-    float f = i<N_ITENS && !sai ? animFoco[r][i] : 0;
+    float f = i<N_ITENS && !sai ? animFoco[r][i] : 0;   // a luz; o tamanho e animTam
     const float aCartao = a*(dist < 1 ? 1-.24f*dist : .76f-.29f*fminf(dist-1,1));
     float alpha = aCartao;
-    GfxRect box = rolagemRect(r,y,i-centro,f);
+    GfxRect box = rolagemRect(r,y,i-centro,i<N_ITENS && !sai ? animTam[r][i] : 0);
     if (box.x+box.w<0 || box.x>NV_TELA_W || box.y+box.h<0 || box.y>NV_TELA_H) continue;
     const CatEp *ep = r == SEC_EPISODIOS || r == SEC_NOTAS ? rolagemEp(i) : NULL;
     const char *url = "", *nome = "", *sub = "";
@@ -643,16 +665,22 @@ static void orbitaTira(int r, const CatItem *ci, float y, int n, int c, float ce
       url = orbitaMus.faixa[i].arte[0] ? orbitaMus.faixa[i].arte : orbitaMus.capa;
       nome = orbitaMus.faixa[i].titulo; sub = orbitaMus.faixa[i].artista;
     }
-    if (r != SEC_FRASES) rolagemCartao(box,url,focoReacao ? 0 : f,alpha);
+    static const char rotuloVivo;
     if (!sai && !rolagemTransitando() && box.x >= 0 && box.x+box.w <= NV_TELA_W)
       ponteiro_alvo(box.x,box.y,box.w,box.h,ponteiroDetalhe,NULL,r,i);
+    // OK apertado: o cartao inteiro afunda, com o rotulo.
+    const GfxTransforma antes = gfx_item_ini(box,sai || focoReacao ? 1 : detAfunda(r,i));
+    // Com o foco na fileira de reacoes a luz do cartao apaga; o tamanho fica.
+    if (r != SEC_FRASES) rolagemCartao(box,url,sai ? 0 : f*(1-foco_vivo(&rotuloVivo,900000+r,focoReacao)),alpha);
     if (!sai && i == c && r == SEC_EPISODIOS) {
       menuOrigem=box; menuOrigemCol=i; menuOrigemA=a; menuOrigemF=f;
     }
     if (i == c && r == SEC_MUSICAS) musicaOrigem = box;
-    if (!rolagemMostraRotulo(box) || (!rolagemTransitando() && fabsf(i-centro)>1.7f && r!=SEC_ELENCO && r!=SEC_MUSICAS)) continue;
+    if (!rolagemMostraRotulo(box) || (!rolagemTransitando() && fabsf(i-centro)>1.7f && r!=SEC_ELENCO && r!=SEC_MUSICAS)) {
+      gfx_transforma_por(antes);
+      continue;
+    }
     // O rotulo do cartao do centro e o dos vizinhos sao dois desenhos: cruzam.
-    static const char rotuloVivo;
     const float fRotulo = sai ? (float)(i == c) : foco_vivo(&rotuloVivo,r*1000+i,i == c);
     FOCO_PASSOS(cen,fRotulo) {
     alpha = aCartao*focoPassoA(cen,fRotulo);
@@ -781,10 +809,14 @@ static void orbitaTira(int r, const CatItem *ci, float y, int n, int c, float ce
       }
     }
     }
+    gfx_transforma_por(antes);
   }
 }
-// O texto embaixo da tira. `fixo`: a forca do que nao muda de um item ao outro.
-static void orbitaFicha(int r, const CatItem *ci, float y, int n, int c, float a, float fixo) {
+// O texto embaixo da tira. `fixo`: a forca do que nao muda de um item ao outro; `sobe`:
+// px que o texto do item novo ainda tem de subir (o que e fixo nao anda).
+static void orbitaFicha(int r, const CatItem *ci, float y, int n, int c, float a, float fixo, float sobe) {
+  const float yf = y;
+  y += sobe;
   int tocando = r == SEC_MUSICAS && musicaui_previa_em_curso(ci->imdb,musTemp(),c);
   int focoReacao = r==SEC_NOTAS && rolagemReacao>=0 && rolagemReacaoValida(c);
   char meta[256], id[96];
@@ -823,7 +855,7 @@ static void orbitaFicha(int r, const CatItem *ci, float y, int n, int c, float a
       if (rolagemEpAtual(ci,ep) && ci->restanteMin>0) snprintf(parte,sizeof parte,i18n("Faltam %d min"),ci->restanteMin);
       epMeta(atual,sizeof atual,id,rolagemEpAtual(ci,ep) ? i18n("Você está aqui") : NULL,parte);
       idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,atual);
-      rolagemTexto(ROL_TXT(LABEL_S),caps,NV_C_ACCENT,cx,y+720,960,1,a);
+      { static CbTxt vivo; cbTextoVivo(&vivo,ROL_TXT(LABEL_S),caps,NV_C_ACCENT,cx+480,y+720,960,2,a); }
       rolagemTexto(ROL_TXT(DISPLAY),i18n("Como foi o episódio de hoje?"),NV_C_GLASS_FG,cx,y+752,960,1,a);
       rolagemReacoes(ci,ep,c,focoReacao ? rolagemReacao : -1,y+810,a);
       rolagemResumoNotas(y+881,a,n);
@@ -842,7 +874,7 @@ static void orbitaFicha(int r, const CatItem *ci, float y, int n, int c, float a
     if (bioElenco.texto[0]) txt_bloco_centro_bruto(ROL_TXT(BODY),bioElenco.texto,GFX_TOK_BYTES(NV_C_GLASS_FG_66),
                                             cx+110,y+860,740,25,a*GFX_TOK_A(NV_C_GLASS_FG_66),2);
     float dica=dethero_dica(0,0,"OK",DETHERO_TECLA_TEXTO,i18n("Filmografia completa"),0);
-    dethero_dica((NV_TELA_W-dica)*.5f,y+923,"OK",DETHERO_TECLA_TEXTO,i18n("Filmografia completa"),fixo);
+    dethero_dica((NV_TELA_W-dica)*.5f,yf+923,"OK",DETHERO_TECLA_TEXTO,i18n("Filmografia completa"),fixo);
   } else if (r == SEC_TRAILERS) {
     int oficial, temporadaVideo;
     int tipo=extras_trailer_metadados(c,&oficial,&temporadaVideo);
@@ -858,7 +890,7 @@ static void orbitaFicha(int r, const CatItem *ci, float y, int n, int c, float a
     ficha=y+764;
     nome=extras_trailer_nome(c); sub=meta;
     float dica=dethero_dica(0,0,"OK",DETHERO_TECLA_TEXTO,i18n("Abrir com som"),0);
-    dethero_dica((NV_TELA_W-dica)*.5f,y+884,"OK",DETHERO_TECLA_TEXTO,i18n("Abrir com som"),fixo);
+    dethero_dica((NV_TELA_W-dica)*.5f,yf+884,"OK",DETHERO_TECLA_TEXTO,i18n("Abrir com som"),fixo);
   } else if (r == SEC_MUSICAS && c < orbitaMus.n) {
     ficha = y+650;
     char faixa[120], caps[160], duracao[32]="";
@@ -884,6 +916,8 @@ static void orbitaFicha(int r, const CatItem *ci, float y, int n, int c, float a
       rolagemTexto(ROL_TXT(CAPTION),mmss,NV_C_GLASS_FG_88,cx+86,y+771,68,1,a);
       rolagemTexto(ROL_TXT(CAPTION),previa,NV_C_GLASS_FG_66,cx+807,y+771,190,0,a);
     }
+    // Daqui para baixo e a mesa de controles: a mesma de uma faixa a outra.
+    if (fixo > 0) {
     const char *album=i18n("Abrir álbum");
     float aw=txt_largura(ROL_TXT(BODY_L_STRONG),album)+3*NV_SP_BLOCKS;
     int possiveis=0;
@@ -895,25 +929,26 @@ static void orbitaFicha(int r, const CatItem *ci, float y, int n, int c, float a
     float ax=(NV_TELA_W-aw-3*67-(shuffle ? sw+12 : 0))*.5f;
     const char *const ico[]={"pl_chevron-left",tocando ? "aj_pause" : "aj_play","aj_skip-forward"};
     for (int i=0;i<3;i++) {
-      GfxRect botao={ax,y+814,55,55};
+      GfxRect botao={ax,yf+814,55,55};
       int ativo=i==0 ? c>0 : i==2 ? c+1<n : orbitaMus.faixa[c].previa[0] && previa;
-      float ia=a*(ativo ? 1 : .33f);
-      rolagemCor(botao,NV_R_PILL,NV_C_GLASS_CHIP,a);
-      gfx_icone((GfxRect){ax+(i==0 ? 20 : 15),y+829,25,25},ico[i],GFX_TOK_RGB(NV_C_GLASS_FG),ia);
-      if (i==0) rolagemCor((GfxRect){ax+17,y+832,3,19},NV_R_PILL,NV_C_GLASS_FG,ia);
-      if (ativo && !rolagemTransitando()) ponteiro_alvo(ax,y+814,55,55,NULL,rolagemControleMusica,c,i-1);
+      float ia=fixo*(ativo ? 1 : .33f);
+      rolagemCor(botao,NV_R_PILL,NV_C_GLASS_CHIP,fixo);
+      gfx_icone((GfxRect){ax+(i==0 ? 20 : 15),yf+829,25,25},ico[i],GFX_TOK_RGB(NV_C_GLASS_FG),ia);
+      if (i==0) rolagemCor((GfxRect){ax+17,yf+832,3,19},NV_R_PILL,NV_C_GLASS_FG,ia);
+      if (ativo && !rolagemTransitando()) ponteiro_alvo(ax,yf+814,55,55,NULL,rolagemControleMusica,c,i-1);
       ax+=67;
     }
-    rolagemCor((GfxRect){ax,y+814,aw,55},NV_R_PILL,NV_C_GLASS_CHIP,a);
-    rolagemDisco(ax+20,y+830,a);
-    rolagemTexto(ROL_TXT(BODY_L_STRONG),album,NV_C_GLASS_FG,ax+56,y+829,aw-67,0,a);
-    if (!rolagemTransitando()) ponteiro_alvo(ax,y+814,aw,55,NULL,rolagemAlbum,0,0);
+    rolagemCor((GfxRect){ax,yf+814,aw,55},NV_R_PILL,NV_C_GLASS_CHIP,fixo);
+    rolagemDisco(ax+20,yf+830,fixo);
+    rolagemTexto(ROL_TXT(BODY_L_STRONG),album,NV_C_GLASS_FG,ax+56,yf+829,aw-67,0,fixo);
+    if (!rolagemTransitando()) ponteiro_alvo(ax,yf+814,aw,55,NULL,rolagemAlbum,0,0);
     if (shuffle) {
       ax+=aw+12;
-      rolagemCor((GfxRect){ax,y+814,sw,55},NV_R_PILL,NV_C_GLASS_CHIP,a);
-      gfx_icone((GfxRect){ax+20,y+829,25,25},"aj_shuffle",GFX_TOK_RGB(NV_C_GLASS_FG),a);
-      rolagemTexto(ROL_TXT(BODY_L_STRONG),aleatoria,NV_C_GLASS_FG,ax+56,y+829,sw-67,0,a);
-      if (!rolagemTransitando()) ponteiro_alvo(ax,y+814,sw,55,NULL,rolagemControleMusica,c,2);
+      rolagemCor((GfxRect){ax,yf+814,sw,55},NV_R_PILL,NV_C_GLASS_CHIP,fixo);
+      gfx_icone((GfxRect){ax+20,yf+829,25,25},"aj_shuffle",GFX_TOK_RGB(NV_C_GLASS_FG),fixo);
+      rolagemTexto(ROL_TXT(BODY_L_STRONG),aleatoria,NV_C_GLASS_FG,ax+56,yf+829,sw-67,0,fixo);
+      if (!rolagemTransitando()) ponteiro_alvo(ax,yf+814,sw,55,NULL,rolagemControleMusica,c,2);
+    }
     }
   } else if (r == SEC_COMENTARIOS) {
     const int total=nCartoesCom();
@@ -958,16 +993,17 @@ static void orbitaFicha(int r, const CatItem *ci, float y, int n, int c, float a
   else rolagemTexto(ROL_TXT(BODY_L), sub, NV_C_GLASS_FG_88, cx, ficha + 53.0f, 960.0f, 1, a);
   if (corpo[0]) txt_bloco_centro_bruto(ROL_TXT(BODY),corpo,GFX_TOK_BYTES(NV_C_GLASS_FG_66),
                                       cx+115,ficha+87,730,27,a*GFX_TOK_A(NV_C_GLASS_FG_66),2);
-  if (y+998<NV_TELA_H-NV_SP_TV_SAFE) {
+  if (yf+998<NV_TELA_H-NV_SP_TV_SAFE) {
     if (r==SEC_COMENTARIOS || r==SEC_FRASES) {
       int total=r==SEC_COMENTARIOS ? nCartoesCom() : n;
       // C-01..C-05: com o leitor aberto a contagem da orbita duplicava a
       // paginacao do proprio leitor na base — some enquanto o modal vive.
       if (c<total && !sinopse_aberta()) {
         snprintf(meta,sizeof meta,i18n("%d de %d"),c+1,total);
-        rolagemTexto(ROL_TXT(CAPTION),meta,NV_C_GLASS_FG_62,cx,y+990,960,1,a);
+        static CbTxt vivo;
+        cbTextoVivo(&vivo,ROL_TXT(CAPTION),meta,NV_C_GLASS_FG_62,cx+480,yf+990,960,2,a);
       }
-    } else rolagemPosicao(c,n,y+(r == SEC_EPISODIOS ? 900 : 990),fixo);
+    } else rolagemPosicao(c,n,yf+(r == SEC_EPISODIOS ? 900 : 990),fixo);
   }
 }
 
@@ -986,42 +1022,45 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
     const int alvo = temporadaEm(temporada);
     if (dono != idx || anim_quadro_id - visto > FOCO_VIVO_VAO) { dono = idx; temp = alvo; t = 1.0f; }
     if (temp != alvo) {
-      if (t >= 0.35f) { velha = viva; t = 0.0f; }   // com a tecla presa a mesma velha termina de sair
+      if (t >= 0.22f) { velha = viva; t = 0.0f; }   // com a tecla presa a mesma velha termina de sair
       dir = alvo > temp ? 1 : -1; temp = alvo;
     }
-    if (visto != anim_quadro_id) t = cbRampa(t, 1.0f, anim_dt_quadro, 320.0f);
+    if (visto != anim_quadro_id) t = cbRampa(t, 1.0f, anim_dt_quadro, 500.0f);
     visto = anim_quadro_id;
-    const float q = anim_politica_reduzida ? t : anim_saida(t), dx = anim_politica_reduzida ? 0.0f : dir*140.0f;
+    // O gesto lateral e o mesmo; a curva e a de chegar do app, que encosta sem degrau.
+    const float q = anim_politica_reduzida || t >= 1.0f ? t : anim_chegar(t*0.5f), dx = anim_politica_reduzida ? 0.0f : dir*140.0f;
+    const GfxTransforma antes = gfx_transforma_ler();
     if (t < 1.0f) {
       orbitaTiraDe = &velha;
-      gfx_transformar(0,0,1,-dx*q,0);
+      gfx_transformar_sobre(0,0,1,-dx*q,0);
       orbitaTira(r,ci,y,velha.n,(int)(velha.centro+.5f),velha.centro,a*(1-q));
       orbitaTiraDe = NULL;
-      gfx_transformar(0,0,1,dx*(1-q),0);
+      gfx_transforma_por(antes);
+      gfx_transformar_sobre(0,0,1,dx*(1-q),0);
     }
     orbitaTira(r,ci,y,n,c,centro,a*q);
-    if (t < 1.0f) gfx_sem_transformar();
+    gfx_transforma_por(antes);
     viva.base = (int)centro-3; viva.n = n; viva.centro = centro;
     for (int k=0;k<ORBITA_VAO;k++) viva.abs[k] = epAbsoluto(viva.base+k);
   } else orbitaTira(r,ci,y,n,c,centro,a);
   if (rolagemTransitando() || y+685 > NV_TELA_H-NV_SP_TV_SAFE) return;
   a *= rolagemPouso * anim_clamp((NV_TELA_H-NV_SP_TV_SAFE-y-685)/90, 0, 1);   // rolando, acende ao entrar na area segura
-  // A ficha troca no lugar: a do item anterior sai, a do novo entra.
+  // A ficha troca no lugar: a do item anterior sai, a do novo entra subindo.
   static CbTroca troca = CB_TROCA_PRONTA;
   static int sec = -1, item, abs, deItem, deAbs;
   static unsigned visto;
   const int novoAbs = r == SEC_EPISODIOS ? epAbsoluto(c) : -1;
-  if (r != SEC_EPISODIOS && r != SEC_ELENCO && r != SEC_TRAILERS) { orbitaFicha(r,ci,y,n,c,a,a); return; }
+  if (r != SEC_EPISODIOS && r != SEC_ELENCO && r != SEC_TRAILERS && r != SEC_MUSICAS) { orbitaFicha(r,ci,y,n,c,a,a,0); return; }
   if (sec != r || anim_dt_quadro <= 0.0f || anim_quadro_id - visto > FOCO_VIVO_VAO) troca = (CbTroca)CB_TROCA_PRONTA;
   else if (item != c || abs != novoAbs) { if (cbTrocaVai(&troca)) { deItem = item; deAbs = abs; } }
   if (visto != anim_quadro_id) cbTrocaPasso(&troca,anim_dt_quadro);
   visto = anim_quadro_id; sec = r; item = c; abs = novoAbs;
   if (troca.sai > 0.002f && deItem < n) {
     orbitaEpAbs = deAbs;
-    orbitaFicha(r,ci,y,n,deItem,a*troca.sai,0);
+    orbitaFicha(r,ci,y,n,deItem,a*troca.sai,0,0);
     orbitaEpAbs = -1;
   }
-  orbitaFicha(r,ci,y,n,c,a*troca.ent,a);
+  orbitaFicha(r,ci,y,n,c,a*troca.ent,a,cbTrocaDy(troca.ent));
 }
 
 static GfxRect rolagemTrilhaCaixa(float x, float y, const char *valor) {
@@ -1066,7 +1105,9 @@ static void rolagemTrilha(float y, float a, const CatItem *ci) {
 
   char s[220], subtitulo[192], dicaNavegar[96], dicaTocar[96];
   snprintf(s,sizeof s,i18n("Você está no ponto %d de %d."),c+1,n);
-  rolagemTexto(ROL_TXT(DISPLAY),s,NV_C_GLASS_FG,ROL_X,y+196,ROL_W*.5f,0,a);
+  static CbTxt vivoPonto, vivoFalta;
+  static const char trilhaVivo;
+  cbTextoVivo(&vivoPonto,ROL_TXT(DISPLAY),s,NV_C_GLASS_FG,ROL_X,y+196,ROL_W*.5f,0,a);
   snprintf(subtitulo,sizeof subtitulo,i18n("Faltam %d pontos na trilha"),n-c-1);
   const CatEp *cume=pico>=0 ? rolagemEp(pico) : NULL;
   if (amplitude && cume) {
@@ -1075,7 +1116,7 @@ static void rolagemTrilha(float y, float a, const CatItem *ci) {
     epMeta(s,sizeof s,subtitulo,melhor,NULL);
     snprintf(subtitulo,sizeof subtitulo,"%s",s);
   }
-  rolagemTexto(ROL_TXT(BODY),subtitulo,NV_C_GLASS_FG_66,ROL_X,y+252,ROL_W,0,a);
+  cbTextoVivo(&vivoFalta,ROL_TXT(BODY),subtitulo,NV_C_GLASS_FG_66,ROL_X,y+252,ROL_W,0,a);
   snprintf(dicaNavegar,sizeof dicaNavegar,"%s",i18n("Percorrer a trilha"));
   snprintf(dicaTocar,sizeof dicaTocar,"%s",i18n("Reproduzir episódio"));
   float dx=rolagemDicas(0,0,dicaNavegar,dicaTocar,0);
@@ -1097,25 +1138,32 @@ static void rolagemTrilha(float y, float a, const CatItem *ci) {
   for (int i=inicio; i<fim; i++) {
     const CatEp *ep=rolagemEp(i);
     if (!ep) continue;
-    int f=i==c && secaoAlvo(SEC_PROGTEMP);
+    // Cada ponto acende e apaga no lugar dele; a mola do foco abre o alvo.
+    const int focado=i==c && secaoAlvo(SEC_PROGTEMP);
+    const float f=foco_vivo(&trilhaVivo,i,focado), t=foco_vivo_forma(&trilhaVivo,i,focado);
     float x=ROL_X+80+(i-inicio)*passo, z=altura[i-inicio];
-    if (f) {
-      GfxRect halo={x-34,z-34,68,68};
-      rolagemCor(halo,NV_R_PILL,NV_C_EO_ACCENT_GLOW,a);
-      gfx_anel(halo,.5f,2,GFX_TOK_RGB(NV_C_EO_ACCENT),a);
-      rolagemCor((GfxRect){x-16,z-16,32,32},NV_R_PILL,NV_C_EO_ACCENT,a);
+    if (f>0) {
+      const float rh=34*anim_mistura(.6f,1,t), rm=16*anim_mistura(.6f,1,t);
+      GfxRect halo={x-rh,z-rh,2*rh,2*rh};
+      rolagemCor(halo,NV_R_PILL,NV_C_EO_ACCENT_GLOW,a*f);
+      gfx_anel(halo,.5f,2,GFX_TOK_RGB(NV_C_EO_ACCENT),a*f);
+      rolagemCor((GfxRect){x-rm,z-rm,2*rm,2*rm},NV_R_PILL,NV_C_EO_ACCENT,a*f);
     }
-    float raio=f ? 11 : 6;
-    rolagemCor((GfxRect){x-raio,z-raio,2*raio,2*raio},NV_R_PILL,
-               f ? NV_C_EO_TEXT : notas[i]>0 ? NV_C_EO_ACCENT : NV_C_EO_TEXT_DIM,a);
+    float raio=anim_mistura(6,11,t);
+    GfxRect ponto={x-raio,z-raio,2*raio,2*raio};
+    if (f<1) rolagemCor(ponto,NV_R_PILL,notas[i]>0 ? NV_C_EO_ACCENT : NV_C_EO_TEXT_DIM,a);
+    if (f>0) rolagemCor(ponto,NV_R_PILL,NV_C_EO_TEXT,a*f);
     snprintf(s,sizeof s,"E%d",ep->episodio);
     rolagemTexto(ROL_TXT(CAPTION_STRONG),s,i<=c ? NV_C_EO_TEXT : NV_C_EO_TEXT_66,x-45,y+940,90,1,a);
     if (!rolagemTransitando()) ponteiro_alvo(x-32,z-32,64,64,ponteiroDetalhe,NULL,SEC_PROGTEMP,i);
   }
   GfxRect destaque={0};
-  const CatEp *ep=rolagemEp(c);
-  if (ep && secaoAlvo(SEC_PROGTEMP)) {
-    float x=ROL_X+80+(c-inicio)*passo, z=altura[c-inicio];
+  // O cartao do ponto em foco: o que perdeu o foco apaga onde estava.
+  for (int j=inicio; j<fim; j++) {
+    const float fj=foco_vivo(&trilhaVivo,j,j==c && secaoAlvo(SEC_PROGTEMP));
+    const CatEp *ep=fj>.01f ? rolagemEp(j) : NULL;
+    if (!ep) continue;
+    float x=ROL_X+80+(j-inicio)*passo, z=altura[j-inicio];
     char valor[200];
     snprintf(s,sizeof s,"E%d",ep->episodio);
     snprintf(valor,sizeof valor,"%s",rolagemEpNome(ep));
@@ -1127,15 +1175,16 @@ static void rolagemTrilha(float y, float a, const CatItem *ci) {
         snprintf(valor,sizeof valor,i18n("%s · %s"),tempo,rolagemEpNome(ep));
       }
     }
-    destaque=rolagemTrilhaCaixa(x<ROL_X+ROL_W-410 ? x+44 : x-424,z-34,valor);
-    rolagemTrilhaLegenda(destaque,s,valor,NV_C_EO_ACCENT,a);
+    GfxRect caixa=rolagemTrilhaCaixa(x<ROL_X+ROL_W-410 ? x+44 : x-424,z-34,valor);
+    if (j==c) destaque=caixa;
+    rolagemTrilhaLegenda(caixa,s,valor,NV_C_EO_ACCENT,a*fj);
   }
   if (amplitude>0) {
     const int extremos[]={pico,vale};
     for (int e=0; e<2; e++) {
       int i=extremos[e];
       const CatEp *ep=i>=inicio && i<fim ? rolagemEp(i) : NULL;
-      if (!ep || (i == c && secaoAlvo(SEC_PROGTEMP))) continue;
+      if (!ep) continue;
       float x=ROL_X+80+(i-inicio)*passo, z=altura[i-inicio];
       char valor[160], rotulo[80];
       const CatEp *seguinte=i+1<n ? rolagemEp(i+1) : NULL;
@@ -1151,9 +1200,13 @@ static void rolagemTrilha(float y, float a, const CatItem *ci) {
       }
       idioma_maiusc_em(ajustes_idioma(),s,sizeof s,rotulo);
       GfxRect caixa=rolagemTrilhaCaixa(x-(e ? 110 : 230),z+(e ? 24 : -90),valor);
-      if (destaque.w>0 && caixa.x<destaque.x+destaque.w && destaque.x<caixa.x+caixa.w &&
-          caixa.y<destaque.y+destaque.h && destaque.y<caixa.y+caixa.h) continue;
-      rolagemTrilhaLegenda(caixa,s,valor,e ? NV_C_EO_TEXT_66 : NV_C_EO_ACCENT,a);
+      // Coberto pelo cartao do foco (ou e o proprio ponto): cede o lugar apagando.
+      const int coberto=(i == c && secaoAlvo(SEC_PROGTEMP)) ||
+        (destaque.w>0 && caixa.x<destaque.x+destaque.w && destaque.x<caixa.x+caixa.w &&
+         caixa.y<destaque.y+destaque.h && destaque.y<caixa.y+caixa.h);
+      const float livre=1-foco_vivo(&trilhaVivo,-1-e,coberto);
+      if (livre<=.002f) continue;
+      rolagemTrilhaLegenda(caixa,s,valor,e ? NV_C_EO_TEXT_66 : NV_C_EO_ACCENT,a*livre);
     }
   }
 }
@@ -1195,13 +1248,21 @@ static void rolagemProgresso(float y, float a, const CatItem *ci) {
       const CatEp *ep=l ? rolagemEp(i) : NULL;
       int numero=ep ? ep->episodio : i+1;
       int visto=vistoep_estado(ci->imdb,l ? t : temp->numero,numero)==1;
-      int f=l && i==csel && secaoAlvo(SEC_PROGTEMP);
+      static const char celVivo;
+      const int focado=l && i==csel && secaoAlvo(SEC_PROGTEMP);
+      const float f=l ? foco_vivo(&celVivo,i,focado) : 0;
       GfxRect cel={x,ty,cw-9,53};
-      rolagemCor(cel,NV_R_CARD,f ? NV_C_ACCENT : visto ? NV_C_GLASS_FG_32 : NV_C_GLASS_CHIP,a);
-      if (f && rolagemEpAtual(ci,ep) && ci->restanteMin>0) snprintf(s,sizeof s,i18n("E%d · faltam %d min"),numero,ci->restanteMin);
-      else snprintf(s,sizeof s,"%d",numero);
-      rolagemTexto(ROL_TXT(CAPTION_STRONG),s,NV_C_GLASS_FG,cel.x+3,ty+17,cel.w-6,1,a);
       if (l && !rolagemTransitando()) ponteiro_alvo(cel.x,cel.y,cel.w,cel.h,ponteiroDetalhe,NULL,SEC_PROGTEMP,i);
+      // Celulas coladas: acendem no lugar e so afundam no OK.
+      GfxTransforma t0=gfx_item_ini(cel,l ? foco_vivo_escala(&celVivo,i,focado,1) : 1);
+      if (f<1) rolagemCor(cel,NV_R_CARD,visto ? NV_C_GLASS_FG_32 : NV_C_GLASS_CHIP,a*(1-f*f));
+      if (f>0) rolagemCor(cel,NV_R_CARD,NV_C_ACCENT,a*f);
+      FOCO_PASSOS(p,f) {
+        if (p && rolagemEpAtual(ci,ep) && ci->restanteMin>0) snprintf(s,sizeof s,i18n("E%d · faltam %d min"),numero,ci->restanteMin);
+        else snprintf(s,sizeof s,"%d",numero);
+        rolagemTexto(ROL_TXT(CAPTION_STRONG),s,NV_C_GLASS_FG,cel.x+3,ty+17,cel.w-6,1,a*focoPassoA(p,f));
+      }
+      gfx_transforma_por(t0);
       x+=cw;
     }
     if (temp && d->sabe) {
@@ -1805,7 +1866,18 @@ static void vitrineEpisodios(const CatItem *ci, float a) {
   }
 }
 
+static int desenhaRolagem_(int r, float a);
+// A seta que bateu no fim faz a secao em cena ceder (so ela, para os lados) e a
+// pagina ceder na vertical.
 static int desenhaRolagem(int r, float a) {
+  const GfxTransforma antes = gfx_transforma_ler();
+  const float dx = nivel && r == foco.fileira ? orbBordaX.x : 0;
+  if (dx != 0 || orbBordaY.x != 0) gfx_transformar_sobre(0, 0, 1, dx, orbBordaY.x);
+  int feito = desenhaRolagem_(r, a);
+  gfx_transforma_por(antes);
+  return feito;
+}
+static int desenhaRolagem_(int r, float a) {
   const CatItem *ci = cat_item(idx);
   if (!ci || r==SEC_TEMPORADAS) return 1;
   // PALCO (D-02/D-05): uma seção por tela cheia. A em cena é a do foco; as

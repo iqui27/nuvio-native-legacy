@@ -18,6 +18,8 @@
 #include "text.h"
 #include "anim.h"
 #include "focovivo.h"
+#include "plracao.h"
+#include "plrcurva.h"
 #include "layout.h"
 #include "relogiocap.h"
 #include "idioma.h"
@@ -31,12 +33,13 @@
 // 0 = nada; 1 = cartao com botoes; 2 = aviso curto; 3 = troca automatica (banner cancelavel).
 static int      modo, ultimoModo;
 static Uint32   desde, ultConferido;
-static float    avisoAnim;
+static float    avisoAnim, avisoVel;
 static int      curtoAtivo;
 static Uint32   curtoDesde;
-static float    curtoAnim;
+static float    curtoAnim, curtoVel;
 static char     curtoTexto[300];
 static F05Ilha  ilha;
+static PlrFileira botoes;            // os dois botoes, na ordem da tela
 static int      ultimoReduzido;
 static int      foco;                 // 0 = Assistir/Assistir agora, 1 = Dispensar/Ficar neste canal
 static int      engolirOkUp, engolirBackUp;
@@ -79,8 +82,8 @@ void glem_abrir_sessao(void) {
   aPerfil = -1; aTemLemb = aEraEsporte = 0;
   memset(&aLemb, 0, sizeof aLemb);
   memset(&ilha, 0, sizeof ilha);
-  desde = ultConferido = 0; avisoAnim = 0.0f;
-  curtoAtivo = 0; curtoDesde = 0; curtoAnim = 0.0f; curtoTexto[0] = 0;
+  desde = ultConferido = 0; avisoAnim = avisoVel = 0.0f;
+  curtoAtivo = 0; curtoDesde = 0; curtoAnim = curtoVel = 0.0f; curtoTexto[0] = 0;
   aCanal[0] = aNome[0] = aTitulo[0] = aBase[0] = aTexto[0] = 0;
   lembrete_carregar(perfis_ativo());
 }
@@ -91,15 +94,15 @@ static int vendoCanal(const char *id) {
 }
 
 // Sobre o video limpo nao ha relogio para a forma sair dele nem voltar a ele:
-// ela acende no comeco do caminho e apaga no fim, como os avisos do plrilha.
+// ela acende no comeco do caminho e apaga no fim, como os avisos do plrilha. Os tempos
+// sao em ms: a mola da ilha dura mais que o movimento que se ve.
 static int videoSemHora;   // medido a cada quadro em glem_desenhar
 static int semRelogio;     // o que valia quando o movimento comecou
 static float formaSemRelogio(void) {
-  float u;
+  float ms = (float)ilha.t_ms;
   if (!semRelogio || ilha.reduzido || ilha.dur_ms <= 0.0) return 1.0f;
-  u = anim_clamp((float)(ilha.t_ms / ilha.dur_ms), 0.0f, 1.0f);
-  return ilha.abrindo ? anim_clamp(u / 0.40f, 0.0f, 1.0f)
-                      : 1.0f - anim_clamp((u - 0.60f) / 0.40f, 0.0f, 1.0f);
+  return ilha.abrindo ? anim_clamp(ms / 128.0f, 0.0f, 1.0f)
+                      : 1.0f - anim_clamp((ms - 108.0f) / 72.0f, 0.0f, 1.0f);
 }
 
 // Sem chamadas externas de ajustes/menu/esportes para manter linkagem enxuta
@@ -136,7 +139,7 @@ void glem_aviso_curto(const char *texto) {
   }
   curtoAtivo = 0;
   curtoDesde = 0;
-  curtoAnim = 0.0f;
+  curtoAnim = curtoVel = 0.0f;
   curtoTexto[0] = 0;
   snprintf(aTexto, sizeof aTexto, "%s", texto ? texto : "");
   aCanal[0] = 0;
@@ -210,12 +213,14 @@ void glem_passo(float dt, Uint32 agora) {
       }
     }
     if (modo == 2 && (Uint32)(agora - desde) > GLEM_CURTO_MS) modo = 0;
-    avisoAnim = anim_mola(avisoAnim, modo == 2 ? 1.0f : 0.0f, 0.016f, NV_MOLA_TELA);
+    // Aqui `dt` e so o aviso de adiamento: o tempo de verdade e o do quadro.
+    float dq = anim_dt_quadro > 0.0f ? anim_dt_quadro : 0.016f;
+    avisoAnim = plrChegaSai(&avisoVel, avisoAnim, modo == 2, dq);
     if (curtoAtivo) {
       if (!curtoDesde) curtoDesde = agora ? agora : 1u;
       else if ((Uint32)(agora - curtoDesde) > GLEM_CURTO_MS) curtoAtivo = 0;
     }
-    curtoAnim = anim_mola(curtoAnim, curtoAtivo ? 1.0f : 0.0f, 0.016f, NV_MOLA_TELA);
+    curtoAnim = plrChegaSai(&curtoVel, curtoAnim, curtoAtivo, dq);
     return;
   }
   if (adiado) {
@@ -275,12 +280,12 @@ void glem_passo(float dt, Uint32 agora) {
     double dtMs = dt > 0.0f ? (double)dt * 1000.0 : 0.0;
     f05_ilha_avancar(&ilha, dtMs);
   }
-  avisoAnim = anim_mola(avisoAnim, modo == 2 ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  avisoAnim = plrChegaSai(&avisoVel, avisoAnim, modo == 2, dt);
   if (curtoAtivo) {
     if (!curtoDesde) curtoDesde = agora ? agora : 1u;
     else if ((Uint32)(agora - curtoDesde) > GLEM_CURTO_MS) curtoAtivo = 0;
   }
-  curtoAnim = anim_mola(curtoAnim, curtoAtivo ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  curtoAnim = plrChegaSai(&curtoVel, curtoAnim, curtoAtivo, dt);
 
   // Perfil trocado: a lista e a do perfil novo.
   if (lembrete_perfil() != perfis_ativo()) lembrete_carregar(perfis_ativo());
@@ -346,15 +351,19 @@ int glem_evento(const SDL_Event *e) {
   if (k == SDLK_LEFT) {
     // Modo 3 (E-04): esquerda = Ficar neste canal (1), sem wrap e sem reiniciar prazo.
     // Modo 1 (manual): esquerda = Assistir (0), sem wrap.
-    if (modo == 3) foco = 1;
-    else { foco = 0; desde = SDL_GetTicks(); }
+    int esq = modo == 3 ? 1 : 0;
+    if (foco == esq && !e->key.repeat) plrFileiraBorda(&botoes, -1);
+    foco = esq;
+    if (modo != 3) desde = SDL_GetTicks();
     return 1;
   }
   if (k == SDLK_RIGHT) {
     // Modo 3 (E-04): direita = Assistir agora (0), sem wrap e sem reiniciar prazo.
     // Modo 1 (manual): direita = Dispensar (1), sem wrap.
-    if (modo == 3) foco = 0;
-    else { foco = 1; desde = SDL_GetTicks(); }
+    int dir = modo == 3 ? 0 : 1;
+    if (foco == dir && !e->key.repeat) plrFileiraBorda(&botoes, 1);
+    foco = dir;
+    if (modo != 3) desde = SDL_GetTicks();
     return 1;
   }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
@@ -495,8 +504,11 @@ static int glemNumero(void) {
 }
 
 static void glemDesenharBotao(GfxRect b, const char *rotulo, const char *icone,
-                              int emFoco, float a) {
+                              int emFoco, int pos, float a) {
   static const char dono;
+  // Botao solto: cresce, chega do lado da seta e afunda no OK. O alvo do ponteiro fica no repouso.
+  const MovFoco *m = plrFileira(&botoes, emFoco ? pos : !pos);
+  GfxTransforma pose = movfoco_ini(b, movfoco_pose_faixa(m, pos, MOVF_BOTAO, 0, 1));
   // O foco acende no botao; a tinta vira no meio do caminho.
   float f = foco_vivo(&dono, (int)b.x, emFoco), v = anim_clamp((f - 0.42f) * 8.0f, 0.0f, 1.0f);
   float t = (float)((unsigned)plrui_tinta() & 255u);
@@ -509,8 +521,10 @@ static void glemDesenharBotao(GfxRect b, const char *rotulo, const char *icone,
   if (f < 1.0f) gfx_cor(b, 0.5f, GFX_TOK_RGB(ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP),
                GFX_TOK_A(ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP) * a);
   plrui_pilula_foco(b, f * a);
-  if (icone) gfx_icone((GfxRect){ x, b.y + 19.0f, 18.0f, 18.0f }, icone, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+  if (icone) movfoco_icone((GfxRect){ x, b.y + 19.0f, 18.0f, 18.0f }, icone, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a,
+                           m->k[pos], m->k[pos] != 0.0f ? movfoco_giro(icone) : 0.0f);
   glemTx(e, rotulo, cor, x + ic, b.y + 15.0f, maxw + 1.0f, a);
+  movfoco_fim(pose);
 }
 
 static void glem_desenharCorpo_(Uint32 agora);
@@ -547,7 +561,7 @@ static void glem_desenharCorpo_(Uint32 agora) {
     float a = avisoAnim;
     if (modo == 2 && !player_aberto()) {
       ilha_avisar("lembrete-curto", ILHA_ACENTO, "aj_bell-ring", aTexto, GLEM_CURTO_MS, 0);
-      modo = 0; avisoAnim = 0.0f; ultimoModo = 0;
+      modo = 0; avisoAnim = avisoVel = 0.0f; ultimoModo = 0;
       return;
     }
     if (a >= 0.01f) glemDesenharAvisoPill(aTexto, a, 44.0f, ar, ag, ab);
@@ -669,8 +683,8 @@ static void glem_desenharCorpo_(Uint32 agora) {
           ponteiro_alvo(bEsq.x, bEsq.y, bEsq.w, bEsq.h, ponteiroFoco, NULL, idEsq, 0);
           ponteiro_alvo(bDir.x, bDir.y, bDir.w, bDir.h, ponteiroFoco, NULL, idDir, 0);
         }
-        glemDesenharBotao(bEsq, rotEsq, icEsq, foco == idEsq, contA);
-        glemDesenharBotao(bDir, rotDir, icDir, foco == idDir, contA); }
+        glemDesenharBotao(bEsq, rotEsq, icEsq, foco == idEsq, 0, contA);
+        glemDesenharBotao(bDir, rotDir, icDir, foco == idDir, 1, contA); }
     }
 
       gfx_recorte_voltar(clipAnt);
@@ -681,7 +695,7 @@ static void glem_desenharCorpo_(Uint32 agora) {
   if (curtoAtivo || curtoAnim > 0.01f) {
     if (curtoAtivo && !player_aberto() && !ilhaDesenhada) {
       ilha_avisar("lembrete-curto", ILHA_ACENTO, "aj_bell-ring", curtoTexto, GLEM_CURTO_MS, 0);
-      curtoAtivo = 0; curtoAnim = 0.0f;
+      curtoAtivo = 0; curtoAnim = curtoVel = 0.0f;
     } else if (curtoAnim > 0.01f && curtoTexto[0]) {
       float yBase = ilhaDesenhada ? (GLEM_E04_Y + GLEM_E04_H + 16.0f) : 44.0f;
       glemDesenharAvisoPill(curtoTexto, curtoAnim, yBase, ar, ag, ab);

@@ -8,6 +8,7 @@
 #include "anim.h"
 #include "fusao.h"
 #include "focovivo.h"
+#include "movimento.h"
 #include "layout.h"
 #include "fluxo00_ui.h"
 #include "ajustes.h"
@@ -133,7 +134,6 @@ static int   voltaF, voltaC, barraAntes;
 // teclado_atualizar abre, uma vez so (abrirImeAgora desarma).
 static int   pendIme, fluxo00, imeCredencial, imeIndisponivel, perfilNome;
 static int   modoF06, fechandoF06, maxCharsN;
-static Faixa06 f06Faixa;
 static float f06RelogioF;
 static uint32_t f06Relogio, f06TravaAte;
 static int   f06TravaAtiva;
@@ -143,6 +143,10 @@ static float animBarra[TE_B_N];
 // subir de "pronto" (coluna 2) numa grade de 13 caia no 'c', a dez teclas de
 // onde a pessoa estava; com ela, volta para a mesma tecla.
 static int   colunaAntes;
+static float animV;         // velocidade de `anim`
+static AnimBorda tePonta;   // a seta que bate na ponta: cede so a tecla em foco
+static int   tePontaY;
+static float teDyAberto, teAlfaAberto = 1.0f;   // de onde a saida parte
 static float anim, focoAnim[TE_FILEIRAS_MAX][TE_COLS_MAX];
 static const char *alfabetoAtual = NULL;   // NULL = o padrao
 static int   nFileiras = TE_FILEIRAS_PAD;
@@ -828,7 +832,6 @@ void teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
     uint32_t dur = red ? 120u : 220u;
     f06RelogioF = 0.0f;
     f06Relogio = 0u;
-    f06Faixa = (Faixa06){ 0.0f, 1.0f, 0u, dur, red ? LINEAR06 : ENTRA06 };
     f06TravaAte = dur;
     f06TravaAtiva = 1;
     anim = 0.0f;
@@ -1265,12 +1268,8 @@ static void teF06MoverVertical(int dir) {
 }
 
 static void fecharF06(int r) {
-  int red = ajustes_animacoes_reduzidas() || anim_politica_reduzida;
-  float cur = valor06(f06Faixa, f06Relogio);
-  if (cur > 0.01f) {
-    alvo06(&f06Faixa, f06Relogio, 0.0f, red ? 120u : 160u, red ? LINEAR06 : SAI06);
-    fechandoF06 = 1;
-  } else {
+  if (anim > 0.01f) fechandoF06 = 1;
+  else {
     fechandoF06 = 0;
     anim = 0.0f;
   }
@@ -1776,17 +1775,50 @@ static void teclado_evento_(const SDL_Event *e) {
   }
 }
 
+// O TECLADO INTEIRO CHEGA E SAI COMO UM BLOCO: as teclas nao entram em cascata (a grade
+// muda a cada seta). Reduzidas: a fusao de 120 ms, sem deslocar.
+static void tePasso(int abrindo, float dt) {
+  if (anim <= 0.0f && abrindo) { animV = 0.0f; teDyAberto = 0.0f; teAlfaAberto = 1.0f; }
+  if (ajustes_animacoes_reduzidas() || anim_politica_reduzida) {
+    float passo = fmaxf(0.0f, dt) * 1000.0f / NV_MOTION_FADE_REDUCED_MS;
+    anim = abrindo ? fminf(1.0f, anim + passo) : fmaxf(0.0f, anim - passo);
+    animV = 0.0f;
+  } else if (abrindo) anim = mov_mola_assenta(&animV, anim, 1.0f, dt, MOV_CHEGAR);
+  else anim = mov_mola_assenta(&animV, anim, 0.0f, dt, MOV_SAIR);
+  anim = anim_clamp(anim, 0.0f, 1.0f);
+  // O resultado so e entregue com o teclado fora da tela: a cauda da mola, ja invisivel,
+  // nao segura a resposta.
+  if (!abrindo && anim < 0.02f) anim = 0.0f;
+}
+// Onde o painel esta: chega subindo 16 px e sai subindo mais 8, a partir de onde estava.
+static float teDesloca(void) {
+  if (ajustes_animacoes_reduzidas() || anim_politica_reduzida) return 0.0f;
+  if (aberto) {
+    teAlfaAberto = anim;
+    return teDyAberto = (1.0f - anim) * (float)NV_MOTION_ENTER_DY;
+  }
+  float k = teAlfaAberto > 0.001f ? anim_clamp(anim / teAlfaAberto, 0.0f, 1.0f) : 0.0f;
+  return teDyAberto * k - (float)NV_MOTION_EXIT_DY * (1.0f - k);
+}
+// Tecla, chip e campo: placa e letra crescem juntas no lugar, sem empurrar as vizinhas,
+// e afundam no OK. Tecla larga cresce ate a folga entre as teclas. O alvo do ponteiro ja
+// foi registrado. Devolver com gfx_transforma_por.
+static GfxTransforma teItem(GfxRect r, const void *dono, int item, int foco, float max) {
+  GfxTransforma t = gfx_transforma_ler();
+  if (foco && tePonta.x != 0.0f) gfx_transformar_sobre(0, 0, 1, tePontaY ? 0 : tePonta.x, tePontaY ? tePonta.x : 0);
+  gfx_item_ini(r, foco_vivo_escala(dono, item, foco, fminf(max, 1.0f + (float)NV_SP_BUTTONS / fmaxf(1.0f, r.w))));
+  return t;
+}
 static void teclado_atualizar_(float dt, Uint32 agora) {
   int f, c;
   (void)agora;
+  anim_borda_passo(&tePonta, dt, ajustes_animacoes_reduzidas());
   if (modoF06 && (aberto || fechandoF06)) {
-    float p;
     f06RelogioF += fmaxf(0.0f, dt) * 1000.0f;
     f06Relogio = (uint32_t)f06RelogioF;
     if (aberto && f06TravaAtiva && f06Relogio >= f06TravaAte) f06TravaAtiva = 0;
-    p = valor06(f06Faixa, f06Relogio);
-    anim = p;
-    if (fechandoF06 && (f06Relogio >= f06Faixa.inicio + f06Faixa.ms || p <= 0.0001f)) {
+    tePasso(aberto, dt);
+    if (fechandoF06 && anim <= 0.0001f) {
       fechandoF06 = 0;
       anim = 0.0f;
       return;
@@ -1872,8 +1904,7 @@ static void teclado_atualizar_(float dt, Uint32 agora) {
     else if (r == ST_CANCELOU && !voz && st_teclado_so_sistema()) fechar(TECLADO_CANCELOU);
   }
   if (fechandoFluxo00) {
-    float ms = ajustes_animacoes_reduzidas() ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_EXIT_MS;
-    anim = fmaxf(0.0f, anim - fmaxf(0.0f, dt) * 1000.0f / ms);
+    tePasso(0, dt);
     if (anim <= 0.0001f) { anim = 0; fechandoFluxo00 = 0; }
     return;
   }
@@ -1884,7 +1915,7 @@ static void teclado_atualizar_(float dt, Uint32 agora) {
     animBarra[c] = anim_mola(animBarra[c], (aberto && fileira < 0 && coluna == c) ? 1.0f : 0.0f,
                              dt, NV_MOLA_FOCO);
   if (!aberto && anim < 0.002f) { anim = 0.0f; return; }
-  anim = fusao_mola(anim, aberto ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  tePasso(aberto, dt);
   for (f = 0; f < nFileiras; f++)
     for (c = 0; c < nCols; c++) {
       float alvo = (aberto && f == fileira && c == coluna) ? 1.0f : 0.0f;
@@ -2369,7 +2400,18 @@ static void tePhoneDesenhar(Uint32 agora) {
 }
 #endif
 
-void teclado_evento(const SDL_Event *e) { if (teNativo()) return; TXT_INI(); teclado_evento_(e); TXT_FIM(); }
+void teclado_evento(const SDL_Event *e) {
+  if (teNativo()) return;
+  int k = e->type == SDL_KEYDOWN && !e->key.repeat ? e->key.keysym.sym : 0;
+  int lados = k == SDLK_LEFT || k == SDLK_RIGHT, seta = lados || k == SDLK_UP || k == SDLK_DOWN;
+  int f = fileira, c = coluna, cur = cursorApp, ab = aberto, tam = n;
+  TXT_INI(); teclado_evento_(e); TXT_FIM();
+  // Nada mudou com a seta: ela bateu na ponta.
+  if (seta && ab && aberto && f == fileira && c == coluna && cur == cursorApp && tam == n) {
+    tePontaY = !lados;
+    anim_borda_bater(&tePonta, k == SDLK_RIGHT || k == SDLK_DOWN ? 1.0f : -1.0f);
+  }
+}
 void teclado_atualizar(float dt, Uint32 agora) { if (teNativo()) return; TXT_INI(); teclado_atualizar_(dt, agora); TXT_FIM(); }
 
 static void teDesenhar(Uint32 agora);
@@ -2558,6 +2600,10 @@ static void teSpecCampo(GfxRect campo, float a, float ar, float ag, float ab) {
     cursor = txt_linha_bruta(corpo, prefixo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255).w;
   }
   float desloc = fmaxf(0.0f, cursor - livre + NV_SP_IN_BADGE + NV_FOCUS_RING_W);
+  if (aberto && ponteiro_ativo() && campoFocavel())
+    ponteiro_alvo(campo.x, campo.y, campo.w, campo.h, focarBarra, NULL, TE_B_CAMPO, 0);
+  // Campo largo: so acende e afunda.
+  GfxTransforma tr = teItem(campo, animBarra, TE_B_CAMPO, fileira < 0 && coluna == TE_B_CAMPO && campoFocavel(), 1.0f);
   { int papel = fluxo00_padrao(ar, ag, ab);
     unsigned repouso = !perfilNome ? NV_C_GLASS_KEY : ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
     TeTom fundo = teTom(repouso, NV_C_GLASS_SEG_ON, papel ? 0.0f : kf);
@@ -2565,10 +2611,8 @@ static void teSpecCampo(GfxRect campo, float a, float ar, float ag, float ab) {
     if (papel) fundo.a *= 1.0f - kf;
     gfx_cor(campo, raio / campo.h, fundo.r, fundo.g, fundo.b, fundo.a * a);
     teSpecAro(campo, raio, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, papel ? a * (1.0f - kf) : a);
-    if (!papel && kf > 0.0f) gfx_anel(campo, raio / campo.h, NV_FOCUS_RING_W, ar, ag, ab, a * kf);
+    if (!papel && kf > 0.0f && ajustes_vidro_contorno()) gfx_anel(campo, raio / campo.h, NV_FOCUS_RING_W, ar, ag, ab, a * kf);
   }
-  if (aberto && ponteiro_ativo() && campoFocavel())
-    ponteiro_alvo(campo.x, campo.y, campo.w, campo.h, focarBarra, NULL, TE_B_CAMPO, 0);
   if (mostrarConta)
     txt_desenhar_alpha(conta, direita, campo.y + (campo.h - conta.h) * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_66) * a);
   gfx_recorte(x, campo.y, livre, campo.h);
@@ -2588,6 +2632,7 @@ static void teSpecCampo(GfxRect campo, float a, float ar, float ag, float ab) {
   if (perfilNome) teSpecCor(caret, NV_R_FLOW00_MICRO, NV_C_GLASS_FG, a);
   else gfx_cor(caret, NV_BORDER_FLOW00_HAIRLINE / caretH, ar, ag, ab, a);
   gfx_sem_recorte();
+  gfx_transforma_por(tr);
 }
 
 static float teSpecModos(float x, float y, float largura, float a, float ar, float ag, float ab) {
@@ -2637,8 +2682,9 @@ static float teSpecModos(float x, float y, float largura, float a, float ar, flo
       GfxRect chip = { sx, y, w, altura };
       segFila[i] = segNFilas;
       if (aberto && ponteiro_ativo()) ponteiro_alvo(chip.x, chip.y, chip.w, chip.h, focarBarra, NULL, alvo, 0);
+      GfxTransforma tr = teItem(chip, animBarra, alvo, fileira < 0 && coluna == alvo, NV_FOCUS_SCALE);
       if (ativo || kf > 0.0f) teSpecCor(chip, chip.h * 0.5f, NV_C_GLASS_SEG_ON, ativo ? a : a * kf);
-      if (kf > 0.0f) gfx_anel(chip, 0.5f, NV_FOCUS_RING_W, ar, ag, ab, a * kf);
+      if (kf > 0.0f && ajustes_vidro_contorno()) gfx_anel(chip, 0.5f, NV_FOCUS_RING_W, ar, ag, ab, a * kf);
       TeTom tinta = teTom(perfilNome && alvo == TE_B_CEL ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66, NV_C_GLASS_FG, kf);
       float alfaTexto = tinta.a * a;
       const char *ic = alvo == TE_B_MASCARA ? (mascarar ? "aj_eye" : "aj_eye-off") : icones[alvo];
@@ -2647,6 +2693,7 @@ static float teSpecModos(float x, float y, float largura, float a, float ar, flo
       TxtLinha t = txt_linha_corta(estilos[i], rotulo[i], 255, 255, 255, 255,
                                    w - 2 * pad - ladoIc - vaoIc);
       txt_desenhar_tom(t, sx + pad + ladoIc + vaoIc, y + (chip.h - t.h) * 0.5f, tinta.r, tinta.g, tinta.b, alfaTexto);
+      gfx_transforma_por(tr);
       sx += w;
     }
     segNFilas++;
@@ -2711,6 +2758,7 @@ static void teSpecDesenharTecla(int f, int c, GfxRect r, float a, float ar, floa
       txt_linha_corta(i ? est : estRep, rotulo, 255, 255, 255, 255, r.w - 2 * NV_SP_IN_BADGE - marca);
   float largT = k <= 0.0f ? par[0].w : k >= 1.0f ? par[1].w : anim_mistura(par[0].w, par[1].w, k);
   if (aberto && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, focarTecla, NULL, f, c);
+  GfxTransforma tr = teItem(r, focoAnim, f * TE_COLS_MAX + c, fileira == f && coluna == c, NV_FOCUS_SCALE);
   int papel = fluxo00_padrao(ar, ag, ab);
   if (papel) {
     teSpecCor(r, NV_R_TILE, base, a * (1.0f - k));
@@ -2719,7 +2767,7 @@ static void teSpecDesenharTecla(int f, int c, GfxRect r, float a, float ar, floa
     TeTom fundo = teTom(base, NV_C_OSK_FOCUS_PAPER, k);
     gfx_cor(r, NV_R_TILE / r.h, fundo.r, fundo.g, fundo.b, fundo.a * a);
   }
-  if (k > 0.0f && !papel) {
+  if (k > 0.0f && !papel && ajustes_vidro_contorno()) {
     float margem = NV_BORDER_FLOW00_EMPHASIS * 0.5f;
     GfxRect aro = { r.x - margem, r.y - margem, r.w + 2 * margem, r.h + 2 * margem };
     gfx_anel(aro, (NV_R_TILE + margem) / aro.h, NV_BORDER_FLOW00_EMPHASIS, ar, ag, ab, a * k);
@@ -2738,6 +2786,7 @@ static void teSpecDesenharTecla(int f, int c, GfxRect r, float a, float ar, floa
   for (int i = 0; i < 2; i++) if (par[i].w)
     txt_desenhar_tom(par[i], x + marca + (largT - par[i].w) * 0.5f, r.y + (r.h - par[i].h) * 0.5f,
                      tinta.r, tinta.g, tinta.b, a * (i ? k : 1.0f - k));
+  gfx_transforma_por(tr);
 }
 
 static float teSpecDica(float x, float y, float largura, float a) {
@@ -2763,7 +2812,7 @@ static float teSpecDica(float x, float y, float largura, float a) {
 
 static void teSpecDesenhar(void) {
   if (imeCredencial || anim < 0.01f) return;
-  float a = fechandoFluxo00 && ajustes_animacoes_reduzidas() ? anim : anim_suave(anim), esq = semCel || perfilNome ? TE_SPEC_CRED_W : TE_SPEC_NOME_W;
+  float a = anim, esq = semCel || perfilNome ? TE_SPEC_CRED_W : TE_SPEC_NOME_W;
   float gradeH = teSpecTecla(nFileiras - 1, 0).y + TE_SPEC_TECLA;
   float pad = NV_SP_FLOW00_PANEL, w = esq + NV_SP_COLUMNS + teSpecGradeW() + 2 * pad, h = gradeH + 2 * pad;
   float anterior = gfx_escala();
@@ -2771,7 +2820,7 @@ static void teSpecDesenhar(void) {
                                       (NV_LAYOUT_REAL_H - 2 * NV_SP_TV_SAFE) / h));
   gfx_escala_sair(escala);
   float telaW = NV_LAYOUT_REAL_W / escala, telaH = NV_LAYOUT_REAL_H / escala;
-  GfxRect p = { (telaW - w) * 0.5f, (telaH - h) * 0.5f, w, h };
+  GfxRect p = { (telaW - w) * 0.5f, (telaH - h) * 0.5f + teDesloca(), w, h };
   float raio = NV_R_ISLAND, ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   if (teclado_aberto() && ponteiro_ativo()) {
@@ -2842,9 +2891,9 @@ static void teSpecDesenhar(void) {
 static void teF06Desenhar(Uint32 agora) {
   if (!aberto && !fechandoF06) return;
   int red = ajustes_animacoes_reduzidas() || anim_politica_reduzida;
-  float p = valor06(f06Faixa, f06Relogio);
+  float p = anim;
   float baseA = aberto ? 1.0f : p;
-  float dy = red ? 0.0f : (1.0f - p) * (float)NV_MOTION_ENTER_DY;
+  float dy = teDesloca();
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   if (teclado_aberto() && ponteiro_ativo()) {
@@ -2854,6 +2903,7 @@ static void teF06Desenhar(Uint32 agora) {
   // Base opaca desde o primeiro quadro (zero blur, sem vazar tela de tras).
   teSpecCor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_BG_NEUTRAL, baseA);
   if (p < 0.005f) return;
+  static char tef06Foco;
 
   // Titulo centrado no topo
   if (tituloAtual[0]) {
@@ -2972,33 +3022,30 @@ static void teF06Desenhar(Uint32 agora) {
       }
       if (aberto && !f06TravaAtiva && ponteiro_ativo())
         ponteiro_alvo(r.x, r.y, r.w, r.h, focarF06, ativarF06, f, c);
+      GfxTransforma tr = teItem(r, &tef06Foco, f * TE_COLS_MAX + c, emFoco, NV_FOCUS_SCALE);
       teSpecCor(r, (float)NV_R_TILE, fundo, p);
-      if (emFoco || k > 0.01f) {
-        float kf = emFoco ? fmaxf(k, 0.85f) : k;
-        teF06Foco(r, (float)NV_R_TILE, kf, p);
-      }
-      unsigned tintaRgb = emFoco ? ajustes_tinta_sobre_acento() : (NV_C_GLASS_FG >> 8);
-      int cr = (int)((tintaRgb >> 16) & 255u);
-      int cg = (int)((tintaRgb >> 8) & 255u);
-      int cb = (int)(tintaRgb & 255u);
-      TxtEstilo est = (f == 0 || (ehAcao && c != 1)) ? (ehConcluir || emFoco ? TXT_VOD_26B : TXT_VOD_26M)
-                    : (emFoco ? TXT_VOD_32B : TXT_VOD_32M);
+      if (k > 0.01f) teF06Foco(r, (float)NV_R_TILE, k, p);
+      // A tinta vira junto da placa; o peso troca no meio, com a letra centrada.
+      TeTom tinta = teTom(NV_C_GLASS_FG, ajustes_tinta_sobre_acento() << 8, k);
+      int forte = k > 0.5f;
+      TxtEstilo est = (f == 0 || (ehAcao && c != 1)) ? (ehConcluir || forte ? TXT_VOD_26B : TXT_VOD_26M)
+                    : (forte ? TXT_VOD_32B : TXT_VOD_32M);
       TxtLinha t = bruto
-        ? txt_linha_bruta(est, rot, cr, cg, cb, 255)
-        : txt_linha_corta(est, rot, cr, cg, cb, 255, r.w - 24.0f);
-      float aTxt = (ehConcluir && !podeConcluir && !emFoco) ? 0.45f * p : p;
-      txt_desenhar_alpha(t, r.x + (r.w - t.w) * 0.5f, r.y + (r.h - t.h) * 0.5f, aTxt);
+        ? txt_linha_bruta(est, rot, 255, 255, 255, 255)
+        : txt_linha_corta(est, rot, 255, 255, 255, 255, r.w - 24.0f);
+      float aTxt = ehConcluir && !podeConcluir ? anim_mistura(0.45f, 1.0f, k) * p : p;
+      txt_desenhar_tom(t, r.x + (r.w - t.w) * 0.5f, r.y + (r.h - t.h) * 0.5f, tinta.r, tinta.g, tinta.b, aTxt);
       if (ehAcao && c == 0 && caixa == 2) {
         GfxRect ponto = { r.x + r.w - 22.0f, r.y + 14.0f, 8.0f, 8.0f };
-        if (emFoco) gfx_cor(ponto, 0.5f, cr / 255.0f, cg / 255.0f, cb / 255.0f, p);
-        else gfx_cor(ponto, 0.5f, ar, ag, ab, p);
+        gfx_cor(ponto, 0.5f, anim_mistura(ar, tinta.r, k), anim_mistura(ag, tinta.g, k), anim_mistura(ab, tinta.b, k), p);
       }
+      gfx_transforma_por(tr);
     }
   }
 }
 
 static void teDesenhar(Uint32 agora) {
-  float a = anim_suave(anim), dy, x, y, ew;
+  float a = anim, dy, x, y, ew;
   int f, c, i;
 #ifdef NV_DESKTOP_UI
   deGradeDesenhos++;
@@ -3013,7 +3060,7 @@ static void teDesenhar(Uint32 agora) {
 #endif
     return;
   }
-  dy = (1.0f - a) * 36.0f;
+  dy = teDesloca();
   if (aberto && ponteiro_ativo()) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
@@ -3150,10 +3197,12 @@ static void teDesenhar(Uint32 agora) {
           TxtLinha t = txt_linha(segEst, rot[i], 255, 255, 255, 255);
           GfxRect r = { sx, py + 5.0f, t.w + 2 * segPad, ih };
           if (aberto && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, focarBarra, NULL, col[i], 0);
+          GfxTransforma tr = teItem(r, animBarra, col[i], fileira < 0 && coluna == col[i], NV_FOCUS_SCALE);
           if (kf > 0.01f) teAcento(r, ih * 0.5f, kf, a);
           if (kf < 0.99f && col[i] == TE_B_CEL && (celRecebido || celb_embutido(CELB_TECLADO)))
             teNeutro(r, ih * 0.5f, 0.14f, 0.204f, 0.212f, 0.243f, a * (1.0f - kf));   // o modo em uso fica marcado
           txt_desenhar_tom(t, r.x + segPad, r.y + (ih - t.h) * 0.5f, tinta.r, tinta.g, tinta.b, anim_mistura(0.55f, 1.0f, kf) * a);
+          gfx_transforma_por(tr);
           sx += r.w + 4.0f;
         }
         ini = fim;
@@ -3212,7 +3261,9 @@ static void teDesenhar(Uint32 agora) {
       // a tecla fica ERGUIDA, e o estado dela, nao o foco.
       int ligada = (kc == TE_K_CAIXA && caixa) || (kc == TE_K_SINAIS && camada);
       // As teclas de camada sao largas: 10% de 848 px passaria da ilha.
-      float esc = 1.0f + (extra ? 0.0f : TE_ESCALA * k * (cam ? 0.3f : 1.0f));
+      const int noFoco = aberto && f == fileira && c == coluna;
+      float esc = extra ? 1.0f : 1.0f + TE_ESCALA * (cam ? 0.3f : 1.0f) * foco_vivo_forma(focoAnim, f * TE_COLS_MAX + c, noFoco);
+      if (ajustes_animacoes_reduzidas()) esc = 1.0f;
       float alfaTxt = 0.9f;
       TxtEstilo est = TXT_AJ_TIT28;
       GfxRect t;
@@ -3220,6 +3271,7 @@ static void teDesenhar(Uint32 agora) {
       char ch[2];
       base.y += dy;
       if (aberto && ponteiro_ativo()) ponteiro_alvo(base.x, base.y, base.w, base.h, focarTecla, NULL, f, c);
+      GfxTransforma tr = teItem(base, focoAnim, f * TE_COLS_MAX + c, noFoco, extra ? NV_FOCUS_SCALE : 1.0f);
       t.w = base.w * esc; t.h = base.h * esc;
       t.x = base.x - (t.w - base.w) * 0.5f;
       t.y = base.y - (t.h - base.h) * 0.5f;
@@ -3244,14 +3296,14 @@ static void teDesenhar(Uint32 agora) {
         else { s = i18n("espaço"); alfaTxt = 0.85f; }
         // Rotulo traduzido numa tecla de largura fixa: um degrau de letra
         // antes de cortar.
-        if (txt_linha(est, s, 243, 243, 243, 255).w > t.w - 28.0f) est = TXT_AJ_ESTADO;
+        if (txt_linha(est, s, 243, 243, 243, 255).w > base.w - 28.0f) est = TXT_AJ_ESTADO;
       } else if (ehChar(f)) {
         ch[0] = teCaixa(celula[camada][f][c]); ch[1] = 0;
         s = ch;
         if (ch[0] == ' ') { s = i18n("espaço"); est = TXT_AJ_ESTADO; }
       } else { s = rotuloExtra(c); est = TXT_AJ_SEG; alfaTxt = 0.85f; }
       TeTom tinta = teTom(GFX_CINZA_RGB(243) << 8, ajustes_tinta_preenchimento(18, 255) << 8, k);
-      { TxtLinha l = cam ? txt_linha_corta(est, s, 255, 255, 255, 255, t.w - 28.0f) : txt_linha(est, s, 255, 255, 255, 255);
+      { TxtLinha l = cam ? txt_linha_corta(est, s, 255, 255, 255, 255, base.w - 28.0f) : txt_linha(est, s, 255, 255, 255, 255);
         const char *ic = extra ? (c == 0 ? "aj_delete" : concluir ? "aj_check" : NULL) : NULL;
         int ponto = kc == TE_K_CAIXA && caixa == 2;
         float iw = ic ? 22.0f + 10.0f : ponto ? 8.0f + 10.0f : 0.0f, lx = t.x + (t.w - l.w - iw) * 0.5f;
@@ -3263,6 +3315,7 @@ static void teDesenhar(Uint32 agora) {
           gfx_cor(marca, 0.5f, anim_mistura(ar, tinta.r, k), anim_mistura(ag, tinta.g, k), anim_mistura(ab, tinta.b, k), a);
         }
         txt_desenhar_tom(l, lx + iw, t.y + (t.h - l.h) * 0.5f, tinta.r, tinta.g, tinta.b, anim_mistura(alfaTxt, 1.0f, k) * a); }
+      gfx_transforma_por(tr);
     }
   }
 }
@@ -3282,7 +3335,7 @@ int teclado_painel_furo(float *x, float *y, float *w, float *h) {
     return 0;
   float px, py, pw, ph, margem;
   if (fluxo00) {
-    float a = anim_suave(anim);
+    float a = anim;
     if (a < 0.9995f) return 0;
     TXT_INI();
     float esq = semCel || perfilNome ? TE_SPEC_CRED_W : TE_SPEC_NOME_W;
@@ -3300,7 +3353,7 @@ int teclado_painel_furo(float *x, float *y, float *w, float *h) {
     py = (NV_LAYOUT_REAL_H - ph) * 0.5f;
     margem = (float)NV_R_ISLAND * escala + 3.0f;
   } else {
-    float a = anim_suave(anim);
+    float a = anim;
     if (a < 0.9995f || anim < 0.9995f) return 0;
     TXT_INI();
     teMedir();

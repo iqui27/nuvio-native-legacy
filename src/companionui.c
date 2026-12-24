@@ -10,6 +10,7 @@
 #include "ajustes.h"
 #include "modal21.h"
 #include "anim.h"
+#include "movfoco.h"
 #include "celbotao.h"
 #include "gfx.h"
 #include "idioma.h"
@@ -120,6 +121,7 @@ static struct {
   float              t8Alfa, t8Dx, t8Qr;
   F07Folha           folha;
   int                folhaSaindo;
+  float              folhaForma, folhaFormaV;   /* o tamanho da folha, na mola das folhas; zera com U */
   int                tipoSaida, listaSaindo, perfilP5;
 
   /* Avisos */
@@ -239,6 +241,7 @@ static void abrir_pedido(void) {
   U.parCol = 0;
   U.parRow = 1;
   U.folha = (F07Folha){0};
+  U.folhaForma = U.folhaFormaV = 0;
   f07_folha_ir(&U.folha, 1, ajustes_animacoes_reduzidas_usuario());
   gfx_modal_blur_invalidar();
 }
@@ -469,7 +472,7 @@ static void recolher_folha(int tipo) {
   U.folhaSaindo = 1;
   /* Em S-23 invertemos a própria T1, inclusive no meio da abertura.
    * S-38, depois do dip, já tem material à opacidade final. */
-  if (tipo == SAIDA_LIGADO) U.folha = (F07Folha){ .v = 1 };
+  if (tipo == SAIDA_LIGADO) { U.folha = (F07Folha){ .v = 1 }; U.folhaForma = 1; U.folhaFormaV = 0; }
   f07_folha_ir(&U.folha, 0, ajustes_animacoes_reduzidas_usuario());
 }
 
@@ -550,6 +553,7 @@ void companionui_abrir_confirmacao(const CompConfirmacao *c) {
   U.entrada = 1;
   U.listaSaindo = U.folhaSaindo = 0;
   U.folha = (F07Folha){0};
+  U.folhaForma = U.folhaFormaV = 0;
   f07_folha_ir(&U.folha, 1, ajustes_animacoes_reduzidas_usuario());
   gfx_modal_blur_invalidar();
   U.toast[0] = '\0';
@@ -612,6 +616,15 @@ int companionui_aberta(void) {
 }
 
 static int evento_real(const SDL_Event *e);
+/* O TAMANHO do foco (movimento.h): mola que passa um pouco e volta; a luz segue em
+ * modal21_foco. O alvo do ponteiro e sempre o do repouso. */
+static AnimBorda bordaX, bordaY;
+static MovFoco folhaBotoes;
+static GfxTransforma itemIni(GfxRect r, const void *dono, int item, int focado, float max) {
+  GfxTransforma t = gfx_item_ini(r, foco_vivo_escala(dono, item, focado, max));
+  if (focado && (bordaX.x != 0.f || bordaY.x != 0.f)) gfx_transformar_sobre(0, 0, 1, bordaX.x, bordaY.x);
+  return t;
+}
 
 /* Um OK pode ter começado em outra tela, inclusive no controle que estava
  * ativo antes de o telefone solicitar confirmação. No TPK e no webOS os
@@ -657,7 +670,7 @@ int companionui_evento(const SDL_Event *e) {
   return evento_real(e);
 }
 
-static int evento_real(const SDL_Event *e) {
+static int evento_tecla(const SDL_Event *e) {
   SDL_Keycode k;
   if (nv_tecla_voltar(e)) {
     if (U.modo == COMP_UI_PAREAR && U.modoAnt == COMP_UI_GERENCIAR &&
@@ -752,6 +765,19 @@ static int evento_real(const SDL_Event *e) {
   }
 
   return 0;
+}
+
+/* A seta que nao muda nada encontra a ponta: o botao em foco cede e volta. */
+static int evento_real(const SDL_Event *e) {
+  int r0 = U.gerRow, c0 = U.gerCol, l0 = U.parRow, p0 = U.parCol, f0 = U.confCol, m0 = U.modo, t0 = U.t8Kind;
+  int r = evento_tecla(e);
+  SDL_Keycode k = e->key.keysym.sym;
+  int dx = (k == SDLK_RIGHT) - (k == SDLK_LEFT), dy = (k == SDLK_DOWN) - (k == SDLK_UP);
+  if ((!dx && !dy) || r0 != U.gerRow || c0 != U.gerCol || l0 != U.parRow || p0 != U.parCol || f0 != U.confCol ||
+      m0 != (int)U.modo || t0 != (int)U.t8Kind) return r;
+  if (dx) { anim_borda_bater(&bordaX, (float)dx); movfoco_borda(&folhaBotoes, dx); }
+  else anim_borda_bater(&bordaY, (float)dy);
+  return r;
 }
 
 #ifndef TESTE_UI
@@ -912,6 +938,11 @@ void companionui_atualizar(float dt, Uint32 agora) {
     f07_folha_passo(&U.folha, dt);
     if (!U.folha.dir) U.folhaSaindo = 0;
   }
+  if (U.folha.v <= 0) U.folhaForma = U.folhaFormaV = 0;
+  else if (U.folha.dir < 0) U.folhaForma = mov_mola_assenta(&U.folhaFormaV, U.folhaForma, 0, dt, MOV_SAIR);
+  else U.folhaForma = mov_mola_assenta(&U.folhaFormaV, U.folhaForma, 1, dt, MOV_FOLHA);
+  anim_borda_passo(&bordaX, dt, red);
+  anim_borda_passo(&bordaY, dt, red);
   if (U.modo == COMP_UI_FECHADA && !U.aberta) return;
 
   if (red) {
@@ -1187,9 +1218,11 @@ static void pilula(GfxRect r, const char *texto, const char *ico, float f, float
 static float camadaFoco(Camada c, float f) { return anim_mistura(c.a, c.foco, f); }
 
 static void botao(Camada c, float x, float y, float w, const char *rotulo, const char *ico,
-                  float f, PonteiroFn focar, PonteiroFn ativar, int p, int q) {
+                  float f, int focado, PonteiroFn focar, PonteiroFn ativar, int p, int q) {
   GfxRect r = { x + c.dx, y, w, NV_CTRL_H };
+  GfxTransforma t = itemIni(r, (const void *)ativar, p, focado, NV_FOCUS_SCALE);
   pilula(r, rotulo, ico, f, camadaFoco(c, f));
+  gfx_transforma_por(t);
   if (c.ptr && (f > 0.5f || c.a > 0)) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, ativar, p, q);
 }
 
@@ -1241,8 +1274,8 @@ static void desenhar_lista(Camada c, int comFoco) {
     linha(TXT_VOD_22M, d->nome[0] ? d->nome : i18n("Celular"), tx, cy - NV_SP_BUTTONS,
           tw, NV_C_GLASS_FG_88, c.a);
     linha(TXT_VOD_16M, meta, tx, cy + NV_SP_FLOW00_HINT, tw, NV_C_GLASS_FG_66, c.a);
-    botao(c, x0, cy - NV_CTRL_H * .5f, w0, chamar, "aj_bell-ring", f0, ptr_ger_focar, ptr_ger_ativar, 2 * i, versaoAlvos);
-    botao(c, x1, cy - NV_CTRL_H * .5f, w1, revogar, NULL, f1, ptr_ger_focar, ptr_ger_ativar, 2 * i + 1, versaoAlvos);
+    botao(c, x0, cy - NV_CTRL_H * .5f, w0, chamar, "aj_bell-ring", f0, linhaFoco && !U.gerCol, ptr_ger_focar, ptr_ger_ativar, 2 * i, versaoAlvos);
+    botao(c, x1, cy - NV_CTRL_H * .5f, w1, revogar, NULL, f1, linhaFoco && U.gerCol, ptr_ger_focar, ptr_ger_ativar, 2 * i + 1, versaoAlvos);
   }
   gfx_recorte_voltar(recorte);
 }
@@ -1281,7 +1314,7 @@ static void desenhar_gerenciar(Camada c, Uint32 agora, int comFoco, int titulo) 
   if (sel && c.ptr && c.foco > 0) U.gerPerdeuAlvo = 0;
   float fs = modal21_foco(&U.gerRow, -1, sel);
   botao(c, NV_CP_SAFE_X, yAcao, largura_botao(texto, "aj_plus", fs), texto, "aj_plus",
-        fs, ptr_ger_focar, ptr_ger_ativar, 2 * U.nDisps, versaoAlvos);
+        fs, sel, ptr_ger_focar, ptr_ger_ativar, 2 * U.nDisps, versaoAlvos);
   if (U.toast[0] && (Sint32)(U.toastAteMs - agora) > 0)
     desenhar_pill_aviso(NV_TELA_W * .5f + c.dx, NV_CP_TOAST_Y, U.toast, c.a);
 }
@@ -1364,7 +1397,10 @@ static void escopo(Camada c, float y) {
   for (int i = 0; i < 2; i++) {
     float f = modal21_foco(&U.parCol, i, focado == i);
     GfxRect chip = { x + pad, y + pad, w[i], r.h - 2 * pad };
+    /* O chip mora dentro do trilho: cresce so ate a folga dele. */
+    GfxTransforma t = itemIni(chip, &U.parCol, i, focado == i, fminf(NV_FOCUS_SCALE, 1 + 2 * pad / chip.w));
     pilula(chip, rot[i], NULL, f, camadaFoco(c, f));
+    gfx_transforma_por(t);
     if (c.ptr && (f > 0.5f || c.a > 0))
       ponteiro_alvo(chip.x, chip.y, chip.w, chip.h, ptr_par_escopo_focar, ptr_par_escopo, i, versaoAlvos);
     x += w[i] + pad;
@@ -1413,12 +1449,12 @@ static void desenhar_texto_parear(const CompPareamentoInfo *pi, Camada c) {
     if (U.parRow) {
       const char *ger = i18n("Gerenciar celulares");
       botao(c, NV_CP_SAFE_X, NV_CP_RODAPE_Y, largura_botao(ger, "aj_smartphone", 1), ger,
-            "aj_smartphone", 1, ptr_par_rodape_focar, ptr_par_rodape_ativar, 0, versaoAlvos);
+            "aj_smartphone", 1, 1, ptr_par_rodape_focar, ptr_par_rodape_ativar, 0, versaoAlvos);
     }
   } else if (e != COMP_PAR_BLOQUEADO) {
     const char *rot = e == COMP_PAR_ERRO ? i18n("Tentar novamente") : i18n("Gerar um novo código");
     botao(c, NV_CP_TXT_X, NV_CP_TENTAR_Y + fmaxf(0, h - NV_CP_LINHA), largura_botao(rot, "aj_rotate-cw", 1),
-          rot, "aj_rotate-cw", 1, ptr_par_rodape_focar, ptr_par_rodape_ativar, 0, versaoAlvos);
+          rot, "aj_rotate-cw", 1, 1, ptr_par_rodape_focar, ptr_par_rodape_ativar, 0, versaoAlvos);
   }
 }
 
@@ -1481,8 +1517,8 @@ static void desenhar_folha(Camada c, float h, float a, const char *nome, int cas
   GLuint fundo = blur_fixo();
   tok_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0,
           ajustes_vidro() ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, a);
-  int escala = U.folha.dir && !U.folha.red && U.t8Kind != T8_FOLHA && !gfx_transformado();
-  float fator = escala ? f07_folha_escala(U.folha.v) : 1;
+  int escala = (U.folha.dir || U.folhaForma != 1) && !U.folha.red && U.t8Kind != T8_FOLHA && !gfx_transformado();
+  float fator = escala ? f07_folha_escala(U.folhaForma) : 1;
   if (escala) gfx_transformar(fr.x + fr.w * .5f, fr.y + fr.h * .5f, fator, 0, 0);
   folha_material(fr, fundo, a);
   if (c.ptr) alvo_folha(fr, fr, fator, NULL, NULL, 0);
@@ -1513,8 +1549,15 @@ static void desenhar_folha(Camada c, float h, float a, const char *nome, int cas
     w0 = fminf(w0, largura - w1 - NV_SP_BUTTONS);
   }
   GfxRect r0 = {x, yBtn, w0, NV_CTRL_H}, r1 = {x + w0 + NV_SP_BUTTONS, yBtn, w1, NV_CTRL_H};
+  int emFoco = U.folhaSaindo ? -1 : col;
+  movfoco_passo(&folhaBotoes, emFoco, 0, anim_dt_quadro);
+  if (emFoco >= 0) folhaBotoes.toqueEsc = foco_vivo_toque(&U.folha, emFoco, 1);
+  GfxTransforma t = movfoco_ini(r0, movfoco_pose_faixa(&folhaBotoes, 0, MOVF_BOTAO, 0, 1));
   pilula(r0, b0, ico, v0, camadaFoco(c, v0));
+  movfoco_fim(t);
+  t = movfoco_ini(r1, movfoco_pose_faixa(&folhaBotoes, 1, MOVF_BOTAO, 0, 1));
   pilula(r1, b1, NULL, v1, camadaFoco(c, v1));
+  movfoco_fim(t);
   if (c.ptr && (f0 || c.a > 0)) alvo_folha(r0, fr, fator, focar, ativar, 0);
   if (c.ptr && (f1 || c.a > 0)) alvo_folha(r1, fr, fator, focar, ativar, 1);
   if (escala) gfx_sem_transformar();

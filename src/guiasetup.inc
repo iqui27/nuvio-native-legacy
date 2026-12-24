@@ -35,9 +35,12 @@ static void sources_screen(void){
     char status[180],stamp[48]="";
     if(source.atualizada){time_t t=source.atualizada;struct tm tm;localtime_r(&t,&tm);strftime(stamp,sizeof stamp," · %d/%m %H:%M",&tm);}
     snprintf(status,sizeof status,"%s · %d %s · EPG %d/%d%s",i18n(on?"Ligada":"Desligada"),source.canais,i18n("Canais"),source.comGuia,source.canais,stamp);
+    GfxTransforma pose;
     {float f=gv_ff_de(gv_ff_dono(id),id,nav<0&&focus==id&&!sem_foco);GfxRect r={80,y,450,64};
+     pose=gv_ff_ini(gv_ff_dono(id),id,nav<0&&focus==id&&!sem_foco,r,1);
      if(g5p_ativo())g5p_papel_foco(r,NV_R_TILE,f);else plrui_linha_foco(r,20,f);}
     label(TXT_ILHA_NOME,source.nome,104,y+17,330,!on);
+    gfx_transforma_por(pose);
     ponteiro_alvo(80,y,450,64,point_focus,point_activate,id,0);reg_focus(id,80,y,450,64);
     sources_on[n]=anim_mola2(&sources_velocity[n],sources_on[n],on,gv_dt,T21_FOCO);
     ajustes_ui_interruptor(512,y+32,sources_on[n],1);

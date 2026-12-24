@@ -135,7 +135,8 @@ static void teclaR(SDL_Keycode k, int repetida) {
 static void tecla(SDL_Keycode k) { teclaR(k, 0); }
 static void quadro(void) { login_atualizar(1.0f / 60.0f, 1000); }
 static void semBatida(void) { memset(&bordaH, 0, sizeof bordaH); memset(&bordaV, 0, sizeof bordaV); }
-static int bateu(void) { return bordaH.alvo != 0.0f || bordaV.alvo != 0.0f; }
+// A batida de ponta e um impulso (velocidade); `alvo` ficou so para o erro (anim.h).
+static int bateu(void) { return bordaH.v != 0.0f || bordaV.v != 0.0f; }
 
 static void entrar(SesEstado st, int comNuvem) {
   nuvem = comNuvem; estado = st; motivo = st == SES_ERRO ? SES_QR_REDE : SES_QR_OK;

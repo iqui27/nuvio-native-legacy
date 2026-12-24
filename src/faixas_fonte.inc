@@ -380,7 +380,7 @@ static void exVoltarPagina(void) {
 #else
 static void exMudarLingua(int d) {
   int l = exLingua + d;
-  if (l < 0 || l >= exBalN) return;
+  if (l < 0 || l >= exBalN) { plrBordaBater(&folhaBorda, d, 0); return; }
   exLingua = l; exGuardarLingua();
   exRol = 0; exMontarLinhas(-1); exAjustar();
 }
@@ -391,11 +391,12 @@ static void exTecla(SDL_Keycode k) {
     int n = exFxN > 0 ? exFxN : 1;
     if (k == SDLK_UP && exFxFoco > 0) exFxFoco--;
     else if (k == SDLK_DOWN && exFxFoco < n - 1) exFxFoco++;
+    else if (k == SDLK_UP || k == SDLK_DOWN) plrBordaBater(&folhaBorda, 0, k == SDLK_DOWN ? 1 : -1);
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) exOk();
     return;
   }
 #if defined(NV_TPK) || defined(NV_WEBOS)
-  if (k == SDLK_UP) { if (exFoco > 0) exFoco--; exAjustar(); return; }
+  if (k == SDLK_UP) { if (exFoco > 0) exFoco--; else plrBordaBater(&folhaBorda, 0, -1); exAjustar(); return; }
 #else
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
     if (exFoco < 0) exEpMudar(k == SDLK_RIGHT ? 1 : -1);
@@ -405,10 +406,11 @@ static void exTecla(SDL_Keycode k) {
   if (k == SDLK_UP) {
     if (exFoco > 0) exFoco--;
     else if (exFoco == 0 && exEpVisivel()) exFoco = -1;
+    else plrBordaBater(&folhaBorda, 0, -1);
     exAjustar(); return;
   }
 #endif
-  if (k == SDLK_DOWN) { if (exFoco < exLinN - 1) exFoco++; exAjustar(); return; }
+  if (k == SDLK_DOWN) { if (exFoco < exLinN - 1) exFoco++; else plrBordaBater(&folhaBorda, 0, 1); exAjustar(); return; }
 #if defined(NV_TPK) || defined(NV_WEBOS)
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) exOk();
 #else
@@ -690,7 +692,9 @@ static void corpoExt(GfxRect c, float a) {
 #if defined(NV_TPK) || defined(NV_WEBOS)
 #else
   if (exPag == EXP_LISTA && exEpVisivel()) {
+    GfxTransforma pose = linhaIni((GfxRect){ x0, y, w, EX_EP_H }, FV_EXT - 1, exFoco < 0);
     exLinhaEp(x0, y, w, a);
+    gfx_transforma_por(pose);
     y += EX_EP_H + 12.0f;
   }
   if (exPag == EXP_LISTA && exBalN) {
@@ -718,6 +722,7 @@ static void corpoExt(GfxRect c, float a) {
                            : exFxN == 0 ? "No audio track this TV can play"
                            : exFxN < 0 ? "Could not read the audio tracks" : exFxRot[i];
         if (pont && exFxN > 0) ponteiro_alvo(x0, y, w, IL_LN_H, exPonteiroFocar, NULL, i, exPag);
+        GfxTransforma pose = linhaIni((GfxRect){ x0, y, w, IL_LN_H }, FV_EXT_FAIXA + i, i == exFxFoco);
         plrui_linha_foco_aro((GfxRect){ x0, y, w, IL_LN_H }, 22.0f, a * f);
 #if defined(NV_TPK) || defined(NV_WEBOS)
         rostoIdioma((GfxRect){ x0 + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL,
@@ -731,6 +736,7 @@ static void corpoExt(GfxRect c, float a) {
 #endif
         { TxtLinha l = brancaCorta(TXT_ILHA_FORTE, rotulo, w - 92.0f - 22.0f);
           txtTom(l, x0 + 92.0f, y + (IL_LN_H - (float)l.h) * 0.5f, anim_mistura(219.0f, 255.0f, f), a); }
+        gfx_transforma_por(pose);
       }
       if (rol != (float)topo) gfx_recorte_voltar(recRol);
     } else if (!exLinN) {
@@ -782,11 +788,13 @@ static void corpoExt(GfxRect c, float a) {
 #else
 #endif
         if (pont && !rolando) ponteiro_alvo(x0, y, w, IL_LN_H, exPonteiroFocar, NULL, i, exPag);
+        GfxTransforma pose = linhaIni((GfxRect){ x0, y, w, IL_LN_H }, FV_EXT + i, i == exFoco);
         if (cd) exLinhaCand(cd, x0, y, w, fv(FV_EXT + i, i == exFoco), a);
 #if defined(NV_TPK) || defined(NV_WEBOS)
         else if (exFaixaDaLinha(i) >= 0) exLinhaFaixa(exFaixaDaLinha(i), x0, y, w, fv(FV_EXT + i, i == exFoco), a);
 #else
 #endif
+        gfx_transforma_por(pose);
       }
       if (rolando) gfx_recorte_voltar(recRol);
     }

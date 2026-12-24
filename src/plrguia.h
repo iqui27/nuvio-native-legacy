@@ -15,7 +15,6 @@
 #define PLRGUIA_JANELA_MS     6000u
 #define PLRGUIA_ADMISSAO_MS   45000u
 #define PLRGUIA_ATRASO_INI_S  0.18f
-#define PLRGUIA_ATRASO_PASSO  0.10f
 
 // Chamada a cada quadro enquanto a janela da guia esta aberta. `tg` = segundos
 // desde que abriu (escalona a entrada das linhas); `osd` = alfa do OSD (o veu

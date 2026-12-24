@@ -313,13 +313,13 @@ int main(void) {
   CHECK(gd_doca_alta == 1, "tecla t alterna dock para alta");
   gd_doca_passo(0.065f);
   {
-    double b65 = f05_B(65.0 / 500.0);
+    double b65 = f05_ilha_abrir(65.0);
     float y_esp = (float)f05_t4_dock_y(b65);
     float a_esp = (float)f05_t4_heroi_alfa(b65);
-    CHECK(fabsf(gd_doca().y - y_esp) < 0.05f && fabsf(gd_doca().y - 299.0674f) < 0.05f,
-          "T4 em 65 ms atinge 299.0674 px pela curva B(p)");
+    CHECK(fabsf(gd_doca().y - y_esp) < 0.05f,
+          "T4 em 65 ms segue a mola das folhas");
     CHECK(fabsf(gd_heroi_alfa() - a_esp) < 0.005f,
-          "T4 heroi alfa em 65 ms segue f05_t4_heroi_alfa(B(p))");
+          "T4 heroi alfa em 65 ms segue f05_t4_heroi_alfa(mola)");
     /* Inversao no meio conserva progresso linear p sem salto. */
     float p_mid = gd_doca_p, y_mid = gd_doca().y;
     tap(SDLK_t);
@@ -348,12 +348,12 @@ int main(void) {
   CHECK(fabsf(gd_heroi_alfa()) < 0.01f, "T4 reduzido conclui fade do heroi em 120 ms");
   anim_politica_reduzida = 0; gd_doca_alta = 0; gd_doca_p = 0.0f;
 
-  /* 3. T5 (F05Ilha): abrir 320 ms, conteudo 40-200 ms, veu 160 ms, interrupcao proporcional, 0 hitboxes no fundo/saida, relogio 1x. */
+  /* 3. T5 (F05Ilha): abrir e recolher nas molas da folha, conteudo 40-200 ms, veu 160 ms, interrupcao sem salto, 0 hitboxes no fundo/saida, relogio 1x. */
   gv_go("grade"); gv_zone = 0; gv_lin = 2;
   step_draw(16);
   gv_go("opcoes");
-  CHECK(gd_ilha_est.ativa && gd_ilha_est.abrindo && fabs(gd_ilha_est.dur_ms - 320.0) < 1e-6,
-        "T5 Opcoes inicia abertura em F05Ilha de 320 ms");
+  CHECK(gd_ilha_est.ativa && gd_ilha_est.abrindo && fabs(gd_ilha_est.dur_ms - F05_DUR_ILHA_MOLA_MS) < 1e-6,
+        "T5 Opcoes inicia abertura em F05Ilha na mola das folhas");
   step_draw(40); step_draw(40); /* 80 ms */
   CHECK(fabsf(gv_veu_t - 0.5f) < 0.02f && fabsf(gd_ilha_a - 0.25f) < 0.02f,
         "T5 em 80 ms: veu unico em 0.5 (160 ms) e conteudo entrando com a caixa");
@@ -361,20 +361,20 @@ int main(void) {
         "T5 com folha aberta desenha relogio/avatar UMA unica vez e zera hitboxes do fundo");
   CHECK(spy_saw_altura_dock && spy_saw_editar_celular,
         "G-04 usa rotulos Altura do guia e Editar no celular");
-  step_draw(16); /* 96 ms = 0.30 de 320 ms */
+  step_draw(16); /* 96 ms */
   {
     float k_inter = gd_ilha_k;
-    double frac_esp = f05_expo(96.0 / 320.0);
-    CHECK(fabsf(k_inter - (float)frac_esp) < 0.01f, "T5 em 96 ms segue f05_expo(0.3)");
+    double frac_esp = f05_ilha_abrir(96.0);
+    CHECK(fabsf(k_inter - (float)frac_esp) < 0.01f, "T5 em 96 ms segue a mola das folhas");
     tap(SDLK_ESCAPE);
     CHECK(!strcmp(screen, "grade") && gd_ilha_est.ativa && !gd_ilha_est.abrindo &&
-          fabs(gd_ilha_est.dur_ms - 180.0 * 0.3) < 0.5 && fabsf(gd_ilha_k - k_inter) < 0.01f,
-          "T5 interrompido em 30% congela forma e recolhe em 180 ms x 0.3 (54 ms)");
+          fabs(gd_ilha_est.dur_ms - F05_DUR_ILHA_SAIR_MS) < 0.5 && fabsf(gd_ilha_k - k_inter) < 0.01f,
+          "T5 interrompido no meio recolhe do tamanho em que estava");
     CHECK(num_focus == 0, "1o quadro de saida remove hitboxes antigas da folha");
     step_draw(27); /* metade da saida */
     CHECK(!spy_tem_alvo(5100) && spy_avatar_n == 1,
           "folha saindo nao registra hitboxes e mantem relogio/avatar 1x");
-    step_draw(30); /* conclui fechamento */
+    for (int i = 0; i < 7; i++) step_draw(40); /* conclui fechamento */
     CHECK(!gd_ilha_est.ativa && !gv_sai[0] && spy_avatar_n == 1,
           "apos fechamento a capsula do relogio retoma sem duplicar avatar");
   }
@@ -652,7 +652,7 @@ int main(void) {
   step_draw(90);
   CHECK(!spy_tem_alvo(20) && spy_avatar_n == 1,
         "V-05 PIN saindo registra 0 hitboxes e mantem relogio 1x");
-  step_draw(120);
+  for (int i = 0; i < 7; i++) step_draw(40);
   CHECK(!gd_ilha_est.ativa && spy_avatar_n == 1, "V-05 conclui fechamento e devolve capsula 1x");
 
   /* 14. Edicao local G-14 (nome e logo via edremoto). */

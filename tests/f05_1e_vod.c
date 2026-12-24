@@ -442,7 +442,7 @@ static void test_v03_v11_vm4_and_solid(void) {
   CHECK(vod_sidebar && focus == 800, "VM4: ← no 1o cartao abre lateral");
   draw_step(100);
   float s_100 = gv_side;
-  CHECK(s_100 > 0.4f && s_100 < 0.99f, "VM4: progresso aos 100 ms coerente com expo 280 ms");
+  CHECK(s_100 > 0.4f && s_100 < 0.99f, "VM4: progresso aos 100 ms coerente com a mola de chegar");
   CHECK(rec_blur_n > 0, "V-03 Vidro: cena desfoca com lateral aberta");
   CHECK(rec_has_ptr(800) && rec_has_ptr(806), "V-03 adulto: lateral registra alvos 800 e 806");
 

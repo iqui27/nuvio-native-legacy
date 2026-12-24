@@ -85,6 +85,7 @@ static void tePinEvento(SDL_Keycode k, int repete) {
 // O FOCO DAS TECLAS (docs/ui-direto/MOVIMENTO.md): cada tecla e cada botao acendem no
 // lugar. O foco unico da cena (tfFoco) corria de uma tecla a outra e a letra trocava
 // de cor antes de ele chegar.
+// A placa e a letra crescem juntas e afundam no OK, sem empurrar as vizinhas.
 static char tefDono;
 static void tefLuz(GfxRect r, int p, float a) { tfFocoDesenhar(p & 15, r, (float)(p >> 4), a); }
 static void tefApaga(TfCena *c, int desde, float k) { for (; desde < c->n; desde++) c->c[desde].a *= k; }
@@ -98,7 +99,7 @@ static void tefFoco(TfCena *c, int tipo, GfxRect r, float raio, float f) {
 static float tefBotao(TfCena *c, float x, float y, float w, const char *rot, const char *icone,
                       int foco, int ativo, PonteiroFn focar, int a, int b) {
   float f = foco_vivo(&tefDono, 4096 + a * 64 + b, foco), larg = w > 0 ? w : tfBotaoLarg(rot, icone);
-  int n0 = c->n;
+  int n0 = c->n, base = n0;
   if (f < 1) tfBotao(c, x, y, w, TF_BOTAO_H, rot, icone, TFF_BRANCO, 0, ativo, focar, NULL, a, b);
   tefApaga(c, n0, 1 - f * f);
   if (f > 0) {
@@ -109,6 +110,7 @@ static float tefBotao(TfCena *c, float x, float y, float w, const char *rot, con
     tefApaga(c, n0, f);
     c->ft = TFF_NADA;
   }
+  tfEscalar(c, base, (GfxRect){ x, y, larg, TF_BOTAO_H }, foco_vivo_escala(&tefDono, 4096 + a * 64 + b, foco, NV_FOCUS_SCALE));
   return larg;
 }
 static void tePinMontar(Folha *f, int id) {
@@ -129,7 +131,7 @@ static void tePinMontar(Folha *f, int id) {
     int foco = fileira == i && coluna == j;
     float fv = foco_vivo(&tefDono, i * 16 + j, foco);
     char d[2] = { (char)(i == 3 ? '0' : '1' + i * 3 + j), 0 };
-    int n0 = c->n;
+    int n0 = c->n, base = n0;
     if (fv < 1) tfRet(c, r, TF_R_LINHA, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY);
     tefApaga(c, n0, 1 - fv * fv);
     tefFoco(c, TFF_BRANCO, r, TF_R_LINHA, fv);
@@ -141,6 +143,7 @@ static void tePinMontar(Folha *f, int id) {
       else tfTexto(c, p ? TXT_VOD_28B : TXT_PAPEL_T28M, d, r.x + 48, r.y + 40, 0, tinta, TF_CEN);
       tefApaga(c, n0, p ? fv : 1 - fv);
     }
+    tfEscalar(c, base, r, foco_vivo_escala(&tefDono, i * 16 + j, foco, NV_FOCUS_SCALE));
   }
   if (l) y += 6;
   { static const char *const ic[] = { "aj_eye", "aj_check", NULL };
@@ -260,7 +263,7 @@ static void teFolhaTeclas(TfCena *c) {
     int foco = fileira == f && coluna == k, m = ehCamadas(f) ? teclaCam[k] : -1;
     int ligado = (m == TE_K_CAIXA && caixa) || (m == TE_K_SINAIS && camada);
     float fv = foco_vivo(&tefDono, f * 16 + k, foco);
-    int n0 = c->n;
+    int n0 = c->n, base = n0;
     float xc = r.x + r.w * 0.5f, yc = r.y + r.h * 0.5f;
     if (fv < 1) tfRet(c, r, NV_R_TILE, ligado ? (ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON) : (ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY));
     tefApaga(c, n0, 1 - fv * fv);
@@ -285,6 +288,7 @@ static void teFolhaTeclas(TfCena *c) {
     }
     tefApaga(c, n0, p ? fv : 1 - fv);
     }
+    tfEscalar(c, base, r, foco_vivo_escala(&tefDono, f * 16 + k, foco, NV_FOCUS_SCALE));
   }
 }
 // O pe da folha: os modos (teclado da TV, voz, celular), o QR hospedado e o que chegou.

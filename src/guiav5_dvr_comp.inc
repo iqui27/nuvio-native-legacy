@@ -377,13 +377,16 @@ static float dvr_pilula_perigo(int id,const char *icon,const char *txt,float x,f
   float w=(icon?pad+20.0f+8.0f:pad)+gd_larg(GD_BODYL,txt)+pad;
   GfxRect r={x,y,w,h};
   float f=id?gv_ff(id):0;
+  GfxTransforma pose=gfx_transforma_ler();gv_chute=0;
+  if(id)gv_solto_ini(gv_ff_dono(id),id,gv_btn_foc(id),r,MOVF_BOTAO);
   int sol=!ajustes_vidro();
   if(f<1)gd_cor(r,h*0.5f,sol?NV_C_SOLID_KEY:NV_C_GLASS_KEY,1);
   gd_cor(r,h*0.5f,dvr_perigo(),f);
   unsigned ink=NV_C_TEXT_PRIMARY;
   float tx=x+pad;
-  if(icon){gd_icone(icon,tx,y+(h-20.0f)*0.5f,20.0f,ink);tx+=28.0f;}
+  if(icon){gv_solto_icone((GfxRect){tx,y+(h-20.0f)*0.5f,20.0f,20.0f},icon,GFX_TOK_RGB(ink),GFX_TOK_A(ink));tx+=28.0f;}
   gd_tx(GD_BODYL,txt,ink,tx,y+(h-gd_caixa(GD_BODYL))*0.5f,w-(tx-x)-pad+6.0f);
+  gfx_transforma_por(pose);
   if(id)gd_alvo(id,x,y,w,h);
   return w;
 }
@@ -398,20 +401,20 @@ static GfxRect dvr_folha_corpo(int w,int h,const char *tit,int editor){
   if(!gd_folha_so_conteudo&&gv_reg){
     if(gd_folha_morph_ativo==2){
       double w0=gd_folha_h_ok?(double)gd_folha_w_vis:(double)fw,h0=gd_folha_h_ok?(double)gd_folha_h_vis:(double)fh;
-      f05_trecho_iniciar(&gd_folha_w_tr,w0,(double)fw,red?0.0:F05_DUR_ILHA_ABRIR_MS);
-      f05_trecho_iniciar(&gd_folha_h_tr,h0,(double)fh,red?0.0:F05_DUR_ILHA_ABRIR_MS);
+      f05_trecho_iniciar(&gd_folha_w_tr,w0,(double)fw,red?0.0:F05_DUR_ILHA_MOLA_MS);
+      f05_trecho_iniciar(&gd_folha_h_tr,h0,(double)fh,red?0.0:F05_DUR_ILHA_MOLA_MS);
       if(!red&&gv_dt>0.0f){
         f05_trecho_avancar(&gd_folha_w_tr,(double)gv_dt*1000.0,0);
         f05_trecho_avancar(&gd_folha_h_tr,(double)gv_dt*1000.0,0);
       }
       gd_folha_morph_ativo=1;
     }else if(gd_folha_morph_ativo==1&&(fabs(gd_folha_h_tr.alvo-(double)fh)>0.5||fabs(gd_folha_w_tr.alvo-(double)fw)>0.5)){
-      f05_trecho_retarget_expo(&gd_folha_w_tr,(double)fw,red?0.0:F05_DUR_ILHA_ABRIR_MS);
-      f05_trecho_retarget_expo(&gd_folha_h_tr,(double)fh,red?0.0:F05_DUR_ILHA_ABRIR_MS);
+      f05_trecho_retarget_folha(&gd_folha_w_tr,(double)fw,red?0.0:F05_DUR_ILHA_MOLA_MS);
+      f05_trecho_retarget_folha(&gd_folha_h_tr,(double)fh,red?0.0:F05_DUR_ILHA_MOLA_MS);
     }
   }
-  float efw=gd_folha_morph_ativo==1?(float)f05_trecho_valor_expo(&gd_folha_w_tr):fw;
-  float efh=gd_folha_morph_ativo==1?(float)f05_trecho_valor_expo(&gd_folha_h_tr):fh;
+  float efw=gd_folha_morph_ativo==1?(float)f05_trecho_valor_folha(&gd_folha_w_tr):fw;
+  float efh=gd_folha_morph_ativo==1?(float)f05_trecho_valor_folha(&gd_folha_h_tr):fh;
   if(!gd_folha_so_conteudo&&gv_reg){gd_folha_w_vis=efw;gd_folha_h_vis=efh;gd_folha_h_ok=1;}
   float fx=GD_ILHA_R-efw;
   GfxRect alvo={fx,GD_ILHA_Y,efw,efh},r=gd_ilha_rect(alvo);
@@ -487,11 +490,12 @@ static void gv_dvr_sheet(void){
     f05_ilha_avancar(&dvr_ilha,dt_ms);
     if(!dvr_ilha.ativa)dvr_ilha_ativo=0;
   }
+  /* Voltando de uma folha que estava por cima: ja nasce aberta. */
+  if(gv_folha_t>=1.0f&&abrindo&&dvr_ilha_ativo&&dvr_ilha.t_ms<=0.0)dvr_ilha.t_ms=dvr_ilha.dur_ms;
   float k_ant=gd_ilha_k,a_ant=gd_ilha_a,f_ant=gd_ilha_forma_a;
   gd_ilha_k=dvr_ilha_ativo?(float)f05_ilha_caixa_frac(&dvr_ilha):(abrindo?1.0f:0.0f);
   gd_ilha_a=dvr_ilha_ativo?(float)f05_ilha_conteudo_alfa_atual(&dvr_ilha):(abrindo?1.0f:0.0f);
   gd_ilha_forma_a=dvr_ilha_ativo?(float)f05_ilha_forma_alfa(&dvr_ilha):(abrindo?1.0f:0.0f);
-  if(gv_folha_t>=1.0f&&abrindo){gd_ilha_k=1.0f;gd_ilha_a=1.0f;gd_ilha_forma_a=1.0f;}
 
   char motivo[192]="";
   int sup=dvr_suportado(motivo,sizeof motivo);
@@ -632,12 +636,14 @@ static void gv_dvr_sheet(void){
       gd_cor((GfxRect){x,y,w,rh},DVR_R_LINHA,c_linha,f_lin);
       float play_w=w-bw-12.0f,ics=anim_mistura(24.0f,32.0f,f_lin);
       GfxRect play_r={x,y,play_w,rh};
+      GfxTransforma pose=gv_ff_afunda(2910+i,play_r);
       gv_linha_foco(play_r,NV_R_TILE,f_play);
       gd_icone("aj_play",x+20.0f,y+(rh-ics)*0.5f,ics,NV_C_GLASS_FG);
       float tx=x+20.0f+ics+16.0f,stw=gd_larg(t_apoio,i18n(smbs)),stx=x+play_w-20.0f-stw,tw=stx-tx-16.0f;
       dvr_tx(22,600,grav[i].titulo[0]?grav[i].titulo:grav[i].canalNome,NV_C_GLASS_FG,tx,y+8.0f,tw);
       dvr_tx(18,500,sub,DVR_C_APOIO,tx,y+37.0f,tw);
       dvr_tx(18,500,i18n(smbs),smb_cor,stx,y+(rh-dvr_caixa(18))*0.5f,stw+4.0f);
+      gfx_transforma_por(pose);
       gd_alvo(2910+i,play_r.x,play_r.y,play_r.w,play_r.h);
       dvr_pilula_perigo(2920+i,"aj_trash-2",i18n("Apagar"),x+w-bw,y+6.0f);
       y+=rh+16.0f;

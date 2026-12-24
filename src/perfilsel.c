@@ -23,6 +23,8 @@
 #include "fluxo00_ui.h"
 #include "modal21.h"
 #include "revela.h"
+#include "movimento.h"
+#include "movfoco.h"
 #include "okgesto.h"
 #include "teclavoltar.h"
 #include "teclado.h"
@@ -286,12 +288,12 @@ static T11Pose t11Pose(void) {
 static int preparando;
 static int pinDe = -1, pinVisivel = -1;
 static float perfilTempo, pinVel, pinCartao, pinPontos[4];
+static float pinPonto[4], pinPontoV[4];   // o tamanho do digito que entra: confirmacao (MOV_SELO)
+static MovFoco cargaMov;
 
 static float perfilGlide(int item) {
   if (ajustes_animacoes_reduzidas()) return 1;
-  float t = fmaxf(0, perfilTempo - fminf(item, 7) * NV_MOTION_STAGGER_LG_MS / 1000.0f);
-  float x = NV_MOTION_GLIDE_W * t;
-  return 1 - (1 + x) * expf(-x);
+  return anim_chegar_item(perfilTempo, item);   // a cascata de todas as telas
 }
 #ifdef NV_TOUCH_UI
 static float psToqueX, psToqueMaximo, psToquePasso;
@@ -1236,6 +1238,7 @@ static void pinInvalidar(void) {
   pthread_mutex_unlock(&pinTrava);
   verificando = 0;
   memset(pinPontos, 0, sizeof pinPontos);
+  memset(pinPonto, 0, sizeof pinPonto); memset(pinPontoV, 0, sizeof pinPontoV);
   memset(pin, 0, sizeof pin);
 }
 
@@ -1580,7 +1583,7 @@ static void pinDigito(int digito) {
   if (z >= PS_PIN_LEN) return;
   if (pinErrado) {
     pinTremor = pinErroAlfa = 0;
-    pinPontos[0] = 1;
+    pinPontos[0] = pinPonto[0] = 1;
   }
   pin[z] = (char)('0' + digito); pin[z + 1] = 0;
   pinErrado = pinRede = 0;
@@ -1953,7 +1956,10 @@ void perfilsel_evento(const SDL_Event *e) {
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SELECT) tecla = P8_OK;
     else return;
     P8Input entrada = p8MontarEntrada(ajustes_animacoes_reduzidas());
+    int slotAntes = p8Cena.slot, naFila = !p8Cena.manage && !entrada.blocked;
     P8Action acao = p8_key(&p8Cena, entrada, tecla, e->key.repeat != 0);
+    if (naFila && p8Cena.slot == slotAntes && (tecla == P8_LEFT || tecla == P8_RIGHT))
+      anim_borda_bater(&perfilBorda, tecla == P8_LEFT ? -1.0f : 1.0f);
     selecionarSlot(p8Cena.slot);
     fase = p8Cena.manage ? 1 : 0;
     if (fase) botao = 1;
@@ -2191,6 +2197,7 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
 
   anim_borda_passo(&pinBorda, dt, reduzida);
   anim_borda_passo(&pinBordaY, dt, reduzida);
+  anim_borda_passo(&perfilBorda, dt, reduzida);
   contAtualizar();
 
   if (p8Ativo) {
@@ -2198,9 +2205,13 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     float passoPin = dt * 1000 / NV_MOTION_FADE_REDUCED_MS;
     animPin = reduzida ? animPin + anim_clamp(alvoPin - animPin, -passoPin, passoPin) :
               anim_mola(animPin, alvoPin, dt, NV_MOTION_VEIL_K);
-    pinCartao = reduzida ? animPin : anim_mola2(&pinVel, pinCartao, alvoPin, dt, NV_MOTION_GLIDE_W);
+    pinCartao = reduzida ? animPin : pinDe >= 0 ? mov_mola_assenta(&pinVel, pinCartao, 1, dt, MOV_CHEGAR)
+                                             : mov_mola_assenta(&pinVel, pinCartao, 0, dt, MOV_SAIR);
     size_t nPin = strlen(pin);
-    for (i = 0; i < 4; i++) pinPontos[i] = anim_mola(pinPontos[i], i < (int)nPin, dt, NV_MOTION_FOCUS_K);
+    for (i = 0; i < 4; i++) {
+      pinPontos[i] = anim_mola(pinPontos[i], i < (int)nPin, dt, NV_MOTION_FOCUS_K);
+      pinPonto[i] = reduzida ? i < (int)nPin : mov_mola_assenta(&pinPontoV[i], pinPonto[i], i < (int)nPin, dt, MOV_SELO);
+    }
     if (verificando && !perfis_sessao_atual(pinSessao)) { pinInvalidar(); pinDe = -1; }
     { int resultado = atomic_load(&resultadoPin);
       if (verificando && resultado) {
@@ -2248,7 +2259,6 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
     return;
   }
 
-  anim_borda_passo(&perfilBorda, dt, reduzida);
   previaAtualizar(dt, agora, reduzida);
   if (perfilFluxo00()) atualizarFilaTV(dt, reduzida);
   atualizarFundoSeletor(dt, reduzida);
@@ -2259,9 +2269,13 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   float passoPin = dt * 1000 / NV_MOTION_FADE_REDUCED_MS;
   animPin = reduzida ? animPin + anim_clamp(alvoPin - animPin, -passoPin, passoPin) :
             anim_mola(animPin, alvoPin, dt, NV_MOTION_VEIL_K);
-  pinCartao = reduzida ? animPin : anim_mola2(&pinVel, pinCartao, alvoPin, dt, NV_MOTION_GLIDE_W);
+  pinCartao = reduzida ? animPin : pinDe >= 0 ? mov_mola_assenta(&pinVel, pinCartao, 1, dt, MOV_CHEGAR)
+                                             : mov_mola_assenta(&pinVel, pinCartao, 0, dt, MOV_SAIR);
   size_t nPin = strlen(pin);
-  for (i = 0; i < 4; i++) pinPontos[i] = anim_mola(pinPontos[i], i < (int)nPin, dt, NV_MOTION_FOCUS_K);
+  for (i = 0; i < 4; i++) {
+      pinPontos[i] = anim_mola(pinPontos[i], i < (int)nPin, dt, NV_MOTION_FOCUS_K);
+      pinPonto[i] = reduzida ? i < (int)nPin : mov_mola_assenta(&pinPontoV[i], pinPonto[i], i < (int)nPin, dt, MOV_SELO);
+    }
   for (i = 0; i < CONTA_PERFIL_MAX; i++) {
     float alvo = (i == foco && pinDe < 0 && !fase) ? 1.0f : 0.0f;
     animFoco[i] = anim_mola(animFoco[i], alvo, dt,
@@ -2448,7 +2462,7 @@ static void tilePerfil(GfxRect r, const ContaPerfil *p, int slot, float f, int f
     gfx_tex_aspect_atual = 0.0f;
     gfx_rect(r, avLocal, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
-    if (f > 0.01f)
+    if (f > 0.01f && ajustes_vidro_contorno())
       gfx_anel_fora(r, 0.5f, NV_BORDER_FLOW00_EMPHASIS, NV_BORDER_FLOW00_EMPHASIS,
                     GFX_TOK_RGB(NV_C_GLASS_FG), f * a);
     return;
@@ -2472,7 +2486,7 @@ static void tilePerfil(GfxRect r, const ContaPerfil *p, int slot, float f, int f
     int opaca = !(perfilFluxo00() || p8Ativo) || fotoOpaca(p);
     perfis_ui_foto(r, foto, tex_aspecto(p->avatarUrl), opaca, fotoOp * a);
   }
-  if (f > 0.01f)
+  if (f > 0.01f && ajustes_vidro_contorno())
     gfx_anel_fora(r, 0.5f, NV_BORDER_FLOW00_EMPHASIS, NV_BORDER_FLOW00_EMPHASIS,
                   GFX_TOK_RGB(NV_C_GLASS_FG), f * a);
 }
@@ -2581,7 +2595,9 @@ static void desenhaPin(Uint32 agora) {
     if (modal && (pinErrado || pinRede)) gfx_arco(ponto, NV_BORDER_FLOW00_FIELD, 0, 1, GFX_TOK_RGB(NV_C_STATUS_RED), a);
     else {
       perfis_ui_cor(ponto, diam * 0.5f, modal ? NV_C_GLASS_FG_32 : NV_C_SURFACE_ACTIVE, a);
+      GfxTransforma tr = gfx_item_ini(ponto, fmaxf(0.01f, pinPonto[i]));   // nasce do centro e pousa
       perfis_ui_cor(ponto, diam * 0.5f, NV_C_GLASS_FG, pinPontos[i] * a);
+      gfx_transforma_por(tr);
     }
   }
   if (!modal && verificando) textoCentro(F00_TXT(BODY), i18n("verificando…"), 480, NV_C_GLASS_FG_88, a);
@@ -2610,6 +2626,10 @@ static void desenhaPin(Uint32 agora) {
     unsigned tinta = modal ? NV_C_P8_MANAGE_INK
                            : ajustes_tinta_foco() < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK;
     tinta = perfis_ui_meio(NV_C_GLASS_FG, tinta, f);
+    if (pinDe >= 0 && !verificando && !preparando && !gfx_transformado())
+      ponteiro_alvo(r.x, r.y, r.w, r.h, pinFocar, NULL, i, pinDe);
+    GfxTransforma tr = gfx_item_ini(r, foco_vivo_escala(&focoPin, i, i == pinFoco && (modal || !verificando),
+                                                        modal ? NV_FOCUS_SCALE : NV_MOTION_FOCUS_CIRCLE));
     if (modal) {
       if (f < 1.0f) perfis_ui_cor(r, NV_R_TILE, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY, op);
       if (f > 0.004f) { fluxo00_elevar(r, NV_R_TILE, op * f); fluxo00_papel(r, NV_R_TILE, op * f); }
@@ -2621,8 +2641,6 @@ static void desenhaPin(Uint32 agora) {
         gfx_cor(r, 0.5f, ar, ag, ab, op * f);
       }
     }
-    if (pinDe >= 0 && !verificando && !preparando && !gfx_transformado())
-      ponteiro_alvo(r.x, r.y, r.w, r.h, pinFocar, NULL, i, pinDe);
     if (i == PS_PIN_APAGAR) {
       const float lado = NV_TXT_TITLE_SIZE;
       perfis_ui_icone((GfxRect){ r.x + (r.w - lado) * 0.5f, r.y + (r.h - lado) * 0.5f, lado, lado },
@@ -2631,6 +2649,7 @@ static void desenhaPin(Uint32 agora) {
       TxtLinha t = txt_linha_bruta(modal ? F00_TXT(NUM) : F00_TXT(TITLE), teclas[i], 255, 255, 255, 255);
       perfis_ui_tom(t, r.x + (r.w - t.w) * 0.5f, r.y + (r.h - t.h) * 0.5f, tinta, t11Lerp(op, a, f));
     }
+    gfx_transforma_por(tr);
   }
 }
 
@@ -2674,15 +2693,21 @@ static void estadoLista(Uint32 agora, float a) {
   const char *icones[] = {"aj_refresh-cw", login ? "aj_log-in" : "aj_log-out"};
   float w[] = {modal21_botao_largura(nomes[0], icones[0]), modal21_botao_largura(nomes[1], icones[1])};
   float x = (NV_TELA_W - w[1] - (login ? 0 : w[0] + NV_SP_BUTTONS)) * 0.5f;
+  if (p8EhTv()) {
+    movfoco_passo(&cargaMov, acaoDaCarga(), 0, anim_dt_quadro);
+    cargaMov.toqueEsc = foco_vivo_toque(&cargaMov, acaoDaCarga(), 1);
+  }
   for (int i = login; i < 2; i++) {
     GfxRect r = {x, login ? 386 : erro ? 732 : 764, w[i], PS_ILHA_H};
     static char focoCarga;
     int focado = acaoDaCarga() == i;
     float f = p8EhTv() ? foco_vivo(&focoCarga, i, focado) : focado;
+    GfxTransforma tr = p8EhTv() ? movfoco_ini(r, movfoco_pose_faixa(&cargaMov, i, MOVF_BOTAO, login, 1)) : gfx_transforma_ler();
     if (f < 1.0f)
       perfis_ui_cor(r, r.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
     if (p8EhTv()) perfis_ui_acao(r, nomes[i], icones[i], f, a);
     else modal21_botao(r, nomes[i], icones[i], focado, MODAL21_BTN_NORMAL, a);
+    gfx_transforma_por(tr);
     ponteiro_alvo(r.x, r.y, r.w, r.h, cargaFocar, i ? voltarLogin : perfisRetentar, i, 0);
     x += r.w + NV_SP_BUTTONS;
   }
@@ -2968,10 +2993,22 @@ static void rodapePerfisTV(Uint32 agora, float a) {
       GfxRect r = { mr.x, mr.y, mr.w, mr.h };
       if (!p8Ativo) r.y += (1.0f - introM) * NV_MOTION_ENTER_DY;
       float mf = p8Cena.weight[P8_MANAGE];
+      static char focoGerenciar;
+      int emFoco = p8Cena.manage && !preparando;
+      float dip = foco_vivo_toque(&focoGerenciar, 0, emFoco);
       // O papel do botão apaga com o véu do modal, em vez de sumir no quadro do OK.
       if (perfisedit_aberto() || editorVeuMs > 0.5f)
         mf *= editorFluxo00() ? f07_t11_alfa(editorVeuMs, ajustes_animacoes_reduzidas(), perfisedit_aberto()) : 0.0f;
       if (mf > 0.996f) mf = 1.0f;
+      if (!preparando && pinDe < 0 && !perfisedit_aberto() && !p8Cena.entering && !gfx_transformado()) {
+        ponteiro_alvo(r.x, r.y, r.w, r.h, botaoFocar, gerenciarAtivar, 1, 0);
+      }
+      // A luz segue o peso da cena; o tamanho, a mola do foco, com a medida da prancha.
+      { P8 medida = p8Cena;
+        medida.weight[P8_MANAGE] = foco_vivo_forma(&focoGerenciar, 0, emFoco);
+        mr = p8_manage(&medida);
+        r.x = mr.x; r.w = mr.w; r.y += mr.y - p8_manage(&p8Cena).y; r.h = mr.h; }
+      const GfxTransforma tr = gfx_item_ini(r, dip);
       if (mf > 0.01f) fluxo00_luz(r, mf * mOp);
       if (mf < 1.0f) {
         fluxo00_sombra(r, r.h * 0.5f, 8, 18, NV_C_FLOW00_SHADOW, 0x22 / 92.0f * mOp * (1.0f - mf));
@@ -2986,9 +3023,7 @@ static void rodapePerfisTV(Uint32 agora, float a) {
       float rx = r.x + (r.w - totW) * 0.5f;
       perfis_ui_icone((GfxRect){ rx, r.y + (r.h - ic) * 0.5f, ic, ic }, "aj_pencil", tinta, mOp);
       perfis_ui_tom(rot, rx + ic + gap, r.y + (r.h - (float)rot.h) * 0.5f, tinta, mOp);
-      if (!preparando && pinDe < 0 && !perfisedit_aberto() && !p8Cena.entering && !gfx_transformado()) {
-        ponteiro_alvo(r.x, r.y, r.w, r.h, botaoFocar, gerenciarAtivar, 1, 0);
-      }
+      gfx_transforma_por(tr);
     }
   }
 }
@@ -3006,10 +3041,16 @@ static void desenharP8(Uint32 agora, float a) {
     float intro = P8_TEM(p8_intro) ? p8_intro(&p8Cena, 1 + i) : 1.0f;
     float opBase = intro * a;
     if (opBase <= 0.004f) continue;
-    P8Rect ar = p8_avatar(&p8Cena, i);
+    static char focoRosto;
+    int emFoco = i == p8Cena.slot && !p8Cena.manage;
+    P8 medida = p8Cena;   // o tamanho e da mola do foco; a luz, do peso da cena
+    medida.weight[i] = foco_vivo_forma(&focoRosto, i, emFoco);
+    P8Rect ar = p8_avatar(&medida, i);
+    if (emFoco) ar.x += perfilBorda.x;
     float f = p8Cena.weight[i];
     float avOp = (0.76f + 0.24f * f) * opBase;
 
+    const GfxTransforma tr = gfx_item_ini((GfxRect){ ar.x, ar.y, ar.w, ar.h }, foco_vivo_toque(&focoRosto, i, emFoco));
     haloPerfilTV((GfxRect){ ar.x, ar.y, ar.w, ar.h }, p, i, f, opBase);
 
     // Hierarquia: (1) avatar_store_textura -> (2) avatarUrl -> (3) iniciais
@@ -3030,6 +3071,7 @@ static void desenharP8(Uint32 agora, float a) {
     } else {
       discoInicial(caixa, p, TXT_PAPEL_FLOW00_INITIAL, avOp);
     }
+    gfx_transforma_por(tr);
 
     // Nome em Y=584, centrado em 202 + 216*i (w=192): selo PIN medido primeiro
     float cxCol = 202.0f + 216.0f * (float)i;
@@ -3130,14 +3172,21 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
     float f = transicao ? 0 : (p ? animFoco[i] : animTile);
     float extra = fluxo00 ? fminf(gap, d * (PS_AV_TV_FOCO / PS_AV_TV - 1.0f))
                           : d * NV_SP_ITEMS / PS_AV_MAX;
-    float lado = d + extra * f;
+    // A luz (f) nao passa de 1; o tamanho passa de leve e volta, sem invadir o vizinho.
+    int emFoco = i == foco && !transicao && pinDe < 0 && !fase;
+    float forma = transicao ? 0 : foco_vivo_forma(animFoco, i, emFoco);
+    float lado = (d + fminf(gap, extra * forma)) * foco_vivo_toque(animFoco, i, emFoco);
     float coluna = x + i * (d + gap) + d * 0.5f;
     float entra = transicao ? 1 : perfilGlide(i + 1);
     float op = transicao ? pose.extras : (ajustes_animacoes_reduzidas() ? a : fminf(a, entra));
     float topo = y + (d - lado) * (fluxo00 ? 1.0f : 0.5f) + (1 - entra) * NV_MOTION_ENTER_DY;
-    if (fluxo00) topo -= 2 * f;   // a base do rosto em foco sobe de 569 para 567
+    if (fluxo00) topo -= 2 * forma;   // a base do rosto em foco sobe de 569 para 567
     GfxRect av = { coluna - lado * 0.5f, topo, lado, lado };
     if (i == foco) av.x += perfilBorda.x;
+    if (entra < 1) {   // chega de 0,965, em volta do centro
+      float k = revela_entra_escala(entra);
+      av = (GfxRect){ av.x + av.w * (1 - k) * 0.5f, av.y + av.h * (1 - k) * 0.5f, av.w * k, av.h * k };
+    }
     if (p) {
       // Em T11 os discos dos perfis pertencem à grade compartilhada.
       if (!transicao && fluxo00) {
@@ -3146,14 +3195,14 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
       } else if (!transicao) tilePerfil(av, p, i, f, i == foco, op, agora);
     } else if (fluxo00) {
       // O sinal cresce do centro dele, 5 px acima do meio da celula.
-      float esc = d / PS_AV_TV, ic = (102.0f + 18.0f * f) * esc;
-      GfxRect mais = { av.x + (lado - ic) * 0.5f, y + (61.0f - 23.0f * f) * esc + (1 - entra) * NV_MOTION_ENTER_DY, ic, ic };
+      float esc = d / PS_AV_TV, ic = (102.0f + 18.0f * forma) * esc;
+      GfxRect mais = { av.x + (lado - ic) * 0.5f, y + (61.0f - 23.0f * forma) * esc + (1 - entra) * NV_MOTION_ENTER_DY, ic, ic };
       perfis_ui_icone(mais, "aj_plus", NV_C_GLASS_FG_88, (1 - f) * op);
       if (f > 0.004f) perfis_ui_icone(mais, "aj_plus", NV_C_TEXT_PRIMARY, f * op);
     } else {
       perfis_ui_cor(av, lado * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, op);
       gfx_anel(av, 0.5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGBA(NV_C_STROKE_SOFT) * op);
-      if (f > 0.01f) gfx_anel_fora(av, 0.5f, NV_BORDER_FLOW00_EMPHASIS, NV_BORDER_FLOW00_EMPHASIS,
+      if (f > 0.01f && ajustes_vidro_contorno()) gfx_anel_fora(av, 0.5f, NV_BORDER_FLOW00_EMPHASIS, NV_BORDER_FLOW00_EMPHASIS,
                                    GFX_TOK_RGB(NV_C_GLASS_FG), f * op);
       perfis_ui_icone((GfxRect){av.x + (av.w - PS_ADD_ICONE) * 0.5f, av.y + (av.h - PS_ADD_ICONE) * 0.5f,
                                 PS_ADD_ICONE, PS_ADD_ICONE}, "aj_plus", NV_C_GLASS_FG_88, op);
@@ -3226,6 +3275,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
                                                 255, NV_TELA_W - 4 * NV_SP_TV_SAFE) : rot;
     float w = t11Lerp(rot.w, forte.w, f) + icone + NV_SP_BUTTONS + 2 * pad;
     GfxRect r = { cx - w * 0.5f, rodapeY + (1 - entra) * NV_MOTION_ENTER_DY, w, PS_ILHA_H };
+    const GfxTransforma tr = gfx_item_ini(r, foco_vivo_escala(animBotao, 1, !transicao && fase && botao == 1, NV_FOCUS_SCALE));
     if (f < 0.996f) perfis_ui_cor(r, r.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, op);
     if (f > 0.004f) {
       perfis_ui_brilho(r, r.h * 0.5f, NV_SP_FLOW00_IME, NV_TXT_LABEL_S_SIZE, f * op);
@@ -3235,6 +3285,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
                     "aj_pencil", tinta, op);
     { float rx = r.x + pad + icone + NV_SP_BUTTONS;
       perfis_ui_peso(rot, rx, forte, rx, r.y + (r.h - rot.h) * 0.5f, tinta, f, op); }
+    gfx_transforma_por(tr);
     if (pinDe < 0 && !editor) ponteiro_alvo(r.x, r.y, r.w, r.h, botaoFocar, gerenciarAtivar, 1, 0);
   }
 
@@ -3461,7 +3512,7 @@ void perfilsel_teste_f01_f02(const char *nome, int digitosPreenchidos, int errad
   int nd = digitosPreenchidos < 0 ? 0 : digitosPreenchidos > PS_PIN_LEN ? PS_PIN_LEN : digitosPreenchidos;
   if (errado) nd = 0;
   for (int i = 0; i < nd; i++) pin[i] = '1';
-  for (int i = 0; i < PS_PIN_LEN; i++) pinPontos[i] = i < nd ? 1.0f : 0.0f;
+  for (int i = 0; i < PS_PIN_LEN; i++) pinPontos[i] = pinPonto[i] = i < nd ? 1.0f : 0.0f;
 }
 #endif
 

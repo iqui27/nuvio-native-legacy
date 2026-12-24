@@ -43,6 +43,7 @@ static float tourRol, tourRolV, tourRolAlvo;
 // Springs: page visibility (enter and the retained exit over v4), each card's
 // focus and the focus sliding between the two pills of the focused card.
 static float tourVis, tourVisV, tourBtnA, tourFocoA[TOUR_N];
+static float tourS;                      // segundos desde que abriu: a cascata dos cartoes
 static long tourInicio;
 
 int tourN(void) { return TOUR_N; }
@@ -110,7 +111,7 @@ static void tourAbrir(void) {
   tourPend = uxAbrirEdicao = 0;
   tourAberto = 1; tourFoco = 0; tourBtn = 0; tourTopo = 0;
   tourRol = tourRolV = tourRolAlvo = 0;
-  tourVis = tourVisV = tourBtnA = 0;
+  tourVis = tourVisV = tourBtnA = tourS = 0;
   memset(tourFocoA, 0, sizeof tourFocoA);
 }
 static void tourSair(void) { tourAberto = 0; focoIndice = 1; triUtil = TRI_U_NADA; triIlha = TRI_CHIPS; triChip = TRI_C_TOUR; }
@@ -142,7 +143,7 @@ static void tourAtualizar(float dt) {
     return;
   }
   if (!tourAberto) return;
-  tourRol = ajustes_animacoes_reduzidas() ? tourRolAlvo : anim_mola2(&tourRolV, tourRol, tourRolAlvo, dt, 14.0f);
+  tourRol = ajustes_animacoes_reduzidas() ? tourRolAlvo : anim_mola2(&tourRolV, tourRol, tourRolAlvo, dt, NV_MOLA2_SCROLL);
   tourBtnA = anim_mola(tourBtnA, (float)tourBtn, dt, 18.0f);
   for (int i = 0; i < TOUR_N; i++) tourFocoA[i] = ajustes_animacoes_reduzidas() ? (float)(i == tourFoco) : anim_mola(tourFocoA[i], i == tourFoco, dt, (float)NV_MOTION_FOCUS_K);
 }

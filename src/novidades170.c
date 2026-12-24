@@ -41,6 +41,7 @@
 #include "layout.h"
 #include "modal21.h"
 #include "menu.h"
+#include "movfoco.h"
 #include "ponteiro.h"
 #include "salvosintro.h"
 #include "teclado.h"
@@ -69,8 +70,6 @@
 #define N170_TXT_X        (N170_X + N170_PAD + N170_PV_W + N170_COL_GAP)
 #define N170_TXT_W        (N170_X + N170_W - N170_PAD - N170_TXT_X)
 #define N170_ICONE          40.0f
-#define N170_ABRIR_MS      280.0f
-#define N170_FECHAR_MS     160.0f
 #define N170_TRANSICAO_S     0.55f
 // Margem da cena: o selo com o nome e os tracos do ciclo ocupam o alto.
 #define N170_M              48.0f
@@ -89,7 +88,8 @@ enum { ID_NADA = 0, ID_ILHA, ID_SPOT, ID_SALVOS, ID_ATV, ID_LIVE, ID_CONSERTOS }
 
 static int   aberto, decidido, foco = B_SPOT, naPrevia, pedido;
 static int   cena, cenaAntiga;
-static float entrada, transicao = 1.0f, relogioCena, tempoAntiga;
+static float entrada, entradaV, tempoAberto, transicao = 1.0f, relogioCena, tempoAntiga;
+static MovFoco botoesMov;      // os dois botoes do rodape, lado a lado
 static char  dirArte[512] = "deploy/app/art";
 static TextoGate gateLista;
 static unsigned aquecida;   // bit por cena: as linhas dela ja estao no cache
@@ -1250,6 +1250,8 @@ static void comecar(float e) {
   naPrevia = 0;
   cena = cenaAntiga = 0;
   entrada = e;
+  entradaV = 0.0f;
+  tempoAberto = e > 0.0f ? 10.0f : 0.0f;
   transicao = 1.0f;
   relogioCena = tempoAntiga = 0.0f;
   aquecida = 0;
@@ -1286,11 +1288,13 @@ void novidades170_evento(const SDL_Event *e) {
   if (k == SDLK_LEFT) {
     if (naPrevia) mudarCena(cena - 1);
     else if (foco > 0) foco--;
+    else movfoco_borda(&botoesMov, -1);
     return;
   }
   if (k == SDLK_RIGHT) {
     if (naPrevia) mudarCena(cena + 1);
     else if (foco < B_N - 1) foco++;
+    else movfoco_borda(&botoesMov, 1);
     return;
   }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
@@ -1317,7 +1321,10 @@ void novidades170_atualizar(float dt, Uint32 agora) {
     }
     return;
   }
-  entrada = anim_rampa(entrada, aberto ? 1.0f : 0.0f, dt, aberto ? N170_ABRIR_MS : N170_FECHAR_MS);
+  // Folha do app: a mola abre com um repique curto e fecha sem ele.
+  if (aberto) entrada = mov_mola_assenta(&entradaV, entrada, 1.0f, dt, MOV_FOLHA);
+  else entrada = mov_mola_assenta(&entradaV, entrada, 0.0f, dt, MOV_SAIR);
+  if (aberto) tempoAberto += dt;
   if (aberto) {
     if (transicao < 1.0f) {
       transicao += dt / N170_TRANSICAO_S;
@@ -1352,8 +1359,10 @@ static void selo(float x, float y, float a) {
   float tA = anim_suave(transicao);
   gfx_cor(s, 0.5f, 0.02f, 0.02f, 0.03f, 0.58f * a);
   float f = modal21_foco(&naPrevia, 0, naPrevia);
+  GfxTransforma ant = gfx_item_ini(s, foco_vivo_escala(&naPrevia, 0, naPrevia, NV_FOCUS_SCALE));
   if (f > 0.002f) { botao_luz(s, f, a); gfx_cor(s, 0.5f, fr, fg, fb, a * f); }
   txt_desenhar_alpha(f > 0.5f ? lf : l, s.x + 18.0f, s.y + (s.h - (float)l.h) * 0.5f, a * tA);
+  gfx_transforma_por(ant);
   seloRect = s;
   { float tw = 26.0f, gap = 8.0f, lw = (float)N170_NC * (tw + gap) - gap;
     GfxRect p = { x + N170_PV_W - 24.0f - lw - 16.0f, y + 32.0f, lw + 32.0f, 28.0f };
@@ -1420,14 +1429,14 @@ void novidades170_desenhar(Uint32 agora) {
   ESCALA_SE_COUBER_FIM();
 }
 static void novidades170_desenharCorpo_(Uint32 agora) {
-  float a = anim_suave(entrada), dy, y0, ar, ag, ab;
+  float a = anim_clamp(entrada, 0.0f, 1.0f), dy, y0, ar, ag, ab;
   GfxRect card;
   (void)agora;
   if (entrada < 0.002f) return;
   if (aberto) ponteiro_camada();
   ajustes_acento(&ar, &ag, &ab);
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, 0.78f * entrada);
-  dy = (1.0f - a) * 34.0f;
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, 0.78f * a);
+  dy = (1.0f - entrada) * (aberto ? (float)NV_MOTION_ENTER_DY : (float)NV_MOTION_EXIT_DY);
   y0 = N170_Y + dy;
   card = (GfxRect){ N170_X, y0, N170_W, N170_H };
   gfx_vidro_ou_solido(card, N170_RAIO / N170_H, GFX_VIDRO_DENS_MODAL, a, 0.050f, 0.053f, 0.062f, 0.96f);
@@ -1483,12 +1492,12 @@ static void novidades170_desenharCorpo_(Uint32 agora) {
     for (i = 0; i < N170_NI; i++) {
       float vivo = 0.0f, tA = anim_suave(transicao);
       float local = ajustes_animacoes_reduzidas() || fechado > 0.0f
-                  ? 1.0f : anim_clamp((a - 0.04f * (float)i) * 3.0f, 0.0f, 1.0f);
+                  ? 1.0f : aberto ? anim_chegar_item(tempoAberto, i) : 1.0f;
       if (ITENS[i].id == CENAS[cena].id || ITENS[i].id == CENAS[cena].id2) vivo += tA;
       if (transicao < 1.0f && (ITENS[i].id == CENAS[cenaAntiga].id || ITENS[i].id == CENAS[cenaAntiga].id2))
         vivo += 1.0f - tA;
       if (vivo > 1.0f) vivo = 1.0f;
-      desenhaItem(i, yy + (1.0f - local) * 12.0f, vivo, linhaMax[i], ta * local);
+      desenhaItem(i, yy + (1.0f - local) * (float)NV_MOTION_TEXT_DY, vivo, linhaMax[i], ta * local);
       yy += linhaH[i] + gap;
     }
     if (fechado > 0.0f) textogate_passo(&gateLista, txt_pendentes - pend0, SDL_GetTicks()); }
@@ -1506,8 +1515,14 @@ static void novidades170_desenharCorpo_(Uint32 agora) {
                      150, 156, 170, 255, bD.x - 32.0f - (N170_X + N170_PAD));
       txt_desenhar_alpha(h, N170_X + N170_PAD + 4.0f, yBase - BOTAO_H_PRIMARIO * 0.5f - (float)h.h * 0.5f,
                          a * 0.9f); }
-    botao_pilula(bD, rotD, NULL, modal21_foco(&foco, B_DEPOIS, !naPrevia && foco == B_DEPOIS), 0, 0, a);
-    botao_pilula(bS, rotS, "menu_search", modal21_foco(&foco, B_SPOT, !naPrevia && foco == B_SPOT), 1, 0, a);
+    { GfxTransforma ant;
+      movfoco_passo(&botoesMov, aberto && !naPrevia ? foco : -1, foco_toque_g.ap, anim_dt_quadro);
+      ant = movfoco_ini(bD, movfoco_pose(&botoesMov, B_DEPOIS, MOVF_BOTAO));
+      botao_pilula(bD, rotD, NULL, modal21_foco(&foco, B_DEPOIS, !naPrevia && foco == B_DEPOIS), 0, 0, a);
+      movfoco_fim(ant);
+      ant = movfoco_ini(bS, movfoco_pose(&botoesMov, B_SPOT, MOVF_BOTAO));
+      botao_pilula(bS, rotS, "menu_search", modal21_foco(&foco, B_SPOT, !naPrevia && foco == B_SPOT), 1, 0, a);
+      movfoco_fim(ant); }
     if (aberto) {
       ponteiro_alvo(bD.x, bD.y, bD.w, bD.h, ponteiroFoco, NULL, B_DEPOIS, 0);
       ponteiro_alvo(bS.x, bS.y, bS.w, bS.h, ponteiroFoco, NULL, B_SPOT, 0);

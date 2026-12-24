@@ -444,7 +444,7 @@ int main(void) {
   send_key(SDLK_RIGHT);
   CHECK(focus == 3130, "E-06 Right at end of tabs enters Onde assistir (3130)");
 
-  /* 4. E-02 T6 from E-05: exact 44ms x=615.1964, preview FIXED at (1152,324,720,405), NO scrim on preview! */
+  /* 4. E-02 T6 from E-05: 44ms na mola das folhas, preview FIXED at (1152,324,720,405), NO scrim on preview! */
   focus = 3100;
   send_key(SDLK_RETURN);
   CHECK(gs_picker_open == 1 && fabsf(gs_picker_origem.x - 1515.0f) < 0.1f,
@@ -456,7 +456,7 @@ int main(void) {
   frame_dt(44);
   {
     GfxRect pr44 = gs_picker_rect_atual();
-    CHECK(fabsf(pr44.x - 615.1964f) < 0.05f, "T6 at 44 ms matches exact contract x = 615.1964 px");
+    CHECK(fabsf(pr44.x - (float)f05_mix(1515.0, 48.0, f05_ilha_abrir(44.0))) < 0.05f, "T6 at 44 ms follows the sheet spring");
     CHECK(test_last_comp_preview_seen > 0 && fabsf(test_last_comp_preview.x - 1152.0f) < 0.01f &&
           fabsf(test_last_comp_preview.y - 324.0f) < 0.01f,
           "E-02 MUST NOT move E-05 preview (1152,324,720,405)");
@@ -476,17 +476,17 @@ int main(void) {
     CHECK(gs_picker_sport == 0, "E-02 returns to Futebol");
   }
 
-  /* Interrupt T6 mid-open (160 ms total -> 50% -> proportional 90 ms close, 0 hitboxes on exit frame 1!) */
-  frame_dt(116); /* now at 160 ms (50% of 320 ms) */
+  /* Interrupt T6 mid-open (160 ms total, closes from the current size, 0 hitboxes on exit frame 1!) */
+  frame_dt(116); /* now at 160 ms */
   CHECK(fabs(f05_ilha_conteudo_alfa(120.0) - 0.5) < 1e-6 && f05_ilha_conteudo_alfa(200.0) == 1.0,
         "T6 content fade matches 40..200 ms window");
   send_key(SDLK_ESCAPE);
-  CHECK(!gs_picker_open && gs_picker_ilha.ativa && fabs(gs_picker_ilha.dur_ms - 90.0) < 0.5,
-        "T6 Back mid-open freezes and closes in proportional 180ms * frac (90 ms)");
+  CHECK(!gs_picker_open && gs_picker_ilha.ativa && fabs(gs_picker_ilha.origem_frac - f05_ilha_abrir(160.0)) < 0.02,
+        "T6 Back mid-open closes from the current size");
   CHECK(focus == 3100, "T6 Back restores opener focus (3100) on input frame");
   frame_dt(16);
   CHECK(!has_focus_id(3200) && !has_focus_id(3240), "T6 removes picker hitboxes on 1st frame of exit");
-  frame_dt(100);
+  frame_dt(300);
   CHECK(!gs_picker_ilha.ativa, "T6 close finishes cleanly");
 
   /* Reopening same competition (FA Cup) resets to Jogos without pushing duplicate history */

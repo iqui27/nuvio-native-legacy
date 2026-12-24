@@ -75,6 +75,14 @@ static void gfx_anel_fora(GfxRect r, float raio, float folga, float esp,
   (void)raio; (void)folga; (void)esp; (void)cr; (void)cg; (void)cb; (void)alpha;
   anelN++; anelRect = r;
 }
+// O foco e a placa; o aro so existe com "Contorno do vidro" (docs/ui-direto/MOVIMENTO.md).
+#define GFX_TOK_A(c) ((c & 255u)/255.f)
+static int placaN, contorno = 1;
+static int ajustes_vidro_contorno(void) { return contorno; }
+static void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float alpha) {
+  (void)r; (void)raio; (void)cr; (void)cg; (void)cb; (void)alpha;
+  placaN++;
+}
 static int mnAppPronto(void) { return login_concluido() && perfilsel_concluido(); }
 enum { OK_AVISO = 1, ILHA_OK_CONSUMIDO = 0, ILHA_OK_CENTRAL, ILHA_OK_SALVOS };
 static struct { int alvo; } okPilula;
@@ -267,7 +275,9 @@ int main(void) {
   CHECK(relogioFocoPedir(1),"sessao retida nao e bloqueio de navegacao");
 
   limpar(); focar(); GfxRect r={100,20,140,52}; desenharFocoRelogio(r,26,1);
-  CHECK(anelN==1 && anelRect.x==100 && anelRect.w==140,"foco desenha contorno na pilula real");
+  CHECK(anelN==1 && placaN==1 && anelRect.x==100 && anelRect.w==140,"foco desenha contorno na pilula real");
+  contorno=0; desenharFocoRelogio(r,26,1); contorno=1;
+  CHECK(anelN==1 && placaN==2,"sem Contorno do vidro o foco e so a placa");
   // o contorno apaga no primeiro quarto do crescimento
   modalT=.25f; desenharFocoRelogio(r,26,1); modalT=0; corpoT=.25f; desenharFocoRelogio(r,26,1);
   CHECK(anelN==1,"contorno nao aparece sobre modal ou corpo expandindo");

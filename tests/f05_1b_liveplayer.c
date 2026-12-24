@@ -2,7 +2,7 @@
 //  - src/guialembrete.c + src/lembrete.c (E-04 / T10-PAAPc, 6 s, foco seguro,
 //    adiamento durante PIN/confirmacao e revalidacao ao liberar e no vencimento);
 //  - src/aovivoui.c (D-06 aviso de USB ausente, rotulos OSD, T9 cursor e salto);
-//  - src/f05_mov.h (T9, T10 barra/segundos, F05Ilha 320/180/120 ms).
+//  - src/f05_mov.h (T9, T10 barra/segundos, F05Ilha: molas da folha e 120 ms reduzido).
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -330,23 +330,24 @@ static void testar_adiamento_pin_e_revalidacao(void) {
 
 static void testar_ilha_t10_curvas(void) {
   F05Ilha il;
-  puts("== T10-PAAPc: curvas F05Ilha (320 ms abrir, 180 ms*frac fechar, 120 ms reduzido)");
+  puts("== T10-PAAPc: curvas F05Ilha (molas de abrir e recolher, 120 ms reduzido)");
   memset(&il, 0, sizeof il);
   f05_ilha_iniciar_abrir(&il, 0);
   CONFERE(il.ativa && f05_ilha_caixa_frac(&il) == 0.0 && f05_ilha_conteudo_alfa_atual(&il) == 0.0,
           "abertura normal parte de frac=0 e conteudo=0");
   f05_ilha_avancar(&il, 40.0);
-  CONFERE(f05_ilha_caixa_frac(&il) > 0.4 && f05_ilha_conteudo_alfa_atual(&il) == 0.0,
+  CONFERE(f05_ilha_caixa_frac(&il) > 0.1 && f05_ilha_conteudo_alfa_atual(&il) == 0.0,
           "ate 40 ms so a caixa expande");
-  f05_ilha_avancar(&il, 120.0);   // t = 160 ms (50% de 320 ms)
+  f05_ilha_avancar(&il, 120.0);   // t = 160 ms
   CONFERE(fabs(f05_ilha_conteudo_alfa_atual(&il) - 0.75) < 1e-6,
           "em 160 ms conteudo tem alfa 0.75 (janela 40-200 ms)");
-  f05_ilha_iniciar_fechar(&il, 0);
-  CONFERE(fabs(il.dur_ms - 90.0) < 1e-6,
-          "interromper aos 50% fecha em 180*0.5 = 90 ms");
-  f05_ilha_avancar(&il, 90.0);
+  { double antes = f05_ilha_caixa_frac(&il);
+    f05_ilha_iniciar_fechar(&il, 0);
+    CONFERE(fabs(f05_ilha_caixa_frac(&il) - antes) < 1e-9,
+            "interromper no meio recolhe do tamanho em que estava"); }
+  f05_ilha_avancar(&il, F05_DUR_ILHA_SAIR_MS);
   CONFERE(!il.ativa && f05_ilha_caixa_frac(&il) == 0.0,
-          "ao fim do fechamento proporcional a ilha desativa");
+          "ao fim do fechamento a ilha desativa");
 
   // Movimento reduzido: caixa imediata e fade linear de 120 ms.
   f05_ilha_iniciar_abrir(&il, 1);

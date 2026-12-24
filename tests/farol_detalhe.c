@@ -370,6 +370,13 @@ void plrui_pilula_foco(GfxRect r, float a) {
 }
 int plrui_tinta(void) { return 16; }
 
+// Os selos se movem por transformacao (movfoco.h): o desenho contado e o mesmo.
+GfxTransforma gfx_transforma_ler(void) { GfxTransforma t; memset(&t, 0, sizeof t); return t; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  (void)cx; (void)cy; (void)s; (void)dx; (void)dy;
+}
+
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
   (void)cr; (void)cg; (void)cb;
   if (a > 0.002f) {
@@ -398,6 +405,10 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) {
   (void)l; (void)x; (void)y;
   if (a > 0.002f) atomic_fetch_add(&g_drawTotal, 1);
+}
+void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb, float a) {
+  (void)cr; (void)cg; (void)cb;
+  txt_desenhar_alpha(l, x, y, a);
 }
 void ponteiro_alvo(float x, float y, float w, float h,
                    PonteiroFn f, PonteiroFn ok, int r, int c) {

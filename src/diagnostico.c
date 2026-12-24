@@ -43,6 +43,7 @@
 #include "dados.h"
 #include "gfx.h"
 #include "focovivo.h"
+#include "movimento.h"
 #include "idioma.h"
 #include "ajustes.h"
 #include "layout.h"
@@ -267,6 +268,9 @@ void diagnostico_definir_objetivo(int modo) {
 // Na escolha do objetivo: 0 = os cartoes de objetivo, 1 = o botao do teste
 // de velocidade embaixo deles (cima e baixo trocam).
 static int focoLinha;
+// A seta que nao tem para onde ir: o item em foco cede e volta (dgPontaY: na vertical).
+static AnimBorda dgPonta; static int dgPontaY;
+static void dgCeder(int dir, int vertical) { dgPontaY = vertical; anim_borda_bater(&dgPonta, (float)dir); }
 
 // ---------------------------------------------------------------------------
 // TESTE DE VELOCIDADE (vazao.h): estado PROPRIO, fora de `d`.
@@ -2312,6 +2316,8 @@ void diagnostico_evento(const SDL_Event *e) {
       else if (k == SDLK_RIGHT && vz.botao < n - 1) vz.botao++;
       else if (k == SDLK_DOWN && vz.rolagem + VAZ_LINHAS_RANKING < tot) vz.rolagem++;
       else if (k == SDLK_UP && vz.rolagem > 0) vz.rolagem--;
+      else if (k == SDLK_LEFT || k == SDLK_RIGHT) { if (!e->key.repeat) dgCeder(k == SDLK_LEFT ? -1 : 1, 0); }
+      else if (k == SDLK_UP || k == SDLK_DOWN) { if (!e->key.repeat) dgCeder(k == SDLK_UP ? -1 : 1, 1); }
       else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) acionarVazBotao(lista[vz.botao]);
     }
     return;
@@ -2327,14 +2333,16 @@ void diagnostico_evento(const SDL_Event *e) {
     if (d.botao >= n) d.botao = n - 1;
     if (k == SDLK_LEFT && d.botao > 0) { d.botao--; return; }
     if (k == SDLK_RIGHT && d.botao < n - 1) { d.botao++; return; }
+    if ((k == SDLK_LEFT || k == SDLK_RIGHT) && !e->key.repeat) { dgCeder(k == SDLK_LEFT ? -1 : 1, 0); return; }
     if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && n > 0) acionarBotao(lista[d.botao]);
     return;
   }
   if (estado == 0) {
-    if (k == SDLK_DOWN) { focoLinha = 1; return; }
-    if (k == SDLK_UP) { focoLinha = 0; return; }
+    if (k == SDLK_DOWN) { if (focoLinha && !e->key.repeat) dgCeder(1, 1); focoLinha = 1; return; }
+    if (k == SDLK_UP) { if (!focoLinha && !e->key.repeat) dgCeder(-1, 1); focoLinha = 0; return; }
     if (focoLinha == 1) {
       if (k == SDLK_RETURN || k == SDLK_KP_ENTER) iniciarVazao();
+      else if ((k == SDLK_LEFT || k == SDLK_RIGHT) && !e->key.repeat) dgCeder(k == SDLK_LEFT ? -1 : 1, 0);
       return;
     }
   }
@@ -2344,6 +2352,7 @@ void diagnostico_evento(const SDL_Event *e) {
 
 void diagnostico_atualizar(float dt, Uint32 agora) {
   (void)agora;
+  anim_borda_passo(&dgPonta, dt, ajustes_animacoes_reduzidas());
   juntarFios(0);
   if (vz.fio && atomic_load(&vz.estado) != 1) concluirVazao();
   if (d.passe) {
@@ -2557,10 +2566,12 @@ void diagnostico_intro_atualizar(float dt, Uint32 agora) {
   (void)agora;
 }
 
-static void dgApresentacao(int primeiraAbertura);
+static void dgApresentacao(int primeiraAbertura, float f);
+static float dgIntroPasso(int qual, int aberta);
 void diagnostico_intro_desenhar(Uint32 agora) {
   (void)agora;
-  if (introGlobal) dgApresentacao(1);
+  { float f = dgIntroPasso(1, introGlobal);   // fechada, ainda apaga
+    if (introGlobal || f > 0.002f) dgApresentacao(1, f); }
 }
 
 // "128 → 300 MB": o antes e o depois de um parametro, com a unidade traduzida.
@@ -3188,12 +3199,13 @@ void diagnostico_desenhar(Uint32 agora) {
     gfx_escala_sair(gfx_escala_ui());
     dgTelefone(agora);
     gfx_escala_sair(anterior);
-    if (d.intro) { ponteiro_camada(); dgApresentacao(0); }
+    if (d.intro) { ponteiro_camada(); dgApresentacao(0, 1); }
     return;
   }
 #endif
   // GLASS UI: as ilhas de diagnostico_ilha.inc sobre a arte, como Ajustes.
   { int est = atomic_load(&d.estado);
+    float fi = dgIntroPasso(0, d.intro);
     ajustes_ui_fundo();
     if (vz.aberto) {
       if (vz.ciclo == VCM_RAPIDO && atomic_load(&vz.estado) != 1 && vz.resultado == VR_OK) dgVazaoResultado(agora);
@@ -3201,18 +3213,20 @@ void diagnostico_desenhar(Uint32 agora) {
       return;
     }
     if (est == 0) {
-      if (d.intro) gfx_opacidade_grupo = 0.16f;   // a tela RECUA atras do modal
+      gfx_opacidade_grupo = 1.0f - 0.84f * fminf(fi, 1.0f);   // a tela RECUA atras do modal
       dgObjetivo();
       gfx_opacidade_grupo = 1.0f;
-      if (d.intro) { ponteiro_camada(); dgApresentacao(0); }
+      if (d.intro) ponteiro_camada();
+      if (d.intro || fi > 0.002f) dgApresentacao(0, fi);
       return;
     }
     if (est == 1) { dgAndamento(agora); return; }
     if (est == 2) {
-      if (d.intro) gfx_opacidade_grupo = 0.16f;
+      gfx_opacidade_grupo = 1.0f - 0.84f * fminf(fi, 1.0f);
       dgResultado();
       gfx_opacidade_grupo = 1.0f;
-      if (d.intro) { ponteiro_camada(); dgApresentacao(0); }
+      if (d.intro) ponteiro_camada();
+      if (d.intro || fi > 0.002f) dgApresentacao(0, fi);
       return;
     }
   }

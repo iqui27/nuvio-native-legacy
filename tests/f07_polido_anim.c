@@ -18,6 +18,12 @@ float anim_dt_quadro;
 
 static float placaA[2];
 static int placas, placaFora;
+// Padrao de movimento: o item em foco cresce por transformacao; aqui so liga.
+GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){ 0, 0, 0, 1, 0, 0 }; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  (void)cx; (void)cy; (void)s; (void)dx; (void)dy;
+}
 int ajustes_vidro(void) { return 1; }
 int ajustes_tinta_foco(void) { return 0; }
 int layout_modo_mobile(void) { return 0; }

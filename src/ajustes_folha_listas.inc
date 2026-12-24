@@ -3,12 +3,14 @@
 // e os catalogos do destaque. O estado e as teclas sao os de sempre; aqui so a cena.
 
 #include "folhatv_assist.h"
-static float afFilOff; static int afFilPos;   // a fileira deslocada corre ate o lugar novo
+static float afFilOff, afFilVel; static int afFilPos;   // a fileira deslocada corre ate o lugar novo
 static void afAtualizar(float dt) {
   tfChavesAtualizar(dt);
   if (afFilOff) {
-    afFilOff = tfReduz() ? 0 : anim_mola(afFilOff, 0, dt, (float)NV_MOTION_FOCUS_K);
-    if (fabsf(afFilOff) < 0.5f) afFilOff = 0;
+    // Item movido de lugar: a mola de voo do padrao, com a velocidade guardada.
+    if (tfReduz()) afFilOff = afFilVel = 0;
+    else afFilOff = mov_mola(&afFilVel, afFilOff, 0, dt, MOV_VOO);
+    if (fabsf(afFilOff) < 0.5f && fabsf(afFilVel) < 10) afFilOff = afFilVel = 0;
     afSujo = 1;
   }
 }
@@ -94,7 +96,7 @@ static void afFilEvento(SDL_Keycode k) {
     filNaBarra = 1; filBarra = 2; filCampo = 0; return;
   }
   eventoFileiras(k);
-  if (pegou == 1 && filPegou == 1 && aba == filAba && filFoco != antes) { afFilPos = antes; afFilOff = (filFoco - antes) * AF_P72; }
+  if (pegou == 1 && filPegou == 1 && aba == filAba && filFoco != antes) { afFilPos = antes; afFilOff = (filFoco - antes) * AF_P72; afFilVel = 0; }
 }
 static void afMontarFileiras(void) {
   TfCena *c;

@@ -26,6 +26,7 @@ static GtLista gtL, gtLAnt;          // o que esta na tela e o que apaga
 static GtInsp gtI, gtIAnt;
 static struct { int aberta, foco, n, na, digita; char txt[96]; int res[GUIA_NENT]; } gtB;
 static int gtUlt = GI_CAP0;          // o capitulo que a lista mostra com o foco em "Buscar no guia"
+static float gtLs, gtLAntS;           // a cascata da lista: segundos desde que comecou a chegar; onde a velha estava
 static float gtTx = 1, gtLk = 1, gtLAntA, gtLAntRol, gtIAntA, gtRol, gtRolV, gtRolAlvo;
 static float gtFocoT = 1, gtDim = 1;   // o foco parou ha quanto tempo; o texto que espera a tecla soltar
 static int gtPend, gtSegura, gtFocoViu;
@@ -65,7 +66,8 @@ static void gtMontarLista(void) {
   int i;
   float y = 0;
   if (gtL.feita && (gtL.idx == gtIdx() || (gtPend && gv.col == GC_INDICE))) return;
-  if (gtL.feita) { gtLAnt = gtL; gtLAntRol = gtRol; gtLAntA = gtDim * (gtLk >= 1 ? 1 : pgEntraT(gtLk)); gtLk = 0; gtRol = gtRolV = gtRolAlvo = 0; }
+  if (gtL.feita) { gtLAnt = gtL; gtLAntRol = gtRol; gtLAntA = gtDim * (gtLk < 1 && ajustes_animacoes_reduzidas() ? pgEntraT(gtLk) : 1); gtLAntS = gtLs; gtLs = -0.066f; gtLk = 0; gtRol = gtRolV = gtRolAlvo = 0; }
+  else gtLs = 0;
   gtL.feita = 1; gtL.idx = gtIdx();
   gtL.n = guiaLista(gtL.idx, gtL.it);
   for (i = 0; i < gtL.n; i++) { if (gtL.it[i] < 0 && i) y += 12; gtL.y[i] = y; y += gtL.it[i] < 0 ? 40.0f : GT_LINHA; }
@@ -289,7 +291,10 @@ static void gtPontChip(int i, int b) { (void)i; (void)b; if (gtPontOk()) gv.col 
 // --- DESENHAR --------------------------------------------------------------------------------------
 static void gtTitulo(const char *t, const char *sub, float a) {
   float x = pgDx() + triU(96), w = pgTx(TXT_VOD_40B, t, x, triU(63), PG_FG, triU(1100), a);
-  if (sub) pgTx(TXT_VOD_22M, sub, x + w + triU(18), triU(63), PG_FG, triU(1560) - w, 0.66f * a);
+  if (!sub) return;
+  pgTitPor(&pgTitG, sub, 0, 0);
+  if (pgTitG.t < 1) pgTx(TXT_VOD_22M, pgTitG.ant, x + w + triU(18), triU(63), PG_FG, triU(1560) - w, 0.66f * a * pgTitA(&pgTitG, 1));
+  pgTx(TXT_VOD_22M, sub, x + w + triU(18), triU(63) + pgSobe(pgTitA(&pgTitG, 0)), PG_FG, triU(1560) - w, 0.66f * a * pgTitA(&pgTitG, 0));
 }
 static void gtDesenharIndice(int vivo, float a) {
   int j, naBusca = gtB.aberta;
@@ -303,6 +308,7 @@ static void gtDesenharIndice(int vivo, float a) {
     const char *t = j == GI_BUSCA ? "Buscar no guia" : j == GI_NOVO ? "Novo na 2.0" : GUIA_CAPS[j - GI_CAP0].titulo;
     const char *ic = j == GI_BUSCA ? "aj_search" : j == GI_NOVO ? "aj_sparkles" : GUIA_CAPS[j - GI_CAP0].icone;
     float fim = r.x + r.w - triU(20), larg = fim - r.x - triU(54);
+    GfxTransforma tr = pgItem(r, gtDono, j, foco, 1.0f);
     if (f > 0.004f) pgFocoNeutro(r, triU(16), f * a);
     if (cor && !naBusca && f < 0.99f) gfx_cor((GfxRect){ r.x + triU(3), yc - 2.5f, 5, 5 }, 0.5f, 1, 1, 1, (1 - f) * fc * a);
     pgIcCor(ic, r.x + triU(31), yc, 24, PG_FG, al * a);
@@ -311,42 +317,52 @@ static void gtDesenharIndice(int vivo, float a) {
       larg -= pgTxD(j == GI_NOVO ? TXT_VOD_16B : TXT_VOD_16M, n, fim, yc, PG_FG, 0, (j == GI_NOVO ? 0.88f : 0.66f) * a) + triU(12);
     }
     pgTx(fc > 0.5f ? TXT_VOD_22B : TXT_VOD_22M, i18n(t), r.x + triU(54), yc, PG_FG, larg, al * a);
+    gfx_transforma_por(tr);
     if (vivo && a > 0.9f) ponteiro_alvo(r.x, r.y, r.w, r.h, gtPontIndice, NULL, j, 0);
   }
 }
-static void gtListaCorpo(const GtLista *L, float rol, int vivo, float a, float dy) {
+static void gtListaCorpo(const GtLista *L, float rol, int vivo, float a, float seg, float sai) {   // seg e sai: como em pgListaCorpo
+  float k0 = anim_chegar_item(seg, 0), dy = sai + pgChegaDy(k0, 1);
+  int vis = 0;
   GfxRect fr = gtListaR();
-  float topo = fr.y + triU(90), base = fr.y + fr.h - triU(16), y0 = fr.y + triU(99) - triU(rol) + dy, x = fr.x + triU(16), w = fr.w - triU(32);
+  float topo = fr.y + triU(90), base = fr.y + fr.h - triU(16), y0 = fr.y + triU(99) - triU(rol), x = fr.x + triU(16), w = fr.w - triU(32);
   char s[160];
   int i;
   snprintf(s, sizeof s, i18n("%d recursos"), L->idx == GI_NOVO ? guiaNovos() : guiaNoCap(L->idx - GI_CAP0));
-  pgTx(TXT_VOD_28B, i18n(L->idx == GI_NOVO ? "Novo na 2.0" : GUIA_CAPS[L->idx - GI_CAP0].titulo), fr.x + triU(36), fr.y + triU(45) + dy, PG_FG, fr.w - triU(72), a);
-  pgTx(TXT_VOD_16M, s, fr.x + triU(36), fr.y + triU(76) + dy, PG_FG, fr.w - triU(72), 0.66f * a);
+  pgTx(TXT_VOD_28B, i18n(L->idx == GI_NOVO ? "Novo na 2.0" : GUIA_CAPS[L->idx - GI_CAP0].titulo), fr.x + triU(36), fr.y + triU(45) + dy, PG_FG, fr.w - triU(72), a * k0);
+  pgTx(TXT_VOD_16M, s, fr.x + triU(36), fr.y + triU(76) + dy, PG_FG, fr.w - triU(72), 0.66f * a * k0);
   gfx_recorte(fr.x, topo, fr.w, base - topo);
   for (i = 0; i < L->n; i++) {
-    float y = y0 + triU(L->y[i]);
+    float y = y0 + triU(L->y[i]), ai = a;
+    if (y + triU(L->it[i] < 0 ? 40 : 64) >= topo && y <= base) { float k = anim_chegar_item(seg, vis++); ai *= k; dy = sai + pgChegaDy(k, 1); }
     if (L->it[i] < 0) {
       int c = -1 - L->it[i];
       if (y + triU(40) < topo || y > base) continue;
+      y += dy;
       snprintf(s, sizeof s, "%d", guiaNovosNoCap(c));
-      pgTx(TXT_VOD_16M, i18n(GUIA_CAPS[c].titulo), x + triU(20), y + triU(22), PG_FG, w - triU(100), 0.66f * a);
-      pgTxD(TXT_VOD_16M, s, x + w - triU(20), y + triU(22), PG_FG, 0, 0.66f * a);
+      pgTx(TXT_VOD_16M, i18n(GUIA_CAPS[c].titulo), x + triU(20), y + triU(22), PG_FG, w - triU(100), 0.66f * ai);
+      pgTxD(TXT_VOD_16M, s, x + w - triU(20), y + triU(22), PG_FG, 0, 0.66f * ai);
       continue;
     }
     { GfxRect r = { x, y, w, triU(64) };
       int foco = vivo && !gtB.aberta && gv.col == GC_LISTA && L->it[i] == gv.ent, sel = gv.col == GC_BOTOES && L->it[i] == gv.ent;
       float f = vivo ? foco_vivo(gtDono + 2, L->it[i], foco) : 0;
+      GfxTransforma tr = gfx_transforma_ler();
       if (y + r.h < topo || y > base) continue;
-      if (f > 0.004f) pgFocoNeutro(r, triU(16), f * a);
-      pgTx(sel ? TXT_VOD_22B : TXT_VOD_22M, i18n(GUIA_ENT[L->it[i]].titulo), x + triU(20), y + r.h * 0.5f, PG_FG, w - triU(40), (foco || sel || gv.col != GC_BOTOES ? 1.0f : 0.88f) * a);
-      if (vivo && a > 0.9f) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, base, gtPontEnt, NULL, L->it[i], 0); }
+      if (vivo && a > 0.9f) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, base, gtPontEnt, NULL, L->it[i], 0);
+      y += dy; r.y = y;
+      if (vivo) pgItem(r, gtDono + 2, L->it[i], foco, 1.0f);
+      if (f > 0.004f) pgFocoNeutro(r, triU(16), f * ai);
+      pgTx(sel ? TXT_VOD_22B : TXT_VOD_22M, i18n(GUIA_ENT[L->it[i]].titulo), x + triU(20), y + r.h * 0.5f, PG_FG, w - triU(40), (foco || sel || gv.col != GC_BOTOES ? 1.0f : 0.88f) * ai);
+      gfx_transforma_por(tr); }
   }
   gfx_sem_recorte();
 }
 static void gtDesenharLista(int vivo, float a) {
-  float t = gtLk >= 1 ? 1 : pgEntraT(gtLk);
-  if (gtLk < 1) gtListaCorpo(&gtLAnt, gtLAntRol, 0, a * gtLAntA * pgSaiT(gtLk), 0);
-  gtListaCorpo(&gtL, gtRol, vivo, a * t * (gtPend && gtL.idx == gtIdx() ? 1 : gtDim), ajustes_animacoes_reduzidas() ? 0 : 12 * (1 - t));
+  int red = ajustes_animacoes_reduzidas();
+  float t = red && gtLk < 1 ? pgEntraT(gtLk) : 1, sai = pgSaiT(gtLk);
+  if (gtLk < 1) gtListaCorpo(&gtLAnt, gtLAntRol, 0, a * gtLAntA * sai, gtLAntS, red ? 0 : -(float)NV_MOTION_EXIT_DY * (1 - sai));
+  gtListaCorpo(&gtL, gtRol, vivo, a * t * (gtPend && gtL.idx == gtIdx() ? 1 : gtDim), gtLs, 0);
 }
 static float gtDicaDesenhar(const AjDica *d, float x, float yc, float a) {
   const char *k = i18n(d->k), *l = i18n(d->l);
@@ -377,9 +393,12 @@ static void gtInspTexto(const GtInsp *q, const GtInsp *o, int vivo, float a, flo
   }
   if (q->nb && q->ent >= 0) {
     float g0 = gfx_opacidade_grupo, bx = x - triU(q->icones ? 20 : 26) * (1 - foco_vivo(gtDono + 3, 100, vivo && gv.col == GC_BOTOES));
+    static MovFoco mov;
+    if (vivo) movfoco_passo(&mov, gv.col == GC_BOTOES ? gv.botao : -1, 0, anim_dt_quadro);   // o toque vem do foco vivo
     gfx_opacidade_grupo = g0 * at;
     for (i = 0; i < q->nb; i++) {
-      float yb = y0 + triU(q->yBot), bw = pgPnPilula(bx, yb, q->icones ? gtBotIc(q->ent, q->b[i]) : NULL, gtBotRot(q->ent, q->b[i]), vivo && gv.col == GC_BOTOES && gv.botao == i, 0, sai ? 24 + i : 16 + i, 0);
+      MovPose mp = movfoco_pose(&mov, i, MOVF_BOTAO);
+      float yb = y0 + triU(q->yBot), bw = pgPnPilula(bx, yb, q->icones ? gtBotIc(q->ent, q->b[i]) : NULL, gtBotRot(q->ent, q->b[i]), vivo && gv.col == GC_BOTOES && gv.botao == i, 0, sai ? 24 + i : 16 + i, 0, vivo ? &mp : NULL);
       if (vivo && a > 0.9f && !gtPend) ponteiro_alvo(bx, yb, bw, triU(56), gtPontBotao, NULL, i, 0);
       bx += bw + 8;
     }
@@ -396,7 +415,7 @@ static void gtDesenharInspetor(int vivo, float a) {
   gfx_opacidade_grupo = g0;
   if (tr && gtIAnt.ent == gtI.ent && gtI.ent >= 0) t = 1;   // so o rodape mudou
   else if (tr) gtInspTexto(&gtIAnt, &gtI, 0, a * gtIAntA, pgSaiT(gtTx), 0, 1);
-  gtInspTexto(&gtI, tr ? &gtIAnt : NULL, vivo, a * gtDim, t, red ? 0 : 8 * (1 - t), 0);
+  gtInspTexto(&gtI, tr ? &gtIAnt : NULL, vivo, a * gtDim, t, pgSobe(t), 0);
   gfx_cor((GfxRect){ x, m.y + triU(805), w, 1 }, 0, 1, 1, 1, 0.12f * a);
 }
 static void gtFundo(int quem, float a) {
@@ -421,7 +440,7 @@ static void guiaTvDesenhar(float a) {
   if (gv.daNov) {
     float bx = triXFim() - triU(230) - pgPnLarg("", "Voltar às novidades");
     int f = vivo && gv.col == GC_CHIP;
-    float bw = pgPnPilula(bx, triU(35), "aj_corner-up-left", "Voltar às novidades", f, 0, 32, 0);
+    float bw = pgPnPilula(bx, triU(35), "aj_corner-up-left", "Voltar às novidades", f, 0, 32, 0, NULL);
     if (vivo) ponteiro_alvo(bx, triU(35), bw, triU(56), gtPontChip, NULL, 0, 0);
   }
   gtDesenharIndice(vivo, a);
@@ -455,7 +474,7 @@ static void guiaTvAtualizar(float dt) {
   gtDim = triClamp(gtDim + (gtPend && gtSegura ? -dt : dt) * 1000.0f / 160.0f, 0.4f, 1);
   gtMontarLista();
   { float passo = dt * 1000.0f / (red ? PG_RED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS);
-    int i; gtTx = fminf(1, gtTx + passo); gtLk = fminf(1, gtLk + passo); gtVk = fminf(1, gtVk + dt * 1000.0f / (red ? PG_RED_MS : 200.0f));
+    int i; gtTx = fminf(1, gtTx + passo); gtLk = fminf(1, gtLk + passo); gtLs = fminf(9, gtLs + dt); gtVk = fminf(1, gtVk + dt * 1000.0f / (red ? PG_RED_MS : 200.0f));
     for (i = 0; i < 2; i++) { gtVs[i].idade += dt; gtVs[i].pv.idade += dt; } }
   { float alvo = gtRol, jan = 880 - 99 - 16, max = fmaxf(0, gtL.total - jan);
     int i;
@@ -466,7 +485,7 @@ static void guiaTvAtualizar(float dt) {
     }
     if (gv.col == GC_INDICE) gtRolAlvo = 0;
     gtRolAlvo = alvo = anim_clamp(gtRolAlvo, 0, max);
-    gtRol = red ? alvo : anim_mola2(&gtRolV, gtRol, alvo, dt, 14.0f); }
+    gtRol = red ? alvo : anim_mola2(&gtRolV, gtRol, alvo, dt, NV_MOLA2_SCROLL); }
   if (guiaExemplo) {
     float dur = guiaExemplo == GX_N170_SPOT ? 9.0f : guiaExemplo == GX_N170_ILHA ? 13.2f : 4.6f;
     guiaExT += dt;
@@ -684,19 +703,27 @@ static void ttCartao(int i, float x, float y, float topo, float base, float a) {
   if (!disp) {   // so le: o foco marca o cartao, mas nao ha o que ligar
     const char *t = i18n("Não disponível nesta TV");
     float w = 48 + (float)txt_largura_familia(TXT_VOD_22M, t, txt_fonte_interface());
-    if (f > 0.01f) pgFocoNeutro((GfxRect){ ix, y + triU(339), w, triU(56) }, triU(28), f * a);
+    GfxRect rp = { ix, y + triU(339), w, triU(56) };
+    GfxTransforma tr = pgItem(rp, &tourBtn, i * 2, tourAberto && i == tourFoco, NV_FOCUS_SCALE);
+    if (f > 0.01f) pgFocoNeutro(rp, triU(28), f * a);
     pgTx(TXT_VOD_22M, t, ix + 24 * f, y + triU(367), PG_FG, triU(TT_IMG) - 24, (0.66f + 0.34f * f) * a);
+    gfx_transforma_por(tr);
   } else if (sai > 0.01f) pgTx(TXT_VOD_16M, i18n(tt[i].lig ? "Ligado" : "Desligado"), ix, y + triU(371), PG_FG, triU(TT_IMG), 0.66f * al * sai);
   if (disp && f > 0.01f) {
     const char *t[2] = { i18n(tt[i].rot), i18n("Onde fica") };
     float xb = ix, w[2], yb = y + triU(339);
     for (k = 0; k < 2; k++) w[k] = 48 + (float)txt_largura_familia(TXT_VOD_22B, t[k], txt_fonte_interface());
     for (k = 0; k < 2; k++) {
-      float fb = foco_vivo(&tourBtn, k, tourBtn == k);
+      GfxRect rb = { xb, yb, w[k], triU(56) };
+      int fk = i == tourFoco && tourBtn == k;
+      float fb = foco_vivo(&tourBtn, i * 2 + k, fk);   // por cartao: a luz nao passa de um para o outro
       TxtEstilo es = fb > 0.5f ? TXT_VOD_22B : TXT_VOD_22M;
-      if (fb > 0.004f) ajPilulaAcento((GfxRect){ xb, yb, w[k], triU(56) }, triU(28), fb * f * al);
-      pgTx(es, t[k], xb + (w[k] - (float)txt_largura_familia(es, t[k], txt_fonte_interface())) * 0.5f, yb + triU(28), PG_RGB(pgMist(PG_COR(PG_FG), PG_COR(ajTinta(), ajTinta(), ajTinta()), pgTinta(fb))), 0, entra * al);
+      GfxTransforma tr;
       if (tourAberto && i == tourFoco && a > 0.9f) ponteiro_alvo_faixa(xb, yb, w[k], triU(56), topo, base, tourPontFoco, NULL, i, k);
+      tr = pgItem(rb, &tourBtn, i * 2 + k, fk, NV_FOCUS_SCALE);
+      if (fb > 0.004f) ajPilulaAcento(rb, triU(28), fb * f * al);
+      pgTx(es, t[k], xb + (w[k] - (float)txt_largura_familia(es, t[k], txt_fonte_interface())) * 0.5f, yb + triU(28), PG_RGB(pgMist(PG_COR(PG_FG), PG_COR(ajTinta(), ajTinta(), ajTinta()), pgTinta(fb))), 0, entra * al);
+      gfx_transforma_por(tr);
       xb += w[k] + 8;
     }
   }
@@ -704,7 +731,7 @@ static void ttCartao(int i, float x, float y, float topo, float base, float a) {
 }
 static void tourTvDesenhar(float a) {
   char q[96];
-  float dy = ajustes_animacoes_reduzidas() ? 0 : (1 - a) * 28, topo = triU(TT_TOPO) + dy, base = topo + triU(2 * TT_LIN);
+  float sai = tourAberto || ajustes_animacoes_reduzidas() ? 0 : -(float)NV_MOTION_EXIT_DY * (1 - a), topo = triU(TT_TOPO), base = topo + triU(2 * TT_LIN);
   int i, resto = TOUR_N - (tourTopo + 2) * TOUR_COLS;
   ttMontar();
   ttPreparar();
@@ -715,8 +742,9 @@ static void tourTvDesenhar(float a) {
   gfx_recorte(0, topo, NV_VTELA_W, base - topo);
   for (i = 0; i < TOUR_N; i++) {
     float y = topo + triU((float)(i / TOUR_COLS) * TT_LIN) - triU(tourRol);
+    float k = anim_chegar_item(tourS, i - tourTopo * TOUR_COLS);   // ao abrir, um cartao depois do outro
     if (y + triU(TT_H) < topo || y > base) continue;
-    ttCartao(i, pgDx() + triU(TT_CAB + (float)(i % TOUR_COLS) * TT_PASSO), y, topo, base, a);
+    ttCartao(i, pgDx() + triU(TT_CAB + (float)(i % TOUR_COLS) * TT_PASSO), y + sai + pgChegaDy(k, 1), topo, base, a * k);
   }
   gfx_sem_recorte();
   if (resto > 0) {
@@ -727,6 +755,7 @@ static void tourTvDesenhar(float a) {
 }
 static void tourTvAtualizar(float dt) {
   int s;
+  tourS = fminf(9, tourS + dt);
   if (!tourAberto && tourVis <= 0) {
     if (ttIdi >= 0) { for (s = 0; s < TT_SLOTS; s++) { gfx_mini_liberar(&ttC[s].mini); memset(&ttC[s], 0, sizeof ttC[s]); ttDe[s] = 0; } ttIdi = -1; }
     return;

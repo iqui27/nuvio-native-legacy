@@ -648,8 +648,9 @@ static int ajTemaNovo(int v) { return v >= 16 && v <= 21; }
 // Bolinha de um acento fixo: 56 (o mockup a 1,15x); a em foco 1,18x com o
 // anel escuro de 3 e o claro de 2 por fora; a gravada leva o visto na tinta.
 static float aj2BolinhaK = 1.0f;   // escala (o blade da paleta do Palco: 9 por fileira em 500)
+static float aj2BolinhaF = -1;   // o tamanho, quando anda por fora da luz (a mola do foco); -1 = o da luz
 static void aj2Bolinha(int v, float cx, float cy, float f, float gravada, int eAcento, float a) {
-  float r, g, b, d = (56.0f + 10.0f * f) * aj2BolinhaK;
+  float r, g, b, d = (56.0f + 10.0f * (aj2BolinhaF >= 0 ? aj2BolinhaF : f)) * aj2BolinhaK;
   corDeHex(TEMA_ACENTO[v].fill, &r, &g, &b);
   if (f > 0.004f) {
     gfx_rect((GfxRect){ cx - d * 0.5f - 14, cy - d * 0.5f, d + 28, d + 34 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.5f * f * a);
@@ -1194,7 +1195,7 @@ static float ajMovFracao(int op, int alvo) {
 static void ajMovAtualizar(float dt) {
   int op;
   int red = ajustes_animacoes_reduzidas();
-  float k = 1.0f - expf(-25.0f * fmaxf(0.0f, dt));
+  float k = 1.0f - expf(-(float)NV_MOTION_FOCUS_K * fmaxf(0.0f, dt));
   for (op = 0; op < AJ_N; op++) if (ajMovPronto[op]) {
     float alvo = uxEditor == 1 && uxOp == op ? uxPendente : uxValorAtual(op);
     if (red || fabsf(alvo-ajMovValor[op]) < 0.001f) ajMovValor[op] = alvo;

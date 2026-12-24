@@ -684,6 +684,7 @@ static void hub4BotaoModalDesenhar(int id, GfxRect r, const char *nome, int focu
   static char dono;
   if (alpha <= 0.002f) return;
   const float f = foco_vivo(&dono, id, focused);
+  GfxTransforma antes = gfx_item_ini(r, foco_vivo_escala(&dono, id, focused, NV_FOCUS_SCALE));
   if (f > 0.0f) {
     gfx_sombra_sob((GfxRect){r.x - 10.0f, r.y - 2.0f, r.w + 20.0f, r.h + 20.0f},
                    1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.35f * f * alpha,
@@ -692,6 +693,30 @@ static void hub4BotaoModalDesenhar(int id, GfxRect r, const char *nome, int focu
   }
   hubRotuloVivo(r, nome, r.w > 24.0f ? r.w - 24.0f : r.w, destrutivo ? NV_C_STATUS_RED : NV_C_TEXT_PRIMARY,
                 destrutivo ? 1.0f : 0.88f, NV_C_GLASS_BG, f, alpha);
+  gfx_transforma_por(antes);
+}
+
+/* Botao do pareamento: em repouso e o sem placa, em foco a pilula de acento. O acento
+ * acende e apaga no proprio botao, e a medida anda com ele (4 px entre um e outro). */
+static float hub4PairBotao(int id, const char *nome, const char *ic, float x, float y, float h,
+                           int focado, float alpha) {
+  static char dono;
+  const float f = foco_vivo(&dono, id, focado);
+  TxtEstilo est = hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT);
+  float tw = largura(est, nome), w = tw + anim_mistura(72.0f, 76.0f, f);
+  GfxRect r = {x, y, w, h};
+  GfxTransforma antes = hubItemIni(r, &dono, id, focado, NV_FOCUS_SCALE);
+  if (f > 0.002f) {
+    float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
+    gfx_cor(r, hubRaio(h, NV_R_PILL), ar, ag, ab, alpha * f);
+  }
+  float ix = x + anim_mistura(20.0f, 22.0f, f);
+  gfx_icone((GfxRect){ix, y + (h - 22.0f) * 0.5f, 22.0f, 22.0f}, ic, GFX_TOK_RGB(NV_C_GLASS_FG),
+            alpha * anim_mistura(0.82f, 1.0f, f));
+  hubTxtBruta(est, nome, ix + anim_mistura(30.0f, 32.0f, f), y + (h - 26.0f) * 0.5f, tw + 8.0f,
+              NV_C_TEXT_PRIMARY, alpha * anim_mistura(0.86f, 1.0f, f), 0);
+  gfx_transforma_por(antes);
+  return w;
 }
 
 static float hub4PerguntaCalcularAltura(const Hub4PerguntaCfg *cfg) {
@@ -2859,19 +2884,16 @@ HUB4_API void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint3
   float hintY = y + h - 48.0f;
 
   if (st == AIOPAIR_SYNCED) {
-    float bw = hubPillButton(-1, i18n("Concluir"), "aj_check",
-                             ix, btnY, btnH, 1, 1.0f, 1.0f, 0);
+    float bw = hub4PairBotao(2, i18n("Concluir"), "aj_check", ix, btnY, btnH, 1, 1.0f);
     ponteiro_alvo(ix, btnY, bw, btnH, hub4PairPonteiro, hub4PairClick, 0, 0);
     const char *k[] = {"OK"};
     const char *l[] = {"Concluir"};
     plrui_dicas(k, l, 1, ix, hintY, 0, 1.0f);
   } else if (st == AIOPAIR_STARTING) {
     /* HP-01 (G4): Gerar novo QR desabilitado (0.38 alfa); Digitar na TV focado em acento. */
-    float bw0 = hubGhostButton(-1, i18n("Gerar novo QR"), "aj_rotate-cw",
-                               ix, btnY, btnH, 0.0f, 0.38f, 0);
+    float bw0 = hub4PairBotao(0, i18n("Gerar novo QR"), "aj_rotate-cw", ix, btnY, btnH, 0, 0.38f);
     float bx1 = ix + bw0 + 16.0f;
-    float bw1 = hubPillButton(-1, i18n("Digitar na TV"), "aj_keyboard",
-                              bx1, btnY, btnH, 1, 1.0f, 1.0f, 0);
+    float bw1 = hub4PairBotao(1, i18n("Digitar na TV"), "aj_keyboard", bx1, btnY, btnH, 1, 1.0f);
     ponteiro_alvo(bx1, btnY, bw1, btnH, hub4PairPonteiro, hub4PairClick, 1, 0);
     const char *k[] = {"OK", "Voltar"};
     const char *l[] = {"Digitar na TV", "Fechar"};
@@ -2880,22 +2902,18 @@ HUB4_API void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint3
     int f0 = (gHub4Pair.foco == 0);
     float bw0, bw1;
     if (f0) {
-      bw0 = hubPillButton(-1, i18n("Gerar novo QR"), "aj_rotate-cw",
-                          ix, btnY, btnH, 1, 1.0f, 1.0f, 0);
+      bw0 = hub4PairBotao(0, i18n("Gerar novo QR"), "aj_rotate-cw", ix, btnY, btnH, 1, 1.0f);
       float bx1 = ix + bw0 + 16.0f;
-      bw1 = hubGhostButton(-1, i18n("Digitar na TV"), "aj_keyboard",
-                           bx1, btnY, btnH, 0.0f, 1.0f, 0);
+      bw1 = hub4PairBotao(1, i18n("Digitar na TV"), "aj_keyboard", bx1, btnY, btnH, 0, 1.0f);
       ponteiro_alvo(ix, btnY, bw0, btnH, hub4PairPonteiro, hub4PairClick, 0, 0);
       ponteiro_alvo(bx1, btnY, bw1, btnH, hub4PairPonteiro, hub4PairClick, 1, 0);
       const char *k[] = {"OK", "▶", "Voltar"};
       const char *l[] = {"Gerar novo QR", "Digitar na TV", "Fechar"};
       plrui_dicas(k, l, 3, ix, hintY, 0, 1.0f);
     } else {
-      bw0 = hubGhostButton(-1, i18n("Gerar novo QR"), "aj_rotate-cw",
-                           ix, btnY, btnH, 0.0f, 1.0f, 0);
+      bw0 = hub4PairBotao(0, i18n("Gerar novo QR"), "aj_rotate-cw", ix, btnY, btnH, 0, 1.0f);
       float bx1 = ix + bw0 + 16.0f;
-      bw1 = hubPillButton(-1, i18n("Digitar na TV"), "aj_keyboard",
-                          bx1, btnY, btnH, 1, 1.0f, 1.0f, 0);
+      bw1 = hub4PairBotao(1, i18n("Digitar na TV"), "aj_keyboard", bx1, btnY, btnH, 1, 1.0f);
       ponteiro_alvo(ix, btnY, bw0, btnH, hub4PairPonteiro, hub4PairClick, 0, 0);
       ponteiro_alvo(bx1, btnY, bw1, btnH, hub4PairPonteiro, hub4PairClick, 1, 0);
       const char *k[] = {"OK", "◀", "Voltar"};

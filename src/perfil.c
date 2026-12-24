@@ -830,6 +830,16 @@ static void alvoHub(float x, float y, float w, float h,
   if (!ilha_modal_visivel()) ponteiro_alvo(x, y, w, h, focar, ativar, a, b);
 }
 
+// O TAMANHO de quem tem o foco: cresce com a mola do foco, afunda no OK e cede quando a
+// seta passa do ultimo. O alvo do ponteiro fica no repouso. `max` 1 = linha larga, so afunda.
+static AnimBorda bordaX, bordaY;
+static GfxTransforma hubItemIni(GfxRect r, const void *dono, int i, int foco, float max) {
+  GfxTransforma t = gfx_item_ini(r, foco_vivo_escala(dono, i, foco, max));
+  if (foco && (bordaX.x != 0.0f || bordaY.x != 0.0f)) gfx_transformar_sobre(0.0f, 0.0f, 1.0f, bordaX.x, bordaY.x);
+  return t;
+}
+// Cresce ate encostar no vizinho, nunca mais que a escala do foco.
+static float hubEscala(float w, float vao) { return fminf(NV_FOCUS_SCALE, 1.0f + vao / w); }
 static void doorSuperficieFoco(GfxRect r, float f, float alpha) {
   if (f <= 0.01f || !hubComFoco()) return;
   plrui_linha_foco(r, PF_DOOR_R, f * alpha);
@@ -845,6 +855,7 @@ static void escreverFoco(TxtEstilo e, const char *s, uint32_t repouso, float f, 
 static void pillBotao(GfxRect r, const char *rotulo, const char *icone,
                       int foco, float alpha) {
   float a = alpha, f = foco_vivo(rotulo, 0, foco && hubComFoco());
+  GfxTransforma tr = hubItemIni(r, rotulo, 0, foco && hubComFoco(), NV_FOCUS_SCALE);
   if (f < 0.995f) {
     corTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.0f - f));
     gfx_anel(r, .5f, 1.f, GFX_TOK_RGB(NV_C_GLASS_HIGHLIGHT), GFX_TOK_A(NV_C_GLASS_HIGHLIGHT) * a * (1.0f - f));
@@ -857,6 +868,7 @@ static void pillBotao(GfxRect r, const char *rotulo, const char *icone,
   if (vaoIc > 0.0f)
     gfx_icone((GfxRect){ cx, r.y + (r.h - 24.0f) * .5f, 24.0f, 24.0f }, icone, ink, ink, ink, a);
   escreverFoco(papelBodyL(), rotulo, NV_C_GLASS_FG, f, cx + vaoIc, r.y + (r.h - NV_R_PANEL) * .5f, r.w, a);
+  gfx_transforma_por(tr);
 }
 
 static float pillBotaoLargura(const char *rotulo, const char *icone) {
@@ -1036,7 +1048,8 @@ static void desenharLinhaControles(float a, float segY) {
               (pagAtual == 1 && mapaAberto && emMapaSeg);
 
   if (!mapaAberto) {
-    float fMes = foco_vivo(&segIdx, 2, hubComFoco() && ((pagAtual == 0 && focoZ1 == Z1_MES) || (pagAtual == 1 && focoZ2 == Z2_MES)));
+    int emMes = hubComFoco() && ((pagAtual == 0 && focoZ1 == Z1_MES) || (pagAtual == 1 && focoZ2 == Z2_MES));
+    float fMes = foco_vivo(&segIdx, 2, emMes);
     float seta = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), 1.0f, fMes);
     int noLim = mesNoLimite(mesSelAno, mesSelMes);
     const char *per = dados.periodo[0] ? dados.periodo : "...";
@@ -1047,6 +1060,7 @@ static void desenharLinhaControles(float a, float segY) {
     float hr, hg, hb, ha;
     tokRgba(NV_C_GLASS_FG, &hr, &hg, &hb, &ha);
 
+    GfxTransforma tr = hubItemIni((GfxRect){ mx, my, totW, PF_MES_BTN }, &segIdx, 2, emMes, NV_FOCUS_SCALE);
     if (fMes > 0.005f)
       corTok((GfxRect){ mx, my, totW, PF_MES_BTN }, 0.5f, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a * fMes);
     gfx_icone((GfxRect){ mx + 16.0f, my + 16.0f, 24.0f, 24.0f }, "pl_chevron-left",
@@ -1056,6 +1070,7 @@ static void desenharLinhaControles(float a, float segY) {
     gfx_icone((GfxRect){ mx + PF_MES_BTN + 16.0f + (float)lw + 16.0f, my + 16.0f, 24.0f, 24.0f },
               "pl_chevron-right", hr, hg, hb,
               (noLim ? GFX_TOK_A(NV_C_GLASS_FG_45) : seta) * a);
+    gfx_transforma_por(tr);
 
     alvoHub(mx, my, PF_MES_BTN, PF_MES_BTN, focoMesAlvo, cliqueMes, -1, 0);
     if (!noLim) alvoHub(mx + totW - PF_MES_BTN, my, PF_MES_BTN, PF_MES_BTN, focoMesAlvo, cliqueMes, 1, 0);
@@ -1082,14 +1097,18 @@ static void desenharLinhaControles(float a, float segY) {
   for (int i = 0; i < 2; i++) {
     GfxRect r = { xs, segY + pad, cel[i], h };
     corTok(r, .5f, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * (i ? ativo : 1.0f - ativo) * (1.0f - fs[i]));
+    GfxTransforma tr = hubItemIni(r, &segIdx, i, emSeg && hubComFoco() && segIdx == i, NV_FOCUS_SCALE);
     if (fs[i] > 0.005f) plrui_pilula_foco(r, a * fs[i]);
+    gfx_transforma_por(tr);
     xs += cel[i] + pad;
   }
   float x = sx + pad;
   for (int i = 0; i < 2; i++) {
     float sel = i ? ativo : 1.0f - ativo;
+    GfxTransforma tr = hubItemIni((GfxRect){ x, segY + pad, cel[i], h }, &segIdx, i, emSeg && hubComFoco() && segIdx == i, NV_FOCUS_SCALE);
     escreverFoco(papelBodyL(), i18n(tabs[i]), (NV_C_GLASS_FG & ~255u) | (unsigned)anim_mistura(NV_C_GLASS_FG_66 & 255u, NV_C_GLASS_FG & 255u, sel),
                  fs[i], x + (cel[i] - larg[i]) * .5f, segY + (PF_SEG_H - NV_R_PANEL) * .5f, cel[i], a);
+    gfx_transforma_por(tr);
     alvoHub(x, segY, cel[i], PF_SEG_H, NULL, focoSegClick, i, 0);
     x += cel[i] + pad;
   }
@@ -1410,12 +1429,14 @@ static void desenharTentarT9(const char *rotulo, float a) {
   GfxRect r = { PF_PAGE_X, PF_T9_TENTAR_Y, largura, PF_MES_BTN };
   float cr, cg, cb;
   acento(&cr, &cg, &cb);
+  GfxTransforma trB = hubItemIni(r, &segIdx, 3, focoZ1 == Z1_TENTAR && hubComFoco(), NV_FOCUS_SCALE);
   corTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.0f - f));
   gfx_cor(r, .5f, cr, cg, cb, a * f);
   float x = r.x + (largura - icone - vao - l.w) * .5f;
   gfx_icone((GfxRect){ x, r.y + (r.h - icone) * .5f, icone, icone },
             "aj_rotate-cw", tr, tg, tb, a);
   txt_desenhar_tom(l, x + icone + vao, r.y + (r.h - l.h) * .5f, tr, tg, tb, a);
+  gfx_transforma_por(trB);
   alvoHub(r.x, r.y, r.w, r.h, NULL, clickTentar, 0, 0);
 }
 
@@ -1563,6 +1584,8 @@ static void desenharDestaques(Uint32 agora, float a) {
     int em = hubComFoco() && focoZ1 == Z1_DEST && item == i;
     const DestCache *dc = destResolver(i, h, (unsigned)(agora >> 8));
     const char *art = dc->art;
+    GfxTransforma tr = hubItemIni((GfxRect){ cx, PF_DEST_Y, PF_CARD_W, PF_CARD_ART_H + 74.0f },
+                                  dados.destaques, i, em, hubEscala(PF_CARD_W, PF_CARD_GAP));
     {
       // Foco (regra unica): superficie mais clara + sombra por tras do cartao
       // inteiro; sem contorno nem accent-glow.
@@ -1588,6 +1611,7 @@ static void desenharDestaques(Uint32 agora, float a) {
                      cx + 4.f, PF_DEST_Y + PF_CARD_ART_H + NV_R_COMPACT, PF_CARD_W - 8.f, a);
     escreverTokBruta(papelCap(), dc->meta, NV_C_GLASS_FG_66,
                      cx + 4.f, PF_DEST_Y + PF_CARD_ART_H + 40.f, PF_CARD_W - 8.f, a);
+    gfx_transforma_por(tr);
 
     alvoHub(cx, PF_DEST_Y, PF_CARD_W, PF_CARD_ART_H + 74.0f, NULL, clickDestaque, i, 0);
   }
@@ -1804,9 +1828,12 @@ static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
     const char *ico = "aj_book-open";
     const char *sub = portaC.sub[idx];
 
-    // S-21: porta bloqueada treme 400 ms (sin(50 t) * 12 * (1 - t/0,4)); gfx_transformar nao aninha.
+    // S-21: porta bloqueada treme 400 ms (sin(50 t) * 12 * (1 - t/0,4)).
     int treme = idx == bloqIdx && !gfx_transformado();
-    if (treme) gfx_transformar(0.0f, 0.0f, 1.0f, f07_shake_x(bloqMs / 1000.0f) * (NV_MOTION_SHAKE_PX / 18.0f), 0.0f);
+    // O tamanho da porta em foco e o tremor somam-se a transformacao que ja houver.
+    GfxTransforma tr = gfx_transforma_ler();
+    if (!viajando) tr = hubItemIni(dr, doorFocoMola, idx, em, hubEscala(PF_DOOR_W, PF_DOOR_GAP));
+    if (treme) gfx_transformar_sobre(0.0f, 0.0f, 1.0f, f07_shake_x(bloqMs / 1000.0f) * (NV_MOTION_SHAKE_PX / 18.0f), 0.0f);
 
     // T-01: a porta de origem e substituida pela superficie que cresce.
     if (hubComFoco() && !(emMorph && idx == t01Porta))
@@ -1906,7 +1933,7 @@ static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
       }
       escreverTokBruta(papelCap(), sub, NV_C_GLASS_FG_66, sx, sy, dr.x + dr.w - PF_DOOR_R - sx, a);
     }
-    if (treme) gfx_sem_transformar();
+    gfx_transforma_por(tr);
     if (!emMorph && !falha) alvoHub(dr.x, dr.y, dr.w, dr.h, NULL, clickPorta, idx, 0);
   }
 }
@@ -2099,6 +2126,7 @@ static void desenharSobreDireita(float a) {
         time_t tx = (time_t)sn->quando;
         struct tm tmS;
         float fs = foco_vivo(&sonoIdx, i, em);
+        GfxTransforma tr = hubItemIni(lr, &sonoIdx, i, em, 1.0f);
         if (fs > 0.0f) doorSuperficieFoco((GfxRect){ lr.x - 10.0f, lr.y, lr.w + 20.0f, lr.h }, fs, a);
         {
           CatItem ci;
@@ -2129,6 +2157,7 @@ static void desenharSobreDireita(float a) {
         escreverTokBruta(papelCap(), sub, NV_C_GLASS_FG_45, lr.x + 140.0f, lr.y + 44.0f, 620.0f, a);
         escreverTok(papelCap(), i18n("Retomar"), NV_C_GLASS_FG, lr.x + lr.w - 90.0f, lr.y + 28.0f, 90.0f,
                     a * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1.0f, fs));
+        gfx_transforma_por(tr);
       }
     }
   }
@@ -2139,6 +2168,7 @@ static void desenharSobreDireita(float a) {
     int k, maxQ = 1;
     char leg[128];
     float fm = foco_vivo(&mapaDados, 0, focoZ2 == Z2_MAPA);
+    GfxTransforma tr = hubItemIni(mr, &mapaDados, 0, focoZ2 == Z2_MAPA, hubEscala(mr.w, 24.0f));
     if (fm > 0.0f) doorSuperficieFoco((GfxRect){ mr.x - 16.0f, mr.y - 12.0f, mr.w + 32.0f, mr.h + 24.0f }, fm, a);
     escreverTok(papelTitle(), i18n("Mapa de Descobertas"), NV_C_GLASS_FG, mr.x, mr.y, mr.w, a);
     for (k = 0; k < CQD_DECADAS; k++) if (mapaDados.decadaQtd[k] > maxQ) maxQ = mapaDados.decadaQtd[k];
@@ -2159,6 +2189,7 @@ static void desenharSobreDireita(float a) {
     snprintf(leg, sizeof leg, i18n("%d décadas · %d países · %d idiomas"),
              mapaDados.decadas, mapaDados.paises, mapaDados.idiomas);
     escreverTokBruta(papelCap(), leg, NV_C_GLASS_FG_45, mr.x, mr.y + 236.0f, mr.w, a);
+    gfx_transforma_por(tr);
     alvoHub(mr.x, mr.y, mr.w, mr.h, NULL, clickMapaAbrir, 0, 0);
   }
 }
@@ -2183,6 +2214,7 @@ static void desenharMapaTelaCheia(float a) {
     char anoS[16], qtdS[32];
     int q = mapaDados.decadaQtd[k];
     float f = foco_vivo(mapaDados.decadaQtd, k, em);
+    GfxTransforma tr = hubItemIni(cr, mapaDados.decadaQtd, k, em, hubEscala(MP_DEC_SZ, 16.6f));
     if (q > 0) corTok(cr, 20.0f / cr.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_INFO, a * 0.45f * (1.0f - f));
     if (f > 0.0f) doorSuperficieFoco(cr, f, a);
 
@@ -2200,6 +2232,7 @@ static void desenharMapaTelaCheia(float a) {
       if (fw < 8.0f) fw = 8.0f;
       corTok((GfxRect){ cr.x + 18.0f, cr.y + 114.0f, fw, 4.0f }, 0.5f, NV_C_GLASS_FG, a);
     }
+    gfx_transforma_por(tr);
     alvoHub(cr.x, cr.y, cr.w, cr.h, NULL, clickDecada, k, 0);
   }
 
@@ -2304,6 +2337,7 @@ static void eventoVisaoGeral(SDL_Keycode k, int ok, int voltar) {
       else focoZ1 = Z1_MES;
     } else if (k == SDLK_RIGHT) {
       if (segIdx == 0) segIdx = 1;
+      else anim_borda_bater(&bordaX, 1.0f);
     } else if (k == SDLK_DOWN) {
       if (temComp) focoZ1 = Z1_COMP;
       else if (errosBloqueantesEstado(estado)) focoZ1 = Z1_TENTAR;
@@ -2347,6 +2381,7 @@ static void eventoVisaoGeral(SDL_Keycode k, int ok, int voltar) {
       else sair = 1;
     } else if (k == SDLK_RIGHT) {
       if (item + 1 < nD) item++;
+      else anim_borda_bater(&bordaX, 1.0f);
     } else if (k == SDLK_UP) {
       focoZ1 = (item < 2) ? Z1_MES : (temComp ? Z1_COMP : Z1_SEG);
     } else if (k == SDLK_DOWN) {
@@ -2364,6 +2399,9 @@ static void eventoVisaoGeral(SDL_Keycode k, int ok, int voltar) {
       else sair = 1;
     } else if (k == SDLK_RIGHT) {
       if (pIdx < 3) focoZ1 = (FocoZ1)(Z1_PORTA_DIARIO + pIdx + 1);
+      else anim_borda_bater(&bordaX, 1.0f);
+    } else if (k == SDLK_DOWN) {
+      anim_borda_bater(&bordaY, 1.0f);
     } else if (k == SDLK_UP) {
       if (errosBloqueantesEstado(estado)) focoZ1 = Z1_TENTAR;
       else if (nD > 0) {
@@ -2412,6 +2450,9 @@ static void eventoMapaCheio(SDL_Keycode k, int ok, int voltar) {
     else sair = 1;
   } else if (k == SDLK_RIGHT) {
     if (mapaDecIdx + 1 < CQD_DECADAS) { mapaDecIdx++; mapaDecEscolhido = 1; }
+    else anim_borda_bater(&bordaX, 1.0f);
+  } else if (k == SDLK_DOWN) {
+    anim_borda_bater(&bordaY, 1.0f);
   } else if (k == SDLK_UP) {
     emMapaSeg = 1;
     segIdx = 1;
@@ -2434,6 +2475,7 @@ static void eventoSobreVoce(SDL_Keycode k, int ok, int voltar) {
       else focoZ2 = Z2_MES;
     } else if (k == SDLK_RIGHT) {
       if (segIdx == 0) segIdx = 1;
+      else anim_borda_bater(&bordaX, 1.0f);
     } else if (k == SDLK_DOWN) {
       focoZ2 = Z2_HORA;
     } else if (ok) {
@@ -2485,6 +2527,8 @@ static void eventoSobreVoce(SDL_Keycode k, int ok, int voltar) {
       else focoZ2 = Z2_HORA;
     } else if (k == SDLK_DOWN && sonoIdx + 1 < ns) {
       sonoIdx++;
+    } else if (k == SDLK_DOWN) {
+      anim_borda_bater(&bordaY, 1.0f);
     } else if (k == SDLK_RIGHT) {
       focoZ2 = Z2_MAPA;
     } else if (k == SDLK_LEFT) {
@@ -2503,7 +2547,8 @@ static void eventoSobreVoce(SDL_Keycode k, int ok, int voltar) {
       segIdx = 1;
     } else if (ok) {
       clickMapaAbrir(0, 0);
-    }
+    } else if (k == SDLK_RIGHT) anim_borda_bater(&bordaX, 1.0f);
+    else if (k == SDLK_DOWN) anim_borda_bater(&bordaY, 1.0f);
   }
 }
 
@@ -3210,6 +3255,8 @@ void perfil_atualizar(float dt, Uint32 agora) {
     tCena += dt;
     if (bloqIdx >= 0) { bloqMs += dt * 1000.0f; if (bloqMs >= 400.0f || red) bloqIdx = -1; }
     int coberto = ilha_modal_visivel();
+    anim_borda_passo(&bordaX, dt, red);
+    anim_borda_passo(&bordaY, dt, red);
     for (int i = 0; i < 4; i++) {
       if (coberto) { doorFocoMola[i] = 0.f; continue; }
       int foco = pagAtual == 0 && focoZ1 == (FocoZ1)(Z1_PORTA_DIARIO + i);

@@ -31,6 +31,8 @@
 
 #include "anim.h"
 #include "focovivo.h"
+#include "movimento.h"
+#include "plracao.h"
 
 // Match the clock's top and screen inset. Fixed sizes keep live samples from
 // moving the panel; reserve an internal footer at every size.
@@ -49,10 +51,7 @@
 #define EVU_MW         480.0f    // minimo: a linha fina
 #define EVU_PH         56.0f     // PIL_H de plrilha.c
 #define EVU_TX         243, 242, 239, 255
-// Mola do retangulo (frequencia da critica), do alfa de entrada e de cada conteudo.
-#define EVU_W_RET      15.0f
-#define EVU_K_ENTRA    11.0f
-#define EVU_K_SAI      14.0f
+// O retangulo cresce com MOV_FOLHA e o alfa chega e sai pela tabela; esta e a dos numeros.
 #define EVU_K_NUM      9.0f
 
 typedef struct {
@@ -123,13 +122,14 @@ static int gravarTiles(void) {
   texto[u++] = '\n'; texto[u] = 0;
   return dados_gravar(nome, texto);
 }
+static PlrBorda edBorda;   // a seta alem da ponta, no editor
 static void editarTile(int row, int mover) {
   int salvo[6], n = nTiles[tamanho], id = ofertaTile(row);
   if (row >= 6 || (row > n && n >= 6)) return;
   memcpy(salvo, tiles[tamanho], sizeof salvo);
   if (mover) {
     int destino = row + mover;
-    if (row >= n || destino < 0 || destino >= n) return;
+    if (row >= n || destino < 0 || destino >= n) { plrBordaBater(&edBorda, mover, 0); return; }
     tiles[tamanho][row] = tiles[tamanho][destino];
     tiles[tamanho][destino] = id;
     focoEd = destino;
@@ -154,7 +154,7 @@ static EvTela tela;
 // Animacao: retangulo do painel (x y w h) com a velocidade de cada, alfa geral,
 // alfa de cada tamanho e os numeros suavizados (-1 = ainda sem valor).
 static float palcoA = 1.0f;
-static float ret[4], retV[4], alvoRet[4], entraA, contA[EV_TAM_N + 1], dicaA;   // o ultimo e a edicao
+static float ret[4], retV[4], alvoRet[4], entraA, entraV, contA[EV_TAM_N + 1], contV[EV_TAM_N + 1], dicaA;   // o ultimo e a edicao
 static float sm[5], dtq = 1.0f / 60.0f;
 static float larg[EV_TAM_N * 8], larguraI, escP = 1, escT[EV_TAM_N + 1];
 static int larguraBase;
@@ -259,6 +259,7 @@ int estatvivo_evento(const SDL_Event *e, int cimaDela) {
     else if (!e->key.repeat) {
       if (k == SDLK_UP && focoEd > 0) focoEd--;
       else if (k == SDLK_DOWN && focoEd < 5) focoEd++;
+      else if (k == SDLK_UP || k == SDLK_DOWN) plrBordaBater(&edBorda, 0, k == SDLK_DOWN ? 1 : -1);
       else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) editarTile(focoEd, 0);
       else if (k == SDLK_LEFT) editarTile(focoEd, -1);
       else if (k == SDLK_RIGHT) editarTile(focoEd, 1);
@@ -1070,6 +1071,9 @@ static void desenhaEdicao(GfxRect p, float a) {
     int id = ofertaTile(row), tem = row < nTiles[tamanho];
     GfxRect r = { x, p.y + 64 + row * 50, w, 46 };
     float f = foco_vivo(&focoEd, row, row == focoEd);
+    if (editando && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, ptEdFoco, ptEdOk, row, 0);
+    // Linha larga: nao cresce, afunda com o OK e cede na ponta.
+    GfxTransforma pose = plrItemIni(r, foco_vivo_escala(&focoEd, row, row == focoEd, 1.0f), &edBorda, row == focoEd);
     if (f > 0.002f) {
       if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.17f * a * f);
       else gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_323339), a * f);
@@ -1080,7 +1084,7 @@ static void desenhaEdicao(GfxRect p, float a) {
     float cr = 0.953f, cg = 0.949f, cb = 0.937f;
     if (tem) ajustes_acento_marca(&cr, &cg, &cb);
     gfx_icone((GfxRect){r.x + w - 36, r.y + 12, 22, 22}, tem ? "aj_circle-check" : "aj_plus", cr, cg, cb, a);
-    if (editando && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, ptEdFoco, ptEdOk, row, 0);
+    gfx_transforma_por(pose);
   }
   const char *keys[] = { "Ok", "← →", "Voltar" };
   const char *labels[] = { "Pôr ou tirar", "Mover", "Pronto" };
@@ -1114,8 +1118,8 @@ static void desenharVirtual(Uint32 agora) {
 #endif
   quadroEm = agora;
   entraA = red ? passoFadeReduzido(entraA, quer ? 1.0f : 0.0f, dtq)
-               : anim_mola(entraA, quer ? 1.0f : 0.0f, dtq, quer ? EVU_K_ENTRA : EVU_K_SAI);
-  if (!quer && entraA < 0.01f) { entraA = 0; zerarAnim(); return; }
+               : plrChegaSai(&entraV, entraA, quer, dtq);
+  if (!quer && entraA < 0.01f) { entraA = entraV = 0; zerarAnim(); return; }
   o = entraA;
   if (!tela.titulo[0] && !tela.addon[0] && temSessao) montarTela(0);
   atualizarVis();
@@ -1164,7 +1168,10 @@ static void desenharVirtual(Uint32 agora) {
     } else palcoA = fminf(1.0f, palcoA + dtq * 1000.0f / (NV_MOTION_FADE_REDUCED_MS * 0.6f));
   } else palcoA = 1.0f;
   o *= palcoA;
-  if (!segura) for (i = 0; i < 4; i++) ret[i] = anim_mola2_reduzida(&retV[i], ret[i], alvoRet[i], dtq, EVU_W_RET, red);
+  if (!segura) for (i = 0; i < 4; i++) {
+    if (red) { ret[i] = alvoRet[i]; retV[i] = 0.0f; }
+    else ret[i] = mov_mola_assenta(&retV[i], ret[i], alvoRet[i], dtq, MOV_FOLHA);
+  }
   // O miolo que sai apaga em 80 ms; o que chega, e o rodape, acendem quando
   // a caixa ja os comporta: um nunca passa por cima do outro.
   if (!segura) {
@@ -1174,7 +1181,9 @@ static void desenharVirtual(Uint32 agora) {
     for (i = 0; i <= EV_TAM_N; i++) {
       int entra = i == atual && (cabe || contA[i] > 0.0f);
       contA[i] = red ? passoFadeReduzido(contA[i], entra ? 1.0f : 0.0f, dtq)
-                     : anim_rampa(contA[i], entra ? 1.0f : 0.0f, dtq, entra ? 160.0f : 80.0f);
+             : entra ? anim_clamp(mov_mola_assenta(&contV[i], contA[i], 1.0f, dtq, MOV_TEXTO), 0.0f, 1.0f)
+                     : anim_rampa(contA[i], 0.0f, dtq, 80.0f);
+      if (!entra) contV[i] = 0.0f;
     }
     chegou = chegou && aberto && !editando;
     dicaA = red ? passoFadeReduzido(dicaA, chegou ? 1.0f : 0.0f, dtq)
@@ -1210,7 +1219,8 @@ static void desenharVirtual(Uint32 agora) {
     GfxRect c = { p.x * k, p.y * k, p.w * k, p.h * k };
     gfx_escala_sair(escP / k);
     gfx_recorte(c.x, c.y, c.w, c.h);
-    if (i == EV_TAM_N) desenhaEdicao(c, a);
+    // A caixa passa um pouco do tamanho ao crescer; as linhas do editor nao.
+    if (i == EV_TAM_N) desenhaEdicao((GfxRect){ c.x, c.y, i == atual ? fminf(c.w, alvoRet[2] * k) : c.w, c.h }, a);
     else if (i == EV_TAM_COMPLETO) conteudoCompleto(ancora(&c, EVU_W), c.y, fase, a);
     else if (i == EV_TAM_COMPACTO) conteudoCompacto(ancora(&c, EVU_CW), c.y, a);
     else conteudoMinimo(ancora(&c, EVU_MW), c.y, fase, a);

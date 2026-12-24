@@ -347,6 +347,12 @@ void diarioui_t01_reter(int reter) { (void)reter; }
 void diarioui_desenhar_conteudo(float alfa) { (void)alfa; }
 void gfx_sem_transformar(void) {}
 int gfx_transformado(void) { return 0; }
+// Padrao de movimento: o item em foco cresce por transformacao; aqui so liga.
+GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){ 0, 0, 0, 1, 0, 0 }; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  (void)cx; (void)cy; (void)s; (void)dx; (void)dy;
+}
 void plrui_linha_foco(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; gFocoPintado++; }
 void plrui_pilula_foco(GfxRect r, float a) { (void)r; (void)a; gFocoPintado++; }
 int menu_aberto(void) { return gMenuAberto; }

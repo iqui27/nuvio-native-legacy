@@ -14,6 +14,7 @@
 #include "farolilha.h"
 #include "faroltexto.h"
 #include "gfx.h"
+#include "sense_movimento.h"
 #include "idioma.h"
 #include "layout.h"
 #include "relogiocap.h"
@@ -203,7 +204,7 @@ typedef struct {
   int           dotOverflow;
   float         auroraFase;
   float         scrollY;
-  float         scrollAlvo;
+  float         scrollAlvo, scrollV;
   float         inputW;
   float         stageH;
   float         palcoW, palcoH, palcoVW, palcoVH;   /* palco na tela: segue a cena por mola */
@@ -213,7 +214,11 @@ typedef struct {
   float         conteudoFim;
   GfxRect       pagLabelRect;
   int           temPagLabel;
-  float         animTarg[SUI_TARG_MAX];
+  float         animTarg[SUI_TARG_MAX];           /* a luz do foco, 0..1 */
+  float         alvoForma[SUI_TARG_MAX], alvoVel[SUI_TARG_MAX];   /* o tamanho: passa de 1 na chegada */
+  float         alvoLado, alvoLadoV;              /* px, a pilula em foco chega do lado da seta */
+  int           focoAntes;
+  unsigned      focoDesde, alvoToque;             /* quadro em que o foco chegou; o OK que o apertou */
   SuiTarg       targs[SUI_TARG_MAX];
   int           nTargs;
   SenseResposta resp;
@@ -235,7 +240,9 @@ static GfxRect palcoDe;
 static int     palcoComCena;             /* mudou junto com a cena: a barra velha e a de cenaVelha */
 static float   cenaSaiA;                 /* alfa da cena que sai; 0 = nenhuma */
 static float   cenaSegura;               /* s restantes com a pergunta anterior no ar enquanto a proxima nao chega */
-#define SUI_FOCO_K     17.0f
+#define SUI_FOCO_K     ((float)NV_MOTION_FOCUS_K)
+// A seta alem da ponta: o conteudo do palco cede e volta (a fileira de pilulas, so ela).
+static AnimBorda bordaX, bordaY;
 #define CENA_SAI_MS    80.0f
 #define CENA_ENTRA_MS  160.0f
 static int daDock, voltarDock;
@@ -1040,26 +1047,26 @@ int senseui_voltou_dock(void) {
   return pediu;
 }
 // O1 <-> I1 (SENSE.md 18): quanto dura a transicao corrente do overlay.
-// Reabrir da pilula 480 ms; recolher o pedido na pilula 360 ms; fechar uma
-// resposta 240 ms; reduzido dissolve em 200 ms (I1/I2: 120 ms, 15/12).
+// Com a forma andando, a opacidade a segue (senseui_atualizar); vindo da Dock, onde
+// nada cresce, dura isto. Reduzido dissolve em 200 ms (I1/I2: 120 ms, 15/12).
 static float duracaoA = .24f;
-// ABRIR A RESPOSTA (SENSE.md 18): a superficie cresce da pilula ate o palco em
-// 480 ms, o campo entra aos 80, o conteudo aos 130 com 40 entre as pecas (320
-// cada, 14 px de subida) e um fio cruza a borda de cima de 140 a 900 ms. Fechar
-// faz a forma voltar a pilula. Trocar de sentido no meio parte de onde ela esta.
-static float formaP, formaDe, formaT, abreT = 9.0f, respT0 = 9.0f;
+// ABRIR A RESPOSTA (SENSE.md 18): a superficie cresce da pilula ate o palco na mola das
+// folhas (MOV_FOLHA), o campo entra aos 80 ms, o conteudo aos 130 com as pecas em cascata
+// e um fio cruza a borda de cima de 140 a 900 ms. Fechar (MOV_SAIR) faz a forma voltar a
+// pilula. Trocar de sentido no meio parte de onde ela esta, com a velocidade que tem.
+static float formaP, formaV, formaT, abreT = 9.0f, respT0 = 9.0f;
 static int   formaAbre;
 static uint64_t respGer;
-static float saidaCubica(float u) { u = 1.0f - anim_clamp(u, 0.0f, 1.0f); return 1.0f - u * u * u; }
 static float suaveU(float u) { u = anim_clamp(u, 0.0f, 1.0f); return u * u * (3.0f - 2.0f * u); }
 static void formaPasso(float dt, int red) {
   if (S.aberta != formaAbre) {
-    formaAbre = S.aberta; formaDe = formaP; formaT = 0.0f;
+    formaAbre = S.aberta; formaT = 0.0f;
     if (S.aberta && formaP < 0.02f) { abreT = respT0 = 0.0f; respGer = S.resp.geracao; }
   }
   formaT += dt; abreT += dt; respT0 += dt;
-  if (red || daDock) { formaP = S.aberta ? 1.0f : 0.0f; if (red) abreT = respT0 = 9.0f; return; }
-  formaP = S.aberta ? formaDe + (1.0f - formaDe) * saidaCubica(formaT / 0.48f) : formaDe * (1.0f - suaveU(formaT / duracaoA));
+  if (red || daDock) { formaP = S.aberta ? 1.0f : 0.0f; formaV = 0.0f; if (red) abreT = respT0 = 9.0f; return; }
+  if (S.aberta) formaP = mov_mola_assenta(&formaV, formaP, 1.0f, dt, MOV_FOLHA);
+  else formaP = mov_mola_assenta(&formaV, formaP, 0.0f, dt, MOV_SAIR);
 }
 static int abertaDaIlha;   /* I1-04: reaberto pela pilula (pedido recolhido) */
 void senseui_abrir(int iniciarOuvindo) {
@@ -1248,13 +1255,80 @@ static void garantirFocoValido(void) {
   if (S.foco >= S.nTargs) S.foco = S.nTargs - 1;
 }
 
+// Pilulas soltas andam 9 px da seta e abrem espaco; retrato, cartaz, chip colado e cartao
+// so crescem ou acendem no lugar (docs/ui-direto/MOVIMENTO.md).
+static int alvoSolto(const SuiTarg *t) {
+  return t->tipo > TARG_INPUT && t->tipo != TARG_TITULO && t->tipo != TARG_E5_CARD && t->tipo != TARG_SOFA_PERFIL &&
+         t->tipo != TARG_MIX_TIPO && t->tipo != TARG_MIX_CARD && t->tipo != TARG_PERGUNTA && t->tipo != TARG_SUG_IDLE &&
+         t->tipo != TARG_DIAL && !(t->tipo == TARG_ACAO_SEC && !strcmp(t->id, "no"));
+}
+static int alvosJuntos(const SuiTarg *a, const SuiTarg *b) {
+  return alvoSolto(a) && alvoSolto(b) && fabsf(a->r.y - b->r.y) < a->r.h * 0.5f;
+}
 // O foco assenta por mola; com dt zero (cena nova) entra ja no lugar.
 static void animarFocoAlvos(float dt) {
+  int foi = S.focoAntes;
+  if (S.foco != foi || dt <= 0.0f) {
+    if (dt > 0.0f && !anim_politica_reduzida && foi >= 0 && foi < S.nTargs && S.foco >= 0 && S.foco < S.nTargs &&
+        alvosJuntos(&S.targs[foi], &S.targs[S.foco])) {
+      S.alvoLado = S.targs[S.foco].r.x > S.targs[foi].r.x ? -MOVF_LADO_PX : MOVF_LADO_PX;
+      S.alvoLadoV = 0.0f;
+    }
+    S.focoAntes = S.foco; S.focoDesde = anim_quadro_id; S.alvoToque = 0;
+  } else if (foco_toque_g.id && anim_quadro_id - foco_toque_g.q <= 2u && (int)(foco_toque_g.q - S.focoDesde) > 0)
+    S.alvoToque = foco_toque_g.id;
+  S.alvoLado = dt > 0.0f ? mov_mola_assenta(&S.alvoLadoV, S.alvoLado, 0.0f, dt, MOVF_LADO_W, MOVF_LADO_Z) : 0.0f;
   for (int i = 0; i < SUI_TARG_MAX; i++) {
     float alvo = (i == S.foco && i < S.nTargs) ? 1.0f : 0.0f;
-    if (dt > 0.0f) S.animTarg[i] = anim_mola(S.animTarg[i], alvo, dt, SUI_FOCO_K);
-    else S.animTarg[i] = alvo;
+    if (dt > 0.0f) {
+      S.animTarg[i] = anim_mola(S.animTarg[i], alvo, dt, SUI_FOCO_K);
+      S.alvoForma[i] = anim_foco_forma(&S.alvoVel[i], S.alvoForma[i], alvo > 0.5f, dt);
+    } else { S.animTarg[i] = S.alvoForma[i] = alvo; S.alvoVel[i] = 0.0f; }
   }
+}
+// A pose do alvo `i`, em volta do centro de `em`; quem desenha devolve a transformacao
+// com gfx_transforma_por. O ponteiro continua no retangulo parado.
+static GfxTransforma alvoPose(int i, GfxRect em, float max) {
+  GfxTransforma ant = gfx_transforma_ler();
+  const SuiTarg *t;
+  float s, dx = 0.0f, dy = 0.0f;
+  if (i < 0 || i >= S.nTargs || anim_politica_reduzida || ajustes_animacoes_reduzidas()) return ant;
+  t = &S.targs[i];
+  s = 1.0f + (max - 1.0f) * S.alvoForma[i];
+  if (i == S.foco && S.alvoToque && S.alvoToque == foco_toque_g.id) s *= foco_toque_g.esc;
+  if (alvoSolto(t)) {
+    dy = -MOVF_SOBE_PX * S.alvoForma[i];
+    if (i == S.foco) dx = S.alvoLado;
+    for (int j = 0; j < S.nTargs; j++)
+      if (j != i && S.alvoForma[j] != 0.0f && alvosJuntos(t, &S.targs[j]))
+        dx += (t->r.x > S.targs[j].r.x ? MOVF_VIZ_PX : -MOVF_VIZ_PX) * S.alvoForma[j];
+  }
+  if (s != 1.0f || dx != 0.0f || dy != 0.0f) gfx_transformar_sobre(em.x + em.w * 0.5f, em.y + em.h * 0.5f, s, dx, dy);
+  return ant;
+}
+// As pecas de desenho so recebem o retangulo: o alvo e o que mora nele.
+static GfxTransforma alvoIni(GfxRect r) {
+  for (int i = 0; i < S.nTargs; i++) {
+    const GfxRect *q = &S.targs[i].r;
+    if (q->x == r.x && q->y == r.y && q->w == r.w && q->h == r.h) return alvoPose(i, r, NV_FOCUS_SCALE);
+  }
+  return gfx_transforma_ler();
+}
+// Cartao: o largo e linha, e so afunda no OK.
+static GfxTransforma cartaoIni(int i) {
+  return alvoPose(i, S.targs[i].r, S.targs[i].r.w > 400.0f ? 1.0f : NV_FOCUS_SCALE);
+}
+static void senseLimite(int dx, int dy) {
+  if (dy) { anim_borda_bater(&bordaY, (float)dy); return; }
+  if (S.foco >= 0 && S.foco < S.nTargs && alvoSolto(&S.targs[S.foco])) {
+    if (!anim_politica_reduzida && S.alvoLado * (float)dx <= 2.0f) S.alvoLadoV = (float)dx * MOVF_BORDA_V;
+  } else anim_borda_bater(&bordaX, (float)dx);
+}
+// gfx_girar pede o centro ja na tela; aqui ele e o do desenho, dentro da pose.
+static void girarEm(float ang, float x, float y) {
+  GfxTransforma t = gfx_transforma_ler();
+  if (t.on) { x = t.ox + (x - t.ox) * t.s + t.dx; y = t.oy + (y - t.oy) * t.s + t.dy; }
+  gfx_girar(ang, x, y);
 }
 
 // -------------------------------------------- layout & tabela de foco --------
@@ -1624,8 +1698,9 @@ static void construirTargets(float dt) {
     S.foco = S.nTargs - 1;
     S.conteudoFim = r.y + r.h;
     S.stageH = (S.conteudoFim - SUI_Y) + 46.0f;
+    animarFocoAlvos(dt);
     for (int i = 0; i < SUI_TARG_MAX; i++)
-      S.animTarg[i] = (i == S.foco) ? 1.0f : 0.0f;
+      S.animTarg[i] = S.alvoForma[i] = (i == S.foco) ? 1.0f : 0.0f;
     return;
   }
 
@@ -1734,7 +1809,7 @@ static void construirTargets(float dt) {
         int perRow = 8;
         float bx = SUI_X + 62.0f, passoS = diam + gapX;   /* centros em +122 */
         int sIdx = 0, colFoco = -1;
-        static float sofaRol, sofaAlvo;
+        static float sofaRol, sofaAlvo, sofaVel;
         static unsigned sofaVisto;   /* cena nova = o trilho nao estava na montagem anterior */
         /* SENSE.md 9: com 8 perfis, 7 visiveis; o trilho rola ate revelar o foco */
         int nCol = 0;
@@ -1754,11 +1829,11 @@ static void construirTargets(float dt) {
           if (sofaAlvo > (float)(nCol - vis) * passoS) sofaAlvo = (float)(nCol - vis) * passoS;
           if (sofaAlvo < 0.0f) sofaAlvo = 0.0f;
           /* desliza na mesma mola da rolagem da cena; reduzido e cena nova, direto */
-          if (sofaVisto + 1u != montagens || S.alpha <= 0.01f) { if (colFoco < 0) sofaAlvo = 0.0f; sofaRol = sofaAlvo; }
+          if (sofaVisto + 1u != montagens || S.alpha <= 0.01f) { if (colFoco < 0) sofaAlvo = 0.0f; sofaRol = sofaAlvo; sofaVel = 0.0f; }
           else if (ajustes_animacoes_reduzidas()) sofaRol = sofaAlvo;
           else if (dt > 0.0f) {
-            sofaRol = anim_mola(sofaRol, sofaAlvo, dt, 14.0f);
-            if (fabsf(sofaRol - sofaAlvo) < 0.3f) sofaRol = sofaAlvo;
+            sofaRol = anim_mola2(&sofaVel, sofaRol, sofaAlvo, dt, NV_MOLA2_SCROLL);
+            if (fabsf(sofaRol - sofaAlvo) < 0.3f && fabsf(sofaVel) < 4.0f) { sofaRol = sofaAlvo; sofaVel = 0.0f; }
           }
           sofaVisto = montagens; }
         for (int i = 0; i < ns && i < 14; i++) {
@@ -2702,8 +2777,9 @@ static void sauMover(int dx, int dy) {
     }
     if (d < bestD) { bestD = d; best = i; }
   }
-  if (best >= 0) S.foco = best;
-  else if (dy < 0) for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_INPUT) { S.foco = i; return; }
+  if (best >= 0) { S.foco = best; return; }
+  if (dy < 0) for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_INPUT) { S.foco = i; return; }
+  senseLimite(dx, dy);
 }
 
 // z0ztCB: a primeira pilula da acao bloqueada ("Abrir") e desenhada apagada e
@@ -2714,7 +2790,7 @@ static int alvoInerte(const SuiTarg *t) {
 }
 
 static void moverFocoVertical(int dir) {
-  if (S.nTargs < 2) return;
+  if (S.nTargs < 2) { senseLimite(0, dir); return; }
   garantirFocoValido();
   if (cenaSaude()) { sauMover(0, dir); return; }
   int curRow = S.targs[S.foco].row;
@@ -2748,15 +2824,16 @@ static void moverFocoVertical(int dir) {
     else if (tyTop < SUI_VIEW_Y + 48.0f)
       S.scrollAlvo -= (SUI_VIEW_Y + 56.0f) - tyTop;
     if (S.scrollAlvo < 0.0f) S.scrollAlvo = 0.0f;
-  }
+  } else senseLimite(0, dir);
 }
 
 static void moverFocoHorizontal(int dir) {
-  if (S.nTargs < 2) return;
+  if (S.nTargs < 2) { senseLimite(dir, 0); return; }
   garantirFocoValido();
   if (cenaSaude()) { sauMover(dir, 0); return; }
   for (int i = S.foco + dir; i >= 0 && i < S.nTargs; i += dir)
     if (!alvoInerte(&S.targs[i])) { S.foco = i; return; }
+  senseLimite(dir, 0);
 }
 
 // -------------------------------------------------- eventos e atualizacao ----
@@ -2844,9 +2921,14 @@ void senseui_evento(const SDL_Event *e) {
   // vai a Pular; dos botoes Cima volta ao mostrador.
   { SuiTargTipo ft = (S.foco >= 0 && S.foco < S.nTargs) ? S.targs[S.foco].tipo : TARG_NENHUM;
     if (cenaTempo() && ft == TARG_DIAL) {
-      if (k == SDLK_LEFT || k == SDLK_RIGHT) { dialDefinir(dialMin + (k == SDLK_RIGHT ? 15 : -15)); return; }
+      if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+        int antes = dialMin;
+        dialDefinir(dialMin + (k == SDLK_RIGHT ? 15 : -15));
+        if (dialMin == antes) senseLimite(k == SDLK_RIGHT ? 1 : -1, 0);
+        return;
+      }
       if (k == SDLK_DOWN) { for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_PERGUNTA_PULAR) S.foco = i; return; }
-      if (k == SDLK_UP) return;
+      if (k == SDLK_UP) { senseLimite(0, -1); return; }
     }
     if (cenaTempo() && k == SDLK_UP && (ft == TARG_DIAL_OK || ft == TARG_PERGUNTA_PULAR || ft == TARG_DIAL_NOITE)) {
       for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_DIAL) S.foco = i;
@@ -2901,23 +2983,25 @@ void senseui_atualizar(float dt, Uint32 agora) {
   senseacao_diag_amostrar(agora);   /* O7-05: o historico existe antes da pergunta */
   int red = ajustes_animacoes_reduzidas();
   float alvoA = S.aberta ? 1.0f : 0.0f;
-  // Progresso linear no tempo (relogio do quadro); a curva entra no desenho.
-  // Interromper parte do valor atual, sem enfileirar.
+  // Com a forma parada (Dock, reduzido): progresso linear no tempo (relogio do
+  // quadro); a curva entra no desenho. Interromper parte do valor atual, sem enfileirar.
   /* atualizacao 15/12 §3: no reduzido, I1/I2 (recolher na ilha 360 /
      reabrir dela 480) dissolvem em 120 ms; o resto segue nos 200 ms. */
   { float step = dt / (red ? (duracaoA > .25f ? .12f : .20f) : duracaoA);
     (void)alvoA;
-    if (S.aberta) { S.alpha += step; if (S.alpha > 1.0f) S.alpha = 1.0f; }
-    else { S.alpha -= step; if (S.alpha < 0.0f) S.alpha = 0.0f; } }
+    formaPasso(dt, red);
+    float forma = anim_clamp(formaP, 0.0f, 1.0f);
+    int solta = red || daDock || escutaCompacta();   // a escuta e a pilula do relogio: guarda a velocidade dela
+    if (S.aberta) S.alpha = solta || forma >= 0.999f ? fminf(1.0f, S.alpha + step) : fmaxf(S.alpha, forma);
+    else S.alpha = solta ? fmaxf(0.0f, S.alpha - step) : fminf(S.alpha, forma); }
   if (S.aberta && S.alpha > 0.999f) S.alpha = 1.0f;
-  formaPasso(dt, red);
   if (!S.aberta && S.alpha < 0.01f) {
     S.alpha = 0.0f;
     S.dotAlpha = 0.0f;
     S.palcoW = S.veu = 0.0f;
     S.cenaId = 0;
     cenaSaiA = cenaSegura = 0.0f;
-    formaP = 0.0f; formaAbre = 0;
+    formaP = formaV = 0.0f; formaAbre = 0;
     liberarMinis();
     return;
   }
@@ -2980,7 +3064,9 @@ void senseui_atualizar(float dt, Uint32 agora) {
     }
   }
 
-  S.scrollY = red ? S.scrollAlvo : anim_mola(S.scrollY, S.scrollAlvo, dt, 14.0f);
+  S.scrollY = anim_mola2_reduzida(&S.scrollV, S.scrollY, S.scrollAlvo, dt, NV_MOLA2_SCROLL, red);
+  anim_borda_passo(&bordaX, dt, red);
+  anim_borda_passo(&bordaY, dt, red);
   construirTargets(dt);
 
   // TRANSICAO CONTINUA (o1-anim): o palco e um so e muda de tamanho por mola,
@@ -3241,8 +3327,8 @@ static int sofaSessaoCena(void) {
   return S.est == SENSE_EST_PRONTO && S.resp.nBlocos > 1 && S.resp.blocos[0].tipo == SENSE_B_ACAO &&
          S.resp.blocos[0].acaoTipo == SENSE_AC_SOFA && acaoTemPartSessao(&S.resp.blocos[0]);
 }
-// Cartaz das pranchas: raio 18, fio claro de 1 em repouso; no foco, aro branco
-// de 4 colado na borda e sombra (com ou sem Contorno do vidro).
+// Cartaz das pranchas: raio 18, fio claro de 1 em repouso; no foco, tamanho (alvoIni,
+// de quem chama) e sombra. O aro branco colado na borda so com "Contorno do vidro".
 static void cartaz(const char *poster, GLuint tex, GfxRect r, float raio, float esp, float foco, float a) {
   float rn = normR(raio, r.h), f = foco > 1.0f ? 1.0f : foco < 0.0f ? 0.0f : foco;
   (void)poster;
@@ -3251,7 +3337,7 @@ static void cartaz(const char *poster, GLuint tex, GfxRect r, float raio, float 
   if (tex) gfx_rect(r, tex, GFX_ARTE_M6, 0.0f, 0.0f, 0.0f, rn, 1.0f, 1, 1, a);
   else corTok(r, rn, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_INFO, a);
   gfx_anel(r, rn, 1.0f, 1, 1, 1, 0.12f * (1.0f - f) * a);
-  if (f > 0.01f) gfx_anel_fora(r, rn, -2.0f, esp, 1, 1, 1, f * a);
+  if (f > 0.01f && ajustes_vidro_contorno()) gfx_anel_fora(r, rn, -2.0f, esp, 1, 1, 1, f * a);
 }
 enum { LEG_RESPOSTA = 0, LEG_SOFA, LEG_MIX, LEG_JANELA, LEG_GUIADA };
 static void desenharPosterGrade(const SenseTitulo *st, GfxRect r, float foco, float a, int leg) {
@@ -3269,7 +3355,13 @@ static void desenharPosterGrade(const SenseTitulo *st, GfxRect r, float foco, fl
   int semDuracao = leg == LEG_JANELA && minutosDe(st) <= 0;
   float y = img.y + img.h + LG[leg].y;
   int duas = leg != LEG_RESPOSTA && (float)txt_largura(LG[leg].tit, st->titulo) > r.w - 8.0f;
-  cartaz(st->poster, tex, img, 18.0f, leg == LEG_GUIADA ? 3.0f : 4.0f, foco, a * (semDuracao && foco < 0.5f ? 0.62f : 1.0f));
+  { int i = 0;
+    while (i < S.nTargs && (S.targs[i].r.x != r.x || S.targs[i].r.y != r.y || S.targs[i].tipo == TARG_INPUT)) i++;
+    GfxTransforma tr = alvoPose(i, img, NV_FOCUS_SCALE);
+    cartaz(st->poster, tex, img, 18.0f, leg == LEG_GUIADA ? 3.0f : 4.0f, foco, a * (semDuracao && foco < 0.5f ? 0.62f : 1.0f));
+    gfx_transforma_por(tr);
+    // A legenda desce com a borda do cartaz que cresce.
+    if (i < S.nTargs && !anim_politica_reduzida && !ajustes_animacoes_reduzidas()) y += img.h * 0.5f * (NV_FOCUS_SCALE - 1.0f) * S.alvoForma[i]; }
   if (duas) {
     blocoC(LG[leg].tit, st->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), r.x, y, r.w - 8.0f, LG[leg].lh, a, 2);
     y += LG[leg].lh;
@@ -3325,8 +3417,9 @@ static void desenharPilhaVidroIco(GfxRect r, const char *rotulo, int ehChaveI18n
   int marca = brilho || (icone && !strcmp(icone, "@sense"));
   int temIco = marca || (icone && icone[0]);
   int tr = tintaMix(255, 16, fo), tg = tintaMix(255, 24, fo), tb = tintaMix(255, 39, fo);
+  GfxTransforma pose = alvoIni(r);
   pilulaFundo(r, fo, a);
-  if (!rotulo || !rotulo[0]) return;
+  if (!rotulo || !rotulo[0]) { gfx_transforma_por(pose); return; }
   { TxtEstilo est = primaria ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
     float maxW = r.w - (temIco ? 72.0f : 32.0f), k = 20.0f;
     TxtLinha tl;
@@ -3346,6 +3439,7 @@ static void desenharPilhaVidroIco(GfxRect r, const char *rotulo, int ehChaveI18n
     }
     txt_desenhar_tom(tl, x, r.y + (r.h - (float)tl.h) * 0.5f,
                      (float)tr / 255.0f, (float)tg / 255.0f, (float)tb / 255.0f, a); }
+  gfx_transforma_por(pose);
 }
 
 static void desenharPilhaVidro(GfxRect r, const char *rotulo, int ehChaveI18n,
@@ -3543,10 +3637,10 @@ static void desenharPaginaAoLadoTitulo(float a) {
     txtC(TXT_G18M, pagBuf, TINTA_APOIO, SUI_X + SUI_PAD_X + titW + 24.0f, y0 + 144.0f, 200.0f, a); }
 }
 
-// Foco circular de avatar (anel de acento fora, como nos trilhos).
+// Foco circular de avatar: o rosto cresce (desenharCenaSofa); o anel so com Contorno do vidro.
 static void anelFocoRedondo(GfxRect r, float f, float a) {
   // o9z2A: aro branco de 3 so no foco; quem esta no sofa leva o fio claro e o "No sofá".
-  if (f <= 0.02f) return;
+  if (f <= 0.02f || !ajustes_vidro_contorno()) return;
   gfx_anel_fora(r, 0.5f, -1.5f, 3.0f, 1, 1, 1, f * a);
 }
 
@@ -3670,12 +3764,14 @@ static void desenharCenaEscolha5(const SenseBloco *bl, float curY, float a) {
     GfxRect post = { t->r.x, t->r.y, 192.0f, 236.0f };
     // QktOE: capa 192 x 236; a marca e o disco claro de 36 no canto; o aro
     // branco de 3 e so o foco. Titulo 22/500 em ate duas linhas de 25.
+    GfxTransforma tr = alvoPose(i, post, NV_FOCUS_SCALE);
     cartaz(st->poster, st->poster[0] ? texturaPosterSense(st, post.w) : 0, post, 18.0f, 3.0f, S.animTarg[i], a);
     if (senseacao_escolha5_selecionado(st->tipo, st->imdb)) {
       GfxRect ck = { post.x + 144.0f, post.y + 10.0f, 36.0f, 36.0f };
       gfx_cor(ck, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F2F6FF), a);
       gfx_icone((GfxRect){ ck.x + 8.0f, ck.y + 8.0f, 20.0f, 20.0f }, "aj_check", 16.0f / 255.0f, 24.0f / 255.0f, 39.0f / 255.0f, a);
     }
+    gfx_transforma_por(tr);
     blocoC(TXT_PAPEL_BODY_L, st->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), t->r.x, t->r.y + 256.0f, 192.0f, 25.0f, a, 2);
     registrarAlvoRecorte(i, t->r);
   }
@@ -3727,10 +3823,12 @@ static void desenharCenaSofa(float curY, float a) {
       if (depois) { float s = (dir - cx) / 196.0f; k = s < 0.9f ? 0.45f : s < 1.9f ? 0.60f : 1.0f; }
       if (antes && cx - esq < 160.0f) k = 0.60f;
       k += (1.0f - k) * f;
+      GfxTransforma tr = alvoPose(i, av, NV_MOTION_FOCUS_FACE);
       if (f > 0.01f) gfx_sombra_caixa(av, 60.0f, 0.0f, 10.0f, 26.0f, corPx(0, 0, 0, 0.40f * f * a));
       avatarSense(t->idx, nome, av, TXT_PAPEL_T34, k * (bloq ? 0.55f + 0.45f * f : 1.0f) * a);
       if (sel && !bloq) gfx_anel(av, 0.5f, 1.0f, 1, 1, 1, 0.22f * (1.0f - f) * k * a);
       anelFocoRedondo(av, f, k * a);
+      gfx_transforma_por(tr);
       { float w = (float)txt_largura(TXT_PAPEL_BODY_L, nome); if (w > 160.0f) w = 160.0f;
         txtC(TXT_PAPEL_BODY_L, nome, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), cx - w * 0.5f, av.y + 142.0f, 160.0f, k * a); }
       st = est == 2 ? i18n(FT_SENSE_SOFA_PROTEGIDO) : est == 3 ? i18n("Perfil infantil") : est == 5 ? i18n("Indisponível")
@@ -3823,11 +3921,13 @@ static void desenharCenaMix(const SenseBloco *bl, float curY, float a) {
       if (m == mAtivo) {
         /* Ltnmh: o tipo ativo e o chip mais claro, com fio */
         int k = (int)(255.0f - 239.0f * f), kg = (int)(255.0f - 231.0f * f), kb = (int)(255.0f - 216.0f * f);
+        GfxTransforma tr = alvoIni(t->r);
         corTok(t->r, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, (1.0f - f) * a);
         gfx_anel(t->r, 0.5f, 1.0f, 1, 1, 1, 0.22f * (1.0f - f) * a);
         if (f > 0.01f) pilulaFundo(t->r, f, a * f);
         TxtLinha tm = txt_linha_corta(TXT_PAPEL_BODY_L, MIX_CHIP_ROTS[m], k, kg, kb, 255, t->r.w - 28.0f);
         txt_desenhar_alpha(tm, t->r.x + (t->r.w - tm.w) * 0.5f, t->r.y + (t->r.h - tm.h) * 0.5f, a);
+        gfx_transforma_por(tr);
       } else desenharPilhaVidroIco(t->r, MIX_CHIP_ROTS[m], 1, f, a, 0, 0, NULL);
       registrarAlvoRecorte(i, t->r);
     } else if (t->tipo == TARG_MIX_CARD && (t->idx >> 4) == b) {
@@ -3914,7 +4014,7 @@ static int minutosAgora(void) {
   return m;
 }
 static void ponteiroRelogio(float ox, float oy, float volta, float comp, float esp, float a) {
-  gfx_girar(volta * 6.2831853f, ox, oy);
+  girarEm(volta * 6.2831853f, ox, oy);
   gfx_cor((GfxRect){ ox - esp * 0.5f, oy - comp, esp, comp + esp }, esp * 0.5f / (comp + esp), GFX_TOK_RGB(NV_C_HOME21_C_F5FAFF), a);
   gfx_sem_girar();
 }
@@ -3930,7 +4030,7 @@ static void desenharRelogioJanela(float ox, float oy, float R, int rotulo, float
   gfx_cor((GfxRect){ ox - 86.0f * k, oy - 86.0f * k, 172.0f * k, 172.0f * k }, .5f, GFX_TOK_RGB(NV_C_HOME21_C_1F293D), a);
   gfx_arco(tr, 6.4f * k, 0.0f, 1.0f, 68.0f / 255.0f, 78.0f / 255.0f, 98.0f / 255.0f, a);
   for (int i = 0; i < 12; i++) {
-    gfx_girar((float)i * 6.2831853f / 12.0f, ox, oy);
+    girarEm((float)i * 6.2831853f / 12.0f, ox, oy);
     gfx_cor((GfxRect){ ox - 1.25f * k, oy - 80.0f * k, 2.5f * k, 8.5f * k }, 0, GFX_TOK_RGB(NV_C_HOME21_C_AEB9CC), a);
     gfx_sem_girar();
   }
@@ -3959,11 +4059,13 @@ static void dialPilula(GfxRect r, const char *rot, const char *tecla, float f, f
   if (f > 1.0f) f = 1.0f;
   if (f < 0.0f) f = 0.0f;
   tr = 242 + (int)(-226.0f * f); tg = 246 + (int)(-222.0f * f); tb = 255 + (int)(-216.0f * f);
+  GfxTransforma pose = alvoIni(r);
   pilulaFundo(r, f, a);
   if (tecla) w += (float)txt_largura(TXT_PAPEL_BODY_L_STRONG, tecla) + 16.0f;
   x = r.x + (r.w - w) * 0.5f;
   if (tecla) x += txtC(TXT_PAPEL_BODY_L_STRONG, tecla, tr, tg, tb, x, r.y + r.h * 0.5f, 80.0f, a) + 16.0f;
   txtC(TXT_PAPEL_BODY_L_STRONG, rot, tr, tg, tb, x, r.y + r.h * 0.5f, r.w, a);
+  gfx_transforma_por(pose);
 }
 static void dialLarguras(float w[3]) {
   const char *r[3] = { "Continuar", "Pular", "A noite toda" };
@@ -3999,7 +4101,7 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
     else snprintf(d, sizeof d, "%s", i18n("✓ Pergunta de tempo pulada"));
     txtC(TXT_V2_24, d, TINTA_CIANO, cx, curY + 386.0f, 450.0f, a);
   }
-  /* xenpq: o foco no mostrador e o aro dele; so um foco por vez */
+  /* xenpq: o foco no mostrador e o tamanho dele (o aro, so com Contorno do vidro) */
   dialPilula(rOk, i18n(dialResp > 0 ? "Editar tempo" : "Continuar"), dialResp > 0 ? NULL : "OK", fOk, a);
   dialPilula(rPular, i18n("Pular"), NULL, fPular, a);
   dialPilula(rNoite, i18n("A noite toda"), NULL, fNoite, a);
@@ -4010,13 +4112,14 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
     dialMostra = dialDe + ((float)dialMin - dialDe) * (1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u)); }
   { float ox = td->r.x + 224.0f, oy = td->r.y + 224.0f, frac = dialMostra / 180.0f;
     GfxRect ar = { ox - 198.0f, oy - 198.0f, 396.0f, 396.0f };
+    GfxTransforma tr = alvoPose((int)(td - S.targs), ar, NV_FOCUS_SCALE);
     gfx_cor((GfxRect){ ox - 182.0f, oy - 182.0f, 364.0f, 364.0f }, .5f, GFX_TOK_RGB(NV_C_HOME21_C_1E273C), a);
     gfx_arco(ar, 16.0f, 0.0f, 1.0f, 36.0f / 255.0f, 46.0f / 255.0f, 66.0f / 255.0f, a);
     gfx_arco((GfxRect){ ox - 182.0f, oy - 182.0f, 364.0f, 364.0f }, 1.5f, 0.0f, 1.0f, 17.0f / 255.0f, 24.0f / 255.0f, 38.0f / 255.0f, a);
     for (int i = 0; i < 60; i++) {
       int maior = i % 5 == 0;
       float w = maior ? 2.5f : 2.0f;
-      gfx_girar((float)i * 6.2831853f / 60.0f, ox, oy);
+      girarEm((float)i * 6.2831853f / 60.0f, ox, oy);
       if (maior) gfx_cor((GfxRect){ ox - w * .5f, oy - 170.0f, w, 16.0f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_D0DDF8), a);
       else gfx_cor((GfxRect){ ox - w * .5f, oy - 168.0f, w, 6.0f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_65718C), a);
       gfx_sem_girar();
@@ -4039,7 +4142,8 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
       snprintf(ab, sizeof ab, i18n("Até %s"), hm);
       txtC(TXT_SENSE_DIAL, hb, 255, 255, 255, ox - (float)txt_largura(TXT_SENSE_DIAL, hb) * .5f, oy - 17.0f, 360.0f, a);
       txtC(TXT_PAPEL_BODY_L, ab, 200, 214, 238, ox - (float)txt_largura(TXT_PAPEL_BODY_L, ab) * .5f, oy + 47.0f, 300.0f, a); }
-    if (fDial > 0.01f) gfx_anel_fora(ar, .5f, 14.0f, 3.0f, 1, 1, 1, fDial * a);
+    if (fDial > 0.01f && ajustes_vidro_contorno()) gfx_anel_fora(ar, .5f, 14.0f, 3.0f, 1, 1, 1, fDial * a);
+    gfx_transforma_por(tr);
     /* - e + de 58, com centros a 273 e 270; apagados no limite */
     { GfxRect m = { ox - 302.0f, oy - 29.0f, 58.0f, 58.0f }, p = { ox + 241.0f, oy - 29.0f, 58.0f, 58.0f };
       float am = dialMin <= 15 ? .32f : 1.0f, ap = dialMin >= 180 ? .32f : 1.0f;
@@ -4114,10 +4218,12 @@ static void desenharCenaGuiada(const SenseBloco *bl, float curY, float a) {
       int largo = t->r.w > 400.0f;   /* Ywqy5: Tanto faz com o texto ao lado */
       float tx = t->r.x + (largo ? 100.0f : 24.0f), w = t->r.x + t->r.w - 24.0f - tx;
       float y1 = t->r.y + (largo ? 48.0f : nov ? 112.0f : 113.0f), y2 = y1 + (largo ? 34.0f : nov ? 34.0f : 33.0f);
+      GfxTransforma tr = cartaoIni(i);
       cartaoGuia(t->r, 28.0f, nov ? cor : NULL, f, a);
       discoGuia((GfxRect){ t->r.x + (nov ? 22.0f : 24.0f), t->r.y + (largo ? (t->r.h - 58.0f) * 0.5f : 21.0f), 58.0f, 58.0f }, ic ? ic : "aj_sparkle", 33.0f, cor, f, a);
       txtC(nov ? TXT_SENSE_28 : TXT_SENSE_26, bl->fatos[k][0], tintaMix(246, 16, f), tintaMix(248, 24, f), tintaMix(255, 39, f), tx, y1, w, a);
       txtC(TXT_PAPEL_BODY, bl->fatos[k][1], tintaMix(183, 74, f), tintaMix(195, 85, f), tintaMix(218, 112, f), tx, y2, w, a);
+      gfx_transforma_por(tr);
       registrarAlvoRecorte(i, t->r);
     } else if (t->tipo == TARG_PERGUNTA_PULAR) {
       dialPilula(t->r, i18n("Pular"), NULL, f, a);
@@ -4135,12 +4241,12 @@ static void desenharCenaGuiada(const SenseBloco *bl, float curY, float a) {
 
 static void desenharCenaPergunta(const SenseBloco *bl, float curY, float a) {
   /* F-22M (x1tW71/uv2vG): cada etapa troca em 240 ms — indicador, texto e
-     cartoes juntos, subindo 8 px; reduzido troca direto. O ancoradouro do
+     cartoes juntos, subindo; reduzido troca direto. O ancoradouro do
      painel (topo direito) nao se mexe. A opacidade ja vem da troca de cena
-     (80 de saida + 160 de entrada): aqui so os 8 px, no mesmo relogio. */
+     (80 de saida + 160 de entrada): aqui so a subida, no mesmo relogio. */
   if (!ajustes_animacoes_reduzidas()) {
     float v = 1.0f - anim_clamp(S.cenaT, 0.0f, 1.0f);
-    curY += 8.0f * v * v * v;
+    curY += (float)NV_MOTION_TEXT_DY * v * v * v;
   }
   if (perguntaTempo(bl)) desenharCenaTempo(bl, curY, a);
   else desenharCenaGuiada(bl, curY, a);
@@ -4418,6 +4524,7 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
     (void)diagCorNo(bl, n, &estNo);
     cor = estNo == 1 ? VERDE : estNo == 2 ? AMBAR : NEUTRO;
     if (n < 2 && !curto) corTok((GfxRect){ r.x + r.w, r.y + r.h * 0.5f, 20.0f, 1.0f }, 0.0f, tokBorda(), 1.4f * a);
+    GfxTransforma tr = cartaoIni(i);
     cartaoGuia(r, 28.0f, NULL, f, a);
     discoGuia(d, NO_ICONES[n], 30.0f, cor, estNo ? 0.0f : f, a);
     gfx_anel(d, 0.5f, 1.0f, (float)cor[0] / 255.0f, (float)cor[1] / 255.0f, (float)cor[2] / 255.0f, 0.28f * a);
@@ -4437,6 +4544,7 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
       if (f < 0.99f) blocoC(TXT_PAPEL_BODY, bl->fatos[1 + n][1], 194, 206, 227, r.x + 22.0f, r.y + 137.0f, r.w - 44.0f, 25.0f, a * (1.0f - f), 2);
       if (f > 0.01f) blocoC(TXT_PAPEL_BODY, bl->fatos[1 + n][1], 74, 85, 112, r.x + 22.0f, r.y + 137.0f, r.w - 44.0f, 25.0f, a * (f < 0.99f ? f : 1.0f), 2);
     }
+    gfx_transforma_por(tr);
     registrarAlvoRecorte(i, r);
   }
   for (int i = 0; i < S.nTargs; i++) {
@@ -4617,10 +4725,12 @@ static void desenharCenaRepouso(float a) {
     if (t->tipo != TARG_SUG_IDLE || t->idx < 0 || t->idx > 3) continue;
     int k = t->idx;
     float f = S.animTarg[i] > 1.0f ? 1.0f : S.animTarg[i];
+    GfxTransforma tr = cartaoIni(i);
     cartaoGuia(t->r, 26.0f, COR[k], f, a);
     discoGuia((GfxRect){ t->r.x + 22.0f, t->r.y + 28.0f, 58.0f, 58.0f }, O77_ICO[k], 33.0f, COR[k], f, a);
     txtC(TXT_SENSE_26, i18n(O77_TIT[k]), tintaMix(246, 16, f), tintaMix(248, 24, f), tintaMix(255, 39, f), t->r.x + 100.0f, t->r.y + 40.0f, t->r.w - 124.0f, a);
     txtC(TXT_PAPEL_BODY, t->frase, tintaMix(194, 74, f), tintaMix(206, 85, f), tintaMix(227, 112, f), t->r.x + 100.0f, t->r.y + 76.0f, t->r.w - 124.0f, a);
+    gfx_transforma_por(tr);
     registrarAlvoRecorte(i, t->r);
   }
 }
@@ -4779,6 +4889,7 @@ static void desenharCena(float a) {
           float tx = tres ? r.x + 136.0f : r.x + 304.0f, tw = r.x + r.w - 24.0f - tx;
           char meta[64];
           int duas = 0, mins = minutosDe(st);
+          GfxTransforma tr = cartaoIni(i);
           /* UWCYc/nS9qV: coluna neutra; a focada clareia */
           if (ajustes_vidro()) gfx_cor(r, rn, 1, 1, 1, (0.04f + 0.08f * f) * a);
           else { corTok(r, rn, NV_C_SOLID_INFO, (1.0f - f) * a); corTok(r, rn, NV_C_SOLID_SEG_ON, f * a); }
@@ -4812,6 +4923,7 @@ static void desenharCena(float a) {
             fila++;
           }
           desenharPilhaVidroIco((GfxRect){ tres ? r.x + 24.0f : tx, r.y + (tres ? 388.0f : 354.0f), 138.0f, 56.0f }, FT_SENSE_OV_ABRIR, 1, f, a, 0, 0, "aj_play");
+          gfx_transforma_por(tr);
           registrarAlvoRecorte(i, t->r);
         }
       } else if (bl->tipo == SENSE_B_ACAO) {
@@ -4950,15 +5062,15 @@ void senseui_desenhar(Uint32 agora) {
   float stageW = S.palcoW > 1.0f ? S.palcoW : SUI_W;
   GfxRect stage = { 1872.0f - stageW, SUI_Y, stageW, stageH };
   float conteudoA = 1.0f, campoA = 1.0f;
-  if (formaP < 0.999f && !daDock) {
+  if (formaP != 1.0f && !daDock) {
     GfxRect il = ilha_relogio_repouso();
     if (il.w > 1.0f) stage = (GfxRect){ anim_mistura(il.x, stage.x, formaP), anim_mistura(il.y, stage.y, formaP),
                                         anim_mistura(il.w, stage.w, formaP), anim_mistura(il.h, stage.h, formaP) };
     stageW = stage.w; stageH = stage.h;
   }
   if (!ajustes_animacoes_reduzidas()) {
-    if (S.aberta) { campoA = suaveU((abreT - 0.08f) / 0.16f); conteudoA = suaveU((abreT - 0.13f) / 0.26f); }
-    else if (!daDock) campoA = conteudoA = 1.0f - suaveU(formaT / 0.12f);
+    if (S.aberta) { campoA = anim_chegar(abreT - 0.08f); conteudoA = anim_chegar(abreT - 0.13f); }
+    else if (!daDock) campoA = conteudoA = 1.0f - anim_sair(formaT);
   }
   S.dotDrawCalls = S.ouvindo || S.est == SENSE_EST_PENSANDO;   /* a luz viva e a da barra */
   float troca = palcoTroca, barraA = a;
@@ -4972,7 +5084,7 @@ void senseui_desenhar(Uint32 agora) {
     gfx_degrade((GfxRect){ stage.x - 420.0f + v * (stage.w + 420.0f), stage.y, 420.0f, 2.0f }, 0.0f, 1, 4, FP, fc);
     gfx_recorte_voltar(fr);
   }
-  int crescendo = formaP < 0.999f && !daDock;   /* parado, a barra nao passa por recorte nenhum */
+  int crescendo = formaP != 1.0f && !daDock;   /* parado, a barra nao passa por recorte nenhum */
   GfxRecorteAnt tudo;
   if (crescendo) tudo = gfx_recorte_dentro(stage.x, stage.y, stage.w, stage.h);
 
@@ -5001,7 +5113,9 @@ void senseui_desenhar(Uint32 agora) {
   else
     gfx_recorte(SUI_X + 4.0f, SUI_VIEW_Y - 2.0f, 1.0f, 1.0f);
 
-  if (respT0 < 0.9f && !ajustes_animacoes_reduzidas()) gfx_cascata(14.0f, respT0 - 0.13f, 0.40f, 0.32f);
+  if (respT0 < 0.9f && !ajustes_animacoes_reduzidas()) gfx_cascata((float)NV_MOTION_ENTER_DY, respT0 - 0.13f, 7.0f * (float)NV_MOTION_STAGGER_MS / 1000.0f, 0.32f);
+  GfxTransforma semBorda = gfx_transforma_ler();
+  if (bordaX.x != 0.0f || bordaY.x != 0.0f) gfx_transformar_sobre(0.0f, 0.0f, 1.0f, bordaX.x, bordaY.x);
   // A que sai apaga no lugar e a nova comeca nos ultimos 40 ms dela: nem um quadro
   // de palco vazio, nem duas perguntas legiveis ao mesmo tempo.
   if (cenaSegura > 0.0f) desenharCenaVelha(&cenaAntes, cenaAntesPs, a);
@@ -5010,6 +5124,7 @@ void senseui_desenhar(Uint32 agora) {
     if (cenaSaiA > 0.0f) desenharCenaVelha(&cenaVelha, cenaVelhaPs, a * cenaSaiA);
     if (cenaSaiA <= 0.0f || u > 0.0f) desenharCena(a * conteudoA * u * u * (3.0f - 2.0f * u));
   }
+  gfx_transforma_por(semBorda);
   gfx_cascata(0.0f, 0.0f, 0.0f, 1.0f);
   gfx_sem_recorte();
 }
@@ -5075,8 +5190,7 @@ int senseui_shot_definir_foco(int tipo, int idx) {
   }
   if (alvo < 0) return 0;
   S.foco = alvo;
-  for (int i = 0; i < SUI_TARG_MAX; i++)
-    S.animTarg[i] = (i == S.foco) ? 1.0f : 0.0f;
+  animarFocoAlvos(0.0f);
   return 1;
 }
 // Injeta a resposta fabricada no estado da UI — necessario no Pensando,

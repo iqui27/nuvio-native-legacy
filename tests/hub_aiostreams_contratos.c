@@ -214,7 +214,7 @@ static void test_mov_primitivas_e_curvas(void) {
   assert(hubMovBackOut(0.5f) > 1.0f); /* back-out intentionally overshoots >1 */
 
   /* MV-02 stagger helper */
-  assert(hubMovCascataAlfa(0.01f, 1, 0) == 0.0f); /* before 24 ms stagger */
+  assert(hubMovCascataAlfa(0.01f, 1, 0) == 0.0f); /* before 34 ms stagger */
   assert(hubMovCascataAlfa(0.05f, 0, 0) > hubMovCascataAlfa(0.05f, 2, 0));
   assert(nearf(hubMovCascataAlfa(0.06f, 5, 1), 0.5f, 0.001f)); /* reduced: 120 ms, no stagger */
 }
@@ -290,15 +290,19 @@ static void test_mv04_chip_strip_e_debounce(void) {
   assert(hubDebounceFiltrar(&db, 99u));  /* elapsed 150 */
   assert(!hubDebounceFiltrar(&db, 100u));
 
-  /* Chip strip scroll 240 ms expo in normal, instant jump in reduced */
+  /* Chip strip: mola de rolagem do app em normal, instant jump in reduced */
   HubChipStripAnim cs;
   hubChipStripReset(&cs);
   hubChipStripIrPara(&cs, 0.0f, 0);
   hubChipStripIrPara(&cs, 240.0f, 0);
-  hubChipStripAtualizar(&cs, 0.048f, 0); /* 20% time -> expo out > 0.7 */
-  assert(cs.atualX > 150.0f && cs.atualX < 240.0f);
-  for (int i = 0; i < 5; i++) hubChipStripAtualizar(&cs, 0.048f, 0);
-  assert(nearf(cs.atualX, 240.0f, 0.01f));
+  hubChipStripAtualizar(&cs, 0.048f, 0);
+  assert(cs.atualX > 10.0f && cs.atualX < 120.0f);
+  /* Outra seta no meio: segue da posicao e da velocidade em que esta. */
+  float xAntes = cs.atualX, vAntes = cs.velX;
+  hubChipStripIrPara(&cs, 300.0f, 0);
+  assert(cs.atualX == xAntes && cs.velX == vAntes && vAntes > 0.0f);
+  for (int i = 0; i < 20; i++) hubChipStripAtualizar(&cs, 0.048f, 0);
+  assert(nearf(cs.atualX, 300.0f, 0.01f) && cs.prog == 1.0f);
 
   /* Reduced: strip jumps immediately; list crossfades over 120 ms (60 out + 60 in) */
   hubChipStripIrPara(&cs, 480.0f, 1);
@@ -312,6 +316,13 @@ static void test_mv04_chip_strip_e_debounce(void) {
   assert(nearf(hubChipStripListaAlfa(&cs, 1), 0.5f, 0.01f));
   hubChipStripAtualizar(&cs, 0.030f, 1);
   assert(nearf(hubChipStripListaAlfa(&cs, 1), 1.0f, 0.01f));
+
+  /* Trocar de novo com a lista ja apagada nao a acende por um quadro. */
+  hubChipStripTrocarLista(&cs);
+  for (int i = 0; i < 3; i++) hubChipStripAtualizar(&cs, 0.048f, 0);
+  float aMeio = hubChipStripListaAlfa(&cs, 0);
+  hubChipStripTrocarLista(&cs);
+  assert(nearf(hubChipStripListaAlfa(&cs, 0), aMeio, 0.0001f) && aMeio < 0.5f);
 }
 
 static void test_mv05_pergunta(void) {
@@ -319,27 +330,36 @@ static void test_mv05_pergunta(void) {
   hubPerguntaAnimReset(&p);
   assert(!hubPerguntaVisivel(&p) && !hubPerguntaFocoAtivo(&p));
 
-  /* Normal open: 320 ms expo, dy 24->0, veil Glass 0.45 / Solid 0.42 */
+  /* Normal open: mola das folhas (w 16, z .85), dy 24->0, veil Glass 0.45 / Solid 0.42 */
   hubPerguntaAnimAbrir(&p);
   hubPerguntaAnimAtualizar(&p, 0.016f, 0);
-  assert(p.alfa > 0.25f && p.alfa < 0.50f);
+  assert(p.alfa > 0.01f && p.alfa < 0.10f);
   assert(!hubPerguntaFocoAtivo(&p));
   assert(p.dy > 12.0f && p.dy < 24.0f);
 
-  hubPerguntaAnimAtualizar(&p, 0.032f, 0);
+  for (int i = 0; i < 6; i++) hubPerguntaAnimAtualizar(&p, 0.016f, 0);
   assert(p.alfa > 0.5f && hubPerguntaFocoAtivo(&p));
 
-  for (int i = 0; i < 10; i++) hubPerguntaAnimAtualizar(&p, 0.040f, 0);
+  /* Fechar no meio: parte de onde esta, sem salto. */
+  { HubPerguntaAnim m = p;
+    hubPerguntaAnimFechar(&m);
+    hubPerguntaAnimAtualizar(&m, 0.001f, 0);
+    assert(nearf(m.alfa, p.alfa, 0.02f) && nearf(m.dy, p.dy, 0.5f)); }
+
+  for (int i = 0; i < 20; i++) {
+    hubPerguntaAnimAtualizar(&p, 0.040f, 0);
+    assert(p.alfa <= 1.0f);
+  }
   assert(nearf(p.alfa, 1.0f, 0.001f) && nearf(p.dy, 0.0f, 0.01f));
   assert(nearf(hubPerguntaVeuAlfa(&p, 1), 0.45f, 0.001f));
   assert(nearf(hubPerguntaVeuAlfa(&p, 0), 0.42f, 0.001f));
 
-  /* Normal close: 140 ms cubic-in (.4, 0, 1, 1) */
+  /* Normal close: o dobro da entrada (w 30) */
   hubPerguntaAnimFechar(&p);
   assert(!hubPerguntaFocoAtivo(&p));
-  hubPerguntaAnimAtualizar(&p, 0.035f, 0); /* u = 0.25 -> ease-in keeps alpha high */
+  hubPerguntaAnimAtualizar(&p, 0.016f, 0);
   assert(p.alfa > 0.80f && p.alfa < 1.0f && p.dy > 0.0f);
-  for (int i = 0; i < 4; i++) hubPerguntaAnimAtualizar(&p, 0.035f, 0);
+  for (int i = 0; i < 12; i++) hubPerguntaAnimAtualizar(&p, 0.035f, 0);
   assert(nearf(p.alfa, 0.0f, 0.001f) && !hubPerguntaVisivel(&p));
 
   /* Reduced: 120 ms real linear alpha, dy == 0 */
@@ -364,16 +384,20 @@ static void test_mv06_health(void) {
   assert(hubHealthSpinRad(&h, 0) > 3.10f && hubHealthSpinRad(&h, 0) < 3.18f);
   assert(hubHealthSpinRad(&h, 1) == 0.0f); /* stopped in reduced */
 
-  /* Result: dot 200 ms back-out 0.5->1 (overshoots >1 mid-way), count 120 ms, bar 240 ms expo */
+  /* Result: dot 0.5->1 com a mola do selo (passa de 1 e volta), count 120 ms, bar 240 ms expo */
   hubHealthAnimConcluir(&h, 0.8f, 0);
   hubHealthAnimAtualizar(&h, 0.050f, 0);
-  hubHealthAnimAtualizar(&h, 0.050f, 0); /* 100 ms: dotProg = 0.5 -> back-out > 1 */
-  assert(hubHealthDotEscala(&h, 0) > 1.0f);
+  hubHealthAnimAtualizar(&h, 0.050f, 0);
+  assert(hubHealthDotEscala(&h, 0) > 0.7f && hubHealthDotEscala(&h, 0) < 1.0f);
   assert(nearf(hubHealthDotEscala(&h, 1), 1.0f, 0.001f)); /* reduced: scale stays 1, alpha only */
   assert(hubHealthBarraValor(&h) > 0.6f && hubHealthBarraValor(&h) < 0.8f);
   assert(nearf(hubHealthCountAlfa(&h), 100.0f / 120.0f, 0.01f));
 
-  for (int i = 0; i < 4; i++) hubHealthAnimAtualizar(&h, 0.050f, 0);
+  hubHealthAnimAtualizar(&h, 0.050f, 0);
+  assert(nearf(hubHealthDotAlfa(&h), 1.0f, 0.001f)); /* a cor nao espera o repique */
+  hubHealthAnimAtualizar(&h, 0.050f, 0);
+  assert(hubHealthDotEscala(&h, 0) > 1.0f); /* 200 ms: o repique */
+  for (int i = 0; i < 6; i++) hubHealthAnimAtualizar(&h, 0.050f, 0);
   assert(nearf(hubHealthDotEscala(&h, 0), 1.0f, 0.001f));
   assert(nearf(hubHealthBarraValor(&h), 0.8f, 0.001f));
   assert(nearf(hubHealthCountAlfa(&h), 1.0f, 0.001f));
@@ -399,7 +423,7 @@ static void test_mv07_pair(void) {
   assert(nearf(hubPairPulsoAlfa(&pa, 0), 0.4f, 0.01f));
   assert(nearf(hubPairPulsoAlfa(&pa, 1), 1.0f, 0.001f));
 
-  /* SYNCED: QR out 140 ms linear, check in 320 ms expo scale 0.6->1, steps 80 ms cascade */
+  /* SYNCED: QR out 140 ms linear, check com a mola do selo 0.6->1, steps 80 ms cascade */
   hubPairAnimDefinirFase(&pa, HUB_PAIR_ANIM_SYNCED);
   hubPairAnimAtualizar(&pa, 0.050f, 0);
   hubPairAnimAtualizar(&pa, 0.020f, 0); /* 70 ms */
@@ -410,7 +434,7 @@ static void test_mv07_pair(void) {
   hubPairAnimAtualizar(&pa, 0.050f, 0); /* 120 ms */
   assert(hubPairPassoAlfa(&pa, 1, 0) > 0.0f);
   assert(hubPairPassoAlfa(&pa, 2, 0) == 0.0f); /* step 2 starts at 160 ms */
-  for (int i = 0; i < 8; i++) hubPairAnimAtualizar(&pa, 0.050f, 0);
+  for (int i = 0; i < 12; i++) hubPairAnimAtualizar(&pa, 0.050f, 0);
   assert(nearf(hubPairQrContraste(&pa), 0.0f, 0.001f));
   assert(nearf(hubPairCheckEscala(&pa, 0), 1.0f, 0.001f));
   assert(nearf(hubPairPassoAlfa(&pa, 2, 0), 1.0f, 0.001f));
@@ -442,12 +466,12 @@ static void test_mv08_toast(void) {
   uint32_t t0 = UINT32_MAX - 100u;
   hubToastAnimMostrar(&t, "Primeiro aviso", 0, t0, 0);
   HubToastVisual v0 = hubToastAnimAvaliar(&t, t0, 0);
-  assert(v0.visivel && nearf(v0.alfa, 0.0f, 0.001f) && nearf(v0.dy, 24.0f, 0.01f));
-  assert(nearf(v0.baseY, 1056.0f, 0.01f));
+  assert(v0.visivel && nearf(v0.alfa, 0.0f, 0.001f) && nearf(v0.dy, 16.0f, 0.01f));
+  assert(nearf(v0.baseY, 1048.0f, 0.01f));
 
   /* 120 ms after t0 (crossed UINT32_MAX!) */
   HubToastVisual vMid = hubToastAnimAvaliar(&t, t0 + 120u, 0);
-  assert(vMid.visivel && vMid.alfa > 0.9f && vMid.dy < 2.0f && vMid.baseY > 1032.0f);
+  assert(vMid.visivel && vMid.alfa > 0.5f && vMid.dy < 8.0f && vMid.baseY > 1032.0f);
 
   /* Steady hold at 2000 ms */
   HubToastVisual vHold = hubToastAnimAvaliar(&t, t0 + 2000u, 0);

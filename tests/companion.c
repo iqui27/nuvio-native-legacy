@@ -1450,10 +1450,17 @@ void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, fl
 void gfx_modal_blur_invalidar(void) {}
 void gfx_transformar(float x, float y, float s, float dx, float dy) {
   (void)x; (void)y; (void)dx; (void)dy;
-  assert(s >= .96f && s <= 1);
+  // A mola da folha passa um pouco do ponto ao chegar: 4% de caminho, menos de 0,1% de sobra.
+  assert(s >= .96f && s <= 1.001f);
 }
 void gfx_sem_transformar(void) {}
 int gfx_transformado(void) { return 0; }
+// Padrao de movimento: o item em foco cresce por transformacao; aqui so liga.
+GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){ 0, 0, 0, 1, 0, 0 }; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  (void)cx; (void)cy; (void)s; (void)dx; (void)dy;
+}
 float gfx_tex_aspect_atual;
 void gfx_sombra_caixa(GfxRect card, float raio, float dx, float dy, float blur, unsigned cor) {
   (void)card; (void)raio; (void)dx; (void)dy; (void)blur; (void)cor;
@@ -1473,6 +1480,7 @@ void celb_qr_desenhar_textura(const char *url, float x, float y, float lado, flo
 }
 int ajustes_vidro(void) { return 1; }
 int ajustes_animacoes_reduzidas_usuario(void) { return 0; }
+int ajustes_animacoes_reduzidas(void) { return 0; }
 /* F07 Trilha B: captura fixa de blur, recorte da lista e veu de folha. */
 int gfx_vidro_camada;
 int gfx_efeitos_leves(void) { return 0; }

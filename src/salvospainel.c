@@ -174,7 +174,7 @@ static float painelAltura(void);
 static float senseFim, spFim, spAltAtual = SP_H;
 static int spPisoLista;
 #define SP_LISTA_BASE  (SP_Y + spAltura() - 24.0f)
-static void agBotao(GfxRect *r, const char *ic, const char *rot, float f, float a);
+static void agBotao(GfxRect *r, const char *ic, const char *rot, float f, MovPose p, float a);
 static float agBotaoLargura(const char *ic, const char *rot);
 static float desenhaVazioDock(float dx, const char *ic, float tam, const char *tit, const char *txt,
                               const char *icB, const char *rotB, float f, float a);
@@ -515,8 +515,9 @@ static int editando, editLin, editCol;
 // A ultima mudanca de lugar da folha: que aba andou (-1 = nenhuma) e para que
 // lado, para a linha dizer "Subiu uma posicao"/"Desceu uma posicao" (D1-04).
 static int editMovAba = -1, editMovDir;
-// Foco de cada botao e lugar de cada linha, pelas mesmas molas da lista.
-static float editAnim[SP_ABA_N][3], editLugar[SP_ABA_N];
+// Foco de cada botao (a mola da lista) e lugar de cada linha (MOV_VOO: a aba movida
+// voa ate o lugar novo).
+static float editAnim[SP_ABA_N][3], editLugar[SP_ABA_N], editLugarV[SP_ABA_N];
 // O lapis da faixa tem foco proprio (foco == SP_FOCO_ABAS e editLapis).
 static int editLapis;
 static unsigned char atvDia[SV_EVENTOS_MAX];
@@ -553,13 +554,12 @@ static int temPedidoPerfil;
 
 static int aberto, foco, marcaCatN = -1;
 static float entrada, scrollY;
-// O MOVIMENTO e o da ilha (movimento.h). `entradaP` e a mola da abertura SEM
-// recorte (o repique e o "pulo" da forma); `entrada` e a mesma coisa em 0..1.
+// O MOVIMENTO e o das folhas do app (movimento.h): abre em MOV_FOLHA e sai em MOV_SAIR,
+// sempre de onde esta. `entradaP` e a mola SEM recorte (so a forma passa do ponto);
+// `entrada` e a mesma coisa em 0..1.
 static float entradaP, entradaV;
-// B0-M1.3 (Fluxo 06): entrada 280 ms (ENTRA06), saida 200 ms (SAI06), veu/blur
-// 200 ms linear; em movimento reduzido caixa/veu imediatos + fade 120 ms.
-#define SP_MOV_ENTRA_MS    280u
-#define SP_MOV_SAI_MS      200u
+// B0-M1.3 (Fluxo 06): veu/blur 200 ms linear; em movimento reduzido caixa/veu
+// imediatos + fade 120 ms (movPainel so anda nesse caso).
 #define SP_MOV_VEU_MS      200u
 #define SP_MOV_REDUZIDO_MS ((uint32_t)NV_MOTION_FADE_REDUCED_MS)
 #define SP_MOV_DESLIZE_PX  64.0f
@@ -567,8 +567,6 @@ static int      movAtivo;
 static uint32_t movClock;
 static Uint32   movAgoraAnt;
 static int      movAgoraTem;
-static uint32_t movInicioMs;
-static uint32_t movTravaMs;
 static int      movReduzido;
 static Faixa06  movPainel;
 static Faixa06  movVeu;
@@ -578,9 +576,6 @@ static int      spUltimoVidro = -1;
 static int      spUltimoBlurUsado;
 static float    spUltimoVeuAlfa;
 
-static int spEntradaTravada(void) {
-  return movAtivo && aberto && (uint32_t)(movClock - movInicioMs) < movTravaMs;
-}
 static float spVeuFator(void) {
   return movAtivo ? anim_clamp(valor06(movVeu, movClock), 0.0f, 1.0f) : entrada;
 }
@@ -613,6 +608,8 @@ static int   corpoAntTem;
 static float corpoAntA;          // quanto o corpo que sai ja aparecia quando foi pintado
 static void corpoAntGuardar(void);
 static void trocaCorpo(void);
+// O titulo nao cruza com o anterior: o antigo sai em 80 ms e so entao o novo entra.
+static float tituloEntra(void) { return trocaT >= 1.0f && trocaMs >= 1000.0f ? 1.0f : mov_texto_entra(trocaMs / 1000.0f); }
 #define SP_TROCA_DESLIZE  72.0f  // quanto a lista anda ao trocar de aba
 #define SP_TITULO_DESLIZE 28.0f
 static int   trocaDir;           // 0 = fusao no lugar
@@ -639,6 +636,8 @@ static float focoMemoria(void) {
 }
 // Velocidade da rolagem de 2a ordem (anim_mola2): partida macia, como na home.
 static float velY;
+// A seta alem da ponta (spainel_evento): o que tem o foco cede e volta. So no desenho.
+static AnimBorda bordaX, bordaY;
 #ifdef NV_TOUCH_UI
 static ToqueRolagem toquePainel, toquePop, toqueEditar;
 typedef struct {
@@ -802,7 +801,7 @@ static int             senseSaudeAcoesRow = 3;
 static char            senseMudouChave[64];
 static int             senseMudouHdr;
 
-static SenseMov movimentoCartas = { .alvo = -1 };
+static char senseCartaDono;   // o foco de cada carta (focovivo.h)
 static Uint32 senseTrocaT;
 static float senseAnimFoco(int row) {
   if (row >= 0 && row < SP_MAX) return animFoco[row];
@@ -810,9 +809,16 @@ static float senseAnimFoco(int row) {
 }
 
 // Linha com mais de um controle: cada um acende e apaga no proprio lugar.
+static char senseColDono;
 static float senseFocoCol(int row, int col, int atual) {
-  static char dono;
-  return foco_vivo(&dono, row * 16 + col, aberto && foco == row && atual == col);
+  return foco_vivo(&senseColDono, row * 16 + col, aberto && foco == row && atual == col);
+}
+// E o tamanho dele: fileira de botoes soltos (movfoco.h) ou item que cresce no lugar.
+static MovPose sensePose(int row, int col, int atual, float max) {
+  return fila_pose(&senseColDono, row, col, aberto && foco == row ? atual : -1, max);
+}
+static float senseEscCol(int row, int col, int atual, float max) {
+  return foco_vivo_escala(&senseColDono, row * 16 + col, aberto && foco == row && atual == col, max);
 }
 
 static const char *senseSaudeEstadoChave(SenseSaudeEstado e) {
@@ -1214,7 +1220,6 @@ static void senseCompor(int outra) {
     senseFmt = n > 0 ? SFMT_NEUTRO : SFMT_NENHUM;
     senseCartasN = n;
     if (senseContCol >= n) senseContCol = 0;
-    movimentoCartas = (SenseMov){ .alvo = -1 };
     if (outra) senseTrocaT = SDL_GetTicks();
     return;
   }
@@ -1324,7 +1329,6 @@ static void senseCompor(int outra) {
   for (k = 0; k < senseCartasN; k++) senseCartas[k] = cand[melhor][k];
   senseFmtHist[1] = senseFmtHist[0]; senseFmtHist[0] = melhor;
   senseWhy = 0; senseContCol = 0;
-  movimentoCartas = (SenseMov){ .alvo = -1 };
   if (outra) senseTrocaT = SDL_GetTicks();
 }
 // A fileira de acoes (D8): Outra sugestao, Comparar (dupla/climas com os
@@ -1766,10 +1770,7 @@ void spainel_voltar_titulo(void) {
   if (movAtivo) {
     int red = ajustes_animacoes_reduzidas();
     movReduzido = red;
-    movInicioMs = movClock;
-    movTravaMs = red ? SP_MOV_REDUZIDO_MS : SP_MOV_ENTRA_MS;
-    alvo06(&movPainel, movClock, 1.0f, red ? SP_MOV_REDUZIDO_MS : SP_MOV_ENTRA_MS,
-           red ? LINEAR06 : ENTRA06);
+    alvo06(&movPainel, movClock, 1.0f, SP_MOV_REDUZIDO_MS, LINEAR06);
     if (red) movVeu = (Faixa06){ 1.0f, 1.0f, movClock, 0u, LINEAR06 };
     else alvo06(&movVeu, movClock, 1.0f, SP_MOV_VEU_MS, LINEAR06);
   }
@@ -3164,7 +3165,8 @@ typedef struct {
 } PopLinha;
 static PopLinha popL[POP_MAX];
 static int   pop, popN, popFoco, popCat;
-static float popEntrada, popRol, popAnim[POP_MAX];
+// popForma e a mola da escolha (popEntrada, em 0..1); popSeg, ha quanto tempo ela abriu.
+static float popEntrada, popForma, popFormaV, popSeg, popRol, popRolV, popAnim[POP_MAX];
 static float popFimY;         /* a base da escolha aberta: o painel cresce ate ela */
 static char  popTitulo[200], popSub[200], popItem[24];
 
@@ -3312,11 +3314,11 @@ static void popAbrir(int tipo) {
   for (k = 0; k < popN; k++) if (popL[k].marcado) { popFoco = k; break; }
   // "Excluir" nunca nasce com o foco: OK duas vezes sem ler cancela.
   if (tipo == POP_EXCLUIR) popFoco = 0;
-  popRol = 0.0f;
+  popRol = popRolV = 0.0f;
 #ifdef NV_TOUCH_UI
   toquerol_limpar(&toquePop);
 #endif
-  popEntrada = popFimY = 0.0f;
+  popEntrada = popForma = popFormaV = popSeg = popFimY = 0.0f;
   memset(popAnim, 0, sizeof popAnim);
 }
 
@@ -3596,7 +3598,6 @@ static GfxRect origem, destino;
 // D8 -> O1 usa o mesmo recorte da abertura da ilha. O alvo nao depende
 // do cartao que estiver alternando no relogio durante o fechamento.
 static int morfSense;
-static float tempoSense;
 // O destino e o relogio de repouso de verdade (ilha_relogio_repouso), e nao
 // uma caixa fixa: a escuta acontece dentro da propria pilula.
 static GfxRect ilhaSense(void) {
@@ -3611,7 +3612,6 @@ void spainel_recolher_sense(void) {
     return;
   }
   deIlha = morfSense = 1;
-  tempoSense = 0;
   origem = ilhaSense();
 }
 float spainel_revelar_sense(void) {
@@ -3626,7 +3626,7 @@ void spainel_retomar_sense(void) {
     entradaV = 0;
     return;
   }
-  if (!morfSense) tempoSense = 1;
+  if (!morfSense) entradaP = entradaV = entrada = 0;
   origem = ilhaSense();
   deIlha = morfSense = 1;
 }
@@ -3672,18 +3672,14 @@ void spainel_abrir(void) {
   aba = SP_ABA_SALVOS;
   scrollY = 0.0f; velY = 0.0f;
   memset(animFoco, 0, sizeof animFoco);
-  // B0-M1.3: entrada 280 ms (ENTRA06) + veu/blur 200 ms linear; em reduzido
+  // B0-M1.3: a caixa abre na mola da folha, com veu/blur 200 ms linear; em reduzido
   // posiciona caixa e veu de imediato e aplica fade de 120 ms.
   red = ajustes_animacoes_reduzidas();
   veuIni = movAtivo ? spVeuFator() : entrada;
   if (entrada <= 0.002f) gfx_modal_blur_invalidar();
   movAtivo = 1;
   movReduzido = red;
-  movInicioMs = movClock;
-  movTravaMs = red ? SP_MOV_REDUZIDO_MS : SP_MOV_ENTRA_MS;
-  movPainel = (Faixa06){ entrada, 1.0f, movClock,
-                         red ? SP_MOV_REDUZIDO_MS : SP_MOV_ENTRA_MS,
-                         red ? LINEAR06 : ENTRA06 };
+  movPainel = (Faixa06){ entrada, 1.0f, movClock, SP_MOV_REDUZIDO_MS, LINEAR06 };
   if (red) movVeu = (Faixa06){ 1.0f, 1.0f, movClock, 0u, LINEAR06 };
   else movVeu = (Faixa06){ veuIni, 1.0f, movClock, SP_MOV_VEU_MS, LINEAR06 };
   // O INTERRUPTOR ABRE NO ESTADO, e nao deslizando ate ele. A resposta pode ter
@@ -3738,10 +3734,8 @@ void spainel_fechar(void) {
   faixaExpandida = 0;
   movReduzido = red;
   if (movAtivo) {
-    alvo06(&movPainel, movClock, 0.0f, red ? SP_MOV_REDUZIDO_MS : SP_MOV_SAI_MS,
-           red ? LINEAR06 : SAI06);
-    alvo06(&movVeu, movClock, 0.0f, red ? SP_MOV_REDUZIDO_MS : SP_MOV_SAI_MS,
-           LINEAR06);
+    alvo06(&movPainel, movClock, 0.0f, SP_MOV_REDUZIDO_MS, LINEAR06);
+    alvo06(&movVeu, movClock, 0.0f, red ? SP_MOV_REDUZIDO_MS : SP_MOV_VEU_MS, LINEAR06);
   }
 }
 
@@ -4447,7 +4441,28 @@ int spainel_gesto(const SDL_Event *e) {
   return e->type == SDL_KEYDOWN && (acao || (retido && focoEmConsentimento()));
 }
 
+// RESISTIR NO LIMITE. Todo lugar em que o foco pode estar: a seta que nao mexe em nenhum
+// deles bateu na ponta, e a resposta e a mesma em qualquer aba.
+typedef struct { int v[33]; } SpOnde;
+static SpOnde spOnde(void) {
+  return (SpOnde){ { aberto, aba, foco, barraFoco, editLapis, focoTitulo, editando, editLin, editCol,
+                     gerCats, gerLin, gerCol, agMes, agMesLin, agMesChip, pedCol, alcCol, avisosCol, avisosConf,
+                     pop, popFoco, addAberto, addFoco, catForm, catFormFoco, senseChipCol, senseCalCol,
+                     senseSaudeCol, respCol, senseContCol, senseFootCol, senseSofaCol, (int)senseSaudeRolar } };
+}
+static void spEvento(const SDL_Event *e);
 void spainel_evento(const SDL_Event *e) {
+  SDL_Keycode k = e && e->type == SDL_KEYDOWN ? e->key.keysym.sym : 0;
+  int dx = (k == SDLK_RIGHT) - (k == SDLK_LEFT), dy = (k == SDLK_DOWN) - (k == SDLK_UP);
+  if ((!dx && !dy) || !aberto || (entrada < 0.9f && e->key.repeat) || teclado_aberto() || reacao_painel_aberta()) { spEvento(e); return; }
+  SpOnde antes = spOnde(), depois;
+  spEvento(e);
+  depois = spOnde();
+  if (memcmp(&antes, &depois, sizeof antes)) return;
+  if (dy) anim_borda_bater(&bordaY, (float)dy);
+  else if (!fila_borda(dx)) anim_borda_bater(&bordaX, (float)dx);
+}
+static void spEvento(const SDL_Event *e) {
   if (!e) return;
   if (e->type != SDL_KEYDOWN) spainel_gesto(e);
 #ifdef NV_TOUCH_UI
@@ -4475,10 +4490,6 @@ void spainel_evento(const SDL_Event *e) {
         okDesde = 0;
         return;
       }
-      if (spEntradaTravada()) {
-        okDesde = 0;
-        return;
-      }
       if (okDesde) {
         Uint32 dur = ponteiro_ok_longo() ? NV_HOLD_MS : SDL_GetTicks() - okDesde;
         okDesde = 0;
@@ -4501,13 +4512,10 @@ void spainel_evento(const SDL_Event *e) {
   k = e->key.keysym.sym;
   ehBack = (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
             k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK);
-  // B0-M1.3: Back no meio da abertura reverte limpo de imediato; demais teclas
-  // ficam travadas ate 280 ms (normal) / 120 ms (reduzido), bloqueando OK retido.
-  if (spEntradaTravada()) {
-    if (ehBack) { spainel_fechar(); return; }
-    if (teclaOk(k)) okBloqAteSoltar = 1;
-    return;
-  }
+  // A abertura nao segura o controle (docs/ui-direto/MOVIMENTO.md): as setas valem desde o
+  // primeiro quadro e Voltar reverte de onde a caixa esta. So a tecla que ja vinha presa da
+  // tela anterior espera soltar: o OK em okBloqAteSoltar, a seta pela repeticao.
+  if (entrada < 0.9f && e->key.repeat) return;
   if (editando) { editarTecla(k); return; }
   if (consentGrupo.ativo && (ehBack || !consentimentoGrupoAtual())) {
     spainel_fechar();
@@ -4903,13 +4911,12 @@ void spainel_atualizar(float dt, Uint32 agora) {
     if (movAtivo && movPainel.ate > 0.5f) {
       int red = ajustes_animacoes_reduzidas();
       movReduzido = red;
-      alvo06(&movPainel, movClock, 0.0f, red ? SP_MOV_REDUZIDO_MS : SP_MOV_SAI_MS,
-             red ? LINEAR06 : SAI06);
-      alvo06(&movVeu, movClock, 0.0f, red ? SP_MOV_REDUZIDO_MS : SP_MOV_SAI_MS,
-             LINEAR06);
+      alvo06(&movPainel, movClock, 0.0f, SP_MOV_REDUZIDO_MS, LINEAR06);
+      alvo06(&movVeu, movClock, 0.0f, red ? SP_MOV_REDUZIDO_MS : SP_MOV_VEU_MS, LINEAR06);
     }
   }
-  if (!aberto && entrada < 0.002f && (!movAtivo || spVeuFator() < 0.002f)) {
+  // A cauda da mola abaixo de 1 % nao se ve (o conteudo e a caixa ja sairam).
+  if (!aberto && entrada < 0.01f && (!movAtivo || spVeuFator() < 0.002f)) {
     if (entrada != 0.0f) entrada = 0.0f;
     entradaP = entradaV = 0.0f; movAtivo = 0; trocaT = 1.0f; trocaX = trocaXV = 0.0f;
     deIlha = morfSense = 0; faixaExpandida = 0;
@@ -4936,8 +4943,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
   if (foco == SP_FOCO_BARRA && !temBarra()) foco = SP_FOCO_ABAS;
   if (barraFoco >= nChips()) barraFoco = nChips() - 1;
   // O LIMIAR DO OK LONGO, com o dedo ainda no botao (ver okDesde).
-  if (aberto && !spEntradaTravada() &&
-      segurar_venceu(SDL_GetTicks(), okDesde, "salvos")) {
+  if (aberto && segurar_venceu(SDL_GetTicks(), okDesde, "salvos")) {
     okDesde = 0;
     abrirMenuModo();
   }
@@ -5007,22 +5013,18 @@ void spainel_atualizar(float dt, Uint32 agora) {
     if (foco >= nVisiveis()) foco = nVisiveis() > 0 ? nVisiveis() - 1 : 0;
   }
 
-  // A abertura do Sense morph usa seu proprio tempo; a Dock comum usa a
-  // Faixa06 (280/200 ms), com fallback da mola em testes legados.
-  if (morfSense) {
-    tempoSense = sense_tempo(tempoSense, dt, aberto, ajustes_animacoes_reduzidas());
-    entradaV = 0;
-    entradaP = sense_expansao(tempoSense);
-    if (aberto && tempoSense <= 0) morfSense = 0;
-    entrada = anim_clamp(entradaP, 0.0f, 1.0f);
-  } else if (movAtivo) {
-    entrada = anim_clamp(valor06(movPainel, movClock), 0.0f, 1.0f);
-    entradaP = entrada;
+  // Uma mola so para a Dock e para a passagem Dock <-> Sense: Voltar no meio da abertura
+  // sai de onde ela esta. No movimento reduzido a caixa ja nasce no lugar e funde.
+  if (movAtivo && movReduzido && !morfSense) {
+    entradaP = valor06(movPainel, movClock);
     entradaV = 0.0f;
-  } else {
-    entradaP = mov_mola_assenta(&entradaV, entradaP, aberto ? 1.0f : 0.0f, dt, MOV_MODAL_W, MOV_MODAL_Z);
-    entrada = anim_clamp(entradaP, 0.0f, 1.0f);
-  }
+  } else if (aberto) {
+    entradaP = mov_mola_assenta(&entradaV, entradaP, 1.0f, dt, MOV_FOLHA);
+    if (morfSense && entradaP == 1.0f && entradaV == 0.0f) morfSense = 0;
+  } else entradaP = mov_mola_assenta(&entradaV, entradaP, 0.0f, dt, MOV_SAIR);
+  entrada = anim_clamp(entradaP, 0.0f, 1.0f);
+  anim_borda_passo(&bordaX, dt, ajustes_animacoes_reduzidas());
+  anim_borda_passo(&bordaY, dt, ajustes_animacoes_reduzidas());
   trocaMs = fminf(1000.0f, trocaMs + dt * 1000.0f);
   trocaT = fminf(1.0f, trocaT + dt * 1000.0f / (ajustes_animacoes_reduzidas() ? (float)SP_MOV_REDUZIDO_MS : SP_TROCA_MS));
   if (ajustes_animacoes_reduzidas()) trocaX = trocaXV = 0.0f;
@@ -5085,7 +5087,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
     int ids[SP_ABA_N], n = editIds(ids);
     for (i = 0; i < n; i++) {
       float *l = &editLugar[ids[i]];
-      *l = ajustes_animacoes_reduzidas() ? (float)i : anim_mola(*l, (float)i, dt, NV_MOLA_FOCO);
+      *l = mov_mola_assenta(&editLugarV[ids[i]], *l, (float)i, dt, MOV_VOO);
       for (int c = 0; c < 3; c++) {
         float *v = &editAnim[ids[i]][c], a = aberto && i == editLin && c == editCol ? 1.0f : 0.0f;
         *v = ajustes_animacoes_reduzidas() ? a : anim_mola(*v, a, dt, NV_MOLA_FOCO);
@@ -5102,12 +5104,17 @@ void spainel_atualizar(float dt, Uint32 agora) {
     animForm[i] = ajustes_animacoes_reduzidas() ? a
       : anim_mola(animForm[i], a, dt, NV_MOLA_FOCO);
   }
-  if (!pop && popEntrada > 0.0f) popEntrada = anim_rampa(popEntrada, 0.0f, dt, 100.0f);
-  // A ESCOLHA: entra em 140 ms e sai em 100, o foco na mola de sempre, e a lista dela rola
-  // o minimo para a opcao focada caber (sete categorias ja passam da janela).
+  // A ESCOLHA cresce do chip na mola da folha e sai na de sair (reduzido: fusao de 120 ms).
+  // A lista dela rola o minimo para a opcao focada caber (sete categorias ja passam da janela).
+  if (ajustes_animacoes_reduzidas()) {
+    float p = dt * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS;
+    popForma = anim_clamp(popForma + (pop ? p : -p), 0.0f, 1.0f); popFormaV = 0.0f;
+  } else if (pop) popForma = mov_mola_assenta(&popFormaV, popForma, 1.0f, dt, MOV_FOLHA);
+  else popForma = mov_mola_assenta(&popFormaV, popForma, 0.0f, dt, MOV_SAIR);
+  popEntrada = anim_clamp(popForma, 0.0f, 1.0f);
+  if (pop) popSeg += dt;
   if (pop) {
     float alvoR = popRol, topoR = popLinhaTopo(popFoco), janela = popJanela();
-    popEntrada = anim_rampa(popEntrada, 1.0f, dt, 140.0f);
     for (i = 0; i < popN && i < POP_MAX; i++) {
       float a = i == popFoco ? 1.0f : 0.0f;
       popAnim[i] = ajustes_animacoes_reduzidas() ? a
@@ -5118,7 +5125,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
 #ifdef NV_TOUCH_UI
     if (!toquerol_livre(&toquePop))
 #endif
-    popRol = ajustes_animacoes_reduzidas() ? alvoR : anim_mola(popRol, alvoR, dt, NV_MOLA_FOCO);
+    popRol = anim_mola2_reduzida(&popRolV, popRol, alvoR, dt, NV_MOLA2_SCROLL, ajustes_animacoes_reduzidas());
   }
   // Rola o MINIMO para a linha focada caber inteira, como a grade da
   // Biblioteca. Alinhar a focada ao topo joga o cabecalho para fora na primeira
@@ -5202,13 +5209,14 @@ static void quandoTexto(char *dst, size_t tam, long long quandoS) {
   else                   snprintf(dst, tam, i18n("Salvo há %d dias"),(int)(d / 86400));
 }
 
-// O foco chega como uma mola, mas a superficie nao precisa obedecer a uma
-// reta. A smoothstep deixa os primeiros pixels assentarem no fundo escuro e
-// segura o ultimo brilho do accent — uma entrada mais "material" sem criar
-// overshoot ou uma animacao mais longa.
-static float focoVisual(float f) {
-  f = anim_clamp(f, 0.0f, 1.0f);
-  return f * f * (3.0f - 2.0f * f);
+// A LUZ do item em foco, 0..1: sai da mola k 25 sem outra curva por cima, senao o
+// primeiro quadro perde a resposta. O TAMANHO e outra mola (spLinha, fila_pose, foco_tamanho).
+static float focoVisual(float f) { return anim_clamp(f, 0.0f, 1.0f); }
+
+// Linha larga nao cresce (passaria da borda do painel): acende e so afunda no OK, com
+// placa, arte e texto juntos. Fechar com gfx_transforma_por.
+static GfxTransforma spLinha(GfxRect r, int i) {
+  return gfx_item_ini(r, foco_vivo_escala(animFoco, i, aberto && foco == i, 1.0f));
 }
 
 // Tinta a meio caminho entre duas do mesmo tom (as fracoes de $glass-fg): quem
@@ -5672,8 +5680,10 @@ static void desenhaLinhaAberta(int i, float dx, float y, float a) {
 // O cartaz grande (Dupla, Climas) cresce menos: ate 12 px por lado, para nao
 // encostar nos filtros de cima nem no cartao vizinho.
 static float dkCartazCresce(float h) { return fminf(T21_POSTER_SCALE - 1.0f, 24.0f / h); }
-static GfxRect dkCartazFoco(GfxRect r, float raioPx, float v, float a) {
-  float c = dkCartazCresce(r.h) * v;
+// `v` e a luz (sombra); `tam` e o tamanho na mola do foco (foco_tamanho) e `toque` o
+// afundar do OK (foco_vivo_toque).
+static GfxRect dkCartazFoco(GfxRect r, float raioPx, float v, float tam, float toque, float a) {
+  float c = (1.0f + dkCartazCresce(r.h) * tam) * toque - 1.0f;
   unsigned al = (unsigned)((float)(NV_C_FLOW00_SHADOW & 255u) * anim_clamp(v * a, 0.0f, 1.0f) + 0.5f);
   r.x -= r.w * c * 0.5f; r.y -= r.h * c * 0.5f;
   r.w *= 1.0f + c; r.h *= 1.0f + c;
@@ -5681,7 +5691,7 @@ static GfxRect dkCartazFoco(GfxRect r, float raioPx, float v, float a) {
   return r;
 }
 // Quanto a base do cartaz desce ao crescer: o titulo de baixo acompanha.
-static float dkCartazDesce(float h, float v) { return h * dkCartazCresce(h) * 0.5f * v; }
+static float dkCartazDesce(float h, float tam) { return h * dkCartazCresce(h) * 0.5f * tam; }
 static void rotuloCelula(const char *s, float x, float y, float w, float v, float a) {
   if (v < 0.999f) dkTexto(21, 600, s, NV_C_TEXT_PRIMARY, x, y, w, a * (1.0f - v));
   if (v > 0.001f) dkTexto(21, 700, s, NV_C_TEXT_PRIMARY, x, y, w, a * v);
@@ -5689,11 +5699,11 @@ static void rotuloCelula(const char *s, float x, float y, float w, float v, floa
 static void desenhaCelulaGrade(int i, float dx, float y, float a) {
   const SPLinha *l = &linhas[i];
   float v = focoVisual(animFoco[i]);
-  float x = SP_X + dx + SP_PAD + l->lx, w = l->lw, h = l->lw * 1.5f;
-  GfxRect poster = dkCartazFoco((GfxRect){ x, y, w, h }, 14.0f, v, a);
+  float x = SP_X + dx + SP_PAD + l->lx, w = l->lw, h = l->lw * 1.5f, tam = foco_tamanho(animFoco, i, aberto && foco == i);
+  GfxRect poster = dkCartazFoco((GfxRect){ x, y, w, h }, 14.0f, v, tam, foco_vivo_toque(animFoco, i, aberto && foco == i), a);
   capaArteLarg(poster, l->poster, 14.0f, w, a * (0.83f + 0.17f * v));
   spAroFoco(poster, 14.0f / poster.h, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), v * a);
-  if (!gradeMini()) rotuloCelula(l->titulo, x, y + h + 8.0f + dkCartazDesce(h, v), w, v, a);
+  if (!gradeMini()) rotuloCelula(l->titulo, x, y + h + 8.0f + dkCartazDesce(h, tam), w, v, a);
 }
 
 // CARTOES PAISAGEM: a arte 16:9 do catalogo (o cartaz recortado quando ela
@@ -5702,14 +5712,14 @@ static void desenhaCelulaGrade(int i, float dx, float y, float a) {
 static void desenhaCelulaPaisagem(int i, float dx, float y, float a) {
   const SPLinha *l = &linhas[i];
   float v = focoVisual(animFoco[i]);
-  float x = SP_X + dx + SP_PAD + l->lx;
+  float x = SP_X + dx + SP_PAD + l->lx, tam = foco_tamanho(animFoco, i, aberto && foco == i);
   char apoio[192];
-  GfxRect img = dkCartazFoco((GfxRect){ x, y, SPP_W, SPP_IMG_H }, 14.0f, v, a);
+  GfxRect img = dkCartazFoco((GfxRect){ x, y, SPP_W, SPP_IMG_H }, 14.0f, v, tam, foco_vivo_toque(animFoco, i, aberto && foco == i), a);
   capaArteLarg(img, l->fundo[0] ? l->fundo : l->poster, 14.0f, SPP_W, a * (0.83f + 0.17f * v));
   spAroFoco(img, 14.0f / img.h, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), v * a);
   // D2-03: so o dado ("T2 E4 · 22 min restantes", "2016 · 116 min").
   if (!linhaPonto(l, apoio, sizeof apoio)) snprintf(apoio, sizeof apoio, "%s", l->meta[0] ? l->meta : i18n(tipoRotulo(l)));
-  y += dkCartazDesce(SPP_IMG_H, v);
+  y += dkCartazDesce(SPP_IMG_H, tam);
   rotuloCelula(l->titulo, x, y + SPP_IMG_H + 5.0f, SPP_W, v, a);
   dkTexto(20, 500, apoio, NV_C_GLASS_FG_66, x, y + SPP_IMG_H + 35.0f, SPP_W, a);
 }
@@ -5740,7 +5750,9 @@ static void desenhaLinha(int i, float dx, float y, float a) {
     desenhaLinhaAberta(i, dx, y, a);
     return;
   }
+  GfxTransforma tr = gfx_transforma_ler();
   if (!linhaDono) {
+    tr = spLinha(r, i);
     superficieItem(r, SP_LINHA_RAIO / SV_LINHA_H, animFoco[i], a);
     // D1-09: com o controle no cabecalho, a linha para onde o Baixo volta fica
     // marcada em $glass-seg. Vindo dos chips, e a primeira.
@@ -5759,6 +5771,7 @@ static void desenhaLinha(int i, float dx, float y, float a) {
       t.w = w < SV_BARRA_H ? SV_BARRA_H : w;
       dkFundo(t, 999.0f, NV_C_HOME21_C_A4BBFF, a);
     } }
+  gfx_transforma_por(tr);
 }
 
 // Uma linha da aba Social: cartaz, titulo, a CARA e o nome de quem mandou,
@@ -5787,6 +5800,7 @@ static void desenhaRecLinha(int linha, int idx, float dx, float y, float a, Uint
   float x0 = SP_X + dx + 32.0f, tx = x0 + 74.0f;
   char l3[320];
   int pct, te, ee, est;
+  GfxTransforma tr = spLinha((GfxRect){ x0, y, 696.0f, 84.0f }, linha);
   superficieItem((GfxRect){ x0, y, 696.0f, 84.0f }, SP_LINHA_RAIO / 84.0f, f, a);
   // "NAO LIDA" e um ponto claro antes do rosto (B7-03).
   if (!r->visto) dkFundo((GfxRect){ x0 + 1.0f, y + 38.0f, 8.0f, 8.0f }, 4.0f, NV_C_GLASS_FG, a);
@@ -5827,6 +5841,7 @@ static void desenhaRecLinha(int linha, int idx, float dx, float y, float a, Uint
     dkTexto(21, 400, i18n("indicou"), NV_C_GLASS_FG_66, tx + nw + 6.0f, y + 2.0f, 460.0f - nw - 6.0f, a);
     dkTexto(21, 500, r->titulo, NV_C_GLASS_FG, tx, y + 30.0f, 460.0f, a);
     dkTexto(20, 400, l3, NV_C_GLASS_FG_62, tx, y + 58.0f, 460.0f, a); }
+  gfx_transforma_por(tr);
 }
 
 // A LINHA DE ABAS. Sem animacao de cor de proposito: a cor faz parte da chave
@@ -6034,7 +6049,7 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
   (void)larguraDisp;
   const float w0 = abasLarguraD1(), h0 = faixaMist(50.0f, 56.0f);
   const float iw = faixaMist(D1_ITEM_W, 50.0f), ih = faixaMist(D1_ITEM_H, 46.0f);
-  const float x0 = SP_X + dx + SP_W - 32.0f - w0, y0 = SP_CAB_Y + (SP_CAB_H - h0) * 0.5f;
+  const float x0 = SP_X + dx + SP_W - 32.0f - w0 + (foco == SP_FOCO_ABAS ? bordaX.x : 0.0f), y0 = SP_CAB_Y + (SP_CAB_H - h0) * 0.5f;
   GfxRect caixa = { x0, y0, w0, h0 };
   dkFundo(caixa, 32.0f, NV_C_GLASS_SEG, a);
   dkAroBranco(caixa, 32.0f, 0x14, a);
@@ -6049,12 +6064,14 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
     GfxRect p = { x, y0 + D1_PAD, iw, ih };
     if (spPont) ponteiro_alvo(p.x, y0, p.w, h0, ponteiroAbasFoco,
                               lapis ? ponteiroLapisAbrir : ponteiroAbaAbrir, i, lapis);
+    GfxTransforma tr = gfx_item_ini(p, foco_vivo_escala(&donoFoco, lapis ? SP_ABA_N : i, focada, NV_FOCUS_SCALE));
     if (liga > 0.004f) dkFundo(p, 24.0f, NV_C_GLASS_SEG_ON, a * liga * (1.0f - fz));
     dkFocoSeg(p, 24.0f, fz, a);
     unsigned tinta = tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, liga);
     float py = p.y + (p.h - 21.0f) * 0.5f, ix = p.x + (p.w - 21.0f) * 0.5f;
     if (i == SP_ABA_SENSE) senseMarca((GfxRect){ ix, py, 21.0f, 21.0f }, a);
     else dkIconeFoco(lapis ? "aj_pencil" : iconeAba(i), ix, py, 21.0f, tinta, fz, a);
+    gfx_transforma_por(tr);
     x += p.w + D1_GAP;
   }
 }
@@ -6163,17 +6180,20 @@ static void desenhaBarraD1(float dx, float a) {
            : anim_mola2(&barraRolV, barraRol, alvo, anim_dt_quadro, NV_MOLA2_SCROLL);
   if (fabsf(alvo - barraRol) < 0.5f) barraRol = alvo;
   float x0 = SP_X + dx + 32.0f;
-  GfxRecorteAnt rAnt = gfx_recorte_dentro(x0 - 2.0f, SP_OPC_Y - 4.0f, SP_INTERNO_D2 + 4.0f, SP_OPC_H + 8.0f);
+  // 8 de folga dos lados: o chip da ponta cresce 6 % no foco sem encostar no corte.
+  GfxRecorteAnt rAnt = gfx_recorte_dentro(x0 - 8.0f, SP_OPC_Y - 4.0f, SP_INTERNO_D2 + 16.0f, SP_OPC_H + 8.0f);
+  if (foco == SP_FOCO_BARRA) x0 += bordaX.x;
   for (k = 0; k < n; k++) {
     ChipD1 c = chipD1(k);
     // O chip dono da escolha: a pilula clara apaga na mola enquanto ele acende.
-    float dono = popDoChip && k == barraFoco ? anim_suave(popEntrada) : 0.0f;
+    float dono = popDoChip && k == barraFoco ? popEntrada : 0.0f;
     int aberto1 = pop && popDoChip && k == barraFoco;
     float v = focoVisual(animBarra[k]), tx;
     GfxRect r = { x0 + xs[k] - barraRol, SP_OPC_Y, ws[k], SP_OPC_H };
     unsigned tinta = c.cheio ? NV_C_GLASS_FG : tintaEntre(NV_C_GLASS_FG_88, NV_C_GLASS_FG, dono);
     if (spPont) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroChip, NULL, k, 0);
     if (k == barraFoco) popChipR = r;
+    GfxTransforma tr = gfx_item_ini(r, foco_vivo_escala(animBarra, k, aberto && foco == SP_FOCO_BARRA && k == barraFoco && !pop, NV_FOCUS_SCALE));
     { float cheio = c.cheio ? 1.0f : dono;
       dkFundo(r, 999.0f, NV_C_GLASS_SEG_ON, a * (1.0f - v) * cheio);
       if (!c.vazado) {
@@ -6186,6 +6206,7 @@ static void desenhaBarraD1(float dx, float a) {
     tx += dkTextoFoco(20, 500, i18n(c.val), tinta, tx, r.y, r.h, 0.0f, v, a);
     if (c.seta) dkIconeFoco(aberto1 ? "aj_chevron-up" : "aj_chevron-down", tx + 6.0f, r.y + 15.0f, 14.0f,
                             tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, dono), v, a);
+    gfx_transforma_por(tr);
   }
   gfx_recorte_voltar(rAnt);
 }
@@ -6208,7 +6229,8 @@ static void desenhaSemRede(float dx, float a) {
   { float larg = b.x - 12.0f - (c.x + 48.0f);
     int duas = dkLargura(21, 400, t) > larg;
     dkBloco(21, 400, t, NV_C_GLASS_FG_66, c.x + 48.0f, c.y + (duas ? 14.0f : 27.0f), larg, a, 2); }
-  agBotao(&b, "aj_rotate-cw", rot, animBarra[0], a);
+  agBotao(&b, "aj_rotate-cw", rot, animBarra[0],
+          fila_pose(animBarra, 0, 0, aberto && foco == SP_FOCO_BARRA && !pop ? 0 : -1, MOVF_BOTAO), a);
   popChipR = b;
   if (spPont) ponteiro_alvo(b.x, b.y, b.w, b.h, ponteiroChip, NULL, 0, 0);
 }
@@ -6373,7 +6395,7 @@ static void desenhaPopAberto(float a, int saindo) {
 #endif
   if (perguntaCategoriaTV()) return;   // a pergunta de excluir mora na propria lista (D4-03)
   if (!saindo) ponteiro_camada();   // a escolha aberta tem o teclado: a lista de tras nao vale
-  e = anim_suave(popEntrada) * a;
+  e = popEntrada * a;
   topoL = popTopoLista();
   janela = popJanela();
   w = popLargura();
@@ -6386,7 +6408,7 @@ static void desenhaPopAberto(float a, int saindo) {
   if (pop == POP_ALCANCE && foco >= 0) { x = SP_X + SP_W - 32.0f - w; y = listaTopo() + SP_FOCO_AR - scrollY + topoDe(foco) - 21.0f; }
   if (!saindo) popFimY = y + h;
   if (y + h > SP_Y + SP_H - 24.0f) y = SP_Y + SP_H - 24.0f - h;
-  { float k = ajustes_animacoes_reduzidas() ? 1.0f : 0.96f + 0.04f * anim_suave(popEntrada);
+  { float k = ajustes_animacoes_reduzidas() ? 1.0f : anim_mistura(NV_MOTION_SHEET_SCALE, 1.0f, popForma);
     float cx = popDoChip && pop != POP_ALCANCE ? x : x + w;
     x = cx + (x - cx) * k; y = y + (1.0f - k) * -10.0f; w *= k; h *= k; }
   { GfxRect r = { x, y, w, h };
@@ -6404,15 +6426,21 @@ static void desenhaPopAberto(float a, int saindo) {
                    0, popLinhaTopo(popN) - janela, 1, &popRol);
   if (e > .99f) ponteiro_rolagem(toquePopRolar);
 #endif
+  float eCaixa = e;
   for (i = 0; i < popN; i++) {
+    // As opcoes chegam em cascata e saem juntas, com a caixa.
+    float ci = saindo ? 1.0f : anim_chegar_item(popSeg, i);
+    e = eCaixa * ci;
     float lh = popLinhaAlt(i), ry = y + topoL + popLinhaTopo(i) - popRol, v = focoVisual(popAnim[i]);
     GfxRect r = { x + POP_PAD, ry, w - 2.0f * POP_PAD, lh };
     float tx = r.x + 16.0f, larg, ty;
     const char *rot = i18n(popL[i].rot);
     if (ry + lh < y + topoL - 4.0f || ry > y + topoL + janela + 4.0f) continue;
+    if (!saindo) { r.y = ry += (1.0f - ci) * (float)NV_MOTION_ENTER_DY + bordaY.x; }
 #ifdef NV_TOUCH_UI
     if (e > .99f) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, y + topoL, y + topoL + janela, toquePopFocar, toquePopOk, i, 0);
 #endif
+    GfxTransforma tr = gfx_item_ini(r, foco_vivo_escala(popAnim, i, !saindo && i == popFoco, 1.0f));
     // Em foco, a faixa clara com tinta escura do menu do titulo (ctxmenu).
     if (v > 0.001f) dkFundo(r, 14.0f, DK_BTN_FOCO, v * e);
     if (popL[i].icone) { dkIconeFoco(popL[i].icone, tx, ry + (lh - 20.0f) * 0.5f, 20.0f, NV_C_GLASS_FG_88, v, e); tx += 32.0f; }
@@ -6425,6 +6453,7 @@ static void desenhaPopAberto(float a, int saindo) {
       if (v > 0.001f) dkTexto(20, 400, i18n(popL[i].apoio), DK_TINTA_ESC(0xB3), tx, ry + 39.0f, larg, e * v);
     }
     if (popL[i].marcado) dkIconeFoco("aj_check", r.x + r.w - 36.0f, ry + (lh - 20.0f) * 0.5f, 20.0f, NV_C_GLASS_FG_88, v, e);
+    gfx_transforma_por(tr);
   }
   gfx_sem_recorte();
 }
@@ -6445,16 +6474,19 @@ static void desenhaCatForm(float dx, float a) {
   { float v = focoVisual(animForm[CF_CAMPO]);
     dkFundo(cp, 18.0f, DK_COR(0x0D, 0x0D, 0x10, 0xBF), a * (1.0f - v));
     dkAroBranco(cp, 18.0f, 0x35, a * (1.0f - v));
+    GfxTransforma tr = gfx_item_ini(cp, foco_vivo_escala(animForm, CF_CAMPO, aberto && !tecladoPara && catFormFoco == CF_CAMPO, 1.0f));
     dkSombraFoco(cp, 18.0f, v * a);
     dkFocoSeg(cp, 18.0f, v, a);
     dkIconeFoco("aj_keyboard", x0 + 20.0f, y + 21.0f, 22.0f, NV_C_GLASS_FG_88, v, a);
     if (catFormTxt[0]) dkTextoFoco(21, 600, catFormTxt, NV_C_TEXT_PRIMARY, x0 + 54.0f, y, 64.0f, 622.0f, v, a);
-    else dkTextoFoco(21, 400, i18n("Nome da categoria"), NV_C_GLASS_FG_66, x0 + 54.0f, y, 64.0f, 622.0f, v, a); }
+    else dkTextoFoco(21, 400, i18n("Nome da categoria"), NV_C_GLASS_FG_66, x0 + 54.0f, y, 64.0f, 622.0f, v, a);
+    gfx_transforma_por(tr); }
   y += 80.0f;
   for (c = CF_OK; c < CF_N; c++) {
     GfxRect r = { x, y, 0, 56.0f };
     if (!catFormTem(c)) continue;
-    agBotao(&r, IC[ren][c], i18n(ROT[ren][c]), animForm[c], a);
+    agBotao(&r, IC[ren][c], i18n(ROT[ren][c]), animForm[c],
+            fila_pose(animForm, 0, c, aberto && !tecladoPara && catFormFoco > CF_CAMPO ? catFormFoco : -1, MOVF_BOTAO), a);
     x += r.w + 12.0f;
   }
   spPisoLista = 0; spFim = y + 56.0f + 71.0f;
@@ -6524,6 +6556,11 @@ static float socialPergunta(float dx, float y0, float a, int alcance) {
 }
 
 
+// O movimento dos alvos da mesma fila (respostas, sessao, uma pilula sozinha).
+static MovPose socialPose(int i, float max) {
+  int g = socialIni(i);
+  return fila_pose(animFoco, g, i - g, aberto && foco >= 0 && foco < nSocial && socialIni(foco) == g ? foco - g : -1, max);
+}
 // UMA RESPOSTA da pergunta: a pilula de acao, em fila.
 static void desenhaResposta(int i, float dx, float y, float a) {
   static const struct { int tipo; const char *rot, *ic; } R[5] = {
@@ -6537,13 +6574,13 @@ static void desenhaResposta(int i, float dx, float y, float a) {
       if (j < i) x += agBotaoLargura(R[k].ic, i18n(R[k].rot)) + 12.0f; else eu = k;
     }
   r.x = x;
-  agBotao(&r, R[eu].ic, i18n(R[eu].rot), f, a);
+  agBotao(&r, R[eu].ic, i18n(R[eu].rot), f, socialPose(i, MOVF_BOTAO), a);
   if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, listaTopo(), listaBase(), ponteiroLinhaAba, NULL, i, 0);
 }
 // Uma pilula de acao sozinha na linha (D6-04 "Encontrar ou adicionar amigo").
 static void desenhaPilula(int i, float dx, float y, float a, const char *ic, const char *rot) {
   GfxRect r = { SP_X + dx + 32.0f, y, 0, 56.0f };
-  agBotao(&r, ic, i18n(rot), i < SP_MAX ? animFoco[i] : 0.0f, a);
+  agBotao(&r, ic, i18n(rot), i < SP_MAX ? animFoco[i] : 0.0f, socialPose(i, MOVF_BOTAO), a);
 }
 // "Ver as 6 indicações" (D1-11): 20/500 com a seta, 12 de recuo.
 static void desenhaRecMais(int i, float dx, float y, float a) {
@@ -6553,21 +6590,24 @@ static void desenhaRecMais(int i, float dx, float y, float a) {
   w = dkLargura(20, 500, rot);
   { GfxRect r = { x - 12.0f, y - 8.0f, w + 46.0f, 40.0f };
     float v = focoVisual(f);
+    GfxTransforma tr = movfoco_ini(r, socialPose(i, MOVF_BOTAO));
     dkSombraFoco(r, 20.0f, v * a);
     dkFocoSeg(r, 20.0f, v, a);
     dkTexto(20, 500, rot, NV_C_GLASS_FG, x, y, 0.0f, a * (1.0f - v));
     if (v > 0.001f) dkTexto(20, 500, rot, RESP_TINTA, x, y, 0.0f, a * v);
-    dkIconeFoco("aj_chevron-right", x + w + 5.0f, y + 4.0f, 17.0f, NV_C_GLASS_FG, v, a); }
+    dkIconeFoco("aj_chevron-right", x + w + 5.0f, y + 4.0f, 17.0f, NV_C_GLASS_FG, v, a);
+    movfoco_fim(tr); }
 }
 // A INDICACAO EM CARTAZ (D6-03/07): 148x222, o titulo em 18/600 e quem indicou.
 static void desenhaRecCartaz(int i, int col, int idx, float dx, float y, float a) {
   const RecItem *r = &recs[idx];
-  float f = i < SP_MAX ? animFoco[i] : 0.0f, v = focoVisual(f);
+  float f = i < SP_MAX ? animFoco[i] : 0.0f, v = focoVisual(f), tam = foco_tamanho(animFoco, i, aberto && foco == i);
   GfxRect c = { SP_X + dx + 32.0f + 172.0f * (float)col, y, 148.0f, 222.0f };
   char q[120];
   if (spPont) ponteiro_alvo_faixa(c.x, y, c.w, 292.0f, listaTopo(), listaBase(), ponteiroLinhaAba, NULL, i, 0);
-  capaArteLarg(dkCartazFoco(c, 14.0f, v, a), r->poster, 14.0f, c.w, a * (0.83f + 0.17f * v));
-  y += dkCartazDesce(c.h, v);
+  capaArteLarg(dkCartazFoco(c, 14.0f, v, tam, foco_vivo_toque(animFoco, i, aberto && foco == i), a),
+               r->poster, 14.0f, c.w, a * (0.83f + 0.17f * v));
+  y += dkCartazDesce(c.h, tam);
   dkTitulo(18, 600, r->titulo, NV_C_TEXT_PRIMARY, c.x, y + 232.0f, 148.0f, -0.45f, a);
   rostoIlha((GfxRect){ c.x, y + 264.0f, 28.0f, 28.0f }, r->deAvatar, r->deNome, r->de, 0, a, 0);
   snprintf(q, sizeof q, "%s %s", r->deNome, i18n("indicou"));
@@ -6611,7 +6651,8 @@ static void desenhaSessao(int i, float dx, float y, float a, Uint32 agora) {
   }
   if (l3[0]) dkTexto(20, 500, l3, NV_C_GLASS_FG_66, tx, y + 98.0f, 440.0f, a);
   for (k = 0; k < 2; k++) {
-    agBotao(&b, k ? NULL : "aj_play", i18n(k ? "Agora não" : "Entrar"), i + k < SP_MAX ? animFoco[i + k] : 0.0f, a);
+    agBotao(&b, k ? NULL : "aj_play", i18n(k ? "Agora não" : "Entrar"), i + k < SP_MAX ? animFoco[i + k] : 0.0f,
+            socialPose(i + k, MOVF_BOTAO), a);
     if (spPont) ponteiro_alvo_faixa(b.x, b.y, b.w, b.h, listaTopo(), listaBase(), ponteiroLinhaAba, NULL, i + k, 0);
     b.x += b.w + 12.0f; b.w = 0;
   }
@@ -6671,9 +6712,11 @@ static void desenhaVisivel(int i, float dx, float y, float a) {
   if (n < 0 || n > 2) n = 0;
   rot = i18n(ROT[n]);
   w = agBotaoLargura(n ? "aj_users" : "aj_lock", rot);
+  GfxTransforma tr = spLinha((GfxRect){ SP_X + dx + 32.0f, y, 696.0f, 76.0f }, i);
   visivelLinha(i, dx, y, 76.0f, "aj_eye", i18n("Quem vê sua atividade"), rot, 604.0f - w - 16.0f, a);
   visivelPilula(dx, y, 76.0f, n ? "aj_users" : "aj_lock", rot,
                 tintaEntre(NV_C_SOLID_ROW_FOCUS, NV_C_GLASS_SEG_ON, focoVisual(animFoco[i < SP_MAX ? i : 0])), a);
+  gfx_transforma_por(tr);
   // A escolha nasce por cima da pilula, com a borda direita na da coluna.
   if (foco == i) popChipR = (GfxRect){ SP_X + dx + 727.0f, y - 33.0f, 1.0f, 0.0f };
 }
@@ -6685,12 +6728,14 @@ static void desenhaAparecer(int i, float dx, float y, float alt, float a) {
   GfxRect t = { SP_X + dx + 32.0f + 626.0f, y + 20.5f, 56.0f, 32.0f };
   GfxRect b = { t.x + 4.0f + 24.0f * lig, t.y + 4.0f, 24.0f, 24.0f };
   (void)alt;
+  GfxTransforma tr = spLinha((GfxRect){ SP_X + dx + 32.0f, y, 696.0f, h }, i);
   visivelLinha(i, dx, y, h, "aj_radio", i18n("Busca de perfil"),
                i18n(recomenda_aparecer() == REC_APARECER_SIM ? "Seu perfil aparece na busca"
                                                              : "Seu perfil não aparece na busca"), 532.0f, a);
   if (lig < 1.0f) dkFundo(t, 16.0f, NV_C_GLASS_SEG_ON, (1.0f - lig) * a);
   dkFundo(t, 16.0f, NV_C_GREEN, lig * a);
   dkFundo(b, 12.0f, NV_C_TEXT_PRIMARY, a);
+  gfx_transforma_por(tr);
 }
 
 
@@ -6704,10 +6749,13 @@ static void desenhaAparecer(int i, float dx, float y, float alt, float a) {
 // =============================================================================
 
 // Botao redondo de 48 (x, user-plus, play, lixeira), com icone de 20.
-static void circBotao(GfxRect r, const char *ic, float f, float a) {
+static const MovPose POSE_PARADA = { 1.0f, 0.0f, 0.0f };
+static void circBotao(GfxRect r, const char *ic, float f, MovPose p, float a) {
   float v = focoVisual(f);
+  GfxTransforma tr = movfoco_ini(r, p);
   botaoSup(r, 0.5f, f, a);
   dkIconeBotao(ic, r.x + (r.w - 20.0f) * 0.5f, r.y + (r.h - 20.0f) * 0.5f, 20.0f, v, a);
+  movfoco_fim(tr);
 }
 // Duas linhas de uma fila (D4-01, D6-*): nome 21/600 em x+78 e apoio 20/500 em
 // $glass-fg-66 29 abaixo, o bloco centrado na altura `h`.
@@ -6727,6 +6775,7 @@ static void desenhaPorta(int i, float dx, float y, float alt, float a) {
   GfxRect d = { r.x + 16.0f, r.y + 16.0f, 46.0f, 46.0f };
   float fim = r.x + 647.0f;
   (void)alt;
+  GfxTransforma tr = spLinha(r, i);
   dkBranco(r, 18.0f, 0x08, a);
   dkAroBranco(r, 18.0f, 0x14, a);
   superficieItem(r, 18.0f / r.h, f, a);
@@ -6748,6 +6797,7 @@ static void desenhaPorta(int i, float dx, float y, float alt, float a) {
           tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, focoVisual(f)),
           r.x + 74.0f, r.y + 42.0f, fim - r.x - 74.0f, a);
   dkIcone("aj_chevron-right", r.x + 659.0f, r.y + 29.0f, 21.0f, NV_C_GLASS_FG_66, a);
+  gfx_transforma_por(tr);
 }
 
 // O nome do nivel em tres segmentos, e a frase do que cada um faz.
@@ -6781,11 +6831,13 @@ static void desenhaPrevia(int i, float dx, float y, float alt, float a, Uint32 a
   recomenda_perfil(&eu);
   if (eu.apelido[0]) snprintf(l2, sizeof l2, "@%s", eu.apelido);
   else snprintf(l2, sizeof l2, "%s", i18n("Ainda sem @apelido"));
+  GfxTransforma tr = spLinha(m, i);
   superficieItem(m, 14.0f / m.h, f, a);
   rostoIlha((GfxRect){ m.x + 14.0f, m.y + 12.0f, 48.0f, 48.0f }, pf ? pf->avatarUrl : "", nome, "eu", 0, a, agora);
   dkTexto(22, 700, nome, NV_C_GLASS_FG, m.x + 74.0f, m.y + 10.0f, 540.0f, a);
   dkTexto(20, 400, l2, NV_C_GLASS_FG_66, m.x + 74.0f, m.y + 38.0f, 540.0f, a);
   dkIcone("aj_pencil", m.x + 630.0f, m.y + 26.0f, 20.0f, NV_C_GLASS_FG_66, a);
+  gfx_transforma_por(tr);
 }
 
 // QUEM PODE VER O QUE VOCE ASSISTE: tres segmentos. ← → andam, OK escolhe. O de
@@ -6794,7 +6846,11 @@ static void desenhaPrevia(int i, float dx, float y, float alt, float a, Uint32 a
 static void desenhaAlcanceSeg(int i, float dx, float y, float alt, float a) {
   float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f, v = focoVisual(f);
   int cur = recomenda_alcance(), sel, k;
-  GfxRect t = { SP_X + dx + 48.0f, y + 37.0f, 664.0f, 46.0f };
+  // A frase do segmento: a de antes sai, a nova entra subindo.
+  static int fraseSel = -1, fraseAnt;
+  static float fraseSeg = 1.0f;
+  static unsigned fraseQ;
+  GfxRect t = { SP_X + dx + 48.0f + (aberto && foco == i ? bordaX.x : 0.0f), y + 37.0f, 664.0f, 46.0f };
   float sw = (t.w - 8.0f) / 3.0f;
   (void)alt;
   if (cur < 0 || cur > 2) cur = 0;
@@ -6809,14 +6865,23 @@ static void desenhaAlcanceSeg(int i, float dx, float y, float alt, float a) {
     const char *rot = i18n(ALC_SEG[k]);
     float lw = fminf(dkLargura(20, 600, rot), sw - (aceso ? 39.0f : 16.0f)), lx = sg.x + (sg.w - lw - (aceso ? 23.0f : 0.0f)) * 0.5f;
     if (aceso) dkFundo(sg, 19.0f, DK_COR(0x3C, 0x3C, 0x3F, 0xFF), a * (1.0f - vk));
+    // Os tres enchem o trilho: o segmento acende e afunda, sem crescer por cima do vizinho.
+    GfxTransforma tr = gfx_item_ini(sg, foco_vivo_escala(&alcCol, k, aberto && foco == i && alcCol == k, 1.0f));
     dkFocoSeg(sg, 19.0f, vk, a);
     if (aceso) { dkIconeFoco("aj_check", lx, sg.y + 10.5f, 17.0f, NV_C_GLASS_FG, vk, a); lx += 23.0f; }
     dkTextoFoco(20, 600, rot, cor, lx, sg.y, sg.h, sw - (aceso ? 39.0f : 16.0f), vk, a);
+    gfx_transforma_por(tr);
 #ifdef NV_TOUCH_UI
     toqueSocialAlvo(i, k, sg);
 #endif
   }
-  dkTexto(20, 400, i18n(ALC_FRASE[sel]), NV_C_GLASS_FG_66, t.x, y + 95.0f, 664.0f, a);
+  if (sel != fraseSel) { fraseAnt = fraseSel; fraseSeg = fraseSel < 0 ? 1.0f : 0.0f; fraseSel = sel; }
+  else if (fraseQ != anim_quadro_id) fraseSeg = anim_dt_quadro > 0.0f ? fminf(1.0f, fraseSeg + anim_dt_quadro) : 1.0f;
+  fraseQ = anim_quadro_id;
+  if (fraseSeg < 1.0f && mov_texto_sai(fraseSeg) > 0.0f)
+    dkTexto(20, 400, i18n(ALC_FRASE[fraseAnt]), NV_C_GLASS_FG_66, t.x, y + 95.0f, 664.0f, a * mov_texto_sai(fraseSeg));
+  { float en = fraseSeg < 1.0f ? mov_texto_entra(fraseSeg) : 1.0f;
+    if (en > 0.0f) dkTexto(20, 400, i18n(ALC_FRASE[sel]), NV_C_GLASS_FG_66, t.x, y + 95.0f + mov_texto_dy(en), 664.0f, a * en); }
 }
 
 // --- CONTAS LIGADAS ----------------------------------------------------------
@@ -6905,10 +6970,12 @@ static void desenhaConta(int i, float dx, float y, float alt, float a, Uint32 ag
   toqueSocialAlvo(i, 0, (GfxRect){ x0, y, 696.0f, h });
 #endif
   w = agBotaoLargura(ic, i18n(pilula));
+  GfxTransforma tr = spLinha((GfxRect){ x0, y, 696.0f, h }, i);
   visivelLinha(i, dx, y, h, "aj_link", SERVICO[sv].nome, sub, 588.0f - w, a);
   px = visivelPilula(dx, y, h, ic, i18n(pilula),
                      tintaEntre(NV_C_GLASS_CHIP, NV_C_GLASS_SEG_ON, focoVisual(i < SP_MAX ? animFoco[i] : 0.0f)),
                      a * (reduz ? suave(t / 0.4f) : 0.35f + 0.65f * suave((t - 0.5f) / 0.5f)));
+  gfx_transforma_por(tr);
   if (indo) {
     // VINCULANDO: o ponto do Nuvio e o do servico, um em volta do outro.
     float ang = reduz ? 0.0f : (float)(agora % 900u) / 900.0f * 6.2832f, ox = px - 22.0f, oy = y + h * 0.5f;
@@ -6953,11 +7020,13 @@ static void desenhaAdicionar(float dx, float a) {
   GfxRect cp = { x0, y, 696.0f, 56.0f }, c = { x0, y + 72.0f, 696.0f, 260.0f };
   int k;
   dkTitulo(28, 600, i18n("Adicionar amigo"), NV_C_TEXT_PRIMARY, x0, SP_Y + 112.0f, 696.0f, -0.65f, a);
+  GfxTransforma tr = gfx_item_ini(cp, foco_vivo_escala(animAdd, AD_CAMPO, aberto && !pessoas_aberto() && addFoco == AD_CAMPO, 1.0f));
   if (v > 0.01f) dkSombraFoco(cp, 28.0f, v * a);
   dkFundo(cp, 28.0f, NV_C_GLASS_CHIP, (1.0f - v) * a);
   dkFocoSeg(cp, 28.0f, v, a);
   dkIconeFoco("aj_search", x0 + 16.0f, y + 17.0f, 22.0f, NV_C_GLASS_FG_88, v, a);
   dkTextoFoco(21, 600, i18n("Nome ou código do amigo"), NV_C_GLASS_FG_66, x0 + 50.0f, y, 56.0f, 630.0f, v, a);
+  gfx_transforma_por(tr);
   dkBranco(c, 22.0f, 0x09, a);
   dkAroBranco(c, 22.0f, 0x15, a);
   dkTexto(20, 500, i18n("Seu código"), NV_C_GLASS_FG_66, x0 + 24.0f, c.y + 24.0f, 648.0f, a);
@@ -6967,7 +7036,8 @@ static void desenhaAdicionar(float dx, float a) {
   for (k = AD_CELULAR; k < AD_N; k++) {
     GfxRect r = { x, c.y + 180.0f, 0, 56.0f };
     if (!addTem(k)) continue;
-    agBotao(&r, IC[k], i18n(ROT[k]), animAdd[k], a);
+    agBotao(&r, IC[k], i18n(ROT[k]), animAdd[k],
+            fila_pose(animAdd, 0, k, aberto && !pessoas_aberto() && addFoco > AD_CAMPO ? addFoco : -1, MOVF_BOTAO), a);
     x += r.w + 12.0f;
   }
   spPisoLista = 0; spFim = c.y + 262.0f;
@@ -6983,11 +7053,12 @@ static void desenhaSugLinha(int i, int idx, float dx, float y, float a, Uint32 a
   char origem[128];
   rec_sugestao_origem(origem, sizeof origem, sg);
   rostoIlha((GfxRect){ x0 + 14.0f, y + 14.0f, 48.0f, 48.0f }, sg->avatar, sg->nome, sg->id, 0, a, agora);
+  MovPose pose = socialPose(i, MOVF_BOTAO);
   if (v > 0.001f) {
     GfxRect p = { x0 + 682.0f - w, y + 10.0f, w, 56.0f };
-    agBotao(&p, "aj_user-plus", i18n("Adicionar"), f, a * v);
+    agBotao(&p, "aj_user-plus", i18n("Adicionar"), f, pose, a * v);
   }
-  if (v < 0.999f) circBotao((GfxRect){ x0 + 634.0f, y + 14.0f, 48.0f, 48.0f }, "aj_user-plus", 0.0f, a * (1.0f - v));
+  if (v < 0.999f) circBotao((GfxRect){ x0 + 634.0f, y + 14.0f, 48.0f, 48.0f }, "aj_user-plus", 0.0f, POSE_PARADA, a * (1.0f - v));
   pessoaTexto(x0, y, 76.0f, v > 0.5f ? 588.0f - w : 540.0f, sg->nome, origem, 0.0f, a);
 }
 
@@ -7001,8 +7072,9 @@ static void desenhaPedidoLinha(int i, int idx, float dx, float y, float a, Uint3
   GfxRect p = { xb.x - 16.0f - w, y + 10.0f, w, 56.0f };
   rostoIlha((GfxRect){ x0 + 14.0f, y + 14.0f, 48.0f, 48.0f }, pp->avatar, nome, pp->pub, 0, a, agora);
   pessoaTexto(x0, y, 76.0f, p.x - 16.0f - (x0 + 78.0f), nome, pp->bio[0] ? pp->bio : i18n("Quer ser seu amigo"), 0.0f, a);
-  agBotao(&p, "aj_check", i18n("Aceitar"), foco_vivo(&pedCol, i * 2, aberto && foco == i && pedCol == 0), a);
-  circBotao(xb, "aj_x", foco_vivo(&pedCol, i * 2 + 1, aberto && foco == i && pedCol == 1), a);
+  { int na = aberto && foco == i ? pedCol : -1;
+    agBotao(&p, "aj_check", i18n("Aceitar"), foco_vivo(&pedCol, i * 2, na == 0), fila_pose(&pedCol, i, 0, na, MOVF_BOTAO), a);
+    circBotao(xb, "aj_x", foco_vivo(&pedCol, i * 2 + 1, na == 1), fila_pose(&pedCol, i, 1, na, MOVF_CIRCULO), a); }
 #ifdef NV_TOUCH_UI
   toqueSocialAlvo(i, 0, p);
   toqueSocialAlvo(i, 1, xb);
@@ -7018,10 +7090,11 @@ static void desenhaAmigoLinha(int i, int idx, float dx, float y, float a, Uint32
   const SvAmigo *am = (cttSv[idx] >= 0) ? socialvis_amigo(cttSv[idx]) : NULL;
   int vivo = am && am->agora && am->nTit > 0;
   char linha2[260];
+  GfxTransforma tr = spLinha((GfxRect){ x0, y, 696.0f, h }, i);
   superficieItem((GfxRect){ x0, y, 696.0f, h }, SP_LINHA_RAIO / h, f, a);
   rostoIlha((GfxRect){ x0 + 14.0f, y + 13.0f, 48.0f, 48.0f },
             am ? am->avatar : c->avatar, c->nome, c->id, vivo, a, agora);
-  if (vivo) { larg = 540.0f; circBotao((GfxRect){ x0 + 634.0f, y + 13.0f, 48.0f, 48.0f }, "aj_play", 0.0f, a); }
+  if (vivo) { larg = 540.0f; circBotao((GfxRect){ x0 + 634.0f, y + 13.0f, 48.0f, 48.0f }, "aj_play", 0.0f, POSE_PARADA, a); }
   if (am && am->nTit > 0) {
     char st[160];
     const SvEvento *e = &am->tit[0];
@@ -7038,6 +7111,7 @@ static void desenhaAmigoLinha(int i, int idx, float dx, float y, float a, Uint32
     if (nw + 12.0f + rec_selo_pessoa_largura(c->selo) <= larg)
       rec_selo_pessoa(x0 + 78.0f + nw + 12.0f, y + 10.0f + (25.0f - BADGE_H) * 0.5f, c->selo, a);
   }
+  gfx_transforma_por(tr);
 }
 
 // ATIVIDADE VAZIA (D5-04): diz o que vai aparecer e oferece o caminho.
@@ -7063,6 +7137,7 @@ static void desenhaAtvLinha(int i, float dx, float y, float a, Uint32 agora) {
   float x0 = SP_X + dx + 32.0f, tx = x0 + 78.0f, larg = 524.0f;
   char linha[220], ep[24], q[48], tit[220];
   if (!e) return;
+  GfxTransforma tr = spLinha((GfxRect){ x0, y, 696.0f, SPA_H }, i);
   superficieItem((GfxRect){ x0, y, 696.0f, SPA_H }, 16.0f / SPA_H, f, a);
   rostoIlha((GfxRect){ x0 + 14.0f, y + 28.5f, 48.0f, 48.0f },
             e->pessoaAvatar, e->pessoaNome, e->pessoaId, e->acao == SV_AGORA, a, agora);
@@ -7084,22 +7159,26 @@ static void desenhaAtvLinha(int i, float dx, float y, float a, Uint32 agora) {
     dkTexto(20, 400, i18n(socialvis_verbo(e)), tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, focoVisual(f)), tx + nw + 7.0f, y + 12.0f, larg - nw - 7.0f, a);
     dkTexto(20, 500, tit, NV_C_GLASS_FG, tx, y + 42.0f, larg, a);
     if (linha[0]) dkTexto(20, 400, metaEspacada(linha, 1, tit, sizeof tit), tintaEntre(NV_C_GLASS_FG_62, NV_C_GLASS_FG, focoVisual(f)), tx, y + 71.0f, larg, a); }
+  gfx_transforma_por(tr);
 }
 
 // PILULA DE ACAO (D3-05, D4-*, D5-04, D7-*): 56 de altura, 24 de recuo, icone
 // de 20 e 10 ate o rotulo. r->w == 0: a largura sai do texto; r->x < 0: centra
-// em -r->x. A largura nao muda com o foco, para a fila nao andar.
+// em -r->x. A largura nao muda com o foco, para a fila nao andar; quem cresce e o botao
+// inteiro, na pose `p` da fileira (fila_pose).
 static float agBotaoLargura(const char *ic, const char *rot) {
   return ceilf(48.0f + (ic ? 30.0f : 0.0f) + dkLargura(21, 600, rot));
 }
-static void agBotao(GfxRect *r, const char *ic, const char *rot, float f, float a) {
+static void agBotao(GfxRect *r, const char *ic, const char *rot, float f, MovPose p, float a) {
   float v = focoVisual(f), tx;
   if (r->w <= 0.0f) r->w = agBotaoLargura(ic, rot);
   if (r->x < 0.0f) r->x = -r->x - r->w * 0.5f;
+  GfxTransforma tr = movfoco_ini(*r, p);
   botaoSup(*r, 0.5f, f, a);
   tx = r->x + 24.0f;
   if (ic) { dkIconeBotao(ic, tx, r->y + (r->h - 20.0f) * 0.5f, 20.0f, v, a); tx += 30.0f; }
   dkRotuloBotao(rot, tx, r->y, r->h, r->x + r->w - 22.0f - tx, v, a);
+  movfoco_fim(tr);
 }
 // Cabecalho de grupo da Agenda: 48 de altura, o rotulo 20/500 e o fio #313134.
 static void agGrupo(float dx, float y, int g, int primeiro, float a) {
@@ -7123,6 +7202,8 @@ static void agLinha(float dx, float y, const AgItem *it, int i, float f, float a
   if (!ultimo) dkFundo((GfxRect){ x0 + 15.0f, y + 55.0f, 2.0f, 41.0f }, 0.0f, trilho, a);
   dkFundo(d, 8.5f, prox ? NV_C_HOME21_C_F6F6FA : NV_C_HOME21_C_181A20, a);
   dkAro(d, 8.5f, 3.0f, prox ? NV_C_HOME21_C_539AC1 : NV_C_HOME21_C_62656D, a);
+  // So o cartao afunda: o fio do tempo e o ponto ficam.
+  GfxTransforma tr = spLinha((GfxRect){ x0 + 42.0f, y + 4.0f, 654.0f, 89.0f }, i);
   superficieItem((GfxRect){ x0 + 42.0f, y + 4.0f, 654.0f, 89.0f }, 16.0f / 89.0f, f, a);
   agendaui_dock_arte(ar, it, 10.0f, a);
   agendaui_dock_textos(it, data, sizeof data, ep, sizeof ep);
@@ -7133,6 +7214,7 @@ static void agLinha(float dx, float y, const AgItem *it, int i, float f, float a
   sino = agendaui_dock_sino(it);
   if (sino) dkIcone(sino == 2 ? "aj_bell-ring" : "aj_bell", x0 + 658.0f, y + 38.0f, 22.0f,
                     sino == 2 ? NV_C_GLASS_FG : tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, focoVisual(f)), a);
+  gfx_transforma_por(tr);
 }
 static float cartaoEstado(float dx, float y, const char *ic, const char *tit, const char *txt,
                           const char *ic1, const char *rot1, const char *ic2, const char *rot2, float a);
@@ -7142,17 +7224,19 @@ static void desenhaAgMes(float dx, float a) {
   static const char *F[3] = { "Tudo", "Séries", "Filmes" };
   float x0 = SP_X + dx + 32.0f, x = x0, y, base = listaBase();
   GfxRect v = { x0, SP_Y + 112.0f, 48.0f, 48.0f };
-  circBotao(v, "aj_arrow-left", agMesAnim[0], a);
+  circBotao(v, "aj_arrow-left", agMesAnim[0], fila_pose(agMesAnim, 0, 0, aberto && agMesLin == 0 ? 0 : -1, MOVF_CIRCULO), a);
   if (spPont) ponteiro_alvo(v.x, v.y, v.w, v.h, ponteiroAgMes, ponteiroAgMesOk, 0, 0);
   dkTexto(21, 500, i18n("Agenda completa"), NV_C_TEXT_PRIMARY, x0 + 60.0f, SP_Y + 124.0f, 600.0f, a);
   for (int k = 0; k < 3; k++) {
     const char *rot = i18n(F[k]);
     float f = agMesAnim[1 + k], fv = focoVisual(f);
     GfxRect r = { x, SP_Y + 170.0f, ceilf(48.0f + dkLargura(21, 500, rot)), 56.0f };
+    GfxTransforma tr = movfoco_ini(r, fila_pose(agMesAnim, 1, k, aberto && agMesLin == 1 ? agMesChip : -1, MOVF_BOTAO));
     if (k == agMesFiltro) dkFundo(r, 28.0f, dkCorFocoLinha(), a * (1.0f - fv));
     else dkFundo(r, 28.0f, NV_C_GLASS_CHIP, a * (1.0f - fv));
     if (fv > 0.001f) botaoSup(r, 0.5f, f, a * fv);
     dkRotuloBotao(rot, r.x + 24.0f, r.y, r.h, 0.0f, fv, a);
+    movfoco_fim(tr);
     if (spPont) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroAgMes, ponteiroAgMesOk, 1, k);
     x += r.w + 12.0f;
   }
@@ -7179,12 +7263,14 @@ static void desenhaAgMes(float dx, float a) {
       }
       if (y + AGMES_ROW_H > AGMES_TOPO - 6.0f && y < base) {
         GfxRect r = { x0, y, 696.0f, AGMES_ROW_H };
+        GfxTransforma tr = gfx_item_ini(r, foco_vivo_escala(agMesAnim, 4 + i, aberto && agMesLin == 2 + i, 1.0f));
         superficieItem(r, 16.0f / AGMES_ROW_H, agMesAnim[4 + i], a);
         agendaui_dock_arte((GfxRect){ x0 + 14.0f, y + 10.0f, 112.0f, 63.0f }, it, 14.0f, a);
         agendaui_dock_dia(it, sub, sizeof sub, ep, sizeof ep);
         snprintf(tit, sizeof tit, ep[0] ? "%s \xc2\xb7 %s" : "%s", it->titulo[0] ? it->titulo : i18n("Série"), ep);
         dkTexto(21, 600, tit, NV_C_TEXT_PRIMARY, x0 + 142.0f, y + 15.0f, 540.0f, a);
         dkTexto(20, 500, sub, NV_C_GLASS_FG_66, x0 + 142.0f, y + 44.0f, 540.0f, a);
+        gfx_transforma_por(tr);
         if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, AGMES_TOPO, base, ponteiroAgMes, ponteiroAgMesOk, 2 + i, 0);
       }
       y += AGMES_PASSO;
@@ -7208,7 +7294,8 @@ static float cartaoEstado(float dx, float y, const char *ic, const char *tit, co
     const char *rot = k ? rot2 : rot1;
     GfxRect b = { -cx, y + 211.0f + 72.0f * (float)k, 0, 56.0f };
     if (!rot) break;
-    agBotao(&b, k ? ic2 : ic1, i18n(rot), animFoco[k], a);
+    // Um embaixo do outro: cada um e a sua propria fileira.
+    agBotao(&b, k ? ic2 : ic1, i18n(rot), animFoco[k], fila_pose(animFoco, -10 - k, 0, aberto && foco == k ? 0 : -1, MOVF_BOTAO), a);
     if (spPont) ponteiro_alvo(b.x, b.y, b.w, b.h, ponteiroLinhaAba, NULL, k, 0);
   }
   return y + h;
@@ -7237,12 +7324,14 @@ static float desenhaAgendaVazia(float dx, float y, float a) {
 static void toqueEditarFocar(int i, int b) { editLin = i; editCol = b; }
 static void toqueEditarOk(int i, int b) { toqueEditarFocar(i, b); editarAtivar(); }
 #endif
-static void editBotao(GfxRect r, const char *ic, float f, int sem, unsigned cor, float a) {
+static void editBotao(GfxRect r, const char *ic, float f, MovPose p, int sem, unsigned cor, float a) {
   float v = focoVisual(f);
+  GfxTransforma tr = movfoco_ini(r, p);
   dkFundo(r, r.h * 0.5f, sem ? DK_COR(0xFF, 0xFF, 0xFF, 0x04) : NV_C_GLASS_INFO, a * (1.0f - v));
   dkAroBranco(r, r.h * 0.5f, 0x0F, a * (1.0f - v));
   dkFocoSeg(r, r.h * 0.5f, v, a);
   dkIconeFoco(ic, r.x + 12.0f, r.y + 12.0f, 22.0f, sem ? NV_C_GLASS_FG_32 : cor, v, a);
+  movfoco_fim(tr);
 }
 static void desenhaEditar(float dx, float a) {
   int ids[SP_ABA_N], n = editIds(ids), i, c;
@@ -7259,10 +7348,9 @@ static void desenhaEditar(float dx, float a) {
     GfxRect lr;
     y = SPE_TOPO + editLugar[id] * SPE_PASSO;
     lr = (GfxRect){ x0, y, 696.0f, SPE_LIN_H };
-    if (naLinha) {
-      dkFundo(lr, 20.0f, NV_C_GLASS_INFO, a);
-      if (id == editMovAba) dkAro(lr, 20.0f, 1.0f, NV_C_GLASS_DIVIDER, a);
-    }
+    { float lz = foco_vivo(editLugar, id, naLinha);   // a linha acende e apaga no lugar
+      if (lz > 0.004f) dkFundo(lr, 20.0f, NV_C_GLASS_INFO, lz * a);
+      if (lz > 0.004f && id == editMovAba) dkAro(lr, 20.0f, 1.0f, NV_C_GLASS_DIVIDER, lz * a); }
     if (id == SP_ABA_SENSE) senseMarca((GfxRect){ x0 + 20.0f, y + 23.0f, 22.0f, 22.0f }, al);
     else dkIcone(iconeAba(id), x0 + 20.0f, y + 23.0f, 22.0f, NV_C_TEXT_PRIMARY, al);
     if (sub) {
@@ -7277,7 +7365,7 @@ static void desenhaEditar(float dx, float a) {
 #ifdef NV_TOUCH_UI
       if (aberto && entrada > .999f && trocaT > .999f) ponteiro_alvo(r.x, r.y, r.w, r.h, toqueEditarFocar, toqueEditarOk, i, c);
 #endif
-      editBotao(r, ic, editAnim[id][c], sem, c == 0 && !lig ? NV_C_GLASS_FG_62 : NV_C_GLASS_FG_88, a);
+      editBotao(r, ic, editAnim[id][c], fila_pose(editAnim, id, c, aberto && naLinha ? editCol : -1, MOVF_CIRCULO), sem, c == 0 && !lig ? NV_C_GLASS_FG_62 : NV_C_GLASS_FG_88, a);
     }
   }
   y = SPE_TOPO + (float)n * SPE_PASSO;
@@ -7303,8 +7391,10 @@ static void desenhaExcluirCat(float x0, float y, float a) {
     const char *rot = i18n(popL[i].rot), *ic = i ? "aj_trash-2" : NULL;
     float v = focoVisual(popAnim[i]);
     GfxRect r = { x, y + 121.0f, agBotaoLargura(ic, rot), 56.0f };
-    if (i == 0) agBotao(&r, ic, rot, popAnim[i], a);
+    MovPose pose = fila_pose(popAnim, 0, i, pop ? popFoco : -1, MOVF_BOTAO);
+    if (i == 0) agBotao(&r, ic, rot, popAnim[i], pose, a);
     else {
+      GfxTransforma tr = movfoco_ini(r, pose);
       // Excluir em repouso e a pilula avermelhada; em foco, a mesma dos botoes.
       dkFundo(r, 28.0f, DK_COR(0xF8, 0x75, 0x75, 0x17), a * (1.0f - v));
       if (v > 0.001f) { dkSombraFoco(r, 28.0f, v * a); dkFundo(r, 28.0f, DK_BTN_FOCO, v * a); }
@@ -7312,6 +7402,7 @@ static void desenhaExcluirCat(float x0, float y, float a) {
       if (v > 0.001f) dkIconeBotao(ic, r.x + 24.0f, r.y + 18.0f, 20.0f, 1.0f, a * v);
       dkTextoEm(21, 500, rot, DK_COR(0xFF, 0xB4, 0xB4, 0xFF), r.x + 54.0f, r.y, r.h, 0.0f, a * (1.0f - v));
       if (v > 0.001f) dkRotuloBotao(rot, r.x + 54.0f, r.y, r.h, 0.0f, 1.0f, a * v);
+      movfoco_fim(tr);
     }
     if (a > 0.99f) ponteiro_alvo(r.x, r.y, r.w, r.h, focoExcluirCat, okExcluirCat, i, popCat);
     x += r.w + 12.0f;
@@ -7336,7 +7427,7 @@ static void desenhaGerCats(float dx, float a) {
     float yd = y + (alt - 48.0f) * 0.5f, w = agBotaoLargura("aj_pencil", ren);
     GfxRect d = { x0 + 14.0f, yd, 48.0f, 48.0f }, p = { x0 + 618.0f - w, y + 10.0f, w, 56.0f };
     if (exc && id == popCat) {
-      desenhaExcluirCat(x0, y, a * (ajustes_animacoes_reduzidas() ? 1.0f : anim_suave(popEntrada)));
+      desenhaExcluirCat(x0, y, a * popEntrada);
       y += CAT_EXC_H + 8.0f;
       continue;
     }
@@ -7346,15 +7437,18 @@ static void desenhaGerCats(float dx, float a) {
     dkIcone("aj_folder", d.x + 13.0f, d.y + 13.0f, 22.0f, NV_C_TEXT_PRIMARY, a);
     pessoaTexto(x0, y, alt, exc ? 604.0f : p.x - 16.0f - (x0 + 78.0f), nome ? i18n(nome) : "", sub, 0.0f, a);
     if (!exc) {
-      agBotao(&p, "aj_pencil", ren, animGer[i][0], a);
-      circBotao((GfxRect){ x0 + 634.0f, y + 14.0f, 48.0f, 48.0f }, "aj_trash-2", animGer[i][1], a);
+      int na = aberto && !pop && !catForm && gerLin == i ? gerCol : -1;
+      agBotao(&p, "aj_pencil", ren, animGer[i][0], fila_pose(animGer, i, 0, na, MOVF_BOTAO), a);
+      circBotao((GfxRect){ x0 + 634.0f, y + 14.0f, 48.0f, 48.0f }, "aj_trash-2", animGer[i][1],
+                fila_pose(animGer, i, 1, na, MOVF_CIRCULO), a);
     }
     y += alt + 8.0f;
   }
   spPisoLista = 1; spFim = y;
   if (!exc) {
     GfxRect b = { x0, y, 0, 56.0f };
-    agBotao(&b, "aj_plus", i18n("Nova categoria"), animGer[n < SORG_CAT_MAX ? n : SORG_CAT_MAX][0], a);
+    agBotao(&b, "aj_plus", i18n("Nova categoria"), animGer[n < SORG_CAT_MAX ? n : SORG_CAT_MAX][0],
+            fila_pose(animGer, -1, 0, aberto && !pop && !catForm && gerLin >= n ? 0 : -1, MOVF_BOTAO), a);
     spFim = b.y + 56.0f;
   }
 }
@@ -7371,7 +7465,8 @@ static void desenhaSimklCartao(float x0, float y, float a) {
   dkTexto(21, 400, i18n("Conecte o Simkl para ver o que salvou em outros dispositivos."), NV_C_GLASS_FG_66,
           c.x + 24.0f, c.y + 61.0f, 648.0f, a);
   { GfxRect b = { c.x + 24.0f, c.y + 98.0f, 0, 56.0f };
-    agBotao(&b, "aj_qr-code", i18n("Ligar o Simkl"), animFoco[k], a);
+    agBotao(&b, "aj_qr-code", i18n("Ligar o Simkl"), animFoco[k],
+            fila_pose(animFoco, -12, 0, aberto && foco == simklIdx() ? 0 : -1, MOVF_BOTAO), a);
     if (spPont) ponteiro_alvo(b.x, b.y, b.w, b.h, ponteiroLinhaAba, NULL, simklIdx(), 0); }
 }
 // ESTADO VAZIO da Dock (D4-05, D5-04): o icone em y208, a frase 38/600 e o apoio
@@ -7386,7 +7481,7 @@ static float desenhaVazioDock(float dx, const char *ic, float tam, const char *t
   y += dkBloco(21, 400, i18n(txt), NV_C_GLASS_FG_66, x0, y, 696.0f, a, 3) - 26.0f + 25.0f + 16.0f;
   if (rotB) {
     GfxRect b = { x0, y, 0, 56.0f };
-    agBotao(&b, icB, i18n(rotB), f, a);
+    agBotao(&b, icB, i18n(rotB), f, fila_pose(animFoco, -13, 0, aberto && foco == 0 ? 0 : -1, MOVF_BOTAO), a);
     if (spPont) ponteiro_alvo(b.x, b.y, b.w, b.h, ponteiroLinhaAba, NULL, 0, 0);
   }
   return y + 56.0f;
@@ -7530,7 +7625,8 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
   // Vidro sem desfoque (aparelho que nao aguenta): nada precisa do fundo limpo, e o veu
   // vai assado como no Solido. Era uma camada de tela inteira a mais por quadro.
   int assado = !vid || (!painelAmigos() && !gfx_modal_blur_possivel());
-  int parado = podeParar && aberto && entrada >= 0.999f && spVeuFator() >= 0.999f &&
+  // A mola cruza o 1 ainda andando: a copia espera a caixa parar.
+  int parado = podeParar && aberto && entrada >= 0.999f && fabsf(entradaV) < 0.08f && spVeuFator() >= 0.999f &&
                gfx_snap_ok() && !gfx_snap_ativo();
   const char *motivo = "";
   if (!parado) {
@@ -7743,14 +7839,16 @@ static float senseFaseAgora(void) {
 
 // Pilula de acao dentro de um cartao do Sense: em foco, a pilula clara com a
 // tinta escura. A largura sai em r->w.
-static void sensePilula(GfxRect *r, const char *ic, const char *rot, int peso, float pad, float f, float a) {
+static void sensePilula(GfxRect *r, const char *ic, const char *rot, int peso, float pad, float f, MovPose p, float a) {
   float v = focoVisual(f), tx = r->x + pad + (ic ? 30.0f : 0.0f), tw = dkLargura(21, peso, rot);
   r->w = tx - r->x + tw + pad;
+  GfxTransforma tr = movfoco_ini(*r, p);
   botaoSup(*r, 0.5f, f, a);
   if (ic && v < 0.999f) dkIcone(ic, r->x + pad, r->y + (r->h - 20.0f) * 0.5f, 20.0f, NV_C_GLASS_FG_88, a * (1.0f - v));
   if (ic && v > 0.001f) gfx_icone((GfxRect){ r->x + pad, r->y + (r->h - 20.0f) * 0.5f, 20.0f, 20.0f }, ic, DK_BTN_TINTA_F, a * v);
   if (v < 0.999f) dkTextoEm(21, peso, rot, NV_C_GLASS_FG, tx, r->y, r->h, 0.0f, a * (1.0f - v));
   if (v > 0.001f) dkTextoEm(21, peso, rot, DK_COR(0x10, 0x18, 0x29, 0xFF), tx, r->y, r->h, 0.0f, a * v);
+  movfoco_fim(tr);
 }
 
 // O CAMPO (RTtYK, spq0P): #0C1220 a 80 % com o azul leve a esquerda. Em foco vira
@@ -7801,6 +7899,7 @@ static void senseCabecalho(float lx, float y0, float w, const char *h, const cha
 static void senseLinhaCampo(GfxRect r, float a) {
   float f = senseFocoCol(0, 0, 0), p = senseCampoPapel(f);
   if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 0, 0);
+  GfxTransforma tr = gfx_item_ini(r, senseEscCol(0, 0, 0, 1.0f));
   senseCampo(r, f, a);
   if (senseFrase[0]) senseDesenharFrase(r, r.x + 20.0f, r.w - 84.0f, f, a);   /* D8-07: digitando, sem microfone */
   else {
@@ -7809,6 +7908,7 @@ static void senseLinhaCampo(GfxRect r, float a) {
     senseDesenharFrase(r, r.x + 54.0f, r.w - 130.0f, f, a);
   }
   senseDesenharEnviar((GfxRect){ r.x + r.w - 48.0f, r.y + 12.0f, 40.0f, 40.0f }, f, a);
+  gfx_transforma_por(tr);
 }
 // FILTROS de ponta a ponta, com "3 perguntas" na frente. O aplicado tem a linha
 // de 2; o que tem o foco vira pilula clara e abre lugar para si (ejLNw).
@@ -7823,12 +7923,14 @@ static void senseLinhaFiltros(float lx, float y, float w, int row, float a) {
     tot += ws[c] + 28.0f * fs[c];
   }
   vao = fmaxf(12.0f, (w - tot) / (float)SPSENSE_CH_N);
+  if (aberto && foco == row) x += bordaX.x;
   for (c = 0; c <= SPSENSE_CH_N; c++) {
     const char *rot = i18n(c ? SENSE_CH_ROT[c - 1] : FT_SENSE_TRES_PERGUNTAS);
     int ativo = c && senseChip == c - 1, k;
     float v = fs[c], lc = ws[c] + 28.0f * v, tx = x + 14.0f * v;
     GfxRect p = { x, y + 1.0f, lc, 40.0f };
     if (spPont) ponteiro_alvo_faixa(x - 11.0f * (1.0f - v), y, lc + 22.0f * (1.0f - v), 42.0f, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, c);
+    GfxTransforma tr = gfx_item_ini(p, senseEscCol(row, c, senseChipCol, NV_FOCUS_SCALE));
     if (v > 0.001f) { dkSombraFoco(p, 20.0f, v * a); dkFundo(p, 20.0f, DK_BTN_FOCO, v * a); }
     for (k = 0; k < 2; k++) {
       float al = a * (k ? v : 1.0f - v);
@@ -7838,6 +7940,7 @@ static void senseLinhaFiltros(float lx, float y, float w, int row, float a) {
       dkTitulo(19, ativo ? 600 : 500, rot, cor, tx + (c ? 0.0f : 30.0f), y + 9.5f, 0.0f, c ? -0.5f : 0.0f, al);
     }
     if (ativo) dkFundo((GfxRect){ x, y + 40.0f, ws[c], 2.0f }, 0.0f, NV_C_GLASS_FG, a * (1.0f - v));
+    gfx_transforma_por(tr);
     x += lc + vao;
   }
 }
@@ -7851,17 +7954,16 @@ static void senseSaudacaoNome(char *s, size_t tam) {
 static float senseDesenharNota(float x, float y, float w, float a) {
   static int vivo;
   static Uint32 t0;
+  const float yFim = y;   // a nota sobe ate o lugar; quem vem embaixo nao anda com ela
   if (!senseFraseVoltou || !senseFrase[0]) { vivo = 0; return y; }
   if (!vivo) { vivo = 1; t0 = SDL_GetTicks(); }
-  if (!ajustes_animacoes_reduzidas()) {   /* entra em 180 ms (atualizacao de 15/12) */
-    float u = (float)(SDL_GetTicks() - t0) / 180.0f;
-    if (u < 1.0f) a *= 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);
-  }
+  { float en = anim_chegar((float)(SDL_GetTicks() - t0) / 1000.0f);
+    a *= en; y += (1.0f - en) * (float)NV_MOTION_ENTER_DY; }
   { GfxRect n = { x, y + 24.0f, w, 45.0f };
     dkFundo(n, NV_R_CARD, NV_C_GLASS_CHIP, a);
     dkIcone("aj_corner-up-left", n.x + 16.0f, n.y + 13.0f, 20.0f, NV_C_GLASS_FG_88, a);
     dkTexto(21, 400, i18n("Seu pedido continua no campo."), NV_C_GLASS_FG_66, n.x + 48.0f, n.y + 10.0f, w - 64.0f, a); }
-  return y + 69.0f;
+  return yFim + 69.0f;
 }
 // A caixa dos avisos do Sense: #FFFFFF08, fio, raio 20, icone e titulo.
 static void senseCaixaAviso(GfxRect cr, const char *ic, unsigned corIc, const char *tit, int peso, float pad, int fio, float a) {
@@ -7887,7 +7989,7 @@ static void senseDesenharCalibrar(GfxRect cr, int row, float a) {
   { float bx = cr.x + 24.0f;
     for (c = 0; c < 2; c++) {
       GfxRect b = { bx, cr.y + 116.0f, 0.0f, 56.0f };
-      sensePilula(&b, c ? NULL : "aj_arrow-right", i18n(c ? "Mais tarde" : "Continuar"), c ? 500 : 600, 24.0f, senseFocoCol(row, c, senseCalCol), a);
+      sensePilula(&b, c ? NULL : "aj_arrow-right", i18n(c ? "Mais tarde" : "Continuar"), c ? 500 : 600, 24.0f, senseFocoCol(row, c, senseCalCol), sensePose(row, c, senseCalCol, MOVF_BOTAO), a);
       if (spPont) ponteiro_alvo_faixa(b.x, b.y, b.w, b.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, c);
       bx += b.w + 12.0f;
     } }
@@ -7898,7 +8000,7 @@ static void senseDesenharAvisoLocal(GfxRect cr, int row, float a) {
   senseCaixaAviso(cr, "aj_tv", NV_C_TEXT_PRIMARY, i18n("O Sense funciona só nesta TV"), 500, 20.0f, 0x14, a);
   dkBloco(21, 400, i18n("Este perfil não autorizou o servidor. As conversas e o Escolha 5 ficam só nesta TV."),
           NV_C_GLASS_FG_66, cr.x + 20.0f, cr.y + 55.0f, cr.w - 40.0f, a, 2);
-  sensePilula(&b, "aj_info", i18n("Rever permissão"), 500, 24.0f, senseAnimFoco(row), a);
+  sensePilula(&b, "aj_info", i18n("Rever permissão"), 500, 24.0f, senseAnimFoco(row), sensePose(row, 0, 0, MOVF_BOTAO), a);
 }
 // D1-07 e D8-04: o que o Sense fez nesta TV, com o atalho para a Saude.
 static void senseDesenharAviso(GfxRect cr, int row, float a) {
@@ -7928,7 +8030,7 @@ static void senseDesenharAviso(GfxRect cr, int row, float a) {
   senseCaixaAviso(cr, "aj_activity", NV_C_AMBER, tit, 600, 24.0f, 0x12, a);
   dkBloco(21, 400, corpo, NV_C_GLASS_FG_88, cr.x + 24.0f, cr.y + 61.0f, cr.w - 48.0f, a, 2);
   { GfxRect b = { cr.x + 24.0f, cr.y + 123.0f, 0.0f, 56.0f };
-    sensePilula(&b, "aj_arrow-right", i18n("Ver saúde da TV"), 600, 24.0f, senseAnimFoco(row), a); }
+    sensePilula(&b, "aj_arrow-right", i18n("Ver saúde da TV"), 600, 24.0f, senseAnimFoco(row), sensePose(row, 0, 0, MOVF_BOTAO), a); }
 }
 // A LUZ DO CARTAO EM FOCO (D8-12..14 [motion]): um fio de luz curto por fora,
 // violeta de um lado e azul do outro, e a linha que some nas pontas embaixo.
@@ -7960,7 +8062,7 @@ static void senseLinhaServico(GfxRect r, int row, const SenseSaudeLinha *ln, flo
   if (senseSaudeFocavel(row)) {
     GfxRect b = { r.x, r.y + 16.0f, 0.0f, 50.0f };
     b.x = r.x + r.w - 20.0f - (72.0f + dkLargura(21, 600, i18n(FT_SENSE_SAUDE_RETOMAR)));
-    sensePilula(&b, "aj_play", i18n(FT_SENSE_SAUDE_RETOMAR), 600, 21.0f, senseAnimFoco(row), a);
+    sensePilula(&b, "aj_play", i18n(FT_SENSE_SAUDE_RETOMAR), 600, 21.0f, senseAnimFoco(row), sensePose(row, 0, 0, MOVF_BOTAO), a);
     if (spPont) ponteiro_alvo_faixa(b.x, b.y, b.w, b.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, 0);
     fimTxt = b.x - 16.0f;
   } else if (ln->respostas > 0) {
@@ -8055,7 +8157,7 @@ static void senseResumoSaude(GfxRect r, int row, float a) {
   { float bx = r.x + 22.0f;
     for (c = 0; c < 2; c++) {
       GfxRect b = { bx, r.y + 118.0f, 0.0f, 50.0f };
-      sensePilula(&b, c ? "aj_monitor" : "aj_scan-line", i18n(c ? "Verificar TV" : FT_SENSE_DIAGNOSTICAR), 600, 21.0f, senseFocoCol(row, c, senseSaudeCol), a);
+      sensePilula(&b, c ? "aj_monitor" : "aj_scan-line", i18n(c ? "Verificar TV" : FT_SENSE_DIAGNOSTICAR), 600, 21.0f, senseFocoCol(row, c, senseSaudeCol), sensePose(row, c, senseSaudeCol, MOVF_BOTAO), a);
       if (spPont) ponteiro_alvo_faixa(b.x, b.y, b.w, b.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, c);
       bx += b.w + 12.0f;
     } }
@@ -8074,7 +8176,7 @@ static void senseMudou(GfxRect r, int row, float a) {
   if (!corpo[0] && farolacao_rede_hdr_desligado_ativo())
     snprintf(corpo, sizeof corpo, "%s", i18n("O Sense desligou o HDR para o vídeo não travar. Desfaça para ligar de novo."));
   dkBloco(21, 400, corpo, NV_C_GLASS_FG_88, r.x + 24.0f, r.y + 71.0f, r.w - 48.0f, a, 2);
-  sensePilula(&b, "aj_undo-2", i18n(FT_ACAO_DESFAZER), 600, 21.0f, senseAnimFoco(row), a);
+  sensePilula(&b, "aj_undo-2", i18n(FT_ACAO_DESFAZER), 600, 21.0f, senseAnimFoco(row), sensePose(row, 0, 0, MOVF_BOTAO), a);
   if (spPont) ponteiro_alvo_faixa(b.x, b.y, b.w, b.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, 0);
 }
 // A meta dos cartoes do palco com o respiro da prancha entre as partes.
@@ -8094,12 +8196,17 @@ static const char *senseMetaLarga(const char *m, char *d, size_t tam) { return m
 // arte em cima e o texto sobre o cartao. "Por que?" recolhe a arte para 144.
 static void senseDestaque(GfxRect r, const SenseCarta *c, const float *pesos, int emRow, int row, Uint32 agora, float a) {
   int reduzido = ajustes_animacoes_reduzidas(), b2;
-  float cheia = c->serie ? 228.0f : 436.0f, uW = 1.0f, aTx, artH;
+  float cheia = c->serie ? 228.0f : 436.0f, uW = 1.0f, aTx, artH, dyTx = 0.0f;
   int mostraWhy;
   char m2[160];
-  if (!reduzido && senseWhyT && agora - senseWhyT < 160u) uW = (float)(agora - senseWhyT) / 160.0f;
-  aTx = a * (uW < 0.5f ? 1.0f - uW * 2.0f : uW * 2.0f - 1.0f);
-  mostraWhy = uW < 0.5f ? !senseWhy : senseWhy;
+  // A arte recolhe na velocidade da folha; o texto antigo sai em 80 ms e o novo sobe.
+  aTx = a; mostraWhy = senseWhy;
+  if (!reduzido && senseWhyT && agora - senseWhyT < 600u) {
+    float t = (float)(agora - senseWhyT) / 1000.0f, sai = mov_texto_sai(t);
+    uW = anim_curva_mola(t, (float)NV_MOTION_SHEET_W);
+    if (sai > 0.0f) { mostraWhy = !senseWhy; aTx = a * sai; }
+    else { float en = mov_texto_entra(t); aTx = a * en; dyTx = mov_texto_dy(en); }
+  }
   artH = senseWhy ? 144.0f + (cheia - 144.0f) * (1.0f - uW) : 144.0f + (cheia - 144.0f) * uW;
   dkFundo(r, 26.0f, DK_COR(0x13, 0x14, 0x17, 0xFF), a);
   { const char *url = c->arte[0] ? c->arte : c->poster;
@@ -8117,6 +8224,7 @@ static void senseDestaque(GfxRect r, const SenseCarta *c, const float *pesos, in
     dkDegrade(r, 26.0f, 0, 4, pos, cor, a);
     if (artH < cheia - 1.0f) dkDegrade((GfxRect){ r.x, r.y, r.w, artH }, 26.0f, 1, 2, p2, c2, a * (cheia - artH) / (cheia - 144.0f));
   }
+  r.y += dyTx;
   if (!mostraWhy && c->serie) {
     dkTitulo(34, 600, c->titulo, NV_C_GLASS_FG, r.x + 26.0f, r.y + 200.0f, r.w - 52.0f, -0.9f, aTx);
     dkTexto(21, 500, senseMetaLarga(c->meta, m2, sizeof m2), NV_C_GLASS_FG_66, r.x + 28.0f, r.y + 252.0f, r.w - 56.0f, aTx);
@@ -8167,6 +8275,7 @@ static void senseDestaque(GfxRect r, const SenseCarta *c, const float *pesos, in
       dkTexto(20, 500, sinal, NV_C_GLASS_FG_88, r.x + 64.0f, sy, r.w - 90.0f, aTx);
     }
   }
+  r.y -= dyTx;
   for (b2 = 0; b2 < 2; b2++) {
     int filme = !c->serie && !senseWhy;
     const char *rot = i18n(b2 == 0 ? "Assistir" : senseWhy ? "Voltar" : "Por que este?");
@@ -8176,6 +8285,7 @@ static void senseDestaque(GfxRect r, const SenseCarta *c, const float *pesos, in
     br.w = b2 == 0 ? fmaxf(142.0f, ix + 28.0f + tw + 18.0f) : ix + 28.0f + tw + 18.0f;
     if (b2) br.x += fmaxf(142.0f, 46.0f + dkLargura(21, 600, i18n("Assistir")) + 18.0f) + 12.0f;
     if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, b2);
+    GfxTransforma tr = movfoco_ini(br, sensePose(row, b2, senseContCol, MOVF_BOTAO));
     dkSombraFoco(br, 24.0f, v * a);
     if (b2) dkFundo(br, 24.0f, DK_COR(0x0A, 0x10, 0x1F, 0xBF), a * (1.0f - v));
     else dkBranco(br, 24.0f, filme ? 0x24 : 0x18, a * (1.0f - v));
@@ -8185,6 +8295,7 @@ static void senseDestaque(GfxRect r, const SenseCarta *c, const float *pesos, in
                        dkTextoEm(21, 600, rot, NV_C_GLASS_FG, tx, br.y, br.h, 0.0f, a * (1.0f - v)); }
       if (v > .001f) { dkIcone(ic, br.x + ix, iy, 20.0f, DK_COR(0x10, 0x18, 0x2A, 0xFF), a * v);
                        dkTextoEm(21, 600, rot, DK_COR(0x10, 0x18, 0x2A, 0xFF), tx, br.y, br.h, 0.0f, a * v); } }
+    movfoco_fim(tr);
   }
 }
 
@@ -8236,18 +8347,20 @@ static void respManchete(char *h, size_t th, char *p, size_t tp) {
   }
 }
 // Botao do cartao: pilula de 56; em foco, papel com a tinta escura (O1-04).
-static float respBotao(float x, float y, const char *rot, int col, float f, float a) {
-  float v = focoVisual(f);
+static float respBotao(float x, float y, const char *rot, int col, float a) {
+  float f = senseFocoCol(2, col, respCol), v = focoVisual(f);
   GfxRect r = { x, y, 48.0f + dkLargura(22, 600, rot), 56.0f };
   if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 2, col);
+  GfxTransforma tr = movfoco_ini(r, sensePose(2, col, respCol, MOVF_BOTAO));
   botaoSup(r, 0.5f, f, a);
   spAroFoco(r, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), v * a);
   if (v < 0.999f) dkTextoEm(22, 600, rot, NV_C_GLASS_FG, x + 24.0f, y, 56.0f, 0.0f, a * (1.0f - v));
   if (v > 0.001f) dkTextoEm(22, 600, rot, RESP_TINTA, x + 24.0f, y, 56.0f, 0.0f, a * v);
+  movfoco_fim(tr);
   return r.w;
 }
 // As quatro acoes da sugestao na mesma linha (O1-03 e I1-08).
-static void respAcoesTitulo(GfxRect c, float y, float f, float a) {
+static void respAcoesTitulo(GfxRect c, float y, float a) {
   RespBotao b[RESP_BOTOES];
   int n = respBotoes(b), k;
   float w[RESP_BOTOES], x[RESP_BOTOES], dir = c.x + c.w - 26.0f, esq = c.x + 26.0f;
@@ -8261,9 +8374,10 @@ static void respAcoesTitulo(GfxRect c, float y, float f, float a) {
   if (x[3] < x[2] + w[2] + 18.0f) x[3] = x[2] + w[2] + 18.0f;
   for (k = 0; k < n; k++) {
     const char *rot = i18n(b[k].rot), *ic = k == 0 ? "aj_play" : k == 2 ? "aj_refresh-cw" : NULL;
-    float v = respCol == k ? focoVisual(f) : 0.0f, m = k ? 16.0f : 0.0f, tx = k == 0 ? 50.0f : k == 2 ? 29.0f : 0.0f;
+    float v = senseFocoCol(2, k, respCol), m = k ? 16.0f : 0.0f, tx = k == 0 ? 50.0f : k == 2 ? 29.0f : 0.0f;
     GfxRect r = { x[k] - m, y, w[k] + 2.0f * m, 56.0f };
     if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 2, k);
+    GfxTransforma tr = movfoco_ini(r, sensePose(2, k, respCol, MOVF_BOTAO));
     if (!k) dkFundo(r, 28.0f, NV_C_GLASS_CHIP, a * (1.0f - v));
     dkFundo(r, 28.0f, DK_BTN_FOCO, a * v);
     spAroFoco(r, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), v * a);
@@ -8275,6 +8389,7 @@ static void respAcoesTitulo(GfxRect c, float y, float f, float a) {
       if (ic) dkIcone(ic, x[k] + (k ? 0.0f : 19.0f), y + 17.0f, 22.0f, RESP_TINTA, a * v);
       dkTextoEm(20, 600, rot, RESP_TINTA, x[k] + tx, y, 56.0f, 0.0f, a * v);
     }
+    movfoco_fim(tr);
   }
 }
 static void respIndicador(GfxRect c, float a) {
@@ -8299,8 +8414,8 @@ static void respSeloEm(GfxRect d, float risco, float a) {   /* b4bJ5z: ciano par
     gfx_recorte_voltar(ant);
   }
 }
-// O8-02: os titulos gravados em leque e o selo. Cada capa cai 26 em 420 ms, 60 ms
-// depois da anterior; o selo cresce com mola quando a ultima pousa.
+// O8-02: os titulos gravados em leque e o selo. As capas caem no lugar em cascata
+// (docs/ui-direto/MOVIMENTO.md); o selo cresce na mola de confirmar quando a ultima pousa.
 static void respLeque(GfxRect c, float a) {
   const SenseBloco *ac = respBloco(SENSE_B_ACAO);
   int n = ac ? ac->nTitulos : 0, k, red = ajustes_animacoes_reduzidas();
@@ -8316,17 +8431,15 @@ static void respLeque(GfxRect c, float a) {
     const SenseTitulo *ti = &ac->titulos[k];
     int ci = ti->imdb[0] ? cat_indice_por_imdb(ti->imdb) : -1;
     const CatItem *it = ci >= 0 ? cat_item(ci) : NULL;
-    float u = anim_clamp((t - 0.06f * (float)k) / 0.42f, 0.0f, 1.0f), e = 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);
-    GfxRect r = { c.x + 26.0f + passo * (float)k, c.y + 28.0f - 26.0f * (1.0f - e), 120.0f, 180.0f };
+    float e = anim_chegar_item(t, k);
+    GfxRect r = { c.x + 26.0f + passo * (float)k, c.y + 28.0f - (float)NV_MOTION_ENTER_DY * (1.0f - e), 120.0f, 180.0f };
     gfx_sombra_caixa(r, 14.0f, 4.0f, 6.0f, 18.0f, (unsigned)(110.0f * e * a + 0.5f));
     capaArte(r, it && it->poster[0] ? it->poster : ti->poster, 14.0f, e * a);
   }
-  s = anim_clamp((t - 0.06f * (float)n - 0.18f) / 0.42f, 0.0f, 1.0f);
+  s = t - (float)NV_MOTION_STAGGER_MS / 1000.0f * (float)n - 0.18f;
   if (s > 0.0f) {
-    float g = red ? 1.0f : 1.0f - expf(-6.2f * s) * cosf(5.4f * s), d = 64.0f * g;
-    float cx = c.x + 622.0f, cy = c.y + 118.0f, q = red ? 9.0f : s * 0.42f, tr = t - 0.06f * (float)n - 0.28f;
-    if (q >= 0.42f) q = fmaxf(0.42f, t - 0.06f * (float)n - 0.18f);
-    respSeloEm((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, red ? 1.0f : anim_clamp((q - 0.16f) / 0.34f, 0.0f, 1.0f), anim_clamp(s * 3.0f, 0.0f, 1.0f) * a);
+    float d = 64.0f * mov_selo(s), cx = c.x + 622.0f, cy = c.y + 118.0f, tr = s - 0.10f;
+    respSeloEm((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, red ? 1.0f : anim_clamp((s - 0.16f) / 0.34f, 0.0f, 1.0f), anim_clamp(s / 0.14f, 0.0f, 1.0f) * a);
     if (!red && tr > 0.0f && tr < 0.98f) {      /* o anel abre em 750 ms e o feixe cruza em 900 */
       float k = anim_clamp(tr / 0.75f, 0.0f, 1.0f), R = 32.0f + 90.0f * (1.0f - (1.0f - k) * (1.0f - k) * (1.0f - k)), w = anim_clamp((tr - 0.08f) / 0.9f, 0.0f, 1.0f);
       GfxRecorteAnt ant = gfx_recorte_dentro(c.x, c.y, c.w, c.h);
@@ -8338,7 +8451,7 @@ static void respLeque(GfxRect c, float a) {
     }
   }
 }
-static void respCartao(GfxRect c, float f, float a) {
+static void respCartao(GfxRect c, float a) {
   int pronto = respEst == RESP_PRONTO, g = respEst == RESP_RETORNO, n, k;
   int titulo = pronto || g || respEst == RESP_FEITO || respEst == RESP_DESFEITO;
   RespBotao b[RESP_BOTOES];
@@ -8378,7 +8491,7 @@ static void respCartao(GfxRect c, float f, float a) {
       dkIcone("aj_sparkles", x + 2.0f, c.y + 324.0f, 22.0f, NV_C_GLASS_FG_88, a);
       dkBloco(21, 400, mot, NV_C_GLASS_FG_88, x + 36.0f, c.y + 323.0f, c.w - 96.0f, a, 2);
     } else dkBloco(21, 400, respCarta.sinopse, NV_C_GLASS_FG_88, x + 2.0f, c.y + 323.0f, c.w - 180.0f, a, 2);
-    respAcoesTitulo(c, c.y + 418.0f, f, a);
+    respAcoesTitulo(c, c.y + 418.0f, a);
     return;
   }
   { const char *t = "", *p = "";
@@ -8408,13 +8521,14 @@ static void respCartao(GfxRect c, float f, float a) {
     dkTitulo(34, 600, t, NV_C_GLASS_FG, x, c.y + 232.0f, c.w - (respEst == RESP_FEITO ? 142.0f : 52.0f), -1.25f, a);
     dkBloco(21, 400, p, NV_C_GLASS_FG_88, x + 2.0f, c.y + 283.0f, c.w - (respEst == RESP_FEITO ? 144.0f : 60.0f), a, 3); }
   if (respEst == RESP_FEITO) {   /* o selo do Feito (b4bJ5z) */
-    respSeloEm((GfxRect){ c.x + 606.0f, c.y + 240.0f, 64.0f, 64.0f }, ajustes_animacoes_reduzidas() ? 1.0f : anim_clamp((float)(SDL_GetTicks() - respT) / 340.0f - 0.47f, 0.0f, 1.0f), a);
+    float d = 64.0f * mov_selo((float)(SDL_GetTicks() - respT) / 1000.0f);
+    respSeloEm((GfxRect){ c.x + 638.0f - d * 0.5f, c.y + 272.0f - d * 0.5f, d, d }, ajustes_animacoes_reduzidas() ? 1.0f : anim_clamp((float)(SDL_GetTicks() - respT) / 340.0f - 0.47f, 0.0f, 1.0f), a);
   }
   n = respBotoes(b);
   for (k = 0; k < n; k++) {
     const char *rot = i18n(b[k].rot);
     if (k && x + 40.0f + dkLargura(22, 600, rot) > c.x + c.w - 26.0f) break;
-    x += respBotao(x, c.y + 418.0f, rot, k, respCol == k ? f : 0.0f, a) + 14.0f;
+    x += respBotao(x, c.y + 418.0f, rot, k, a) + 14.0f;
   }
 }
 // ATALHOS do rodape: sofa, familia e gosto. `fio` = a linha acima deles.
@@ -8430,11 +8544,13 @@ static void senseAtalhos(float lx, float y, float w, int row, int fio, float a) 
     if (c == 2 && r.x + r.w > lx + w) r.x = lx + w - r.w;
     al = (GfxRect){ r.x - 8.0f, r.y, r.w + 8.0f, r.h };
     if (spPont) ponteiro_alvo_faixa(al.x, al.y, al.w, al.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, c);
+    GfxTransforma tr = movfoco_ini(al, sensePose(row, c, senseSofaCol, MOVF_BOTAO));
     if (v > 0.001f) { dkSombraFoco(al, 24.0f, v * a); dkFundo(al, 24.0f, DK_BTN_FOCO, v * a); }
     dkIcone(IC[c], r.x + ix, r.y + 13.0f, 22.0f, NV_C_GLASS_FG_88, a * (1.0f - v));
     dkTexto(20, 500, rot[c], fio ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66, r.x + ix + 30.0f, r.y + 12.0f, 0.0f, a * (1.0f - v));
     dkIcone(IC[c], r.x + ix, r.y + 13.0f, 22.0f, RESP_TINTA, a * v);
     dkTexto(20, 500, rot[c], RESP_TINTA, r.x + ix + 30.0f, r.y + 12.0f, 0.0f, a * v);
+    movfoco_fim(tr);
   }
 }
 static void desenhaSenseResp(float dx, float a) {
@@ -8445,7 +8561,7 @@ static void desenhaSenseResp(float dx, float a) {
   senseCabecalho(lx, y0, w, h, p, a);
   senseLinhaCampo((GfxRect){ lx, y0 + respY(0), w, 64.0f }, a);
   senseLinhaFiltros(lx, y0 + respY(1), w, 1, a);
-  respCartao((GfxRect){ lx, y0 + respY(2), w, 502.0f }, senseAnimFoco(2), a);
+  respCartao((GfxRect){ lx, y0 + respY(2), w, 502.0f }, a);
   senseAtalhos(lx, y0 + respY(3) + 9.0f, w, 3, 0, a);
   senseFim = SP_Y + 914.0f;
   gfx_sem_recorte();
@@ -8454,7 +8570,8 @@ static void desenhaSenseResp(float dx, float a) {
 static void desenhaSense(float dx, float a, Uint32 agora) {
   float y = listaTopo() + SP_FOCO_AR - scrollY, base = listaBase();
   // Coluna da prancha: 32 das bordas, 696 de largura (MCmkG).
-  float lx = SP_X + dx + 32.0f, wFull = SP_W - 64.0f;
+  const float lxFixo = SP_X + dx + 32.0f, wFull = SP_W - 64.0f;
+  float lx = lxFixo;
   int row = 0, saude = senseChip == SPSENSE_CH_SAUDE, simples = senseSimples();
   if (respEst) { desenhaSenseResp(dx, a); return; }
 
@@ -8525,7 +8642,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     // CONTEUDO: um dos formatos da composicao. O cartao em foco cresce com a sombra
     // neutra, como todo cartaz do app; os outros baixam.
     if (senseCartasN > 0) {
-      float ry = y + senseAntes(row), aAntes = a, pesos[3], total;
+      float ry = y + senseAntes(row), aAntes = a, pesos[3], tam[3], tq[3], total;
       int emRow = foco == row, reduzido = ajustes_animacoes_reduzidas(), k;
       char m2[160];
       // Nova selecao: as cartas dissolvem em 200 ms (reduzido: direto). Dentro de uma
@@ -8534,8 +8651,14 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
         float u = (float)(agora - senseTrocaT) / 200.0f;
         a *= u * u * (3.0f - 2.0f * u);
       }
-      sense_pesos(&movimentoCartas, emRow ? senseContCol : -1, agora, reduzido, pesos);
-      total = pesos[0] + pesos[1] + pesos[2];
+      for (k = 0; k < 3; k++) {   // a luz, o tamanho e o afundar de cada carta
+        int sim = aberto && emRow && senseContCol == k;
+        pesos[k] = foco_vivo(&senseCartaDono, k, sim);
+        tam[k] = foco_tamanho(&senseCartaDono, k, sim);
+        tq[k] = foco_vivo_toque(&senseCartaDono, k, sim);
+      }
+      total = anim_clamp(pesos[0] + pesos[1] + pesos[2], 0.0f, 1.0f);
+      if (emRow && senseFmt != SFMT_DESTAQUE) lx += bordaX.x;
       if (senseFmt == SFMT_NEUTRO) {   /* D1-02: o cartao do filtro */
         GfxRect cr = { lx, ry, wFull, 411.0f };
         dkBranco(cr, 24.0f, 0x07, a);
@@ -8546,8 +8669,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           GfxRect pr = { lx + 24.0f + 226.0f * (float)k, ry + 24.0f, 196.0f, 294.0f };
           float v = pesos[k];
           if (spPont) ponteiro_alvo_faixa(pr.x, pr.y, pr.w, pr.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, k);
-          capaArteLarg(dkCartazFoco(pr, 14.0f, v, a), c->poster, 14.0f, pr.w, a * (1.0f - 0.17f * (total - v)));
-          pr.y += dkCartazDesce(pr.h, v);
+          capaArteLarg(dkCartazFoco(pr, 14.0f, v, tam[k], tq[k], a), c->poster, 14.0f, pr.w, a * (1.0f - 0.17f * (total - v)));
+          pr.y += dkCartazDesce(pr.h, tam[k]);
           dkTexto(21, 600, c->titulo, NV_C_TEXT_PRIMARY, pr.x, pr.y + 304.0f, pr.w, a);
           if (c->min > 0) {
             char g[64];
@@ -8572,7 +8695,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           float v = pesos[k], tw = dkLargura(20, 600, i18n(c->clima));
           int duas = dkLargura(25, 600, c->titulo) > 297.0f;
           if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, k);
-          r = dkCartazFoco(r, 26.0f, v, a);
+          r = dkCartazFoco(r, 26.0f, v, tam[k], tq[k], a);
           capaArteLarg(r, c->poster[0] ? c->poster : c->arte, 26.0f, 341.0f, a);
           dkDegrade(r, 26.0f, 0, 3, pos, cor, a);
           dkFundo((GfxRect){ r.x + 14.0f, r.y + 14.0f, tw + 32.0f, 32.0f }, 16.0f, NV_C_GLASS_MODAL, a);
@@ -8587,6 +8710,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           GfxRect r = { lx, ry + (float)k * 224.0f, wFull, 210.0f }, pb;
           float v = pesos[k];
           if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, k);
+          GfxTransforma tr = gfx_item_ini(r, tq[k]);
           dkBranco(r, 24.0f, 0x0B, a * (1.0f - v));
           senseFocoLinha(r, 24.0f, v, a);   /* e uma linha: a superficie clara de sempre */
           capaArte((GfxRect){ r.x, r.y, 237.0f, r.h }, c->arte[0] ? c->arte : c->poster, 16.0f, a);
@@ -8599,6 +8723,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           dkBranco(pb, 24.0f, 0x15, a);
           dkIcone("aj_play", pb.x + 14.0f, pb.y + 14.0f, 20.0f, NV_C_GLASS_FG, a);
           senseEscurece(r, 24.0f, total - v, a);
+          gfx_transforma_por(tr);
         }
       } else if (senseFmt == SFMT_CLIMAS) {   /* D8-14 */
         for (int j = 0; j < senseCartasN && j < 3; j++) {
@@ -8609,17 +8734,17 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           const unsigned cor[3] = { NV_C_HOME21_C_09112100, NV_C_HOME21_C_060B142B, NV_C_HOME21_C_050914F9 };
           float v = pesos[k];
           if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h + 40.0f, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, k);
-          r = dkCartazFoco(r, 22.0f, v, a);
+          r = dkCartazFoco(r, 22.0f, v, tam[k], tq[k], a);
           capaArteLarg(r, c->poster[0] ? c->poster : c->arte, 22.0f, 224.0f, a);
           dkDegrade(r, 22.0f, 0, 3, pos, cor, a);
           dkTexto(25, 600, i18n(c->clima), NV_C_GLASS_FG, r.x + 14.0f, r.y + r.h - 53.0f, r.w - 28.0f, a);
           senseEscurece(r, 22.0f, total - v, a);
-          dkTexto(20, 500, c->titulo, NV_C_GLASS_FG, lx + (float)k * 236.0f + 2.0f, ry + 403.0f + dkCartazDesce(386.0f, v), 220.0f, a);
+          dkTexto(20, 500, c->titulo, NV_C_GLASS_FG, lx + (float)k * 236.0f + 2.0f, ry + 403.0f + dkCartazDesce(386.0f, tam[k]), 220.0f, a);
         }
       }
       y = ry + senseAltLinha(row);
       row++;
-      a = aAntes;
+      a = aAntes; lx = lxFixo;
     }
 
     if (senseRowAcoes() >= 0) {
@@ -8635,12 +8760,14 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           GfxRect al = outra ? br : (GfxRect){ br.x - 12.0f, br.y, br.w + 24.0f, br.h };
           if (spPont) ponteiro_alvo_faixa(al.x, al.y, al.w, al.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, c);
           float v = focoVisual(f);
+          GfxTransforma tr = movfoco_ini(al, sensePose(row, c, senseFootCol, MOVF_BOTAO));
           if (outra) dkFundo(br, 23.0f, NV_C_GLASS_CHIP, a * (1.0f - v));
           if (v > 0.001f) { dkSombraFoco(al, 23.0f, v * a); dkFundo(al, 23.0f, DK_BTN_FOCO, v * a); }
           dkIcone(ic, br.x + pad, br.y + 12.0f, 22.0f, NV_C_GLASS_FG_88, a * (1.0f - v));
           dkTexto(21, 600, rot, NV_C_GLASS_FG, br.x + pad + 32.0f, br.y + 11.0f, 0.0f, a * (1.0f - v));
           dkIcone(ic, br.x + pad, br.y + 12.0f, 22.0f, RESP_TINTA, a * v);
           dkTexto(21, 600, rot, RESP_TINTA, br.x + pad + 32.0f, br.y + 11.0f, 0.0f, a * v);
+          movfoco_fim(tr);
           bx += br.w + 24.0f;
         }
         y = ry + 46.0f;
@@ -8779,7 +8906,12 @@ static int amigosLinha(int i, float dx, float y, float a) {
   float cy = y + r.h * .5f, x = r.x + NV_SP_BLOCKS, fim = r.x + r.w - NV_SP_BLOCKS;
   char buf[320];
   switch (tipo) {
-    case SPS_ALC_OK: amigosConcluir(i, dx, y, f, a); return 1;
+    case SPS_ALC_OK: {
+      GfxTransforma tq = movfoco_ini((GfxRect){ SP_X + dx + SP_AM_PAD, y, fminf(SP_LINHA_W, pessoas_botao_largura(i18n("Concluir"), "aj_check", f)), NV_PESSOAS_CONTROLE_H },
+                                     socialPose(i, MOVF_BOTAO));
+      amigosConcluir(i, dx, y, f, a);
+      movfoco_fim(tq);
+      return 1; }
     case SPS_ALC_0:
       rotulo = i18n("Ninguém"); sub = i18n("Só você vê"); icone = "aj_lock"; break;
     case SPS_ALC_1:
@@ -8821,6 +8953,7 @@ static int amigosLinha(int i, float dx, float y, float a) {
     default: return 0;
   }
   if (spPont) ponteiro_alvo_faixa(r.x, y, r.w, r.h, listaTopo(), listaBase(), ponteiroLinhaAba, NULL, i, 0);
+  GfxTransforma tr = spLinha(r, i);
   if (f > .001f && !gfx_foco_placa(r, NV_R_TILE / r.h, f, a)) {
     unsigned cor = ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS;
     if (!gfx_efeitos_minimos())
@@ -8858,6 +8991,7 @@ static int amigosLinha(int i, float dx, float y, float a) {
   }
   if (sub) amigosTexto(NV_PE_FONTE(CAPTION), sub, x, cy + (NV_TXT_BODY_L_SIZE * .5f + NV_SP_ICON_LABEL),
                        fim - x, NV_C_GLASS_FG_66, a);
+  gfx_transforma_por(tr);
   return 1;
 }
 
@@ -9076,7 +9210,8 @@ static void desenharPainel(Uint32 agora) {
     if (spPont && temAbas()) ponteiro_alvo(tx, ty, SP_LINHA_W, NV_SP_TV_SAFE, ponteiroAbasFoco, ponteiroAbaAbrir, aba, 0);
   } else {
     float maxT = temAbas() ? SP_W - 64.0f - abasLarguraD1() - 20.0f : SP_INTERNO;
-    float tx = SP_X + x + 32.0f, ta = trocaSoCorpo ? a : a * al;
+    float tx = SP_X + x + 32.0f, ta = trocaSoCorpo ? a : a * tituloEntra();
+    float ty = SP_TIT_Y + (trocaSoCorpo || trocaDir ? 0.0f : mov_texto_dy(tituloEntra()));   // sem viagem lateral, o novo sobe
     float des = trocaX * SP_TITULO_DESLIZE, desAnt = des + corpoAntX * SP_TITULO_DESLIZE;
     if (!trocaSoCorpo && tituloAnt[0] && trocaSai() > 0.0f) {   /* leva a tinta e o recuo da pilula */
       float v = focoVisual(animTitulo), to = a * trocaSai();
@@ -9086,20 +9221,23 @@ static void desenharPainel(Uint32 agora) {
     if (editando) {
       // D1-03: o lapis de 26 e "Editar abas" em 40/700, 36 a direita dele.
       dkIcone("aj_pencil", tx, SP_CAB_Y + 15.0f, 26.0f, NV_C_GLASS_FG, ta);
-      dkTitulo(40, 700, tituloAgora(), NV_C_GLASS_FG, tx + 36.0f + des, SP_TIT_Y,
+      dkTitulo(40, 700, tituloAgora(), NV_C_GLASS_FG, tx + 36.0f + des, ty,
                maxT - 36.0f, -0.7f, ta);
     } else {
       // D1-08: o titulo em foco entra numa pilula de 56 (raio 28), com 16 de
       // recuo dos dois lados. O texto anda junto na mesma mola.
       float v = focoVisual(animTitulo);
+      GfxTransforma tr = gfx_transforma_ler();
       if (v > 0.001f) {
         float tw = dkTitulo(40, 700, tituloAgora(), NV_C_GLASS_FG, -1.0f, 0.0f, 0.0f, -0.7f, 1.0f);
         GfxRect pt = { tx, SP_CAB_Y, tw + 32.0f, SP_CAB_H };
+        tr = gfx_item_ini(pt, foco_vivo_escala(&animTitulo, 0, aberto && foco == SP_FOCO_ABAS && focoTitulo, NV_FOCUS_SCALE));
         dkSombraFoco(pt, 28.0f, v * a);
         dkFocoSeg(pt, 28.0f, v, a);
       }
-      dkTitulo(40, 700, tituloAgora(), NV_C_GLASS_FG, tx + 16.0f * v + des, SP_TIT_Y, maxT, -0.7f, ta * (1.0f - v));
-      if (v > 0.001f) dkTitulo(40, 700, tituloAgora(), RESP_TINTA, tx + 16.0f * v + des, SP_TIT_Y, maxT, -0.7f, ta * v);
+      dkTitulo(40, 700, tituloAgora(), NV_C_GLASS_FG, tx + 16.0f * v + des, ty, maxT, -0.7f, ta * (1.0f - v));
+      if (v > 0.001f) dkTitulo(40, 700, tituloAgora(), RESP_TINTA, tx + 16.0f * v + des, ty, maxT, -0.7f, ta * v);
+      gfx_transforma_por(tr);
       if (aba == SP_ABA_SENSE && senseOnde && ((!senseSimples() && senseChip != SPSENSE_CH_SAUDE) || SENSE_AVISO_TIPO() == SENSE_AV_LOCAL)) {
         // D8-11: "Só nesta TV" encostado na faixa, enquanto ela nao abre.
         float lw = dkLargura(20, 500, senseOnde), lx2 = SP_X + x + SP_W - 32.0f - abasLarguraD1() - 14.0f - lw;
@@ -9110,7 +9248,13 @@ static void desenharPainel(Uint32 agora) {
   }
   if (corpoAntTem)
     gfx_mini_desenhar(&corpoAnt, (GfxRect){ SP_X + xp + (trocaX + corpoAntX) * SP_TROCA_DESLIZE, SP_Y, SP_W, SP_H }, 0.0f, a * corpoAntA * trocaSai());
-  desenharCorpo(xp, xp + trocaX * SP_TROCA_DESLIZE, a * al, agora);
+  // A ponta da lista cede com o conteudo inteiro; chips, abas, fileiras e cartas cedem
+  // onde se desenham.
+  { float sy = scrollY, bx = foco >= 0 && aba != SP_ABA_SENSE && !pop &&
+                             !(aba == SP_ABA_SOCIAL && foco < nSocial && social[foco].tipo == SPS_ALCANCE) ? bordaX.x : 0.0f;
+    if (!pop) scrollY -= bordaY.x;
+    desenharCorpo(xp, xp + trocaX * SP_TROCA_DESLIZE + bx, a * al, agora);
+    scrollY = sy; }
 }
 // So o corpo da aba (ou da folha que a cobre), dentro do recorte de quem chama.
 static void desenharCorpo(float xp, float x, float a, Uint32 agora) {
@@ -9150,7 +9294,7 @@ static void desenharCorpo(float xp, float x, float a, Uint32 agora) {
   if (temBarra()) desenhaBarra(x, a);
   // Com uma escolha aberta sobre a lista ela recua a 45 % (D3-01), e volta com ela.
   { int p = popVis();
-    if (p && p != POP_ALCANCE && !popPergunta(p)) a *= 1.0f - 0.55f * anim_suave(popEntrada); }
+    if (p && p != POP_ALCANCE && !popPergunta(p)) a *= 1.0f - 0.55f * popEntrada; }
 
   if (aba == SP_ABA_SENSE) {
     desenhaSense(x, a, agora);
@@ -9199,7 +9343,8 @@ static void desenharCorpo(float xp, float x, float a, Uint32 agora) {
     }
     if (nAg > 0) {
       GfxRect br = { SP_X + x + 32.0f, y + 10.0f, 0, 56.0f };
-      agBotao(&br, "aj_calendar-days", i18n("Abrir agenda completa"), animFoco[nAg < SP_MAX ? nAg : 0], a);
+      agBotao(&br, "aj_calendar-days", i18n("Abrir agenda completa"), animFoco[nAg < SP_MAX ? nAg : 0],
+              fila_pose(animFoco, -14, 0, aberto && foco == nAg ? 0 : -1, MOVF_BOTAO), a);
       if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, topoA, base, ponteiroLinhaAba, NULL, nAg, 0);
       spFim = y + 10.0f + 56.0f + scrollY;
     }

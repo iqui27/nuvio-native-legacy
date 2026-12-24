@@ -4,6 +4,7 @@
 #include "avatar_store.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "movfoco.h"
 #include "gfx.h"
 #include "idioma.h"
 #include "layout.h"
@@ -86,6 +87,9 @@ static float animEntrada;
 static float animHairAtivo;
 static float haloR, haloG, haloB;
 static float animFoco[ST_LIN_TOTAL][ST_MAX_COLS];
+static float formaFoco[ST_LIN_TOTAL][ST_MAX_COLS], toqueFoco[ST_LIN_TOTAL][ST_MAX_COLS];   // tamanho e OK
+static AnimBorda bordaX, bordaY;   // seta alem do ultimo item
+static MovFoco rodapeMov;
 static float mobScrollY;
 static float mobScrollMax;
 static float mobFaixaY0;
@@ -303,6 +307,16 @@ static void sortearAvatar(void) {
   }
 }
 
+// Cor do meio entre repouso e foco: a luz anda, nao troca num quadro.
+static unsigned corMeio(unsigned a, unsigned b, float f) {
+  unsigned r = 0;
+  for (int k = 0; k < 32; k += 8) {
+    float x = (float)((a >> k) & 255u), y = (float)((b >> k) & 255u);
+    r |= (unsigned)(x + (y - x) * anim_clamp(f, 0.0f, 1.0f) + 0.5f) << k;
+  }
+  return r;
+}
+
 int avatar_studio_evento(const SDL_Event *e) {
   if (!aberto || !e) return 0;
   if (e->type != SDL_KEYDOWN) return 0;
@@ -318,11 +332,15 @@ int avatar_studio_evento(const SDL_Event *e) {
   }
 
   if (k == SDLK_UP) {
+    int antes = focoLin;
     moverLinha(-1);
+    if (focoLin == antes) anim_borda_bater(&bordaY, -1.0f);
     return 0;
   }
   if (k == SDLK_DOWN) {
+    int antes = focoLin;
     moverLinha(1);
+    if (focoLin == antes) anim_borda_bater(&bordaY, 1.0f);
     return 0;
   }
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
@@ -332,7 +350,8 @@ int avatar_studio_evento(const SDL_Event *e) {
     if (novo >= 0 && novo < n) {
       focoCol = novo;
       if (focoLin < ST_LIN_RODAPE) aplicarValorLinha(focoLin, focoCol);
-    }
+    } else if (focoLin == ST_LIN_RODAPE) movfoco_borda(&rodapeMov, dir);
+    else anim_borda_bater(&bordaX, (float)dir);
     return 0;
   }
   if (ok) {
@@ -437,10 +456,28 @@ void avatar_studio_atualizar(float dt, Uint32 agora) {
     for (int c = 0; c < n; c++) {
       float alvo = (!linhaDesabilitada(r) && focoLin == r && focoCol == c) ? 1.0f : 0.0f;
       animFoco[r][c] = anim_reduzida(anim_mola(animFoco[r][c], alvo, dt, NV_MOTION_FOCUS_K), alvo, red);
+      // O tamanho e da mola do foco e afunda no OK; a luz continua em animFoco.
+      formaFoco[r][c] = foco_vivo_forma(formaFoco, r * ST_MAX_COLS + c, alvo > 0.0f);
+      toqueFoco[r][c] = foco_vivo_toque(formaFoco, r * ST_MAX_COLS + c, alvo > 0.0f);
     }
   }
+  anim_borda_passo(&bordaX, dt, red);
+  anim_borda_passo(&bordaY, dt, red);
+  { int foc = focoLin == ST_LIN_RODAPE ? focoCol : -1;
+    movfoco_passo(&rodapeMov, foc, 0, anim_dt_quadro);
+    if (foc >= 0) rodapeMov.toqueEsc = toqueFoco[ST_LIN_RODAPE][foc]; }
 
   recompoPreviaSeNecessario();
+}
+
+// A escala do item: `max` em foco, com a mola, vezes o afundar do OK.
+static float escalaItem(int lin, int col, float max) {
+  return (1.0f + (max - 1.0f) * formaFoco[lin][col]) * (toqueFoco[lin][col] > 0.0f ? toqueFoco[lin][col] : 1.0f);
+}
+// Seta alem do ultimo: so o item em foco cede.
+static GfxRect comBorda(GfxRect r, int lin, int col) {
+  if (lin == focoLin && col == focoCol) { r.x += bordaX.x; r.y += bordaY.x; }
+  return r;
 }
 
 static GfxRect escalarRect(GfxRect base, float esc, float dy) {
@@ -509,7 +546,7 @@ static void desenharSwatch(int lin, int col, GfxRect base, float alfaLinha,
                            float aTela, int emFaixa, float faixaY0, float faixaY1) {
   float f = animFoco[lin][col];
   int selecionado = (valorDaLinha(lin) == col);
-  GfxRect r = escalarRect(base, 1.0f + 0.18f * f, -4.0f * f);
+  GfxRect r = comBorda(escalarRect(base, escalaItem(lin, col, 1.18f), -4.0f * formaFoco[lin][col]), lin, col);
   unsigned cor = corSwatch(lin, col);
 
   if (f > 0.01f && !gfx_efeitos_minimos()) {
@@ -528,7 +565,7 @@ static void desenharSwatch(int lin, int col, GfxRect base, float alfaLinha,
     gfx_anel(r, 0.5f, 1.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), aroA);
   }
 
-  if (f > 0.05f) {
+  if (f > 0.05f && ajustes_vidro_contorno()) {
     gfx_anel_fora(r, 0.5f, 3.0f, (float)NV_FOCUS_RING_W,
                   GFX_TOK_RGB(NV_C_AV_STUDIO_SAVE_FOCUS), f * alfaLinha);
   }
@@ -565,8 +602,7 @@ static void desenharPilula(int lin, int col, GfxRect base, const char *texto,
                            float alfaLinha, int emFaixa, float faixaY0, float faixaY1) {
   float f = animFoco[lin][col];
   int selecionado = (valorDaLinha(lin) == col);
-  int focada = (f > 0.5f);
-  GfxRect r = escalarRect(base, 1.0f + 0.07f * f, 0.0f);
+  GfxRect r = comBorda(escalarRect(base, escalaItem(lin, col, 1.07f), 0.0f), lin, col);
 
   if (f > 0.01f && !gfx_efeitos_minimos()) {
     GfxRect glow = { r.x - 18.0f, r.y - 10.0f, r.w + 36.0f, r.h + 28.0f };
@@ -575,24 +611,28 @@ static void desenharPilula(int lin, int col, GfxRect base, const char *texto,
              GFX_TOK_A(NV_C_P8_MANAGE_GLOW) * f * alfaLinha);
   }
 
-  if (focada) {
-    const float pos[2] = { 0.0f, 1.0f };
-    const unsigned cores[2] = {
-      corComAlfa(NV_C_TEXT_PRIMARY, alfaLinha),
-      corComAlfa(NV_C_P8_MANAGE_FOCUS_B, alfaLinha)
-    };
-    gfx_degrade(r, r.h * 0.5f, 0, 2, pos, cores);
-  } else {
+  if (f < 1.0f) {
     unsigned fundo = selecionado ? NV_C_AV_STUDIO_BTN_ON : NV_C_AV_STUDIO_BTN;
     gfx_cor(r, 0.5f, GFX_TOK_RGB(fundo), GFX_TOK_A(fundo) * alfaLinha);
   }
+  if (f > 0.004f) {   // a placa clara acende por cima do repouso
+    const float pos[2] = { 0.0f, 1.0f };
+    const unsigned cores[2] = {
+      corComAlfa(NV_C_TEXT_PRIMARY, alfaLinha * f),
+      corComAlfa(NV_C_P8_MANAGE_FOCUS_B, alfaLinha * f)
+    };
+    gfx_degrade(r, r.h * 0.5f, 0, 2, pos, cores);
+  }
 
-  unsigned tinta = focada ? NV_C_P8_MANAGE_INK
-                 : selecionado ? NV_C_TEXT_PRIMARY : NV_C_AV_STUDIO_BTN_FG;
-  TxtEstilo estilo = (focada || selecionado) ? TXT_G21B : TXT_PAPEL_BODY_L;
-  TxtLinha tl = txt_linha_corta_bruta(estilo, texto, GFX_TOK_BYTES(tinta), 255, r.w - 16.0f);
-  txt_desenhar_alpha(tl, r.x + (r.w - tl.w) * 0.5f, r.y + (r.h - tl.h) * 0.5f,
-                     alfaLinha * GFX_TOK_A(tinta));
+  unsigned tinta = corMeio(selecionado ? NV_C_TEXT_PRIMARY : NV_C_AV_STUDIO_BTN_FG, NV_C_P8_MANAGE_INK, f);
+  for (int k = 0; k < 2; k++) {   // peso de repouso e de foco: um cede ao outro
+    float ak = selecionado ? (float)k : k ? f : 1.0f - f;
+    if (ak <= 0.004f) continue;
+    // Cortado pela largura de repouso: com o tamanho passando do ponto o corte nao pisca.
+    TxtLinha tl = txt_linha_corta_bruta(k ? TXT_G21B : TXT_PAPEL_BODY_L, texto, 255, 255, 255, 255, base.w - 16.0f);
+    txt_desenhar_tom(tl, r.x + (r.w - tl.w) * 0.5f, r.y + (r.h - tl.h) * 0.5f, GFX_TOK_RGB(tinta),
+                     alfaLinha * GFX_TOK_A(tinta) * ak);
+  }
 
   if (!gfx_transformado()) {
     if (emFaixa) {
@@ -607,8 +647,9 @@ static void desenharPilula(int lin, int col, GfxRect base, const char *texto,
 
 static void desenharBotaoRodape(int col, GfxRect base, const char *texto, float a, int mobile) {
   float f = animFoco[ST_LIN_RODAPE][col];
-  int focada = (f > 0.5f);
-  GfxRect r = escalarRect(base, 1.0f + (mobile ? 0.03f : 0.07f) * f, 0.0f);
+  GfxRect r = base;
+  // Botoes soltos: o em foco cresce, sobe e os vizinhos abrem espaco (movfoco.h).
+  GfxTransforma tr = movfoco_ini(base, movfoco_pose_faixa(&rodapeMov, col, mobile ? 1.03f : 1.07f, 0, ST_ACOES - 1));
 
   if (col == 0) {
     if (f > 0.01f && !gfx_efeitos_minimos()) {
@@ -617,12 +658,12 @@ static void desenharBotaoRodape(int col, GfxRect base, const char *texto, float 
                GFX_TOK_RGB(NV_C_AV_STUDIO_GLOW),
                GFX_TOK_A(NV_C_AV_STUDIO_GLOW) * f * a);
     }
-    unsigned fundo = focada ? NV_C_AV_STUDIO_SAVE_FOCUS : NV_C_AV_STUDIO_SAVE;
+    unsigned fundo = corMeio(NV_C_AV_STUDIO_SAVE, NV_C_AV_STUDIO_SAVE_FOCUS, f);
     gfx_cor(r, 0.5f, GFX_TOK_RGB(fundo), GFX_TOK_A(fundo) * a);
-    unsigned tinta = focada ? NV_C_AV_STUDIO_SAVE_INK : NV_C_TEXT_PRIMARY;
-    TxtLinha tl = txt_linha_corta_bruta(TXT_G23B, texto, GFX_TOK_BYTES(tinta), 255, r.w - 24.0f);
-    txt_desenhar_alpha(tl, r.x + (r.w - tl.w) * 0.5f, r.y + (r.h - tl.h) * 0.5f,
-                       a * GFX_TOK_A(tinta));
+    unsigned tinta = corMeio(NV_C_TEXT_PRIMARY, NV_C_AV_STUDIO_SAVE_INK, f);
+    TxtLinha tl = txt_linha_corta_bruta(TXT_G23B, texto, 255, 255, 255, 255, r.w - 24.0f);
+    txt_desenhar_tom(tl, r.x + (r.w - tl.w) * 0.5f, r.y + (r.h - tl.h) * 0.5f, GFX_TOK_RGB(tinta),
+                     a * GFX_TOK_A(tinta));
   } else {
     if (mobile && f <= 0.01f) {
       gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_AV_STUDIO_BTN), GFX_TOK_A(NV_C_AV_STUDIO_BTN) * a);
@@ -632,11 +673,12 @@ static void desenharBotaoRodape(int col, GfxRect base, const char *texto, float 
       gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_AV_STUDIO_BACK_FOCUS),
               GFX_TOK_A(NV_C_AV_STUDIO_BACK_FOCUS) * f * a);
     }
-    unsigned tinta = focada ? NV_C_TEXT_PRIMARY : NV_C_AV_STUDIO_BTN_FG;
-    TxtLinha tl = txt_linha_corta_bruta(TXT_G23B, texto, GFX_TOK_BYTES(tinta), 255, r.w - 24.0f);
-    txt_desenhar_alpha(tl, r.x + (r.w - tl.w) * 0.5f, r.y + (r.h - tl.h) * 0.5f,
-                       a * GFX_TOK_A(tinta));
+    unsigned tinta = corMeio(NV_C_AV_STUDIO_BTN_FG, NV_C_TEXT_PRIMARY, f);
+    TxtLinha tl = txt_linha_corta_bruta(TXT_G23B, texto, 255, 255, 255, 255, r.w - 24.0f);
+    txt_desenhar_tom(tl, r.x + (r.w - tl.w) * 0.5f, r.y + (r.h - tl.h) * 0.5f, GFX_TOK_RGB(tinta),
+                     a * GFX_TOK_A(tinta));
   }
+  movfoco_fim(tr);
 
   // ativar == NULL permite que ponteiro_evento sintetize SDLK_RETURN para
   // avatar_studio_evento() retornar 1 (salvou) ou -1 (cancelou) ao chamador.

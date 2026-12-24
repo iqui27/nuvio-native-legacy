@@ -145,6 +145,7 @@ int ajustes_selo_visto(void) { return 1; }
 int ajustes_tinta_foco(void) { return 12; }
 int ajustes_tinta_foco2(void) { return 240; }
 int ajustes_vidro(void) { return stub_vidro; }
+int ajustes_vidro_contorno(void) { return 0; }
 
 int addons_base_desligada(const char *base) { (void)base; return 0; }
 int addons_base_por_id_copiar(const char *id, char *base, unsigned tam) {
@@ -352,6 +353,9 @@ int gfx_efeitos_minimos(void) { return 0; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
 int gfx_transformado(void) { return 0; }
+GfxTransforma gfx_transforma_ler(void) { GfxTransforma t; memset(&t, 0, sizeof t); t.s = 1.0f; return t; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) { (void)cx; (void)cy; (void)s; (void)dx; (void)dy; }
 void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance, float cr, float cg, float cb, float ca) {
   (void)r; (void)raio; (void)cx; (void)cy; (void)alcance; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -557,7 +561,7 @@ void tex_orcamento_info(int *mb, long *memTotal, int *fixo, int *slots) {
 }
 
 static TxtLinha txt_medir(const char *s, float maxW) {
-  TxtLinha l = { 0, 0, 26, 0, 26 };
+  TxtLinha l = { .h = 26, .ph = 26 };
   int len = s ? (int)strlen(s) : 0;
   int w = len * 11;
   if (maxW > 0.0f && (float)w > maxW) w = (int)maxW;
@@ -705,17 +709,17 @@ static void teste_geometria_e_clamp_parcial(void) {
     assert(approx(celH[i], 309.0f, 0.01f));
   }
 
-  /* Cartaz em foco: 206x309 -> 222x334 (1.08x), sem cortar 1a ou ultima coluna. */
+  /* Cartaz em foco: 206x309 -> 222,48x333,72 (1.08x), sem cortar 1a ou ultima coluna. */
   GfxRect col0 = { 120.0f, 236.0f, 206.0f, 309.0f };
   GfxRect col0F = vtB8CartazFocoRect(col0, 1.0f, 0);
-  assert(approx(col0F.w, 222.0f, 0.01f));
-  assert(approx(col0F.h, 334.0f, 0.01f));
+  assert(approx(col0F.w, 222.48f, 0.01f));
+  assert(approx(col0F.h, 333.72f, 0.01f));
   assert(col0F.x >= 0.0f); /* 112 >= 0, nao corta na esquerda */
 
   GfxRect col4 = { 120.0f + 4.0f * 232.0f, 236.0f, 206.0f, 309.0f };
   GfxRect col4F = vtB8CartazFocoRect(col4, 1.0f, 0);
-  assert(approx(col4F.w, 222.0f, 0.01f));
-  assert(approx(col4F.h, 334.0f, 0.01f));
+  assert(approx(col4F.w, 222.48f, 0.01f));
+  assert(approx(col4F.h, 333.72f, 0.01f));
   assert(col4F.x + col4F.w <= VT_B8_CORTE_W); /* 1262 <= 1300 */
   assert(col4F.x + col4F.w < pan.x);          /* nao invade painel em 1320 */
 
@@ -726,24 +730,26 @@ static void teste_geometria_e_clamp_parcial(void) {
   assert(approx(col0Red.w, 206.0f, 0.01f));
   assert(approx(col0Red.h, 309.0f, 0.01f));
 
-  /* Progressao Faixa06 do foco: 160ms normal (ENTRA06), 120ms reduzido (LINEAR06). */
-  vtFocoFaixasLimpar();
-  float p0 = vtFocoFaixaPeso(&stub_desc_itens[0], 1000u, 0, 0);
-  assert(approx(p0, 0.0f, 0.001f));
-  float pMid = vtFocoFaixaPeso(&stub_desc_itens[0], 1080u, 1, 0);
-  assert(approx(pMid, 0.0f, 0.001f)); /* alvo06 inicia no 1o frame em foco */
-  float pHalf = vtFocoFaixaPeso(&stub_desc_itens[0], 1160u, 1, 0);
-  assert(pHalf > 0.5f && pHalf < 1.0f);
-  float pDone = vtFocoFaixaPeso(&stub_desc_itens[0], 1240u, 1, 0);
-  assert(approx(pDone, 1.0f, 0.001f));
-
-  vtFocoFaixasLimpar();
-  (void)vtFocoFaixaPeso(&stub_desc_itens[1], 2000u, 0, 1);
-  (void)vtFocoFaixaPeso(&stub_desc_itens[1], 2000u, 1, 1);
-  float pr60 = vtFocoFaixaPeso(&stub_desc_itens[1], 2060u, 1, 1);
-  assert(approx(pr60, 0.5f, 0.01f));
-  float pr120 = vtFocoFaixaPeso(&stub_desc_itens[1], 2120u, 1, 1);
-  assert(approx(pr120, 1.0f, 0.001f));
+  /* O foco do cartaz anda na mola do app (focovivo.h): a luz nunca passa de 1, o tamanho
+   * passa de leve ao chegar e assenta em 1; reduzido, luz direta e nenhum tamanho. */
+  anim_dt_quadro = 1.0f / 60.0f;
+  anim_quadro_id += 100u;
+  (void)foco_vivo(&vtB8Foco, 0, 0);
+  anim_quadro_id++;
+  float luzMax = 0.0f, formaMax = 0.0f;
+  for (int q = 0; q < 60; q++, anim_quadro_id++) {
+    luzMax = fmaxf(luzMax, foco_vivo(&vtB8Foco, 0, 1));
+    formaMax = fmaxf(formaMax, vtB8Forma(0, 1));
+  }
+  assert(approx(foco_vivo(&vtB8Foco, 0, 1), 1.0f, 0.001f) && luzMax <= 1.0f);
+  assert(approx(vtB8Forma(0, 1), 1.0f, 0.001f) && formaMax > 1.0f && formaMax < 1.1f);
+  anim_politica_reduzida = 1;
+  anim_quadro_id++;
+  assert(foco_vivo(&vtB8Foco, 0, 0) == 0.0f);
+  assert(vtB8Forma(0, 1) == 0.0f);
+  anim_politica_reduzida = 0;
+  anim_dt_quadro = 0.0f;
+  anim_quadro_id += 100u;
 
   /* Desenho real verifica recorte em y=1032, ausencia de fade sem overflow,
    * cartaz focado desenhado em 222x334 e sombras de foco sem alterar passo da grade. */

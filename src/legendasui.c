@@ -23,6 +23,7 @@
 #include "anim.h"
 #include "focovivo.h"
 #include "plracao.h"
+#include "plrcurva.h"
 #include "rolagemtoque.h"
 #include "telefoneui.h"
 #include <stdio.h>
@@ -286,6 +287,10 @@ static LegUiCand okCand;
 static LegUiCand menuCand; // snapshot: late addon responses cannot change the action
 static int menuTipo, menuRecomendada;
 static float menuT, menuFocoA[3];   // molas do dropdown (abertura e foco por linha)
+static PlrCurvaAnim menuCurva;
+static int menuTira, menuSaindo;     // saindo, o menu mostra o que mostrava aberto
+static GfxRect menuVisto;
+static PlrBorda linhaBorda, menuBorda;   // a seta alem da ponta
 static void abrirMenu(void);
 static int menuTiraSecundaria(void);
 // Language drilldown returns to the row that opened it.
@@ -713,9 +718,9 @@ void legendasui_abrir(void) {
   char prim[24];
   int i, escolha = -1;
   aberto = 1; mais = ajustes_legendas_todas(); ver = 0; verQ = 0; menu = okPendente = okLongo = 0; alvo = 0; rolagemZerar(); aviso[0] = 0;
-  focoChave[0] = 0; foco = 0;
+  focoChave[0] = 0; foco = 0; menuT = 0.0f;
   montarLinhas();
-  // F11-10 (X0Nkd.png): manter ativo (check magenta) != focado (anel branco 2 px) ao abrir.
+  // F11-10 (X0Nkd.png): manter ativo (check magenta) != focado (placa) ao abrir.
   idPrimario(prim);
   { const char *idAtivo = NULL;
     for (i = 0; i < nCand; i++) if (prim[0] && !strcmp(cand[i].id, prim)) idAtivo = cand[i].idioma;
@@ -836,11 +841,13 @@ static void mudarAtraso(int passo) {
   if (alvo == 0) {
     VideoLegendaEstilo *e = player_leg_estilo();
     e->atrasoMs += passo;
+    if (e->atrasoMs > LU_ATRASO_MAX || e->atrasoMs < -LU_ATRASO_MAX) plrBordaBater(&linhaBorda, passo, 0);
     if (e->atrasoMs > LU_ATRASO_MAX) e->atrasoMs = LU_ATRASO_MAX;
     if (e->atrasoMs < -LU_ATRASO_MAX) e->atrasoMs = -LU_ATRASO_MAX;
     player_leg_estilo_mudou();
   } else {
     int v = legenda2_offset_manual() + passo;
+    if (v > LU_ATRASO_MAX || v < -LU_ATRASO_MAX) plrBordaBater(&linhaBorda, passo, 0);
     legenda2_definir_offset_manual(v > LU_ATRASO_MAX ? LU_ATRASO_MAX : v < -LU_ATRASO_MAX ? -LU_ATRASO_MAX : v);
   }
 }
@@ -863,7 +870,7 @@ static void abrirMenu(void) {
   const LuiLinha *l = nLinhasV ? &linhas[foco] : NULL;
   if (!temMenu(l)) return;
   menu = 1; menuFoco = 0; menuTipo = l->tipo;
-  menuT = 0.0f; menuFocoA[0] = menuFocoA[1] = menuFocoA[2] = 0.0f;
+  menuT = 0.0f; menuCurva = (PlrCurvaAnim){ 0.0f, 0.0f, 0.0f }; menuFocoA[0] = menuFocoA[1] = menuFocoA[2] = 0.0f;
   menuRecomendada = !mais && !ver;
   memset(&menuCand, 0, sizeof menuCand);
   if (okPendente) {
@@ -898,7 +905,7 @@ static void abrirIdioma(const LuiLinha *l) {
 
 void legendasui_atualizar(float dt) {
   // Molas do dropdown, por quadro (faixas_atualizar): abertura e foco por linha.
-  menuT = anim_mola(menuT, menu ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  menuT = passoCurvaAnim(&menuCurva, menuT, menu, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, anim_politica_reduzida);
   for (int i = 0; i < 3; i++) menuFocoA[i] = anim_mola(menuFocoA[i], menu && i == menuFoco ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
   if (aberto && !menu && okPendente && !okLongo && okLinha.tipo != LR_IDIOMA && SDL_GetTicks() - okDesde >= NV_HOLD_MS) {
     okLongo = 1;
@@ -974,6 +981,7 @@ int legendasui_evento(const SDL_Event *e) {
     if (k == SDLK_LEFT || k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) menu = 0;
     else if (k == SDLK_UP && menuFoco > 0) menuFoco--;
     else if (k == SDLK_DOWN && menuFoco < (menuCand.id[0] && !ver ? 2 : 1)) menuFoco++;
+    else if (k == SDLK_UP || k == SDLK_DOWN) plrBordaBater(&menuBorda, 0, k == SDLK_DOWN ? 1 : -1);
     else if (ok) menuEscolher();
     return LEGUI_TRATADO;
   }
@@ -989,8 +997,8 @@ int legendasui_evento(const SDL_Event *e) {
     aberto = 0;
     return LEGUI_FECHAR;
   }
-  if (k == SDLK_UP)   { if (foco > 0) focar(foco - 1); return LEGUI_TRATADO; }
-  if (k == SDLK_DOWN) { if (foco < nLinhasV - 1) focar(foco + 1); return LEGUI_TRATADO; }
+  if (k == SDLK_UP)   { if (foco > 0) focar(foco - 1); else plrBordaBater(&linhaBorda, 0, -1); return LEGUI_TRATADO; }
+  if (k == SDLK_DOWN) { if (foco < nLinhasV - 1) focar(foco + 1); else plrBordaBater(&linhaBorda, 0, 1); return LEGUI_TRATADO; }
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
     int d = k == SDLK_RIGHT ? 1 : -1;
     if (l && l->tipo == LR_ALVO) { alvo = d > 0; return LEGUI_TRATADO; }
@@ -1000,6 +1008,7 @@ int legendasui_evento(const SDL_Event *e) {
       const char *rot[4];
       int n = nAcoes(l->slot, rot, 4);
       if (n > 0 && syncAcao + d >= 0 && syncAcao + d < n) { syncAcao += d; return LEGUI_TRATADO; }
+      if (n > 1 && d < 0) plrBordaBater(&linhaBorda, d, 0);
     }
     if (d > 0) return LEGUI_ESTILO;
     return LEGUI_TRATADO;
@@ -1142,7 +1151,7 @@ static void luDesenharSecao(float x, float y, float w, const char *titulo, float
 static void luLinhaFoco(GfxRect lr, float raioPx, float a) {
   if (a <= 0.002f) return;
   plrui_linha_foco_aro(lr, raioPx, a);
-  gfx_anel(lr, raioPx / (lr.h > 1.0f ? lr.h : 1.0f), (float)NV_BORDER_FLOW00_FIELD,
+  if (ajustes_vidro_contorno()) gfx_anel(lr, raioPx / (lr.h > 1.0f ? lr.h : 1.0f), (float)NV_BORDER_FLOW00_FIELD,
            GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
 }
 
@@ -1419,6 +1428,11 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
 }
 
 static void ponteiroMenuAbrir(int i, int b);
+// A linha inteira (placa, icone e texto): larga, nao cresce; afunda com o OK e cede na ponta.
+static GfxTransforma luLinhaIni(GfxRect r, const void *dono, int i) {
+  int sel = i == foco;
+  return plrItemIni(r, foco_vivo_escala(dono, i, sel, 1.0f), &linhaBorda, sel);
+}
 // F11-10 (X0Nkd.png): linha compacta limpa na folha P4a 640 px.
 static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float f, float x, float y, float w, float h, float a) {
   char nome[96], sub[256];
@@ -1436,7 +1450,7 @@ static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float f, float
   if (f > 0.002f) {
     float raio = NV_R_CARD / h;
     gfx_cor(lr, raio, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * a * f);
-    gfx_anel(lr, raio, NV_BORDER_FLOW00_FIELD, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a * f);
+    if (ajustes_vidro_contorno()) gfx_anel(lr, raio, NV_BORDER_FLOW00_FIELD, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a * f);
   }
   if (pont) ponteiro_alvo(x, y, w, h, ponteiroLinha, NULL, idx, 0);
   { const char *ic = icone ? icone : "pl_captions";
@@ -1665,9 +1679,9 @@ static int menuTiraSecundaria(void) {
   return i >= 0 && !strcmp(cand[i].id, sec);
 }
 static const char *menuRot(int i) {
-  return i18n(i == 1 && menuTiraSecundaria() ? "Sem segunda legenda" : menuLin[i].rot);
+  return i18n(i == 1 && menuTira ? "Sem segunda legenda" : menuLin[i].rot);
 }
-static const char *menuIcone(int i) { return i == 1 && menuTiraSecundaria() ? "pl_eye-off" : menuLin[i].icone; }
+static const char *menuIcone(int i) { return i == 1 && menuTira ? "pl_eye-off" : menuLin[i].icone; }
 static GfxRect menuGeo(GfxRect c) {
   CtxLinha l[3];
   float ry = c.y + LU_PAD_Y + LU_TIT_H + 14.0f + (foco - rolagem) * (LU_LN_H + LU_LN_VAO);
@@ -1679,18 +1693,25 @@ static GfxRect menuGeo(GfxRect c) {
   return (GfxRect){ c.x + c.w - LU_PAD_X - 8.0f - w, y, w, h };
 }
 
+// Fechado, ele ainda sai: uns 100 ms no lugar onde estava, so na pagina de agora.
+static int menuDesenha(void) { return menu || (menuT > 0.01f && menuVisto.w > 0.0f && !menuSaindo); }
 static void desenharMenu(GfxRect c, float a) {
-  GfxRect m = menuGeo(c);
-  m.y += (1.0f - menuT) * -10.0f;
+  GfxRect m;
+  if (menu) { menuTira = menuTiraSecundaria(); menuVisto = menuGeo(c); }
+  m = menuVisto;
+  m.y += plrCurvaSobe(&menuCurva, menuT);
   a *= menuT;
   gfx_cor(m, 32.0f / m.h, .071f, .075f, .086f, a);   // as linhas de baixo nao aparecem por tras
   ctx_menu_ilha(m, 32.0f, a);
-  if (menuT > 0.9f) ponteiro_camada();
+  if (menu && menuT > 0.9f) ponteiro_camada();
   for (int i = 0; i < 3; i++) {
     GfxRect r = { m.x + LU_MENU_PAD, m.y + LU_MENU_PAD + i * ctx_menu_passo(), m.w - LU_MENU_PAD * 2.0f, 60.0f };
     int disponivel = i != 2 || (menuCand.id[0] && !ver);
+    int sel = menu && i == menuFoco;
+    GfxTransforma pose = plrItemIni(r, foco_vivo_toque(menuFocoA, i, sel), &menuBorda, sel);
     ctx_menu_linha(r, menuRot(i), menuIcone(i), menuFocoA[i], disponivel ? a : a * 0.35f, -1.0f);
-    if (disponivel && menuT > 0.9f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroMenu, ponteiroMenuEscolher, i, 0);
+    gfx_transforma_por(pose);
+    if (disponivel && menu && menuT > 0.9f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroMenu, ponteiroMenuEscolher, i, 0);
   }
 }
 
@@ -1725,7 +1746,9 @@ void legendasui_corpo(GfxRect c, float a) {
         luDesenharSecao(x0, y, w, i18n(SEC_TIT[luSecaoDe(linhas[i].tipo)]), a);
         y += LU_SEC_H + LU_LN_VAO;
       }
+      GfxTransforma pose = luLinhaIni((GfxRect){ x0, y, w, lh }, &foco, i);
       desenharLinhaP4a(&linhas[i], i, i == foco, foco_vivo(&foco, i, i == foco), x0, y, w, lh, a);
+      gfx_transforma_por(pose);
       y += lh + LU_LN_VAO;
     }
     if (rolando) gfx_recorte_voltar(recRol);
@@ -1733,7 +1756,7 @@ void legendasui_corpo(GfxRect c, float a) {
       TxtLinha l = txt_linha_corta(TXT_ILHA_APOIO, aviso, 255, 214, 120, 255, w - 20.0f);
       txt_desenhar_alpha(l, x0 + 10.0f, y + 6.0f, a);
     }
-    if (menu) {
+    if (menuDesenha()) {
       gfx_sem_recorte(); desenharMenu(c, a);
       gfx_recorte(c.x, c.y, c.w, c.h);
     }
@@ -1778,8 +1801,11 @@ void legendasui_corpo(GfxRect c, float a) {
     fim = rolagem + vis; if (fim > nLinhasV) fim = nLinhasV;
     GfxRecorteAnt recRol = {0};
     if (rol != (float)rolagem) { recRol = plrRecorte((GfxRect){ x0, y, w, (fim - rolagem) * passo - LU_LN_VAO }); pont = 0; }
-    for (i = (int)rol; i < nLinhasV && (float)i < rol + (float)vis; i++)
+    for (i = (int)rol; i < nLinhasV && (float)i < rol + (float)vis; i++) {
+      GfxTransforma pose = luLinhaIni((GfxRect){ x0, y + ((float)i - rol) * passo, w, LU_LN_H }, &rolagem, i);
       desenharLinha(&linhas[i], i, i == foco, foco_vivo(&rolagem, i, i == foco), x0, y + ((float)i - rol) * passo, w, a);
+      gfx_transforma_por(pose);
+    }
     if (rol != (float)rolagem) gfx_recorte_voltar(recRol);
     y += (fim - rolagem) * LU_LN_H + (fim - rolagem > 0 ? (fim - rolagem - 1) * LU_LN_VAO : 0.0f) + 14.0f;
   }
@@ -1789,7 +1815,7 @@ void legendasui_corpo(GfxRect c, float a) {
       TxtLinha l = txt_linha_corta(TXT_ILHA_APOIO, aviso, 255, 214, 120, 255, w - 20.0f);
       txt_desenhar_alpha(l, x0 + 10.0f, yc - (float)l.h * 0.5f, a);
     } }
-  if (menu) {
+  if (menuDesenha()) {
     // The island clips its body; the side menu extends outside that rectangle.
     gfx_sem_recorte(); desenharMenu(c, a);
     gfx_recorte(c.x, c.y, c.w, c.h);
@@ -1801,7 +1827,9 @@ void legendasui_corpo_de(int pagina, GfxRect c, float a) {
   char chave[sizeof focoChave];
   memcpy(chave, focoChave, sizeof chave);
   mais = pagina & 1; ver = (pagina & 2) != 0; verQ = (pagina & 4) != 0; alvo = pagina >> 3;
+  menuSaindo = 1;   // a pagina que sai nao repete o menu
   legendasui_corpo(c, a);
+  menuSaindo = 0;
   mais = m; ver = v; verQ = q; alvo = al; foco = f; rolagem = r;
   memcpy(focoChave, chave, sizeof chave);
   montarLinhas();

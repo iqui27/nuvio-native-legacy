@@ -873,11 +873,13 @@ static void gs_mc_tab_pill(int id, const char *text, float x, float y, float w, 
   static char dono;
   float f = gv_ff_de(gv_ff_dono(id), id, interactive && gv_btn_foc(id)), on = gv_ff_de(&dono, id, active);
   int acento = ajustes_foco_acento();
+  GfxTransforma pose = gv_ff_ini(gv_ff_dono(id), id, interactive && gv_btn_foc(id), r, MOVF_BOTAO);
   gs_cor(r, raio, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, on * (1.0f - f));
   unsigned tinta = gs_foco_placa(r, raio, f, 1, gd_mistura(NV_C_TEXT_SECONDARY, NV_C_GLASS_FG, on));
   TxtEstilo e = acento && f > 0.5f ? GD_BODYL_SEL : GD_BODYL;
   float tw = fminf(acento ? gd_larg_f(text, f) : gd_larg(e, text), w - 16.0f);
   gd_tx(e, text, tinta, x + (w - tw) * 0.5f, y + 11.0f, w - 15.0f);
+  gfx_transforma_por(pose);
   if (interactive) {
     ponteiro_alvo(x, y, w, h, point_focus, point_activate, id, 0);
     gv_registra(id, x, y, w, h);
@@ -1104,6 +1106,7 @@ static void gs_event_draw_pane(int tab, const EspEvento *e, float x, float y,
       int id = GS_MC_CANAL + j;
       GfxRect rr = {x, ry, w, 67.0f};
       float f = gv_ff_de(gv_ff_dono(id), id, interactive && gv_btn_foc(id));
+      GfxTransforma pose = gv_ff_ini(gv_ff_dono(id), id, interactive && gv_btn_foc(id), rr, 1.0f);
       unsigned t1 = gs_foco_placa(rr, (float)NV_R_COMPACT, f, 0, NV_C_GLASS_FG), t2 = gs_foco_tinta(f, NV_C_TEXT_SECONDARY);
       char d[200], num[48] = "";
       int canal = gs_canal_info(gs_watch[j].id, NULL, 0);
@@ -1117,6 +1120,7 @@ static void gs_event_draw_pane(int tab, const EspEvento *e, float x, float y,
       gd_tx(GD_APOIO, d, t2, x + 60.0f, ry + 37.0f, w - 260.0f);
       if (ativo || pend)
         gs_tx_dir(GD_APOIO, i18n(pend ? "Abrindo…" : "Em exibição"), t2, x + w - 20.0f, ry + 23.0f, 180.0f);
+      gfx_transforma_por(pose);
       if (interactive) {
         ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, point_focus, point_activate, id, 0);
         gv_registra(id, rr.x, rr.y, rr.w, rr.h);
@@ -1230,9 +1234,11 @@ static void gs_event_draw_pregame_cards(const EspEvento *e, int sport, float mx,
       float tw2 = gd_larg(GD_CAP, t), bw = ceilf(tw2) + 36.0f;
       GfxRect b = {x, cy + 127.0f, bw, GS_PILULA_H};
       float f = gv_ff(2095);
+      GfxTransforma pose = gv_ff_ini(gv_ff_dono(2095), 2095, gv_btn_foc(2095), b, MOVF_BOTAO);
       if (f < 1.0f) gs_cor(b, b.h * 0.5f, vidro ? NV_C_SURFACE : NV_C_SOLID_CHIP, 1.0f);
       unsigned tinta = gs_foco_placa(b, b.h * 0.5f, f, 1, NV_C_GLASS_FG);
       gd_tx(GD_CAP, t, tinta, b.x + 18.0f, b.y + 19.0f, bw);
+      gfx_transforma_por(pose);
       ponteiro_alvo(b.x, b.y, b.w, b.h, point_focus, point_activate, 2095, 0);
       gv_registra(2095, b.x, b.y, b.w, b.h);
     }
@@ -1246,10 +1252,12 @@ static float gs_trilha_pilula(const char *t, float y) {
   float tw = gd_larg(GD_BODY, o), w = ceilf(tw) + 72.0f;
   GfxRect r = {GV_MX, y, w, GS_PILULA_H};
   float f = gv_ff(2020);
+  GfxTransforma pose = gv_ff_ini(gv_ff_dono(2020), 2020, gv_btn_foc(2020), r, MOVF_BOTAO);
   if (f < 1.0f) gs_cor(r, 28.0f, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_CHIP, 1.0f);
   unsigned tinta = gs_foco_placa(r, 28.0f, f, 1, NV_C_GLASS_FG);
   gd_icone("pl_chevron-left", r.x + 18.0f, r.y + 16.0f, 24.0f, tinta);
   gd_tx(GD_BODY, o, tinta, r.x + 52.0f, r.y + 16.0f, tw + 8.0f);
+  gfx_transforma_por(pose);
   float fim = r.x + w + 24.0f;
   fim += gd_tx(GD_TITLE, t, NV_C_GLASS_FG, fim, r.y + 11.0f, 700.0f);
   ponteiro_alvo(r.x, r.y, r.w, r.h, point_focus, point_activate, 2020, 0);
@@ -1262,9 +1270,12 @@ static void gs_mc_trilha(int fut) {
   if (fut) { gs_trilha_pilula(t, 115.0f); return; }
   float tw = gd_larg(GD_BODYL, o);
   GfxRect r = {GV_MX - 14.0f, 96.0f, tw + 62.0f, 42.0f};
-  unsigned tinta = gs_foco_placa(r, 21.0f, gv_ff(2020), 1, NV_C_GLASS_FG_66);
+  float f = gv_ff(2020);
+  GfxTransforma pose = gv_ff_ini(gv_ff_dono(2020), 2020, gv_btn_foc(2020), r, MOVF_BOTAO);
+  unsigned tinta = gs_foco_placa(r, 21.0f, f, 1, NV_C_GLASS_FG_66);
   gd_icone("pl_chevron-left", GV_MX, 107.0f, 20.0f, tinta);
   gd_tx(GD_BODYL, o, tinta, GV_MX + 32.0f, 104.0f, tw + 8.0f);
+  gfx_transforma_por(pose);
   gd_tx(GD_TITLE, t, NV_C_GLASS_FG, GV_MX + 32.0f + ceilf(tw) + 12.0f, 100.0f, 700.0f);
   ponteiro_alvo(r.x, r.y, r.w, r.h, point_focus, point_activate, 2020, 0);
   gv_registra(2020, r.x, r.y, r.w, r.h);

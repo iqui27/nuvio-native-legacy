@@ -9,6 +9,7 @@
 #include "ajustes.h"
 #include "anim.h"
 #include "focovivo.h"
+#include "movimento.h"
 #include "catalogo.h"
 #include "celular.h"
 #include "celbotao.h"
@@ -223,7 +224,7 @@ static void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint32 
 #define HUB_MV02_PISO        0.2f      /* a pagina velha da lugar a nova sem quadro vazio */
 #define HUB_SKELETON_MIN_MS  300u
 
-static float abertura, corpo=1, corpoIn=1, entradaTempo, scrollFoco, scrollVel;
+static float abertura, aberturaV, corpo=1, corpoIn=1, entradaTempo, scrollFoco, scrollVel;
 static float hubShellAlpha = 1.0f;
 static int hubDestinoPagina = -1;
 static float focoAnim[2][AIO_DETAIL_MAX+40];
@@ -363,7 +364,7 @@ static void hubResetTransientState(void) {
   hub4PairReset();
   railOriginPage = -1;
   railOriginFoco = 0;
-  abertura = 0.0f;
+  abertura = aberturaV = 0.0f;
   corpo = 1.0f;
   corpoIn = 1.0f;
   entradaTempo = 0.0f;
@@ -405,16 +406,24 @@ static void hubCenaAssentar(void) {
   memset(focoAnim, 0, sizeof focoAnim);
   if (foco >= 0 && foco < AIO_DETAIL_MAX + 40) focoAnim[lateral != 0][foco] = 1.0f;
 }
-// O detalhe a direita troca de assunto com o foco: a tinta nova sobe em 160 ms em vez
-// de saltar. So o texto; a ilha, os botoes e a troca de pagina seguem com o que e deles.
-#define HUB_DETALHE_S 0.160f
+// O detalhe a direita troca de assunto com o foco: a tinta nova chega com a mola do texto,
+// subindo, em vez de saltar. So o texto; a ilha, os botoes e a troca de pagina seguem com
+// o que e deles.
+static AnimBorda hubPonta;   // a seta que bate na ponta da lista
 static unsigned detalheDe;
-static float detalheT = 1.0f;
-static float detalheA(void) { return 0.4f + 0.6f * anim_suave(detalheT); }
+static float detalheT = 1.0f, detalheV;
+static float detalheA(void) { return 0.4f + 0.6f * detalheT; }
+static float detalheDy(void) { return hubReduzido() ? 0.0f : (1.0f - detalheT) * (float)NV_MOTION_TEXT_DY; }
 static void movimento(float dt) {
   int red = hubReduzido();
-  detalheT = red ? 1.0f : fminf(1.0f, detalheT + dt / HUB_DETALHE_S);
-  abertura=t21_entrada(abertura,dt,!saindo);
+  detalheT = red ? fminf(1.0f, detalheT + dt * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS)
+                 : mov_mola(&detalheV, detalheT, 1.0f, dt, MOV_TEXTO);
+  anim_borda_passo(&hubPonta, dt, red);
+  // Chegar e sair do app; corta a cauda que ja nao se ve (aioui_opaco espera o 1 exato).
+  if (!saindo) abertura = mov_mola_assenta(&aberturaV, abertura, 1, dt, MOV_CHEGAR);
+  else abertura = mov_mola_assenta(&aberturaV, abertura, 0, dt, MOV_SAIR);
+  if (saindo && abertura < 0.02f) { abertura = 0; aberturaV = 0; }
+  if (!saindo && abertura > 0.99f) { abertura = 1; aberturaV = 0; }
   dashboardMovimento(dt);
   sidebarOpen=anim_mola(sidebarOpen,lateral?1:0,dt,NV_MOLA_FOCO);
   hub4PerguntaAtualizar(dt);
@@ -1849,7 +1858,7 @@ static int collectTitleHits(AioTitleHit *out, int max) {
 
 void aioui_abrir(int i) {
   hubResetTransientState();
-  abertura=0; saindo=0; paginaAnterior=-1; historyCount=0; navigationCount=0;
+  abertura=aberturaV=0; saindo=0; paginaAnterior=-1; historyCount=0; navigationCount=0;
   sidebarOpen=0; dashboardReturn=dashboardFoco=0;
   freeStatusCat();
   subEditReset();
@@ -2432,13 +2441,19 @@ static void hubTrocaAssumir(GfxMini *m, unsigned antes) {
   hubCenaAssentar();
 }
 static void eventoHub(const SDL_Event *e);
+static unsigned hubFocoSoma(void);
 void aioui_evento(const SDL_Event *e) {
   GfxMini m;
   const unsigned antes = aberto ? hubCena() : 0u;
   const int troca = aberto && e->type == SDL_KEYDOWN && !e->key.repeat && !teclado_aberto() &&
                     (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || nv_tecla_voltar(e)) &&
                     hubCopiar(&m);
+  const int seta = !aberto || e->type != SDL_KEYDOWN || e->key.repeat || teclado_aberto() ? 0
+                 : (e->key.keysym.sym == SDLK_DOWN) - (e->key.keysym.sym == SDLK_UP);
+  const unsigned onde = seta ? hubFocoSoma() : 0u;
   eventoHub(e);
+  // A seta nao achou para onde ir: o item em foco cede e volta.
+  if (seta && onde == hubFocoSoma()) anim_borda_bater(&hubPonta, (float)seta);
   if (troca) hubTrocaAssumir(&m, antes);
 }
 static void eventoHub(const SDL_Event *e) {
@@ -3054,16 +3069,21 @@ static void hubHostCurto(const char *src, char *dst, size_t n) {
   dst[i] = 0;
   if (!dst[0]) snprintf(dst, n, "%s", "AIOStreams");
 }
+// Ligado enquanto a tinta anda com o foco: a linha sai branca e a cor entra no desenho,
+// senao cada tom do caminho vira uma textura nova.
+static int hubTom;
 static float hubTxtDraw(TxtEstilo e, const char *s, float x, float y, float w, unsigned tok, float a, int direita, int raw) {
   float scale = gfx_escala_txt();
   float alpha = hubA(tok) * anim_clamp(a, 0.0f, 1.0f);
   if (alpha <= 0.002f || !s || !s[0]) return 0.0f;
   int r = (int)((tok >> 24) & 0xFFu), g = (int)((tok >> 16) & 0xFFu), b = (int)((tok >> 8) & 0xFFu);
+  if (hubTom) r = g = b = 255;
   TXT_INI();
   TxtLinha l = raw ? txt_linha_corta_bruta(e, s, r, g, b, 255, w / scale)
                    : txt_linha_corta(e, s, r, g, b, 255, w / scale);
   float lw = l.w * scale;
-  txt_desenhar_alpha(l, (direita ? x - lw : x) / scale, y / scale, alpha);
+  if (hubTom) txt_desenhar_tom(l, (direita ? x - lw : x) / scale, y / scale, GFX_TOK_RGB(tok), alpha);
+  else txt_desenhar_alpha(l, (direita ? x - lw : x) / scale, y / scale, alpha);
   TXT_FIM();
   return lw;
 }
@@ -3189,8 +3209,7 @@ static float entradaDe(int coluna, int fila) {
   if (hubReduzido()) return anim_clamp(corpo, 0.0f, 1.0f);
   int f = fila < 0 ? 0 : (fila > 8 ? 8 : fila);
   (void)coluna;
-  float t = anim_clamp((entradaTempo - f * 0.024f) / HUB_MV02_IN_S, 0.0f, 1.0f);
-  return hubExpoOut(t);
+  return anim_chegar_item(entradaTempo, f);   // a cascata do app (MOVIMENTO.md)
 }
 static float itemInicio(int coluna, int fila, float *y) {
   float alpha = gfx_opacidade_grupo, entry = entradaDe(coluna, fila);
@@ -3198,10 +3217,25 @@ static float itemInicio(int coluna, int fila, float *y) {
   if (!hubReduzido()) *y += (1.0f - entry) * 16.0f;
   return alpha;
 }
+// A forma do foco (MOVIMENTO.md): botao e circulo crescem no lugar, linha larga (`max` 1)
+// so afunda no OK, e na ponta da lista quem cede (hubPonta) e o item em foco. Devolve a
+// transformacao de antes, para gfx_transforma_por().
+static GfxTransforma hubItemIni(GfxRect r, const void *dono, int id, int focado, float max) {
+  GfxTransforma t = gfx_transforma_ler();
+  float s = foco_vivo_escala(dono, id, focado, max), dy = focado ? hubPonta.x : 0.0f;
+  if (s != 1.0f || dy != 0.0f) gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, 0.0f, dy);
+  return t;
+}
+// O mesmo para quem usa o foco comum da pagina. `vale` 0: coluna do assistente que esta saindo.
+static GfxTransforma hubMeuIni(GfxRect r, int id, int vale, float max) {
+  static char dono;
+  if (!vale || id < 0) return gfx_transforma_ler();
+  return hubItemIni(r, &dono, pagina * 4096 + id, !lateral && foco == id && !hubPerguntaOpen, max);
+}
 static void hubFocusSurface(GfxRect r, float raioPx, float f, float alpha, int ringOk) {
   if (f <= 0.002f) return;
   hubCor(r, raioPx, hubFocusTok(), f * alpha);
-  if (ringOk) hubAnel(r, raioPx, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * f * alpha);
+  if (ringOk && ajustes_vidro_contorno()) hubAnel(r, raioPx, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * f * alpha);
 }
 static void hubCardSurface(GfxRect r, float raioPx, float alpha) {
   hubCor(r, raioPx, hubCardTok(), alpha);
@@ -3242,6 +3276,8 @@ static float hubPillButton(int id, const char *nome, const char *ic, float x, fl
   float tw = largura(est, nome);
   float w = tw + (ic ? 76.0f : 52.0f);
   GfxRect r = {x, y, w, h};
+  if (clickable && id >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, id, 0);
+  GfxTransforma antes = hubMeuIni(r, id, clickable, NV_FOCUS_SCALE);
   if (accent) {
     float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
     gfx_cor(r, hubRaio(h, NV_R_PILL), ar, ag, ab, alpha);
@@ -3255,7 +3291,7 @@ static float hubPillButton(int id, const char *nome, const char *ic, float x, fl
     ix += 32.0f;
   }
   hubTxtBruta(est, nome, ix, y + (h - 26.0f) * 0.5f, tw + 8.0f, NV_C_TEXT_PRIMARY, alpha, 0);
-  if (clickable && id >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, id, 0);
+  gfx_transforma_por(antes);
   return w;
 }
 static float hubTabButton(int id, const char *nome, const char *ic, float x, float y, float h, int selected, float focusVal, float alpha, int clickable) {
@@ -3263,6 +3299,8 @@ static float hubTabButton(int id, const char *nome, const char *ic, float x, flo
   float tw = largura(est, nome);
   float w = tw + (ic ? 76.0f : 52.0f);
   GfxRect r = {x, y, w, h};
+  if (clickable && id >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, id, 0);
+  GfxTransforma antes = hubMeuIni(r, id, clickable, NV_FOCUS_SCALE);
   hubCor(r, NV_R_PILL, selected ? hubSegOnTok() : hubChipTok(), alpha);
   hubFocusSurface(r, NV_R_PILL, focusVal, alpha, !hubPerguntaOpen);
   float ix = x + 22.0f;
@@ -3271,26 +3309,25 @@ static float hubTabButton(int id, const char *nome, const char *ic, float x, flo
     ix += 32.0f;
   }
   hubTxtBruta(est, nome, ix, y + (h - 26.0f) * 0.5f, tw + 8.0f, NV_C_TEXT_PRIMARY, alpha, 0);
-  if (clickable && id >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, id, 0);
+  gfx_transforma_por(antes);
   return w;
 }
-// P2 TV parity: Ghost / secondary actions have zero resting surface box, and visible row-focus + 2px ring when focused.
+// P2 TV parity: Ghost / secondary actions have zero resting surface box, and visible row-focus when focused.
 static float hubGhostButton(int id, const char *nome, const char *ic, float x, float y, float h, float focusVal, float alpha, int clickable) {
   TxtEstilo est = hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT);
   float tw = largura(est, nome);
   float w = tw + (ic ? 72.0f : 44.0f);
   GfxRect r = {x, y, w, h};
-  if (focusVal > 0.002f) {
-    hubCor(r, NV_R_PILL, hubFocusTok(), focusVal * alpha);
-    hubAnel(r, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * focusVal * alpha);
-  }
+  if (clickable && id >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, id, 0);
+  GfxTransforma antes = hubMeuIni(r, id, clickable, NV_FOCUS_SCALE);
+  hubFocusSurface(r, NV_R_PILL, focusVal, alpha, 1);
   float ix = x + 20.0f;
   if (ic) {
     gfx_icone((GfxRect){ix, y + (h - 22.0f) * 0.5f, 22.0f, 22.0f}, ic, GFX_TOK_RGB(NV_C_GLASS_FG), alpha * (0.82f + 0.18f * focusVal));
     ix += 30.0f;
   }
   hubTxtBruta(est, nome, ix, y + (h - 26.0f) * 0.5f, tw + 8.0f, NV_C_TEXT_PRIMARY, alpha * (0.86f + 0.14f * focusVal), 0);
-  if (clickable && id >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, id, 0);
+  gfx_transforma_por(antes);
   return w;
 }
 static unsigned hubMeio(unsigned repouso, unsigned foco, float f) {
@@ -3317,12 +3354,14 @@ static void hubModalButton(int id, GfxRect r, const char *nome, int focused, flo
   static char dono;
   if (alpha <= 0.002f) return;
   const float f = foco_vivo(&dono, id, focused);
+  GfxTransforma antes = gfx_item_ini(r, foco_vivo_escala(&dono, id, focused, NV_FOCUS_SCALE));
   if (f > 0.0f) {
     gfx_sombra_sob((GfxRect){r.x - 10.0f, r.y - 2.0f, r.w + 20.0f, r.h + 20.0f}, 1.0f, 0, 0.5f,
                    0, 0, 0, 0.35f * f * alpha, r, hubRaio(r.h, NV_R_PILL) * r.h, f * alpha);
     hubCor(r, NV_R_PILL, NV_C_GLASS_FG, f * alpha);
   }
   hubRotuloVivo(r, nome, r.w - 32.0f, NV_C_TEXT_PRIMARY, 0.84f, NV_C_GLASS_BG, f, alpha);
+  gfx_transforma_por(antes);
 }
 static void qrDesenhar(const char *url, float x, float y, float size) {
   float scale = size / celb_qr_lado();
@@ -3391,23 +3430,27 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
     for (int i = 0; i < 2; i++) {
       float ry = 268.0f + i * 96.0f, alpha = itemInicio(0, i, &ry);
       GfxRect row = {rx, ry, rw, 84.0f};
+      GfxTransforma antes = hubMeuIni(row, i, interactive, 1.0f);
       hubFocusSurface(row, NV_R_CARD, focoPasso(i, interactive), 1.0f, !hubPerguntaOpen);
       disco(ic0[i], rx + 18.0f, ry + 18.0f, 48.0f);
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), nm0[i], rx + 84.0f, ry + 15.0f, rw - 160.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), sb0[i], rx + 84.0f, ry + 47.0f, rw - 160.0f, NV_C_GLASS_MUT, 1.0f, 0);
       gfx_icone((GfxRect){rx + rw - 42.0f, ry + 31.0f, 22.0f, 22.0f}, "aj_chevron-right", 1, 1, 1, 0.65f);
       if (interactive) ponteiro_alvo(row.x, row.y, row.w, row.h, pointer, click, i, 0);
+      gfx_transforma_por(antes);
       gfx_opacidade_grupo = alpha;
     }
     {
       float ry = 460.0f, alpha = itemInicio(0, 2, &ry);
       GfxRect row = {rx, ry, rw, 84.0f};
+      GfxTransforma antes = hubMeuIni(row, 2, interactive, 1.0f);
       hubFocusSurface(row, NV_R_CARD, focoPasso(2, interactive), 1.0f, !hubPerguntaOpen);
       disco("aj_link", rx + 18.0f, ry + 18.0f, 48.0f);
       hubTxt(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Já tenho o link"), rx + 84.0f, ry + 15.0f, rw - 160.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Colar manifesto em Salvar e instalar"), rx + 84.0f, ry + 47.0f, rw - 160.0f, NV_C_GLASS_MUT, 1.0f, 0);
       gfx_icone((GfxRect){rx + rw - 42.0f, ry + 31.0f, 22.0f, 22.0f}, "aj_chevron-right", 1, 1, 1, 0.65f);
       if (interactive) ponteiro_alvo(row.x, row.y, row.w, row.h, pointer, click, 2, 0);
+      gfx_transforma_por(antes);
       gfx_opacidade_grupo = alpha;
     }
     if (interactive && !hubPerguntaOpen) {
@@ -3437,6 +3480,7 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
 #endif
       float ry = 264.0f + slot * 92.0f, alpha = itemInicio(0, slot, &ry);
       GfxRect row = {rx, ry, rw, 80.0f};
+      GfxTransforma antes = hubMeuIni(row, idx, interactive, 1.0f);
       hubFocusSurface(row, NV_R_CARD, focoPasso(idx, interactive), 1.0f, !hubPerguntaOpen);
       monograma(nm, rx + 16.0f, ry + 16.0f, 48.0f);
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), nm, rx + 82.0f, ry + 15.0f, rw - 280.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
@@ -3445,6 +3489,7 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
       else if (isNightly) hubSelo(rx + rw - 16.0f, ry + 25.0f, i18n("Nightly"), 0, 0, NV_C_TEXT_PRIMARY, hubChipTok(), 1.0f, 1, 0);
       else if (isRestricted) hubSelo(rx + rw - 16.0f, ry + 25.0f, i18n("Restrita"), 0, 0, NV_C_STATUS_YELLOW, hubChipTok(), 1.0f, 1, 0);
       if (interactive) ponteiro_alvo(row.x, row.y, row.w, row.h, pointer, click, idx, 0);
+      gfx_transforma_por(antes);
       gfx_opacidade_grupo = alpha;
     }
     float dcx = rx + rw * 0.5f - 14.0f;
@@ -3452,11 +3497,13 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
     hubCor((GfxRect){dcx + 18.0f, 650.0f, 10.0f, 10.0f}, NV_R_PILL, maisHosts ? NV_C_TEXT_PRIMARY : NV_C_GLASS_SEG_ON, 1.0f);
     {
       GfxRect docR = {rx, 684.0f, rw, 76.0f};
+      GfxTransforma antes = hubMeuIni(docR, 10, interactive, 1.0f);
       hubFocusSurface(docR, NV_R_CARD, focoPasso(10, interactive), 1.0f, !hubPerguntaOpen);
       disco("aj_book-open", rx + 16.0f, 698.0f, 48.0f);
       hubTxt(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n(maisHosts ? "Voltar às instâncias principais" : "Também na documentação"), rx + 82.0f, 697.0f, rw - 140.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), "Kuu’s, ATBP Hosting, Omni’s", rx + 82.0f, 727.0f, rw - 140.0f, NV_C_GLASS_MUT, 1.0f, 0);
       gfx_icone((GfxRect){rx + rw - 42.0f, 711.0f, 22.0f, 22.0f}, "aj_chevron-right", 1, 1, 1, 0.65f);
+      gfx_transforma_por(antes);
       if (interactive) ponteiro_alvo(docR.x, docR.y, docR.w, docR.h, pointer, click, 10, 0);
     }
     float bx = rx;
@@ -3473,6 +3520,7 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
     for (int i = 0; i < 4; i++) {
       float sy = 276.0f + i * 74.0f, alpha = itemInicio(0, i, &sy);
       GfxRect sr = {rx, sy, rw, 58.0f};
+      GfxTransforma antes = hubMeuIni(sr, i, interactive, 1.0f);
       hubFocusSurface(sr, NV_R_CARD, focoPasso(i, interactive), 1.0f, !hubPerguntaOpen);
       hubCor((GfxRect){rx + 12.0f, sy + 13.0f, 32.0f, 32.0f}, NV_R_PILL, hubKeyTok(), 1.0f);
       char ns[16]; snprintf(ns, sizeof ns, "%d", i + 1);
@@ -3480,6 +3528,7 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
       hubTxtBruta(ne, ns, rx + 28.0f - largura(ne, ns) * 0.5f, sy + 18.0f, 20.0f, NV_C_TEXT_DIM, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT), steps4[i], rx + 62.0f, sy + 15.0f, rw - 80.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       if (interactive) ponteiro_alvo(sr.x, sr.y, sr.w, sr.h, pointer, click, i, 0);
+      gfx_transforma_por(antes);
       gfx_opacidade_grupo = alpha;
     }
     hubQrCard(configure, rx, 598.0f, 198.0f);
@@ -3720,6 +3769,7 @@ static void tituloDesenhar(void) {
       AioEvidencia *e = &snap.evidencia[i];
       float y = 336.0f + (i - listaPos) * 86.0f, alpha = itemInicio(0, i - first, &y);
       GfxRect rr = {HUB_LIST_X + 16.0f, y, HUB_LIST_W - 32.0f, 76.0f};
+      GfxTransforma antes = hubMeuIni(rr, i + 2, 1, 1.0f);
       hubFocusSurface(rr, NV_R_CARD, focoDe(i + 2, 0), 1.0f, !hubPerguntaOpen);
       char nstr[16]; snprintf(nstr, sizeof nstr, "%d", i + 1);
       hubCor((GfxRect){rr.x + 16.0f, y + 14.0f, 48.0f, 48.0f}, NV_R_COMPACT, hubKeyTok(), 1.0f);
@@ -3728,6 +3778,7 @@ static void tituloDesenhar(void) {
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), e->descricao, rr.x + 80.0f, y + 43.0f, rr.w - 180.0f, NV_C_GLASS_MUT, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), evidenciaStatusTxt(e->status), rr.x + rr.w - 16.0f, y + 26.0f, 140.0f, e->erro ? NV_C_STATUS_RED : NV_C_STATUS_GREEN, 1.0f, 1);
       ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, pointer, click, i + 2, 0);
+      gfx_transforma_por(antes);
       gfx_opacidade_grupo = alpha;
     }
     gfx_recorte_voltar(clip);
@@ -3792,6 +3843,7 @@ static void tituloDesenhar(void) {
     float y = 336.0f + (i - listaPos) * 82.0f, alpha = itemInicio(0, i - first, &y);
     AioResultado *r = &snap.resultado[i];
     GfxRect rr = {HUB_LIST_X + 16.0f, y, HUB_LIST_W - 32.0f, 74.0f};
+    GfxTransforma antes = hubMeuIni(rr, i + 2, 1, 1.0f);
     hubFocusSurface(rr, NV_R_CARD, focoDe(i + 2, 0), 1.0f, !hubPerguntaOpen);
     char num[12]; snprintf(num, sizeof num, "%d", i + 1);
     hubCor((GfxRect){rr.x + 16.0f, y + 13.0f, 48.0f, 48.0f}, NV_R_COMPACT, hubKeyTok(), 1.0f);
@@ -3822,6 +3874,7 @@ static void tituloDesenhar(void) {
     else snprintf(sub, sizeof sub, "%s", r->cache == 1 ? i18n("em cache") : r->cache == 0 ? i18n("sem cache") : r->tipo[0] ? r->tipo : i18n("sem resposta"));
     hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), sub, rr.x + 80.0f, y + 43.0f, titleMax, NV_C_GLASS_MUT, 1.0f, 0);
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, pointer, click, i + 2, 0);
+    gfx_transforma_por(antes);
     gfx_opacidade_grupo = alpha;
   }
   gfx_recorte_voltar(clip);
@@ -4020,19 +4073,20 @@ static void botaoPrimario(int i, float xd, float y) {
   float w = largura(est, nome) + 76.0f;
   hubPillButton(i, nome, ic, xd - w, y, 56.0f, 1, focoDe(i, 0), 1.0f, 1);
 }
-static void dashboardLinhaDesenhar(int c, int row, float x, float y, float w, int inv) {
+static void dashboardLinhaDesenhar(int c, int row, float x, float y, float w, float f) {
   char t[192], v[384];
   dashboardRow(c, row, t, sizeof t, v, sizeof v);
   if (!t[0]) return;
   float xl = x + 22.0f, xr = x + w - 22.0f, room = w - 44.0f;
   TxtEstilo lt = hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
   TxtEstilo lv = hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT);
-  unsigned txtTok = inv ? NV_C_OSK_FOCUS_INK : NV_C_TEXT_PRIMARY;
-  unsigned mutTok = inv ? NV_C_SOLID_SEG_ON : NV_C_GLASS_MUT;
+  unsigned txtTok = hubMeio(NV_C_TEXT_PRIMARY, NV_C_OSK_FOCUS_INK, f);
+  unsigned mutTok = hubMeio(NV_C_GLASS_MUT, NV_C_SOLID_SEG_ON, f);
+  unsigned semTok = hubMeio(NV_C_TEXT_DIM, NV_C_V3_FG3, f);
   if (c == 3) {
     int k = row == 2 ? 3 : row == 3 ? 5 : row;
     int code = snap.http[k], ms = snap.ms[k];
-    unsigned dot = !code ? (inv ? NV_C_V3_FG3 : NV_C_TEXT_DIM)
+    unsigned dot = !code ? semTok
                  : (code >= 400 || ms >= 2000) ? NV_C_STATUS_RED
                  : ms >= 500 ? NV_C_STATUS_YELLOW : NV_C_STATUS_GREEN;
     hubCor((GfxRect){xl, y + 9.0f, 9.0f, 9.0f}, NV_R_PILL, dot, 1.0f);
@@ -4043,18 +4097,17 @@ static void dashboardLinhaDesenhar(int c, int row, float x, float y, float w, in
     hubTxtBruta(lt, t, xl + 20.0f, y, room - 32.0f - vw, txtTok, 1.0f, 0);
   } else if (c == 0) {
     int ativo = !strcmp(v, i18n("Ativado"));
-    unsigned dot = ativo ? NV_C_STATUS_GREEN : (inv ? NV_C_V3_FG3 : NV_C_TEXT_DIM);
+    unsigned dot = ativo ? NV_C_STATUS_GREEN : semTok;
     hubCor((GfxRect){xl, y + 9.0f, 9.0f, 9.0f}, NV_R_PILL, dot, 1.0f);
-    unsigned vTok = inv ? NV_C_SOLID_SEG_ON : (ativo ? NV_C_STATUS_GREEN : NV_C_GLASS_MUT);
+    unsigned vTok = ativo ? hubMeio(NV_C_STATUS_GREEN, NV_C_SOLID_SEG_ON, f) : mutTok;
     float vw = hubTxtBruta(lv, v, xr, y + 3.0f, room * 0.45f, vTok, 1.0f, 1);
     hubTxtBruta(lt, t, xl + 20.0f, y, room - 32.0f - vw, txtTok, 1.0f, 0);
   } else {
-    unsigned vTok = mutTok;
-    if (!inv) {
-      if (!strcmp(v, i18n("Ativado")) || !strcmp(v, i18n("Conectada"))) vTok = NV_C_STATUS_GREEN;
-      else if (strstr(v, "falha")) vTok = NV_C_STATUS_RED;
-      else if (!strcmp(v, i18n("Ativo"))) vTok = NV_C_STATUS_YELLOW;
-    }
+    unsigned vTok = NV_C_GLASS_MUT;
+    if (!strcmp(v, i18n("Ativado")) || !strcmp(v, i18n("Conectada"))) vTok = NV_C_STATUS_GREEN;
+    else if (strstr(v, "falha")) vTok = NV_C_STATUS_RED;
+    else if (!strcmp(v, i18n("Ativo"))) vTok = NV_C_STATUS_YELLOW;
+    vTok = hubMeio(vTok, NV_C_SOLID_SEG_ON, f);
     float vw = hubTxtBruta(lv, v, xr, y + 3.0f, room * 0.50f, vTok, 1.0f, 1);
     hubTxtBruta(lt, t, xl, y, room - 16.0f - vw, txtTok, 1.0f, 0);
   }
@@ -4063,12 +4116,16 @@ static void dashboardCartao(int c, GfxRect r, int compacto) {
   float f = focoDe(c, 0), y = r.y, alpha = itemInicio(c % 3, c / 3, &y);
   r.y = y;
   float rad = compacto ? NV_R_TILE : NV_R_CONTAINER;
+  if (!lateral) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, c, 0);
+  GfxTransforma antes = hubMeuIni(r, c, 1, 1.0f);
   hubCardSurface(r, rad, 1.0f);
-  int inv = (f > 0.5f && !hubPerguntaOpen);
+  // A tinta vira junto com a placa clara, no lugar: nada troca seco no meio do caminho.
+  const float inv = hubPerguntaOpen ? 0.0f : f;
+  hubTom = 1;
   if (f > 0.002f && !hubPerguntaOpen) {
     /* HV-01 (At3oc / DQxTd): cartão focado invertido claro na Visão geral. */
     hubCor(r, rad, NV_C_OSK_FOCUS_PAPER, f);
-    hubAnel(r, rad, 2.0f, NV_C_TEXT_PRIMARY, f);
+    if (ajustes_vidro_contorno()) hubAnel(r, rad, 2.0f, NV_C_TEXT_PRIMARY, f);
   } else if (f > 0.002f) {
     hubFocusSurface(r, rad, f, 1.0f, 0);
   }
@@ -4077,20 +4134,18 @@ static void dashboardCartao(int c, GfxRect r, int compacto) {
   int total = dashboardTotal(c);
   int travado = (!snap.valida && c != 4 && c != 3) || (snap.valida && !snap.configurada && (c == 0 || c == 1 || c == 5));
   float hdrAlpha = travado ? 0.55f : 1.0f;
-  unsigned hTxtTok = inv ? NV_C_OSK_FOCUS_INK : NV_C_TEXT_PRIMARY;
-  unsigned hMutTok = inv ? NV_C_SOLID_SEG_ON : NV_C_GLASS_MUT;
-  unsigned divTok  = inv ? NV_C_V3_FG3 : NV_C_GLASS_DIVIDER;
-  float divA = inv ? 0.22f : 1.0f;
-  if (inv) {
-    hubCor((GfxRect){r.x + 22.0f, r.y + 19.0f, 36.0f, 36.0f}, NV_R_COMPACT, NV_C_SOLID_INFO, 1.0f);
-    gfx_icone((GfxRect){r.x + 29.0f, r.y + 26.0f, 22.0f, 22.0f}, ico[c], 1, 1, 1, 0.96f);
-  } else {
-    gfx_icone((GfxRect){r.x + 24.0f, r.y + 24.0f, 26.0f, 26.0f}, ico[c], 1, 1, 1, hdrAlpha);
-  }
+  unsigned hTxtTok = hubMeio(NV_C_TEXT_PRIMARY, NV_C_OSK_FOCUS_INK, inv);
+  unsigned hMutTok = hubMeio(NV_C_GLASS_MUT, NV_C_SOLID_SEG_ON, inv);
+  unsigned divTok  = hubMeio(NV_C_GLASS_DIVIDER, NV_C_V3_FG3, inv);
+  float divA = anim_mistura(1.0f, 0.22f, inv);
+  hubCor((GfxRect){r.x + 22.0f, r.y + 19.0f, 36.0f, 36.0f}, NV_R_COMPACT, NV_C_SOLID_INFO, inv);
+  gfx_icone((GfxRect){anim_mistura(r.x + 24.0f, r.x + 29.0f, inv), anim_mistura(r.y + 24.0f, r.y + 26.0f, inv),
+                      anim_mistura(26.0f, 22.0f, inv), anim_mistura(26.0f, 22.0f, inv)},
+            ico[c], 1, 1, 1, anim_mistura(hdrAlpha, 0.96f, inv));
   if (compacto) {
     if (travado) {
       gfx_icone((GfxRect){r.x + r.w - 44.0f, r.y + 25.0f, 20.0f, 20.0f}, "aj_lock", 1, 1, 1, 0.48f);
-      hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(titles[c]), r.x + 68.0f, r.y + 20.0f, r.w - 122.0f, inv ? NV_C_SOLID_SEG_ON : NV_C_TEXT_DIM, 1.0f, 0);
+      hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(titles[c]), r.x + 68.0f, r.y + 20.0f, r.w - 122.0f, hubMeio(NV_C_TEXT_DIM, NV_C_SOLID_SEG_ON, inv), 1.0f, 0);
       hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n(!snap.valida ? "Instância indisponível" : "Acesso à configuração necessário"), r.x + 24.0f, r.y + 82.0f, r.w - 48.0f, hMutTok, 1.0f, 0);
     } else {
       char metric[16];
@@ -4144,7 +4199,8 @@ static void dashboardCartao(int c, GfxRect r, int compacto) {
       gfx_opacidade_grupo = grupo;
     }
   }
-  if (!lateral) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, c, 0);
+  hubTom = 0;
+  gfx_transforma_por(antes);
   gfx_opacidade_grupo = alpha;
 }
 static int hubSkeletonAtivo(Uint32 agora) {
@@ -4321,9 +4377,12 @@ static void sidebar(void) {
     GfxRect slot = {72.0f, railY[i], 56.0f, 56.0f};
     int ativa = (i == activeSlot);
     float f = focoDe(i, 1);
+    static char dono;
+    GfxTransforma antes = hubItemIni(slot, &dono, i, lateral && foco == i, NV_MOTION_FOCUS_CIRCLE);
     if (ativa) hubCor(slot, NV_R_PILL, hubSegOnTok(), 1.0f);
     hubFocusSurface(slot, NV_R_PILL, f, 1.0f, !hubPerguntaOpen);
-    gfx_icone((GfxRect){86.0f, railY[i] + 14.0f, 28.0f, 28.0f}, icons[i], GFX_TOK_RGB(NV_C_GLASS_FG), ativa || f > 0.2f ? 1.0f : 0.62f);
+    gfx_icone((GfxRect){86.0f, railY[i] + 14.0f, 28.0f, 28.0f}, icons[i], GFX_TOK_RGB(NV_C_GLASS_FG), ativa ? 1.0f : anim_mistura(0.62f, 1.0f, f));
+    gfx_transforma_por(antes);
     if (lateral) navigationTarget(slot.x, slot.y, slot.w, slot.h, pointer, click, i, 1);
     else ponteiro_alvo(slot.x, slot.y, slot.w, slot.h, pointer, click, i, 1);
   }
@@ -4368,7 +4427,7 @@ static void secMoldura(void) {
 }
 static float secTexto(const char *s, float y, int linhas) {
   float a = gfx_opacidade_grupo; gfx_opacidade_grupo = a * .72f * detalheA();
-  float h = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), s, secFX + 36.0f, y, secFW - 72.0f, 28.0f, linhas);
+  float h = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), s, secFX + 36.0f, y + detalheDy(), secFW - 72.0f, 28.0f, linhas);
   gfx_opacidade_grupo = a; return h;
 }
 static void secTopo(const char *kicker, const char *grande, const float *cor, int numero, const char *txt) {
@@ -4381,16 +4440,16 @@ static void secTopo(const char *kicker, const char *grande, const float *cor, in
   else if (cor == aioErr) hTok = NV_C_STATUS_RED;
   { unsigned h = 2166136261u;
     for (const char *p = heading; p && *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
-    if (h != detalheDe) { detalheDe = h; detalheT = hubTroca.ativa || corpo < 1.0f || hubReduzido() ? 1.0f : 0.0f; } }
-  hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), heading, secFX + 36.0f, secFY, secFW - 72.0f, hTok, detalheA(), 0);
+    if (h != detalheDe) { detalheDe = h; detalheT = hubTroca.ativa || corpo < 1.0f ? 1.0f : 0.0f; detalheV = 0.0f; } }
+  hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), heading, secFX + 36.0f, secFY + detalheDy(), secFW - 72.0f, hTok, detalheA(), 0);
   secFY += 46.0f;
   if (txt && *txt) secFY += 12.0f + secTexto(txt, secFY, 4);
   secFY += 22.0f;
 }
 static void secFato(const char *a, const char *b, const float *cor) {
   unsigned vTok = cor == aioOk ? NV_C_STATUS_GREEN : cor == aioWarn ? NV_C_STATUS_YELLOW : cor == aioErr ? NV_C_STATUS_RED : NV_C_TEXT_PRIMARY;
-  hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), a, secFX + 36.0f, secFY, 172.0f, NV_C_TEXT_MUTED, detalheA(), 0);
-  hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), b, secFX + 216.0f, secFY - 1.0f, secFW - 252.0f, vTok, detalheA(), 0);
+  hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), a, secFX + 36.0f, secFY + detalheDy(), 172.0f, NV_C_TEXT_MUTED, detalheA(), 0);
+  hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), b, secFX + 216.0f, secFY - 1.0f + detalheDy(), secFW - 252.0f, vTok, detalheA(), 0);
   secFY += 38.0f;
 }
 static void secBotoesFatos(int config, int atualizar) {
@@ -4502,6 +4561,7 @@ static void secLista(float fim) {
       gfx_opacidade_grupo = alpha;
       continue;
     }
+    GfxTransforma antes = hubMeuIni(rr, e->id, 1, 1.0f);
     if (e->id >= 0) hubFocusSurface(rr, NV_R_CARD, focoDe(e->id, 0), 1.0f, !hubPerguntaOpen);
     float iconD = rh >= 70.0f ? 48.0f : 40.0f;
     if (e->ponto) {
@@ -4537,6 +4597,7 @@ static void secLista(float fim) {
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), e->nome, x + 80.0f, yy + (rh - 26.0f) * 0.5f, dir - x - 86.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
     }
     if (e->id >= 0 && yy >= top - 13.0f && yy + rh <= listFim + 2.0f) ponteiro_alvo(x, yy, w, rh, pointer, click, e->id, 0);
+    gfx_transforma_por(antes);
     gfx_opacidade_grupo = alpha;
   }
   gfx_recorte_voltar(clip);
@@ -4599,6 +4660,26 @@ static void catalogoPreenche(SecLinha *e) {
 #include "aiostreamsui_hub2.inc"
 #include "aiostreamsui_hub3.inc"
 #include "aiostreamsui_hub4.inc"
+/* Onde esta o foco em qualquer cena do Hub: igual antes e depois da seta quer dizer ponta. */
+static unsigned hubFocoSoma(void) {
+  unsigned c = hubCena();
+  c = c * 31u + (unsigned)foco;
+  c = c * 31u + (unsigned)(lateral + 2 * hub4PerguntaAberta() + 4 * hubPerguntaOpen + 8 * maisHosts);
+  for (int i = 0; i < 6; i++) c = c * 31u + (unsigned)dashboardLinha[i];
+  if (hub2MpAtivo())
+    c = (((c * 31u + (unsigned)hub2Mp.focoArea) * 31u + (unsigned)hub2Mp.focoLinha) * 31u +
+         (unsigned)hub2Mp.inspFoco) * 31u + (unsigned)hub2Mp.filtro.chipFocado;
+  if (hub2ResAtivo()) c = (c * 31u + (unsigned)hub2Res.focoLinha) * 31u + (unsigned)hub2Res.focoTipo;
+  if (hub3PickerAberto())
+    c = ((c * 31u + (unsigned)hub3Pick.estado.foco) * 31u + (unsigned)hub3Pick.focoPainel) * 31u +
+        (unsigned)hub3Pick.focoAcao;
+  if (hub3NntpAberto())
+    c = (((c * 31u + (unsigned)hub3Nntp.editCampo) * 31u + (unsigned)hub3Nntp.focoLista) * 31u + (unsigned)hub3Nntp.focoPainel) * 31u +
+        (unsigned)hub3Nntp.focoAcao;
+  c = c * 31u + (unsigned)hub3Px.foco;
+  return ((c * 31u + (unsigned)hub3Hlth.focoLista) * 31u + (unsigned)hub3Hlth.focoPainel) * 31u +
+         (unsigned)hub3Hlth.focoAcao;
+}
 static void secoes(void) {
   Uint32 agora = SDL_GetTicks();
   if (hub2ResAtivo()) {
@@ -5349,7 +5430,7 @@ static void desenhar(Uint32 agora) {
     toastUltimoMsg[0] = 0;
   }
   float alpha = gfx_opacidade_grupo;
-  float entry = anim_suave(abertura);
+  float entry = abertura;
   hubShellAlpha = alpha * entry;
   hubDestinoPagina = pagina;
   gfx_opacidade_grupo = alpha * entry;
@@ -5409,7 +5490,7 @@ void aioui_shot(int p, const AioSnapshot *s) {
   hubShotId = 0; memset(&hubShotCfg, 0, sizeof hubShotCfg);
   clearAuthorization();
   hubResetTransientState();
-  abertura = 0; saindo = 0; paginaAnterior = -1; historyCount = 0; navigationCount = 0;
+  abertura = aberturaV = 0; saindo = 0; paginaAnterior = -1; historyCount = 0; navigationCount = 0;
   sidebarOpen = 0; dashboardReturn = 0;
   perfil = perfis_ativo(); snprintf(usuario, sizeof usuario, "%s", sessao_usuario());
   indice = -1; pendente = 0;

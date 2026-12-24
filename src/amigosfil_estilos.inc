@@ -44,6 +44,7 @@ static unsigned afImdbHash[AF_FEED_MAX];   // do afGrupos[i].imdb, na montagem
 static GfxRect afFoco, afAncoraTela, afBaseFocoUlt;
 static int afTemAncora, afTemCartaoFocoUlt, afFocadaUlt, afColUlt;
 static float afFocus[AF_FEED_MAX], afBriA[AF_FEED_MAX], afScrollTarget;
+static float afForma[AF_FEED_MAX], afFormaV[AF_FEED_MAX];   // o tamanho; afFocus e a luz
 #ifdef NV_AMIGOSFIL_TESTE
 static GfxRect afUlt[AF_FEED_MAX];
 #endif
@@ -281,6 +282,8 @@ static void afMontar(void) {
   if (mudouEstilo) {
     scroll = vScroll = afScrollTarget = 0.0f;
     memset(afFocus, 0, sizeof afFocus);
+    memset(afForma, 0, sizeof afForma);
+    memset(afFormaV, 0, sizeof afFormaV);
     memset(afBriA, 0, sizeof afBriA);
     dentro = -1; colAnt = -1; afId[0] = afImdb[0] = 0;
   }
@@ -422,7 +425,7 @@ static GfxRect afRect(int i, float x0, float y) {
 }
 
 static GfxRect afRectCrescido(GfxRect base, int s, float f) {
-  float w, h, fw, fh, passo, dy, k = afClamp01(f);
+  float w, h, fw, fh, passo, dy, k = f < 0.0f ? 0.0f : f > 1.1f ? 1.1f : f;   // passa de 1 na chegada
   afMedidas(s, &w, &h, &fw, &fh, &passo, &dy);
   float cw = afLerp(w, fw, k), ch = afLerp(h, fh, k);
   return (GfxRect){ base.x + (base.w - cw) * 0.5f, base.y + (base.h - ch) * 0.5f, cw, ch };
@@ -639,9 +642,11 @@ static int afCartaoFocoPorCimaPonte(void) {
   int cf = afColUlt;
   if (cf < 0 || cf >= afN) return 0;
   int s = ajustes_amigos_estilo();
+  GfxTransforma ant = gfx_item_ini(afBaseFocoUlt, foco_vivo_toque(afFocus, cf, 1));
   if (s == 0) afDesenharCartaoB(cf, afBaseFocoUlt, afFocus[cf], 1, 1.0f);
   else if (s == 1) afDesenharCartaoC1(cf, afBaseFocoUlt, afFocus[cf], 1, 1.0f);
   else afDesenharCartaoC2(cf, afBaseFocoUlt, afFocus[cf], 1, 1.0f);
+  gfx_transforma_por(ant);
   return 1;
 }
 
@@ -682,7 +687,7 @@ static void afLogoOuTituloB(const CatItem *ci, const char *titulo, GfxRect capa,
   const char *nome = titulo && titulo[0] ? titulo : (ci ? ci->titulo : "");
   if (nome && nome[0])
     txt_bloco(TXT_M6_TITULO, nome, afCanalI(NV_C_GLASS_FG, 24), afCanalI(NV_C_GLASS_FG, 16),
-              afCanalI(NV_C_GLASS_FG, 8), capa.x + pad, capa.y + pad, capa.w - pad * 2.0f - 110.0f,
+              afCanalI(NV_C_GLASS_FG, 8), capa.x + pad, capa.y + pad, fminf(capa.w, 445.0f) - pad * 2.0f - 110.0f,
               34.0f, a, 2);
 }
 
@@ -712,7 +717,7 @@ static void afListaNomesB(const AfGrupoB *b, char *dst, size_t tam) {
 
 static void afDesenharCartaoB(int i, GfxRect base, float f, int foco, float a) {
   const AfGrupoB *b = &afGrupos[i];
-  GfxRect capa = afRectCrescido(base, 0, f);
+  GfxRect capa = afRectCrescido(base, 0, afForma[i]);
 #ifdef NV_AMIGOSFIL_TESTE
   afUlt[i] = capa;
 #endif
@@ -886,7 +891,7 @@ static void afSuperficie(GfxRect r, float f, float a) {
 static void afDesenharCartaoC1(int i, GfxRect base, float f, int foco, float a) {
   const SvEvento *e = &afDiario[i];
   const SvAmigo *am = afAmigo(i);
-  GfxRect r = afRectCrescido(base, 1, f);
+  GfxRect r = afRectCrescido(base, 1, afForma[i]);
 #ifdef NV_AMIGOSFIL_TESTE
   afUlt[i] = r;
 #endif
@@ -910,7 +915,7 @@ static void afDesenharCartaoC1(int i, GfxRect base, float f, int foco, float a) 
   afAvatarM5(av, pav, pnome, pid, e->acao == SV_AGORA, a);
 
   const float fimTexto = r.y + r.h - 16.0f;
-  float tx = r.x + 168.0f, tw = r.x + r.w - 16.0f - tx;
+  float tx = r.x + 168.0f, tw = afRectCrescido(base, 1, f).w - 16.0f - 168.0f;   // a luz nao passa do ponto
   float ty = r.y + 16.0f;
   char curto[48], acao[128];
   afPrimeiroNome(pnome, curto, sizeof curto);
@@ -958,7 +963,7 @@ static void afDesenharCartaoC1(int i, GfxRect base, float f, int foco, float a) 
 static void afDesenharCartaoC2(int i, GfxRect base, float f, int foco, float a) {
   const SvAmigo *am = afAmigo(i);
   const SvEvento *e = afEvento(i);
-  GfxRect r = afRectCrescido(base, 2, f);
+  GfxRect r = afRectCrescido(base, 2, afForma[i]);
 #ifdef NV_AMIGOSFIL_TESTE
   afUlt[i] = r;
 #endif
@@ -972,7 +977,7 @@ static void afDesenharCartaoC2(int i, GfxRect base, float f, int foco, float a) 
   GfxRect av = { r.x + 22.0f, r.y + 22.0f, 44.0f, 44.0f };
   afAvatarM5(av, am->avatar, am->nome, am->id, am->agora || e->acao == SV_AGORA, a);
 
-  float hx = r.x + 80.0f, hw = r.x + r.w - 20.0f - hx;
+  float hx = r.x + 80.0f, hw = afRectCrescido(base, 2, f).w - 20.0f - 80.0f;
   TxtLinha tn = afTxtCorta(TXT_PAPEL_BODY_L_STRONG, am->nome, NV_C_TEXT_PRIMARY, hw);
   afTxtEm(tn, hx, r.y + 20.0f, a);
 
@@ -1006,7 +1011,7 @@ static void afDesenharCartaoC2(int i, GfxRect base, float f, int foco, float a) 
   }
 
   float tx = p0.x + 100.0f;
-  float tw = nCtx ? 150.0f : r.x + r.w - 20.0f - tx;
+  float tw = nCtx ? 150.0f : hw - 40.0f;
   float ty = p0.y;
   ty += txt_bloco(TXT_PAPEL_BODY_L_STRONG, e->titulo, afCanalI(NV_C_TEXT_PRIMARY, 24), afCanalI(NV_C_TEXT_PRIMARY, 16),
                   afCanalI(NV_C_TEXT_PRIMARY, 8), tx, ty, tw, 27.0f, a, 2) + 4.0f;
@@ -1035,7 +1040,7 @@ static void afDesenharVazioM5(float x0, float y, int focada, int semAtiv, float 
   // conteudo (IgzdA: 933x250 em x 120; p3X785: 880x236 no mesmo x).
   GfxRect base = { x0, y, 880.0f, 236.0f };
   float f = afFocus[0];
-  GfxRect r = afRectCrescido(base, 0, f);
+  GfxRect r = afRectCrescido(base, 0, afForma[0]);
   r.x = base.x; r.y = base.y;
 #ifdef NV_AMIGOSFIL_TESTE
   afUlt[0] = r;
@@ -1060,7 +1065,7 @@ static void afDesenharVazioM5(float x0, float y, int focada, int semAtiv, float 
 
   // Titulo, frase (ate duas linhas), acao de 48 e codigo, com 8 px entre eles
   // e o bloco centrado na altura do cartao.
-  float tx = r.x + 268.0f, tw = r.x + r.w - 28.0f - tx;
+  float tx = r.x + 268.0f, tw = afRectCrescido(base, 0, f).w - 28.0f - 268.0f;
   const char *tit = semAtiv ? i18n("Sem atividade recente") : i18n("Adicione amigos");
   const char *sub = semAtiv ? i18n("Quando seus amigos assistirem algo, aparece aqui.")
                             : i18n("Veja o que eles estão assistindo e escolha o próximo título por eles.");
@@ -1189,7 +1194,7 @@ static void afDesenharBrilhosM5(float x0, float y, float corte, int focada, int 
     if (ba <= 0.004f) continue;
     GfxRect base = afRect(idx, x0 - scroll, y);
     if (base.x > NV_TELA_W + 120.0f || base.x + base.w < -120.0f) continue;
-    GfxRect capa = afRectCrescido(base, s, afFocus[idx]);
+    GfxRect capa = afRectCrescido(base, s, afForma[idx]);
     GfxRect capaFoco = afRectCrescido(base, s, 1.0f);
     const SvEvento *e = afEvento(idx);
     const char *u = s == 0 ? afArteDeitada(e) : afPosterUrl(e);
@@ -1241,6 +1246,8 @@ static void afAtualizar(float dt, int focada, int *colunaP) {
   for (int i = 0; i < total && i < AF_FEED_MAX; i++) {
     float target = (focada && i == c) ? 1.0f : 0.0f;
     afFocus[i] = red ? target : anim_mola(afFocus[i], target, dt, NV_MOTION_FOCUS_K);
+    if (red) afForma[i] = afFormaV[i] = 0.0f;
+    else afForma[i] = anim_foco_forma(&afFormaV[i], afForma[i], target > 0.0f, dt);
     if (red) {
       float passo = dt * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS;
       float d = target - afBriA[i];
@@ -1249,7 +1256,7 @@ static void afAtualizar(float dt, int focada, int *colunaP) {
       afBriA[i] = afFocus[i];
     }
   }
-  for (int i = total; i < AF_FEED_MAX; i++) afFocus[i] = afBriA[i] = 0.0f;
+  for (int i = total; i < AF_FEED_MAX; i++) afFocus[i] = afBriA[i] = afForma[i] = afFormaV[i] = 0.0f;
 
   if (ultX0 >= 0.0f && focada && afN > 0 && socialvis_n_amigos() > 0
 #ifdef NV_TOUCH_UI
@@ -1337,9 +1344,12 @@ static void afDesenhar(float x0, float y, float corte, int focada, int coluna, U
 #ifdef NV_TOUCH_UI
     alvoToque(rf, corte, cf, -1);
 #endif
+    // O OK afunda o cartao inteiro, como nos cartazes da Home.
+    GfxTransforma ant = gfx_item_ini(rf, foco_vivo_toque(afFocus, cf, 1));
     if (s == 0) afDesenharCartaoB(cf, rf, afFocus[cf], 1, 1.0f);
     else if (s == 1) afDesenharCartaoC1(cf, rf, afFocus[cf], 1, 1.0f);
     else afDesenharCartaoC2(cf, rf, afFocus[cf], 1, 1.0f);
+    gfx_transforma_por(ant);
   }
 }
 

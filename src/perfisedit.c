@@ -31,6 +31,8 @@
 #include "modal21.h"
 #include "avatar_store.h"
 #include "avatar_studio.h"
+#include "movimento.h"
+#include "movfoco.h"
 
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
 #define PEX_WEAK __attribute__((weak_import))
@@ -165,6 +167,9 @@ static int tecladoPara, corNova, novoInfantil;
 static int tecFoco, tecCaps, tecColAntes, tecCompleto;
 static float anim, veuP, animInfantil, animFocoCor[PEX_COR_TOTAL], animFocoLista[CONTA_PERFIL_MAX + 1];
 static float nivelP, nivelV;
+static float folhaP, folhaV;       // o tamanho da folha ao abrir: 0,96 a 1
+static AnimBorda bordaX, bordaY;   // seta alem do ultimo item
+static MovFoco confirmaMov;
 static int nivelSentido, desenhaAntigo, semDesfoque, saidaSemPainel;
 static struct { PEXEstado est; int foco, alvo, cor; } nivelAtual, nivelAnterior;
 
@@ -282,7 +287,7 @@ void perfisedit_abrir(int opcoes) {
   ponteiroGradeSuspenso = 0;
   alvo = -1;
   tecladoPara = 0;
-  anim = veuP = 0;
+  anim = veuP = folhaP = folhaV = 0;
   nivelP = 1; nivelV = 0;
   corNova = 0;
   nomeNovo[0] = 0;
@@ -586,7 +591,13 @@ static int tecAcaoDaColuna(int c) {
   return i;
 }
 
+// A seta sem destino: quem tem o foco cede e volta, em vez de nao responder.
+static void baterNoFim(SDL_Keycode k, int lado, int cima) {
+  if (lado && (k == SDLK_LEFT || k == SDLK_RIGHT)) anim_borda_bater(&bordaX, k == SDLK_LEFT ? -1.0f : 1.0f);
+  if (cima && (k == SDLK_UP || k == SDLK_DOWN)) anim_borda_bater(&bordaY, k == SDLK_UP ? -1.0f : 1.0f);
+}
 static void tecMover(SDL_Keycode k) {
+  const int antes = tecFoco;
   int caractere = tecFoco < PEX_TEC_CARACTERES, col = tecFoco % PEX_TEC_COLS;
   if (k == SDLK_LEFT && (caractere ? col > 0 : tecFoco > PEX_TEC_ESPACO)) tecFoco--;
   if (k == SDLK_RIGHT && (caractere ? col < PEX_TEC_COLS - 1 : tecFoco < PEX_TEC_PRONTO)) tecFoco++;
@@ -601,6 +612,7 @@ static void tecMover(SDL_Keycode k) {
     if (tecFoco + PEX_TEC_COLS < PEX_TEC_CARACTERES) tecFoco += PEX_TEC_COLS;
     else { tecColAntes = col; tecFoco = tecAcaoDaColuna(col); }
   }
+  if (tecFoco == antes) baterNoFim(k, 1, 1);
 }
 
 static void tecEvento(const SDL_Event *e) {
@@ -738,10 +750,12 @@ static void ativarConfirma(int i, int b) {
 
 // Setas na grade 8×2, sem sair dela. Devolve a cor em foco.
 static int moverCor(int i, int cols, SDL_Keycode k) {
+  const int antes = i;
   if (k == SDLK_LEFT && i % cols > 0) i--;
   if (k == SDLK_RIGHT && i % cols < cols - 1) i++;
   if (k == SDLK_UP && i >= cols) i -= cols;
   if (k == SDLK_DOWN && i + cols < PEX_COR_TOTAL) i += cols;
+  if (i == antes) baterNoFim(k, 1, 1);
   return i;
 }
 
@@ -792,13 +806,17 @@ void perfisedit_evento(const SDL_Event *e) {
       // O OK pertence ao perfil do último quadro, mesmo se ele acabou de sair.
       if (ok) { resolverLista(focoChave, 1); break; }
       sincronizarLista();
+      { int antes = foco;
       if ((k == SDLK_LEFT || (fluxo00 && k == SDLK_UP)) && foco > 0) focarPosicao(foco - 1);
       if ((k == SDLK_RIGHT || (fluxo00 && k == SDLK_DOWN)) &&
           foco + 1 < perfis_n() + (fluxo00 && podeAdicionar())) focarPosicao(foco + 1);
+      if (foco == antes) baterNoFim(k, !fluxo00, fluxo00); }
       break;
     case PEX_ACAO:
+      { int antes = foco;
       if (k == SDLK_UP && foco > 0) foco--;
       if (k == SDLK_DOWN && foco + 1 < nAcoes()) foco++;
+      if (foco == antes) baterNoFim(k, 0, 1); }
       if (ok) {
         const ContaPerfil *p = perfilAlvo();
         if (!p) { voltarLista(); break; }
@@ -823,8 +841,8 @@ void perfisedit_evento(const SDL_Event *e) {
       break;
     }
     case PEX_CONFIRMA:
-      if (k == SDLK_LEFT) foco = 0;
-      if (k == SDLK_RIGHT) foco = 1;
+      if (k == SDLK_LEFT) { if (!foco) movfoco_borda(&confirmaMov, -1); foco = 0; }
+      if (k == SDLK_RIGHT) { if (foco) movfoco_borda(&confirmaMov, 1); foco = 1; }
       if (ok) {
         if (foco && perfilAlvo() && podeRemover()) salvar(NULL, NULL, 1);
         else voltar();
@@ -873,11 +891,15 @@ void perfisedit_atualizar(float dt, Uint32 agora) {
     nivelAnterior = nivelAtual;
     nivelSentido = est > nivelAtual.est ? 1 : -1;
     nivelP = nivelV = 0;
+    bordaX = bordaY = (AnimBorda){ 0 };
   }
   nivelAtual.est = est;
   nivelAtual.foco = foco; nivelAtual.alvo = alvo; nivelAtual.cor = corNova;
   float fade = fmaxf(0, dt) * 1000 / NV_MOTION_FADE_REDUCED_MS;
-  nivelP = reduzida ? fminf(1, nivelP + fade) : anim_mola2(&nivelV, nivelP, 1, dt, NV_MOTION_GLIDE_W);
+  nivelP = reduzida ? fminf(1, nivelP + fade) : mov_mola_assenta(&nivelV, nivelP, 1, dt, MOV_FOLHA);
+  folhaP = reduzida ? 1 : mov_mola_assenta(&folhaV, folhaP, 1, dt, MOV_FOLHA);
+  anim_borda_passo(&bordaX, dt, reduzida);
+  anim_borda_passo(&bordaY, dt, reduzida);
   anim = reduzida ? fminf(1, anim + fade) : anim_mola(anim, 1, dt, NV_MOTION_VEIL_K);
   veuP = aproximar(veuP, est != PEX_LISTA, dt, NV_MOTION_VEIL_K, fade, reduzida);
   animInfantil = aproximar(animInfantil, novoInfantil, dt, NV_MOTION_FOCUS_K, fade, reduzida);
@@ -1008,6 +1030,17 @@ static float focoItemTV(int chave, int ativo) {
   return desenhaAntigo ? ativo : foco_vivo(&focoItem, chave + (est == PEX_LISTA ? 0 : 100 * est), ativo);
 }
 
+// Linha larga nao cresce: acende, afunda no OK e cede quando a seta passa do fim.
+// Aberta antes de itemTV; quem abre devolve com gfx_transforma_por.
+static GfxTransforma itemIniTV(GfxRect painel, int i, int n, int chave, int ativo) {
+  if (desenhaAntigo) return gfx_transforma_ler();
+  GfxRect r = { painel.x + NV_SP_FLOW00_PANEL, painel.y + PEX_F00_TOPO + i * (PEX_F00_H + intervaloTV(n)),
+                painel.w - 2 * NV_SP_FLOW00_PANEL, PEX_F00_H };
+  GfxTransforma t = gfx_item_ini(r, foco_vivo_toque(&focoItem, chave + (est == PEX_LISTA ? 0 : 100 * est), ativo));
+  if (ativo && (bordaX.x != 0 || bordaY.x != 0)) gfx_transformar_sobre(0, 0, 1, bordaX.x, bordaY.x);
+  return t;
+}
+
 static GfxRect itemTV(GfxRect painel, int i, int n, float f, float a) {
   GfxRect r = { painel.x + NV_SP_FLOW00_PANEL, painel.y + PEX_F00_TOPO + i * (PEX_F00_H + intervaloTV(n)),
                 painel.w - 2 * NV_SP_FLOW00_PANEL, PEX_F00_H };
@@ -1040,6 +1073,7 @@ static void listaTV(const ContaPerfil *lista, int n, int adicionar, float a) {
     int chave = p ? p->indice : PEX_CHAVE_ADICIONAR;
     float f = focoItemTV(chave, chave == focoChave);
     unsigned tinta = perfis_ui_meio(NV_C_GLASS_FG_88, NV_C_P8_MANAGE_INK, f);
+    GfxTransforma tr = itemIniTV(painel, i, total, chave, chave == focoChave);
     GfxRect r = itemTV(painel, i, total, f, a);
     GfxRect av = { r.x + NV_SP_FLOW00_COMPACT, r.y + NV_SP_ITEMS, 48, 48 };
     if (p) {
@@ -1074,6 +1108,7 @@ static void listaTV(const ContaPerfil *lista, int n, int adicionar, float a) {
       if (f > 0.004f) perfis_ui_icone((GfxRect){ x, r.y + (r.h - PEX_ICONE) * 0.5f, PEX_ICONE, PEX_ICONE }, "aj_lock", tinta, a * f);
       if (f < 1.0f) perfis_ui_selo_pin(x, r.y + r.h * 0.5f, 1, 0, a * (1.0f - f));
     }
+    gfx_transforma_por(tr);
     if (!desenhaAntigo && !gfx_transformado())
       ponteiro_alvo(r.x, r.y, r.w, r.h, focarLista, ativarLista, i, chave);
   }
@@ -1198,7 +1233,7 @@ static void desenharGrade(float alfa, int ativa, const PerfisGrade *transicao) {
         disco(av, cr, cg, cb, p->nome, TXT_PAPEL_FLOW00_INITIAL, a);
       }
     }
-    if (anel > 0.01f)
+    if (anel > 0.01f && ajustes_vidro_contorno())
       gfx_anel_fora(av, 0.5f, gestaoTv ? NV_BORDER_FLOW00_PHOTO : NV_BORDER_FLOW00_EMPHASIS,
                     NV_BORDER_FLOW00_EMPHASIS, GFX_TOK_RGB(NV_C_GLASS_FG), anel * a);
     if (grade.selos > 0) {
@@ -1257,6 +1292,7 @@ static void desenharAcoes(GfxRect painel, float a) {
     GfxRect r = { painel.x + PEX_PAD, y + i * (PEX_ACAO_H + PEX_ACAO_GAP), painel.w - 2 * PEX_PAD, PEX_ACAO_H };
     int focada = i == foco, remover = i == PEX_REMOVER;
     float f = fluxo00 ? focoItemTV(i, focada) : focada;
+    GfxTransforma tr = fluxo00 ? itemIniTV(painel, i, linhas, i, focada) : gfx_transforma_ler();
     if (fluxo00) r = itemTV(painel, i, linhas, f, a);
     else if (focada) perfis_ui_cor(r, NV_R_TILE, superficieFoco(), a);
     unsigned tinta = fluxo00 ? perfis_ui_meio(NV_C_GLASS_FG_88, NV_C_P8_MANAGE_INK, f) :
@@ -1275,6 +1311,7 @@ static void desenharAcoes(GfxRect painel, float a) {
     if (!fluxo00 && i == PEX_MUDAR_COR)
       gfx_cor((GfxRect){ r.x + r.w - NV_SP_BLOCKS - PEX_ACAO_PONTO, r.y + (r.h - PEX_ACAO_PONTO) * 0.5f,
                          PEX_ACAO_PONTO, PEX_ACAO_PONTO }, 0.5f, cr, cg, cb, a);
+    gfx_transforma_por(tr);
     if (!desenhaAntigo && !gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, focarAcao, NULL, i, 0);
   }
 }
@@ -1302,7 +1339,15 @@ static void gradeCorTV(float x, float y, int marcada, int base,
     for (int c = 0; c < PEX_NOVO_COLS; c++) {
       int i = lin * PEX_NOVO_COLS + c;
       float f = animFocoCor[i], lado = PEX_F00_COR + (PEX_F00_COR_FOCO - PEX_F00_COR) * f;
-      GfxRect r = { cx, y, lado, lado };
+      if (!desenhaAntigo && !gfx_transformado()) ponteiro_alvo(cx, y, lado, lado, focar, ativar, base + i, 0);
+      // O vizinho cede pela luz; a propria amostra tem a mola do foco e afunda no OK.
+      const int emFoco = !desenhaAntigo && foco == base + i;
+      const float slot = lado;
+      if (!desenhaAntigo)
+        lado = (PEX_F00_COR + (PEX_F00_COR_FOCO - PEX_F00_COR) * foco_vivo_forma(animFocoCor, i, emFoco)) *
+               foco_vivo_toque(animFocoCor, i, emFoco);
+      GfxRect r = { cx + (slot - lado) * 0.5f + (emFoco ? bordaX.x : 0), y + (slot - lado) * 0.5f + (emFoco ? bordaY.x : 0),
+                    lado, lado };
       float raio = NV_R_TILE + 3 * f;
       if (f > 0.01f) {
         fluxo00_sombra(r, raio, 9, 20, NV_C_FLOW00_SHADOW, 0x48 / 92.0f * a * f);
@@ -1323,8 +1368,7 @@ static void gradeCorTV(float x, float y, int marcada, int base,
         perfis_ui_cor(selo, 15, NV_C_FLOW00_MEDIA_LABEL_SCRIM, a);
         perfis_ui_icone((GfxRect){ selo.x + 5, selo.y + 5, 20, 20 }, "aj_check", NV_C_TEXT_PRIMARY, a);
       }
-      if (!desenhaAntigo && !gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, ativar, base + i, 0);
-      cx += lado + NV_SP_ITEMS;
+      cx += slot + NV_SP_ITEMS;
       some += f;
     }
     // Soma dos focos, e não o maior: na troca dentro da fileira um desce
@@ -1367,10 +1411,15 @@ static void desenharConfirmaTV(GfxRect painel, float a) {
                   PEX_F00_CONF_LH, a, 2);
   const char *rotulos[] = { i18n("Cancelar"), i18n("Remover") };
   float bw = (w - NV_SP_BUTTONS) * 0.5f;
+  if (!desenhaAntigo) {
+    movfoco_passo(&confirmaMov, foco, 0, anim_dt_quadro);
+    confirmaMov.toqueEsc = foco_vivo_toque(&confirmaMov, foco, 1);
+  }
   for (int i = 0; i < 2; i++) {
     GfxRect b = { x + i * (bw + NV_SP_BUTTONS), painel.y + painel.h - NV_SP_FLOW00_PANEL - PEX_F00_CONF_BTN,
                   bw, PEX_F00_CONF_BTN };
     float f = focoItemTV(i, foco == i);
+    GfxTransforma tr = movfoco_ini(b, movfoco_pose_faixa(&confirmaMov, i, MOVF_BOTAO, 0, 1));
     if (f < 1.0f) perfis_ui_cor(b, b.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
     if (f > 0.004f) { fluxo00_luz(b, a * f); fluxo00_papel(b, b.h * 0.5f, a * f); }
     unsigned tinta = i ? NV_C_STATUS_RED : perfis_ui_meio(NV_C_GLASS_FG_88, NV_C_P8_MANAGE_INK, f);
@@ -1380,6 +1429,7 @@ static void desenharConfirmaTV(GfxRect painel, float a) {
                                            255, 255, 255, 255, bw - 2 * NV_SP_ITEMS);
     perfis_ui_peso(leve, b.x + (b.w - leve.w) * 0.5f, forte, b.x + (b.w - forte.w) * 0.5f,
                    b.y + (b.h - leve.h) * 0.5f, tinta, f, a);
+    movfoco_fim(tr);
     if (!desenhaAntigo && !gfx_transformado())
       ponteiro_alvo(b.x, b.y, b.w, b.h, focarConfirma, ativarConfirma, i, 0);
   }
@@ -1479,6 +1529,9 @@ static void tecTecla(GfxRect r, const char *rotulo, int i, int ligada, float a) 
   static char focoTec;
   float f = foco_vivo(&focoTec, i, i == tecFoco);
   unsigned tinta = NV_C_GLASS_FG;
+  if (!gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, tecFocar, tecTocar, i, 0);
+  GfxTransforma tr = gfx_item_ini(r, foco_vivo_escala(&focoTec, i, i == tecFoco, NV_FOCUS_SCALE));
+  if (i == tecFoco && (bordaX.x != 0 || bordaY.x != 0)) gfx_transformar_sobre(0, 0, 1, bordaX.x, bordaY.x);
   if (f < 1.0f) perfis_ui_cor(r, r.h * 0.5f, ligada ? superficieFoco() : superficieRepouso(), a);
   if (f > 0.004f) {
     float ar, ag, ab;
@@ -1492,7 +1545,7 @@ static void tecTecla(GfxRect r, const char *rotulo, int i, int ligada, float a) 
                                          255, 255, 255, 255, r.w - NV_SP_ITEMS);
   perfis_ui_peso(leve, r.x + (r.w - leve.w) * 0.5f, forte, r.x + (r.w - forte.w) * 0.5f,
                  r.y + (r.h - leve.h) * 0.5f, tinta, f, a);
-  if (!gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, tecFocar, tecTocar, i, 0);
+  gfx_transforma_por(tr);
 }
 
 static void desenharTeclado(float a) {
@@ -1709,6 +1762,10 @@ void perfisedit_desenhar(Uint32 agora) {
   float dx = red ? 0 : nivelSentido * NV_MOTION_SIDE_DX * (1 - nivelP);
   // Fluxo 00: o painel é UM só e muda de tamanho de uma camada para a outra. Antes o
   // velho apagava até quase nada e o novo acendia depois, com um buraco no meio.
+  // Ao abrir, a folha inteira cresce de 0,96; os alvos do ponteiro voltam quando assenta.
+  const GfxTransforma trFolha = gfx_transforma_ler();
+  if (fluxo00 && !red && folhaP != 1)
+    gfx_transformar_sobre(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f, mistura(NV_MOTION_SHEET_SCALE, 1, folhaP), 0, 0);
   if (fluxo00) {
     GfxRect de = painelDe(nivelAnterior.est), para = painelDe(est);
     float q = red || nivelAnterior.est == PEX_AVATAR ? 1 : nivelP;
@@ -1725,9 +1782,9 @@ void perfisedit_desenhar(Uint32 agora) {
     desenhaAntigo = 0;
     est = e; foco = f; alvo = d; corNova = c;
   }
-  if (fabsf(dx) > 0.05f) gfx_transformar(0, 0, 1, dx, 0);
+  if (fabsf(dx) > 0.05f) gfx_transformar_sobre(0, 0, 1, dx, 0);
   desenharNivel(agora, anim * op);
-  if (fabsf(dx) > 0.05f) gfx_sem_transformar();
+  gfx_transforma_por(trFolha);
   if (!tecAberto && est != PEX_SALVANDO) desenharVoltarToque(anim);
   desenharRelogio();
   if (tecAberto) teclado_desenhar(agora);
@@ -1736,10 +1793,14 @@ void perfisedit_desenhar(Uint32 agora) {
 // O painel que acabou de fechar, sem alvos nem foco, enquanto o véu se desfaz.
 void perfisedit_desenhar_saida(Uint32 agora, float a) {
   if (aberto || saidaSemPainel || !fluxo00 || a < 0.004f || est == PEX_AVATAR) return;
+  const GfxTransforma tr = gfx_transforma_ler();
+  if (!ajustes_animacoes_reduzidas())
+    gfx_transformar_sobre(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f, mistura(NV_MOTION_SHEET_SCALE, 1, a), 0, 0);
   perfis_ui_modal_fluxo00(painelDe(est), a);
   desenhaAntigo = 1;
   desenharNivel(agora, a);
   desenhaAntigo = 0;
+  gfx_transforma_por(tr);
 }
 
 #ifdef AJUSTES_TESTE

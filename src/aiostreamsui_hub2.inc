@@ -966,6 +966,11 @@ static void hub2MpPtrClick(int area, int idx) {
   }
 }
 
+/* Os focos do Marketplace: a luz (foco_vivo) e a forma saem do mesmo item. */
+static char hub2MpFoco;
+enum { HUB2_MP_F_CTA = -1, HUB2_MP_F_MANUAL = -2, HUB2_MP_F_BUSCA = -3, HUB2_MP_F_LIMPAR = -4,
+       HUB2_MP_F_ACT0 = -5, HUB2_MP_F_ACT1 = -6, HUB2_MP_F_CHIP = -100 };
+
 static void hub2MpDesenharEsqueleto(float alpha) {
   float lx = HUB_LIST_X + 36.0f;
   float lw = HUB_LIST_W - 72.0f;
@@ -1041,18 +1046,21 @@ static void hub2MpDesenharErro(float alpha) {
   float bx = cx - bw * 0.5f;
   GfxRect br = {bx, 526.0f, bw, 56.0f};
   int ctaFoc = (hub2Mp.focoArea == HUB2_MP_AREA_LISTA);
-  if (ctaFoc) {
+  ponteiro_alvo(br.x, br.y, br.w, br.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_LISTA, 0);
+  const float ctaF = foco_vivo(&hub2MpFoco, HUB2_MP_F_CTA, ctaFoc);
+  GfxTransforma antes = hubItemIni(br, &hub2MpFoco, HUB2_MP_F_CTA, ctaFoc, NV_FOCUS_SCALE);
+  if (ctaF < 1.0f) hubCor(br, NV_R_PILL, hubChipTok(), alpha * (1.0f - ctaF));
+  if (ctaF > 0.0f) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
-    gfx_cor(br, hubRaio(br.h, NV_R_PILL), ar, ag, ab, alpha);
-    if (!hubPerguntaOpen) hubAnel(br, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.92f * alpha);
-  } else {
-    hubCor(br, NV_R_PILL, hubChipTok(), alpha);
+    gfx_cor(br, hubRaio(br.h, NV_R_PILL), ar, ag, ab, alpha * ctaF);
+    if (!hubPerguntaOpen && ajustes_vidro_contorno())
+      hubAnel(br, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.92f * alpha * ctaF);
   }
   gfx_icone((GfxRect){br.x + 22.0f, br.y + 17.0f, 22.0f, 22.0f}, "aj_rotate-cw",
             GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha);
   hubTxtBruta(bEst, ctaLbl, br.x + 54.0f, br.y + 15.0f, bw - 68.0f, NV_C_TEXT_PRIMARY, alpha, 0);
-  ponteiro_alvo(br.x, br.y, br.w, br.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_LISTA, 0);
+  gfx_transforma_por(antes);
 
   /* Inspetor direito (HM-05). */
   hubTxt(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), i18n("Marketplace"),
@@ -1083,12 +1091,14 @@ static void hub2MpDesenharErro(float alpha) {
   float fbw = largura(bEst, fbLbl) + 74.0f;
   GfxRect fbr = {rx, 856.0f, fbw, 52.0f};
   int fbFoc = (hub2Mp.focoArea == HUB2_MP_AREA_INSPETOR);
-  if (fbFoc) hubFocusSurface(fbr, NV_R_PILL, 1.0f, alpha, !hubPerguntaOpen);
+  if (!ro) ponteiro_alvo(fbr.x, fbr.y, fbr.w, fbr.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_INSPETOR, 0);
+  antes = hubItemIni(fbr, &hub2MpFoco, HUB2_MP_F_MANUAL, fbFoc, NV_FOCUS_SCALE);
+  hubFocusSurface(fbr, NV_R_PILL, foco_vivo(&hub2MpFoco, HUB2_MP_F_MANUAL, fbFoc), alpha, !hubPerguntaOpen);
   gfx_icone((GfxRect){fbr.x + 18.0f, fbr.y + 15.0f, 22.0f, 22.0f}, ro ? "aj_lock" : "aj_link",
             GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha * (ro ? 0.45f : 0.90f));
   hubTxtBruta(bEst, fbLbl, fbr.x + 50.0f, fbr.y + 13.0f, fbw - 62.0f,
               ro ? NV_C_TEXT_DIM : NV_C_TEXT_PRIMARY, alpha * (ro ? 0.55f : 0.92f), 0);
-  if (!ro) ponteiro_alvo(fbr.x, fbr.y, fbr.w, fbr.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_INSPETOR, 0);
+  gfx_transforma_por(antes);
 
   if (!hubPerguntaOpen) {
     const char *k[] = {"OK", "Voltar"};
@@ -1106,7 +1116,9 @@ static void hub2MpDesenharBarraTopo(float alpha, int totalPresets) {
     GfxRect sr = {lx, 244.0f, lw, 54.0f};
     hubCor(sr, NV_R_PILL, hubChipTok(), alpha);
     int buscaFoc = (hub2Mp.focoArea == HUB2_MP_AREA_BUSCA);
-    if (buscaFoc) hubFocusSurface(sr, NV_R_PILL, 1.0f, alpha, !hubPerguntaOpen);
+    /* Campo de largura cheia: acende e so afunda. */
+    GfxTransforma antes = hubItemIni(sr, &hub2MpFoco, HUB2_MP_F_BUSCA, buscaFoc, 1.0f);
+    hubFocusSurface(sr, NV_R_PILL, foco_vivo(&hub2MpFoco, HUB2_MP_F_BUSCA, buscaFoc), alpha, !hubPerguntaOpen);
     gfx_icone((GfxRect){sr.x + 20.0f, sr.y + 16.0f, 22.0f, 22.0f}, "aj_search",
               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha * 0.85f);
     TxtEstilo qEst = hubPapel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT);
@@ -1132,6 +1144,7 @@ static void hub2MpDesenharBarraTopo(float alpha, int totalPresets) {
       ajustes_acento(&ar, &ag, &ab);
       gfx_cor((GfxRect){qx + qw + 6.0f, sr.y + 14.0f, 2.0f, 26.0f}, 0.0f, ar, ag, ab, alpha);
     }
+    gfx_transforma_por(antes);
     ponteiro_alvo(sr.x, sr.y, sr.w, sr.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_BUSCA, 0);
     (void)totalPresets;
     return;
@@ -1150,7 +1163,7 @@ static void hub2MpDesenharBarraTopo(float alpha, int totalPresets) {
   TxtEstilo cEst = hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_LABEL_S_WEIGHT);
   float curX = clipX - hub2Mp.chipAnim.atualX;
 
-  GfxRecorteAnt clip = gfx_recorte_dentro(clipX - 4.0f, stripY - 4.0f, clipW + 8.0f, chipH + 8.0f);
+  GfxRecorteAnt clip = gfx_recorte_dentro(clipX - 8.0f, stripY - 4.0f, clipW + 16.0f, chipH + 8.0f);
 
   /* Chip Buscar (indice virtual antes das categorias). */
   {
@@ -1158,12 +1171,15 @@ static void hub2MpDesenharBarraTopo(float alpha, int totalPresets) {
     float bw = largura(cEst, bLbl) + 60.0f;
     GfxRect br = {curX, stripY, bw, chipH};
     int bFoc = (hub2Mp.focoArea == HUB2_MP_AREA_BUSCA);
+    const float bF = foco_vivo(&hub2MpFoco, HUB2_MP_F_BUSCA, bFoc);
+    GfxTransforma antes = hubItemIni(br, &hub2MpFoco, HUB2_MP_F_BUSCA, bFoc, NV_FOCUS_SCALE);
     hubCor(br, NV_R_PILL, hubChipTok(), alpha);
-    if (bFoc) hubFocusSurface(br, NV_R_PILL, 1.0f, alpha, !hubPerguntaOpen);
+    hubFocusSurface(br, NV_R_PILL, bF, alpha, !hubPerguntaOpen);
     gfx_icone((GfxRect){br.x + 18.0f, br.y + 13.0f, 20.0f, 20.0f}, "aj_search",
-              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha * (bFoc ? 1.0f : 0.85f));
+              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha * anim_mistura(0.85f, 1.0f, bF));
     hubTxtBruta(cEst, bLbl, br.x + 46.0f, br.y + 11.0f, bw - 56.0f,
-                NV_C_TEXT_PRIMARY, alpha * (bFoc ? 1.0f : 0.90f), 0);
+                NV_C_TEXT_PRIMARY, alpha * anim_mistura(0.90f, 1.0f, bF), 0);
+    gfx_transforma_por(antes);
     if (br.x + br.w > clipX && br.x < clipX + clipW) {
       ponteiro_alvo(br.x, br.y, br.w, br.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_BUSCA, 0);
     }
@@ -1180,28 +1196,28 @@ static void hub2MpDesenharBarraTopo(float alpha, int totalPresets) {
     int isFoc = (hub2Mp.focoArea == HUB2_MP_AREA_CHIPS && hub2Mp.filtro.chipFocado == i);
     int isAct = (hub2Mp.filtro.categoriaAtiva == i);
 
-    if (isFoc && isAct) {
-      /* MV-04 / HM-07: nflOs foco selecionada = pilula de acento + anel 2 px. */
+    /* Uma camada por estado, cada uma com o proprio valor: chip em repouso, aplicado
+     * (seg-on), focado (superficie de foco) e focado aplicado (acento, MV-04 / HM-07). */
+    const float cF = foco_vivo(&hub2MpFoco, HUB2_MP_F_CHIP - i, isFoc);
+    GfxTransforma antes = hubItemIni(cr, &hub2MpFoco, HUB2_MP_F_CHIP - i, isFoc, NV_FOCUS_SCALE);
+    if (isAct) {
       float ar, ag, ab;
       ajustes_acento(&ar, &ag, &ab);
-      gfx_cor(cr, hubRaio(cr.h, NV_R_PILL), ar, ag, ab, alpha);
-      if (!hubPerguntaOpen) hubAnel(cr, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.92f * alpha);
-    } else if (isFoc) {
-      /* Focado sem estar aplicado: superficie de foco + anel 2 px. */
-      hubCor(cr, NV_R_PILL, hubChipTok(), alpha);
-      hubFocusSurface(cr, NV_R_PILL, 1.0f, alpha, !hubPerguntaOpen);
-    } else if (isAct) {
-      /* Aplicado em repouso: seg-on sem anel. */
-      hubCor(cr, NV_R_PILL, hubSegOnTok(), alpha);
+      if (cF < 1.0f) hubCor(cr, NV_R_PILL, hubSegOnTok(), alpha * (1.0f - cF));
+      if (cF > 0.0f) gfx_cor(cr, hubRaio(cr.h, NV_R_PILL), ar, ag, ab, alpha * cF);
+      if (cF > 0.0f && !hubPerguntaOpen && ajustes_vidro_contorno())
+        hubAnel(cr, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.92f * alpha * cF);
     } else {
       hubCor(cr, NV_R_PILL, hubChipTok(), alpha);
+      hubFocusSurface(cr, NV_R_PILL, cF, alpha, !hubPerguntaOpen);
     }
 
     const char *ic = hub2MpCatIcone(i, i > 0 ? hub2Mp.filtro.categorias[i].nome : NULL);
     gfx_icone((GfxRect){cr.x + 18.0f, cr.y + 13.0f, 20.0f, 20.0f}, ic,
-              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha * ((isFoc || isAct) ? 1.0f : 0.78f));
+              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha * (isAct ? 1.0f : anim_mistura(0.78f, 1.0f, cF)));
     hubTxtBruta(cEst, cTxt, cr.x + 46.0f, cr.y + 11.0f, cw - 56.0f,
-                NV_C_TEXT_PRIMARY, alpha * ((isFoc || isAct) ? 1.0f : 0.88f), 0);
+                NV_C_TEXT_PRIMARY, alpha * (isAct ? 1.0f : anim_mistura(0.88f, 1.0f, cF)), 0);
+    gfx_transforma_por(antes);
     if (cr.x + cr.w > clipX && cr.x < clipX + clipW) {
       ponteiro_alvo(cr.x, cr.y, cr.w, cr.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_CHIPS, i);
     }
@@ -1278,13 +1294,15 @@ static void hub2MpDesenharConteudo(float alpha) {
       float bw = largura(bEst, clrLbl) + 74.0f;
       GfxRect br = {cx - bw * 0.5f, 560.0f, bw, 52.0f};
       int btnFoc = (hub2Mp.focoArea == HUB2_MP_AREA_LISTA);
+      ponteiro_alvo(br.x, br.y, br.w, br.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_LISTA, 0);
+      GfxTransforma antes = hubItemIni(br, &hub2MpFoco, HUB2_MP_F_LIMPAR, btnFoc, NV_FOCUS_SCALE);
       hubCor(br, NV_R_PILL, hubChipTok(), listAlpha);
       hubAnel(br, NV_R_PILL, 1.0f, hubStrokeTok(), 0.72f * listAlpha);
-      if (btnFoc) hubFocusSurface(br, NV_R_PILL, 1.0f, listAlpha, !focoBloq);
+      hubFocusSurface(br, NV_R_PILL, foco_vivo(&hub2MpFoco, HUB2_MP_F_LIMPAR, btnFoc), listAlpha, !focoBloq);
       gfx_icone((GfxRect){br.x + 20.0f, br.y + 15.0f, 20.0f, 20.0f}, "aj_x",
                 GFX_TOK_RGB(NV_C_TEXT_PRIMARY), listAlpha);
       hubTxtBruta(bEst, clrLbl, br.x + 48.0f, br.y + 13.0f, bw - 60.0f, NV_C_TEXT_PRIMARY, listAlpha, 0);
-      ponteiro_alvo(br.x, br.y, br.w, br.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_LISTA, 0);
+      gfx_transforma_por(antes);
     }
 
     /* Inspetor direito (HM-03): Busca no Marketplace. */
@@ -1385,9 +1403,8 @@ static void hub2MpDesenharConteudo(float alpha) {
     float ra = listAlpha * (edge * edge);
     GfxRect rr = {rxList, yy, rwList, rh};
     int rowFoc = (hub2Mp.focoArea == HUB2_MP_AREA_LISTA && i == hub2Mp.focoLinha);
-    if (rowFoc) {
-      hubFocusSurface(rr, NV_R_CARD, 1.0f, ra, !focoBloq);
-    }
+    GfxTransforma antes = hubItemIni(rr, &hub2MpFoco, i, rowFoc, 1.0f);
+    hubFocusSurface(rr, NV_R_CARD, foco_vivo(&hub2MpFoco, i, rowFoc), ra, !focoBloq);
 
     hub2AddonTileDesenhar(mp, rr.x + 16.0f, rr.y + 15.0f, 48.0f, mp->disabled, ra);
 
@@ -1436,6 +1453,7 @@ static void hub2MpDesenharConteudo(float alpha) {
     }
     hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), rowSub,
                 textX, rr.y + 44.0f, textW, NV_C_GLASS_MUT, ra * (mp->disabled ? 0.72f : 1.0f), 0);
+    gfx_transforma_por(antes);
 
     if (yy >= listTop - 4.0f && yy + rh <= listFim + 2.0f) {
       ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_LISTA, i);
@@ -1586,18 +1604,19 @@ static void hub2MpDesenharConteudo(float alpha) {
   int act0Foc = (hub2Mp.focoArea == HUB2_MP_AREA_INSPETOR && hub2Mp.inspFoco == 0 && act0Enabled);
   float w0 = largura(bEst, act0Lbl) + 76.0f;
   GfxRect r0 = {bx, actY, w0, 54.0f};
+  if (act0Enabled)
+    ponteiro_alvo(r0.x, r0.y, r0.w, r0.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_INSPETOR, 0);
+  GfxTransforma antes = hubItemIni(r0, &hub2MpFoco, HUB2_MP_F_ACT0, act0Foc, NV_FOCUS_SCALE);
   if (act0Enabled) {
     hubCor(r0, NV_R_PILL, hubChipTok(), alpha);
-    if (act0Foc) hubFocusSurface(r0, NV_R_PILL, 1.0f, alpha, !focoBloq);
+    hubFocusSurface(r0, NV_R_PILL, foco_vivo(&hub2MpFoco, HUB2_MP_F_ACT0, act0Foc), alpha, !focoBloq);
   }
   gfx_icone((GfxRect){r0.x + 20.0f, r0.y + 16.0f, 22.0f, 22.0f}, act0Ic,
             GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha * (act0Enabled ? 0.95f : 0.35f));
   hubTxtBruta(bEst, act0Lbl, r0.x + 52.0f, r0.y + 14.0f, w0 - 64.0f,
               act0Enabled ? NV_C_TEXT_PRIMARY : NV_C_TEXT_DIM,
               alpha * (act0Enabled ? 1.0f : 0.42f), 0);
-  if (act0Enabled) {
-    ponteiro_alvo(r0.x, r0.y, r0.w, r0.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_INSPETOR, 0);
-  }
+  gfx_transforma_por(antes);
   bx += w0 + 18.0f;
 
   const char *act1Lbl = inSearch ? i18n("Editar busca") : i18n("Abrir no celular");
@@ -1605,12 +1624,15 @@ static void hub2MpDesenharConteudo(float alpha) {
   int act1Foc = (hub2Mp.focoArea == HUB2_MP_AREA_INSPETOR && hub2Mp.inspFoco == 1);
   float w1 = largura(bEst, act1Lbl) + 72.0f;
   GfxRect r1 = {bx, actY, w1, 54.0f};
-  if (act1Foc) hubFocusSurface(r1, NV_R_PILL, 1.0f, alpha, !focoBloq);
-  gfx_icone((GfxRect){r1.x + 18.0f, r1.y + 16.0f, 22.0f, 22.0f}, act1Ic,
-            GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha * (act1Foc ? 1.0f : 0.85f));
-  hubTxtBruta(bEst, act1Lbl, r1.x + 48.0f, r1.y + 14.0f, w1 - 58.0f,
-              NV_C_TEXT_PRIMARY, alpha * (act1Foc ? 1.0f : 0.90f), 0);
   ponteiro_alvo(r1.x, r1.y, r1.w, r1.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_INSPETOR, 1);
+  const float act1F = foco_vivo(&hub2MpFoco, HUB2_MP_F_ACT1, act1Foc);
+  antes = hubItemIni(r1, &hub2MpFoco, HUB2_MP_F_ACT1, act1Foc, NV_FOCUS_SCALE);
+  hubFocusSurface(r1, NV_R_PILL, act1F, alpha, !focoBloq);
+  gfx_icone((GfxRect){r1.x + 18.0f, r1.y + 16.0f, 22.0f, 22.0f}, act1Ic,
+            GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha * anim_mistura(0.85f, 1.0f, act1F));
+  hubTxtBruta(bEst, act1Lbl, r1.x + 48.0f, r1.y + 14.0f, w1 - 58.0f,
+              NV_C_TEXT_PRIMARY, alpha * anim_mistura(0.90f, 1.0f, act1F), 0);
+  gfx_transforma_por(antes);
 
   /* Dicas de tecla no rodape do inspetor. */
   if (!hubPerguntaOpen) {
@@ -2168,6 +2190,7 @@ static void hub2ResDesenhar(Uint32 agora) {
   {
     GfxRect rr = {rowX, y, rowW, 64.0f};
     int foc = (hub2Res.focoTipo != 2 && hub2Res.focoLinha == 0);
+    GfxTransforma antes = hubItemIni(rr, &hub2ResFoco, 0, foc, 1.0f);
     hubFocusSurface(rr, NV_R_CARD, foco_vivo(&hub2ResFoco, 0, foc), 1.0f, ringOk);
     disco("aj_power", rr.x + 16.0f, rr.y + 10.0f, 44.0f);
     hubTxt(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Ativado"),
@@ -2178,6 +2201,7 @@ static void hub2ResDesenhar(Uint32 agora) {
     hubToggleDesenhar(&hub2Res.toggleAnim, HUB2_RES_TOG_ENABLED_ID,
                       rr.x + rr.w - HUB_TOGGLE_W - 18.0f, rr.y + (rr.h - HUB_TOGGLE_H) * 0.5f,
                       hub2Res.presetAtivo, ro, 0, 1.0f);
+    gfx_transforma_por(antes);
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub2ResPtrFocus, hub2ResPtrClick, 0, 0);
     y += 74.0f;
   }
@@ -2214,6 +2238,7 @@ static void hub2ResDesenhar(Uint32 agora) {
     int isUltimo = on && (ligados <= 1u);
     int foc = (hub2Res.focoTipo != 2 && hub2Res.focoLinha == rowIdx);
     GfxRect rr = {rowX, y, rowW, 62.0f};
+    GfxTransforma antes = hubItemIni(rr, &hub2ResFoco, rowIdx, foc, 1.0f);
     hubFocusSurface(rr, NV_R_CARD, foco_vivo(&hub2ResFoco, rowIdx, foc), 1.0f, ringOk);
 
     float rowA = sup ? 1.0f : 0.45f;
@@ -2246,6 +2271,7 @@ static void hub2ResDesenhar(Uint32 agora) {
       hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Não suportado"),
              rr.x + rr.w - 18.0f, rr.y + 21.0f, 150.0f, NV_C_TEXT_MUTED, 0.78f, 1);
     }
+    gfx_transforma_por(antes);
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub2ResPtrFocus, hub2ResPtrClick, rowIdx, 0);
     y += 66.0f;
   }
@@ -2264,6 +2290,7 @@ static void hub2ResDesenhar(Uint32 agora) {
     int isUltimo = on && (tiposLigados <= 1u);
     int foc = (hub2Res.focoTipo != 2 && hub2Res.focoLinha == rowIdx);
     GfxRect rr = {rowX, y, rowW, 56.0f};
+    GfxTransforma antes = hubItemIni(rr, &hub2ResFoco, rowIdx, foc, 1.0f);
     hubFocusSurface(rr, NV_R_CARD, foco_vivo(&hub2ResFoco, rowIdx, foc), 1.0f, ringOk);
 
     disco(kTypeIc[i], rr.x + 16.0f, rr.y + 8.0f, 40.0f);
@@ -2272,6 +2299,7 @@ static void hub2ResDesenhar(Uint32 agora) {
     hubToggleDesenhar(&hub2Res.toggleAnim, HUB2_RES_TOG_TYPE_BASE + i,
                       rr.x + rr.w - HUB_TOGGLE_W - 18.0f, rr.y + (rr.h - HUB_TOGGLE_H) * 0.5f,
                       on, isUltimo || ro, 0, 1.0f);
+    gfx_transforma_por(antes);
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub2ResPtrFocus, hub2ResPtrClick, rowIdx, 1);
     y += 60.0f;
   }
@@ -2381,12 +2409,14 @@ static void hub2ResDesenhar(Uint32 agora) {
     float rbw = largura(bEst, retryLbl) + 64.0f;
     GfxRect rbr = {warn.x + warn.w - rbw - 14.0f, warn.y + 10.0f, rbw, 44.0f};
     int rFoc = (hub2Res.focoTipo == 2);
-    hubCor(rbr, NV_R_PILL, hubChipTok(), 1.0f);
     const float rf = foco_vivo(&hub2ResFoco, 100, rFoc);
+    GfxTransforma antes = hubItemIni(rbr, &hub2ResFoco, 100, rFoc, NV_FOCUS_SCALE);
+    hubCor(rbr, NV_R_PILL, hubChipTok(), 1.0f);
     hubFocusSurface(rbr, NV_R_PILL, rf, 1.0f, ringOk);
     gfx_icone((GfxRect){rbr.x + 16.0f, rbr.y + 12.0f, 20.0f, 20.0f}, "aj_rotate-cw",
               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.95f);
     hubTxtBruta(bEst, retryLbl, rbr.x + 44.0f, rbr.y + 10.0f, rbw - 52.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    gfx_transforma_por(antes);
     ponteiro_alvo(rbr.x, rbr.y, rbr.w, rbr.h, hub2ResPtrFocus, hub2ResPtrClick, 0, 2);
 
     hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT),
@@ -2457,11 +2487,13 @@ static void hub2ResDesenhar(Uint32 agora) {
       GfxRect rbr = {rx, 856.0f, bw, 52.0f};
       int rFoc = (hub2Res.focoTipo == 2);
       const float rf = foco_vivo(&hub2ResFoco, 100, rFoc);
+      GfxTransforma antes = hubItemIni(rbr, &hub2ResFoco, 100, rFoc, NV_FOCUS_SCALE);
       hubFocusSurface(rbr, NV_R_PILL, rf, 1.0f, ringOk);
       gfx_icone((GfxRect){rbr.x + 18.0f, rbr.y + 15.0f, 22.0f, 22.0f}, "aj_list",
                 GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.85f + 0.15f * rf);
       hubTxtBruta(bEst, revTxt, rbr.x + 48.0f, rbr.y + 13.0f, bw - 60.0f,
                   NV_C_TEXT_PRIMARY, 0.90f + 0.10f * rf, 0);
+      gfx_transforma_por(antes);
       ponteiro_alvo(rbr.x, rbr.y, rbr.w, rbr.h, hub2ResPtrFocus, hub2ResPtrClick, 0, 2);
     }
   }

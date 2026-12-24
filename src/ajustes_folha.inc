@@ -503,7 +503,9 @@ static void ajFolhaDesenhar(void) {
   if (!p) { if (triUtil == TRI_U_BUSCA) p = AF_BUSCA; else if (triUtil == TRI_U_PRESETS) p = AF_PRESETS;
     else if (triUtil == TRI_U_REVISAO) p = AF_PRESETS; else if (triUtil == TRI_U_DIF) p = AF_DIF; }
   if (!p) { tfFechar(&ajFolha); afVista = 0; }
-  else if (afSujo || p != afVista || !ajFolha.montou || ++afQuadro % (ponteiro_ativo() ? 3 : 12) == 0) {
+  else if (afSujo || p != afVista || !ajFolha.montou || (p == AF_TECLADO && foco_vivo_mexe()) || ++afQuadro % (ponteiro_ativo() ? 3 : 12) == 0) {
+    // O teclado anima o foco ao montar (foco_vivo): sem remontar a cada quadro a tecla
+    // acendia um passo por tecla e o resto so 12 quadros depois.
     afVista = p; afSujo = 0;
     switch (p) {
       case AF_PERGUNTA: afMontarPergunta(); break;

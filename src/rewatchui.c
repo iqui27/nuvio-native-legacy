@@ -19,6 +19,8 @@
 #include "ilha.h"
 #include "ajustes.h"
 #include "dethero.h"
+#include "plracao.h"
+#include "plrcurva.h"
 #include "okgesto.h"
 #include "detrotulo.h"
 #include "nv_tokens.h"
@@ -32,8 +34,9 @@ static int rwAberta, rwFoco, rwArmado, rwOrigem, rwAlvoT, rwAlvoE, rwPedido, rwF
 static char rwTocarId[64];
 static CtxLinha rwLinhas[3];
 static int rwN;
-static float rwEntrada, rwForma, rwFormaV, rwAnimFoco[3];
+static float rwEntrada, rwEntradaV, rwForma, rwFormaV, rwAnimFoco[3];
 static Uint32 rwQuadro;
+static PlrBorda rwBorda;       // a seta alem do ultimo botao
 #define RW_LARGURA 1040.0f
 #define RW_ALTURA(topo) ((topo) + 252 + rwN * (BOTAO_H_PRIMARIO + T21_CTRL_GAP))
 
@@ -45,7 +48,7 @@ void rewatchui_abrir(const CatItem *ci, int de, int t, int e) {
   rwAberta = 1; rwFoco = rwArmado = 0;
   // Reopening while the exit still plays keeps its progress: it reverses.
   if (rwEntrada < .005f) {
-    rwEntrada = rwForma = rwFormaV = 0; rwQuadro = SDL_GetTicks();
+    rwEntrada = rwEntradaV = rwForma = rwFormaV = 0; rwQuadro = SDL_GetTicks();
     memset(rwAnimFoco, 0, sizeof rwAnimFoco);
   }
   rwN = 0;
@@ -111,6 +114,7 @@ void rewatchui_evento(const SDL_Event *ev) {
   if (k==SDLK_RETURN || k==SDLK_KP_ENTER) { if (!ev->key.repeat) rwArmado=1; }
   else if (k==SDLK_UP && rwFoco>0) rwFoco--;
   else if (k==SDLK_DOWN && rwFoco+1<rwN) rwFoco++;
+  else if (k==SDLK_UP || k==SDLK_DOWN) plrBordaBater(&rwBorda,0,k==SDLK_DOWN ? 1 : -1);
   else if (nv_tecla_voltar(ev)) rwAberta=rwArmado=0;
 }
 static void rwFocar(int a,int b) { (void)b; if (a>=0 && a<rwN) rwFoco=a; }
@@ -136,7 +140,11 @@ static void rwCorpo(GfxRect r, float a, void *u) {
   for (int i = 0; i < rwN; i++) {
     GfxRect button = {r.x + 48, r.y + dy + 232 + i * (BOTAO_H_PRIMARIO + T21_CTRL_GAP),
                       r.w - 96, BOTAO_H_PRIMARIO};
+    // Botao da largura da folha: nao cresce, afunda com o OK e cede na ponta.
+    int sel = rwAberta && rwFoco == i;
+    GfxTransforma pose = plrItemIni(button, foco_vivo_toque(rwAnimFoco, i, sel), &rwBorda, sel);
     botao_pilula(button, rwLinhas[i].rot, rwLinhas[i].icone, rwAnimFoco[i], 1, 1, 1);
+    gfx_transforma_por(pose);
     if (rwAberta && a > .5f) ponteiro_alvo(button.x, button.y, button.w, button.h, rwFocar, NULL, i, 0);
   }
   gfx_opacidade_grupo = opacity;
@@ -146,8 +154,9 @@ void rewatchui_desenhar(void) {
   float dt = fminf((now - rwQuadro) / 1000.0f, .05f);
   rwQuadro = now;
   if (!rwAberta && rwEntrada < .005f) return;
-  rwEntrada = anim_mola(rwEntrada, rwAberta ? 1 : 0, dt, NV_MOLA_TELA);
-  rwForma = mov_mola_assenta(&rwFormaV, rwForma, rwAberta ? 1 : 0, dt, MOV_MODAL_W, MOV_MODAL_Z);
+  rwEntrada = plrChegaSai(&rwEntradaV, rwEntrada, rwAberta, dt);
+  rwForma = rwAberta ? mov_mola_assenta(&rwFormaV, rwForma, 1, dt, MOV_FOLHA)
+                     : mov_mola_assenta(&rwFormaV, rwForma, 0, dt, MOV_SAIR);
   for (int i = 0; i < rwN; i++)
     rwAnimFoco[i] = anim_mola(rwAnimFoco[i], rwAberta && rwFoco == i, dt, NV_MOLA_FOCO);
   float ix, iy, iw, ih;
@@ -189,6 +198,7 @@ int rewatchui_tocar(char *id,size_t tam,int *t,int *e) {
 // rwcArmado: a tecla fisica (okgesto_id) do OK descido aqui; rwcItem o botao
 // focado nesse KEYDOWN.
 static int rwcAberta, rwcFoco, rwcArmado, rwcItem, rwcPedido, rwcT, rwcE, rwcMin;
+static PlrFileira rwcFileira;
 static char rwcKicker[96], rwcRestante[32], rwcAlvo[64];
 
 void rewatchui_confirmar_abrir(const char *alvo, const char *kicker, int restMin, int t, int e) {
@@ -230,8 +240,11 @@ void rewatchui_confirmar_evento(const SDL_Event *ev) {
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
     if (!ev->key.repeat && !rwcArmado) { rwcArmado = okgesto_id(ev); rwcItem = rwcFoco; }
   } else if (rwcArmado && (k == SDLK_LEFT || k == SDLK_RIGHT)) return;   // o OK descido segura o botao
-  else if (k == SDLK_LEFT) rwcFoco = det_mover(rwcFoco, RWC_BOTOES, -1);
-  else if (k == SDLK_RIGHT) rwcFoco = det_mover(rwcFoco, RWC_BOTOES, 1);
+  else if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    int d = k == SDLK_RIGHT ? 1 : -1, era = rwcFoco;
+    rwcFoco = det_mover(rwcFoco, RWC_BOTOES, d);
+    if (rwcFoco == era) plrFileiraBorda(&rwcFileira, d);
+  }
   else if (nv_tecla_voltar(ev)) rewatchui_confirmar_fechar();
 }
 static void rwcFocar(int a, int b) { (void)b; if (rwcAberta) rwcFoco = a; }
@@ -309,9 +322,12 @@ void rewatchui_confirmar_desenhar(float a) {
   dethero_paragrafo(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT, NV_C_GLASS_FG_88, x, y, in, RWC_LEAD,
                     texto, RWC_TEXTO_LINHAS, a);
   y += hTexto + gap;
+  const MovFoco *mv = plrFileira(&rwcFileira, rwcFoco);
   for (i = 0; i < RWC_BOTOES; i++) {
     GfxRect r = { x, y, dethero_pilula((GfxRect){ 0 }, ico[i], rot[i], 0.0f, 0.0f), RWC_BOTAO_H };
-    dethero_pilula(r, ico[i], rot[i], i == rwcFoco ? 1.0f : 0.0f, a);
+    GfxTransforma pose = movfoco_ini(r, movfoco_pose(mv, i, MOVF_BOTAO));
+    dethero_pilula(r, ico[i], rot[i], foco_vivo(&rwcFileira, i, i == rwcFoco), a);
+    movfoco_fim(pose);
     ponteiro_alvo(r.x, r.y, r.w, r.h, rwcFocar, rwcTocar, i, 0);
     x += r.w + gap;
   }

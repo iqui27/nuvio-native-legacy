@@ -10,7 +10,15 @@
 #define F05_DUR_MORF_MS        500.0
 #define F05_DUR_ILHA_ABRIR_MS  320.0
 #define F05_DUR_ILHA_FECHAR_MS 180.0
-#define F05_DUR_T6_CONT_F_MS    90.0
+#define F05_DUR_T6_CONT_F_MS    80.0
+/* A forma da Ilha anda na mola das folhas (docs/ui-direto/MOVIMENTO.md): abre com w 16,
+ * z .85 (MOV_FOLHA) e recolhe com w 30, z 1 (MOV_SAIR). Os numeros moram aqui porque este
+ * arquivo e C99 puro. Os dois tempos abaixo sao so onde a mola ja assentou (sobra < 1 px). */
+#define F05_ILHA_ABRE_W         16.0
+#define F05_ILHA_ABRE_Z          0.85
+#define F05_ILHA_FECHA_W        30.0
+#define F05_DUR_ILHA_MOLA_MS   560.0
+#define F05_DUR_ILHA_SAIR_MS   300.0
 #define F05_DUR_MULTIVIEW_MS   320.0
 #define F05_DUR_LATERAL_MS     280.0
 #define F05_DUR_REDUZIDO_MS    120.0
@@ -54,12 +62,12 @@ static inline double f05_B(double p) {
   return f05_bez_y(p, 0.2, 0.8, 0.2, 1.0);
 }
 
-/* expo = cubic-bezier(.16, 1, .3, 1) -- T5/T6/T10 abertura (320 ms) e VM4 lateral (280 ms). */
+/* expo = cubic-bezier(.16, 1, .3, 1) -- troca entre folhas da Ilha e VM4 lateral (280 ms). */
 static inline double f05_expo(double u) {
   return f05_bez_y(u, 0.16, 1.0, 0.3, 1.0);
 }
 
-/* ease-in = cubic-bezier(.42, 0, 1, 1) -- T5/T6/T10 fechamento (180 ms). */
+/* ease-in = cubic-bezier(.42, 0, 1, 1). */
 static inline double f05_ease_in(double u) {
   return f05_bez_y(u, 0.42, 0.0, 1.0, 1.0);
 }
@@ -118,11 +126,37 @@ static inline double f05_t4_heroi_alfa(double b) {
   return f05_sat((0.55 - b) / 0.30);
 }
 
-/* T5/T6/T10: capsula do relogio (320 ms abrir, 180 ms*frac fechar, 120-280 ms conteudo). */
+/* T5/T6/T10: a capsula do relogio cresce na mola das folhas e passa de 1 por meio por
+ * cento: serve a posicao e tamanho, nunca a alfa. */
 static inline double f05_ilha_abrir(double t_ms) {
-  return f05_expo(t_ms / F05_DUR_ILHA_ABRIR_MS);
+  double s, wd, e;
+  if (t_ms <= 0.0) return 0.0;
+  if (t_ms >= F05_DUR_ILHA_MOLA_MS) return 1.0;
+  s = t_ms * 0.001;
+  wd = F05_ILHA_ABRE_W * sqrt(1.0 - F05_ILHA_ABRE_Z * F05_ILHA_ABRE_Z);
+  e = exp(-F05_ILHA_ABRE_Z * F05_ILHA_ABRE_W * s);
+  return 1.0 - e * (cos(wd * s) + F05_ILHA_ABRE_Z * F05_ILHA_ABRE_W / wd * sin(wd * s));
 }
 
+/* A velocidade da mesma mola, por segundo: quem fecha no meio da abertura parte dela. */
+static inline double f05_ilha_abrir_vel(double t_ms) {
+  double s, wd;
+  if (t_ms <= 0.0 || t_ms >= F05_DUR_ILHA_MOLA_MS) return 0.0;
+  s = t_ms * 0.001;
+  wd = F05_ILHA_ABRE_W * sqrt(1.0 - F05_ILHA_ABRE_Z * F05_ILHA_ABRE_Z);
+  return F05_ILHA_ABRE_W * F05_ILHA_ABRE_W / wd * exp(-F05_ILHA_ABRE_Z * F05_ILHA_ABRE_W * s) * sin(wd * s);
+}
+
+/* A volta a capsula, a partir da posicao x0 e da velocidade v0 (por segundo). */
+static inline double f05_ilha_recolher(double t_ms, double x0, double v0) {
+  double s = t_ms * 0.001;
+  if (t_ms <= 0.0) return x0;
+  if (t_ms >= F05_DUR_ILHA_SAIR_MS) return 0.0;
+  return (x0 + (v0 + F05_ILHA_FECHA_W * x0) * s) * exp(-F05_ILHA_FECHA_W * s);
+}
+
+/* As duas curvas de tempo fixo que a Ilha usava; ficam para a tabela de referencia
+ * (curvas.csv) que tests/f05_mov.c confere. */
 static inline double f05_ilha_fechar_ms(double frac) {
   return F05_DUR_ILHA_FECHAR_MS * f05_sat(frac);
 }
@@ -276,8 +310,10 @@ static inline double f05_trecho_valor_B(const F05Trecho *tr) {
   return f05_mix(tr->origem, tr->alvo, f05_B(f05_trecho_progresso(tr)));
 }
 
-static inline double f05_trecho_valor_expo(const F05Trecho *tr) {
-  return f05_mix(tr->origem, tr->alvo, f05_expo(f05_trecho_progresso(tr)));
+/* Folha aberta que troca de tamanho: a mesma mola de abrir (dur_ms = F05_DUR_ILHA_MOLA_MS). */
+static inline double f05_trecho_valor_folha(const F05Trecho *tr) {
+  if (tr->t_ms >= tr->dur_ms) return tr->alvo;
+  return f05_mix(tr->origem, tr->alvo, f05_ilha_abrir(tr->t_ms));
 }
 
 static inline double f05_trecho_valor_ease_in(const F05Trecho *tr) {
@@ -307,9 +343,9 @@ static inline void f05_trecho_retarget_B(F05Trecho *tr, double novo_alvo,
   tr->dur_ms = dur_ms > 0.0 ? dur_ms : 0.0;
 }
 
-static inline void f05_trecho_retarget_expo(F05Trecho *tr, double novo_alvo,
-                                            double dur_ms) {
-  tr->origem = f05_trecho_valor_expo(tr);
+static inline void f05_trecho_retarget_folha(F05Trecho *tr, double novo_alvo,
+                                             double dur_ms) {
+  tr->origem = f05_trecho_valor_folha(tr);
   tr->alvo = novo_alvo;
   tr->t_ms = 0.0;
   tr->dur_ms = dur_ms > 0.0 ? dur_ms : 0.0;
@@ -319,7 +355,7 @@ static inline int f05_trecho_ativo(const F05Trecho *tr) {
   return tr->dur_ms > 0.0 && tr->t_ms < tr->dur_ms;
 }
 
-/* --- Estado da Ilha do relogio T5/T6/T10 (320 ms abrir, 180 ms*frac fechar, 120 ms reduzido) --- */
+/* --- Estado da Ilha do relogio T5/T6/T10 (molas de abrir e de recolher, 120 ms reduzido) --- */
 
 typedef struct {
   int ativa;
@@ -328,6 +364,7 @@ typedef struct {
   double t_ms;
   double dur_ms;
   double origem_frac;
+  double origem_vel;
   double origem_forma;
   double origem_conteudo;
   double origem_veu;
@@ -337,7 +374,7 @@ static inline double f05_ilha_caixa_frac(const F05Ilha *il) {
   if (!il->ativa) return 0.0;
   if (il->reduzido) return 1.0;
   if (il->abrindo) return f05_ilha_abrir(il->t_ms);
-  return il->origem_frac * f05_ilha_fechar_restante(il->t_ms, il->dur_ms);
+  return f05_ilha_recolher(il->t_ms, il->origem_frac, il->origem_vel);
 }
 
 static inline double f05_ilha_forma_alfa(const F05Ilha *il) {
@@ -358,7 +395,8 @@ static inline double f05_ilha_conteudo_alfa_atual(const F05Ilha *il) {
         : 0.0;
   }
   if (il->abrindo) return f05_ilha_conteudo_alfa(il->t_ms);
-  return il->origem_conteudo * f05_ilha_fechar_restante(il->t_ms, il->dur_ms);
+  /* O texto sai em 80 ms: some antes de a caixa apertar em volta dele. */
+  return f05_ilha_t6_fechar_conteudo_alfa(il->origem_conteudo, il->t_ms);
 }
 
 static inline double f05_ilha_veu_alfa_atual(const F05Ilha *il) {
@@ -370,27 +408,31 @@ static inline double f05_ilha_veu_alfa_atual(const F05Ilha *il) {
         : 0.0;
   }
   if (il->abrindo) return f05_ilha_veu_alfa(il->t_ms);
-  return il->dur_ms > 0.0
-      ? il->origem_veu * (1.0 - f05_sat(il->t_ms / il->dur_ms))
-      : 0.0;
+  return il->origem_veu * (1.0 - f05_sat(il->t_ms / F05_DUR_ILHA_FECHAR_MS));
 }
 
 static inline void f05_ilha_iniciar_abrir(F05Ilha *il, int reduzido) {
+  double frac = 0.0;
+  /* Reaberta no meio da volta: segue do tamanho em que a caixa esta. */
+  if (il->ativa && !il->abrindo && !il->reduzido && !reduzido) frac = f05_ilha_caixa_frac(il);
   il->ativa = 1;
   il->abrindo = 1;
   il->reduzido = reduzido ? 1 : 0;
   il->t_ms = 0.0;
-  il->dur_ms = il->reduzido ? F05_DUR_REDUZIDO_MS : F05_DUR_ILHA_ABRIR_MS;
+  il->dur_ms = il->reduzido ? F05_DUR_REDUZIDO_MS : F05_DUR_ILHA_MOLA_MS;
+  while (frac > 0.0 && il->t_ms < il->dur_ms && f05_ilha_abrir(il->t_ms) < frac) il->t_ms += 2.0;
   il->origem_frac = 0.0;
+  il->origem_vel = 0.0;
   il->origem_forma = 0.0;
   il->origem_conteudo = 0.0;
   il->origem_veu = 0.0;
 }
 
 static inline void f05_ilha_iniciar_fechar(F05Ilha *il, int reduzido) {
-  double frac, forma, cont, veu, t_frac;
-  if (!il->ativa) return;
+  double frac, vel, forma, cont, veu, t_frac;
+  if (!il->ativa || (!il->abrindo && !il->reduzido && !reduzido)) return;   /* ja esta voltando */
   frac = f05_ilha_caixa_frac(il);
+  vel = il->reduzido || !il->abrindo ? 0.0 : f05_ilha_abrir_vel(il->t_ms);
   forma = f05_ilha_forma_alfa(il);
   cont = f05_ilha_conteudo_alfa_atual(il);
   veu = f05_ilha_veu_alfa_atual(il);
@@ -402,13 +444,14 @@ static inline void f05_ilha_iniciar_fechar(F05Ilha *il, int reduzido) {
   il->abrindo = 0;
   il->reduzido = reduzido ? 1 : 0;
   il->origem_frac = frac;
+  il->origem_vel = vel;
   il->origem_forma = forma;
   il->origem_conteudo = cont;
   il->origem_veu = veu;
   il->t_ms = 0.0;
   il->dur_ms = il->reduzido
       ? F05_DUR_REDUZIDO_MS * t_frac
-      : f05_ilha_fechar_ms(t_frac);
+      : frac > 0.0 ? F05_DUR_ILHA_SAIR_MS : 0.0;
   if (il->dur_ms <= 0.0) il->ativa = 0;
 }
 

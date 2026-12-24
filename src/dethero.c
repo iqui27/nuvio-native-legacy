@@ -1,5 +1,6 @@
 // O hero [spec] da pagina do titulo e as pecas dos overlays — ver dethero.h.
 #include "dethero.h"
+#include "movfoco.h"
 #include "okgesto.h"
 // Desenha na camada de quem chama (o detalhe liga a escala de texto): a tela
 // e a da escala ATIVA, e a coluna se ancora na base dela (escala.h).
@@ -285,10 +286,23 @@ static void fundoFoco(GfxRect r, float raioPx, float k, float a) {
   gfx_cor(r, raioPx / r.h, ar, ag, ab, k * a);
 }
 
+static const struct DetHeroPose *poseAtual;   // o movimento do botao que esta sendo desenhado
+static void iconeBotao(GfxRect r, const char *n, unsigned cor, float a) {
+  if (poseAtual) movfoco_icone(r, n, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a, poseAtual->k, movfoco_giro(n));
+  else gfx_icone(r, n, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+}
+// Degrade, fio de luz e o brilho que cruza uma vez: so com o movimento ligado.
+static void volumeFoco(GfxRect r, float k, float a) {
+  float ar, ag, ab;
+  if (!poseAtual || k <= 0.01f) return;
+  ajustes_acento(&ar, &ag, &ab);
+  movfoco_volume(r, ar, ag, ab, poseAtual->idade, k * a);
+}
 void dethero_botao(GfxRect r, int acao, const char *rotulo, int salvo, float k, float a) {
   if (a <= 0.002f || r.w <= 0.0f) return;
   brilho(r, k, a);
   fundoFoco(r, r.h * 0.5f, k, a);
+  volumeFoco(r, k, a);
   if (acao == DET_HERO_CONTINUAR && vitrineAtiva) {
     // CB-01/CB-19: no foco o texto e $accent-ink sobre $accent-title; em
     // repouso, vidro $glass-chip com $glass-fg-88. O conteudo fica no centro
@@ -297,8 +311,7 @@ void dethero_botao(GfxRect r, int acao, const char *rotulo, int salvo, float k, 
     TxtEstilo est = vitrineFilme ? TXT_CB_22B : TXT_CB_22X;
     float ic = vitrineFilme ? DHV_PRIMF_ICONE : DH_ICONE_CIRC;
     float x = r.x + (vitrineFilme ? DHV_PRIMF_PAD : DHV_PRIM_PAD) + (r.w - larguraPrimario(rotulo)) * 0.5f;
-    gfx_icone((GfxRect){ x, r.y + (r.h - ic) * 0.5f, ic, ic },
-              iconeAcao(acao, salvo), GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+    iconeBotao((GfxRect){ x, r.y + (r.h - ic) * 0.5f, ic, ic }, iconeAcao(acao, salvo), cor, a);
     x += ic + (vitrineFilme ? DHV_PRIMF_VAO : DHV_PRIM_VAO);
     textoEm(est, rotulo, cor, x, r.y, r.h, r.x + r.w - x, a);
     return;
@@ -306,16 +319,16 @@ void dethero_botao(GfxRect r, int acao, const char *rotulo, int salvo, float k, 
   if (acao == DET_HERO_CONTINUAR) {
     unsigned cor = tintaviva(NV_C_GLASS_FG_88, NV_C_GLASS_FG, k);
     float x = r.x + (float)NV_SP_FLOW00_INSET;
-    gfx_icone((GfxRect){ x, r.y + (r.h - DH_ICONE_PRIM) * 0.5f, DH_ICONE_PRIM, DH_ICONE_PRIM },
-              iconeAcao(acao, salvo), GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+    iconeBotao((GfxRect){ x, r.y + (r.h - DH_ICONE_PRIM) * 0.5f, DH_ICONE_PRIM, DH_ICONE_PRIM },
+               iconeAcao(acao, salvo), cor, a);
     x += DH_ICONE_PRIM + (float)NV_SP_BUTTONS;
     textoEm(DH_TXT(LABEL), rotulo, cor, x, r.y, r.h, r.x + r.w - x, a);
     return;
   }
   { unsigned cor = tintaviva(NV_C_GLASS_FG, NV_C_GLASS_FG, k);
-  gfx_icone((GfxRect){ r.x + (r.w - DH_ICONE_CIRC) * 0.5f, r.y + (r.h - DH_ICONE_CIRC) * 0.5f,
-                       DH_ICONE_CIRC, DH_ICONE_CIRC },
-            iconeAcao(acao, salvo), GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a); }
+  iconeBotao((GfxRect){ r.x + (r.w - DH_ICONE_CIRC) * 0.5f, r.y + (r.h - DH_ICONE_CIRC) * 0.5f,
+                        DH_ICONE_CIRC, DH_ICONE_CIRC },
+             iconeAcao(acao, salvo), cor, a); }
 }
 
 void dethero_medir(const DetHeroDados *d, DetHeroSaida *out) {
@@ -497,9 +510,20 @@ static void etiqueta(const char *s, float x, float a) {
   textoEm(est, s, NV_C_GLASS_FG, p.x + (float)NV_SP_FLOW00_HINT, p.y, p.h, p.w, a);
 }
 
+// A COLUNA CHEGA EM CASCATA na abertura: logo, meta, acoes, andamento e sinopse, uma
+// peca atras da outra, subindo NV_MOTION_ENTER_DY. Devolve a opacidade da peca e deixa
+// o deslocamento por cima da transformacao de quem chamou; `t` guarda a de antes.
+static float pecaIni(const DetHeroDados *d, int ordem, GfxTransforma *t) {
+  float e = d->chega > 0.0f ? anim_chegar_item(d->chega, ordem) : 1.0f;
+  *t = gfx_transforma_ler();
+  if (e < 1.0f) gfx_transformar_sobre(0, 0, 1, 0, (1.0f - e) * (float)NV_MOTION_ENTER_DY);
+  return e;
+}
+
 void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   DetHeroSaida s;
-  float fimLinha;
+  GfxTransforma antes;
+  float fimLinha, aq = a;
   int i;
   if (!d) return;
   vitrineLinhas = 0.0f;
@@ -524,8 +548,11 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   if (out) *out = s;
   if (a <= 0.002f) return;
   fimLinha = colX();
-  logo(d, a);
-  metaLinha(d, a);
+  logo(d, aq * pecaIni(d, 0, &antes));
+  gfx_transforma_por(antes);
+  metaLinha(d, aq * pecaIni(d, 1, &antes));
+  gfx_transforma_por(antes);
+  a = aq * pecaIni(d, 2, &antes);
   for (i = 0; i < DET_HERO_N; i++) {
     GfxRect r = s.botao[i];
     if (r.w <= 0.0f) continue;
@@ -534,6 +561,15 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
     // Cinema B (M-11): o botao em foco cresce $focus-scale pelo centro, sem
     // empurrar os vizinhos (a linha e a etiqueta seguem a medida de repouso).
     // Movimento reduzido: so a troca de cor.
+    if (d->pose) {   // o movimento da linha inteira vem pronto (movfoco.h)
+      const struct DetHeroPose *p = &d->pose[i];
+      GfxTransforma t = movfoco_ini(r, (MovPose){ p->s, p->dx, p->dy });
+      poseAtual = p;
+      dethero_botao(r, i, d->primario, d->salvo, d->foco[i], a);
+      poseAtual = NULL;
+      movfoco_fim(t);
+      continue;
+    }
     if (vitrineAtiva && !ajustes_animacoes_reduzidas() && d->foco[i] > 0.001f) {
       float e = 1.0f + (NV_FOCUS_SCALE - 1.0f) * anim_clamp(d->foco[i], 0.0f, 1.0f);
       r.x -= r.w * (e - 1.0f) * 0.5f; r.y -= r.h * (e - 1.0f) * 0.5f;
@@ -541,24 +577,32 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
     }
     dethero_botao(r, i, d->primario, d->salvo, d->foco[i], a);
   }
-  { // M-11: a etiqueta sai (rampa curta), troca o nome e entra deslizando 10 px
-    // a partir dos botoes. Movimento reduzido e os outros estilos: troca seca.
-    static int mostra = -1;
-    static float k;
+  { // M-11: a etiqueta velha sai em 80 ms e so entao a nova chega subindo, na troca
+    // de texto do app (detail_troca.inc). Com a tecla presa o nome so acompanha.
+    static int mostra = -1, saiDe = -1;
+    static CbTroca tr = CB_TROCA_PRONTA;
     static Uint32 tick;
     Uint32 ag = SDL_GetTicks();
     float dt = tick ? (float)(Uint32)(ag - tick) * 0.001f : 1.0f;
     int alvo = (d->focoEtiqueta > DET_HERO_CONTINUAR && d->focoEtiqueta < DET_HERO_N &&
                 s.botao[d->focoEtiqueta].w > 0.0f && !d->maisOculto) ? d->focoEtiqueta : -1;
     tick = ag;
-    if (!vitrineAtiva || ajustes_animacoes_reduzidas() || dt > 0.25f) { mostra = alvo; k = 1.0f; }
-    else if (mostra != alvo) {
-      k = anim_rampa(k, 0.0f, dt, 70.0f);
-      if (k <= 0.001f || mostra < 0) { mostra = alvo; k = 0.0f; }
-    } else k = anim_rampa(k, 1.0f, dt, 180.0f);
+    if (dt > 0.25f) { mostra = alvo; tr = (CbTroca)CB_TROCA_PRONTA; }
+    else {
+      if (mostra != alvo) {
+        // De nada para um nome nao ha o que apagar: ele chega na hora.
+        if (mostra < 0) { tr = (CbTroca)CB_TROCA_PRONTA; tr.ent = tr.seg = 0.0f; }
+        else if (cbTrocaVai(&tr)) saiDe = mostra;
+        mostra = alvo;
+      }
+      cbTrocaPasso(&tr, dt);
+    }
+    if (tr.sai > 0.002f && saiDe >= 0) etiqueta(d->etiqueta[saiDe], fimLinha + DH_ETIQ_GAP, a * tr.sai);
     if (mostra >= 0 && d->etiqueta[mostra]) {
-      float e = anim_saida(k);
-      etiqueta(d->etiqueta[mostra], fimLinha + DH_ETIQ_GAP - 10.0f * (1.0f - e), a * e);
+      GfxTransforma t = gfx_transforma_ler();
+      if (tr.ent < 1.0f) gfx_transformar_sobre(0, 0, 1, 0, cbTrocaDy(tr.ent));
+      etiqueta(d->etiqueta[mostra], fimLinha + DH_ETIQ_GAP, a * tr.ent);
+      gfx_transforma_por(t);
     } }
   // STAGE (iqYfG): o andamento do episodio e o chip grudado no primario —
   // vidro $glass-seg com o rotulo curto, no lugar da linha de progresso.
@@ -567,10 +611,18 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
     TxtEstilo est = DH_TXT(LABEL);
     TxtLinha cl = txt_linha_corta_bruta(est, d->chipEp, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 320.0f);
     GfxRect pilula = { prim.x + prim.w + 4.0f, prim.y, cl.w + 2.0f * (float)NV_SP_BLOCKS, prim.h };
+    // Grudado: anda com a borda direita do primario, sem crescer.
+    if (d->pose) {
+      const struct DetHeroPose *p = &d->pose[DET_HERO_CONTINUAR];
+      pilula.x += p->dx + prim.w * (p->s - 1.0f) * 0.5f;
+      pilula.y += p->dy;
+    }
     corRet(pilula, pilula.h * 0.5f, NV_C_GLASS_SEG, a);
     txt_desenhar_alpha(cl, pilula.x + (float)NV_SP_BLOCKS, pilula.y + (pilula.h - (float)cl.h) * 0.5f,
                        a * GFX_TOK_A(NV_C_GLASS_FG_88));
   }
+  gfx_transforma_por(antes);
+  a = aq * pecaIni(d, 3, &antes);
   if (vitrineAtiva && d->progresso && d->progresso[0]) {
     // CB-01: "T2:E4 · Vale da aflição" a esquerda, "27 min restantes" a direita.
     float caixa = DH_CAIXA(26), dw = 0.0f;
@@ -599,6 +651,8 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
       if (p > 0.0f) { t.w *= p; corRet(t, DH_TRILHO_H * 0.5f, NV_C_GLASS_FG, a); }
     }
   }
+  gfx_transforma_por(antes);
+  a = aq * pecaIni(d, 4, &antes);
   if (vitrineAtiva && d->sinopse && d->sinopse[0]) {
     char curta[900];
     sinopseCurta(d->sinopse, curta, sizeof curta, NULL);
@@ -608,6 +662,7 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   else if (d->sinopse && d->sinopse[0])
     txt_bloco_corta_bruto(DH_TXT(BODY), d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88), colX(), sinY(),
                           sinW(), sinLead(), a * GFX_TOK_A(NV_C_GLASS_FG_88), DH_SIN_LINHAS);
+  gfx_transforma_por(antes);
 }
 
 // ---------------------------------------------------------------- painel
@@ -618,13 +673,14 @@ void dethero_veu_modal(float a) {
           DH_VEU_MODAL * a);
 }
 
-void dethero_painel(GfxRect r, float a) {
+static void painelRaio(GfxRect r, float raioPx, float a) {
   if (a <= 0.002f) return;
-  sombra(r, (float)NV_R_CONTAINER, DH_PAINEL_DY, DH_PAINEL_BLUR, GFX_TOK_RGB(NV_C_FLOW00_SHADOW),
+  sombra(r, raioPx, DH_PAINEL_DY, DH_PAINEL_BLUR, GFX_TOK_RGB(NV_C_FLOW00_SHADOW),
          GFX_TOK_A(NV_C_FLOW00_SHADOW) * a);
-  corRet(r, (float)NV_R_CONTAINER, NV_C_GLASS_TINTA, a);
-  aro(r, (float)NV_R_CONTAINER, NV_C_GLASS_ROW_FOCUS, a);
+  corRet(r, raioPx, NV_C_GLASS_TINTA, a);
+  aro(r, raioPx, NV_C_GLASS_ROW_FOCUS, a);
 }
+void dethero_painel(GfxRect r, float a) { painelRaio(r, (float)NV_R_CONTAINER, a); }
 
 float dethero_kicker(float x, float y, const char *s, float a) {
   char caps[256];
@@ -665,10 +721,11 @@ float dethero_pilula(GfxRect r, const char *icone, const char *rot, float k, flo
   if (r.w <= 0.0f || a <= 0.002f) return w;
   brilho(r, k, a);
   fundoFoco(r, r.h * 0.5f, k, a);
+  volumeFoco(r, k, a);
   x = r.x + (r.w - iw - tw) * 0.5f;
   if (icone) {
-    gfx_icone((GfxRect){ x, r.y + (r.h - DH_ICONE_PRIM) * 0.5f, DH_ICONE_PRIM, DH_ICONE_PRIM },
-              icone, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+    iconeBotao((GfxRect){ x, r.y + (r.h - DH_ICONE_PRIM) * 0.5f, DH_ICONE_PRIM, DH_ICONE_PRIM },
+               icone, cor, a);
     x += iw;
   }
   textoEm(est, rot, cor, x, r.y, r.h, tw + 1.0f, a);
@@ -720,6 +777,8 @@ float dethero_dica(float x, float y, const char *tecla, int setas, const char *t
 static int notaAberta, notaFoco, notaOkArmado, notaOkItem;
 static char notaChave[48], notaImdb[32];
 static GfxRect notaAncora;
+static MovFoco notaMov;        // a linha de reacoes (movfoco.h)
+static float notaE, notaEV;    // 0 = o circular do Rate, 1 = o painel aberto
 
 int dethero_nota_valor(int item) {
   return item == DETHERO_NOTA_AMEI ? DH_NOTA_AMEI : item == DETHERO_NOTA_CURTI ? DH_NOTA_CURTI
@@ -736,10 +795,12 @@ void dethero_nota_abrir(const char *chave, const char *imdb, GfxRect ancora) {
   notaAberta = notaChave[0] != 0;
   notaFoco = dethero_nota_item(notaAberta ? reacao_nota(notaChave) : 0);
   notaOkArmado = 0;
+  notaMov.nasceu = 0;
 }
 void dethero_nota_fechar(void) { notaAberta = 0; notaOkArmado = 0; }
 void dethero_nota_soltar_ok(void) { notaOkArmado = 0; }
 int dethero_nota_aberta(void) { return notaAberta; }
+int dethero_nota_visivel(void) { return notaAberta || notaE > 0.003f; }
 int dethero_nota_foco(void) { return notaFoco; }
 
 int dethero_nota_evento(const SDL_Event *e) {
@@ -763,8 +824,11 @@ int dethero_nota_evento(const SDL_Event *e) {
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
     if (!notaOkArmado && !e->key.repeat) { notaOkArmado = okgesto_id(e); notaOkItem = notaFoco; }
   } else if (notaOkArmado && (k == SDLK_LEFT || k == SDLK_RIGHT)) return 0;   // o OK descido segura o item
-  else if (k == SDLK_LEFT) notaFoco = det_mover(notaFoco, DETHERO_NOTA_N, -1);
-  else if (k == SDLK_RIGHT) notaFoco = det_mover(notaFoco, DETHERO_NOTA_N, 1);
+  else if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    int lado = k == SDLK_LEFT ? -1 : 1, novo = det_mover(notaFoco, DETHERO_NOTA_N, lado);
+    if (novo == notaFoco && !e->key.repeat) movfoco_borda(&notaMov, lado);
+    notaFoco = novo;
+  }
   else if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE ||
            e->key.keysym.scancode == NV_SCANCODE_BACK) dethero_nota_fechar();
   return 0;
@@ -777,9 +841,15 @@ void dethero_nota_desenhar(const DetHeroNota *n, float a) {
   static const char *const ico[DETHERO_NOTA_N] = { "aj_heart", "aj_thumbs-up", "aj_thumbs-down", "aj_bell" };
   float pad = (float)NV_SP_COLUMNS, gap = (float)NV_SP_ITEMS, y, x, in, hNota;
   const char *nota = i18n("Sua reação aparece como “Você” em Nota. Voltar fecha sem salvar.");
-  GfxRect p, r;
-  int i;
-  if (!notaAberta || !n || a <= 0.002f) return;
+  GfxRect p, r, q;
+  GfxRecorteAnt rec;
+  float dt = anim_dt_quadro, e, ac;
+  int i, corta;
+  // O painel nasce do circular do Rate e volta para ele; sem relogio (testes) vai direto.
+  notaE = dt > 0.0f ? cbFolha(&notaEV, notaE, notaAberta, dt) : notaAberta ? 1.0f : 0.0f;
+  if (!dethero_nota_visivel() || !n || a <= 0.002f) return;
+  e = anim_clamp(notaE, 0.0f, 1.0f);
+  ac = a * (anim_politica_reduzida ? e : anim_clamp((e - 0.6f) / 0.4f, 0.0f, 1.0f));   // o miolo so com a forma quase pronta
   in = DH_NOTA_W - 2.0f * pad;
   hNota = dethero_paragrafo(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT, NV_C_GLASS_FG_88, 0, 0, in,
                             DH_LEAD_AUTO, nota, 2, 0.0f);
@@ -790,37 +860,54 @@ void dethero_nota_desenhar(const DetHeroNota *n, float a) {
   p.h = pad + DH_CAIXA(NV_TXT_LABEL_S_SIZE) + gap + DH_CAIXA(NV_TXT_TITLE_SIZE) + gap + DH_BOTAO +
         gap + hNota + pad;
   if (p.x + p.w > NV_TELA_W - (float)NV_SP_COLUMNS) p.x = NV_TELA_W - (float)NV_SP_COLUMNS - p.w;
-  dethero_veu_modal(a);
+  dethero_veu_modal(a * e);
   // O circular do Rate fica em foco ACIMA do veu, ligado ao painel.
-  dethero_botao(notaAncora, DET_HERO_NOTA, NULL, 0, 1.0f, a);
+  dethero_botao(notaAncora, DET_HERO_NOTA, NULL, 0, 1.0f, a * e);
   corRet((GfxRect){ notaAncora.x + notaAncora.w, notaAncora.y + (notaAncora.h - DH_NOTA_CONECTOR_H) * 0.5f,
                     p.x - notaAncora.x - notaAncora.w, DH_NOTA_CONECTOR_H },
-         0.0f, NV_C_GLASS_DIVIDER, a);
-  ponteiro_camada();
-  dethero_painel(p, a);
+         0.0f, NV_C_GLASS_DIVIDER, ac);
+  if (notaAberta) ponteiro_camada();
+  q = p;
+  if (!anim_politica_reduzida) {
+    q.x = anim_mistura(notaAncora.x, p.x, notaE); q.y = anim_mistura(notaAncora.y, p.y, notaE);
+    q.w = anim_mistura(notaAncora.w, p.w, notaE); q.h = anim_mistura(notaAncora.h, p.h, notaE);
+  }
+  painelRaio(q, anim_politica_reduzida ? (float)NV_R_CONTAINER : anim_mistura(notaAncora.h * 0.5f, (float)NV_R_CONTAINER, e),
+             a * (anim_politica_reduzida ? e : anim_clamp(e * 4.0f, 0.0f, 1.0f)));
+  movfoco_passo(&notaMov, notaFoco, notaOkArmado != 0, dt);
+  if (ac <= 0.002f) return;
+  a = ac;
+  corta = e < 1.0f && !anim_politica_reduzida;
+  if (corta) rec = gfx_recorte_dentro(q.x, q.y, q.w, q.h);
   x = p.x + pad; y = p.y + pad;
   y += dethero_kicker(x, y, n->kicker, a) + gap;
   y += dethero_linha(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT, NV_C_GLASS_FG, x, y, in, n->pergunta, a) + gap;
   for (i = 0; i < DETHERO_NOTA_N; i++) {
-    float k = i == notaFoco ? 1.0f : 0.0f;
-    if (i == DETHERO_NOTA_SINO) {
-      r = (GfxRect){ x, y, DH_BOTAO, DH_BOTAO };
+    float k = foco_vivo(&notaMov, i, i == notaFoco);
+    MovPose mp = movfoco_pose(&notaMov, i, i == DETHERO_NOTA_SINO ? MOVF_CIRCULO : MOVF_BOTAO);
+    struct DetHeroPose pose = { mp.s, mp.dx, mp.dy, notaMov.idade[i], notaMov.k[i] };
+    const char *s = i == DETHERO_NOTA_SINO ? NULL : i18n(rot[i]);
+    GfxTransforma t;
+    r = (GfxRect){ x, y, s ? dethero_pilula((GfxRect){0}, ico[i], s, 0, 0) : DH_BOTAO, DH_BOTAO };
+    if (notaAberta) ponteiro_alvo(r.x, r.y, r.w, r.h, notaPtr, NULL, i, 0);   // em repouso: o toque nao anda com o desenho
+    t = movfoco_ini(r, mp);
+    poseAtual = &pose;
+    if (!s) {
       brilho(r, k, a);
       fundoFoco(r, r.h * 0.5f, k, a);
-      gfx_icone((GfxRect){ r.x + (r.w - DH_ICONE_CIRC) * 0.5f, r.y + (r.h - DH_ICONE_CIRC) * 0.5f,
-                           DH_ICONE_CIRC, DH_ICONE_CIRC },
-                ico[i], GFX_TOK_RGB(NV_C_GLASS_FG), (n->sinoLigado ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88)) * a);
-    } else {
-      const char *s = i18n(rot[i]);
-      r = (GfxRect){ x, y, dethero_pilula((GfxRect){0}, ico[i], s, 0, 0), DH_BOTAO };
-      dethero_pilula(r, ico[i], s, k, a);
-    }
-    ponteiro_alvo(r.x, r.y, r.w, r.h, notaPtr, NULL, i, 0);
+      volumeFoco(r, k, a);
+      iconeBotao((GfxRect){ r.x + (r.w - DH_ICONE_CIRC) * 0.5f, r.y + (r.h - DH_ICONE_CIRC) * 0.5f,
+                            DH_ICONE_CIRC, DH_ICONE_CIRC },
+                 ico[i], n->sinoLigado ? NV_C_GLASS_FG : NV_C_GLASS_FG_88, a);
+    } else dethero_pilula(r, ico[i], s, k, a);
+    poseAtual = NULL;
+    movfoco_fim(t);
     x += r.w + gap;
   }
   y += DH_BOTAO + gap;
   dethero_paragrafo(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT, NV_C_GLASS_FG_88, p.x + pad, y, in,
                     DH_LEAD_AUTO, nota, 2, a);
+  if (corta) gfx_recorte_voltar(rec);
 }
 
 // ---------------------------------------------------------------- trailer (ZnzeM)

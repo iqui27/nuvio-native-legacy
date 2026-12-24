@@ -879,8 +879,12 @@ static void cardRetencao(GfxRect c, const SaBloco *b, int usar, float a) {
     } }
   ponto(gx, BL_RY(serieaud_retencao(0)), 12.0f, VERDE_R, VERDE_G, VERDE_B, a);
   ponto(gx + passo * (float)ult, BL_RY(serieaud_retencao(ult)), 12.0f, VERDE_R, VERDE_G, VERDE_B, a);
-  if (dentro(b->sel) && serieaud_retencao(b->sel) >= 0)
-    ponto(gx + passo * (float)b->sel, BL_RY(serieaud_retencao(b->sel)), 14.0f, 1, 1, 1, a);
+  // O ponto branco do episodio em foco acende no lugar, junto do numero do eixo.
+  for (i = 0; i < nEps; i++) {
+    float f = foco_vivo(&nEps, i, i == b->sel);
+    if (f > 0.0f && serieaud_retencao(i) >= 0)
+      ponto(gx + passo * (float)i, BL_RY(serieaud_retencao(i)), 14.0f, 1, 1, 1, a * f);
+  }
 
   // A MAIOR QUEDA entre episodios vizinhos com dado, anotada. Abaixo de 1 pp
   // nao ha o que anotar.
@@ -1027,7 +1031,8 @@ static void cardDigital(GfxRect c, const SaBloco *b, int usar, float a) {
                    : txt_linha(TXT_LOG_19B, pv, 13, 18, 16, 255);
         txt_desenhar_alpha(pl, q.x + (cw - (float)pl.w) * 0.5f, q.y + (BL_CEL_H - (float)pl.h) * 0.5f, a);
       }
-      if (i == b->sel) gfx_anel_fora(q, rr, 2.0f, 2.0f, 1, 1, 1, 0.85f * a);
+      { float f = foco_vivo(&nEps, 8192 + i, i == b->sel);
+        if (f > 0.0f) gfx_anel_fora(q, rr, 2.0f, 2.0f, 1, 1, 1, 0.85f * a * f); }
     }
   }
   py += (BL_CEL_H + BL_CEL_GAP) * (float)SA_NEIXOS - BL_CEL_GAP + 18.0f;

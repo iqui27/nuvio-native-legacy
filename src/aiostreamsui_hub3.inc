@@ -156,13 +156,16 @@ static void hub3AnimFocusArray(float *arr, int n, int activeIdx, float dt, int r
   for (int i = 0; i < n; i++) {
     float alvo = (i == activeIdx) ? 1.0f : 0.0f;
     if (red) arr[i] = alvo;
-    else arr[i] = hubRampa(arr[i], alvo, dt, HUB_MOV_FOCUS_MS, 0);
+    else {   // a luz do foco do app inteiro: responde no primeiro quadro
+      arr[i] = anim_mola(arr[i], alvo, dt, NV_MOTION_FOCUS_K);
+      if (fabsf(arr[i] - alvo) < 0.004f) arr[i] = alvo;
+    }
   }
 }
 
 static float hub3FocusEase(float p, int red) {
-  if (red) return hubMovClamp(p, 0.0f, 1.0f);
-  return hubMovCubicFocus(p);
+  (void)red;
+  return hubMovClamp(p, 0.0f, 1.0f);   // a curva ja esta na mola de hub3AnimFocusArray
 }
 
 static void hub3FormatMsSpaced(int64_t ms, char *out, size_t cap) {
@@ -285,11 +288,16 @@ static float hub3BotaoAcao(float x, float y, float h, const char *nome, const ch
   float w = tw + (ic ? 72.0f : 44.0f);
   GfxRect r = { x, y, w, h };
   float effA = disabled ? (0.36f * alpha) : alpha;
-  int ringOk = !hubPerguntaOpen && !lateral;
+  int ringOk = !hubPerguntaOpen && !lateral && ajustes_vidro_contorno();
 
   /* Um dono so: as acoes de cada pagina do hub tem o par (alvo, indice) proprio. */
   static char dono;
-  const float f = foco_vivo(&dono, (int)((uintptr_t)fnFoco * 31u) ^ (a * 64 + b), !disabled && focused);
+  const int id = (int)((uintptr_t)fnFoco * 31u) ^ (a * 64 + b);
+  const float f = foco_vivo(&dono, id, !disabled && focused);
+  if (!disabled && fnFoco && fnClick) {
+    ponteiro_alvo(r.x, r.y, r.w, r.h, fnFoco, fnClick, a, b);
+  }
+  GfxTransforma antes = gfx_item_ini(r, foco_vivo_escala(&dono, id, !disabled && focused, NV_FOCUS_SCALE));
   if (f > 0.0f && primAccent) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
@@ -308,9 +316,7 @@ static float hub3BotaoAcao(float x, float y, float h, const char *nome, const ch
   }
   hubTxtBruta(est, nome, ix, y + (h - 26.0f) * 0.5f, tw + 8.0f,
               NV_C_TEXT_PRIMARY, effA * (0.88f + 0.12f * f), 0);
-  if (!disabled && fnFoco && fnClick) {
-    ponteiro_alvo(r.x, r.y, r.w, r.h, fnFoco, fnClick, a, b);
-  }
+  gfx_transforma_por(antes);
   return w;
 }
 
@@ -371,7 +377,7 @@ typedef struct {
   int focoAcao;   /* 0 = Concluir, 1 = Limpar seleção */
   int avisoTipo;
   int scrollAlvo;
-  float scrollAtual;
+  float scrollAtual, scrollVel;
   float focoAnim[AIO_PRESET_CHOICES_MAX];
   HubRepeatThrottle repeat;
 } Hub3PickerUi;
@@ -659,9 +665,11 @@ HUB3_API void hub3PickerAtualizar(float dt, Uint32 agora) {
   if (red) {
     hub3Pick.scrollAtual = (float)hub3Pick.scrollAlvo;
   } else {
-    float diff = (float)hub3Pick.scrollAlvo - hub3Pick.scrollAtual;
-    if (fabsf(diff) < 0.005f) hub3Pick.scrollAtual = (float)hub3Pick.scrollAlvo;
-    else hub3Pick.scrollAtual += diff * hubMovClamp(dt * 14.0f, 0.0f, 1.0f);
+    hub3Pick.scrollAtual = anim_mola2(&hub3Pick.scrollVel, hub3Pick.scrollAtual, (float)hub3Pick.scrollAlvo, dt, NV_MOLA2_SCROLL);
+    if (fabsf((float)hub3Pick.scrollAlvo - hub3Pick.scrollAtual) < 0.005f && fabsf(hub3Pick.scrollVel) < 0.02f) {
+      hub3Pick.scrollAtual = (float)hub3Pick.scrollAlvo;
+      hub3Pick.scrollVel = 0.0f;
+    }
   }
 }
 
@@ -745,6 +753,7 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
     /* Rule G5: ONLY the single focused row receives focus surface + 2 px ring.
      * Checked non-focused rows receive NO surface and NO ring! */
     GfxRect rr = { rx, yy, rw, rowH };
+    GfxTransforma antes = hubItemIni(rr, hub3Pick.focoAnim, i, hub3Pick.focoPainel == 0 && hub3Pick.estado.foco == i, 1.0f);
     if (f > 0.002f) {
       hubFocusSurface(rr, NV_R_CARD, f, 1.0f, ringOk);
     }
@@ -785,6 +794,7 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
       hubTxtBruta(hubPapel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_STRONG_WEIGHT), p->rotulos[i], cx + 38.0f,
                   yy + (rowH - 26.0f) * 0.5f, rightLim - (cx + 38.0f), NV_C_TEXT_PRIMARY, rowAlpha * forte, 0);
 
+    gfx_transforma_por(antes);
     if (yy >= listTop - 4.0f && yy + rowH <= listTop + viewH + 4.0f) {
       ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub3PickerPtrFoco, hub3PickerPtrClick, i, 0);
     }
@@ -967,7 +977,7 @@ typedef struct {
   HubToggleAnim toggleAnim;
   HubRepeatThrottle repeat;
   int scrollAlvo;
-  float scrollAtual;
+  float scrollAtual, scrollVel;
   float focoAnim[HUB_NNTP_MAX + 8];
   char **origemRaw;
   size_t *origemLen;
@@ -1998,9 +2008,11 @@ HUB3_API void hub3NntpAtualizar(float dt, Uint32 agora) {
   if (red) {
     hub3Nntp.scrollAtual = (float)hub3Nntp.scrollAlvo;
   } else {
-    float diff = (float)hub3Nntp.scrollAlvo - hub3Nntp.scrollAtual;
-    if (fabsf(diff) < 0.005f) hub3Nntp.scrollAtual = (float)hub3Nntp.scrollAlvo;
-    else hub3Nntp.scrollAtual += diff * hubMovClamp(dt * 14.0f, 0.0f, 1.0f);
+    hub3Nntp.scrollAtual = anim_mola2(&hub3Nntp.scrollVel, hub3Nntp.scrollAtual, (float)hub3Nntp.scrollAlvo, dt, NV_MOLA2_SCROLL);
+    if (fabsf((float)hub3Nntp.scrollAlvo - hub3Nntp.scrollAtual) < 0.005f && fabsf(hub3Nntp.scrollVel) < 0.02f) {
+      hub3Nntp.scrollAtual = (float)hub3Nntp.scrollAlvo;
+      hub3Nntp.scrollVel = 0.0f;
+    }
   }
 }
 
@@ -2080,6 +2092,7 @@ static void hub3NntpDesenharLista(Uint32 agora) {
 
     float f = hub3FocusEase(hub3Nntp.focoAnim[i], red);
     GfxRect rr = { rx, yy, rw, rowH };
+    GfxTransforma antes = hubItemIni(rr, hub3Nntp.focoAnim, i, hub3Nntp.focoPainel == 0 && hub3Nntp.focoLista == i, 1.0f);
     if (f > 0.002f) hubFocusSurface(rr, NV_R_CARD, f, 1.0f, ringOk);
 
     if (i < cnt) {
@@ -2121,6 +2134,7 @@ static void hub3NntpDesenharLista(Uint32 agora) {
                   i18n("Mais rápido para digitar senhas"),
                   rx + 80.0f, yy + 43.0f, rw - 110.0f, NV_C_GLASS_MUT, 1.0f, 0);
     }
+    gfx_transforma_por(antes);
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub3NntpPtrFoco, hub3NntpPtrClick, i, 0);
   }
   gfx_recorte_voltar(clip);
@@ -2223,6 +2237,7 @@ static void hub3NntpDesenharEditor(Uint32 agora) {
     float rh = (i == HUB3_NNTP_CAMPO_CONEXOES) ? 72.0f : 64.0f;
     float f = hub3FocusEase(hub3Nntp.focoAnim[i], red);
     GfxRect rr = { rx, yy, rw, rh };
+    GfxTransforma antes = hubItemIni(rr, hub3Nntp.focoAnim, 100 + i, hub3Nntp.focoPainel == 0 && hub3Nntp.editCampo == i, 1.0f);
     if (f > 0.002f) hubFocusSurface(rr, NV_R_CARD, f, 1.0f, ringOk);
 
     disco(kFieldIcs[i], rx + 16.0f, yy + (rh - 42.0f) * 0.5f, 42.0f);
@@ -2265,6 +2280,7 @@ static void hub3NntpDesenharEditor(Uint32 agora) {
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), fieldLabels[i],
                   rx + 74.0f, yy + (rh - 26.0f) * 0.5f, 320.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
     }
+    gfx_transforma_por(antes);
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub3NntpPtrFoco, hub3NntpPtrClick, i, 0);
     yy += rh + 6.0f;
   }
@@ -2278,6 +2294,7 @@ static void hub3NntpDesenharEditor(Uint32 agora) {
     float rh = armed ? 74.0f : 64.0f;
     float f = hub3FocusEase(hub3Nntp.focoAnim[HUB3_NNTP_CAMPO_FINAL], red);
     GfxRect rr = { rx, yy, rw, rh };
+    GfxTransforma antes = hubItemIni(rr, hub3Nntp.focoAnim, 100 + HUB3_NNTP_CAMPO_FINAL, hub3Nntp.focoPainel == 0 && hub3Nntp.editCampo == HUB3_NNTP_CAMPO_FINAL, 1.0f);
     if (f > 0.002f) hubFocusSurface(rr, NV_R_CARD, f, 1.0f, ringOk);
 
     if (isEdit) {
@@ -2300,6 +2317,7 @@ static void hub3NntpDesenharEditor(Uint32 agora) {
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Adicionar servidor"),
                   rx + 74.0f, yy + (rh - 26.0f) * 0.5f, rw - 96.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
     }
+    gfx_transforma_por(antes);
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub3NntpPtrFoco, hub3NntpPtrClick,
                   HUB3_NNTP_CAMPO_FINAL, 0);
   }
@@ -2694,6 +2712,7 @@ HUB3_API void hub3ProxyDesenhar(Uint32 agora) {
     float rh = (i == HUB3_PX_FAILOVER_TIMEOUT) ? 74.0f : 64.0f;
     float f = hub3FocusEase(hub3Px.focoAnim[i], red);
     GfxRect rr = { rx, yy, rw, rh };
+    GfxTransforma antes = hubItemIni(rr, hub3Px.focoAnim, i, hub3Px.foco == i && !lateral, 1.0f);
     if (f > 0.002f) hubFocusSurface(rr, NV_R_CARD, f, 1.0f, ringOk);
 
     const char *ic = (i == 0) ? "aj_shuffle" : (i == 1) ? "aj_timer" : "aj_skip-forward";
@@ -2719,6 +2738,7 @@ HUB3_API void hub3ProxyDesenhar(Uint32 agora) {
       hub3ToggleDesenhar(&hub3Px.toggleAnim, 2u, rx + rw - 84.0f,
                          yy + (rh - 36.0f) * 0.5f, preNext, readOnly, 1.0f);
     }
+    gfx_transforma_por(antes);
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub3ProxyPtrFoco, hub3ProxyPtrClick, i, 0);
     yy += rh + 6.0f;
   }
@@ -2757,6 +2777,7 @@ HUB3_API void hub3ProxyDesenhar(Uint32 agora) {
     float rh = 64.0f;
     float f = hub3FocusEase(hub3Px.focoAnim[i], red);
     GfxRect rr = { rx, yy, rw, rh };
+    GfxTransforma antes = hubItemIni(rr, hub3Px.focoAnim, i, hub3Px.foco == i && !lateral, 1.0f);
     if (f > 0.002f) hubFocusSurface(rr, NV_R_CARD, f, 1.0f, ringOk);
 
     int rowForced = (i == HUB3_PX_ENABLED) ? fEn
@@ -2811,6 +2832,7 @@ HUB3_API void hub3ProxyDesenhar(Uint32 agora) {
                   GFX_TOK_RGB(NV_C_TEXT_MUTED), 0.85f);
       }
     }
+    gfx_transforma_por(antes);
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub3ProxyPtrFoco, hub3ProxyPtrClick, i, 0);
     yy += rh + 6.0f;
   }
@@ -2938,7 +2960,7 @@ typedef struct {
   HubHealthAnim anim;
   HubRepeatThrottle repeat;
   int scrollAlvo;
-  float scrollAtual;
+  float scrollAtual, scrollVel;
   float focoAnim[AIO_HEALTH_MAX + 2];
 } Hub3HealthUi;
 
@@ -3191,9 +3213,11 @@ HUB3_API void hub3HealthAtualizar(float dt, Uint32 agora) {
   if (red) {
     hub3Hlth.scrollAtual = (float)hub3Hlth.scrollAlvo;
   } else {
-    float diff = (float)hub3Hlth.scrollAlvo - hub3Hlth.scrollAtual;
-    if (fabsf(diff) < 0.005f) hub3Hlth.scrollAtual = (float)hub3Hlth.scrollAlvo;
-    else hub3Hlth.scrollAtual += diff * hubMovClamp(dt * 14.0f, 0.0f, 1.0f);
+    hub3Hlth.scrollAtual = anim_mola2(&hub3Hlth.scrollVel, hub3Hlth.scrollAtual, (float)hub3Hlth.scrollAlvo, dt, NV_MOLA2_SCROLL);
+    if (fabsf((float)hub3Hlth.scrollAlvo - hub3Hlth.scrollAtual) < 0.005f && fabsf(hub3Hlth.scrollVel) < 0.02f) {
+      hub3Hlth.scrollAtual = (float)hub3Hlth.scrollAlvo;
+      hub3Hlth.scrollVel = 0.0f;
+    }
   }
 }
 
@@ -3241,6 +3265,7 @@ static void hub3HealthDesenharItemRow(float rx, float yy, float rw, float rh,
                                       float dotScale, float dotAlfa, float rowAlpha,
                                       int idx, int clickable) {
   GfxRect rr = { rx, yy, rw, rh };
+  GfxTransforma antes = hubItemIni(rr, hub3Hlth.focoAnim, idx, clickable && hub3Hlth.focoPainel == 0 && hub3Hlth.focoLista == idx, 1.0f);
   if (f > 0.002f) hubFocusSurface(rr, NV_R_CARD, f, rowAlpha, ringOk);
 
   /* Left icon tile + MV-06 animated status dot */
@@ -3278,6 +3303,7 @@ static void hub3HealthDesenharItemRow(float rx, float yy, float rw, float rh,
     hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), sub,
                 rx + 74.0f, yy + 39.0f, maxNameW, NV_C_GLASS_MUT, rowAlpha, 0);
   }
+  gfx_transforma_por(antes);
   if (clickable) {
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub3HealthPtrFoco, hub3HealthPtrClick, idx, 0);
   }

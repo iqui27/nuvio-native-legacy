@@ -70,6 +70,8 @@ static void desktopRestaurar(void) {
 #include "layout.h"
 #include "segurar.h"
 #include "ajustes.h"
+#include "movimento.h"
+#include "revela.h"
 #include "botoes.h"
 #include "ponteiro.h"
 #include "home.h"
@@ -169,8 +171,6 @@ static float menuEscala(void) {
 // da referencia: fechar ~150 ms, abrir ~230 ms). A FORMA do painel nao usa
 // esta rampa: ela anda na mola da ilha do relogio (NV_MENU_MOLA_*).
 // "Sua conta" troca de lugar com o corpo do menu numa fusao (menu_desenhar).
-#define NV_MOLA_CONTA_ABRE  14.0f
-#define NV_MOLA_CONTA_FECHA 17.0f
 #define NV_MENU_ABRIR_MS  230.0f
 #define NV_MENU_FECHAR_MS 150.0f
 // A MOLA DA ILHA (ilha.c, ILHA_MOLA_W / ILHA_MOLA_Z): subamortecida, passa um
@@ -261,6 +261,11 @@ static int railFixa(void);
 // e fundo ficavam do mesmo tom por dois quadros e o rotulo sumia no passo.
 static float tintaVira(float f) { return anim_clamp((f - 0.38f) / 0.24f, 0.0f, 1.0f); }
 static float animFoco[NV_MENU_FOCOS_TV];
+// O TAMANHO do item em foco anda na mola do app (anim_foco_forma), com repique curto;
+// a luz acima continua na mola simples e nunca passa de 1.
+static float animForma[NV_MENU_FOCOS_TV], animFormaV[NV_MENU_FOCOS_TV];
+// A seta que bate na primeira ou na ultima linha: a linha em foco cede e volta.
+static AnimBorda menuBorda;
 static int   pediuColecao = -1;   // col_folder da pasta escolhida na barra
 // SEGURAR OK EM "BUSCAR" abre o Spotlight (spotlight.h). E o caminho da LG,
 // onde o microfone do Magic Remote e do sistema e nem todo controle tem a
@@ -274,7 +279,8 @@ static Uint32 buscaDesde;
 // inicial), Perfil e Stats e Ajustes. Back volta ao rodape da barra.
 enum { CONTA_TROCAR, CONTA_PERFIL, CONTA_AJUSTES, CONTA_N };
 static int   conta = 0, contaLinha = 0, contaSoltarOk = 0;
-static float contaAbre = 0.0f;
+static float contaAbre = 0.0f, contaAbreV = 0.0f;
+static float contaSeg = 0.0f;   // s desde que o painel abriu: as linhas chegam em cascata
 // Escolheu em Sua conta: a barra fecha escondida, em vez de reacender por baixo.
 static int   contaEscolheu;
 static float corpoA = 1.0f;
@@ -298,6 +304,24 @@ static void desktopAtualizar(void);
 static int padrao(void) { return ajustes_home_layout() == HOME_LAYOUT_PADRAO; }
 static int topo(void) { return ajustes_menu_topo(); }   // #461: barra no topo
 static float limita01(float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
+static void formaPasso(int n, float dt) {
+  int reduz = anim_politica_reduzida || ajustes_animacoes_reduzidas();
+  for (int i = 0; i < n; i++) {
+    if (reduz) animForma[i] = animFormaV[i] = 0.0f;   // reduzidas: o foco fica so na cor
+    else animForma[i] = anim_foco_forma(&animFormaV[i], animForma[i], aberto && i == linha, dt);
+  }
+}
+// A LINHA RESPONDE NO LUGAR: afunda com o OK e cede quando a seta bate na ponta. A
+// linha larga nao cresce. Depois do OK a barra ja esta fechando, entao o afundar vale
+// ate ela sair; parada no canto (rail fixa), o OK da Home nao mexe nela. Quem chama
+// guarda a transformacao de antes e a devolve com gfx_transforma_por.
+static void linhaResponde(GfxRect r, int i, int naTela) {
+  static char dono;
+  int foco = i == linha && naTela && !conta;
+  float s = foco_vivo_toque(&dono, i, foco), d = aberto && foco ? menuBorda.x : 0.0f;
+  if (s != 1.0f || d != 0.0f)
+    gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, topo() ? d : 0.0f, topo() ? 0.0f : d);
+}
 
 // A GEOMETRIA DO PAINEL numa largura `e` (0 = rail, 1 = aberto; o repique da
 // mola passa um pouco de 1). Tudo medido a partir do canto (x, y) do painel.
@@ -455,6 +479,7 @@ static void desenhaBarra(float e, float a, float ai, int focos, float entrada) {
   float aRot = ec * ec * ai;
   float icx = g.x + anim_mistura(NV_MENU_ICONE_RAIL, NV_MENU_ICONE_ABRE, ec);
   int k = 0;
+  const GfxTransforma trAntes = gfx_transforma_ler();
   ajustes_acento(&ar, &ag, &ab);
   desenhaMaterial(&g, a);
   a = ai;   // daqui para baixo e o conteudo
@@ -470,6 +495,7 @@ static void desenhaBarra(float e, float a, float ai, int focos, float entrada) {
     float cy = y + NV_MENU_ITEM_H * 0.5f;
     GfxRect linhaR = linhaRect(&g, y, NV_MENU_ITEM_H, e);
     int atual = (i == destino);
+    linhaResponde(linhaR, i, focos);
     focoLinha(linhaR, f, a);
     // ONDE VOCE ESTA: um ponto de 5 px no acento (regra 4: acento so para
     // estado). Aberto, a 6 px da ponta esquerda da linha, no meio da altura
@@ -499,13 +525,16 @@ static void desenhaBarra(float e, float a, float ai, int focos, float entrada) {
         TxtLinha l = txt_linha_corta(TXT_BODY, ROTULOS[i], 255, 255, 255, 255, NV_MENU_ROTULO_MAX);
         txt_desenhar_tom(l, g.x + NV_MENU_ROTULO_X, cy - l.h * 0.5f, tr, tg, tb, aRot * op);
       } }
+    gfx_transforma_por(trAntes);
   }
   // O fio do rodape: na rail um traco de 40 centrado no icone (a 10 %);
   // aberto vai de 14 a 14 da pilula da linha (a 8 %).
   { float fw = anim_mistura(MK(40.0f), g.w - 2.0f * (NV_MENU_PAD + MK(14.0f)), ec);
     float fx = anim_mistura(icx - MK(20.0f), g.x + NV_MENU_PAD + MK(14.0f), ec);
     gfx_cor((GfxRect){ fx, g.fioY, fw, MK(1.0f) }, 0, 1, 1, 1, anim_mistura(.10f, .08f, ec) * a); }
+  linhaResponde(linhaRect(&g, g.rodY, g.rodH, e), MENU_RODAPE, focos);
   desenhaRodape(&g, e, a, focos ? animFoco[MENU_RODAPE] : 0.0f, aRot);
+  gfx_transforma_por(trAntes);
   gfx_sem_recorte();
 }
 
@@ -656,6 +685,7 @@ static void contaEvento(SDL_Keycode k) {
     int j = contaLinha + (k == SDLK_DOWN ? 1 : -1);
     while (j >= 0 && j < CONTA_N && !contaMostra(j)) j += k == SDLK_DOWN ? 1 : -1;
     if (j >= 0 && j < CONTA_N) contaLinha = j;
+    else anim_borda_bater(&menuBorda, k == SDLK_DOWN ? 1.0f : -1.0f);
   }
 }
 
@@ -719,6 +749,7 @@ void menu_evento(const SDL_Event *e) {
     if (k == SDLK_DOWN && p + 1 < n) linha = lista[p + 1];
     else if (k == SDLK_DOWN && linha < MENU_ST0 && tvPastasTotal(NULL)) linha = MENU_ST0;   // opens Streaming
     else if (k == SDLK_UP && p > 0) linha = lista[p - 1];
+    else if (k == SDLK_DOWN || k == SDLK_UP) anim_borda_bater(&menuBorda, k == SDLK_DOWN ? 1.0f : -1.0f);
     return;
   }
   // Sem rotacao nas pontas: a barra e curta e o usuario ve as quatro linhas de
@@ -727,17 +758,24 @@ void menu_evento(const SDL_Event *e) {
     int j = linha + 1;
     while (j < MENU_N && !mostra(j)) j++;
     if (j < NV_MENU_FOCOS) linha = j;
+    else anim_borda_bater(&menuBorda, 1.0f);
   } else if (k == SDLK_UP) {
     int j = linha - 1;
     while (j >= 0 && !mostra(j)) j--;
     if (j >= 0) linha = j;
+    else anim_borda_bater(&menuBorda, -1.0f);
   }
   // ESQUERDA morre aqui de proposito: a barra ja e a borda da tela.
 }
 
 void menu_atualizar(float dt, Uint32 agora) {
   if (!aberto) conta = 0;
-  contaAbre = fusao_mola(contaAbre, conta ? 1.0f : 0.0f, dt, conta ? NV_MOLA_CONTA_ABRE : NV_MOLA_CONTA_FECHA);
+  anim_borda_passo(&menuBorda, dt, ajustes_animacoes_reduzidas());
+  // Chega e sai como toda superficie do app; reduzidas, a fusao de 120 ms no lugar.
+  if (anim_politica_reduzida) { contaAbre = fusao_rampa(contaAbre, conta ? 1.0f : 0.0f, dt, FUSAO_REDUZIDA_MS); contaAbreV = 0.0f; }
+  else if (conta) contaAbre = mov_mola_assenta(&contaAbreV, contaAbre, 1.0f, dt, MOV_CHEGAR);
+  else contaAbre = mov_mola_assenta(&contaAbreV, contaAbre, 0.0f, dt, MOV_SAIR);
+  contaSeg = conta ? contaSeg + dt : contaAbre > 0.0f ? contaSeg : 0.0f;
   if (contaEscolheu && (aberto || (contaAbre < 0.01f && expande < 0.01f))) contaEscolheu = 0;
   corpoA = contaEscolheu ? 0.0f : fusao_rampa(corpoA, 1.0f, dt, 160.0f);
   if (buscaOk && !buscaLongo && aberto && segurar_venceu(agora, buscaDesde ? buscaDesde : 1, "menu busca")) {
@@ -800,6 +838,7 @@ void menu_atualizar(float dt, Uint32 agora) {
     // 60 rad/s ele perdia 63% num quadro e o passo lia como salto.
     animFoco[i] = anim_mola(animFoco[i], a, dt, NV_MOLA_FOCO);
   }
+  formaPasso(NV_MENU_FOCOS, dt);
 }
 
 // Mesmos vetores do sidebar oficial, rasterizados no build e tintados pelo shader.
@@ -1040,15 +1079,24 @@ static void contaDesenhar(float a) {
     float cy;
     if (!contaMostra(i)) continue;
     r = (GfxRect){ 68.0f, y + 106.0f + (float)k++ * 78.0f, 360.0f, 72.0f };
+    static char dono;
+    const GfxTransforma trAntes = gfx_transforma_ler();
+    const float ea = conta ? anim_chegar_item(contaSeg - 0.08f, k - 1) : 1.0f;   // a placa chega antes
+    const float a0 = a, dy = (anim_politica_reduzida ? 0.0f : (1.0f - ea) * NV_ENTRA_DY)
+                           + (i == contaLinha && conta ? menuBorda.x : 0.0f);
+    const float s = foco_vivo_toque(&dono, i, i == contaLinha);
+    if (conta) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, contaClique, i, 0);
+    a *= ea;
+    if (s != 1.0f || dy != 0.0f) gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, 0.0f, dy);
     cy = r.y + r.h * 0.5f;
-    { static char dono;
-      float f = foco_vivo(&dono, i, i == contaLinha);
+    { float f = foco_vivo(&dono, i, i == contaLinha);
       if (f > 0.01f) contaFocoLinha(r, a * f); }
     gfx_icone((GfxRect){ 93.0f, cy - 12.0f, 24.0f, 24.0f }, ICO[i],
               NV_MENU_FG_R, NV_MENU_FG_G, NV_MENU_FG_B, a);
     { TxtLinha l = txt_linha_corta_bruta(TXT_BODY, rot[i], 255, 255, 255, 255, r.w - 86.0f);
       txt_desenhar_tom(l, 134.0f, cy - l.h * 0.5f, NV_MENU_FG_R, NV_MENU_FG_G, NV_MENU_FG_B, a); }
-    if (conta) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, contaClique, i, 0);
+    gfx_transforma_por(trAntes);
+    a = a0;
   }
 }
 
@@ -1208,18 +1256,15 @@ static void menu_desenharCorpo_(Uint32 agora) {
 #define TV_MOLA_FECHA   17.0f
 #define TV_MOLA_PILULA  10.0f
 // STREAMING HINT AND OPENING (dono, 19/10): collapsed, a quiet hint row ends
-// the list under Settings; opening, the panel grows on an exponential ease-out
-// and the label and services rise in one by one. Only alpha, a y offset and
+// the list under Settings; opening, the panel grows on the sheet spring
+// (MOV_FOLHA) and the label and services rise in one by one, on the app's
+// arrival recipe (anim_chegar_item: 34 ms apart, eight at most, 16 px). Only alpha, a y offset and
 // the drawn panel height move: tvLayout is final from the first frame.
 #define TV_DICA_H       76.0f    // hint row: up to two lines of TXT_DET_META2
-#define TV_ST_DUR       0.42f    // each row, s
-#define TV_ST_PASSO     0.05f    // stagger between rows, s
-#define TV_ST_DY        22.0f    // rows rise from 22 px below
-#define TV_ST_ALTURA    10.0f    // panel height: e^(-10 t) approach
-static float tvStT = 1e3f, tvAltura;   // s since Streaming opened/closed; drawn panel height
+#define TV_ST_LUGAR     2        // place of the label in the cascade: the hint leaves first
+static float tvStT = 1e3f, tvAltura, tvAlturaV;   // s since Streaming opened/closed; drawn panel height
 static int tvStAberta;
 static float tvDicaY = -1.0f;          // hint row top (tvLayout), -1 = none
-static float tvExpo(float t) { t = limita01(t); return t >= 1.0f ? 1.0f : 1.0f - powf(2.0f, -10.0f * t); }
 
 static float tvAbre = 0.0f, tvAbreV = 0.0f;
 // Nada da barra na tela e nenhuma mola andando (as duas versoes da barra).
@@ -1398,8 +1443,9 @@ static void tvAtualizar(float dt) {
     float h = tvPainel().h;
     if (st != tvStAberta) { tvStAberta = st; tvStT = 0.0f; }
     tvStT = pousa ? 1e3f : fminf(tvStT + dt, 1e3f);
-    tvAltura = pousa || tvAltura <= 0.0f ? h : h + (tvAltura - h) * expf(-TV_ST_ALTURA * dt);
-    if (fabsf(tvAltura - h) < 0.5f) tvAltura = h; }
+    if (pousa || tvAltura <= 0.0f) { tvAltura = h; tvAlturaV = 0.0f; }
+    else tvAltura = mov_mola(&tvAlturaV, tvAltura, h, dt, MOV_FOLHA);
+    if (fabsf(tvAltura - h) < 0.5f && fabsf(tvAlturaV) < 8.0f) { tvAltura = h; tvAlturaV = 0.0f; } }
   tvAbre = anim_mola2(&tvAbreV, tvAbre, alvo, dt, aberto ? TV_MOLA_ABRE : TV_MOLA_FECHA);
   if (!aberto && tvAbre < 0.002f) { tvAbre = 0.0f; tvAbreV = 0.0f; }
   // ROLAGEM: a linha em foco fica inteira dentro do painel, com folga de meia
@@ -1426,6 +1472,7 @@ static void tvAtualizar(float dt) {
     float a = (aberto && i == linha) ? 1.0f : 0.0f;
     animFoco[i] = anim_mola(animFoco[i], a, dt, NV_MOLA_FOCO);
   }
+  formaPasso(NV_MENU_FOCOS_TV, dt);
 }
 
 // Iniciais como na referencia ("HR"): a primeira letra das duas primeiras
@@ -1850,6 +1897,7 @@ static void tvDesenhar(void) {
     // (como o original; a foto mostra branco-azulado, nao cinza).
     const float FR = 0.97f, FG = 0.97f, FB = 1.00f;
     const int TINTA_FOCO = 22;
+    const GfxTransforma trAntes = gfx_transforma_ler();
     if (ac <= 0.01f) return;
     if (ac > 1.0f) ac = 1.0f;
     tvLayout(ys, &yRot);
@@ -1865,11 +1913,12 @@ static void tvDesenhar(void) {
       GfxRect av = { Q.x + TV_PAD_X + TV_COL_CX - TV_AVATAR * 0.5f, cyCab - TV_AVATAR * 0.5f,
                      TV_AVATAR, TV_AVATAR };
       TxtLinha rel, nome;
+      const GfxRect pill = { Q.x + TV_PAD_X, cyCab - TV_PILULA_H * 0.5f, Q.w - TV_PAD_X * 2.0f, TV_PILULA_H };
       f = animFoco[MENU_RODAPE];
-      if (f > 0.01f) {
-        GfxRect pill = { Q.x + TV_PAD_X, cyCab - TV_PILULA_H * 0.5f, Q.w - TV_PAD_X * 2.0f, TV_PILULA_H };
-        gfx_cor(tvPillFoco(pill, f), 0.5f, FR, FG, FB, f * ac);
-      }
+      if (aberto && ponteiro_ativo() && cyCab - TV_PILULA_H * 0.5f >= Q.y - 1.0f)
+        ponteiro_alvo(Q.x, cyCab - TV_PILULA_H * 0.5f, Q.w, TV_PILULA_H, ponteiroLinha, NULL, MENU_RODAPE, 0);
+      linhaResponde(pill, MENU_RODAPE, 1);
+      if (f > 0.01f) gfx_cor(tvPillFoco(pill, animForma[MENU_RODAPE]), 0.5f, FR, FG, FB, f * ac);
       c = anim_mistura(240.0f, TINTA_FOCO, limita01(f)) / 255.0f;
       cRel = anim_mistura(200.0f, 70.0f, limita01(f)) / 255.0f;
       tvAvatar(av, ac);
@@ -1879,24 +1928,23 @@ static void tvDesenhar(void) {
                                    Q.x + Q.w - 24.0f - rel.w - 16.0f - (Q.x + TV_PAD_X + TV_ROT_X));
       txt_desenhar_tom(nome, Q.x + TV_PAD_X + TV_ROT_X, cyCab - nome.h * 0.5f, c, c, c, ac);
       txt_desenhar_tom(rel, Q.x + Q.w - 24.0f - rel.w, cyCab - rel.h * 0.5f, cRel, cRel, cRel, ac);
-      if (aberto && ponteiro_ativo() && cyCab - TV_PILULA_H * 0.5f >= Q.y - 1.0f)
-        ponteiro_alvo(Q.x, cyCab - TV_PILULA_H * 0.5f, Q.w, TV_PILULA_H, ponteiroLinha, NULL, MENU_RODAPE, 0); }
+      gfx_transforma_por(trAntes); }
 
     // Rotulo da secao de Streaming, mais marcante (dono, 14/10): um corpo
     // acima do rotulo, Bold, em CAIXA ALTA com tracking — o padrao das secoes
     // do tvOS — e mais espaco acima (TV_ROTULO_H) para separar de Ajustes.
     if (np && yRot >= 0.0f) {
-      float e = tvStAberta ? tvExpo((tvStT - TV_ST_PASSO) / TV_ST_DUR) : 1.0f;
+      float e = tvStAberta ? anim_chegar_item(tvStT, TV_ST_LUGAR) : 1.0f;
       TxtLinha l = txt_linha(TXT_TV_SECAO, "STREAMING", 235, 237, 243, 255);
       // The hint hands over to the label: it fades where the label rises.
-      if (tvStT < TV_ST_DUR) tvDica(Q, topo + yRot, ac * (1.0f - tvExpo(tvStT / 0.10f)));
+      if (revela_texto_sai(tvStT * 1000.0f) > 0.0f) tvDica(Q, topo + yRot, ac * revela_texto_sai(tvStT * 1000.0f));
       txt_tracking(TXT_TV_SECAO, "STREAMING", 235, 237, 243,
                    Q.x + TV_PAD_X + TV_COL_CX - TV_ICONE * 0.5f,
-                   topo + yRot + TV_ROTULO_H - l.h - 6.0f + TV_ST_DY * (1.0f - e), ac * e, TV_SECAO_TRK);
+                   topo + yRot + TV_ROTULO_H - l.h - 6.0f + NV_ENTRA_DY * (1.0f - e), ac * e, TV_SECAO_TRK);
     }
     if (tvDicaY >= 0.0f) {
-      float e = tvExpo(tvStT / TV_ST_DUR);
-      tvDica(Q, topo + tvDicaY + TV_ST_DY * 0.5f * (1.0f - e), ac * e);
+      float e = anim_chegar(tvStT);
+      tvDica(Q, topo + tvDicaY + NV_ENTRA_DY * (1.0f - e), ac * e);
     }
 
     for (i = 0; i < MENU_N + np; i++) {
@@ -1909,15 +1957,16 @@ static void tvDesenhar(void) {
       if (y + TV_LINHA_H < Q.y || y > Q.y + Q.h) continue;
       cy = y + TV_LINHA_H * 0.5f;
       if (d >= MENU_ST0 && tvStAberta) {   // staggered rise, label first
-        float e = tvExpo((tvStT - (d - MENU_ST0 + 2) * TV_ST_PASSO) / TV_ST_DUR);
-        cy += TV_ST_DY * (1.0f - e); ac = ac0 * e;
+        float e = anim_chegar_item(tvStT, d - MENU_ST0 + TV_ST_LUGAR + 1);
+        cy += NV_ENTRA_DY * (1.0f - e); ac = ac0 * e;
       }
       pill = (GfxRect){ Q.x + TV_PAD_X, cy - TV_PILULA_H * 0.5f, Q.w - TV_PAD_X * 2.0f, TV_PILULA_H };
       f = animFoco[d];
+      linhaResponde(pill, d, 1);
       // ATUAL sem foco: pilula clara translucida, sutil (a "barra" cinza da
       // foto), nada de pilula pesada.
       if (atual && f < 0.99f) gfx_cor(pill, 0.5f, 1.0f, 1.0f, 1.0f, 0.12f * (1.0f - f) * ac);
-      if (f > 0.01f) gfx_cor(tvPillFoco(pill, f), 0.5f, FR, FG, FB, f * ac);
+      if (f > 0.01f) gfx_cor(tvPillFoco(pill, animForma[d]), 0.5f, FR, FG, FB, f * ac);
       { const char *rot;
         float ccx = pill.x + TV_COL_CX;
         if (d < MENU_ST0) {
@@ -1933,6 +1982,7 @@ static void tvDesenhar(void) {
                                              pill.w - TV_ROT_X - 16.0f);
           float ink = anim_mistura(235.0f, TINTA_FOCO, tintaVira(f)) / 255.0f;
           txt_desenhar_tom(l, pill.x + TV_ROT_X, cy - l.h * 0.5f, ink, ink, ink, ac); } }
+      gfx_transforma_por(trAntes);
       ac = ac0;
       if (aberto && ponteiro_ativo() && y >= Q.y - 1.0f && y + TV_LINHA_H <= Q.y + Q.h + 1.0f)
         ponteiro_alvo(Q.x, y, Q.w, TV_LINHA_H, ponteiroLinha, NULL, d, 0);
@@ -2005,6 +2055,7 @@ static void topoMover(int dir) {
   p += dir;
   if (p >= 0 && p < n) linha = ordem[p];
   else if (p >= n && ajustes_relogio_ligado()) { pediuRelogio = 1; aberto = 0; }
+  else anim_borda_bater(&menuBorda, (float)dir);
 }
 
 static const char *topoRotulo(int i) {
@@ -2143,12 +2194,21 @@ static void topoDesenhar(void) {
   }
   desenhaMaterial(&g, a);
   desenhaMaterial(&gAv, a);
+  const GfxTransforma trAntes = gfx_transforma_ler();
   // O perfil: o avatar e do tamanho de uma pilula, dentro do seu circulo de
-  // trilha (CHIP_D = TAB_PILL_H); em foco ganha o aro claro.
+  // trilha (CHIP_D = TAB_PILL_H); em foco o circulo acende como as outras pilulas e
+  // o rosto cresce dentro dele. O aro so com "Contorno do vidro".
   fAv = focos ? animFoco[MENU_RODAPE] : 0.0f;
-  tvAvatar((GfxRect){ gAv.x + TOPO_TRILHA, gAv.y + TOPO_TRILHA, TOPO_PILULA_H, TOPO_PILULA_H }, a);
-  if (fAv > 0.01f) gfx_vidro_borda((GfxRect){ gAv.x, gAv.y, gAv.w, gAv.h }, 0.5f, .75f * fAv * a);
   if (ponteiro_ativo() && a > 0.5f) ponteiro_alvo(gAv.x, gAv.y, gAv.w, gAv.h, ponteiroLinha, NULL, MENU_RODAPE, 0);
+  { const GfxRect disco = { gAv.x, gAv.y, gAv.w, gAv.h };
+    linhaResponde(disco, MENU_RODAPE, focos);
+    topoCapsula(disco, 1, fAv * a);
+    if (fAv > 0.01f && ajustes_vidro_contorno()) gfx_vidro_borda(disco, 0.5f, .75f * fAv * a);
+    { const GfxRect rosto = { gAv.x + TOPO_TRILHA, gAv.y + TOPO_TRILHA, TOPO_PILULA_H, TOPO_PILULA_H };
+      const float cresce = focos ? animForma[MENU_RODAPE] : 0.0f;
+      gfx_item_ini(rosto, 1.0f + (NV_MOTION_FOCUS_FACE - 1.0f) * cresce);
+      tvAvatar(rosto, a); }
+    gfx_transforma_por(trAntes); }
   gfx_recorte(g.x, g.y, g.w, g.h);
   for (k = 0; k < t.n; k++) {
     GfxRect r = { x0 + topoPilulaX(&t, k), y, t.ws[k], TOPO_PILULA_H };
@@ -2158,6 +2218,8 @@ static void topoDesenhar(void) {
     // selection arrives, then #121316 as the focus capsule covers the pill.
     fm = focos ? topoFocA[i] : 0.0f;
     sm = topoSelA[i];
+    if (ponteiro_ativo() && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroLinha, NULL, i, 0);
+    linhaResponde(r, i, focos);   // coladas na trilha: acendem e afundam, sem crescer
     // As capsulas por BAIXO do rotulo: selecao, e o foco por cima dela.
     topoCapsula(r, 0, sm * a);
     topoCapsula(r, 1, fm * a);
@@ -2165,12 +2227,12 @@ static void topoDesenhar(void) {
     tg = anim_mistura(0xf2, 0x13, tintaVira(fm)) / 255.0f;
     tb = anim_mistura(0xef, 0x16, tintaVira(fm)) / 255.0f;
     ta = a * anim_mistura(ajustes_vidro() && !gfx_efeitos_minimos() ? .74f : .80f, 1.0f, fmaxf(sm, fm));
-    if (ponteiro_ativo() && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroLinha, NULL, i, 0);
     if (i == MENU_BUSCAR) iconeTraco(i, r.x + r.w * 0.5f, y + TOPO_PILULA_H * 0.5f, TOPO_ICONE, tr, tg, tb, ta);
     else {
       TxtLinha l = txt_linha_corta(TOPO_TXT, topoRotulo(i), 255, 255, 255, 255, t.rotMax);
       txt_desenhar_tom(l, r.x + (r.w - l.w) * 0.5f, y + (TOPO_PILULA_H - l.h) * 0.5f, tr, tg, tb, ta);
     }
+    gfx_transforma_por(trAntes);
   }
   gfx_sem_recorte();
 }

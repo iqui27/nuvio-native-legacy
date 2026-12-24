@@ -1,8 +1,8 @@
-// AS CURVAS DE TEMPO FIXO DO PLAYER (F11, M3/M5/M6/M8): o que nasce da Ilha entra
-// em 320 ms expo-out e sai em 180 ms ease-in; com movimento reduzido, fade de
-// 120 ms sem deslocamento. Uma interrupcao reverte do valor atual, sem salto.
-// Os controles inteiros (M1) seguem na mola FOCO/DESFOCO e nao passam por aqui;
-// a barra sozinha (M2) passa.
+// A CURVA DAS SUPERFICIES DO PLAYER (F11, M1/M2/M3/M5/M6/M8). Padrao do app
+// (docs/ui-direto/MOVIMENTO.md): o que chega usa a mola de CHEGAR (w 15) e o que sai a de
+// SAIR (w 30), as duas sem repique: num bloco alto o repique le como tremida. Com
+// movimento reduzido, fade de 120 ms sem deslocamento. Uma interrupcao continua do valor
+// e da velocidade atuais, sem salto.
 #ifndef NV_PLRCURVA_H
 #define NV_PLRCURVA_H
 #include "anim.h"
@@ -12,9 +12,14 @@
 #define PLR_CURVA_ABRE_MS  ((float)NV_MOTION_SETTINGS_DEPTH_MS)
 #define PLR_CURVA_FECHA_MS ((float)NV_MOTION_EXIT_MS)
 
-// `u` e o tempo decorrido (0..1) do trecho em curso; `de`, o valor de onde a
-// saida partiu. Zerada, a proxima chamada parte do valor que receber.
-typedef struct { float u; float ultimoVal; int ultimoDir; float de; } PlrCurvaAnim;
+// O primeiro instante em que a tecla vale numa superficie que esta chegando: cerca de
+// 32 ms, o mesmo de quando a curva de 320 ms passava da metade. A mola parte mais macia
+// e so chega a 0,5 aos 112 ms; esperar por isso atrasaria o OK.
+#define PLR_CURVA_PRONTO   0.08f
+
+// `v` e a velocidade; `ultimoVal` denuncia quem mexeu no valor por fora (a mola parte do
+// repouso); `sobe` e o lado do deslocamento, ver plrCurvaSobe.
+typedef struct { float v, ultimoVal, sobe; } PlrCurvaAnim;
 
 static inline float passoFadeReduzido(float atual, float alvo, float dt) {
   float passo = (NV_MOTION_FADE_REDUCED_MS > 0 && dt > 0.0f)
@@ -24,47 +29,37 @@ static inline float passoFadeReduzido(float atual, float alvo, float dt) {
   return anim_clamp(atual, 0.0f, 1.0f);
 }
 
-static inline float curvaExpoOut(float u) {
-  if (u <= 0.0f) return 0.0f;
-  if (u >= 1.0f) return 1.0f;
-  return (1.0f - powf(2.0f, -10.0f * u)) / (1.0f - powf(2.0f, -10.0f));
+// Um valor 0..1 que chega e sai pela tabela, para quem guarda so a velocidade.
+static inline float plrChegaSai(float *v, float atual, int alvoOn, float dt) {
+  float x = anim_mola_z_assenta(v, atual, alvoOn ? 1.0f : 0.0f, dt,
+                                (float)(alvoOn ? NV_MOTION_IN_W : NV_MOTION_OUT_W), 1.0f);
+  if (x > 1.0f || x < 0.0f) { x = anim_clamp(x, 0.0f, 1.0f); *v = 0.0f; }   // inversao no meio: nunca passa da ponta
+  return x;
 }
 
-static inline float invExpoOut(float v) {
-  if (v <= 0.0f) return 0.0f;
-  if (v >= 1.0f) return 1.0f;
-  float num = 1.0f - v * (1.0f - powf(2.0f, -10.0f));
-  if (num <= 0.0005f) return 1.0f;
-  return anim_clamp(-logf(num) / (10.0f * logf(2.0f)), 0.0f, 1.0f);
-}
-
+// Os dois tempos ficam na assinatura por causa de quem chama de fora do player; a
+// velocidade agora e a da tabela.
 static inline float passoCurvaAnim(PlrCurvaAnim *st, float cur, int alvoOn,
                             float msAbre, float msFecha, float dt, int red) {
-  int salto = fabsf(cur - st->ultimoVal) > 0.015f;
-  float v;
+  float v, lado = alvoOn ? (float)NV_MOTION_ENTER_DY : -(float)NV_MOTION_EXIT_DY;
+  (void)msAbre; (void)msFecha;
   if (red) {
     v = passoFadeReduzido(cur, alvoOn ? 1.0f : 0.0f, dt);
-    // Se o movimento voltar no meio do fade, a curva parte daqui.
-    *st = (PlrCurvaAnim){ 0.0f, v, 0, 0.0f };
+    // Se o movimento voltar no meio do fade, a mola parte daqui.
+    *st = (PlrCurvaAnim){ 0.0f, v, 0.0f };
     return v;
   }
   if (dt <= 0.0f) return cur;
-  if (alvoOn) {
-    if (!st->ultimoDir || salto) st->u = invExpoOut(cur);
-    st->u = anim_clamp(st->u + (dt * 1000.0f) / msAbre, 0.0f, 1.0f);
-    v = curvaExpoOut(st->u);
-    st->ultimoDir = 1;
-  } else {
-    // Saida ease-in das pranchas M5/M6: devagar no comeco (0,88 aos 90 ms) e
-    // zero aos 180 ms, do valor em que a entrada estava.
-    if (st->ultimoDir || salto || st->de <= 0.0f) { st->de = anim_clamp(cur, 0.0f, 1.0f); st->u = 0.0f; }
-    st->u = anim_clamp(st->u + (dt * 1000.0f) / msFecha, 0.0f, 1.0f);
-    v = st->u >= 1.0f ? 0.0f : st->de * (1.0f - st->u * st->u * st->u);
-    if (v <= 0.0f) st->de = 0.0f;
-    st->ultimoDir = 0;
-  }
+  if (fabsf(cur - st->ultimoVal) > 0.015f) st->v = 0.0f;
+  st->sobe = cur <= 0.002f || cur >= 0.998f ? lado : anim_mola(st->sobe, lado, dt, (float)NV_MOTION_FOCUS_K);
+  v = plrChegaSai(&st->v, cur, alvoOn, dt);
   st->ultimoVal = v;
   return v;
+}
+// Quantos px a superficie esta fora do lugar: chega subindo 16 e sai subindo mais 8. Quem
+// inverte no meio troca de lado andando, sem salto.
+static inline float plrCurvaSobe(const PlrCurvaAnim *st, float a) {
+  return anim_politica_reduzida ? 0.0f : (1.0f - anim_clamp(a, 0.0f, 1.0f)) * st->sobe;
 }
 
 #endif

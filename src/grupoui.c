@@ -6,6 +6,7 @@
 #include "escala.h"
 #include "anim.h"
 #include "focovivo.h"
+#include "movfoco.h"
 #include "gfx.h"
 #include "qrtex.h"
 #include "svdesenho.h"
@@ -55,6 +56,7 @@ static struct {
   int       aceitaIdx;
   GrupoCarta aceita;   // Até o fim da saída T1, o item removido ainda ocupa a mesma linha.
   F07Folha  folha;
+  float     folhaForma, folhaFormaV;   // o tamanho da folha, na mola das folhas; o alfa segue em `folha`
   GLuint    folhaBlur;       // Empréstimo do cache da GPU ao fechar a folha.
   unsigned  folhaContexto;
   OkGesto   ok;
@@ -251,6 +253,18 @@ static float gr_foco(int zona, int i) {
   return foco_vivo(&G.zona, zona * 256 + i, gr_focado(zona, i));
 }
 
+// O TAMANHO sai do mesmo foco (movimento.h), com a mola que passa um pouco e volta. O
+// alvo do ponteiro e sempre o do repouso.
+static AnimBorda grBordaX, grBordaY;   // seta alem do ultimo item
+static void gr_ceder(int focado) {
+  if (focado && (grBordaX.x != 0.f || grBordaY.x != 0.f)) gfx_transformar_sobre(0, 0, 1, grBordaX.x, grBordaY.x);
+}
+static GfxTransforma gr_item_ini(GfxRect r, int zona, int i, int focado, float max) {
+  GfxTransforma t = gfx_item_ini(r, foco_vivo_escala(&G.zona, zona * 256 + i, focado, max));
+  gr_ceder(focado);
+  return t;
+}
+
 static unsigned gr_meio(unsigned repouso, unsigned foco, float f) {
   unsigned r = 0;
   for (int k = 0; k < 32; k += 8)
@@ -316,7 +330,13 @@ static void gr_botao(GrAcao b, GfxRect r, float a) {
 }
 
 // Ajusta somente os botões que excedem a coluna, inclusive em idiomas longos.
-static void gr_acoes(const GrAcao *b, int n, float x, float y, float w, float a) {
+// `fila` separa as duas fileiras que podem estar na mesma pagina.
+static void gr_acoes(int fila, const GrAcao *b, int n, float x, float y, float w, float a) {
+  static MovFoco mov[2];
+  int emFoco = -1;
+  for (int i = 0; i < n; ++i) if (gr_acao_foco(b[i])) emFoco = i;
+  movfoco_passo(&mov[fila], emFoco, 0, anim_dt_quadro);
+  if (emFoco >= 0) mov[fila].toqueEsc = foco_vivo_toque(&mov[fila], emFoco, 1);
   float larg[3], limite[3], total = (n - 1) * MODAL21_BOTAO_GAP;
   for (int i = 0; i < n; ++i) {
     larg[i] = gr_botao_w(b[i]);
@@ -325,7 +345,10 @@ static void gr_acoes(const GrAcao *b, int n, float x, float y, float w, float a)
   if (total > w) modal21_botoes_dividir(w, n, larg, limite);
   for (int i = 0; i < n; ++i) {
     GfxRect r = {x, y, total > w ? limite[i] : larg[i], MODAL21_BOTAO_H};
+    GfxTransforma t = movfoco_ini(r, movfoco_pose_faixa(&mov[fila], i, MOVF_BOTAO, 0, n - 1));
+    gr_ceder(i == emFoco);
     gr_botao(b[i], r, a);
+    movfoco_fim(t);
     x += r.w + MODAL21_BOTAO_GAP;
   }
 }
@@ -519,11 +542,13 @@ static void gr_filtros(const GrupoMotor *m, float x, float largura, float a) {
                 (i ? !!(m->filtro.climas & climas[i]) : !m->filtro.climas);
       float w = total > largura - NV_GR_LABEL_W ? limite[i] : larg[i];
       GfxRect r = {fx, y, w, NV_SP_TV_SAFE};
+      GfxTransforma t = gr_item_ini(r, zona, i, gr_focado(zona, i), fminf(NV_FOCUS_SCALE, 1 + 2 * NV_SP_BUTTONS / w));
       unsigned tinta = gr_pilula(r, gr_foco(zona, i), sel ? NV_C_GLASS_FG : NV_C_GLASS_FG_88, sel, a);
       registrar_foco_mouse(r, zona, i);
       TxtLinha l = txt_linha_corta_bruta(TXT_VOD_22M, opcoes[zona][i], 255, 255, 255, 255,
                                          w - 2 * NV_SP_IN_BADGE);
       gr_tom(l, fx + (w - l.w) * .5f, y + (r.h - l.h) * .5f, tinta, a);
+      gfx_transforma_por(t);
       fx += w + NV_SP_BUTTONS;
     }
   }
@@ -573,11 +598,13 @@ static void desenhar_montando(const GrupoMotor *m, float mar, float a) {
                       r.w + NV_SP_ITEMS, r.h + NV_GR_VOTOS_LINHA + NV_SP_ITEMS};
       registrar_foco_mouse(alvo, Z_MONT_PILHA, item);
       const float f = gr_foco(Z_MONT_PILHA, item);
+      if (f > 0)
+        gr_linha(TXT_VOD_22M, c->titulo, mar, alvo.y + alvo.h + NV_SP_BLOCKS, w, NV_C_GLASS_FG,
+                 pagina * gr_revela(f), 0);
+      GfxTransforma t = gr_item_ini(alvo, Z_MONT_PILHA, item, gr_focado(Z_MONT_PILHA, item), NV_FOCUS_SCALE);
       if (f > 0) {
         gfx_sombra_caixa(alvo, NV_R_TILE, 0, NV_SP_IN_BADGE, NV_SP_BLOCKS, gr_alpha(NV_C_VEU_TELA_SOLIDO, a * f));
         gr_tok(alvo, NV_R_TILE / alvo.h, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a * f);
-        gr_linha(TXT_VOD_22M, c->titulo, mar, alvo.y + alvo.h + NV_SP_BLOCKS, w, NV_C_GLASS_FG,
-                 pagina * gr_revela(f), 0);
       }
       desenhar_poster(r, c, NV_R_COMPACT, a);
       if (c->extra) {
@@ -592,6 +619,7 @@ static void desenhar_montando(const GrupoMotor *m, float mar, float a) {
       else snprintf(meta, sizeof meta, "%s", c->durLabel);
       gr_linha(TXT_VOD_22M, c->titulo, r.x, r.y + r.h + NV_TXT_BODY_L_SIZE, cw, NV_C_GLASS_FG, a, 0);
       gr_linha(TXT_VOD_16M, meta, r.x, r.y + r.h + NV_TXT_HERO_SIZE, cw, NV_C_GLASS_FG_66, a, 0);
+      gfx_transforma_por(t);
     }
     a = pagina;
   }
@@ -600,7 +628,7 @@ static void desenhar_montando(const GrupoMotor *m, float mar, float a) {
     {i18n("Sugerir título"), "aj_plus", Z_MONT_ACOES, 1, !gr_tem_sugestao(m), 0},
     {i18n("Limpar filtros"), "aj_rotate-ccw", Z_MONT_ACOES, 2, 0, 0}
   };
-  gr_acoes(botoes, 3, mar, NV_GR_ACOES_Y, w, a);
+  gr_acoes(0, botoes, 3, mar, NV_GR_ACOES_Y, w, a);
 }
 
 static int gr_na_pilha(const GrupoMotor *m, int item) {
@@ -655,8 +683,8 @@ static void desenhar_modal_sugerir(const GrupoMotor *m, float pagina) {
   }
   GLuint blur = fosco ? G.folhaBlur : 0;
   gr_tok(tela, 0, vidro ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, a);
-  int animar = !G.folha.red && v < 1 && !gfx_transformado();
-  float escala = animar ? f07_folha_escala(v) : 1;
+  int animar = !G.folha.red && (v < 1 || G.folhaForma != 1) && !gfx_transformado();
+  float escala = animar ? f07_folha_escala(G.folhaForma) : 1;
   if (G.modalSugerir) {
     GfxRect area = gr_alvo_folha(mod, mod, escala);
     ponteiro_camada();
@@ -702,6 +730,9 @@ static void desenhar_modal_sugerir(const GrupoMotor *m, float pagina) {
     if (G.modalSugerir && !inativo)
       registrar_foco_mouse(gr_alvo_folha(linha, mod, escala), Z_MODAL_SUG, i);
     // A linha em foco recebe o gesto no mesmo quadro do OK.
+    // Linha larga nao cresce: acende e afunda no OK.
+    GfxTransforma t = gfx_item_ini(linha, foco_vivo_escala(&focoFolha, i, G.modalSugerir && G.modalIdx == i, 1.f));
+    gr_ceder(G.modalSugerir && G.modalIdx == i);
     float itemA = anim_mistura(inativo ? a * GFX_TOK_A(NV_C_GLASS_FG_45) : a, pagina * borda, f);
     if (f > 0) {
       gfx_sombra_caixa(linha, NV_R_TILE, 0, NV_SP_IN_BADGE, NV_SP_BLOCKS, gr_alpha(NV_C_VEU_TELA_SOLIDO, itemA * f));
@@ -717,6 +748,7 @@ static void desenhar_modal_sugerir(const GrupoMotor *m, float pagina) {
     float cy = linha.y + linha.h * .5f;
     if (i == total) {
       gr_linha(TXT_VOD_22M, i18n("Fechar"), x, cy, w, NV_C_GLASS_FG, itemA, 1);
+      gfx_transforma_por(t);
       break;
     }
     const GrupoCarta *s = i == G.aceitaIdx ? &G.aceita : &m->sugestoes[indice];
@@ -733,6 +765,7 @@ static void desenhar_modal_sugerir(const GrupoMotor *m, float pagina) {
     gr_tom(nome, tx, cy - NV_SP_FLOW00_CAPTION - nome.h * .5f,
            gr_meio(NV_C_GLASS_FG_88, NV_C_GLASS_FG, f), itemA);
     gr_linha(TXT_VOD_16M, meta, tx, cy + NV_SP_ITEMS, tw, NV_C_GLASS_FG_66, itemA, 0);
+    gfx_transforma_por(t);
   }
   if (animar) gfx_sem_transformar();
 }
@@ -801,7 +834,7 @@ static void desenhar_votando(const GrupoMotor *m, float mar, float a) {
       {i18n("Fechar e revelar agora"), "aj_circle-check", Z_VOT_ACOES, 0, 0, 0},
       {i18n("Voltar última carta"), "aj_undo-2", Z_VOT_ACOES, 1, 0, 0}
     };
-    gr_acoes(fim, 2, mar, NV_GR_VOTO_Y, w, a);
+    gr_acoes(0, fim, 2, mar, NV_GR_VOTO_Y, w, a);
     gr_fila(m, mar, NV_GR_VOTO_Y + NV_GR_SUGESTAO_H, w, a);
     return;
   }
@@ -817,7 +850,10 @@ static void desenhar_votando(const GrupoMotor *m, float mar, float a) {
     gr_carta_texto(m, G.cartaSai, x, topo, w, a * anim_clamp(1 - G.cartaT / .4f, 0, 1));
   }
   desenhar_poster(poster, &m->pilha[m->cartaAtual], NV_R_TILE, trocando ? a * G.cartaT : a);
-  float usado = gr_carta_texto(m, m->cartaAtual, x, topo, w,
+  // O texto novo chega subindo, depois que o antigo saiu.
+  const float seg = (G.cartaT - .3f) * NV_MOTION_SETTINGS_SCENE_MS / 1000.f;
+  const float sobe = trocando && !anim_politica_reduzida ? NV_MOTION_TEXT_DY * (1 - anim_curva_mola(seg > 0 ? seg : 0, NV_MOTION_TEXT_W)) : 0;
+  float usado = gr_carta_texto(m, m->cartaAtual, x, topo + sobe, w,
                                trocando ? a * anim_clamp((G.cartaT - .3f) / .7f, 0, 1) : a);
   float y = fmaxf(NV_GR_VOTO_Y, topo + NV_GR_SUGESTAO_H + NV_SP_ICON_LABEL + usado + NV_GR_PAINEL_PAD);
   if (G.votoY <= 0) G.votoY = y;
@@ -828,10 +864,10 @@ static void desenhar_votando(const GrupoMotor *m, float mar, float a) {
     {i18n("Topo"), "aj_thumbs-up", Z_VOT_ACOES, 2, 0, 0},
     {i18n("Passar"), "aj_x", Z_VOT_ACOES, 0, 0, 0}
   };
-  if (super) gr_acoes(votos, 3, x, y, w, a);
+  if (super) gr_acoes(0, votos, 3, x, y, w, a);
   else {
     const GrAcao restantes[] = {votos[2], votos[1]};
-    gr_acoes(restantes, 2, x, y, w, a);
+    gr_acoes(0, restantes, 2, x, y, w, a);
   }
   char sigilo[512];
   snprintf(sigilo, sizeof sigilo, "%s · %s", super ? i18n("Super-voto disponível") : i18n("Super-voto usado"),
@@ -847,7 +883,7 @@ static void desenhar_votando(const GrupoMotor *m, float mar, float a) {
     {i18n("Voltar última carta"), "aj_undo-2", Z_VOT_ACOES, 3, 0, 0},
     {i18n("Encerrar votação"), "aj_circle-check", Z_VOT_EXTRA, 0, 0, extras ? 0 : 1 - vis}
   };
-  gr_acoes(rodape, vis > 0 && m->nMembros > 1 ? 2 : 1, mar, NV_GR_RODAPE_Y, dir - mar, a);
+  gr_acoes(1, rodape, vis > 0 && m->nMembros > 1 ? 2 : 1, mar, NV_GR_RODAPE_Y, dir - mar, a);
 }
 
 static void gr_pontos(char *dst, size_t tam, const GrupoMotor *m, int idx) {
@@ -892,7 +928,7 @@ static void gr_sem_consenso(const GrupoMotor *m, float mar, float a) {
     {i18n("Nova rodada"), "aj_rotate-ccw", Z_MATCH_ACOES, 1, 0, 0},
     {i18n("Sugerir título"), "aj_plus", Z_MATCH_ACOES, 2, !gr_tem_sugestao(m), 0}
   };
-  gr_acoes(botoes, 2, mar, y + h + NV_SP_BLOCKS, NV_GR_RESULTADO_W, a);
+  gr_acoes(0, botoes, 2, mar, y + h + NV_SP_BLOCKS, NV_GR_RESULTADO_W, a);
 }
 
 static void desenhar_match(const GrupoMotor *m, float mar, float a) {
@@ -922,7 +958,7 @@ static void desenhar_match(const GrupoMotor *m, float mar, float a) {
     {i18n("Assistir agora juntos"), "aj_play", Z_MATCH_ACOES, 0, 0, 0},
     {i18n("Nova rodada"), "aj_rotate-ccw", Z_MATCH_ACOES, 1, 0, 0}
   };
-  gr_acoes(botoes, 2, mar, NV_GR_RESULTADO_ACOES_Y, NV_GR_RESULTADO_W, a);
+  gr_acoes(0, botoes, 2, mar, NV_GR_RESULTADO_ACOES_Y, NV_GR_RESULTADO_W, a);
   float rev = gr_revela(gr_foco(Z_MATCH_ACOES, 1));
   if (rev > 0) gr_detalhe_resultado(m, idx, NV_GR_RESULTADO_Y, a * rev, 0);
   if (m->nRunners <= 0) return;
@@ -934,7 +970,9 @@ static void desenhar_match(const GrupoMotor *m, float mar, float a) {
     GfxRect r = {mar + (NV_GR_ALTERNATIVA_W + NV_SP_ITEMS) * i, NV_GR_ALTERNATIVAS_Y,
                  NV_GR_ALTERNATIVA_W, NV_GR_ALTERNATIVA_W * 1.5f};
     registrar_foco_mouse(r, Z_MATCH_RUNNERS, i);
+    GfxTransforma t = gr_item_ini(r, Z_MATCH_RUNNERS, i, gr_focado(Z_MATCH_RUNNERS, i), NV_FOCUS_SCALE);
     desenhar_poster(r, &m->pilha[k], NV_R_COMPACT, a);
+    gfx_transforma_por(t);
     gr_pontos(pontos, sizeof pontos, m, k);
     gr_linha(TXT_VOD_16M, pontos, r.x, r.y + r.h + NV_SP_ITEMS, r.w, NV_C_GLASS_FG_88, a, 0);
     rev = gr_revela(gr_foco(Z_MATCH_RUNNERS, i));
@@ -943,7 +981,7 @@ static void desenhar_match(const GrupoMotor *m, float mar, float a) {
       GrAcao promover = {i18n("Promover"), "aj_chevron-right", Z_MATCH_RUNNERS, i, 0, 1 - rev};
       gr_linha(TXT_VOD_22M, m->pilha[k].titulo, mar + 2 * (r.w + NV_SP_ITEMS),
                r.y + NV_SP_ITEMS, NV_GR_RESULTADO_W, NV_C_GLASS_FG, a * rev, 0);
-      gr_acoes(&promover, 1, mar + 2 * (r.w + NV_SP_ITEMS), r.y + NV_SP_TV_SAFE, NV_GR_RESULTADO_W, a);
+      gr_acoes(1, &promover, 1, mar + 2 * (r.w + NV_SP_ITEMS), r.y + NV_SP_TV_SAFE, NV_GR_RESULTADO_W, a);
     }
   }
 }
@@ -967,11 +1005,16 @@ static void desenhar_desempate(const GrupoMotor *m, float mar, float a) {
     const GrupoCarta *c = &m->pilha[k];
     GfxRect r = {x + i * NV_GR_DESEMPATE_PASSO, NV_GR_DESEMPATE_Y, NV_GR_DESEMPATE_W, NV_GR_DESEMPATE_W * 1.5f};
     if (!G.sorteando) registrar_foco_mouse(r, Z_DES_CONT, i);
+    GfxTransforma t = gr_item_ini(r, Z_DES_CONT, i, gr_focado(Z_DES_CONT, i) && !G.sorteando, NV_FOCUS_SCALE);
     desenhar_poster(r, c, NV_R_TILE, a * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_45), 1, foco_vivo(&focoSorteio, i, !G.sorteando || i == sorteado)));
+    gfx_transforma_por(t);
     gr_linha(TXT_VOD_22M, c->titulo, r.x, r.y + r.h + NV_SP_FLOW00_ROW, r.w, NV_C_GLASS_FG, a, 1);
     GrAcao b = {i18n("Escolher este"), NULL, Z_DES_CONT, i, G.sorteando, 0};
     float w = fminf(gr_botao_w(b), r.w);
-    gr_botao(b, (GfxRect){r.x + (r.w - w) * .5f, r.y + r.h + MODAL21_BOTAO_H - 1, w, MODAL21_BOTAO_H}, a);
+    GfxRect rb = {r.x + (r.w - w) * .5f, r.y + r.h + MODAL21_BOTAO_H - 1, w, MODAL21_BOTAO_H};
+    t = gr_item_ini(rb, Z_DES_CONT, i, gr_focado(Z_DES_CONT, i) && !G.sorteando, NV_FOCUS_SCALE);
+    gr_botao(b, rb, a);
+    gfx_transforma_por(t);
   }
   const float visAcoes = foco_vivo(&focoAcoes, 1, G.zona == Z_DES_ACOES || ponteiro_mouse());
   const float vis = foco_vivo(&focoAcoes, 0, G.zona == Z_DES_ACOES && !G.sorteando);
@@ -985,7 +1028,7 @@ static void desenhar_desempate(const GrupoMotor *m, float mar, float a) {
      NV_GR_ICONE_DADOS, Z_DES_ACOES, 0, G.sorteando, 0},
     {i18n("Nova rodada"), "aj_rotate-ccw", Z_DES_ACOES, 1, G.sorteando, 1 - visAcoes}
   };
-  gr_acoes(botoes, visAcoes > 0 ? 2 : 1, mar, NV_GR_RODAPE_Y,
+  gr_acoes(0, botoes, visAcoes > 0 ? 2 : 1, mar, NV_GR_RODAPE_Y,
            NV_GR_RESULTADO_W, a);
 }
 
@@ -1160,7 +1203,18 @@ static void gr_fim_sorteio(void) {
   resetar_foco_fase(grupo_motor());
 }
 
+static int lidar_dpad_(SDL_Keycode k);
+// A seta que nao muda nada encontra a ponta: o item em foco cede e volta.
 static int lidar_dpad(SDL_Keycode k) {
+  const int z = G.zona, i = G.idx, mo = G.modalIdx, r = lidar_dpad_(k);
+  const int dx = (k == SDLK_RIGHT) - (k == SDLK_LEFT), dy = (k == SDLK_DOWN) - (k == SDLK_UP);
+  if (!G.sorteando && z == G.zona && i == G.idx && mo == G.modalIdx) {
+    if (dx) anim_borda_bater(&grBordaX, (float)dx);
+    if (dy) anim_borda_bater(&grBordaY, (float)dy);
+  }
+  return r;
+}
+static int lidar_dpad_(SDL_Keycode k) {
   const GrupoMotor *m = grupo_motor();
   GrupoFase f = fase_visual_atual(m);
 
@@ -1380,6 +1434,11 @@ void grupoui_atualizar(float dt, Uint32 agora) {
   const GrupoMotor *m;
   if (G.aberta) grupo_atualizar((uint32_t)agora);
   f07_folha_passo(&G.folha, dt);
+  if (G.folha.v <= 0) G.folhaForma = G.folhaFormaV = 0;
+  else if (G.modalSugerir) G.folhaForma = mov_mola_assenta(&G.folhaFormaV, G.folhaForma, 1, dt, MOV_FOLHA);
+  else G.folhaForma = mov_mola_assenta(&G.folhaFormaV, G.folhaForma, 0, dt, MOV_SAIR);
+  anim_borda_passo(&grBordaX, dt, ajustes_animacoes_reduzidas_usuario());
+  anim_borda_passo(&grBordaY, dt, ajustes_animacoes_reduzidas_usuario());
   if (!G.folha.v && G.aceitaIdx >= 0) {
     G.aceitaIdx = -1;
     memset(&G.aceita, 0, sizeof G.aceita);

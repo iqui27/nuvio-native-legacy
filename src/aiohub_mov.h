@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "anim.h"   /* as molas do app (docs/ui-direto/MOVIMENTO.md); so math.h e nv_tokens.h */
 
 #define HUB_MOV_PI                3.14159265358979323846f
 #define HUB_MOV_TWO_PI            6.28318530717958647692f
@@ -18,37 +19,32 @@
 
 #define HUB_REPEAT_MS             125u
 #define HUB_MOV_FOCUS_MS          160.0f
-#define HUB_MOV_SEC_OUT_MS        90.0f
-#define HUB_MOV_SEC_IN_MS         220.0f
-#define HUB_MOV_SEC_STAGGER_MS    24.0f
+#define HUB_MOV_SEC_OUT_MS        80.0f
 #define HUB_MOV_TOGGLE_MS         180.0f
 #define HUB_MOV_TOGGLE_TRAVEL_PX  26.0f
 #define HUB_MOV_SHAKE_MS          240.0f
 #define HUB_MOV_SHAKE_AMP_PX      4.0f
 #define HUB_MOV_SHAKE_CYCLES      3.0f
 #define HUB_MOV_KICKER_FADE_MS    120.0f
-#define HUB_MOV_CHIP_SCROLL_MS    240.0f
 #define HUB_MOV_DEBOUNCE_MS       150u
-#define HUB_MOV_PERGUNTA_OPEN_MS  320.0f
-#define HUB_MOV_PERGUNTA_CLOSE_MS 140.0f
 #define HUB_MOV_PERGUNTA_DY_PX    24.0f
 #define HUB_MOV_VEIL_GLASS        0.45f
 #define HUB_MOV_VEIL_SOLID        0.42f
 #define HUB_MOV_HEALTH_SPIN_MS    900.0f
-#define HUB_MOV_HEALTH_DOT_MS     200.0f
+#define HUB_MOV_HEALTH_DOT_MS     460.0f   /* a mola do selo assenta aqui */
 #define HUB_MOV_HEALTH_BAR_MS     240.0f
 #define HUB_MOV_HEALTH_COUNT_MS   120.0f
 #define HUB_MOV_PAIR_PULSE_MS     1200.0f
 #define HUB_MOV_PAIR_QR_OUT_MS    140.0f
-#define HUB_MOV_PAIR_CHECK_IN_MS  320.0f
+#define HUB_MOV_PAIR_CHECK_IN_MS  460.0f   /* idem */
 #define HUB_MOV_PAIR_STEP_MS      80.0f
 #define HUB_MOV_PAIR_EXP_MS       200.0f
 #define HUB_MOV_PAIR_EXP_CONTRAST 0.24f
-#define HUB_MOV_TOAST_ENTER_MS    240u
+#define HUB_MOV_TOAST_ENTER_MS    440u     /* a mola de chegada assenta aqui */
 #define HUB_MOV_TOAST_EXIT_MS     180u
 #define HUB_MOV_TOAST_TTL_MS      4000u
 #define HUB_MOV_TOAST_TTL_ACT_MS  8000u
-#define HUB_MOV_TOAST_DY_PX       24.0f
+#define HUB_MOV_TOAST_DY_PX       ((float)NV_MOTION_ENTER_DY)
 #define HUB_MOV_TOAST_BASE_Y      1032.0f
 #define HUB_MOV_SKELETON_MIN_MS   300u
 #define HUB_MOV_SKEL_FADE_MS      200.0f
@@ -141,15 +137,19 @@ static inline float hubMovBackOut(float t) {
   return hubMovCubic(t, 0.34f, 1.56f, 0.64f, 1.0f);
 }
 
-/* --- MV-02 helper: row stagger (24 ms, capped at 8 items, 220 ms expo / 120 ms reduced) --- */
+/* CONFIRMAR (MOV_SELO de movimento.h) em forma fechada: a mola parada, `s` desde o inicio. */
+static inline float hubMovSelo(float s) {
+  const float w = (float)NV_MOTION_SEAL_W, z = NV_MOTION_SEAL_Z, r = sqrtf(1.0f - z * z);
+  if (!isfinite(s) || s <= 0.0f) return 0.0f;
+  return 1.0f - expf(-z * w * s) * (cosf(w * r * s) + z / r * sinf(w * r * s));
+}
+
+/* --- MV-02 helper: row stagger (anim_chegar_item: 34 ms, capped at 8 items / 120 ms reduced) --- */
 
 static inline float hubMovCascataAlfa(float elapsedS, int idx, int reduzido) {
   if (!isfinite(elapsedS) || elapsedS <= 0.0f) return 0.0f;
   if (reduzido) return hubMovClamp(elapsedS / (HUB_REDUZIDO_MS / 1000.0f), 0.0f, 1.0f);
-  int i = idx < 0 ? 0 : (idx > 7 ? 7 : idx);
-  float local = elapsedS - (float)i * (HUB_MOV_SEC_STAGGER_MS / 1000.0f);
-  if (local <= 0.0f) return 0.0f;
-  return hubMovExpoOut(hubMovClamp(local / (HUB_MOV_SEC_IN_MS / 1000.0f), 0.0f, 1.0f));
+  return anim_chegar_item(elapsedS, idx);
 }
 
 /* --- MV-01: 4-direction D-pad repeat throttle (125 ms, 8 lines/s, wraparound-safe) --- */
@@ -343,7 +343,7 @@ static inline int hubToggleEmCurso(const HubToggleAnim *a) {
   return 0;
 }
 
-/* --- MV-04: Category chip strip (240 ms expo; jumps in reduced) + 150 ms debounce --- */
+/* --- MV-04: Category chip strip (mola de rolagem do app; jumps in reduced) + 150 ms debounce --- */
 
 typedef struct {
   uint32_t digitouMs;
@@ -383,9 +383,10 @@ typedef struct {
   float atualX;
   float alvoX;
   float prog;
-  float listaAlfa;
+  float listaAlfa;          /* o alfa que se ve, nao um relogio */
   int listaSaindo;
   int inicializado;
+  float velX, listaV;
 } HubChipStripAnim;
 
 static inline void hubChipStripReset(HubChipStripAnim *s) {
@@ -400,6 +401,7 @@ static inline void hubChipStripIrPara(HubChipStripAnim *s, float alvoX, int redu
   if (!s->inicializado) {
     s->origemX = s->atualX = s->alvoX = alvoX;
     s->prog = 1.0f;
+    s->velX = 0.0f;
     s->inicializado = 1;
     return;
   }
@@ -408,6 +410,7 @@ static inline void hubChipStripIrPara(HubChipStripAnim *s, float alvoX, int redu
   }
   if (reduzido) {
     s->origemX = s->atualX = s->alvoX = alvoX;
+    s->velX = 0.0f;
     s->prog = 1.0f;
   } else {
     s->origemX = s->atualX;
@@ -418,8 +421,7 @@ static inline void hubChipStripIrPara(HubChipStripAnim *s, float alvoX, int redu
 
 static inline void hubChipStripTrocarLista(HubChipStripAnim *s) {
   if (!s) return;
-  s->listaSaindo = 1;
-  if (s->listaAlfa <= 0.0f) s->listaAlfa = 1.0f;
+  s->listaSaindo = 1;      /* sai do alfa em que esta: apagada, nao pisca de volta */
 }
 
 static inline void hubChipStripAtualizar(HubChipStripAnim *s, float dt, int reduzido) {
@@ -427,37 +429,46 @@ static inline void hubChipStripAtualizar(HubChipStripAnim *s, float dt, int redu
   dt = hubDtSanitizar(dt);
   if (reduzido) {
     s->origemX = s->atualX = s->alvoX;
+    s->velX = 0.0f;
     s->prog = 1.0f;
   } else if (s->prog < 1.0f) {
-    s->prog = hubRampa(s->prog, 1.0f, dt, HUB_MOV_CHIP_SCROLL_MS, 0);
-    s->atualX = hubMovLerp(s->origemX, s->alvoX, hubMovExpoOut(s->prog));
+    /* Seta presa: a faixa segue da velocidade em que vem, sem recomecar a cada chip. */
+    s->atualX = anim_mola2(&s->velX, s->atualX, s->alvoX, dt, NV_MOTION_GLIDE_W);
+    if (fabsf(s->alvoX - s->atualX) < 0.1f && fabsf(s->velX) < 4.0f) {
+      s->origemX = s->atualX = s->alvoX;
+      s->velX = 0.0f;
+      s->prog = 1.0f;
+    }
   }
   if (s->listaSaindo) {
     float outMs = reduzido ? (HUB_REDUZIDO_MS * 0.5f) : HUB_MOV_SEC_OUT_MS;
+    s->listaV = 0.0f;
     s->listaAlfa = hubRampa(s->listaAlfa, 0.0f, dt, outMs, 0);
     if (s->listaAlfa <= 0.0f) {
       s->listaAlfa = 0.0f;
       s->listaSaindo = 0;
     }
   } else if (s->listaAlfa < 1.0f) {
-    float inMs = reduzido ? (HUB_REDUZIDO_MS * 0.5f) : HUB_MOV_SEC_IN_MS;
-    s->listaAlfa = hubRampa(s->listaAlfa, 1.0f, dt, inMs, 0);
+    if (reduzido) s->listaAlfa = hubRampa(s->listaAlfa, 1.0f, dt, HUB_REDUZIDO_MS * 0.5f, 0);
+    else s->listaAlfa = anim_mola_z_assenta(&s->listaV, s->listaAlfa, 1.0f, dt, (float)NV_MOTION_IN_W, 1.0f);
   }
 }
 
 static inline float hubChipStripListaAlfa(const HubChipStripAnim *s, int reduzido) {
   if (!s) return 1.0f;
-  if (s->listaSaindo || reduzido) return hubMovClamp(s->listaAlfa, 0.0f, 1.0f);
-  return hubMovExpoOut(s->listaAlfa);
+  (void)reduzido;
+  return hubMovClamp(s->listaAlfa, 0.0f, 1.0f);
 }
 
-/* --- MV-05: Pergunta F09 (W1WJJ) open 320 ms expo / close 140 ms cubic-in / 120 ms red --- */
+/* --- MV-05: Pergunta F09 (W1WJJ): mola das folhas para abrir, o dobro para sair / 120 ms red.
+ * `prog` e a posicao da mola: Voltar no meio da abertura devolve a folha de onde ela esta. --- */
 
 typedef struct {
   int aberta;
   float prog;
   float alfa;
   float dy;
+  float vel;
 } HubPerguntaAnim;
 
 static inline void hubPerguntaAnimReset(HubPerguntaAnim *a) {
@@ -477,26 +488,18 @@ static inline void hubPerguntaAnimFechar(HubPerguntaAnim *a) {
 
 static inline void hubPerguntaAnimAtualizar(HubPerguntaAnim *a, float dt, int reduzido) {
   if (!a) return;
-  if (a->aberta) {
-    a->prog = hubRampa(a->prog, 1.0f, dt, HUB_MOV_PERGUNTA_OPEN_MS, reduzido);
-    a->alfa = reduzido ? a->prog : hubMovExpoOut(a->prog);
-    a->dy = reduzido ? 0.0f : HUB_MOV_PERGUNTA_DY_PX * (1.0f - a->alfa);
+  float alvo = a->aberta ? 1.0f : 0.0f;
+  if (reduzido) {
+    a->vel = 0.0f;
+    a->prog = hubRampa(a->prog, alvo, dt, HUB_REDUZIDO_MS, 1);
   } else {
-    a->prog = hubRampa(a->prog, 0.0f, dt, HUB_MOV_PERGUNTA_CLOSE_MS, reduzido);
-    if (a->prog <= 0.0f) {
-      a->prog = 0.0f;
-      a->alfa = 0.0f;
-      a->dy = 0.0f;
-    } else if (reduzido) {
-      a->alfa = a->prog;
-      a->dy = 0.0f;
-    } else {
-      float u = 1.0f - a->prog;
-      float e = hubMovCubicExit(u);
-      a->alfa = hubMovClamp(1.0f - e, 0.0f, 1.0f);
-      a->dy = HUB_MOV_PERGUNTA_DY_PX * e;
-    }
+    a->prog = anim_mola_z_assenta(&a->vel, a->prog, alvo, hubDtSanitizar(dt),
+                                  a->aberta ? (float)NV_MOTION_SHEET_W : (float)NV_MOTION_OUT_W,
+                                  a->aberta ? NV_MOTION_SHEET_Z : 1.0f);
   }
+  /* A forma pode passar de 1; o alfa do veu e do texto nunca. */
+  a->alfa = hubMovClamp(a->prog, 0.0f, 1.0f);
+  a->dy = reduzido || (!a->aberta && a->prog <= 0.0f) ? 0.0f : HUB_MOV_PERGUNTA_DY_PX * (1.0f - a->prog);
 }
 
 static inline float hubPerguntaVeuAlfa(const HubPerguntaAnim *a, int vidro) {
@@ -512,7 +515,7 @@ static inline int hubPerguntaVisivel(const HubPerguntaAnim *a) {
   return a && (a->aberta || a->alfa > 0.001f);
 }
 
-/* --- MV-06: Health test spinner 900 ms/rev, result dot 200 ms back-out, bar 240 ms expo --- */
+/* --- MV-06: Health test spinner 900 ms/rev, result dot com a mola do selo, bar 240 ms expo --- */
 
 typedef struct {
   int testando;
@@ -524,6 +527,7 @@ typedef struct {
   float barAtual;
   float barAlvo;
   float barProg;
+  int reduzido;
 } HubHealthAnim;
 
 static inline void hubHealthAnimReset(HubHealthAnim *a) {
@@ -567,6 +571,7 @@ static inline void hubHealthAnimCancelar(HubHealthAnim *a) {
 
 static inline void hubHealthAnimAtualizar(HubHealthAnim *a, float dt, int reduzido) {
   if (!a) return;
+  a->reduzido = reduzido;
   dt = hubDtSanitizar(dt);
   if (a->testando) {
     if (reduzido) {
@@ -595,12 +600,14 @@ static inline void hubHealthAnimAtualizar(HubHealthAnim *a, float dt, int reduzi
 static inline float hubHealthDotEscala(const HubHealthAnim *a, int reduzido) {
   if (!a || !a->temResultado) return 0.0f;
   if (reduzido) return 1.0f;
-  return hubMovLerp(0.5f, 1.0f, hubMovBackOut(a->dotProg));
+  if (a->dotProg >= 1.0f) return 1.0f;
+  return hubMovLerp(0.5f, 1.0f, hubMovSelo(a->dotProg * HUB_MOV_HEALTH_DOT_MS / 1000.0f));
 }
 
 static inline float hubHealthDotAlfa(const HubHealthAnim *a) {
   if (!a || !a->temResultado) return 0.0f;
-  return hubMovClamp(a->dotProg, 0.0f, 1.0f);
+  /* A cor chega em 120 ms; so o tamanho repica. */
+  return hubMovClamp(a->reduzido ? a->dotProg : a->dotProg * HUB_MOV_HEALTH_DOT_MS / HUB_REDUZIDO_MS, 0.0f, 1.0f);
 }
 
 static inline float hubHealthSpinRad(const HubHealthAnim *a, int reduzido) {
@@ -616,7 +623,7 @@ static inline float hubHealthBarraValor(const HubHealthAnim *a) {
   return a ? hubMovClamp(a->barAtual, 0.0f, 1.0f) : 0.0f;
 }
 
-/* --- MV-07: Pairing pulse 1.2s, QR out 140 ms, check in 320 ms expo, steps 80 ms, exp 200 ms --- */
+/* --- MV-07: Pairing pulse 1.2s, QR out 140 ms, check com a mola do selo, steps 80 ms, exp 200 ms --- */
 
 typedef enum {
   HUB_PAIR_ANIM_IDLE = 0,
@@ -698,13 +705,15 @@ static inline float hubPairQrContraste(const HubPairAnim *a) {
 
 static inline float hubPairCheckAlfa(const HubPairAnim *a, int reduzido) {
   if (!a || a->fase != HUB_PAIR_ANIM_SYNCED) return 0.0f;
-  return reduzido ? hubMovClamp(a->checkProg, 0.0f, 1.0f) : hubMovExpoOut(a->checkProg);
+  return reduzido ? hubMovClamp(a->checkProg, 0.0f, 1.0f)
+                  : anim_chegar(a->checkProg * HUB_MOV_PAIR_CHECK_IN_MS / 1000.0f);
 }
 
 static inline float hubPairCheckEscala(const HubPairAnim *a, int reduzido) {
   if (!a || a->fase != HUB_PAIR_ANIM_SYNCED) return 0.0f;
   if (reduzido) return 1.0f;
-  return hubMovLerp(0.6f, 1.0f, hubMovExpoOut(a->checkProg));
+  if (a->checkProg >= 1.0f) return 1.0f;
+  return hubMovLerp(0.6f, 1.0f, hubMovSelo(a->checkProg * HUB_MOV_PAIR_CHECK_IN_MS / 1000.0f));
 }
 
 static inline float hubPairPassoAlfa(const HubPairAnim *a, int passoIdx, int reduzido) {
@@ -713,11 +722,10 @@ static inline float hubPairPassoAlfa(const HubPairAnim *a, int passoIdx, int red
   int idx = passoIdx < 0 ? 0 : passoIdx;
   float atrasoS = (float)idx * (HUB_MOV_PAIR_STEP_MS / 1000.0f);
   float localS = a->syncTempoS - atrasoS;
-  if (localS <= 0.0f) return 0.0f;
-  return hubMovExpoOut(hubMovClamp(localS / (HUB_MOV_PAIR_CHECK_IN_MS / 1000.0f), 0.0f, 1.0f));
+  return anim_chegar(localS);
 }
 
-/* --- MV-08: Toast (240 ms expo rise dy 24->0 to y=1032, 4s/8s, 180 ms linear exit, 120 ms red) --- */
+/* --- MV-08: Toast (anim_chegar, sobe 16 px ate y=1032, 4s/8s, 180 ms linear exit, 120 ms red) --- */
 
 typedef struct {
   int ativo;
@@ -803,7 +811,7 @@ static inline HubToastVisual hubToastAnimAvaliar(HubToastAnim *t, uint32_t agora
   uint32_t inMs = reduzido ? (uint32_t)HUB_REDUZIDO_MS : HUB_MOV_TOAST_ENTER_MS;
   if (elapsed < inMs) {
     float p = hubMovClamp((float)elapsed / (float)inMs, 0.0f, 1.0f);
-    float e = reduzido ? p : hubMovExpoOut(p);
+    float e = reduzido ? p : anim_chegar((float)elapsed / 1000.0f);
     v.alfa = e;
     v.dy = reduzido ? 0.0f : HUB_MOV_TOAST_DY_PX * (1.0f - e);
     v.baseY = HUB_MOV_TOAST_BASE_Y + v.dy;

@@ -34,6 +34,7 @@
 #include "layout.h"
 #include "menu.h"
 #include "modal21.h"
+#include "movimento.h"
 #include "plrcurva.h"
 #include "nv_tokens.h"
 #include "papel_texto.h"
@@ -71,7 +72,8 @@ static int compPedido; // ja mandou abrir o componente nesta dica
 // mexeu (o avanco automatico para) e a previa da dica anterior saindo.
 static Modal21P5 telaP5;
 static int focoAcao, manual, saiPag;
-static float previaA, saiA;
+static float previaA, saiA, previaV, saiV;   // previa que chega e a que sai, com a velocidade de cada mola
+static AnimBorda ponta;                      // cima/baixo sem mais dica: a linha acesa cede e volta
 static float arteA; static int arteOk;   // a foto do palco acende quando chega, em vez de estalar
 static float textoMs = MODAL21_TROCA_MS, textoK = 1.0f;   // relogio da troca do texto e o alfa que ele tinha
 
@@ -155,7 +157,7 @@ void dicascontrole_abrir(void) {
   entrada = 0; tempo = 0; espera = 0;
   trocaMs = 160.0f; troca = 1.0f;
   compAberto = -1; compPedido = 0;
-  focoAcao = 0; manual = 0; saiPag = -1; previaA = 0; saiA = 0; textoMs = MODAL21_TROCA_MS;
+  focoAcao = 0; manual = 0; saiPag = -1; previaA = 0; saiA = 0; previaV = saiV = 0; textoMs = MODAL21_TROCA_MS;
   arteA = 0; arteOk = 0;
   if (dicascontrole_modo() != DICAS_TOQUE) {
     GfxRect orig = { 0 };
@@ -206,7 +208,7 @@ static void ir(int p, int b) {
   (void)b;
   if (!aberto || p < 0 || p > 3 || p == pagina) return;
   if (compAberto >= 0) { compFechar(compAberto); compAberto = -1; }
-  saiPag = pagina; saiA = previaA; previaA = 0;
+  saiPag = pagina; saiA = previaA; saiV = previaV; previaA = 0; previaV = 0;
   { float s; modal21_troca(textoMs, &s, &textoK); }
   textoMs = 0.0f;
   pagina = p;
@@ -237,10 +239,14 @@ static void eventoTV(const SDL_Event *e) {
   SDL_Keycode k = e->key.keysym.sym;
   manual = 1;
   if (ehVoltar(e)) concluir(0, 0);
-  else if (k == SDLK_UP) ir(pagina - 1, 0);
-  else if (k == SDLK_DOWN) ir(pagina + 1, 0);
-  else if (k == SDLK_RIGHT) focoAcao = 1;
-  else if (k == SDLK_LEFT) { if (focoAcao == 1 && pagina < 3) focoAcao = 0; else ir(pagina - 1, 0); }
+  else if (k == SDLK_UP) { if (pagina > 0) ir(pagina - 1, 0); else anim_borda_bater(&ponta, -1); }
+  else if (k == SDLK_DOWN) { if (pagina < 3) ir(pagina + 1, 0); else anim_borda_bater(&ponta, 1); }
+  else if (k == SDLK_RIGHT) { if (focoAcao == 1) modal21_botao_borda(1); focoAcao = 1; }
+  else if (k == SDLK_LEFT) {
+    if (focoAcao == 1 && pagina < 3) focoAcao = 0;
+    else if (pagina > 0) ir(pagina - 1, 0);
+    else modal21_botao_borda(-1);
+  }
   else if (ehOk(k) && modal21_p5_pode_ativar(&telaP5)) {
     if (focoAcao == 0 && pagina < 3) ir(pagina + 1, 0); else concluir(0, 0);
   }
@@ -280,8 +286,9 @@ void dicascontrole_atualizar(float dt, Uint32 agora) {
   tempo += dt;
   float abre = tAbre(m, pagina);
   if (m != DICAS_TOQUE) {
-    saiA = red ? passoFadeReduzido(saiA, 0.0f, dt) : anim_rampa(saiA, 0, dt, NV_MOTION_EXIT_MS);
-    previaA = red ? passoFadeReduzido(previaA, 1.0f, dt) : anim_rampa(previaA, tempo >= abre, dt, NV_MOTION_SETTINGS_DEPTH_MS);
+    anim_borda_passo(&ponta, dt, red);
+    saiA = red ? passoFadeReduzido(saiA, 0.0f, dt) : mov_mola_assenta(&saiV, saiA, 0.0f, dt, MOV_SAIR);
+    previaA = red ? passoFadeReduzido(previaA, 1.0f, dt) : mov_mola_assenta(&previaV, previaA, tempo >= abre, dt, MOV_FOLHA);
     if (!manual && tempo >= duracao(m, pagina)) {
       if (pagina == 3) concluir(0, 0);
       else ir(pagina + 1, 0);
@@ -533,12 +540,13 @@ static const char *const DESTINO[4] = { "Salvos e Avisos", "Spotlight", "Painel 
 // O que a tecla abre, do jeito que abre: Salvos desliza da direita; o Spotlight
 // e as acoes sobem no meio; o painel cresce para baixo a partir do relogio.
 static void previa(int p, float k, float a) {
-  float e = anim_suave(k), x = PALCO_X, y = PALCO_Y;
+  float e = k, x = PALCO_X, y = PALCO_Y;   // `k` ja vem da mola: passa um pouco de 1 so na posicao
   if (k <= .002f) return;
+  if (p) a *= fminf(e, 1.0f);
   if (p == 0) gpc_salvos(x + 605 + (1 - e) * 489, y + 24, a);
-  else if (p == 1) gpc_spotlight(x + 520, y + 76 + (1 - e) * NV_MOTION_ENTER_DY, a * e);
-  else if (p == 2) gpc_atalhos(x + 582, y + 24 - (1 - e) * NV_MOTION_ENTER_DY, a * e);
-  else gpc_acoes(x + 520, y + 96 + (1 - e) * NV_MOTION_ENTER_DY, a * e);
+  else if (p == 1) gpc_spotlight(x + 520, y + 76 + (1 - e) * NV_MOTION_ENTER_DY, a);
+  else if (p == 2) gpc_atalhos(x + 582, y + 24 - (1 - e) * NV_MOTION_ENTER_DY, a);
+  else gpc_acoes(x + 520, y + 96 + (1 - e) * NV_MOTION_ENTER_DY, a);
 }
 
 static float botaoTV(const char *rot, float base, float x, float y, int foco, PonteiroFn ok, int i, float a) {
@@ -595,8 +603,8 @@ static void desenharTV(int modo, float prensa, float gesto, float a) {
   }
   // As quatro dicas.
   for (int i = 0; i < 4; i++) {
-    float cy = 544 + i * 57.3f;
     int on = i == pagina;
+    float cy = 544 + i * 57.3f + (on ? ponta.x : 0.0f);
     float f = modal21_foco(&pagina, i, on), k = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1.0f, f);
     char num[8];
     snprintf(num, sizeof num, "%02d", i + 1);
@@ -608,8 +616,8 @@ static void desenharTV(int modo, float prensa, float gesto, float a) {
     txt_desenhar_alpha(n, x + 24, cy - n.h * .5f, anim_mistura(.5f, 1.0f, f) * a);
     txt_desenhar_alpha(l, x + 56, cy - l.h * .5f, k * a);
     txt_desenhar_alpha(d, x + w - 5 - d.w, cy - d.h * .5f, anim_mistura(.5f, GFX_TOK_A(NV_C_GLASS_FG_88), f) * a);
-    if (i < 3) quad(x, cy + 28, w, 1, 0, NV_C_GLASS_DIVIDER, a);
-    if (aberto) ponteiro_alvo(x, cy - 28, w, 56, NULL, ptIrTV, i, 0);
+    if (i < 3) quad(x, 544 + i * 57.3f + 28, w, 1, 0, NV_C_GLASS_DIVIDER, a);
+    if (aberto) ponteiro_alvo(x, 544 + i * 57.3f - 28, w, 56, NULL, ptIrTV, i, 0);
   }
   // Acoes. A ultima dica so tem Pronto.
   {

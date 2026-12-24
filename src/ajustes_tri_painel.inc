@@ -224,7 +224,10 @@ static int pgVincEvento(SDL_Keycode k) {
 }
 // --- desenho ---
 static float pgPnLarg(const char *ic, const char *rot) { return (ic ? 76.0f : 52.0f) + (float)txt_largura_familia(TXT_VOD_22B, i18n(rot), txt_fonte_interface()); }
-static float pgPnPilula(float x, float y, const char *ic, const char *rot, int foco, int off, int i, int viva) {
+// A linha de botoes soltos: chega do lado da seta e os vizinhos abrem espaco (`p`, a pose
+// dela em movfoco.h). Em pilha, ou quebrada em duas linhas (p = NULL), cada um so cresce.
+static MovFoco pgPnM;
+static float pgPnPilula(float x, float y, const char *ic, const char *rot, int foco, int off, int i, int viva, const MovPose *p) {
   const char *s = i18n(rot);
   float tx = ic ? 55.0f : 26.0f, w = tx + (float)txt_largura_familia(TXT_VOD_22B, s, txt_fonte_interface()) + (ic ? 21.0f : 26.0f), yc = y + triU(28);
   GfxRect r = { x, y, w, triU(56) };
@@ -234,15 +237,24 @@ static float pgPnPilula(float x, float y, const char *ic, const char *rot, int f
   }
   { float f = foco_vivo(pgDono + PGD_PN, pgPn.tipo * 64 + pgPn.op * 512 + i, foco && !off), tt = pgTinta(f), a = off ? 0.38f : 1.0f;
     PgCor c = pgMist(PG_COR(PG_FG), PG_COR(ajTinta(), ajTinta(), ajTinta()), tt);
+    int item = pgPn.tipo * 64 + pgPn.op * 512 + i;
+    GfxTransforma tr = gfx_transforma_ler();
+    if (p) {
+      MovPose q = *p;
+      q.s *= foco_vivo_toque(pgDono + PGD_PN, item, foco && !off);
+      pgCede(foco && !off, 0);
+      movfoco_ini(r, q);
+    } else pgItem(r, pgDono + PGD_PN, item, foco && !off, NV_FOCUS_SCALE);
     if (f > 0.004f) ajPilulaAcento(r, r.h * 0.5f, f);
     pgIcCor(ic, x + 32, yc, 24, PG_RGB(c), a);
-    pgTx(f > 0.5f ? TXT_VOD_22B : TXT_VOD_22M, s, x + tx, yc, PG_RGB(c), 0, a); }
+    pgTx(f > 0.5f ? TXT_VOD_22B : TXT_VOD_22M, s, x + tx, yc, PG_RGB(c), 0, a);
+    gfx_transforma_por(tr); }
   return w;
 }
 static void pgPnDesenhar(GfxRect m, float g0, float a) {
   const PgPainel *q = &pgPn;
   float x = m.x + triU(36), w = m.w - triU(72), y = m.y, bx, fy;
-  int i, viva = pgPnOn && a > 0.5f;
+  int i, linha, viva = pgPnOn && a > 0.5f;
   if (a <= 0.01f || !q->tipo) return;
   gfx_opacidade_grupo = g0 * a;
   // No Diagnostico o painel segue a linha em foco: a lista ao lado continua clicavel.
@@ -281,9 +293,17 @@ static void pgPnDesenhar(GfxRect m, float g0, float a) {
     }
   } else if (q->aviso[0]) { pgIcCor("aj_link", x + 11, y - triU(4), 22, PG_AVISO, 1); pgTx(TXT_VOD_18M, q->aviso, x + 34, y - triU(4), PG_AVISO, w - 34, 1); y += triU(24); }
   if (q->rotulo[0] && !q->qr) bx += 24 + pgTx(TXT_VOD_22B, q->rotulo, x + 24, y + triU(28), PG_FG, w * 0.4f, 1) + 16;
+  { static int de = -1;
+    int quem = q->tipo * 64 + q->op * 512;
+    float soma = bx - 16;
+    for (i = 0; i < q->nb; i++) soma += pgPnLarg(q->ic[i], q->rot[i]) + 16;
+    linha = !q->pilha && soma <= x + w;
+    if (de != quem) { pgPnM.nasceu = 0; de = quem; }
+    movfoco_passo(&pgPnM, linha && q->foco >= 0 && q->foco < q->nb && !q->off[q->foco] ? q->foco : -1, 0, anim_dt_quadro); }   // o toque vem do foco vivo
   for (i = 0; i < q->nb; i++) {
     if (!q->pilha && i && bx + pgPnLarg(q->ic[i], q->rot[i]) > x + w) { bx = x; y += triU(64); }
-    float l = pgPnPilula(q->pilha ? x : bx, y, q->ic[i], q->rot[i], i == q->foco, q->off[i], i, viva);
+    MovPose p = movfoco_pose(&pgPnM, i, MOVF_BOTAO);
+    float l = pgPnPilula(q->pilha ? x : bx, y, q->ic[i], q->rot[i], i == q->foco, q->off[i], i, viva, linha ? &p : NULL);
     if (q->pilha) y += triU(64); else bx += l + 16;
   }
   fy = y + (q->pilha ? triU(30) : triU(94));

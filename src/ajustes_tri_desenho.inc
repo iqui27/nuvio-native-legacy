@@ -785,6 +785,7 @@ static void triParentalDesenhar(void) {
     gfx_recorte_voltar(ra); }
   triUtilRolar(fl0, fl1, topo, base, y + triUtilRol - topo);
 }
+static void pgCede(int foco, int larga);   // a ponta (ajustes_tri_pagina.inc)
 // A escolha de uma regra (tempo, idade, filmes) na ilha 3.
 static void triParentalEscolha(GfxRect m) {
   int rule = ajPenParentEditor, i, n;
@@ -804,9 +805,13 @@ static void triParentalEscolha(GfxRect m) {
     ponteiro_alvo(r.x, r.y, r.w, r.h, triPontParentalValor, NULL, value, 0);
     { static char dono;
       float f = foco_vivo(&dono, rule * 1024 + i, foco);
+      GfxTransforma tr = gfx_transforma_ler();
+      pgCede(foco, 1);
+      gfx_item_ini(r, foco_vivo_escala(&dono, rule * 1024 + i, foco, 1.0f));   // linha larga: so afunda no OK
       ajFocoLinha(r, 18.0f, f, 1);
       t = ajTxtC(f > 0.5f ? TXT_V3_LN_B : TXT_V3_LN, label, r.w - 40.0f);
-      txt_desenhar_alpha(t, r.x + 20.0f, r.y + (r.h - t.h) * 0.5f, 0.8f + 0.2f * f); }
+      txt_desenhar_alpha(t, r.x + 20.0f, r.y + (r.h - t.h) * 0.5f, 0.8f + 0.2f * f);
+      gfx_transforma_por(tr); }
     y += 64.0f;
   }
   { AjDica d[3] = { { "↑ ↓", "Escolher" }, { "OK", "Confirmar" }, { "Voltar", "Cancelar" } };
@@ -988,12 +993,17 @@ static float triNumeroCartao(float x, float y, float w) {
   snprintf(uni, sizeof uni, "%s",
            uxOp == AJ_LEG1_ATRASO ? "s"
            : (o->sufixo ? o->sufixo + (o->sufixo[0] == ' ') : ""));
-  if (ajVid()) gfx_cor(r, 24.0f / r.h, 1, 1, 1, uxRodape ? 0.04f : 0.10f);
-  else ajFocoLinha(r, 24.0f, uxRodape ? 0 : 1, 1);
+  { static char dono;
+    float f = foco_vivo(&dono, uxOp, !uxRodape);
+    if (ajVid()) gfx_cor(r, 24.0f / r.h, 1, 1, 1, 0.04f + 0.06f * f);
+    else ajFocoLinha(r, 24.0f, f, 1); }
   big = ajTxt(TXT_V2_TIT, v);
   u = ajTxt(TXT_V2_36B, uni);
-  txt_desenhar(big, tx, cy - big.h * 0.5f);
-  txt_desenhar_alpha(u, tx + big.w + 10.0f, cy - u.h * 0.5f + 6.0f, 0.8f);
+  { GfxTransforma tr = gfx_transforma_ler();   // no minimo ou no maximo o numero cede e volta
+    pgCede(!uxRodape, 0);
+    txt_desenhar(big, tx, cy - big.h * 0.5f);
+    txt_desenhar_alpha(u, tx + big.w + 10.0f, cy - u.h * 0.5f + 6.0f, 0.8f);
+    gfx_transforma_por(tr); }
   snprintf(sv, sizeof sv, i18n("salvo: %s"), salvo);
   ls = ajTxtC(TXT_V2_18, sv, tw - 120.0f);
   txt_desenhar_alpha(ls, tx, cy + big.h * 0.5f + 2.0f, 0.5f);
@@ -1048,7 +1058,7 @@ static void triBolinhaDin(int v, float cx, float cy, float f, float gravada) {
   static const char *const IC[5] = { "aj_pipette", "aj_blend", "aj_spotlight", "aj_paint-roller", "aj_feather" };
   const char *ic = v == AJ_TEMA_DINAMICA ? IC[0] : v == AJ_TEMA_GRADIENTE ? IC[1] : v == AJ_TEMA_IMERSIVA ? IC[2] :
                    v == AJ_TEMA_TEXTURA ? IC[3] : IC[4];
-  float c1[3], c2[3], k, d = (56.0f + 10.0f * f) * aj2BolinhaK, s = 26.0f * aj2BolinhaK;
+  float c1[3], c2[3], k, d = (56.0f + 10.0f * (aj2BolinhaF >= 0 ? aj2BolinhaF : f)) * aj2BolinhaK, s = 26.0f * aj2BolinhaK;
   int i;
   aj2CorDin(v, ajFundoArte(), c1, c2);
   if (v == AJ_TEMA_GRADIENTE) for (i = 0; i < 3; i++) c1[i] = (c1[i] + c2[i]) * 0.5f;
@@ -1095,10 +1105,17 @@ static void triPaletaBlade(GfxRect m) {
 #ifdef NV_TOUCH_UI
         if (f < 2) ajToqueEscolhaAlvo(r, v, uxOp, AJ_TOPO, AJ_BASE);
 #endif
+        // A luz e do foco vivo; o tamanho vai na mola dele e a amostra afunda no OK.
+        GfxTransforma tr = gfx_transforma_ler();
+        aj2BolinhaF = foco_vivo_forma(&dono, uxOp * 1024 + v, foco);
+        aj2BolinhaK = d / 64.0f * foco_vivo_toque(&dono, uxOp * 1024 + v, foco);
+        pgCede(foco, 0);
         if (f >= 2 && uxOp != AJ_FUNDO_DIN_COR) triBolinhaDin(v, cx, cy, fv, v == sel ? 1 - fv : 0);
         else aj2Bolinha(uxOp == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[v] : v, cx, cy, fv, v == sel ? 1 - fv : 0, uxOp != AJ_FUNDO_DIN_COR, 1);
+        gfx_transforma_por(tr);
         lx += d + 8.0f;
       }
+      aj2BolinhaF = -1;
       aj2BolinhaK = 1.0f;
       y += d + 22.0f; }
   }

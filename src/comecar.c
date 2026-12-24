@@ -11,6 +11,7 @@
 #include "comecarregra.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "movfoco.h"
 #include "teclavoltar.h"
 #include "okgesto.h"
 #include "dados.h"
@@ -483,6 +484,27 @@ static int cm_spec(void) {
   return NV_LAYOUT_REAL_W == 1920.0f && NV_LAYOUT_REAL_H == 1080.0f && fabsf(gfx_escala_txt() - 1.0f) < 0.01f;
 }
 
+// O TAMANHO sai do mesmo foco (movimento.h), com a mola que passa um pouco e volta; a luz
+// fica em focoAnim. O alvo do ponteiro e sempre o do repouso: registrar fora daqui.
+static AnimBorda cmBordaX, cmBordaY;   // seta alem do ultimo item
+static int cmEmFoco(int id) { return aberto && foco == id && !esperaTeclado; }
+static GfxTransforma cmIni(GfxRect r, int id, float max) {
+  int meu = cmEmFoco(id);
+  GfxTransforma t = gfx_item_ini(r, foco_vivo_escala(focoAnim, id, meu, max));
+  if (meu && (cmBordaX.x != 0.f || cmBordaY.x != 0.f)) gfx_transformar_sobre(0, 0, 1, cmBordaX.x, cmBordaY.x);
+  return t;
+}
+// Cartao largo cresce no maximo 12 px de cada lado: metade do respiro entre dois.
+static float cmMax(GfxRect r) { return fminf(NV_FOCUS_SCALE, 1.f + 24.f / r.w); }
+// Com Animacoes reduzidas o rosto nao cresce e o anel depende do contorno: sem esta placa
+// por tras dele o foco nao apareceria.
+static void cmPlacaRosto(GfxRect r, float raio, float k, float a) {
+  const float b = (float)NV_BORDER_FLOW00_PHOTO;
+  if (k <= 0.01f || !anim_politica_reduzida) return;
+  r = (GfxRect){ r.x - b, r.y - b, r.w + 2.f * b, r.h + 2.f * b };
+  gfx_cor(r, (raio + b) / r.h, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * k * a);
+}
+
 #include "comecar_legado.inc"
 
 static int montar(Item *it) {
@@ -540,6 +562,7 @@ static void mover(int dx, int dy) {
     if (s < bs) { bs = s; melhor = i; }
   }
   if (melhor >= 0) foco = it[melhor].id;   // sem vizinho: fica (sem volta)
+  else anim_borda_bater(dx ? &cmBordaX : &cmBordaY, (float)(dx ? dx : dy));
 }
 
 #ifdef AJUSTES_TESTE
@@ -709,6 +732,8 @@ void comecar_atualizar(float dt, Uint32 agora) {
     passoAnterior = -1;
   pagina = red ? 1 : anim_rampa(pagina, 1, dt, 180);
   tempoPasso += dt;
+  anim_borda_passo(&cmBordaX, dt, red);
+  anim_borda_passo(&cmBordaY, dt, red);
   for (int i = 0; i <= B_PULAR; i++) {
     float alvo = aberto && foco == i && !esperaTeclado ? 1 : 0;   // o teclado da TV detem o foco
     focoAnim[i] = red ? alvo : anim_mola(focoAnim[i], alvo, dt,
@@ -728,7 +753,7 @@ static void aro(GfxRect r, float raio, unsigned cor, float a) {
 }
 static void anelFoco(GfxRect r, float raio, float k, float a) {
   float ar, ag, ab;
-  if (k <= 0.01f || r.h <= 0.0f) return;
+  if (k <= 0.01f || r.h <= 0.0f || !ajustes_vidro_contorno()) return;   // o foco e a placa e o tamanho
   ajustes_acento(&ar, &ag, &ab);
   gfx_anel(r, raio / r.h, (float)NV_FOCUS_RING_W, ar, ag, ab, k * a);
 }
@@ -739,7 +764,7 @@ static void anelFocoSeparado(GfxRect r, float raio, float k, float a) {
   float w = (float)NV_FOCUS_RING_W;
   GfxRect f = { r.x - w, r.y - w, r.w + 2.0f * w, r.h + 2.0f * w };
   GfxRect o = { f.x - w, f.y - w, f.w + 2.0f * w, f.h + 2.0f * w };
-  if (k <= 0.01f) return;
+  if (k <= 0.01f || !ajustes_vidro_contorno()) return;
   gfx_anel(f, (raio + w) / f.h, w, GFX_TOK_RGB(NV_C_BG_NEUTRAL), k * a);
   anelFoco(o, raio + 2.0f * w, k, a);
 }
@@ -782,8 +807,8 @@ static void alvo(GfxRect r, int id) {
   if (aberto && !lendoAnterior && !gfx_transformado() && !gfx_mini_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, NULL, id, 0);
 }
 
-// Superficie focavel: $glass-key em repouso; no foco, $glass-seg-on com o anel
-// do acento. A tinta nunca inverte. O fio $glass-divider fica so nos cartoes de
+// Superficie focavel: $glass-key em repouso; no foco, $glass-seg-on (o anel do
+// acento so com o contorno ligado). A tinta nunca inverte. O fio $glass-divider fica so nos cartoes de
 // acompanhamento e no chip de importar, como nas pranchas.
 static void superficie(GfxRect r, float raio, int fio, float k, float a) {
   corRet(r, raio, NV_C_GLASS_KEY, (1.0f - k) * a);
@@ -841,7 +866,7 @@ static void status(float x, float y, float larg, int tipo, const char *s, float 
 static void pilula(GfxRect r, const char *rot, const char *ic, float k, unsigned repouso, float a) {
   float ar, ag, ab, iw = ic ? 24.0f + (float)NV_SP_BUTTONS : 0.0f, x;
   unsigned tinta = ajustes_tinta_sobre_acento();
-  int cr, cg, cb;
+  float tom[3], ta;
   TxtLinha l;
   ajustes_acento(&ar, &ag, &ab);
   int papel = fluxo00_padrao(ar, ag, ab);
@@ -857,17 +882,19 @@ static void pilula(GfxRect r, const char *rot, const char *ic, float k, unsigned
     if (papel) fluxo00_papel(r, r.h * 0.5f, k * a);
     else gfx_cor(r, 0.5f, ar, ag, ab, k * a);
   }
-  // A cor do texto troca em DEGRAU em 0,5: ela faz parte da chave do cache.
-  if (k >= 0.5f) { cr = (int)((tinta >> 16) & 255u); cg = (int)((tinta >> 8) & 255u); cb = (int)(tinta & 255u); }
-  else { cr = (int)((repouso >> 24) & 255u); cg = (int)((repouso >> 16) & 255u); cb = (int)((repouso >> 8) & 255u); }
+  // A linha e branca e a cor entra no desenho: o texto acompanha a luz sem degrau.
+  tom[0] = anim_mistura(GFX_TOK_R(repouso), ((tinta >> 16) & 255u) / 255.0f, k);
+  tom[1] = anim_mistura(GFX_TOK_G(repouso), ((tinta >> 8) & 255u) / 255.0f, k);
+  tom[2] = anim_mistura(GFX_TOK_B(repouso), (tinta & 255u) / 255.0f, k);
+  ta = anim_mistura(GFX_TOK_A(repouso), 1.0f, k);
   // A pilula em foco escreve em 700, como na prancha; o peso troca com a tinta.
-  l = txt_linha_corta(k >= 0.5f ? fluxo00_txt(NV_TXT_LABEL_SIZE, 700) : CM_TXT(LABEL), rot, cr, cg, cb, 255, r.w - 32.0f - iw);
+  l = txt_linha_corta(k >= 0.5f ? fluxo00_txt(NV_TXT_LABEL_SIZE, 700) : CM_TXT(LABEL), rot, 255, 255, 255, 255, r.w - 32.0f - iw);
   x = r.x + (r.w - iw - l.w) * 0.5f;
   if (ic) {
-    gfx_icone((GfxRect){ x, r.y + (r.h - 24.0f) * 0.5f, 24.0f, 24.0f }, ic, cr / 255.0f, cg / 255.0f, cb / 255.0f, a);
+    gfx_icone((GfxRect){ x, r.y + (r.h - 24.0f) * 0.5f, 24.0f, 24.0f }, ic, tom[0], tom[1], tom[2], a);
     x += iw;
   }
-  txt_desenhar_alpha(l, x, r.y + (r.h - l.h) * 0.5f, a * (k >= 0.5f ? 1.0f : GFX_TOK_A(repouso)));
+  txt_desenhar_tom(l, x, r.y + (r.h - l.h) * 0.5f, tom[0], tom[1], tom[2], a * ta);
 }
 
 // A inicial do nome (um caractere UTF-8), em maiuscula quando e ASCII.
@@ -951,10 +978,8 @@ static void linha_opcao(GfxRect r, float k, const char *letra, const char *ic, c
 
 static float entradaItem(int i, GfxRect *r) {
   if (lendoAnterior || ajustes_animacoes_reduzidas()) return 1;
-  float t = fmaxf(0, tempoPasso - fminf(i + 1, 7) * NV_MOTION_STAGGER_MS / 1000.0f);
-  float w = NV_MOTION_GLIDE_W * t;
-  float p = 1 - (1 + w) * expf(-w);
-  r->y += (1 - p) * NV_MOTION_ENTER_DY * 0.5f;
+  float p = anim_chegar_item(tempoPasso, i + 1);
+  r->y += (1 - p) * NV_MOTION_ENTER_DY;
   return p;
 }
 
@@ -969,6 +994,8 @@ static void desenha_passo0(float a) {
     float k = esperaTeclado ? 0.0f : focoAnim[id];   // o anel e do teclado aberto
     if (id >= B_VOLTAR) continue;
     float op = a * entradaItem(i, &r);
+    // Linha larga nao cresce: acende e afunda no OK. O rosto cresce ate o vizinho.
+    GfxTransforma tr = cmIni(r, id, id >= I_COR0 && id < I_COR0 + COMECAR_CORES ? NV_MOTION_FOCUS_FACE : 1.0f);
     if (id == I_NOME) {
       superficie(r, (float)NV_R_CONTAINER, 0, k, op);
       if (dados.nome[0]) {
@@ -981,12 +1008,12 @@ static void desenha_passo0(float a) {
             r.x + 452.0f, r.y + 32.5f, 340.0f, AL_DIR, op);
     } else if (id >= I_COR0 && id < I_COR0 + COMECAR_CORES) {
       int c = id - I_COR0;
-      float g = r.w * ((float)NV_FOCUS_SCALE - 1.0f) * 0.5f * k;
-      GfxRect d = { r.x - g, r.y - g, r.w + 2.0f * g, r.h + 2.0f * g };
+      GfxRect d = r;
+      cmPlacaRosto(d, (float)NV_R_TILE, k, op);
       avatar(d, (float)NV_R_TILE, c, CM_TXT(TITLE), op);
       anelFocoSeparado(d, (float)NV_R_TILE, k, op);
       if (c == dados.cor) {   // cor escolhida: selo, nunca anel (o anel e do foco)
-        GfxRect s = { d.x + 58.0f + 2.0f * g, d.y - 6.0f, 28.0f, 28.0f };
+        GfxRect s = { d.x + 58.0f, d.y - 6.0f, 28.0f, 28.0f };
         corRet(s, 14.0f, NV_C_GLASS_BG, op);
         icone("aj_circle-check", s.x + 2.0f, s.y + 2.0f, 24.0f, NV_C_GLASS_FG, op);
       }
@@ -1011,6 +1038,7 @@ static void desenha_passo0(float a) {
       linha_opcao(r, k, NULL, "aj_languages", i18n("Idioma e legendas"), lng, op);
       chevron(r.x + 764.0f, r.y + 38.0f, op);
     }
+    gfx_transforma_por(tr);
     alvo(r, id);
   }
   // A previa: o perfil como vai ficar.
@@ -1078,8 +1106,10 @@ static void desenha_passo1(float a) {
     if (id >= 4) continue;
     GfxRect r = it[i].r;
     float op = a * entradaItem(i, &r);
+    GfxTransforma tr = cmIni(r, id, 1.0f);
     linha_opcao(r, focoAnim[id], OP[id].letra, OP[id].icone, i18n(OP[id].nome), i18n(OP[id].desc), op);
     chevron(r.x + 804.0f, r.y + 38.0f, op);
+    gfx_transforma_por(tr);
     alvo(r, id);
   }
   // O painel explica a opcao em foco; com o foco no rodape, a importacao em
@@ -1170,7 +1200,8 @@ static void desenha_passo2(float a) {
     const char *cod = "", *url = "";
     if (id >= B_VOLTAR) continue;
     float op = a * entradaItem(i, &r);
-    if (id >= I_CH_CW) { chip(r, id, k, op); alvo(r, id); continue; }
+    GfxTransforma tr = cmIni(r, id, cmMax(r));
+    if (id >= I_CH_CW) { chip(r, id, k, op); gfx_transforma_por(tr); alvo(r, id); continue; }
     if (id == I_TRAKT) {
       TraEstado e = cmTraEstado();
       ligado = cmTrakt();
@@ -1215,6 +1246,7 @@ static void desenha_passo2(float a) {
       else
         linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Desligado"), NV_C_GLASS_FG_66, r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, op);
     }
+    gfx_transforma_por(tr);
     alvo(r, id);
   }
   kicker("Escolhemos por você · mude se quiser", CM_X, 748.0f, a);
@@ -1308,11 +1340,21 @@ static void desenha_rodape(float a) {
   int n = montar(it), i;
   float fim = CM_X, skipX = CM_FIM;
   const char *dica = DICA[passo];
+  // Fileira de botoes soltos (movfoco.h). A foto da pagina que sai nao da outro passo.
+  static MovFoco rod;
+  int meu = foco >= B_VOLTAR && cmEmFoco(foco) ? foco - B_VOLTAR : -1;
+  if (!lendoAnterior) movfoco_passo(&rod, meu, 0, anim_dt_quadro);
+  if (!lendoAnterior && meu >= 0) rod.toqueEsc = foco_vivo_toque(&rod, meu, 1);
   for (i = 0; i < n; i++) {
     int id = it[i].id;
     if (id < B_VOLTAR) continue;
+    // "Pular tudo" mora longe, na outra ponta: ninguem abre espaco para ele.
+    int so = id == B_PULAR ? B_PULAR - B_VOLTAR : 0, ate = id == B_PULAR ? so : B_PULAR - B_VOLTAR - 1;
+    GfxTransforma tr = movfoco_ini(it[i].r, movfoco_pose_faixa(&rod, id - B_VOLTAR, MOVF_BOTAO, so, ate));
+    if (cmEmFoco(id)) gfx_transformar_sobre(0, 0, 1, cmBordaX.x, cmBordaY.x);
     pilula(it[i].r, rotulo_botao(id), botao_icone(id), focoAnim[id], NV_C_GLASS_FG_88,
            id == B_PULAR ? a * (0.72f + 0.28f * focoAnim[id]) : a);
+    movfoco_fim(tr);
     alvo(it[i].r, id);
     if (id == B_PULAR) skipX = it[i].r.x;
     else fim = fmaxf(fim, it[i].r.x + it[i].r.w);

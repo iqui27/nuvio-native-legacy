@@ -226,6 +226,12 @@ void  gfx_luz_canto(GfxRect r, float ra, float cx, float cy, float alc,
   (void)r; (void)ra; (void)cx; (void)cy; (void)alc; (void)cr; (void)cg; (void)cb; (void)ca;
 }
 void  gfx_vidro_painel(GfxRect r, float ra, float d, float a) { (void)r; (void)ra; (void)d; (void)a; }
+GfxTransforma gfx_transforma_ler(void) { GfxTransforma t; memset(&t, 0, sizeof t); return t; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) { (void)cx; (void)cy; (void)s; (void)dx; (void)dy; }
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) {}
+int  ajustes_vidro_contorno(void) { return 0; }
 void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry, int n, const float *pos, const unsigned *cor) {
   assert(r.w > 0 && r.h > 0 && cx == 0.5f && cy == 0.5f && rx == 0.5f && ry == 0.5f);
   assert(n == 3 && pos[2] == 1 && (cor[2] & 255u) == 0);
@@ -531,8 +537,8 @@ static void testarMotionM5(void) {
   for (int i = 0; i < 10; i++)
     pausao_atualizar(0.016f, 64000u + (Uint32)i * 16u, 1, 0, "tt11280740", 1, 4, "", "");
   a60 = pausao_anim_alfa();
-  // M5: expo-out de 320 ms; na metade do tempo a curva vale 1 - 2^-5.
-  assert(fabsf(a60 - 0.969f) < 0.02f && pausao_anim_desloc() > 0.0f);
+  // Entrada pela tabela (MOV_CHEGAR, w 15): aos 160 ms, 1 - (1 + 2,4) e^-2,4.
+  assert(fabsf(a60 - 0.692f) < 0.03f && pausao_anim_desloc() > 0.0f);
 
   pausao_fechar();
   pausao_atualizar(1.0f / 120.0f, 70000u, 1, 0, "tt11280740", 1, 4, "", "");

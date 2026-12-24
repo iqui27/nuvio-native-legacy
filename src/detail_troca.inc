@@ -3,6 +3,7 @@
 #ifndef NV_DETAIL_TROCA_INC
 #define NV_DETAIL_TROCA_INC
 #include "focovivo.h"
+#include "movimento.h"
 #include "gfx.h"
 #include "text.h"
 #include "layout.h"
@@ -54,21 +55,35 @@ static inline float arteChega(const char *url, int pronta) {
   anim_politica_reduzida = red;
   return v;
 }
+// SUPERFICIE QUE ABRE E FECHA (folha, painel, menu): cresce na mola da folha e sai
+// duas vezes mais rapido, sem repique. Passa um pouco de 1 ao chegar: quem usa para
+// opacidade corta com anim_clamp. Reduzido: a fusao de 120 ms.
+static inline float cbFolha(float *v, float e, int aberta, float dt) {
+  if (anim_politica_reduzida) { *v = 0.0f; return cbRampa(anim_clamp(e, 0.0f, 1.0f), aberta ? 1.0f : 0.0f, dt, 1.0f); }
+  return aberta ? mov_mola_assenta(v, e, 1.0f, dt, MOV_FOLHA) : fmaxf(0.0f, mov_mola_assenta(v, e, 0.0f, dt, MOV_SAIR));
+}
+// O OK esta apertado EM CIMA deste item? O toque que abriu a tela nao afunda o item
+// que ela ja mostra em foco (focovivo.h). E o `apertado` das linhas de movfoco.h.
+static inline int focoApertado(const void *dono, int item) {
+  int novo;
+  return foco_toque_g.ap && foco_vivo_acha(dono, item, &novo)->toque == foco_toque_g.id;
+}
 // TROCA DE TEXTO NO MESMO LUGAR (MOVIMENTO.md, regra 5): o antigo sai em 80 ms e
-// o novo entra em 160. Com a tecla presa o texto so troca, sem apagar: ele
-// corre junto com o foco e nunca some nem pisca. A opacidade e estado, e nao
-// conta do relogio: inverter no meio parte de onde estava.
+// o novo chega na mola do texto, subindo NV_MOTION_TEXT_DY. Com a tecla presa o
+// texto so troca, sem apagar: ele corre junto com o foco e nunca some nem pisca.
+// A opacidade de quem sai e estado, e nao conta do relogio: inverter no meio parte
+// de onde estava.
 #define CB_TROCA_SAI_MS   80.0f
 #define CB_TROCA_ENTRA_MS 160.0f
 #define CB_TROCA_CORRE_S  0.12f   // repeticao da TV: 50 ms
-typedef struct { float ent, sai, t; } CbTroca;
-#define CB_TROCA_PRONTA { 1.0f, 0.0f, 9.0f }
+typedef struct { float ent, sai, t, seg; } CbTroca;   // seg: desde que o novo comecou a chegar
+#define CB_TROCA_PRONTA { 1.0f, 0.0f, 9.0f, 9.0f }
 // Devolve 1 quando quem chamou deve guardar o item que sai.
 static inline int cbTrocaVai(CbTroca *c) {
   int corre = c->t < CB_TROCA_CORRE_S;
   c->t = 0.0f;
   if (corre) return 0;
-  c->sai = c->ent; c->ent = 0.0f;
+  c->sai = c->ent; c->ent = c->seg = 0.0f;
   return 1;
 }
 static inline void cbTrocaPasso(CbTroca *c, float dt) {
@@ -76,16 +91,20 @@ static inline void cbTrocaPasso(CbTroca *c, float dt) {
   float meio = (float)NV_MOTION_FADE_REDUCED_MS * 0.5f;   // reduzido: um sai, depois o outro entra
   c->t += dt;
   c->sai = fmaxf(0.0f, c->sai - dt * 1000.0f / (red ? meio : CB_TROCA_SAI_MS));
-  if (red ? c->sai <= 0.0f : c->ent > 0.0f || c->sai <= 0.25f) c->ent = fminf(1.0f, c->ent + dt * 1000.0f / (red ? meio : CB_TROCA_ENTRA_MS));
+  if (red) { if (c->sai <= 0.0f && (c->ent = fminf(1.0f, c->ent + dt * 1000.0f / meio)) >= 1.0f) c->seg = 9.0f; }
+  else if (c->seg > 0.0f || c->sai <= 0.25f) {
+    if (c->seg < 9.0f) c->seg += dt;
+    c->ent = anim_curva_mola(c->seg, (float)NV_MOTION_TEXT_W);
+  }
 }
-// As linhas do bloco entram uma atras da outra dentro dos mesmos 160 ms.
+// As linhas do bloco entram uma atras da outra, no passo da cascata do app.
 static inline float cbTrocaLinha(const CbTroca *c, int i) {
-  return anim_politica_reduzida ? c->ent : anim_suave(c->ent * 1.4f - 0.2f * (float)i);
+  return anim_politica_reduzida ? c->ent : anim_curva_mola(c->seg - (float)i * NV_MOTION_STAGGER_MS / 1000.0f, (float)NV_MOTION_TEXT_W);
 }
-static inline float cbTrocaDy(float e) { return anim_politica_reduzida ? 0.0f : (1.0f - e) * (float)NV_MOTION_ENTER_DY; }
+static inline float cbTrocaDy(float e) { return anim_politica_reduzida ? 0.0f : (1.0f - e) * (float)NV_MOTION_TEXT_DY; }
 // Linha curta que muda de valor no mesmo lugar ("3 de 12", o nome da faixa):
-// percebe a troca sozinha e cruza o valor antigo com o novo. `dir`: x e a
-// borda direita. Devolve a largura do valor novo.
+// percebe a troca sozinha e cruza o valor antigo com o novo. `dir`: 1 = x e a
+// borda direita, 2 = x e o centro. Devolve a largura do valor novo.
 typedef struct { char s[2][256]; CbTroca c; unsigned q; } CbTxt;
 static inline float cbTextoVivo(CbTxt *v, TxtEstilo est, const char *s, unsigned cor, float x, float y, float larg, int dir, float a) {
   float w = 0.0f;
@@ -105,7 +124,7 @@ static inline float cbTextoVivo(CbTxt *v, TxtEstilo est, const char *s, unsigned
     TxtLinha l;
     if (!v->s[k][0] || (k && ak <= 0.002f)) continue;
     l = linhaTinta(est, v->s[k], cor, larg);
-    if (ak > 0.002f) linhaPintar(l, cor, dir ? x - (float)l.w : x, y, ak);
+    if (ak > 0.002f) linhaPintar(l, cor, dir ? x - (float)l.w * (dir == 2 ? 0.5f : 1.0f) : x, k ? y : y + cbTrocaDy(v->c.ent), ak);
     if (!k) w = (float)l.w;
   }
   return w;

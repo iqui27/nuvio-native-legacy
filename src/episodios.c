@@ -73,6 +73,7 @@ static float anim, scroll;
 // Velocidade da rolagem de 2a ordem (anim_mola2): partida macia, como na home.
 static float velScroll;
 // TROCAR DE TEMPORADA: a lista antiga sai e a nova entra no lugar (detail_troca.inc).
+static AnimBorda epBordaX, epBordaY, vmBorda;   // seta alem da ponta: a lista (e o menu) cede e volta
 static CbTroca epTroca = CB_TROCA_PRONTA;
 static int epAntes;          // a temporada que sai
 static float epAntesScroll;
@@ -705,9 +706,9 @@ static void ponteiroVmFora(int a, int b) { (void)a; (void)b; vmAberto = 0; if (v
 static float menuAltura(void) { return ctx_menu_altura(vmOpcoes()) + (vmSo && !vmModoTemp ? 30 : 0); }
 static float menuLargura(float cabe) { return vmLarg < cabe ? vmLarg : cabe; }
 
-// As molas do menu: a de abertura e a do foco de cada linha. O painel da
-// temporada anda na mola da pilula da ilha (movimento.h) — a forma repica um
-// pouco, o texto nao —; o menu comum, na das telas, como o do cartaz.
+// As molas do menu: a de abertura e a do foco de cada linha. Toda forma do menu (o
+// painel da temporada, o da TV e o comum) abre na mola da folha e fecha duas vezes
+// mais rapido; reduzido, fusao de 120 ms (cbFolha).
 static void menuAtualizar(float dt) {
   int i, red = ajustes_animacoes_reduzidas();
   if (vmTransicao<1) { vmTransicao+=dt/.180f; if (red || anim_politica_reduzida || vmTransicao>1) vmTransicao=1; }
@@ -742,23 +743,13 @@ static void menuAtualizar(float dt) {
       float width=vmLarg; montarRotulos(); vmLarg=width;
     }
   }
-  float alvo = vmAberto ? 1.0f : 0.0f;
-  // E-08 / movimento reduzido (Fluxo 02, Lote 6): na TV o menu NAO salta para
-  // o estado final — entra e sai num fade de 120 ms, como o More.
-  if (vmTv() && vmSo && !vmModoTemp) {
-    if (red || anim_politica_reduzida) {
-      float passo = dt / 0.120f;
-      vmAnim += (vmAberto ? passo : -passo);
-      if (vmAnim < 0.0f) vmAnim = 0.0f;
-      if (vmAnim > 1.0f) vmAnim = 1.0f;
-      vmAnimV = 0.0f;
-    } else vmAnim = anim_mola(vmAnim, alvo, dt, NV_MOLA_TELA);
-  }
-  else if (red) { vmAnim = alvo; vmAnimV = 0.0f; }
-  else if (vmPainel()) {
-    vmAnim = mov_mola_assenta(&vmAnimV, vmAnim, alvo, dt, MOV_PILULA_W, MOV_PILULA_Z);
-    if (vmAnim < 0.0f) { vmAnim = 0.0f; vmAnimV = 0.0f; }
-  } else vmAnim = anim_mola(vmAnim, alvo, dt, NV_MOLA_TELA);
+  // E-08 / movimento reduzido (Fluxo 02, Lote 6): o menu NAO salta para o estado
+  // final — entra e sai num fade de 120 ms, como o More.
+  { int politica = anim_politica_reduzida;
+    anim_politica_reduzida = politica || red;
+    vmAnim = cbFolha(&vmAnimV, vmAnim, vmAberto, dt);
+    anim_politica_reduzida = politica; }
+  anim_borda_passo(&vmBorda, dt, red);
   for (i = 0; i < VM_N + 4; i++) {
     float f = vmAberto && !vmFeito && i == vmFoco ? 1.0f : 0.0f;
     vmFocoAnim[i] = red ? f : anim_mola(vmFocoAnim[i], f, dt, NV_MOLA_FOCO);
@@ -799,7 +790,11 @@ static void menuTvDesenhar(GfxRect area, float a) {
     m.y = vmAncora.y - 40.0f;
     if (m.y + mh > NV_TELA_H - VM_BORDA) m.y = NV_TELA_H - VM_BORDA - mh;
     if (m.y < VM_BORDA) m.y = VM_BORDA;
+    // Chega do lado do cartao, com um repique curto; nada viaja com o reduzido.
+    if (!ajustes_animacoes_reduzidas() && !anim_politica_reduzida)
+      m.x += (1.0f - vmAnim) * (m.x < vmAncora.x ? (float)NV_MOTION_ENTER_DY : -(float)NV_MOTION_ENTER_DY);
   }
+  m.y += vmBorda.x;
   if (vmAberto && ponteiro_ativo() && a > .5f) {
     ponteiro_camada();
     if (!vmFeito) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroVmFora, 0, 0);
@@ -864,6 +859,8 @@ static void menuTvDesenhar(GfxRect area, float a) {
     }
     GfxRect r = { x, y, w, VMTV_LINHA };
     if (vmAberto && a > .5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroVmOpcao, NULL, i, 0);
+    // Linha larga: acende no lugar e so afunda com o OK.
+    GfxTransforma tr = gfx_item_ini(r, foco_vivo_escala(vmFocoAnim, i, i == vmFoco, 1.0f));
     if (modo == VM_PLAY) {
       // Play em acento com brilho quando focada; em repouso, a mesma pilula
       // apagada em vidro.
@@ -882,6 +879,7 @@ static void menuTvDesenhar(GfxRect area, float a) {
     } else {
       ctx_menu_linha(r, vmLin[i].rot, vmLin[i].icone, vmFocoAnim[i], a, -1.0f);
     }
+    gfx_transforma_por(tr);
     y += VMTV_LINHA + 4.0f;
   }
 }
@@ -936,7 +934,7 @@ static void painelDesenhar(float a) {
     else gfx_cor(r, rr, fr, fg, fb, a); }
   if (ca < 0.01f) return;
   gfx_recorte(r.x, r.y, r.w, r.h);
-  { float y0 = f.y + PT_PAD + c.h + PT_PAD - (1.0f - ca / (a > 0.01f ? a : 1.0f)) * 14.0f;
+  { float y0 = f.y + PT_PAD + c.h + PT_PAD - (1.0f - ca / (a > 0.01f ? a : 1.0f)) * 14.0f + vmBorda.x;
     if (vmFeito) {
       // A confirmacao no lugar das linhas: o check e a frase, e o painel fecha.
       // A frase ("12 episódios marcados como assistidos") e mais comprida que
@@ -950,7 +948,9 @@ static void painelDesenhar(float a) {
     } else for (i = 0; i < VT_N; i++) {
       GfxRect ln = { f.x + PT_PAD, y0 + (float)i * passo, f.w - PT_PAD * 2.0f, passo - 4.0f };
       if (vmAberto && e > 0.5f) ponteiro_alvo(ln.x, ln.y, ln.w, ln.h, ponteiroVmOpcao, NULL, i, 0);
-      ctx_menu_linha(ln, vmLin[i].rot, vmLin[i].icone, vmFocoAnim[i], ca, ti);
+      { GfxTransforma tr = gfx_item_ini(ln, foco_vivo_escala(vmFocoAnim, i, i == vmFoco, 1.0f));
+        ctx_menu_linha(ln, vmLin[i].rot, vmLin[i].icone, vmFocoAnim[i], ca, ti);
+        gfx_transforma_por(tr); }
     } }
   gfx_sem_recorte();
 }
@@ -1014,6 +1014,7 @@ static void menuDesenhar(GfxRect area, float a0) {
       comentarios.y = m.y;
     }
   }
+  m.y += vmBorda.x;
   if (vmAberto && ponteiro_ativo() && a > .5f) {
     ponteiro_camada();
     if (!vmFeito) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroVmFora, 0, 0);
@@ -1052,7 +1053,9 @@ static void menuDesenhar(GfxRect area, float a0) {
       GfxRect line={m.x+14,m.y+123+i*ctx_menu_passo(),m.w-28,60};
       if (vmAberto && !vmFeito && a>.5f) ponteiro_alvo(line.x,line.y,line.w,line.h,ponteiroVmOpcao,NULL,i,0);
       line.x+=slide;
+      GfxTransforma tr = gfx_item_ini(line, foco_vivo_escala(vmFocoAnim, i, i == vmFoco, 1.0f));
       ctx_menu_linha(line,vmLin[i].rot,vmLin[i].icone,vmFocoAnim[i],content*(vmFeito?.35f:1),1);
+      gfx_transforma_por(tr);
     }
   } else ctx_menu_desenhar(m, vmCab, i18n(meta), vmFeito ? 0.8f : 0.5f, vmLin, vmOpcoes(), vmFocoAnim,
                     vmFeito ? 0.35f : 1.0f, a, vmAberto && !vmFeito ? ponteiroVmOpcao : NULL, NULL);
@@ -1099,12 +1102,14 @@ static void menuEvento(const SDL_Event *ev) {
     // nao e um alvo (a E-08 nao tem navegacao por cabecalho): para no Play.
     int piso = vmTv() ? 0 : (vmSo && !vmModoTemp ? -1 : 0);
     for (int alvo = vmFoco - 1; alvo >= piso; alvo--)
-      if (alvo < 0 || vmFocavel(alvo)) { vmFoco = alvo; break; }
+      if (alvo < 0 || vmFocavel(alvo)) { vmFoco = alvo; return; }
+    if (!ev->key.repeat) anim_borda_bater(&vmBorda, -1.0f);
     return;
   }
   if (ko == SDLK_DOWN) {
     for (int alvo = vmFoco + 1; alvo < vmOpcoes(); alvo++)
-      if (vmFocavel(alvo)) { vmFoco = alvo; break; }
+      if (vmFocavel(alvo)) { vmFoco = alvo; return; }
+    if (!ev->key.repeat) anim_borda_bater(&vmBorda, 1.0f);
     return;
   }
   if (vmFeito) { vmAberto = 0; vmFeito = 0; return; }   // qualquer tecla encerra a confirmacao
@@ -1231,13 +1236,15 @@ void episodios_evento(const SDL_Event *ev) {
     aberto = 0; return;
   }
   int nt = nTemporadas(), n = nLinhas();
+  if (!ev->key.repeat && ((k == SDLK_UP && grupo == -1) || (k == SDLK_DOWN && grupo == 1 && foco >= n - 1)))
+    anim_borda_bater(&epBordaY, k == SDLK_DOWN ? 1.0f : -1.0f);
   if (k == SDLK_UP) { if (grupo == 1 && foco > 0) foco--; else grupo--; }
   if (k == SDLK_DOWN) { if (grupo < 1) grupo++; else if (foco < n - 1) foco++; }
   if (grupo < -1) grupo = -1;
   // ESQUERDA/DIREITA TROCAM DE TEMPORADA TAMBEM COM O FOCO NUM EPISODIO (dono,
   // 03/10): a lista e vertical, entao os lados nao tem outro uso ali. O foco
   // continua na lista (no primeiro episodio da temporada nova); nas pontas
-  // (primeira/ultima temporada) nada acontece.
+  // (primeira/ultima temporada) a lista cede para o lado e volta.
   if (grupo >= 0 && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
     int nova = temporada + (k == SDLK_RIGHT ? 1 : -1);
     if (nova >= 0 && nova < nt) {
@@ -1248,7 +1255,7 @@ void episodios_evento(const SDL_Event *ev) {
       // quadro, quando a lista ja e a dela).
       localizarAtual = 0; semMolaScroll = 1;
       desc_episodios(titulo, numTemporada(temporada));
-    }
+    } else if (!ev->key.repeat) anim_borda_bater(&epBordaX, k == SDLK_RIGHT ? 1.0f : -1.0f);
   }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
     if (grupo == -1) aberto = 0;
@@ -1313,6 +1320,8 @@ void episodios_atualizar(float dt) {
   semMolaScroll = 0;
   segFoc = anim_politica_reduzida ? (grupo == 0 ? 1.0f : 0.0f) : anim_mola(segFoc, grupo == 0 ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
   cbTrocaPasso(&epTroca, dt);
+  anim_borda_passo(&epBordaX, dt, anim_politica_reduzida);
+  anim_borda_passo(&epBordaY, dt, anim_politica_reduzida);
 }
 // PONTEIRO (#99) na folha: linha e "Fechar" focam como as setas; a aba de
 // temporada troca so no CLIQUE (trocar ao passar por cima recarregaria a lista
@@ -1375,6 +1384,8 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
     float b = y + row.h > base ? base : y + row.h;
     if (b > t) ponteiro_alvo(row.x, t, row.w, b - t, ponteiroEpLinha, NULL, i, 0);
   }
+  // Linha larga: nao cresce, so afunda com o OK (placa, still e texto juntos).
+  GfxTransforma item = gfx_item_ini(row, foco_vivo_escala(&epTroca, ep->temporada * 1000 + ep->episodio, aberto && grupo == 1 && i == foco, 1.0f));
   if (selF > 0.005f) plrui_linha_foco(row, 22.0f, ra * selF);
   const char *arte = ep->thumb[0] ? ep->thumb : (ci ? ci->backdrop : "");
   GLuint tex = tex_obter_larg(arte, 240);
@@ -1454,6 +1465,7 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
         sinopse_bloco_corta(TXT_ILHA_APOIO, ep->sinopse, 243, 242, 239, tx, ty, w, 23.0f, ra * 0.5f * selF, 2);
     }
   }
+  gfx_transforma_por(item);
 }
 
 #ifdef NV_TOUCH_UI
@@ -1499,7 +1511,7 @@ static float toqueEpTemporada(int i, int desenhar, float x, float y, float a) {
 static void corpoIlha(GfxRect c, float a, void *u) {
   const CatItem *ci;
   GfxRect ilha = { c.x, c.y - 64.0f, c.w, c.h + 64.0f };
-  float x0 = c.x + EP_PAD_X, w = c.w - EP_PAD_X * 2.0f, y = c.y + EP_PAD_Y, topo, base;
+  float x0 = c.x + EP_PAD_X + epBordaX.x, w = c.w - EP_PAD_X * 2.0f, y = c.y + EP_PAD_Y + epBordaY.x, topo, base;
   int ptr, n, i;
   (void)u;
   revalidar();
@@ -1513,11 +1525,15 @@ static void corpoIlha(GfxRect c, float a, void *u) {
   // CABECALHO: kicker com a serie, "Episodios"; o fechar e um disco (grupo -1).
   txt_desenhar_alpha(txt_linha(TXT_ILHA_PERGUNTA, "Episódios", 243, 242, 239, 255), x0 + 10.0f, y, a);
   { GfxRect d = { x0 + w - 10.0f - 56.0f, y - 7.0f, 56.0f, 56.0f };
-    int f = grupo == -1;
-    float k = f ? plrui_tinta() / 255.0f : 0.85f;
-    if (f) plrui_pilula_foco(d, a); else plrui_botao_repouso(d, a);
+    int foc = aberto && grupo == -1;
+    float f = foco_vivo(&segFoc, 0, foc), k = anim_mistura(0.85f, plrui_tinta() / 255.0f, f);
+    GfxTransforma tr;
+    if (ptr) ponteiro_alvo(d.x, d.y, d.w, d.h, ponteiroEpFechar, NULL, 0, 0);
+    tr = gfx_item_ini(d, foco_vivo_escala(&segFoc, 0, foc, NV_MOTION_FOCUS_CIRCLE));
+    if (f < 1.0f) plrui_botao_repouso(d, a);
+    if (f > 0.0f) plrui_pilula_foco(d, a * f);
     gfx_icone((GfxRect){ d.x + 16.0f, d.y + 16.0f, 24.0f, 24.0f }, "pl_x", k, k, k, a);
-    if (ptr) ponteiro_alvo(d.x, d.y, d.w, d.h, ponteiroEpFechar, NULL, 0, 0); }
+    gfx_transforma_por(tr); }
   y += EP_TIT_H + 14.0f;
   // TEMPORADAS no segmentado, com a contagem de episodios das que a lista ja
   // tem; uma janela que cabe na ilha, comecando antes da selecionada.
@@ -1585,9 +1601,11 @@ static void corpoIlha(GfxRect c, float a, void *u) {
     temporada = t; foco = fo;
   }
   for (i = 0; i < n; i++) {
-    float yl = topo + i * EP_ROW - scroll;
+    float yl = topo + i * EP_ROW - scroll, e;
     if (yl + EP_ROW < topo || yl > base) continue;
-    linhaEp(i, ci, x0, w, yl, topo, base, ptr, a * anim_suave(epTroca.ent));
+    // A temporada nova chega linha a linha, depois que a antiga saiu.
+    e = cbTrocaLinha(&epTroca, i - (int)(scroll / EP_ROW));
+    linhaEp(i, ci, x0, w, yl + cbTrocaDy(e), topo, base, ptr, a * e);
   }
   if (!n) txt_bloco(TXT_ILHA_TEXTO, desc_episodios_carregando(titulo) ?
     "Carregando episódios…" : "Episódios indisponíveis. Selecione a temporada e pressione OK para tentar novamente.",

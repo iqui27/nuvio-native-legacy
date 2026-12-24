@@ -7,6 +7,7 @@
 #include "ajustes.h"
 #include "anim.h"
 #include "focovivo.h"
+#include "movimento.h"
 #include "f07_motion.h"
 #include "f07_hubdiario.h"
 #include "corviva.h"
@@ -505,6 +506,18 @@ static int focoNaZona(int zona) {
   return S.zona == zona && !paginaCoberta();
 }
 
+// O TAMANHO sai do mesmo foco (movimento.h), com a mola que passa um pouco e volta; a luz
+// fica em focoA/foco_vivo. O alvo do ponteiro e sempre o do repouso.
+static AnimBorda duBordaX, duBordaY;   // seta alem do ultimo item
+static float duFolhaForma, duFolhaVel;   // o tamanho da folha, na mola das folhas
+static GfxTransforma duIni(GfxRect r, const void *dono, int item, int em, float max) {
+  GfxTransforma t = gfx_item_ini(r, foco_vivo_escala(dono, item, em, max));
+  if (em && (duBordaX.x != 0.f || duBordaY.x != 0.f)) gfx_transformar_sobre(0, 0, 1, duBordaX.x, duBordaY.x);
+  return t;
+}
+// Cresce o padrao ate encostar no vizinho, a `vao` de distancia.
+static float duMax(float w, float vao) { return fminf(NV_FOCUS_SCALE, 1.f + 2.f * vao / w); }
+
 static int focoIdDe(int zona, int idx) {
   if (zona == Z_MURAL) return idx >= 0 && idx < 8 ? idx : -1;
   if (zona == Z_FILTROS) return idx >= 0 && idx < DF_N ? DU_FOCO_FILTRO + idx : -1;
@@ -512,6 +525,8 @@ static int focoIdDe(int zona, int idx) {
   if (zona == Z_CAB) return idx == CAB_COFRE ? DU_FOCO_COFRE : DU_FOCO_MES;
   return -1;
 }
+
+static int emFocoId(int id) { return !paginaCoberta() && focoIdDe(S.zona, S.focoIdx) == id; }
 
 static int mesmoRegistro(const DiarioEntrada *a, const DiarioEntrada *b) {
   return a && b && a->quando == b->quando &&
@@ -1202,6 +1217,7 @@ static void desenharCabecalho(float a, int ptr, int titulo) {
     int pw = txt_largura_familia(papelBodyL(), per, txt_fonte_interface());
     float mw = 48.0f + (float)pw + 48.0f;
     GfxRect mr = { DU_MES_X, DU_MES_Y, mw, 48.0f };
+    GfxTransforma t = duIni(mr, S.focoA, DU_FOCO_MES, emFocoId(DU_FOCO_MES), duMax(mw, 12.f));
     {
       float fv = focoValor(DU_FOCO_MES);
       if (fv > 0.02f) {
@@ -1216,6 +1232,7 @@ static void desenharCabecalho(float a, int ptr, int titulo) {
     gfx_icone((GfxRect){ mr.x + mw - 36.0f, mr.y + 12.0f, 24.0f, 24.0f }, "pl_chevron-right",
               hr, hg, hb,
               (noLim ? GFX_TOK_A(NV_C_GLASS_FG_45) : emMes ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88)) * a);
+    gfx_transforma_por(t);
     if (ptr) {
       ponteiro_alvo(mr.x, mr.y, mr.w * 0.5f, mr.h, NULL, ptrCab, Z_CAB, CAB_MES_ANT);
       if (!noLim) ponteiro_alvo(mr.x + mr.w * 0.5f, mr.y, mr.w * 0.5f, mr.h, NULL, ptrCab, Z_CAB, CAB_MES_PROX);
@@ -1237,6 +1254,7 @@ static void desenharCabecalho(float a, int ptr, int titulo) {
     float pw = DU_CHIP_H + (float)cw1 + NV_R_COMPACT + (float)cw2 + NV_R_PANEL_LG;
     float px = DU_PAGE_X + DU_PAGE_W - 2 * NV_R_TILE - pw;
     GfxRect cr = { px, DU_COFRE_Y, pw, 56.0f };
+    GfxTransforma t = duIni(cr, S.focoA, DU_FOCO_COFRE, emFocoId(DU_FOCO_COFRE), duMax(pw, 12.f));
     { float fv = focoValor(DU_FOCO_COFRE);
       if (fv < 0.98f) corTok(cr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
       if (fv > 0.02f) plrui_linha_foco(cr, 28.0f, a * fv); }
@@ -1246,6 +1264,7 @@ static void desenharCabecalho(float a, int ptr, int titulo) {
               hr, hg, hb, 0.85f * a);
     escreverTokBruta(papelBodyL(), cofLbl, NV_C_GLASS_FG, cr.x + DU_CHIP_H, cr.y + 14.f, (float)cw1 + 8.0f, a);
     escreverTokBruta(papelCap(), stLbl, stCor, cr.x + DU_CHIP_H + (float)cw1 + NV_R_COMPACT, cr.y + 19.0f, (float)cw2 + 8.0f, a);
+    gfx_transforma_por(t);
     if (ptr) ponteiro_alvo(cr.x, cr.y, cr.w, cr.h, NULL, ptrCab, Z_CAB, CAB_COFRE);
   }
 }
@@ -1261,6 +1280,8 @@ static void desenharRitmoTopo(float a, int ptr) {
   acento(&ar, &ag, &ab);
 
   (void)em;
+  // Faixa larga nao cresce: acende e afunda no OK.
+  GfxTransforma t = duIni((GfxRect){ x, y, w, h }, S.focoA, DU_FOCO_RITMO, emFocoId(DU_FOCO_RITMO), 1.f);
   if (focoValor(DU_FOCO_RITMO) > 0.02f)
     plrui_linha_foco((GfxRect){ x, y, w, h }, 20.0f, a * focoValor(DU_FOCO_RITMO));
 
@@ -1294,6 +1315,7 @@ static void desenharRitmoTopo(float a, int ptr) {
       }
     }
   }
+  gfx_transforma_por(t);
   if (ptr) ponteiro_alvo(x, y, w, h, NULL, ptrRitmo, 0, 0);
 }
 
@@ -1310,12 +1332,14 @@ static void desenharFiltros(float a, int ptr) {
     int ativo = (S.filtro == f);
 
     float fv = focoValor(DU_FOCO_FILTRO + f);
+    GfxTransforma t = duIni(pr, S.focoA, DU_FOCO_FILTRO + f, emFocoId(DU_FOCO_FILTRO + f), duMax(pw, 10.f));
     if (ativo && fv < 0.98f) {
       corTok(pr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * (1.0f - fv));
     }
     if (fv > 0.02f) plrui_pilula_foco(pr, a * fv);
     escreverFoco(papelBodyL(), rot, ativo ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, fv, pr.x + 22.0f, pr.y + 14.f, (float)rw + 8.0f, a);
     escreverFoco(papelCap(), num, NV_C_GLASS_FG_66, fv, pr.x + 22.0f + (float)rw + 10.0f, pr.y + 18.f, (float)nw + 8.0f, a);
+    gfx_transforma_por(t);
     if (ptr) ponteiro_alvo(pr.x, pr.y, pr.w, pr.h, NULL, ptrFiltro, Z_FILTROS, f);
     x += pw + 10.0f;
   }
@@ -1467,7 +1491,9 @@ static void desenharEditorial(float a, int ptr, int paginaAtiva) {
         S.focoTravaQuadro = gfx_quadro_n;
         S.focoTravaRect = (GfxRect){ br.x, br.y + (br.h - DU_T04_H) * .5f, DU_T04_W, DU_T04_H };
       } else {
+        GfxTransforma t = duIni(br, &S.acaoLinha, i, em, duMax(bw, NV_R_COMPACT));
         desenharChip(br, rot[i], ico[i], foco_vivo(&S.acaoLinha, i, em), fmaxf(0.f, bw - natural) * .5f, em ? a : aEd);
+        gfx_transforma_por(t);
         if (ptr) ponteiro_alvo(br.x, br.y, br.w, br.h, NULL, ptrAcao, Z_ACOES, i);
       }
       bx += bw + NV_R_COMPACT;
@@ -1499,6 +1525,7 @@ static void desenharMural(float a, int ptr, int fadeT01) {
     a = em ? a0 : a0 * aCel;
     // No fade reduzido o foco troca no KEYDOWN, antes de o conteúdo entrar.
     float fc = fadeT01 ? (float)em : foco_vivo(S.itens, slot, em);
+    GfxTransforma t = duIni(cell, S.itens, slot, em, duMax(cell.w, DU_SLOT_PAD));
     if (fc > 0.005f) f07_hd_foco(cell, NV_R_CONTAINER, fc * (fadeT01 ? (float)S.aberto : em ? a0 : a));
     nomeParaUi(e, tit, sizeof tit, post, sizeof post);
     GLuint tex = post[0] ? tex_obter_larg(post, DU_SLOT_W) : 0;
@@ -1516,6 +1543,7 @@ static void desenharMural(float a, int ptr, int fadeT01) {
     formatarMetaCartao(e, meta, sizeof meta);
     escreverTokBruta(papelCap(), meta, NV_C_GLASS_FG_66,
                      cx + 2.f, cy + DU_SLOT_ART_H + DU_SLOT_PAD + NV_R_PANEL, DU_SLOT_W - 4.f, a);
+    gfx_transforma_por(t);
     if (ptr) ponteiro_alvo(cell.x, cell.y, cell.w, cell.h, NULL, ptrMural, Z_MURAL, slot);
     a = a0;
   }
@@ -1624,6 +1652,7 @@ static void desenharFolhaDias(GfxRect sh, float a, int ptr) {
     int wday = 0;
     char dCurta[32] = "", cabDia[64], durS[32];
 
+    GfxTransforma t = duIni(lr, S.diasFolha, idx, idx == S.diasSel, 1.f);
     if (f > 0.005f) plrui_linha_foco(lr, 16.0f, a * f);
     diaSemanaEpoch(S.ano, S.mes, dv->dia, &wday);
     idioma_data_curta(ajustes_idioma(), dv->dia, idioma_mes_curto(ajustes_idioma(), dv->mes - 1),
@@ -1637,6 +1666,7 @@ static void desenharFolhaDias(GfxRect sh, float a, int ptr) {
                      lr.x + 18.0f, lr.y + 44.0f, lr.w - 150.0f, a);
     escreverDirTok(papelCap(), durS, NV_C_GLASS_FG_66,
                    lr.x + lr.w - 18.0f, lr.y + 26.0f, 120.0f, a);
+    gfx_transforma_por(t);
   }
   gfx_recorte_voltar(recLista);
   (void)ptr;
@@ -1682,12 +1712,14 @@ static void desenharFolhaNota(GfxRect sh, float a, int ptr) {
     int sel = (S.folhaEnt.nota10 == n && n > 0) || (n == 0 && S.folhaEnt.nota10 == 0 && em);
     char num[16];
     float f = foco_vivo(&S.notaCol, n, em);
+    GfxTransforma t = duIni(cr, &S.notaCol, n, em, NV_MOTION_FOCUS_CIRCLE);
     corTok(cr, 0.5f, sel ? (ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON)
                          : ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.0f - f));
     if (f > 0.005f) gfx_cor(cr, 0.5f, ar, ag, ab, a * f);
     snprintf(num, sizeof num, "%d", n);
     int nw = txt_largura_familia(papelBodyL(), num, txt_fonte_interface());
     escreverFoco(papelBodyL(), num, NV_C_GLASS_FG, f, cr.x + (cr.w - (float)nw) * 0.5f, cr.y + 22.0f, 40.0f, a);
+    gfx_transforma_por(t);
     if (ptr) ponteiro_alvo(cr.x, cr.y, cr.w, cr.h, NULL, clickNota, n, 0);
   }
 
@@ -1699,6 +1731,7 @@ static void desenharFolhaNota(GfxRect sh, float a, int ptr) {
     float fr, fg, fb, fa;
     tokRgba(NV_C_GLASS_FG_88, &fr, &fg, &fb, &fa);
     float f = foco_vivo(&S.notaCol, 100, em);
+    GfxTransforma t = duIni((GfxRect){ x - 12.0f, y - 6.0f, 240.0f, 52.0f }, &S.notaCol, 100, em, NV_FOCUS_SCALE);
     if (f > 0.005f) plrui_linha_foco((GfxRect){ x - 12.0f, y - 6.0f, 240.0f, 52.0f }, 26.0f, a * f);
     gfx_icone((GfxRect){ x, y + 10.0f, 20.0f, 20.0f }, "aj_heart", fr, fg, fb, fa * a);
     float cw = escreverTok(papelBody(), i18n("Coração"), NV_C_GLASS_FG, x + 32.0f, y + 6.0f, 160.0f, a);
@@ -1708,6 +1741,7 @@ static void desenharFolhaNota(GfxRect sh, float a, int ptr) {
     gfx_cor(swR, 0.5f, ar, ag, ab, a * lig);
     corTok((GfxRect){ swR.x + 3.0f + 24.0f * lig, swR.y + 3.0f, 22.0f, 22.0f },
            0.5f, NV_C_ACCENT_INK, a);
+    gfx_transforma_por(t);
     if (ptr) ponteiro_alvo(x, y, 240.0f, 44.0f, NULL, clickCoracao, 0, 0);
   }
 
@@ -1728,11 +1762,13 @@ static void desenharFolhaNota(GfxRect sh, float a, int ptr) {
       else snprintf(rotBuf, sizeof rotBuf, "%s", i18n(TAG_ROT[t]));
 
       float f = foco_vivo(&S.notaCol, 200 + t, em);
+      GfxTransforma tr0 = duIni(tr, &S.notaCol, 200 + t, em, duMax(tr.w, 6.f));
       fundoFoco(tr, on ? (ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON)
                        : ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, f, a);
       int rw = txt_largura_familia(papelBody(), rotBuf, txt_fonte_interface());
       escreverFoco(papelBody(), rotBuf, NV_C_GLASS_FG, f,
                        tr.x + (tr.w - (float)rw) * 0.5f, tr.y + 13.0f, tr.w - 16.0f, a);
+      gfx_transforma_por(tr0);
       if (ptr) ponteiro_alvo(tr.x, tr.y, tr.w, tr.h, NULL, clickTag, t, 0);
     }
   }
@@ -1939,6 +1975,7 @@ static void desenharFolhaAcoes(GfxRect sh, float a, int ptr) {
     uint32_t tc = NV_C_GLASS_FG;
     char dStr[112] = "";
 
+    GfxTransforma t = duIni(lr, &S.acaoLinha, 100 + i, em, 1.f);
     { float f = foco_vivo(&S.acaoLinha, 100 + i, em);
       if (f > 0.005f) plrui_linha_foco(lr, 18.0f, a * f); }
 
@@ -1988,6 +2025,7 @@ static void desenharFolhaAcoes(GfxRect sh, float a, int ptr) {
       escreverTokBruta(papelBodyL(), dStr, NV_C_GLASS_FG_88, xTxt, lr.y + 23.0f, (float)dw + 8.0f, a);
       gfx_icone((GfxRect){ xTxt - 26.0f, iy, 18.0f, 18.0f }, "pl_chevron-left", cr, cg, cb, ca * a);
     }
+    gfx_transforma_por(t);
     if (ptr) ponteiro_alvo(lr.x, lr.y, lr.w, lr.h, NULL, clickAcaoItem, id, 0);
   }
 }
@@ -2106,19 +2144,24 @@ static void desenharFolhaSync(GfxRect sh, float a, int ptr) {
 
   // Cofre + Switch
   const char *ico = st.disponivel ? "aj_shield-check" : "aj_shield-off";
-  if (!semConta && st.disponivel && (semConn || S.syncFoco == 1))
-    plrui_linha_foco(linha, 16.0f, a);
+  int emCofre = !semConta && st.disponivel && (semConn || S.syncFoco == 1);
+  float fCofre = foco_vivo(&S.syncFoco, 0, emCofre);   // acende no lugar, sem degrau
+  GfxTransforma t = duIni(linha, &S.syncFoco, 0, emCofre, 1.f);
+  if (fCofre > 0.005f) plrui_linha_foco(linha, 16.0f, a * fCofre);
   desenharFonteSync(linha, ico, i18n("Cofre"), coS, st.disponivel, a);
   if (st.disponivel) {
     float ar, ag, ab;
     acento(&ar, &ag, &ab);
     GfxRect swR = { x + w - NV_SP_BLOCKS - 52.0f, linha.y + 20.0f, 52.0f, 32.0f };
-    if (st.ligado) gfx_cor(swR, 0.5f, ar, ag, ab, a);
-    else corTok(swR, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
-    corTok((GfxRect){ swR.x + (st.ligado ? 24.0f : 4.0f), swR.y + 4.0f, 24.0f, 24.0f },
+    float lig = foco_vivo(&S.syncFoco, 1, st.ligado != 0);   // o botao corre ate o outro lado
+    corTok(swR, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * (1.0f - lig));
+    gfx_cor(swR, 0.5f, ar, ag, ab, a * lig);
+    corTok((GfxRect){ swR.x + 4.0f + 20.0f * lig, swR.y + 4.0f, 24.0f, 24.0f },
            0.5f, NV_C_ACCENT_INK, a);
     if (ptr && !semConta) ponteiro_alvo(linha.x, linha.y, linha.w, linha.h, NULL, clickCofreSwitch, 0, 0);
   }
+
+  gfx_transforma_por(t);
 
   linha.y += linha.h + NV_SP_ICON_LABEL;
   desenharFonteSync(linha, "aj_refresh-cw", "Trakt", trS, 0, a);
@@ -2156,7 +2199,7 @@ static void desenharFolhaOverlay(float a) {
   int red = ajustes_animacoes_reduzidas_usuario();
 
   if (fVis == FOLHA_NADA || ka <= 0.002f) return;
-  sc = red ? 1.0f : f07_folha_escala(S.folhaAnim);   // 0,96 -> 1
+  sc = red ? 1.0f : f07_folha_escala(duFolhaForma);   // 0,96 -> 1, na mola das folhas
 
   if (fVis == FOLHA_NOTA) { fw = 1040.0f; fh = 640.0f; }
   else if (fVis == FOLHA_DIAS) {
@@ -2183,13 +2226,17 @@ static void desenharFolhaOverlay(float a) {
   if (modoVidro) gfx_vidro_cobrir();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFecharFolha, 0, 0);
 
-  fw *= sc; fh *= sc;
+  // A folha inteira cresce junta, texto incluido: o retangulo e sempre o de repouso.
+  float pivoY = 320.0f;
   fx = (NV_TELA_W - fw) * 0.5f;
   fy = (NV_TELA_H - fh) * 0.5f;
-  if (fVis == FOLHA_NOTA) fy = 120.0f * sc + (1.0f - sc) * 320.0f;
-  else if (fVis == FOLHA_DIAS) fy = 140.0f * sc + (1.0f - sc) * 320.0f;
-  else if (fVis == FOLHA_ACOES) fy = 200.0f * sc + (1.0f - sc) * 320.0f;
-  else if (fVis == FOLHA_SYNC && !semRede) fy = 190.0f * sc + (1.0f - sc) * 320.0f;
+  if (fVis == FOLHA_NOTA) fy = 120.0f;
+  else if (fVis == FOLHA_DIAS) fy = 140.0f;
+  else if (fVis == FOLHA_ACOES) fy = 200.0f;
+  else if (fVis == FOLHA_SYNC && !semRede) fy = 190.0f;
+  else pivoY = NV_TELA_H * 0.5f;
+  GfxTransforma tFolha = gfx_transforma_ler();
+  if (sc != 1.0f) gfx_transformar_sobre(NV_TELA_W * 0.5f, pivoY, sc, 0.0f, 0.0f);
 
   GfxRect sh = { fx, fy, fw, fh };
   float raio = 36.0f / (sh.h > 1.0f ? sh.h : 1.0f);
@@ -2218,6 +2265,7 @@ static void desenharFolhaOverlay(float a) {
   else if (fVis == FOLHA_ACOES) desenharFolhaAcoes(sh, kc, ptr);
   else if (fVis == FOLHA_SYNC && semRede) desenharFolhaSemRede(sh, kc, ptr);
   else if (fVis == FOLHA_SYNC) desenharFolhaSync(sh, kc, ptr);
+  gfx_transforma_por(tFolha);
 }
 
 // --- Eventos e teclado -----------------------------------------------------
@@ -2313,6 +2361,11 @@ static void eventoFolha(SDL_Keycode k, int ok, int voltar) {
     }
   }
 }
+
+// Tudo o que uma seta pode mudar, na pagina ou na folha.
+#define DU_ESTADO_SETA { S.zona, S.focoIdx, S.pagina, S.muralSel, S.mes, S.ano, S.folha, S.notaLinha, S.notaCol, \
+                         S.diasSel, S.acaoLinha, S.envioFoco, S.syncFoco, S.filaT10, S.querSair, S.pediuRelogio, \
+                         S.pgDip.ativo, (int)S.folhaEnt.quando }
 
 static void eventoPrincipal(SDL_Keycode k, int ok, int voltar) {
   int np = itensNaPagina(S.nItens, S.pagina);
@@ -2649,8 +2702,14 @@ void diarioui_evento(const SDL_Event *e) {
   if (voltar && e->key.repeat) return;
   ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat;
 
+  // A seta que nao muda nada encontra a ponta: o item em foco cede e volta.
+  const int antes[] = DU_ESTADO_SETA;
   if (S.folha != FOLHA_NADA) eventoFolha(k, ok, voltar);
   else eventoPrincipal(k, ok, voltar);
+  const int depois[] = DU_ESTADO_SETA;
+  int dx = (k == SDLK_RIGHT) - (k == SDLK_LEFT), dy = (k == SDLK_DOWN) - (k == SDLK_UP);
+  if ((dx || dy) && !memcmp(antes, depois, sizeof antes))
+    anim_borda_bater(dx ? &duBordaX : &duBordaY, (float)(dx ? dx : dy));
 }
 
 void diarioui_atualizar(float dt, Uint32 agora) {
@@ -2677,6 +2736,11 @@ void diarioui_atualizar(float dt, Uint32 agora) {
     f07_folha_ir(&S.fT, 0, red);
   }
   S.folhaAnim = f07_folha_passo(&S.fT, dt);
+  if (S.folhaAnim <= 0.0f) duFolhaForma = duFolhaVel = 0.0f;
+  else if (S.folha != FOLHA_NADA) duFolhaForma = mov_mola_assenta(&duFolhaVel, duFolhaForma, 1.0f, dt, MOV_FOLHA);
+  else duFolhaForma = mov_mola_assenta(&duFolhaVel, duFolhaForma, 0.0f, dt, MOV_SAIR);
+  anim_borda_passo(&duBordaX, dt, red);
+  anim_borda_passo(&duBordaY, dt, red);
   if (S.folha == FOLHA_NADA && S.folhaVisivel != FOLHA_NADA && S.fT.dir == 0 && S.folhaAnim <= 0.001f) {
     S.folhaAnim = 0.0f;
     S.fT.v = 0.0f;

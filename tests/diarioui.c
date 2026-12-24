@@ -273,6 +273,8 @@ void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1
 void ajustes_acento_marca(float *r, float *g, float *b) { *r = 0.4f; *g = 0.8f; *b = 1.0f; }
 int ajustes_tinta_foco(void) { gTintasFoco++; return 20; }
 int ajustes_animacoes_reduzidas_usuario(void) { return gReduzida; }
+int ajustes_animacoes_reduzidas(void) { return gReduzida; }
+Uint32 SDL_GetTicks(void) { return 0; }
 int ajustes_idioma(void) { return 0; }
 int ajustes_menu_topo(void) { return gMenuTopo; }
 int ajustes_vidro(void) { return gVidro; }
@@ -339,6 +341,12 @@ void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a
 }
 void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
 void gfx_vidro_cobrir(void) {}
+// Padrao de movimento: o item em foco cresce por transformacao; aqui so liga.
+GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){ 0, 0, 0, 1, 0, 0 }; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  (void)cx; (void)cy; (void)s; (void)dx; (void)dy;
+}
 void gfx_vidro_elevacao(GfxRect r, float foco, float a) { (void)r; (void)foco; (void)a; }
 void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio,
                     float cr, float cg, float cb, float ca,

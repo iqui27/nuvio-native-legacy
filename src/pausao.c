@@ -95,8 +95,11 @@ static int   acaoLista[PAC_N], nAcoes, acaoIdx;
 static int   focoZona;         // PAUSAO_FOCO_ACOES / PAUSAO_FOCO_SENSE / PAUSAO_FOCO_COM
 static int   comManual = -1, comAtualVisivel, ultimoNCom;
 static int   comAntIdx = -1, comCurIdx = -1;
-static float comFade = 1.0f;   // 0..1 crossfade de 350 ms entre comentarios (auto e manual)
-static float acaoFoco[PAC_N];
+static float comFade = 1.0f;   // 0..1 em 350 ms: o relogio da troca entre comentarios (auto e manual)
+static float acaoFoco[PAC_N];   // a luz; o tamanho e a chegada saem de `acoesFila`
+static PlrFileira acoesFila, verFila;
+static PlrBorda senseBorda, comBorda;
+static PlrCurvaAnim curva;
 static float senseFocoA;
 static float comFocoA;
 static int   acaoPendente;
@@ -218,7 +221,7 @@ int pausao_focar_barra_consumir(void) {
 int   pausao_foco_zona(void)     { return focoZona; }
 int   pausao_foco_acao_idx(void) { return acaoIdx; }
 float pausao_anim_alfa(void)     { return anim; }
-float pausao_anim_desloc(void)   { return pausaoReduzido() ? 0.0f : (1.0f - anim) * (float)NV_MOTION_ENTER_DY; }
+float pausao_anim_desloc(void)   { return pausaoReduzido() ? 0.0f : plrCurvaSobe(&curva, anim); }
 int   pausao_ambiente_ativo(void){ return ambAlfa > 0.5f; }
 int   pausao_com_indice(void)    { return comManual >= 0 ? comManual : comAtualVisivel; }
 
@@ -386,10 +389,9 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
     }
   }
 
-  // M5 entrada/saida: 320 ms expo-out e 180 ms ease-in; reduzido = fade linear
+  // M5 entrada/saida: as molas da tabela (plrcurva.h); reduzido = fade linear
   // de 120 ms sem deslocamento (nunca corte seco).
-  { static PlrCurvaAnim curva;
-    anim = passoCurvaAnim(&curva, anim, visivel, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red); }
+  anim = passoCurvaAnim(&curva, anim, visivel, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red);
 
   // Foco interno (acoes k4vOg, Linha Sense D6, Comentario Trakt): mola FOCO/DESFOCO
   // no modo normal, corte em 1 quadro no reduzido (contrato M5). Na saida o foco
@@ -410,7 +412,7 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
                                     alvoA > 0.5f ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
     } }
 
-  // Crossfade de 350 ms entre comentarios (automatico a cada 6500 ms e manual <-/->).
+  // Relogio da troca entre comentarios (automatico a cada 6500 ms e manual <-/->).
   if (comFade < 1.0f) {
     comFade = red ? 1.0f : pausaoFadeLinear(comFade, 1.0f, dt, PAUSAO_COM_FADE);
   }
@@ -495,13 +497,14 @@ int pausao_evento(const SDL_Event *e) {
       if (d > 0 && ultimoNCom > 1) {
         focoZona = PAUSAO_FOCO_COM;
         if (comManual < 0 || comManual >= ultimoNCom) comManual = comAtualVisivel % ultimoNCom;
-      }
+      } else plrBordaBater(&senseBorda, d, 0);
       return PAUSAO_INTERNO;
     }
     // Fileira de 5 acoes k4vOg: presa nas extremidades (nunca derruba nem envolve).
     if (nAcoes > 0) {
       int prox = acaoIdx + d;
       if (prox >= 0 && prox < nAcoes) acaoIdx = prox;
+      else plrFileiraBorda(ambAlfa > 0.5f ? &verFila : &acoesFila, d);
     }
     return PAUSAO_INTERNO;
   }
@@ -516,7 +519,7 @@ int pausao_evento(const SDL_Event *e) {
       } else {
         focoZona = PAUSAO_FOCO_SENSE;
       }
-    }
+    } else plrBordaBater(focoZona == PAUSAO_FOCO_COM ? &comBorda : &senseBorda, 0, -1);
     return PAUSAO_INTERNO;
   }
 
@@ -710,8 +713,8 @@ static int senseArte(const char *nome, GfxRect r, float a) {
 }
 
 // Desenha a Linha Nuvio Sense D6 (uDcOk, 728 x 52 px): mantem superficie em
-// repouso (Vidro/Solido, zero hex literal) e eleva brilho/aurora no foco, sem
-// escala, para o texto nao perder nitidez. `t` move a aurora (6,25 s), a onda
+// repouso (Vidro/Solido, zero hex literal) e eleva brilho/aurora no foco. Linha
+// larga nao cresce: so afunda com o OK e cede na borda. `t` move a aurora (6,25 s), a onda
 // (5,5 s), o cintilar da malha (3,1 s), o cometa (7,4 s) e a gota (7,6 s).
 static void desenharLinhaSense(float x, float y, float w, float a, float t, const PausaoCena *cena) {
   float f = senseFocoA;
@@ -738,6 +741,8 @@ static void desenharLinhaSense(float x, float y, float w, float a, float t, cons
   }
 
   if (a <= 0.004f) return;
+  { int emFoco = visivel && focoZona == PAUSAO_FOCO_SENSE;
+    GfxTransforma pose = plrItemIni(r, foco_vivo_escala(&senseFocoA, 0, emFoco, 1.0f), &senseBorda, emFoco);
 
   // Brilho azul em volta da linha no foco (P3 · Poses de foco): acompanha a
   // capsula inteira, 26 px de desfoque e 4 px abaixo. Uma passada, so em foco.
@@ -758,7 +763,7 @@ static void desenharLinhaSense(float x, float y, float w, float a, float t, cons
   plrLuzPassa(r, r.h * 0.5f, t, 7.4f, 110.0f, senseTok(NV_C_SENSE_BLUE, 0.22f + 0.14f * f), a);
   if (!senseArte("sense-malha", r, a * (1.0f - 0.12f * fabsf(plrOnda(t, 6.2f)))))
     gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
-  if (f > 0.01f)
+  if (f > 0.01f && ajustes_vidro_contorno())   // o brilho e a placa ja dizem o foco
     gfx_anel(r, 0.5f, 1.5f, GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_66) * f * a);
 
   // Gota Nuvio Sense 26 px + brilho suave.
@@ -804,6 +809,7 @@ static void desenharLinhaSense(float x, float y, float w, float a, float t, cons
   // Chevron ">" a direita.
   gfx_icone((GfxRect){ r.x + r.w - 34.0f, cy - 9.0f, 18.0f, 18.0f },
             "pl_chevron-right", GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (0.62f + 0.36f * f) * a);
+    gfx_transforma_por(pose); }
 
   if (visivel) {
     ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroSenseFocar, ponteiroSenseAtivar, 0, 0);
@@ -991,7 +997,12 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
 
     { PlrAcaoTV ver = plrAcaoMedir("aj_eye", i18n("Ver quadro"), 1, NULL, 0);
       ver.largura = fminf(ver.largura, NV_TELA_W - PAUSAO_X * 2);
-      GfxRect rp = plrAcaoDesenhar(ver, NV_TELA_W - PAUSAO_X - ver.largura, PAUSAO_ACOES_Y, aa);
+      GfxRect rv = { NV_TELA_W - PAUSAO_X - ver.largura, PAUSAO_ACOES_Y, ver.largura, PLR_ACAO_H };
+      const MovFoco *mv = plrFileira(&verFila, 0);
+      ver.chute = mv->k[0];
+      GfxTransforma pose = movfoco_ini(rv, movfoco_pose(mv, 0, MOVF_BOTAO));
+      GfxRect rp = plrAcaoDesenhar(ver, rv.x, rv.y, aa);
+      movfoco_fim(pose);
       if (visivel && ambA > 0.5f) {
         ponteiro_alvo(rp.x, rp.y, rp.w, rp.h, NULL, ponteiroVerQuadro, 0, 0);
       } }
@@ -1129,8 +1140,8 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   if (nCom > 0) altDir += PAUSAO_COM_H;
   if (temCast)  altDir += (nCom > 0 ? 36.0f : 0.0f) + 20.0f + 14.0f + PAUSAO_CARTA_H;
 
-  // Sobe 24 px entrando no modo normal; 0 px no modo reduzido (fade 120 ms).
-  sobe = pausaoReduzido() ? 0.0f : (1.0f - a) * (float)NV_MOTION_ENTER_DY;
+  // Entra subindo 16 px e sai subindo mais 8; 0 px no modo reduzido (fade 120 ms).
+  sobe = pausao_anim_desloc();
 
   // --- COLUNA ESQUERDA (x96, ancorada acima da barra) ------------------------
   { float y = PAUSAO_COL_BASE - (duasColunas ? 44.0f : 0) - altEsq + sobe;
@@ -1181,8 +1192,8 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     if (y < 120.0f) y = 120.0f;
 
     // COMENTARIO DO TRAKT (fh5Fj): sem placa em repouso; placa $glass-fg-38 em
-    // x1020..1844 + < > apenas no foco sem deslocar quebras; rotacao 6500 ms /
-    // crossfade 350 ms.
+    // x1020..1844 + < > apenas no foco sem deslocar quebras; rotacao 6500 ms; o que
+    // sai some em 80 ms e o novo sobe no lugar.
     if (nCom > 0) {
       Uint32 t = agora - comT0;
       int k = (comManual >= 0 && comManual < nCom)
@@ -1191,14 +1202,19 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
       float prog = (comManual < 0 && nCom > 1)
                    ? (float)(t % PAUSAO_COM_MS) / (float)PAUSAO_COM_MS
                    : 1.0f;
+      float troca = pausaoReduzido() || comFade >= 1.0f ? 1.0f
+                  : anim_curva_mola(comFade * PAUSAO_COM_FADE / 1000.0f, (float)NV_MOTION_TEXT_W);
+      int emFoco = visivel && focoZona == PAUSAO_FOCO_COM;
+      GfxRect placa = { colDirX - 20.0f, y - 16.0f, colDirW + 40.0f, PAUSAO_COM_H + 28.0f };
+      GfxTransforma pose;
       PcComentario cmAtual, cmAnt;
       comAtualVisivel = k;
       if (comCurIdx < 0) { comCurIdx = k; comFade = 1.0f; }
       else if (k != comCurIdx) iniciarTrocaComentario(k);
 
       // Placa de foco expandida 20 px para fora (x1020..1844) sem mover texto.
+      pose = plrItemIni(placa, foco_vivo_escala(&comFocoA, 0, emFoco, 1.0f), &comBorda, emFoco);
       if (comFocoA > 0.01f) {
-        GfxRect placa = { colDirX - 20.0f, y - 16.0f, colDirW + 40.0f, PAUSAO_COM_H + 28.0f };
         float rPlaca = (float)NV_R_TILE / placa.h, fa = comFocoA * panelA;
         sombraEmVolta(placa, 8.0f, 40.0f, senseTok(NV_C_FLOW00_SHADOW, 0.55f * fa));
         if (ajustes_vidro())
@@ -1210,26 +1226,27 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
           unsigned cor[4] = { senseTok(NV_C_GLASS_FG, 0.0f), senseTok(NV_C_GLASS_FG, 0.008f * fa),
                               senseTok(NV_C_GLASS_FG, 0.085f * fa), senseTok(NV_C_GLASS_FG, 0.075f * fa) };
           gfx_degrade(placa, (float)NV_R_TILE, 0, 4, pos, cor); }
-        gfx_anel(placa, rPlaca, 1.0f, GFX_TOK_RGB(NV_C_GLASS_FG_45),
-                 GFX_TOK_A(NV_C_GLASS_FG_45) * comFocoA * panelA);
+        if (ajustes_vidro_contorno())
+          gfx_anel(placa, rPlaca, 1.0f, GFX_TOK_RGB(NV_C_GLASS_FG_45),
+                   GFX_TOK_A(NV_C_GLASS_FG_45) * comFocoA * panelA);
         plrLuzPassa(placa, (float)NV_R_TILE, luzT, ajustes_vidro() ? 18.0f : 21.0f, 220.0f,
                     NV_C_GLASS_CHIP, comFocoA * panelA);
       }
 
       if (visivel && nCom > 1) {
-        ponteiro_alvo(colDirX - 20.0f, y - 16.0f, colDirW + 40.0f, PAUSAO_COM_H + 28.0f,
-                      ponteiroComFocar, NULL, 0, 0);
+        ponteiro_alvo(placa.x, placa.y, placa.w, placa.h, ponteiroComFocar, NULL, 0, 0);
       }
 
       if (comFade < 0.99f && comAntIdx >= 0 && comAntIdx != comCurIdx &&
           pausacom_obter(comAntIdx, &cmAnt)) {
         desenharTextoComentario(&cmAnt, comAntIdx, nCom, colDirX, y, colDirW,
-                                panelA * (1.0f - comFade), comFocoA, prog);
+                                panelA * anim_clamp(1.0f - comFade * PAUSAO_COM_FADE / 80.0f, 0.0f, 1.0f), comFocoA, prog);
       }
       if (pausacom_obter(k, &cmAtual)) {
-        desenharTextoComentario(&cmAtual, k, nCom, colDirX, y, colDirW,
-                                panelA * comFade, comFocoA, prog);
+        desenharTextoComentario(&cmAtual, k, nCom, colDirX, y + plrTrocaDy(troca), colDirW,
+                                panelA * troca, comFocoA, prog);
       }
+      gfx_transforma_por(pose);
       y += PAUSAO_COM_H + (temCast ? 36.0f : 0.0f);
     }
 
@@ -1311,6 +1328,10 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
         case PAC_MARCAR:
           tv[i] = cena && cena->cenaMarcada ? plrAcaoMedir("pl_bookmark-f", i18n("Cena marcada"), f, i18n("Enviar"), 1)
                                            : plrAcaoMedir("pl_bookmark", i18n("Marcar cena"), f, NULL, 0);
+          { static PlrAcaoTroca troca;
+            int marcada = cena && cena->cenaMarcada;
+            plrAcaoTrocar(&troca, &tv[i], marcada, marcada ? plrAcaoMedir("pl_bookmark", i18n("Marcar cena"), f, NULL, 0)
+                                                           : plrAcaoMedir("pl_bookmark-f", i18n("Cena marcada"), f, i18n("Enviar"), 1)); }
           break;
         case PAC_CENAS: tv[i] = plrAcaoMedir("pl_clapperboard", i18n("Cenas"), f, contagem, 0); break;
         case PAC_AMBIENTE: tv[i] = plrAcaoMedir("aj_image", i18n("Ambiente"), f, NULL, 0); break;
@@ -1318,9 +1339,14 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
       }
     }
     plrAcaoEncaixar(tv, nAcoes, livre, PAUSAO_ACOES_GAP);
+    // Saindo, a fileira fica como estava: as acoes nao mudam enquanto o painel apaga.
+    const MovFoco *mv = plrFileira(&acoesFila, !visivel ? acoesFila.m.foco : focoZona == PAUSAO_FOCO_ACOES ? acaoIdx : -1);
     for (i = 0; i < nAcoes; ++i) {
       tv[i].pulso = plrOnda(luzT, 3.1f);
+      tv[i].chute = mv->k[i];
+      GfxTransforma pose = movfoco_ini((GfxRect){ ax, PAUSAO_ACOES_Y, tv[i].largura, PLR_ACAO_H }, movfoco_pose(mv, i, MOVF_BOTAO));
       GfxRect rp = plrAcaoDesenhar(tv[i], ax, PAUSAO_ACOES_Y, panelA);
+      movfoco_fim(pose);
       if (visivel) ponteiro_alvo(rp.x, rp.y, rp.w, rp.h, ponteiroAcaoFocar, ponteiroAcaoAtivar, i, 0);
       ax += rp.w + PAUSAO_ACOES_GAP;
     } }

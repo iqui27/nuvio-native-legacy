@@ -3,7 +3,7 @@
 // materiais Vidro/Solido), menu do OK longo (Fluxo 04 D2-05: o cartao expande no
 // menu do ctxmenu, acoes reais, ordem de Back sem vazar 2 camadas, ponteiro
 // limpo) e Movimento B0-M1.3
-// (280/200 ms, reversao por Back, trava de input + guarda de OK retido, reduzido 120 ms).
+// (mola das folhas, reversao por Back, entrada sem trava + guarda de OK retido, reduzido 120 ms).
 #include "../src/salvospainel.c"
 #include <assert.h>
 #include <math.h>
@@ -204,7 +204,7 @@ static void testGeometryAndDynamicHeights(void) {
 
   // 6) Salvos com 20 itens: altura trava em SP_H_MAX (y=1032) e rola so o excesso
   spainel_fechar();
-  stepMs(250u, 10u);
+  stepMs(320u, 10u);
   assert(!spainel_visivel());
 
   seedCatalogAndSaved(20, 2);
@@ -229,7 +229,7 @@ static void testGeometryAndDynamicHeights(void) {
   assert(fabsf(SP_VEU - 0.78f) < 0.001f);
 
   spainel_fechar();
-  stepMs(250u, 10u);
+  stepMs(320u, 10u);
   assert(!spainel_visivel());
   printf("  [PASS] Geometria Dock D1, alturas dinamicas (5 abas ate y=1032), sem rodape e materiais\n");
 }
@@ -239,46 +239,39 @@ static void testMotionB0M13(void) {
 
   seedCatalogAndSaved(4, 2);
 
-  // 1) Modo normal: abertura 280 ms (ENTRA06), veu 200 ms linear, trava 280 ms
+  // 1) Modo normal: abre em MOV_FOLHA, veu 200 ms linear, sem trava de entrada
   setAnimReduzidas(0);
   spainel_abrir();
   assert(aberto == 1);
   assert(movAtivo == 1);
-  assert(movTravaMs == 280u);
-  assert(spEntradaTravada() == 1);
   assert(fabsf(entrada - 0.0f) < 0.001f);
   assert(fabsf(spPainelDx() - 64.0f) < 0.01f);
 
-  // Metade da abertura (140 ms): ainda travado, deslocamento e veu intermediarios
-  stepMs(140u, 10u);
-  assert(spEntradaTravada() == 1);
-  assert(entrada > 0.1f && entrada < 0.99f);
+  // No meio da abertura: deslocamento e veu intermediarios
+  stepMs(100u, 10u);
+  assert(entrada > 0.3f && entrada < 0.8f);
   assert(spPainelDx() > 0.5f && spPainelDx() < 63.5f);
-  assert(spVeuFator() > 0.65f && spVeuFator() < 0.75f);
+  assert(spVeuFator() > 0.45f && spVeuFator() < 0.55f);
 
-  // Durante trava: setas e MENU nao atuam; OK retido arma okBloqAteSoltar
+  // A seta vale desde o primeiro quadro; a que ja vinha presa (repeticao) espera soltar
   pressKey(SDLK_DOWN);
+  assert(foco == 1);
+  sendKey(SDL_KEYDOWN, SDLK_DOWN, 1);
+  assert(foco == 1);
+  pressKey(SDLK_UP);
   assert(foco == 0);
-  pressKey(SDLK_MENU);
-  assert(!ctx_aberto());
-  sendKey(SDL_KEYDOWN, SDLK_RETURN, 0);
-  assert(okBloqAteSoltar == 1);
-  assert(okDesde == 0);
 
-  // Aos 200 ms: veu ja em 1.0, caixa ainda entrando e input travado
-  stepMs(60u, 10u);
+  // Aos 200 ms: veu ja em 1.0
+  stepMs(100u, 10u);
   assert(fabsf(spVeuFator() - 1.0f) < 0.001f);
-  assert(entrada < 1.0f);
-  assert(spEntradaTravada() == 1);
 
-  // Aos 280 ms: entrada concluida e input liberado, MAS OK retido continua bloqueado
-  stepMs(80u, 10u);
+  // A mola assenta em 1; `entrada` nunca passa dela
+  stepMs(500u, 10u);
   assert(fabsf(entrada - 1.0f) < 0.001f);
   assert(fabsf(spPainelDx()) < 0.001f);
-  assert(spEntradaTravada() == 0);
-  assert(okBloqAteSoltar == 1);
 
-  // Repeat e KEYUP do OK retido NAO podem abrir o titulo
+  // Repeat e KEYUP do OK que ja vinha apertado NAO podem abrir o titulo
+  okBloqAteSoltar = 1;
   sendKey(SDL_KEYDOWN, SDLK_RETURN, 1);
   assert(okDesde == 0);
   assert(spainel_pediu_abrir() == NULL);
@@ -293,27 +286,25 @@ static void testMotionB0M13(void) {
   pressKey(SDLK_RETURN);
   assert(spainel_pediu_abrir() != NULL);
   assert(aberto == 0);
-  stepMs(220u, 10u);
+  stepMs(320u, 10u);
   assert(!spainel_visivel());
 
   // 2) Reversao limpa no meio da abertura ao pressionar Back (sem salto)
   spainel_abrir();
-  stepMs(140u, 10u);
+  stepMs(100u, 10u);
   eMid = entrada;
   dxMid = spPainelDx();
   vMid = spVeuFator();
   assert(eMid > 0.1f && eMid < 0.99f);
   pressKey(SDLK_ESCAPE);
   assert(aberto == 0);
-  assert(fabsf(movPainel.de - eMid) < 0.001f);
-  assert(fabsf(movPainel.ate - 0.0f) < 0.001f);
-  assert(movPainel.ms == 200u);
-  assert(movPainel.curva == SAI06);
-  stepMs(20u, 10u);
+  assert(fabsf(entrada - eMid) < 0.001f);
+  assert(entradaV > 0.0f);   // sai com a velocidade em que vinha
+  stepMs(60u, 10u);
   assert(entrada < eMid && entrada > 0.0f);
   assert(spPainelDx() > dxMid);
   assert(spVeuFator() < vMid && spVeuFator() > 0.0f);
-  stepMs(180u, 10u);
+  stepMs(340u, 10u);
   assert(fabsf(entrada) < 0.001f);
   assert(fabsf(spVeuFator()) < 0.001f);
   assert(!spainel_visivel());
@@ -321,17 +312,13 @@ static void testMotionB0M13(void) {
   // 3) Movimento reduzido: caixa na posicao final (dx=0) e veu imediatos, fade 120 ms
   setAnimReduzidas(1);
   spainel_abrir();
-  assert(movTravaMs == 120u);
-  assert(spEntradaTravada() == 1);
   assert(fabsf(spPainelDx()) < 0.001f);
   assert(fabsf(spVeuFator() - 1.0f) < 0.001f);
   stepMs(60u, 10u);
   assert(fabsf(entrada - 0.5f) < 0.02f);
   assert(fabsf(spPainelDx()) < 0.001f);
-  assert(spEntradaTravada() == 1);
   stepMs(60u, 10u);
   assert(fabsf(entrada - 1.0f) < 0.001f);
-  assert(spEntradaTravada() == 0);
 
   // Fechamento em reduzido: 120 ms linear com dx=0
   pressKey(SDLK_ESCAPE);
@@ -345,7 +332,7 @@ static void testMotionB0M13(void) {
   assert(!spainel_visivel());
 
   setAnimReduzidas(0);
-  printf("  [PASS] Movimento B0-M1.3 (280/200 ms, reversao por Back, trava + OK retido, reduzido 120 ms)\n");
+  printf("  [PASS] Movimento B0-M1.3 (mola das folhas, reversao por Back, sem trava + OK retido, reduzido 120 ms)\n");
 }
 
 static void testInternalMaisMenuAndBackLayering(void) {
@@ -471,7 +458,7 @@ static void testInternalMaisMenuAndBackLayering(void) {
   // 2o Back: agora fecha o Dock
   pressKey(SDLK_ESCAPE);
   assert(aberto == 0);
-  stepMs(250u, 10u);
+  stepMs(320u, 10u);
   assert(!spainel_visivel());
 
   printf("  [PASS] Menu do OK longo dentro do cartao (rolagem, acoes, Back em camadas, ponteiro)\n");
@@ -520,7 +507,7 @@ static void testConfirmacaoCategoriaG04(void) {
   assert(sorg_categoria_de(id) == 0 && salvos_tem(id));
   gerCats = 0;
   spainel_fechar();
-  stepMs(250u, 10u);
+  stepMs(320u, 10u);
   puts("  [PASS] G04 cancelamento, Voltar, repetição, ponteiro e títulos preservados");
 }
 
@@ -583,7 +570,7 @@ static void testPointerAndMaterialContracts(void) {
     senseRespLimpar(0); }
 
   spainel_fechar();
-  stepMs(250u, 10u);
+  stepMs(320u, 10u);
   assert(!spainel_visivel());
   printf("  [PASS] Contratos de ponteiro limpo, solido nos 2 materiais e acesso a Sense\n");
 }
@@ -636,7 +623,7 @@ static void testAgendaComFilmeSalvo(void) {
   assert(temPedido && !strcmp(pedido, "tt9000002"));
   temPedido = 0;
   spainel_fechar();
-  stepMs(250u, 10u);
+  stepMs(320u, 10u);
   agenda_definir_hoje(NULL);
   printf("  [PASS] Agenda da Dock com filme salvo por estrear, em ordem de data e no filtro Filmes\n");
 }

@@ -523,15 +523,17 @@ static float anim = 0.0f;          // 0..1 seguindo `visivel`, por mola
 // ou o ponteiro devolve os controles inteiros, como antes. `cheio` e a mola
 // desse resto: 0 com so a barra, 1 com tudo.
 static int   soBarra = 0;
-static PlrCurvaAnim soBarraCurva;   // M2: `anim` enquanto so a barra esta de pe
-static float cheio = 1.0f;
-static float focoB[PLR_NBTNS];     // mola de foco de cada botao
+static PlrCurvaAnim osdCurva;       // a de `anim`, com tudo de pe ou so a barra
+static float cheio = 1.0f, cheioV;
+static float focoB[PLR_NBTNS];     // a LUZ do foco de cada botao (o tamanho e do osdFileira)
+static PlrFileira osdFileira, erroFileira, retomarFileira, contribFileira, durDivFileira, durFonteFileira, skipFileira;
+static PlrBorda osdBorda, cenasBorda, cenasAcaoBorda, opcoesBorda;   // a seta alem do fim da fileira de capitulos e das listas
 // A FILEIRA DE BOTOES FECHA COM O FOCO NA BARRA (pedido do dono, 03/10): quem
 // subiu para a barra esta procurando no filme, e os botoes embaixo dela so
 // disputam o olhar. Ela desce e apaga pela mola dos controles e volta quando o
 // foco desce de novo. Com o ponteiro ela fica: passar a mao na barra a
 // fecharia, e a mao nao teria onde achar os botoes de volta.
-static float fileira = 1.0f;
+static float fileira = 1.0f, fileiraV;
 static int ponteiroNoPlayer(void);
 static float entrada = 0.0f;       // 0..1 fade de abertura/fechamento da tela
 static Uint32 ultimoInput = 0;
@@ -575,7 +577,7 @@ static int capEnviadosN = -1;
 static double capEnviadosSoma = -1.0;
 static int trechoPulavel(double *fim);
 
-static PlrCurvaAnim seekCurva, capFocoCurva, skipCurva, rebufCurva, erroCurva, retomarCurva;
+static PlrCurvaAnim seekCurva, capFocoCurva, skipCurva, erroCurva, retomarCurva;
 static float seekAnim = 0.0f, skipAnim = 0.0f, rebufAnim = 0.0f, erroAnim = 0.0f, retomarAnim = 0.0f;
 static int skipAnimAtivo = 0, erroAnimAtivo = 0, retomarAnimAtivo = 0;
 static Uint32 rebufMostrouEm = 0;
@@ -3624,9 +3626,9 @@ void player_abrir(int indiceCatalogo, const char *url) {
     // A grade EPG comeca a baixar ja: o banner "agora/a seguir" do OSD e o
     // overlay do guia dependem dela. Idempotente.
     if (canalSessao) { guia_carregar(); epg_iniciar(); } }
-  tocando = 1; pausaPessoa = 0; retomandoSalto = 0; visivel = 1; anim = 0.0f; entrada = 0.0f; soBarra = 0; cheio = 1.0f; fileira = 1.0f; seekAnim = 0.0f;
+  tocando = 1; pausaPessoa = 0; retomandoSalto = 0; visivel = 1; anim = 0.0f; osdCurva = (PlrCurvaAnim){0}; entrada = 0.0f; soBarra = 0; cheio = 1.0f; fileira = 1.0f; cheioV = fileiraV = 0.0f; seekAnim = 0.0f;
   seekCurva = (PlrCurvaAnim){0}; capFocoCurva = (PlrCurvaAnim){0};
-  skipCurva = (PlrCurvaAnim){0}; rebufCurva = (PlrCurvaAnim){0};
+  skipCurva = (PlrCurvaAnim){0};
   erroCurva = (PlrCurvaAnim){0}; retomarCurva = (PlrCurvaAnim){0};
   skipAnim = 0.0f; rebufAnim = 0.0f; erroAnim = 0.0f; retomarAnim = 0.0f;
   skipAnimAtivo = 0; erroAnimAtivo = 0; retomarAnimAtivo = 0; rebufMostrouEm = 0;
@@ -6104,6 +6106,7 @@ static void transporteMover(int direcao) {
   if (atual < 0) { botao = PLR_PLAY; return; }
   for (int i = atual + direcao; i >= 0 && i < n; i += direcao)
     if (a[i].habilitada) { botao = a[i].id; return; }
+  plrFileiraBorda(&osdFileira, direcao);
 }
 static int transporteToque(void) { return telefoneui_ativo() && !ehCanal(); }
 static int transporteDuasLinhas(void) {
@@ -7431,6 +7434,13 @@ static void terminarSalto(void) {
   scrubToque = 0; scrubInicio = 0.0;
 }
 
+// A seta numa pergunta de botoes lado a lado: anda, ou o botao cede na ponta.
+static void perguntaMover(PlrFileira *l, int *foco, int dir, int n) {
+  int novo = *foco + dir;
+  if (novo >= 0 && novo < n) *foco = novo;
+  else plrFileiraBorda(l, dir);
+}
+
 static int ativarBotao(int i, int repetiu) {
   if (!aberto || saindo || !transporteHabilitado(i)) return 0;
   return ativarAcaoInterna(i, repetiu);
@@ -7686,6 +7696,9 @@ static void corpoCenas(GfxRect r, float a, void *u) {
     marcacena_tempo(m[idx].seg, tbuf, sizeof tbuf);
     if (ajustes_vidro()) gfx_cor(lr, 14.0f / rowH, 1, 1, 1, 0.04f * a * (1.0f - f));
     else gfx_cor(lr, 14.0f / rowH, GFX_TOK_RGB(NV_C_HOME21_C_24262B), 0.65f * a * (1.0f - f));
+    if (idx != cenasSel) ponteiro_alvo(lr.x, lr.y, lr.w, lr.h, ponteiroCenasFocar, ponteiroCenasAtivar, idx, 0);
+    // A linha nao cresce: so cede quando a lista acaba. O OK e do botao em foco dentro dela.
+    GfxTransforma antes = plrItemIni(lr, 1.0f, &cenasBorda, idx == cenasSel);
     plrui_linha_foco_aro(lr, 14.0f, a * f);
     gfx_icone((GfxRect){ x + 16.0f, y + (rowH - 18.0f) * 0.5f, 18.0f, 18.0f },
               "pl_star-f", 0.91f, 0.776f, 0.502f, a * 0.95f);
@@ -7705,16 +7718,19 @@ static void corpoCenas(GfxRect r, float a, void *u) {
         bw[k] = 12.0f + 16.0f + 6.0f + (float)tb.w + 12.0f;
         bx -= bw[k];
         GfxRect br = { bx, y + (rowH - 36.0f) * 0.5f, bw[k], 36.0f };
+        if (idx == cenasSel) ponteiro_alvo(br.x, br.y, br.w, br.h, ponteiroCenasFocar, ponteiroCenasAtivar, idx, k);
+        GfxTransforma antesB = plrItemIni(br, foco_vivo_escala(&acaoFoco, k, cenasAcao == k, NV_FOCUS_SCALE),
+                                          &cenasAcaoBorda, idx == cenasSel && cenasAcao == k);
         plrui_botao_repouso_video(br, a * f * (1.0f - bf));
         plrui_pilula_foco_video(br, a * f * bf);
         gfx_icone((GfxRect){ bx + 12.0f, br.y + (36.0f - 16.0f) * 0.5f, 16.0f, 16.0f },
                   ics[k], tin, tin, tin, a * f * 0.95f);
         txt_desenhar_tom(tb, bx + 12.0f + 16.0f + 6.0f, br.y + (36.0f - (float)tb.h) * 0.5f, tin, tin, tin, a * f);
-        if (idx == cenasSel) ponteiro_alvo(br.x, br.y, br.w, br.h, ponteiroCenasFocar, ponteiroCenasAtivar, idx, k);
+        gfx_transforma_por(antesB);
         bx -= 8.0f;
       }
     }
-    if (idx != cenasSel) ponteiro_alvo(lr.x, lr.y, lr.w, lr.h, ponteiroCenasFocar, ponteiroCenasAtivar, idx, 0);
+    gfx_transforma_por(antes);
   }
   if (rolando) gfx_recorte_voltar(recRol);
   y = yLista + (float)vis * passo;
@@ -7826,8 +7842,8 @@ void player_evento(const SDL_Event *e) {
       (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) return;
 
   if (contribDialogo && !ehCanal()) {
-    if (k == SDLK_LEFT || k == SDLK_UP) { contribBotao = 0; return; }
-    if (k == SDLK_RIGHT || k == SDLK_DOWN) { contribBotao = 1; return; }
+    if (k == SDLK_LEFT || k == SDLK_UP) { perguntaMover(&contribFileira, &contribBotao, -1, 2); return; }
+    if (k == SDLK_RIGHT || k == SDLK_DOWN) { perguntaMover(&contribFileira, &contribBotao, 1, 2); return; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
       if (!e->key.repeat && contribBotao == 0) {
         int ok = intro_contrib_enviar(&contribPend);
@@ -7845,10 +7861,10 @@ void player_evento(const SDL_Event *e) {
     return;
   }
   if (retomarDialogo && !erroFonte && !ehCanal()) {
-    if (k == SDLK_LEFT || k == SDLK_UP) { retomarBotao = 0; return; }
-    if (k == SDLK_RIGHT || k == SDLK_DOWN) { retomarBotao = 1; return; }
+    if (k == SDLK_LEFT || k == SDLK_UP) { perguntaMover(&retomarFileira, &retomarBotao, -1, 2); return; }
+    if (k == SDLK_RIGHT || k == SDLK_DOWN) { perguntaMover(&retomarFileira, &retomarBotao, 1, 2); return; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
-      if (e->key.repeat || (retomarAnimAtivo && retomarAnim <= 0.5f)) return;
+      if (e->key.repeat || (retomarAnimAtivo && retomarAnim <= PLR_CURVA_PRONTO)) return;
       player_retomar_pergunta_responder(retomarBotao == 0);
       return;
     }
@@ -7859,8 +7875,8 @@ void player_evento(const SDL_Event *e) {
     return;
   }
   if (durDivDialogo && !erroFonte && !ehCanal()) {
-    if (k == SDLK_LEFT || k == SDLK_UP) { durDivBotao = 0; return; }
-    if (k == SDLK_RIGHT || k == SDLK_DOWN) { durDivBotao = 1; return; }
+    if (k == SDLK_LEFT || k == SDLK_UP) { perguntaMover(&durDivFileira, &durDivBotao, -1, 2); return; }
+    if (k == SDLK_RIGHT || k == SDLK_DOWN) { perguntaMover(&durDivFileira, &durDivBotao, 1, 2); return; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
       player_duracao_divergente_responder(durDivBotao == 0);
       return;
@@ -7888,10 +7904,10 @@ void player_evento(const SDL_Event *e) {
       return;
     }
     if (n <= 0) { cenasAberto = 0; return; }
-    if (k == SDLK_UP) { if (cenasSel > 0) cenasSel--; cenasAcao = 0; return; }
-    if (k == SDLK_DOWN) { if (cenasSel + 1 < n) cenasSel++; cenasAcao = 0; return; }
-    if (k == SDLK_LEFT) { if (cenasAcao > 0) cenasAcao--; return; }
-    if (k == SDLK_RIGHT) { if (cenasAcao < 2) cenasAcao++; return; }
+    if (k == SDLK_UP) { if (cenasSel > 0) cenasSel--; else plrBordaBater(&cenasBorda, 0, -1); cenasAcao = 0; return; }
+    if (k == SDLK_DOWN) { if (cenasSel + 1 < n) cenasSel++; else plrBordaBater(&cenasBorda, 0, 1); cenasAcao = 0; return; }
+    if (k == SDLK_LEFT) { if (cenasAcao > 0) cenasAcao--; else plrBordaBater(&cenasAcaoBorda, -1, 0); return; }
+    if (k == SDLK_RIGHT) { if (cenasAcao < 2) cenasAcao++; else plrBordaBater(&cenasAcaoBorda, 1, 0); return; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
       if (!e->key.repeat) cenasAcaoExecutar(cenasSel, cenasAcao);
       return;
@@ -7957,10 +7973,10 @@ void player_evento(const SDL_Event *e) {
   // BACK fecha o player (tratado acima); no Android ele volta as fontes (#409).
   if (erroFonte && !ehCanal()) {
     int n = erroBotoesN();
-    if (k == SDLK_LEFT) { if (erroBotao > 0) erroBotao--; }
-    else if (k == SDLK_RIGHT) { if (erroBotao + 1 < n) erroBotao++; }
+    if (k == SDLK_LEFT) perguntaMover(&erroFileira, &erroBotao, -1, n);
+    else if (k == SDLK_RIGHT) perguntaMover(&erroFileira, &erroBotao, 1, n);
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
-      if (e->key.repeat || (erroAnimAtivo && erroAnim <= 0.5f)) return;
+      if (e->key.repeat || (erroAnimAtivo && erroAnim <= PLR_CURVA_PRONTO)) return;
       erroEscolher(erroBotao);
     }
     return;
@@ -8135,7 +8151,7 @@ void player_evento(const SDL_Event *e) {
       // de tudo em player_evento e ja consome o OK enquanto o cartao esta no
       // ar. Manter esta linha faria o OK disparar a troca duas vezes.
       { double fim; int tp = 0;
-        if (trechoPulavel(&fim) && (!skipAnimAtivo || skipAnim > 0.5f)) {
+        if (trechoPulavel(&fim) && (!skipAnimAtivo || skipAnim > PLR_CURVA_PRONTO)) {
           { intro_botao_visivel(NULL,&tp);if(tp==INTRO_CREDITOS)player_aprender_creditos(); }
           contribAoPular(tp,fim,1);
           pularTrecho(puloDestino(fim));if(comVideo)buscarUsuario(posSeg);return; } }
@@ -8196,8 +8212,8 @@ void player_evento(const SDL_Event *e) {
     int n = capitulosDoArquivo(c, MKV_MAX_CAPS);
     if (n < 2) { capFoco = 0; acordar(); return; }
     if (capSel >= n) capSel = n - 1;
-    if (k == SDLK_LEFT) { if (capSel > 0) capSel--; }
-    else if (k == SDLK_RIGHT) { if (capSel < n - 1) capSel++; }
+    if (k == SDLK_LEFT) { if (capSel > 0) capSel--; else plrBordaBater(&osdBorda, -1, 0); }
+    else if (k == SDLK_RIGHT) { if (capSel < n - 1) capSel++; else plrBordaBater(&osdBorda, 1, 0); }
     else if (k == SDLK_DOWN) { capFoco = 0; if (scrubbing) scrubUltimo = SDL_GetTicks(); }
     // OK confirms: the seek to the chapter's start happens only here.
     else if (!e->key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) capituloPular(c, capSel);
@@ -9432,13 +9448,16 @@ void player_atualizar(float dt, Uint32 agora) {
     int querRebuf = comVideo && !erroFonte && !saindo && !ehCanal() && !retomarDialogo &&
                     video_bufferando_ms() >= 600 && cine.veu <= 0.01f;
     if (querSkip) skipAnimAtivo = 1;
-    skipAnim = passoCurvaAnim(&skipCurva, skipAnim, querSkip, 320.0f, 180.0f, dt, red);
+    skipAnim = passoCurvaAnim(&skipCurva, skipAnim, querSkip, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red);
     if (querRebuf && !rebufMostrouEm) rebufMostrouEm = agora ? agora : 1u;
     if (!erroFonte && !saindo && rebufMostrouEm && (Uint32)(agora - rebufMostrouEm) < 400u) querRebuf = 1;
-    rebufAnim = passoCurvaAnim(&rebufCurva, rebufAnim, querRebuf, 120.0f, 180.0f, dt, red);
+    // O anel e um sinal solto, sem forma: fusao com relogio, e nao a mola de chegar.
+    rebufAnim = red ? passoFadeReduzido(rebufAnim, querRebuf ? 1.0f : 0.0f, dt)
+                    : anim_rampa(rebufAnim, querRebuf ? 1.0f : 0.0f, dt,
+                                 querRebuf ? (float)NV_MOTION_FADE_REDUCED_MS : (float)NV_MOTION_EXIT_MS);
     if (!querRebuf && rebufAnim <= 0.005f) rebufMostrouEm = 0;
-    erroAnim = passoCurvaAnim(&erroCurva, erroAnim, erroFonte && !ehCanal(), 320.0f, 180.0f, dt, red);
-    retomarAnim = passoCurvaAnim(&retomarCurva, retomarAnim, retomarDialogo && !erroFonte && !ehCanal(), 320.0f, 180.0f, dt, red); }
+    erroAnim = passoCurvaAnim(&erroCurva, erroAnim, erroFonte && !ehCanal(), PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red);
+    retomarAnim = passoCurvaAnim(&retomarCurva, retomarAnim, retomarDialogo && !erroFonte && !ehCanal(), PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red); }
   if (contribDialogo && SDL_GetTicks() - contribDesde > 12000u) contribDialogo = 0;
   // Com o painel de pe os controles SAEM de cena. Este ponto ja foi das duas
   // formas: com os controles visiveis o dono achou pior e pediu de volta o
@@ -9462,11 +9481,8 @@ void player_atualizar(float dt, Uint32 agora) {
 
   { int red = playerAnimReduzida();
     int osdAlvo = visivel && !opcoesAberta() && !central_aberta();
-    // M2: a barra sozinha entra em 320 ms expo-out e sai em 180 ms ease-in; os
-    // controles inteiros, e a promocao da barra a eles, seguem na mola (M1).
-    anim = soBarra || red ? passoCurvaAnim(&soBarraCurva, anim, osdAlvo, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red)
-               : anim_mola(anim, osdAlvo ? 1.0f : 0.0f, dt,
-                           osdAlvo ? NV_MOLA_FOCO : NV_MOLA_DESFOCO); }
+    // A barra sozinha (M2) e os controles inteiros (M1) chegam e saem na mesma mola.
+    anim = passoCurvaAnim(&osdCurva, anim, osdAlvo, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red); }
   // ABRINDO A FONTE, SO A ILHA (dono, 03/10: "quando clicar para ver o filme
   // so mostrar o componente de carregando sem mostrar o player; agora o player
   // fica sempre visivel"). player_abrir pede os controles (visivel = 1) e o
@@ -9483,17 +9499,16 @@ void player_atualizar(float dt, Uint32 agora) {
   { int red = playerAnimReduzida();
     if (visivel || soBarra)
       cheio = red ? passoFadeReduzido(cheio, !soBarra ? 1.0f : 0.0f, dt)
-                  : anim_mola(cheio, !soBarra ? 1.0f : 0.0f, dt,
-                              !soBarra ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+                  : plrChegaSai(&cheioV, cheio, !soBarra, dt);
     seekAnim = passoCurvaAnim(&seekCurva, seekAnim,
                               scrubbing && !capFoco && visivel && !opcoesAberta() && !central_aberta(),
-                              220.0f, 180.0f, dt, red);
+                              PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red);
   }
   // M7: com o foco no Pular, as acoes seguem na tela, em repouso.
   { float alvoF = ((barraFoco && !skipFoco && !ponteiroNoPlayer()) || scrubbing || capFoco) ? 0.0f : 1.0f;
     fileira = playerAnimReduzida()
             ? passoFadeReduzido(fileira, alvoF, dt)
-            : anim_mola(fileira, alvoF, dt, alvoF > fileira ? NV_MOLA_FOCO : NV_MOLA_DESFOCO); }
+            : plrChegaSai(&fileiraV, fileira, alvoF > 0.5f, dt); }
   PlrAcao acoes[PLR_NBTNS]; int nAcoes = transporteAcoes(acoes), habilitadas[PLR_NBTNS] = {0};
   for (int i = 0; i < nAcoes; i++) habilitadas[acoes[i].id] = acoes[i].habilitada;
   if (botao < 0 || botao >= PLR_NBTNS || !habilitadas[botao]) botao = PLR_PLAY;
@@ -9711,7 +9726,7 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
   { float xk = bx + bw * frac, lo = PLR_MARGEM + tot * 0.5f, hi = bx + bw - tot * 0.5f;
     float x0 = lo <= hi ? anim_clamp(xk, lo, hi) : bx + bw * 0.5f;
     cx = anim_mistura(x0, capCx >= 0.0f ? capCx : NV_VTELA_W * 0.5f, capAnim); }
-  { float seekDy = playerAnimReduzida() ? 0.0f : (1.0f - seekAnim) * 16.0f;
+  { float seekDy = playerAnimReduzida() ? 0.0f : plrCurvaSobe(&seekCurva, seekAnim);
     top = yBarra - 66.0f - CAP_MH - CAP_SUBIDA * capAnim + seekDy;
     { OpenSeekCompartInfo ci;
       if (seekr_provedor_e(openseek_provedor()) && openseek_compart_info(&ci) && sa > 0.01f) {
@@ -9799,7 +9814,7 @@ static void desenharFileiraCap(Uint32 agora, float bx, float bw, float frac, flo
   if (n < 2 || capAnim <= 0.005f || a <= 0.01f) return;
   cx = capCx;
   up = capAnim;
-  { float capDy = playerAnimReduzida() ? 0.0f : (1.0f - up) * (float)NV_MOTION_ENTER_DY;
+  { float capDy = playerAnimReduzida() ? 0.0f : plrCurvaSobe(&capFocoCurva, up);
     top = yBarra - 66.0f - CAP_MH - CAP_SUBIDA * up + capDy; }
   base = (int)floorf(capPos);
   { int holdPronto = !capFoco || (agora - capFocoDesde >= 150u);
@@ -9828,7 +9843,7 @@ static void desenharFileiraCap(Uint32 agora, float bx, float bw, float frac, flo
     GLuint t = 0;
     int k;
     w = capLarg(ad); h = w * 9.0f / 16.0f;
-    x = capX(cx, d) + (playerAnimReduzida() ? 0.0f : (ad > 1.5f ? (d < 0 ? -1.0f : 1.0f) * (1.0f - up) * 30.0f : 0.0f));
+    x = capX(cx, d) + (i == capSel ? plrBordaX(&osdBorda) : 0.0f) + (playerAnimReduzida() ? 0.0f : (ad > 1.5f ? (d < 0 ? -1.0f : 1.0f) * (1.0f - up) * 30.0f : 0.0f));
     if (x + w * 0.5f <= 0.0f || x - w * 0.5f >= NV_VTELA_W) continue;
     for (k = 0; k < ni; k++) if (idx[k] == i) { t = tex[k]; break; }
     y = top + CAP_MH * 0.5f + capCurva(d) * up;
@@ -10586,7 +10601,7 @@ static void desenharAcoesEpisodioCorpo(void){
     // O trecho nasce neste desenho e a curva so parte no proximo passo: ate la
     // vale 0, senao o botao pisca inteiro por um quadro antes de entrar.
     float sa = skipAnimAtivo || comVideo ? skipAnim : 1.0f;
-    float dy = playerAnimReduzida() ? 0.0f : (1.0f - sa) * 16.0f;
+    float dy = playerAnimReduzida() ? 0.0f : plrCurvaSobe(&skipCurva, sa);
     PlrAcaoTV acao = plrAcaoMedir("pl_skip-forward", i18n(rot), foco_vivo(&skipFoco, 0, sel), NULL, 0);
     acao.largura = fminf(acao.largura, NV_VTELA_W - 2 * PLR_MARGEM);
     float x = NV_VTELA_W - PLR_MARGEM - acao.largura;
@@ -10599,7 +10614,12 @@ static void desenharAcoesEpisodioCorpo(void){
     if (veu > 0.004f) {
       plrVeuBase(NV_VTELA_W, NV_VTELA_H, 300, 0, 0.45f, 0.55f * veu, 0.60f * veu);
     }
+    // Um botao sozinho: cresce e afunda no lugar, sem vizinho para afastar.
+    const MovFoco *mv = plrFileira(&skipFileira, sel ? 0 : -1);
+    acao.chute = mv->k[0];
+    GfxTransforma antes = movfoco_ini((GfxRect){ x, y, acao.largura, PLR_ACAO_H }, movfoco_pose(mv, 0, MOVF_BOTAO));
     GfxRect p = plrAcaoDesenhar(acao, x, y, alfa);
+    movfoco_fim(antes);
     if (!sai && !capFoco && ponteiroNoPlayer()) ponteiro_alvo(p.x, p.y, p.w, p.h, ponteiroSkip, NULL, 0, 0);
   }
 }
@@ -10694,7 +10714,7 @@ static void abrindoAtualizar(Uint32 agora) {
   abrindoUlt = agora; abrindoAgora = agora;
   if (dt > 0.1f) dt = 0.1f;
   if (playerAnimReduzida()) abrindoT = passoFadeReduzido(abrindoT, abrindoExp ? 1.0f : 0.0f, dt);
-  else abrindoT = anim_mola(abrindoT, abrindoExp ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  else { static float v; abrindoT = plrChegaSai(&v, abrindoT, abrindoExp, dt); }
 }
 static void abrindoPonteiroFontes(int a, int b) {
   (void)a; (void)b;
@@ -10843,7 +10863,16 @@ static void perguntaCabecalhoW1WJJ(GfxRect r, const char *titulo, float a, float
   if (outY) *outY = y + rowH + PERGUNTA_W1WJJ_GAP;
 }
 
-static void perguntaBotaoW1WJJ(GfxRect b, const char *chave, const char *icone, float f, float a) {
+static void perguntaBotaoCorpo(GfxRect b, const char *chave, const char *icone, float f, float chute, float a);
+// O botao `i` da pergunta, na pose da fileira dela (cresce, chega do lado da seta e afunda).
+static void perguntaBotaoW1WJJ(PlrFileira *l, int i, int foco, GfxRect b, const char *chave, const char *icone, float a) {
+  const MovFoco *m = plrFileira(l, foco);
+  float f = foco_vivo(l, i, i == foco);
+  GfxTransforma antes = movfoco_ini(b, movfoco_pose(m, i, MOVF_BOTAO));
+  perguntaBotaoCorpo(b, chave, icone, f, m->k[i], a);
+  movfoco_fim(antes);
+}
+static void perguntaBotaoCorpo(GfxRect b, const char *chave, const char *icone, float f, float chute, float a) {
   const char *rot = i18n(chave);
   float icW = icone ? 22.0f : 0.0f;
   float icGap = icone ? 10.0f : 0.0f;
@@ -10861,7 +10890,7 @@ static void perguntaBotaoW1WJJ(GfxRect b, const char *chave, const char *icone, 
     gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_OSK_FOCUS_PAPER), a * f);
   }
   if (icone)
-    gfx_icone((GfxRect){ bx0, b.y + (b.h - icW) * 0.5f, icW, icW }, icone, cr, cg, cb, a);
+    movfoco_icone((GfxRect){ bx0, b.y + (b.h - icW) * 0.5f, icW, icW }, icone, cr, cg, cb, a, chute, movfoco_giro(icone));
   plrTextoMorfa(l0, l1, f, bx0 + icW + icGap, b.y + b.h * 0.5f, cr, cg, cb, a);
 }
 
@@ -11008,7 +11037,7 @@ static void corpoErro(GfxRect r, float a, void *u) {
     }
     for (int i = 0; i < n; i++) {
       GfxRect b = {x + (float)i * (bw + 12.0f), y, bw, 76};
-      perguntaBotaoW1WJJ(b, erroBotaoChave(i), erroBotaoIcone(i), foco_vivo(&erroBotao, i, erroBotao == i), a);
+      perguntaBotaoW1WJJ(&erroFileira, i, erroBotao, b, erroBotaoChave(i), erroBotaoIcone(i), a);
       if (pont) ponteiro_alvo(b.x, b.y, b.w, b.h, NULL, erroToqueAcao, i, 0);
     }
     return;
@@ -11018,7 +11047,7 @@ static void corpoErro(GfxRect r, float a, void *u) {
     float bw = (w - gap * (float)(n - 1)) / (float)n;
     for (int i = 0; i < n; i++) {
       GfxRect b = { x + (float)i * (bw + gap), y, bw, PERGUNTA_W1WJJ_BUTTON_H };
-      perguntaBotaoW1WJJ(b, erroBotaoChave(i), erroBotaoIcone(i), foco_vivo(&erroBotao, i, erroBotao == i), a);
+      perguntaBotaoW1WJJ(&erroFileira, i, erroBotao, b, erroBotaoChave(i), erroBotaoIcone(i), a);
       if (a > 0.99f && erroFonte && !ehCanal() && !addonguia_aberto())
         ponteiro_alvo(b.x, b.y, b.w, b.h, erroPonteiroFocar, erroPonteiroAcao, i, 0);
     } }
@@ -11071,7 +11100,7 @@ static void corpoRetomar(GfxRect r, float a, void *u) {
   y += PERGUNTA_W1WJJ_GAP + PERGUNTA_W1WJJ_ACTION_PAD;
   for (int i = 0; i < 2; i++) {
     GfxRect b = { x + (float)i * (bw + gap), y, bw, PERGUNTA_W1WJJ_BUTTON_H };
-    perguntaBotaoW1WJJ(b, ROT[i], NULL, foco_vivo(&retomarBotao, i, retomarBotao == i), a);
+    perguntaBotaoW1WJJ(&retomarFileira, i, retomarBotao, b, ROT[i], NULL, a);
     if (a > 0.99f && retomarDialogo && !ehCanal())
       ponteiro_alvo(b.x, b.y, b.w, b.h, retomarPonteiroFocar, retomarPonteiroAcao, i, 0);
   }
@@ -11125,16 +11154,25 @@ static void corpoContrib(GfxRect r, float a, void *u) {
   y += PERGUNTA_W1WJJ_GAP + PERGUNTA_W1WJJ_ACTION_PAD;
   for (int i = 0; i < 2; i++) {
     GfxRect b = { x + (float)i * (bw + gap), y, bw, PERGUNTA_W1WJJ_BUTTON_H };
-    perguntaBotaoW1WJJ(b, ROT[i], NULL, foco_vivo(&contribBotao, i, contribBotao == i), a);
+    perguntaBotaoW1WJJ(&contribFileira, i, contribBotao, b, ROT[i], NULL, a);
     if (a > 0.99f && contribDialogo && !ehCanal())
       ponteiro_alvo(b.x, b.y, b.w, b.h, contribPonteiroFocar, contribPonteiroAcao, i, 0);
   }
 }
 
+// O botao de folha (plrui_botao_video) na pose da fileira dele. Devolve a largura de repouso.
+static float botaoDaFileira(PlrFileira *l, int i, int foco, float x, float y, const char *rotulo, const char *icone, float a) {
+  const MovFoco *m = plrFileira(l, foco);
+  GfxRect r = { x, y, plrui_botao_largura(rotulo, icone), PLR_ACAO_H };
+  GfxTransforma antes = movfoco_ini(r, movfoco_pose(m, i, MOVF_BOTAO));
+  plrui_botao_video(x, y, rotulo, icone, foco_vivo(l, i, i == foco), a);
+  movfoco_fim(antes);
+  return r.w;
+}
 static void corpoDurFonte(GfxRect r, float a, void *u) {
   float x = r.x + 28, y = r.y + 12;
-  float w = plrui_botao_video(x, y, durFonteManter ? "Manter esta fonte (OK)" : "Tentar próxima fonte (OK)",
-                        durFonteManter ? "aj_check" : "pl_layers", 1, a);
+  float w = botaoDaFileira(&durFonteFileira, 0, 0, x, y, durFonteManter ? "Manter esta fonte (OK)" : "Tentar próxima fonte (OK)",
+                        durFonteManter ? "aj_check" : "pl_layers", a);
   (void)u;
   if (durFonteManter && durFonteSkipEm) {
     // A contagem do pulo, ao lado do botao.
@@ -11171,9 +11209,9 @@ static void corpoDurDiv(GfxRect r, float a, void *u) {
   }
   y = r.y + r.h - 76.0f;
   {
-    float w0 = plrui_botao_video(x, y, i18n("Continuar reproduzindo"), "aj_check", foco_vivo(&durDivBotao, 0, durDivBotao == 0), a);
+    float w0 = botaoDaFileira(&durDivFileira, 0, durDivBotao, x, y, i18n("Continuar reproduzindo"), "aj_check", a);
     float x1 = x + (w0 > bw ? w0 + 16.0f : bw + 16.0f);
-    float w1 = plrui_botao_video(x1, y, i18n("Tentar outra fonte"), "pl_layers", foco_vivo(&durDivBotao, 1, durDivBotao == 1), a);
+    float w1 = botaoDaFileira(&durDivFileira, 1, durDivBotao, x1, y, i18n("Tentar outra fonte"), "pl_layers", a);
     if (a > .9f) {
       ponteiro_alvo(x, y, w0, 60, NULL, durDivResponderCb, 1, 0);
       ponteiro_alvo(x1, y, w1, 60, NULL, durDivResponderCb, 0, 0);
@@ -12990,13 +13028,13 @@ static int opcoesEvento(const SDL_Event *e) {
       opcoes.foco--;
       opcoes.focoId = itens[opcoes.foco];
       opcoesGarantirFocoVisivel(itens, n, opcoes.p5.destino);
-    }
+    } else plrBordaBater(&opcoesBorda, 0, -1);
   } else if (k == SDLK_DOWN) {
     if (opcoes.foco + 1 < n) {
       opcoes.foco++;
       opcoes.focoId = itens[opcoes.foco];
       opcoesGarantirFocoVisivel(itens, n, opcoes.p5.destino);
-    }
+    } else plrBordaBater(&opcoesBorda, 0, 1);
   } else if (!e->key.repeat && modal21_p5_pode_ativar(&opcoes.p5) &&
              (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) {
     opcoesExecutarItem(itens[opcoes.foco]);
@@ -13105,6 +13143,13 @@ static void opcoesDesenhar(Uint32 agora) {
               kb = plrTokMistura(NV_C_GLASS_FG, tokInk, f, 2);
         float dr = plrTokMistura(NV_C_GLASS_FG, tokDet, f, 0), dg = plrTokMistura(NV_C_GLASS_FG, tokDet, f, 1),
               db = plrTokMistura(NV_C_GLASS_FG, tokDet, f, 2);
+        if (ponteiroNoPlayer() && mDraw.alfaConteudo > 0.5f &&
+            rowR.y + rowR.h > listTop && rowR.y < listBot)
+          ponteiro_alvo_faixa(rowR.x, rowR.y, rowR.w, rowR.h, listTop, listBot,
+                              opcoesPonteiroFocar, opcoesPonteiroAtivar, i, 0);
+        // Linha larga: acende e afunda no OK, sem crescer.
+        GfxTransforma antes = plrItemIni(rowR, foco_vivo_escala(&opcoes, id, i == opcoes.foco, 1.0f),
+                                         &opcoesBorda, i == opcoes.foco);
         if (f > 0.002f) {
           if (emSala)
             gfx_cor(rowR, (float)NV_R_CARD / rh, GFX_TOK_RGB(NV_C_FOCUS_ROW_BG), ac * f);
@@ -13112,13 +13157,9 @@ static void opcoesDesenhar(Uint32 agora) {
             gfx_cor(rowR, (float)NV_R_CARD / rh, GFX_TOK_RGB(NV_C_GLASS_FG), 0.36f * ac * f);
           else
             gfx_cor(rowR, (float)NV_R_CARD / rh, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * ac * f);
-          gfx_anel(rowR, (float)NV_R_CARD / rh, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), ac * f);
+          if (ajustes_vidro_contorno())
+            gfx_anel(rowR, (float)NV_R_CARD / rh, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), ac * f);
         }
-
-        if (ponteiroNoPlayer() && mDraw.alfaConteudo > 0.5f &&
-            rowR.y + rowR.h > listTop && rowR.y < listBot)
-          ponteiro_alvo_faixa(rowR.x, rowR.y, rowR.w, rowR.h, listTop, listBot,
-                              opcoesPonteiroFocar, opcoesPonteiroAtivar, i, 0);
 
         float icY = rowR.y + (rh - 24.0f) * 0.5f;
         gfx_icone((GfxRect){ rowR.x + 16, icY, 24, 24 }, ic,
@@ -13164,6 +13205,7 @@ static void opcoesDesenhar(Uint32 agora) {
         } else {
           plrTextoMorfa(l0, l1, f, tx, rowR.y + rh * 0.5f, kr, kg, kb, itemA);
         }
+        gfx_transforma_por(antes);
       }
     }
     gfx_recorte_voltar(recList);
@@ -13346,7 +13388,7 @@ static void desenharCapitulos(Uint32 agora, float bx, float bw, float yBarra, fl
   if (capSel >= n) capSel = n > 0 ? n - 1 : 0;
   if (capSel < 0) capSel = 0;
   (void)ticks; (void)nt;
-  capAnim = passoCurvaAnim(&capFocoCurva, capAnim, capFoco, 320.0f, 180.0f, dt, playerAnimReduzida());
+  capAnim = passoCurvaAnim(&capFocoCurva, capAnim, capFoco, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, playerAnimReduzida());
   if (n < 2 || a <= 0.002f) return;
   pont = ponteiroNoPlayer() && a > 0.3f;
   atual = capituloEm(c, n, posSeg);
@@ -13381,6 +13423,13 @@ static void plrTempoAlfas(float cheioVal, int emScrub, float seekVal,
   if (outSolo)  *outSolo  = emScrub ? 0.0f : soloA;
 }
 
+// Pausar e Continuar trocam no mesmo botao. A pausa ja aconteceu na tecla.
+static void playTrocar(PlrAcaoTV *b) {
+  static PlrAcaoTroca troca;
+  plrAcaoTrocar(&troca, b, tocando, tocando ? plrAcaoMedir("pl_play-f", i18n("Continuar"), b->foco, NULL, 0)
+                                            : plrAcaoMedir("aj_pause", i18n("Pausar"), b->foco, NULL, 0));
+}
+
 static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) {
   // O bloco inteiro desliza junto: titulo, barra e botoes sao UM objeto que
   // sobe, acompanhando o OSD (`anim`) e a abertura da tela (`entrada`, numa
@@ -13391,7 +13440,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
   float pausaA = pausao_anim_alfa();
   ac *= 1.0f - pausaA;
   float desce = playerAnimReduzida() || pausaA > 0.01f ? 0.0f
-              : ((1.0f - anim) * ((float)NV_MOTION_ENTER_DY + (PLR_DESLIZE - (float)NV_MOTION_ENTER_DY) * cheio) + (1.0f - eEnt) * PLR_DESLIZE * 1.4f);
+              : (plrCurvaSobe(&osdCurva, anim) + (1.0f - eEnt) * PLR_DESLIZE * 1.4f);
 
   float ySo = ajustes_seekr_ligado() ? PLR_BARRA_Y_SEEKR : PLR_BARRA_Y_SO;
   float yCheio = transporteBarraY();
@@ -13558,17 +13607,28 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
       for (int j = 0; j < nAcoes; ++j) {
         int id = acoes[j].id;
         tv[j] = plrAcaoMedir(iconeBotao(id), i18n(rotuloBotao(id)), acoes[j].habilitada ? focoB[id] : 0, NULL, 0);
+        if (id == PLR_PLAY) playTrocar(&tv[j]);
       }
       plrAcaoEncaixar(tv, nAcoes, cw - reserva, PLR_BTN_GAP);
     }
+    int focoJ = -1;
+    for (int j = 0; j < nAcoes; j++)
+      if (acoes[j].id == botao && acoes[j].habilitada && visivel && !barraFoco && !skipFoco) focoJ = j;
+    const MovFoco *mv = toque ? NULL : plrFileira(&osdFileira, focoJ);
     for (int j = 0; j < nAcoes; j++) {
       int i = acoes[j].id, habilitada = acoes[j].habilitada;
       float f = habilitada ? focoB[i] : 0.0f;
       float alpha = habilitada ? af : af * 0.35f;
       GfxRect r = { x, yRow, diametro, diametro }, alvo = r;
+      GfxTransforma antes = gfx_transforma_ler();
       if (!transporteCurto) {
+        if (mv) {
+          tv[j].chute = mv->k[j];
+          movfoco_ini((GfxRect){ x, yRow, tv[j].largura, PLR_ACAO_H }, movfoco_pose(mv, j, MOVF_BOTAO));
+        }
         alvo = plrAcaoDesenhar(tv[j], x, yRow, alpha);
       } else {
+      if (mv) movfoco_ini(r, movfoco_pose(mv, j, MOVF_CIRCULO));
       if (toque) {
         int linha = duas && j >= primeira, inicio = linha ? primeira : 0;
         int colunas = duas ? (linha ? nAcoes - primeira : primeira) : nAcoes;
@@ -13596,6 +13656,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
       gfx_icone((GfxRect){r.x + (diametro - tamanho) * 0.5f, cyB - tamanho * 0.5f, tamanho, tamanho},
                 iconeBotao(i), kr, kg, kb, alpha * anim_mistura(0.78f, 0.96f, f));
       }
+      movfoco_fim(antes);
       if (ponteiroNoPlayer() && af > 0.3f)
         ponteiro_alvo(alvo.x, alvo.y, alvo.w, alvo.h, habilitada ? ponteiroBotao : NULL,
                       habilitada ? ponteiroAtivarBotao : ponteiroBotaoInativo, i, 0);
@@ -13789,7 +13850,7 @@ void player_shot_buscando(int sim) {
   scrubToque = 0;
   shotBusca = sim; scrubbing = sim; posVisSolto = sim;
   seekAnim = sim ? 1.0f : 0.0f;
-  seekCurva = (PlrCurvaAnim){ seekAnim, seekAnim, sim ? 1 : 0, 0.0f };
+  seekCurva = (PlrCurvaAnim){ 0.0f, seekAnim, 0.0f };
 }
 void player_shot_ep(int t, int e, const char *nomeEp, const char *meta) {
   char epCod[32];
@@ -13835,7 +13896,7 @@ void player_shot_capitulos(Uint32 agora, const MkvCap *caps, int n, int foco, in
   memset(capTexConhecido, 0, sizeof capTexConhecido);
   capPos = (float)capSel; capPosV = 0.0f;
   capAnim = capFoco ? 1.0f : 0.0f;
-  capFocoCurva = (PlrCurvaAnim){ capAnim, capAnim, capFoco, 0.0f };
+  capFocoCurva = (PlrCurvaAnim){ 0.0f, capAnim, 0.0f };
   if (capFoco) { barraFoco = 1; visivel = 1; ultimoInput = agora; anim = 1.0f; entrada = 1.0f; }
 }
 void player_shot_thumbs(GLuint centerTex, GLuint prevTex, GLuint nextTex,

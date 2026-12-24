@@ -647,6 +647,7 @@ static int pedidoRelogio;
 // VOLTAR NA HOME PEDE CONFIRMACAO. Ver home_evento; o aviso e desenhado em
 // home_desenhar enquanto a janela esta aberta.
 #define HOME_SAIR_MS 3000
+#define HOME_SAIR_SAI_MS 230.0f   // a mola de sair (NV_MOTION_OUT_W) assenta em 221 ms
 static Uint32 sairPerguntadoEm;
 static Modal21P5 sairP5;
 static int sairModalAberto = 0;
@@ -801,6 +802,25 @@ static float heroSaiAlfa(void) {
 // O TEXTO do titulo: o antigo sai em 80 ms, o novo entra nos 140 seguintes.
 static float heroTextoSai(void)   { return heroSai > 0.0f ? anim_clamp(1.0f - (1.0f - heroSai) / 0.36f, 0.0f, 1.0f) : 0.0f; }
 static float heroTextoEntra(void) { return heroSai > 0.0f ? anim_suave(((1.0f - heroSai) - 0.36f) / 0.64f) : 1.0f; }
+// O numero do contador da fileira ("3 / 18") troca como todo texto do app: o antigo sai,
+// o novo sobe. Com a seta presa a troca e direta. Devolve a coluna a escrever agora.
+static struct { int r, col, ant; Uint32 em, passo; } contTroca = { -1, 0, 0, 0, 0 };
+static int contadorColuna(int r, int col, Uint32 agora, float *a, float *dy) {
+  *a = 1.0f; *dy = 0.0f;
+  if (contTroca.r != r) { contTroca.r = r; contTroca.col = contTroca.ant = col; contTroca.em = 0; }
+  else if (contTroca.col != col) {
+    const int repete = contTroca.passo && agora - contTroca.passo < NV_VARRE_REPETE_MS;
+    contTroca.ant = contTroca.col; contTroca.col = col;
+    contTroca.passo = agora;
+    contTroca.em = repete ? 0u : (agora ? agora : 1u);
+  }
+  if (!contTroca.em) return col;
+  const float ms = (float)(Uint32)(agora - contTroca.em), sai = revela_texto_sai(ms);
+  if (sai > 0.0f) { *a = sai; return contTroca.ant; }
+  *a = revela_texto_entra(ms); *dy = revela_texto_dy(*a);
+  if (*a >= 0.999f) contTroca.em = 0;
+  return col;
+}
 // Stage switches fade through the base background, never stack fullscreen passes.
 static int palcoFundoModo = 1, palcoFundoAlvo = 1, palcoFundoItem = -1;
 static float palcoFundoT = 1.0f, palcoFundoInicio = 1.0f;
@@ -3832,7 +3852,9 @@ static void home_evento_(const SDL_Event *e) {
     if (!focus_mover(&foco, -1, 0) && foco.fileira < MAX_FIL)
       anim_borda_bater(&bordaFil[foco.fileira], -NV_BORDA_AMP);
   }
-  else if (k == SDLK_DOWN)  focoVertical(1);
+  else if (k == SDLK_DOWN) {
+    if (!focoVertical(1)) anim_borda_bater(&bordaPag, NV_BORDA_AMP);   // ultima fileira: a pagina cede e volta
+  }
   else if (k == SDLK_UP && !focoVertical(-1)) {
     if (ajustes_hero_ligado() && cat_n() > 0) focoHero = 1;
     else if (ajustes_menu_topo()) pedidoMenu = 1;
@@ -5518,9 +5540,10 @@ static void home_atualizar_(float dt, Uint32 agora) {
                      ? alvo
                      : anim_mola(animFoco[r][c], alvo, dt,
                                  alvo > animFoco[r][c] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
-      if (animForma[r][c] != alvo || animFormaV[r][c] != 0.0f)
-        animForma[r][c] = motionReduzido ? (animFormaV[r][c] = 0.0f, alvo)
-                        : anim_foco_forma(&animFormaV[r][c], animForma[r][c], alvo > 0.5f, dt);
+      // Reduzido: o cartao nao cresce, ficam a luz e a sombra (MOVIMENTO.md).
+      if (motionReduzido) animForma[r][c] = animFormaV[r][c] = 0.0f;
+      else if (animForma[r][c] != alvo || animFormaV[r][c] != 0.0f)
+        animForma[r][c] = anim_foco_forma(&animFormaV[r][c], animForma[r][c], alvo > 0.5f, dt);
       if (motionReduzido) {
         float passo = dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS, d = alvo - m6BriA[r][c];
         m6BriA[r][c] += anim_clamp(d, -passo, passo);
@@ -7301,6 +7324,8 @@ static void desenhaHero(Uint32 agora, float saida) {
         if(art && header.w>0 && header.h>0)
           gfx_rect(header,art,folder->editorial==2?GFX_EDITORIAL:GFX_TEXTO,0,0,0,0,1,1,1,ha);
         heroArteRect=header;
+        const GfxTransforma tTx = gfx_transforma_ler();
+        if (vez && duas) gfx_transformar_sobre(0, 0, 1, 0, revela_texto_dy(fade));   // o texto novo sobe
         int director=!strcasecmp(folder->group,"Directors");
         const char *section=director?"DIRETORES":!strcmp(folder->group,"Streaming")?"STREAMING":!strcmp(folder->group,"Themes")?"TEMAS":!strcmp(folder->group,"Genres")?"GÊNEROS":"COLEÇÕES";
         if(details) txt_desenhar_alpha(txt_linha(TXT_HERO_META,section,190,193,200,255),x,122,a);
@@ -7311,6 +7336,7 @@ static void desenhaHero(Uint32 agora, float saida) {
           txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,caption,190,193,200,255,homeTextoLargura(860)),x,358,a);
           txt_desenhar_alpha(txt_linha(TXT_HERO_META,"OK para explorar",224,225,230,255),x,406,a);
         }
+        gfx_transforma_por(tTx);
         continue;
       }
       int ehDiretor=!strcasecmp(folder->group,"Directors");
@@ -7351,7 +7377,10 @@ static void desenhaHero(Uint32 agora, float saida) {
         else gfx_rect(r,t,modoHero,0,0,0,0,0,0,0,aArte);
         gfx_tex_aspect_atual=0;}
       heroArteRect=r;
-      colecaoHeroTexto(folder,(1-saida)*heroVisivelToque()*fade*copiaHeroAlfa(),ehDiretor,details);
+      { const GfxTransforma tTx = gfx_transforma_ler();
+        if (vez && duas) gfx_transformar_sobre(0, 0, 1, 0, revela_texto_dy(fade));   // o texto novo sobe
+        colecaoHeroTexto(folder,(1-saida)*heroVisivelToque()*fade*copiaHeroAlfa(),ehDiretor,details);
+        gfx_transforma_por(tTx); }
     }
     }
     if (pintou) return;
@@ -7834,14 +7863,19 @@ static void desenhaHero(Uint32 agora, float saida) {
 #ifdef NV_TOUCH_UI
   if (!(toqueHero.estado && toqueHero.alvo < 0))
 #endif
+  {
+    // O texto novo chega subindo; o botao, que e o mesmo nos dois titulos, fica no lugar.
+    // Na troca deslizada o texto ja anda com a arte.
+    const float dyTx = deslizando ? 0.0f : revela_texto_dy(txEntra);
     actionY = desenhaCopiaHero(ci,
 #ifdef NV_TOUCH_UI
                     toqueHero.estado ? 0 : 1,
 #else
                     1,
 #endif
-                    xAtual, base, lay, cheio, logoH, sinW,
-                    sinLinhas, aTexto * txEntra, aCopy * txEntra, cin, btnH, btnGap, slotBtn);
+                    xAtual, base + dyTx, lay, cheio, logoH, sinW,
+                    sinLinhas, aTexto * txEntra, aCopy * txEntra, cin, btnH, btnGap, slotBtn) - dyTx;
+  }
 #ifdef NV_TOUCH_UI
   // During a drag/snap the copy moves but its stationary buttons cannot be
   // used. The original FINGERUP belongs to the gesture, never to a title.
@@ -7920,6 +7954,10 @@ static void desenhaHero(Uint32 agora, float saida) {
         }
 #endif
 
+        // A PILULA INTEIRA cresce pelo centro ao ganhar o foco e afunda com o OK. Na
+        // Moderna o botao so existe com o foco nele: fica no tamanho da prancha e so afunda.
+        const float bEsc = foco_vivo_escala(&donoBotao, 0, focoHero,
+                                            lay == HOME_LAYOUT_MODERNA && !retomada ? 1.0f : NV_FOCUS_SCALE);
         // LUZ B: capsula 254x64 r32 sem contorno. Em foco, o botao e a tinta
         // da paleta da arte e a sombra na luz (35, y+6, blur 36); em repouso,
         // branco 21 e texto branco. Rotulo 25/700 em (54,17), chevron 28x28
@@ -7931,6 +7969,7 @@ static void desenhaHero(Uint32 agora, float saida) {
           TxtLinha ll = txt_linha(TXT_LUZ_BTN, rot, 255, 255, 255, 255);
           float lw = 54.0f + ll.w + 11.0f + 28.0f + 51.0f;
           GfxRect cap = { x, by, lw > 254.0f ? lw : 254.0f, 64.0f };
+          const GfxTransforma tBt = gfx_item_ini(cap, bEsc);
           if (bf < 0.996f) gfx_cor(cap, 0.5f, 1.0f, 1.0f, 1.0f, (float)GFX_HEXBYTE_F(0x21) * aBtn * (1.0f - bf));
           if (bf > 0.004f) {
             gfx_sombra_caixa(cap, 32.0f, 0.0f, 6.0f, 36.0f, homeluz_rgba(lc->luz, (unsigned)(0x59 * aBtn * bf + 0.5f)));
@@ -7940,6 +7979,7 @@ static void desenhaHero(Uint32 agora, float saida) {
           float chx = cap.x + 54.0f + ll.w + 11.0f;
           gfx_icone((GfxRect){ chx, cap.y + 18.0f, 28.0f, 28.0f }, "pl_chevron-right",
                     tinta[0], tinta[1], tinta[2], aBtn);
+          gfx_transforma_por(tBt);
           if (bf > 0.004f) {
             int p = heroPosDe(heroIntencao());
             pontosLuz = lc->luz;
@@ -7952,6 +7992,7 @@ static void desenhaHero(Uint32 agora, float saida) {
         // Raio = metade da ALTURA: o raio do gfx_cor e fracao da altura do
         // retangulo, entao 0,5 e a pilula exata em qualquer largura.
         // Resting actions share the cached frost sheet, including glass off.
+        const GfxTransforma tBt = gfx_item_ini(bt, bEsc);
         if (bf < 0.996f) gfx_vidro_folha(bt, 0.5f, aBtn * (1.0f - bf));
         // O TRIANGULO DE REPRODUZIR NAO ENTRA AQUI. Ele e a marca universal de
         // "comeca agora" e este botao nao comeca nada; desenha-lo seria a mesma
@@ -7972,6 +8013,7 @@ static void desenhaHero(Uint32 agora, float saida) {
           }
           txt_desenhar_tom(lb, x + (bw - lb.w) * 0.5f, by + (bh - lb.h) * 0.5f, anim_mistura(de[0], ate[0], v),
                            anim_mistura(de[1], ate[1], v), anim_mistura(de[2], ate[2], v), aBtn); }
+        gfx_transforma_por(tBt);
 
         // PONTOS DE PAGINA no lugar do "1 / 10" (dono, 06/10): no canto
         // direito, na altura do botao. Esquerda/direita do controle continuam
@@ -8105,7 +8147,27 @@ static int navigationMove(SDL_Keycode key){
 static void desenhaRedonda(const CatItem *ci, GLuint t, const char *caminho,
                            GfxRect base, GfxRect disco, float f, const char *nome);
 
+// A cascata da fileira para a coluna `c`: atraso pela coluna VISIVEL, e nao pela
+// absoluta — a fileira rolada ate a coluna 20 entra pelo primeiro card da tela.
+static float filEntra(int r, int c, float passo, Uint32 agora) {
+  int ordem;
+  if (!filEntraEm[r]) return 1.0f;
+  ordem = c - (passo > 0.0f ? (int)(scrollX[r] / passo) : 0);
+  if (ordem < 0) ordem = 0;
+  if (ordem > NV_ENTRA_MAX_COL) ordem = NV_ENTRA_MAX_COL;
+  return revela_entra(filEntraEm[r], ordem * NV_ENTRA_PASSO_MS, agora);
+}
+// Quanto o cartao inteiro encolhe agora: a entrada (0,965 ate 1) e o OK apertado.
+static float cartaoEncolhe(int r, int c, float entra) {
+  float s = entra < 1.0f ? revela_entra_escala(entra) : 1.0f;
+  return !focoHero && r == foco.fileira && c == foco.coluna ? s * okDip : s;
+}
+static GfxRect rectEscala(GfxRect r, float s) {
+  return (GfxRect){ r.x + r.w * (1.0f - s) * 0.5f, r.y + r.h * (1.0f - s) * 0.5f, r.w * s, r.h * s };
+}
+
 static void desenhaAtalhos(int r, float y) {
+  const Uint32 agora = fileirasVistasEm;   // o relogio deste quadro (home_desenhar_)
   float w = larguraFil(r), h = alturaFil(r);
   const int redonda = fileiras[r].estiloCol == FILEIRA_REDONDA;
   static int ultimo=-1;static Uint32 desde;
@@ -8124,18 +8186,24 @@ static void desenhaAtalhos(int r, float y) {
     seqIndice = -1; seqTex = 0;
     gif_parar();
   }
+  const GfxTransforma tFil = gfx_transforma_ler();
+  const float grupoAt = gfx_opacidade_grupo, y0 = y;
   for (int c = 0; c < fileiras[r].n; c++) {
+    gfx_transforma_por(tFil);
     float x0 = homeFileiraX(r, c);
     if (x0 + w < 0 || x0 > NV_TELA_W) continue;
+    const float entra = filEntra(r, c, passoFil(r), agora);
+    gfx_opacidade_grupo = grupoAt * entra;
+    y = y0 + (1.0f - entra) * NV_ENTRA_DY;
     // O MESMO CRESCIMENTO DO FOCO das outras fileiras (escalaDe), a partir do
     // centro do cartao. Sem ele, com o anel desligado, a colecao em foco nao
     // mudava em nada.
     float f = animFoco[r][c], esc = 1.0f + escalaDe(FILEIRA_CATALOGOS) * animForma[r][c];
-    if (r == foco.fileira && c == foco.coluna) esc *= okDip;
     float cw = w * esc, ch = h * esc, x = x0 - (cw - w) * 0.5f, cy = y - (ch - h) * 0.5f;
     float raio = raioDe(cw, ch);
     GfxRect card = {x, cy, cw, ch};
     alvoCard(x, cy, cw, ch, r, c);
+    (void)gfx_item_ini(card, cartaoEncolhe(r, c, entra));   // entrada e OK: a pasta inteira
     // Unified 2.1 focus: elevation on TV, accent ring only for Desktop keyboard.
     if (!redonda && f > 0.01f) {
       gfx_vidro_elevacao(card, f, 1.0f);
@@ -8270,7 +8338,7 @@ static void desenhaAtalhos(int r, float y) {
       // Studios (C0fpc): o logo inteiro na placa clara, sem o corte do cover.
       if (!logoClaro(arte)) gfx_cor(card, raio, GFX_TOK_RGB(NV_C_GLASS_FG_88), GFX_TOK_A(NV_C_GLASS_FG_88));
       logoContido((GfxRect){ card.x + cw * 0.10f, card.y + ch * 0.155f, cw * 0.80f, ch * 0.69f }, tex, tex_aspecto(arte), 0, 1.0f);
-      if (f > 0.01f) gfx_anel(card, raio, 1.0f, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * f);
+      if (f > 0.01f && ajustes_vidro_contorno()) gfx_anel(card, raio, 1.0f, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * f);
     } else if (tex) {
       gfx_tex_aspect_atual = gifDesenhando ? 0.0f : tex_aspecto(arte);
       // PASSA O FOCO, como a fileira de cartazes faz. Antes ia 0 fixo: o card
@@ -8299,6 +8367,8 @@ static void desenhaAtalhos(int r, float y) {
     // Titulo de fileira continua no cabecalho; dentro do card fica somente a
     // arte, sem veu, badge ou logo auxiliar.
   }
+  gfx_transforma_por(tFil);
+  gfx_opacidade_grupo = grupoAt;
 }
 
 static const char *heroTrailerYoutube(const char *imdb) {
@@ -8821,6 +8891,7 @@ static float  palcoPos[MAX_FIL];
 static Uint32 palcoUlt[MAX_FIL];
 static struct {
   float de, scrollDe, scrollAlvo, texto;
+  float sai, saiDe;   // opacidade do texto que sai, agora e no comeco da saida
   int alvo, anterior;
 } palcoMov[MAX_FIL];
 static float  tempoCol[MAX_FIL], tempoAno[MAX_FIL];
@@ -8902,7 +8973,9 @@ static void palcoPasso(int r, Uint32 agora) {
     palcoMov[r].texto = 1;
     palcoUlt[r] = agora ? agora : 1;
   } else if (alvo != palcoMov[r].alvo) {
-    palcoMov[r].anterior = palcoMov[r].texto >= .5f ? palcoMov[r].alvo : palcoMov[r].anterior;
+    // Sai o texto que estiver na tela, da opacidade em que esta.
+    palcoMov[r].saiDe = palcoMov[r].texto > 0.0f ? palcoMov[r].texto : palcoMov[r].sai;
+    palcoMov[r].anterior = palcoMov[r].texto > 0.0f ? palcoMov[r].alvo : palcoMov[r].anterior;
     palcoMov[r].alvo = alvo;
     palcoMov[r].scrollAlvo = alvoScrollFil(r, alvo, scrollX[r], 0);
     palcoMov[r].de = palcoPos[r];
@@ -8923,6 +8996,8 @@ static void palcoPasso(int r, Uint32 agora) {
   }
   if (palcoMov[r].alvo == palcoMov[r].anterior || anim_politica_reduzida) palcoMov[r].texto = 1;
   else palcoMov[r].texto = anim_clamp(((float)ms - NV_PALCO_TEXT_DELAY_MS) / NV_PALCO_TEXT_MS, 0, 1);
+  // O antigo some nos 80 ms que o novo espera para entrar: nunca os dois juntos.
+  palcoMov[r].sai = palcoMov[r].saiDe * revela_texto_sai((float)ms);
   if (palcoMov[r].texto >= 1) palcoMov[r].anterior = alvo;
 }
 // Stage B: panel and light share one continuous, poster-top anchor.
@@ -8972,8 +9047,11 @@ static void palcoFicha(int r, float cardY, float lw, float artH) {
   }
   int c = colunaDaFileira(r);
   float t = palcoUlt[r] ? palcoMov[r].texto : 1;
-  if (palcoMov[r].anterior != c && t < 1)
-    palcoTexto(r, palcoMov[r].anterior, p, 1 - t);
+  if (palcoMov[r].anterior != c && t < 1) {
+    palcoTexto(r, palcoMov[r].anterior, p, palcoMov[r].sai);
+    t = anim_suave(t);
+    p.y += revela_texto_dy(t);   // o novo chega subindo
+  }
   palcoTexto(r, c, p, palcoMov[r].anterior == c ? 1 : t);
 }
 // d5PjkV: a ficha e o poster formam UM cartao arredondado — a placa solida
@@ -9246,24 +9324,29 @@ static void desenhaLinhaTempo(int r, float topoFil, float top, float passo, floa
       const CatItem *it = cat_item_exato(fileiraItemIndice(fl, c));
       float x = XCOL((float)c), d;
       int ano = it ? nv_ano_meta(it->meta) : 0, esta = c == alvo && focada;
+      // O no e a pilula do ano acendem e apagam com a luz do cartaz deles.
+      const float fN = c < MAX_CARDS ? animFoco[r][c] : 0.0f;
       if (x > xf + 1.0f || x < -60.0f || x > NV_TELA_W + 60.0f) { anoAnt = ano; continue; }
       // Sem o traco de decada (prancha j5dc5; dono, 14/12/2026).
-      d = esta ? 18.0f : 10.0f;
+      d = 10.0f + 8.0f * fN;
       if ((float)c <= tempoCol[r] + 0.01f) gfx_cor((GfxRect){ x - d * 0.5f, yl - d * 0.5f, d, d }, 0.5f, ar, ag, ab, 1.0f);
       else gfx_cor((GfxRect){ x - d * 0.5f, yl - d * 0.5f, d, d }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8C919E), 1.0f);
-      if (esta) gfx_rect((GfxRect){ x - 18.0f, yl - 18.0f, 36.0f, 36.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, ar, ag, ab, 0.35f);
-      if (ano && (ano != anoAnt || esta)) {
+      if (fN > 0.01f) gfx_rect((GfxRect){ x - 18.0f, yl - 18.0f, 36.0f, 36.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, ar, ag, ab, 0.35f * fN);
+      if (ano && (ano != anoAnt || esta || fN > 0.5f)) {
+        // As duas grafias do ano dividem a mola: uma so entra depois de a outra sair.
+        const float aPil = anim_clamp(fN * 2.0f - 1.0f, 0.0f, 1.0f), aSolto = anim_clamp(1.0f - fN * 2.0f, 0.0f, 1.0f);
         char s[8]; snprintf(s, sizeof s, "%d", ano);
-        if (esta) {
+        if (aPil > 0.004f) {
           // Pilula cinza translucida com o ano em branco (prancha j5dc5;
           // dono, 14/12/2026), e nao o realce cheio.
           TxtLinha t = txt_linha(TXT_HERO_META, s, 243, 242, 239, 255);
           GfxRect p = { x - t.w * 0.5f - 14.0f, yl + 16.0f, t.w + 28.0f, t.h + 8.0f };
-          gfx_cor(p, 0.5f, 1, 1, 1, 0.16f);
-          txt_desenhar(t, p.x + 14.0f, p.y + 4.0f);
-        } else {
+          gfx_cor(p, 0.5f, 1, 1, 1, 0.16f * aPil);
+          txt_desenhar_alpha(t, p.x + 14.0f, p.y + 4.0f, aPil);
+        }
+        if (aSolto > 0.004f && ano != anoAnt) {
           TxtLinha t = txt_linha(TXT_CAPTION, s, 170, 176, 188, 255);
-          txt_desenhar(t, x - t.w * 0.5f, yl + 18.0f);
+          txt_desenhar_alpha(t, x - t.w * 0.5f, yl + 18.0f, aSolto);
         }
       }
       anoAnt = ano;
@@ -9702,7 +9785,9 @@ void home_vitrine_cartao(const CatItem *ci, GfxRect base, GfxRect card, float al
   int deitado = ajustes_posteres_deitados();
   const char *cam = arte_por_formato(ci, deitado);
   float raio = raioDe(card.w, card.h), og = gfx_opacidade_grupo;
-  GLuint t = cam ? tex_obter_larg(cam, redonda ? base.w : card.w) : 0;
+  // O repique do foco passa do tamanho final: o pedido da textura para no cheio, senao
+  // a chegada do foco pediria um decode maior.
+  GLuint t = cam ? tex_obter_larg(cam, redonda ? base.w : fminf(card.w, base.w * (1.0f + FOCO_ZOOM))) : 0;
   gfx_opacidade_grupo = alfa;
   if (redonda) {
     desenhaRedonda(ci, t, cam, base, card, foco, NULL);
@@ -10248,7 +10333,10 @@ static int home_cartao_foco_por_cima_(int indice) {
   if (!temCartaoFoco || !temItemFoco || itemFoco.indice != indice) return 0;
   og = gfx_opacidade_grupo;
   gfx_opacidade_grupo = 1.0f;
+  // O menu abre com o cartao ainda voltando do afundar: a copia de cima volta junto.
+  const GfxTransforma tq = gfx_item_ini((GfxRect){ cartaoFoco.px, cartaoFoco.py, cartaoFoco.w, cartaoFoco.h }, okDip);
   pintarCartao(&cartaoFoco, cartaoFocoRaio);
+  gfx_transforma_por(tq);
   gfx_opacidade_grupo = og;
   return 1;
 }
@@ -11207,12 +11295,15 @@ static void home_desenhar_(Uint32 agora) {
       }
       if (kFil > 0.004f && tipo == FILEIRA_PALCO) {
         int temD = fileiras[r].temDica;
-        int col = temD ? colunaDaFileira(r) : colunaDaFileira(r) + 1;
+        float aNum = 1.0f, dyNum = 0.0f;
+        const int cNum = r == foco.fileira && !focoHero ? contadorColuna(r, colunaDaFileira(r), agora, &aNum, &dyNum)
+                                                        : colunaDaFileira(r);
+        int col = temD ? cNum : cNum + 1;
         int tot = fileiras[r].n - (temD ? 1 : 0);
         if (tot < 0) tot = 0;
-        if (temD && colunaDaFileira(r) == 0) {
+        if (temD && cNum == 0) {
           TxtLinha l = txt_linha(TXT_CW_META, i18n("Dica"), 137, 140, 147, 255);
-          txt_desenhar_alpha(l, homeConteudoDireita() - l.w, y + (tl.h - l.h) * .5f, kFil);
+          txt_desenhar_alpha(l, homeConteudoDireita() - l.w, y + (tl.h - l.h) * .5f + dyNum, kFil * aNum);
         } else {
           char current[32], total[32];
           snprintf(current, sizeof current, "%d", col);
@@ -11220,7 +11311,7 @@ static void home_desenhar_(Uint32 agora) {
           TxtLinha n = txt_linha(TXT_ROW_TITULO, current, 243, 242, 239, 255);
           TxtLinha t = txt_linha(TXT_CW_META, total, 137, 140, 147, 255);
           float x = homeConteudoDireita() - n.w - t.w;
-          txt_desenhar_alpha(n, x, y + (tl.h - n.h) * .5f, kFil);
+          txt_desenhar_alpha(n, x, y + (tl.h - n.h) * .5f + dyNum, kFil * aNum);
           txt_desenhar_alpha(t, x + n.w, y + (tl.h - t.h) * .5f, kFil);
         }
       } else if (tipo == FILEIRA_SOCIAL) {
@@ -11228,16 +11319,20 @@ static void home_desenhar_(Uint32 agora) {
         // carregando (z1XtmW, hSc2e, IgzdA, inQbN).
         if (fileiras[r].n > 0 && !m6_social_carregando() && !amigosfil_convite() && !m6_social_sem_atividade()) {
           char pos[32];
-          if (foco.fileira == r && !focoHero) snprintf(pos, sizeof pos, "%d / %d", foco.coluna + 1, fileiras[r].n);
+          float aNum = 1.0f, dyNum = 0.0f;
+          if (foco.fileira == r && !focoHero)
+            snprintf(pos, sizeof pos, "%d / %d", contadorColuna(r, foco.coluna, agora, &aNum, &dyNum) + 1, fileiras[r].n);
           else snprintf(pos, sizeof pos, "%d", fileiras[r].n);
           TxtLinha lp = txt_linha(TXT_M6_CAP_FORTE, pos, GFX_TOK_BYTES(NV_C_GLASS_FG_5), NV_C_GLASS_FG_5 & 255u);
-          txt_desenhar(lp, homeConteudoDireita() - lp.w, y + (tl.h - lp.h) * .5f);
+          txt_desenhar_alpha(lp, homeConteudoDireita() - lp.w, y + (tl.h - lp.h) * .5f + dyNum, aNum);
         }
       } else if (tipo != FILEIRA_HEROI && tipo != FILEIRA_FICHA) {
         // Os dois textos trocam pela mola da fileira: o total sai primeiro, a
         // posicao entra depois, sem os numeros se cruzarem a meio tom.
         const float kPos = anim_suave((kFil - 0.35f) / 0.65f), kTot = 1.0f - anim_clamp(kFil / 0.35f, 0.0f, 1.0f);
-        const int col = colunaFocoFil(r);
+        float aNum = 1.0f, dyNum = 0.0f;
+        const int col = r == foco.fileira && !focoHero ? contadorColuna(r, colunaFocoFil(r), agora, &aNum, &dyNum)
+                                                       : colunaFocoFil(r);
         // PRANCHA (FnOT8, xM67d; dono, 14/12/2026): fileira SEM foco mostra o
         // total em cinza a direita ("18"); com foco vira "1 / 18" (abaixo).
         if (kTot > 0.004f && tipo != FILEIRA_CATALOGOS && fileiras[r].n > 0) {
@@ -11259,7 +11354,7 @@ static void home_desenhar_(Uint32 agora) {
         // Pastas (C0fpc, onLTC): contador solto, como o dos amigos.
         if (tipo == FILEIRA_CATALOGOS) {
           TxtLinha lc = txt_linha(TXT_M6_CAP_FORTE, pos, GFX_TOK_BYTES(NV_C_GLASS_FG_5), NV_C_GLASS_FG_5 & 255u);
-          txt_desenhar_alpha(lc, homeConteudoDireita() - lc.w, y + (tl.h - lc.h) * .5f, kPos);
+          txt_desenhar_alpha(lc, homeConteudoDireita() - lc.w, y + (tl.h - lc.h) * .5f + dyNum, kPos * aNum);
         } else {
         TxtLinha lp = txt_linha(TXT_HERO_META, pos, 238, 240, 245, 255);
         float px = homeConteudoDireita() - lp.w, py = y + (tl.h - lp.h)*.5f;
@@ -11268,7 +11363,7 @@ static void home_desenhar_(Uint32 agora) {
         // A3hG4P/J04Sv3: no See all a pilula tambem aparece (dono, 14/12/2026).
         gfx_cor((GfxRect){ px - 16.0f, py - 6.0f, lp.w + 32.0f, lp.h + 12.0f }, 0.5f,
                 GFX_TOK_RGB(NV_C_HOME21_C_0A0B0E), 0.62f * kPos);
-        txt_desenhar_alpha(lp, px, py, kPos);
+        txt_desenhar_alpha(lp, px, py + dyNum, kPos * aNum);
         } }
       }
       if (tipo == FILEIRA_SOCIAL) {
@@ -11283,6 +11378,7 @@ static void home_desenhar_(Uint32 agora) {
         continue;
       }
       if (tipo == FILEIRA_CATALOGOS) {
+        gfx_opacidade_grupo = grupoFil;   // cada pasta entra com o proprio atraso
         desenhaAtalhos(r, cardY);
         y = yProx;
         continue;
@@ -11300,10 +11396,13 @@ static void home_desenhar_(Uint32 agora) {
         int c = fileiras[r].n;
         float f = animFoco[r][c];
         float esc = 1.0f + escalaDe(tipo) * animForma[r][c];
-        if (r == foco.fileira && c == foco.coluna) esc *= okDip;
         float w = lw * esc, h = artH * esc;
         float cx = homeFileiraX(r, c) + lw * 0.5f + xOffTipo(tipo);
         float cy = cardY + artH * 0.5f;
+        // Fecha a cascata da fileira e afunda com o OK como os outros cartoes.
+        const float opVt = gfx_opacidade_grupo, entra = filEntra(r, c, passo, agora);
+        const float encolhe = cartaoEncolhe(r, c, entra);
+        cy += (1.0f - entra) * NV_ENTRA_DY;
         if (tipo == FILEIRA_PALCO) { float s; palcoGeo(r, c, lw, &cx, &s); w = lw * s; h = artH * s; }
         if (cx > -lw * 1.5f && cx < NV_TELA_W + lw) {
           float px = cx - w * 0.5f, py = cy - h * 0.5f;
@@ -11314,6 +11413,8 @@ static void home_desenhar_(Uint32 agora) {
           float raio = raioDe(w, h);
           GfxRect r0 = { px, py, w, h };
           alvoCard(px, py, w, h, r, c);
+          const GfxTransforma tVt = gfx_item_ini(r0, encolhe);
+          gfx_opacidade_grupo = grupoFil * entra;
           if (f > 0.01f) {
             gfx_vidro_elevacao(r0, f, 1.0f);
             if (layout_desktop_ativo() && !ponteiro_mouse()) foco_anel(r0, raio, f, 1.0f);
@@ -11326,7 +11427,7 @@ static void home_desenhar_(Uint32 agora) {
             const char *luz = ult ? (ult->backdrop[0] ? ult->backdrop : ult->poster) : NULL;
             if (luz && luz[0]) {
               float asp = tex_aspecto(luz), wF = lw * (1.0f + escalaDe(tipo)), hF = artH * (1.0f + escalaDe(tipo));
-              brilhoGuardar(r, r0, (GfxRect){ cx - wF * 0.5f, cy - hF * 0.5f, wF, hF }, luz, lw, asp > 0.01f ? asp : w / h, f);
+              brilhoGuardar(r, rectEscala(r0, encolhe), (GfxRect){ cx - wF * 0.5f, cy - hF * 0.5f, wF, hF }, luz, lw, asp > 0.01f ? asp : w / h, f);
             }
           }
           gfx_cor(r0, raio, 1, 1, 1, lum);
@@ -11356,6 +11457,8 @@ static void home_desenhar_(Uint32 agora) {
                       0.95f, 0.95f, 0.94f, 1.0f);
             txt_desenhar_alpha(lr, px + (w - lr.w) * 0.5f, by + 52.0f, 1.0f);
             if (cont[0]) txt_desenhar_alpha(lc, px + (w - lc.w) * 0.5f, by + 52.0f + lr.h + 10.0f, 0.62f); }
+          gfx_transforma_por(tVt);
+          gfx_opacidade_grupo = opVt;
         }
       }
 
@@ -11376,12 +11479,14 @@ static void home_desenhar_(Uint32 agora) {
       int retomada = r == 0 && retomadaInicialTV();
       for (int passe = 1; passe < 2; passe++) {
         float extraRetomada = 0, empurraAc = 0;   // o que os abertos antes deste empurram
+        const GfxTransforma tFil = gfx_transforma_ler();   // cada cartao abre a sua por cima desta
         for (int c = 0; c < fileiras[r].n; c++) {
+          gfx_transforma_por(tFil);
           float f = animFoco[r][c];
           if (passe == 0 && f < 0.01f) continue;
           const float forma = animForma[r][c];
-          float esc = 1.0f + (retomada ? HOME_CW_FOCO : escalaDe(tipo)) * forma;
-          if (r == foco.fileira && c == foco.coluna && tipo != FILEIRA_FICHA) esc *= okDip;
+          const float cresce = retomada ? HOME_CW_FOCO : escalaDe(tipo);
+          float esc = 1.0f + cresce * forma;
           float w = lw * esc, h = artH * esc;
           if (tipo == FILEIRA_FICHA) w += fichaExtraW(r) * anim_clamp(f, 0, 1);
           // EXPANSAO EM REPOUSO. `abre` so e diferente de zero no card focado
@@ -11393,16 +11498,11 @@ static void home_desenhar_(Uint32 agora) {
           float larguraAberta = artH * esc * NV_EXP_ASPECTO;
           // Cascata: atraso pela coluna VISIVEL, nao pela absoluta — a
           // fileira rolada ate a coluna 20 entra pelo primeiro card da tela.
-          float entra = 1.0f;
-          if (filEntraEm[r]) {
-            int c0 = passo > 0.0f ? (int)(scrollX[r] / passo) : 0;
-            int ordem = c - c0;
-            if (ordem < 0) ordem = 0;
-            if (ordem > NV_ENTRA_MAX_COL) ordem = NV_ENTRA_MAX_COL;
-            entra = revela_entra(filEntraEm[r], ordem * NV_ENTRA_PASSO_MS, agora);
-            esc *= revela_entra_escala(entra); w = lw * esc; h = artH * esc;
-            if (tipo == FILEIRA_FICHA) w += fichaExtraW(r) * anim_clamp(f, 0, 1);
-          }
+          const float entra = filEntra(r, c, passo, agora);
+          // A escala da entrada e o afundar do OK valem para o cartao inteiro (arte,
+          // logo e texto), pela transformacao: a caixa de layout nao muda, entao nenhum
+          // texto e cortado de novo nem arte pedida noutra largura a cada quadro.
+          const float encolhe = cartaoEncolhe(r, c, entra);
           gfx_opacidade_grupo = grupoFil * entra;
           const float empurra = empurraAc;
           // O empurrao e medido no card aberto COM a escala de foco dele, nao
@@ -11418,7 +11518,7 @@ static void home_desenhar_(Uint32 agora) {
           }
           float cx = homeFileiraX(r, c) + lw * 0.5f
                    + empurra + (w - lw * esc) * 0.5f + xOffTipo(tipo);
-          if (tipo == FILEIRA_PALCO) { palcoGeo(r, c, lw, &cx, &esc); if (r == foco.fileira && c == foco.coluna) esc *= okDip; w = lw * esc; h = artH * esc; }
+          if (tipo == FILEIRA_PALCO) { palcoGeo(r, c, lw, &cx, &esc); w = lw * esc; h = artH * esc; }
           // Sem levantamento: no web o card focado nao sai do lugar. O que
           // desloca aqui e so a cascata de entrada, e so enquanto ela dura.
           float cy = cardY + artH * 0.5f + (1.0f - entra) * NV_ENTRA_DY
@@ -11467,6 +11567,7 @@ static void home_desenhar_(Uint32 agora) {
               temAncoraFoco = 1;
               if (!pedidoAbrir && !pedidoTocar) temItemFoco = 0;
             }
+            (void)gfx_item_ini((GfxRect){ px, py, w, h }, encolhe);
             faroldica_desenhar(&dicaCache, (GfxRect){ px, py, w, h },
                                raioDe(w, h),
                                fileiras[r].dicaFocavel ? f : 0.0f,
@@ -11475,6 +11576,7 @@ static void home_desenhar_(Uint32 agora) {
             continue;
           }
           alvoCard(px, py, w, h, r, c);
+          (void)gfx_item_ini((GfxRect){ px, py, w, h }, encolhe);
 
           const int idxCat = fileiraItemIndice(&fileiras[r], c);
           // TOP 10 da Dinamica: o numeral mora no vao a esquerda do cartaz e o
@@ -11624,7 +11726,7 @@ static void home_desenhar_(Uint32 agora) {
           // o primeiro card da primeira fileira, porque foi ele o ultimo a
           // escrever em itemFoco antes de app.c ler.
           if (!focoHero && focus_indice(&foco, r, c)) {
-            GfxRect aqui = { px, py, w, h };
+            GfxRect aqui = rectEscala((GfxRect){ px, py, w, h }, encolhe);
             itemFoco.indice = idxCat;
             itemFoco.rect   = aqui;
             itemFoco.arte   = mist > 0.5f ? caminhoD : caminho;
@@ -11636,8 +11738,10 @@ static void home_desenhar_(Uint32 agora) {
           // Pede pela largura REAL do card: e esta fileira que multiplica.
           // Com o teto unico de 640 cada poster custava 2,4 MB e o cache
           // estourava com ~40 texturas, despejando o que ainda estava na tela.
-          GLuint t = caminho ? tex_obter_larg(caminho,
-            tipo == FILEIRA_PALCO || tipo == FILEIRA_REDONDA || tipo == FILEIRA_FICHA ? lw : lw * esc) : 0;
+          // O repique passa do tamanho final por dois quadros: nao vale outro decode.
+          const float larguraArte = tipo == FILEIRA_PALCO || tipo == FILEIRA_REDONDA || tipo == FILEIRA_FICHA
+                                  ? lw : lw * fminf(esc, 1.0f + cresce);
+          GLuint t = caminho ? tex_obter_larg(caminho, larguraArte) : 0;
           // ARTE CHEGANDO: so esvanece quem foi visto esperando (revela.h).
           float aArte = revela_arte(&revArte[r][c], t != 0, agora);
           // ANEL DE FOCO: 4 px de #FFFFFF, POR FORA da arte.
@@ -11695,11 +11799,11 @@ static void home_desenhar_(Uint32 agora) {
             const int fixa = tipo == FILEIRA_PALCO || tipo == FILEIRA_REDONDA;
             float wF = abre > 0.0f ? lw * kF : w * kF / (esc > 0.01f ? esc : 1.0f);
             float hF = h * kF / (esc > 0.01f ? esc : 1.0f);
-            GfxRect capa = { px, py, w, h };
+            GfxRect capa = rectEscala((GfxRect){ px, py, w, h }, encolhe);
             float asp = caminho ? tex_aspecto(caminho) : 0.0f;
             if (mist < 0.999f) {
               int antes = homeBrilhoN;
-              brilhoGuardar(r, capa, (GfxRect){ px, py, wF, hF }, caminho, fixa ? lw : lw * esc,
+              brilhoGuardar(r, capa, (GfxRect){ px, py, wF, hF }, caminho, larguraArte,
                             asp > 0.01f ? asp : lw / artH, f * aArte * (1.0f - mist));
               // PNG, WebP e GIF podem ter furo; o circulo e o palco nao enchem a caixa.
               if (homeBrilhoN > antes)
@@ -11763,6 +11867,7 @@ static void home_desenhar_(Uint32 agora) {
             txt_desenhar_alpha(dica, bx, py + h - 38.0f, 0.92f * dicaA);
           }
         }
+        gfx_transforma_por(tFil);
       }
       if (tipo == FILEIRA_HEROI_DIVIDIDO)
         gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte);
@@ -11839,9 +11944,14 @@ static void home_desenhar_(Uint32 agora) {
   if (sairPerguntadoEm && SDL_GetTicks() - sairPerguntadoEm <= HOME_SAIR_MS) {
     Uint32 decorrido = SDL_GetTicks() - sairPerguntadoEm;
     Uint32 resta = HOME_SAIR_MS - decorrido;
-    float aEntra = anim_clamp((float)decorrido / (float)NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f);
-    float aSai = anim_clamp((float)resta / (float)NV_MOTION_EXIT_MS, 0.0f, 1.0f);
+    const int motionReduzidoAviso = ajustes_animacoes_reduzidas();
+    // Chega e sai nas curvas do app: sobe 16 px ao entrar e some no dobro da velocidade.
+    float aEntra = motionReduzidoAviso ? anim_clamp((float)decorrido / (float)NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f)
+                                       : anim_chegar((float)decorrido * 0.001f);
+    float aSai = motionReduzidoAviso ? anim_clamp((float)resta / (float)NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f)
+                                     : 1.0f - anim_sair((HOME_SAIR_SAI_MS - (float)resta) * 0.001f);
     float aAviso = fminf(decorrido == 0 ? 1.0f : aEntra, aSai);
+    const float dyAviso = motionReduzidoAviso || decorrido == 0 ? 0.0f : (1.0f - aEntra) * (float)NV_MOTION_ENTER_DY;
     if (m6_ativo()) {
       gfx_sem_recorte();
       m6_aviso_saida(i18n("Aperte Voltar de novo para sair do aplicativo"), aAviso);
@@ -11850,11 +11960,14 @@ static void home_desenhar_(Uint32 agora) {
       TxtLinha t = txt_linha(TXT_CAPTION,
                              i18n("Aperte Voltar de novo para sair do aplicativo"),
                              GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      GfxRect caixa = { (NV_TELA_W - t.w - 56.0f) * 0.5f, NV_TELA_H - 118.0f,
+      GfxRect caixa = { (NV_TELA_W - t.w - 56.0f) * 0.5f, NV_TELA_H - 118.0f + dyAviso,
                         t.w + 56.0f, t.h + 28.0f };
+      const float grupoAviso = gfx_opacidade_grupo;
+      gfx_opacidade_grupo = aAviso;   // vidro, fundo e texto juntos
       gfx_vidro_ou_solido(caixa, 14.0f / caixa.h, GFX_VIDRO_DENS, 1.0f,
-                          GFX_TOK_RGB(NV_C_ISLAND_SOLID_FILL_MODAL), 0.96f * aAviso);
-      txt_desenhar_alpha(t, caixa.x + 28.0f, caixa.y + 14.0f, 0.98f * aAviso);
+                          GFX_TOK_RGB(NV_C_ISLAND_SOLID_FILL_MODAL), 0.96f);
+      txt_desenhar_alpha(t, caixa.x + 28.0f, caixa.y + 14.0f, 0.98f);
+      gfx_opacidade_grupo = grupoAviso;
     }
   }
 

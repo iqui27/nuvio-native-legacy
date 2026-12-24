@@ -382,8 +382,12 @@ static void bibModalErro(float x, float base, float larg, float a) {
 // Os dois botoes do rodape. `perigo` so muda a tinta do segundo em repouso.
 static void bibModalBotoes(GfxRect r, float by, const char *rot0, const char *rot1, const char *ic1,
                            unsigned tom1, int comSegundo, int podeSegundo, float alvo, float a) {
-  float w0 = bibAcaoW(i18n(rot0), NULL, modal06.secundario ? 0.0f : 1.0f);
-  float w1 = comSegundo ? bibAcaoW(i18n(rot1), ic1, modal06.secundario ? 1.0f : 0.0f) : 0.0f;
+  // O foco acende no proprio botao e a fileira abre espaco (movfoco.h).
+  const int sel = modal06.secundario ? 1 : 0;
+  const float f0 = foco_vivo(&modal06, 0, !sel), f1 = foco_vivo(&modal06, 1, sel);
+  bibFileiraPasso(&modalMov, &modal06, sel);
+  float w0 = bibAcaoW(i18n(rot0), NULL, f0);
+  float w1 = comSegundo ? bibAcaoW(i18n(rot1), ic1, f1) : 0.0f;
   GfxRect b0 = { r.x + 40.0f, by, w0, 56.0f }, b1 = { b0.x + w0 + 12.0f, by, w1, 56.0f };
   if (!modal06.saindo && alvo > 0.5f) {
     ponteiro_alvo(b0.x, b0.y, b0.w, b0.h, ponteiroModal06BtnFoco, ponteiroModal06BtnAtiva, 0, 0);
@@ -391,9 +395,14 @@ static void bibModalBotoes(GfxRect r, float by, const char *rot0, const char *ro
       ponteiro_alvo(b1.x, b1.y, b1.w, b1.h, ponteiroModal06BtnFoco, ponteiroModal06BtnAtiva, 1, 0);
   }
   // Repouso sem superficie: so a acao em foco ganha a pilula do acento.
-  bibAcao(b0, i18n(rot0), NULL, modal06.secundario ? 0.0f : 1.0f, 0, a);
-  if (comSegundo)
-    bibAcaoTom(b1, i18n(rot1), ic1, modal06.secundario ? 1.0f : 0.0f, 0, tom1, podeSegundo && !modal06.pendente ? a : a * 0.45f);
+  GfxTransforma tr = movfoco_ini(b0, movfoco_pose_faixa(&modalMov, 0, MOVF_BOTAO, 0, comSegundo ? 1 : 0));
+  bibAcao(b0, i18n(rot0), NULL, f0, 0, a);
+  movfoco_fim(tr);
+  if (comSegundo) {
+    tr = movfoco_ini(b1, movfoco_pose_faixa(&modalMov, 1, MOVF_BOTAO, 0, 1));
+    bibAcaoTom(b1, i18n(rot1), ic1, f1, 0, tom1, podeSegundo && !modal06.pendente ? a : a * 0.45f);
+    movfoco_fim(tr);
+  }
 }
 
 // Selo "Private" / "Public" no canto do cabecalho (35 de altura).
@@ -451,6 +460,11 @@ static void desenhaCapasCompartilhar(GfxRect card, float x, float y, float a) {
   }
 }
 
+// O tamanho da folha vem da mola (biblioteca_atualizar); a luz e o veu, de pose06.
+static float bibModalEscala(const Pose06 *p) {
+  return p->escala >= 1.0f && !modal06.saindo && folhaModal <= 0.0f ? 1.0f
+       : bibReduzido() ? 1.0f : anim_mistura(NV_MOTION_SHEET_SCALE, 1.0f, folhaModal);
+}
 static void desenhaCompartilharTv(Uint32 agora) {
   if (!modal06Ativo || modal06.tela == EXCLUIR06) return;
   int urlValida = bibModal06UrlValida();
@@ -465,7 +479,7 @@ static void desenhaCompartilharTv(Uint32 agora) {
   GfxRect r = { (float)p.x, (float)p.y, (float)p.w, (float)p.h };
   float opacity = gfx_opacidade_grupo;
   gfx_opacidade_grupo *= p.alpha;
-  gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f, p.escala, 0.0f, 0.0f);
+  gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f, bibModalEscala(&p), 0.0f, 0.0f);
 
   bibModalCaixa(r, p.alpha);
 
@@ -565,7 +579,7 @@ static void desenhaConfirmApagar(Uint32 agora) {
   GfxRect r = { (float)p.x, (float)p.y, (float)p.w, (float)p.h };
   float opacity = gfx_opacidade_grupo;
   gfx_opacidade_grupo *= p.alpha;
-  gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f, p.escala, 0.0f, 0.0f);
+  gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f, bibModalEscala(&p), 0.0f, 0.0f);
 
   bibModalCaixa(r, p.alpha);
 
@@ -678,7 +692,7 @@ static void desenhaOpcoesLista(Uint32 agora) {
   float opacity = gfx_opacidade_grupo;
   gfx_opacidade_grupo *= a;
   float esc = (ajustes_animacoes_reduzidas() || anim_politica_reduzida)
-            ? 1.0f : anim_mistura(NV_MOTION_SHEET_SCALE, 1.0f, a);
+            ? 1.0f : anim_mistura(NV_MOTION_SHEET_SCALE, 1.0f, folhaOpcoes);
   gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f, esc, 0.0f, 0.0f);
 
   bibModalCaixa(r, a);
@@ -696,23 +710,24 @@ static void desenhaOpcoesLista(Uint32 agora) {
   }
   for (int i = 0; i < 5; i++) {
     float k = anim_clamp(animOpcoesLista[i], 0.0f, 1.0f), valW = 0.0f;
-    int foc = k > 0.5f;
     GfxRect row = { r.x + 28.0f, r.y + 101.0f + (float)i * 60.0f, r.w - 56.0f, 56.0f };
     if (opcoesLista && a > 0.5f)
       ponteiro_alvo(row.x, row.y, row.w, row.h, ponteiroOpcoesLista, acionaOpcoesLista, i, 0);
+    GfxTransforma tr = bibItemIni(row, tamOpcoesLista[i], k);   // linha larga: acende e afunda
     if (k > 0.01f) {
       if (!gfx_efeitos_minimos())
         gfx_sombra_caixa(row, (float)NV_R_TILE, 0.0f, 5.0f, 14.0f, bibCorAlpha(NV_C_BIBLIO_DEPTH, k));
       bibCorRect(row, raioPx((float)NV_R_TILE, row.w, row.h), NV_C_BIBLIO_ROW_SOLID, k);
     }
-    bibIcone((GfxRect){ row.x + 16.0f, row.y + 16.0f, 24.0f, 24.0f }, icones[i], foc ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, 1.0f);
+    bibIcone((GfxRect){ row.x + 16.0f, row.y + 16.0f, 24.0f, 24.0f }, icones[i], NV_C_GLASS_FG, anim_mistura(BIB_A(NV_C_GLASS_FG_66), 1.0f, k));
     if (i == 2) {
       TxtLinha val = txt_linha(TXT_PAPEL_T22B, modalLista.privada ? "Privada" : "Pública", BIB_FG, 255);
       valW = (float)val.w + 16.0f;
       txt_desenhar(val, row.x + row.w - 16.0f - (float)val.w, row.y + (56.0f - (float)val.h) * 0.5f);
     }
-    bibTextoCx(foc ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, i18n(rotulos[i]), row.x + 56.0f, row.y + 14.5f, 27.0f,
-               row.w - 72.0f - valW, foc ? NV_C_GLASS_FG : NV_C_GLASS_FG_88, 1.0f);
+    bibTextoFoco(TXT_PAPEL_BODY_L, row.y + 14.5f, 27.0f, NV_C_GLASS_FG_88, TXT_PAPEL_T22B, row.y + 14.5f, 27.0f,
+                 NV_C_GLASS_FG, i18n(rotulos[i]), row.x + 56.0f, row.w - 72.0f - valW, k, 1.0f);
+    gfx_transforma_por(tr);
   }
   gfx_sem_transformar();
   gfx_opacidade_grupo = opacity;

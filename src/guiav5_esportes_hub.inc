@@ -109,8 +109,10 @@ static void gs_hub_hold(int id, int unused) {
 }
 
 /* Na troca o cartao antigo segura a arte inteira por baixo e so o texto dele
- * sai: a imagem nao escurece no meio do caminho. */
-static float gs_hub_hero_txt = 1.0f;
+ * sai: a imagem nao escurece no meio do caminho. gs_hub_hero_dy e o quanto o
+ * texto novo ainda sobe. */
+static float gs_hub_hero_txt = 1.0f, gs_hub_hero_dy;
+#define GS_HERO_MS 400.0f   /* a troca inteira: arte em 160 ms, texto velho em 80, novo na mola do texto */
 static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha, int spoiler, int interactive) {
   if (!e || alpha <= 0.01f) return;
   float og = gfx_opacidade_grupo;
@@ -129,6 +131,8 @@ static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha
   }
   gs_disco((GfxRect){heroR.x + heroR.w - 76.0f, heroR.y + 24.0f, 48.0f, 48.0f}, "aj_volume-x", 22.0f);
   gfx_opacidade_grupo = og * alpha * gs_hub_hero_txt;
+  GfxTransforma pose = gfx_transforma_ler();
+  if (gs_hub_hero_dy != 0.0f) gfx_transformar_sobre(0.0f, 0.0f, 1.0f, 0.0f, gs_hub_hero_dy);
 
   float cx = heroR.x + 32.0f, dir = cx + 520.0f;
   float cy = heroR.y + 97.0f;
@@ -164,6 +168,7 @@ static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha
   } else {
     gd_tx(TXT_VOD_40B, e->nome, NV_C_GLASS_FG, cx, ty + 20.0f, 620.0f);
   }
+  gfx_transforma_por(pose);
 
   if (interactive) {   /* os mesmos botoes nos dois cartoes: nao piscam */
     gfx_opacidade_grupo = og;
@@ -184,6 +189,7 @@ static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha
 static void gs_agenda_linha(const EspEvento *fx, int id, float x, float y, float w, int spoiler, void (*segurar)(int, int)) {
   float f = gs_ff(id), v = gv_ff_tinta(f);
   GfxRect rr = {x - 16.0f, y + 4.0f, w + 16.0f, 120.0f};
+  GfxTransforma pose = gs_afunda(id, rr);
   gd_papel_foco(gv_ff_ceder(rr, f), (float)NV_R_TILE, f);
   x += gv_edge_x * f; y += gv_edge_y * f;
   unsigned forte = gd_mistura(NV_C_GLASS_FG, GD_PAPEL_TINTA, v);
@@ -213,6 +219,7 @@ static void gs_agenda_linha(const EspEvento *fx, int id, float x, float y, float
   char cid[128], cnome[160];
   gd_tx(GD_CAP, gs_canal_pref(fx, cid, sizeof cid, cnome, sizeof cnome)
                   ? cnome : (fx->nEmissoras ? fx->emissoras[0] : i18n("Ver transmissão")), canal, tx, y + 85.0f, tw);
+  gfx_transforma_por(pose);
 
   ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, point_focus, point_activate, id, 0);
   ponteiro_alvo_segurar(segurar);
@@ -222,7 +229,8 @@ static void gs_agenda_linha(const EspEvento *fx, int id, float x, float y, float
 /* Cartao de modalidade (438x218) do Hub, tambem na escolha de esportes. */
 static void gs_modalidade_cartao(int id, int m, GfxRect r, const char *apoio) {
   const EspModalidade *mod = esportes_modalidade(m);
-  float cw = r.w, radPx = 18.0f;
+  float cw = r.w, radPx = 18.0f, luz = gv_ff(id);
+  GfxTransforma pose = gs_foto_ini(id, gv_btn_foc(id), r, 12.0f);
   gs_cor(r, radPx, NV_C_SOLID_INFO, 1.0f);
   esportesui_fundo_limpo(r, m, radPx);
   {
@@ -230,13 +238,14 @@ static void gs_modalidade_cartao(int id, int m, GfxRect r, const char *apoio) {
     const unsigned cor[3] = {GD_COM_ALFA(NV_C_EO_BG, 0), GD_COM_ALFA(NV_C_EO_BG, 38), GD_COM_ALFA(NV_C_EO_BG, 230)};
     gfx_degrade(r, radPx, 0, 3, pos, cor);
   }
-  gs_foco_foto(r, radPx, gv_ff(id));
+  gs_foco_foto(r, radPx, luz);
 
   char icon[64];
   snprintf(icon, sizeof icon, "esp_%s", mod->id);
   gd_icone(icon, r.x + 24.0f, r.y + 136.0f, 24.0f, NV_C_TEXT_PRIMARY);
   gd_tx(GD_TITLE, i18n(mod->nome), NV_C_TEXT_PRIMARY, r.x + 58.0f, r.y + 131.0f, cw - 82.0f);
   gd_tx(GD_CAP, apoio, NV_C_TEXT_SECONDARY, r.x + 24.0f, r.y + 174.0f, cw - 48.0f);
+  gfx_transforma_por(pose);
   ponteiro_alvo(r.x, r.y, r.w, r.h, point_focus, point_activate, id, 0);
   gv_registra(id, r.x, r.y, r.w, r.h);
 }
@@ -244,13 +253,13 @@ static void gs_modalidade_cartao(int id, int m, GfxRect r, const char *apoio) {
 static void gs_hub_draw_inner(int draw_hero) {
   int spoiler = gs_sem_spoiler();
 
-  /* Hero crossfade uses the shared 160 ms normal / 120 ms reduced contract.
+  /* Hero crossfade: art in 160 ms and text by the recipe; one 120 ms fade when reduced.
    * Reduced motion removes the agenda spring, but keeps the card replacement
    * observable and interruptible from its displayed pose. */
   if (gv_dt > 0.0f) {
     if (gs_hero_t < 1.0f) {
       float dur = gv_reduzir_movimento() ? (float)F05_DUR_REDUZIDO_MS / 1000.0f :
-                                          (float)F05_DUR_VEU_MS / 1000.0f;
+                                          GS_HERO_MS / 1000.0f;
       gs_hero_t = fminf(1.0f, gs_hero_t + gv_dt / dur);
       if (gs_hero_t >= 1.0f) gs_hero_prev = -1;
     }
@@ -294,10 +303,16 @@ static void gs_hub_draw_inner(int draw_hero) {
     if (draw_hero) {
       if (gs_agenda_n > 0) {
         if (gs_hero_prev >= 0 && gs_hero_prev < gs_agenda_n && gs_hero_t < 1.0f) {
-          gs_hub_hero_txt = 1.0f - gs_hero_t;
+          float ms = gs_hero_t * GS_HERO_MS, arte = fminf(1.0f, ms / (float)F05_DUR_VEU_MS);
+          float entra = anim_curva_mola(ms * 0.001f, (float)NV_MOTION_TEXT_W);
+          if (gv_reduzir_movimento()) arte = entra = gs_hero_t;
+          gs_hub_hero_txt = gv_reduzir_movimento() ? 1.0f - gs_hero_t : fmaxf(0.0f, 1.0f - ms / 80.0f);
           gs_hub_draw_hero_card(&gs_games[gs_agenda_ids[gs_hero_prev]], heroR, 1.0f, spoiler, 0);
+          gs_hub_hero_txt = arte > 0.0f ? fminf(1.0f, entra / arte) : 0.0f;   /* o cartao ja leva a opacidade da arte */
+          gs_hub_hero_dy = plrTrocaDy(entra);
+          gs_hub_draw_hero_card(&gs_games[gs_agenda_ids[gs_hero_idx]], heroR, arte, spoiler, 1);
           gs_hub_hero_txt = 1.0f;
-          gs_hub_draw_hero_card(&gs_games[gs_agenda_ids[gs_hero_idx]], heroR, gs_hero_t, spoiler, 1);
+          gs_hub_hero_dy = 0.0f;
         } else {
           gs_hub_draw_hero_card(&gs_games[gs_agenda_ids[gs_hero_idx]], heroR, 1.0f, spoiler, 1);
         }

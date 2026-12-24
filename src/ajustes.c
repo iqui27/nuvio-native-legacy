@@ -3695,7 +3695,7 @@ static float ajToqueRegistrar(int id, GfxRect r, float *offset, float maximo, fl
   return ajToqueRegistrarEixo(id, r, offset, maximo, alvo, chave, 0);
 }
 #endif
-static float screenReveal, screenRoute=-1;
+static float screenReveal, screenRevealV, screenRoute=-1;
 static int navigationBackFocus;
 static float paginaA = 1.0f;   // entrada da pagina da categoria (0..1)
 static int sair = 0;
@@ -13291,6 +13291,8 @@ void ajustes_evento(const SDL_Event *e) {
     if (ajFolhaAbrindo() && uxOk(e->key.keysym.sym)) return;   // a folha ainda sai do relogio
   }
   if (pgTeclaReter(e)) return;   // a tela ainda entra: a tecla espera a lista
+  if (e->type == SDL_KEYDOWN) tfSeta(&ajFolha, e->key.keysym.sym);
+  pgSeta(e);
   if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER)) {
     if (triSegConsumirUp) { triSegConsumirUp = 0; return; }
     if (triSegDesde) {
@@ -13872,8 +13874,9 @@ void ajustes_atualizar(float dt, Uint32 agora) {
   AJ_ESCALA_INI();
   // 2.1: ilhas, editor e rotas animam por conta propria; na TV, tambem o tour e as folhas (zerar aqui apagava a tela inteira num quadro).
   int route=triBladeLayout()?0:tourAberto+frAberta*8+(ffCategoria+2)*128;
-  if(screenRoute!=route){screenRoute=route;screenReveal=0;}
-  screenReveal=ajustes_animacoes_reduzidas()?!sair:anim_mola(screenReveal,!sair,dt,NV_MOLA_TELA);
+  if(screenRoute!=route){screenRoute=route;screenReveal=0;screenRevealV=0;}
+  if(sair)screenReveal=mov_mola_assenta(&screenRevealV,screenReveal,0,dt,MOV_SAIR);
+  else screenReveal=mov_mola_assenta(&screenRevealV,screenReveal,1,dt,MOV_CHEGAR);
   guiaAtualizar(dt);
   tourAtualizar(dt);
   ffAtualizar(dt);

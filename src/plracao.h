@@ -3,6 +3,7 @@
 #define NV_PLRACAO_H
 #include "anim.h"
 #include "gfx.h"
+#include "movfoco.h"
 #include "nv_tokens.h"
 #include "plrui.h"
 #include "text.h"
@@ -80,7 +81,7 @@ static inline float plrRola(PlrRola *r, float alvo) {
   if (anim_quadro_id && r->quadro == anim_quadro_id) return r->pos;
   if (anim_politica_reduzida || anim_dt_quadro <= 0.0f || anim_quadro_id - r->quadro > 12u) {
     r->pos = alvo; r->vel = 0;
-  } else r->pos = anim_mola2(&r->vel, r->pos, alvo, anim_dt_quadro, NV_MOLA2_SCROLL);
+  } else r->pos = anim_mola2(&r->vel, r->pos, alvo, anim_dt_quadro, NV_MOTION_GLIDE_W);
   if (fabsf(alvo - r->pos) < 0.002f) { r->pos = alvo; r->vel = 0; }
   r->quadro = anim_quadro_id;
   return r->pos;
@@ -99,7 +100,55 @@ static inline GfxRecorteAnt plrRecorte(GfxRect a) {
   return gfx_recorte_dentro(a.x, a.y, a.w, a.h);
 }
 
-// Troca de texto no mesmo lugar: o antigo sai em 80 ms e o novo entra em 160.
+// UMA FILEIRA CURTA DE BOTOES SOLTOS, para quem desenha uma vez por quadro (movfoco.h).
+// Fileira que acabou de aparecer nasce assentada no foco dela, sem chegar de lado; e o OK
+// ainda apertado de antes nao afunda o botao que a tela nova abriu em foco.
+typedef struct { MovFoco m; unsigned quadro, toque; } PlrFileira;
+static inline const MovFoco *plrFileira(PlrFileira *l, int foco) {
+  int nova;
+  if (l->m.nasceu && anim_quadro_id && l->quadro == anim_quadro_id) return &l->m;
+  nova = !l->m.nasceu || anim_dt_quadro <= 0.0f || anim_quadro_id - l->quadro > FOCO_VIVO_VAO;
+  if (nova) l->m.nasceu = 0;
+  else if (foco >= 0 && foco_toque_g.id && anim_quadro_id - foco_toque_g.q <= 2u) l->toque = foco_toque_g.id;
+  movfoco_passo(&l->m, foco, foco_toque_g.ap && l->toque == foco_toque_g.id, anim_dt_quadro);
+  if (nova && foco >= 0 && foco < MOVF_N) {
+    l->m.x[foco] = 1.0f; l->m.v[foco] = l->m.k[foco] = l->m.kv[foco] = 0.0f;
+  }
+  l->quadro = anim_quadro_id;
+  return &l->m;
+}
+// A seta bateu na ponta da fileira (dir -1 esquerda, +1 direita).
+static inline void plrFileiraBorda(PlrFileira *l, int dir) { if (l->m.nasceu) movfoco_borda(&l->m, dir); }
+
+// A SETA ALEM DO FIM DE UMA LISTA OU GRADE: so o item em foco cede uns 4 px e volta.
+typedef struct { AnimBorda x, y; unsigned quadro; } PlrBorda;
+static inline void plrBordaBater(PlrBorda *b, int dx, int dy) {
+  if (dx) anim_borda_bater(&b->x, (float)dx);
+  if (dy) anim_borda_bater(&b->y, (float)dy);
+}
+static inline void plrBordaPasso(PlrBorda *b) {
+  if (anim_quadro_id && b->quadro == anim_quadro_id) return;
+  anim_borda_passo(&b->x, anim_dt_quadro, 0); anim_borda_passo(&b->y, anim_dt_quadro, 0);
+  b->quadro = anim_quadro_id;
+}
+static inline float plrBordaX(PlrBorda *b) { plrBordaPasso(b); return b->x.x; }
+static inline float plrBordaY(PlrBorda *b) { plrBordaPasso(b); return b->y.x; }
+// O item `r` na escala `s` (foco_vivo_escala) e na borda, por cima da transformacao que ja
+// vale; gfx_transforma_por devolve a de antes. O alvo do ponteiro vem antes, no repouso.
+static inline GfxTransforma plrItemIni(GfxRect r, float s, PlrBorda *b, int focado) {
+  GfxTransforma t = gfx_transforma_ler();
+  float dx = 0.0f, dy = 0.0f;
+  if (b) {
+    plrBordaPasso(b);
+    if (focado) { dx = b->x.x; dy = b->y.x; }
+  }
+  if (s != 1.0f || dx != 0.0f || dy != 0.0f)
+    gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, dx, dy);
+  return t;
+}
+
+// Troca de texto no mesmo lugar: o antigo sai em 80 ms e o novo entra na mola do texto
+// (MOV_TEXTO), subindo plrTrocaDy. Nunca ficam os dois a meio tom.
 // Trocas mais rapidas que isso (tecla segurada) mostram o novo na hora.
 typedef struct { int atual, antes; float ms; unsigned quadro; } PlrTroca;
 static inline void plrTroca(PlrTroca *t, int id, float *sai, float *entra) {
@@ -111,7 +160,12 @@ static inline void plrTroca(PlrTroca *t, int id, float *sai, float *entra) {
     t->quadro = anim_quadro_id;
   }
   *sai = t->antes != t->atual ? 1.0f - anim_clamp(t->ms / 80.0f, 0.0f, 1.0f) : 0.0f;
-  *entra = anim_clamp((t->ms + 16.0f) / 160.0f, 0.0f, 1.0f);
+  *entra = t->ms >= 1000.0f ? 1.0f
+         : anim_politica_reduzida ? anim_clamp((t->ms + 16.0f) / (float)NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f)
+         : anim_curva_mola((t->ms + 16.0f) * 0.001f, (float)NV_MOTION_TEXT_W);
+}
+static inline float plrTrocaDy(float entra) {
+  return anim_politica_reduzida ? 0.0f : (1.0f - entra) * (float)NV_MOTION_TEXT_DY;
 }
 
 typedef struct {
@@ -119,6 +173,10 @@ typedef struct {
   float foco, largura;
   int marcada;
   float pulso;   // P3 · M5: respiro de 1,4% da pilula em foco (-1..1; 0 = parada)
+  float chute;   // o icone reage ao ganhar o foco (MovFoco.k; 0 = parado)
+  // Rotulo que muda no lugar (Pausar/Continuar): o de antes some enquanto o novo sobe.
+  const char *iconeAntes, *rotuloAntes;
+  float sai, entra;   // so valem com `rotuloAntes`
 } PlrAcaoTV;
 
 static inline PlrAcaoTV plrAcaoMedir(const char *icone, const char *rotulo, float foco,
@@ -132,7 +190,24 @@ static inline PlrAcaoTV plrAcaoMedir(const char *icone, const char *rotulo, floa
     repouso += (marcada ? 24 : 12) + w;
     ativo += (marcada ? 44 : 12) + w;
   }
-  return (PlrAcaoTV){icone, rotulo, extra, f, f <= 0 || f >= 1 ? roundf(anim_mistura(repouso, ativo, f)) : anim_mistura(repouso, ativo, f), marcada, 0.0f};
+  return (PlrAcaoTV){icone, rotulo, extra, f, f <= 0 || f >= 1 ? roundf(anim_mistura(repouso, ativo, f)) : anim_mistura(repouso, ativo, f), marcada, 0.0f, 0.0f, NULL, NULL, 0.0f, 1.0f};
+}
+
+// O rotulo muda no mesmo botao (Pausar/Continuar, Marcar cena/Cena marcada): o antigo some,
+// o novo sobe, e a caixa vai de uma largura a outra em vez de pular. `id` = o rotulo que
+// vale agora; `velho` = a acao medida com o de antes.
+typedef struct { PlrTroca t; float sobra, sobraV; } PlrAcaoTroca;
+static inline void plrAcaoTrocar(PlrAcaoTroca *s, PlrAcaoTV *b, int id, PlrAcaoTV velho) {
+  int era = s->t.atual;
+  float sai, entra;
+  plrTroca(&s->t, id, &sai, &entra);
+  if (s->t.antes == s->t.atual) { s->sobra = s->sobraV = 0.0f; return; }
+  if (era != s->t.atual) s->sobra += velho.largura - b->largura;
+  s->sobra = mov_mola_assenta(&s->sobraV, s->sobra, 0.0f, anim_dt_quadro, MOV_TEXTO);
+  b->largura += s->sobra;
+  if (s->t.ms >= 1000.0f) return;
+  b->iconeAntes = velho.icone; b->rotuloAntes = velho.rotulo;
+  b->sai = sai; b->entra = entra;
 }
 
 // Preserve as acoes curtas. So as mais largas dividem o espaco que sobrou.
@@ -172,6 +247,19 @@ static inline float plrTokMistura(unsigned de, unsigned para, float f, int canal
   return anim_mistura(p[canal], q[canal], plrui_tinta_f(f));
 }
 
+// O icone da acao, com a reacao de quem ganhou o foco. Em repouso o play e so contorno;
+// cheio e o foco (P3 · poses de foco).
+static inline void plrAcaoIcone(GfxRect ic, const char *nome, float f, float chute, float r, float g, float b, float a) {
+  float giro = chute != 0.0f ? movfoco_giro(nome) : 0.0f;
+  if (a <= 0.002f) return;
+  if (!strcmp(nome, "pl_play-f")) {
+    if (f < 0.998f) movfoco_icone(ic, "aj_play", r, g, b, a * (1 - f), chute, giro);
+    if (f > 0.002f) movfoco_icone(ic, nome, r, g, b, a * f, chute, giro);
+  } else movfoco_icone(ic, nome, r, g, b, a, chute, giro);
+}
+
+// O tamanho e a subida do foco nao saem daqui: a fileira embrulha a chamada na pose do
+// MovFoco (movfoco.h), e a caixa devolvida continua a de repouso.
 // Tudo sai do mesmo `foco`: placa, sombra, largura, tinta, tamanho do icone,
 // peso da letra e os adornos do contador.
 static inline GfxRect plrAcaoDesenhar(PlrAcaoTV b, float x, float y, float a) {
@@ -202,22 +290,23 @@ static inline GfxRect plrAcaoDesenhar(PlrAcaoTV b, float x, float y, float a) {
   float disponivel = x + r.w - pad - tx;
   GfxRect ic = {ix, cy - tam * 0.5f, tam, tam};
   float ia = a * (b.marcada ? 1 : anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1, f));
-  // Em repouso o play e so contorno; cheio e o foco (P3 · poses de foco).
-  if (play) {
-    if (f < 0.998f) gfx_icone(ic, "aj_play", tr, tg, tb, ia * (1 - f));
-    if (f > 0.002f) gfx_icone(ic, b.icone, tr, tg, tb, ia * f);
-  } else gfx_icone(ic, b.icone, tr, tg, tb, ia);
+  float entra = b.rotuloAntes ? b.entra : 1.0f, dyT = b.rotuloAntes ? plrTrocaDy(entra) : 0.0f;
+  plrAcaoIcone(ic, b.icone, f, b.chute, tr, tg, tb, ia * entra);
+  if (b.rotuloAntes) plrAcaoIcone(ic, b.iconeAntes, f, b.chute, tr, tg, tb, ia * b.sai);
   if (disponivel < 12) return r;
   if (extra + 40 > disponivel) extra = 0;
   // So corta quando a palavra nao cabe, e entao em degraus: a largura muda a
   // cada quadro da mola e cada corte diferente seria uma textura nova.
   float cabe = disponivel - extra + 1;
-  if (cabe >= rotulo) cabe = 1e6f;
+  if (cabe >= rotulo || b.rotuloAntes) cabe = 1e6f;   // na troca a caixa ainda vai a caminho do tamanho
   else cabe = fmaxf(12, floorf(cabe / 16) * 16);
   TxtLinha de = txt_linha_corta(estR, b.rotulo, 255, 255, 255, 255, cabe);
   TxtLinha para = f > 0.002f ? txt_linha_corta(TXT_G21B, b.rotulo, 255, 255, 255, 255, cabe) : de;
-  plrTextoMorfa(de, para, f, tx, cy, tr, tg, tb,
-                a * (b.marcada ? 1 : anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), 1, f)));
+  float ta = a * (b.marcada ? 1 : anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), 1, f));
+  plrTextoMorfa(de, para, f, tx, cy + dyT, tr, tg, tb, ta * entra);
+  if (b.rotuloAntes && b.sai > 0.002f)
+    plrTextoMorfa(txt_linha(estR, b.rotuloAntes, 255, 255, 255, 255), txt_linha(TXT_G21B, b.rotuloAntes, 255, 255, 255, 255),
+                  f, tx, cy, tr, tg, tb, ta * b.sai);
   if (extra) {
     float ex = tx + anim_mistura(de.w, para.w, f) + 12;
     if (b.marcada) {

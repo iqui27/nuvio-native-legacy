@@ -48,6 +48,7 @@ static void pgFocarPrimeira(void);
 static int pgAtalhosEvento(SDL_Keycode k);
 static int pgTemAtalhos(void);
 static int pgTeclaReter(const SDL_Event *e);
+static void pgSeta(const SDL_Event *e);   // a ponta da lista: guarda como estava antes da seta
 static void pgEntregar(void);
 // As acoes no inspetor e a pagina do Diagnostico: ajustes_tri_painel.inc.
 static int pgVinc, pgVincFoco;

@@ -105,9 +105,11 @@ void playinfo_model(PlayInfo *m, const Stream *s, const VideoStats *stats,
 }
 
 #ifndef PLAYINFO_MODEL_ONLY
+#include "plrcurva.h"
 static int opened, sampled;
 static Uint32 lastSample, lastFrame;
 static float alpha;
+static PlrCurvaAnim curva;
 static PlayInfo model;
 #ifdef NV_SHOT_HOOKS
 const PlayInfo *playinfo_sample(void) { return &model; }
@@ -143,7 +145,7 @@ void playinfo_draw(Uint32 now) {
   }
   float dt = lastFrame ? fminf((now - lastFrame) / 1000.0f, .05f) : 1.0f / 60;
   lastFrame = now;
-  alpha = anim_mola(alpha, opened ? 1 : 0, dt, opened ? 11 : 14);
+  alpha = passoCurvaAnim(&curva, alpha, opened, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, anim_politica_reduzida);
   if (alpha < .002f) return;
   ESCALA_INI();
   float w = fminf(560, NV_TELA_W - 48), row = 32, pad = 24;
@@ -157,7 +159,7 @@ void playinfo_draw(Uint32 now) {
 #endif
   int n = model.p2p ? PI_N : PI_PEERS;
   GfxRect r = {NV_TELA_W - nv_inset_d / gfx_escala_ui() - w - 24,
-               24 + nv_inset_t / gfx_escala_ui() + (1 - alpha) * -12,
+               24 + nv_inset_t / gfx_escala_ui() + plrCurvaSobe(&curva, alpha),
                w, pad * 2 + 52 + n * row};
   int rim = gfx_vidro_sem_aro; gfx_vidro_sem_aro = 1;
   plrui_material(r, 28, 0, alpha);

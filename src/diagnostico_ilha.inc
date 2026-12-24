@@ -125,7 +125,33 @@ static void dgApresentacaoPhone(int primeira) {
   gfx_escala_sair(antes);
 }
 #endif
-static void dgApresentacao(int primeiraAbertura) {
+// A apresentacao chega na mola das folhas e sai sem repique; `qual` 0 = a da tela,
+// 1 = a da primeira abertura. Devolve quanto dela esta na tela.
+static float dgIntroPasso(int qual, int aberta) {
+  static float f[2], v[2];
+  static unsigned q[2];
+#ifdef NV_TOUCH_UI
+  if (telefoneui_ativo()) return f[qual] = aberta ? 1.0f : 0.0f;
+#endif
+  if (anim_dt_quadro <= 0.0f) { v[qual] = 0; return f[qual] = aberta ? 1.0f : 0.0f; }   // testes: direto
+  if (q[qual] == anim_quadro_id) return f[qual];
+  if (anim_quadro_id - q[qual] > FOCO_VIVO_VAO) f[qual] = v[qual] = 0;   // a tela saiu e voltou
+  q[qual] = anim_quadro_id;
+  if (aberta) f[qual] = mov_mola_assenta(&v[qual], f[qual], 1.0f, anim_dt_quadro, MOV_FOLHA);
+  else f[qual] = mov_mola_assenta(&v[qual], f[qual], 0.0f, anim_dt_quadro, MOV_SAIR);
+  if (v[qual] != 0.0f) foco_vivo_mexeu_q = anim_quadro_id;
+  return f[qual];
+}
+// O botao da fileira; a seta sem vizinho faz o que tem o foco ceder e voltar.
+static float dgBotao(const char *rot, const char *icone, float x, float y, int foco) {
+  GfxTransforma t = gfx_transforma_ler();
+  float w;
+  if (foco && dgPonta.x != 0.0f) gfx_transformar_sobre(0, 0, 1, dgPontaY ? 0 : dgPonta.x, dgPontaY ? dgPonta.x : 0);
+  w = ajustes_ui_botao(rot, icone, x, y, foco);
+  gfx_transforma_por(t);
+  return w;
+}
+static void dgApresentacao(int primeiraAbertura, float f) {
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) { dgApresentacaoPhone(primeiraAbertura); return; }
 #endif
@@ -133,10 +159,15 @@ static void dgApresentacao(int primeiraAbertura) {
   float x, y, cw;
   static const char *const IC[3] = { "aj_images", "aj_activity", "aj_circle-play" };
   static const char *const TX[3] = { "Artes, logos e fundos", "Tempos, bytes e falhas", "Fontes de vídeo" };
-  int i;
+  int i, aberta = primeiraAbertura ? introGlobal : d.intro;
+  float opac = gfx_opacidade_grupo;
+  GfxTransforma tr = gfx_transforma_ler();
+  if (f <= 0.002f) return;
+  gfx_opacidade_grupo = opac * fminf(f, 1.0f);
   m.h = 52 + 22 + 48 + 22 + 25 + 14 + 150 + 28 + 60 + 18 + 56 + 30 + 30 + 52;
   m.y = (NV_TELA_H - m.h) * 0.5f;
   ajustes_ui_veu();
+  if (f != 1.0f) gfx_transformar_sobre(0, 0, 1, 0, (1.0f - f) * (aberta ? (float)NV_MOTION_ENTER_DY : (float)NV_MOTION_EXIT_DY));
   ajustes_ui_ilha(m, 36, 1);
   x = m.x + 56; y = m.y + 52;
   ajustes_ui_kicker("Diagnóstico e otimização", x, y, 1);
@@ -159,7 +190,8 @@ static void dgApresentacao(int primeiraAbertura) {
   y += ajustes_ui_ef("aj_triangle-alert", i18n("Haverá testes de rede e consumo de dados. O relatório técnico será enviado automaticamente ao suporte."),
                      x, y, m.w - 112);
   y += 30;
-
+  gfx_transforma_por(tr);
+  gfx_opacidade_grupo = opac;
 }
 
 // --- ESTADO 0: OBJETIVO --------------------------------------------------------
@@ -196,6 +228,9 @@ static void dgObjetivo(void) {
     int sel = focoModo == i;
     float f = foco_vivo(&dono, i, sel && !focoLinha), fs = foco_vivo(&dono, 2 + i, sel);
     ponteiro_alvo(c.x, c.y, c.w, c.h, ponteiroModo, ponteiroModo, i, 0);
+    // Cartao largo: acende no lugar e so afunda no OK.
+    GfxTransforma tr = gfx_item_ini(c, foco_vivo_escala(&dono, i, sel && !focoLinha, 1.0f));
+    if (sel && !focoLinha && dgPonta.x != 0.0f && dgPontaY) gfx_transformar_sobre(0, 0, 1, 0, dgPonta.x);
     if (f < 0.996f) ajustes_ui_neutro(c, 26, (0.05f + 0.09f * fs) * (1 - f));
     if (f > 0.004f) gfx_vidro_foco(c, 26 / c.h, f, 1);
     { TxtLinha t = dgT(TXT_AJ_NOME, i ? "Desempenho" : "Qualidade");
@@ -205,6 +240,7 @@ static void dgObjetivo(void) {
       dgBloco(TXT_AJ_ESTADO, i ? "Fontes mais leves, menos antecipação e menor pressão de memória"
                                : "Nitidez na resolução exibida e preferências atuais preservadas",
               c.x + 26, c.y + 26 + t.h + 10, c.w - 52, 24.6f, 0.58f, 2); }
+    gfx_transforma_por(tr);
   }
   y += 126 + 32;
   { TxtLinha t = dgT(TXT_AJ_SECAO, "Candidato desta rodada"); txt_desenhar(t, x, y); y += t.h + 6; }
@@ -218,10 +254,10 @@ static void dgObjetivo(void) {
     txt_desenhar(t, x, y + 8);
   }
   { float by = e.y + e.h - 42 - 18 - 16 - 60, bx = x;
-    { float bw = ajustes_ui_botao(i18n("Iniciar diagnóstico"), "aj_activity", bx, by, !focoLinha);
+    { float bw = dgBotao(i18n("Iniciar diagnóstico"), "aj_activity", bx, by, !focoLinha);
       ponteiro_alvo(bx, by, bw, 60, ponteiroLinhaObj, NULL, 0, 0);
       bx += bw + 12; }
-    { float bw = ajustes_ui_botao(i18n("Teste de velocidade"), "aj_gauge", bx, by, focoLinha);
+    { float bw = dgBotao(i18n("Teste de velocidade"), "aj_gauge", bx, by, focoLinha);
       ponteiro_alvo(bx, by, bw, 60, ponteiroLinhaObj, NULL, 1, 0); }
     { TxtLinha t = dgTC(TXT_ILHA_APOIO, i18n("Até 3 títulos, 6 fontes e 12 imagens; limite de 8 minutos"), w);
       txt_desenhar_alpha(t, x, by + 60 + 16, 0.45f); } }
@@ -532,7 +568,7 @@ static void dgResultado(void) {
     float bx = X, by = NV_TELA_H - 40 - 60;
     if (d.botao >= n) d.botao = n > 0 ? n - 1 : 0;
     for (i = 0; i < n; i++) {
-      float bw = ajustes_ui_botao(i18n(BOTAO_ROTULO[lista[i]]), NULL, bx, by, i == d.botao);
+      float bw = dgBotao(i18n(BOTAO_ROTULO[lista[i]]), NULL, bx, by, i == d.botao);
       if (d.sugEstado != DS_TESTANDO) ponteiro_alvo(bx, by, bw, 60, ponteiroBotaoRes, NULL, i, 0);
       bx += bw + 12;
     }
@@ -618,7 +654,7 @@ static void dgVazaoResultado(Uint32 agora) {
     float bx = x, by = e.y + e.h - 40 - 60;
     if (vz.botao >= n) vz.botao = n - 1;
     for (i = 0; i < n; i++) {
-      float bw = ajustes_ui_botao(i18n(VB_ROTULO[lista[i]]), i == 0 ? "aj_rotate-cw" : NULL, bx, by, i == vz.botao);
+      float bw = dgBotao(i18n(VB_ROTULO[lista[i]]), i == 0 ? "aj_rotate-cw" : NULL, bx, by, i == vz.botao);
       ponteiro_alvo(bx, by, bw, 60, ponteiroBotaoVaz, NULL, i, 0);
       bx += bw + 12;
     }
@@ -740,7 +776,7 @@ static void dgVazaoGenerico(Uint32 agora) {
     float bx = e.x, by = NV_TELA_H - 40 - 60;
     if (vz.botao >= n) vz.botao = n - 1;
     for (i = 0; i < n; i++) {
-      float bw = ajustes_ui_botao(i18n(VB_ROTULO[lista[i]]), NULL, bx, by, i == vz.botao);
+      float bw = dgBotao(i18n(VB_ROTULO[lista[i]]), NULL, bx, by, i == vz.botao);
       ponteiro_alvo(bx, by, bw, 60, ponteiroBotaoVaz, NULL, i, 0);
       bx += bw + 12;
     }

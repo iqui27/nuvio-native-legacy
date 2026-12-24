@@ -3,6 +3,7 @@
 #include "anim.h"
 #include "idioma.h"
 #include "layout.h"
+#include "movfoco.h"
 #include "relogiocap.h"
 #include "okgesto.h"
 #include "text.h"
@@ -27,13 +28,11 @@ float modal21_botao_largura(const char *rotulo, const char *icone) {
   return w;
 }
 
-// O valor de foco de cada botao, guardado pelo rotulo. O chamador so sabe quem esta
-// focado agora; a placa acende e apaga no lugar. Rotulo repetido no mesmo quadro
-// e outro botao (a ordem de desenho os separa).
-static float botaoFoco(GfxRect r, const char *rotulo, const char *icone, int focado) {
-  static char dono;
+// Cada botao e reconhecido pelo rotulo: o chamador so sabe quem esta focado agora, e a
+// placa acende e apaga no lugar. Rotulo repetido no mesmo quadro e outro botao (a ordem
+// de desenho os separa).
+static int botaoItem(const char *rotulo, const char *icone) {
   static struct { unsigned h, q; int n; } rep[24];
-  static struct { GfxRect r; float f; unsigned q; } ult;
   unsigned h = 2166136261u;
   for (const char *c = rotulo; c && *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
   for (const char *c = icone; c && *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
@@ -43,33 +42,103 @@ static float botaoFoco(GfxRect r, const char *rotulo, const char *icone, int foc
     if (rep[i].q != anim_quadro_id) livre = i;
   }
   if (i == 24) { rep[livre].h = h; rep[livre].q = anim_quadro_id; rep[livre].n = 1; }
-  int item = (int)((h ^ ((unsigned)n * 40503u)) & 0x7fffffffu);
-  float f = modal21_foco(&dono, item, focado);
-  if (focado) {
-    // O botao aceso so trocou de rotulo (Reproduzir, Pausar): a placa fica acesa.
-    if (f < ult.f && ult.q && anim_quadro_id - ult.q <= 2u &&
-        fabsf(r.x - ult.r.x) < 1.0f && fabsf(r.y - ult.r.y) < 1.0f) {
-      int novo;
-      f = foco_vivo_acha(&dono, item, &novo)->v = ult.f;
-    }
-    ult.r = r; ult.f = f; ult.q = anim_quadro_id;
-  }
-  return f;
+  return (int)((h ^ ((unsigned)n * 40503u)) & 0x7fffffffu);
 }
+
+// A LINHA DE BOTOES (movfoco.h) para quem so conhece um botao por vez: o botao em foco
+// cresce, sobe, chega do lado da seta e afunda no OK; os da mesma linha abrem espaco.
+// So muda o desenho: o retangulo de quem chama (toque, medida) continua o de repouso.
+static struct { const void *dono; GfxRect r; int item; float f, forma, vel, lado, ladoV; unsigned toque, q; } botaoUlt;
+static MovPose botaoPoseUlt = { 1.0f, 0.0f, 0.0f };   // a do ultimo desenhado: o fio do P6 vai junto
+
+static MovPose botaoPose(const void *dono, GfxRect r, int item, int focado, float *luz) {
+  enum { VIZ = 12 };
+  static struct { const void *dono; int item; float x, y, forma; unsigned q; } viz[VIZ];
+  MovPose p = { 1.0f, 0.0f, 0.0f };
+  int novo, i, vaga = 0;
+  *luz = modal21_foco(dono, item, focado);
+  FocoVivo *e = foco_vivo_acha(dono, item, &novo);
+  if (focado) {
+    int perto = botaoUlt.dono == dono && botaoUlt.q && anim_quadro_id - botaoUlt.q <= 2u;
+    if (perto && item != botaoUlt.item) {
+      if (fabsf(r.x - botaoUlt.r.x) < 1.0f && fabsf(r.y - botaoUlt.r.y) < 1.0f) {
+        // O botao aceso so trocou de rotulo (Reproduzir, Pausar): a placa fica acesa, no
+        // tamanho em que estava, e o toque termina.
+        if (e->v < botaoUlt.f) {
+          *luz = e->v = botaoUlt.f;
+          e->forma = botaoUlt.forma; e->vel = botaoUlt.vel; e->toque = botaoUlt.toque;
+        }
+      } else if (e->forma < 0.5f && fabsf(r.y - botaoUlt.r.y) < r.h * 0.5f) {
+        botaoUlt.lado = r.x > botaoUlt.r.x ? -MOVF_LADO_PX : MOVF_LADO_PX;
+        botaoUlt.ladoV = 0.0f;
+      }
+    }
+    if (botaoUlt.q != anim_quadro_id)
+      botaoUlt.lado = anim_dt_quadro > 0.0f
+        ? mov_mola_assenta(&botaoUlt.ladoV, botaoUlt.lado, 0.0f, anim_dt_quadro, MOVF_LADO_W, MOVF_LADO_Z) : 0.0f;
+    botaoUlt.dono = dono; botaoUlt.r = r; botaoUlt.item = item; botaoUlt.q = anim_quadro_id;
+    botaoUlt.f = e->v; botaoUlt.forma = e->forma; botaoUlt.vel = e->vel; botaoUlt.toque = e->toque;
+  }
+  for (i = 0; i < VIZ; i++) {
+    if (viz[i].dono == dono && viz[i].item == item) { vaga = i; break; }
+    if (anim_quadro_id - viz[i].q > anim_quadro_id - viz[vaga].q) vaga = i;
+  }
+  viz[vaga].dono = dono; viz[vaga].item = item; viz[vaga].q = anim_quadro_id;
+  viz[vaga].x = r.x; viz[vaga].y = r.y; viz[vaga].forma = e->forma;
+  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) return p;
+  p.s = (1.0f + ((r.w <= r.h * 1.2f ? MOVF_CIRCULO : MOVF_BOTAO) - 1.0f) * e->forma) * foco_vivo_toque(dono, item, focado);
+  p.dy = -MOVF_SOBE_PX * e->forma;
+  if (focado) p.dx = botaoUlt.lado;
+  for (i = 0; i < VIZ; i++)
+    if (i != vaga && viz[i].dono == dono && viz[i].forma != 0.0f && anim_quadro_id - viz[i].q <= 1u &&
+        fabsf(viz[i].y - r.y) < r.h * 0.5f)
+      p.dx += (r.x > viz[i].x ? MOVF_VIZ_PX : -MOVF_VIZ_PX) * viz[i].forma;
+  return p;
+}
+
+void modal21_botao_borda(int dir) {
+  // Tecla presa: um impulso por vez, nao soma.
+  if (!anim_politica_reduzida && botaoUlt.lado * (float)dir <= 2.0f) botaoUlt.ladoV = (float)dir * MOVF_BORDA_V;
+}
+
+static float botaoPintar(GfxRect r, const char *rotulo, const char *icone, float f, int estilo, float a);
 
 float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
                     int focado, int estilo, float a) {
+  static char dono;
   int aceso = focado && estilo != MODAL21_BTN_DESABILITADO;
-  return modal21_botao_f(r, rotulo, icone, botaoFoco(r, rotulo, icone, aceso), estilo, a);
+  float f;
+  if (r.h <= 0.0f) r.h = MODAL21_BOTAO_H;
+  if (r.w <= 0.0f) r.w = modal21_botao_largura(rotulo, icone);
+  botaoPoseUlt = botaoPose(&dono, r, botaoItem(rotulo, icone), aceso, &f);
+  if (a <= 0.002f) return r.w;
+  GfxTransforma ant = movfoco_ini(r, botaoPoseUlt);
+  botaoPintar(r, rotulo, icone, f, estilo, a);
+  movfoco_fim(ant);
+  return r.w;
 }
 
 float modal21_botao_f(GfxRect r, const char *rotulo, const char *icone,
                       float f, int estilo, float a) {
+  static char dono, lido;
+  int item = botaoItem(rotulo, icone), novo;
+  float luz;
   f = estilo == MODAL21_BTN_DESABILITADO ? 0.0f : anim_clamp(f, 0.0f, 1.0f);
   if (r.h <= 0.0f) r.h = MODAL21_BOTAO_H;
   if (r.w <= 0.0f) r.w = modal21_botao_largura(rotulo, icone);
+  // Quem ja anima a luz so entrega `f`: subindo (ou cheia) e o botao em foco.
+  FocoVivo *u = foco_vivo_acha(&lido, item, &novo);
+  int focado = f > 0.999f || (f > 0.0f && (novo || anim_quadro_id - u->q > FOCO_VIVO_VAO ? f > 0.5f : f > u->v));
+  u->v = f; u->q = anim_quadro_id;
+  botaoPoseUlt = botaoPose(&dono, r, item, focado, &luz);
   if (a <= 0.002f) return r.w;
+  GfxTransforma ant = movfoco_ini(r, botaoPoseUlt);
+  botaoPintar(r, rotulo, icone, f, estilo, a);
+  movfoco_fim(ant);
+  return r.w;
+}
 
+static float botaoPintar(GfxRect r, const char *rotulo, const char *icone, float f, int estilo, float a) {
   unsigned rep = estilo == MODAL21_BTN_PERIGO ? NV_C_PRESSURE_CRIT
                : estilo == MODAL21_BTN_DESABILITADO ? NV_C_GLASS_FG_38 : NV_C_GLASS_FG;
   unsigned foc = estilo == MODAL21_BTN_FOCO_BRANCO ? NV_C_GLASS_BG : gfx_mat_foco_tinta();
@@ -196,7 +265,9 @@ void modal21_p6_desenhar(const Modal21P6 *p, GfxRect r, const char *rotRepouso,
         maxW * frac,
         MODAL21_P6_FIO_H
       };
+      GfxTransforma ant = movfoco_ini(r, botaoPoseUlt);
       gfx_cor(fio, 0.5f, GFX_TOK_RGB(ink), 0.90f * a);
+      movfoco_fim(ant);
     }
   }
 }
@@ -255,11 +326,29 @@ GfxRect modal21_p5_destino_folha(float largura, float altura) {
   return (GfxRect){ NV_TELA_W - MODAL21_FOLHA_MARGEM - w, MODAL21_FOLHA_TOPO, w, altura };
 }
 
+// Folha e Pergunta andam por mola; a tela cheia e o movimento reduzido, pelo relogio.
+static int porMola(const Modal21P5 *m) { return m->forma != MODAL21_FORMA_TELA && !m->reduzida; }
+static float alfaDeP(float p) { return anim_clamp((p - 0.6f) / 0.4f, 0.0f, 1.0f); }   // o conteudo entra nos ultimos 40%
+// Um passo do trecho atual. Quem termina a folha de uma vez passa um dt grande.
+static void molaPasso(Modal21P5 *m, float dt, float w, float z) {
+  for (; dt > 0.0f; dt -= 0.05f)
+    m->mola = anim_mola_z(&m->molaV, m->mola, 1.0f, dt < 0.05f ? dt : 0.05f, w, z);
+}
+static GfxRect rectEntre(GfxRect a, GfxRect b, float k) {
+  return (GfxRect){ anim_mistura(a.x, b.x, k), anim_mistura(a.y, b.y, k),
+                    anim_mistura(a.w, b.w, k), anim_mistura(a.h, b.h, k) };
+}
+
 int modal21_p5_abrir(Modal21P5 *m, int forma, GfxRect origem, float rOrigem,
                      GfxRect destino, float rDestino,
                      int origemOculta, int viaOk, int reduzida) {
   if (!m) return 0;
-  if (m->estado == M21_FECHANDO) return 0;
+  // Reabrir no meio da saida: a forma volta de onde esta, com a velocidade que tem.
+  // As fusoes (tela cheia, movimento reduzido) ainda terminam antes.
+  int volta = m->estado == M21_FECHANDO;
+  if (volta && (m->reduzida || reduzida || m->snapFechando || forma == MODAL21_FORMA_TELA || !porMola(m))) return 0;
+  GfxRect deRect = m->curRect;
+  float deRaio = m->curRaio, deP = m->p, deV = -m->molaV * m->revP;   // m->revP: a saida anda em p
   memset(m, 0, sizeof *m);
   if (origem.w <= 0.0f || origem.h <= 0.0f) origem = modal21_p5_origem_padrao();
   if (rOrigem <= 0.0f) rOrigem = origem.h * 0.5f;
@@ -288,10 +377,19 @@ int modal21_p5_abrir(Modal21P5 *m, int forma, GfxRect origem, float rOrigem,
     m->formaA = 1.0f;
     m->veuA = 0.0f;
     m->alfaConteudo = 0.0f;
+    if (volta) {
+      m->curRect = deRect; m->curRaio = deRaio;
+      m->p = m->veuA = deP;
+      m->alfaConteudo = alfaDeP(deP);
+      m->molaV = deV / fmaxf(1.0f - deP, 0.01f);
+    }
+    m->iniRect = m->curRect; m->iniRaio = m->curRaio; m->iniP = m->p;
   }
   return 1;
 }
 
+#define M21_FIM_P    0.006f                                // falta menos que isto: ja e a capsula
+#define M21_SAIR_MS  (7200.0f / (float)NV_MOTION_OUT_W)    // quando MOV_SAIR chega la
 int modal21_p5_fechar(Modal21P5 *m) {
   if (!m) return 0;
   if (m->estado == M21_FECHADO || m->estado == M21_FECHANDO) return 0;
@@ -302,6 +400,10 @@ int modal21_p5_fechar(Modal21P5 *m) {
   m->revFormaA = m->formaA;
   m->revP = m->p;
   m->quadrosLentosSeguidos = 0;
+  { float v = m->estado == M21_ABRINDO || m->assentando ? m->molaV * (1.0f - m->iniP) : 0.0f;
+    m->mola = 0.0f;
+    m->molaV = -v / fmaxf(m->revP, 0.01f);
+    m->assentando = 0; }
   if (m->reduzida) {
     float baseA = anim_clamp(m->formaA, 0.0f, 1.0f);
     m->snapFechando = 1;
@@ -319,7 +421,8 @@ int modal21_p5_fechar(Modal21P5 *m) {
   } else {
     float frac = (m->estado == M21_ABRINDO) ? m->revP : 1.0f;
     m->snapFechando = 0;
-    m->durMs = (float)NV_MOTION_EXIT_MS * frac;
+    // Por mola o tempo e so a estimativa de quem some junto (o veu das Opcoes do player).
+    m->durMs = porMola(m) ? (frac < M21_FIM_P ? 0.0f : M21_SAIR_MS) : (float)NV_MOTION_EXIT_MS * frac;
   }
   m->tMs = 0.0f;
   m->estado = M21_FECHANDO;
@@ -336,7 +439,15 @@ int modal21_p5_fechar(Modal21P5 *m) {
 }
 
 void modal21_p5_atualizar(Modal21P5 *m, float dt) {
-  if (!m || m->estado == M21_FECHADO || m->estado == M21_ABERTO) return;
+  if (!m || m->estado == M21_FECHADO) return;
+  if (m->estado == M21_ABERTO) {
+    if (!m->assentando) return;
+    molaPasso(m, dt, MOV_FOLHA);
+    if (fabsf(m->mola - 1.0f) < 0.0005f && fabsf(m->molaV) < 0.02f) { m->mola = 1.0f; m->molaV = 0.0f; m->assentando = 0; }
+    m->curRect = rectEntre(m->iniRect, m->destino, m->mola);
+    m->curRaio = anim_mistura(m->iniRaio, m->rDestino, m->mola);
+    return;
+  }
   if (dt > 0.0333f) m->quadrosLentosSeguidos++;
   else m->quadrosLentosSeguidos = 0;
 
@@ -379,7 +490,23 @@ void modal21_p5_atualizar(Modal21P5 *m, float dt) {
       m->curRaio = m->rDestino;
       m->p = 1.0f;
     } else {
-      float p = (m->forma == MODAL21_FORMA_TELA) ? modal21_curva_tela(u) : modal21_curva_abrir(u);
+      if (porMola(m)) {
+        // O OK e liberado pelo alfa do conteudo (cheio quando a forma chega), e nao
+        // quando a mola para: o resto do assentar corre ja ABERTO.
+        molaPasso(m, dt, MOV_FOLHA);
+        m->p = m->veuA = anim_clamp(anim_mistura(m->iniP, 1.0f, m->mola), 0.0f, 1.0f);
+        m->formaA = 1.0f;
+        m->curRect = rectEntre(m->iniRect, m->destino, m->mola);
+        m->curRaio = anim_mistura(m->iniRaio, m->rDestino, m->mola);
+        m->alfaConteudo = alfaDeP(m->p);
+        if (m->mola >= 1.0f && m->p >= 1.0f) {
+          m->estado = M21_ABERTO;
+          m->alfaConteudo = 1.0f;
+          m->assentando = 1;
+        }
+        return;
+      }
+      float p = modal21_curva_tela(u);
       m->p = p;
       m->veuA = p;
       m->formaA = 1.0f;
@@ -388,7 +515,7 @@ void modal21_p5_atualizar(Modal21P5 *m, float dt) {
       m->curRect.w = anim_mistura(m->origem.w, m->destino.w, p);
       m->curRect.h = anim_mistura(m->origem.h, m->destino.h, p);
       m->curRaio = anim_mistura(m->rOrigem, m->rDestino, p);
-      m->alfaConteudo = anim_clamp((p - 0.6f) / 0.4f, 0.0f, 1.0f);
+      m->alfaConteudo = alfaDeP(p);
     }
     if (u >= 1.0f) {
       m->estado = M21_ABERTO;
@@ -413,6 +540,15 @@ void modal21_p5_atualizar(Modal21P5 *m, float dt) {
       m->alfaConteudo = m->revAlfa * rem;
       m->curRect = m->destino;
       m->curRaio = m->rDestino;
+    } else if (porMola(m)) {
+      molaPasso(m, dt, MOV_SAIR);
+      m->p = anim_clamp(m->revP * (1.0f - m->mola), 0.0f, 1.0f);
+      m->veuA = m->p;
+      m->formaA = 1.0f;
+      m->curRect = rectEntre(m->revRect, m->origem, m->mola);
+      m->curRaio = anim_mistura(m->revRaio, m->rOrigem, m->mola);
+      m->alfaConteudo = alfaDeP(m->p);
+      u = m->p < M21_FIM_P ? 1.0f : 0.0f;
     } else {
       float k = modal21_curva_fechar(u);
       float rem = 1.0f - k;
@@ -424,7 +560,7 @@ void modal21_p5_atualizar(Modal21P5 *m, float dt) {
       m->curRect.w = anim_mistura(m->origem.w, m->revRect.w, rem);
       m->curRect.h = anim_mistura(m->origem.h, m->revRect.h, rem);
       m->curRaio = anim_mistura(m->rOrigem, m->revRaio, rem);
-      m->alfaConteudo = anim_clamp((m->p - 0.6f) / 0.4f, 0.0f, 1.0f);
+      m->alfaConteudo = alfaDeP(m->p);
     }
     if (u >= 1.0f) {
       m->estado = M21_FECHADO;

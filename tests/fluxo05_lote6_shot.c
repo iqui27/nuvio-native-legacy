@@ -41,6 +41,20 @@ __attribute__((weak)) void ajustes_definir_guia_transparente(int v) { wave_a_tra
 #undef NV_J1_SHOT
 #include "../src/guia.c"
 #include "../src/guiav5ui.c"
+/* cubic-bezier do CSS, para conferir as curvas que ainda sao dela. */
+static float gv_bezier_eval(float t,float x1,float y1,float x2,float y2){
+  if(t<=0.0f)return 0.0f;if(t>=1.0f)return 1.0f;
+  float u=t;
+  for(int i=0;i<6;i++){
+    float mu=1.0f-u;
+    float xu=3*mu*mu*u*x1+3*mu*u*u*x2+u*u*u;
+    float dx=3*mu*mu*x1+6*mu*u*(x2-x1)+3*u*u*(1.0f-x2);
+    if(fabsf(dx)<1e-6f)break;
+    u-=(xu-t)/dx;if(u<0.0f)u=0.0f;else if(u>1.0f)u=1.0f;
+  }
+  float mu=1.0f-u;
+  return 3*mu*mu*u*y1+3*mu*u*u*y2+u*u*u;
+}
 #undef time
 #undef pthread_create
 #undef pthread_detach
@@ -395,7 +409,8 @@ static float vm_real(void){return (float)(SDL_GetTicks()-vm_t0);}
 typedef float (*VmCurva)(float ms);
 static float vmc_mola1(float ms){return ms<=0?0:1-expf(-(float)NV_MOTION_FOCUS_K*ms/1000.0f);}
 static float vmc_mola2(float ms){float w=NV_MOTION_GLIDE_W,t=ms/1000.0f;return ms<=0?0:1-(1+w*t)*expf(-w*t);}
-static float vmc_expo280(float ms){return gv_bezier_eval(anim_clamp(ms/280.0f,0,1),.16f,1,.3f,1);}
+static float vmc_chega(float ms){float t=fmaxf(0,ms)*.001f;return 1-(1+15*t)*expf(-15*t);}
+static float vmc_some(float ms){float t=fmaxf(0,ms)*.001f;return 1-(1+30*t)*expf(-30*t);}
 static float vmc_lin120(float ms){return anim_clamp(ms/120.0f,0,1);}
 static float vmc_lin160(float ms){return anim_clamp(ms/160.0f,0,1);}
 static float vmc_lin200(float ms){return anim_clamp(ms/200.0f,0,1);}
@@ -504,18 +519,18 @@ static void vm_tab(SDL_Window *w,const char *dir){
    for(int f=0;f<40;f++){quadro();ts[k]=vm_passo();vs[k++]=vod_scroll;if(f==2&&!red){snprintf(n,sizeof n,"VM2-%s-entre-fileiras",m);salvar(dir,n);}SDL_GL_SwapWindow(w);SDL_Delay(8);}
    float sf=vod_scroll;printf("[VM2] entre fileiras %.1f -> %.1f px\n",s0,sf);
    for(int i=0;i<k&&i<16;i++)vm_chk("VM2",red?"entre(reduzido)":"entre",ts[i],vs[i],red?vmc_um:vmc_mola2,s0,sf-s0,8);}
-  /* VM4: lateral abre e fecha (280 ms (.16,1,.3,1); Reduzido fade 120 ms). */
+  /* VM4: lateral abre na mola de chegar e fecha na de sair (Reduzido: fade 120 ms). */
   vm_base("vod-filmes",VOD_ITEM);vm_assenta(w,30);
   tecla(SDLK_LEFT,0);vm_carimbo();assert(vod_sidebar);
   for(int f=0;f<16;f++){quadro();float t=vm_passo();
-    vm_chk("VM4",red?"abre-x(reduzido)":"abre-x",t,v21_x0,red?vmc_um:vmc_expo280,V21_M,V21_PALCO_X-V21_M,8);
-    vm_chk("VM4",red?"abre-alfa(reduzido)":"abre-alfa",t,v21_lado_a,red?vmc_lin120:vmc_expo280,0,1,.05f);
+    vm_chk("VM4",red?"abre-x(reduzido)":"abre-x",t,v21_x0,red?vmc_um:vmc_chega,V21_M,V21_PALCO_X-V21_M,8);
+    vm_chk("VM4",red?"abre-alfa(reduzido)":"abre-alfa",t,v21_lado_a,red?vmc_lin120:vmc_chega,0,1,.05f);
     if(f==2){snprintf(n,sizeof n,"VM4-%s-abrindo",m);salvar(dir,n);}
     SDL_GL_SwapWindow(w);SDL_Delay(8);}
   tecla(SDLK_ESCAPE,0);vm_carimbo();
   for(int f=0;f<16;f++){quadro();float t=vm_passo();
-    vm_chk("VM4",red?"fecha-x(reduzido)":"fecha-x",t,v21_x0,red?vmc_um:vmc_expo280,V21_PALCO_X,V21_M-V21_PALCO_X,8);
-    vm_chk("VM4",red?"fecha-alfa(reduzido)":"fecha-alfa",t,v21_lado_a,red?vmc_lin120:vmc_expo280,1,-1,.05f);
+    vm_chk("VM4",red?"fecha-x(reduzido)":"fecha-x",t,v21_x0,red?vmc_um:vmc_some,V21_PALCO_X,V21_M-V21_PALCO_X,8);
+    vm_chk("VM4",red?"fecha-alfa(reduzido)":"fecha-alfa",t,v21_lado_a,red?vmc_lin120:vmc_some,1,-1,.05f);
     SDL_GL_SwapWindow(w);SDL_Delay(8);}
   assert(!vod_sidebar&&focus==VOD_ITEM);
   /* VM7: abrir a serie (sai 120 ease-in; entra de 80 ms, 240 ms expo, y +24). */

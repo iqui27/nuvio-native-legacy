@@ -515,6 +515,8 @@ static float ajPilulaViva(TxtEstilo e, const char *rot, const char *icone, float
   f = foco_vivo(&dono, (int)(k >> 1), foco);
   t = f > 0.5f ? ajTxtT(e, rot) : ajTxt(e, rot);
   w = borda * 2 + (icone ? ic + 10 : 0) + t.w;
+  // Cresce pelo centro e afunda no OK; quem chama registra o alvo no repouso.
+  GfxTransforma tr = gfx_item_ini((GfxRect){ x, y, w, h }, foco_vivo_escala(&dono, (int)(k >> 1), foco, NV_FOCUS_SCALE));
   if (f < 0.996f) ajNeutro((GfxRect){ x, y, w, h }, h * 0.5f, 0.08f, AJ_CHIP_SOL, (1 - f) * a);
   if (f > 0.004f) ajPilulaAcento((GfxRect){ x, y, w, h }, h * 0.5f, f * a);
   if (icone) {
@@ -522,6 +524,7 @@ static float ajPilulaViva(TxtEstilo e, const char *rot, const char *icone, float
     else ajIcone(icone, x + borda, y + (h - ic) * 0.5f, ic, repouso * a);
   }
   txt_desenhar_alpha(t, x + borda + (icone ? ic + 10 : 0), y + (h - t.h) * 0.5f, (repouso + (1 - repouso) * f) * a);
+  gfx_transforma_por(tr);
   return w;
 }
 // Botao pilula 60 (21/600): o focado cheio no acento, o outro neutro 8%.
@@ -1167,14 +1170,19 @@ static void aj2RodapeEditor(GfxRect m, float colW, const AjDica *d, int n) {
   if(uxOp==AJ_GUIA_CATEGORIAS)return;
   if (ajRetrato()) y -= 76.0f;
   if (uxTemPadrao(uxOp)) {
-    TxtLinha t = uxRodape ? ajTxtT(TXT_V2_SEG, "Restaurar padrão") : ajTxt(TXT_V2_SEG, "Restaurar padrão");
-    float w = 24 + 24 + 10 + t.w + 24;
+    static char dono;
+    TxtLinha t = ajTxt(TXT_V2_SEG, "Restaurar padrão"), tf = ajTxtT(TXT_V2_SEG, "Restaurar padrão");
+    float w = 24 + 24 + 10 + t.w + 24, f = foco_vivo(&dono, 0, uxRodape);
+    GfxRect rb = { m.x + 52, y, w, 64 };
+    GfxTransforma tr;
     if (ajPontEditor) ponteiro_alvo(m.x + 52, y, w, 64, ajPontEdRodape, NULL, 0, 0);
-    if (uxRodape) ajPilulaAcento((GfxRect){ m.x + 52, y, w, 64 }, 32, 1);
-    else ajNeutro((GfxRect){ m.x + 52, y, w, 64 }, 32, 0.08f, AJ_CHIP_SOL, 1);
-    if (uxRodape) ajIconeT("aj_rotate-ccw-clock", m.x + 52 + 24, y + 20, 24, 1);
-    else ajIcone("aj_rotate-ccw-clock", m.x + 52 + 24, y + 20, 24, 0.85f);
-    txt_desenhar_alpha(t, m.x + 52 + 58, y + (64 - t.h) * 0.5f, uxRodape ? 1.0f : 0.85f);
+    tr = gfx_item_ini(rb, foco_vivo_escala(&dono, 0, uxRodape, NV_FOCUS_SCALE));
+    if (f < 1) ajNeutro(rb, 32, 0.08f, AJ_CHIP_SOL, 1 - f);
+    if (f > 0) ajPilulaAcento(rb, 32, f);
+    // as duas tintas prontas: uma sai enquanto a outra entra
+    if (f < 1) { ajIcone("aj_rotate-ccw-clock", m.x + 52 + 24, y + 20, 24, 0.85f * (1 - f)); txt_desenhar_alpha(t, m.x + 52 + 58, y + (64 - t.h) * 0.5f, 0.85f * (1 - f)); }
+    if (f > 0) { ajIconeT("aj_rotate-ccw-clock", m.x + 52 + 24, y + 20, 24, f); txt_desenhar_alpha(tf, m.x + 52 + 58, y + (64 - tf.h) * 0.5f, f); }
+    gfx_transforma_por(tr);
   }
 #ifdef NV_TOUCH_UI
   if (ajPontEditor && (ajTelaCheia() || uxOp == AJ_INTERFACE_MODO)) return;
@@ -1255,8 +1263,10 @@ static void aj2EditorNumero(GfxRect m) {
     if (uxOp == AJ_HERO_TRAILER_ESPERA) snprintf(v, sizeof v, "%d,%d", uxPendente / 10, uxPendente % 10);
     // "Ilimitado" nao cabe no corpo de 150 dos numeros: vai no titulo de 36.
     big = ilimitado ? ajTxt(TXT_V2_36B, i18n("Ilimitado")) : ajTxt(ajRetrato() ? TXT_V2_TIT : TXT_V2_NUM150, v);
-    if (ajVid()) gfx_cor(r, 30.0f / r.h, 1, 1, 1, uxRodape ? 0.0f : 0.12f);
-    else ajFocoLinha(r, 30, uxRodape ? 0 : 1, 1);
+    { static char dono;
+      float f = foco_vivo(&dono, uxOp, !uxRodape);
+      if (ajVid()) gfx_cor(r, 30.0f / r.h, 1, 1, 1, 0.12f * f);
+      else ajFocoLinha(r, 30, f, 1); }
     txt_desenhar(big, tx - 4, cy - big.h * 0.5f);
     snprintf(sv, sizeof sv, i18n("salvo: %s"), salvo);
     ls = ajTxt(TXT_V2_26, sv);
@@ -1376,14 +1386,17 @@ static void aj2EditorEscolha(GfxRect m) {
 #endif
         ponteiro_alvo(r.x, r.y, r.w, r.h, ac, ativar, val, 0);
     }
-    if (foco) ajFocoLinha(r, 28, 1, 1);
+    static char dono;
+    float f = foco_vivo(&dono, uxOp * 4096 + val, foco);
+    GfxTransforma tr = gfx_item_ini(r, foco_vivo_escala(&dono, uxOp * 4096 + val, foco, 1.0f));   // linha larga: so afunda no OK
+    if (f > 0.004f) ajFocoLinha(r, 28, f, 1);
     if(uxOp==AJ_GUIA_CATEGORIAS && val<uxNCategorias) {
       // A dedicated trailing checkbox cannot overlap the two text lines.
       float textoX=r.x+30,limite=fmaxf(1,r.w-104);
       TxtLinha nome=ajTxtC(TXT_V2_ROT,t,limite);
       TxtLinha conta=ajTxtC(TXT_V2_24,uxCategorias[val].conta,limite);
       float yy=r.y+(r.h-nome.h-conta.h-4)*0.5f;
-      txt_desenhar_alpha(nome,textoX,yy,foco?1.0f:0.88f);
+      txt_desenhar_alpha(nome,textoX,yy,0.88f+0.12f*f);
       txt_desenhar_alpha(conta,textoX,yy+nome.h+4,0.55f);
       GfxRect box={r.x+r.w-56,r.y+(r.h-26)*0.5f,26,26};
       gfx_anel_fora(box,0.18f,0,2,0.65f,0.67f,0.72f,0.75f);
@@ -1392,23 +1405,24 @@ static void aj2EditorEscolha(GfxRect m) {
         gfx_cor(box,0.18f,ar,ag,ab,1);
         ajIconeT("aj_check",box.x,box.y,26,1);
       }
+      gfx_transforma_por(tr);
       y+=passo;continue;
     }
     fv = marcaDoValor(uxOp, o->valores && val < o->n ? o->valores[val] : NULL);
-    if (fv >= 0) marca_formato((FormatoMarca)fv, r.x + 30, r.y + 26, 44, 1, 1, 1, foco ? 0.9f : 0.6f);
+    if (fv >= 0) marca_formato((FormatoMarca)fv, r.x + 30, r.y + 26, 44, 1, 1, 1, 0.6f + 0.3f * f);
     else {
       float textoX = r.x + 30;
       if (uxOp == AJ_ICONE_APP) {
-        iconeapp_desenhar(val, (GfxRect){r.x + 24, r.y + 16, 64, 64}, 1, foco ? 1.0f : 0.7f);
+        iconeapp_desenhar(val, (GfxRect){r.x + 24, r.y + 16, 64, 64}, 1, 0.7f + 0.3f * f);
         textoX = r.x + 110;
       }
       if (uxOp == AJ_LOGO_APP) {
-        logoapp_miniatura(val, (GfxRect){r.x + 24, r.y + 16, 64, 64}, 1, foco ? 1.0f : 0.7f);
+        logoapp_miniatura(val, (GfxRect){r.x + 24, r.y + 16, 64, 64}, 1, 0.7f + 0.3f * f);
         textoX = r.x + 110;
       }
       int indisp = uxOp == AJ_TEX_MB && texAcima(val);
       TxtLinha l = ajTxtC(TXT_V2_ROT, t, lw - 210 - (textoX - r.x));
-      txt_desenhar_alpha(l, textoX, r.y + (96 - l.h) * 0.5f, indisp ? 0.4f : foco ? 1.0f : 0.88f);
+      txt_desenhar_alpha(l, textoX, r.y + (96 - l.h) * 0.5f, indisp ? 0.4f : 0.88f + 0.12f * f);
       if (indisp) {
         char mot[96];
         TxtLinha m;
@@ -1425,6 +1439,7 @@ static void aj2EditorEscolha(GfxRect m) {
       txt_desenhar_alpha(s, sx, r.y + (96 - s.h) * 0.5f, 0.55f);
       ajIcone("aj_check", sx - 12 - 26, r.y + 35, 26, 0.55f);
     }
+    gfx_transforma_por(tr);
     y += passo;
   }
 #ifdef NV_TOUCH_UI

@@ -38,6 +38,7 @@ static int navigationMove(SDL_Keycode);
 #include <math.h>
 #include <time.h>
 #include "detail_troca.inc"
+#include "movfoco.h"
 // Approved prototype: header, four tabs, chapters/year rail, nine-column grid.
 static int aba,zona,col,cap,ano,ruido,topo,camada,op,selecionado=-1,pedido=-1,bioPagina;
 static int indices[FM_MAX],ni,anos[FM_MAX],na;
@@ -58,6 +59,16 @@ static long pessoaLembrada = -1;
 static float focoBtns[6][FM_MAX], focoCred[FM_MAX], focoAnos[FM_MAX];
 static int drawZona, drawItem;
 static float compactoT;
+static MovFoco movAcoes;              // os tres botoes soltos do cabecalho
+static AnimBorda bordaX, bordaY;      // a seta que nao tinha para onde ir: a pagina (ou a folha) cede e volta
+// Quem tem o foco agora, pela mesma conta de focoBtns.
+static int btnFoco(int z, int i) { return !saindo && (camada ? z == 5 && i == op : z == zona && i == col); }
+// O tamanho do botao: a luz continua em focoBtns; `max` 1 = linha larga, que so afunda no OK.
+static float btnEscala(int z, int i, float max) { return foco_vivo_escala(focoBtns[z], i, btnFoco(z, i), max); }
+static MovPose acaoPose(int i) {
+  foco_vivo(focoBtns[0], i, btnFoco(0, i));   // da a chave ao afundar do OK (focoApertado)
+  return movfoco_pose(&movAcoes, i, MOVF_BOTAO);
+}
 // Hero: kicker, name, meta, action row, tabs (authored y at 1080p).
 #define HERO_KICK 92
 #define HERO_NOME 112
@@ -106,6 +117,9 @@ static int atualizar(float dt) {
     focoCred[i] = red ? (!camada && zona == 4 && col < ni && indices[col] == i) : anim_mola(focoCred[i], !camada && zona == 4 && col < ni && indices[col] == i, dt, NV_MOLA_FOCO);
     focoAnos[i] = red ? (zona == 3 && i < na && anos[i] == ano) : anim_mola(focoAnos[i], zona == 3 && i < na && anos[i] == ano, dt, NV_MOLA_FOCO);
   }
+  movfoco_passo(&movAcoes, zona == 0 && !camada && !saindo ? col : -1, focoApertado(focoBtns[0], col), dt);
+  anim_borda_passo(&bordaX, dt, red);
+  anim_borda_passo(&bordaY, dt, red);
   { float q = aba == 1 && zona == 4; compactoT = red ? q : anim_mola(compactoT, q, dt, NV_MOLA_FOCO); }
   if(saindo && entrada < .002f) { folhaAtiva=0; return 1; }
   return 0;
@@ -141,33 +155,42 @@ static void repouso(GfxRect r, float a) {
 // Chip at NV_CTRL_H; w <= 0 measures the label. Returns the authored width.
 static float botao(const char *s,float x,float y,float w,int foco) {
   (void)foco;
-  float f = focoBtns[drawZona][drawItem++];
+  const int item = drawItem++;
+  float f = focoBtns[drawZona][item];
   if (w <= 0) w = botao_largura(i18n(s), NULL, 0) / colunaK();
   GfxRect r = {px(x), py(y), w * colunaK(), T21_CTRL_H};
+  GfxTransforma mt = gfx_item_ini(r, btnEscala(drawZona, item, NV_FOCUS_SCALE));
   repouso(r, alpha);
   plrui_pilula_foco(r, alpha * f);
   TxtLinha l = txt_linha_corta(TXT_DET_BOTAO, i18n(s), f >= .5f ? plrui_tinta() : 230,
     f >= .5f ? plrui_tinta() : 230, f >= .5f ? plrui_tinta() : 230, 255, r.w - 2 * BOTAO_PAD_X2 + 2);
   txt_desenhar_alpha(l, r.x + BOTAO_PAD_X2, r.y + (r.h - l.h) / 2, alpha);
+  gfx_transforma_por(mt);
   return w;
 }
 // Chip like the mock's .chip: accent dot when on, dim prefix before the label; dir = x is the right edge.
 static float chip(const char *v,const char *s,int on,float x,float y,int dir){
-  float f=focoBtns[drawZona][drawItem++],ar,ag,ab;int fo=f>=.5f,ink=fo?plrui_tinta():on?255:230;
+  const int item=drawItem++;
+  float f=focoBtns[drawZona][item],ar,ag,ab;int fo=f>=.5f,ink=fo?plrui_tinta():on?255:230;
   TxtLinha lv={0},ls=txt_linha(TXT_ILHA_SEG,s,ink,ink,ink,255);if(v)lv=txt_linha(TXT_ILHA_SUB,v,ink,ink,ink,fo?190:150);
   float w=2*BOTAO_PAD_X2+(on?17:0)+(lv.w?lv.w+10:0)+ls.w;
   GfxRect r={px(x)-(dir?w:0),py(y),w,T21_CTRL_H};
+  GfxTransforma mt=gfx_item_ini(r,btnEscala(drawZona,item,NV_FOCUS_SCALE));
   repouso(r,alpha);plrui_pilula_foco(r,alpha*f);
   float xx=r.x+BOTAO_PAD_X2,yc=r.y+r.h/2;
   if(on){if(fo)ar=ag=ab=ink/255.f;else ajustes_acento(&ar,&ag,&ab);gfx_cor((GfxRect){xx,yc-3.5f,7,7},.5f,ar,ag,ab,alpha);xx+=17;}
   if(lv.w){txt_desenhar_alpha(lv,xx,yc-lv.h/2,alpha);xx+=lv.w+10;}
   txt_desenhar_alpha(ls,xx,yc-ls.h/2,alpha);
+  gfx_transforma_por(mt);
   return w/colunaK();
 }
 // Sheet action: the official primary pill, labels aligned like the poster menu.
 static void acao(const char *s,const char *icone,float x,float y,float w) {
-  float f = focoBtns[drawZona][drawItem++];
-  botao_pilula_sem_aro((GfxRect){px(x), py(y), w * colunaK(), BOTAO_H_PRIMARIO}, i18n(s), icone, f, 1, 1, alpha);
+  const int item = drawItem++;
+  GfxRect r = {px(x), py(y), w * colunaK(), BOTAO_H_PRIMARIO};
+  GfxTransforma mt = gfx_item_ini(r, btnEscala(drawZona, item, 1.0f));
+  botao_pilula_sem_aro(r, i18n(s), icone, focoBtns[drawZona][item], 1, 1, alpha);
+  gfx_transforma_por(mt);
 }
 static float sobe(float t,int k){return ajustes_animacoes_reduzidas()?1:revela_entra(1,revela_onda_atraso(0,k),1+(Uint32)(t*1000));}
 static void preparar(void){fd_atualizar();const FdFicha *d=fd_ficha();na=0;for(int i=0;i<d->n;i++){const FmCredito *c=d->c+i;if((!ruido&&c->ruido)||!c->ano)continue;int j=0;while(j<na&&anos[j]!=c->ano)j++;if(j==na)anos[na++]=c->ano;}for(int i=1;i<na;i++){int a=anos[i],j=i;while(j&&anos[j-1]>a){anos[j]=anos[j-1];j--;}anos[j]=a;}if(na&&(!ano||ano<anos[0]))ano=anos[0];
@@ -223,7 +246,16 @@ static int evento(const SDL_Event *e){if(e->type!=SDL_KEYDOWN||e->key.repeat)ret
 }
 static int fcEvento(const SDL_Event *e);
 int filmo_evento(const SDL_Event *e) {
-  TXT_INI(); int saiu = detail_cinema_b() && !camada ? fcEvento(e) : evento(e); TXT_FIM(); return saiu;
+  if (detail_cinema_b() && !camada) { TXT_INI(); int saiu = fcEvento(e); TXT_FIM(); return saiu; }
+  const int antes[7] = { zona, col, ano, aba, op, topo, bioPagina };
+  TXT_INI(); int saiu = evento(e); TXT_FIM();
+  if (e->type == SDL_KEYDOWN && !e->key.repeat && fd_ficha()->pronto &&
+      !memcmp(antes, (const int[7]){ zona, col, ano, aba, op, topo, bioPagina }, sizeof antes)) {
+    SDL_Keycode k = e->key.keysym.sym;
+    if (k == SDLK_UP || k == SDLK_DOWN) anim_borda_bater(&bordaY, k == SDLK_DOWN ? 1.0f : -1.0f);
+    else if (!camada && (k == SDLK_LEFT || k == SDLK_RIGHT)) anim_borda_bater(&bordaX, k == SDLK_RIGHT ? 1.0f : -1.0f);
+  }
+  return saiu;
 }
 static void cartaz(int idx,float x,float y,float w,float h,int foco) {
   (void)foco;
@@ -238,7 +270,11 @@ static void cartaz(int idx,float x,float y,float w,float h,int foco) {
   CatItem ci={0}; snprintf(ci.titulo,sizeof ci.titulo,"%s",c->titulo);
   snprintf(ci.poster,sizeof ci.poster,"%s",c->poster);
   float f=focoCred[idx];
-  GfxRect zoom=foco_zoom(r,f);
+  // A luz sai de focoCred; o tamanho, da mola do foco, e o OK afunda o cartaz.
+  const int focado=!camada&&zona==4&&col<ni&&indices[col]==idx;
+  GfxRect zoom=foco_zoom(r,anim_politica_reduzida?0.0f:foco_vivo_forma(focoCred,idx,focado));
+  { float t=foco_vivo_toque(focoCred,idx,focado);
+    zoom=(GfxRect){zoom.x+zoom.w*(1-t)*.5f,zoom.y+zoom.h*(1-t)*.5f,zoom.w*t,zoom.h*t}; }
   // Unified 2.1 focus (#852): elevation on TV, accent ring on Desktop keyboard.
   if (f > .01f) {
     gfx_vidro_elevacao(zoom, f, alpha * e);
@@ -280,7 +316,7 @@ static float continuar(float x,float y,int next,const FdFicha *d,float f){
   snprintf(s,sizeof s,"%s · %s",i18n(st->estado==FM_ANDA?"Continuar":"Próximo a ver"),b);
   TxtLinha t=txt_linha(TXT_DET_BOTAO,c->titulo,235,235,235,255),u=txt_linha(TXT_ILHA_SUB,s,235,235,235,255);
   float w=BOTAO_PAD_X2+BOTAO_ICONE+BOTAO_ICONE_GAP+36+16+t.w+12+u.w+BOTAO_PAD_X;
-  GfxRect r={x,y,w,BOTAO_H_PRIMARIO};repouso(r,alpha);plrui_pilula_foco(r,alpha*f);
+  GfxRect r={x,y,w,BOTAO_H_PRIMARIO};GfxTransforma mt=movfoco_ini(r,acaoPose(0));repouso(r,alpha);plrui_pilula_foco(r,alpha*f);
   int ink=f>=.5f?plrui_tinta():235;float k=ink/255.f,xx=x+BOTAO_PAD_X2;
   gfx_icone((GfxRect){xx,y+(r.h-BOTAO_ICONE)/2,BOTAO_ICONE,BOTAO_ICONE},"play",k,k,k,alpha);xx+=BOTAO_ICONE+BOTAO_ICONE_GAP;
   GfxRect pr={xx,y+6,36,54};GLuint tx=c->poster[0]?tex_obter_larg(c->poster,36):0;
@@ -288,6 +324,7 @@ static float continuar(float x,float y,int next,const FdFicha *d,float f){
   plrui_trilho((GfxRect){pr.x,pr.y+pr.h+3,pr.w,4},prog,-1,-1,-1,alpha);xx+=36+16;
   t=txt_linha(TXT_DET_BOTAO,c->titulo,ink,ink,ink,255);txt_desenhar_alpha(t,xx,y+(r.h-t.h)/2,alpha);xx+=t.w+12;
   u=txt_linha(TXT_ILHA_SUB,s,ink,ink,ink,150);txt_desenhar_alpha(u,xx,y+(r.h-u.h)/2,alpha);
+  movfoco_fim(mt);
   return w;
 }
 static void header(const FdFicha *d){drawZona=0;drawItem=0;FmResumo r;fm_resumo(d->c,d->st,d->n,&r);float c=compactoT,pa=alpha,fade=pa*(1-c),e;char s[320],t[160];
@@ -336,12 +373,13 @@ static void header(const FdFicha *d){drawZona=0;drawItem=0;FmResumo r;fm_resumo(
     e=sobe(aberto,3);alpha=fade*e;float y=py(HERO_ACOES+(1-e)*NV_ENTRA_DY),x=px(72);
     FmConquista cq[4];int reason,level,nc=fm_conquistas(d->pessoa,pessoa_nome(),d->c,d->st,d->n,cq);int next=fm_proximo(d->c,d->st,d->n,FM_ATUA,cq,nc,&reason,&level);
     float w=next>=0?continuar(x,y,next,d,focoBtns[0][0]):botao_largura(i18n("Ver todos"),NULL,1);
-    if(next<0)botao_pilula_sem_aro((GfxRect){x,y,w,BOTAO_H_PRIMARIO},i18n("Ver todos"),NULL,focoBtns[0][0],1,0,alpha);
+    GfxTransforma mt;
+    if(next<0){mt=movfoco_ini((GfxRect){x,y,w,BOTAO_H_PRIMARIO},acaoPose(0));botao_pilula_sem_aro((GfxRect){x,y,w,BOTAO_H_PRIMARIO},i18n("Ver todos"),NULL,focoBtns[0][0],1,0,alpha);movfoco_fim(mt);}
     acoesR[0]=(GfxRect){x,y,w,BOTAO_H_PRIMARIO};x+=w+BOTAO_GAP;
     const char *seg=i18n(d->seguindo?"Seguindo":"Seguir"),*ic=d->seguindo?"visto":"mais";w=botao_largura(seg,ic,1);
-    botao_pilula_sem_aro((GfxRect){x,y,w,BOTAO_H_PRIMARIO},seg,ic,focoBtns[0][1],1,0,alpha);acoesR[1]=(GfxRect){x,y,w,BOTAO_H_PRIMARIO};x+=w+BOTAO_GAP;
+    mt=movfoco_ini((GfxRect){x,y,w,BOTAO_H_PRIMARIO},acaoPose(1));botao_pilula_sem_aro((GfxRect){x,y,w,BOTAO_H_PRIMARIO},seg,ic,focoBtns[0][1],1,0,alpha);movfoco_fim(mt);acoesR[1]=(GfxRect){x,y,w,BOTAO_H_PRIMARIO};x+=w+BOTAO_GAP;
     const char *cac=i18n(caca_achar(!strcmp(pessoa_area(),"Direção")?CACA_DIRECAO:CACA_ATUACAO,d->pessoa,"")>=0?"Na caçada":"Caçar");w=botao_largura(cac,"aj_crosshair",1);
-    botao_pilula_sem_aro((GfxRect){x,y,w,BOTAO_H_PRIMARIO},cac,"aj_crosshair",focoBtns[0][2],1,0,alpha);acoesR[2]=(GfxRect){x,y,w,BOTAO_H_PRIMARIO};x+=w+32;
+    mt=movfoco_ini((GfxRect){x,y,w,BOTAO_H_PRIMARIO},acaoPose(2));botao_pilula_sem_aro((GfxRect){x,y,w,BOTAO_H_PRIMARIO},cac,"aj_crosshair",focoBtns[0][2],1,0,alpha);movfoco_fim(mt);acoesR[2]=(GfxRect){x,y,w,BOTAO_H_PRIMARIO};x+=w+32;
     // Watched progress beside the actions.
     float yc=y+BOTAO_H_PRIMARIO/2;plrui_trilho((GfxRect){x,yc-2,170,4},r.total?r.visto/(float)r.total:0,-1,-1,-1,alpha);x+=190;
     snprintf(s,sizeof s,i18n("Você já viu %d de %d"),r.visto,r.total);TxtLinha l=txt_linha(TXT_ILHA_SUB,s,240,240,245,255);
@@ -475,7 +513,7 @@ static void corpoFilmo(GfxRect r,float a,void *u) {
   int atual=camada; float pa=alpha;
   camada=folhaAnterior; alpha=a*entrada*rev;
   GfxRecorteAnt corte=gfx_recorte_dentro(g.x,g.y,g.w,g.h);
-  gfx_transformar(0,0,1,dx,dy);
+  gfx_transformar(0,0,1,dx,dy+bordaY.x);
   overlay(fd_ficha());
   gfx_sem_transformar();
   gfx_recorte_voltar(corte);
@@ -531,4 +569,4 @@ static void registrarToque(void){if(camada){ponteiro_camada();return;}float c=co
 static void fcDesenhar(float a);
 void filmo_desenhar(float a){navigationCount=0;TXT_INI();
   if(detail_cinema_b()){alpha=a*entrada;preparar();fcDesenhar(alpha);gfx_transformar(0,0,1,paginaX(),0);if(camada){ESCALA_INI();GfxRect sheet=area((GfxRect){1090,50,770,980});ESCALA_FIM();ilha_corpo(sheet.w,sheet.h,corpoFilmo,NULL);}gfx_sem_transformar();if(camada)ponteiro_camada();TXT_FIM();return;}
-  alpha=a*entrada;preparar();const FdFicha *d=fd_ficha();gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,GFX_TOK_RGB(NV_C_GLASS_BG),alpha);heroi(alpha);gfx_transformar(0,0,1,paginaX(),0);header(d);if(!d->pronto)t21_estado(area((GfxRect){72,465,1750,430}),pessoa_falhou()?T21_ERROR:T21_LOADING,"aj_user",i18n(pessoa_falhou()?"Serviço indisponível":"Carregando…"),NULL,NULL,tempo,alpha);else if(aba==0)historia(d);else if(aba==1)grade(d);else if(aba==2)sobre(d);else conquistas(d);if(camada){ESCALA_INI();GfxRect sheet=area((GfxRect){1090,50,770,980});ESCALA_FIM();ilha_corpo(sheet.w,sheet.h,corpoFilmo,NULL);}gfx_sem_transformar();registrarToque();TXT_FIM();}
+  alpha=a*entrada;preparar();const FdFicha *d=fd_ficha();gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,GFX_TOK_RGB(NV_C_GLASS_BG),alpha);heroi(alpha);gfx_transformar(0,0,1,paginaX()+(camada?0:bordaX.x),camada?0:bordaY.x);header(d);if(!d->pronto)t21_estado(area((GfxRect){72,465,1750,430}),pessoa_falhou()?T21_ERROR:T21_LOADING,"aj_user",i18n(pessoa_falhou()?"Serviço indisponível":"Carregando…"),NULL,NULL,tempo,alpha);else if(aba==0)historia(d);else if(aba==1)grade(d);else if(aba==2)sobre(d);else conquistas(d);if(camada){ESCALA_INI();GfxRect sheet=area((GfxRect){1090,50,770,980});ESCALA_FIM();ilha_corpo(sheet.w,sheet.h,corpoFilmo,NULL);}gfx_sem_transformar();registrarToque();TXT_FIM();}

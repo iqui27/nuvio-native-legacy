@@ -149,6 +149,10 @@ float modal21_botao_f(GfxRect r, const char *rotulo, const char *icone,
 }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
+int  modal21_botao_borda(int dir) { (void)dir; return 0; }
+GfxTransforma gfx_transforma_ler(void) { GfxTransforma t; memset(&t, 0, sizeof t); return t; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) { (void)cx; (void)cy; (void)s; (void)dx; (void)dy; }
 GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
   (void)x; (void)y; (void)w; (void)h;
   return (GfxRecorteAnt){ 0 };
@@ -281,6 +285,7 @@ int   ajustes_relogio_12h(void)   { return 0; }
 int   ajustes_relogio_ligado(void){ return 1; }
 int   ajustes_animacoes_reduzidas(void) { return 0; }
 int   ajustes_vidro(void)         { return 1; }
+int   ajustes_vidro_contorno(void) { return 0; }
 float botao_largura(const char *rotulo, const char *icone, int prim) {
   (void)rotulo; (void)icone; (void)prim; return 120.0f;
 }

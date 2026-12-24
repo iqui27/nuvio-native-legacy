@@ -108,13 +108,23 @@ typedef struct {
   float   revAlfa;
   float   revFormaA;
   float   revP;
+
+  // Folha e Pergunta crescem por mola (MOV_FOLHA) e saem por MOV_SAIR: `mola` vai de 0
+  // a 1 no trecho atual, que comeca em iniRect (a origem, ou onde a volta foi pega).
+  float   mola, molaV;
+  GfxRect iniRect;
+  float   iniRaio, iniP;
+  int     assentando;        // ABERTO, e a forma ainda passa do ponto de leve e volta
 } Modal21P5;
 
 // Standardized 56 px pill button (D25: 700 focused / 500 rest; COMP-1: no rest surface).
 float modal21_botao_largura(const char *rotulo, const char *icone);
 // O foco acende e apaga no lugar: `focado` 0/1 vira mola por botao. `_f` recebe o
 // valor pronto de quem ja anima o foco (ou troca de rotulo com o botao aceso).
-#define MODAL21_FOCO_K           17.0f
+// Ele tambem cresce, sobe, chega do lado da seta, abre espaco aos vizinhos e afunda no OK
+// (docs/ui-direto/MOVIMENTO.md): quem chama nao soma escala propria nem registra o
+// ponteiro fora do retangulo de repouso.
+#define MODAL21_FOCO_K           ((float)NV_MOTION_FOCUS_K)
 static inline float modal21_foco(const void *dono, int item, int focado) {
   return foco_vivo_k(dono, item, focado, MODAL21_FOCO_K);
 }
@@ -129,6 +139,8 @@ float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
                     int focado, int estilo, float a);
 float modal21_botao_f(GfxRect r, const char *rotulo, const char *icone,
                       float f, int estilo, float a);
+// A seta bateu na ponta da fileira de botoes: `dir` -1 esquerda, +1 direita.
+void  modal21_botao_borda(int dir);
 
 // Split up to N button widths inside `areaW`. Uses equal columns when all natural
 // widths fit inside `avail / n`, distributes slack when `sum <= avail`, and shrinks

@@ -24,16 +24,22 @@ static void gs_anel(GfxRect r, float raioPx, float esp, unsigned tok, float a) {
   gfx_anel(r, raioPx / r.h, esp, GFX_TOK_RGB(tok), GFX_TOK_A(tok) * a);
 }
 /* Foco de cartao com foto. No Solido a placa de foco e opaca e tapava a foto: fica
- * so o veu de linha e o anel. */
+ * so o veu de linha, e o anel com o contorno ligado. Quem diz o foco e o tamanho. */
 static void gs_foco_foto(GfxRect r, float raioPx, float f) {
   if (ajustes_vidro()) { gv_linha_foco(r, raioPx, f); return; }
   gs_cor(r, raioPx, NV_C_GLASS_ROW_FOCUS, f);
-  gs_anel(r, raioPx, 2.0f, NV_C_TEXT_PRIMARY, f);
+  if (ajustes_vidro_contorno()) gs_anel(r, raioPx, 2.0f, NV_C_TEXT_PRIMARY, f);
+}
+/* O tamanho desse cartao: cresce no lugar como um botao, ate a folga do vizinho. */
+static GfxTransforma gs_foto_ini(int id, int foc, GfxRect r, float folga) {
+  return gv_ff_ini(gv_ff_dono(id), id, foc, r, fminf(MOVF_BOTAO, 1.0f + 2.0f * folga / fmaxf(r.w, 1.0f)));
 }
 /* Nas listas que rolam o id do foco e a posicao na tela; a chave e o item, para
  * o foco apagar na linha que saiu e nao na que tomou o lugar dela. */
 static int gs_chave;
 static float gs_ff(int id) { return gv_ff_de(gv_ff_dono(id), gs_chave ? gs_chave : id, gv_btn_foc(id)); }
+/* A linha larga so afunda no OK, com a mesma chave da luz. */
+static GfxTransforma gs_afunda(int id, GfxRect r) { return gv_ff_ini(gv_ff_dono(id), gs_chave ? gs_chave : id, gv_btn_foc(id), r, 1.0f); }
 /* Placa de foco em papel claro ou no acento, conforme o ajuste, e a tinta dela. */
 static unsigned gs_foco_tinta(float f, unsigned repouso) {
   return gd_mistura(repouso, ajustes_foco_acento() ? gd_tinta_foco() : GD_PAPEL_TINTA, gv_ff_tinta(f));
@@ -65,6 +71,10 @@ static void gs_pilula_fx(int id, const char *t, const char *icone, int icone_fim
    * ela segue no acento (E-03). */
   float f = gv_ff_de(gv_ff_dono(id), id, gv_btn_foc(id) || marcada == 2), ax = x, ay = y;
   r = gv_ff_ceder(r, f); x = r.x; y = r.y;
+  GfxTransforma pose = gfx_transforma_ler();
+  gv_chute = 0.0f;
+  if (marcada == 2) gv_ff_ini(gv_ff_dono(id), id, 1, r, MOVF_BOTAO);
+  else gv_solto_ini(gv_ff_dono(id), id, gv_btn_foc(id), r, MOVF_BOTAO);
   unsigned tinta = gd_mistura(NV_C_GLASS_FG, claro ? GD_PAPEL_TINTA : gd_tinta_foco(), gv_ff_tinta(f));
   if (f < 1.0f && (marcada || fundo)) gs_cor(r, r.h * 0.5f, marcada ? NV_C_GLASS_SEG_ON : fundo, 1.0f);
   if (claro) gd_papel_foco(r, r.h * 0.5f, f); else plrui_pilula_foco(r, f);
@@ -74,10 +84,11 @@ static void gs_pilula_fx(int id, const char *t, const char *icone, int icone_fim
   float tw = fminf(claro ? gd_larg(e, t) : gd_larg_f(t, f), maxw);
   float ix = x + (w - (tw + (ico > 0.0f ? ico + gap : 0.0f))) * 0.5f;
   if (ico > 0.0f) {
-    gd_icone(icone, icone_fim ? ix + tw + gap : ix, y + (GS_PILULA_H - ico) * 0.5f, ico, tinta);
+    gv_solto_icone((GfxRect){icone_fim ? ix + tw + gap : ix, y + (GS_PILULA_H - ico) * 0.5f, ico, ico}, icone, GFX_TOK_RGB(tinta), GFX_TOK_A(tinta));
     if (!icone_fim) ix += ico + gap;
   }
   gd_tx(e, t, tinta, ix, y + 15.0f, maxw);
+  gfx_transforma_por(pose);
   ponteiro_alvo(ax, ay, w, r.h, point_focus, point_activate, id, 0);
   gv_registra(id, ax, ay, w, r.h);
 }
@@ -924,7 +935,7 @@ static int gs_picker_sports(int out[16]) {
 }
 /* Quatro modalidades e quatro competicoes por vez; a lista corre atras do foco. */
 #define GS_PICKER_JANELA 4
-static float gs_picker_sp_y, gs_picker_lg_y;
+static float gs_picker_sp_y, gs_picker_lg_y, gs_picker_sp_v, gs_picker_lg_v;
 static unsigned gs_picker_gen_y;
 static int gs_picker_sp_off(int nSp) {
   int at = focus >= 3200 && focus < 3216 ? focus - 3200 : -1;
@@ -1085,10 +1096,10 @@ static void gs_picker_draw(void) {
     if (off > 0 && off > nLg - GS_PICKER_JANELA) off = nLg - GS_PICKER_JANELA;
     gs_picker_league = off;
     int spOff = gs_picker_sp_off(nSp);
-    if (gs_picker_gen_y != gs_picker_gen || red) gs_picker_lg_y = (float)off * 118.0f;
-    else gs_picker_lg_y = (float)f05_mola1_passo(gs_picker_lg_y, off * 118.0, gv_dt, 14.0);
-    if (red || gs_picker_ilha.ativa) gs_picker_sp_y = (float)spOff * 163.0f;
-    else gs_picker_sp_y = (float)f05_mola1_passo(gs_picker_sp_y, spOff * 163.0, gv_dt, 14.0);
+    if (gs_picker_gen_y != gs_picker_gen || red) { gs_picker_lg_y = (float)off * 118.0f; gs_picker_lg_v = 0.0f; }
+    else gs_picker_lg_y = gd_rolar(&gs_picker_lg_v, gs_picker_lg_y / 118.0f, (float)off) * 118.0f;
+    if (red || gs_picker_ilha.ativa) { gs_picker_sp_y = (float)spOff * 163.0f; gs_picker_sp_v = 0.0f; }
+    else gs_picker_sp_y = gd_rolar(&gs_picker_sp_v, gs_picker_sp_y / 163.0f, (float)spOff) * 163.0f;
     gs_picker_gen_y = gs_picker_gen;
 
     /* Modalidades: cartoes 242x148 com a arte do estadio. */
@@ -1100,6 +1111,7 @@ static void gs_picker_draw(void) {
         if (sr.y + sr.h < oy + 156.0f || sr.y > oy + 846.0f) continue;
         int m = spIds[i], id = 3200 + i, sel = gs_picker_sport == m;
         const EspModalidade *mod = esportes_modalidade(m);
+        GfxTransforma pose = gs_foto_ini(id, interactive && gv_btn_foc(id), sr, 5.0f);   /* o recorte da coluna deixa 6 */
         gs_cor(sr, 18.0f, NV_C_SOLID_INFO, 1.0f);
         esportesui_fundo_limpo(sr, m, 18.0f);
         {
@@ -1119,6 +1131,7 @@ static void gs_picker_draw(void) {
           gfx_cor(ck, 0.5f, ar, ag, ab, 1.0f);
           gd_icone("aj_check", ck.x + 4.5f, ck.y + 4.5f, 17.0f, gd_tinta_foco());
         }
+        gfx_transforma_por(pose);
         if (interactive && i >= spOff && i < spOff + GS_PICKER_JANELA) {
           float vy = oy + 162.0f + (float)(i - spOff) * 163.0f;
           ponteiro_alvo(sr.x, vy, sr.w, sr.h, point_focus, point_activate, id, 0);
@@ -1151,11 +1164,13 @@ static void gs_picker_draw(void) {
     {
       GfxRect br = {lx, oy + 300.0f, lw, 60.0f};
       float f = gv_ff_de(gv_ff_dono(3239), 3239, interactive && gv_btn_foc(3239));
+      GfxTransforma pose = gv_ff_ini(gv_ff_dono(3239), 3239, interactive && gv_btn_foc(3239), br, 1.0f);
       if (f < 1.0f) gs_cor(br, 16.0f, NV_C_GLASS_INFO, 1.0f);
       gd_papel_foco(br, 16.0f, f);
       unsigned tinta = gd_mistura(gs_picker_query[0] ? NV_C_GLASS_FG : NV_C_TEXT_SECONDARY, GD_PAPEL_TINTA, gv_ff_tinta(f));
       gd_icone("aj_search", br.x + 20.0f, br.y + 17.0f, 26.0f, tinta);
       gd_tx(GD_BODY, gs_picker_query[0] ? gs_picker_query : i18n("Buscar competições"), tinta, br.x + 60.0f, br.y + 18.0f, lw - 90.0f);
+      gfx_transforma_por(pose);
       if (interactive) {
         ponteiro_alvo(br.x, br.y, br.w, br.h, point_focus, point_activate, 3239, 0);
         gv_registra(3239, br.x, br.y, br.w, br.h);
@@ -1172,6 +1187,7 @@ static void gs_picker_draw(void) {
         if (!l) continue;
         float f = gv_ff_de(gv_ff_dono(id), (1 << 26) + i, vis && interactive && gv_btn_foc(id)), v = gv_ff_tinta(f);
         rr = gv_ff_ceder(rr, f);
+        GfxTransforma pose = gv_ff_ini(gv_ff_dono(id), (1 << 26) + i, vis && interactive && gv_btn_foc(id), rr, 1.0f);
         gd_papel_foco(rr, (float)NV_R_TILE, f);
         unsigned forte = gd_mistura(NV_C_TEXT_PRIMARY, GD_PAPEL_TINTA, v);
         GfxRect lb = {rr.x + 16.0f, rr.y + 16.0f, 72.0f, 72.0f};
@@ -1197,6 +1213,7 @@ static void gs_picker_draw(void) {
         if (nLive > 0) gs_cor((GfxRect){rr.x + 530.0f - cw - 16.0f, rr.y + 48.0f, 8.0f, 8.0f}, 4.0f, NV_C_STATUS_RED, 1.0f);
         gd_tx(GD_TITLE, l->nome, forte, rr.x + 112.0f, rr.y + 35.0f, 530.0f - 112.0f - cw - 40.0f);
         gd_icone("aj_chevron-right", rr.x + 554.0f, rr.y + 40.0f, 24.0f, gd_mistura(NV_C_GLASS_FG_66, GD_PAPEL_TINTA, v));
+        gfx_transforma_por(pose);
         if (interactive && vis) {
           float vy = oy + 376.0f + (float)(i - off) * 118.0f;
           ponteiro_alvo(rr.x, vy, rr.w, rr.h, point_focus, point_activate, id, 0);
@@ -1608,7 +1625,9 @@ static void gs_comp_hold(int id, int unused) {
 static void gs_comp_t7_avancar(void) {
   if (!gs_t7.ativo) return;
   if (gs_t7.aguardando_t6) {
-    if (!gs_picker_ilha.ativa) gs_t7.aguardando_t6 = 0;
+    /* A cauda da mola de recolher nao segura a troca de liga. */
+    if (!gs_picker_ilha.ativa || (!gs_picker_ilha.abrindo && gs_picker_ilha.t_ms >= F05_DUR_ILHA_FECHAR_MS))
+      gs_t7.aguardando_t6 = 0;
     else return;
   }
   if (gv_dt > 0.0f) {
@@ -1977,6 +1996,7 @@ static void gs_comp_draw(void) {
 
     GfxRect ow = {1152.0f, 745.0f, 720.0f, 56.0f};
     float f = gv_ff(3130), v = gv_ff_tinta(f);
+    GfxTransforma pose = gv_ff_afunda(3130, ow);
     if (f < 1.0f) gs_cor(ow, 28.0f, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_CHIP, 1.0f);
     plrui_pilula_foco(ow, f);
     unsigned tinta = gd_mistura(NV_C_GLASS_FG, gd_tinta_foco(), v);
@@ -2003,6 +2023,7 @@ static void gs_comp_draw(void) {
     if (!logo[0]) gd_icone("aj_tv", disco.x + 9.0f, disco.y + 9.0f, 22.0f, tinta);
     gd_tx(f > 0.5f ? GD_BODYL_SEL : GD_BODYL, rot, tinta, ow.x + 62.0f, ow.y + 15.0f, ow.w - 120.0f);
     gd_icone("aj_chevron-right", ow.x + ow.w - 42.0f, ow.y + 17.0f, 22.0f, gd_mistura(NV_C_GLASS_FG_66, gd_tinta_foco(), v));
+    gfx_transforma_por(pose);
     ponteiro_alvo(ow.x, ow.y, ow.w, ow.h, point_focus, point_activate, 3130, 0);
     gv_registra(3130, ow.x, ow.y, ow.w, ow.h);
   }
@@ -2016,6 +2037,8 @@ static void gs_comp_draw(void) {
       const EspEvento *g = &gs_games[allIds[i]];
       int id = 3140 + i;
       GfxRect r = {48.0f + (float)i * (cw + 16.0f), 860.0f, cw, 156.0f};
+      float luz = gv_ff(id);
+      GfxTransforma pose = gs_foto_ini(id, gv_btn_foc(id), r, 8.0f);
       gs_cor(r, raio, NV_C_SOLID_INFO, 1.0f);
       esportesui_fundo_limpo(r, sport, raio);
       {
@@ -2027,7 +2050,7 @@ static void gs_comp_draw(void) {
         gfx_degrade(r, raio, 1, 2, ph, ch);
         gfx_degrade(r, raio, 0, 4, pv2, cv);
       }
-      gs_foco_foto(r, raio, gv_ff(id));
+      gs_foco_foto(r, raio, luz);
       for (int p = 0; p < g->nParticipantes && p < 2; p++)
         gs_team(&g->participantes[p], sport, r.x + 20.0f + (float)p * 48.0f, r.y + 20.0f, 40.0f);
       char nome[260], q[260];
@@ -2036,6 +2059,7 @@ static void gs_comp_draw(void) {
       gd_tx(GD_BODYL, nome, NV_C_GLASS_FG, r.x + 20.0f, r.y + 66.0f, cw - 40.0f);
       gs_evento_quando(g, spoiler, 1, q, sizeof q);
       gd_tx(GD_CAP, q, NV_C_GLASS_FG_88, r.x + 20.0f, r.y + 99.0f, cw - 40.0f);
+      gfx_transforma_por(pose);
       ponteiro_alvo(r.x, r.y, r.w, r.h, point_focus, point_activate, id, 0);
       ponteiro_alvo_segurar(gs_comp_hold);
       gv_registra(id, r.x, r.y, r.w, r.h);
@@ -2176,6 +2200,7 @@ static void gs_watch_sheet_draw(void) {
       GfxRect rr = {px, pr.y + 135.0f + (float)j * 126.0f, rw, 104.0f};
       float f = gv_ff(id);
       rr = gv_ff_ceder(rr, f);
+      GfxTransforma pose = gv_ff_afunda(id, rr);
       unsigned t1 = gs_foco_placa(rr, (float)NV_R_TILE, f, 0, NV_C_GLASS_FG);
       unsigned t2 = gs_foco_tinta(f, NV_C_TEXT_SECONDARY);
       GfxRect lb = {rr.x + 16.0f, rr.y + 16.0f, 72.0f, 72.0f};
@@ -2192,6 +2217,7 @@ static void gs_watch_sheet_draw(void) {
                isPending ? i18n("Abrindo…") : num);
       gd_tx(GD_CAP, sub, t2, rr.x + 112.0f, rr.y + 63.0f, rw - 112.0f - 76.0f);
       gd_icone(isActive ? "aj_check" : "aj_chevron-right", rr.x + rw - 48.0f, rr.y + 40.0f, 24.0f, t1);
+      gfx_transforma_por(pose);
       ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, point_focus, point_activate, id, 0);
       gv_registra(id, rr.x, rr.y, rr.w, rr.h);
     }
@@ -2652,6 +2678,7 @@ static void gs_lista_alvo(int id, GfxRect r, void (*segurar)(int, int)) {
 static void gs_lista_linha(int id, const char *logo, int m, const char *icone, const char *nome, const char *apoio, const char *estado, const char *marca, GfxRect c) {
   GfxRect rr = {c.x - 16.0f, c.y + 4.0f, c.w + 16.0f, 120.0f};
   float f = gs_ff(id), v = gv_ff_tinta(f);
+  GfxTransforma pose = gs_afunda(id, rr);
   gd_papel_foco(gv_ff_ceder(rr, f), (float)NV_R_TILE, f);
   c = gv_ff_ceder(c, f);
   unsigned forte = gd_mistura(NV_C_GLASS_FG, GD_PAPEL_TINTA, v);
@@ -2664,6 +2691,7 @@ static void gs_lista_linha(int id, const char *logo, int m, const char *icone, c
   if (apoio && apoio[0]) gd_tx(GD_CAP, apoio, fraco, tx, c.y + 69.0f, tw);
   if (ew > 0) gd_tx(GD_CAP, estado, fraco, c.x + c.w - 20.0f - (ew - 24.0f), c.y + (GS_LISTA_H - gd_caixa(GD_CAP)) * 0.5f, ew);
   if (marca) gd_icone(marca, c.x + c.w - 44.0f, c.y + 52.0f, 24.0f, forte);
+  gfx_transforma_por(pose);
   gs_lista_alvo(id, rr, NULL);
 }
 /* Titulo e acoes na altura dos atalhos do Hub: a volta em pilula, como no Match

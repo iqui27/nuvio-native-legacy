@@ -1029,6 +1029,11 @@ void gfx_anel(GfxRect r, float ra, float esp, float cr, float cg, float cb, floa
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) { (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca; }
 GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; return (GfxRecorteAnt){ 0 }; }
 void gfx_recorte_voltar(GfxRecorteAnt a) { (void)a; }
+// A pose do foco (movfoco.h, plracao.h) e o contorno opcional: aqui so contam os contratos.
+GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){ 0 }; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) { (void)cx; (void)cy; (void)s; (void)dx; (void)dy; }
+int ajustes_vidro_contorno(void) { return 0; }
 TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
   int w = s ? (int)strlen(s) * 10 : 0;
   (void)e; (void)r; (void)g; (void)b;
