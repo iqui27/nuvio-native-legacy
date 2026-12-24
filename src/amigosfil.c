@@ -21,6 +21,7 @@ static void desktopSocialMenu(int index,int unused) {
 #define NV_TXT_TELA   // called inside home's text-scale layer: NV_TELA_W/H = virtual screen (escala.h)
 #include "escala.h"
 #include "layout.h"
+#include "modal21.h"
 #include "focoprof.h"
 #include "ponteiro.h"
 #include "idioma.h"
