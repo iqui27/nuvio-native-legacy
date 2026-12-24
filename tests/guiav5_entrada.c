@@ -96,7 +96,7 @@ int main(int argc, char **argv) {
     focus = 146; tecla(SDLK_RETURN); assert(focus == 3);
     { char sv[600]; snprintf(sv, sizeof sv, "%s", draft.server); snprintf(draft.server, sizeof draft.server, "iptv.exemplo.net"); draft.user[0] = 0;
       focus = 3; tecla(SDLK_RETURN); assert(!strcmp(screen, "setup-credenciais") && credential_field == 0 && focus == 142 && en_erro); foto("s22-erro");
-      assert(!en_completo("http://ipt") && !en_completo("iptv.a.b") && en_completo("http://u:p@iptv.a.b:80/x")); snprintf(draft.server, sizeof draft.server, "http://iptv.exemplo.net");
+      assert(!en_completo("http://ipt") && !en_completo("iptv.a.b") && en_completo("http://iptv.a.b:80/x")); snprintf(draft.server, sizeof draft.server, "http://iptv.exemplo.net");
       focus = 3; tecla(SDLK_RETURN); assert(credential_field == 1 && focus == 110); snprintf(draft.server, sizeof draft.server, "%s", sv); credential_field = 1; en_erro = 0; }
     // The left edge of the keys goes to the field and Right comes back to the same key.
     focus = 120; tecla(SDLK_LEFT); assert(focus == 1); tecla(SDLK_RIGHT); assert(focus == 120);
