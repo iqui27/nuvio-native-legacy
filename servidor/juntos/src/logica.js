@@ -17,8 +17,8 @@
 // "tv:<id>", "cel:<id>" ou "pessoa:<id>" (a TV e o celular da pessoa), e uma
 // lista de fechamentos { para, codigo, motivo }.
 
-export const REACOES = ["risada", "susto", "coracao", "palmas", "hein"];
-export const FRASES = ["pausa_rapidinho", "volta_um_pouco", "legenda", "ja_volto"];
+export const REACOES = ["risada", "susto", "coracao", "palmas", "hein", "fogo", "festa", "curtir"];
+export const FRASES = ["pausa_rapidinho", "volta_um_pouco", "legenda", "ja_volto", "que_cena", "volta_10s"];
 const ESTADOS_MEMBRO = new Set(["entrando", "procurando", "carregando", "pronto", "tocando",
   "pausado", "semfonte", "erro"]);
 const FONTE_TIPOS = new Set(["mesma", "parecida", "diferente", "nenhuma"]);
@@ -75,7 +75,16 @@ export class SalaLogica {
 
   // ---- persistencia ------------------------------------------------------------
   serializar() { return this.s; }
-  restaurar(s) { this.s = s || null; }
+  restaurar(s) {
+    this.s = s || null;
+    // Salas anteriores guardavam a conexão em cel e o pareamento em celK.
+    for (const m of Object.values(s?.membros || {})) {
+      if (m.celOn === undefined) {
+        m.celOn = !!m.cel;
+        m.cel = m.celOn || !!m.celK;
+      }
+    }
+  }
   aberta() { return !!this.s && !this.s.fim; }
   encerrada() { return !!this.s && !!this.s.fim; }
 
@@ -115,7 +124,11 @@ export class SalaLogica {
     if (m.plat) o.plat = m.plat;
     if (m.fonte) o.fonte = m.fonte;
     if (m.alc) o.alc = true;
-    if (m.cel) o.cel = true;
+    if (m.cel) {
+      o.cel = true;
+      // Enviar false também limpa a presença nos clientes que mesclam atualizações.
+      o.celOn = !!m.celOn;
+    }
     return o;
   }
   snapshot() {
@@ -153,8 +166,9 @@ export class SalaLogica {
       const m = s.membros[id];
       if (!m) return { ok: false, codigo: 4403, motivo: "sem_tv", ...out };
       // Um celular por TV: o novo QR substitui o anterior.
-      if (m.cel) out.fechar.push({ para: "cel:" + id, codigo: 4001, motivo: "substituido" });
+      if (m.celOn) out.fechar.push({ para: "cel:" + id, codigo: 4001, motivo: "substituido" });
       m.cel = true;
+      m.celOn = true;
       m.chat = b.chat ? 1 : 0;
       m.celK = extras.chaveCelular || "";
       out.envios.push({ para: "cel:" + id, msg: { t: "sessao", k: m.celK, id, chat: m.chat } });
@@ -227,7 +241,7 @@ export class SalaLogica {
   novoMembro(b, t) {
     return { id: b.pessoa, nome: txt(b.nome, 40), av: txt(b.av, 512), ordem: ++this.s.ordem, on: true,
       st: "entrando", pct: 0, nivel: "", plat: "", fonte: "", rtt: 0, prep: 0, alc: false, alcAte: 0,
-      carregDesde: 0, esperas: [], cmdT: [], reacT: 0, chatT: 0, saiuEm: 0, cel: false, chat: 0, celK: "",
+      carregDesde: 0, esperas: [], cmdT: [], reacT: 0, chatT: 0, saiuEm: 0, cel: false, celOn: false, chat: 0, celK: "",
       inf: b.inf ? 1 : 0 };
   }
 
@@ -241,7 +255,8 @@ export class SalaLogica {
     const m = s.membros[cx.pessoa];
     if (!m) return out;
     if (cx.papel === "cel") {
-      m.cel = false;
+      m.celOn = false;
+      m.cel = !!m.celK;
       out.envios.push({ para: "*", msg: { t: "membro", ...this.membroPub(m) } });
       return out;
     }
@@ -359,7 +374,9 @@ export class SalaLogica {
         for (const [c, v] of Object.entries(s.celCod)) if (v.pessoa === eu.id || v.exp < t) delete s.celCod[c];
         const codigo = codigoCelular();
         s.celCod[codigo] = { pessoa: eu.id, chat: m.chat && !eu.inf ? 1 : 0, exp: t + LIMITES.celularMs };
-        out.envios.push({ para: "tv:" + eu.id, msg: { t: "celular", codigo, exp: t + LIMITES.celularMs } });
+        const resposta = { t: "celular", codigo, exp: t + LIMITES.celularMs };
+        if (Number.isInteger(m.gen) && m.gen > 0 && m.gen <= 0x7fffffff) resposta.gen = m.gen;
+        out.envios.push({ para: "tv:" + eu.id, msg: resposta });
         break;
       }
       case "pedir": {
@@ -389,6 +406,31 @@ export class SalaLogica {
         // So o celular de alguem (QR repassado): a pessoa continua na sala.
         if (!ehAnf || typeof m.quem !== "string" || !s.membros[m.quem]) break;
         out.fechar.push({ para: "cel:" + m.quem, codigo: 4403, motivo: "expulso" });
+        break;
+      }
+      case "moderar": {
+        // Moderacao real da TV anfitria: remover libera a cadeira e fecha TV +
+        // celular da pessoa; passar o controle escolhe explicitamente o novo
+        // anfitriao (a transferencia automatica continua sendo so o fallback).
+        const alvo = typeof m.quem === "string" ? s.membros[m.quem] : null;
+        if (!ehAnf || cx.papel !== "tv" || !alvo || alvo.id === s.anf) break;
+        if (m.acao === "remover") {
+          delete s.membros[alvo.id];
+          delete s.aceitos[alvo.id];
+          this.tirarDaEspera(alvo.id, out, "");
+          out.envios.push({ para: "*", msg: { t: "aviso", k: "saiu", quem: alvo.id, nome: alvo.nome } });
+          out.fechar.push({ para: "pessoa:" + alvo.id, codigo: 4403, motivo: "removido" });
+          if (!Object.keys(s.membros).length) { this.encerrar("vazia", out); break; }
+          if (!Object.values(s.membros).some((x) => x.on)) s.vaziaDesde = t;
+          out.envios.push({ para: "*", msg: this.snapshot() });
+        } else if (m.acao === "anfitriao" && alvo.on) {
+          s.anf = alvo.id;
+          s.anfSaiu = 0;
+          out.envios.push({ para: "*", msg: { t: "aviso", k: "anfitriao", quem: alvo.id } });
+          for (const p of Object.values(s.pend))
+            out.envios.push({ para: "tv:" + alvo.id, msg: { t: "pedido", quem: { id: p.id, nome: p.nome, av: p.av } } });
+          out.envios.push({ para: "*", msg: this.snapshot() });
+        }
         break;
       }
       case "sair": {

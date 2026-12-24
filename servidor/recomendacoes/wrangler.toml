@@ -109,5 +109,11 @@ crons = ["17 4 * * *"]
 #   FAROL_LLM_KEY       chave do provedor LLM de /v1/farol/busca (`wrangler secret put FAROL_LLM_KEY`)
 #   VAPID_PRIVADA       chave privada P-256 VAPID (`wrangler secret put VAPID_PRIVADA`:
 #                       base64url raw scalar `d` 32 bytes, PKCS8 ou JWK)
+#   ADMIN_API_TOKEN     credencial exclusiva do painel admin (/admin/api/*; fail-closed
+#                       503 quando ausente ou igual a DIAG_TOKEN/LOGLINK_TOKEN)
+#   ADMIN_VIEWER_TOKEN  (opcional) credencial somente-leitura (role "viewer", 403 em mutacoes)
+#   ADMIN_COOKIE_SECRET (opcional) segredo dedicado para assinar cookies HMAC da sessao admin
+# Opcional em [vars]:
+#   ADMIN_AMBIENTE      = "dev" | "staging" | "prod" (padrao "prod" em runtime)
 # Opcional em [vars]: TRILHA_TRAKT_TOP250 = "<id numerico da lista publica do Trakt>"
 #   (o dono escolhe a lista dos "250 mais bem avaliados"; sem ela so o TMDB).

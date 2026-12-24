@@ -120,4 +120,10 @@ int   agendaui_painel_grupo_de(const AgItem *it);
 void  agendaui_painel_grupo(float lsX, float lsW, int g, float y);
 void  agendaui_painel_linha(float lsX, float lsW, const AgItem *it, float y, float f);
 void  agendaui_painel_fio(float lsX, float clipY, float clipH, float y0, float y1);
+void  agendaui_dock_textos(const AgItem *it, char *data, size_t td, char *ep, size_t te);
+void  agendaui_dock_hoje(char *dst, size_t tam);
+void  agendaui_dock_mes(const AgItem *it, char *dst, size_t tam);
+void  agendaui_dock_dia(const AgItem *it, char *dst, size_t tam, char *ep, size_t te);
+void  agendaui_dock_arte(GfxRect r, const AgItem *it, float raioPx, float a);
+int   agendaui_dock_sino(const AgItem *it);   /* 0 sem sino, 1 sino, 2 lembrete ligado */
 #endif

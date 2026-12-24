@@ -40,6 +40,13 @@ const LIMITES_TV = {
   posTickFolgaS: 5,
 };
 
+// Por quantos segundos um chamado da TV espera o celular abrir. Mesmos prazos do
+// ttl de PUSH_POR_MOTIVO (servidor/recomendacoes/src/companion.js).
+const CHAMADO_TTL_S = {
+  chamar_busca: 120, chamar_central: 120, chamar_editor: 300, chamar_grupo: 300, convite_sala: 600,
+  convite_trava: 3600, chamar_resenha: 43200, chamar_diario: 43200,
+};
+
 const txt = (v, n) =>
   typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, n) : "";
 
@@ -77,6 +84,10 @@ function listaPopulares(arr) {
 
 function limparPoster(v) {
   return typeof v === "string" && /^https:\/\/[^\s"'()<>\\]+$/.test(v) ? v.slice(0, 512) : "";
+}
+
+function limparCor(v) {
+  return typeof v === "string" && /^[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : "";
 }
 
 function limparLinkLb(v) {
@@ -134,6 +145,9 @@ function estadoVazio() {
     resenhaSpoiler: 0,
     resenhaLinkLb: "",
     diarioTotal: 0,
+    acento: "",
+    acentoTinta: "",
+    acentoMarca: "",
     legendas: [],
     audios: [],
     recentes: [],
@@ -212,6 +226,14 @@ export class TvLogica {
     return mesmoPerfil(this.s.perfil, cel.perfilDono);
   }
 
+  // A TV nao manda tiques: a posicao de agora sai da ultima recebida mais o relogio.
+  posAgora() {
+    const { estado: e, posEm } = this.s;
+    if (!e.tocando || !posEm) return e.pos;
+    const p = e.pos + Math.max(0, this.agora() - posEm) / 1000;
+    return Math.floor(e.dur > 0 ? Math.min(e.dur, p) : p);
+  }
+
   // ---- visoes / snapshots --------------------------------------------------
   snapshotPara(cel) {
     const s = this.s;
@@ -279,6 +301,7 @@ export class TvLogica {
       temFoco: !!(s.focoTeclado && s.focoTeclado.celId === cel.celId),
       estado: {
         ...s.estado,
+        pos: this.posAgora(),
         legendas: s.estado.legendas.slice(),
         audios: s.estado.audios.slice(),
         recentes: s.estado.recentes.slice(),
@@ -508,7 +531,18 @@ export class TvLogica {
         const v = m.v === 1 || m.v === true ? 1 : 0;
         const atual = this.celVivo(cx.celId);
         this.vivos.cels[cx.celId] = { on: atual.on, visivel: v };
+        if (v && !atual.visivel) this.reenviarChamados(cel, out);
         if (this.vivos.tv) out.envios.push({ para: "tv", msg: this.presencaTv() });
+        return out;
+      }
+
+      if (m.t === "desconectar") {
+        this.revogarCel(cx.celId, out);
+        return out;
+      }
+
+      if (m.t === "chamado_aberto") {
+        this.abrirChamado(cel, m, out);
         return out;
       }
 
@@ -663,6 +697,12 @@ export class TvLogica {
       src.resenhaLinkLb !== undefined ? limparLinkLb(src.resenhaLinkLb) : prevEstado.resenhaLinkLb;
     const nextDiarioTotal =
       src.diarioTotal !== undefined ? int(src.diarioTotal, 0, 1000000, prevEstado.diarioTotal) : prevEstado.diarioTotal;
+    // Cor de destaque do perfil. TV antiga nao manda: fica a que havia, menos
+    // quando o perfil muda, porque a cor era da outra pessoa.
+    const cor = (c) => limparCor(src[c]) || (perfilMudou ? "" : prevEstado[c] || "");
+    const nextAcento = cor("acento");
+    const nextAcentoTinta = cor("acentoTinta");
+    const nextAcentoMarca = cor("acentoMarca");
     const nextLegendas =
       src.legendas !== undefined ? listaTextos(src.legendas, 20, 48) : prevEstado.legendas;
     const nextAudios = src.audios !== undefined ? listaTextos(src.audios, 20, 48) : prevEstado.audios;
@@ -703,6 +743,9 @@ export class TvLogica {
       nextResenhaSpoiler !== prevEstado.resenhaSpoiler ||
       nextResenhaLinkLb !== prevEstado.resenhaLinkLb ||
       nextDiarioTotal !== prevEstado.diarioTotal ||
+      nextAcento !== (prevEstado.acento || "") ||
+      nextAcentoTinta !== (prevEstado.acentoTinta || "") ||
+      nextAcentoMarca !== (prevEstado.acentoMarca || "") ||
       JSON.stringify(nextLegendas) !== JSON.stringify(prevEstado.legendas) ||
       JSON.stringify(nextAudios) !== JSON.stringify(prevEstado.audios) ||
       JSON.stringify(nextRecentes) !== JSON.stringify(prevEstado.recentes) ||
@@ -711,8 +754,8 @@ export class TvLogica {
     const posTick =
       nextTocando === 1 &&
       prevEstado.tocando === 1 &&
-      Math.abs(nextPos - prevEstado.pos) <= LIMITES_TV.posTickFolgaS;
-    const posMudouRelevante = nextPos !== prevEstado.pos && !posTick;
+      Math.abs(nextPos - this.posAgora()) <= LIMITES_TV.posTickFolgaS;
+    const posMudouRelevante = !posTick && nextPos !== this.posAgora();
     const revSubiu = Number.isInteger(src.rev) && src.rev > prevEstado.rev;
 
     // Custo zero de ticks: mudanca pequena de `pos` enquanto tocando nao grava nem emite.
@@ -725,6 +768,7 @@ export class TvLogica {
     s.inf = nextInf;
     s.pinAtivo = nextPin;
     s.emEscolha = nextEscolha;
+    s.posEm = this.agora();
     const nextRev = revSubiu ? src.rev : prevEstado.rev + 1;
     s.estado = {
       tela: nextTela,
@@ -755,6 +799,9 @@ export class TvLogica {
       resenhaSpoiler: nextResenhaSpoiler,
       resenhaLinkLb: nextResenhaLinkLb,
       diarioTotal: nextDiarioTotal,
+      acento: nextAcento,
+      acentoTinta: nextAcentoTinta,
+      acentoMarca: nextAcentoMarca,
       legendas: nextLegendas,
       audios: nextAudios,
       recentes: nextRecentes,
@@ -942,21 +989,66 @@ export class TvLogica {
     }
   }
 
+  chamadosVivos() {
+    const t = this.agora();
+    if (!this.s.chamados?.length) return [];   // nada a gravar
+    this.s.chamados = this.s.chamados.filter((c) => c.vence > t);
+    return this.s.chamados;
+  }
+
+  // O celular que abriu agora (pelo aviso ou sozinho) recebe o que ainda vale.
+  reenviarChamados(cel, out) {
+    if (!this.celElegivel(cel)) return;
+    const s = this.s;
+    for (const c of this.chamadosVivos()) {
+      if ((c.alvo && c.alvo !== cel.celId) || c.perfil !== s.perfil || c.vistos.includes(cel.celId)) continue;
+      c.vistos.push(cel.celId);
+      out.envios.push({
+        para: "cel:" + cel.celId,
+        msg: { t: "chamado", id: c.id, motivo: c.motivo, tela: s.estado.tela, geracao: s.geracao, tvId: s.tvId, nomeTv: s.nomeTv },
+      });
+    }
+  }
+
+  abrirChamado(cel, m, out) {
+    const c = this.chamadosVivos().find((x) => x.id === m.id && (!x.alvo || x.alvo === cel.celId));
+    if (!c || !this.celElegivel(cel)) return;
+    // A votacao espera varias pessoas; os outros chamados terminam no primeiro que abrir.
+    if (c.motivo !== "chamar_grupo") this.s.chamados = this.s.chamados.filter((x) => x !== c);
+    if (this.vivos.tv)
+      out.envios.push({ para: "tv", msg: { t: "chamado_aberto", id: c.id, motivo: c.motivo, celId: cel.celId, nome: cel.nome } });
+  }
+
   chamarCelular(m, out) {
     const s = this.s;
     const alvo = typeof m.celId === "string" && m.celId ? m.celId : "";
     const motivo = typeof m.motivo === "string" && /^[a-z0-9_]{1,32}$/.test(m.motivo)
       ? m.motivo
       : "chamar_busca";
+    const cancelado = motivo === "cancelado";   // so retira o aviso de quem esta com o app aberto
+    let id = 0;
+    if (cancelado) {
+      if (s.chamados) s.chamados = this.chamadosVivos().filter((c) => alvo && c.alvo && c.alvo !== alvo);
+    } else {
+      id = s.chamadoSeq = (s.chamadoSeq || 0) + 1;
+      const ttl = Object.hasOwn(CHAMADO_TTL_S, motivo) ? CHAMADO_TTL_S[motivo] : 120;
+      s.chamados = this.chamadosVivos().filter((c) => c.motivo !== motivo);
+      s.chamados.push({ id, motivo, alvo, perfil: s.perfil, vence: this.agora() + ttl * 1000, vistos: [] });
+    }
     let enviadosWs = 0;
+    let fora = 0;
+    const vistos = [];
     for (const c of Object.values(s.celulares)) {
       if (alvo && c.celId !== alvo) continue;
       const v = this.celVivo(c.celId);
-      if (!v.on || v.visivel !== 1 || !this.celElegivel(c)) continue;
+      if (!this.celElegivel(c)) continue;
+      if (!v.on || v.visivel !== 1) { fora += 1; continue; }
+      vistos.push(c.celId);
       out.envios.push({
         para: "cel:" + c.celId,
         msg: {
           t: "chamado",
+          ...(id ? { id } : {}),
           motivo,
           tela: s.estado.tela,
           geracao: s.geracao,
@@ -966,12 +1058,17 @@ export class TvLogica {
       });
       enviadosWs += 1;
     }
+    if (id) s.chamados[s.chamados.length - 1].vistos = vistos.slice();
     if (this.vivos.tv) {
       out.envios.push({
         para: "tv",
         msg: enviadosWs > 0
-          ? { t: "push_resultado", suprimido: 1, enviadosWs, dispararPush: 0, celId: alvo, motivo }
-          : { t: "push_resultado", suprimido: 0, enviadosWs: 0, dispararPush: 1, celId: alvo, motivo },
+          ? {
+              t: "push_resultado", id, suprimido: 1, enviadosWs, dispararPush: 0, celId: alvo, motivo,
+              // Os outros celulares ainda precisam do push. TV antiga ignora o campo.
+              ...(fora > 0 && !cancelado ? { pushExceto: vistos.join(",") } : {}),
+            }
+          : { t: "push_resultado", id, suprimido: 0, enviadosWs: 0, dispararPush: cancelado ? 0 : 1, celId: alvo, motivo },
       });
     }
   }

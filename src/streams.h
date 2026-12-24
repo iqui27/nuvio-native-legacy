@@ -201,6 +201,12 @@ static inline int stream_usenet_sonda_s(const Stream *s) {
 
 // Parser sem rede: o chamador libera *saida. Retorna -1 se a alocacao falhar.
 int stream_extrair(const char *json, const char *provedor, Stream **saida);
+// 1 quando a URL e uma pagina canonica de video do YouTube (watch, youtu.be,
+// shorts/embed/live), inclusive subdominios e youtube-nocookie.
+int stream_youtube_url(const char *url);
+// Reescreve qualquer forma aceita como watch canonico (sem parametros extras),
+// para o handoff externo nunca levar query/fragmento fornecidos pelo addon.
+int stream_youtube_canon(const char *url, char *dst, unsigned tam);
 // Idiomas declarados para exibicao, sem rotulo. 0 = nenhum informado.
 int stream_faixas_texto(const Stream *fonte, int legendas, char *saida, unsigned tam);
 void stream_filtro_dados(const Stream *fonte, FonteFiltroDados *saida);
@@ -235,6 +241,12 @@ void stream_folha_marca(unsigned marca);
 // busca ANTES da selecao: canais ignoram filtros e regras de filme/episodio.
 // Toda busca nova deve repor o valor, inclusive ao voltar para VOD.
 void stream_folha_canal(int sim);
+// F05 V-19: a folha aberta pelo VOD da guia (geometria BUAiF 760 px sem sala,
+// curvas VM13). Ligar ANTES de stream_folha_abrir; desliga sozinho quando a
+// folha termina de fechar. A guia desenha o veu e o contexto por baixo.
+// `complemento` (ja traduzido, ex. «termina às 21:58») vai depois do ponto.
+void stream_folha_vod(int sim, const char *complemento);
+int stream_folha_vod_ativa(void);
 void stream_canal_enriquecer(Stream *s);
 int stream_folha_recarregar(void);
 // Abertura animada da folha (0..1): o player apaga o OSD por baixo dela.
@@ -486,6 +498,7 @@ int  stream_e_mp4(const Stream *s);
 void stream_definir_tela(int hdr, int dv);
 /* Observed hardware capability, -1 when the backend has not reported it. */
 void stream_capacidades(int *hdr,int *dv,int *hevc,int *av1);
+void stream_decoder4k(int out[4]);   // hevc,avc,vp9,av1 — 1 sim, 0 nao, -1 desconhecido
 // Android: -1 desconhecido, 0 sem decoder 3840x2160, 1 suportado. Nao filtra a folha manual.
 void stream_definir_decoder4k(int hevc, int avc, int vp9, int av1);
 // Effective playback support: decode, conversion or passthrough. -1 unknown.
@@ -554,6 +567,10 @@ int  stream_canal_prazo_longo(int idx);
 struct AudioExtEntradaS;
 void stream_audioext_entrada(const Stream *s, struct AudioExtEntradaS *e);
 void stream_audioext_versao(const Stream *s, char *out, unsigned tam);
+// Etiquetas curtas do cartao de abertura (F11-19): "4K", "HDR10", "Atmos 5.1",
+// "WEB-DL", "MKV". So o que a fonte declara. Devolve quantas escreveu em `out`.
+#define STREAM_ETIQUETA 24
+int stream_etiquetas(const Stream *s, char out[][STREAM_ETIQUETA], int max);
 // The cut named in a version ("Extended", "Director's Cut", "IMAX"...), or NULL.
 const char *stream_edicao(const Stream *s);
 // 1 when two versions are likely different cuts (no name = theatrical).

@@ -95,6 +95,8 @@ int fm_juntar(const FmBruto *b, int n, const char *hoje, FmCredito *out, int max
     if (!c->ano) c->ano = r->ano;
     if (!c->lancamento[0]) cpy(c->lancamento, sizeof c->lancamento, r->lancamento);
     if (!c->poster[0]) cpy(c->poster, sizeof c->poster, r->poster);
+    if (!c->fundo[0]) cpy(c->fundo, sizeof c->fundo, r->fundo);
+    if (r->nota > c->nota) c->nota = r->nota;
     if (!c->imdb[0]) cpy(c->imdb, sizeof c->imdb, r->imdb);
     if (r->eps > c->eps) c->eps = r->eps;
     if (r->epsTotal > c->epsTotal) c->epsTotal = r->epsTotal;

@@ -1268,13 +1268,21 @@ int jf_episodios(const JfConta *c, RedeJob *job, const char *serieId, CatEp *out
   return jf_episodios_preparar(c, job, serieId, &out, max, NULL, NULL, NULL, NULL);
 }
 
+// strcasestr is a GNU extension the webOS toolchain does not declare.
+static int contemSemCaixa(const char *h, const char *n) {
+  if (!h || !n) return 0;
+  size_t ln = strlen(n);
+  for (; *h; h++) if (!strncasecmp(h, n, ln)) return 1;
+  return 0;
+}
+
 static unsigned char hdrDeTexto(const char *faixa) {
   if (!faixa || !faixa[0]) return SRVIDX_HDR_SDR;
-  if (strcasestr(faixa, "DOVI") || strcasestr(faixa, "Dolby")) return SRVIDX_HDR_DV;
-  if (strcasestr(faixa, "HDR10Plus") || strcasestr(faixa, "HDR10+")) return SRVIDX_HDR_HDR10P;
-  if (strcasestr(faixa, "HLG")) return SRVIDX_HDR_HLG;
+  if (contemSemCaixa(faixa, "DOVI") || contemSemCaixa(faixa, "Dolby")) return SRVIDX_HDR_DV;
+  if (contemSemCaixa(faixa, "HDR10Plus") || contemSemCaixa(faixa, "HDR10+")) return SRVIDX_HDR_HDR10P;
+  if (contemSemCaixa(faixa, "HLG")) return SRVIDX_HDR_HLG;
   if (strcasecmp(faixa, "SDR") != 0 &&
-      (strcasestr(faixa, "HDR") || strcasestr(faixa, "PQ") || strcasestr(faixa, "2020")))
+      (contemSemCaixa(faixa, "HDR") || contemSemCaixa(faixa, "PQ") || contemSemCaixa(faixa, "2020")))
     return SRVIDX_HDR_HDR10;
   return SRVIDX_HDR_SDR;
 }

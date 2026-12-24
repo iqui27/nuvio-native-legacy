@@ -81,10 +81,10 @@ static int recuos(void) {
 static int pararSe(void *u) { (void)u; return parar; }
 static int engole(void *o, const char *d, size_t n) { (void)o; (void)d; (void)n; return 1; }
 static void *vigiaRecuo(void *u) {
-  unsigned long *quando = u;
+  unsigned long *quando = u, inicio = agoraMs();
   int antes = recuos();
-  while (recuos() == antes) usleep(10000);
-  *quando = agoraMs();
+  while (recuos() == antes && agoraMs() - inicio < 12000) usleep(10000);
+  if (recuos() != antes) *quando = agoraMs();
   parar = 1;
   return NULL;
 }
@@ -169,10 +169,22 @@ int main(int argc, char **argv) {
     ms = agoraMs();
     pthread_join(vg, NULL);
     rede_parar_quando(NULL, NULL);
-    fprintf(stderr, "28 sem TCP: recuou e cancelou em %lu ms\n", ms - quando);
-    assert(!r && quando && ms - quando < 1000);
+    assert(!r);
+    if (quando) {
+      fprintf(stderr, "28 sem TCP: recuou e cancelou em %lu ms\n", ms - quando);
+      assert(ms - quando < 1000);
+    } else {
+#ifdef __APPLE__
+      /* listen(0) nao descarta o SYN no loopback do macOS: o TCP abre, entao
+         a precondicao deste subteste nao existe aqui. O recuo IPv4 em si ja
+         esta coberto pelos casos 6/7 acima. */
+      fprintf(stderr, "SKIP no macOS: listen(0) nao descarta o SYN no loopback\n");
+#else
+      assert(quando);
+#endif
+    }
     close(cheia); }
 
-  fprintf(stderr, "PASS: rede_ipv4_real (TLS travado sem recuo, reuso, 6/7/28 recuam, cancela < 1 s)\n");
+  fprintf(stderr, "PASS: rede_ipv4_real (TLS travado sem recuo, reuso, 6/7 recuam; cancelamento 28 quando reproduzivel)\n");
   return 0;
 }

@@ -15,6 +15,9 @@ int  celular_abrir_link(const char *t,const char *d) { (void)t;(void)d;return 0;
 int celular_abrir_pagina(const char *t,const char *h,const char *e){(void)t;(void)h;(void)e;return 0;}
 int  celular_abrir_sessao(const char *t,const char *h){(void)t;(void)h;return 0;}
 void celular_sessao_opcoes(int v,int i){(void)v;(void)i;}
+int  celular_sessao_renovar(const char *p, const char *s) { (void)p; (void)s; return 0; }
+int  celular_sessao_rede(void) { return 0; }
+int  celular_sessao_ip_mudou(void) { return 0; }
 void celular_status(const char *s){(void)s;}
 void celular_fechar(void) {}
 int  celular_estado(void) { return CEL_PARADO; }
@@ -24,6 +27,7 @@ int  celular_pegar(char *d, size_t n) { (void)d; (void)n; return 0; }
 int  celular_segredo_disponivel(void) { return 0; }
 int  celular_abrir_segredo(const char *t) { (void)t; return 0; }
 void celular_teste_validade_s(int s) { (void)s; }
+int celular_restante_s(void) { return 0; }
 int  celular_reivindicar_regen(void) { return 0; }
 int  celular_porta(void) { return 0; }
 #else
@@ -77,7 +81,7 @@ static long envioPrazo;
 // technical, shown in the Download log card and logged.
 static char motivoFalha[160];
 const char *celular_motivo(void) { return motivoFalha; }
-// Montadas na abertura (thread do app, por causa do i18n); o fio so le.
+// Montadas na thread do app (i18n). A pagina da sessao pode mudar sob trava.
 static char pagina[24576], pagEnviado[8192], pagUsado[8192];
 static const char *proximaPagina, *proximaEnviado;
 /* Session mode (guided setup): server survives POSTs; statusTxt is the short
@@ -85,6 +89,7 @@ static const char *proximaPagina, *proximaEnviado;
 static atomic_int sessao, conectado;
 static int proximaSessao;
 static char statusTxt[16384];
+static unsigned rodada;
 /* Next session only (celular_sessao_opcoes): its own lifetime, and whether the
  * page may load https images (posters). Both reset when the server closes. */
 static int proximaValidade, proximaImagens, imagens;
@@ -296,6 +301,10 @@ int celular_segredo_disponivel(void) {
   return 0;
 }
 
+int celular_restante_s(void) {
+  time_t agora = time(NULL);
+  return celular_url()[0] && expira > agora ? (int)(expira - agora) : 0;
+}
 void celular_teste_validade_s(int segundos) {
   testeValidadeS = segundos > 0 ? segundos : 0;
 }
@@ -396,6 +405,20 @@ static int ipLan(char *dst, size_t n) {
   }
   return ok;
 }
+
+static int sessaoAtiva(void) {
+  return sessao && celular_url()[0] && time(NULL) < expira;
+}
+
+static int estadoRedeSessao(void) {
+  char ip[48], host[sizeof hostLan];
+  if (!sessaoAtiva() || !ipLan(ip, sizeof ip)) return 0;
+  snprintf(host, sizeof host, "%s:%d", ip, porta);
+  return !strcmp(host, hostLan) ? 1 : -1;
+}
+
+int celular_sessao_rede(void) { return estadoRedeSessao() == 1; }
+int celular_sessao_ip_mudou(void) { return estadoRedeSessao() < 0; }
 
 // --- token ----------------------------------------------------------------------
 // 31 simbolos sem os que se confundem (0/o, 1/l/i): quem nao tem camera digita
@@ -771,13 +794,23 @@ static void aparar(char *s) {
   if (i) memmove(s, s + i, n - i + 1);
 }
 
+// Sob trava, junto com a leitura do estado ou a entrega do POST. Antes da
+// primeira renovacao continuam valendo os pedidos sem versao (Guia, editor).
+static int rodadaConfere(const char *consulta) {
+  char esperada[16];
+  if (!rodada) return 1;
+  snprintf(esperada, sizeof esperada, "r=%u", rodada);
+  return consulta && !strcmp(consulta, esperada);
+}
+
 // Atende UMA conexao. 1 = recebeu o texto (o servidor pode fechar).
 static int atender(int c, void *ssl, int *erros) {
   static char cab[CEL_CAB_MAX + 1], corpo[CEL_CORPO_MAX * 3 + 1];
   char metodo[8], caminho[128], host[96], orig[128], tam[24], tipo[96];
+  char copia[sizeof pagina];
   long prazo = agoraMs() + CEL_PRAZO_MS, cl;
   size_t n = 0, fimCab, temCorpo = 0;
-  char *sep;
+  char *sep, *consulta;
   int r = 0, download = 0, text = 0;
   envioPrazo = agoraMs() + 30000;
   memset(cab, 0, sizeof cab);
@@ -816,18 +849,27 @@ static int atender(int c, void *ssl, int *erros) {
       goto limpar;
     }
   }
-  { char *q = strchr(caminho, '?'); if (q) { download = !strcmp(q, "?download=1"); text = !strcmp(q, "?text=1"); *q = 0; } }
+  consulta = strchr(caminho, '?');
+  if (consulta) {
+    *consulta++ = 0;
+    download = !strcmp(consulta, "download=1");
+    text = !strcmp(consulta, "text=1");
+  }
   if (sessao && !relatorio && !segredo) {
     char cam[CEL_TOKEN_N + 4];
     snprintf(cam, sizeof cam, "/%s/s", token);
     if (!strcmp(caminho, cam)) {
-      char s[sizeof statusTxt];
       if (strcmp(metodo, "GET") && strcmp(metodo, "HEAD")) { responder(c, ssl, 405, NULL); goto limpar; }
       if (metodo[0] == 'G') atomic_store(&conectado, 1);
       pthread_mutex_lock(&trava);
-      snprintf(s, sizeof s, "%s", statusTxt);
+      if (consulta && !rodadaConfere(consulta)) {
+        pthread_mutex_unlock(&trava);
+        responder(c, ssl, 410, NULL);
+        goto limpar;
+      }
+      snprintf(copia, sizeof copia, "%s", statusTxt);
       pthread_mutex_unlock(&trava);
-      responder(c, ssl, 200, metodo[0] == 'G' ? s : NULL);
+      responder(c, ssl, 200, metodo[0] == 'G' ? copia : NULL);
       goto limpar;
     }
   }
@@ -845,7 +887,11 @@ static int atender(int c, void *ssl, int *erros) {
     // Sem IP de quem pediu: so que a pagina chegou ao celular. E esta linha
     // que diz, no log de uma LG/Samsung, se a rede da TV deixa entrar.
     if (metodo[0] == 'G') { atomic_store(&conectado, 1); puts("[celular] pagina aberta"); }
-    responder(c, ssl, 200, metodo[0] == 'G' ? pagina : NULL);
+    // O envio pode esperar pelo celular. Nunca segurar a trava durante a rede.
+    pthread_mutex_lock(&trava);
+    snprintf(copia, sizeof copia, "%s", pagina);
+    pthread_mutex_unlock(&trava);
+    responder(c, ssl, 200, metodo[0] == 'G' ? copia : NULL);
     goto limpar;
   }
   if (strcmp(metodo, "POST")) { responder(c, ssl, 405, NULL); goto limpar; }
@@ -866,6 +912,11 @@ static int atender(int c, void *ssl, int *erros) {
   }
   corpo[temCorpo] = 0;
   pthread_mutex_lock(&trava);
+  if (!rodadaConfere(consulta)) {
+    pthread_mutex_unlock(&trava);
+    responder(c, ssl, 410, NULL);
+    goto limpar;
+  }
   if(temRecebido){
     pthread_mutex_unlock(&trava);
     responder(c,ssl,409,NULL);goto limpar;
@@ -875,9 +926,10 @@ static int atender(int c, void *ssl, int *erros) {
   r = recebido[0] != 0;
   temRecebido = r;
   if (r) atomic_store(&estado, CEL_RECEBIDO);
+  else snprintf(copia, sizeof copia, "%s", pagina);
   if (!segredo) printf("[celular] recebido %zu bytes\n", strlen(recebido));
   pthread_mutex_unlock(&trava);
-  responder(c, ssl, 200, r ? pagEnviado : pagina);
+  responder(c, ssl, 200, r ? pagEnviado : copia);
 limpar:
   zerarBytes(cab, sizeof cab);
   zerarBytes(corpo, sizeof corpo);
@@ -967,6 +1019,7 @@ void celular_fechar(void) {
   zerarBytes(recebido, sizeof recebido);
   temRecebido = 0;
   statusTxt[0] = 0;
+  rodada = 0;
   pthread_mutex_unlock(&trava);
   sessao = 0;
   segredo = 0;
@@ -997,6 +1050,33 @@ int celular_abrir_sessao(const char *titulo,const char *html) {
 void celular_sessao_opcoes(int validade_s, int imgs) {
   proximaValidade = validade_s > 0 ? validade_s : 0;
   proximaImagens = imgs != 0;
+}
+
+int celular_sessao_renovar(const char *html, const char *status) {
+  char *marca;
+  size_t nHtml = html ? strlen(html) : 0;
+  size_t nStatus = status ? strlen(status) : 0;
+  if (!nHtml || nHtml >= sizeof pagina || !nStatus || nStatus >= sizeof statusTxt) return 0;
+
+  pthread_mutex_lock(&trava);
+  if (!sessaoAtiva()) {
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  rodada++;
+  memcpy(pagina, html, nHtml + 1);
+  marca = strstr(pagina, CEL_SESSAO_RODADA);
+  if (marca) {
+    char atributo[sizeof CEL_SESSAO_RODADA];
+    snprintf(atributo, sizeof atributo, "data-rodada=\"%010u\"", rodada);
+    memcpy(marca, atributo, sizeof atributo - 1);
+  }
+  memcpy(statusTxt, status, nStatus + 1);
+  zerarBytes(recebido, sizeof recebido);
+  temRecebido = 0;
+  atomic_store(&estado, CEL_ESPERANDO);
+  pthread_mutex_unlock(&trava);
+  return 1;
 }
 
 void celular_status(const char *s) {

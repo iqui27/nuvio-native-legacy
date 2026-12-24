@@ -11,7 +11,9 @@
 #include <string.h>
 #include <time.h>
 #include "../src/aovivo.h"
+#include "../src/f05_mov.h"
 #include "../src/rede.h"
+#include <math.h>
 
 // dubles do que epg.c e aovivo.c referenciam e o teste nao exercita
 char *rede_baixar_bin(const char *u, int s, long *n) { (void)u; (void)s; (void)n; return 0; }
@@ -23,6 +25,7 @@ char *rede_baixar_bin_medido_controle(const char *url, int segundos, const char 
   if (m) { memset(m, 0, sizeof *m); }
   return NULL;
 }
+int ajustes_guia_dias(void) { return 0; }
 char *dados_ler(const char *n)        { (void)n; return 0; }
 int   dados_gravar_leve(const char *n, const char *c) { (void)n;(void)c; return 1; }
 void  dados_marcar_sujo(int l)        { (void)l; }
@@ -152,8 +155,32 @@ static void grade(void) {
   assert(!aovivo_epg_montar(-1, NULL, time(NULL), &e));
 }
 
+static void t9_cursor_e_salto(void) {
+  // D-05: programa 21h00-22h05 (3900 s), ao vivo em 21h33 (1980 s), pausa 134 s atras.
+  double vivo = 1980.0 / 3900.0;
+  double cur = f05_t9_cursor(vivo, 134.0, 3900.0);
+  double liveX = 96.0 + 1728.0 * vivo;
+  assert(fabs(liveX - 973.29) < 0.2);
+  assert(cur >= 0.0 && cur < vivo);
+  assert(fabs((vivo - cur) * 3900.0 - 134.0) < 1e-6);
+  // Duracao invalida: oculta a fracao (< 0).
+  assert(f05_t9_cursor(0.5, 30.0, 0.0) < 0.0);
+  assert(f05_t9_cursor(0.5, 30.0, -60.0) < 0.0);
+  // Buffer cruzando o inicio do programa: limita em 0.0 sem atraso negativo.
+  assert(f05_t9_cursor(0.05, 600.0, 3600.0) == 0.0);
+  // Salto -30 s limitado a multiplos de 30 dentro do buffer.
+  assert(f05_t9_salto_30s(0, 29) == 0);
+  assert(f05_t9_salto_30s(0, 30) == 30);
+  assert(f05_t9_salto_30s(0, 59) == 30);
+  assert(f05_t9_salto_30s(0, 60) == 30);
+  assert(f05_t9_salto_30s(30, 60) == 60);
+  assert(f05_t9_salto_30s(60, 60) == 60);
+  assert(f05_t9_salto_30s(45, 95) == 75);
+  assert(f05_t9_salto_30s(75, 95) == 90);
+}
+
 int main(void) {
-  ordem(); debounce(); selecao(); grade();
+  ordem(); debounce(); selecao(); grade(); t9_cursor_e_salto();
   puts("aovivo: ok");
   return 0;
 }

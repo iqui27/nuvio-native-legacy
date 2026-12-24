@@ -16,12 +16,17 @@
 #include <SDL2/SDL.h>
 #include <stddef.h>
 #include "gfx.h"
+#include "senseacao.h"
 
 void spainel_abrir(void);
 #ifdef NV_DESKTOP_UI
 void spainel_desktop_preview_categoria(void);
 #endif
 void spainel_fechar(void);
+int spainel_pediu_simkl(void);
+void spainel_recolher_sense(void);
+float spainel_revelar_sense(void);
+void spainel_retomar_sense(void);
 // Restore the same tab, row and scroll after closing a title opened here.
 void spainel_voltar_titulo(void);
 // NASCER DA ILHA (ilha.h, com o relogio na tela): o painel abre crescendo do
@@ -41,6 +46,9 @@ int  spainel_aberto(void);
 // 1 enquanto ainda ha pixel para desenhar, incluindo a saida.
 int  spainel_visivel(void);
 
+// O roteador observa OK, soltura e perda de foco antes de trocar de tela.
+// Consome só o OK retido que alcança ou deixa a pergunta de privacidade.
+int spainel_gesto(const SDL_Event *e);
 void spainel_evento(const SDL_Event *e);
 void spainel_atualizar(float dt, Uint32 agora);
 void spainel_desenhar(Uint32 agora);
@@ -66,13 +74,30 @@ int  spainel_n_continuar(void);
 // o id no catalogo e abre o detalhe e o roteador (app.c) — o painel nao conhece
 // nem detail.c nem a descoberta, exatamente como perfil.c nao conhecia.
 const char *spainel_pediu_abrir(void);
+int spainel_pediu_retomar(int *t, int *e);
 // OK na linha de um amigo (aba Amigos): o id da pessoa, uma vez, para app.c
 // abrir o perfil (amigoperfil.h). O painel ja fechou.
 int spainel_pediu_perfil(char *id, size_t tam);
+// Reencontra o contato por id após uma mudança de ordem na lista de amigos.
+void spainel_voltar_amigo(const char *id);
 // 1 uma vez quando a pessoa pediu a tela Agenda completa pela aba Agenda.
 int spainel_pediu_agenda(void);
+// 1 (uma vez) quando o vazio de Salvos pediu "Abrir o Explorar" (D4-05).
+int spainel_pediu_explorar(void);
 // 1 uma vez quando a pessoa pediu "Escolher em grupo" pela aba Amigos.
 int spainel_pediu_grupo(void);
+// Juntos consulta as duas permissões antes de montar Grupo. Retorna 1 se
+// decididas, 0 se abriu a pergunta e -1 quando não há conta social válida.
+int spainel_consentir_grupo(void);
+// Consome uma vez o resultado da pergunta. 1 abre Grupo, -1 volta ao código,
+// 0 indica que ainda não há resposta.
+int spainel_resposta_grupo(void);
+// Mudança de sessão ou de tela invalida também o retorno ao código anterior.
+void spainel_cancelar_consentimento_grupo(void);
+// Voltar do grupo recupera a ação por tipo, mesmo se a lista mudou.
+void spainel_voltar_grupo(void);
+// A folha Amigos da TV deixa a Ilha livre no canto direito.
+int spainel_mostra_relogio(void);
 
 enum {
   SP_SENSE_NADA = 0,
@@ -85,10 +110,22 @@ enum {
   SP_SENSE_AVALIAR_TV,
   SP_SENSE_ESCOLHA5,
   SP_SENSE_SOFA,
-  SP_SENSE_FAMILIA
+  SP_SENSE_FAMILIA,
+  SP_SENSE_FRASE,     // D8-07: frase digitada no campo (spainel_sense_frase)
+  SP_SENSE_RESPOSTA   // a resposta pronta so cabe no overlay (comparar, sofa, lista...)
 };
 void spainel_abrir_sense(void);
 int  spainel_pediu_sense(int *arg);
+// D8-07/08: a frase digitada no campo da aba Sense (fica ao voltar do painel).
+const char *spainel_sense_frase(void);
+// O1-02 a O1-07: a resposta do pedido feito por voz volta para dentro da Dock.
+// 1 = a Dock mostra (chame spainel_retomar_sense); 0 = fica no overlay.
+int  spainel_sense_assumir(const char *frase);
+// I1-08: a volta das 3 perguntas com o resultado delas (senseui_guiada_resultado);
+// NULL = saiu antes do fim, a Dock fica como estava.
+void spainel_sense_voltou_perguntas(const SenseResposta *r);
+void spainel_sense_desfazer_saude(void);
+int  spainel_sense_desfazer_saude_alvo(const char *chave, int hdr);
 int  spainel_sense_comparar_indices(int *catIndices, int max);
 
 // Para os testes: abre direto numa aba (0 Salvos, 1 Atividade, 2 Amigos,

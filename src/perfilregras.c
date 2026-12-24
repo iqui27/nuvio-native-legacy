@@ -35,6 +35,17 @@ void perfil_regras_amostra(void) {
 }
 #endif
 int perfil_regra(int profile,int rule) { load();return profile>=1 && profile<=PR_MAX && rule>=0 && rule<PR_N?values[profile][rule]:0; }
+int perfil_regras_reiniciar(int profile) {
+  load();if(profile<1 || profile>PR_MAX)return 0;
+  int oldValues[PR_N],oldDay=days[profile],oldUsed=used[profile];float oldFraction=fractions[profile];
+  memcpy(oldValues,values[profile],sizeof oldValues);
+  memset(values[profile],0,sizeof values[profile]);
+  values[profile][PR_IDADE]=10;values[profile][PR_COMPRAS]=1;values[profile][PR_FILMES]=18;
+  days[profile]=0;used[profile]=0;fractions[profile]=0;
+  if(writeRules())return 1;
+  memcpy(values[profile],oldValues,sizeof oldValues);days[profile]=oldDay;used[profile]=oldUsed;fractions[profile]=oldFraction;
+  return 0;
+}
 int perfil_regra_definir(int profile,int rule,int value) {
   load();if(profile<1 || profile>PR_MAX || rule<0 || rule>=PR_N || value<0 || value>(rule==PR_TEMPO?240:rule==PR_IDADE || rule==PR_FILMES?18:1))return 0;
   int old=values[profile][rule];values[profile][rule]=value;

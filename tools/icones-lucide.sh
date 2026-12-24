@@ -45,9 +45,9 @@ SVG="$DIR/lucide"
 # fileiras. O menu do cartaz (ctxmenu.c) usa info/library/eye/eye-off/users/
 # x/rows-3/folders, o traco do mockup "ilha" tela 7.
 NOMES="
-circle-play file-text folders house
+circle-play columns-2 pin-off file-text folders house
 images info layout-dashboard monitor-cog palette panel-top plug puzzle
-rotate-ccw-clock rows-3 star user-round mic keyboard smartphone shuffle
+rotate-ccw-clock rows-3 star user-round mic keyboard smartphone shuffle undo-2
 rotate-cw x library eye eye-off users
 clock triangle-alert tv-minimal-play calendar download wifi-off wifi link-2-off
 cloud megaphone bookmark music
@@ -55,12 +55,12 @@ clapperboard languages search chevron-right check plus minus memory-stick delete
 activity gauge zap database
 arrow-up-down heart moon sun-dim
 arrow-up arrow-down pencil
-pause send scroll-text server-crash shield-check cpu log-out
+pause send scroll-text server-crash shield-check shield-off cloud-check cpu log-out
 panel-left list-x bell audio-lines layers type sliders-horizontal book-open user-plus
 alarm-clock badge-check captions chart-column chevrons-down circle-check circle-dot compass droplet feather film funnel globe image image-plus inbox key key-round layout-list life-buoy link list-ordered list-video loader log-in map maximize-2 menu message-square monitor-play mouse-pointer move-horizontal pause picture-in-picture-2 play quote send server settings-2 shield sparkle stethoscope telescope thumbs-up unlink wand sparkles corner-up-left book-open-text
 pipette blend spotlight paint-roller
 trophy crosshair circle contrast hexagon ribbon
-lock lock-open
+lock lock-open lock-keyhole corner-down-left bell-ring bookmark-x folder-input circle-minus folder cloud-off circle-help step-forward circle-slash chevron-left
 ellipsis
 hard-drive volume-2 volume-x package tag radio-tower newspaper
 tv layout-grid unplug chevron-down chevron-up arrow-left arrow-right
@@ -68,31 +68,40 @@ bug crop repeat wand-sparkles network contact gamepad-2 scale square-dashed bold
 farol
 mail mail-warning qr-code server-off timer-off circle-alert loader-circle
 smile list-plus check-check layout-template thumbs-down
+list-music copy-plus circle-user
+cake map-pin id-card drama
+image-off file-pen
+search-x clock-3 calendar-range list-checks
+usb monitor-x calendar-clock calendar-plus calendar-x skip-back arrow-up-right layout-panel-left
+library-big triangle diamond notebook-pen
+bell-off bell-plus calendar-check
+columns-3 panels-top-left users-round
+rectangle-horizontal bookmark-plus scan-line list-filter
+headphones cable panel-bottom message-square-text expand award target corner-down-right arrow-big-up arrow-big-up-dash filter-x heart-pulse radar router
+git-compare circle-x chart-gantt rectangle-vertical
+target
+link-2 vote
 a-large-small align-center align-left align-vertical-space-between app-window arrow-down-a-z
-arrow-down-to-line arrow-down-wide-narrow arrow-left-right arrow-right-left arrow-up-right
-arrow-up-to-line audio-waveform baby badge ban bell-off bell-ring bookmark-plus bookmark-x bot box
-brain brush building-2 cable calendar-clock calendar-days calendar-off calendar-plus calendar-range
-calendar-x captions-off chart-no-axes-column chart-no-axes-gantt cherry chevron-left chevrons-left
-chevrons-right chevrons-up-down circle-check-big circle-dashed circle-stop clipboard-list clock-12
-cloud-fog cloud-off cloud-upload columns-3 copy copy-check copy-minus copy-plus database-zap drama
-droplets ear ear-off equal equal-not eraser expand external-link fast-forward file-audio file-video
-filter fingerprint flame flame-kindling flask-conical flask-conical-off focus folder folder-down
-folder-heart folder-minus folder-open gallery-horizontal gallery-horizontal-end gallery-vertical-end
-gem gift git-branch git-merge grid-2x2 grid-3x3 group hand handshake hard-drive-upload hash
-headphone-off headphones heart-handshake heart-off history hourglass house-plug image-off image-play
-lightbulb lightbulb-off list list-checks list-end list-filter list-music list-restart lock-keyhole
-maximize message-square-off messages-square mic-off mic-vocal minimize monitor monitor-smartphone
-mouse-pointer-click move-vertical notebook-pen notepad-text-dashed package-check package-minus
-package-open package-plus package-x paintbrush panel-bottom panel-left-close panel-right
-panels-top-left pen-line pen-tool pencil-line picture-in-picture pin plug-zap popcorn power
-proportions radio rectangle-horizontal rectangle-vertical redo-2 refresh-ccw refresh-cw
-refresh-cw-off regex repeat-1 rewind rocket rotate-ccw route route-off ruler satellite-dish save
-scaling scan scan-search search-check search-x settings share-2 shield-off shopping-bag shrink sigma
-skip-forward speaker spline square star-half star-off step-forward sun sun-medium swords tags text
-text-cursor ticket timer timer-reset trash-2 tv-minimal undo-2 unfold-horizontal unfold-vertical
-ungroup usb user user-check user-minus user-round-check user-round-cog user-round-x user-search
-user-x users-round video-off volleyball vote wallpaper waves waypoints weight wrench zap-off zoom-in
-zoom-out
+arrow-down-to-line arrow-down-wide-narrow arrow-left-right arrow-right-left arrow-up-to-line
+audio-waveform baby badge ban bot box brain brush building-2 calendar-days calendar-off captions-off
+chart-no-axes-column chart-no-axes-gantt cherry chevrons-left chevrons-right chevrons-up-down
+circle-check-big circle-dashed circle-stop clipboard-list clock-12 cloud-fog cloud-upload copy
+copy-check copy-minus database-zap droplets ear ear-off equal equal-not eraser external-link
+fast-forward file-audio file-video filter fingerprint flame flame-kindling flask-conical
+flask-conical-off focus folder-down folder-heart folder-minus folder-open gallery-horizontal
+gallery-horizontal-end gallery-vertical-end gem gift git-branch git-merge grid-2x2 grid-3x3 group
+hand handshake hard-drive-upload hash headphone-off heart-handshake heart-off history hourglass
+house-plug image-play lightbulb lightbulb-off list list-end list-restart maximize message-square-off
+messages-square mic-off mic-vocal minimize monitor monitor-smartphone mouse-pointer-click
+move-vertical notepad-text-dashed package-check package-minus package-open package-plus package-x
+paintbrush panel-left-close panel-right pen-line pen-tool pencil-line picture-in-picture pin
+plug-zap popcorn power proportions radio redo-2 refresh-ccw refresh-cw refresh-cw-off regex repeat-1
+rewind rocket rotate-ccw route route-off ruler satellite-dish save scaling scan scan-search
+search-check settings share-2 shopping-bag shrink sigma skip-forward speaker spline square star-half
+star-off sun sun-medium swords tags text text-cursor ticket timer timer-reset trash-2 tv-minimal
+unfold-horizontal unfold-vertical ungroup user user-check user-minus user-round-check user-round-cog
+user-round-x user-search user-x video-off volleyball wallpaper waves waypoints weight wrench zap-off
+zoom-in zoom-out
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e
@@ -102,9 +111,33 @@ zoom-out
 # o pacote lucide-static@1.48.0 publica icons/smile.svg): o SVG guardado veio
 # de la, sem editar, e nao e baixado de novo.
 LOCAIS="farol smile align-left align-center building-2 file-audio file-video filter fingerprint history text trash-2 waves"
-# Os onze depois de "smile" tem o mesmo caso: vieram de lucide-static@1.48.0.
-# Do "a-large-small" em diante, NOMES e do FLUXO 08 rodada 2: um icone por menu
-# e por funcao dos Ajustes (src/ajustes_r2_icones.inc).
+# A linha "headphones cable ..." e dos AJUSTES em ilhas (Fluxo 08, 22/12): icones
+# dos topicos e das previas. SVG da tag 1.48.0 transcritos a mao.
+# A linha "library-big triangle diamond notebook-pen" e da BIBLIOTECA (fluxo 06):
+# a pilula do cabecalho, Jellyfin e Emby no seletor de fontes e a nota de B4.
+# SVG da tag transcritos a mao, como a trava.
+# A linha "columns-3 panels-top-left users-round" e do FLUXO 04 (overlay do Sense,
+# 22/12): Abrir no Comparar (UWCYc), Personalizar o inicio (rfEqe) e A dois
+# (JJRj8). SVG da tag 1.48.0 transcritos a mao.
+# "rectangle-horizontal bookmark-plus scan-line list-filter" e do FLUXO 04 (D3-03, D4-05, O1-07,
+# D8-05): o estilo Paisagem, o vazio dos Salvos e o Diagnosticar da Saude. SVG transcritos a mao da tag 1.48.0.
+# A linha "git-compare circle-x ..." e do MENU DO CARTAO e do ESTILO DA FILEIRA da Home (M9 e ufo31;
+# 22/12): Comparar com..., Tirar de Continuar assistindo, Linha do tempo e Pôster grande. SVG transcritos a mao.
+# "target" e o Objetivo do Sense aberto da pausa (fluxo 08 S-27, 22/12). SVG da
+# tag 1.48.0 transcrito a mao; so circulos, o PNG saiu dos tres aneis a 16x.
+# A linha "list-music copy-plus circle-user" e do CINEMA B (fluxo 02, 17/12):
+# Ver faixas e Salvar no Apple Music da secao Musica (CB-11/12), e
+# a autora da resenha em Resenhas (CB-14). O "skip-back"
+# (Anterior da Musica) ja vem na linha do Fluxo 05.
+# A linha "usb bell-ring ..." e do FLUXO 05 completo (Onda 0, 16/12): pendrive
+# timeshift (D-06), lembrete (E-04), limite de decodificador (M-04/05), agenda
+# e agendamentos (D-01/E-01), voltar 30s (D-05), abrir detalhe e layouts.
+# A linha "folder search-x ..." e do FLUXO 05 VOD (13/12): a pasta de cada
+# categoria nas linhas e1x0M9 (V-03, V-11), o vazio da busca (qV5KP), a
+# miniatura sem arte, e os icones das folhas Fontes e Pausa (V-19, V-20).
+# Do "a-large-small" em diante, NOMES e do FLUXO 08 rodada 2: um icone por menu e
+# por funcao dos Ajustes (src/ajustes_r2_icones.inc). Os doze depois de "smile"
+# em LOCAIS vieram de lucide-static@1.48.0.
 # A linha "smile list-plus check-check layout-template thumbs-down" e do FLUXO
 # 02 (hero do titulo e "Mais opcoes", 30/11): o circular Avaliar, "Adicionar a
 # uma lista", "Marcar como assistido", "Estilo da pagina" e o "Nao e pra mim".
@@ -130,6 +163,11 @@ LOCAIS="farol smile align-left align-center building-2 file-audio file-video fil
 # guarda trailer, Explorar, Trocar arte e Recomendar (src/detmais.h).
 # A de baixo e do TEXTO DO ADDON na folha de fontes (07/10): os emojis do AIOStreams
 # (💾 👤 🎞️ 🔊 🌐 ⚙️ ⚡ 📦 🏷️ ⏱️) viram estes icones — a TV nao tem emoji colorido.
+# A linha "bell-off bell-plus calendar-check" e da AGENDA do FLUXO 02 (22/12,
+# AG-01..AG-11): "Sem lembrete", ligar o lembrete no modal e o botao Hoje da
+# barra do mes. SVG da tag 1.48.0 transcritos a mao, como os da trava.
+# A linha "link-2 vote" e da ILHA na TV (fluxo 09, 22/12): Trakt reconectado
+# (qmFBZ) e a enquete (M5YocL). SVG da tag 1.48.0 transcritos a mao.
 # Conferencia: todo aj_* citado em src/ tem de estar em NOMES, e todo NOMES
 # tem de ser citado — senao sobra PNG morto no pacote ou falta icone na tela
 # (gfx_icone falha em silencio).

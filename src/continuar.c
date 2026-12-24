@@ -199,6 +199,13 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
     else if (h && m) snprintf(selo, sizeof selo, i18n("%dh %dmin Restantes"), h, m);
     else if (h) snprintf(selo, sizeof selo, i18n("%dh Restantes"), h);
     else snprintf(selo, sizeof selo, i18n("%dmin Restantes"), m);
+    // PRANCHA (B9tD42, OcDC2; dono, 14/12/2026): na serie o episodio mora no
+    // chip, "S1E8 · 27min left", e nao em linhas sob o titulo.
+    if (serie) {
+      char comEp[64];
+      snprintf(comEp, sizeof comEp, "S%dE%d \xc2\xb7 %s", ci->temporada, ci->episodio, selo);
+      snprintf(selo, sizeof selo, "%s", comEp);
+    }
     float bw = badge_largura(selo);
     if (bw <= largura) {
       badge_desenhar(r.x + r.w - pad - bw, r.y + pad, selo,
@@ -219,9 +226,9 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   // aba Salvos (rec_selo_imdb), pela base da linha do titulo e com o mesmo
   // `pad` lateral do badge de "restam". A largura dele e medida ANTES do
   // texto e sai da pista das linhas, que encurtam em vez de passar por baixo.
+  // PRANCHA (B9tD42; dono, 14/12/2026): o cartao leva so o chip de tempo, o
+  // titulo e o progresso — sem selo IMDb e sem as linhas de episodio.
   float seloLarg = 0.0f;
-  if (ci->nota > 0 && ajustes_notas_home())
-    seloLarg = badge_imdb_largura(ci->nota);
   // Quando o selo existe as linhas de texto perdem seloLarg + uma folga de
   // 16*esc — e o preco ja sai na largura, porque rec_selo_imdb ancora pela
   // esquerda e so devolve a medida depois de desenhar.
@@ -238,18 +245,11 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
       txt_desenhar_alpha(ep, r.x + pad, base, 1);
       base -= 4*esc;
     }
-  } else if (serie && ci->nomeEpisodio[0]) {
-    TxtLinha ep = txt_linha_corta(TXT_CW_META, ci->nomeEpisodio, 230, 232, 238, 255, livre);
-    base -= ep.h;
-    txt_desenhar_alpha(ep, r.x + pad, base, 1);
-    base -= 4*esc;
   }
-  if (seloLarg > 0)
-    badge_imdb(r.x + r.w - pad - seloLarg, base - BADGE_H, ci->nota, 0, 1.0f);
-  TxtLinha titulo = txt_linha_corta(TXT_CW_TITULO, ci->titulo, 247, 248, 250, 255, livre);
+  TxtLinha titulo = txt_linha_corta(TXT_M6_LABEL, ci->titulo, 247, 248, 250, 255, livre);
   base -= titulo.h;
   txt_desenhar_alpha(titulo, r.x + pad, base, 1);
-  if (serie) {
+  if (serie && ci->rewatch) {
     // Sem sigla "T1:E2": quem ve o card nao sabe o que T e E querem dizer.
     // Sao duas chaves prontas da tabela ("Temporada %d", "Episodio %d")
     // compostas aqui — em ingles sai "Season 1 · Episode 2".

@@ -146,18 +146,62 @@ int main(int argc,char **argv) {
   assBytesFontesVistas = ASS_FONTES_TETO_BYTES;
   CHECK(assrender_adicionar_fonte("rollover.ttf",extra,extraN));
   CHECK(assrender_fonte_local_ativa(path));CHECK(current()==variant);
-  // Untagged Arabic requires the normal system fallback for the selected
-  // Latin-only fixture. An authored inline font must still resolve attachments.
-  char mixed[2400];size_t docN=strlen(doc);
+  // Untagged Arabic under the selected Latin-only fixture: the font is loaded
+  // but has no Arabic, so the run is sent to Noto Naskh (community report
+  // 03/12/2026: boxes on TVs without a system fallback). An authored inline
+  // font must still resolve attachments.
+  char mixed[2400],marked[2400];size_t docN=strlen(doc);
   snprintf(mixed,sizeof mixed,"%.*s العربية\n",(int)(docN-1),doc);
+  snprintf(marked,sizeof marked,"%.*s " ASS_ARABE_INI "العربية" ASS_ARABE_FIM "\n",(int)(docN-1),doc);
   CHECK(assrender_atualizar(mixed,strlen(mixed),1));
-  int resolutions=assResolucaoFonte;
-  CHECK(current()==oracle(b,n,mixed));CHECK(assResolucaoFonte>resolutions);
+  CHECK(current()==oracle(b,n,marked));
   snprintf(mixed,sizeof mixed,"%.*s {\\fn%s}العربية\n",(int)(docN-1),doc,extraName);
   CHECK(assrender_atualizar(mixed,strlen(mixed),1));CHECK(current()==oracle(b,n,mixed));
   CHECK(assrender_fonte_local_transacao(NULL,accept,NULL));CHECK(current()==oracle(a,n,mixed));
   CHECK(assrender_fonte_local_transacao(path,accept,NULL));CHECK(current()==oracle(b,n,mixed));
   CHECK(assrender_atualizar(doc,strlen(doc),1));CHECK(current()==variant);
+  /* The file's style names its attached Arabic font; a Latin font picked in
+   * Subtitles > Style replaces it (report 03/12/2026: boxes whatever font was
+   * picked). The Arabic goes to Noto Naskh, and back when the pick is undone. */
+  CHECK(assrender_fonte_local_transacao(NULL,accept,NULL));
+  { char arabDoc[2400],arabStyle[2048],picked[2048],pickedMarked[2400];
+    snprintf(arabStyle,sizeof arabStyle,header,extraName);size_t sn=strlen(arabStyle);
+    snprintf(arabDoc,sizeof arabDoc,"%.*s العربية\n",(int)(sn-1),arabStyle);
+    snprintf(picked,sizeof picked,header,face);size_t pn=strlen(picked);
+    snprintf(pickedMarked,sizeof pickedMarked,"%.*s " ASS_ARABE_INI "العربية" ASS_ARABE_FIM "\n",(int)(pn-1),picked);
+    CHECK(assrender_carregar(arabDoc,strlen(arabDoc),1));ass_set_frame_size(assRenderer,640,360);
+    CHECK(current()==oracle(a,n,arabDoc));
+    snprintf(style.font,sizeof style.font,"%s",face);style.overrides=PLAIN_ASS_FONT;
+    pthread_mutex_lock(&assTrava);ass_plain_style_locked(&style);pthread_mutex_unlock(&assTrava);
+    CHECK(current()==oracle(a,n,pickedMarked));
+    style.overrides=0;pthread_mutex_lock(&assTrava);ass_plain_style_locked(&style);pthread_mutex_unlock(&assTrava);
+    CHECK(current()==oracle(a,n,arabDoc)); }
+  /* An imported Arabic font that is merely registered does not replace the
+   * authored style while Subtitles > Style is off. The Arabic still has to
+   * fall back when the authored family is Latin-only. */
+  CHECK(assrender_fonte_local_transacao(argv[3],accept,NULL));
+  { char inactive[2400],inactiveStyle[2048],inactiveMarked[2400];
+    snprintf(inactiveStyle,sizeof inactiveStyle,header,face);size_t in=strlen(inactiveStyle);
+    snprintf(inactive,sizeof inactive,"%.*s العربية\n",(int)(in-1),inactiveStyle);
+    snprintf(inactiveMarked,sizeof inactiveMarked,"%.*s " ASS_ARABE_INI "العربية" ASS_ARABE_FIM "\n",(int)(in-1),inactiveStyle);
+    CHECK(assrender_carregar(inactive,strlen(inactive),1));ass_set_frame_size(assRenderer,640,360);
+    CHECK(current()==oracle(a,n,inactiveMarked)); }
+  CHECK(assrender_fonte_local_transacao(NULL,accept,NULL));
+  /* libass has an internal Default before the file's styles, but \rDefault
+   * looks backward and finds the file's own Default first. Here that style
+   * names the attached Arabic font, so no Noto Naskh mark should appear. */
+  { char resetDoc[4096];
+    snprintf(resetDoc,sizeof resetDoc,
+      "[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n"
+      "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+      "Style: Default,%s,28,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,0,2,20,20,20,1\n"
+      "Style: Sign,%s,28,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,0,2,20,20,20,1\n"
+      "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+      "Dialogue: 0,0:00:00.00,0:00:09.00,Sign,,0,0,0,,{\\rDefault}العربية\n",extraName,face);
+    CHECK(assrender_carregar(resetDoc,strlen(resetDoc),1));ass_set_frame_size(assRenderer,640,360);
+    CHECK(current()==oracle(a,n,resetDoc)); }
+  CHECK(assrender_fonte_local_transacao(path,accept,NULL));
+  CHECK(assrender_carregar(doc,strlen(doc),1));ass_set_frame_size(assRenderer,640,360);CHECK(current()==variant);
   /* Cache OOM keeps the actual renderer intact and denies the commit callback. */
   failSize=n;CHECK(assrender_adicionar_fonte("another.ttf",a,n));CHECK(!assAtuaisCompletas&&assBytesAtuais==0);
   int prior=commits;CHECK(!assrender_fonte_local_transacao(NULL,accept,NULL));CHECK(commits==prior);CHECK(current()==variant);

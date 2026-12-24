@@ -43,7 +43,6 @@
 #endif
 #endif
 
-#define GR_HTTP_CAP   8
 #define GR_WS_OUT_CAP 16
 
 static void copiar_str(char *dst, size_t n, const char *src) {
@@ -896,7 +895,7 @@ static void ler_carta_json(const char *ini, const char *fim, GrupoCarta *c) {
   memset(c, 0, sizeof *c);
   js_texto_raiz_em(ini, fim, "imdb", c->imdb, sizeof c->imdb);
   js_texto_raiz_em(ini, fim, "titulo", c->titulo, sizeof c->titulo);
-  c->ano = (int)js_num(ini, fim, "ano", 0.0);
+  c->ano = js_int(ini, fim, "ano", 0.0);
   js_texto_raiz_em(ini, fim, "durLabel", c->durLabel, sizeof c->durLabel);
   js_texto_raiz_em(ini, fim, "generos", c->generos, sizeof c->generos);
   js_texto_raiz_em(ini, fim, "poster", c->poster, sizeof c->poster);
@@ -907,7 +906,7 @@ static void ler_carta_json(const char *ini, const char *fim, GrupoCarta *c) {
   js_texto_raiz_em(ini, fim, "tipo", tp, sizeof tp);
   c->tipo = (strcmp(tp, "series") == 0 || strcmp(tp, "show") == 0)
             ? GR_TIPO_SERIES : GR_TIPO_FILMES;
-  c->durMin = (int)js_num(ini, fim, "durMin", c->tipo == GR_TIPO_SERIES ? 180.0 : 110.0);
+  c->durMin = js_int(ini, fim, "durMin", c->tipo == GR_TIPO_SERIES ? 180.0 : 110.0);
   c->climas = (unsigned)js_num(ini, fim, "climas", (double)GR_CLIMA_PENSAR);
 }
 
@@ -934,7 +933,7 @@ int grupo_motor_receber_ws(GrupoMotor *m, const char *json, size_t len) {
     idx = grupo_motor_adicionar_membro(m, id, nome, av, disp[0] ? disp : i18n("No celular"),
                                        js_num(ini, fim, "on", 1.0) ? 1 : 0);
     if (idx >= 0) {
-      if (js_tem(ini, fim, "pos")) m->membros[idx].pos = (int)js_num(ini, fim, "pos", 0.0);
+      if (js_tem(ini, fim, "pos")) m->membros[idx].pos = js_int(ini, fim, "pos", 0.0);
       if (js_tem(ini, fim, "pronto")) m->membros[idx].pronto = js_num(ini, fim, "pronto", 0.0) ? 1 : 0;
     }
     return idx >= 0;
@@ -946,7 +945,7 @@ int grupo_motor_receber_ws(GrupoMotor *m, const char *json, size_t len) {
     js_texto_raiz_em(ini, fim, "id", id, sizeof id);
     idx = achar_membro_por_id(m, id);
     if (idx < 0) return 0;
-    if (js_tem(ini, fim, "pos")) m->membros[idx].pos = (int)js_num(ini, fim, "pos", 0.0);
+    if (js_tem(ini, fim, "pos")) m->membros[idx].pos = js_int(ini, fim, "pos", 0.0);
     if (js_tem(ini, fim, "pronto")) m->membros[idx].pronto = js_num(ini, fim, "pronto", 0.0) ? 1 : 0;
     return 1;
   }
@@ -960,8 +959,8 @@ int grupo_motor_receber_ws(GrupoMotor *m, const char *json, size_t len) {
     if (mIdx < 0) return 0;
     js_texto_raiz_em(ini, fim, "imdb", imdb, sizeof imdb);
     cIdx = imdb[0] ? achar_carta_por_imdb(m->pilha, m->nPilha, imdb)
-                   : (int)js_num(ini, fim, "idx", -1.0);
-    v = (int)js_num(ini, fim, "voto", 0.0);
+                   : js_int(ini, fim, "idx", -1.0);
+    v = js_int(ini, fim, "voto", 0.0);
     return grupo_motor_registrar_voto_membro(m, mIdx, cIdx, v);
   }
 
@@ -989,8 +988,8 @@ int grupo_motor_receber_ws(GrupoMotor *m, const char *json, size_t len) {
         js_texto_raiz_em(el, ef, "imdb", imdb, sizeof imdb);
         mIdx = achar_membro_por_id(m, mid);
         cIdx = imdb[0] ? achar_carta_por_imdb(m->pilha, m->nPilha, imdb)
-                       : (int)js_num(el, ef, "idx", -1.0);
-        v = (int)js_num(el, ef, "voto", 0.0);
+                       : js_int(el, ef, "idx", -1.0);
+        v = js_int(el, ef, "voto", 0.0);
         if (mIdx >= 0 && cIdx >= 0 && m->fase == GR_VOTANDO)
           grupo_motor_registrar_voto_membro(m, mIdx, cIdx, v);
         el = js_prox(ef);
@@ -1048,7 +1047,7 @@ int grupo_motor_receber_ws(GrupoMotor *m, const char *json, size_t len) {
           idx = grupo_motor_adicionar_membro(m, id, nome, av, disp,
                                              js_num(el, ef, "on", 1.0) ? 1 : 0);
           if (idx >= 0) {
-            m->membros[idx].pos = (int)js_num(el, ef, "pos", (double)m->membros[idx].pos);
+            m->membros[idx].pos = js_int(el, ef, "pos", (double)m->membros[idx].pos);
             m->membros[idx].pronto = js_num(el, ef, "pronto", (double)m->membros[idx].pronto) ? 1 : 0;
           }
         }
@@ -1074,7 +1073,7 @@ int grupo_motor_receber_ws(GrupoMotor *m, const char *json, size_t len) {
 /* --- Cliente conectado (/v1/grupo + /grupo/ws) e catalogo real --- */
 
 typedef struct {
-  int   ativo;
+  uint64_t geracao;
   char  url[384];
   char  corpo[8192];
   char  auth[3200];
@@ -1083,6 +1082,7 @@ typedef struct {
 } GrHttpReq;
 
 typedef struct {
+  uint64_t geracao;
   int   status;
   char *corpo;
   size_t nCorpo;
@@ -1102,10 +1102,12 @@ static struct {
   char            wsOut[GR_WS_OUT_CAP][1024];
   int             wsOutN;
 
-  GrHttpReq       reqs[GR_HTTP_CAP];
-  int             reqN;
-  GrHttpResp      resps[GR_HTTP_CAP];
-  int             respN;
+  /* Um POST por abertura. Todos os acessos pelo fio passam pelo mutex. */
+  uint64_t        geracao;
+  uint64_t        sessaoPerfil;
+  int             fechada;
+  GrHttpReq       req;
+  GrHttpResp      resp;
 } C;
 
 static int parse_ano_meta(const char *meta) {
@@ -1327,8 +1329,6 @@ static int preencher_auth_req(GrHttpReq *r) {
   if (sessao_logada() && sessao_token_copiar(tok, sizeof tok) && tok[0]) {
     snprintf(r->auth, sizeof r->auth, "Authorization: Bearer %s", tok);
     snprintf(r->via, sizeof r->via, "%s", "X-Nuvio-Auth: nuvio");
-    if (perfis_ativo() > 0 && !perfis_precisa_escolher())
-      snprintf(r->perfilHdr, sizeof r->perfilHdr, "X-Nuvio-Perfil: %d", perfis_ativo());
     return 1;
   }
   if (recomenda_ativo()) {
@@ -1344,33 +1344,46 @@ static int preencher_auth_req(GrHttpReq *r) {
   return 0;
 }
 
+/* A UI troca a geracao a cada abertura/fechamento. No fio consultar
+ * somente sob C.mtx. A geracao do perfil e atomica, inclusive durante I/O. */
+static int sessao_ativa(void) {
+  return C.iniciado && !C.fechada && perfis_sessao_atual(C.sessaoPerfil);
+}
+
+static int pedido_valido(const GrHttpReq *req) {
+  return !C.sair && req->geracao == C.geracao && sessao_ativa();
+}
+
+static int pedido_cancelado(void *ctx) {
+  int cancelar;
+  pthread_mutex_lock(&C.mtx);
+  cancelar = !pedido_valido(ctx);
+  pthread_mutex_unlock(&C.mtx);
+  return cancelar;
+}
+
 static void *grupo_worker(void *arg) {
   (void)arg;
   for (;;) {
     GrHttpReq req;
-    int tem = 0;
     pthread_mutex_lock(&C.mtx);
-    while (!C.sair && C.reqN == 0)
+    while (!C.sair && !C.req.url[0])
       pthread_cond_wait(&C.cond, &C.mtx);
     if (C.sair) {
       pthread_mutex_unlock(&C.mtx);
       break;
     }
-    if (C.reqN > 0) {
-      req = C.reqs[0];
-      if (C.reqN > 1)
-        memmove(&C.reqs[0], &C.reqs[1], (size_t)(C.reqN - 1) * sizeof C.reqs[0]);
-      C.reqN--;
-      tem = 1;
-    }
+    req = C.req;
+    C.req.url[0] = '\0';
     pthread_mutex_unlock(&C.mtx);
-    if (!tem) continue;
 
+    /* A renovacao de token pode fazer rede. Nunca na UI nem sob C.mtx. */
+    if (pedido_cancelado(&req) || !preencher_auth_req(&req) || pedido_cancelado(&req))
+      continue;
     {
-      GrHttpResp resp;
+      GrHttpResp resp = { .geracao = req.geracao };
       const char *cab[6];
       int nc = 0;
-      memset(&resp, 0, sizeof resp);
       if (req.auth[0]) cab[nc++] = req.auth;
       if (req.via[0]) cab[nc++] = req.via;
       if (req.perfilHdr[0]) cab[nc++] = req.perfilHdr;
@@ -1395,6 +1408,8 @@ static void *grupo_worker(void *arg) {
         p.max_bytes = 256u * 1024u;
         p.seguir = 1;
         p.mesmo_host = 1;
+        p.parar = pedido_cancelado;
+        p.parar_usuario = &req;
         rede_pedir(&p, &rr);
         resp.status = rr.status;
         if (rr.corpo && rr.n_corpo > 0) {
@@ -1406,17 +1421,10 @@ static void *grupo_worker(void *arg) {
       }
 #endif
 
+      /* WGT nao aceita cancelamento e um 200 pode vencer o cancelamento. */
       pthread_mutex_lock(&C.mtx);
-      if (C.sair) {
-        free(resp.corpo);
-      } else {
-        if (C.respN >= GR_HTTP_CAP) {
-          free(C.resps[0].corpo);
-          memmove(&C.resps[0], &C.resps[1], (size_t)(GR_HTTP_CAP - 1) * sizeof C.resps[0]);
-          C.respN = GR_HTTP_CAP - 1;
-        }
-        C.resps[C.respN++] = resp;
-      }
+      if (pedido_valido(&req)) C.resp = resp;
+      else free(resp.corpo);
       pthread_mutex_unlock(&C.mtx);
     }
   }
@@ -1445,32 +1453,43 @@ static void fechar_ws(void) {
   C.motor.conectado = 0;
 }
 
+static void trocar_sessao(int fechar) {
+  pthread_mutex_lock(&C.mtx);
+  C.geracao++;
+  C.fechada = fechar;
+  C.sessaoPerfil = perfis_sessao_geracao();
+  memset(&C.req, 0, sizeof C.req);
+  free(C.resp.corpo);
+  C.resp = (GrHttpResp){0};
+  pthread_mutex_unlock(&C.mtx);
+
+  fechar_ws();
+  /* Preservar os dados visuais durante a saida, sem acao pendente. */
+  grupo_motor_consumir_assistir(&C.motor, NULL, 0, NULL, 0);
+}
+
 int grupo_iniciar(void) {
   if (C.iniciado) return 1;
   memset(&C, 0, sizeof C);
   pthread_mutex_init(&C.mtx, NULL);
   pthread_cond_init(&C.cond, NULL);
   grupo_motor_iniciar(&C.motor, (uint32_t)time(NULL) ^ 0x47525550u);
+  C.sessaoPerfil = perfis_sessao_geracao();
   C.iniciado = 1;
   return 1;
 }
 
 void grupo_encerrar(void) {
-  int i, juntar = 0;
+  int juntar;
   if (!C.iniciado) return;
-  fechar_ws();
+  grupo_fechar_sessao();
   pthread_mutex_lock(&C.mtx);
   C.sair = 1;
   juntar = C.fioAtivo;
   pthread_cond_broadcast(&C.cond);
   pthread_mutex_unlock(&C.mtx);
   if (juntar) pthread_join(C.fio, NULL);
-  pthread_mutex_lock(&C.mtx);
-  for (i = 0; i < C.respN; i++) free(C.resps[i].corpo);
-  C.respN = 0;
-  C.reqN = 0;
   C.fioAtivo = 0;
-  pthread_mutex_unlock(&C.mtx);
   pthread_cond_destroy(&C.cond);
   pthread_mutex_destroy(&C.mtx);
   C.iniciado = 0;
@@ -1483,12 +1502,16 @@ void grupo_abrir_sessao(void) {
   char cod[8];
   uint32_t s;
   if (!C.iniciado) grupo_iniciar();
-  fechar_ws();
+  trocar_sessao(0);
 
-  s = (uint32_t)time(NULL) ^ (uint32_t)(uintptr_t)&C;
+  /* Duas aberturas no mesmo segundo nao aceitam o mesmo codigo local. */
+  s = (uint32_t)time(NULL) ^ (uint32_t)(uintptr_t)&C ^ (uint32_t)C.geracao;
+  const uint32_t sementeLocal = 6395010u;
+  unsigned codigo = misturar32(s ? s : sementeLocal) % 1000000u;
+  snprintf(cod, sizeof cod, "%06u", codigo);
+  if (!strcmp(cod, C.motor.codigo))
+    snprintf(cod, sizeof cod, "%06u", (codigo + 1u) % 1000000u);
   grupo_motor_iniciar(&C.motor, s);
-  s = misturar32(s ? s : 0x619482u);
-  snprintf(cod, sizeof cod, "%06u", (unsigned)(s % 1000000u));
   grupo_motor_definir_codigo(&C.motor, cod);
   C.motor.offlineFallback = 1;
 
@@ -1503,59 +1526,53 @@ void grupo_abrir_sessao(void) {
   semear_do_catalogo(&C.motor);
 
   if (base_rec_copiar(base, sizeof base)) {
-    GrHttpReq req;
-    memset(&req, 0, sizeof req);
-    if (preencher_auth_req(&req)) {
-      snprintf(req.url, sizeof req.url, "%s/v1/grupo", base);
-      if (grupo_motor_gerar_criar_json(&C.motor, req.corpo, sizeof req.corpo)) {
-        req.ativo = 1;
-        pthread_mutex_lock(&C.mtx);
-        if (!C.fioAtivo) {
-          if (pthread_create(&C.fio, NULL, grupo_worker, NULL) == 0)
-            C.fioAtivo = 1;
-        }
-        if (C.fioAtivo && C.reqN < GR_HTTP_CAP) {
-          C.reqs[C.reqN++] = req;
-          pthread_cond_signal(&C.cond);
-        }
-        pthread_mutex_unlock(&C.mtx);
-      }
+    GrHttpReq req = { .geracao = C.geracao };
+    int perfil = perfis_ativo();
+    if (perfil > 0 && !perfis_precisa_escolher())
+      snprintf(req.perfilHdr, sizeof req.perfilHdr, "X-Nuvio-Perfil: %d", perfil);
+    snprintf(req.url, sizeof req.url, "%s/v1/grupo", base);
+    if (!grupo_motor_gerar_criar_json(&C.motor, req.corpo, sizeof req.corpo)) return;
+    pthread_mutex_lock(&C.mtx);
+    if (!C.fioAtivo && pthread_create(&C.fio, NULL, grupo_worker, NULL) == 0)
+      C.fioAtivo = 1;
+    if (C.fioAtivo) {
+      C.req = req;
+      pthread_cond_signal(&C.cond);
     }
+    pthread_mutex_unlock(&C.mtx);
   }
 }
 
 void grupo_fechar_sessao(void) {
-  if (!C.iniciado) return;
-  fechar_ws();
+  if (C.iniciado && !C.fechada) trocar_sessao(1);
 }
 
 void grupo_atualizar(uint32_t agora) {
-  GrHttpResp resps[GR_HTTP_CAP];
-  int n = 0, i;
+  GrHttpResp resp;
+  int i;
   (void)agora;
-  if (!C.iniciado) return;
+  if (!C.iniciado || C.fechada) return;
 
   pthread_mutex_lock(&C.mtx);
-  while (C.respN > 0 && n < GR_HTTP_CAP) {
-    resps[n++] = C.resps[0];
-    if (C.respN > 1)
-      memmove(&C.resps[0], &C.resps[1], (size_t)(C.respN - 1) * sizeof C.resps[0]);
-    C.respN--;
-  }
+  resp = C.resp;
+  C.resp = (GrHttpResp){0};
   pthread_mutex_unlock(&C.mtx);
 
-  for (i = 0; i < n; i++) {
-    if (resps[i].corpo && resps[i].status >= 200 && resps[i].status < 300) {
-      char wsUrl[384] = {0}, bil[1600] = {0};
-      if (grupo_motor_receber_post_json(&C.motor, resps[i].corpo, resps[i].nCorpo,
-                                        wsUrl, sizeof wsUrl, bil, sizeof bil) && wsUrl[0]) {
-        fechar_ws();
-        copiar_str(C.wsUrl, sizeof C.wsUrl, wsUrl);
-        C.ws = dws_abrir(C.wsUrl);
-      }
-    }
-    free(resps[i].corpo);
+  if (!sessao_ativa()) {
+    free(resp.corpo);
+    grupo_fechar_sessao();
+    return;
   }
+  if (resp.geracao == C.geracao && resp.corpo && resp.status >= 200 && resp.status < 300) {
+    char wsUrl[384] = {0}, bil[1600] = {0};
+    if (grupo_motor_receber_post_json(&C.motor, resp.corpo, resp.nCorpo,
+                                      wsUrl, sizeof wsUrl, bil, sizeof bil) && wsUrl[0]) {
+      fechar_ws();
+      copiar_str(C.wsUrl, sizeof C.wsUrl, wsUrl);
+      C.ws = dws_abrir(C.wsUrl);
+    }
+  }
+  free(resp.corpo);
 
   if (C.ws) {
     int st = dws_estado(C.ws);
@@ -1588,18 +1605,18 @@ GrupoMotor *grupo_motor_mut(void) {
 }
 
 void grupo_aplicar_filtro(GrupoFiltro f) {
-  if (!C.iniciado) grupo_iniciar();
+  if (!sessao_ativa()) return;
   grupo_motor_aplicar_filtro(&C.motor, f);
 }
 
 void grupo_limpar_filtros(void) {
-  if (!C.iniciado) grupo_iniciar();
+  if (!sessao_ativa()) return;
   grupo_motor_limpar_filtros(&C.motor);
 }
 
 int grupo_sugerir(int idxSug) {
   int ok;
-  if (!C.iniciado) grupo_iniciar();
+  if (!sessao_ativa()) return 0;
   ok = grupo_motor_sugerir(&C.motor, idxSug);
   if (ok && C.motor.nPool > 0 && C.ws) {
     char json[1024];
@@ -1611,7 +1628,7 @@ int grupo_sugerir(int idxSug) {
 
 int grupo_abrir_votacao(void) {
   int ok;
-  if (!C.iniciado) grupo_iniciar();
+  if (!sessao_ativa()) return 0;
   ok = grupo_motor_abrir_votacao(&C.motor);
   if (ok && C.ws) {
     char json[4096];
@@ -1623,7 +1640,7 @@ int grupo_abrir_votacao(void) {
 
 int grupo_votar(int voto) {
   int idx, ok;
-  if (!C.iniciado) grupo_iniciar();
+  if (!sessao_ativa()) return 0;
   idx = C.motor.cartaAtual;
   ok = grupo_motor_votar(&C.motor, voto);
   if (ok && C.ws) {
@@ -1635,18 +1652,18 @@ int grupo_votar(int voto) {
 }
 
 int grupo_voltar_voto(void) {
-  if (!C.iniciado) grupo_iniciar();
+  if (!sessao_ativa()) return 0;
   return grupo_motor_voltar_voto(&C.motor);
 }
 
 int grupo_fechar_votacao(void) {
-  if (!C.iniciado) grupo_iniciar();
+  if (!sessao_ativa()) return 0;
   return grupo_motor_fechar_votacao(&C.motor);
 }
 
 int grupo_desempate_escolher(int contIdx) {
   int ok;
-  if (!C.iniciado) grupo_iniciar();
+  if (!sessao_ativa()) return 0;
   ok = grupo_motor_desempate_escolher(&C.motor, contIdx);
   if (ok && C.ws) {
     char json[512];
@@ -1658,7 +1675,7 @@ int grupo_desempate_escolher(int contIdx) {
 
 int grupo_desempate_sortear(void) {
   int ok;
-  if (!C.iniciado) grupo_iniciar();
+  if (!sessao_ativa()) return 0;
   ok = grupo_motor_sortear_desempate(&C.motor, (uint32_t)time(NULL));
   if (ok && C.ws) {
     char json[512];
@@ -1669,27 +1686,27 @@ int grupo_desempate_sortear(void) {
 }
 
 int grupo_promover(int pilhaIdx) {
-  if (!C.iniciado) grupo_iniciar();
+  if (!sessao_ativa()) return 0;
   return grupo_motor_promover(&C.motor, pilhaIdx);
 }
 
 void grupo_nova_rodada(void) {
-  if (!C.iniciado) grupo_iniciar();
+  if (!sessao_ativa()) return;
   grupo_motor_nova_rodada(&C.motor);
 }
 
 int grupo_pedir_assistir(void) {
-  if (!C.iniciado) grupo_iniciar();
+  if (!sessao_ativa()) return 0;
   return grupo_motor_pedir_assistir(&C.motor);
 }
 
 int grupo_consumir_assistir(char *imdbOut, size_t nImdb, char *tituloOut, size_t nTit) {
-  if (!C.iniciado) return 0;
+  if (!sessao_ativa()) return 0;
   return grupo_motor_consumir_assistir(&C.motor, imdbOut, nImdb, tituloOut, nTit);
 }
 
 int grupo_conectado(void) {
-  return C.iniciado && C.motor.conectado;
+  return sessao_ativa() && C.motor.conectado;
 }
 
 int grupo_offline_fallback(void) {

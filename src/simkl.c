@@ -126,7 +126,7 @@ static int lerObra(const char *oi, const char *of, CatItem *d, char *imdb,
   // Um id que nao e "tt..." nao serve a ninguem aqui: metahub, Cinemeta e os
   // addons indexam pelo IMDb. Recusar na leitura evita um card sem arte.
   if (imdb[0] != 't' || imdb[1] != 't') { imdb[0] = 0; return 0; }
-  { int ano = (int)js_num(oi, of, "year", 0.0);
+  { int ano = js_int(oi, of, "year", 0.0);
     if (ano > 1800) snprintf(d->meta, sizeof d->meta, "%d", ano); }
   return 1;
 }
@@ -188,6 +188,14 @@ static int obraDeAssistindo(const char *p, const char *f, int anime,
 // ------------------------------------------------------------ leitores puros
 
 int simkl_ler_playback(const char *json, CatItem *dst, long long *ids, int max) {
+  return simkl_ler_playback_ids(json, dst, ids, NULL, max);
+}
+
+// Como simkl_ler_playback, mas guarda tambem o ids.simkl numerico de cada
+// obra pausada: e a prova de mesma obra quando outra ponta se apresenta so
+// com "simkl:NNN" — o imdb da chave nao bate, mas o anime e o mesmo.
+int simkl_ler_playback_ids(const char *json, CatItem *dst, long long *ids,
+                           long long *simklIds, int max) {
   const char *p;
   int n = 0;
   if (!json || !dst) return 0;
@@ -202,6 +210,14 @@ int simkl_ler_playback(const char *json, CatItem *dst, long long *ids, int max) 
     else if (objetoRaiz(p, f, "anime", &oi, &of)) serie = anime = 1;
     else continue;
     if (!lerObra(oi, of, d, imdb, sizeof imdb)) continue;
+    if (simklIds) {
+      const char *ii, *ifim;
+      long long sid = 0;
+      double sn;
+      if (objetoRaiz(oi, of, "ids", &ii, &ifim) && (sn = js_num(ii, ifim, "simkl", 0)) > 0)
+        sid = (long long)sn;
+      simklIds[n] = sid;
+    }
     if (serie) {
       int t = 0, e = 0;
       if (!objetoRaiz(p, f, "episode", &ei, &ef)) continue;
@@ -209,12 +225,12 @@ int simkl_ler_playback(const char *json, CatItem *dst, long long *ids, int max) 
       // AniDB episode numbers (season, number) and TVDB numbers (tvdb_season,
       // tvdb_number)". O resto do app fala TVDB; o AniDB poria o card no
       // episodio errado — pior que nao mostrar.
-      t = (int)js_num(ei, ef, "tvdb_season", -1.0);
-      e = (int)js_num(ei, ef, "tvdb_number", 0.0);
+      t = js_int(ei, ef, "tvdb_season", -1.0);
+      e = js_int(ei, ef, "tvdb_number", 0.0);
       if (!anime && (t < 0 || e <= 0)) {
-        t = (int)js_num(ei, ef, "season", -1.0);
-        e = (int)js_num(ei, ef, "episode", 0.0);
-        if (e <= 0) e = (int)js_num(ei, ef, "number", 0.0);
+        t = js_int(ei, ef, "season", -1.0);
+        e = js_int(ei, ef, "episode", 0.0);
+        if (e <= 0) e = js_int(ei, ef, "number", 0.0);
       }
       if (t < 0 || e <= 0) continue;
       d->temporada = t;
@@ -265,7 +281,7 @@ static int animeAbsoluto(const char *id, int absoluto, int *t, int *e) {
   return ok;
 }
 
-int simkl_ler_assistindo(const char *json, CatItem *dst, int max) {
+static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComHistorico) {
   // O Simkl guarda anime num terceiro tipo: /sync/all-items/anime/<estado>
   // devolve a raiz "anime" e o objeto interno tambem se chama "anime".
   static const char *vetores[] = { "shows", "anime" };
@@ -334,6 +350,13 @@ int simkl_ler_assistindo(const char *json, CatItem *dst, int max) {
     // (ult[].quandoMs): e ele que diz quando a pessoa mexeu nesta serie.
     if (js_texto_raiz_em(p, f, "last_watched_at", quando, sizeof quando))
       d->retomadoMs = js_ms_iso(quando);
+    // Fatias lidas "so com historico" (plantowatch): quem nunca foi visto no
+    // proprio titulo nao ocupa slot nem conta no teto — senao uma fatia
+    // cheia de nunca-iniciados truncaria os validos ainda dentro do parse.
+    if (soComHistorico && !d->retomadoMs) {
+      printf("[simkl] plantowatch id=%s: skipped (sem historico no titulo)\n", imdb);
+      continue;
+    }
     n++;
     if (k == 1) {
       animeKept++;
@@ -348,6 +371,10 @@ watchingDropped:
   printf("[simkl] anime watching: %d entries, %d candidates, %d dropped\n",
          animeEntries, animeKept, animeEntries - animeKept);
   return n;
+}
+
+int simkl_ler_assistindo(const char *json, CatItem *dst, int max) {
+  return lerAssistindoImpl(json, dst, max, 0);
 }
 
 static int contarListaGerada(const char *json, const char *lista) {
@@ -741,7 +768,7 @@ static void perfilLerTipo(const char *json, const char *lista, int filme,
         (filme || strcmp(lista, "anime") || !objetoRaiz(p, f, "anime", &obra, &obraFim)))
       continue;
     js_texto_raiz_em(obra, obraFim, "title", titulo, sizeof titulo);
-    runtime = (int)js_num(obra, obraFim, "runtime", 0);
+    runtime = js_int(obra, obraFim, "runtime", 0);
     if (objetoRaiz(obra, obraFim, "ids", &ids, &idsFim))
       js_texto(ids, idsFim, "imdb", imdb, sizeof imdb);
     if (imdbValido(imdb)) {
@@ -762,18 +789,18 @@ static void perfilLerTipo(const char *json, const char *lista, int filme,
       int anime = !strcmp(lista, "anime"), unica = anime ? animeTemporadaUnica(p, f) : 0;
       for (s = js_array(p, f, "seasons"); s && *s == '{'; s = js_prox(js_fim(s))) {
         const char *sf = js_fim(s), *e;
-        int temporada = (int)js_num(s, sf, "number", 0);
+        int temporada = js_int(s, sf, "number", 0);
         for (e = js_array(s, sf, "episodes"); e && *e == '{'; e = js_prox(js_fim(e))) {
           const char *ef = js_fim(e), *tv, *tvf;
-          int episodio = (int)js_num(e, ef, "number", 0);
-          int duracao = (int)js_num(e, ef, "runtime", runtime);
+          int episodio = js_int(e, ef, "number", 0);
+          int duracao = js_int(e, ef, "runtime", runtime);
           int t = temporada, ep = episodio;
           if (anime && temporada <= 1) {
             t = -1;
             if (unica && objetoRaiz(e, ef, "tvdb", &tv, &tvf) &&
-                (int)js_num(tv, tvf, "season", 0) > 0 && (int)js_num(tv, tvf, "episode", 0) > 0) {
-              t = (int)js_num(tv, tvf, "season", 0);
-              ep = (int)js_num(tv, tvf, "episode", 0);
+                js_int(tv, tvf, "season", 0) > 0 && js_int(tv, tvf, "episode", 0) > 0) {
+              t = js_int(tv, tvf, "season", 0);
+              ep = js_int(tv, tvf, "episode", 0);
             }
           }
           quando[0] = 0;
@@ -975,12 +1002,12 @@ static void vistosTipo(const char *json, const char *lista, int filme,
       snprintf(v.tipo, sizeof v.tipo, "series");
       for (s = js_array(p, f, "seasons"); s && *s == '{'; s = js_prox(js_fim(s))) {
         const char *sf = js_fim(s), *e;
-        int temporada = (int)js_num(s, sf, "number", 0);
+        int temporada = js_int(s, sf, "number", 0);
         for (e = js_array(s, sf, "episodes"); e && *e == '{'; e = js_prox(js_fim(e))) {
           const char *ef = js_fim(e);
           quando[0] = 0;
           js_texto_raiz_em(e, ef, "watched_at", quando, sizeof quando);
-          v.temporada = temporada; v.episodio = (int)js_num(e, ef, "number", 0);
+          v.temporada = temporada; v.episodio = js_int(e, ef, "number", 0);
           v.quando = vistoEpoch(quando);
           if (v.quando) vistoAdd(dst, n, max, &v); else semData++;
         }
@@ -2451,11 +2478,20 @@ int simkl_continuar(CatItem *saida, int max) {
   // Anime e um TERCEIRO tipo no Simkl. Sem esta lista, nenhum anime aparece
   // no Continuar assistindo.
   cAnime = bibLista(lib, "anime", "watching");
+  // #714: paridade com o Nuvio oficial — o "a seguir" nasce do HISTORICO do
+  // titulo, nao do estado da lista. Uma serie em Plan to Watch com episodios
+  // ja vistos (a temporada anterior, por exemplo) tem o mesmo direito ao
+  // proximo episodio que uma em watching; as fatias entram abaixo com esse
+  // filtro. Sem historico no proprio titulo, nada muda: quem nunca comecou
+  // fica fora da retomada, como sempre.
+  char *cPtwS = bibLista(lib, "shows", "plantowatch");
+  char *cPtwA = bibLista(lib, "anime", "plantowatch");
   free(ativ); free(lib);
   if (!pedidoAtual(pedido) || !cPlay || !cAssist || !cAnime) {
-    free(cPlay); free(cAssist); free(cAnime); return 0;
+    free(cPlay); free(cAssist); free(cAnime); free(cPtwS); free(cPtwA); return 0;
   }
-  n = simkl_ler_playback(cPlay, saida, ids, max);
+  long long simklPausados[SMK_PLAY_MAX] = {0};
+  n = simkl_ler_playback_ids(cPlay, saida, ids, simklPausados, max);
   int nPausados = n;
   prox = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
   nP = prox && ajustes_cw_proximo() ? simkl_ler_assistindo(cAssist, prox, SMK_PLAY_MAX) : 0;
@@ -2475,10 +2511,49 @@ int simkl_continuar(CatItem *saida, int max) {
       }
     }
     nP += nA;
+    // Plan to Watch semeado por historico: entra so com last_watched_at no
+    // proprio titulo (retomadoMs > 0 — a prova de que a pessoa ja viu algo
+    // DELE, nao de outro). Titulo nunca iniciado nao tem esse campo e segue
+    // fora. O dedup por serie vale para os dois lados: quem ja esta em
+    // watching ou pausado nao se repete nem tem progresso sobreposto.
+    if (cPtwS || cPtwA) {
+      // Cada fatia le no PROPRIO buffer com o filtro de historico DENTRO do
+      // parse (modo so-com-historico): nunca-iniciados nao consomem slot nem
+      // teto, e uma fatia nao pode deixar a outra de fora.
+      CatItem *ptwS = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
+      CatItem *ptwA = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
+      int nS = ptwS && cPtwS ? lerAssistindoImpl(cPtwS, ptwS, SMK_PLAY_MAX, 1) : 0;
+      int nA2 = ptwA && cPtwA ? lerAssistindoImpl(cPtwA, ptwA, SMK_PLAY_MAX, 1) : 0;
+      int fatia, total = nS + nA2;
+      for (fatia = 0; fatia < 2 && nP < SMK_PLAY_MAX; fatia++) {
+        CatItem *ptw = fatia ? ptwA : ptwS;
+        int nF = fatia ? nA2 : nS;
+        for (k = 0; k < nF && nP < SMK_PLAY_MAX; k++) {
+          int j, ja = 0;
+          for (j = 0; j < nP && !ja; j++) ja = mesmaSerie(prox[j].imdb, ptw[k].imdb);
+          if (ja) {
+            printf("[simkl] plantowatch id=%s: dropped (duplicate)\n", ptw[k].imdb);
+            continue;
+          }
+          prox[nP++] = ptw[k];
+        }
+      }
+      (void)total;
+      free(ptwS); free(ptwA);
+    }
   }
   for (k = 0; k < nP; k++) {
     int ja = 0, alvo;
-    for (i = 0; i < n && !ja; i++) ja = mesmaSerie(saida[i].imdb, prox[k].imdb);
+    long long simklCand = 0;
+    // A mesma obra pode se apresentar com namespaces diferentes nas pontas:
+    // o playback traz imdb (e o id numerico do Simkl em ids[]), a fatia traz
+    // so "simkl:NNN". O numero e prova exata de mesma obra — sem ele, a
+    // sugestao entrava duplicada ao lado do episodio pausado.
+    if (!strncmp(prox[k].imdb, "simkl:", 6)) simklCand = strtoll(prox[k].imdb + 6, NULL, 10);
+    for (i = 0; i < n && !ja; i++) {
+      ja = mesmaSerie(saida[i].imdb, prox[k].imdb);
+      if (!ja && simklCand > 0 && i < nPausados && simklPausados[i] == simklCand) ja = 1;
+    }
     if (ja) {
       printf("[simkl] watching id=%s: dropped (already in resume row)\n", prox[k].imdb);
       continue;
@@ -2499,7 +2574,7 @@ int simkl_continuar(CatItem *saida, int max) {
     if (nProxLocal < SMK_PLAY_MAX)
       snprintf(proxLocal[nProxLocal++], sizeof proxLocal[0], "%s", prox[k].imdb);
   }
-  free(prox); free(cPlay); free(cAssist); free(cAnime);
+  free(prox); free(cPlay); free(cAssist); free(cAnime); free(cPtwS); free(cPtwA);
   if (!pedidoTravar(pedido)) return 0;
   nPlay = 0;
   for (i = 0; i < nPausados; i++)

@@ -8,6 +8,8 @@
 //
 // O estado (triIlha, triPai, triSubmenu, focoItem) e os eventos moram em
 // ajustes_tri.inc. Aqui a coluna da direita e sempre o proximo passo, a 74%.
+// O texto e a previa do inspetor, o editor e as acoes que abrem nele sao os de
+// ajustes_tri_pagina.inc e ajustes_tri_painel.inc (pgMontarR2 monta a linha).
 #define R2_VAO       24.0f
 #define R2_LN_PASSO  66.0f
 #define R2_LN_H      64.0f
@@ -16,8 +18,7 @@
 enum { R2_VIVA = 0, R2_CAMINHO, R2_PREVIA };
 
 static int r2Nivel(void) {
-  if (triUtil) return 1;
-  if (triIlha != TRI_LISTA) return 0;
+  if (triUtil || triIlha != TRI_LISTA) return 0;   // as folhas abrem sobre a raiz
   return triSubmenu >= 0 ? 3 : triPai >= 0 ? 2 : 1;
 }
 // As quatro colunas de um nivel. O inspetor fica com o que sobra; se sobrar
@@ -42,7 +43,6 @@ static GfxRect r2ListaIlha(void) {
   GfxRect c[4];
   int n = r2Nivel();
   r2Colunas(n, c);
-  if (triUtil) return (GfxRect){ c[1].x, c[1].y, c[2].x + c[2].w - c[1].x, c[1].h };
   return n == 1 || n == 2 ? c[1] : c[2];
 }
 
@@ -54,9 +54,8 @@ static float r2Ent = 1.0f, r2EntV;
 static int r2EntNivel = -1, r2Dir = 1;
 static float r2SecaoY(int j, GfxRect ilha, float *alt);
 static int r2AlvoPlaca(float *y, int *dono) {
-  if (triIlha == TRI_CHIPS && !triUtil) return 0;
-  if (triUtil) return 0;   // as rotas utilitarias desenham o proprio foco
-  if (triIlha == TRI_SECOES) {
+  if (triUtil || triIlha == TRI_CHIPS) return 0;   // as rotas utilitarias desenham o proprio foco
+  if (triIlha != TRI_LISTA) {
     GfxRect c[4];
     r2Colunas(0, c);
     *y = r2SecaoY(triSecFoco, c[0], NULL); *dono = -1;
@@ -73,7 +72,7 @@ static void r2PlacaChegar(void) {
 }
 static void r2Atualizar(float dt, int red) {
   float y;
-  int d, n = r2Nivel() + (triUtil ? 10 : 0);
+  int d, n = r2Nivel() + (pgUtilPagina() ? 10 : 0);
   if (r2AlvoPlaca(&y, &d)) {
     r2PlacaAlvo = y;
     if (red || d != r2PlacaDono) { r2Placa = y; r2PlacaV = 0; }
@@ -135,7 +134,6 @@ static float r2SecaoY(int j, GfxRect ilha, float *alt) {
 }
 static void r2Secoes(GfxRect c, int trilho) {
   int j, g = -1;
-  ajIlha(c, NV_R_ISLAND, 1, 0);
   if (!trilho && triIlha == TRI_SECOES && r2PlacaDono == -1) {
     float h;
     r2SecaoY(0, c, &h);
@@ -145,8 +143,7 @@ static void r2Secoes(GfxRect c, int trilho) {
   for (j = 0; j <= nSecoes; j++) {
     int gj = triParental(j) ? 2 : triGrupo(j);
     int foco = !trilho && triIlha == TRI_SECOES && j == triSecFoco;
-    int aberta = trilho ? (triUtil == TRI_U_PARENTAL ? triParental(j) : !triUtil && j == secAtual)
-                        : triIlha != TRI_SECOES && j == triSecFoco;
+    int aberta = trilho ? (triUtil == TRI_U_PARENTAL ? triParental(j) : j == secAtual) : triIlha != TRI_SECOES && j == triSecFoco;
     const char *nome = triParental(j) ? "Controle parental" : TELA[secIni[j]].titulo;
     const char *ic = triParental(j) ? "aj_shield" : TELA[secIni[j]].icone;
     float h, y = c.y + r2SecaoY(j, c, &h), yc = y + h * 0.5f, a = foco || aberta ? 1.0f : trilho ? 0.66f : 0.88f;
@@ -176,6 +173,8 @@ static void r2Secoes(GfxRect c, int trilho) {
 // --- LINHAS ------------------------------------------------------------------------
 static int r2Menu(int i) { return TELA[i].tipo == IT_ROT || TELA[i].tipo == IT_SUB; }
 static int r2Editando(int op) { return uxEditor == 1 && uxOp == op; }
+// O foco esta no inspetor (editor ou acoes): a linha fica marcada, sem placa.
+static int r2FocoFora(void) { return (uxEditor && uxOp >= 0) || pgPnFocado(); }
 // O que vai a direita de uma funcao. Devolve a largura usada.
 static float r2Valor(int op, float xd, float yc, float larg, int foco, float a) {
   int tipo = ajTipo(op), fv, ed = r2Editando(op);
@@ -201,6 +200,7 @@ static float r2Valor(int op, float xd, float yc, float larg, int foco, float a) 
     if (ed) { uxValorTexto(op, uxPendente, vb, sizeof vb); v = vb; } else v = textoValor(op);
   }
   if (!v || !v[0]) return xd - x;
+  if (ajSenseMarcaValor(op) == 1) { pgSenseIc(x - 9.0f, yc, 18.0f, a); x -= 26.0f; larg -= 26.0f; }   // valor posto pelo Sense
   if (op == AJ_TEMA) {
     float r, g, b;
     ajustes_acento(&r, &g, &b);
@@ -271,7 +271,6 @@ static void r2Lista(GfxRect c, int pai, int sub, int papel, int aberto, float a)
   float topo = c.y + R2_LN_INI, base = c.y + c.h - 12.0f, y, rol = 0.0f, g0 = gfx_opacidade_grupo;
   R2Menu m = r2Abrir(pai, sub);
   int toca = triNavPonteiroLivre() && r2Ent > 0.9f;
-  ajIlha(c, NV_R_ISLAND, a, 0);
   gfx_opacidade_grupo = g0 * a * (papel == R2_PREVIA ? R2_ESPERA : 1.0f);
   r2Titulo(c, TELA[cab].titulo, 1);
   if (papel == R2_VIVA) rol = scrollY;
@@ -284,7 +283,7 @@ static void r2Lista(GfxRect c, int pai, int sub, int papel, int aberto, float a)
   }
 #endif
   { GfxRecorteAnt ra = gfx_recorte_dentro(c.x, topo - 4.0f, c.w, base - topo + 8.0f);
-    if (papel == R2_VIVA && triIlha == TRI_LISTA && r2PlacaDono != -99)
+    if (papel == R2_VIVA && triIlha == TRI_LISTA && r2PlacaDono != -99 && !r2FocoFora())
       r2PlacaDesenhar((GfxRect){ c.x + 12.0f, topo - rol + r2Placa, c.w - 24.0f, R2_LN_H }, 1);
     y = topo - rol;
     for (i = secIni[sec] + 1; i < secFim(sec); i++) {
@@ -292,7 +291,7 @@ static void r2Lista(GfxRect c, int pai, int sub, int papel, int aberto, float a)
       GfxRect r = { c.x + 12.0f, y, c.w - 24.0f, R2_LN_H };
       if (h <= 0.0f) continue;
       if (y + h >= topo && y <= base) {
-        if (papel == R2_CAMINHO && i == aberto) ajNeutro(r, 16.0f, 0.07f, AJ_CHIP_SOL, 1);
+        if ((papel == R2_CAMINHO && i == aberto) || (papel == R2_VIVA && i == focoItem && r2FocoFora())) ajNeutro(r, 16.0f, 0.07f, AJ_CHIP_SOL, 1);
         r2Linha(i, r, papel == R2_VIVA && i == focoItem, papel == R2_CAMINHO && i == aberto, 1);
         if (papel == R2_VIVA ? ajPontLista : toca)
           ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, base, papel == R2_VIVA ? ajPonteiroItem : NULL,
@@ -304,24 +303,53 @@ static void r2Lista(GfxRect c, int pai, int sub, int papel, int aberto, float a)
   gfx_opacidade_grupo = g0;
   r2Fechar(m);
 }
+// Com o foco em "Mais N opções": os menus (ou as funcoes) que ela revela.
+static void r2Revela(GfxRect c, float a) {
+  float g0 = gfx_opacidade_grupo, y = c.y + R2_LN_INI;
+  int i, j;
+  gfx_opacidade_grupo = g0 * a * R2_ESPERA;
+  r2Titulo(c, "Mais opções", 1);
+  for (i = secIni[secAtual] + 1; i < secFim(secAtual) && y + R2_LN_H < c.y + c.h; i++) {
+    int novo = 0;
+    if (!r2Menu(i) || (triPai >= 0 ? TELA[i].tipo != IT_ROT || paiDoItem[i] != triPai : paiDoItem[i] >= 0) || visivel(i)) continue;
+    for (j = i + 1; j < secFim(secAtual) && !novo && (TELA[j].tipo == IT_OPC || (TELA[i].tipo == IT_SUB && paiDoItem[j] == i)); j++)
+      novo = TELA[j].tipo == IT_OPC && visivelSemMais(j);
+    if (!novo) continue;
+    r2Linha(i, (GfxRect){ c.x + 12.0f, y, c.w - 24.0f, R2_LN_H }, 0, 0, 1);
+    y += R2_LN_PASSO;
+  }
+  gfx_opacidade_grupo = g0;
+}
 // Nivel 0: os submenus da secao, com miniatura e uma frase.
+static void r2Miniatura(GfxRect r, const char *ic, const char *tit, const char *frase) {
+  float yc = r.y + r.h * 0.5f, xd = r.x + r.w - 20.0f, mh = fminf(60.0f, r.h - 4.0f), tx = r.x + 20.0f + 96.0f + 16.0f;
+  GfxRect q = { r.x + 20.0f, yc - mh * 0.5f, 96.0f, mh };
+  TxtLinha t = ajTxtC(TXT_G23B, tit, xd - 36.0f - tx), s = ajTxtC(TXT_AJ_18, frase, xd - 36.0f - tx);
+  ajNeutro(q, 13.0f, 0.07f, AJ_CHIP_SOL, 1);
+  ajIcone(ic, q.x + 34.0f, yc - 14.0f, 28.0f, 0.95f);
+  txt_desenhar_alpha(t, tx, yc - 1.0f - t.h, 1.0f);
+  txt_desenhar_alpha(s, tx, yc + 3.0f, 0.62f);
+  ajIcone("aj_chevron-right", xd - 20.0f, yc - 10.0f, 20.0f, 0.5f);
+}
+static void r2PontParental(int i, int b) {
+  (void)b;
+  if (uxEditor || triUtil) return;
+  triEntrar(nSecoes);
+  pgParVolta = i;
+}
 static void r2Submenus(GfxRect c, float a) {
   float g0 = gfx_opacidade_grupo, y = c.y + 122.0f, passo = 82.0f;
   int i, n = 0, toca = triNavPonteiroLivre() && r2Ent > 0.9f;
-  ajIlha(c, NV_R_ISLAND, a, 0);
   gfx_opacidade_grupo = g0 * a * (triIlha == TRI_CHIPS ? R2_ESPERA : 1.0f);
   if (triParental(triSecFoco)) {
     r2Titulo(c, "Controle parental", 1);
     r2Descricao(c, "O que este perfil pode ver, e por quanto tempo.", 1);
-    for (i = 0; i < TRI_P_N; i++) {
-      char tit[160], ap[240], val[96];
-      const char *ic = NULL;
-      int ligado = -1;
-      if (!triParentalVisivel(i)) continue;
-      tit[0] = ap[0] = val[0] = 0;
-      triParentalLinha(i, tit, sizeof tit, ap, sizeof ap, val, sizeof val, &ic, &ligado);
-      triLinhaUtil((GfxRect){ c.x + 12.0f, y - 14.0f, c.w - 24.0f, R2_LN_H }, 0, 0.9f, ic, tit, NULL, val, ligado < 0, ligado);
-      y += R2_LN_PASSO;
+    for (i = 0; i < 2; i++, y += passo) {
+      GfxRect r = { c.x + 12.0f, y, c.w - 24.0f, passo - 8.0f };
+      r2Miniatura(r, i ? "aj_timer" : "aj_shield", i ? i18n("Limites") : pgTexto("Perfil infantil e PIN", "Perfil infantil"),
+                  i ? pgTexto("Tempo de tela, idade, busca e compras.", "PIN e limites por perfil")
+                    : pgTexto("Perfil infantil, ajustes travados e PIN.", "PIN e limites por perfil"));
+      if (toca) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, r2PontParental, i, 0);
     }
     gfx_opacidade_grupo = g0;
     return;
@@ -332,62 +360,24 @@ static void r2Submenus(GfxRect c, float a) {
   if (n * passo > c.h - 122.0f - 10.0f) passo = (c.h - 122.0f - 10.0f) / (float)n;
   for (i = secIni[secAtual] + 1; i < secFim(secAtual); i++) {
     GfxRect r = { c.x + 12.0f, y, c.w - 24.0f, passo - 8.0f };
-    float yc = r.y + r.h * 0.5f, xd = r.x + r.w - 20.0f, mh = fminf(60.0f, r.h - 4.0f), tx = r.x + 20.0f + 96.0f + 16.0f;
-    GfxRect q = { r.x + 20.0f, yc - mh * 0.5f, 96.0f, mh };
     if (!triMostrar(i) || !visivel(i)) continue;
     if (toca) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, r2PontIr, i, 0);
     if (TELA[i].tipo == IT_MAIS) r2Linha(i, r, 0, 0, 1);
-    else {
-      TxtLinha t = ajTxtC(TXT_G23B, TELA[i].titulo, xd - 36.0f - tx), s = ajTxtC(TXT_AJ_18, TELA[i].sub, xd - 36.0f - tx);
-      ajNeutro(q, 13.0f, 0.07f, AJ_CHIP_SOL, 1);
-      ajIcone(TELA[i].icone, q.x + 34.0f, yc - 14.0f, 28.0f, 0.95f);
-      txt_desenhar_alpha(t, tx, yc - 1.0f - t.h, 1.0f);
-      txt_desenhar_alpha(s, tx, yc + 3.0f, 0.62f);
-      ajIcone("aj_chevron-right", xd - 20.0f, yc - 10.0f, 20.0f, 0.5f);
-    }
+    else r2Miniatura(r, TELA[i].icone, TELA[i].titulo, TELA[i].sub);
     y += passo;
   }
   gfx_opacidade_grupo = g0;
 }
 
 // --- INSPETOR ------------------------------------------------------------------------
-// A cena do menu ou da funcao, com o canto arredondado. Vale ate as pecas do
-// lote 4: a conta de tamanho (largura x 0,625) ja e a delas.
-static float r2Peca(GfxRect c, int sec, int cop) {
-  int red = ajustes_animacoes_reduzidas(), mini = !gfx_mini_ativo();
-  float w = c.w - 56.0f, h = w * 9.0f / 16.0f, x = c.x + 28.0f, y = c.y + 28.0f, g0 = gfx_opacidade_grupo, f;
-  triCenaEscolher(sec, cop, red);
-  f = red ? 1.0f : triCenaF;
-  if (mini) {
-    float px = gfx_px_por_unidade() * ajustes_tamanho_ajustes();
-    int mw = (int)(w * px + 0.5f), mh = (int)(h * px + 0.5f);
-    if (!triPalcoMini.fbo || (r2Ent >= 1.0f && (mw != triPalcoMini.w || mh != triPalcoMini.h)))
-      mini = mw > 8 && mh > 8 && gfx_mini_alvo(&triPalcoMini, mw, mh);
-  }
-  if (mini) {
-    gfx_mini_comecar(&triPalcoMini, 0, 0, (float)triPalcoMini.w / w);
-    gfx_opacidade_grupo = 1.0f;
-    if (f < 1.0f && triCenaSec[1] != -2) triCenaPintar(triCenaSec[1], triCenaOp[1], 0, 0, w);
-    gfx_opacidade_grupo = f;
-    if (f > 0.0f) triCenaPintar(sec, cop, 0, 0, w);
-    gfx_mini_terminar();
-    gfx_opacidade_grupo = g0;
-    gfx_mini_desenhar(&triPalcoMini, (GfxRect){ x, y, w, h }, 22.0f, g0);
-  } else {
-    GfxRecorteAnt ra = gfx_recorte_dentro(x, y, w, h);
-    triCenaPintar(sec, cop, x, y, w);
-    gfx_recorte_voltar(ra);
-  }
-  return y + h + 26.0f;
-}
-static float r2Fato(GfxRect c, float y, const char *rot, const char *val) {
+static float r2Fato(GfxRect c, float y, const char *rot, const char *val, float a) {
   float x = c.x + 28.0f, w = c.w - 56.0f - 128.0f;
   TxtLinha l = ajTxtC(TXT_AJ_18, rot, 118.0f), v;
   int longo = (float)txt_largura(AJ_TEXTO(TXT_AJ_VALOR), val) > w;
-  txt_desenhar_alpha(l, x, y + 14.0f - l.h * 0.5f, 0.6f);
-  if (longo) return y + txt_bloco_corta(AJ_TEXTO(TXT_AJ_VALOR), val, 243, 242, 239, x + 128.0f, y, w, 27.0f, 1, 2) + 8.0f;
-  v = ajTxtC(TXT_AJ_VALOR, val, w);
-  txt_desenhar_alpha(v, x + 128.0f, y + 14.0f - v.h * 0.5f, 1);
+  txt_desenhar_alpha(l, x, y + 14.0f - l.h * 0.5f, 0.6f * a);
+  if (longo) return y + txt_bloco_corta_bruto(AJ_TEXTO(TXT_AJ_VALOR), val, 243, 242, 239, x + 128.0f, y, w, 27.0f, a, 2) + 8.0f;
+  v = txt_linha_corta_bruta(AJ_TEXTO(TXT_AJ_VALOR), val, AJ_TX, w);
+  txt_desenhar_alpha(v, x + 128.0f, y + 14.0f - v.h * 0.5f, a);
   return y + 36.0f;
 }
 // "Como esta agora": ate cinco valores do primeiro menu.
@@ -408,69 +398,64 @@ static void r2ComoEsta(GfxRect c, float y, int menu) {
     y += 42.0f; n++;
   }
 }
-static void r2Inspetor(GfxRect c, int nivel, float a) {
-  float g0 = gfx_opacidade_grupo, x = c.x + 28.0f, w = c.w - 56.0f, y;
-  int parental = nivel == 0 && triParental(triSecFoco), i = nivel ? focoItem : -1, op = -1, cop = -1;
-  const char *tit, *aj;
-  char resumo[400], v[160];
-  ajIlha(c, NV_R_ISLAND, a, 0);
-  gfx_opacidade_grupo = g0 * a;
-  if (!nivel && !parental) for (i = secIni[secAtual] + 1; i < secFim(secAtual) && !(r2Menu(i) && triMostrar(i) && visivel(i)); i++) {}
-  if (parental) { tit = "Controle parental"; aj = "Limites deste perfil: idade, horário, busca e filmes."; }
-  else if (TELA[i].tipo == IT_OPC) { op = cop = TELA[i].op; tit = rotuloOpcao(op); aj = uxResumo(op); }
-  else if (TELA[i].tipo == IT_MAIS) {
-    tit = "Mais opções"; aj = resumo; resumo[0] = 0;
-    maisContar(secAtual, resumo, sizeof resumo);
-  } else {
-    int r = i;
-    while (TELA[r].tipo == IT_SUB && r + 1 < secFim(secAtual)) r++;
-    tit = TELA[i].titulo; aj = TELA[i].sub; cop = -10 - r;
-  }
-  y = r2Peca(c, parental ? AJS_CONTAS : secAtual, cop);
-  if (op == AJ_TEMA && r2Editando(op)) tit = V_TEMA[uxPendente];
-  y += ajBloco(TXT_G30B, tit, x, y, w, 36.0f, 1, 2) + 8.0f;
-  if (aj && aj[0]) y += (aj == resumo ? txt_bloco_corta_bruto : txt_bloco_corta)(AJ_TEXTO(TXT_AJ_TEXTO), aj, 243, 242, 239, x, y, w, 29.0f, 0.8f, 4) + 16.0f;
+// O texto de uma cena do inspetor (pgI, ou a que esta saindo).
+static float r2InspTexto(const PgInsp *q, GfxRect c, float y, float a) {
+  float x = c.x + 28.0f, w = c.w - 56.0f;
+  int i, item = q->chave > 0 ? q->chave - 1 : -1, op = item >= 0 && item < AJ_N_TELA && TELA[item].tipo == IT_OPC ? TELA[item].op : -1;
+  if (a <= 0.004f) return y;
+  y += txt_bloco_corta_bruto(AJ_TEXTO(TXT_G30B), q->tit, 243, 242, 239, x, y, w, 36.0f, a, 2) + 8.0f;
+  for (i = 0; i < q->nDesc; i++) { pgTx(TXT_VOD_21R, q->desc[i], x, y + 14.7f, PG_FG, w, 0.8f * a); y += 29.4f; }
+  y += 16.0f;
+  if (q->aviso[0]) { pgAviso(q, x, y + 11.0f, w, a); y += 39.0f; }
   if (op >= 0) {
-    int tipo = ajTipo(op), req = inativa(op) || ajLinhaAviso(i) ? uxRequisito(op) : -1;
-    if (tipo == AJL_ESC) {
-      uxValorTexto(op, r2Editando(op) ? uxPendente : uxValorAtual(op), v, sizeof v);
-      y = r2Fato(c, y, "Agora", v);
-    } else if ((tipo == AJL_TOG || tipo == AJL_NUM) && uxTemPadrao(op)) {
-      uxValorTexto(op, uxValorPadrao(op), v, sizeof v);
-      y = r2Fato(c, y, "Padrão", v);
+    int tipo = ajTipo(op);
+    if (tipo != AJL_TOG && tipo != AJL_NUM && !strcmp(q->r1, i18n("Agora")) && q->v1[0] && strcmp(q->v1, i18n("Abrir"))) y = r2Fato(c, y, i18n("Agora"), q->v1, a);
+    else if (tipo != AJL_ACAO && q->vp[0]) y = r2Fato(c, y, i18n("Padrão"), q->vp, a);
+    if (q->v2[0]) y = r2Fato(c, y, q->r2, q->v2, a);
+    else if (q->v1[0] && !strcmp(q->r1, i18n("Vale para"))) y = r2Fato(c, y, q->r1, q->v1, a);
+    if (q->nNota) {
+      GfxRect f = { x, y + 6.0f, w, q->nNota > 1 ? 80.0f : 56.0f };
+      float yf = f.y + f.h * 0.5f;
+      ajNeutro(f, 16.0f, 0.06f, AJ_CHIP_SOL, a);
+      if (q->nota == 1) pgSenseIc(x + 26.0f, yf, 22.0f, a); else pgIcCor("aj_user-round", x + 26.0f, yf, 22.0f, PG_FG, 0.88f * a);
+      for (i = 0; i < q->nNota; i++) pgTx(TXT_VOD_20M, q->notaTx[i], x + 50.0f, yf + 29.0f * ((float)i - (float)(q->nNota - 1) * 0.5f), PG_FG, w - 60.0f, 0.88f * a);
+      y = f.y + f.h + 10.0f;
     }
-    if (escopoDe(op) != ESC_NENHUM) y = r2Fato(c, y, "Vale para", i18n(uxEscopo(op)));
-    if (req >= 0) {   // diz o que falta e o que o OK faz
-      char dep[300];
-      ajAvisoTexto(op, dep, sizeof dep);
-      y += txt_bloco_corta_bruto(AJ_TEXTO(TXT_AJ_TEXTO), dep, 243, 242, 239, x, y + 6.0f, w, 29.0f, 1, 3) + 14.0f;
+    if (q->dica2[0]) { pgTx(TXT_VOD_18M, q->dica2, x, y + 16.0f, PG_MUDO, w, a); y += 32.0f; }
+  }
+  return y;
+}
+static void r2Inspetor(GfxRect c, int nivel, float g0, float a) {
+  GfxRect m = pgInspBase();
+  float dx = c.x - (m.x + triU(8.0f)), y = c.y + triU(28.0f) + pgQuadroH * pgPvEsc() + 26.0f;
+  float sai = pgInT < 1 && pgIAnt.tit[0] ? pgSaiT(pgInT) * pgIAntA : 0, entra = pgInT >= 1 ? 1 : pgEntraT(pgInT), fim;
+  int i = nivel ? focoItem : pgI.chave - 1;
+  m.x += dx;
+  pgPreviaDes(m, g0, a);
+  if (pgInA > 0.01f && pgI.chave) {
+    gfx_opacidade_grupo = g0 * a * pgInA;
+    r2InspTexto(&pgIAnt, c, y, sai);
+    fim = r2InspTexto(&pgI, c, y, entra * pgDim);
+    if (i >= 0 && i < AJ_N_TELA && r2Menu(i) && secDoItem[i] == secAtual && (!nivel || TELA[i].tipo == IT_SUB)) {
+      gfx_opacidade_grupo *= entra * pgDim;
+      r2ComoEsta(c, fim, i);
     }
-    if (r2Editando(op) && ajEmLinha(op)) {
-      TxtLinha t = ajTxtC(TXT_AJ_18, "← → Ajustar · OK Confirmar · Voltar Cancelar", w);
-      txt_desenhar_alpha(t, x, y + 6.0f, 0.8f);
-    } else if (triSegElegivel(op)) {
-      TxtLinha t = ajTxtC(TXT_AJ_18, debIdx(op) >= 0 ? "OK: opções · Segure OK: testar chave" : "OK: gerenciar · Segure OK: desconectar", w);
-      txt_desenhar_alpha(t, x, y + 6.0f, 0.66f);
-    }
-  } else if (!parental && i >= 0 && TELA[i].tipo != IT_MAIS && (nivel == 0 || TELA[i].tipo == IT_SUB)) r2ComoEsta(c, y, i);
+  }
+  if (pgEdOp >= 0) pgEditor(m, g0 * a, pgEdA);
+  else if (pgPn.tipo) pgPnDesenhar(m, g0, a * pgEdA);
   gfx_opacidade_grupo = g0;
 }
 
 // --- TOPO ----------------------------------------------------------------------------
-static float r2TopoFim(void) {   // onde comeca a capsula do relogio
-  float ix, iy, iw, ih, ui = gfx_escala_ui(), fim = triXFim();
-  if (ui <= 0.0f) ui = 1.0f;
-  if (ilha_rect(&ix, &iy, &iw, &ih) && (ix + iw) * ui > NV_LAYOUT_REAL_W * 0.5f) return triPx(ix * ui) - 16.0f;
-  if (ajustes_relogio_ligado()) fim = triPx(NV_LAYOUT_REAL_W - 32.0f - ilha_relogio_largura() - 54.0f * ui) - 16.0f;
-  return fim;
-}
 static void r2Botoes(float a) {
   static const char *const ic[] = { "aj_search", "aj_sliders-horizontal", "aj_wand-sparkles", "aj_rotate-ccw", "aj_sparkles" };
   static const char *const rot[] = { "Buscar ajuste", "Avançado", "Predefinições", "Diferentes do padrão", "O que o Nuvio faz?" };
   GfxRect c[4];
-  float x, y = triPx(32.0f), h = triPx(52.0f), fim = r2TopoFim(), total = 0.0f, w[TRI_C_N];
+  float x, y = triPx(32.0f), h = triPx(52.0f), fim = pgAltoFim(), total = 0.0f, w[TRI_C_N];
   char t[TRI_C_N][200];
-  int i, difs = uxContarDiferencas(), curto;
+  static int difs;
+  int i, curto;
+  if (pgQuadros % 30 == 1 || pgSujo) difs = uxContarDiferencas();
   r2Colunas(0, c);
   x = c[2].x - 10.0f;
   for (i = 0; i < TRI_C_N; i++) {
@@ -505,22 +490,14 @@ static void r2Botoes(float a) {
 static void r2Caminho(float a) {
   const char *p[5];
   GfxRect c[4];
-  float x, x0, yc = triPx(58.0f), fim = r2TopoFim();
+  float x, x0, yc = triPx(58.0f), fim = pgAltoFim();
   int n = 0, i;
   r2Colunas(1, c);
   x = x0 = c[1].x;
   p[n++] = "Ajustes";
-  if (triUtil == TRI_U_DIF) p[n++] = "Diferentes do padrão";
-  else if (triUtil == TRI_U_PRESETS) p[n++] = "Predefinições";
-  else if (triUtil == TRI_U_REVISAO) {
-    p[n++] = triUtilVolta == TRI_U_DIF ? "Diferentes do padrão" : "Predefinições";
-    p[n++] = "Prévia da mudança";
-  } else if (triUtil == TRI_U_PARENTAL) p[n++] = "Controle parental";
-  else {
-    p[n++] = TELA[secIni[secAtual]].titulo;
-    if (triPai >= 0) p[n++] = TELA[triPai].titulo;
-    if (triSubmenu >= 0) p[n++] = TELA[triSubmenu].titulo;
-  }
+  p[n++] = TELA[secIni[secAtual]].titulo;
+  if (triPai >= 0) p[n++] = TELA[triPai].titulo;
+  if (triSubmenu >= 0) p[n++] = TELA[triSubmenu].titulo;
   for (i = 0; i < n && x < fim - 40.0f; i++) {
     int ult = i == n - 1;
     TxtLinha t = ajTxtC(ult ? TXT_G23B : TXT_AJ_ITEM, p[i], fim - x);
@@ -528,69 +505,45 @@ static void r2Caminho(float a) {
     x += t.w;
     if (!ult) { ajIcone("aj_chevron-right", x + 12.0f, yc - 9.0f, 18.0f, 0.5f * a); x += 42.0f; }
   }
-  if (!triUtil && triNavPonteiroLivre()) ponteiro_alvo(x0, yc - 26.0f, x - x0, 52.0f, NULL, triPontSubVoltar, 0, 0);
+  if (triNavPonteiroLivre()) ponteiro_alvo(x0, yc - 26.0f, x - x0, 52.0f, NULL, triPontSubVoltar, 0, 0);
 }
 
 // --- A TELA --------------------------------------------------------------------------
-static void r2Utilitario(GfxRect c[4], int modal) {
-  GfxRect m = r2ListaIlha();
-  (void)modal;
-  if (triUtil == TRI_U_DIF) {
-    static const char *const rot[] = { "Restaurar tudo", "Desfazer" };
-    static const char *const ic[] = { "aj_rotate-ccw", "aj_corner-up-left" };
-    ajIlha(m, NV_R_ISLAND, 1, 0);
-    triListaCabecalho(m, "Diferentes do padrão", uxNDifs ? "" : "Tudo está no padrão", 1);
-    aj2DesenharDiferencas();
-    triPilulas(m, rot, ic, 1 + (rvUndoN > 0), triAcao, 1);
-  } else if (triUtil == TRI_U_PRESETS) triPresetsDesenhar();
-  else if (triUtil == TRI_U_REVISAO) triRevisaoDesenhar();
-  else triParentalDesenhar();
-  if (ajPenParentEditor < 0) {
-    ajIlha(c[3], NV_R_ISLAND, 1, 0);
-    if (triUtil == TRI_U_DIF) aj2InspetorDiferencas(); else triUtilInspetor(triInspMiolo());
-  }
+// As ilhas vao num passo so, antes do conteudo: paradas, elas e o Frost viram a
+// base assada (pgBaseUsar), que era quase todo o preenchimento da tela.
+static void r2Ilhas(const GfxRect c[4], int nivel, GfxRect b, GfxRect in, float a) {
+  ajIlha(c[0], NV_R_ISLAND, 1, 0);
+  if (nivel) ajIlha(c[1], NV_R_ISLAND, 1, 0);
+  ajIlha(b, NV_R_ISLAND, a, 0);
+  ajIlha(in, NV_R_ISLAND, a, 0);
 }
-static void r2Desenhar(int modal, float g0) {
-  int n = r2Nivel(), red = ajustes_animacoes_reduzidas();
-  int largo = uxEditor == 1 && uxOp >= 0 && triEditorLargo(uxOp), ed = triEditorBlade() || largo;
-  GfxRect c[4];
+static void r2Desenhar(void) {
+  int n = r2Nivel(), red = ajustes_animacoes_reduzidas(), ultimo = ajPalcoSemFundo;
+  int largo = uxEditor == 1 && uxOp >= 0 && triEditorLargo(uxOp), assa;
+  float gt = gfx_opacidade_grupo, g0 = gt * (1 - pgSuave(fmaxf(guiaVis, tourVis) / 0.6f));   // o guia e o tour cobrem a tela
   float e = r2Ent, a = 0.25f + 0.75f * e, d = red ? 0.0f : (1.0f - e) * (float)r2Dir;
+  GfxRect c[4], b, in;
   r2Colunas(n, c);
+  b = c[2]; in = largo ? triInspR() : c[3];
+  b.x += 24.0f * d; in.x += 38.0f * d;
+  assa = e >= 1.0f && !largo;
+  pgBaseQuem = 3 + n;
+  if (!assa || !pgBaseUsar()) { ajFundo(); r2Ilhas(c, n, b, in, a); if (assa) pgBaseGuardar(); }
+  ajPalcoSemFundo = 1;
   gfx_opacidade_grupo = g0;
   if (!n) r2Botoes(1); else r2Caminho(1);
   r2Secoes(c[0], n > 0);
-  if (triUtil) r2Utilitario(c, modal);
-  else {
-    GfxRect b = c[2], in = c[3];
-    b.x += 24.0f * d; in.x += 38.0f * d;
-    if (!n) r2Submenus(b, a);
-    else if (n == 3) {
-      r2Lista(c[1], triPai, -1, R2_CAMINHO, triSubmenu, 1);
-      r2Lista(b, triPai, triSubmenu, R2_VIVA, -1, a);
-    } else {
-      r2Lista(c[1], triPai, -1, R2_VIVA, -1, 1);
-      if (TELA[focoItem].tipo == IT_SUB) r2Lista(b, focoItem, -1, R2_PREVIA, -1, a);
-      else if (TELA[focoItem].tipo == IT_ROT) r2Lista(b, triPai, focoItem, R2_PREVIA, -1, a);
-    }
-    if (!ed) r2Inspetor(in, n, a);
+  if (!n) r2Submenus(b, a);
+  else if (n == 3) {
+    r2Lista(c[1], triPai, -1, R2_CAMINHO, triSubmenu, 1);
+    r2Lista(b, triPai, triSubmenu, R2_VIVA, -1, a);
+  } else {
+    r2Lista(c[1], triPai, -1, R2_VIVA, -1, 1);
+    if (TELA[focoItem].tipo == IT_SUB) r2Lista(b, focoItem, -1, R2_PREVIA, -1, a);
+    else if (TELA[focoItem].tipo == IT_ROT) r2Lista(b, triPai, focoItem, R2_PREVIA, -1, a);
+    else r2Revela(b, a);
   }
-  // O editor cobre o inspetor ate o popup (lote 3) sair da propria linha.
-  if (ed || ajPenParentEditor >= 0) {
-    GfxRect m = triInspR();
-    float k = anim_suave(triEditorF);
-    ponteiro_camada();
-#ifdef NV_TOUCH_UI
-    ajToqueCamada();
-#endif
-    if (ajPenParentEditor >= 0) { ajIlha(m, NV_R_ISLAND, 1, 0); triParentalEscolha(m); }
-    else {
-      gfx_opacidade_grupo = g0 * k;
-      gfx_transformar(m.x, m.y, 1.0f, 0.0f, 16.0f * (1.0f - k));
-      if (largo) aj2DesenharEditor();
-      else if (ajPaleta(uxOp)) { ajIlha(m, NV_R_ISLAND, 1, 0); triPaletaBlade(m); }
-      else triEditor(m);
-      gfx_sem_transformar();
-    }
-  }
-  gfx_opacidade_grupo = g0;
+  r2Inspetor(in, n, g0, a);
+  ajPalcoSemFundo = ultimo;
+  gfx_opacidade_grupo = gt;
 }

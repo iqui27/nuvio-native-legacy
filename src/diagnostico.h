@@ -15,6 +15,31 @@ void diagnostico_iniciar(void);
 void diagnostico_abrir_velocidade(void);
 // UI thread: stop an active speed test before opening playback/mini player.
 void diagnostico_cancelar_vazao(void);
+// O TESTE DENTRO DA PAUSA (senseui.c): o mesmo teste rapido da tela, com o
+// player aberto e o video parado. `iniciar` pede (e repete); `ler` devolve o
+// estado do quadro e dispara o pedido que esperava o fio anterior; `encerrar`
+// cancela. Todos no fio de desenho.
+enum { DIAG_VP_NADA = 0, DIAG_VP_MEDINDO, DIAG_VP_PRONTO, DIAG_VP_SEM_MEDIDA };
+typedef struct {
+  int estado;
+  char fonte[64];          // add-on da fonte que esta sendo baixada
+  int segundo, janela;     // "6 de 8 s"
+  int kbps;                // ao vivo, ou a mediana no resultado; -1 = sem amostra
+  int esperaMs;            // do pedido ao primeiro byte; -1 = ainda nao chegou
+  int p20Kbps, otimoKbps;
+  char otimo[96], maximo[96], medidas[96];
+  const char *motivo, *detalhe;   // sem medida: ja traduzidos
+} DiagVazaoPausa;
+void diagnostico_vazao_pausa_iniciar(void);
+void diagnostico_vazao_pausa_ler(DiagVazaoPausa *o);
+void diagnostico_vazao_pausa_encerrar(void);
+int  diagnostico_vazao_na_pausa(void);
+// Fio da medida (rede.c, streamfitdiag.c): um segundo inteiro baixado e o tempo
+// ate o primeiro byte (-1 = sem novidade).
+void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs);
+// O objetivo com que a tela nasce, guardado nesta TV (0 = Qualidade).
+int  diagnostico_objetivo(void);
+void diagnostico_definir_objetivo(int modo);
 void diagnostico_recuperar_checkpoint(void);
 void diagnostico_evento(const SDL_Event *e);
 void diagnostico_atualizar(float dt, Uint32 agora);

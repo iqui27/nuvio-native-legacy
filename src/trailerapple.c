@@ -142,17 +142,33 @@ static int lerDisco(Entrada *e) {
   fclose(f);
   return 1;
 }
-static void gravarDisco(const Entrada *e) {
-  char c[600];
+static int gravarTextoAtomico(const char *caminho, const char *texto) {
+  char tmp[640];
   FILE *f;
+  size_t n;
+  int ok;
+  if (!caminho || !caminho[0] || !texto) return 0;
+  if (snprintf(tmp, sizeof tmp, "%s.tmp", caminho) >= (int)sizeof tmp) return 0;
+  f = fopen(tmp, "w");
+  if (!f) return 0;
+  n = strlen(texto);
+  ok = fwrite(texto, 1, n, f) == n;
+  if (fclose(f)) ok = 0;
+  if (ok && rename(tmp, caminho)) ok = 0;
+  if (!ok) remove(tmp);
+  return ok;
+}
+
+static void gravarDisco(const Entrada *e) {
+  char c[600], txt[2200];
   caminhoDisco(e->imdb, c, sizeof c);
-  if (!c[0] || !(f = fopen(c, "w"))) return;
+  if (!c[0]) return;
   // Terceira linha: a variante de midia da Samsung ("-" na LG, que monta o
   // reduzido do master em disco). Cache antigo sem ela e refeito (ver
   // trailerapple_pedir).
-  fprintf(f, "%ld\n%s\n%s\n%s\n", e->expira, e->url[0] ? e->url : "-", e->toca[0] && strncmp(e->toca, "file://", 7) ? e->toca : "-", e->audio);
-  fclose(f);
-  dados_marcar_sujo(1);   // IDBFS (Samsung): cache re-obtivel, descarga leve
+  snprintf(txt, sizeof txt, "%ld\n%s\n%s\n%s\n", e->expira, e->url[0] ? e->url : "-",
+           e->toca[0] && strncmp(e->toca, "file://", 7) ? e->toca : "-", e->audio);
+  if (gravarTextoAtomico(c, txt)) dados_marcar_sujo(1);   // cache re-obtivel, descarga leve
 }
 static int valido(const Entrada *e) { return e->respondeu && e->expira > (long)time(NULL); }
 
@@ -194,7 +210,7 @@ static int montarReduzido(const char *imdb, int teto, const char *audio, char *s
   char cm[600], cr[600], linha[2048];
   char melhorInf[2048] = "", melhorUri[1024] = "", melhorAudio[128] = "";
   int melhorW = 0, melhorAvc = 0;
-  FILE *f, *g;
+  FILE *f;
   char grupos[32][128];
   int nGrupos = 0;
 #ifdef NV_ANDROID
@@ -249,9 +265,10 @@ static int montarReduzido(const char *imdb, int teto, const char *audio, char *s
   }
   if (!melhorW) { fclose(f); return 0; }
   // Passo 2: escrever o reduzido com o grupo de audio da variante.
-  g = fopen(cr, "w");
-  if (!g) { fclose(f); return 0; }
-  fprintf(g, "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-INDEPENDENT-SEGMENTS\n");
+  char reduzido[8192];
+  size_t off = 0;
+  off += (size_t)snprintf(reduzido + off, sizeof reduzido - off,
+                          "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-INDEPENDENT-SEGMENTS\n");
   rewind(f);
   while (fgets(linha, sizeof linha, f)) {
     char grp[128], lg[16];
@@ -260,11 +277,20 @@ static int montarReduzido(const char *imdb, int teto, const char *audio, char *s
     atributo(linha, "GROUP-ID", grp, sizeof grp);
     atributo(linha, "LANGUAGE", lg, sizeof lg);
     if (melhorAudio[0] && !strcmp(grp, melhorAudio) &&
-        (!audio[0] || !lg[0] || !strncasecmp(audio, lg, 2))) { fputs(linha, g); break; }
+        (!audio[0] || !lg[0] || !strncasecmp(audio, lg, 2))) {
+      size_t l = strlen(linha);
+      if (off + l < sizeof reduzido) { memcpy(reduzido + off, linha, l); off += l; }
+      break;
+    }
   }
-  fputs(melhorInf, g);
-  fprintf(g, "%s\n", melhorUri);
-  fclose(g); fclose(f);
+  {
+    size_t l = strlen(melhorInf);
+    if (off + l < sizeof reduzido) { memcpy(reduzido + off, melhorInf, l); off += l; }
+  }
+  if (off && reduzido[off - 1] != '\n' && off + 1 < sizeof reduzido) reduzido[off++] = '\n';
+  off += (size_t)snprintf(reduzido + off, sizeof reduzido - off, "%s\n", melhorUri);
+  fclose(f);
+  if (off >= sizeof reduzido || !gravarTextoAtomico(cr, reduzido)) return 0;
   printf("[trailer] apple %s: variante %dpx %s (teto %d)\n", imdb, melhorW, melhorAvc ? "avc1" : "hvc1", teto);
   fflush(stdout);
   snprintf(saida, tam, "file://%s", cr);
@@ -686,8 +712,7 @@ static void *buscar(void *arg) {
   if (master) {
     char cm[600];
     caminhoMaster(p->chave, cm, sizeof cm, ".m3u8");
-    FILE *g = cm[0] ? fopen(cm, "w") : NULL;
-    if (g) { fputs(master, g); fclose(g); } else url[0] = 0;
+    if (!cm[0] || !gravarTextoAtomico(cm, master)) url[0] = 0;
   }
 #endif
   if (!master) url[0] = 0;

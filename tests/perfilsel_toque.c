@@ -8,11 +8,18 @@ static int selecionado = 1, total = 2, pinSnapshotConhecido = 1;
 const ContaPerfil *perfis_item(int i) { return i >= 0 && i < total ? &ps[i] : NULL; }
 int perfis_n(void) { return total; }
 int perfis_pin_snapshot_confirmado(void) { return pinSnapshotConhecido; }
+uint64_t perfis_identidade_geracao(void) { return 1; }
+int perfis_identidade_atual(uint64_t g) { return g == 1; }
 uint64_t perfis_sessao_geracao(void) { return 1; }
 int perfis_sessao_atual(uint64_t g) { return g == 1; }
 int perfis_indice_livre(void) { return total < CONTA_PERFIL_MAX ? total + 1 : 0; }
-static int editorOpened, editorAdd;
-void perfisedit_abrir(int add) { editorOpened++; editorAdd = add; }
+int ajustes_ps_fundo(void) { return PS_FUNDO_LISTRAS; }
+static int editorOpened, editorAdd, editorTV;
+void perfisedit_abrir(int opcoes) {
+  editorOpened++;
+  editorAdd = opcoes & PERFISEDIT_ADICIONAR;
+  editorTV = opcoes & PERFISEDIT_FLUXO00;
+}
 PerfilAcao perfis_acao(int i) {
   if (i < 0 || i >= total) return PERFIL_ACAO_NADA;
   if (ps[i].temPin) return PERFIL_ACAO_PIN;
@@ -73,6 +80,27 @@ int main(void) {
   eventoPin(SDLK_RIGHT); assert(pinFoco == PS_PIN_APAGAR);
   eventoPin(SDLK_7); eventoPin(SDLK_RETURN); assert(pin[0] == 0);  // delete
   eventoPin(SDLK_ESCAPE); assert(pinDe == -1);
+  // PR #1102 R2: Voltar por toque no PIN, sem teclado fisico.
+  pinDe = -1; preparando = verificando = concluido = 0;
+  selecionado = 1;
+  perfilAtivar(1, 2); assert(pinDe == 1);
+  eventoPin(SDLK_1); eventoPin(SDLK_2); assert(!strcmp(pin, "12"));
+  pinCancelarToque(0, 0);
+  assert(pinDe == -1 && !pin[0] && !verificando && !concluido && selecionado == 1);
+  perfilAtivar(1, 2); assert(pinDe == 1 && !pin[0]);
+  int verificacoesAntes = atomic_load(&verificacoes);
+  eventoPin(SDLK_1); eventoPin(SDLK_2); eventoPin(SDLK_3); eventoPin(SDLK_4);
+  assert(verificando && atomic_load(&verificacoes) <= verificacoesAntes + 1);
+  unsigned geracaoToque = atomic_load(&pinGeracao);
+  pinCancelarToque(0, 0);
+  assert(pinDe == -1 && !pin[0] && !verificando && !concluido && selecionado == 1);
+  assert(atomic_load(&pinGeracao) != geracaoToque);
+  usleep(20000);
+  assert(!atomic_load(&resultadoPin) && !concluido);
+  pinCancelarToque(0, 0); assert(pinDe == -1);
+  preparando = 1; pinDe = 1; pinCancelarToque(0, 0); assert(pinDe == 1);
+  preparando = 0; pinDe = -1;
+  puts("perfilsel R2: Voltar por toque sai do PIN, limpa digitos e invalida a verificacao");
   puts("perfilsel #289: 4th digit verifies, number keys, no OK key, blank cell skipped");
   preparando = 1; perfilAtivar(0, 1); assert(!concluido);
   preparando = 0; perfilAtivar(0, 2); assert(!concluido); // alvo antigo/identidade trocada
@@ -99,6 +127,8 @@ int main(void) {
   pinDe = -1; total = CONTA_PERFIL_MAX;
   assert(nFila() == CONTA_PERFIL_MAX && !podeAdicionar());
   botaoAtivar(0, 0); assert(editorOpened == 2);
-  botaoAtivar(1, 0); assert(editorOpened == 3 && !editorAdd);
+  botaoAtivar(1, 0); assert(editorOpened == 3 && !editorAdd && !editorTV);
+  p8Ativo = 1;
+  botaoAtivar(1, 0); assert(editorOpened == 4 && !editorAdd && editorTV);
   puts("profiles 2.1: add tile, manage footer, capacity and input guards pass");
 }

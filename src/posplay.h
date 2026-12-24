@@ -28,7 +28,13 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
                        int ehSerie, int idxCatalogo, int janelaSerie);
 int  posplay_visivel(void);
 int  posplay_aguarda_escolha(double eofSeg);
-int  posplay_sobre_video(void);   // 1 = cartao de proximo episodio sobre o video cheio
+int  posplay_sobre_video(void);   // 1 = overlay sobre video cheio (P5b e M9; zero recuo HW)
+// P5b sob P5c Avaliacao (F11-27/28): escurece o cartao a 55% e pausa a contagem.
+void posplay_pausar_por_avaliacao(int ativo);
+int  posplay_pausado_por_avaliacao(void);
+void posplay_definir_escurecer(float fator);
+// 1 = Play/Pause/Espaco deve seguir sempre ao player (nunca consumido por posplay).
+int  posplay_quer_play_pause(void);
 // A regra do FILME sozinha, sem estado: 1 quando os relacionados devem subir.
 // `creditosSeg` e o marcador (0 = nenhum). Nunca antes da metade da duracao;
 // marcador fora do ultimo quarto e recusado (#115). posplay_atualizar soma a

@@ -54,6 +54,10 @@ const CatItem *ctx_titulo(void);
 // espelho), "Mover para categoria" e, quando da, "Marcar como assistido". O
 // toque na linha abre o titulo, como antes.
 void ctx_abrir_salvo(const CatItem *titulo);
+// O menu nasce esperando soltar o OK que o abriu. Quem abre sem OK na mao (a
+// tecla Menu, ou o OK longo medido na soltura) avisa aqui; sem isto o primeiro
+// OK dentro do menu nao faria nada.
+void ctx_ok_solto(void);
 // O MESMO MENU NAS ABAS ATIVIDADE E AMIGOS do painel (modo social). Com IMDb
 // sao as acoes do titulo do modo painel (sem "Mover para categoria") e, por
 // ultimo, as `extras` da linha; sem IMDb (a linha de um amigo: `titulo` e o
@@ -75,6 +79,14 @@ typedef struct {
   int juntaAssistido;
 } CtxExtra;
 void ctx_abrir_social(const CatItem *titulo, const CtxExtra *extras, int n);
+// A linha da Dock dona do menu social (Atividade/Amigos/Avisos): o menu nasce
+// abaixo dela. Rect vazio (w 0) volta ao menu de sempre.
+void ctx_painel_ancora(GfxRect r);
+// A legenda do menu (a frase da linha; "" = o titulo do item) e emLinha 1 = as
+// acoes lado a lado dentro da lista (Avisos, D5-08): ctx_painel_t e a mola 0..1
+// com que o hospedeiro abre o vao de 122 (0 fora desse modo).
+void  ctx_painel_titulo(const char *titulo, int emLinha);
+float ctx_painel_t(void);
 int  ctx_pediu_extra(void);
 // A LINHA EXPANDIDA DO PAINEL DE SALVOS (dono, 06/10): o menu da lista de Salvos
 // nao flutua — a linha em foco se abre DENTRO do painel (acordeao). ctx_inline_t
@@ -84,6 +96,8 @@ int  ctx_pediu_extra(void);
 // a meta, notas, sinopse e as pilulas de acao, tudo com o alfa `a`.
 // ctx_inline_pedir(1) ANTES de ctx_abrir_salvo liga o modo (so a lista em linhas).
 void  ctx_inline_pedir(int on);
+// 1 (uma vez) quando o "Abrir" das acoes em linha da Dock foi escolhido.
+int   ctx_pediu_abrir_painel(void);
 float ctx_inline_t(void);
 float ctx_estilo_t(void);   // 0..1: abertura da pagina de estilos
 float ctx_inline_altura(float w, float faixaH);
@@ -126,6 +140,25 @@ int ctx_estilo_rect(GfxRect *out);
 // menu nasce ao lado e o poster volta por cima do veu, como na home. Sem arte
 // nem caixa valida, o menu abre no meio, como ctx_abrir quando nao ha cartaz.
 void ctx_abrir_cartaz(int indice, GfxRect r, const char *arte);
+// Fluxo 06 (B6-01): menu de contexto do cartaz na Biblioteca — sempre solido
+// ($glass-solid), veu 42%, ordem fixa com "Mais assim" focado e "Remover dos
+// Salvos" por ultimo.
+void ctx_abrir_cartaz_bib(int indice, GfxRect r, const char *arte);
+// Fluxo 06 (B4-07): menu de contexto do titulo dentro de uma lista aberta —
+// sempre solido ($glass-solid), veu 42%, kicker "Na lista · <listaNome>",
+// foco inicial neutro em "Abrir". Com `podeEditar == 0` (lista de terceiros ou
+// somente leitura), omite as acoes de escrita (mover, nota, remover).
+enum {
+  CTX_ITEM_LISTA_NADA = 0,
+  CTX_ITEM_LISTA_ABRIR,
+  CTX_ITEM_LISTA_MOVER,
+  CTX_ITEM_LISTA_NOTA,
+  CTX_ITEM_LISTA_REMOVER
+};
+void ctx_abrir_item_lista(const CatItem *item, const char *listaNome,
+                          GfxRect cartaz, const char *arte, int podeEditar);
+// Consome e devolve uma vez a acao escolhida em B4-07 (CTX_ITEM_LISTA_*).
+int  ctx_pediu_item_lista_acao(void);
 // So o seletor "Adicionar a uma lista" do titulo `indice` (a pagina das
 // listas da pessoa, sem o menu do cartaz atras: Voltar fecha). Mesma condicao
 // da linha do menu: Trakt vinculado, filme ou serie com IMDb.
@@ -183,9 +216,15 @@ void ctx_centro_dica(float cx);
 // Titulos marcados para "Comparar com..." (ate 3 distintos).
 int  ctx_comparar_contar(void);
 void ctx_comparar_limpar(void);
+// Marca `ci` (indice `catIdx` do catalogo); com dois ou mais, abre a comparacao.
+void ctx_comparar_somar(int catIdx, const CatItem *ci);
 // F06/F07: menu da fileira "Continuar assistindo" (folha 640 px P5 + P6).
 void ctx_abrir_continuar(int indice);
 int  ctx_cobre_ilha(void);
+// Os menus da Biblioteca (titulo, titulo na lista, lista) escurecem a tela com
+// o relogio junto, em vez de esconde-lo. ctx_veu: alfa desse veu neste quadro.
+int  ctx_sob_relogio(void);
+float ctx_veu(void);
 int  ctx_pediu_reproduzir(int *indiceOut);
 void ctx_f06_abrir_teste(const CatItem *item, const char *progresso, int armado);
 int  ctx_f06_ativo(void);

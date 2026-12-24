@@ -6,7 +6,8 @@
 // O QUE ESTA LIGADO DE VERDADE: o login do Trakt e do Simkl (o mesmo codigo de
 // Ajustes), o nome digitado no teclado da TV e o que ficou gravado em
 // comecar.txt. O QUE AINDA NAO: nome e cor so valem para a saudacao do resumo —
-// nao criam nem renomeiam o perfil da conta. Conta Stremio (link de
+// nao criam nem renomeiam o perfil da conta. Na TV, selecionar um avatar e
+// concluir salva a receita local do perfil. Conta Stremio (link de
 // autenticacao) e AIOManager (link digitado no celular) importam via
 // importarfluxo.h. O "Perfil infantil" do passo 1 e a marca de
 // perfilinfantil.h, que barra o guia de TV ao vivo e o Reproduzir acima de 10

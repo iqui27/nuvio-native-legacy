@@ -206,10 +206,11 @@ static void uxAbrirEditor(int op) {
     }
     iptvListaSessao=nv_perfil_sessao_ler();
   }
+  if(op==AJ_IPTV_ACOES && ajIptvLinhaPropria())ajIptvAlvoAtual();
   uxOp = op; uxOriginal = uxValorAtual(op); uxPendente = uxOriginal;
   if(op==AJ_IPTV_CONTA || ajIptvGerenciador(op))iptvListaSessao=nv_perfil_sessao_ler();
   if(ajIptvGerenciador(op))iptvTipoPagina=ajIptvTipo(op);
-  uxEditor = inativa(op) ? 2 : 1;
+  uxEditor = inativa(op) ? 2 : 1; afDepFoco = 0;
 #if defined(NV_DESKTOP_UI) && defined(__APPLE__)
   // Simple catalog choices use Cocoa tracking; complex editors retain their routes.
   if (layout_desktop_ativo() && uxEditor == 1 && OPCOES[op].tipo == OP_ESCOLHA &&
@@ -239,6 +240,12 @@ static int ajIptvSelecionarAlvo(void) {
   }
   return 0;
 }
+// A conta escolhida vira o alvo das acoes e da remocao (linhas da propria pagina).
+static int ajIptvAlvoAtual(void) {
+  if(!iptv_conta_selecionada(&iptvAlvo))return 0;
+  iptvAlvoSessao=nv_perfil_sessao_ler();return 1;
+}
+static int ajIptvLinhaPropria(void) { return triBladeLayout() && (focoOp==AJ_IPTV_REMOVER || focoOp==AJ_IPTV_ACOES); }
 static void ajIptvListaAbrir(int tipo) {
   ajIptvLimparForm();
   int op=AJ_IPTV_LISTA_XTREAM+tipo-IPTV_XTREAM;
@@ -249,6 +256,7 @@ static void ajIptvNovaAbrir(int op) {
   int tipo=ajIptvTipo(op);
   if(iptv_contas(NULL,0)>=IPTV_MAX_CONTAS) { uxNotificar("Não foi possível agora. Tente novamente.");return; }
   uxCancelar();ajIptvLimparForm();
+  if(triBladeLayout()) { afCtAbrir(tipo);return; }
   iptvForm.tipo=tipo;iptvForm.nova=iptvForm.ativa=1;
   iptvForm.sessao=nv_perfil_sessao_ler();
   iptvTipoPagina=tipo;valor[AJ_IPTV_ATIVA]=0;
@@ -264,6 +272,7 @@ static void ajIptvNovaAbrir(int op) {
 static void ajIptvVoltar(void) {
   int op=uxEditor?uxOp:-1;
   uxCancelar();
+  if((op==AJ_IPTV_EXCLUIR || op==AJ_IPTV_ACOES) && ajIptvLinhaPropria())return;   // aberto da propria linha
   if(op==AJ_IPTV_EXCLUIR) { uxAbrirEditor(AJ_IPTV_ACOES);return; }
   if(op==AJ_IPTV_ACOES) { ajIptvListaAbrir(iptvTipoPagina);return; }
   if(ajIptvGerenciador(op)) { iptvTipoPagina=0;return; }
@@ -272,7 +281,7 @@ static void ajIptvVoltar(void) {
   int tipo=iptvForm.tipo,nova=iptvForm.nova;
   ajIptvLimparForm();teclado_esquecer();
   if(nova)ajIptvListaAbrir(tipo);
-  else if(ajIptvSelecionarAlvo())uxAbrirEditor(AJ_IPTV_ACOES);
+  else if(ajIptvSelecionarAlvo()) { focarOpcao(AJ_IPTV_LISTA_XTREAM+tipo-IPTV_XTREAM);uxAbrirEditor(AJ_IPTV_ACOES); }
   else ajIptvListaAbrir(tipo);
 }
 static void ajIptvEsquecer(const IptvConta *c) {
@@ -300,7 +309,7 @@ static void ajIptvSalvar(void) {
     if(iptv_conta_remover(&c)) { ajIptvEsquecer(&c);iptv_conta_selecionar(anterior); }
     ajIptvEspelhar();uxNotificar("Não foi possível salvar. O valor anterior foi mantido.");return;
   }
-  ajIptvEspelhar();guia_recarregar(1);registro_aviso_legal();
+  ajIptvEspelhar();guia_recarregar(1);registro_aviso_legal_conta(ajIptvNome(iptv_conta_indice()));
   ajIptvListaAbrir(tipo);uxNotificar("Ajuste salvo nesta TV.");
 }
 static int uxRiscoFinal(int op, int novo) {
@@ -339,7 +348,7 @@ static void uxAplicar(void) {
       uxCancelar();ajIptvLimparForm();iptvForm.tipo=iptvAlvo.tipo;iptvForm.sessao=iptvAlvoSessao;
       focarOpcao(AJ_IPTV_NOME);scrollY=velY=0;return;
     }
-    if(!uxPendente) { uxAbrirEditor(AJ_IPTV_ACOES);return; }
+    if(!uxPendente) { if(ajIptvLinhaPropria())uxCancelar();else uxAbrirEditor(AJ_IPTV_ACOES);return; }
     IptvConta c;
     if(!iptv_conta_remover(&c)) { uxNotificar("Não foi possível agora. Tente novamente.");return; }
     ajIptvEsquecer(&c);ajIptvEspelhar();guia_recarregar(1);ajIptvListaAbrir(c.tipo);return;
@@ -487,6 +496,10 @@ static int uxEvento(SDL_Keycode k) {
       }
       if (k == SDLK_UP || k == SDLK_DOWN) return 1;
     }
+    if (uxEditor == 2 && triBladeLayout()) {   // a pergunta da TV: ver o ajuste necessario ou fechar
+      if (k == SDLK_LEFT || k == SDLK_RIGHT) afDepFoco = k == SDLK_RIGHT && uxRequisito(uxOp) >= 0;
+      if (uxOk(k) && afDepFoco) { uxCancelar(); return 1; }
+    } else
     if (k == SDLK_RIGHT && uxTemPadrao(uxOp)) { uxRodape = 1; return 1; }
     if (k == SDLK_LEFT) { uxRodape = 0; return 1; }
     if (uxOk(k)) {
@@ -528,7 +541,7 @@ static int uxEvento(SDL_Keycode k) {
   }
   if(iptvForm.tipo && uxVoltar(k)) { ajIptvVoltar();return 1; }
   if (uxVoltar(k) && uxVeioBusca && uxRetornarOp < 0) {
-    uxPediuBusca = 2; uxVeioBusca = 0; return 1;
+    uxVoltarBusca(); return 1;
   }
   // #339: o segmentado "Painel | Lista" do cabecalho da categoria (Cima na
   // primeira linha). OK troca; a Direita escolhe Lista e a Esquerda Painel (no

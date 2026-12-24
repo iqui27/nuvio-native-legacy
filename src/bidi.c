@@ -182,35 +182,11 @@ static unsigned espelho(unsigned c) {
   return c;
 }
 
-int bidi_visual_utf8(const char *in, char *out, size_t tam) {
-  return bidi_visual_utf8_ex(in, out, tam, NULL, NULL);
-}
-
-int bidi_visual_utf8_ex(const char *in, char *out, size_t tam, TemGlifo tem, void *ctx) {
-  static const unsigned char vazio[1] = { 0 };
-  const unsigned char *s = in ? (const unsigned char *)in : vazio;
-  unsigned cp[BIDI_MAX], sh[BIDI_MAX];
-  int ini[BIDI_MAX + 1], tp[BIDI_MAX], nivel[BIDI_MAX], ord[BIDI_MAX];
-  int n = 0, i, len, achou = 0, ncl = 0, p, m, maxN = 0, minImp = 255;
-  size_t o = 0;
-  if (!tam) return 0;
-  // Fast path: scan for any Hebrew/Arabic codepoint.
-  for (i = 0; s[i];) {
-    unsigned c = decodificar(s + i, &len);
-    if (precisa(c)) achou = 1;
-    i += len;
-    n++;
-  }
-  if (!achou) {
-    size_t b = (size_t)i;
-    if (b >= tam) goto cru;
-    memcpy(out, s, b + 1);
-    return 0;
-  }
-  if (n > BIDI_MAX) goto cru;
-  n = 0;
-  for (i = 0; s[i];) { cp[n++] = decodificar(s + i, &len); i += len; }
-  n = moldar(cp, n, sh, tem, ctx);
+// Analise direcional comum ao desenho e a navegacao do cursor. Preenche
+// inicios de cluster, niveis e ordem visual dos clusters de uma linha logica.
+static int analisar(const unsigned *sh, int n, int *ini, int *nivel, int *ord) {
+  int tp[BIDI_MAX];
+  int i, ncl = 0, p, maxN = 0, minImp = 255;
   // Clusters: a base plus the combining marks that follow it.
   for (i = 0; i < n; i++)
     if (i == 0 || !marca(sh[i])) ini[ncl++] = i;
@@ -295,6 +271,39 @@ int bidi_visual_utf8_ex(const char *in, char *out, size_t tam, TemGlifo tem, voi
         for (a = i, b = j - 1; a < b; a++, b--) { int t = ord[a]; ord[a] = ord[b]; ord[b] = t; }
         i = j;
       } }
+  return ncl;
+}
+
+int bidi_visual_utf8(const char *in, char *out, size_t tam) {
+  return bidi_visual_utf8_ex(in, out, tam, NULL, NULL);
+}
+
+int bidi_visual_utf8_ex(const char *in, char *out, size_t tam, TemGlifo tem, void *ctx) {
+  static const unsigned char vazio[1] = { 0 };
+  const unsigned char *s = in ? (const unsigned char *)in : vazio;
+  unsigned cp[BIDI_MAX], sh[BIDI_MAX];
+  int ini[BIDI_MAX + 1], nivel[BIDI_MAX], ord[BIDI_MAX];
+  int n = 0, i, len, achou = 0, ncl = 0, m;
+  size_t o = 0;
+  if (!tam) return 0;
+  // Fast path: scan for any Hebrew/Arabic codepoint.
+  for (i = 0; s[i];) {
+    unsigned c = decodificar(s + i, &len);
+    if (precisa(c)) achou = 1;
+    i += len;
+    n++;
+  }
+  if (!achou) {
+    size_t b = (size_t)i;
+    if (b >= tam) goto cru;
+    memcpy(out, s, b + 1);
+    return 0;
+  }
+  if (n > BIDI_MAX) goto cru;
+  n = 0;
+  for (i = 0; s[i];) { cp[n++] = decodificar(s + i, &len); i += len; }
+  n = moldar(cp, n, sh, tem, ctx);
+  ncl = analisar(sh, n, ini, nivel, ord);
   for (m = 0; m < ncl; m++) {
     int cl = ord[m], k;
     for (k = ini[cl]; k < ini[cl + 1]; k++) {
@@ -317,4 +326,38 @@ cru: {
     out[b] = 0;
     return -1;
   }
+}
+// Ordem visual logica para navegacao do cursor. Diferente de
+// bidi_visual_utf8_ex, nao molda nem funde lam-alef: ordVisual recebe os
+// indices dos pontos de codigo logicos na ordem esquerda->direita e nivelCp o
+// nivel resolvido de cada um. Devolve a contagem, 0 sem hebraico/arabe ou -1
+// quando a entrada/os vetores passam do limite.
+int bidi_ordem_visual_utf8(const char *in, int *ordVisual, int *nivelCp, int max) {
+  const unsigned char *s = (const unsigned char *)in;
+  unsigned cp[BIDI_MAX];
+  int ini[BIDI_MAX + 1], nivel[BIDI_MAX], ord[BIDI_MAX];
+  int n = 0, i, len, achou = 0, ncl, m, outN = 0;
+  if (!s || !ordVisual || !nivelCp || max <= 0) return -1;
+  for (i = 0; s[i];) {
+    unsigned c = decodificar(s + i, &len);
+    if (precisa(c)) achou = 1;
+    if (n >= BIDI_MAX || n >= max) return -1;
+    cp[n++] = c;
+    i += len;
+  }
+  if (!achou) return 0;
+  ncl = analisar(cp, n, ini, nivel, ord);
+  for (i = 0; i < n; i++) nivelCp[i] = 0;
+  for (i = 0; i < ncl; i++) {
+    int k;
+    for (k = ini[i]; k < ini[i + 1]; k++) nivelCp[k] = nivel[i];
+  }
+  for (m = 0; m < ncl; m++) {
+    int cl = ord[m], k;
+    for (k = ini[cl]; k < ini[cl + 1]; k++) {
+      if (outN >= max) return -1;
+      ordVisual[outN++] = k;
+    }
+  }
+  return outN;
 }

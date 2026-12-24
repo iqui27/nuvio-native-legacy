@@ -6,6 +6,7 @@
 // tem de ser ESTAVEL de uma chamada para a outra (a montagem da home nao pode
 // trocar o baralho de um quadro para o outro) e diferente da ordem da lista.
 #include "colecoes.h"
+int perfis_ativo(void) { return 1; }
 #include "fileiras.h"
 #include "nvtmp.h"
 #include <assert.h>

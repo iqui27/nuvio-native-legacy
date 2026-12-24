@@ -36,7 +36,8 @@ typedef struct {
   char nivel;         // 'A', 'B' ou 0
   char plat[12];
   char fonte[12];     // mesma parecida diferente nenhuma
-  int anf, on, alc, cel;
+  int anf, on, alc, cel, celOn; // cel = pareado na sala, celOn = conectado agora
+  int infantil;       // 1 = perfil infantil (chat/frases desligados, P-20/P-21)
 } JsMembro;
 
 typedef struct {
@@ -47,7 +48,9 @@ typedef struct {
   double delta;       // op == "seek": quanto pulou (s)
   double autoMs;      // lobby do proximo episodio: comeca sozinho neste instante (servidor)
   char esperando[JSP_MEMBROS][JSP_ID]; int nEsperando;
-  double prazo;       // servidor ms
+  double prazo;       // servidor ms (N05 espera por quem carrega/caiu)
+  double controleEm;  // servidor ms (N02 transferencia de controle, P-14)
+  char proximoAnf[JSP_ID]; // sucessor confirmado pelo servidor (P-07/P-14)
   JsMembro m[JSP_MEMBROS]; int n;
   int controleAnf;    // 1 = "so o anfitriao controla"
   int max;
@@ -71,6 +74,7 @@ typedef struct {
   char av[256];             // pedido
   char txt[256];            // chat
   int prazo, dur;           // aviso esperando (s), fim (s de sala)
+  unsigned qrGen;           // geracao opcional ecoada em JSM_CELULAR (0 = legado)
   JsMembro membro;
 } JsMsg;
 
@@ -92,7 +96,11 @@ int jsp_aceitar(char *b, size_t n, const char *quem, int ok);
 int jsp_sair(char *b, size_t n);
 // Pede o codigo curto do QR do celular (8 caracteres, uso unico, 10 min).
 // `chat` 0 = o perfil nao deixa texto livre (a sala desliga sozinha no infantil).
-int jsp_celular(char *b, size_t n, int chat);
+int jsp_celular(char *b, size_t n, int chat, unsigned geracao);
+// Moderacao do anfitriao (P-03): acao = JSP_MOD_REMOVER (N13) ou JSP_MOD_ANFITRIAO (N14).
+#define JSP_MOD_REMOVER   "remover"
+#define JSP_MOD_ANFITRIAO "anfitriao"
+int jsp_moderar(char *b, size_t n, const char *acao, const char *quem);
 
 // A impressao em JSON para POST /v1/sala ("imp":{...}), sem URL por construcao.
 int jsp_impressao(char *b, size_t n, const JsImpressao *i);

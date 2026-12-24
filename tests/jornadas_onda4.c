@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "caca.h"
+#include "spotpessoa.h"
 #include "cacavisto.h"
 #include "catalogo.h"
 #include "colecoes.h"
@@ -33,8 +34,16 @@
 #include "trilhas.h"
 
 // ------------------------------------------------------------ ambiente de teste
+typedef struct {
+  int alvo, revisao;
+  PonteiroFn focar, ativar;
+} Clique;
+
 #ifndef ONDA4_STUBS
 extern char gDir[256];
+extern Clique clique;
+extern char mensagem[256];
+extern const char *chaveTeste;
 extern char gConta[64];
 extern int  gPerfil;
 extern int  gConqLig, gAvisoLig;
@@ -47,6 +56,9 @@ void mock_add_film(int perfil, const char *imdb, const char *titulo, int ano,
 
 #ifdef ONDA4_STUBS
 char gDir[256];
+Clique clique;
+char mensagem[256];
+const char *chaveTeste = "";
 char gConta[64] = "onda4user";
 int  gPerfil = 0;
 int  gConqLig = 1, gAvisoLig = 1;
@@ -92,7 +104,12 @@ int dados_gravar(const char *nome, const char *s) {
 }
 
 const char *sessao_usuario(void) { return gConta; }
+const ContaPerfil *perfis_item_ativo(void) { return NULL; }
+int ajustes_relogio_ligado(void) { return 0; }
+void plrilha_hora_atual(char *s, size_t n) { snprintf(s,n,"12:00"); }
 int perfis_ativo(void) { return gPerfil; }
+float ajustes_acento_tinta(float *r, float *g, float *b) { *r = *g = *b = .5f; return 1; }
+TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return TXT_BODY; }
 int ajustes_conquistas(void) { return gConqLig; }
 int ajustes_conquistas_aviso(void) { return gAvisoLig; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
@@ -193,6 +210,7 @@ int diario_nome(const char *id, char *tit, size_t tt, int *ano, char *poster, si
 }
 unsigned diario_geracao(int perfil) { (void)perfil; return gDiarioGen; }
 
+int cat_n(void) { return gNFilms; }
 int cat_indice_por_imdb(const char *imdb) {
   if (!imdb) return -1;
   for (int i = 0; i < gNFilms; i++) if (!strcmp(gFilms[i].imdb, imdb)) return i;
@@ -252,7 +270,7 @@ int recomenda_cabecalhos_local(const char **cab, char *aut, size_t na, char *via
 }
 int recomenda_alcance(void) { return 0; }
 const char *nuvem_trakt_cliente(void) { return ""; }
-const char *desc_chave_tmdb(void) { return ""; }
+const char *desc_chave_tmdb(void) { return chaveTeste; }
 const char *desc_tmdb_idioma(void) { return "pt-BR"; }
 int col_extra_definir_grupo(const char *grupo, const ColFolder *v, int n) {
   (void)grupo; (void)v; (void)n;
@@ -274,7 +292,8 @@ char *rede_postar_st(const char *url, int s, const char *const *h, const char *b
 }
 
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int id, int t) {
-  (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)id; (void)t;
+  (void)x; (void)y; (void)w; (void)h;
+  if (id == clique.alvo) clique = (Clique){id, t, f, a};
 }
 float plrui_kicker(const char *s, float x, float y, int r, int g, int b, float a) {
   (void)x; (void)y; (void)r; (void)g; (void)b; (void)a;
@@ -311,9 +330,16 @@ void gfx_sem_transformar(void) {}
 void gfx_tamanho_tela(int *w, int *h) { if (w) *w = 1920; if (h) *h = 1080; }
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return 1.0f; }
+float gfx_escala_txt(void) { return 1.f; }
 float gfx_escala_txt_entrar(void) { return 1.0f; }
 void  gfx_escala_sair(float anterior) { (void)anterior; }
 float gfx_escala_tela_txt(void) { return 1.0f; }
+float gfx_tex_aspect_atual;
+float tex_aspecto(const char *p) { (void)p; return 1; }
+int gfx_efeitos_minimos(void) { return 0; }
+GLuint gfx_desfocado_tela(GLuint src, const char *chave, float raio) {
+  (void)src; (void)chave; (void)raio; return 0;
+}
 int   ajustes_vidro(void) { return 0; }
 void  gfx_sombra_sob(GfxRect s, float f, float p, float ra, float cr, float cg, float cb,
                      float ca, GfxRect pain, float rp, float ap) {
@@ -356,7 +382,8 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y,
                       float w, float l, float a, int m) {
-  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)l; (void)a; (void)m;
+  (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)l; (void)a; (void)m;
+  snprintf(mensagem, sizeof mensagem, "%s", s);
   return 0.0f;
 }
 float t21_margem(void) { return 148.0f; }
@@ -403,6 +430,152 @@ static void conferir_geometria(const char *onde) {
     }
   }
 }
+
+static char *buscar_pessoa(const char *url) {
+  if (!strstr(url, "&query=gre")) return NULL;
+  return strdup("{\"results\":[{\"id\":45400,\"name\":\"Greta Gerwig\","
+                "\"known_for\":[{\"id\":346698,\"media_type\":\"movie\"}]}]}");
+}
+
+static void esperar_pessoa(void) {
+  for (int i = 0; i < 1000 && !nPessoas; i++) {
+    conquistas_atualizar(1.f / 60, SDL_GetTicks());
+    usleep(1000);
+  }
+  assert(nPessoas == 1 && resultados[0].tmdb == 45400);
+}
+
+#ifdef NV_DESKTOP_UI
+static void buscar_texto(const char *s) {
+  SDL_Event e = {.type = SDL_TEXTINPUT};
+  snprintf(e.text.text, sizeof e.text.text, "%s", s);
+  conquistas_evento(&e);
+}
+
+static void abrir_busca(void) {
+  conquistas_abrir_jornadas(-1);
+  foco = B_JOR_CACAR;
+  tecla(SDLK_RETURN);
+  assert(conquistas_editando_pessoa());
+}
+
+static void tecla_linux(SDL_Scancode scancode) {
+  // main.c normaliza Backspace e Escape como AC_BACK e preserva o scancode.
+  SDL_Event e = {.type = SDL_KEYDOWN};
+  e.key.keysym.sym = SDLK_AC_BACK;
+  e.key.keysym.scancode = scancode;
+  conquistas_evento(&e);
+}
+
+static void teste_backspace(void) {
+  abrir_busca();
+  buscar_texto("Gretx");
+  tecla_linux(SDL_SCANCODE_BACKSPACE);
+  assert(conquistas_editando_pessoa() && !strcmp(consulta, "Gret"));
+  tecla_linux(SDL_SCANCODE_ESCAPE);
+  assert(view == V_HUB && foco == B_JOR_CACAR);
+  abrir_busca();
+  buscar_texto("Gret");
+  tecla_linux(NV_SCANCODE_BACK);
+  assert(view == V_HUB && foco == B_JOR_CACAR);
+  puts("ok Linux Backspace Gretx -> Gret, Escape e Back remoto voltam ao hub");
+}
+
+static void clicar(int id) {
+  clique = (Clique){.alvo = id};
+  conferir_geometria("clique");
+  assert(clique.focar && clique.ativar);
+  clique.focar(id, clique.revisao);
+  clique.ativar(id, clique.revisao);
+}
+
+static void teste_mouse(void) {
+  conquistas_abrir_jornadas(-1);
+  int antes = caca_n();
+  clicar(B_JOR_NOVA);
+  assert(modalNova);
+  clicar(B_FECHAR);
+  assert(!modalNova && aberto && foco == B_JOR_NOVA && caca_n() == antes);
+  puts("ok mouse Nova trilha -> Fechar, foco restaurado e total preservado");
+}
+
+static void teste_fechar_teclado(void) {
+  conquistas_teste_esquecer();
+  conquistas_abrir_jornadas(-1);
+  int antes = caca_n();
+  int nt = caca_n_trilhas();
+  foco = B_JOR_NOVA;
+  tecla(SDLK_RETURN);
+  assert(modalNova && foco == B_MOD_ITEM0 && modalOff == 0 && nt > 2);
+  tecla(SDLK_DOWN);
+  assert(modalNova && foco == B_MOD_ITEM0 + 1 && modalOff == 0);
+  tecla(SDLK_UP);
+  assert(modalNova && foco == B_MOD_ITEM0 && modalOff == 0);
+  tecla(SDLK_UP);
+  assert(modalNova && foco == B_FECHAR && caca_n() == antes);
+  tecla(SDLK_DOWN);
+  assert(modalNova && foco == B_MOD_ITEM0 && modalOff == 0);
+  tecla(SDLK_UP);
+  assert(modalNova && foco == B_FECHAR);
+  tecla(SDLK_LEFT);
+  tecla(SDLK_RIGHT);
+  assert(modalNova && foco == B_FECHAR);
+  tecla(SDLK_RETURN);
+  assert(!modalNova && aberto && foco == B_JOR_NOVA && caca_n() == antes);
+  foco = B_JOR_NOVA;
+  tecla(SDLK_RETURN);
+  for (int i = 0; i < nt - 1; i++) tecla(SDLK_DOWN);
+  assert(modalNova && modalOff + (foco - B_MOD_ITEM0) == nt - 1 && foco != B_FECHAR);
+  int ultimo = foco;
+  tecla(SDLK_DOWN);
+  assert(modalNova && foco == ultimo);
+  for (int i = 0; i < nt - 1; i++) tecla(SDLK_UP);
+  assert(modalNova && foco == B_MOD_ITEM0 && modalOff == 0);
+  tecla(SDLK_UP);
+  assert(foco == B_FECHAR);
+  tecla(SDLK_ESCAPE);
+  assert(!modalNova && foco == B_JOR_NOVA);
+  puts("ok teclado Nova trilha -> Cima alcanca Fechar, Baixo volta a 1a trilha, OK fecha");
+}
+
+static void teste_portas(void) {
+  conquistas_teste_esquecer();
+  conquistas_abrir();
+  assert(hubSub == HUB_CONQUISTAS);
+  tecla(SDLK_TAB);
+  assert(hubSub == HUB_JORNADAS);
+  tecla(SDLK_ESCAPE);
+  assert(!aberto);
+  conquistas_abrir();
+  assert(aberto && hubSub == HUB_JORNADAS);
+  tecla(SDLK_ESCAPE);
+  assert(!aberto);
+  conquistas_abrir_grade();
+  assert(aberto && hubSub == HUB_CONQUISTAS && foco == inicial_conquistas());
+  puts("ok Perfil retoma Jornadas, menu abre Conquistas");
+}
+
+static void teste_transporte(void) {
+  chaveTeste = "TESTE";
+  abrir_busca();
+  buscar_texto("xyz");
+  conquistas_desenhar(SDL_GetTicks());
+  assert(!strcmp(mensagem, "Procurando…"));
+  for (int i = 0; i < 120; ++i) {
+    conquistas_atualizar(1.f / 60, SDL_GetTicks());
+    usleep(1000);
+  }
+  conquistas_desenhar(SDL_GetTicks());
+  printf("consulta xyz, 120 quadros, disparos=%d, mensagem=%s\n", spotpessoa_disparos(), mensagem);
+  fflush(stdout);
+  assert(spotpessoa_disparos() == 1 && !strcmp(mensagem, "Sem conexão. Tente novamente."));
+  for (int i = 0; i < 3; i++) tecla(SDLK_DELETE);
+  buscar_texto("gre");
+  esperar_pessoa();
+  assert(spotpessoa_disparos() == 2);
+  puts("ok falha de transporte, troca de termo -> Greta Gerwig no segundo disparo");
+}
+#endif
 
 static void srv_cache_nome(int perfil, char *out, size_t tam) {
   char hex[128];
@@ -518,11 +691,62 @@ static void teste_sugestoes_e_jornadas_hub(void) {
   const CqEntrada *e = cqregra_buscar(&s, "trilha:oscar-melhor-filme");
   assert(e && e->familia == CQ_FAM_PREMIO && e->vistos == 3 && e->total == 98);
 
-  // + Cacar pessoa dispara pediuBusca uma vez.
-  foco = B_JOR_CACAR;
-  ok();
-  assert(conquistas_pediu_busca() == 1);
-  assert(conquistas_pediu_busca() == 0);
+  // Caminho real com controle remoto e teclado fisico, sem mudar a tela do app.
+  conquistas_abrir();
+  assert(foco == B_JOR_VER);
+  tecla(SDLK_UP);
+  assert(foco == T_HUB_CONQ);
+  tecla(SDLK_RIGHT);
+  assert(!strcmp(conquistas_foco_chave(), "acao:cacar"));
+  assert(!conquistas_editando_pessoa());
+  tecla(SDLK_RETURN);
+  assert(conquistas_aberto() && conquistas_vista() == CONQUISTAS_VISTA_BUSCA);
+  assert(conquistas_editando_pessoa());
+  assert(!strcmp(conquistas_foco_chave(), "busca:tecla:a"));
+  conferir_geometria("cacar-vazio");
+  tecla(SDLK_RIGHT);
+  tecla(SDLK_RIGHT);
+  for (int linha = 0; linha < 3; linha++) tecla(SDLK_DOWN);
+  assert(!strcmp(conquistas_foco_chave(), "busca:tecla:x"));
+  tecla(SDLK_DOWN);
+  assert(!strcmp(conquistas_foco_chave(), "busca:tecla:espaco"));
+  for (int linha = 0; linha < 4; linha++) tecla(SDLK_UP);
+  tecla(SDLK_LEFT);
+  assert(!strcmp(conquistas_foco_chave(), "busca:tecla:a"));
+  SDL_Event digitar = { .type = SDL_TEXTINPUT };
+  snprintf(digitar.text.text, sizeof digitar.text.text, "s");
+  conquistas_evento(&digitar);
+  assert(!strcmp(consulta, "s"));
+  tecla(SDLK_DELETE);
+  assert(view == V_BUSCA && !consulta[0]);
+  snprintf(digitar.text.text, sizeof digitar.text.text, "gre");
+  conquistas_evento(&digitar);
+  esperar_pessoa();
+  for (int i = 0; i < 7; ++i) tecla(SDLK_RIGHT);
+  assert(!strcmp(conquistas_foco_chave(), "pessoa:45400"));
+  conferir_geometria("cacar-pessoa");
+  tecla(SDLK_ESCAPE);
+  assert(conquistas_aberto() && !strcmp(conquistas_foco_chave(), "acao:cacar"));
+  assert(!conquistas_editando_pessoa());
+
+  for (int papel = 0; papel < 2; papel++) {
+    tecla(SDLK_RETURN);
+    conquistas_evento(&digitar);
+    for (int i = 0; i < 7; i++) tecla(SDLK_RIGHT);
+    tecla(SDLK_RETURN);
+    assert(!strcmp(conquistas_foco_chave(), "papel:direcao"));
+    assert(!conquistas_editando_pessoa());
+    if (papel) tecla(SDLK_RIGHT);
+    tecla(SDLK_RETURN);
+    assert(view == V_JDET && caca_n() == 2 + papel);
+    assert(caca_info(jorIdx, &info) && info.alvo == 45400);
+    assert(info.tipo == (papel ? CACA_ATUACAO : CACA_DIRECAO));
+    tecla(SDLK_ESCAPE);
+    assert(!strcmp(conquistas_foco_chave(), "acao:cacar"));
+  }
+  caca_parar(2);
+  caca_parar(1);
+  conquistas_atualizar(1.f / 60, SDL_GetTicks());
 
   // Reabre e verifica modal "+ Nova trilha / Colecao" e paginacao entre 2 ativas.
   conquistas_abrir_jornadas(-1);
@@ -534,13 +758,35 @@ static void teste_sugestoes_e_jornadas_hub(void) {
   ok();
   assert(modalNova == 0 && caca_n() == 2);
   conferir_geometria("jornadas-2-ativas");
-  foco = B_JOR_PROX;
+  foco = B_JOR_ANT;
   int antesJ = jorIdx;
   ok();
   assert(jorIdx != antesJ);
-  foco = B_JOR_ANT;
+  foco = B_JOR_PROX;
   ok();
   assert(jorIdx == antesJ);
+
+  foco = B_JOR_DET;
+  tecla(SDLK_RIGHT);
+  assert(foco == B_JOR_LATERAL);
+  char lateral[192];
+  snprintf(lateral, sizeof lateral, "%s", conquistas_foco_chave());
+  tecla(SDLK_RETURN);
+  assert(view == V_JDET && jorIdx == 0);
+  tecla(SDLK_ESCAPE);
+  assert(view == V_HUB && jorIdx == 1 && !strcmp(lateral, conquistas_foco_chave()));
+
+  // A primeira caca desaparece entre quadros. A segunda muda de indice.
+  conquistas_abrir_jornadas(1);
+  char antes[192];
+  snprintf(antes, sizeof antes, "%s", conquistas_foco_chave());
+  caca_parar(0);
+  assert(!strcmp(antes, conquistas_foco_chave()));
+  conquistas_atualizar(1.f / 60, SDL_GetTicks());
+  assert(jorIdx == 0 && view == V_JDET && !strcmp(antes, conquistas_foco_chave()));
+  caca_parar(0);
+  conquistas_atualizar(1.f / 60, SDL_GetTicks());
+  assert(view == V_HUB && !strcmp(conquistas_foco_chave(), "acao:cacar"));
 
   printf("ok sugestoes do Diario, iniciar e focar jornada\n");
 }
@@ -553,6 +799,12 @@ static void teste_transicoes_e_filtro_ganhas(void) {
   cqregra_registrar(&s, "dir:525", CQ_FAM_DIRETOR, "Christopher Nolan", 3, 9, 12, 1700001000L);
   cqregra_registrar(&s, "trilha:pendente", CQ_FAM_TRILHA, "Pendente", 0, 0, 10, 0L);
   cqregra_registrar(&s, "exp:decadas", CQ_FAM_EXPLORADOR, "Entre décadas", 1, 8, 11, 1700002000L);
+  cqregra_registrar(&s, "top:tmdb", CQ_FAM_TRILHA, "Top", 2, 125, 250, 1700002001L);
+  for (int i = 0; i < 6; i++) {
+    char chave[32];
+    snprintf(chave, sizeof chave, "saga:%d", i + 10);
+    cqregra_registrar(&s, chave, CQ_FAM_TRILHA, "Saga", 1, 1, 4, 1700002002L + i);
+  }
   cqregra_marcar_avisados(&s);
   cqd_gravar(&s);
 
@@ -561,6 +813,20 @@ static void teste_transicoes_e_filtro_ganhas(void) {
   assert(conquistas_aberto() && conquistas_vista() == CONQUISTAS_VISTA_HUB);
   assert(hubSub == HUB_CONQUISTAS && conquistas_aba() == A_TODAS);
   conferir_geometria("conquistas-todas");
+  assert(nvis >= 9);
+  for (int i = 1; i < nvis; i++) assert(st.e[vis[i-1]].nivel >= st.e[vis[i]].nivel);
+  const CqEntrada *top = cqregra_buscar(&st, "top:tmdb");
+  assert(top && pertence(top, A_PREMIOS));
+  int premios[3] = {0}, direcao[3] = {0};
+  marcar_regras(top, premios);
+  marcar_regras(cqregra_buscar(&st, "dir:525"), direcao);
+  assert(premios[1] && direcao[0]);
+  tecla(SDLK_DOWN);
+  tecla(SDLK_DOWN);
+  assert(foco == C_CARD0 + 8 && topo == 1);
+  tecla(SDLK_TAB);
+  tecla(SDLK_TAB);
+  assert(foco == C_CARD0 && topo == 0);
 
   // Filtro Ganhas exclui entradas com nivel 0.
   foco = T_ABA0 + A_GANHAS;
@@ -569,10 +835,10 @@ static void teste_transicoes_e_filtro_ganhas(void) {
   for (int i = 0; i < nvis; i++) assert(st.e[vis[i]].nivel >= 1);
   conferir_geometria("conquistas-ganhas");
 
-  // Interage com botao de decada no Mapa.
-  foco = B_DEC0 + 5; // 1970
-  ok();
-  assert(mapaDecada == 5);
+  // O mapa e seus alvos pertencem a Sobre voce (H-08).
+  int ids[MAX_ITENS]; GfxRect rects[MAX_ITENS];
+  int n = conquistas_teste_itens(ids, rects, MAX_ITENS);
+  for (int i = 0; i < n; i++) assert(ids[i] < 40 || ids[i] > 50);
 
   // Abre detalhe 5 niveis e volta.
   foco = C_CARD0;
@@ -595,6 +861,13 @@ static void teste_transicoes_e_filtro_ganhas(void) {
   ok();
   assert(hubSub == HUB_JORNADAS);
 
+  tecla(SDLK_RIGHT);
+  assert(hubSub == HUB_CONQUISTAS && foco == T_HUB_CONQ);
+  tecla(SDLK_LEFT);
+  assert(hubSub == HUB_JORNADAS && foco == T_HUB_JOR);
+  conquistas_ocultar();
+  conquistas_abrir();
+  assert(hubSub == HUB_JORNADAS);
   printf("ok transicoes Jornadas/Conquistas/Detalhe e filtro Ganhas\n");
 }
 
@@ -623,6 +896,10 @@ static void teste_detalhe_rail_e_switches(void) {
   assert(conquistas_vista() == CONQUISTAS_VISTA_JORNADA_DETALHE);
   assert(jdetSoFalta == 0);
   assert(jdetNMap == 98);
+  CatItem arte;
+  arte_filme(&prox, &arte);
+  assert(arte.poster[0] && arte.backdrop[0]);
+  assert(strcmp(estado_lista(CACA_PRONTA), estado_lista(CACA_CARREGANDO)));
   assert(jdetProxMapIdx == 5);
   conferir_geometria("jornada-detalhe-ordem");
 
@@ -630,7 +907,7 @@ static void teste_detalhe_rail_e_switches(void) {
   GfxRect rAntes = r_filme_card(jdetProxMapIdx - 1);
   GfxRect rProx  = r_filme_card(jdetProxMapIdx);
   GfxRect rDepois = r_filme_card(jdetProxMapIdx + 1);
-  assert(rProx.x >= MG && rProx.x + rProx.w <= MG + largura);
+  assert(rProx.x >= 72 && rProx.x + rProx.w <= 72 + RAIL_W);
   assert(rAntes.x < rProx.x && rAntes.x + rAntes.w > 0.0f);
   assert(rDepois.x > rProx.x);
 
@@ -719,7 +996,7 @@ static void teste_aviso_pos_creditos(void) {
   while (caca_n() > 0) caca_parar(0);
   conquistas_teste_esquecer();
 
-  // Caso 1: conquistas_aviso_armar abre aviso com selo 3D e Voltar dispensa.
+  // Caso 1: conquistas_aviso_armar abre aviso com selo 3D e deixa o input passar.
   CqEstado s;
   memset(&s, 0, sizeof s);
   cqregra_registrar(&s, "trilha:oscar-melhor-filme", CQ_FAM_PREMIO,
@@ -728,7 +1005,7 @@ static void teste_aviso_pos_creditos(void) {
   conquistas_aviso_armar();
   assert(conquistas_aviso_aberto() == 1);
   assert(strstr(avTitulo, "Nível 2") && strstr(avTitulo, "Metade"));
-  assert(strstr(avSub, "Voltar dispensa"));
+  assert(!strstr(avSub, "Voltar dispensa"));
   conquistas_aviso_desenhar();
 
   // Disparo simultaneo em caca.c nao pode duplicar popup enquanto aviso estiver ativo.
@@ -754,8 +1031,23 @@ static void teste_aviso_pos_creditos(void) {
   SDL_Event esc = {0};
   esc.type = SDL_KEYDOWN;
   esc.key.keysym.sym = SDLK_ESCAPE;
-  assert(conquistas_aviso_evento(&esc) == 1);
+  assert(!conquistas_aviso_evento(&esc));
+  esc.type = SDL_KEYUP;
+  assert(!conquistas_aviso_evento(&esc));
+  assert(conquistas_aviso_aberto());
+  conquistas_atualizar(6.0f, SDL_GetTicks());
   assert(conquistas_aviso_aberto() == 0);
+
+  cqd_carregar(&s);
+  cqregra_registrar(&s, "dir:180", CQ_FAM_DIRETOR, "A", 2, 3, 6, 1710000001L);
+  cqregra_registrar(&s, "ator:181", CQ_FAM_DIRETOR, "B", 1, 1, 6, 1710000002L);
+  cqd_gravar(&s);
+  conquistas_aviso_armar();
+  assert(conquistas_aviso_aberto() && nAvEmblemas == 2);
+  assert(strstr(avTitulo, "2 conquistas novas"));
+  assert(!conquistas_aviso_evento(&esc));
+  cqd_carregar(&s);
+  assert(!cqregra_pendentes(&s));
 
   // Caso 2: se caca disparou primeiro recentemente, conquistas_aviso_armar nao duplica.
   conquistas_teste_esquecer();
@@ -797,11 +1089,47 @@ static void teste_aviso_pos_creditos(void) {
   printf("ok aviso pos-creditos sem duplicacao\n");
 }
 
-int main(void) {
-  strcpy(gDir, "/tmp/nuvio-jornadas-onda4.XXXXXX");
+static void teste_tv_sem_fechar(void) {
+  int ids[MAX_ITENS];
+  GfxRect rs[MAX_ITENS];
+  conquistas_teste_esquecer();
+  conquistas_abrir_jornadas(-1);
+  foco = B_JOR_NOVA;
+  tecla(SDLK_RETURN);
+  assert(modalNova && foco == B_MOD_ITEM0 && modalOff == 0);
+  int n = conquistas_teste_itens(ids, rs, MAX_ITENS);
+  for (int i = 0; i < n; i++) assert(ids[i] != B_FECHAR);
+  tecla(SDLK_UP);
+  assert(modalNova && foco == B_MOD_ITEM0 && modalOff == 0);
+  tecla(SDLK_LEFT);
+  tecla(SDLK_RIGHT);
+  assert(modalNova && foco == B_MOD_ITEM0);
+  tecla(SDLK_DOWN);
+  assert(modalNova && foco == B_MOD_ITEM0 + 1);
+  tecla(SDLK_UP);
+  assert(modalNova && foco == B_MOD_ITEM0);
+  puts("ok TV Nova trilha -> Cima na 1a trilha inalterado, sem Fechar");
+}
+
+int main(int argc, char **argv) {
+  assert(argc >= 2);
+  int n = snprintf(gDir, sizeof gDir, "%s/dados.XXXXXX", argv[1]);
+  assert(n > 0 && (size_t)n < sizeof gDir);
   if (!mkdtemp(gDir)) { perror("mkdtemp"); return 1; }
+  spotpessoa_teste(buscar_pessoa);
+#ifdef NV_DESKTOP_UI
+  assert(argc == 3);
+  if (!strcmp(argv[2], "backspace")) teste_backspace();
+  else if (!strcmp(argv[2], "mouse")) teste_mouse();
+  else if (!strcmp(argv[2], "fechar")) teste_fechar_teclado();
+  else if (!strcmp(argv[2], "portas")) teste_portas();
+  else if (!strcmp(argv[2], "transporte")) teste_transporte();
+  else return 2;
+  return 0;
+#endif
   teste_mapa_11_decadas_e_vazio();
   teste_sugestoes_e_jornadas_hub();
+  teste_tv_sem_fechar();
   teste_transicoes_e_filtro_ganhas();
   teste_detalhe_rail_e_switches();
   teste_aviso_pos_creditos();

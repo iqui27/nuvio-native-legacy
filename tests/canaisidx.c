@@ -22,6 +22,7 @@
 #include "../src/catalogo.h"
 #include "../src/progresso.h"
 
+int ajustes_cw_concluido(void) { return 80; }
 int ajustes_idioma_ingles(void) { return 0; }
 int ajustes_idioma(void) { return 0; }
 const char *i18n(const char *s) { return s; }

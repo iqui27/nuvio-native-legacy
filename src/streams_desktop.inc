@@ -122,7 +122,7 @@ static void folhaDesktopLinha(const Stream *s,int i,GfxRect r,int sel,float a,Ui
   cy+=desenharFaixas(s,x,cy,cw,sel,a);
   if(expanded>.02f) {
     const char *file=arquivoFolha(s,cw);
-    if(file[0]) { arquivoDesenhar(file,x,cy,cw,a*expanded);cy+=arquivoAltura(file,cw); }
+    if(file[0]) { arquivoDesenhar(file,x,cy,cw,sel?255:125,a*expanded);cy+=arquivoAltura(file,cw); }
     char line[160],line2[128];fitTexto2(i,line,sizeof line,line2,sizeof line2);
     if(line[0]) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,line,160,160,158,255,cw),x,cy,a*expanded);
     if(line2[0]) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,line2,160,160,158,255,cw),x,cy+FOLHA_FIT_H,a*expanded);
@@ -292,6 +292,6 @@ static void folhaDesktopDesenhar(Uint32 now) {
     gfx_cor((GfxRect){right+18,FOLHA_TOPO+travel*fmaxf(0,fminf(1,rolagem/fmaxf(1,alturaTotal-areaLista()))),6,h},.5f,.75f,.75f,.74f,anim*.65f);
   }
   if(temServidor()) txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,"A cópia do seu servidor aparece primeiro quando disponível.",150,153,162,255,w),x,folhaBase+8,anim);
-  if(detAnim>.01f) desenhaDetalhe(panel.x,panel.w,aberta);
-  if(ptAnim>.01f) desenhaPartes(panel.x,panel.w,aberta&&ptAberto,now);
+  if(detAnim>.01f) desenhaDetalhe(panel.x,panel.w,aberta,1.0f);
+  if(ptAnim>.01f) desenhaPartes(panel.x,panel.w,aberta&&ptAberto,now,1.0f);
 }

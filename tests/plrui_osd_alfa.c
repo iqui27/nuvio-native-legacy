@@ -21,6 +21,7 @@ TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a) 
   return (TxtLinha){ .w = 80, .h = 20 };
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) {}
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {}
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) {}
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
               float parx, float pary, float raio, float cr, float cg, float cb, float ca) {
@@ -51,6 +52,9 @@ void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, fl
 }
 void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio, float cr, float cg, float cb,
                     float ca, GfxRect clip, float raioClip, float a) {}
+int gfx_efeitos_leves(void) { return 0; }
+int gfx_efeitos_minimos(void) { return 0; }
+void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance, float cr, float cg, float cb, float ca) {}
 static void check(int ok, const char *message) {
   if (!ok) { printf("FAIL: %s (alfa=%.4f fill %.3f %.3f %.3f)\n", message, alfa, fill[0], fill[1], fill[2]); exit(1); }
 }

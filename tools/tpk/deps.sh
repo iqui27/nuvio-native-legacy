@@ -12,7 +12,29 @@ if [ "${NUVIO_TPK_CROSS:-0}" = 1 ]; then
   HOST="--build=$($CC_BUILD -dumpmachine) --host=${NUVIO_TPK_HOST:-arm-linux-gnueabi}"
 fi
 cd /w/src/SDL2-2.30.9
-[ -f $P/lib/libSDL2.a ] || { make distclean >/dev/null 2>&1 || true; ./configure $HOST -q --prefix=$P --enable-static --disable-shared --disable-audio --disable-video-x11 --disable-video-wayland --disable-video-kmsdrm --disable-video-vulkan --disable-video-opengl --disable-video-opengles --disable-joystick --disable-haptic --disable-sensor --disable-hidapi --disable-pulseaudio --disable-alsa --disable-dbus --disable-ime --disable-ibus --disable-fcitx --disable-libudev --disable-video-rpi --disable-render --disable-sndio --disable-pipewire --disable-jack --disable-esd --disable-arts --disable-nas --disable-oss && make -j6 >/dev/null && make install >/dev/null; } || exit 1
+# Só o SDK lê os cabeçalhos. O SDL abre libpulse.so.0 em tempo de execução.
+# No aparelho sem esse serviço, a Platina preserva o áudio do filme.
+if [ ! -f "$P/lib/libSDL2.a" ] || [ ! -f "$P/lib/.sdl-pulse-dinamico" ]; then
+  make distclean >/dev/null 2>&1 || true
+  PULSEAUDIO_CFLAGS="-I/opt/nuvio-pulse/usr/include" \
+  PULSEAUDIO_LIBS="-L/opt/nuvio-pulse/lib -lpulse" \
+  ./configure $HOST -q --prefix="$P" --enable-static --disable-shared \
+    --enable-audio --enable-pulseaudio --enable-pulseaudio-shared \
+    --disable-dummyaudio --disable-diskaudio --disable-alsa \
+    --disable-video-x11 --disable-video-wayland --disable-video-kmsdrm \
+    --disable-video-vulkan --disable-video-opengl --disable-video-opengles \
+    --disable-joystick --disable-haptic --disable-sensor --disable-hidapi \
+    --disable-dbus --disable-ime --disable-ibus --disable-fcitx --disable-libudev \
+    --disable-video-rpi --disable-render --disable-sndio --disable-pipewire \
+    --disable-jack --disable-esd --disable-arts --disable-nas --disable-oss
+  grep -Fxq '#define SDL_AUDIO_DRIVER_PULSEAUDIO_DYNAMIC "libpulse.so.0"' include/SDL_config.h || {
+    echo "SDL2 sem PulseAudio dinâmico no SDK TPK" >&2
+    exit 1
+  }
+  make -j6 >/dev/null
+  make install >/dev/null
+  touch "$P/lib/.sdl-pulse-dinamico"
+fi
 export PKG_CONFIG_PATH=$P/lib/pkgconfig PATH=$P/bin:$PATH
 # libwebp ESTATICA: o Tizen nao expoe libwebp a apps, entao o dlopen do webp.c
 # falha na TV e, sem WebP no SDL_image, toda arte .webp sumia (logs de 28/09).

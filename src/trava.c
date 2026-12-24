@@ -4,6 +4,7 @@
 #include "idioma.h"
 #include "js.h"
 #include <ctype.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -109,7 +110,8 @@ int trava_licenca_ativa(const Trava *tv, const char *pessoa, int t, int e, long 
     if (strcmp(l->de, pessoa) || strcmp(l->ep, ep)) continue;
     if (l->resposta == 1) return 1;
     if (l->resposta == 0) return 0;
-    if (l->resposta == -1) return (now - l->criado > 600) ? 1 : -1;
+    if (l->resposta == -1)
+      return l->criado > 0 && now > l->criado && now - l->criado > 600 ? 1 : -1;
   }
   return 0;
 }
@@ -590,6 +592,13 @@ int trava_todos_prontos(const char *serie, int perfil, int t, int e, TravaNEps n
 static void enfileirarEx(const char *op, const char *id, const char *pessoa, const char *ep,
                          int a, int b, int c) {
   TravaOp *o;
+  // Mudar os membros ou a proteção localmente exige nova leitura da
+  // autorização. A fila pode ser descartada inclusive numa recusa HTTP.
+  if (strcmp(op, "passo") && strcmp(op, "licenca") && strcmp(op, "licresp")) {
+    int i = achar(id);
+    if (i >= 0)
+      for (int k = 0; k < travas[i].nLic; k++) travas[i].lic[k].geracaoServidor = 0;
+  }
   if (nFila >= TRAVA_FILA_MAX) {
     int i;
     for (i = 0; i < nFila; i++) if (!strcmp(fila[i].op, "passo")) break;
@@ -895,6 +904,7 @@ static void upsertLicenca(Trava *tv, const char *de, const char *ep, long long c
     if (!strcmp(tv->lic[k].de, de) && !strcmp(tv->lic[k].ep, ep)) {
       if (criado > 0 && tv->lic[k].criado <= 0) tv->lic[k].criado = criado;
       tv->lic[k].resposta = resp;
+      tv->lic[k].geracaoServidor = 0; // alteração local ou reaplicada da fila
       return;
     }
   }
@@ -1098,10 +1108,25 @@ static int temFilaOp(const char *id, const char *op, int perfil) {
   return 0;
 }
 
+// O serviço envia inteiros JSON. Valor ausente, fracionário ou fora da
+// faixa não pode virar uma pendência antiga por truncamento ou valor padrão.
+static long long inteiroLicenca(const char *obj, const char *fim, const char *chave) {
+  const char *s = js_valor_raiz_em(obj, fim, chave);
+  if (!s || s >= fim || (*s != '-' && !isdigit((unsigned char)*s))) return 0;
+  errno = 0;
+  char *apos;
+  long long v = strtoll(s, &apos, 10);
+  if (errno || apos == s) return 0;
+  while (apos < fim && isspace((unsigned char)*apos)) apos++;
+  return apos < fim && (*apos == ',' || *apos == '}') ? v : 0;
+}
+
 int trava_aplicar_servidor(const char *json, int perfil) {
   const char *a;
   Trava novas[TRAVA_MAX];
   int n = 0, i, k;
+  unsigned identidade = trava_identidade_geracao();
+  long long recebido = agora();
   if (!json || !js_tem(json, NULL, "travas")) return 0;
   memset(novas, 0, sizeof novas);
   a = js_array(json, NULL, "travas");
@@ -1135,9 +1160,9 @@ int trava_aplicar_servidor(const char *json, int perfil) {
       js_texto(mm, mf, "av", atmp, sizeof atmp);
       limpo(m->nome, sizeof m->nome, ntmp);
       limpo(m->avatar, sizeof m->avatar, atmp);
-      m->estado = (int)js_num(mm, mf, "estado", TRAVA_DENTRO);
-      m->t = (int)js_num(mm, mf, "t", 0);
-      m->e = (int)js_num(mm, mf, "e", 0);
+      m->estado = js_int(mm, mf, "estado", TRAVA_DENTRO);
+      m->t = js_int(mm, mf, "t", 0);
+      m->e = js_int(mm, mf, "e", 0);
       m->em = (long long)js_num(mm, mf, "em", 0);
       if (m->pessoa[0]) t->n++;
       mm = js_prox(mf);
@@ -1148,10 +1173,15 @@ int trava_aplicar_servidor(const char *json, int perfil) {
       TravaLicenca *l = &t->lic[t->nLic];
       if (!lf) break;
       memset(l, 0, sizeof *l);
-      js_texto(ll, lf, "de", l->de, sizeof l->de);
-      js_texto(ll, lf, "ep", l->ep, sizeof l->ep);
-      l->criado = (long long)js_num(ll, lf, "criado", 0);
-      l->resposta = (int)js_num(ll, lf, "resposta", -1);
+      js_texto_raiz_em(ll, lf, "de", l->de, sizeof l->de);
+      js_texto_raiz_em(ll, lf, "ep", l->ep, sizeof l->ep);
+      l->criado = inteiroLicenca(ll, lf, "criado");
+      long long resp = inteiroLicenca(ll, lf, "resposta");
+      l->resposta = resp == 1 || resp == -1 ? (int)resp : 0;
+      // Este campo não faz parte do arquivo em disco. Só a resposta
+      // recebida nesta identidade pode autorizar uma espera da conta.
+      if (perfil == ativo && conta[0] && l->criado > 0 && l->criado <= recebido)
+        l->geracaoServidor = identidade;
       if (l->de[0] && l->ep[0]) t->nLic++;
       ll = js_prox(lf);
     }
@@ -1168,6 +1198,8 @@ int trava_aplicar_servidor(const char *json, int perfil) {
       continue;
     }
     velho = achar(t->id);
+    if (temFilaOp(t->id, NULL, 0))
+      for (k = 0; k < t->nLic; k++) t->lic[k].geracaoServidor = 0;
     if (velho >= 0 && temFilaOp(t->id, "membros", 0)) {
       t->n = travas[velho].n;
       memcpy(t->m, travas[velho].m, sizeof t->m);

@@ -8,6 +8,7 @@
 //       * login_fundo_spec_desenhar (Comecar/Perfis)
 //   - Reuso multi-quadro sem rebake (gfx_snap_geracao constante, 0 GFX_VINHETA)
 //   - Troca de arte (login_soltar + login_recursos) e teardown/recriacao do FBO
+//   - Fundo gerado na TV: troca de tom invalida o cache, troca do JPEG nao altera o quadro
 #include "fluxo00_shot_common.h"
 #include "ajustes.h"
 #include "anim.h"
@@ -147,6 +148,13 @@ static void renderLogin(const char *optOff, unsigned char *buf,
   if (buf) lerQuadroRgba(buf);
 }
 
+/* Os textos novos entram com orcamento por quadro: numa maquina carregada um
+   quadro so nao basta para a tela ficar completa antes da comparacao. */
+static void aquecerTextos(void) {
+  for (int i = 0; i < 12; i++)
+    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+}
+
 static void salvarTrio(const char *tag, const unsigned char *offBuf,
                        const unsigned char *onBuf, const unsigned char *deltaBuf) {
   if (!dirCap || !dirCap[0]) return;
@@ -168,7 +176,7 @@ static void verificarPar(const char *nome, const char *capTag,
   int rectOff = 0, rectOn2 = 0;
 
   /* Aquecimento inicial de texturas (logo/fontes) antes da comparacao */
-  renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+  aquecerTextos();
   renderLogin("a1", offBuf, &fillOff, &mistOff, &corOff, &vinOff, &snapOff, &rectOff);
 
   unsigned gerAntes = gfx_snap_geracao();
@@ -196,8 +204,8 @@ static void verificarPar(const char *nome, const char *capTag,
   if (esperaSnapReuso) {
     assert(gerApos1 == gerAntes + 1);
     assert(gerApos5 == gerApos1);
-    assert(vinOff >= 0.99);
-    assert(vinOn2 == 0.0);
+    assert(vinOff == 0.0 && vinOn2 == 0.0); /* na TV o fundo e so o veu, sem vinheta */
+    assert(snapOff < 0.5);
     assert(snapOn2 >= 0.99 && snapOn2 <= 1.15);
     assert(fillOn2 < fillOff - 1.5);
     assert(mistOn2 < mistOff - 1.5);
@@ -250,22 +258,23 @@ int main(int argc, char **argv) {
   LoginTeste estado = estadoLoginBase();
   login_teste_estado(&estado);
 
-  /* 1) MODO 1: SEM BOOT (arte estatica login-veus.jpg) - entrada animada + assentado (Vidro ON e OFF) */
+  /* 1) SEM BOOT: veu parado na TV, login-veus.jpg nos demais layouts. */
   login_iniciar();
   for (int i = 0; i < 8; i++) passoLogin(1.0f / 60.0f); /* ~133 ms: cartao em entrada animada */
   {
-    double fillOff = 0, fillOn = 0, corOff = 0, corOn = 0, vinOn = 0;
-    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    double fillOff = 0, fillOn = 0, corOff = 0, corOn = 0, vinOn = 0, snapOn = 0;
+    aquecerTextos();
     renderLogin("a1", offBuf, &fillOff, NULL, &corOff, NULL, NULL, NULL);
     unsigned gerAntes = gfx_snap_geracao();
-    renderLogin(NULL, onBuf, &fillOn, NULL, &corOn, &vinOn, NULL, NULL);
+    renderLogin(NULL, onBuf, &fillOn, NULL, &corOn, &vinOn, &snapOn, NULL);
     unsigned gerDepois = gfx_snap_geracao();
     DiffStats d = compararQuadros(offBuf, onBuf, deltaBuf);
     printf("[A1] %-28s anim: maxDiff=%d cor=%.2f->%.2f vin=%.2f ger=%u->%u\n",
            "m1-sem-boot-entrada", d.maxDiff, corOff, corOn, vinOn, gerAntes, gerDepois);
+    if (d.maxDiff > 1 || getenv("A1_CAP")) salvarTrio("m1-sem-boot-entrada", offBuf, onBuf, deltaBuf);
     assert(d.maxDiff <= 1);
     assert(gerDepois == gerAntes);      /* nao congela durante entrada animada */
-    assert(vinOn >= 0.99);              /* caminho dinamico preservado */
+    assert(vinOn == 0.0 && snapOn < 0.5); /* caminho dinamico preservado, sem vinheta */
     assert(corOn <= corOff - 0.95);     /* Parte (1): base neutra pulada */
     salvarTrio("01-m1-sem-boot-entrada", offBuf, onBuf, deltaBuf);
   }
@@ -276,23 +285,23 @@ int main(int argc, char **argv) {
 
   /* Testar chave runtime /tmp/nuvio-opt-off e NUVIO_OPT_OFF=all/a2 */
   {
-    double vin = 0, cor = 0;
+    double vin = 0, cor = 0, snap = 0;
     FILE *f = fopen(CAM_OPT_OFF, "w");
     assert(f);
     fputs("a2, a1\n", f);
     fclose(f);
-    renderLogin(NULL, onBuf, NULL, NULL, &cor, &vin, NULL, NULL);
-    assert(vin >= 0.99);
+    renderLogin(NULL, onBuf, NULL, NULL, &cor, &vin, &snap, NULL);
+    assert(vin == 0.0 && snap < 0.5);
     assert(cor >= 1.0);
     unlink(CAM_OPT_OFF);
 
-    renderLogin("all", onBuf, NULL, NULL, &cor, &vin, NULL, NULL);
-    assert(vin >= 0.99);
+    renderLogin("all", onBuf, NULL, NULL, &cor, &vin, &snap, NULL);
+    assert(vin == 0.0 && snap < 0.5);
     assert(cor >= 1.0);
 
     renderLogin("a2", NULL, NULL, NULL, NULL, NULL, NULL, NULL); /* bake */
-    renderLogin("a2", onBuf, NULL, NULL, &cor, &vin, NULL, NULL); /* reuse */
-    assert(vin == 0.0);
+    renderLogin("a2", onBuf, NULL, NULL, &cor, &vin, &snap, NULL); /* reuse */
+    assert(vin == 0.0 && snap >= 0.99);
     puts("[A1] runtime-toggle               PASS (NUVIO_OPT_OFF + /tmp/nuvio-opt-off)");
   }
 
@@ -329,6 +338,30 @@ int main(int argc, char **argv) {
     assert(d.maxDiff <= 1);
     assert(gerApos1 == gerAntes + 1 && gerApos2 == gerApos1);
     assert(corOn == 0.0 && vinOn == 0.0 && snapOn >= 0.99 && snapOn <= 1.01);
+
+    if (layout_tv_ativo()) {
+      /* onBuf guarda o azul padrao. Cada novo tom exige uma captura,
+         reutilizada nos quadros seguintes, sem perder o azul na volta. */
+      const int tons[] = {BOOT_VEU_VIOLETA, BOOT_VEU_TURQUESA, BOOT_VEU_AZUL};
+      for (size_t i = 0; i < sizeof tons / sizeof tons[0]; ++i) {
+        unsigned ger = gfx_snap_geracao();
+        fluxo00_shot_quadro(shot, relogio);
+        login_fundo_tom(1.0f, (float)tons[i]);
+        assert(gfx_snap_geracao() == ger + 1);
+        lerQuadroRgba(offBuf);
+        /* deltaBuf ainda guarda o quadro do tom anterior. */
+        if (i > 0) assert(compararQuadros(deltaBuf, offBuf, NULL).diffPx > 100000);
+        fluxo00_shot_quadro(shot, relogio);
+        login_fundo_tom(1.0f, (float)tons[i]);
+        assert(gfx_snap_geracao() == ger + 1);
+        lerQuadroRgba(deltaBuf);
+        assert(compararQuadros(offBuf, deltaBuf, NULL).diffPx == 0);
+        DiffStats tom = compararQuadros(onBuf, offBuf, NULL);
+        printf("[A1] fundo-tom=%d vs azul: maxDiff=%d diffPx=%zu\n", tons[i], tom.maxDiff, tom.diffPx);
+        if (tons[i] == BOOT_VEU_AZUL) assert(tom.diffPx == 0);
+        else assert(tom.maxDiff >= 10 && tom.diffPx > 100000);
+      }
+    }
   }
 
   /* Teardown / recriacao do snapshot FBO */
@@ -365,12 +398,14 @@ int main(int argc, char **argv) {
     login_recursos(altDir);
     verificarPar("m1-troca-arte", "04-m1-troca-arte", offBuf, onBuf, deltaBuf, 1);
     DiffStats dTroca = compararQuadros(antesTrocaBuf, onBuf, NULL);
-    printf("[A1] %-28s diffVsAnterior: maxDiff=%d diffPx=%zu\n", "m1-troca-arte-mudou", dTroca.maxDiff, dTroca.diffPx);
-    assert(dTroca.maxDiff >= 10 && dTroca.diffPx > 100000);
+    printf("[A1] %-28s diffVsAnterior: maxDiff=%d diffPx=%zu\n", "m1-troca-arte", dTroca.maxDiff, dTroca.diffPx);
+    if (layout_tv_ativo()) assert(dTroca.diffPx == 0);
+    else assert(dTroca.maxDiff >= 10 && dTroca.diffPx > 100000);
 
     login_soltar();
     login_recursos(pastaArte);
     verificarPar("m1-troca-arte-volta", NULL, offBuf, onBuf, deltaBuf, 1);
+    assert(compararQuadros(antesTrocaBuf, onBuf, NULL).diffPx == 0);
   }
 
   /* 2) MODO 2: BOOT REDUZIDO */
@@ -379,17 +414,17 @@ int main(int argc, char **argv) {
   login_iniciar();
   passoLogin(0.05f); /* durante fade 120 ms */
   {
-    double vinOn = 0;
-    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    double vinOn = 0, snapOn = 0;
+    aquecerTextos();
     renderLogin("a1", offBuf, NULL, NULL, NULL, NULL, NULL, NULL);
     unsigned gerAntes = gfx_snap_geracao();
-    renderLogin(NULL, onBuf, NULL, NULL, NULL, &vinOn, NULL, NULL);
+    renderLogin(NULL, onBuf, NULL, NULL, NULL, &vinOn, &snapOn, NULL);
     DiffStats d = compararQuadros(offBuf, onBuf, deltaBuf);
     printf("[A1] %-28s anim: maxDiff=%d vin=%.2f ger=%u->%u\n",
            "m2-boot-reduzido-fade", d.maxDiff, vinOn, gerAntes, gfx_snap_geracao());
     assert(d.maxDiff <= 1);
     assert(gfx_snap_geracao() == gerAntes);
-    assert(vinOn >= 0.99);
+    assert(vinOn == 0.0 && snapOn < 0.5);
   }
   for (int i = 0; i < 15; i++) passoLogin(1.0f / 60.0f); /* > 250 ms: assentado */
   verificarPar("m2-boot-reduzido-assentado", "05-m2-boot-reduzido", offBuf, onBuf, deltaBuf, 1);
@@ -401,7 +436,7 @@ int main(int argc, char **argv) {
   login_iniciar();
   for (int i = 0; i < 30; i++) passoLogin(1.0f / 60.0f); /* 500 ms: meio do boot */
   {
-    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    aquecerTextos();
     renderLogin("a1", offBuf, NULL, NULL, NULL, NULL, NULL, NULL);
     unsigned gerAntes = gfx_snap_geracao();
     renderLogin(NULL, onBuf, NULL, NULL, NULL, NULL, NULL, NULL);
@@ -414,7 +449,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 120; i++) passoLogin(1.0f / 60.0f); /* +2s: assentado com deriva */
   {
     double corOff = 0, corOn = 0;
-    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    aquecerTextos();
     renderLogin("a1", offBuf, NULL, NULL, &corOff, NULL, NULL, NULL);
     unsigned gerAntes = gfx_snap_geracao();
     renderLogin(NULL, onBuf, NULL, NULL, &corOn, NULL, NULL, NULL);
@@ -434,7 +469,7 @@ int main(int argc, char **argv) {
   login_iniciar();
   for (int i = 0; i < 30; i++) passoLogin(1.0f / 60.0f);
   {
-    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    aquecerTextos();
     renderLogin("a1", offBuf, NULL, NULL, NULL, NULL, NULL, NULL);
     renderLogin(NULL, onBuf, NULL, NULL, NULL, NULL, NULL, NULL);
     DiffStats d = compararQuadros(offBuf, onBuf, deltaBuf);
@@ -444,7 +479,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 120; i++) passoLogin(1.0f / 60.0f);
   {
     double corOff = 0, corOn = 0;
-    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    aquecerTextos();
     renderLogin("a1", offBuf, NULL, NULL, &corOff, NULL, NULL, NULL);
     renderLogin(NULL, onBuf, NULL, NULL, &corOn, NULL, NULL, NULL);
     DiffStats d = compararQuadros(offBuf, onBuf, deltaBuf);
@@ -473,8 +508,7 @@ int main(int argc, char **argv) {
   unsetenv("NUVIO_OPT_OFF");
   login_soltar();
   gfx_snap_encerrar();
-  fluxo00_shot_fechar(shot);
-  SDL_Quit();
+  fluxo00_shot_encerrar(shot);
   puts("fluxo00_a1_fundo_opaco: ok");
   return 0;
 }

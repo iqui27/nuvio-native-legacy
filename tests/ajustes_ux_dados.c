@@ -988,7 +988,7 @@ int main(int argc, char **argv) {
         if (!strcmp(rot, "Sense")) cntFarol++;
       }
     }
-    assert(cntPainel == 11 && cntCaps == 12 && cntAb == 12); // +AJ_DORMIU em integracao/2.1
+    assert(cntPainel == 11 && cntCaps == 15 && cntAb == 12); // +envio, chave do TheIntroDB e ID do AniSkip; +AJ_DORMIU em integracao/2.1
     assert(cntFnt == 9 && cntExib == 11 && cntFarol == 10);   // Sense: recommendations and help (6) + voice and AI (4)
     { const char *g = "";   // the submenu; uxBloco() is the group inside it
       secaoDe(AJ_CW_FONTE, &g); assert(!strcmp(g, "Continuar assistindo") && uxSecaoDe(AJ_CW_FONTE) == AJS_HOME);

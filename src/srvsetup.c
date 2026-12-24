@@ -2,6 +2,7 @@
 #include "srvsetup.h"
 #include "srvprefs.h"
 #include "servidores.h"
+#include "srvcatalogo.h"
 #include "biblioteca.h"
 #include "ajustes.h"
 #include "teclado.h"
@@ -25,6 +26,7 @@
 #include "teclavoltar.h"
 #include "ponteiro.h"
 #include "focus.h"
+#include "folhatv.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,7 +34,7 @@
 #include <time.h>
 
 enum { CHOOSE, DISCOVER, ADDRESS, LOGIN, USERS, PASSWORD, CODE, CONNECT_CODE, CONNECT_PASSWORD,
-       CONNECT_SERVERS, PLEX_SERVERS, LIBRARIES, READY, MANAGE, REMOVE, ERROR_SCREEN, ROWS, PLAYBACK };
+       CONNECT_SERVERS, PLEX_SERVERS, LIBRARIES, READY, MANAGE, REMOVE, ERROR_SCREEN, ROWS, PLAYBACK, HOW };   // HOW: como conectar, so na folha da TV
 enum { JOB_DISCOVER = 1, JOB_USERS, JOB_CONNECT_PIN, JOB_CONNECT_PASSWORD, JOB_CONNECT_SERVERS,
        JOB_CONNECT_EXCHANGE, JOB_PLEX_SERVERS, JOB_PLEX_CHOOSE, JOB_PLEX_MANUAL, JOB_LIBRARIES, JOB_CATALOG, JOB_ROW_CONTENT };
 static const char *providers[] = { "Plex", "Jellyfin", "Emby" };
@@ -267,8 +269,13 @@ static void *work(void *unused) {
   }
   worker.result = e; __atomic_store_n(&worker.done, 1, __ATOMIC_RELEASE); return NULL;
 }
+#ifdef AJUSTES_TESTE
+static int srvTeste;   // o harness de captura nao fala com a rede
+#else
+enum { srvTeste = 0 };
+#endif
 static int startWorker(int kind) {
-  if (worker.alive) return 0;
+  if (worker.alive || srvTeste) return 0;
   worker.kind = kind; worker.provider = provider; worker.profile = profile; worker.done = 0; worker.result = 0; worker.cached = 0;
   if (kind == JOB_DISCOVER) nDiscovered = 0;
   else if (kind == JOB_USERS) nUsers = 0;
@@ -283,13 +290,19 @@ static int startWorker(int kind) {
   if (!worker.alive) { rede_job_soltar(worker.job); worker.job = NULL; }
   return worker.alive;
 }
+static int sfTv(void);
+static int sfAtivar(void);
+static int sfMostra;   // "Mostrar" da senha na folha da TV
 static void change(int next) {
-  if (opened && entry > .99f && !gfx_mini_ativo() &&
+  if (opened && !sfTv() && entry > .99f && !gfx_mini_ativo() &&
       !ajustes_animacoes_reduzidas() && gfx_mini_alvo(&previousPage, 1920, 1080)) {
     gfx_mini_comecar(&previousPage, 0, 0, 1);
     srvsetup_desenhar(SDL_GetTicks());
     gfx_mini_terminar();
   }
+  // A senha e o "Mostrar" valem so para o passo em que foram pedidos: outro
+  // servidor, outra conta ou outro login comecam vazios e ocultos.
+  wipe(password, sizeof password); sfMostra = 0;
   int restore = -1;
   if (next != screen && !keepHistory) {
     int i = 0;
@@ -333,7 +346,7 @@ static void makeQR(const char *url) { snprintf(qrUrl, sizeof qrUrl, "%s", url); 
 static void keyboard(int f) {
   field = f;
   const char *label = f == 1 ? "Endereço" : f == 2 ? provider == 2 ? "Usuário do Emby" : "Usuário do Jellyfin" : "Senha";
-  teclado_contexto("Biblioteca"); teclado_apresentacao(1);
+  teclado_contexto("Biblioteca"); teclado_apresentacao(sfTv() ? TECLADO_FOLHA_TV : 1);
   teclado_abrir_com(label, "", f == 1 ? 400 : f == 2 ? 120 : 250, alphabet,
     f == 1 ? addressText : f == 2 ? username : NULL);
   if (f == 3) teclado_tipo(TECLADO_TIPO_SENHA);
@@ -362,7 +375,8 @@ void srvsetup_fechar(void) {
   wipe(password, sizeof password); teclado_esquecer();
   if (!worker.alive) { wipe(worker.token, sizeof worker.token); wipe(worker.user, sizeof worker.user); wipe(worker.connect, sizeof worker.connect); wipe(worker.plex, sizeof worker.plex); }
 }
-int srvsetup_aberto(void) { return opened || entry > .002f; }
+static Folha sf;
+int srvsetup_aberto(void) { return opened || (sfTv() ? tfVisivel(&sf) : entry > .002f); }
 void srvsetup_abrir(int p) {
   if (opened) srvsetup_fechar();
   if (p >= -1) ajustes_definir_servidores(1);
@@ -372,7 +386,7 @@ void srvsetup_abrir(int p) {
   entry = page = pageSeconds = 0; motionTime = 0; stepAnim = -1; nHistory = 0;
   nDiscovered = nUsers = nPlexServers = nConnectServers = -1; worker.n = 0; worker.kind = 0; worker.chosen = 0;
   opened = 1; rowChoice = rowStyle = 0; restartPin = enterManual = 0; username[0] = password[0] = addressText[0] = code[0] = qrUrl[0] = 0; qr.lado = 0;
-  replaceScreen(p == -2 ? MANAGE : p < 0 ? CHOOSE : connected(provider) ? LIBRARIES : provider ? DISCOVER : CODE);
+  replaceScreen(p == -2 ? MANAGE : p < 0 ? CHOOSE : connected(provider) ? LIBRARIES : sfTv() ? HOW : provider ? DISCOVER : CODE);
   if (screen == DISCOVER) startWorker(JOB_DISCOVER);
   else if (screen == CODE) enterCode(); else if (screen == LIBRARIES) librariesLoad();
 }
@@ -431,6 +445,7 @@ static void playbackSave(void) {
   if (ok) back(); else snprintf(message, sizeof message, "%s", i18n("Falhou"));
 }
 static void activate(void) {
+  if (sfTv() && sfAtivar()) return;
   if ((screen == ADDRESS || screen == PASSWORD) && selected >= KEY_FIRST) { inlineKey(selected); return; }
   if (worker.alive && screen == DISCOVER) {
     if (selected==1) { stopWorker();change(ADDRESS); }
@@ -452,9 +467,10 @@ static void activate(void) {
   switch (screen) {
     case CHOOSE:
       provider = selected; if (connected(provider)) { freshSetup = 0; change(LIBRARIES); librariesLoad(); }
+      else if (sfTv()) change(HOW);
       else if (!provider) enterCode(); else discover(); break;
     case MANAGE:
-      if (selected < 3) { provider = selected; freshSetup = 0; change(connected(provider) ? LIBRARIES : provider ? DISCOVER : CODE); if (screen == LIBRARIES) librariesLoad(); else if (screen == DISCOVER) startWorker(JOB_DISCOVER); else enterCode(); }
+      if (selected < 3) { provider = selected; freshSetup = 0; change(connected(provider) ? LIBRARIES : sfTv() ? HOW : provider ? DISCOVER : CODE); if (screen == LIBRARIES) librariesLoad(); else if (screen == HOW) break; else if (screen == DISCOVER) startWorker(JOB_DISCOVER); else enterCode(); }
       else if (selected == 3) change(CHOOSE);
       else if (selected >= 4 && selected < 7) {
         int target = selected - 4;
@@ -653,13 +669,17 @@ static int targets(void) {
     default: return 2;
   }
 }
+static void syncLabel(int p, char *out, size_t n);
+#include "srvsetup_folha.inc"
 void srvsetup_evento(const SDL_Event *e) {
   if (!opened) return;
+  sfSujo = 1;
   if (teclado_aberto()) { teclado_evento(e); return; }
   if (e->type != SDL_KEYDOWN || e->key.repeat) return;
   SDL_Keycode k = e->key.keysym.sym;
   if (nv_tecla_voltar(e)) back();
   else if (k == SDLK_LEFT || k == SDLK_UP || k == SDLK_RIGHT || k == SDLK_DOWN) {
+    if (sfTv() && sfSeta(k)) return;
     if (screen == PLAYBACK) {
       int save = playbackHls ? 2 : 1;
       if (k == SDLK_DOWN && selected < save) selected++;
@@ -691,6 +711,7 @@ void srvsetup_atualizar(Uint32 now) {
   float dt = motionTime ? fminf((Uint32)(now - motionTime) / 1000.0f, .05f) : 1.0f / 60;
   motionTime = now;
   int reduced = ajustes_animacoes_reduzidas();
+  if (sfTv()) sfAtualizar(dt);
   entry = t21_entrada(entry, dt, opened);
   page = reduced ? 1 : anim_rampa(page, 1, dt, T21_ENTER_MS);
   // Shell growth accompanies the existing page ramp; content keeps its timing.
@@ -737,11 +758,7 @@ void srvsetup_atualizar(Uint32 now) {
         if (p == worker.profile && g == worker.generation && (worker.result == JF_OK || worker.n>0)) {
           if (!worker.cached) servidores_cache_gravar(worker.profile,worker.provider,worker.provider?worker.jf.servidorId:worker.px.servidorId,worker.items,worker.n);
           syncTimes();
-          int w = 0;
-          for (int i = 0; i < worker.n; i++) if (cat_indice_por_imdb(worker.items[i].imdb) < 0) {
-            int j; for (j = 0; j < w && strcmp(worker.items[j].imdb, worker.items[i].imdb); j++) {}
-            if (j == w) worker.items[w++] = worker.items[i];
-          }
+          int w = srvcatalogo_compactar_novos(worker.items, worker.n);
           if (w) cat_acrescentar_lote(worker.items, w, NULL);
           biblioteca_alternar_lista(-1);
         }
@@ -1003,6 +1020,7 @@ static void drawQR(void) {
 }
 void srvsetup_desenhar(Uint32 now) {
   if (!srvsetup_aberto()) return;
+  if (sfTv()) { sfDesenhar(now); return; }
   navigationCount = 0;
   TXT_INI();
   t21_inicio(&contentX, &contentW);
@@ -1394,6 +1412,9 @@ void srvsetup_desenhar(Uint32 now) {
   TXT_FIM();
   if(teclado_aberto()) teclado_desenhar(now);
 }
+#ifdef AJUSTES_TESTE
+#include "srvsetup_teste.inc"
+#endif
 
 static int originRows(int index, const char **name, const char **sub, int *count) {
   static char label[3][96];
@@ -1425,21 +1446,8 @@ void srvsetup_ligar_biblioteca(void) {
   libraryProviderCounts[0] = plex_indice_n(); libraryProviderCounts[1] = jellyfin_indice_n(); libraryProviderCounts[2] = emby_indice_n();
   CatItem *items = calloc(SRV_ITENS_MAX, sizeof *items);
   if (!items) return;
-  int n = servidores_catalogo_copiar(items, SRV_ITENS_MAX), w = 0;
-  for (int i = 0; i < n; i++) {
-    if (!items[i].imdb[0] || !strcmp(items[i].tipo, "group") || !strcmp(items[i].tipo, "list")) continue;
-    int existing = cat_indice_por_imdb(items[i].imdb);
-    if (existing >= 0) {
-      const CatItem *old = cat_item(existing);
-      if (old && items[i].retomadoMs > old->retomadoMs) {
-        CatItem updated = *old; updated.retomadoMs = items[i].retomadoMs;
-        updated.progresso = items[i].progresso; cat_atualizar_item(existing, &updated);
-      }
-      continue;
-    }
-    int j; for (j = 0; j < w && strcmp(items[j].imdb, items[i].imdb); j++) {}
-    if (j == w) items[w++] = items[i];
-  }
+  int n = servidores_catalogo_copiar(items, SRV_ITENS_MAX), w;
+  w = srvcatalogo_mesclar_biblioteca(items, n);
   if (w) cat_acrescentar_lote(items, w, NULL);
   free(items);
   biblioteca_alternar_lista(-1);

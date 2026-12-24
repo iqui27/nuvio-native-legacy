@@ -31,7 +31,7 @@ if [[ -e $out/perf.log || -e $out/perf.csv || -e $out/frames.csv || -e $out/summ
   echo 'Output already contains evidence; choose an empty directory' >&2
   exit 2
 fi
-tmp=$(mktemp -d)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-perf-tv-captura.XXXXXX")
 capture_pid=
 original=
 flag_set=0
@@ -67,7 +67,9 @@ mkfifo "$tmp/logcat"
 adb -s "$serial" logcat -v raw -s nuvio:I NVPerfCapture:I >"$tmp/logcat" 2>/dev/null &
 capture_pid=$!
 marker="perf-start-$$"
-python3 -u - "$marker" "$tmp/logcat" >"$out/perf.log" <<'PY' &
+# Bash 3.2 can fail to open a here-document on a full system disk, leaving
+# the FIFO without a reader even when TMPDIR points to an external drive.
+python3 -u -c '
 import re
 import sys
 marker, source = sys.argv[1:]
@@ -84,7 +86,7 @@ with open(source, encoding="utf-8", errors="replace") as stream:
             r"uploads_pf=\d+\.\d+ text_pf=\d+\.\d+ blur_pf=\d+\.\d+ glass_pf=\d+\.\d+", line, re.ASCII
         ):
             print(line, flush=True)
-PY
+' "$marker" "$tmp/logcat" >"$out/perf.log" &
 filter_pid=$!
 # Track both children, including interrupts before the first route key.
 trap 'cleanup; kill "$filter_pid" 2>/dev/null || true; wait "$filter_pid" 2>/dev/null || true' EXIT

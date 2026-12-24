@@ -19,6 +19,7 @@ int ajustes_tmdb_elenco(void);
 static FmCredito cred[PES_MAX];
 static int nCred;
 static char nome[80], foto[200], area[24], nasc[16], morte[16], lugar[120], outros[240], wiki[24];
+static int genero;   // TMDB: 1 mulher, 2 homem, 0/3 sem dado ("com ele"/"com ela" nas Conquistas)
 static char *bio;
 static long idPedido, idEmCurso, idAtual;
 static char nomeSemente[80], fotoSemente[200];
@@ -183,9 +184,13 @@ static int linhas(const char *corpo, const char *chave, int papel, FmBruto *b, i
       js_texto(p, f, "media_type", tipo, sizeof tipo);
       r->tv = !strcmp(tipo, "tv");
       r->tmdb = (long)js_num(p, f, "id", 0.0);
-      r->ordem = (int)js_num(p, f, "order", 99);
-      r->votos = (int)js_num(p, f, "vote_count", 0);
-      r->eps = (int)js_num(p, f, "episode_count", 0);
+      r->ordem = js_int(p, f, "order", 99);
+      r->votos = js_int(p, f, "vote_count", 0);
+      r->nota = (int)(js_num(p, f, "vote_average", 0.0) * 10.0 + 0.5);
+      if (js_texto(p, f, "backdrop_path", caminho, sizeof caminho) && caminho[0] == '/')
+        snprintf(r->fundo, sizeof r->fundo, "https://image.tmdb.org/t/p/w1280%s", caminho);
+      caminho[0] = 0;
+      r->eps = js_int(p, f, "episode_count", 0);
       r->talk = temNumero(p, f, "genre_ids", talk, 3);
       if (js_texto(p, f, "poster_path", caminho, sizeof caminho) && caminho[0] == '/') {
 #ifdef NV_DESKTOP_UI
@@ -243,6 +248,8 @@ int pessoa_ler(long id, const char *corpo, const char *hoje) {
   free(bio);
   bio = b;
   snprintf(area, sizeof area, "%s", a[0] ? traduzArea(a) : "");
+  { const char *g = js_valor_raiz_em(corpo, corpo + strlen(corpo), "gender");
+    genero = g ? atoi(g) : 0; }
   snprintf(nasc, sizeof nasc, "%s", nc);
   snprintf(morte, sizeof morte, "%s", mo);
   snprintf(lugar, sizeof lugar, "%s", lu);
@@ -370,6 +377,7 @@ void pessoa_bio_resumo(long id, PessoaBioResumo *resumo) {
   pthread_mutex_unlock(&trava);
 }
 const char *pessoa_area(void) { return area; }
+int pessoa_genero(void) { return genero; }
 const char *pessoa_nascimento(void) { return nasc; }
 const char *pessoa_morte(void) { return morte; }
 const char *pessoa_lugar(void) { return lugar; }

@@ -1,6 +1,7 @@
 // #421: colheita sintetica de texto, pelo mesmo parser das legendas externas.
 // Transporte local de Range: nenhum socket, parser/extrator reais.
 #include "mkvass.h"
+void ialegtrad_alimentar(const char *c, const char *i, double d) { (void)c; (void)i; (void)d; }
 #include "legenda.h"
 #include "dados.h"
 #include <assert.h>

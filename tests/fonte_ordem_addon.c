@@ -23,8 +23,13 @@ int addons_isolado_s(int indice) { (void)indice; return 0; }
 int aioui_detectar(int indice) { (void)indice; return 0; }
 int addons_parcial_abas(AddonAba *out, int max) { (void)out; (void)max; return 0; }
 unsigned fontepref_revisao(void) { return 0; }
+int farolacao_fonte_filtro_temporario(FonteFiltroConfig *out) { (void)out; return 0; }
+int farolacao_fonte_filtro_temporario_definir(const FonteFiltroConfig *cfg) { (void)cfg; return 1; }
+void farolacao_fonte_encerrar(void) {}
 
 int ajustes_fonte_prioridade(void) { return 0; }
+int ajustes_folha_classica(void) { return 0; }
+int player_aberto(void) { return 0; }
 const char *ajustes_qualidade(void) { return "Automatica"; }
 int ajustes_dolby_atmos(void) { return 0; }
 int ajustes_dolby_vision(void) { return 0; }

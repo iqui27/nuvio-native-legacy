@@ -20,6 +20,7 @@
 #include "farolgosto.h"
 #include "farolsinal.h"
 #include "faroltexto.h"
+#include "agenda.h"
 #include "ajustes.h"
 #include "botoes.h"
 #include "catalogo.h"
@@ -40,8 +41,17 @@
 #define MAX_ALVOS_TESTE 256
 #define MAX_TEXTOS_TESTE 512
 
+/* Prancha do Sense em 1920 × 1080. A entrada pertence ao cabeçalho. */
+/* Pranchas de 22/12: palco ancorado a direita (x final 1872, y 31), largura e
+ * altura por cena. O retangulo vem do desenho (dublê de gfx_sombra_caixa). */
+extern GfxRect c5PalcoSense;
+static const float sensePalcoDir = 1872.0f, sensePalcoY = 31.0f, sensePalcoHMax = 980.0f;
+static const float senseMargemConteudo = 24.0f;
+static const float senseTopoViewport = 113.0f, senseFimViewport = 1005.0f;
+
 typedef struct {
   PonteiroAlvo alvos[MAX_ALVOS_TESTE];
+  GfxRect recortes[MAX_ALVOS_TESTE];
   int nAlvos;
   int camadas;
 } PonteiroReg;
@@ -62,6 +72,7 @@ typedef struct {
 } FileiraFixadaReg;
 
 static PonteiroReg g_pt;
+GfxRect g_recorte;   /* os dublês cruzam e devolvem o recorte aninhado */
 static TextoDesenhado g_txt[MAX_TEXTOS_TESTE];
 static int g_nTxt = 0;
 
@@ -186,6 +197,7 @@ void ponteiro_camada(void) {
 void ponteiro_alvo(float x, float y, float w, float h,
                    PonteiroFn focar, PonteiroFn ativar, int a, int b) {
   if (g_pt.nAlvos >= MAX_ALVOS_TESTE) return;
+  g_pt.recortes[g_pt.nAlvos] = g_recorte;
   PonteiroAlvo *p = &g_pt.alvos[g_pt.nAlvos++];
   memset(p, 0, sizeof *p);
   p->x = x;
@@ -299,9 +311,9 @@ void gfx_anel(GfxRect r, float raio, float esp,
   (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca;
 }
 void gfx_recorte(float x, float y, float w, float h) {
-  (void)x; (void)y; (void)w; (void)h;
+  g_recorte = (GfxRect){x, y, w, h};
 }
-void gfx_sem_recorte(void) {}
+void gfx_sem_recorte(void) { g_recorte = (GfxRect){0}; }
 void gfx_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
   (void)r; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -426,6 +438,12 @@ int cacavisto_filme(const char *imdb, long tmdb, long long *quando) {
 int perfis_n(void) { return g_perfisN; }
 const ContaPerfil *perfis_item(int i) { return (i >= 0 && i < g_perfisN) ? &g_perfis[i] : NULL; }
 int perfis_ativo(void) { return g_perfilAtivo; }
+const ContaPerfil *perfis_item_ativo(void) {
+  for (int i = 0; i < g_perfisN; i++) {
+    if (g_perfis[i].indice == g_perfilAtivo) return &g_perfis[i];
+  }
+  return NULL;
+}
 const char *perfis_dono(void) { return "dono-1"; }
 PerfilAcao perfis_acao(int i) {
   return (i >= 0 && i < g_perfisN && g_perfis[i].temPin) ? PERFIL_ACAO_PIN : PERFIL_ACAO_ENTRAR;
@@ -699,11 +717,15 @@ static SDL_Event tecla(SDL_Keycode k) {
   return e;
 }
 
+// Um passo e os quadros da troca de cena: a anterior apaga em 80 ms, sem alvos,
+// antes de a nova entrar.
 static void frameSenseUi(float dt) {
-  g_nTxt = 0;
-  senseui_atualizar(dt, g_ticks);
-  senseui_desenhar(g_ticks);
-  g_ticks += 33u;
+  for (int i = 0; i < (dt > 0.0f ? 5 : 1); i++) {
+    g_nTxt = 0;
+    senseui_atualizar(dt, g_ticks);
+    senseui_desenhar(g_ticks);
+    g_ticks += 33u;
+  }
 }
 
 static void frameAchaUi(float dt) {
@@ -748,24 +770,35 @@ static int rectsSobrepoem(float x1, float y1, float w1, float h1,
 }
 
 static void assertGeometriaSenseUi(const char *ctx) {
-  const float sx0 = 220.0f, sy0 = 80.0f, sx1 = 1700.0f, sy1 = 1000.0f;
-  const float vx0 = 220.0f + 42.0f, vx1 = 1700.0f - 42.0f;
-  const float vy0 = 80.0f + 184.0f, vy1 = vy0 + 674.0f;
-  const float footerY = sy1 - 42.0f;
+  for (int i = 0; i < 60; i++) frameSenseUi(0.05f);   /* a mola do palco assenta */
+  const float sx0 = c5PalcoSense.x, sx1 = sx0 + c5PalcoSense.w;
+  const float sy0 = c5PalcoSense.y, sy1 = sy0 + c5PalcoSense.h;
+  const float vx0 = sx0 + senseMargemConteudo, vx1 = sx1 - senseMargemConteudo;
 
+  assert(fabsf(sx1 - sensePalcoDir) < 0.5f && fabsf(sy0 - sensePalcoY) < 0.5f);
+  assert(c5PalcoSense.w >= 640.0f && c5PalcoSense.w <= 1480.5f && c5PalcoSense.h <= sensePalcoHMax + 0.5f);
   assert(g_pt.nAlvos >= 2);
   for (int i = 0; i < g_pt.nAlvos; i++) {
     const PonteiroAlvo *a = &g_pt.alvos[i];
-    if (!(a->w > 0.0f && a->h > 0.0f &&
+    if (!(a->w > 0.0f && a->h > 0.0f && a->y + a->h <= sy1 + 0.5f &&
           a->x >= sx0 - 0.5f && a->x + a->w <= sx1 + 0.5f &&
-          a->y >= sy0 - 0.5f && a->y + a->h <= footerY - 2.0f)) {
+          a->y >= sy0 - 0.5f && a->y + a->h <= senseFimViewport + 0.5f)) {
       fprintf(stderr, "FALHA limites senseui [%s] lang=%d alvo %d (%.1f,%.1f %.1fx%.1f)\n",
               ctx, g_idioma, i, a->x, a->y, a->w, a->h);
       assert(0);
     }
-    if (a->y >= 190.0f) {
+    if (i == 0) {
+      /* O primeiro alvo é a entrada fixa, inteiramente acima do viewport. */
+      assert(fabsf(a->x - (sx0 + 32.0f)) < 0.5f &&
+             (fabsf(a->y - (sy0 + 12.0f)) < 0.5f || fabsf(a->y - (sy0 + 24.0f)) < 0.5f));
+      assert(fabsf(a->h - 56.0f) < 0.5f && a->y + a->h < senseTopoViewport);
+      assert(g_pt.recortes[i].w == 0.0f && g_pt.recortes[i].h == 0.0f);
+    } else {
+      const GfxRect *r = &g_pt.recortes[i];
       if (!(a->x >= vx0 - 0.5f && a->x + a->w <= vx1 + 0.5f &&
-            a->y >= vy0 - 0.5f && a->y + a->h <= vy1 + 0.5f)) {
+            a->y >= senseTopoViewport - 0.5f && a->y + a->h <= senseFimViewport + 0.5f &&
+            a->x >= r->x - 0.5f && a->x + a->w <= r->x + r->w + 0.5f &&
+            a->y >= r->y - 0.5f && a->y + a->h <= r->y + r->h + 0.5f)) {
         fprintf(stderr, "FALHA recorte senseui [%s] lang=%d alvo %d (%.1f,%.1f %.1fx%.1f)\n",
                 ctx, g_idioma, i, a->x, a->y, a->w, a->h);
         assert(0);
@@ -788,6 +821,28 @@ static void assertGeometriaSenseUi(const char *ctx) {
               ctx, g_idioma, t, tx->x, tx->y, tx->w, tx->h);
       assert(0);
     }
+  }
+}
+
+static void assertSugestoesRepouso(void) {
+  /* rfEqe: quatro exemplos de acao numa grade 2 x 2 */
+  static const char *const sugestoes[] = {
+    "Crie uma lista de ficção científica.", "Me lembre de assistir às 21h.",
+    "Adicione uma fileira de suspense.", "Como ajusto as legendas?"
+  };
+  assertGeometriaSenseUi("repouso");
+  assert(g_pt.nAlvos == 1 + (int)(sizeof sugestoes / sizeof sugestoes[0]));
+  for (int i = 1; i < g_pt.nAlvos; i++) {
+    const PonteiroAlvo *a = &g_pt.alvos[i];
+    assert(a->focar && a->ativar);
+    if (i > 2) assert(a->y > g_pt.alvos[i - 2].y && fabsf(a->x - g_pt.alvos[i - 2].x) < 0.5f);
+    if (i == 2 || i == 4) assert(a->x > g_pt.alvos[i - 1].x && fabsf(a->y - g_pt.alvos[i - 1].y) < 0.5f);
+    int n = 0;
+    for (int j = 0; j < g_nTxt; j++) {
+      if (!strcmp(g_txt[j].texto, i18n(sugestoes[i - 1])) &&
+          g_txt[j].y >= a->y && g_txt[j].y + g_txt[j].h <= a->y + a->h) n++;
+    }
+    assert(n == 1);
   }
 }
 
@@ -822,22 +877,6 @@ static void assertGeometriaAchaUi(const char *ctx, int expandido, int temPag) {
   }
 }
 
-static int acharAlvoMaisBaixoEDireita(void) {
-  int best = -1;
-  float bestY = -1e9f, bestX = -1e9f;
-  for (int i = 0; i < g_pt.nAlvos; i++) {
-    if (g_pt.alvos[i].y >= 200.0f) {
-      if (g_pt.alvos[i].y > bestY + 0.5f ||
-          (fabs(g_pt.alvos[i].y - bestY) <= 0.5f && g_pt.alvos[i].x > bestX)) {
-        bestY = g_pt.alvos[i].y;
-        bestX = g_pt.alvos[i].x;
-        best = i;
-      }
-    }
-  }
-  return best;
-}
-
 static int contarAlvosNoIntervaloY(float yMin, float yMax) {
   int c = 0;
   for (int i = 0; i < g_pt.nAlvos; i++) {
@@ -846,26 +885,22 @@ static int contarAlvosNoIntervaloY(float yMin, float yMax) {
   return c;
 }
 
-static int acharBotaoPagProxBottom(int pagCur) {
-  float antY = -1.0f;
-  for (int i = 0; i < g_pt.nAlvos; i++) {
-    if (g_pt.alvos[i].y > 420.0f && fabs(g_pt.alvos[i].h - 52.0f) < 1.0f &&
-        fabs(g_pt.alvos[i].x - 262.0f) < 1.0f) {
-      if (pagCur == 0) return i;
-      antY = g_pt.alvos[i].y;
-      break;
-    }
-  }
-  if (antY > 0.0f) {
+static int acharAlvoSensePorRotulo(const char *chave) {
+  const char *rotulo = i18n(chave);
+  int alvo = -1;
+  for (int j = 0; j < g_nTxt; j++) {
+    const TextoDesenhado *t = &g_txt[j];
+    if (strcmp(t->texto, rotulo)) continue;
     for (int i = 0; i < g_pt.nAlvos; i++) {
-      if (fabs(g_pt.alvos[i].y - antY) < 1.0f &&
-          fabs(g_pt.alvos[i].h - 52.0f) < 1.0f &&
-          g_pt.alvos[i].x > 265.0f && g_pt.alvos[i].x < 900.0f) {
-        return i;
+      const PonteiroAlvo *a = &g_pt.alvos[i];
+      if (t->x >= a->x && t->x + t->w <= a->x + a->w &&
+          t->y >= a->y && t->y + t->h <= a->y + a->h) {
+        assert(alvo == -1);
+        alvo = i;
       }
     }
   }
-  return -1;
+  return alvo;
 }
 
 static void navDpadParaAcharXMaisProximo(float targetX, float targetY, SDL_Keycode passoKey) {
@@ -875,47 +910,27 @@ static void navDpadParaAcharXMaisProximo(float targetX, float targetY, SDL_Keyco
   frameSenseUi(0.05f);
 }
 
+static SenseTitulo primeiroTituloDoMix(void) {
+  SenseResposta r;
+  assert(senseacao_estado(&r) == SENSE_EST_PRONTO);
+  assert(r.nBlocos == 1 && r.blocos[0].tipo == SENSE_B_MIX);
+  assert(r.blocos[0].nTitulos == 6);
+  return r.blocos[0].titulos[0];
+}
+
 /* ---------------- Teste 1: D-pad vs Mouse equivalencia + paginacao + foco ---------------- */
 
 static void testarSenseUiFluxos(void) {
   SDL_Event ev;
-  int v = 0;
   char imdb[64] = "";
   int catIdx = -1, temp = 0, ep = 0;
 
-  /* Idle paginado: ir ate a ultima pagina e voltar para pagina 1 via mouse e via D-pad */
+  /* A prancha de repouso tem quatro sugestões focáveis em uma lista. */
   senseui_fechar();
+  senseacao_limpar();
   senseui_abrir(0);
   frameSenseUi(0.05f);
-  assertGeometriaSenseUi("idle p1");
-
-  /* Encontrar chip Idle pagina seguinte (y ~ 450, x > 1200) e paginar ate ultima pagina */
-  for (int steps = 0; steps < 6; steps++) {
-    int prox = -1;
-    for (int i = 0; i < g_pt.nAlvos; i++) {
-      if (g_pt.alvos[i].y >= 420.0f && g_pt.alvos[i].x > 1100.0f) {
-        prox = i;
-      }
-    }
-    if (prox < 0) break;
-    clicarAlvoSense(prox);
-    assertGeometriaSenseUi("idle prox");
-    v++;
-  }
-  assert(v >= 1); /* Chegou a ultima pagina de chips Idle */
-  /* Voltar para p1 via Anterior (y >= 420, x == 262) */
-  for (int steps = 0; steps < 6; steps++) {
-    int ant = -1;
-    for (int i = 0; i < g_pt.nAlvos; i++) {
-      if (g_pt.alvos[i].y >= 420.0f && fabs(g_pt.alvos[i].x - 262.0f) < 1.0f &&
-          g_pt.alvos[i].y > 380.0f) {
-        ant = i;
-      }
-    }
-    if (ant < 0) break;
-    clicarAlvoSense(ant);
-    assertGeometriaSenseUi("idle ant");
-  }
+  assertSugestoesRepouso();
 
   /* Mixes: abrir por submissao, comparar D-pad vs Clique em cards e paginacao */
   senseui_abrir_frase(FT_SENSE_MIX_TITULO);
@@ -923,18 +938,16 @@ static void testarSenseUiFluxos(void) {
   assert(senseacao_mix_ativo() == 1);
   assert(senseacao_pagina_total() == 2);
   assertGeometriaSenseUi("mixes p1");
-  int pendente = 0;
-  for (int i = 0; i < g_nTxt; i++) {
+  for (int i = 0; i < g_nTxt; i++)
     assert(strcmp(g_txt[i].texto, i18n(FT_SENSE_OV_CONCLUIDO)));
-    if (!strcmp(g_txt[i].texto, i18n("Esperando"))) pendente++;
-  }
-  assert(pendente == 1);
+  assert(senseacao_mix_fixado() == 0);
+  assert(acharAlvoSensePorRotulo(FT_SENSE_MIX_FIXAR_HOME) >= 0);
 
   /* D-pad: OK no card 0 deve emitir pedido de titulo identico ao clique no mesmo card */
   int mixCardsP1 = 0;
   int primeiroMixCardAlvo = -1;
   for (int i = 0; i < g_pt.nAlvos; i++) {
-    if (fabs(g_pt.alvos[i].h - 248.0f) < 1.0f) {
+    if (fabs(g_pt.alvos[i].h - 361.0f) < 1.0f) {
       if (primeiroMixCardAlvo < 0) primeiroMixCardAlvo = i;
       mixCardsP1++;
     }
@@ -942,10 +955,13 @@ static void testarSenseUiFluxos(void) {
   assert(mixCardsP1 == 6);
   assert(primeiroMixCardAlvo >= 0);
 
-  /* mouse clique no 1o card */
+  /* Cada pedido sorteia outro Mix. Ambos os controles devem abrir o
+     primeiro card da resposta exibida no momento da ação. */
+  SenseTitulo esperado = primeiroTituloDoMix();
   clicarAlvoSense(primeiroMixCardAlvo);
   assert(senseui_pediu_titulo_ep(imdb, sizeof imdb, &catIdx, &temp, &ep) == 1);
-  assert(imdb[0] != 0);
+  assert(imdb[0] && !strcmp(imdb, esperado.imdb) && catIdx == esperado.catIndice);
+  assert(temp == esperado.temporada && ep == esperado.episodio);
 
   /* reabrir mixes e usar D-pad (Enter direto no foco inicial, que preserva foco no 1o TARG_MIX_CARD) */
   char imdbDpad[64] = "";
@@ -953,24 +969,18 @@ static void testarSenseUiFluxos(void) {
   senseui_abrir(0);
   senseui_abrir_frase(FT_SENSE_MIX_TITULO);
   frameSenseUi(0.05f);
+  esperado = primeiroTituloDoMix();
   ev = tecla(SDLK_RETURN);
   senseui_evento(&ev);
   frameSenseUi(0.05f);
   assert(senseui_pediu_titulo_ep(imdbDpad, sizeof imdbDpad, &catIdxDpad, &tempDpad, &epDpad) == 1);
-  assert(!strcmp(imdb, imdbDpad));
-  assert(catIdx == catIdxDpad && temp == tempDpad && ep == epDpad);
+  assert(imdbDpad[0] && !strcmp(imdbDpad, esperado.imdb) && catIdxDpad == esperado.catIndice);
+  assert(tempDpad == esperado.temporada && epDpad == esperado.episodio);
 
   /* Mixes: paginar ate p2 (ultima pagina) e trocar para chip Series (chip 2) por clique vs D-pad */
   senseui_abrir_frase(FT_SENSE_MIX_TITULO);
   frameSenseUi(0.05f);
-  int pagProxIdx = -1;
-  for (int i = 0; i < g_pt.nAlvos; i++) {
-    if (g_pt.alvos[i].y > 680.0f && fabs(g_pt.alvos[i].x - 262.0f) < 1.0f &&
-        fabs(g_pt.alvos[i].h - 52.0f) < 1.0f) {
-      pagProxIdx = i;
-      break;
-    }
-  }
+  int pagProxIdx = acharAlvoSensePorRotulo("Próxima");
   assert(pagProxIdx >= 0);
   clicarAlvoSense(pagProxIdx);
   assert(senseacao_pagina_atual() == 1);
@@ -979,7 +989,7 @@ static void testarSenseUiFluxos(void) {
   /* Trocar para chip 2 (Series) clicando no chip 2 */
   int chipsMix[4], nChipsMix = 0;
   for (int i = 0; i < g_pt.nAlvos && nChipsMix < 4; i++) {
-    if (fabs(g_pt.alvos[i].h - 44.0f) < 1.0f && g_pt.alvos[i].y > 300.0f && g_pt.alvos[i].y < 420.0f)
+    if (fabs(g_pt.alvos[i].h - 48.0f) < 1.0f)
       chipsMix[nChipsMix++] = i;
   }
   assert(nChipsMix == 3);
@@ -998,7 +1008,9 @@ static void testarSenseUiFluxos(void) {
     assert(strcmp(g_txt[i].texto, i18n(FT_SENSE_OV_CONCLUIDO)));
     if (!strcmp(g_txt[i].texto, i18n(FT_SENSE_FALHA_GRAVAR))) falha++;
   }
-  assert(falha >= 2); // Chip do cabeçalho e mensagem na resposta.
+  assert(falha == 1); // O estado da gravação aparece sob a barra de ações.
+  assert(senseacao_mix_fixado() == 0);
+  assert(acharAlvoSensePorRotulo(FT_SENSE_MIX_FIXAR_HOME) >= 0);
 
   /* Validar TV + Scroll clip + Escolha 5 + Sofa */
   senseui_fechar();
@@ -1014,7 +1026,7 @@ static void testarSenseUiFluxos(void) {
   for (int s = 0; s < 3; s++) {
     int cardIdx = -1, seen = 0;
     for (int i = 0; i < g_pt.nAlvos; i++) {
-      if (fabs(g_pt.alvos[i].h - 196.0f) < 1.0f) {
+      if (fabs(g_pt.alvos[i].h - 289.0f) < 1.0f) {
         if (seen == s) { cardIdx = i; break; }
         seen++;
       }
@@ -1025,19 +1037,21 @@ static void testarSenseUiFluxos(void) {
   }
   /* Ir ate a ultima pagina (e5Pags - 1) via cliques em Proxima pagina e selecionar mais 2 */
   for (int pg = 0; pg + 1 < e5Pags; pg++) {
-    int pBtn = acharBotaoPagProxBottom(pg);
+    int pBtn = acharAlvoSensePorRotulo("Próxima");
     assert(pBtn >= 0);
     clicarAlvoSense(pBtn);
     assert(senseacao_pagina_atual() == pg + 1);
     assertGeometriaSenseUi("e5 pag");
   }
   assert(senseacao_pagina_atual() == e5Pags - 1);
-  assert(acharBotaoPagProxBottom(e5Pags - 1) == -1);
+  /* fE6E9: na ultima pagina a Escolha 5 mostra so Anterior */
+  assert(acharAlvoSensePorRotulo("Próxima") == -1);
+  assert(acharAlvoSensePorRotulo("Anterior") >= 0);
 
   for (int s = 0; s < 2; s++) {
     int cardIdx = -1, seen = 0;
     for (int i = 0; i < g_pt.nAlvos; i++) {
-      if (fabs(g_pt.alvos[i].h - 196.0f) < 1.0f) {
+      if (fabs(g_pt.alvos[i].h - 289.0f) < 1.0f) {
         if (seen == s) { cardIdx = i; break; }
         seen++;
       }
@@ -1061,7 +1075,7 @@ static void testarSenseUiFluxos(void) {
   {
     int slotIdx = -1, seen = 0;
     for (int i = 0; i < g_pt.nAlvos; i++) {
-      if (fabs(g_pt.alvos[i].h - 84.0f) < 1.0f) {
+      if (fabs(g_pt.alvos[i].h - 184.0f) < 1.0f) {
         if (seen == 1) { slotIdx = i; break; }
         seen++;
       }
@@ -1075,16 +1089,42 @@ static void testarSenseUiFluxos(void) {
   senseui_evento(&ev);
   frameSenseUi(0.05f);
   assert(sensesofa_ativo() == 1);
+  /* W9f8qA/G6MdXo/s9twd: a sessao traz os participantes e as acoes; Encerrar,
+     Desfazer e Trocar perfis fazem o que dizem. */
+  {
+    SenseResposta rs;
+    int nPart = 0, ix;
+    assert(senseacao_estado(&rs) == SENSE_EST_PRONTO && rs.nBlocos == 2);
+    for (int k = 0; k < rs.blocos[0].nFatos; k++) nPart += !strncmp(rs.blocos[0].fatos[k][0], "part:", 5);
+    assert(nPart == 2 && rs.blocos[1].nTitulos > 0 && rs.blocos[1].nTitulos <= 4);
+    assert(strstr(rs.blocos[0].acaoResumo, "juntos desde"));
+    assertGeometriaSenseUi("sofa sessao");
+    ix = acharAlvoSensePorRotulo("Encerrar sessão");
+    assert(ix >= 0);
+    clicarAlvoSense(ix);
+    frameSenseUi(0.05f);
+    assert(sensesofa_ativo() == 0);
+    assert(senseacao_estado(&rs) == SENSE_EST_PRONTO && !strcmp(rs.fala, "Sessão encerrada"));
+    assertGeometriaSenseUi("sofa encerrado");
+    ix = acharAlvoSensePorRotulo(FT_SENSE_OV_DESFAZER);
+    assert(ix >= 0);
+    clicarAlvoSense(ix);
+    frameSenseUi(0.05f);
+    assert(sensesofa_ativo() == 1);
+    assert(senseacao_estado(&rs) == SENSE_EST_PRONTO && rs.nBlocos == 2 && rs.blocos[0].acaoDesfeita);
+    assert(strstr(rs.fala, "juntos de novo"));
+    ix = acharAlvoSensePorRotulo("Trocar perfis");
+    assert(ix >= 0);
+    clicarAlvoSense(ix);
+    frameSenseUi(0.05f);
+    assert(senseacao_sofa_ativo() == 1 && senseacao_sofa_contagem() == 2);
+  }
 
   /* Reabrir Sofa -> Encerrar sofa visivel -> encerrar via clique */
   senseui_abrir_frase(FT_SENSE_SOFA_QUEM);
   frameSenseUi(0.05f);
   assertGeometriaSenseUi("sofa ativo");
-  int encIdx = -1;
-  for (int i = 0; i < g_pt.nAlvos; i++) {
-    if (fabs(g_pt.alvos[i].x - 262.0f) < 1.0f && g_pt.alvos[i].y > 500.0f && fabs(g_pt.alvos[i].h - 52.0f) < 1.0f)
-      encIdx = i;
-  }
+  int encIdx = acharAlvoSensePorRotulo(FT_SENSE_SOFA_ENCERRAR);
   assert(encIdx >= 0);
   clicarAlvoSense(encIdx);
   assert(sensesofa_ativo() == 0);
@@ -1097,7 +1137,7 @@ static void testarSenseUiFluxos(void) {
   int pagsTv = senseacao_pagina_total();
   assert(pagsTv >= 1);
   for (int pg = 0; pg + 1 < pagsTv; pg++) {
-    int proxTv = acharBotaoPagProxBottom(pg);
+    int proxTv = acharAlvoSensePorRotulo("Próxima");
     assert(proxTv >= 0);
     clicarAlvoSense(proxTv);
     assert(senseacao_pagina_atual() == pg + 1);
@@ -1105,7 +1145,7 @@ static void testarSenseUiFluxos(void) {
   }
   /* Clique/D-pad para aplicar ajustes e depois desfazer tudo */
   if (senseacao_tv_proposta_n() > 0) {
-    int aplIdx = acharAlvoMaisBaixoEDireita();
+    int aplIdx = acharAlvoSensePorRotulo(FT_SENSE_TV_APLICAR);   /* kMHPu: dentro do cartao */
     assert(aplIdx >= 0);
     clicarAlvoSense(aplIdx);
     assert(senseacao_tv_aplicado() == 1);
@@ -1130,8 +1170,8 @@ static void testarSenseUiFluxos(void) {
   for (int f = 0; f < 10; f++) frameSenseUi(0.05f);
   assertGeometriaSenseUi("scrolled viewport clip");
   /* Garante que nenhum alvo rolado ultrapassou SUI_VIEW_Y acima ou SUI_VIEW_Y+SUI_VIEW_H abaixo */
-  assert(contarAlvosNoIntervaloY(200.0f, 263.5f) == 0);
-  assert(contarAlvosNoIntervaloY(264.0f + 674.0f + 0.5f, 1080.0f) == 0);
+  assert(contarAlvosNoIntervaloY(108.5f, senseTopoViewport - 0.5f) == 0);
+  assert(contarAlvosNoIntervaloY(senseFimViewport + 0.5f, 1080.0f) == 0);
   g_animRed = 1;
   senseui_fechar();
 }
@@ -1237,22 +1277,12 @@ static void testarIdiomasLongos(int lang) {
   char tag[64];
   g_idioma = lang;
 
-  /* senseui Idle (todas as paginas), Mixes (p1/p2), Escolha 5 (p1/p2), Sofa ativo, TV */
+  /* Repouso, Mixes (p1/p2), Escolha 5 (p1/p2), Sofa ativo e TV */
   senseui_fechar();
+  senseacao_limpar();
   senseui_abrir(0);
   frameSenseUi(0.05f);
-  snprintf(tag, sizeof tag, "%s idle p1", ln);
-  assertGeometriaSenseUi(tag);
-  for (int s = 0; s < 5; s++) {
-    int prox = -1;
-    for (int i = 0; i < g_pt.nAlvos; i++) {
-      if (g_pt.alvos[i].y >= 420.0f && g_pt.alvos[i].x > 1100.0f) prox = i;
-    }
-    if (prox < 0) break;
-    clicarAlvoSense(prox);
-    snprintf(tag, sizeof tag, "%s idle p%d", ln, s + 2);
-    assertGeometriaSenseUi(tag);
-  }
+  assertSugestoesRepouso();
 
   senseui_abrir_frase(FT_SENSE_MIX_TITULO);
   frameSenseUi(0.05f);
@@ -1321,19 +1351,116 @@ static void testarFalhaSemSucesso(void) {
   senseui_fechar();
   senseui_abrir_frase("ligar Dolby Vision");
   for (int i = 0; i < 4; i++) frameSenseUi(0.1f);
-  // A fixture não fornece um ajuste gravável. Cabeçalho e cartão devem
-  // mostrar a falha da ação, inclusive no chip global da resposta.
+  // A fixture não fornece um ajuste gravável. A falha deve aparecer na fala
+  // da resposta sem confirmar a execução nem oferecer desfazer.
+  const char *mensagem = i18n("Não foi possível agora. Tente novamente.");
+  SenseResposta r;
+  assert(senseacao_estado(&r) == SENSE_EST_PRONTO);
+  assert(r.nBlocos > 0 && r.blocos[0].acaoTipo == SENSE_AC_MUDAR_AJUSTE);
+  assert(!r.blocos[0].acaoExecutada && !r.temUndo && !r.undoDisponivel);
+  assert(!strcmp(r.fala, mensagem));
   int falhas = 0;
   for (int i = 0; i < g_nTxt; i++) {
     assert(strcmp(g_txt[i].texto, "Concluído") != 0 && strcmp(g_txt[i].texto, "Feito") != 0);
-    if (!strcmp(g_txt[i].texto, "Falhou")) falhas++;
+    if (!strcmp(g_txt[i].texto, mensagem)) falhas++;
   }
-  assert(falhas == 2);
+  assert(falhas == 1);
+}
+
+/* O3-01/02, O2-04 e O7-04 pelo caminho da pessoa: a frase, o foco inicial e OK. */
+static int g_playerAberto, g_salvou;
+int player_aberto(void) { return g_playerAberto; }
+int ilhasalvar_perguntar(const CatItem *ci, int entrar) { (void)ci; (void)entrar; return 0; }
+void ilhasalvar_executar(const CatItem *ci, int entrar) { (void)ci; if (entrar) g_salvou++; }
+static AgItem g_estreia;
+static int g_avisoLigado;
+const AgItem *agenda_registro(const char *imdb) { return g_estreia.imdb[0] && !strcmp(imdb, g_estreia.imdb) ? &g_estreia : NULL; }
+int agenda_pode_lembrar(const char *imdb) { return agenda_registro(imdb) != NULL; }
+int agenda_lembrete(const char *imdb) { return agenda_registro(imdb) && g_avisoLigado; }
+int agenda_alternar_lembrete(const char *imdb) { return agenda_registro(imdb) ? (g_avisoLigado = !g_avisoLigado) : 0; }
+static void apertar(SDL_Keycode k) { SDL_Event e = tecla(k); senseui_evento(&e); frameSenseUi(0.05f); }
+static void testarObraEDiagnostico(void) {
+  char imdb[64] = "", telaP[64] = "";
+  int cat = -1, t = 0, e = 0, comp[3];
+  CatItem *c = &g_cat[12];
+  c->progresso = 55; c->temporada = 2; c->episodio = 4; c->restanteMin = 22;
+  senseui_abrir_frase("Continuar Série Incrível 1");
+  frameSenseUi(0.05f);
+  apertar(SDLK_RETURN);
+  assert(senseui_pediu_titulo_ep(imdb, sizeof imdb, &cat, &t, &e) == 1 && !strcmp(imdb, c->imdb));
+  assert(senseui_pediu_tocar() == PED_RETOMAR && senseui_pediu_tocar() == 0);
+  senseui_abrir_frase("Continuar Série Incrível 1");
+  frameSenseUi(0.05f);
+  apertar(SDLK_RIGHT); apertar(SDLK_RETURN);
+  assert(senseui_pediu_titulo_ep(imdb, sizeof imdb, &cat, &t, &e) == 1 && senseui_pediu_tocar() == PED_INICIO);
+
+  senseui_abrir_frase("Abrir Comédia Clássica 1");
+  frameSenseUi(0.05f);
+  assert(!senseui_pediu_titulo_ep(imdb, sizeof imdb, &cat, &t, &e) && !senseui_pediu_tela(telaP, sizeof telaP));
+  apertar(SDLK_RETURN);
+  assert(senseui_pediu_titulo_ep(imdb, sizeof imdb, &cat, &t, &e) == 1 && !strcmp(imdb, g_cat[0].imdb));
+  assert(senseui_pediu_tocar() == PED_ABRIR);
+  senseui_abrir_frase("Abrir Comédia Clássica 1");
+  frameSenseUi(0.05f);
+  apertar(SDLK_RIGHT); apertar(SDLK_RETURN);
+  assert(g_salvou == 1 && !senseui_pediu_titulo_ep(imdb, sizeof imdb, &cat, &t, &e));
+
+  /* z0ztCB: filme por estrear. "Abrir" fica apagado e fora do foco e do
+     ponteiro; de "Avisar na estreia", ESQUERDA vai ao campo e DIREITA volta. */
+  snprintf(g_estreia.imdb, sizeof g_estreia.imdb, "%s", g_cat[0].imdb);
+  snprintf(g_estreia.dataProx, sizeof g_estreia.dataProx, "2099-12-12");
+  senseui_abrir_frase("Abrir Comédia Clássica 1");
+  frameSenseUi(0.05f);
+  assert(acharAlvoSensePorRotulo("Avisar na estreia") >= 0 && acharAlvoSensePorRotulo("Abrir") < 0);
+  apertar(SDLK_RETURN);
+  assert(g_avisoLigado == 1);
+  apertar(SDLK_LEFT); apertar(SDLK_RIGHT); apertar(SDLK_RETURN);
+  assert(g_avisoLigado == 0 && senseui_aberto() && !senseui_pediu_titulo_ep(imdb, sizeof imdb, &cat, &t, &e));
+  g_estreia.imdb[0] = 0;
+
+  senseui_abrir_frase("Comparar Comédia Clássica 1 e Comédia Clássica 2");
+  frameSenseUi(0.05f);
+  { int alvo = acharAlvoSensePorRotulo("Abrir no Comparar");
+    assert(alvo >= 0);
+    clicarAlvoSense(alvo);
+    assert(senseui_pediu_comparar(comp, 3) == 2 && comp[0] != comp[1]); }
+
+  /* sem player: so consulta, os tres cartoes recebem foco e nada navega */
+  senseui_abrir_frase("Por que o vídeo está travando?");
+  frameSenseUi(0.05f);
+  apertar(SDLK_RIGHT); apertar(SDLK_RETURN);
+  assert(!senseui_pediu_tela(telaP, sizeof telaP) && senseui_aberto());
+  /* com o player aberto e sem o 1o quadro: "Ver outras fontes" abre a lista dele */
+  g_playerAberto = 1;
+  for (int i = 0; i < 20; i++) frameSenseUi(0.05f);
+  senseui_abrir_frase("Por que o vídeo não abre?");
+  frameSenseUi(0.05f);
+  { int alvo = acharAlvoSensePorRotulo("Ver outras fontes");
+    assert(alvo >= 0);
+    clicarAlvoSense(alvo);
+    assert(senseui_pediu_tela(telaP, sizeof telaP) && !strcmp(telaP, "fontes")); }
+  /* e "Tentar de novo" reinicia a reproducao, sem repetir a pergunta */
+  for (int i = 0; i < 20; i++) frameSenseUi(0.05f);
+  senseui_abrir_frase("Por que o vídeo não abre?");
+  for (int i = 0; i < 20; i++) frameSenseUi(0.05f);
+  { int alvo = acharAlvoSensePorRotulo("Tentar de novo");
+    assert(alvo >= 0);
+    clicarAlvoSense(alvo);
+    assert(senseui_pediu_tela(telaP, sizeof telaP) && !strcmp(telaP, "tentar"));
+    for (int i = 0; i < 20; i++) frameSenseUi(0.05f);   // a saida apaga
+    assert(!senseui_aberto()); }
+  g_playerAberto = 0;
+  senseui_fechar();
+  senseacao_limpar();
+  c->progresso = c->temporada = c->episodio = c->restanteMin = 0;
+  printf("  obra, comparar e diagnostico pelo controle: ok\n");
 }
 
 int main(void) {
   popularAmbiente();
   testarSenseUiFluxos();
+  popularAmbiente();
+  testarObraEDiagnostico();
   popularAmbiente();
   testarFalhaSemSucesso();
   popularAmbiente();

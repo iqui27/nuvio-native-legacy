@@ -847,9 +847,9 @@ static void ajcT_paginaEstilo(void) {
   static int deOnde = -1, paraOnde = -1;
   static float inicio;
   float agora = ajc_t();
+  // O valor e o indice da lista Vitrine/Orbita; a mini desenha PAGINA_ESTILO_*.
   int v = uxEditor == 1 && uxOp == AJ_PAGINA_ESTILO ? uxPendente : valor[AJ_PAGINA_ESTILO];
-  if (v < 0) v = 0;
-  if (v > 3) v = 3;
+  v = v == 1 ? PAGINA_ESTILO_ORBITA : PAGINA_ESTILO_VITRINE;
   float dt = agora - inicio;
   if (dt < 0) dt += 3600; // relogio do kit volta a zero a cada hora
   float t = anim_clamp(dt / .18f, 0, 1);

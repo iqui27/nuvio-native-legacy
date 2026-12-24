@@ -62,5 +62,5 @@ int main(void) {
 PY
 cc -std=gnu11 -O1 -Wall -Wextra -o "$work/repro709" "$work/repro709.c"
 "$work/repro709"
-cc -std=gnu11 -O1 -DNV_MKVFIX_SEM_REDE -DNV_TPK -Isrc -c -o "$work/mkvass709.o" src/mkvass.c 2>/dev/null || cc -std=gnu11 -O1 -DNV_TPK -Isrc -fsyntax-only src/mkvass.c
+cc -std=gnu11 -O1 -DNV_MKVFIX_SEM_REDE -DNV_TPK -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -c -o "$work/mkvass709.o" src/mkvass.c 2>/dev/null || cc -std=gnu11 -O1 -DNV_TPK -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -fsyntax-only src/mkvass.c
 echo "mkvass_709_tpk: PASS"

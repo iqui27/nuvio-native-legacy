@@ -24,7 +24,7 @@ assert src.count(needle) == 1
 hook = needle + '  extern void mkvassTesteDiag(unsigned g);\n  mkvassTesteDiag(f->g);\n'
 Path(sys.argv[1]).write_text(src.replace(needle, hook))
 PY
-cc ${flags[@]+"${flags[@]}"} -Isrc -O1 -g -Wall -Wextra \
+cc ${flags[@]+"${flags[@]}"} -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -O1 -g -Wall -Wextra \
   tests/mkvass_pgs_diag.c "$DIR/mkvass.c" src/{pgs_mkv_restore,imgsub,pgs,legenda,assrender,assperf,assfios,dados,asspeso,asssinais,fontefamilias}.c \
   tests/mkvass_i18n.c -lz -lm -o "$DIR/test"
 mkdir "$DIR/dados"

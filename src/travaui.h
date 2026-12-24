@@ -74,6 +74,20 @@ int  travaui_pediu_liberacao(char *imdb, size_t n, int *t, int *e, unsigned *cic
 int  travaui_proximo_segura(const char *imdb, int idxCat, int t, int e);
 
 int  travaui_aberta(void);
+// 1 enquanto a Pergunta S-05 fecha (180 ms x g0): o input deve ser descartado,
+// nao repassado a tela de baixo (ligar em app.c junto de travaui_aberta()).
+int  travaui_transicao_ativa(void);
+// 1 enquanto a Pergunta S-05 vive (abre/aberta/fecha): app.c cobre a Ilha-relogio (relogio unico).
+int  travaui_cobre_ilha(void);
+// Foco opaco da Pergunta entre os marcos de entrada e de saída de T-04.
+// O host preserva a chave e omite seu próprio destaque nesse intervalo.
+int  travaui_foco_espera(void);
+// A origem pinta só o foco sobre o véu antes de M e na volta, a partir de M.
+int  travaui_foco_origem(void);
+// Fração visual do véu de T-04. A origem a usa para alinhar as ações.
+float travaui_progresso_espera(void);
+// "Adicionar pessoas" do estado vazio sem par (S-01), consumido uma vez.
+int  travaui_pediu_pessoas(void);
 int  travaui_pin_ativo(void);
 void travaui_evento(const SDL_Event *e);
 void travaui_atualizar(float dt, Uint32 agora);
@@ -86,6 +100,10 @@ void travaui_perfil_entrar(void);
 int  travaui_perfil_evento(const SDL_Event *e);
 void travaui_perfil_atualizar(float dt);
 void travaui_perfil_desenhar(float x, float y, float w, float h, float a);
+// P5 compartilha o título com a porta. Em movimento reduzido, a página
+// traz o próprio título. Sem foco nem alvos durante a volta.
+void travaui_perfil_desenhar_p5(float x, float y, float w, float h, float a, int ativa, int titulo);
+void travaui_perfil_desenhar_saida(float x, float y, float w, float h, float a);
 // Botao "+ Nova trava" em T6, consumido uma vez.
 int  travaui_pediu_nova_trava(void);
 

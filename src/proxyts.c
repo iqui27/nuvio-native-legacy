@@ -21,6 +21,11 @@ void proxyts_definir_cabecalhos(const char *c) { (void)c; }
 int  proxyts_redirecionou(void) { return 0; }
 int  proxyts_disponivel(void) { return 0; }
 int  proxyts_url(const char *f, char *s, size_t n) { (void)f; (void)s; (void)n; return 0; }
+int  proxyts_url_t(const char *f, double t, char *s, size_t n) { (void)f; (void)t; (void)s; (void)n; return 0; }
+int  proxyts_vod_seek_url(double t, char *s, size_t n) { (void)t; (void)s; (void)n; return 0; }
+int  proxyts_vod_ativo(void) { return 0; }
+double proxyts_vod_deslocamento(void) { return 0; }
+double proxyts_vod_duracao(void) { return -1.0; }
 void proxyts_parar(void) {}
 int  proxyts_e_url(const char *u) { (void)u; return 0; }
 void proxyts_definir_timeshift(const char *d) { (void)d; }
@@ -67,6 +72,11 @@ extern int ajustes_livetv_resolucao(void);
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static int sockOuvir = -1, porta;
 static char fonteAtual[NV_MEDIA_URL_MAX];
+// VOD (#1087): ponto de entrada da proxima sessao e a descricao da sessao em
+// curso (posicao do primeiro segmento na linha do filme, duracao total). Tudo
+// protegido pela trava global.
+static double vodSeekPendente, vodDeslG, vodDurG = -1.0;
+static int vodOnG;
 // Cabecalhos do addon: os pendentes (proxima sessao) e os da sessao em curso.
 static char cabsPendentes[512], cabsAtual[512];
 static atomic_uint sessaoAtual, sessaoRedirecionada;
@@ -110,6 +120,17 @@ static void pxJuntar(const char *base, const char *rel, char *dst, size_t n) {
   snprintf(dst, n, "%.*s/%s", (int)barra, base, rel);
 }
 
+// Distancia de altura sem estouro de sinal (TASK-256): a altura vem do
+// RESOLUTION= da playlist — texto de servidor externo, sem teto. Uma playlist
+// hostil com "1920x-2147483648" estourava "altura - alvo" (INT_MIN - 1080) e
+// caia no abs(INT_MIN) — UB duplo sob UBSan. Saturar vale: so importa se esta
+// mais perto ou mais longe do alvo, e o saturado e sempre o mais longe.
+static int pxDifAltura(int altura, int alvo) {
+  long long d = (long long)altura - (long long)alvo;
+  if (d < 0) return d < -2147483647LL ? 2147483647 : (int)-d;
+  return d > 2147483647LL ? 2147483647 : (int)d;
+}
+
 // Parse a media/master playlist. Automatic uses the highest variant; an
 // explicit resolution uses the nearest height. Re-read settings on each open.
 static int pxLer(const char *texto, const char *base, PxLista *l) {
@@ -138,7 +159,7 @@ static int pxLer(const char *texto, const char *base, PxLista *l) {
     }
     else if (linha[0] && linha[0] != '#') {
       if (proximaEhVariante) {
-        int dif = abs(altura - alvo);
+        int dif = pxDifAltura(altura, alvo);
         if (!l->mestre || (alvo ? dif < melhorDif :
             altura > melhorAltura || (altura == melhorAltura && banda > melhorBanda))) {
           melhorAltura = altura; melhorBanda = banda; melhorDif = dif;
@@ -156,6 +177,300 @@ static int pxLer(const char *texto, const char *base, PxLista *l) {
   if (l->alvo < 1) l->alvo = 1;
   if (l->alvo > 15) l->alvo = 15;
   return l->n > 0;
+}
+
+// ============================================================================
+// HLS VOD (#1087): playlist com ENDLIST inteira na memoria, AES-128 no proxy e
+// audio separado (EXT-X-MEDIA) muxado no mesmo TS. Tudo puro e testavel em
+// qualquer alvo; a ingestao em si e o pxVodFluxo mais abaixo.
+// ============================================================================
+
+// --- AES-128 (CBC, so decifrar) ----------------------------------------------
+// Implementacao compacta de dominio publico (mesma construcao do tiny-AES):
+// sbox/tabela de rcon fixas, expansao de chave para 176 bytes e decifragem de
+// bloco. O HLS decifra segmento a segmento: CBC com o IV da playlist ou, sem
+// IV explicito, o numero de sequencia do segmento em big-endian nos ultimos 4
+// bytes do IV (RFC 8216 §5.2).
+static const unsigned char aesSbox[256] = {
+  0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
+  0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
+  0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
+  0x04,0xc7,0x23,0xc3,0x18,0x96,0x05,0x9a,0x07,0x12,0x80,0xe2,0xeb,0x27,0xb2,0x75,
+  0x09,0x83,0x2c,0x1a,0x1b,0x6e,0x5a,0xa0,0x52,0x3b,0xd6,0xb3,0x29,0xe3,0x2f,0x84,
+  0x53,0xd1,0x00,0xed,0x20,0xfc,0xb1,0x5b,0x6a,0xcb,0xbe,0x39,0x4a,0x4c,0x58,0xcf,
+  0xd0,0xef,0xaa,0xfb,0x43,0x4d,0x33,0x85,0x45,0xf9,0x02,0x7f,0x50,0x3c,0x9f,0xa8,
+  0x51,0xa3,0x40,0x8f,0x92,0x9d,0x38,0xf5,0xbc,0xb6,0xda,0x21,0x10,0xff,0xf3,0xd2,
+  0xcd,0x0c,0x13,0xec,0x5f,0x97,0x44,0x17,0xc4,0xa7,0x7e,0x3d,0x64,0x5d,0x19,0x73,
+  0x60,0x81,0x4f,0xdc,0x22,0x2a,0x90,0x88,0x46,0xee,0xb8,0x14,0xde,0x5e,0x0b,0xdb,
+  0xe0,0x32,0x3a,0x0a,0x49,0x06,0x24,0x5c,0xc2,0xd3,0xac,0x62,0x91,0x95,0xe4,0x79,
+  0xe7,0xc8,0x37,0x6d,0x8d,0xd5,0x4e,0xa9,0x6c,0x56,0xf4,0xea,0x65,0x7a,0xae,0x08,
+  0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
+  0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
+  0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
+  0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16 };
+static const unsigned char aesRsbox[256] = {
+  0x52,0x09,0x6a,0xd5,0x30,0x36,0xa5,0x38,0xbf,0x40,0xa3,0x9e,0x81,0xf3,0xd7,0xfb,
+  0x7c,0xe3,0x39,0x82,0x9b,0x2f,0xff,0x87,0x34,0x8e,0x43,0x44,0xc4,0xde,0xe9,0xcb,
+  0x54,0x7b,0x94,0x32,0xa6,0xc2,0x23,0x3d,0xee,0x4c,0x95,0x0b,0x42,0xfa,0xc3,0x4e,
+  0x08,0x2e,0xa1,0x66,0x28,0xd9,0x24,0xb2,0x76,0x5b,0xa2,0x49,0x6d,0x8b,0xd1,0x25,
+  0x72,0xf8,0xf6,0x64,0x86,0x68,0x98,0x16,0xd4,0xa4,0x5c,0xcc,0x5d,0x65,0xb6,0x92,
+  0x6c,0x70,0x48,0x50,0xfd,0xed,0xb9,0xda,0x5e,0x15,0x46,0x57,0xa7,0x8d,0x9d,0x84,
+  0x90,0xd8,0xab,0x00,0x8c,0xbc,0xd3,0x0a,0xf7,0xe4,0x58,0x05,0xb8,0xb3,0x45,0x06,
+  0xd0,0x2c,0x1e,0x8f,0xca,0x3f,0x0f,0x02,0xc1,0xaf,0xbd,0x03,0x01,0x13,0x8a,0x6b,
+  0x3a,0x91,0x11,0x41,0x4f,0x67,0xdc,0xea,0x97,0xf2,0xcf,0xce,0xf0,0xb4,0xe6,0x73,
+  0x96,0xac,0x74,0x22,0xe7,0xad,0x35,0x85,0xe2,0xf9,0x37,0xe8,0x1c,0x75,0xdf,0x6e,
+  0x47,0xf1,0x1a,0x71,0x1d,0x29,0xc5,0x89,0x6f,0xb7,0x62,0x0e,0xaa,0x18,0xbe,0x1b,
+  0xfc,0x56,0x3e,0x4b,0xc6,0xd2,0x79,0x20,0x9a,0xdb,0xc0,0xfe,0x78,0xcd,0x5a,0xf4,
+  0x1f,0xdd,0xa8,0x33,0x88,0x07,0xc7,0x31,0xb1,0x12,0x10,0x59,0x27,0x80,0xec,0x5f,
+  0x60,0x51,0x7f,0xa9,0x19,0xb5,0x4a,0x0d,0x2d,0xe5,0x7a,0x9f,0x93,0xc9,0x9c,0xef,
+  0xa0,0xe0,0x3b,0x4d,0xae,0x2a,0xf5,0xb0,0xc8,0xeb,0xbb,0x3c,0x83,0x53,0x99,0x61,
+  0x17,0x2b,0x04,0x7e,0xba,0x77,0xd6,0x26,0xe1,0x69,0x14,0x63,0x55,0x21,0x0c,0x7d };
+static const unsigned char aesRcon[11] = { 0x8d,0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80,0x1b,0x36 };
+
+typedef struct { unsigned char chave[176]; } Aes128;
+
+static void aes128_iniciar(Aes128 *a, const unsigned char chave[16]) {
+  int i, j;
+  memcpy(a->chave, chave, 16);
+  for (i = 4, j = 1; i < 44; i++) {   // rcon comeca no 1: o 0x8d do [0] e so marcador
+    unsigned char t0 = a->chave[i * 4 - 4], t1 = a->chave[i * 4 - 3],
+                  t2 = a->chave[i * 4 - 2], t3 = a->chave[i * 4 - 1];
+    if (i % 4 == 0) {
+      unsigned char r = t0;
+      t0 = (unsigned char)(aesSbox[t1] ^ aesRcon[j]);
+      t1 = aesSbox[t2]; t2 = aesSbox[t3]; t3 = aesSbox[r];
+      j++;
+    }
+    a->chave[i * 4 + 0] = a->chave[(i - 4) * 4 + 0] ^ t0;
+    a->chave[i * 4 + 1] = a->chave[(i - 4) * 4 + 1] ^ t1;
+    a->chave[i * 4 + 2] = a->chave[(i - 4) * 4 + 2] ^ t2;
+    a->chave[i * 4 + 3] = a->chave[(i - 4) * 4 + 3] ^ t3;
+  }
+}
+
+static unsigned char aesXtime(unsigned char x) { return (unsigned char)((x << 1) ^ ((x & 0x80) ? 0x1b : 0)); }
+static unsigned char aesMult(unsigned char x, unsigned char y) {
+  unsigned char r = 0;
+  while (y) { if (y & 1) r ^= x; x = aesXtime(x); y >>= 1; }
+  return r;
+}
+
+static void aes128_dec_bloco(const Aes128 *a, const unsigned char in[16], unsigned char out[16]) {
+  unsigned char s[16];
+  int round, i, j;
+  memcpy(s, in, 16);
+  for (i = 0; i < 16; i++) s[i] ^= a->chave[160 + i];
+  for (round = 9; round >= 0; round--) {
+    unsigned char t[16];
+    // InvShiftRows + InvSubBytes
+    t[0]=aesRsbox[s[0]];   t[4]=aesRsbox[s[4]];   t[8]=aesRsbox[s[8]];   t[12]=aesRsbox[s[12]];
+    t[1]=aesRsbox[s[13]];  t[5]=aesRsbox[s[1]];   t[9]=aesRsbox[s[5]];   t[13]=aesRsbox[s[9]];
+    t[2]=aesRsbox[s[10]];  t[6]=aesRsbox[s[14]];  t[10]=aesRsbox[s[2]];  t[14]=aesRsbox[s[6]];
+    t[3]=aesRsbox[s[7]];   t[7]=aesRsbox[s[11]];  t[11]=aesRsbox[s[15]]; t[15]=aesRsbox[s[3]];
+    for (i = 0; i < 16; i++) s[i] = t[i] ^ a->chave[round * 16 + i];
+    if (!round) break;
+    // InvMixColumns
+    for (i = 0; i < 4; i++) {
+      unsigned char *c = s + i * 4;
+      unsigned char c0 = c[0], c1 = c[1], c2 = c[2], c3 = c[3];
+      c[0] = aesMult(c0,14) ^ aesMult(c1,11) ^ aesMult(c2,13) ^ aesMult(c3,9);
+      c[1] = aesMult(c0,9)  ^ aesMult(c1,14) ^ aesMult(c2,11) ^ aesMult(c3,13);
+      c[2] = aesMult(c0,13) ^ aesMult(c1,9)  ^ aesMult(c2,14) ^ aesMult(c3,11);
+      c[3] = aesMult(c0,11) ^ aesMult(c1,13) ^ aesMult(c2,9)  ^ aesMult(c3,14);
+    }
+    (void)j;
+  }
+  memcpy(out, s, 16);
+}
+
+// Decifra o bloco de `n` bytes multiplo de 16 no lugar, CBC. Sem IV explicito
+// o HLS usa a sequencia do segmento.
+static void aes128_dec_cbc(const Aes128 *a, unsigned char *b, size_t n,
+                           const unsigned char *iv, long seq) {
+  unsigned char ivv[16], anterior[16], bloco[16];
+  size_t i;
+  if (iv) memcpy(ivv, iv, 16);
+  else {
+    memset(ivv, 0, 16);
+    for (i = 0; i < 4; i++) ivv[15 - i] = (unsigned char)((unsigned long)seq >> (i * 8));
+  }
+  for (i = 0; i + 16 <= n; i += 16) {
+    memcpy(anterior, b + i, 16);
+    aes128_dec_bloco(a, b + i, bloco);
+    for (size_t j = 0; j < 16; j++) b[i + j] = bloco[j] ^ ivv[j];
+    memcpy(ivv, anterior, 16);
+  }
+}
+
+// --- playlist de midia inteira ------------------------------------------------
+typedef struct {
+  long seq0;
+  int n;
+  char (*uri)[1024];
+  float *dur;
+  double total;
+  int fmp4;
+  int cifrado;
+  char keyUri[1024];
+  unsigned char iv[16];
+  int temIv;
+} PxVod;
+
+static void pxVodLiberar(PxVod *v) {
+  free(v->uri); free(v->dur);
+  memset(v, 0, sizeof *v);
+}
+
+// Atributo de uma tag HLS: pega NOME=valor com aspas opcionais.
+static int pxAtributo(const char *linha, const char *nome, char *dst, size_t n) {
+  const char *p = strstr(linha, nome);
+  size_t k;
+  if (!p) return 0;
+  p += strlen(nome);
+  if (*p == '=') p++;
+  if (*p == '"') {
+    const char *f = strchr(p + 1, '"');
+    if (!f) return 0;
+    k = (size_t)(f - p - 1) < n - 1 ? (size_t)(f - p - 1) : n - 1;
+    memcpy(dst, p + 1, k); dst[k] = 0;
+    return 1;
+  }
+  k = strcspn(p, ",");
+  if (k >= n) k = n - 1;
+  memcpy(dst, p, k); dst[k] = 0;
+  return 1;
+}
+
+static int pxHexByte(const char *p) {
+  int v = 0, i;
+  for (i = 0; i < 2; i++) {
+    char c = p[i];
+    v <<= 4;
+    if (c >= '0' && c <= '9') v |= c - '0';
+    else if (c >= 'a' && c <= 'f') v |= c - 'a' + 10;
+    else if (c >= 'A' && c <= 'F') v |= c - 'A' + 10;
+    else return -1;
+  }
+  return v;
+}
+
+// Media playlist inteira; 1 se tem ENDLIST (VOD de verdade).
+static int pxVodLer(const char *texto, const char *base, PxVod *v) {
+  const char *p = texto;
+  int cap = 0, fim = 0;
+  float dur = 0;
+  memset(v, 0, sizeof *v);
+  if (!texto || strncmp(texto, "#EXTM3U", 7)) return 0;
+  while (p && *p) {
+    size_t k = strcspn(p, "\r\n");
+    char linha[1056];
+    snprintf(linha, sizeof linha, "%.*s", (int)(k < sizeof linha ? k : sizeof linha - 1), p);
+    if (!strncmp(linha, "#EXT-X-MEDIA-SEQUENCE:", 22)) v->seq0 = atol(linha + 22);
+    else if (!strncmp(linha, "#EXT-X-ENDLIST", 14)) fim = 1;
+    else if (!strncmp(linha, "#EXT-X-MAP:", 11)) v->fmp4 = 1;
+    else if (!strncmp(linha, "#EXT-X-KEY:", 11) && !strstr(linha, "METHOD=NONE")) {
+      char uri[1024], ivs[64];
+      v->cifrado = 1;
+      if (pxAtributo(linha, "URI", uri, sizeof uri)) pxJuntar(base, uri, v->keyUri, sizeof v->keyUri);
+      if (pxAtributo(linha, "IV", ivs, sizeof ivs)) {
+        const char *x = ivs;
+        int ok = 1, i;
+        if (x[0] == '0' && (x[1] == 'x' || x[1] == 'X')) x += 2;
+        for (i = 0; i < 16 && ok; i++) {
+          int byte = pxHexByte(x + i * 2);
+          if (byte < 0) ok = 0;
+          else v->iv[i] = (unsigned char)byte;
+        }
+        v->temIv = ok;
+      }
+    }
+    else if (!strncmp(linha, "#EXTINF:", 8)) dur = (float)atof(linha + 8);
+    else if (linha[0] && linha[0] != '#') {
+      if (v->n >= cap) {
+        int novo = cap ? cap * 2 : 128;
+        char (*nu)[1024] = realloc(v->uri, (size_t)novo * sizeof *nu);
+        float *nd;
+        if (!nu) break;
+        v->uri = nu;
+        nd = realloc(v->dur, (size_t)novo * sizeof *nd);
+        if (!nd) break;
+        v->dur = nd;
+        cap = novo;
+      }
+      pxJuntar(base, linha, v->uri[v->n], sizeof v->uri[0]);
+      v->dur[v->n] = dur > 0 ? dur : 0;
+      v->total += v->dur[v->n];
+      v->n++;
+      dur = 0;
+    }
+    p += k;
+    while (*p == '\r' || *p == '\n') p++;
+  }
+  if (!fim || !v->n) { pxVodLiberar(v); return 0; }
+  return 1;
+}
+
+// Master playlist: escolhe a variante (como pxLer: altura do ajuste, ou a
+// maior) e o audio TYPE=AUDIO do grupo dela — DEFAULT=YES primeiro. Devolve as
+// URIs absolutas; audioUri[0]=0 quando o video ja traz o audio embutido.
+static int pxMestreEscolher(const char *texto, const char *base,
+                            char *varUri, size_t nv, char *audioUri, size_t na) {
+  const char *p = texto;
+  int proximaEhVariante = 0, altura = 0, melhorAltura = -1, melhorDif = 1 << 30;
+  int alvo = nv_res_opcao_altura(ajustes_livetv_resolucao());
+  long banda = 0, melhorBanda = -1;
+  char melhorGrupo[64] = "", grupo[64] = "";
+  struct { char uri[1024]; char grupo[64]; int padrao; } rend[12];
+  int nRend = 0, achei = 0;
+  memset(rend, 0, sizeof rend);
+  varUri[0] = 0; audioUri[0] = 0;
+  while (p && *p) {
+    size_t k = strcspn(p, "\r\n");
+    char linha[1056];
+    snprintf(linha, sizeof linha, "%.*s", (int)(k < sizeof linha ? k : sizeof linha - 1), p);
+    if (!strncmp(linha, "#EXT-X-MEDIA:", 13) && strstr(linha, "TYPE=AUDIO")) {
+      if (nRend < 12) {
+        pxAtributo(linha, "GROUP-ID", rend[nRend].grupo, sizeof rend[0].grupo);
+        char u[1024];
+        if (pxAtributo(linha, "URI", u, sizeof u))
+          pxJuntar(base, u, rend[nRend].uri, sizeof rend[0].uri);
+        rend[nRend].padrao = strstr(linha, "DEFAULT=YES") != NULL;
+        nRend++;
+      }
+    }
+    else if (!strncmp(linha, "#EXT-X-STREAM-INF", 17)) {
+      const char *r = strstr(linha, "RESOLUTION="), *b = strstr(linha, "BANDWIDTH=");
+      int largura;
+      altura = 0; banda = b ? atol(b + 10) : 0;
+      if (r) sscanf(r + 11, "%dx%d", &largura, &altura);
+      pxAtributo(linha, "AUDIO", grupo, sizeof grupo);
+      proximaEhVariante = 1;
+    }
+    else if (linha[0] && linha[0] != '#' && proximaEhVariante) {
+      int dif = pxDifAltura(altura, alvo);
+      if (!achei || (alvo ? dif < melhorDif :
+          altura > melhorAltura || (altura == melhorAltura && banda > melhorBanda))) {
+        melhorAltura = altura; melhorBanda = banda; melhorDif = dif;
+        pxJuntar(base, linha, varUri, nv);
+        snprintf(melhorGrupo, sizeof melhorGrupo, "%s", grupo);
+        achei = 1;
+      }
+      proximaEhVariante = 0;
+    }
+    p += k;
+    while (*p == '\r' || *p == '\n') p++;
+  }
+  if (!achei) return 0;
+  if (melhorGrupo[0]) {
+    int esc = -1, i;
+    for (i = 0; i < nRend; i++)
+      if (!strcmp(rend[i].grupo, melhorGrupo) && rend[i].uri[0] && rend[i].padrao) { esc = i; break; }
+    if (esc < 0)
+      for (i = 0; i < nRend; i++)
+        if (!strcmp(rend[i].grupo, melhorGrupo) && rend[i].uri[0]) { esc = i; break; }
+    if (esc >= 0) snprintf(audioUri, na, "%s", rend[esc].uri);
+  }
+  return 1;
 }
 
 // --- MPEG-TS ------------------------------------------------------------------
@@ -196,7 +511,185 @@ static long pxInicio(const unsigned char *b, long n) {
   return -1;
 }
 
-// --- envio ----------------------------------------------------------------------
+// --- mux de audio separado (#1087) ---------------------------------------------
+// O TS do video e o TS do audio chegam com PAT/PMT proprios e os MESMOS PIDs
+// baixos (0x100/0x101 em geral). A muxagem: o video fica como esta; os PIDs do
+// audio sao reescritos para uma faixa livre; os PAT/PMT originais dos dois
+// lados sao descartados e o proxy emite PAT/PMT sinteticos listando tudo. Os
+// contadores de continuidade nao mudam porque cada PID segue na ordem original
+// do seu fluxo; os sinteticos tem contadores proprios.
+#define PX_MUX_PMT_PID 0x42          // PMT do programa sintetico
+#define PX_MUX_AUDIO_BASE 0x800      // primeira faixa de PIDs do audio
+
+static unsigned pxCrc32Mpeg(const unsigned char *b, size_t n) {
+  unsigned crc = 0xffffffffU;
+  size_t i;
+  int j;
+  for (i = 0; i < n; i++) {
+    crc ^= (unsigned)b[i] << 24;
+    for (j = 0; j < 8; j++) crc = (crc & 0x80000000U) ? (crc << 1) ^ 0x04C11DB7U : crc << 1;
+  }
+  return crc;
+}
+
+// PMT de um fluxo: tipo de cada stream e PID, copiados da secao. Ate 12.
+typedef struct { int n; unsigned char tipo[12]; int pid[12]; int descOf[12]; int descTam[12]; } PxPmt;
+
+// Reconstroi a secao PMT de UM pacote (as playlists de HLS cabem num pacote).
+static int pxPmtLer(const unsigned char *k, PxPmt *pm) {
+  int af, off, sl, pos, fimSec, pi;
+  memset(pm, 0, sizeof *pm);
+  if (k[0] != 0x47 || !(k[1] & 0x40)) return 0;
+  af = (k[3] >> 4) & 3;
+  off = 4 + (af == 3 ? 1 + k[4] : 0);
+  if (off >= 184) return 0;
+  off += 1 + k[off];         // pointer field
+  if (off + 12 > 188 || k[off] != 2) return 0;   // table_id 2 = PMT
+  sl = ((k[off + 1] & 0x0F) << 8) | k[off + 2];
+  if (off + 3 + sl > 188) return 0;
+  pi = ((k[off + 10] & 0x0F) << 8) | k[off + 11];
+  pos = off + 12 + pi;
+  fimSec = off + 3 + sl - 4;   // sem o CRC
+  while (pos + 5 <= fimSec && pm->n < 12) {
+    int tipo = k[pos], pid = ((k[pos + 1] & 0x1F) << 8) | k[pos + 2];
+    int dl = ((k[pos + 3] & 0x0F) << 8) | k[pos + 4];
+    if (pos + 5 + dl > fimSec) break;   // descritor fora da secao: fonte mentirosa
+    pm->tipo[pm->n] = (unsigned char)tipo;
+    pm->pid[pm->n] = pid;
+    pm->descOf[pm->n] = pos + 5;
+    pm->descTam[pm->n] = dl;
+    pm->n++;
+    pos += 5 + dl;
+  }
+  return pm->n > 0;
+}
+
+// Varre um segmento TS e devolve a PMT (primeiro pacote do pmtPid com inicio
+// de secao). `copiaPmt` guarda os 188 bytes para os descritores.
+static int pxPmtScan(const unsigned char *b, long n, int pmtPid, PxPmt *pm, unsigned char *copiaPmt) {
+  long i;
+  for (i = 0; i + 188 <= n; i += 188) {
+    const unsigned char *k = b + i;
+    if (k[0] != 0x47) break;
+    if (pxPid(k) == pmtPid && (k[1] & 0x40)) {
+      memcpy(copiaPmt, k, 188);
+      return pxPmtLer(k, pm);
+    }
+  }
+  return 0;
+}
+
+// PAT/PMT sinteticos. Video: entradas da PMT original, PIDs inalterados.
+// Audio: entradas da PMT original com PIDs remapeados. O PCR fica no primeiro
+// stream do video (como os encoders fazem).
+static void pxPidEscrever(unsigned char *k, int pid) {
+  k[1] = (k[1] & 0xE0) | ((pid >> 8) & 0x1F);
+  k[2] = pid & 0xFF;
+}
+
+static int pxAudioPid(int pid) { return PX_MUX_AUDIO_BASE + pid; }
+
+static void pxPatSintetico(unsigned char k[188], int cont) {
+  unsigned char sec[16];
+  unsigned crc;
+  memset(k, 0xFF, 188);
+  memset(sec, 0, sizeof sec);
+  sec[0] = 0x00;                     // table_id PAT
+  sec[1] = 0xB0; sec[2] = 13;        // section_syntax, 13 bytes de secao
+  sec[3] = 0x00; sec[4] = 0x01;      // tsid
+  sec[5] = 0xC1;                     // version 0, current
+  sec[6] = 0; sec[7] = 0;
+  sec[8] = 0x00; sec[9] = 0x01;      // programa 1
+  sec[10] = 0xE0 | ((PX_MUX_PMT_PID >> 8) & 0x1F);
+  sec[11] = PX_MUX_PMT_PID & 0xFF;
+  crc = pxCrc32Mpeg(sec, 12);
+  sec[12] = crc >> 24; sec[13] = crc >> 16; sec[14] = crc >> 8; sec[15] = crc;
+  k[0] = 0x47; k[1] = 0x40; k[2] = 0x00;   // pid 0, inicio de secao
+  k[3] = 0x10 | (cont & 0x0F);
+  k[4] = 0x00;                       // pointer field
+  memcpy(k + 5, sec, 16);
+}
+
+// Secao PMT montada a partir das entradas dos dois lados; cabe num pacote.
+static void pxPmtSintetico(unsigned char k[188], int cont, const PxPmt *v, const PxPmt *a,
+                           const unsigned char *vPmtPac, int temAudio) {
+  unsigned char sec[176];
+  int pos = 9, i, pcr;
+  unsigned crc;
+  int sl;
+  memset(k, 0xFF, 188);
+  memset(sec, 0, sizeof sec);
+  sec[0] = 0x02;
+  sec[3] = 0x00; sec[4] = 0x01;
+  sec[5] = 0xC1; sec[6] = 0; sec[7] = 0;
+  pcr = v->n ? v->pid[0] : PX_MUX_AUDIO_BASE + 0x100;
+  sec[9] = 0xE0 | ((pcr >> 8) & 0x1F);
+  sec[10] = pcr & 0xFF;
+  sec[11] = 0xF0; sec[12] = 0x00;    // sem descritores de programa
+  pos = 13;
+  for (i = 0; i < v->n; i++) {
+    int dl = v->descTam[i];
+    if (pos + 5 + dl + 4 > (int)sizeof sec) break;   // sem espaco: o fluxo fica de fora
+    sec[pos] = v->tipo[i];
+    sec[pos + 1] = 0xE0 | ((v->pid[i] >> 8) & 0x1F);
+    sec[pos + 2] = v->pid[i] & 0xFF;
+    sec[pos + 3] = 0xF0 | ((dl >> 8) & 0x0F);
+    sec[pos + 4] = dl & 0xFF;
+    if (dl > 0 && v->descOf[i] + dl <= 188)
+      memcpy(sec + pos + 5, vPmtPac + v->descOf[i], (size_t)dl);
+    pos += 5 + dl;
+  }
+  if (temAudio)
+    for (i = 0; i < a->n; i++) {
+      int np = pxAudioPid(a->pid[i]);
+      int dl = a->descTam[i];
+      sec[pos] = a->tipo[i];
+      sec[pos + 1] = 0xE0 | ((np >> 8) & 0x1F);
+      sec[pos + 2] = np & 0xFF;
+      sec[pos + 3] = 0xF0;
+      sec[pos + 4] = 0;
+      pos += 5;
+      (void)dl;
+    }
+  sl = pos - 3 + 4;                  // section_length: depois deste campo ate o CRC
+  sec[1] = 0xB0 | ((sl >> 8) & 0x0F);
+  sec[2] = sl & 0xFF;
+  crc = pxCrc32Mpeg(sec, (size_t)pos);
+  sec[pos] = crc >> 24; sec[pos + 1] = crc >> 16; sec[pos + 2] = crc >> 8; sec[pos + 3] = crc;
+  k[0] = 0x47;
+  k[1] = 0x40 | ((PX_MUX_PMT_PID >> 8) & 0x1F);
+  k[2] = PX_MUX_PMT_PID & 0xFF;
+  k[3] = 0x10 | (cont & 0x0F);
+  k[4] = 0x00;
+  memcpy(k + 5, sec, (size_t)pos + 4);
+}
+
+// Reescreve o segmento de audio no lugar: PIDs remapeados, PAT/PMT originais
+// derrubados (viram padding de PID nulo 0x1FFF, que o demux ignora).
+static void pxAudioRemap(unsigned char *b, long n, const PxPmt *am, int pmtPid) {
+  long i;
+  int j;
+  for (i = 0; i + 188 <= n; i += 188) {
+    unsigned char *k = b + i;
+    int pid, feito = 0;
+    if (k[0] != 0x47) break;
+    pid = pxPid(k);
+    // As tabelas do TS de audio (PAT, PMT propria, SDT e demais pids de
+    // controle) viram null; os fluxos elementares ganham pid novo. O resto
+    // — pid desconhecido — tambem vira null: no TS muxado ele colidiria
+    // com o video.
+    if (pid < 0x20 || pid == pmtPid) { pxPidEscrever(k, 0x1FFF); continue; }
+    for (j = 0; j < am->n; j++)
+      if (pid == am->pid[j]) { pxPidEscrever(k, pxAudioPid(pid)); feito = 1; break; }
+    if (!feito) pxPidEscrever(k, 0x1FFF);
+  }
+}
+
+// 1 se o pacote e o PAT/PMT original do VIDEO (derrubados no fluxo muxado).
+static int pxTabelaOriginal(int pid, int pmtPid) {
+  return pid == 0 || (pmtPid && pid == pmtPid);
+}
+
 static int pxEnviar(int s, const void *b, size_t n) {
   const char *p = b;
   while (n) {
@@ -249,7 +742,9 @@ struct PxFluxo {
   time_t semLeitorDesde;
   char lista[4096];
   char cabs[512];                   // os do addon, para playlist e segmentos
+  int tsContinuo;                   // 1 = fonte MPEG-TS continua retransmitida (#302), 0 = playlist HLS
   TsDisco *disco;                   // timeshift local; NULL = so o buffer em memoria
+  double vodSeek;                   // ponto de entrada VOD em segundos (0 = comeco)
   PxConexao produtor;
 };
 static PxFluxo *fluxoAtual;
@@ -402,6 +897,323 @@ static int pxEntregar(PxConexao *c, const void *b, size_t n) {
   return 1;
 }
 
+// --- ingestao VOD (#1087) ------------------------------------------------------
+// Texto/binario de playlist ou chave com os cabecalhos do addon, como
+// pxPlaylist. `fin` recebe o endereco final quando da para descobrir.
+static char *pxBaixar(const char *url, const char *cabs, long maxB, long *np,
+                      int *stp, volatile int *cancelar, char *fin, size_t nf) {
+  long n = 0;
+  char *b;
+  if (fin) fin[0] = 0;
+  if (cabs && *cabs) {
+    char copia[512];
+    const char *v[8];
+    RedeMedida md;
+    RedeControle ctl;
+    memset(&md, 0, sizeof md);
+    ctl.max_bytes = maxB; ctl.cancelado = cancelar;
+    snprintf(copia, sizeof copia, "%s", cabs);
+    b = rede_baixar_bin_medido_controle(url, 15, pxVetor(copia, v), &ctl, &n, &md);
+    if (stp) *stp = md.status;
+    if (b && (md.status < 200 || md.status >= 300)) { free(b); b = NULL; }
+  } else {
+    int er = 0, st = 0;
+    b = rede_baixar_trecho_st(url, 15, 0, maxB - 1, &n, &st, &er, fin, fin ? nf : 0);
+    if (stp) *stp = st;
+  }
+  if (np) *np = n;
+  return b;
+}
+
+// Playlist de texto com a base de segmentos resolvida: segue redirect com um
+// pedido de 64 bytes quando ha cabecalhos de addon (o download medido nao
+// devolve o endereco final).
+static char *pxBaixarTexto(const char *url, const char *cabs, char *fin, size_t nf,
+                           volatile int *cancelar) {
+  long n = 0;
+  char *b = pxBaixar(url, cabs, 2L << 20, &n, NULL, cancelar, fin, nf);
+  if (!b) { fin[0] = 0; return NULL; }
+  if (cabs && *cabs) {
+    char copia[512];
+    const char *v[8];
+    snprintf(copia, sizeof copia, "%s", cabs);
+    if (!rede_url_final_cab(url, 8, pxVetor(copia, v), fin, nf, NULL)) fin[0] = 0;
+  }
+  if (n >= 2L << 20) { free(b); return NULL; }
+  b[n] = 0;
+  return b;
+}
+
+// Carrega a playlist do video e a do audio separado (quando o master declara
+// EXT-X-MEDIA). As duas precisam ter ENDLIST; sem ela o audio vai embutido e
+// va->n fica 0.
+static int pxVodCarregar(const char *url0, const char *cabs, PxVod *v, PxVod *va,
+                         volatile int *cancelar) {
+  char atual[NV_MEDIA_URL_MAX], audPend[1024], fin[NV_MEDIA_URL_MAX];
+  int volta, ok = 0;
+  memset(v, 0, sizeof *v); memset(va, 0, sizeof *va);
+  audPend[0] = 0;
+  snprintf(atual, sizeof atual, "%s", url0);
+  for (volta = 0; volta < 3 && !ok; volta++) {
+    char *b = pxBaixarTexto(atual, cabs, fin, sizeof fin, cancelar);
+    const char *base;
+    if (!b) return 0;
+    base = fin[0] ? fin : atual;
+    if (strstr(b, "#EXT-X-STREAM-INF")) {
+      char varUri[1024], audUri[1024];
+      int mestre = pxMestreEscolher(b, base, varUri, sizeof varUri, audUri, sizeof audUri);
+      free(b);
+      if (!mestre) return 0;
+      if (audUri[0]) snprintf(audPend, sizeof audPend, "%s", audUri);
+      snprintf(atual, sizeof atual, "%s", varUri);
+      continue;
+    }
+    ok = pxVodLer(b, base, v);
+    free(b);
+  }
+  if (!ok) return 0;
+  if (audPend[0]) {
+    char *b = pxBaixarTexto(audPend, cabs, fin, sizeof fin, cancelar);
+    if (b) {
+      if (!pxVodLer(b, fin[0] ? fin : audPend, va)) memset(va, 0, sizeof *va);
+      free(b);
+    }
+  }
+  return 1;
+}
+
+// Estado do mux: as PMTs dos dois lados e os contadores das tabelas sinteticas.
+typedef struct {
+  int ativo, pronto;
+  PxPmt vp, ap;
+  unsigned char vPmtPac[188];
+  int contPat, contPmt;
+  int videoPmtPid, audioPmtPid;
+} PxMux;
+
+// Entrega pacote a pacote, sem os PAT/PMT originais do video; devolve 0 se o
+// leitor morreu.
+static int pxEntregarSemTabelas(PxConexao *c, unsigned char *b, long n, int pmtPid) {
+  long i;
+  for (i = 0; i + 188 <= n; i += 188) {
+    if (b[i] != 0x47) break;
+    if (pxTabelaOriginal(pxPid(b + i), pmtPid)) continue;
+    if (!pxEntregar(c, b + i, 188)) return 0;
+  }
+  return 1;
+}
+
+static int pxMuxTabelas(PxConexao *c, PxMux *m) {
+  unsigned char pac[188];
+  pxPatSintetico(pac, m->contPat++);
+  if (!pxEntregar(c, pac, 188)) return 0;
+  pxPmtSintetico(pac, m->contPmt++, &m->vp, &m->ap, m->vPmtPac, m->ap.n > 0);
+  return pxEntregar(c, pac, 188);
+}
+
+// VOD inteiro: segmentos em ordem a partir do ponto pedido, AES no proxy e o
+// audio separado intercalado segmento a segmento. O fim da playlist e o fim do
+// fluxo — o uMS ve endOfStream como num arquivo.
+static void pxVodFluxo(PxConexao *c, const char *urlLista, const char *cabs) {
+  PxVod v, va;
+  PxMux mux;
+  Aes128 aesV, aesA;
+  int temAesV = 0, temAesA = 0;
+  int ini = 0, ia, i;
+  double acc = 0, aacc;
+  long segs = 0, bytes = 0;
+  unsigned char *pendAb = NULL;
+  long pendNa = 0, pendIa0 = 0;
+  time_t t0 = time(NULL);
+  memset(&mux, 0, sizeof mux);
+  if (!pxVodCarregar(urlLista, cabs, &v, &va, &c->cancelar)) {
+    printf("[proxy-ts] VOD: playlist ilegivel ou sem ENDLIST: fim\n");
+    fflush(stdout);
+    return;
+  }
+  if (v.fmp4) {
+    printf("[proxy-ts] VOD em fMP4 (EXT-X-MAP): o proxy nao converte, fim\n");
+    fflush(stdout);
+    goto sair;
+  }
+  // O ponto de entrada: o segmento que cobre o instante pedido; o relogio do
+  // filme para o app e o comeco DESSE segmento (o seek cai na borda anterior).
+  { double alvo = c->fluxo ? c->fluxo->vodSeek : 0;
+    if (alvo > 0)
+      while (ini < v.n - 1 && acc + (v.dur[ini] > 0 ? v.dur[ini] : 6) <= alvo) {
+        acc += v.dur[ini] > 0 ? v.dur[ini] : 6;
+        ini++;
+      } }
+  pthread_mutex_lock(&trava);
+  vodDeslG = acc; vodDurG = v.total > 0 ? v.total : -1; vodOnG = 1;
+  pthread_mutex_unlock(&trava);
+  if (v.cifrado) {
+    long nk = 0;
+    unsigned char *kb = (unsigned char *)pxBaixar(v.keyUri, cabs, 4096, &nk, NULL, &c->cancelar, NULL, 0);
+    if (!kb || nk < 16) {
+      printf("[proxy-ts] VOD: chave AES ilegivel: fim\n");
+      fflush(stdout);
+      free(kb);
+      goto sair;
+    }
+    aes128_iniciar(&aesV, kb);
+    free(kb);
+    temAesV = 1;
+  }
+  if (va.n && va.cifrado) {
+    long nk = 0;
+    unsigned char *kb = (unsigned char *)pxBaixar(va.keyUri, cabs, 4096, &nk, NULL, &c->cancelar, NULL, 0);
+    if (!kb || nk < 16) {
+      printf("[proxy-ts] VOD: chave AES do audio ilegivel: video sem audio separado\n");
+      fflush(stdout);
+      free(kb);
+      pxVodLiberar(&va);
+    } else {
+      aes128_iniciar(&aesA, kb);
+      free(kb);
+      temAesA = 1;
+    }
+  }
+  // Alinha o audio no mesmo instante do video (as timelines sao as mesmas).
+  ia = 0; aacc = 0;
+  if (va.n)
+    while (ia < va.n - 1 && aacc + (va.dur[ia] > 0 ? va.dur[ia] : 6) <= acc) {
+      aacc += va.dur[ia] > 0 ? va.dur[ia] : 6;
+      ia++;
+    }
+  // O PRIMEIRO segmento de audio vem antes do loop: a PMT sintetica do mux ja
+  // precisa listar o audio na entrega do primeiro segmento de video — um PMT
+  // sem ele faria o demux ignorar o audio para sempre.
+  if (va.n && ia < va.n) {
+    pendAb = (unsigned char *)pxBaixar(va.uri[ia], cabs, PX_SEG_TETO, &pendNa, NULL, &c->cancelar, NULL, 0);
+    if (!pendAb || pendNa < 188) {
+      printf("[proxy-ts] VOD audio %d sem dados: segue sem audio separado\n", ia);
+      fflush(stdout);
+      free(pendAb); pendAb = NULL;
+      pxVodLiberar(&va);
+    } else {
+      if (temAesA) aes128_dec_cbc(&aesA, pendAb, (size_t)(pendNa / 16 * 16), va.temIv ? va.iv : NULL, va.seq0 + ia);
+      if ((pendIa0 = pxInicio(pendAb, pendNa)) < 0) {
+        free(pendAb); pendAb = NULL;
+        pxVodLiberar(&va);
+      } else {
+        PxTabelas ta;
+        unsigned char copia[188];
+        memset(&ta, 0, sizeof ta);
+        pxColher(pendAb + pendIa0, pendNa - pendIa0, &ta);
+        if (ta.temPmt && pxPmtScan(pendAb + pendIa0, pendNa - pendIa0, ta.pmtPid, &mux.ap, copia)) {
+          mux.ativo = 1; mux.audioPmtPid = ta.pmtPid;
+        }
+        if (!mux.ativo) {
+          printf("[proxy-ts] VOD: PMT do audio ilegivel: segue sem audio separado\n");
+          fflush(stdout);
+          free(pendAb); pendAb = NULL;
+          pxVodLiberar(&va);
+        }
+      }
+    }
+  }
+  printf("[proxy-ts] VOD: %d segmentos (%ld s), comecando no %d (%.1f s)%s%s\n",
+         v.n, (long)v.total, ini, acc, va.n ? ", com audio separado" : "",
+         temAesV ? ", AES-128" : "");
+  fflush(stdout);
+  for (i = ini; i < v.n && pxViva(c); i++) {
+    long n = 0, inits;
+    int st = 0;
+    unsigned char *b = (unsigned char *)pxBaixar(v.uri[i], cabs, PX_SEG_TETO, &n, &st, &c->cancelar, NULL, 0);
+    double fimVideo;
+    if (!pxViva(c)) { free(b); break; }
+    if (!b || n < 188) {
+      printf("[proxy-ts] VOD segmento %d sem dados (HTTP %d): pulado\n", i, st);
+      fflush(stdout);
+      free(b);
+      continue;
+    }
+    if (temAesV) aes128_dec_cbc(&aesV, b, (size_t)(n / 16 * 16), v.temIv ? v.iv : NULL, v.seq0 + i);
+    if ((inits = pxInicio(b, n)) < 0) {
+      printf("[proxy-ts] VOD segmento %d sem TS depois da decifracao: pulado\n", i);
+      fflush(stdout);
+      free(b);
+      continue;
+    }
+    // A PMT do video, uma vez: base da PMT sintetica do mux.
+    if (va.n && !mux.pronto) {
+      PxTabelas tv;
+      memset(&tv, 0, sizeof tv);
+      pxColher(b + inits, n - inits, &tv);
+      if (tv.temPmt && pxPmtScan(b + inits, n - inits, tv.pmtPid, &mux.vp, mux.vPmtPac)) {
+        mux.videoPmtPid = tv.pmtPid;
+        mux.pronto = 1;
+      }
+    }
+    pxInicioSegmento(c->fluxo);
+    if (va.n && mux.pronto && mux.ativo) {
+      // Entrega muxada: tabelas sinteticas, video sem PAT/PMT originais e os
+      // segmentos de audio que cobrem o mesmo intervalo, remapeados.
+      if (!pxMuxTabelas(c, &mux)) { free(b); goto fimvod; }
+      if (!pxEntregarSemTabelas(c, b + inits, n - inits, mux.videoPmtPid)) { free(b); goto fimvod; }
+    } else {
+      PxTabelas tab;
+      memset(&tab, 0, sizeof tab);
+      pxColher(b + inits, n - inits, &tab);
+      pthread_mutex_lock(&c->fluxo->trava);
+      c->fluxo->tabelas = tab;
+      pthread_mutex_unlock(&c->fluxo->trava);
+      if (pxPid(b + inits) != 0 && tab.temPat && tab.temPmt) {
+        if (!pxEntregar(c, tab.pat, 188) || !pxEntregar(c, tab.pmt, 188)) { free(b); goto fimvod; }
+      }
+      if (!pxEntregar(c, b + inits, (size_t)((n - inits) / 188 * 188))) { free(b); goto fimvod; }
+    }
+    segs++; bytes += n - inits;
+    fimVideo = acc + (v.dur[i] > 0 ? v.dur[i] : 6);
+    free(b);
+    // O audio que cobre o intervalo deste segmento de video. O primeiro vem
+    // do pre-busca; os seguintes sao baixados na hora.
+    while (va.n && mux.pronto && mux.ativo && ia < va.n && aacc < fimVideo && pxViva(c)) {
+      long na = 0, ia0;
+      unsigned char *ab;
+      double dura = va.dur[ia] > 0 ? va.dur[ia] : 6;
+      if (pendAb) {
+        ab = pendAb; na = pendNa; ia0 = pendIa0;
+        pendAb = NULL;
+      } else {
+        ab = (unsigned char *)pxBaixar(va.uri[ia], cabs, PX_SEG_TETO, &na, NULL, &c->cancelar, NULL, 0);
+        if (!ab || na < 188) {
+          printf("[proxy-ts] VOD audio %d sem dados: sem audio daqui em diante\n", ia);
+          fflush(stdout);
+          free(ab);
+          pxVodLiberar(&va);
+          break;
+        }
+        if (temAesA) aes128_dec_cbc(&aesA, ab, (size_t)(na / 16 * 16), va.temIv ? va.iv : NULL, va.seq0 + ia);
+        if ((ia0 = pxInicio(ab, na)) < 0) {
+          free(ab);
+          pxVodLiberar(&va);
+          break;
+        }
+      }
+      pxAudioRemap(ab + ia0, na - ia0, &mux.ap, mux.audioPmtPid);
+      if (!pxEntregar(c, ab + ia0, (size_t)((na - ia0) / 188 * 188))) { free(ab); goto fimvod; }
+      free(ab);
+      aacc += dura;
+      ia++;
+    }
+    acc = fimVideo;
+    if (segs <= 3 || segs % 30 == 0) {
+      printf("[proxy-ts] VOD segmento %d/%d: %ld KB\n", i + 1, v.n, (n - inits) / 1024);
+      fflush(stdout);
+    }
+  }
+fimvod:
+  printf("[proxy-ts] sessao %u VOD encerrada: %ld segmento(s), %ld KB em %ld s\n",
+         c->sessao, segs, bytes / 1024, (long)(time(NULL) - t0));
+  fflush(stdout);
+sair:
+  free(pendAb);
+  pxVodLiberar(&v);
+  pxVodLiberar(&va);
+}
+
 static void pxHls(PxConexao *c, const char *urlLista, const char *cabs) {
   PxLista *lp = malloc(sizeof *lp);
   PxTabelas tab;
@@ -409,6 +1221,7 @@ static void pxHls(PxConexao *c, const char *urlLista, const char *cabs) {
   long ultimo = -1, segs = 0, bytes = 0;
   int falhas = 0, avisouDisco = 0;
   time_t desdeNovo = time(NULL), t0 = time(NULL);
+  int primeira = 1;
   memset(&tab, 0, sizeof tab);
   if (!lp) return;
 #define l (*lp)
@@ -420,6 +1233,14 @@ static void pxHls(PxConexao *c, const char *urlLista, const char *cabs) {
       continue;
     }
     falhas = 0;
+    // VOD (#1087): playlist fechada na primeira leitura vai pela ingestao de
+    // VOD — do comeco (ou do ponto pedido), inteira, com AES e audio separado.
+    if (primeira && l.fim) {
+      primeira = 0;
+      pxVodFluxo(c, urlLista, cabs);
+      goto fim;
+    }
+    primeira = 0;
     if (l.cifrado || l.fmp4) {
       printf("[proxy-ts] HLS %s: o proxy nao converte, fim (o app tenta a fonte direto)\n",
              l.cifrado ? "cifrado (EXT-X-KEY)" : "fMP4 (EXT-X-MAP)");
@@ -515,9 +1336,113 @@ fim:
   fflush(stdout);
 }
 
+// TS CONTINUO RETRANSMITIDO (#302). O painel Xtream costuma fechar a conexao
+// a cada ~30 s; antes o proxy mandava o player direto a fonte (302) e cada
+// queda virava fim de stream visivel — pausa, aviso de reconexao e, em parte
+// dos aparelhos, dessincronia de audio/video na reabertura. Aqui a conexao e
+// refeita DENTRO do proxy: o player recebe um fluxo continuo so, e a janela
+// sem bytes da reconexao (uma lerpa de TCP/TLS) cabe no ring de 16 MiB — para
+// live basta, porque o fluxo nao tem posicao a perder. Desiste de vez depois
+// de PX_SEM_NOVO_S sem byte nenhum (fonte morta): o fluxo encerra, o player
+// ve o fim e o watchdog de canal decide como antes.
+typedef struct {
+  PxConexao *c;
+  long long bytes;          // entregues nesta conexao
+  unsigned char resto[188]; // cauda nao alinhada do pedaco anterior
+  size_t nResto;
+} PxTsCtx;
+
+// O fluxo entregue ao player fica alinhado a pacote inteiro mesmo quando o
+// servidor fecha no meio de um: a cauda parcial de cada pedaco e costurada no
+// seguinte, e o resto de menos de 188 bytes de uma conexao que acabou e
+// descartado — a proxima comeca de um fluxo novo, alinhado por natureza.
+static int pxTsCb(const char *dados, size_t n, void *u) {
+  PxTsCtx *x = u;
+  if (!pxViva(x->c) || __atomic_load_n(&x->c->cancelar, __ATOMIC_ACQUIRE)) return 0;
+  while (n) {
+    if (x->nResto) {
+      // Fecha o pacote que ficou pela metade antes de entregar direto.
+      size_t faltam = 188 - x->nResto, usar = n < faltam ? n : faltam;
+      memcpy(x->resto + x->nResto, dados, usar);
+      x->nResto += usar; dados += usar; n -= usar;
+      if (x->nResto < 188) return 1;
+      if (!pxEntregar(x->c, x->resto, 188)) return 0;
+      x->bytes += 188;
+      x->nResto = 0;
+      continue;
+    }
+    {
+      size_t enviar = n / 188 * 188;
+      if (enviar) {
+        if (!pxEntregar(x->c, dados, enviar)) return 0;
+        x->bytes += (long long)enviar;
+        dados += enviar; n -= enviar;
+      }
+      if (n) {   // cauda parcial espera o proximo pedaco
+        memcpy(x->resto, dados, n);
+        x->nResto = n;
+        n = 0;
+      }
+    }
+  }
+  return 1;
+}
+
+static void pxTs(PxConexao *c, const char *url, const char *cabs) {
+  time_t t0 = time(NULL), desdeBytes = time(NULL);
+  long long total = 0;
+  int conexoes = 0, quedas = 0;
+  while (pxViva(c)) {
+    PxTsCtx x = { 0 };
+    x.c = c;
+    int st = 0, ok;
+    long long bytes = 0;
+    char copia[512], resolvida[4096];
+    const char *v[8], *alvo = url;
+    const char *const *cabv;
+    snprintf(copia, sizeof copia, "%s", cabs ? cabs : "");
+    cabv = pxVetor(copia, v);
+    // Re-resolve redirects on every reconnect; CDN URLs from the probe can expire.
+    // Keep the original URL on failure instead of truncating a long source URL.
+    if (rede_url_final_cab(url, 8, cabv, resolvida, sizeof resolvida, NULL)) alvo = resolvida;
+    conexoes++;
+    // Prazo total generoso: uma conexao sadia nao deve morrer de temporizador
+    // a cada minuto; a queda real do painel chega por EOF/erro muito antes, e
+    // o silencio de conexao morta e coberto pelo keepalive (15/5 s em rede.c).
+    ok = rede_baixar_fluxo(alvo, 8 * 3600, cabv, pxTsCb, &x, 0, &st, &bytes);
+    if (!pxViva(c)) break;
+    total += bytes;
+    if (bytes > 0) {
+      desdeBytes = time(NULL);
+      quedas++;
+      if (quedas <= 3 || quedas % 20 == 0) {
+        printf("[proxy-ts] sessao %u: TS cortado com %lld KB nesta conexao (HTTP %d): reabrindo\n",
+               c->sessao, bytes / 1024, st);
+        fflush(stdout);
+      }
+      pxDormir(c, 200);
+      continue;
+    }
+    // NADA veio: fonte recusando ou rede fora. Algumas tentativas rapidas e
+    // depois uma por segundo; passando de PX_SEM_NOVO_S sem byte, encerra.
+    if (time(NULL) - desdeBytes > PX_SEM_NOVO_S) {
+      printf("[proxy-ts] sessao %u: %d s sem byte da fonte TS (HTTP %d): fim\n",
+             c->sessao, PX_SEM_NOVO_S, st);
+      fflush(stdout);
+      break;
+    }
+    (void)ok;
+    pxDormir(c, 1000);
+  }
+  printf("[proxy-ts] sessao %u TS encerrada: %d conexao(oes), %lld KB em %ld s\n",
+         c->sessao, conexoes, total / 1024, (long)(time(NULL) - t0));
+  fflush(stdout);
+}
+
 static void *pxProduzir(void *u) {
   PxFluxo *f = u;
-  pxHls(&f->produtor, f->lista, f->cabs);
+  if (f->tsContinuo) pxTs(&f->produtor, f->lista, f->cabs);
+  else pxHls(&f->produtor, f->lista, f->cabs);
   pthread_mutex_lock(&f->trava);
   f->encerrado = 1; pthread_cond_broadcast(&f->chegou);
   pthread_mutex_unlock(&f->trava);
@@ -525,7 +1450,7 @@ static void *pxProduzir(void *u) {
   return NULL;
 }
 
-static PxFluxo *pxFluxoPegar(PxConexao *c, const char *lista, const char *cabs) {
+static PxFluxo *pxFluxoPegar(PxConexao *c, const char *lista, const char *cabs, int tsContinuo) {
   PxFluxo *f;
   pthread_t t;
   pthread_mutex_lock(&trava);
@@ -549,9 +1474,14 @@ static PxFluxo *pxFluxoPegar(PxConexao *c, const char *lista, const char *cabs) 
     }
     f->refs = 2; // sessao e produtor
     f->produtor.s = -1; f->produtor.sessao = c->sessao; f->produtor.fluxo = f;
+    f->vodSeek = vodSeekPendente;
     snprintf(f->lista, sizeof f->lista, "%s", lista);
     snprintf(f->cabs, sizeof f->cabs, "%s", cabs ? cabs : "");
-    if (tsDir[0]) {
+    f->tsContinuo = tsContinuo;
+    // Timeshift em disco continua so na ingestao HLS: os pedacos do TS
+    // continuo nao chegam alinhados a pacote nem a segmento, e o leitor do
+    // disco espera PAT/PMT na frente de cada trecho gravado.
+    if (tsDir[0] && !tsContinuo) {
       f->disco = tsd_abrir(tsDir, 0);
       if (f->disco) printf("[proxy-ts] timeshift: gravando ate %llu MB no disco\n",
                            (unsigned long long)(f->disco->ix.teto >> 20));
@@ -568,7 +1498,15 @@ static PxFluxo *pxFluxoPegar(PxConexao *c, const char *lista, const char *cabs) 
     f->refs++;
     pthread_mutex_lock(&f->trava);
     f->leitores++; f->semLeitorDesde = 0;
-    c->pos = c->atrasS < 0 ? pxCursorRecente(f) : pxCursorInicio(f);
+    if (f->tsContinuo) {
+      // TS continuo nao tem fronteira de segmento: um leitor novo entra
+      // perto da ponta viva (o decoder ressincroniza no proximo 0x47 e nas
+      // tabelas, que o fluxo repete o tempo todo), nao no buffer inteiro
+      // atrasado.
+      uint64_t atras = 512 * 1024 / 188 * 188;
+      c->pos = f->fim - f->inicio > atras ? f->fim - atras : f->inicio;
+    } else
+      c->pos = c->atrasS < 0 ? pxCursorRecente(f) : pxCursorInicio(f);
     c->proteger = c->atrasS <= 0;   // leitor do disco nao segura o produtor
     c->proxima = f->clientes; f->clientes = c;
     pthread_mutex_unlock(&f->trava);
@@ -720,7 +1658,7 @@ static void *pxAtender(void *u) {
     printf("[proxy-ts] sessao %u: GET (Range %s)\n", c->sessao, range);
     fflush(stdout); }
   // Uma conexao da mesma sessao usa a ingestao que ja esta em andamento.
-  c->fluxo = pxFluxoPegar(c, NULL, NULL);
+  c->fluxo = pxFluxoPegar(c, NULL, NULL, 0);
   if (c->fluxo) {
     if (c->atrasS > 0 && c->fluxo->disco && tsd_janela_ms(c->fluxo->disco, pxAgoraMs()) > 0) {
       printf("[proxy-ts] sessao %u: GET do timeshift, %d s atras\n", c->sessao, c->atrasS);
@@ -756,18 +1694,33 @@ static void *pxAtender(void *u) {
       b = rede_baixar_trecho_st(c->fonte, 8, 0, 65535, &n, &st, &er, fin, sizeof fin);
     if (b && n >= 7 && !strncmp(b, "#EXTM3U", 7) && (!st || (st >= 200 && st < 300))) {
       free(b);
-      c->fluxo = pxFluxoPegar(c, fin[0] ? fin : c->fonte, cabs);
+      c->fluxo = pxFluxoPegar(c, fin[0] ? fin : c->fonte, cabs, 0);
       if (c->fluxo) {
         printf("[proxy-ts] sessao %u: a fonte e playlist HLS; entregando TS continuo\n", c->sessao);
         fflush(stdout); pxServirFluxo(c);
       }
     } else {
-      // TS CONTINUO (ou qualquer outra coisa): o player vai direto a fonte,
-      // como antes do proxy. O 302 nao custa nada ao caminho que ja tocava.
       int ts = b && n > 376 && pxInicio((unsigned char *)b, n) >= 0;
       free(b);
+      if (ts) {
+        // TS CONTINUO (#302): retransmitido pelo proxy, que reabre a conexao
+        // por dentro quando o painel corta (~30 s no Xtream) em vez de mandar
+        // o player direto a fonte e deixar cada queda virar fim de stream.
+        c->fluxo = pxFluxoPegar(c, c->fonte, cabs, 1);
+        if (c->fluxo) {
+          printf("[proxy-ts] sessao %u: a fonte e TS continuo; retransmitindo com reconexao interna\n",
+                 c->sessao);
+          fflush(stdout);
+          pxServirFluxo(c);
+          goto sair;
+        }
+        // Sem fluxo (memoria/fio): cai no 302 de sempre, o caminho anterior.
+      }
+      // QUALQUER OUTRA COISA (ou o fluxo TS nao subiu): o player vai direto
+      // a fonte, como antes do proxy. O 302 nao custa nada ao caminho que
+      // ja tocava.
       printf("[proxy-ts] sessao %u: a fonte %s (HTTP %d, %ld B): redirecionando o player\n",
-             c->sessao, ts ? "ja e TS continuo" : "nao e playlist", st, n);
+             c->sessao, ts ? "nao subiu em fluxo" : "nao e playlist", st, n);
       atomic_store(&sessaoRedirecionada, c->sessao);
       fflush(stdout);
       static const char redirFmt[] = "HTTP/1.1 302 Found\r\nLocation: %s\r\nContent-Length: 0\r\n"
@@ -854,7 +1807,7 @@ int proxyts_redirecionou(void) {
   return s && atomic_load(&sessaoRedirecionada) == s;
 }
 
-int proxyts_url(const char *fonte, char *saida, size_t n) {
+int proxyts_url_t(const char *fonte, double t, char *saida, size_t n) {
   unsigned s;
   if (!fonte || !fonte[0] || !saida || n < 40) return 0;
   pthread_mutex_lock(&trava);
@@ -863,14 +1816,55 @@ int proxyts_url(const char *fonte, char *saida, size_t n) {
   pxFluxoParar();
   snprintf(fonteAtual, sizeof fonteAtual, "%s", fonte);
   snprintf(cabsAtual, sizeof cabsAtual, "%s", cabsPendentes);
+  vodSeekPendente = t > 0 ? t : 0;
+  vodOnG = 0; vodDeslG = 0; vodDurG = -1.0;
   s = atomic_fetch_add(&sessaoAtual, 1) + 1;
   pthread_mutex_unlock(&trava);
-  snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u", porta, s);
+  // O t= na URL local nao e lido pelo servidor (a ingestao nasce com a sessao);
+  // ele torna cada ponto de entrada uma URL distinta para o pipeline do uMS.
+  if (t > 0) snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u&t=%u", porta, s, (unsigned)t);
+  else snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u", porta, s);
   return 1;
+}
+
+int proxyts_url(const char *fonte, char *saida, size_t n) {
+  return proxyts_url_t(fonte, 0, saida, n);
+}
+
+// Seek no VOD (#1087): sessao nova da MESMA fonte comecando no segmento que
+// cobre `t`. O pipeline e recarregado com a URL devolvida; a posicao do filme
+// passa a ser vodDeslG + o currentTime que o uMS reportar.
+int proxyts_vod_seek_url(double t, char *saida, size_t n) {
+  char fonte[NV_MEDIA_URL_MAX];
+  if (t < 0) t = 0;
+  pthread_mutex_lock(&trava);
+  snprintf(fonte, sizeof fonte, "%s", fonteAtual);
+  pthread_mutex_unlock(&trava);
+  if (!fonte[0]) return 0;
+  return proxyts_url_t(fonte, t, saida, n);
+}
+
+int proxyts_vod_ativo(void) {
+  int r;
+  pthread_mutex_lock(&trava); r = vodOnG; pthread_mutex_unlock(&trava);
+  return r;
+}
+
+double proxyts_vod_deslocamento(void) {
+  double r;
+  pthread_mutex_lock(&trava); r = vodOnG ? vodDeslG : 0; pthread_mutex_unlock(&trava);
+  return r;
+}
+
+double proxyts_vod_duracao(void) {
+  double r;
+  pthread_mutex_lock(&trava); r = vodOnG ? vodDurG : -1.0; pthread_mutex_unlock(&trava);
+  return r;
 }
 
 void proxyts_parar(void) {
   pthread_mutex_lock(&trava);
+  vodOnG = 0; vodDeslG = 0; vodDurG = -1.0;
   if (cancelarEmCurso) __atomic_store_n(cancelarEmCurso, 1, __ATOMIC_RELEASE);
   pxFluxoParar();
   atomic_fetch_add(&sessaoAtual, 1);
@@ -930,6 +1924,17 @@ const char *proxyts_resolver(const char *url, char *buf, size_t n) {
     if (proxyts_url(url + 8, buf, n)) return buf;
     return url + 8;
   }
+#ifdef NV_WEBOS
+  // #1087: HLS de filme/episodio tambem vai pelo proxy no webOS — com a
+  // playlist crua o uMS trava o buffer aos ~36 s e nunca dispara o
+  // loadCompleted; TS continuo contorna. Fontes locais (o burn-in do TorBox,
+  // o moviebuffer, o proprio proxy) ficam de fora: ja sao servidas aqui.
+  if (url && (!strncmp(url, "http://", 7) || !strncmp(url, "https://", 8)) &&
+      strncmp(url, "http://127.0.0.1", 16) && strncmp(url, "http://localhost", 16) &&
+      strstr(url, ".m3u8")) {
+    if (proxyts_url(url, buf, n)) return buf;
+  }
+#endif
   if (atomic_load(&sessaoAtual) && fonteAtual[0]) proxyts_parar();
   return url;
 }

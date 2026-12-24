@@ -62,15 +62,15 @@ def criar_fixture_gates(base_dir, incluir_gen_tokens=True, incluir_comecar=True)
         encoding="utf-8",
     )
 
-    for nome, presente in (
-        ("comecar.sh", incluir_comecar),
-        ("acentos.sh", True),
-        ("varredura_includes.sh", True),
-    ):
-        if presente:
-            p = repo / "tests" / nome
-            p.write_text("#!/bin/bash\necho ok\n", encoding="utf-8")
-            p.chmod(0o755)
+    # Simule a lista portátil da versão em teste. Só o teste sob análise pode faltar.
+    gates = carregar(RUN_GATES, "run_gates_fixture")
+    for nome, relativo, *_ in gates.PORTABLE_C_TESTS:
+        if nome == "test-comecar" and not incluir_comecar:
+            continue
+        p = repo / relativo
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("#!/bin/bash\necho ok\n", encoding="utf-8")
+        p.chmod(0o755)
 
     git(repo, "init", "-q")
     git(repo, "config", "user.email", "test@nuvio.local")
@@ -172,8 +172,15 @@ class TestRunGatesFalseGreen(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stdout)
             self.assertIn("[SKIP] test-comecar", proc.stdout)
             self.assertIn("[missing tests/comecar.sh]", proc.stdout)
-            self.assertIn("SUMMARY: PASS=7 WARN=0 SKIP=1 FAIL=0 (skipped: test-comecar)", proc.stdout)
             data = json.loads(json_out.read_text(encoding="utf-8"))
+            # O volume pode estar abaixo de 10 GiB livres. Nenhum outro aviso é esperado.
+            avisos = [r["name"] for r in data["results"] if r["status"] == "WARN"]
+            self.assertIn(avisos, ([], ["disk-space"]))
+            passes = len(data["results"]) - len(avisos) - 1
+            self.assertIn(
+                f"SUMMARY: PASS={passes} WARN={len(avisos)} SKIP=1 FAIL=0 (skipped: test-comecar)",
+                proc.stdout,
+            )
             self.assertEqual(data["summary"]["skip"], 1)
             self.assertEqual(data["summary"]["skipped"], ["test-comecar"])
             self.assertEqual(data["summary"]["fail"], 0)

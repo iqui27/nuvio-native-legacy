@@ -42,6 +42,7 @@
 #include "avisos.h"
 #include "dados.h"
 #include "gfx.h"
+#include "focovivo.h"
 #include "idioma.h"
 #include "ajustes.h"
 #include "layout.h"
@@ -198,6 +199,12 @@ typedef struct {
   unsigned long long hashArte[DIAG_MAX_TITULOS][PTV_N_FONTES];
   long bytesArte[DIAG_MAX_TITULOS][PTV_N_FONTES];
   int fontesMs;
+  // SONDA TLS no primeiro alvo https que falhou (#1124): os tres resultados
+  // curl de rede_sonda_tls (bundle/sistema/semca) — so numeros, nunca url.
+  // sondaEstado: 0 nao rodou (sem falha https), 1 rodou, -1 indisponivel.
+  int sondaEstado;
+  int sondaR[3];
+  char sondaAlvo[512];   // so memoria de trabalho; NUNCA vai ao relatorio
   // Passes pelo cache de texturas.
   DiagArte arte[DIAG_MAX_ARTES];
   int nArte;
@@ -240,6 +247,23 @@ typedef struct {
 
 static Diagnostico d;
 static int focoModo;
+// O objetivo escolhido no Sense da pausa: a proxima abertura da tela nasce com
+// ele em foco. Fica guardado nesta TV; sem arquivo, o padrao segue Qualidade.
+static int objetivoTv = -1;
+int diagnostico_objetivo(void) {
+  if (objetivoTv < 0) {
+    char *s = dados_ler("diagnostico-objetivo.txt");
+    objetivoTv = s && s[0] == '1';
+    free(s);
+  }
+  return objetivoTv;
+}
+void diagnostico_definir_objetivo(int modo) {
+  int novo = modo == DIAG_DESEMPENHO;
+  if (diagnostico_objetivo() == novo) return;
+  objetivoTv = novo;
+  dados_gravar("diagnostico-objetivo.txt", novo ? "1\n" : "0\n");
+}
 // Na escolha do objetivo: 0 = os cartoes de objetivo, 1 = o botao do teste
 // de velocidade embaixo deles (cima e baixo trocam).
 static int focoLinha;
@@ -342,6 +366,28 @@ typedef struct {
 } Vazao;
 
 static Vazao vz;
+// O TESTE PEDIDO DE DENTRO DA PAUSA (o Sense aberto do Painel de Pausa): roda
+// com o player aberto e o video parado. `vazPausaQuer` guarda o pedido enquanto
+// o fio de um teste cancelado ainda termina.
+static int vazPausa, vazPausaQuer;
+// O numero AO VIVO da fonte que esta sendo baixada, escrito pelo fio da medida
+// a cada segundo inteiro (diagnostico_vazao_viva). -1 = ainda sem amostra.
+static _Atomic int vivoSeg[VAZAO_SEG_MAX], vivoN[VAZAO_SEG_MAX], vivoEspera, vivoAddon;
+static void vivoZerar(int addon) {
+  for (int k = 0; k < VAZAO_SEG_MAX; k++) { atomic_store(&vivoSeg[k], 0); atomic_store(&vivoN[k], 0); }
+  atomic_store(&vivoEspera, -1);
+  atomic_store(&vivoAddon, addon);
+}
+void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs) {
+  if (esperaMs >= 0) {
+    int antes = -1;
+    atomic_compare_exchange_strong(&vivoEspera, &antes, esperaMs);
+  }
+  if (segundo < 0 || segundo >= VAZAO_SEG_MAX || kbps < 0) return;
+  // Varias conexoes ao mesmo tempo (Android): as taxas do mesmo segundo somam.
+  atomic_fetch_add(&vivoSeg[segundo], kbps);
+  atomic_fetch_add(&vivoN[segundo], 1);
+}
 static int sairTela;
 // O ATALHO DE AJUSTES (Ajustes › Diagnóstico › Teste de velocidade). `pedido`
 // e o recado de diagnostico_abrir_velocidade para o diagnostico_iniciar que
@@ -355,6 +401,8 @@ static int introDecidido;
 static void dgPhoneReiniciar(void);
 #endif
 
+static const char *textoFalhaVazao(VazResultado r, const char **detalhe);
+static void linhaTamanho(char *dst, size_t n, const char *formatoTraduzido, int kbps);
 static const char *gargaloPrincipal(void);
 
 static int apresentacaoVista(void) {
@@ -520,13 +568,24 @@ static void medirAsset(const char *url) {
   free(corpo);
 }
 
+// Classe de erro da ultima falha de rede no fio corrente (#1124): o numero
+// curl do "curl N" de rede_ultimo_erro (0 quando o pedido completou e a
+// falha e de HTTP — o status vai em falhaHttp). Nada de texto: so numeros.
+static int curlDaFalha(void) {
+  int n = 0;
+  const char *e = rede_ultimo_erro();
+  if (e && sscanf(e, "curl %d", &n) == 1) return n;
+  return 0;
+}
 // UMA ARTE DE UMA FONTE: resolucao (so url virtual: TMDB /find ou Trakt
 // /search/imdb, sem cache — e o custo que o fio de rede do tex_cache paga uma
 // vez por titulo) e download, com bytes e o tamanho lido do cabecalho.
 // Fora do fio de desenho: so rede e aritmetica.
 static int medirUrlArte(const char *url, int *resolveMs, int *downloadMs,
                         long *bytes, int *w, int *h,
-                        char *final, size_t nFinal, unsigned long long *hash) {
+                        char *final, size_t nFinal, unsigned long long *hash,
+                        int *curlErro, int *httpErro, int *falhaResolve,
+                        char *falhaUrl, size_t nFalhaUrl) {
   char real[600];
   const char *alvo = url;
   Uint32 t0;
@@ -534,17 +593,32 @@ static int medirUrlArte(const char *url, int *resolveMs, int *downloadMs,
   char *corpo;
   RedeMedida medida;
   RedeControle controle = controleDiagnostico(DIAG_ASSET_MAX);
+  int transporte = 0;
   *resolveMs = *downloadMs = 0; *bytes = 0; *w = *h = 0;
+  *curlErro = *httpErro = 0;
+  if (falhaResolve) *falhaResolve = 0;
   if (!url || !*url) return 0;
   t0 = SDL_GetTicks();
-  { int r = arte_fonte_resolver(url, real, sizeof real);
+  { int r = arte_fonte_resolver_transporte(url, real, sizeof real, &transporte);
     *resolveMs = (int)(SDL_GetTicks() - t0);
-    if (r < 0) return 0;
+    if (r < 0) {
+      // Sem transporte o erro curl do fio e de um pedido anterior (#1124):
+      // cache negativo de "sem arte" nao e falha desta fonte na rede.
+      if (transporte) *curlErro = curlDaFalha();
+      if (falhaResolve) *falhaResolve = 1;
+      return 0; }
     if (r > 0) alvo = real; }
   corpo = rede_baixar_bin_medido_controle(alvo, DIAG_TIMEOUT_S, NULL, &controle, &n, &medida);
   *downloadMs = (int)medida.ms;
   if (medida.cancelado) atomic_store(&d.cancelado, 1);
-  if (!corpo || n <= 0 || medida.status >= 400) { free(corpo); return 0; }
+  if (!corpo || n <= 0 || medida.status >= 400) {
+    *curlErro = curlDaFalha();
+    if (medida.status >= 400) *httpErro = medida.status;
+    // A url que falhou vai para um destino PROPRIO, nunca para `final`: o
+    // realUrl de um download que falhou nao pode entrar na comparacao de
+    // bytes/hash com o card (zeros iguais elegeriam uma arte que nao existe).
+    if (falhaUrl && nFalhaUrl) snprintf(falhaUrl, nFalhaUrl, "%s", alvo);
+    free(corpo); return 0; }
   *bytes = n;
   ptv_dimensoes((const unsigned char *)corpo, n, w, h);
   if (final && nFinal) snprintf(final, nFinal, "%s", alvo);
@@ -590,14 +664,36 @@ static void medirFontesDeArte(void) {
       if (!d.fonteUrl[t][f][0]) continue;
       if (atomic_load(&d.cancelado)) return;
       if (sessaoExpirada()) { d.coberturaParcial = 1; return; }
+      { int curlE = 0, httpE = 0, foiResolve = 0;
+        char urlFalha[600]; urlFalha[0] = 0;
       if (medirUrlArte(d.fonteUrl[t][f], &rMs, &dMs, &b, &w, &h,
-                       d.realUrl[t][f], sizeof d.realUrl[t][f], &d.hashArte[t][f])) {
+                       d.realUrl[t][f], sizeof d.realUrl[t][f], &d.hashArte[t][f],
+                       &curlE, &httpE, &foiResolve, urlFalha, sizeof urlFalha)) {
         s->ok++;
         s->bytes += b;
         s->downloadOkMs += dMs;
         d.bytesArte[t][f] = b;
         if (w > 0) { s->largura = w; s->altura = h; }
-      } else s->falhas++;
+      } else {
+        s->falhas++; s->falhaCurl = curlE; s->falhaHttp = httpE;
+        // Alvo da sonda TLS gravado NA falha de TRANSPORTE (#1124): um HTTP
+        // 404/401 prova por si so que o aperto TLS fechou — sondar esse host
+        // nao explica nada e roubaria a unica sonda do servidor cujo erro de
+        // transporte precisa ser lido. Resolucao aponta o host canonico da
+        // api; download aponta a url real que falhou — nunca um endereco de
+        // outro titulo ou de um pedido que funcionou.
+        if (curlE && !d.sondaAlvo[0]) {
+          const char *nome = ptv_fonte_nome(f);
+          if (foiResolve) {
+            if (!strcmp(nome, "tmdb") || !strcmp(nome, "tmdb_outro"))
+              snprintf(d.sondaAlvo, sizeof d.sondaAlvo, "https://api.themoviedb.org/");
+            else if (!strcmp(nome, "trakt"))
+              snprintf(d.sondaAlvo, sizeof d.sondaAlvo, "https://api.trakt.tv/");
+          } else if (urlFalha[0] && !strncmp(urlFalha, "https://", 8)) {
+            snprintf(d.sondaAlvo, sizeof d.sondaAlvo, "%s", urlFalha);
+          }
+        }
+      } }
       s->resolveMs += rMs;
       s->downloadMs += dMs;
       if (dMs > s->downloadPiorMs) s->downloadPiorMs = dMs;
@@ -611,8 +707,10 @@ static void medirFontesDeArte(void) {
       // fora dos tempos por fonte, na celula 0 (nenhuma fonte usa o 0).
       int rMs, dMs, w, h;
       long b;
+      int curlE = 0, httpE = 0;
       if (medirUrlArte(d.cardUrl[t], &rMs, &dMs, &b, &w, &h,
-                       d.realUrl[t][0], sizeof d.realUrl[t][0], &d.hashArte[t][0])) {
+                       d.realUrl[t][0], sizeof d.realUrl[t][0], &d.hashArte[t][0],
+                       &curlE, &httpE, NULL, NULL, 0)) {
         d.bytesArte[t][0] = b;
         card = 0;
       }
@@ -623,6 +721,24 @@ static void medirFontesDeArte(void) {
     // A fonte que E o card conta como igual a ele, por definicao.
     if (card > 0) d.fonte[card].iguais++;
   }
+}
+
+// SONDA TLS DAS FALHAS (#1124). Quando alguma fonte de arte falha num alvo
+// https, a sonda de tres vias (bundle Mozilla do pacote / store de fabrica /
+// sem verificar) roda UMA vez no primeiro alvo que falhou — no fio do
+// diagnostico, como as medidas. A leitura dos tres codigos separa "o aperto
+// de mao em si nao fecha" (cifra/versao/SNI — mexer no CA nao ajuda) de "o
+// aperto fecha e a cadeia e rejeitada" (falta raiz). So numeros vao ao
+// relatorio; a url fica no log local, como no login.
+static void sondaTlsDasFalhas(void) {
+  d.sondaEstado = 0;
+  d.sondaR[0] = d.sondaR[1] = d.sondaR[2] = -1;
+  // O alvo foi gravado na propria falha (medirFontesDeArte): a sonda testa o
+  // MESMO servidor que falhou — a api canonica quando a falha foi na
+  // resolucao da url virtual, a url real quando foi no download.
+  if (!d.sondaAlvo[0]) return;
+  { int r = rede_sonda_tls(d.sondaAlvo, d.sondaR);
+    d.sondaEstado = r < 0 ? -1 : 1; }
 }
 
 // ---------------------------------------------------------------------------
@@ -1029,8 +1145,9 @@ static int sugestaoWorker(void *arg) {
         int rMs, dMs, w, h;
         long b;
         if (!u[0] || atomic_load(&d.cancelado)) continue;
-        if (medirUrlArte(u, &rMs, &dMs, &b, &w, &h, NULL, 0, NULL)) m->prontas++;
-        else m->falhas++;
+        { int curlE = 0, httpE = 0;
+        if (medirUrlArte(u, &rMs, &dMs, &b, &w, &h, NULL, 0, NULL, &curlE, &httpE, NULL, NULL, 0)) m->prontas++;
+        else m->falhas++; }
         m->artesMs += rMs + dMs;
       }
     }
@@ -1152,11 +1269,15 @@ static void montarRelatorio(void) {
     // leem assim); download_medio_ms (so os que deram certo) e
     // download_pior_ms (um pedido) vao no fim, para um prazo estourado nao se
     // esconder na soma. -1 = nenhum download deu certo.
-    ACRESCENTA("arte_fonte=%s|ok=%d|falhas=%d|resolve_ms=%d|download_ms=%d|bytes=%ld|largura=%d|altura=%d|iguais=%d|igual_ao_card=%d|download_medio_ms=%d|download_pior_ms=%d\n",
+    ACRESCENTA("arte_fonte=%s|ok=%d|falhas=%d|resolve_ms=%d|download_ms=%d|bytes=%ld|largura=%d|altura=%d|iguais=%d|igual_ao_card=%d|download_medio_ms=%d|download_pior_ms=%d|erro_curl=%d|erro_http=%d\n",
                ptv_fonte_nome(i), f->ok, f->falhas, f->resolveMs, f->downloadMs,
                f->bytes, f->largura, f->altura, f->iguais, f->iguais > 0,
-               f->ok > 0 ? f->downloadOkMs / f->ok : -1, f->downloadPiorMs);
+               f->ok > 0 ? f->downloadOkMs / f->ok : -1, f->downloadPiorMs,
+               f->falhaCurl, f->falhaHttp);
   }
+  if (d.sondaEstado == 1)
+    ACRESCENTA("sonda_tls=bundle:%d|sistema:%d|semca:%d\n", d.sondaR[0], d.sondaR[1], d.sondaR[2]);
+  else if (d.sondaEstado == -1) ACRESCENTA("sonda_tls=indisponivel\n");
   if (d.sugEstado == DS_PROPOSTA)
     ACRESCENTA("sugestao_destaque=alvo:%s|diferente:%d|lenta:%s|ms_lenta=%d|base:%s|ms_base=%d|motivo:%s\n",
                ptv_fonte_nome(d.sug.alvo > 0 ? d.sug.alvo : d.sug.fonte), d.sug.diferente,
@@ -1324,6 +1445,7 @@ static int diagnosticoWorker(void *arg) {
   if (!atomic_load(&d.cancelado)) {
     atomic_store(&d.fase, 2);
     medirFontesDeArte();
+    sondaTlsDasFalhas();
   }
   // Passa a vez ao fio de desenho (passes pelo cache e comparacao) e espera.
   atomic_store(&d.sondasProntas, 1);
@@ -1600,6 +1722,7 @@ static MnRes medirNucleo(const VazCand *c, int janelaS, char hosts[][96], int nH
   if (hostPub && nhp) vazao_host_publico(alvo, hostPub, nhp);
   memset(f, 0, sizeof *f);
   vz.fonteIniMs = SDL_GetTicks();
+  vivoZerar(c->addon);
   if (vz.rede) {
     StreamfitDiagControle ctl = { .rede = vz.rede, .cancelado = fitVazCancelado };
     n = streamfitdiag_medir(alvo, cab, janelaS, VAZ_INICIO_BYTE, VAZ_TETO_BYTES,
@@ -1838,13 +1961,14 @@ static int vazaoWorker(void *arg) {
 // ciclo.
 static void iniciarVazaoModo(VazCicloModo modo) {
   int i;
-  if (player_aberto() || player_mini_ativo()) return;
+  if (!vazPausa && (player_aberto() || player_mini_ativo())) return;
   if (atomic_load(&vz.estado) == 1 || atomic_load(&d.estado) == 1 || d.fioSug) return;
   if (vz.fio) { SDL_WaitThread(vz.fio, NULL); vz.fio = NULL; }
   liberarCandidatas();
   memset(&vz, 0, sizeof vz);
-  vz.aberto = 1;
+  vz.aberto = !vazPausa;
   vz.ciclo = modo;
+  vivoZerar(-1);
   vz.rede = redemarca_atual();
   vz.modo = ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR;
   // FILME do catalogo, que e o que /stream/movie/ responde; sem nenhum, um
@@ -1873,6 +1997,16 @@ static void iniciarVazao(void) { iniciarVazaoModo(VCM_RAPIDO); }
 void diagnostico_cancelar_vazao(void) {
   if (atomic_load(&vz.estado) == 1) atomic_store(&vz.cancelado, 1);
 }
+int diagnostico_vazao_na_pausa(void) { return vazPausa; }
+void diagnostico_vazao_pausa_iniciar(void) {
+  vazPausa = vazPausaQuer = 1;
+  diagnostico_cancelar_vazao();
+}
+void diagnostico_vazao_pausa_encerrar(void) {
+  if (!vazPausa) return;
+  diagnostico_cancelar_vazao();
+  vazPausa = vazPausaQuer = 0;
+}
 
 // BOTOES DO RESULTADO DO TESTE DE VELOCIDADE. O ciclo completo e o "por
 // add-on" so aparecem com MAIS DE 3 fontes de link direto (com 3 ou menos o
@@ -1899,6 +2033,55 @@ static int vazBotoes(int *lista) {
 
 static void acionarVazBotao(int b) {
   iniciarVazaoModo(b == VB_CICLO ? VCM_COMPLETO : b == VB_ADDON ? VCM_ADDON : VCM_RAPIDO);
+}
+
+// Fio de desenho, uma vez por quadro enquanto a cena do teste esta aberta.
+void diagnostico_vazao_pausa_ler(DiagVazaoPausa *o) {
+  int ve, fase, addon;
+  memset(o, 0, sizeof *o);
+  o->kbps = o->esperaMs = -1;
+  o->janela = VAZ_JANELA_S;
+  if (!vazPausa) return;
+  if (vazPausaQuer && atomic_load(&vz.estado) != 1) {
+    vazPausaQuer = 0;
+    iniciarVazaoModo(VCM_RAPIDO);
+    if (atomic_load(&vz.estado) == 0) atomic_store(&vz.estado, 3);   // outro teste do app no ar
+  }
+  ve = vazPausaQuer ? 1 : atomic_load(&vz.estado);
+  fase = vazPausaQuer ? 1 : atomic_load(&vz.fase);
+  if (ve == 1) {
+    o->estado = DIAG_VP_MEDINDO;
+    addon = atomic_load(&vivoAddon);
+    if (fase == 2 && addon >= 0) {
+      int k = VAZAO_SEG_MAX - 1, cheias = atomic_load(&vivoN[0]);
+      const char *nome = addons_nome(addon);
+      snprintf(o->fonte, sizeof o->fonte, "%s", nome ? nome : "");
+      o->segundo = (int)((SDL_GetTicks() - vz.fonteIniMs) / 1000u);
+      if (o->segundo > o->janela) o->segundo = o->janela;
+      while (k >= 0 && (atomic_load(&vivoN[k]) == 0 || atomic_load(&vivoN[k]) < cheias)) k--;
+      if (k >= 0) o->kbps = atomic_load(&vivoSeg[k]);
+      o->esperaMs = atomic_load(&vivoEspera);
+    }
+    return;
+  }
+  if (vz.resultado == VR_OK && ve == 2) {
+    const char *k1 = i18n("Ótimo: até %s GB por filme de 2 h · %s GB por episódio");
+    const char *k2 = i18n("Máximo: até %s GB por filme de 2 h · %s GB por episódio");
+    const char *c1 = strstr(k1, ": "), *c2 = strstr(k2, ": ");
+    o->estado = DIAG_VP_PRONTO;
+    o->kbps = vz.resumo.medianaKbps;
+    o->p20Kbps = vz.resumo.p20Kbps;
+    o->otimoKbps = vz.resumo.otimoKbps;
+    // O rotulo ja diz Otimo/Maximo: o valor entra sem a palavra repetida.
+    linhaTamanho(o->otimo, sizeof o->otimo, c1 ? c1 + 2 : k1, vz.resumo.otimoKbps);
+    linhaTamanho(o->maximo, sizeof o->maximo, c2 ? c2 + 2 : k2, vz.resumo.maximoKbps);
+    snprintf(o->medidas, sizeof o->medidas, i18n("%d de %d tentadas · %d segundos"),
+             atomic_load(&vz.nFonte), vz.tentadas, vz.nAmostra);
+    return;
+  }
+  o->estado = DIAG_VP_SEM_MEDIDA;
+  o->motivo = i18n(textoFalhaVazao(vz.resultado, &o->detalhe));
+  if (o->detalhe) o->detalhe = i18n(o->detalhe);
 }
 
 #define VAZ_LINHAS_RANKING 8
@@ -1953,7 +2136,7 @@ void diagnostico_iniciar(void) {
   memset(&d, 0, sizeof d);
   if (vz.fio) { SDL_WaitThread(vz.fio, NULL); vz.fio = NULL; }
   memset(&vz, 0, sizeof vz);
-  focoModo = 0;
+  focoModo = diagnostico_objetivo();
   focoLinha = 0;
   sairTela = 0;
   d.intro = !apresentacaoVista();

@@ -19,7 +19,16 @@ void tvglass_guide(void) {
   desenharPainelCategorias(1);
 }
 #else
+// Only the sidebar clock is fixed. Keep SDL timing and the actual springs.
+#include <time.h>
+static time_t sidebar_time(time_t *out) {
+  const time_t stamp = 1795896840;  // 2026-11-28 20:14 UTC, same as Flow 07
+  if (out) *out = stamp;
+  return stamp;
+}
+#define time sidebar_time
 #include "../src/menu.c"
+#undef time
 #include "dados.h"
 #include "tex_cache.h"
 #include "gl_compat.h"
@@ -43,6 +52,12 @@ static void settings(int layout, int mode) {
   fclose(f);
   ajustes_dir(getenv("NUVIO_DADOS"));
   assert(ajustes_vidro() == (mode != 2));
+  // TV selects Frost automatically. Use the capture override only for the
+  // two glass variants. The off case must come from the reloaded settings.
+  if (mode != 2) {
+    assert(SDL_setenv("NUVIO_SHOT_VIDRO_FOSCO", mode == 1 ? "1" : "0", 1) == 0);
+    ajustes_teste_vidro_env();
+  }
   assert(ajustes_vidro_fosco() == (mode == 1));
 }
 
@@ -77,14 +92,26 @@ static void modes(const char *out, const char *label, int layout, int surface) {
   for (int i = 0; i < 6; i++) {
     int mode = sequence[i];
     settings(layout, mode); // Keep sidebar open and initialized throughout switches.
-    frame(surface);
-    int glass = gfx_vidro_chapados + gfx_vidro_com_fonte;
-    int ok = mode == 2 ? glass == 0 : mode == 1 ? gfx_vidro_com_fonte > 0 :
-             gfx_vidro_chapados > 0 && gfx_vidro_com_fonte == 0;
+    // Check the very first frame after switching, even when fonts or icons
+    // need additional frames before the screenshot can be saved.
+    int ok = 0, ready = 0;
+    for (int attempt = 0; attempt < 120; attempt++) {
+      int before = txt_pendentes, pending = 0;
+      frame(surface);
+      int glass = gfx_vidro_chapados + gfx_vidro_com_fonte;
+      ok = mode == 2 ? glass == 0 : mode == 1 ? gfx_vidro_com_fonte > 0 :
+           gfx_vidro_chapados > 0 && gfx_vidro_com_fonte == 0;
+      if (!ok || i >= 3) break;
+      tex_estatisticas(NULL, &pending, NULL, NULL, NULL);
+      ready = !pending && txt_pendentes == before ? ready + 1 : 0;
+      if (ready == 2) break;
+      if (pending) SDL_Delay(5);
+    }
+    if (i < 3 && ready != 2) ok = 0;
     printf("%s %s %s: flat=%d frost=%d\n", ok ? "PASS" : "FAIL", label,
            names[mode], gfx_vidro_chapados, gfx_vidro_com_fonte);
     if (!ok) failures++;
-    if (i < 3) {
+    if (ok && i < 3) {
       char name[128]; snprintf(name, sizeof name, "%s-%s", label, names[mode]);
       capture(out, name);
     }
@@ -98,10 +125,18 @@ int main(int argc, char **argv) {
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+#ifdef __APPLE__
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
   SDL_Window *win = SDL_CreateWindow("Sidebar material regression", 0, 0, 1920, 1080,
                                     SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
-  assert(win && SDL_GL_CreateContext(win));
+  assert(win);
+  SDL_GLContext context = SDL_GL_CreateContext(win);
+  assert(context);
+  printf("TV glass: %s (%s)\n", glGetString(GL_VERSION), glGetString(GL_RENDERER));
   glViewport(0, 0, 1920, 1080); gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar() && txt_iniciar("deploy/app", 1));
   dados_iniciar(getenv("NUVIO_DADOS")); tex_iniciar(64); gfx_icones_dir("deploy/app/art");
@@ -134,7 +169,7 @@ int main(int argc, char **argv) {
   modes(argv[1], "live-tv-categories", 2, 2);
   printf("%s: runtime sidebar materials (%d failures)\n", failures ? "FAIL" : "PASS", failures);
   tex_encerrar(); txt_encerrar(); gfx_encerrar();
-  SDL_DestroyWindow(win); SDL_Quit();
+  SDL_GL_DeleteContext(context); SDL_DestroyWindow(win); IMG_Quit(); SDL_Quit();
   return failures ? 1 : 0;
 }
 #endif

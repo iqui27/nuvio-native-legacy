@@ -36,7 +36,7 @@ int servidores_cache_ler(int profile,int provider,const char *server,CatItem *ou
     const char *end=js_fim(p);if(!end)break;CatItem it={0};
     if(!js_texto(p,end,"id",it.imdb,sizeof it.imdb)||!js_texto(p,end,"type",it.tipo,sizeof it.tipo))continue;
     js_texto(p,end,"title",it.titulo,sizeof it.titulo);js_texto(p,end,"meta",it.meta,sizeof it.meta);js_texto(p,end,"genre",it.genero,sizeof it.genero);
-    it.progresso=(int)js_num(p,end,"progress",0);it.retomadoMs=(long long)js_num(p,end,"resumed",0);out[n++]=it;
+    it.progresso=js_int(p,end,"progress",0);it.retomadoMs=(long long)js_num(p,end,"resumed",0);out[n++]=it;
   }
   free(body);return n;
 }

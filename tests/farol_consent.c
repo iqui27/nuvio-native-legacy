@@ -59,7 +59,7 @@ static int  c_travado[16];
 static int  c_recomendar = 1;
 static int  c_vidro = 1;
 static int  c_reduzidas = 1;
-static char c_txt[256][200];
+static char c_txt[256][1440];
 static int  c_txtN;
 
 static void anotar_txt(const char *s) {
@@ -117,7 +117,12 @@ const char *ajustes_tmdb_idioma(void) { return "pt-BR"; }
 int  ajustes_vidro(void) { return c_vidro; }
 int  ajustes_animacoes_reduzidas(void) { return c_reduzidas; }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.25f; *g = 0.65f; *b = 1.0f; }
-float ajustes_acento_tinta(float *r, float *g, float *b) { *r = *g = *b = 1.0f; return 1.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) {
+  if (r) *r = 1.0f;
+  if (g) *g = 1.0f;
+  if (b) *b = 1.0f;
+  return 1.0f;
+}
 void ajustes_abrir_no_trakt(void) {}
 void ajustes_abrir_na_espera_fonte(void) {}
 void ajustes_iniciar(void) {}
@@ -207,6 +212,7 @@ const char *atualizacao_nova(void) { return ""; }
 int perftv_enabled;
 int perftv_uploads;
 float gfx_tex_aspect_atual;
+float gfx_opacidade_grupo = 1.0f;
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
   (void)r; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -219,9 +225,15 @@ void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca)
 void gfx_vidro_painel(GfxRect r, float raio, float fundo, float a) {
   (void)r; (void)raio; (void)fundo; (void)a;
 }
+void gfx_luz_canto(GfxRect r, float raio, float x, float y, float alcance,
+                   float cr, float cg, float cb, float ca) {
+  (void)r; (void)raio; (void)x; (void)y; (void)alcance;
+  (void)cr; (void)cg; (void)cb; (void)ca;
+}
 float gfx_escala_ui(void) { return 1.0f; }
 float gfx_escala(void) { return 1.0f; }
 void gfx_escala_sair(float a) { (void)a; }
+void menu_avatar_d21(float x, float y, float size, float alpha) { (void)x; (void)y; (void)size; (void)alpha; }
 float botao_largura(const char *rot, const char *ic, int pri) {
   (void)rot; (void)ic; (void)pri; return 180.0f;
 }
@@ -241,6 +253,9 @@ TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
 TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a, float mw) {
   TxtLinha l; memset(&l, 0, sizeof l); (void)e; (void)r; (void)g; (void)b; (void)a; (void)mw;
   anotar_txt(s); return l;
+}
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
+  (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a;
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
 float txt_bloco(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float ld, float a, int ml) {
@@ -387,6 +402,11 @@ static int walk_valor(JsonWalker *w, const char *prefixo) {
 }
 
 static void testar_lista_tela_igual_corpo(void) {
+  static const char *const nuncaEsperados[] = {
+    FAROLCONSENT_NUNCA_DIARIO, FAROLCONSENT_NUNCA_NOTAS, FAROLCONSENT_NUNCA_PERFIS,
+    FAROLCONSENT_NUNCA_AMIGOS, FAROLCONSENT_NUNCA_ADDONS, FAROLCONSENT_NUNCA_VETOR,
+    FAROLCONSENT_NUNCA_INFANTIL
+  };
   FarolComporAfin gen[2], tem[2], pes[2];
   FarolComporAncora anc[2];
   FarolComporCand cand[4];
@@ -404,8 +424,9 @@ static void testar_lista_tela_igual_corpo(void) {
     for (k = 0; k < nVai; k++) if (strcmp(vai[k], grps[i].frase) == 0) ok = 1;
     CONFERE(ok == 1);
   }
-  CONFERE(strcmp(nunca[0], FAROLCONSENT_NUNCA_DIARIO) == 0);
-  CONFERE(strcmp(nunca[6], FAROLCONSENT_NUNCA_INFANTIL) == 0);
+  CONFERE(nNunca == sizeof nuncaEsperados / sizeof nuncaEsperados[0]);
+  for (i = 0; i < nNunca && i < sizeof nuncaEsperados / sizeof nuncaEsperados[0]; i++)
+    CONFERE(strcmp(nunca[i], nuncaEsperados[i]) == 0);
 
   // Campos proibidos nunca sao autorizados.
   CONFERE(farolconsent_campo_autorizado("diario") == 0);
@@ -618,10 +639,19 @@ static void desenhar(void) {
   resolver_desenhar(0);
 }
 
+static void abrir_opcoes(void) {
+  CONFERE(farolconsentui_aberto() == 1);
+  CONFERE(resolver_foco() == FCUI_B_AGORA_NAO);
+  tecla(SDLK_RIGHT, 0);
+  CONFERE(resolver_foco() == FCUI_B_OPCOES);
+  tecla(SDLK_RETURN, 0);
+  CONFERE(farolconsentui_aberto() == 1);
+  CONFERE(resolver_foco() == FCUI_B_AGORA_NAO);
+}
+
 static void testar_dpad_resolver(void) {
-  size_t nVai = 0, nNunca = 0, i;
+  size_t nVai = 0, i;
   const char *const *vai = farolconsent_vai_junto(&nVai);
-  const char *const *nunca = farolconsent_nunca_vai(&nNunca);
 
   farolconsent_esquecer();
   farolconsent_teste_zera();
@@ -631,33 +661,55 @@ static void testar_dpad_resolver(void) {
   c_perfil = 1; c_infantil = 0; memset(c_travado, 0, sizeof c_travado); c_recomendar = 1;
   c_vidro = 1; c_reduzidas = 1;
 
-  // 1. Abrir Farol com NAO_PERGUNTADO exibe tela de consentimento.
+  // 1. P2a: pergunta com foco em "Agora não"; direita alcança "Ver opções".
   resolver_abrir();
   CONFERE(resolver_aberto() == 1);
   CONFERE(farolconsentui_aberto() == 1);
-  CONFERE(resolver_foco() == FCUI_B_SO_TV);
-
+  CONFERE(resolver_foco() == FCUI_B_AGORA_NAO);
   desenhar();
-  CONFERE(escreveu(FT_VAI_JUNTO) && escreveu(FT_NUNCA_VAI));
-  CONFERE(escreveu(FT_GOSTO_LLM_SO_ESTA_TV) && escreveu(FAROLCONSENT_BTN_PERMITIR));
-  for (i = 0; i < nVai; i++) CONFERE(escreveu(vai[i]));
-  for (i = 0; i < nNunca; i++) CONFERE(escreveu(nunca[i]));
+  CONFERE(escreveu("Agora não") && escreveu("Ver opções"));
 
-  // 2. key.repeat != 0 no OK eh ignorado.
+  // 2. key.repeat != 0 no OK é ignorado na pergunta e em "Ver opções".
   tecla(SDLK_RETURN, 1);
   CONFERE(farolconsentui_aberto() == 1);
   CONFERE(farolconsent_estado() == FAROL_CONSENT_NAO_PERGUNTADO);
-
-  // 3. Navegacao D-pad sem beco: -> vai para Permitir, <- volta para So nesta TV.
   tecla(SDLK_RIGHT, 0);
+  CONFERE(resolver_foco() == FCUI_B_OPCOES);
+  tecla(SDLK_RETURN, 1);
+  CONFERE(resolver_foco() == FCUI_B_OPCOES);
+  CONFERE(farolconsent_estado() == FAROL_CONSENT_NAO_PERGUNTADO);
+  tecla(SDLK_LEFT, 0);
+  CONFERE(resolver_foco() == FCUI_B_AGORA_NAO);
+
+  // 3. P2c: o espelho completo aparece após entrar em "Ver opções".
+  abrir_opcoes();
+  desenhar();
+  CONFERE(escreveu("Envia um resumo do seu gosto ao servidor."));
+  CONFERE(escreveu("Nunca vai: seu perfil, amigos, endereços de fontes, senhas, IP e histórico."));
+  CONFERE(escreveu(FT_GOSTO_LLM_SO_ESTA_TV) && escreveu(FAROLCONSENT_BTN_PERMITIR));
+  for (i = 0; i < nVai; i++) CONFERE(escreveu(vai[i]));
+
+  tecla(SDLK_UP, 0);
+  CONFERE(resolver_foco() == FCUI_B_VAITOCAR);
+  tecla(SDLK_UP, 0);
   CONFERE(resolver_foco() == FCUI_B_PERMITIR);
+  tecla(SDLK_RETURN, 1);
+  CONFERE(farolconsentui_aberto() == 1);
+  CONFERE(farolconsent_estado() == FAROL_CONSENT_NAO_PERGUNTADO);
+  CONFERE(farolcompor_consentimento() == 0);
+  tecla(SDLK_UP, 0);
+  CONFERE(resolver_foco() == FCUI_B_SO_TV);
   tecla(SDLK_DOWN, 0);
   CONFERE(resolver_foco() == FCUI_B_PERMITIR);
-  tecla(SDLK_LEFT, 0);
-  CONFERE(resolver_foco() == FCUI_B_SO_TV);
 
-  // 4. Voltar fecha consentimento sem habilitar LLM (fica em 0).
+  // 4. Voltar retorna à pergunta. "Agora não" sai sem gravar consentimento.
   tecla(SDLK_ESCAPE, 0);
+  CONFERE(farolconsentui_aberto() == 1);
+  CONFERE(resolver_foco() == FCUI_B_OPCOES);
+  CONFERE(farolconsent_estado() == FAROL_CONSENT_NAO_PERGUNTADO);
+  tecla(SDLK_LEFT, 0);
+  CONFERE(resolver_foco() == FCUI_B_AGORA_NAO);
+  tecla(SDLK_RETURN, 0);
   CONFERE(farolconsentui_aberto() == 0);
   CONFERE(farolconsent_estado() == FAROL_CONSENT_NAO_PERGUNTADO);
   CONFERE(farolcompor_consentimento() == 0);
@@ -666,7 +718,10 @@ static void testar_dpad_resolver(void) {
 
   // 5. Segunda abertura volta a perguntar (porque nao respondeu); "So nesta TV" grava e nao pergunta mais.
   resolver_abrir();
-  CONFERE(farolconsentui_aberto() == 1);
+  abrir_opcoes();
+  tecla(SDLK_UP, 0);
+  tecla(SDLK_UP, 0);
+  tecla(SDLK_UP, 0);
   CONFERE(resolver_foco() == FCUI_B_SO_TV);
   tecla(SDLK_RETURN, 0);
   CONFERE(farolconsentui_aberto() == 0);
@@ -682,12 +737,13 @@ static void testar_dpad_resolver(void) {
   CONFERE(farolconsentui_aberto() == 0);
   tecla(SDLK_ESCAPE, 0);
 
-  // 6. Perfil 2: abre consentimento, navega -> para Permitir e confirma.
+  // 6. Perfil 2: abre as opções, sobe até "Permitir" e confirma.
   c_perfil = 2;
   farolconsent_trocar_perfil(2);
   resolver_abrir();
-  CONFERE(farolconsentui_aberto() == 1);
-  tecla(SDLK_RIGHT, 0);
+  abrir_opcoes();
+  tecla(SDLK_UP, 0);
+  tecla(SDLK_UP, 0);
   CONFERE(resolver_foco() == FCUI_B_PERMITIR);
   tecla(SDLK_RETURN, 0);
   CONFERE(farolconsentui_aberto() == 0);
@@ -702,7 +758,7 @@ static void testar_dpad_resolver(void) {
   tecla(SDLK_ESCAPE, 0);
 
   farolconsent_esquecer();
-  puts("ok  D-pad Resolver: key.repeat ignorado, Voltar=0, So nesta TV=1, Permitir=2");
+  puts("ok  D-pad Resolver: pergunta e opções, key.repeat ignorado, Só nesta TV e Permitir");
 }
 
 // Vai tocar nesta TV (4.2) unificado no consentimento do Farol: uma linha
@@ -718,10 +774,9 @@ static void testar_vaitocar_unificado(void) {
   c_vidro = 1; c_reduzidas = 1; c_vaitocar = 0; c_vaitocar_gravou = 0;
   farolconsent_trocar_perfil(3);
 
-  // A linha aparece e o foco inicial continua em "So nesta TV".
+  // A linha aparece na folha, com foco inicial em "Agora não".
   resolver_abrir();
-  CONFERE(farolconsentui_aberto() == 1);
-  CONFERE(resolver_foco() == FCUI_B_SO_TV);
+  abrir_opcoes();
   CONFERE(farolconsentui_vaitocar_pendente() == 0);
   desenhar();
   CONFERE(escreveu("Compartilhar compatibilidade"));
@@ -734,7 +789,11 @@ static void testar_vaitocar_unificado(void) {
   CONFERE(farolconsentui_aberto() == 1);
   CONFERE(c_vaitocar_gravou == 0);
   tecla(SDLK_DOWN, 0);
-  CONFERE(resolver_foco() == FCUI_B_SO_TV || resolver_foco() == FCUI_B_PERMITIR);
+  CONFERE(resolver_foco() == FCUI_B_AGORA_NAO);
+  tecla(SDLK_ESCAPE, 0);
+  CONFERE(farolconsentui_aberto() == 1);
+  CONFERE(resolver_foco() == FCUI_B_OPCOES);
+  CONFERE(farolconsentui_vaitocar_pendente() == 0);
   tecla(SDLK_ESCAPE, 0);
   CONFERE(farolconsentui_aberto() == 0);
   CONFERE(c_vaitocar == 0 && c_vaitocar_gravou == 0);
@@ -742,13 +801,13 @@ static void testar_vaitocar_unificado(void) {
 
   // Reabrir: marca de novo e decide "So nesta TV": o ajuste liga junto.
   resolver_abrir();
-  CONFERE(farolconsentui_aberto() == 1);
+  abrir_opcoes();
   CONFERE(farolconsentui_vaitocar_pendente() == 0);
   tecla(SDLK_UP, 0);
   tecla(SDLK_RETURN, 0);
   CONFERE(farolconsentui_vaitocar_pendente() == 1);
-  tecla(SDLK_DOWN, 0);
-  if (resolver_foco() != FCUI_B_SO_TV) tecla(SDLK_LEFT, 0);
+  tecla(SDLK_UP, 0);
+  tecla(SDLK_UP, 0);
   CONFERE(resolver_foco() == FCUI_B_SO_TV);
   tecla(SDLK_RETURN, 0);
   CONFERE(farolconsentui_aberto() == 0);
@@ -761,8 +820,9 @@ static void testar_vaitocar_unificado(void) {
   farolconsent_trocar_perfil(4);
   c_vaitocar = 0; c_vaitocar_gravou = 0;
   resolver_abrir();
-  CONFERE(farolconsentui_aberto() == 1);
-  tecla(SDLK_RIGHT, 0);
+  abrir_opcoes();
+  tecla(SDLK_UP, 0);
+  tecla(SDLK_UP, 0);
   CONFERE(resolver_foco() == FCUI_B_PERMITIR);
   tecla(SDLK_RETURN, 0);
   CONFERE(farolconsent_estado() == FAROL_CONSENT_SIM);
@@ -886,6 +946,14 @@ int main(int argc, char **argv) {
   ajustes_definir_vidro(1);
   resolver_abrir();
   assert(farolconsentui_aberto() == 1);
+  assert(resolver_foco() == FCUI_B_AGORA_NAO);
+  SDL_Event e = { .type = SDL_KEYDOWN };
+  e.key.keysym.sym = SDLK_RIGHT;
+  resolver_evento(&e);
+  assert(resolver_foco() == FCUI_B_OPCOES);
+  e.key.keysym.sym = SDLK_RETURN;
+  resolver_evento(&e);
+  assert(resolver_foco() == FCUI_B_AGORA_NAO);
   snprintf(nome, sizeof nome, "%s/consent-vidro.png", outDir);
   captura(nome, 24);
 

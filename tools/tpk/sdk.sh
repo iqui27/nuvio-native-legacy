@@ -3,7 +3,9 @@
 TPK_PLATFORM=linux/arm/v5
 TPK_IMAGE=nuvio-tpk-sdk
 TPK_DOCKERFILE=tools/tpk/Dockerfile
-TPK_EXEC=()
+# O Docker armel executa sem prefixo. Um elemento vazio permite expandir
+# ${TPK_EXEC[*]} com set -u no Bash 3.2, que trata () como variável ausente.
+TPK_EXEC=("")
 TPK_OBJDUMP=objdump
 TPK_READELF=readelf
 TPK_ZLIB=/usr/lib/arm-linux-gnueabi/libz.a
@@ -40,6 +42,10 @@ elif [ "$NUVIO_CTR" = container ]; then
   TPK_IMAGE=nuvio-tpk-sdk-arm64
   TPK_DOCKERFILE=tools/tpk/Dockerfile.arm64
   TPK_EXEC=(qemu-arm -L /)
+elif [ "$NUVIO_CTR" = docker ] && [ "${NUVIO_TPK_PLATFORM:-}" = linux/arm/v7 ]; then
+  # Colima pode executar o SDK armel em ARMv7 mesmo sem o runtime ARMv5.
+  # Nunca aplicar uma plataforma amd64/arm64 do GCC 14 ao SDK armel.
+  TPK_PLATFORM=linux/arm/v7
 fi
 unset _tpk_use_gcc14
 

@@ -35,6 +35,7 @@ const MIGRACOES = [
   "migracao-024-companion.sql",
   "migracao-025-jornadas-social.sql",
   "migracao-026-grupo.sql",
+  "migracao-029-companion-avisos.sql",
 ];
 
 const SEGREDO = "segredo-companion-teste";
@@ -45,7 +46,7 @@ function banco(t, semCompanion = false) {
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());
   for (const m of MIGRACOES) {
-    if (semCompanion && m === "migracao-024-companion.sql") continue;
+    if (semCompanion && /-companion/.test(m)) continue;
     for (const cmd of readFileSync(new URL(m, import.meta.url), "utf8").split(/;\s*\n/)) {
       const c = cmd.replace(/^\s*--.*$/gm, "").trim();
       if (!c) continue;
@@ -471,8 +472,29 @@ test("assinar push (validacoes SSRF/chaves), chamar push (allowlist, sem vazar P
     await descriptografarWebPushParaTeste(ch.uaKP.privateKey, ch.p256dh, ch.auth, ultimoPushBody)
   ));
   assert.equal(dec.motivo, "chamar_busca");
+  assert.equal(dec.url, "/c");
   const txtDec = JSON.stringify(dec);
   assert.ok(!txtDec.includes("busca-secreta-123") && !txtDec.includes("9876") && !txtDec.includes("minha-senha-secreta"));
+
+  // Titulo e perfil so em `detalhe`; o texto padrao e discreto.
+  await apiTv("tok-a", "POST", "/v1/companion/push/chamar", {
+    tvId: TV_A, celId, motivo: "convite_sala", perfilNome: "Henrique", titulo: "Duna",
+  });
+  const sala = JSON.parse(new TextDecoder().decode(
+    await descriptografarWebPushParaTeste(ch.uaKP.privateKey, ch.p256dh, ch.auth, ultimoPushBody)
+  ));
+  assert.deepEqual([sala.title, sala.body], ["TV", "Convite para assistir junto na TV"]);
+  assert.deepEqual(sala.detalhe, { title: "TV (Henrique)", body: "Convite para assistir junto: Duna" });
+
+  const chamadaGrupo = await apiTv("tok-a", "POST", "/v1/companion/push/chamar", {
+    tvId: TV_A, celId, motivo: "chamar_grupo",
+  });
+  assert.equal(chamadaGrupo.body.enviados, 1);
+  const conviteGrupo = JSON.parse(new TextDecoder().decode(
+    await descriptografarWebPushParaTeste(ch.uaKP.privateKey, ch.p256dh, ch.auth, ultimoPushBody)
+  ));
+  assert.equal(conviteGrupo.motivo, "chamar_grupo");
+  assert.equal(conviteGrupo.url, "/c#votacao");
 
   // HTTP 410 remove assinatura automaticamente de companion_push.
   pushStatus = 410;
@@ -483,8 +505,8 @@ test("assinar push (validacoes SSRF/chaves), chamar push (allowlist, sem vazar P
   const lista2 = await apiTv("tok-a", "GET", `/v1/companion/dispositivos?tvId=${TV_A}`);
   assert.equal(lista2.body.dispositivos[0].pushAtivo, 0);
 
-  // Rate limit 10/min por conta em push/chamar (2 ja foram usados acima, +8 ok, 11o -> 429).
-  for (let i = 0; i < 8; i++) {
+  // Rate limit 10/min por conta em push/chamar (4 ja foram usados acima, +6 ok, 11o -> 429).
+  for (let i = 0; i < 6; i++) {
     assert.equal((await apiTv("tok-a", "POST", "/v1/companion/push/chamar", { tvId: TV_A, motivo: "chamar_central" })).status, 200);
   }
   assert.equal((await apiTv("tok-a", "POST", "/v1/companion/push/chamar", { tvId: TV_A, motivo: "chamar_central" })).status, 429);
@@ -502,6 +524,75 @@ test("assinar push (validacoes SSRF/chaves), chamar push (allowlist, sem vazar P
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM companion_dispositivo WHERE cel_id = 'cccccccccccccccccccccccccccccccc'").get().n, 0);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM companion_dispositivo WHERE cel_id = 'dddddddddddddddddddddddddddddddd'").get().n, 1);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM companion_dispositivo WHERE cel_id = ?").get(celId).n, 1);
+});
+
+test("push respeita perfil, exceto, validade por motivo e desconexao pelo celular", async (t) => {
+  t.mock.method(Date, "now", () => 1_760_000_040_000);
+  const ch = await gerarChavesTeste();
+  const { env, apiTv, apiPub } = cenario(t);
+  Object.assign(env, { VAPID_PUBLICA: ch.vapidPublica, VAPID_PRIVADA: ch.vapidPrivada, VAPID_CONTATO: "mailto:contato@nuvio.app" });
+  const cels = {};
+  for (const [nome, perfil, escopo] of [["p1", 1, "perfil"], ["p2", 2, "perfil"], ["casa", 1, "casa"]]) {
+    await apiTv("tok-a", "POST", "/v1/companion/tv/sessao", { tvId: TV_A, nomeTv: "Sala", perfil }, perfil);
+    const ini = await apiTv("tok-a", "POST", "/v1/companion/parear/iniciar", { tvId: TV_A, escopo, perfilDono: perfil }, perfil);
+    const { celId, celSegredo } = (await apiPub("/v1/companion/parear/resgatar", { codigo: ini.body.codigo, nomeCel: nome })).body;
+    await apiTv("tok-a", "POST", "/v1/companion/parear/confirmar", { tvId: TV_A, celId, aceitar: 1 }, perfil);
+    assert.equal((await apiPub("/v1/companion/push/assinar", {
+      tvId: TV_A, celId, celSegredo, endpoint: `https://fcm.googleapis.com/fcm/send/${nome}`, p256dh: ch.p256dh, auth: ch.auth,
+    })).status, 200);
+    cels[nome] = { tvId: TV_A, celId, celSegredo };
+  }
+  const origFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = origFetch; });
+  let foi = [];
+  globalThis.fetch = async (u, init) => {
+    foi.push([String(u).split("/").pop(), init.headers.ttl, init.headers.urgency]);
+    return new Response("", { status: 201 });
+  };
+  const chamar = async (corpo) => {
+    foi = [];
+    const r = await apiTv("tok-a", "POST", "/v1/companion/push/chamar", { tvId: TV_A, ...corpo }, 1);
+    assert.equal(r.status, 200);
+    return foi.map((x) => x[0]).sort();
+  };
+  assert.deepEqual(await chamar({ motivo: "convite_sala", titulo: "Duna" }), ["casa", "p1"]);
+  assert.deepEqual(foi[0].slice(1), ["600", "high"]);
+  assert.deepEqual(await chamar({ motivo: "convite_sala", celId: cels.p2.celId }), []);
+  // Resenha nasce desligada; ligada, chega no maximo uma por dia.
+  assert.deepEqual(await chamar({ motivo: "chamar_resenha" }), []);
+  const pref = (nome, corpo) => apiPub("/v1/companion/push/preferencias", { ...cels[nome], ...corpo });
+  assert.deepEqual((await pref("casa", {})).body, { ok: 1, tipos: { texto: 1, convites: 1, votacao: 1, resenha: 0 }, silencio: null });
+  for (const n of ["p1", "casa"]) assert.equal((await pref(n, { tipos: { resenha: 1, inventado: 1 } })).body.tipos.resenha, 1);
+  assert.deepEqual(await chamar({ motivo: "chamar_resenha", exceto: cels.p1.celId }), ["casa"]);
+  assert.deepEqual(foi[0].slice(1), ["43200", "normal"]);
+
+  assert.deepEqual(await chamar({ motivo: "chamar_diario" }), ["p1"]);
+  // Tipo desligado e horario de silencio (agora sao 08:54 UTC, 05:54 em Sao Paulo).
+  await pref("p1", { tipos: { texto: 0 } });
+  assert.deepEqual(await chamar({ motivo: "chamar_busca" }), ["casa"]);
+  await pref("casa", { silencio: { ini: 23 * 60, fim: 8 * 60 }, fuso: "America/Sao_Paulo" });
+  assert.deepEqual(await chamar({ motivo: "convite_sala" }), ["p1"]);
+  await pref("casa", { silencio: { ini: 23 * 60, fim: 5 * 60 } });
+  assert.deepEqual(await chamar({ motivo: "convite_sala" }), ["casa", "p1"]);
+  assert.equal((await pref("casa", { silencio: { ini: 1, fim: 1 } })).status, 400);
+  assert.equal((await pref("casa", { silencio: { ini: -1, fim: 9000 } })).status, 400);
+  assert.equal((await apiPub("/v1/companion/push/preferencias", { ...cels.casa, celSegredo: "x" })).status, 403);
+  // Falha passageira: repete uma vez. Aviso de teste vai so para quem pediu.
+  const bom = globalThis.fetch;
+  let n = 0;
+  globalThis.fetch = async (u, init) => (n++ ? bom(u, init) : new Response("", { status: 503 }));
+  foi = [];
+  assert.equal((await apiPub("/v1/companion/push/teste", cels.casa)).status, 200);
+  assert.deepEqual([n, foi[0][0]], [2, "casa"]);
+  globalThis.fetch = bom;
+
+  assert.equal((await apiPub("/v1/companion/celular/desconectar", { ...cels.p1, celSegredo: "errado" })).status, 403);
+  assert.equal((await apiPub("/v1/companion/celular/desconectar", cels.p1)).status, 200);
+  assert.equal((await apiPub("/v1/companion/celular/sessao", cels.p1)).status, 403);
+  assert.deepEqual(await chamar({ motivo: "convite_sala" }), ["casa"]);
+  assert.equal((await apiPub("/v1/companion/push/cancelar", cels.casa)).status, 200);
+  assert.deepEqual(await chamar({ motivo: "convite_sala" }), []);
+  assert.equal((await pref("casa", {})).status, 404);
 });
 
 test("limites de taxa: iniciar 20/h por conta e resgatar 15/10min por IP; codigo expirado -> 404", async (t) => {

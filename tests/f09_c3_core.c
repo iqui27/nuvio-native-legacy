@@ -60,7 +60,12 @@ static int spyBlurSeq = 0;
 static int spyBlurObtains = 0;
 static int spyClockCount = 0;
 static int spySawWarnColor = 0;
-static int spySawPlatformLinux = 0;
+#ifdef __APPLE__
+static const char hostPlatform[] = "macOS";
+#else
+static const char hostPlatform[] = "Linux";
+#endif
+static int spySawHostPlatform = 0;
 static int spySawPlatformLgWebos = 0;
 static int spySawRedButtonText = 0;
 static int spyAvisosEnviarCount = 0;
@@ -79,7 +84,7 @@ static void resetDrawSpies(void) {
   spyBlurObtains = 0;
   spyClockCount = 0;
   spySawWarnColor = 0;
-  spySawPlatformLinux = 0;
+  spySawHostPlatform = 0;
   spySawPlatformLgWebos = 0;
   spySawRedButtonText = 0;
   spyLastQrUrl[0] = 0;
@@ -194,6 +199,19 @@ void ponteiro_alvo_faixa(float x, float y, float w, float h, float y0, float y1,
 }
 void ponteiro_camada(void) { spyNAlvos = 0; spyCamadaCount++; }
 
+int layout_modo_mobile(void) { return 0; }
+void menu_avatar_d21(float x, float y, float size, float a) { (void)x; (void)y; (void)size; (void)a; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)r; (void)g; (void)b; txt_desenhar_alpha(l, x, y, a); }
+void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
+void gfx_sem_transformar(void) {}
+float gfx_escala(void) { return 1.0f; }
+void gfx_degrade(GfxRect r, float raio, int h, int n, const float *pos, const unsigned *cor) { (void)r; (void)raio; (void)h; (void)n; (void)pos; (void)cor; }
+void gfx_sombra_caixa_sob(GfxRect r, float raio, float dx, float dy, float blur, unsigned cor, float a) { (void)r; (void)raio; (void)dx; (void)dy; (void)blur; (void)cor; (void)a; }
+int ponteiro_ativo(void) { return 0; }
+int ajustes_relogio_12h(void) { return 0; }
+TxtFamilia txt_fonte_interface(void) { return (TxtFamilia)0; }
+size_t txt_token_tam(const char *s) { return strlen(s); }
+int txt_largura_familia(TxtEstilo e, const char *s, TxtFamilia f) { (void)f; return txt_largura(e, s); }
 void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float a) {
   (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)a;
 }
@@ -209,6 +227,7 @@ void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
   if ((int)lroundf(cr * 255.0f) == wr && (int)lroundf(cg * 255.0f) == wg && (int)lroundf(cb * 255.0f) == wb)
     spySawWarnColor = 1;
 }
+unsigned gfx_mat_foco_tinta(void) { return 0x0B0C0EFFu; }
 int gfx_efeitos_leves(void) { return 0; }
 int gfx_efeitos_minimos(void) { return 0; }
 float gfx_escala_entrar(void) { return 1.0f; }
@@ -271,7 +290,7 @@ static void inspectText(const char *s, int r, int g, int b, int a) {
   if (!s) return;
   recordText(s);
   if (!strcmp(s, "21:31")) spyClockCount++;
-  if (strstr(s, "Linux")) spySawPlatformLinux = 1;
+  if (strstr(s, hostPlatform)) spySawHostPlatform = 1;
   if (strstr(s, "LG") || strstr(s, "webOS")) spySawPlatformLgWebos = 1;
   if (strstr(s, "botão vermelho") || strstr(s, "tecla vermelha")) spySawRedButtonText = 1;
   if (r == (int)GFX_TOK_R(NV_C_PRESSURE_WARN) &&
@@ -284,7 +303,7 @@ static void inspectText(const char *s, int r, int g, int b, int a) {
 static TxtLinha makeTxt(const char *s, int r, int g, int b, int a) {
   inspectText(s, r, g, b, a);
   int n = s ? (int)strlen(s) : 0;
-  return (TxtLinha){ 1u, n * 9, 20, 0, 0 };
+  return (TxtLinha){ .tex = 1u, .w = n * 9, .h = 20 };
 }
 
 int txt_largura(TxtEstilo estilo, const char *s) {
@@ -367,15 +386,15 @@ static void testP1_6ZeroByteFileNoLoop(void) {
 static void testB4PlatformLabels(void) {
   char marca[64], os[64];
 
-  /* On Linux desktop build, empty/NULL platform never falls back to LG webOS */
+  /* On Linux and macOS desktop builds, empty/NULL platform never falls back to LG webOS */
   registro_plataforma_rotulo("", "", marca, sizeof marca, os, sizeof os);
-  assert(strcmp(marca, "Linux") == 0);
-  assert(strcmp(os, "Linux") == 0);
+  assert(strcmp(marca, hostPlatform) == 0);
+  assert(strcmp(os, hostPlatform) == 0);
   assert(strstr(marca, "LG") == NULL && strstr(os, "webOS") == NULL);
 
   registro_plataforma_rotulo(NULL, NULL, marca, sizeof marca, os, sizeof os);
-  assert(strcmp(marca, "Linux") == 0);
-  assert(strcmp(os, "Linux") == 0);
+  assert(strcmp(marca, hostPlatform) == 0);
+  assert(strcmp(os, hostPlatform) == 0);
 
   registro_plataforma_rotulo("webos-5.4", "OLED55C9", marca, sizeof marca, os, sizeof os);
   assert(strcmp(marca, "LG") == 0 && strcmp(os, "webOS 5.4") == 0);
@@ -439,11 +458,11 @@ static void testLogS06ToS12AndB2(void) {
   assert(registro_teste_achar("CHAVE_SECRETA", 0) == -1); /* URL masked */
   assert(registro_teste_achar("edge.exemplo", 0) == 1);
 
-  /* Draw S06: check Warning color token ($pressure-warn), B4 Linux, single clock */
+  /* Draw S06: check Warning color token ($pressure-warn), B4 desktop platform, single clock */
   resetDrawSpies();
   registro_desenhar();
   assert(spySawWarnColor == 1);
-  assert(spySawPlatformLinux == 1);
+  assert(spySawHostPlatform == 1);
   assert(spySawPlatformLgWebos == 0);
   assert(spyClockCount == 1);
 
@@ -560,7 +579,7 @@ static void testLogS06ToS12AndB2(void) {
   sendKey(SDLK_ESCAPE);
   assert(registro_aberto() == 0);
 
-  /* S08 Read Error screen: toggle Tentar de novo <-> Fechar, B4 Linux, Esc/Close */
+  /* S08 Read Error screen: toggle Tentar de novo <-> Fechar, B4 desktop platform, Esc/Close */
   registro_teste_sem_fonte(1);
   registro_abrir();
   assert(registro_aberto() == 1);
@@ -568,7 +587,7 @@ static void testLogS06ToS12AndB2(void) {
   assert(erroFoco == 0);
   resetDrawSpies();
   registro_desenhar();
-  assert(spySawPlatformLinux == 1 && spySawPlatformLgWebos == 0);
+  assert(spySawHostPlatform == 1 && spySawPlatformLgWebos == 0);
   sendKey(SDLK_RIGHT);
   registro_teste_info(NULL, NULL, &erroFoco, NULL, NULL, NULL, NULL, 0);
   assert(erroFoco == 1);

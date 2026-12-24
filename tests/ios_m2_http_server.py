@@ -29,6 +29,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   self.headers.get('Cookie', ''), self.headers.get('X-Api-Key', ''),
                                   body.decode()])
                 self.wfile.write(value.encode())
+            elif self.path == '/echo-bin':
+                body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+                self.wfile.write(str(len(body)).encode() + b'|' + body.hex().encode())
             elif self.path in ('/trickle', '/idle'):
                 for _ in range(100):
                     time.sleep(.05)

@@ -44,7 +44,7 @@ int usbsonda_montagem(const char *mounts, const char *path, char *fs, size_t nfs
     if (fs && nfs) snprintf(fs, nfs, "%s", tipo);
     if (ro) {
       *ro = 0;
-      for (char *t = strtok(opc, ","); t; t = strtok(NULL, ","))
+      char *ctxo=NULL; for (char *t = strtok_r(opc, ",", &ctxo); t; t = strtok_r(NULL, ",", &ctxo))
         if (!strcmp(t, "ro")) *ro = 1;
     }
   }

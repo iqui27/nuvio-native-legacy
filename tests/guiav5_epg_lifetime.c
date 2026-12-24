@@ -33,8 +33,13 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo st, const char *s, int r, int g, int b,
 TxtLinha txt_linha_corta(TxtEstilo st, const char *s, int r, int g, int b, int a, float w) {
   return txt_linha_corta_bruta(st, i18n(s), r, g, b, a, w);
 }
+/* As telas de apoio usam os papeis de texto do guia novo (g5p_label). */
+int layout_modo_mobile(void) { return 0; }
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return TXT_ILHA_CORPO; }
+void txt_estilo_medidas(TxtEstilo e, int *corpo, int *peso) { (void)e; if (corpo) *corpo = 22; if (peso) *peso = 500; }
 void txt_desenhar(TxtLinha l, float x, float y) { (void)l; (void)x; (void)y; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
   (void)r; (void)raio; (void)cr; (void)cg; (void)cb; (void)a;
 }
@@ -52,6 +57,8 @@ void xtepg_querer(const char *id) { (void)id; }
 int xtepg_agora(const char *id,time_t t,EpgProg *p) { (void)id;(void)t;(void)p;return 0; }
 int xtepg_proximo(const char *id,time_t t,int k,EpgProg *p) { (void)id;(void)t;(void)k;(void)p;return 0; }
 int xtepg_faixa(const char *id,time_t de,time_t ate,EpgProg *o,int cap) { (void)id;(void)de;(void)ate;(void)o;(void)cap;return 0; }
+int edremoto_obter_edicao(const char *id,EdremotoCanalEdicao *out) { (void)id;(void)out;return 0; }
+int edremoto_ordem(char ids[][96],int cap) { (void)ids;(void)cap;return 0; }
 
 static void schedule(const char *title) {
   char xml[4096], ini[32], fim[32];

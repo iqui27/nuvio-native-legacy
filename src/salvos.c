@@ -113,6 +113,10 @@ const SalvoItem *salvos_item(int i) {
   return (i >= 0 && i < nItens) ? &itens[i] : NULL;
 }
 int salvos_tem(const char *imdb) { return acharLocal(imdb) >= 0; }
+const char *salvos_tipo_de(const char *imdb) {
+  int k = acharLocal(imdb);
+  return k >= 0 ? itens[k].tipo : NULL;
+}
 
 // --- ARQUIVO ----------------------------------------------------------------
 //
@@ -272,15 +276,25 @@ void salvos_migracao_conta_feita(void) {
   dados_gravar(SALVOS_MIGRACAO, marca);
 }
 
-static void (*aoDefinir)(const CatItem *ci, int salvo);
-void salvos_ao_definir(void (*f)(const CatItem *ci, int salvo)) { aoDefinir = f; }
+// Multi-ouvinte como visto_ao_marcar: app.c (salvoParaConta), farolsinal e
+// mdbponte escutam ao mesmo tempo — antes era um slot so e o ultimo registro
+// calava os anteriores.
+#define SALVOS_OUVINTES 8
+static void (*aoDefinir[SALVOS_OUVINTES])(const CatItem *ci, int salvo);
+void salvos_ao_definir(void (*f)(const CatItem *ci, int salvo)) {
+  int i;
+  for (i = 0; i < SALVOS_OUVINTES; i++) if (aoDefinir[i] == f) return;
+  for (i = 0; i < SALVOS_OUVINTES; i++) if (!aoDefinir[i]) { aoDefinir[i] = f; return; }
+}
 
 static int definir(const CatItem *ci, int salvo, int gesto) {
   int k;
   if (!ci || !ci->imdb[0]) return 0;
   // O GESTO VAI PARA A CONTA mesmo quando a lista LOCAL nao muda: tirar um
   // titulo que so a conta tinha nao mexe em salvos.txt e tem de chegar la.
-  if (gesto && aoDefinir) aoDefinir(ci, salvo);
+  if (gesto)
+    for (int i = 0; i < SALVOS_OUVINTES; i++)
+      if (aoDefinir[i]) aoDefinir[i](ci, salvo);
   // Carregar sob demanda: se alguem salvar antes de salvos_iniciar (nao deveria,
   // mas o roteador tem muitos caminhos), gravar por cima de uma lista nao lida
   // APAGARIA o arquivo inteiro. Ler primeiro custa uma vez.
@@ -342,12 +356,29 @@ int salvos_aplicar_catalogo(void) {
   // Catalogo vazio nao tem onde marcar. Sair sem tocar na marca faz a
   // reconciliacao tentar de novo assim que o catalogo existir.
   if (cat_n() < 1) return 0;
-  for (i = 0; i < nItens; i++) {
-    int k = cat_indice_por_imdb(itens[i].id);
-    if (k < 0) continue;
-    cat_definir_na_lista(k, 1);
-    marcados++;
-    ultimo = k;
+  // O indice do lote percorre o catalogo inteiro; com poucos salvos a
+  // busca linear antiga pode parar cedo e sai mais barata.
+  {
+    const char **ids = nItens >= 8 ? malloc((size_t)nItens * sizeof *ids) : NULL;
+    int *primeiros = nItens >= 8 ? malloc((size_t)nItens * sizeof *primeiros) : NULL;
+    if (ids && primeiros) {
+      for (i = 0; i < nItens; i++) ids[i] = itens[i].id;
+      cat_definir_na_lista_lote(ids, nItens, 1, primeiros);
+      for (i = 0; i < nItens; i++)
+        if (primeiros[i] >= 0) { marcados++; ultimo = primeiros[i]; }
+    } else {
+      // Lista curta ou falta de memoria nos vetores do lote: percurso
+      // anterior, item a item, com a mesma saida.
+      for (i = 0; i < nItens; i++) {
+        int k = cat_indice_por_imdb(itens[i].id);
+        if (k < 0) continue;
+        cat_definir_na_lista(k, 1);
+        marcados++;
+        ultimo = k;
+      }
+    }
+    free(ids);
+    free(primeiros);
   }
   // NAO ACRESCENTA AO CATALOGO, e a diferenca para contalib_aplicar_catalogo e
   // deliberada. La os itens da conta PRECISAM entrar no catalogo, senao a tela

@@ -1,4 +1,5 @@
 #include "addons.h"
+#include "addonevent.h"
 #include "farolanel.h"
 #include "plugins.h"
 #include "idbase.h"
@@ -103,6 +104,7 @@ static struct {
   char streamTipos[64];
   char streamPref[ADD_PREF_MAX][ADD_PREF_TAM]; int nStreamPref;
   WsDecl ws;     // resource "watch_state" v2 (watchstate.h); zerado = nao participa
+  AevDecl ae;    // resources "player"/"library" do protocolo Stremio
 } addon[ADD_MAX];
 static pthread_mutex_t addonTrava = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t statsEscopo;
@@ -1314,8 +1316,17 @@ void addons_legendas_servidor(int (*resolver)(const char *, Legenda *, int, char
   legServidorUrl = resolver ? ehSessaoUrl : NULL;
   pthread_mutex_unlock(&legTrava);
 }
-// A busca com extras soma resultados a lista anterior ao terminar.
+// Na segunda busca, a lista antiga continua disponivel para escolha manual.
 static int legManter;
+static int legNovas;  // prefixo da consulta atual, sem as reservas
+static char legUrlManual[sizeof legs[0].url];
+
+void addons_legendas_manual(const Legenda *l) {
+  pthread_mutex_lock(&legTrava);
+  snprintf(legUrlManual, sizeof legUrlManual, "%s", l ? l->url : "");
+  pthread_mutex_unlock(&legTrava);
+}
+
 // Hash ja medido, para a mesma fonte nao ir de novo ao CDN a cada busca.
 static char hashDeUrl[4096], hashMedido[20];
 static unsigned long long hashTam;
@@ -1329,6 +1340,14 @@ int addons_legendas_prontas(void) {
   int r;
   pthread_mutex_lock(&legTrava); r = !fioLegVivo && legId[0]; pthread_mutex_unlock(&legTrava);
   return r;
+}
+int addons_legendas_para_auto(int prazo, int *prontas) {
+  int n;
+  pthread_mutex_lock(&legTrava);
+  *prontas = !fioLegVivo && legId[0];
+  n = !prazo && fioLegVivo && legManter ? legNovas : nLegs;
+  pthread_mutex_unlock(&legTrava);
+  return n;
 }
 // Tizen 4/5's manual ELF loader cannot initialize compiler TLS.
 static pthread_key_t legCopiaChave;
@@ -1362,6 +1381,7 @@ uint64_t addons_legendas_versao(void) {
 // Call under legTrava. A NULL list with count zero clears the snapshot.
 static void legSubstituirLista(const Legenda *v, int n) {
   size_t bytes = (size_t)n * sizeof *v;
+  if (!v) legUrlManual[0] = 0;
   if (n == nLegs && (!bytes || !memcmp(legs, v, bytes))) return;
   if (bytes) memcpy(legs, v, bytes);
   nLegs = n;
@@ -1442,8 +1462,8 @@ static void episodioPedido(const char *id, int *temporada, int *episodio) {
 static int episodioCorreto(const char *obj, const char *fim, int temporada, int episodio) {
   int t, e;
   if (temporada < 0 || episodio <= 0) return 1;
-  t = (int)js_num(obj, fim, "season", -1);
-  e = (int)js_num(obj, fim, "episode", -1);
+  t = js_int(obj, fim, "season", -1);
+  e = js_int(obj, fim, "episode", -1);
   // Alguns addons antigos nao devolvem os campos. Quando devolvem, eles sao
   // uma garantia: nunca mostre T2E3 numa busca por T2E4.
   if ((t >= 0 && t != temporada) || (e >= 0 && e != episodio)) return 0;
@@ -1566,7 +1586,7 @@ typedef struct {
   int nLotes, nGrupos;
   int proximo;            // fila dos trabalhadores: proximo addon a consultar
   int consultados;        // para o log do "concluida"
-  int manter;              // extras: mescla so no fim, preservando indices
+  int manter;              // preserva a lista anterior como reserva
   char extras[1200];       // segmento legextras_segmento; "" = sem extras
   const char *grupos[3];
   char gruposTexto[3][16];
@@ -1601,16 +1621,32 @@ static int legIdiomasNoLote(const LegLote *l) {
 static void publicarLegendas(LegBusca *B, int final) {
   Legenda *achadas;
   int n;
-  if (B->manter && !final) return;
+  if (B->manter && !B->extras[0] && !final) return;
   achadas = calloc(LEG_MAX, sizeof *achadas);
   if (!achadas) return;
   pthread_mutex_lock(&B->m);
   n = distribuirLegendas(B->lotes, B->nLotes, B->nGrupos, achadas);
-  pthread_mutex_unlock(&B->m);
   int atual = nv_perfil_sessao_travar(B->sessao);
   pthread_mutex_lock(&legTrava);
   if (atual && !legParar && B->geracao == legGeracao) {
-    if (B->manter) {
+    if (B->manter && B->extras[0]) {
+      // #1096: id e URL podem mudar juntos. Publique primeiro as respostas
+      // do arquivo, sem esperar um addon lento nem perder a escolha manual.
+      int i = legNovas;
+      legNovas = n;
+      for (; i < nLegs && n < LEG_MAX; i++) {
+        achadas[n] = legs[i];
+        if (legendaRepetida(achadas, legNovas, &legs[i])) {
+          if (strcmp(legs[i].url, legUrlManual)) continue;
+          // O id agora pertence a nova URL. A escolha manual usa provedor
+          // e URL; mantenha a copia antiga apenas se a URL for diferente.
+          achadas[n].id[0] = 0;
+          if (legendaRepetida(achadas, legNovas, &achadas[n])) continue;
+        }
+        n++;
+      }
+      legSubstituirLista(achadas, n);
+    } else if (B->manter) {
       int i, antes = nLegs;
       // Mantem ordem e indices atuais: a escolha ativa continua na mesma entrada.
       for (i = 0; i < n && nLegs < LEG_MAX; i++)
@@ -1620,6 +1656,7 @@ static void publicarLegendas(LegBusca *B, int final) {
   }
   pthread_mutex_unlock(&legTrava);
   if (atual) nv_perfil_sessao_destravar();
+  pthread_mutex_unlock(&B->m);
   free(achadas);
 }
 
@@ -1700,6 +1737,7 @@ static void *buscarUmAddon(void *u) {
           snprintf(d->url, sizeof d->url, "%s", link);
           snprintf(d->id, sizeof d->id, "%s", id);
           d->addonIndice = i;
+          d->comExtras = comExtras && !recuou;
           if (legendaRepetida(lote->itens, lote->n, d)) { q = js_prox(f); continue; }
           js_texto(q, f, "subtitleFileName", nome, sizeof nome);
           if (!nome[0]) js_texto(q, f, "movieReleaseName", nome, sizeof nome);
@@ -1945,8 +1983,7 @@ static void *buscarLegendas(void *u) {
     }
     for (i = 0; i < nFios; i++) pthread_join(th[i], NULL);
 
-    // Refazer com extras: soma a lista nova de uma vez, agora que todos
-    // responderam (publicarLegendas descarta se a geracao ja mudou).
+    // Publicacao final inclui tambem as reservas.
     if (B.manter && B.lotes) publicarLegendas(&B, 1);
     free(B.lotes); free(B.origens);
     pthread_mutex_destroy(&B.m);
@@ -1955,6 +1992,7 @@ static void *buscarLegendas(void *u) {
     if (B.geracao != legGeracao || !nv_perfil_sessao_atual(B.sessao)) { pthread_mutex_unlock(&legTrava); continue; }
     fioLegVivo = 0;
     legManter = 0;
+    legNovas = 0;
     i = nLegs;
     pthread_mutex_unlock(&legTrava);
     printf("[legendas] concluida: %d (%d addon(s) em paralelo, %u ms)\n", i, B.consultados,
@@ -1983,6 +2021,9 @@ int addons_chave_estatistica(int i, char chave[32]) {
 }
 int addons_isolado_s(int i) {
   char chave[32];
+  // Sem quarentena viva nao ha o que casar, e a chave e o hash da URL inteira:
+  // a folha de Fontes pergunta isto de cada add-on todo quadro.
+  if (!addonstats_isolados_n()) return 0;
   return addons_chave_estatistica(i, chave) ? addonstats_isolado_s(chave) : 0;
 }
 // "De lado ate amanha" quando em quarentena; "" fora dela.
@@ -2316,6 +2357,16 @@ int addons_watchstate(int i, WsDecl *out) {
   return 1;
 }
 
+// Chamador segura addons_lista_travar(). `resource` e "player" ou "library".
+int addons_evento_aceita(int i, const char *resource, const char *tipo, const char *id) {
+  const AevRecurso *r;
+  if (i < 0 || i >= nAddon || !addon[i].ativo || !resource) return 0;
+  if (!strcmp(resource, "player")) r = &addon[i].ae.player;
+  else if (!strcmp(resource, "library")) r = &addon[i].ae.library;
+  else return 0;
+  return aev_decl_aceita(r, tipo, id);
+}
+
 static int identidadeDoManifesto(int i, const char *corpo) {
   char id[sizeof addon[i].id];
   if (corpo && js_texto_raiz(corpo, "id", id, sizeof id) && id[0]) {
@@ -2416,6 +2467,7 @@ static void capacidadesDoManifesto(int i, const char *corpo) {
     if (js_texto_raiz(corpo, "name", nome, sizeof nome) && nome[0])
       snprintf(addon[i].nome, sizeof addon[i].nome, "%s", nome); }
   ws_decl_ler(corpo, &addon[i].ws);   // antes dos retornos cedo, como o id
+  aev_decl_ler(corpo, &addon[i].ae);  // player/library tambem valem sem os demais recursos
   // CATALOGOS DE CANAL, antes do retorno cedo de "resources": um manifesto
   // sem resources legivel ainda declara catalogs[], e o guia precisa deles.
   { const char *p = js_array(corpo, NULL, "catalogs");
@@ -2694,7 +2746,7 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
     return;
   }
   legExt = novo;
-  // Mesmo titulo: soma resultados, mesmo se a primeira busca ainda roda.
+  // Mesmo titulo: preserva as reservas, mesmo se a primeira busca ainda roda.
   // Personal-server sources clear pre-fetched addon subtitles so auto-select
   // waits for in-folder server subtitles first.
   manter = !servidor && !strcmp(id, legId) && !strcmp(tp, legTipo);
@@ -2702,9 +2754,20 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
   snprintf(legTipo, sizeof legTipo, "%s", tp);
   legGeracao++; legSessao = nv_perfil_sessao_ler();
   legManter = manter;
+  legNovas = 0;
   if (!manter) legSubstituirLista(NULL, 0);
+  else {
+    // O arquivo anterior deixa de valer ja na troca, mesmo se a nova
+    // consulta falhar ou o prazo vencer antes da primeira resposta.
+    int mudou = 0;
+    for (int i = 0; i < nLegs; i++) {
+      mudou |= legs[i].comExtras;
+      legs[i].comExtras = 0;
+    }
+    if (mudou) legVersao++;
+  }
   printf("[legendas] fonte conhecida: refazendo a busca com extras%s\n",
-         manter ? " (soma a lista atual)" : "");
+         manter ? " (preserva reservas)" : "");
   fflush(stdout);
   if (fioLegVivo) { pthread_mutex_unlock(&legTrava); return; }
   juntar = fioLegCriado;
@@ -2840,7 +2903,9 @@ struct ArmFontes {
 // 1 = o /stream do addon declara este prefixo; 0 = declara outros; -1 = nao disse.
 static int streamAceita(const AddonPedido *a, const char *id) {
   int k;
+  char longo[IDCANAL_LONGO_MAX + 1];
   if (a->nStreamPref <= 0) return -1;
+  id = idcanal_longo(id, longo, sizeof longo);
   for (k = 0; k < a->nStreamPref; k++) {
     size_t l = strlen(a->streamPref[k]);
     if (l && !strncmp(id, a->streamPref[k], l)) return 1;
@@ -4200,6 +4265,25 @@ static void addons_log765_scrapers(int term, int enq, int inst, int lig) {
   printf("[addons] #765: sem fontes addon — scrapers %d/%d, add-ons instalados=%d ligados=%d\n",
          term, enq, inst, lig);
   fflush(stdout);
+}
+
+// resumo.valido cai a cada pedido novo antes de alvoId mudar, entao resumo
+// valido + alvoId e o par exato da busca publicada. O fio da busca escreve
+// `resumo` ANTES do atomic_store de `estado` e so deixa de ser lido por ele
+// depois do join: addons_estado() faz o join (acquire) e addons_ocupado() diz
+// se ainda ha busca no ar. So com a UI sozinha em `resumo`/`alvoId` o trio
+// (id, tipo, motivo) sai do mesmo resultado.
+int addons_alvo_atual(char *id, unsigned nId, char *tipo, unsigned nTipo,
+                      char *motivo, unsigned nMotivo) {
+  (void)addons_estado();
+  if (addons_ocupado() || !resumo.valido || !nAddon || !alvoId[0] || !id || !nId) return 0;
+  snprintf(id, nId, "%s", alvoId);
+  if (tipo && nTipo) snprintf(tipo, nTipo, "%s", alvoTipo);
+  if (motivo && nMotivo) {
+    motivo[0] = 0;
+    if (!addons_motivo_vazio(motivo, nMotivo)) motivo[0] = 0;
+  }
+  return 1;
 }
 
 int addons_motivo_vazio(char *dst, unsigned n) {

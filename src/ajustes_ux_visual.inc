@@ -198,6 +198,9 @@ static const char *ajVisualIcone(int op) {
     case AJ_CW_CONCLUIDO: return "aj_circle-play";
     case AJ_CW_MINIMO: return "aj_circle-play";
     case AJ_ANIMESKIP_ID: return "aj_key-round";
+    case AJ_INTRODB_CHAVE: case AJ_ANISKIP_CONTRIB_ID: return "aj_key-round";
+    case AJ_INTRO_ENVIO: return "aj_send";
+    case AJ_BRILHO_CARTAO: return "aj_sparkles";
     case AJ_PERDI: return "aj_sparkles";
     case AJ_PERDI_CHAVE: return "aj_key-round";
     case AJ_CAPITULOS:

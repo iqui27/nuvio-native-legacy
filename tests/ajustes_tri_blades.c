@@ -78,18 +78,93 @@ static void placa(void) {
   valor[AJ_ANIM] = anim;
 }
 
+// The page skeleton of the "Lista" layout (ajustes_tri_pagina.inc); placa() covers the columns.
 static void movimento(void) {
-  int anim = valor[AJ_ANIM], atmos = valor[AJ_ATMOS];
+  int anim = valor[AJ_ANIM], atmos = valor[AJ_ATMOS], layout = valor[AJ_LAYOUT_AJUSTES];
+  valor[AJ_LAYOUT_AJUSTES] = 1; assert(triBladeLayout() && !r2Ativo());
   valor[AJ_ANIM] = 0;
   for (int hz = 30; hz <= 120; hz *= 2) {
-    triIniciar();
-    float dt = 1.0f / hz;
+    float dt = 1.0f / hz, antes, t;
+    int juntos = 0, vazio = 0;
+    // Entrar numa seção: um movimento só, em mola, igual em qualquer taxa.
+    triIniciar(); triIrSecoes(); pgAtualizar(0);
+    assert(pgDest == 0 && pgP == 0);
+    triEntrar(AJS_APARENCIA); pgAtualizar(0);
+    assert(pgDest == 1 && pgP == 0);   // sem salto no quadro da tecla
+    for (int i = 0; i < hz/10; ++i) pgAtualizar(dt);
+    antes = pgP; t = PG_W * (hz/10) * dt;
+    assert(fabsf(antes - (1.0f - (1.0f + t) * expf(-t))) < .001f);
+    pgAtualizar(0);
+    assert(pgP == antes);
+    // Voltar no meio parte de onde está, com a velocidade que tinha: nada salta.
+    triIrSecoes(); pgAtualizar(0);
+    assert(pgP == antes);
+    for (int i = 0; i < 2 * hz; ++i) {
+      float p = pgP;
+      pgAtualizar(dt);
+      assert(fabsf(pgP - p) < 9.0f * dt && pgP >= 0 && pgP <= 1);
+      if (pgP > 0 && pgP < 1 && pgListaA > 0 && pgListaA < 1) juntos++;
+    }
+    assert(pgP == 0 && pgListaA == 0 && juntos > 0);
+    // Seção nova: a lista aparece ENQUANTO o trilho recolhe, e nunca há um quadro vazio.
+    juntos = 0;
+    triEntrar(AJS_APARENCIA);
+    for (int i = 0; i < 2 * hz; ++i) {
+      pgAtualizar(dt);
+      if (pgP > 0 && pgP < 1 && pgListaA > 0) juntos++;
+      if (fmaxf(pgListaA, 1 - pgSuave((pgP - 0.2f) / 0.5f)) < 0.35f) vazio++;
+    }
+    assert(juntos > 1 && !vazio);
+    assert(pgP == 1 && pgListaA == 1 && pgTroca == 1);
+    focar(block(AJS_APARENCIA, "Cores e vidro")); triSubEntrar(focoItem); pgSujo = 1; pgAtualizar(dt);
+    assert(pgTroca > 0 && pgTroca < 0.5f && pgP == 1);   // só o conteúdo muda
+    // A tecla que troca de página monta a lista nova antes do quadro: a que sai
+    // continua a ser a de antes.
+    assert(pgAnt.sub < 0 && pgAnt.n > 0 && pgV.sub >= 0);
+    for (int i = 0; i < 2 * hz; ++i) pgAtualizar(dt);
+    // A lista é uma coluna que rola: o foco nunca sai da janela, nem com a tecla presa.
+    { float rol = pgRol;
+      int andou = 0;
+      for (int k = 0; k < pgV.n + 4; ++k) {
+        key(SDLK_DOWN);
+        for (int i = 0; i < 3; ++i) {
+          pgAtualizar(dt);
+          assert(pgY[pgV.foco] - pgRol > 56.0f && pgY[pgV.foco] + 64.0f - pgRol < 880.0f);
+          if (pgRol != rol) andou++;
+          rol = pgRol;
+        }
+      }
+      for (int i = 0; i < 3 * hz; ++i) pgAtualizar(dt);
+      assert(pgRol == pgRolAlvo());
+      if (pgV.n > 14) assert(andou > 6); }
+    // Movimento reduzido: o trilho chega no mesmo quadro.
+    valor[AJ_ANIM] = 1; triIrSecoes(); pgAtualizar(dt); assert(pgP == 0);
+    for (int i = 0; i < hz; ++i) pgAtualizar(dt);
+    assert(pgListaA == 0);
+    // o conteúdo funde em 120 ms, sem corte seco.
+    triEntrar(AJS_APARENCIA); pgAtualizar(0.02f); assert(pgP == 1 && pgListaA > 0 && pgListaA < 0.5f);
+    for (int i = 0; i < hz; ++i) pgAtualizar(dt);
+    assert(pgListaA == 1);
+    valor[AJ_ANIM] = 0;
+    // Uma chave que esconde as linhas de baixo: elas apagam onde estavam, o texto
+    // do inspetor funde e a página não troca.
+    { int bloco = block(AJS_FONTES, "Servidores pessoais"), antesN;
+      triIrSecoes(); triEntrar(AJS_FONTES); focar(bloco); triSubEntrar(bloco); pgSujo = 1;
+      for (int i = 0; i < 2 * hz; ++i) pgAtualizar(dt);
+      antesN = pgV.n;
+      key(SDLK_RETURN); pgSujo = 1; pgAtualizar(dt);
+      assert(pgV.n != antesN && (pgLista() || pgInT < 1) && pgTroca == 1);
+      if (pgV.n > antesN) { for (int i = 0; i < hz; ++i) pgAtualizar(dt); antesN = pgV.n; key(SDLK_RETURN); pgSujo = 1; pgAtualizar(dt); }
+      assert(pgV.n < antesN && pgSaem.n == antesN - pgV.n && pgSaemT < 1);
+      for (int i = 0; i < hz; ++i) pgAtualizar(dt);
+      assert(pgSaemT == 1); }
+
     ajMovReiniciar();
     valor[AJ_ATMOS] = 1;
     assert(aj2PilulaOn(AJ_ATMOS, 0) == 0);
     valor[AJ_ATMOS] = 0;
     for (int i = 0; i < hz/10; ++i) ajMovAtualizar(dt);
-    float antes = aj2PilulaOn(AJ_ATMOS, 1);
+    antes = aj2PilulaOn(AJ_ATMOS, 1);
     assert(fabsf(antes - (1 - expf(-2.5f))) < .00001f);
     valor[AJ_ATMOS] = 1;
     ajMovAtualizar(dt);
@@ -98,24 +173,161 @@ static void movimento(void) {
     assert(aj2PilulaOn(AJ_ATMOS, 0) == 0);
     valor[AJ_ANIM] = 0;
   }
-  triCenaEscolher(AJS_REPRODUCAO, AJ_ATMOS, 0);
-  triCenaEscolher(AJS_REPRODUCAO, AJ_DV, 0);
-  triCenaTempo = triTempo(0, .055f, .22f, 0);
-  float peso = triCenaF = anim_suave(triCenaTempo);
-  triCenaEscolher(AJS_REPRODUCAO, AJ_ATMOS, 0);
-  assert(fabsf(triCenaF + peso - 1) < .00001f && triCenaOp[1] == AJ_DV);
-  triCenaEscolher(AJS_REPRODUCAO, AJ_DV, 1);
-  assert(triCenaF == 1 && triCenaSec[1] == -2);
+  triBuscaAuthOp = AJ_ATMOS;   // a folha de autorização: na TV, as ações dos serviços ficam no inspetor
   triModalAvancar(1, .16f, 0);
   assert(triModalTempo == .5f);
+  // Nas ilhas da TV a pagina segue inteira atras da folha: quem escurece e o veu (Lv4UN, FA15K).
+  assert(triBladeLayout() && ajModalFundoOpacidade(1) == 1.0f);
+  valor[AJ_ANIM] = 1;
+  assert(ajModalFundoOpacidade(1) == 1.0f);
+  valor[AJ_ANIM] = 0;
+  triBuscaAuthOp = -1;
   triModalAvancar(0, .045f, 0);
   assert(triModalTempo == .25f);
   triModalAvancar(1, 0, 1);
   assert(triModalTempo == 1);
-  triModalAvancar(0, .18f, 0);
-  assert(triModalTempo == 0);
-  valor[AJ_ANIM] = anim; valor[AJ_ATMOS] = atmos;
+  ajModalSnap.tipo = AJ_MSNAP_CONF;
+  triModalAvancar(0, .09f, 0);
+  assert(fabsf(triModalTempo - .5f) < .0001f && ajModalSnap.tipo == AJ_MSNAP_CONF);
+  // Durante a saida de 180 ms (modal == 0), a pagina continua inteira: nada pisca no fim.
+  assert(ajModalFundoOpacidade(0) == 1.0f);
+  valor[AJ_ANIM] = 1;
+  assert(ajModalFundoOpacidade(0) == 1.0f);
+  valor[AJ_ANIM] = 0;
+  triModalAvancar(0, .09f, 0);
+  assert(triModalTempo == 0 && ajModalSnap.tipo == AJ_MSNAP_NADA && ajModalFundoOpacidade(0) == 1.0f);
+  triModalAvancar(1, 0, 1);
+  ajModalSnap.tipo = AJ_MSNAP_SHEET;
+  triModalAvancar(0, 0, 1);
+  assert(triModalTempo == 0 && ajModalSnap.tipo == AJ_MSNAP_NADA);
+
+  // Interruptor do Palco: acento do tema em on=1 e contraste WCAG >= 3:1 em todos os 12 temas
+  // (incluindo Grafite #a6abb2 e Branco #F4F2EE) + acentos medios dinamicos.
+  { int temaSalvo = valor[AJ_TEMA];
+    float tr[3], kn[3], ic[3], ar, ag, ab;
+    static const int temas[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 17, 18, 19, 20, 21 };
+    for (size_t i = 0; i < sizeof temas / sizeof temas[0]; i++) {
+      valor[AJ_TEMA] = temas[i];
+      ajustes_acento(&ar, &ag, &ab);
+      float lumRel = triLumRel(ar, ag, ab);
+      // on = 0: trilho neutro, botao claro, icone escuro, contraste WCAG >= 3:1.
+      triInterruptorCores(0.0f, ar, ag, ab, tr, kn, ic);
+      float trL0 = 0.299f * tr[0] + 0.587f * tr[1] + 0.114f * tr[2];
+      float knL0 = 0.299f * kn[0] + 0.587f * kn[1] + 0.114f * kn[2];
+      float icL0 = 0.299f * ic[0] + 0.587f * ic[1] + 0.114f * ic[2];
+      assert(fabsf(tr[0] - 0.27f) < 1e-4f && knL0 > 0.90f && icL0 < 0.35f && knL0 - trL0 > 0.55f);
+      assert(corviva_contraste(tr, kn) >= 3.0f && corviva_contraste(kn, ic) >= 3.0f);
+      // on = 1: trilho exatamente no acento do tema + contraste WCAG >= 3:1.
+      triInterruptorCores(1.0f, ar, ag, ab, tr, kn, ic);
+      float knL1 = 0.299f * kn[0] + 0.587f * kn[1] + 0.114f * kn[2];
+      float icL1 = 0.299f * ic[0] + 0.587f * ic[1] + 0.114f * ic[2];
+      assert(fabsf(tr[0] - ar) < 1e-4f && fabsf(tr[1] - ag) < 1e-4f && fabsf(tr[2] - ab) < 1e-4f);
+      assert(corviva_contraste(tr, kn) >= 3.0f && corviva_contraste(kn, ic) >= 3.0f);
+      if (lumRel > 0.30f) {
+        assert(knL1 < 0.20f && icL1 > 0.80f);
+      } else {
+        assert(knL1 > 0.95f && icL1 < 0.35f && knL1 - icL1 > 0.60f);
+      }
+      if (temas[i] == 11 || temas[i] == 0) assert(knL1 < 0.20f && corviva_contraste(tr, kn) >= 3.0f);
+    }
+    // Fronteira dinamica "Da arte" em torno de L = 0.30 (cinzas medios 0.55..0.72).
+    static const float medios[] = { 0.55f, 0.58f, 0.60f, 0.66f, 0.72f };
+    for (size_t i = 0; i < sizeof medios / sizeof medios[0]; i++) {
+      float m = medios[i];
+      triInterruptorCores(1.0f, m, m, m, tr, kn, ic);
+      assert(corviva_contraste(tr, kn) >= 3.0f && corviva_contraste(kn, ic) >= 3.0f);
+    }
+    valor[AJ_TEMA] = temaSalvo;
+  }
+  valor[AJ_ANIM] = anim; valor[AJ_ATMOS] = atmos; valor[AJ_LAYOUT_AJUSTES] = layout;
   triIniciar();
+}
+
+// Diagnóstico: o inspetor acompanha a linha em foco sem tomar o ponteiro da lista,
+// e nem um clique fora dos alvos vira OK no botão do painel.
+static void diagnosticoPonteiro(void) {
+  const PonteiroAlvo *v;
+  int n, linha = -1, botoes = 0, i;
+  ponteiro_teste_toque(1);
+  pgDiagAbrir(); settle();
+  key(SDLK_UP); assert(triLinha == PG_D_OBJ); settle();
+  assert(pgPnOn && pgPn.tipo == PN_HIST && pgPn.nb == 2 && pgHistFoco < 0);
+  ponteiro_quadro(1000);
+  ponteiro_alvo(200, 300, 700, 64, pgPontPar, NULL, -60 - PG_D_INI, 0);   // Iniciar diagnóstico, na lista
+  pgPnDesenhar(pgInspIlha(), 1, 1);
+  ponteiro_desenhar();
+  n = ponteiro_teste_lista(&v);
+  linha = ponteiro_teste_hit(400, 330);
+  assert(linha >= 0 && v[linha].focar == pgPontPar && v[linha].a == -60 - PG_D_INI);
+  for (i = 0; i < n; i++) if (v[i].focar == pgPnFocar) botoes++;
+  assert(botoes == 2 && n == 3);
+  // Do botão do painel o ponteiro volta para a lista.
+  pgPnFocar(1, 0); assert(pgHistFoco == 1);
+  v[linha].focar(v[linha].a, v[linha].b);
+  assert(triLinha == PG_D_INI && pgHistFoco < 0);
+  pgDiagFechar(); settle();
+  ponteiro_teste_toque(0);
+}
+
+// Em árabe os botões do inspetor ficam na mesma ordem: as setas seguem a tela.
+static void diagnosticoArabe(void) {
+  int idioma = valor[AJ_IDIOMA];
+  valor[AJ_IDIOMA] = 1 + IDIOMA_AR;
+  assert(triRTL());
+  pgDiagAbrir(); settle();
+  key(SDLK_UP); key(SDLK_RETURN);
+  assert(triLinha == PG_D_OBJ && pgHistFoco == 0);
+  key(SDLK_RIGHT); assert(pgHistFoco == 1);
+  key(SDLK_RIGHT); assert(pgHistFoco == 1);
+  key(SDLK_LEFT); assert(pgHistFoco == 0);
+  key(SDLK_LEFT); assert(pgHistFoco < 0 && triUtil == TRI_U_DIAG);   // o painel está à direita da lista
+  pgDiagFechar();
+  valor[AJ_IDIOMA] = idioma;
+}
+
+// Quem recebe o ponteiro em (x, y) da folha: o último alvo da cena que contém o ponto.
+static const TfCmd *folhaAlvo(float x, float y) {
+  const TfCena *c = tfCena(&ajFolha);
+  const TfCmd *m = NULL;
+  for (int i = 0; i < c->n; i++) {
+    const TfCmd *k = &c->c[i];
+    if (k->t == TFC_ALVO && x >= k->r.x && x < k->r.x + k->r.w && y >= k->r.y && y < k->r.y + k->r.h) m = k;
+  }
+  return m;
+}
+// As listas da folha: o botão dentro da linha ganha o ponteiro, e o resto é da linha.
+static void folhaBotoesDaLinha(void) {
+  int setas = 0, linhas = 0;
+  frAberta = 7; frFoco = 2; frCol = 1; frMontar();   // Ordem das notas: subir (0) e descer (1)
+  ajFolha.id = AF_ORDEM; afMontarOrdem();
+  for (int i = 0; i < tfCena(&ajFolha)->n; i++) {
+    const TfCmd *k = &tfCena(&ajFolha)->c[i], *m;
+    if (k->t != TFC_ALVO) continue;
+    if (k->q < 0) { m = folhaAlvo(k->r.x + 80, k->r.y + 36); linhas++; }
+    else { m = folhaAlvo(k->r.x + k->r.w * 0.5f, k->r.y + k->r.h * 0.5f); setas++; }
+    assert(m == k);
+    m->f1(m->p, m->q);
+    assert(frFoco == k->p && (k->q < 0 || frCol == k->q));
+  }
+  assert(linhas > 1 && setas == 2 * (linhas - 1));   // a primeira linha e "Padrão", sem setas
+  frAberta = 0; frFoco = frCol = 0;
+  // Fileiras fora da Home: "Adicionar à Home" na linha em foco.
+  fil_registrar("org.teste_movie_top", "Populares", "Teste", "movie", 10);
+  fil_registrar("org.teste_series_new", "Novidades", "Teste", "series", 10);
+  for (int i = 0; i < fil_n(); i++) if (fil_estado(i) != FIL_FORA) fil_remover(i);
+  filAba = 1; filNaBarra = filPegou = filFoco = 0; filCampo = 1; filMontarLista();
+  assert(filListaN == 2);
+  afMontarFileiras(); setas = 0;
+  for (int i = 0; i < tfCena(&ajFolha)->n; i++) {
+    const TfCmd *k = &tfCena(&ajFolha)->c[i];
+    if (k->t != TFC_ALVO || k->p < 0 || k->q != 1) continue;
+    assert(folhaAlvo(k->r.x + k->r.w * 0.5f, k->r.y + k->r.h * 0.5f) == k);
+    k->f1(k->p, k->q); setas++;
+    assert(filFoco == k->p && filCampo == 1);
+  }
+  assert(setas == 1);
+  filAba = filFoco = filCampo = 0; filMontarLista();
+  afSujo = 1;
 }
 
 int main(void) {
@@ -128,6 +340,9 @@ int main(void) {
   movimento();
   placa();
   gfx_escala_txt_definir(ajustes_escala_texto());
+  diagnosticoPonteiro();
+  diagnosticoArabe();
+  folhaBotoesDaLinha();
   assert(triBladeLayout());
   float s = ajustes_tamanho_ajustes();
   float x0 = triX0() * s, xf = triXFim() * s;
@@ -219,9 +434,9 @@ int main(void) {
   key(SDLK_RETURN); assert(valor[op] != v);
   key(SDLK_RETURN); assert(valor[op] == v);
 
-  // A utility route (Presets) is one blade deep.
+  // On TV a utility route (Presets) is a sheet over the root: the stack stays at depth 0.
   triUtilAbrir(TRI_U_PRESETS); settle();
-  assert(triProfundidade() == 1);
+  assert(triProfundidade() == 0);
   printf("PASS: Palco blades: depth, drill rows, Back restores focus, OK-only values, physical scale matrix + rail geometry\n");
   return 0;
 }

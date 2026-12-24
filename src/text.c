@@ -37,7 +37,13 @@ static int italicoProprio = 0;
 // 512 nao muda o custo de busca (a sondagem parte do hash e para no primeiro
 // buraco) nem o de rasterizacao. Custa memoria de textura para linhas que nao
 // estao na tela — o preco de nao rerasterizar as que estao.
-#define MAX_LINHAS 512
+//
+// 1000 desde que a linha comum virou uma lista de glifos do atlas (poucas centenas
+// de bytes): numa sessao na TCL a tabela de 512 despejava 30-40 linhas a cada 3 s, e
+// todas voltavam a ser montadas ao rolar de volta. O teto de linhas com textura
+// PROPRIA continua 512. Menor que ATLAS_TEX_MASK (o numero do slot vai na marca).
+#define MAX_LINHAS 1000
+#define MAX_LINHAS_TEX 512
 
 typedef struct {
   float dx, dy, w, h;
@@ -45,9 +51,14 @@ typedef struct {
   unsigned char pagina;
 } AtlasPosGlifo;
 
+// Tudo o que decide a imagem de uma linha, com o texto em hash e tamanho.
+typedef struct { unsigned long long h; unsigned n; int trk, esc; unsigned short estilo;
+                 unsigned char fam, enf, var, cam, piso; } LinhaDe;
+
 typedef struct {
   char chave[288];
   unsigned long hash;   // FNV-1a da chave, para pular o strcmp
+  LinhaDe cru;          // o pedido como o chamador o fez (lcMem)
   TxtLinha linha;
   float larg;           // txt_tracking: a largura com o espacamento
   unsigned long uso;
@@ -60,7 +71,8 @@ typedef struct {
   int atlasCamada;
   GLuint fallbackTex;
   int nGlifos, atlasLarguraPx, atlasAlturaPx;
-  unsigned char corR, corG, corB;
+  int atlasTrk; float atlasTrkPx;   // linha de txt_tracking: o espaco entre as letras
+  unsigned atlasLote;   // o envio em que os glifos dela sobem (atlasEnviar)
   unsigned char atlasOk;
 } Entrada;
 
@@ -136,6 +148,12 @@ static int            donoPeso[TXT_FAMILIA_N][3];
 static int            familiaCarregada[TXT_FAMILIA_N];
 static int            familiaTentada[TXT_FAMILIA_N];
 static char           caminhoPeso[TXT_FAMILIA_N][3][512];
+// SemiBold e Light (PESO_SEMI, PESO_LEVE): so a Inter tem; lidos na primeira
+// vez que um estilo os pede, vivos ate liberarFamilia.
+static char           caminhoExtra[TXT_FAMILIA_N][2][512];
+static unsigned char *bytesExtra[TXT_FAMILIA_N][2];
+static size_t         tamExtra[TXT_FAMILIA_N][2];
+static int            extraTentado[TXT_FAMILIA_N][2];
 // O RWops de cada estilo. Guardado porque abrimos com freesrc=0 (o buffer e
 // compartilhado, a fonte nao pode fecha-lo) e alguem tem de fechar em
 // txt_encerrar.
@@ -146,10 +164,16 @@ static SDL_RWops     *rwFonteCam[TXT_NCAM][TXT_FAMILIA_N][TXT_NFONTES];
 // O TERCEIRO e o numeral fino do relogio da tela de descanso (PESO_FINO,
 // fonts/Montserrat-ExtraLight-Relogio.ttf, so digitos e ':'), pelo mesmo
 // caminho: um arquivo, em toda familia.
-static char           caminhoMono[3][512];
-static unsigned char *bytesMono[3];
-static size_t         tamMono[3];
-static int            monoTentada[3];
+static char           caminhoMono[4][512];
+static unsigned char *bytesMono[4];
+static size_t         tamMono[4];
+static int            monoTentada[4];
+// O corte de texto da Inter (PESO_TXT_*): quatro arquivos, lidos sob demanda
+// na primeira abertura de um papel TXT_VOD_* com a Inter, vivos ate txt_encerrar.
+static char           caminhoTexto[4][512];
+static unsigned char *bytesTexto[4];
+static size_t         tamTexto[4];
+static int            textoTentado[4];
 
 // Le o arquivo inteiro para um buffer novo. NULL se nao abrir.
 static unsigned char *lerTudo(const char *caminho, size_t *tam) {
@@ -169,6 +193,11 @@ static unsigned char *lerTudo(const char *caminho, size_t *tam) {
   *tam = (size_t)n;
   return b;
 }
+
+// Os bytes de um peso na familia. A mono e o fino sao os mesmos em toda
+// familia (sem o arquivo, o Regular/Bold dela); o corte de texto so vale com a
+// Inter (sem o arquivo, a Display). `*peso` volta com o peso efetivo.
+static int bytesDoPeso(int familia, int *peso, const unsigned char **buf, size_t *tam);
 // Pesos de fontes legadas que não têm três faces reais usam síntese. Fontes
 // novas e Inter carregam as faces reais, uma família por vez e sob demanda.
 #define TXT_LEG_N (TXT_LEG_300 - TXT_LEG_50 + 1)
@@ -187,13 +216,26 @@ static Entrada cache[MAX_LINHAS];
 int txt_c3_atlas_linhas = 0;
 int txt_c3_fallback_linhas = 0;
 int txt_c3_glifo_uploads = 0;
+int txt_c3_atlas_envios = 0;
 int txt_c3_tex_criadas = 0;
 int txt_c3_atlas_resets = 0;
 
+// O SDL_ttf do APK e compilado sem HarfBuzz (android/): sem GSUB, a linha inteira
+// sai igual a dos glifos isolados em TODA familia do pacote, e horario ou hifen nao
+// pedem textura propria. Com HarfBuzz so a Inter usa o atlas.
+#ifndef TXT_SEM_GSUB
+#ifdef NV_ANDROID
+#define TXT_SEM_GSUB 1
+#else
+#define TXT_SEM_GSUB 0
+#endif
+#endif
 #define ATLAS_W 1024
 #define ATLAS_H 1024
 #define ATLAS_PAD 2
-#define ATLAS_MAX_PAGINAS 2
+// Luminancia + alfa: metade dos bytes do RGBA. Enviar um glifo a uma pagina que o
+// quadro ainda usa faz o driver copiar a pagina inteira, e isso pesa na TV.
+#define ATLAS_MAX_PAGINAS 4
 #define ATLAS_GLIFOS_MAX 4096
 #define ATLAS_TEX_TAG (1u << 30)
 #define ATLAS_TEX_MASK 1023u
@@ -213,13 +255,41 @@ typedef struct {
   short adv;
   short minx;
   short maxx;
+  short dir;   // so com TXT_SEM_GSUB: onde a linha acaba se acabar neste glifo
 } AtlasGlifo;
+
+// Um glifo rasterizado que ainda nao subiu: `px` em luminancia + alfa, linha com
+// passo multiplo de 4.
+typedef struct {
+  unsigned char *px;
+  short x, y, w, h;
+  unsigned char pagina;
+} AtlasEnvio;
+#define ATLAS_ENVIOS_MAX 64
+
+// O passo da caneta de uma letra para a seguinte (avanco, kerning e arredondamento).
+typedef struct {
+  TTF_Font *fonte;
+  Uint16 a, b;
+  short passo;
+} AtlasPar;
+#define ATLAS_PARES (TXT_SEM_GSUB ? 4096 : 1)
 
 static AtlasPagina atlasPaginas[ATLAS_MAX_PAGINAS];
 static AtlasGlifo atlasGlifos[ATLAS_GLIFOS_MAX];
 static int atlasNGlifos = 0;
+static AtlasEnvio atlasEnvios[ATLAS_ENVIOS_MAX];
+static int atlasNEnvios = 0;
+static unsigned atlasLote = 1;
+static AtlasPar atlasPares[ATLAS_PARES];
 static int atlasResetPendente = 0;
 static unsigned atlasLinhaGen = 0;
+// AQUECIMENTO (txt_aquecer): os estilos ja pedidos em cada camada e quantas das
+// letras comuns cada um ja tem no atlas. PREVISTO veio da sessao anterior.
+enum { ESTILO_USADO = 1, ESTILO_PREVISTO };
+static unsigned char estiloEmUso[TXT_NCAM][TXT_NFONTES];
+static unsigned char aquecido[TXT_NCAM][TXT_NFONTES];
+static int estilosUsadosRev;
 
 static int c3ArqDesligado = 0;
 static int c3ArqLido = 0;
@@ -275,7 +345,10 @@ static int slotDeAtlasTex(GLuint t) {
   return slot;
 }
 
+static int linhasComTex;
+
 static void liberarEntrada(Entrada *entrada) {
+  if (entrada->ocupado && !entrada->atlasOk) linhasComTex--;
   free(entrada->glifos);
   free(entrada->atlasTexto);
   GLuint tex = texEhAtlas(entrada->linha.tex) ? entrada->fallbackTex : entrada->linha.tex;
@@ -300,6 +373,10 @@ static void atlasDestruir(void) {
   }
   memset(atlasPaginas, 0, sizeof atlasPaginas);
   memset(atlasGlifos, 0, sizeof atlasGlifos);
+  memset(atlasPares, 0, sizeof atlasPares);   // como os glifos: a chave e o TTF_Font
+  for (int i = 0; i < atlasNEnvios; i++) free(atlasEnvios[i].px);
+  atlasNEnvios = 0;
+  memset(aquecido, 0, sizeof aquecido);
   atlasNGlifos = 0;
   atlasResetPendente = 0;
 }
@@ -369,8 +446,20 @@ static double msIniQuadro;
 // aparecer junto. Em regime nada muda: sem linha nova, nada e rasterizado.
 #define TXT_MS_QUADRO  24.0
 #define TXT_MAX_QUADRO 64
+// Com a tela andando o teto e menor, para o quadro da animacao caber no tempo
+// dele. Dobra a cada quadro seguido que ainda recusou linha: texto novo nunca
+// passa de uns poucos quadros de atraso.
+#define TXT_MS_MOVIMENTO 6.0
+static int emMovimento, recusouNoQuadro;
+static double msTeto = TXT_MS_QUADRO;
+
+void txt_movimento(int andando) { emMovimento = andando; }
 
 void txt_novo_quadro(void) {
+  if (!emMovimento) msTeto = TXT_MS_QUADRO;
+  else if (recusouNoQuadro) msTeto = SDL_min(msTeto * 2.0, TXT_MS_QUADRO);
+  else msTeto = TXT_MS_MOVIMENTO;
+  recusouNoQuadro = 0;
   rastNesteQuadro = 0; quadroTxt++;
   msIniQuadro = txt_ms;
   if (atlasResetPendente) atlasResetar();
@@ -419,13 +508,39 @@ enum { PESO_REGULAR, PESO_MEDIUM, PESO_BOLD,
        PESO_MONO_R, PESO_MONO_B,
        // Numeral fino do relogio da tela de descanso (descanso.c). Sem o
        // arquivo cai no Regular da familia.
-       PESO_FINO };
+       PESO_FINO,
+       // Serifa das citacoes do Cinema B (CB-15, decisao do dono em 20/12/2026):
+       // Newsreader 500 (OFL), instancia estatica opsz 64 so com latim.
+       // Sem o arquivo cai no Medium da familia.
+       PESO_SERIFA,
+       // SemiBold (600) e Light (300) da Inter, decisao do dono em 17/12/2026:
+       // as pranchas do DS 2.1 usam 600 e 200/300, e o 600 saindo Bold e o
+       // 200/300 saindo Regular engrossavam a tela inteira. So a Inter tem os
+       // arquivos (a JetBrains Sans so o SemiBold); nas outras familias (e sem
+       // o arquivo) caem no Bold e no Regular, como antes. Lidos so quando um
+       // estilo pede.
+       PESO_SEMI, PESO_LEVE,
+
+       // O CORTE DE TEXTO da Inter (fonts/Inter-*.ttf), so nos papeis TXT_VOD_*:
+       // as pranchas do VOD usam a Inter de texto, nao a Display. Com outra
+       // familia escolhida (ou sem o arquivo) vale o peso da familia (pesoBase).
+       PESO_TXT_R, PESO_TXT_M, PESO_TXT_S, PESO_TXT_B };
+// Peso da familia para quem nao tem o corte de texto: 600 e 700 viram Bold.
+static int pesoBase(int peso) {
+  if (peso == PESO_SEMI) return PESO_BOLD;
+  if (peso == PESO_LEVE) return PESO_REGULAR;
+  if (peso == PESO_TXT_R) return PESO_REGULAR;
+  if (peso == PESO_TXT_M) return PESO_MEDIUM;
+  if (peso == PESO_TXT_S || peso == PESO_TXT_B) return PESO_BOLD;
+  return peso;
+}
 #define PESO_UI_400 PESO_REGULAR
 #define PESO_UI_500 PESO_MEDIUM
 #define PESO_UI_700 PESO_BOLD
-// 600 e 800 sobre o escuro: Bold, pela regra optica acima (a Inter embarcada
-// nao tem SemiBold). Todo 600 do M6 e texto claro sobre arte ou vidro escuro.
-#define PESO_UI_600 PESO_BOLD
+// 600: o SemiBold de verdade (desde 17/12/2026, ver PESO_SEMI). Os estilos
+// antigos que escreveram PESO_BOLD/PESO_MEDIUM direto pela regra optica acima
+// continuam como estao; quem passa por PESO_UI(600) ganha o 600 da prancha.
+#define PESO_UI_600 PESO_SEMI
 #define PESO_UI_800 PESO_BOLD
 #define PESO_UI(peso) PESO_UI_(peso)
 #define PESO_UI_(peso) PESO_UI_##peso
@@ -551,6 +666,8 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 30, PESO_BOLD    },   // TXT_G30B
   { 30, PESO_MEDIUM  },   // TXT_G30M
   { NV_TXT_HERO_SIZE, PESO_UI(NV_TXT_HERO_WEIGHT) }, // TXT_G52B
+  { 21, PESO_BOLD    },   // TXT_G21BB: 700 da prancha; o corte real cai aqui
+  { 21, PESO_SEMI    },   // TXT_G21S: 600 da prancha com o SemiBold real
   // Registro do app (text.h, TXT_MONO* e TXT_LOG*), na mesma ordem do enum.
   { 18, PESO_MONO_R  },   // TXT_MONO18
   { 18, PESO_MONO_B  },   // TXT_MONO18B
@@ -658,6 +775,169 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 28, PESO_MEDIUM  },   // TXT_PAPEL_T28M
   { 22, PESO_BOLD    },   // TXT_PAPEL_T22B
   { 16, PESO_BOLD    },   // TXT_PAPEL_T16B
+  { 80, PESO_MEDIUM  },   // TXT_SENSE_DIAL
+  { 34, PESO_UI_600  },   // TXT_SENSE_TIT (refs: 600)
+  { 46, PESO_UI_600  },   // TXT_SENSE_HEROI (WKvNe: 46/600)
+  { 50, PESO_UI_600  },   // TXT_SENSE_GUIA (refs: 600)
+  { 44, PESO_UI_600  },   // TXT_EX_TIT
+  { 23, PESO_REGULAR },   // TXT_EX_SUB
+  { 18, PESO_REGULAR },   // TXT_EX_META
+  { 36, PESO_UI_600  },   // TXT_PA_MARCA
+  { 22, PESO_MEDIUM  },   // TXT_PA_KICK
+  { 24, PESO_MEDIUM  },   // TXT_PA_META
+  { 26, PESO_REGULAR },   // TXT_PA_SIN
+  { 22, PESO_MEDIUM  },   // TXT_PA_BOT
+  { 22, PESO_BOLD    },   // TXT_PA_BOTF
+  { 30, PESO_UI_600  },   // TXT_PA_H2
+  { 21, PESO_REGULAR },   // TXT_PA_CONT
+  { 20, PESO_REGULAR },   // TXT_PA_DICA
+  { 18, PESO_UI_600  },   // TXT_PA_KBD
+  { 88, PESO_UI_600  },   // TXT_PA_TIT88
+  { 74, PESO_UI_600  },   // TXT_PA_TIT74
+  { 49, PESO_UI_600  },   // TXT_PA_TIT49
+  { 27, PESO_REGULAR },   // TXT_PA_FSIN
+  { 23, PESO_REGULAR },   // TXT_PA_RAZ
+  { 21, PESO_UI_600  },   // TXT_PA_RAZF
+  { 24, PESO_REGULAR },   // TXT_PA_TRILHA
+  { 39, PESO_UI_600  },   // TXT_PA_PAR
+  { 32, PESO_UI_600  },   // TXT_PA_FIO
+  { 84, PESO_UI_600  },   // TXT_PA_MIX
+  { 37, PESO_UI_600  },   // TXT_PA_ESC
+  { 22, PESO_UI_600  },   // TXT_PA_CAP
+  { 18, PESO_REGULAR },   // TXT_PA_RUN
+  { 18, PESO_BOLD    },   // TXT_PA_NOVO
+  { 62, PESO_UI_600  },   // TXT_PA_Q
+  { 108, PESO_UI_600 },   // TXT_PA_DIAL
+  { 186, PESO_UI_600 },   // TXT_PA_ANO
+  { 46, PESO_UI_600  },   // TXT_PA_GEN
+  { 29, PESO_MEDIUM  },   // TXT_PA_LIM
+  { 25, PESO_MEDIUM  },   // TXT_PA_Q25
+  { 25, PESO_BOLD    },   // TXT_LUZ_BTN
+  // Ate 32 as pranchas do Cinema B medem na Inter de TEXTO (como o VOD), sem
+  // espacamento; de 48 em diante a Display ja da a largura do -1,3/-1,8 delas.
+  { 22, PESO_TXT_R},   // TXT_CB_22R
+  { 22, PESO_TXT_M},   // TXT_CB_22M
+  { 22, PESO_TXT_S},   // TXT_CB_22B
+  { 22, PESO_TXT_B},   // TXT_CB_22X
+  { 24, PESO_TXT_M},   // TXT_CB_24M
+  { 24, PESO_TXT_S},   // TXT_CB_24B (a spec: 125 textos 28/600, 19 em 700)
+  { 24, PESO_TXT_R},   // TXT_CB_24R
+  { 28, PESO_LEVE    },   // TXT_CB_28R (300)
+  { 32, PESO_LEVE    },   // TXT_CB_32L (200 -> Light, o arquivo mais fino)
+  { 32, PESO_TXT_B},   // TXT_CB_32B
+  { 48, PESO_BOLD    },   // TXT_CB_48B
+  { 52, PESO_BOLD    },   // TXT_CB_52B
+  { 52, PESO_MEDIUM  },   // TXT_CB_52M
+  { 52, PESO_SERIFA  },   // TXT_CB_52S
+  { 64, PESO_BOLD    },   // TXT_CB_64B
+  { 64, PESO_MEDIUM  },   // TXT_CB_64M
+  { 64, PESO_SERIFA  },   // TXT_CB_64S
+  { 112, PESO_BOLD   },   // TXT_CB_112B
+  { 112, PESO_FINO   },   // TXT_CB_112F (sem o arquivo fino, Regular)
+  { 24, PESO_TXT_S},   // TXT_CB_24S
+  { 24, PESO_TXT_B},   // TXT_CB_24X
+  { 32, PESO_TXT_S},   // TXT_CB_32S
+  { 18, PESO_TXT_S},   // TXT_CB_18S
+  { 14, PESO_TXT_B},   // TXT_CB_14B
+  { 24, PESO_LEVE    },   // TXT_CB_24L (300)
+  { 28, PESO_TXT_S},   // TXT_CB_28B
+  { 40, PESO_SERIFA  },   // TXT_CB_40S
+  { 60, PESO_TXT_B },   // TXT_VOD_60B
+  { 58, PESO_TXT_B },   // TXT_VOD_58B
+  { 28, PESO_TXT_B },   // TXT_VOD_28B
+  { 26, PESO_TXT_B },   // TXT_VOD_26B
+  { 22, PESO_TXT_B },   // TXT_VOD_22B
+  { 22, PESO_TXT_S },   // TXT_VOD_22S
+  { 22, PESO_TXT_M },   // TXT_VOD_22M
+  { 21, PESO_TXT_R },   // TXT_VOD_21R
+  { 20, PESO_TXT_R },   // TXT_VOD_20R
+  { 19, PESO_TXT_S },   // TXT_VOD_19S
+  { 19, PESO_TXT_M },   // TXT_VOD_19M
+  { 18, PESO_TXT_B },   // TXT_VOD_18B
+  { 18, PESO_TXT_S },   // TXT_VOD_18S
+  { 18, PESO_TXT_M },   // TXT_VOD_18M
+  { 17, PESO_TXT_M },   // TXT_VOD_17M
+  { 16, PESO_TXT_B },   // TXT_VOD_16B
+  { 16, PESO_TXT_S },   // TXT_VOD_16S
+  { 16, PESO_TXT_M },   // TXT_VOD_16M
+  { 16, PESO_TXT_R },   // TXT_VOD_16R
+  { 15, PESO_TXT_S },   // TXT_VOD_15S
+  { 15, PESO_TXT_M },   // TXT_VOD_15M
+  { 14, PESO_TXT_B },   // TXT_VOD_14B
+  { 14, PESO_TXT_S },   // TXT_VOD_14S
+  { 14, PESO_TXT_M },   // TXT_VOD_14M
+  { 13, PESO_TXT_B },   // TXT_VOD_13B
+  { 13, PESO_TXT_M },   // TXT_VOD_13M
+  { 12, PESO_TXT_B },   // TXT_VOD_12B
+  { 24, PESO_TXT_B },   // TXT_VOD_24B
+  { 32, PESO_TXT_B },   // TXT_VOD_32B
+  { 20, PESO_TXT_S },   // TXT_VOD_20S
+  { 20, PESO_TXT_M },   // TXT_VOD_20M
+  { 21, PESO_TXT_M },   // TXT_VOD_21M
+  { 15, PESO_TXT_B },   // TXT_VOD_15B
+  { 18, PESO_TXT_R },   // TXT_VOD_18R
+  { 21, PESO_TXT_S },   // TXT_VOD_21S
+  { 21, PESO_TXT_B },   // TXT_VOD_21B
+  { 22, PESO_TXT_R },   // TXT_VOD_22R
+  { 40, PESO_TXT_B },   // TXT_VOD_40B (título das páginas sociais)
+  { 52, PESO_TXT_B },   // TXT_VOD_52B (resultado da votação em grupo)
+  { 68, PESO_TXT_B },   // TXT_VOD_68B (Ajustes em ilhas)
+  { 57, PESO_TXT_B },   // TXT_VOD_57B (Ajustes em ilhas)
+  { 50, PESO_TXT_B },   // TXT_VOD_50B (Ajustes em ilhas)
+  { 46, PESO_TXT_B },   // TXT_VOD_46B (Ajustes em ilhas)
+  { 44, PESO_TXT_B },   // TXT_VOD_44B (Ajustes em ilhas)
+  { 42, PESO_TXT_B },   // TXT_VOD_42B (Ajustes em ilhas)
+  { 31, PESO_TXT_B },   // TXT_VOD_31B (Ajustes em ilhas)
+  { 23, PESO_TXT_S },   // TXT_VOD_23S (Ajustes em ilhas)
+  { 66, PESO_TXT_S },   // TXT_VOD_66S
+  { 32, PESO_TXT_S },   // TXT_VOD_32S
+  { 32, PESO_TXT_M },   // TXT_VOD_32M
+  { 30, PESO_TXT_S },   // TXT_VOD_30S
+  { 30, PESO_TXT_M },   // TXT_VOD_30M
+  { 26, PESO_TXT_S },   // TXT_VOD_26S
+  { 26, PESO_TXT_M },   // TXT_VOD_26M
+  { 25, PESO_TXT_S },   // TXT_VOD_25S
+  { 25, PESO_TXT_M },   // TXT_VOD_25M
+  { 23, PESO_TXT_M },   // TXT_VOD_23M
+  { 17, PESO_TXT_B },   // TXT_VOD_17B
+  { 88, PESO_TXT_B },   // TXT_VOD_88B
+  { 28, PESO_TXT_M },   // TXT_VOD_28M (campo do teclado do fluxo 06)
+  { 24, PESO_TXT_S },   // TXT_VOD_24S (ações do painel do Ver tudo)
+  { 28, PESO_TXT_S },   // TXT_VOD_28S (Agenda do Fluxo 02)
+  { 56, PESO_TXT_B },   // TXT_VOD_56B
+  { 48, PESO_TXT_B },   // TXT_VOD_48B
+  { 36, PESO_TXT_B },   // TXT_VOD_36B
+  { 34, PESO_TXT_B },   // TXT_VOD_34B
+  { 30, PESO_TXT_B },   // TXT_VOD_30B
+  { 28, PESO_TXT_R },   // TXT_VOD_28R
+  { 26, PESO_TXT_R },   // TXT_VOD_26R
+  { 19, PESO_TXT_B },   // TXT_VOD_19B
+  { 20, PESO_TXT_B },   // TXT_VOD_20B
+  { 34, PESO_TXT_S },   // TXT_VOD_34S
+  { 66, PESO_TXT_B },   // TXT_VOD_66B
+  { 17, PESO_TXT_S },   // TXT_VOD_17S
+  { 40, PESO_UI_600  },   // TXT_SENSE_40
+  { 42, PESO_UI_600  },   // TXT_SENSE_42
+  { 48, PESO_UI_600  },   // TXT_SENSE_48
+  { 56, PESO_UI_600  },   // TXT_SENSE_56
+  { 28, PESO_UI_600  },   // TXT_SENSE_28
+  { 26, PESO_UI_600  },   // TXT_SENSE_26
+  { 26, PESO_MEDIUM  },   // TXT_SENSE_26M
+  { 17, PESO_MEDIUM  },   // TXT_SENSE_17M
+  { 24, PESO_UI_600  },   // TXT_SENSE_24
+  { 51, PESO_TXT_S },   // TXT_VOD_51S (Dock)
+  { 46, PESO_TXT_S },   // TXT_VOD_46S (Dock)
+  { 42, PESO_TXT_S },   // TXT_VOD_42S (Dock)
+  { 40, PESO_TXT_S },   // TXT_VOD_40S (Dock)
+  { 38, PESO_TXT_S },   // TXT_VOD_38S (Dock)
+  { 27, PESO_TXT_S },   // TXT_VOD_27S (Dock)
+  { 38, PESO_TXT_B },   // TXT_VOD_38B (Dock)
+  { 36, PESO_TXT_S },   // TXT_VOD_36S (Dock)
+  { 19, PESO_TXT_R },   // TXT_VOD_19R (Dock)
+  { 27, PESO_TXT_B },   // TXT_VOD_27B (célula em foco da grade do guia)
+  { 25, PESO_TXT_B },   // TXT_VOD_25B (nome do canal nos cartões do guia)
+  { 29, PESO_TXT_B },   // TXT_VOD_29B (jogo na troca automática de canal)
+  { 112, PESO_TXT_S },  // TXT_VOD_112S (contagem do Fluxo 10)
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
@@ -686,6 +966,81 @@ static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
   { 22, 700, TXT_PAPEL_T22B },
   { 16, 700, TXT_PAPEL_T16B },
 };
+
+static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS_VOD[] = {
+  { 60, 700, TXT_VOD_60B },
+  { 58, 700, TXT_VOD_58B },
+  { 28, 700, TXT_VOD_28B },
+  { 26, 700, TXT_VOD_26B },
+  { 22, 700, TXT_VOD_22B },
+  { 22, 600, TXT_VOD_22S },
+  { 22, 500, TXT_VOD_22M },
+  { 21, 400, TXT_VOD_21R },
+  { 20, 400, TXT_VOD_20R },
+  { 19, 600, TXT_VOD_19S },
+  { 19, 500, TXT_VOD_19M },
+  { 18, 700, TXT_VOD_18B },
+  { 18, 600, TXT_VOD_18S },
+  { 18, 500, TXT_VOD_18M },
+  { 17, 500, TXT_VOD_17M },
+  { 16, 700, TXT_VOD_16B },
+  { 16, 600, TXT_VOD_16S },
+  { 16, 500, TXT_VOD_16M },
+  { 16, 400, TXT_VOD_16R },
+  { 15, 600, TXT_VOD_15S },
+  { 15, 500, TXT_VOD_15M },
+  { 14, 700, TXT_VOD_14B },
+  { 14, 600, TXT_VOD_14S },
+  { 14, 500, TXT_VOD_14M },
+  { 13, 700, TXT_VOD_13B },
+  { 13, 500, TXT_VOD_13M },
+  { 12, 700, TXT_VOD_12B },
+  { 24, 700, TXT_VOD_24B },
+  { 32, 700, TXT_VOD_32B },
+  { 20, 600, TXT_VOD_20S },
+  { 20, 500, TXT_VOD_20M },
+  { 21, 500, TXT_VOD_21M },
+  { 15, 700, TXT_VOD_15B },
+  { 18, 400, TXT_VOD_18R },
+  { 21, 600, TXT_VOD_21S },
+  { 21, 700, TXT_VOD_21B },
+  { 22, 400, TXT_VOD_22R },
+  { 19, 700, TXT_VOD_19B },
+  { 20, 700, TXT_VOD_20B },
+  { 26, 400, TXT_VOD_26R },
+  { 26, 600, TXT_VOD_26S },
+  { 34, 600, TXT_VOD_34S },
+  { 36, 700, TXT_VOD_36B },
+  { 56, 700, TXT_VOD_56B },
+  { 66, 700, TXT_VOD_66B },
+  { 17, 600, TXT_VOD_17S },
+  { 51, 600, TXT_VOD_51S },
+  { 46, 600, TXT_VOD_46S },
+  { 42, 600, TXT_VOD_42S },
+  { 40, 600, TXT_VOD_40S },
+  { 38, 600, TXT_VOD_38S },
+  { 32, 600, TXT_VOD_32S },
+  { 28, 600, TXT_VOD_28S },
+  { 27, 600, TXT_VOD_27S },
+  { 25, 600, TXT_VOD_25S },
+  { 24, 600, TXT_VOD_24S },
+  { 40, 700, TXT_VOD_40B },
+  { 38, 700, TXT_VOD_38B },
+  { 36, 600, TXT_VOD_36S },
+  { 26, 500, TXT_VOD_26M },
+  { 19, 400, TXT_VOD_19R },
+  { 27, 700, TXT_VOD_27B },
+  { 25, 700, TXT_VOD_25B },
+  { 34, 700, TXT_VOD_34B },
+  { 29, 700, TXT_VOD_29B },
+};
+
+TxtEstilo txt_papel_vod(int corpo, int peso) {
+  size_t i;
+  for (i = 0; i < sizeof PAPEIS_VOD / sizeof PAPEIS_VOD[0]; i++)
+    if (PAPEIS_VOD[i].corpo == corpo && PAPEIS_VOD[i].peso == peso) return PAPEIS_VOD[i].estilo;
+  return txt_papel(corpo, peso);
+}
 
 TxtEstilo txt_papel(int corpo, int peso) {
   size_t i;
@@ -744,7 +1099,7 @@ static float corpoAtual(int style) {
 // primeiro arquivo que existe": a LG_Display_JP existe em toda LG e nao tem 303
 // dos hanzi simplificados, entao um titulo chines saia em quadradinhos com a
 // DroidSansFallback (que os tem) logo ali ao lado.
-typedef enum { ESC_CJK, ESC_CJK_SC, ESC_CJK_TC, ESC_ARABE, ESC_TAILANDES, ESC_CIRILICO_ETC, ESC_N } Escrita;
+typedef enum { ESC_CJK, ESC_CJK_SC, ESC_CJK_TC, ESC_ARABE, ESC_TAILANDES, ESC_HEBRAICO, ESC_CIRILICO_ETC, ESC_N } Escrita;
 #define RES_CAND 9
 static TTF_Font *reservasCam[TXT_NCAM][ESC_N][RES_CAND][TXT_NFONTES];
 static unsigned char reservaFalhouCam[TXT_NCAM][ESC_N][RES_CAND][TXT_NFONTES];
@@ -784,7 +1139,9 @@ static int decorativo(Uint32 cp) {
   if (cp >= 0x2000  && cp <= 0x2BFF)  return 1;  // pontuacao, setas, simbolos, dingbats
   if (cp >= 0x2E00  && cp <= 0x2E7F)  return 1;  // pontuacao suplementar
   if (cp >= 0xFE00  && cp <= 0xFE0F)  return 1;  // seletores de variacao
-  if (cp >= 0x1F000 && cp <= 0x1FAFF) return 1;  // emoji e pictogramas
+  if (cp >= 0x1F000 && cp <= 0x1FBFF) return 1;  // emoji, pictogramas e blocos
+  if (cp >= 0xE000  && cp <= 0xF8FF)  return 1;  // uso privado: icone da fonte do addon
+  if (cp >= 0xF0000)                  return 1;  // idem, planos 15 e 16 (Nerd Fonts)
   return 0;
 }
 
@@ -823,8 +1180,8 @@ static const char *semDecorativoSemGlifo(TTF_Font *fonte, TTF_Font *alt, TTF_Fon
   if (addonVerbatim) return s;
   const unsigned char *p = (const unsigned char *)s;
   size_t k = 0;
-  int algum = 0;
-  for (; *p; p++) if (*p >= 0x80) { algum = 1; break; }
+  int algum = 0, tirou = 0;
+  for (; *p; p++) if (*p >= 0x80 || *p < 0x20) { algum = 1; break; }
   if (!algum) return s;
   // Linha maior que o buffer: fica como esta. Cortar texto visivel para caber
   // num buffer meu seria trocar um defeito visual por perda de informacao.
@@ -835,6 +1192,9 @@ static const char *semDecorativoSemGlifo(TTF_Font *fonte, TTF_Font *alt, TTF_Fon
     Uint32 cp = decodifica(p, &n);
     int tirar = 0, falta = 0;
     char comum = 0;
+    // A line break or tab inside a single line (add-on names bring them) has no
+    // glyph and came out as the .notdef box: it is a space here.
+    if (cp < 0x20) { dst[k++] = ' '; tirou = 1; p += n; continue; }
     if (cp >= 0x80)
       falta = cp >= 0x10000 || (!TTF_GlyphIsProvided(fonte, (Uint16)cp) &&
                                 !(alt && TTF_GlyphIsProvided(alt, (Uint16)cp)) &&
@@ -845,10 +1205,15 @@ static const char *semDecorativoSemGlifo(TTF_Font *fonte, TTF_Font *alt, TTF_Fon
     if (comum) { dst[k++] = comum; p += n; continue; }
     if (decorativo(cp)) tirar = falta;
     if (!tirar) { int i; for (i = 0; i < n; i++) dst[k++] = (char)p[i]; }
+    else tirou = 1;
     p += n;
   }
   dst[k] = 0;
-  // Espaco duplo e espaco na borda sao restos do que saiu, nao do texto.
+  // Espaco duplo e espaco na borda sao restos do que saiu, nao do texto. Sem
+  // nada tirado a linha fica como veio: o "   ·   " do Cinema B (três espaços
+  // de cada lado, como nas pranchas) virava " · " aqui, e uma linha só ASCII
+  // nunca passou por este corte.
+  if (!tirou) return s;
   { size_t r = 0, w = 0;
     while (dst[r] == ' ') r++;
     for (; dst[r]; r++) {
@@ -864,7 +1229,9 @@ static const char *semDecorativoSemGlifo(TTF_Font *fonte, TTF_Font *alt, TTF_Fon
 // nao for arabe/hebraico nem CJK cai na terceira, que e a DroidSansFallback (ela
 // cobre cirilico, grego, tailandes e mais).
 static Escrita escritaDe(Uint32 cp) {
-  if (cp >= 0x0590 && cp <= 0x07FF) return ESC_ARABE;       // hebraico + arabe
+  if (cp >= 0x0590 && cp <= 0x05FF) return ESC_HEBRAICO;
+  if (cp >= 0xFB1D && cp <= 0xFB4F) return ESC_HEBRAICO;    // formas de apresentacao
+  if (cp >= 0x0600 && cp <= 0x07FF) return ESC_ARABE;
   if (cp >= 0xFB50 && cp <= 0xFEFF) return ESC_ARABE;       // formas de apresentacao
   if (cp >= 0x0E00 && cp <= 0x0E7F) return ESC_TAILANDES;   // #369: tailandes (tofu antes)
   if (cp >= 0x2E80 && cp <= 0x9FFF) return ESC_CJK;
@@ -945,7 +1312,7 @@ static TTF_Font *reservaDe(Escrita e, TxtEstilo estilo, const char *s) {
 // (idioma da interface) e com o texto, entao cabe numa tabela direta chaveada
 // pelo hash do texto, como a do i18n. ASCII puro nem entra: sai na varredura.
 #define FD_MEM 512
-static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, var, cam; TTF_Font *f; } fdMem[FD_MEM];
+static struct { unsigned long long h; unsigned n; unsigned short estilo; unsigned char fam, var, cam; TTF_Font *f; } fdMem[FD_MEM];
 // LARGURA MEDIDA, GUARDADA (#191). larguraLinha (abaixo) e TTF_SizeUTF8, que
 // passa o texto inteiro pelo HarfBuzz; txt_bloco mede CADA prefixo de CADA
 // paragrafo e txt_linha_corta mede cada corte, e isso a cada quadro. Nativo
@@ -957,7 +1324,7 @@ static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, var
 // tabela e esquecida junto com a de fonteDe.
 #define LG_MEM 4096
 #define LG_VIAS 4
-static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, enf, var, ok, cam; int w; unsigned uso; } lgMem[LG_MEM];
+static struct { unsigned long long h; unsigned n; unsigned short estilo; unsigned char fam, enf, var, ok, cam; int w; unsigned uso; } lgMem[LG_MEM];
 static unsigned lgRelogio, addonLayoutRevisao;
 // COBERTURA DAS FORMAS ARABES (bidi.c). Um bit por codepoint de FB50-FEFF, por
 // fonte: "ja perguntei" e "tem". Chaveado pelo ponteiro da fonte, esquecido junto
@@ -967,7 +1334,20 @@ static unsigned lgRelogio, addonLayoutRevisao;
 #define AR_FONTES 8
 static struct { TTF_Font *f; unsigned char viu[(AR_N + 7) / 8], tem[(AR_N + 7) / 8]; } arMem[AR_FONTES];
 static TTF_Font *arLogada;
-static void fdEsquecer(void) { addonLayoutRevisao++; memset(fdMem, 0, sizeof fdMem); memset(lgMem, 0, sizeof lgMem); memset(arMem, 0, sizeof arMem); arLogada = NULL; }
+// O CAMINHO CURTO DA LINHA JA PRONTA. Achar no cache uma linha que nao mudou
+// custava, por linha e por quadro, a escolha da fonte, a troca de decorativos
+// (glifo a glifo se ha um "·"), um snprintf da chave e o strcmp dela. Aqui o
+// texto CRU leva direto a casa. A entrada guarda o pedido INTEIRO (LinhaDe), zerado
+// quando a casa e liberada: so com o texto, a casa reciclada para o mesmo titulo em
+// outro estilo devolvia a linha errada. Fonte nova pode mudar a limpeza do texto,
+// entao a tabela e esquecida junto com lgMem.
+#define LC_MEM 1024
+static int lcMem[LC_MEM];   // casa do cache + 1; 0 = nada
+// Onde a linha foi cortada para caber: sem espaco no nome do arquivo o corte
+// anda letra a letra, com uma medida a cada uma. `n` < 0: coube inteira.
+#define CT_MEM 256
+static struct { LinhaDe k; unsigned char ok; float maxW; int n; } ctMem[CT_MEM];
+static void fdEsquecer(void) { memset(lcMem, 0, sizeof lcMem); memset(ctMem, 0, sizeof ctMem); addonLayoutRevisao++; memset(fdMem, 0, sizeof fdMem); memset(lgMem, 0, sizeof lgMem); memset(arMem, 0, sizeof arMem); arLogada = NULL; }
 
 // Fonte com que a linha `s` deve ser desenhada. Devolve a principal quando ela
 // da conta — que e o caso da esmagadora maioria das linhas.
@@ -1034,7 +1414,7 @@ static TTF_Font *importadaDe(TxtFamilia familia, TxtEstilo estilo) {
       }
       if (interfaceImportada[camada][estilo].face) TTF_CloseFont(interfaceImportada[camada][estilo].face);
       TTF_Font *f = TTF_OpenFont(caminho, corpo);
-      if (f && ESTILOS[estilo].peso == PESO_BOLD) TTF_SetFontStyle(f, TTF_STYLE_BOLD);
+      if (f && pesoBase(ESTILOS[estilo].peso) == PESO_BOLD) TTF_SetFontStyle(f, TTF_STYLE_BOLD);
       interfaceImportada[camada][estilo].face = f;
       interfaceImportada[camada][estilo].corpo = corpo;
       arabeBoldFechar(); fdEsquecer();
@@ -1095,7 +1475,7 @@ static TTF_Font *fonteDe(TxtFamilia familia, TxtEstilo estilo, const char *s) {
       return fdMem[slot].f;
     r = fonteDeLento(familia, estilo, s, principal);
     fdMem[slot].h = h; fdMem[slot].n = n; fdMem[slot].fam = (unsigned char)familia;
-    fdMem[slot].estilo = (unsigned char)estilo; fdMem[slot].var = var; fdMem[slot].f = r;
+    fdMem[slot].estilo = (unsigned short)estilo; fdMem[slot].var = var; fdMem[slot].f = r;
     fdMem[slot].cam = (unsigned char)camada;
     return r; }
 }
@@ -1270,7 +1650,7 @@ int txt_bidi_legenda(TxtFamilia familia, TxtEstilo estilo, const char *in, char 
 // mede.
 const char *txt_fonte_da_linha(TxtFamilia familia, TxtEstilo estilo, const char *s) {
   static char buf[640];
-  static const char *NOME[ESC_N] = { "CJK", "CJK-sc", "CJK-tc", "arabe", "tailandes", "resto" };
+  static const char *NOME[ESC_N] = { "CJK", "CJK-sc", "CJK-tc", "arabe", "tailandes", "hebraico", "resto" };
   camadaAtualizar();
   TTF_Font *f = (s && estilo >= 0 && estilo < TXT_NFONTES) ? fonteDe(familia, estilo, s) : NULL;
   if (!f) return NULL;
@@ -1405,23 +1785,35 @@ static int enfaseTtf(int enfase) {
          ((enfase & TXT_ENF_ITALICO) ? TTF_STYLE_ITALIC : 0);
 }
 
+// Fecha as fontes de uma familia numa camada. Estilos do mesmo corpo e peso
+// dividem uma TTF_Font (abrirEstiloCamada): so o dono tem o RWops.
+static void fecharEstilos(int c, int f) {
+  for (int i = 0; i < TXT_NFONTES; i++)
+    if (rwFonteCam[c][f][i]) {
+      TTF_CloseFont(fontesCam[c][f][i]);
+      SDL_FreeRW(rwFonteCam[c][f][i]);
+      rwFonteCam[c][f][i] = NULL;
+    }
+  memset(fontesCam[c][f], 0, sizeof fontesCam[c][f]);
+}
+
 static void liberarFamilia(TxtFamilia familia) {
   fdEsquecer();
   atlasLimparSlots();
   atlasDestruir();
   for (int c = 0; c < TXT_NCAM; c++) fecharNegrito(c, familia);
-  for (int c = 0; c < TXT_NCAM; c++)
-    for (int i = 0; i < TXT_NFONTES; i++) {
-      if (fontesCam[c][familia][i]) TTF_CloseFont(fontesCam[c][familia][i]);
-      fontesCam[c][familia][i] = NULL;
-      if (rwFonteCam[c][familia][i]) SDL_FreeRW(rwFonteCam[c][familia][i]);
-      rwFonteCam[c][familia][i] = NULL;
-    }
+  for (int c = 0; c < TXT_NCAM; c++) fecharEstilos(c, familia);
   for (int p = 0; p < 3; p++) {
     if (donoPeso[familia][p]) free(bytesPeso[familia][p]);
     bytesPeso[familia][p] = NULL;
     tamPeso[familia][p] = 0;
     donoPeso[familia][p] = 0;
+  }
+  for (int e = 0; e < 2; e++) {
+    free(bytesExtra[familia][e]);
+    bytesExtra[familia][e] = NULL;
+    tamExtra[familia][e] = 0;
+    extraTentado[familia][e] = 0;
   }
   familiaCarregada[familia] = 0;
 }
@@ -1429,6 +1821,46 @@ static void liberarFamilia(TxtFamilia familia) {
 // Cada família lê só seus três arquivos, e só quando uma linha passa a usar
 // aquela família. As dezenas de TTF_Font por tamanho são abertas sobre os
 // mesmos buffers em memória; a TV não relê cada arquivo para cada estilo.
+// Os bytes do peso de um estilo: os tres da familia, a mono/o fino (um
+// arquivo em toda familia), o SemiBold/Light da Display (decisao do dono em
+// 17/12/2026) ou o corte de texto da Inter (VOD). Sem o arquivo, cai no peso
+// da familia; *peso sai com o peso que de fato vale.
+static int bytesDoPeso(int familia, int *peso, const unsigned char **buf, size_t *tam) {
+  if (*peso == PESO_SEMI || *peso == PESO_LEVE) {
+    int e = *peso == PESO_LEVE;
+    if (!extraTentado[familia][e] && caminhoExtra[familia][e][0]) {
+      extraTentado[familia][e] = 1;
+      bytesExtra[familia][e] = lerTudo(caminhoExtra[familia][e], &tamExtra[familia][e]);
+      if (!bytesExtra[familia][e]) printf("fonte indisponivel: %s\n", caminhoExtra[familia][e]);
+    }
+    if (bytesExtra[familia][e]) { *buf = bytesExtra[familia][e]; *tam = tamExtra[familia][e]; return 1; }
+    *peso = pesoBase(*peso);
+  } else if (*peso >= PESO_MONO_R && *peso <= PESO_SERIFA) {
+    int m = *peso - PESO_MONO_R;
+    if (!monoTentada[m]) {
+      monoTentada[m] = 1;
+      bytesMono[m] = lerTudo(caminhoMono[m], &tamMono[m]);
+      if (!bytesMono[m]) printf("fonte mono indisponivel: %s\n", caminhoMono[m]);
+    }
+    if (bytesMono[m]) { *buf = bytesMono[m]; *tam = tamMono[m]; return 1; }
+    *peso = m == 1 ? PESO_BOLD : m == 3 ? PESO_MEDIUM : PESO_REGULAR;
+  } else if (*peso >= PESO_TXT_R) {
+    int t = *peso - PESO_TXT_R;
+    if (familia == TXT_FAMILIA_INTER) {
+      if (!textoTentado[t] && caminhoTexto[t][0]) {
+        textoTentado[t] = 1;
+        bytesTexto[t] = lerTudo(caminhoTexto[t], &tamTexto[t]);
+        if (!bytesTexto[t]) printf("fonte Inter de texto indisponivel: %s\n", caminhoTexto[t]);
+      }
+      if (bytesTexto[t]) { *buf = bytesTexto[t]; *tam = tamTexto[t]; return 1; }
+    }
+    *peso = pesoBase(*peso);
+  }
+  *buf = bytesPeso[familia][*peso];
+  *tam = tamPeso[familia][*peso];
+  return *buf != NULL;
+}
+
 static int carregarFamilia(TxtFamilia familia) {
   if (familia < TXT_FAMILIA_INTER || familia >= TXT_FAMILIA_N) return 0;
   if (familiaCarregada[familia]) return 1;
@@ -1457,21 +1889,19 @@ static int carregarFamilia(TxtFamilia familia) {
       return 0;
     }
   }
-  for (int i = 0; i < TXT_NFONTES; i++) {
+  // So UM estilo de cada peso basico abre aqui, para provar que os tres arquivos
+  // prestam (senao a familia inteira cai na reserva, como sempre). Os outros
+  // abrem no primeiro uso (abrirEstiloCamada, em fonteDe). Cada TTF_Font aberta
+  // custa 0,7 MB com a Inter e 1,1 MB com a Montserrat: abrir os 397 estilos das
+  // duas ocupava uns 700 MB antes do primeiro quadro (TCL de 2,4 GB, 22/12/2026).
+  for (int i = 0, visto = 0; i < TXT_NFONTES && visto != 7; i++) {
     int peso = ESTILOS[i].peso;
     const unsigned char *buf;
     size_t tam;
     SDL_RWops *rw;
-    if (peso >= PESO_MONO_R) {
-      int m = peso - PESO_MONO_R;
-      if (!monoTentada[m]) {
-        monoTentada[m] = 1;
-        bytesMono[m] = lerTudo(caminhoMono[m], &tamMono[m]);
-        if (!bytesMono[m]) printf("fonte mono indisponivel: %s\n", caminhoMono[m]);
-      }
-      if (bytesMono[m]) { buf = bytesMono[m]; tam = tamMono[m]; }
-      else { peso = m == 1 ? PESO_BOLD : PESO_REGULAR; buf = bytesPeso[familia][peso]; tam = tamPeso[familia][peso]; }
-    } else { buf = bytesPeso[familia][peso]; tam = tamPeso[familia][peso]; }
+    if (peso < 0 || peso > 2 || (visto & (1 << peso))) continue;
+    visto |= 1 << peso;
+    bytesDoPeso(familia, &peso, &buf, &tam);
     rw = SDL_RWFromConstMem(buf, (int)tam);
     fontes[familia][i] = rw
       ? TTF_OpenFontRW(rw, 0, (int)(corpoAtual(i) * ESC_T + 0.5f))
@@ -1491,7 +1921,7 @@ static int carregarFamilia(TxtFamilia familia) {
       TTF_SetFontStyle(fontes[familia][i], TTF_STYLE_BOLD);
   }
   familiaCarregada[familia] = 1;
-  printf("fonte: %s (%d estilos, 3 arquivos)\n", TXT_FAMILIAS_PT[familia], TXT_NFONTES);
+  printf("fonte: %s (%d estilos sob demanda, 3 arquivos)\n", TXT_FAMILIAS_PT[familia], TXT_NFONTES);
   return 1;
 }
 
@@ -1500,21 +1930,25 @@ static int carregarFamilia(TxtFamilia familia) {
 // primeiro dentro dela; falhar aqui so deixa o estilo sem fonte (fonteDe cai
 // na reserva), nunca derruba a familia.
 static void abrirEstiloCamada(TxtFamilia familia, int i) {
-  int peso = ESTILOS[i].peso;
+  int peso = ESTILOS[i].peso, corpo = (int)(corpoAtual(i) * ESC_T + 0.5f);
   const unsigned char *buf;
   size_t tam;
   SDL_RWops *rw;
+  // Ja ha uma fonte deste corpo e peso: a mesma serve (0,7 MB por TTF_Font, e os
+  // glifos do atlas passam a valer para os dois estilos).
+  for (int j = 0; j < TXT_NFONTES; j++)
+    if (rwFonte[familia][j] && ESTILOS[j].peso == peso &&
+        (int)(corpoAtual(j) * ESC_T + 0.5f) == corpo) {
+      fontes[familia][i] = fontes[familia][j];
+      return;
+    }
   // A mono do registro: os mesmos bytes que carregarFamilia leu (ou, sem o
   // arquivo, o Regular/Bold da familia, como la).
-  if (peso >= PESO_MONO_R) {
-    int m = peso - PESO_MONO_R;
-    if (bytesMono[m]) { buf = bytesMono[m]; tam = tamMono[m]; }
-    else { peso = m == 1 ? PESO_BOLD : PESO_REGULAR; buf = bytesPeso[familia][peso]; tam = tamPeso[familia][peso]; }
-  } else { buf = bytesPeso[familia][peso]; tam = tamPeso[familia][peso]; }
+  bytesDoPeso(familia, &peso, &buf, &tam);
   if (!buf) return;
   rw = SDL_RWFromConstMem(buf, (int)tam);
   if (!rw) return;
-  fontes[familia][i] = TTF_OpenFontRW(rw, 0, (int)(corpoAtual(i) * ESC_T + 0.5f));
+  fontes[familia][i] = TTF_OpenFontRW(rw, 0, corpo);
   if (!fontes[familia][i]) { SDL_FreeRW(rw); return; }
   rwFonte[familia][i] = rw;
   if ((familia == TXT_FAMILIA_LG || familia == TXT_FAMILIA_DROID) && peso == PESO_BOLD)
@@ -1528,13 +1962,7 @@ static void fecharCamadaAmpliada(int k) {
   size_t np;
   if (k <= 0 || k >= TXT_NCAM) return;
   importadasFechar(k);
-  for (int f = 0; f < TXT_FAMILIA_N; f++)
-    for (int i = 0; i < TXT_NFONTES; i++) {
-      if (fontesCam[k][f][i]) TTF_CloseFont(fontesCam[k][f][i]);
-      fontesCam[k][f][i] = NULL;
-      if (rwFonteCam[k][f][i]) SDL_FreeRW(rwFonteCam[k][f][i]);
-      rwFonteCam[k][f][i] = NULL;
-    }
+  for (int f = 0; f < TXT_FAMILIA_N; f++) fecharEstilos(k, f);
   for (int f = 0; f < TXT_FAMILIA_N; f++) fecharNegrito(k, f);
   for (int i = 0; i < TXT_LEG_N; i++) {
     if (fontesLegendaLGCam[k][i]) TTF_CloseFont(fontesLegendaLGCam[k][i]);
@@ -1603,6 +2031,12 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   snprintf(caminhoPeso[TXT_FAMILIA_INTER][0], 512, "%sfonts/InterDisplay-Regular.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_INTER][1], 512, "%sfonts/InterDisplay-Medium.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_INTER][2], 512, "%sfonts/InterDisplay-Bold.ttf", base);
+  snprintf(caminhoExtra[TXT_FAMILIA_INTER][0], 512, "%sfonts/InterDisplay-SemiBold.ttf", base);
+  snprintf(caminhoExtra[TXT_FAMILIA_INTER][1], 512, "%sfonts/InterDisplay-Light.ttf", base);
+  snprintf(caminhoTexto[0], 512, "%sfonts/Inter-Regular.ttf", base);
+  snprintf(caminhoTexto[1], 512, "%sfonts/Inter-Medium.ttf", base);
+  snprintf(caminhoTexto[2], 512, "%sfonts/Inter-SemiBold.ttf", base);
+  snprintf(caminhoTexto[3], 512, "%sfonts/Inter-Bold.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_MONTSERRAT][0], 512, "%sfonts/Montserrat-Regular.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_MONTSERRAT][1], 512, "%sfonts/Montserrat-Medium.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_MONTSERRAT][2], 512, "%sfonts/Montserrat-Bold.ttf", base);
@@ -1616,9 +2050,12 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   snprintf(caminhoPeso[TXT_FAMILIA_JETBRAINS][0], 512, "%sfonts/JetBrainsSans-Regular.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_JETBRAINS][1], 512, "%sfonts/JetBrainsSans-SemiBold.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_JETBRAINS][2], 512, "%sfonts/JetBrainsSans-Bold.ttf", base);
+  // O 600 da JetBrains Sans e o SemiBold dela (o mesmo arquivo do peso do meio).
+  snprintf(caminhoExtra[TXT_FAMILIA_JETBRAINS][0], 512, "%sfonts/JetBrainsSans-SemiBold.ttf", base);
   snprintf(caminhoMono[0], 512, "%sfonts/JetBrainsMonoNL-Regular.ttf", base);
   snprintf(caminhoMono[1], 512, "%sfonts/JetBrainsMonoNL-SemiBold.ttf", base);
   snprintf(caminhoMono[2], 512, "%sfonts/Montserrat-ExtraLight-Relogio.ttf", base);
+  snprintf(caminhoMono[3], 512, "%sfonts/Newsreader-Medium.ttf", base);
 #ifdef NV_ANDROID
   // Android: nao ha LG_Display nem /usr/share/fonts. A "LG" vira Roboto do
   // sistema e a "Droid" a DroidSans (so nas versoes antigas) ou Roboto.
@@ -1654,6 +2091,10 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   // Regular (OFL), inteira, 21 KB.
   char tailandesEmbarcada[600];
   snprintf(tailandesEmbarcada, sizeof tailandesEmbarcada, "%sfonts/NotoSansThai-Regular.ttf", base);
+  // Hebraico (#793): nenhuma fonte arabe cobre as letras; sem uma face
+  // embarcada o Android mostrava caixas. Noto Sans Hebrew v3.001 (OFL).
+  char hebraicoEmbarcada[600];
+  snprintf(hebraicoEmbarcada, sizeof hebraicoEmbarcada, "%sfonts/NotoSansHebrew-Regular.ttf", base);
   snprintf(arabeBoldCaminho, sizeof arabeBoldCaminho, "%sfonts/NotoSansArabic-Bold-Subset.ttf", base);
   snprintf(naskhBoldCaminho, sizeof naskhBoldCaminho, "%sfonts/NotoNaskhArabic-Bold.ttf", base);
   char symbolsEmbarcada[600];
@@ -1695,6 +2136,11 @@ int txt_iniciar(const char *dirRecursos, float escala) {
                                  "/system/fonts/NotoSansThai-Regular.ttf",
                                  "/system/fonts/NotoSansThaiUI-Regular.ttf",
                                  "/System/Library/Fonts/Supplemental/Thonburi.ttc", NULL },
+      /* ESC_HEBRAICO       */ { hebraicoEmbarcada,
+                                 "/system/fonts/NotoSansHebrew-Regular.ttf",
+                                 "/usr/share/fonts/DroidSansHebrew-Regular.ttf",
+                                 "/System/Library/Fonts/Supplemental/ArialHB.ttc",
+                                 "/System/Library/Fonts/Supplemental/Arial Unicode.ttf", NULL },
       /* ESC_CIRILICO_ETC   */ { "/usr/share/fonts/DroidSansFallback.ttf",
                                  "/usr/share/fonts/DroidSans.ttf",
                                  "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
@@ -1702,7 +2148,7 @@ int txt_iniciar(const char *dirRecursos, float escala) {
                                  "/system/fonts/Roboto-Regular.ttf",
                                  symbolsEmbarcada, cjkEmbarcada, NULL },
     };
-    const char *nomeEsc[ESC_N] = { "CJK", "CJK-sc", "CJK-tc", "arabe", "tailandes", "resto" };
+    const char *nomeEsc[ESC_N] = { "CJK", "CJK-sc", "CJK-tc", "arabe", "tailandes", "hebraico", "resto" };
     // NUVIO_SEM_RESERVA_DE_SISTEMA=1 finge o WASM da Samsung, onde so existe o
     // que vai em deploy/app/fonts: as fontes de sistema saem da lista. Serve
     // para ver, no Mac, o que aquela plataforma desenha (e para o teste).
@@ -1712,7 +2158,8 @@ int txt_iniciar(const char *dirRecursos, float escala) {
       for (int i = 0; cand[e][i] && n < RES_CAND; i++) {
         FILE *fr;
         if (soEmbarcada && cand[e][i] != symbolsEmbarcada && cand[e][i] != cjkEmbarcada && cand[e][i] != arabeEmbarcada &&
-            cand[e][i] != naskhEmbarcada && cand[e][i] != tailandesEmbarcada) continue;
+            cand[e][i] != naskhEmbarcada && cand[e][i] != tailandesEmbarcada &&
+            cand[e][i] != hebraicoEmbarcada) continue;
         fr = fopen(cand[e][i], "rb");
         if (fr) { fclose(fr);
                   snprintf(caminhoReserva[e][n], sizeof caminhoReserva[e][n], "%s", cand[e][i]);
@@ -1764,7 +2211,8 @@ void txt_encerrar(void) {
   memset(familiaTentada, 0, sizeof familiaTentada);
   memset(avisoFallback, 0, sizeof avisoFallback);
   memset(caminhoReserva, 0, sizeof caminhoReserva);
-  for (int m = 0; m < 3; m++) { free(bytesMono[m]); bytesMono[m] = NULL; tamMono[m] = 0; monoTentada[m] = 0; }
+  for (int m = 0; m < 4; m++) { free(bytesMono[m]); bytesMono[m] = NULL; tamMono[m] = 0; monoTentada[m] = 0; }
+  for (int t = 0; t < 4; t++) { free(bytesTexto[t]); bytesTexto[t] = NULL; tamTexto[t] = 0; textoTentado[t] = 0; }
   TTF_Quit();
 }
 
@@ -2005,6 +2453,23 @@ static int addonClusterBytes(const char *p) {
   return n;
 }
 
+// #705: os unicos bytes ASCII que abrem uma sequencia de emoji na tabela —
+// os keycaps '#', '*' e '0'..'9', sempre seguidos de U+FE0F U+20E3. Montado
+// da propria emojiKeys para nunca dessincronizar do atlas: todo outro ASCII
+// e descartado sem chamar addonEmoji, e so byte fora do ASCII (ou um desses)
+// paga a decodificacao de olhada e a busca binaria. Antes disto o laço de
+// addonRun chamava addonEmoji em CADA posicao da linha — uma decodificacao
+// de ate EMOJI_MAX_POINTS pontos + busca por caractere, o custo dominante da
+// medicao da folha de fontes com 200+ linhas.
+static char addonEmojiAscii[128];
+static int addonEmojiAsciiPronto;
+static void addonEmojiAsciiMontar(void) {
+  if (addonEmojiAsciiPronto) return;
+  for (size_t i = 0; i < sizeof emojiKeys / sizeof *emojiKeys; i++)
+    if (emojiKeys[i][0] < 128) addonEmojiAscii[emojiKeys[i][0]] = 1;
+  addonEmojiAsciiPronto = 1;
+}
+
 static int addonRun(TxtEstilo style, TxtFamilia family, const char *p,
                     char *run, int *emoji, TTF_Font **font) {
   int nb;
@@ -2012,16 +2477,28 @@ static int addonRun(TxtEstilo style, TxtFamilia family, const char *p,
   if (*emoji >= 0) { run[0] = 0; return nb; }
   int n = 0, used = 0;
   *font = NULL;
+  addonEmojiAsciiMontar();
+  // #705: para um caractere ASCII isolado fonteDe devolve sempre a MESMA
+  // fonte principal da cascata (o atalho de ASCII puro em fonteDe) — menos em
+  // familia importada, que entra por fonteDeLento antes do atalho. Medir uma
+  // vez por corrida com "A" e comparar ponteiros da exatamente o resultado
+  // que a chamada por caractere daria, sem uma chamada por byte.
+  const int importada = familiaImportada(family);
+  TTF_Font *asciiPrincipal = importada ? NULL : fonteDe(family, style, "A");
   while (p[n] && n < 2040) {
     int k;
-    if (n && addonEmoji(p + n, &k) >= 0) break;
+    unsigned char c0 = (unsigned char)p[n];
+    if (n && (c0 >= 0x80 || addonEmojiAscii[c0]) && addonEmoji(p + n, &k) >= 0) break;
     Uint32 cp = decodifica((const unsigned char *)p + n, &k);
     if (n + k >= 2048) break;
     // Presentation controls belong to the source cluster, with no glyph or
     // advance of their own on SDL_ttf builds without HarfBuzz.
     if (cp == 0xFE0E || cp == 0xFE0F) { n += k; continue; }
-    char point[5]; memcpy(point, p + n, (size_t)k); point[k] = 0;
-    TTF_Font *f = *font && p[n] == ' ' ? *font : fonteDe(family, style, point);
+    TTF_Font *f;
+    if (*font && p[n] == ' ') f = *font;
+    else if (!importada && k == 1 && c0 < 0x80) f = asciiPrincipal;
+    else { char point[5]; memcpy(point, p + n, (size_t)k); point[k] = 0;
+           f = fonteDe(family, style, point); }
     if (*font && f != *font) break;
     *font = f;
     memcpy(run + used, p + n, (size_t)k); used += k; n += k;
@@ -2181,6 +2658,7 @@ static int cpComplexoAtlas(Uint32 cp) {
 // no contexto ("1080 × 720", "≈42 min assistidos"). O atlas usa glifos
 // isolados. O ponto medio (U+00B7) e as reticencias (U+2026) ficam no atlas.
 static int cpGatilhoCaltAtlas(uint32_t cp) {
+  if (TXT_SEM_GSUB) return 0;
   if (cp > 0 && cp < 128u) return strchr("()[]{}:-+<>=*~@", (int)cp) != NULL;
   if ((cp >= 0x2196u && cp <= 0x2199u) ||
       (cp >= 0x27F5u && cp <= 0x27FAu) ||
@@ -2203,15 +2681,16 @@ static int atlasCriarPagina(int p) {
   if (p < 0 || p >= ATLAS_MAX_PAGINAS) return 0;
   if (atlasPaginas[p].tex) return 1;
   size_t n = (size_t)ATLAS_W * ATLAS_H;
-  Uint32 *fundo = malloc(n * sizeof *fundo);
+  unsigned char *fundo = malloc(n * 2);
   if (!fundo) return 0;
   // Branco transparente, como no SDL_ttf: GL_LINEAR interpola apenas a cobertura.
-  SDL_memset4(fundo, SDL_SwapLE32(UINT32_MAX >> 8), n);
+  for (size_t i = 0; i < n; i++) { fundo[i * 2] = 255; fundo[i * 2 + 1] = 0; }
   GLuint t = 0;
   glGenTextures(1, &t);
   if (!t) { free(fundo); return 0; }
   glBindTexture(GL_TEXTURE_2D, t);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ATLAS_W, ATLAS_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, fundo);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE_ALPHA, ATLAS_W, ATLAS_H, 0,
+               GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, fundo);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -2224,6 +2703,53 @@ static int atlasCriarPagina(int p) {
   atlasPaginas[p].shelfH = 0;
   txt_c3_tex_criadas++;
   return 1;
+}
+
+static void atlasSubir(int pagina, int x, int y, int w, int h, const unsigned char *px) {
+  glBindTexture(GL_TEXTURE_2D, atlasPaginas[pagina].tex);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, px);
+  txt_c3_atlas_envios++;
+}
+
+// ENVIO JUNTO. Cada glifo novo subia sozinho, a uma pagina que a GPU ainda usava: na
+// TCL a espera do driver em glTexSubImage2D era a pilha de texto mais vista nos quadros
+// acima de 22 ms da entrada na Home (6 amostras de ~4 ms). Agora os glifos esperam aqui
+// e sobem antes do primeiro desenho que precisa deles. Os vizinhos de prateleira vao num
+// retangulo so: entre o primeiro e o ultimo so ha eles e o fundo da pagina
+// (atlasCriarPagina), entao nao e preciso guardar copia dela.
+static void atlasEnviar(void) {
+  if (!atlasNEnvios) return;
+  for (int i = 0, j; i < atlasNEnvios; i = j) {
+    const AtlasEnvio *a = &atlasEnvios[i];
+    int w = a->w, h = a->h;
+    for (j = i + 1; j < atlasNEnvios && atlasEnvios[j].pagina == a->pagina && atlasEnvios[j].y == a->y; j++) {
+      w = atlasEnvios[j].x + atlasEnvios[j].w - a->x;
+      h = SDL_max(h, atlasEnvios[j].h);
+    }
+    int passo = (w * 2 + 3) & ~3;
+    unsigned char *tira = j > i + 1 ? malloc((size_t)passo * (size_t)h) : NULL;
+    if (tira) {
+      for (int k = 0; k < passo * h; k += 2) { tira[k] = 255; tira[k + 1] = 0; }
+      for (int k = i; k < j; k++) {
+        const AtlasEnvio *e = &atlasEnvios[k];
+        int pe = (e->w * 2 + 3) & ~3;
+        for (int y = 0; y < e->h; y++)
+          memcpy(tira + (size_t)y * (size_t)passo + (size_t)(e->x - a->x) * 2,
+                 e->px + (size_t)y * (size_t)pe, (size_t)e->w * 2);
+      }
+      atlasSubir(a->pagina, a->x, a->y, w, h, tira);
+      free(tira);
+    } else
+      for (int k = i; k < j; k++) {
+        const AtlasEnvio *e = &atlasEnvios[k];
+        atlasSubir(e->pagina, e->x, e->y, e->w, e->h, e->px);
+      }
+  }
+  gfx_tex_esquecer(0);
+  for (int i = 0; i < atlasNEnvios; i++) free(atlasEnvios[i].px);
+  atlasNEnvios = 0;
+  atlasLote++;
 }
 
 static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
@@ -2273,6 +2799,12 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
   // SDL_ttf desloca o bitmap isolado para baixo quando excede o ascendente.
   // Tire esse recuo aqui para depois aplicar um unico recuo a toda a linha.
   g->recuoY = (short)SDL_max(0, maxy - TTF_FontAscent(fonte));
+  if (TXT_SEM_GSUB) {
+    const Uint16 so[2] = {cp, 0};
+    int w = 0;
+    TTF_SizeUNICODE(fonte, so, &w, NULL);
+    g->dir = (short)(w + SDL_min(0, minx));
+  }
 
   if (x1 < x0 || y1 < y0) {
     SDL_FreeSurface(cv);
@@ -2312,18 +2844,19 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
     return NULL;
   }
 
-  unsigned char *pack = (unsigned char *)malloc((size_t)gw * (size_t)gh * 4);
+  // Linha com passo multiplo de 4: o alinhamento de envio e de quem chamou.
+  int passo = (gw * 2 + 3) & ~3;
+  unsigned char *pack = (unsigned char *)malloc((size_t)passo * (size_t)gh);
   if (!pack) { SDL_FreeSurface(cv); return NULL; }
   for (int y = 0; y < gh; y++) {
-    const Uint8 *src = (const Uint8 *)cv->pixels + (size_t)(y0 + y) * (size_t)cv->pitch + (size_t)x0 * 4;
-    memcpy(pack + (size_t)y * (size_t)gw * 4, src, (size_t)gw * 4);
+    const Uint32 *src = (const Uint32 *)((const Uint8 *)cv->pixels + (size_t)(y0 + y) * (size_t)cv->pitch) + x0;
+    unsigned char *d = pack + (size_t)y * (size_t)passo;
+    for (int x = 0; x < gw; x++) { d[x * 2] = 255; d[x * 2 + 1] = (unsigned char)(src[x] >> 24); }
   }
   SDL_FreeSurface(cv);
 
-  glBindTexture(GL_TEXTURE_2D, atlasPaginas[pag].tex);
-  glTexSubImage2D(GL_TEXTURE_2D, 0, px, py, gw, gh, GL_RGBA, GL_UNSIGNED_BYTE, pack);
-  gfx_tex_esquecer(0);
-  free(pack);
+  if (atlasNEnvios == ATLAS_ENVIOS_MAX) atlasEnviar();
+  atlasEnvios[atlasNEnvios++] = (AtlasEnvio){pack, (short)px, (short)py, (short)gw, (short)gh, (unsigned char)pag};
   txt_c3_glifo_uploads++;
 
   g->pagina = (unsigned char)pag;
@@ -2338,17 +2871,102 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
   return g;
 }
 
-static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s,
-                            int r, int g, int b, TxtFamilia familia) {
+// A linha montada vira uma entrada da tabela.
+static int atlasPublicar(int slot, TxtEstilo estilo, const char *s, TxtFamilia familia,
+                         AtlasPosGlifo *pos, int n, int lineW, int lineH) {
+  cache[slot].atlasTexto = strdup(s);
+  if (!cache[slot].atlasTexto) { free(pos); return 0; }
+  cache[slot].atlasEstilo = estilo;
+  cache[slot].atlasFamilia = familia;
+  cache[slot].atlasCamada = camada;
+  cache[slot].glifos = pos;
+  cache[slot].nGlifos = n;
+  cache[slot].atlasLarguraPx = lineW;
+  cache[slot].atlasAlturaPx = lineH;
+  cache[slot].atlasOk = 1;
+  cache[slot].atlasLote = atlasLote;
+  atlasLinhaGen++;
+  cache[slot].linha.tex = (GLuint)(ATLAS_TEX_TAG | ((atlasLinhaGen & 1023u) << 10) | (unsigned)(slot + 1));
+  cache[slot].linha.w = (int)(lineW / ESC_T + 0.5f);
+  cache[slot].linha.h = (int)(lineH / ESC_T + 0.5f);
+  cache[slot].linha.pw = camada ? lineW : 0;
+  cache[slot].linha.ph = camada ? lineH : 0;
+  txt_c3_atlas_linhas++;
+  return 1;
+}
+
+// O quad de um glifo com o canto da tinta em (gx, gy), recortado na linha lw x lh.
+// Meio texel transparente suporta toda a rampa do GL_LINEAR na escala.
+static int atlasPosGlifo(const AtlasGlifo *g, int gx, int gy, int lw, int lh, AtlasPosGlifo *out) {
+  float x0 = SDL_max(0.0f, gx - 0.5f);
+  float y0 = SDL_max(0.0f, gy - 0.5f);
+  float x1 = SDL_min((float)lw, gx + g->w + 0.5f);
+  float y1 = SDL_min((float)lh, gy + g->h + 0.5f);
+  if (x1 <= x0 || y1 <= y0) return 0;
+  *out = (AtlasPosGlifo){
+    .dx = x0, .dy = y0, .w = x1 - x0, .h = y1 - y0,
+    .u0 = (g->x + x0 - gx) / ATLAS_W,
+    .v0 = (g->y + y0 - gy) / ATLAS_H,
+    .u1 = (g->x + x1 - gx) / ATLAS_W,
+    .v1 = (g->y + y1 - gy) / ATLAS_H,
+    .pagina = g->pagina,
+  };
+  return 1;
+}
+
+static int atlasAceita(TxtEstilo estilo, const char *s, TxtFamilia familia) {
   // Os filtros de GSUB (calt/complexos) foram auditados so para a Inter padrao.
   // As demais familias, inclusive as importadas, preservam ligaduras e calt
-  // via HarfBuzz na rota de linha inteira.
-  if (familia != TXT_FAMILIA_INTER) return 0;
+  // via HarfBuzz na rota de linha inteira (onde ha HarfBuzz).
+  if (familia < TXT_FAMILIA_INTER || familia >= TXT_FAMILIA_N ||
+      (familia != TXT_FAMILIA_INTER && !TXT_SEM_GSUB)) return 0;
   int corpoPx = (int)(corpoAtual(estilo) * ESC_T + 0.5f);
   if (corpoPx < 8 || corpoPx > ATLAS_MAX_CORPO_PX) return 0;
-  if (!s || !*s || temRtl(s) || bidi_tem_arabe(s)) return 0;
+  return s && *s && !temRtl(s) && !bidi_tem_arabe(s) && familiaCarregada[familia];
+}
+
+// O passo da caneta de `a` para `b`, tirado da medida do par. 0 se a medida nao o
+// determina (um glifo inteiro dentro do outro).
+static int atlasPasso(TTF_Font *fonte, const AtlasGlifo *a, const AtlasGlifo *b, int *passo) {
+  uintptr_t fp = (uintptr_t)fonte;
+  unsigned h = (unsigned)((fp >> 4) ^ (fp >> 16)) ^ ((a->cp * 31u + b->cp) * 2654435761u >> 16);
+  AtlasPar *par = &atlasPares[h % ATLAS_PARES];
+  if (par->fonte != fonte || par->a != a->cp || par->b != b->cp) {
+    const Uint16 dois[3] = {a->cp, b->cp, 0};
+    int w = 0, esq = SDL_min(0, a->minx), x;
+    if (TTF_SizeUNICODE(fonte, dois, &w, NULL) != 0) return 0;
+    x = w + esq - b->dir;
+    if (x + b->dir <= SDL_max(0, a->maxx) || x + b->minx <= esq) return 0;
+    *par = (AtlasPar){fonte, a->cp, b->cp, (short)x};
+  }
+  *passo = par->passo;
+  return 1;
+}
+
+// A LARGURA DE CADA PREFIXO DE UMA VEZ. Medir "A", "Ab", "Abc"... com TTF_SizeUTF8
+// percorre a linha inteira a cada letra (kerning e, com dois glifos na mesma casa do
+// cache de 256 do SDL_ttf, TT_Load_Glyph de novo): 60 linhas de amostra faziam
+// 30.699 FT_Get_Kerning, e fazem 2.370. Sem HarfBuzz a caneta anda em pixel inteiro e o passo
+// so depende do par, entao a mesma conta de TTF_Size_Internal (SDL_ttf 2.22) sai numa
+// passada. Tem de fechar com a linha medida; 0 = meca prefixo a prefixo.
+static int atlasPrefixos(TTF_Font *fonte, AtlasGlifo *const *gs, int n, int lineW, int *larg) {
+  int x = 0, esq = 0, dir = 0;
+  if (!TXT_SEM_GSUB) return 0;
+  for (int i = 0; i < n; i++) {
+    int passo = 0;
+    if (i && !atlasPasso(fonte, gs[i - 1], gs[i], &passo)) return 0;
+    x += passo;
+    esq = SDL_min(esq, x + gs[i]->minx);
+    dir = SDL_max(dir, x + gs[i]->maxx);
+    larg[i] = SDL_max(dir, x + gs[i]->dir) - esq;
+  }
+  return larg[n - 1] == lineW;
+}
+
+static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s, TxtFamilia familia) {
+  if (!atlasAceita(estilo, s, familia)) return 0;
   TTF_Font *fonte = fonteLegendaDe(estilo, s, familia), *alt1, *alt2;
-  if (!fonte || !familiaCarregada[TXT_FAMILIA_INTER]) return 0;
+  if (!fonte) return 0;
   int st = TTF_GetFontStyle(fonte);
   if (st & (TTF_STYLE_ITALIC | TTF_STYLE_UNDERLINE | TTF_STYLE_STRIKETHROUGH)) return 0;
   altDe(familia, estilo, fonte, &alt1, &alt2);
@@ -2390,6 +3008,8 @@ static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s,
 
   int lead = SDL_max(0, -gs[0]->minx);
   char pref[1024];
+  int larg[ATLAS_MAX_LINHA_CPS];
+  const int medido = nVis > 1 && atlasPrefixos(fonte, gs, nCps, lineW, larg);
   int out = 0;
   for (int i = 0; i < nCps; i++) {
     const AtlasGlifo *glifo = gs[i];
@@ -2397,7 +3017,8 @@ static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s,
     int gx = lead + glifo->offX;
     if (i > 0) {
       int wp = lineW;
-      if (i < nCps - 1) {
+      if (medido) wp = larg[i];
+      else if (i < nCps - 1) {
         int bl = byteEnd[i];
         memcpy(pref, s, (size_t)bl);
         pref[bl] = 0;
@@ -2407,43 +3028,148 @@ static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s,
       gx = wp - over - glifo->adv + glifo->offX;
     }
     int gy = glifo->offY + recuoY;
-    // Meio texel transparente suporta toda a rampa do GL_LINEAR na escala.
-    // Recorte os quads nos limites da superficie de linha do SDL_ttf.
-    float x0 = SDL_max(0.0f, gx - 0.5f);
-    float y0 = SDL_max(0.0f, gy - 0.5f);
-    float x1 = SDL_min((float)lineW, gx + glifo->w + 0.5f);
-    float y1 = SDL_min((float)lineH, gy + glifo->h + 0.5f);
-    if (x1 <= x0 || y1 <= y0) continue;
-    pos[out++] = (AtlasPosGlifo){
-      .dx = x0, .dy = y0, .w = x1 - x0, .h = y1 - y0,
-      .u0 = (glifo->x + x0 - gx) / ATLAS_W,
-      .v0 = (glifo->y + y0 - gy) / ATLAS_H,
-      .u1 = (glifo->x + x1 - gx) / ATLAS_W,
-      .v1 = (glifo->y + y1 - gy) / ATLAS_H,
-      .pagina = glifo->pagina,
-    };
+    out += atlasPosGlifo(glifo, gx, gy, lineW, lineH, &pos[out]);
   }
-  cache[slot].atlasTexto = strdup(s);
-  if (!cache[slot].atlasTexto) { free(pos); return 0; }
-  cache[slot].atlasEstilo = estilo;
-  cache[slot].atlasFamilia = familia;
-  cache[slot].atlasCamada = camada;
-  cache[slot].glifos = pos;
-  cache[slot].nGlifos = out;
-  cache[slot].atlasLarguraPx = lineW;
-  cache[slot].atlasAlturaPx = lineH;
-  cache[slot].atlasOk = 1;
-  cache[slot].corR = (unsigned char)(r < 0 ? 0 : r > 255 ? 255 : r);
-  cache[slot].corG = (unsigned char)(g < 0 ? 0 : g > 255 ? 255 : g);
-  cache[slot].corB = (unsigned char)(b < 0 ? 0 : b > 255 ? 255 : b);
-  atlasLinhaGen++;
-  cache[slot].linha.tex = (GLuint)(ATLAS_TEX_TAG | ((atlasLinhaGen & 1023u) << 10) | (unsigned)(slot + 1));
-  cache[slot].linha.w = (int)(lineW / ESC_T + 0.5f);
-  cache[slot].linha.h = (int)(lineH / ESC_T + 0.5f);
-  cache[slot].linha.pw = camada ? lineW : 0;
-  cache[slot].linha.ph = camada ? lineH : 0;
-  txt_c3_atlas_linhas++;
+  return atlasPublicar(slot, estilo, s, familia, pos, out, lineW, lineH);
+}
+
+// A linha de txt_tracking com os glifos do atlas: cada letra e uma linha de um glifo
+// so, na conta de rasterTracking. A letra que a fonte da linha nao tem manda tudo
+// para la.
+static int atlasMontarTracking(int slot, TxtEstilo estilo, const char *s, TxtFamilia familia,
+                               float trk, float *larg) {
+  AtlasPosGlifo pos[128], *guarda;
+  int n = 0, out = 0, w = 0, h = 0;
+  float lx = 0.0f;
+  TTF_Font *fonte = NULL;
+  struct { AtlasGlifo *g; int px; } l[128];
+  if (!atlasAceita(estilo, s, familia) || strlen(s) >= 1024) return 0;
+  for (const unsigned char *p = (const unsigned char *)s; *p && n < 128; n++) {
+    char c[8];
+    int nb = 1, lw = 0, lh = 0, cheio = 0;
+    Uint32 cp = decodifica(p, &nb);
+    TTF_Font *f;
+    memcpy(c, p, (size_t)nb); c[nb] = 0;
+    p += nb;
+    f = fonteDe(familia, estilo, c);
+    if (!fonte) fonte = f;
+    if (!f || f != fonte || cpComplexoAtlas(cp) || !TTF_GlyphIsProvided(f, (Uint16)cp) ||
+        TTF_GetFontStyle(f) & (TTF_STYLE_ITALIC | TTF_STYLE_UNDERLINE | TTF_STYLE_STRIKETHROUGH) ||
+        TTF_SizeUTF8(f, c, &lw, &lh) != 0) return 0;
+    l[n].g = atlasObterGlifo(f, (Uint16)cp, &cheio);
+    if (!l[n].g) {
+      if (cheio) atlasResetPendente = 1;
+      return 0;
+    }
+    l[n].px = (int)(lx * ESC_T + 0.5f);
+    if (l[n].px + lw > w) w = l[n].px + lw;
+    if (lh > h) h = lh;
+    lx += (float)(int)(lw / ESC_T + 0.5f);   // em duas somas, como la: o arredondamento conta
+    lx += trk;
+  }
+  if (!n || w <= 0 || h <= 0) return 0;
+  for (int i = 0; i < n; i++) {
+    const AtlasGlifo *g = l[i].g;
+    if (g->w > 0 && g->h > 0)
+      out += atlasPosGlifo(g, l[i].px + SDL_max(0, -g->minx) + g->offX, g->offY + g->recuoY, w, h, &pos[out]);
+  }
+  guarda = out ? malloc((size_t)out * sizeof *guarda) : NULL;
+  if (out && !guarda) return 0;
+  if (out) memcpy(guarda, pos, (size_t)out * sizeof *guarda);
+  if (!atlasPublicar(slot, estilo, s, familia, guarda, out, w, h)) return 0;
+  cache[slot].atlasTrk = 1;
+  cache[slot].atlasTrkPx = trk;
+  *larg = lx > 0.0f ? lx - trk : 0.0f;
   return 1;
+}
+
+// Na ordem em que fazem falta: quase todo texto da interface sai destas.
+static const Uint16 COMUNS[] = {
+  'a','e','o','i','r','s','n','t','d','m','u','c','l','p','v','g','h','b','q','f','z','j','x','k','y','w',
+  ' ','.',',','0','1','2','3','4','5','6','7','8','9',
+  'A','S','C','P','E','T','M','D','O','R','F','N','B','I','V','L','G','H','Q','J','U','W','K','X','Y','Z',
+  0xE3,0xE7,0xE1,0xE9,0xED,0xF3,0xEA,0xF5,0xFA,0xE2,0xF4,0xE0,0xB7,0x2026,'\'','!','?','%','/','&',
+  0xC1,0xC9,0xCD,0xD3,0xDA,0xC7,0xC3,0xD5,0xCA,0xC2,0xD4,
+};
+#define N_COMUNS ((int)SDL_arraysize(COMUNS))
+// O aquecimento para com metade do atlas livre, para o que ele nao previu.
+#define ATLAS_AQUECE_PAGINAS (ATLAS_MAX_PAGINAS / 2)
+#define ATLAS_AQUECE_GLIFOS  (ATLAS_GLIFOS_MAX / 2)
+// Cada TTF_Font custa 0,7 MB: quantas abrem so por previsao.
+#define PREVISTAS_MAX 16
+
+void txt_aquecer(double ms) {
+  static const int PESOS[] = { PESO_SEMI, PESO_TXT_R, PESO_TXT_M, PESO_TXT_S, PESO_TXT_B };
+  static unsigned pesosLidos;
+  static int estiloVez, previstas;
+  const double freq = (double)SDL_GetPerformanceFrequency();
+  const Uint64 t0 = SDL_GetPerformanceCounter();
+  const int antes = camada;
+  const TxtFamilia fam = fonteInterface;
+  if (fam < TXT_FAMILIA_INTER || fam >= TXT_FAMILIA_N || (fam != TXT_FAMILIA_INTER && !TXT_SEM_GSUB) ||
+      !familiaCarregada[fam] || !c3_opt_ativo() || atlasResetPendente || gfx_texto_lote_falhou()) return;
+  // Os arquivos dos pesos sob demanda, um por chamada: ler 1 MB no quadro em que o
+  // titulo abre e um engasgo visivel.
+  for (int i = 0; i < (int)SDL_arraysize(PESOS); i++) {
+    int peso = PESOS[i];
+    const unsigned char *b;
+    size_t n;
+    if (pesosLidos & (1u << i)) continue;
+    pesosLidos |= 1u << i;
+    bytesDoPeso(fam, &peso, &b, &n);
+    return;
+  }
+  for (int v = 0; v < TXT_NCAM * TXT_NFONTES; v++) {
+    int k = (estiloVez + v) % (TXT_NCAM * TXT_NFONTES), c = k / TXT_NFONTES, e = k % TXT_NFONTES, corpo;
+    TTF_Font *f;
+    if (!estiloEmUso[c][e] || aquecido[c][e] >= N_COMUNS || (c && escCamSlot[c] <= 0.0f)) continue;
+    camada = c;
+    corpo = (int)(corpoAtual((TxtEstilo)e) * ESC_T + 0.5f);
+    if (estiloEmUso[c][e] == ESTILO_PREVISTO && !fontes[fam][e]) {
+      if (previstas >= PREVISTAS_MAX) { aquecido[c][e] = N_COMUNS; continue; }
+      fonteDe(fam, (TxtEstilo)e, "a");
+      previstas += rwFonte[fam][e] != NULL;
+    }
+    f = corpo >= 8 && corpo <= ATLAS_MAX_CORPO_PX ? fonteDe(fam, (TxtEstilo)e, "a") : NULL;
+    if (!f || f != fontes[fam][e]) { aquecido[c][e] = N_COMUNS; continue; }
+    while (aquecido[c][e] < N_COMUNS) {
+      int cheio;
+      if (atlasPaginas[ATLAS_AQUECE_PAGINAS].tex || atlasNGlifos >= ATLAS_AQUECE_GLIFOS ||
+          (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / freq >= ms) {
+        estiloVez = k;
+        camada = antes;
+        atlasEnviar();
+        return;
+      }
+      atlasObterGlifo(f, COMUNS[aquecido[c][e]++], &cheio);
+    }
+  }
+  camada = antes;
+  atlasEnviar();
+}
+
+int txt_estilos_usados(char *out, size_t cap) {
+  size_t n = 0;
+  int e;
+  if (cap < TXT_NFONTES / 4 + 16) { if (cap) out[0] = 0; return estilosUsadosRev; }
+  n = (size_t)snprintf(out, cap, "%d:", TXT_NFONTES);
+  for (e = 0; e < TXT_NFONTES; e += 4) {
+    int v = 0, b;
+    for (b = 0; b < 4 && e + b < TXT_NFONTES; b++) v |= (estiloEmUso[0][e + b] == ESTILO_USADO) << b;
+    out[n++] = "0123456789abcdef"[v];
+  }
+  out[n] = 0;
+  return estilosUsadosRev;
+}
+
+void txt_estilos_prever(const char *lista) {
+  const char *p = lista ? strchr(lista, ':') : NULL;
+  if (!p || atoi(lista) != TXT_NFONTES) return;
+  for (int e = 0; e < TXT_NFONTES && p[1 + e / 4]; e++) {
+    int ch = p[1 + e / 4], v = ch >= 'a' ? ch - 'a' + 10 : ch - '0';
+    if (v >= 0 && v < 16 && (v & (1 << (e & 3))) && !estiloEmUso[0][e])
+      estiloEmUso[0][e] = ESTILO_PREVISTO;
+  }
 }
 
 typedef struct { float inicio, fim, uv0, uv1; } AtlasFaixa;
@@ -2488,9 +3214,11 @@ static GLuint atlasFallback(int slot) {
   if (!entrada->fallbackTex) {
     int anterior = camada;
     camada = entrada->atlasCamada;
-    SDL_Color cor = {entrada->corR, entrada->corG, entrada->corB, 255};
-    SDL_Surface *cv = rasterLinha(entrada->atlasEstilo, entrada->atlasTexto, cor,
-                                  entrada->atlasFamilia, 0);
+    SDL_Color cor = {255, 255, 255, 255};
+    float w;
+    SDL_Surface *cv = entrada->atlasTrk
+      ? rasterTracking(entrada->atlasEstilo, entrada->atlasTexto, cor, entrada->atlasFamilia, entrada->atlasTrkPx, &w)
+      : rasterLinha(entrada->atlasEstilo, entrada->atlasTexto, cor, entrada->atlasFamilia, 0);
     camada = anterior;
     if (!cv) return 0;
     entrada->fallbackTex = texturaLinha(cv);
@@ -2503,10 +3231,13 @@ static int atlasDesenhar(int slot, GfxRect r, float cr, float cg, float cb, floa
   Entrada *e = &cache[slot];
   if (e->nGlifos <= 0 || !e->glifos) return 1;
   if (gfx_texto_lote_falhou()) return 0;
+  if (e->atlasLote == atlasLote && atlasNEnvios) {
+    // Continua na conta de texto do quadro (msTeto), como quando subia ao montar.
+    Uint64 t0 = SDL_GetPerformanceCounter();
+    atlasEnviar();
+    txt_ms += (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+  }
   float sx = r.w / e->atlasLarguraPx, sy = r.h / e->atlasAlturaPx;
-  float fr = cr * (e->corR / 255.0f);
-  float fg = cg * (e->corG / 255.0f);
-  float fb = cb * (e->corB / 255.0f);
   GfxGlifoQuad quads[ATLAS_MAX_LINHA_CPS];
   for (int p = 0; p < ATLAS_MAX_PAGINAS; p++) {
     if (!atlasPaginas[p].tex) continue;
@@ -2520,7 +3251,7 @@ static int atlasDesenhar(int slot, GfxRect r, float cr, float cg, float cb, floa
       int ny = atlasFaixas(g->dy, g->dy + g->h, (float)e->atlasAlturaPx,
                            g->v0, g->v1, 0.5f / ATLAS_H, ys);
       if (nq + nx * ny > ATLAS_MAX_LINHA_CPS) {
-        if (!gfx_texto_lote(atlasPaginas[p].tex, quads, nq, r, fr, fg, fb, alpha)) return 0;
+        if (!gfx_texto_lote(atlasPaginas[p].tex, quads, nq, r, cr, cg, cb, alpha)) return 0;
         nq = 0;
       }
       for (int y = 0; y < ny; y++) {
@@ -2533,25 +3264,105 @@ static int atlasDesenhar(int slot, GfxRect r, float cr, float cg, float cb, floa
         }
       }
     }
-    if (nq > 0 && !gfx_texto_lote(atlasPaginas[p].tex, quads, nq, r, fr, fg, fb, alpha))
+    if (nq > 0 && !gfx_texto_lote(atlasPaginas[p].tex, quads, nq, r, cr, cg, cb, alpha))
       return 0;
   }
   return 1;
 }
+static int larguraLinha(TxtEstilo estilo, const char *s, TxtFamilia familia, int enfase);
+
+// A linha ha mais tempo sem uso, fora as deste quadro. -1 se nao ha.
+static int linhaMaisVelha(int soComTex) {
+  unsigned long menor = ~0UL;
+  int slot = -1;
+  for (int i = 0; i < MAX_LINHAS; i++)
+    if (cache[i].ocupado && cache[i].quadroUso != quadroTxt && cache[i].uso < menor &&
+        (!soComTex || !cache[i].atlasOk)) {
+      menor = cache[i].uso;
+      slot = i;
+    }
+  return slot;
+}
+
+static LinhaDe linhaDe(TxtEstilo estilo, const char *s, TxtFamilia familia, int enfase, const float *trk) {
+  LinhaDe k;
+  const unsigned char *p = (const unsigned char *)s;
+  memset(&k, 0, sizeof k);
+  k.h = 1469598103934665603ull;
+  for (; *p; p++) { k.h ^= *p; k.h *= 1099511628211ull; }
+  k.n = (unsigned)(p - (const unsigned char *)s);
+  k.trk = trk ? (int)(*trk * 100.0f + (*trk < 0 ? -0.5f : 0.5f)) * 2 + 1 : 0;
+  k.esc = camada ? (int)(escCam * 100.0f + 0.5f) : 0;
+  k.piso = camada ? (unsigned char)pisoCam[camada] : 0;
+  k.estilo = (unsigned short)estilo; k.fam = (unsigned char)familia;
+  k.enf = (unsigned char)enfase; k.var = (unsigned char)variacaoCjk(); k.cam = (unsigned char)camada;
+  return k;
+}
+static unsigned linhaDeCasa(const LinhaDe *k, unsigned casas) {
+  return (unsigned)(k->h ^ (k->h >> 32) ^ k->estilo * 31u ^ k->fam * 131u ^ k->enf * 7u ^ (unsigned)k->trk * 17u) % casas;
+}
+
+static TxtLinha linhaTinta(TxtLinha l, int tinta, int r, int g, int b) {
+  l.tinta = (unsigned char)tinta;
+  l.corR = (unsigned char)r; l.corG = (unsigned char)g; l.corB = (unsigned char)b;
+  return l;
+}
+
+static void corDaLinha(const TxtLinha *l, float *cr, float *cg, float *cb) {
+  if (!l->tinta) return;
+  *cr *= l->corR / 255.0f; *cg *= l->corG / 255.0f; *cb *= l->corB / 255.0f;
+}
+
+// A largura de txt_tracking sem montar a linha: a que ele devolve quando a linha fica
+// para o proximo quadro, senao o rotulo ancorado por ela pula.
+static float larguraTracking(TxtEstilo estilo, const char *s, TxtFamilia familia, float trk) {
+  float lx = 0.0f;
+  int n = 0;
+  for (const unsigned char *p = (const unsigned char *)s; *p && n < 128; n++) {
+    char c[8];
+    int nb = 1, w = 0;
+    TTF_Font *f;
+    decodifica(p, &nb);
+    memcpy(c, p, (size_t)nb); c[nb] = 0;
+    p += nb;
+    f = fonteDe(familia, estilo, c);
+    if (f) TTF_SizeUTF8(f, c, &w, NULL);
+    lx += (float)(int)(w / ESC_T + 0.5f);
+    lx += trk;
+  }
+  return lx > 0.0f ? lx - trk : 0.0f;
+}
+
 // `trk` != NULL: a linha de txt_tracking, letra a letra com *trk entre elas,
 // numa textura so (a largura volta em *larg).
 static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
                            int a, TxtFamilia familia, int enfase,
                            const float *trk, float *larg) {
-  TxtLinha vazia = {0, 0, 0, 0, 0};
+  TxtLinha vazia = {0};
   char limpo[1024], pre[16] = "";
   if (larg) *larg = 0.0f;
   camadaAtualizar();
   importadasAtualizar();
   if (!familiaImportada(familia) && (familia < TXT_FAMILIA_INTER || familia >= TXT_FAMILIA_N))
     familia = TXT_FAMILIA_INTER;
-  if (!s || !*s || estilo < 0 || estilo >= TXT_NFONTES ||
-      !fonteDe(familia, estilo, s)) return vazia;
+  if (!s || !*s || estilo < 0 || estilo >= TXT_NFONTES) return vazia;
+  const int curta = !addonVerbatim && !familiaImportada(familia);
+  LinhaDe cru;
+  unsigned casa = 0;
+  if (curta) {
+    cru = linhaDe(estilo, s, familia, enfase, trk);
+    casa = linhaDeCasa(&cru, LC_MEM);
+    if (lcMem[casa]) {
+      Entrada *e = &cache[lcMem[casa] - 1];
+      if (e->ocupado && !memcmp(&e->cru, &cru, sizeof cru)) {
+        e->uso = ++relogio;
+        e->quadroUso = quadroTxt;
+        if (larg) *larg = e->larg;
+        return linhaTinta(e->linha, 1, r & 255, g & 255, b & 255);
+      }
+    }
+  }
+  if (!fonteDe(familia, estilo, s)) return vazia;
 
   // ANTES DA CHAVE do cache, para que a linha limpa seja a linha guardada: duas
   // entradas que diferem so por um emoji que ninguem desenha passam a ser a
@@ -2567,6 +3378,14 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
     s = semDecorativoSemGlifo(fl, a1, a2, s, limpo, sizeof limpo);
     if (!*s) return vazia;
   } else snprintf(pre, sizeof pre, "T%d|", (int)(*trk * 100.0f + (*trk < 0 ? -0.5f : 0.5f)));
+
+  // A COR NAO ENTRA NA TEXTURA: a linha e rasterizada em branco e tingida ao
+  // desenhar (corR..corB de TxtLinha). Com a cor na chave, o foco que clareia um
+  // rotulo rasterizava e subia a mesma linha outra vez no quadro da tecla. Fica de
+  // fora quem pode trazer cor propria: bloco de addon (emoji) e fonte importada.
+  const int tinta = !addonVerbatim && !familiaImportada(familia);
+  const int tr = r & 255, tg = g & 255, tb = b & 255;
+  if (tinta) r = g = b = 255;
 
   // Long release names can share the entire visible cache-key prefix.
   if (addonVerbatim || (!trk && strlen(s) > 200)) {
@@ -2610,59 +3429,72 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
       cache[i].uso = ++relogio;
       cache[i].quadroUso = quadroTxt;
       if (larg) *larg = cache[i].larg;
-      return cache[i].linha;
+      if (curta) {
+        lcMem[casa] = i + 1;
+        cache[i].cru = cru;
+      }
+      return linhaTinta(cache[i].linha, tinta, tr, tg, tb);
     }
   }
 
   // Orcamento estourado: devolve vazio e tenta de novo no proximo quadro. A
   // linha aparece com um quadro de atraso em vez de travar o atual.
   if (rastNesteQuadro >= TXT_POR_QUADRO &&
-      (rastNesteQuadro >= TXT_MAX_QUADRO || txt_ms - msIniQuadro >= TXT_MS_QUADRO)) {
+      (rastNesteQuadro >= TXT_MAX_QUADRO || txt_ms - msIniQuadro >= msTeto)) {
     txt_pendentes++;
+    recusouNoQuadro = 1;
+    // A medida ja vale: o leiaute nao pula quando a textura chega.
+    if (!trk) {
+      int hp = 0;
+      vazia.w = larguraLinha(estilo, s, familia, enfase);
+      if (vazia.w > 0 && TTF_SizeUTF8(fonteDe(familia, estilo, s), " ", NULL, &hp) == 0)
+        vazia.h = (int)(hp / ESC_T + 0.5f);
+      if (vazia.h <= 0) vazia.w = 0;
+    } else if (larg) *larg = larguraTracking(estilo, s, familia, *trk);
     return vazia;
   }
   rastNesteQuadro++;
-  int slot = livre;
-  if (slot < 0) {
-    // Tabela cheia: so agora vale a varredura completa atras do LRU. Isso
-    // acontece no maximo TXT_POR_QUADRO vezes por quadro, nao por linha.
-    unsigned long menor = ~0UL;
-    for (int i = 0; i < MAX_LINHAS; i++)
-      if (cache[i].ocupado && cache[i].quadroUso != quadroTxt &&
-          cache[i].uso < menor) {
-        menor = cache[i].uso;
-        slot = i;
-      }
-  }
+  // Tabela cheia: so agora vale a varredura completa atras do LRU. Isso
+  // acontece no maximo TXT_POR_QUADRO vezes por quadro, nao por linha.
+  int slot = livre < 0 ? linhaMaisVelha(0) : livre;
   if (slot < 0) { txt_pendentes++; return vazia; }
   if (cache[slot].ocupado) {
     txt_despejos++;
     liberarEntrada(&cache[slot]);
   }
 
+  if (familia == fonteInterface && estiloEmUso[camada][estilo] != ESTILO_USADO) {
+    estiloEmUso[camada][estilo] = ESTILO_USADO;
+    if (!camada) estilosUsadosRev++;
+  }
   Uint64 t0 = SDL_GetPerformanceCounter();
-  if (!trk && !enfase && !addonVerbatim && !atlasResetPendente && c3_opt_ativo() &&
-      !gfx_texto_lote_falhou() && atlasMontarLinha(slot, estilo, s, r, g, b, familia)) {
+  float w = 0.0f;
+  if (!enfase && !addonVerbatim && !atlasResetPendente && c3_opt_ativo() && !gfx_texto_lote_falhou() &&
+      (trk ? atlasMontarTracking(slot, estilo, s, familia, *trk, &w) : atlasMontarLinha(slot, estilo, s, familia))) {
     cache[slot].ocupado = 1;
     cache[slot].hash = h;
     strncpy(cache[slot].chave, chave, sizeof cache[slot].chave - 1);
     cache[slot].chave[sizeof cache[slot].chave - 1] = 0;
-    cache[slot].larg = (float)cache[slot].linha.w;
+    cache[slot].larg = trk ? w : (float)cache[slot].linha.w;
     txt_rasterizadas++;
     txt_ms += (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
     cache[slot].uso = ++relogio;
     cache[slot].quadroUso = quadroTxt;
     if (larg) *larg = cache[slot].larg;
-    return cache[slot].linha;
+    return linhaTinta(cache[slot].linha, tinta, tr, tg, tb);
   }
 
   SDL_Color cor = { (Uint8)r, (Uint8)g, (Uint8)b, (Uint8)a };
-  float w = 0.0f;
   SDL_Surface *cv = trk ? rasterTracking(estilo, s, cor, familia, *trk, &w)
                         : rasterLinha(estilo, s, cor, familia, enfase);
   // O slot ja perdeu a textura: sem linha nova ele sai da tabela.
   if (!cv) { cache[slot].ocupado = 0; return vazia; }
 
+  if (linhasComTex >= MAX_LINHAS_TEX) {
+    int velha = linhaMaisVelha(1);
+    if (velha >= 0) { txt_despejos++; liberarEntrada(&cache[velha]); }
+  }
+  linhasComTex++;
   cache[slot].ocupado = 1;
   cache[slot].hash = h;
   strncpy(cache[slot].chave, chave, sizeof cache[slot].chave - 1);
@@ -2676,12 +3508,13 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   cache[slot].linha.pw = camada ? cv->w : 0;
   cache[slot].linha.ph = camada ? cv->h : 0;
   cache[slot].larg = w;
+  if (larg) *larg = w;
   txt_rasterizadas++;
   txt_ms += (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
   cache[slot].uso = ++relogio;
   cache[slot].quadroUso = quadroTxt;
   SDL_FreeSurface(cv);
-  return cache[slot].linha;
+  return linhaTinta(cache[slot].linha, tinta, tr, tg, tb);
 }
 
 static TxtLinha linhaFamilia(TxtEstilo estilo, const char *s, int r, int g,
@@ -2898,15 +3731,15 @@ static int larguraLinha(TxtEstilo estilo, const char *s, TxtFamilia familia,
     slot = velha; }
   w = larguraLinhaMedir(estilo, s, familia, enfase);
   lgMem[slot].h = h; lgMem[slot].n = n; lgMem[slot].fam = (unsigned char)familia;
-  lgMem[slot].estilo = (unsigned char)estilo; lgMem[slot].enf = (unsigned char)enfase;
+  lgMem[slot].estilo = (unsigned short)estilo; lgMem[slot].enf = (unsigned char)enfase;
   lgMem[slot].var = var; lgMem[slot].w = w; lgMem[slot].ok = 1;
   lgMem[slot].uso = ++lgRelogio;
   lgMem[slot].cam = (unsigned char)camada;
   return w;
 }
 
-static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia,
-                             int enfase) {
+static int larguraLinhaMedirEx(TxtEstilo estilo, const char *s, TxtFamilia familia,
+                               int enfase, int jaVisual) {
   if (addonVerbatim) {
     int w = 0;
     addonSurface(estilo, s, (SDL_Color){255,255,255,255}, familia, 0, &w, NULL);
@@ -2926,7 +3759,7 @@ static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia
   const int inclina = italicoProprio && (enfase & TXT_ENF_ITALICO) && !faceInclinada(fonte);
   if (inclina) enfase &= ~TXT_ENF_ITALICO;
   altDe(familia, estilo, fonte, &a1, &a2);
-  const char *v = visualDe(fonte, s, vis, sizeof vis);
+  const char *v = jaVisual ? s : visualDe(fonte, s, vis, sizeof vis);
   int estiloAnt, novo = 0;
   arabeCorpo = (int)(corpoAtual(estilo) * ESC_T + 0.5f);
   if (bidi_tem_arabe(v) && !txtTemLatim(v)) {   // #335, #205: Naskh Bold em todo peso
@@ -2944,6 +3777,19 @@ static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, estiloAnt);
   if (ok != 0) return 0;
   return (int)(w / ESC_T + 0.5f);
+}
+
+static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia,
+                             int enfase) {
+  return larguraLinhaMedirEx(estilo, s, familia, enfase, 0);
+}
+
+// Medida de uma string JA em ordem visual, sem passar pelo bidi de novo.
+// Existe para posicionar cursor em campo RTL; o caminho normal continua medindo texto logico.
+int txt_largura_visual_bruta(TxtEstilo estilo, const char *s) {
+  camadaAtualizar();
+  importadasAtualizar();
+  return larguraLinhaMedirEx(estilo, s, fonteInterface, 0, 1);
 }
 
 typedef struct { size_t start, len; float y, w, h; } AddonLine;
@@ -3168,7 +4014,9 @@ void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
 
 // Compose the approved snapped overdraw in one submission of the cached line.
 void txt_desenhar_peso(TxtLinha l, float x, float y, float alpha, float peso) {
+  float cr = 1.0f, cg = 1.0f, cb = 1.0f;
   if (!l.tex || alpha <= 0.0f) return;
+  corDaLinha(&l, &cr, &cg, &cb);
   camadaAtualizar();
   float x0 = encaixa(x);
   float d1 = peso > .05f ? encaixa(x + peso * .5f) - x0 : -1;
@@ -3183,7 +4031,7 @@ void txt_desenhar_peso(TxtLinha l, float x, float y, float alpha, float peso) {
     for (size_t indice = 0; indice < SDL_arraysize(deslocamentos); indice++) {
       if (deslocamentos[indice] < 0) continue;
       parte.x = x0 + deslocamentos[indice];
-      if (!atlasDesenhar(slot, parte, 1, 1, 1, alpha)) {
+      if (!atlasDesenhar(slot, parte, cr, cg, cb, alpha)) {
         l.tex = atlasFallback(slot);
         break;
       }
@@ -3194,7 +4042,7 @@ void txt_desenhar_peso(TxtLinha l, float x, float y, float alpha, float peso) {
   r.w += d2 >= 0 ? d2 : (d1 >= 0 ? d1 : 0);
   gfx_rect(r, l.tex, GFX_TEXTO, 0, -width / r.w,
            d1 >= 0 ? d1 / width : -1, d2 >= 0 ? d2 / width : -1,
-           1, 1, 1, alpha);
+           cr, cg, cb, alpha);
 }
 
 // CONTORNO COMPOSTO, nao empilhado. As 8 estampas da borda se cobrem nas
@@ -3236,8 +4084,32 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb
   txt_desenhar_rect(l, r, cr, cg, cb, alpha);
 }
 
+// TITULO QUE NAO CABE ENCOLHE (pedido do dono, 17/12/2026): a linha inteira
+// e desenhada menor ate caber em `maxW`, no maximo ate `kMin` do corpo; so
+// abaixo disso corta com reticencias. A base da linha fica no lugar (o
+// titulo encolhe para cima). Devolve a largura desenhada.
+float txt_cabe_bruta(TxtEstilo estilo, const char *s, int r, int g, int b, float x, float y,
+                     float maxW, float kMin, float alpha) {
+  TxtLinha l;
+  float k = 1.0f, w, h;
+  if (!s || !s[0]) return 0.0f;
+  l = txt_linha_bruta(estilo, s, r, g, b, 255);
+  if ((float)l.w > maxW && l.w > 0) {
+    k = maxW / (float)l.w;
+    if (k < kMin) { k = kMin; l = txt_linha_corta_bruta(estilo, s, r, g, b, 255, maxW / kMin); }
+  }
+  if (k >= 0.999f) { txt_desenhar_alpha(l, x, y, alpha); return (float)l.w; }
+  if (!l.tex || alpha <= 0.0f) return (float)l.w * k;
+  camadaAtualizar();
+  w = (float)l.w; h = (float)l.h;
+  if (camada && l.pw > 0) { w = (float)l.pw / ESC_T; h = (float)l.ph / ESC_T; }
+  txt_desenhar_rect(l, (GfxRect){ x, y + h * (1.0f - k) * 0.8f, w * k, h * k }, 1, 1, 1, alpha);
+  return (float)l.w * k;
+}
+
 void txt_desenhar_rect(TxtLinha l, GfxRect r, float cr, float cg, float cb, float alpha) {
   if (!l.tex || alpha <= 0.0f || r.w <= 0.0f || r.h <= 0.0f) return;
+  corDaLinha(&l, &cr, &cg, &cb);
   if (texEhAtlas(l.tex)) {
     int slot = slotDeAtlasTex(l.tex);
     if (slot < 0 || atlasDesenhar(slot, r, cr, cg, cb, alpha)) return;
@@ -3317,9 +4189,29 @@ static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
                              int enfase) {
   // Callers translate UI keys before measuring; provider content stays verbatim.
   // Mede sem rasterizar: so a linha FINAL vira textura (ver larguraLinha).
-  if (!s || !*s || (float)larguraLinha(estilo, s, familia, enfase) <= maxW)
-    return linhaFamilia(estilo, s, r, g, b, a, familia, enfase);
+  if (!s || !*s) return linhaFamilia(estilo, s, r, g, b, a, familia, enfase);
+  camadaAtualizar();
+  importadasAtualizar();
+  const int lembra = !addonVerbatim && !familiaImportada(familia);
+  LinhaDe k;
+  unsigned casa = 0;
   char buf[512];
+  if (lembra) {
+    k = linhaDe(estilo, s, familia, enfase, NULL);
+    casa = linhaDeCasa(&k, CT_MEM);
+    if (ctMem[casa].ok && ctMem[casa].maxW == maxW && !memcmp(&ctMem[casa].k, &k, sizeof k)) {
+      int c = ctMem[casa].n;
+      if (c < 0) return linhaFamilia(estilo, s, r, g, b, a, familia, enfase);
+      memcpy(buf, s, (size_t)c);
+      memcpy(buf + c, "\xe2\x80\xa6", 4);
+      return linhaFamilia(estilo, buf, r, g, b, a, familia, enfase);
+    }
+  }
+#define LEMBRA_CORTE(c) do { if (lembra) { ctMem[casa].k = k; ctMem[casa].maxW = maxW; ctMem[casa].n = (c); ctMem[casa].ok = 1; } } while (0)
+  if ((float)larguraLinha(estilo, s, familia, enfase) <= maxW) {
+    LEMBRA_CORTE(-1);
+    return linhaFamilia(estilo, s, r, g, b, a, familia, enfase);
+  }
   size_t n = strlen(s);
   if (n >= sizeof buf - 4) n = sizeof buf - 4;
   memcpy(buf, s, n); buf[n] = 0;
@@ -3336,9 +4228,13 @@ static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
     if (!n) break;
     char t[520];
     snprintf(t, sizeof t, "%s\xe2\x80\xa6", buf);
-    if ((float)larguraLinha(estilo, t, familia, enfase) <= maxW)
+    if ((float)larguraLinha(estilo, t, familia, enfase) <= maxW) {
+      LEMBRA_CORTE((int)n);
       return linhaFamilia(estilo, t, r, g, b, a, familia, enfase);
+    }
   }
+  LEMBRA_CORTE(0);
+#undef LEMBRA_CORTE
   return linhaFamilia(estilo, "\xe2\x80\xa6", r, g, b, a, familia, enfase);
 }
 

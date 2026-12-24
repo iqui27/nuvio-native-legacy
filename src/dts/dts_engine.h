@@ -53,6 +53,9 @@ void dts_engine_buffer_info(DtsEngine *, DtsBufferInfo *);
 DtsEngine *dts_engine_source_create(const char *url, const char *headers, int mib);
 /* pending_fd: replacement listener, or -1 for a non-preemptible read. */
 int dts_engine_source_read(DtsEngine *, int64_t offset, unsigned char *data, int n, int pending_fd);
+/* Stop the one-off validation stream after startup probing, keeping size and
+ * final-address metadata; the first playback read chooses its real offset. */
+void dts_engine_source_reset_stream(DtsEngine *);
 int64_t dts_engine_source_total(DtsEngine *);
 DtsEngine *dts_engine_create(void);
 int dts_engine_available(void);

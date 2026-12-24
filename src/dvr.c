@@ -28,11 +28,13 @@
 // Weak cross-worker hooks so standalone tests link cleanly without full app/ajustes.
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
 extern int ajustes_dvr_smb_ativo(void) __attribute__((weak_import));
+extern int dados_gravar(const char *, const char *) __attribute__((weak_import));
 extern int guia_m3u_canal(const char *id, char *url, size_t nu, char *ua, size_t nua,
                           char *ref, size_t nr) __attribute__((weak_import));
 extern int xtream_url(const char *id, char *url, unsigned n) __attribute__((weak_import));
 #elif (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
 extern int ajustes_dvr_smb_ativo(void) __attribute__((weak));
+extern int dados_gravar(const char *, const char *) __attribute__((weak));
 extern int guia_m3u_canal(const char *id, char *url, size_t nu, char *ua, size_t nua,
                           char *ref, size_t nr) __attribute__((weak));
 extern int xtream_url(const char *id, char *url, unsigned n) __attribute__((weak));
@@ -440,40 +442,78 @@ static void carregarSmb(void) {
   fclose(f);
 }
 
+// Sem dados.c ligado (testes unitários pequenos), ainda assim nunca abrimos o
+// arquivo bom com O_TRUNC: o conteúdo inteiro vai a um temporário irmão e só o
+// rename substitui o estado anterior. No app real dados_gravar faz esse commit.
+static int gravarLocalAtomico(const char *nome, const char *texto) {
+#if defined(_WIN32)
+  (void)nome; (void)texto;
+  return 0;
+#else
+  char path[640], tmp[656];
+  arqCaminho(nome, path, sizeof path);
+  snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  FILE *f = fopen(tmp, "w");
+  if (!f) return 0;
+  size_t n = strlen(texto);
+  int ok = fwrite(texto, 1, n, f) == n && fflush(f) == 0;
+#if !defined(__EMSCRIPTEN__)
+  if (ok) ok = fsync(fileno(f)) == 0;
+#endif
+  if (fclose(f) != 0) ok = 0;
+  if (ok && rename(tmp, path) != 0) ok = 0;
+  if (!ok) unlink(tmp);
+  return ok;
+#endif
+}
+
+static int gravarEstadoTexto(const char *nome, const char *texto) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+  int (*fn)(const char *, const char *) = dados_gravar;
+  if (fn && fn(nome, texto)) return 1;
+#endif
+  return gravarLocalAtomico(nome, texto);
+}
+
 static void salvarAgenda(void) {
-  char path[640];
-  FILE *f;
-  arqCaminho(DVR_ARQ_AGENDA, path, sizeof path);
+  size_t cap = (size_t)DVR_MAX_AG * (sizeof(DvrAgendamento) + 64) + 1, usada = 0;
+  char *texto = malloc(cap);
+  if (!texto) return;
+  texto[0] = 0;
   criarPastaRec(baseDados());
-  f = fopen(path, "w");
-  if (!f) return;
   for (int i = 0; i < agTotal; i++) {
     const DvrAgendamento *a = &agLista[i];
     if (a->estado == DVR_AG_CANCELADO) continue;
-    fprintf(f, "%s\t%s\t%s\t%lld\t%lld\t%d\t%d\t%s\n",
-            a->canalId, a->canalNome, a->titulo,
-            (long long)a->ini, (long long)a->fim,
-            a->manterN, a->estado, a->arquivo);
+    int escrito = snprintf(texto + usada, cap - usada, "%s\t%s\t%s\t%lld\t%lld\t%d\t%d\t%s\n",
+                           a->canalId, a->canalNome, a->titulo,
+                           (long long)a->ini, (long long)a->fim,
+                           a->manterN, a->estado, a->arquivo);
+    if (escrito < 0 || (size_t)escrito >= cap - usada) { usada = cap; break; }
+    usada += (size_t)escrito;
   }
-  fclose(f);
+  if (usada < cap) gravarEstadoTexto(DVR_ARQ_AGENDA, texto);
+  free(texto);
 }
 
 static void salvarGravacoes(void) {
-  char path[640];
-  FILE *f;
-  arqCaminho(DVR_ARQ_GRAV, path, sizeof path);
+  size_t cap = (size_t)DVR_MAX_GRAV * (sizeof(DvrGravacao) + 64) + 1, usada = 0;
+  char *texto = malloc(cap);
+  if (!texto) return;
+  texto[0] = 0;
   criarPastaRec(baseDados());
-  f = fopen(path, "w");
-  if (!f) return;
   for (int i = 0; i < gravTotal; i++) {
     const DvrGravacao *g = &gravLista[i];
     if (g->smbEstado == DVR_SMB_REMOVIDO && !g->arquivoLocal[0] && !g->caminhoSmb[0]) continue;
-    fprintf(f, "%s\t%s\t%s\t%s\t%s\t%s\t%lld\t%lld\t%llu\t%d\t%d\t%d\n",
-            g->id, g->canalId, g->canalNome, g->titulo, g->arquivoLocal, g->caminhoSmb,
-            (long long)g->ini, (long long)g->fim, g->bytes,
-            g->manterN, g->smbEstado, g->smbTentativas);
+    int escrito = snprintf(texto + usada, cap - usada,
+                           "%s\t%s\t%s\t%s\t%s\t%s\t%lld\t%lld\t%llu\t%d\t%d\t%d\n",
+                           g->id, g->canalId, g->canalNome, g->titulo, g->arquivoLocal, g->caminhoSmb,
+                           (long long)g->ini, (long long)g->fim, g->bytes,
+                           g->manterN, g->smbEstado, g->smbTentativas);
+    if (escrito < 0 || (size_t)escrito >= cap - usada) { usada = cap; break; }
+    usada += (size_t)escrito;
   }
-  fclose(f);
+  if (usada < cap) gravarEstadoTexto(DVR_ARQ_GRAV, texto);
+  free(texto);
 }
 
 static int dividirCampos(char *linha, char **out, int max) {
@@ -503,7 +543,8 @@ static void carregarDados(void) {
     while (agTotal < DVR_MAX_AG && fgets(linha, sizeof linha, f)) {
       char *nl = strpbrk(linha, "\r\n"); if (nl) *nl = 0;
       char *c[8];
-      if (dividirCampos(linha, c, 8) >= 7) {
+      int campos = dividirCampos(linha, c, 8);
+      if (campos >= 7) {
         DvrAgendamento *a = &agLista[agTotal++];
         memset(a, 0, sizeof *a);
         snprintf(a->canalId, sizeof a->canalId, "%s", c[0]);
@@ -514,7 +555,7 @@ static void carregarDados(void) {
         a->manterN = atoi(c[5]);
         a->estado = atoi(c[6]);
         if (a->estado == DVR_AG_GRAVANDO) a->estado = DVR_AG_PENDENTE; // recovered after restart
-        if (c[7]) snprintf(a->arquivo, sizeof a->arquivo, "%s", c[7]);
+        if (campos >= 8) snprintf(a->arquivo, sizeof a->arquivo, "%s", c[7]);
       }
     }
     fclose(f);
@@ -570,10 +611,10 @@ int dvr_suportado(char *motivo, size_t n) {
   int sup = 1;
 #if defined(NV_WEBOS)
   sup = 0;
-  msg = i18n("DVR agendado e espelhamento SMB não estão disponíveis no LG webOS devido às restrições do sistema para gravação em segundo plano e SMB local.");
+  msg = i18n("Nesta TV, o webOS não permite gravar em disco nem enviar gravações pela rede.");
 #elif defined(NV_TPK)
   sup = 0;
-  msg = i18n("DVR agendado e espelhamento SMB não estão disponíveis no Samsung Tizen devido às restrições do sistema para gravação em segundo plano e SMB local.");
+  msg = i18n("Nesta TV, o Tizen não permite gravar em disco nem enviar gravações pela rede.");
 #elif defined(__EMSCRIPTEN__) || defined(_WIN32)
   sup = 0;
   msg = i18n("DVR agendado e espelhamento SMB não estão disponíveis nesta plataforma.");

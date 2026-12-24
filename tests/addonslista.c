@@ -17,6 +17,8 @@
 #include "addons.h"
 #include "plugins.h"
 #include "fontecache.h"
+#include "rede.h"
+#include "farolanel.h"
 #include "stub_perfisessao.h"
 
 // Provider discovery is tested in ondever_lookup.c. This isolated addon
@@ -27,6 +29,12 @@ void ondever_pedir(const char *id, int series, long tmdb) {
 
 int dados_gravar_leve(const char *nome, const char *conteudo) { (void)nome; (void)conteudo; return 1; }
 void sync_sujar_addons(const char *url) { (void)url; }
+RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) {
+  (void)parar; (void)usuario; return (RedePararEstado){0};
+}
+void farol_ev(FarolMod mod, int ev, int sev, int32_t a, int32_t b, const char *tok) {
+  (void)mod; (void)ev; (void)sev; (void)a; (void)b; (void)tok;
+}
 
 // ---------------------------------------------------------------- duble
 //
@@ -122,6 +130,8 @@ char *rede_baixar(const char *url, int s) {
     }
     return NULL;
   }
+  if (strstr(url, "publicdomain.test") && strstr(url, "/stream/"))
+    return strdup("{\"streams\":[]}");
   if (strstr(url, "desligado.test")) pedidosDesligado++;
   if (strstr(url, "ligado.test") && !strstr(url, "desligado.test")) pedidosLigado++;
   if (strstr(url, "lento.test")) {
@@ -734,6 +744,39 @@ int main(void) {
     conferir("130 da conta aplicados", addons_definir_lista(conta, 130), 1);
     conferir("130 da conta limitados a 128", addons_n(), 128);
     conferirTexto("ultimo dos 128 presente", addons_nome(127), "Conta 127");
+  }
+
+  // #765: a conta do relato tinha um catalogo, um addon de legendas e o
+  // Public Domain Movies. So o ultimo declara stream; para um tt fora da
+  // colecao dele a causa nao pode virar "nenhum addon de fontes instalado".
+  { AddonRemoto conta765[3];
+    memset(conta765, 0, sizeof conta765);
+    snprintf(conta765[0].nome, sizeof conta765[0].nome, "Nuvio Catalog Addon");
+    snprintf(conta765[0].url, sizeof conta765[0].url, "https://catalog.test/manifest.json");
+    conta765[0].ativo = 1;
+    snprintf(conta765[1].nome, sizeof conta765[1].nome, "OpenSubtitles v3");
+    snprintf(conta765[1].url, sizeof conta765[1].url, "https://legenda.test/manifest.json");
+    conta765[1].ativo = 1;
+    snprintf(conta765[2].nome, sizeof conta765[2].nome, "Public Domain Movies");
+    snprintf(conta765[2].url, sizeof conta765[2].url, "https://publicdomain.test/manifest.json");
+    conta765[2].ativo = 1;
+    conferir("conta 765 aplicada", addons_definir_lista(conta765, 3), 1);
+    addons_manifesto_lido(0,
+      "{\"id\":\"com.nuvio.tmdb.catalogs\",\"name\":\"Nuvio Catalog Addon\","
+      "\"resources\":[\"catalog\",{\"name\":\"meta\",\"types\":[\"movie\",\"series\"],"
+      "\"idPrefixes\":[\"tt\",\"tmdb:\"]}],\"types\":[\"movie\",\"series\"]}");
+    addons_manifesto_lido(1,
+      "{\"id\":\"org.stremio.opensubtitlesv3\",\"name\":\"OpenSubtitles v3\","
+      "\"resources\":[\"subtitles\"],\"types\":[\"movie\",\"series\"],\"idPrefixes\":[\"tt\"]}");
+    addons_manifesto_lido(2,
+      "{\"id\":\"org.stremio.pubdomainmovies\",\"name\":\"Public Domain Movies\","
+      "\"resources\":[\"catalog\",\"stream\"],\"types\":[\"movie\"],\"idPrefixes\":[\"tt\"]}");
+    conferir("catalogo da 765 nao e fonte", addons_fornece(0, ADD_STREAM), 0);
+    conferir("legendas da 765 nao e fonte", addons_fornece(1, ADD_STREAM), 0);
+    conferir("public domain da 765 e fonte", addons_fornece(2, ADD_STREAM), 1);
+    conferirTexto("public domain sem o titulo explica a lista",
+                  buscarMotivo("tt0007650"),
+                  "Public Domain Movies respondeu: não tem este título");
   }
 
   // Local JS scrapers are source providers even without Stremio add-ons.

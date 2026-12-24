@@ -1,15 +1,16 @@
-// #750: DIREITA na barra lateral abre a janela destacada (LG webOS).
+// #750: DIREITA na barra lateral nao abre a janela destacada (LG webOS).
 //
 // O QUE O TESTE PROVA, no menu.c de verdade (sem rede, sem janela):
-//   1. barra aberta (rail Padrao): CIMA/BAIXO destacam a linha; DIREITA abre
-//      a janela daquela linha — o destino muda e a barra recolhe. OK faz o
-//      mesmo; as duas teclas passam pelo mesmo escolher().
-//   2. por cima da pagina do titulo (menu_abrir_sobre, decisao do dono de
-//      03/10): DIREITA devolve o foco a pagina (a camada fica viva), e OK
-//      abre a janela destacada — a pagina fecha pelo menu_escolheu().
-//   3. na linha do destino ATUAL, DIREITA tambem confirma (a barra recolhe
-//      e a tela permanece): nao e um "nada acontece" silencioso — o app ve
-//      menu_escolheu() e decide.
+//   1. barra aberta (rail Padrao): CIMA/BAIXO destacam a linha; DIREITA so
+//      devolve o foco ao conteudo — o destino NAO muda e a barra recolhe.
+//      OK e quem confirma a linha destacada.
+//   2. por cima da pagina do titulo (menu_abrir_sobre): DIREITA continua
+//      devolvendo o foco a pagina (a camada fica viva), e OK abre a janela
+//      destacada — a pagina fecha pelo menu_escolheu().
+//   3. na linha do destino ATUAL, DIREITA tambem so recolhe: sem escolha
+//      silenciosa e sem navegar.
+//   4. no layout Dinamica (sidebar estilo Apple TV), DIREITA tambem so
+//      recolhe depois de descer para Buscar.
 //
 //   bash tests/menu_direita.sh
 #include "ajustes.h"
@@ -44,7 +45,8 @@ int main(void) {
   ajustes_dir(dir);
   menu_iniciar();
 
-  // 1. DIREITA abre a janela destacada: Inicio -> Biblioteca (pula Guia oculto).
+  // 1. DIREITA recolhe sem abrir a janela destacada, mesmo depois de descer
+  //    ate Biblioteca (pulando o Guia oculto).
   menu_definir_destino(MENU_INICIO);
   menu_fechar(); menu_abrir();
   assert(menu_aberto());
@@ -53,28 +55,29 @@ int main(void) {
   tecla(SDLK_DOWN);                    // Biblioteca
   tecla(SDLK_RIGHT);
   assert(!menu_aberto());
-  assert(menu_mudou_destino());
-  assert(menu_destino() == MENU_BIBLIOTECA);
-  puts("ok direita abre a janela destacada (Biblioteca)");
+  assert(!menu_escolheu());
+  assert(!menu_mudou_destino());
+  assert(menu_destino() == MENU_INICIO);
+  puts("ok direita recolhe sem abrir a janela destacada");
 
-  // OK faz o mesmo caminho.
-  menu_fechar(); menu_definir_destino(MENU_INICIO); menu_abrir();
+  // OK e quem confirma a linha destacada.
+  menu_abrir();
   tecla(SDLK_DOWN); tecla(SDLK_RETURN);
   assert(!menu_aberto() && menu_destino() == MENU_EXPLORAR);
-  puts("ok OK confirma a linha igual a DIREITA");
+  puts("ok OK confirma a linha destacada");
 
-  // 3. Na linha do destino atual a DIREITA confirma tambem (recolhe, sem
-  //    mudar a tela): o app ve menu_escolheu().
+  // 3. Na linha do destino atual a DIREITA tambem so recolhe: sem uma escolha
+  //    silenciosa para o app.
   assentar();
   menu_escolheu(); menu_mudou_destino();
   menu_fechar(); menu_definir_destino(MENU_INICIO); menu_abrir();
   tecla(SDLK_RIGHT);
-  assert(!menu_aberto() && menu_escolheu() && !menu_mudou_destino());
+  assert(!menu_aberto() && !menu_escolheu() && !menu_mudou_destino());
   assert(menu_destino() == MENU_INICIO);
-  puts("ok direita na linha atual confirma sem trocar a tela");
+  puts("ok direita na linha atual recolhe sem escolha silenciosa");
 
-  // 2. Por cima da pagina do titulo: DIREITA devolve o foco, a camada fica;
-  //    OK abre a janela (mesmo o destino atual) e a pagina fecha.
+  // 2. Por cima da pagina do titulo: DIREITA continua so devolvendo o foco,
+  //    a camada fica; OK abre a janela e a pagina fecha.
   assentar();
   menu_escolheu(); menu_mudou_destino();
   menu_fechar(); menu_definir_destino(MENU_INICIO);
@@ -92,6 +95,20 @@ int main(void) {
   assert(!menu_aberto() && menu_escolheu() && menu_mudou_destino());
   assert(menu_destino() == MENU_EXPLORAR);
   puts("ok por cima da pagina: direita devolve o foco, OK abre a janela");
+
+  // 4. No layout Dinamica (a barra lateral estilo Apple TV) a mesma regra
+  //    vale: descer uma vez cai em Buscar e DIREITA ainda so devolve o foco.
+  f = fopen(caminho, "a"); assert(f);
+  fputs("homeLayoutLocal 2\n", f);
+  fclose(f);
+  ajustes_dir(dir);
+  menu_iniciar();
+  menu_abrir();
+  tecla(SDLK_DOWN);                    // Buscar na ordem da Dinamica
+  tecla(SDLK_RIGHT);
+  assert(!menu_aberto() && !menu_escolheu() && !menu_mudou_destino());
+  assert(menu_destino() == MENU_INICIO);
+  puts("ok dinamica: direita recolhe sem abrir Buscar");
 
   unlink(caminho);
   { char t[700]; snprintf(t, sizeof t, "%s/ajustes.tmp", dir); unlink(t);

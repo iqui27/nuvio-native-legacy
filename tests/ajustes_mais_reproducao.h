@@ -5,6 +5,7 @@
 static int conferirMaisReproducao(void) {
   int sec = uxSecaoDe(AJ_QUALIDADE), visto[AJ_MAX_SECOES] = {0};
   for (int i = 0; i < AJ_N_TELA; i++) {
+    int s = secDoItem[i];
     if (TELA[i].tipo != IT_MAIS) continue;
     assert(!visto[secDoItem[i]]++ && maisItem[secDoItem[i]] == i);
   }

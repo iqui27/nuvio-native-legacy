@@ -16,6 +16,10 @@ assert s.count('dtsAvisoSessao++;') == 1, 'seek/retry must not reset notice hist
 a=s.index('  { static int dtsVisto;');b=s.index('  // MINIATURAS FEITAS NO APARELHO',a)
 Path(sys.argv[1]).write_text('static void dtsAvisoQuadro(Uint32 agora) {\n'+s[a:b]+'}\n')
 PY
-read -r -a flags <<< "$(pkg-config --cflags --libs sdl2)"
+if command -v pkg-config >/dev/null && pkg-config --exists sdl2; then
+  read -r -a flags <<< "$(pkg-config --cflags --libs sdl2)"
+else
+  read -r -a flags <<< "-I$(sdl2-config --prefix)/include $(sdl2-config --cflags --libs | tr '\n' ' ')"
+fi
 cc -std=c11 -Wall -Wextra -Werror -Isrc -I"$work" tests/player_dts_aviso.c "${flags[@]}" -o "$work/test"
 "$work/test"

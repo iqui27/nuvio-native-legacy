@@ -75,10 +75,11 @@ static int desenharSuperficie(GfxRect r, float foco, float a, float *tiOut) {
   }
   if (ajustes_vidro()) {
     // Acao principal: em repouso o vidro leva a lavagem e o aro do realce (e
-    // assim o tema continua visivel); em foco, a mesma pilula de vidro do
-    // Play do detalhe (realce coloridos = vidro com lavagem; branco = cheia).
+    // assim o tema continua visivel); em foco, a pilula CHEIA no realce, como
+    // na 2.0.8. A pilula de vidro com lavagem deixava o foco apagado e com
+    // degrade (dono, 14/12/2026).
     gfx_vidro_painel_acento(r, 0.5f, 0.55f, a);
-    gfx_vidro_pilula_cheia(r, 0.5f, foco, a);
+    vidroFoco(r, foco, a);
     return 2;
   }
   botao_luz(r, foco, a);

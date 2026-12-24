@@ -87,11 +87,13 @@ class NuiTimer {
             if (!timer.Tick(null, null)) Timers.Remove(timer);
     }
 }
-class Video { public void PausarPeloSistema() {} }
+class Video { public void PausarPeloSistema() {} public void AvisarFundo() {} }
+class OkRetido { public static void Soltar() {} }
 class Voice { public void Cancelar() {} }
 class Clock { public long ElapsedMilliseconds = 4190; }
 class Lifecycle : BaseApp {
-    bool jaPausou, primeiraTecla, saindo, soltou, fim, erroNaTela, pausado;
+    bool cicloOculto;
+    bool jaPausou, primeiraTecla, saindo, soltou, fim, erroNaTela, pausado, voltaPendente;
     bool JanelaUnica;
     int trocados = 2;
     Clock relogio = new Clock();

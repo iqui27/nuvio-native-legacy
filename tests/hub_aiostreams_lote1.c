@@ -58,6 +58,8 @@ void aiopair_close(void) {}
 int aiopair_state(char *s, size_t n) { if (n) s[0] = 0; return AIOPAIR_WAITING; }
 int aiopair_expected_origin(char *o, size_t n) { snprintf(o, n, "%s", host); return o[0] != 0; }
 int aiopair_take(char *a, size_t n, char *o, size_t no) { (void)a; (void)n; (void)o; (void)no; return 0; }
+uint32_t aiopair_generation(void) { return 1u; }
+int aiopair_remaining_s(uint32_t agora) { (void)agora; return 270; }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.851f; *g = 0.247f; *b = 0.710f; }
 float ajustes_acento_tinta(float *r, float *g, float *b) { ajustes_acento(r, g, b); return 0.071f; }
 void plrui_material(GfxRect r, float radius, int modal, float a) { (void)r; (void)radius; (void)modal; (void)a; }
@@ -115,6 +117,7 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, 
 }
 void txt_desenhar(TxtLinha l, float x, float y) { (void)l; (void)x; (void)y; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; lastTxtAlpha = alpha; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float alpha) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; lastTxtAlpha = alpha; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float leading, float alpha, int lines) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)alpha; (void)lines; captureText(s); return leading * 2;
 }
@@ -137,6 +140,19 @@ float plrui_dicas(const char *const *teclas, const char *const *rotulos, int n, 
 void plrui_anel(float cx, float cy, float d, int cinza, Uint32 agora, float a) { (void)cx; (void)cy; (void)d; (void)cinza; (void)agora; (void)a; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
+float gfx_px_por_unidade(void) { return 1.0f; }
+int gfx_snap_ativo(void) { return 0; }
+int gfx_mini_ativo(void) { return 0; }
+int gfx_mini_alvo(GfxMini *m, int w, int h) { (void)m; (void)w; (void)h; return 0; }
+void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc) { (void)m; (void)x0; (void)y0; (void)esc; }
+void gfx_mini_terminar(void) {}
+void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a) { (void)m; (void)r; (void)raioPx; (void)a; }
+void gfx_mini_liberar(GfxMini *m) { (void)m; }
+int layout_modo_mobile(void) { return 0; }
+void menu_avatar_d21(float x, float y, float size, float alpha) { (void)x; (void)y; (void)size; (void)alpha; }
+int txt_largura(TxtEstilo e, const char *s) { (void)e; return s ? (int)strlen(s) * 10 : 0; }
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) {}
 #undef ponteiro_alvo
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int i, int b) { (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)i; (void)b; }
 int stream_n(void) { return 0; }
@@ -180,6 +196,8 @@ const char *i18n(const char *s) { return s; }
 void teclado_abrir_com(const char *t, const char *d, int m, const char *a, const char *i) { (void)t; (void)d; (void)m; (void)a; (void)i; }
 void teclado_mascarar(int v) { (void)v; }
 void teclado_tipo(int tipo) { (void)tipo; }
+void teclado_permitir_vazio(int permitir) { (void)permitir; }
+void teclado_segredo(int liga) { (void)liga; }
 int teclado_aberto(void) { return 0; }
 void teclado_evento(const SDL_Event *e) { (void)e; }
 void teclado_atualizar(float d, Uint32 a) { (void)d; (void)a; }
@@ -271,8 +289,7 @@ static void testW1WJJAndFocusParity(void) {
 }
 
 static void testMotionContracts(void) {
-  // MV-01: 160ms cubic-bezier(0.2, 0, 0, 1) + 2-row scroll margin + 8 rows/s repeat throttle
-  assert(HUB_MV01_FOCUS_S == 0.160f);
+  // MV-01: mola de foco do app (25) + 2-row scroll margin + 8 rows/s repeat throttle
   assert(HUB_MV01_REPEAT_MS == 125u);
   mockReduced = 0;
   static AioSnapshot s; memset(&s, 0, sizeof s); s.valida = 1; s.configurada = 1; s.addons = 8;
@@ -282,8 +299,8 @@ static void testMotionContracts(void) {
   foco = 1;
   movimento(0.08f);
   float mid = focoDe(1, 0);
-  assert(mid > 0.5f && mid < 1.0f); // fast ease-out cubic-bezier(.2,0,0,1)
-  movimento(0.08f);
+  assert(mid > 0.5f && mid < 1.0f); // mola 25: 86% em 80 ms
+  for (int i = 0; i < 3; i++) movimento(0.08f);
   assert(focoDe(1, 0) == 1.0f);
 
   // Repeat throttling: 2nd repeat within <125ms must not skip rows
@@ -291,11 +308,18 @@ static void testMotionContracts(void) {
   rep.type = SDL_KEYDOWN;
   rep.key.keysym.sym = SDLK_DOWN;
   rep.key.repeat = 1;
+  // No harness o relogio e congelado (SDL_GetTicks==0), entao todo repeat e
+  // "dentro de 125ms": perfeito para provar o contrato. O primeiro repeat
+  // sempre passa (e o que estabelece a serie); o segundo, dentro da janela,
+  // nao pode pular fileira. lastRepeatMs nunca semeia aqui porque e 0 — a
+  // semeadura so existe para continuidade com relogio real na TV.
   foco = 0;
-  Uint32 now = SDL_GetTicks();
-  lastRepeatMs = now;
+  hubRepeatReset(&hubRepeat);
+  lastRepeatMs = 0;
   aioui_evento(&rep);
-  assert(foco == 0); // throttled within 125ms
+  assert(foco == 1); // primeiro repeat da serie passa
+  aioui_evento(&rep);
+  assert(foco == 1); // throttled within 125ms
 
   // MV-01 Reduced: instant swap without scroll spring lag
   mockReduced = 1;
@@ -309,20 +333,20 @@ static void testMotionContracts(void) {
   for (int i = 0; i < 40; i++) movimento(0.01f);
   mudar(FILTROS);
   movimento(0.045f);
-  assert(paginaAnterior == FONTES && corpo > 0.4f && corpo < 0.6f);
+  assert(paginaAnterior == FONTES && fabsf(corpo - 0.6f) < 0.01f);
   movimento(0.045f);
-  assert(paginaAnterior == FILTROS && corpo == 0.0f);
+  assert(paginaAnterior == FILTROS && fabsf(corpo - 0.2f) < 0.001f);
   movimento(0.220f);
   assert(paginaAnterior == FILTROS && corpo == 1.0f);
 
   mockReduced = 1;
   mudar(SAUDE);
   movimento(0.03f);
-  assert(paginaAnterior == FILTROS && fabsf(corpo - 0.5f) < 0.01f);
+  assert(paginaAnterior == FILTROS && fabsf(corpo - 0.6f) < 0.01f);
   movimento(0.03f);
-  assert(paginaAnterior == SAUDE && corpo == 0.0f);
+  assert(paginaAnterior == SAUDE && fabsf(corpo - 0.2f) < 0.001f);
   movimento(0.03f);
-  assert(paginaAnterior == SAUDE && fabsf(corpo - 0.5f) < 0.01f);
+  assert(paginaAnterior == SAUDE && fabsf(corpo - 0.6f) < 0.01f);
   movimento(0.03f);
   assert(paginaAnterior == SAUDE && corpo == 1.0f);
 
@@ -413,13 +437,10 @@ static void testR1Regressions(void) {
   snprintf(s.resultado[0].nome, sizeof s.resultado[0].nome, "MediaFusion 58 GB"); s.resultado[0].decisao = 2; s.resultado[0].rank = 1;
   s.resultado[1].decisao = 4;
 
-  // C1: hubTxtBruta and txtCor bake opaque alpha=255 in surface & pass modulated float alpha to txt_desenhar_alpha
+  // C1: hubTxtBruta bakes opaque alpha=255 in surface & passes modulated float alpha to txt_desenhar_alpha
   mockLocalFilter = 1;
   lastTxtCortaA = 0; lastTxtAlpha = 1.0f;
   hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), "alpha probe", 0.0f, 0.0f, 300.0f, NV_C_TEXT_PRIMARY, 0.25f, 0);
-  assert(lastTxtCortaA == 255 && fabsf(lastTxtAlpha - 0.25f) < 0.01f);
-  lastTxtCortaA = 0; lastTxtAlpha = 1.0f;
-  txtCor(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), "alpha probe", 0.0f, 0.0f, 300.0f, aioTexto, 0.25f, 0);
   assert(lastTxtCortaA == 255 && fabsf(lastTxtAlpha - 0.25f) < 0.01f);
 
   // C2 + C6: SAUDE monotonic IDs 0..3+histCount & PT date/metrics wording

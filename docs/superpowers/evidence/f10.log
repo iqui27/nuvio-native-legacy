@@ -1,0 +1,6 @@
+$ wsl bash tests/f10_lote1_core.sh
+ALL PASS: f10_lote1_core (UI)
+ALL PASS: f10_lote1_motor_core
+ALL PASS: f10_lote1_streams_core
+f10_lote1_core: PASS
+exit=0

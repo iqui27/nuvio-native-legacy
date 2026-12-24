@@ -440,6 +440,8 @@ int txt_largura(TxtEstilo es, const char *s) { (void)es; return s ? (int)strlen(
 TxtLinha txt_linha(TxtEstilo es, const char *s, int r, int g, int b, int a) { (void)es;(void)r;(void)g;(void)b;(void)a; return (TxtLinha){ .w = txt_largura(es, s), .h = 22 }; }
 TxtLinha txt_linha_corta(TxtEstilo es, const char *s, int r, int g, int b, int a, float max) { (void)es;(void)s;(void)r;(void)g;(void)b;(void)a; return (TxtLinha){ .w = (int)max, .h = 22 }; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l;(void)x;(void)y;(void)a; }
+float gfx_opacidade_grupo = 1.0f;
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l;(void)x;(void)y;(void)r;(void)g;(void)b;(void)a; }
 float txt_bloco_corta(TxtEstilo es, const char *s, int r, int g, int b, float x, float y, float w, float ld, float a, int ml) { (void)es;(void)s;(void)r;(void)g;(void)b;(void)x;(void)y;(void)w;(void)ld;(void)a;(void)ml; return 28.0f; }
 
 void plrui_material(GfxRect r, float ra, int m, float a) { (void)r;(void)ra;(void)m;(void)a; }
@@ -459,6 +461,12 @@ static void tecla(SDL_Keycode sym) {
   ev.type = SDL_KEYDOWN;
   ev.key.keysym.sym = sym;
   travaui_evento(&ev);
+}
+
+// T-04 r3: a Pergunta so entrega teclas ao alvo depois do marco M; o teste anda o
+// relogio dela (4 x 100 ms passam M=160 ms e M=60 ms do reduzido).
+static void pergunta_pronta(void) {
+  for (int k = 0; k < 4; k++) travaui_atualizar(0.1f, 0);
 }
 
 static void onLiberarTeste(int idxCat, int t, int e, void *ctx) {
@@ -503,6 +511,7 @@ static void ui_testes(void) {
   assert(!travaui_abrir(&stubItens[0], 0) && !travaui_aberta());
   assert(!travaui_abrir_gerenciar(idPin) && !travaui_aberta());
   assert(travaui_abrir_espera_ep(0, 1, 3) && travaui_aberta());
+  pergunta_pronta();
   // Como infantil nao tem botao Gerenciar, RIGHT + RETURN fecha (Voltar) em vez de abrir TU_GERENCIAR.
   tecla(SDLK_RIGHT);
   tecla(SDLK_RETURN);
@@ -519,6 +528,7 @@ static void ui_testes(void) {
   trava_definir_perfis(tp, 3, 1);
   assert(travaui_disponivel());
   assert(travaui_abrir_espera_ep(0, 1, 3) && travaui_aberta());
+  pergunta_pronta();
   tecla(SDLK_RIGHT);   // Gerenciar trava
   tecla(SDLK_RETURN);  // Abre PIN_DIGITANDO (NAO TU_GERENCIAR direto)
   travaui_atualizar(0.016f, 100);
@@ -531,15 +541,20 @@ static void ui_testes(void) {
   assert(travaui_aberta());
   tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_DOWN); // R_ACOES
   tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);                 // Desfazer trava
-  tecla(SDLK_SPACE);                                    // 1o SPACE pede confirmacao
+  tecla(SDLK_SPACE);                                    // 1o SPACE abre S-32 (foco em Manter)
   assert(travaui_aberta() && trava_n() == 1);
-  tecla(SDLK_SPACE);                                    // 2o SPACE confirma apagar
+  tecla(SDLK_SPACE);                                    // OK em Manter nao desfaz nada
+  assert(travaui_aberta() && trava_n() == 1);
+  tecla(SDLK_SPACE);                                    // reabre S-32
+  tecla(SDLK_RIGHT);                                    // Desfazer trava
+  tecla(SDLK_SPACE);                                    // confirma apagar
   assert(!travaui_aberta() && trava_n() == 0);
 
   // 3) Assistir mesmo assim fora do Detalhe expoe travaui_pediu_reproduzir_fora / callback.
   trava_criar("tt0001", "Severance", "", TRAVA_SEPARADOS, 0, p2, 2);
   stubDetailAberto = 0; stubPlayerAberto = 0;
   assert(travaui_abrir_espera_ep(0, 1, 4) && travaui_aberta());
+  pergunta_pronta();
   tecla(SDLK_RETURN);
   assert(!travaui_aberta());
   assert(!travaui_segura("tt0001", 0, 1, 4, NULL, NULL));
@@ -550,6 +565,7 @@ static void ui_testes(void) {
   liberaCbHits = 0;
   travaui_ao_liberar(onLiberarTeste, &liberaCbHits);
   assert(travaui_abrir_espera_ep(0, 1, 5));
+  pergunta_pronta();
   tecla(SDLK_RETURN);
   assert(liberaCbHits == 1 && liberaCbIdx == 0 && liberaCbT == 1 && liberaCbE == 5);
   travaui_ao_liberar(NULL, NULL);

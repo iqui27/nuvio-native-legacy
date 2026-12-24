@@ -80,7 +80,9 @@ void ajustes_abrir_na_secao(int s);
 // O "Reconectar" do modal do Trakt na ilha (02/10): pousa na linha do Trakt,
 // onde o OK comeca o pareamento.
 void ajustes_abrir_no_trakt(void);
+void ajustes_abrir_no_simkl(void);   // D4-06: o Conectar Simkl dos Salvos
 void ajustes_abrir_no_gosto(void);
+void ajustes_abrir_na_permissao_sense(void);
 // O atalho do More da pagina do titulo: a proxima abertura foca Page style.
 void ajustes_abrir_no_estilo_pagina(void);
 // Fontes e addons > Escolha da fonte, na linha "Espera pelos add-ons": o destino
@@ -316,6 +318,7 @@ int  ajustes_vidro(void);
 int  ajustes_vidro_contorno(void);
 // Accent focus is independent of glass: tinted glass or a solid tinted plate.
 int  ajustes_foco_acento(void);
+int  ajustes_brilho_cartao(void);   // brilho atras do cartao em foco na Home (local, Ligado)
 // Ajustes > Conta, "Usar os addons do perfil principal" (padrao ligado): o
 // perfil que nao e o principal le os addons do principal. Ver perfis_ativo_addons.
 int  ajustes_addons_do_principal(void);
@@ -608,6 +611,7 @@ int ajustes_detalhe_progresso_trilha(void);
 #define PAGINA_ESTILO_PALCO   2
 #define PAGINA_ESTILO_VITRINE 3
 int ajustes_pagina_estilo(void);
+const char *ajustes_pagina_estilo_nome(void);   // chave i18n ("Vitrine")
 float ajustes_detalhe_veu(void);
 int   ajustes_trailer_auto(void);      // trailer mudo no fundo da pagina de titulo
 int   ajustes_trailer_hero(void);      // trailer no destaque da home
@@ -693,6 +697,9 @@ int   ajustes_det_espaco(void);     // title page row spacing: 0 Compacto, 1 Nor
 float ajustes_escala_texto(void);   // 0,85..1,3 (Escala de texto e componentes); 1 = de sempre
 // Settings only: 0.8/0.9/1.0, default 0.9; independent of global UI zoom.
 float ajustes_tamanho_ajustes(void);
+// Gerenciar add-ons e Plugins na TV: fundo, trilho, caminho e ilhas (ajustes_subpag.inc).
+void  ajustes_subpag_moldura(int plugins, const char *const *cam, int n, GfxRect *lista, GfxRect *insp);
+int   ajustes_tv(void);   // a TV deitada, onde as folhas saem do relogio (folhatv.h)
 // #339: 1 = Settings as a single stacked list (Ajustes › Aparência › Layout dos Ajustes). LOCAL.
 int   ajustes_layout_lista(void);
 int   ajustes_esconder_logo_trailer(void);   // 1 = hide the corner title logo while a trailer plays
@@ -748,7 +755,7 @@ int   ajustes_perdi(void);
 const char *ajustes_perdi_chave(void);
 void ajustes_gemini_recarregar(void);   // gemini.txt mudou por outra tela (pecatv)
 int   ajustes_legenda_ass_peso(void);        // ASSPESO_* (asspeso.h): 0 Automatico, 1 Sempre completo, 2 Texto simples (local, fora do .tpk)
-int   ajustes_legenda_evitar_sdh(void);      // #743: 1 = auto-pick skips SDH/CC tracks (local, default off)
+int   ajustes_legenda_evitar_sdh(void);      // #743: 1 = auto-pick skips SDH/CC; parser strips SDH text if one is loaded
 int   ajustes_ass_motor(void);               // .tpk: 1 = motor novo de ASS (padrao), 0 = motor antigo
 int   ajustes_tb_pro(void);
 int   ajustes_leg_queimar(void);
@@ -1087,6 +1094,7 @@ int ajustes_show_skip_recap(void);
 int ajustes_show_skip_credits(void);
 int ajustes_show_skip_cena(void);
 int ajustes_marcar_cena(void);   // tecla de marcar cena no player; padrao ligado
+int ajustes_intro_envio(void);    // #494: confirmar envio de marcadores apos pulo manual
 
 // FAROL (#26): diferenca de ajustes por lista branca (farolajustes.h). Para
 // cada ajuste da lista cujo valor difere do padrao de fabrica desta TV, cb

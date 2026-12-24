@@ -52,6 +52,40 @@ int main(void) {
   // Repeated searches must never retry the subtitles-only stream endpoint.
   search();
   assert(pedidosLegendaStream == 0 && subtitleRequests == 3);
+  {
+    static const char baseManifest[] =
+      "{\"id\":\"x\",\"name\":\"X\",\"version\":\"1\",\"resources\":[{\"name\":\"stream\",\"types\":[\"movie\"],\"idPrefixes\":[\"tt\"]}],"
+      "\"types\":[\"movie\"],\"idPrefixes\":[\"tt\"],\"catalogs\":[{\"type\":\"movie\",\"id\":\"top\",\"name\":\"Top\"}]}";
+    static const char *adversarial[] = {
+      "", "{", "{\"id\":", "{\"id\":\"", "{\"resources\":[",
+      "{\"id\":\"../../../x\",\"resources\":[\"stream\"]}",
+      "{\"id\":\"tt/../../x\",\"resources\":[\"stream\"]}",
+      "{\"id\":\"x\",\"resources\":0}", "{\"id\":\"x\",\"resources\":null}",
+      "{\"id\":\"x\",\"name\":\"sem fim,\"resources\":[\"stream\"]}",
+      "{\"id\":\"x\",\"types\":[\"movie\",\"series\",\"tv\",\"channel\",\"live\",\"iptv\"],\"idPrefixes\":[\"tt\"",
+      "{\"id\":\"\xff\xfe\",\"name\":\"\xc0\xaf\",\"resources\":[\"stream\"]}",
+      "{\"id\":\"x\",\"episode\":1e999,\"season\":999999999999999999999999999999}",
+      NULL
+    };
+    for (size_t n = 0; n <= sizeof baseManifest - 1; n += 11) {
+      char *truncado = malloc(n + 1);
+      memcpy(truncado, baseManifest, n); truncado[n] = 0;
+      addons_manifesto_lido(0, truncado);
+      free(truncado);
+    }
+    for (int k = 0; adversarial[k]; k++) addons_manifesto_lido(0, adversarial[k]);
+    {
+      size_t n = 200000, pre = strlen("{\"id\":\"x\",\"name\":\"");
+      char *grande = malloc(pre + n + 2);
+      memcpy(grande, "{\"id\":\"x\",\"name\":\"", pre);
+      memset(grande + pre, 'A', n);
+      grande[pre + n] = 0;
+      addons_manifesto_lido(0, grande);
+      free(grande);
+    }
+    /* Devolve o slot a um manifesto valido para nao depender de ordem. */
+    addons_manifesto_lido(0, "{\"id\":\"subs\",\"resources\":[\"subtitles\"]}");
+  }
   puts("addons_manifest_gate: manifests resolved; declared resources preserved");
   return 0;
 }

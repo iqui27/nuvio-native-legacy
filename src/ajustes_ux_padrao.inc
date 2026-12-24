@@ -43,7 +43,8 @@
   0,                /* desfoque da barra moderna: ligado (perfil) */
   0,                /* mostrar destaque: ligado */
   0,                /* catalogos do destaque: leitura */
-  0,                /* fundo da escolha de perfil: automatico (padrao de fabrica, #90) */
+  /* fundo da escolha de perfil: automatico (padrao de fabrica, #90) */
+  PS_FUNDO_LISTRAS, /* Fluxo00 na 2.1. Os indices persistidos dos cinco fundos continuam iguais. */
   0,                /* local do descobrir: na busca */
   // DESLIGADO por padrao: o cartaz ja traz o titulo impresso na arte, e repetir
   // o nome logo abaixo e a mesma informacao duas vezes ocupando altura de
@@ -457,4 +458,4 @@
   0, /* Remover kit de Home: acao */
   1, /* Downmix estéreo Android: desligado (V_LIGA: 1 = off) */
   0, /* Progresso da temporada: barras */
-  0, /* Estilo de página: Órbita */
+  0, /* Estilo de página: Vitrine (17/12/2026; 1 = Órbita) */

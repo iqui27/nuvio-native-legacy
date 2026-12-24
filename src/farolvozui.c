@@ -2,14 +2,15 @@
 // (ADENDO-2.1.md #31 e #32). Ver farolvozui.h.
 // Sem armazenamento por thread, sem printf/log de frase/token/perfil.
 #include "farolvozui.h"
+#include "farolfoco.h"
+#include "textopeso.h"
+#include "farolvozmov.h"
 #include "farolachaui.h"
 #include "farolbusca.h"
 #include "farolbuscaparse.h"
 #include "faroltexto.h"
 #include "ajustes.h"
-#include "anim.h"
 #include "arteurl.h"
-#include "botoes.h"
 #include "celular.h"
 #include "entrada_texto.h"
 #include "gfx.h"
@@ -30,26 +31,35 @@
 #else
 #define FV_SEM_GL 0
 #include "qrtex.h"
+#include "modal21_topo.h"
 #endif
 
-// Ganchos fracos para testes isolados que nao linkam celular.c / qr.c / gfx.c.
+/* O C4 instala o receptor, as rotas de tela e o renderer juntos. Nos
+ * builds Apple a entrada pelo celular já está desativada em modoCel().
+ * O linker Mach-O exige a definição mesmo para os extern fracos. */
+#if !defined(__APPLE__)
+extern int companionui_busca_ativa(void) __attribute__((weak));
+extern int companionui_busca_folha(void) __attribute__((weak));
+extern int companionui_busca_evento(const SDL_Event *e) __attribute__((weak));
+extern int companionui_busca_atualizar(float dt, Uint32 agora, int *abriu, int *voltar) __attribute__((weak));
+extern void companionui_busca_desenhar(Uint32 agora, float alpha) __attribute__((weak));
+extern void companionui_busca_reset(void) __attribute__((weak));
+#endif
+
+// Ganchos fracos para testes isolados que nao linkam celular.c / qr.c.
+#if FV_SEM_GL
 __attribute__((weak)) int celular_disponivel(void) { return 0; }
 __attribute__((weak)) int celular_abrir_digitar(const char *t) { (void)t; return 0; }
 __attribute__((weak)) void celular_fechar(void) {}
 __attribute__((weak)) int celular_estado(void) { return CEL_PARADO; }
+__attribute__((weak)) int celular_conectado(void) { return 0; }
 __attribute__((weak)) const char *celular_url(void) { return ""; }
 __attribute__((weak)) int celular_pegar(char *dst, size_t n) { (void)dst; (void)n; return 0; }
 __attribute__((weak)) int qr_gerar(Qr *q, const char *texto) { (void)q; (void)texto; return 0; }
 __attribute__((weak)) int texto_sistema_voz_pelo_teclado(void) { return 0; }
+#endif
 
-#define FV_MARGEM   120.0f
-#define FV_PAINEL_Y 290.0f
-#define FV_PAINEL_W 1680.0f
-#define FV_PAINEL_H 320.0f
-#define FV_BOTOES_Y 680.0f
-#define FV_PULSO_MS 1400.0f
-#define FV_QR_LADO  248.0f
-#define FV_QR_MOLD  12.0f
+#define NV_FV_QR_AJUDA_MS 20000u
 
 // Overrides deterministicos de teste (preservados em farolvozui_reset, igual teclado_teste_modos).
 static int forcaVoz = -1;
@@ -62,15 +72,14 @@ static struct {
   int            voltaFase;
   int            foco;
   uint64_t       buscaGeracao;
-  float          nivelVoz;
-  float          pulsoMs;
-  float          animConf;
-  float          animFalar;
-  float          animAlt;
-  float          animVoltar;
+  float          entradaMs;
   int            celAberto;
-  int            qrPronto;
+  int            samsungVoz;
+  int            qrCronometro;
+  int            qrAjuda;
+  Uint32         qrInicio;
   GLuint         qrTex;
+  Qr             qr;
   char           qrUrl[QR_MAX_BYTES + 1];
   char           parcial[FAROL_BUSCA_FRASE_BYTES];
   char           frase[FAROL_BUSCA_FRASE_BYTES];
@@ -108,17 +117,32 @@ static int modoCel(void) {
 #endif
 }
 
+static int companionTemReceptor(void) {
+#if defined(__APPLE__)
+  return 0;
+#else
+  return companionui_busca_ativa && companionui_busca_folha &&
+         companionui_busca_evento && companionui_busca_atualizar &&
+         companionui_busca_desenhar && companionui_busca_reset;
+#endif
+}
+
+static FarolVozModo modoCelular(void) {
+  if (!modoCel()) return FV_MODO_NENHUM;
+  return companionTemReceptor() ? FV_MODO_COMPANION : FV_MODO_QR;
+}
+
 static FarolVozModo modoPrimario(void) {
   if (modoVoz()) return FV_MODO_VOZ;
   if (modoIme()) return FV_MODO_IME;
-  if (modoCel()) return FV_MODO_QR;
-  return FV_MODO_NENHUM;
+  return modoCelular();
 }
 
 static int modoDisponivel(FarolVozModo m) {
   if (m == FV_MODO_VOZ) return modoVoz();
   if (m == FV_MODO_IME) return modoIme();
   if (m == FV_MODO_QR)  return modoCel();
+  if (m == FV_MODO_COMPANION) return modoCelular() == FV_MODO_COMPANION;
   return 0;
 }
 
@@ -128,24 +152,22 @@ static FarolVozModo modoRefazer(void) {
 }
 
 static FarolVozModo modoAlternativo(void) {
-  FarolVozModo cur;
-  if (modoVoz()) return FV_MODO_NENHUM;
-  if (!modoIme() || !modoCel()) return FV_MODO_NENHUM;
-  cur = modoRefazer();
-  if (cur == FV_MODO_IME) return FV_MODO_QR;
-  if (cur == FV_MODO_QR)  return FV_MODO_IME;
+  if (modoVoz() || !modoIme()) return FV_MODO_NENHUM;
+  FarolVozModo cur = modoRefazer();
+  if (cur == FV_MODO_IME) return modoCelular();
+  if (cur == FV_MODO_QR || cur == FV_MODO_COMPANION) return FV_MODO_IME;
   return FV_MODO_NENHUM;
 }
 
 static const char *rotuloModo(FarolVozModo m) {
   if (m == FV_MODO_IME) return FT_ACAO_TECLADO_TV;
-  if (m == FV_MODO_QR)  return FT_ACAO_DIGITAR_CELULAR;
+  if (m == FV_MODO_QR || m == FV_MODO_COMPANION) return FT_ACAO_DIGITAR_CELULAR;
   return FT_ACAO_FALAR;
 }
 
 static const char *iconeModo(FarolVozModo m) {
   if (m == FV_MODO_IME) return "aj_keyboard";
-  if (m == FV_MODO_QR)  return "aj_smartphone";
+  if (m == FV_MODO_QR || m == FV_MODO_COMPANION) return "aj_smartphone";
   return "aj_mic";
 }
 
@@ -195,7 +217,7 @@ static void destruirQrTex(void) {
   V.qrTex = 0;
 #endif
   V.qrUrl[0] = '\0';
-  V.qrPronto = 0;
+  memset(&V.qr, 0, sizeof V.qr);
 }
 
 static void fecharCelular(void) {
@@ -206,29 +228,43 @@ static void fecharCelular(void) {
   destruirQrTex();
 }
 
-static void aplicarAnimacoesImediatas(void) {
-  V.animConf   = (V.foco == FV_FOCO_CONFIRMAR) ? 1.0f : 0.0f;
-  V.animFalar  = (V.foco == FV_FOCO_FALAR)     ? 1.0f : 0.0f;
-  V.animAlt    = (V.foco == FV_FOCO_ALT)       ? 1.0f : 0.0f;
-  V.animVoltar = (V.foco == FV_FOCO_VOLTAR)    ? 1.0f : 0.0f;
+static void limparTransicao(void) {
+  V.entradaMs = FV_ENTRADA_MS;
+}
+
+static void iniciarTransicao(void) {
+  V.entradaMs = ajustes_animacoes_reduzidas() ? FV_ENTRADA_MS : 0.0f;
 }
 
 static int montarBotoesFoco(int ids[4]) {
   int n = 0;
-  if (V.estado == FV_OUVINDO || V.estado == FV_BUSCANDO) {
-    ids[n++] = FV_FOCO_VOLTAR;
-  } else if (V.estado == FV_DIGITANDO || V.estado == FV_QR) {
-    ids[n++] = FV_FOCO_VOLTAR;
-    if (modoAlternativo() != FV_MODO_NENHUM) ids[n++] = FV_FOCO_ALT;
-  } else if (V.estado == FV_REVISAO) {
-    ids[n++] = FV_FOCO_CONFIRMAR;
-    if (modoRefazer() != FV_MODO_NENHUM) ids[n++] = FV_FOCO_FALAR;
-    if (modoAlternativo() != FV_MODO_NENHUM) ids[n++] = FV_FOCO_ALT;
-    ids[n++] = FV_FOCO_VOLTAR;
-  } else if (V.estado == FV_AVISO) {
-    if (modoRefazer() != FV_MODO_NENHUM) ids[n++] = FV_FOCO_FALAR;
-    if (modoAlternativo() != FV_MODO_NENHUM) ids[n++] = FV_FOCO_ALT;
-    ids[n++] = FV_FOCO_VOLTAR;
+  switch (V.estado) {
+    case FV_OUVINDO:
+    case FV_BUSCANDO:
+      ids[n++] = FV_FOCO_VOLTAR;
+      break;
+    case FV_DIGITANDO:
+      if (V.samsungVoz) ids[n++] = FV_FOCO_FALAR;
+      ids[n++] = FV_FOCO_VOLTAR;
+      if (modoAlternativo() != FV_MODO_NENHUM) ids[n++] = FV_FOCO_ALT;
+      break;
+    case FV_QR:
+    case FV_QR_LOCAL:
+      if (V.qrAjuda) ids[n++] = FV_FOCO_FALAR;
+      ids[n++] = FV_FOCO_VOLTAR;
+      if (modoAlternativo() != FV_MODO_NENHUM) ids[n++] = FV_FOCO_ALT;
+      break;
+    case FV_REVISAO:
+      ids[n++] = FV_FOCO_CONFIRMAR;
+      ids[n++] = FV_FOCO_VOLTAR;
+      break;
+    case FV_AVISO:
+      if (modoRefazer() != FV_MODO_NENHUM) ids[n++] = FV_FOCO_FALAR;
+      if (modoAlternativo() != FV_MODO_NENHUM) ids[n++] = FV_FOCO_ALT;
+      ids[n++] = FV_FOCO_VOLTAR;
+      break;
+    case FV_INATIVO:
+      break;
   }
   return n;
 }
@@ -257,13 +293,13 @@ static int abrirAchadosCoerente(void) {
 
 static void entrarAviso(const char *msg) {
   FarolVozModo ref = modoRefazer();
+  limparTransicao();
   V.estado = FV_AVISO;
   snprintf(V.aviso, sizeof V.aviso, "%s",
            (msg && msg[0]) ? msg : "O ditado não respondeu. Tente de novo ou digite.");
   if (ref != FV_MODO_NENHUM) V.foco = FV_FOCO_FALAR;
   else if (modoAlternativo() != FV_MODO_NENHUM) V.foco = FV_FOCO_ALT;
   else V.foco = FV_FOCO_VOLTAR;
-  if (ajustes_animacoes_reduzidas()) aplicarAnimacoesImediatas();
 }
 
 static void iniciarEscuta(void) {
@@ -271,13 +307,10 @@ static void iniciarEscuta(void) {
   if (V.estado == FV_DIGITANDO) st_fechar(ST_BUSCA);
   zerarFrases();
   V.modo = FV_MODO_VOZ;
-  V.nivelVoz = 0.0f;
-  V.pulsoMs = 0.0f;
   st_voz_teclado_inicial("");
   if (st_voz_iniciar(ST_BUSCA)) {
     V.estado = FV_OUVINDO;
     V.foco = FV_FOCO_VOLTAR;
-    if (ajustes_animacoes_reduzidas()) aplicarAnimacoesImediatas();
   } else {
     const char *av = st_aviso();
     entrarAviso(av && av[0] ? av : "O ditado não respondeu. Tente de novo ou digite.");
@@ -290,9 +323,8 @@ static void iniciarIme(void) {
   if (V.estado == FV_OUVINDO || V.estado == FV_DIGITANDO) st_fechar(ST_BUSCA);
   zerarFrases();
   V.modo = FV_MODO_IME;
-  V.nivelVoz = 0.0f;
-  V.pulsoMs = 0.0f;
-  if (modoTecladoPorVoz()) {
+  V.samsungVoz = modoTecladoPorVoz();
+  if (V.samsungVoz) {
     st_voz_teclado_inicial("");
     ok = st_voz_iniciar(ST_BUSCA);
   } else {
@@ -301,54 +333,76 @@ static void iniciarIme(void) {
   }
   if (ok) {
     V.estado = FV_DIGITANDO;
-    V.foco = FV_FOCO_VOLTAR;
-    if (ajustes_animacoes_reduzidas()) aplicarAnimacoesImediatas();
+    V.foco = V.samsungVoz ? FV_FOCO_FALAR : FV_FOCO_VOLTAR;
   } else {
     const char *av = st_aviso();
     entrarAviso(av && av[0] ? av : "O teclado do sistema não abriu.");
   }
 }
 
-static void iniciarQr(void) {
-  const char *u;
-  Qr q;
+static int abrirSalaQr(void) {
+  if (modoCel() && celular_abrir_digitar(FT_DIGITE_CELULAR)) {
+    V.celAberto = 1;
+    const char *u = celular_url();
+    if (u && u[0] && qr_gerar(&V.qr, u)) {
+      copiarUtf8Seguro(V.qrUrl, sizeof V.qrUrl, u);
+      return 1;
+    }
+  }
+  fecharCelular();
+  V.modo = FV_MODO_QR;
+  entrarAviso("Sem rede local. Conecte a TV ao Wi-Fi e aperte OK.");
+  return 0;
+}
+
+static void iniciarQr(FarolVozModo modo) {
   if (V.estado == FV_OUVINDO || V.estado == FV_DIGITANDO) st_fechar(ST_BUSCA);
   fecharCelular();
   zerarFrases();
-  V.modo = FV_MODO_QR;
-  V.nivelVoz = 0.0f;
-  V.pulsoMs = 0.0f;
-  if (!celular_abrir_digitar(FT_DIGITE_CELULAR)) {
-    entrarAviso("Sem rede local. Conecte a TV ao Wi-Fi e aperte OK.");
-    return;
-  }
-  V.celAberto = 1;
-  u = celular_url();
-  if (!u || !u[0] || !qr_gerar(&q, u)) {
-    fecharCelular();
-    entrarAviso("Sem rede local. Conecte a TV ao Wi-Fi e aperte OK.");
-    return;
-  }
-  V.qrPronto = 1;
-  V.estado = FV_QR;
+  V.modo = modo;
+  V.qrCronometro = V.qrAjuda = 0;
+  V.estado = modo == FV_MODO_QR && companionTemReceptor() ? FV_QR_LOCAL : FV_QR;
   V.foco = FV_FOCO_VOLTAR;
-  if (ajustes_animacoes_reduzidas()) aplicarAnimacoesImediatas();
+  /* O C4 tenta o convite antes de a Folha abrir uma sala na rede local. */
+  if (modo == FV_MODO_QR) abrirSalaQr();
 }
 
 static void iniciarModo(FarolVozModo m) {
+  limparTransicao();
   if (m == FV_MODO_VOZ) iniciarEscuta();
   else if (m == FV_MODO_IME) iniciarIme();
-  else if (m == FV_MODO_QR)  iniciarQr();
+  else if (m == FV_MODO_QR || m == FV_MODO_COMPANION) iniciarQr(m);
+}
+
+static void entrarRevisao(const char *frase) {
+  char norm[FAROL_BUSCA_FRASE_BYTES];
+  if (!normalizarFrase200(frase, norm, sizeof norm)) {
+    entrarAviso("Não entendi. Tente de novo.");
+    return;
+  }
+  if (V.estado == FV_OUVINDO || V.estado == FV_DIGITANDO ||
+      V.estado == FV_QR || V.estado == FV_QR_LOCAL)
+    iniciarTransicao();
+  copiarUtf8Seguro(V.frase, sizeof V.frase, norm);
+  memset(V.parcial, 0, sizeof V.parcial);
+  V.estado = FV_REVISAO;
+  V.foco = FV_FOCO_CONFIRMAR;
+}
+
+static void cancelarBuscaDaFolha(void) {
+  FarolBuscaInfo info;
+  farolbusca_estado(&info);
+  if (info.geracao == V.buscaGeracao) farolbusca_cancelar();
 }
 
 static void cancelarTudo(void) {
   if (V.estado == FV_OUVINDO || V.estado == FV_DIGITANDO) st_fechar(ST_BUSCA);
-  else if (V.estado == FV_BUSCANDO) farolbusca_cancelar();
+  else if (V.estado == FV_BUSCANDO) cancelarBuscaDaFolha();
   fecharCelular();
   V.estado = FV_INATIVO;
   V.modo = FV_MODO_NENHUM;
   V.buscaGeracao = 0;
-  V.nivelVoz = 0.0f;
+  limparTransicao();
   zerarFrases();
 }
 
@@ -369,15 +423,15 @@ static void confirmarBusca(int *pediuVoltar, int *abriuAchados) {
     if (abrirAchadosCoerente()) {
       V.estado = FV_INATIVO;
       V.modo = FV_MODO_NENHUM;
+      limparTransicao();
       zerarFrases();
       if (abriuAchados) *abriuAchados = 1;
       return;
     }
   }
+  iniciarTransicao();
   V.estado = FV_BUSCANDO;
-  V.pulsoMs = 0.0f;
   V.foco = FV_FOCO_VOLTAR;
-  if (ajustes_animacoes_reduzidas()) aplicarAnimacoesImediatas();
 }
 
 void farolvozui_teste_modos(int voz, int ime, int cel) {
@@ -387,7 +441,7 @@ void farolvozui_teste_modos(int voz, int ime, int cel) {
 }
 
 int farolvozui_disponivel(void) {
-  return (modoVoz() || modoIme() || modoCel()) ? 1 : 0;
+  return modoPrimario() != FV_MODO_NENHUM;
 }
 
 const char *farolvozui_rotulo_botao(void) {
@@ -432,9 +486,10 @@ const char *farolvozui_aviso(void) {
 
 void farolvozui_reset(void) {
   st_fechar(ST_BUSCA);
-  if (V.estado == FV_BUSCANDO) farolbusca_cancelar();
+  if (V.estado == FV_BUSCANDO) cancelarBuscaDaFolha();
   fecharCelular();
   memset(&V, 0, sizeof V);
+  V.entradaMs = FV_ENTRADA_MS;
 }
 
 int farolvozui_abrir(int voltaFase) {
@@ -455,7 +510,6 @@ int farolvozui_abrir_texto(const char *texto, int voltaFase) {
   snprintf(V.frase, sizeof V.frase, "%s", norm);
   V.estado = FV_REVISAO;
   V.foco = FV_FOCO_CONFIRMAR;
-  if (ajustes_animacoes_reduzidas()) aplicarAnimacoesImediatas();
   return 1;
 }
 
@@ -489,36 +543,18 @@ void farolvozui_evento(const SDL_Event *e, int *pediuVoltar, int *abriuAchados) 
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER ||
       (k == SDLK_SPACE && V.estado != FV_DIGITANDO)) {
     if (e->key.repeat) return;
-    if (V.estado == FV_OUVINDO || V.estado == FV_BUSCANDO) {
+    int ids[4], n = montarBotoesFoco(ids), valido = 0;
+    for (int i = 0; i < n; i++) if (ids[i] == V.foco) valido = 1;
+    if (!valido) return;
+    if (V.foco == FV_FOCO_CONFIRMAR) {
+      confirmarBusca(pediuVoltar, abriuAchados);
+    } else if (V.foco == FV_FOCO_ALT) {
+      iniciarModo(modoAlternativo());
+    } else if (V.foco == FV_FOCO_FALAR) {
+      iniciarModo(modoRefazer());
+    } else {
       cancelarTudo();
       if (pediuVoltar) *pediuVoltar = 1;
-    } else if (V.estado == FV_DIGITANDO || V.estado == FV_QR) {
-      if (V.foco == FV_FOCO_ALT && modoAlternativo() != FV_MODO_NENHUM) {
-        iniciarModo(modoAlternativo());
-      } else {
-        cancelarTudo();
-        if (pediuVoltar) *pediuVoltar = 1;
-      }
-    } else if (V.estado == FV_REVISAO) {
-      if (V.foco == FV_FOCO_CONFIRMAR) {
-        confirmarBusca(pediuVoltar, abriuAchados);
-      } else if (V.foco == FV_FOCO_FALAR && modoRefazer() != FV_MODO_NENHUM) {
-        iniciarModo(modoRefazer());
-      } else if (V.foco == FV_FOCO_ALT && modoAlternativo() != FV_MODO_NENHUM) {
-        iniciarModo(modoAlternativo());
-      } else {
-        cancelarTudo();
-        if (pediuVoltar) *pediuVoltar = 1;
-      }
-    } else if (V.estado == FV_AVISO) {
-      if (V.foco == FV_FOCO_FALAR && modoRefazer() != FV_MODO_NENHUM) {
-        iniciarModo(modoRefazer());
-      } else if (V.foco == FV_FOCO_ALT && modoAlternativo() != FV_MODO_NENHUM) {
-        iniciarModo(modoAlternativo());
-      } else {
-        cancelarTudo();
-        if (pediuVoltar) *pediuVoltar = 1;
-      }
     }
     return;
   }
@@ -533,137 +569,72 @@ void farolvozui_evento(const SDL_Event *e, int *pediuVoltar, int *abriuAchados) 
 }
 
 void farolvozui_atualizar(float dt, Uint32 agora, int *abriuAchados, int *pediuVoltar) {
-  int red = ajustes_animacoes_reduzidas();
-  (void)agora;
   if (abriuAchados) *abriuAchados = 0;
   if (pediuVoltar) *pediuVoltar = 0;
   if (V.estado == FV_INATIVO) return;
 
-  if (red) {
-    aplicarAnimacoesImediatas();
-    V.pulsoMs = 0.0f;
-  } else {
-    float aConf = (V.foco == FV_FOCO_CONFIRMAR) ? 1.0f : 0.0f;
-    float aFal  = (V.foco == FV_FOCO_FALAR)     ? 1.0f : 0.0f;
-    float aAlt  = (V.foco == FV_FOCO_ALT)       ? 1.0f : 0.0f;
-    float aVol  = (V.foco == FV_FOCO_VOLTAR)    ? 1.0f : 0.0f;
-    V.animConf   = anim_mola(V.animConf, aConf, dt, aConf > V.animConf ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
-    V.animFalar  = anim_mola(V.animFalar, aFal, dt, aFal > V.animFalar ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
-    V.animAlt    = anim_mola(V.animAlt, aAlt, dt, aAlt > V.animAlt ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
-    V.animVoltar = anim_mola(V.animVoltar, aVol, dt, aVol > V.animVoltar ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
-    V.pulsoMs    = fmodf(V.pulsoMs + (dt > 0.0f ? dt * 1000.0f : 0.0f), FV_PULSO_MS);
-  }
-
-  if (V.estado == FV_OUVINDO) {
+  V.entradaMs = fv_avancar(V.entradaMs, dt, ajustes_animacoes_reduzidas());
+  if (V.estado == FV_OUVINDO || V.estado == FV_DIGITANDO) {
     char buf[NV_ARTE_URL_MAX + 1];
     int valorRec = 0;
     int r = st_ler_valor(ST_BUSCA, buf, sizeof buf, &valorRec);
-    float nv = st_nivel();
-    V.nivelVoz = red ? nv : anim_mola(V.nivelVoz, nv, dt, 18.0f);
-
-    if (r == ST_TEXTO) {
-      if (valorRec) copiarUtf8Seguro(V.parcial, sizeof V.parcial, buf);
+    if (r == ST_TEXTO && valorRec) {
+      copiarUtf8Seguro(V.parcial, sizeof V.parcial, buf);
     } else if (r == ST_FIM) {
-      char norm[FAROL_BUSCA_FRASE_BYTES];
       st_fechar(ST_BUSCA);
-      if (normalizarFrase200(buf, norm, sizeof norm)) {
-        snprintf(V.frase, sizeof V.frase, "%s", norm);
-        V.parcial[0] = '\0';
-        V.estado = FV_REVISAO;
-        V.foco = FV_FOCO_CONFIRMAR;
-        if (red) aplicarAnimacoesImediatas();
-      } else {
-        entrarAviso("Não entendi. Tente de novo.");
-      }
-    } else if (r == ST_PEDE_TECLADO) {
+      entrarRevisao(buf);
+    } else if (V.estado == FV_OUVINDO && r == ST_PEDE_TECLADO) {
       st_ime_tipo(ST_IME_TEXTO);
       if (st_ime_disponivel() && st_ime_abrir(ST_BUSCA, V.parcial, FAROL_BUSCA_FRASE_MAX)) {
         V.estado = FV_DIGITANDO;
         V.modo = FV_MODO_IME;
+        V.samsungVoz = 0;
         V.foco = FV_FOCO_VOLTAR;
-        if (red) aplicarAnimacoesImediatas();
-        return;
+      } else {
+        st_fechar(ST_BUSCA);
+        entrarAviso(st_aviso());
       }
-      st_fechar(ST_BUSCA);
-      entrarAviso(st_aviso());
     } else if (r == ST_CANCELOU) {
       const char *av = st_aviso();
       st_fechar(ST_BUSCA);
-      if (av && av[0]) {
-        entrarAviso(av);
-      } else {
-        V.estado = FV_INATIVO;
-        V.modo = FV_MODO_NENHUM;
-        zerarFrases();
+      if (av && av[0]) entrarAviso(av);
+      else {
+        cancelarTudo();
         if (pediuVoltar) *pediuVoltar = 1;
       }
     }
     return;
   }
 
-  if (V.estado == FV_DIGITANDO) {
-    char buf[NV_ARTE_URL_MAX + 1];
-    int valorRec = 0;
-    int r = st_ler_valor(ST_BUSCA, buf, sizeof buf, &valorRec);
-    if (r == ST_TEXTO) {
-      if (valorRec) copiarUtf8Seguro(V.parcial, sizeof V.parcial, buf);
-    } else if (r == ST_FIM) {
-      char norm[FAROL_BUSCA_FRASE_BYTES];
-      st_fechar(ST_BUSCA);
-      if (normalizarFrase200(buf, norm, sizeof norm)) {
-        snprintf(V.frase, sizeof V.frase, "%s", norm);
-        V.parcial[0] = '\0';
-        V.estado = FV_REVISAO;
-        V.foco = FV_FOCO_CONFIRMAR;
-        if (red) aplicarAnimacoesImediatas();
-      } else {
-        entrarAviso("Não entendi. Tente de novo.");
-      }
-    } else if (r == ST_CANCELOU) {
-      const char *av = st_aviso();
-      st_fechar(ST_BUSCA);
-      if (av && av[0]) {
-        entrarAviso(av);
-      } else {
-        V.estado = FV_INATIVO;
-        V.modo = FV_MODO_NENHUM;
-        zerarFrases();
-        if (pediuVoltar) *pediuVoltar = 1;
-      }
-    }
-    return;
-  }
-
-  if (V.estado == FV_QR) {
+  if (V.estado == FV_QR || V.estado == FV_QR_LOCAL) {
+#if !defined(__APPLE__)
+    if (V.modo == FV_MODO_COMPANION && companionui_busca_ativa()) return;
+#endif
+    if (!V.celAberto && !abrirSalaQr()) return;
     char buf[CEL_CORPO_MAX + 1];
     if (celular_pegar(buf, sizeof buf)) {
-      char norm[FAROL_BUSCA_FRASE_BYTES];
-      int ok = normalizarFrase200(buf, norm, sizeof norm);
-      memset(buf, 0, sizeof buf);
       fecharCelular();
-      if (ok) {
-        snprintf(V.frase, sizeof V.frase, "%s", norm);
-        V.parcial[0] = '\0';
-        V.estado = FV_REVISAO;
-        V.foco = FV_FOCO_CONFIRMAR;
-        if (red) aplicarAnimacoesImediatas();
-      } else {
-        entrarAviso("Não entendi. Tente de novo.");
-      }
+      entrarRevisao(buf);
+      memset(buf, 0, sizeof buf);
       return;
     }
-    {
-      int est = celular_estado();
-      if (est == CEL_EXPIROU) {
-        fecharCelular();
-        entrarAviso("O endereço expirou. Aperte OK para gerar outro.");
-      } else if (est == CEL_FALHOU) {
-        fecharCelular();
-        entrarAviso("Endereço bloqueado por tentativas erradas. Aperte OK para gerar outro.");
-      } else if (est == CEL_PARADO) {
-        fecharCelular();
-        entrarAviso("Sem rede local. Conecte a TV ao Wi-Fi e aperte OK.");
-      }
+    if (!V.qrCronometro) {
+      V.qrCronometro = 1;
+      V.qrInicio = agora;
+    }
+    int est = celular_estado();
+    if (est == CEL_EXPIROU || est == CEL_FALHOU || est == CEL_PARADO) {
+      fecharCelular();
+      V.modo = FV_MODO_QR;
+      entrarAviso(est == CEL_EXPIROU ? "O endereço expirou. Aperte OK para gerar outro."
+                  : est == CEL_FALHOU ? "Endereço bloqueado por tentativas erradas. Aperte OK para gerar outro."
+                  : "Sem rede local. Conecte a TV ao Wi-Fi e aperte OK.");
+    } else if (!V.qrAjuda && !celular_conectado() && agora - V.qrInicio >= NV_FV_QR_AJUDA_MS) {
+      /* A folha de C4 só intercepta FV_QR. A ajuda E04 fica com o C5. */
+      if (V.modo == FV_MODO_COMPANION) V.estado = FV_QR_LOCAL;
+      V.modo = FV_MODO_QR;
+      V.qrAjuda = 1;
+      if (V.foco == FV_FOCO_VOLTAR) V.foco = FV_FOCO_FALAR;
     }
     return;
   }
@@ -675,272 +646,253 @@ void farolvozui_atualizar(float dt, Uint32 agora, int *abriuAchados, int *pediuV
       if (abrirAchadosCoerente()) {
         V.estado = FV_INATIVO;
         V.modo = FV_MODO_NENHUM;
+        limparTransicao();
         zerarFrases();
         if (abriuAchados) *abriuAchados = 1;
       }
-    } else if (st == FB_CANCELADO && info.geracao == V.buscaGeracao) {
+    } else if ((st == FB_CANCELADO && info.geracao == V.buscaGeracao) ||
+               info.geracao > V.buscaGeracao) {
       V.estado = FV_INATIVO;
       V.modo = FV_MODO_NENHUM;
+      limparTransicao();
       zerarFrases();
       if (pediuVoltar) *pediuVoltar = 1;
     }
   }
 }
 
+#if !FV_SEM_GL
+#include "farolvozestilo.h"
+
 static void pt_foco_voz(int id, int nada) {
   (void)nada;
   V.foco = id;
 }
 
-static void txt_em(TxtEstilo est, const char *s, float x, float y, float maxW,
-                   int r, int g, int b, float a) {
-  TxtLinha l = txt_linha_corta(est, s, r, g, b, 255, maxW);
-  txt_desenhar_alpha(l, x, y, a);
+static void linha(TxtEstilo est, const char *s, float x, float y, float w,
+                  unsigned cor, float a) {
+  TxtLinha l = txt_linha_corta_bruta(est, s, GFX_TOK_BYTES(cor), 255, w);
+  txt_desenhar_alpha(l, x, y, a * GFX_TOK_A(cor));
 }
 
-static void painel_voz(GfxRect r, float raioPx, float a) {
-  if (ajustes_vidro()) {
-    gfx_vidro_painel(r, raioPx / r.h, 0.78f, a);
+static float fraseBloco(const char *texto, float x, float y, float w, unsigned cor, float a) {
+  return fmaxf(NV_FV_FRASE_ENTRELINHA,
+               txt_bloco_corta_bruto(TXT_PAPEL_TITLE, texto, GFX_TOK_BYTES(cor),
+                                    x, y, w, NV_FV_FRASE_ENTRELINHA,
+                                    a * GFX_TOK_A(cor), NV_FV_FRASE_MAX_LINHAS));
+}
+
+static void estadoPonto(const char *texto, TxtEstilo estilo, float x, float y, float w,
+                        float lado, float gap, unsigned textoCor, unsigned pontoCor,
+                        float pulso, float a) {
+  TxtLinha l = txt_linha_corta_bruta(estilo, texto, GFX_TOK_BYTES(textoCor), 255, w - lado - gap);
+  gfx_cor((GfxRect){x, y + (l.h - lado) * 0.5f, lado, lado}, 0.5f,
+          GFX_TOK_RGB(pontoCor), GFX_TOK_A(pontoCor) * pulso * a);
+  txt_desenhar_alpha(l, x + lado + gap, y, GFX_TOK_A(textoCor) * a);
+}
+
+static const char *rotuloAcao(FarolVozEstado estado, int id) {
+  switch (id) {
+    case FV_FOCO_CONFIRMAR: return "Buscar";
+    case FV_FOCO_ALT: return rotuloModo(modoAlternativo());
+    case FV_FOCO_FALAR:
+      if (estado == FV_DIGITANDO) return "Digitar na TV";
+      return FT_ACAO_TENTAR;
+    default: return estado == FV_REVISAO ? "Descartar" : "Cancelar";
+  }
+}
+
+static void desenharBotao(GfxRect r, const char *rotulo, int foco, float a) {
+  float f = farol_foco(rotulo, foco), larg = r.w - MODAL21_BOTAO_PAD_X;
+  unsigned cor = NV_C_GLASS_FG;
+  if (f > 0.0f) {
+    float vermelho, verde, azul;
+    ajustes_acento(&vermelho, &verde, &azul);
+    gfx_cor(r, 0.5f, vermelho, verde, azul, a * f);
+    cor = (ajustes_tinta_sobre_acento() << 8) | 255u;
+  }
+  TxtLinha l0 = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, rotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg);
+  TxtLinha l1 = f > 0.0f ? txt_linha_corta_bruta(TXT_PAPEL_T22B, rotulo, GFX_TOK_BYTES(cor), 255, larg) : l0;
+  texto_peso(l0, l1, r.x + (r.w - texto_peso_larg(l0, l1, f)) * 0.5f, r.y + r.h * 0.5f, f, 1, 1, 1, a);
+}
+
+static void desenharAcoes(FarolVozEstado estado, int foco, float x, float y,
+                          float w, float a, int interativa) {
+  int ids[4], n;
+  if (estado == V.estado) n = montarBotoesFoco(ids);
+  else if (estado == FV_REVISAO) {
+    ids[0] = FV_FOCO_CONFIRMAR;
+    ids[1] = FV_FOCO_VOLTAR;
+    n = 2;
   } else {
-    gfx_cor(r, raioPx / r.h, 0.12f, 0.125f, 0.145f, 0.90f * a);
-    gfx_anel(r, raioPx / r.h, 1.0f, 1, 1, 1, 0.08f * a);
+    ids[0] = FV_FOCO_VOLTAR;
+    n = 1;
+  }
+  float larg[4];
+  const char *rot[4];
+  float soma = MODAL21_BOTAO_GAP * (n - 1);
+  for (int i = 0; i < n; i++) {
+    const char *chave = rotuloAcao(estado, ids[i]);
+    rot[i] = i18n(chave);
+    larg[i] = modal21_botao_largura(chave, NULL);
+    if (ids[i] == FV_FOCO_VOLTAR && (estado == FV_OUVINDO || estado == FV_BUSCANDO ||
+        ((estado == FV_QR || estado == FV_QR_LOCAL) && !V.qrAjuda)))
+      larg[i] = fmaxf(larg[i], NV_FV_FOLHA_LARGURA_PRIMARIA);
+    soma += larg[i];
+  }
+  if (n == 2 && estado == FV_REVISAO && soma <= w) {
+    // Preserve as duas áreas de toque, inclusive para rótulos traduzidos.
+    float disponivel = w - MODAL21_BOTAO_GAP;
+    larg[0] = fminf(disponivel - larg[1], fmaxf(larg[0], NV_FV_FOLHA_LARGURA_PRIMARIA));
+    larg[1] = disponivel - larg[0];
+  } else if (n == 2 && (estado == FV_DIGITANDO ||
+                  ((estado == FV_QR || estado == FV_QR_LOCAL) && V.qrAjuda) || estado == FV_AVISO)) {
+    modal21_botoes_dividir(w, n, larg, larg);
+  } else if (soma > w) {
+    modal21_botoes_dividir(w, n, larg, larg);
+  }
+  for (int i = 0; i < n; i++) {
+    GfxRect r = {x, y, larg[i], MODAL21_BOTAO_H};
+    desenharBotao(r, rot[i], foco == ids[i], a);
+    if (interativa) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco_voz, NULL, ids[i], 0);
+    x += r.w + MODAL21_BOTAO_GAP;
   }
 }
 
-static float pulso_voz(void) {
-  if (ajustes_animacoes_reduzidas()) return 1.0f;
-  return 0.65f + 0.35f * cosf(V.pulsoMs / FV_PULSO_MS * 6.2831853f);
+static void desenharQr(float x, float y, float a) {
+  GfxRect r = {x, y, NV_FV_QR_LADO, NV_FV_QR_LADO};
+  if (!V.qrTex && !qr_textura_q(&V.qrTex, &V.qr)) return;
+  gfx_cor(r, (float)NV_R_BADGE / r.h, GFX_TOK_RGB(NV_C_QR_PAPER), a);
+  gfx_tex_aspect_atual = 0.0f;
+  // O símbolo já traz quatro módulos de margem. O pequeno recuo evita os cantos.
+  float d = NV_FV_QR_RECUO;
+  GfxRect interior = {r.x + d, r.y + d, r.w - 2 * d, r.h - 2 * d};
+  gfx_rect(interior, V.qrTex, GFX_SNAP, 0, 0, 0, 0, 0, 0, 0, a);
 }
 
-static int prepararQrTextura(const char *url) {
-  if (!url || !url[0]) return 0;
-  if (V.qrTex && !strcmp(V.qrUrl, url)) return 1;
-#if !FV_SEM_GL
-  if (!qr_textura(&V.qrTex, url)) return 0;
-#else
-  {
-    Qr q;
-    if (!qr_gerar(&q, url)) return 0;
-    V.qrTex = 1u;
+static float corpo(FarolVozEstado estado, const char *texto, float x, float y, float w,
+                   float pulso, float aEstado, float aFrase) {
+  // Coordenadas locais da Folha. As linhas adicionais deslocam somente o corpo.
+  // Durante T5a/T5b, a frase transcrita/revisada permanece em 100% (aFrase),
+  // enquanto titulo de estado, instrucao, indicador e acoes entram em 55->100% (aEstado).
+  const unsigned fg = NV_C_GLASS_FG, claro = NV_C_GLASS_FG_88, fraco = NV_C_GLASS_FG_66;
+  float altura = 0.0f;
+  switch (estado) {
+    case FV_OUVINDO:
+    case FV_REVISAO:
+    case FV_BUSCANDO: {
+      if (aEstado > 0.0f) {
+        const char *rotulo = estado == FV_OUVINDO ? "Ouvindo" :
+                             estado == FV_REVISAO ? "Você disse" : "Buscando";
+        float recuo = estado == FV_REVISAO ? 0 : NV_FV_PONTO_VOZ + NV_SP_BUTTONS;
+        float topo = y + NV_FV_SUBTITULO_Y;
+        if (recuo > 0) {
+          float lado = NV_FV_PONTO_VOZ;
+          gfx_cor((GfxRect){x, topo + (NV_FV_ESTADO_H - lado) * 0.5f, lado, lado},
+                  0.5f, GFX_TOK_RGB(fg), pulso * aEstado);
+        }
+        TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY_L, rotulo, GFX_TOK_BYTES(claro), 255, w - recuo);
+        txt_desenhar_alpha(l, x + recuo, topo + (NV_FV_ESTADO_H - l.h) * 0.5f,
+                           aEstado * GFX_TOK_A(claro));
+      }
+      altura = fraseBloco(texto, x, y + NV_FV_TRANSCRICAO_Y, w, fg, aFrase);
+      return y + NV_FV_TRANSCRICAO_Y + altura + NV_FV_APOS_TRANSCRICAO;
+    }
+    case FV_DIGITANDO: {
+      int samsung = V.samsungVoz;
+      const char *hint = i18n(samsung ? "Aguardando o microfone do controle" : FT_ACAO_TECLADO_TV);
+      if (aEstado > 0.0f) {
+        gfx_icone((GfxRect){x + NV_FV_DIGITANDO_ICONE_X, y + NV_FV_DIGITANDO_ICONE_Y,
+                            NV_TXT_OSK_GLYPH_SIZE, NV_TXT_OSK_GLYPH_SIZE}, samsung ? "aj_mic" : "aj_keyboard",
+                  GFX_TOK_RGB(fg), aEstado);
+        linha(TXT_PAPEL_BODY, hint, x + NV_FV_DIGITANDO_ROTULO_X, y + NV_FV_DIGITANDO_ROTULO_Y,
+              w - NV_FV_DIGITANDO_ROTULO_X, fraco, aEstado);
+      }
+      if (texto[0]) altura = NV_SP_ITEMS + fraseBloco(texto, x, y + NV_FV_DIGITANDO_FRASE_Y, w, claro, aFrase);
+      return y + NV_FV_DIGITANDO_ACOES_Y + altura;
+    }
+    case FV_QR:
+    case FV_QR_LOCAL: {
+      float acoes = y + (V.qrAjuda ? NV_FV_QR_AJUDA_ACOES_Y : NV_FV_QR_ACOES_Y);
+      if (aEstado <= 0.0f) return acoes;
+      linha(TXT_PAPEL_BODY, i18n(V.qrAjuda ? "Seu celular ainda não conectou." :
+                               "Seu celular digita a frase para esta TV."),
+            x, y + NV_FV_SUBTITULO_Y, w, fraco, aEstado);
+      desenharQr(x, y + NV_FV_QR_Y, aEstado);
+      if (V.qrAjuda) {
+        linha(TXT_PAPEL_BODY_L, V.qrUrl, x, y + NV_FV_QR_ENDERECO_Y, w, fg, aEstado);
+      } else {
+        estadoPonto(i18n("Aguardando seu celular"), TXT_PAPEL_BODY,
+                    x + NV_FV_QR_PENDENTE_X, y + NV_FV_QR_PENDENTE_Y, w - NV_FV_QR_PENDENTE_X,
+                    NV_FV_PONTO, NV_SP_BUTTONS, fraco, fg, pulso, aEstado);
+      }
+      return acoes;
+    }
+    case FV_AVISO:
+      altura = txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, i18n(V.aviso), GFX_TOK_BYTES(claro),
+                                    x, y + NV_FV_SUBTITULO_Y, w, NV_TXT_TITLE_SIZE,
+                                    aEstado * GFX_TOK_A(claro), NV_FV_FRASE_MAX_LINHAS);
+      return y + NV_FV_AVISO_ACOES_Y + altura;
+    case FV_INATIVO:
+      return y;
   }
+  return y;
+}
+
+static void superficieFolha(GfxRect r, int vidro, GLuint blur, float a) {
+  float raio = (float)NV_R_ISLAND / r.h;
+  unsigned tom = vidro ? NV_C_GLASS_ISLAND : NV_C_PANEL;
+  if (blur) {
+    // A janela usa a mesma região do FBO da tela também dentro de GfxGrupo.
+    float janelaAnt[4];
+    memcpy(janelaAnt, gfx_janela_atual, sizeof janelaAnt);
+    gfx_janela_atual[0] = r.x / NV_TELA_W;
+    gfx_janela_atual[1] = 1.0f - r.y / NV_TELA_H;
+    gfx_janela_atual[2] = r.w / NV_TELA_W;
+    gfx_janela_atual[3] = -r.h / NV_TELA_H;
+    gfx_tex_aspect_atual = 0.0f;
+    gfx_rect(r, blur, GFX_JANELA, 0, 0, 0, raio, 1, 1, 1, a);
+    memcpy(gfx_janela_atual, janelaAnt, sizeof janelaAnt);
+  }
+  gfx_cor(r, raio, GFX_TOK_RGB(tom), GFX_TOK_A(tom) * a);
+  float luz = GFX_TOK_A(NV_C_GLASS_KEY) * (vidro ? 1.0f : NV_FV_LUZ_SOLIDA_MULT);
+  gfx_luz_canto(r, raio, 0, 0, r.w * 0.8f, GFX_TOK_RGB(NV_C_GLASS_KEY), luz * a);
+}
+
+static GLuint fundoFolha(GfxRect r, int vidro, float a) {
+  unsigned veu = vidro ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
+  gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, GFX_TOK_RGB(veu), GFX_TOK_A(veu) * a);
+  GLuint blur = vidro ? gfx_modal_blur_obter() : 0;
+  if (vidro) gfx_vidro_cobrir();
+  superficieFolha(r, vidro, blur, a);
+  return blur;
+}
 #endif
-  snprintf(V.qrUrl, sizeof V.qrUrl, "%s", url);
-  return 1;
-}
 
 void farolvozui_desenhar(float ox, float oy, float alpha, Uint32 agora) {
-  char kick[160];
-  const char *tit = "";
-  const char *sub = "";
-  GfxRect pr = { ox + FV_MARGEM, oy + FV_PAINEL_Y, FV_PAINEL_W, FV_PAINEL_H };
-  float ar, ag, ab;
-  float bx = ox + FV_MARGEM;
-  float by = oy + FV_BOTOES_Y;
-  FarolVozModo ref = modoRefazer();
-  FarolVozModo alt = modoAlternativo();
-  (void)agora;
-
-  if (V.estado == FV_INATIVO) return;
-  ajustes_acento(&ar, &ag, &ab);
-  snprintf(kick, sizeof kick, "%s › %s", i18n(FT_NOME), i18n(FT_BUSCA_FRASE));
-
-  if (V.estado == FV_OUVINDO) {
-    tit = i18n(FT_OUVINDO);
-    sub = i18n(FT_BUSCA_FRASE_PROMPT);
-  } else if (V.estado == FV_DIGITANDO) {
-    tit = i18n(FT_ACAO_TECLADO_TV);
-    sub = i18n(FT_BUSCA_FRASE_PROMPT);
-  } else if (V.estado == FV_QR) {
-    tit = i18n(FT_DIGITE_CELULAR);
-    sub = i18n(FT_QR_CELULAR_SUB);
-  } else if (V.estado == FV_REVISAO) {
-    tit = i18n(FT_VOCE_DISSE);
-    sub = i18n(FT_CONFIRMA_DESCARTA);
-  } else if (V.estado == FV_BUSCANDO) {
-    tit = i18n(FT_BUSCA_FRASE_PROCURANDO);
-    sub = i18n(FT_CONFIRMA_DESCARTA);
-  } else {
-    tit = i18n(FT_BUSCA_FRASE);
-    sub = i18n(FT_BUSCA_FRASE_EXEMPLO);
-  }
-
-  txt_em(TXT_CAPTION, kick, ox + FV_MARGEM, oy + 96.0f, 1500.0f, 150, 156, 168, alpha);
-  txt_em(TXT_NOV_TITULO, tit, ox + FV_MARGEM, oy + 128.0f, 1680.0f, 248, 249, 252, alpha);
-  if (sub[0])
-    txt_em(TXT_V2_26, sub, ox + FV_MARGEM, oy + 206.0f, 1500.0f, 186, 192, 204, alpha);
-
-  painel_voz(pr, 28.0f, alpha);
-
-  if (V.estado == FV_OUVINDO) {
-    float p = pulso_voz();
-    float nv = V.nivelVoz > 0.05f ? V.nivelVoz : 0.25f * p;
-    GfxRect micBox = { pr.x + 48.0f, pr.y + (pr.h - 84.0f) * 0.5f, 84.0f, 84.0f };
-    if (nv > 0.02f) {
-      GfxRect halo = { micBox.x - 10.0f, micBox.y - 10.0f, micBox.w + 20.0f, micBox.h + 20.0f };
-      gfx_rect(halo, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, ar, ag, ab, 0.45f * nv * alpha);
-    }
-    gfx_cor(micBox, 0.5f, ar, ag, ab, 0.22f * alpha);
-    gfx_anel(micBox, 0.5f, 2.0f, ar, ag, ab, p * alpha);
-    gfx_icone((GfxRect){ micBox.x + 22.0f, micBox.y + 22.0f, 40.0f, 40.0f },
-              "aj_mic", 0.96f, 0.96f, 0.98f, alpha);
-    if (V.parcial[0]) {
-      txt_bloco(TXT_ILHA_TITULO, V.parcial, 248, 249, 252,
-                pr.x + 168.0f, pr.y + 84.0f, pr.w - 220.0f, 48.0f, alpha, 3);
-    } else {
-      txt_em(TXT_V2_26, i18n(FT_BUSCA_FRASE_EXEMPLO),
-             pr.x + 168.0f, pr.y + (pr.h - 32.0f) * 0.5f, pr.w - 220.0f,
-             186, 192, 204, alpha);
-    }
-  } else if (V.estado == FV_DIGITANDO) {
-    float p = pulso_voz();
-    const char *av = st_aviso();
-    GfxRect kbBox = { pr.x + 48.0f, pr.y + (pr.h - 84.0f) * 0.5f, 84.0f, 84.0f };
-    gfx_cor(kbBox, 0.36f, ar, ag, ab, 0.18f * alpha);
-    gfx_anel(kbBox, 0.36f, 2.0f, ar, ag, ab, p * alpha);
-    gfx_icone((GfxRect){ kbBox.x + 22.0f, kbBox.y + 22.0f, 40.0f, 40.0f },
-              "aj_keyboard", 0.96f, 0.96f, 0.98f, alpha);
-    if (V.parcial[0]) {
-      txt_bloco(TXT_ILHA_TITULO, V.parcial, 248, 249, 252,
-                pr.x + 168.0f, pr.y + 72.0f, pr.w - 220.0f, 48.0f, alpha, 3);
-    } else {
-      txt_em(TXT_V2_26, i18n(FT_BUSCA_FRASE_EXEMPLO),
-             pr.x + 168.0f, pr.y + (av && av[0] ? 104.0f : (pr.h - 32.0f) * 0.5f),
-             pr.w - 220.0f, 186, 192, 204, alpha);
-    }
-    if (av && av[0]) {
-      txt_em(TXT_CAPTION, i18n(av),
-             pr.x + 168.0f, pr.y + pr.h - 60.0f, pr.w - 220.0f,
-             186, 192, 204, alpha);
-    }
-  } else if (V.estado == FV_QR) {
-    const char *u = celular_url();
-    float moldLado = FV_QR_LADO + 2.0f * FV_QR_MOLD;
-    float qx = pr.x + 48.0f;
-    float qy = pr.y + (pr.h - moldLado) * 0.5f;
-    float tx = qx + moldLado + 48.0f;
-    float tw = pr.x + pr.w - tx - 48.0f;
-    if (u && u[0] && prepararQrTextura(u)) {
-      gfx_cor((GfxRect){ qx, qy, moldLado, moldLado }, 0.06f, 1.0f, 1.0f, 1.0f, alpha);
-      gfx_tex_aspect_atual = 0.0f;
-      gfx_rect((GfxRect){ qx + FV_QR_MOLD, qy + FV_QR_MOLD, FV_QR_LADO, FV_QR_LADO },
-               V.qrTex, GFX_SNAP, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0, 0, alpha);
-    }
-    gfx_icone((GfxRect){ tx, pr.y + 58.0f, 32.0f, 32.0f },
-              "aj_smartphone", ar, ag, ab, alpha);
-    txt_em(TXT_ILHA_TITULO, i18n(FT_DIGITE_CELULAR),
-           tx + 44.0f, pr.y + 52.0f, tw - 44.0f, 248, 249, 252, alpha);
-    if (u && u[0]) {
-      txt_em(TXT_V2_26, u, tx, pr.y + 132.0f, tw, 232, 236, 244, alpha);
-    }
-    txt_em(TXT_V2_26, i18n(FT_BUSCA_FRASE_EXEMPLO),
-           tx, pr.y + 196.0f, tw, 186, 192, 204, alpha);
-  } else if (V.estado == FV_REVISAO) {
-    const char *ic = iconeModo(ref);
-    GfxRect micBox = { pr.x + 48.0f, pr.y + 52.0f, 72.0f, 72.0f };
-    gfx_cor(micBox, 0.36f, 1, 1, 1, 0.08f * alpha);
-    gfx_icone((GfxRect){ micBox.x + 18.0f, micBox.y + 18.0f, 36.0f, 36.0f },
-              ic, 0.95f, 0.95f, 0.96f, alpha);
-    txt_bloco(TXT_ILHA_TITULO, V.frase, 248, 249, 252,
-              pr.x + 156.0f, pr.y + 52.0f, pr.w - 208.0f, 52.0f, alpha, 3);
-    txt_em(TXT_CAPTION, i18n(FT_CONFIRMA_DESCARTA),
-           pr.x + 156.0f, pr.y + pr.h - 54.0f, pr.w - 208.0f, 166, 172, 184, alpha);
-  } else if (V.estado == FV_BUSCANDO) {
-    float p = pulso_voz();
-    GfxRect dot = { pr.x + 56.0f, pr.y + 72.0f, 20.0f, 20.0f };
-    gfx_cor(dot, 0.5f, ar, ag, ab, p * alpha);
-    txt_em(TXT_ILHA_TITULO, i18n(FT_BUSCA_FRASE_PROCURANDO),
-           pr.x + 98.0f, pr.y + 54.0f, pr.w - 150.0f, 248, 249, 252, alpha);
-    txt_bloco(TXT_V2_26, V.frase, 186, 192, 204,
-              pr.x + 98.0f, pr.y + 132.0f, pr.w - 150.0f, 34.0f, alpha, 3);
-  } else {
-    GfxRect box = { pr.x + 48.0f, pr.y + 56.0f, 64.0f, 64.0f };
-    gfx_cor(box, 0.32f, 1, 1, 1, 0.07f * alpha);
-    gfx_icone((GfxRect){ box.x + 16.0f, box.y + 16.0f, 32.0f, 32.0f },
-              iconeModo(ref), 0.95f, 0.95f, 0.94f, alpha);
-    txt_bloco(TXT_ILHA_TITULO, i18n(V.aviso), 243, 242, 239,
-              pr.x + 144.0f, pr.y + 56.0f, pr.w - 196.0f, 48.0f, alpha, 3);
-  }
-
-  if (V.estado == FV_OUVINDO || V.estado == FV_BUSCANDO) {
-    const char *rotC = i18n("Cancelar");
-    GfxRect rC = { bx, by, botao_largura(rotC, "aj_arrow-left", 1), BOTAO_H_PRIMARIO };
-    botao_pilula(rC, rotC, "aj_arrow-left", V.animVoltar, 1, 0, alpha);
-    ponteiro_alvo(rC.x, rC.y, rC.w, rC.h, pt_foco_voz, NULL, FV_FOCO_VOLTAR, 0);
-  } else if (V.estado == FV_DIGITANDO || V.estado == FV_QR) {
-    const char *rotC = i18n("Cancelar");
-    GfxRect rC = { bx, by, botao_largura(rotC, "aj_arrow-left", 1), BOTAO_H_PRIMARIO };
-    float x = rC.x + rC.w + BOTAO_GAP;
-    botao_pilula(rC, rotC, "aj_arrow-left", V.animVoltar, 1, 0, alpha);
-    ponteiro_alvo(rC.x, rC.y, rC.w, rC.h, pt_foco_voz, NULL, FV_FOCO_VOLTAR, 0);
-    if (alt != FV_MODO_NENHUM) {
-      const char *rotA = i18n(rotuloModo(alt));
-      const char *icA = iconeModo(alt);
-      GfxRect rA = { x, by + 8.0f, botao_largura(rotA, icA, 0), BOTAO_H_SECUNDARIO };
-      botao_pilula(rA, rotA, icA, V.animAlt, 0, 0, alpha);
-      ponteiro_alvo(rA.x, rA.y, rA.w, rA.h, pt_foco_voz, NULL, FV_FOCO_ALT, 0);
-    }
-  } else if (V.estado == FV_REVISAO) {
-    const char *rotOk = i18n("Buscar");
-    const char *rotVol = i18n(FT_ACAO_VOLTAR);
-    GfxRect rOk = { bx, by, botao_largura(rotOk, "aj_search", 1), BOTAO_H_PRIMARIO };
-    float x = rOk.x + rOk.w + BOTAO_GAP;
-    botao_pilula(rOk, rotOk, "aj_search", V.animConf, 1, 0, alpha);
-    ponteiro_alvo(rOk.x, rOk.y, rOk.w, rOk.h, pt_foco_voz, NULL, FV_FOCO_CONFIRMAR, 0);
-    if (ref != FV_MODO_NENHUM) {
-      const char *rotRef = i18n(rotuloModo(ref));
-      const char *icRef = iconeModo(ref);
-      GfxRect rFal = { x, by + 8.0f, botao_largura(rotRef, icRef, 0), BOTAO_H_SECUNDARIO };
-      botao_pilula(rFal, rotRef, icRef, V.animFalar, 0, 0, alpha);
-      ponteiro_alvo(rFal.x, rFal.y, rFal.w, rFal.h, pt_foco_voz, NULL, FV_FOCO_FALAR, 0);
-      x = rFal.x + rFal.w + BOTAO_GAP;
-    }
-    if (alt != FV_MODO_NENHUM) {
-      const char *rotAlt = i18n(rotuloModo(alt));
-      const char *icAlt = iconeModo(alt);
-      GfxRect rAlt = { x, by + 8.0f, botao_largura(rotAlt, icAlt, 0), BOTAO_H_SECUNDARIO };
-      botao_pilula(rAlt, rotAlt, icAlt, V.animAlt, 0, 0, alpha);
-      ponteiro_alvo(rAlt.x, rAlt.y, rAlt.w, rAlt.h, pt_foco_voz, NULL, FV_FOCO_ALT, 0);
-      x = rAlt.x + rAlt.w + BOTAO_GAP;
-    }
-    {
-      GfxRect rVol = { x, by + 8.0f, botao_largura(rotVol, "aj_arrow-left", 0), BOTAO_H_SECUNDARIO };
-      botao_pilula(rVol, rotVol, "aj_arrow-left", V.animVoltar, 0, 0, alpha);
-      ponteiro_alvo(rVol.x, rVol.y, rVol.w, rVol.h, pt_foco_voz, NULL, FV_FOCO_VOLTAR, 0);
-    }
-  } else {
-    float x = bx;
-    const char *rotVol = i18n(FT_ACAO_VOLTAR);
-    int temAcao = (ref != FV_MODO_NENHUM);
-    if (temAcao) {
-      const char *rotRef = i18n(rotuloModo(ref));
-      const char *icRef = iconeModo(ref);
-      GfxRect rFal = { x, by, botao_largura(rotRef, icRef, 1), BOTAO_H_PRIMARIO };
-      botao_pilula(rFal, rotRef, icRef, V.animFalar, 1, 0, alpha);
-      ponteiro_alvo(rFal.x, rFal.y, rFal.w, rFal.h, pt_foco_voz, NULL, FV_FOCO_FALAR, 0);
-      x = rFal.x + rFal.w + BOTAO_GAP;
-    }
-    if (alt != FV_MODO_NENHUM) {
-      const char *rotAlt = i18n(rotuloModo(alt));
-      const char *icAlt = iconeModo(alt);
-      int prim = !temAcao;
-      GfxRect rAlt = {
-        x, prim ? by : by + 8.0f,
-        botao_largura(rotAlt, icAlt, prim),
-        prim ? BOTAO_H_PRIMARIO : BOTAO_H_SECUNDARIO
-      };
-      botao_pilula(rAlt, rotAlt, icAlt, V.animAlt, prim, 0, alpha);
-      ponteiro_alvo(rAlt.x, rAlt.y, rAlt.w, rAlt.h, pt_foco_voz, NULL, FV_FOCO_ALT, 0);
-      x = rAlt.x + rAlt.w + BOTAO_GAP;
-      temAcao = 1;
-    }
-    {
-      GfxRect rVol = {
-        x, temAcao ? by + 8.0f : by,
-        botao_largura(rotVol, "aj_arrow-left", temAcao ? 0 : 1),
-        temAcao ? BOTAO_H_SECUNDARIO : BOTAO_H_PRIMARIO
-      };
-      botao_pilula(rVol, rotVol, "aj_arrow-left", V.animVoltar, temAcao ? 0 : 1, 0, alpha);
-      ponteiro_alvo(rVol.x, rVol.y, rVol.w, rVol.h, pt_foco_voz, NULL, FV_FOCO_VOLTAR, 0);
-    }
-  }
+#if FV_SEM_GL
+  (void)ox; (void)oy; (void)alpha; (void)agora;
+#else
+  if (V.estado == FV_INATIVO || alpha <= 0.0f) return;
+  float w = fminf(MODAL21_FOLHA_W, NV_TELA_W - 2 * NV_SP_TV_SAFE);
+  if (w <= 2 * NV_SP_FLOW00_INSET) return;
+  GfxRect r = {ox + NV_TELA_W - w - NV_SP_TV_SAFE, oy + MODAL21_FOLHA_TOPO, w, 0};
+  float x = r.x + NV_SP_FLOW00_INSET, cw = r.w - NV_SP_FLOW00_INSET - NV_FV_FOLHA_PAD_DIR;
+  int red = ajustes_animacoes_reduzidas();
+  float op = fv_opacidade(red ? FV_ENTRADA_MS : V.entradaMs);
+  float pulso = fv_pulso(fmodf((float)agora, FV_PULSO_MS), red);
+  const char *texto = (V.estado == FV_REVISAO || V.estado == FV_BUSCANDO) ? V.frase : V.parcial;
+  float by = corpo(V.estado, texto, x, r.y, cw, pulso, 0.0f, 0.0f);
+  r.h = by - r.y + MODAL21_BOTAO_H + NV_SP_FLOW00_INSET;
+  int vidro = ajustes_vidro();
+  fundoFolha(r, vidro, alpha);
+  GfxRecorteAnt rec = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
+  corpo(V.estado, texto, x, r.y, cw, pulso, alpha * op, alpha);
+  desenharAcoes(V.estado, V.foco, x, by, cw, alpha * op, 1);
+  // O cabeçalho persiste em 100% durante T5a/b.
+  r.w += NV_SP_FLOW00_INSET - NV_FV_FOLHA_PAD_DIR;
+  modal21_cabecalho_relogio(r, NV_SP_FLOW00_INSET, r.y + NV_FV_FOLHA_PAD_TOPO,
+                            i18n("Digite ou fale"), alpha);
+  gfx_recorte_voltar(rec);
+#endif
 }

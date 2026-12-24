@@ -1,5 +1,6 @@
 // Watch Together: a cola com o app — ver juntos.h.
 #include "juntos.h"
+#include "juntos_regras.h"
 #include "nv_ticks.h"
 #include "atividade.h"
 #include "diario.h"
@@ -109,6 +110,7 @@ static int pedir(OpTipo tipo, const char *rota, const char *corpo, int get) {
   op.tipo = tipo; op.gen = gen; op.get = get;
   snprintf(op.rota, sizeof op.rota, "%s", rota);
   op.corpo = corpo ? strdup(corpo) : NULL;
+  if (corpo && !op.corpo) return 0;
   // Perfil infantil: o servidor aplica as regras quando recebe `infantil:1`
   // (corpo no POST, ?infantil=1 no GET). Marca por perfil: perfilinfantil.h.
   if (perfil_infantil_ativo()) {
@@ -119,11 +121,10 @@ static int pedir(OpTipo tipo, const char *rota, const char *corpo, int get) {
       const char *c = corpo && corpo[0] == '{' ? corpo : "{}";
       size_t n = strlen(c) + 24;
       char *novo = (char *)malloc(n);
-      if (novo) {
-        snprintf(novo, n, "{\"infantil\":1%s%s", c[1] == '}' ? "" : ",", c + 1);
-        free(op.corpo);
-        op.corpo = novo;
-      }
+      if (!novo) { free(op.corpo); return 0; }
+      snprintf(novo, n, "{\"infantil\":1%s%s", c[1] == '}' ? "" : ",", c + 1);
+      free(op.corpo);
+      op.corpo = novo;
     }
   }
   SDL_LockMutex(mtx);
@@ -132,7 +133,12 @@ static int pedir(OpTipo tipo, const char *rota, const char *corpo, int get) {
   if (!fioVivo) {
     SDL_Thread *t = SDL_CreateThread(fioLaco, "nv-juntos", NULL);
     if (t) { SDL_DetachThread(t); fioVivo = 1; }
-    else printf("[juntos] http: worker creation failed\n");
+    else {
+      printf("[juntos] http: worker creation failed\n");
+      free(fila[--nFila].corpo);
+      SDL_UnlockMutex(mtx);
+      return 0;
+    }
   }
   SDL_CondSignal(cond);
   SDL_UnlockMutex(mtx);
@@ -170,8 +176,22 @@ static int buscandoConvites;
 static char vistos[16][40]; static int nVistos;
 // celular
 static char urlCelular[200];
-static Uint32 urlCelularEm;
+static char bilheteCelular[32];
+static char compAlvoCelId[64], compAlvoCelNome[64], compAlvoSalaId[40], compConfirmadoNome[64];
+static unsigned compAlvoSessGen;
+static int compEnvioConfirmado;
+// Convites adicionados depois do POST /v1/sala so saem quando o primeiro
+// retrato autoritativo do websocket confirmar esta TV como anfitria.
+static int convitesAguardamRetrato;
+static Uint32 urlCelularEm, ultimoPedidoQr;
+static int pedidoQrPendente, pedidoQrEmVoo, jaPediuQr, tentativasQr;
+enum { JUNTOS_QR_INTERVALO_MS = 3200, JUNTOS_QR_RESPOSTA_MS = 6000, JUNTOS_QR_TENTATIVAS = 2 };
+static unsigned qrGen = 1u;
 static int lobbyCaiu;
+static int reconectouAviso;
+// Trava T41 (P-22/P-23): mantida apos sair da sala ate resposta de licenca ou limpar
+static int travaBloqueado, travaT, travaE, travaLicencaPedida, travaLicencaAprovada;
+static char travaImdb[24], travaDonoNome[64];
 static Uint32 entrouEm;   // primeiro "conectado" desta sala (para o feed)
 static int juntoMandado, maxMembros;
 
@@ -214,9 +234,95 @@ void juntos_fonte_escolhida(void) {
 const char *juntos_codigo(void) { return codigo; }
 int juntos_precisa_auth(void) { return salaFalhou == 2; }
 const char *juntos_url_celular(void) { return urlCelular; }
+const char *juntos_bilhete_celular(void) { return bilheteCelular; }
+unsigned juntos_qr_gen(void) { return qrGen; }
 Uint32 juntos_url_celular_em(void) { return urlCelular[0] ? urlCelularEm : 0u; }
+unsigned juntos_sessao_gen(void) { return gen; }
+const char *juntos_alvo_celular_nome(void) {
+  if (!juntos_ativo() || !compAlvoCelNome[0]) return "";
+  if (compAlvoSessGen != gen) return "";
+  if (compAlvoSalaId[0] && salaId[0] && strcmp(compAlvoSalaId, salaId) != 0) return "";
+  return compAlvoCelNome;
+}
+static void limparAlvoCelular(void) {
+  compAlvoCelId[0] = compAlvoCelNome[0] = compAlvoSalaId[0] = 0;
+  compAlvoSessGen = 0u;
+}
+
+void juntos_invalidar_qr(void) {
+  limparAlvoCelular();
+  pedidoQrPendente = pedidoQrEmVoo = tentativasQr = 0;
+  qrGen++;
+  if (qrGen == 0u) qrGen = 1u;
+  urlCelular[0] = 0;
+  bilheteCelular[0] = 0;
+  urlCelularEm = 0;
+  if (temMotor) motor.qrGen = qrGen;
+}
+void juntos_confirmar_envio_celular(const char *celNome, int ok) {
+  if (ok && celNome && celNome[0]) {
+    compEnvioConfirmado = 1;
+    snprintf(compConfirmadoNome, sizeof compConfirmadoNome, "%s", celNome);
+  } else {
+    compEnvioConfirmado = 0;
+    compConfirmadoNome[0] = 0;
+  }
+}
+int juntos_confirmar_envio_celular_sessao(const char *sid, unsigned sessGen,
+                                          const char *celNome, int ok) {
+  const char *dest = (celNome && celNome[0]) ? celNome : juntos_alvo_celular_nome();
+  if (!ok || !juntos_ativo() || !salaId[0] || !sid || !sid[0]) return 0;
+  if (sessGen != gen || strcmp(sid, salaId) != 0) return 0;
+  if (compAlvoSalaId[0] && strcmp(compAlvoSalaId, sid) != 0) return 0;
+  if (compAlvoCelNome[0] && compAlvoSessGen != gen) return 0;
+  if (!dest || !dest[0]) return 0;
+  juntos_confirmar_envio_celular(dest, 1);
+  limparAlvoCelular();
+  return 1;
+}
+int juntos_entregar_bilhete_celular(const char *sid, unsigned sessGen, const char *cod,
+                                    const char *destFallback,
+                                    int (*enviarFn)(const char *salaId, const char *codigoCel, const char *celId)) {
+  char sidSnap[40], destSnap[64];
+  const char *alvo;
+  int ok;
+  if (!enviarFn || !juntos_ativo() || !salaId[0] || !sid || !sid[0] || !cod || !cod[0]) return 0;
+  if (sessGen != gen || strcmp(sid, salaId) != 0) return 0;
+  snprintf(sidSnap, sizeof sidSnap, "%s", sid);
+  alvo = juntos_alvo_celular_nome();
+  snprintf(destSnap, sizeof destSnap, "%s",
+           (alvo && alvo[0]) ? alvo : (destFallback ? destFallback : ""));
+  // Um QR manual não autoriza o envio automático para outros aparelhos da TV.
+  if (!compAlvoCelId[0] || compAlvoSessGen != sessGen ||
+      (compAlvoSalaId[0] && strcmp(compAlvoSalaId, sidSnap))) return 0;
+  ok = enviarFn(sidSnap, cod, compAlvoCelId);
+  if (!ok) return 0;
+  if (destSnap[0]) {
+    (void)juntos_confirmar_envio_celular_sessao(sidSnap, sessGen, destSnap, 1);
+  }
+  return 1;
+}
+int juntos_celular_enviado_confirmado(char *celNomeDst, size_t cap) {
+  if (celNomeDst && cap > 0u) celNomeDst[0] = 0;
+  if (!f10_companion_can_show_p16(compEnvioConfirmado, compConfirmadoNome)) return 0;
+  if (celNomeDst && cap > 0u) snprintf(celNomeDst, cap, "%s", compConfirmadoNome);
+  return 1;
+}
+void juntos_limpar_envio_celular(void) {
+  compEnvioConfirmado = 0;
+  compConfirmadoNome[0] = 0;
+}
 int juntos_conexao_caiu(void) { return lobbyCaiu; }
 int juntos_reconectando(void) { return fase == JF_RECONECTANDO && !lobbyCaiu; }
+int juntos_reconectar_em_voo(void) {
+  return juntos_ativo() && !lobbyCaiu &&
+         (pedindoBilhete || fase == JF_RECONECTANDO || fase == JF_CONECTANDO);
+}
+int juntos_consumir_reconectado(void) {
+  int r = reconectouAviso;
+  reconectouAviso = 0;
+  return r;
+}
 static void fecharWs(void);
 static void agendarReconexao(Uint32 agora) {
   if (!caiuEm) caiuEm = agora ? agora : 1u;
@@ -228,10 +334,15 @@ static void agendarReconexao(Uint32 agora) {
 }
 void juntos_tentar_reconectar(void) {
   if (!juntos_ativo()) return;
+  /* Anti-repeticao (L-10 / P-11): bloqueia disparo duplicado enquanto ja reconecta. */
+  if (!lobbyCaiu && (pedindoBilhete || ws != NULL || fase == JF_RECONECTANDO ||
+                     fase == JF_CONECTANDO || fase == JF_ENTRANDO || fase == JF_DENTRO))
+    return;
   fecharWs();
   gen++;
   bilhete[0] = 0;
   lobbyCaiu = 0;
+  reconectouAviso = 0;
   caiuEm = agoraPasso;
   atrasoConexao = 0;
   proxConexao = agoraPasso;
@@ -283,6 +394,8 @@ static char nivelDaTv(void) {
 static void iniciarMotor(void) {
   JsPlayer jp = { pPos, pTocando, pPronto, pBuffer, pDur, pPausar, pBuscar, pVel, NULL };
   jsm_iniciar(&motor, recomenda_meu_id(), PLAT, "", nivelDaTv(), &jp, enviarWs, NULL);
+  jsm_definir_infantil(&motor, perfil_infantil_ativo());
+  motor.qrGen = qrGen;
   temMotor = 1;
   if (fonteEscolhida >= 0) jsm_fonte(&motor, jsf_nome(veredito));
 }
@@ -317,12 +430,20 @@ static void zerar(void) {
   fase = JF_OCIOSO;
   temMotor = salaFalhou = 0;
   repetirSalaEm = 0;
-  salaId[0] = codigo[0] = bilhete[0] = tituloSala[0] = urlCelular[0] = 0;
+  salaId[0] = codigo[0] = bilhete[0] = tituloSala[0] = urlCelular[0] = bilheteCelular[0] = 0;
+  compAlvoCelId[0] = compAlvoCelNome[0] = compAlvoSalaId[0] = compConfirmadoNome[0] = 0;
+  compAlvoSessGen = 0u;
+  compEnvioConfirmado = 0;
+  convitesAguardamRetrato = 0;
+  pedidoQrPendente = pedidoQrEmVoo = jaPediuQr = tentativasQr = 0;
   urlCelularEm = 0;
+  qrGen++;
+  if (qrGen == 0u) qrGen = 1u;
   caiuEm = 0;
   proxConexao = 0;
   atrasoConexao = 0;
   lobbyCaiu = 0;
+  reconectouAviso = 0;
   pedindoBilhete = 0;
   fonteSolicitada = 0;
   semFonte = 0;
@@ -400,7 +521,14 @@ static void criarSala(void) {
   snprintf(tituloSala, sizeof tituloSala, "%s", prep.titulo);
   fase = JF_CRIANDO;
   prep.enviados = prep.n;
-  pedir(OP_CRIAR, "/v1/sala", corpo, 0);
+  if (!pedir(OP_CRIAR, "/v1/sala", corpo, 0)) {
+    prep.enviados = 0;
+    fase = JF_PREPARADO;
+    salaFalhou = 1;
+    repetirSalaEm = agoraPasso + 10000u;
+    juntosui_erro("rede");
+    return;
+  }
   printf("[juntos] criando sala (%d convidado(s), fonte %s)\n", prep.n, ii.rotulo);
 }
 
@@ -454,24 +582,53 @@ void juntos_preparar(const char *imdb, int t, int e, const char *titulo, const c
 }
 
 int juntos_convidar(const char *const *conv, int n) {
-  char corpo[1600], e[200];
+  char e[sizeof prep.conv[0] * 6 + 8];
+  char corpo[sizeof salaId + JUNTOS_CONVIDADOS_MAX * (sizeof e + 3) + 64];
   int i, k;
-  // No server room yet (preparing, or POST /v1/sala in flight): queue; criarSala
-  // or the OP_CRIAR reply sends them.
-  if (!salaId[0] && (fase == JF_PREPARADO || fase == JF_CRIANDO)) {
-    if (prep.n + n > JUNTOS_CONVIDADOS_MAX) return 0;
-    for (i = 0; i < n; i++) snprintf(prep.conv[prep.n++], sizeof prep.conv[0], "%s", conv[i]);
-    printf("[juntos] lobby: %d invite(s) queued until the room opens\n", n);
+  if (!conv || n <= 0 || n > JUNTOS_CONVIDADOS_MAX) return 0;
+  for (i = 0; i < n; i++)
+    if (!conv[i] || !conv[i][0] || strlen(conv[i]) >= sizeof prep.conv[0]) return 0;
+  // No server room yet (preparing, POST /v1/sala in flight, or websocket
+  // snapshot still pending): queue locally. The server rightly treats the
+  // Durable Object as authoritative, so sending before that first snapshot can
+  // be rejected as a room without a host.
+  if ((!salaId[0] && (fase == JF_PREPARADO || fase == JF_CRIANDO)) || convitesAguardamRetrato) {
+    int total = prep.n;
+    for (i = 0; i < n; i++) {
+      int j = salaId[0] ? prep.enviados : 0;
+      while (j < total && strcmp(prep.conv[j], conv[i])) j++;
+      if (j < total) continue;
+      if (total == JUNTOS_CONVIDADOS_MAX) { juntosui_erro("convite"); return 0; }
+      snprintf(prep.conv[total++], sizeof prep.conv[0], "%s", conv[i]);
+    }
+    prep.n = total;
+    printf("[juntos] lobby: %d invite(s) queued until host confirmation\n", n);
     return 1;
   }
-  if (!salaId[0] || !n) return 0;
+  if (!salaId[0] || !juntos_sou_anfitriao()) { juntosui_erro("convite"); return 0; }
   printf("[juntos] lobby: inviting %d friend(s)\n", n);
   k = snprintf(corpo, sizeof corpo, "{\"id\":\"%s\",\"convidados\":[", salaId);
-  for (i = 0; i < n && i < JUNTOS_CONVIDADOS_MAX && (size_t)k < sizeof corpo - 200; i++)
+  for (i = 0; i < n; i++)
     k += snprintf(corpo + k, sizeof corpo - (size_t)k, "%s\"%s\"", i ? "," : "", jsp_esc(e, sizeof e, conv[i]));
   snprintf(corpo + k, sizeof corpo - (size_t)k, "]}");
-  pedir(OP_CONVIDAR, "/v1/sala/convidar", corpo, 0);
+  if (!pedir(OP_CONVIDAR, "/v1/sala/convidar", corpo, 0)) {
+    juntosui_erro("convite");
+    return 0;
+  }
   return 1;
+}
+
+static void despacharConvitesConfirmados(void) {
+  const char *mais[JUNTOS_CONVIDADOS_MAX];
+  int n;
+  if (!convitesAguardamRetrato || !motor.temSala || !jsm_sou_anfitriao(&motor)) return;
+  convitesAguardamRetrato = 0;
+  n = prep.n - prep.enviados;
+  if (n <= 0) return;
+  if (n > JUNTOS_CONVIDADOS_MAX) n = JUNTOS_CONVIDADOS_MAX;
+  for (int i = 0; i < n; i++) mais[i] = prep.conv[prep.enviados + i];
+  if (juntos_convidar(mais, n)) prep.enviados += n;
+  printf("[juntos] lobby: host snapshot confirmed; %d queued invite(s) sent\n", n);
 }
 
 void juntos_entrar_id(const char *id) {
@@ -552,15 +709,136 @@ int juntos_definir_espera(int seg) {
 
 int juntos_pedir_pausa(void) { return temMotor ? jsm_pedir_pausa(&motor) : -1; }
 
-void juntos_pedir_celular(void) {
-  urlCelular[0] = 0;
-  urlCelularEm = 0;
+// O Worker aceita um pedido por TV a cada 3 s. Trocar de Companion para QR
+// dentro da janela deve enfileirar o último pedido, mesmo durante a abertura.
+static void despacharPedidoQr(Uint32 agora) {
+  if (!temMotor || !motor.conectado || !motor.temSala || !salaId[0]) return;
+  if (pedidoQrEmVoo && (Uint32)(agora - ultimoPedidoQr) >= JUNTOS_QR_RESPOSTA_MS) {
+    pedidoQrEmVoo = 0;
+    pedidoQrPendente = 1;
+  }
+  if (!pedidoQrPendente ||
+      (jaPediuQr && (Uint32)(agora - ultimoPedidoQr) < JUNTOS_QR_INTERVALO_MS)) return;
+  if (tentativasQr >= JUNTOS_QR_TENTATIVAS) {
+    juntos_invalidar_qr();
+    juntosui_erro("qr");
+    return;
+  }
+  tentativasQr++;
+  ultimoPedidoQr = agora;
+  jaPediuQr = 1;
   // Perfil infantil: chat livre desligado (o responsavel liga em outro lugar).
-  if (temMotor) jsm_pedir_celular(&motor, perfil_infantil_ativo() ? 0 : 1);
+  pedidoQrEmVoo = jsm_pedir_celular(&motor, perfil_infantil_ativo() ? 0 : 1) > 0;
+  pedidoQrPendente = !pedidoQrEmVoo;
+  qrGen = motor.qrGen;
+}
+
+void juntos_pedir_celular(void) {
+  juntos_invalidar_qr();
+  juntos_limpar_envio_celular();
+  if (!juntos_ativo()) return;
+  pedidoQrPendente = 1;
+  despacharPedidoQr(agoraPasso);
+}
+
+int juntos_pedir_celular_para(const char *celId, const char *celNome) {
+  if (!juntos_ativo() || !celId || !celId[0] || perfil_infantil_ativo()) return 0;
+  juntos_pedir_celular();
+  snprintf(compAlvoCelId, sizeof compAlvoCelId, "%s", celId);
+  snprintf(compAlvoCelNome, sizeof compAlvoCelNome, "%s", celNome && *celNome ? celNome : i18n("Celular"));
+  snprintf(compAlvoSalaId, sizeof compAlvoSalaId, "%s", salaId);
+  compAlvoSessGen = gen;
+  return 1;
+}
+
+int juntos_remover_membro(const char *quem) {
+  return temMotor ? jsm_moderar(&motor, JSP_MOD_REMOVER, quem) : -1;
+}
+
+int juntos_passar_controle(const char *quem) {
+  return temMotor ? jsm_moderar(&motor, JSP_MOD_ANFITRIAO, quem) : -1;
+}
+
+int juntos_sucessor_confirmado(char *nomeDst, size_t nomeCap) {
+  return temMotor ? jsm_sucessor_confirmado(&motor, nomeDst, nomeCap) : 0;
+}
+
+int juntos_n05_estado(uint64_t agoraMs, uint64_t *restanteSeg, char *quemId, size_t idCap,
+                      char *nome, size_t nomeCap) {
+  return temMotor ? jsm_n05_ativo(&motor, agoraMs, restanteSeg, quemId, idCap, nome, nomeCap) : 0;
+}
+
+int juntos_n02_estado(uint64_t agoraMs, uint64_t *restanteSeg, char *antigoHost, size_t hostCap,
+                      int *paraMim) {
+  return temMotor ? jsm_n02_ativo(&motor, agoraMs, restanteSeg, antigoHost, hostCap, paraMim) : 0;
+}
+
+int juntos_n02_posse_confirmada(void) {
+  return temMotor ? jsm_n02_posse_confirmada(&motor) : 0;
+}
+
+int juntos_comecar_sem_esperar(void) {
+  if (!juntos_no_player() || !temMotor || !motor.temSala) return -1;
+  if (motor.sala.rel.estado != JSE_ESPERANDO) return 0;
+  return jsm_cmd(&motor, "play", -1, NULL, agoraLocal());
+}
+
+int juntos_perfil_infantil(void) {
+  return perfil_infantil_ativo() || (temMotor && jsm_sou_infantil(&motor));
+}
+
+void juntos_sair_por_trava(const char *imdb, int t, int e, const char *donoNome) {
+  char im[24], dn[64];
+  snprintf(im, sizeof im, "%s", imdb ? imdb : "");
+  snprintf(dn, sizeof dn, "%s", donoNome ? donoNome : "");
+  if (juntos_ativo()) juntos_sair();
+  travaBloqueado = 1;
+  travaT = t;
+  travaE = e;
+  travaLicencaPedida = 0;
+  travaLicencaAprovada = 0;
+  snprintf(travaImdb, sizeof travaImdb, "%s", im);
+  snprintf(travaDonoNome, sizeof travaDonoNome, "%s", dn);
+}
+
+int juntos_trava_bloqueado(char *imdb, size_t ni, int *t, int *e, char *donoNome, size_t nd) {
+  if (imdb && ni > 0u) imdb[0] = 0;
+  if (t) *t = 0;
+  if (e) *e = 0;
+  if (donoNome && nd > 0u) donoNome[0] = 0;
+  if (!travaBloqueado) return 0;
+  if (imdb && ni > 0u) snprintf(imdb, ni, "%s", travaImdb);
+  if (t) *t = travaT;
+  if (e) *e = travaE;
+  if (donoNome && nd > 0u) snprintf(donoNome, nd, "%s", travaDonoNome);
+  return 1;
+}
+
+void juntos_trava_pedir_licenca(void) {
+  if (!travaBloqueado) return;
+  travaLicencaPedida = 1;
+  travaLicencaAprovada = 0;
+}
+
+void juntos_trava_resposta_licenca(int aprovada) {
+  if (!travaBloqueado) return;
+  travaLicencaAprovada = aprovada ? 1 : 0;
+  if (travaLicencaAprovada) travaBloqueado = 0;
+}
+
+int juntos_trava_pode_reproduzir(void) {
+  if (!travaBloqueado) return 1;
+  return f10_trava_license_allows_play(travaLicencaPedida, travaLicencaAprovada);
+}
+
+void juntos_trava_limpar(void) {
+  travaBloqueado = travaT = travaE = travaLicencaPedida = travaLicencaAprovada = 0;
+  travaImdb[0] = travaDonoNome[0] = 0;
 }
 
 void juntos_perfil_trocado(void) {
   // A pessoa e o perfil: trocar de perfil e sair da sala (plano 9).
+  juntos_trava_limpar();
   if (juntos_ativo()) juntos_sair();
   else juntosui_sala_fechou();
   gen++;
@@ -629,6 +907,31 @@ static void pedirAbrir(const char *ep, const char *titulo, const char *poster) {
   salaDurConferida = 0;
 }
 
+static const char *fimCadeiaJson(const char *p) {
+  if (!p || *p != '"') return p;
+  for (p++; *p; p++) {
+    if (*p == '\\' && p[1]) p++;
+    else if (*p == '"') return p + 1;
+  }
+  return p;
+}
+
+static int confirmarConvidados(const char *txt) {
+  int confirmados = 0;
+  const char *p = js_array(txt, NULL, "convidados");
+  while (p) {
+    char id[JSP_ID] = "";
+    const char *f = fimCadeiaJson(p);
+    js_cadeia(p, id, sizeof id);
+    if (id[0]) {
+      juntosui_convite_confirmado(id);
+      confirmados++;
+    }
+    p = js_prox(f);
+  }
+  return confirmados;
+}
+
 static void resposta(Resp *r) {
   int ok = r->txt && r->status >= 200 && r->status < 300;
   switch (r->tipo) {
@@ -654,12 +957,13 @@ static void resposta(Resp *r) {
       js_texto(r->txt, NULL, "codigo", codigo, sizeof codigo);
       js_texto(r->txt, NULL, "bilhete", bilhete, sizeof bilhete);
       lerEnderecos(r->txt);
-      if (prep.n > prep.enviados) {   // invited while the room was being created
-        const char *mais[JUNTOS_CONVIDADOS_MAX];
-        for (int i = prep.enviados; i < prep.n; i++) mais[i - prep.enviados] = prep.conv[i];
-        juntos_convidar(mais, prep.n - prep.enviados);
-        prep.enviados = prep.n;
-      }
+      // A marcacao na folha so passa a significar "convidado" depois da
+      // resposta do servidor; a criacao devolve os amigos realmente aceitos.
+      juntosui_convites_limpar();
+      if (!confirmarConvidados(r->txt) && prep.enviados) juntosui_erro("convite");
+      // Additional invites stay queued until the first authoritative websocket
+      // snapshot confirms this TV as host in the Durable Object.
+      convitesAguardamRetrato = 1;
       // Keep the prepared host until the first WebSocket room snapshot.
       jsm_fonte(&motor, "mesma");
       jsm_estado_app(&motor, "carregando", 0);
@@ -704,7 +1008,7 @@ static void resposta(Resp *r) {
         snprintf(motor.sala.titulo, sizeof motor.sala.titulo, "%s", tit);
         snprintf(motor.sala.poster, sizeof motor.sala.poster, "%s", pos);
         jsm_estado_app(&motor, "procurando", 0);
-        if ((int)js_num(r->txt, NULL, "pend", 0)) fase = JF_AGUARDANDO;
+        if (js_int(r->txt, NULL, "pend", 0)) fase = JF_AGUARDANDO;
         else if (ep[0]) pedirAbrir(ep, tit, pos);
         juntosui_sala_abriu();
       }
@@ -713,6 +1017,7 @@ static void resposta(Resp *r) {
     }
     case OP_CONVIDAR:
       printf("[juntos] invite: request completed status=%d\n", r->status);
+      if (!ok || !confirmarConvidados(r->txt)) juntosui_erro("convite");
       break;
     case OP_CONVITES:
       buscandoConvites = 0;
@@ -746,8 +1051,12 @@ static void eventos(void) {
         pedirBilhete();
         break;
       case JSV_CELULAR:
+        if (e.n != 0 && (unsigned)e.n != qrGen) break; /* descarta resposta de geracao QR anterior */
+        if (!pedidoQrEmVoo || pedidoQrPendente) break;
+        pedidoQrEmVoo = 0;
         if (webBase[0] && salaId[0]) {
           Uint32 ts = agoraPasso ? agoraPasso : SDL_GetTicks();
+          snprintf(bilheteCelular, sizeof bilheteCelular, "%s", e.k);
           snprintf(urlCelular, sizeof urlCelular, "%s%s%s", webBase, salaId, e.k);
           urlCelularEm = ts ? ts : 1u;
         }
@@ -777,9 +1086,11 @@ static void websocket(Uint32 agora) {
     if ((fase == JF_RECONECTANDO || fase == JF_CONECTANDO) && !pedindoBilhete && (int)(agora - proxConexao) >= 0) {
       if (!caiuEm) caiuEm = agora ? agora : 1u;
       if ((Uint32)(agora - caiuEm) > RECONECTA_TETO) {
-        if (temMotor && (!motor.temSala || motor.sala.rel.estado == JSE_LOBBY)) {
+        if (temMotor && (!motor.temSala || motor.sala.rel.estado == JSE_LOBBY || juntos_no_player())) {
           lobbyCaiu = 1;
-          printf("[juntos] lobby sem conexao ha 60 s: congelado em T28b\n");
+          printf("[juntos] %s sem conexao ha 60 s: congelado (%s)\n",
+                 (!motor.temSala || motor.sala.rel.estado == JSE_LOBBY) ? "lobby" : "player",
+                 (!motor.temSala || motor.sala.rel.estado == JSE_LOBBY) ? "T28b" : "P-10/P-11");
           return;
         }
         printf("[juntos] fora da sala ha mais de 60 s: saindo\n");
@@ -793,8 +1104,10 @@ static void websocket(Uint32 agora) {
   }
   if (dws_estado(ws) == DWS_ABERTO) lobbyCaiu = 0;
   if (dws_estado(ws) == DWS_ABERTO && !motor.conectado) {
+    int estavaRecon = (fase == JF_RECONECTANDO);
     jsm_conectou(&motor, agoraLocal());
     if (fase != JF_AGUARDANDO) fase = JF_DENTRO;
+    if (estavaRecon) reconectouAviso = 1;
     if (!entrouEm) entrouEm = agora ? agora : 1;
     caiuEm = 0;
     atrasoConexao = 0;
@@ -804,6 +1117,8 @@ static void websocket(Uint32 agora) {
     jsm_receber(&motor, m, agoraLocal());
     free(m);
   }
+  despacharConvitesConfirmados();
+  despacharPedidoQr(agora);
   if (motor.temSala && prep.espera && prep.espera != 20 && jsm_sou_anfitriao(&motor) &&
       motor.sala.espera != prep.espera) {
     jsm_espera(&motor, prep.espera);
@@ -863,7 +1178,7 @@ void juntos_passo(Uint32 agora) {
       (int)(agora - proxConvites) >= 0) {
     buscandoConvites = 1;
     proxConvites = agora + (player_aberto() ? CONVITES_PLR_MS : CONVITES_MS);
-    pedir(OP_CONVITES, "/v1/sala/convites", NULL, 1);
+    if (!pedir(OP_CONVITES, "/v1/sala/convites", NULL, 1)) buscandoConvites = 0;
   }
   if (!temMotor) return;
   websocket(agora);

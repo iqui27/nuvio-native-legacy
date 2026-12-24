@@ -57,14 +57,14 @@ static const char *pulaEspacos(const char *p) {
 // ("Filme · Crime · Drama", "Programa de TV · Action") e nao sao genero.
 static int ehRotuloTipo(const char *seg) {
   static const char *const T[] = {
-    "Filme", "Movie", "Film", "Filmas", "Película", "Phim", "Ταινία",
+    "Filme", "Movie", "Film", "Filmas", "Película", "Pel·lícula", "Phim", "Ταινία",
     "Филм", "Фильм", "Фільм", "فيلم", "映画", "电影", "電影",
-    "Programa de TV", "TV Show", "Dizi", "Emisiune TV", "Phim bộ",
+    "Programa de TV", "Programa de televisió", "TV Show", "Dizi", "Emisiune TV", "Phim bộ",
     "Serial", "Serial TV", "Serialas", "Serie", "Serie TV", "Serija",
     "Seriál", "Sorozat", "TV-Sendung", "TV-program", "Tv-program",
     "Émission de TV", "Σειρά", "Сериал", "Телепередача", "Телепрограма",
     "برنامج تلفزيوني", "テレビ番組", "电视节目", "電視節目",
-    "Série", "Series", "Show", "Серіал", "シリーズ", "剧集", "劇集"
+    "Série", "Sèrie", "Series", "Show", "Серіал", "シリーズ", "剧集", "劇集"
   };
   size_t i;
   for (i = 0; i < sizeof T / sizeof T[0]; i++)
@@ -87,6 +87,20 @@ static int itemElegivelBase(const CatItem *c) {
   return 1;
 }
 
+// "kitsu:41370", "kitsu:41370:5" e "tmdb:4321:1:2": com provedor, o id da obra
+// e o segundo segmento numerico; o que vem depois e temporada/episodio.
+static int baseComProvedor(const char *src, size_t *n) {
+  const char *c = strchr(src, ':'), *p, *q;
+  if (!c || c == src) return 0;
+  for (q = src; q < c; q++)
+    if (!isalpha((unsigned char)*q)) return 0;
+  p = c + 1;
+  while (*p >= '0' && *p <= '9') p++;
+  if (p == c + 1 || (*p && *p != ':')) return 0;
+  *n = (size_t)(p - src);
+  return 1;
+}
+
 // Extrai o id da obra sem sufixo de episodio:
 //   "tt1234567:2:4" -> "tt1234567"
 //   "kitsu:41370:1:5" -> "kitsu:41370"
@@ -98,7 +112,7 @@ static void idBaseDe(const char *src, char *dst, size_t tam) {
   if (!strncmp(src, "tt", 2)) {
     const char *dp = strchr(src, ':');
     n = dp ? (size_t)(dp - src) : strlen(src);
-  } else {
+  } else if (!baseComProvedor(src, &n)) {
     const char *c2 = strrchr(src, ':');
     n = strlen(src);
     if (c2 && c2 > src && isdigit((unsigned char)c2[1])) {
@@ -143,6 +157,10 @@ static int mesmaObra(const CatItem *a, const CatItem *b) {
     return (!aa || !ab || aa == ab);
   }
   return 0;
+}
+
+int farolacha_mesma_obra(const CatItem *a, const CatItem *b) {
+  return mesmaObra(a, b);
 }
 
 // ------------------------------------------------------------------ duracao --
@@ -310,7 +328,11 @@ static int proximoGeneroItem(const char **cursor, int *primeiro,
     const char *fim = p;
     size_t avanco = 0, len;
     while (*fim) {
-      if ((unsigned char)fim[0] == 0xc2 && (unsigned char)fim[1] == 0xb7) {
+      if ((unsigned char)fim[0] == 0xc2 && (unsigned char)fim[1] == 0xb7 &&
+          fim != p && fim[2] && (fim[-1] == ' ' || fim[-1] == '\t') &&
+          (fim[2] == ' ' || fim[2] == '\t')) {
+        // Separador de genero tem espaco dos dois lados; o ponto medio interno
+        // de "Pel·lícula" em catala faz parte da palavra.
         avanco = 2;
         break;
       }

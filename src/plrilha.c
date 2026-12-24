@@ -4,15 +4,21 @@
 // luz de canto, o texto do cabecalho e o corpo de quem pediu. Nada de tela
 // cheia.
 #include "central.h"
+#include "f05_mov.h"
+#include "guialembrete.h"
 #include "horafmt.h"
 #include "plrilha.h"
+#include "player.h"
 #include "ilha.h"
 #include "tela21.h"
 #include "plrui.h"
+#include "plracao.h"
+#include "plrcurva.h"
 #include "ajustes.h"
 #include "anim.h"
 #include "idioma.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "menu.h"
 #include "modal21.h"
 #include "nv_tokens.h"
@@ -21,6 +27,7 @@
 #include "desempenho.h"
 #include "velocidade.h"
 #include "ponteiro.h"
+#include "juntosui.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 #include <math.h>
@@ -36,26 +43,36 @@
 #define Y_TOPO  ((float)MODAL21_FOLHA_TOPO)
 #define CAB_H   64.0f
 #define PIL_H   64.0f
-#define PIL_MIN_W 173.0f
-#define PIL_AVATAR_D 36.0f
-#define PIL_AVATAR_PAD_D 22.0f
-#define PIL_AVATAR_GAP 14.0f
+#define PIL_MIN_W REL_W              // a capsula do relogio, a mesma do app (relogiocap.h)
+#define PIL_AVATAR_D REL_AV
+#define PIL_AVATAR_PAD_D REL_PAD
+#define PIL_AVATAR_GAP REL_GAP
 #define RAIO_CORPO 36.0f
 // A frase do aviso no player: mais larga que a da ilha de fora (760), porque
 // os avisos de fonte do player sao frases inteiras e nao ha nada ao lado.
 #define PLR_TEXTO_MAX 1300.0f
+// Painel superior largo (1776 px): acima de 840 px a ancora vai da direita
+// (1872) para o centro; em 1776 px ele fica simetrico em x = 72..1848.
+#define PAINEL_CENTRO_W0 840.0f
+#define PAINEL_CENTRO_W1 1776.0f
 
 static PlrIlhaPedido ped, ult;      // o deste quadro e o ultimo com corpo
-static int temPed, temUlt, escondida, suprimida;
+static int temPed, temUlt, escondida, suprimida, cederRelogio;
 static char pedTexto[200], pedDir[80], pedIcone[32];
 static char ultTexto[200], ultDir[80], ultIcone[32];
-static float relA, p0RelA;          // opacidade do OSD e do estado limpo P0
+static float relA, relAntes, p0RelA;          // opacidade do OSD e do estado limpo P0
 static double falta = -1.0;
 // #202: a velocidade da reproducao (centesimos); fora de 1x vai na pilula,
 // depois do "termina as", no acento.
 static int velCent = VEL_NORMAL;
 static float W, vW, H, vH, A, corpoA, textoA = 1.0f;
 static GfxRect ultRect;
+// Estados das passagens M6 (folha), M11a (pergunta) e M12a (aviso); ver cada funcao.
+static struct { int on, abre, trocando; float deW, deH, paraW, paraH, t, dur; } fol;
+static struct { int on, abre, daPilula; GfxRect origem, de, r; float t, dur, deRaio, raio, deC; } per;
+static GfxRect pilVista;
+static int pilVistaOk;
+static struct { int on, antes; float t, deW; } vol;
 static int ultOk;
 static Uint32 ultQuadro;
 static int dir;
@@ -70,12 +87,44 @@ typedef struct {
   int ativa;
   char texto[200], icone[32], fim[RELOGIO_FIM_MAX];
   int corIcone, respira, pontos, ponto, velCent;
+  // F11-31 (P12): Assistir Juntos unificado na unica Ilha ixXfD (avatares V/R/B + "Sala · N").
+  int salaAtiva, salaNVis;
+  char salaRotulo[32];
+  char salaInic[3][8];
+  unsigned salaCores[3];
+  int salaOnline[3];
 } PlrPilConteudo;
+
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+#ifndef NV_JUNTOSUI_ILHA_RESUMO_WEAK
+#define NV_JUNTOSUI_ILHA_RESUMO_WEAK
+__attribute__((weak)) int juntosui_ilha_resumo(JuntosIlhaResumo *out) {
+  if (out) memset(out, 0, sizeof *out);
+  return 0;
+}
+#endif
+#ifndef NV_F10_PLRILHA_SUPRIME_WEAK
+#define NV_F10_PLRILHA_SUPRIME_WEAK
+__attribute__((weak)) int juntosui_suprime_plrilha_player(void) { return 0; }
+#endif
+#ifndef NV_F10_PLRILHA_ANEL_WEAK
+#define NV_F10_PLRILHA_ANEL_WEAK
+__attribute__((weak)) double juntosui_anel_carga_player(uint64_t agoraMs, double *alphaOut) {
+  (void)agoraMs;
+  if (alphaOut) *alphaOut = 0.0;
+  return 0.0;
+}
+#endif
+#endif
 
 static PlrPilConteudo pilAtual, pilSaindo;
 static int pilMorphAtivo, pilMorphExpande, pilMorphReduzido;
 static float pilMorphT, pilMorphDur, pilMorphDeW, pilMorphParaW;
 static float pilFadeEntra = 1.0f, pilFadeSai = 0.0f;
+/* E-08 / T10-PAAPc: ancora limpa do player ao vivo (1682, 35, 182, 58) e
+ * supressao coordenada durante o lembrete E-04 para manter relogio unico. */
+static int plrilhaLiveGlemEraAtivo;
+static float plrilhaLiveGlemFechaMs;
 
 #ifdef NV_SHOT_HOOKS
 static time_t horaFixa;
@@ -86,25 +135,34 @@ static float shotTxtX, shotFimX;
 static int shotTemFim;
 void plrilha_shot_linha(float *t, float *f, int *tf) { *t = shotTxtX; *f = shotFimX; *tf = shotTemFim; }
 void plrilha_shot_reset(void) {
-  temPed = temUlt = escondida = suprimida = 0;
-  relA = p0RelA = 0.0f; falta = -1.0; velCent = VEL_NORMAL;
+  temPed = temUlt = escondida = suprimida = cederRelogio = 0;
+  relA = relAntes = p0RelA = 0.0f; falta = -1.0; velCent = VEL_NORMAL;
   W = vW = H = vH = A = corpoA = 0.0f; textoA = 1.0f;
   ultOk = 0; ultQuadro = 0;
   memset(&pilAtual, 0, sizeof pilAtual);
   memset(&pilSaindo, 0, sizeof pilSaindo);
   pilMorphAtivo = 0; pilFadeEntra = 1.0f; pilFadeSai = 0.0f;
+  memset(&fol, 0, sizeof fol); memset(&vol, 0, sizeof vol); memset(&per, 0, sizeof per); pilVistaOk = 0;
+  plrilhaLiveGlemEraAtivo = 0; plrilhaLiveGlemFechaMs = 0.0f;
 }
 #endif
 
-static float mola(float *v, float x, float alvo, float dt) {
+// MOLA CRITICAMENTE AMORTECIDA (Z = 1): a da ilha (MOLA_Z) e subamortecida e
+// estoura a largura-alvo das folhas/perguntas (652/658/864/1807 px em vez de
+// 640/760/840/1776). Com Z = 1 a largura chega ao alvo sem cruzar, e o clamp
+// final crava o valor exato (nenhum quadro passa do alvo, nem de leve).
+#define MOLA_Z_FIRME 1.0f
+static float molaFirme(float *v, float x, float alvo, float dt) {
   int k;
+  float ini = x - alvo;
   if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { *v = 0.0f; return alvo; }
   if (dt > 0.05f) dt = 0.05f;
   for (k = 0; k < 4; k++) {
-    float h = dt * 0.25f, ac = MOLA_W * MOLA_W * (alvo - x) - 2.0f * MOLA_Z * MOLA_W * (*v);
+    float h = dt * 0.25f, ac = MOLA_W * MOLA_W * (alvo - x) - 2.0f * MOLA_Z_FIRME * MOLA_W * (*v);
     *v += ac * h;
     x += *v * h;
   }
+  if (ini * (x - alvo) < 0.0f || (fabsf(x - alvo) < 0.05f && fabsf(*v) < 0.5f)) { *v = 0.0f; return alvo; }
   return x;
 }
 
@@ -140,10 +198,12 @@ void plrilha_pedir(const PlrIlhaPedido *p) {
   if (p->centro && p->w > 0.0f && p->h > 0.0f) {
     copiar(&cen, p, cenT, cenD, cenI);
     temCen = 1;
+    if (p->modal && temPed && ped.baixa) temPed = 0;
     return;
   }
-  // The opening guide yields to panels and amber warnings, in either order.
+  // The opening guide yields to centered modals, panels and amber warnings, in either order.
   // Ordinary notices wait behind its body, like notices behind other panels.
+  if (p->baixa && temCen && cen.modal) return;
   if (p->baixa && temPed && (ped.w > 0.0f || ped.corIcone == 1)) return;
   if (temPed && ped.baixa && (p->w > 0.0f || p->corIcone == 1)) temPed = 0;
   // Quem tem corpo vence quem e so aviso: a lista aberta nao vira toast.
@@ -153,8 +213,25 @@ void plrilha_pedir(const PlrIlhaPedido *p) {
 }
 
 void plrilha_relogio(float a, double f) {
+  if (a <= 0.0f) {
+    falta = f;
+    return;
+  }
+  if (f >= 0.0 || relA <= 0.0f) falta = f;
   if (a > relA) relA = a;
-  falta = f;
+}
+
+int plrilha_fim_atual(char *out, size_t n) {
+  time_t t;
+  if (!out || !n) return 0;
+  out[0] = 0;
+  if (falta < 0.0) return 0;
+  t = time(NULL);
+#ifdef NV_SHOT_HOOKS
+  if (horaFixa) t = horaFixa;
+#endif
+  relogio_fim_ilha(out, n, t, falta);
+  return out[0] != 0;
 }
 
 void plrilha_relogio_p0(float a) {
@@ -162,6 +239,9 @@ void plrilha_relogio_p0(float a) {
 }
 
 void plrilha_suprimir_quadro(void) { suprimida = 1; }
+static GfxRect nasce;
+void plrilha_nascer_de(GfxRect r) { nasce = r; }
+void plrilha_ceder_relogio(void) { cederRelogio = 1; }
 
 void plrilha_velocidade(int cent) { velCent = cent > 0 ? cent : VEL_NORMAL; }
 
@@ -173,6 +253,8 @@ void plrilha_titulo(const char *t) { snprintf(titulo, sizeof titulo, "%s", t ? t
 // de um corpo pelo outro — a ilha nova nasceria com o cabecalho dela sobre o
 // corpo antigo um quadro inteiro.
 void plrilha_esconder(void) { escondida = 1; temUlt = 0; corpoA = 0.0f; }
+
+int plrilha_relogio_no_ar(void) { return relAntes > 0.01f; }
 
 int plrilha_direita(void) {
   return 1;   // sempre a direita (dono, 03/10)
@@ -187,6 +269,7 @@ typedef struct {
   float w;                 // largura do conteudo (sem o recuo)
   float ds;                // o trecho do medidor no fim da linha (0 = nada)
   int temIcone, temTxt, temFim, temVel;
+  float daPil;   // 1 = o cabecalho ainda e a capsula (hora grande, sem titulo); 0 = e o da folha
 } Linha;
 
 void plrilha_hora_atual(char *h, size_t n) {
@@ -199,6 +282,10 @@ void plrilha_hora_atual(char *h, size_t n) {
   localtime_r(&t, &lt);
   hora_tela(h, n, &lt);
 }
+
+// A hora da capsula: 28/700 na TV (VMxv6, XfFd3), o mesmo corpo da pilula de
+// fora do player. Em 21 e em 24 ela ficava pequena a distancia.
+static TxtEstilo horaEst(void) { return layout_tv_ativo() ? TXT_PAPEL_TITLE : TXT_ILHA_NOME; }
 
 static void horaAgora(char *h, size_t n, char *fim, size_t nf, int maiuscula) {
   time_t t = time(NULL);
@@ -217,6 +304,12 @@ static void horaAgora(char *h, size_t n, char *fim, size_t nf, int maiuscula) {
   }
 }
 
+// O trecho esquerdo da capsula (F11-06, F11-06b, F11-07): icone de 24, vao de 14
+// ate o texto e o filete entre o texto e "Termina as".
+#define D21_ICONE     24.0f
+#define D21_ICONE_VAO 14.0f
+#define D21_SEP_VAO   15.0f
+#define D21_SALA_VAO  10.0f
 static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
   char h[16], fim[RELOGIO_FIM_MAX];
   float w = 0.0f;
@@ -225,13 +318,14 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
   L->temIcone = p && p->icone;
   L->temTxt = p && p->texto;
   L->temFim = (!p || !p->semFim) && fim[0];
-  L->hora = txt_linha(modoD21 ? TXT_HERO_META : TXT_ILHA_NOME, h,
+  L->hora = txt_linha(horaEst(), h,
                       GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  if (L->temIcone) w += (modoD21 ? 22.0f : 24.0f) + 12.0f;
+  if (L->temIcone) w += modoD21 ? D21_ICONE + D21_ICONE_VAO : 24.0f + 12.0f;
   if (p && p->respira) w += 10.0f + 14.0f;
   if (L->temTxt) {
     TxtEstilo est = modoD21 ? TXT_HERO_META : (p->tituloLeve ? PLR_TIT_ESTILO : TXT_ILHA_NOME);
-    if (p->tituloLeve && !modoD21)
+    if ((p->tituloP5c || p->folha) && !modoD21) est = TXT_PAPEL_TITLE;
+    if (p->tituloLeve && !p->folha && !modoD21)
       L->txt = txt_linha_corta(est, p->texto, PLR_TIT_R, PLR_TIT_G, PLR_TIT_B, 255, PLR_TEXTO_MAX);
     else
       L->txt = txt_linha_corta(est, p->texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, PLR_TEXTO_MAX);
@@ -262,13 +356,35 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
   return w;
 }
 
+// So a sala antes do "Termina as": o filete fica entre os dois (F11-31).
+static int soSalaD21(const PlrPilConteudo *c) {
+  return c->salaAtiva && c->salaNVis > 0 && c->salaRotulo[0] && !c->icone[0] && !c->respira &&
+         !c->texto[0] && c->pontos <= 0 && c->velCent == VEL_NORMAL;
+}
+
 static float larguraEsquerdaD21(const PlrPilConteudo *c) {
   float w = 0.0f;
   if (!c || !c->ativa) return 0.0f;
-  if (c->icone[0]) w += 22.0f + 12.0f;
-  if (c->respira) w += 10.0f + 14.0f;
+  if (c->salaAtiva && c->salaNVis > 0) {
+    float avD = 28.0f, avPasso = 20.0f;
+    w += avD + (float)(c->salaNVis - 1) * avPasso;
+    if (c->salaRotulo[0]) {
+      w += 10.0f + (float)txt_largura(TXT_PAPEL_CAPTION_STRONG, c->salaRotulo);
+    }
+  }
+  if (c->icone[0]) {
+    if (w > 0.0f) w += 14.0f;
+    w += D21_ICONE + D21_ICONE_VAO;
+  }
+  if (c->respira) {
+    // P3-4: com icone o vao de 12 px ja saiu depois dele; desenharEsquerdaD21
+    // so soma os 14 px quando NAO ha icone — a largura tem de bater com isso.
+    if (w > 0.0f && !c->icone[0]) w += 14.0f;
+    w += 10.0f + 14.0f;
+  }
   if (c->texto[0]) {
     float tw = (float)txt_largura(TXT_HERO_META, c->texto);
+    if (w > 0.0f && !c->icone[0] && !c->respira) w += 14.0f;
     w += tw > PLR_TEXTO_MAX ? PLR_TEXTO_MAX : tw;
   }
   if (c->pontos > 0) w += (c->texto[0] ? 14.0f : 0.0f) + c->pontos * 8.0f + (c->pontos - 1) * 7.0f;
@@ -280,17 +396,32 @@ static float larguraEsquerdaD21(const PlrPilConteudo *c) {
     w += (float)txt_largura(TXT_HERO_META, v);
   }
   if (c->fim[0]) {
-    if (w > 0.0f) w += 16.0f;
+    if (w > 0.0f) w += c->texto[0] ? D21_SEP_VAO * 2.0f + 1.0f :
+                      soSalaD21(c) ? D21_SALA_VAO * 2.0f + 1.0f : 16.0f;
     w += (float)txt_largura(TXT_HERO_META, c->fim);
   }
   return w;
 }
 
-static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd, PlrPilConteudo *out) {
+static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd,
+                                int compactoAnel, PlrPilConteudo *out) {
   char h[16], fim[RELOGIO_FIM_MAX];
+  JuntosIlhaResumo jr;
   memset(out, 0, sizeof *out);
   horaAgora(h, sizeof h, fim, sizeof fim, 1);
   out->velCent = velCent;
+  if (!compactoAnel && juntosui_ilha_resumo(&jr) && jr.ativo && jr.nVisiveis > 0) {
+    int nv = jr.nVisiveis > 3 ? 3 : jr.nVisiveis;
+    out->ativa = 1;
+    out->salaAtiva = 1;
+    out->salaNVis = nv;
+    snprintf(out->salaRotulo, sizeof out->salaRotulo, "%s", jr.rotuloSala);
+    for (int i = 0; i < nv; i++) {
+      snprintf(out->salaInic[i], sizeof out->salaInic[i], "%s", jr.iniciais[i]);
+      out->salaCores[i] = jr.cores[i];
+      out->salaOnline[i] = jr.online[i];
+    }
+  }
   if (p && (p->icone || p->respira || p->texto || p->pontos > 0)) {
     out->ativa = 1;
     if (p->icone) snprintf(out->icone, sizeof out->icone, "%s", p->icone);
@@ -309,6 +440,14 @@ static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd, PlrP
 }
 
 static int conteudoD21Igual(const PlrPilConteudo *a, const PlrPilConteudo *b) {
+  if (a->salaAtiva != b->salaAtiva || a->salaNVis != b->salaNVis ||
+      strcmp(a->salaRotulo, b->salaRotulo) != 0)
+    return 0;
+  for (int i = 0; i < a->salaNVis; i++) {
+    if (a->salaCores[i] != b->salaCores[i] || a->salaOnline[i] != b->salaOnline[i] ||
+        strcmp(a->salaInic[i], b->salaInic[i]) != 0)
+      return 0;
+  }
   return a->ativa == b->ativa &&
          a->corIcone == b->corIcone &&
          a->respira == b->respira &&
@@ -323,26 +462,57 @@ static int conteudoD21Igual(const PlrPilConteudo *a, const PlrPilConteudo *b) {
 static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc, float a) {
   float x;
   float lw = larguraEsquerdaD21(c);
+  int desenhou = 0;
   if (!c || !c->ativa || lw <= 0.0f || a <= 0.004f) return;
   x = xRight - lw;
+  if (c->salaAtiva && c->salaNVis > 0) {
+    const float avD = 28.0f, avPasso = 20.0f;
+    for (int i = 0; i < c->salaNVis; i++) {
+      float ax = x + (float)i * avPasso;
+      GfxRect av = { ax, yc - avD * 0.5f, avD, avD };
+      unsigned cor = c->salaCores[i] ? c->salaCores[i] : NV_C_SENSE_BLUE;
+      float oa = (c->salaOnline[i] ? 1.0f : 0.48f) * a;
+      gfx_cor(av, 0.5f, GFX_TOK_RGB(cor), oa);
+      gfx_anel(av, 0.5f, 1.5f, GFX_TOK_RGB(NV_C_GLASS_BG), 0.75f * a);
+      if (c->salaInic[i][0]) {
+        TxtLinha li = txt_linha(TXT_G14B, c->salaInic[i], GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+        txt_desenhar_alpha(li, av.x + (av.w - (float)li.w) * 0.5f,
+                           av.y + (av.h - (float)li.h) * 0.5f, oa);
+      }
+    }
+    x += avD + (float)(c->salaNVis - 1) * avPasso;
+    if (c->salaRotulo[0]) {
+      TxtLinha ls = txt_linha(TXT_PAPEL_CAPTION_STRONG, c->salaRotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      x += 10.0f;
+      txt_desenhar_alpha(ls, x, yc - (float)ls.h * 0.5f, a);
+      x += (float)ls.w;
+    }
+    desenhou = 1;
+  }
   if (c->icone[0]) {
     float cr = 0.953f, cg = 0.949f, cb = 0.937f;
+    if (desenhou) x += 14.0f;
     if (c->corIcone == 1) { cr = 0.910f; cg = 0.659f; cb = 0.294f; }
     else if (c->corIcone == 2) ajustes_acento(&cr, &cg, &cb);
-    gfx_icone((GfxRect){ x, yc - 11.0f, 22.0f, 22.0f }, c->icone, cr, cg, cb, a);
-    x += 22.0f + 12.0f;
+    gfx_icone((GfxRect){ x, yc - D21_ICONE * 0.5f, D21_ICONE, D21_ICONE }, c->icone, cr, cg, cb, a);
+    x += D21_ICONE + D21_ICONE_VAO;
+    desenhou = 1;
   }
   if (c->respira) {
+    if (desenhou && !c->icone[0]) x += 14.0f;
     plrui_respira(x + 5.0f, yc, 10.0f, SDL_GetTicks(), a);
     x += 10.0f + 14.0f;
+    desenhou = 1;
   }
   if (c->texto[0]) {
+    if (desenhou && !c->icone[0] && !c->respira) x += 14.0f;
     TxtLinha lt = txt_linha_corta(TXT_HERO_META, c->texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, PLR_TEXTO_MAX);
 #ifdef NV_SHOT_HOOKS
     shotTxtX = x;
 #endif
     txt_desenhar_alpha(lt, x, yc - (float)lt.h * 0.5f, a);
     x += (float)lt.w;
+    desenhou = 1;
   }
   if (c->pontos > 0) {
     float ar, ag, ab;
@@ -356,6 +526,7 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
       x += 8.0f + 7.0f;
     }
     x -= 7.0f;
+    desenhou = 1;
   }
   if (c->velCent != VEL_NORMAL) {
     char v[16];
@@ -364,14 +535,23 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
     vel_rotulo(v, sizeof v, c->velCent);
     plrui_decimal(v);
     ajustes_acento(&ar, &ag, &ab);
-    if (c->texto[0] || c->pontos > 0 || c->icone[0] || c->respira) x += 14.0f;
+    if (desenhou) x += 14.0f;
     lv = txt_linha(TXT_HERO_META, v, (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
     txt_desenhar_alpha(lv, x, yc - (float)lv.h * 0.5f, a);
     x += (float)lv.w;
+    desenhou = 1;
   }
   if (c->fim[0]) {
     TxtLinha lf = txt_linha(TXT_HERO_META, c->fim, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    if (c->texto[0] || c->pontos > 0 || c->icone[0] || c->respira || c->velCent != VEL_NORMAL) x += 16.0f;
+    if (c->texto[0]) {   // "Pausado | Termina as": o mesmo filete da hora (F11-07)
+      gfx_cor((GfxRect){ x + D21_SEP_VAO, yc - 11.0f, 1.0f, 22.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
+              fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
+      x += D21_SEP_VAO * 2.0f + 1.0f;
+    } else if (soSalaD21(c)) {   // "Sala · 3 | Termina as" (F11-31)
+      gfx_cor((GfxRect){ x + D21_SALA_VAO, yc - 11.0f, 1.0f, 22.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
+              fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
+      x += D21_SALA_VAO * 2.0f + 1.0f;
+    } else if (desenhou) x += 16.0f;
     txt_desenhar_alpha(lf, x, yc - (float)lf.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
 #ifdef NV_SHOT_HOOKS
     shotFimX = x + (float)lf.w;
@@ -383,6 +563,22 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
 // tOff/tK: o texto sai da linha (#205, `insetEsq`): ele desenha em x+tOff e
 // abre mao do seu espaco na razao tK (1 = fora da linha; o resto encolhe para
 // a direita, onde o relogio continua encostado).
+// A capsula vira o cabecalho da folha (e volta) em 120 ms: a hora vai de um corpo
+// ao outro encostada no avatar, o "Termina as" sai e o titulo entra.
+static float cabK;
+static char cabTitulo[160];
+static float cabX, cabMs = 1000.0f, topoK, topoFolha;
+static char cabAntes[160];
+static PlrPilConteudo cabPil;
+// O titulo espera o "Termina as" sair: na caixa ainda estreita os dois se cruzam.
+static float cabTituloA(float k) { return anim_clamp((k - 0.3f) / 0.7f, 0.0f, 1.0f); }
+static void horaCabecalho(float direita, float yc, float k, float a) {
+  char h[16];
+  horaAgora(h, sizeof h, NULL, 0, 1);
+  TxtLinha g = txt_linha(horaEst(), h, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  TxtLinha m = txt_linha(TXT_HERO_META, h, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  plrTextoMorfa(g, m, k, direita - anim_mistura((float)g.w, (float)m.w, k), yc, 1, 1, 1, a);
+}
 static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float yc, float a, float tOff, float tK) {
   float cr = 1, cg = 1, cb = 1;
   if (a < 0.01f) return;
@@ -397,7 +593,12 @@ static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float
     x += 10.0f + 14.0f;
   }
   if (L->temTxt) {
-    txt_desenhar_alpha(L->txt, x + tOff, yc - (float)L->txt.h * 0.5f, a);
+    // Na folha a linha de base do titulo fica 3 px acima da da hora (F11-03).
+    txt_desenhar_alpha(L->txt, x + tOff, yc - (float)L->txt.h * 0.5f - (p->folha || p->tituloP5c ? 3.0f : 0.0f),
+                       a * cabTituloA(1.0f - L->daPil) * (p->folha ? anim_clamp((cabMs - 40.0f) / 120.0f, 0.0f, 1.0f) : 1.0f));
+    if (p->folha && cabMs < 64.0f)
+      txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, cabAntes, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, PLR_TEXTO_MAX),
+                         x + tOff, yc - (float)L->txt.h * 0.5f - 3.0f, a * (1.0f - (cabMs + 16.0f) / 80.0f));
 #ifdef NV_SHOT_HOOKS
     shotTxtX = x + tOff;
 #endif
@@ -417,8 +618,15 @@ static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float
     }
     x += 12.0f - 7.0f;
   }
-  if (L->temTxt || (p && p->pontos > 0)) { plrui_sep(x, yc, a); x += 1.0f + 12.0f; }
-  txt_desenhar_alpha(L->hora, x, yc - (float)L->hora.h * 0.5f, a);
+  if (L->temTxt || (p && p->pontos > 0)) {
+    // O separador pertence ao texto: quando ele sai da linha (tK -> 1) o
+    // separador sai junto, senao sobra um `|` orfao a esquerda do relogio.
+    float ks = (p && p->pontos > 0) ? 1.0f : 1.0f - tK;
+    if (ks > 0.01f) plrui_sep(x, yc, a * ks);
+    x += (1.0f + 12.0f) * ks;
+  }
+  if (L->daPil > 0.0f) horaCabecalho(x + (float)L->hora.w, yc, 1.0f - L->daPil, a);
+  else txt_desenhar_alpha(L->hora, x, yc - (float)L->hora.h * 0.5f, a);
   x += (float)L->hora.w;
   if (L->temFim) {
     x += 12.0f;
@@ -441,6 +649,82 @@ static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float
 }
 
 static void plrilha_desenharCorpo_(Uint32 agora);
+#define CORPO_ENTRA     0.33f
+#define CORPO_ENTRA_DUR 0.45f
+// O CORPO NASCE DA PILULA (M6): a caixa abre em 320 ms expo-out, volta em 180 ms
+// ease-in, e o miolo aparece quando a caixa ja tem 90% da forma (CORPO_ENTRA).
+// Esperar 60% do TEMPO deixava o painel pronto e vazio por ~130 ms. Trocar de folha com a casca de pe
+// anima so o que mudou, a partir do tamanho atual. Reduzido: a caixa nao se
+// deforma; a folha inteira entra e sai em fade de 120 ms (`trocando` segura o
+// tamanho velho ate o fade zerar).
+static void formaDoCorpo(float wAntes, float hAntes, float alvoW, float alvoH, int corpo, float dt, int red) {
+  float u, c;
+  if (!layout_tv_ativo()) { memset(&fol, 0, sizeof fol); return; }
+  if (red) {
+    int era = fol.on;
+    fol.on = corpo; fol.abre = 1; fol.dur = 1.0f; fol.t = 1.0f; fol.paraW = alvoW; fol.paraH = alvoH;
+    if (era != corpo && wAntes > 0.0f) { if (corpo) A = 0.0f; else fol.trocando = 1; }
+    if (fol.trocando && wAntes > 0.0f) { W = wAntes; H = hAntes; }
+    return;
+  }
+  fol.trocando = 0;
+  if (corpo) {
+    if (!fol.on || !fol.abre || fabsf(alvoW - fol.paraW) > 0.5f || fabsf(alvoH - fol.paraH) > 0.5f) {
+      fol.on = fol.abre = 1; fol.t = 0.0f; fol.dur = PLR_CURVA_ABRE_MS;
+      fol.deW = wAntes > 0.0f ? wAntes : PIL_MIN_W; fol.deH = hAntes > 0.0f ? hAntes : CAB_H;
+      fol.paraW = alvoW; fol.paraH = alvoH;
+    }
+  } else if (fol.on && fol.abre) {
+    fol.abre = 0; fol.t = 0.0f; fol.dur = PLR_CURVA_FECHA_MS;
+    fol.deW = wAntes; fol.deH = hAntes;
+  }
+  if (!fol.on) return;
+  if (!fol.abre) { fol.paraW = alvoW; fol.paraH = alvoH; }
+  fol.t = fminf(fol.t + dt * 1000.0f, fol.dur);
+  u = fol.t / fol.dur;
+  c = fol.abre ? modal21_curva_abrir(u) : modal21_curva_fechar(u);
+  W = anim_mistura(fol.deW, fol.paraW, c);
+  H = anim_mistura(fol.deH, fol.paraH, c);
+  vW = vH = 0.0f;
+  if (!fol.abre && u >= 1.0f) fol.on = 0;
+}
+// M11a: a PERGUNTA central (erro de fonte, Retomar) nasce da caixa da Ilha em
+// 320 ms expo-out e volta para ela em 180 ms ease-in; corpo e botoes entram em
+// CORPO_ENTRA. Interrompida, parte da caixa atual. Reduzido: fade no lugar.
+static int perguntaDaIlha(const PlrIlhaPedido *p) {
+  return p->modal == 1 && p->destino.w > 0.0f && layout_tv_ativo() && !player_eh_canal() &&
+         !(anim_politica_reduzida || ajustes_animacoes_reduzidas());
+}
+static void perguntaMorph(int quer, float dt) {
+  float u, c;
+  if (quer && !per.on) {
+    per.on = 1; per.abre = 0;
+    per.daPilula = pilVistaOk;
+    per.origem = per.r = pilVistaOk ? pilVista : modal21_p5_origem_padrao();
+    per.raio = per.origem.h * 0.5f;
+    cenA = per.daPilula ? 1.0f : 0.0f; cenCorpoA = 0.0f;
+  }
+  if (quer != per.abre) {
+    per.abre = quer; per.t = 0.0f; per.dur = quer ? PLR_CURVA_ABRE_MS : PLR_CURVA_FECHA_MS;
+    per.de = per.r; per.deRaio = per.raio; per.deC = cenCorpoA;
+  }
+  per.t = fminf(per.t + dt * 1000.0f, per.dur);
+  u = per.t / per.dur;
+  c = quer ? modal21_curva_abrir(u) : modal21_curva_fechar(u);
+  { GfxRect para = quer ? cenUlt.destino : per.origem;
+    per.r.x = anim_mistura(per.de.x, para.x, c); per.r.y = anim_mistura(per.de.y, para.y, c);
+    per.r.w = anim_mistura(per.de.w, para.w, c); per.r.h = anim_mistura(per.de.h, para.h, c);
+    per.raio = anim_mistura(per.deRaio, quer ? RAIO_CORPO : per.origem.h * 0.5f, c); }
+  if (quer) {
+    cenA = fmaxf(cenA, anim_clamp(u / 0.20f, 0.0f, 1.0f));   // sem a capsula no ar, a caixa acende no comeco
+    cenCorpoA = fmaxf(per.deC, anim_clamp((u - CORPO_ENTRA) / CORPO_ENTRA_DUR, 0.0f, 1.0f));
+  } else {
+    cenA = fminf(cenA, 1.0f - anim_clamp((u - 0.60f) / 0.40f, 0.0f, 1.0f));
+    cenCorpoA = per.deC * (1.0f - anim_clamp(u / 0.40f, 0.0f, 1.0f));
+    if (u >= 1.0f) { cenA = 0.0f; per.on = 0; }
+  }
+  cenW = per.r.w; cenH = per.r.h; cenVW = cenVH = 0.0f;
+}
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 static void cartaoCentro(Uint32 agora) {
   float dt = cenQuadro ? (float)(agora - cenQuadro) / 1000.0f : 1.0f / 60.0f;
@@ -448,15 +732,25 @@ static void cartaoCentro(Uint32 agora) {
   cenQuadro = agora;
   if (dt > 0.1f) dt = 0.1f;
   if (temCen) copiar(&cenUlt, &cen, cenUT, cenUD, cenUI);
-  { float alvoW = quer ? cenUlt.w : PIL_H * 0.6f, alvoH = quer ? cenUlt.h : PIL_H * 0.6f;
-    if (cenW <= 0.0f) { cenW = alvoW; cenH = alvoH; }
-    cenW = mola(&cenVW, cenW, alvoW, dt);
-    cenH = mola(&cenVH, cenH, alvoH, dt); }
-  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
-    cenA = quer ? 1.0f : 0.0f; cenCorpoA = cenA;
+  int red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
+  int morph = (quer || per.on) && perguntaDaIlha(&cenUlt);
+  if (!morph) per.on = 0;
+  if (!quer && !per.on) { pilVista = ultRect; pilVistaOk = ultOk && A > 0.5f && H <= CAB_H + 1.0f; }
+  if (morph) perguntaMorph(quer, dt);
+  else {
+    // Reduzido: a caixa some no tamanho dela, sem encolher.
+    float alvoW = quer || red ? cenUlt.w : PIL_H * 0.6f, alvoH = quer || red ? cenUlt.h : PIL_H * 0.6f;
+    if (cenW <= 0.0f || red) { cenW = alvoW; cenH = alvoH; }
+    cenW = molaFirme(&cenVW, cenW, alvoW, dt);
+    cenH = molaFirme(&cenVH, cenH, alvoH, dt); }
+  if (morph) {
+    // perguntaMorph ja resolveu caixa e alfas
+  } else if (red) {
+    cenA = passoFadeReduzido(cenA, quer ? 1.0f : 0.0f, dt);
+    cenCorpoA = cenA;
   } else {
-    cenA = anim_mola(cenA, quer ? 1.0f : 0.0f, dt, quer ? 10.0f : 12.0f);
-    cenCorpoA = anim_mola(cenCorpoA, quer ? 1.0f : 0.0f, dt, quer ? 10.0f : 26.0f);
+    cenA = anim_mola(cenA, quer ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+    cenCorpoA = anim_mola(cenCorpoA, quer ? 1.0f : 0.0f, dt, quer ? NV_MOLA_TELA : NV_MOLA_DESFOCO);
   }
   temCen = 0;
 #ifdef NV_SHOT_HOOKS
@@ -475,11 +769,19 @@ static void cartaoCentro(Uint32 agora) {
 #ifdef NV_SHOT_HOOKS
     shotCentro = R;
 #endif
+    if (c->topoPersonalizado > 0.0f) R.y = c->topoPersonalizado + (c->h - h) * 0.5f;
     if (c->ancoraTopo) F.y = R.y;
     float cresce = anim_clamp((h - PIL_H) / 120.0f, 0.0f, 1.0f);
     float raio = RAIO_CORPO * cresce + h * 0.5f * (1.0f - cresce);
     if (raio > h * 0.5f) raio = h * 0.5f;
     if (raio > w * 0.5f) raio = w * 0.5f;
+    if (morph) {   // o corpo acompanha a caixa, sem escalar
+      R = per.r; raio = per.raio;
+      F.x = R.x + (R.w - F.w) * 0.5f; F.y = R.y;
+#ifdef NV_SHOT_HOOKS
+      shotCentro = R;
+#endif
+    }
     if (c->semContorno) t21_ilha_folha(R, raio, cenA);
     else if (c->video) plrui_material_video(R, raio, cenA);
     else plrui_material_s(R, raio, c->modal, cenA, c->semSombra);
@@ -495,27 +797,36 @@ void plrilha_desenhar(Uint32 agora) {
   ESCALA_FIM();
 }
 
-static float fadeReduzido(float atual, float alvo, float dt) {
-  float passo = (NV_MOTION_FADE_REDUCED_MS > 0 && dt > 0.0f)
-              ? (dt * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS) : 1.0f;
-  if (atual < alvo) { atual += passo; if (atual > alvo) atual = alvo; }
-  else if (atual > alvo) { atual -= passo; if (atual < alvo) atual = alvo; }
-  return anim_clamp(atual, 0.0f, 1.0f);
-}
+// M12a: o aviso que acaba sem OSD embaixo devolve a pilula a capsula em 180 ms
+// ease-in e apaga no fim do caminho, em vez de sumir num quadro so.
 
 static void plrilha_desenharCorpo_(Uint32 agora) {
   float dt = ultQuadro ? (float)(agora - ultQuadro) / 1000.0f : 1.0f / 60.0f;
   const PlrIlhaPedido *p;
   PlrIlhaPedido vazio;
   Linha L;
-  float alvoW, alvoH, pilH, x, conteudoW, cresce;
-  int corpo, quer, d21Pilula, red;
+  float alvoW, alvoH, pilH, x, conteudoW, cresce, wAntes, hAntes;
+  int corpo, quer, voltando, d21Pilula, red, liveCanal, glemAtivo;
   PlrPilConteudo novoPil;
   ultQuadro = agora;
   if (dt > 0.1f) dt = 0.1f;
   red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
+  wAntes = W; hAntes = H;
   memset(&vazio, 0, sizeof vazio);
   dir = plrilha_direita();
+  liveCanal = player_eh_canal();
+  glemAtivo = glem_cartao_aberto();
+  if (glemAtivo) {
+    plrilhaLiveGlemEraAtivo = 1;
+    plrilhaLiveGlemFechaMs = 0.0f;
+  } else if (plrilhaLiveGlemEraAtivo) {
+    plrilhaLiveGlemEraAtivo = 0;
+    plrilhaLiveGlemFechaMs = red ? 0.0f : (float)F05_DUR_ILHA_FECHAR_MS;
+  } else if (plrilhaLiveGlemFechaMs > 0.0f) {
+    plrilhaLiveGlemFechaMs -= dt * 1000.0f;
+    if (plrilhaLiveGlemFechaMs < 0.0f) plrilhaLiveGlemFechaMs = 0.0f;
+  }
+  if (liveCanal && (glemAtivo || plrilhaLiveGlemFechaMs > 0.0f)) suprimida = 1;
 
   if (temPed && ped.w > 0.0f) { copiar(&ult, &ped, ultTexto, ultDir, ultIcone); temUlt = 1; }
   else if (!corpoA) temUlt = 0;   // escondida neste quadro zerou o ultimo
@@ -524,35 +835,75 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   if (prevVolta && !temPed && ajustes_relogio_ligado()) horaAte = agora + HORA_SEGURA_MS;
   prevVolta = temPed && ped.w > 0.0f && ped.voltaRelogio;
   if (temPed || !ajustes_relogio_ligado()) horaAte = 0;
+  double ringA = 0.0;
+  double ringFill = juntosui_anel_carga_player(0u, &ringA);
+  int anelAtivo = (ringFill > 0.001 && ringA > 0.001);
+  // Canal ao vivo segue a regra do filme: com os controles escondidos fica so o
+  // video, sem relogio (dono, 23/12/2026; substitui o repouso ao vivo do Fluxo 05).
   quer = !escondida && (temPed || relA > 0.01f || p0RelA > 0.01f ||
+                        anelAtivo ||
                         central_segurar_progresso(agora) > 0.0f ||
                         (horaAte && (int)(horaAte - agora) > 0));
+
+  // M6: sem OSD embaixo a folha tambem VOLTA para a caixa da Ilha em 180 ms; a
+  // pilula apaga no fim do caminho em vez de a folha sumir parada no meio.
+  voltando = !quer && !red && !escondida && !corpo && fol.on;
+
+  if (quer || red || escondida || suprimida || temCen || corpo || fol.on) vol.on = 0;
+  else if (vol.antes && !vol.on && W > 0.0f) { vol.on = 1; vol.t = 0.0f; vol.deW = W; }
+  vol.antes = temPed && !corpo && A > 0.5f;
 
   if (!temPed && temUlt && corpoA > 0.02f) p = &ult;
   dsP = p == &vazio && quer ? desempenho_forma() : DS_DESLIGADO;
   pilH = CAB_H;
   d21Pilula = !corpo && dsP == DS_DESLIGADO && !(p->insetEsq > 0.0f);
 
+  { int folha = !d21Pilula && p->folha;
+    const char *tit = p->insetEsq > 0.0f && p->texto ? p->texto : "";   // sem titulo aqui: ele e do corpo
+    if (folha && cabK <= 0.0f) cabPil = pilAtual;
+    cabK = anim_clamp(cabK + (folha ? dt : -dt) / 0.12f, 0.0f, 1.0f);
+    if (folha && (red || hAntes <= 0.0f)) cabK = 1.0f;
+    if (red && !folha) cabK = 0.0f;
+    if (folha) {
+      cabMs = fminf(1000.0f, cabMs + dt * 1000.0f);
+      if (strcmp(cabTitulo, tit)) {   // outra pagina na mesma ilha: os titulos cruzam
+        snprintf(cabAntes, sizeof cabAntes, "%s", cabTitulo);
+        cabMs = hAntes > 0.0f && !red ? 0.0f : 1000.0f;
+        snprintf(cabTitulo, sizeof cabTitulo, "%s", tit);
+      }
+      cabX = p->insetEsq;
+    }
+    // O topo proprio de uma pagina (e o recuo do cabecalho dela) chega andando.
+    float quer = p->topoPersonalizado > 0.0f ? 1.0f : 0.0f;
+    if (quer > 0.0f) topoFolha = p->topoPersonalizado;
+    topoK = red || hAntes <= 0.0f ? quer : anim_mola(topoK, quer, dt, NV_MOLA_FOCO);
+    if (fabsf(topoK - quer) < 0.004f) topoK = quer; }
+
   if (d21Pilula) {
     char hStr[16];
     float clockW, leftW;
     horaAgora(hStr, sizeof hStr, NULL, 0, 1);
-    clockW = (float)txt_largura(TXT_HERO_META, hStr);
-    // Keep P0 at 173 px with only clock + avatar unless OSD/toast supplies left content.
-    capturarConteudoD21(temPed ? p : NULL, relA > 0.01f || (horaAte && (int)(horaAte - agora) > 0), &novoPil);
+    clockW = rel_vaga((float)txt_largura(horaEst(), hStr));
+    // Keep P0 at REL_W with only clock + avatar unless OSD/toast supplies left content.
+    capturarConteudoD21(temPed ? p : NULL, relA > 0.01f || (horaAte && (int)(horaAte - agora) > 0), anelAtivo, &novoPil);
     leftW = larguraEsquerdaD21(&novoPil);
-    alvoW = (leftW > 0.0f ? 24.0f + leftW + 29.0f : 28.0f) + clockW + 29.0f + PIL_AVATAR_D + PIL_AVATAR_PAD_D;
+    alvoW = (leftW > 0.0f ? 24.0f + leftW + 29.0f : REL_PAD) + clockW + 29.0f + PIL_AVATAR_D + PIL_AVATAR_PAD_D;
     if (alvoW < PIL_MIN_W) alvoW = PIL_MIN_W;
+    if (liveCanal && novoPil.fim[0] && alvoW < 330.0f) alvoW = 330.0f;
     alvoH = CAB_H;
 
     if (!pilAtual.ativa && !novoPil.ativa && !pilMorphAtivo) {
       pilAtual = novoPil;
       pilFadeEntra = 1.0f;
       pilFadeSai = 0.0f;
+    } else if (W <= 0.0f && !temPed && quer) {
+      pilAtual = novoPil;   // o OSD traz a capsula inteira, so por alfa (M1)
+      pilMorphAtivo = 0;
     } else if (!conteudoD21Igual(&pilAtual, &novoPil) && quer) {
-      pilSaindo = pilAtual;
+      if (W > 0.0f) pilSaindo = pilAtual;
+      else memset(&pilSaindo, 0, sizeof pilSaindo);
       pilAtual = novoPil;
-      pilMorphDeW = W > 0.0f ? W : alvoW;
+      pilMorphDeW = W > 0.0f ? W : PIL_MIN_W;   // o aviso cresce da capsula de repouso (M12a)
       pilMorphParaW = alvoW;
       pilMorphExpande = alvoW >= pilMorphDeW;
       pilMorphT = 0.0f;
@@ -573,8 +924,9 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         float curva = pilMorphExpande ? modal21_curva_abrir(u) : modal21_curva_fechar(u);
         W = anim_mistura(pilMorphDeW, pilMorphParaW, curva);
         vW = 0.0f;
-        pilFadeSai = 1.0f - anim_clamp(u / 0.40f, 0.0f, 1.0f);
-        pilFadeEntra = anim_clamp((u - 0.60f) / 0.40f, 0.0f, 1.0f);
+        // Fusao: o que sai ainda some quando o novo ja aparece; a capsula nunca fica vazia.
+        pilFadeSai = 1.0f - anim_clamp(pilMorphT / 80.0f, 0.0f, 1.0f);
+        pilFadeEntra = anim_clamp((pilMorphT - 60.0f) / fminf(160.0f, pilMorphDur - 60.0f), 0.0f, 1.0f);
       }
       if (u >= 1.0f) {
         pilMorphAtivo = 0;
@@ -585,16 +937,25 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       }
       H = CAB_H;
       vH = 0.0f;
+    } else if (vol.on) {
+      float u;
+      vol.t = fminf(vol.t + dt * 1000.0f, PLR_CURVA_FECHA_MS);
+      u = vol.t / PLR_CURVA_FECHA_MS;
+      W = anim_mistura(vol.deW, PIL_MIN_W, modal21_curva_fechar(u));
+      H = CAB_H; vW = vH = 0.0f;
+      pilMorphAtivo = 0; pilFadeSai = 0.0f;
+      pilFadeEntra = 1.0f - anim_clamp(u / 0.40f, 0.0f, 1.0f);
     } else {
-      if (!quer) { alvoW = (red && W > 0.0f) ? W : PIL_H * 0.6f; alvoH = (red && H > 0.0f) ? H : PIL_H * 0.6f; pilMorphAtivo = 0; }
+      if (voltando) { alvoW = PIL_MIN_W; alvoH = CAB_H; pilMorphAtivo = 0; }
+      else if (!quer) { alvoW = W > 0.0f ? W : PIL_MIN_W; alvoH = H > 0.0f ? H : CAB_H; pilMorphAtivo = 0; }
       if (W <= 0.0f) { W = alvoW; H = alvoH; }
-      W = mola(&vW, W, alvoW, dt);
-      H = mola(&vH, H, alvoH, dt);
+      W = molaFirme(&vW, W, alvoW, dt);
+      H = molaFirme(&vH, H, alvoH, dt);
       pilFadeEntra = 1.0f;
       pilFadeSai = 0.0f;
     }
     memset(&L, 0, sizeof L);
-    L.hora = txt_linha(TXT_HERO_META, hStr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    L.hora = txt_linha(horaEst(), hStr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     L.w = (float)L.hora.w;
   } else {
     pilMorphAtivo = 0;
@@ -608,31 +969,76 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       desempenho_corpo_tam(dsP, &bw, &bh);
       if (bh > 0.0f) { if (bw > alvoW) alvoW = bw; alvoH = CAB_H + bh; }
       dsA = red ? (bh > 0.0f ? 1.0f : 0.0f)
-          : anim_mola(dsA, bh > 0.0f && fabsf(H - alvoH) < 0.2f * alvoH ? 1.0f : 0.0f, dt, 12.0f); }
-    if (!quer) { alvoW = (red && W > 0.0f) ? W : PIL_H * 0.6f; alvoH = (red && H > 0.0f) ? H : PIL_H * 0.6f; }
+          : anim_mola(dsA, bh > 0.0f && fabsf(H - alvoH) < 0.2f * alvoH ? 1.0f : 0.0f, dt, NV_MOLA_TELA); }
+    if (voltando) { alvoW = PIL_MIN_W; alvoH = CAB_H; }
+    else if (!quer) { alvoW = W > 0.0f ? W : PIL_MIN_W; alvoH = H > 0.0f ? H : CAB_H; }
     if (W <= 0.0f) { W = alvoW; H = alvoH; }
-    W = mola(&vW, W, alvoW, dt);
-    H = mola(&vH, H, alvoH, dt);
+    W = molaFirme(&vW, W, alvoW, dt);
+    H = molaFirme(&vH, H, alvoH, dt);
   }
+  formaDoCorpo(wAntes, hAntes, alvoW, alvoH, corpo, dt, red);
 
-  if (red) A = fadeReduzido(A, quer ? 1.0f : 0.0f, dt);
-  else A = anim_mola(A, quer ? 1.0f : 0.0f, dt, quer ? 9.0f : 12.0f);
+  if (red) A = passoFadeReduzido(A, quer && !fol.trocando ? 1.0f : 0.0f, dt);
+  else if (voltando) A = fol.on ? fminf(A, 1.0f - anim_clamp((fol.t / fol.dur - 0.60f) / 0.40f, 0.0f, 1.0f)) : 0.0f;
+  else if (vol.on) A = fminf(A, 1.0f - anim_clamp((vol.t / PLR_CURVA_FECHA_MS - 0.60f) / 0.40f, 0.0f, 1.0f));
+  else A = anim_mola(A, quer ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  // M1: so com o OSD por tras, a capsula sai na opacidade dele (era corte no fim).
+  { float osdA = fmaxf(relA, p0RelA);
+    if (osdA > 0.01f && osdA < relAntes && !fol.on && !temPed && !temUlt && !anelAtivo && !horaAte &&
+        central_segurar_progresso(agora) <= 0.0f) A = fminf(A, osdA);
+    relAntes = osdA; }
+  if (fol.trocando && A <= 0.01f) { fol.trocando = 0; W = alvoW; H = alvoH; }
 
   { float alvoC = 0.0f;
     if (corpo && fabsf(H - alvoH) < 0.35f * alvoH && fabsf(W - alvoW) < 0.35f * alvoW) alvoC = 1.0f;
-    corpoA = red ? alvoC : anim_mola(corpoA, alvoC, dt, alvoC > corpoA ? 10.0f : 26.0f);
+    if (red) corpoA = fol.trocando && !corpo ? 1.0f : alvoC;
+    else if (fol.on) corpoA = fol.abre ? fmaxf(corpoA, anim_clamp((fol.t / fol.dur - CORPO_ENTRA) / CORPO_ENTRA_DUR, 0.0f, 1.0f))
+                                       : fminf(corpoA, 1.0f - anim_clamp(fol.t / fol.dur / 0.40f, 0.0f, 1.0f));
+    else corpoA = anim_mola(corpoA, alvoC, dt, alvoC > corpoA ? NV_MOLA_TELA : NV_MOLA_DESFOCO);
     if (!corpo && corpoA < 0.02f) { corpoA = 0.0f; temUlt = 0; } }
-  textoA = anim_mola(textoA, 1.0f, dt, 12.0f);
+  textoA = anim_mola(textoA, 1.0f, dt, NV_MOLA_TELA);
 
-  baixaVisivel = !escondida && temPed && ped.baixa;
-  { int sup = suprimida;
+  { int supF10 = juntosui_suprime_plrilha_player();
+    // M11a: a pilula VIRA a pergunta; ela so volta quando a caixa chega de volta.
+    int sup = suprimida || supF10 || (temCen && perguntaDaIlha(&cen)) || per.on, esc = escondida;
+    int ceder = cederRelogio && !liveCanal && !temPed && !temUlt && !anelAtivo &&
+                relA <= .01f && dsP == DS_DESLIGADO && central_segurar_progresso(agora) <= 0.f;
+    cederRelogio = 0;
+    baixaVisivel = !escondida && !sup && temPed && ped.baixa;
     temPed = 0; relA = 0.0f; p0RelA = 0.0f; escondida = 0; suprimida = 0;
-    if (sup) { ultOk = 0; return; } }
-  if (A < 0.01f) { ultOk = 0; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0; return; }
+    // Suprimida (Opcoes / P3-F10 sem Ilha / Ilha F10 N05-N02-aviso no topo direito),
+    // escondida, ou sem pilula nem corpo (M11b, P6a, P8, P5a sozinho):
+    // zero residuo recortado ou relogio duplo em 1419,31 . 453x64.
+    if (sup || esc || (temCen && !quer) || (!quer && !voltando && !vol.on && !(temUlt && corpoA > 0.01f) && !red)) {
+      ultOk = 0; A = 0.0f; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0; fol.on = fol.trocando = 0; vol.on = 0;
+      if (sup && nasce.w > 0.0f) {
+        W = nasce.w; H = nasce.h; A = 1.0f;
+        memset(&pilAtual, 0, sizeof pilAtual);
+        cabK = 1.0f; cabTitulo[0] = 0;
+      }
+      nasce.w = 0.0f;
+      return;
+    }
+    // Mantenha a mola em repouso. Ao fim do aviso a cápsula reaparece
+    // no mesmo lugar, sem uma segunda entrada ou dois relógios.
+    if (ceder) { ultOk = 0; return; }
+  }
+  if (A < 0.01f && !fol.trocando && !quer) { ultOk = 0; W = H = 0.0f; vW = vH = 0.0f; pilMorphAtivo = 0; fol.on = 0; vol.on = 0; return; }
+  if (A < 0.01f) { ultOk = 0; return; }
 
-  x = dir ? NV_TELA_W - X_ESQ : X_ESQ;
+  x = (dir ? NV_TELA_W - X_ESQ : X_ESQ);
   { float w = (W < H && H <= CAB_H) ? H : W, h = H < 8.0f ? 8.0f : H;
-    GfxRect R = { dir ? x - w : x, Y_TOPO, w, h };
+    float topo = anim_mistura(Y_TOPO, topoFolha, topoK);
+    GfxRect R = { dir ? x - w : x, topo, w, h };
+    // O painel superior de 1776 px nasce da pilula ancorada a direita e termina
+    // CENTRADO (x = 72..1848): a ancora escorrega com a largura, sem salto.
+    if (dir && w > PAINEL_CENTRO_W0) {
+      float kc = anim_clamp((w - PAINEL_CENTRO_W0) / (PAINEL_CENTRO_W1 - PAINEL_CENTRO_W0), 0.0f, 1.0f);
+      R.x += ((NV_TELA_W - w) * 0.5f - R.x) * kc;
+    }
+    // Sem pedido, OSD, corpo nem hora a ilha so encolhe e some: o miolo vazio
+    // sai de cena SEM o recorte do relogio/avatar (o "fantasma" 1:58 21:20 A).
+    int conteudoVivo = quer || voltando || vol.on || (temUlt && corpoA > 0.01f);
     float raioPx = h * 0.5f;
     cresce = anim_clamp((h - pilH) / 120.0f, 0.0f, 1.0f);
     if (raioPx > RAIO_CORPO * cresce + h * 0.5f * (1.0f - cresce))
@@ -655,26 +1061,47 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       else if (temUlt && ult.video) plrui_material_video(R, raioPx, A);
       else plrui_material_s(R, raioPx, (temUlt ? ult.modal : 0), A, d21Pilula || (temUlt && ult.semSombra));
       gfx_vidro_sem_aro = prevSemAro; }
+    // P3 · M5: o brilho da capsula anda devagar enquanto o OSD esta no ar.
+    if (d21Pilula && layout_tv_ativo() && !ajustes_animacoes_reduzidas()) {
+      static Uint32 luzT0;
+      if (A < 0.5f || !luzT0) luzT0 = agora;
+      plrLuzPassa(R, raioPx, (float)(agora - luzT0) * 0.001f, ajustes_vidro() ? 18.0f : 21.0f,
+                  R.h * 2.0f, NV_C_GLASS_CHIP, A);
+    }
+    if (temUlt && ult.folha && ult.baixa && corpoA > 0.01f && layout_tv_ativo()) {
+      // Guia parental (F11-17): camada lisa, sem a luz de canto das folhas.
+      if (!ajustes_vidro()) gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_SOLID_LOBBY_BG), A * corpoA);
+      else if (!gfx_efeitos_leves() && !gfx_efeitos_minimos())
+        gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * A * corpoA);
+    } else if (temUlt && (ult.folha || ult.tituloP5c) && !ult.modal && corpoA > 0.01f) plrui_folha_leitura(R, raioPx, A * corpoA);
 
     central_segurar_desenhar(R, raioPx / (R.h > 1.0f ? R.h : 1.0f), A, agora);
     gfx_recorte(R.x, R.y, R.w, R.h);
 
     if (d21Pilula) {
-      float yc = R.y + h * 0.5f;
-      float ax = R.x + R.w - PIL_AVATAR_PAD_D - PIL_AVATAR_D;
-      float ay = R.y + (h - PIL_AVATAR_D) * 0.5f;
+      float hc = h > CAB_H ? CAB_H : h;   // a folha ainda encolhendo: a hora fica no lugar
+      float yc = R.y + hc * 0.5f;
+      float avD = PIL_AVATAR_D, avPad = PIL_AVATAR_PAD_D;
+      float ax = R.x + R.w - avPad - avD;
+      float ay = R.y + (hc - avD) * 0.5f;
       float sepX = ax - PIL_AVATAR_GAP - 1.0f;
-      float hx = sepX - PIL_AVATAR_GAP - (float)L.hora.w;
-      float leftSepX = hx - PIL_AVATAR_GAP - 1.0f;
+      float vaga = rel_vaga((float)L.hora.w), vx = sepX - PIL_AVATAR_GAP - vaga;
+      float hx = vx + (vaga - (float)L.hora.w) * 0.5f;
+      float leftSepX = vx - PIL_AVATAR_GAP - 1.0f;
       float xLeftEnd = leftSepX - PIL_AVATAR_GAP;
 #ifdef NV_SHOT_HOOKS
       shotTxtX = hx; shotFimX = hx + (float)L.hora.w; shotTemFim = 0;
 #endif
-      txt_desenhar_alpha(L.hora, hx, yc - (float)L.hora.h * 0.5f, A);
-      gfx_cor((GfxRect){ sepX, yc - 11.0f, 1.0f, 22.0f }, 0.0f,
-              GFX_TOK_RGB(NV_C_GLASS_DIVIDER), fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * A);
-      menu_avatar(ax, ay, PIL_AVATAR_D, A);
-      {
+      if (conteudoVivo) {
+      if (cabK > 0.0f) {   // a folha que acabou de recolher ainda entrega o titulo
+        TxtLinha t = txt_linha_corta(TXT_PAPEL_TITLE, cabTitulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, PLR_TEXTO_MAX);
+        horaCabecalho(hx + (float)L.hora.w, yc, cabK, A);
+        if (cabTitulo[0]) txt_desenhar_alpha(t, R.x + cabX, yc - (float)t.h * 0.5f - 3.0f, A * cabTituloA(cabK));
+      } else txt_desenhar_alpha(L.hora, hx, yc - (float)L.hora.h * 0.5f, A);
+      rel_fio(sepX, yc, A);
+      menu_avatar_d21(ax, ay, avD, A);
+      }
+      if (conteudoVivo) {
         float leftA = 0.0f;
         if (pilMorphAtivo && pilSaindo.ativa && pilFadeSai > 0.01f) {
           desenharEsquerdaD21(&pilSaindo, xLeftEnd, yc, A * pilFadeSai);
@@ -684,6 +1111,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
           desenharEsquerdaD21(&pilAtual, xLeftEnd, yc, A * pilFadeEntra);
           if (pilFadeEntra > leftA) leftA = pilFadeEntra;
         }
+        if (pilMorphAtivo && pilSaindo.ativa && pilAtual.ativa) leftA = 1.0f;   // o divisor e dos dois
         if (leftA > 0.01f) {
           gfx_cor((GfxRect){ leftSepX, yc - 11.0f, 1.0f, 22.0f }, 0.0f,
                   GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
@@ -693,28 +1121,53 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     } else {
       float cabH = h < CAB_H ? h : CAB_H;
       float yc = R.y + cabH * 0.5f;
-      float ie, k;
-      { float lx = R.x + (R.w - L.w) * 0.5f;
+      float recuoAvatar = PIL_AVATAR_PAD_D;
+      yc += 12.0f * topoK;
+      recuoAvatar = anim_mistura(recuoAvatar, 32.0f, topoK);
+      float ie = p->insetEsq > 0.0f ? p->insetEsq : 28.0f, k = 0.0f;
+      // CABECALHO LIMPO das folhas e perguntas: [Titulo] ... 21:20 | (A). O avatar
+      // fecha a linha a direita do relogio, como na pilula; sem avatar (aviso,
+      // medidor) a linha encosta nos 28 px de sempre.
+      int cabAv = (corpo || p == &ult || (temUlt && corpoA > 0.01f)) && dsP == DS_DESLIGADO;   // `ult`: no quadro em que o corpo zera a hora nao salta
+      float bordaD = cabAv ? recuoAvatar + PIL_AVATAR_D + PIL_AVATAR_GAP + 1.0f + PIL_AVATAR_GAP : 28.0f;
+      // A hora fica no meio da vaga, no pixel da capsula de onde a folha nasceu.
+      if (cabAv && !L.temFim) bordaD += (rel_vaga((float)L.hora.w) - (float)L.hora.w) * 0.5f;
+      if (conteudoVivo) {
+        float lx = R.x + (R.w - L.w) * 0.5f;
         int ins = p->insetEsq > 0.0f && L.temTxt;
-        float wAnc = L.w - (ins ? (float)L.txt.w + 12.0f : 0.0f);
-        float ex = R.x + R.w - 28.0f - wAnc;
-        ie = p->insetEsq > 0.0f ? p->insetEsq : 28.0f;
-        k = anim_clamp((R.w - (wAnc + 28.0f * 2.0f)) / 40.0f, 0.0f, 1.0f);
+        // Com o texto fora da linha (insetEsq) o separador dele sai junto: nada de `|` orfao.
+        float wAnc = L.w - (ins ? (float)L.txt.w + 12.0f + (p->pontos > 0 ? 0.0f : 13.0f) : 0.0f);
+        float ex = R.x + R.w - bordaD - wAnc;
+        k = anim_clamp((R.w - (wAnc + 28.0f + bordaD)) / 40.0f, 0.0f, 1.0f);
+        L.daPil = p->folha ? 1.0f - cabK : 0.0f;
+        if (L.daPil > 0.0f && cabPil.ativa)
+          desenharEsquerdaD21(&cabPil, R.x + R.w - bordaD - (float)L.hora.w - 2.0f * PIL_AVATAR_GAP - 1.0f, yc,
+                              A * anim_clamp(1.0f - cabK * 2.5f, 0.0f, 1.0f));
         lx = lx + (ex - lx) * k;
-        desenharLinha(p, &L, lx, yc, A * textoA, ins ? (R.x + ie - lx) * k : 0.0f, ins ? k : 0.0f); }
-      if (p->direita && k > 0.0f)
+        desenharLinha(p, &L, lx, yc, A * textoA, ins ? (R.x + ie - lx) * k : 0.0f, ins ? k : 0.0f);
+        if (cabAv && k > 0.0f) {
+          float ax = R.x + R.w - recuoAvatar - PIL_AVATAR_D;
+          float aa = A * textoA * k;
+          rel_fio(ax - PIL_AVATAR_GAP - 1.0f, yc, aa);
+          menu_avatar_d21(ax, yc - PIL_AVATAR_D * 0.5f, PIL_AVATAR_D, aa);
+        }
+      }
+      if (conteudoVivo && p->direita && k > 0.0f)
         txt_desenhar_alpha(L.dir, R.x + ie, yc - (float)L.dir.h * 0.5f + 1.0f, A * k * (140.0f / 255.0f));
-      else if (titulo[0] && k > 0.0f && !(p->insetEsq > 0.0f)) {
-        float max = alvoW - L.w - 28.0f - ie - 24.0f;
+      else if (conteudoVivo && titulo[0] && k > 0.0f && !(p->insetEsq > 0.0f)) {
+        float max = alvoW - L.w - 28.0f - ie - 24.0f - (bordaD - 28.0f);
         if (max > 40.0f) {
           TxtLinha t = txt_linha_corta(TXT_G19M, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, max);
           txt_desenhar_alpha(t, R.x + ie, yc - (float)t.h * 0.5f + 1.0f, A * k * (200.0f / 255.0f));
         }
       }
-      if (h > CAB_H + 4.0f && dsP == DS_DESLIGADO)
+      if (!p->semDivisor && !p->tituloP5c && h > CAB_H + 4.0f && dsP == DS_DESLIGADO)
         gfx_cor((GfxRect){ R.x, R.y + CAB_H, R.w, 1.0f }, 0.0f, 1, 1, 1, 0.07f * A * cresce);
       if (temUlt && corpoA > 0.01f && ult.corpo && h > CAB_H + 4.0f) {
         GfxRect c = { R.x, R.y + CAB_H, R.w, h - CAB_H };
+        // Com a caixa em movimento o miolo ja fica na largura e no lugar finais;
+        // senao o texto deslizava e era medido de novo a cada quadro.
+        if (fol.on && ult.w > 0.0f && ult.w <= PAINEL_CENTRO_W0) { if (dir) c.x += R.w - ult.w; c.w = ult.w; }
         ult.corpo(c, A * corpoA, ult.u);
       }
       if (dsP != DS_DESLIGADO && dsA > 0.01f && h > CAB_H + 4.0f)

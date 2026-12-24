@@ -12,8 +12,8 @@
 //     do heroi do guia; o degrau grande fica com o PROGRAMA (TITULO2);
 //   - AO VIVO com ponto, em TXT_MINI, ao lado do nome -> o selo do guia, na
 //     linha do horario do programa (e o programa que esta no ar);
-//   - "HD" num chip de texto -> a MARCA de formato (badges.h), como no resto
-//     do app; categoria como texto solto -> a etiqueta do guia;
+//   - "HD": volta a ser um selo neutro de texto de 23 px (pranchas D-05/D-06
+//     de 22/12, no lugar da MARCA de formato); categoria como texto solto -> a etiqueta do guia;
 //   - "A SEGUIR" num bloco a direita, cortado em 520 px e sem alinhar com
 //     nada -> a linha unica do guia (rotulo, hora, titulo) na coluna do texto;
 //   - barra de 8 px na largura do bloco -> o trilho de 4 px do heroi do guia;
@@ -29,24 +29,36 @@
 #include "anim.h"
 #include "badges.h"
 #include "botoes.h"
+#include "f05_mov.h"
 #include "guia.h"
+#include "nv_tokens.h"
 #include "pausao.h"
 #include "gfx.h"
 #include "text.h"
 #include "layout.h"
+#include "relogiocap.h"
+#include "menu.h"
 #include "idioma.h"
+#include "plracao.h"
 #include "plrui.h"
 #include "plrilha.h"
 #include "telefoneui.h"
 #include "rolagemtoque.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 // --- desenho ---------------------------------------------------------------------
-#define AV_X        NV_ILHA_MARGEM_D    // PLR_MARGEM: o recuo do conteudo do player de filme
-#define AV_LOGO_TOM 0.965f   // G_LOGO_CLARO do guia: marca recortada em branco
+#define AV_X        NV_ILHA_MARGEM_D    // PLR_MARGEM: recuo do banner/selos
+#define AV_OSD_X    96.0f               // D-05/D-06: OSD (96, 706, 1728, 298)
+#define AV_OSD_Y    706.0f
+#define AV_OSD_W    1728.0f
+#define AV_OSD_H    298.0f
+#define AV_REGUA_Y  890.0f              // regua (96, 890, 1728, 24)
+#define AV_REGUA_H  24.0f
+#define AV_LOGO_TOM 0.965f              // G_LOGO_CLARO do guia: marca recortada em branco
 
 // Duracao em relogio, sem palavra (nao precisa de traducao): 3:12, 1:04:09.
 static void relogioDur(char *b, size_t n, int seg) {
@@ -55,24 +67,40 @@ static void relogioDur(char *b, size_t n, int seg) {
   else snprintf(b, n, "%02d:%02d", seg / 60, seg % 60);
 }
 
+// Atraso do estado (D-05): "2 min 14 s", com as unidades escritas.
+static void atrasoDur(char *b, size_t n, int seg) {
+  if (seg < 0) seg = 0;
+  if (seg >= 3600) snprintf(b, n, i18n("%d h %02d min"), seg / 3600, (seg / 60) % 60);
+  else if (seg >= 60) snprintf(b, n, "%d min %d s", seg / 60, seg % 60);
+  else snprintf(b, n, "%d s", seg);
+}
+
 static void hhmm(char *b, size_t n, time_t t) {
   struct tm lt;
   localtime_r(&t, &lt);
   hora_tela(b, n, &lt);
 }
 
+static void hhmmss(char *b, size_t n, time_t t) {
+  struct tm lt;
+  localtime_r(&t, &lt);
+  snprintf(b, n, "%02d:%02d:%02d", lt.tm_hour, lt.tm_min, lt.tm_sec);
+}
+
 static const char *icone(int b) {
   switch (b) {
     case AV_B_PAUSA: return NULL;   // play/pause conforme o estado
-    case AV_B_GUIA: return "pl_list";
+    case AV_B_GUIA: return "aj_layout-grid";
+    case AV_B_PROX: return "aj_chevron-up";
+    case AV_B_ANT: return "aj_chevron-down";
     case AV_B_FAV: return "pl_star";   // pl_star-f com o canal nos favoritos (iconeDe)
     case AV_B_AUDIO: return "pl_audio-lines";
     case AV_B_LEGENDA: return "pl_captions";
     case AV_B_INFO: return "pl_info";
     case AV_B_RECARREGAR: return "pl_rotate-ccw";
     case AV_B_FONTE: return "pl_layers";
-    case AV_B_AOVIVO: return "pl_skip-forward";
-    case AV_B_VOLTAR30: return "aj_rotate-ccw-clock";
+    case AV_B_AOVIVO: return "aj_radio";
+    case AV_B_VOLTAR30: return "aj_rotate-ccw";
     case AV_B_ASPECTO: return "pl_ratio";
     case AV_B_ULTIMO: return "pl_chevron-left";
     default: return NULL;
@@ -123,9 +151,9 @@ void aovivo_formatar_atraso(int atrasoS, char *out, size_t n) {
 
 const char *aovivo_usb_aviso(const AoVivoOsd *o) {
   if (!o) return "";
+  if (o->tsUsbEstado == 2) return i18n("Conecte um pendrive para pausar.");
   if (o->tsUsbAviso[0]) return o->tsUsbAviso;
   switch (o->tsUsbEstado) {
-    case 2: return i18n("USB ausente: conecte um pendrive para pausar a TV");
     case 3: return i18n("USB somente leitura: gravação do timeshift bloqueada");
     case 4: return i18n("USB sem espaço livre para timeshift local");
     default: return "";
@@ -137,26 +165,14 @@ static const char *iconeDe(const AoVivoOsd *o, int b) {
   // clicar"). `favorito` e relido a cada quadro (guia_e_favorito), entao o OK
   // troca o desenho no quadro seguinte.
   if (b == AV_B_FAV) return o->favorito ? "pl_star-f" : "pl_star";
-  return b == AV_B_PAUSA ? (o->pausado ? "pl_play-f" : "pl_pause-f") : icone(b);
+  return b == AV_B_PAUSA ? (o->pausado ? "aj_play" : "aj_pause") : icone(b);
 }
 
-// A FILEIRA DE BOTOES. Pilulas secundarias da tabela unica (botoes.h): mesmo
-// corpo de texto, icone, repouso, foco no acento com tinta por contraste e o
-// vidro de sempre. A unica licenca e a FOLGA: sao ate dez botoes numa linha,
-// e com a folga de 28 px do secundario a fileira em portugues ja passava da
-// margem com "Nos favoritos" e o Pausar. Com 22 px e 12 px entre eles cabe.
-// Se ainda assim nao couber (alemao, russo), os botoes com icone e FORA do
-// foco viram pilula redonda so com o icone, e o rotulo fica no que tem foco,
-// como no player de filme. Nunca passa da margem.
-// --- O OSD DO CANAL NO GLASS UI (mockup de 03/10, "aovivo-osd/atras") ------------
-// O canal vira uma ILHA no canto (logo, nome, numero, marca de resolucao,
-// favorito); a hora e a pilula a direita; embaixo o programa — AO VIVO em
-// vermelho (estado da transmissao, nao acento), horario, titulo 52/700,
-// descricao e A SEGUIR —, a MESMA barra do player e a fileira: os botoes com
-// nome (Guia, Canal -, Canal +) em pilula, os de icone em disco 68 no material
-// da ilha, o focado vira a pilula no acento com o nome dentro.
-#define AV_BTN_Y   (NV_TELA_H - 130.0f)   // 950 em 1080; tela virtual (escala.h)
-#define AV_BTN_D    68.0f
+// --- O OSD DO CANAL (D-05 / D-06 / T9) ----------------------------------------
+// OSD (96, 706, 1728, 298), regua (96, 890, 1728, 24), fileira em y = 944 h = 60.
+// Sem vidro no corpo do OSD (apenas degradê inferior: 0 passadas de blur).
+#define AV_BTN_Y    (AV_OSD_Y + 238.0f)   // 944 em 1080
+#define AV_BTN_D    60.0f
 
 #ifdef NV_TOUCH_UI
 static AoVivoToqueFn toqueAcao;
@@ -191,8 +207,17 @@ static unsigned char osdFocoPronto[AV_B_N], erroFocoPronto[3];
 static Uint32 osdUlt, erroUlt;
 static unsigned osdQuadro, erroQuadro;
 static int osdFocoAlvo = -1, erroFocoAlvo = -1;
+// D-05 / D-06: a fileira em repouso tem quatro acoes. As demais (faixas,
+// informacoes, fonte...) continuam na mesma ordem e entram quando o foco chega a
+// quarta: nenhuma sai do player, so nao disputam o quadro da prancha.
+#define AV_BTN_PRIM 4
+static float osdExtra;
+static int   osdExtraAlvo, osdExtraPronto;
+static float osdRol, osdDt;        // rolagem da fileira que nao cabe
+static int   osdRolPronto;
 static void osdPasso(float dt) {
   int i, red = ajustes_animacoes_reduzidas();
+  osdDt = red ? 0.0f : dt;
   for (i = 0; i < AV_B_N; i++) {
     float alvo = (i == osdFocoAlvo) ? 1.0f : 0.0f;
     // Cada APARICAO nasce assentada no foco atual (o alvo e zerado quando a
@@ -201,6 +226,8 @@ static void osdPasso(float dt) {
     if (!osdFocoPronto[i]) { osdFoco[i] = alvo; osdFocoPronto[i] = 1; }
     else osdFoco[i] = red ? alvo : anim_mola(osdFoco[i], alvo, dt, NV_MOLA_FOCO);
   }
+  if (!osdExtraPronto || red) { osdExtra = (float)osdExtraAlvo; osdExtraPronto = 1; }
+  else osdExtra = anim_mola(osdExtra, (float)osdExtraAlvo, dt, NV_MOLA_FOCO);
   if (osdFocoAlvo < 0) memset(osdFocoPronto, 0, sizeof osdFocoPronto);
 }
 static void erroPasso(float dt) {
@@ -226,7 +253,7 @@ static float tic(Uint32 *ult, unsigned *quadro, int *reapareceu) {
 static void osdTic(void) {
   int reapareceu;
   float dt = tic(&osdUlt, &osdQuadro, &reapareceu);
-  if (reapareceu) memset(osdFocoPronto, 0, sizeof osdFocoPronto);
+  if (reapareceu) { memset(osdFocoPronto, 0, sizeof osdFocoPronto); osdExtraPronto = osdRolPronto = 0; }
   osdPasso(dt);
 }
 static void erroTic(void) {
@@ -236,31 +263,121 @@ static void erroTic(void) {
   erroPasso(dt);
 }
 
-// Com nome em repouso: os sem icone (Canal -/+) e o Guia, a porta principal.
-static int comNome(const AoVivoOsd *o, int b) { return !iconeDe(o, b) || b == AV_B_GUIA; }
+// Com nome em repouso: acoes primarias da Live TV (D-05/D-06). Demais botoes
+// ficam em disco compacto e abrem em pilula no foco (tests/animacoes205.c).
+static int comNome(const AoVivoOsd *o, int b) {
+  return !iconeDe(o, b) || b == AV_B_PAUSA || b == AV_B_VOLTAR30 ||
+         b == AV_B_AOVIVO || b == AV_B_GUIA || b == AV_B_PROX || b == AV_B_ANT;
+}
 static float larguraBotaoAv(const AoVivoOsd *o, int b, float foco) {
   const char *ic = iconeDe(o, b);
-  float t = (float)txt_largura(TXT_G21B, i18n(rotuloDe(o, b)));
-  float wf = 22.0f + (ic ? 30.0f + 12.0f : 0.0f) + t + 28.0f;
+  const char *rot = i18n(rotuloDe(o, b));
+  float wf = 30.0f * 2.0f + (ic ? 20.0f + 10.0f : 0.0f) + (float)txt_largura(txt_papel_vod(21, 700), rot);
   if (comNome(o, b)) {
-    float wr = 26.0f * 2.0f + (ic ? 26.0f + 12.0f : 0.0f) + t;
+    float wr = 18.0f * 2.0f + (ic ? 20.0f + 10.0f : 0.0f) + (float)txt_largura(txt_papel_vod(20, 500), rot);
     return anim_mistura(wr, wf, foco);
   }
   return anim_mistura(AV_BTN_D, wf, foco);
 }
-static void fileiraBotoes(const AoVivoOsd *o, float y, float a) {
-  float x = AV_X;
-  int i, tinta = plrui_tinta();
+
+// Foco dos botoes da Live TV (D-05/D-06): papel claro com tinta escura e a
+// sombra curta do CTA nos dois materiais; com "Foco na cor de destaque", o
+// acento, como no resto do app. `cor` = tinta do rotulo e do icone.
+static void focoBotaoAv(GfxRect r, float f, float a, float cor[3]) {
+  static const float claro[3] = { GFX_TOK_RGB(NV_C_GLASS_FG) }, escuro[3] = { GFX_TOK_RGB(NV_C_HOME21_C_14171D) };
+  int i, acento = ajustes_foco_acento();
+  float v = plrui_tinta_f(f), t = (float)plrui_tinta() / 255.0f;
+  for (i = 0; i < 3; i++) cor[i] = anim_mistura(claro[i], acento ? t : escuro[i], v);
+  if (f <= 0.005f) return;
+  if (acento) { plrui_pilula_foco(r, a * f); return; }
+  gfx_rect((GfxRect){ r.x - 22.0f, r.y - 4.0f, r.w + 44.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
+           1.0f, 0, 0, 0.5f, 0, 0, 0, GFX_TOK_A(NV_C_FLOW00_SHADOW) * a * f);
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), a * f);
+}
+
+// Estado a direita da fileira (D-06 pendrive, D-05 Pausado | atraso, ou buffer).
+// Devolve a largura ocupada (0 = nada) para a fileira nao invadir o aviso.
+static float desenharEstadoDireita(const AoVivoOsd *o, float xDir, float y, float a, int medir) {
+  float yc = y + AV_BTN_D * 0.5f;
+  if (o->tsUsbEstado >= 2 || o->tsUsbAviso[0]) {
+    const char *uav = aovivo_usb_aviso(o);
+    if (uav[0]) {
+      TxtLinha lu = txt_linha_corta_bruta(txt_papel_vod(20, 500), uav, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 560.0f);
+      float w = 22.0f + 10.0f + (float)lu.w;
+      if (!medir) {
+        float sx = xDir - w;
+        if (o->tsUsbEstado >= 3)
+          gfx_icone((GfxRect){ sx, yc - 11.0f, 22.0f, 22.0f }, "aj_usb",
+                    GFX_TOK_RGB(NV_C_AMBER), a);
+        else
+          gfx_icone((GfxRect){ sx, yc - 11.0f, 22.0f, 22.0f }, "aj_usb",
+                    GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_88) * a);
+        txt_desenhar_alpha(lu, sx + 32.0f, yc - (float)lu.h * 0.5f, a);
+      }
+      return w;
+    }
+  }
+  if (o->pausado || o->atrasoS > 0) {
+    char d[48], atr[96] = "";
+    TxtLinha lp = { 0 }, la = { 0 };
+    float w = 0.0f;
+    if (o->pausado) {
+      lp = txt_linha(txt_papel_vod(22, 600), "Pausado", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      w += 20.0f + 14.0f + (float)lp.w;
+    }
+    if (o->atrasoS > 0) {
+      atrasoDur(d, sizeof d, o->atrasoS);
+      snprintf(atr, sizeof atr, i18n("%s de atraso"), d);
+      la = txt_linha_corta_bruta(txt_papel_vod(20, 500), atr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 360.0f);
+      if (w > 0.0f) w += 14.0f + 1.0f + 14.0f;
+      w += (float)la.w;
+    }
+    if (!medir && w > 0.0f) {
+      float sx = xDir - w;
+      if (o->pausado) {
+        gfx_icone((GfxRect){ sx, yc - 10.0f, 20.0f, 20.0f }, "aj_pause",
+                  GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+        sx += 34.0f;
+        txt_desenhar_alpha(lp, sx, yc - (float)lp.h * 0.5f, a);
+        sx += (float)lp.w;
+      }
+      if (o->atrasoS > 0) {
+        if (o->pausado) {
+          sx += 14.0f;
+          gfx_cor((GfxRect){ sx, yc - 11.0f, 1.0f, 22.0f }, 0.0f,
+                  GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_32) * a);
+          sx += 15.0f;
+        }
+        txt_desenhar_alpha(la, sx, yc - (float)la.h * 0.5f,
+                           GFX_TOK_A(NV_C_GLASS_FG_88) * a);
+      }
+    }
+    return w;
+  }
+  if (o->bufferando) {
+    TxtLinha lb = txt_linha(TXT_ILHA_SUB, "Carregando o fluxo…",
+                            GFX_TOK_BYTES(NV_C_AMBER), 255);
+    if (!medir) txt_desenhar_alpha(lb, xDir - (float)lb.w, yc - (float)lb.h * 0.5f, a);
+    return (float)lb.w;
+  }
+  return 0.0f;
+}
+
+static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float aFila) {
+  float x = AV_OSD_X, rowW = maxX - AV_OSD_X, tvScroll = 0.0f;
+  int i, clipped = 0;
+  if (rowW < 120.0f) rowW = 120.0f;
 #ifdef NV_TOUCH_UI
-  int phone = telefoneui_ativo(), pont = phone && toqueAcao && a > .99f;
-  GfxRect faixa = {AV_X, y, NV_TELA_W - 2 * AV_X, AV_BTN_D};
+  int phone = telefoneui_ativo(), pont = phone && toqueAcao && aFila > .99f;
+  GfxRect faixa = { AV_OSD_X, y, rowW, AV_BTN_D };
   if (phone) {
+    osdExtra = 1.0f;
     if (toqueFoco != o->foco) { toquerol_limpar(&toqueLista); toqueFoco = o->foco; }
     float total = 0, fx = 0, fw = 0;
     for (i = 0; i < o->nBotoes; i++) {
       float w = larguraBotaoAv(o, o->botoes[i], osdFoco[o->botoes[i]]);
       if (i == o->foco) { fx = total; fw = w; }
-      total += w + (i + 1 < o->nBotoes ? 12 : 0);
+      total += w + (i + 1 < o->nBotoes ? 14.0f : 0.0f);
     }
     float max = fmaxf(0, total - faixa.w);
     if (!toquerol_livre(&toqueLista)) {
@@ -270,67 +387,170 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float a) {
     toqueRol = toquerol_clamp(toqueRol, 0, max);
     toquerol_vincular(&toqueLista, faixa, gfx_escala(), 0, max, 0, &toqueRol);
     if (pont) ponteiro_rolagem(toqueRolar);
-    gfx_recorte(faixa.x, faixa.y, faixa.w, faixa.h); x -= toqueRol;
+    gfx_recorte(faixa.x, faixa.y, faixa.w, faixa.h); x -= toqueRol; clipped = 1;
   }
 #endif
+  if (!clipped && o->foco >= 0 && o->foco < o->nBotoes) {
+    float cur = 0.0f, fx = 0.0f, fw = 0.0f;
+    for (i = 0; i < o->nBotoes; i++) {
+      float w = larguraBotaoAv(o, o->botoes[i], osdFoco[o->botoes[i]]);
+      if (i == o->foco) { fx = cur; fw = w; break; }
+      cur += w + 14.0f;
+    }
+    tvScroll = fx + fw > rowW ? fx + fw - rowW : 0.0f;
+    // A fileira rola em mola: quem anda e ela, o foco acende no lugar.
+    if (!osdRolPronto || osdDt <= 0.0f) { osdRol = tvScroll; osdRolPronto = 1; }
+    else osdRol = anim_mola(osdRol, tvScroll, osdDt, NV_MOLA_FOCO);
+    if (osdRol > 0.5f || tvScroll > 0.0f) {
+      x -= osdRol;
+      gfx_recorte(AV_OSD_X, y - 6.0f, rowW, AV_BTN_D + 12.0f);
+      clipped = 1;
+    }
+  }
   for (i = 0; i < o->nBotoes; i++) {
     int b = o->botoes[i];
-    // FOCO EM MOLA: 0..1 interpola largura, disco/pilula, icone e rotulo.
-    // A tinta do TEXTO troca no ponto medio (convencao: rasterizado nao
-    // recolore por quadro); superficie e icone crossfadezam de verdade.
-    float f = osdFoco[b], al = comNome(o, b) ? 1.0f : f;
-    int emFoco = f > 0.5f;
+    float a = i < AV_BTN_PRIM ? aFila : aFila * osdExtra;
+    // FOCO EM MOLA: largura, placa, icone, rotulo e tinta saem do mesmo f. A
+    // linha e branca e a cor entra no desenho; so o peso troca, no meio.
+    float f = osdFoco[b], nome = comNome(o, b) ? 1.0f : 0.0f, al = nome > 0.5f ? 1.0f : f;
     const char *ic = iconeDe(o, b), *rot = rotuloDe(o, b);
-    float w = larguraBotaoAv(o, b, f), k;
+    float w = larguraBotaoAv(o, b, f);
     GfxRect r = { x, y, w, AV_BTN_D };
 #ifdef NV_TOUCH_UI
-    if (!phone && x + w > NV_TELA_W - AV_X) break;
-    if (phone && (x + w <= faixa.x || x >= faixa.x + faixa.w)) { x += w + 12; continue; }
+    if (!phone && !clipped && x + w > maxX) break;
+    if ((phone || clipped) && (x + w <= AV_OSD_X || x >= maxX)) { x += w + 14.0f; continue; }
 #else
-    if (x + w > NV_TELA_W - AV_X) break;
+    if (!clipped && x + w > maxX) break;
+    if (clipped && (x + w <= AV_OSD_X || x >= maxX)) { x += w + 14.0f; continue; }
 #endif
-    if (f > 0.005f) plrui_pilula_foco(r, a * f);
-    if (f < 0.995f) plrui_disco_osd(r, a * (1.0f - f));
-    k = (emFoco ? tinta : 230) / 255.0f;
-    if (f > 0.005f || comNome(o, b)) {
-      float tx = x + anim_mistura(26.0f, 22.0f, f), is = anim_mistura(26.0f, 30.0f, f);
-      TxtLinha l = txt_linha(TXT_G21B, rot, emFoco ? tinta : 230, emFoco ? tinta : 230, emFoco ? tinta : 230, 255);
-      if (ic) { gfx_icone((GfxRect){ tx, y + (AV_BTN_D - is) * 0.5f, is, is }, ic, k, k, k, a * al); tx += is + 12.0f; }
-      txt_desenhar_alpha(l, tx, y + (AV_BTN_D - (float)l.h) * 0.5f, a * al);
+    if (a <= 0.004f) { x += w + 14.0f; continue; }
+    float cor[3], v = plrui_tinta_f(f), tx = x + anim_mistura(18.0f, 30.0f, f);
+    if (f < 0.995f && !nome) plrui_disco_osd(r, a * (1.0f - f));
+    focoBotaoAv(r, f, a, cor);
+    if (ic) {
+      // Um icone so: no disco ele nasce no centro com 24 e assenta com 20 no recuo do rotulo.
+      float is = nome > 0.5f ? 20.0f : anim_mistura(24.0f, 20.0f, f);
+      float ix = nome > 0.5f ? tx : anim_mistura(x + (AV_BTN_D - 24.0f) * 0.5f, tx, f);
+      gfx_icone((GfxRect){ ix, y + (AV_BTN_D - is) * 0.5f, is, is }, ic, cor[0], cor[1], cor[2],
+                a * anim_mistura(GFX_TOK_A(nome > 0.5f ? NV_C_GLASS_FG_66 : NV_C_GLASS_FG_88), 1.0f, v));
+      tx += 30.0f;
     }
-    if (f < 0.995f && ic && !comNome(o, b))
-      gfx_icone((GfxRect){ x + 19.0f, y + 19.0f, 30.0f, 30.0f }, ic, k, k, k, a * (1.0f - f));
+    if (f > 0.005f || nome > 0.5f) {
+      TxtLinha l = txt_linha(f > 0.5f ? txt_papel_vod(21, 700) : txt_papel_vod(20, 500), rot, 255, 255, 255, 255);
+      txt_desenhar_tom(l, tx, y + (AV_BTN_D - (float)l.h) * 0.5f, cor[0], cor[1], cor[2],
+                       a * al * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), 1.0f, v));
+    }
 #ifdef NV_TOUCH_UI
     if (pont) {
       float ax = fmaxf(x, faixa.x), ar = fminf(x + w, faixa.x + faixa.w);
       if (ar > ax) ponteiro_alvo(ax, y, ar - ax, AV_BTN_D, NULL, toqueBotao, b, toqueQuadro);
     }
 #endif
-    x += w + 12.0f;
+    x += w + 14.0f;
   }
-#ifdef NV_TOUCH_UI
-  if (phone) gfx_sem_recorte();
-#endif
+  if (clipped) gfx_sem_recorte();
 }
 
-// A marca do canal numa caixa clara de raio 16 (110 x 64 no OSD).
+// A marca do canal numa caixa clara de raio 16 (usada no banner de zap e erro).
 static void caixaLogo(const char *logo, const char *nome, GfxRect r, float a) {
-  if (ajustes_vidro()) gfx_cor(r, 16.0f / r.h, 1, 1, 1, 0.08f * a);
-  else gfx_cor(r, 16.0f / r.h, 0.141f, 0.149f, 0.173f, a);
+  if (ajustes_vidro()) gfx_cor(r, 16.0f / r.h, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
+  else gfx_cor(r, 16.0f / r.h, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
   guia_logo_desenhar(logo, nome, (GfxRect){ r.x + 10.0f, r.y + 8.0f, r.w - 20.0f, r.h - 16.0f },
                      r.w - 20.0f, r.h - 16.0f, AV_LOGO_TOM, a);
 }
 
-// Pilula vermelha AO VIVO: 34 de altura, ponto branco, 15/800.
-static float seloAoVivo(float x, float y, float h, float a) {
-  const char *av = i18n("AO VIVO");
-  TxtLinha l = txt_linha(TXT_MINI, av, 255, 255, 255, 255);
-  float tw = txt_tracking(TXT_MINI, av, 255, 255, 255, -1.0f, 0.0f, 1.0f, 1.5f);   // medido COM o tracking
-  float w = 14.0f + 8.0f + 8.0f + tw + 14.0f;
-  gfx_cor((GfxRect){ x, y, w, h }, 0.5f, 0.898f, 0.282f, 0.302f, a);
-  gfx_cor((GfxRect){ x + 14.0f, y + h * 0.5f - 4.0f, 8.0f, 8.0f }, 0.5f, 1, 1, 1, a);
-  txt_tracking(TXT_MINI, av, 255, 255, 255, x + 30.0f, y + (h - (float)l.h) * 0.5f, a, 1.5f);
-  return w;
+// Regua unica do OSD ao vivo (D-05/D-06/T9): (96, 890, 1728, 24).
+// Usa f05_t9_cursor; oculta fracao quando duracao e invalida; ponto $status-red
+// distinto do cursor branco. Textos ficam acima da regua (sem colidir com ela).
+static void desenharReguaAoVivo(const AoVivoOsd *o, float a) {
+  const AoVivoEpg *e = &o->epg;
+  float rx = AV_OSD_X, ry = AV_REGUA_Y, rw = AV_OSD_W, rh = AV_REGUA_H;
+  float barH = 6.0f, barY = ry + (rh - barH) * 0.5f;   // centro em y = 902
+  float labelY = AV_OSD_Y + 152.0f;                     // y = 858, acima da regua
+  double dur = (e->temAgora && e->agoraFim > e->agoraIni)
+      ? (double)(e->agoraFim - e->agoraIni) : 0.0;
+  double vivo = dur > 0.0 ? f05_sat((double)e->progresso) : -1.0;
+  int atraso = o->atrasoS > 0 ? o->atrasoS : 0;
+  double cur = dur > 0.0 ? f05_t9_cursor(vivo, (double)atraso, dur) : -1.0;
+  float rightLimitX = rx + rw;
+
+  // Sem duracao valida: oculta fracao, mantem aviso discreto de grade ausente.
+  if (cur < 0.0) {
+    TxtLinha sg = txt_linha(txt_papel_vod(18, 500), "Sem grade de programação",
+                            GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    gfx_cor((GfxRect){ rx, barY, rw, barH }, 0.5f,
+            GFX_TOK_RGB(NV_C_FLOW00_PROGRESS_TRACK),
+            GFX_TOK_A(NV_C_FLOW00_PROGRESS_TRACK) * a);
+    txt_desenhar_alpha(sg, rx + rw - (float)sg.w, labelY,
+                       GFX_TOK_A(NV_C_GLASS_FG_66) * a);
+    return;
+  }
+
+  // 1) Horario do programa (21:00 - 22:05) alinhado a direita acima da regua
+  { char h1[16], h2[16], rng[48];
+    TxtLinha tr;
+    hhmm(h1, sizeof h1, e->agoraIni);
+    hhmm(h2, sizeof h2, e->agoraFim);
+    snprintf(rng, sizeof rng, "%s  \xe2\x80\x93  %s", h1, h2);
+    tr = txt_linha_bruta(txt_papel_vod(17, 500), rng, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    rightLimitX = rx + rw - (float)tr.w;
+    txt_desenhar_alpha(tr, rightLimitX, labelY + 2.0f,
+                       GFX_TOK_A(NV_C_GLASS_FG_88) * a); }
+
+  // 2) Trilho unico: fundo, trecho atrasado (cur..vivo) em $glass-fg-45 e assistido em $glass-fg
+  gfx_cor((GfxRect){ rx, barY, rw, barH }, 0.5f,
+          GFX_TOK_RGB(NV_C_FLOW00_PROGRESS_TRACK),
+          GFX_TOK_A(NV_C_FLOW00_PROGRESS_TRACK) * a);
+  if (vivo > cur + 0.0005) {
+    float bx = rx + rw * (float)cur;
+    float bw = rw * (float)(vivo - cur);
+    gfx_cor((GfxRect){ bx, barY, bw, barH }, bw >= barH ? 0.5f : 0.0f,
+            GFX_TOK_RGB(NV_C_GLASS_FG_45), GFX_TOK_A(NV_C_GLASS_FG_45) * a);
+  }
+  if (rw * (float)cur > 0.5f) {
+    float fw = rw * (float)cur;
+    // Assistido: #D6D9E0 -> branco ate o cursor (p1FKtU / f3oqb).
+    { const float gp[2] = { 0.0f, 1.0f };
+      const unsigned ga = (unsigned)(a * 255.0f + 0.5f);
+      const unsigned gc[2] = { (NV_C_HOME21_C_DBDDE0 & ~255u) | ga, (NV_C_TEXT_PRIMARY & ~255u) | ga };
+      gfx_degrade((GfxRect){ rx, barY, fw, barH }, fw >= barH ? barH * 0.5f : 0.0f, 1, 2, gp, gc); }
+  }
+
+  // 3) Cursor da pausa/atraso (risco vertical branco) distinto do ponto ao vivo
+  { float lx = rx + rw * (float)vivo;
+    float cx = rx + rw * (float)cur;
+    const char *avTxt = i18n("AO VIVO");
+    TxtLinha lav = txt_linha_bruta(txt_papel_vod(16, 700), avTxt, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+    float avW = 9.0f + 7.0f + (float)lav.w;
+    float avX = lx - avW * 0.5f;
+    if (avX < rx) avX = rx;
+    if (avX + avW > rightLimitX - 18.0f) avX = rightLimitX - 18.0f - avW;
+    if (avX < rx) avX = rx;
+
+    // O risco do cursor existe tambem no ao vivo, por baixo do ponto (D-06).
+    {
+      gfx_cor((GfxRect){ cx - 2.0f, ry + 2.0f, 4.0f, rh - 4.0f }, 0.1f,
+              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+      if (atraso > 0) {
+        char pHora[16];
+        time_t curT = e->agoraIni + (time_t)(cur * dur + 0.5);
+        TxtLinha tp;
+        float px;
+        hhmmss(pHora, sizeof pHora, curT);
+        tp = txt_linha_bruta(txt_papel_vod(17, 600), pHora, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+        px = cx - (float)tp.w * 0.5f;
+        if (px + (float)tp.w > avX - 24.0f) px = avX - 24.0f - (float)tp.w;
+        if (px < rx) px = rx;
+        txt_desenhar_alpha(tp, px, labelY, a);
+      }
+    }
+
+    // Ponto $status-red (14 x 14 em y = 895, centro na regua) e rotulo "• AO VIVO"
+    gfx_cor((GfxRect){ lx - 7.0f, ry + 5.0f, 14.0f, 14.0f }, 0.5f,
+            GFX_TOK_RGB(NV_C_STATUS_RED), a);
+    gfx_cor((GfxRect){ avX, labelY + ((float)lav.h - 9.0f) * 0.5f, 9.0f, 9.0f }, 0.5f,
+            GFX_TOK_RGB(NV_C_STATUS_RED), a);
+    txt_desenhar_alpha(lav, avX + 16.0f, labelY, a); }
 }
 
 static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a);
@@ -342,145 +562,79 @@ void aovivo_osd_desenhar(const AoVivoOsd *o, float a) {
   ESCALA_FIM();
 }
 static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
+  const AoVivoEpg *e = &o->epg;
   time_t agoraT = time(NULL);
+  float statusW;
   if (a <= 0.004f || !o) return;
   // O alvo das molas e o foco DESTE quadro; o relogio e interno porque o
   // desenho nao recebe dt (o player chama por quadro, o shot fotografa).
   osdFocoAlvo = o->nBotoes > 0 && o->foco >= 0 ? o->botoes[o->foco] : -1;
+  osdExtraAlvo = o->foco >= AV_BTN_PRIM - 1;
   osdTic();
-  gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, 260.0f }, 1, 1.38f, 1.0f, 0.52f * a);
-  gfx_veu_css((GfxRect){ 0, NV_TELA_H - 520.0f, NV_TELA_W, 520.0f }, 0, 1.25f, 1.0f, 0.80f * a);
 
-  // --- A ILHA DO CANAL ------------------------------------------------------
-  { TxtLinha nome = txt_linha_corta(TXT_G26B, o->nome && o->nome[0] ? o->nome : "Canal", 243, 242, 239, 255, 700.0f);
-    char nb[16] = "";
-    float w2 = (float)nome.w, x2;
-    int fm = marca_resolucao(o->res);
-    TxtLinha num = { 0 };
-    float lw = 0.0f;
-    if (o->numero > 0) { snprintf(nb, sizeof nb, "%d", o->numero); num = txt_linha(TXT_G18R, nb, 243, 242, 239, 140); }
-    if (fm >= 0) lw = marca_formato_largura((FormatoMarca)fm, 20.0f);
-    { float lin = (float)num.w + (num.w ? 12.0f : 0.0f) + lw + (lw > 0 ? 12.0f : 0.0f) + (o->favorito ? 18.0f : 0.0f);
-      if (lin > w2) w2 = lin; }
-    { GfxRect il = { AV_X, 48.0f, 16.0f + 110.0f + 20.0f + w2 + 26.0f, 96.0f };
-      plrui_material(il, 30.0f, 0, a);
-      caixaLogo(o->logo, o->nome, (GfxRect){ il.x + 16.0f, il.y + 16.0f, 110.0f, 64.0f }, a);
-      x2 = il.x + 16.0f + 110.0f + 20.0f;
-      txt_desenhar_alpha(nome, x2, il.y + 18.0f, a);
-      { float ry = il.y + 18.0f + (float)nome.h + 4.0f, xs = x2;
-        if (num.w) { txt_desenhar_alpha(num, xs, ry, a); xs += (float)num.w + 12.0f; }
-        if (fm >= 0) xs += marca_formato((FormatoMarca)fm, xs, ry + 1.0f, 20.0f, 0.953f, 0.949f, 0.937f, a * 0.75f) + 12.0f;
-        else if (o->res[0]) xs += badge_desenhar(xs, ry, o->res, BADGE_NEUTRO, a) + 12.0f;
-        if (o->favorito) gfx_icone((GfxRect){ xs, ry + 2.0f, 18.0f, 18.0f }, "pl_star-f", 0.961f, 0.773f, 0.259f, a); } } }
+  // Passa o tempo restante do programa para a ilha do relogio unica (1542, 31, 330, 64).
+  if (e->temAgora && e->agoraFim > agoraT)
+    plrilha_relogio(a, (double)(e->agoraFim - agoraT));
 
-  // --- O ESTADO DA PAUSA, abaixo da ILHA DO RELOGIO -------------------------
-  // A HORA NAO E MAIS DESENHADA AQUI (dono, 03/10: "no live tv o source nao ta
-  // saindo do relogio, nem o audio nem a legenda, igual e no outro player").
-  // Era uma pilula propria, 20 px abaixo da ilha do player, e as folhas de
-  // Fontes, Audio, Legendas e as Informacoes cresciam de OUTRO lugar (a ilha do
-  // player, sem relogio no canal). Agora a hora e a ilha do player
-  // (plrilha_relogio, chamado por player.c) e tudo nasce dela, como no filme.
-  { float yr = NV_ILHA_Y + 56.0f + 14.0f;   // Y_TOPO + PIL_H de plrilha.c + vao
-    GfxRect ir;
-    if (plrilha_rect(&ir) && ir.y + ir.h + 14.0f > yr) yr = ir.y + ir.h + 14.0f;
-    if (o->pausado) { pausao_selo(NV_TELA_W - NV_ILHA_MARGEM_D, yr, 1, a); yr += PAUSAO_SELO_H + 12.0f; }
-    if (o->pausado && (o->pausaS > 0 || o->janelaS >= 60)) {
-      char l2[160] = "", p1[64] = "", p2[80] = "";
-      TxtLinha t;
-      if (o->pausaS > 0) { char d[24]; relogioDur(d, sizeof d, o->pausaS); snprintf(p1, sizeof p1, i18n("Pausado há %s"), d); }
-      if (o->janelaS >= 60) { char d[24]; relogioDur(d, sizeof d, o->janelaS); snprintf(p2, sizeof p2, i18n("Dá para voltar até %s"), d); }
-      snprintf(l2, sizeof l2, "%s%s%s", p1, (p1[0] && p2[0]) ? "  \xc2\xb7  " : "", p2);
-      t = txt_linha(TXT_ILHA_SUB, l2, 243, 242, 239, 200);
-      txt_desenhar_alpha(t, NV_TELA_W - NV_ILHA_MARGEM_D - t.w, yr, a);
-      yr += t.h + 6.0f;
+  // A sombra inferior e a do OSD do filme (plrVeuBase, M1): a rampa antiga dava 22%
+  // atras do titulo e ele sumia sobre imagem clara. Sem vidro nem blur no OSD.
+  plrVeuBase(NV_TELA_W, NV_TELA_H, 540.0f, 0.0f, 0.45f, 0.55f * a, 0.85f * a);
+
+  // --- BLOCO DO PROGRAMA E CANAL (96, 706, 1728, 176) -----------------------
+  { const char *tit = (e->temAgora && e->agoraTit[0]) ? e->agoraTit
+                    : (o->nome && o->nome[0] ? o->nome : i18n("Canal"));
+    TxtLinha lt = txt_linha_corta_bruta(txt_papel_vod(66, 700), tit, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1200.0f);
+    txt_desenhar_alpha(lt, AV_OSD_X, AV_OSD_Y - 2.0f, a); }
+
+  // Linha do canal e recepcao (y = 706 + 78 = 784, h = 36)
+  { float cy = AV_OSD_Y + 78.0f, cx = AV_OSD_X;
+    if (o->logo && o->logo[0]) {
+      guia_logo_desenhar(o->logo, o->nome, (GfxRect){ cx, cy + 5.0f, 63.0f, 26.0f },
+                         63.0f, 26.0f, AV_LOGO_TOM, a);
+      cx += 63.0f + 12.0f;
     }
-    if (o->bufferando) {
-      // "Carregando o fluxo" e estado de aviso: ambar.
-      TxtLinha lb = txt_linha(TXT_ILHA_SUB, "Carregando o fluxo…", 240, 185, 74, 255);
-      txt_desenhar_alpha(lb, NV_TELA_W - NV_ILHA_MARGEM_D - lb.w, yr, a);
-      yr += lb.h + 6.0f;
+    { char chTxt[140] = "";
+      if (o->numero > 0) snprintf(chTxt, sizeof chTxt, i18n("Canal %d"), o->numero);
+      else if (o->nome && o->nome[0]) snprintf(chTxt, sizeof chTxt, "%s", o->nome);
+      if (chTxt[0]) {
+        TxtLinha lc = txt_linha_corta_bruta(txt_papel_vod(22, 500), chTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 520.0f);
+        txt_desenhar_alpha(lc, cx, cy + (36.0f - (float)lc.h) * 0.5f, a);
+        cx += (float)lc.w + 12.0f;
+      } }
+    // Qualidade num selo neutro de 23 px (D-05/D-06): "HD" 17/600 sobre branco.
+    if (o->res[0]) {
+      TxtLinha lq = txt_linha_bruta(txt_papel_vod(17, 600), o->res, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+      GfxRect rq = { cx, cy + 7.0f, (float)lq.w + 12.0f, 23.0f };
+      gfx_cor(rq, 6.0f / rq.h, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
+      txt_desenhar_alpha(lq, cx + 6.0f, rq.y + (rq.h - (float)lq.h) * 0.5f, a);
+      cx += rq.w + 12.0f;
     }
-    if (o->tsUsbAviso[0] || o->tsUsbEstado >= 2) {
-      const char *uav = aovivo_usb_aviso(o);
-      if (uav[0]) {
-        TxtLinha lu = txt_linha(TXT_ILHA_SUB, uav, 240, 185, 74, 255);
-        float pw = (float)lu.w + 24.0f;
-        GfxRect rp = { NV_TELA_W - NV_ILHA_MARGEM_D - pw, yr, pw, (float)lu.h + 10.0f };
-        gfx_cor(rp, 0.5f, 240.0f / 255.0f, 185.0f / 255.0f, 74.0f / 255.0f, 0.16f * a);
-        txt_desenhar_alpha(lu, rp.x + 12.0f, rp.y + 5.0f, a);
-        yr += rp.h + 8.0f;
-      }
+    if (o->favorito) {
+      gfx_icone((GfxRect){ cx, cy + 9.0f, 18.0f, 18.0f }, "pl_star-f",
+                GFX_TOK_RGB(NV_C_GOLD), a);
     } }
 
-  // --- O PROGRAMA, de baixo para cima a partir da barra ----------------------
-  { const AoVivoEpg *e = &o->epg;
-    float yBar = AV_BTN_Y - 46.0f, yb = NV_TELA_H - 210.0f;
-    // A barra do programa e a barra do player; atras do ao vivo, o trecho
-    // entre o ponto e o ao vivo fica no branco do buffer.
-    if (e->temAgora) {
-      float f = e->progresso < 0.0f ? 0.0f : (e->progresso > 1.0f ? 1.0f : e->progresso), fa = 0.0f;
-      if (o->atrasoS > 0 && e->agoraFim > e->agoraIni) {
-        fa = (float)o->atrasoS / (float)(e->agoraFim - e->agoraIni);
-        if (fa > f) fa = f;
-      }
-      plrui_barra(AV_X, yBar, NV_TELA_W - 2.0f * AV_X, f - fa, f, 0, NULL, 0, a);
-    }
-    if (e->temProx) {
-      char hp[12];
-      float lx = AV_X;
-      hhmm(hp, sizeof hp, e->proxIni);
-      yb -= 24.0f;
-      lx += plrui_kicker("A seguir", lx, yb + 3.0f, 243, 242, 239, a * 0.45f) + 14.0f;
-      { TxtLinha hr = txt_linha(TXT_ILHA_SUB, hp, 243, 242, 239, 153);
-        txt_desenhar_alpha(hr, lx, yb, a); lx += (float)hr.w + 14.0f; }
-      { TxtLinha tt = txt_linha_corta(TXT_ILHA_SEG, e->proxTit, 243, 242, 239, 255, AV_X + 1300.0f - lx);
-        txt_desenhar_alpha(tt, lx, yb, a); }
-      yb -= 16.0f;
-    }
-    { char descBuf[600];
-      const char *descLivre = guia_desc_livre(o->desc, descBuf, sizeof descBuf);
-      if (descLivre[0]) {
-        float h = txt_bloco_corta(TXT_CAPTION2, descLivre, 243, 242, 239, -1.0f, 0.0f, 1100.0f, 31.5f, 0.0f, 2);
-        yb -= h;
-        txt_bloco_corta(TXT_CAPTION2, descLivre, 243, 242, 239, AV_X, yb, 1100.0f, 31.5f, a * 0.70f, 2);
-        yb -= 10.0f;
-      } }
-    if (e->temAgora) {
-      TxtLinha lt = txt_linha_corta(TXT_G52B, e->agoraTit, 243, 242, 239, 255, 1300.0f);
-      yb -= (float)lt.h;
-      txt_desenhar_alpha(lt, AV_X, yb, a);
-      yb -= 16.0f;
-    }
-    { char meta[160];
-      float mx = AV_X;
-      yb -= 34.0f;
-      if (o->atrasoS > 0) {
-        char d[24], ds[32], l1[96];
-        TxtLinha t, t2;
-        relogioDur(d, sizeof d, o->atrasoS);
-        snprintf(ds, sizeof ds, "\xe2\x88\x92%s", d);
-        t = txt_linha(TXT_G16B, ds, 243, 242, 239, 255);
-        { GfxRect r = { mx, yb, (float)t.w + 28.0f, 34.0f };
-          gfx_cor(r, 0.5f, 1, 1, 1, 0.14f * a);
-          txt_desenhar_alpha(t, r.x + 14.0f, r.y + (34.0f - (float)t.h) * 0.5f, a);
-          mx += r.w + 16.0f; }
-        snprintf(l1, sizeof l1, i18n("%s atrás do ao vivo"), d);
-        t2 = txt_linha(TXT_G20M, l1, 243, 242, 239, 179);
-        txt_desenhar_alpha(t2, mx, yb + (34.0f - (float)t2.h) * 0.5f, a);
-        mx += (float)t2.w + 16.0f;
-      } else mx += seloAoVivo(mx, yb, 34.0f, a) + 16.0f;
-      if (e->temAgora) {
-        char h1[12], h2[12], resto[64];
-        int falta = (int)((e->agoraFim - agoraT + 59) / 60);
-        if (falta < 0) falta = 0;
-        hhmm(h1, sizeof h1, e->agoraIni); hhmm(h2, sizeof h2, e->agoraFim);
-        snprintf(resto, sizeof resto, i18n("%d min restantes"), falta);
-        snprintf(meta, sizeof meta, "%s \xe2\x80\x93 %s \xc2\xb7 %s", h1, h2, resto);
-      } else snprintf(meta, sizeof meta, "%s", i18n("Sem grade de programação"));
-      { TxtLinha t = txt_linha_corta(TXT_G20M, meta, 243, 242, 239, 168, AV_X + 1300.0f - mx);
-        txt_desenhar_alpha(t, mx, yb + (34.0f - (float)t.h) * 0.5f, a); } } }
+  // Proxima atracao ("A seguir · 22:05 · Dune: Prophecy", y = 706 + 120 = 826)
+  if (e->temProx) {
+    char hp[16], proxBuf[240];
+    TxtLinha lp;
+    hhmm(hp, sizeof hp, e->proxIni);
+    snprintf(proxBuf, sizeof proxBuf, "%s  \xc2\xb7  %s  \xc2\xb7  %s",
+             i18n("A seguir"), hp, e->proxTit);
+    lp = txt_linha_corta_bruta(txt_papel_vod(18, 500), proxBuf, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1180.0f);
+    txt_desenhar_alpha(lp, AV_OSD_X, AV_OSD_Y + 120.0f,
+                       GFX_TOK_A(NV_C_GLASS_FG_88) * a);
+  }
 
-  fileiraBotoes(o, AV_BTN_Y, a);
+  // --- REGUA (96, 890, 1728, 24) --------------------------------------------
+  desenharReguaAoVivo(o, a);
+
+  // --- CONTROLES E ESTADO (96, 944, 1728, 60) -------------------------------
+  statusW = desenharEstadoDireita(o, AV_OSD_X + AV_OSD_W, AV_BTN_Y, a, 1);
+  fileiraBotoes(o, AV_BTN_Y,
+                AV_OSD_X + AV_OSD_W - (statusW > 0.0f ? statusW + 24.0f : 0.0f), a);
+  if (statusW > 0.0f)
+    desenharEstadoDireita(o, AV_OSD_X + AV_OSD_W, AV_BTN_Y, a, 0);
 }
 
 
@@ -515,83 +669,214 @@ void aovivo_info_corpo(GfxRect c, float a, void *u) {
   }
 }
 
-// ZAPPING: ilha na margem (era um cartao 900x132 opaco), com a marca, o
-// numero, o nome, o programa que entra e "Trocando de canal…" com o ponto que
-// respira; "+3 canais" ao saltar varios.
-static void aovivo_banner_desenharCorpo_(const AoVivoBanner *b, float a);
-// Camada ampliada (escala.h): o corpo desenha na tela virtual.
-void aovivo_banner_desenhar(const AoVivoBanner *b, float a) {
-  ESCALA_INI();
-  aovivo_banner_desenharCorpo_(b, a);
-  ESCALA_FIM();
-}
-static void aovivo_banner_desenharCorpo_(const AoVivoBanner *b, float a) {
-  float w = 900.0f, h = 132.0f, x = AV_X, y = NV_TELA_H - 96.0f - h, tx;
-  char s[64];
-  if (a <= 0.004f || !b) return;
-  gfx_veu_css((GfxRect){ 0, NV_TELA_H - 300.0f, NV_TELA_W, 300.0f }, 0, 1.0f, 1.0f, 0.60f * a);
-  plrui_material((GfxRect){ x, y, w, h }, 32.0f, 0, a);
-  caixaLogo(b->logo, b->nome, (GfxRect){ x + 18.0f, y + (h - 77.0f) * 0.5f, 132.0f, 77.0f }, a);
-  tx = x + 18.0f + 132.0f + 22.0f;
-  if (b->salto > 1 || b->salto < -1) snprintf(s, sizeof s, i18n("%+d canais"), b->salto);
-  else snprintf(s, sizeof s, "%s", i18n("Trocando de canal…"));
-  { TxtLinha st = txt_linha(TXT_G18R, s, 243, 242, 239, 153);
-    float sx = x + w - 30.0f - (float)st.w;
-    TxtLinha nome, tn = { 0 };
-    float nx = tx;
-    plrui_respira(sx - 12.0f - 4.0f, y + h * 0.5f, 8.0f, SDL_GetTicks(), a);
-    txt_desenhar_alpha(st, sx, y + (h - (float)st.h) * 0.5f, a);
-    if (b->numero > 0) {
-      char nb[24];
-      snprintf(nb, sizeof nb, "%d", b->numero);
-      tn = txt_linha(TXT_G20M, nb, 243, 242, 239, 128);
-      nx += (float)tn.w + 12.0f;
-    }
-    nome = txt_linha_corta(TXT_G30B, b->nome && b->nome[0] ? b->nome : "Canal", 243, 242, 239, 255, sx - 40.0f - nx);
-    { float yl = y + 30.0f;
-      if (tn.w) txt_desenhar_alpha(tn, tx, yl + (float)nome.h - (float)tn.h - 3.0f, a);
-      txt_desenhar_alpha(nome, nx, yl, a);
-      if (b->agoraTit && b->agoraTit[0]) {
-        TxtLinha ag = txt_linha_corta(TXT_G20M, b->agoraTit, 243, 242, 239, 166, sx - 40.0f - tx);
-        txt_desenhar_alpha(ag, tx, yl + (float)nome.h + 6.0f, a);
-      } } }
-}
+// TROCA DE CANAL (numero digitado e zapping): a MESMA ilha "Ir para canal" do
+// guia (G-07 e74x4), que estica a capsula do relogio no canto: marca, numero,
+// nome, relogio e avatar numa linha de 540 x 80. O numero leva o fio de 2 px que
+// esvazia ate confirmar; o zapping desce uma segunda linha com o programa e
+// "Trocando de canal…" (ou "+3 canais"). Eram dois cartoes proprios: um de
+// 900 x 132 no pe da tela e outro solto no canto.
+#define AV_TR_DIR   (NV_TELA_W - 48.0f)
+#define AV_TR_Y     31.0f
+#define AV_TR_W     540.0f
+#define AV_TR_WMAX  820.0f
+#define AV_TR_H     80.0f
+#define AV_TR_H_ZAP 122.0f
+#define AV_TR_CAPS_W REL_W                 // a capsula do relogio (plrilha.c)
+#define AV_TR_CAPS_H 64.0f
+typedef struct {
+  int zap, numero, salto, achou;
+  float resta;
+  char dig[16], nome[200], logo[480], agora[160];
+} AvTroca;
+static AvTroca troca;
+static F05Ilha trocaIlha;
+static Uint32  trocaTic;
+static float   trocaW, trocaH;   // a caixa aberta: muda de tamanho em mola
+static float   trocaDt;          // passo deste quadro, em segundos
+static int     trocaPedida;
+static char    numLogo[480];
+static float   numResta = 1.0f;
 
-
-// O SELO DO NUMERO DIGITADO (M7): como na TV, os digitos grandes no canto de
-// cima e, abaixo, o canal que o numero leva — ou a frase de que nao ha. Some
-// quando o player confirma (1,5 s sem tecla ou OK).
-static void aovivo_numero_corpo_(const char *dig, const char *nome, const char *fonte, float a);
-void aovivo_numero_desenhar(const char *digitos, const char *nome, const char *fonte, float a) {
-  ESCALA_INI();
-  aovivo_numero_corpo_(digitos, nome, fonte, a);
-  ESCALA_FIM();
+void aovivo_numero_contexto(const char *logo, float resta) {
+  snprintf(numLogo, sizeof numLogo, "%s", logo ? logo : "");
+  numResta = resta < 0.0f ? 0.0f : resta > 1.0f ? 1.0f : resta;
 }
-static void aovivo_numero_corpo_(const char *dig, const char *nome, const char *fonte, float a) {
-  TxtLinha td, tn;
-  char sub[200];
-  float pad = 30.0f, w, h, x, y = 64.0f;
-  if (a <= 0.004f || !dig || !dig[0]) return;
-  td = txt_linha(TXT_TITULO2, dig, 243, 242, 239, 255);
-  if (nome) {
-    if (fonte && fonte[0]) snprintf(sub, sizeof sub, "%s  \xc2\xb7  %s", nome, fonte);
-    else snprintf(sub, sizeof sub, "%s", nome);
-    tn = txt_linha_corta(TXT_G20M, sub, 243, 242, 239, 200, 520.0f);
-  } else {
-    tn = txt_linha_corta(TXT_G20M, i18n("Nenhum canal com esse número"), 243, 160, 150, 230, 520.0f);
+static int trocaReduzida(void) { return anim_politica_reduzida || ajustes_animacoes_reduzidas(); }
+static void trocaPasso(void) {
+  Uint32 agora = SDL_GetTicks();
+  float dt = trocaTic ? (float)(agora - trocaTic) : 0.0f;
+  trocaTic = agora;
+  if (dt > 100.0f) dt = 100.0f;
+  trocaDt = dt / 1000.0f;
+  f05_ilha_avancar(&trocaIlha, (double)dt);
+}
+static void trocaCorpo(float a) {
+  const AvTroca *t = &troca;
+  float k = (float)f05_ilha_caixa_frac(&trocaIlha);
+  float fa = (float)f05_ilha_forma_alfa(&trocaIlha) * a;
+  float ca = (float)f05_ilha_conteudo_alfa_atual(&trocaIlha) * a;
+  float w = AV_TR_W, wFim, h = t->zap ? AV_TR_H_ZAP : AV_TR_H, x, tx, dirX, relW, yc = AV_TR_Y + 33.0f;
+  char hh[16], num[20];
+  TxtLinha ld, ln;
+  if (fa <= 0.004f) return;
+  // A ilha E a capsula do relogio esticada: a do player cede o quadro.
+  plrilha_suprimir_quadro();
+  plrilha_hora_atual(hh, sizeof hh);
+  relW = rel_largura(hh) - REL_PAD + REL_GAP;
+  num[0] = 0;
+  if (t->zap) { if (t->numero > 0) snprintf(num, sizeof num, "%d", t->numero); }
+  else snprintf(num, sizeof num, "%s", t->dig);
+  ld = txt_linha(txt_papel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), num, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  // O nome manda na largura: 540 da prancha, ate 820 num nome comprido.
+  ln = t->achou
+     ? txt_linha_corta_bruta(txt_papel_vod(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT), t->nome,
+                             GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 420.0f)
+     : txt_linha_corta(txt_papel_vod(18, 500), t->nome, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, 420.0f);
+  { float quer = 78.0f + (num[0] ? (float)ld.w + 28.0f : 0.0f) + (float)ln.w + 14.0f + relW;
+    w = quer < AV_TR_W ? AV_TR_W : quer > AV_TR_WMAX ? AV_TR_WMAX : quer; }
+  // Outro nome ou a linha do zapping com a ilha ja aberta: a caixa vai em mola.
+  if (trocaW <= 0.0f || trocaReduzida()) { trocaW = w; trocaH = h; }
+  else {
+    trocaW = anim_mola(trocaW, w, trocaDt, NV_MOLA_FOCO);
+    trocaH = anim_mola(trocaH, h, trocaDt, NV_MOLA_FOCO);
   }
-  w = (float)(td.w > tn.w ? td.w : tn.w) + 2.0f * pad;
-  if (w < 220.0f) w = 220.0f;
-  h = (float)td.h + (float)tn.h + 2.0f * pad - 4.0f;
-  x = NV_TELA_W - NV_MARGEM_X - w;
-  plrui_material((GfxRect){ x, y, w, h }, 28.0f, 0, a);
-  txt_desenhar_alpha(td, x + w - pad - (float)td.w, y + pad - 8.0f, a);
-  txt_desenhar_alpha(tn, x + w - pad - (float)tn.w, y + pad - 8.0f + (float)td.h + 4.0f, a);
+  wFim = w; w = trocaW; h = trocaH;
+  { float rw = (float)f05_mix(AV_TR_CAPS_W, w, k), rh = (float)f05_mix(AV_TR_CAPS_H, h, k);
+    float raio = (float)f05_mix(AV_TR_CAPS_H * 0.5f, 40.0, k);
+    GfxRect R = { AV_TR_DIR - rw, AV_TR_Y, rw, rh };
+    const float gp[2] = { 0.0f, 1.0f };
+    const unsigned ga = (unsigned)((ajustes_vidro() ? 0.96f : 1.0f) * fa * 255.0f + 0.5f);
+    const unsigned gc[2] = { (NV_C_HOME21_C_1B2029 & ~255u) | ga, (NV_C_GLASS_TINTA & ~255u) | ga };
+    int semAro = gfx_vidro_sem_aro;
+    gfx_vidro_sem_aro = 1;
+    plrui_material(R, raio, 1, fa);
+    gfx_vidro_sem_aro = semAro;
+    gfx_degrade(R, raio, 0, 2, gp, gc);
+    gfx_recorte(R.x, R.y, R.w, R.h); }
+  // Relogio e avatar: na mesma ancora da capsula, sempre opacos.
+  rel_desenhar(AV_TR_DIR - REL_PAD, REL_YC, hh, fa);
+  x = AV_TR_DIR - w;
+  dirX = AV_TR_DIR - relW;
+  if (ca > 0.004f) {
+    GfxRect disco = { x + 16.0f, AV_TR_Y + 9.0f, 48.0f, 48.0f };
+    if (t->achou) {
+      gfx_cor(disco, 0.5f, GFX_TOK_RGB(NV_C_EO_TEXT), ca);
+      if (t->logo[0])
+        guia_logo_desenhar(t->logo, t->nome, (GfxRect){ disco.x + 7.0f, disco.y + 7.0f, 34.0f, 34.0f }, 34.0f, 34.0f, 0, ca);
+      else gfx_icone((GfxRect){ disco.x + 12.0f, disco.y + 12.0f, 24.0f, 24.0f }, "aj_tv", GFX_TOK_RGB(NV_C_GLASS_TINTA), ca);
+    } else {
+      gfx_cor(disco, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * ca);
+      gfx_icone((GfxRect){ disco.x + 12.0f, disco.y + 12.0f, 24.0f, 24.0f }, "aj_tv", GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_66) * ca);
+    }
+    tx = x + 78.0f;
+    if (num[0]) {
+      txt_desenhar_alpha(ld, tx, yc - (float)ld.h * 0.5f, ca);
+      tx += (float)ld.w + 12.0f;
+      gfx_cor((GfxRect){ tx, yc - 2.0f, 4.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_45), GFX_TOK_A(NV_C_GLASS_FG_45) * ca);
+      tx += 16.0f;
+    }
+    txt_desenhar_alpha(ln, tx, yc - (float)ln.h * 0.5f, ca * GFX_TOK_A(t->achou ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66));
+    gfx_cor((GfxRect){ dirX, AV_TR_Y + 19.0f, 1.0f, 28.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * ca);
+    if (t->zap) {
+      char s[64];
+      float yl = AV_TR_Y + 90.0f, sx;
+      TxtLinha st;
+      if (t->salto > 1 || t->salto < -1) snprintf(s, sizeof s, i18n("%+d canais"), t->salto);
+      else snprintf(s, sizeof s, "%s", i18n("Trocando de canal…"));
+      st = txt_linha(txt_papel_vod(18, 500), s, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      sx = AV_TR_DIR - 32.0f - (float)st.w;
+      plrui_respira_cor(sx - 16.0f, yl, 8.0f, SDL_GetTicks(), ca, NV_C_GLASS_FG);
+      txt_desenhar_alpha(st, sx, yl - (float)st.h * 0.5f, ca * GFX_TOK_A(NV_C_GLASS_FG_66));
+      if (t->agora[0]) {
+        TxtLinha ag = txt_linha_corta(txt_papel_vod(18, 500), t->agora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                      sx - 36.0f - (AV_TR_DIR - wFim + 32.0f));   // corte pela largura final: 1 textura
+        txt_desenhar_alpha(ag, x + 32.0f, yl - (float)ag.h * 0.5f, ca * GFX_TOK_A(NV_C_GLASS_FG_88));
+      }
+    } else {
+      GfxRect fio = { x + 40.0f, AV_TR_Y + 70.0f, w - 80.0f, 2.0f };
+      gfx_cor(fio, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * ca);
+      if (t->resta > 0.0f)
+        gfx_cor((GfxRect){ fio.x, fio.y, fio.w * t->resta, 2.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG_88), GFX_TOK_A(NV_C_GLASS_FG_88) * ca);
+    }
+  }
+  gfx_sem_recorte();
+}
+static void trocaDesenhar(float a) {
+  if (a <= 0.004f) return;
+  ESCALA_INI();
+  trocaCorpo(a);
+  ESCALA_FIM();
+}
+static void trocaPedir(const AvTroca *n, float a) {
+  // Tempo parado (a ilha fechada ha um tempo) nao conta para a entrada nova.
+  if (!trocaIlha.ativa) { trocaTic = 0; trocaW = trocaH = 0.0f; }
+  if (n->zap && trocaPedida && !troca.zap) return;   // o numero digitado manda no quadro
+  if (!trocaIlha.ativa || !trocaIlha.abrindo) {
+    // Reabrir no meio do fechamento segue da largura em que ela esta.
+    double frac = trocaIlha.ativa ? f05_ilha_caixa_frac(&trocaIlha) : 0.0, t = 0.0;
+    f05_ilha_iniciar_abrir(&trocaIlha, trocaReduzida());
+    if (!trocaIlha.reduzido) while (t < trocaIlha.dur_ms && f05_ilha_abrir(t) < frac) t += 4.0;
+    trocaIlha.t_ms = t;
+  }
+  troca = *n;
+  trocaPedida = 1;
+  trocaPasso();
+  trocaDesenhar(a);
+}
+// Uma vez por quadro, depois dos dois: sem pedido, a ilha volta a capsula.
+void aovivo_troca_fechar(float a) {
+  if (trocaPedida) { trocaPedida = 0; return; }
+  if (!trocaIlha.ativa) return;
+  // O player fechou com a ilha aberta: nao encolher a de outra sessao.
+  if (trocaTic && SDL_GetTicks() - trocaTic > 1000u) { trocaIlha.ativa = 0; return; }
+  if (trocaIlha.abrindo) f05_ilha_iniciar_fechar(&trocaIlha, trocaReduzida());
+  trocaPasso();
+  if (trocaIlha.ativa) trocaDesenhar(a);
+}
+void aovivo_banner_desenhar(const AoVivoBanner *b, float a) {
+  AvTroca n;
+  if (!b) return;
+  memset(&n, 0, sizeof n);
+  n.zap = n.achou = 1; n.numero = b->numero; n.salto = b->salto;
+  snprintf(n.nome, sizeof n.nome, "%s", b->nome && b->nome[0] ? b->nome : "Canal");
+  snprintf(n.logo, sizeof n.logo, "%s", b->logo ? b->logo : "");
+  snprintf(n.agora, sizeof n.agora, "%s", b->agoraTit ? b->agoraTit : "");
+  trocaPedir(&n, a);
+}
+void aovivo_numero_desenhar(const char *digitos, const char *nome, const char *fonte, float a) {
+  AvTroca n;
+  size_t u = 0;
+  if (!digitos || !digitos[0]) return;
+  memset(&n, 0, sizeof n);
+  for (; *digitos && u + 1 < sizeof n.dig; digitos++) if (*digitos != ' ') n.dig[u++] = *digitos;
+  n.achou = nome != NULL;
+  n.resta = numResta;
+  if (!nome) snprintf(n.nome, sizeof n.nome, "%s", i18n("Nenhum canal com esse número"));
+  else if (fonte && fonte[0]) snprintf(n.nome, sizeof n.nome, "%s  \xc2\xb7  %s", nome, fonte);
+  else snprintf(n.nome, sizeof n.nome, "%s", nome);
+  if (nome) snprintf(n.logo, sizeof n.logo, "%s", numLogo);
+  trocaPedir(&n, a);
 }
 
 // O CANAL NAO ABRIU: a ilha modal (a mesma do erro de filme), com o canal no
 // kicker, a frase, o motivo do Xtream e as acoes que o texto cita — Recarregar,
 // Fonte, Guia — e a dica de CH+/CH-. player.c leva o foco (aovivo_erro_foco).
+// Botao do erro: repouso na tecla neutra e foco no papel claro com tinta escura,
+// como a fileira do OSD (D-05/D-06).
+static float botaoErro(float x, float y, const char *rot, const char *ic, float f, float a) {
+  float cor[3];
+  // Largura no peso do foco: a fileira nao anda quando o foco troca.
+  float w = 24.0f + 20.0f + 10.0f + (float)txt_linha(txt_papel_vod(22, 700), rot, 0, 0, 0, 255).w + 28.0f;
+  TxtLinha l = txt_linha(txt_papel_vod(22, f > 0.5f ? 700 : 500), rot, 255, 255, 255, 255);
+  GfxRect r = { x, y, w, 60.0f };
+  unsigned tecla = ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY;
+  if (f < 0.995f) gfx_cor(r, 0.5f, GFX_TOK_RGB(tecla), GFX_TOK_A(tecla) * a * (1.0f - f));
+  focoBotaoAv(r, f, a, cor);
+  { float cx = x + (w - (30.0f + (float)l.w)) * 0.5f;
+    gfx_icone((GfxRect){ cx, y + 20.0f, 20.0f, 20.0f }, ic, cor[0], cor[1], cor[2], a);
+    txt_desenhar_tom(l, cx + 30.0f, y + (60.0f - (float)l.h) * 0.5f, cor[0], cor[1], cor[2], a); }
+  return w;
+}
 static int erroFoco;
 void aovivo_erro_foco(int foco) { erroFoco = foco; }
 static void aovivo_erro_desenharCorpo_(const char *nome, const char *logo, const char *titulo,
@@ -609,7 +894,7 @@ static void aovivo_erro_desenharCorpo_(const char *nome, const char *logo, const
   const char *tit = titulo && titulo[0] ? titulo : "Não foi possível abrir a fonte";
   const char *dc = dica && dica[0] ? dica : "Abra Fontes para escolher outra opção ou recarregar.";
   const char *rot[3] = { titulo && !strcmp(titulo, i18n("Esta linha está em uso em outra tela")) ? "Tentar de novo" : "Recarregar", "Fonte", "Guia" };
-  static const char *ic[3] = { "pl_rotate-ccw", "pl_layers", "pl_list" };
+  static const char *ic[3] = { "aj_rotate-ccw", "aj_layers", "aj_layout-list" };
   float x = (NV_TELA_W - w) * 0.5f, y = 290.0f, h, hTit, hDica, yy, lead;
   erroFocoAlvo = erroFoco;
   erroTic();
@@ -617,7 +902,7 @@ static void aovivo_erro_desenharCorpo_(const char *nome, const char *logo, const
   if (a <= 0.004f) return;
   lead = (float)txt_linha(TXT_ILHA_PERGUNTA, "Ag", 0, 0, 0, 255).h + 7.0f;
   hTit = txt_bloco_corta(TXT_ILHA_PERGUNTA, tit, 0, 0, 0, -1.0f, 0.0f, tw, lead, 0.0f, 2);
-  hDica = txt_bloco_corta(TXT_ILHA_TEXTO, dc, 0, 0, 0, -1.0f, 0.0f, tw, 30.0f, 0.0f, 2);
+  hDica = txt_bloco_corta(txt_papel_vod(22, 400), dc, 0, 0, 0, -1.0f, 0.0f, tw, 30.0f, 0.0f, 2);
   h = pad + 38.0f + 8.0f + hTit + 14.0f + hDica + 34.0f + 60.0f + 22.0f + 30.0f + pad;
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) {
@@ -654,18 +939,28 @@ static void aovivo_erro_desenharCorpo_(const char *nome, const char *logo, const
     return;
   }
 #endif
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0.031f, 0.035f, 0.043f, a);
-  plrui_material((GfxRect){ x, y, w, h }, 36.0f, 1, a);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
+  { GfxRect painel = { x, y, w, h };
+    const float gp[2] = { 0.0f, 1.0f };
+    const unsigned ga = (unsigned)((ajustes_vidro() ? 0.96f : 1.0f) * a * 255.0f + 0.5f);
+    const unsigned gc[2] = { (NV_C_HOME21_C_212636 & ~255u) | ga, (NV_C_HOME21_C_14171D & ~255u) | ga };
+    int semAro = gfx_vidro_sem_aro;
+    gfx_vidro_sem_aro = 1;
+    plrui_material(painel, (float)NV_R_PANEL_LG, 1, a);
+    gfx_vidro_sem_aro = semAro;
+    gfx_degrade(painel, (float)NV_R_PANEL_LG, 0, 2, gp, gc); }
   yy = y + pad;
   caixaLogo(logo, nome, (GfxRect){ x + pad, yy, 66.0f, 38.0f }, a);
-  plrui_kicker(nome && nome[0] ? nome : "Canal", x + pad + 66.0f + 14.0f, yy + 10.0f, 243, 242, 239, a * 0.45f);
+  { TxtLinha nm = txt_linha_corta_bruta(txt_papel_vod(18, 500), nome && nome[0] ? nome : "Canal",
+                                        GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw - 80.0f);
+    txt_desenhar_alpha(nm, x + pad + 80.0f, yy + (38.0f - (float)nm.h) * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66)); }
   yy += 38.0f + 8.0f;
-  txt_bloco_corta(TXT_ILHA_PERGUNTA, tit, 243, 242, 239, x + pad, yy, tw, lead, a, 2);
+  txt_bloco_corta(TXT_ILHA_PERGUNTA, tit, GFX_TOK_BYTES(NV_C_GLASS_FG), x + pad, yy, tw, lead, a, 2);
   yy += hTit + 14.0f;
-  txt_bloco_corta(TXT_ILHA_TEXTO, dc, 243, 242, 239, x + pad, yy, tw, 30.0f, a * 0.62f, 2);
+  txt_bloco_corta(txt_papel_vod(22, 400), dc, GFX_TOK_BYTES(NV_C_GLASS_FG), x + pad, yy, tw, 30.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66), 2);
   yy += hDica + 34.0f;
   { float bx = x + pad;
-    for (i = 0; i < 3; i++) bx += plrui_botao(bx, yy, rot[i], ic[i], erroFocoA[i], a) + 12.0f; }
+    for (i = 0; i < 3; i++) bx += botaoErro(bx, yy, i18n(rot[i]), ic[i], erroFocoA[i], a) + 12.0f; }
   yy += 60.0f + 22.0f;
   { const char *k[2] = { "CH+", "CH\xe2\x88\x92" }, *r[2] = { "Próximo canal", "Canal anterior" };
     plrui_dicas(k, r, 2, x + pad, yy + 15.0f, 0, a); }

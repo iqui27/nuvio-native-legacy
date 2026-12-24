@@ -41,7 +41,7 @@ cc "${strict_flags[@]}" -c src/senseregras.c -o "$work/senseregras.o"
 cc "${base_flags[@]}" tests/sense_mixes.c \
   "$work/sensemix.o" "$work/senseacao.o" "$work/sensepolitica.o" "$work/senseregras.o" \
   src/js.c src/catalogo.c tests/catalogo_boundary_stub.c \
-  src/farol.c src/farolanel.c src/farolregra.c src/resolverregra.c src/farolerro.c src/fontesonda.c \
+  src/farol.c src/idcanal.c src/farolanel.c src/farolregra.c src/resolverregra.c src/farolerro.c src/fontesonda.c \
   -lm -o "$work/sense_mixes"
 
 "$work/sense_mixes"

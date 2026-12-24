@@ -1,9 +1,207 @@
+#ifdef GRUPO_TESTE_SESSAO
+/* Cliente e fio reais. Nenhum modulo de rede, perfil ou catalogo e linkado. */
+#include "../src/grupo.c"
+#include <unistd.h>
+#endif
+
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include "grupo.h"
 
-#ifdef GRUPO_MOTOR_PURO
+#ifdef GRUPO_TESTE_SESSAO
+
+static pthread_t principal;
+static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t mudou = PTHREAD_COND_INITIALIZER;
+static int enviados, liberados, concluidos, cancelados, abriu, fechou;
+static int reterToken, tokenPendente;
+static uint64_t perfil = 1;
+static CatItem filme = { .imdb = "tt0000001", .tipo = "movie" };
+
+const char *i18n(const char *s) { return s; }
+int cat_n(void) { return 1; }
+const CatItem *cat_item(int i) { assert(i == 0); return &filme; }
+int perfil_infantil_ativo(void) { return 0; }
+const ContaPerfil *perfis_item_ativo(void) { return NULL; }
+int perfis_ativo(void) { return 1; }
+int perfis_precisa_escolher(void) { return 0; }
+uint64_t perfis_sessao_geracao(void) { return __atomic_load_n(&perfil, __ATOMIC_ACQUIRE); }
+int perfis_sessao_atual(uint64_t g) { return g == perfis_sessao_geracao(); }
+size_t nv_rec_url_copiar(char *dst, size_t n) {
+  return (size_t)snprintf(dst, n, "https://grupo.invalid");
+}
+const char *recomenda_meu_id(void) { return "eu"; }
+const char *recomenda_meu_nome(void) { return "Teste"; }
+int recomenda_ativo(void) { return 0; }
+int recomenda_cabecalhos(const char **cab, char *aut, size_t na, char *via, size_t nv,
+                         char *pf, size_t np) { assert(0); return 0; }
+int sessao_logada(void) { return 1; }
+int sessao_token_copiar(char *dst, size_t n) {
+  assert(!pthread_equal(principal, pthread_self()));
+  pthread_mutex_lock(&trava);
+  if (reterToken) {
+    tokenPendente = 1;
+    pthread_cond_broadcast(&mudou);
+    while (reterToken) pthread_cond_wait(&mudou, &trava);
+  }
+  pthread_mutex_unlock(&trava);
+  return snprintf(dst, n, "sintetico") > 0;
+}
+
+struct DiscordWs { int ativo; };
+static DiscordWs conexao;
+DiscordWs *dws_abrir(const char *url) {
+  assert(!conexao.ativo && strstr(url, "wss://grupo.invalid/grupo/ws?b="));
+  ++abriu;
+  conexao.ativo = 1;
+  return &conexao;
+}
+int dws_estado(DiscordWs *w) { assert(w->ativo); return DWS_ABERTO; }
+char *dws_receber(DiscordWs *w) { assert(w->ativo); return NULL; }
+int dws_enviar(DiscordWs *w, const char *msg) { assert(w->ativo && msg[0]); return 0; }
+void dws_fechar(DiscordWs *w) { assert(w->ativo); ++fechou; w->ativo = 0; }
+
+int rede_pedir(const RedePedido *p, RedeResposta *r) {
+  char resposta[256];
+  const char *titulo = strstr(p->corpo, "\"titulo\":\"");
+  assert(!pthread_equal(principal, pthread_self()));
+  assert(!strcmp(p->metodo, "POST") && !strcmp(p->url, "https://grupo.invalid/v1/grupo"));
+  assert(!strcmp(p->cabecalhos[0], "Authorization: Bearer sintetico"));
+  assert(!strcmp(p->cabecalhos[2], "X-Nuvio-Perfil: 1"));
+  assert(titulo);
+  titulo += strlen("\"titulo\":\"");
+  pthread_mutex_lock(&trava);
+  int vez = ++enviados;
+  pthread_cond_broadcast(&mudou);
+  while (liberados < vez) pthread_cond_wait(&mudou, &trava);
+  pthread_mutex_unlock(&trava);
+  /* A rede pode terminar com 200 mesmo depois de solicitada a interrupcao. */
+  assert(p->parar);
+  int cancelado = p->parar(p->parar_usuario);
+  pthread_mutex_lock(&trava);
+  if (cancelado) ++cancelados;
+  ++concluidos;
+  pthread_cond_broadcast(&mudou);
+  pthread_mutex_unlock(&trava);
+  snprintf(resposta, sizeof resposta, "{\"id\":\"%c\",\"codigo\":\"482913\","
+           "\"web\":\"https://grupo.invalid\",\"bilhete\":\"%c\"}", *titulo, *titulo);
+  r->status = 200;
+  r->corpo = strdup(resposta);
+  assert(r->corpo);
+  r->n_corpo = strlen(r->corpo);
+  return REDE_OK;
+}
+void rede_resposta_limpar(RedeResposta *r) { free(r->corpo); }
+
+static void abrir(char titulo) {
+  snprintf(filme.titulo, sizeof filme.titulo, "%c", titulo);
+  grupo_abrir_sessao();
+}
+static void aguardar(const int *contador, int valor) {
+  pthread_mutex_lock(&trava);
+  while (*contador < valor) pthread_cond_wait(&mudou, &trava);
+  pthread_mutex_unlock(&trava);
+}
+static void definir(int *contador, int valor) {
+  pthread_mutex_lock(&trava);
+  *contador = valor;
+  pthread_cond_broadcast(&mudou);
+  pthread_mutex_unlock(&trava);
+}
+static void aguardar_resposta_pronta(void) {
+  for (;;) {
+    pthread_mutex_lock(&C.mtx);
+    int pronta = C.resp.corpo != NULL;
+    pthread_mutex_unlock(&C.mtx);
+    if (pronta) return;
+    nanosleep(&(struct timespec){0, 1000000}, NULL);
+  }
+}
+
+int main(void) {
+  char imdb[GR_IMDB_MAX], titulo[GR_TITULO_MAX], codigo[GR_CODIGO_MAX];
+  alarm(10); /* Falha se fechar/reabrir esperar a rede na thread principal. */
+  principal = pthread_self();
+
+  /* A em voo, B ainda na fila. Somente C pode conectar. */
+  abrir('A');
+  aguardar(&enviados, 1);
+  snprintf(codigo, sizeof codigo, "%s", grupo_motor()->codigo);
+  grupo_fechar_sessao();
+  abrir('B');
+  assert(strcmp(codigo, grupo_motor()->codigo));
+  abrir('C');
+  definir(&liberados, 1);
+  aguardar(&enviados, 2);
+  grupo_atualizar(0);
+  assert(!grupo_motor()->grupoId[0] && !abriu && grupo_offline_fallback());
+  assert(cancelados == 1);
+  definir(&liberados, 2);
+  aguardar_resposta_pronta();
+  grupo_atualizar(1);
+  assert(abriu == 1 && !strcmp(grupo_motor()->grupoId, "C") && grupo_conectado());
+  assert(grupo_abrir_votacao() && grupo_votar(GR_VOTO_TOPO));
+  assert(grupo_pedir_assistir());
+  assert(grupo_consumir_assistir(imdb, sizeof imdb, titulo, sizeof titulo));
+  assert(!strcmp(imdb, filme.imdb) && !strcmp(titulo, "C"));
+  assert(!grupo_consumir_assistir(imdb, sizeof imdb, titulo, sizeof titulo));
+  assert(grupo_pedir_assistir());
+  grupo_fechar_sessao();
+  assert(fechou == 1 && !grupo_conectado() && !grupo_motor()->pediuAssistir);
+  assert(!grupo_consumir_assistir(imdb, sizeof imdb, titulo, sizeof titulo));
+  assert(!grupo_pedir_assistir());
+
+  /* Resposta pronta, antes de o quadro a consumir: reabrir ou trocar perfil. */
+  abrir('D');
+  definir(&liberados, 3);
+  aguardar_resposta_pronta();
+  abrir('E');
+  aguardar(&enviados, 4);
+  grupo_atualizar(2);
+  assert(!grupo_motor()->grupoId[0] && abriu == 1);
+  definir(&liberados, 4);
+  aguardar_resposta_pronta();
+  __atomic_add_fetch(&perfil, 1, __ATOMIC_RELEASE);
+  assert(!grupo_abrir_votacao());
+  grupo_atualizar(3);
+  assert(!grupo_motor()->grupoId[0] && abriu == 1);
+
+  /* Perfil muda com o mesmo indice durante o POST e com acao local pendente. */
+  abrir('F');
+  aguardar(&enviados, 5);
+  assert(grupo_abrir_votacao() && grupo_votar(GR_VOTO_TOPO));
+  assert(grupo_pedir_assistir());
+  __atomic_add_fetch(&perfil, 1, __ATOMIC_RELEASE);
+  assert(!grupo_consumir_assistir(imdb, sizeof imdb, titulo, sizeof titulo));
+  assert(!grupo_pedir_assistir());
+  definir(&liberados, 5);
+  aguardar(&concluidos, 5);
+  assert(cancelados == 2);
+  grupo_atualizar(4);
+  assert(!grupo_motor()->pediuAssistir && !grupo_motor()->grupoId[0] && abriu == 1);
+
+  /* Fechar durante renovacao: nem enviar o POST anterior com o token novo. */
+  definir(&reterToken, 1);
+  abrir('G');
+  aguardar(&tokenPendente, 1);
+  grupo_fechar_sessao();
+  abrir('H');
+  definir(&reterToken, 0);
+  definir(&liberados, 6);
+  aguardar_resposta_pronta();
+  grupo_atualizar(5);
+  assert(abriu == 2 && !strcmp(grupo_motor()->grupoId, "H") && grupo_conectado());
+  assert(!grupo_consumir_assistir(imdb, sizeof imdb, titulo, sizeof titulo));
+  grupo_encerrar();
+  assert(fechou == 2 && enviados == 6 && cancelados == 2);
+  alarm(0);
+  puts("OK Grupo: isolamento de abertura, perfil, autenticacao, POST, WS e pedido de assistir");
+  return 0;
+}
+
+#elif defined(GRUPO_MOTOR_PURO)
 
 static GrupoCarta fazer_carta(const char *imdb, const char *titulo, int ano,
                               const char *durLabel, const char *gen,
@@ -290,6 +488,8 @@ static void teste_qr_url_e_json_http_ws(void) {
       "\"bilhete\":\"tok_abc123\"}";
   const char *wsJoin =
       "{\"t\":\"membro\",\"id\":\"cel2\",\"nome\":\"Lucas\",\"dispositivo\":\"Celular\",\"on\":1}";
+  const char *wsPos =
+      "{\"t\":\"progresso\",\"id\":\"cel2\",\"pos\":4294967296}";
   const char *wsVoto =
       "{\"t\":\"voto\",\"id\":\"cel2\",\"imdb\":\"tt2543164\",\"voto\":2}";
   const char *wsFechar =
@@ -315,6 +515,8 @@ static void teste_qr_url_e_json_http_ws(void) {
   assert(grupo_motor_abrir_votacao(&m) == 1);
   assert(grupo_motor_receber_ws(&m, wsJoin, strlen(wsJoin)) == 1);
   assert(m.nMembros == 2);
+  assert(grupo_motor_receber_ws(&m, wsPos, strlen(wsPos)) == 1);
+  assert(m.membros[1].pos == INT_MAX);
   assert(grupo_motor_receber_ws(&m, wsVoto, strlen(wsVoto)) == 1);
   assert(grupo_motor_voto_membro_visivel(&m, 1, 0) == 0); /* ainda secreto! */
   assert(grupo_motor_receber_ws(&m, wsFechar, strlen(wsFechar)) == 1);
@@ -356,6 +558,9 @@ static void enviar_tecla(SDL_Keycode sym) {
   memset(&e, 0, sizeof e);
   e.type = SDL_KEYDOWN;
   e.key.keysym.sym = sym;
+  e.key.keysym.scancode = SDL_GetScancodeFromKey(sym);
+  assert(grupoui_evento_sdl(&e));
+  e.type = SDL_KEYUP;
   grupoui_evento_sdl(&e);
 }
 
@@ -486,10 +691,22 @@ int main(void) {
   assert(strstr(qrUrl, "/g/") != NULL);
   assert(strstr(qrUrl, cod) != NULL);
 
-  /* 2. Filtrar ate pilha vazia sem repor e limpar filtros */
+  /* 2. Com cartas, S-24 inicia em Abrir votação. Testa o caminho real
+   * até Tipo, passando pela pilha e pelos dois filtros inferiores. */
+  int acoes, zona, idx;
+  grupoui_teste_foco(&acoes, &idx);
+  assert(idx == 0 && grupoui_teste_motor_mut()->nPilha == 3);
+  enviar_tecla(SDLK_UP); /* Pilha */
+  enviar_tecla(SDLK_UP); /* Clima */
+  enviar_tecla(SDLK_UP); /* Duração */
+  enviar_tecla(SDLK_UP); /* Tipo */
+  grupoui_teste_foco(&zona, &idx);
+  assert(zona != acoes && idx == 0);
   enviar_tecla(SDLK_RIGHT);
   enviar_tecla(SDLK_RIGHT);
   enviar_tecla(SDLK_RETURN); /* Tipo = Series */
+  assert(grupoui_teste_motor_mut()->filtro.tipo == GR_TIPO_SERIES);
+  assert(grupoui_teste_motor_mut()->nPilha == 1);
   enviar_tecla(SDLK_DOWN);
   enviar_tecla(SDLK_DOWN);   /* Z_MONT_CLIMA */
   enviar_tecla(SDLK_RIGHT);
@@ -501,6 +718,8 @@ int main(void) {
   desenhar_quadro(0.016f, 120u, 1);
 
   enviar_tecla(SDLK_DOWN);   /* Z_MONT_ACOES foca Limpar filtros */
+  grupoui_teste_foco(&zona, &idx);
+  assert(zona == acoes && idx == 2);
   enviar_tecla(SDLK_RETURN);
   assert(grupoui_teste_motor_mut()->nPilha == 3);
   desenhar_quadro(0.016f, 140u, 1);

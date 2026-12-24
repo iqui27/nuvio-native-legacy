@@ -693,7 +693,9 @@ static int lerComp(Ler *l, Comp *c) {
       free(nome);
     } else break;
     if (l->erro) { free(s.nome); free(s.valor); selSoltar(s.sub); return 0; }
-    if (!addSimp(c, s)) return 0;
+    // Sem dono ate aqui: se o realloc de addSimp falhar, os campos de `s`
+    // vazariam (o componente nao entra no vetor).
+    if (!addSimp(c, s)) { free(s.nome); free(s.valor); selSoltar(s.sub); return 0; }
     algo = 1;
   }
   if (!algo) l->erro = 1;

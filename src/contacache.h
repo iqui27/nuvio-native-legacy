@@ -9,8 +9,9 @@
 // consertar ficou sem conta nenhuma, porque o login fala com o mesmo servidor.
 //
 // O que fica aqui: a ULTIMA resposta 2xx de cada superficie, crua, por CONTA
-// (o `sub` do JWT) e por PERFIL, num envelope versionado. Quem le confere o
-// dono e o perfil, como catordemcache.c (que continua sendo o cache da ordem
+// (o `sub` do JWT) e por PERFIL, num envelope versionado. A unica excecao e
+// CC_COLECOES_SEMEADA, copia local herdada do perfil principal. Quem le confere
+// o dono e o perfil, como catordemcache.c (que continua sendo o cache da ordem
 // de catalogos). Gravacao atomica (dados_gravar). Apagado no logout.
 //
 // CONTEUDO SENSIVEL: a resposta da tabela `addons` traz as URLs com as chaves
@@ -19,11 +20,14 @@
 #ifndef NV_CONTACACHE_H
 #define NV_CONTACACHE_H
 
-// Superficies guardadas. O nome entra no nome do arquivo.
+// Superficies guardadas. O nome entra no nome do arquivo. Todas sao a copia
+// crua da ultima resposta da conta, exceto CC_COLECOES_SEMEADA: a copia local
+// herdada do perfil principal na primeira abertura de um perfil secundario.
 #define CC_ADDONS_APLICADOS "addons-aplicados"
 #define CC_ADDONS_TOGGLES "addons-toggles"
 #define CC_ADDONS     "addons"
 #define CC_COLECOES   "colecoes"
+#define CC_COLECOES_SEMEADA "colecoes-semeada"
 #define CC_BIBLIOTECA "biblioteca"
 #define CC_VISTOS     "vistos"
 

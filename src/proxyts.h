@@ -48,6 +48,20 @@ int  proxyts_redirecionou(void);
 // e nao arquivo progressivo (.mp4/.mkv). Puro, testavel em qualquer alvo.
 int  proxyts_candidata(const char *url, int mp4);
 
+// HLS VOD (#1087): playlist com EXT-X-ENDLIST vira UM TS continuo do comeco
+// (ou do segmento que cobre `t`, em segundos), com AES-128 decifrado no proxy
+// e o audio de EXT-X-MEDIA muxado no mesmo fluxo. proxyts_url_t e a
+// proxyts_url com o ponto de entrada; proxyts_vod_seek_url abre sessao nova da
+// MESMA fonte comecando em `t` (o seek do uMS nao anda num TS sem fim). As
+// tres ultimas descrevem a sessao em curso: 1 quando a fonte era VOD, o
+// deslocamento do primeiro segmento entregue na linha do tempo do filme e a
+// duracao total da playlist (-1 = desconhecida). Sao 0/-1 fora de VOD.
+int  proxyts_url_t(const char *fonte, double t, char *saida, size_t n);
+int  proxyts_vod_seek_url(double t, char *saida, size_t n);
+int  proxyts_vod_ativo(void);
+double proxyts_vod_deslocamento(void);
+double proxyts_vod_duracao(void);
+
 // TIMESHIFT LOCAL (timeshift_regras.h, timeshift_disco.h). So existe quando a
 // fonte e HLS e a ingestao e do proxy: TS continuo segue por 302, sem gravar.
 // `dir` = pasta gravavel onde a PROXIMA ingestao tambem grava; "" ou NULL = nao

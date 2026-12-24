@@ -15,7 +15,7 @@ def function(name):
     return src[match.start():src.index("\n}\n", match.end()) + 3]
 
 
-assert re.search(r"AJ_KIT_HOME_REMOVER,\n\s*//[^\n]*append-only\.\n\s*AJ_ANDROID_ESTEREO,\n\s*AJ_N", src)
+assert re.search(r"AJ_KIT_HOME_REMOVER,\n\s*//[^\n]*append-only\.\n\s*AJ_ANDROID_ESTEREO,", src), "downmix append-only depois de AJ_KIT_HOME_REMOVER; enums novos entram DEPOIS dele, nao antes de AJ_N"
 assert '"androidStereoDownmixLocal"' in src
 assert 'ESC("Downmix estéreo Android", V_LIGA, 2)' in src
 assert 'AJ_ANDROID_ESTEREO' in (ROOT / "src/ajustes_ux_tela.inc").read_text()

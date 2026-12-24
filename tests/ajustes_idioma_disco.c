@@ -252,7 +252,7 @@ int main(void) {
   reiniciarIdioma();
   ajustes_dir(dir);
   assert(ajustes_idioma() == IDIOMA_ZHTW);
-  escrever(caminho, "idioma 31\nidiomaAutoLocal 0\n");       // outside the append-only language range
+  escrever(caminho, "idioma 32\nidiomaAutoLocal 0\n");       // outside the append-only language range
   reiniciarIdioma();
   ajustes_dir(dir);
   assert(ajustes_idioma() == IDIOMA_EN);
@@ -272,7 +272,7 @@ int main(void) {
       "pt-BR", "en-US", "ro-RO", "uk-UA", "ru-RU", "fr-FR", "de-DE", "es-ES", "it-IT",
       "nl-NL", "pl-PL", "tr-TR", "pt-PT", "sv-SE", "da-DK", "nb-NO", "cs-CZ", "sk-SK",
       "sl-SI", "hu-HU", "lt-LT", "bs-BA", "sr-RS", "bg-BG", "el-GR", "id-ID", "vi-VN",
-      "ja-JP", "zh-CN", "zh-TW", "ar-SA" };
+      "ja-JP", "zh-CN", "zh-TW", "ar-SA", "ca-ES" };
     int i;
     valor[AJ_TMDB_IDIOMA] = 0;
     for (i = 0; i < IDIOMA_N; i++) {
@@ -287,6 +287,13 @@ int main(void) {
   valor[AJ_TMDB_IDIOMA] = 7;  assert(!strcmp(ajustes_tmdb_idioma(), "pt-PT"));
   valor[AJ_TMDB_IDIOMA] = 13; assert(!strcmp(ajustes_tmdb_idioma(), "ru-RU"));
   valor[AJ_TMDB_IDIOMA] = 31; assert(!strcmp(ajustes_tmdb_idioma(), "zh-TW"));
+  valor[AJ_TMDB_IDIOMA] = 32; assert(!strcmp(ajustes_tmdb_idioma(), "ar-SA"));
+  valor[AJ_TMDB_IDIOMA] = 34; assert(!strcmp(ajustes_tmdb_idioma(), "ca-ES"));
+  valor[AJ_TMDB_IDIOMA] = 0;
+  ajustes_aplicar_blob("{\"features\":{\"tmdb_settings\":{\"tmdb_language\":\"ar\"}}}");
+  assert(valor[AJ_TMDB_IDIOMA] == 32 && !strcmp(ajustes_tmdb_idioma(), "ar-SA"));
+  ajustes_dir(dir);   // a escolha importada da conta sobrevive ao reinicio
+  assert(valor[AJ_TMDB_IDIOMA] == 32 && !strcmp(ajustes_tmdb_idioma(), "ar-SA"));
   valor[AJ_TMDB_IDIOMA] = 0;
 
   // ---- MIGRACAO idiomas-206 (#429) --------------------------------------

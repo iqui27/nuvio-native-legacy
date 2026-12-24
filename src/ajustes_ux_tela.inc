@@ -104,6 +104,9 @@ static const Item TELA[] = {
         OPC(AJ_PERDI),
         OPC(AJ_PERDI_CHAVE),
         OPC(AJ_ANIMESKIP_ID),
+        OPC(AJ_INTRO_ENVIO),
+        OPC(AJ_INTRODB_CHAVE),
+        OPC(AJ_ANISKIP_CONTRIB_ID),
     SUB("Abertura e fim", "O que vem antes e depois do vídeo.", "aj_clapperboard", ""),
       GRU("Tela de abertura", "O que você vê enquanto o vídeo carrega.", "aj_clapperboard", "abertura"),
         OPC(AJ_TELA_ABERTURA),
@@ -160,21 +163,25 @@ static const Item TELA[] = {
         OPCA(AJ_ANDROID_ESTEREO),
 #endif
       GRU("Áudio de outra versão", "A dublagem de um arquivo em outro.", "aj_file-audio", "outroaudio"),
-#if (!defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__))
+#if !defined(__EMSCRIPTEN__)
         OPCA(AJ_EXT_AUDIO),
         OPCA(AJ_EXT_AUDIO_AUTO),
         OPCA(AJ_EXT_AUDIO_SERIE),
+#if !defined(NV_ANDROID)
         OPCA(AJ_EXT_AUDIO_SEGUIR),
         OPCA(AJ_EXT_AUDIO_AVISO),
+#endif
         OPCA(AJ_EXT_AUDIO_GRANDE),
         OPCA(AJ_EXT_AUDIO_COPIAS),
         OPCA(AJ_EXT_AUDIO_ORDEM),
         OPCA(AJ_EXT_AUDIO_CACHE),
         OPCA(AJ_EXT_AUDIO_PASSO),
+#if !defined(NV_TPK) && !defined(NV_ANDROID)
         OPCA(AJ_EXT_AUDIO_MODO),
 #endif
+#endif
       GRU("Imagem", "HDR, Dolby Vision e taxa de atualização.", "aj_sparkles", "imagemtv"),
-#if (defined(NV_TPK) || defined(NV_WEBOS))
+#if (defined(NV_TPK) || defined(NV_WEBOS) || defined(NV_ANDROID))
         OPCA(AJ_HDR10P_STRIP),
 #endif
 #if (defined(NV_ANDROID) || defined(AJUSTES_TESTE))
@@ -599,6 +606,7 @@ static const Item TELA[] = {
         OPC(AJ_EXPANDIR),
         OPC(AJ_EXPANDIR_ATRASO),
         OPC(AJ_MENU_CARTAZ),
+        OPC(AJ_BRILHO_CARTAO),
         OPCA(AJ_GRAD_CLASSICO),
         OPCA(AJ_MURAL_TITULOS),
     SUB("Forma", "Largura, cantos e profundidade.", "aj_square", "forma"),
@@ -671,7 +679,7 @@ static const Item TELA[] = {
     SUB("Sessão", "Assistir junto usando o celular.", "aj_smartphone", "sessao"),
         OPC(AJ_SESSAO_SALA, 0),
     SUB("Servidor Nuvio", "O endereço usado pela sua conta.", "aj_server", "servidor"),
-        OPCA(AJ_NUVIO_BACKEND_URL),
+        OPC(AJ_NUVIO_BACKEND_URL),
     MAIS(),
   SEC("Esta TV", "Resolução, desempenho e diagnóstico do aparelho.", "aj_monitor-cog"),
     SUB("Tela e imagem", "Resolução dos menus, efeitos e nitidez.", "aj_monitor", "tela"),
@@ -718,14 +726,14 @@ static const Item TELA[] = {
         OPC(AJ_ATUALIZAR),
         OPC(AJ_UPDATE_NOTIFICATIONS),
     SUB("Registro", "Para ajudar a equipe a achar um problema.", "aj_scroll-text", "registro"),
-        OPCA(AJ_VER_REGISTRO),
-        OPCA(AJ_ENVIAR_LOG),
-        OPCA(AJ_ENVIO_AUTO),
-        OPCA(AJ_VAITOCAR),
-        OPCA(AJ_LOG_REDE),
-        OPCA(AJ_DIAGNOSTICS_QR),
+        OPC(AJ_VER_REGISTRO),
+        OPC(AJ_ENVIAR_LOG),
+        OPC(AJ_ENVIO_AUTO),
+        OPC(AJ_VAITOCAR),
+        OPC(AJ_LOG_REDE),
+        OPC(AJ_DIAGNOSTICS_QR),
 #if defined(NV_ANDROID)
-        OPCA(AJ_BAIXAR_REGISTRO),
+        OPC(AJ_BAIXAR_REGISTRO),
 #endif
     MAIS(),
 };

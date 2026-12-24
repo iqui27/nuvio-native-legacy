@@ -5,7 +5,7 @@
 static int comVideo = 1, esperandoFonte, erroFonte, saindo, retomadaAplicada;
 static int pronto, playing, buffering, iniciando, switching;
 static int visivel, skipFoco, capFoco, duracaoReal = 1, epE, renderVisivel;
-static float posSeg, duracaoSeg = 5694;
+static float capAnim, posSeg, duracaoSeg = 5694;
 static double markerStart, markerEnd = 90;
 static int cachedVisible, firstFrame, dv, skipLiberado;
 static struct { float veu; } cine;
@@ -15,6 +15,8 @@ static int player_carregando(void) { return esperandoFonte || (comVideo && !pron
 static int video_tocando(void) { return playing; }
 static unsigned video_bufferando_ms(void) { return buffering; }
 static int video_iniciando(void) { return iniciando; }
+static int posAberto;
+static int posplay_visivel(void) { return posAberto; }
 static int fontePrincipal(void) { return !switching; }
 static double monoSeg(void) { return 1; }
 typedef int CatEp;
@@ -26,10 +28,21 @@ static int intro_botao(double pos, double now, int osd, int focus, double *end, 
   if (cachedVisible) { if (end) *end = markerEnd; if (type) *type = 1; }
   return cachedVisible;
 }
+static int intro_botao_config(double pos, double now, int osd, int focus, double *end, int *type,
+                              int mi, int mr, int mc, int mcena) {
+  (void)now; (void)osd; (void)focus; (void)mi; (void)mr; (void)mc; (void)mcena;
+  cachedVisible = pos >= markerStart && pos < markerEnd;
+  if (cachedVisible) { if (end) *end = markerEnd; if (type) *type = 1; }
+  return cachedVisible;
+}
 static int intro_botao_visivel(double *end, int *type) {
   if (cachedVisible) { if (end) *end = markerEnd; if (type) *type = 1; }
   return cachedVisible;
 }
+static int ajustes_show_skip_intro(void) { return 1; }
+static int ajustes_show_skip_recap(void) { return 1; }
+static int ajustes_show_skip_credits(void) { return 1; }
+static int ajustes_show_skip_cena(void) { return 1; }
 #include "decision.c"
 static void check(int expected) {
   // Stale visibility from the previous playing frame must not accept OK/focus.
@@ -63,12 +76,16 @@ int main(void) {
     buffering = 100; check(1); buffering = 0; playing = 1;
     erroFonte = 1; check(0); erroFonte = 0;
     saindo = 1; check(0); saindo = 0;
+    posAberto = 1; check(0); posAberto = 0;   // The up-next card owns that corner.
     // Chapter row open: it owns OK and the arrows, so no skip button behind it.
     if (firstFrame) {
       capFoco = 1; skipFoco = 1; renderVisivel = 0;
       desenharAcoesEpisodioCorpo();
+      assert(skipFoco == 0);   // leaving: it crossfades with the row, without the focus
+      capAnim = 1; renderVisivel = 0;
+      desenharAcoesEpisodioCorpo();
       assert(skipFoco == 0 && renderVisivel == 0);
-      capFoco = 0;
+      capFoco = 0; capAnim = 0;
     }
   }
   // Direct source switch: stale retomadaAplicada, new pipeline not playing yet.

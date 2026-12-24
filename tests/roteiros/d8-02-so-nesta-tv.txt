@@ -1,0 +1,20 @@
+espera 8000
+tecla OK
+espera 13000
+tecla CIMA
+espera 800
+tecla OK
+espera 1600
+foto d802-aberta
+tecla BAIXO
+espera 600
+foto d802-foco
+tecla BAIXO
+espera 600
+foto d802-baixo
+tecla OK
+espera 150
+foto d802-ok
+espera 2500
+foto d802-ok2
+sair

@@ -2,6 +2,10 @@
 // issue #25). Ver farolachaui.h.
 #include "farolachaui.h"
 #include "farolbusca.h"
+#include "farolcolecao.h"
+#include "farolcompara.h"
+#include "farolsinal.h"
+#include "horafmt.h"
 #include "faroltexto.h"
 #include "sensemix.h"
 #include "sensepolitica.h"
@@ -16,6 +20,9 @@
 #include "posterprov.h"
 #include "tex_cache.h"
 #include "text.h"
+#include "artechega.h"
+#include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -96,6 +103,18 @@ __attribute__((weak)) int sensemix_para_usr_itens(const SenseMixResultado *res,
   return 0;
 }
 static unsigned seloVisto;
+#ifdef RESOLVER_TESTE
+#pragma weak farolcompara_abrir_achados
+#pragma weak farolcompara_desenhar_achados
+#pragma weak farolcompara_pronto_nesta_tv
+#pragma weak farolsinal_modelo
+#pragma weak farolsinal_recomendar
+#pragma weak farolsinal_dia_atual
+#pragma weak farolficha_ler_item
+#pragma weak farolgosto_peso
+#pragma weak ajustes_relogio_12h
+#pragma weak txt_bloco_bruto
+#endif
 
 #define ACHA_MARGEM    120.0f
 #define ACHA_CARD_W    280.0f
@@ -124,6 +143,11 @@ static struct {
   FarolAchaTipo     tipo;
   int               modoBusca;
   int               modoMix;
+  unsigned          rodada;
+  int               nElegiveis;
+  uint32_t          regrasAchados;
+  int               afinidadeIdx, afinidadePct, ordenadoPorGosto;
+  unsigned          afinidadeRev;
   SenseMixTipo      mixTipo;
   int               mixFixado;
   char              mixChaveFixada[64];
@@ -141,6 +165,8 @@ static struct {
   char              buscaFraseEstado[200];
   char              l1Override[200];
   char              l2Override[200];
+  char              excluirImdb[64];
+  char              excluirTipo[8];
   unsigned          semente;
   unsigned          rev;
   FarolAchado       achados[FAROL_ACHA_UI_MAX];
@@ -171,6 +197,20 @@ static int ehSerieTipo(const char *t) {
   return t && (!strcmp(t, "series") || !strcmp(t, "show"));
 }
 
+// "kitsu:41370", "kitsu:41370:5" e "tmdb:4321:1:2": com provedor, o id da obra
+// e o segundo segmento numerico; o que vem depois e temporada/episodio.
+static int baseComProvedor(const char *src, size_t *n) {
+  const char *c = strchr(src, ':'), *p, *q;
+  if (!c || c == src) return 0;
+  for (q = src; q < c; q++)
+    if (!isalpha((unsigned char)*q)) return 0;
+  p = c + 1;
+  while (*p >= '0' && *p <= '9') p++;
+  if (p == c + 1 || (*p && *p != ':')) return 0;
+  *n = (size_t)(p - src);
+  return 1;
+}
+
 static void idBaseDe(const char *src, char *dst, size_t tam) {
   size_t n;
   if (!tam) return;
@@ -178,7 +218,7 @@ static void idBaseDe(const char *src, char *dst, size_t tam) {
   if (!strncmp(src, "tt", 2)) {
     const char *dp = strchr(src, ':');
     n = dp ? (size_t)(dp - src) : strlen(src);
-  } else {
+  } else if (!baseComProvedor(src, &n)) {
     const char *dp = strrchr(src, ':');
     n = strlen(src);
     if (dp && dp > src) {
@@ -376,6 +416,11 @@ static int ehFocoBottom(int f) {
          f == ACHA_FOCO_SORTEAR || f == ACHA_FOCO_FIXAR;
 }
 
+static int achaPodeSortear(void) {
+  return !S.expandido && !S.modoBusca && !S.modoMix &&
+         S.nAchados > 0 && S.nElegiveis > S.nAchados;
+}
+
 static void identidadeCardDe(FarolAchaPedido *dst, unsigned rev, int indice,
                              const CatItem *c) {
   memset(dst, 0, sizeof *dst);
@@ -515,7 +560,7 @@ static void ajustarFocoBusca(void) {
              !(S.expandido && (S.focoIdx == ACHA_FOCO_COMPARAR || ehFocoRef(S.focoIdx)))) {
     S.focoIdx = 0;
   }
-  if (S.focoIdx == ACHA_FOCO_COMPARAR && (!S.expandido || S.nAchados < 2))
+  if (S.focoIdx == ACHA_FOCO_COMPARAR && (S.nAchados < 2 || (!S.expandido && S.modoBusca)))
     S.focoIdx = S.nAchados > 0 ? 0 : ACHA_FOCO_VOLTAR;
   if (S.focoIdx == ACHA_FOCO_VOZ && !farolvozui_disponivel())
     S.focoIdx = S.nAchados > 0 ? 0 : ACHA_FOCO_VOLTAR;
@@ -795,6 +840,47 @@ static void carregarMix(void) {
     snprintf(linha2, sizeof linha2, "%s", S.mixStatus);
 }
 
+static int modeloAfinidadeAchados(FarolGosto *g) {
+#ifdef RESOLVER_TESTE
+  if (!farolsinal_modelo || !farolsinal_dia_atual ||
+      !farolficha_ler_item || !farolgosto_peso) return 0;
+#endif
+  return farolsinal_modelo(g);
+}
+
+static int ordenarAchadosPorGosto(int n, unsigned rev) {
+  FarolGosto g;
+  int afinidades[FAROL_ACHA_UI_MAX];
+  if (S.expandido || S.tipo != FA_CURTO || n < 2 || sensesofa_ativo()) return 0;
+#ifdef RESOLVER_TESTE
+  if (!farolsinal_recomendar) return 0;
+#endif
+  if (!farolsinal_recomendar() || !modeloAfinidadeAchados(&g)) return 0;
+  uint16_t dia = farolsinal_dia_atual();
+  // Só ordena uma seleção em que todos têm a mesma prioridade de não visto.
+  int naoVisto = S.achados[0].motivo & FA_MOT_NAO_VI;
+  for (int i = 0; i < n; i++) {
+    if ((S.achados[i].motivo & FA_MOT_NAO_VI) != naoVisto) return 0;
+    const CatItem *c = farolacha_item(&S.achados[i], rev);
+    FarolFicha f;
+    if (!c || !farolficha_ler_item(c, &f)) return 0;
+    afinidades[i] = colecao_afinidade(&g, &f, dia);
+    if (!afinidades[i]) return 0;
+  }
+  for (int i = 1; i < n; i++) {
+    FarolAchado achado = S.achados[i];
+    int afinidade = afinidades[i], j = i;
+    while (j > 0 && afinidades[j - 1] < afinidade) {
+      S.achados[j] = S.achados[j - 1];
+      afinidades[j] = afinidades[j - 1];
+      j--;
+    }
+    S.achados[j] = achado;
+    afinidades[j] = afinidade;
+  }
+  return 1;
+}
+
 static void recarregar(void) {
   int lim = S.maxMin > 0 ? S.maxMin : FAROL_ACHA_CURTO_PADRAO;
   int limConsulta = (S.tipo == FA_CURTO) ? (lim > 1 ? lim - 1 : 1) : lim;
@@ -813,13 +899,19 @@ static void recarregar(void) {
     return;
   }
 
+  S.ordenadoPorGosto = 0;
+  if (!S.expandido) {
+    SensePoliticaSnap snap;
+    sensepolitica_atual(&snap);
+    S.regrasAchados = snap.pol.regras.flags;
+  }
   for (tentativa = 0; tentativa < 3; tentativa++) {
     int n = 0, i, ok = 1;
     unsigned r = 0;
     FarolAchado cand[24];
     FarolAchaTipo tipoQ = (S.expandido && S.refAtivo == 5) ? FA_SURPRESA : S.tipo;
     unsigned semQ = (S.expandido && S.refAtivo == 5) ? (S.semente ^ 2654435769u) : S.semente;
-    int capQ = (S.expandido && S.refAtivo >= 2 && S.refAtivo <= 4) ? 24 : maxRes;
+    int capQ = (!S.expandido || (S.refAtivo >= 2 && S.refAtivo <= 4)) ? 24 : maxRes;
     if (capQ > 24) capQ = 24;
 
     S.fallbackAtivo = 0;
@@ -857,7 +949,7 @@ static void recarregar(void) {
 
     if (n == 0 && S.tipo == FA_CURTO && !(S.expandido && S.refAtivo >= 0)) {
       n = farolacha_listar_rev(FA_CURTO, limFbConsulta, cand,
-                               maxRes, S.semente, &r);
+                               capQ, S.semente, &r);
       if (n > 0) {
         S.fallbackAtivo = 1;
         S.limEfetivo = limFb;
@@ -866,9 +958,29 @@ static void recarregar(void) {
 
     if (S.expandido && S.refAtivo >= 2 && S.refAtivo <= 4 && n > 1)
       ordenarPoolRefino(cand, n, r, S.refAtivo);
+    if (S.excluirImdb[0]) {
+      static CatItem excluir;
+      int k, m = 0;
+      memset(&excluir, 0, sizeof excluir);
+      snprintf(excluir.imdb, sizeof excluir.imdb, "%s", S.excluirImdb);
+      snprintf(excluir.tipo, sizeof excluir.tipo, "%s", S.excluirTipo);
+      for (k = 0; k < n; k++) {
+        const CatItem *ck = farolacha_item(&cand[k], r);
+        if (ck && farolacha_mesma_obra(ck, &excluir)) continue;
+        cand[m++] = cand[k];
+      }
+      n = m;
+    }
+    S.nElegiveis = n;
+    S.afinidadeIdx = -1;
     if (n > maxRes) n = maxRes;
-    for (i = 0; i < n; i++) S.achados[i] = cand[i];
+    for (i = 0; i < n; i++) {
+      unsigned pos = (unsigned)i;
+      if (!S.expandido && S.nElegiveis > maxRes) pos += S.rodada * (unsigned)maxRes;
+      S.achados[i] = cand[pos % (unsigned)S.nElegiveis];
+    }
 
+    int ordenadoPorGosto = ordenarAchadosPorGosto(n, r);
     for (i = 0; i < n; i++) {
       const CatItem *ci = farolacha_item(&S.achados[i], r);
       if (!ci) { ok = 0; break; }
@@ -878,13 +990,16 @@ static void recarregar(void) {
     if (ok && cat_revisao() == r) {
       S.nAchados = n;
       S.rev = r;
+      S.ordenadoPorGosto = ordenadoPorGosto;
       if (S.nAchados <= 0) {
         if (!(S.expandido && ehFocoRef(S.focoIdx))) S.focoIdx = ACHA_FOCO_VOLTAR;
       } else if (S.focoIdx >= S.nAchados) {
         S.focoIdx = S.nAchados - 1;
       }
-      if (S.focoIdx == ACHA_FOCO_COMPARAR && (!S.expandido || S.nAchados < 2))
+      if (S.focoIdx == ACHA_FOCO_COMPARAR && (S.nAchados < 2 || (!S.expandido && S.modoBusca)))
         S.focoIdx = S.nAchados > 0 ? 0 : ACHA_FOCO_VOLTAR;
+      if (!S.expandido && S.focoIdx == ACHA_FOCO_SORTEAR && !achaPodeSortear())
+        S.focoIdx = S.nAchados >= 2 ? ACHA_FOCO_COMPARAR : ACHA_FOCO_VOLTAR;
       if (S.ultimoPoster >= S.nAchados)
         S.ultimoPoster = S.nAchados > 0 ? S.nAchados - 1 : 0;
       montarTextos();
@@ -1002,6 +1117,11 @@ void farolachaui_abrir_op(const FarolAchaAbrir *op) {
     snprintf(S.l1Override, sizeof S.l1Override, "%s", op->l1Override);
   if (op && op->l2Override && op->l2Override[0])
     snprintf(S.l2Override, sizeof S.l2Override, "%s", op->l2Override);
+  if (op && op->excluirImdb && op->excluirImdb[0]) {
+    snprintf(S.excluirImdb, sizeof S.excluirImdb, "%s", op->excluirImdb);
+    if (op->excluirTipo && op->excluirTipo[0])
+      snprintf(S.excluirTipo, sizeof S.excluirTipo, "%s", op->excluirTipo);
+  }
 
   if (op && op->semente != 0u) {
     S.semente = op->semente;
@@ -1235,7 +1355,48 @@ int farolachaui_evento(const SDL_Event *e, int *pediuVoltar, int *pediuAbrir) {
   if (pediuAbrir) *pediuAbrir = 0;
   if (!e || e->type != SDL_KEYDOWN) return 0;
 
+  if (!S.expandido && !S.modoBusca && !S.modoMix && S.focoIdx == ACHA_FOCO_SORTEAR)
+    garantirRevisao();
   k = e->key.keysym.sym;
+  if (!S.expandido && !S.modoBusca && S.nAchados > 0) {
+    int bots[4], nb = 0;
+    if (achaPodeSortear()) bots[nb++] = ACHA_FOCO_SORTEAR;
+    if (S.nAchados >= 2) bots[nb++] = ACHA_FOCO_COMPARAR;
+    bots[nb++] = ACHA_FOCO_VOLTAR;
+    if (vozDisp) bots[nb++] = ACHA_FOCO_VOZ;
+    if (k == SDLK_DOWN && S.focoIdx >= 0) {
+      S.ultimoPoster = S.focoIdx;
+      S.focoIdx = bots[0];
+      return 1;
+    }
+    if (ehFocoBottom(S.focoIdx)) {
+      for (int i = 0; i < nb; i++) if (bots[i] == S.focoIdx) {
+        if (k == SDLK_LEFT && i > 0) S.focoIdx = bots[i - 1];
+        if (k == SDLK_RIGHT && i + 1 < nb) S.focoIdx = bots[i + 1];
+        if (k == SDLK_LEFT || k == SDLK_RIGHT) return 1;
+        break;
+      }
+      if (k == SDLK_UP) { S.focoIdx = S.ultimoPoster; return 1; }
+      if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
+        if (e->key.repeat) return 1;
+        if (S.focoIdx == ACHA_FOCO_SORTEAR && achaPodeSortear()) {
+          S.rodada++;
+          recarregar();
+        } else if (S.focoIdx == ACHA_FOCO_COMPARAR) {
+          S.pediuComparar = 1;
+          int titulos[3];
+#ifdef RESOLVER_TESTE
+          if (!farolcompara_abrir_achados) return 1;
+#endif
+          int n = farolachaui_pediu_comparar(titulos, 3);
+          if (n >= 2) farolcompara_abrir_achados(titulos, n);
+        } else if (S.focoIdx == ACHA_FOCO_VOLTAR) {
+          if (pediuVoltar) *pediuVoltar = 1;
+        } else if (S.focoIdx == ACHA_FOCO_VOZ) S.pediuVoz = 1;
+        return 1;
+      }
+    }
+  }
   if (!S.expandido) {
     if (k == SDLK_LEFT) {
       if (S.focoIdx == ACHA_FOCO_VOZ) S.focoIdx = ACHA_FOCO_VOLTAR;
@@ -1444,10 +1605,10 @@ void farolachaui_atualizar(float dt, Uint32 agora) {
     int pg = 0;
     if (S.focoIdx == ACHA_FOCO_VOZ && !vozDisp)
       S.focoIdx = S.nAchados > 0 ? 0 : ACHA_FOCO_VOLTAR;
-    if (S.focoIdx == ACHA_FOCO_COMPARAR && (!S.expandido || S.nAchados < 2 || S.modoMix))
+    if (S.focoIdx == ACHA_FOCO_COMPARAR && (S.nAchados < 2 || S.modoMix || (!S.expandido && S.modoBusca)))
       S.focoIdx = S.nAchados > 0 ? 0 : ACHA_FOCO_VOLTAR;
     if ((S.focoIdx == ACHA_FOCO_SORTEAR || S.focoIdx == ACHA_FOCO_FIXAR) &&
-        (!S.modoMix || S.nAchados <= 0))
+        (S.nAchados <= 0 || (!S.modoMix && (S.modoBusca || S.expandido))))
       S.focoIdx = S.nAchados > 0 ? 0 : ACHA_FOCO_VOLTAR;
     alvoV = (S.focoIdx == ACHA_FOCO_VOLTAR) ? 1.0f : 0.0f;
     alvoVoz = (S.focoIdx == ACHA_FOCO_VOZ && vozDisp) ? 1.0f : 0.0f;
@@ -1483,7 +1644,9 @@ void farolachaui_atualizar(float dt, Uint32 agora) {
 static void pt_foco_acha(int id, int nada) {
   (void)nada;
   if (id == ACHA_FOCO_VOLTAR || id == ACHA_FOCO_VOZ ||
-      (S.modoMix && S.nAchados > 0 && (id == ACHA_FOCO_SORTEAR || id == ACHA_FOCO_FIXAR)) ||
+      (id == ACHA_FOCO_SORTEAR && (S.modoMix ? S.nAchados > 0 : achaPodeSortear())) ||
+      (S.modoMix && S.nAchados > 0 && id == ACHA_FOCO_FIXAR) ||
+      (S.nAchados >= 2 && !S.modoBusca && id == ACHA_FOCO_COMPARAR) ||
       (S.expandido && (id == ACHA_FOCO_COMPARAR || ehFocoRef(id)))) {
     S.focoIdx = id;
   } else if (id >= 0 && id < S.nAchados) {
@@ -1548,11 +1711,8 @@ static void desenha_card(int i, const CatItem *ci, float x, float y,
   }
   tex = (arte && arte[0]) ? tex_obter_larg(arte, p.w) : 0;
 
-  if (tex) {
-    gfx_tex_aspect_atual = tex_aspecto(arte);
-    gfx_rect(p, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, raio, 0, 0, 0, a);
-    gfx_tex_aspect_atual = 0.0f;
-  } else {
+  float k = arte_chega(arte, tex != 0, SDL_GetTicks());
+  if (k < 1.0f) {
     if (arte && arte[0] && !tex_falhou(arte))
       gfx_esqueleto(p, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
     else
@@ -1560,6 +1720,11 @@ static void desenha_card(int i, const CatItem *ci, float x, float y,
     gfx_icone((GfxRect){ p.x + p.w * 0.5f - 28.0f, p.y + p.h * 0.5f - 28.0f, 56.0f, 56.0f },
               ehSerieTipo(tipoStr) ? "aj_tv-minimal-play" : "aj_film",
               0.72f, 0.74f, 0.78f, 0.45f * a);
+  }
+  if (tex) {
+    gfx_tex_aspect_atual = tex_aspecto(arte);
+    gfx_rect(p, tex, GFX_CARD, 0.0f, 0.0f, 0.0f, raio, 0, 0, 0, a * k);
+    gfx_tex_aspect_atual = 0.0f;
   }
 
   if (f > 0.01f) {
@@ -1595,6 +1760,162 @@ static void desenha_card(int i, const CatItem *ci, float x, float y,
   }
 }
 
+static int afinidadeAchado(const CatItem *c, int ativo) {
+  if (S.afinidadeRev != S.rev || S.afinidadeIdx != ativo) {
+    FarolGosto g;
+    FarolFicha f;
+    S.afinidadeRev = S.rev;
+    S.afinidadeIdx = ativo;
+    S.afinidadePct = 0;
+    if (modeloAfinidadeAchados(&g) && farolficha_ler_item(c, &f))
+      S.afinidadePct = colecao_afinidade(&g, &f, farolsinal_dia_atual());
+  }
+  return S.afinidadePct;
+}
+
+static void colecao_duracao_limite(int min, char *dst, size_t tam) {
+  if (min < 60) snprintf(dst, tam, i18n("%d min"), min);
+  else if (min % 60 == 0) snprintf(dst, tam, i18n("%d h"), min / 60);
+  else snprintf(dst, tam, i18n("%d h %02d"), min / 60, min % 60);
+}
+
+static void colecao_achados(float ox, float oy, float a) {
+  GfxRect palco = {ox + (NV_TELA_W - NV_COLECAO_PALCO_W) / 2, oy + 112, NV_COLECAO_PALCO_W, 808};
+  float x = palco.x + NV_COLECAO_PAD, y = palco.y + NV_COLECAO_CORPO_Y;
+  float w = NV_COLECAO_CORPO_W;
+  const char *titulo = i18n(S.tipo == FA_CURTO ? "Curtos para hoje" : farolacha_rotulo(S.tipo));
+  const char *pedido = i18n(S.tipo == FA_CURTO ? "Algo curto para hoje à noite" : farolacha_rotulo(S.tipo));
+  char sub[240], regras[128] = "";
+  snprintf(sub, sizeof sub, "%s", linha1);
+  if (S.tipo == FA_CURTO && S.nAchados > 0 && !S.fallbackAtivo && !S.l1Override[0]) {
+    int naoVistos = 1;
+    for (int i = 0; i < S.nAchados; i++) naoVistos &= !!(S.achados[i].motivo & FA_MOT_NAO_VI);
+    if (naoVistos && S.nAchados > 1) {
+      char dur[32];
+      int limite = S.limEfetivo > 1 ? S.limEfetivo - 1 : 1;
+      colecao_duracao_limite(limite, dur, sizeof dur);
+      snprintf(sub, sizeof sub, i18n("%d opções de até %s que você ainda não viu."), S.nAchados, dur);
+    }
+  }
+  if (S.regrasAchados & (SR_F_FILME_ATE_105 | SR_F_SEM_TERROR)) {
+    char dur[32] = "";
+    if (S.regrasAchados & SR_F_FILME_ATE_105) colecao_duracao_limite(105, dur, sizeof dur);
+    snprintf(regras, sizeof regras, "%s%s%s%s%s", i18n("Regras ativas"),
+      dur[0] ? " · ≤ " : "", dur,
+      S.regrasAchados & SR_F_SEM_TERROR ? " · " : "",
+      S.regrasAchados & SR_F_SEM_TERROR ? i18n(FT_SENSE_REGRA_SEM_TERROR) : "");
+  }
+  int ativo = S.focoIdx >= 0 ? S.focoIdx : S.ultimoPoster;
+  const CatItem *c = ativo >= 0 && ativo < S.nAchados ? farolacha_item(&S.achados[ativo], S.rev) : NULL;
+  sense_palco(palco, pedido, NULL, NULL, a);
+  if (c) {
+    float raio = NV_R_ISLAND / palco.h;
+    int vidro = ajustes_vidro();
+    // Cada capa tem a sua luz: a do foco sobe enquanto a anterior apaga.
+    for (int i = 0; i < S.nAchados; i++) {
+      float luz = foco_vivo_k(S.achados, i, i == ativo, (float)NV_MOTION_VEIL_K);
+      const CatItem *dono = luz > 0.01f ? farolacha_item(&S.achados[i], S.rev) : NULL;
+      if (dono) colecao_atmosfera(palco, dono->poster, a * luz);
+    }
+    gfx_luz_canto(palco, raio, palco.w * .74f, palco.h * .96f, 290,
+                  GFX_TOK_RGB(NV_C_SENSE_MAGENTA), (vidro ? .15f : .07f) * a);
+    gfx_luz_canto(palco, raio, palco.w, palco.h * .86f, 270,
+                  GFX_TOK_RGB(NV_C_SENSE_CYAN), (vidro ? .17f : .08f) * a);
+  }
+  colecao_titulos(x, y, regras[0] ? w * .69f : w, titulo, sub, a);
+  if (regras[0]) colecao_direita(TXT_PAPEL_CAPTION, regras, x + w, y + 69, w * .29f, NV_C_GLASS_FG_66, a);
+  float cy = palco.y + 228;
+  for (int i = 0; i < S.nAchados; i++) {
+    const CatItem *c = farolacha_item(&S.achados[i], S.rev);
+    if (!c) break;
+    GfxRect r = {x + i * 268, cy, 244, 360};
+    float f = S.animCard[i];
+    const char *arte = posterprov_card_addon(c->origem, c->imdb, c->tmdb, c->tipo, c->poster);
+    colecao_arte(r, arte && arte[0] ? arte : c->backdrop, f, a);
+    if (f < 1.0f) colecao_texto(TXT_G20M, c->titulo, r.x, cy + 370, r.w, NV_C_GLASS_FG, a * farol_repouso(f));
+    if (f > 0.0f) colecao_texto(TXT_G20B, c->titulo, r.x, cy + 370, r.w, NV_C_GLASS_FG, a * f);
+    colecao_texto(TXT_PAPEL_CAPTION, c->meta, r.x, cy + 408, r.w, NV_C_GLASS_FG_66, a);
+    ponteiro_alvo(r.x, r.y, r.w, 432, pt_foco_acha, NULL, i, 0);
+  }
+  // A ficha ao lado sai com o titulo antigo e so entao entra com o novo.
+  static int ficha = -1;
+  static float fichaK = 1.0f;
+  if (anim_dt_quadro <= 0.0f || ficha < 0 || ficha >= S.nAchados) { ficha = ativo; fichaK = 1.0f; }
+  else if (ficha == ativo) fichaK = fminf(1.0f, fichaK + anim_dt_quadro / 0.16f);
+  else if ((fichaK -= anim_dt_quadro / 0.08f) <= 0.0f) { ficha = ativo; fichaK = 0.0f; }
+  const float aPalco = a;
+  if (c && ficha != ativo) {
+    c = farolacha_item(&S.achados[ficha], S.rev);
+    ativo = ficha;
+  }
+  a = aPalco * fichaK;
+  if (c) {
+    float ex = x + 828, ew = w - 828, ey = cy + 67;
+    char afinidade[80] = "", termina[96] = "", meta[360];
+    int minutos = S.achados[ativo].minutos;
+    int pct = afinidadeAchado(c, ativo);
+    int pronto = 0;
+#ifdef RESOLVER_TESTE
+    if (farolcompara_pronto_nesta_tv)
+#endif
+      pronto = c->imdb[0] && farolcompara_pronto_nesta_tv(c->imdb);
+    if (pct > 0) snprintf(afinidade, sizeof afinidade, i18n("%d%% afinidade"), pct);
+    if (minutos > 0) {
+      char fim[16];
+      time_t t = time(NULL) + (time_t)minutos * 60;
+      if (SENSE_TEM(ajustes_relogio_12h)) hora_tela_t(fim, sizeof fim, t);
+      else {
+        struct tm local;
+        if (localtime_r(&t, &local)) strftime(fim, sizeof fim, "%H:%M", &local);
+        else fim[0] = 0;
+      }
+      if (fim[0]) snprintf(termina, sizeof termina, "%s %s", i18n(FT_CMP_TERMINA), fim);
+    }
+    snprintf(meta, sizeof meta, "%s%s%s", c->meta, c->meta[0] && c->genero[0] ? " · " : "", c->genero);
+    const char *info[] = {afinidade, termina, pronto ? i18n("Pronto nesta TV") : ""};
+    const TxtEstilo estilos[] = {TXT_G20B, TXT_G18M, TXT_G18M};
+    const unsigned cores[] = {NV_C_GLASS_FG, NV_C_GLASS_FG_88, NV_C_PRESSURE_OK};
+    float ix = ex;
+    for (int i = 0; i < 3; i++) if (info[i][0]) {
+      if (ix > ex) {
+        TxtLinha ponto = colecao_linha(TXT_G18M, "·", ew, NV_C_GLASS_FG_45);
+        txt_desenhar_alpha(ponto, ix + 10, ey + 1, GFX_TOK_A(NV_C_GLASS_FG_45) * a);
+        ix += ponto.w + 20;
+      }
+      TxtLinha l = colecao_linha(estilos[i], info[i], ex + ew - ix, cores[i]);
+      txt_desenhar_alpha(l, ix, ey + (i > 0), GFX_TOK_A(cores[i]) * a);
+      ix += l.w;
+    }
+    colecao_texto(TXT_PAPEL_DISPLAY, c->titulo, ex, ey + 33, ew, NV_C_GLASS_FG, a);
+    colecao_texto(TXT_G18M, meta, ex, ey + 96, ew, NV_C_GLASS_FG_66, a);
+    if (c->sinopse[0] && SENSE_TEM(txt_bloco_bruto)) txt_bloco_bruto(TXT_PAPEL_BODY_L, c->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                                      ex, ey + 138, ew, 32, a, 4);
+    if (linha2[0]) {
+      colecao_fio(ex, ey + 250, ew, 1, a);
+      colecao_texto(TXT_PAPEL_CAPTION, linha2, ex, ey + 264, ew, NV_C_GLASS_FG_66, a);
+    }
+  }
+  a = aPalco;
+  y = palco.y + palco.h - 96;
+  colecao_fio(x, y - 24, w, 1, a);
+  const char *rot[] = {i18n("Outra seleção"), i18n(S.nAchados == 3 ? "Comparar os 3" : "Comparar os 2"),
+                        i18n(FT_ACAO_VOLTAR), i18n(farolvozui_rotulo_botao())};
+  const char *ic[] = {"aj_shuffle", "aj_panel-left", "aj_arrow-left", farolvozui_icone_botao()};
+  int ids[] = {ACHA_FOCO_SORTEAR, ACHA_FOCO_COMPARAR, ACHA_FOCO_VOLTAR, ACHA_FOCO_VOZ};
+  int vis[] = {achaPodeSortear(), S.nAchados >= 2, 1, farolvozui_disponivel()};
+  unsigned capsula = ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS;
+  float direita = x + w;
+  for (int i = 0; i < 4; i++) if (vis[i]) {
+    GfxRect r = {x, y, fminf(colecao_botao_largura(rot[i], ic[i]), w / 4 - NV_SP_BUTTONS), MODAL21_BOTAO_H};
+    colecao_botao_material(r, rot[i], ic[i], S.focoIdx == ids[i], i < 2 ? capsula : 0, 1, a);
+    ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco_acha, NULL, ids[i], 0);
+    x += r.w + NV_SP_BUTTONS;
+  }
+  if (S.ordenadoPorGosto)
+    colecao_direita(TXT_PAPEL_CAPTION, i18n("Ordenado pelo seu gosto neste perfil"),
+                    direita, y + 18, fminf(306, direita - x), NV_C_GLASS_FG_45, a);
+}
+
 void farolachaui_desenhar(float ox, float oy, float alpha, Uint32 agora) {
   char kick[160];
   int i;
@@ -1612,6 +1933,14 @@ void farolachaui_desenhar(float ox, float oy, float alpha, Uint32 agora) {
   (void)agora;
 
   garantirRevisao();
+  if (!S.expandido && !S.modoBusca) {
+#ifdef RESOLVER_TESTE
+    if (farolcompara_desenhar_achados)
+#endif
+      if (farolcompara_desenhar_achados(alpha)) return;
+    colecao_achados(ox, oy, alpha);
+    return;
+  }
 
   if (S.kicker[0])
     snprintf(kick, sizeof kick, "%s", S.kicker);

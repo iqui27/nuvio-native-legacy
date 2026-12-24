@@ -31,6 +31,7 @@
 #include <time.h>
 #include <math.h>
 #include <sys/stat.h>
+#include "folhatv.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
@@ -58,6 +59,11 @@ static int aberto;
 static int aviso;
 static int legal; // 1: aviso curto; 2: leitura em Ajustes
 static int legalVisto;
+static Folha legalF;              // TV: a pergunta 840 das pranchas I-60..I-62
+static int legalFoco, legalSujo = 1;
+static char legalConta[96];
+static int legalAjustes;         // aberto nos Ajustes: a ilha do relogio sai e o cabecalho mostra a hora
+static Uint32 legalMs, legalQuadro;
 static int avisoDecidido;
 static SDL_Keycode soltarSym;
 static int soltarScan = -1;
@@ -187,9 +193,18 @@ const char *registro_arquivo(void) {
 static void mascarar(char *s) {
   char *p = s;
   while ((p = strstr(p, "://")) != NULL) {
-    char *h = p + 3, *fim;
+    char *h = p + 3, *fim, *at;
     while (*h && *h != '/' && *h != '?' && *h != ' ') h++;
     if (*h != '/' && *h != '?') { p = h; continue; }
+    // userinfo (`usuario:senha@`) dentro da autoridade tambem e credencial:
+    // rede_url_publica ja o corta pelo mesmo motivo; a mascara da tela nao
+    // pode deixar passar o que a exportacao esconde.
+    for (at = p + 3; at < h && *at != '@'; at++) {}
+    if (at < h) {
+      unsigned corte = (unsigned)(at + 1 - (p + 3));
+      memmove(p + 3, at + 1, strlen(at + 1) + 1);
+      h -= corte;
+    }
     fim = h;
     while (*fim && *fim != ' ') fim++;
     if (fim - h < 4) { p = fim; continue; }
@@ -452,6 +467,46 @@ static int qrFolha;         // 1 = aberta
 static int qrFolhaFoco;     // 0 = Concluido, 1 = Tentar de novo (em falha)
 static int qrFolhaNuvem;    // 1 = upload nuvem iniciado
 
+// Transicao interna T (superficie unica 55% -> 100% em 160 ms, corte em RM)
+#define RG_TROCA_MS 160.0f
+static int    envFolhaEstAnt = -1;
+static Uint32 envFolhaTrocaIni;
+static int    envFolhaTrocaAtiva;
+static int    qrFolhaEstAnt = -1;
+static Uint32 qrFolhaTrocaIni;
+static int    qrFolhaTrocaAtiva;
+
+static float rgTrocaAlfa(int *estAnt, Uint32 *ini, int *ativa, int estAtual) {
+  int red = ajustes_animacoes_reduzidas();
+  Uint32 agora = SDL_GetTicks();
+  if (*estAnt < 0) {
+    *estAnt = estAtual;
+    *ativa = 0;
+    return 1.0f;
+  }
+  if (estAtual != *estAnt) {
+    *estAnt = estAtual;
+    if (red) {
+      *ativa = 0;
+      return 1.0f;
+    }
+    *ini = agora;
+    *ativa = 1;
+    return modal21_crossfade(0.0f, RG_TROCA_MS, 0);
+  }
+  if (!*ativa) return 1.0f;
+  if (red) {
+    *ativa = 0;
+    return 1.0f;
+  }
+  float dec = (float)(Uint32)(agora - *ini);
+  if (dec >= RG_TROCA_MS) {
+    *ativa = 0;
+    return 1.0f;
+  }
+  return modal21_crossfade(dec, RG_TROCA_MS, 0);
+}
+
 // Contadores de ordem Z para verificacao automatizada de B2
 static int rgZOrdemSeq, rgZPainel, rgZQr, rgZEnviar;
 
@@ -563,6 +618,8 @@ static void fecharQrFolha(void) {
   qrFolha = 0;
   qrFolhaFoco = 0;
   qrFolhaNuvem = 0;
+  qrFolhaEstAnt = -1;
+  qrFolhaTrocaAtiva = 0;
   celb_fechar_dono(CELB_LOG);
   logcloud_esquecer();
 }
@@ -570,9 +627,13 @@ static void fecharQrFolha(void) {
 static void abrirQrFolha(void) {
   if (!qrPermitido()) return;
   envFolha = 0;
+  envFolhaEstAnt = -1;
+  envFolhaTrocaAtiva = 0;
   qrFolha = 1;
   qrFolhaFoco = 0;
   qrFolhaNuvem = 0;
+  qrFolhaEstAnt = -1;
+  qrFolhaTrocaAtiva = 0;
 #ifdef REGISTRO_TESTE
   if (regTesteQrUrl && regTesteQrUrl[0]) return;
 #endif
@@ -614,6 +675,7 @@ static void rgPontAcaoAtivar(int a, int b) {
     else pausar(foco >= 0 ? foco : nVis - 1);
   } else if (a == RG_ACAO_ENVIAR) {
     envFolha = 1; envFolhaFase = 0; envFolhaFoco = 0;
+    envFolhaEstAnt = -1; envFolhaTrocaAtiva = 0;
   } else if (a == RG_ACAO_QR) {
     abrirQrFolha();
   }
@@ -742,8 +804,13 @@ void registro_aviso_primeira_vez(void) {
   aviso = 1;
 }
 
-void registro_legal_abrir(void) { legal = 2; }
+void registro_legal_abrir(void) { legal = 2; legalSujo = legalAjustes = 1; }
 int registro_legal_aberto(void) { return legal; }
+void registro_aviso_legal_conta(const char *nome) {
+  snprintf(legalConta, sizeof legalConta, "%s", nome ? nome : "");
+  registro_aviso_legal();
+  if (legal) legalAjustes = 1;
+}
 void registro_aviso_legal(void) {
   char *s;
   if (legalVisto) return;
@@ -751,7 +818,7 @@ void registro_aviso_legal(void) {
   if (s) { free(s); legalVisto = 1; return; }
   legalVisto = 1;
   dados_gravar("aviso-legal.txt", "1\n");
-  legal = 1;
+  legal = 1; legalFoco = 0; legalSujo = 1;
 }
 
 static int ehAlternar(const SDL_Event *e) {
@@ -777,6 +844,12 @@ static void trocarArea(int d) {
 
 int registro_envio_aberto(void);
 int registro_envio_evento(const SDL_Event *e);
+static int legalTv(void) {
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) return 0;
+#endif
+  return NV_TELA_W > NV_TELA_H && !layout_modo_mobile();
+}
 
 int registro_evento(const SDL_Event *e) {
 #ifdef NV_TOUCH_UI
@@ -799,6 +872,11 @@ int registro_evento(const SDL_Event *e) {
     return 1;
   }
 
+  if (legal == 1 && e->type == SDL_KEYDOWN && legalTv()) {   // Entendi | Ler o aviso completo
+    SDL_Keycode k = e->key.keysym.sym;
+    if (k == SDLK_LEFT || k == SDLK_RIGHT) { legalFoco = k == SDLK_RIGHT; legalSujo = 1; return 1; }
+    if (ehOk(k) && legalFoco && !e->key.repeat) { registro_legal_abrir(); engolirSoltura(e); return 1; }
+  }
   if (legal) {
     if (e->type == SDL_KEYDOWN && !e->key.repeat &&
         (ehOk(e->key.keysym.sym) || nv_tecla_voltar(e))) {
@@ -967,6 +1045,8 @@ int registro_evento(const SDL_Event *e) {
           envFolha = 1;
           envFolhaFase = 0;
           envFolhaFoco = 0;
+          envFolhaEstAnt = -1;
+          envFolhaTrocaAtiva = 0;
         } else if (acaoFoco == RG_ACAO_QR) {
           abrirQrFolha();
         }
@@ -1020,13 +1100,45 @@ int registro_evento(const SDL_Event *e) {
 
 // S12: Aviso legal (840 px Pergunta sobre a tela).
 static void legalPonteiro(int a, int b) { (void)a; (void)b; legal = 0; }
+static const char LEGAL_TEXTO[] = "Nuvio Legacy é apenas um player. Não hospeda, armazena, indexa, envia nem distribui conteúdo.\nNão vem com fontes: tudo que toca vem de addons, listas, servidores e contas de terceiros que você escolhe.\nVocê é responsável pelo que adiciona e assiste e por ter direito de acesso onde mora.\nO projeto não controla, recomenda nem verifica addons, listas ou serviços e não fornece links para conteúdo sem licença.\nAvisos de direitos autorais devem ir a quem hospeda o conteúdo.\nNão é afiliado ao Stremio, ao Nuvio oficial, a serviços de streaming ou debrid, nem a fabricantes de TV.";
+static void legalPontFocar(int a, int b) { (void)b; if (legal == 1 && legalFoco != a) { legalFoco = a; legalSujo = 1; } }
+static void legalFolhaMontar(void) {
+  TfCena *c = tfMontar(&legalF, 1, legal, TF_PERGUNTA, i18n("Aviso legal"), 1);
+  char t[700];
+  float y = 126, w = (c->w - 96 - 12) * 0.5f;
+  if (legal == 1) {
+    if (legalConta[0]) snprintf(t, sizeof t, i18n("Antes de salvar «%s»: Nuvio Legacy é um player. Add-ons e listas são de terceiros e você é responsável pelo que adiciona."), legalConta);
+    else snprintf(t, sizeof t, "%s", i18n("Nuvio Legacy é um player. Add-ons e listas são de terceiros e você é responsável pelo que adiciona."));
+    y += 29.0f * (float)tfBloco(c, TXT_VOD_21R, t, 48, y, c->w - 96, 29, NV_C_GLASS_FG_66, 5);
+    snprintf(t, sizeof t, "%s › %s › %s.", i18n("Ajustes"), i18n("Sobre e ajuda"), i18n("Aviso legal"));
+    tfTexto(c, TXT_VOD_21R, t, 48, y, c->w - 96, NV_C_GLASS_FG_66, TF_ESQ);
+    y += 54;
+    tfBotao(c, 48, y, w, TF_BOTAO_H, i18n("Entendi"), NULL, TFF_BRANCO, !legalFoco, 1, legalPontFocar, NULL, 0, 0);
+    tfBotao(c, 60 + w, y, w, TF_BOTAO_H, i18n("Ler o aviso completo"), NULL, TFF_BRANCO, legalFoco, 1, legalPontFocar, NULL, 1, 0);
+  } else {
+    y += 29.0f * (float)(tfBloco(c, TXT_VOD_21R, i18n(LEGAL_TEXTO), 48, y, c->w - 96, 29, NV_C_GLASS_FG_66, 24) - 1) + 54;
+    tfBotao(c, 48, y, 0, TF_BOTAO_H, i18n("Entendi"), NULL, TFF_BRANCO, 1, 1, legalPontFocar, NULL, 0, 0);
+  }
+  tfPronta(&legalF, y + TF_BOTAO_H + 43);
+}
+static void legalFolha(void) {
+  Uint32 ms = SDL_GetTicks();
+  float dt = legalMs && ms - legalMs < 200 ? (float)(ms - legalMs) / 1000.0f : 0.016f;
+  legalMs = ms;
+  if (!legal) { tfFechar(&legalF); legalConta[0] = 0; if (!tfVisivel(&legalF)) legalAjustes = 0; }
+  else if (legalSujo || !legalF.montou || ++legalQuadro % 12 == 0) { legalFolhaMontar(); legalSujo = 0; }
+  legalF.semTopo = !legalAjustes && !rgMostrarRelogioLocal();
+  tfAtualizar(&legalF, dt);
+  tfDesenhar(&legalF);
+}
 static void desenhaLegal(void) {
+  if (legalTv()) { legalFolha(); return; }
   const char *titulo = legal == 1
     ? "As fontes são sua responsabilidade"
     : "Aviso legal";
   const char *texto = legal == 1
     ? "O Nuvio não hospeda nem fornece conteúdo. Você escolhe e executa as fontes que adiciona, e é responsável por usá-las legalmente."
-    : "Nuvio Legacy é apenas um player. Não hospeda, armazena, indexa, envia nem distribui conteúdo.\nNão vem com fontes: tudo que toca vem de addons, listas, servidores e contas de terceiros que você escolhe.\nVocê é responsável pelo que adiciona e assiste e por ter direito de acesso onde mora.\nO projeto não controla, recomenda nem verifica addons, listas ou serviços e não fornece links para conteúdo sem licença.\nAvisos de direitos autorais devem ir a quem hospeda o conteúdo.\nNão é afiliado ao Stremio, ao Nuvio oficial, a serviços de streaming ou debrid, nem a fabricantes de TV.";
+    : LEGAL_TEXTO;
   int relLocal = rgMostrarRelogioLocal();
   float textW = MODAL21_PERGUNTA_W - 88.0f;
   float bodyH = txt_bloco(TXT_PAPEL_BODY, texto, 0, 0, 0, 0, -4000, textW, 28.0f, 0.0f, 24);
@@ -1061,9 +1173,9 @@ static void registro_desenharCorpo_(void) {
 #ifdef NV_TOUCH_UI
   toqueRegistro.offset = toqueEtapas.offset = toqueAreas.offset = NULL;
 #endif
-  if (!aberto && !aviso && !legal) return;
+  if (!aberto && !aviso && !legal && !tfVisivel(&legalF)) return;
   gfx_sem_recorte();
-  if (legal) { desenhaLegal(); return; }
+  if (legal || tfVisivel(&legalF)) { desenhaLegal(); if (legal || !(aberto || aviso)) return; }
   if (!aberto && aviso) ponteiro_camada();
   if (aberto) { passoAoVivo(); desenhaPainel(); }
   else desenhaAviso();
@@ -1113,6 +1225,7 @@ void registro_teste_abrir_s09(void) {
   if (!aberto) abrir();
   fecharQrFolha();
   envFolha = 1; envFolhaFase = 0; envFolhaFoco = 0;
+  envFolhaEstAnt = -1; envFolhaTrocaAtiva = 0;
 }
 void registro_teste_abrir_s10(void) {
   if (!aberto) abrir();

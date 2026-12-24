@@ -4,6 +4,10 @@ void addonstats_salvar(void);
 #include "../src/addons.c"
 #include <assert.h>
 
+RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) {
+  (void)parar; (void)usuario; return (RedePararEstado){0};
+}
+
 static const char *payload;
 static int httpStatus, requests;
 static const char *variant = "https://fixture.invalid/config/stream/series/tt1:1:2.json?variant=one%2Ftwo&mode=full";

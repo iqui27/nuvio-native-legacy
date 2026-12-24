@@ -137,3 +137,16 @@ NesteEstado neste_estado(const char *imdb, int temp, int ep, NesteElenco *out) {
   pthread_mutex_unlock(&mtx);
   return r;
 }
+
+#ifdef NV_SHOT_HOOKS
+void neste_shot(const char *imdb, int temp, int ep, const NesteElenco *el) {
+  char chave[48];
+  Entrada *e;
+  chaveDe(chave, sizeof chave, imdb, temp, ep);
+  pthread_mutex_lock(&mtx);
+  e = reservar(chave);
+  e->estado = NESTE_PRONTO;
+  e->el = *el;
+  pthread_mutex_unlock(&mtx);
+}
+#endif

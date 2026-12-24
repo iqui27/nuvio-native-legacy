@@ -8,6 +8,9 @@ static int testeDeitados;
 static int teste_posteres_deitados(void) { return testeDeitados; }
 #define ajustes_home_layout teste_home_layout
 #define ajustes_hero_ligado teste_hero_ligado
+#define ajustes_hero_cheio teste_hero_cheio
+static int testeCheio = 1;
+static int teste_hero_cheio(void) { return testeCheio; }
 #define ajustes_espaco_titulos teste_espaco_titulos
 #define ajustes_hero_genero teste_hero_genero
 #define txt_desenhar teste_txt_desenhar
@@ -155,6 +158,11 @@ void gfx_arte_cover(GfxRect r, GLuint t, float asp, float raio, int soTopo, floa
   arteOpacidade = gfx_opacidade_grupo; }
 void gfx_degrade(GfxRect r, float raio, int hor, int n, const float *pos, const unsigned *cor) {
   (void)raio; (void)hor; (void)n; (void)pos; (void)cor; testeRegistra(r); }
+// Arte e veu juntos valem os dois desenhos separados, como em gfx.c.
+void gfx_arte_cover_veu(GfxRect r, GLuint t, float asp, float raio, float a,
+                        float y0, float h, int n, const float *pos, const unsigned *cor) {
+  gfx_arte_cover(r, t, asp, raio, 0, a);
+  gfx_degrade((GfxRect){ r.x, r.y + y0, r.w, h }, raio, 0, n, pos, cor); }
 void gfx_sombra_caixa(GfxRect r, float raio, float dx, float dy, float blur, unsigned cor) {
   (void)raio; (void)dx; (void)dy; (void)blur; (void)cor; testeRegistra(r); }
 void gfx_sombra_caixa_sob(GfxRect r, float raio, float dx, float dy, float blur, unsigned cor, float alfaCartao) {
@@ -188,6 +196,15 @@ float txt_bloco(TxtEstilo e, const char *s, int r, int g, int b, float x, float 
   (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; return lead * (float)max; }
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) {
   (void)r; (void)nome; (void)cr; (void)cg; (void)cb; (void)ca; }
+// O hero M6 usa vidro e superfície de botão. Este teste coleta a geometria
+// sem iniciar a GPU. A cor do texto não interfere nessas medidas.
+void gfx_vidro_folha(GfxRect r, float raio, float a) {
+  gfx_rect(r, 0, GFX_COR, 0, 0, 0, raio, 1, 1, 1, a);
+}
+int botao_superficie(GfxRect r, float foco, float a) {
+  gfx_rect(r, 0, GFX_COR, foco, 0, 0, 0.5f, 1, 1, 1, a);
+  return 0;
+}
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
   if (cr == 0.0f && cg == 0.0f && cb == 0.0f && a == 1.0f) nFundoPreto++;
   gfx_rect(r, 0, GFX_COR, 0, 0, 0, raio, cr, cg, cb, a);
@@ -242,7 +259,7 @@ TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b,
                        float x, float y, float w, float leading, float a, int max) {
   (void)s; (void)r; (void)g; (void)b;
-  if (e == TXT_HERO_SIN) nSinopse++;
+  if (e == TXT_M6_CORPO && a > 0) nSinopse++;
   if (e == TXT_TITULO3 && a > 0) {
     stageTitleDraws++;
     stageTitleRect = (GfxRect){x, y, w, leading * max};
@@ -530,8 +547,8 @@ int main(void) {
     // O passo e o de um cartaz, nao o do painel; a altura reserva a ficha.
     assert(passoFil(1) < larguraFil(1) + 60.0f);
     assert(alturaTotalFil(1) >= alturaFil(1) + 150.0f);
-    // Ano/nota embaixo do poster: o rotulo existe e a altura dele esta reservada.
-    assert(temRotulo(FILEIRA_HEROI_DIVIDIDO));
+    // sa7Fh reserva a altura da ficha, sem legenda abaixo de cada pôster.
+    assert(!temRotulo(FILEIRA_HEROI_DIVIDIDO));
     assert(alturaTotalFil(1) == alturaFil(1) + NV_DIV_META_H);
     memset(scrollX, 0, sizeof scrollX);
   }
@@ -1220,8 +1237,8 @@ int main(void) {
     desenhaEditorialCard(&it, FILEIRA_DESTAQUE, 0, 0, 640, 360, 8);
     desligado = nTxtDesenhado;
     assert(ligado == desligado + 1);
-    // Desligado tira a linha de baixo INTEIRA do destaque: classificacao
-    // (Moderna) e selo IMDb (Padrao/Dinamica) tambem saem.
+    // Sem gênero, a linha de baixo inteira sai. XbYhu não usa selo IMDb
+    // e BdW3F/gsxtH também dispensam a classificação na Dinâmica.
     snprintf(it.classificacao, sizeof it.classificacao, "16");
     nBadge = 0; desenhaEditorialCard(&it, FILEIRA_DESTAQUE, 0, 0, 640, 360, 8);
     assert(nBadge == 0);
@@ -1232,7 +1249,7 @@ int main(void) {
       assert(nBadge == 0);
       testeGenero = 1;
       nBadge = 0; desenhaEditorialCard(&it, FILEIRA_DESTAQUE, 0, 0, 640, 360, 8);
-      assert(nBadge == 1);
+      assert(nBadge == (lay == HOME_LAYOUT_DINAMICA ? 0 : 1));
       testeGenero = 0;
     }
     testeImdb = 0; homeCom(HOME_LAYOUT_MODERNA, 1);
@@ -1783,6 +1800,31 @@ int main(void) {
   testarM6Tamanhos(itensTeste, 48);
   testarM6RolagemPaisagemGrande();
   testarM6TamanhoColecao();
+  // Fluxo00: as medidas são da TV moderna em tela cheia, só na primeira
+  // fileira de retomada. As opções do usuário alteram a composição.
+  homeCom(HOME_LAYOUT_MODERNA, 1);
+  testeM6 = 0;
+  nFileiras = 1;
+  fileiras[0] = (Fileira){ .tipo = FILEIRA_CONTINUE, .n = 6, .escala = 1.0f };
+  assert(retomadaInicialTV());
+  assert(fabsf(recuoRetomadaTV() + NV_SHELF_TOP - 712.0f) < 0.1f);
+  assert(alturaTotalFil(0) >= alturaFil(0) * (1.0f + HOME_CW_FOCO));
+  fileiras[0].escala = 1.25f;
+  assert(recuoRetomadaTV() + NV_SHELF_TOP + HOME_CAB_H +
+         alturaFil(0) * (1.0f + HOME_CW_FOCO) <= NV_TELA_H - NV_SP_TV_SAFE + 0.1f);
+  testeCheio = 0;
+  assert(!retomadaInicialTV());
+  testeCheio = 1;
+  homeCom(HOME_LAYOUT_MODERNA, 0);
+  assert(!retomadaInicialTV());
+  homeCom(HOME_LAYOUT_DINAMICA, 1);
+  assert(!retomadaInicialTV());
+  homeCom(HOME_LAYOUT_MODERNA, 1);
+  testeM6 = 1;
+  assert(!retomadaInicialTV());
+  testeM6 = 0;
+  fileiras[0].tipo = FILEIRA_POSTER;
+  assert(!retomadaInicialTV());
   free(itensTeste);
   puts("home layout: PASS (fallback, colecoes, ordem, ranks, foco, rolagem #103)");
   return 0;

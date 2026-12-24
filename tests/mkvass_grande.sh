@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.." && source tools/ctr.sh
 DIR=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-mkvass-grande.XXXXXX")
 trap 'rm -rf "$DIR"' EXIT
 FONTES="tests/mkvass_grande.c src/mkvass.c src/fontefamilias.c src/imgsub.c src/pgs.c src/legenda.c src/asssinais.c tests/mkvass_i18n.c src/assrender.c src/dados.c src/pgs_mkv_restore.c src/assperf.c src/asspeso.c src/assfios.c"
-cc -Isrc -O1 -g -Wall -Wextra -Wno-deprecated-declarations $FONTES -o "$DIR/test" -lz -lm
+cc -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -O1 -g -Wall -Wextra -Wno-deprecated-declarations $FONTES -o "$DIR/test" -lz -lm
 mkdir "$DIR/dados"
 (cd "$DIR" && NUVIO_DADOS="$DIR/dados" ./test)
 if [ "${MKVASS_GRANDE_ARM:-0}" = 1 ]; then

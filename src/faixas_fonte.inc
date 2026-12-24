@@ -50,6 +50,7 @@ static int exLingGrupo = -1;
 #endif
 static char exLingCod[8];
 #if defined(NV_TPK) || defined(NV_WEBOS)
+static int exTodasVersoes;
 static int exRowF[EX_LIN_MAX], exRowV[EX_LIN_MAX], exNF, exNV, exLinN;
 #else
 #endif
@@ -140,14 +141,14 @@ static int exFaixaDaLinha(int i) { return exFocavel(i) && i < exNF ? exRowF[i] :
 // The rows of the page. The focus stays on the same track / version when the
 // list grows (versions arrive with the add-ons).
 static void exMontarLinhas(int focF, int focIdx) {
-  int nA = arqTotal();
+  int nA = exTodasVersoes ? 0 : arqTotal();
   exNF = exNV = 0;
   for (int i = 0; i < nA && exNF < EX_LIN_MAX; i++) {
     const VideoFaixa *f = arqFaixa(i);
     if (auMesmo(f ? f->idioma : "", exLingCod)) exRowF[exNF++] = i;
   }
   for (int i = 0; i < extAllN && exNV < EX_LIN_MAX; i++)
-    if (auMesmo(auCandCod(&extAll[i]), exLingCod)) exRowV[exNV++] = i;
+    if (exTodasVersoes || auMesmo(auCandCod(&extAll[i]), exLingCod)) exRowV[exNV++] = i;
   exLinN = exNF + exNV;
 #else
 // The languages of the list, in bar order: the list's own (preferred,
@@ -226,17 +227,14 @@ static int exPagAtiva(void) { return exPag != EXP_NADA; }
 #else
 static float exAreaMax(void) { return IL_VIS * (IL_LN_H + IL_LN_VAO) - IL_LN_VAO; }
 #endif
-static void exAjustar(void) {
-  if (exRol > exFoco) exRol = exFoco;
-  if (exFoco - exRol >= IL_VIS) exRol = exFoco - IL_VIS + 1;
-  if (exRol < 0) exRol = 0;
-}
+static void exAjustar(void) { exRol = plrRolaTopo(exRol, exFoco, exLinN, IL_VIS); }
 #if defined(NV_TPK) || defined(NV_WEBOS)
 // Language group `g` of the sheet's rows: its page, on the playing track
 // when it is in that language.
 static void exAbrir(int g) {
-  if (g < 0 || g >= auGN) return;
-  snprintf(exLingCod, sizeof exLingCod, "%s", auG[g].cod);
+  if (g < -1 || g >= auGN) return;
+  exTodasVersoes = g == -1;
+  snprintf(exLingCod, sizeof exLingCod, "%s", exTodasVersoes ? "" : auG[g].cod);
 #else
 static void exIr(int pag) {
   exPag = pag; exRol = 0; exFoco = 0;
@@ -326,11 +324,19 @@ static void exAbrirFaixas(void) {
   exFxGer = audioext_sondar(st->url, st->cabecalhos);
   printf("[ext-audio] from another source: tracks of #%d asked\n", c->indice); fflush(stdout);
 }
+static void exConfirmar(void) {
+  exFechar();
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  // Returning to the switch lets the player drive its animation as loading starts.
+  if (exTodasVersoes) { auFocarChave(); return; }
+#endif
+  aberta = 0;
+}
 static void exOk(void) {
   if (exPag == EXP_FAIXAS) {
     if (exFxN > 0 && exFxFoco >= 0 && exFxFoco < exFxN) {
       extUsar(&exFxCand, &exFx[exFxFoco]);
-      exFechar(); aberta = 0;
+      exConfirmar();
     } else if (exFxN != -2) exPag = exVoltar;
     return;
   }
@@ -343,7 +349,7 @@ static void exOk(void) {
 #endif
     if (!c) return;
     extUsar(c, NULL);
-    exFechar(); aberta = 0; }
+    exConfirmar(); }
 }
 static void exVoltarPagina(void) {
   if (exPag == EXP_FAIXAS) { exPag = exVoltar; return; }
@@ -357,10 +363,16 @@ static void exVoltarPagina(void) {
   { int g = auGrupoDe(exLingCod), l;
     auMontar();
     l = g >= 0 ? auLinhaDoGrupo(g) : -1;
+    if (exTodasVersoes) {
+      l = -1;
+      for (int j = 0; j < auLN; j++) if (auL[j].tipo == FXA_ENTRADA) l = j;
+    }
     if (l >= 0) foco[0] = l;
     else if (foco[0] >= nLinhas(0)) foco[0] = nLinhas(0) > 0 ? nLinhas(0) - 1 : 0; }
 #else
-  foco[0] = nLinhas(0) - 1;
+  { int n = nLinhas(0), l = n - 1;
+    for (int j = 0; j < n; j++) if (tipoLinha(j, NULL) == FXA_ENTRADA) { l = j; break; }
+    foco[0] = l >= 0 ? l : 0; }
 #endif
   ajustarRolagem();
 }
@@ -472,36 +484,42 @@ static float alturaExt(void) {
 #endif
   return h + exConteudoH() + 14.0f + IL_PE_H + IL_PAD_Y;
 }
-static void exLinhaCand(const AudioExtCand *c, float x, float y, float w, int sel, float a) {
+static void exLinhaCand(const AudioExtCand *c, float x, float y, float w, float f, float a) {
   const Stream *st = extFonteIdx(c->indice);
   char sub[224];
-  int dim = 0, cc = sel ? 255 : 219, cs = 122;
+  int dim = 0;
 #if defined(NV_TPK) || defined(NV_WEBOS)
   int ativo = st && (audioext_tocando() || audioext_carregando()) && audioext_marcada(st->url);
 #else
   int ativo = st && (audioext_tocando() || audioext_carregando()) && audioext_marcada_nome(st->url, st->rotulo);
 #endif
-  float da, dir = x + w - 22.0f;
+  float da, ds, dr, dir = x + w - 22.0f;
   extDetalhes(c->indice, c->idioma, sub, sizeof sub, &dim);
-  da = dim ? a * 0.5f : a;
-  if (sel) plrui_linha_foco((GfxRect){ x, y, w, IL_LN_H }, 22.0f, a);
+  // Not cached: one step below on the island's text scale, never under the
+  // floor of readable text (DESIGN.md: secondary glass-fg-66, metadata glass-fg-55).
+  da = dim ? a * GFX_TOK_A(NV_C_GLASS_FG_66) : a;
+  ds = a * GFX_TOK_A(dim ? NV_C_GLASS_FG_55 : NV_C_GLASS_FG_66);
+  dr = dim ? a * GFX_TOK_A(NV_C_GLASS_FG_88) : a;
+  plrui_linha_foco_aro((GfxRect){ x, y, w, IL_LN_H }, 22.0f, a * f);
   rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f },
-              c->idioma[0] ? c->idioma : "?", NULL, sel, da);
+              c->idioma[0] ? c->idioma : "?", NULL, f, dr);
   if (ativo) dir -= 46.0f;
   { float tx = x + 22.0f + 52.0f + 18.0f, tw = dir - tx;
-    TxtLinha ln = txt_linha_corta(TXT_ILHA_FORTE, extNomeIdioma(c->idioma), cc, cc, cc - 2, 255, tw * 0.6f);
-    TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, cs, cs, cs - 2, 255, tw);
+    TxtLinha ln = brancaCorta(TXT_ILHA_FORTE, extNomeIdioma(c->idioma), tw * 0.6f);
+    TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
     float th = (float)ln.h + 5.0f + (float)ls.h, ty = y + (IL_LN_H - th) * 0.5f;
-    txt_desenhar_alpha(ln, tx, ty, da);
-    txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, da);
+    txtTom(ln, tx, ty, anim_mistura(219.0f, 255.0f, f), da);
+    txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, ds);
     // What the add-on itself says ("[TB+] Torrentio 1080p", "[TB⌛] Comet"),
     // like the source list, on the right of the language: its own cache mark
     // stays in sight whatever the line below has room for.
     if (st && st->rotulo[0]) {
       float lw = tw - (float)ln.w - 18.0f;
       if (lw > 60.0f) {
-        TxtLinha lr = txt_linha_corta(TXT_ILHA_GENERO, st->rotulo, cs, cs, cs - 2, 255, lw);
-        txt_desenhar_alpha(lr, tx + tw - (float)lr.w, ty + (float)(ln.h - lr.h) * 0.5f, da);
+        char dito[192];
+        extNomeLinha(st->rotulo, dito, sizeof dito);
+        TxtLinha lr = txt_linha_corta(TXT_ILHA_GENERO, dito, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, lw);
+        txt_desenhar_alpha(lr, tx + tw - (float)lr.w, ty + (float)(ln.h - lr.h) * 0.5f, ds);
       }
     } }
   if (ativo) {
@@ -514,24 +532,24 @@ static void exLinhaCand(const AudioExtCand *c, float x, float y, float w, int se
 // One of this file's own tracks on a language page (like an embedded
 // subtitle): its label, "In this file", the check when it is what plays (never
 // while another source's audio plays: that version's row has the check).
-static void exLinhaFaixa(int k, float x, float y, float w, int sel, float a) {
-  const VideoFaixa *f = arqFaixa(k);
+static void exLinhaFaixa(int k, float x, float y, float w, float f, float a) {
+  const VideoFaixa *fa = arqFaixa(k);
   char nome[64], sub[160], t[96];
-  int cc = sel ? 255 : 219, cs = 122, ativo = k == video_audio_arquivo_atual();
+  int ativo = k == video_audio_arquivo_atual();
   float dir = x + w - 22.0f;
-  partirRotulo(f ? f->rotulo : "", nome, sizeof nome, t, sizeof t);
+  partirRotulo(fa ? fa->rotulo : "", nome, sizeof nome, t, sizeof t);
   sub[0] = 0;
   extJuntar(sub, sizeof sub, i18n("In this file"));
   extJuntar(sub, sizeof sub, t);
-  if (sel) plrui_linha_foco((GfxRect){ x, y, w, IL_LN_H }, 22.0f, a);
-  rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, f && auCod(f->idioma)[0] ? f->idioma : "?", NULL, sel, a);
+  plrui_linha_foco_aro((GfxRect){ x, y, w, IL_LN_H }, 22.0f, a * f);
+  rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, fa && auCod(fa->idioma)[0] ? fa->idioma : "?", NULL, f, a);
   if (ativo) dir -= 46.0f;
   { float tx = x + 22.0f + 52.0f + 18.0f, tw = dir - tx;
-    TxtLinha ln = txt_linha_corta(TXT_ILHA_FORTE, nome[0] ? nome : (f ? f->rotulo : ""), cc, cc, cc - 2, 255, tw);
-    TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, cs, cs, cs - 2, 255, tw);
+    TxtLinha ln = brancaCorta(TXT_ILHA_FORTE, nome[0] ? nome : (fa ? fa->rotulo : ""), tw);
+    TxtLinha ls = txt_linha_corta(TXT_ILHA_GENERO, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw);
     float th = (float)ln.h + (sub[0] ? 5.0f + (float)ls.h : 0.0f), ty = y + (IL_LN_H - th) * 0.5f;
-    txt_desenhar_alpha(ln, tx, ty, a);
-    if (sub[0]) txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, a); }
+    txtTom(ln, tx, ty, anim_mistura(219.0f, 255.0f, f), a);
+    if (sub[0]) txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66)); }
   if (ativo) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
@@ -558,11 +576,12 @@ static void exEpNome(int e, char *dst, unsigned tam) {
 // "Audio of episode 2 (this one)" or, in amber, "Another episode than the
 // picture · picture: S01E02 · title".
 static void exLinhaEp(float x, float y, float w, float a) {
-  int sel = exFoco < 0, ep = exEpMostrado(), cc = sel ? 255 : 219, cs = 122;
+  int ep = exEpMostrado(), cs = 122;
+  float f = fv(FV_EXT - 1, exFoco < 0), cc = anim_mistura(219.0f, 255.0f, f);
   char nome[200], q[240], sub[240];
   GfxRect r = { x, y, w, EX_EP_H };
-  if (sel) plrui_linha_foco(r, 22.0f, a);
-  else gfx_cor(r, 22.0f / EX_EP_H, 1, 1, 1, 0.04f * a);
+  if (f < 0.998f) gfx_cor(r, 22.0f / EX_EP_H, 1, 1, 1, 0.04f * a * (1.0f - f));
+  plrui_linha_foco_aro(r, 22.0f, a * f);
   // The still of the episode listed; the series' backdrop without one.
   { const CatEp *c = exEpCat(exEpT, ep);
     const CatItem *ci = cat_item(player_indice());
@@ -577,7 +596,7 @@ static void exLinhaEp(float x, float y, float w, float a) {
   exEpNome(ep, nome, sizeof nome);
   snprintf(q, sizeof q, "%s%s%s", ep > 1 ? "\xe2\x80\xb9  " : "", nome, ep < EX_EP_MAX ? "  \xe2\x80\xba" : "");
   { float tx = x + 20.0f + 120.0f + 20.0f, tw = x + w - 22.0f - tx;
-    TxtLinha l1 = txt_linha_corta(TXT_ILHA_FORTE, q, cc, cc, cc - 2, 255, tw);
+    TxtLinha l1 = brancaCorta(TXT_ILHA_FORTE, q, tw);
     TxtLinha l2;
     float th, ty;
     if (exEpN > 0) {
@@ -586,7 +605,7 @@ static void exLinhaEp(float x, float y, float w, float a) {
       snprintf(sub, sizeof sub, i18n("picture: %s"), tela);
       { TxtLinha av = txt_linha_corta(TXT_ILHA_GENERO, i18n("Another episode than the picture"), 255, 180, 84, 255, tw);
         th = (float)l1.h + 6.0f + (float)av.h; ty = y + (EX_EP_H - th) * 0.5f;
-        txt_desenhar_alpha(l1, tx, ty, a);
+        txtTom(l1, tx, ty, cc, a);
         txt_desenhar_alpha(av, tx, ty + (float)l1.h + 6.0f, a);
         if (tw - (float)av.w > 60.0f) {
           char resto[260];
@@ -598,7 +617,7 @@ static void exLinhaEp(float x, float y, float w, float a) {
       snprintf(sub, sizeof sub, i18n("Audio of episode %d (this one)"), ep);
       l2 = txt_linha_corta(TXT_ILHA_GENERO, sub, cs, cs, cs - 2, 255, tw);
       th = (float)l1.h + 6.0f + (float)l2.h; ty = y + (EX_EP_H - th) * 0.5f;
-      txt_desenhar_alpha(l1, tx, ty, a);
+      txtTom(l1, tx, ty, cc, a);
       txt_desenhar_alpha(l2, tx, ty + (float)l1.h + 6.0f, a);
     } }
 }
@@ -648,7 +667,7 @@ static void corpoExt(GfxRect c, float a) {
   // Absorb empty clicks even during a probe, when there are no track targets.
   if (aberta) ponteiro_alvo(c.x, c.y, c.w, c.h, NULL, NULL, 0, 0);
 #if defined(NV_TPK) || defined(NV_WEBOS)
-  const char *titulo = exPag == EXP_FAIXAS ? "Choose audio track…" : extNomeIdioma(exLingCod);
+  const char *titulo = exPag == EXP_FAIXAS ? "Choose audio track…" : exTodasVersoes ? i18n("Fontes") : extNomeIdioma(exLingCod);
 #else
   const char *titulo = exPag == EXP_FAIXAS ? "Choose audio track…" : "From another source";
 #endif
@@ -681,33 +700,39 @@ static void corpoExt(GfxRect c, float a) {
 #endif
   { float area = exConteudoH(), y0 = y;
     if (exPag == EXP_FAIXAS) {
-      int n = exFxN > 0 ? exFxN : 1, r = 0, vis = IL_VIS;
-      if (exFxFoco >= vis) r = exFxFoco - vis + 1;
+      static PlrRola rola;
+      static int topo;
+      int n = exFxN > 0 ? exFxN : 1, vis = IL_VIS;
+      float rol = plrRola(&rola, (float)(topo = plrRolaTopo(topo, exFxFoco, n, vis)));
+      GfxRecorteAnt recRol = {0};
+      if (rol != (float)topo) recRol = plrRecorte((GfxRect){ x0, y0, w, area });
       char prep[128];
       snprintf(prep, sizeof prep, i18n("The debrid service is preparing this version… (try %d of %d)"),
                exFxTentativa, extTentativasIdx(exFxCand.indice));
-      for (int i = r; i < n && i < r + vis; i++, y += IL_LN_H + IL_LN_VAO) {
-        int sel = i == exFxFoco, cc = sel ? 255 : 219;
+      for (int i = (int)rol; i < n && (float)i < rol + (float)vis; i++) {
+        float f = fv(FV_EXT_FAIXA + i, i == exFxFoco);
+        y = y0 + ((float)i - rol) * (IL_LN_H + IL_LN_VAO);
         const char *rotulo = exFxN == -2 && exFxTentativa ? prep
                            : exFxN == -2 ? "Reading the audio tracks…"
                            : exFxN == AUDIOEXT_SONDA_PLACEHOLDER ? "This version is not ready on the debrid service yet. Try again in a moment."
                            : exFxN == 0 ? "No audio track this TV can play"
                            : exFxN < 0 ? "Could not read the audio tracks" : exFxRot[i];
         if (pont && exFxN > 0) ponteiro_alvo(x0, y, w, IL_LN_H, exPonteiroFocar, NULL, i, exPag);
-        if (sel) plrui_linha_foco((GfxRect){ x0, y, w, IL_LN_H }, 22.0f, a);
+        plrui_linha_foco_aro((GfxRect){ x0, y, w, IL_LN_H }, 22.0f, a * f);
 #if defined(NV_TPK) || defined(NV_WEBOS)
         rostoIdioma((GfxRect){ x0 + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL,
-                    exFxN > 0 || exFxN == -2 ? "pl_audio-lines" : "aj_triangle-alert", sel, a);
+                    exFxN > 0 || exFxN == -2 ? "pl_audio-lines" : "aj_triangle-alert", f, a);
 #else
         const char *lang = exFxN > 0 ? exIdiomaFaixa(&exFx[i]) : "";
         int hasLanguage = ling_tem_nome(lang);
         rostoIdioma((GfxRect){ x0 + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f },
                     hasLanguage ? lang : NULL, hasLanguage ? NULL :
-                    (exFxN > 0 || exFxN == -2 ? "pl_audio-lines" : "aj_triangle-alert"), sel, a);
+                    (exFxN > 0 || exFxN == -2 ? "pl_audio-lines" : "aj_triangle-alert"), f, a);
 #endif
-        { TxtLinha l = txt_linha_corta(TXT_ILHA_FORTE, rotulo, cc, cc, cc - 2, 255, w - 92.0f - 22.0f);
-          txt_desenhar_alpha(l, x0 + 92.0f, y + (IL_LN_H - (float)l.h) * 0.5f, a); }
+        { TxtLinha l = brancaCorta(TXT_ILHA_FORTE, rotulo, w - 92.0f - 22.0f);
+          txtTom(l, x0 + 92.0f, y + (IL_LN_H - (float)l.h) * 0.5f, anim_mistura(219.0f, 255.0f, f), a); }
       }
+      if (rol != (float)topo) gfx_recorte_voltar(recRol);
     } else if (!exLinN) {
 #if defined(NV_TPK) || defined(NV_WEBOS)
       txt_bloco(TXT_ILHA_TEXTO, "No track and no other version in this language.", 160, 160, 158,
@@ -725,14 +750,26 @@ static void corpoExt(GfxRect c, float a) {
       txt_bloco(TXT_ILHA_TEXTO, vazio, 160, 160, 158, x0 + 10.0f, y + 12.0f, w - 20.0f, 28, a, 2);
 #endif
     } else {
+      static PlrRola rola;
       exAjustar();
-      for (int i = exRol; i < exLinN && i < exRol + IL_VIS; i++, y += IL_LN_H + IL_LN_VAO) {
+      float rol = plrRola(&rola, (float)exRol), passo = IL_LN_H + IL_LN_VAO, sep = 0.0f;
+      int divisor = 1 << 30;
+#if defined(NV_TPK) || defined(NV_WEBOS)
+      divisor = exNF;
+      // O divisor ocupa lugar so quando ha linha acima dele a vista.
+      if (exNF && exNV) sep = EX_SEP_H * (1.0f - anim_clamp(rol - (float)exNF, 0.0f, 1.0f));
+#endif
+      int rolando = rol != (float)exRol;
+      GfxRecorteAnt recRol = {0};
+      if (rolando) recRol = plrRecorte((GfxRect){ x0, y0, w, area });
+      for (int i = (int)rol; i < exLinN && (float)i < rol + (float)IL_VIS; i++) {
         const AudioExtCand *cd = exCandDaLinha(i);
+        y = y0 + ((float)i - rol) * passo + (i > divisor ? sep : 0.0f);
 #if defined(NV_TPK) || defined(NV_WEBOS)
         // THE DIVIDER (owner 18/11): this file's tracks above, the other
         // sources' versions below, with the words for them.
         if (i == exNF && exNF && exNV) {
-          if (i > exRol) {
+          if ((float)i > rol) {
             TxtLinha l = txt_linha(TXT_ILHA_APOIO, i18n("Other sources"), 243, 242, 239, 115);
             float ly = y + (EX_SEP_H - (float)l.h) * 0.5f - IL_LN_VAO * 0.5f;
             gfx_cor((GfxRect){ x0 + 22.0f, ly + (float)l.h * 0.5f, 18.0f, 1.0f }, 0.0f, 1, 1, 1, 0.14f * a);
@@ -740,17 +777,18 @@ static void corpoExt(GfxRect c, float a) {
             gfx_cor((GfxRect){ x0 + 22.0f + 18.0f + 24.0f + (float)l.w, ly + (float)l.h * 0.5f,
                                w - 44.0f - 18.0f - 24.0f - (float)l.w, 1.0f }, 0.0f, 1, 1, 1, 0.14f * a);
           }
-          y += EX_SEP_H;
+          y += sep;
         }
 #else
 #endif
-        if (pont) ponteiro_alvo(x0, y, w, IL_LN_H, exPonteiroFocar, NULL, i, exPag);
-        if (cd) exLinhaCand(cd, x0, y, w, i == exFoco, a);
+        if (pont && !rolando) ponteiro_alvo(x0, y, w, IL_LN_H, exPonteiroFocar, NULL, i, exPag);
+        if (cd) exLinhaCand(cd, x0, y, w, fv(FV_EXT + i, i == exFoco), a);
 #if defined(NV_TPK) || defined(NV_WEBOS)
-        else if (exFaixaDaLinha(i) >= 0) exLinhaFaixa(exFaixaDaLinha(i), x0, y, w, i == exFoco, a);
+        else if (exFaixaDaLinha(i) >= 0) exLinhaFaixa(exFaixaDaLinha(i), x0, y, w, fv(FV_EXT + i, i == exFoco), a);
 #else
 #endif
       }
+      if (rolando) gfx_recorte_voltar(recRol);
     }
     y = y0 + area + 14.0f; }
   // FOOTER: the position, and the keys of this page.

@@ -17,6 +17,7 @@
 // devolve de um gesto manual (ou a entrada do player que chega DEPOIS do
 // check otimista) casa pela hb e vira ajuste, nunca segundo credito.
 #include "farolsinal.h"
+#include "senserede.h"
 #include "dados.h"
 #include "dormiu.h"
 #include "farolanel.h"
@@ -2908,7 +2909,7 @@ static int lerNotaItem(const char *p, const char *f, FarolNotaSync *r,
   if (!strcmp(tipo, "movie")) { r->tipo = DIARIO_FILME; ob = bloco(p, f, "movie", &of); }
   else if (!strcmp(tipo, "show")) { r->tipo = DIARIO_SERIE; ob = bloco(p, f, "show", &of); }
   else return 0;
-  nota = (int)js_num(p, f, "rating", 0);
+  nota = js_int(p, f, "rating", 0);
   if (nota < 1 || nota > 10 || !ob || !of) return 0;
   r->nota = (int8_t)nota;
   ib = bloco(ob, of, "ids", &ifim);
@@ -3386,13 +3387,18 @@ static void varreLargada(int perfil, int ger) {
 // passo so acorda o fio; nenhuma escrita de arquivo volta ao fio chamador.
 // Cada volta do fio executa UMA unidade e o NV_UM_FIO cede a fibra entre
 // elas — sem fio de verdade o trabalho continua fatiado por rodada.
+// Com a trava. farolsinal_aquecer roda na escolha de perfil, com o catalogo
+// ainda sendo montado; a varredura de serie largada o le uma vez so por carga,
+// entao espera o primeiro passo.
+static int soCargaFria;
 static int trabPendente(long long agora) {   // com a trava tomada
   return S.trocando || S.diaFrio ||
          (S.perfil > 0 &&
-          (S.nTempChk > 0 || !S.largadaVarrida ||
+          (S.nTempChk > 0 || (!S.largadaVarrida && !soCargaFria) ||
            ((S.sujo || S.fichaSujo || S.usoSujo) &&
             agora - S.ultGrav >= FSIN_GRAVA_S)));
 }
+static void (*aquecerTambem)(void);   // com a trava tomada (farolsinal_aquecer)
 static void trabFatia(void) {
   char id[DIARIO_ID_MAX]; int t, p, ger;
   long long agora;
@@ -3414,7 +3420,7 @@ static void trabFatia(void) {
     confereTemporada(id, t, p, ger);
     return;
   }
-  if (!S.largadaVarrida) {
+  if (!S.largadaVarrida && !soCargaFria) {
     S.largadaVarrida = 1;
     p = S.perfil; ger = S.varGer;
     DTRAVA();
@@ -3427,9 +3433,12 @@ static void trabFatia(void) {
     p = S.perfil; ger = S.esqGer;
     int restaurado = !S.estadoFalhou && !S.curRest &&
                      S.cur == LLONG_MIN && S.curSeq == FSIN_SEQ_TODA;
+    void (*tambem)(void) = aquecerTambem;
+    aquecerTambem = NULL;
     S.diaFrio = 0;
     DTRAVA();
     if (!fioMorre) aqueceDiario(p);
+    if (!fioMorre && tambem) tambem();
     // So um backup sem estado precisa da fronteira entre o diario que ja
     // entrou no modelo e o proximo lote. Mede fora da trava do Farol.
     if (restaurado && !fioMorre) {
@@ -3473,10 +3482,27 @@ static void *fioTrab(void *u) {
   return NULL;
 }
 
+void farolsinal_aquecer(void (*tambem)(void)) {
+#ifndef NV_UM_FIO
+  TRAVA();
+  if (!fioMorre) {
+    aquecerTambem = tambem;
+    soCargaFria = 1;
+    garante_i();
+    if (trabPendente(agoraS())) acordaTrab();
+  }
+  DTRAVA();
+#else
+  (void)tambem;
+#endif
+}
+
 void farolsinal_passo(int momentoBom) {
   int i, perfil, varre, pronto;
   long long agora;
+  sense_rede_passo();
   TRAVA();
+  soCargaFria = 0;
   pronto = garante_i();      // so agenda a troca; a E/S fica no fio de tras
   perfil = S.perfil; agora = agoraS();
   S.momentoBom = momentoBom;   // o fio lento le aqui — nunca com player aberto

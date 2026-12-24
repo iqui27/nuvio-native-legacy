@@ -216,8 +216,8 @@ static int lerStats(const char *corpo, SaEp *d) {
   if (w < 0.0) return 0;
   d->watchers    = (long)w;
   d->plays       = (long)js_num(corpo, NULL, "plays", 0.0);
-  d->comentarios = (int)js_num(corpo, NULL, "comments", 0.0);
-  d->votos       = (int)js_num(corpo, NULL, "votes", 0.0);
+  d->comentarios = js_int(corpo, NULL, "comments", 0.0);
+  d->votos       = js_int(corpo, NULL, "votes", 0.0);
   d->tem         = 1;
   return 1;
 }
@@ -742,6 +742,7 @@ static int eixoBruto(int i, int eixo) {
 #define BL_CAB      104.0f    // titulo + linha de apoio
 #define BL_GAP       24.0f
 #include "telefoneui.h"
+#include "focovivo.h"
 static int blocoEmpilhado(void) { return telefoneui_ativo() && NV_TELA_W < 1500; }
 #define BL_ESQ_W    (blocoEmpilhado() ? NV_TELA_W - 192.0f : 884.0f)
 #define BL_RET_H    396.0f
@@ -914,13 +915,19 @@ static void cardRetencao(GfxRect c, const SaBloco *b, int usar, float a) {
     for (i = 0; i < nEps; i++) {
       int sel = i == b->sel;
       TxtLinha l;
-      if (!sel && i % k && i != nEps - 1) continue;
-      if (!sel && dentro(b->sel) && i != b->sel &&
-          fabsf((float)(i - b->sel)) * passo < larg) continue;
+      // O numero em foco acende no lugar; o vizinho que ele cobre apaga antes.
+      int cabe = !sel && !(i % k && i != nEps - 1) &&
+                 !(dentro(b->sel) && fabsf((float)(i - b->sel)) * passo < larg);
+      float f = foco_vivo(&nEps, i, sel), r = foco_vivo(&nEps, 4096 + i, cabe);
       snprintf(txt, sizeof txt, "E%d", eps[i].ep);
-      l = sel ? txt_linha(TXT_LOG_18B, txt, 245, 245, 245, 255)
-              : txt_linha(TXT_ILHA_NUM, txt, 130, 134, 142, 255);
-      txt_desenhar_alpha(l, gx + passo * (float)i - (float)l.w * 0.5f, bot + 10.0f, a);
+      if (r > 0.0f) {
+        l = txt_linha(TXT_ILHA_NUM, txt, 130, 134, 142, 255);
+        txt_desenhar_alpha(l, gx + passo * (float)i - (float)l.w * 0.5f, bot + 10.0f, a * r);
+      }
+      if (f > 0.0f) {
+        l = txt_linha(TXT_LOG_18B, txt, 245, 245, 245, 255);
+        txt_desenhar_alpha(l, gx + passo * (float)i - (float)l.w * 0.5f, bot + 10.0f, a * f);
+      }
     } }
 #undef BL_RY
 }
@@ -975,13 +982,17 @@ static void cardDigital(GfxRect c, const SaBloco *b, int usar, float a) {
   // Cabecalho: o numero de cada episodio, o em foco em branco forte.
   for (i = 0; i < nEps; i++) {
     float cx = gx + (cw + BL_CEL_GAP) * (float)i + cw * 0.5f;
-    int sel = i == b->sel;
+    float f = foco_vivo(&nEps, 8192 + i, i == b->sel);
     TxtLinha l;
-    if (!sel && i % passoNum) continue;
     snprintf(txt, sizeof txt, "%d", eps[i].ep);
-    l = sel ? txt_linha(TXT_LOG_18B, txt, 245, 245, 245, 255)
-            : txt_linha(TXT_V2_18, txt, 115, 120, 130, 255);
-    txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, py, a);
+    if (f < 1.0f && !(i % passoNum)) {
+      l = txt_linha(TXT_V2_18, txt, 115, 120, 130, 255);
+      txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, py, a * (1.0f - f));
+    }
+    if (f > 0.0f) {
+      l = txt_linha(TXT_LOG_18B, txt, 245, 245, 245, 255);
+      txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, py, a * f);
+    }
   }
   py += 30.0f;
   // Uma fileira por medida. A cor (ou a opacidade) e a posicao do episodio

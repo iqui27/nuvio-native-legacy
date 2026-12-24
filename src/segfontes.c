@@ -120,7 +120,7 @@ long segfontes_simkl_temporada(const char *json, int tvdbT) {
   for (; p; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
     long id = (long)js_num(p, f, "simkl_id", 0);
-    int t = (int)js_num(p, f, "tvdb_season", 0);
+    int t = js_int(p, f, "tvdb_season", 0);
     if (id > 0 && t == tvdbT) return id;
   }
   return 0;
@@ -133,8 +133,8 @@ int segfontes_simkl_ep(const char *json, int tvdbT, int tvdbE) {
     int ep;
     if (!tv) continue;
     ep = (int)numFora(p, f, "episode", tv, tvFim, 0);
-    if (ep > 0 && (int)js_num(tv, tvFim, "season", 0) == tvdbT &&
-        (int)js_num(tv, tvFim, "episode", 0) == tvdbE) return ep;
+    if (ep > 0 && js_int(tv, tvFim, "season", 0) == tvdbT &&
+        js_int(tv, tvFim, "episode", 0) == tvdbE) return ep;
   }
   return 0;
 }
@@ -204,10 +204,10 @@ static void simklEpGuardar(long simkl, int t, const char *json) {
   for (; p && c->n < 400; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p), *tvFim = NULL, *tv = objeto(p, f, "tvdb", &tvFim);
     int ep;
-    if (!tv || (int)js_num(tv, tvFim, "season", 0) != t) continue;
+    if (!tv || js_int(tv, tvFim, "season", 0) != t) continue;
     ep = (int)numFora(p, f, "episode", tv, tvFim, 0);
     if (ep <= 0) continue;
-    c->v[c->n].e = (int)js_num(tv, tvFim, "episode", 0);
+    c->v[c->n].e = js_int(tv, tvFim, "episode", 0);
     c->v[c->n].ep = ep;
     if (c->v[c->n].e > 0) c->n++;
   }

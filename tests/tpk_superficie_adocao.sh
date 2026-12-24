@@ -59,6 +59,39 @@ harness = r'''
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#ifdef __APPLE__
+// macOS nao tem pthread_barrier_t; o harness so precisa de barreira de 2 fios.
+typedef struct {
+  pthread_mutex_t mutex;
+  pthread_cond_t cond;
+  int count, needed, generation;
+} pthread_barrier_t;
+static int pthread_barrier_init(pthread_barrier_t *b, const void *attr, unsigned needed) {
+  (void)attr;
+  pthread_mutex_init(&b->mutex, NULL);
+  pthread_cond_init(&b->cond, NULL);
+  b->count = 0; b->needed = (int)needed; b->generation = 0;
+  return 0;
+}
+static int pthread_barrier_wait(pthread_barrier_t *b) {
+  pthread_mutex_lock(&b->mutex);
+  int generation = b->generation;
+  if (++b->count >= b->needed) {
+    b->count = 0; b->generation++;
+    pthread_cond_broadcast(&b->cond);
+    pthread_mutex_unlock(&b->mutex);
+    return 1;
+  }
+  while (generation == b->generation) pthread_cond_wait(&b->cond, &b->mutex);
+  pthread_mutex_unlock(&b->mutex);
+  return 0;
+}
+static int pthread_barrier_destroy(pthread_barrier_t *b) {
+  pthread_mutex_destroy(&b->mutex);
+  pthread_cond_destroy(&b->cond);
+  return 0;
+}
+#endif
 typedef unsigned Uint32;
 typedef unsigned char Uint8;
 // EGL/GLES/ SDL minimos para compilar o trecho real de tpk.c.
@@ -183,6 +216,7 @@ static int SDL_PushEvent(SDL_Event *e) {
   return 0;
 }
 static void player_ciclo_evento(Uint32 t) { (void)t; }
+static void app_evento(const SDL_Event *e) { (void)e; }
 void nv_tpk40_etapa(const char *linha) { (void)linha; }
 
 // Estado compartilhado, espelho das estaticas de src/tpk.c.

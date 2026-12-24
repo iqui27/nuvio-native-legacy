@@ -150,7 +150,7 @@ static int arquivoPrincipal(const char *item, const char *fim) {
       js_texto_raiz_em(el, ef, "name", nome, sizeof nome);
     if (!tbVideo(nome)) continue;
     tam = js_num(el, ef, "size", 0);
-    if (tam > maior) { maior = tam; id = (int)js_num(el, ef, "id", 0); }
+    if (tam > maior) { maior = tam; id = js_int(el, ef, "id", 0); }
   }
   return id;
 }

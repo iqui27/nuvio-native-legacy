@@ -108,7 +108,10 @@ strict_objs=()
 for f in src/farolvozui.c src/farolbusca.c src/farolbuscaparse.c \
          src/resolver.c src/farolachaui.c tests/farol_frase_tv.c; do
   o="$work/$(echo "$f" | tr / _).o"
-  "$ccbin" "${flags[@]}" -DRESOLVER_TESTE -DNV_SHOT_HOOKS \
+  render=()
+  # Habilita o renderer real da Folha somente neste módulo, com GL simulado.
+  [ "$f" != src/farolvozui.c ] || render=(-DNV_FRASE_TV_SHOT)
+  "$ccbin" "${flags[@]}" "${render[@]}" -DRESOLVER_TESTE -DNV_SHOT_HOOKS \
     -DNV_CEL_TEST_LOOPBACK -DCEL_VALIDADE_S=2 \
     -I"$work" -Isrc -Itests $sdl_cf -c "$f" -o "$o"
   strict_objs+=("$o")
@@ -120,6 +123,11 @@ done
 "$ccbin" "${flags_base[@]}" -DNV_CEL_TEST_LOOPBACK -DCEL_VALIDADE_S=2 \
   -Isrc $sdl_cf -c src/celular.c -o "$work/celular.o"
 
+source tests/fluxo09_c5_regressao_modal.sh
+modal_funcoes=(modal21_botao_largura modal21_botao modal21_cabecalho modal21_crossfade modal21_pulso)
+compilar_modal_isolado "$work/modal21.o" "${modal_funcoes[@]}" -- \
+  "${flags[@]}" -DRESOLVER_TESTE -DNV_SHOT_HOOKS -Isrc $sdl_cf
+
 "$ccbin" "${flags_base[@]}" -DRESOLVER_TESTE -DNV_SHOT_HOOKS \
   "${strict_objs[@]}" "$work/extplayer.o" "$work/celular.o" \
   src/qr.c src/farolacha.c \
@@ -127,6 +135,7 @@ done
   src/farolerro.c src/farolanel.c src/fontesonda.c \
   src/addonguia.c src/addonmodo.c src/farolacao_addon.c src/addonstats.c src/sistexto.c src/entrada_texto.c \
   src/rede.c src/redeurl.c \
+  src/aiojson.c -DC5_FRASE_TV_CORE tests/fluxo09_c5_regressao_stubs.c "$work/modal21.o" \
   -I"$work" -Isrc -Itests $sdl_cf \
   $(pkg-config --libs sdl2 2>/dev/null || echo -lSDL2) "${link_dl[@]+"${link_dl[@]}"}" -lm \
   -Wl,--wrap=SDL_GetTicks \
@@ -157,7 +166,9 @@ tpk_strict_objs=()
 for f in src/farolvozui.c src/farolbusca.c src/farolbuscaparse.c \
          src/resolver.c src/farolachaui.c tests/farol_frase_tv.c; do
   o="$work/tpk_$(echo "$f" | tr / _).o"
-  "$ccbin" "${flags[@]}" -DNV_TPK -DRESOLVER_TESTE -DNV_SHOT_HOOKS \
+  render=()
+  [ "$f" != src/farolvozui.c ] || render=(-DNV_FRASE_TV_SHOT)
+  "$ccbin" "${flags[@]}" "${render[@]}" -DNV_TPK -DRESOLVER_TESTE -DNV_SHOT_HOOKS \
     -DNV_CEL_TEST_LOOPBACK -DCEL_VALIDADE_S=2 \
     -I"$work" -Isrc -Itests $sdl_cf -c "$f" -o "$o"
   tpk_strict_objs+=("$o")
@@ -166,6 +177,9 @@ done
 "$ccbin" "${flags_base[@]}" -DNV_TPK -DNV_CEL_TEST_LOOPBACK -DCEL_VALIDADE_S=2 \
   -Isrc $sdl_cf -c src/celular.c -o "$work/tpk_celular.o"
 
+compilar_modal_isolado "$work/tpk_modal21.o" "${modal_funcoes[@]}" -- \
+  "${flags[@]}" -DNV_TPK -DRESOLVER_TESTE -DNV_SHOT_HOOKS -Isrc $sdl_cf
+
 "$ccbin" "${flags_base[@]}" -DNV_TPK -DRESOLVER_TESTE -DNV_SHOT_HOOKS \
   "${tpk_strict_objs[@]}" "$work/extplayer.o" "$work/tpk_celular.o" \
   src/qr.c src/farolacha.c \
@@ -173,6 +187,7 @@ done
   src/farolerro.c src/farolanel.c src/fontesonda.c \
   src/addonguia.c src/addonmodo.c src/farolacao_addon.c src/addonstats.c src/sistexto.c src/entrada_texto.c \
   src/rede.c src/redeurl.c \
+  src/aiojson.c -DC5_FRASE_TV_CORE tests/fluxo09_c5_regressao_stubs.c "$work/tpk_modal21.o" \
   -I"$work" -Isrc -Itests $sdl_cf \
   $(pkg-config --libs sdl2 2>/dev/null || echo -lSDL2) "${link_dl[@]+"${link_dl[@]}"}" -lm \
   -Wl,--wrap=SDL_GetTicks \

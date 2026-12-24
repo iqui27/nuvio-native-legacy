@@ -598,12 +598,54 @@ void ws_fila_carregar(WsFila *f, const char *texto) {
   }
 }
 
+// Conjunto transitório dos addons que já tiveram a primeira ocorrência lida.
+// Sem ele, achar a cabeça de cada addon em uma fila cheia custa n² comparações.
+static unsigned wsHashAddon(const char *s) {
+  unsigned h = 2166136261u;
+  while (s && *s) { h ^= (unsigned char)*s++; h *= 16777619u; }
+  return h;
+}
+
+static const char **wsCabecaTabela(int n, size_t *capOut) {
+  const char **tab;
+  size_t cap = 64, need;
+  if (n < 1 || (size_t)n > (size_t)-1 / (sizeof *tab) / 4) return NULL;
+  need = (size_t)n * 2;
+  while (cap < need) cap *= 2;
+  tab = malloc(cap * sizeof *tab);
+  if (tab) { memset(tab, 0, cap * sizeof *tab); *capOut = cap; }
+  return tab;
+}
+
+// 1 na primeira ocorrência do addon; 0 quando outro item mais velho já é a
+// cabeça daquele addon. A tabela tem no mínimo o dobro da fila, então nunca
+// enche durante esta varredura.
+static int wsMarcaCabeca(const char **tab, size_t cap, const char *addon) {
+  size_t h = wsHashAddon(addon) & (cap - 1);
+  size_t probe;
+  for (probe = 0; probe < cap; probe++, h = (h + 1) & (cap - 1)) {
+    if (!tab[h]) { tab[h] = addon; return 1; }
+    if (!strcmp(tab[h], addon)) return 0;
+  }
+  return 0;
+}
+
 long long ws_fila_proxima(const WsFila *f) {
   long long m = -1;
   int i, j;
+  size_t cap = 0;
+  const char **tab = f->n >= 8 ? wsCabecaTabela(f->n, &cap) : NULL;
+  if (tab) {
+    for (i = 0; i < f->n; i++)
+      if (wsMarcaCabeca(tab, cap, f->it[i].addon) &&
+          (m < 0 || f->it[i].proxS < m)) m = f->it[i].proxS;   // so cabecas
+    free((void *)tab);
+    return m;
+  }
+  // Sem memória para o índice transitório: o percurso de contingencia original.
   for (i = 0; i < f->n; i++) {
     for (j = 0; j < i && strcmp(f->it[j].addon, f->it[i].addon); j++) ;
-    if (j == i && (m < 0 || f->it[i].proxS < m)) m = f->it[i].proxS;   // so cabecas
+    if (j == i && (m < 0 || f->it[i].proxS < m)) m = f->it[i].proxS;
   }
   return m;
 }
@@ -611,6 +653,18 @@ long long ws_fila_proxima(const WsFila *f) {
 // Primeiro item vencido que e a frente do seu addon; -1 se nao ha.
 static int devido(const WsFila *f, long long agora) {
   int i, j;
+  size_t cap = 0;
+  const char **tab = f->n >= 8 ? wsCabecaTabela(f->n, &cap) : NULL;
+  if (tab) {
+    int r = -1;
+    for (i = 0; i < f->n; i++) {
+      if (!wsMarcaCabeca(tab, cap, f->it[i].addon)) continue;
+      if (f->it[i].proxS <= agora) { r = i; break; }
+    }
+    free((void *)tab);
+    return r;
+  }
+  // Sem memória para o índice transitório: o percurso de contingencia original.
   for (i = 0; i < f->n; i++) {
     for (j = 0; j < i; j++) if (!strcmp(f->it[j].addon, f->it[i].addon)) break;
     if (j < i) continue;                      // ha um item mais velho do mesmo addon

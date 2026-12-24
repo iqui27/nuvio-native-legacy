@@ -812,7 +812,17 @@ int mkv_segmentos(const MkvCap *caps, int n, double dur, MkvSeg *out, int max) {
       escolhido[MKV_SEG_POSCRED] < escolhido[MKV_SEG_CREDITOS]) {
     int j = -1;
     for (i = escolhido[MKV_SEG_CREDITOS] + 1; i < n && j < 0; i++)
-      if (tipo[i] == MKV_SEG_POSCRED) j = i;
+      if (tipo[i] == MKV_SEG_POSCRED) {
+        // As mesmas guardas da selecao: sem elas o realinhamento ressuscita um
+        // capitulo recusado — pos-creditos alem da duracao do arquivo sai com
+        // fim < inicio (dur), e a janela invertida vai parar no intro.c.
+        double fi = caps[i].inicio;
+        double ff = i + 1 >= n ? (dur > 0.0 ? dur : 0.0) : caps[i + 1].inicio;
+        if (estrito[MKV_SEG_POSCRED] && forca[i] != 3) continue;
+        if (ff > 0.0 && ff <= fi) continue;
+        if (ff > 0.0 && ff - fi < MKV_SEG_MIN_S) continue;
+        j = i;
+      }
     escolhido[MKV_SEG_POSCRED] = j;
   }
   for (i = 0; i < n && k < max; i++) {

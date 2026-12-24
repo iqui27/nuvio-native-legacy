@@ -21,6 +21,8 @@
 #include "trakt.h"
 #include "simkl.h"
 #include "plrui.h"
+#include "plrilha.h"
+#include "modal21.h"
 #include "recomenda.h"
 #include "recresp.h"
 #include "teclado.h"
@@ -304,8 +306,17 @@ static struct {
   // ABERTO PELA ABA AMIGOS ("Ja assisti", salvospainel.c): modal, sem
   // contagem, centrado em `cx` (o painel) em vez do canto do player.
   int    modoPainel;
+  // F11-28 (P5c): Folha 640 px nascendo da Ilha no contexto player (aberta por Cima de P5b).
+  int    modoP5c;
+  int    p5cSalvo;
+  Uint32 p5cSalvoAte;
+  int    p5cT, p5cE;
   float  cx;
-  float  anim, focoA[3], estrelaA, notaA;
+  float  anim, focoA[3], p5cFocoA[5], estrelaA, notaA;
+  // O miolo troca em fusao: `cena` e o que esta no ar (1 salvo, 2 estrelas),
+  // `cenaDe` o que sai, `cenaMs` o relogio da troca; `alt` a altura do cartao.
+  int    cena, cenaDe;
+  float  cenaMs, alt;
   Uint32 desde, varredura;        // key timeout and bounded star sweep
 } c;
 static char  oferecido[24];      // titulo ja perguntado nesta sessao do player
@@ -321,6 +332,17 @@ static int reacaoTelefoneGeracao;
 #endif
 
 int reacao_aberta(void) { return c.aberto; }
+int reacao_detalhe_visivel(void) { return c.aberto || (c.modoDetalhe && !c.modoPainel && c.anim > .01f); }
+int reacao_p5c_ativa(void) { return c.aberto && c.modoP5c; }
+int reacao_p5c_salvo_ativo(void) { return c.aberto && c.modoP5c && c.p5cSalvo; }
+
+static void fecharP5c(void) {
+  if (c.modoP5c) posplay_pausar_por_avaliacao(0);
+  c.aberto = 0;
+  c.modoP5c = 0;
+  c.p5cSalvo = 0;
+  c.p5cSalvoAte = 0;
+}
 
 static void abrir(const char *imdb, const char *midia, const char *titulo,
                   const char *poster, int detalhe, Uint32 agora) {
@@ -364,10 +386,38 @@ static void fecharTeclado(void) {
 
 void reacao_fechar(void) {
   fecharTeclado();
+  if (c.modoP5c) posplay_pausar_por_avaliacao(0);
   c.aberto = 0;
+  c.modoP5c = 0;
+  c.p5cSalvo = 0;
+  c.p5cSalvoAte = 0;
   oferecido[0] = 0;
   durVista = durEstavel = 0.0;
   playerT = playerE = 0;
+}
+
+int reacao_p5c_abrir(const CatItem *ci, int ehSerie, int temporada, int episodio) {
+  char id[24];
+  if (!ci || !ci->imdb[0]) return 0;
+  atividade_id_puro(id, sizeof id, ci->imdb);
+  if (strncmp(id, "tt", 2)) return 0;
+  fecharTeclado();
+  abrir(id, ehSerie ? "series" : "movie", ci->titulo, ci->poster, 0, ultimoAgora ? ultimoAgora : SDL_GetTicks());
+  if (ehSerie && episodio > 0) {
+    snprintf(c.alvo, sizeof c.alvo, "%s:%d:%d", id, temporada, episodio);
+    Nota *n = achaNota(c.alvo);
+    c.tags = n ? n->tags : 0;
+  }
+  c.modoP5c = 1;
+  c.p5cSalvo = 0;
+  c.p5cSalvoAte = 0;
+  c.p5cT = temporada;
+  c.p5cE = episodio;
+  c.foco = 0; // Foco inicial obrigatorio: "Gostei"
+  c.p5cFocoA[0] = 1.0f;
+  c.nota = reacao_nota(c.alvo);
+  posplay_pausar_por_avaliacao(1);
+  return 1;
 }
 
 static const char *const TAGS[] = {
@@ -409,6 +459,19 @@ static float notaVisivel(void) {
 static float notaMola(float atual, float alvo, float dt, float rigidez) {
   if (ajustes_animacoes_reduzidas_usuario()) return alvo;
   return atual + (alvo - atual) * (1.f - expf(-rigidez * dt));
+}
+
+// A abertura do cartao: mola, ou a fusao de 120 ms com movimento reduzido.
+static float cartaoPasso(float atual, float alvo, float dt) {
+  if (anim_politica_reduzida || ajustes_animacoes_reduzidas_usuario()) {
+    float passo = dt * (1000.0f / (float)NV_MOTION_FADE_REDUCED_MS);
+    return alvo > atual ? fminf(alvo, atual + passo) : fmaxf(alvo, atual - passo);
+  }
+  return notaMola(atual, alvo, dt, NV_MOLA_TELA);
+}
+
+static float cartaoDy(float a) {
+  return anim_politica_reduzida || ajustes_animacoes_reduzidas_usuario() ? 0.0f : (1.0f - a) * 24.0f;
 }
 
 static void confirmarNota(int nota) {
@@ -496,14 +559,22 @@ void reacao_player_atualizar(float dt, Uint32 agora, const CatItem *ci, int ehSe
   float alvo = c.aberto ? 1.0f : 0.0f;
   int i;
   ultimoAgora = agora;
-  c.anim = notaMola(c.anim, alvo, dt, NV_MOLA_TELA);
+  c.anim = cartaoPasso(c.anim, alvo, dt);
   for (i = 0; i < 3; i++)
     c.focoA[i] = notaMola(c.focoA[i], (c.aberto && c.foco == i) ? 1.0f : 0.0f, dt,
                            c.foco == i ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
-  // A CONTAGEM: 8 s desde a abertura ou da ultima tecla. So no player.
+  for (i = 0; i < 5; i++)
+    c.p5cFocoA[i] = notaMola(c.p5cFocoA[i], (c.aberto && c.modoP5c && !c.estrelas && !c.p5cSalvo && c.foco == i) ? 1.0f : 0.0f, dt,
+                             c.foco == i ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+  // A CONTAGEM: 8 s desde a abertura ou da ultima tecla (legado).
+  // Em P5c: janela pos-voto Salvo + Desfazer expira em 4 s (REACAO_P5C_SALVO_MS).
   if (c.escrevendo) { teclado_atualizar(dt, agora); c.desde = agora; }
-  if (c.aberto && !perfis_sessao_atual(c.sessao)) c.aberto = 0;
-  if (c.aberto && !c.modoDetalhe && agora - c.desde >= REACAO_TIMEOUT_MS) c.aberto = 0;
+  if (c.aberto && !perfis_sessao_atual(c.sessao)) fecharP5c();
+  if (c.aberto && c.modoP5c) {
+    if (c.p5cSalvo && (Sint32)(agora - c.p5cSalvoAte) >= 0) fecharP5c();
+  } else if (c.aberto && !c.modoDetalhe && agora - c.desde >= REACAO_TIMEOUT_MS) {
+    c.aberto = 0;
+  }
   // DURACAO ESTAVEL, a mesma guarda do posplay: a duracao provisoria do
   // primeiro instante nao pode fazer a "metade do filme" chegar aos 15 s.
   if (dur - durVista > 2.0 || durVista - dur > 2.0) { durVista = dur; durEstavel = 0.0; }
@@ -578,12 +649,90 @@ int reacao_evento(const SDL_Event *e, int controlesVisiveis) {
     tecladoResultado();
     return 1;
   }
-  if (c.aberto && !perfis_sessao_atual(c.sessao)) { c.aberto = 0; return 0; }
+  if (c.aberto && !perfis_sessao_atual(c.sessao)) { fecharP5c(); return 0; }
   if (!c.aberto || e->type != SDL_KEYDOWN) return 0;
-  if (controlesVisiveis && !c.modoDetalhe) return 0;
+  if (controlesVisiveis && !c.modoDetalhe && !c.modoP5c) return 0;
   k = e->key.keysym.sym;
   c.interagiu = 1;
   if (e->key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) return 1;
+  // F11-28 (P5c): Folha 640 px nascendo da Ilha — foco vertical 0..4 + estrelas + Salvo/Desfazer 4 s.
+  if (c.modoP5c) {
+    if (k == SDLK_SPACE || k == SDLK_PAUSE || k == SDLK_AUDIOPLAY || k == SDLK_p) return 0;
+    c.desde = ultimoAgora;
+    if (c.p5cSalvo) {
+      if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+          e->key.keysym.scancode == NV_SCANCODE_BACK || k == SDLK_DOWN) {
+        fecharP5c();
+        return 1;
+      }
+      if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+        ilhaacao_botao(1);
+        fecharP5c();
+        return 1;
+      }
+      return 1;
+    }
+    if (c.estrelas) {
+      if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+          e->key.keysym.scancode == NV_SCANCODE_BACK) {
+        c.estrelas = 0; c.foco = 3;
+        return 1;
+      }
+      if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+        c.notaA = notaVisivel();
+        if (k == SDLK_LEFT && c.nota > 1) c.nota--;
+        if (k == SDLK_RIGHT && c.nota < 10) c.nota++;
+        c.varredura = ultimoAgora;
+        return 1;
+      }
+      if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+        confirmarNota(c.nota);
+        c.estrelas = 0;
+        c.p5cSalvo = 1;
+        c.p5cSalvoAte = (ultimoAgora ? ultimoAgora : SDL_GetTicks()) + REACAO_P5C_SALVO_MS;
+        return 1;
+      }
+      return 1;
+    }
+    if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+        e->key.keysym.scancode == NV_SCANCODE_BACK) {
+      fecharP5c();
+      return 1;
+    }
+    if (k == SDLK_UP) { if (c.foco > 0) c.foco--; return 1; }
+    if (k == SDLK_DOWN) {
+      if (c.foco < 4) c.foco++;
+      else fecharP5c();
+      return 1;
+    }
+    if (k == SDLK_RIGHT && c.foco == 3) {
+      c.estrelas = 1;
+      if (!c.nota) {
+        c.notaA = 0; c.varredura = ultimoAgora;
+        c.nota = reacao_nota(c.alvo) ? reacao_nota(c.alvo) : 8;
+      }
+      return 1;
+    }
+    if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      if (c.foco >= 0 && c.foco <= 2) {
+        confirmarNota(reacao_nota_trakt(VALOR[c.foco]));
+        c.p5cSalvo = 1;
+        c.p5cSalvoAte = (ultimoAgora ? ultimoAgora : SDL_GetTicks()) + REACAO_P5C_SALVO_MS;
+        return 1;
+      }
+      if (c.foco == 3) {
+        c.estrelas = 1;
+        if (!c.nota) {
+          c.notaA = 0; c.varredura = ultimoAgora;
+          c.nota = reacao_nota(c.alvo) ? reacao_nota(c.alvo) : 8;
+        }
+        return 1;
+      }
+      fecharP5c();
+      return 1;
+    }
+    return 1;
+  }
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
       e->key.keysym.scancode == NV_SCANCODE_BACK) {
     c.aberto = 0;               // pula; a pendencia fica
@@ -793,13 +942,13 @@ static void corNota(float *r, float *g, float *b) {
   }
 }
 
-static void estrelasDesenhar(float x, float y, float a) {
+static void estrelasDesenhar(float x, float y, float a, int saved) {
   const float t = 47.0f, g = 7.0f;
   int reg = c.aberto && a > .99f && a < 1.01f;
-  const int saved = c.passo == 2 && !strchr(c.alvo, ':');
   float v = c.nota ? notaVisivel() : reacao_nota(c.alvo);
   int i;
-  c.estrelaA = notaMola(c.estrelaA, c.estrelas ? 1 : 0, 1.f / 60, NV_MOLA_FOCO);
+  float dtEst = anim_dt_quadro > 0.0f ? anim_dt_quadro : 1.0f / 60.0f;
+  c.estrelaA = notaMola(c.estrelaA, c.estrelas ? 1 : 0, dtEst, NV_MOLA_FOCO);
   float al = a;
   float ar, ag, ab;
   corNota(&ar, &ag, &ab);
@@ -825,16 +974,19 @@ static void estrelasDesenhar(float x, float y, float a) {
       gfx_sem_recorte();
     }
   }
-  if (v) {
+  // O convite apaga antes de o numero acender: os dois moram no mesmo canto.
+  float num = modal21_foco(&c.nota, 0, v > 0), numA = al * anim_clamp(2 * num - 1, 0, 1), convA = al * anim_clamp(1 - 2 * num, 0, 1);
+  if (v && numA > .002f) {
     int shown = (int)floorf(v + .001f);
     snprintf(dica, sizeof dica, "%d.%d", shown / 2, shown % 2 ? 5 : 0); plrui_decimal(dica);
     l = txt_linha(TXT_LOG_N44, dica, 243, 242, 239, 255);
-    txt_desenhar_alpha(l, saved ? x + 287 : x + 575 - l.w, y + (t - l.h) * .5f, a);
+    txt_desenhar_alpha(l, saved ? x + 287 : x + 575 - l.w, y + (t - l.h) * .5f, numA);
     l = txt_linha(TXT_ILHA_SUB, "/ 5", 160, 157, 153, 255);
-    txt_desenhar_alpha(l, x + (saved ? 352 : 582), y + 25, a);
-  } else {
+    txt_desenhar_alpha(l, x + (saved ? 352 : 582), y + 25, numA);
+  }
+  if (convA > .002f) {
     l = txt_linha(TXT_G18R, i18n("Dar uma nota"), 185, 180, 175, 255);
-    txt_desenhar_alpha(l, x + 627 - l.w, y + 15, a);
+    txt_desenhar_alpha(l, x + 627 - l.w, y + 15, convA);
   }
 }
 
@@ -847,11 +999,11 @@ static float notaBotao(float x, float y, const char *rotulo, const char *icone, 
   // Selection remains visible after focus moves away; glass belongs to the island.
   if (icone && !strcmp(icone, "aj_check")) gfx_cor(r, .5f, ar, ag, ab, .22f * a);
   if (f > .005f) gfx_cor(r, .5f, ar, ag, ab, f * a);
-  int cor = f > .5f ? plrui_tinta() : 239;
-  if (icone) gfx_icone((GfxRect){x + 20, r.y + 16, 24, 24}, icone, cor / 255.f, cor / 255.f, cor / 255.f, a);
+  float cor = anim_mistura(239, plrui_tinta(), modal21_tinta(f)) / 255.f;
+  if (icone) gfx_icone((GfxRect){x + 20, r.y + 16, 24, 24}, icone, cor, cor, cor, a);
   float dx = icone ? 54 : 24;
-  TxtLinha l = txt_linha_corta(TXT_ILHA_ITEM, rotulo, cor, cor, cor, 255, w - dx - 18);
-  txt_desenhar_alpha(l, x + dx, r.y + (56 - l.h) * .5f, a);
+  TxtLinha l = txt_linha_corta(TXT_ILHA_ITEM, rotulo, 255, 255, 255, 255, w - dx - 18);
+  txt_desenhar_tom(l, x + dx, r.y + (56 - l.h) * .5f, cor, cor, cor, a);
   return w;
 }
 
@@ -869,12 +1021,25 @@ static void textoNota(TxtEstilo estilo, const char *s, float x, float y, float a
   txt_desenhar_alpha(l, x, y, a);
 }
 
+static void ilhaNotaMiolo(float tx, float y, float ty, int ep, int salvo, int estrelas,
+                          float a, float aFixo, float ar, float ag, float ab);
+static float ilhaNotaAltura(int ep, int salvo, int estrelas) {
+  return ep ? 550 : salvo ? 474 : estrelas ? 545 : 509;
+}
 static void ilhaNotaDesenhar(float baseY, float a) {
-  const int ep = strchr(c.alvo, ':') != NULL, salvo = c.passo == 2;
-  float w = 710, h = ep ? 550 : salvo ? 474 : c.estrelas ? 545 : 509;
-  float x = NV_TELA_W - 48 - w, y = baseY - h + (1 - a) * 24;
+  const int ep = strchr(c.alvo, ':') != NULL, cena = (c.passo == 2) | (c.estrelas ? 2 : 0);
+  float w = 710, hAlvo = ilhaNotaAltura(ep, cena & 1, cena & 2), h, sai, entra;
+  float dt = anim_dt_quadro;
+  if (c.alt <= 0 || dt <= 0) { c.alt = hAlvo; c.cena = cena; c.cenaMs = MODAL21_TROCA_MS; }
+  if (cena != c.cena) { c.cenaDe = c.cena; c.cena = cena; c.cenaMs = 0; }
+  if (c.cenaMs < MODAL21_TROCA_MS)
+    c.cenaMs += modal21_troca_passo(dt, anim_politica_reduzida || ajustes_animacoes_reduzidas_usuario());
+  c.alt = notaMola(c.alt, hAlvo, dt, NV_MOLA_TELA);
+  if (fabsf(c.alt - hAlvo) < .5f) c.alt = hAlvo;
+  h = c.alt;
+  modal21_troca(c.cenaMs, &sai, &entra);
+  float x = NV_TELA_W - 48 - w, y = baseY - h + cartaoDy(a);
   float tx = x + 34, ty = y + 30, ar, ag, ab;
-  static const char *const icons[] = {"pl_thumbs-up", "pl_meh", "pl_thumbs-down"};
   corNota(&ar, &ag, &ab);
   if (c.modoPainel) {
     x = (c.cx >= 0 ? c.cx : NV_TELA_W * .5f) - w * .5f;
@@ -899,6 +1064,21 @@ static void ilhaNotaDesenhar(float baseY, float a) {
   TxtLinha name = txt_linha_corta(TXT_ILHA_SUB, title, 182, 178, 174, 255, 545);
   txt_desenhar_alpha(name, tx + 83, ty + 76, a);
   ty += ep ? 152 : 124;
+  // As estrelas ficam no lugar quando so o foco ou os atalhos mudam.
+  int inteira = !ep && ((c.cena ^ c.cenaDe) & 1);
+  if (sai > .002f && c.cenaMs < MODAL21_TROCA_MS)
+    ilhaNotaMiolo(tx, y, ty, ep, c.cenaDe & 1, c.cenaDe & 2, a * sai, inteira ? a * sai : 0, ar, ag, ab);
+  if (c.cenaMs >= MODAL21_TROCA_MS) entra = 1;
+  ilhaNotaMiolo(tx, y, ty, ep, cena & 1, cena & 2, a * entra, inteira ? a * entra : a, ar, ag, ab);
+  if (!c.modoDetalhe && c.aberto)
+    plrui_trilho((GfxRect){tx, y + h - 5, 642, 3}, fmaxf(0, 1.f - (float)(ultimoAgora - c.desde) / REACAO_TIMEOUT_MS), ar, ag, ab, .4f * a);
+}
+
+// `aFixo`: alfa do que nao muda numa troca parcial (reacoes, estrelas, etiquetas).
+static void ilhaNotaMiolo(float tx, float y, float ty, int ep, int salvo, int estrelas,
+                          float a, float aFixo, float ar, float ag, float ab) {
+  static const char *const icons[] = {"pl_thumbs-up", "pl_meh", "pl_thumbs-down"};
+  const float h = ilhaNotaAltura(ep, salvo, estrelas);
   if (salvo && !ep) {
     gfx_cor((GfxRect){tx, ty, 64, 64}, .5f, ar, ag, ab, .14f * a);
     gfx_icone((GfxRect){tx + 15, ty + 15, 34, 34}, "aj_check", ar, ag, ab, a);
@@ -906,47 +1086,48 @@ static void ilhaNotaDesenhar(float baseY, float a) {
     textoNota(TXT_ILHA_SUB, "Sua opinião agora faz parte do título.", tx + 82, ty + 46, a, 185);
     ty += 100;
   } else if (!ep) {
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 3 && aFixo > .002f; i++) {
       float cx = tx + 99 + i * 222;
-      float f = c.estrelas || (c.modoDetalhe && !c.interagiu) ? 0 : anim_clamp(c.focoA[i], 0, 1);
+      float f = modal21_foco(&c.focoA, i, c.foco == i && !c.estrelas && !(c.modoDetalhe && !c.interagiu));
       float d = 84 + 4 * f;
       GfxRect r = {cx - d * .5f, ty - 2 * f, d, d};
-      if (f > .01f) gfx_luz_canto((GfxRect){cx - 64, ty - 20, 128, 128}, .5f, 64, 64, 85, ar, ag, ab, .18f * f * a);
-      gfx_cor(r, .5f, 1, 1, 1, .08f * a);
-      if (f > .01f) gfx_cor(r, .5f, ar, ag, ab, f * a);
-      float ink = f > .5f ? .13f : .82f;
-      gfx_icone((GfxRect){cx - 17, ty + 25, 34, 34}, icons[i], ink, ink, ink, a);
+      if (f > .01f) gfx_luz_canto((GfxRect){cx - 64, ty - 20, 128, 128}, .5f, 64, 64, 85, ar, ag, ab, .18f * f * aFixo);
+      gfx_cor(r, .5f, 1, 1, 1, .08f * aFixo);
+      if (f > .01f) gfx_cor(r, .5f, ar, ag, ab, f * aFixo);
+      float ink = anim_mistura(.82f, .13f, modal21_tinta(f));
+      gfx_icone((GfxRect){cx - 17, ty + 25, 34, 34}, icons[i], ink, ink, ink, aFixo);
       TxtLinha l = txt_linha(f > .5f ? TXT_G19M : TXT_ILHA_SUB, ROTULO[i], 220, 215, 210, 255);
-      txt_desenhar_alpha(l, cx - l.w * .5f, ty + 96, a);
-      if (c.aberto && a > .99f && !c.estrelas) ponteiro_alvo(cx - 90, ty, 180, 124, ponteiroResposta, NULL, i, 0);
+      txt_desenhar_alpha(l, cx - l.w * .5f, ty + 96, aFixo);
+      if (c.aberto && aFixo > .99f && !c.estrelas) ponteiro_alvo(cx - 90, ty, 180, 124, ponteiroResposta, NULL, i, 0);
     }
     ty += 132;
   }
-  estrelasDesenhar(tx + (salvo && !ep ? 0 : 15), ty + 12, a);
+  if (aFixo > .002f) estrelasDesenhar(tx + (salvo && !ep ? 0 : 15), ty + 12, aFixo, salvo && !ep);
   ty += 71;
   if (ep) {
-    textoNota(TXT_ILHA_ITEM, "O que ficou com você?", tx, ty + 22, a, 232);
-    textoNota(TXT_ILHA_NUM, "Opcional", tx + 263, ty + 25, a, 157);
+    textoNota(TXT_ILHA_ITEM, "O que ficou com você?", tx, ty + 22, aFixo, 232);
+    textoNota(TXT_ILHA_NUM, "Opcional", tx + 263, ty + 25, aFixo, 157);
     // Six chips per page; every legacy bit remains reachable and unchanged.
     int first = c.tagFoco < TAG_N ? c.tagFoco / TAG_PAGINA * TAG_PAGINA : 0;
     float bx = tx, by = ty + 62;
-    for (int i = first; i < TAG_N && i < first + TAG_PAGINA; i++) {
+    for (int i = first; aFixo > .002f && i < TAG_N && i < first + TAG_PAGINA; i++) {
       int bit = TAG_ORDEM[i], selected = (c.tags & (1u << bit)) != 0;
-      float f = salvo && c.tagFoco == i ? 1 : 0;
-      int ink = f ? 33 : selected ? 230 : 207;
-      TxtLinha l = txt_linha(TXT_G18R, TAGS[bit], ink, ink, ink, 255);
-      float cw = l.w + 34 + (selected ? 23 : 0);
-      if (i > first && ((i - first) % TAG_COLS == 0 || bx + cw > tx + 642)) { bx = tx; by += 54; }
-      gfx_cor((GfxRect){bx, by, cw, 44}, .5f, selected || f ? ar : .953f,
-              selected || f ? ag : .949f, selected || f ? ab : .937f,
-              (f ? 1 : selected ? .16f : .08f) * a);
-      if (selected) gfx_icone((GfxRect){bx + 17, by + 13, 17, 17}, "aj_check", ar, ag, ab, a);
-      txt_desenhar_alpha(l, bx + 17 + (selected ? 23 : 0), by + (44 - l.h) * .5f, a);
-      if (c.aberto && a > .99f && a < 1.01f) ponteiro_alvo(bx, by, cw, 44, ponteiroTag, NULL, i, 0);
+      float f = modal21_foco(&c.tagFoco, i, c.passo == 2 && c.tagFoco == i);
+      float s = modal21_foco(&c.tags, bit, selected);   // o visto abre o lugar dele e empurra as vizinhas junto
+      float ink = anim_mistura(207 + 23 * s, 33, modal21_tinta(f)) / 255.0f;
+      TxtLinha l = txt_linha(TXT_G18R, TAGS[bit], 255, 255, 255, 255);
+      float cw = l.w + 34 + 23 * s;
+      if (i > first && ((i - first) % TAG_COLS == 0 || bx + l.w + 34 + (selected ? 23 : 0) > tx + 642)) { bx = tx; by += 54; }
+      if (f < 0.998f) gfx_cor((GfxRect){bx, by, cw, 44}, .5f, anim_mistura(.953f, ar, s), anim_mistura(.949f, ag, s),
+                              anim_mistura(.937f, ab, s), (.08f + .08f * s) * (1.0f - f) * aFixo);
+      if (f > 0.002f) gfx_cor((GfxRect){bx, by, cw, 44}, .5f, ar, ag, ab, f * aFixo);
+      if (s > 0.002f) gfx_icone((GfxRect){bx + 17, by + 13, 17, 17}, "aj_check", ar, ag, ab, s * aFixo);
+      txt_desenhar_tom(l, bx + 17 + 23 * s, by + (44 - l.h) * .5f, ink, ink, ink, aFixo);
+      if (c.aberto && aFixo > .99f && aFixo < 1.01f) ponteiro_alvo(bx, by, cw, 44, ponteiroTag, NULL, i, 0);
       bx += cw + 10;
     }
     ty += 160;
-  } else if (c.estrelas) {
+  } else if (estrelas) {
     gfx_icone((GfxRect){tx, ty + 12, 16, 16}, "pl_chevron-left", ar, ag, ab, a);
     gfx_icone((GfxRect){tx + 23, ty + 12, 16, 16}, "pl_chevron-right", ar, ag, ab, a);
     textoNota(TXT_ILHA_NUM, "Ajuste de meia em meia estrela", tx + 46, ty + 10, a, 212);
@@ -962,21 +1143,21 @@ static void ilhaNotaDesenhar(float baseY, float a) {
   float fy = y + h - (salvo || ep ? 106 : 76);
   gfx_cor((GfxRect){tx, fy, 642, 1}, 0, 1, 1, 1, .08f * a);
   if (salvo && !ep) {
-    float dw = notaBotao(tx, fy + 21, "Desfazer", "pl_rotate-ccw", c.desfazerFoco, a, 0);
+    float dw = notaBotao(tx, fy + 21, "Desfazer", "pl_rotate-ccw", modal21_foco(&c.desfazerFoco, 0, c.desfazerFoco), a, 0);
     if (c.aberto && a > .99f && a < 1.01f) ponteiro_alvo(tx, fy + 21, dw, 56, ponteiroDesfazer, NULL, 1, 0);
     const char *keys[] = {"OK", "Voltar"}, *labels[] = {"Desfazer", "Fechar"};
     plrui_dicas(keys, labels, 2, tx + 642, fy + 49, 1, a);
   } else if (ep && salvo) {
-    float sw = notaBotao(tx, fy + 21, "Salvar avaliação", NULL, c.tagFoco == TAG_N, a, 0);
+    float sw = notaBotao(tx, fy + 21, "Salvar avaliação", NULL, modal21_foco(&c.tagFoco, TAG_N, c.tagFoco == TAG_N), a, 0);
     if (c.aberto && a > .99f && a < 1.01f) ponteiro_alvo(tx, fy + 21, sw, 56, ponteiroTag, NULL, TAG_N, 0);
     const char *keys[] = {"OK", "Voltar"}, *labels[] = {"Selecionar", "Sair"};
     plrui_dicas(keys, labels, 2, tx + 642, fy + 49, 1, a);
   } else {
     textoNota(TXT_ILHA_SUB, "Agora não", tx, fy + 24, a, 185);
-    const char *keys[] = {"OK"}, *labels[] = {c.estrelas ? "Salvar" : "Avaliar"};
+    const char *keys[] = {"OK"}, *labels[] = {estrelas ? "Salvar" : "Avaliar"};
     float kw = plrui_dicas(keys, labels, 1, -1, 0, 0, 0);
     float hx = tx + 642 - kw;
-    if (c.estrelas) {
+    if (estrelas) {
       plrui_dicas(keys, labels, 1, tx + 642, fy + 35, 1, a);
       TxtLinha step = txt_linha(TXT_ILHA_NUM, "0,5", 185, 180, 174, 255);
       hx -= step.w + 17 + 46 + 7;
@@ -993,8 +1174,148 @@ static void ilhaNotaDesenhar(float baseY, float a) {
       textoNota(TXT_ILHA_NUM, "Estrelas", hx + 35, fy + 25, a, 185);
     }
   }
-  if (!c.modoDetalhe && c.aberto)
-    plrui_trilho((GfxRect){tx, y + h - 5, 642, 3}, fmaxf(0, 1.f - (float)(ultimoAgora - c.desde) / REACAO_TIMEOUT_MS), ar, ag, ab, .4f * a);
+}
+
+static void ponteiroP5cItem(int i, int b) {
+  (void)b;
+  if (!c.aberto || !c.modoP5c || c.estrelas || c.p5cSalvo || i < 0 || i > 4) return;
+  c.foco = i; c.desde = ultimoAgora;
+}
+
+static float p5cAlturaCorpo(void) {
+  if (c.p5cSalvo) return 196.0f;
+  if (c.estrelas) return 240.0f;
+  // kidl9: 467 px incluindo os 64 px do cabecalho da Ilha.
+  return fminf(403.0f, NV_TELA_H - MODAL21_FOLHA_TOPO - 64.0f - 12.0f);
+}
+
+float reacao_p5c_altura_corpo(void) { return p5cAlturaCorpo(); }
+
+static void p5cDesenharCorpo(GfxRect corpo, float a, void *u) {
+  (void)u;
+  float padX = 32.0f, x = corpo.x + padX, w = corpo.w - padX * 2.0f, y = corpo.y + 8.0f;
+  int ehEp = strchr(c.alvo, ':') != NULL || (c.p5cE > 0 && !strcmp(c.midia, "series"));
+  char sub[220];
+  int t = c.p5cT, e = c.p5cE;
+  if (ehEp && e <= 0 && strchr(c.alvo, ':'))
+    sscanf(strchr(c.alvo, ':'), ":%d:%d", &t, &e);
+  if (ehEp && e > 0) snprintf(sub, sizeof sub, "%s \xc2\xb7 T%d:E%d", c.titulo, t, e);
+  else snprintf(sub, sizeof sub, "%s", c.titulo);
+  { TxtLinha ls = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 32.0f);
+    txt_desenhar_alpha(ls, x + 16.0f, y + 18.0f - (float)ls.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+    y += 39.0f; }
+
+  if (c.p5cSalvo) {
+    // Pos-voto: Salvo + Desfazer (4 s).
+    gfx_cor((GfxRect){ x, y, 44.0f, 44.0f }, 0.5f, GFX_TOK_RGB(NV_C_STATUS_GREEN), 0.16f * a);
+    gfx_icone((GfxRect){ x + 10.0f, y + 10.0f, 24.0f, 24.0f }, "aj_check", GFX_TOK_RGB(NV_C_STATUS_GREEN), a);
+    { TxtLinha ls = txt_linha(TXT_ILHA_TITULO, i18n("Salvo"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      txt_desenhar_alpha(ls, x + 56.0f, y + (44.0f - (float)ls.h) * 0.5f, a); }
+    y += 58.0f;
+    { float bw = plrui_botao(x, y, "Desfazer", "pl_rotate-ccw", 1.0f, a);
+      if (c.aberto && a > 0.9f) ponteiro_alvo(x, y, bw, 60.0f, NULL, NULL, 0, 0); }
+    y += 72.0f;
+    { float frac = 0.0f;
+      if (c.p5cSalvoAte > ultimoAgora)
+        frac = anim_clamp((float)(c.p5cSalvoAte - ultimoAgora) / (float)REACAO_P5C_SALVO_MS, 0.0f, 1.0f);
+      plrui_trilho((GfxRect){ x, y, w, 3.0f }, frac, GFX_TOK_RGB(NV_C_STATUS_GREEN), 0.65f * a); }
+    return;
+  }
+
+  if (c.estrelas) {
+    float ar, ag, ab;
+    const float st = 42.0f, sg = 8.0f;
+    float v = c.nota ? notaVisivel() : (float)reacao_nota(c.alvo);
+    corNota(&ar, &ag, &ab);
+    for (int i = 0; i < 5; i++) {
+      float sx = x + (float)i * (st + sg);
+      float fill = anim_clamp((v - 2.0f * (float)i) * 0.5f, 0.0f, 1.0f);
+      GfxRect r = { sx, y + 10.0f, st, st };
+      gfx_icone(r, "pl_star", GFX_TOK_RGB(NV_C_GLASS_FG), 0.27f * a);
+      if (fill > 0.001f) {
+        gfx_recorte(r.x, r.y, st * fill, st);
+        gfx_icone(r, "pl_star-f", ar, ag, ab, a);
+        gfx_sem_recorte();
+      }
+    }
+    if (v > 0.0f) {
+      char d[24];
+      int shown = (int)floorf(v + 0.001f);
+      snprintf(d, sizeof d, "%d.%d / 5", shown / 2, shown % 2 ? 5 : 0);
+      plrui_decimal(d);
+      TxtLinha ln = txt_linha(TXT_ILHA_TITULO, d, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      txt_desenhar_alpha(ln, x + w - (float)ln.w, y + 16.0f, a);
+    }
+    y += 74.0f;
+    { TxtLinha ld = txt_linha_corta(TXT_CAPTION, i18n("Ajuste de meia em meia estrela"),
+                                    GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w);
+      txt_desenhar_alpha(ld, x, y, a * GFX_TOK_A(NV_C_GLASS_FG_66)); }
+    return;
+  }
+
+  // Lista vertical P5c (kidl9.png): Gostei, Mais ou menos, Nao gostei, Avaliar com estrelas >, Agora nao.
+  static const char *const P5C_ROT[4] = { "Gostei", "Mais ou menos", "Não gostei", "Avaliar com estrelas" };
+  static const char *const P5C_ICO[4] = { "pl_thumbs-up", "pl_meh", "pl_thumbs-down", "pl_star" };
+  int estAtual = reacao_estado(c.imdb);
+  int notaAtual = reacao_nota(c.alvo);
+  // Com a escala de UI e texto combinadas a altura disponivel pode diminuir.
+  // O passo depende da altura final, nunca da mola da folha durante a entrada.
+  float passo = (p5cAlturaCorpo() - 167.0f) * 0.25f;
+  for (int i = 0; i < 4; i++) {
+    GfxRect row = { x, y, w, passo - 4.0f };
+    float f = modal21_foco(&c.foco, i, c.foco == i);
+    int ativo = (i < 3 && estAtual == VALOR[i]);
+    float cy = row.y + row.h * 0.5f;
+    float textoW = w - 56.0f - 16.0f;
+    if (f > 0.002f) {
+      gfx_cor(row, (float)NV_R_CARD / row.h, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * a * f);
+      gfx_anel(row, (float)NV_R_CARD / row.h, (float)NV_BORDER_FLOW00_FIELD,
+               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a * f);
+    }
+    gfx_icone((GfxRect){ row.x + 16.0f, cy - 12.0f, 24.0f, 24.0f },
+              P5C_ICO[i], GFX_TOK_RGB(NV_C_GLASS_FG), anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1.0f, f) * a);
+    if (i == 3) {
+      char valTxt[48];
+      if (notaAtual > 0) {
+        snprintf(valTxt, sizeof valTxt, "%d.%d / 5", notaAtual / 2, notaAtual % 2 ? 5 : 0);
+        plrui_decimal(valTxt);
+      } else {
+        snprintf(valTxt, sizeof valTxt, "%s", i18n("Sem avaliação"));
+      }
+      TxtLinha lv = txt_linha_corta_bruta(TXT_PAPEL_BODY, valTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w * 0.36f);
+      gfx_icone((GfxRect){ row.x + row.w - 38.0f, cy - 11.0f, 22.0f, 22.0f },
+                "pl_chevron-right", GFX_TOK_RGB(NV_C_GLASS_FG), 0.45f * a);
+      txt_desenhar_alpha(lv, row.x + row.w - 54.0f - (float)lv.w, cy - (float)lv.h * 0.5f,
+                         a * GFX_TOK_A(NV_C_GLASS_FG_66));
+      textoW -= 54.0f + (float)lv.w;
+    } else if (ativo && f < 0.998f) {
+      float ar, ag, ab;
+      ajustes_acento(&ar, &ag, &ab);
+      gfx_icone((GfxRect){ row.x + row.w - 36.0f, cy - 10.0f, 20.0f, 20.0f }, "aj_check", ar, ag, ab, a * (1.0f - f));
+      if (f <= 0.5f) textoW -= 36.0f;
+    }
+    { TxtEstilo est = f > 0.5f ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L;
+      TxtLinha l = txt_linha_corta(est, P5C_ROT[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255, textoW);
+      txt_desenhar_alpha(l, row.x + 56.0f, cy - (float)l.h * 0.5f, a); }
+    if (c.aberto && a > 0.9f)
+      ponteiro_alvo(row.x, row.y, row.w, row.h, c.modoP5c ? ponteiroP5cItem : ponteiroResposta, NULL, i, 0);
+    y += passo;
+  }
+  y += 28.0f;
+  // TpX3G: 32 px de cada lado e 60 px de altura, com a mesma area de toque.
+  { float f = modal21_foco(&c.foco, 4, c.modoP5c && c.foco == 4), t = modal21_tinta(f);
+    const float c0[3] = { GFX_TOK_RGB(NV_C_GLASS_FG) }, c1[3] = { GFX_TOK_RGB(NV_C_GLASS_BG) };
+    TxtLinha lr = txt_linha_corta(TXT_PAPEL_BODY_L, "Agora não", 255, 255, 255, 255, w - 88.0f);
+    TxtLinha lf = txt_linha_corta(TXT_PAPEL_T22B, "Agora não", 255, 255, 255, 255, w - 88.0f);
+    TxtLinha ln = f > 0.5f ? lf : lr;
+    GfxRect btn = { x + 24.0f, y, anim_mistura((float)lr.w, (float)lf.w, f) + 64.0f, 60.0f };
+    if (f > 0.002f) gfx_cor(btn, 0.5f, GFX_TOK_RGB(NV_C_AC_GRAFITE), a * f);
+    if (f < 0.998f)
+      gfx_anel(btn, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a * (1.0f - f));
+    txt_desenhar_tom(ln, btn.x + (btn.w - (float)ln.w) * 0.5f, btn.y + (btn.h - (float)ln.h) * 0.5f,
+                     anim_mistura(c0[0], c1[0], t), anim_mistura(c0[1], c1[1], t), anim_mistura(c0[2], c1[2], t), a);
+    if (c.aberto && c.modoP5c && a > 0.9f)
+      ponteiro_alvo(btn.x, btn.y, btn.w, btn.h, ponteiroP5cItem, NULL, 4, 0); }
 }
 
 static void reacao_desenharCorpo_(Uint32 agora, float baseY);
@@ -1012,6 +1333,26 @@ static void reacao_desenharCorpo_(Uint32 agora, float baseY) {
   static const char *const ICONE[3] = { "pl_thumbs-up", NULL, "pl_thumbs-down" };
   int i;
   if (a < 0.01f || !c.imdb[0] || !perfis_sessao_atual(c.sessao)) return;
+  // F11-28 (P5c): no contexto player, Folha 640 px nascendo da Ilha (plrilha_pedir)
+  // com veu 45% Vidro (NV_C_VEU_PERGUNTA_VIDRO) / 42% Solido (NV_C_VEU_TELA_SOLIDO).
+  if (!c.modoDetalhe && !c.modoPainel && c.passo != 1) {
+    unsigned veuTok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
+    int ehEp = strchr(c.alvo, ':') != NULL || (c.p5cE > 0 && !strcmp(c.midia, "series"));
+    PlrIlhaPedido p = { 0 };
+    gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, GFX_TOK_A(veuTok) * a);
+    if (c.aberto) {
+      p.texto = i18n(ehEp ? "O que achou deste episódio?" : "O que achou deste filme?");
+      p.semFim = 1;
+      p.w = fminf(MODAL21_FOLHA_W, NV_TELA_W - 2.0f * MODAL21_FOLHA_MARGEM);
+      p.h = p5cAlturaCorpo();
+      p.tituloP5c = 1;
+      p.video = 1;
+      p.insetEsq = 32.0f;
+      p.corpo = p5cDesenharCorpo;
+      plrilha_pedir(&p);
+    }
+    return;
+  }
   if (c.passo != 1) { ilhaNotaDesenhar(baseY, a); return; }
   const char *const *rot = c.passo == 1 ? ROTULO_MSG : ROTULO;
   static const char *const ICONE_MSG[3] = { NULL, NULL, NULL };
@@ -1031,14 +1372,14 @@ static void reacao_desenharCorpo_(Uint32 agora, float baseY) {
   hp = txt_bloco_corta(TXT_ILHA_PERGUNTA, perg, 0, 0, 0, -4000.0f, -4000.0f, w - 72.0f, lead, 0.0f, 2);
   h = 66.0f + (orig[0] ? 30.0f + 12.0f : 0.0f) + hp + 28.0f + 56.0f + 28.0f + 22.0f + 30.0f + (c.passo == 0 ? ESTRELA_LINHA : 0.0f);
   x = NV_TELA_W - RX_MARGEM - w;
-  y = baseY - h + (1.0f - a) * 24.0f;
+  y = baseY - h + cartaoDy(a);
   if (c.modoPainel) {
     // Sobre o painel: centrado nele e na altura da tela, como o menu do
     // cartaz aberto pelo painel (ctx_centro_dica).
     x = (c.cx >= 0.0f ? c.cx : NV_TELA_W * 0.5f) - w * 0.5f;
     if (x + w > NV_TELA_W - 24.0f) x = NV_TELA_W - 24.0f - w;
     if (x < 24.0f) x = 24.0f;
-    y = (NV_TELA_H - h) * 0.5f + (1.0f - a) * 24.0f;
+    y = (NV_TELA_H - h) * 0.5f + cartaoDy(a);
   }
   // Na pagina do titulo e no painel de Salvos o cartao e modal (as teclas nao
   // vazam): camada, os alvos de tras deixam de valer. No player ele nao e
@@ -1064,7 +1405,7 @@ static void reacao_desenharCorpo_(Uint32 agora, float baseY) {
         bx += bw + 12.0f;
       } }
     ty += 56.0f + 28.0f;
-    if (c.passo == 0) { estrelasDesenhar(tx, ty, a); ty += ESTRELA_LINHA; }
+    if (c.passo == 0) { estrelasDesenhar(tx, ty, a, 0); ty += ESTRELA_LINHA; }
     { float yc = ty + 11.0f, tw = 0.0f;
       if (ver[0]) {
         TxtLinha lv = txt_linha_corta(TXT_CAPTION, ver, 243, 242, 239, 128, w * 0.5f);
@@ -1122,11 +1463,11 @@ void reacao_detalhe_dica(const CatItem *ci, float a) {
   TxtLinha l;
   float x, y, w;
   // O cartao aberto (pela pagina) desenha por cima de tudo, com a mola dele.
-  if (c.aberto && !perfis_sessao_atual(c.sessao)) c.aberto = 0;
+  if (c.aberto && !perfis_sessao_atual(c.sessao)) fecharP5c();
   if ((c.aberto || c.anim > .01f) && c.modoDetalhe && !c.modoPainel) {
     ultimoAgora = SDL_GetTicks();
     if (c.escrevendo) { teclado_atualizar(1.0f / 60.0f, SDL_GetTicks()); tecladoResultado(); }
-    c.anim = notaMola(c.anim, c.aberto ? 1.0f : 0.0f, 1.0f / 60.0f, NV_MOLA_TELA);
+    c.anim = cartaoPasso(c.anim, c.aberto ? 1.0f : 0.0f, 1.0f / 60.0f);
     { int i;
       for (i = 0; i < 3; i++)
         c.focoA[i] = notaMola(c.focoA[i], c.foco == i ? 1.0f : 0.0f, 1.0f / 60.0f,
@@ -1206,7 +1547,7 @@ void reacao_painel_atualizar(float dt, Uint32 agora) {
   ultimoAgora = agora;
   if (!c.modoPainel) return;
   if (c.escrevendo) { teclado_atualizar(dt, agora); tecladoResultado(); }
-  c.anim = anim_mola(c.anim, c.aberto ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+  c.anim = cartaoPasso(c.anim, c.aberto ? 1.0f : 0.0f, dt);
   for (i = 0; i < 3; i++)
     c.focoA[i] = anim_mola(c.focoA[i], (c.aberto && c.foco == i) ? 1.0f : 0.0f, dt,
                            c.foco == i ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);

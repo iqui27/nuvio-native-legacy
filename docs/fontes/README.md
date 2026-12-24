@@ -8,6 +8,8 @@ Os arquivos adicionais são estáticos, fornecidos pelos autores, nos pesos Regu
 
 ## Procedência
 
+- [rsms/inter v4.1](https://github.com/rsms/inter/releases/tag/v4.1) — `Inter-4.1.zip`, arquivos `extras/ttf/Inter-{Regular,Medium,SemiBold,Bold}.ttf` (versão 4.001, a mesma da Inter Display embarcada). O corte de TEXTO da Inter é o `$font-ui` das pranchas do VOD (Fluxo 05 Lote 6): `text.c` abre esses arquivos só nos papéis `TXT_VOD_*` (`txt_papel_vod`), e na cápsula do relógio D21 (lib `inTkf`) que o VOD divide com a Grade; o resto da interface segue na Inter Display. Medido no mesmo conteúdo, a Display sai 3–9% mais estreita que a prancha (`Temporada 1 · Episódios` 26/700: 279 px × 299 px da Inter; a sinopse a 650 px quebra em outra palavra). O SemiBold é o peso 600 real das pranchas.
+
 - [JulietaUla/Montserrat](https://github.com/JulietaUla/Montserrat/tree/555facfb2a18c72c3c0380f0d9c0f060453a9058) — commit `555facfb2a18c72c3c0380f0d9c0f060453a9058`.
 - [googlefonts/atkinson-hyperlegible-next](https://github.com/googlefonts/atkinson-hyperlegible-next/tree/7925f50f649b3813257faf2f4c0b381011f434f1) — commit `7925f50f649b3813257faf2f4c0b381011f434f1`.
 - [Roboto v3.016](https://github.com/googlefonts/roboto-3-classic/releases/tag/v3.016) — arquivos `hinted/static/` do pacote oficial.
@@ -20,6 +22,10 @@ Os arquivos adicionais são estáticos, fornecidos pelos autores, nos pesos Regu
 | `AtkinsonHyperlegibleNext-Bold.ttf` | 167256 | `52d19a3a2483762d2ee75dd09839b6accf18c30577d77fca3e9e792de0dde9b1` | `a62f118c686384baefc0c9468ea6e571a39843607668ae3020e658af17500ffd` |
 | `AtkinsonHyperlegibleNext-Medium.ttf` | 167828 | `e0834b8dc861d3e7e4b4e093aee67d8e8cd5ed1e2f1af4cb87894c9b18fb8cef` | `ff022d0fcd815f9dbdb8a06bf85ac257da7699afe7c32f6b37626ce3012efc91` |
 | `AtkinsonHyperlegibleNext-Regular.ttf` | 163800 | `317b4a41f488dddd33ec477fa839213a8950f8fa8e1f7f7c64fb832dfba30149` | `e83545ac22c4a3e657ee34d10e2ea693a05bcf82b34ac1975aa7148a85f6aa5b` |
+| `Inter-Bold.ttf` | 1130908 | `288316099b1e0a47a4716d159098005eef7c0066921f34e3200393dbdb01947f` | `788946461cf78f4c84a5dc6401170009ab6e21eaa5470f596ae1458d0d32144b` |
+| `Inter-Medium.ttf` | 1127780 | `97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872` | `914158a8bc751c289d42a918c985d4af8c409f93e2bee2335c8ba1b04efea6b2` |
+| `Inter-Regular.ttf` | 1039804 | `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82` | `aa83d741afec47eae4cf2e9de348d92d4a8d1e0a8dd730e717c4a7b9ffb6fba0` |
+| `Inter-SemiBold.ttf` | 1130224 | `78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3` | `0445a05219adf7fc9c590ec99cedbb16db2ae6a780008a4b70386e71c2248e3e` |
 | `InterDisplay-Bold.ttf` | 1130608 | `bf1ef26b38f1da4dda5f710c39cc1ecb8dd2aa6fc8361c466ec6ce0db78385e2` | `4692bc0ee180f0d647e829c20c075d0bfa012e783bebe95662c896edbe2b31dc` |
 | `InterDisplay-Medium.ttf` | 1128420 | `017c26e5c5332090df416fa662e59490512f2ab5914fd7a40d758f074247c661` | `bc295cd2da90e44428d7efbe0b41d94bbbbded67c8c7082aae3e7a7f97bdb659` |
 | `InterDisplay-Regular.ttf` | 1080780 | `05a716509eb419a3688a247a436ff5d4836727340d310703e041e9a403bf05d4` | `f8afbbb3f596fbc0f0368152563ad5db6f8d5d15b57d77244a54c052447d3d6f` |
@@ -33,13 +39,13 @@ Os arquivos adicionais são estáticos, fornecidos pelos autores, nos pesos Regu
 | `Roboto-Medium.ttf` | 783284 | `f8a8de0a540086ca8477678810f4681e9e89f23b923efd1f9c3572659cb901a2` | `90a350d7adcc25ee4a58d729a0b577cd6a83d06d2b685e4cacb9d4692edae7ab` |
 | `Roboto-Regular.ttf` | 778088 | `f45c2eb1ec26109a4f02a7b4c09a6fa7754f2ba043de3d74ce0ef4567b9d8854` | `848a27b8185df4203d51819b25b6cc196a46728af861c1d1b897938be5915c23` |
 
-Total: 11082424 bytes.
+Total: 15511140 bytes.
 
 ### TV kerning compatibility
 
 TV SDL_ttf builds without HarfBuzz read FreeType legacy `kern`, while these fonts originally provided only GPOS kerning. `tools/fonte-kern.py` mirrors Latin pair advances into format-0 `kern` subtables, preserving GPOS, outlines, bearings, advances, and hinting. HarfBuzz continues to use GPOS; kerning is not applied twice. Measurement and rendering use the same whole-line SDL_ttf path, including its ink bounds for centering. Imported fonts and system fonts are not rewritten.
 
-Regenerate with fontTools: `python3 tools/fonte-kern.py deploy/app/fonts/{InterDisplay,Montserrat,Roboto,AtkinsonHyperlegibleNext}-{Regular,Medium,Bold}.ttf deploy/app/fonts/JetBrainsSans-{Regular,SemiBold,Bold}.ttf`. The conversion is idempotent. `bash tests/legenda_kern.sh` compiles SDL_ttf 2.22 without HarfBuzz and checks pair positions against HarfBuzz GPOS at TV sizes. An optional PNG path captures centered samples at 1080p.
+Regenerate with fontTools: `python3 tools/fonte-kern.py deploy/app/fonts/{InterDisplay,Montserrat,Roboto,AtkinsonHyperlegibleNext}-{Regular,Medium,Bold}.ttf deploy/app/fonts/Inter-{Regular,Medium,SemiBold,Bold}.ttf deploy/app/fonts/JetBrainsSans-{Regular,SemiBold,Bold}.ttf`. The conversion is idempotent. `bash tests/legenda_kern.sh` compiles SDL_ttf 2.22 without HarfBuzz and checks pair positions against HarfBuzz GPOS at TV sizes. An optional PNG path captures centered samples at 1080p.
 
 ## Empacotamento
 

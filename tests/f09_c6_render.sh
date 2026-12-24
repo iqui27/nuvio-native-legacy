@@ -19,6 +19,7 @@ if [ "$SO" = Darwin ]; then
   INC="-Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2"
   LIBS="-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL"
   PLT="-DNV_TOUCH_UI"
+  export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-cocoa}"
 else
   INC=$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)
   INC="-Isrc $INC"

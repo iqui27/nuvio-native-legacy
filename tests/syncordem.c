@@ -84,13 +84,15 @@ const char *dados_cliente_id(void) { return "tv-teste"; }
 // Mesma semantica de perfis.c: `ativo` nasce do perfil.txt, `escolhido` e de
 // sessao, a pergunta vale enquanto nao houver escolha nesta sessao.
 
-static int ativo = 1, escolhido;
+static int ativo = 1, escolhido, principal = 1;
 int  perfis_ativo(void)          { return ativo; }
 int  perfis_ativo_addons(void)   { return ativo; }
+int  perfis_principal(void)      { return principal; }
+void perfis_principal_teste(int indice) { principal = indice; }
 int  perfis_n(void)              { return 2; }
 int  perfis_precisa_escolher(void) { return !escolhido; }
 const char *perfis_dono(void)    { return "dono-a"; }
-void perfis_esquecer(void)       { ativo = 1; escolhido = 0; }
+void perfis_esquecer(void)       { ativo = 1; escolhido = 0; principal = 1; }
 // Sem lista de verdade: sync_trocar_perfil cai no perfil 1 como principal.
 const ContaPerfil *perfis_item(int i) { (void)i; return NULL; }
 // Ajustes por perfil (ajustes.c) e a arte escolhida (arteescolha.c) nao entram
@@ -281,6 +283,8 @@ int col_resposta_valida(const char *j) { return j && *j; }
 void colfileiras_sincronizar(void) {}
 int colfileiras_receber(const char *j) { return col_definir_json(j); }
 int colfileiras_receber_cache(const char *j) { return col_definir_json(j); }
+int colfileiras_receber_semente(const char *j) { return col_definir_json(j); }
+int colfileiras_perfil_vazio(void) { return 1; }
 void colfileiras_contexto(void) {}
 int  contalib_aplicar_catalogo(void) { return 0; }
 int  contalib_aplicar_vistos(void) { return 0; }
@@ -307,6 +311,9 @@ int sessao_token_copiar(char *j, size_t nj) { snprintf(j, nj, "tok"); return 1; 
 uint64_t perfis_sessao_geracao(void) { return 0; }
 int perfis_sessao_atual(uint64_t g) { return !g; }
 int perfis_sessao_travar(uint64_t g) { return !g; }
+int perfis_sessao_tentar(uint64_t g) { return perfis_sessao_travar(g); }
+int contalib_mantidos_contar(const char *json) { (void)json; return 0; }
+void introcontrib_definir_introdb_conta(const char *txt) { (void)txt; }
 void perfis_sessao_destravar(void) {}
 void perfis_invalidar_sessao(void) {}
 int perfis_puxar_sessao(uint64_t s, const char *u, const char *t) { (void)s;(void)u;(void)t; return perfis_puxar(); }
@@ -569,3 +576,7 @@ int main(int argc, char **argv) {
 void psparede_esquecer(void) {}
 
 __attribute__((weak)) int addons_perfil_da_lista(void) { return 0; }
+
+// sync.c chama no arranque da sessao desde a ponte MDBList (#720/#762); o
+// harness nao liga a ponte real, como faz com os demais subsistemas de conta.
+void mdbponte_iniciar(void) {}

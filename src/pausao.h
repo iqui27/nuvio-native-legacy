@@ -50,6 +50,7 @@
 #ifndef NV_PAUSAO_H
 #define NV_PAUSAO_H
 #include <SDL2/SDL.h>
+#include <stddef.h>
 
 // O que `pausao_evento` devolve. O modulo nao mexe na reproducao: quem pausa e
 // retoma continua sendo o player, senao passariam a existir dois donos do
@@ -60,7 +61,17 @@ enum { PAUSAO_LIVRE = 0,       // nao consumiu: trate a tecla normalmente
        PAUSAO_PERDI = 3,       // abre "O que eu perdi?" na ilha mantendo a pausa
        PAUSAO_MARCAR_CENA = 4, // marca cena atual ou envia no segundo toque
        PAUSAO_CENAS = 5,       // abre lista de cenas marcadas na ilha
-       PAUSAO_INTERNO = 6 };   // tratado dentro do painel (mantem o painel de pe)
+       PAUSAO_INTERNO = 6,     // tratado dentro do painel (mantem o painel de pe)
+       PAUSAO_SENSE = 7 };     // abre Palco Nuvio Sense (M6b) mantendo a pausa
+
+// Zonas de foco espacial dentro do painel P3 (contrato M5).
+enum { PAUSAO_FOCO_ACOES = 0,
+       PAUSAO_FOCO_SENSE = 1,
+       PAUSAO_FOCO_COM   = 2 };
+
+#define PAUSAO_ACOES_H_PX 60.0f
+#define PAUSAO_SENSE_W_PX 728.0f
+#define PAUSAO_SENSE_H_PX 52.0f
 
 // Uma vez por quadro, ANTES do desenho. `podeSubir` e a traducao de
 // canShowPauseOverlay (:7299) e quem a monta e o player, que e o unico que sabe
@@ -105,6 +116,13 @@ typedef struct {
   int nCenas;
   const float *marcas;
   int nMarcas;
+  // Nuvio Sense (P3): engasgos do video nos ultimos `engasgosMin` minutos;
+  // a linha so aparece com 2 ou mais quando nao ha resumo explicito.
+  int engasgos, engasgosMin;
+  // A barra do OSD (capitulos, cortes, cenas), desenhada pelo player na
+  // largura `w` a partir de (x, y). NULL = sem barra customizada.
+  void (*barra)(float x, float y, float w, float a);
+  int semIlha;
 } PausaoCena;
 
 // O painel e uma CAMADA DE TELA CHEIA (1920x1080 em unidades de layout, seja
@@ -131,5 +149,39 @@ void pausao_fechar(void);
 // O item que o painel desenharia agora, ja conferido pelo titulo (-1 = nenhum).
 // Para teste (#190).
 int  pausao_indice(void);
+#ifdef NV_SHOT_HOOKS
+float pausao_shot_anim(void);   // 0..1 da entrada/saida (VM14)
+float pausao_shot_sobe(void);   // px que a ficha ainda tem a subir
+int   pausao_shot_acao(void);   // a acao em foco (0 = Retomar)
+#endif
+
+// --- Ganchos F11 Lote 2 (P3 + Sense D6 + P3-F10 sem Ilha + M5) ---------------
+// Consumidor one-shot: 1 quando OK/clique na Linha Nuvio Sense D6 pediu abrir
+// o Palco Sense (M6b, 1480 px em x392/y31 via senseui_abrir).
+int  pausao_sense_consumir(void);
+// Consumidor one-shot: 1 quando Seta Baixo na fileira de acoes derrubou o P3
+// pedindo para focar a barra de progresso no OSD.
+int  pausao_focar_barra_consumir(void);
+// Modo P3-F10 (F11-08): 1 suprime plrilha_pedir("Pausado") para composicao limpa
+// sob a Ilha viva de Assistir Juntos.
+void pausao_definir_sem_ilha(int semIlha);
+int  pausao_sem_ilha(void);
+// Texto de estado e alerta (ponto ambar) da Linha Nuvio Sense D6.
+void pausao_definir_sense(const char *resumo, int alerta);
+// Extrai iniciais de 2 letras seguras em UTF-8 (1a do primeiro + 1a do ultimo
+// nome; ex.: "Yul Vazquez" -> "YV").
+void pausao_iniciais(const char *nome, char *out, size_t cap);
+
+// Inspecao/preparo para testes unitarios (sem precisar de GL).
+int   pausao_foco_zona(void);
+int   pausao_foco_acao_idx(void);
+float pausao_anim_alfa(void);
+float pausao_anim_desloc(void);
+int   pausao_ambiente_ativo(void);
+// Segura o relogio da tela ambiente enquanto o Sense esta aberto por cima.
+void  pausao_segurar_ambiente(Uint32 agora);
+int   pausao_com_indice(void);
+void  pausao_preparar_acoes_teste(int temPerdi, int temMarcar, int nCenas,
+                                  int temAmbiente, int nCom);
 
 #endif

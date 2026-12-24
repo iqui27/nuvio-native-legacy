@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 task_tmp=$(mktemp -d "${TMPDIR:-/tmp}/dts-reuse.XXXXXX")
 trap 'rm -rf "$task_tmp"' EXIT
 prefix=${NUVIO_DTS_ROOT:-/opt/homebrew}
-flags=(-std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-misleading-indentation)
+flags=(-std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-deprecated-declarations -Wno-misleading-indentation)
 if [[ $(uname -s) == Darwin ]]; then flags+=(-Wno-implicit-const-int-float-conversion); fi
 if [[ ${SANITIZE:-0} == 1 ]]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 cc "${flags[@]}" -DNV_DTS_WEBOS_RECOVERY -I"$prefix/include" tests/dts_reuse_engine.c \

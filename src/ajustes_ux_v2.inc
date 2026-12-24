@@ -65,6 +65,7 @@ static int aj2Degrau(void) {
 // descricao (24, linha 1,35, ate 2 linhas): padding 18 28 20. Fio de 1 px com
 // margem 8 24 depois de "Diferentes do padrao". Esvanece nos 70 px de baixo.
 #define AJ2_MENU_PAD   18.0f
+#define AJ2_CONTROL_MIN_H 56.0f
 // Medidas do indice (04/10): a linha, o vao entre linhas e o respiro entre grupos
 // se ajustam a altura da ilha (aj2MenuMedir) — a 80% tudo cabe sem rolar; a 100% ou
 // mais ficam nas medidas cheias e a lista rola.
@@ -159,11 +160,10 @@ static float aj2ChipsTopo(void) {
   aj2ChipsMedir();
   return (float)aj2Chips.linhas * AJ2_MENU_CHIP + (float)(aj2Chips.linhas - 1) * AJ2_MENU_CHIP_GAP + 21.0f;
 }
-// f = 1: medidas cheias (58 / 3 / 18); f = 0: as compactas (50 / 2 / 10);
-// f = -0,35: o piso (47 / 1,65 / 7).
+// f = 1: medidas cheias; f = 0: as compactas. O controle nunca fica abaixo de 56 px.
 // R6 (04/10): o indice estava "enorme" — linha, icone e corpo menores.
 static float aj2MenuNecessario(float f, int nLin) {
-  float ln = 50.0f + 8.0f * f, gap = 2.0f + f, ex = 10.0f + 8.0f * f;
+  float ln = fmaxf(AJ2_CONTROL_MIN_H, 50.0f + 8.0f * f), gap = 2.0f + f, ex = 10.0f + 8.0f * f;
   return AJ2_MENU_TOPOL + 3.0f * AJ2_MENU_GT + 2.0f * ex + (float)nLin * (ln + gap) + AJ2_MENU_RESERVA;
 }
 static void aj2MenuMedir(void) {
@@ -172,12 +172,11 @@ static void aj2MenuMedir(void) {
   int nLin = nSecoes > 0 ? nSecoes : 11;
   n0 = aj2MenuNecessario(0.0f, nLin); n1 = aj2MenuNecessario(1.0f, nLin);
   aj2Fade = 70.0f;
-  // Com as pilulas em duas fileiras o cabecalho cresceu ~76: a linha pode
-  // descer ate 47 (f = -0,35) antes de a lista passar a rolar — a 100% o
-  // indice continua inteiro na tela, com as pilulas sempre a vista.
+  // Com as pilulas em duas fileiras o cabecalho cresceu ~76: a linha compacta
+  // pode reduzir o espaco disponivel, mas nunca fica abaixo do piso de 56 px.
   if (n1 <= janela) aj2Fade = 0.0f;
   else if (n1 > n0 && (janela - n0) / (n1 - n0) >= -0.35f) { f = (janela - n0) / (n1 - n0); aj2Fade = 0.0f; }
-  aj2Ln = 50.0f + 8.0f * f; aj2Gap = 2.0f + f; aj2GtEx = 10.0f + 8.0f * f;
+  aj2Ln = fmaxf(AJ2_CONTROL_MIN_H, 50.0f + 8.0f * f); aj2Gap = 2.0f + f; aj2GtEx = 10.0f + 8.0f * f;
 }
 static const char *aj2MenuTitulo(int j) {
   return j == 0 ? "Buscar ajuste" : j == 1 ? "Diferentes do padrão" : TELA[secIni[j - 2]].titulo;

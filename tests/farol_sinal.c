@@ -299,8 +299,10 @@ static void (*Prog_fn)(const char *);
 void prog_ao_retirar(void (*fn)(const char *)) { Prog_fn = fn; }
 static pthread_mutex_t T_pmtx = PTHREAD_MUTEX_INITIALIZER;
 static ProgRegistro P_regs[32]; static int P_n;
+static _Atomic int T_progLeu;   // so a varredura de serie largada chama
 int prog_ler(ProgRegistro *saida, int max) {
   int n;
+  T_progLeu++;
   pthread_mutex_lock(&T_pmtx);
   n = P_n < max ? P_n : max;
   memcpy(saida, P_regs, sizeof *P_regs * (size_t)n);
@@ -1146,10 +1148,13 @@ int main(void) {
     for (k = 0; k < 4; k++) pthread_join(ts[k], NULL);
     pthread_join(tp, NULL);
     T_perfil = 1;
-    // nada travou, nada corrompeu: o modelo le e o estado esta inteiro
+    // O join encerra a troca de perfil da fixture. Carrega o perfil fixado
+    // antes de consultar o modelo pela API de leitura nao bloqueante.
+    farolsinal_iniciar();
     {
       FarolGosto g;
       OK(farolsinal_modelo(&g), "modelo pos-fios");
+      OK(g.perfil == 1, "perfil do modelo pos-fios");
     }
   }
 

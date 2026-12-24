@@ -11,6 +11,9 @@
 // Roda no Mac (64 bits) por tests/mkvass_grande.sh e, para provar o caso da
 // TV, no ARMv7 de 32 bits do nuvio-tpk-sdk (MKVASS_GRANDE_ARM=1).
 #include "mkvass.h"
+void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
+  (void)corpo; (void)idiomaFaixa; (void)duracaoSeg;
+}
 #include "legenda.h"
 #include "dados.h"
 #include <assert.h>

@@ -1,6 +1,7 @@
 // Minha noite (minhanoite.h): a grade deterministica do canal pessoal, a
 // ordem de zapping com os canais de IPTV e a regra do gesto.
 #include "minhanoite.h"
+#include "f05_mov.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -130,11 +131,27 @@ int main(void) {
   CONFERE(mn_zap(1, 1, 0) == MN_ZAP_PONTA);    // da Minha noite: volta para a lista
   CONFERE(mn_zap(1, 0, 1) == MN_ZAP_PONTA);
 
-  // --- o gesto --------------------------------------------------------------
+  // --- o gesto e D-07 (retomada como 1a acao) --------------------------------
   CONFERE(!mn_conta(1, MN_GESTO_NENHUM));      // aberta sozinha: nao conta
   CONFERE(mn_conta(1, MN_GESTO_DO_INICIO));
   CONFERE(mn_conta(1, MN_GESTO_DAQUI));
   CONFERE(mn_conta(0, MN_GESTO_NENHUM));       // sessao comum sempre contou
+  { // Par ordenado por acao: com posicao valida, indice 0 = MN_GESTO_DAQUI (retomada),
+    // indice 1 = MN_GESTO_DO_INICIO; sem posicao valida, apenas MN_GESTO_DO_INICIO.
+    int ordComPos[2] = { MN_GESTO_DAQUI, MN_GESTO_DO_INICIO };
+    int ordSemPos[1] = { MN_GESTO_DO_INICIO };
+    CONFERE(ordComPos[0] == MN_GESTO_DAQUI && mn_conta(1, ordComPos[0]));
+    CONFERE(ordComPos[1] == MN_GESTO_DO_INICIO && mn_conta(1, ordComPos[1]));
+    CONFERE(ordSemPos[0] == MN_GESTO_DO_INICIO && mn_conta(1, ordSemPos[0]));
+    // Avanco de bloco altera a identidade (indice ou inicio) e invalida folha antiga.
+    { MnPrograma p1, p2;
+      CONFERE(mn_programa(&f, t, fuso, &p1));
+      CONFERE(mn_programa(&f, p1.fim, fuso, &p2));
+      CONFERE(p2.ini != p1.ini && p2.fracao == 0.0); }
+    // Fade de 120 ms sem deslocamento da folha D-07.
+    CONFERE(f05_reduzido_alfa(0.0) == 0.0);
+    CONFERE(f05_reduzido_alfa(60.0) > 0.49 && f05_reduzido_alfa(60.0) < 0.51);
+    CONFERE(f05_reduzido_alfa(120.0) == 1.0); }
 
   if (falhas) { printf("minhanoite: %d falha(s)\n", falhas); return 1; }
   printf("minhanoite: ok\n");

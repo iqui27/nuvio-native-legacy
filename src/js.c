@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <limits.h>
 
 static const char *pula(const char *p) {
   while (*p && (unsigned char)*p <= ' ') p++;
@@ -255,7 +256,7 @@ int js_videos_temporadas_falsas(const char *corpo) {
   int temporadas[5], n = 0;
   while (v) {
     const char *f = js_fim(v);
-    int t = (int)js_num(v, f, "season", 0);
+    int t = js_int(v, f, "season", 0);
     if (t > 0) {
       char d[40] = "";
       int i;
@@ -325,23 +326,56 @@ int js_bruto(const char *ini, const char *fim, const char *chave,
 
 // Ver a nota em js.h. Veio de syncprog.c, onde era private, quando o segundo
 // consumidor apareceu (o `paused_at` do Trakt).
+// Le um inteiro positivo de no maximo `max` digitos. Mais digitos seguidos
+// sao data malformada, nao um inteiro truncado que poderia transbordar.
+static int numeroIso(const char **p, int max, int *out) {
+  const char *s = *p;
+  int n = 0, v = 0;
+  while (*s >= '0' && *s <= '9') {
+    if (n == max) return 0;
+    v = v * 10 + (*s++ - '0');
+    n++;
+  }
+  if (!n) return 0;
+  *out = v;
+  *p = s;
+  return 1;
+}
+
 long long js_ms_iso(const char *s) {
   struct tm tm;
-  int ano, mes, dia, h = 0, m = 0, seg = 0, frac = 0, n;
-  char sep;
+  int ano, mes, dia, h = 0, m = 0, seg = 0, frac = 0;
+  const char *p = s;
   time_t t;
+  long long ms;
   if (!s || !*s) return 0;
-  n = sscanf(s, "%d-%d-%d%c%d:%d:%d", &ano, &mes, &dia, &sep, &h, &m, &seg);
-  if (n < 3) return 0;
+  if (!numeroIso(&p, 4, &ano) || *p++ != '-' ||
+      !numeroIso(&p, 2, &mes) || *p++ != '-' ||
+      !numeroIso(&p, 2, &dia)) return 0;
+  if (*p) {
+    p++;  // separador de data/hora: T nas APIs novas, espaco nas antigas
+    if (!numeroIso(&p, 2, &h) || *p++ != ':' ||
+        !numeroIso(&p, 2, &m)) return 0;
+    if (*p == ':') {
+      p++;
+      if (!numeroIso(&p, 2, &seg)) return 0;
+    }
+  }
+  /* Respostas de addons/servers sao entrada hostil. O teto de digitos acima
+   * impede transbordar int/long long; faixas fora do calendario nao sao data. */
+  if (ano < 1 || ano > 9999 || mes < 1 || mes > 12 || dia < 1 || dia > 31 ||
+      h < 0 || h > 23 || m < 0 || m > 59 || seg < 0 || seg > 60) return 0;
   memset(&tm, 0, sizeof tm);
   tm.tm_year = ano - 1900; tm.tm_mon = mes - 1; tm.tm_mday = dia;
   tm.tm_hour = h; tm.tm_min = m; tm.tm_sec = seg;
   t = timegm(&tm);
   if (t < 0) return 0;
-  { const char *p = strchr(s, '.');
-    if (p) { int k = 0; p++; while (*p >= '0' && *p <= '9' && k < 3) { frac = frac * 10 + (*p - '0'); p++; k++; }
+  ms = (long long)t;
+  if (ms > (LLONG_MAX - 999) / 1000) return 0;
+  { const char *f = strchr(s, '.');
+    if (f) { int k = 0; f++; while (*f >= '0' && *f <= '9' && k < 3) { frac = frac * 10 + (*f - '0'); f++; k++; }
              while (k < 3) { frac *= 10; k++; } } }
-  return (long long)t * 1000 + frac;
+  return ms * 1000 + frac;
 }
 
 // Ver a nota em js.h. Veio de addons.c, onde era o leitor do "id" do manifesto,

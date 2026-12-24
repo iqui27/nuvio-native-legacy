@@ -26,7 +26,8 @@ static void tecla(SDL_Keycode k) {
   ev.type = SDL_KEYDOWN; ev.key.keysym.sym = k;
   episodios_menu_evento(&ev);
 }
-// First action toggles this episode; `descer` reaches "up to here".
+// TV order (E-08): Play, Fontes, Marcar este episodio, Ate aqui: descer=2 marks
+// this episode, descer=3 reaches "up to here". Group dividers never take focus.
 static void menu(int e, int descer) {
   agora += 1000;
   // The menu's mark republishes the catalog: find the title by id, like the app.
@@ -64,7 +65,7 @@ int main(void) {
   // Unfinished episode marked watched: no resume, and the old cloud row loses.
   gravar(6, 1200);
   assert(emResume(6));
-  menu(6, 0);
+  menu(6, 2);
   assert(vistoep_estado(SERIES, 2, 6) == 1);
   assert(!emResume(6));
   assert(prog_por_chave(SERIES "_s2e6", &r) && r.posSeg == 3000 && r.pendente);
@@ -77,10 +78,10 @@ int main(void) {
   // The report's stuck state: already watched, resume row back from elsewhere.
   gravar(6, 1200);
   vistoep_definir(SERIES, 2, 6, 1);
-  menu(6, 0); // unmark invents and erases nothing
+  menu(6, 2); // unmark invents and erases nothing
   assert(vistoep_estado(SERIES, 2, 6) == 0);
   assert(emResume(6));
-  menu(6, 0);
+  menu(6, 2);
   assert(vistoep_estado(SERIES, 2, 6) == 1);
   assert(!emResume(6));
   puts("ok  unmark then mark clears a stuck resume");
@@ -88,7 +89,7 @@ int main(void) {
   // A batch finishes its own rows, leaves other episodes, invents no rows.
   gravar(4, 900);
   gravar(7, 600);
-  menu(5, 1); // up to S2E5
+  menu(5, 3); // up to S2E5
   assert(prog_por_chave(SERIES "_s2e4", &r) && r.posSeg == 3000);
   assert(emResume(7));
   assert(!prog_por_chave(SERIES "_s2e5", &r));

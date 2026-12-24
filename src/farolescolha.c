@@ -207,6 +207,11 @@ void farolescolha_cand_de(FarolEscCand *out, const FarolEscFatos *f) {
   out->pontos = f->pontos;
   g[0] = '\0';
   if (f->genero) dobrarGenero(f->genero, g, sizeof g);
+  if (f->minutos > 0) {   /* minutos exatos para o mostrador (O7-01) */
+    int mm = f->minutos > 65535 ? 65535 : f->minutos;
+    out->livre[0] = (uint8_t)(mm & 0xFF);
+    out->livre[1] = (uint8_t)(mm >> 8);
+  }
   // Tempo aninhado: "quanto tempo voce tem" — o que cabe em 45 cabe no filme.
   if (f->minutos > 0) {
     if (f->minutos <= 45) out->m[FESC_TEMPO] |= 1u << FESC_T45;
@@ -250,7 +255,12 @@ static void refazerVivos(FarolEsc *e) {
     for (p = 0; p < FESC_N && ok; p++) {
       int r = e->resp[p];
       if (r == FESC_SEM_RESP || r == farolescolha_tanto(p)) continue;   // tanto nao filtra
+      if (p == FESC_TEMPO && r == FESC_T999) continue;  /* noite inteira inclui duracao desconhecida */
       if (!atende(&e->cand[i], p, r)) ok = 0;
+    }
+    if (ok && e->limiteMin > 0) {
+      int mm = e->cand[i].livre[0] | (e->cand[i].livre[1] << 8);
+      if (mm > e->limiteMin) ok = 0;
     }
     e->vivo[i] = (uint8_t)ok;
     e->nVivo += ok;
@@ -387,6 +397,29 @@ int farolescolha_responder(FarolEsc *e, int i) {
   return 1;
 }
 
+int farolescolha_responder_minutos(FarolEsc *e, int minutos) {
+  if (!e || e->perg != FESC_TEMPO || e->nPilha >= FESC_PERG_MAX) return 0;
+  e->resp[FESC_TEMPO] = (int8_t)(minutos > 0 ? farolescolha_tanto(FESC_TEMPO) : FESC_T999);
+  e->orig[FESC_TEMPO] = FESC_ORIG_PESSOA;
+  e->limiteMin = minutos > 0 ? minutos : 0;
+  e->pilha[e->nPilha++] = (int8_t)FESC_TEMPO;
+  refazerVivos(e);
+  escolher(e);
+  return 1;
+}
+
+int farolescolha_pular(FarolEsc *e) {
+  int p;
+  if (!e || e->perg < 0 || e->nPilha >= FESC_PERG_MAX) return 0;
+  p = e->perg;
+  e->resp[p] = (int8_t)farolescolha_tanto(p);
+  e->orig[p] = FESC_ORIG_NADA;
+  e->pilha[e->nPilha++] = (int8_t)p;
+  refazerVivos(e);
+  escolher(e);
+  return 1;
+}
+
 int farolescolha_voltar(FarolEsc *e) {
   int p;
   if (!e || e->nPilha <= 0) return 0;
@@ -394,6 +427,7 @@ int farolescolha_voltar(FarolEsc *e) {
   e->pilha[e->nPilha] = 0;
   e->resp[p] = FESC_SEM_RESP;
   e->orig[p] = FESC_ORIG_NADA;
+  if (p == FESC_TEMPO) e->limiteMin = 0;
   refazerVivos(e);
   escolher(e);
   return 1;
@@ -426,7 +460,8 @@ void farolescolha_resultado(const FarolEsc *e, FarolEscResultado *r) {
   r->vivos = e->nVivo;
   {
     int rt = e->resp[FESC_TEMPO];
-    if (rt != FESC_SEM_RESP && rt != farolescolha_tanto(FESC_TEMPO))
+    if (e->limiteMin > 0) r->tempoMin = e->limiteMin;
+    else if (rt != FESC_SEM_RESP && rt != farolescolha_tanto(FESC_TEMPO))
       r->tempoMin = farolescolha_tempo_min(rt);
   }
   // Os 3 de mais pontos (empate = posicao no vetor), por insercao.

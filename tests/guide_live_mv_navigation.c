@@ -36,7 +36,8 @@ static void frame(void) {
 }
 static int visible_focus(int id) {
   for (int i = 0; i < num_focus; i++) if (next_focus[i] == id)
-    return focus_rect[i].y >= 364 && focus_rect[i].y + focus_rect[i].h <= 900;
+    /* LT-11: a Ilha de 640 em (1232,31); a lista vai de 198 ao pe da dock. */
+    return focus_rect[i].y >= 197 && focus_rect[i].y + focus_rect[i].h <= GD_FUNDO - 27;
   return 0;
 }
 static void capture(const char *dir, const char *name) {
@@ -102,12 +103,10 @@ static void guide_navigation(const char *out) {
   CHECK(gv_top > 0 && gv_off > 0, "Guide follows focus while scrolling");
   for (int n = 0; n < 60; n++) frame();
   CHECK(fabsf(gv_rol-gv_top) < .02f, "Guide scroll spring must settle on focused window");
-  CHECK(gv_rows_y(GV_BASE) + (gv_lin-gv_top)*(GV_ROW_H+GV_ROW_GAP) + GV_ROW_H <= GV_GRID_BOTTOM, "Guide final focused row must fit inside viewport");
+  CHECK(gd_lin_y(gd_doca()) + (gv_lin-gv_top)*(GV_ROW_H+GD_LIN_VAO) + GV_ROW_H <= gd_lin_fim(gd_doca()) + 2, "Guide final focused row must fit inside viewport");
   capture(out, "guide-last-local-1080p");
-  key(SDLK_DOWN); CHECK(gv_zone == 4, "Guide last row reaches source chips");
-  key(SDLK_UP); CHECK(gv_zone == 0, "Guide source chips return to channels");
-  key(SDLK_ESCAPE); CHECK(gv_side_open, "Guide Back opens sidebar");
-  key(SDLK_RIGHT); CHECK(!gv_side_open, "Guide Right leaves sidebar");
+  key(SDLK_DOWN); CHECK(gv_zone == 0 && gv_lin == gv_match-1, "Guide last row keeps the focus at the list end");
+  key(SDLK_ESCAPE); CHECK(gv_zone == 8 && !gv_side_open, "Guide Back reaches the category row");
   /* Live's Down/Blue mini-guide uses the same published channel inventory.
    * Its own key handling is exercised without opening a player or network. */
   guia_fechar(); fontesOk = 1; guia_overlay_abrir();

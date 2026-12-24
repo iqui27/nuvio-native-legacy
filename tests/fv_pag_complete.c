@@ -15,6 +15,7 @@
 #include <unistd.h>
 int ajustes_social(void) { return 1; }
 int ajustes_hist_conta(void) { return 1; }
+int extras_mdblist_chave(char *dst, unsigned n) { (void)dst; (void)n; return 0; }
 int ajustes_busca_cinemeta(void) { return 1; }
 int ajustes_busca_nuvio(void) { return 0; }
 static int ocultar;

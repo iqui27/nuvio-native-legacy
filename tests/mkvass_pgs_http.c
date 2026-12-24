@@ -1,5 +1,7 @@
 // Real rede.c/libcurl against the loopback Range server; no external URL.
 #include "mkvass.h"
+// stub de bancada: traducao experimental (#1115) — fora do escopo deste harness
+void ialegtrad_alimentar(const char *c, const char *i, double d) { (void)c; (void)i; (void)d; }
 #include "imgsub.h"
 #include "dados.h"
 #include <assert.h>

@@ -137,7 +137,7 @@ int arte_reserva_episodios(const char *imdb, const char *corpo) {
   for (p = js_array(corpo, NULL, "videos"); p && n < AEP_MAX; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
     char d[32] = "";
-    int t = (int)js_num(p, f, "season", -1), e = (int)js_num(p, f, "episode", -1);
+    int t = js_int(p, f, "season", -1), e = js_int(p, f, "episode", -1);
     if (t <= 0 || e <= 0 || t > 65535 || e > 65535) continue;
     js_texto(p, f, "released", d, sizeof d);
     tmp[n].temp = (uint16_t)t; tmp[n].ep = (uint16_t)e; tmp[n].dia = (int32_t)diaCivil(d);
@@ -253,7 +253,7 @@ static int tmdbTemporadas(const char *chave, const char *id, long idTv, int *num
   valor[0] = 0;
   for (p = js_array(resp, NULL, "seasons"); p && n < AR_TEMPS; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p);
-    int a = (int)js_num(p, f, "season_number", -1), b = (int)js_num(p, f, "episode_count", 0);
+    int a = js_int(p, f, "season_number", -1), b = js_int(p, f, "episode_count", 0);
     size_t L = strlen(valor);
     if (a <= 0 || b <= 0) continue;
     num[n] = a; cnt[n] = b; n++;
@@ -1035,16 +1035,23 @@ static void chavePedido(const ArfPedido *p, char *chave, size_t n) {
   else snprintf(chave, n, "%s/%s", p->fonte, p->id);
 }
 
-int arte_fonte_resolver(const char *url, char *saida, size_t tam) {
+// `transporte` (opcional) recebe 1 quando a resolucao TENTOU rede (a falha e
+// de transporte/HTTP e o erro curl do fio e dela) e 0 quando terminou sem
+// rede nenhuma — cache negativo de "este titulo nao tem arte" ou fonte sem
+// consulta — caso em que o erro curl do fio e de um pedido anterior e nao
+// pode ser atribuido a esta fonte (#1124).
+int arte_fonte_resolver_transporte(const char *url, char *saida, size_t tam, int *transporte) {
   ArfPedido p;
   char chave[ARF_CHAVE], valor[400];
   int r = lerPedido(url, &p);
+  if (transporte) *transporte = 0;
   if (r == 0) return 0;
   if (r < 0 || !saida || tam < 80) return -1;
   chavePedido(&p, chave, sizeof chave);
   r = arfLer(chave, valor, sizeof valor);
   if (r < 0) return -1;
   if (r == 0) {
+    if (transporte) *transporte = 1;
     r = arfConsultar(&p, valor, sizeof valor);
     if (r == -2) return -1;
     // A tmdb ja grava as duas celulas (padrao e outro) por conta propria.
@@ -1054,6 +1061,10 @@ int arte_fonte_resolver(const char *url, char *saida, size_t tam) {
     fflush(stdout);
   }
   return montarFinal(&p, valor, saida, tam) ? 1 : -1;
+}
+
+int arte_fonte_resolver(const char *url, char *saida, size_t tam) {
+  return arte_fonte_resolver_transporte(url, saida, tam, NULL);
 }
 
 int arte_fonte_resolvida(const char *url, char *saida, size_t tam) {
@@ -1083,14 +1094,80 @@ static unsigned long arbUso;
 static pthread_mutex_t arbTrava = PTHREAD_MUTEX_INITIALIZER;
 
 // So os primeiros 256 KiB entram no hash (o tamanho inteiro e comparado a
-// parte): um fundo de 1,7 MB custaria alguns ms de CPU da TV a cada download,
-// e dois JPEGs diferentes com o mesmo tamanho e os mesmos 256 KiB iniciais
-// nao aparecem na pratica.
+// parte): dois JPEGs diferentes com o mesmo tamanho e os mesmos 256 KiB
+// iniciais nao aparecem na pratica. XXH64, seed 0: FNV byte a byte custava
+// cerca de 0,23 ms nesses 256 KiB no host de desenvolvimento (ordens de grandeza mais
+// em CPU de TV); esta forma processa 32 bytes por rodada e mediu cerca de 0,01 ms
+// no mesmo host. A impressao e interna a sessao/relatorio — comparacao de igualdade,
+// nao identidade persistida — entao trocar o algoritmo nao invalida cache.
+#define ARB_P1 11400714785074694791ull
+#define ARB_P2 14029467366897019727ull
+#define ARB_P3 1609587929392839161ull
+#define ARB_P4 9650029242287828579ull
+#define ARB_P5 2870177450012600261ull
+static uint64_t arbRol(uint64_t x, int r) { return (x << r) | (x >> (64 - r)); }
+static uint64_t arbLer64(const unsigned char *p) {
+  uint64_t v;
+  memcpy(&v, p, sizeof v);
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+  v = __builtin_bswap64(v);
+#endif
+  return v;
+}
+static uint32_t arbLer32(const unsigned char *p) {
+  uint32_t v;
+  memcpy(&v, p, sizeof v);
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+  v = __builtin_bswap32(v);
+#endif
+  return v;
+}
+static uint64_t arbRodada(uint64_t acc, uint64_t entrada) {
+  acc += entrada * ARB_P2;
+  acc = arbRol(acc, 31);
+  return acc * ARB_P1;
+}
+static uint64_t arbMesclar(uint64_t h, uint64_t v) {
+  h ^= arbRodada(0, v);
+  return h * ARB_P1 + ARB_P4;
+}
 uint64_t arte_bytes_hash(const void *b, long n) {
-  const unsigned char *p = (const unsigned char *)b;
-  uint64_t h = 1469598103934665603ull;
-  long i, lim = n < 262144L ? n : 262144L;
-  for (i = 0; p && i < lim; i++) { h ^= p[i]; h *= 1099511628211ull; }
+  const unsigned char *p = (const unsigned char *)b, *fim;
+  uint64_t h;
+  if (!p || n <= 0) return 0;
+  if (n > 262144L) n = 262144L;
+  fim = p + n;
+  if (n >= 32) {
+    uint64_t v1 = ARB_P1 + ARB_P2, v2 = ARB_P2, v3 = 0, v4 = 0 - ARB_P1;
+    do {
+      v1 = arbRodada(v1, arbLer64(p));
+      v2 = arbRodada(v2, arbLer64(p + 8));
+      v3 = arbRodada(v3, arbLer64(p + 16));
+      v4 = arbRodada(v4, arbLer64(p + 24));
+      p += 32;
+    } while ((size_t)(fim - p) >= 32);
+    h = arbRol(v1, 1) + arbRol(v2, 7) + arbRol(v3, 12) + arbRol(v4, 18);
+    h = arbMesclar(h, v1); h = arbMesclar(h, v2);
+    h = arbMesclar(h, v3); h = arbMesclar(h, v4);
+  } else h = ARB_P5;
+  h += (uint64_t)n;
+  while ((size_t)(fim - p) >= 8) {
+    h ^= arbRodada(0, arbLer64(p));
+    h = arbRol(h, 27) * ARB_P1 + ARB_P4;
+    p += 8;
+  }
+  if ((size_t)(fim - p) >= 4) {
+    h ^= (uint64_t)arbLer32(p) * ARB_P1;
+    h = arbRol(h, 23) * ARB_P2 + ARB_P3;
+    p += 4;
+  }
+  while (p < fim) {
+    h ^= (uint64_t)*p++ * ARB_P5;
+    h = arbRol(h, 11) * ARB_P1;
+  }
+  h ^= h >> 33; h *= ARB_P2;
+  h ^= h >> 29; h *= ARB_P3;
+  h ^= h >> 32;
   return h;
 }
 

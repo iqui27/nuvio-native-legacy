@@ -166,6 +166,8 @@ static const struct { const char *cod, *serie, *filme, *hl, *gl, *ceid; } PAR[ID
   { "zhcn", "剧集", "电影", "zh-CN", "CN", "CN:zh-Hans" },
   { "zhtw", "影集", "電影", "zh-TW", "TW", "TW:zh-Hant" },
   { "ar", "مسلسل", "فيلم", "ar", "SA", "SA:ar" },
+  // Google News tem edicao em catala (redireciona hl=ca para ca-ES).
+  { "ca", "sèrie", "pel·lícula", "ca", "ES", "ES:ca" },
 };
 _Static_assert(sizeof PAR / sizeof *PAR == IDIOMA_N, "noticias.c: uma linha de PAR por IDIOMA_* (idiomacod.h)");
 
@@ -219,7 +221,7 @@ static long dataCurta(const char *rfc, char *dst, size_t cap) {
   if (m < 0) return 0;
   // O ANO so quando nao e o corrente: "25 set 2025" ao lado de "19 set" diz
   // que uma e velha sem gastar a largura da linha nas novas.
-  { time_t agora = time(NULL); struct tm *tmp = gmtime(&agora);
+  { time_t agora = time(NULL); struct tm tmv; struct tm *tmp = gmtime_r(&agora, &tmv);
     int anoAtual = tmp ? tmp->tm_year + 1900 : 0;
     idioma_data_curta(ajustes_idioma(), d, idioma_mes_curto(ajustes_idioma(), m),
                       ano && ano != anoAtual ? ano : 0, dst, cap); }

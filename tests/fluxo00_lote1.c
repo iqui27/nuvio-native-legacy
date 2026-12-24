@@ -92,6 +92,8 @@ void teclado_tipo(int tipo) { (void)tipo; }
 void teclado_mascarar(int mascara) { (void)mascara; }
 int teclado_mascarado(void) { return 1; }
 int teclado_aberto(void) { return editando; }
+int teclado_fluxo00_ativo(void) { return editando; }
+int teclado_credencial_ime(void) { return 0; }
 void teclado_evento(const SDL_Event *evento) {
   if (editando && evento->type == SDL_KEYDOWN && !evento->key.repeat &&
       evento->key.keysym.sym == SDLK_ESCAPE) {
@@ -448,6 +450,20 @@ int main(void) {
     entrar(SES_AGUARDANDO, 1);
     tecla(SDLK_ESCAPE);
     CONF(login_pediu_voltar() == 0, "com permitirVoltar=0 Back no QR nao pede retorno");
+  }
+  {
+    puts("-- #737: composicao da linha da sonda TLS");
+    // lgCompSonda e funcao pura do login.c incluido acima: a linha so existe
+    // com a classe TLS no motivo, e le os tres numeros na ordem da sonda.
+    char out[96];
+    int r3[3] = { 35, 35, 0 };
+    const char *tls = "A conexão segura (TLS) não fechou. [TLS; curl 35]";
+    CONF(lgCompSonda(tls, r3, out, sizeof out) == 1, "classe TLS compoe a linha");
+    CONF(!strcmp(out, "sonda tls: bundle=35 sistema=35 semca=0"), "ordem bundle/sistema/semca exata");
+    CONF(lgCompSonda("O nome do servidor não foi encontrado (DNS). [DNS; curl 6]", r3, out, sizeof out) == 0,
+         "falha de DNS nunca mostra sonda velha");
+    CONF(lgCompSonda(NULL, r3, out, sizeof out) == 0, "sem motivo nao compoe");
+    CONF(lgCompSonda(tls, NULL, out, sizeof out) == 0, "sem numeros nao compoe");
   }
   printf("fluxo00_lote1: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;

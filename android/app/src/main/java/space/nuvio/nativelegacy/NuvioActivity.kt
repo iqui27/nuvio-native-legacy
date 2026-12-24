@@ -509,6 +509,42 @@ class NuvioActivity : SDLActivity() {
         return ok
     }
 
+    // TAXA DA INTERFACE. O Media3 vota a taxa do video na superficie dele; sem
+    // outro voto, o Android limita o app inteiro a essa taxa (TCL, 23/12: o Guia
+    // sobre um canal de 30 qps andava a 30 num painel de 60). A interface vota a
+    // taxa do MODO ATUAL do painel (display.mode: refreshRate ja viria limitado),
+    // logo nunca pede troca de modo. Superficie recriada nasce sem voto.
+    private var taxaInterfaceAtiva = false
+    private var taxaInterfaceOuvinte: SurfaceHolder.Callback? = null
+
+    fun taxaInterface(ativa: Boolean) {
+        if (Build.VERSION.SDK_INT < 30) return
+        runOnUiThread {
+            taxaInterfaceAtiva = ativa
+            val holder = mSurface?.holder ?: return@runOnUiThread
+            if (taxaInterfaceOuvinte == null) {
+                val ouvinte = object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(hd: SurfaceHolder) { votarTaxaInterface(hd) }
+                    override fun surfaceChanged(hd: SurfaceHolder, f: Int, w: Int, h: Int) {}
+                    override fun surfaceDestroyed(hd: SurfaceHolder) {}
+                }
+                holder.addCallback(ouvinte)
+                taxaInterfaceOuvinte = ouvinte
+            }
+            votarTaxaInterface(holder)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun votarTaxaInterface(holder: SurfaceHolder) {
+        if (Build.VERSION.SDK_INT < 30 || !holder.surface.isValid) return
+        val taxa = if (taxaInterfaceAtiva) windowManager.defaultDisplay.mode.refreshRate else 0f
+        try {
+            holder.surface.setFrameRate(taxa, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+            Log.i("Nuvio", "[quadro] interface pede ${taxa}Hz")
+        } catch (e: Exception) { Log.w("Nuvio", "[quadro] interface: $e") }
+    }
+
     fun pedirSuperficie(w: Int, h: Int): Boolean {
         // SDL normalizes touches against the holder buffer dimensions. On a
         // phone that buffer must follow the viewport's physical view size.
@@ -925,6 +961,10 @@ class NuvioActivity : SDLActivity() {
         env("NUVIO_ARTE", File(res, "art").path)
         env("NUVIO_LOCALE", java.util.Locale.getDefault().toLanguageTag())
         env("NUVIO_TV_INFO", "${Build.MANUFACTURER} ${Build.MODEL}|${Build.VERSION.SDK_INT}|${Build.VERSION.RELEASE}|$versao")
+        // Capture the app's graphics plane before SDL can override its buffer.
+        // This is independent of the physical mode used by the video SurfaceView.
+        val ui = resources.displayMetrics
+        env("NUVIO_ANDROID_UI_1080", if (ui.widthPixels == 1920 && ui.heightPixels == 1080) "1" else "0")
         // SDL may expose only the 1080p graphics plane on a 4K television.
         // Mode dimensions describe the physical output, including supported UHD modes.
         try {
@@ -1144,7 +1184,7 @@ class NuvioActivity : SDLActivity() {
     private fun aplicarCampoModo() {
         val c = campo ?: return
         c.alpha = if (interfaceMobile) 1f else 0f
-        c.visibility = if (interfaceMobile && !campoAberto) View.GONE else View.VISIBLE
+        c.visibility = if (campoAberto) View.VISIBLE else View.GONE
         c.layoutParams = if (interfaceMobile) RelativeLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             addRule(RelativeLayout.ALIGN_PARENT_TOP)
@@ -1172,7 +1212,10 @@ class NuvioActivity : SDLActivity() {
         campoImeVisto = false
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(c.windowToken, 0)
-        if (interfaceMobile) c.visibility = View.GONE
+        // Tambem na TV: um campo visivel, mesmo de 1 px e alfa 0, mantem a janela da
+        // Activity na composicao, e a TV passa a juntar as camadas pela GPU (MEDIDO na
+        // TCL: DEVICE vira CLIENT em toda tela depois da primeira busca).
+        c.visibility = View.GONE
         c.clearFocus()
         mSurface?.requestFocus()
         telaCheiaTouch()
@@ -1205,10 +1248,8 @@ class NuvioActivity : SDLActivity() {
             campoAberto = true
             campoImeVisto = false
             teclaDesceuNoCampo = 0
-            if (interfaceMobile) {
-                c.visibility = View.VISIBLE
-                c.bringToFront()
-            }
+            c.visibility = View.VISIBLE
+            if (interfaceMobile) c.bringToFront()
             c.requestFocus()
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             val ok = imm.showSoftInput(c, InputMethodManager.SHOW_IMPLICIT)
@@ -1426,6 +1467,7 @@ class NuvioActivity : SDLActivity() {
 
     // Controle remoto: troca a tecla ANTES do SDL, para cair no SDLK que o app espera.
     override fun dispatchKeyEvent(ev: KeyEvent): Boolean {
+        NvPlayer.ultimaTecla = android.os.SystemClock.elapsedRealtime()
         if (ev.action == KeyEvent.ACTION_DOWN && !campoAberto && mSurface?.isFocused == false) {
             Log.w("Nuvio", "foco fora da SDLSurface: devolvendo antes da tecla ${ev.keyCode}")
             devolverFoco()

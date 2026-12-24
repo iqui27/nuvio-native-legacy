@@ -1,6 +1,7 @@
 /* Nuvio Companion — unit, async integration, UI interaction, and WASM queue cap tests. */
 
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +10,20 @@
 
 #include "../src/companion.h"
 #include "../src/js.h"
+
+static void testar_limites_perfil_presenca(void) {
+  CompMotor m;
+  const char msg[] =
+      "{\"t\":\"presenca\",\"geracao\":1,\"celulares\":["
+      "{\"celId\":\"c1\",\"perfilDono\":4294967296},"
+      "{\"celId\":\"c2\",\"perfilDono\":-4294967296}]}";
+
+  comp_motor_iniciar(&m, 1u);
+  assert(comp_motor_receber_ws(&m, msg, sizeof msg - 1) == 1);
+  assert(m.nDisps == 2);
+  assert(m.disps[0].perfilDono == INT_MAX);
+  assert(m.disps[1].perfilDono == INT_MIN);
+}
 
 static void testar_dedup_e_privacidade(void) {
   CompMotor m;
@@ -234,6 +249,56 @@ static void testar_foco_unico_pareamento_revogar(void) {
   }
 }
 
+static void testar_chamado_e_listas(void) {
+  CompMotor m;
+  CompEstadoTela st;
+  static char buf[8192];
+  char aviso[COMP_AVISO_MAX];
+
+  comp_motor_iniciar(&m, 7u);
+  while (comp_motor_pegar_aviso(&m, aviso, sizeof aviso)) {}
+  /* Sem resposta: avisa uma vez, 20 s depois do envio. */
+  assert(comp_motor_receber_ws(&m, "{\"t\":\"push_resultado\",\"id\":3,\"suprimido\":0,\"dispararPush\":1,\"celId\":\"\",\"motivo\":\"chamar_busca\"}", 10) == 1);
+  comp_motor_tick_pareamento(&m, 1000u);
+  comp_motor_tick_pareamento(&m, 20999u);
+  assert(!comp_motor_pegar_aviso(&m, aviso, sizeof aviso));
+  comp_motor_tick_pareamento(&m, 21000u);
+  assert(comp_motor_pegar_aviso(&m, aviso, sizeof aviso) && strstr(aviso, "Sem resposta"));
+  comp_motor_tick_pareamento(&m, 50000u);
+  assert(!comp_motor_pegar_aviso(&m, aviso, sizeof aviso));
+  /* Aberto: diz em qual celular e encerra a espera. */
+  assert(comp_motor_receber_ws(&m, "{\"t\":\"push_resultado\",\"id\":4,\"suprimido\":0,\"dispararPush\":1,\"celId\":\"\",\"motivo\":\"chamar_busca\"}", 60) == 1);
+  assert(comp_motor_receber_ws(&m, "{\"t\":\"chamado_aberto\",\"id\":4,\"motivo\":\"chamar_busca\",\"celId\":\"c1\",\"nome\":\"Pixel\"}", 61) == 1);
+  assert(comp_motor_pegar_aviso(&m, aviso, sizeof aviso) && strstr(aviso, "Pixel"));
+  comp_motor_tick_pareamento(&m, 60000u);
+  comp_motor_tick_pareamento(&m, 90000u);
+  assert(!comp_motor_pegar_aviso(&m, aviso, sizeof aviso));
+  /* Servidor antigo (sem id) e resenha nao esperam. */
+  assert(comp_motor_receber_ws(&m, "{\"t\":\"push_resultado\",\"dispararPush\":1,\"motivo\":\"chamar_busca\"}", 100) == 1);
+  assert(m.chamadoId == 0);
+  assert(comp_motor_receber_ws(&m, "{\"t\":\"push_resultado\",\"id\":5,\"dispararPush\":1,\"motivo\":\"chamar_resenha\"}", 101) == 1);
+  assert(m.chamadoId == 0);
+
+  /* Listas, salvo e pulo de posicao; perfil infantil nao publica nada disso. */
+  memset(&st, 0, sizeof st);
+  st.perfil = 1;
+  strcpy(st.tela, "player");
+  st.tocando = 1; st.pos = 100; st.dur = 5000; st.salvo = 1;
+  strcpy(st.legendas[0], "Português"); strcpy(st.audios[0], "English"); strcpy(st.recentes[0], "duna");
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "\"legendas\":[\"Português\"]") && strstr(buf, "\"audios\":[\"English\"]"));
+  assert(strstr(buf, "\"recentes\":[\"duna\"]") && strstr(buf, "\"salvo\":1"));
+  st.pos = 101;
+  assert(comp_motor_publicar_estado(&m, &st) == 0);
+  st.pos = 400;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  st.infantil = 1;
+  comp_motor_publicar_estado(&m, &st);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "\"legendas\":[]") && strstr(buf, "\"recentes\":[]") && !strstr(buf, "duna"));
+}
+
 static void testar_backoff_limites(void) {
   CompMotor a, b;
   int i, diferenca = 0;
@@ -263,6 +328,53 @@ static void testar_backoff_limites(void) {
     assert(d >= 1000u && d <= 1350u);
     assert(a.aguardandoRecon == 1 && a.reconectarEmMs == 50000u + d);
   }
+}
+
+static void testar_acento_do_perfil(void) {
+  CompMotor m;
+  CompEstadoTela st;
+  CompAcento a;
+  char buf[4096];
+
+  /* So a cor parada sai; a transicao nao gera mensagem. */
+  memset(&a, 0, sizeof a);
+  assert(comp_acento_assentar(&a, 1, 0, 0x6468d9u, 1, 1000u) == 0);
+  assert(comp_acento_assentar(&a, 1, 0, 0x6468d9u, 1, 1599u) == 0);
+  assert(comp_acento_assentar(&a, 1, 0, 0x6468d9u, 1, 1600u) == 1);
+  assert(a.rgb == 0x6468d9u);
+  assert(comp_acento_assentar(&a, 1, 0, 0x6468d9u, 1, 9000u) == 0);
+  assert(comp_acento_assentar(&a, 1, 0, 0x111111u, 1, 9100u) == 0);
+  assert(comp_acento_assentar(&a, 1, 0, 0x222222u, 1, 9800u) == 0);
+  assert(comp_acento_assentar(&a, 1, 0, 0x222222u, 1, 10400u) == 1);
+  /* Dinamico na Home: segura a ultima. Outro perfil: comeca de novo. */
+  assert(comp_acento_assentar(&a, 1, 0, 0x333333u, 0, 11000u) == 0);
+  assert(comp_acento_assentar(&a, 1, 0, 0x333333u, 0, 12000u) == 0);
+  assert(a.rgb == 0x222222u);
+  assert(comp_acento_assentar(&a, 2, 1, 0x333333u, 0, 12100u) == 0);
+  assert(comp_acento_assentar(&a, 2, 1, 0x333333u, 0, 12700u) == 1);
+
+  comp_motor_iniciar(&m, 0x51505150u);
+  comp_motor_marcar_ws_aberto(&m, 1);
+  memset(&st, 0, sizeof st);
+  snprintf(st.tela, sizeof st.tela, "%s", "home");
+  st.perfil = 1;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "acento") == NULL);
+  snprintf(st.acento, sizeof st.acento, "%s", "6468d9");
+  snprintf(st.acentoTinta, sizeof st.acentoTinta, "%s", "ffffff");
+  snprintf(st.acentoMarca, sizeof st.acentoMarca, "%s", "bec6fe");
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "\"acento\":\"6468d9\"") != NULL);
+  assert(strstr(buf, "\"acentoTinta\":\"ffffff\"") != NULL);
+  assert(strstr(buf, "\"acentoMarca\":\"bec6fe\"") != NULL);
+  assert(comp_motor_publicar_estado(&m, &st) == 0);
+  /* PIN: a cor de quem esta atras do PIN nao sai. */
+  st.pinAtivo = 1;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
+  assert(strstr(buf, "acento") == NULL);
 }
 
 static void testar_onda5_espelho_e_privacidade(void) {
@@ -537,9 +649,12 @@ static void testar_onda5_comandos_roundtrip(void) {
 }
 
 int main(void) {
+  testar_limites_perfil_presenca();
   testar_dedup_e_privacidade();
   testar_foco_unico_pareamento_revogar();
+  testar_chamado_e_listas();
   testar_backoff_limites();
+  testar_acento_do_perfil();
   testar_onda5_espelho_e_privacidade();
   testar_onda5_comandos_roundtrip();
   printf("companion_motor: ok\n");
@@ -880,6 +995,18 @@ int main(void) {
   n = companion_dispositivos(disps, 4);
   assert(n == 1 && strcmp(disps[0].celId, "cel1") == 0);
 
+  // Companion-first respeita o perfil ativo, inclusive com um celular online.
+  mkPerfilAtivo = 1;
+  mk_ws_injetar("{\"t\":\"presenca\",\"geracao\":1,\"celulares\":["
+                "{\"celId\":\"cel1\",\"nome\":\"Jo\",\"escopo\":\"perfil\",\"perfilDono\":2,\"on\":1,\"visivel\":1}]}");
+  companion_atualizar(4450u);
+  assert(!companion_convidar_perfil(COMP_MOTIVO_GRUPO, buf, sizeof buf) && !buf[0]);
+  mkPerfilAtivo = 2;
+  assert(companion_convidar_perfil(COMP_MOTIVO_GRUPO, buf, sizeof buf) && !strcmp(buf, "Jo"));
+  mkInfantil = 1;
+  assert(!companion_convidar_perfil(COMP_MOTIVO_BUSCA, buf, sizeof buf) && !buf[0]);
+  mkInfantil = mkPerfilAtivo = 0;
+
   /* 6. Chamar via WS -> push_resultado(dispararPush: 1) -> falls back to POST /push/chamar! */
   assert(companion_chamar_celular("cel1", "chamar_busca") == 1);
   assert(mkHttpPushCnt == 0);
@@ -888,8 +1015,35 @@ int main(void) {
   assert(mkHttpPushCnt == 1);
   assert(strstr(mkUltimoPushBody, "\"motivo\":\"chamar_busca\"") != NULL);
 
+  /* 6b. Um celular viu na tela: push segue para os outros, sem o que já viu. */
+  mk_ws_injetar("{\"t\":\"push_resultado\",\"suprimido\":1,\"enviadosWs\":1,\"dispararPush\":0,\"celId\":\"\",\"motivo\":\"chamar_resenha\",\"pushExceto\":\"cel1,cel2\"}");
+  rodar_frames(4600u, 20);
+  assert(mkHttpPushCnt == 2);
+  assert(strstr(mkUltimoPushBody, "\"exceto\":\"cel1,cel2\"") != NULL);
+  assert(strstr(mkUltimoPushBody, "\"motivo\":\"chamar_resenha\"") != NULL);
+
   /* 7. Watch Together bridge sends sala_bilhete on WS. */
-  assert(companion_enviar_bilhete_sala("SALA99", "771122") == 1);
+  int antesBilhete = mkWsAtual->txN;
+  mkPerfilAtivo = 1;
+  assert(!companion_enviar_bilhete_sala("SALA99", "771122", "cel1"));
+  mkPerfilAtivo = 2;
+  assert(!companion_enviar_bilhete_sala("SALA99", "771122", NULL));
+  assert(!companion_enviar_bilhete_sala("SALA99", "771122", "outro"));
+  mkInfantil = 1;
+  assert(!companion_enviar_bilhete_sala("SALA99", "771122", "cel1"));
+  mkInfantil = 0;
+  assert(mkWsAtual->txN == antesBilhete);
+  mk_ws_injetar("{\"t\":\"presenca\",\"geracao\":1,\"celulares\":["
+                "{\"celId\":\"cel1\",\"nome\":\"Jo\",\"escopo\":\"perfil\",\"perfilDono\":2,\"on\":0}]}");
+  companion_atualizar(4900u);
+  assert(!companion_enviar_bilhete_sala("SALA99", "771122", "cel1"));
+  mk_ws_injetar("{\"t\":\"presenca\",\"geracao\":1,\"celulares\":["
+                "{\"celId\":\"cel1\",\"nome\":\"Jo\",\"escopo\":\"perfil\",\"perfilDono\":2,\"on\":1}]}");
+  companion_atualizar(4950u);
+  assert(companion_enviar_bilhete_sala("SALA99", "771122", "cel1") == 1);
+  mkPerfilAtivo = 0;
+  assert(mkWsAtual->txN > 0);
+  assert(strstr(mkWsAtual->tx[mkWsAtual->txN - 1], "\"celId\":\"cel1\""));
 
   /* 8. Restart TV with companion-ativo.txt == "1" -> auto-connects WS! */
   companion_encerrar();
@@ -1102,6 +1256,38 @@ int main(void) {
   return 0;
 }
 
+#elif defined(TESTE_BUSCA)
+
+#include "../src/companionui.c"
+
+static FarolVozEstado estadoVoz = FV_QR;
+FarolVozEstado farolvozui_estado(void) { return estadoVoz; }
+
+int main(void) {
+  strcpy(buscaVoz.nome, "Alex");
+  assert(companionui_busca_comando("Arrival"));
+  assert(companionui_busca_comando(""));
+  assert(!strcmp(companionui_busca_consulta(), "Arrival"));
+
+  /* O nome ainda existe durante a transição de E03a para o QR. */
+  buscaVoz.qr = 1;
+  assert(!companionui_busca_comando("Duna"));
+  buscaVoz.nome[0] = 0;
+  assert(!companionui_busca_comando(""));
+  assert(!strcmp(buscaVoz.texto, "Arrival"));
+
+  buscaVoz.qr = 0;
+  assert(!companionui_busca_comando("Duna"));
+  strcpy(buscaVoz.nome, "Alex");
+  buscaVoz.saindo = 1;
+  assert(!companionui_busca_comando("Duna"));
+  buscaVoz.saindo = 0;
+  estadoVoz = FV_INATIVO;
+  assert(!companionui_busca_comando("Duna"));
+  puts("companion_busca: ok");
+  return 0;
+}
+
 #elif defined(TESTE_UI)
 
 #include "../src/companionui.h"
@@ -1118,9 +1304,19 @@ static CompPareamentoInfo uiPar;
 static CompDispositivo uiDisps[COMP_MAX_DISPOSITIVOS];
 static int uiNDisps = 0;
 static char uiQrUrl[COMP_URL_MAX];
+static int uiQrSolto;
+void celb_qr_soltar(void) { uiQrSolto++; }
 static float uiScrimAlpha = -1.0f;
 static int uiClockOverlap = 0;
+static int uiCarregando, uiPedidos, uiListagens, uiAlvos;
+static int uiBloqueio, uiVerificando;
 static int uiConfirmadoAceitar = -1;
+static int uiDecisoes, uiRevogacoes, uiChamadas;
+static char uiAparelho[COMP_ID_MAX];
+typedef struct UiAlvo { PonteiroFn foco, ativar; int a, b; GfxRect r; } UiAlvo;
+static UiAlvo uiClique[32];
+static int uiCliques, uiFocos;
+static float uiAlfaFoco;
 static int uiSawGrupo = 0;
 static int uiSawResenha = 0;
 static int uiSawLetterboxd = 0;
@@ -1139,6 +1335,7 @@ void companion_definir_resenha(const char *i, int n, int s, const char *l) {
 }
 void companion_definir_diario(int t) { (void)t; }
 int companion_iniciar_pareamento(int escopo) {
+  uiPedidos++;
   memset(&uiPar, 0, sizeof uiPar);
   uiPar.estado = COMP_PAR_PRONTO;
   uiPar.escopoCasa = escopo ? 1 : 0;
@@ -1151,23 +1348,34 @@ void companion_cancelar_pareamento(void) { uiPar.estado = COMP_PAR_NENHUM; }
 int companion_estado_pareamento(CompPareamentoInfo *out) { *out = uiPar; return out->estado != COMP_PAR_NENHUM; }
 int companion_confirmar_pareamento(const char *celId, int aceitar) {
   (void)celId;
+  uiDecisoes++;
   uiConfirmadoAceitar = aceitar;
   uiPar.estado = aceitar ? COMP_PAR_CONFIRMADO : COMP_PAR_RECUSADO;
   return 1;
 }
-void companion_recarregar_dispositivos(void) {}
+void companion_recarregar_dispositivos(void) { uiListagens++; }
 int companion_dispositivos(CompDispositivo *out, int max) {
   int i, n = uiNDisps < max ? uiNDisps : max;
   for (i = 0; i < n; i++) out[i] = uiDisps[i];
   return n;
 }
-int companion_revogar(const char *celId) { (void)celId; uiNDisps = 0; return 1; }
+int companion_revogar(const char *celId) {
+  uiRevogacoes++;
+  snprintf(uiAparelho, sizeof uiAparelho, "%s", celId);
+  for (int i = 0; i < uiNDisps; i++) {
+    if (strcmp(celId, uiDisps[i].celId)) continue;
+    memmove(&uiDisps[i], &uiDisps[i+1], (size_t)(--uiNDisps - i) * sizeof *uiDisps);
+    return 1;
+  }
+  return 0;
+}
 int companion_chamar_celular(const char *celId, const char *motivo) {
-  (void)celId;
+  uiChamadas++;
+  snprintf(uiAparelho, sizeof uiAparelho, "%s", celId);
   snprintf(uiUltMotivo, sizeof uiUltMotivo, "%s", motivo ? motivo : "");
   return 1;
 }
-int companion_enviar_bilhete_sala(const char *s, const char *c) { (void)s; (void)c; return 1; }
+int companion_enviar_bilhete_sala(const char *s, const char *c, const char *id) { (void)s; (void)c; (void)id; return 1; }
 int companion_conectado_n(void) { return uiNDisps; }
 int companion_digitando_nome(char *dst, size_t n) { (void)dst; (void)n; return 0; }
 int companion_pegar_busca(char *dst, size_t n) { (void)dst; (void)n; return 0; }
@@ -1175,16 +1383,19 @@ int companion_pegar_cmd(CompCmd *out) { (void)out; return 0; }
 int companion_pegar_confirmacao(CompConfirmacao *out) { (void)out; return 0; }
 int companion_pegar_aviso(char *dst, size_t n) { (void)dst; (void)n; return 0; }
 int companion_perfil_atual_nome(char *dst, size_t n) { (void)dst; (void)n; return 0; }
-int companion_carregando_dispositivos(void) { return 0; }
+int companion_carregando_dispositivos(void) { return uiCarregando; }
 
 /* UI module stubs */
-int anim_politica_reduzida = 0;
+/* anim_politica_reduzida: o weak de anim.h basta (companionui.h inclui anim.h). */
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return 1.0f; }
 float gfx_escala_entrar(void) { return 1.0f; }
 void gfx_escala_sair(float a) { (void)a; }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
-  (void)cr; (void)cg; (void)cb; (void)raio;
+  if (cr == .25f && cg == .55f && cb == .95f && raio == NV_RAIO_PILL) {
+    uiFocos++;
+    uiAlfaFoco = ca;
+  }
   if (r.w >= 1919.0f && r.h >= 1079.0f) uiScrimAlpha = ca;
   else if (r.x >= 1660.0f && r.y < 110.0f) uiClockOverlap = 1;
 }
@@ -1210,12 +1421,52 @@ void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) {
   (void)r; (void)nome; (void)cr; (void)cg; (void)cb; (void)ca;
 }
-void celb_qr_desenhar_lado(const char *url, float x, float y, float lado, float a) {
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
+                        int n, const float *pos, const unsigned *cor) {
+  (void)r; (void)cx; (void)cy; (void)rx; (void)ry; (void)n; (void)pos; (void)cor;
+}
+void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) {
+  (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca;
+}
+void gfx_modal_blur_invalidar(void) {}
+void gfx_transformar(float x, float y, float s, float dx, float dy) {
+  (void)x; (void)y; (void)dx; (void)dy;
+  assert(s >= .96f && s <= 1);
+}
+void gfx_sem_transformar(void) {}
+int gfx_transformado(void) { return 0; }
+float gfx_tex_aspect_atual;
+void gfx_sombra_caixa(GfxRect card, float raio, float dx, float dy, float blur, unsigned cor) {
+  (void)card; (void)raio; (void)dx; (void)dy; (void)blur; (void)cor;
+}
+void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco, float px, float py, float raio,
+              float cr, float cg, float cb, float ca) {
+  assert(tex == 7 && modo == GFX_TELA_ARTE && px == gfx_tex_aspect_atual);
+  (void)r; (void)foco; (void)py; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca;
+}
+void gfx_brilho_topo(GfxRect r, float raio, float alcance, float cr, float cg, float cb, float ca) {
+  (void)r; (void)raio; (void)alcance; (void)cr; (void)cg; (void)cb; (void)ca;
+}
+void celb_qr_desenhar_textura(const char *url, float x, float y, float lado, float a) {
+  assert(lado == 344.0f && a > 0 && a <= 1);
   (void)x; (void)y; (void)lado; (void)a;
   snprintf(uiQrUrl, sizeof uiQrUrl, "%s", url ? url : "");
 }
 int ajustes_vidro(void) { return 1; }
 int ajustes_animacoes_reduzidas_usuario(void) { return 0; }
+/* F07 Trilha B: captura fixa de blur, recorte da lista e veu de folha. */
+int gfx_vidro_camada;
+int gfx_efeitos_leves(void) { return 0; }
+int gfx_efeitos_minimos(void) { return 0; }
+GLuint gfx_modal_blur_obter(void) { return 7; }
+GLuint gfx_vidro_fonte_fixa(GLuint tex) { (void)tex; return 0; }
+void gfx_vidro_cobrir(void) {}
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  (void)x; (void)y; (void)w; (void)h; return (GfxRecorteAnt){0};
+}
+void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
+void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
+void gfx_sem_recorte(void) {}
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.25f; *g = 0.55f; *b = 0.95f; }
 void ajustes_acento_marca(float *r, float *g, float *b) { *r = 0.45f; *g = 0.72f; *b = 1.0f; }
 const char *i18n(const char *s) {
@@ -1227,15 +1478,19 @@ const char *i18n(const char *s) {
   assert(strstr(s, "WS ") == NULL);
   assert(strstr(s, "Worker") == NULL);
   assert(strstr(s, "Onda 5") == NULL);
+  if (strstr(s, "Disponível apenas em perfis adultos.")) uiBloqueio = 1;
+  if (strstr(s, "Verificando celulares...")) uiVerificando = 1;
   if (strstr(s, "grupo")) uiSawGrupo = 1;
   if (strstr(s, "resenhas")) uiSawResenha = 1;
   if (strstr(s, "Letterboxd")) uiSawLetterboxd = 1;
   return s;
 }
-void ponteiro_camada(void) {}
+void ponteiro_camada(void) { uiCliques = uiFocos = 0; uiAlfaFoco = 0; }
 void ponteiro_ocultar(void) {}
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int ia, int ib) {
-  (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)ia; (void)ib;
+  if (f) uiAlvos++;
+  assert(uiCliques < 32);
+  uiClique[uiCliques++] = (UiAlvo){f, a, ia, ib, {x, y, w, h}};
 }
 int plrui_tinta(void) { return 255; }
 float plrui_botao_largura(const char *rot, const char *ico) { (void)rot; (void)ico; return 180.0f; }
@@ -1279,11 +1534,223 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, 
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
   (void)l; (void)x; (void)y; (void)alpha;
 }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float alpha) {
+  (void)r; (void)g; (void)b;
+  txt_desenhar_alpha(l, x, y, alpha);
+}
 float txt_bloco_bruto(TxtEstilo e, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading, float alpha, int maxLinhas) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)larg; (void)leading; (void)alpha; (void)maxLinhas;
   i18n(s ? s : "");
   return 48.0f;
+}
+
+static void ui_repouso(void) {
+  for (int i = 0; i < 24; i++) companionui_atualizar(.016f, 10000u + 16u * i);
+}
+
+static SDL_Event ui_pressao(SDL_Keycode tecla) {
+  SDL_Event e = {0};
+  e.type = SDL_KEYDOWN;
+  e.key.keysym.sym = tecla;
+  return e;
+}
+
+static void ui_soltar(SDL_Event e) {
+  e.type = SDL_KEYUP;
+  assert(!companionui_gesto(&e));
+  assert(!companionui_evento(&e));
+}
+
+static void ui_tecla(SDL_Keycode tecla) {
+  SDL_Event e = ui_pressao(tecla);
+  assert(!companionui_gesto(&e));
+  assert(companionui_evento(&e));
+  ui_soltar(e);
+}
+
+static void ui_lista(const char *ids) {
+  uiNDisps = (int)strlen(ids);
+  assert(uiNDisps <= COMP_MAX_DISPOSITIVOS);
+  for (int i = 0; i < uiNDisps; i++) {
+    uiDisps[i] = (CompDispositivo){0};
+    uiDisps[i].celId[0] = uiDisps[i].nome[0] = ids[i];
+  }
+}
+
+static void ui_pedido(void) {
+  uiPar.estado = COMP_PAR_PENDENTE;
+  strcpy(uiPar.celId, "telefone");
+  strcpy(uiPar.celNome, "Pixel");
+  companionui_atualizar(0, 11000u);
+  companionui_desenhar(11000u);
+  /* Primeiro quadro de T1. O botão já é opaco e clicável no cartão a .96. */
+  assert(uiFocos == 1 && uiAlfaFoco == 1 && uiCliques >= 3);
+  assert(uiClique[2].ativar && uiClique[2].r.x > 641 && uiClique[2].r.x < 642);
+  assert(uiClique[2].r.y > 516 && uiClique[2].r.y < 518);
+}
+
+static void ui_conectar(void) {
+  ui_lista("A");
+  companionui_abrir_gerenciar();
+  ui_repouso();
+  ui_tecla(SDLK_DOWN);
+  ui_tecla(SDLK_RETURN);
+  ui_repouso();
+  assert(uiPar.estado == COMP_PAR_PRONTO);
+}
+
+static void ui_testar_gestos(void) {
+  int decisoes = uiDecisoes;
+  SDL_Event ok = ui_pressao(SDLK_RETURN);
+  ui_conectar();
+  /* A tecla de S-18 não aceita a solicitação recebida depois. */
+  assert(companionui_evento(&ok));
+  ui_pedido();
+  assert(companionui_evento(&ok) && uiDecisoes == decisoes);
+  ui_soltar(ok);
+  assert(companionui_evento(&ok));
+  assert(companionui_evento(&ok));
+  assert(uiDecisoes == decisoes + 1 && uiConfirmadoAceitar == 1);
+  int listas = uiListagens;
+  companionui_atualizar(.016f, 11016u);
+  assert(companionui_evento(&ok)); /* Sem repeat durante o dip. */
+  ui_repouso();
+  assert(companionui_evento(&ok)); /* e após S-38. */
+  assert(uiListagens == listas && uiPar.estado == COMP_PAR_CONFIRMADO);
+  ui_soltar(ok);
+  ui_tecla(SDLK_RETURN);
+  assert(uiListagens == listas + 1);
+
+  /* Dois controles com a mesma ação e scancodes distintos antes da
+   * folha avulsa. Fora da folha os holds continuam sendo da origem. */
+  companionui_fechar_imediato();
+  SDL_Event outro = ok;
+  ok.key.keysym.scancode = 40;
+  outro.key.keysym.scancode = 88;
+  assert(!companionui_gesto(&ok) && !companionui_gesto(&ok));
+  assert(!companionui_gesto(&outro));
+  CompConfirmacao cf = {0};
+  strcpy(cf.celId, "telefone");
+  companionui_abrir_confirmacao(&cf);
+  companionui_desenhar(11100u);
+  assert(uiFocos == 1 && uiAlfaFoco == 1);
+  assert(companionui_gesto(&ok) && companionui_gesto(&outro));
+  ui_soltar(ok);
+  assert(companionui_gesto(&outro) && uiDecisoes == decisoes + 1);
+  assert(!companionui_gesto(&ok) && companionui_evento(&ok));
+  assert(uiDecisoes == decisoes + 2 && !companionui_aberta());
+  ui_soltar(ok);
+  ui_soltar(outro);
+
+  /* Perda real de foco encerra o gesto sem KEYUP e sem consumir o evento. */
+  ui_conectar();
+  assert(!companionui_gesto(&ok) && companionui_evento(&ok));
+  ui_pedido();
+  assert(companionui_gesto(&ok));
+  SDL_Event perdeu = {0};
+  perdeu.type = SDL_WINDOWEVENT;
+  perdeu.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+  assert(!companionui_gesto(&perdeu));
+  assert(!companionui_gesto(&ok) && companionui_evento(&ok));
+  assert(uiDecisoes == decisoes + 3 && uiConfirmadoAceitar);
+  perdeu.type = SDL_APP_WILLENTERBACKGROUND;
+  assert(!companionui_evento(&perdeu));
+  assert(!companionui_gesto(&ok));
+  ui_soltar(ok);
+
+  /* O clique é independente do OK retido no controle. */
+  ui_conectar();
+  assert(!companionui_gesto(&ok) && companionui_evento(&ok));
+  ui_pedido();
+  assert(companionui_gesto(&ok));
+  UiAlvo permitir = uiClique[2];
+  permitir.ativar(permitir.a, permitir.b);
+  assert(uiDecisoes == decisoes + 4 && uiConfirmadoAceitar);
+  ui_soltar(ok);
+}
+
+static void ui_testar_volta(void) {
+  for (int clique = 0; clique <= 1; clique++) {
+    int decisoes = uiDecisoes;
+    ui_conectar();
+    int pedidos = uiPedidos;
+    ui_pedido();
+    companionui_atualizar(.016f, 11016u);
+    companionui_desenhar(11016u);
+    UiAlvo permitir = uiClique[2];
+    if (clique) uiClique[0].ativar(uiClique[0].a, uiClique[0].b);
+    else ui_tecla(SDLK_ESCAPE);
+    assert(uiDecisoes == decisoes + 1 && !uiConfirmadoAceitar);
+    assert(companionui_aberta() && uiPar.estado == COMP_PAR_NENHUM);
+    companionui_desenhar(11016u);
+    assert(uiFocos == 1 && uiAlfaFoco == 1);
+    permitir.ativar(permitir.a, permitir.b);
+    assert(uiDecisoes == decisoes + 1 && uiPedidos == pedidos);
+    ui_tecla(SDLK_RETURN);
+    assert(uiPedidos == pedidos + 1); /* Só o novo OK aciona Conectar. */
+    companionui_fechar_imediato();
+
+    CompConfirmacao cf = {0};
+    strcpy(cf.celId, "externo");
+    companionui_abrir_confirmacao(&cf);
+    ui_repouso();
+    companionui_desenhar(11500u);
+    if (clique) uiClique[0].ativar(uiClique[0].a, uiClique[0].b);
+    else ui_tecla(SDLK_ESCAPE);
+    assert(uiDecisoes == decisoes + 2 && !uiConfirmadoAceitar);
+    assert(!companionui_aberta() && companionui_folha_fechando());
+    ui_repouso();
+    assert(!companionui_folha_fechando());
+  }
+}
+
+static void ui_testar_lista(void) {
+  int chamadas = uiChamadas, revogacoes = uiRevogacoes, pedidos = uiPedidos;
+  ui_lista("ABC");
+  companionui_abrir_gerenciar();
+  ui_repouso();
+  ui_tecla(SDLK_DOWN);
+  ui_tecla(SDLK_RIGHT); /* B/Revogar */
+  companionui_desenhar(12000u);
+  UiAlvo antigo = uiClique[4];
+  assert(antigo.ativar && antigo.foco);
+  ui_lista("BC");
+  ui_repouso();
+  antigo.foco(antigo.a, antigo.b);
+  antigo.ativar(antigo.a, antigo.b);
+  assert(uiRevogacoes == revogacoes && uiChamadas == chamadas);
+  ui_tecla(SDLK_RETURN);
+  assert(uiRevogacoes == revogacoes + 1 && !strcmp(uiAparelho, "B"));
+
+  ui_lista("AB");
+  companionui_abrir_gerenciar();
+  ui_repouso();
+  ui_tecla(SDLK_DOWN); /* B/Chamar */
+  ui_lista("CAB");
+  ui_repouso();
+  ui_lista("BAC"); /* Reordenação entre o último desenho e o OK. */
+  ui_tecla(SDLK_RETURN);
+  assert(uiChamadas == chamadas + 1 && !strcmp(uiAparelho, "B"));
+  ui_tecla(SDLK_RIGHT);
+  ui_lista("AC"); /* B sumiu. Nada de revogar A ou C, nem abrir QR. */
+  ui_tecla(SDLK_RETURN);
+  assert(uiRevogacoes == revogacoes + 1 && uiPedidos == pedidos);
+  companionui_desenhar(12100u);
+  ui_lista("DAC");
+  ui_repouso();
+  ui_tecla(SDLK_RETURN);
+  assert(uiPedidos == pedidos + 1 && uiRevogacoes == revogacoes + 1);
+  companionui_fechar_imediato();
+
+  ui_lista("AB");
+  companionui_abrir_gerenciar();
+  ui_repouso();
+  companionui_desenhar(12200u);
+  antigo = uiClique[2]; /* A/Revogar */
+  ui_lista("CB");
+  antigo.ativar(antigo.a, antigo.b); /* Nem um ciclo de render entre os dois. */
+  assert(uiRevogacoes == revogacoes + 1 && uiChamadas == chamadas + 1);
 }
 
 int main(void) {
@@ -1295,7 +1762,7 @@ int main(void) {
   assert(companionui_aberta() == 1);
   companionui_atualizar(0.5f, 100u);
   companionui_desenhar(100u);
-  assert(uiScrimAlpha > 0.65f && uiScrimAlpha <= 0.73f);
+  assert(uiScrimAlpha == 1.0f); /* A página é opaca; só a folha recebe o véu. */
   assert(uiClockOverlap == 0);
   assert(uiSawGrupo && uiSawResenha && uiSawLetterboxd);
 
@@ -1303,6 +1770,7 @@ int main(void) {
   ev.type = SDL_KEYDOWN;
   ev.key.keysym.sym = SDLK_RETURN;
   assert(companionui_evento(&ev) == 1);
+  ui_soltar(ev);
   uiSawGrupo = uiSawResenha = uiSawLetterboxd = 0;
   companionui_atualizar(0.5f, 200u);
   companionui_desenhar(200u);
@@ -1321,8 +1789,11 @@ int main(void) {
   snprintf(uiPar.celNome, sizeof uiPar.celNome, "%s", "Pixel de Teste");
   companionui_atualizar(0.016f, 250u);
   companionui_desenhar(250u);
+  companionui_atualizar(0.2f, 260u);   /* T8: passa o marco M = 80 ms */
+  companionui_atualizar(0.016f, 270u);
   ev.key.keysym.sym = SDLK_RETURN;
   assert(companionui_evento(&ev) == 1);
+  ui_soltar(ev);
   assert(uiConfirmadoAceitar == 1);
 
   /* Standalone confirmation dialog works cleanly and ESC closes. */
@@ -1334,13 +1805,17 @@ int main(void) {
   snprintf(cf.celId, sizeof cf.celId, "%s", "c2");
   snprintf(cf.celNome, sizeof cf.celNome, "%s", "iPhone");
   companionui_abrir_confirmacao(&cf);
+  ui_repouso();
   companionui_atualizar(1.0f, 600u);
+  assert(!companionui_mostra_relogio());
   companionui_desenhar(600u);
+  assert(uiScrimAlpha > 0.25f && uiScrimAlpha <= 0.31f); /* veu de folha 30% (Vidro) */
   assert(uiClockOverlap == 0);
   ev.key.keysym.sym = SDLK_RIGHT;
   assert(companionui_evento(&ev) == 1);
   ev.key.keysym.sym = SDLK_RETURN;
   assert(companionui_evento(&ev) == 1);
+  ui_soltar(ev);
   assert(uiConfirmadoAceitar == 0);
 
   /* Non-empty manage devices list: Chamar + Revogar + Clock Island safety. */
@@ -1355,11 +1830,13 @@ int main(void) {
   assert(uiClockOverlap == 0);
   ev.key.keysym.sym = SDLK_RETURN; /* Chamar */
   assert(companionui_evento(&ev) == 1);
+  ui_soltar(ev);
   assert(strcmp(uiUltMotivo, COMP_MOTIVO_CENTRAL) == 0);
   ev.key.keysym.sym = SDLK_RIGHT;  /* Move to Revogar */
   assert(companionui_evento(&ev) == 1);
   ev.key.keysym.sym = SDLK_RETURN; /* Revogar */
   assert(companionui_evento(&ev) == 1);
+  ui_soltar(ev);
   assert(uiNDisps == 0);
 
   /* Error pairing sub-view renders centered wrapped text cleanly without clock overlap. */
@@ -1371,6 +1848,56 @@ int main(void) {
   companionui_desenhar(800u);
   assert(uiClockOverlap == 0);
 
+  /* S-17: sem alvo até a lista chegar, mesmo se chegar OK. */
+  int pedidos = uiPedidos;
+  uiCarregando = 1;
+  uiAlvos = 0;
+  companionui_abrir_gerenciar();
+  companionui_atualizar(.5f, 900u);
+  assert(companionui_mostra_relogio());
+  companionui_desenhar(900u);
+  assert(uiVerificando && !uiAlvos);
+  assert(companionui_evento(&ev) && pedidos == uiPedidos);
+  ui_soltar(ev);
+  uiCarregando = 0;
+  companionui_atualizar(.016f, 916u);
+  companionui_desenhar(916u);
+  assert(uiAlvos == 1);
+
+  /* S-21: o bloqueio não solicita lista, não cria QR e devolve o controle. */
+  int listagens = uiListagens;
+  uiQrUrl[0] = 0;
+  uiAlvos = 0;
+  companionui_abrir_bloqueio();
+  companionui_atualizar(1.0f, 7000u);
+  assert(companionui_mostra_relogio());
+  companionui_desenhar(7000u);
+  assert(uiBloqueio && companionui_bloqueio() && companionui_aberta());
+  assert(!uiClockOverlap && uiPedidos == pedidos && uiListagens == listagens && !uiQrUrl[0] && !uiAlvos);
+  ev.key.keysym.sym = SDLK_ESCAPE;
+  assert(companionui_evento(&ev));
+  companionui_atualizar(1.0f, 8000u);
+  assert(!companionui_aberta() && !companionui_bloqueio() && !companionui_mostra_relogio());
+
+  /* PIN ou troca de perfil não deixam um único quadro de QR em fade. */
+  assert(!ajustes_animacoes_reduzidas_usuario());
+  companionui_abrir_parear();
+  companionui_atualizar(1.0f, 9000u);
+  companionui_desenhar(9000u);
+  assert(uiPar.estado == COMP_PAR_PRONTO && uiQrUrl[0] && !uiQrSolto);
+  uiQrUrl[0] = 0;
+  uiAlvos = 0;
+  companionui_fechar_imediato();
+  companionui_desenhar(9000u);
+  assert(uiQrSolto == 1 && !uiQrUrl[0] && !uiAlvos);
+  assert(uiPar.estado == COMP_PAR_NENHUM && !companionui_aberta() && !companionui_mostra_relogio());
+  assert(!companionui_evento(&ev));
+  companionui_fechar_imediato();
+  assert(uiQrSolto == 1);
+
+  ui_testar_gestos();
+  ui_testar_volta();
+  ui_testar_lista();
   printf("companionui_smoke: ok\n");
   return 0;
 }

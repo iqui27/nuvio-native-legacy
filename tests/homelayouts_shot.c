@@ -282,6 +282,26 @@ int main(int argc, char **argv) {
     return 0;
   }
 
+  // NV_ESTILOS="CARTAZ,LARGA,...": um estilo por fileira de CATALOGO, na ordem
+  // da tabela (continue_watching fica de fora). Comparar estilos com as pranchas.
+  if (getenv("NV_ESTILOS")) {
+    static const struct { const char *n; int t; } EST[] = {
+      {"CARTAZ",FIL_TIPO_CARTAZ},{"DESTAQUE",FIL_TIPO_DESTAQUE},{"COLECAO",FIL_TIPO_COLECAO},
+      {"SERVICO",FIL_TIPO_SERVICO},{"QUADRADO",FIL_TIPO_DESTAQUE_QUADRADO},{"RANKING",FIL_TIPO_RANKING},
+      {"LARGA",FIL_TIPO_LARGA},{"TEMPO",FIL_TIPO_LINHA_TEMPO},{"FICHA",FIL_TIPO_FICHA},
+      {"PALCO",FIL_TIPO_PALCO},{"REDONDA",FIL_TIPO_REDONDA},{"HEROI",FIL_TIPO_HEROI},
+      {"GRANDE",FIL_TIPO_POSTER_GRANDE},{"DIVIDIDO",FIL_TIPO_HEROI_DIVIDIDO},{"RICO",FIL_TIPO_RICO},
+      {"TOP",FIL_TIPO_TOP10},
+    };
+    char lista[256]; snprintf(lista, sizeof lista, "%s", getenv("NV_ESTILOS"));
+    int kk = 1;
+    for (char *tok = strtok(lista, ","); tok && kk < NF; tok = strtok(NULL, ","), kk++)
+      for (size_t e = 0; e < sizeof EST / sizeof *EST; e++)
+        if (!strcmp(tok, EST[e].n)) {
+          fil_registrar(FILS[kk].chave, FILS[kk].titulo, "Fixture", FILS[kk].tipo, FILS[kk].n);
+          if (!fil_definir_tipo(FILS[kk].chave, EST[e].t)) fprintf(stderr, "[estilos] %s recusou %s\n", FILS[kk].chave, tok);
+        }
+  }
   // A Home exige um addon ligado mesmo quando o catalogo e um fixture local.
   AddonRemoto addon = { .nome = "Fixture", .url = "http://127.0.0.1:1/manifest.json", .ativo = 1 };
   assert(addons_definir_lista(&addon, 1));

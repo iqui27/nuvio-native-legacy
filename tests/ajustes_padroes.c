@@ -409,9 +409,9 @@ int main(void) {
   valor[AJ_FUNDO_DIN] = 3; assert(ajustes_fundo_din() == 3);
   valor[AJ_FUNDO_DIN] = 9; assert(ajustes_fundo_din() == 0);   // arquivo de outra versao
   valor[AJ_FUNDO_DIN] = 0;
-  assert(OPCOES[AJ_FUNDO_DIN].n == 4 && !strcmp(OPCOES[AJ_FUNDO_DIN].valores[0], "Cinza") &&
+  assert(OPCOES[AJ_FUNDO_DIN].n == 5 && !strcmp(OPCOES[AJ_FUNDO_DIN].valores[0], "Cinza") &&
          !strcmp(OPCOES[AJ_FUNDO_DIN].valores[1], "Cor") && !strcmp(OPCOES[AJ_FUNDO_DIN].valores[2], "Imersivo") &&
-         !strcmp(OPCOES[AJ_FUNDO_DIN].valores[3], "Cinza escuro"));
+         !strcmp(OPCOES[AJ_FUNDO_DIN].valores[3], "Cinza escuro") && !strcmp(OPCOES[AJ_FUNDO_DIN].valores[4], "Brilho"));
   assert(!strcmp(i18n(OPCOES[AJ_FUNDO_DIN].rotulo), "Dynamic layout background"));
   assert(!strcmp(i18n(OPCOES[AJ_FUNDO_DIN].valores[0]), "Gray") && !strcmp(i18n(OPCOES[AJ_FUNDO_DIN].valores[2]), "Immersive"));
   assert(OPCOES[AJ_FUNDO_DIN_COR].n == 17 && !strcmp(OPCOES[AJ_FUNDO_DIN_COR].valores[valor[AJ_FUNDO_DIN_COR]], "Oceano"));

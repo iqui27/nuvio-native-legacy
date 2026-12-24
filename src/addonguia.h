@@ -8,6 +8,7 @@ void addonguia_abrir(int tela, int addon, const char *titulo);
 void addonguia_reconectar_debrid(int addon);
 void addonguia_fechar(void);
 void addonguia_configurar(int addon);
+int addonguia_config_url(int addon,char *out,size_t n);   // a pagina publica de configuracao; 0 = nao tem
 int addonguia_aberto(void);
 void addonguia_evento(const SDL_Event *e);
 void addonguia_atualizar(int permitirBoasVindas);

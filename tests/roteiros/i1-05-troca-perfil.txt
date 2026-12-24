@@ -1,0 +1,30 @@
+lento 60000
+espera 8000
+tecla OK
+espera 13000
+semrede
+tecla CIMA
+espera 800
+tecla OK
+espera 1600
+texto algo curto sem terror
+espera 400
+tecla OK
+espera 900
+tecla VOLTAR
+espera 3000
+tecla VOLTAR
+espera 4000
+foto i105-origem
+trocaperfil
+espera 2500
+foto i105-escolha
+tecla OK
+espera 6000
+foto i105-depois
+espera 4000
+foto i105-depois2
+tecla AZUL
+espera 2000
+foto i105-azul
+sair

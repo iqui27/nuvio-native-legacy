@@ -53,9 +53,34 @@ WORD_RE = re.compile(r"[^\W\d_]{2,}", re.UNICODE)
 PROSE_PREFIX_WORD_RE = re.compile(r"[^\W\d_]{2,}\s+$", re.UNICODE)
 PLAN_BARRIER_CHECKS = frozenset({"tokens-check", "galeria-check"})
 PORTABLE_C_TESTS = [
+    ("test-fluxo11-parity-matrix", "tests/f11_parity_matrix.sh"),
     ("test-comecar", "tests/comecar.sh"),
     ("test-acentos", "tests/acentos.sh"),
+    ("test-idiomas-printf", "tests/idiomas_printf.sh"),
+    ("test-plataforma-ifdefs", "tests/plataforma_ifdefs.sh"),
+    ("test-persistencia-abort", "tests/persistencia_abort.sh"),
+    ("test-dvr-corrompido", "tests/dvr_corrompido.sh"),
+    ("test-ass-fonte-disco", "tests/ass_fonte_disco.sh"),
+    ("test-parsers-adversarial", "tests/parsers_adversarial.sh"),
+    ("test-fuzzhostil218", "tests/fuzzhostil218.sh"),
+    ("test-rede-ios-bin", "tests/rede_ios_bin.sh"),
+    ("test-hist-semlogin", "tests/hist_semlogin.sh"),
+    ("test-js-int-sat", "tests/js_int_sat.sh"),
+    ("test-diariosimkl", "tests/diariosimkl.sh"),
+    ("test-epg-extra-oom", "tests/epg_extra_oom.sh"),
+    ("test-tex-ticks-wrap", "tests/tex_ticks_wrap.sh"),
+    ("test-lunaapp-vida", "tests/lunaapp_vida.sh"),
+    ("test-colordem-bench", "tests/colordem_bench.sh"),
     ("test-varredura-includes", "tests/varredura_includes.sh"),
+    # Regressoes eternizadas nas rodadas #1262-#1273 (custo total medido no
+    # host: ~7 s) — transporte/retry do login, XMLTV hostil, overflow de
+    # distribuicao de episodios, traversal de dados e esquemas de URL.
+    ("test-login418", "tests/login418.sh"),
+    ("test-xmltv-entidade", "tests/xmltv_entidade.sh"),
+    ("test-epdist-overflow", "tests/epdist_overflow.sh"),
+    ("test-dados-traversal", "tests/dados_traversal.sh"),
+    ("test-rede-esquemas", "tests/rede_esquemas.sh"),
+    ("test-musica-hostil", "tests/musica_hostil.sh"),
 ]
 MACOS_REGRESSION_TESTS = [
     ("test-acentos", "tests/acentos.sh"),
@@ -522,6 +547,7 @@ def audit_diff_hex(repo, base_rev, base_err, strict_hex, env):
     diff = subprocess.run(
         ["git", "-c", "diff.suppressblankempty=false", "-C", str(repo), "diff", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--no-ext-diff", base_rev, "--", *SOURCE_DIFF_GLOBS, *HEX_EXCLUDED_PATHSPECS],
         text=True,
+        errors="replace",
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,

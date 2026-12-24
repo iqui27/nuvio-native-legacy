@@ -1,9 +1,12 @@
 #!/bin/bash
-export TMPDIR="${TMPDIR:-/tmp}"
-TMPDIR="${TMPDIR%/}"
-# Ordem das fileiras da home. Sem SDL, sem rede e sem disco: fileiras.c so fala
-# com dados_gravar/dados_ler, e o teste os substitui por dubles.
 set -eu
+base="${TMPDIR:-/tmp}"
+base="${base%/}"
+tdir=$(mktemp -d "$base/nuvio-fileiras.XXXXXX")
+trap 'rm -rf "$tdir"' EXIT
+export TMPDIR="$tdir"
+# Ordem das fileiras da home. Sem SDL e sem rede; os dubles de dados_gravar/
+# dados_ler usam arquivos num TMPDIR exclusivo porque a producao recarrega antes de mutar.
 cd "$(dirname "$0")/.."
 flags=()
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi

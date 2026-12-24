@@ -280,7 +280,13 @@ void gfx_rect(GfxRect r, GLuint t, GfxModo m, float a, float b, float c, float d
   (void)r; (void)t; (void)m; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h;
 }
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) { (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca; }
+void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) { (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca; }
+void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio, float cr, float cg, float cb, float ca, GfxRect painel, float raioPx, float alfaPainel) {
+  (void)s; (void)foco; (void)parx; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca; (void)painel; (void)raioPx; (void)alfaPainel;
+}
 void gfx_veu_css(GfxRect r, int b, float s, float c, float a) { (void)r; (void)b; (void)s; (void)c; (void)a; }
+void menu_avatar(float x, float y, float size, float alpha) { (void)x; (void)y; (void)size; (void)alpha; }
+void menu_avatar_d21(float x, float y, float size, float alpha) { (void)x; (void)y; (void)size; (void)alpha; }
 GLuint gfx_desfocado(GLuint t, const char *k) { (void)t; (void)k; return 0; }
 float gfx_tex_aspect_atual = 0.0f;
 GLuint tex_obter_larg(const char *u, float w) { (void)u; (void)w; return 0; }
@@ -292,7 +298,14 @@ TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
   return l;
 }
 TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) {
-  (void)w; return txt_linha(e, s, r, g, b, a);
+  if (e == TXT_G21B && s && c_nBotoes < (int)(sizeof c_botoes / sizeof c_botoes[0])) {
+    BotaoDesenhado *bd = &c_botoes[c_nBotoes++];
+    snprintf(bd->rotulo, sizeof bd->rotulo, "%s", s);
+    bd->icone[0] = 0;
+    bd->foco = (r < 128) ? 1.0f : 0.0f;
+    bd->x = 0.0f; bd->y = 0.0f; bd->w = w; bd->h = 60.0f;
+  }
+  return txt_linha(e, s, r, g, b, a);
 }
 int txt_largura(TxtEstilo e, const char *s) { (void)e; return s ? (int)strlen(s) * 10 : 0; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float ld, float a, int ml) {
@@ -321,11 +334,47 @@ int plrui_tinta(void) { return 16; }
 void ilhaacao_feita(const IlhaAcao *a) { (void)a; }
 void plrilha_pedir(const PlrIlhaPedido *p) { (void)p; }
 void plrilha_relogio(float a, double f) { (void)a; (void)f; }
+void plrilha_hora_atual(char *h, size_t n) { if (h && n) snprintf(h, n, "21:20"); }
 void plrilha_velocidade(int c) { (void)c; }
 void plrilha_titulo(const char *t) { (void)t; }
 int plrilha_direita(void) { return 0; }
+int plrilha_rect(GfxRect *r) { (void)r; return 0; }
 void plrilha_esconder(void) {}
 float plrilha_corpo_alfa(void) { return 1.0f; }
+
+void central_definir_origem_opcoes(int ativo) { (void)ativo; }
+int  central_consumir_retorno_opcoes(void) { return 0; }
+void estatvivo_abrir(void) {}
+void estatvivo_fechar(void) {}
+int  estatvivo_aberto(void) { return 0; }
+int  estatvivo_fixado(void) { return 0; }
+void playinfo_open(void) {}
+int  modal21_p5_abrir(Modal21P5 *m, int forma, GfxRect origem, float rOrigem, GfxRect destino, float rDestino, int origemOculta, int viaOk, int reduzida) {
+  (void)m; (void)forma; (void)origem; (void)rOrigem; (void)destino; (void)rDestino; (void)origemOculta; (void)viaOk; (void)reduzida; return 0;
+}
+int  modal21_p5_fechar(Modal21P5 *m) { (void)m; return 0; }
+int  modal21_p5_pode_ativar(const Modal21P5 *m) { (void)m; return 1; }
+int  modal21_p5_evento(Modal21P5 *m, const SDL_Event *e, int *acaoAtivar, int *acaoVoltar) { (void)m; (void)e; (void)acaoAtivar; (void)acaoVoltar; return 0; }
+int  xtream_e_id(const char *id) { (void)id; return 0; }
+int  partes_ponto_pegar(const char *alvo, const char *conta, int perfil, PartesPonto *p) { (void)alvo; (void)conta; (void)perfil; (void)p; return 0; }
+int  video_decoder_anunciou(void) { return 0; }
+int  video_dv_candidato(const char *url) { (void)url; return 0; }
+void video_dv_tela(int cobrindo) { (void)cobrindo; }
+void dvtela_definir_arte(const char *url) { (void)url; }
+void dvtela_entrar(Uint32 agora) { (void)agora; }
+void intro_trocar_fonte(void) {}
+double intro_creditos_seg_previa(int *previa) { if (previa) *previa = 0; return -1.0; }
+int  intro_creditos_substitui_capitulo(double capitulo, double alternativa) { (void)capitulo; (void)alternativa; return 0; }
+int  cred_capitulo_alem_do_fim(const CredEntrada *e) { (void)e; return 0; }
+double seekr_encaixe(double posSeg, double de, double ate) { (void)de; (void)ate; return posSeg; }
+int  posplay_visivel(void) { return 0; }
+int  posplay_quer_play_pause(void) { return 0; }
+int  reacao_p5c_abrir(const CatItem *ci, int ehSerie, int temporada, int episodio) { (void)ci; (void)ehSerie; (void)temporada; (void)episodio; return 0; }
+int  reacao_p5c_ativa(void) { return 0; }
+void ilha_avisar_ex(const IlhaAvisoEx *a) { (void)a; }
+int  mkvass_preparo_adotar(MkvassPreparo **preparo, const char *url, double fracInicio) { (void)preparo; (void)url; (void)fracInicio; return 0; }
+int  video_tpk_queimar_tardio_ok(void) { return 0; }
+double tbr_correcao(void) { return 0.0; }
 
 int addonguia_aberto(void) { return 0; }
 int juntos_no_player(void) { return 0; }
@@ -342,6 +391,7 @@ int posplay_evento(const SDL_Event *e) { (void)e; return 0; }
 void posplay_fechar(void) {}
 int posplay_abrir_relacionados(int i) { (void)i; return 0; }
 int pausao_visivel(void) { return 0; }
+float pausao_anim_alfa(void) { return 0.0f; }
 void pausao_fechar(void) {}
 void pausao_dispensar(void) {}
 void pausao_activity(void) {}
@@ -723,8 +773,8 @@ static void testar_veredito_3_botoes_e_fontes(void) {
   desenharCartao();
   assert(c_nBotoes == 3);
   assert(!strcmp(c_botoes[0].rotulo, FT_ACAO_PROXIMA_FONTE) && c_botoes[0].foco == 1.0f);
-  assert(!strcmp(c_botoes[1].rotulo, "Abrir Fontes") && c_botoes[1].foco == 0.0f);
-  assert(!strcmp(c_botoes[2].rotulo, "Voltar") && c_botoes[2].foco == 0.0f);
+  assert(!strcmp(c_botoes[1].rotulo, "Fontes") && c_botoes[1].foco == 0.0f);
+  assert(!strcmp(c_botoes[2].rotulo, "Nuvio Sense") && c_botoes[2].foco == 0.0f);
   assert(c_nAlvos == 3);
 
   // D-pad Esquerda/Direita 0 <-> 1 <-> 2 sem beco.
@@ -757,21 +807,16 @@ static void testar_veredito_3_botoes_e_fontes(void) {
   assert(player_fonte_falhou() == 0);
 #endif
 
-  // OK no 2 volta (desktop sai do player; Android #409 volta as fontes).
+  // OK no 2 aciona "Nuvio Sense" (P6a: pede o Palco Sense sem sair nem abrir fontes).
   player_abrir(0, NULL);
   player_erro_fonte();
   assert(erroBotoesN() == 3);
   tecla(SDLK_RIGHT);
   tecla(SDLK_RIGHT); assert(erroBotao == 2);
   tecla(SDLK_RETURN);
-#ifdef NV_ANDROID
-  assert(player_pediu_fontes() == 1);
-  assert(player_fonte_falhou() == 0);
-  assert(player_quer_sair() == 0);
-#else
-  assert(player_quer_sair() == 1);
+  assert(player_pediu_sense() == 1);
   assert(player_pediu_fontes() == 0);
-#endif
+  assert(player_quer_sair() == 0);
   player_encerrar();
   puts("ok  cartao 3 botoes: foco 0, Esquerda/Direita 0<->1<->2, OK 0/1/2");
 }
@@ -816,8 +861,11 @@ static void testar_acoes_fonte_dv_dts_menor(void) {
     farol_teste_fatos(&casos[i].fx);
     player_abrir(0, NULL);
     player_erro_fonte();
-    assert(erroBotoesN() == 3);
+    // P6a com outra fonte disponivel + acao especifica do Farol:
+    // 0 = Proxima fonte, 1 = acao do Farol, 2 = Fontes, 3 = Nuvio Sense.
+    assert(erroBotoesN() == 4);
     assert(erroFarolAcao == casos[i].acao);
+    tecla(SDLK_RIGHT); assert(erroBotao == 1);
     tecla(SDLK_RETURN);
     int idx = -1;
     assert(stream_farol_troca_escolheu(&idx) == 1 && idx == casos[i].expectedIdx);
@@ -839,8 +887,8 @@ static void testar_acoes_fonte_dv_dts_menor(void) {
     player_abrir(0, NULL);
     player_erro_fonte();
     erroFarolAcao = FAROL_A_FONTE_SEM_DV;
-    erroBotao = 0;
-    assert(erroBotoesN() == 3);
+    erroBotao = 1;
+    assert(erroBotoesN() == 4);
     tecla(SDLK_RETURN);
     int idx = -1;
     assert(stream_farol_troca_escolheu(&idx) == 1 && idx == 1);
@@ -967,8 +1015,8 @@ static void testar_prioridades_e_legado(void) {
   assert(erroFarolAcao == FAROL_A_NENHUMA);
   desenharCartao();
   assert(c_nBotoes == 2);
-  assert(!strcmp(c_botoes[0].rotulo, "Abrir Fontes"));
-  assert(!strcmp(c_botoes[1].rotulo, "Voltar"));
+  assert(!strcmp(c_botoes[0].rotulo, "Fontes"));
+  assert(!strcmp(c_botoes[1].rotulo, "Nuvio Sense"));
   player_encerrar();
 
   // 2) FAROL_C_NADA_ACHADO: texto legado vazio (cartao usa frases genericas) e 2 botoes.
@@ -986,12 +1034,12 @@ static void testar_prioridades_e_legado(void) {
   tecla(SDLK_RETURN);
   assert(player_pediu_fontes() == 1);
 
-  // Voltar no cartao legado (2 botoes) sempre sai do player (Android inclusive).
+  // Nuvio Sense no cartao sem acao primaria (2 botoes) pede o Sense sem sair.
   player_abrir(0, NULL);
   player_erro_fonte();
   tecla(SDLK_RIGHT); assert(erroBotao == 1);
   tecla(SDLK_RETURN);
-  assert(player_quer_sair() == 1 && !player_pediu_fontes());
+  assert(player_pediu_sense() == 1 && !player_quer_sair() && !player_pediu_fontes());
   player_encerrar();
 
   // 3) player_erro_fonte_motivo preserva texto explicito e erroFarolAcao.

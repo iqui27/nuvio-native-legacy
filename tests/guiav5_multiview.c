@@ -110,6 +110,221 @@ static void app_frame(void) {
   if (g5ui_multiview_channel(&it)) { main_requests++; player_marcar_canal(&it); }
 }
 
+/* Promotion refused by the account cap: a ready frame of the OLD main channel
+ * must not confirm the NEW one. The previous slot survives until the refusal. */
+static void mv_test_promocao_recusada(void) {
+  CatItem pc = {0};
+  snprintf(pc.imdb, sizeof pc.imdb, "%s", M1);
+  snprintf(pc.tipo, sizeof pc.tipo, "channel");
+  cat_definir(&pc, 1);
+  VideoSimulacao vs = {0};
+  vs.aceita = 1; vs.pronto = 1; vs.tocando = 1; vs.ativaAoTocar = 1; vs.duracao = 600.0;
+  video_simular(&vs);
+  player_abrir(0, "http://m3u.invalid/1.m3u8");
+  player_marcar_canal(&pc);
+  player_minimizar_para_guia(48, 128, 900, 506);
+  assert(player_mini_no_guia_ativo() && video_pronto() && !strcmp(player_id_canal(), M1));
+
+  g5ui_close(); g5ui_open("multiview-2");
+  assert(!pick(0, M1));
+  tick(1); app_frame(); tick(1);
+  assert(!pick(1, X2));
+  tick(1);
+
+  acc3_used = 1;
+  assert(mv_quick_audio_slot(1) && mv_main == 1 && mv_main_prev == 0);
+  tick(1);
+  assert(mv_main_prev == 0);
+  assert(mvctl.slot[1].estado == G5_MV_ABRINDO);
+  int before = main_requests;
+  app_frame();
+  assert(main_requests == before && !strcmp(screen, "multiview-limite"));
+  tick(1);
+  assert(mv_main == 0 && mv_main_prev == -1);
+
+  pg_tras();
+  acc3_used = 0;
+  player_encerrar();
+  video_simular(NULL);
+  g5ui_close();
+}
+
+static void mv_t1c_key(SDL_Keycode k, int repeat) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  e.type = SDL_KEYDOWN;
+  e.key.keysym.sym = k;
+  e.key.repeat = (Uint8)(repeat ? 1 : 0);
+  g5ui_event(&e);
+  if (!repeat) {
+    e.type = SDL_KEYUP;
+    g5ui_event(&e);
+  }
+}
+
+static void mv_t1c_test_fluxo05(void) {
+  /* M-01..M-03: exact TV canvas (48, 128, 1824, 904, gap 24) 16:9 coordinates. */
+  G5MvRect rs[4];
+  assert(g5_mv_layout(2, 48.0f, MV_AREA_Y, 1824.0f, MV_AREA_H, 24.0f, rs) == 2);
+  assert(fabsf(rs[0].x - 48.0f) < 0.01f && fabsf(rs[0].y - 252.0f) < 0.01f &&
+         fabsf(rs[0].w - 900.0f) < 0.01f && fabsf(rs[0].h - 506.25f) < 0.01f);
+  assert(fabsf(rs[1].x - 972.0f) < 0.01f && fabsf(rs[1].y - 252.0f) < 0.01f &&
+         fabsf(rs[1].w - 900.0f) < 0.01f && fabsf(rs[1].h - 506.25f) < 0.01f);
+
+  assert(g5_mv_layout(3, 48.0f, MV_AREA_Y, 1824.0f, MV_AREA_H, 24.0f, rs) == 3);
+  assert(fabsf(rs[0].x - 48.0f) < 0.01f && fabsf(rs[0].y - 200.0f) < 0.01f &&
+         fabsf(rs[0].w - 1200.0f) < 0.01f && fabsf(rs[0].h - 675.0f) < 0.01f);
+  assert(fabsf(rs[1].x - 1272.0f) < 0.01f && fabsf(rs[1].y - 200.0f) < 0.01f &&
+         fabsf(rs[1].w - 600.0f) < 0.01f && fabsf(rs[1].h - 337.5f) < 0.01f);
+  assert(fabsf(rs[2].x - 1272.0f) < 0.01f && fabsf(rs[2].y - 600.0f) < 0.01f &&
+         fabsf(rs[2].w - 600.0f) < 0.01f && fabsf(rs[2].h - 337.5f) < 0.01f);
+
+  assert(g5_mv_layout(4, 48.0f, MV_AREA_Y, 1824.0f, MV_AREA_H, 24.0f, rs) == 4);
+  assert(fabsf(rs[0].x - 164.0f) < 0.01f && fabsf(rs[0].y - 128.0f) < 0.01f &&
+         fabsf(rs[0].w - 784.0f) < 0.01f && fabsf(rs[0].h - 441.0f) < 0.01f);
+  assert(fabsf(rs[1].x - 972.0f) < 0.01f && fabsf(rs[1].y - 128.0f) < 0.01f);
+  assert(fabsf(rs[2].x - 164.0f) < 0.01f && fabsf(rs[2].y - 591.0f) < 0.01f);
+  assert(fabsf(rs[3].x - 972.0f) < 0.01f && fabsf(rs[3].y - 591.0f) < 0.01f);
+
+  /* M-04: singular/plural hardware & source limit i18n copy (1 vs N). */
+  char buf[160];
+  mv_txt_decoders(1, buf, sizeof buf);
+  assert(!strcmp(buf, i18n("Esta TV reproduz um canal por vez")));
+  mv_txt_decoders(3, buf, sizeof buf);
+  assert(strstr(buf, "3") && !strstr(buf, "canal(is)"));
+  mv_txt_fonte_cap(1, buf, sizeof buf);
+  assert(!strcmp(buf, i18n("Esta fonte permite 1 tela")));
+  mv_txt_fonte_cap(2, buf, sizeof buf);
+  assert(strstr(buf, "2") && !strstr(buf, "tela(s)"));
+
+  /* T8: normal 320 ms B(p), mid-flight retarget without jump, reduced motion snap + 120 ms fade. */
+  int prev_red = anim_politica_reduzida;
+  anim_politica_reduzida = 0;
+  decoder_limit = 2;
+  g5ui_close();
+  g5ui_open("multiview-2");
+  mv_main = 0;
+  assert(!pick(0, M1));
+  assert(!pick(1, M2));
+  tick(2); app_frame();
+  assert(fabsf(mv_frame_rect[0].w - 900.0f) < 0.05f);
+
+  /* Switch 2 -> 3 (T8): at dt=0 still 900, at dt=60 ms matches B(60/320) -> 1096.5658. */
+  activate(801);
+  assert(mode == 3 && !strcmp(screen, "multiview-3") && focus == 801);
+  assert(fabsf(mv_frame_rect[0].w - 900.0f) < 0.05f);
+  assert(mv_born[2] == now_ms);
+  now_ms += 60;
+  g5ui_update();
+  assert(fabsf(mv_frame_rect[0].w - 1096.5658f) < 0.1f);
+  {
+    float mx, my, mw, mh;
+    g5ui_multiview_rect(&mx, &my, &mw, &mh);
+    assert(fabsf(mx - mv_frame_rect[mv_main].x) < 0.01f &&
+           fabsf(mw - mv_frame_rect[mv_main].w) < 0.01f);
+    assert(decoder_rect[0].x == (int)mv_frame_rect[1].x &&
+           decoder_rect[0].w == (int)mv_frame_rect[1].w);
+  }
+  /* Mid-flight retarget 3 -> 4 at 60 ms: zero jump at retarget instant, settles at 784x441. */
+  float w_mid = mv_frame_rect[0].w;
+  activate(802);
+  assert(mode == 4 && !strcmp(screen, "multiview-4"));
+  assert(fabsf(mv_frame_rect[0].w - w_mid) < 0.05f);
+  now_ms += 320;
+  g5ui_update();
+  assert(fabsf(mv_frame_rect[0].x - 164.0f) < 0.05f &&
+         fabsf(mv_frame_rect[0].w - 784.0f) < 0.05f &&
+         fabsf(mv_frame_rect[0].h - 441.0f) < 0.05f);
+
+  /* Reduced motion: boxes snap immediately; new slot fade runs for F05_DUR_REDUZIDO_MS (120 ms). */
+  anim_politica_reduzida = 1;
+  activate(800);
+  assert(mode == 2 && fabsf(mv_frame_rect[0].w - 900.0f) < 0.05f);
+  activate(801);
+  assert(mode == 3 && fabsf(mv_frame_rect[0].w - 1200.0f) < 0.05f);
+  assert(mv_born[2] == now_ms);
+  anim_politica_reduzida = prev_red;
+
+  /* M-02 navigation tie-breaker (A -> B -> C -> A -> C -> B -> A -> B) & top bar guard. */
+  focus = 0; nav = -1;
+  mv_t1c_key(SDLK_RIGHT, 0); assert(focus == 1);
+  mv_t1c_key(SDLK_DOWN, 0);  assert(focus == 2);
+  mv_t1c_key(SDLK_LEFT, 0);  assert(focus == 0);
+  mv_t1c_key(SDLK_RIGHT, 0); assert(focus == 2); /* remembers C */
+  mv_t1c_key(SDLK_UP, 0);    assert(focus == 1);
+  mv_t1c_key(SDLK_LEFT, 0);  assert(focus == 0);
+  mv_t1c_key(SDLK_RIGHT, 0); assert(focus == 1); /* remembers B */
+  mv_t1c_key(SDLK_UP, 0);    assert(focus == 805 && nav == -1);
+  mv_t1c_key(SDLK_RIGHT, 0); assert(focus == 806 && nav == -1);
+  mv_t1c_key(SDLK_UP, 0);    assert(focus == 806 && nav == -1); /* never enters legacy nav */
+
+  /* Single audio enforcement via hotkey + key repeat blocked. */
+  mv_main = 0; focus = 1;
+  mv_t1c_key(SDLK_a, 1); /* repeat ignored */
+  assert(mv_main == 0);
+  mv_t1c_key(SDLK_a, 0);
+  assert(mv_main == 1 && mv_main_prev == 0);
+  mv_main = 0; tick(2); app_frame();
+
+  /* Single HW plane (video_mv_max()==0): never opens extra decoder on 2nd box. */
+  decoder_limit = 0;
+  tick(2);
+  assert(!opened[0] && mv_disp[1] == G5_MV_SEM_DECODER);
+  decoder_limit = 2;
+  tick(2);
+  assert(opened[0] && mv_disp[1] == G5_MV_TOCANDO);
+
+  /* M-05: source-limit replacement on empty slot replaces non-main slot of that source. */
+  assert(!pick(1, X1));
+  memset(&mv_items[2], 0, sizeof mv_items[2]); mv_fonte[2][0] = 0;
+  tick(2);
+  mv_target = 2; g5ui_open("multiview-escolher");
+  {
+    int r = pick_row(X2);
+    assert(r >= 0 && picks[r].disabled && picks[r].cap == 1);
+    activate(900 + r);
+  }
+  assert(!strcmp(screen, "multiview-3") && focus == 1);
+  assert(!strcmp(mv_items[1].id, X2) && mv_items[2].id[0] == 0);
+
+  /* M-05: Back from picker restores empty slot focus without filling it. */
+  focus = 2; activate(2);
+  assert(!strcmp(screen, "multiview-escolher") && mv_target == 2);
+  mv_t1c_key(SDLK_ESCAPE, 0);
+  assert(!strcmp(screen, "multiview-3") && focus == 2 && mv_items[2].id[0] == 0);
+
+  /* M-06: Island T5 slot actions — non-main opens on 852, main opens on 854 (no 852). */
+  mv_main = 0; focus = 1; activate(1);
+  assert(!strcmp(screen, "multiview-slot") && focus == 852);
+  mv_t1c_key(SDLK_DOWN, 0); assert(focus == 854);
+  mv_t1c_key(SDLK_DOWN, 0); assert(focus == 850);
+  mv_t1c_key(SDLK_UP, 0);   assert(focus == 854);
+  mv_t1c_key(SDLK_UP, 0);   assert(focus == 852);
+  activate(852); /* Tornar principal -> audio moves to slot 1, returns to multiview-3 focused on 1 */
+  assert(!strcmp(screen, "multiview-3") && mv_main == 1 && focus == 1);
+  activate(1);   /* Now main slot -> opens on 854 (Tela cheia), 852 omitted */
+  assert(!strcmp(screen, "multiview-slot") && focus == 854);
+  mv_t1c_key(SDLK_UP, 0); assert(focus == 854); /* cannot focus 852 */
+  mv_t1c_key(SDLK_ESCAPE, 0);
+  assert(!strcmp(screen, "multiview-3") && focus == 1);
+
+  /* Shrink 4 -> 2 with focus on 4th slot (3) and audio on 3: clamps safely. */
+  activate(802); now_ms += 350; g5ui_update();
+  assert(mode == 4);
+  mv_main = 3; focus = 3;
+  activate(800); now_ms += 350; g5ui_update();
+  assert(mode == 2 && mv_main < 2 && (focus == 800 || (focus >= 0 && focus < 2)));
+  /* Remove main slot via M-06 (853) promotes remaining filled slot cleanly. */
+  mv_main = 0; focus = 0; activate(0);
+  assert(!strcmp(screen, "multiview-slot") && focus == 854);
+  activate(853);
+  assert(!strcmp(screen, "multiview-2") && mv_items[0].id[0] == 0 && mv_main == 1);
+
+  /* Exit Multiview via Back stops all extra decoders cleanly. */
+  mv_t1c_key(SDLK_ESCAPE, 0);
+  assert(!opened[0] && !opened[1]);
+}
+
 int main(void) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
   dados_iniciar(getenv("NUVIO_DADOS"));
@@ -178,7 +393,13 @@ int main(void) {
   assert(main_requests == base_main && opened[0] && opened[1]);
   assert(mv_disp[1] == G5_MV_TOCANDO && mv_disp[2] == G5_MV_TOCANDO);
 
-  puts("PASS: multiview per-account caps, source-scoped main gate, M3U slots with headers, 120 s no reopen");
+  /* Promocao recusada pela conta: a prontidao do canal antigo nao confirma o novo. */
+  mv_test_promocao_recusada();
+
+  /* Fluxo 05 Trilha 1C: M-01..M-06, T8 normal/reduced, limits 1 vs N, single audio. */
+  mv_t1c_test_fluxo05();
+
+  puts("PASS: multiview per-account caps, source-scoped main gate, M3U slots with headers, 120 s no reopen, Fluxo 05 M-01..M-06 + T8");
   SDL_Quit();
   return 0;
 }

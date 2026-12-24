@@ -33,10 +33,13 @@ void  legendasui_abrir(void);
 int   legendasui_mais(void);
 // 1 while the versions list of one language row is open (#202).
 int   legendasui_versoes(void);
-enum { LEGUI_NADA = 0, LEGUI_TRATADO, LEGUI_FECHAR, LEGUI_ESTILO };
+enum { LEGUI_NADA = 0, LEGUI_TRATADO, LEGUI_FECHAR, LEGUI_ESTILO, LEGUI_AUDIO };
 int   legendasui_evento(const SDL_Event *e);
 float legendasui_altura(void);
 void  legendasui_corpo(GfxRect corpo, float a);
+// A pagina de agora (raiz, todas, versoes...) e o desenho de uma pagina que esta saindo.
+int   legendasui_pagina(void);
+void  legendasui_corpo_de(int pagina, GfxRect corpo, float a);
 // Media change (faixas_reiniciar): drops the second subtitle and the focus.
 void  legendasui_reiniciar(void);
 // Tests (#99 pointer): focused row index (-1 = panel closed), and the "Usar
@@ -83,6 +86,15 @@ typedef struct {
   void *u;
 } LegendasSyncProvider;
 void legendasui_definir_sync(const LegendasSyncProvider *p);
+// Manual online subtitle search (F11-10): triggers addon search in-place
+// without closing the sheet. A NULL provider falls back to
+// addons_legendas_reiniciar() on VOD (hidden on live channels).
+typedef struct {
+  void (*buscar)(void *u);
+  int  (*buscando)(void *u);
+  void *u;
+} LegendasBuscaProvider;
+void legendasui_definir_busca(const LegendasBuscaProvider *p);
 // Opaque identity of what each slot shows ("" = none / not yet active).
 const char *legendasui_slot_identidade(int slot);
 // 1 when the main subtitle is an embedded ASS Signs & Songs track (06/11): the

@@ -27,7 +27,7 @@
 // de onde saiu; Voltar cancela a consulta em curso e, sem consulta, fecha e
 // devolve a tela de origem com o foco dela intocado.
 //
-// Desenho: sem FBO, sem blur, sem textura alem do cache de cartazes;
+// Desenho: Palco Sense e arte do cache. Sólido sem blur;
 // animacoes reduzidas desligam toda mola. Nenhum titulo, perfil ou gosto em
 // log — este modulo nao loga.
 #ifndef NV_FAROLCOMPARA_H
@@ -67,6 +67,8 @@ typedef struct {
   char    amigos[FCMP_CEL_TAM];
   int     nFontes;
   FarolInfoFonte fontes[FCMP_FONTE_MAX];
+  char    backdrop[FCMP_URL_TAM];  // arte horizontal opcional
+  int     afinidadePct;           // 1..100 quando medida pelo chamador
 } FarolCompItem;
 
 // ------------------------------------------------------------ abertura
@@ -86,6 +88,9 @@ int  farolcompara_abrir_cena(const char *json, const FarolCompItem *itens, int n
 // (usa a nota como pontuacao). Nao vai a rede.
 int  farolcompara_abrir_titulos(const int *catIndices, int n,
                                 const int32_t *pontos, int tempoMin);
+// O Comparar de Achados usa a camada do Resolver para manter a origem e o foco.
+int farolcompara_abrir_achados(const int *catIndices, int n);
+int farolcompara_desenhar_achados(float a);
 void farolcompara_fechar(void);
 
 // ------------------------------------------------------------ casca (app.c)
@@ -110,6 +115,7 @@ int  farolcompara_tem_eixo(int eixo);
 int  farolcompara_celula(int col, int eixo, char *dst, size_t cap);
 int  farolcompara_botao_visivel(void);
 int  farolcompara_consultando(void);
+int  farolcompara_pronto_nesta_tv(const char *ref);  // só confirma fontes conhecidas
 int  farolcompara_qualidade_consultada(int col);
 
 // Memoria da sessao: fontes de um titulo ja consultadas (outra tela pode

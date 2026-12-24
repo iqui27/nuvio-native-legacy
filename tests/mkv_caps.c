@@ -264,6 +264,20 @@ int main(void) {
     { CAPS({0, "Chapter 1"}, {600, "Chapter 2"}, {1200, "Chapter 3"});
       ns = mkv_segmentos(c, nc, 1400, s, 6);
       ok(ns == 0, "capitulos sem nome util: nenhum segmento"); }
+    // TASK-232: pos-creditos antes dos creditos + credits + pos-creditos ALEM
+    // da duracao. O realinhamento (pos-creditos tem de vir depois dos creditos)
+    // nao pode ressuscitar o capitulo recusado na selecao — saia um segmento
+    // com fim < inicio (6000 -> 5000).
+    { CAPS({100, "Post-Credits"}, {4000, "Credits"}, {6000, "Post-Credits"});
+      ns = mkv_segmentos(c, nc, 5000, s, 6);
+      { int invertida = 0, ii;
+        for (ii = 0; ii < ns; ii++) if (s[ii].fim > 0.0 && s[ii].fim <= s[ii].inicio) invertida = 1;
+        ok(!invertida, "realinhamento nao ressuscita pos-creditos recusada (fim < inicio)"); }
+      ok(!ACHA(MKV_SEG_POSCRED), "sem pos-creditos valida, nenhuma e emitida"); }
+    { CAPS({100, "Post-Credits"}, {4000, "Credits"}, {4500, "Post-Credits"});
+      ns = mkv_segmentos(c, nc, 5000, s, 6);
+      ok(ACHA(MKV_SEG_POSCRED) && ACHA(MKV_SEG_POSCRED)->inicio == 4500,
+         "pos-creditos valida depois dos creditos segue entrando"); }
 #undef CAPS
 #undef ACHA
   }

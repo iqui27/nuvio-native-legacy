@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+int ajustes_cw_concluido(void) { return 80; }
 
 int ajustes_idioma_ingles(void) { return 0; }
 int ajustes_idioma(void) { return 0; }

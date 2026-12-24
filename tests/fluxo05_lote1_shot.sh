@@ -10,7 +10,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-f05l1.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 sources=()
 for source in src/*.c src/dts/*.c; do
-  case "$source" in src/main.c|src/guiav5ui.c|src/guia.c) continue;; esac
+  case "$source" in src/main.c|src/guiav5ui.c|src/guia.c|src/perfis.c) continue;; esac
   sources+=("$source")
 done
 if [ "$(uname)" = Darwin ]; then

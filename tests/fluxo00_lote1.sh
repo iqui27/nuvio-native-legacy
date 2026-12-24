@@ -18,3 +18,9 @@ if [ "$(uname -s)" = Darwin ]; then gc=-Wl,-dead_strip; else gc=-Wl,--gc-section
 cc "${flags[@]}" -ffunction-sections -fdata-sections $(pkg-config --cflags sdl2 SDL2_image) \
   tests/fluxo00_lote1.c src/qr.c "$gc" -o "$tmp/fluxo00-lote1" -lm
 "$tmp/fluxo00-lote1"
+# #737: as duas chamadas de blocoEstado da vista de estado do QR — a de medida
+# (desenhar=0) e a de desenho — levam as linhas de detalhe. Cair so uma e o
+# cartao nasce com a altura errada ou sem a evidencia.
+n=$(awk '/^static void desenharEstadoQr/,/^}/' src/login.c | grep -c 'blocoEstado([^;]*extra1, extra2')
+[ "$n" -eq 2 ] || { echo "fluxo00_lote1: blocoEstado sem extra1/extra2 na vista de erro ($n/2)" >&2; exit 1; }
+echo "fluxo00_lote1: detalhe do erro ligado na medida e no desenho"

@@ -1,0 +1,29 @@
+lento 12000
+falha
+espera 8000
+tecla OK
+espera 13000
+tecla CIMA
+espera 800
+tecla OK
+espera 1600
+texto algo curto sem terror
+espera 400
+tecla OK
+espera 900
+tecla VOLTAR
+espera 3000
+tecla VOLTAR
+espera 3000
+tecla BAIXO
+espera 500
+tecla BAIXO
+espera 12000
+foto i201-erro
+tecla AZUL
+espera 1800
+foto i201-reaberto
+tecla OK
+espera 1500
+foto i201-tentar
+sair

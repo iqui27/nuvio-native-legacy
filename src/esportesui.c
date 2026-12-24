@@ -20,6 +20,7 @@
 #include "horafmt.h"
 #include "memlog.h"
 #include "perfiltv.h"
+#include "f05_mov.h"
 #define NV_ESCALA_TELA
 #include "escala.h"
 #include <math.h>
@@ -89,6 +90,7 @@ static Uint32 ultimoRefresh;
 static int retornoFoco[7];
 static float retornoRolagem[7];
 static char retornoConsulta[7][160];
+static char retornoEvId[7][100], retornoEvLiga[7][80], retornoEvMod[7][32];
 static void escolherModalidade(int m);
 static CtxHold eventoHold;
 static void limparToque(void);
@@ -156,8 +158,16 @@ static void montar(void) {
   else if (foco >= nItens) foco = nItens > 0 ? nItens - 1 : 0;
 }
 static void abrir(int p) {
+  const EspEvento *evFoc = eventoFocado();
   retornoFoco[pagina] = foco; retornoRolagem[pagina] = rolagem;
   snprintf(retornoConsulta[pagina],sizeof retornoConsulta[pagina],"%s",consulta);
+  if (evFoc) {
+    snprintf(retornoEvId[pagina],sizeof retornoEvId[pagina],"%s",evFoc->id);
+    snprintf(retornoEvLiga[pagina],sizeof retornoEvLiga[pagina],"%s",evFoc->ligaId);
+    snprintf(retornoEvMod[pagina],sizeof retornoEvMod[pagina],"%s",evFoc->modalidade);
+  } else {
+    retornoEvId[pagina][0]=retornoEvLiga[pagina][0]=retornoEvMod[pagina][0]=0;
+  }
   pagina = p; foco = 0; rolagem = 0; consulta[0] = aviso[0] = 0;
 #ifdef NV_TOUCH_UI
   memset(&toqueMenu,0,sizeof toqueMenu);memset(&toqueFavoritos,0,sizeof toqueFavoritos);memset(toqueLinhas,0,sizeof toqueLinhas);
@@ -174,6 +184,7 @@ void esportesui_iniciar(void) {
   entradaTexto=esperaSoltura=0;favoritosRolagem=0;consulta[0]=aviso[0]=0;
   memset(linhasRolagem,0,sizeof linhasRolagem);memset(retornoFoco,0,sizeof retornoFoco);
   memset(retornoRolagem,0,sizeof retornoRolagem);memset(retornoConsulta,0,sizeof retornoConsulta);
+  memset(retornoEvId,0,sizeof retornoEvId);memset(retornoEvLiga,0,sizeof retornoEvLiga);memset(retornoEvMod,0,sizeof retornoEvMod);
   ctxhold_cancelar(&eventoHold);
   rolagem = menuRolagem = 0; procurando = 0; limparToque(); medidas(); montar();
   esportes_catalogo_iniciar(-1,0);
@@ -208,10 +219,27 @@ static void voltar(void) {
   int configurar=pagina==ESP_CONFIG;
   if(pagina==ESP_EVENTOS)modalidade=eventosModalidade;
   int f=retornoFoco[p];float r=retornoRolagem[p];char q[160];snprintf(q,sizeof q,"%s",retornoConsulta[p]);
+  char rid[100], rliga[80], rmod[32];
+  snprintf(rid,sizeof rid,"%s",retornoEvId[p]);
+  snprintf(rliga,sizeof rliga,"%s",retornoEvLiga[p]);
+  snprintf(rmod,sizeof rmod,"%s",retornoEvMod[p]);
   abrir(p); foco=f;rolagem=r;snprintf(consulta,sizeof consulta,"%s",q);
   if(p==ESP_TODOS){modalidade=-1;esportes_pedir_favoritos(0);if(configurar)foco=FOCO_TODOS;}
   if(telaFileiras())esportes_catalogo_iniciar(modalidade,0);
   montar();
+  if(rid[0]){
+    if(p==ESP_EVENTOS){
+      for(int i=0;i<nItens;i++){
+        const EspEvento *e=esportes_evento(indices[i]);
+        if(e && !strcmp(e->id,rid) && !strcmp(e->ligaId,rliga) && !strcmp(e->modalidade,rmod)){foco=i;break;}
+      }
+    }else if(p==ESP_TODOS && f>=FOCO_FAVORITO && f<FOCO_LINHA){
+      for(int i=0;i<esportes_favoritos_n();i++){
+        const EspEvento *e=esportes_favoritos_evento(i);
+        if(e && !strcmp(e->id,rid) && !strcmp(e->ligaId,rliga) && !strcmp(e->modalidade,rmod)){foco=FOCO_FAVORITO+i;break;}
+      }
+    }
+  }
 }
 static void agir(void) {
   if(focoLinha()) {
@@ -510,6 +538,7 @@ static const char *logoLiga(const EspEvento *e,int m) {
 #include "esportes_resultado.inc"
 static void conteudoEvento(const EspEvento *e,GfxRect r) {
   int m=modalidadeEvento(e);
+  int spoiler=ajustes_esportes_sem_spoiler() && e->estado!=0;
   float x=r.x+22,w=r.w-44;
   const char *state=i18n(e->estado==1?"Ao vivo":e->estado==2?"Encerrado":e->estado==3?e->detalhe:"Em breve");
   float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);
@@ -520,31 +549,35 @@ static void conteudoEvento(const EspEvento *e,GfxRect r) {
   logo(mark,m,(GfxRect){x,r.y+16,28,28});
   txt(TXT_ILHA_APOIO,e->liga,x+38,r.y+22,w-160,190);
   if(e->nParticipantes==2){
-    double score[2];int numeric=esp_score(e->participantes[0].pontos,&score[0])&&esp_score(e->participantes[1].pontos,&score[1]);
+    double score[2];int numeric=!spoiler&&esp_score(e->participantes[0].pontos,&score[0])&&esp_score(e->participantes[1].pontos,&score[1]);
     for(int i=0;i<2;i++){
       const EspParticipante *p=&e->participantes[i];float y=r.y+64+i*76,cr,cg,cb;
       esp_team_color(p,&cr,&cg,&cb);
       gfx_cor((GfxRect){x,y,68,68},.5f,cr*.18f+.07f,cg*.18f+.075f,cb*.18f+.086f,1);
       logo(p->logo,m,(GfxRect){x+2,y+2,64,64});
-      int dim=e->estado==2&&numeric&&score[i]<score[1-i];
+      int dim=!spoiler&&e->estado==2&&numeric&&score[i]<score[1-i];
       float scoreWidth=e->estado==1||e->estado==2?70:0;
       txt_bloco(TXT_ILHA_NOME,p->nome,dim?172:243,dim?174:242,dim?178:239,x+80,y+8,w-88-scoreWidth,32.0f,1,2);
-      if(scoreWidth)txt(strlen(p->pontos)>3?TXT_ILHA_NOME:TXT_ILHA_TITULO,p->pontos,r.x+r.w-86,y+8,64,dim?172:245);
+      if(scoreWidth){
+        const char *pts=spoiler?"–":p->pontos;
+        txt(strlen(pts)>3?TXT_ILHA_NOME:TXT_ILHA_TITULO,pts,r.x+r.w-86,y+8,64,dim?172:245);
+      }
     }
   }else txt_bloco(TXT_ILHA_NOME,e->nome,243,242,239,x,r.y+82,w,34.0f,1,3);
   char date[48];horario(e->inicio,date,sizeof date);
-  txt(TXT_ILHA_SUB,e->estado==1?e->detalhe:e->estado==3?e->detalhe:date,x+(e->estado==1?18:0),r.y+r.h-65,w-18,230);
+  const char *info=spoiler?state:(e->estado==1?e->detalhe:e->estado==3?e->detalhe:date);
+  txt(TXT_ILHA_SUB,info,x+(e->estado==1?18:0),r.y+r.h-65,w-18,230);
   txt(TXT_ILHA_APOIO,e->local,x,r.y+r.h-32,w,154);
 }
 static void linhaEvento(const EspEvento *e,GfxRect r,int selecionado){
-  plrui_cartao(r,20,1);if(selecionado)plrui_linha_foco(r,20,1);
+  plrui_cartao(r,NV_R_TILE,1);if(selecionado)plrui_linha_foco(r,NV_R_TILE,1);
   conteudoEvento(e,r);
 }
 /* Only visible cards are rendered. Cache pixels, not borrowed text/texture handles:
  * text eviction cannot invalidate a card. Focus and page motion stay live. */
 typedef struct {
   GfxMini image;EspEvento event;unsigned revision,missing;Uint32 retry;
-  float scale,textScale;int idioma,quality,glass,clock,ready;
+  float scale,textScale;int idioma,quality,glass,clock,spoiler,ready;
 } EspCardCache;
 static EspCardCache cardCache[12];static unsigned cardNext;
 void esportesui_cache_limpar(void){
@@ -556,13 +589,14 @@ void esportesui_cartao(const EspEvento *ev,GfxRect rect,int focused,int slot){
   if(gfx_mini_ativo()){linhaEvento(ev,rect,focused);return;}
   float scale=gfx_escala(),textScale=gfx_escala_txt();
   int w=(int)ceilf(rect.w*scale),h=(int)ceilf(rect.h*scale);
+  int spoiler=ajustes_esportes_sem_spoiler()?1:0;
   EspCardCache *c=NULL;
   for(int i=0;i<12;i++)if(cardCache[i].ready&&!memcmp(&cardCache[i].event,ev,sizeof *ev)){c=&cardCache[i];break;}
   if(!c)c=&cardCache[cardNext++%12];
   int dirty=!c->ready||memcmp(&c->event,ev,sizeof *ev)||c->revision!=esportes_revisao()||
     c->scale!=scale||c->textScale!=textScale||c->idioma!=ajustes_idioma()||
     c->quality!=esportes_fundo_qualidade()||c->glass!=ajustes_vidro()||c->clock!=ajustes_relogio_12h()||
-    c->image.w!=w||c->image.h!=h;
+    c->spoiler!=spoiler||c->image.w!=w||c->image.h!=h;
   if(c->missing && SDL_GetTicks()-c->retry>=250)dirty=1;
   if(dirty){
     if(!gfx_mini_alvo(&c->image,w,h)){linhaEvento(ev,rect,focused);return;}
@@ -573,23 +607,35 @@ void esportesui_cartao(const EspEvento *ev,GfxRect rect,int focused,int slot){
     gfx_mini_terminar();gfx_opacidade_grupo=opacity;
     c->event=*ev;c->revision=esportes_revisao();c->scale=scale;c->textScale=textScale;
     c->idioma=ajustes_idioma();c->quality=esportes_fundo_qualidade();c->glass=ajustes_vidro();c->clock=ajustes_relogio_12h();
+    c->spoiler=spoiler;
     c->missing=tex_n_falta!=missing||txt_pendentes!=pending;c->retry=SDL_GetTicks();c->ready=1;
   }
   Uint32 now=SDL_GetTicks();float dt=fminf((now-motion[slot].drawn)/1000.f,.05f);motion[slot].drawn=now;
-  motion[slot].focus+=(focused-motion[slot].focus)*(1-expf(-14*dt));
+  int reduz=ajustes_animacoes_reduzidas();
+  motion[slot].focus=reduz?(float)focused:(float)f05_mola1_passo(motion[slot].focus,focused?1.0:0.0,dt,F05_K_FOCO);
   float f=motion[slot].focus,k=1+.08f*f;
   GfxRect raised={rect.x-(k-1)*rect.w*.5f,rect.y-(k-1)*rect.h*.5f,rect.w*k,rect.h*k};
-  if(f>.002f)gfx_sombra_sob((GfxRect){raised.x-14,raised.y-4,raised.w+28,raised.h+32},1,0,.5f,0,0,0,.45f*f,raised,20,1);
-  plrui_cartao(raised,20,1);
-  if(f>.002f)plrui_linha_foco(raised,20,f);
-  gfx_mini_desenhar(&c->image,raised,20,1);
+  if(f>.002f)gfx_sombra_sob((GfxRect){raised.x-14,raised.y-4,raised.w+28,raised.h+32},1,0,.5f,GFX_TOK_RGB(NV_C_FLOW00_SHADOW),GFX_TOK_A(NV_C_FLOW00_SHADOW)*f,raised,NV_R_TILE,1);
+  plrui_cartao(raised,NV_R_TILE,1);
+  if(f>.002f)plrui_linha_foco(raised,NV_R_TILE,f);
+  gfx_mini_desenhar(&c->image,raised,NV_R_TILE,1);
   if(ev->estado==1){
     float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);
-    float pulse=.65f+.25f*sinf(now*.004f);
+    float pulse=reduz?1.0f:(.65f+.25f*sinf(now*.004f));
     gfx_cor((GfxRect){raised.x+22*k,raised.y+(rect.h-58)*k,7*k,7*k},.5f,ar,ag,ab,pulse);
   }
 }
 void esportesui_logo(const char *url,int sport,GfxRect rect){logo(url,sport,rect);}
+/* So a arte da modalidade, sem escurecer: o veu e o da prancha de quem chama. */
+int esportesui_fundo_limpo(GfxRect r,int m,float raioPx) {
+  if(!dirEsportes[0] || !esportes_modalidade(m) || r.h<=0)return 0;
+  int q=esportes_fundo_qualidade(),baixo=q==1 || (!q && fundoAutoBaixo);
+  char caminho[1200];snprintf(caminho,sizeof caminho,"%s/esportes/%s-%s.jpg",dirEsportes,esportes_modalidade(m)->id,baixo?"low":"high");
+  GLuint t=tex_obter_larg(caminho,baixo?fminf(r.w,320):r.w);if(!t)return 0;
+  gfx_tex_aspect_atual=tex_aspecto(caminho);
+  gfx_rect(r,t,GFX_ARTE,0,0,0,raioPx/r.h,1,1,1,1);gfx_tex_aspect_atual=0;
+  return 1;
+}
 int esportesui_fundo(GfxRect rect,int sport,int focused){return fundoCartao(rect,sport,focused);}
 static void menuModalidades(void) {
   float pos[32],larg[32],total=0;

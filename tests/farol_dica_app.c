@@ -217,6 +217,7 @@ void vertudo_abrir(const char *a, const char *b, const char *c, const char *d) {
 void vertudo_colecao(const ColFolder *f) { (void)f; }
 int vertudo_aberta(void) { return 0; }
 void vertudo_fechar_seco(void) {}
+int vertudo_tomar_titulo_tmdb(int n) { (void)n; return 0; }
 int homevazio_ativo(int n) { return n <= 0; }
 int homevazio_evento(const SDL_Event *e) { (void)e; return 0; }
 void cachearte_limpar_referencias_grupo(int g) { (void)g; }
@@ -253,6 +254,9 @@ void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca)
 TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) {
   (void)e; (void)s; (void)r; (void)g; (void)b; (void)a; (void)w;
   TxtLinha l = { 0, 40, 20, 0, 0 }; return l;
+}
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
+  (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a;
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b,
@@ -338,6 +342,8 @@ static int player_retomar_retido(const char *id, int t, int e) {
   stubPlayerAberto = 1;
   return 1;
 }
+int ilha_vivo_capa_rect(float *x, float *y, float *w, float *h) { *x = *y = *w = *h = 0; return 0; }
+void player_crescer_de(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
 int ilhacart_vivo_vale(const IlhaCartao *c) { (void)c; return stubValidIsland; }
 void ilhacart_dispensar(int c) { (void)c; }
 void ilhacart_adiar(int c) { (void)c; }

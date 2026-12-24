@@ -25,6 +25,8 @@ typedef struct {
 
 // --- de juntos.c -----------------------------------------------------------------------
 void juntosui_convite(const JuntosConvite *c);
+void juntosui_convites_limpar(void);
+void juntosui_convite_confirmado(const char *id);
 void juntosui_evento(const JsEvento *e);
 void juntosui_erro(const char *k);
 void juntosui_sala_abriu(void);
@@ -41,6 +43,10 @@ void juntosui_abrir_folha_amigos(int idxCat, int t, int e, const char (*amigos)[
 void juntosui_abrir_convidar_player(void);
 // Entrada direta sem titulo (ex.: MENU_JUNTOS): abre apenas a entrada por codigo de 6 digitos.
 void juntosui_abrir_codigo(void);
+// S-37 ocupa a tela sob a Ilha. A entrada de código a partir da folha
+// do título ou da sala continua dentro do respectivo modal.
+int  juntosui_codigo_tela(void);
+void juntosui_voltar_grupo(void);
 int  juntosui_evento_sdl(const SDL_Event *e);   // 1 = consumiu
 void juntosui_atualizar(Uint32 agora);
 void juntosui_desenhar(Uint32 agora);
@@ -49,6 +55,32 @@ int  juntosui_cobre_ilha(void);                  // 1 quando o lobby ou aviso T3
 int  juntosui_aberta(void);                      // alguma camada nossa com foco
 // Desenha relogio + avatar padrao da ilha (TEvQG) quando shared sheets (Fontes) precisam compor no header.
 void juntosui_desenhar_relogio(float rightEdge, float y, float a);
+// Hooks fortes Fluxo 10 (streams.c L-13 M1d e player.c/plrilha.c/app.c P-01..P-23).
+float  f10_streams_sala_bloco_h(void);
+void   f10_streams_sala_bloco_desenhar(float x, float y, float w, float a);
+void   f10_streams_sala_retornar_foco(void);
+int    juntosui_abrir_regua_player(void);
+void   juntosui_cancelar_pressao_foco(void);
+double juntosui_anel_carga_player(uint64_t agoraMs, double *alphaOut);
+int    juntosui_suprime_plrilha_player(void);
+// F11-31 (P12): resumo da sala para a unica Ilha ixXfD do player (V/R/B + "Sala · N")
+// e linha meta do OSD ("Sala sincronizada · anfitriao: ..."), substituindo a 2a pilula solta.
+typedef struct {
+  int ativo;
+  int nMembros;
+  int nVisiveis;
+  char iniciais[5][8];
+  char avatares[5][256];
+  char nomes[5][64];
+  char ids[5][96];
+  int online[5];
+  int carregando[5];
+  unsigned cores[5];
+  int souAnfitriao;
+  char anfitriao[64];
+  char rotuloSala[32];
+} JuntosIlhaResumo;
+int  juntosui_ilha_resumo(JuntosIlhaResumo *out);
 // "Sair da sessao" confirmado com o player aberto: 1 uma vez, e o app fecha o
 // player pelo caminho normal do VOLTAR.
 int  juntosui_pediu_fechar_player(void);
@@ -67,6 +99,7 @@ float juntosui_shot_cinema(void);
 const char *juntosui_shot_ilha(void);
 void juntosui_shot_player(int sim);
 void juntosui_shot_folha(int idx, const char *const *nomes, int n);
+void juntosui_shot_amigo(int i, const char *id, const char *avatar);
 void juntosui_shot_bolhas(void);
 void juntosui_shot_camada(int c, int f);
 float juntosui_shot_entrada(void);
@@ -76,6 +109,7 @@ int juntosui_shot_camada_atual(void);
 void juntosui_shot_arte(const char *caminho);
 void juntosui_shot_contagem(int n);
 void juntosui_shot_reset(void);
+uint64_t juntosui_shot_relogio(void);   /* relogio interno da sala, em ms */
 void juntosui_shot_hora(const char *hhmm);
 void juntosui_shot_perfil(const char *inicial);
 void juntosui_shot_meta(const char *logoCaminho, const char *metaLinha);
@@ -93,6 +127,12 @@ int juntosui_shot_t28b_ativo(void);
 int juntosui_shot_conv_modo_atual(void);
 int juntosui_shot_foco_conv_atual(void);
 int juntosui_shot_ilha_aviso_tipo(void);
+void juntosui_shot_abrir_painel(int modoQueda);
+void juntosui_shot_abrir_regua(int focoItem);
+void juntosui_shot_pausa_pedida(const char *quemId, const char *quemNome);
+void juntosui_shot_anel_pressao(int ativo, Uint32 decorridoMs);
+void juntosui_shot_ilha_aviso(int tipo, const char *rostoNome, const char *texto, int prazoS);
+void juntosui_shot_trava_abrir(void);
 #endif
 
 #endif

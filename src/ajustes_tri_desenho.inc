@@ -27,20 +27,13 @@ _Static_assert(AJS_HOME == 4 && AJS_CONTAS == 8, "triGrupo segue a ordem dos SEC
 #define TRI_LISTA_CAB  104.0f
 #endif
 
-// PALCO (referencia fisica 1920 x 1080): L=45 (ou apos a rail), R=W-48,
-// topo 119G, altura W_H-148G; pilula 104G, vão 24G, blades 500G, vão 22G, palco
-// apos 45G. A escala tipografica afeta o miolo; G = ajEscalaBase() define o quadro.
-#define TRI_P_COL       500.0f
-#define TRI_P_VAO        22.0f
+// A TV deitada desenha em pixels da prancha (1920 x 1080): triU converte para a
+// escala do texto em uso.
 static float triPx(float px) { float s = ajustes_tamanho_ajustes(); return s > 0.0f ? px / s : px; }
 static float triU(float px) { float s = ajustes_tamanho_ajustes(); return s > 0.0f ? px * ajEscalaBase() / s : px; }
-#define TRI_P_TOPO      triPx(120.0f)
-#define TRI_P_H         (NV_VTELA_H - triPx(200.0f))
+#define TRI_P_TOPO      triU(120.0f)
+#define TRI_P_H         triU(880.0f)
 static int triBladeLayout(void);
-static float triBladeLargura(void) { return triBladeLayout() ? triU(604.0f) : TRI_P_COL; }
-// triProfF (a profundidade animada em 320 ms) e o estado em
-// ajustes_tri.inc, incluido antes deste arquivo: enxergamos direto.
-
 static float triPalcoX0Phys(void) {
   return ajustes_rail_largura_fixa() > 0.0f ? fmaxf(48.0f, ajustes_conteudo_x()) : 48.0f;
 }
@@ -62,12 +55,12 @@ static float triXFim(void) {
 }
 static int triTemSecoes(void) { return !ajRetrato(); }
 
-// --- O PALCO: trajetoria unica de menu, blades e estagio -------------------------------
+// --- A TV DEITADA (ajustes_tri_pagina.inc) -------------------------------
 static int triBladeLayout(void) {
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo()) return 0;
 #endif
-  if (ajRetrato() || ajustes_layout_lista() || ajTelaCheia()) return 0;
+  if (ajRetrato() || !ajLayoutSelecionavel() || ajTelaCheia()) return 0;   // "Lista" na TV: a mesma tela, ilha larga (pgLista)
   float physAvail = (NV_LAYOUT_REAL_W - 48.0f) - triPalcoX0Phys();
   return physAvail >= 1435.0f * ajEscalaBase();
 }
@@ -76,7 +69,12 @@ static float triClamp(float v, float a, float b) { return v < a ? a : v > b ? b 
 static void r2Colunas(int nivel, GfxRect c[4]);   // ajustes_r2.inc
 static GfxRect r2ListaIlha(void);
 static int r2Nivel(void);
-static void r2Desenhar(int modal, float g0);
+static void r2Desenhar(void);
+static void r2Secoes(GfxRect c, int trilho);
+// "Lista" continua nas paginas de ajustes_tri_pagina.inc; as rotas com pagina
+// propria (Controle parental, Diagnostico) tambem, nos dois layouts.
+static int r2Ativo(void) { return triBladeLayout() && !ajustes_layout_lista(); }
+static int r2Vale(void) { return r2Ativo() && !pgUtilPagina(); }
 // Portrait reuses the section island as a grouped list, then opens its page.
 static float triIlhaTopo(void) { return triBladeLayout() ? TRI_P_TOPO : TRI_TOPO; }
 static float triBaseTela(void) {
@@ -94,11 +92,16 @@ static int triTemInsp(void) {
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo()) return 1;
 #endif
+  if (triBladeLayout()) return 1;
   if (ajustes_layout_lista() || ajRetrato()) return 0;
   return triBladeLayout() || triXFim() - triX0() - TRI_SEC_W - TRI_VAO - TRI_INSP_W - TRI_VAO >= 560.0f;
 }
+static GfxRect pgMenuR(void);      // ajustes_tri_pagina.inc
+static GfxRect pgListaIlha(void);
+static GfxRect pgInspIlha(void);
 static GfxRect triSecR(void) {
-  if (triBladeLayout()) { GfxRect c[4]; r2Colunas(r2Nivel(), c); return c[0]; }
+  if (r2Vale()) { GfxRect c[4]; r2Colunas(r2Nivel(), c); return c[0]; }
+  if (triBladeLayout()) return pgMenuR();
   return (GfxRect){ triX0(), triIlhaTopo(), ajRetrato() ? triXFim() - triX0() : triTemSecoes() ? TRI_SEC_W : 0.0f, TRI_BASE - triIlhaTopo() };
 }
 // Editores que precisam da largura do 2.0.3 (lista + painel): a ilha 3 cresce.
@@ -109,7 +112,7 @@ static int triEditorLargo(int op) {
 // A largura NAO pergunta a aj2EditorPainel/ajEmLinha: ajSegmentada mede a lista,
 // que mede esta ilha (recursao infinita). Os editores largos nunca sao "na linha".
 static GfxRect triInspR(void) {
-  if (triBladeLayout()) {
+  if (r2Vale()) {
     GfxRect c[4];
     r2Colunas(r2Nivel(), c);
     if (uxEditor == 1 && uxOp >= 0 && triEditorLargo(uxOp)) {   // editor largo: 760
@@ -118,11 +121,13 @@ static GfxRect triInspR(void) {
     }
     return c[3];
   }
+  if (triBladeLayout()) return pgInspIlha();
   float w = triTemInsp() ? (uxEditor == 1 && uxOp >= 0 && triEditorLargo(uxOp) ? 760.0f : TRI_INSP_W) : 0.0f;
   return (GfxRect){ triXFim() - w, triIlhaTopo(), w, TRI_BASE - triIlhaTopo() };
 }
 static GfxRect triIlha2R(void) {
-  if (triBladeLayout()) return r2ListaIlha();
+  if (r2Vale()) return r2ListaIlha();
+  if (triBladeLayout()) return pgListaIlha();
   float x = triX0() + (triTemSecoes() ? TRI_SEC_W + TRI_VAO : 0.0f);
   float fim = triTemInsp() ? triInspR().x - TRI_VAO : triXFim();
   return (GfxRect){ x, triIlhaTopo(), fim - x, TRI_BASE - triIlhaTopo() };
@@ -138,10 +143,10 @@ static GfxRect triListaR(void) {
 }
 static float triListaBase(void) { return TRI_BASE - 12.0f; }
 // O inspetor desenha dentro da ilha 3 com margem de 24 (a previa de 432).
-// No Palco o estagio flutua: so 8 de folga (a cena tem raio e sombra proprios).
+// Na TV a margem e a das pranchas (36).
 static GfxRect triInspMiolo(void) {
   GfxRect r = triInspR();
-  float m = triBladeLayout() ? 28.0f : 24.0f;
+  float m = r2Vale() ? 28.0f : triBladeLayout() ? 36.0f : 24.0f;
   return (GfxRect){ r.x + m, r.y + m, r.w - 2.0f * m, r.h - 2.0f * m };
 }
 
@@ -257,39 +262,17 @@ static void triPontSecaoAbrir(int i, int b) {
   (void)b;
   if (!uxEditor && i >= 0 && i <= nSecoes) { triSecFoco = i; triEntrar(i); }
 }
-// Menu condensado (104G): os rotulos de grupo somem, entao o passo deles
-// encolhe junto. Um so calculo para altura, retangulo e desenho.
-static float triSecCondK(void) {
-  return 0.0f;
-}
-static float triSecGrupoPasso(int primeiro, float condK) {
-  float cheio = (primeiro ? 0.0f : 6.0f) + 10.0f + 15.0f + 12.0f;   // 12 de respiro entre o rotulo do grupo e a primeira linha
-  float cond = primeiro ? 0.0f : 8.0f;
-  return cheio + (cond - cheio) * condK;
-}
-// Condensado, a linha tambem encolhe ate todas as secoes caberem na rail
-// (escala de texto grande: 130% deixava as tres ultimas fora da tela).
-static float triSecPasso(float condK) {
-  float ln = TRI_SEC_LN, disp, cabe;
-  int j, g = -1, nGr = 0;
-  if (condK <= 0.0f) return ln;
-#ifdef NV_DESKTOP_UI
-  if (layout_desktop_ativo()) return ln;
-#endif
-  for (j = 0; j <= nSecoes; j++) { int gj = triParental(j) ? 2 : triGrupo(j); if (gj != g) { nGr++; g = gj; } }
-  disp = triSecR().h - 24.0f - 104.0f - (nGr > 1 ? (nGr - 1) * triSecGrupoPasso(0, 1.0f) : 0.0f);
-  cabe = triClamp(disp / (float)(nSecoes + 1), 44.0f, ln);
-  return ln + (cabe - ln) * condK;
-}
+static float triSecGrupoPasso(int primeiro) { return (primeiro ? 0.0f : 6.0f) + 10.0f + 15.0f + 6.0f; }
+static float triSecPasso(void) { return TRI_SEC_LN; }
 // A altura das secoes com os rotulos de grupo (o mesmo passo do desenho).
 static float triSecoesAltura(void) {
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo()) return (nSecoes + 1) * TRI_SEC_LN + 3 * 51 + 2 * 18;
 #endif
-  float h = 0.0f, condK = triSecCondK(), passo = triSecPasso(condK); int j, g = -1;
+  float h = 0.0f, passo = triSecPasso(); int j, g = -1;
   for (j = 0; j <= nSecoes; j++) {
     int gj = triParental(j) ? 2 : triGrupo(j);
-    if (gj != g) { h += triSecGrupoPasso(g < 0, condK); g = gj; }
+    if (gj != g) { h += triSecGrupoPasso(g < 0); g = gj; }
     h += passo;
   }
   return h;
@@ -297,9 +280,7 @@ static float triSecoesAltura(void) {
 static int triSecRowRect(GfxRect ilha, int alvoJ, GfxRect *outR, GfxRect *outVp, float *outFy0, float *outFy1) {
   float topo = ilha.y + 12.0f, base = ilha.y + ilha.h - 12.0f, y;
   int j, g = -1, achou = 0;
-  int palco = triBladeLayout();
-  float condK = triSecCondK(), passo = triSecPasso(condK);
-  if (palco) topo += 104.0f;
+  float passo = triSecPasso();
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo()) topo += 12;
 #endif
@@ -310,7 +291,7 @@ static int triSecRowRect(GfxRect ilha, int alvoJ, GfxRect *outR, GfxRect *outVp,
 #ifdef NV_DESKTOP_UI
       if (layout_desktop_ativo()) { if (g >= 0) y += 18; g = gj; y += 51; } else
 #endif
-      { y += triSecGrupoPasso(g < 0, condK); g = gj; }
+      { y += triSecGrupoPasso(g < 0); g = gj; }
     }
     if (j == alvoJ) {
       float inset = ajRetrato() ? 0.0f : 14.0f;
@@ -329,40 +310,11 @@ static void triIlhaSecoesCamada(int comFundo, int comConteudo) {
   GfxRect ilha = triSecR();
   float topo = ilha.y + 12.0f, base = ilha.y + ilha.h - 12.0f, y, ar, ag, ab, total, fy0 = -1.0f, fy1 = -1.0f, alvo;
   int j, g = -1;
-  int palco = triBladeLayout();
-  float condK = triSecCondK();   // 1 = menu condensado (104G)
-  float passo = triSecPasso(condK);
-  float rotA = triClamp(1.0f - condK / 0.11f, 0.0f, 1.0f);
-  float openW = palco ? triU(380.0f) : ilha.w;
-  rotA *= rotA;
+  float passo = triSecPasso(), openW = ilha.w;
   if (ilha.w <= 0.0f) return;
   if (comFundo) ajIlha(ilha, 28.0f, 1, 0);
   if (!comConteudo) return;
   ajustes_acento(&ar, &ag, &ab);
-  if (palco) {
-    if (condK < 0.99f) {
-      const ContaPerfil *pf = perfis_item_ativo();
-      char k[160];
-      float a = rotA;
-      gfx_opacidade_grupo = a;
-      gfx_recorte(ilha.x, ilha.y, ilha.w, 104.0f);
-      if (pf && pf->nome[0]) snprintf(k, sizeof k, "Nuvio · %s", pf->nome);
-      else snprintf(k, sizeof k, "Nuvio");
-      if (!menu_pilula_titulo()) {
-        ajKicker(k, ilha.x + 28.0f, ilha.y + 22.0f, 1);
-        { TxtLinha t = ajTxtC(TXT_V3_NOME, "Ajustes", openW - 56.0f);
-          txt_desenhar(t, ilha.x + 28.0f, ilha.y + 48.0f); }
-      }
-      gfx_sem_recorte();
-      gfx_opacidade_grupo = 1.0f;
-    }
-    if (condK > 0.01f) {
-      gfx_opacidade_grupo = condK;
-      ajIcone("aj_settings-2", ilha.x + (ilha.w - 28.0f) * 0.5f, ilha.y + 34.0f, 28.0f, 0.7f);
-      gfx_opacidade_grupo = 1.0f;
-    }
-  }
-  if (palco) topo += 104.0f;
   total = triSecoesAltura();
 #ifdef NV_TOUCH_UI
   if (ajRolagemLivre() && !uxEditor && !ajModalAberto())
@@ -391,11 +343,11 @@ static void triIlhaSecoesCamada(int comFundo, int comConteudo) {
       } else
 #endif
       {
-        float passo = triSecGrupoPasso(g < 0, condK), pre = g >= 0 ? 6.0f * (1.0f - condK) : 0.0f;
+        float gp = triSecGrupoPasso(g < 0), pre = g >= 0 ? 6.0f : 0.0f;
         y += pre;
         g = gj;
-        if (condK < 0.99f) { gfx_opacidade_grupo = rotA; ajKicker(triGrupoNome(g), ilha.x + 32.0f, y + 10.0f, 1); gfx_opacidade_grupo = 1.0f; }
-        y += passo - pre;
+        ajKicker(triGrupoNome(g), ilha.x + 32.0f, y + 10.0f, 1);
+        y += gp - pre;
       }
     }
     float inset = ajRetrato() ? 0.0f : 14.0f;
@@ -403,7 +355,7 @@ static void triIlhaSecoesCamada(int comFundo, int comConteudo) {
     if (j == triSecFoco) { fy0 = y + triSecRolY; fy1 = fy0 + passo; }
     if (triNavPonteiroLivre())
       ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, base, ajRetrato() ? NULL : triPontSecao, ajRetrato() ? triPontSecaoAbrir : NULL, j, 0);
-    if (!palco) ajFocoLinha(r, 20.0f, f, 1);
+    ajFocoLinha(r, 20.0f, f, 1);
 #ifdef NV_DESKTOP_UI
     if (layout_desktop_ativo() && aberta) gfx_cor(r, 12 / r.h, 1, 1, 1, .06f * (1 - f));
 #endif
@@ -414,21 +366,8 @@ static void triIlhaSecoesCamada(int comFundo, int comConteudo) {
         aberta && f < 0.99f) gfx_cor((GfxRect){ r.x + 7.0f, r.y + r.h * 0.5f - 2.5f, 5, 5 }, 0.5f, ar, ag, ab, 1.0f - f);
     float iconH = primaria ? 26.0f : 22.0f;
     float ix = r.x + 20.0f + (26.0f - iconH) * 0.5f;
-    if (condK > 0.0f) {
-      float cx = r.x + (r.w - iconH) * 0.5f;
-      ix = ix + (cx - ix) * condK;
-    }
-    if (condK > 0.01f && aberta) {
-      float ps = fminf(fminf(58.0f, r.w * 0.72f), r.h + 4.0f);
-      ajNeutro((GfxRect){ r.x + (r.w - ps) * 0.5f, r.y + (r.h - ps) * 0.5f, ps, ps }, 18.0f, 0.10f, AJ_CHIP_SOL, condK);
-    }
-    if (condK > 0.5f && aberta) {
-      float ar2, ag2, ab2;
-      ajustes_acento(&ar2, &ag2, &ab2);
-      gfx_icone((GfxRect){ ix, r.y + (r.h - iconH) * 0.5f, iconH, iconH }, icone, ar2, ag2, ab2, al);
-    } else
     ajIcone(icone, ix, r.y + (r.h - iconH) * 0.5f, iconH, al);
-    if (condK < 0.99f) {
+    {
       { float width = (openW - 28.0f) - 62.0f - 48.0f;
         int style = primaria || foco ? TXT_W20_24B : TXT_AJ_SUB;
 #ifdef NV_DESKTOP_UI
@@ -436,13 +375,13 @@ static void triIlhaSecoesCamada(int comFundo, int comConteudo) {
 #endif
         if (primaria && txt_largura(style, i18n(titulo)) > width) style = TXT_ILHA_SECAO;
         TxtLinha t = ajTxtC(style, titulo, width);
-        txt_desenhar_alpha(t, r.x + 62.0f, r.y + (r.h - t.h) * 0.5f, al * rotA); }
+        txt_desenhar_alpha(t, r.x + 62.0f, r.y + (r.h - t.h) * 0.5f, al); }
       if (!triParental(j)) {
         char c[16]; int nOp; TxtLinha t;
         { int nAv; triContar(j, &nOp, &nAv); nOp += nAv; }
         snprintf(c, sizeof c, "%d", nOp);
         t = ajTxt(TXT_V2_18, c);
-        txt_desenhar_alpha(t, r.x + r.w - 20.0f - t.w, r.y + (r.h - t.h) * 0.5f, (foco ? 0.6f : 0.42f) * rotA);
+        txt_desenhar_alpha(t, r.x + r.w - 20.0f - t.w, r.y + (r.h - t.h) * 0.5f, foco ? 0.6f : 0.42f);
       }
     }
     y += passo;
@@ -479,7 +418,6 @@ static void triPontSubVoltar(int i, int b) {
   if (triSubmenu >= 0) triSubVoltar();
   else if (ajRetrato()) triIrSecoes();
 }
-static int triRotItem = -1;   // the topic row triLinhaUtil is drawing (long-label wrap/marquee)
 static void triResumoAnexar(char *dst, size_t n, size_t *pos, const char *sep, const char *parte) {
   int wr;
   if (!dst || !n || !parte || !parte[0] || *pos + 4 >= n) return;
@@ -571,9 +509,7 @@ static void triTopicoDesenhar(int item, float y, float a) {
   char resumo[96], nb[240];
   const char *nome = triMenuNome(item, nb, sizeof nb);
   triTopicoResumo(item, resumo, sizeof resumo, NULL, 0);
-  triRotItem = triBladeLayout() ? item : -1;
   triLinhaUtil(r, animItem[item], a, TELA[item].icone ? TELA[item].icone : "aj_sliders-horizontal", nome, NULL, resumo, 1, -1);
-  triRotItem = -1;
   if (ajPontLista) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, AJ_TOPO, AJ_BASE, ajPonteiroItem, NULL, item, 0);
 }
 static void triLista(void) {
@@ -613,7 +549,6 @@ static void triLista(void) {
       float h = ajAlturaItem(i);
       if (h <= 0.0f) continue;
       if (y + h >= topo - 4 && y <= base + 4) {
-        float ka = k;
         if (triTopico(i)) {
           triTopicoDesenhar(i, y, k);
         } else if (TELA[i].tipo == IT_ROT) {
@@ -635,7 +570,6 @@ static void triLista(void) {
              ) ponteiro_alvo_faixa(fr.x + 18.0f, yy, fr.w - 36.0f, lh, topo, base, ajPonteiroItem, NULL, i, 0);
           ajDesenharLinha(i, yy, animItem[i], ajMascara(yy + (lh > AJ2_LN_H + 0.5f ? AJ2_LN_LINHA1 * 0.5f : lh * 0.5f), topo, base) * k);
         }
-        k = ka;
       }
       y += h;
     }
@@ -680,20 +614,7 @@ static void triLinhaUtil(GfxRect r, float f, float a, const char *icone, const c
       txt_desenhar_alpha(tt, tx, yc - th * 0.5f, (f > 0.5f ? 1.0f : 0.88f) * aT);
       txt_desenhar_alpha(s, tx, yc - th * 0.5f + tt.h + 4.0f, 0.5f * aT);
     } else {
-      int longo = 0, it = triRotItem;
-      if (it >= 0 && f > 0.5f) {
-        if (aj2FocoNaLista(it)) ajRotModo[it] = (unsigned char)ajRotMedir(TXT_V2_LN, titulo, maxW);
-        longo = ajRotDuas(it) ? 1 : ajRotModo[it];
-      }
-      if (longo == 1) txt_bloco_corta(TXT_V2_LN, titulo, 243, 242, 239, tx, yc - (AJ_ROT_LH + tt.h) * 0.5f, maxW, AJ_ROT_LH, aT, 2);
-      else if (longo == 2) ajLetreiro(TXT_V2_LN, titulo, tx, yc, maxW, aT);
-      else {
-        // Fora do foco e por pouco nao cabe ("Abertura e fim da reproducao"):
-        // um corpo abaixo, inteiro, em vez das reticencias.
-        if (!longo && (float)txt_largura(AJ_TEXTO(TXT_V2_LN), titulo) > maxW &&
-            (float)txt_largura(AJ_TEXTO(TXT_V2_24), titulo) <= maxW) tt = ajTxtC(TXT_V2_24, titulo, maxW);
-        txt_desenhar_alpha(tt, tx, yc - tt.h * 0.5f, (f > 0.5f ? 1.0f : 0.88f) * aT);
-      }
+      txt_desenhar_alpha(tt, tx, yc - tt.h * 0.5f, (f > 0.5f ? 1.0f : 0.88f) * aT);
     }
   }
 }
@@ -877,7 +798,7 @@ static void triParentalDesenhar(void) {
       GfxRect r = { fr.x + 18.0f, y, fr.w - 36.0f, 72.0f };
       char titulo[96], apoio[120], valor[96];
       const char *icone = NULL; int ligado;
-      if (i == TRI_P_TEMPO) { ajKicker("Limites", fr.x + 30.0f, y + 8.0f, 1); y += 34.0f; r.y = y; }
+      if (i == TRI_P_PERFIL) { ajKicker("Limites", fr.x + 30.0f, y + 8.0f, 1); y += 34.0f; r.y = y; }
       else if (i == 0) { ajKicker("Perfil infantil", fr.x + 30.0f, y + 2.0f, 1); y += 28.0f; r.y = y; }
       if (!triParentalVisivel(i)) continue;
       triParentalLinha(i, titulo, sizeof titulo, apoio, sizeof apoio, valor, sizeof valor, &icone, &ligado);
@@ -906,13 +827,62 @@ static void triParentalEscolha(GfxRect m) {
     TxtLinha t;
     ajPenParentText(rule, value, label, sizeof label);
     ponteiro_alvo(r.x, r.y, r.w, r.h, triPontParentalValor, NULL, value, 0);
-    if (foco) ajFocoLinha(r, 18.0f, 1, 1);
-    t = ajTxtC(foco ? TXT_V3_LN_B : TXT_V3_LN, label, r.w - 40.0f);
-    txt_desenhar_alpha(t, r.x + 20.0f, r.y + (r.h - t.h) * 0.5f, foco ? 1.0f : 0.8f);
+    { static char dono;
+      float f = foco_vivo(&dono, rule * 1024 + i, foco);
+      ajFocoLinha(r, 18.0f, f, 1);
+      t = ajTxtC(f > 0.5f ? TXT_V3_LN_B : TXT_V3_LN, label, r.w - 40.0f);
+      txt_desenhar_alpha(t, r.x + 20.0f, r.y + (r.h - t.h) * 0.5f, 0.8f + 0.2f * f); }
     y += 64.0f;
   }
   { AjDica d[3] = { { "↑ ↓", "Escolher" }, { "OK", "Confirmar" }, { "Voltar", "Cancelar" } };
     aj2DicasLinha(d, 3, m.x + 24.0f, m.y + m.h - 36.0f, TXT_V2_KBD18, 34, 38, 10, TXT_V2_24, 8, 22, 1, 1); }
+}
+// A frase de cada linha do controle parental, com o perfil e o valor de agora.
+static void triParentalTexto(int i, char *b, size_t n) {
+  int alvo = ajPenParentProfile();
+  const ContaPerfil *pf = perfis_item(alvo);
+  const char *alvoNome = pf && pf->nome[0] ? pf->nome : i18n("Perfil em uso");
+  char val[96];
+  switch (i) {
+    case TRI_P_INFANTIL:
+      snprintf(b, n, i18n("Marca %s como perfil infantil (só vê classificação livre e até 10 anos). Estado atual: %s."),
+               alvoNome, i18n(perfil_infantil_ativo() ? "Ligado" : "Desligado"));
+      break;
+    case TRI_P_TRAVAR:
+      snprintf(b, n, i18n("Estado do bloqueio dos ajustes: %s. Destravar exige o PIN do administrador desta TV (4–8 dígitos)."),
+               i18n(pfTravado() ? "Ligado" : "Desligado"));
+      break;
+    case TRI_P_PIN:
+      snprintf(b, n, i18n("PIN do perfil (4 dígitos) protege a troca de perfil e o acesso sem administrador. Estado atual: %s."),
+               i18n(admin_perfil_pin_definido(perfis_ativo()) ? "Definido" : "Sem PIN"));
+      break;
+    case TRI_P_REMOVER_PIN:
+      snprintf(b, n, "%s", i18n("Remove o PIN de 4 dígitos do perfil em uso após confirmar o PIN do administrador desta TV (4–8 dígitos)."));
+      break;
+    case TRI_P_TEMPO:
+      ajPenParentText(PR_TEMPO, perfil_regra(alvo, PR_TEMPO), val, sizeof val);
+      snprintf(b, n, i18n("Limite diário para %s: %s. Acima disso pede o PIN do administrador desta TV (4–8 dígitos)."), alvoNome, val);
+      break;
+    case TRI_P_IDADE:
+      ajPenParentText(PR_IDADE, perfil_regra(alvo, PR_IDADE), val, sizeof val);
+      snprintf(b, n, i18n("Maior classificação permitida para %s: %s. Títulos acima disso pedem o PIN do administrador desta TV (4–8 dígitos)."), alvoNome, val);
+      break;
+    case TRI_P_BUSCA:
+      ajPenParentText(PR_BUSCA_LIVRE, perfil_regra(alvo, PR_BUSCA_LIVRE), val, sizeof val);
+      snprintf(b, n, i18n("Busca sem filtro para %s: %s. Quando desligado, resultados seguem a classificação máxima."), alvoNome, val);
+      break;
+    case TRI_P_COMPRAS:
+      ajPenParentText(PR_COMPRAS, perfil_regra(alvo, PR_COMPRAS), val, sizeof val);
+      snprintf(b, n, i18n("Bloqueio de compras para %s: %s."), alvoNome, val);
+      break;
+    case TRI_P_FILMES:
+      ajPenParentText(PR_FILMES, perfil_regra(alvo, PR_FILMES), val, sizeof val);
+      snprintf(b, n, i18n("Filmes permitidos para %s: %s."), alvoNome, val);
+      break;
+    default:
+      snprintf(b, n, i18n("Perfil alvo dos limites abaixo: %s. Alterar o alvo ou as regras pede o PIN do administrador desta TV (4–8 dígitos)."), alvoNome);
+      break;
+  }
 }
 // O inspetor das rotas utilitarias: o que a rota faz, na ilha 3.
 static void triUtilInspetor(GfxRect m) {
@@ -929,52 +899,9 @@ static void triUtilInspetor(GfxRect m) {
     tit = "Prévia da mudança";
     txt = "Cada linha mostra o valor de agora e o que ele vira. Aplicar grava tudo de uma vez; Desfazer, em Diferente do padrão, volta exatamente estes valores.";
   } else if (triUtil == TRI_U_PARENTAL) {
-    int alvo = ajPenParentProfile();
-    const ContaPerfil *pf = perfis_item(alvo);
-    const char *alvoNome = pf && pf->nome[0] ? pf->nome : i18n("Perfil em uso");
-    char val[96];
     triParentalGarantirFoco();
     tit = "Controle parental";
-    switch (triLinha) {
-      case TRI_P_INFANTIL:
-        snprintf(txtBuf, sizeof txtBuf, i18n("Marca %s como perfil infantil (só vê classificação livre e até 10 anos). Estado atual: %s."),
-                 alvoNome, i18n(perfil_infantil_ativo() ? "Ligado" : "Desligado"));
-        break;
-      case TRI_P_TRAVAR:
-        snprintf(txtBuf, sizeof txtBuf, i18n("Estado do bloqueio dos ajustes: %s. Destravar exige o PIN do administrador desta TV (4–8 dígitos)."),
-                 i18n(pfTravado() ? "Ligado" : "Desligado"));
-        break;
-      case TRI_P_PIN:
-        snprintf(txtBuf, sizeof txtBuf, i18n("PIN do perfil (4 dígitos) protege a troca de perfil e o acesso sem administrador. Estado atual: %s."),
-                 i18n(admin_perfil_pin_definido(perfis_ativo()) ? "Definido" : "Sem PIN"));
-        break;
-      case TRI_P_REMOVER_PIN:
-        snprintf(txtBuf, sizeof txtBuf, "%s", i18n("Remove o PIN de 4 dígitos do perfil em uso após confirmar o PIN do administrador desta TV (4–8 dígitos)."));
-        break;
-      case TRI_P_TEMPO:
-        ajPenParentText(PR_TEMPO, perfil_regra(alvo, PR_TEMPO), val, sizeof val);
-        snprintf(txtBuf, sizeof txtBuf, i18n("Limite diário para %s: %s. Acima disso pede o PIN do administrador desta TV (4–8 dígitos)."), alvoNome, val);
-        break;
-      case TRI_P_IDADE:
-        ajPenParentText(PR_IDADE, perfil_regra(alvo, PR_IDADE), val, sizeof val);
-        snprintf(txtBuf, sizeof txtBuf, i18n("Maior classificação permitida para %s: %s. Títulos acima disso pedem o PIN do administrador desta TV (4–8 dígitos)."), alvoNome, val);
-        break;
-      case TRI_P_BUSCA:
-        ajPenParentText(PR_BUSCA_LIVRE, perfil_regra(alvo, PR_BUSCA_LIVRE), val, sizeof val);
-        snprintf(txtBuf, sizeof txtBuf, i18n("Busca sem filtro para %s: %s. Quando desligado, resultados seguem a classificação máxima."), alvoNome, val);
-        break;
-      case TRI_P_COMPRAS:
-        ajPenParentText(PR_COMPRAS, perfil_regra(alvo, PR_COMPRAS), val, sizeof val);
-        snprintf(txtBuf, sizeof txtBuf, i18n("Bloqueio de compras para %s: %s."), alvoNome, val);
-        break;
-      case TRI_P_FILMES:
-        ajPenParentText(PR_FILMES, perfil_regra(alvo, PR_FILMES), val, sizeof val);
-        snprintf(txtBuf, sizeof txtBuf, i18n("Filmes permitidos para %s: %s."), alvoNome, val);
-        break;
-      default:
-        snprintf(txtBuf, sizeof txtBuf, i18n("Perfil alvo dos limites abaixo: %s. Alterar o alvo ou as regras pede o PIN do administrador desta TV (4–8 dígitos)."), alvoNome);
-        break;
-    }
+    triParentalTexto(triLinha, txtBuf, sizeof txtBuf);
     txt = txtBuf;
   }
   ajKicker(kick, m.x, y, 1); y += 26.0f;
@@ -1062,15 +989,15 @@ static void triEditorEscolha(GfxRect m) {
     ajBloco(TXT_V2_18, ajuda, m.x + 24.0f, yAjuda, m.w - 48.0f, 28.0f, 0.55f, (int)((base - yAjuda) / 28.0f) > linhasAjuda ? linhasAjuda : (int)((base - yAjuda) / 28.0f));
   triEditorRodape(m);
 }
-static void triEditorNumero(GfxRect m) {
+// O cartao do numero em (x, y): valor, menos e mais, regua. Devolve a altura.
+static float triNumeroCartao(float x, float y, float w) {
   const Opcao *o = &OPCOES[uxOp];
-  float y = triEditorCabecalho(m), x = m.x + 24.0f, w = m.w - 48.0f, ar, ag, ab, base = triEditorBase(m);
+  float ar, ag, ab;
   char v[64], salvo[64], uni[64], sv[96], t[64];
   float fr = ajMovFracao(uxOp, uxPendente), fp = ajPadraoVisual(uxOp) >= 0 ? ajFracao(uxOp, ajPadraoVisual(uxOp)) : -1.0f;
   GfxRect r = { x, y, w, 196.0f };
   float tx = r.x + 24.0f, tw = r.w - 48.0f, cy = r.y + 62.0f, ty = r.y + 134.0f;
   TxtLinha big, u, ls, l;
-  const char *ef = efeitoOpcao(uxOp);
   ajustes_acento(&ar, &ag, &ab);
   snprintf(v, sizeof v, "%d", uxPendente);
   if (uxOp == AJ_HERO_TRAILER_ESPERA) snprintf(v, sizeof v, "%d,%d", uxPendente / 10, uxPendente % 10);
@@ -1113,7 +1040,12 @@ static void triEditorNumero(GfxRect m) {
   if (fp >= 0) gfx_cor((GfxRect){ tx + tw * fp - 1.5f, ty - 9.0f, 3, 26 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.6f);
   snprintf(t, sizeof t, "%d", o->min); l = ajTxt(TXT_V2_18, t); txt_desenhar_alpha(l, tx, ty + 20.0f, 0.5f);
   snprintf(t, sizeof t, "%d", o->max); l = ajTxt(TXT_V2_18, t); txt_desenhar_alpha(l, tx + tw - l.w, ty + 20.0f, 0.5f);
-  y += r.h + 20.0f;
+  return r.h;
+}
+static void triEditorNumero(GfxRect m) {
+  float y = triEditorCabecalho(m), x = m.x + 24.0f, w = m.w - 48.0f, base = triEditorBase(m);
+  const char *ef = efeitoOpcao(uxOp);
+  y += triNumeroCartao(x, y, w) + 20.0f;
   if (ef && ef[0] && y + 28.0f * 2 <= base) {
     TxtLinha lp = ajTxt(TXT_V3_INSP_B, "O que muda:");
     txt_desenhar_alpha(lp, x, y, 0.95f); y += lp.h + 4.0f;
@@ -1137,24 +1069,26 @@ static void triPontSwatch(int v, int b) {
 // Amostra de uma dinamica (Dinamicas/Textura): TEMA_ACENTO dela nao tem cor
 // (o disco saia preto, vazio). O disco leva a cor que ela tiraria da arte agora
 // (aj2CorDin, como a regua antiga) e o icone do que ela faz.
-static void triBolinhaDin(int v, float cx, float cy, int foco, int gravada) {
+static void triBolinhaDin(int v, float cx, float cy, float f, float gravada) {
   static const char *const IC[5] = { "aj_pipette", "aj_blend", "aj_spotlight", "aj_paint-roller", "aj_feather" };
   const char *ic = v == AJ_TEMA_DINAMICA ? IC[0] : v == AJ_TEMA_GRADIENTE ? IC[1] : v == AJ_TEMA_IMERSIVA ? IC[2] :
                    v == AJ_TEMA_TEXTURA ? IC[3] : IC[4];
-  float c1[3], c2[3], k, d = (foco ? 66.0f : 56.0f) * aj2BolinhaK, s = 26.0f * aj2BolinhaK;
+  float c1[3], c2[3], k, d = (56.0f + 10.0f * f) * aj2BolinhaK, s = 26.0f * aj2BolinhaK;
   int i;
   aj2CorDin(v, ajFundoArte(), c1, c2);
   if (v == AJ_TEMA_GRADIENTE) for (i = 0; i < 3; i++) c1[i] = (c1[i] + c2[i]) * 0.5f;
-  if (foco) {
-    gfx_cor((GfxRect){ cx - d * 0.5f - 6, cy - d * 0.5f - 6, d + 12, d + 12 }, 0.5f, 0.953f, 0.949f, 0.937f, 0.92f);
-    gfx_cor((GfxRect){ cx - d * 0.5f - 3.5f, cy - d * 0.5f - 3.5f, d + 7, d + 7 }, 0.5f, 0.055f, 0.059f, 0.071f, 1);
+  if (f > 0.004f) {
+    gfx_cor((GfxRect){ cx - d * 0.5f - 6, cy - d * 0.5f - 6, d + 12, d + 12 }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), 0.92f * f);
+    gfx_cor((GfxRect){ cx - d * 0.5f - 3.5f, cy - d * 0.5f - 3.5f, d + 7, d + 7 }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ISLAND), f);
   }
   gfx_cor((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, 0.5f, c1[0], c1[1], c1[2], 1);
   k = 0.2126f * c1[0] + 0.7152f * c1[1] + 0.0722f * c1[2] > 0.6f ? 18.0f / 255.0f : 1.0f;
-  gfx_icone((GfxRect){ cx - s * 0.5f, cy - s * 0.5f, s, s }, gravada ? "aj_check" : ic, k, k, k, 1);
+  if (gravada < 0.996f) gfx_icone((GfxRect){ cx - s * 0.5f, cy - s * 0.5f, s, s }, ic, k, k, k, 1 - gravada);
+  if (gravada > 0.004f) gfx_icone((GfxRect){ cx - s * 0.5f, cy - s * 0.5f, s, s }, "aj_check", k, k, k, gravada);
 }
 // O BLADE DA PALETA (prof. 3, mockup claude-c): as fileiras de acentos, a
 // amostroca em foco cresce, a gravada leva o visto; embaixo o nome e a ajuda.
+static float pgPaletaNome(const char *s, float x, float y, float w);
 static void triPaletaBlade(GfxRect m) {
   static const char *const KICK[4][2] = {
     { "Claros", "Tinta escura" }, { "Profundos", "Tinta branca" },
@@ -1178,85 +1112,40 @@ static void triPaletaBlade(GfxRect m) {
     { float d = fminf(64.0f, (w - 8.0f * (float)(n - 1)) / (float)(n > 0 ? n : 1)), lx = x;
       aj2BolinhaK = d / 64.0f;
       for (k = 0; k < n; k++) {
+        static char dono;
         int v = L[k], foco = v == alvo;
-        float cx = lx + d * 0.5f, cy = y + d * 0.5f;
+        float cx = lx + d * 0.5f, cy = y + d * 0.5f, fv = foco_vivo(&dono, uxOp * 1024 + v, foco);
         GfxRect r = { lx, y, d, d };
         if (ajPontEditor) ponteiro_alvo(r.x, r.y, r.w, r.h, triPontSwatch, NULL, v, 0);
 #ifdef NV_TOUCH_UI
         if (f < 2) ajToqueEscolhaAlvo(r, v, uxOp, AJ_TOPO, AJ_BASE);
 #endif
-        if (f >= 2 && uxOp != AJ_FUNDO_DIN_COR) triBolinhaDin(v, cx, cy, foco, v == sel && !foco);
-        else aj2Bolinha(uxOp == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[v] : v, cx, cy, foco, v == sel && !foco, uxOp != AJ_FUNDO_DIN_COR, 1);
+        if (f >= 2 && uxOp != AJ_FUNDO_DIN_COR) triBolinhaDin(v, cx, cy, fv, v == sel ? 1 - fv : 0);
+        else aj2Bolinha(uxOp == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[v] : v, cx, cy, fv, v == sel ? 1 - fv : 0, uxOp != AJ_FUNDO_DIN_COR, 1);
         lx += d + 8.0f;
       }
       aj2BolinhaK = 1.0f;
       y += d + 22.0f; }
   }
   // O nome da cor em foco (a pendente) e a ajuda da opcao.
-  { TxtLinha t = ajTxtC(TXT_V2_LN_B, i18n(V_TEMA[uxOp == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[alvo] : alvo]), w);
-    txt_desenhar(t, x, y); y += t.h + 10.0f; }
+  y += pgPaletaNome(i18n(V_TEMA[uxOp == AJ_FUNDO_DIN_COR ? FUNDO_DIN_TEMA[alvo] : alvo]), x, y, w) + 10.0f;
   ajBloco(TXT_V2_18, ajudaOpcao(uxOp), x, y, w, 28.0f, 0.55f, 3);
 }
-// O realce leve da linha que abriu o blade filho, desenhado no blade pai.
-// --- O ESTAGIO DO PALCO (mockup claude-c) -------------------------------------------------
-// A cena grande, a legenda (kicker, titulo 44, ajuda 24/34 em 3 linhas) e, numa
-// opcao, os fatos Agora / Padrao / Vale para; no indice, os chips dos blocos.
-// Nada aqui e alvo: o estagio so mostra.
-// Opcoes de cor/interface: a Home de verdade com o acento (a pendente, editando).
-static int triCenaHome(int sec, int op) {
-  return op == AJ_TEMA || op == AJ_COR_LOGO || op == AJ_INTERFACE_MODO || (op < 0 && sec == AJS_APARENCIA);
-}
-// op -2: indice. Cada secao usa sua cena gerada no corte largo do estagio;
-// cartaz de filme nao explica categorias como Reproducao ou Conta.
-static int triCenaChave(int sec, int op) { return op <= -10 ? 4000 - op : op == -2 ? 3000 + sec : triCenaHome(sec, op) ? -100 : op >= 0 ? op : 2000 + sec; }
-static void triCenaEscolher(int sec, int op, int red) {
-  // No maximo duas cenas. Ao inverter, trocar os papeis preserva os pesos.
-  int pedido = triCenaChave(sec, op);
-  if (red || triCenaSec[0] == -2) {
-    triCenaSec[1] = -2;
-    triCenaTempo = triCenaF = 1;
-  } else if (pedido != triCenaChave(triCenaSec[0], triCenaOp[0])) {
-    int volta = triCenaSec[1] != -2 && pedido == triCenaChave(triCenaSec[1], triCenaOp[1]);
-    if (volta || triCenaF >= 0.5f) {
-      triCenaSec[1] = triCenaSec[0]; triCenaOp[1] = triCenaOp[0];
-    }
-    triCenaTempo = volta ? 1.0f - triCenaTempo : 0.0f;
-    triCenaF = anim_suave(triCenaTempo);
-  }
-  triCenaSec[0] = sec; triCenaOp[0] = op;
-}
-// op <= -10: o topico (bloco) do item -10 - op, com a cena e a arte do bloco.
-static float triCenaTopico(int sec, int item, float x, float y, float w) {
-  int i, primeira = -1, c;
-  float h;
-  for (i = item + 1; i < secFim(sec) && TELA[i].tipo == IT_OPC; i++) { primeira = TELA[i].op; break; }
-  c = primeira >= 0 ? ajCenaSecao(primeira) : -1;
-  if (c < 0) return ajVisualCena(sec, -1, x, y, w);
-  ajcSecA = ajCenaArteOp(primeira); h = ajSecaoDesenhar(c, -1, x, y, w); ajcSecA = -1;
-  return h;
-}
-static float triCenaPintar(int sec, int op, float x, float y, float w) {
-  int salvo = op >= 0 ? valor[op] : 0;
-  float h;
-  ajVisualArte = 1;
-  if (op <= -10) h = triCenaTopico(sec, -10 - op, x, y, w);
-  else if (op == -2) h = ajVisualCena(sec, -1, x, y, w);
-  else {
-    if (op >= 0 && uxEditor == 1 && uxOp == op && op != AJ_FUNDO) valor[op] = uxPendente;   // so desenho
-    if (triCenaHome(sec, op)) h = ajPreviaHome(x, y, w);
-    else if (op < 0) h = ajVisualCena(sec, -1, x, y, w);
-    else { ajMiniRotuloV2 = 1; ajcArteN = ajCenaArteOp(op); h = aj2Previa(op, x, y, w); ajcArteN = -1; ajMiniRotuloV2 = 0; }
-    if (op >= 0) valor[op] = salvo;
-  }
-  ajVisualArte = 0;
-  return h;
-}
+#include "ajustes_tri_pagina.inc"
 #include "ajustes_r2.inc"
 
 // --- A TELA --------------------------------------------------------------------------
 // Palco: o rodape so mostra o aviso ("✓ Ajuste salvo nesta TV.") alinhado a
 // direita; quem desenha dicas nessa faixa de baixo cede a vez a ele.
 static int triRodapeAviso(void) { return triBladeLayout() && uxAviso[0] && !uxEditor; }
+// A folha alta (130%, listas cheias) chega ao rodape: o aviso para antes dela.
+static float triAvisoFim(float xd, float yc) {
+  const TfCena *c = tfCena(&ajFolha);
+  float k;
+  if (!tfVisivel(&ajFolha) || c->pergunta) return xd;
+  k = tfEscala(&ajFolha, c) / ajustes_tamanho_ajustes();
+  return (ajFolha.cx.y + ajFolha.cx.h) * k > yc - 22.0f ? fminf(xd, ajFolha.cx.x * k - (float)MODAL21_FOLHA_MARGEM) : xd;
+}
 static void triRodape(void) {
   AjDica d[4];
   int nd;
@@ -1279,10 +1168,16 @@ static void triRodape(void) {
   if (triBladeLayout()) {
     // Palco: SEM barra de dicas (o mockup claude-c nao tem; as teclas moram no
     // proprio controle). So o aviso "Ajuste salvo..." quando existe.
-    if (triRodapeAviso()) {
-      TxtLinha t = ajTxtC(TXT_V2_24, uxAviso, 700.0f);
-      ajIcone("aj_check", xd - t.w - 34.0f, yc - 11.0f, 22.0f, 0.7f);
-      txt_desenhar_alpha(t, xd - t.w, yc - t.h * 0.5f, 0.75f);
+    static char dito[sizeof uxAviso];
+    static float a;
+    int ha = triRodapeAviso();
+    if (ha) snprintf(dito, sizeof dito, "%s", uxAviso);
+    a = anim_dt_quadro > 0 ? triClamp(a + (ha ? 1 : -1) * anim_dt_quadro * 1000.0f / (ajustes_animacoes_reduzidas() ? (float)NV_MOTION_FADE_REDUCED_MS : 160.0f), 0, 1) : (float)ha;
+    if (a > 0.004f) {
+      TxtLinha t = ajTxtC(TXT_V2_24, dito, 700.0f);
+      xd = triAvisoFim(xd, yc);
+      ajIcone("aj_check", xd - t.w - 34.0f, yc - 11.0f, 22.0f, 0.7f * a);
+      txt_desenhar_alpha(t, xd - t.w, yc - t.h * 0.5f, 0.75f * a);
     }
     return;
   }
@@ -1319,15 +1214,18 @@ static void triRodape(void) {
   }
 }
 static void triDesenhar(void) {
-  int modal = ajModalAberto();
+  int noInsp = pgAcoesNoInsp();   // as acoes no inspetor nao escurecem a tela
+  int modal = ajModalAberto() && !noInsp;
+  float fundoOp = noInsp ? 1.0f : ajModalFundoOpacidade(modal);
   float g0;
   ponteiro_camada();
 #ifdef NV_TOUCH_UI
   ajPontInline = 0;
 #endif
-  ajFundo();
-  if (filAberta) return;   // a folha de fileiras ocupa a tela (desenhada depois)
-  if (modal) gfx_opacidade_grupo = 0.16f;
+  if (triBladeLayout()) pgPreparar();   // miniaturas, fora da tela; pgDesenhar pinta o fundo
+  else ajFundo();
+  if (filAberta && !triBladeLayout()) return;   // fora da TV a folha de fileiras ocupa a tela (desenhada depois)
+  if (fundoOp < 1.0f) gfx_opacidade_grupo *= fundoOp;
   g0 = gfx_opacidade_grupo;
   if (!triBladeLayout()) triCabecalho();
   if (!triBladeLayout() && (!ajRetrato() || (focoIndice && !triUtil))) triIlhaSecoes();
@@ -1345,25 +1243,22 @@ static void triDesenhar(void) {
     ajToqueCamada();
 #endif
   }
-  // O PALCO (mockup claude-c, aprovado 30/10): pilha de blades + menu que
-  // condensa + estagio sem controle. O resto do caminho (retrato, "Lista",
-  // celular) continua nas tres ilhas de sempre.
+  // A TV deitada: o esqueleto das pranchas (ajustes_tri_pagina.inc). O resto do
+  // caminho (retrato, "Lista", celular) continua nas tres ilhas de sempre.
   if (triBladeLayout()) {
     ajPontEditor = triEditorBlade() && !(uxRestaurar || uxAvisoRisco) && !riscoFolha && !frAberta;
-    // Edicao na linha no palco: anteparo de tela cheia por baixo do que o palco
-    // registrar (rodape, valores). Camada vazia faria qualquer clique virar OK
+    // Editor aberto (no inspetor ou na linha): anteparo de tela cheia por baixo
+    // do que ele registrar. Camada vazia faria qualquer clique fora virar OK
     // (ponteiro.c) e gravar o rascunho.
 #ifdef NV_TOUCH_UI
-    if (uxEditor && !modal && !ajPontInline && ajEditandoLinha(uxOp))
+    if (uxEditor && !modal && !ajPontInline)
 #else
-    if (uxEditor && !modal && ajEditandoLinha(uxOp))
+    if (uxEditor && !modal)
 #endif
       ponteiro_alvo(0, 0, (float)NV_TELA_W, (float)NV_TELA_H, NULL, NULL, 0, 0);
-    r2Desenhar(modal, g0);
+    if (r2Vale()) r2Desenhar(); else pgDesenhar();
     triRodape();
     gfx_opacidade_grupo = 1.0f;
-    if (modal && !(uxEditor && (uxRestaurar || uxAvisoRisco || uxEditor == 2)) && !riscoFolha && !teclado_aberto() &&
-        !triSheetModo && triBuscaAuthOp < 0) ajVeuModal();
     ajDesenharModais();
     if (registro_envio_aberto()) registro_envio_desenhar();
     return;

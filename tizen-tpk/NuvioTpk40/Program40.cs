@@ -91,6 +91,8 @@ namespace NuvioTpk
         public delegate void TeclaDel(string nome, int apertou);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         public delegate void CicloDel(int memoria);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void RetomouDel();
 
         // Guardados em campos estaticos: seguram o delegate vivo (o GC nao o
         // recolhe) e o ponteiro nativo e estavel pela vida do processo.
@@ -100,6 +102,7 @@ namespace NuvioTpk
         public static ErroDel Erro;
         public static TeclaDel Tecla;
         public static CicloDel Ciclo;
+        public static RetomouDel Retomou;
 
         public static bool Pronto => Iniciar != null && Config != null && Quadro != null && Erro != null && Tecla != null;
     }
@@ -371,6 +374,7 @@ namespace NuvioTpk
             emFundo = false;
             Etapa("note resume" + (voltaPendente ? " (appcontrol was waiting)" : ""));
             voltaPendente = false;
+            NvLib.Retomou?.Invoke();
             video?.Voltou("resume");
         }
 
@@ -399,6 +403,7 @@ namespace NuvioTpk
                 }
                 Etapa("note appcontrol fallback: no OnResume after " + (tentativas + 1) * VOLTA_RESERVA_S + " s but frames are drawn, resuming");
                 voltaPendente = false; emFundo = false;
+                NvLib.Retomou?.Invoke();
                 video?.Voltou("appcontrol fallback");
                 return false;
             });
@@ -875,6 +880,10 @@ namespace NuvioTpk
             NvLib.Tecla = Marshal.GetDelegateForFunctionPointer<NvLib.TeclaDel>(pTec);
             IntPtr pCiclo = resolve("nv_tpk_ciclo");
             if (pCiclo != IntPtr.Zero) NvLib.Ciclo = Marshal.GetDelegateForFunctionPointer<NvLib.CicloDel>(pCiclo);
+            // A versão anterior da biblioteca pode não publicar a retomada.
+            IntPtr pVolta = resolve("nv_tpk_retomou");
+            NvLib.Retomou = pVolta == IntPtr.Zero ? null :
+                Marshal.GetDelegateForFunctionPointer<NvLib.RetomouDel>(pVolta);
             // Os pontos de entrada de video/log (chamados de Video.cs) tambem
             // passam a apontar para o mesmo codigo nativo. Na rota memfd isto e
             // redundante (a lib esta no link map e o DllImport ja resolveria),

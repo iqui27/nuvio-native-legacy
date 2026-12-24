@@ -128,7 +128,7 @@ void layout_insets_definir(float e, float t, float d, float b);
 // recuo, e a rail acrescenta os 144 dela quando esta aberta. Nao sao dois
 // layouts — e `collapseSidebar` em layoutPreferences.js, que o perfil do dono
 // tem em true. Com ela recolhida a home comeca em 104.
-#define NV_CONTENT_PAD          104.0f
+#define NV_CONTENT_PAD          120.0f  /* prancha MM6l2: margem 120 (dono, 14/12/2026); era 104 */
 // 2.1 screens include tela21.h for the shared safe area, materials, type and
 // motion tokens. Keep this header as their source; never center a scaled
 // fixed-1920 page. t21_inicio returns real-pixel anchors in text-layer units.
@@ -319,16 +319,12 @@ void layout_insets_definir(float e, float t, float d, float b);
 // 560 a linha de meta de um episodio quebrava em duas ou tres linhas.
 #define NV_HERO_SIN_W    640.0f
 
-// HERO EDITORIAL DE COLECOES. A arte de uma colecao ja e uma composicao 16:9
-// pronta (gradiente, luz e area de respiro); o texto nao deve competir com uma
-// segunda capa grande no lado direito. As posicoes seguem a referencia da tela
-// de Awards: grupo no alto, logo real da lista no centro-esquerdo e a acao
-// encostando antes do cabecalho da fileira.
-#define NV_COLLECTION_HERO_GROUP_Y      182.0f
-#define NV_COLLECTION_HERO_LOGO_Y       258.0f
-#define NV_COLLECTION_HERO_LOGO_MAX_W   520.0f
-#define NV_COLLECTION_HERO_LOGO_MAX_H   150.0f
-#define NV_COLLECTION_HERO_CAPTION_Y    448.0f
+// HERO DE UMA PASTA DE COLECAO (C0fpc, BpAGi, onLTC). Meio da linha do grupo na
+// Moderna e no Padrao, e a placa do logo; o resto do bloco sai destes tres.
+#define NV_COLLECTION_HERO_GROUP_Y      130.0f
+#define NV_COLLECTION_HERO_PADRAO_Y     106.0f
+#define NV_COLLECTION_HERO_PLACA_W      420.0f
+#define NV_COLLECTION_HERO_PLACA_H      150.0f
 // line-height do CSS: sinopse 22*1.35, meta 21*1.25, secundaria 18*1.35.
 #define NV_LD_HERO_SIN   30
 #define NV_LD_HERO_META  26
@@ -400,8 +396,8 @@ void layout_insets_definir(float e, float t, float d, float b);
 // TV; cartoes de 1026 a 1080), e o bloco do destaque (logo, meta, sinopse,
 // botao) desce junto: o botao termina NV_DIN_TEXTO_BASE acima do fim da zona
 // do texto, ~76 px acima do titulo da fileira, como o Apple TV. Descendo, a
-// fileira em foco fica no MEIO da tela (o centro dela em NV_DIN_CENTRO_FIL) e
-// a lista rola por baixo; as de cima continuam a vista ate sairem pela borda.
+// tela comeca sempre numa fileira inteira em NV_DIN_TOPO_FIL: a anterior a do
+// foco quando as duas cabem, senao a propria (home.c, dinRolagemTopo).
 // Nos extremos a rolagem para: a primeira fileira nao desce de
 // NV_DIN_TOPO_FIL e a ultima nao sobe alem de NV_DIN_FOLGA_BASE da base (sem
 // buraco em cima nem embaixo).
@@ -412,15 +408,14 @@ void layout_insets_definir(float e, float t, float d, float b);
 #define NV_DIN_ARTE_FADE_B 560.0f  // ...e em que ja sumiu
 #define NV_DIN_REPOUSO_FIL 980.0f  // titulo da 1a fileira com o destaque em foco
 #define NV_DIN_TOPO_FIL   150.0f   // titulo da 1a fileira, com o foco nela
-#define NV_DIN_CENTRO_FIL 540.0f   // centro da fileira em foco (titulo + cartoes)
 #define NV_DIN_FOLGA_BASE  96.0f   // da base da ultima fileira a base da tela
-#define NV_DIN_FILEIRA_GAP 32.0f   // vao entre fileiras (mais fileiras na tela)
+#define NV_DIN_FILEIRA_GAP 60.0f   // vao entre fileiras; prancha MM6l2 ~70 do cartao ao titulo seguinte (dono, 14/12/2026)
 #define NV_DIN_LOGO_H     168.0f
 #define NV_DIN_LOGO_MAX_W 520.0f
 #define NV_DIN_DEST_W     640.0f   // cartao de destaque grande (16:9)
 #define NV_DIN_DEST_H     360.0f
-#define NV_DIN_LARGA_W    384.0f   // faixa deitada
-#define NV_DIN_LARGA_H    216.0f
+#define NV_DIN_LARGA_W    360.0f   // faixa deitada; prancha S5TLuy ~359x200 (dono, 14/12/2026)
+#define NV_DIN_LARGA_H    202.0f
 #define NV_DIN_LARGA_VEU  0.62f    // altura do veu da legenda na faixa deitada
 #define NV_DIN_LARGA_PAD  20.0f    // recuo da legenda dentro da faixa
 #define NV_DIN_PAINEL_RAIO 36.0f   // canto do painel de vidro de cada fileira
@@ -459,7 +454,7 @@ void layout_insets_definir(float e, float t, float d, float b);
 // ("o pôster só que do tamanho do grande tipo o 3:4 grande"). A base do card
 // leva logo, gênero, classificação e duas linhas de sinopse sobre um véu na
 // COR PREDOMINANTE do cartaz (corviva), e não em preto.
-#define NV_POSTER_G_H       460.0f
+#define NV_POSTER_G_H       368.0f   /* prancha saEGY: Large posters ~276x367 (dono, 14/12/2026); era 460 */
 #define NV_POSTER_G_W       (NV_POSTER_G_H * 3.0f / 4.0f)
 #define NV_POSTER_G_VEU_F    0.58f   // quanto da altura o véu da base cobre
 #define NV_POSTER_G_VEU_A    0.94f
@@ -507,7 +502,7 @@ void layout_insets_definir(float e, float t, float d, float b);
 //
 // Efeito: de ~6,6 para ~7,8 posteres por tela, e a fileira deixa de parecer
 // rala — que era o defeito oposto ao que o comentario antigo dizia consertar.
-#define NV_CARD_GAP      24.0f
+#define NV_CARD_GAP      28.0f   /* prancha MM6l2: 26-32 entre cartoes (dono, 14/12/2026) */
 // Cards editoriais grandes crescem 6% quando focados. O gap comum ficava quase
 // todo consumido pela expansão lateral; este valor preserva cerca de 24px
 // visíveis entre os cards grandes mesmo no foco.
