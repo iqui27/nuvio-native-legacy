@@ -259,7 +259,7 @@ export async function descriptografarWebPushParaTeste(uaPrivateKey, uaPubB64u, a
   return padded.slice(0, fim - 1);
 }
 
-export async function enviarWebPush(sub, payloadJson, env, agoraS = Math.floor(Date.now() / 1000), { ttl = 60, urgency = "high" } = {}) {
+export async function enviarWebPush(sub, payloadJson, env, agoraS = Math.floor(Date.now() / 1000), { ttl = 60, urgency = "high", topic = "" } = {}) {
   const u = endpointPushValido(sub?.endpoint);
   if (!u) return { status: 0, ok: false, apagar: false, erro: "endpoint invalido" };
   if (!env?.VAPID_PUBLICA || !env?.VAPID_PRIVADA || !env?.VAPID_CONTATO) {
@@ -288,6 +288,7 @@ export async function enviarWebPush(sub, payloadJson, env, agoraS = Math.floor(D
         "content-type": "application/octet-stream",
         ttl: String(ttl),
         urgency,
+        ...(topic ? { topic } : {}),   // o aviso novo toma o lugar do que ainda nao chegou
       },
       body: corpo,
     });
