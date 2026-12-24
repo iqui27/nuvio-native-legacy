@@ -395,7 +395,7 @@ int main(void) {
   player_shot_esconder();
   for (int i = 0; i < 40; i++) renderFrame(1.0f / 60.0f);
 
-  // 3. 6-action transport row, #13 parts preservation, 64px boxless targets, and bar y=879 zero-jump
+  // 3. 6-action transport row, #13 parts preservation, 64px boxless targets, and bar y=878 zero-jump
   {
     PlrAcao ac[PLR_NBTNS];
     int n = transporteAcoes(ac);
@@ -439,15 +439,15 @@ int main(void) {
     assert(playBtn.h >= 63.5f && playBtn.h < 73.0f && fabsf(playBtn.w - playBtn.h) < 0.5f);
     assert(fabsf(ccBtn.w - 64.0f) < 0.5f && fabsf(ccBtn.h - 64.0f) < 0.5f);
     assert(fabsf(optBtn.w - 64.0f) < 0.5f && fabsf(optBtn.h - 64.0f) < 0.5f);
-    float barOsdY = barOsd.y + (barOsd.h - 8.0f) * 0.5f;
-    assert(fabsf(barOsdY - 879.0f) < 0.5f);
+    float barOsdY = barOsd.y + (barOsd.h - 10.0f) * 0.5f;
+    assert(fabsf(barOsdY - 878.0f) < 0.5f);
 
-    // Switch to M2 solo-bar and confirm zero vertical jump at y=879
+    // Switch to M2 solo-bar and confirm zero vertical jump at y=878
     player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 1, 1);
     for (int i = 0; i < 30; i++) renderFrame(1.0f / 60.0f);
     SpyAlvo barSolo = {0};
     assert(findSpyBar(&barSolo));
-    float barSoloY = barSolo.y + (barSolo.h - 8.0f) * 0.5f;
+    float barSoloY = barSolo.y + (barSolo.h - 10.0f) * 0.5f;
     assert(fabsf(barSoloY - barOsdY) < 0.1f);
   }
   mockPonteiro = 0;

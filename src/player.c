@@ -8729,7 +8729,8 @@ void player_atualizar(float dt, Uint32 agora) {
   // ancorado mais abaixo — onde a barra ficaria. Um lugar, um conteudo.
   if (pausao_visivel()) visivel = 0;
 #ifdef NV_DESKTOP_MPV
-  { extern void video_desktop_legenda(int); if (comVideo) video_desktop_legenda(!pausao_visivel()); }
+  { extern void video_desktop_legenda(int), video_desktop_legenda_sobe(int);
+    if (comVideo) { video_desktop_legenda(!pausao_visivel()); video_desktop_legenda_sobe(visivel); } }
 #endif
   // ABERTURA SEM OSD (dono, 14/10): o filme entra suave, sem controles, ate a
   // primeira tecla — tambem no Dolby Vision que comeca pausado.

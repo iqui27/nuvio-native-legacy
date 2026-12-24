@@ -2,8 +2,8 @@
 // Incluido por player.c: usa os estados estaticos de la. Medidas em 1920 x 1080.
 // So TV, filme e serie; canal ao vivo, toque e janela estreita seguem no OSD de antes.
 // Foco nunca tem contorno: e superficie clara, tamanho e sombra.
-#define OSDN_BARRA_Y 879.0f
-#define OSDN_BARRA_H 8.0f
+#define OSDN_BARRA_Y 878.0f
+#define OSDN_BARRA_H 10.0f
 #define OSDN_BTN_CY  946.0f
 
 // Cinco desenhos do grupo de botoes para comparar na TV; 5 = o OSD de antes.
@@ -202,7 +202,7 @@ static void osdnBotoes(Uint32 agora, float dt, float a) {
   const int nome = OSDN_VAR[osdnVar].nome, red = playerAnimReduzida();
   PlrAcao ac[PLR_NBTNS];
   int n = transporteAcoes(ac), k, foco = !barraFoco && !capFoco && !scrubbing && !skipFoco ? botao : -1, pf = -1, seg;
-  float x[PLR_NBTNS], w[PLR_NBTNS], fora = vP > 0 || nome ? 0.0f : (vI - vZ) * 0.5f + 3.0f, e = PLR_MARGEM + vP - fora, d = NV_VTELA_W - PLR_MARGEM - vP + fora;
+  float x[PLR_NBTNS], w[PLR_NBTNS], e = PLR_MARGEM + vP, d = NV_VTELA_W - PLR_MARGEM - vP;   // o circulo do foco encosta na margem
   int ne = 0;
   for (k = 0; k < n; k++) { if (ac[k].id == foco) pf = k; if (osdnEsquerda(ac[k].id)) ne++; }
   // Seta segurada: a luz so acende e apaga, sem mola nem vizinho.
@@ -311,7 +311,7 @@ static void osdnTrilho(Uint32 agora, float dt, float a, OsdnGeo *G) {
     for (i = 0; t2[i] && i < 23; i++) m[i] = t2[i] == ':' ? ':' : '0';
     m[i] = 0;
     { char g[24]; plrui_tempo(g, sizeof g, (float)dur); for (i = 0; g[i]; i++) if (g[i] != ':') g[i] = '0'; larg = (float)txt_largura(TXT_G26B, g); (void)m; }
-    x0 = PLR_MARGEM + larg + 24.0f;
+    x0 = PLR_MARGEM;   // a barra comeca na margem, com os botoes; so o restante tem numero fixo
     x1 = NV_VTELA_W - PLR_MARGEM - larg - (float)txt_largura(TXT_G26B, "\xe2\x88\x92") - 24.0f; }
   { float alvo = barraFoco || scrubbing || capFoco ? 1.0f : 0.0f;
     if (red) osdn.cab.x = alvo; else osdnMola(&osdn.cab.x, &osdn.cab.v, alvo, dt, 22.0f, 0.72f); }
@@ -321,8 +321,13 @@ static void osdnTrilho(Uint32 agora, float dt, float a, OsdnGeo *G) {
     ponteiro_alvo_arrastavel();
   }
   osdnBarra(x0, x1 - x0, frac, buf, atual, scrubbing || capAnim > 0.01f, barraFoco, ticks, nT, marcas, nM, a);
-  osdnTexto(TXT_G26B, t1, PLR_MARGEM, OSDN_BARRA_Y + 4.0f, 260, 0, a);
-  osdnTexto(TXT_G26B, tr, NV_VTELA_W - PLR_MARGEM, OSDN_BARRA_Y + 4.0f, 260, 1, a);
+  // O decorrido acompanha a bolinha, e so quando a barra esta em uso. Com miniatura
+  // (ou a fileira de capitulos) o tempo ja esta em cima do quadro.
+  { int mini = (scrubbing || seekAnim > 0.01f) && ajustes_seekr_habilitado() && seekr_tem_chave() && seekr_estado() == SEEKR_PRONTO;
+    float m = (float)txt_largura(TXT_G26B, t1) * 0.5f, f = osdn.cab.x * (1.0f - capAnim);
+    if (!mini && f > 0.01f)
+      osdnTexto(TXT_G26B, t1, anim_clamp(x0 + (x1 - x0) * frac, x0 + m, x1 - m) - m, OSDN_BARRA_Y - 30.0f + (red ? 0.0f : 8.0f * (1.0f - anim_clamp(f, 0, 1))), 260, 0, a * anim_clamp(f, 0, 1)); }
+  osdnTexto(TXT_G26B, tr, NV_VTELA_W - PLR_MARGEM, OSDN_BARRA_Y + 5.0f, 260, 1, a);
   desenharCapitulos(agora, x0, x1 - x0, OSDN_BARRA_Y, a, -1.0f);   // so a mola e os limites da fileira
   G->nc = nc; G->filme = filme; G->x0 = x0; G->x1 = x1; G->frac = frac; G->off = off; G->tot = tot;
 }

@@ -384,6 +384,10 @@ void video_encerrar(void) {
   memset(cached,0,sizeof cached);
 }
 // O mpv desenha a legenda no proprio quadro: ela sai enquanto o painel de pausa cobre a tela.
+void video_desktop_legenda_sobe(int sobe) {
+  static int era = -1;
+  if (era != sobe) { era = sobe; set("sub-pos", sobe ? "66" : "100"); }
+}
 void video_desktop_legenda(int visivel) {
   static int era = -1;
   if (era != visivel) { era = visivel; set("sub-visibility", visivel ? "yes" : "no"); }
