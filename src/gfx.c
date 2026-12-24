@@ -2133,7 +2133,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  gl_FragColor = vec4((a.rgb*wa + b.rgb*b.a) / max(alpha,0.0001),alpha);\n"
   "}\n",
   [GFX_CRISTAL] =
-  // uPar = (base, lado); uG4c0 = (fosco, bisel, ancoraY, px) em fracao da
+  // uPar = (base, lado); uG4c0 = (livre, bisel, ancoraY, px) em fracao da
   // altura; (o envio dos uG4c depende de o programa usar uG4p)
   // uG4p.x = reflexo periodico (-9 = nenhum).
   "uniform vec4 uG4c0;\n"
@@ -2146,7 +2146,6 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  else          uv.x = (uv.x - 0.5) * ra + 0.5;\n"
   "  return uv;\n"
   "}\n"
-  "vec3 ler(vec2 uv){ return texture2D(uTex, clamp(enq(uv), 0.004, 0.996)).rgb; }\n"
   "void main(){\n"
   "  float d = sdf(vUv, uRaio, uAspect);\n"
   "  float m = borda(d);\n"
@@ -2163,30 +2162,19 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float fb = uPar.x > 0.0 ? smoothstep(uPar.x, min(uPar.x + 0.34, 1.0), vUv.y) : 0.0;\n"
   "  float fl = uPar.y >= 2.0 ? 1.0 : uPar.y > 0.0 ? 1.0 - smoothstep(uPar.y * 0.45, uPar.y, vUv.x) : 0.0;\n"
   "  float fosco = max(fb, fl);\n"
-  "  float R = fosco * uG4c0.x + curva * 0.012;\n"
-  "  vec3 c;\n"
-  // Desvio por UNIFORM, nao por pixel: um if por pixel deixava as derivadas
-  // (mip) erradas na divisa, e aparecia um fio horizontal no comeco do fosco.
-  "  if (uPar.x > 0.0 || uPar.y > 0.0 || uFoco > 0.004) {\n"
-  "    float g = nv_ruido() * 6.2832;\n"
-  "    c = vec3(0.0);\n"
-  "    for (int i = 0; i < 40; i++) {\n"
-  "      float a = float(i) * 2.399963 + g;\n"
-  "      c += ler(uv + vec2(cos(a), sin(a)) * inv * sqrt((float(i) + 0.5) / 40.0) * R);\n"
-  "    }\n"
-  "    c /= 40.0;\n"
-  "  } else c = ler(uv);\n"
+  // O desfoque vem PRONTO (uTexB, gfx_desfocado: uma vez por arte, guardado);
+  // sem a copia ainda (uG4p.y = 0) o texto fica so sobre o escurecido.
+  "  vec2 ue = clamp(enq(uv), 0.004, 0.996);\n"
+  "  vec3 c = texture2D(uTex, ue).rgb;\n"
+  "  if (fosco > 0.0) c = mix(c, texture2D(uTexB, ue).rgb, fosco * uG4p.y);\n"
   "  float l = luma(c);\n"
   "  c = mix(vec3(l), c, 1.0 + fosco * 0.25 - (1.0 - uFoco) * 0.12);\n"
   "  c *= (1.0 - 0.58 * fb) * (1.0 - 0.62 * fl);\n"
   "  l = luma(c);\n"
   "  c *= min(1.0, mix(1.0, 0.30, fosco) / max(l, 0.001));\n"
   "  c *= mix(0.78, 1.0, uFoco);\n"
-  "  vec3 z = vec3(0.0);\n"
   "  if (uFoco > 0.004) {\n"
-  "    for (int i = 0; i < 8; i++) { float a = float(i) * 0.7854;\n"
-  "      z += ler(vUv - n * 0.07 * inv + vec2(cos(a), sin(a)) * 0.06 * inv); }\n"
-  "    z /= 8.0;\n"
+  "    vec3 z = mix(c, texture2D(uTexB, clamp(enq(vUv - n * 0.07 * inv), 0.004, 0.996)).rgb, uG4p.y);\n"
   "    vec3 luz = mix(z / max(max(z.r, max(z.g, z.b)), 0.08), vec3(1.0), 0.55);\n"
   // A luz CORRE pela borda enquanto a mola do foco chega e para no canto.
   "    float gi = (1.0 - uFoco) * 2.2;\n"
@@ -3832,6 +3820,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     comAmb = nv_ambiente_forca > 0.001f;
   }
   if (modo == GFX_ARTE_CB) { duplo = 1; opaco = ca == 1.0f; }
+  if (modo == GFX_CRISTAL) duplo = 1;
   if (modo == GFX_VITRINE_DIN || modo == GFX_HERO_M6) opaco = 1;
   cheia = !giroOn && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H;
   // COR CHAPADA DE TELA CHEIA, canto vivo e alfa 1 (o fundo opaco que varias
@@ -7908,11 +7897,15 @@ void gfx_cristal(GfxRect r, GLuint tex, float asp, float raio, float f, float ba
   if (!tex || r.w <= 0.0f || r.h <= 0.0f || a <= 0.0f) return;
   f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
   float menor = fminf(r.w, r.h), t = (float)(SDL_GetTicks() % 7000u) / 1500.0f;
-  gfxG4c[0][0] = fminf(46.0f, menor * 0.17f) / r.h;
+  gfxG4c[0][0] = 0.0f;
   gfxG4c[0][1] = fminf(12.0f, menor * 0.06f) / r.h;
   gfxG4c[0][2] = ancY;
   gfxG4c[0][3] = 1.0f / r.h;
   gfxG4p[0] = t < 1.0f && !ajustes_animacoes_reduzidas() ? t * 1.9f - 0.7f : -9.0f;
+  // O nome da textura basta como chave: gfx_tex_esquecer solta a copia dela.
+  GLuint desfeita = base > 0.0f || lado > 0.0f || f > 0.004f ? gfx_desfocado(tex, "cristal") : 0;
+  gfxG4p[1] = desfeita ? 1.0f : 0.0f;
+  camTexB = desfeita ? desfeita : tex; camAspB = 0.0f; camAlfaB = 1.0f;
   gfx_tex_aspect_atual = asp;
   gfx_varre_atual = varre;
   gfx_rect(r, tex, GFX_CRISTAL, f, base, lado, raio, 1, 1, 1, a);
@@ -8042,7 +8035,7 @@ void gfx_borrao_encerrar(void) {
 // quadro, o card desenha essa textura minuscula esticada com filtro linear:
 // o mesmo custo de um card nitido. A geracao sao dois quads de 96x54, limitada
 // a NV_DESF_POR_QUADRO por quadro.
-#define NV_DESF_N 16            // cards visiveis + folga para a rolagem
+#define NV_DESF_N 32            // cards visiveis (varias fileiras, acabamento Cristal) + folga
 #define NV_DESF_POR_QUADRO 2
 // Passo do gaussiano em texels do alvo. Com 9 amostras o borrao alcanca
 // +-4 passos: 1.6 * 4 / 96 = ~6.7% da largura para cada lado, ~43 px num card
