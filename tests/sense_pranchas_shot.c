@@ -51,7 +51,7 @@ static struct {
   int sofa, sofaN, sofaSel, sofaBloq;        /* mascara de marcados; indice impedido */
   int tv, tvPag, tvAplicado;
   int mix, mixFixado;
-  int pag, pagTot, janela, saude, avatares, real;
+  int pag, pagTot, janela, saude, saudeSit, avatares, real;
   int ilha; const char *ilhaTxt;             /* estado da pilula do relogio (I1/I2) */
 } E;
 static char ARTE[400];
@@ -152,6 +152,8 @@ int __wrap_senseacao_saude_linhas(SenseSaudeLinha *o, int max) {
     snprintf(o[i].chave, sizeof o[i].chave, "k%d", i);
     o[i].origem = SENSE_SAUDE_ADDON; o[i].estado = L[i].e; o[i].medianaMs = L[i].ms; o[i].respostas = L[i].ms ? 3 : 0;
     if (i == 1) { o[i].quarentena = 1; o[i].restamS = (unsigned)falta; }
+    if (E.saudeSit) o[i].estado = E.saudeSit == 1 ? SENSE_SAUDE_OFFLINE : SENSE_SAUDE_SEM_MEDIDA;   /* D8-19, D8-20 */
+    if (E.saudeSit == 2) { o[i].respostas = 0; o[i].medianaMs = 0; o[i].quarentena = 0; }
   }
   return 8;
 }
@@ -547,6 +549,12 @@ int main(int argc, char **argv) {
   for (int v = 0; v < 2; v++) {
     nova(0); snprintf(R.intencao, 32, "saude"); B->tipo = SENSE_B_TEXTO; E.avatares = 1; E.pagTot = 2; E.pag = v;
     foto(v ? "D8-10" : "D8-09", "Como está minha TV?", "21:14", v ? T_ANT : T_PROX, -1);
+  }
+
+  for (int v = 1; v <= 2; v++) {
+    nova(0); snprintf(R.intencao, 32, "saude"); B->tipo = SENSE_B_TEXTO; E.avatares = 1; E.pagTot = 2; E.pag = 0; E.saudeSit = v;
+    foto(v == 1 ? "D8-19" : "D8-20", "Como está minha TV?", "21:14", 0, -1);
+    E.saudeSit = 0;
   }
 
   // ---- movimento: o palco muda de tamanho e de conteudo entre as cenas

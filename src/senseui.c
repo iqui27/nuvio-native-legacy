@@ -50,6 +50,9 @@ extern __attribute__((weak)) GLuint avatar_store_textura(int indice);
 extern __attribute__((weak)) void menu_avatar_d21(float x, float y, float size, float alpha);
 extern unsigned sensesaude_prazo_ref_ms(void) __attribute__((weak));
 extern __attribute__((weak)) int senseacao_saude_linhas(SenseSaudeLinha *out, int max);
+extern __attribute__((weak)) void senseacao_saude_atualizar(void);
+extern __attribute__((weak)) int rede_saude_offline(void);
+extern __attribute__((weak)) unsigned rede_saude_seq(void);
 extern __attribute__((weak)) int farolacao_rede_hdr_desligado_ativo(void);
 extern __attribute__((weak)) int player_aberto(void);
 extern __attribute__((weak)) int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio);
@@ -1378,34 +1381,41 @@ static void construirOverlay(SuiOverlay tela, const SenseBloco *lista) {
 #define SENSE_ROT_VERIFICAR_TV "Verificar TV"
 static SenseSaudeLinha sauLin[132];
 static int sauN, sauPagMudou;
-static int sauProbs(int *nFora, int *nLento, int *nOk, int *nTot, int *iF, int *iL) {
-  *nFora = *nLento = *nOk = *nTot = 0; *iF = *iL = -1;
-  for (int i = 0; i < sauN; i++) {
-    const SenseSaudeLinha *l = &sauLin[i];
-    if (l->estado == SENSE_SAUDE_DESLIGADO) continue;
-    (*nTot)++;
-    if (l->estado == SENSE_SAUDE_FORA || l->quarentena) { (*nFora)++; if (*iF < 0) *iF = i; }
-    else if (l->estado == SENSE_SAUDE_LENTO) { (*nLento)++; if (*iL < 0) *iL = i; }
-    else if (l->estado == SENSE_SAUDE_OK) (*nOk)++;
-  }
-  return *nFora + *nLento;
+static SenseSaudeSituacao sauSituacao(SenseSaudeConta *c) {
+  return sensesaude_situacao(sauLin, sauN, rede_saude_offline ? rede_saude_offline() : 0, c);
 }
 static void sauManchete(char *head, size_t cap, char *sub, size_t capS) {
-  int nF, nL, nOk, nTot, iF, iL, p = sauProbs(&nF, &nL, &nOk, &nTot, &iF, &iL);
-  if (nTot == 0) snprintf(head, cap, "%s", i18n("Nenhum serviço configurado"));
-  else if (nF == 1 && nL == 1) snprintf(head, cap, i18n("%s lento e\n%s fora do ar"), sauLin[iL].nome, sauLin[iF].nome);
-  else if (p == 1) snprintf(head, cap, i18n(nF ? "%s está fora do ar" : "%s está lento"), sauLin[nF ? iF : iL].nome);
-  else if (p > 1) snprintf(head, cap, i18n("%d serviços precisam de atenção"), p);
-  else if (nOk == nTot) snprintf(head, cap, "%s", i18n("Tudo certo nesta TV"));
-  else snprintf(head, cap, "%s", i18n("Sem problemas no que foi medido"));
-  if (nTot > 0) snprintf(sub, capS, i18n("%d de %d serviços respondem bem."), nOk, nTot);
-  else sub[0] = 0;
+  SenseSaudeConta c;
+  SenseSaudeSituacao sit = sauSituacao(&c);
+  int p = c.fora + c.lento;
+  sub[0] = 0;
+  switch (sit) {
+    case SENSE_SAUDE_SIT_OFFLINE:       /* D8-19 (g2J7x) */
+      snprintf(head, cap, "%s", i18n("A TV está sem internet"));
+      snprintf(sub, capS, "%s", i18n("Não dá para medir os serviços agora. As leituras voltam junto com a conexão."));
+      return;
+    case SENSE_SAUDE_SIT_SEM_MEDIDAS:   /* D8-20 (lMHVt) */
+      snprintf(head, cap, "%s", i18n("Ainda não há medidas"));
+      snprintf(sub, capS, "%s", i18n("O tempo de resposta aparece depois da primeira busca por um filme ou episódio."));
+      return;
+    case SENSE_SAUDE_SIT_VAZIO:
+      snprintf(head, cap, "%s", i18n("Nenhum serviço configurado"));
+      return;
+    case SENSE_SAUDE_SIT_PROBLEMAS:
+      if (c.fora == 1 && c.lento == 1) snprintf(head, cap, i18n("%s lento e\n%s fora do ar"), sauLin[c.iLento].nome, sauLin[c.iFora].nome);
+      else if (p == 1) snprintf(head, cap, i18n(c.fora ? "%s está fora do ar" : "%s está lento"), sauLin[c.fora ? c.iFora : c.iLento].nome);
+      else snprintf(head, cap, i18n("%d serviços precisam de atenção"), p);
+      break;
+    case SENSE_SAUDE_SIT_TUDO_CERTO: snprintf(head, cap, "%s", i18n("Tudo certo nesta TV")); break;
+    case SENSE_SAUDE_SIT_PARCIAL:    snprintf(head, cap, "%s", i18n("Sem problemas no que foi medido")); break;
+  }
+  snprintf(sub, capS, i18n("%d de %d serviços respondem bem."), c.ok, c.total);
 }
 static int sauMudou(char *corpo, size_t cap, char *alvo, size_t alvoCap) {
   corpo[0] = 0;
   if (alvo && alvoCap) alvo[0] = 0;
   for (int i = 0; i < sauN && !corpo[0]; i++)
-    if (sauLin[i].quarentena) {
+    if (sauLin[i].quarentena && sauLin[i].estado != SENSE_SAUDE_OFFLINE) {
       time_t fim = time(NULL) + (time_t)sauLin[i].restamS; struct tm tmF; char hf[16] = "";
       if (localtime_r(&fim, &tmF)) strftime(hf, sizeof hf, "%H:%M", &tmF);
       snprintf(corpo, cap, i18n("O Sense pausou %s até %s porque ele parou de responder. Desfaça para tentar de novo agora."), sauLin[i].nome, hf);
@@ -1418,10 +1428,19 @@ static int sauMudou(char *corpo, size_t cap, char *alvo, size_t alvoCap) {
   return corpo[0] != 0;
 }
 static int blocoTit(TxtEstilo est, const char *s, float x, float yc, float larg, float leading, float a, int maxL);
-static int sauHeadN(void) {
-  char head[200], sub[160];
+#define SAU_SUB_LH 30.0f
+/* o que a manchete e o apoio passam de uma linha cada, em pixels */
+static float sauSobra(void) {
+  char head[200], sub[320];
+  int nh, ns;
   sauManchete(head, sizeof head, sub, sizeof sub);
-  return blocoTit(TXT_SENSE_48, head, 0.0f, 0.0f, 640.0f, 50.0f, 0.0f, 2);
+  nh = blocoTit(TXT_SENSE_48, head, 0.0f, 0.0f, 640.0f, 50.0f, 0.0f, 2);
+  ns = sub[0] ? linhasDe(TXT_ILHA_TEXTO, sub, 640.0f, SAU_SUB_LH, 3) : 1;
+  return (float)(nh > 1 ? nh - 1 : 0) * 50.0f + (float)(ns > 1 ? ns - 1 : 0) * SAU_SUB_LH;
+}
+/* A primeira acao (a principal) muda com a situacao: so ela tem idx 0. */
+static int sauEhPrimeira(const SuiTarg *t) {
+  return t->tipo == TARG_ACAO_SEC && t->idx == 0 && !strncmp(t->id, "saude-", 6);
 }
 static float sauBotaoW(const char *rot, int principal) {
   return 84.0f + (float)txt_largura(principal ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L, rot);
@@ -1440,11 +1459,16 @@ static void construirTargetsSaude(void) {
   sauN = senseacao_saude_linhas ? senseacao_saude_linhas(sauLin, 132) : 0;
   ini = pag * SAU_POR_PAG; fim = ini + SAU_POR_PAG; if (fim > sauN) fim = sauN;
   /* esquerda */
-  yAc = y0 + 229.0f + (float)(sauHeadN() - 1) * 50.0f;
-  { const char *d = i18n(FT_SENSE_DIAGNOSTICAR), *t = i18n(SENSE_ROT_VERIFICAR_TV);
-    float wd = sauBotaoW(d, 1), wt = sauBotaoW(t, 0);
-    addTargetId(TARG_ACAO_SEC, 1, 0, (GfxRect){ L, yAc, wd, 56.0f }, d, "saude-diag");
-    addTargetId(TARG_ACAO_SEC, 1, 1, (GfxRect){ L + wd + 16.0f, yAc, wt, 56.0f }, t, "saude-tv"); }
+  yAc = y0 + 229.0f + sauSobra();
+  { SenseSaudeSituacao sit = sauSituacao(NULL);
+    int semRede = sit == SENSE_SAUDE_SIT_OFFLINE, semMed = sit == SENSE_SAUDE_SIT_SEM_MEDIDAS;
+    const char *p = i18n(semRede ? "Tentar de novo" : semMed ? SENSE_ROT_VERIFICAR_TV : FT_SENSE_DIAGNOSTICAR);
+    const char *q = i18n(semRede || semMed ? FT_SENSE_DIAGNOSTICAR : SENSE_ROT_VERIFICAR_TV);
+    float wp = sauBotaoW(p, 1), wq = sauBotaoW(q, 0);
+    addTargetId(TARG_ACAO_SEC, 1, 0, (GfxRect){ L, yAc, wp, 56.0f }, p,
+                semRede ? "saude-tentar" : semMed ? "saude-tv" : "saude-diag");
+    addTargetId(TARG_ACAO_SEC, 1, 1, (GfxRect){ L + wp + 16.0f, yAc, wq, 56.0f }, q,
+                semRede || semMed ? "saude-diag" : "saude-tv"); }
   leftEnd = yAc + 56.0f;
   if (sauMudou(corpo, sizeof corpo, alvoDesfazer, sizeof alvoDesfazer)) {
     float yb = leftEnd + 133.0f + (float)(linhasDe(TXT_ILHA_SUB, corpo, 640.0f, 23.0f, 3) - 1) * 23.0f + 32.0f;
@@ -1456,7 +1480,7 @@ static void construirTargetsSaude(void) {
   /* direita */
   for (int i = ini; i < fim; i++) {
     const SenseSaudeLinha *l = &sauLin[i];
-    if (l->origem == SENSE_SAUDE_ADDON && l->quarentena && l->chave[0]) {
+    if (l->origem == SENSE_SAUDE_ADDON && l->quarentena && l->estado != SENSE_SAUDE_OFFLINE && l->chave[0]) {
       const char *rt = i18n(FT_SENSE_SAUDE_RETOMAR);
       float w = sauBotaoW(rt, 0);
       addTargetId(TARG_RETOMAR_ADDON, 10 + rowR++, i,
@@ -2016,9 +2040,9 @@ static void construirTargets(float dt) {
     S.ultimaGenFoco = S.resp.geracao;
     int picked = -1;
     if (cenaSaude()) {
-      /* D8-09: Diagnosticar; D8-10 (pagina nova): 1a acao de servico ou o paginador */
+      /* D8-09: a acao principal; D8-10 (pagina nova): 1a acao de servico ou o paginador */
       for (int i = 0; i < S.nTargs && picked < 0; i++)
-        if (sauPagMudou ? S.targs[i].tipo == TARG_RETOMAR_ADDON : !strcmp(S.targs[i].id, "saude-diag")) picked = i;
+        if (sauPagMudou ? S.targs[i].tipo == TARG_RETOMAR_ADDON : sauEhPrimeira(&S.targs[i])) picked = i;
       for (int i = 0; i < S.nTargs && picked < 0; i++)
         if (S.targs[i].tipo == TARG_PAG_ANT || S.targs[i].tipo == TARG_PAG_PROX) picked = i;
       sauPagMudou = 0;
@@ -2455,7 +2479,7 @@ static void acionarTarget(int tIdx) {
   if (t->tipo == TARG_ACAO_SEC && !strncmp(t->id, "saude-", 6)) {
     if (!strcmp(t->id, "saude-diag")) { copiarTxtUi(S.pedTela, sizeof S.pedTela, "diagnostico"); senseui_fechar(); }
     else if (!strcmp(t->id, "saude-gosto")) { copiarTxtUi(S.pedTela, sizeof S.pedTela, "gosto"); senseui_fechar(); }
-    else if (!strcmp(t->id, "saude-desfazer") || !strncmp(t->id, "saude-df", 8))
+    else if (!strcmp(t->id, "saude-tentar") || !strcmp(t->id, "saude-desfazer") || !strncmp(t->id, "saude-df", 8))
       copiarTxtUi(S.pedTela, sizeof S.pedTela, t->id);
     else if (!strcmp(t->id, "saude-tv")) {
       int dock = daDock;
@@ -2645,7 +2669,7 @@ static void sauMover(int dx, int dy) {
   int colC = cx >= meio, best = -1;
   float bestD = 1e9f;
   if (c->tipo == TARG_INPUT) {
-    if (dy > 0) for (int i = 0; i < S.nTargs; i++) if (!strcmp(S.targs[i].id, "saude-diag")) { S.foco = i; return; }
+    if (dy > 0) for (int i = 0; i < S.nTargs; i++) if (sauEhPrimeira(&S.targs[i])) { S.foco = i; return; }
     return;
   }
   for (int i = 0; i < S.nTargs; i++) {
@@ -2884,6 +2908,12 @@ void senseui_atualizar(float dt, Uint32 agora) {
 
   if (!red)
     S.auroraFase += dt * 1.4f;
+
+  /* A rede caiu ou voltou com a Saude aberta: a lista se refaz sozinha. */
+  { static unsigned vista;
+    unsigned seq = rede_saude_seq ? rede_saude_seq() : 0u;
+    if (seq != vista && S.aberta && cenaSaude() && senseacao_saude_atualizar) senseacao_saude_atualizar();
+    vista = seq; }
 
   // Poll de voz nativa (Android / Samsung TPK)
   if (S.ouvindo && st_ler && st_estado) {
@@ -4480,16 +4510,17 @@ static void desenharCenaSaude(float a) {
   float L = SUI_X + 64.0f, R = SUI_X + 776.0f, y0 = SUI_Y;
   int pag = senseacao_pagina_atual(), pagTot = senseacao_pagina_total();
   int ini = pag * SAU_POR_PAG, fim = ini + SAU_POR_PAG, n;
-  char head[200], sub[160], corpo[240];
+  char head[200], sub[320], corpo[240];
   if (fim > sauN) fim = sauN;
   /* esquerda: manchete, apoio, acoes */
   sauManchete(head, sizeof head, sub, sizeof sub);
   n = blocoTit(TXT_SENSE_48, head, L, y0 + 134.0f, 640.0f, 50.0f, a, 2);
-  txtC(TXT_ILHA_TEXTO, sub, TINTA_CORPO, L, y0 + 186.0f + (float)(n > 1 ? 50 : 0), 640.0f, a);
+  blocoC(TXT_ILHA_TEXTO, sub, TINTA_CORPO, L, y0 + 186.0f + (float)(n > 1 ? 50 : 0), 640.0f, SAU_SUB_LH, a, 3);
   for (int i = 0; i < S.nTargs; i++) {
     const SuiTarg *t = &S.targs[i];
-    if (!strcmp(t->id, "saude-diag")) sauBotao(i, "aj_activity", 1, 0, a);
-    else if (!strcmp(t->id, "saude-tv")) sauBotao(i, "aj_monitor", 0, 0, a);
+    if (!strcmp(t->id, "saude-diag")) sauBotao(i, "aj_activity", sauEhPrimeira(t), 0, a);
+    else if (!strcmp(t->id, "saude-tentar")) sauBotao(i, "aj_rotate-cw", 1, 0, a);
+    else if (!strcmp(t->id, "saude-tv")) sauBotao(i, "aj_monitor", sauEhPrimeira(t), 0, a);
     else if (!strcmp(t->id, "saude-gosto")) sauBotao(i, "aj_sparkles", 0, 0, a);
     else if (!strcmp(t->id, "saude-desfazer") || !strncmp(t->id, "saude-df", 8)) {
       if (sauMudou(corpo, sizeof corpo, NULL, 0)) {
@@ -4513,7 +4544,7 @@ static void desenharCenaSaude(float a) {
   for (int i = ini; i < fim; i++) {
     const SenseSaudeLinha *l = &sauLin[i];
     float yc = y0 + SAU_ROW_Y + (float)(i - ini) * 85.0f;
-    int fora = l->estado == SENSE_SAUDE_FORA || l->quarentena, lento = l->estado == SENSE_SAUDE_LENTO;
+    int fora = sensesaude_linha_fora(l), lento = l->estado == SENSE_SAUDE_LENTO, semRede = l->estado == SENSE_SAUDE_OFFLINE;
     GfxRect dot = { R, yc - 7.0f, 14.0f, 14.0f };
     if (fora) gfx_cor(dot, 0.5f, GFX_TOK_RGB(NV_C_STATUS_RED), a);
     else if (lento) gfx_cor(dot, 0.5f, GFX_TOK_RGB(NV_C_AMBER), a);
@@ -4535,8 +4566,9 @@ static void desenharCenaSaude(float a) {
       const char *st;
       float sx = R + 30.0f;
       snprintf(stL, sizeof stL, i18n("Lento · Mais de %u s para responder"), (pz + 999u) / 1000u);
-      st = lento ? stL : l->estado == SENSE_SAUDE_OK ? "OK" : l->estado == SENSE_SAUDE_DESLIGADO ? i18n("Desligado") : i18n("Sem medida");
-      if (l->respostas > 0) {
+      st = lento ? stL : l->estado == SENSE_SAUDE_OK ? "OK" : l->estado == SENSE_SAUDE_DESLIGADO ? i18n("Desligado")
+         : semRede ? i18n("Sem conexão") : i18n("Sem medida");
+      if (l->respostas > 0 && !semRede) {
         sauMs(l->medianaMs, ms, sizeof ms);
         if (lento) sx += txtC(TXT_PAPEL_BODY_L, ms, 232, 168, 75, sx, yc + 15.0f, 240.0f, a) + 13.0f;
         else sx += txtC(TXT_PAPEL_BODY_L, ms, 255, 255, 255, sx, yc + 15.0f, 240.0f, a) + 13.0f;

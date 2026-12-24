@@ -864,7 +864,8 @@ static void reconstruirSenseSaude(void) {
     senseMudouChave[0] = 0;
     senseMudouHdr = 0;
     for (int i = 0; i < senseSaudeN; i++)
-      if (senseSaude[i].origem == SENSE_SAUDE_ADDON && senseSaude[i].quarentena && senseSaude[i].chave[0]) {
+      if (senseSaude[i].origem == SENSE_SAUDE_ADDON && senseSaude[i].quarentena &&
+          senseSaude[i].estado != SENSE_SAUDE_OFFLINE && senseSaude[i].chave[0]) {
         snprintf(senseMudouChave, sizeof senseMudouChave, "%s", senseSaude[i].chave);
         break;
       }
@@ -874,7 +875,7 @@ static void reconstruirSenseSaude(void) {
     senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_RESUMO, -1, 197.0f };
     for (int i = 0; i < senseSaudeN; i++) {
       const SenseSaudeLinha *ln = &senseSaude[i];
-      if (ln->estado == SENSE_SAUDE_FORA || ln->estado == SENSE_SAUDE_LENTO || ln->quarentena)
+      if (sensesaude_linha_fora(ln) || ln->estado == SENSE_SAUDE_LENTO)
         senseSaudeRows[senseSaudeRowsN++] = (SpSenseRow){ SPSR_SERVICO, i, 82.0f };
       else if (ln->estado == SENSE_SAUDE_OK) nOk++;
       else nOut++;
@@ -973,7 +974,7 @@ static int senseAvisoSaude(void) {
     senseAvT = SDL_GetTicks();
   }
   for (int i = 0; i < senseAvN; i++)
-    if (senseAvLin[i].estado == SENSE_SAUDE_FORA || senseAvLin[i].estado == SENSE_SAUDE_LENTO || senseAvLin[i].quarentena) prob = 1;
+    if (sensesaude_linha_fora(&senseAvLin[i]) || senseAvLin[i].estado == SENSE_SAUDE_LENTO) prob = 1;
   return prob || farolacao_rede_hdr_desligado_ativo();
 }
 /* D8-02 (zVlMY): perfil que so permitiu "So nesta TV" ve o aviso do modo
@@ -7772,9 +7773,9 @@ static void senseDesenharAviso(GfxRect cr, int row, float a) {
   int nFora = 0, nLento = 0, iF = -1, iL = -1, iQ = -1;
   if (SENSE_AVISO_TIPO() == SENSE_AV_LOCAL) { senseDesenharAvisoLocal(cr, row, a); return; }
   for (int i = 0; i < senseAvN; i++) {
-    if (senseAvLin[i].estado == SENSE_SAUDE_FORA || senseAvLin[i].quarentena) { nFora++; if (iF < 0) iF = i; }
+    if (sensesaude_linha_fora(&senseAvLin[i])) { nFora++; if (iF < 0) iF = i; }
     else if (senseAvLin[i].estado == SENSE_SAUDE_LENTO) { nLento++; if (iL < 0) iL = i; }
-    if (senseAvLin[i].quarentena && iQ < 0) iQ = i;
+    if (senseAvLin[i].quarentena && senseAvLin[i].estado != SENSE_SAUDE_OFFLINE && iQ < 0) iQ = i;
   }
   if (nFora == 1 && nLento == 1) snprintf(tit, sizeof tit, i18n("%s está lento e %s está fora do ar"), senseAvLin[iL].nome, senseAvLin[iF].nome);
   else if (nFora + nLento == 1) snprintf(tit, sizeof tit, i18n(nFora ? "%s está fora do ar" : "%s está lento"), senseAvLin[nFora ? iF : iL].nome);
@@ -7857,7 +7858,7 @@ static void senseTabelaServicos(GfxRect r, int ok, float a) {
   for (int i = 0; i < senseSaudeN; i++) {
     const SenseSaudeLinha *ln = &senseSaude[i];
     int ehOk = ln->estado == SENSE_SAUDE_OK && !ln->quarentena;
-    int ehProb = ln->estado == SENSE_SAUDE_FORA || ln->estado == SENSE_SAUDE_LENTO || ln->quarentena;
+    int ehProb = sensesaude_linha_fora(ln) || ln->estado == SENSE_SAUDE_LENTO;
     float ly = r.y + 48.0f + 64.0f * (float)k;
     if (ehProb || ehOk != ok) continue;
     dkBranco((GfxRect){ r.x, ly, r.w, 1.0f }, 0.0f, 0x0E, a);
@@ -7889,24 +7890,21 @@ static void senseCartaoLuz(GfxRect r, unsigned c0, unsigned c1, unsigned fio, fl
   dkAro(r, 24.0f, 1.0f, fio, a);
 }
 static void senseResumoSaude(GfxRect r, int row, float a) {
-  int nOk = 0, nTot = 0, probs = 0, k = 0, c;
-  char kick[64], head[120];
-  for (int i = 0; i < senseSaudeN; i++) {
-    SenseSaudeEstado e = senseSaude[i].estado;
-    if (e == SENSE_SAUDE_DESLIGADO || e == SENSE_SAUDE_NAO_CONFIGURADO) continue;
-    nTot++;
-    if (e == SENSE_SAUDE_OK && !senseSaude[i].quarentena) nOk++;
-    else if (e == SENSE_SAUDE_FORA || e == SENSE_SAUDE_LENTO || senseSaude[i].quarentena) probs++;
-  }
+  int nOk, nTot, probs, k = 0, c;
+  char kick[64], head[160];
+  SenseSaudeConta ct;
+  SenseSaudeSituacao sit = sensesaude_situacao(senseSaude, senseSaudeN, rede_saude_offline(), &ct);
+  nOk = ct.ok; nTot = ct.total; probs = ct.fora + ct.lento;
   senseCartaoLuz(r, DK_COR(0x18, 0x22, 0x38, 0xFF), DK_COR(0x15, 0x1A, 0x2D, 0xFF), DK_COR(0xFF, 0xFF, 0xFF, 0x15), a);
   dkIcone("aj_activity", r.x + 22.0f, r.y + 28.0f, 22.0f, NV_C_GLASS_FG_88, a);
-  if (nTot > 0) {
+  /* sem leitura nenhuma, "0 de 8 em dia" pareceria defeito */
+  if (nTot > 0 && sit != SENSE_SAUDE_SIT_OFFLINE && sit != SENSE_SAUDE_SIT_SEM_MEDIDAS) {
     float px = r.x + r.w - 22.0f - (float)nTot * 19.0f + 4.0f;
     for (int q = 0; q < 4 * senseSaudeN; q++) {   /* em dia, sem medida, lento e fora, nesta ordem */
       static const unsigned COR[4] = { DK_COR(0x78, 0xDF, 0xBC, 0xFF), NV_C_GLASS_FG_45, DK_COR(0xFF, 0xD1, 0x8E, 0xFF), DK_COR(0xFF, 0xAA, 0xA9, 0xFF) };
       const SenseSaudeLinha *ln = &senseSaude[q % senseSaudeN];
       SenseSaudeEstado e = ln->estado;
-      int classe = e == SENSE_SAUDE_FORA || ln->quarentena ? 3 : e == SENSE_SAUDE_LENTO ? 2 : e == SENSE_SAUDE_OK ? 0 : 1;
+      int classe = sensesaude_linha_fora(ln) ? 3 : e == SENSE_SAUDE_LENTO ? 2 : e == SENSE_SAUDE_OK ? 0 : 1;
       unsigned cor = COR[classe];
       if (e == SENSE_SAUDE_DESLIGADO || e == SENSE_SAUDE_NAO_CONFIGURADO || classe != q / senseSaudeN) continue;
       dkFundo((GfxRect){ px + (float)k * 19.0f, r.y + 35.0f, 15.0f, 9.0f }, 4.0f, cor, a);
@@ -7917,10 +7915,11 @@ static void senseResumoSaude(GfxRect r, int row, float a) {
     dkTexto(20, 500, kick, NV_C_GLASS_FG, px, r.y + 27.0f, 0.0f, a);
     dkTexto(21, 600, i18n(FT_SENSE_SAUDE_TV), NV_C_GLASS_FG_88, r.x + 54.0f, r.y + 27.0f, px - r.x - 66.0f, a);
   } else dkTexto(21, 600, i18n(FT_SENSE_SAUDE_TV), NV_C_GLASS_FG_88, r.x + 54.0f, r.y + 27.0f, r.w - 76.0f, a);
-  if (rede_saude_offline()) snprintf(head, sizeof head, "%s", i18n("Sem conexão com a internet"));
-  else if (nTot == 0) snprintf(head, sizeof head, "%s", i18n("Nenhum serviço configurado"));
-  else if (probs == 0 && nOk == nTot) snprintf(head, sizeof head, "%s", i18n("Tudo certo nesta TV"));
-  else if (probs == 0) snprintf(head, sizeof head, "%s", i18n("Sem problemas no que foi medido"));
+  if (sit == SENSE_SAUDE_SIT_OFFLINE) snprintf(head, sizeof head, "%s", i18n("A TV está sem internet"));
+  else if (sit == SENSE_SAUDE_SIT_VAZIO) snprintf(head, sizeof head, "%s", i18n("Nenhum serviço configurado"));
+  else if (sit == SENSE_SAUDE_SIT_TUDO_CERTO) snprintf(head, sizeof head, "%s", i18n("Tudo certo nesta TV"));
+  else if (sit == SENSE_SAUDE_SIT_SEM_MEDIDAS) snprintf(head, sizeof head, "%s", i18n("Ainda não há medidas"));
+  else if (sit == SENSE_SAUDE_SIT_PARCIAL) snprintf(head, sizeof head, "%s", i18n("Sem problemas no que foi medido"));
   else if (probs == 1) snprintf(head, sizeof head, "%s", i18n("Um serviço precisa de atenção"));
   else if (probs == 2) snprintf(head, sizeof head, "%s", i18n("Dois serviços precisam de atenção"));
   else snprintf(head, sizeof head, i18n("%d serviços precisam de atenção"), probs);
@@ -7940,7 +7939,7 @@ static void senseMudou(GfxRect r, int row, float a) {
   senseCartaoLuz(r, DK_COR(0x19, 0x26, 0x3E, 0xFF), DK_COR(0x18, 0x1B, 0x30, 0xFF), NV_C_GLASS_SEG, a);
   dkTexto(26, 600, i18n("O que o Sense mudou"), NV_C_GLASS_FG, r.x + 24.0f, r.y + 24.0f, r.w - 48.0f, a);
   for (int i = 0; i < senseSaudeN && !corpo[0]; i++)
-    if (senseSaude[i].quarentena) {
+    if (senseSaude[i].quarentena && senseSaude[i].estado != SENSE_SAUDE_OFFLINE) {
       time_t fim = time(NULL) + (time_t)senseSaude[i].restamS; struct tm tmF; char hf[16] = "";
       if (localtime_r(&fim, &tmF)) strftime(hf, sizeof hf, "%H:%M", &tmF);
       snprintf(corpo, sizeof corpo, i18n("O %s parou de responder. O Sense o pausou até %s. Para tentar agora, escolha Desfazer."), senseSaude[i].nome, hf);

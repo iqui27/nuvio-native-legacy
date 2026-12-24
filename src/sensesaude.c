@@ -132,8 +132,10 @@ int sensesaude_listar(SenseSaudeLinha *out, int max, unsigned *revisao) {
 
     if (!refs[i].ativo) {
       ln.estado = SENSE_SAUDE_DESLIGADO;
+    } else if (offline) {
+      ln.estado = SENSE_SAUDE_OFFLINE;   /* D8-19: a medida velha nao fala do servico agora */
     } else if (st.amostras == 0) {
-      ln.estado = offline ? SENSE_SAUDE_OFFLINE : SENSE_SAUDE_SEM_MEDIDA;
+      ln.estado = SENSE_SAUDE_SEM_MEDIDA;
     } else if (st.mudasSeguidas >= ADDONSTATS_MUDO_IGNORA) {
       ln.estado = SENSE_SAUDE_FORA;
     } else if (st.lento) {
@@ -141,7 +143,7 @@ int sensesaude_listar(SenseSaudeLinha *out, int max, unsigned *revisao) {
     } else if (st.respostas > 0) {
       ln.estado = SENSE_SAUDE_OK;
     } else {
-      ln.estado = offline ? SENSE_SAUDE_OFFLINE : SENSE_SAUDE_FORA;
+      ln.estado = SENSE_SAUDE_FORA;
     }
 
     rev = hashStr(rev, ln.chave);
@@ -178,16 +180,18 @@ int sensesaude_listar(SenseSaudeLinha *out, int max, unsigned *revisao) {
 
     if (!ds.configurado) {
       ln.estado = SENSE_SAUDE_NAO_CONFIGURADO;
+    } else if (offline) {
+      ln.estado = SENSE_SAUDE_OFFLINE;
     } else if (ds.contaRecusada || ds.semPlano || ds.falhasSeguidas >= 2) {
       ln.estado = SENSE_SAUDE_FORA;
     } else if (ds.amostras == 0) {
-      ln.estado = offline ? SENSE_SAUDE_OFFLINE : SENSE_SAUDE_SEM_MEDIDA;
+      ln.estado = SENSE_SAUDE_SEM_MEDIDA;
     } else if (debrid_saude_lento && debrid_saude_lento(&ds, limiteMs)) {
       ln.estado = SENSE_SAUDE_LENTO;
     } else if (ds.respostas > 0) {
       ln.estado = SENSE_SAUDE_OK;
     } else {
-      ln.estado = offline ? SENSE_SAUDE_OFFLINE : SENSE_SAUDE_FORA;
+      ln.estado = SENSE_SAUDE_FORA;
     }
 
     rev = hashStr(rev, ln.chave);
