@@ -38,7 +38,7 @@ static char *lerArquivo(const char *nome) {
 // "fonte=nenhuma" no log e falha as conferencias, em vez de sair para a
 // internet. Os contadores sao a prova de ORDEM: com o TMDB respondendo, o
 // Cinemeta nao pode ter sido chamado.
-static int nCinemeta, nTrakt, nTmdb;
+static int nCinemeta, nTrakt, nTmdb, nFilme;
 static int traktSemProximo;   // 1 = /next_episode responde 204
 
 static char *falsoBaixar(const char *url, int segundos, const char *const *cab, int *st) {
@@ -66,6 +66,20 @@ static char *falsoBaixar(const char *url, int segundos, const char *const *cab, 
       *st = 200; return lerArquivo("tests/fixtures/trakt_last_episode.json"); }
     return NULL;
   }
+  // OS FILMES SALVOS. tt7700001 estreia em dezembro, tt7700002 ja saiu.
+  if (strstr(url, "/meta/movie/tt770000")) {
+    nFilme++; *st = 200;
+    return strdup(strstr(url, "tt7700001")
+      ? "{\"meta\":{\"id\":\"tt7700001\",\"type\":\"movie\",\"name\":\"Filme por vir\","
+        "\"released\":\"2026-12-18T00:00:00.000Z\",\"runtime\":\"120 min\",\"videos\":[]}}"
+      : "{\"meta\":{\"id\":\"tt7700002\",\"type\":\"movie\",\"name\":\"Filme em cartaz\","
+        "\"released\":\"2026-03-05T00:00:00.000Z\"}}"); }
+  if (strstr(url, "api.themoviedb.org/3/find/tt7700001")) {
+    nFilme++; *st = 200; return strdup("{\"movie_results\":[{\"id\":551}],\"tv_results\":[]}"); }
+  if (strstr(url, "api.themoviedb.org/3/movie/551")) {
+    nFilme++; *st = 200;
+    return strdup("{\"id\":551,\"title\":\"Filme por vir\",\"status\":\"Post Production\","
+                  "\"release_date\":\"2026-12-20\",\"runtime\":118,\"poster_path\":\"/p.jpg\"}"); }
   if (strstr(url, "api.themoviedb.org/3/find/")) {
     nTmdb++; *st = 200; return strdup("{\"tv_results\":[{\"id\":93740}]}"); }
   if (strstr(url, "api.themoviedb.org/3/tv/93740")) {
@@ -604,6 +618,15 @@ int main(void) {
             "teto de 2 guarda T4E8 e T4E9 (%d: %d,%d)", n, n > 0 ? h[0].episodio : 0, n > 1 ? h[1].episodio : 0);
     n = agenda_historico_ler(cm, "2026-09-24", "2026-09-26", h, 8);
     CONFERE(n == 0, "nada saiu entre 24 e 26/09 (%d)", n);
+    CONFERE(agenda_historico_ler(cm, "", "2026-09-23", h, 8) == 3 && h[0].nota == 0, "sem nota no corpo: 0 (%d)", h[0].nota);
+    // A nota do episodio (AG-06): `rating` do Cinemeta, `imdbRating` de outros,
+    // em decimos; "0" quer dizer sem nota.
+    n = agenda_historico_ler("{\"meta\":{\"videos\":["
+      "{\"season\":3,\"episode\":5,\"name\":\"A\",\"rating\":\"8.6\",\"released\":\"2026-07-30T07:00:00.000Z\"},"
+      "{\"season\":3,\"episode\":6,\"name\":\"B\",\"imdbRating\":\"9.0\",\"rating\":\"1.0\",\"released\":\"2026-08-06T07:00:00.000Z\"},"
+      "{\"season\":3,\"episode\":7,\"name\":\"C\",\"rating\":\"0\",\"released\":\"2026-08-13T07:00:00.000Z\"}]}}", "", "2026-09-23", h, 8);
+    CONFERE(n == 3 && h[0].nota == 86 && h[1].nota == 90 && h[2].nota == 0,
+            "notas em decimos (%d: %d,%d,%d)", n, h[0].nota, h[1].nota, h[2].nota);
     CONFERE(agenda_historico_ler("{}", "", "2026-09-23", h, 8) == 0, "corpo sem meta: zero");
     CONFERE(agenda_historico_ler(NULL, "", "2026-09-23", h, 8) == 0, "corpo nulo: zero");
     // O proximo a assistir: o primeiro NAO visto; so desconhecidos -> o
@@ -670,6 +693,71 @@ int main(void) {
           "sem o 4o campo, vale a data do lembrete: [%s]", agenda_lembrete_desde("tt10986410"));
   agenda_rede_teste(NULL);
   agenda_definir_hoje("2026-09-16");
+
+  // =========================================================================
+  // FILME SALVO QUE AINDA NAO ESTREOU
+  // =========================================================================
+  // A Dock promete "salve um filme que ainda nao estreou". Tres salvos: um por
+  // vir, um que saiu este ano e um antigo — so o primeiro e calendario, e o
+  // antigo nem custa pedido.
+  { static const struct { const char *id, *titulo, *meta; } F[3] = {
+      { "tt7700001", "Filme por vir", "2026" }, { "tt7700002", "Filme em cartaz", "2026" },
+      { "tt7700003", "Filme antigo", "1999" } };
+    CatItem ci;
+    int k, series;
+    agenda_montar();
+    series = agenda_n();
+    CONFERE(agenda_filmes_n() == 0, "nenhum filme salvo ainda");
+    for (k = 0; k < 3; k++) {
+      memset(&ci, 0, sizeof ci);
+      snprintf(ci.imdb, sizeof ci.imdb, "%s", F[k].id);
+      snprintf(ci.tipo, sizeof ci.tipo, "movie");
+      snprintf(ci.titulo, sizeof ci.titulo, "%s", F[k].titulo);
+      snprintf(ci.meta, sizeof ci.meta, "%s", F[k].meta);
+      salvos_definir(&ci, 1);
+    }
+    CONFERE(salvos_tem("tt7700001"), "o filme esta salvo");
+    agenda_rede_teste(falsoBaixar);
+    // Series fora da fila: o que se conta aqui sao os pedidos dos filmes.
+    nLista = 0;
+    nFilme = 0;
+    agenda_atualizar_seguidas();
+    for (k = 0; k < 500 && agenda_atualizando(); k++) usleep(10000);
+    CONFERE(nFilme >= 2, "o fio pediu a estreia dos dois filmes deste ano (%d)", nFilme);
+    CONFERE(agenda_registro("tt7700003") == NULL, "o antigo nao custou pedido");
+    agenda_montar();
+    CONFERE(agenda_n() == series, "agenda_n continua so das series (%d, era %d)", agenda_n(), series);
+    CONFERE(agenda_filmes_n() == 1, "um filme por estrear, veio %d", agenda_filmes_n());
+    { const AgItem *it = agenda_filme(0);
+      CONFERE(it && !strcmp(it->imdb, "tt7700001") && it->temporada == 0 && it->episodio == 0,
+              "e e o que ainda nao saiu");
+      CONFERE(it && !strncmp(it->dataProx, "2026-12-", 8), "com a estreia: [%s]", it ? it->dataProx : ""); }
+    CONFERE(agenda_filme(1) == NULL && agenda_filme(-1) == NULL, "fora da faixa = NULL");
+    { const AgItem *r = agenda_registro("tt7700002");
+      CONFERE(r && !r->dataProx[0] && !strcmp(r->dataUlt, "2026-03-05"), "o que ja saiu guarda a estreia"); }
+
+    // Com a chave do TMDB a data vem do /movie, e um adiamento troca a velha.
+    buscarFilme("tt7700001", "", 0, "chave-de-teste", "2026-09-16");
+    { const AgItem *r = agenda_registro("tt7700001");
+      CONFERE(r && !strcmp(r->dataProx, "2026-12-20") && r->duracao == 118,
+              "estreia do TMDB: [%s]", r ? r->dataProx : ""); }
+
+    // Doze horas depois: o por vir e conferido de novo, o que ja saiu nao.
+    for (k = 0; k < nCache; k++) cache[k].visto = 0;
+    nLista = 0; nFila = 0;
+    agenda_atualizar_seguidas();
+    CONFERE(nFila == 1 && !strcmp(filaImdb[0], "tt7700001"), "so o por vir volta a fila (%d)", nFila);
+    for (k = 0; k < 500 && agenda_atualizando(); k++) usleep(10000);
+
+    // A estreia passou: sai do calendario.
+    agenda_definir_hoje("2027-01-02");
+    agenda_montar();
+    CONFERE(agenda_filmes_n() == 0, "depois da estreia nao e mais agenda");
+    agenda_definir_hoje("2026-09-16");
+    for (k = 0; k < 3; k++) { memset(&ci, 0, sizeof ci);
+      snprintf(ci.imdb, sizeof ci.imdb, "%s", F[k].id); snprintf(ci.tipo, sizeof ci.tipo, "movie");
+      salvos_definir(&ci, 0); }
+    agenda_rede_teste(NULL); }
 
   if (falhas) { printf("FALHOU: %d\n", falhas); return 1; }
   puts("PASS: agenda (datas, situacao, parse do TMDB, lembretes, perfis).");

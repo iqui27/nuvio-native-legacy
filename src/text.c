@@ -819,6 +819,14 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 88, PESO_TXT_B },   // TXT_VOD_88B
   { 28, PESO_TXT_M },   // TXT_VOD_28M (campo do teclado do fluxo 06)
   { 24, PESO_TXT_S },   // TXT_VOD_24S (ações do painel do Ver tudo)
+  { 28, PESO_TXT_S },   // TXT_VOD_28S (Agenda do Fluxo 02)
+  { 56, PESO_TXT_B },   // TXT_VOD_56B
+  { 48, PESO_TXT_B },   // TXT_VOD_48B
+  { 36, PESO_TXT_B },   // TXT_VOD_36B
+  { 34, PESO_TXT_B },   // TXT_VOD_34B
+  { 30, PESO_TXT_B },   // TXT_VOD_30B
+  { 28, PESO_TXT_R },   // TXT_VOD_28R
+  { 26, PESO_TXT_R },   // TXT_VOD_26R
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
