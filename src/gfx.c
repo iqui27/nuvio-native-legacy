@@ -2713,6 +2713,7 @@ static int efeitosMinimos = 0;
 void gfx_definir_efeitos_minimos(int m) { efeitosMinimos = m ? 1 : 0; }
 int  gfx_efeitos_minimos(void) { return efeitosMinimos; }
 static double gfxFreqMs = 0.0;
+static int diagDesf, diagSala, diagQ;   // DIAGNOSTICO do estudo Cristal
 static int desfGeradosQuadro = 0;   // ver gfx_desfocado
 // Estado da luz ambiente (ver a nota "A LUZ AMBIENTE PENDENTE", em gfx_rect).
 static GLuint ambTex;          // a que se LE neste quadro (ambTexPar[ambLado])
@@ -3340,6 +3341,7 @@ void gfx_novo_quadro(void) {
   memcpy(gfx_fill_modo_ult, gfx_fill_modo, sizeof gfx_fill_modo);
   memset(gfx_fill_modo, 0, sizeof gfx_fill_modo);
   desfGeradosQuadro = 0;
+  if (++diagQ >= 120) { if (diagDesf || diagSala) printf("[cristal-diag] em 120 quadros: copias=%d salas=%d\n", diagDesf, diagSala); diagDesf = diagSala = diagQ = 0; }
   ambPendente = 0; ambIntacta = 0; foscoBloq = 0;
   furoAtivo = 0; misturaEspecial = 0;
   memset(vidroDesde, 0, sizeof vidroDesde);
@@ -7984,6 +7986,7 @@ void gfx_sala_fundo(const float topo[3], float queda, const GLuint tex[2], const
   for (int i = 0; i < 10 && !mudou; i++) mudou = fabsf(k[i] - ant[i]) > 0.0008f;
   dinPendente = dinAdiado = 0; ambPendente = 0; ambIntacta = 0;   // cobre a tela, opaco
   if (mudou && gfx_mini_alvo(&alvo, 240, 135)) {
+    diagSala++;
     float g = gfx_opacidade_grupo;
     gfx_opacidade_grupo = 1.0f;
     gfx_mini_comecar(&alvo, 0, 0, 240.0f / NV_TELA_W);
@@ -8261,7 +8264,7 @@ static GLuint desfComPasso(GLuint src, const char *chave, float passo) {
   desf[vago].chave = h;
   desf[vago].passo = passo;
   desf[vago].uso = desfRelogio;
-  desfGeradosQuadro++;
+  desfGeradosQuadro++; diagDesf++;
   return desf[vago].tex;
 }
 
