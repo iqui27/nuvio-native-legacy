@@ -17,15 +17,13 @@
 #define EN_LINHA 64.0f
 #define EN_PASSO 72.0f
 
+#include "guiav5_mov.inc"
+static void en_velho(void);
 static void en_reg(int id,GfxRect r){
   if(id>=control_count&&id<900)control_count=id+1;
   if(sem_foco||gd_sem_ponteiro)return;
   ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,id,0);
   reg_focus(id,r.x,r.y,r.w,r.h);
-}
-static float en_foco(int id){
-  int foc=nav<0&&focus==id&&!sem_foco;if(foc)foco_visto=1;
-  return id<0?0:gv_ff_de(gv_ff_dono(id),id,foc);
 }
 static unsigned en_chapa(void){return ajustes_vidro()?NV_C_GLASS_KEY:NV_C_SOLID_CHIP;}
 /* DEGRADE SEM MISTURA. A pagina, a vitrine e a folha paradas eram tres camadas
@@ -55,7 +53,7 @@ static GLuint en_tabela(int q,int y0,int h,unsigned c0,unsigned c1){
 }
 static void en_degrade(int q,GfxRect r,float raio,unsigned c0,unsigned c1){
   float pos[2]={0,1};unsigned cor[2]={c0,c1};int h=(int)r.h;
-  GLuint t=g5p_tab_desligada||gfx_opacidade_grupo<.999f||gfx_transformado()||gfx_snap_ativo()||gfx_mini_ativo()||h!=r.h||(raio>0&&h<4*raio)?0:en_tabela(q,(int)r.y,h,c0,c1);
+  GLuint t=g5p_tab_desligada||gfx_opacidade_grupo<.999f||gfx_transformado()||gfx_snap_ativo()||gfx_mini_ativo()||(q==EN_T_FOLHA&&mn_h.x!=mn_h.alvo)||h!=r.h||(raio>0&&h<4*raio)?0:en_tabela(q,(int)r.y,h,c0,c1);
   if(!t){gfx_degrade(r,raio,0,2,pos,cor);return;}
   for(int i=0;raio>0&&i<2;i++){   /* so a faixa do canto: pintar a peca inteira custava mais que a camada que ela troca */
     float y=i?r.y+r.h-2*raio:r.y,k0=(y-r.y)/r.h,k1=(y+2*raio-r.y)/r.h;
@@ -68,17 +66,32 @@ static void en_degrade(int q,GfxRect r,float raio,unsigned c0,unsigned c1){
   gfx_recorte_voltar(a);
 }
 static void en_fundo(void){en_degrade(EN_T_FUNDO,(GfxRect){0,0,1920,1080},0,NV_C_HOME21_C_1B2029,NV_C_HOME21_C_0B0D10);}
+/* A folha nasce do relogio e, entre um passo e outro, so muda de altura (T35). */
+static GfxRecorteAnt en_clip;static int en_recorta;
+static void en_titulo(const char *t,float dy){gd_tx(GD_TITLE,t,NV_C_GLASS_FG,EN_IX,47+dy,EN_FW-250);}
 static void en_folha(float h,const char *titulo){
-  GfxRect r={EN_FX,31,EN_FW,floorf(h)};
-  gd_sombra(r,NV_R_ISLAND,1);en_degrade(EN_T_FOLHA,r,NV_R_ISLAND,NV_C_HOME21_C_1B2029,NV_C_HOME21_C_0B0D10);
-  gd_tx(GD_TITLE,titulo,NV_C_GLASS_FG,EN_IX,47,EN_FW-250);
+  static MnTexto tt;
+  if(mn_saindo)return;
+  h=floorf(h);
+  if(!mn_ilha_ok){GfxRect c=gd_capsula();mn_w=nv_mola(c.w,NV_MV_ILHA_L);mn_h=nv_mola(c.h,NV_MV_ILHA_A);mn_ilha_ok=1;}
+  nv_mola_vai(&mn_w,EN_FW,NV_MV_ILHA_L);nv_mola_vai(&mn_h,h,NV_MV_ILHA_A);
+  nv_mola_anda(&mn_w,gv_dt,mn_red());nv_mola_anda(&mn_h,gv_dt,mn_red());
+  GfxRect r={EN_FX+EN_FW-mn_w.x,31,mn_w.x,mn_h.x};float raio=fminf(NV_R_ISLAND,r.h*.5f);
+  gd_sombra(r,raio,1);en_degrade(EN_T_FOLHA,r,raio,NV_C_HOME21_C_1B2029,NV_C_HOME21_C_0B0D10);
+  en_recorta=mn_w.x!=mn_w.alvo||mn_h.x!=mn_h.alvo||mn_sai_ms<250;
+  if(en_recorta)en_clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);
+  mn_texto(&tt,titulo,en_titulo);
   gd_cor((GfxRect){EN_FX,95,EN_FW,1},0,NV_C_GLASS_DIVIDER,1);
   gd_relogio(EN_FX+EN_FW,1);
+  en_velho();mn_i=0;
 }
 static GfxRect en_vitrine(void){
   GfxRect r={EN_X,EN_VY,EN_VW,EN_VH};
+  if(mn_saindo){mn_ini(r,1,0,0);return r;}
+  float c=mn_ilha_ok&&mn_velha[0]?1:mn_chega(mn_ms,0),og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*c;
   gd_sombra(r,28,1);en_degrade(EN_T_VITRINE,r,28,NV_C_HOME21_C_171B23,NV_C_HOME21_C_171B23);
-  gfx_anel(r,28/r.h,1,GFX_TOK_RGB(NV_C_TEXT_PRIMARY),.10f);
+  gfx_anel(r,28/r.h,1,GFX_TOK_RGB(NV_C_TEXT_PRIMARY),.10f);gfx_opacidade_grupo=og;
+  mn_i=0;mn_ini(r,1,0,0);   /* o conteudo da imagem, ate en_legenda */
   return r;
 }
 /* Foto do pacote cobrindo o retangulo. 0 enquanto carrega. */
@@ -89,12 +102,22 @@ static int en_foto(const char *rel,GfxRect r,float raio){
   gfx_rect(r,t,GFX_ARTE,0,0,0,raio/r.h,1,1,1,1);gfx_tex_aspect_atual=0;
   return 1;
 }
+static void en_leg_tit(const char *t,float dy){gd_tx(TXT_VOD_40B,t,NV_C_TEXT_PRIMARY,EN_X,773+dy,EN_VW);}
+static void en_leg_ap(const char *t,float dy){
+  if(*t)txt_bloco(GD_BODYL,t,(int)(NV_C_GLASS_FG_88>>24),(int)(NV_C_GLASS_FG_88>>16&255u),(int)(NV_C_GLASS_FG_88>>8&255u),EN_X,832+dy,EN_VW,32,(NV_C_GLASS_FG_88&255u)/255.0f*gfx_opacidade_grupo,2);
+}
 static void en_legenda(const char *titulo,const char *apoio,int passo,int n){
-  gd_tx(TXT_VOD_40B,titulo,NV_C_TEXT_PRIMARY,EN_X,773,EN_VW);
-  if(apoio&&*apoio)txt_bloco(GD_BODYL,apoio,(int)(NV_C_GLASS_FG_88>>24),(int)(NV_C_GLASS_FG_88>>16&255u),(int)(NV_C_GLASS_FG_88>>8&255u),EN_X,832,EN_VW,32,(NV_C_GLASS_FG_88&255u)/255.0f,2);
-  if(!n)return;
-  float x=EN_X;
-  for(int i=1;i<=n;i++){float w=i==passo?64:36;gd_cor((GfxRect){x,962,w,6},3,NV_C_TEXT_PRIMARY,i<=passo?1:.18f);x+=w+8;}
+  static MnTexto a,b;static NvMola w[7];static int pn;static unsigned q;
+  mn_fim();   /* fecha o conteudo da imagem */
+  if(mn_saindo)return;
+  mn_texto(&a,titulo,en_leg_tit);mn_texto(&b,apoio?apoio:"",en_leg_ap);
+  float x=EN_X;int novo=gfx_quadro_n-q>12u||pn!=n;q=gfx_quadro_n;pn=n;
+  for(int i=0;i<n&&i<7;i++){
+    float alvo=i+1==passo?64:36;
+    if(novo)w[i]=nv_mola(alvo,NV_MV_ILHA_L);
+    nv_mola_vai(&w[i],alvo,NV_MV_ILHA_L);nv_mola_anda(&w[i],gv_dt,mn_red());
+    gd_cor((GfxRect){x,962,w[i].x,6},3,NV_C_TEXT_PRIMARY,i<passo?1:.18f);x+=w[i].x+8;
+  }
   char t[64];snprintf(t,sizeof t,i18n("Passo %d de %d"),passo,n);
   gd_tx(GD_APOIO,t,NV_C_GLASS_FG_88,x+10,954,300);
 }
@@ -105,8 +128,9 @@ static void en_simbolo(const char *ic,float x,float y,float lado,float v){
 /* Linha da folha. fim: 0 nada, 1 abre outra tela, 2 pronto, 3 desligado, 4 ligado.
  * id<0 so informa: nao recebe foco nem leva seta. */
 static void en_linha(int id,const char *ic,const char *t,const char *s,int fim,float y){
-  float f=en_foco(id),v=gv_ff_tinta(f);
-  GfxRect a={EN_IX,y,EN_IW,EN_LINHA},r=gv_ff_ceder(a,f);
+  /* A linha acende e chega 9 px, sem crescer: a folha tem 28 px de margem. */
+  GfxRect a={EN_IX,y,EN_IW,EN_LINHA},r=a;
+  float f=mn_objeto(id,a,1,0),v=gv_ff_tinta(f);if(f>0)r=gv_ff_ceder(a,f);
   gd_papel_foco(r,NV_R_TILE,f);
   unsigned ink=gd_mistura(NV_C_GLASS_FG,GD_PAPEL_TINTA,v),sub=gd_mistura(NV_C_GLASS_FG_66,GD_PAPEL_TINTA,v);
   en_simbolo(ic,r.x+12,r.y+10,44,v);
@@ -121,6 +145,7 @@ static void en_linha(int id,const char *ic,const char *t,const char *s,int fim,f
     gd_cor(p,17,gd_mistura(NV_C_GLASS_SEG_ON,GD_COM_ALFA(GD_PAPEL_TINTA,110),v),1-on);gd_cor(p,17,gd_mistura(NV_C_TEXT_PRIMARY,GD_PAPEL_TINTA,v),on);
     gd_cor((GfxRect){p.x+4+26*on,p.y+4,26,26},13,gd_mistura(NV_C_TEXT_PRIMARY,gd_mistura(GD_PAPEL_TINTA,NV_C_TEXT_PRIMARY,v),on),1);
   }
+  mn_fim();
   if(id>=0)en_reg(id,a);
 }
 /* Botoes no fim da folha; passam para a linha de baixo quando o idioma nao cabe. */
@@ -130,7 +155,14 @@ static int en_botoes(const EnBt *b,int n,float y,int desenhar){
   for(int i=0;i<n;i++){
     float w=fminf(EN_IW,gd_larg(GD_BODYL_SEL,b[i].t)+28+44);
     if(x>EN_IX&&x+w>EN_IX+EN_IW+.5f){x=EN_IX;y+=68;linhas++;}
-    if(desenhar)button(b[i].id,b[i].t,b[i].ic,x,y,w,56,0);
+    if(desenhar){
+      GfxRect a={x,y,w,56};float viz=0;
+      for(int k=0;k<n;k++)if(k!=i)viz+=(i>k?NV_MV_VIZINHO_PX:-NV_MV_VIZINHO_PX)*mn_luz(b[k].id);
+      if(i==0&&viz<0)viz=0;   /* a primeira ja esta na margem da folha */
+      float f=mn_objeto(b[i].id,a,NV_MV_FOCO_BOTAO,viz);
+      g5p_botao(b[i].id,b[i].t,b[i].ic,gv_ff_ceder(a,f),0,f,0);mn_fim();
+      en_reg(b[i].id,a);
+    }
     x+=w+12;
   }
   return linhas;
@@ -156,8 +188,16 @@ static void en_ligacao(const char *ic,const char *n1,const char *s1,const char *
   unsigned c=estado>1?NV_C_TEXT_PRIMARY:estado>0?NV_C_STATUS_GREEN:estado<0?NV_C_STATUS_YELLOW:NV_C_BLUE;
   gd_cor((GfxRect){cx-110,cy-2,58,4},2,c,1);
   gd_cor((GfxRect){cx+52,cy-2,58,4},2,c,estado<0?.25f:1);
-  gd_cor((GfxRect){cx-34,cy-34,68,68},34,c,1);
-  if(estado)gd_icone(estado>1?"aj_chevron-right":estado>0?"aj_check":"aj_x",cx-17,cy-17,34,GD_PAPEL_TINTA);
+  /* Confirmar: o selo entra com a mola e solta uma onda, uma vez. */
+  static NvMola selo,onda;static int ult=9;
+  if(!mn_saindo){
+    if(estado==1&&ult!=1){selo=nv_mola(0,NV_MV_SELO);nv_mola_vai(&selo,1,NV_MV_SELO);onda=nv_mola(0,(NvCurva){5,1});nv_mola_vai(&onda,1,(NvCurva){5,1});}
+    ult=estado;nv_mola_anda(&selo,gv_dt,mn_red());nv_mola_anda(&onda,gv_dt,mn_red());
+  }
+  float k=estado==1?fmaxf(.01f,selo.x):1;
+  if(estado==1&&onda.x<.99f){float l=68*(1+.55f*onda.x);gfx_anel((GfxRect){cx-l*.5f,cy-l*.5f,l,l},.5f,3,GFX_TOK_RGB(c),(1-onda.x)*.8f);}
+  gd_cor((GfxRect){cx-34*k,cy-34*k,68*k,68*k},34*k,c,1);
+  if(estado)gd_icone(estado>1?"aj_chevron-right":estado>0?"aj_check":"aj_x",cx-17*k,cy-17*k,34*k,GD_PAPEL_TINTA);
   else gfx_arco((GfxRect){cx-17,cy-17,34,34},4,gv_reduzir_movimento()?0:(SDL_GetTicks()%1600)/1600.0f,.7f,GFX_TOK_RGB(GD_PAPEL_TINTA),1);
 }
 static void en_dados(const char *const *ic,const char *const *t,const char *const *ex,int n){
@@ -241,20 +281,30 @@ static const char *en_host(char *out,size_t n){
 static int en_quantos(int kind){int n=0;for(int i=0;i<count;i++)n+=inventory[i].kind==kind;return n;}
 
 /* --- os sete passos -------------------------------------------------------------- */
+/* O que cada tipo pede. Na troca, o de antes sai por baixo do que chega. */
+static void en_tipo_vit(int g,float ms,int ant){
+  float og=gfx_opacidade_grupo,s=mn_sai(ms),m=mn_ms;
+  if(ant>=0&&ant!=g&&s>0){gfx_opacidade_grupo=og*s;int sa=mn_saindo;mn_saindo=2;float q=mn_sai_ms;mn_sai_ms=ms;en_tipo_vit(ant,1e4f,-1);mn_fim();mn_saindo=sa;mn_sai_ms=q;gfx_opacidade_grupo=og;}
+  if(ms<1e3f)mn_ms=ms;
+  if(g==0){
+    const char *di[]={"aj_globe","aj_user","aj_key-round"},*dt[]={i18n("Servidor"),i18n("Usuário"),i18n("Senha")};
+    const char *dx[]={"http://tv.example.com:8080","marina","\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2"};
+    en_dados(di,dt,dx,3);
+  }else if(g==1){
+    const char *di[]={"aj_link"},*dt[]={i18n("URL da lista M3U")},*dx[]={"https://example.com/tv.m3u"};
+    en_dados(di,dt,dx,1);
+  }else en_ligacao("aj_smartphone",i18n("Celular"),"","aj_tv",i18n("Esta TV"),"",2);
+  mn_ms=m;
+}
 static void en_tipo(void){
   static const char *n[]={"Conta Xtream","Lista M3U","Arquivo ou QR","Configurar pelo celular"};
   static const char *s[]={"Servidor, usuário e senha.","Cole o link da lista do provedor.","Envie uma lista pelo celular.","Leia o QR e continue no celular."};
   static const char *ic[]={"aj_key-round","aj_link","aj_file-text","aj_smartphone"};
-  static int ult;if(focus>=0&&focus<4)ult=focus;
+  static int ult,ant=-1;static float ms=1e4f;
+  if(!mn_saindo){if(focus>=0&&focus<4&&focus!=ult){ant=ult;ult=focus;ms=0;}else ms+=gv_dt*1000;}
   EnBt b[]={{4,i18n("Voltar ao Guia"),"pl_chevron-left"}};
-  if(ult==0){
-    const char *di[]={"aj_globe","aj_user","aj_key-round"},*dt[]={i18n("Servidor"),i18n("Usuário"),i18n("Senha")};
-    const char *dx[]={"http://tv.example.com:8080","marina","\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2"};
-    en_dados(di,dt,dx,3);
-  }else if(ult==1){
-    const char *di[]={"aj_link"},*dt[]={i18n("URL da lista M3U")},*dx[]={"https://example.com/tv.m3u"};
-    en_dados(di,dt,dx,1);
-  }else en_ligacao("aj_smartphone",i18n("Celular"),"","aj_tv",i18n("Esta TV"),"",2);
+  int grupo=ult>1?2:ult,ga=ant>1?2:ant;
+  en_tipo_vit(grupo,mn_saindo||ga==grupo?1e4f:ms,ga);
   en_legenda(i18n(n[ult]),i18n("Use os dados enviados pelo seu provedor."),1,7);
   en_folha(80+4*EN_PASSO+8+EN_BT_H(b)+28,i18n("Adicionar fonte"));
   for(int i=0;i<4;i++)en_linha(i,ic[i],i18n(n[i]),i18n(s[i]),1,31+80+i*EN_PASSO);
@@ -268,10 +318,12 @@ static void en_arquivo(void){
   en_linha(1,"aj_link",i18n("M3U por URL"),i18n("Arquivo muito grande. Use uma URL."),1,111+EN_PASSO);
 }
 static float en_campo(int id,const char *rot,const char *val,const char *dica,float x,float y,float w){
+  mn_ini((GfxRect){x,y,w,82},1,0,0);
   gd_tx(GD_CAP,rot,NV_C_GLASS_FG_66,x,y,w);
   g5p_campo((GfxRect){x,y+26,w,56});
   if(credential_field==id&&focus>=100)gfx_anel((GfxRect){x,y+26,w,56},(float)NV_R_TILE/56,3,GFX_TOK_RGB(NV_C_TEXT_PRIMARY),1);
-  button(id,val[0]?val:dica,NULL,x,y+26,w,56,1);
+  {GfxRect a={x,y+26,w,56};float t,dx,f=mn_foco(id,nav<0&&focus==id&&!sem_foco,&t,&dx);
+   g5p_botao(id,val[0]?val:dica,NULL,gv_ff_ceder(a,anim_clamp(f,0,1)),1,anim_clamp(f,0,1),0);mn_fim();en_reg(id,a);}
   return y+94;
 }
 /* As teclas da folha (S-02): letras em QWERTY e, com #+=, simbolos e acentos.
@@ -338,10 +390,13 @@ static void en_credenciais(void){
     y=en_campo(2,i18n("Senha"),draft.password[0]?"••••••••":"",i18n("Senha"),EN_IX+298,y,286);
   }else y=en_campo(0,i18n("URL da lista M3U"),draft.playlist,i18n("Endereço HTTP ou HTTPS"),EN_IX,y,EN_IW);
 #ifndef NV_DESKTOP_UI
+  int base=mn_i;
   for(int i=0;i<46;i++){
     static const char *const ic[]={"aj_arrow-big-up",NULL,NULL,NULL,NULL,"aj_delete"};
-    int id=100+i,ac=i-40;float fo=en_foco(id),v=gv_ff_tinta(fo),wt=ac<0?53:92.0f;char b[8];
-    GfxRect a={EN_IX+(ac<0?i%10*59.0f:ac*98.4f),y+(ac<0?i/10:4)*58.0f,wt,52},r=gv_ff_ceder(a,fo);
+    int id=100+i,ac=i-40;float wt=ac<0?53:92.0f;char b[8];
+    GfxRect a={EN_IX+(ac<0?i%10*59.0f:ac*98.4f),y+(ac<0?i/10:4)*58.0f,wt,52};
+    mn_i=base+(ac<0?i/10:4);   /* cada fileira entra junta */
+    float fo=mn_objeto(id,a,NV_MV_FOCO_BOTAO,0),v=gv_ff_tinta(fo);GfxRect r=gv_ff_ceder(a,fo);
     const char *t=ac<0?en_letra(i,b):ac==1?en_simbolos?"abc":"#+=":ac==2?"http://":ac==3?".com":NULL;
     unsigned ink=gd_mistura(NV_C_GLASS_FG,GD_PAPEL_TINTA,v);
     gd_cor(r,12,(!ac&&cred_maiuscula())||(ac==1&&en_simbolos)?NV_C_GLASS_SEG_ON:en_chapa(),1);gd_papel_foco(r,12,fo);
@@ -350,7 +405,7 @@ static void en_credenciais(void){
       float x=r.x+r.w*.5f-10,by=r.y+30;
       gd_cor((GfxRect){x,by,20,2},1,ink,1);gd_cor((GfxRect){x,by-3,2,5},1,ink,1);gd_cor((GfxRect){x+18,by-3,2,5},1,ink,1);
     }else gd_icone(ic[ac],r.x+(r.w-24)*.5f,r.y+14,24,ink);
-    en_reg(id,a);
+    mn_fim();en_reg(id,a);
   }
   y+=tec;
 #endif
@@ -466,7 +521,7 @@ static void en_celular(void){
   EN_BT(b,111+4*EN_PASSO+8,1);
 }
 static int en_ativo(void){return g5p_ativo()&&!strncmp(screen,"setup-",6);}
-static void en_tela(void){
+static void en_passo_tela(void){
   if(!strcmp(screen,"setup-celular-tv")||(!strcmp(screen,"setup-pronto")&&phone_stage==3))en_celular();
   else if(!strcmp(screen,"setup-tipo"))en_tipo();
   else if(!strcmp(screen,"setup-arquivo"))en_arquivo();
@@ -476,18 +531,46 @@ static void en_tela(void){
   else if(!strcmp(screen,"setup-categorias"))en_grupos();
   else if(!strcmp(screen,"setup-epg"))en_epg();
   else en_pronto();
-  if(message[0])gd_tx(GD_BODYL,message,NV_C_TEXT_PRIMARY,EN_X,1004,EN_VW);
+  if(message[0]&&!mn_saindo)gd_tx(GD_BODYL,message,NV_C_TEXT_PRIMARY,EN_X,1004,EN_VW);
+}
+
+/* O passo que sai: so o conteudo, por baixo do que chega. A folha e uma so. */
+static void en_velho(void){
+  float a=mn_sai(mn_sai_ms);
+  if(mn_saindo||!mn_velha[0]||a<=0)return;
+  float og=gfx_opacidade_grupo,dt=gv_dt;int sf=sem_foco,sp=gd_sem_ponteiro,pa=gv_ff_parado;
+  gfx_opacidade_grupo=og*a;gv_dt=0;sem_foco=1;gd_sem_ponteiro=1;gv_ff_parado=1;mn_saindo=1;
+  gv_como(mn_velha,en_passo_tela);
+  mn_saindo=0;gv_dt=dt;sem_foco=sf;gd_sem_ponteiro=sp;gv_ff_parado=pa;gfx_opacidade_grupo=og;
+}
+static void en_tela(void){
+  if(mn_q!=gfx_quadro_n){
+    int seguida=gfx_quadro_n-mn_q<=12u;mn_q=gfx_quadro_n;
+    mn_ms+=gv_dt*1000;mn_sai_ms+=gv_dt*1000;
+    if(!seguida){mn_ilha_ok=0;mn_tela[0]=0;}
+    if(strcmp(mn_tela,screen)){
+      snprintf(mn_velha,sizeof mn_velha,"%s",mn_tela);snprintf(mn_tela,sizeof mn_tela,"%s",screen);
+      mn_ms=0;mn_sai_ms=mn_velha[0]?0:1e4f;
+    }
+  }
+  mn_i=0;en_recorta=0;
+  en_passo_tela();
+  if(en_recorta){gfx_recorte_voltar(en_clip);en_recorta=0;}
 }
 
 /* --- Guia sem canais: G-09, G-20 e G-21 -------------------------------------------- */
+static int en_cart[4];   /* os cartoes deste quadro, para os vizinhos abrirem espaco */
 static void en_cartao(int id,const char *ic,const char *t,const char *s,int i){
-  float f=id>=0?gv_ff(id):0,v=gv_ff_tinta(f);
-  GfxRect a={48+i*461.0f,660,441,300},r=gv_ff_ceder(a,f);
+  GfxRect a={48+i*461.0f,660,441,300};float viz=0;
+  for(int k=0;k<4;k++)if(k!=i&&en_cart[k]>0)viz+=(i>k?NV_MV_VIZINHO_PX:-NV_MV_VIZINHO_PX)*mn_luz(en_cart[k]);
+  mn_i=i;
+  float f=mn_objeto(id,a,NV_MV_FOCO_BOTAO,viz),v=gv_ff_tinta(f);GfxRect r=gv_ff_ceder(a,f);en_cart[i]=id;
   if(f>0)gd_sombra(r,30,f);
   gd_cor(r,30,NV_C_HOME21_C_1B2029,.92f);gd_papel_foco(r,30,f);
   en_simbolo(ic,r.x+30,r.y+30,76,v);
   gd_tx(txt_papel_vod(28,700),t,gd_mistura(NV_C_TEXT_PRIMARY,GD_PAPEL_TINTA,v),r.x+30,r.y+196,r.w-60);
   gd_tx(GD_APOIO,s,gd_mistura(NV_C_GLASS_FG_88,GD_PAPEL_TINTA,v),r.x+30,r.y+238,r.w-60);
+  mn_fim();
   if(id>=0)gd_alvo(id,a.x,a.y,a.w,a.h);
 }
 static void en_vazio_foto(GLuint t,float asp,int var){
@@ -496,6 +579,8 @@ static void en_vazio_foto(GLuint t,float asp,int var){
   gfx_tex_aspect_atual=asp;gfx_rect(tela,t,GFX_ARTE,0,0,0,0,1,1,1,1);gfx_tex_aspect_atual=0;
   gfx_degrade(tela,0,0,4,p,c);
 }
+static void en_vazio_tit(const char *t,float dy){gd_tx(TXT_VOD_60B,t,NV_C_TEXT_PRIMARY,56,470+dy,1500);}
+static void en_vazio_ap(const char *t,float dy){gd_tx(GD_TITLE,t,NV_C_GLASS_FG_88,56,556+dy,1700);}
 static void en_vazio(void){
   GuiaFonteSaude src;char cam[700];
   gfx_arte_caminho("esportes/soccer-high.jpg",cam,sizeof cam);
@@ -507,8 +592,12 @@ static void en_vazio(void){
   const char *t=carrega?"Carregando canais…":!tem?"Adicione sua primeira fonte":on?"Suas fontes estão indisponíveis":"Suas fontes estão desligadas";
   const char *s=carrega?"":!tem?"Use uma lista M3U, uma conta Xtream ou um arquivo XMLTV para montar a grade."
     :on?"Tente atualizar suas fontes ou gerencie sua configuração.":"Ligue uma fonte para voltar a assistir aos seus canais.";
-  gd_tx(TXT_VOD_60B,i18n(t),NV_C_TEXT_PRIMARY,56,470,1500);
-  if(*s)gd_tx(GD_TITLE,i18n(s),NV_C_GLASS_FG_88,56,556,1700);
+  static unsigned vq;static int vch=-1;static MnTexto ta,tb;
+  int ch=carrega?3:!tem?0:on?2:1;
+  if(gfx_quadro_n-vq>12u||vch!=ch){mn_ms=0;vch=ch;memset(en_cart,0,sizeof en_cart);}
+  else if(vq!=gfx_quadro_n)mn_ms+=gv_dt*1000;
+  vq=gfx_quadro_n;
+  mn_texto(&ta,i18n(t),en_vazio_tit);mn_texto(&tb,*s?i18n(s):"",en_vazio_ap);
   if(carrega){
     float a=gv_reduzir_movimento()?1:.75f+.25f*sinf((float)SDL_GetTicks()/320.0f);
     for(int i=0;i<4;i++)gd_cor((GfxRect){48+i*461.0f,660,441,300},30,NV_C_HOME21_C_1B2029,.8f*a);

@@ -32,7 +32,7 @@ static void foto(const char *nome) {
   for (int y = 0; y < 1080; y++) memcpy((char *)s->pixels + y * s->pitch, px + (1079 - y) * 1920 * 4, 1920 * 4);
   snprintf(p, sizeof p, "%s/%s.png", dir, nome); assert(!IMG_SavePNG(s, p)); SDL_FreeSurface(s); free(px);
 }
-static void tecla(SDL_Keycode k) { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = k; g5ui_event(&e); e.type = SDL_KEYUP; g5ui_event(&e); quadros(1); }
+static void tecla(SDL_Keycode k) { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = k; g5ui_event(&e); e.type = SDL_KEYUP; g5ui_event(&e); mn_ok_rodar(); quadros(1); }
 static int registrado(int id) { for (int i = 0; i < num_focus; i++) if (next_focus[i] == id) return 1; return 0; }
 // Every control is on screen, inside the sheet, and reachable with the arrows.
 static void alcanca(const char *tela, int ini) {

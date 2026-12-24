@@ -1092,6 +1092,11 @@ static void en_fundo(void);
 static void en_inserir(const char *t);
 static int en_digitando(void);
 static int en_apagar(void);
+static void mn_tocar(int id);
+static void mn_afunda(int id);
+static void mn_ok_rodar(void);
+static void mn_ok_passo(void);
+static int mn_dirx,mn_diry;
 static int en_simbolos;
 #define EN_TECLA_INI 110   /* a primeira letra */
 static void top(void){
@@ -1742,9 +1747,10 @@ int g5ui_draw(void){
     v21_vm5_trocou(ult,screen);
     if(modal_tela(screen))modal_t=0;else if(!modal_tela(ult)&&!v21_vm7_par(ult,screen)&&strcmp(screen,"vod-kids")&&!v21_vm5_ida()&&(strncmp(ult,"multiview-",10)||strncmp(screen,"multiview-",10))){
       page_t=0;g5_sai_ms=1e3f;
+      if(!strncmp(ult,"setup-",6)&&en_ativo())page_t=1;   /* T35: entre os passos so o conteudo troca */
       if(!seguida);
       else if(g5_comum(ult)&&gv_is(screen)){g5_volta_ms=0;snprintf(g5_volta,sizeof g5_volta,"%s",ult);}
-      else if(gv_is(ult)?(gv_overlay_nome(ult)||!strcmp(ult,gv_pag_ult))&&gv_pag_fantasma(gv_pag_ult)&&!gv_is(screen):g5_comum(ult)?g5_comum(screen):!strncmp(ult,"multiview-",10)&&gv_is(screen)){
+      else if(gv_is(ult)?(gv_overlay_nome(ult)||!strcmp(ult,gv_pag_ult))&&gv_pag_fantasma(gv_pag_ult)&&!gv_is(screen):g5_comum(ult)?g5_comum(screen)&&page_t<1:!strncmp(ult,"multiview-",10)&&gv_is(screen)){
         g5_sai_ms=0;snprintf(g5_sai,sizeof g5_sai,"%s",ult);
       }
     }   /* V-21: a entrada e a do VM15; a da aba, a do VM5; entre 2, 1 + 2 e 2 x 2 so as caixas andam (T8) */
@@ -2012,11 +2018,20 @@ static int g5ui_event_inner(const SDL_Event *e){
     if(!nav_spatial(k)&&k==SDLK_UP&&!md&&!en_ativo())nav=0;
     return 1;
   }
-  if((k==SDLK_RETURN||k==SDLK_KP_ENTER)&&!rep&&focus>=0)activate(focus);
+  if((k==SDLK_RETURN||k==SDLK_KP_ENTER)&&!rep&&focus>=0){
+    if(!en_ativo())activate(focus);
+    else if(en_digitando()&&focus>=100){mn_afunda(focus);activate(focus);}   /* letra nao espera */
+    else mn_tocar(focus);
+  }
   return 1;
 }
 int g5ui_event(const SDL_Event *e){
   if(!screen[0])return 0;
+  if(e->type==SDL_KEYDOWN||e->type==SDL_TEXTINPUT)mn_ok_rodar();   /* nada espera os 130 ms do toque */
+  if(e->type==SDL_KEYDOWN){
+    SDL_Keycode d=e->key.keysym.sym;
+    if(gv_arrow(d)){mn_dirx=d==SDLK_RIGHT?1:d==SDLK_LEFT?-1:0;mn_diry=d==SDLK_DOWN?1:d==SDLK_UP?-1:0;}
+  }
   if(e->type==SDL_TEXTINPUT&&edit<0&&en_digitando()){en_inserir(e->text.text);return 1;}
   unsigned pose=gv_foco_pose();
   if(e->type==SDL_KEYDOWN&&(e->key.keysym.sym==SDLK_RETURN||e->key.keysym.sym==SDLK_KP_ENTER))gv_ok_pressionado=1;
@@ -2063,7 +2078,7 @@ static void en_teclado_fisico(void){
   else if(!quer&&ligou){if(!teclado_aberto())SDL_EventState(SDL_TEXTINPUT,SDL_DISABLE);ligou=0;}
 }
 void g5ui_update(void){
-  en_teclado_fisico();
+  mn_ok_passo();en_teclado_fisico();
   context();
   if(!atomic_load(&busy)&&!strncmp(screen,"vod-",4)&&guia_catalog_refresh_revision()!=vod_refresh_revision){
     if(draft.type==0)vod_begin();else{action[0]=0;start(2);}
@@ -4487,6 +4502,7 @@ static int gv_event(SDL_Keycode k,int repeat){
     }
     if(ok&&!repeat){
       gv_ok_desde=0;
+      if(!gv_sports()&&!gv_overlay()&&!gv_total_n&&layout_tv_ativo()&&focus>=1700){mn_tocar(focus);return 1;}
       if(gv_sports()&&focus>=2200&&focus<2206){gv_ok_desde=SDL_GetTicks();if(!gv_ok_desde)gv_ok_desde=1;gv_ok_longo=0;return 1;}
       return gv_activate();
     }
