@@ -9167,8 +9167,12 @@ static void testeLocalPlayer(void) {
   static CatItem c; static CatEp e[9];
   static const char *N[9] = { "Good News About Hell", "Half Loop", "In Perpetuity", "The You You Are", "The Grim Barbarity of Optics and Design", "Hide and Seek", "Defiant Jazz", "What's for Dinner?", "The We We Are" };
   static const char *P[5][3] = { { "Adam Scott", "Mark", "adam-scott" }, { "Britt Lower", "Helly", "britt-lower" }, { "John Turturro", "Irving", "john-turturro" }, { "Zach Cherry", "Dylan", "zach-cherry" }, { "Patricia Arquette", "Cobel", "patricia-arquette" } };
-  if (feito || !v || !A || SDL_GetTicks() < 3500) return;
-  feito = 1;
+  static Uint32 fora;
+  if (!v || !A || SDL_GetTicks() < 3500) return;
+  if (player_aberto()) { fora = 0; return; }
+  if (!fora) fora = SDL_GetTicks();
+  if (feito && SDL_GetTicks() - fora < 1500) return;   // saiu do player: volta sozinho
+  feito = 1; fora = 0;
   snprintf(c.tipo, sizeof c.tipo, "series"); snprintf(c.titulo, sizeof c.titulo, "Severance"); snprintf(c.imdb, sizeof c.imdb, "tt11280740");
   snprintf(c.meta, sizeof c.meta, "2022 \xc2\xb7 57 min \xc2\xb7 Drama");
   snprintf(c.sinopse, sizeof c.sinopse, "Mark descobre mais sobre Petey. A rebeldia de Helly cresce, e uma sess\xc3\xa3o de bem-estar abala Irving.");

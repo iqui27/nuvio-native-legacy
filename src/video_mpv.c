@@ -183,7 +183,11 @@ int video_iniciar(void) {
   if (!player) return check(MPV_ERROR_NOMEM);
   mpv_set_option_string(player, "config", "no");
   mpv_set_option_string(player, "vo", "libmpv");
+#ifdef NV_LINUX_DESKTOP
+  mpv_set_option_string(player, "hwdec", "no");   // janela local no WSL: o interop da GPU as vezes entrega quadro preto
+#else
   mpv_set_option_string(player, "hwdec", "auto-safe");
+#endif
   mpv_set_option_string(player, "idle", "yes");
   mpv_set_option_string(player, "terminal", "no");
   mpv_set_option_string(player, "input-default-bindings", "no");
