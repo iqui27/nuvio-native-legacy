@@ -1751,8 +1751,9 @@ void spot_veu(void) {
 static void spot_veuCorpo_(void) {
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.0f, 0.0f, 0.01f,
           layout_tv_ativo() ? GFX_TOK_A(ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO) : 0.72f);
-  // As dicas do pe da tela ficam direto sobre a arte: a base escurece para elas.
-  if (layout_tv_ativo()) gfx_veu_css((GfxRect){ 0, NV_TELA_H - SP_R(260), NV_TELA_W, SP_R(260) }, 0, 1.0f, 1.0f, 0.85f);
+  // As dicas do pe da tela ficam direto sobre a arte: a base escurece ate
+  // apagar o texto da tela de tras (o titulo de uma fileira da Home cai ali).
+  if (layout_tv_ativo()) gfx_veu_css((GfxRect){ 0, NV_TELA_H - SP_R(300), NV_TELA_W, SP_R(300) }, 0, 0.5f, 1.0f, 1.0f);
 }
 
 // O MATERIAL DA ILHA e o dos paineis de Ajustes e da Busca (ajustes_ui_ilha_a:
