@@ -537,7 +537,7 @@ int main(void) {
   estado=G_BAIXANDO;gv_zone=0;focus=-1;gv_screen();
   CHECK(focus==-1,"loading empty guide parks focus on no control (was Options)");
   estado=G_PRONTO;fioVivo=0;recarregarPend=0;gv_screen();
-  CHECK(focus==1700,"empty guide focuses M3U list once the body appears");
+  CHECK(focus==1703,"empty guide focuses Type on phone once the body appears (G-09)");
   /* App capture 6dbf5beff: «102» with 381 channels tuned the channel but the
    * Grid stayed on row 0, because only the copied window was searched. */
   stagingZerar();{int f=sFonte(LTV_M3U,"many","Many","");

@@ -76,14 +76,21 @@ int main(int argc, char **argv) {
   memset(&draft, 0, sizeof draft); draft.live = draft.movies = draft.series = draft.epg = 1;
   go("setup-tipo"); foto("s01-tipo"); alcanca("tipo", 0); focus = 1; foto("s01-lista"); focus = 3; foto("s01-celular");
   go("setup-arquivo"); foto("s04-arquivo"); alcanca("arquivo", 0);
-  go("setup-credenciais"); credential_field = 6; focus = 100; tecla(SDLK_RETURN); assert(!strcmp(draft.name, "A"));
-  snprintf(draft.name, sizeof draft.name, "IPTV da sala"); credential_field = 0; focus = 119; snprintf(draft.server, sizeof draft.server, "http://iptv.exemplo.ne");
+  go("setup-credenciais"); credential_field = 6; focus = 110; tecla(SDLK_RETURN); assert(!strcmp(draft.name, "Q"));
+  snprintf(draft.name, sizeof draft.name, "IPTV da sala"); credential_field = 0; focus = 114; snprintf(draft.server, sizeof draft.server, "http://iptv.exemplo.ne");
   foto("s02-xtream"); alcanca("xtream", 0);
   credential_field = 2; focus = 100; snprintf(draft.password, sizeof draft.password, "segredo"); foto("s02-senha");
   // OK on a field goes to the keys of the sheet, never to a second keyboard.
   { static const int C[] = { 6, 0, 1, 2 };
-    for (int i = 0; i < 4; i++) { focus = C[i]; tecla(SDLK_RETURN); assert(credential_field == C[i] && focus == 100 && edit < 0 && !teclado_aberto()); }
-    draft.user[0] = 0; focus = 1; tecla(SDLK_RETURN); tecla(SDLK_RETURN); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); assert(!strcmp(draft.user, "ab") && !teclado_aberto()); }
+    for (int i = 0; i < 4; i++) { focus = C[i]; tecla(SDLK_RETURN); assert(credential_field == C[i] && focus == 110 && edit < 0 && !teclado_aberto()); }
+    draft.user[0] = 0; focus = 1; tecla(SDLK_RETURN); tecla(SDLK_RETURN); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); assert(!strcmp(draft.user, "qw") && !teclado_aberto());
+    // Symbols and accents: every character an M3U link needs, and accented capitals.
+    draft.user[0] = 0; focus = 141; tecla(SDLK_RETURN); foto("s02s-simbolos"); alcanca("simbolos", 110);
+    { static const int S[] = { 112, 113, 114, 110, 111, 115 }; for (int i = 0; i < 6; i++) { focus = S[i]; tecla(SDLK_RETURN); } }
+    assert(!strcmp(draft.user, "?=&-_%")); draft.user[0] = 0;
+    focus = 122; tecla(SDLK_RETURN); focus = 140; tecla(SDLK_RETURN); focus = 122; tecla(SDLK_RETURN); assert(!strcmp(draft.user, "ãÃ"));
+    focus = 145; tecla(SDLK_RETURN); assert(!strcmp(draft.user, "ã")); focus = 140; tecla(SDLK_RETURN); focus = 141; tecla(SDLK_RETURN);
+    draft.user[0] = 0; focus = 142; tecla(SDLK_RETURN); focus = 143; tecla(SDLK_RETURN); assert(!strcmp(draft.user, "http://.com")); draft.user[0] = 0; }
   draft.type = 1; credential_field = 0; snprintf(draft.playlist, sizeof draft.playlist, "https://user:pass@exemplo.net/uma/pasta/bem/comprida/lista-da-sala.m3u?output=ts");
   foto("s03-lista"); alcanca("m3u", 0);
   { char h[200]; assert(!strcmp(en_host(h, sizeof h), "exemplo.net")); }

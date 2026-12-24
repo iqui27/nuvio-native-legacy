@@ -28,20 +28,54 @@ static float en_foco(int id){
   return id<0?0:gv_ff_de(gv_ff_dono(id),id,foc);
 }
 static unsigned en_chapa(void){return ajustes_vidro()?NV_C_GLASS_KEY:NV_C_SOLID_CHIP;}
-static void en_fundo(void){
-  float pos[2]={0,1};unsigned cor[2]={NV_C_HOME21_C_1B2029,NV_C_HOME21_C_0B0D10};
-  gfx_degrade((GfxRect){0,0,1920,1080},0,0,2,pos,cor);
+/* DEGRADE SEM MISTURA. A pagina, a vitrine e a folha paradas eram tres camadas
+ * com mistura somando 1,5 tela por quadro, so para tingir cor lisa. Cada uma sai
+ * pintada numa tabela com o mesmo pontilhado do shader e vira copia opaca, como
+ * g5p_painel_parado. So os cantos ficam no degrade. */
+enum{EN_T_FUNDO,EN_T_VITRINE,EN_T_FOLHA,EN_T_N};
+static struct{GLuint tex;unsigned ctx,c0,c1;int h,y,leve;float amp;}en_tab[EN_T_N];
+static GLuint en_tabela(int q,int y0,int h,unsigned c0,unsigned c1){
+  float amp=ajustes_suavizar_degrades();int leve=gfx_efeitos_leves();
+  if(en_tab[q].tex&&en_tab[q].ctx==gfx_ctx_geracao()&&en_tab[q].h==h&&en_tab[q].y==y0&&en_tab[q].c0==c0&&en_tab[q].c1==c1&&en_tab[q].leve==leve&&en_tab[q].amp==amp)return en_tab[q].tex;
+  unsigned char *px=malloc((size_t)h*G5P_TAB_W*4),*p=px;if(!px)return 0;
+  for(int y=0;y<h;y++){
+    float t=(y+.5f)/h;int gy=NV_TELA_H-1-y0-y;
+    for(int x=0;x<G5P_TAB_W;x++,p+=4){
+      float n;
+      if(leve){int a=x&1,b=gy&1;n=.5f*a+.75f*b-a*b+.125f;}
+      else{float f=(x+.5f)*.06711056f+(gy+.5f)*.00583715f;f=52.9829189f*(f-floorf(f));n=f-floorf(f);}
+      for(int k=0;k<3;k++){float a=c0>>(24-8*k)&255u,b=c1>>(24-8*k)&255u;p[k]=(unsigned char)(anim_clamp(a+(b-a)*t+(n-.5f)*amp,0,255)+.5f);}
+      p[3]=255;
+    }
+  }
+  if(en_tab[q].tex&&en_tab[q].ctx==gfx_ctx_geracao())gfx_tex_rgba_destruir(en_tab[q].tex);
+  en_tab[q].tex=gfx_tex_rgba_criar(G5P_TAB_W,h,px);free(px);
+  en_tab[q].ctx=gfx_ctx_geracao();en_tab[q].h=h;en_tab[q].y=y0;en_tab[q].c0=c0;en_tab[q].c1=c1;en_tab[q].leve=leve;en_tab[q].amp=amp;
+  return en_tab[q].tex;
 }
+static void en_degrade(int q,GfxRect r,float raio,unsigned c0,unsigned c1){
+  float pos[2]={0,1};unsigned cor[2]={c0,c1};int h=(int)r.h;
+  GLuint t=g5p_tab_desligada||page_t<1||gfx_opacidade_grupo<.999f||gfx_transformado()||gfx_snap_ativo()||gfx_mini_ativo()||h!=r.h||(raio>0&&h<4*raio)?0:en_tabela(q,(int)r.y,h,c0,c1);
+  if(!t){gfx_degrade(r,raio,0,2,pos,cor);return;}
+  for(int i=0;raio>0&&i<2;i++){
+    GfxRecorteAnt a=gfx_recorte_dentro(r.x,i?r.y+r.h-raio:r.y,r.w,raio);
+    gfx_degrade(r,raio,0,2,pos,cor);gfx_recorte_voltar(a);
+  }
+  GfxRecorteAnt a=gfx_recorte_dentro(r.x,r.y+raio,r.w,r.h-2*raio);
+  for(int x=(int)r.x/G5P_TAB_W*G5P_TAB_W;x<r.x+r.w;x+=G5P_TAB_W)gfx_rect((GfxRect){x,r.y,G5P_TAB_W,r.h},t,GFX_SNAP,0,0,0,0,1,1,1,1);
+  gfx_recorte_voltar(a);
+}
+static void en_fundo(void){en_degrade(EN_T_FUNDO,(GfxRect){0,0,1920,1080},0,NV_C_HOME21_C_1B2029,NV_C_HOME21_C_0B0D10);}
 static void en_folha(float h,const char *titulo){
-  GfxRect r={EN_FX,31,EN_FW,h};
-  g5p_painel(r,1,1);
+  GfxRect r={EN_FX,31,EN_FW,floorf(h)};
+  gd_sombra(r,NV_R_ISLAND,1);en_degrade(EN_T_FOLHA,r,NV_R_ISLAND,NV_C_HOME21_C_1B2029,NV_C_HOME21_C_0B0D10);
   gd_tx(GD_TITLE,titulo,NV_C_GLASS_FG,EN_IX,47,EN_FW-250);
   gd_cor((GfxRect){EN_FX,95,EN_FW,1},0,NV_C_GLASS_DIVIDER,1);
   gd_relogio(EN_FX+EN_FW,1);
 }
 static GfxRect en_vitrine(void){
   GfxRect r={EN_X,EN_VY,EN_VW,EN_VH};
-  gd_sombra(r,28,1);gd_cor(r,28,NV_C_HOME21_C_171B23,1);
+  gd_sombra(r,28,1);en_degrade(EN_T_VITRINE,r,28,NV_C_HOME21_C_171B23,NV_C_HOME21_C_171B23);
   gfx_anel(r,28/r.h,1,GFX_TOK_RGB(NV_C_TEXT_PRIMARY),.10f);
   return r;
 }
@@ -238,6 +272,30 @@ static float en_campo(int id,const char *rot,const char *val,const char *dica,fl
   button(id,val[0]?val:dica,NULL,x,y+26,w,56,1);
   return y+94;
 }
+/* As teclas da folha (S-02): letras em QWERTY e, com #+=, simbolos e acentos.
+ * 100..139 escrevem; 140 maiusculas, 141 troca, 142 http://, 143 .com, 144 espaco, 145 apaga. */
+static const char *const en_teclas[2][40]={
+  {"1","2","3","4","5","6","7","8","9","0","q","w","e","r","t","y","u","i","o","p","a","s","d","f","g","h","j","k","l","@","z","x","c","v","b","n","m",".",":","/"},
+  {"1","2","3","4","5","6","7","8","9","0","-","_","?","=","&","%","#","+","~","*","á","â","ã","à","é","ê","í","ó","ô","õ","ú","ü","ç","ñ","!","$",",",";","'","("}};
+static const char *en_letra(int i,char *b){
+  snprintf(b,5,"%s",en_teclas[en_simbolos][i]);
+  if(cred_maiuscula()){
+    if(b[0]>='a'&&b[0]<='z')b[0]-=32;
+    else if((unsigned char)b[0]==0xC3&&(unsigned char)b[1]>=0xA0)b[1]-=32;
+  }
+  return b;
+}
+static void en_tecla(int id){
+  char *v=credential_field==6?draft.name:credential_field==1?draft.user:credential_field==2?draft.password:draft.type?draft.playlist:draft.server;
+  size_t cap=credential_field==6?sizeof draft.name:credential_field==1?sizeof draft.user:credential_field==2?sizeof draft.password:draft.type?sizeof draft.playlist:sizeof draft.server;
+  size_t n=strlen(v);char b[8];const char *t;
+  if(id==140){credential_caixa=!credential_caixa;return;}
+  if(id==141){en_simbolos=!en_simbolos;return;}
+  use_saved=0;
+  if(id==145){int fim=-1;busca_apagar_antes(v,n,&fim);return;}
+  t=id==142?"http://":id==143?".com":id==144?" ":en_letra(id-100,b);
+  if(n+strlen(t)<cap)memcpy(v+n,t,strlen(t)+1);
+}
 static void en_credenciais(void){
   int xt=draft.type==0,f=focus==6||(focus>=0&&focus<3)?focus:credential_field;
   if(!xt&&f>0&&f<3)f=0;
@@ -246,7 +304,7 @@ static void en_credenciais(void){
   en_valor(rot,val,f==2);
   en_legenda(rot,i18n("Use os dados enviados pelo seu provedor."),2,7);
   EnBt b[]={{5,i18n("Voltar"),"pl_chevron-left"},{4,i18n("Digitar no celular"),"aj_smartphone"},{3,i18n("Testar conexão"),"aj_chevron-right"}};
-  int lin=(CRED_TECLAS+9)/10;float campos=(xt?3:2)*94.0f,tec=lin*58.0f;
+  float campos=(xt?3:2)*94.0f,tec=5*58.0f;
 #ifdef NV_DESKTOP_UI
   tec=0;
 #endif
@@ -259,13 +317,18 @@ static void en_credenciais(void){
     y=en_campo(2,i18n("Senha"),draft.password[0]?"••••••••":"",i18n("Senha"),EN_IX+298,y,286);
   }else y=en_campo(0,i18n("URL da lista M3U"),draft.playlist,i18n("Endereço HTTP ou HTTPS"),EN_IX,y,EN_IW);
 #ifndef NV_DESKTOP_UI
-  for(int i=0;i<CRED_TECLAS;i++){
-    int id=100+i;float fo=en_foco(id),v=gv_ff_tinta(fo);
-    GfxRect a={EN_IX+(i%10)*59.0f,y+(i/10)*58.0f,53,52},r=gv_ff_ceder(a,fo);
-    int cx=i==CRED_CAIXA;char key[8];
-    if(cx)snprintf(key,sizeof key,"%s","\xE2\x87\xA7");else{key[0]=i==CRED_APAGA?'<':cred_tecla(i);key[1]=0;}
-    gd_cor(r,12,cx&&cred_maiuscula()?NV_C_GLASS_SEG_ON:en_chapa(),1);gd_papel_foco(r,12,fo);
-    en_centro(fo>.5f?GD_BODYL_SEL:GD_BODYL,key,gd_mistura(NV_C_GLASS_FG,GD_PAPEL_TINTA,v),r.x+r.w*.5f,r.y+(r.h-gd_caixa(GD_BODYL))*.5f,50);
+  for(int i=0;i<46;i++){
+    static const char *const ic[]={"aj_arrow-big-up",NULL,NULL,NULL,NULL,"aj_delete"};
+    int id=100+i,ac=i-40;float fo=en_foco(id),v=gv_ff_tinta(fo),wt=ac<0?53:92.0f;char b[8];
+    GfxRect a={EN_IX+(ac<0?i%10*59.0f:ac*98.4f),y+(ac<0?i/10:4)*58.0f,wt,52},r=gv_ff_ceder(a,fo);
+    const char *t=ac<0?en_letra(i,b):ac==1?en_simbolos?"abc":"#+=":ac==2?"http://":ac==3?".com":NULL;
+    unsigned ink=gd_mistura(NV_C_GLASS_FG,GD_PAPEL_TINTA,v);
+    gd_cor(r,12,(!ac&&cred_maiuscula())||(ac==1&&en_simbolos)?NV_C_GLASS_SEG_ON:en_chapa(),1);gd_papel_foco(r,12,fo);
+    if(t)en_centro(ac<0?fo>.5f?GD_BODYL_SEL:GD_BODYL:GD_APOIO,t,ink,r.x+r.w*.5f,r.y+(r.h-gd_caixa(ac<0?GD_BODYL:GD_APOIO))*.5f,wt-4);
+    else if(ac==4){   /* a barra de espaco do Lucide, que nao esta no pacote de icones */
+      float x=r.x+r.w*.5f-10,by=r.y+30;
+      gd_cor((GfxRect){x,by,20,2},1,ink,1);gd_cor((GfxRect){x,by-3,2,5},1,ink,1);gd_cor((GfxRect){x+18,by-3,2,5},1,ink,1);
+    }else gd_icone(ic[ac],r.x+(r.w-24)*.5f,r.y+14,24,ink);
     en_reg(id,a);
   }
   y+=tec;
@@ -407,12 +470,18 @@ static void en_cartao(int id,const char *ic,const char *t,const char *s,int i){
   gd_tx(GD_APOIO,s,gd_mistura(NV_C_GLASS_FG_88,GD_PAPEL_TINTA,v),r.x+30,r.y+238,r.w-60);
   if(id>=0)gd_alvo(id,a.x,a.y,a.w,a.h);
 }
+static void en_vazio_foto(GLuint t,float asp,int var){
+  (void)var;GfxRect tela={0,0,1920,1080};float p[4]={0,.28f,.62f,1};
+  unsigned c[4]={GD_COM_ALFA(NV_C_HOME21_C_0B0D10,180),GD_COM_ALFA(NV_C_HOME21_C_0B0D10,90),GD_COM_ALFA(NV_C_HOME21_C_0B0D10,220),NV_C_HOME21_C_0B0D10};
+  gfx_tex_aspect_atual=asp;gfx_rect(tela,t,GFX_ARTE,0,0,0,0,1,1,1,1);gfx_tex_aspect_atual=0;
+  gfx_degrade(tela,0,0,4,p,c);
+}
 static void en_vazio(void){
-  GuiaFonteSaude src;GfxRect tela={0,0,1920,1080};
-  if(!en_foto("esportes/soccer-high.jpg",tela,0))en_fundo();
-  float p3[4]={0,.28f,.62f,1};
-  unsigned c3[4]={GD_COM_ALFA(NV_C_HOME21_C_0B0D10,180),GD_COM_ALFA(NV_C_HOME21_C_0B0D10,90),GD_COM_ALFA(NV_C_HOME21_C_0B0D10,220),NV_C_HOME21_C_0B0D10};
-  gfx_degrade(tela,0,0,4,p3,c3);
+  GuiaFonteSaude src;char cam[700];
+  gfx_arte_caminho("esportes/soccer-high.jpg",cam,sizeof cam);
+  GLuint ft=tex_obter_larg(cam,1920);float fa=tex_aspecto(cam);
+  /* Parada, a foto com o veu vira uma copia so (gfx_fundo_fixo). */
+  if(!ft)en_fundo();else if(!gfx_fundo_fixo(ft,fa,509,en_vazio_foto))en_vazio_foto(ft,fa,509);
   int carrega=guia_busca_carregando(),tem=guia_fonte_saude(0,&src),on=0,total=0;
   for(int i=0;guia_fonte_saude(i,&src);i++){total++;on+=guia_fonte_ligada(i)!=0;}
   const char *t=carrega?"Carregando canais…":!tem?"Adicione sua primeira fonte":on?"Suas fontes estão indisponíveis":"Suas fontes estão desligadas";

@@ -1087,6 +1087,9 @@ static void v21_serie_carregar(int season);
  * VOD pages (Fluxo 05 Lote 6) use the Guide header over the title scene. */
 static int en_ativo(void);   /* adicionar fonte na TV: guiav5_entrada.inc */
 static void en_tela(void);
+static void en_tecla(int id);
+static int en_simbolos;
+#define EN_TECLA_INI 110   /* a primeira letra */
 static void top(void){
   if(en_ativo())return;   /* a folha traz o relogio; sem abas no meio da configuracao */
   if(!strcmp(screen,"vod-kids"))v21k_topo();
@@ -1832,6 +1835,7 @@ static void activate(int id){
   if(!strcmp(screen,"setup-arquivo")){if(id==0)phone();else{draft.type=1;go("setup-credenciais");}return;}
   if(!strcmp(screen,"setup-celular-tv")){if(id==4){celular_fechar();go("setup-credenciais");}else if(id==5)phone();return;}
   if(!strcmp(screen,"setup-credenciais")){
+    if(en_ativo()&&id>=100&&id<146){en_tecla(id);return;}
     if(id>=100&&id<100+CRED_TECLAS){
       if(id==100+CRED_CAIXA){credential_caixa=!credential_caixa;return;}
       char *value=credential_field==6?draft.name:credential_field==1?draft.user:credential_field==2?draft.password:draft.type?draft.playlist:draft.server;
@@ -1842,7 +1846,7 @@ static void activate(int id){
     if(id==5){pg_tras();return;}
     /* Na TV as teclas ja estao na folha: OK no campo leva o foco a elas, e nunca
      * abre um segundo teclado por cima do primeiro. */
-    if(en_ativo()&&(id==6||(id>=0&&id<3))){credential_field=id;credential_caixa=0;focus=100;return;}
+    if(en_ativo()&&(id==6||(id>=0&&id<3))){credential_field=id;credential_caixa=en_simbolos=0;focus=EN_TECLA_INI;return;}
     if(id==6){credential_field=6;credential_caixa=0;input(6,"Nome",draft.name,0);return;}
     if(id==4){phone();return;}if(id==3){
       if(draft.type==0&&!g5_http_url(draft.server)){snprintf(message,sizeof message,"%s",i18n("Endereço inválido"));return;}
