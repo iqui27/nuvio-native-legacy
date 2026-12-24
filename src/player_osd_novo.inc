@@ -271,15 +271,8 @@ static void osdnBotoes(Uint32 agora, float dt, float a) {
   }
 }
 
-// A margem da barra, igual dos dois lados: cabe o tempo restante a direita dela.
-static float osdnMargem(float dur) {
-  char g[24];
-  plrui_tempo(g, sizeof g, dur);
-  for (int i = 0; g[i]; i++) if (g[i] != ':') g[i] = '0';   // largura fixa: a barra nao anda com os segundos
-  return PLR_MARGEM + (float)txt_largura(TXT_G26B, g) + (float)txt_largura(TXT_G26B, "\xe2\x88\x92") + 24.0f;
-}
 // A barra, com capitulos, cortes, marcas e os dois tempos. O OSD e o painel de pausa usam a mesma.
-typedef struct { MkvCap cc[MKV_MAX_CAPS]; int nc, filme; float x0, x1, frac; double off, tot; } OsdnGeo;
+typedef struct { MkvCap cc[MKV_MAX_CAPS]; int nc, filme, pausa; float x0, x1, frac; double off, tot; char resta[28]; } OsdnGeo;
 static void osdnTrilho(Uint32 agora, float dt, float a, OsdnGeo *G) {
   double off = 0, tot = 0, dur, val;
   int filme = barraFilme(&off, &tot), red = playerAnimReduzida(), nc = 0, nCaps = 0, nT = 0, nM = 0, i;
@@ -314,7 +307,7 @@ static void osdnTrilho(Uint32 agora, float dt, float a, OsdnGeo *G) {
   plrui_tempo(t1, sizeof t1, (float)val);
   plrui_tempo(t2, sizeof t2, (float)(dur - val));
   snprintf(tr, sizeof tr, "\xe2\x88\x92%s", t2);
-  x0 = osdnMargem((float)dur); x1 = NV_VTELA_W - x0;
+  x0 = PLR_MARGEM; x1 = NV_VTELA_W - PLR_MARGEM;
   { float alvo = barraFoco || scrubbing || capFoco ? 1.0f : 0.0f;
     if (red) osdn.cab.x = alvo; else osdnMola(&osdn.cab.x, &osdn.cab.v, alvo, dt, 22.0f, 0.72f); }
   barraPtrX = x0; barraPtrW = x1 - x0; osdn.ini = x0; osdn.fim = x1;
@@ -323,13 +316,16 @@ static void osdnTrilho(Uint32 agora, float dt, float a, OsdnGeo *G) {
     ponteiro_alvo_arrastavel();
   }
   osdnBarra(x0, x1 - x0, frac, buf, atual, scrubbing || capAnim > 0.01f, barraFoco, ticks, nT, marcas, nM, a);
-  // O decorrido acompanha a bolinha, e so quando a barra esta em uso. Com miniatura
-  // (ou a fileira de capitulos) o tempo ja esta em cima do quadro.
+  // Os tempos aparecem com a barra em uso: o decorrido sobre a bolinha, o restante acima
+  // da ponta direita. Com miniatura, o decorrido ja esta em cima do quadro.
+  snprintf(G->resta, sizeof G->resta, "%s", tr);
   { int mini = (scrubbing || seekAnim > 0.01f) && ajustes_seekr_habilitado() && seekr_tem_chave() && seekr_estado() == SEEKR_PRONTO;
-    float m = (float)txt_largura(TXT_G26B, t1) * 0.5f, f = osdn.cab.x * (1.0f - capAnim);
-    if (!mini && f > 0.01f)
-      osdnTexto(TXT_G26B, t1, anim_clamp(x0 + (x1 - x0) * frac, x0 + m, x1 - m) - m, OSDN_BARRA_Y - 30.0f + (red ? 0.0f : 8.0f * (1.0f - anim_clamp(f, 0, 1))), 260, 0, a * anim_clamp(f, 0, 1)); }
-  osdnTexto(TXT_G26B, tr, NV_VTELA_W - PLR_MARGEM, OSDN_BARRA_Y + 5.0f, 260, 1, a);
+    float m = (float)txt_largura(TXT_G26B, t1) * 0.5f, f = G->pausa ? 0.0f : anim_clamp(osdn.cab.x * (1.0f - capAnim), 0, 1);
+    float y = OSDN_BARRA_Y - 30.0f + (red ? 0.0f : 8.0f * (1.0f - f)), fimT = x1 - (float)txt_largura(TXT_G26B, tr) - 28.0f;
+    if (f > 0.01f) {
+      osdnTexto(TXT_G26B, tr, x1, y, 260, 1, a * f * 0.88f);
+      if (!mini) osdnTexto(TXT_G26B, t1, anim_clamp(x0 + (x1 - x0) * frac, x0 + m, fimT - m) - m, y, 260, 0, a * f);
+    } }
   desenharCapitulos(agora, x0, x1 - x0, OSDN_BARRA_Y, a, -1.0f);   // so a mola e os limites da fileira
   G->nc = nc; G->filme = filme; G->x0 = x0; G->x1 = x1; G->frac = frac; G->off = off; G->tot = tot;
 }
@@ -341,7 +337,10 @@ static float osdnDt(Uint32 agora) {
 static void osdnTrilhoPausa(Uint32 agora, float a) {
   static OsdnGeo g;
   if (a <= 0.004f || !osdNovo()) return;
-  ESCALA_INI(); osdnTrilho(agora, osdnDt(agora), a, &g); ESCALA_FIM();
+  g.pausa = 1;
+  ESCALA_INI(); osdnTrilho(agora, osdnDt(agora), a, &g);
+  osdnTexto(TXT_G26B, g.resta, NV_VTELA_W - PLR_MARGEM, OSDN_BTN_CY, 260, 1, a * 0.88f);   // na linha das acoes
+  ESCALA_FIM();
 }
 static void osdNovoDesenhar(Uint32 agora, float a, float ac, const CatItem *c) {
   static OsdnGeo g;

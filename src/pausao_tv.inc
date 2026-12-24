@@ -66,9 +66,9 @@ static void ptvTexto(TxtEstilo e, const char *s, float x, float yc, float max, i
 static void ptvElFocar(int i, int b) { (void)b; if (visivel && i < nEl) { elFoco = 1; elIdx = i; senseFoco = comFoco = 0; } }
 static void ptvElAtivar(int i, int b) { ptvElFocar(i, b); if (visivel && elTemFolha) acaoPendente = PAUSAO_NESTE; }
 
-static float ptvM = 96.0f;   // margem da barra: as duas colunas seguem as pontas dela
+static const float ptvM = 96.0f;   // a margem da barra
 #define PTV_DIR (NV_TELA_W - ptvM - 784.0f)
-#define PTV_ESQ_W (PTV_DIR - 36.0f - ptvM)
+#define PTV_ESQ_W 760.0f
 static void ptvComentario(int i, float dx, float a) {
   PcComentario cm;
   char b[160];
@@ -89,7 +89,6 @@ static void ptvDesenhar(Uint32 agora, const PausaoCena *cena) {
   GLuint logo;
   int i, nCom, red = anim_politica_reduzida;
   ptv.t = agora;
-  ptvM = cena && cena->margem > 0.0f ? cena->margem : 96.0f;
   xr = w - ptvM;
   if (dt > 0.05f) dt = 0.05f;
   if (anim <= 0.004f) return;
