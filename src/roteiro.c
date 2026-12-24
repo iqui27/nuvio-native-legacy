@@ -32,6 +32,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "sdlcompat.h"
 
 #define RT_MAX 400
 typedef struct { char cmd[12]; char arg[200]; int n, ms; } RtPasso;
@@ -215,7 +216,7 @@ void roteiro_antes_swap(SDL_Window *win) {
   SDL_GL_GetDrawableSize(win, &w, &h);
   if (w <= 0 || h <= 0) return;
   px = malloc((size_t)w * (size_t)h * 4u);
-  s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
+  s = nv_superficie(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
   if (px && s) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
