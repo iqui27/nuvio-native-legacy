@@ -1337,6 +1337,7 @@
   T("Abra este endereço no navegador do computador, na mesma rede. Ele não muda: salve nos favoritos. OK atualiza o registro.", "Apri questo indirizzo nel browser del computer, sulla stessa rete. Non cambia: salvalo nei preferiti. OK aggiorna il registro."),
   T("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela.", "Apri sul telefono per installare questa configurazione in un’altra app. Le credenziali restano nascoste sullo schermo."),
   T("Abra o Guia de TV e escolha outro canal.", "Apri la Guida TV e scegli un altro canale."),
+  T("Abra o Nuvio no celular para digitar", "Apri Nuvio sul telefono per scrivere"),
   T("Abra o guia numa fileira com canais e volte aqui.", "Apri la guida su una fila con canali e torna qui."),
   T("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais.", "Apri il link o scansiona il QR sul telefono sulla stessa rete Wi-Fi per organizzare la griglia dei canali."),
   T("Abra o pareamento no OpenSeek (openseek pair, ou a página de administração no próprio computador) e digite o código de 8 letras que aparece. O cálculo do pareamento leva alguns segundos.", "Apri l'abbinamento su OpenSeek (openseek pair, o la pagina di amministrazione sul computer) e digita il codice di 8 lettere mostrato. Il calcolo dell'abbinamento richiede alcuni secondi."),

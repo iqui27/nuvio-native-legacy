@@ -40,6 +40,7 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "anim.h"
 #include "revela.h"
 #include "motbusca.h"
+#include "digitarcel.h"
 #include "layout.h"
 #define NV_TXT_TELA
 #include "escala.h"
@@ -1336,17 +1337,8 @@ static int buCelDisponivel(void) {
 
 static void campoOk(void) {
   if (campoFoco == 3) {
-    CompDispositivo disps[COMP_MAX_DISPOSITIVOS];
     st_fechar(ST_BUSCA);
-    if (companion_dispositivos(disps, COMP_MAX_DISPOSITIVOS) > 0 || companion_conectado_n() > 0) {
-      if (companion_chamar_celular("", "chamar_busca")) {
-        ilha_avisar("companion", ILHA_INFO, "aj_smartphone",
-                    i18n("Chamando celular..."), 2500u, 0);
-        return;
-      }
-    }
-    if (companion_disponivel()) companionui_abrir_parear();
-    else if (celb_digitar_disponivel()) celb_abrir(CELB_BUSCA, "Buscar filmes e séries");
+    digitarcel_ok(CELB_BUSCA, "Buscar", "Buscar filmes e séries");
   }
   else if (campoFoco == 2) { st_voz_teclado_inicial(consulta); st_voz_iniciar(ST_BUSCA); }
   else if (buCursorApp()) campoFoco = 0;   // OK no campo volta as letras

@@ -30,6 +30,7 @@
 #define NV_TXT_TELA
 #include "tela21.h"
 #include "plrcurva.h"
+#include "motion_nuvio.h"
 
 #include <limits.h>
 #include <math.h>
@@ -119,6 +120,13 @@ static struct {
   CompUiModo         modoAnt;
   float              t8Alfa, t8Dx, t8Qr;
   F07Folha           folha;
+
+  /* Folha "Digitar pelo celular" (companionui_digitar.inc) */
+  int                digitar, digConectou;
+  Uint32             digDesde;
+  char               digOnde[64];
+  NvMola             digForma, digFoco[2], digToque;
+
   int                folhaSaindo;
   int                tipoSaida, listaSaindo, perfilP5;
 
@@ -330,6 +338,11 @@ static void voltar_lista(void) {
   if (U.t8M == 0) t8_transferir();
 }
 
+static int  digitarSemEscopo(void);
+static int  digitar_estado(void);
+static int  digitar_evento(SDL_Keycode k);
+static void digitar_passo(float dt, Uint32 agora);
+
 /* --- Pointer callbacks --------------------------------------------------- */
 
 static void voltar_folha(void);
@@ -460,6 +473,7 @@ void companionui_abrir_bloqueio(void) {
 int companionui_bloqueio(void) { return U.modo == COMP_UI_BLOQUEIO; }
 
 int companionui_mostra_relogio(void) {
+  if (U.digitar && U.modo == COMP_UI_PAREAR) return 0;   /* folha sobre a Busca: o relogio e o dela */
   return companionui_aberta() && (U.modo == COMP_UI_GERENCIAR ||
                                   U.modo == COMP_UI_PAREAR || companionui_bloqueio());
 }
@@ -511,6 +525,7 @@ void companionui_abrir_gerenciar_p5(void) {
 }
 
 void companionui_abrir_parear(void) {
+  U.digitar = 0;
   invalidar_alvos();
   int vinhaDeGerenciar = U.aberta && U.modo == COMP_UI_GERENCIAR;
   U.modoAnt = vinhaDeGerenciar ? COMP_UI_GERENCIAR : COMP_UI_FECHADA;
@@ -698,6 +713,7 @@ static int evento_real(const SDL_Event *e) {
 
   if (U.modo == COMP_UI_PAREAR) {
     CompParEstado est = U.parInfo.estado;
+    if (U.digitar && est != COMP_PAR_PENDENTE) return digitar_evento(k);
     if (est == COMP_PAR_CRIANDO || est == COMP_PAR_PRONTO) {
       if (k == SDLK_UP) { U.parRow = 0; U.parCol = U.parEscopo; return 1; }
       if (k == SDLK_DOWN) { U.parRow = 1; U.parCol = 0; return 1; }
@@ -913,6 +929,7 @@ void companionui_atualizar(float dt, Uint32 agora) {
     if (!U.folha.dir) U.folhaSaindo = 0;
   }
   if (U.modo == COMP_UI_FECHADA && !U.aberta) return;
+  digitar_passo(dt, agora);
 
   if (red) {
     U.entrada = passoFadeReduzido(U.entrada, U.aberta ? 1.0f : 0.0f, dt);
@@ -957,7 +974,8 @@ void companionui_atualizar(float dt, Uint32 agora) {
   } else if (U.modo == COMP_UI_PAREAR && U.t8Kind != T8_VOLTAR) {
     CompPareamentoInfo anterior = U.parInfo;
     companion_estado_pareamento(&U.parInfo);
-    if (anterior.estado != U.parInfo.estado) t8_estado(anterior);
+    if (anterior.estado != U.parInfo.estado && !digitar_estado()) t8_estado(anterior);
+    if (!U.aberta) return;
     f07_seg_passo(&U.parSeg, dt);
   }
 }
@@ -1557,6 +1575,8 @@ static void folha_pareamento(Camada c) {
   desenhar_folha(c, h, a, pi->celNome, pi->celEscopoCasa, ligado, 0);
 }
 
+#include "companionui_digitar.inc"
+
 static Camada camada_pagina(float a) {
   int red = ajustes_animacoes_reduzidas_usuario();
   Camada c = {a, a, 0, U.aberta && !t8_antes_de_m()};
@@ -1590,6 +1610,11 @@ void companionui_desenhar(Uint32 agora) {
   if (U.modo == COMP_UI_CONFIRMACAO) {
     c.a = U.folha.v;
     desenhar_folha(c, COMPUI_FOLHA_H_PERMITIR, U.folha.v, U.conf.celNome, U.conf.escopoCasa, 0, 1);
+  } else if (digitarSemEscopo()) {   /* por cima da Busca: sem o fundo de pagina */
+    if (U.parInfo.estado == COMP_PAR_PENDENTE) {
+      c.a = a * U.folha.v;
+      desenhar_folha(c, COMPUI_FOLHA_H_PERMITIR, c.a, U.parInfo.celNome, U.parInfo.celEscopoCasa, 0, 0);
+    } else digitar_desenhar(a, agora);
   } else {
     f07_social_fundo(a);
     if (ajustes_vidro()) gfx_vidro_cobrir();

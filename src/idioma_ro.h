@@ -1337,6 +1337,7 @@
   T("Abra este endereço no navegador do computador, na mesma rede. Ele não muda: salve nos favoritos. OK atualiza o registro.", "Deschide această adresă în browserul calculatorului, în aceeași rețea. Nu se schimbă: salveaz-o la favorite. OK reîmprospătează jurnalul."),
   T("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela.", "Deschide pe telefon pentru a instala această configurare în altă aplicație. Datele de acces rămân ascunse pe ecran."),
   T("Abra o Guia de TV e escolha outro canal.", "Deschide Ghidul TV și alege alt canal."),
+  T("Abra o Nuvio no celular para digitar", "Deschide Nuvio pe telefon ca să scrii"),
   T("Abra o guia numa fileira com canais e volte aqui.", "Deschide ghidul pe un rând cu canale și revino aici."),
   T("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais.", "Deschideți linkul sau scanați codul QR pe telefon în aceeași rețea Wi-Fi pentru a organiza grila de canale."),
   T("Abra o pareamento no OpenSeek (openseek pair, ou a página de administração no próprio computador) e digite o código de 8 letras que aparece. O cálculo do pareamento leva alguns segundos.", "Open pairing on OpenSeek (openseek pair, or the admin page on that computer) and type the 8-letter code it shows. The pairing calculation takes a few seconds."),

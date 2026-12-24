@@ -45,6 +45,7 @@
 #include "teclado.h"
 #include "kbbusca.h"
 #include "motbusca.h"
+#include "digitarcel.h"
 #include "gfx.h"
 #include "text.h"
 #include "tex_cache.h"
@@ -1274,7 +1275,9 @@ static void lerSistema(void) {
   char t[SP_MAX_TXT * 2];
   // DO CELULAR: o campo inteiro, como se a pessoa tivesse digitado, e o foco
   // vai para os resultados (o mesmo que o "Concluir" do teclado da TV).
-  if (celb_pegar(CELB_SPOT, t, sizeof t)) {
+  // O companion pareado entrega o texto pela mesma porta (com o Spotlight aberto, a
+  // Busca nao roda e ele se perdia).
+  if (celb_pegar(CELB_SPOT, t, sizeof t) || companion_pegar_busca(t, sizeof t)) {
     st_fechar(ST_SPOT);
     campoDefinir(t, 1);
     memset(t, 0, sizeof t);
@@ -1724,7 +1727,7 @@ void spot_evento(const SDL_Event *e) {
         case SDLK_RETURN: case SDLK_KP_ENTER:
           if (e->key.repeat) break;
           if (painel == P_MIC) ditar();
-          else if (painel == P_CEL) { st_fechar(ST_SPOT); celb_abrir(CELB_SPOT, "Buscar"); }
+          else if (painel == P_CEL) { st_fechar(ST_SPOT); digitarcel_ok(CELB_SPOT, "Spotlight", "Buscar"); }
           else okCampo();
           break;
         default: break;

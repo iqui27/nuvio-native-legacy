@@ -1337,6 +1337,7 @@
   T("Abra este endereço no navegador do computador, na mesma rede. Ele não muda: salve nos favoritos. OK atualiza o registro.", "Open dit adres in de browser van de computer, op hetzelfde netwerk. Het verandert niet: sla het op als bladwijzer. OK vernieuwt het logboek."),
   T("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela.", "Open op je telefoon om deze setup in een andere app te installeren. Inloggegevens blijven verborgen."),
   T("Abra o Guia de TV e escolha outro canal.", "Open de Tv-gids en kies een ander kanaal."),
+  T("Abra o Nuvio no celular para digitar", "Open Nuvio op je telefoon om te typen"),
   T("Abra o guia numa fileira com canais e volte aqui.", "Open de gids op een rij met kanalen en kom hier terug."),
   T("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais.", "Open de link of scan de QR-code op je telefoon binnen hetzelfde wifi-netwerk om de zendergids te ordenen."),
   T("Abra o pareamento no OpenSeek (openseek pair, ou a página de administração no próprio computador) e digite o código de 8 letras que aparece. O cálculo do pareamento leva alguns segundos.", "Open pairing on OpenSeek (openseek pair, or the admin page on that computer) and type the 8-letter code it shows. The pairing calculation takes a few seconds."),
