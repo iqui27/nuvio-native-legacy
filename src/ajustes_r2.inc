@@ -95,7 +95,7 @@ static void r2PlacaDesenhar(GfxRect r, float a) {
   gfx_rect((GfxRect){ r.x - 10, r.y + 2, r.w + 20, r.h + 18 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.28f * a);
   if (ajustes_foco_acento() && gfx_foco_placa(r, raio, 1.0f, a)) return;
   if (ajVid()) gfx_cor(r, raio, 1, 1, 1, 0.13f * a);
-  else gfx_cor(r, raio, .205f, .223f, .265f, a);
+  else gfx_cor(r, raio, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), a);
   gfx_luz_canto(r, raio, r.w * 0.5f, -r.h * 0.4f, r.h * 1.5f, 1, 1, 1, 0.07f * a);
 }
 
@@ -185,7 +185,7 @@ static float r2Valor(int op, float xd, float yc, float larg, int foco, float a) 
     float on = anim_clamp(aj2PilulaOn(op, lig(op)), 0.0f, 1.0f);
     GfxRect r = { xd - 52.0f, yc - 15.0f, 52.0f, 30.0f };
     gfx_cor(r, 0.5f, 1, 1, 1, ((foco ? 0.24f : 0.14f) * (1.0f - on) + 0.38f * on) * a);
-    gfx_cor((GfxRect){ r.x + 4.0f + 22.0f * on, yc - 11.0f, 22.0f, 22.0f }, 0.5f, .953f, .949f, .937f, (0.45f + 0.55f * on) * a);
+    gfx_cor((GfxRect){ r.x + 4.0f + 22.0f * on, yc - 11.0f, 22.0f, 22.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), (0.45f + 0.55f * on) * a);
     return 52.0f;
   }
   if (tipo == AJL_ACAO) {
