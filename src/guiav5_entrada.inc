@@ -106,20 +106,24 @@ static void en_leg_tit(const char *t,float dy){gd_tx(TXT_VOD_40B,t,NV_C_TEXT_PRI
 static void en_leg_ap(const char *t,float dy){
   if(*t)txt_bloco(GD_BODYL,t,(int)(NV_C_GLASS_FG_88>>24),(int)(NV_C_GLASS_FG_88>>16&255u),(int)(NV_C_GLASS_FG_88>>8&255u),EN_X,832+dy,EN_VW,32,(NV_C_GLASS_FG_88&255u)/255.0f*gfx_opacidade_grupo,2);
 }
-static void en_legenda(const char *titulo,const char *apoio,int passo,int n){
-  static MnTexto a,b;static NvMola w[7];static int pn;static unsigned q;
-  mn_fim();   /* fecha o conteudo da imagem */
-  if(mn_saindo)return;
-  mn_texto(&a,titulo,en_leg_tit);mn_texto(&b,apoio?apoio:"",en_leg_ap);
-  float x=EN_X;int novo=gfx_quadro_n-q>12u||pn!=n;q=gfx_quadro_n;pn=n;
+static void en_passos(float x,float y,int passo,int n){
+  static NvMola w[7];static int pn;static unsigned q;
+  int novo=gfx_quadro_n-q>12u||pn!=n;q=gfx_quadro_n;pn=n;
   for(int i=0;i<n&&i<7;i++){
     float alvo=i+1==passo?64:36;
     if(novo)w[i]=nv_mola(alvo,NV_MV_ILHA_L);
     nv_mola_vai(&w[i],alvo,NV_MV_ILHA_L);nv_mola_anda(&w[i],gv_dt,mn_red());
-    gd_cor((GfxRect){x,962,w[i].x,6},3,NV_C_TEXT_PRIMARY,i<passo?1:.18f);x+=w[i].x+8;
+    gd_cor((GfxRect){x,y,w[i].x,6},3,NV_C_TEXT_PRIMARY,i<passo?1:.18f);x+=w[i].x+8;
   }
   char t[64];snprintf(t,sizeof t,i18n("Passo %d de %d"),passo,n);
-  gd_tx(GD_APOIO,t,NV_C_GLASS_FG_88,x+10,954,300);
+  gd_tx(GD_APOIO,t,NV_C_GLASS_FG_88,x+10,y-8,300);
+}
+static void en_legenda(const char *titulo,const char *apoio,int passo,int n){
+  static MnTexto a,b;
+  mn_fim();   /* fecha o conteudo da imagem */
+  if(mn_saindo)return;
+  mn_texto(&a,titulo,en_leg_tit);mn_texto(&b,apoio?apoio:"",en_leg_ap);
+  en_passos(EN_X,962,passo,n);
 }
 static void en_simbolo(const char *ic,float x,float y,float lado,float v){
   gd_cor((GfxRect){x,y,lado,lado},lado*.28f,gd_mistura(en_chapa(),GD_PAPEL_TINTA,v),1);
@@ -209,20 +213,6 @@ static void en_dados(const char *const *ic,const char *const *t,const char *cons
     gd_tx(txt_papel_vod(34,700),ex[i],NV_C_TEXT_PRIMARY,v.x+174,y+58,740);
   }
 }
-/* O que esta sendo digitado, em corpo de ler do sofa. A senha nunca aparece. */
-static void en_valor(const char *rot,const char *val,int senha){
-  GfxRect v=en_vitrine();char b[1100];
-  if(senha){size_t n=strlen(val),k=0;for(size_t i=0;i<n&&k+4<sizeof b&&i<28;i++){memcpy(b+k,"\xE2\x80\xA2",3);k+=3;}b[k]=0;}
-  else snprintf(b,sizeof b,"%s",val);
-  gd_tx(GD_TITLE,rot,NV_C_GLASS_FG_66,v.x+48,v.y+206,v.w-96);
-  TxtEstilo e=gd_larg(TXT_VOD_60B,b)<=v.w-110?TXT_VOD_60B:TXT_VOD_40B;
-  /* Um link comprido mostra o FIM, que e o que se esta digitando. */
-  const char *p=b;size_t tam=strlen(b);
-  if(e==TXT_VOD_40B&&gd_larg(e,b)>v.w-110){p=b+(tam>40?tam-40:0);while(((unsigned char)*p&0xC0)==0x80)p++;}
-  float w=gd_tx(e,p,NV_C_TEXT_PRIMARY,v.x+48,v.y+256,v.w-100);
-  float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);
-  {float ch=gd_caixa(e)-8;gfx_cor((GfxRect){v.x+54+w,v.y+260,4,ch},2/ch,ar,ag,ab,1);}
-}
 /* O guia sendo montado: nomes reais quando ja existem, barras no lugar do que falta. */
 static void en_guia(float y,int programas){
   GfxRect g={EN_X+32,y,976,294};gd_cor(g,24,en_chapa(),1);
@@ -297,7 +287,7 @@ static void en_tipo_vit(int g,float ms,int ant){
   mn_ms=m;
 }
 static void en_tipo(void){
-  static const char *n[]={"Conta Xtream","Lista M3U","Arquivo ou QR","Configurar pelo celular"};
+  static const char *n[]={"Conta Xtream","Lista M3U","Arquivo M3U","Configurar pelo celular"};
   static const char *s[]={"Servidor, usuário e senha.","Cole o link da lista do provedor.","Envie uma lista pelo celular.","Leia o QR e continue no celular."};
   static const char *ic[]={"aj_key-round","aj_link","aj_file-text","aj_smartphone"};
   static int ult,ant=-1;static float ms=1e4f;
@@ -312,25 +302,19 @@ static void en_tipo(void){
 }
 static void en_arquivo(void){
   en_ligacao("aj_smartphone",i18n("Celular"),"","aj_tv",i18n("Esta TV"),"",2);
-  en_legenda(i18n("Arquivo ou QR"),i18n("Envie uma lista pelo celular."),2,7);
-  en_folha(80+2*EN_PASSO+20,i18n("Arquivo ou QR"));
+  en_legenda(i18n("Arquivo M3U"),i18n("Envie uma lista pelo celular."),2,7);
+  en_folha(80+2*EN_PASSO+20,i18n("Arquivo M3U"));
   en_linha(0,"aj_smartphone",i18n("Enviar arquivo pelo celular"),i18n("Leia o QR e continue no celular."),1,111);
   en_linha(1,"aj_link",i18n("M3U por URL"),i18n("Arquivo muito grande. Use uma URL."),1,111+EN_PASSO);
 }
-static float en_campo(int id,const char *rot,const char *val,const char *dica,float x,float y,float w){
-  mn_ini((GfxRect){x,y,w,82},1,0,0);
-  gd_tx(GD_CAP,rot,NV_C_GLASS_FG_66,x,y,w);
-  g5p_campo((GfxRect){x,y+26,w,56});
-  if(credential_field==id&&focus>=100)gfx_anel((GfxRect){x,y+26,w,56},(float)NV_R_TILE/56,3,GFX_TOK_RGB(NV_C_TEXT_PRIMARY),1);
-  {GfxRect a={x,y+26,w,56};float t,dx,f=mn_foco(id,nav<0&&focus==id&&!sem_foco,&t,&dx);
-   g5p_botao(id,val[0]?val:dica,NULL,gv_ff_ceder(a,anim_clamp(f,0,1)),1,anim_clamp(f,0,1),0);mn_fim();en_reg(id,a);}
-  return y+94;
-}
-/* As teclas da folha (S-02): letras em QWERTY e, com #+=, simbolos e acentos.
- * 100..139 escrevem; 140 maiusculas, 141 troca, 142 http://, 143 .com, 144 espaco, 145 apaga. */
+/* O TECLADO DA TV AO VIVO (S-02, S-02S, S-02F): um so, fora da ilha, com o que se
+ * escreve grande em cima dele. Letras em QWERTY e, com #+=, simbolos e acentos.
+ * 100..139 escrevem; 140 maiusculas, 141 troca, 142 http://, 143 .com, 144 espaco,
+ * 145 apaga, 146 vai ao proximo campo. */
+static int en_erro,en_ult_tecla=EN_TECLA_INI;
 static const char *const en_teclas[2][40]={
   {"1","2","3","4","5","6","7","8","9","0","q","w","e","r","t","y","u","i","o","p","a","s","d","f","g","h","j","k","l","@","z","x","c","v","b","n","m",".",":","/"},
-  {"1","2","3","4","5","6","7","8","9","0","-","_","?","=","&","%","#","+","~","*","á","â","ã","à","é","ê","í","ó","ô","õ","ú","ü","ç","ñ","!","$",",",";","'","("}};
+  {"1","2","3","4","5","6","7","8","9","0","-","_","?","=","&","%","#","+","~","*","á","â","ã","à","é","ê","í","ó","ô","õ","ú","ü","ç","ñ","!","$",",",";","(",")"}};
 static const char *en_letra(int i,char *b){
   snprintf(b,5,"%s",en_teclas[en_simbolos][i]);
   if(cred_maiuscula()){
@@ -353,63 +337,166 @@ static void en_inserir(const char *t){
     if(c>=0x20&&c!=0x7F){memcpy(v+n,t,k);n+=k;}
     t+=k;
   }
-  v[n]=0;use_saved=0;
+  v[n]=0;use_saved=0;en_erro=0;
 }
 static int en_digitando(void){return en_ativo()&&!strcmp(screen,"setup-credenciais");}
 /* Apagar do teclado fisico: 1 enquanto ha o que apagar; vazio, volta uma tela. */
 static int en_apagar(void){
   size_t max;char *v=en_alvo(&max);int fim=-1;
   if(!v[0])return 0;
-  busca_apagar_antes(v,strlen(v),&fim);use_saved=0;return 1;
+  busca_apagar_antes(v,strlen(v),&fim);use_saved=0;en_erro=0;return 1;
 }
 static void en_tecla(int id){
   char b[8];
   if(id==140){credential_caixa=!credential_caixa;return;}
   if(id==141){en_simbolos=!en_simbolos;return;}
   if(id==145){en_apagar();return;}
+  if(id==146){   /* Proximo: Nome, Servidor, Usuario, Senha, Testar conexao */
+    int f=credential_field;credential_caixa=en_simbolos=0;
+    if(f==6)credential_field=0;else if(draft.type==0&&f<2)credential_field=f+1;else{focus=3;return;}
+    focus=EN_TECLA_INI;return;
+  }
   en_inserir(id==142?"http://":id==143?".com":id==144?" ":en_letra(id-100,b));
 }
-static void en_credenciais(void){
-  int xt=draft.type==0,f=focus==6||(focus>=0&&focus<3)?focus:credential_field;
-  if(!xt&&f>0&&f<3)f=0;
-  const char *rot=i18n(f==6?"Nome":f==1?"Usuário":f==2?"Senha":xt?"Servidor":"URL da lista M3U");
-  const char *val=f==6?draft.name:f==1?draft.user:f==2?draft.password:xt?draft.server:draft.playlist;
-  en_valor(rot,val,f==2);
-  en_legenda(rot,i18n("Use os dados enviados pelo seu provedor."),2,7);
-  EnBt b[]={{5,i18n("Voltar"),"pl_chevron-left"},{4,i18n("Digitar no celular"),"aj_smartphone"},{3,i18n("Testar conexão"),"aj_chevron-right"}};
-  float campos=(xt?3:2)*94.0f,tec=5*58.0f;
-#ifdef NV_DESKTOP_UI
-  tec=0;
-#endif
-  en_folha(80+campos+tec+8+EN_BT_H(b)+28,i18n("Dados do provedor"));
-  float y=111;
-  y=en_campo(6,i18n("Nome"),draft.name,i18n("Sua fonte"),EN_IX,y,EN_IW);
-  if(xt){
-    y=en_campo(0,i18n("Servidor"),draft.server,"http://",EN_IX,y,EN_IW);
-    en_campo(1,i18n("Usuário"),draft.user,i18n("Usuário"),EN_IX,y,286);
-    y=en_campo(2,i18n("Senha"),draft.password[0]?"••••••••":"",i18n("Senha"),EN_IX+298,y,286);
-  }else y=en_campo(0,i18n("URL da lista M3U"),draft.playlist,i18n("Endereço HTTP ou HTTPS"),EN_IX,y,EN_IW);
-#ifndef NV_DESKTOP_UI
-  int base=mn_i;
-  for(int i=0;i<46;i++){
-    static const char *const ic[]={"aj_arrow-big-up",NULL,NULL,NULL,NULL,"aj_delete"};
-    int id=100+i,ac=i-40;float wt=ac<0?53:92.0f;char b[8];
-    GfxRect a={EN_IX+(ac<0?i%10*59.0f:ac*98.4f),y+(ac<0?i/10:4)*58.0f,wt,52};
-    mn_i=base+(ac<0?i/10:4);   /* cada fileira entra junta */
-    float fo=mn_objeto(id,a,NV_MV_FOCO_BOTAO,0),v=gv_ff_tinta(fo);GfxRect r=gv_ff_ceder(a,fo);
-    const char *t=ac<0?en_letra(i,b):ac==1?en_simbolos?"abc":"#+=":ac==2?"http://":ac==3?".com":NULL;
-    unsigned ink=gd_mistura(NV_C_GLASS_FG,GD_PAPEL_TINTA,v);
-    gd_cor(r,12,(!ac&&cred_maiuscula())||(ac==1&&en_simbolos)?NV_C_GLASS_SEG_ON:en_chapa(),1);gd_papel_foco(r,12,fo);
-    if(t)en_centro(ac<0?fo>.5f?GD_BODYL_SEL:GD_BODYL:GD_APOIO,t,ink,r.x+r.w*.5f,r.y+(r.h-gd_caixa(ac<0?GD_BODYL:GD_APOIO))*.5f,wt-4);
-    else if(ac==4){   /* a barra de espaco do Lucide, que nao esta no pacote de icones */
-      float x=r.x+r.w*.5f-10,by=r.y+30;
-      gd_cor((GfxRect){x,by,20,2},1,ink,1);gd_cor((GfxRect){x,by-3,2,5},1,ink,1);gd_cor((GfxRect){x+18,by-3,2,5},1,ink,1);
-    }else gd_icone(ic[ac],r.x+(r.w-24)*.5f,r.y+14,24,ink);
-    mn_fim();en_reg(id,a);
+static int en_url(void){return credential_field==0;}
+static GfxRect en_tecla_pos(int id){
+  static const float lu[7]={100,132,150,120,228,100,206},lt[7]={100,132,0,0,522,100,206};
+  int i=id-100;if(i<40)return (GfxRect){56+i%10*112.0f,360+i/10*100.0f,100,88};
+  const float *l=en_url()?lu:lt;float x=56;
+  for(int k=0;k<i-40;k++)if(l[k]>0)x+=l[k]+12;
+  return (GfxRect){x,760,l[i-40],88};
+}
+/* As setas: teclado e ilha sao duas areas vizinhas, e nada pula de uma para a
+ * outra por acaso. 0 = fim, a peca em foco cede. */
+static int en_nav(SDL_Keycode k){
+  static const int xt[]={6,0,1,2,4},m3[]={6,0,4};
+  const int *l=draft.type==0?xt:m3;int n=draft.type==0?5:3;
+  if(focus>=100){
+    int i=focus-100,lin=i<40?i/10:4;
+    if(k==SDLK_LEFT||k==SDLK_RIGHT){
+      int d=k==SDLK_RIGHT?1:-1,t=focus+d;
+      while(lin==4&&t>=140&&t<=146&&en_tecla_pos(t).w<=0)t+=d;
+      if(lin<4?t-100>=lin*10&&t-100<lin*10+10:t>=140&&t<=146){focus=en_ult_tecla=t;return 1;}
+      if(d<0)return 0;
+      en_ult_tecla=focus;focus=credential_field;return 1;
+    }
+    int nl=lin+(k==SDLK_DOWN?1:-1);if(nl<0||nl>4)return 0;
+    GfxRect a=en_tecla_pos(focus);float cx=a.x+a.w*.5f,m=1e9f;int t=-1;
+    for(int q=nl<4?nl*10:40;q<(nl<4?nl*10+10:47);q++){
+      GfxRect b=en_tecla_pos(100+q);if(b.w<=0)continue;
+      float f=cx<b.x?b.x-cx:cx>b.x+b.w?cx-b.x-b.w:0;f+=fabsf(b.x+b.w*.5f-cx)*.01f;
+      if(f<m){m=f;t=100+q;}
+    }
+    focus=en_ult_tecla=t;return 1;
   }
-  y+=tec;
-#endif
-  EN_BT(b,y+8,1);
+  if(k==SDLK_LEFT){if(focus==3){focus=4;return 1;}focus=en_ult_tecla;if(en_tecla_pos(focus).w<=0)focus=EN_TECLA_INI;return 1;}
+  if(k==SDLK_RIGHT){if(focus!=4)return 0;focus=3;return 1;}
+  int p=focus==3?n-1:0;for(int i=0;i<n;i++)if(l[i]==focus)p=i;
+  int t=p+(k==SDLK_DOWN?1:-1);if(t<0||t>=n)return 0;
+  focus=l[t];return 1;
+}
+/* Entrar no passo: as letras ja estao prontas no primeiro campo que falta. */
+static void en_entrar(void){
+  credential_field=draft.type?0:!draft.server[0]?0:!draft.user[0]?1:!draft.password[0]?2:0;
+  focus=en_ult_tecla=EN_TECLA_INI;credential_caixa=en_simbolos=en_erro=0;
+}
+static int en_completo(const char *u){
+  const char *h=!strncmp(u,"http://",7)?u+7:!strncmp(u,"https://",8)?u+8:NULL;if(!h)return 0;
+  const char *a=strchr(h,'@'),*b=strchr(h,'/');if(a&&(!b||a<b))h=a+1;
+  size_t n=strcspn(h,":/?");const char *p=memchr(h,'.',n);return p&&p>h&&(size_t)(p-h)+1<n&&g5_http_url(u);
+}
+/* Testar: 1 pode ir. Senao, leva ao que falta (S-22). */
+static int en_pode_testar(void){
+  const char *u=draft.type?draft.playlist:draft.server;
+  en_erro=1;credential_caixa=en_simbolos=0;
+  if(!g5_http_url(u)){credential_field=0;focus=en_ult_tecla=!strncmp(u,"http",4)?EN_TECLA_INI:142;return 0;}
+  if(draft.type==0&&!draft.user[0]){credential_field=1;focus=EN_TECLA_INI;return 0;}
+  if(draft.type==0&&!draft.password[0]){credential_field=2;focus=EN_TECLA_INI;return 0;}
+  en_erro=0;return 1;
+}
+static void en_rot(const char *t,float dy){gd_tx(txt_papel_vod(28,700),t,NV_C_GLASS_FG_66,56,150+dy,1100);}
+static void en_escrita(void){
+  static MnTexto tr;int f=credential_field;char b[1100];
+  const char *rot=i18n(f==6?"Nome":f==1?"Usuário":f==2?"Senha":draft.type==0?"Servidor":"URL da lista M3U");
+  size_t max;const char *val=en_alvo(&max);
+  mn_texto(&tr,rot,en_rot);
+  if(f==2){size_t n=strlen(val),k=0;for(size_t i=0;i<n&&i<28;i++){memcpy(b+k,"\xE2\x80\xA2",3);k+=3;}b[k]=0;}   /* a senha nunca aparece */
+  else snprintf(b,sizeof b,"%s",val);
+  TxtEstilo e=gd_larg(TXT_VOD_60B,b)<=1090?TXT_VOD_60B:TXT_VOD_40B;
+  const char *p=b;size_t tam=strlen(b);   /* um link comprido mostra o FIM */
+  if(e==TXT_VOD_40B&&gd_larg(e,b)>1090){p=b+(tam>44?tam-44:0);while(((unsigned char)*p&0xC0)==0x80)p++;}
+  float ty=194+(84-gd_caixa(e))*.5f,w=b[0]?gd_tx(e,p,NV_C_TEXT_PRIMARY,56,ty,1100):0;
+  if(!b[0])gd_tx(TXT_VOD_60B,i18n(f==6?"Sua fonte":"Falta preencher"),GD_COM_ALFA(NV_C_TEXT_PRIMARY,90),66,194+(84-gd_caixa(TXT_VOD_60B))*.5f,1090);
+  if(focus>=100&&!mn_saindo){float ar,ag,ab,ch=gd_caixa(e)-8;ajustes_acento(&ar,&ag,&ab);gfx_cor((GfxRect){58+w,ty+4,4,ch},2/ch,ar,ag,ab,1);}
+  if(f==0&&(b[0]||en_erro)){
+    int ok=en_completo(val),ruim=en_erro&&!g5_http_url(val);
+    gd_icone(ruim?"aj_triangle-alert":ok?"aj_check":"aj_loader",56,292,24,ruim?NV_C_STATUS_RED:ok?NV_C_STATUS_GREEN:NV_C_BLUE);
+    gd_tx(GD_BODYL,i18n(ruim?"Comece com http:// ou https://":ok?"Endereço completo":"Falta terminar o endereço"),NV_C_GLASS_FG_88,92,290,1060);
+  }
+}
+static void en_teclado(void){
+  static const char *const ic[]={"aj_arrow-big-up",NULL,NULL,NULL,NULL,"aj_delete",NULL};
+  static NvMola a;static unsigned q;
+  float alvo=focus>=100?1:.4f;   /* com o foco na ilha as teclas recuam */
+  if(gfx_quadro_n-q>12u)a=nv_mola(alvo,NV_MV_TEXTO);
+  q=gfx_quadro_n;if(!mn_saindo){nv_mola_vai(&a,alvo,NV_MV_TEXTO);nv_mola_anda(&a,gv_dt,mn_red());}
+  float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*a.x;int base=mn_i;
+  for(int i=0;i<47;i++){
+    int id=100+i,ac=i-40;char b[8];GfxRect p=en_tecla_pos(id);if(p.w<=0)continue;
+    mn_i=base+(ac<0?i/10:4);   /* cada fileira entra junta */
+    float f=mn_objeto(id,p,NV_MV_FOCO_BOTAO,0),v=gv_ff_tinta(f);GfxRect r=gv_ff_ceder(p,f);
+    const char *t=ac<0?en_letra(i,b):ac==1?en_simbolos?"abc":"#+=":ac==2?"http://":ac==3?".com":ac==6?i18n("Próximo"):NULL;
+    unsigned ink=gd_mistura(NV_C_TEXT_PRIMARY,GD_PAPEL_TINTA,v);TxtEstilo e=ac<0?txt_papel_vod(34,600):f>.5f?GD_BODYL_SEL:GD_BODYL;
+    if(f>0)gd_sombra(r,22,f);
+    gd_cor(r,22,(!ac&&cred_maiuscula())||(ac==1&&en_simbolos)?NV_C_GLASS_SEG_ON:en_chapa(),1);gd_papel_foco(r,22,f);
+    if(t)en_centro(e,t,ink,r.x+r.w*.5f,r.y+(r.h-gd_caixa(e))*.5f,p.w-16);
+    else if(ac==4){   /* a barra de espaco do Lucide, que nao esta no pacote de icones */
+      float x=r.x+r.w*.5f-14,by=r.y+50;
+      gd_cor((GfxRect){x,by,28,3},1.5f,ink,1);gd_cor((GfxRect){x,by-6,3,8},1.5f,ink,1);gd_cor((GfxRect){x+25,by-6,3,8},1.5f,ink,1);
+    }else gd_icone(ic[ac],r.x+(r.w-32)*.5f,r.y+28,32,ink);
+    mn_fim();en_reg(id,p);
+  }
+  gfx_opacidade_grupo=og;mn_i=0;
+}
+/* Linha quieta de 64; a que esta em edicao ou em foco cresce para 108 e mostra o valor. */
+static float en_campo(int k,int id,const char *rot,const char *val,int falta,float y){
+  static NvMola h[4];static unsigned q[4];
+  int foc=nav<0&&focus==id&&!sem_foco,at=credential_field==id;
+  float alvo=at?108:64;
+  if(gfx_quadro_n-q[k]>12u)h[k]=nv_mola(alvo,NV_MV_ILHA_A);
+  q[k]=gfx_quadro_n;if(!mn_saindo){nv_mola_vai(&h[k],alvo,NV_MV_ILHA_A);nv_mola_anda(&h[k],gv_dt,mn_red());}
+  GfxRect p={EN_IX,y,EN_IW,h[k].x};float t,dx,f=anim_clamp(mn_foco(id,foc,&t,&dx),0,1),v=gv_ff_tinta(f),g=anim_clamp((h[k].x-64)/44,0,1),og;
+  mn_ini(p,t,dx,0);GfxRect r=gv_ff_ceder(p,f);
+  gd_cor(r,24,NV_C_GLASS_SEG_ON,g);gd_papel_foco(r,24,f);
+  unsigned forte=gd_mistura(NV_C_GLASS_FG,GD_PAPEL_TINTA,v),fraca=gd_mistura(NV_C_GLASS_FG_66,GD_PAPEL_TINTA,v);
+  if(falta&&en_erro)fraca=gd_mistura(NV_C_STATUS_RED,GD_PAPEL_TINTA,v);
+  og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*(1-anim_clamp(g*2,0,1));
+  {float lw=fminf(gd_larg(GD_APOIO,val),r.w-230);
+   gd_tx(GD_BODYL,rot,falta?fraca:forte,r.x+22,r.y+(r.h-gd_caixa(GD_BODYL))*.5f,r.w-lw-60);
+   gd_tx(GD_APOIO,val,fraca,r.x+r.w-22-lw,r.y+(r.h-gd_caixa(GD_APOIO))*.5f,lw+4);}
+  gfx_opacidade_grupo=og*anim_clamp(g*2-1,0,1);
+  gd_tx(GD_APOIO,rot,gd_mistura(NV_C_GLASS_FG_66,GD_PAPEL_TINTA,v),r.x+22,r.y+18,r.w-44);
+  gd_tx(txt_papel_vod(28,700),val,falta?fraca:gd_mistura(NV_C_TEXT_PRIMARY,GD_PAPEL_TINTA,v),r.x+22,r.y+50,r.w-44);
+  gfx_opacidade_grupo=og;mn_fim();en_reg(id,p);
+  return y+h[k].x+20;
+}
+static void en_credenciais(void){
+  int xt=draft.type==0;static const char pontos[]="••••••••";
+  if(!mn_saindo&&(focus==6||(focus>=0&&focus<(xt?3:1))))credential_field=focus;
+  const char *fp=i18n("Falta preencher"),*u=xt?draft.server:draft.playlist;
+  EnBt b[]={{4,i18n("Digitar no celular"),"aj_smartphone"},{3,i18n("Testar conexão"),"aj_chevron-right"}};
+  mn_i=0;mn_ini((GfxRect){56,150,1108,170},1,0,0);en_escrita();mn_fim();
+  en_teclado();
+  if(!mn_saindo)en_passos(56,986,2,7);
+  en_folha(120-31+(xt?4:2)*84.0f+44+12+EN_BT_H(b)+28,i18n("Dados do provedor"));
+  float y=120;
+  y=en_campo(0,6,i18n("Nome"),draft.name[0]?draft.name:i18n("Sua fonte"),0,y);
+  y=en_campo(1,0,i18n(xt?"Servidor":"URL da lista M3U"),u[0]?u:fp,!u[0],y);
+  if(xt){
+    y=en_campo(2,1,i18n("Usuário"),draft.user[0]?draft.user:fp,!draft.user[0],y);
+    y=en_campo(3,2,i18n("Senha"),draft.password[0]?pontos:fp,!draft.password[0],y);
+  }
+  EN_BT(b,y+12,1);
 }
 static void en_teste(void){
   int ocup=atomic_load(&busy)!=0;char h[200],v[160],d[40]="";
@@ -589,8 +676,8 @@ static void en_vazio(void){
   if(!ft)en_fundo();else if(!gfx_fundo_fixo(ft,fa,509,en_vazio_foto))en_vazio_foto(ft,fa,509);
   int carrega=guia_busca_carregando(),tem=guia_fonte_saude(0,&src),on=0,total=0;
   for(int i=0;guia_fonte_saude(i,&src);i++){total++;on+=guia_fonte_ligada(i)!=0;}
-  const char *t=carrega?"Carregando canais…":!tem?"Adicione sua primeira fonte":on?"Suas fontes estão indisponíveis":"Suas fontes estão desligadas";
-  const char *s=carrega?"":!tem?"Use uma lista M3U, uma conta Xtream ou um arquivo XMLTV para montar a grade."
+  const char *t=carrega?"Carregando canais…":!tem?"Sua TV ao vivo começa aqui":on?"Suas fontes estão indisponíveis":"Suas fontes estão desligadas";
+  const char *s=carrega?"":!tem?"Escolha como trazer seus canais."
     :on?"Tente atualizar suas fontes ou gerencie sua configuração.":"Ligue uma fonte para voltar a assistir aos seus canais.";
   static unsigned vq;static int vch=-1;static MnTexto ta,tb;
   int ch=carrega?3:!tem?0:on?2:1;
@@ -610,7 +697,7 @@ static void en_vazio(void){
     en_cartao(1703,"aj_smartphone",i18n("Digitar no celular"),i18n("Aponte a câmera e termine no celular."),0);
     en_cartao(1701,"aj_key-round",i18n("Conta Xtream"),i18n("Servidor, usuário e senha."),1);
     en_cartao(1700,"aj_link",i18n("Lista M3U"),i18n("Cole o link da lista do provedor."),2);
-    en_cartao(1702,"aj_calendar","XMLTV",i18n("Guia de programação"),3);
+    en_cartao(1704,"aj_file-text",i18n("Arquivo M3U"),i18n("Envie uma lista pelo celular."),3);
   }else{
     int k=0;
     if(on){if(arma)focus=1710;en_cartao(1710,"aj_rotate-cw",i18n("Tentar novamente"),i18n("Atualizar canais e programação"),k++);}

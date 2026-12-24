@@ -583,6 +583,7 @@ static void go(const char *name){
   /* O campo das teclas ao lado era da outra fonte: a senha do Xtream recebia a URL. */
   if(!strcmp(name,"setup-credenciais"))credential_field=credential_caixa=0;
   snprintf(screen,sizeof screen,"%s",name);focus=volta?vfoco:!strcmp(name,"multiview-escolher")?899:!strcmp(name,"multiview-limite")?810:modal_tela(name)?-1:!strncmp(name,"vod-",4)&&strcmp(name,"vod-titulo")&&strcmp(name,"vod-serie-temporadas")?VOD_ITEM:!strcmp(name,"vod-serie-temporadas")?V21_ID_TEMPORADA:0;nav=-1;message[0]=0;
+  if(!volta&&en_digitando())en_entrar();
 }
 static void gv_voltar(void);
 static void pg_voltar(void){if(pg_n)go(pg_pilha[pg_n-1].nome);else gv_voltar();}
@@ -594,7 +595,7 @@ static void pg_tras(void){
   else if(!strncmp(screen,"multiview-",10)&&modal_tela(screen))go(mode==4?"multiview-4":mode==3?"multiview-3":"multiview-2");
   else if(!strcmp(screen,"parental-desbloqueio")||!strcmp(screen,"parental-lista"))go("parental-ajustes");
   /* O Guia sem canais ja e a escolha do tipo (G-09): sem historico, volta a ele. */
-  else if(layout_tv_ativo()&&!gv_total_n&&(!strcmp(screen,"setup-credenciais")||!strcmp(screen,"setup-celular-tv")))gv_voltar();
+  else if(layout_tv_ativo()&&!gv_total_n&&(!strcmp(screen,"setup-credenciais")||!strcmp(screen,"setup-celular-tv")||!strcmp(screen,"setup-arquivo")))gv_voltar();
   else if(!strncmp(screen,"setup-",6)&&strcmp(screen,"setup-tipo"))go("setup-tipo");
   else gv_voltar();
 }
@@ -1098,6 +1099,9 @@ static void mn_ok_rodar(void);
 static void mn_ok_passo(void);
 static int mn_dirx,mn_diry;
 static int en_simbolos;
+static int en_nav(SDL_Keycode k);
+static void en_entrar(void);
+static int en_pode_testar(void);
 #define EN_TECLA_INI 110   /* a primeira letra */
 static void top(void){
   if(en_ativo())return;   /* a folha traz o relogio; sem abas no meio da configuracao */
@@ -1846,7 +1850,7 @@ static void activate(int id){
   if(!strcmp(screen,"setup-arquivo")){if(id==0)phone();else{draft.type=1;go("setup-credenciais");}return;}
   if(!strcmp(screen,"setup-celular-tv")){if(id==4){celular_fechar();go("setup-credenciais");}else if(id==5)phone();return;}
   if(!strcmp(screen,"setup-credenciais")){
-    if(en_ativo()&&id>=100&&id<146){en_tecla(id);return;}
+    if(en_ativo()&&id>=100&&id<147){en_tecla(id);return;}
     if(id>=100&&id<100+CRED_TECLAS){
       if(id==100+CRED_CAIXA){credential_caixa=!credential_caixa;return;}
       char *value=credential_field==6?draft.name:credential_field==1?draft.user:credential_field==2?draft.password:draft.type?draft.playlist:draft.server;
@@ -1858,6 +1862,7 @@ static void activate(int id){
     /* Na TV as teclas ja estao na folha: OK no campo leva o foco a elas, e nunca
      * abre um segundo teclado por cima do primeiro. */
     if(en_ativo()&&(id==6||(id>=0&&id<3))){credential_field=id;credential_caixa=en_simbolos=0;focus=EN_TECLA_INI;return;}
+    if(en_ativo()&&id==3&&!en_pode_testar())return;
     if(id==6){credential_field=6;credential_caixa=0;input(6,"Nome",draft.name,0);return;}
     if(id==4){phone();return;}if(id==3){
       if(draft.type==0&&!g5_http_url(draft.server)){snprintf(message,sizeof message,"%s",i18n("Endereço inválido"));return;}
@@ -2000,6 +2005,7 @@ static int g5ui_event_inner(const SDL_Event *e){
   /* Multiview: every control (slots, layout chips, global chips, picker rows)
    * registers its rect while drawing; the arrows follow the spatial map. */
   if(gv_arrow(k)&&mv_event_arrow(k))return 1;
+  if(gv_arrow(k)&&en_digitando()){en_nav(k);return 1;}
   if(k==SDLK_UP||k==SDLK_DOWN||k==SDLK_LEFT||k==SDLK_RIGHT){
     /* Paged lists: Up/Down walk the whole list and the page follows. */
     if(k==SDLK_UP||k==SDLK_DOWN){
@@ -4191,6 +4197,7 @@ static int gv_activate(void){
     else if(focus==1710){guia_recarregar(0);gv_snap_force=1;}
     else if(focus==1700||focus==1701){use_saved=0;draft.type=focus==1700?1:0;draft.live=draft.movies=draft.series=draft.epg=1;g5ui_open("setup-credenciais");}
     else if(focus==1702){input(4,"URL XMLTV",draft.xmltv,0);}
+    else if(focus==1704){use_saved=0;draft.type=1;draft.live=draft.movies=draft.series=draft.epg=1;g5ui_open("setup-arquivo");}
     else if(focus==1703){use_saved=0;draft.live=draft.movies=draft.series=draft.epg=1;phone();}
     else g5ui_open("fontes-gerenciar");
     return 1;

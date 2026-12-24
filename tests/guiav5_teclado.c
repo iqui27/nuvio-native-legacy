@@ -65,7 +65,7 @@ static void tecla(SDL_Keycode k, int tipo, int repete) {
   e.type = tipo; e.key.keysym.sym = k; e.key.keysym.scancode = SDL_GetScancodeFromKey(k); e.key.repeat = repete;
   guia_evento(&e);
 }
-static void aperta(SDL_Keycode k) { tecla(k, SDL_KEYDOWN, 0); quadros(2); tecla(k, SDL_KEYUP, 0); quadros(2); }
+static void aperta(SDL_Keycode k) { tecla(k, SDL_KEYDOWN, 0); quadros(2); tecla(k, SDL_KEYUP, 0); quadros(8); }   /* o OK age aos 130 ms */
 static void digita(const char *t) {
   for (; *t; t++) {
     SDL_Event e = {0};

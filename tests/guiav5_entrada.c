@@ -79,7 +79,7 @@ int main(int argc, char **argv) {
   go("setup-credenciais"); credential_field = 6; focus = 110; tecla(SDLK_RETURN); assert(!strcmp(draft.name, "Q"));
   snprintf(draft.name, sizeof draft.name, "IPTV da sala"); credential_field = 0; focus = 114; snprintf(draft.server, sizeof draft.server, "http://iptv.exemplo.ne");
   foto("s02-xtream"); alcanca("xtream", 0);
-  credential_field = 2; focus = 100; snprintf(draft.password, sizeof draft.password, "segredo"); foto("s02-senha");
+  credential_field = 2; focus = 100; snprintf(draft.password, sizeof draft.password, "segredo"); foto("s02-senha"); focus = 1; draft.user[0] = 0; foto("s02f-ilha"); assert(credential_field == 1); credential_field = 2; focus = 110;
   // OK on a field goes to the keys of the sheet, never to a second keyboard.
   { static const int C[] = { 6, 0, 1, 2 };
     for (int i = 0; i < 4; i++) { focus = C[i]; tecla(SDLK_RETURN); assert(credential_field == C[i] && focus == 110 && edit < 0 && !teclado_aberto()); }
@@ -88,9 +88,20 @@ int main(int argc, char **argv) {
     draft.user[0] = 0; focus = 141; tecla(SDLK_RETURN); foto("s02s-simbolos"); alcanca("simbolos", 110);
     { static const int S[] = { 112, 113, 114, 110, 111, 115 }; for (int i = 0; i < 6; i++) { focus = S[i]; tecla(SDLK_RETURN); } }
     assert(!strcmp(draft.user, "?=&-_%")); draft.user[0] = 0;
+    // Next walks the fields and ends on Test; a bad address goes back to http:// (S-22).
+    credential_field = 6; focus = 146; tecla(SDLK_RETURN); assert(credential_field == 0 && focus == 110);
+    focus = 146; tecla(SDLK_RETURN); assert(credential_field == 1); focus = 146; tecla(SDLK_RETURN); assert(credential_field == 2);
+    focus = 146; tecla(SDLK_RETURN); assert(focus == 3);
+    { char sv[600]; snprintf(sv, sizeof sv, "%s", draft.server); snprintf(draft.server, sizeof draft.server, "iptv.exemplo.net"); draft.user[0] = 0;
+      focus = 3; tecla(SDLK_RETURN); assert(!strcmp(screen, "setup-credenciais") && credential_field == 0 && focus == 142 && en_erro); foto("s22-erro");
+      assert(!en_completo("http://ipt") && !en_completo("iptv.a.b") && en_completo("http://u:p@iptv.a.b:80/x")); snprintf(draft.server, sizeof draft.server, "http://iptv.exemplo.net");
+      focus = 3; tecla(SDLK_RETURN); assert(credential_field == 1 && focus == 110); snprintf(draft.server, sizeof draft.server, "%s", sv); credential_field = 1; en_erro = 0; }
+    // The right edge of the keys goes to the island and Left comes back to the same key.
+    focus = 129; tecla(SDLK_RIGHT); assert(focus == 1); tecla(SDLK_LEFT); assert(focus == 129);
+    focus = 141; tecla(SDLK_RETURN); assert(!en_simbolos); tecla(SDLK_RETURN); assert(en_simbolos);
     focus = 122; tecla(SDLK_RETURN); focus = 140; tecla(SDLK_RETURN); focus = 122; tecla(SDLK_RETURN); assert(!strcmp(draft.user, "ãÃ"));
     focus = 145; tecla(SDLK_RETURN); assert(!strcmp(draft.user, "ã")); focus = 140; tecla(SDLK_RETURN); focus = 141; tecla(SDLK_RETURN);
-    draft.user[0] = 0; focus = 142; tecla(SDLK_RETURN); focus = 143; tecla(SDLK_RETURN); assert(!strcmp(draft.user, "http://.com")); draft.user[0] = 0; }
+    draft.user[0] = 0; activate(142); activate(143); assert(!strcmp(draft.user, "http://.com")); draft.user[0] = 0; }
   draft.type = 1; credential_field = 0; snprintf(draft.playlist, sizeof draft.playlist, "https://user:pass@exemplo.net/uma/pasta/bem/comprida/lista-da-sala.m3u?output=ts");
   foto("s03-lista"); alcanca("m3u", 0);
   { char h[200]; assert(!strcmp(en_host(h, sizeof h), "exemplo.net")); }
