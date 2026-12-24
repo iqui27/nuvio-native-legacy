@@ -2337,7 +2337,7 @@ static void desenhaBuscaRetrato(Uint32 agora) {
         buPilulaAcento(t, retPt(9.0f), k);
         if (f < kbFil) { snprintf(rot, sizeof rot, "%s", kbTeclas[f * BU_KB_COLS + cc]); s = rot; }
         else s = cc == 0 ? i18n("espaço") : cc == 1 ? i18n("apagar") : cc == 2 ? i18n("limpar")
-               : cc == 3 ? (pagSim ? "abc" : "?!#") : kbLayoutRotulo(kbProximoLayout()));
+               : cc == 3 ? (pagSim ? "abc" : "?!#") : kbLayoutRotulo(kbProximoLayout());
         tom = anim_mistura(243.0f, (float)ajustes_tinta_foco(), k);
         if (f < kbFil) retTxt(TXT_G26B, 26.0f, 17.0f, s, t.x + kw * 0.5f, t.y + kh * 0.5f, kw, 1, (int)tom, (int)tom, (int)tom, 1.0f);
         else retTxt(TXT_AJ_SEG, 20.0f, 11.0f, s, t.x + kw * 0.5f, t.y + kh * 0.5f, kw, 1, (int)tom, (int)tom, (int)tom, 1.0f);
