@@ -7242,7 +7242,7 @@ static void desenhaAgMes(float dx, float a) {
     x += r.w + 12.0f;
   }
   spPisoLista = 1;
-  y = AGMES_TOPO - agMesRol;
+  y = AGMES_TOPO - agMesRol + bordaY.x;   // a ponta da lista cede como nas outras abas
   if (nAgMes == 0) {
     spFim = cartaoEstado(dx, y, "aj_calendar-days", "Nada previsto",
                          "Siga uma série ou salve um filme que ainda não estreou. Os próximos episódios aparecem aqui.",
@@ -7277,7 +7277,7 @@ static void desenhaAgMes(float dx, float a) {
       y += AGMES_PASSO;
     }
     gfx_recorte_voltar(rAnt); }
-  spFim = y - (AGMES_PASSO - AGMES_ROW_H) - 10.0f + agMesRol;   /* painel de 680 na prancha */
+  spFim = y - (AGMES_PASSO - AGMES_ROW_H) - 10.0f + agMesRol - bordaY.x;   /* painel de 680 na prancha */
 }
 // CARTAO DE ESTADO (D7-03/05): 696 em $glass-chip, raio 32, com o icone de 40, o
 // titulo 21/500, a frase 21/400 em ate duas linhas e as acoes, tudo centrado.
@@ -9275,11 +9275,13 @@ static void desenharPainel(Uint32 agora) {
       // D1-08: o titulo em foco entra numa pilula de 56 (raio 28), com 16 de
       // recuo dos dois lados. O texto anda junto na mesma mola.
       float v = focoVisual(animTitulo);
+      // Todo quadro, tambem sem foco: so assim a pilula cresce na mola ao acender.
+      float esc = foco_vivo_escala(&animTitulo, 0, aberto && foco == SP_FOCO_ABAS && focoTitulo, NV_FOCUS_SCALE);
       GfxTransforma tr = gfx_transforma_ler();
       if (v > 0.001f) {
         float tw = dkTitulo(40, 700, tituloAgora(), NV_C_GLASS_FG, -1.0f, 0.0f, 0.0f, -0.7f, 1.0f);
         GfxRect pt = { tx, SP_CAB_Y, tw + 32.0f, SP_CAB_H };
-        tr = gfx_item_ini(pt, foco_vivo_escala(&animTitulo, 0, aberto && foco == SP_FOCO_ABAS && focoTitulo, NV_FOCUS_SCALE));
+        tr = gfx_item_ini(pt, esc);
         dkSombraFoco(pt, 28.0f, v * a);
         dkFocoSeg(pt, 28.0f, v, a);
       }

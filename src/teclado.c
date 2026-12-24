@@ -2684,6 +2684,7 @@ static float teSpecModos(float x, float y, float largura, float a, float ar, flo
       if (aberto && ponteiro_ativo()) ponteiro_alvo(chip.x, chip.y, chip.w, chip.h, focarBarra, NULL, alvo, 0);
       GfxTransforma tr = teItem(chip, animBarra, alvo, fileira < 0 && coluna == alvo, NV_FOCUS_SCALE);
       if (ativo || kf > 0.0f) teSpecCor(chip, chip.h * 0.5f, NV_C_GLASS_SEG_ON, ativo ? a : a * kf);
+      if (ativo && kf > 0.0f) teSpecCor(chip, chip.h * 0.5f, NV_C_GLASS_SEG_ON, a * kf);   // ligado e em foco: um degrau mais claro
       if (kf > 0.0f && ajustes_vidro_contorno()) gfx_anel(chip, 0.5f, NV_FOCUS_RING_W, ar, ag, ab, a * kf);
       TeTom tinta = teTom(perfilNome && alvo == TE_B_CEL ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66, NV_C_GLASS_FG, kf);
       float alfaTexto = tinta.a * a;

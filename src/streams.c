@@ -9748,7 +9748,7 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
     return;
   }
   float x=NV_TELA_W-FOLHA_W-FOLHA_MARGEM+(1-vodPos)*(FOLHA_W+FOLHA_MARGEM);
-  if (folhaFone()) x = (1-vodPos)*(FOLHA_W+FOLHA_MARGEM);
+  if (folhaFone()) x = (1-fminf(vodPos, 1.0f))*(FOLHA_W+FOLHA_MARGEM);   // largura toda: o repique abriria uma fresta
   // A FOLHA E UMA ILHA (dono, 02/10, mockups "Glass UI — ilha"): flutua a
   // NV_FOLHA_MARGEM das tres bordas, raio NV_FOLHA_RAIO, sombra curta e uma
   // luz larga no canto de cima — o mesmo material da ilha do relogio. O ajuste

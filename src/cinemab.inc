@@ -729,7 +729,8 @@ static const char *cbProximaNome(void) {
 // A dica do hero ("⌄ Episódios"), desenhada por detail.c sobre a coluna.
 static void cbDicaHero(float a) {
   // cbIniciarQuadro ja atualizou o titulo e o mapa de secoes deste quadro.
-  if (cbN >= 1) cbDica(i18n(CB_NOME[cbLista[1]]), a);
+  // O alfa do hero ja faz a fusao; cbDica guarda a troca das secoes, uma so.
+  if (cbN >= 1) cbDicaLinha(i18n(CB_NOME[cbLista[1]]), a);
   cbPreCarregar();
 }
 

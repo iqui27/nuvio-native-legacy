@@ -1048,7 +1048,8 @@ static void corpo(GfxRect r, float a, void *u) {
   // Ao fechar, a tela aberta fica ate a ilha recolher.
   { int nova = !aberta ? vista : escolhendoCor ? 2 : editando ? 1 : 0;
     if (!previa) {
-      if (nova != vista && vistaSeg > MOV_TEXTO_SAI_S) vistaSeg = 0.0f;
+      // Troca no meio da entrada: apaga a partir do alfa que ja tinha, sem salto.
+      if (nova != vista && vistaSeg > MOV_TEXTO_SAI_S) vistaSeg = (1.0f - mov_texto_entra(vistaSeg)) * MOV_TEXTO_SAI_S;
       else vistaSeg += quadroDt;
       if (nova != vista && (vistaSeg >= MOV_TEXTO_SAI_S || quadroDt <= 0.0f || anim_politica_reduzida)) {
         vista = nova;

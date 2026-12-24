@@ -1084,8 +1084,8 @@ static void fcGradeLista(const FdFicha *d, const int *lista, int n, float rolar,
     e = fcCascata(lin * FC_GR_COLS + cl - (int)(rolar / FC_GR_PASSO_Y) * FC_GR_COLS);
     if (e <= 0.002f) continue;
     rr = (GfxRect){ 120.0f + FC_GR_PASSO_X * (float)cl, y + (1.0f - e) * NV_MOTION_ENTER_DY, FC_GR_W, FC_GR_H };
-    f = fcSaindo ? 0.0f : fcFoco(1000 + i, focado);
-    sc = fcSaindo ? 1.0f : foco_vivo_escala(&fcFocoDono, 1000 + i, focado, NV_FOCUS_SCALE);
+    f = fcSaindo ? 0.0f : fcFoco(1000 + idx, focado);
+    sc = fcSaindo ? 1.0f : foco_vivo_escala(&fcFocoDono, 1000 + idx, focado, NV_FOCUS_SCALE);
     g = (GfxRect){ rr.x - rr.w * (sc - 1) * 0.5f, rr.y - rr.h * (sc - 1) * 0.5f, rr.w * sc, rr.h * sc };
     if (f > 0.01f) gfx_vidro_elevacao(g, f, a * e);
     fcCartaz(c, g, "w342", a * e);

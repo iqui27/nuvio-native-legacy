@@ -1764,7 +1764,7 @@ void perfisedit_desenhar(Uint32 agora) {
   // velho apagava até quase nada e o novo acendia depois, com um buraco no meio.
   // Ao abrir, a folha inteira cresce de 0,96; os alvos do ponteiro voltam quando assenta.
   const GfxTransforma trFolha = gfx_transforma_ler();
-  if (fluxo00 && !red && folhaP != 1)
+  if (fluxo00 && !red && fabsf(folhaP - 1) > 0.02f)   // abaixo disso e menos de meio ponto; o ponteiro ja volta
     gfx_transformar_sobre(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f, mistura(NV_MOTION_SHEET_SCALE, 1, folhaP), 0, 0);
   if (fluxo00) {
     GfxRect de = painelDe(nivelAnterior.est), para = painelDe(est);

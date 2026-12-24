@@ -779,6 +779,7 @@ static char notaChave[48], notaImdb[32];
 static GfxRect notaAncora;
 static MovFoco notaMov;        // a linha de reacoes (movfoco.h)
 static float notaE, notaEV;    // 0 = o circular do Rate, 1 = o painel aberto
+static unsigned notaQ;         // o ultimo quadro em que o painel andou
 
 int dethero_nota_valor(int item) {
   return item == DETHERO_NOTA_AMEI ? DH_NOTA_AMEI : item == DETHERO_NOTA_CURTI ? DH_NOTA_CURTI
@@ -800,7 +801,8 @@ void dethero_nota_abrir(const char *chave, const char *imdb, GfxRect ancora) {
 void dethero_nota_fechar(void) { notaAberta = 0; notaOkArmado = 0; }
 void dethero_nota_soltar_ok(void) { notaOkArmado = 0; }
 int dethero_nota_aberta(void) { return notaAberta; }
-int dethero_nota_visivel(void) { return notaAberta || notaE > 0.003f; }
+// Pagina fechada com o painel aberto: o que sobrou da saida nao vale na seguinte.
+int dethero_nota_visivel(void) { return notaAberta || (notaE > 0.003f && anim_quadro_id - notaQ <= FOCO_VIVO_VAO); }
 int dethero_nota_foco(void) { return notaFoco; }
 
 int dethero_nota_evento(const SDL_Event *e) {
@@ -846,6 +848,8 @@ void dethero_nota_desenhar(const DetHeroNota *n, float a) {
   float dt = anim_dt_quadro, e, ac;
   int i, corta;
   // O painel nasce do circular do Rate e volta para ele; sem relogio (testes) vai direto.
+  if (anim_quadro_id - notaQ > FOCO_VIVO_VAO) notaE = notaEV = 0.0f;
+  notaQ = anim_quadro_id;
   notaE = dt > 0.0f ? cbFolha(&notaEV, notaE, notaAberta, dt) : notaAberta ? 1.0f : 0.0f;
   if (!dethero_nota_visivel() || !n || a <= 0.002f) return;
   e = anim_clamp(notaE, 0.0f, 1.0f);

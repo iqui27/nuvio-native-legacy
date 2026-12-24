@@ -917,7 +917,7 @@ static void gd_chip(int id,const char *nome,const char *conta,float x,float y,fl
   static char dono;
   float f=gv_ff(id),v=gv_ff_tinta(f),s=gv_ff_de(&dono,id,sel);
   GfxRect r=gv_ff_ceder((GfxRect){x,y,w,44},f);
-  GfxTransforma pose=gv_ff_ini(gv_ff_dono(id),id,gv_btn_foc(id),r,MOVF_BOTAO);
+  GfxTransforma pose=gv_ff_ini(gv_ff_dono(id),id,gv_btn_foc(id),r,fminf(MOVF_BOTAO,1+12/w));   /* a faixa rolada recorta a 6 px do chip */
   gd_cor(r,22,ajustes_vidro()?NV_C_GLASS_ROW_FOCUS:NV_C_SOLID_ROW_FOCUS,s*(1-f));
   plrui_pilula_foco(r,f);
   unsigned t=gd_tinta_foco();

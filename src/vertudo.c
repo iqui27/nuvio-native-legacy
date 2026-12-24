@@ -4133,13 +4133,16 @@ static void estadoLinha(const CatItem *it, int visto, char *dst, size_t cap) {
 }
 
 static float vtFormaCartao(int i, int sel);
-static void timelineCard(int i,float cy,float a,float x0) {
+// `fora`: a pose sem o afundar do OK. O trilho, o ponto e o ano ficam; so o cartao afunda.
+static void timelineCard(int i,float cy,float a,float x0,GfxTransforma fora) {
   CatItem it;if(!viewItem(i,&it))return;
   float r,g,b;corColecao(&r,&g,&b);
   // A linha organiza a cronologia; não é uma borda decorativa de card. O
   // trecho ate o ano em foco fica preenchido (o tempo que ja passou), com
   // tiques entre um ano e o seguinte.
   float rail = vtTimelineRetrato() ? 64.0f : 109.0f, rx = x0 + rail;
+  const GfxTransforma dentro = gfx_transforma_ler();
+  gfx_transforma_por(fora);
   // O trecho de cada cartao vai de meio vao acima a meio vao abaixo: os
   // trechos emendam e o ponto cai no meio. Sem tiques soltos entre os anos.
   float t = i < VT_UI_MAX ? tlFoco[i] : 0.0f, segY = cy - VT_TL_GAP * 0.5f, segH = VT_LINHA_H + VT_TL_GAP;
@@ -4165,6 +4168,7 @@ static void timelineCard(int i,float cy,float a,float x0) {
     if(t>.01f){TxtLinha yg=txt_linha(TXT_CALLOUT,year,245,240,230,255);
       txt_desenhar_alpha(yg,rx-22-yg.w,cy+VT_TL_PONTO-yg.h*.5f,a*t);}
   }
+  gfx_transforma_por(dentro);
   // Os cartoes fora do foco recuam um pouco (sem foco na grade, todos iguais).
   if(!tabFocus)a*=.70f+.30f*t;
   GfxRect card=vtTimelineCard(cy), artRect=vtTimelineArte(card);
@@ -6342,7 +6346,7 @@ void vertudo_desenhar(Uint32 agora) {
       if(layout_desktop_ativo()) gfx_recorte(0, corteTopo, NV_TELA_W, NV_TELA_H-corteTopo);
       // Linha larga: nao cresce; o cartao afunda com o OK.
       { GfxTransforma tr = vtCartaoIni(i, vtTimelineCard(cy), sel);
-        timelineCard(i, cy, ac, x0 + desl);
+        timelineCard(i, cy, ac, x0 + desl, tr);
         gfx_transforma_por(tr); }
       continue;
     }

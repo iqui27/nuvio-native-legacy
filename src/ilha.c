@@ -2507,8 +2507,9 @@ static float modalTelefone(GfxRect m, const IlhaModal *c, float a, int desenha, 
 #endif
 // O botao de modal21 se move sozinho; a superficie de repouso que esta tela desenha por
 // baixo dele vai na mesma pose. `y` separa as linhas: so abre espaco quem divide a dele.
-static GfxTransforma botaoModalPose(GfxRect r, int i, float yFoco) {
-  return movfoco_ini(r, fila_pose(modalFocoA, (int)r.y, i, fabsf(yFoco - r.y) < 1.0f ? modalFoco : -1, MOVF_BOTAO));
+// `lin` e o numero da linha, e nao o y dela: o modal anda e o estado tem de ficar.
+static GfxTransforma botaoModalPose(GfxRect r, int i, int lin, float yFoco) {
+  return movfoco_ini(r, fila_pose(modalFocoA, lin, i, fabsf(yFoco - r.y) < 1.0f ? modalFoco : -1, MOVF_BOTAO));
 }
 // O foco do botao `i`, 0 a 1: placa, tinta e aro leem o mesmo valor.
 static float focoModal(int i) {
@@ -2621,7 +2622,7 @@ static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
         int est = modalEstiloBotao(i);
         botaoModalTV(r, i, ic, est, a);
         if (!perigo && focoModal(i) < 0.998f) {
-          GfxTransforma tr = botaoModalPose(r, i, r.y);
+          GfxTransforma tr = botaoModalPose(r, i, 0, r.y);
           gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a * (1.0f - focoModal(i)));
           movfoco_fim(tr);
         }
@@ -2941,9 +2942,11 @@ static float layoutPilulaCrescida(GfxRect m, const PilulaCrescida *c, float a, i
   }
   { float x;
     unsigned chip = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
+    int lin = 0;
     for (int i = 0; i < nBotoes(); i++) { x = bot[i].x; by = bot[i].y;
-      GfxRect r = { x, by, modal21_botao_largura(rotuloBotao(i), iconeBotao(i)), MODAL21_BOTAO_H };
-      { GfxTransforma tr = botaoModalPose(r, i, bot[modalFoco].y);
+      if (i && fabsf(by - bot[i - 1].y) >= 1.0f) lin++;
+      GfxRect r = { x, by + modalBorda.x, modal21_botao_largura(rotuloBotao(i), iconeBotao(i)), MODAL21_BOTAO_H };
+      { GfxTransforma tr = botaoModalPose(r, i, lin, bot[modalFoco].y + modalBorda.x);
         gfx_cor(r, 0.5f, GFX_TOK_RGB(chip), GFX_TOK_A(chip) * a * (1.0f - focoModal(i)));
         movfoco_fim(tr); }
       botaoModalTV(r, i, iconeBotao(i), modalAviso ? modalEstiloBotao(i) : MODAL21_BTN_NORMAL, a);
@@ -3609,7 +3612,7 @@ static void desenharModal(GfxRect m, float a) {
                       (i == 0 && modalQual == ILHA_VIVO) ? MODAL21_BTN_FOCO_BRANCO : MODAL21_BTN_NORMAL,
                       a);
         if (focoModal(i) < 0.998f) {
-          GfxTransforma tr = botaoModalPose(r, i, r.y);
+          GfxTransforma tr = botaoModalPose(r, i, 0, r.y);
           gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a * (1.0f - focoModal(i)));
           movfoco_fim(tr);
         }
