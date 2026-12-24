@@ -36,8 +36,12 @@ if [ "${1:-}" = "--segredo" ]; then
   exit 0
 fi
 
-(cd "$DIR" && node --test teste-logica.mjs && node --test teste-juntos.mjs)
-"$W" deploy --config "$DIR/wrangler.toml"
+(cd "$DIR" && for t in teste-*.mjs; do node --test "$t" || exit 1; done)
+"$W" deploy --config "$DIR/wrangler.toml" --var "COMMIT:$(git rev-parse --short=12 HEAD)"
 
 curl -fsS "$URL/saude" | grep -q '"ok":1' || { echo "juntos-publicar.sh: ERRO — $URL/saude nao responde" >&2; exit 1; }
+# A pagina do Companion e o service worker tambem precisam estar no ar.
+for r in c c/manifest.webmanifest c/sw.js; do
+  curl -fsS -o /dev/null "$URL/$r" || { echo "juntos-publicar.sh: ERRO — $URL/$r nao responde" >&2; exit 1; }
+done
 echo "juntos-publicar.sh: nuvio-juntos no ar em $URL"

@@ -17,7 +17,11 @@
 #define COMP_SALA_COD_MAX      32
 #define COMP_TRACK_MAX         48
 #define COMP_AVISO_MAX         160
-#define COMP_MAX_DISPOSITIVOS  16
+#define COMP_CHAMADO_SEM_RESPOSTA_MS 20000u
+#define COMP_LISTA_FAIXAS      12
+#define COMP_LISTA_RECENTES    6
+#define COMP_SALTO_POS_S       5   /* pulo maior que isto reenvia a posicao */
+#define COMP_MAX_DISPOSITIVOS  20  /* = DISPOSITIVOS_MAX do servidor */
 #define COMP_MAX_CMDS          8
 #define COMP_MAX_CONFS         4
 #define COMP_MAX_AVISOS        4
@@ -95,7 +99,24 @@ typedef struct CompEstadoTela {
   int  resenhaSpoiler;
   char resenhaLinkLb[COMP_URL_MAX];
   int  diarioTotal;
+  /* Cor de destaque do perfil, "rrggbb"; vazio = ainda nao se sabe.
+     marca = a mesma cor legivel como texto sobre o escuro. */
+  char acento[8];
+  char acentoTinta[8];
+  char acentoMarca[8];
+  int  salvo;
+  /* Listas para o celular escolher; a primeira posicao vazia encerra. */
+  char legendas[COMP_LISTA_FAIXAS][COMP_TRACK_MAX];
+  char audios[COMP_LISTA_FAIXAS][COMP_TRACK_MAX];
+  char recentes[COMP_LISTA_RECENTES][COMP_TRACK_MAX];
 } CompEstadoTela;
+
+/* Segura a cor enquanto ela anima: so sai a que ficou parada. */
+#define COMP_ACENTO_ASSENTA_MS 600u
+typedef struct CompAcento {
+  int      temValor, temCand, perfil, modo;
+  uint32_t rgb, cand, candEm;
+} CompAcento;
 
 typedef struct CompDispositivo {
   char     celId[COMP_ID_MAX];
@@ -194,6 +215,8 @@ typedef struct CompMotor {
   int                nRevogados;
 
   CompPushPendente   pushPend;
+  int                chamadoId;     /* chamado urgente esperando o celular abrir */
+  uint32_t           chamadoEm;     /* 0 = o relogio comeca no proximo quadro */
 
   uint32_t           backoffTentativa;
   uint32_t           backoffSemente;
@@ -204,6 +227,11 @@ typedef struct CompMotor {
 /* Pure motor API (always compiled; usable standalone with -DCOMP_MOTOR_PURO). */
 void     comp_motor_iniciar(CompMotor *m, uint32_t semente);
 int      comp_motor_restrito_estado(const CompEstadoTela *st);
+/* 1 = a cor `rgb` assentou e deve ser publicada. `seguir`=0 mantem a ultima
+   (tema dinamico na Home: navegar nao pode virar uma mensagem por titulo).
+   Trocar de perfil ou de `modo` esquece a anterior. */
+int      comp_acento_assentar(CompAcento *a, int perfil, int modo, uint32_t rgb,
+                              int seguir, uint32_t agora);
 int      comp_motor_publicar_estado(CompMotor *m, const CompEstadoTela *st);
 void     comp_motor_marcar_ws_aberto(CompMotor *m, int aberto);
 int      comp_motor_gerar_estado_json(CompMotor *m, char *dst, size_t n);
