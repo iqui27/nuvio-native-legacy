@@ -6380,7 +6380,7 @@ static void desenhaPopAberto(float a, int saindo) {
   if (e > .99f) ponteiro_rolagem(toquePopRolar);
 #endif
   for (i = 0; i < popN; i++) {
-    float lh = popLinhaAlt(i), ry = y + topoL + popLinhaTopo(i) - popRol, v = popAnim[i];
+    float lh = popLinhaAlt(i), ry = y + topoL + popLinhaTopo(i) - popRol, v = focoVisual(popAnim[i]);
     GfxRect r = { x + POP_PAD, ry, w - 2.0f * POP_PAD, lh };
     float tx = r.x + 16.0f, larg, ty;
     const char *rot = i18n(popL[i].rot);
@@ -6388,14 +6388,18 @@ static void desenhaPopAberto(float a, int saindo) {
 #ifdef NV_TOUCH_UI
     if (e > .99f) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, y + topoL, y + topoL + janela, toquePopFocar, toquePopOk, i, 0);
 #endif
-    if (v > 0.01f) dkFundo(r, 14.0f, NV_C_SOLID_ROW_FOCUS, v * e);
-    if (popL[i].icone) { dkIcone(popL[i].icone, tx, ry + (lh - 20.0f) * 0.5f, 20.0f, NV_C_GLASS_FG_88, e); tx += 32.0f; }
+    // Em foco, a faixa clara com tinta escura do menu do titulo (ctxmenu).
+    if (v > 0.001f) dkFundo(r, 14.0f, DK_BTN_FOCO, v * e);
+    if (popL[i].icone) { dkIconeFoco(popL[i].icone, tx, ry + (lh - 20.0f) * 0.5f, 20.0f, NV_C_GLASS_FG_88, v, e); tx += 32.0f; }
     larg = r.x + r.w - 16.0f - tx - (popL[i].marcado ? 32.0f : 0.0f);
     ty = popL[i].apoio ? ry + 11.0f : ry + 14.0f;
     if (v < 0.999f) dkTexto(20, 500, rot, NV_C_GLASS_FG_88, tx, ty, larg, e * (1.0f - v));
-    if (v > 0.001f) dkTexto(20, 600, rot, NV_C_GLASS_FG, tx, ty, larg, e * v);
-    if (popL[i].apoio) dkTexto(20, 400, i18n(popL[i].apoio), NV_C_GLASS_FG_66, tx, ry + 39.0f, larg, e);
-    if (popL[i].marcado) dkIcone("aj_check", r.x + r.w - 36.0f, ry + (lh - 20.0f) * 0.5f, 20.0f, NV_C_GLASS_FG_88, e);
+    if (v > 0.001f) dkTexto(20, 600, rot, RESP_TINTA, tx, ty, larg, e * v);
+    if (popL[i].apoio) {
+      if (v < 0.999f) dkTexto(20, 400, i18n(popL[i].apoio), NV_C_GLASS_FG_66, tx, ry + 39.0f, larg, e * (1.0f - v));
+      if (v > 0.001f) dkTexto(20, 400, i18n(popL[i].apoio), DK_TINTA_ESC(0xB3), tx, ry + 39.0f, larg, e * v);
+    }
+    if (popL[i].marcado) dkIconeFoco("aj_check", r.x + r.w - 36.0f, ry + (lh - 20.0f) * 0.5f, 20.0f, NV_C_GLASS_FG_88, v, e);
   }
   gfx_sem_recorte();
 }
