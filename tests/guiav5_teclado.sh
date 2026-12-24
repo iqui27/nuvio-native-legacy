@@ -38,7 +38,7 @@ else
     for _ in $(seq 80); do [ -S "/tmp/.X11-unix/X$d" ] && break; sleep .1; done
     export DISPLAY=":$d"
   fi
-  export LIBGL_ALWAYS_SOFTWARE=1 SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy
+  export LIBGL_ALWAYS_SOFTWARE=1 SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-offscreen}" SDL_AUDIODRIVER=dummy
 fi
 sources=()
 for source in src/*.c src/dts/*.c; do

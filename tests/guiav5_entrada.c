@@ -49,7 +49,8 @@ static void alcanca(const char *tela, int ini) {
   fila[b++] = ini; na[ini] = 1;
   while (a < b) { int de = fila[a++];
     for (int i = 0; i < n; i++) if (ids[i] == de) visto[i] = 1;
-    for (int k = 0; k < 4; k++) { focus = de; nav = -1; quadros(1); tecla(K[k]); assert(nav < 0 && registrado(focus) && focus >= 0 && focus < 4096);
+    for (int k = 0; k < 4; k++) { focus = de; nav = -1; if (!strcmp(tela, "xtream")) credential_field = 0;   /* http:// so existe no endereco */
+      quadros(1); tecla(K[k]); assert(nav < 0 && registrado(focus) && focus >= 0 && focus < 4096);
       if (!na[focus]) { na[focus] = 1; fila[b++] = focus; } } }
   for (int i = 0; i < n; i++) if (!visto[i]) { printf("INALCANCAVEL %s id=%d\n", tela, ids[i]); assert(0); }
 }
