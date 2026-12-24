@@ -31,11 +31,20 @@ const DISPOSITIVOS_MAX = 20;
 const PUSH_POR_MOTIVO = {
   chamar_busca: { ttl: 120, urgency: "high", url: "/c" },
   chamar_central: { ttl: 120, urgency: "high", url: "/c" },
+  chamar_editor: { ttl: 300, urgency: "high", url: "/c#editor" },
   chamar_grupo: { ttl: 300, urgency: "high", url: "/c#votacao" },
   convite_sala: { ttl: 600, urgency: "high", url: "/c#sala" },
   convite_trava: { ttl: 3600, urgency: "normal", url: "/c" },
   chamar_resenha: { ttl: 43200, urgency: "normal", url: "/c#resenha" },
   chamar_diario: { ttl: 43200, urgency: "normal", url: "/c#diario" },
+};
+// O que a pessoa liga e desliga no celular. Resenha nasce desligada.
+const TIPOS_AVISO = { texto: 1, convites: 1, votacao: 1, resenha: 0 };
+const TIPO_POR_MOTIVO = {
+  chamar_busca: "texto", chamar_central: "texto", chamar_editor: "texto",
+  convite_sala: "convites", convite_trava: "convites",
+  chamar_grupo: "votacao",
+  chamar_resenha: "resenha", chamar_diario: "resenha",
 };
 const enc = new TextEncoder();
 
@@ -215,6 +224,8 @@ function textoNotificacao(motivo, nomeTv, perfilNome, titulo) {
       return { title: cab, body: "Toque para digitar a busca na TV" };
     case "chamar_grupo":
       return { title: cab, body: "Entre na votação da noite usando o código da TV no mesmo Wi-Fi." };
+    case "chamar_editor":
+      return { title: cab, body: "Editar os canais pelo celular, no mesmo Wi-Fi" };
     case "chamar_central":
       return { title: cab, body: "Abrir controle do Nuvio na TV" };
     case "convite_sala":
@@ -230,6 +241,49 @@ function textoNotificacao(motivo, nomeTv, perfilNome, titulo) {
   }
 }
 
+function tiposDe(linha) {
+  let salvo = {};
+  try { salvo = JSON.parse(linha?.tipos || "{}") || {}; } catch {}
+  return Object.fromEntries(Object.entries(TIPOS_AVISO).map(([k, padrao]) => [k, k in salvo ? (salvo[k] ? 1 : 0) : padrao]));
+}
+
+function prefsDe(linha) {
+  const ini = linha?.silencio_ini, fim = linha?.silencio_fim;
+  return { tipos: tiposDe(linha), silencio: Number.isInteger(ini) && Number.isInteger(fim) ? { ini, fim } : null };
+}
+
+function minutoLocal(t, fuso) {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", {
+    timeZone: fuso, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(new Date(t * 1000)).split(":").map(Number);
+  return h * 60 + m;
+}
+
+function fusoValido(f) {
+  if (typeof f !== "string" || !f || f.length > 64) return "";
+  try { minutoLocal(0, f); return f; } catch { return ""; }
+}
+
+// O filtro fica aqui, e nao no celular: um push recebido precisa virar aviso, senao o
+// iPhone cancela a assinatura.
+export function querAviso(linha, motivo, t) {
+  const tipo = TIPO_POR_MOTIVO[motivo];
+  const { tipos, silencio } = prefsDe(linha);
+  if (tipo && !tipos[tipo]) return false;
+  if (tipo === "resenha" && t - (Number(linha.resenha_em) || 0) < 86400) return false;
+  if (!silencio) return true;
+  const { ini, fim } = silencio;
+  const agora = minutoLocal(t, fusoValido(linha.fuso) || "UTC");
+  return !(ini <= fim ? agora >= ini && agora < fim : agora >= ini || agora < fim);
+}
+
+// Falha passageira do servico de push: tenta mais uma vez.
+async function enviarComRepeticao(sub, payload, env, t, opcoes) {
+  const r = await enviarWebPush(sub, payload, env, t, opcoes);
+  return r.erro === "rede" || r.status === 429 || r.status >= 500
+    ? enviarWebPush(sub, payload, env, t, opcoes) : r;
+}
+
 // --- Rotas publicas / do celular (antes do Bearer da TV) ----------------------
 
 const ROTAS_PUBLICAS = new Set([
@@ -237,6 +291,9 @@ const ROTAS_PUBLICAS = new Set([
   "/v1/companion/celular/sessao",
   "/v1/companion/celular/desconectar",
   "/v1/companion/push/assinar",
+  "/v1/companion/push/preferencias",
+  "/v1/companion/push/cancelar",
+  "/v1/companion/push/teste",
   "/v1/companion/celular/resenha",
   "/v1/companion/celular/resenha/obter",
   "/v1/companion/celular/letterboxd/importar",
@@ -404,6 +461,52 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
       ]);
 
       return noStore(h.json({ ok: 1 }));
+    }
+
+    if (rota === "/v1/companion/push/preferencias" || rota === "/v1/companion/push/cancelar" || rota === "/v1/companion/push/teste") {
+      const t = h.agora();
+      const { dev, falha: authFalha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+      if (authFalha) return authFalha;
+      const apagar = () => env.DB.prepare("DELETE FROM companion_push WHERE tv_id = ? AND cel_id = ?").bind(dev.tv_id, dev.cel_id).run();
+      if (rota === "/v1/companion/push/cancelar") {
+        await apagar();
+        return noStore(h.json({ ok: 1 }));
+      }
+      const linha = await env.DB.prepare("SELECT * FROM companion_push WHERE tv_id = ? AND cel_id = ?")
+        .bind(dev.tv_id, dev.cel_id).first();
+      if (!linha) return noStore(h.erro("avisos desligados", 404));
+
+      if (rota === "/v1/companion/push/teste") {
+        if (!vapidConfigurada(env)) return noStore(h.erro("avisos indisponiveis", 503));
+        if (!(await limitar(env, `comp-push-teste:${dev.cel_id}`, 5, 600, t))) return noStore(h.erro("limite", 429));
+        const res = await enviarComRepeticao(linha, {
+          title: dev.nome_tv || "Nuvio TV", body: "Avisos funcionando neste celular", url: "/c", tag: "nuvio-companion-teste", tvId: dev.tv_id,
+        }, env, t, { ttl: 60, urgency: "high" });
+        if (res.apagar) await apagar();
+        return res.ok ? noStore(h.json({ ok: 1 })) : noStore(h.erro("aviso nao enviado", 502));
+      }
+
+      if (corpo.tipos !== undefined || corpo.silencio !== undefined) {
+        const tipos = tiposDe(linha);
+        for (const k of Object.keys(TIPOS_AVISO)) {
+          if (corpo.tipos && Object.hasOwn(corpo.tipos, k)) tipos[k] = corpo.tipos[k] ? 1 : 0;
+        }
+        let silencio = prefsDe(linha).silencio;
+        if (corpo.silencio !== undefined) {
+          const minuto = (v) => Number.isInteger(v) && v >= 0 && v < 1440;
+          silencio = corpo.silencio;
+          if (silencio && (!minuto(silencio.ini) || !minuto(silencio.fim) || silencio.ini === silencio.fim)) {
+            return noStore(h.erro("horario invalido", 400));
+          }
+        }
+        linha.tipos = JSON.stringify(tipos);
+        linha.silencio_ini = silencio ? silencio.ini : null;
+        linha.silencio_fim = silencio ? silencio.fim : null;
+        await env.DB.prepare(
+          "UPDATE companion_push SET tipos = ?, silencio_ini = ?, silencio_fim = ?, fuso = ? WHERE tv_id = ? AND cel_id = ?"
+        ).bind(linha.tipos, linha.silencio_ini, linha.silencio_fim, fusoValido(corpo.fuso) || linha.fuso || null, dev.tv_id, dev.cel_id).run();
+      }
+      return noStore(h.json({ ok: 1, ...prefsDe(linha) }));
     }
 
     if (rota === "/v1/companion/celular/resenha") {
@@ -719,7 +822,7 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
       // Celular de um perfil so recebe aviso quando esse perfil esta aberto na TV.
       const perfil = quem.perfil || Number(tv.perfil_ativo) || 0;
       const sql =
-        "SELECT p.tv_id, p.cel_id, p.endpoint, p.p256dh, p.auth " +
+        "SELECT p.* " +
         "FROM companion_push p " +
         "JOIN companion_dispositivo d ON d.tv_id = p.tv_id AND d.cel_id = p.cel_id " +
         "WHERE p.tv_id = ? AND d.conta = ? AND d.revogado = 0 AND d.estado = 'ativo' " +
@@ -730,8 +833,10 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
         : await env.DB.prepare(sql).bind(tvId, conta, perfil).all();
       // Celulares que ja receberam o chamado com o app aberto.
       const exceto = new Set(typeof corpo?.exceto === "string" ? corpo.exceto.split(",") : []);
-      const subs = (q.results || []).filter((s) => !exceto.has(s.cel_id));
-      if (!subs.length) return noStore(h.json({ ok: 1, enviados: 0, removidos: 0 }));
+      const alvos = (q.results || []).filter((s) => !exceto.has(s.cel_id));
+      const subs = alvos.filter((s) => querAviso(s, motivo, t));
+      const silenciados = alvos.length - subs.length;   // a pessoa desligou este tipo ou esta no horario de silencio
+      if (!subs.length) return noStore(h.json({ ok: 1, enviados: 0, removidos: 0, ...(silenciados ? { silenciados } : {}) }));
 
       // Tela bloqueada: sem titulo nem perfil. O celular so mostra `detalhe` se a pessoa ligar a opcao.
       const msg = textoNotificacao(motivo, tv.nome_tv);
@@ -748,10 +853,17 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
 
       let enviados = 0;
       const paraApagar = [];
-      for (const s of subs) {
-        const res = await enviarWebPush(s, payload, env, t, PUSH_POR_MOTIVO[motivo]);
-        if (res.ok) enviados++;
+      const avisados = [];
+      const { ttl, urgency } = PUSH_POR_MOTIVO[motivo];
+      const topic = (await sha256Hex(`${tvId}:${motivo}`)).slice(0, 32);
+      await Promise.all(subs.map(async (s) => {
+        const res = await enviarComRepeticao(s, payload, env, t, { ttl, urgency, topic });
+        if (res.ok) { enviados++; avisados.push(s.cel_id); }
         if (res.apagar) paraApagar.push(s.cel_id);
+      }));
+      if (avisados.length && TIPO_POR_MOTIVO[motivo] === "resenha") {
+        await env.DB.batch(avisados.map((cid) =>
+          env.DB.prepare("UPDATE companion_push SET resenha_em = ? WHERE tv_id = ? AND cel_id = ?").bind(t, tvId, cid)));
       }
       if (paraApagar.length) {
         await env.DB.batch(
