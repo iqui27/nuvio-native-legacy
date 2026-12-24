@@ -1204,8 +1204,9 @@ static void metadados(const CompDispositivo *d, char *dst, size_t n) {
       estado = visto;
     }
   }
-  snprintf(dst, n, "%s · %s: %s", estado, i18n("Usar com"),
-           d->escopoCasa ? i18n("Perfis desta TV") : i18n("Só este perfil"));
+  snprintf(dst, n, "%s · %s: %s · %s: %s", estado, i18n("Usar com"),
+           d->escopoCasa ? i18n("Perfis desta TV") : i18n("Só este perfil"),
+           i18n("Notificações"), d->pushAtivo ? i18n("Ligado") : i18n("Desligado"));
 }
 
 static void desenhar_lista(Camada c, int comFoco) {
@@ -1316,6 +1317,13 @@ static void desenhar_qr(const CompPareamentoInfo *pi, float dx, float a, float t
     if (tinta > 0)
       celb_qr_desenhar_textura(pi->url, r.x + NV_R_PANEL, r.y + NV_R_PANEL,
                                r.w - 2 * NV_R_PANEL, tinta * a);
+    /* Os mesmos seis numeros, para quem digita em vez de ler o QR. */
+    if (pi->estado == COMP_PAR_PRONTO && strlen(pi->codigo) == 6) {
+      char cod[16];
+      snprintf(cod, sizeof cod, "%.3s %.3s", pi->codigo, pi->codigo + 3);
+      TxtLinha l = txt_linha_bruta(TXT_VOD_40B, cod, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      txt_desenhar_alpha(l, cx - l.w * .5f, r.y + r.h + NV_SP_BLOCKS, tinta * a);
+    }
     return;
   }
   unsigned material = ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO;

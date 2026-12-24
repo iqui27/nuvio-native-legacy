@@ -236,6 +236,12 @@ CREATE TABLE IF NOT EXISTS companion_push (
   p256dh     TEXT NOT NULL,
   auth       TEXT NOT NULL,
   atualizado INTEGER NOT NULL,
+  -- Preferencias (migracao 029); NULL = padrao.
+  tipos        TEXT,
+  silencio_ini INTEGER,
+  silencio_fim INTEGER,
+  fuso         TEXT,
+  resenha_em   INTEGER,
   PRIMARY KEY (tv_id, cel_id)
 );
 
