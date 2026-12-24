@@ -1141,6 +1141,11 @@ int         ajustes_sense_desfazer(const AjSensePacote *p);
 uint64_t    ajustes_sense_geracao(void);
 const char *ajustes_sense_op_rotulo(AjSenseOp op);
 const char *ajustes_sense_op_valor_nome(AjSenseOp op, int idx);
+// Conta de TV ao vivo cadastrada pelo celular (companion): `tipo` IPTV_XTREAM
+// (a = servidor, b = usuario) ou IPTV_M3U (a = lista, b = guia XMLTV ou "").
+// Devolve o id da conta nova, 0 se os dados nao servem ou nao ha vaga.
+unsigned ajustes_celular_fonte(int tipo, const char *nome, const char *a, const char *b, const char *senha);
+
 #endif
 
 // External audio uses the webOS converter; disabled by default.

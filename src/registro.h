@@ -119,4 +119,10 @@ int  registro_teste_etapas_builds(void);
 void registro_teste_resetar_etapas_builds(void);
 void registro_teste_n_erros_avisos(int *outErros, int *outAvisos);
 #endif
+// PELO COMPANION: o fim do log como ["HH:MM:SS","area","texto",sev],..., da linha
+// mais nova para a mais velha, ate encher `cap`. `sev` = o minimo (0 tudo, 1
+// avisos, 2 erros). Passa pelo mesmo corte do painel e por logexport_redact.
+// Devolve quantas linhas, -1 sem fonte nesta plataforma.
+int  registro_celular(int sev, char *dst, size_t cap);
+
 #endif

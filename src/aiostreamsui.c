@@ -5876,3 +5876,26 @@ void aioui_shot_hub(int specId, const AioHub1ShotCfg *cfg) {
   focoAnim[lateral != 0][foco] = 1.0f;
 }
 #endif
+
+static int celTentou;
+int aioui_celular_conectar(const char *origem, const char *uuid, const char *senha) {
+  int idx = -1;
+  if (!uuid || !uuid[0] || !senha || !senha[0]) return 0;
+  if (!aberto || saindo) { if (!aioui_instancias(&idx, 1)) idx = -1; aioui_abrir(idx); }
+  if (teclado_aberto()) teclado_fechar_imediato();
+  hub4PairCancelar(); aiopair_close();
+  celTentou = 0;
+  if (origem && origem[0]) { mensagem[0] = 0; entrada = 1; receber(origem); if (mensagem[0]) return 0; }
+  entrada = 4; receber(uuid);
+  if (entrada != 5) { entrada = 0; return 0; }
+  teclado_fechar_imediato();           // a senha ja veio: nao precisa da modal
+  configAuth[0] = 0;
+  receber(senha);
+  celTentou = configAuth[0] != 0;
+  return celTentou;
+}
+int aioui_celular_estado(void) {
+  if (!celTentou || !aberto) return 0;
+  if (pendente || ocupado) return 1;
+  return snap.configAccess == AIO_RESTRICTED || !configAuth[0] ? 3 : 2;
+}

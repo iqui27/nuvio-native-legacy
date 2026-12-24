@@ -1267,3 +1267,36 @@ void registro_teste_n_erros_avisos(int *outErros, int *outAvisos) {
   if (outAvisos) *outAvisos = nAvisos;
 }
 #endif
+
+static size_t rgJsonEsc(char *dst, size_t cap, const char *s, size_t max) {
+  size_t o = 0, i = 0;
+  while (s[i] && i < max && o + 8 < cap) {
+    unsigned char c = (unsigned char)s[i++];
+    if (c == '"' || c == '\\') { dst[o++] = '\\'; dst[o++] = (char)c; }
+    else dst[o++] = c < 0x20 || c == 0x7f ? ' ' : (char)c;
+  }
+  if (s[i]) while (o && ((unsigned char)s[i] & 0xC0) == 0x80) { i--; o--; }   // nao corta um caractere ao meio
+  dst[o] = 0;
+  return o;
+}
+int registro_celular(int sev, char *dst, size_t cap) {
+  size_t w = 0;
+  int i, k, q = 0;
+  if (!dst || !cap) return 0;
+  dst[0] = 0;
+  if (!registro_aberto() && (!nLin || SDL_GetTicks() - ultLeitura > 1000)) { int ar = area; fflush(stdout); carregar(); area = ar; filtrar(); }
+  if (semFonte) return -1;
+  for (i = nLin - 1; i >= 0; i--) {
+    char limpo[REG_COL + 64], m[600], ar[64], um[760];
+    if (lin[i].sev < sev) continue;
+    logexport_redact(lin[i].t + lin[i].msg, limpo, sizeof limpo);
+    rgJsonEsc(m, sizeof m, limpo, 260);
+    rgJsonEsc(ar, sizeof ar, lin[i].area, 24);
+    k = snprintf(um, sizeof um, "%s[\"%s\",\"%s\",\"%s\",%d]", w ? "," : "", lin[i].hora, ar, m, lin[i].sev);
+    if (k < 0 || k >= (int)sizeof um) continue;
+    if (w + (size_t)k >= cap) break;
+    memcpy(dst + w, um, (size_t)k + 1);
+    w += (size_t)k; q++;
+  }
+  return q;
+}
