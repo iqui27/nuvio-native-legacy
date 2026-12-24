@@ -6,6 +6,7 @@
 // A resposta do overlay prepara a lista para o OK explícito do controle.
 SenseEstado senseacao_overlay_estado(SenseResposta *out);
 int senseacao_overlay_lista(uint64_t geracao, int criar);
+void senseacao_overlay_refazer(const SenseResposta *r);
 int senseacao_overlay_resultados(uint64_t geracao);
 
 #define SENSE_LISTA_CHIP "Criar lista com esses"

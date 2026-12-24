@@ -25,10 +25,15 @@ void  central_segurar_desenhar(GfxRect r, float ra, float a, Uint32 ag) {
 static float escalaUi = 1.0f;
 float gfx_escala_ui(void) { return escalaUi; }
 static int medidor = 0;
+int ajustes_animacoes_reduzidas(void) { return 0; }
 int ajustes_medidor_desempenho(void) { return medidor; }
 int ajustes_relogio_12h(void) { return 0; }
 int ajustes_idioma(void) { return 0; }
 int cacheboost_suportado(void) { return 0; }
+int gfx_sense_luz(GfxRect r, float rp, float f, const float a[4], const float b[4], const float c[4], const float d[4], float op) {
+  (void)r; (void)rp; (void)f; (void)a; (void)b; (void)c; (void)d; (void)op; return 0;
+}
+int gfx_sense_marca(GfxRect r, float g, float a, float p, float op) { (void)r; (void)g; (void)a; (void)p; (void)op; return 0; }
 int txt_largura(TxtEstilo e, const char *s) { (void)e; return (int)strlen(s) * 10; }
 TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
   TxtLinha l;

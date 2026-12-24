@@ -859,8 +859,7 @@ static void eventoViz(SDL_Keycode k) {
   abrindo = 0;
 }
 
-// Para agora ainda e uma navegacao de TV/controle: no celular o Explorar
-// mantem a entrada por toque ja existente ate a tela ter alvos proprios.
+// O Explorar da TV (paraagora.c); no celular fica a entrada por toque daqui.
 static int paraagoraHabilitado(void) { return !telefoneui_ativo(); }
 
 void explorar_evento(const SDL_Event *e) {
@@ -868,7 +867,7 @@ void explorar_evento(const SDL_Event *e) {
   /* A folha P5 também recebe a soltura do OK e a perda de foco. */
   if (e && modo == MODO_SENSE_VOZ && companionui_busca_evento &&
       !(farolconsentui_aberto && farolconsentui_aberto()) && companionui_busca_evento(e)) return;
-  if (paraagoraHabilitado() && paraagora_ativo()) {   /* dono 15/12: Para agora (B) e a entrada */
+  if (paraagoraHabilitado() && paraagora_ativo()) {   /* a TV tem o proprio Explorar */
     paraagora_evento(e);
     if (paraagora_pediu_relogio()) pediuRelogio = 1;
     if (paraagora_quer_sair()) sair = 1;
@@ -2385,15 +2384,15 @@ void explorar_iniciar(void) {
   if (paraagoraHabilitado()) paraagora_iniciar();
 }
 
-// Na TV a obra entra pela ficha do Para agora (EI-01); a toca antiga fica no
-// telefone, para a obra que o catalogo ainda nao tem e para o selo do Farol.
-static int abrirNoParaAgora(const MapaObra *o) {
-  return paraagoraHabilitado() && o && o->imdb[0] && paraagora_abrir_obra(o->imdb);
+// Na TV a obra entra pela ficha e o selo do Farol pela trilha dele; a toca
+// antiga fica no telefone.
+static int abrirNaTv(const MapaObra *o, const char *fio, int fioGenero, long fioId) {
+  return paraagoraHabilitado() && paraagora_abrir_obra(o, fio, fioGenero, fioId);
 }
 
 void explorar_abrir_titulo(const MapaObra *o) {
   pediuRelogio = 0;
-  if (abrirNoParaAgora(o)) return;
+  if (abrirNaTv(o, NULL, 0, 0)) return;
   paraagora_encerrar();
   if (!o || !o->titulo[0]) return;
   if (climas.n == 0) {
@@ -2414,9 +2413,7 @@ void explorar_abrir_titulo_selo(const MapaObra *o, const char *temaFio, int tema
     return;
   }
   pediuRelogio = 0;
-  // O Para agora liga as obras so pelo catalogo (direcao, genero, ano) e nao
-  // sabe de palavra-chave nem de genero escolhido: com o fio do selo, a toca
-  // continua sendo quem filtra, na TV tambem.
+  if (abrirNaTv(o, temaFio, temaEhGenero, generoId)) return;
   paraagora_encerrar();
   if (!o || !o->titulo[0]) return;
   if (climas.n == 0) { mapa_climas_pedir(); mapa_climas_copiar(&climas, &climasRev); }
@@ -2429,6 +2426,11 @@ void explorar_abrir_titulo_fio(const MapaObra *o, const char *temaFio, int temaE
 }
 
 void explorar_abrir_sense(int modoSense, int arg) {
+  if (paraagoraHabilitado() && modoSense != EX_SENSE_PEDIR) {
+    paraagora_abrir_aba(modoSense == EX_SENSE_PERGUNTAS ? 0 : modoSense == EX_SENSE_MIXES ? 4
+                        : arg == EX_FA_NAO_VI ? 2 : arg == EX_FA_SURPRESA ? 3 : 1, modoSense == EX_SENSE_MIXES ? arg : -1);
+    return;
+  }
   paraagora_encerrar();
   exDockFoco = (modoSense == EX_SENSE_PEDIR) ? 0
              : (modoSense == EX_SENSE_PERGUNTAS) ? 1
@@ -2460,6 +2462,7 @@ int explorar_resultados_ativos(void) { return exsvAtivo != EXSV_NADA; }
 /* F-04: OK na ilha com uma resposta de titulos pronta abre os resultados aqui;
  * a pilula da ilha (`origem`) vira a barra em 465 ms (F-04M). */
 void explorar_abrir_resposta(const char *titulo, const int *catIdx, int n, GfxRect origem) {
+  if (paraagoraHabilitado()) { paraagora_abrir_resposta(titulo, catIdx, n); return; }
   paraagora_encerrar();
   int i;
   exsvResN = 0;
@@ -2628,11 +2631,7 @@ int explorar_quer_sair(void) {
 int explorar_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 
 int explorar_pediu_abrir_ep(int *indice, int *temporada, int *episodio) {
-  if (paraagoraHabilitado() && paraagora_ativo() && paraagora_pediu_abrir(indice)) {
-    if (temporada) *temporada = 0;
-    if (episodio) *episodio = 0;
-    return 1;
-  }
+  if (paraagoraHabilitado() && paraagora_ativo() && paraagora_pediu_abrir(indice, temporada, episodio)) return 1;
   if (!pediuAbrir) return 0;
   pediuAbrir = 0;
   if (indice) *indice = pediuIndice;
