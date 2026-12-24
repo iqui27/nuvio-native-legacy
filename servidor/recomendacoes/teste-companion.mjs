@@ -35,6 +35,7 @@ const MIGRACOES = [
   "migracao-024-companion.sql",
   "migracao-025-jornadas-social.sql",
   "migracao-026-grupo.sql",
+  "migracao-029-companion-avisos.sql",
 ];
 
 const SEGREDO = "segredo-companion-teste";
@@ -45,7 +46,7 @@ function banco(t, semCompanion = false) {
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());
   for (const m of MIGRACOES) {
-    if (semCompanion && m === "migracao-024-companion.sql") continue;
+    if (semCompanion && /-companion/.test(m)) continue;
     for (const cmd of readFileSync(new URL(m, import.meta.url), "utf8").split(/;\s*\n/)) {
       const c = cmd.replace(/^\s*--.*$/gm, "").trim();
       if (!c) continue;
@@ -557,13 +558,41 @@ test("push respeita perfil, exceto, validade por motivo e desconexao pelo celula
   assert.deepEqual(await chamar({ motivo: "convite_sala", titulo: "Duna" }), ["casa", "p1"]);
   assert.deepEqual(foi[0].slice(1), ["600", "high"]);
   assert.deepEqual(await chamar({ motivo: "convite_sala", celId: cels.p2.celId }), []);
+  // Resenha nasce desligada; ligada, chega no maximo uma por dia.
+  assert.deepEqual(await chamar({ motivo: "chamar_resenha" }), []);
+  const pref = (nome, corpo) => apiPub("/v1/companion/push/preferencias", { ...cels[nome], ...corpo });
+  assert.deepEqual((await pref("casa", {})).body, { ok: 1, tipos: { texto: 1, convites: 1, votacao: 1, resenha: 0 }, silencio: null });
+  for (const n of ["p1", "casa"]) assert.equal((await pref(n, { tipos: { resenha: 1, inventado: 1 } })).body.tipos.resenha, 1);
   assert.deepEqual(await chamar({ motivo: "chamar_resenha", exceto: cels.p1.celId }), ["casa"]);
   assert.deepEqual(foi[0].slice(1), ["43200", "normal"]);
+
+  assert.deepEqual(await chamar({ motivo: "chamar_diario" }), ["p1"]);
+  // Tipo desligado e horario de silencio (agora sao 08:54 UTC, 05:54 em Sao Paulo).
+  await pref("p1", { tipos: { texto: 0 } });
+  assert.deepEqual(await chamar({ motivo: "chamar_busca" }), ["casa"]);
+  await pref("casa", { silencio: { ini: 23 * 60, fim: 8 * 60 }, fuso: "America/Sao_Paulo" });
+  assert.deepEqual(await chamar({ motivo: "convite_sala" }), ["p1"]);
+  await pref("casa", { silencio: { ini: 23 * 60, fim: 5 * 60 } });
+  assert.deepEqual(await chamar({ motivo: "convite_sala" }), ["casa", "p1"]);
+  assert.equal((await pref("casa", { silencio: { ini: 1, fim: 1 } })).status, 400);
+  assert.equal((await pref("casa", { silencio: { ini: -1, fim: 9000 } })).status, 400);
+  assert.equal((await apiPub("/v1/companion/push/preferencias", { ...cels.casa, celSegredo: "x" })).status, 403);
+  // Falha passageira: repete uma vez. Aviso de teste vai so para quem pediu.
+  const bom = globalThis.fetch;
+  let n = 0;
+  globalThis.fetch = async (u, init) => (n++ ? bom(u, init) : new Response("", { status: 503 }));
+  foi = [];
+  assert.equal((await apiPub("/v1/companion/push/teste", cels.casa)).status, 200);
+  assert.deepEqual([n, foi[0][0]], [2, "casa"]);
+  globalThis.fetch = bom;
 
   assert.equal((await apiPub("/v1/companion/celular/desconectar", { ...cels.p1, celSegredo: "errado" })).status, 403);
   assert.equal((await apiPub("/v1/companion/celular/desconectar", cels.p1)).status, 200);
   assert.equal((await apiPub("/v1/companion/celular/sessao", cels.p1)).status, 403);
-  assert.deepEqual(await chamar({ motivo: "chamar_diario" }), ["casa"]);
+  assert.deepEqual(await chamar({ motivo: "convite_sala" }), ["casa"]);
+  assert.equal((await apiPub("/v1/companion/push/cancelar", cels.casa)).status, 200);
+  assert.deepEqual(await chamar({ motivo: "convite_sala" }), []);
+  assert.equal((await pref("casa", {})).status, 404);
 });
 
 test("limites de taxa: iniciar 20/h por conta e resgatar 15/10min por IP; codigo expirado -> 404", async (t) => {
