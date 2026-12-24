@@ -255,6 +255,7 @@ static void avisar(const char *s) {
   snprintf(aviso, sizeof aviso, "%s", s);
   avisoAte = SDL_GetTicks() + 2500u;
 }
+void central_avisar(const char *texto) { if (texto && *texto) avisar(texto); }
 
 // --- TECLADO -----------------------------------------------------------------
 // O CH+ depois do remapeamento (Salvos na Samsung/Android, scancode no LG) e a
@@ -1048,18 +1049,18 @@ static void corpo(GfxRect r, float a, void *u) {
     return;
   }
 
-  linhaInfo(cx, yc, infoW, a);
+  // Aviso curto (falha ao gravar, resposta do celular): some sozinho; mora na
+  // faixa de cima, no lugar da linha, para nunca cair sobre os botoes.
+  if (!previa && aviso[0] && (Sint32)(avisoAte - agora) > 0) {
+    TxtLinha l = txt_linha_corta(TXT_ILHA_HORA, aviso, 240, 184, 107, 255, infoW);
+    txt_desenhar_alpha(l, cx, yc - (float)l.h * 0.5f, a);
+  } else linhaInfo(cx, yc, infoW, a);
   { char tit[96], meta[96];
     if (tocando(tit, sizeof tit, meta, sizeof meta)) {
       cartaoTocando((GfxRect){ cx, y, cw, CC_TOC_H }, tit, meta, a);
       y += CC_TOC_H + 10.0f;
     } }
   desenhaBotoes(cx, y, cw, fmaxf(CC_BOTAO_H, r.y + r.h - CC_PAD - 6.0f - y), a);
-  // Falha ao gravar: some sozinha; mora na faixa de cima, no lugar da linha.
-  if (!previa && aviso[0] && (Sint32)(avisoAte - agora) > 0) {
-    TxtLinha l = txt_linha_corta(TXT_ILHA_HORA, aviso, 240, 184, 107, 255, cw);
-    txt_desenhar_alpha(l, cx, r.y + r.h - CC_PAD * 0.5f - (float)l.h, a);
-  }
 }
 
 // A PREVIA (novidades201.c): o mesmo desenho da central aberta, com os

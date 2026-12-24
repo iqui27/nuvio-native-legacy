@@ -174,7 +174,7 @@ static void gv_edremoto_abrir(void){
     focus=2942;
     return;
   }
-  CompDispositivo ds[4];int n=companion_dispositivos(ds,4);
+  CompDispositivo ds[COMP_MAX_DISPOSITIVOS];int n=companion_dispositivos(ds,COMP_MAX_DISPOSITIVOS);
   int best=-1;
   for(int i=0;i<n;i++)if(ds[i].online&&ds[i].celId[0]){best=i;break;}
   if(best<0){for(int i=0;i<n;i++)if(ds[i].celId[0]||ds[i].nome[0]){best=i;break;}}
