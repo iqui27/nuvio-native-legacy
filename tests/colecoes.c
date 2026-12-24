@@ -104,6 +104,17 @@ int main(void) {
   assert(col_definir_json("{\"collections\":[]}") == 0 && col_n() == 0 && col_revisao() != rev);
   rev = col_revisao();
   assert(col_definir_json("{\"collections\":[]}") == 0 && col_revisao() == rev);
+  // Republicar o MESMO grupo extra nao muda a revisao (as cacadas fazem isso a
+  // cada sync); mudar uma fonte ou esvaziar muda.
+  { static ColFolder p; static ColSource f;
+    snprintf(p.id, sizeof p.id, "x"); snprintf(p.title, sizeof p.title, "X"); p.sources = &f; p.nSources = 1;
+    snprintf(f.catId, sizeof f.catId, "a");
+    col_extra_definir_grupo("g1", &p, 1); rev = col_revisao();
+    col_extra_definir_grupo("g2", NULL, 0); assert(col_revisao() == rev);
+    col_extra_definir_grupo("g1", &p, 1); assert(col_revisao() == rev && col_n() == 1);
+    snprintf(f.catId, sizeof f.catId, "b");
+    col_extra_definir_grupo("g1", &p, 1); assert(col_revisao() != rev && col_n() == 1); rev = col_revisao();
+    col_extra_definir_grupo("g1", NULL, 0); assert(col_revisao() != rev && col_n() == 0); rev = col_revisao(); }
   puts("ok  explicit empty clears; missing/null/truncated retain; unchanged revision is stable");
   // fonte so com addonId (como a conta manda): entra, e a base resolve no acesso
   assert(col_definir_json("{\"collections\":[{\"id\":\"c\",\"title\":\"T\",\"folders\":[{\"id\":\"g\",\"title\":\"G\",\"sources\":[{\"provider\":\"addon\",\"addonId\":\"org.x\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]}]}") == 1);

@@ -3,6 +3,11 @@
 // (#0d0d0d / #ffd06c) fiel aos mockups aprovados, PT/EN/ES via navigator.language
 // e zero jargao tecnico exposto ao usuario.
 import { ICONES_PWA } from "./icones-pwa.js";
+import { JS_NOVO } from "./companion-novo.js";
+import { CSS_NOVO } from "./companion-novo-css.js";
+import { FONTES_NOVO } from "./companion-novo-fontes.js";
+import { JS_FUNCOES } from "./companion-novo-funcoes.js";
+import { LIBS } from "./companion-libs.js";
 
 const TEXTOS = {
   pt: {
@@ -762,14 +767,14 @@ const ICONE_PWA_SVG =
   "<path d='M224 196l88 42-88 42z' fill='#ffd06c'/>" +
   "</svg>";
 
-export function manifestCompanion() {
+export function manifestCompanion(base = "/c") {
   return JSON.stringify(
     {
-      id: "/c",
+      id: base,
       name: "Nuvio Companion",
       short_name: "Nuvio",
       description: "Controle a busca, reprodução, votação em grupo, resenhas e salas da sua TV Nuvio.",
-      start_url: "/c",
+      start_url: base,
       scope: "/",   // /g (votacao) e /j (sala) abrem dentro do app
       display: "standalone",
       background_color: "#0d0d0d",
@@ -810,12 +815,15 @@ self.addEventListener("fetch", (event) => {
   if (event.request.mode !== "navigate") return;
   const u = new URL(event.request.url);
   event.respondWith(fetch(event.request).then((resp) => {
-    if (resp.ok && u.pathname === "/c" && !u.search) {
+    if (resp.ok && (u.pathname === "/c" || u.pathname === "/c/novo") && !u.search) {
       const copia = resp.clone();
-      event.waitUntil(caches.open("nuvio-casca").then((c) => c.put("/c", copia)).catch(() => {}));
+      event.waitUntil(caches.open("nuvio-casca").then((c) => c.put(u.pathname, copia)).catch(() => {}));
     }
     return resp;
-  }).catch(async () => (await (await caches.open("nuvio-casca")).match("/c")) || Response.error()));
+  }).catch(async () => {
+    const c = await caches.open("nuvio-casca");
+    return (await c.match(u.pathname)) || (await c.match("/c")) || Response.error();
+  }));
 });
 
 // O navegador trocou a assinatura: refaz e avisa o servidor, sem esperar o app abrir.
@@ -905,7 +913,7 @@ self.addEventListener("notificationclick", (event) => {
 `;
 }
 
-export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle" } = {}) {
+export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle", novo = true, base = "/c" } = {}) {
   const codLimpo = String(codigo || "").replace(/\D/g, "").slice(0, 6);
   const apiLimpa = String(apiBase || "").replace(/\/+$/, "");
   const modoInicial = modo === "grupo" ? "grupo" : "controle";
@@ -921,12 +929,12 @@ export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle" }
 <meta name="theme-color" content="#141518">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="manifest" href="/c/manifest.webmanifest">
+<link rel="manifest" href="${base}/manifest.webmanifest">
 <link rel="icon" href="${iconeUrl}">
 <link rel="apple-touch-icon" href="/c/icone-180.png">
 <meta name="apple-mobile-web-app-title" content="Nuvio">
 <title>Nuvio Companion</title>
-<style>
+<style>${novo ? CSS_NOVO : `
 :root{
   --ink:#f3f2ef;--sub:#b8b9b9;--focus:#ffd06c;--acento:#ffd06c;--acento-tinta:#241b0c;--acento-fraco:#ffd06c2e;--surface:rgba(14,15,18,.91);
   --bg:#0d0d0d;--card:#141518;--ok:#89d6ab;--warn:#f2debc;--err:#f29b9b;
@@ -1064,11 +1072,11 @@ input[type="range"]{width:100%;accent-color:var(--focus);margin:0;min-height:28p
 #recado{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));z-index:6;transform:translate(-50%,20px);max-width:88vw;padding:12px 18px;
   border-radius:999px;background:#f3f2ef;color:#141518;font-size:14px;font-weight:600;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
 #recado.on{opacity:1;transform:translate(-50%,0)}
-</style>
+`}</style>
 </head>
 <body>
-<main><article class="phone" id="app"></article></main>
-<div id="recado" role="status"></div>
+${novo ? '<div id="fone"><div id="luz" aria-hidden="true"><i></i><i></i></div><div id="app"></div><div id="recado" role="status"></div></div>'
+    : '<main><article class="phone" id="app"></article></main>\n<div id="recado" role="status"></div>'}
 <script>
 "use strict";
 const TEXTOS = ${JSON.stringify(TEXTOS)};
@@ -1076,6 +1084,7 @@ const ICONES = ${JSON.stringify(ICONES_SVG)};
 const CODIGO_URL = ${JSON.stringify(codLimpo)};
 const MODO_INICIAL = ${JSON.stringify(modoInicial)};
 const API_BASE = ${JSON.stringify(apiLimpa)};
+const ENDERECO = ${JSON.stringify(base)};
 const CHAVE_STORAGE = "nuvio_companion_v1";
 const CHAVE_GRUPO_SESSAO = "nuvio_grupo_sessao_v1";
 const LISTA_TAGS_OFICIAIS = ["visual", "soundtrack", "acting", "screenplay", "ending", "slow pace",
@@ -1370,36 +1379,32 @@ const st = {
     sugestaoTxt: "",
   },
 
-  resenha: {
-    imdbAtivo: "",
-    tituloAtivo: "",
-    posterAtivo: "",
-    midia: "movie",
-    rascunhos: {}, // [imdb]: { nota10, amei, tags, texto, spoiler, visivel, salvando, salvo, erro }
-    mostrarLb: false,
-    copiaMsg: "",
-    carregadoImdb: "",
-  },
-
-  lb: {
-    resumoCarregado: false,
-    cofreLigado: 0,
-    totalTitulos: 0,
-    pendentes: null,
-    versaoLeitura: 0,
-    msgImport: "",
-    erroImport: false,
-    ligarCofre: false,
-    importando: false,
-    baixando: false,
-    msgExport: "",
-    linkImdb: "",
-    linkUrl: "",
-    salvandoLink: false,
-    msgLink: "",
-    erroLink: false,
-  },
+  ...diarioVazio(),
 };
+
+function diarioVazio() {
+  return {
+    resenha: {
+      imdbAtivo: "", tituloAtivo: "", posterAtivo: "", midia: "movie",
+      rascunhos: {}, // por imdb
+      mostrarLb: false, copiaMsg: "", carregadoImdb: "",
+    },
+    lb: {
+      resumoCarregado: false, cofreLigado: 0, totalTitulos: 0,
+      pendentes: null, versaoLeitura: 0, msgImport: "", erroImport: false,
+      ligarCofre: false, importando: false, baixando: false, msgExport: "",
+      linkImdb: "", linkUrl: "", salvandoLink: false, msgLink: "", erroLink: false,
+    },
+  };
+}
+
+// Cada troca invalida tambem leituras de arquivo e respostas HTTP do perfil anterior.
+function limparDadosPerfil() {
+  clearTimeout(textoTimer);
+  clearTimeout(resenhaEspelhoTimer);
+  Object.assign(st, diarioVazio(), { salaUrl: "", salaSalaId: "", pedindoSala: false });
+  if (typeof nLimpaSessao === "function") nLimpaSessao();
+}
 
 let ws = null;
 let gWs = null;
@@ -1538,7 +1543,7 @@ function erroApi(res, padrao) {
 // O codigo da URL vale uma vez: sem tira-lo, recarregar pergunta "outra TV?".
 function limparCodigoDaUrl() {
   st.codigoUrl = "";
-  const limpo = location.pathname.replace(/\\/[0-9]{6}\\/?$/, "");
+  const limpo = location.pathname.replace(/\\/[0-9]{3}-?[0-9]{3}\\/?$/, "");
   if (limpo !== location.pathname) history.replaceState(null, "", limpo + location.search + location.hash);
 }
 async function resgatarCodigo() {
@@ -1706,6 +1711,13 @@ function tratarMensagemWs(m) {
     const prevFoco = prev && prev.focoTeclado ? prev.focoTeclado.celId : "";
     const nextFoco = m.focoTeclado ? m.focoTeclado.celId : "";
 
+    const mudouSessao = prev && (prevGer !== m.geracao || prev.perfil !== m.perfil ||
+      (prevStatus === "ativo" && m.status !== "ativo") || (prev.estado?.chave && prev.estado.chave !== m.estado?.chave));
+    if (mudouSessao) limparDadosPerfil();
+    else if (typeof nF !== "undefined" && nF.campo.id && nF.campo.id !== m.estado?.campoId) {
+      nF.campo = { id: 0, texto: "", ver: "" };
+      if (nOcupado === "campo") nOcupado = "";
+    }
     st.snap = m;
     if (m.status !== "pendente") {
       clearTimeout(pollPendenteTimer);
@@ -1771,13 +1783,14 @@ function tratarMensagemWs(m) {
       nextTela === "busca" &&
       prevStatus === "ativo" &&
       prevTela === "busca" &&
-      prevGer === m.geracao &&
-      prevFoco === nextFoco
+      !mudouSessao &&
+      prevFoco === nextFoco &&
+      !m.estado?.campoId
     ) {
       atualizarCabecalho();
       return;
     }
-    if (document.activeElement?.id === "revText" && st.tab === "resenha" && m.status === "ativo") {
+    if (!mudouSessao && document.activeElement?.id === "revText" && st.tab === "resenha" && m.status === "ativo") {
       atualizarCabecalho();
       return;
     }
@@ -1802,6 +1815,7 @@ function tratarMensagemWs(m) {
     render();
     return;
   }
+  if (m.t === "cofre") { if (typeof nRecebeCofre === "function") nRecebeCofre(m); return; }
   if (m.t === "recusado") {
     if (m.motivo === "revogado" || m.motivo === "recusado_tv") {
       desconectarLocal(m.motivo === "recusado_tv" ? T.recusadoTv : T.revogado);
@@ -1825,6 +1839,7 @@ function sairDaTv() {
 }
 
 function desconectarLocal(motivo = "") {
+  limparDadosPerfil();
   limparTimers();
   fecharWs();
   limparCredencial();
@@ -1834,17 +1849,12 @@ function desconectarLocal(motivo = "") {
   st.snap = null;
   st.textoLocal = "";
   st.chamado = null;
-  st.salaUrl = "";
-  st.salaSalaId = "";
-  st.pedindoSala = false;
   st.wsStatus = "idle";
   st.instalar = false;
   st.ajAvisos = false;
   st.erroParear = motivo || "";
   deixarPassagem();
   (async () => (await caches.open("nuvio-prefs")).delete(PREF_CRED))().catch(() => {});
-  st.lb.pendentes = null;
-  st.lb.resumoCarregado = false;
   render();
 }
 
@@ -2028,7 +2038,8 @@ function rascunhoAtual(imdb) {
 
 async function carregarResenhaServidor(imdb) {
   if (!st.cred || !imdb || !/^tt\\d{1,12}$/.test(imdb)) return;
-  st.resenha.carregadoImdb = imdb;
+  const resenha = st.resenha;
+  resenha.carregadoImdb = imdb;
   try {
     const res = await postApi("/v1/companion/celular/resenha/obter", {
       tvId: st.cred.tvId,
@@ -2038,6 +2049,7 @@ async function carregarResenhaServidor(imdb) {
       imdb,
       midia: st.resenha.midia,
     });
+    if (st.resenha !== resenha || resenha.carregadoImdb !== imdb) return;
     if (res.ok && res.dados) {
       const r = res.dados.resenha;
       if (r) {
@@ -2076,7 +2088,8 @@ function notificarResenhaTv(imdb, d, linkLb = "") {
 }
 
 async function salvarResenha() {
-  const imdb = st.resenha.imdbAtivo;
+  const resenha = st.resenha;
+  const imdb = resenha.imdbAtivo;
   if (!st.cred || !imdb) return;
   const d = rascunhoAtual(imdb);
   if (popcount12(d.tags) > 3) return;
@@ -2098,6 +2111,7 @@ async function salvarResenha() {
       spoiler: d.spoiler ? 1 : 0,
       visivel: d.visivel ? 1 : 0,
     });
+    if (st.resenha !== resenha) return;
     d.salvando = false;
     if (!res.ok) {
       d.erro = T.resenhaErro;
@@ -2108,6 +2122,7 @@ async function salvarResenha() {
     notificarResenhaTv(imdb, d);
     render();
   } catch {
+    if (st.resenha !== resenha) return;
     d.salvando = false;
     d.erro = T.resenhaErro;
     render();
@@ -2115,7 +2130,8 @@ async function salvarResenha() {
 }
 
 async function carregarResumoDiario() {
-  if (!st.cred || st.lb.resumoCarregado) return;
+  const lb = st.lb;
+  if (!st.cred || lb.resumoCarregado) return;
   try {
     const res = await postApi("/v1/companion/celular/diario/resumo", {
       tvId: st.cred.tvId,
@@ -2123,6 +2139,7 @@ async function carregarResumoDiario() {
       celSegredo: st.cred.celSegredo,
       perfil: st.snap?.perfil || 1,
     });
+    if (st.lb !== lb) return;
     if (res.ok && res.dados) {
       st.lb.resumoCarregado = true;
       st.lb.cofreLigado = res.dados.cofreLigado ? 1 : 0;
@@ -2133,7 +2150,8 @@ async function carregarResumoDiario() {
 }
 
 async function lerArquivosLb(fileList) {
-  const ver = ++st.lb.versaoLeitura;
+  const lb = st.lb;
+  const ver = ++lb.versaoLeitura;
   st.lb.pendentes = null;
   st.lb.erroImport = false;
   st.lb.msgImport = T.lbLendo;
@@ -2156,7 +2174,7 @@ async function lerArquivosLb(fileList) {
         coletar(f.name, await f.text());
       }
     }
-    if (ver !== st.lb.versaoLeitura) return;
+    if (st.lb !== lb || ver !== lb.versaoLeitura) return;
     const linhas = linhasDoExport(partes);
     if (!linhas.length) {
       st.lb.pendentes = null;
@@ -2168,7 +2186,7 @@ async function lerArquivosLb(fileList) {
       st.lb.msgImport = fmt(T.lbPrevia, { n: linhas.length });
     }
   } catch (err) {
-    if (ver !== st.lb.versaoLeitura) return;
+    if (st.lb !== lb || ver !== lb.versaoLeitura) return;
     st.lb.pendentes = null;
     st.lb.erroImport = true;
     st.lb.msgImport = err && err.codigo === "sem_suporte" ? T.lbZipSemSuporte : T.lbErroLer;
@@ -2177,7 +2195,8 @@ async function lerArquivosLb(fileList) {
 }
 
 async function confirmarImportacaoLb() {
-  if (!st.cred || !st.lb.pendentes || !st.lb.pendentes.length) return;
+  const lb = st.lb;
+  if (!st.cred || lb.importando || !lb.pendentes?.length) return;
   if (!st.lb.cofreLigado && !st.lb.ligarCofre) {
     st.lb.erroImport = true;
     st.lb.msgImport = T.lbCofreObrigatorio;
@@ -2201,6 +2220,7 @@ async function confirmarImportacaoLb() {
         linhas: lote,
         ligarCofre: (i === 0 && st.lb.ligarCofre) ? 1 : 0,
       });
+      if (st.lb !== lb) return;
       if (!res.ok || !res.dados) {
         st.lb.importando = false;
         st.lb.erroImport = true;
@@ -2222,6 +2242,7 @@ async function confirmarImportacaoLb() {
       enviarWs({ t: "cmd", geracao: st.snap.geracao, op: "diario_atualizado", total: totalTitulos, casadas, pendentes });
     }
   } catch {
+    if (st.lb !== lb) return;
     st.lb.importando = false;
     st.lb.erroImport = true;
     st.lb.msgImport = T.lbImportErro;
@@ -2230,6 +2251,7 @@ async function confirmarImportacaoLb() {
 }
 
 async function baixarCsvLb() {
+  const lb = st.lb;
   if (!st.cred) return;
   st.lb.baixando = true;
   st.lb.msgExport = T.lbBaixandoCsv;
@@ -2241,6 +2263,7 @@ async function baixarCsvLb() {
       celSegredo: st.cred.celSegredo,
       perfil: st.snap?.perfil || 1,
     });
+    if (st.lb !== lb) return;
     const csv = res.csv || (res.dados && res.dados.csv) || "";
     if (!res.ok || !csv) {
       st.lb.baixando = false;
@@ -2260,6 +2283,7 @@ async function baixarCsvLb() {
     st.lb.baixando = false;
     st.lb.msgExport = T.lbCsvPronto;
   } catch {
+    if (st.lb !== lb) return;
     st.lb.baixando = false;
     st.lb.msgExport = T.lbCsvErro;
   }
@@ -2267,7 +2291,8 @@ async function baixarCsvLb() {
 }
 
 async function salvarLinkLb() {
-  const url = st.lb.linkUrl.trim();
+  const lb = st.lb;
+  const url = lb.linkUrl.trim();
   const imdb = st.lb.linkImdb || st.resenha.imdbAtivo || st.snap?.estado?.imdb || "";
   if (!st.cred || !linkReviewOk(url) || !imdb) return;
   st.lb.salvandoLink = true;
@@ -2284,6 +2309,7 @@ async function salvarLinkLb() {
       imdb,
       url,
     });
+    if (st.lb !== lb) return;
     st.lb.salvandoLink = false;
     if (!res.ok) {
       st.lb.erroLink = true;
@@ -2295,6 +2321,7 @@ async function salvarLinkLb() {
     st.lb.msgLink = T.lbLinkSalvo;
     notificarResenhaTv(imdb, rascunhoAtual(imdb), url);
   } catch {
+    if (st.lb !== lb) return;
     st.lb.salvandoLink = false;
     st.lb.erroLink = true;
     st.lb.msgLink = T.lbLinkErro;
@@ -2978,9 +3005,10 @@ function casar(a, b) {
     if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; continue; }
     for (const at of [...x.attributes]) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
     for (const at of y.attributes) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+    const valor = y.value;   // casar() leva os filhos embora, e o texto da textarea e um filho
     casar(x, y);
     if (x.nodeName === "INPUT" && x.type === "checkbox") x.checked = y.checked;
-    else if (/^(INPUT|TEXTAREA|SELECT)$/.test(x.nodeName) && x.type !== "file" && x.value !== y.value) x.value = y.value;
+    else if (/^(INPUT|TEXTAREA|SELECT)$/.test(x.nodeName) && x.type !== "file" && x.value !== valor) x.value = valor;
   }
 }
 function pintar(app, html) {
@@ -3239,7 +3267,7 @@ document.addEventListener("click", async (ev) => {
   if (act === "instalar") { st.instalar = true; render(); return; }
   if (act === "instalar-fechar") { recusarInstalar(); return; }
   if (act === "instalar-copiar") {
-    try { await navigator.clipboard.writeText(location.origin + "/c"); dizer(T.instCopiado); } catch { dizer(location.origin + "/c"); }
+    try { await navigator.clipboard.writeText(location.origin + ENDERECO); dizer(T.instCopiado); } catch { dizer(location.origin + ENDERECO); }
     return;
   }
   if (act === "instalar-ja") {
@@ -3266,7 +3294,7 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (act === "ir-parear") { st.tab = "controle"; render(); return; }
-  if (act === "usar-novo-codigo") { sairDaTv(); st.codigoForm = fmtCod(CODIGO_URL); render(); return; }
+  if (act === "usar-novo-codigo") { const c = st.codigoUrl || CODIGO_URL; sairDaTv(); st.codigoForm = fmtCod(c); render(); return; }
   if (act === "manter-tv") {
     limparCodigoDaUrl();
     st.substituirConfirmado = true;
@@ -3450,6 +3478,7 @@ setInterval(() => {
   const dur = Number(e.dur) || 0;
   const decorrido = (Date.now() - st.posBaseEm) / 1000;
   st.posLocal = Math.min(dur || Infinity, Math.max(0, (Number(e.pos) || 0) + decorrido));
+  if (typeof nPinta === "function") return nPinta();
   const bar = $("progBar");
   const cur = $("progCur");
   if (bar && dur > 0) bar.style.width = Math.min(100, Math.round((100 * st.posLocal) / dur)) + "%";
@@ -3465,6 +3494,7 @@ window.addEventListener?.("online", () => {
   if (st.cred && st.wsStatus === "offline") renovarSessao().then((ok) => { if (ok) conectarWs(); });
 });
 
+${novo ? JS_NOVO + JS_FUNCOES : ""}
 (async function iniciar() {
   render();
   // Guarda a pagina para abrir sem rede, mesmo sem avisos ligados.
@@ -3519,8 +3549,8 @@ export function respostaCompanion(req, url, env = {}) {
   const rota = url.pathname;
   if (req.method !== "GET") return null;
 
-  if (rota === "/c/manifest.webmanifest") {
-    return new Response(manifestCompanion(), {
+  if (rota === "/c/manifest.webmanifest" || rota === "/c/novo/manifest.webmanifest") {
+    return new Response(manifestCompanion(rota.replace("/manifest.webmanifest", "")), {
       headers: {
         "content-type": "application/manifest+json; charset=utf-8",
         "cache-control": "public, max-age=3600",
@@ -3535,6 +3565,18 @@ export function respostaCompanion(req, url, env = {}) {
     });
   }
 
+  if (Object.hasOwn(LIBS, rota)) {
+    return new Response(LIBS[rota], {
+      headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=604800", "x-content-type-options": "nosniff" },
+    });
+  }
+
+  if (Object.hasOwn(FONTES_NOVO, rota)) {
+    return new Response(Uint8Array.from(atob(FONTES_NOVO[rota]), (c) => c.charCodeAt(0)), {
+      headers: { "content-type": "font/woff2", "cache-control": "public, max-age=604800", "x-content-type-options": "nosniff" },
+    });
+  }
+
   if (rota === "/c/sw.js") {
     return new Response(swCompanion(), {
       headers: {
@@ -3546,7 +3588,7 @@ export function respostaCompanion(req, url, env = {}) {
     });
   }
 
-  const comp = rota.match(/^\/c(?:\/([0-9]{6}|[0-9]{3}-[0-9]{3}))?\/?$/);
+  const comp = rota.match(/^\/c(?:\/novo)?(?:\/([0-9]{6}|[0-9]{3}-[0-9]{3}))?\/?$/);
   const grupo = !comp ? rota.match(/^\/g(?:\/([0-9]{6}|[0-9]{3}-[0-9]{3}))?\/?$/) : null;
   if (!comp && !grupo) return null;
 
@@ -3558,13 +3600,15 @@ export function respostaCompanion(req, url, env = {}) {
   const codRaw = comp ? comp[1] : grupo[1];
   const codigo = codRaw ? codRaw.replace("-", "") : "";
   const modo = grupo ? "grupo" : "controle";
-  return new Response(paginaCompanion({ codigo, apiBase, modo }), {
+  // /c/novo foi o endereco de teste: quem instalou por ele continua com a mesma identidade.
+  const base = rota.startsWith("/c/novo") ? "/c/novo" : "/c";
+  return new Response(paginaCompanion({ codigo, apiBase, modo, base }), {
     headers: {
       "content-type": "text/html; charset=utf-8",
       ...SEM_CACHE,
       "referrer-policy": "no-referrer",
       "content-security-policy":
-        "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; " +
+        "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; " +
         `connect-src ${connectSrc.join(" ")}; img-src 'self' https: data:; manifest-src 'self'; worker-src 'self'; ` +
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       "x-content-type-options": "nosniff",

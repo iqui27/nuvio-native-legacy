@@ -19,7 +19,6 @@ int xtream_url_limitada(const char *u) { (void)u; return 0; }
 int xtream_conexoes_limitadas(void) { return 0; }
 static int canalTeste;
 int player_eh_canal(void) { return canalTeste; }
-int video_taxa_efetiva(void) { return 100; }
 int xtream_conta_ler(XtreamConta *c) { memset(c, 0, sizeof *c); return 0; }
 int stream_kbps_atual(void) { return 0; }
 // Session-source edges of video_tocar_retomada (player.c/streams.c are not
@@ -180,6 +179,9 @@ int main(int argc, char **argv) {
   Java_space_nuvio_nativelegacy_NvPlayer_nativeRetomada(&env, NULL, atual, 1);
   assert(video_retomada_inicial_estado() == -1);
   puts("ok JNI posicao imutavel, ack da geracao e cancelamento");
+  // O piso da retomada que o Kotlin aplica ao percentual e o do player.c.
+  assert(Java_space_nuvio_nativelegacy_NvPlayer_nativeRetomarMinMs(&env, NULL) == 120000);
+  assert(PLAYER_RETOMAR_MIN_SEG * 1000 == 120000);
 
   lancar = 1;
   int normais = chamadasNormais;

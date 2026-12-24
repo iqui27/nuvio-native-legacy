@@ -21,7 +21,7 @@ grep -q "NV_MOTION_VEIL_K" src/perfil.c || { echo "perfil.c: entrada sem NV_MOTI
 grep -q "anim_mola2_reduzida(&S.diasScrollV" src/diarioui.c && grep -q "NV_MOLA2_SCROLL" src/diarioui.c || { echo "diarioui.c: diasScroll sem anim_mola2"; exit 1; }
 if grep -n "dt \* spd" src/perfil.c src/diarioui.c; then echo "Euler linear manual restante"; exit 1; fi
 grep -q "f07_t11_dx" src/perfilsel.c || { echo "perfilsel.c: T11 sem f07_t11_dx"; exit 1; }
-grep -q "segPlacaPos" src/plrui.c || { echo "plrui.c: placa do segmentado sem deslize (T2)"; exit 1; }
+grep -q "foco_vivo(sv, i" src/plrui.c || { echo "plrui.c: chip do segmentado sem foco_vivo (acende no lugar)"; exit 1; }
 grep -q "travaui_transicao_ativa" src/app.c && grep -q "travaui_pediu_pessoas" src/app.c && grep -q "travaui_cobre_ilha" src/app.c || { echo "app.c: ganchos travaui ausentes"; exit 1; }
 if grep -n "gfx_anel_fora" src/grupoui.c; then echo "grupoui.c: anel de foco legado"; exit 1; fi
 grep -q "pthread_create(&celTarefaTid, NULL, celTarefaFio" src/app.c || { echo "app.c: gatilho de 95% fora da thread"; exit 1; }

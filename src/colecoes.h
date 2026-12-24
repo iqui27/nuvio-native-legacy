@@ -113,6 +113,14 @@ int col_extra_substituir_prefixo(const char *prefixo, const ColFolder *v, int n,
 // callers use col_revisao(), including deletions and unchanged nonempty pulls.
 int col_definir_json(const char *json);
 int col_definir_json_cache(const char *json);
+/* As duas acima em dois tempos: col_preparar le o corpo em qualquer fio, sem
+   olhar estado nenhum; col_adotar publica no fio principal e consome `m`.
+   NULL so sem memoria: ai vale col_definir_json. */
+typedef struct ColPronta ColPronta;
+ColPronta *col_preparar(const char *json);
+int col_pronta_valida(const ColPronta *m);
+int col_adotar(ColPronta *m, int fresco);
+void col_soltar(ColPronta *m);
 // Retira referencias de addon comprovadamente desinstalado; pasta sem fonte
 // sai. Fontes TMDB/Trakt e as demais de uma pasta mista permanecem.
 int col_podar_fontes_addon(int (*ausente)(const char *id, const char *base));
@@ -135,6 +143,10 @@ int col_n(void);
 // Muda sempre que o conjunto de pastas muda. Quem decide remontar a tela deve
 // olhar ISTO e nao col_n(): trocar N pastas por outras N mantem o numero.
 unsigned col_revisao(void);
+/* Sobe quando uma fonte sem URL ganha a base do addon num acesso (resolverBases).
+   Nao entra em col_revisao: a Home nao remonta por isso, mas a chave de catalogo
+   da fonte pode ser outra. */
+unsigned col_bases_revisao(void);
 // A complete account snapshot was accepted for this profile, even when empty.
 int col_tem_conta(void);
 int col_conta_fresca(void);

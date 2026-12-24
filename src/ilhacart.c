@@ -87,6 +87,8 @@ void ilhacart_player_saiu(int indice, double posSeg, double durSeg, int t, int e
   }
   if (!vivo.arte[0]) snprintf(vivo.arte, sizeof vivo.arte, "%s", ci->backdrop);
   if (!vivo.sinopse[0]) snprintf(vivo.sinopse, sizeof vivo.sinopse, "%s", ci->sinopse);
+  vivo.posSeg = posSeg;
+  vivo.durSeg = durSeg;
   vivo.progresso = (float)(posSeg / durSeg);
   vivo.restanteMin = (int)((durSeg - posSeg) / 60.0 + 0.5);
   vivoSeq++;

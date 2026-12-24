@@ -16,8 +16,8 @@ unsigned anim_quadro_id;
 int anim_politica_reduzida;
 float anim_dt_quadro;
 
-static float placaX;
-static int placas;
+static float placaA[2];
+static int placas, placaFora;
 int ajustes_vidro(void) { return 1; }
 int ajustes_tinta_foco(void) { return 0; }
 int layout_modo_mobile(void) { return 0; }
@@ -33,7 +33,11 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float p0, float p1, float p2,
 }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
   (void)raio; (void)cr; (void)cg; (void)cb;
-  if (fabsf(a - 0.14f) < 1e-6f) { placaX = r.x; placas++; }
+  if (r.h == 48.0f) {
+    int i = fabsf(r.x - 105.0f) < 0.01f ? 0 : fabsf(r.x - 201.0f) < 0.01f ? 1 : -1;
+    placas++;
+    if (i < 0) placaFora++; else placaA[i] = a;
+  }
 }
 void gfx_vidro_painel_sem_aro(GfxRect r, float raio, float d, float a) {
   (void)r; (void)raio; (void)d; (void)a;
@@ -42,7 +46,7 @@ TxtLinha txt_linha(TxtEstilo est, const char *s, int r, int g, int b, int a) {
   (void)est; (void)s; (void)r; (void)g; (void)b; (void)a;
   return (TxtLinha){ .w = 48, .h = 24 };
 }
-void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; } void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; }
 
 #define CEL_ROTULAR(it) do { if ((it)->n > 1) \
   snprintf((it)->titulo, sizeof (it)->titulo, "%d conquistas novas", (it)->n); } while (0)
@@ -618,29 +622,30 @@ static void t_consolidacao(void) {
   CHECK(a.atual < 1.0f && a.atual > 0.5f);
 }
 
+// Um quadro do segmentado de dois chips: a placa de cada um, no lugar (105 e 201).
+static void segQuadro(int escolha, float sel, float ed) {
+  static const char *const rotulos[] = { "Um", "Dois" };
+  anim_quadro_id++;
+  placas = 0; placaA[0] = placaA[1] = 0.0f; placaFora = 0;
+  plrui_seg_ex(rotulos, NULL, 2, escolha, sel, ed, 100, 220, 1, 1);
+}
 static void t_placa_segmentado(void) {
-  const char *rotulos[] = { "Um", "Dois" };
   anim_dt_quadro = 0.016f;
-  anim_quadro_id++;
-  plrui_seg_ex(rotulos, NULL, 2, 0, 0, 0, 100, 220, 1, 1);
-  PERTO(placaX, 105.0f, 1e-6);
-  anim_quadro_id++;
-  plrui_seg_ex(rotulos, NULL, 2, 1, 0, 0, 100, 228, 1, 1);
-  CHECK(placaX > 105.0f && placaX < 201.0f);
-
-  // A placa fica coberta pelo foco por varios quadros. Quando reaparece,
-  // precisa continuar a transicao iniciada no ultimo quadro invisivel.
-  memset(segPlacas, 0, sizeof segPlacas);
-  int antes = placas;
-  for (int i = 0; i < 6; i++) {
-    anim_quadro_id++;
-    int escolha = i == 5;
-    plrui_seg_ex(rotulos, NULL, 2, escolha, (float)escolha, 1, 100, 228, 1, 1);
-  }
-  CHECK(placas == antes);
-  anim_quadro_id++;
-  plrui_seg_ex(rotulos, NULL, 2, 1, 1, 0, 100, 228, 1, 1);
-  CHECK(placas == antes + 1 && placaX > 105.0f && placaX < 201.0f);
+  segQuadro(0, 0, 0);                       // nasce assentado
+  PERTO(placaA[0], 0.14f, 1e-6); PERTO(placaA[1], 0.0f, 1e-6);
+  // Trocar de aba: uma placa apaga e a outra acende, e nada viaja entre elas.
+  segQuadro(1, 1, 0);
+  CHECK(placas == 2 && !placaFora);
+  CHECK(placaA[1] > 0.02f && placaA[0] > 0.02f && placaA[0] < 0.14f);
+  float antes = placaA[1];
+  segQuadro(0, 0, 0);                       // inverter parte da pose atual
+  CHECK(placaA[1] < antes && placaA[1] > 0.0f && !placaFora);
+  segQuadro(1, 1, 0);
+  for (int i = 0; i < 40; i++) { segQuadro(1, 1, 0); CHECK(!placaFora); }
+  PERTO(placaA[1], 0.14f, 1e-6); PERTO(placaA[0], 0.0f, 1e-6);
+  // O indice animado da tela (0,3 a caminho de 0) so diz o rumo: o chip de destino acende ja.
+  segQuadro(-1, 0.7f, 0);
+  CHECK(!placaFora && placaA[0] > 0.02f);
 }
 
 static void t_t11_alfa(void) {

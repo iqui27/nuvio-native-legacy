@@ -74,7 +74,10 @@ int credfio_iniciar(const char *provider, const char *credJson) {
 int credfio_resultado(const char *provider, int *res) {
   int pronto = 0;
   uint64_t sessao = nv_perfil_sessao_ler();
-  if (!nv_perfil_sessao_travar(sessao)) return 0;
+  // Chamada TODO quadro pelo fio de desenho. A descoberta segura esta trava por
+  // centenas de ms ao publicar o catalogo (TCL: 252-308 ms parados aqui a cada
+  // sync): ocupada, o resultado fica para o proximo quadro.
+  if (nv_perfil_sessao_tentar(sessao) != 1) return 0;
   pthread_mutex_lock(&trava);
   Slot *s = provider ? achar(provider, 0) : NULL;
   if (s && s->sessao == sessao && s->estado == 2) {

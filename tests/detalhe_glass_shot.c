@@ -728,6 +728,27 @@ static int quer(int argc, char **argv, const char *id) {
   return 0;
 }
 
+// TV (TL-01): as fontes de um servidor saem do "...", pelas mesmas teclas do
+// controle: Direita ate o fim da linha, OK, Baixo ate a linha do servidor, OK.
+static void servidorPeloMenu(SDL_Event *e, int servidor) {
+  int q;
+  assert(nivel == 0 && focoServidor == -1);
+  e->type = SDL_KEYDOWN; e->key.keysym.sym = SDLK_RIGHT;
+  for (q = 0; q < 12 && acaoEm(botao) != ACAO_MAIS; q++) detail_evento(e);
+  assert(acaoEm(botao) == ACAO_MAIS);
+  e->key.keysym.sym = SDLK_RETURN; detail_evento(e);
+  e->type = SDL_KEYUP; detail_evento(e);
+  assert(detmais_aberto());
+  for (q = 0; q < 200 && !detmais_pronto(); q++) { SDL_Delay(16); quadros(1); }
+  assert(detmais_pronto());
+  e->type = SDL_KEYDOWN; e->key.keysym.sym = SDLK_DOWN;
+  for (q = 0; q < DMAIS_N && detmais_servidor(detmais_acao(detmais_foco())) != servidor; q++) detail_evento(e);
+  assert(detmais_servidor(detmais_acao(detmais_foco())) == servidor);
+  e->key.keysym.sym = SDLK_RETURN; detail_evento(e);
+  e->type = SDL_KEYUP; detail_evento(e);
+  assert(!detmais_aberto());
+}
+
 int main(int argc, char **argv) {
   SDL_GLContext gl;
   const char *dd;
@@ -1112,7 +1133,7 @@ int main(int argc, char **argv) {
     SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN;
     agendaviso_evento(&e);
     AgItem aviso; assert(agendaviso_tomar_filme(&aviso));
-    assert(!strcmp(aviso.imdb, IMDB_FILME)); assert(!agenda_lembrete(IMDB_FILME));
+    assert(!strcmp(aviso.imdb, IMDB_FILME)); assert(!agenda_filme_devido(&aviso));
     return 0;
   }
 #ifndef NV_LEGACY_PROOF
@@ -1327,6 +1348,16 @@ int main(int argc, char **argv) {
     }
     stream_definir_alvo(IMDB_FILME); stream_definir_lista(&candidate, 1);
     abrir(1,0,0,0);
+    if (getenv("NUVIO_SERVER_CHECK") && !heroServidor()) {
+      // TV (TL-01): nenhuma capsula no hero; os dois servidores estao no "...".
+      int d[DMAIS_N];
+      quadros(160);
+      maisDisponiveis(d);
+      assert(serverRectCount == 0 && servidoresDisponiveis == 3);
+      assert(d[DMAIS_PLEX] && d[DMAIS_JELLYFIN] && !d[DMAIS_EMBY]);
+      printf("PASS: TV hero without server capsules; both servers in the menu\n");
+      return 0;
+    }
     if (getenv("NUVIO_SERVER_CHECK")) {
       int failures = 0;
       const float scales[] = {1, .85f};
@@ -1392,28 +1423,44 @@ int main(int argc, char **argv) {
       char name[80]; snprintf(name, sizeof name, "server-entry-%03d", times[i]); gravar(name);
     }
     quadros(160);
-    int nav = nBotoes() == 3 && acaoEm(2) == ACAO_MAIS;
+    // Capsulas: Assistir, Salvar e "...". TV (hero [spec]): Assistir primeiro e "..." por ultimo.
+    int nav = heroServidor() ? nBotoes() == 3 && acaoEm(2) == ACAO_MAIS
+                             : acaoEm(0) == ACAO_PRIMARIO && acaoEm(nBotoes() - 1) == ACAO_MAIS;
     if (getenv("NUVIO_DETSRV_PROOF")) {
-      e.key.keysym.sym = SDLK_DOWN; detail_evento(&e);
-      assert(nivel == 0 && focoServidor == 0);
-      e.key.keysym.sym = SDLK_RETURN; detail_evento(&e);
-      e.type = SDL_KEYUP; detail_evento(&e);
+      if (!heroServidor()) servidorPeloMenu(&e, 0);
+      else {
+        e.key.keysym.sym = SDLK_DOWN; detail_evento(&e);
+        assert(nivel == 0 && focoServidor == 0);
+        e.key.keysym.sym = SDLK_RETURN; detail_evento(&e);
+        e.type = SDL_KEYUP; detail_evento(&e);
+      }
       assert(detail_pediu_fontes() && detail_fonte_servidor() == 0);
       stream_folha_item(1); stream_folha_abrir(); stream_folha_servidor(0);
       quadros(90); gravar("server-sources-glass");
       ajustes_definir_vidro(0); quadros(30); gravar("server-sources-solid");
       ajustes_definir_vidro(1);
       e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE; stream_folha_evento(&e);
-      assert(!stream_folha_aberta() && focoServidor == 0 && nivel == 0);
+      assert(!stream_folha_aberta() && nivel == 0);
+      if (heroServidor()) assert(focoServidor == 0);
+      else assert(focoServidor == -1 && acaoEm(botao) == ACAO_MAIS);   // o foco volta ao "..."
       // Let the closing spring finish while retaining the underlying focus.
       for (int frame = 0; frame < 90; frame++) {
         stream_folha_atualizar(1.f / 60, SDL_GetTicks()); quadros(1);
       }
       gravar("server-chip-return");
-      e.key.keysym.sym = SDLK_UP; detail_evento(&e);
+      e.key.keysym.sym = heroServidor() ? SDLK_UP : SDLK_LEFT;
+      for (int q = heroServidor() ? 1 : nBotoes(); q > 0 && (heroServidor() || botao > 0); q--) detail_evento(&e);
       assert(focoServidor == -1 && botao == 0);
     }
 #define STEP(code, expected) do { e.key.keysym.sym = code; detail_evento(&e); nav &= !!(expected); } while (0)
+    if (!heroServidor()) {
+      // TV (TL-01): sem capsulas; Baixo entra direto nas secoes e Cima volta
+      // ao hero, sem foco em servidor nem em amigos.
+      e.type = SDL_KEYDOWN; nivel = 0; botao = 0;
+      STEP(SDLK_DOWN, nivel == 1 && focoServidor == -1 && !focoAmigos);
+      quadros(90);
+      STEP(SDLK_UP, nivel == 0 && focoServidor == -1 && !focoAmigos);
+    } else {
     STEP(SDLK_DOWN, focoServidor == 0 && !focoAmigos);
     STEP(SDLK_RIGHT, focoServidor == 1 && !focoAmigos);
     STEP(SDLK_UP, focoServidor == -1 && !focoAmigos);
@@ -1424,18 +1471,26 @@ int main(int argc, char **argv) {
     STEP(SDLK_DOWN, focoServidor == 0 && !focoAmigos);
     STEP(SDLK_DOWN, focoServidor == -1 && focoAmigos);
     STEP(SDLK_DOWN, nivel == 1 && !focoAmigos && focoServidor == -1);
+    }
 #undef STEP
+    if (!heroServidor()) {
+      printf("TV: navegacao=%d capsulas=%d nivel=%d fileira=%d\n", nav, serverRectCount, nivel, foco.fileira); fflush(stdout);
+      assert(nav && serverRectCount == 0);
+    }
     char path[700]; snprintf(path, sizeof path, "%s/detalhe-chip-rects.json", saida);
     FILE *proof = fopen(path, "w"); assert(proof);
-    fprintf(proof, "{\"navigation_ok\":%d,\"rects\":[", nav);
+    fprintf(proof, "{\"capsules\":%d,\"navigation_ok\":%d,\"rects\":[", heroServidor(), nav);
     for (int i = 0; i < serverRectCount; i++) {
       GfxRect r = serverRects[i];
       fprintf(proof, "%s[%.2f,%.2f,%.2f,%.2f]", i ? "," : "", r.x, r.y, r.w, r.h);
     }
     fputs("]}\n", proof); fclose(proof);
-    nivel = 0; focoAmigos = 0; focoServidor = 0;
-    e.key.keysym.sym = SDLK_RETURN; detail_evento(&e);
-    e.type = SDL_KEYUP; detail_evento(&e);
+    if (!heroServidor()) { nivel = 0; servidorPeloMenu(&e, 0); }
+    else {
+      nivel = 0; focoAmigos = 0; focoServidor = 0;
+      e.key.keysym.sym = SDLK_RETURN; detail_evento(&e);
+      e.type = SDL_KEYUP; detail_evento(&e);
+    }
     assert(detail_pediu_fontes() && detail_fonte_servidor() == 0);
   }
   // O ULTIMO circular da linha aberta em foco: hoje o "..." (Mais opcoes).

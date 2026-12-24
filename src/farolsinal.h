@@ -68,6 +68,11 @@ void farolsinal_iniciar(void);
 // 60 s rolam num fio de tras que o passo so acorda — disco e conferidas
 // nao voltam ao fio chamador. Custo ocioso: comparacoes e nada mais.
 void farolsinal_passo(int momentoBom);
+// Adianta no fio de tras o que o primeiro passo pediria (modelo do perfil e a
+// carga fria do diario); a varredura que le o catalogo segue esperando o passo.
+// `tambem`, opcional, roda la depois do diario. Sem fio de verdade (NV_UM_FIO)
+// nao faz nada: o passo pede na hora dele.
+void farolsinal_aquecer(void (*tambem)(void));
 // Saida do app: grava modelo, estado e cache de fichas.
 void farolsinal_sair(void);
 // Logout/reset da CONTA: apaga modelo, estado e pendencias de TODOS os

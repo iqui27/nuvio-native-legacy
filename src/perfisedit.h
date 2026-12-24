@@ -29,10 +29,16 @@ enum { PERFISEDIT_ADICIONAR = 1, PERFISEDIT_FLUXO00 = 2 };
 void perfisedit_abrir(int opcoes);
 int  perfisedit_aberto(void);
 int  perfisedit_em_studio(void);
+// De quem é a luz atrás do modal: o índice do perfil em edição, ou um destes.
+enum { PERFISEDIT_VEU_GERENCIAR = -1, PERFISEDIT_VEU_ADICIONAR = -2 };
+int  perfisedit_veu(void);
 void perfisedit_fechar(void);
 void perfisedit_evento(const SDL_Event *e);
 void perfisedit_atualizar(float dt, Uint32 agora);
 void perfisedit_desenhar(Uint32 agora);
+void perfisedit_desenhar_saida(Uint32 agora, float a);   // o painel fechado, enquanto o véu sai
+// Com o mural de filmes atrás, o véu só escurece.
+void perfisedit_sem_desfoque(int sem);
 // Foco da lista, para os testes.
 int  perfisedit_foco(void);
 

@@ -13,6 +13,8 @@ float gfx_tex_aspect_atual = 0.0f;
 float gfx_hdr_ui = 1.0f;
 float gfx_card_forcar_cover_atual = 0.0f;
 int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada;
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
 float (*stream_folha_sala_h)(void) = NULL;
 void (*stream_folha_sala_desenhar)(float x, float y, float w, float a) = NULL;
 
@@ -104,6 +106,8 @@ void gfx_arte_cover(GfxRect r, GLuint tex, float asp, float raioPx, int soTopo, 
   (void)r; (void)tex; (void)asp; (void)raioPx; (void)soTopo; (void)a;
 }
 void gfx_logo(GfxRect r, GLuint tex, float a) { (void)r; (void)tex; (void)a; }
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) {}
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) {
   (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -183,6 +187,7 @@ int txt_largura(TxtEstilo e, const char *s) {
   (void)e; return s ? (int)strlen(s) * 10 : 0;
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float lh, float a, int maxL) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)lh; (void)a; (void)maxL;
   recordText(s);
@@ -360,6 +365,7 @@ int jsm_reacao(JsMotor *m, const char *k) { (void)m; (void)k; return 1; }
 int jsm_frase(JsMotor *m, const char *k) { (void)m; (void)k; return 1; }
 
 int stream_folha_aberta(void) { return 0; }
+float stream_folha_anim(void) { return 0.0f; }
 int stream_lista_do_alvo(const char *a) { (void)a; return 0; }
 const Stream *stream_item(int i) { (void)i; return NULL; }
 int stream_atual(void) { return -1; }
@@ -448,7 +454,7 @@ static void test_lobby_15_12_and_seats(void) {
 
   // Ready state switches label to "Começar juntos"
   snprintf(fakeMotor.sala.m[1].st, sizeof fakeMotor.sala.m[1].st, "pronto");
-  stepFrames(5, 16);
+  stepFrames(12, 16);
   assert(hasText("Começar juntos"));
   keyPress(SDLK_RETURN);
   assert(comecarCalls == 1);

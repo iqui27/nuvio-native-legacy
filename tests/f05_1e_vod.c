@@ -1,6 +1,6 @@
 /* Fluxo 05 · Onda 1 · Trilha 1E (VOD Polish V-01..21 exc. V-05; VM1..15).
  * Suite deterministica (relogio controlado, sem X11/OpenGL, sem rede) cobrindo:
- *  - As 14 divergencias V-01..V-21 (exc. V-05) + excecao deliberada V-13 (Decisao B)
+ *  - As 14 divergencias V-01..V-21 (exc. V-05) + V-13 pela prancha eVFHV
  *  - Decisoes A, B, C, D de ref/vod/README.md + ordem Suspense vs Continuar (V-10)
  *  - Movimentos VM1..VM11, VM13, VM15 (normal e reduzido 120 ms, 0 blur no Solido)
  *  - Casos 01..09 (incl. Caso 02 em 30/60/120 Hz e Caso 07 resposta tardia por geracao)
@@ -37,7 +37,6 @@ static int rec_txt_n;
 static RecPtr rec_ptr[MAX_REC_PTR];
 static int rec_ptr_n;
 static int rec_blur_n;
-static int test_borda_foco;
 
 static void rec_reset(void) {
   rec_cor_n = 0; rec_anel_n = 0; rec_txt_n = 0; rec_ptr_n = 0; rec_blur_n = 0;
@@ -115,7 +114,6 @@ static void mock_ponteiro_alvo(float x, float y, float w, float h,
 static float mock_badge(float x, float y, const char *s, BadgeEstilo st, float a) {
   (void)x; (void)y; (void)st; (void)a; rec_add_txt(s); return 80.0f;
 }
-static int mock_borda_foco(void) { return test_borda_foco; }
 
 /* Controle sincrono de worker Xtream para Caso 07 (resposta tardia). */
 static pthread_mutex_t c7_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -189,12 +187,10 @@ static char *mock_xtream(const char *server, const char *user, const char *passw
 #define plrui_linha_foco(...) ((void)0)
 #define plrui_kicker(...) ((void)0)
 #define ajustes_ui_interruptor(...) ((void)0)
-#define ajustes_borda_foco mock_borda_foco
 #define xtream_consultar mock_xtream
 #include "../src/guiav5ui.c"
 #undef SDL_GetTicks
 #undef xtream_consultar
-#undef ajustes_borda_foco
 
 static int passed, failed;
 #define CHECK(cond, msg) do { \
@@ -245,7 +241,6 @@ static void reset_vod_fixture(void) {
   rules.kids = 0; rules.hide_adult = 1; rules.hide_locked = 0; rules.ask_unrated = 0; rules.max_age = 18;
   ajustes_definir_vidro(1);
   anim_politica_reduzida = 0;
-  test_borda_foco = 0;
   vod_failed = 0; vod_lazy = 0; source_loaded = 1;
   query[0] = 0; catalog_group[0] = 0; vod_sidebar = 0; gv_side = 0; gv_side_open = 0;
   v21_cw_menu.ativo = 0; v21_origem_guia = 0; v21_origem_set = 0;
@@ -315,20 +310,11 @@ static void test_v01_and_decision_d(void) {
   CHECK(V21_CARTAO_W == 214.0f && V21_CARTAO_H == 321.0f && V21_PASSO == 242.0f,
         "V-01 geometria cartao 214x321 -> 234x351 passo 242");
 
-  /* Sem gfx_anel em poster por padrao (ajustes_borda_foco() == 0). */
+  /* Sem gfx_anel no poster: a borda de foco saiu do catalogo na 2.1. */
   int poster_anel = 0;
   for (int i = 0; i < rec_anel_n; i++)
     if (rec_anel[i].y >= V21_FILA_Y - 5 && rec_anel[i].h >= 300.0f) poster_anel++;
-  CHECK(poster_anel == 0, "V-01 zero gfx_anel em poster sem acessibilidade");
-
-  /* Com acessibilidade ligada, anel aparece no poster focado. */
-  test_borda_foco = 1;
-  draw_step(16);
-  poster_anel = 0;
-  for (int i = 0; i < rec_anel_n; i++)
-    if (rec_anel[i].y >= V21_FILA_Y - 5 && rec_anel[i].h >= 300.0f) poster_anel++;
-  CHECK(poster_anel >= 1, "V-01 gfx_anel ativo somente quando ajustes_borda_foco()=1");
-  test_borda_foco = 0;
+  CHECK(poster_anel == 0, "V-01 zero gfx_anel no poster em foco");
 
   /* Pilula clara h40 r12 6px abaixo da arte (y = 534 + 351 + 6 = 891) + hitbox inclui legenda (+46). */
   draw_step(16);
@@ -345,22 +331,25 @@ static void test_v01_and_decision_d(void) {
   send_key(SDLK_UP); CHECK(focus == 811, "V-01 ↑ da 1a fileira vai a 811");
   send_key(SDLK_LEFT); CHECK(vod_sidebar && focus == 800, "Decisao D: ← em 811 abre lateral");
   send_key(SDLK_RIGHT); CHECK(!vod_sidebar && focus == VOD_ITEM + 2, "Lateral → restaura cartao original");
-  float seg_x0 = v21_seg.x;
+  int novo;
+#define TIPO(i) foco_vivo_acha(&v21_capsula_tipo, i, &novo)->v
   int pg_before = pg_n;
   send_key(SDLK_UP); send_key(SDLK_RIGHT);
   CHECK(focus == 812 && !strcmp(screen, "vod-filmes"), "Decisao D: → em 811 move foco a 812 sem trocar tipo");
   draw_step(16);
-  CHECK(fabsf(v21_seg.x - seg_x0) < 0.5f, "Decisao D: indicador permanece no tipo aplicado ate OK");
+  CHECK(TIPO(0) == 1 && TIPO(1) == 0, "Decisao D: indicador permanece no tipo aplicado ate OK");
   send_key(SDLK_RETURN);
   CHECK(!strcmp(screen, "vod-series") && focus == 812 && pg_n == pg_before,
         "Decisao D: OK em 812 aplica Series, mantem foco e nao empilha pg_pilha");
-  draw_step(40);
-  CHECK(v21_seg.x > seg_x0 + 10.0f, "Decisao D: indicador desliza em direcao a Series com k=25/s");
+  anim_dt_quadro = .016f; anim_quadro_id++;
+  draw_step(16);
+  CHECK(TIPO(0) > .5f && TIPO(0) < 1 && TIPO(1) > 0 && TIPO(1) < .5f, "Decisao D: Series acende no lugar enquanto Filmes apaga");
+  anim_dt_quadro = 0;
   /* Reduzido: indicador vai direto ao destino no 1o quadro. */
   anim_politica_reduzida = 1;
   send_key(SDLK_LEFT); send_key(SDLK_RETURN);
   draw_step(16);
-  CHECK(!strcmp(screen, "vod-filmes") && fabsf(v21_seg.x - seg_x0) < 1.0f,
+  CHECK(!strcmp(screen, "vod-filmes") && TIPO(0) == 1 && TIPO(1) == 0,
         "Decisao D reduzido: indicador salta direto ao destino");
   anim_politica_reduzida = 0;
 }
@@ -634,12 +623,12 @@ static void test_series_v06_v09_vm7_and_case07(void) {
   count = 0; v21_serie_estado = 0; episodes_mode = 1;
   v21_nseasons = 2; v21_seasons[0] = 1; v21_seasons[1] = 2; selected_season = 2;
   draw_step(16);
-  char alt_str[48]; snprintf(alt_str, sizeof alt_str, i18n("Temporada %d"), 1);
-  CHECK(rec_has_txt(i18n("Escolha a temporada e o episódio e aperte OK")) && rec_has_txt(alt_str),
+  char alt_str[160]; snprintf(alt_str, sizeof alt_str, i18n("Escolha a temporada %d para ver os episódios disponíveis."), 1);
+  CHECK(rec_has_txt(alt_str),
         "V-09: temporada vazia com v21_nseasons>1 mostra orientacao de temporada alternativa");
   v21_nseasons = 1; v21_seasons[0] = 1; selected_season = 1;
   draw_step(16);
-  CHECK(!rec_has_txt(i18n("Escolha a temporada e o episódio e aperte OK")) &&
+  CHECK(!rec_has_txt(alt_str) &&
         rec_has_txt(i18n("Seu provedor define o conteúdo disponível.")),
         "V-09: temporada vazia com v21_nseasons==1 nao promete temporada alternativa inexistente");
 }
@@ -738,7 +727,7 @@ static void test_v10_and_v10b(void) {
   playing = 0;
 }
 
-/* 7. V-13 (Decisao B), V-14, V-15, V-16 (Caso 08 + R4), V-17, V-18 */
+/* 7. V-13 (eVFHV), V-14, V-15, V-16 (Caso 08 + R4), V-17, V-18 */
 static void test_states_v13_to_v18(void) {
   reset_vod_fixture();
   go("vod-filmes"); focus = VOD_ITEM;
@@ -789,7 +778,7 @@ static void test_states_v13_to_v18(void) {
   CHECK(!strcmp(screen, "vod-filmes") && focus == VOD_ITEM + 2,
         "V-17: Back em 804 retorna ao catalogo e cartao anteriores");
 
-  /* V-13 (Decisao B): catalogo carregando sem titulos -> esqueleto 214x321 passo 242 y549/984 + 0 arte residual. */
+  /* V-13 (eVFHV): catalogo carregando sem titulos -> esqueleto 186x270 passo 220 y554/962 + 0 arte residual. */
   clear_catalog(); vod_filter();
   go("vod-carregando");
   draw_step(16);
@@ -797,14 +786,14 @@ static void test_states_v13_to_v18(void) {
   /* Empate 200 ms ainda segura esqueleto; > 200 ms exibe. */
   draw_step(200); CHECK(v21_esq == 0.0f, "V-13/VM10: aos 200 ms exatos empate favorece conteudo");
   draw_step(1);   CHECK(v21_esq == 1.0f, "V-13/VM10: aos 201 ms exibe esqueleto");
-  int esq_549 = 0, esq_984 = 0;
+  int esq_554 = 0, esq_962 = 0;
   for (int i = 0; i < rec_cor_n; i++) {
-    if (fabsf(rec_cor[i].w - 214.0f) < 0.5f && fabsf(rec_cor[i].h - 321.0f) < 0.5f) {
-      if (fabsf(rec_cor[i].y - 549.0f) < 1.0f) esq_549++;
-      if (fabsf(rec_cor[i].y - 984.0f) < 1.0f) esq_984++;
+    if (fabsf(rec_cor[i].w - 186.0f) < 0.5f && fabsf(rec_cor[i].h - 270.0f) < 0.5f) {
+      if (fabsf(rec_cor[i].y - 554.0f) < 1.0f) esq_554++;
+      if (fabsf(rec_cor[i].y - 962.0f) < 1.0f) esq_962++;
     }
   }
-  CHECK(esq_549 >= 5 && esq_984 >= 5, "V-13 Decisao B: esqueleto usa 214x321 passo 242 nas fileiras y549 e y984");
+  CHECK(esq_554 == 8 && esq_962 == 8, "V-13 (eVFHV): esqueleto usa 186x270 passo 220 nas fileiras y554 e y962");
 
   /* V-15: falha sem titulos -> sem arte residual, nome real da fonte, «Sem conexão», foco 810. */
   snprintf(draft.name, sizeof draft.name, "Minha IPTV Real");
@@ -822,14 +811,16 @@ static void test_states_v13_to_v18(void) {
   go("vod-sem-catalogo");
   draw_step(16);
   CHECK(v21_ncam == 0 && focus == V21_ID_ADD_FONTE && rec_has_txt("Minha IPTV Real") &&
-        !rec_has_txt(i18n("Só TV ao vivo")) && !rec_has_txt(i18n("Só TV ao vivo nesta fonte")) && rec_has_txt(i18n("Indisponível")),
+        !rec_has_txt(i18n("Só TV ao vivo")) && !rec_has_txt(i18n("Sem filmes ou séries")) && !rec_has_txt(i18n("Só TV ao vivo nesta fonte")) && rec_has_txt(i18n("Indisponível")),
         "V-18 sem canais ao vivo: nome real da fonte, «Indisponível» e NUNCA «Só TV ao vivo»");
 
-  /* V-18 com canais ao vivo confirmados: mostra «Só TV ao vivo». */
+  /* V-18 (CTm1e) com canais ao vivo confirmados: título «Só TV ao vivo nesta fonte»
+   * e contagem «Sem filmes ou séries». */
   setup_guide_channels(3);
   draw_step(16);
-  CHECK(rec_has_txt(i18n("Só TV ao vivo")) && rec_has_txt(i18n("Só TV ao vivo nesta fonte")),
-        "V-18 com canais ao vivo confirmados: exibe «Só TV ao vivo»");
+  CHECK(rec_has_txt(i18n("Sem filmes ou séries")) && rec_has_txt(i18n("Só TV ao vivo nesta fonte")) &&
+        !rec_has_txt(i18n("Indisponível")),
+        "V-18 com canais ao vivo confirmados: exibe «Só TV ao vivo nesta fonte»");
 }
 
 /* 8. Caso 06 + Restauracao por identidade estavel + Categoria desaparecida + Invalidacao por perfil/geracao */
@@ -908,6 +899,35 @@ static void test_identity_restore_and_invalidation(void) {
         "R3 Kids: volta a aba Filmes com titulos");
 }
 
+/* 10. A ficha de um titulo novo nao herda nada da ficha anterior. */
+static void test_ficha_nova(void) {
+  reset_vod_fixture();
+  go("vod-filmes"); focus = VOD_ITEM + 1; draw_step(16); draw_advance(700, 20);
+  select_item(1); draw_step(16);
+  CHECK(!strcmp(screen, "vod-titulo") && focus == 0, "Ficha: abre na acao principal");
+  focus = 813; go("vod-busca");
+  select_item(3);
+  CHECK(!strcmp(screen, "vod-titulo") && focus == 0, "Ficha pela busca: foco na acao principal, nao em Buscar");
+  focus = 813; go("vod-busca"); go("vod-titulo");
+  CHECK(focus == 813, "Voltar a mesma ficha devolve o foco em Buscar");
+
+  /* A cena assentada do catalogo e a do titulo em foco: a ficha dele nao a
+   * troca, e a de outro titulo (toque, Kids) cruza para a arte dele. */
+  reset_vod_fixture();
+  go("vod-filmes"); focus = VOD_ITEM + vod_layout[1].start; draw_step(16); draw_advance(700, 20);
+  int hero = vod_slot(vod_hero), outro = hero == 2 ? 3 : 2;
+  select_item(hero); draw_step(16);
+  CHECK(v21_ncam == 1 && !strcmp(v21_cam[0].path, inventory[hero].backdrop), "Ficha do titulo em foco: mesma cena");
+  draw_advance(700, 20);
+  CHECK(v21_ncam == 1 && !strcmp(v21_cam[0].path, inventory[hero].backdrop), "Ficha do titulo em foco: a cena nao troca");
+  go("vod-filmes"); draw_step(16); draw_advance(700, 20);
+  select_item(outro); draw_step(16); draw_advance(700, 20);
+  CHECK(v21_ncam == 1 && !strcmp(v21_cam[0].path, inventory[outro].backdrop), "Ficha de outro titulo: a cena passa a ser a dele");
+  go("vod-series"); draw_step(16); draw_advance(700, 20);
+  select_item(17); draw_step(16); draw_advance(700, 20);
+  CHECK(v21_ncam == 1 && !strcmp(v21_cam[0].path, "backdrop_17.jpg"), "Pagina de outra serie: a cena passa a ser a dela");
+}
+
 int main(void) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
   const char *d = getenv("NUVIO_DADOS");
@@ -925,6 +945,7 @@ int main(void) {
   test_v10_and_v10b();
   test_states_v13_to_v18();
   test_identity_restore_and_invalidation();
+  test_ficha_nova();
 
   /* Limpeza para ASan/LSan 0 vazamentos */
   clear_catalog();

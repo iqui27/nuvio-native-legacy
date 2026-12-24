@@ -52,6 +52,8 @@
 enum { CEL_PARADO = 0, CEL_ESPERANDO, CEL_RECEBIDO, CEL_EXPIROU, CEL_FALHOU };
 
 int  celular_disponivel(void);
+// Quantos segundos o endereco aberto ainda vale (0 = nenhum).
+int  celular_restante_s(void);
 // Sobe o servidor com um token novo. `titulo` (ja traduzido ou nao: passa por
 // i18n aqui) vai para o cabecalho da pagina. 1 = no ar; 0 = sem rede/sem IP.
 // Thread do app (usa i18n).

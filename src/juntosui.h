@@ -99,6 +99,7 @@ float juntosui_shot_cinema(void);
 const char *juntosui_shot_ilha(void);
 void juntosui_shot_player(int sim);
 void juntosui_shot_folha(int idx, const char *const *nomes, int n);
+void juntosui_shot_amigo(int i, const char *id, const char *avatar);
 void juntosui_shot_bolhas(void);
 void juntosui_shot_camada(int c, int f);
 float juntosui_shot_entrada(void);
@@ -108,6 +109,7 @@ int juntosui_shot_camada_atual(void);
 void juntosui_shot_arte(const char *caminho);
 void juntosui_shot_contagem(int n);
 void juntosui_shot_reset(void);
+uint64_t juntosui_shot_relogio(void);   /* relogio interno da sala, em ms */
 void juntosui_shot_hora(const char *hhmm);
 void juntosui_shot_perfil(const char *inicial);
 void juntosui_shot_meta(const char *logoCaminho, const char *metaLinha);

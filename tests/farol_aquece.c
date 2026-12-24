@@ -72,6 +72,10 @@ static void carregaPerfil(void) {
   drenaTrab();                  // troca + dia-frio + fatias rodam no fio
 }
 
+static _Atomic int aqueceu;
+static pthread_t aqueceuFio;
+static void aqueceuTambem(void) { aqueceuFio = pthread_self(); aqueceu++; }
+
 int main(void) {
   DiarioEntrada e;
   FarolGosto g;
@@ -99,6 +103,18 @@ int main(void) {
   farolsinal_pasta(T_dir);
   farolsinal_iniciar();
   farolsinal_busca(fakeBusca);
+
+  // ---------- farolsinal_aquecer: a carga fria sai sem nenhum passo --------
+  farolsinal_aquecer(aqueceuTambem);
+  for (i = 0; i < 4000 && !aqueceu; i++) usleep(2000);
+  OK(aqueceu == 1, "aquecer roda o extra depois do diario");
+  OK(!pthread_equal(aqueceuFio, pthread_self()), "aquecer nao usa o fio que chama");
+  // A varredura de serie largada le o catalogo UMA vez por carga do modelo: na
+  // escolha de perfil ele ainda esta sendo montado, entao ela espera o passo.
+  usleep(60000);
+  OK(T_progLeu == 0, "aquecer nao gasta a varredura de largada");
+  drenaTrab();
+  OK(T_progLeu == 1, "a varredura de largada roda com o passo");
 
   // ---------- o passe do Diario alimenta o modelo no primeiro uso ----------
   zeraTudo(); notasApaga();

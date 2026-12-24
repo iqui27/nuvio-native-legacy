@@ -3,6 +3,14 @@
 #include "posplay.c"
 #undef main
 
+static void assertP5bGeometry(void) {
+  GfxRect card = cartaoP5b(NV_TELA_W, NV_TELA_H);
+  assert(fabsf(card.x - 752.0f) < 0.01f);
+  assert(fabsf(card.y - 625.0f) < 0.01f);
+  assert(fabsf(card.w - 1120.0f) < 0.01f);
+  assert(fabsf(card.h - 379.0f) < 0.01f);
+}
+
 static void abrirContagem(void) {
   posplay_fechar();
   aquecer(3600, 1);
@@ -16,6 +24,7 @@ static int pedir(void) {
   return r;
 }
 int main(void) {
+  assertP5bGeometry();
   assert(posplay_roteiro() == 0);
   // The reused suite ends on a special with a post-credits scene. Restore
   // this fixture's S5E3 before testing its S5E4 countdown.

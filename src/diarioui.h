@@ -35,6 +35,7 @@ void diarioui_teste_abrir_dias(void);
 void diarioui_teste_abrir_nota(void);
 void diarioui_teste_abrir_acoes(void);
 void diarioui_teste_abrir_sync(void);
+void diarioui_teste_sync_offline(int offline, long long ultima);
 void diarioui_teste_sync_sim(int temOverride, int ativo, const char *traktMsg,
                              int traktErr, int traktSync, const char *simklMsg,
                              int simklErr, int simklSync, int cofreErr, int cofreSync, int pend);

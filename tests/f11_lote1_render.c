@@ -8,6 +8,8 @@
 #include "marcacena.h"
 #include "estatvivoui.h"
 #include "perfis.h"
+#include "pausacom.h"
+#include "extras.h"
 #include "dados.h"
 #include "seekr.h"
 #include "intro.h"
@@ -36,11 +38,12 @@ enum { W = 1920, H = 1080 };
 static Uint32 mockNow = 200000u;
 static GLuint texBackdrop = 0;
 static char bdPath[1024] = "";
+static const char *arte;
 static GLuint texStrip[3] = { 0, 0, 0 };
 static GLuint texCap[5] = { 0, 0, 0, 0, 0 };
 static MkvCap capsFixture[5] = {
-  { 0.0,    "Cold Open" },
-  { 310.0,  "Despertar" },
+  { 0.0,    "Abertura" },
+  { 310.0,  "O elevador" },
   { 754.0,  "Refinamento de Macrodados" },
   { 1420.0, "Bem-estar" },
   { 2180.0, "Contingência" },
@@ -78,8 +81,11 @@ static void fxDescEpisodios(int idxItem, int temporada) {
 static void fxDescEpisodiosGarantir(int idxItem) { (void)idxItem; }
 static void fxSeekrPedirFonte(const SeekrFonte *f) { (void)f; }
 static void fxSeekprobeIniciar(const char *u, const char *h) { (void)u; (void)h; }
+// P3 usa artehero diretamente. Sem logo local, exiba o título em texto e
+// dispense o pedido virtual ao TMDB para manter as capturas offline.
+static int fxArteRemota(const char *url) { return strstr(url, "://") != NULL; }
 static void fxArteheroLogoIni(const CatItem *item) { (void)item; }
-static const char *fxArteheroLogo(const CatItem *item) { (void)item; return NULL; }
+static const char *fxArteheroLogo(const CatItem *item) { return item && item->logo[0] ? item->logo : NULL; }
 static const char *fxArteheroDestaque(const CatItem *item, int fonte, int dif) {
   (void)item; (void)fonte; (void)dif; return NULL;
 }
@@ -122,6 +128,17 @@ static const char *fxArteheroDestaque(const CatItem *item, int fonte, int dif) {
 static GLuint makeSceneTex(int tw, int th, int variant, const char *savePath) {
   unsigned char *px = malloc((size_t)tw * (size_t)th * 4u);
   assert(px != NULL);
+  // Opcional: a mesma arte local das pranchas, sem redistribuir imagens no repo.
+  if (arte) {
+    char caminho[1024];
+    if (variant) snprintf(caminho, sizeof caminho, "%s/images/f11/sev-cap%d.jpg", arte, variant);
+    else snprintf(caminho, sizeof caminho, "%s/componentes2.lib-assets-2/f01/severance-hero.jpg", arte);
+    SDL_Surface *src = IMG_Load(caminho);
+    SDL_Surface *dst = SDL_CreateRGBSurfaceWithFormatFrom(px, tw, th, 32, tw * 4, SDL_PIXELFORMAT_RGBA32);
+    assert(src && dst && SDL_BlitScaled(src, NULL, dst, NULL) == 0);
+    SDL_FreeSurface(dst);
+    SDL_FreeSurface(src);
+  } else {
   float cx = (variant % 3 == 0) ? 0.50f : (variant % 3 == 1 ? 0.38f : 0.62f);
   float warmHue = (variant == 1 || variant == 5) ? 1.0f : 0.0f;
   for (int y = 0; y < th; y++) {
@@ -162,6 +179,7 @@ static GLuint makeSceneTex(int tw, int th, int variant, const char *savePath) {
       px[idx + 2] = (unsigned char)ib;
       px[idx + 3] = 255;
     }
+  }
   }
   if (savePath && savePath[0]) {
     SDL_Surface *sf = SDL_CreateRGBSurfaceWithFormatFrom(
@@ -232,6 +250,25 @@ static void renderN(SDL_Window *win, int n, float dt) {
   }
 }
 
+// O decoder de PNG roda fora da thread de desenho. Espere o quadro inteiro,
+// sem avancar o relogio da simulacao nem antecipar os quadros de motion.
+static void aguardarArte(SDL_Window *win) {
+  for (int j = 0; j < 100; ++j) {
+    unsigned faltas = tex_n_falta;
+    renderN(win, 1, 0);
+    if (faltas == tex_n_falta) return;
+    SDL_Delay(5);
+  }
+  assert(!"arte pendente na captura F11");
+}
+
+static void teclaPausa(SDL_Keycode tecla) {
+  SDL_Event ev = {0};
+  ev.type = SDL_KEYDOWN;
+  ev.key.keysym.sym = tecla;
+  assert(pausao_evento(&ev) == PAUSAO_INTERNO);
+}
+
 static void writeFile(const char *dir, const char *name, const char *txt) {
   char p[1024];
   FILE *f;
@@ -242,13 +279,24 @@ static void writeFile(const char *dir, const char *name, const char *txt) {
   fclose(f);
 }
 
+static VideoSimulacao v;
 static void setupFixture(void) {
   CatItem c;
   memset(&c, 0, sizeof c);
   snprintf(c.imdb, sizeof c.imdb, "tt11280740");
   snprintf(c.tipo, sizeof c.tipo, "series");
   snprintf(c.titulo, sizeof c.titulo, "Severance");
-  snprintf(c.meta, sizeof c.meta, "2022 · Drama · Ficção · 16");
+  snprintf(c.meta, sizeof c.meta, "2022 · Drama · Ficção");
+  snprintf(c.classificacao, sizeof c.classificacao, "16");
+  if (arte) snprintf(c.logo, sizeof c.logo, "%s/componentes2.lib-assets-2/f01/severance-logo.png", arte);
+  snprintf(c.sinopse, sizeof c.sinopse, "O lado de fora de Mark descobre mais sobre Petey. A rebelião de Helly cresce, e uma sessão de bem-estar deixa Irving abalado.");
+  const char *nomes[] = {"Adam Scott", "Britt Lower", "Zach Cherry", "John Turturro", "Yul Vazquez"};
+  const char *papeis[] = {"Mark S.", "Helly R.", "Dylan G.", "Irving B.", "Participação especial"};
+  c.nElenco = 5;
+  for (int i = 0; i < c.nElenco; ++i) {
+    snprintf(c.elenco[i].nome, sizeof c.elenco[i].nome, "%s", nomes[i]);
+    snprintf(c.elenco[i].papel, sizeof c.elenco[i].papel, "%s", papeis[i]);
+  }
   if (bdPath[0]) snprintf(c.backdrop, sizeof c.backdrop, "%s", bdPath);
   c.temporada = 1;
   c.episodio = 4;
@@ -263,6 +311,8 @@ static void setupFixture(void) {
       snprintf(eps[i].nome, sizeof eps[i].nome, "Episódio %d", i + 1);
     }
     snprintf(eps[3].nome, sizeof eps[3].nome, "O Você Que Você É");
+    eps[3].notaImdb = 86;
+    eps[3].nota = 84;
     snprintf(eps[4].nome, sizeof eps[4].nome, "A Sinistra Barbárie da Óptica e Design");
     cat_definir_episodios(0, eps, 5);
   }
@@ -272,12 +322,16 @@ static void setupFixture(void) {
   player_erro_fonte();
   player_limpar_erro_fonte();
 
-  VideoSimulacao v;
   memset(&v, 0, sizeof v);
   v.largura = 3840;
   v.altura = 2160;
   v.dv = 1;
   v.atmos = 1;
+  v.nAudio = 1;
+  v.audio[0].canais = 6;
+  snprintf(v.audio[0].idioma, sizeof v.audio[0].idioma, "en");
+  snprintf(v.audio[0].rotulo, sizeof v.audio[0].rotulo, "Inglês 5.1");
+  v.bufferFim = 1786.0;
   v.aceita = 1;
   v.pronto = 1;
   v.tocando = 1;
@@ -287,6 +341,7 @@ static void setupFixture(void) {
   video_simular(&v);
   player_shot_tocou("fixture://severance-s01e04.mp4", 1122.0, 3430.0);
   player_shot_video(1);
+  player_shot_quadro_cru(1); // O plano de vídeo real não recebe a sombra de repouso de GFX_CARD.
   intro_shot_definir(NULL, 0);
   parental_shot(NULL, NULL, 0);
   player_shot_thumbs(texStrip[1], texStrip[0], texStrip[2], texCap, 5);
@@ -297,6 +352,9 @@ int main(int argc, char **argv) {
   const char *outDir = argc > 1 ? argv[1] : "/home/ubuntu/nuvio-capturas-privado/fluxo11-lote1";
   const char *dados = getenv("NUVIO_DADOS");
   assert(dados && dados[0]);
+  arte = getenv("NUVIO_F11_ARTE");
+  if (arte && !*arte) arte = NULL;
+  artehero_definir_falhou(fxArteRemota);
 
   writeFile(dados, "ajustes.txt",
             "idioma 0\n"
@@ -313,7 +371,7 @@ int main(int argc, char **argv) {
             "marcarCenaLocal 0\n"
             "oQuePerdiLocal 0\n");
   writeFile(dados, "gemini.txt", "AIzaSyTestKeyForLote1RenderCapture\n");
-  writeFile(dados, "perfis.txt", "1\t0\t1\t0\t#2E7CF6\tAna\t\t\t0\n");
+  writeFile(dados, "perfis.txt", "1\t0\t1\t0\t#403478\tAna\t\t\t0\n");
   writeFile(dados, "perfil.txt", "1\n");
   {
     MarcaCena mc[3] = {
@@ -356,8 +414,12 @@ int main(int argc, char **argv) {
   assert(gfx_iniciar());
   assert(txt_iniciar("deploy/app", 1));
   tex_iniciar(64);
-  gfx_icones_dir("deploy/app/art");
-  badges_carregar("deploy/app/art");
+  char *dirArte = realpath("deploy/app/art", NULL);
+  assert(dirArte);
+  gfx_icones_dir(dirArte);
+  badges_carregar(dirArte);
+  extras_carregar(dirArte);
+  free(dirArte);
 
   ajustes_dir(dados);
   ajustes_iniciar();
@@ -365,6 +427,9 @@ int main(int argc, char **argv) {
   gpun_definir_nivel(0);
   ajustes_shot_valor("escalaTextoLocal", 2);
   ajustes_shot_valor("chaptersKindsLocal", 7);
+  // A linha de formato da prancha F11-02 (o padrao de fabrica segue nas marcas).
+  ajustes_shot_valor("plrFormatoLocal", PLR_FMT_TEXTO);
+  ajustes_shot_valor("plrFormatoPosLocal", PLR_POS_ABAIXO);
   ajustes_shot_valor("seekrLocal", 0);
   ajustes_shot_valor("seekrFitaLocal", 0);
   ajustes_shot_valor("classifPlayerLocal", 1);
@@ -387,9 +452,7 @@ int main(int argc, char **argv) {
 
   snprintf(bdPath, sizeof bdPath, "%s/backdrop_corridor.png", dados);
   texBackdrop = makeSceneTex(1920, 1080, 0, bdPath);
-  texStrip[0] = makeSceneTex(384, 216, 1, NULL);
-  texStrip[1] = makeSceneTex(384, 216, 2, NULL);
-  texStrip[2] = makeSceneTex(384, 216, 3, NULL);
+  for (int i = 0; i < 3; i++) texStrip[i] = makeSceneTex(384, 216, i + 2, NULL);
   for (int i = 0; i < 5; i++) texCap[i] = makeSceneTex(384, 216, i + 1, NULL);
 
   setupFixture();
@@ -427,9 +490,10 @@ int main(int argc, char **argv) {
     snprintf(fn, sizeof fn, "after-f11-01-L5ZDt-%s.png", m);
     savePng(win, outDir, "", fn);
 
-    // F11-02: P1 OSD + 6-action IXmfO row + segmented bar + Island
+    // F11-02: P1 OSD + 6-action k4vOg row + segmented bar + Island
     player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 0, 0);
     renderN(win, 30, 1.0f / 60.0f);
+    aguardarArte(win);
     snprintf(fn, sizeof fn, "after-f11-02-wAFLe-%s.png", m);
     savePng(win, outDir, "", fn);
 
@@ -446,6 +510,7 @@ int main(int argc, char **argv) {
       assert(gfx_modal_blur_w == 480 && gfx_modal_blur_h == 270);
       assert(gfx_modal_blur_passadas <= 2);
     }
+    aguardarArte(win);
     snprintf(fn, sizeof fn, "after-f11-03-suuRr-%s.png", m);
     savePng(win, outDir, "", fn);
     player_shot_opcoes(mockNow, 0, 0, 0);
@@ -460,7 +525,7 @@ int main(int argc, char **argv) {
     savePng(win, outDir, "", fn);
     player_shot_buscando(0);
 
-    // F11-05: P2b Chapters row (focused 3 · Relatorio Matinal @ 12:34, playback 18:42 / 57:10)
+    // F11-05: P2b Chapters row (focused 3 · Refinamento de Macrodados @ 12:34)
     player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 1, 0);
     player_shot_capitulos(mockNow, capsFixture, 5, 1, 2);
     renderN(win, 30, 1.0f / 60.0f);
@@ -471,8 +536,9 @@ int main(int argc, char **argv) {
     // F11-06: P6d Technical toast in Island, zero top veil
     player_shot_esconder();
     renderN(win, 25, 1.0f / 60.0f);
-    player_shot_toast(mockNow, "Dolby Vision não abriu nesta fonte. Continuando em HDR10.", "aj_sparkles", 1, 0);
+    player_shot_toast(mockNow, i18n("Conexão caiu, reconectando…"), "aj_info", 0, 0);
     renderN(win, 35, 1.0f / 60.0f);
+    aguardarArte(win);
     snprintf(fn, sizeof fn, "after-f11-06-j2Y4s-%s.png", m);
     savePng(win, outDir, "", fn);
     toastAte = 0; toastTexto[0] = 0;
@@ -592,10 +658,102 @@ int main(int argc, char **argv) {
   ajustes_shot_valor("animacoes", 0);
   fclose(lf);
 
+  // P3 completo: o elenco vem desligado de fábrica; a prancha mostra ele ligado.
+  assert(ajustes_shot_valor("pausaElencoLocal", 0));
+  assert(ajustes_pausa_elenco());
+  assert(ajustes_shot_valor("notaEpisodio", 3));
+  for (int mi = 0; mi < 2; ++mi) {
+    char fn[128];
+    PcComentario comentarios[6] = {0};
+    for (int j = 0; j < 6; ++j) {
+      snprintf(comentarios[j].texto, sizeof comentarios[j].texto, "A cena da festa do waffle me fez voltar duas vezes. Melhor episódio da temporada até agora, e o final acerta em cheio.");
+      snprintf(comentarios[j].autor, sizeof comentarios[j].autor, "marcus.l");
+      snprintf(comentarios[j].lingua, sizeof comentarios[j].lingua, "pt");
+      comentarios[j].nota = 9;
+      comentarios[j].curtidas = 214;
+    }
+    ajustes_definir_vidro(mi == 0);
+    v.tocando = 0;
+    video_simular(&v);
+    player_shot_buscando(0);
+    player_shot_estado(mockNow, 1122, 3430, 0, PLR_PLAY, 0, 0);
+    player_shot_esconder();
+    renderN(win, 3, 1.0f / 60.0f);
+    pausacom_definir_teste(comentarios, 6);
+    mockNow += 4100;
+    player_shot_engasgos(mockNow, 3);
+    renderN(win, 36, 1.0f / 60.0f);
+    assert(pausao_visivel());
+    aguardarArte(win);
+    snprintf(fn, sizeof fn, "after-f11-07-Mk2B6-%s.png", mats[mi]);
+    savePng(win, outDir, "", fn);
+    assert(ajustes_shot_valor("relogioTelaLocal", 1));
+    renderN(win, 36, 1.0f / 60.0f);
+    assert(!ajustes_relogio_ligado());
+    snprintf(fn, sizeof fn, "after-f11-08-GGqW3-%s.png", mats[mi]);
+    savePng(win, outDir, "", fn);
+    assert(ajustes_shot_valor("relogioTelaLocal", 0));
+    teclaPausa(SDLK_UP);
+    renderN(win, 30, 1.0f / 60.0f);
+    assert(pausao_foco_zona() == PAUSAO_FOCO_SENSE);
+    snprintf(fn, sizeof fn, "m5-sense-%s.png", mats[mi]);
+    savePng(win, outDir, "motion", fn);
+    teclaPausa(SDLK_RIGHT);
+    renderN(win, 30, 1.0f / 60.0f);
+    assert(pausao_foco_zona() == PAUSAO_FOCO_COM);
+    snprintf(fn, sizeof fn, "m5-comentario-%s.png", mats[mi]);
+    savePng(win, outDir, "motion", fn);
+    teclaPausa(SDLK_DOWN);
+    for (int j = 0; j < 4; ++j) teclaPausa(SDLK_RIGHT);
+    teclaPausa(SDLK_RETURN);
+    renderN(win, 45, 1.0f / 60.0f);
+    assert(pausao_ambiente_ativo());
+    aguardarArte(win);
+    snprintf(fn, sizeof fn, "after-f11-09-hcBxI-%s.png", mats[mi]);
+    savePng(win, outDir, "", fn);
+    teclaPausa(SDLK_RETURN);
+    v.tocando = 1;
+    video_simular(&v);
+    player_shot_estado(mockNow, 1122, 3430, 1, PLR_PLAY, 0, 0);
+    renderN(win, 20, 1.0f / 60.0f);
+  }
+  // F11-25: pergunta Retomar W1WJJ (840 px, y=398, 18:42 de 57:10).
+  for (int mi = 0; mi < 2; ++mi) {
+    char fn[128];
+    ajustes_definir_vidro(mi == 0);
+    player_shot_estado(mockNow, 1122.0f, 3430.0f, 0, PLR_PLAY, 0, 0);
+    player_shot_ep(1, 4, "O Você Que Você É", "57:10");
+    player_shot_retomar(mockNow, 1122.0, 3430.0, 0);
+    renderN(win, 30, 1.0f / 60.0f);
+    aguardarArte(win);
+    snprintf(fn, sizeof fn, "after-f11-25-j9ADu5-%s.png", mats[mi]);
+    savePng(win, outDir, "", fn);
+  }
+
+  // F11-26: o botão de pular aparece sozinho, com o OSD recolhido.
+  for (int mi = 0; mi < 2; ++mi) {
+    char fn[128];
+    IntroTrecho abertura = {20, 96, INTRO_ABERTURA, 0, 0};
+    ajustes_definir_vidro(mi == 0);
+    v.pos = 25;
+    video_simular(&v);
+    player_shot_estado(mockNow, 25, 3430, 1, PLR_PLAY, 0, 0);
+    player_shot_esconder();
+    intro_shot_definir(&abertura, 1);
+    // Passos largos: o botão some por relógio de parede e 30 quadros podem demorar mais que ele.
+    renderN(win, 9, 0.05f);
+    assert(skipAnim > 0.95f && !visivel);
+    aguardarArte(win);
+    snprintf(fn, sizeof fn, "after-f11-26-N6zH1H-%s.png", mats[mi]);
+    savePng(win, outDir, "", fn);
+  }
   glDeleteTextures(1, &texBackdrop);
   glDeleteTextures(3, texStrip);
   glDeleteTextures(5, texCap);
   player_shot_video(0);
+  tex_encerrar();
+  txt_encerrar();
+  gfx_encerrar();
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(win);
   SDL_Quit();

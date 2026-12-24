@@ -20,6 +20,7 @@
 #include "horafmt.h"
 #include "idioma.h"
 #include "layout.h"
+#include "modal21.h"
 #include "perfiltv.h"
 #include "plrui.h"
 #include "ponteiro.h"
@@ -48,7 +49,7 @@
 #define ICONE         44.0f
 #define ABRIR_MS     320.0f
 #define FECHAR_MS    180.0f
-#define PAGINA_MS    420.0f
+#define PAGINA_MS    320.0f
 // A previa: 4,2 s por cena, 0,55 s de passagem.
 #define CENAS          3
 #define CICLO_S        4.2f
@@ -527,7 +528,7 @@ static void rodape(float y0, float a) {
     r.h = prim ? BOTAO_H_PRIMARIO : BOTAO_H_SECUNDARIO;
     r.x = xd - r.w;
     r.y = yBase - BOTAO_H_PRIMARIO * 0.5f - r.h * 0.5f;
-    botao_pilula(r, rot[i], NULL, foco == i ? 1.0f : 0.0f, prim, 0, a);
+    botao_pilula(r, rot[i], NULL, modal21_foco(&foco, i, foco == i), prim, 0, a);
     if (aberto) ponteiro_alvo(r.x, r.y, r.w, r.h, ptFoco, NULL, i, 0);
     xd = r.x - BOTAO_GAP;
   }
@@ -565,8 +566,8 @@ static void desenharCorpo(void) {
     gfx_cor((GfxRect){ N_X + N_PAD, y0 + N_PAD, PV_W, PV_H }, PV_RAIO / PV_H, 0.052f, 0.055f, 0.064f, 0.55f * sai3(pag) * a); // vidro-ok: fade veil over the preview
 
   { float p = sai3(pag);
-    paginaNovidades(y0, a * (1.0f - anim_clamp(pag * 1.6f, 0.0f, 1.0f)), -28.0f * p);
-    paginaApoio(y0, a * anim_clamp((pag - 0.35f) / 0.65f, 0.0f, 1.0f), 28.0f * (1.0f - p)); }
+    paginaNovidades(y0, a * (1.0f - anim_clamp(pag / 0.42f, 0.0f, 1.0f)), -28.0f * p);
+    paginaApoio(y0, a * anim_clamp((pag - 0.38f) / 0.62f, 0.0f, 1.0f), 28.0f * (1.0f - p)); }
   rodape(y0, a);
 }
 

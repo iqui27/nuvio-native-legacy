@@ -4,6 +4,7 @@
 #ifndef NV_MODAL21_H
 #define NV_MODAL21_H
 #include <SDL2/SDL.h>
+#include "focovivo.h"
 #include "gfx.h"
 #include "nv_tokens.h"
 
@@ -20,6 +21,21 @@
 
 #define MODAL21_PERGUNTA_W       840.0f
 #define MODAL21_FOLHA_W          640.0f
+// Topo comum das Perguntas (840) e das Folhas (640) do Fluxo 09: margem interna,
+// avatar de 36, fio de 20 e o texto 64 abaixo do comeco do cabecalho.
+#define MODAL21_PERGUNTA_PAD     48.0f
+#define MODAL21_FOLHA_PADX       32.0f
+#define MODAL21_FOLHA_DIR        22.0f   // a direita da folha: o avatar e a coluna de acoes
+#define MODAL21_FOLHA_BOTAO_FOLGA 8.0f   // na folha o rotulo tem 32 de cada lado, nao 28
+#define MODAL21_FOLHA_PADY       12.0f
+#define MODAL21_FOLHA_BASE       32.0f
+#define MODAL21_CAB_H            64.0f
+#define MODAL21_CAB_AVATAR       36.0f
+#define MODAL21_CAB_VAO          14.0f
+#define MODAL21_ACOES_VAO        40.0f
+#define MODAL21_LINHA            29.0f
+// `inicial` de modal21_cabecalho: guarda o lugar do avatar para quem o desenha.
+#define MODAL21_AVATAR_RESERVA   " "
 #define MODAL21_FOLHA_LISTA_W    760.0f
 #define MODAL21_FOLHA_MARGEM     48.0f
 #define MODAL21_FOLHA_TOPO       31.0f
@@ -27,7 +43,8 @@
 enum {
   MODAL21_BTN_NORMAL = 0,
   MODAL21_BTN_PERIGO = 1,
-  MODAL21_BTN_DESABILITADO = 2
+  MODAL21_BTN_DESABILITADO = 2,
+  MODAL21_BTN_FOCO_BRANCO = 3
 };
 
 enum {
@@ -95,8 +112,23 @@ typedef struct {
 
 // Standardized 56 px pill button (D25: 700 focused / 500 rest; COMP-1: no rest surface).
 float modal21_botao_largura(const char *rotulo, const char *icone);
+// O foco acende e apaga no lugar: `focado` 0/1 vira mola por botao. `_f` recebe o
+// valor pronto de quem ja anima o foco (ou troca de rotulo com o botao aceso).
+#define MODAL21_FOCO_K           17.0f
+static inline float modal21_foco(const void *dono, int item, int focado) {
+  return foco_vivo_k(dono, item, focado, MODAL21_FOCO_K);
+}
+// Quanto da tinta de foco em `f`: a virada fica no meio da placa, para o rotulo
+// nunca passar quadros na mesma cor dela.
+static inline float modal21_tinta(float f) {
+  float u = (f - 0.42f) / 0.16f;
+  u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
+  return u * u * (3.0f - 2.0f * u);
+}
 float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
                     int focado, int estilo, float a);
+float modal21_botao_f(GfxRect r, const char *rotulo, const char *icone,
+                      float f, int estilo, float a);
 
 // Split up to N button widths inside `areaW`. Uses equal columns when all natural
 // widths fit inside `avail / n`, distributes slack when `sum <= avail`, and shrinks
@@ -156,6 +188,20 @@ static inline void modal21_botoes_caber(float areaW, int n, const float *natW, f
   modal21_botoes_dividir(areaW, n, natW, outW);
 }
 
+// Rows for buttons whose label must not be cut (poll options): fills each row with
+// natural widths and moves on to the next when the button does not fit. Writes the
+// row of each button in `linha` and returns how many rows there are.
+static inline int modal21_botoes_linhas(float areaW, int n, const float *natW, int *linha) {
+  int l = 0;
+  float x = 0.0f;
+  for (int i = 0; i < n; i++) {
+    if (x > 0.0f && x + natW[i] > areaW) { l++; x = 0.0f; }
+    linha[i] = l;
+    x += natW[i] + MODAL21_BOTAO_GAP;
+  }
+  return l + 1;
+}
+
 // P6: two-step confirmation button (safe initial focus, 3 s hairline, repeat-proof).
 void  modal21_p6_resetar(Modal21P6 *p);
 int   modal21_p6_foco(Modal21P6 *p, int focado);
@@ -189,6 +235,13 @@ void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a);
 void modal21_desenhar_fundo(GfxRect tela, GfxRect box, float raioPx, float a);
 GfxRecorteAnt modal21_p5_recorte_iniciar(const Modal21P5 *m);
 void          modal21_p5_recorte_encerrar(GfxRecorteAnt ant);
+GfxRecorteAnt modal21_p5_conteudo_iniciar(const Modal21P5 *m);
+void          modal21_p5_conteudo_encerrar(GfxRecorteAnt ant);
+
+// Margem direita do cabecalho: a Folha de 640 encosta o avatar a 22 da borda.
+static inline float modal21_cab_dir(GfxRect box, float padX) {
+  return box.w <= MODAL21_FOLHA_W && padX == MODAL21_FOLHA_PADX ? MODAL21_FOLHA_DIR : padX;
+}
 
 // Modal / sheet header with title on the left and single clock + profile badge on the right.
 float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
@@ -199,6 +252,19 @@ void modal21_desenhar_erro_rotulos(GfxRect box, const char *titulo, const char *
                                    const char *rot0, const char *rot1, int foco, float a);
 
 // Shared motion helpers for C2-C5 state crossfades (160 ms) and breathing dot (A6).
+// Troca de conteudo no mesmo lugar: o de antes apaga em 80 ms e o novo acende
+// em 160, com 40 de sobreposicao (nem quadro vazio, nem dois textos legiveis).
+// `ms` conta desde a troca; terminou em MODAL21_TROCA_MS.
+#define MODAL21_TROCA_MS 200.0f
+static inline void modal21_troca(float ms, float *sai, float *entra) {
+  *sai = 1.0f - anim_suave(anim_clamp(ms / 80.0f, 0.0f, 1.0f));
+  *entra = anim_suave(anim_clamp((ms - 40.0f) / 160.0f, 0.0f, 1.0f));
+}
+// Passo do relogio da troca, em ms. Reduzido: a mesma fusao inteira em 120 ms.
+static inline float modal21_troca_passo(float dt, int reduzida) {
+  float ms = dt > 0.0f ? dt * 1000.0f : 0.0f;
+  return reduzida ? ms * MODAL21_TROCA_MS / (float)NV_MOTION_FADE_REDUCED_MS : ms;
+}
 float modal21_crossfade(float tMs, float durMs, int reduzida);
 float modal21_pulso(Uint32 agora, int reduzida);
 

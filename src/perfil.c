@@ -7,12 +7,14 @@
 #include "idioma.h"
 #include "idiomacod.h"
 #include "anim.h"
+#include "focovivo.h"
 #include "f07_motion.h"
 #include "f07_hubdiario.h"
 #include "diarioui.h"
 #include "gfx.h"
 #include "layout.h"
 #include "text.h"
+#include "fluxo00_ui.h"
 #include "tex_cache.h"
 #include "ajustes.h"
 #include "ponteiro.h"
@@ -39,6 +41,7 @@
 #include "companion.h"
 #include "companionui.h"
 
+#include "artechega.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -255,7 +258,6 @@ static PerfilSono sonoPedido;
 static float entrada;
 static F07Seg vistaT;          // T2: Visao geral / Sobre voce / Mapa
 static int vistaDe, vistaPara;
-static float segSelAnim;       // pilula de foco do segmentado Visao geral | Sobre voce (mola k=25)
 static float doorFocoMola[4];
 static float tCena;
 static char chaveFocoBuf[96];
@@ -288,15 +290,16 @@ static void tokRgbInt(uint32_t tok, int *r, int *g, int *b, int *a) {
   *a = (int)(tok & 255u);
 }
 
-static TxtEstilo papelHero(void)    { return txt_papel(NV_TXT_HERO_SIZE, NV_TXT_HERO_WEIGHT); }
-static TxtEstilo papelDisplay(void) { return txt_papel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT); }
-static TxtEstilo papelTitle(void)   { return txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT); }
-static TxtEstilo papelBodyL(void)   { return txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT); }
-static TxtEstilo papelBody(void)    { return txt_papel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT); }
-static TxtEstilo papelCap(void)     { return txt_papel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT); }
-static TxtEstilo papelCapB(void)    { return txt_papel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT); }
-static TxtEstilo papelMin(void)     { return txt_papel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT); }
-static TxtEstilo papelMetric(void)  { return txt_papel(NV_TXT_METRIC_SIZE, NV_TXT_METRIC_WEIGHT); }
+// As pranchas do Fluxo 07 usam a Inter de texto, como Comunidade, Trava e
+// Assistir Juntos ja usam; a Display estreitava as frases e mudava as quebras.
+static TxtEstilo papelHero(void)    { return F00_TXT(HERO); }
+static TxtEstilo papelDisplay(void) { return F00_TXT(DISPLAY); }
+static TxtEstilo papelTitle(void)   { return F00_TXT(TITLE); }
+static TxtEstilo papelBodyL(void)   { return F00_TXT(BODY_L); }
+static TxtEstilo papelBody(void)    { return F00_TXT(BODY); }
+static TxtEstilo papelCap(void)     { return F00_TXT(CAPTION); }
+static TxtEstilo papelMin(void)     { return F00_TXT(MIN); }
+static TxtEstilo papelMetric(void)  { return F00_TXT(METRIC); }
 
 static float escreverTok(TxtEstilo e, const char *s, uint32_t tok,
                          float x, float y, float maxW, float alpha) {
@@ -833,45 +836,32 @@ static void doorSuperficieFoco(GfxRect r, float f, float alpha) {
   if (ajustes_vidro()) gfx_anel(r, PF_DOOR_R / r.h, 1.0f, 1, 1, 1, 0.12f * f * alpha);
 }
 
+// A mesma linha nas duas tintas: a de repouso cede a do acento pela entrada do foco.
+static uint32_t tintaSobreFoco(void) { return ajustes_tinta_foco() < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK; }
+static void escreverFoco(TxtEstilo e, const char *s, uint32_t repouso, float f, float x, float y, float w, float a) {
+  if (f < 0.995f) escreverTokBruta(e, s, repouso, x, y, w, a * (1.0f - f));
+  if (f > 0.005f) escreverTokBruta(e, s, tintaSobreFoco(), x, y, w, a * f);
+}
 static void pillBotao(GfxRect r, const char *rotulo, const char *icone,
                       int foco, float alpha) {
-  float x = r.x;
-  float a = alpha;
-  foco = foco && hubComFoco();
-  if (foco) {
-    plrui_pilula_foco(r, a);
-  } else if (!icone && ajustes_vidro()) {
-    corTok(r, .5f, NV_C_GLASS_CHIP, a);
-    gfx_anel(r, .5f, 1.f, GFX_TOK_RGB(NV_C_GLASS_HIGHLIGHT), GFX_TOK_A(NV_C_GLASS_HIGHLIGHT) * a);
-  } else if (ajustes_vidro()) {
-    plrui_material_plano(r, r.h * 0.5f, a);
-  } else {
-    corTok(r, 0.5f, NV_C_SOLID_CHIP, a);
+  float a = alpha, f = foco_vivo(rotulo, 0, foco && hubComFoco());
+  if (f < 0.995f) {
+    corTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.0f - f));
+    gfx_anel(r, .5f, 1.f, GFX_TOK_RGB(NV_C_GLASS_HIGHLIGHT), GFX_TOK_A(NV_C_GLASS_HIGHLIGHT) * a * (1.0f - f));
   }
-  {
-    int ink = foco ? ajustes_tinta_foco() : 243;
-    float cx = x + 22.0f;
-    float cy = r.y + r.h * 0.5f;
-    if (icone && icone[0]) {
-      gfx_icone((GfxRect){ cx, cy - 10.0f, 20.0f, 20.0f }, icone,
-                (float)ink / 255.0f, (float)ink / 255.0f, (float)ink / 255.0f, a);
-      cx += 28.0f;
-    }
-    uint32_t cInk = foco ? (ink < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK) : NV_C_GLASS_FG;
-    if (!icone) {
-      float texto = (float)txt_largura_familia(papelBodyL(), rotulo, txt_fonte_interface());
-      escreverTokBruta(papelBodyL(), rotulo, cInk, x + (r.w - texto) * .5f,
-                       r.y + (r.h - NV_R_PANEL) * .5f, r.w, a);
-    } else {
-      escreverTok(papelBody(), rotulo, cInk, cx, r.y + (r.h - 24.0f) * 0.5f,
-                  r.w - (cx - r.x) - 16.0f, a);
-    }
-  }
+  if (f > 0.005f) plrui_pilula_foco(r, a * f);
+  float ink = anim_mistura(243.0f, (float)ajustes_tinta_foco(), f) / 255.0f;
+  float texto = (float)txt_largura_familia(papelBodyL(), rotulo, txt_fonte_interface());
+  float vaoIc = icone && icone[0] ? 34.0f : 0.0f;   // icone de 24 e o vao
+  float cx = r.x + (r.w - texto - vaoIc) * .5f;
+  if (vaoIc > 0.0f)
+    gfx_icone((GfxRect){ cx, r.y + (r.h - 24.0f) * .5f, 24.0f, 24.0f }, icone, ink, ink, ink, a);
+  escreverFoco(papelBodyL(), rotulo, NV_C_GLASS_FG, f, cx + vaoIc, r.y + (r.h - NV_R_PANEL) * .5f, r.w, a);
 }
 
 static float pillBotaoLargura(const char *rotulo, const char *icone) {
-  float w = 44.0f + (float)txt_largura_familia(papelBody(), rotulo, txt_fonte_interface());
-  if (icone && icone[0]) w += 28.0f;
+  float w = 2.0f * NV_R_PANEL + (float)txt_largura_familia(papelBodyL(), rotulo, txt_fonte_interface());
+  if (icone && icone[0]) w += 34.0f;
   return w < 120.0f ? 120.0f : w;
 }
 
@@ -971,7 +961,7 @@ static void desenharCabecalhoPerfil(Uint32 agora, float a) {
                              NV_C_GLASS_FG_66, ox, oy, 200.0f, a);
     }
   } else {
-    gfx_icone((GfxRect){ ox, oy + 1.0f, 18.0f, 18.0f }, "aj_book-open", fr, fg, fb, fa * a);
+    gfx_icone((GfxRect){ ox, oy + 1.0f, 18.0f, 18.0f }, "aj_hard-drive", fr, fg, fb, fa * a);
     ox += 24.0f;
     ox += escreverTok(papelCap(), i18n("Diário local"), NV_C_GLASS_FG_66, ox, oy, 300.0f, a);
   }
@@ -1041,14 +1031,13 @@ static void focoMesAlvo(int a, int b) {
 
 static void desenharLinhaControles(float a, float segY) {
   const char *tabs[2] = { "Visão geral", "Sobre você" };
-  float segSel = segSelAnim;
   int emSeg = (pagAtual == 0 && focoZ1 == Z1_SEG) ||
               (pagAtual == 1 && !mapaAberto && focoZ2 == Z2_SEG) ||
               (pagAtual == 1 && mapaAberto && emMapaSeg);
-  float ed = (emSeg && hubComFoco()) ? 1.0f : 0.0f;
 
   if (!mapaAberto) {
-    int emMes = hubComFoco() && ((pagAtual == 0 && focoZ1 == Z1_MES) || (pagAtual == 1 && focoZ2 == Z2_MES));
+    float fMes = foco_vivo(&segIdx, 2, hubComFoco() && ((pagAtual == 0 && focoZ1 == Z1_MES) || (pagAtual == 1 && focoZ2 == Z2_MES)));
+    float seta = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), 1.0f, fMes);
     int noLim = mesNoLimite(mesSelAno, mesSelMes);
     const char *per = dados.periodo[0] ? dados.periodo : "...";
     float mx = PF_MES_X;
@@ -1058,17 +1047,15 @@ static void desenharLinhaControles(float a, float segY) {
     float hr, hg, hb, ha;
     tokRgba(NV_C_GLASS_FG, &hr, &hg, &hb, &ha);
 
-    if (emMes) {
-      GfxRect pill = { mx, my, totW, PF_MES_BTN };
-      if (ajustes_vidro()) corTok(pill, 0.5f, NV_C_GLASS_ROW_FOCUS, a);
-      else corTok(pill, 0.5f, NV_C_SOLID_ROW_FOCUS, a);
-    }
-    gfx_icone((GfxRect){ mx + 18.0f, my + 18.0f, 20.0f, 20.0f }, "pl_chevron-left",
-              hr, hg, hb, (emMes ? 1.0f : 0.65f) * a);
+    if (fMes > 0.005f)
+      corTok((GfxRect){ mx, my, totW, PF_MES_BTN }, 0.5f, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a * fMes);
+    gfx_icone((GfxRect){ mx + 16.0f, my + 16.0f, 24.0f, 24.0f }, "pl_chevron-left",
+              hr, hg, hb, seta * a);
     escreverTokBruta(papelBodyL(), per, NV_C_GLASS_FG,
                      mx + PF_MES_BTN + PF_SEG_PAD, my + 14.0f, 260.0f, a);
-    gfx_icone((GfxRect){ mx + PF_MES_BTN + 16.0f + (float)lw + 18.0f, my + 18.0f, 20.0f, 20.0f },
-              "pl_chevron-right", hr, hg, hb, (noLim ? 0.25f : (emMes ? 1.0f : 0.65f)) * a);
+    gfx_icone((GfxRect){ mx + PF_MES_BTN + 16.0f + (float)lw + 16.0f, my + 16.0f, 24.0f, 24.0f },
+              "pl_chevron-right", hr, hg, hb,
+              (noLim ? GFX_TOK_A(NV_C_GLASS_FG_45) : seta) * a);
 
     alvoHub(mx, my, PF_MES_BTN, PF_MES_BTN, focoMesAlvo, cliqueMes, -1, 0);
     if (!noLim) alvoHub(mx + totW - PF_MES_BTN, my, PF_MES_BTN, PF_MES_BTN, focoMesAlvo, cliqueMes, 1, 0);
@@ -1076,7 +1063,7 @@ static void desenharLinhaControles(float a, float segY) {
   }
 
   // As áreas do ponteiro e as duas placas seguem os mesmos rótulos.
-  // O foco se move com a mola. A seleção acompanha a troca de aba em T2.
+  // O foco acende no lugar em cada aba; a seleção acompanha a troca de aba em T2.
   float pad = PF_SEG_PAD, h = PF_SEG_H - 2 * pad;
   float larg[2], cel[2] = { PF_SEG_GERAL, PF_SEG_SOBRE };
   for (int i = 0; i < 2; i++) {
@@ -1089,21 +1076,20 @@ static void desenharLinhaControles(float a, float segY) {
   int vidro = ajustes_vidro();
   corTok(faixa, .5f, vidro ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
   if (vidro) gfx_anel(faixa, .5f, 1.f, GFX_TOK_RGB(NV_C_GLASS_HIGHLIGHT), GFX_TOK_A(NV_C_GLASS_HIGHLIGHT) * a);
-  float ativo = vistaT.ativo && vistaDe < 2 && vistaPara < 2 ? vistaT.atual : (float)pagAtual;
-  int cursor = ed ? segSel >= .5f : -1;
+  float ativo = f07_c01(vistaT.ativo && vistaDe < 2 && vistaPara < 2 ? vistaT.atual : (float)pagAtual);
+  float fs[2], xs = sx + pad;
+  for (int i = 0; i < 2; i++) fs[i] = foco_vivo(&segIdx, i, emSeg && hubComFoco() && segIdx == i);
   for (int i = 0; i < 2; i++) {
-    float t = i ? f07_c01(segSel) : f07_c01(ativo);
-    GfxRect r = { sx + pad + t * (cel[0] + pad), segY + pad, cel[0] + t * (cel[1] - cel[0]), h };
-    if (!i && cursor != pagAtual)
-      corTok(r, .5f, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
-    if (i && ed) plrui_pilula_foco(r, a);
+    GfxRect r = { xs, segY + pad, cel[i], h };
+    corTok(r, .5f, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * (i ? ativo : 1.0f - ativo) * (1.0f - fs[i]));
+    if (fs[i] > 0.005f) plrui_pilula_foco(r, a * fs[i]);
+    xs += cel[i] + pad;
   }
   float x = sx + pad;
   for (int i = 0; i < 2; i++) {
-    uint32_t tinta = i == pagAtual ? NV_C_GLASS_FG : NV_C_GLASS_FG_66;
-    if (i == cursor) tinta = ajustes_tinta_foco() < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK;
-    escreverTokBruta(papelBodyL(), i18n(tabs[i]), tinta, x + (cel[i] - larg[i]) * .5f,
-                     segY + (PF_SEG_H - NV_R_PANEL) * .5f, cel[i], a);
+    float sel = i ? ativo : 1.0f - ativo;
+    escreverFoco(papelBodyL(), i18n(tabs[i]), (NV_C_GLASS_FG & ~255u) | (unsigned)anim_mistura(NV_C_GLASS_FG_66 & 255u, NV_C_GLASS_FG & 255u, sel),
+                 fs[i], x + (cel[i] - larg[i]) * .5f, segY + (PF_SEG_H - NV_R_PANEL) * .5f, cel[i], a);
     alvoHub(x, segY, cel[i], PF_SEG_H, NULL, focoSegClick, i, 0);
     x += cel[i] + pad;
   }
@@ -1270,10 +1256,14 @@ static void desenharAmigos(float a) {
   if (nAm <= 0) {
     const char *rot = i18n("Adicionar amigo");
     float bw = pillBotaoLargura(rot, "aj_user-plus");
-    float bx = PF_PAGE_R - bw;
-    GfxRect br = { bx, y + 6.0f, bw, 56.0f };
-    escreverTok(papelBodyL(), i18n("Nenhum amigo ainda"), NV_C_GLASS_FG, x - 32.0f, y + 4.0f, 300.0f, a);
-    escreverTok(papelCap(), i18n("Indicações aparecem aqui"), NV_C_GLASS_FG_66, x - 32.0f, y + 34.0f, 300.0f, a);
+    const char *t1 = i18n("Nenhum amigo ainda"), *t2 = i18n("Indicações aparecem aqui");
+    float tw = fmaxf((float)txt_largura_familia(papelBodyL(), t1, txt_fonte_interface()),
+                     (float)txt_largura_familia(papelCap(), t2, txt_fonte_interface()));
+    // H-02: o bloco encosta na borda das abas, com o texto a 20 px da pilula.
+    GfxRect br = { PF_PAGE_R - 32.0f - bw, y - 25.0f, bw, 56.0f };
+    float tx = fmaxf(1000.0f, br.x - 20.0f - tw);
+    escreverTokBruta(papelBodyL(), t1, NV_C_GLASS_FG, tx, br.y + 4.0f, br.x - 20.0f - tx, a);
+    escreverTokBruta(papelCap(), t2, NV_C_GLASS_FG_66, tx, br.y + 34.0f, br.x - 20.0f - tx, a);
     pillBotao(br, rot, "aj_user-plus", focoZ1 == Z1_COMP, a);
     alvoHub(br.x, br.y, br.w, br.h, NULL, clickAmigoBotao, 1, 0);
     return;
@@ -1345,7 +1335,7 @@ static void desenharMetricas(Uint32 agora, float a) {
   float ad = a * t9Numero(3, dados.diasAtivosMes, &dias);
   formatarMetricDuracao(minutos, tempoBuf, sizeof tempoBuf);
   snprintf(rotTempo, sizeof rotTempo, i18n("Tempo registrado em %s"), mesCapNome(mesSelMes));
-  wM = (int)escreverTokBruta(papelMetric(), tempoBuf, NV_C_GLASS_FG, x, y + PF_NUM_TEMPO_DY, 280.0f, at);
+  wM = (int)escreverTokBruta(papelMetric(), tempoBuf, NV_C_GLASS_FG, x, y + PF_NUM_TEMPO_DY, 360.0f, at);
   escreverTokBruta(papelCap(), rotTempo, NV_C_GLASS_FG_66, x, yLbl, 280.0f, a);
 
   {
@@ -1363,6 +1353,7 @@ static void desenharMetricas(Uint32 agora, float a) {
 
     float w0 = fmaxf((float)wM, (float)txt_largura_familia(papelCap(), rotTempo, txt_fonte_interface()));
     w0 = fminf(240.f, fmaxf(PF_NUM_TEMPO_MIN, w0));
+    w0 = fmaxf(w0, (float)wM);   // «43 min» passa de 240 px e nao pode encostar em filmes
     float w1 = fmaxf((float)txt_largura_familia(papelTitle(), nf, txt_fonte_interface()),
                      (float)txt_largura_familia(papelCap(), lblF, txt_fonte_interface()));
     float w2 = fmaxf((float)txt_largura_familia(papelTitle(), ne, txt_fonte_interface()),
@@ -1408,40 +1399,39 @@ static void desenharMetricas(Uint32 agora, float a) {
 
 // H-11. A ação aparece inteira em M, independente do alfa da mensagem.
 static void desenharTentarT9(const char *rotulo, float a) {
-  int foco = focoZ1 == Z1_TENTAR && hubComFoco();
+  float f = foco_vivo(&segIdx, 3, focoZ1 == Z1_TENTAR && hubComFoco());
   float icone = NV_R_CONTAINER, vao = NV_SP_BUTTONS, pad = NV_R_PANEL;
-  unsigned tinta = foco ? (ajustes_tinta_foco() < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK)
-                        : NV_C_GLASS_FG;
-  TxtLinha l = txt_linha_corta_bruta(TXT_PAPEL_T22B, rotulo, GFX_TOK_BYTES(tinta), 255,
+  unsigned foco = tintaSobreFoco();
+  float tr = anim_mistura(GFX_TOK_R(NV_C_GLASS_FG), GFX_TOK_R(foco), f), tg = anim_mistura(GFX_TOK_G(NV_C_GLASS_FG), GFX_TOK_G(foco), f),
+        tb = anim_mistura(GFX_TOK_B(NV_C_GLASS_FG), GFX_TOK_B(foco), f);
+  TxtLinha l = txt_linha_corta_bruta(TXT_VOD_22B, rotulo, 255, 255, 255, 255,
                                      PF_PAGE_R - PF_PAGE_X - 2 * pad - icone - vao);
   float largura = fmaxf(PF_T9_TENTAR_MIN, 2 * pad + icone + vao + l.w);
   GfxRect r = { PF_PAGE_X, PF_T9_TENTAR_Y, largura, PF_MES_BTN };
-  if (foco) {
-    float cr, cg, cb;
-    acento(&cr, &cg, &cb);
-    gfx_cor(r, .5f, cr, cg, cb, a);
-  } else {
-    corTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-  }
+  float cr, cg, cb;
+  acento(&cr, &cg, &cb);
+  corTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.0f - f));
+  gfx_cor(r, .5f, cr, cg, cb, a * f);
   float x = r.x + (largura - icone - vao - l.w) * .5f;
   gfx_icone((GfxRect){ x, r.y + (r.h - icone) * .5f, icone, icone },
-            "aj_rotate-cw", GFX_TOK_RGB(tinta), a);
-  txt_desenhar_alpha(l, x + icone + vao, r.y + (r.h - l.h) * .5f, a);
+            "aj_rotate-cw", tr, tg, tb, a);
+  txt_desenhar_tom(l, x + icone + vao, r.y + (r.h - l.h) * .5f, tr, tg, tb, a);
   alvoHub(r.x, r.y, r.w, r.h, NULL, clickTentar, 0, 0);
 }
 
 static void desenharEstadoCentro(float a) {
   float botaoA = a;
   a *= t9AlfaDados();
-  float x = PF_PAGE_X, y = PF_NUM_Y + 4.0f;
+  float x = PF_PAGE_X;
   const char *ico = "aj_circle-alert";
   const char *tit = "";
   const char *sub = "";
   const char *btn = NULL;
-  uint32_t corIco = NV_C_GLASS_FG_66;
-  char titBuf[128], subBuf[200];
+  uint32_t corIco = NV_C_GLASS_FG_88;
+  char titBuf[128];
 
-  if (mesInfantilVazio()) {
+  // H-02 e o mes vazio do perfil infantil: titulo e duas linhas, sem icone.
+  if (mesInfantilVazio() || (!semDadosEstado(estado) && !sessao_logada() && !temDados)) {
     snprintf(titBuf, sizeof titBuf, i18n("Nada visto em %s"), mesCapNome(mesSelMes));
     escreverTokBruta(papelHero(), titBuf, NV_C_GLASS_FG, x, 410.0f, 1500.0f, a);
     txt_bloco_corta(papelBody(),
@@ -1467,7 +1457,7 @@ static void desenharEstadoCentro(float a) {
     sub = i18n("O Trakt não liberou um histórico público para esta conta.");
     btn = i18n("Tentar novamente");
   } else if (estado == PERFIL_ESTADO_SEM_ATIVIDADE) {
-    ico = "aj_calendar";
+    ico = "aj_calendar-x";
     snprintf(titBuf, sizeof titBuf, i18n("Sem atividade em %s"), mesCapNome(mesSelMes));
     tit = titBuf;
     sub = i18n("Nenhum filme ou episódio registrado neste mês.");
@@ -1475,39 +1465,16 @@ static void desenharEstadoCentro(float a) {
     ico = "aj_link-2-off";
     tit = i18n("Seu Diário ainda está vazio");
     sub = i18n("Filmes e episódios que você assiste no Nuvio aparecem aqui.");
-  } else if (!sessao_logada() && !temDados) {
-    // H-02: local vazio, sem icone nem botao
-    snprintf(titBuf, sizeof titBuf, i18n("Nada visto em %s"), mesCapNome(mesSelMes));
-    snprintf(subBuf, sizeof subBuf, "%s",
-             i18n("Filmes e episódios que você assiste no Nuvio caem aqui sozinhos, com tempo, dias e destaques do mês."));
-    escreverTokBruta(papelHero(), titBuf, NV_C_GLASS_FG, x, y + 10.0f, 1100.0f, a);
-    escreverTok(papelBody(), subBuf, NV_C_GLASS_FG_45, x, y + 84.0f, 820.0f, a);
-    return;
   } else {
     return;
   }
 
-  if (estado == PERFIL_ESTADO_DESCONECTADO || estado == PERFIL_ESTADO_INDISPONIVEL) {
-    GfxRect marca = { x, PF_T9_ICONE_Y, NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_SIZE };
-    gfx_icone(marca, ico, GFX_TOK_RGB(NV_C_GLASS_FG_88), GFX_TOK_A(NV_C_GLASS_FG_88) * a);
-    escreverTokBruta(papelTitle(), tit, NV_C_GLASS_FG, x, PF_T9_TITULO_Y, PF_PAGE_R - x, a);
-    escreverTokBruta(papelBody(), sub, NV_C_GLASS_FG_66, x, PF_T9_CORPO_Y, PF_PAGE_R - x, a);
-    if (btn) desenharTentarT9(btn, botaoA);
-    return;
-  }
-  {
-    float ir, ig, ib, ia;
-    tokRgba(corIco, &ir, &ig, &ib, &ia);
-    gfx_icone((GfxRect){ x, y, 36.0f, 36.0f }, ico, ir, ig, ib, ia * a);
-  }
-  escreverTokBruta(papelTitle(), tit, NV_C_GLASS_FG, x, y + 54.0f, 1100.0f, a);
-  escreverTokBruta(papelBody(), sub, NV_C_GLASS_FG_45, x, y + 98.0f, 900.0f, a);
-  if (btn) {
-    float bw = pillBotaoLargura(btn, "aj_rotate-ccw");
-    GfxRect br = { x, y + 150.0f, bw, 56.0f };
-    pillBotao(br, btn, "aj_rotate-ccw", focoZ1 == Z1_TENTAR, botaoA);
-    alvoHub(br.x, br.y, br.w, br.h, NULL, clickTentar, 0, 0);
-  }
+  // H-10 a H-13: a mesma coluna do H-11, com o icone de cada estado.
+  GfxRect marca = { x, PF_T9_ICONE_Y, NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_SIZE };
+  gfx_icone(marca, ico, GFX_TOK_RGB(corIco), GFX_TOK_A(corIco) * a);
+  escreverTokBruta(papelTitle(), tit, NV_C_GLASS_FG, x, PF_T9_TITULO_Y, PF_PAGE_R - x, a);
+  escreverTokBruta(papelBody(), sub, NV_C_GLASS_FG_66, x, PF_T9_CORPO_Y, PF_PAGE_R - x, a);
+  if (btn) desenharTentarT9(btn, botaoA);
 }
 
 // Cache dos 4 destaques: a resolucao de arte/titulo (cat_copiar_por_id,
@@ -1530,12 +1497,13 @@ static const DestCache *destResolver(int i, const PerfilDestaque *h, unsigned ti
   art = h->backdrop[0] ? h->backdrop : "";
   if (!art[0] && h->id[0] && cat_copiar_por_id(h->id, NULL, ci) && ci->backdrop[0]) art = ci->backdrop;
   if (!art[0]) art = h->poster;
-  if ((!h->titulo[0] || !art[0]) && h->id[0] &&
-      diario_nome(h->id, titBuf, sizeof titBuf, NULL, postBuf, sizeof postBuf)) {
-    if (!art[0]) art = postBuf;
-  }
+  int semNome = h->id[0] && !diario_nome(h->id, titBuf, sizeof titBuf, NULL, postBuf, sizeof postBuf);
+  if (!art[0]) art = postBuf;
+  // F07-04: o Diario ainda nao guardou o nome. O catalogo sabe; o id cru nunca vai para a tela.
+  if (semNome && cat_copiar_por_id(h->id, NULL, ci) && ci->titulo[0])
+    snprintf(titBuf, sizeof titBuf, "%s", ci->titulo);
   snprintf(c->art, sizeof c->art, "%.*s", (int)sizeof c->art - 1, art);
-  snprintf(c->tit, sizeof c->tit, "%s", h->titulo[0] ? h->titulo : (titBuf[0] ? titBuf : h->id));
+  snprintf(c->tit, sizeof c->tit, "%s", semNome && titBuf[0] ? titBuf : h->titulo[0] ? h->titulo : titBuf);
   if (h->detalhe[0]) snprintf(c->meta, sizeof c->meta, "%s", h->detalhe);
   else if (h->plays > 1) snprintf(c->meta, sizeof c->meta, i18n("%d reproduções"), h->plays);
   else formatarDuracaoMeta(h->minutos, c->meta, sizeof c->meta);
@@ -1598,21 +1566,22 @@ static void desenharDestaques(Uint32 agora, float a) {
     {
       // Foco (regra unica): superficie mais clara + sombra por tras do cartao
       // inteiro; sem contorno nem accent-glow.
-      if (em) doorSuperficieFoco((GfxRect){ cx - 12.0f, PF_DEST_Y - 12.0f, PF_CARD_W + 24.0f,
-                                            PF_CARD_ART_H + 74.0f + 24.0f }, 1.0f, a);
+      float fd = foco_vivo(dados.destaques, i, em);
+      if (fd > 0.0f) doorSuperficieFoco((GfxRect){ cx - 12.0f, PF_DEST_Y - 12.0f, PF_CARD_W + 24.0f,
+                                            PF_CARD_ART_H + 74.0f + 24.0f }, fd, a);
       GLuint tex = art[0] ? tex_obter_larg(art, PF_CARD_W) : 0;
+      float k = arte_chega(art, tex != 0, agora);
+      if (k < 1.0f) painelSuperficie(ar, 20.0f, a);
       if (tex) {
         gfx_tex_aspect_atual = tex_aspecto(art);
-        gfx_rect(ar, tex, GFX_VITRINE, 0, .5f, 0, NV_R_TILE / ar.h, 0, 0, 0, a);
+        gfx_rect(ar, tex, GFX_VITRINE, 0, .5f, 0, NV_R_TILE / ar.h, 0, 0, 0, a * k);
         gfx_tex_aspect_atual = 0;
         // A vinheta começa na metade inferior e não escurece a lateral.
         GfxRect base = { ar.x, ar.y + ar.h * .5f, ar.w, ar.h * .5f };
         gfx_rect(base, 0, GFX_BRILHO_TOPO, 0, 1.f, .01f, NV_R_TILE / base.h,
-                 GFX_TOK_RGB(NV_C_BG), a * .45f);
+                 GFX_TOK_RGB(NV_C_BG), a * k * .45f);
         if (ajustes_vidro()) gfx_anel(ar, NV_R_TILE / ar.h, 1.f, GFX_TOK_RGB(NV_C_GLASS_HIGHLIGHT),
-                                     GFX_TOK_A(NV_C_GLASS_HIGHLIGHT) * a);
-      } else {
-        painelSuperficie(ar, 20.0f, a);
+                                     GFX_TOK_A(NV_C_GLASS_HIGHLIGHT) * a * k);
       }
     }
     escreverTokBruta(papelBodyL(), dc->tit, NV_C_GLASS_FG,
@@ -1749,12 +1718,12 @@ static void desenharCartazesDiario(GfxRect dr, int semDadosMsg, float a) {
     for (int k = 0; k < np; k++) {
       GfxRect pr = { sx + (float)k * (pw + pgap), sy, pw, ph };
       GLuint tex = tex_obter_larg(previasPosters[k], pw);
+      float aArte = arte_chega(previasPosters[k], tex != 0, SDL_GetTicks());
+      if (aArte < 1.0f) corTok(pr, 8.0f / ph, NV_C_GLASS_INFO, a);
       if (tex) {
         gfx_tex_aspect_atual = tex_aspecto(previasPosters[k]);
-        gfx_rect(pr, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 8.0f / ph, 0.0f, 0.0f, 0.0f, a);
+        gfx_rect(pr, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 8.0f / ph, 0.0f, 0.0f, 0.0f, a * aArte);
         gfx_tex_aspect_atual = 0;
-      } else {
-        corTok(pr, 8.0f / ph, NV_C_GLASS_INFO, a);
       }
     }
   }
@@ -1783,6 +1752,20 @@ static const char *tituloPorta(int idx) {
 
 // A legenda do Diário e os cabeçalhos sociais abrem espaço para
 // o conteúdo até o início da janela de entrada da página.
+// A curva parte depressa: medido por `p`, na volta o conteudo da pagina sumia num
+// quadro e o hub so comecava abaixo de p = 0,6 — a cena ficava vazia no meio. O
+// conteudo apaga em 110 ms de relogio e o hub ja aparece por tras do cartao.
+static float t01ConteudoA(void) {
+  // Reduzido: as duas paginas ocupam o mesmo lugar, entao uma sai e a outra entra.
+  if (t01.red) return f07_c01((t01.p - 0.35f) / 0.65f);
+  if (t01.dir >= 0) return f07_morph_conteudo(&t01);
+  F07Morph antes = t01;
+  antes.p = t01.p0;
+  return f07_morph_conteudo(&antes) * (1.0f - f07_c01(t01.s / 110.0f));
+}
+static float t01HubA(void) {
+  return 1.0f - (t01.red ? f07_c01(t01.p / 0.65f) : f07_c01((t01.p - 0.25f) / 0.65f));
+}
 static float t01ProgressoPorta(void) {
   float t = f07_c01(t01.p / .75f);
   return t * t * (3.f - 2.f * t);
@@ -1827,7 +1810,7 @@ static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
 
     // T-01: a porta de origem e substituida pela superficie que cresce.
     if (hubComFoco() && !(emMorph && idx == t01Porta))
-      f07_hd_foco(dr, PF_DOOR_R, base * (em ? 1.f : fm));
+      f07_hd_foco(dr, PF_DOOR_R, base * fm);
     float a = detalheA;
 
     if (idx == 0) {
@@ -1877,10 +1860,9 @@ static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
       // Top-right: badge "Entrar" bloqueado (H-02) ou mini celulares (Item 65)
       if (!infantil && !semDadosMsg && semLogin && estado != PERFIL_ESTADO_DESCONECTADO) {
         const char *bRot = i18n("Entrar");
-        float bw = (float)txt_largura_familia(papelCapB(), bRot, txt_fonte_interface()) + 34.0f;
-        GfxRect br = { dr.x + dr.w - 28.0f - bw, dr.y + 22.0f, bw, 42.0f };
-        corTok(br, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-        escreverTokBruta(papelCapB(), bRot, NV_C_GLASS_FG, br.x + 17.0f, br.y + 11.0f, bw - 20.0f, a);
+        float bw = pillBotaoLargura(bRot, NULL);
+        GfxRect br = { dr.x + dr.w - PF_DOOR_R - bw, dr.y + PF_DOOR_R, bw, PF_MES_BTN };
+        pillBotao(br, bRot, NULL, 0, a);
       } else if (!infantil && !semDadosMsg && !bloq && !semLogin && portaC.nPar > 0) {
         float passo = PF_DOOR_TEL_W + 6.f;
         int n = portaC.nPar > 1 ? 2 : 1;
@@ -1898,7 +1880,9 @@ static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
     a = base;
     GfxRect simbolo = { dr.x + PF_DOOR_R, dr.y + PF_DOOR_R, PF_DOOR_ICO, PF_DOOR_ICO };
     if (viajando && idx >= 2) simbolo.x -= (PF_DOOR_R - NV_R_COMPACT) * t01ProgressoPorta();
-    if (ico) gfx_icone(simbolo, ico, fgR, fgG, fgB, fgA * a);
+    // H-02: sem conta nao ha o que parear; o celular fica apagado.
+    if (ico) gfx_icone(simbolo, ico, fgR, fgG, fgB,
+                       (idx == 3 && semLogin && !infantil ? GFX_TOK_A(NV_C_GLASS_FG_45) : fgA) * a);
     else desenharMontanha(simbolo, fgA * a);
     if (!viajando)
       escreverTokBruta(papelTitle(), tituloPorta(idx), NV_C_GLASS_FG,
@@ -1963,9 +1947,10 @@ static void desenharSobreHorarios(float a) {
   acento(&ar, &ag, &ab);
 
   painelSuperficie(r, 28.0f, a);
-  if (focoZ2 == Z2_HORA && hubComFoco()) {
-    plrui_linha_foco(r, 28.0f, a);
-    if (ajustes_vidro()) gfx_anel(r, 28.0f / r.h, 1.0f, 1, 1, 1, 0.12f * a);
+  float fHora = foco_vivo(&segIdx, 4, focoZ2 == Z2_HORA && hubComFoco());
+  if (fHora > 0.005f) {
+    plrui_linha_foco(r, 28.0f, a * fHora);
+    if (ajustes_vidro()) gfx_anel(r, 28.0f / r.h, 1.0f, 1, 1, 1, 0.12f * a * fHora);
   }
   escreverTok(papelTitle(), i18n("Horários das sessões"), NV_C_GLASS_FG, x, r.y + 24.0f, w * 0.55f, a);
 
@@ -2113,7 +2098,8 @@ static void desenharSobreDireita(float a) {
         char titEp[192], sub[160], rot[24] = "", dat[40] = "";
         time_t tx = (time_t)sn->quando;
         struct tm tmS;
-        if (em) doorSuperficieFoco((GfxRect){ lr.x - 10.0f, lr.y, lr.w + 20.0f, lr.h }, 1.0f, a);
+        float fs = foco_vivo(&sonoIdx, i, em);
+        if (fs > 0.0f) doorSuperficieFoco((GfxRect){ lr.x - 10.0f, lr.y, lr.w + 20.0f, lr.h }, fs, a);
         {
           CatItem ci;
           const char *art = "";
@@ -2122,12 +2108,12 @@ static void desenharSobreDireita(float a) {
           else if (diario_nome(sn->id, tb, sizeof tb, NULL, pb, sizeof pb)) art = pb;
           GfxRect th = { lr.x, lr.y + 7.0f, 120.0f, 68.0f };
           GLuint tex = art[0] ? tex_obter_larg(art, 120.0f) : 0;
+          float k = arte_chega(art, tex != 0, SDL_GetTicks());
+          if (k < 1.0f) painelSuperficie(th, 10.0f, a);
           if (tex) {
             gfx_tex_aspect_atual = tex_aspecto(art);
-            gfx_rect(th, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 10.0f / th.h, 0.0f, 0.0f, 0.0f, a);
+            gfx_rect(th, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 10.0f / th.h, 0.0f, 0.0f, 0.0f, a * k);
             gfx_tex_aspect_atual = 0;
-          } else {
-            painelSuperficie(th, 10.0f, a);
           }
         }
         if (sn->t || sn->e) snprintf(titEp, sizeof titEp, "%s · S%d · E%d", sn->titulo, sn->t, sn->e);
@@ -2141,8 +2127,8 @@ static void desenharSobreDireita(float a) {
         plrui_limpar_sep(sub);
         escreverTokBruta(papelBodyL(), titEp, NV_C_GLASS_FG, lr.x + 140.0f, lr.y + 12.0f, 620.0f, a);
         escreverTokBruta(papelCap(), sub, NV_C_GLASS_FG_45, lr.x + 140.0f, lr.y + 44.0f, 620.0f, a);
-        escreverTok(papelCap(), i18n("Retomar"), em ? NV_C_GLASS_FG : NV_C_GLASS_FG_66,
-                    lr.x + lr.w - 90.0f, lr.y + 28.0f, 90.0f, a);
+        escreverTok(papelCap(), i18n("Retomar"), NV_C_GLASS_FG, lr.x + lr.w - 90.0f, lr.y + 28.0f, 90.0f,
+                    a * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1.0f, fs));
       }
     }
   }
@@ -2152,7 +2138,8 @@ static void desenharSobreDireita(float a) {
     GfxRect mr = { SB_MAPA_X, SB_MAPA_Y, SB_MAPA_W, SB_MAPA_H };
     int k, maxQ = 1;
     char leg[128];
-    if (focoZ2 == Z2_MAPA) doorSuperficieFoco((GfxRect){ mr.x - 16.0f, mr.y - 12.0f, mr.w + 32.0f, mr.h + 24.0f }, 1.0f, a);
+    float fm = foco_vivo(&mapaDados, 0, focoZ2 == Z2_MAPA);
+    if (fm > 0.0f) doorSuperficieFoco((GfxRect){ mr.x - 16.0f, mr.y - 12.0f, mr.w + 32.0f, mr.h + 24.0f }, fm, a);
     escreverTok(papelTitle(), i18n("Mapa de Descobertas"), NV_C_GLASS_FG, mr.x, mr.y, mr.w, a);
     for (k = 0; k < CQD_DECADAS; k++) if (mapaDados.decadaQtd[k] > maxQ) maxQ = mapaDados.decadaQtd[k];
     for (k = 0; k < CQD_DECADAS; k++) {
@@ -2195,17 +2182,15 @@ static void desenharMapaTelaCheia(float a) {
     int em = !emMapaSeg && mapaDecIdx == k && !ilha_modal_visivel();
     char anoS[16], qtdS[32];
     int q = mapaDados.decadaQtd[k];
-    if (em) {
-      doorSuperficieFoco(cr, 1.0f, a);
-    } else if (q > 0) {
-      corTok(cr, 20.0f / cr.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_INFO, a * 0.45f);
-    }
+    float f = foco_vivo(mapaDados.decadaQtd, k, em);
+    if (q > 0) corTok(cr, 20.0f / cr.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_INFO, a * 0.45f * (1.0f - f));
+    if (f > 0.0f) doorSuperficieFoco(cr, f, a);
 
     snprintf(anoS, sizeof anoS, "%d", CQD_DECADA_INI + k * 10);
     if (q == 1) snprintf(qtdS, sizeof qtdS, "%s", i18n("1 título"));
     else snprintf(qtdS, sizeof qtdS, i18n("%d títulos"), q);
-    escreverTokBruta(papelBodyL(), anoS, q > 0 || em ? NV_C_GLASS_FG : NV_C_GLASS_FG_45,
-                     cr.x + 18.0f, cr.y + 20.0f, 100.0f, a);
+    escreverTokBruta(papelBodyL(), anoS, NV_C_GLASS_FG, cr.x + 18.0f, cr.y + 20.0f, 100.0f,
+                     a * (q > 0 ? 1.0f : anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_45), 1.0f, f)));
     escreverTokBruta(papelCap(), qtdS, NV_C_GLASS_FG_66, cr.x + 18.0f, cr.y + 68.0f, 110.0f, a);
 
     // Barra na base do card
@@ -2230,9 +2215,10 @@ static void desenharMapaTelaCheia(float a) {
       if (e < 2 && mapaDados.decadaEx[mapaDecIdx][e][0]) {
         const char *pb = mapaPosters[mapaDecIdx][e];
         GLuint tex = pb[0] ? tex_obter_larg(pb, pr.w) : 0;
+        float k = arte_chega(pb, tex != 0, SDL_GetTicks());
         if (tex) {
           gfx_tex_aspect_atual = tex_aspecto(pb);
-          gfx_rect(pr, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 14.0f / pr.h, 0.0f, 0.0f, 0.0f, a);
+          gfx_rect(pr, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 14.0f / pr.h, 0.0f, 0.0f, 0.0f, a * k);
           gfx_tex_aspect_atual = 0;
         } else {
           corTok(pr, 14.0f / pr.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_INFO, a);
@@ -2579,7 +2565,6 @@ void perfil_abrir(void) {
   mapaAberto = emMapaSeg = 0;
   pagAtual = 0;
   segIdx = 0;
-  segSelAnim = 0.0f;
   t01AoReabrir();
   item = 0;
   focoZ1 = errosBloqueantesEstado(estado) ? Z1_TENTAR : Z1_PORTA_DIARIO;
@@ -3123,8 +3108,8 @@ static void t01TituloSocial(GfxRect r, float tam, float a) {
 // quatro portas. Só o Diário mantém o painel no destino.
 static void desenharCenaMorph(Uint32 ms, float a, void (*pagina)(float alfa)) {
   int diario = t01Porta == 0;
-  float p = t01.p, u = f07_morph_conteudo(&t01);
-  float hub = f07_morph_hub_alfa(&t01);
+  float p = t01.p, u = t01ConteudoA();
+  float hub = t01HubA();
   float q = t01.red ? 1.f : p;
   float x0 = PF_PAGE_X + (float)t01Porta * (PF_DOOR_W + PF_DOOR_GAP);
   float origem[4] = { x0, PF_DOOR_Y, PF_DOOR_W, PF_DOOR_H };
@@ -3252,7 +3237,6 @@ void perfil_atualizar(float dt, Uint32 agora) {
     }
     if (f07_dip_passo(&t9.dip, dt) && t9.cena == T9_FALHA) focoZ1 = Z1_TENTAR;
     if (t9.cena != T9_REPOUSO && !t9.dip.ativo) t9Limpar();
-    segSelAnim = anim_mola(segSelAnim, (float)segIdx, dt, NV_MOLA_FOCO);
     // Fila de 1: o D-pad guardado antes do marco roda assim que o destino (Travas/Celulares,
     // dentro do hub) existe. Jornadas/Diario recebem pelo roteador (perfil_t01_fila_tomar).
     if (t01FilaCtl.ok && !t01Pend && (t01Porta == 2 || t01Porta == 3)) {
@@ -3283,7 +3267,7 @@ void perfil_desenhar(Uint32 agora) {
 
   if (t01Porta >= 2 && t01.dir) {
     // Uma luz só. Do Hub (0x66) à página social (0x55) e de volta.
-    unsigned luz = (unsigned)(0x66 - (0x66 - 0x55) * f07_morph_conteudo(&t01) + .5f);
+    unsigned luz = (unsigned)(0x66 - (0x66 - 0x55) * t01ConteudoA() + .5f);
     f07_fundo_radial(a, NV_C_HERO_PURPLE, luz, .08f, .02f);
   } else if (emTravas) f07_social_fundo(a);
   else desenharFundo(a);
@@ -3311,7 +3295,7 @@ void perfil_desenhar(Uint32 agora) {
 void perfil_teste_t01_avancar(float dt) { f07_morph_passo(&t01, dt); }
 
 float perfil_teste_t01_progresso(float *conteudo) {
-  if (conteudo) *conteudo = f07_morph_conteudo(&t01);
+  if (conteudo) *conteudo = t01ConteudoA();
   return t01.p;
 }
 

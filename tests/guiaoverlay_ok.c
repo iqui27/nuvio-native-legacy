@@ -433,6 +433,13 @@ int main(int argc, char **argv) {
     assert(guia_overlay_aberta() && entrada > 0.01f && video_tocando());
     entrada = 1; guia_focar_id(id);
     snprintf(nome, sizeof nome, "%s-faixa.png", argv[1]); foto(nome, w);
+    // A faixa parada nao guarda resto de rolagem (era uma linha a mais, fora
+    // do cartao), sai apagando e reaberta no meio segue de onde estava.
+    assert(bandaLin == 0.0f && !guia_overlay_saindo());
+    overlay = 0; guia_atualizar(0.016f, bandaUlt);
+    assert(guia_overlay_saindo() && entrada > 0.5f && entrada < 1.0f);
+    { float meio = entrada; guia_overlay_abrir(); assert(entrada == meio && !guia_overlay_saindo()); }
+    guia_focar_id(id);
     assert(fullGuideHintTranslated);
     { float x, y, w, h;
       guia_preview_rect(&x, &y, &w, &h);

@@ -34,3 +34,16 @@ __attribute__((weak)) int gfx_hero_m6(GfxRect r, GLuint tex, float texAsp, unsig
   (void)r; (void)tex; (void)texAsp; (void)bgCor;
   return 0;
 }
+
+// Sem o menu de contexto aberto o painel Row style nao muda o alfa nem o corte
+// das fileiras (alfaFileiraHome).
+__attribute__((weak)) float ctx_estilo_t(void) { return 0.0f; }
+
+// Veu do destaque e brilho sem o miolo do cartao: desenho puro, sem GL aqui.
+__attribute__((weak)) void gfx_brilho_desenhar_fora(int vaga, GfxRect box, float blur, float a, GfxRect furo) {
+  (void)vaga; (void)box; (void)blur; (void)a; (void)furo;
+}
+__attribute__((weak)) void gfx_arte_cover_veu(GfxRect r, GLuint tex, float texAsp, float raioPx, float a,
+                                              float y0, float h, int n, const float *pos, const unsigned *cor) {
+  (void)r; (void)tex; (void)texAsp; (void)raioPx; (void)a; (void)y0; (void)h; (void)n; (void)pos; (void)cor;
+}

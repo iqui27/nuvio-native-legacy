@@ -82,6 +82,8 @@ int home_coluna_focada(void);            // coluna sob o foco (n = See all), -1 
 int  home_fileiras_n(void);                // fileiras na tela, na ordem
 const char *home_fileira_chave(int i);     // chave da i-esima, "" fora da faixa
 int  home_fileira_n(const char *chave);    // cartoes da fileira na tela; -1 se nao existe
+void home_fm1_iniciar(const char *chave);   // F-M1: a fileira `chave` embaralha e assenta
+int  home_fileira_artes(const char *chave, int deitada, const char **url, int max);   // miniaturas do Estilo da fileira
 const char *home_arte(int i);
 const char *home_backdrop(int i);   // arte do titulo i do catalogo
 void home_evento(const SDL_Event *e);
@@ -133,7 +135,7 @@ int home_streaming_barra(const int **pastas);
 // A home continua se montando mas NAO esta na tela (escolha de perfil): o
 // destaque nao gira nem pre-busca enquanto estiver escondida.
 void home_oculta(int oculta);
-void home_painel_aberto(int aberto);   // painel de Salvos/Social na frente: o carrossel nao gira
+void home_painel_aberto(int aberto);   // 1 menu, 2 copia parada (Salvos/Social, Sense, Busca): o carrossel nao gira
 void home_sob_menu(int sim);           // sidebar aberta por cima da Home: esmaece texto do hero
 void home_encerrar(void);
 // Registra o titulo interrompido para a faixa contextual "Retomar agora".

@@ -324,13 +324,28 @@ static void nvTravaTeste(void) {
 #else
 #define NV_FS_TRAVAR()   ((void)0)
 #define NV_FS_LIBERAR()  ((void)0)
-static pthread_mutex_t avulsoTrava = PTHREAD_MUTEX_INITIALIZER;
-#define NV_AVULSO_TRAVAR()  pthread_mutex_lock(&avulsoTrava)
-#define NV_AVULSO_LIBERAR() pthread_mutex_unlock(&avulsoTrava)
+// Uma trava por ARQUIVO (pelo nome), e nao uma para todos: o fio de desenho le e
+// grava preferencia pequena, e com a trava unica esperava o fsync de qualquer
+// gravacao grande do sync ou da descoberta.
+#define AVULSO_N 32
+#define MTX4 PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER
+static pthread_mutex_t avulsoTravas[AVULSO_N] = { MTX4, MTX4, MTX4, MTX4, MTX4, MTX4, MTX4, MTX4 };
+#undef MTX4
+static pthread_mutex_t *avulsoDe(const char *nome) {
+  unsigned h = 2166136261u;
+  for (const char *p = nome; p && *p; p++) h = (h ^ (unsigned char)(*p | 0x20)) * 16777619u;
+  return &avulsoTravas[(h ^ (h >> 16)) % AVULSO_N];
+}
+#define NV_AVULSO_TRAVAR(nome)  pthread_mutex_lock(avulsoDe(nome))
+#define NV_AVULSO_LIBERAR(nome) pthread_mutex_unlock(avulsoDe(nome))
+#define NV_AVULSO_TRAVAR_TODAS()  do { for (int i_ = 0; i_ < AVULSO_N; i_++) pthread_mutex_lock(&avulsoTravas[i_]); } while (0)
+#define NV_AVULSO_LIBERAR_TODAS() do { for (int i_ = AVULSO_N; i_-- > 0;) pthread_mutex_unlock(&avulsoTravas[i_]); } while (0)
 #endif
 #ifndef NV_AVULSO_TRAVAR
-#define NV_AVULSO_TRAVAR()  NV_FS_TRAVAR()
-#define NV_AVULSO_LIBERAR() NV_FS_LIBERAR()
+#define NV_AVULSO_TRAVAR(nome)    do { (void)(nome); NV_FS_TRAVAR(); } while (0)
+#define NV_AVULSO_LIBERAR(nome)   do { (void)(nome); NV_FS_LIBERAR(); } while (0)
+#define NV_AVULSO_TRAVAR_TODAS()  NV_FS_TRAVAR()
+#define NV_AVULSO_LIBERAR_TODAS() NV_FS_LIBERAR()
 #endif
 
 // Fora do #ifdef: main.c imprime estes numeros em todo alvo, e no webOS e no
@@ -505,19 +520,19 @@ int dados_lote_executar(int (*fn)(void *), void *contexto) {
   return ok;
 }
 
-static int travarArquivo(int lote) {
+static int travarArquivo(const char *nome, int lote) {
   if (lote) {
     if (!loteEntrar()) return 0;
     NV_FS_TRAVAR();
-  } else NV_AVULSO_TRAVAR();
+  } else NV_AVULSO_TRAVAR(nome);
   return 1;
 }
 
-static void destravarArquivo(int lote) {
+static void destravarArquivo(const char *nome, int lote) {
   if (lote) {
     NV_FS_LIBERAR();
     loteSair();
-  } else NV_AVULSO_LIBERAR();
+  } else NV_AVULSO_LIBERAR(nome);
 }
 
 static int loteNomeTrava(const char *nome) {
@@ -565,7 +580,7 @@ static int temporarioAvulso(const char *entrada, const char *nome) {
   return digitos && !contador[digitos];
 }
 
-// avulsoTrava impede que a varredura solte uma trava deste processo por close().
+// A trava do arquivo (avulsoDe) impede que a varredura solte uma trava deste processo por close().
 // Para outros processos, a trava do inode cobre da escrita ate o rename.
 static void limparTemporarios(const char *pasta, const char *nome) {
   DIR *d = opendir(pasta);
@@ -590,12 +605,12 @@ static void abrirDiretorio(const char *caminho) {
   char tmp[600];
   LoteTrava trava;
   pthread_mutex_lock(&loteMutex);
-  NV_AVULSO_TRAVAR();
+  NV_AVULSO_TRAVAR_TODAS();
   snprintf(dir, sizeof dir, "%s", caminho);
 #ifdef NV_LOTE_FCNTL
   limparTemporarios(dir, NULL);
 #endif
-  NV_AVULSO_LIBERAR();
+  NV_AVULSO_LIBERAR_TODAS();
   if (loteTravarProcesso(&trava, 0)) {
     NV_FS_TRAVAR();
     if (dados_caminho(tmp, sizeof tmp, LOTE_TMP)) unlink(tmp);
@@ -1057,7 +1072,7 @@ static int gravarAvulso(char *caminho, const char *conteudo, int duravel) {
 static int gravarInterno(const char *nome, const char *conteudo, int leve) {
   char caminho[600];
   int lote = arquivoDeLote(nome);
-  if (loteNomeTrava(nome) || !travarArquivo(lote)) return 0;
+  if (loteNomeTrava(nome) || !travarArquivo(nome, lote)) return 0;
   int ok = 0;
   if (dados_caminho(caminho, sizeof caminho, nome)) {
     // Progress must survive power loss, including the directory entry rename.
@@ -1082,7 +1097,7 @@ static int gravarInterno(const char *nome, const char *conteudo, int leve) {
     }
     if (ok) dados_marcar_sujo(leve);
   }
-  destravarArquivo(lote);
+  destravarArquivo(nome, lote);
   return ok;
 }
 
@@ -1186,7 +1201,7 @@ char *dados_ler_bytes_ate(const char *nome, size_t max, size_t *tam, DadosLerEst
   if (tam) *tam = 0;
   if (estado) *estado = DADOS_LER_ERRO;
   int lote = arquivoDeLote(nome);
-  if (loteNomeTrava(nome) || !travarArquivo(lote)) return NULL;
+  if (loteNomeTrava(nome) || !travarArquivo(nome, lote)) return NULL;
   if (!dados_caminho(caminho, sizeof caminho, nome)) goto fim;
   if (lote && recuperarLote() == LOTE_BLOQUEADO) goto fim;
   FILE *f = fopen(caminho, "rb");
@@ -1216,7 +1231,7 @@ char *dados_ler_bytes_ate(const char *nome, size_t max, size_t *tam, DadosLerEst
   }
   fclose(f);
 fim:
-  destravarArquivo(lote);
+  destravarArquivo(nome, lote);
   return buf;
 }
 
@@ -1235,11 +1250,11 @@ char *dados_ler(const char *nome) {
 int dados_apagar(const char *nome) {
   char caminho[600];
   int lote = arquivoDeLote(nome);
-  if (loteNomeTrava(nome) || !travarArquivo(lote)) return 0;
+  if (loteNomeTrava(nome) || !travarArquivo(nome, lote)) return 0;
   int ok = dados_caminho(caminho, sizeof caminho, nome) &&
            (!lote || recuperarLote() != LOTE_BLOQUEADO) && remove(caminho) == 0;
   if (ok) dados_marcar_sujo(0);
-  destravarArquivo(lote);
+  destravarArquivo(nome, lote);
   return ok;
 }
 

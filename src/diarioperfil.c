@@ -80,12 +80,17 @@ static int minutosDe(const DiarioEntrada *e) {
   return (s + 30) / 60;
 }
 
+// Sem nome conhecido, a obra aparece pelo tipo: o id ("tt0412142") nunca e texto.
+static const char *nomeNeutro(char tipo) {
+  return tipo == DIARIO_SERIE ? i18n("S\xc3\xa9rie") : i18n("Filme");
+}
+
 static int resolverObra(const char *base, char tipo, char *titulo, size_t tt,
                         char *poster, size_t tp) {
   int tem = diario_nome_tipo(base, tipo, titulo, tt, NULL, poster, tp);
   if (!tem || !titulo[0]) {
     if (strncmp(base, "tt", 2) != 0) return 0;
-    snprintf(titulo, tt, "%s", base);
+    snprintf(titulo, tt, "%s", nomeNeutro(tipo));
   }
   if (!poster[0] && strncmp(base, "tt", 2) == 0) {
     snprintf(poster, tp, "https://images.metahub.space/poster/medium/%s/img", base);
@@ -464,7 +469,7 @@ static int visitaSobreAno(const DiarioEntrada *e, void *ctx) {
     diario_separar_id(e->id, base, sizeof base, NULL, NULL);
     titulo[0] = 0; poster[0] = 0;
     if (!base[0] || !resolverObra(base, tipoDeEntrada(e), titulo, sizeof titulo, poster, sizeof poster)) {
-      snprintf(titulo, sizeof titulo, "%s", base[0] ? base : e->id);
+      snprintf(titulo, sizeof titulo, "%s", nomeNeutro(tipoDeEntrada(e)));
     }
     PerfilCor *c = &as->coresBrutas[as->nCores++];
     memset(c, 0, sizeof *c);
@@ -496,7 +501,7 @@ static int visitaSono(const DiarioEntrada *e, void *ctx) {
     diario_separar_id(e->id, base, sizeof base, NULL, NULL);
     titulo[0] = 0; poster[0] = 0;
     if (!base[0] || !diario_nome_tipo(base, tipoDeEntrada(e), titulo, sizeof titulo, NULL, poster, sizeof poster) || !titulo[0]) {
-      snprintf(titulo, sizeof titulo, "%s", base[0] ? base : e->id);
+      snprintf(titulo, sizeof titulo, "%s", nomeNeutro(tipoDeEntrada(e)));
     }
     snprintf(dst->id, sizeof dst->id, "%s", base[0] ? base : e->id);
     snprintf(dst->titulo, sizeof dst->titulo, "%s", titulo);
@@ -673,7 +678,7 @@ static int visitaDiaAtivo(const DiarioEntrada *e, void *ctx) {
   }
   titulo[0] = 0;
   if (!diario_nome_tipo(base, tipo, titulo, sizeof titulo, NULL, NULL, 0) || !titulo[0]) {
-    snprintf(titulo, sizeof titulo, "%s", base);
+    snprintf(titulo, sizeof titulo, "%s", nomeNeutro(tipo));
   }
   if (dr->nLista >= dr->capLista) {
     int ncap = dr->capLista > 0 ? dr->capLista * 2 : 8;

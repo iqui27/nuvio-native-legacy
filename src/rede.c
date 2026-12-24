@@ -1,4 +1,7 @@
 #include "rede.h"
+// O numero ao vivo do teste (diagnostico.c); os testes de rede.c sozinho nao o
+// tem. Um aviso por segundo inteiro do corpo, e o tempo ate o primeiro byte.
+extern void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs) __attribute__((weak));
 
 
 #ifdef NV_ANDROID
@@ -1491,6 +1494,8 @@ int rede_medir_vazao(const char *url, const char *const *cab, int segundos,
     gasto = redeAgoraMs() - t0;
     reps = (int)(dt / 1000UL);
     if (reps < 1) reps = 1;
+    if (diagnostico_vazao_viva)
+      diagnostico_vazao_viva(nSeg, (int)((long long)n * 8 / (long long)(dt > 0 ? dt : 1)), res ? (int)res->esperaMs : -1);
     for (k = 0; k < reps && kbps && nSeg < nMax; k++)
       kbps[nSeg++] = (int)((long long)n * 8 / (long long)(dt > 0 ? dt : 1));
     if (st == 200) break;              // Range ignored: bounded sample only
@@ -4464,9 +4469,14 @@ typedef struct {
   unsigned long pedido, t0, janelaMs, espera, ultimo;
   long long bytes, maxBytes;
   long long balde[VAZ_SEG_BALDES];
-  int status, porJanela, porTeto, cancelou, porEspera;
+  int status, porJanela, porTeto, cancelou, porEspera, vivo;
   volatile int *cancel;
 } Contador;
+static void contadorVivo(Contador *c, unsigned long el) {
+  if (!diagnostico_vazao_viva) return;
+  for (; c->vivo < (int)(el / 1000UL) && c->vivo < VAZ_SEG_BALDES; c->vivo++)
+    diagnostico_vazao_viva(c->vivo, (int)(c->balde[c->vivo] * 8 / 1000), (int)(c->t0 - c->pedido));
+}
 
 // Linha de status de CADA resposta ("HTTP/1.1 302", depois "HTTP/1.1 206"):
 // a ultima vale. Corpo de 4xx/5xx nao e medida de nada.
@@ -4490,6 +4500,7 @@ static size_t contadorCorpo(void *dados, size_t tam, size_t qtd, void *u) {
   if (redeCancelLer(c->cancel)) { c->cancelou = 1; return 0; }
   if (!c->t0) c->t0 = agora;
   el = agora - c->t0;
+  contadorVivo(c, el);
   if (el >= c->janelaMs) { c->porJanela = 1; return 0; }
   if (el / 1000UL < VAZ_SEG_BALDES) c->balde[el / 1000UL] += (long long)b;
   c->bytes += (long long)b;
@@ -4503,6 +4514,7 @@ static int contadorVigia(void *u, long long dt, long long dn, long long ut, long
   Contador *c = (Contador *)u;
   (void)dt; (void)dn; (void)ut; (void)un;
   if (redeCancelLer(c->cancel)) { c->cancelou = 1; return 1; }
+  if (c->t0) contadorVivo(c, redeAgoraMs() - c->t0);
   if (c->t0 && redeAgoraMs() - c->t0 >= c->janelaMs) { c->porJanela = 1; return 1; }
   // Nenhum byte de corpo dentro do prazo: fonte parada, desiste.
   if (!c->t0 && c->espera && redeAgoraMs() - c->pedido >= c->espera) { c->porEspera = 1; return 1; }

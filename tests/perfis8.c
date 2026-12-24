@@ -613,6 +613,7 @@ int main(void) {
 }
 
 #elif defined(P8_TEST_VEU)
+#include <unistd.h>
 
 #include "p8_veu.h"
 #include "gfx.h"
@@ -693,6 +694,23 @@ int main(void) {
     int i;
 
     p8_init(&s, 0);
+#ifdef P8_TEST_VEU_FIO
+    /* Com fio: o desenho nunca espera o raster, a textura muda, e o raster de
+     * uma visita encerrada nao sobe na seguinte. */
+    { static unsigned char primeiro[sizeof lastPixels];
+      for (int volta = 0; volta < 4; volta++) {
+        int sub0 = subImageCount, criadas = createCount;
+        p8_veu_desenhar(&s, 0, 1.0f);
+        assert(createCount == criadas + 1 && subImageCount == sub0);
+        memcpy(primeiro, lastPixels, sizeof primeiro);
+        for (i = 0; i < 40; i++) { p8_tick(&s, in, 1.0f / 60.0f); p8_veu_desenhar(&s, 0, 1.0f); usleep(16000); }
+        assert(subImageCount - sub0 >= 10 && subImageCount - sub0 <= 22);
+        assert(memcmp(primeiro, lastPixels, sizeof primeiro));
+        p8_veu_liberar();
+      }
+      printf("p8_veu com fio: tudo ok (%d subidas)\n", subImageCount);
+      return 0; }
+#endif
 
     /* 1. Safe no-ops: NULL scene, alfa <= 0, gfx uninitialized. */
     p8_veu_desenhar(NULL, 0, 1.0f);

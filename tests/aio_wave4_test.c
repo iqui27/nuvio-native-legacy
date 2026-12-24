@@ -75,6 +75,7 @@ TxtEstilo txt_papel(int corpo, int peso) { (void)peso; return corpo >= 28 ? TXT_
 TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) { (void)e; (void)r; (void)g; (void)b; (void)a; captureText(s); return (TxtLinha){0}; }
 TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) { (void)e; (void)r; (void)g; (void)b; (void)a; (void)w; captureText(s); return (TxtLinha){0}; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float alpha) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)alpha; }
 float plrui_dicas(const char *const *teclas, const char *const *rotulos, int n, float x, float yc, int alinhaDir, float a) { (void)x; (void)yc; (void)alinhaDir; (void)a; for (int i = 0; i < n; i++) { if (teclas) captureText(teclas[i]); if (rotulos) captureText(rotulos[i]); } return 0; }
 void plrui_anel(float cx, float cy, float d, int cinza, Uint32 agora, float a) { (void)cx; (void)cy; (void)d; (void)cinza; (void)agora; (void)a; }
 void gfx_textura(GfxRect r, GLuint t) { (void)r; (void)t; }
@@ -166,6 +167,14 @@ int celb_pegar(int d, char *dst, size_t n) { (void)d; (void)dst; (void)n; return
 void celb_fechar_dono(int d) { (void)d; mockPhoneOpen = 0; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) { }
+float gfx_px_por_unidade(void) { return 1.0f; }
+int gfx_snap_ativo(void) { return 0; }
+int gfx_mini_ativo(void) { return 0; }
+int gfx_mini_alvo(GfxMini *m, int w, int h) { (void)m; (void)w; (void)h; return 0; }
+void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc) { (void)m; (void)x0; (void)y0; (void)esc; }
+void gfx_mini_terminar(void) {}
+void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a) { (void)m; (void)r; (void)raioPx; (void)a; }
+void gfx_mini_liberar(GfxMini *m) { (void)m; }
 void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
 void gfx_sem_girar(void) { }
 int ajustes_fonte_prioridade(void) { return 0; }

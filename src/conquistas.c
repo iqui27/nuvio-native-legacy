@@ -1,5 +1,6 @@
 // Fluxo 07, secao J. D-pad e ponteiro compartilham os alvos de montar().
 #include "conquistas.h"
+#include "relogiocap.h"
 #include "spotpessoa.h"
 #include "buscanorm.h"
 #include "descoberta.h"
@@ -14,6 +15,7 @@
 #include "tex_cache.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "fusao.h"
 #include "f07_motion.h"
 #include "movimento.h"
 #include "revela.h"
@@ -25,6 +27,7 @@
 #include "trilhasdados.h"
 #define NV_TXT_TELA
 #include "tela21.h"
+#include "artechega.h"
 #include <limits.h>
 #include <float.h>
 #include <math.h>
@@ -1687,7 +1690,6 @@ void conquistas_abrir(void) {
   filtrar();
   foco = hubSub == HUB_JORNADAS ? inicial_jornada() : inicial_conquistas();
   guardar_foco();
-  if (ajustes_animacoes_reduzidas()) entrada = 1.0f;
 }
 
 void conquistas_abrir_do_perfil(void) {
@@ -1958,14 +1960,22 @@ static void cor(GfxRect r, float raio, Tinta t, float a) {
   gfx_cor(r, raio / fminf(r.w, r.h), canal(t, 24), canal(t, 16), canal(t, 8), canal(t, 0) * a);
 }
 
+// A linha e branca e a cor entra no desenho: a tinta do foco anda sem rasterizar.
+static void texto_tom(TxtLinha l, float x, float y, Tinta t, float a) {
+  float escala = gfx_escala_txt();
+  l.w /= escala; l.h /= escala;
+  TXT_INI();
+  txt_desenhar_tom(l, x / escala, y / escala, canal(t, 24), canal(t, 16), canal(t, 8), a * canal(t, 0));
+  TXT_FIM();
+}
+
 static void texto(TxtEstilo est, const char *s, float x, float y, float w, Tinta t, float a) {
-  TxtLinha l = t21_texto_linha(est, s, t >> 24, (t >> 16) & 255, (t >> 8) & 255, 255, w);
-  t21_texto_desenhar(l, x, y, a * canal(t, 0));
+  texto_tom(t21_texto_linha(est, s, 255, 255, 255, 255, w), x, y, t, a);
 }
 
 static void centro(TxtEstilo est, const char *s, GfxRect r, Tinta t, float a) {
-  TxtLinha l = t21_texto_linha(est, s, t >> 24, (t >> 16) & 255, (t >> 8) & 255, 255, r.w - 12);
-  t21_texto_desenhar(l, r.x + (r.w - l.w) * .5f, r.y + (r.h - l.h) * .5f, a * canal(t, 0));
+  TxtLinha l = t21_texto_linha(est, s, 255, 255, 255, 255, r.w - 12);
+  texto_tom(l, r.x + (r.w - l.w) * .5f, r.y + (r.h - l.h) * .5f, t, a);
 }
 
 static void corpo(const char *s, float x, float y, float w, float a) {
@@ -1988,14 +1998,26 @@ static void linha_foco(GfxRect r, int id, float a) {
   if (ajustes_vidro()) gfx_anel(r, 24.0f / fminf(r.w, r.h), 1.0f, 1, 1, 1, 0.14f * f * a);
 }
 
+static Tinta tinta_entre(Tinta de, Tinta ate, float f) {
+  Tinta r = 0;
+  for (int k = 0; k < 32; k += 8)
+    r |= (Tinta)(anim_mistura((float)((de >> k) & 255), (float)((ate >> k) & 255), f) + .5f) << k;
+  return r;
+}
+static Tinta tinta_foco(void) {
+  float rr, gg, bb;
+  return ajustes_acento_tinta(&rr, &gg, &bb) < .5f ? NV_C_GLASS_TINTA : NV_C_ACCENT_INK;
+}
+
 static Tinta capsula(GfxRect r, int id, int sel, float a) {
   float f = qf(id), rr, gg, bb;
   int vidro = ajustes_vidro();
   if (id >= B_SW_HOME && id <= B_SW_AMIGOS && f > 0) {
-    cor(r, r.h / 2, vidro ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a);
+    cor(r, r.h / 2, vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1 - f));
+    cor(r, r.h / 2, vidro ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a * f);
     return PRI;
   }
-  if (!sel && (id == B_FIL_FALTA || id == B_FIL_ORDEM) && f <= 0) return SEC;
+  Tinta repouso = id == B_SW_PARAR ? NV_C_STATUS_RED : !sel && (id == B_FIL_FALTA || id == B_FIL_ORDEM) ? SEC : PRI;
   if (sel && id != T_HUB_JOR && id != T_HUB_CONQ)
     cor(r, r.h / 2, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
   else if (id == B_SW_PARAR)
@@ -2006,22 +2028,24 @@ static Tinta capsula(GfxRect r, int id, int sel, float a) {
            !(id >= T_ABA0 && id < T_ABA0 + A_N)) {
     cor(r, r.h / 2, vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);   // sem contorno (regra de foco unica)
   }
-  if (f <= 0) return id == B_SW_PARAR ? NV_C_STATUS_RED : PRI;
-  float tinta = ajustes_acento_tinta(&rr, &gg, &bb);
+  if (f <= 0) return repouso;
+  ajustes_acento_tinta(&rr, &gg, &bb);
   gfx_cor(r, T21_R_PILL, rr, gg, bb, f * a);
-  return f > .5f && tinta < .5f ? NV_C_GLASS_TINTA : NV_C_ACCENT_INK;
+  return tinta_entre(repouso, tinta_foco(), f);
 }
 
 static void foto(GfxRect r, const char *url, float raio, float a) {
   GLuint t = url && *url ? tex_obter_larg(url, r.w) : 0;
+  float k = arte_chega(url, t != 0, SDL_GetTicks());
+  if (k < 1) {
+    cor(r, raio, NV_C_SOLID_INFO, a);
+    gfx_luz_canto(r, raio / fminf(r.w, r.h), r.w / 2, 0, r.h, 1, 1, 1, .12f * a);
+  }
   if (t) {
     gfx_tex_aspect_atual = tex_aspecto(url);
     GfxModo modo = raio * 2 == r.h && r.h == r.w ? GFX_AVATAR : GFX_ARTE_M6;
-    gfx_rect(r, t, modo, 0, 0, 0, raio / r.h, 1, 1, 1, a);
+    gfx_rect(r, t, modo, 0, 0, 0, raio / r.h, 1, 1, 1, a * k);
     gfx_tex_aspect_atual = 0;
-  } else {
-    cor(r, raio, NV_C_SOLID_INFO, a);
-    gfx_luz_canto(r, raio / fminf(r.w, r.h), r.w / 2, 0, r.h, 1, 1, 1, .12f * a);
   }
 }
 static char dirArteCq[256];
@@ -2039,26 +2063,10 @@ static void relogio(float direita, float y, int aviso, float a) {
   if (!ajustes_relogio_ligado()) return;
   char hora[32];
   plrilha_hora_atual(hora, sizeof hora);
+  float w = rel_largura(hora);
   if (!aviso)
-    cor((GfxRect){direita - 165, y, 165, 58}, 29, ajustes_vidro() ? NV_C_GLASS_ISLAND : NV_C_GLASS_SOLID, a);
-  centro(PAPEL(BODY_L), hora, (GfxRect){direita - 160, y, 92, 58}, PRI, a);
-  cor((GfxRect){direita - 69, y + 19, 1, 20}, 0, NV_C_GLASS_DIVIDER, a);
-  const ContaPerfil *p = perfis_item_ativo();
-  GfxRect av = {direita - 54, y + 10, 38, 38};
-  if (p && p->avatarUrl[0])
-    foto(av, p->avatarUrl, 19, a);
-  else {
-    cor(av, 19, NV_C_PROFILE_1, a);
-    if (p && p->nome[0]) {
-      char inicial[5] = {0};
-      int n = 1;
-      while (n < 4 && (p->nome[n] & 0xc0) == 0x80)
-        n++;
-      memcpy(inicial, p->nome, n);
-      centro(PAPEL(MIN), inicial, av, PRI, a);
-    } else
-      gfx_icone((GfxRect){av.x + 8, av.y + 8, 22, 22}, "aj_user", 1, 1, 1, a);
-  }
+    cor((GfxRect){direita - w, y, w, REL_H}, REL_H / 2, ajustes_vidro() ? NV_C_GLASS_ISLAND : NV_C_GLASS_SOLID, a);
+  rel_desenhar(direita - REL_PAD, y + REL_H / 2, hora, a);
 }
 
 static void regua(float x, float y, int nivel, float a) {
@@ -2724,8 +2732,8 @@ static void botao(Item item, const CacaInfo *ci, float a) {
     sel = (id == T_HUB_JOR) == (hubSub == HUB_JORNADAS);
     Tinta t = capsula(r, id, sel, a);
     float w = largura(PAPEL(CAPTION), cont);
-    texto(PAPEL(BODY_L), nome, r.x + 22, r.y + 10, r.w - w - 52, sel || foco == id ? t : SEC, a);
-    texto(PAPEL(CAPTION), cont, r.x + r.w - w - 22, r.y + 14, w + 2, foco == id ? t : SEC, a);
+    texto(PAPEL(BODY_L), nome, r.x + 22, r.y + 10, r.w - w - 52, sel ? t : tinta_entre(SEC, tinta_foco(), qf(id)), a);
+    texto(PAPEL(CAPTION), cont, r.x + r.w - w - 22, r.y + 14, w + 2, tinta_entre(SEC, tinta_foco(), qf(id)), a);
     return;
   }
   if (id >= T_ABA0 && id < T_ABA0 + A_N) {
@@ -2734,8 +2742,8 @@ static void botao(Item item, const CacaInfo *ci, float a) {
     sel = k == aba;
     Tinta t = capsula(r, id, sel, a);
     float w = largura(PAPEL(CAPTION), s);
-    texto(PAPEL(BODY_L), i18n(tabs[k]), r.x + 22, r.y + 14, r.w - 54 - w, sel || foco == id ? t : SEC, a);
-    texto(PAPEL(CAPTION), s, r.x + r.w - 22 - w, r.y + 18, w + 2, foco == id ? t : SEC, a);
+    texto(PAPEL(BODY_L), i18n(tabs[k]), r.x + 22, r.y + 14, r.w - 54 - w, sel ? t : tinta_entre(SEC, tinta_foco(), qf(id)), a);
+    texto(PAPEL(CAPTION), s, r.x + r.w - 22 - w, r.y + 18, w + 2, tinta_entre(SEC, tinta_foco(), qf(id)), a);
     return;
   }
   switch (id) {
@@ -3025,7 +3033,7 @@ void conquistas_desenhar(Uint32 agora) {
   } else {
     desenharVista(view, hubSub, a, 0.0f, 1, 1);
   }
-  if (!travaui_cobre_ilha()) relogio(1860, 31, 0, alfaRelogio);
+  if (!travaui_cobre_ilha()) relogio(NV_TELA_W - REL_MARGEM_D, REL_TOPO, 0, alfaRelogio);
   ESCALA_REAL_FIM();
 }
 
@@ -3098,5 +3106,5 @@ void conquistas_atualizar(float dt, Uint32 agora) {
   if (!aberto) t7Dip.ativo = 0;
   hubPrev = hubSub;
   viewPrev = view;
-  entrada = red ? (float)aberto : anim_rampa(entrada, (float)aberto, dt, aberto ? ABRIR_MS : FECHAR_MS);
+  entrada = fusao_rampa(entrada, (float)aberto, dt, aberto ? ABRIR_MS : FECHAR_MS);
 }
