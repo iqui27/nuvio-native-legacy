@@ -90,13 +90,13 @@ void perfil_vaga_removida(int indice) {
   if (!valida(indice)) return;
   // A marca vem antes: uma queda no meio termina no proximo arranque.
   vagosGravar(vagosLer() | 1u << indice);
-  diario_perfil_apagar(indice);
+  diario_perfil_apagar(indice, 0);
   printf("[perfis] vaga %d limpa (%d arquivos)\n", indice, varrer(indice));
 }
 
 void perfil_vaga_ocupada(int indice) {
   if (!valida(indice)) return;
-  diario_perfil_apagar(indice);
+  diario_perfil_apagar(indice, 1);
   printf("[perfis] vaga %d pronta para o perfil novo (%d arquivos antigos)\n", indice, varrer(indice));
   vagosGravar(vagosLer() & ~(1u << indice));
 }

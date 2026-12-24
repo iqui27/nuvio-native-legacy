@@ -1981,7 +1981,7 @@ static void lerNuvem(void) {
     int p, v, pend = 0;
     if (sscanf(s, "p%d=%d,%d", &p, &v, &pend) >= 2 && p >= 1 && p < NPERFIS && v >= 0 && v <= 2) {
       lojas[p].nuvem = v;
-      lojas[p].consentPendente = pend == DIARIO_PEND_APAGAR ? DIARIO_PEND_APAGAR : pend != 0;
+      lojas[p].consentPendente = pend > 0 && pend <= DIARIO_PEND_NOVA ? pend : pend != 0;
     }
     s = strchr(s, '\n'); if (s) s++;
   }
@@ -3336,7 +3336,7 @@ static void nuvemDefinir(int perfil, int estado, int marcarPendente) {
   }
   // A exclusao da copia do perfil removido vale mais que qualquer escolha do
   // perfil novo: so a resposta do servidor a encerra.
-  if (lojas[p].consentPendente == DIARIO_PEND_APAGAR) {}
+  if (DIARIO_PEND_E_APAGAR(lojas[p].consentPendente)) {}
   else if (!marcarPendente) lojas[p].consentPendente = 0;
   else if (lojas[p].nuvem != estado) lojas[p].consentPendente = 1;
   lojas[p].nuvem = estado;
@@ -3372,7 +3372,7 @@ void diario_nuvem_consent_confirmar(int perfil, int estado) {
   char buf[256], nome[64];
   pthread_mutex_lock(&trava);
   lerNuvem();
-  if (lojas[p].consentPendente == DIARIO_PEND_APAGAR) {
+  if (DIARIO_PEND_E_APAGAR(lojas[p].consentPendente)) {
     // O perfil novo pode ter ligado a copia enquanto a antiga esperava sair:
     // agora sim o "sim" dele sobe, com o cofre ja vazio.
     if (estado == DIARIO_NUVEM_NAO)
@@ -3384,7 +3384,7 @@ void diario_nuvem_consent_confirmar(int perfil, int estado) {
   dados_gravar(nome, buf);
 }
 
-int diario_perfil_apagar(int p) {
+int diario_perfil_apagar(int p, int novo) {
   char buf[256], nome[128];
   Loja *L;
   int i, k, ok = 1;
@@ -3419,7 +3419,7 @@ int diario_perfil_apagar(int p) {
   snprintf(nome, sizeof nome, "diario-simkl-%08x-p%d.txt", donoHash, p); dados_apagar(nome);
   snprintf(nome, sizeof nome, "diario-sync-desde-%08x-p%d.txt", donoHash, p); dados_apagar(nome);
   // diario-rev fica: e so um contador, e voltar a zero repetiria numeros.
-  L->consentPendente = DIARIO_PEND_APAGAR;
+  L->consentPendente = novo ? DIARIO_PEND_NOVA : DIARIO_PEND_APAGAR;
   montarNuvem(buf, sizeof buf);
   snprintf(nome, sizeof nome, "diario-nuvem-%08x.txt", donoHash);
   if (!dados_gravar(nome, buf)) ok = 0;

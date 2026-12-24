@@ -796,7 +796,7 @@ int main(void) {
     diario_nuvem_consent_confirmar(3, DIARIO_NUVEM_SIM);
     diario_gravar_agora();
     unsigned dono = diario_dono_geracao();
-    assert(diario_perfil_apagar(3) == 1);
+    assert(diario_perfil_apagar(3, 0) == 1);
     assert(diario_n(3) == 0 && diario_n(1) == 1);
     assert(diario_adicionar_lote_se_dono(3, &e, 1, dono) <= 0 && diario_n(3) == 0);  // importacao velha
     assert(diario_nuvem_estado(3) == DIARIO_NUVEM_NAO_PERGUNTADO);
@@ -811,8 +811,18 @@ int main(void) {
       diarionuvem_passo();
       for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
       k = atomic_exchange(&pronto, NULL);
-      assert(k && k->tipo == J_COFRE && k->perfil == 3 && !k->ligado);
+      assert(k && k->tipo == J_APAGAR && k->perfil == 3 && !k->ligado);
+      assert(!strcmp(k->pf, "X-Nuvio-Perfil: 3") && strstr(k->url, "/v1/pessoa/apagar"));
+      // Worker que ainda nao tem a rota: sai ao menos a copia do Diario.
+      k->status = 404; tratar(k);
+      assert(diario_nuvem_consent_pendente(3) == DIARIO_PEND_APAGAR);
+      jobLivre(k); atomic_store(&ocupado, 0);
+      pedirCofre(3, 1);
+      for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
+      k = atomic_exchange(&pronto, NULL);
+      assert(k && k->tipo == J_COFRE && !k->ligado && strstr(k->url, "/v1/diario/cofre"));
       assert(!strcmp(k->pf, "X-Nuvio-Perfil: 3") && strstr(k->corpo, "\"ligado\":0"));
+      semRotaApagar = 0;
       k->status = 503; tratar(k);                       // falhou: continua pedido
       assert(diario_nuvem_consent_pendente(3) == DIARIO_PEND_APAGAR);
       k->status = 200; k->resp = strdup("{\"ligado\":0}"); tratar(k); jobLivre(k);
@@ -820,8 +830,21 @@ int main(void) {
     }
     assert(diario_nuvem_consent_pendente(3) == DIARIO_PEND_CONSENT);
     assert(diario_nuvem_estado(3) == DIARIO_NUVEM_SIM);
+    // Outro aparelho ja reocupou a vaga 2: o pedido velho nao pode sair.
+    diario_perfil_apagar(2, 0);
+    pedirCofre(2, 0);
+    assert(!atomic_load(&ocupado) && !diario_nuvem_consent_pendente(2));
+    // Reocupada nesta TV, o que ha no servidor e de quem saiu: sai.
+    diario_perfil_apagar(2, 1);
+    pedirCofre(2, 0);
+    for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
+    k = atomic_exchange(&pronto, NULL);
+    assert(k && k->tipo == J_APAGAR && k->perfil == 2);
+    k->status = 200; k->resp = strdup("{\"ok\":1}"); tratar(k); jobLivre(k);
+    atomic_store(&ocupado, 0);
+    assert(!diario_nuvem_consent_pendente(2));
     // Antigo principal com outro no lugar: a copia ja e do outro, nada sai.
-    diario_perfil_apagar(1);
+    diario_perfil_apagar(1, 0);
     profiles[0].indice = 4; active = 2;
     pedirCofre(1, 0);
     assert(!atomic_load(&ocupado) && !diario_nuvem_consent_pendente(1));
