@@ -117,6 +117,15 @@ void prog_marcar_empurrados(const char *const *chaves, int n);
 
 void prog_remover(const char *chave);
 
+// Enquanto ligado, prog_gravar_local* devolve logo que o registro entra na
+// memoria (toda leitura ja o ve) e o fsync corre noutro fio. So para o ponto do
+// MEIO da reproducao: a saida, o fundo e o encerramento gravam antes de voltar.
+void prog_disco_adiado(int ligar);
+
+// Sobe a cada mudanca do que prog_ler, prog_removido_vence e prog_oculto_vence
+// respondem. Barata: quem deriva algo do progresso so refaz quando ela muda.
+unsigned prog_revisao(void);
+
 // "TIRADO DE CONTINUAR ASSISTINDO EM <instante>". prog_remover so APAGA a linha
 // local, e o Trakt/Simkl/conta so esquecem o item quando o DELETE deles chega:
 // uma refacao da fileira que le o remoto antes disso (fio de

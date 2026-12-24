@@ -137,6 +137,9 @@ int main(int argc, char **argv) {
       /* e nenhuma delas devolve linha vazia ou de largura zero */
       assert(largura(TXT_DET_SIN, gr) > 0 && largura(TXT_DET_SIN, vi) > 0 && largura(TXT_DET_SIN, ja) > 0);
     }
+    /* quebra de linha no meio de uma linha so (nome de add-on) e um espaco, nao a caixa do .notdef */
+    assert(largura(TXT_DET_SIN, "1080P\n Bluray") == largura(TXT_DET_SIN, "1080P Bluray"));
+    assert(largura(TXT_DET_SIN, "1080P\t\xe2\x9a\xa1\nBluray\n") == largura(TXT_DET_SIN, "1080P Bluray"));
     /* decorativo que a Inter nao tem NAO derruba a linha para a reserva */
     r = txt_fonte_da_linha(TXT_FAMILIA_INTER, TXT_DET_SIN, "\xe2\x9a\xa1 1080p"); assert(r && !strcmp(r, "principal"));
   }

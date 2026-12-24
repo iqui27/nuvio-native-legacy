@@ -511,19 +511,44 @@ int main(void) {
   CHECK(!spy_tem_alvo(GD_ID_LINHA + 0), "G-10 esqueleto de carregamento nao registra ponteiro_alvo");
   spy_epg_estado_override = -99;
 
-  /* 9. G-11: faixa de erro usa Tentar novamente e foco na chegada vai para 1710. */
+  /* 9. G-11: faixa de erro usa Tentar novamente; o foco de chegada fica na grade. */
   {
-    LtvPref *p = ltv_pref(sLtvF[0].chave, 1);
-    (void)p;
+    LtvPref *p = ltv_pref(ltvF[0].chave, 1);
     ltvF[0].saude = LTV_SAUDE_FORA;
-    gd_erro_faixa_visto = 0; gv_zone = 0; focus = -1;
+    gv_zone = 0; focus = -1;
     step_draw(16);
     CHECK(gd_faixa() == 2 && spy_saw_tentar_novamente && !spy_saw_tentar_de_novo &&
-          gv_zone == 7 && focus == 1710,
-          "G-11 erro de fonte usa Tentar novamente e leva foco de chegada a 1710");
+          gv_zone == 0 && focus == -1,
+          "G-11 erro de fonte usa Tentar novamente e deixa o foco de chegada na grade");
+    gv_lin = 0; gv_event(SDLK_UP, 0);
+    CHECK(gv_zone == 7 && focus == 1710, "G-11 a faixa de erro segue ao alcance: CIMA da primeira linha");
+    gv_zone = 0; focus = -1;
+    /* Fonte desligada pelo dono: nem aviso, nem lista guardada. */
+    p->desligada = 1;
+    step_draw(16);
+    CHECK(gd_faixa() == 0, "fonte desligada nao avisa falha");
+    p->desligada = 0;
+    /* Lista guardada ainda fresca nao e falha; so a rede sem resposta e. */
+    ltvF[0].saude = LTV_SAUDE_DEGRADADA; ltvF[0].deCache = 1; ltvF[0].semResposta = 0;
+    step_draw(16);
+    CHECK(gd_faixa() == 0, "lista guardada fresca nao vira aviso de falha");
+    ltvF[0].semResposta = 1;
+    step_draw(16);
+    CHECK(gd_faixa() == 2, "fonte ligada que nao respondeu avisa");
+    ltvF[0].deCache = ltvF[0].semResposta = 0;
+    { char t1[120]; struct tm q = {.tm_year = 126, .tm_mon = 11, .tm_mday = 22, .tm_hour = 17, .tm_min = 4, .tm_isdst = -1};
+      time_t salva = mktime(&q);
+      gd_grade_salva(t1, sizeof t1, salva, salva + 3600);
+      CHECK(!strcmp(t1, "Exibindo a grade salva às 17:04"), "grade salva hoje leva so a hora");
+      gd_grade_salva(t1, sizeof t1, salva, salva + 23 * 3600 - 6 * 60);
+      CHECK(!strcmp(t1, "Exibindo a grade salva · ontem 17:04"), "grade salva ontem leva o dia");
+      gd_grade_salva(t1, sizeof t1, salva, salva + 3 * 86400);
+      CHECK(!strcmp(t1, "Exibindo a grade salva · ter 17:04"), "grade salva na semana leva o dia da semana");
+      gd_grade_salva(t1, sizeof t1, salva, salva + 20 * 86400);
+      CHECK(!strcmp(t1, "Exibindo a grade salva · 22/12 17:04"), "grade salva antiga leva a data"); }
     ltvF[0].saude = LTV_SAUDE_OK;
     step_draw(16);
-    CHECK(gd_erro_faixa_visto == 0, "G-11 limpa flag de chegada quando fonte se recupera");
+    CHECK(gd_faixa() != 2, "G-11 a faixa sai quando a fonte se recupera");
   }
 
   /* 10. T10-lat (G-12) e G-13 (guarda de categoria nomeada vazia + restauracao por identidade). */
@@ -580,6 +605,32 @@ int main(void) {
   anim_politica_reduzida = 1;
   CHECK(gd_caps_pulso() == 1.0f, "VM16 ponto fica estatico no movimento reduzido");
   anim_politica_reduzida = 0; gd_vivo_fixture = 0;
+  /* A previa pedida e ainda sem imagem: a mesma capsula diz o canal e
+   * «Sintonizando…»; quando a imagem chega, o texto troca no lugar. */
+  go("grade"); gv_snap_force = 1; gv_snapshot(); f05_ticks += 1000; (void)gd_capsula(); f05_ticks += 1000;
+  {
+    float so_relogio = gd_capsula().w;
+    CatItem tv = {.tipo = "channel", .imdb = "sem-imagem", .titulo = "Canal que sintoniza"};
+    player_mini_no_guia(0, 0, 1920, 1080); player_manter_mini();
+    cat_acrescentar(&tv); player_abrir(cat_indice_por_imdb("sem-imagem"), NULL); player_marcar_canal(&tv);
+    (void)gd_capsula(); f05_ticks += 1000;
+    float com_texto = gd_capsula().w;
+    CHECK(gd_sintonizando() && gd_status_vivo() == 0 && com_texto > so_relogio + 100 && gd_caps_txt.sint &&
+          !strcmp(gd_caps_txt.nome, "Canal que sintoniza"),
+          "previa sem imagem: a capsula diz o canal e Sintonizando");
+    float cheia = gd_caps_tw(&gd_caps_txt), teto = gd_caps_teto;
+    gd_caps_teto = 160;
+    CHECK(gd_caps_tw(&gd_caps_txt) < cheia, "nome comprido cede para a fileira de abas");
+    gd_caps_teto = teto;
+    static const VideoSimulacao no_ar = {.aceita = 1, .pronto = 1, .tocando = 1};
+    video_simular(&no_ar); player_definir_fonte("https://example.invalid/live.m3u8");
+    float antes = gd_capsula().w; f05_ticks += 1000;
+    CHECK(!gd_sintonizando() && gd_status_vivo() && !gd_caps_txt.sint && fabsf(antes - com_texto) < 1 &&
+          gd_capsula().w < com_texto, "com imagem o texto vira Previa ao vivo sem salto de largura");
+    player_fechar_mini(); video_simular(NULL);
+    CHECK(!gd_sintonizando(), "previa fechada nao fica sintonizando");
+    (void)gd_capsula(); f05_ticks += 1000; (void)gd_capsula();
+  }
 
   /* 13. V-05: PIN parental na Ilha 640x700 em (1232,31), prioridade sobre lateral, 1 relogio, repeat bloqueado. */
   gv_go("grade"); gv_side_open = 1; /* mesmo se lateral estivesse marcada */

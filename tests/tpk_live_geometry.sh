@@ -11,6 +11,9 @@ import sys
 s = Path('src/player.c').read_text()
 def function(name):
     start = s.index('static void ' + name + '(')
+    # A forward declaration may come before the definition.
+    while s.index(';', start) < s.index('{', start):
+        start = s.index('static void ' + name + '(', start + 1)
     brace = s.index('{', start)
     depth = 1
     end = brace + 1

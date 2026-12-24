@@ -580,6 +580,8 @@ static float seekAnim = 0.0f, skipAnim = 0.0f, rebufAnim = 0.0f, erroAnim = 0.0f
 static int skipAnimAtivo = 0, erroAnimAtivo = 0, retomarAnimAtivo = 0;
 static Uint32 rebufMostrouEm = 0;
 static int retomarDialogo = 0, retomarBotao = 0, retomarPerguntado = 0;
+static char retomarDecidido[24];
+void player_retomar_decidido(const char *imdb) { snprintf(retomarDecidido, sizeof retomarDecidido, "%s", imdb ? imdb : ""); }
 static double retomarPergPos = 0.0, retomarPergDur = 0.0;
 static int contribDialogo = 0, contribBotao = 1;
 static IntroContribEnvio contribPend;
@@ -2375,6 +2377,17 @@ static int retomadaPreparada(double alvo) {
   return 0;
 #endif
 }
+// O seek tardio para o ponto salvo. Com o ponto no comeco e o pipeline ja la
+// (troca de fonte antes do primeiro segundo) ele so recarregaria o mesmo trecho.
+static void buscarPontoSalvo(double alvo, int recusado) {
+  if (alvo <= 1.0 && video_pos() <= 1.0) return;
+  if (recusado) {
+    printf("[player] retomada: a abertura nao aplicou o ponto salvo; seek depois do pronto\n");
+    fflush(stdout);
+  }
+  marco("abrir: seek para o ponto salvo");
+  video_buscar(alvo);
+}
 void player_retomar_pergunta_responder(int retomar) {
   if (!retomarDialogo) return;
   retomarDialogo = 0;
@@ -3605,7 +3618,9 @@ void player_abrir(int indiceCatalogo, const char *url) {
     // interativa e o pior caso do #415 — o comentario antigo prometia e o
     // `aberto=0` da miniatura desligava (rev #415).
     avisarCascaAberto(aberto || mini || comVideo);
-    if (ci && ci->imdb[0] && !canalSessao && ajustes_classif_player()) parental_pedir(ci->imdb);
+    // Sempre: sem titulo proprio (canal, ajuste desligado) o pedido vazio apaga
+    // a guia do titulo anterior.
+    parental_pedir(ci && !canalSessao && ajustes_classif_player() ? ci->imdb : NULL);
     // A grade EPG comeca a baixar ja: o banner "agora/a seguir" do OSD e o
     // overlay do guia dependem dela. Idempotente.
     if (canalSessao) { guia_carregar(); epg_iniciar(); } }
@@ -3615,7 +3630,10 @@ void player_abrir(int indiceCatalogo, const char *url) {
   erroCurva = (PlrCurvaAnim){0}; retomarCurva = (PlrCurvaAnim){0};
   skipAnim = 0.0f; rebufAnim = 0.0f; erroAnim = 0.0f; retomarAnim = 0.0f;
   skipAnimAtivo = 0; erroAnimAtivo = 0; retomarAnimAtivo = 0; rebufMostrouEm = 0;
-  retomarDialogo = 0; retomarBotao = 0; retomarPerguntado = 0;
+  retomarDialogo = 0; retomarBotao = 0;
+  // Quem tocou em "Retomar" na ilha ja respondeu a pergunta P8.
+  retomarPerguntado = retomarDecidido[0] && temFixo && !strcmp(itemFixo.imdb, retomarDecidido);
+  retomarDecidido[0] = 0;
   retomarPergPos = 0.0; retomarPergDur = 0.0; retomarPergSeekFeito = 0;
   seekrSemChaveAvisado = 0; capUltSel = -1; capFocoDesde = 0;
   memset(capTexConhecido, 0, sizeof capTexConhecido);
@@ -4768,6 +4786,16 @@ static int lembrarAudio(const char *alvo, const char *url) {
   }
   return fontevolta_guardar_audio(alvo, sessao_usuario(), perfis_ativo(), url, &a);
 }
+// The choice also goes in at the checkpoints: an app killed in the background or
+// a TV switched off never reaches fecharSessao, and the next start brought back
+// the choice from before. A donor still opening says nothing yet.
+static void lembrarAudioAgora(void) {
+  char alvo[64];
+  if (ehCanal() || !comVideo || !video_pronto() || erroFonte || video_falhou()) return;
+  if (audioext_carregando() || (audioext_tem_marca() && !audioext_tocando())) return;
+  alvoStream(alvo, sizeof alvo);
+  lembrarAudio(alvo, video_url_atual());
+}
 static void lembrarFonte(void) {
   const Stream *s = stream_item(stream_atual());
   const char *url = video_url_atual();
@@ -5286,6 +5314,7 @@ static float parcialSeek;
 #define PLR_PARCIAL_LIMIAR_S 5.0
 static void gravarProgressoParcial(int conta, const char *porque) {
   atualizarIdentidade();
+  if (identidadeValida() && !esperandoFonte) lembrarAudioAgora();
   const CatItem *ci = item();
   double base;
   int chegou, ia;
@@ -5317,7 +5346,12 @@ static void gravarProgressoParcial(int conta, const char *porque) {
     if (partesVirt(&vp, &vd, NULL)) chegou = 0;   // o visto e so da saida da ultima parte
     // Pela identidade da sessao, como a saida (cat_salvar_progresso_id): o
     // indice resolvido acima nao e relido depois da resolucao.
-    if (!cat_salvar_progresso_id(ci->imdb, ci->tipo, vp, vd, epT, epE, chegou)) return; }
+    // O fsync do ponto do meio corre fora do fio de desenho (17 a 44 ms na TCL,
+    // 356 ms no registro de 28/11). Indo para o fundo o processo pode morrer: grava ja.
+    prog_disco_adiado(strcmp(porque, "background") != 0);
+    int gravou = cat_salvar_progresso_id(ci->imdb, ci->tipo, vp, vd, epT, epE, chegou);
+    prog_disco_adiado(0);
+    if (!gravou) return; }
   dados_sincronizar_logo();
   if (conta) {
     sync_sujar_progresso();
@@ -8464,6 +8498,9 @@ void player_atualizar(float dt, Uint32 agora) {
         player_toast_ex(t, 6000, "aj_triangle-alert", 1);
       } }
     extVisto = audioext_tocando(); }
+  // Picked or turned off in the menu: the saved source learns it now.
+  { static unsigned gerGuardada;
+    if (gerGuardada != audioext_pedido_geracao()) { gerGuardada = audioext_pedido_geracao(); lembrarAudioAgora(); } }
   if (comVideo && audioext_tocando()) {
     static unsigned prefGer;
     static double prefFim = -1;
@@ -8894,8 +8931,9 @@ void player_atualizar(float dt, Uint32 agora) {
           if (comVideo) video_pausar(1);
           tocando = 0;
         } else if (alvoP8 > 0.0 && alvoP8 <= PLAYER_RETOMAR_MIN_SEG) {
-          // <= 2:00: comeca do inicio. Se a preparacao ja abriu no ponto
-          // salvo (so o percentual sem duracao conhecida), volta a 0:00.
+          // <= 2:00: comeca do inicio. O host aplica o mesmo piso ao percentual e
+          // responde "sem ponto" (-1): ja esta em 0:00. So volta se ele abriu
+          // adiante (a duracao dele e outra e o ponto passou de 2:00 la).
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK) || defined(NV_NATIVE_SEEK_TEST)
           if (retomadaNaPreparacao && comVideo && retomadaPreparada(alvoP8)) video_buscar(0.0);
 #endif
@@ -8913,13 +8951,8 @@ void player_atualizar(float dt, Uint32 agora) {
         retomadaAplicada = 1;
         if (estado > 0) marco("abrir: ponto salvo na preparacao");
         if (estado < 0 && (retomarFonteSeg >= 0.0 || retomarSeg > 0.0 || retomarPct > 0)) {
-          if (retomadaNaPreparacao) {
-            printf("[player] retomada: a abertura nao aplicou o ponto salvo; seek depois do pronto\n");
-            fflush(stdout);
-          }
-          marco("abrir: seek para o ponto salvo");
-          video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg :
-                       retomarSeg > 0.0 ? retomarSeg : d * retomarPct / 100.0);
+          buscarPontoSalvo(retomarFonteSeg >= 0.0 ? retomarFonteSeg :
+                           retomarSeg > 0.0 ? retomarSeg : d * retomarPct / 100.0, retomadaNaPreparacao);
         }
       }
 #elif defined(NV_TPK)
@@ -8930,10 +8963,8 @@ void player_atualizar(float dt, Uint32 agora) {
         retomadaAplicada = 1;
         if (estado > 0) marco("abrir: ponto salvo aplicado pelo host antes do Start");
         else if (retomarFonteSeg >= 0.0 || retomarSeg > 0.0 || retomarPct > 0) {
-          if (retomadaNaPreparacao) { printf("[player] retomada: a abertura nao aplicou o ponto salvo; seek depois do pronto\n"); fflush(stdout); }
-          marco("abrir: seek para o ponto salvo");
-          video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg :
-                       retomarSeg > 0.0 ? retomarSeg : d * retomarPct / 100.0);
+          buscarPontoSalvo(retomarFonteSeg >= 0.0 ? retomarFonteSeg :
+                           retomarSeg > 0.0 ? retomarSeg : d * retomarPct / 100.0, retomadaNaPreparacao);
         }
       }
 #elif defined(NV_WEBOS)
@@ -8948,18 +8979,12 @@ void player_atualizar(float dt, Uint32 agora) {
       if (direta && fabs(video_pos() - ponto) <= 3.0) {
         marco("abrir: ponto salvo veio na abertura (webOS)");
       } else if (retomarFonteSeg >= 0.0 || ponto > 0.0 || retomarPct > 0) {
-        if (direta) {
-          printf("[player] retomada: a abertura nao aplicou o ponto salvo; seek depois do pronto\n");
-          fflush(stdout);
-        }
-        marco("abrir: seek para o ponto salvo");
-        video_buscar(alvo);
+        buscarPontoSalvo(alvo, direta);
       }
 #else
       retomadaAplicada=1;
       if(retomarFonteSeg>=0.0 || retomarPct>0) {
-        marco("abrir: seek para o ponto salvo");
-        video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg : d*retomarPct/100.0);
+        buscarPontoSalvo(retomarFonteSeg >= 0.0 ? retomarFonteSeg : d*retomarPct/100.0, 0);
       }
 #endif
       }
@@ -9370,7 +9395,10 @@ void player_atualizar(float dt, Uint32 agora) {
                    !faixas_aberta() && !player_janela_proximo(0) && !posplay_visivel() &&
                    !bloquearPausaQuadro && !(nesteAberto && !pausao_visivel()) &&
                    !(perdiAberto && !pausao_visivel()) && !(cenasAberto && !pausao_visivel()) &&
-                   !reacao_visivel() && !partescartao_visivel();
+                   !reacao_visivel() && !partescartao_visivel() &&
+                   // Options stays on top: the pause panel must not rise behind
+                   // it, or closing the sheet lands on another screen.
+                   !(opcoesAberta() && !pausao_visivel());
     // ENGASGOS para o Nuvio Sense do painel: o video parou esperando buffer
     // com o filme andando (busca e troca de fonte nao contam).
     { int b = comVideo && tocando && !scrubbing && !player_carregando() && video_bufferando_ms() > 0;
@@ -10497,6 +10525,7 @@ static void ponteiroBuscar(int a, int b) {
 // played, pause/scrub keep the button; a new source (tocarFonteInterno) clears it.
 static int skipDisponivel(void) {
   if (player_carregando() || erroFonte || saindo || cine.veu > 0.01f || dvtela_ativa()) return 0;
+  if (ehCanal()) return 0;   // canal ao vivo nao tem trecho de titulo
   if (posplay_visivel()) return 0;   // F11-27: o cartao "A seguir" ocupa o canto do pular
   if (!comVideo) return 1;   // host/screenshot: no pipeline to wait for
   if (!skipLiberado)
@@ -12118,7 +12147,7 @@ void player_desenhar(Uint32 agora) {
   // disso nao volta nesta reproducao.
   {
     // Ajustes > Reproducao > Classificacao no player: desligada, nada da guia sobe.
-    int np = ajustes_classif_player() ? parental_n() : 0;
+    int np = ajustes_classif_player() && !ehCanal() ? parental_n() : 0;
     // A JANELA COMECA QUANDO A RESPOSTA CHEGA, e nao no primeiro quadro.
     //
     // Era `tg < PG_SEG_TOTAL`, com tg contado do primeiro quadro: sete

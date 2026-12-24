@@ -338,7 +338,9 @@ typedef enum {
   GFX_FUNDO_VEU = 66,
   // O par de degrades cruzados de gfx_degrade_par numa passada.
   GFX_DEGRADE_PAR = 67,
-  GFX_NMODOS = 68
+  // Os veus de leitura da pausa numa passada. Nao se pede direto: gfx_veu_leitura.
+  GFX_VEU_LEITURA = 68,
+  GFX_NMODOS = 69
 } GfxModo;
 
 // Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.
@@ -991,6 +993,17 @@ void gfx_furo_raio(GfxRect r, float raio);
 // quando o alvo ou o estado corrente exige as passadas de sempre.
 int gfx_furo_veu_guia(float baixo);
 #endif
+// A CENA PARADA: `fundo` e `desenhar` sao os primeiros desenhos da tela; depois de
+// tres quadros iguais o pedaco que `desenhar` tocou sai de uma copia numa passada
+// opaca, com os mesmos pixels. `fundo` (opcional) e pintado todo quadro: so para o que
+// nao custa fragmento (cor chapada de tela cheia, que e um glClear); sem ele, `desenhar`
+// tem de cobrir tudo o que aparece por baixo dele. `desenhar` roda todo quadro (e as
+// vezes duas vezes): so desenho pelo gfx.h, sem texto e sem passo de animacao. `i` e a
+// copia: GFX_CENA_*.
+enum { GFX_CENA_FUNDO, GFX_CENA_DOCA, GFX_CENAS };
+extern int gfx_cena_ligada;   // so no Android; 0 = sempre as passadas
+extern int gfx_cena_usos, gfx_cena_copias;
+void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), void *ctx);
 // Furo parcial: cor e alfa do retangulo vezes 1 - a (a >= 0,995 e o gfx_furo).
 void gfx_furo_alfa(GfxRect r, float a);
 // Furo com cantos + veu so-veu do GFX_JANELA (cor 0) numa passada: ver gfx.c.
@@ -1044,6 +1057,14 @@ void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
 // imagem das duas chamadas de gfx_degrade, sem pintar duas vezes onde se cruzam.
 void gfx_degrade_par(GfxRect r, float raioPx, int nx, const float *px, const unsigned *cx,
                      int ny, const float *py, const unsigned *cy);
+// Um veu PRETO de tela cheia (w x h, na escala de quem chama) em rampa vertical (`pos` crescentes em fracao da tela,
+// `cor` 0x000000AA) e, por cima, duas manchas elipticas inscritas em `el[i].r`, com as
+// paradas `corEl` (pontas da mesma tinta, meio preto, fim transparente) vezes
+// `forca[i]`: a imagem de gfx_degrade + 2x gfx_degrade_radial, numa passada. 0 = nao
+// desenhou nada, use as tres.
+typedef struct { GfxRect r; float pos[3]; } GfxVeuElipse;
+int gfx_veu_leitura(float w, float h, const float pos[3], const unsigned cor[3], const GfxVeuElipse el[2],
+                    const unsigned corEl[3], const float forca[2]);
 // Com a tela parada: monta um dos programas que so apareceriam no meio de um movimento.
 void gfx_aquecer(void);
 // box-shadow: `card` e o retangulo da peca, `dx`/`dy` o offset e `blur` o

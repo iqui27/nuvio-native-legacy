@@ -300,6 +300,8 @@ typedef struct {
   char pessoa[64], rosto[256];   // ILHA_AMIGO: nome e avatar de quem esta vendo
 } IlhaCartao;
 int ilha_retomar_focado(IlhaCartao *c);
+// 1 = o video da atividade segue pausado atras da home (volta sem recarregar).
+void ilha_vivo_retida_definir(int retida);
 // NULL tira o cartao. A copia e da ilha; quem chama pode descartar o seu.
 void ilha_cartao(int qual, const IlhaCartao *c);
 // Troca de identidade: apaga este cartao e suas copias no modal, no pedido e

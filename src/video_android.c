@@ -989,7 +989,8 @@ static void doadorBombear(double pos) {
       doaLigado = 0;
       audioext_tocando_definir(0); audioext_carregando_definir(0);
       // Clears the mark, or queues another copy of it (a new request below).
-      audioext_falhou(!strcmp(e.texto, "timeout") ? i18n("A fonte não respondeu a tempo.") : e.texto);
+      audioext_falhou(!strcmp(e.texto, "timeout") ? i18n("A fonte não respondeu a tempo.")
+                      : !strcmp(e.texto, "sem faixa de áudio") ? i18n("sem faixa de áudio") : e.texto);
     } else if (e.evento == DOA_CENA) audioext_seguir_evento(e.a, audioext_offset_ms());
     else if (e.evento == DOA_LENTO) audioext_lento_marcar(e.a);
     else if (e.evento == DOA_CASOU) doadorCasou(e.texto);
@@ -1339,6 +1340,11 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeRetomada(JNI
   pthread_mutex_lock(&travaRetomada);
   if ((unsigned)geracao == sessao) retomadaInicialEstado = aceita ? 1 : -1;
   pthread_mutex_unlock(&travaRetomada);
+}
+// O piso de 2:00 (player.h) para o Kotlin: a preparacao so aplica o percentual acima dele.
+JNIEXPORT jint JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeRetomarMinMs(JNIEnv *env, jclass cls) {
+  (void)env; (void)cls;
+  return (jint)(PLAYER_RETOMAR_MIN_SEG * 1000.0);
 }
 int video_retomada_inicial_estado(void) {
   int estado;
