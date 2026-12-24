@@ -9,6 +9,10 @@ static int requests,errors;
 static unsigned listGeneration=3;
 static char requested[80];
 static const char *playing="stalker:hd";
+static int canalTentativas;
+#include "mediaurl.h"
+
+#include "rotahost.h"
 #define CANAL_STALKER_TENTATIVAS 2
 #define CANAL_FONTE_PRAZO_MS 25000
 #define FJOB_STALKER 1
@@ -32,6 +36,7 @@ static void stream_definir_atual(int i){assert(i==1);}
 static void marco(const char *s){}
 static int montarCanalStalker(const char *id,const char *url){assert(!"must preserve grouped sources");return -1;}
 static int stream_vod_renovada_aplicar(int i,unsigned generation,const Stream *s,unsigned long session){assert(i==1&&generation==listGeneration);sources[i]=*s;return 1;}
+static const char *urlCanal(const Stream *s,char *b,size_t n){(void)b;(void)n;return s->url;}
 static void watchdog(void){
 #include "stalker_watchdog.inc"
 }
