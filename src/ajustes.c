@@ -15500,6 +15500,31 @@ int ajustes_teste_cenas2(int i, int passo, char *nome, int nn) {
   return 1;
 }
 void ajustes_teste_cena2_pintar(void) { pcPintar(&testeCena2); }
+// Every inline choice for the contact sheet: opens item `i` with the focus `passo` steps down.
+// -1 = past the end, 0 = not one; `y`, `h` = the open block on screen.
+int ajustes_teste_escolha(int i, int passo, char *nome, int nn, float *y, float *h) {
+  int op, k;
+  SDL_Event e = { .type = SDL_KEYDOWN };
+  montarTela(); valor[AJ_AVANCADAS] = 1;
+  if (i >= AJ_N_TELA) return -1;
+  if (TELA[i].tipo != IT_OPC || !visivel(i)) return 0;
+  op = TELA[i].op;
+  if (!ajOpcaoDisponivel(op) || inativa(op) || soLeitura(op)) return 0;
+  if (uxEditor) uxCancelar();
+  for (k = 0; k < 60; k++) ajustes_atualizar(1.0f / 60, 0);
+  focarOpcao(op);
+  if (focoOp != op || !r2PopupServe(op)) return 0;
+  for (k = 0; k < 90; k++) ajustes_atualizar(1.0f / 60, 0);
+  uxAbrirEditor(op);
+  if (!r2PopupAberto()) return 0;
+  e.key.keysym.sym = SDLK_DOWN;
+  for (k = 0; k < 90; k++) ajustes_atualizar(1.0f / 60, 0);
+  for (k = 0; k < passo; k++) ajustes_evento(&e);
+  for (k = 0; k < 90; k++) ajustes_atualizar(1.0f / 60, 0);
+  { GfxRect c[4]; r2Colunas(3, c); *y = c[2].y + R2_LN_INI + yDoItem(focoItem) - scrollY - r2EscolhaSobe(c[2].h - R2_LN_INI - 12.0f); *h = R2_LN_H + r2EscolhaAltura(); }
+  snprintf(nome, (size_t)nn, "%s", rotuloOpcao(op));
+  return 1;
+}
 // A cena no relogio de quem testa (t >= 0) em vez do SDL_GetTicks; -1 volta.
 void ajustes_teste_cena_t(float t) { ajcTesteT = t; }
 void ajustes_teste_tema(int tema, int vidro);

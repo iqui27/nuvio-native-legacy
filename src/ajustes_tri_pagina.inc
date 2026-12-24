@@ -1698,7 +1698,8 @@ static void pgInspetor(float g0, float a, float tx) {   // tx: os escritos, que 
   GfxRect m = pgInspIlha();
   float sai = pgSaiT(pgInT) * pgIAntA, entra = pgInT >= 1 ? 1 : pgEntraT(pgInT), dy = ajustes_animacoes_reduzidas() ? 0 : 8.0f;
   if (a <= 0.01f) return;
-  pgPreviaDes(m, g0, a);
+  // A escolha de um limite ocupa o painel inteiro: a previa sai enquanto ela esta aberta.
+  pgPreviaDes(m, g0, ajPenParentEditor >= 0 || (pgEdOp < 0 && !pgPn.tipo) ? a * (1 - pgEdA) : a);
   if (pgInA > 0.01f) {
     int troca = pgInT < 1 && pgIAnt.nDesc + pgIAnt.v1[0] > 0;
     float ai = tx * pgInA;

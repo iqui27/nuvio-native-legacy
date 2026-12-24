@@ -428,6 +428,22 @@ static void popup(void) {
         if (y < -0.5f || y + R2_LN_H + r2EscolhaAltura() > vista + 0.5f) fprintf(stderr, "nao cabe: %s n %d y %.0f h %.0f\n", rotuloOpcao(op), f.n, y, f.h);
         assert(y >= -0.5f && y + R2_LN_H + r2EscolhaAltura() <= vista + 0.5f); }
       assert(f.vis <= f.tot && f.cw > 60.0f);
+      // A choice is visual: a drawing for each value, or the live instrument of a measure.
+      if (f.tipo == RP_LISTA && !rpEhFonte(op) && op != AJ_ICONE_APP && op != AJ_LOGO_APP && l == 0)
+        for (int k = 0; k < f.n; k++) { char b[160]; const char *cru = rpCru(op, rpValor(op, k), b, sizeof b);
+          if (!rpEmblema(op, k) && op != AJ_SELOS_PACOTE && op != AJ_IPTV_CONTA) { fprintf(stderr, "sem desenho: %s: %s\n", rotuloOpcao(op), cru); assert(0); } }
+      if (f.ins) assert(insOp == op && fabsf(insK.x - insAlvo(op, uxPendente)) < 0.01f);
+      if (f.tipo == RP_PASSO) {   // a number: left and right step it, down reaches the default, Back drops it
+        const Opcao *o = &OPCOES[op];
+        int v0 = uxPendente, lado = v0 + o->passo <= o->max ? 1 : -1;
+        float k0 = insK.alvo;
+        key(lado > 0 ? SDLK_RIGHT : SDLK_LEFT); assert(uxPendente == limita(op, v0 + lado * o->passo) && valor[op] == antes);
+        for (int t = 0; t < 90; t++) r2PopupAtualizar(1.0f / 60, 0);
+        if (insTipo(op) != INS_ICONE) assert((insK.alvo - k0) * (float)lado > 0);
+        if (uxTemPadrao(op)) { key(SDLK_DOWN); assert(uxRodape == 1); key(SDLK_RETURN); assert(!uxRodape && uxPendente == uxValorPadrao(op) && valor[op] == antes); }
+        key(SDLK_ESCAPE); assert(!uxEditor && valor[op] == antes && focoOp == op); settle(); assert(rpOp < 0); abertas++;
+        continue;
+      }
       for (int k = 0; k < f.n + 2; k++) {
         GfxRect cel;
         key(SDLK_DOWN); assert(r2PopupAberto() && valor[op] == antes);

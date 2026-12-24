@@ -387,6 +387,8 @@ static void afPerfilPedir(void) {
   pfTextos(kick, sizeof kick, tit, corpo, sizeof corpo);
   ajFolhaPergunta(pfTela == PF_BLOQUEIO, tit[0], corpo, NULL, NULL, L[0].rot, L[1].rot, pfFoco == 0, afPontPf);
 }
+static void afRelogioDes(GfxRect r, int p, float a) { insParental(r, p, a); }
+static void afSeloDes(GfxRect r, int p, float a) { insSelo(r, p, a); }
 static void afMontarPerfil(void) {
   PfLinha L[PF_MAX];
   char tit[160], corpo[400] = "", kick[160];
@@ -408,16 +410,21 @@ static void afMontarPerfil(void) {
   y = afIntro(c, corpo);
   if (regra) n = vals;
   jan = afJan(y, n, 32);
+  if (regra && pfChave.regra == PR_TEMPO) tfLivre(c, afRelogioDes, (GfxRect){ c->w - 236, y, 204, jan }, ajPenParentDraft);   // o relogio acompanha a linha em foco
   tfRolaIni(c, y, y + jan);
   for (i = 0; i < n; i++) {
     float yl = y + i * AF_P72;
     if (regra) {
+      int tempo = pfChave.regra == PR_TEMPO, selo = V == AJ_PEN_AGE && !bin;
+      GfxRect rl = { 32, yl, c->w - 64 - (tempo ? 216 : 0), AF_L72 };
       int v = bin ? i : V[i];
       char b[120];
       pfRegraValor(pfChave.regra, v, b, sizeof b);
-      if (v == ajPenParentDraft) tfFoco(c, TFF_LINHA, afR72(c, yl), TF_R_LINHA);
-      if (v == perfil_regra(pfParentalTarget, pfChave.regra)) tfIcone(c, "aj_check", c->w - 65, yl + 36, 24, AF_FG);
-      afL72(c, yl, 0, 0, NULL, b, "", c->w - 97, i);
+      if (v == ajPenParentDraft) tfFoco(c, TFF_LINHA, rl, TF_R_LINHA);
+      if (v == perfil_regra(pfParentalTarget, pfChave.regra)) tfIcone(c, "aj_check", rl.x + rl.w - 33, yl + 36, 24, AF_FG);
+      if (selo) tfLivre(c, afSeloDes, (GfxRect){ 48, yl + 16, 52, 40 }, i);
+      tfAlvo(c, rl, afPontFocar, NULL, i, -1);
+      tfTexto(c, TXT_VOD_22M, b, selo ? 118 : 52, yl + 36, rl.w - (selo ? 150 : 84), AF_FG, TF_ESQ);
       continue;
     }
     { const PfLinha *l = &L[i];

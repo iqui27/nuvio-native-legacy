@@ -113,8 +113,21 @@ static void pcArte(float x, float y, float w, float h, float r, int n, float o, 
   gfx_arte_caminho(rel, p, sizeof p);
   if (cabe) ajLogo(p, q.x, q.y, q.w, q.h, fminf(o, 1)); else ajImg(p, q, r * pcK, fminf(o, 1));
 }
+// Num emblema (pintado uma vez so) o icone nao pode sair apagado nem pela metade: sem a
+// textura, o emblema espera e tenta de novo; com ela, sai direto, sem o acender gradual.
+static int emPintando, emFalta;
 static void pcIcone(const char *n, float x, float y, float z, unsigned c, float o) {
   if (pcAnota('g', x, y, z, z, o)) return;
+  if (emPintando && strcmp(n, "aj_smartphone")) {
+    char rel[96], p[1100];
+    GLuint t;
+    snprintf(rel, sizeof rel, "icones/%s.png", n);
+    gfx_arte_caminho(rel, p, sizeof p);
+    if (!(t = tex_obter_larg(p, z * pcK))) { emFalta = 1; return; }
+    gfx_tex_aspect_atual = 0;
+    gfx_rect((GfxRect){ pcX0 + x * pcK, pcY0 + y * pcK, z * pcK, z * pcK }, t, GFX_MARCA, 0, 0, 0, 0, PC_RGB(c), fminf(o, 1));
+    return;
+  }
   if (o > 0.004f) pvIc(n + 3, pcX0 + x * pcK, pcY0 + y * pcK, z * pcK, (int)((c >> 16) & 255u), (int)((c >> 8) & 255u), (int)(c & 255u), fminf(o, 1));
 }
 // O estilo de texto mais perto do corpo e do peso pedidos.
@@ -373,7 +386,7 @@ static void pcPintar(const PvEst *e) {
 // --- EMBLEMAS ----------------------------------------------------------------------------
 // O desenho pequeno de cada menu (64 x 40). Sao 5 a 15 formas: cada um e pintado uma vez
 // numa miniatura, no preparo do quadro, e depois custa um retangulo.
-#define EM_N 40
+#define EM_N 72
 static struct { GfxMini m; int id; short w; unsigned ger, uso; float a; } emCache[EM_N];
 static struct { int id; short w; } emPede[8];
 static int emNPede;
@@ -397,15 +410,16 @@ static void emPreparar(void) {   // fora da tela, antes do primeiro retangulo do
     gfx_mini_comecar(&emCache[v].m, 0, 0, esc);
     pcK = w / 64.0f; pcX0 = pcY0 = 0; pvAlvo = NULL;
     gfx_degrade((GfxRect){ 0, 0, w, h }, 0, 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ NV_C_AJ_EMBLEMA_1, NV_C_AJ_EMBLEMA_2 });
-    pcNEl = 0; EMBLEMAS[emPede[i].id - 1].pintar();
+    pcNEl = 0; emPintando = 1; emFalta = 0; EMBLEMAS[emPede[i].id - 1].pintar(); emPintando = 0;
     gfx_mini_terminar();
+    if (emFalta) { emCache[v].id = 0; continue; }   // quem o mostra pede outra vez no proximo quadro
     emCache[v].id = emPede[i].id; emCache[v].w = emPede[i].w; emCache[v].ger = gfx_ctx_geracao(); emCache[v].uso = emRelogio; emCache[v].a = 0;
   }
   gfx_opacidade_grupo = g0;
   emNPede = 0;
 }
 static void emDesenhar(int id, GfxRect r, float raio, float a) {
-  short w = r.w > 70.0f ? 96 : 44;
+  short w = r.w > 70.0f ? 96 : r.w == 60.0f ? 60 : 44;   // 60: os valores de uma escolha aberta
   int k;
   if (a <= 0.004f || r.w < 4.0f) return;
   for (k = 0; k < EM_N; k++) if (id && emCache[k].id == id && emCache[k].w == w && emCache[k].ger == gfx_ctx_geracao()) break;

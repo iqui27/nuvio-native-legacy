@@ -813,18 +813,20 @@ static void triParentalDesenhar(void) {
   triUtilRolar(fl0, fl1, topo, base, y + triUtilRol - topo);
 }
 // A escolha de uma regra (tempo, idade, filmes) na ilha 3.
+static void insParental(GfxRect r, int min, float a), insSelo(GfxRect r, int i, float a);   // ajustes_r2_instrumento.inc
 static void triParentalEscolha(GfxRect m) {
   int rule = ajPenParentEditor, i, n;
   const int *choices = rule == PR_TEMPO ? AJ_PEN_TIME : AJ_PEN_AGE;
-  float y = m.y + 24.0f;
+  float y = m.y + 24.0f, larg = m.w - 32.0f, tx = rule == PR_IDADE || rule == PR_FILMES ? 86.0f : 20.0f;
   n = rule == PR_TEMPO ? 7 : rule == PR_IDADE || rule == PR_FILMES ? 6 : 2;
   ajKicker("Controle parental", m.x + 24.0f, y, 1); y += 26.0f;
   { TxtLinha t = ajTxtC(TXT_V3_GRP, AJ_PEN_PARENT_LABEL[rule == PR_TEMPO ? 0 : rule == PR_IDADE ? 1 : rule == PR_BUSCA_LIVRE ? 2 : rule == PR_COMPRAS ? 3 : 4], m.w - 48.0f);
     txt_desenhar(t, m.x + 24.0f, y); y += t.h + 18.0f; }
+  if (rule == PR_TEMPO && m.w > 560.0f) { insParental((GfxRect){ m.x + m.w - 208.0f, y, 192.0f, 7 * 64.0f }, ajPenParentDraft, 1); larg = m.w - 32.0f - 208.0f; }
   for (i = 0; i < n; i++) {
     int value = rule == PR_BUSCA_LIVRE || rule == PR_COMPRAS ? i : choices[i];
     int foco = value == ajPenParentDraft;
-    GfxRect r = { m.x + 16.0f, y, m.w - 32.0f, 60.0f };
+    GfxRect r = { m.x + 16.0f, y, larg, 60.0f };
     char label[96];
     TxtLinha t;
     ajPenParentText(rule, value, label, sizeof label);
@@ -832,8 +834,11 @@ static void triParentalEscolha(GfxRect m) {
     { static char dono;
       float f = foco_vivo(&dono, rule * 1024 + i, foco);
       ajFocoLinha(r, 18.0f, f, 1);
-      t = ajTxtC(f > 0.5f ? TXT_V3_LN_B : TXT_V3_LN, label, r.w - 40.0f);
-      txt_desenhar_alpha(t, r.x + 20.0f, r.y + (r.h - t.h) * 0.5f, 0.8f + 0.2f * f); }
+      t = ajTxtC(f > 0.5f ? TXT_V3_LN_B : TXT_V3_LN, label, r.w - 20.0f - tx);
+      if (tx > 20.0f) {   // o selo da classificacao, na cor dela
+        insSelo((GfxRect){ r.x + 16.0f, r.y + 10.0f, 52.0f, 40.0f }, i, 1);
+      }
+      txt_desenhar_alpha(t, r.x + tx, r.y + (r.h - t.h) * 0.5f, 0.8f + 0.2f * f); }
     y += 64.0f;
   }
   { AjDica d[3] = { { "↑ ↓", "Escolher" }, { "OK", "Confirmar" }, { "Voltar", "Cancelar" } };

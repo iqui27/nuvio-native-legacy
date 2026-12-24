@@ -3,19 +3,22 @@
 // com numero) ou lista; a longa rola dentro do bloco. Mover so mostra a previa;
 // OK grava e fecha (uxAplicar); Voltar fecha sem mudar nada. O valor pendente
 // continua em uxPendente: aqui moram so a forma, as teclas e o desenho.
-enum { RP_LISTA = 0, RP_NUM, RP_COR };
-typedef struct { int tipo, n, col; float w, h, vis, tot, cw, ch, gx, gy, px; } RpForma;
+enum { RP_LISTA = 0, RP_NUM, RP_COR, RP_PASSO };   // RP_PASSO: um numero, com o instrumento ao lado
+typedef struct { int tipo, n, col, ins; float w, h, vis, tot, cw, ch, gx, gy, px; } RpForma;
 static int rpPend, rpGrav;   // o que esta desenhado (fica ate a saida acabar)
 static float rpM, rpMV, rpDe, rpSaiT = 1;   // 0 = a linha, 1 = o popup; de onde a saida partiu
 static float rpRol, rpRolV;              // a rolagem da lista longa
 static float rpFx, rpFy, rpFvx, rpFvy;  // a placa dentro dele
 static int rpFocoOp = -1;
 
+static int insTipo(int op);
+#define RP_INS_W 196.0f   // o instrumento a esquerda da grade de valores
 static int rpLegCor(int op) {
   return op == AJ_LEG1_COR || op == AJ_LEG1_COR_BORDA || op == AJ_LEG2_COR || op == AJ_LEG2_COR_BORDA || op == AJ_LEG_CONTORNO_COR;
 }
 static int rpN(int op) {
   int f, n, t = 0;
+  if (OPCOES[op].tipo == OP_NUMERO) return 1;
   if (!ajPaleta(op)) return nOpcoesLista(op);
   for (f = 0; f < (op == AJ_FUNDO_DIN_COR ? 2 : 4); f++) { ajReguaFila(op, f, &n); t += n; }
   return t;
@@ -23,6 +26,7 @@ static int rpN(int op) {
 static int rpValor(int op, int i) {
   int f, n;
   const int *l;
+  if (OPCOES[op].tipo == OP_NUMERO) return uxPendente;
   if (!ajPaleta(op)) return ajOpcoesListaVal(op, i);
   for (f = 0; f < (op == AJ_FUNDO_DIN_COR ? 2 : 4); f++) { l = ajReguaFila(op, f, &n); if (i < n) return l[i]; i -= n; }
   return 0;
@@ -31,7 +35,7 @@ static int rpIndice(int op, int v) { int i, n = rpN(op); for (i = 0; i < n; i++)
 // As medidas do bloco de opcoes, na largura da linha. `h` e o quanto a linha cresce;
 // `vis` a janela das opcoes (a lista longa rola dentro dela, meia linha a mostra).
 static void rpForma(int op, RpForma *f) {
-  int i, dig = 0, curto = 1, lin;
+  int i, dig = 0, curto = 1, lin, larg = 0;
   char b[160];
   GfxRect c[4];
   float cabe;
@@ -39,31 +43,42 @@ static void rpForma(int op, RpForma *f) {
   r2Colunas(3, c);
   f->w = c[2].w - 24.0f;
   f->n = rpN(op);
+  if (OPCOES[op].tipo == OP_NUMERO) {
+    f->tipo = RP_PASSO; f->ins = f->col = 1; f->px = 14.0f + RP_INS_W;
+    f->ch = f->vis = f->tot = uxTemPadrao(op) ? 196.0f : 168.0f; f->h = f->vis + 20.0f; f->cw = f->w - f->px - 14.0f;
+    return;
+  }
   for (i = 0; i < f->n && i < 64; i++) {
     uxValorTexto(op, rpValor(op, i), b, sizeof b);
     if (strpbrk(b, "0123456789")) dig++;
     if (SDL_utf8strlen(b) > 10) curto = 0;
+    if ((int)SDL_utf8strlen(b) > larg) larg = (int)SDL_utf8strlen(b);
   }
   f->tipo = ajPaleta(op) || rpLegCor(op) ? RP_COR : f->n > 4 && curto && dig * 10 > f->n * 6 ? RP_NUM : RP_LISTA;
-  f->col = f->tipo == RP_COR ? (f->n == 7 ? 7 : 6) : f->tipo == RP_NUM ? (f->n == 5 || f->n == 6 || f->n == 9 ? 3 : 4) : 1;
+  f->ins = f->tipo == RP_COR || (f->tipo == RP_LISTA && !insTipo(op)) ? 0 : 1;
+  if (f->ins) f->tipo = RP_NUM;
+  f->col = f->tipo == RP_COR ? (f->n == 7 ? 7 : 6) : f->tipo == RP_NUM ? (f->n <= 3 ? 1 : f->n <= 8 || larg > 7 ? 2 : 3) : 1;
   f->ch = f->tipo == RP_COR ? 86.0f : f->tipo == RP_NUM ? 62.0f : 58.0f;
   f->gx = f->gy = f->tipo == RP_COR ? 0.0f : f->tipo == RP_NUM ? 8.0f : 2.0f;
-  f->px = f->tipo == RP_COR ? 20.0f : f->tipo == RP_NUM ? 14.0f : 8.0f;
+  f->px = f->tipo == RP_COR ? 20.0f : f->tipo == RP_NUM ? 14.0f + RP_INS_W : 8.0f;
   lin = (f->n + f->col - 1) / f->col;
+  if (f->ins) f->ch = triClamp((190.0f - 8.0f * (float)(lin - 1)) / (float)lin, 58.0f, 92.0f);   // a grade nunca e mais baixa que o instrumento
   f->tot = (float)lin * f->ch + (float)(lin - 1) * f->gy;
   cabe = c[2].h - R2_LN_INI - 12.0f - R2_LN_H - 32.0f;
   f->vis = f->tot;
   if (f->tipo == RP_LISTA && lin > 8) f->vis = 7.5f * (f->ch + f->gy);
+  if (f->ins && lin > 6) f->vis = 5.5f * (f->ch + f->gy);
   if (f->vis > cabe) f->vis = cabe;
   f->h = 10.0f + f->vis + 10.0f;
-  f->cw = (f->w - 2.0f * f->px - (float)(f->col - 1) * f->gx) / (float)f->col;
+  f->cw = (f->w - f->px - (f->ins ? 14.0f : f->px) - (float)(f->col - 1) * f->gx) / (float)f->col;
 }
 // Escolha que abre em popup. Os editores com painel proprio, os numeros e o que
 // vem de fora da coluna de funcoes (Diferentes do padrao) seguem no inspetor.
 static int r2PopupServe(int op) {
   RpForma f;
-  if (op < 0 || !r2Vale() || triUtil || triSubmenu < 0 || OPCOES[op].tipo != OP_ESCOLHA || triEditorLargo(op)) return 0;
+  if (op < 0 || !r2Vale() || triUtil || triSubmenu < 0 || (OPCOES[op].tipo != OP_ESCOLHA && OPCOES[op].tipo != OP_NUMERO) || triEditorLargo(op)) return 0;
   if (ajTipo(op) == AJL_TOG || focoOp != op || op == AJ_CAPITULOS) return 0;   // capitulos: folha de marcar (capFolhaAbrir)
+  if (OPCOES[op].tipo == OP_NUMERO) return 1;
   rpForma(op, &f);
   return f.n > 1;
 }
@@ -73,6 +88,14 @@ static int r2PopupEvento(SDL_Keycode k) {
   RpForma f;
   int i, j, dx = 0, dy = 0;
   if (!r2PopupAberto()) return 0;
+  if (OPCOES[uxOp].tipo == OP_NUMERO) {   // ← → mudam; ↓ chega ao padrao
+    k = pgPnSeta(k);
+    if (uxOk(k)) { r2Tocar(); if (uxRodape) { uxPendente = uxValorPadrao(uxOp); uxRodape = 0; } else uxAplicar(); }
+    else if (k == SDLK_DOWN) { if (!uxRodape && uxTemPadrao(uxOp)) uxRodape = 1; else r2Bater(1); }
+    else if (k == SDLK_UP) { if (uxRodape) uxRodape = 0; else r2Bater(-1); }
+    else if (k == SDLK_LEFT || k == SDLK_RIGHT) { uxRodape = 0; uxPendente = limita(uxOp, uxPendente + (k == SDLK_RIGHT ? 1 : -1) * OPCOES[uxOp].passo); }
+    return 1;
+  }
   if (uxOk(k)) { r2Tocar(); uxAplicar(); return 1; }
   k = pgPnSeta(k);   // no arabe a grade nao espelha: vale a seta da tela
   if (k == SDLK_LEFT) dx = -1; else if (k == SDLK_RIGHT) dx = 1; else if (k == SDLK_UP) dy = -1; else if (k == SDLK_DOWN) dy = 1; else return 1;
@@ -95,6 +118,7 @@ static int r2PopupEvento(SDL_Keycode k) {
 static GfxRect rpCelula(const RpForma *f, int i) {
   return (GfxRect){ f->px + (i % f->col) * (f->cw + f->gx), (i / f->col) * (f->ch + f->gy), f->cw, f->ch };
 }
+#include "ajustes_r2_instrumento.inc"
 static void r2PopupAtualizar(float dt, int red) {
   RpForma f;
   GfxRect c;
@@ -104,6 +128,7 @@ static void r2PopupAtualizar(float dt, int red) {
     if (red) rpM = fminf(1.0f, rpM + dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS);   // so a opacidade; a forma ja nasce pronta
     else { rpM = anim_mola2(&rpMV, rpM, 1.0f, dt, NV_MOTION_AJ_POPUP_W); if (rpM > 0.999f) { rpM = 1.0f; rpMV = 0; } }
     rpDe = rpM;
+    insAtualizar(rpOp, rpPend, dt, red);
     rpForma(rpOp, &f);
     c = rpCelula(&f, rpIndice(rpOp, rpPend));
     { float alvo = triClamp(c.y + c.h * 0.5f - f.vis * 0.5f, 0, fmaxf(0, f.tot - f.vis));   // a opcao em foco no meio da janela
@@ -113,7 +138,7 @@ static void r2PopupAtualizar(float dt, int red) {
   } else if (rpOp >= 0) {   // volta para a linha, do ponto em que estava
     rpSaiT = fminf(1.0f, rpSaiT + dt * 1000.0f / (red ? (float)NV_MOTION_FADE_REDUCED_MS : (float)NV_MOTION_EXIT_MS));
     rpM = rpDe * (1.0f - (red ? rpSaiT : anim_saida(rpSaiT))); rpMV = 0;
-    if (rpSaiT >= 1.0f || !r2Vale() || triUtil) { rpOp = -1; rpM = 0; }
+    if (rpSaiT >= 1.0f || !r2Vale() || triUtil) { rpOp = insOp = rpEmOp = -1; rpM = 0; }
   }
 }
 static void rpPontFora(int a, int b) { (void)a; (void)b; if (r2PopupAberto()) uxCancelar(); }
@@ -188,6 +213,11 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
   jan = (GfxRect){ r.x, r.y + r.h, r.w, fmaxf(0, f.h * m - 4.0f) };
   ant = gfx_recorte_dentro(jan.x, jan.y, jan.w, jan.h);
   gfx_opacidade_grupo = g0 * a * so;
+  if (f.ins) insDesenhar(rpOp, (GfxRect){ r.x + 14.0f, r.y + r.h + 10.0f - (1.0f - m) * 18.0f, INS_W, f.vis }, triClamp((m - 0.15f) / 0.5f, 0, 1));
+  if (f.tipo == RP_PASSO) {
+    insPasso(rpOp, (GfxRect){ r.x + f.px, r.y + r.h + 10.0f - (1.0f - m) * 18.0f, f.cw, f.vis }, triClamp((m - 0.15f) / 0.5f, 0, 1), viva);
+    gfx_recorte_voltar(ant); gfx_opacidade_grupo = g0; return;
+  }
   { float ox = r.x, oy = r.y + r.h + 10.0f - rpRol - (1.0f - m) * 18.0f;
     for (i = 0; i < f.n; i++) {
       int v = rpValor(rpOp, i), fora = pgOpcaoFora(rpOp, v), grav = v == rpGrav;
@@ -220,13 +250,30 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
       if (f.tipo == RP_NUM) {
         float w = (float)txt_largura_familia(AJ_TEXTO(e), b, txt_fonte_interface()), ic = grav ? 26.0f : 0.0f;
         if (w + ic > c.w - 12.0f) { e = TXT_AJ_18; w = (float)txt_largura_familia(AJ_TEXTO(e), b, txt_fonte_interface()); }
-        if (!foco) ajNeutro(c, 14.0f, 0.05f, AJ_CHIP_SOL, al);
+        if (!foco) gfx_cor(c, 14.0f / c.h, 0, 0, 0, 0.26f * al);
         x = c.x + (c.w - w - ic) * 0.5f + ic; xd = c.x + c.w - 4.0f;
         if (grav) rpVisto(x - 15.0f, yc, 20.0f, foco, al);
-      } else {   // o visto na coluna dos icones: o nome fica alinhado com o da funcao
+      } else {   // o desenho do valor a esquerda; o visto vai para a direita
+        int em = rpEmblema(rpOp, i);
+        const char *cru = rpEhFonte(rpOp) ? rpCru(rpOp, v, b, sizeof b) : "";
+        x = c.x + 86.0f;
+        if (rpOp != AJ_ICONE_APP && rpOp != AJ_LOGO_APP) {
+          GfxRect q = { c.x + 12.0f, yc - 18.75f, 60.0f, 37.5f };
+          if (rpEhFonte(rpOp) && strncmp(cru, "Igual", 5)) {   // a letra, nela mesma
+            TxtLinha l = txt_linha_corta_familia(TXT_G26B, "Aa", GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 58.0f, rpFamilia(cru));
+            gfx_cor(q, 10.0f / q.h, GFX_TOK_RGB(NV_C_AJ_EMBLEMA_1), al);
+            txt_desenhar_alpha(l, q.x + (q.w - l.w) * 0.5f, yc - l.h * 0.5f, al);
+          } else if (em) emDesenhar(em, q, 10.0f, al);
+          else {
+            gfx_cor(q, 10.0f / q.h, GFX_TOK_RGB(NV_C_AJ_EMBLEMA_1), al);
+            gfx_icone((GfxRect){ q.x + 18.0f, yc - 12.0f, 24.0f, 24.0f }, r2Icone(rpOp), GFX_TOK_RGB(NV_C_GLASS_FG), 0.9f * al);
+          }
+        } else x = c.x + 14.0f;
+        if (grav) xd -= 34.0f;
+        if (rpEhFonte(rpOp)) uxValorTexto(rpOp, v, b, sizeof b);
         if (rpOp == AJ_ICONE_APP) { iconeapp_desenhar(v, (GfxRect){ x, yc - 21.0f, 42.0f, 42.0f }, al, 1); x += 56.0f; }
         if (rpOp == AJ_LOGO_APP) { logoapp_miniatura(v, (GfxRect){ x, yc - 21.0f, 42.0f, 42.0f }, al, 1); x += 56.0f; }
-        if (grav) rpVisto(r.x + 33.0f, yc, 24.0f, foco, al);
+        if (grav) rpVisto(c.x + c.w - 28.0f, yc, 24.0f, foco, al);
       }
       { TxtLinha l = foco ? txt_linha_corta_bruta(AJ_TEXTO(e), b, GFX_TOK_BYTES(NV_C_AJ_FOCO_TINTA), 255, fmaxf(40.0f, xd - x)) : txt_linha_corta_bruta(AJ_TEXTO(e), b, AJ_TX, fmaxf(40.0f, xd - x));
         txt_desenhar_alpha(l, x, yc - l.h * 0.5f, (foco ? 1.0f : 0.82f) * al); }

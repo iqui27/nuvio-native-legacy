@@ -137,7 +137,8 @@ const ou = (a, b) => isN(a) && isN(b) ? new Sym(`pcOuN(${N(a)}, ${N(b)})`) : a i
 // --- texto: cada pedaco constante com letras passa por i18n(), sem as bordas ---
 // Nomes, siglas e enderecos de exemplo: iguais em todo idioma.
 const PROPRIOS = new Set(["4K · Dolby Vision", "4K · TrueHD 7.1", "DUAL 1080p", "EN 1080p", "ES 4K", "FHD", "HBO", "HD", "HLS (.m3u8)", "MULTI 4K", "PT-BR 1080p", "TS (.ts)", "The Batman", "TV 1", "TV 1 HD", "TV 1 FHD", "TV 1 4K", "TV 2 FHD", "TV 3 4K", "We", "YouTube", "go", "214 MB", "256 › 128 › 64 MB", "4K · DUAL", "4K · EN", "4K · PT-BR", "60 FPS", "64 MB · 42 s", "DV", "Dois FHD", "EN 2.0", "EN 5.1", "ES 2.0", "HDR10+", "MP4 Dolby Vision", "PT 2.0", "PT 5.1", "RAM", "Um HD", "We have", "back.", "to go", "English", "21:20", "ES", "FR", "EN", "P2P", "0 ms", "12 dp", "126 dp", "18 GB", "2 GB", "62 GB", "8 GB", "4K Dolby Vision", "4K Remux", "4K TrueHD 7.1", "4K WEB-DL", "4K · 24 fps", "8K AV1", "480p · 300 MB", "9:20 PM", "AD", "PM", "RD", "TB", "AIOMetadata", "Aa", "Andor", "Atmos", "DD+", "DUAL", "PT-BR", "Duna.2.1080p.", "Duna.2.2160p.", "Duna.2.2160p.HDR.x265", "Duna.2.720p.WEBRip", "Ebert", "HDR10", "IMDb 8,5", "IMDb 8,5 · RT 92%", "IMDb 9,1", "Inter", "Legendary", "Lttrbxd", "MAC", "MAL", "Meta", "Meta ★", "NAS", "RT", "RT 92%", "TMDB 8,2", "TMDB 8,9", "TrueHD", "TrueHD 7.1", "Téo", "WEB-DL", "Warner Bros.", "We have to go back.", "http://servidor:porta", "http://…/guia.xml", "http://…/lista.m3u", "https://…", "portal.exemplo.tv:8080", "duna", "DUAL|PT-BR", "[RD+] Duna 2 | WEB 2160p", "BR| Um HD", "BR| Dois FHD", "BR| Três 4K", "BR| Quatro HD"]);
-const lit = s => { if (PROPRIOS.has(s)) return cs(s); if (!/[A-Za-zÀ-ú]{2}/.test(s)) return cs(s); const m = s.match(/^([^A-Za-zÀ-ú0-9\[\\(+-]*)(.*?)([\s:·]*)$/s); if (PROPRIOS.has(m[2])) return cs(s); return m[1] || m[3] ? `pcJ(3, ${cs(m[1])}, i18n(${cs(m[2])}), ${cs(m[3])})` : `i18n(${cs(s)})`; };
+let fixo = 0;   // nos desenhos dos valores tudo e sigla, marca ou um "ola" na propria lingua
+const lit = s => { if (fixo || PROPRIOS.has(s)) return cs(s); if (!/[A-Za-zÀ-ú]{2}/.test(s)) return cs(s); const m = s.match(/^([^A-Za-zÀ-ú0-9\[\\(+-]*)(.*?)([\s:·]*)$/s); if (PROPRIOS.has(m[2])) return cs(s); return m[1] || m[3] ? `pcJ(3, ${cs(m[1])}, i18n(${cs(m[2])}), ${cs(m[3])})` : `i18n(${cs(s)})`; };
 const S = v => typeof v == 'number' ? cs(String(v)) : typeof v == 'string' ? lit(v) : v instanceof Raw ? (v.senao ? `pcOuS(${v.c.replace(/^pcR/, 'pcX')}, ${lit(v.senao)})` : v.c.replace(/^pcR/, 'pcX')) : v instanceof Cond ? `(${v.c} ? ${S(v.a)} : ${S(v.b)})` : v instanceof Str ? `pcJ(${v.p.length}, ${v.p.map(S).join(', ')})` : erro('texto', v);
 // Toda cor sai por token: 0xRRGGBBAA >> 8.
 const TOK = {};
@@ -217,7 +218,24 @@ for (const n of Object.keys(G.EMB)) {
   sai(chama(G.EMB[n], []), '  ', o);
   out.push(`static void em_${n}(void) {`, ...o, '}');
 }
-out.push('static const struct { const char *nome; void (*pintar)(void); } EMBLEMAS[] = {', ...Object.keys(G.EMB).map(n => `  { "${n}", em_${n} },`), '  { "leg1b", em_leg1 },', '};', '');
+// O desenho de cada valor das escolhas (10-valores.js): corpos iguais viram um so.
+top(fs.readFileSync(path.join(DIR, '10-valores.js'), 'utf8'));
+fixo = 1;
+const corpos = new Map(), valLin = [], emNomes = [...Object.keys(G.EMB).map(n => [n, n]), ['leg1b', 'leg1']];
+for (const o of Object.keys(G.VALEM)) for (const val of Object.keys(G.VALEM[o])) {
+  temps = []; cache = new Map();
+  const c = [];
+  try { sai(chama(G.VALEM[o][val], []), '  ', c); } catch (e) { e.message = `${o} ${val}: ${e.message}`; throw e; }
+  const t = c.join('\n');
+  for (const [, ic] of t.matchAll(/pcIcone\("(aj_[^"]+)"/g)) if (!fs.existsSync(path.join(DIR, '../../deploy/app/art/icones', ic + '.png'))) erro('icone que nao existe', ic);
+  if (!corpos.has(t)) { const n = `v${corpos.size}`; corpos.set(t, n); out.push(`static void em_${n}(void) {`, t, '}'); emNomes.push([n, n]); }
+  valLin.push(`  { ${o == '*' ? -1 : op(o)}, ${emNomes.findIndex(q => q[0] == corpos.get(t)) + 1}, ${cs(val)} },`);
+}
+out.push('static const struct { const char *nome; void (*pintar)(void); } EMBLEMAS[] = {', ...emNomes.map(([n, f]) => `  { "${n}", em_${f} },`), '};', '');
+out.push('// op, emblema, valor em portugues; -1 vale para qualquer opcao.', 'static const struct { short op, em; const char *valor; } VALORES_EM[] = {', ...valLin, '};', '');
+// Escolha sem desenho para algum valor: avisa. As medidas tem instrumento.
+const MEDIDA = /^(FONTE_PRAZO|LINK_PRAZO|MANTER_PRAZO|P2P_PRAZO_META|LIVETV_ESPERA|ESMAECER|EXT_AUDIO_PASSO|TAM_MAX|TAM_MIN|CACHE_SEEK|BUFFER|TEX_MB|P2P_LIMITE|LEG1_OPACIDADE|LEG2_OPACIDADE|VIDRO_OPAC|BRILHO_PLAYER|TAMANHO_UI|ESCALA_TEXTO|LEG2_TAMANHO|TAMANHO_AJUSTES|LEG._POSICAO|BUFFER_\w+_CONNECTIONS|HERO_LISTA|ITENS_FILEIRA|URL_LISTA|\w*COR|\w*COR_BORDA|TEMA|LEG_CONTORNO_COR|LOGO_APP|ICONE_APP|CAPITULOS|LEG._FONTE|FONTE_UI|TRI_\w+|IPTV_\w+)$/;
+for (const k in VAL) if (VAL[k].t == 'E' && !MEDIDA.test(k)) for (const q of VAL[k].v) if (!(G.VALEM[k]?.[q] || G.VALEM['*'][q])) console.error(`sem desenho: ${k} · ${q}`);
 const txt = out.join('\n');
 if (process.argv.includes('--check')) { if (fs.readFileSync(OUT, 'utf8') != txt) { console.error('ajustes_pecas_dados.inc DESATUALIZADO: rode tools/ajustes-pecas/gerar.mjs'); process.exit(1); } console.log('ajustes_pecas_dados.inc em dia'); }
 else { fs.writeFileSync(OUT, txt); console.log(`${nomes.length} pecas, ${txt.split('\n').length} linhas, ${(txt.length / 1024) | 0} KB, vivas: ${vivas.join(' ')}`); }
