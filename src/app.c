@@ -148,6 +148,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "busca.h"
 #include "spotlight.h"
 #include "biblioteca.h"
+#include "buscasrec.h"
 #include "srvsetup.h"
 #include "explorar.h"
 #include "paraagora.h"
@@ -8686,6 +8687,43 @@ static int compContemSemCaso(const char *hay, const char *ndl) {
   return 0;
 }
 
+static unsigned compRgb(float r, float g, float b) {
+  return ((unsigned)(r * 255.0f + 0.5f) << 16) | ((unsigned)(g * 255.0f + 0.5f) << 8) |
+         (unsigned)(b * 255.0f + 0.5f);
+}
+
+// O celular usa a cor de destaque do perfil. Nos temas dinamicos ela segue a
+// arte: so vai com um titulo aberto, e a que assentou, nunca a transicao.
+static void companionAcento(CompEstadoTela *st) {
+  static CompAcento a;
+  static char cor[8], tinta[8], marca[8];
+  float r, g, b;
+  int modo = ajustes_cor_viva();
+  int seguir = !modo || player_aberto() || detail_aberto();
+  ajustes_acento(&r, &g, &b);
+  if (a.perfil != st->perfil) cor[0] = tinta[0] = marca[0] = '\0';
+  if (comp_acento_assentar(&a, st->perfil, modo, compRgb(r, g, b), seguir, SDL_GetTicks())) {
+    snprintf(cor, sizeof cor, "%06x", a.rgb & 0xffffffu);
+    snprintf(tinta, sizeof tinta, "%06x", ajustes_tinta_sobre_acento() & 0xffffffu);
+    ajustes_acento_marca(&r, &g, &b);
+    snprintf(marca, sizeof marca, "%06x", compRgb(r, g, b) & 0xffffffu);
+  }
+  compCopiar(st->acento, sizeof st->acento, cor);
+  compCopiar(st->acentoTinta, sizeof st->acentoTinta, tinta);
+  compCopiar(st->acentoMarca, sizeof st->acentoMarca, marca);
+}
+
+// Acrescenta sem repetir: o celular escolhe pelo texto.
+static void compListaPor(char itens[][COMP_TRACK_MAX], int cap, const char *s) {
+  char t[COMP_TRACK_MAX];
+  if (!s || !s[0]) return;
+  compCopiar(t, sizeof t, s);
+  for (int i = 0; i < cap; i++) {
+    if (!itens[i][0]) { memcpy(itens[i], t, strlen(t) + 1); return; }
+    if (!strcmp(itens[i], t)) return;
+  }
+}
+
 static void companionPublicarEstado(void) {
   CompEstadoTela st;
   memset(&st, 0, sizeof st);
@@ -8715,6 +8753,8 @@ static void companionPublicarEstado(void) {
     return;
   }
 
+  companionAcento(&st);
+
   if (companionui_busca_ativa()) {
     compCopiar(st.tela, sizeof st.tela, "busca");
     compCopiar(st.consulta, sizeof st.consulta, companionui_busca_consulta());
@@ -8730,7 +8770,7 @@ static void companionPublicarEstado(void) {
   else if (detail_aberto()) {
     const CatItem *dci = cat_item(detail_indice());
     compCopiar(st.tela, sizeof st.tela,
-               (dci && !strcmp(dci->tipo, "series")) ? "serie" : "home");
+               (dci && !strcmp(dci->tipo, "series")) ? "serie" : "detalhe");
   } else if (grupoui_aberta()) {
     compCopiar(st.tela, sizeof st.tela, "grupo");
   } else {
@@ -8780,6 +8820,18 @@ static void companionPublicarEstado(void) {
         const VideoFaixa *af = video_audio(aa);
         if (af) compCopiar(st.audio, sizeof st.audio, af->rotulo[0] ? af->rotulo : af->idioma);
       }
+      for (int i = 0; i < nEmb; i++) {
+        const VideoFaixa *f = video_legenda(i);
+        if (f) compListaPor(st.legendas, COMP_LISTA_FAIXAS, f->rotulo[0] ? f->rotulo : f->idioma);
+      }
+      for (int i = 0; i < addons_n_legendas(); i++) {
+        const Legenda *lg = addons_legenda(i);
+        if (lg) compListaPor(st.legendas, COMP_LISTA_FAIXAS, lg->rotulo[0] ? lg->rotulo : lg->idioma);
+      }
+      for (int i = 0; i < video_n_audio(); i++) {
+        const VideoFaixa *f = video_audio(i);
+        if (f) compListaPor(st.audios, COMP_LISTA_FAIXAS, f->rotulo[0] ? f->rotulo : f->idioma);
+      }
     }
   } else if (detail_aberto()) {
     const CatItem *dci = cat_item(detail_indice());
@@ -8792,6 +8844,14 @@ static void companionPublicarEstado(void) {
         st.trava = 1;
     }
   }
+
+  {
+    int si = player_aberto() ? (player_eh_canal() ? -1 : player_indice())
+                             : (detail_aberto() ? detail_indice() : -1);
+    if (si >= 0) st.salvo = biblioteca_na_lista(si) ? 1 : 0;
+  }
+  for (int i = 0; i < buscasrec_n(); i++)
+    compListaPor(st.recentes, COMP_LISTA_RECENTES, buscasrec_termo(i));
 
   if (juntos_ativo()) {
     const JsMotor *jm = juntos_motor();
@@ -9337,7 +9397,9 @@ static void companionPasso(float dt, Uint32 agora) {
     char av[COMP_AVISO_MAX];
     while (companion_pegar_aviso(av, sizeof av)) {
       if (sessao_logada() && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
-        if (player_aberto() && !juntosui_cobre_tela())
+        if (central_aberta())
+          central_avisar(av);
+        else if (player_aberto() && !juntosui_cobre_tela())
           player_toast_ex(av, 3000u, "aj_smartphone", 0);
         else
           ilha_avisar("companion", ILHA_INFO, "aj_smartphone", av, 3000u, 0);
