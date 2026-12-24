@@ -227,6 +227,19 @@ def ler_irma(cod):
         itens.append((n, m.group(1), m.group(2)))
     return itens
 
+# 11. TEXTO QUE FICOU EM PORTUGUES. Uma linha nova entra com o portugues nas
+# duas colunas e passava por traduzida em todos os idiomas, ingles incluido.
+# So acusa o que tem cara de portugues (til, cedilha ou palavra de ligacao).
+PORTUGUES = re.compile(r"[ãõçÃÕÇ]|(?<![^\W\d_])(?:de|do|da|para|não|uma|em|ao|que|na|por|sem|você|está)(?![^\W\d_])")
+NOME_PROPRIO = {"Brasileirão Série A", "Français", "Olá · Ação",
+                "Português (Brasil)", "Português (Portugal)"}
+# Nas linguas irmas a frase igual pode ser a certa ("Sala descartada").
+PARECIDAS = {"ptpt", "es", "ca", "it", "ro", "fr"}
+
+def ficou_em_portugues(pt, val):
+    texto = re.sub(r"%[-+ #0]*[\d.]*[a-zA-Z%]+", " ", pt)
+    return val == pt and pt not in NOME_PROPRIO and bool(PORTUGUES.search(texto))
+
 def conferir():
     erros = []
     def erro(msg):
@@ -246,6 +259,7 @@ def conferir():
     printf_mestra = {}
     for n, pt, en in mestra:
         if not en: erro("idioma_tab.h:%d: ingles vazio" % n)
+        if ficou_em_portugues(pt, en): erro("idioma_tab.h:%d: ingles ficou em portugues: %r" % (n, pt))
         info = printf_scan(decodificar(pt))
         printf_mestra[n] = info
         if not info[0]:
@@ -276,6 +290,9 @@ def conferir():
             if not bv.strip():
                 if cod == "ar": erro("%s:%d: traducao arabe vazia" % (arq, m))
                 bv = decodificar(en); val = en
+            # 11. em portugues, quando o ingles ja foi traduzido
+            if cod not in PARECIDAS and en != pt and ficou_em_portugues(pt, val):
+                erro("%s:%d: ficou em portugues: %r" % (arq, m, pt))
             # 4. marcadores, na ordem; %% conta como literal de percentual,
             # mas pode mudar de lugar conforme a ortografia da lingua.
             info = printf_mestra.get(n, (0, [], 0, []))

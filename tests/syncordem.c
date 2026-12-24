@@ -268,6 +268,7 @@ void ajustes_idiomas_da_conta(const char *b) {
 }
 void ajustes_definir_ocultar_nao_lancados(int l) { (void)l; }
 int  ajustes_mesclar_blob(const char *b, char **s) { (void)b; *s = NULL; return 0; }
+int  ajustes_limpar_segredos(const char *b, char **s) { (void)b; *s = NULL; return 0; }
 void ajustes_tmdb_idioma_relatar(const char *b) { (void)b; }
 void buscasrec_esquecer(void) {}
 void cachearte_limpar_referencias(void) {}
