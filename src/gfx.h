@@ -536,6 +536,16 @@ unsigned gfx_snap_geracao(void);
 // Retorna 0 quando o chamador precisa desenhar direto (video, transicao, etc.).
 int gfx_fundo_fixo(GLuint tex, float aspecto, int variante,
                    void (*pintar)(GLuint, float, int));
+// O PISO: copia da tela como esta, para nao repintar camadas paradas a cada
+// quadro. copiar devolve 0 se o quadro nao serve (giro, snapshot, brilho do
+// OSD); ok = a copia existe no tamanho do alvo atual. Quem usa decide quando
+// ela caduca e a libera ao sair.
+int  gfx_piso_copiar(void);
+int  gfx_piso_ok(void);
+void gfx_piso_desenhar(void);
+void gfx_piso_liberar(void);
+// Conta `r` como vidro ja pintado (ele veio na copia do piso).
+void gfx_vidro_registrar(GfxRect r);
 
 void gfx_tamanho_alvo(int w, int h);
 void gfx_tamanho_tela(int *w, int *h);   // current drawable, excluding internal render passes
@@ -815,6 +825,8 @@ void gfx_vidro_fundo_passo(int passo);
 extern int gfx_vidro_capturas, gfx_vidro_passadas;
 // Cache de blur 480x270 (<= 2 passadas) para abertura/morph de Pergunta/Folha (P5).
 GLuint gfx_modal_blur_obter(void);
+int gfx_modal_blur_possivel(void);
+GLuint gfx_modal_blur_manter(void);   // a captura que ja existe, sem conferir o quadro (fundo congelado)
 void   gfx_modal_blur_invalidar(void);
 extern int gfx_modal_blur_capturas, gfx_modal_blur_passadas, gfx_modal_blur_w, gfx_modal_blur_h;
 // Blur writes and framebuffer copy area, in drawable screens per frame.

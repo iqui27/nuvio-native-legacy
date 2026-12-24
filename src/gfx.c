@@ -2670,6 +2670,7 @@ static void cenaLiberar(void);
 void gfx_encerrar(void) {
   gfxCtxGen++;
   gfx_mini_liberar(&warmAlvo);
+  gfx_piso_liberar();
   cenaLiberar();
 #ifdef NV_WEBOS
   gfx_mini_liberar(&veuGuia);
@@ -5089,42 +5090,45 @@ float gfx_sense_relogio(void) {
   // para o float do shader nao perder precisao.
   return (float)(SDL_GetTicks() & 0x3FFFFFu) / 1000.0f;
 }
+static int smatMontar(void) {
+  if (smatProg) return 1;
+  if (smatFalhou) return 0;
+  GLuint vs = compila(GL_VERTEX_SHADER, FLUXO_VS);
+  GLuint fs = compila(GL_FRAGMENT_SHADER, SMAT_FS);
+  GLuint p = glCreateProgram();
+  GLint ok = 0;
+  glAttachShader(p, vs); glAttachShader(p, fs);
+  glBindAttribLocation(p, 0, "aPos"); glBindAttribLocation(p, 1, "aUv");
+  linkOcorreu = 1;
+  glLinkProgram(p);
+  glGetProgramiv(p, GL_LINK_STATUS, &ok);
+  glDeleteShader(vs); glDeleteShader(fs);
+  if (!ok) {
+    char log[700];
+    glGetProgramInfoLog(p, 700, NULL, log);
+    printf("gfx link materiais sense: %s\n", log);
+    glDeleteProgram(p);
+    smatFalhou = 1;
+  } else {
+    smatProg = p;
+    smatTela = glGetUniformLocation(p, "uTela");
+    smatRes = glGetUniformLocation(p, "res");
+    smatRaio = glGetUniformLocation(p, "uRaio");
+    smatClock = glGetUniformLocation(p, "clockTime");
+    smatStill = glGetUniformLocation(p, "still");
+    smatP1 = glGetUniformLocation(p, "uP1");
+    smatP2 = glGetUniformLocation(p, "uP2");
+    smatMat = glGetUniformLocation(p, "uMat");
+    smatAlfa = glGetUniformLocation(p, "uAlfa");
+    progAtual = -1;
+    if (!fluxoVbo) glGenBuffers(1, &fluxoVbo);
+  }
+  return smatProg != 0;
+}
 int gfx_sense_material(GfxRect r, float raioPx, int mat, float still, float p1, float p2, float a) {
   float raio = raioPx;
   if (a <= 0.001f || gfx_opacidade_grupo <= 0.0f || r.w < 1.0f || r.h < 1.0f) return 1;
-  if (!smatProg && !smatFalhou) {
-    GLuint vs = compila(GL_VERTEX_SHADER, FLUXO_VS);
-    GLuint fs = compila(GL_FRAGMENT_SHADER, SMAT_FS);
-    GLuint p = glCreateProgram();
-    GLint ok = 0;
-    glAttachShader(p, vs); glAttachShader(p, fs);
-    glBindAttribLocation(p, 0, "aPos"); glBindAttribLocation(p, 1, "aUv");
-    linkOcorreu = 1;
-    glLinkProgram(p);
-    glGetProgramiv(p, GL_LINK_STATUS, &ok);
-    glDeleteShader(vs); glDeleteShader(fs);
-    if (!ok) {
-      char log[700];
-      glGetProgramInfoLog(p, 700, NULL, log);
-      printf("gfx link materiais sense: %s\n", log);
-      glDeleteProgram(p);
-      smatFalhou = 1;
-    } else {
-      smatProg = p;
-      smatTela = glGetUniformLocation(p, "uTela");
-      smatRes = glGetUniformLocation(p, "res");
-      smatRaio = glGetUniformLocation(p, "uRaio");
-      smatClock = glGetUniformLocation(p, "clockTime");
-      smatStill = glGetUniformLocation(p, "still");
-      smatP1 = glGetUniformLocation(p, "uP1");
-      smatP2 = glGetUniformLocation(p, "uP2");
-      smatMat = glGetUniformLocation(p, "uMat");
-      smatAlfa = glGetUniformLocation(p, "uAlfa");
-      progAtual = -1;
-      if (!fluxoVbo) glGenBuffers(1, &fluxoVbo);
-    }
-  }
-  if (!smatProg) return 0;
+  if (!smatMontar()) return 0;
   GFX_TR_RECT(r.x, r.y, r.w, r.h);
   if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; raio *= escAtiva; }
   if (dinPendente) dinDescarregar();
@@ -5200,33 +5204,36 @@ static const char *LUZ_FS =
 static GLuint luzProg;
 static int luzFalhou;
 static GLint luzU[11];
-static int luzDesenhar(GfxRect r, float raio, float marca, float fase, const float *a, const float *b, const float *c, const float *d, float op) {
+static int luzMontar(void) {
   static const char *const NOME[11] = { "uTela", "res", "uRaio", "uAlfa", "uFase", "uMarca", "A", "B", "C", "D", "" };
+  if (luzProg) return 1;
+  if (luzFalhou) return 0;
+  GLuint vs = compila(GL_VERTEX_SHADER, FLUXO_VS), fs = compila(GL_FRAGMENT_SHADER, LUZ_FS), p = glCreateProgram();
+  GLint ok = 0;
+  glAttachShader(p, vs); glAttachShader(p, fs);
+  glBindAttribLocation(p, 0, "aPos"); glBindAttribLocation(p, 1, "aUv");
+  linkOcorreu = 1;
+  glLinkProgram(p);
+  glGetProgramiv(p, GL_LINK_STATUS, &ok);
+  glDeleteShader(vs); glDeleteShader(fs);
+  if (!ok) {
+    char log[700];
+    glGetProgramInfoLog(p, 700, NULL, log);
+    printf("gfx link luz do sense: %s\n", log);
+    glDeleteProgram(p);
+    luzFalhou = 1;
+  } else {
+    luzProg = p;
+    for (int i = 0; i < 10; i++) luzU[i] = glGetUniformLocation(p, NOME[i]);
+    progAtual = -1;
+    if (!fluxoVbo) glGenBuffers(1, &fluxoVbo);
+  }
+  return luzProg != 0;
+}
+static int luzDesenhar(GfxRect r, float raio, float marca, float fase, const float *a, const float *b, const float *c, const float *d, float op) {
   static const float ZERO[4];
   if (op <= 0.001f || gfx_opacidade_grupo <= 0.0f || r.w < 1.0f || r.h < 1.0f) return 1;
-  if (!luzProg && !luzFalhou) {
-    GLuint vs = compila(GL_VERTEX_SHADER, FLUXO_VS), fs = compila(GL_FRAGMENT_SHADER, LUZ_FS), p = glCreateProgram();
-    GLint ok = 0;
-    glAttachShader(p, vs); glAttachShader(p, fs);
-    glBindAttribLocation(p, 0, "aPos"); glBindAttribLocation(p, 1, "aUv");
-    linkOcorreu = 1;
-    glLinkProgram(p);
-    glGetProgramiv(p, GL_LINK_STATUS, &ok);
-    glDeleteShader(vs); glDeleteShader(fs);
-    if (!ok) {
-      char log[700];
-      glGetProgramInfoLog(p, 700, NULL, log);
-      printf("gfx link luz do sense: %s\n", log);
-      glDeleteProgram(p);
-      luzFalhou = 1;
-    } else {
-      luzProg = p;
-      for (int i = 0; i < 10; i++) luzU[i] = glGetUniformLocation(p, NOME[i]);
-      progAtual = -1;
-      if (!fluxoVbo) glGenBuffers(1, &fluxoVbo);
-    }
-  }
-  if (!luzProg) return 0;
+  if (!luzMontar()) return 0;
   GFX_TR_RECT(r.x, r.y, r.w, r.h);
   if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; raio *= escAtiva; }
   if (dinPendente) dinDescarregar();
@@ -6118,6 +6125,16 @@ void gfx_vidro_fosco_bloquear(void) { foscoBloq = 1; }
 // A full-screen veil was just drawn over the glasses so far: they are now plain
 // backdrop, so a modal island over them frosts instead of going flat.
 void gfx_vidro_cobrir(void) { vidroNVidros = 0; }
+// O vidro ja esta na tela pela copia do piso: quem desenha dentro dele tem de
+// continuar contando como coberto, igual ao quadro em que ele foi pintado.
+void gfx_vidro_registrar(GfxRect r) {
+  if (r.w <= 0.0f || r.h <= 0.0f || vidroNVidros >= VID_N || !progs[GFX_VIDRO].prog) return;
+  GFX_TR_RECT(r.x, r.y, r.w, r.h);
+  if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; }
+  vidroIlhas[vidroNVidros] = 0;
+  { const float tela[4] = { r.x, r.y, r.x + r.w, r.y + r.h };
+    memcpy(vidroVidros[vidroNVidros++], tela, sizeof tela); }
+}
 int gfx_vidro_com_fonte, gfx_vidro_chapados;
 int gfx_vidro_area;   // glass area (px^2) drawn this frame
 
@@ -6790,6 +6807,17 @@ static void vidroEmitir(GfxRect r, float raio, int tipo, int chapadoForc, int se
   gfx_rect(r, vidPend.fonte, GFX_VIDRO, 0, 0, 0, raio, 1, 1, 1, a);
 }
 
+// O aparelho e os ajustes de agora admitem o desfoque compartilhado?
+int gfx_modal_blur_possivel(void) {
+  return ajustes_vidro() && ajustes_vidro_fosco() && vidroFrost() && !efeitosLeves && !efeitosMinimos;
+}
+// O desfoque ja capturado, sem olhar o que foi desenhado neste quadro: para quem sabe que o
+// fundo e o mesmo da captura (uma copia congelada). 0 = nao ha; chame gfx_modal_blur_obter.
+GLuint gfx_modal_blur_manter(void) {
+  if (!gfx_modal_blur_possivel() || foscoBloq || vidroNFuros > 0 || snapAtivo || miniAtiva || giroOn ||
+      telaW != telaRealW || telaH != telaRealH || vidModalW != telaW || vidModalH != telaH) return 0;
+  return vidModalValido ? vidModalTex : 0;
+}
 GLuint gfx_modal_blur_obter(void) {
   static const float uv[1][4] = {{ 0.0f, 0.0f, 1.0f, 1.0f }};
   int mw, mh, tesoura;
@@ -7918,6 +7946,53 @@ void gfx_snap_desenhar(void) {
     ESC_REAL_FIM(); }
 }
 
+// O PISO: a tela como esta agora, copiada para uma textura. Serve a quem
+// empilha varias camadas paradas (salvospainel.c): elas sao pintadas uma vez, a
+// tela e copiada, e os quadros seguintes desenham so a copia. Sao os mesmos
+// pixels, porque a copia sai da propria tela; por isso o vidro com desfoque
+// tambem entra, o que um alvo a parte (GfxMini) nao permite.
+static GLuint pisoTex;
+static int pisoW, pisoH;
+void gfx_piso_liberar(void) {
+  if (pisoTex) { gfx_tex_esquecer(pisoTex); glDeleteTextures(1, &pisoTex); }
+  pisoTex = 0; pisoW = pisoH = 0;
+}
+int gfx_piso_ok(void) { return pisoTex && pisoW == telaW && pisoH == telaH; }
+int gfx_piso_copiar(void) {
+  if (snapAtivo || miniAtiva || giroOn || gfxTr.on || telaW <= 0 || telaH <= 0 ||
+      gfx_opacidade_grupo != 1.0f || gfx_osd_mult != 1.0f || gfx_hdr_ui != 1.0f) return 0;
+  gfx_ambiente_descarregar();
+  dinDescarregar();
+  if (pisoTex && (pisoW != telaW || pisoH != telaH)) gfx_piso_liberar();
+  GFX_OUTRO_INI();
+  glActiveTexture(GL_TEXTURE0);
+  if (!pisoTex) {
+    glGenTextures(1, &pisoTex);
+    if (!pisoTex) { GFX_OUTRO_FIM(); return 0; }
+    glBindTexture(GL_TEXTURE_2D, pisoTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, telaW, telaH, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    pisoW = telaW; pisoH = telaH;
+  } else glBindTexture(GL_TEXTURE_2D, pisoTex);
+  glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, telaW, telaH);
+  gfx_tex_esquecer(0);
+  // O nome da textura fica, o conteudo mudou: nenhum vidro reaproveita captura.
+  gfx_vidro_sujar();
+  GFX_OUTRO_FIM();
+  return 1;
+}
+void gfx_piso_desenhar(void) {
+  if (!pisoTex) return;
+  GfxRect r = { 0, 0, NV_TELA_W, NV_TELA_H };
+  gfx_tex_aspect_atual = 0.0f;
+  { ESC_REAL_INI();
+    gfx_rect(r, pisoTex, GFX_SNAP, 0, 0.0f, 1.0f, 0.0f, 0, 0, 0, 1.0f);
+    ESC_REAL_FIM(); }
+}
+
 // Somente a composicao opaca (arte e veus). Texto, video, foco e molas nunca
 // entram no snapshot. A primeira ocorrencia vai direto: nao trocar de FBO
 // em cada quadro enquanto a pessoa percorre rapidamente varias artes.
@@ -8569,7 +8644,15 @@ void gfx_aquecer(void) {
   for (int v = 0; v < PV_N; v++)
     if (v != (efeitosLeves ? PV_GRAD : PV_GRAD_LEVE) && !progsVar[v].prog && !varFalhou[v]) { varMontar(v); return; }
   while (i < sizeof LISTA / sizeof *LISTA && progs[LISTA[i].modo].prog) i++;
-  if (i >= sizeof LISTA / sizeof *LISTA) { leituraMontar(); return; }
+  if (i >= sizeof LISTA / sizeof *LISTA) {
+    // As luzes do Sense: sem isto o link caia no quadro em que a aba abre
+    // (233 ms na TCL, 24/12).
+    if (!fluxoProg && !fluxoFalhou) { fluxoMontar(); return; }
+    if (!smatProg && !smatFalhou) { smatMontar(); return; }
+    if (!luzProg && !luzFalhou) { luzMontar(); return; }
+    leituraMontar();
+    return;
+  }
   progMontarEm(&progs[LISTA[i].modo], LISTA[i].modo, LISTA[i].bayer);
   progAtual = -1;
   i++;

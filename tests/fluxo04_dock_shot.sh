@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 repo=$PWD
 saida=${1:?uso: $0 <saida> <artes> [id...]}; artes=${2:?falta a pasta das artes}; shift 2
 mkdir -p "$saida"; saida=$(cd "$saida" && pwd); artes=$(cd "$artes" && pwd)
-docker run --rm --network none -v "$repo:/work:ro" -v "$saida:/saida" -v "$artes:/artes:ro" \
+docker run --rm --init --network none -v "$repo:/work:ro" -v "$saida:/saida" -v "$artes:/artes:ro" \
   -e JOBS="${JOBS:-4}" -e IDS="$*" -w /work nuvio-build:2.1 bash -euc '
     unset SDL_VIDEODRIVER; ulimit -c 0
     export NUVIO_DADOS=/tmp/dados FL="-O1 -w -std=gnu11 -Isrc -Itests -DGL_UNPACK_ROW_LENGTH=0x0CF2 \
