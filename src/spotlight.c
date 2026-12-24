@@ -98,7 +98,9 @@ static float spLargura(void) {
 #define SP_BX        ((NV_TELA_W - SP_BW) * 0.5f)
 #define SP_BY        (spTelefone() ? 40.0f / escala_min(SP_ESCALA_MIN) : 120.0f)
 #define SP_BH        76.0f
-#define SP_RAIO      36.0f          // px do corpo aberto; a barra sozinha e pilula
+// Raio do token na medida FINAL da tela: a camada do Spotlight ja amplia 1,3.
+#define SP_R(px)     ((float)(px) / SP_ESCALA_MIN)
+#define SP_RAIO      (layout_tv_ativo() ? SP_R(NV_R_ISLAND) : 36.0f)   // corpo aberto; a barra sozinha e pilula
 #define SP_CORPO_Y   (SP_BY + SP_BH)
 // A ilha dos resultados desce ate perto do fim da tela (dono, 03/10: "a lista
 // debaixo descer mais ate o final, que ta muito curta"): 40 de margem embaixo,
@@ -1691,17 +1693,28 @@ void spot_veu(void) {
   ESCALA_MIN_FIM();
 }
 static void spot_veuCorpo_(void) {
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.0f, 0.0f, 0.01f, 0.72f);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.0f, 0.0f, 0.01f,
+          layout_tv_ativo() ? GFX_TOK_A(ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO) : 0.72f);
 }
 
-// O MATERIAL DA ILHA, o mesmo da folha de Fontes, do menu e da ilha do relogio:
-// sombra curta, miolo de vidro (GFX_VIDRO_DENS_MODAL) ou solido, luz larga e
-// fraca BRANCA no canto de cima, sem aro.
+// O MATERIAL DA ILHA e o dos paineis de Ajustes e da Busca (ajustes_ui_ilha_a:
+// sombra, miolo de vidro ou solido e a luz do canto). O Spotlight montava o
+// proprio vidro com uma demao escura por cima e parecia de outro app (dono,
+// 24/12/2026). gfx_vidro_camada: a ilha esta numa camada acima da tela
+// congelada, entao o vidro de tras nao a deixa chapada.
+// Fora da TV (celular e desktop) continua a receita propria.
 static void ilhaSpot(GfxRect p, float raioPx, float a) {
   const int vid = ajustes_vidro();
   float raio;
   if (p.h < 2.0f || a <= 0.01f) return;
   if (raioPx > p.h * 0.5f) raioPx = p.h * 0.5f;
+  if (layout_tv_ativo()) {
+    int camAntes = gfx_vidro_camada;
+    gfx_vidro_camada = 1;
+    ajustes_ui_ilha_a(p, raioPx, 0, a);
+    gfx_vidro_camada = camAntes;
+    return;
+  }
   raio = raioPx / p.h;
   gfx_rect((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 0, GFX_SOMBRA,
            1.0f, 0, 0, 0.5f, 0, 0, 0, .42f * a);
@@ -1729,6 +1742,11 @@ static void desenhaSuperficie(GfxRect p, float a) {
 // Texto claro do mockup (#f3f2ef) com a opacidade do papel dele: a cor
 // fica a mesma e quem gradua e o alfa, como o CSS (rgba(243,242,239,.62)).
 #define SP_TINTA 243, 242, 239
+// Opacidade do texto secundario na TV (contraste >= 4,5:1 sobre a ilha).
+#define SP_A_META  GFX_TOK_A(NV_C_GLASS_FG_88)
+#define SP_A_APOIO GFX_TOK_A(NV_C_GLASS_FG_66)
+// Titulo de secao na TV: 18/700, que a camada de 1,3 leva a 24 na tela.
+#define SP_SECAO txt_papel(NV_TXT_LABEL_S_SIZE, NV_TXT_LABEL_S_WEIGHT)
 
 // Uma dica "tecla acao" com keycap arredondado (padrao 2.1) e a largura dela.
 static float dicaPar(float x, float y, const char *tecla, const char *acao, float a) {
@@ -1771,7 +1789,13 @@ static void desenhaCampo(float dy, float a, Uint32 agora) {
     xMax -= w + 24.0f;
   }
   // No modo Ajustes a ponta direita diz o escopo, como kicker.
-  if (modoAjustes && nConsulta && !ouve) {
+  if (modoAjustes && nConsulta && !ouve && layout_tv_ativo()) {
+    TxtLinha m = txt_linha(SP_SECAO, i18n(modoGuia ? "Buscar no guia" : "Buscar nos ajustes"), SP_TINTA, 255);
+    if (xMax - m.w - 30.0f > tx + 200.0f) {
+      txt_desenhar_alpha(m, xMax - m.w, ty - m.h * 0.5f, SP_A_APOIO * a);
+      xMax -= m.w + 30.0f;
+    }
+  } else if (modoAjustes && nConsulta && !ouve) {
     char up[96];
     float w;
     idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n(modoGuia ? "Buscar no guia" : "Buscar nos ajustes"));
@@ -1809,7 +1833,7 @@ static void desenhaCampo(float dy, float a, Uint32 agora) {
     int amb = !ouve && av[0];
     TxtLinha l = amb ? txt_linha_corta(TXT_ILHA_META, ph, 240, 190, 130, 255, xMax - tx - 10.0f)
                      : txt_linha_corta(TXT_CALLOUT, ph, SP_TINTA, 255, xMax - tx - 10.0f);
-    txt_desenhar_alpha(l, tx, ty - l.h * 0.5f, (amb ? 0.95f : 0.45f) * a);
+    txt_desenhar_alpha(l, tx, ty - l.h * 0.5f, (amb ? 0.95f : layout_tv_ativo() ? SP_A_APOIO : 0.45f) * a);
   }
   // Cursor (ajustes_ui_cursor), com o foco no campo ou com o teclado do
   // sistema aberto para ele.
@@ -1939,11 +1963,17 @@ static void arte(GfxRect r, const char *url, float raio, int circulo, float a) {
 
 // CABECALHO DE GRUPO: o kicker das ilhas ("MELHOR RESULTADO", "TITULOS"):
 // 15/700 em caixa alta, espacado (.14em), branco a 45 %, colado embaixo.
-static void kicker(const char *t, float x, float yBase, float a) {
+// Titulo de secao. Na TV: frase normal, SP_SECAO, 66 %. Devolve a largura.
+static float kicker(const char *t, float x, float yBase, float a) {
   char up[200];
+  if (layout_tv_ativo()) {
+    TxtLinha s = txt_linha(SP_SECAO, t, SP_TINTA, 255);
+    txt_desenhar_alpha(s, x, yBase - s.h, GFX_TOK_A(NV_C_GLASS_FG_66) * a);
+    return (float)s.w;
+  }
   idioma_maiusc_em(ajustes_idioma(), up, sizeof up, t);
   { TxtLinha l = txt_linha(TXT_MINI, "M", SP_TINTA, 255);
-    txt_tracking(TXT_MINI, up, SP_TINTA, x, yBase - l.h, .45f * a, 2.1f); }
+    return txt_tracking(TXT_MINI, up, SP_TINTA, x, yBase - l.h, .45f * a, 2.1f); }
 }
 
 // O termo buscado realcado no texto (Bold e branco cheio), quebrando em linhas
@@ -2030,9 +2060,9 @@ static void desenhaGuia(Linha *l, GfxRect r, float f, float a1, float a2, float 
     m = txt_linha_corta(TXT_ILHA_META, l->t2, SP_TINTA, 255, tw);
     ty = r.y + 38.0f;
     txt_desenhar_alpha(t, tx, ty, a);
-    txt_desenhar_alpha(m, tx, ty + t.h + 6.0f, .62f * a);
+    txt_desenhar_alpha(m, tx, ty + t.h + 6.0f, (layout_tv_ativo() ? SP_A_META : .62f) * a);
     textoRealce(l->base, TXT_AJ_ESTADO, TXT_AJ_16B, tx, ty + t.h + 6.0f + m.h + 12.0f,
-                tw < 600.0f ? tw : 600.0f, 25.0f, 2, .5f * a, a);
+                tw < 600.0f ? tw : 600.0f, 25.0f, 2, (layout_tv_ativo() ? anim_mistura(SP_A_APOIO, SP_A_META, f) : .5f) * a, a);
     return;
   }
   { GfxRect dc = { r.x + 18.0f, r.y + (r.h - 52.0f) * 0.5f, 52.0f, 52.0f };
@@ -2087,14 +2117,11 @@ static void desenhaLinha(int i, float x, float y, float a) {
       if (c.w) txt_desenhar_alpha(c, x + w - 12.0f - c.w, y + l->h - 11.0f - c.h, .35f * a);
       return;
     }
-    kicker(l->t1, x + 12.0f, y + l->h - 11.0f, a);
+    float kw = kicker(l->t1, x + 12.0f, y + l->h - 11.0f, a);
     if (l->t2[0]) {   // a contagem do grupo ("No guia 4")
-      char up[200];
-      float kw;
       TxtLinha c = txt_linha(TXT_MINI, l->t2, SP_TINTA, 255);
-      idioma_maiusc_em(ajustes_idioma(), up, sizeof up, l->t1);
-      kw = txt_tracking(TXT_MINI, up, SP_TINTA, -1, 0, 0, 2.1f);
-      txt_desenhar_alpha(c, x + 12.0f + kw + 8.0f, y + l->h - 11.0f - c.h, .35f * a);
+      if (layout_tv_ativo()) c = txt_linha(SP_SECAO, l->t2, SP_TINTA, 255);
+      txt_desenhar_alpha(c, x + 12.0f + kw + 8.0f, y + l->h - 11.0f - c.h, (layout_tv_ativo() ? .55f : .35f) * a);
     }
     return;
   }
@@ -2103,7 +2130,7 @@ static void desenhaLinha(int i, float x, float y, float a) {
     txt_desenhar_alpha(t, x + 16.0f, y + 16.0f, .88f * a);
     if (l->t2[0]) {
       TxtLinha s = txt_linha_corta(TXT_ILHA_APOIO, l->t2, SP_TINTA, 255, w - 32.0f);
-      txt_desenhar_alpha(s, x + 16.0f, y + 16.0f + t.h + 6.0f, .48f * a);
+      txt_desenhar_alpha(s, x + 16.0f, y + 16.0f + t.h + 6.0f, (layout_tv_ativo() ? SP_A_APOIO : .48f) * a);
     }
     return;
   }
@@ -2121,20 +2148,20 @@ static void desenhaLinha(int i, float x, float y, float a) {
   // bloco cheio no acento — o dono pediu foco so por superficie. O texto nao
   // inverte: o nome vai de 88 % a cheio.
   if (f > 0.01f) {
-    float rr = 22.0f / r.h;
+    float rr = (layout_tv_ativo() ? SP_R(NV_R_TILE) : 22.0f) / r.h;
     if (gfx_foco_placa(r, rr, f, a)) { /* Shared accent plate. */ }
     else if (vidro) gfx_cor(r, rr, 1, 1, 1, .12f * f * a);
     else gfx_cor(r, rr, .17f, .176f, .204f, f * a);
   }
   a1 = anim_mistura(.88f, 1.0f, f);
-  a2 = anim_mistura(.48f, .58f, f);
+  a2 = layout_tv_ativo() ? anim_mistura(SP_A_APOIO, SP_A_META, f) : anim_mistura(.48f, .58f, f);
   if (l->tipo == L_TOPO) {
     GfxRect art = { r.x + 16.0f, r.y + 16.0f, 250.0f, r.h - 32.0f };
     float tx, ty, bloco, dw = 0.0f;
     // Sem paisagem, o cartaz em pe ocupa o mesmo lugar (e a caixa encolhe).
     if (!l->paisagem) art.w = art.h * 2.0f / 3.0f;
     if (spTelefone()) art.w = fminf(art.w, r.w * 0.35f);
-    arte(art, l->arte, 14.0f / art.h, 0, a);
+    arte(art, l->arte, (layout_tv_ativo() ? SP_R(NV_R_BADGE) : 14.0f) / art.h, 0, a);
     tx = art.x + art.w + 24.0f;
     // "OK Abrir" a direita, no meio da altura: so com o foco nela.
     if (f > 0.02f && !spTelefone()) {
@@ -2150,8 +2177,8 @@ static void desenhaLinha(int i, float x, float y, float a) {
       bloco = t.h + 6.0f + m.h + (g.h ? 6.0f + g.h : 0.0f);
       ty = r.y + (r.h - bloco) * 0.5f;
       txt_desenhar_alpha(t, tx, ty, a);
-      txt_desenhar_alpha(m, tx, ty + t.h + 6.0f, .62f * a);
-      if (g.h) txt_desenhar_alpha(g, tx, ty + t.h + 6.0f + m.h + 6.0f, .42f * a); }
+      txt_desenhar_alpha(m, tx, ty + t.h + 6.0f, (layout_tv_ativo() ? SP_A_META : .62f) * a);
+      if (g.h) txt_desenhar_alpha(g, tx, ty + t.h + 6.0f + m.h + 6.0f, (layout_tv_ativo() ? anim_mistura(SP_A_APOIO, SP_A_META, f) : .42f) * a); }
     return;
   }
   if (l->tipo == L_GUIA) {
@@ -2177,9 +2204,9 @@ static void desenhaLinha(int i, float x, float y, float a) {
     bloco = t.h + 6.0f + m.h + 10.0f + 50.0f;
     ty = r.y + (r.h - bloco) * 0.5f;
     txt_desenhar_alpha(t, tx, ty, a);
-    txt_desenhar_alpha(m, tx, ty + t.h + 6.0f, .62f * a);
+    txt_desenhar_alpha(m, tx, ty + t.h + 6.0f, (layout_tv_ativo() ? SP_A_META : .62f) * a);
     if (l->base[0]) txt_bloco(TXT_AJ_ESTADO, l->base, SP_TINTA, tx, ty + t.h + 6.0f + m.h + 10.0f,
-                              tw < 560.0f ? tw : 560.0f, 25.0f, .45f * a, 2);
+                              tw < 560.0f ? tw : 560.0f, 25.0f, (layout_tv_ativo() ? anim_mistura(SP_A_APOIO, SP_A_META, f) : .45f) * a, 2);
     return;
   }
   { GfxRect ic = { r.x + 16.0f, r.y + 12.0f, 0, r.h - 24.0f };
@@ -2226,7 +2253,7 @@ static void desenhaLinha(int i, float x, float y, float a) {
     if (l->tipo == L_RECENTE || l->tipo == L_LIMPAR) {
       TxtLinha t = txt_linha_corta(l->tipo == L_LIMPAR ? TXT_ILHA_META : TXT_PG_ROTULO, l->t1,
                                    SP_TINTA, 255, r.x + r.w - tx - 16.0f);
-      txt_desenhar_alpha(t, tx, r.y + (r.h - t.h) * 0.5f, (l->tipo == L_LIMPAR ? .62f : a1) * a);
+      txt_desenhar_alpha(t, tx, r.y + (r.h - t.h) * 0.5f, (l->tipo == L_LIMPAR ? (layout_tv_ativo() ? SP_A_APOIO : .62f) : a1) * a);
       // A barra da pressao longa: solte antes de encher e nao apaga.
       if (painel == P_LISTA && i == focoL && okPress && !okLongo) {
         float p = anim_clamp((SDL_GetTicks() - okDesde) / (float)NV_HOLD_MS, 0.0f, 1.0f);

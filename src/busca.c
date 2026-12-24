@@ -188,8 +188,10 @@ static float buTopoEsq(void) {
 #define BU_MAX_POR_FIL  DESC_BUSCA_POR_ALVO
 // Rotulo em caixa alta (15/700) 18 acima do conteudo; melhor resultado 226 de
 // altura (capa 330x186 + padding 20); cartaz 180x270, nome 17 a 10 abaixo.
-#define BU_KICK_H       34.0f
-#define BU_MELHOR_H    (BU_DESKTOP ? 200.0f : fmaxf(226.0f, 186.0f * gfx_poster_k() + 40.0f))
+#define BU_KICK_H       (layout_tv_ativo() ? 42.0f : 34.0f)   // na TV o titulo da secao e 24/700
+// Na TV a placa do foco sobra 12 em volta da arte: 20 de raio por fora, 8 na arte.
+#define BU_MELHOR_PAD   12.0f
+#define BU_MELHOR_H    (BU_DESKTOP ? 200.0f : layout_tv_ativo() ? 186.0f * gfx_poster_k() + 2.0f * BU_MELHOR_PAD : fmaxf(226.0f, 186.0f * gfx_poster_k() + 40.0f))
 #define BU_CARTAZ_W    (180.0f * gfx_poster_k())
 #define BU_CARTAZ_H    (270.0f * gfx_poster_k())
 #define BU_NOME_ALT     (BU_DESKTOP ? 184.0f/3 : buTecladoNativo() ? 50.0f : 30.0f)
@@ -2162,6 +2164,16 @@ static void buAlvoResultado(GfxRect r, PonteiroFn focar, int a, int b) {
   }
 }
 
+// Titulo de secao: na TV, frase normal em 24/700 a 66 % (o mesmo do Spotlight na
+// tela); fora dela, o kicker de sempre. Devolve a largura.
+#define BU_SECAO_ORIGEM txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT)
+static float buSecao(const char *t, float x, float y, float a) {
+  if (!layout_tv_ativo()) return ajustes_ui_kicker(t, x, y, a);
+  TxtLinha l = txt_linha(txt_papel(NV_TXT_SECTION_SIZE, NV_TXT_SECTION_WEIGHT), t, BU_TX);
+  txt_desenhar_alpha(l, x, y, GFX_TOK_A(NV_C_GLASS_FG_66) * a);
+  return (float)l.w;
+}
+
 static void buCabecalho(int r, float y, float larg) {
   const char *titulo = fil[r].melhor ? i18n("Melhor resultado") : fil[r].titulo;
 #ifdef NV_TOUCH_UI
@@ -2187,12 +2199,13 @@ static void buCabecalho(int r, float y, float larg) {
   }
 #endif
   {
-  float kw = ajustes_ui_kicker(titulo, BU_RES_X, y, 1.0f);
+  float kw = buSecao(titulo, BU_RES_X, y, 1.0f);
   if (!fil[r].melhor && fil[r].origem) {
     char org[96];
     snprintf(org, sizeof org, i18n("de %s"), fil[r].origem);
-    TxtLinha ts = txt_linha_corta(TXT_ILHA_APOIO, org, BU_TX, larg - kw - 16.0f);
-    txt_desenhar_alpha(ts, BU_RES_X + kw + 16.0f, y, 0.36f);
+    const int tv = layout_tv_ativo();
+    TxtLinha ts = txt_linha_corta(tv ? BU_SECAO_ORIGEM : TXT_ILHA_APOIO, org, BU_TX, larg - kw - 16.0f);
+    txt_desenhar_alpha(ts, BU_RES_X + kw + (tv ? 8.0f : 16.0f), y, tv ? GFX_TOK_A(NV_C_GLASS_FG_66) : 0.36f);
   }
   }
 }
@@ -2533,7 +2546,8 @@ static void desenhaCampo(Uint32 agora) {
         const char *ph = vozBusca() ? i18n("Ouvindo…") : av[0] ? i18n(av) : "Títulos, pessoas";
         TxtLinha l = txt_linha_corta(estilo, ph, 255, av[0] && !vozBusca() ? 200 : 243,
                                      av[0] && !vozBusca() ? 140 : 239, 255, maxW);
-        txt_desenhar_alpha(l, tx, c.y + (c.h - l.h) * 0.5f, av[0] ? 0.9f : 0.42f);
+        txt_desenhar_alpha(l, tx, c.y + (c.h - l.h) * 0.5f,
+                           av[0] ? 0.9f : layout_tv_ativo() ? GFX_TOK_A(NV_C_GLASS_FG_66) : 0.42f);
       }
       if (painel == 0 && (nConsulta > 0 || campoFoco == 1))
         ajustes_ui_cursor(cursorX, c.y + c.h * 0.5f, 30.0f, agora, 1.0f);
@@ -2549,7 +2563,7 @@ static void desenhaTeclado(void) {
   int linhas = kbFil + 1;
   GfxRect ilha = { BU_KB_X, BU_KB_Y, BU_COL_W,
                    2.0f * BU_KB_PAD + linhas * BU_TECLA_W + (linhas - 1) * BU_TECLA_GAP };
-  ajustes_ui_ilha(ilha, 32.0f, 0);
+  ajustes_ui_ilha(ilha, layout_tv_ativo() ? NV_R_ISLAND : 32.0f, 0);
   for (int f = 0; f <= kbFil; f++) {
     for (int c = 0; c < KB_COLUNAS[f]; c++) {
       float k = animTecla[f][c];
@@ -2618,7 +2632,7 @@ static void desenhaRecentes(Uint32 agora, float dy) {
     txt_desenhar_alpha(t, BU_RES_X, BU_RES_Y + dy, 0.45f);
   } else
 #endif
-  ajustes_ui_kicker(i18n("Buscas recentes"), BU_RES_X, BU_RES_Y + dy, 1.0f);
+  buSecao(i18n("Buscas recentes"), BU_RES_X, BU_RES_Y + dy, 1.0f);
   nRecLayout = 0;
   for (i = 0; i <= n && i < BU_REC_ITENS; i++) {
     float f = cenaVelha ? 0.0f : animRec[i];
@@ -2773,20 +2787,22 @@ static void desenhaResultadosCena(Uint32 agora) {
       float entra = filEntraEm[r] ? revela_entra(filEntraEm[r], 0.0f, agora) : 1.0f;
       if (!ci) continue;
       GfxRect t = { BU_RES_X, cy + (1.0f - entra) * NV_ENTRA_DY, larg, BU_MELHOR_H };
+      if (layout_tv_ativo()) { t.x -= BU_MELHOR_PAD; t.w += 2.0f * BU_MELHOR_PAD; }   // a arte alinha com a coluna
       buAlvoResultado((GfxRect){BU_RES_X, cy, larg, BU_MELHOR_H}, ponteiroResultado, r, 0);
       gfx_opacidade_grupo = grupo * entra;
       if (BU_DESKTOP) {
         ajustes_ui_neutro(t, 26.0f, .06f);
         gfx_anel(t,26.0f/t.h,1.333f,.85f,.82f,.78f,.18f);
-      } else ajustes_ui_ilha(t, 26.0f, 0);
+      } else if (!layout_tv_ativo()) ajustes_ui_ilha(t, 26.0f, 0);
+      // Na TV o resultado e conteudo: fica direto no fundo e so o foco traz a placa.
       if (f > 0.01f) {
         gfx_opacidade_grupo = grupo * entra * f;
-        ajustes_ui_foco_linha(t, 26.0f);
+        ajustes_ui_foco_linha(t, layout_tv_ativo() ? NV_R_TILE : 26.0f);
         gfx_opacidade_grupo = grupo * entra;
       }
       { int temFundo = ci->backdrop[0] && strcmp(ci->backdrop, ci->poster) != 0;
         const char *url = temFundo ? ci->backdrop : ci->poster;
-        float pad = BU_DESKTOP ? 16.0f : 20.0f;
+        float pad = BU_DESKTOP ? 16.0f : layout_tv_ativo() ? BU_MELHOR_PAD : 20.0f;
         GfxRect art = { t.x + pad, t.y + pad,
           (BU_DESKTOP ? 896.0f/3 : 330.0f) * gfx_poster_k(),
           (BU_DESKTOP ? 168.0f : 186.0f) * gfx_poster_k() };
@@ -2794,19 +2810,20 @@ static void desenhaResultadosCena(Uint32 agora) {
         if (!temFundo) art.w = art.h * 2.0f / 3.0f;
         if (buTelefone()) art.w = fminf(art.w, fmaxf(1.0f, (t.w - 68.0f) * 0.45f));
         buArte(art, posterprov_card_formato(ci->origem, ci->imdb, ci->tmdb, ci->tipo, url, temFundo),
-               BU_DESKTOP ? 0 : 14.0f, 1.0f);
+               BU_DESKTOP ? 0 : layout_tv_ativo() ? NV_R_BADGE : 14.0f, 1.0f);
         tx = art.x + art.w + (BU_DESKTOP ? 88.0f/3 : 28.0f);
         { float tw = t.x + t.w - tx - 26.0f;
           TxtLinha nome = txt_linha_corta(BU_DESKTOP ? TXT_V3_LN : TXT_ILHA_TITULO, ci->titulo, BU_TX, tw);
-          TxtLinha meta = txt_linha_corta(TXT_ILHA_META, ci->meta, BU_TX, tw);
+          const int tv = layout_tv_ativo();
+          TxtLinha meta = txt_linha_corta(tv ? txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT) : TXT_ILHA_META, ci->meta, BU_TX, tw);
           TxtLinha gen = { 0, 0, 0 };
-          if (ci->genero[0]) gen = txt_linha_corta(TXT_ILHA_GENERO, ci->genero, BU_TX, tw);
+          if (ci->genero[0]) gen = txt_linha_corta(tv ? txt_papel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT) : TXT_ILHA_GENERO, ci->genero, BU_TX, tw);
           bloco = nome.h + 6.0f + (ci->meta[0] ? meta.h + 6.0f : 0.0f) + gen.h;
           ty = t.y + (t.h - bloco) * 0.5f;
           txt_desenhar(nome, tx, ty);
           ty += nome.h + 6.0f;
-          if (ci->meta[0]) { txt_desenhar_alpha(meta, tx, ty, 0.62f); ty += meta.h + 6.0f; }
-          if (gen.h) txt_desenhar_alpha(gen, tx, ty, 0.42f); }
+          if (ci->meta[0]) { txt_desenhar_alpha(meta, tx, ty, tv ? GFX_TOK_A(NV_C_GLASS_FG_88) : 0.62f); ty += meta.h + 6.0f; }
+          if (gen.h) txt_desenhar_alpha(gen, tx, ty, tv ? GFX_TOK_A(NV_C_GLASS_FG_66) : 0.42f); }
         if (!cenaVelha && painel == 1 && focus_indice(&focoRes, r, 0)) {
           itemFoco.indice = fil[r].itens[0];
           itemFoco.rect   = art;
@@ -2846,7 +2863,7 @@ static void desenhaResultadosCena(Uint32 agora) {
           float esc = 1.0f + 0.05f * f;
           GfxRect p = { px - cw * (esc - 1.0f) * 0.5f, cy - ch * (esc - 1.0f) * 0.5f - 6.0f * f
                           + (1.0f - entra) * NV_ENTRA_DY, cw * esc, ch * esc };
-          float raio = 14.0f / p.h;
+          float raio = (layout_tv_ativo() ? NV_R_TILE : 14.0f) / p.h;
           gfx_opacidade_grupo = grupo * entra;
           if (f > 0.01f)
             gfx_rect((GfxRect){ p.x - 16, p.y - 4, p.w + 32, p.h + 40 }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f,
@@ -2870,7 +2887,8 @@ static void desenhaResultadosCena(Uint32 agora) {
               gfx_cor(p, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, 1.0f); }
           { TxtLinha tn = txt_linha_corta(BU_DESKTOP ? TXT_ILHA_META : buTelefone() ? TXT_ILHA_GENERO : TXT_ILHA_NOME,
                                          ci->titulo, BU_TX, cw);
-            txt_desenhar_alpha(tn, p.x, p.y + p.h + 10.0f, anim_mistura(0.62f, 1.0f, f)); }
+            txt_desenhar_alpha(tn, p.x, p.y + p.h + 10.0f,
+                               anim_mistura(layout_tv_ativo() ? GFX_TOK_A(NV_C_GLASS_FG_88) : 0.62f, 1.0f, f)); }
           if (!cenaVelha && painel == 1 && focus_indice(&focoRes, r, c)) {
             itemFoco.indice = fil[r].itens[c];
             itemFoco.rect   = p;
