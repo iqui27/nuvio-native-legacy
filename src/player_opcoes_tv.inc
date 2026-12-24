@@ -51,6 +51,8 @@ static GfxRect opnDestino(void) {
   opnMontar(c, &h, &a, &b);
   return (GfxRect){ NV_VTELA_W - (float)NV_SP_TV_SAFE - OPN_W, (float)MODAL21_FOLHA_TOPO, OPN_W, h };
 }
+// Interface ampliada encolhe a tela virtual: sem altura para a folha inteira, vale a lista com rolagem.
+static int opnCabe(void) { return osdNovo() && opnDestino().h <= NV_VTELA_H - 2.0f * MODAL21_FOLHA_TOPO; }
 static int opnAchar(const OpnCel *c, int n) { for (int i = 0; i < n; i++) if (c[i].id == opn.id) return i; return 0; }
 static FtvMola *opnMola(int id) {
   int livre = -1;

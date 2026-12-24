@@ -7,8 +7,10 @@
 #define OSDN_BTN_CY  946.0f
 
 // Cinco desenhos do grupo de botoes para comparar na TV; 5 = o OSD de antes.
+#ifdef NV_PLAYER_DEBUG
 static const char *OSDN_VAR_NOME[] = { "Sem caixa", "Material da Ilha", "Vidro liso", "Vidro com brilho", "Botão com nome", "Atual" };
 static const char *OSDN_VEU_NOME[] = { "Leve", "Médio", "Forte" };
+#endif
 enum { OSDN_VAR_N = 6, OSDN_VEU_N = 3 };
 static const struct { float i, g, p, z; int caixa, nome; } OSDN_VAR[] = {
   { 64, 12, 0, 34, 0, 0 }, { 52, 6, 6, 28, 1, 0 }, { 60, 4, 6, 28, 2, 0 }, { 60, 4, 6, 28, 3, 0 }, { 68, 16, 0, 28, 0, 1 } };

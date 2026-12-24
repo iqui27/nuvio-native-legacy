@@ -452,6 +452,9 @@ int main(void) {
   }
   mockPonteiro = 0;
 
+  // A folha nova da TV tem captura propria (player_osd_novo_shot); aqui vale a lista
+  // com rolagem, usada no OSD de antes e quando a interface ampliada nao deixa caber.
+  osdnVar = 5;
   // 4. Folha Opcoes: open, suppress Island, UP/DOWN, repeat guard, gating, actions, Central round-trip, Back
   player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_OPTIONS, 0, 0);
   for (int i = 0; i < 15; i++) renderFrame(1.0f / 60.0f);

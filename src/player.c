@@ -11628,7 +11628,7 @@ static int opcoesComecarHabilitado(void);
 static void opcoesExecutarItem(int id);
 #include "player_opcoes_tv.inc"
 static GfxRect opcoesDestinoRect(const int *itens, int n) {
-  if (osdNovo()) return opnDestino();
+  if (opnCabe()) return opnDestino();
   float maxW = fmaxf(240.0f, NV_VTELA_W - (float)NV_SP_TV_SAFE * 2.0f);
   float maxH = fmaxf(200.0f, NV_VTELA_H - (float)MODAL21_FOLHA_TOPO * 2.0f);
   float w = fminf(MODAL21_FOLHA_W, maxW);
@@ -11798,7 +11798,7 @@ static int opcoesEvento(const SDL_Event *e) {
   if (modal21_p5_evento(&opcoes.p5, e, &acAtivar, &acVoltar)) {
     if (acVoltar) { modal21_p5_fechar(&opcoes.p5); return 1; }
     if (acAtivar) {
-      if (osdNovo()) { opnExecutar(opn.id); return 1; }
+      if (opnCabe()) { opnExecutar(opn.id); return 1; }
       n = opcoesItensVisiveis(itens);
       if (opcoes.foco >= 0 && opcoes.foco < n) opcoesExecutarItem(itens[opcoes.foco]);
       return 1;
@@ -11806,7 +11806,7 @@ static int opcoesEvento(const SDL_Event *e) {
     return 1;
   }
   if (e->type != SDL_KEYDOWN) return 0;
-  if (osdNovo()) return opnTecla(e);
+  if (opnCabe()) return opnTecla(e);
   k = e->key.keysym.sym;
   n = opcoesItensVisiveis(itens);
   if (n <= 0) return 1;
@@ -11882,7 +11882,7 @@ static void opcoesDesenhar(Uint32 agora) {
   }
 
   if (ac > 0.005f) {
-    if (osdNovo()) {
+    if (opnCabe()) {
       ftv_texto(TXT_G28B, i18n("Opções"), R.x + R.w - OPN_W + 36.0f + slideDx, R.y + 32.0f, 300, 0, 0, 1, ac);
       opnDesenhar(agora, &mDraw, slideDx, ac);
       modal21_p5_recorte_encerrar(rec);
