@@ -2794,7 +2794,7 @@ static void p8LevaCapturar(void) {
   int pv = p8Cena.preview;
   memset(&p8Leva, 0, sizeof p8Leva);
   if (pv < 0 || pv >= perfis_n() || pv >= CONTA_PERFIL_MAX || p8Cena.manage || p8Cena.automatic ||
-      p8Cena.cinema <= 0.05f || modoFundo() != PS_FUNDO_LISTRAS) return;
+      p8Cena.cinema <= 0.05f) return;
   const ContaPerfil *pp = perfis_item(pv);
   const P8Midia *md = &p8Midia[pv];
   if (!pp || pp->temPin || perfis_acesso_protegido(pp) || !contCard[pv].tem || !md->pronto ||
