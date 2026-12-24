@@ -143,6 +143,23 @@ static void retorno_pessoa(int vidro, int red) {
   assert(view == V_BUSCA && !consulta[0] && !nPessoas && foco == B_TECLA0);
 }
 
+// Folha de papel da pessoa: grade 2 x 2, sem dar a volta. NV_F07_PAPEL=1 grava so ela.
+static void folha_papel(int vidro) {
+  static const struct { int tecla, foco; } passos[] = {
+      {SDLK_UP, B_PAPEL_DIR},   {SDLK_LEFT, B_PAPEL_DIR},  {SDLK_RIGHT, B_PAPEL_ATOR}, {SDLK_RIGHT, B_PAPEL_ATOR},
+      {SDLK_DOWN, B_PAPEL_FOT}, {SDLK_DOWN, B_PAPEL_FOT},  {SDLK_LEFT, B_PAPEL_MUS},   {SDLK_UP, B_PAPEL_DIR},
+      {SDLK_DOWN, B_PAPEL_MUS}};
+  origem_t7(2, vidro, 0);
+  j_tecla(SDLK_RETURN);
+  for (int i = 0; i < J_COUNT(passos); i++) {
+    j_tecla(passos[i].tecla);
+    assert(foco == passos[i].foco && escolhida.tmdb == J_GRETA);
+  }
+  avancar(6000);
+  quadro("papel");
+  f07v_save(tela, saida, vidro, "papel.png", "papel", 0);
+}
+
 static const char *pose_t7(int roteiro, int vidro, int reduzido, int t) {
   if (!vidro) return roteiro == 1 && !reduzido && t == 2000 ? "isUEt" : NULL;
   if (roteiro == 2 && !reduzido)
@@ -506,6 +523,15 @@ int main(int argc, char **argv) {
   // o historico de pessoas do T7, tambem com sete ganhos entre trinta.
   cenaJ = 1;
   j_emblemas();
+  if (getenv("NV_F07_PAPEL")) { // so a folha de papel
+    historico_t7();
+    for (int vidro = 1; vidro >= 0; vidro--) {
+      f07v_mode(vidro, "en", 0);
+      folha_papel(vidro);
+    }
+    f07v_end(tela);
+    return 0;
+  }
   for (int vidro = 1; vidro >= 0; vidro--) {
     for (int reduzido = 0; reduzido <= 1; reduzido++) {
       f07v_mode(vidro, "en", reduzido);
@@ -519,6 +545,8 @@ int main(int argc, char **argv) {
   }
   historico_t7();
   for (int vidro = 1; vidro >= 0; vidro--) {
+    f07v_mode(vidro, "en", 0);
+    folha_papel(vidro);
     for (int reduzido = 0; reduzido <= 1; reduzido++) {
       f07v_mode(vidro, "en", reduzido);
       retorno_pessoa(vidro, reduzido);
