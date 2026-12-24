@@ -102,6 +102,7 @@ static void pfAbrirPin(const char *titulo, const char *dica) {
   teclado_abrir_com(titulo, dica, ADMIN_PIN_MAX, "0123456789", NULL);
   teclado_tipo(TECLADO_TIPO_SENHA);
   teclado_mascarar(1);teclado_ocultar_contador(1);
+  ajPinDono(pfFase==1?admIdx:perfis_ativo());
   stCampo = PF_CAMPO;
 }
 
@@ -537,6 +538,8 @@ static void pfEvento(SDL_Keycode k) {
     return;
   }
   if (!n) return;
+  // Na folha da TV a pergunta tem os botoes lado a lado.
+  if (triBladeLayout() && (pfTela == PF_CONFIRMA || pfTela == PF_BLOQUEIO)) k = k == SDLK_LEFT ? SDLK_UP : k == SDLK_RIGHT ? SDLK_DOWN : k;
   if (k == SDLK_UP || k == SDLK_DOWN) {
     int d = k == SDLK_UP ? -1 : 1;
     int p = pfProximo(L, n, pfFoco + d, d);

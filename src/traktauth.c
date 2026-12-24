@@ -1234,5 +1234,10 @@ void traktauth_cancelar(void) {
 TraEstado   traktauth_estado(void) { return estado; }
 const char *traktauth_codigo(void) { return userCode; }
 const char *traktauth_url(void)    { return url; }
+int traktauth_restante_s(int *total) {
+  long r = expiraEm - (long)time(NULL);
+  if (total) *total = limiteMs ? (int)(limiteMs / 1000u) : 600;
+  return estado != TRA_AGUARDANDO || !expiraEm ? -1 : r > 0 ? (int)r : 0;
+}
 int traktauth_aguardando(void) { return esperaMs || esperaArmada; }
 const char *traktauth_erro(void)   { return traktauth_aguardando() ? i18n("Trakt limitou os pedidos; tentando de novo…") : erro; }
