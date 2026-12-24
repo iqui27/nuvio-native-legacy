@@ -180,9 +180,9 @@ int main(int argc, char **argv) {
   CHECK_LIVE(f05_t4_dock_y(f05_B(500.0 / 500.0)) == 147.0);
   CHECK_LIVE(fabs(f05_t4_dock_y(f05_B(65.0 / 500.0)) - 299.0674) < 0.01);
   CHECK_LIVE(fabs(f05_mix(1515.0, 48.0, f05_ilha_abrir(44.0)) - 615.1964) < 0.01);
-  CHECK_LIVE(f05_ilha_conteudo_alfa(120.0) == 0.0);
-  CHECK_LIVE(f05_ilha_conteudo_alfa(200.0) == 0.5);
-  CHECK_LIVE(f05_ilha_conteudo_alfa(280.0) == 1.0);
+  CHECK_LIVE(f05_ilha_conteudo_alfa(40.0) == 0.0);
+  CHECK_LIVE(f05_ilha_conteudo_alfa(120.0) == 0.5);
+  CHECK_LIVE(f05_ilha_conteudo_alfa(200.0) == 1.0);
   CHECK_LIVE(!f05_t1_abas_ativas(1, 0.5));
   CHECK_LIVE(!f05_t1_abas_ativas(0, 1.0));
   CHECK_LIVE(f05_t1_abas_ativas(1, f05_B(0.131)));
@@ -290,7 +290,7 @@ int main(int argc, char **argv) {
     f05_ilha_avancar(&il, 160.0);
     frac_meio = f05_ilha_caixa_frac(&il);
     cont_meio = f05_ilha_conteudo_alfa_atual(&il);
-    CHECK_HELPER(fabs(cont_meio - 0.25) < 1e-9, "ilha conteudo 160ms");
+    CHECK_HELPER(fabs(cont_meio - 0.75) < 1e-9, "ilha conteudo 160ms");
     f05_ilha_iniciar_fechar(&il, 0);
     CHECK_HELPER(fabs(il.dur_ms - 90.0) < 1e-9, "ilha fechar proporcional 180*0.5");
     CHECK_HELPER(fabs(f05_ilha_caixa_frac(&il) - frac_meio) < 1e-12, "ilha fechar sem salto");

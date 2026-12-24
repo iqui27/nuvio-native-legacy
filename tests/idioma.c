@@ -151,6 +151,12 @@ int main(void) {
   // Sem chave: devolve o proprio texto. E o caso de todo titulo de filme.
   confere("Blade Runner 2049", "Blade Runner 2049");
   confere("", "");
+  // Titulo que tambem e chave (as previas dos Ajustes): a busca passa o nome do
+  // catalogo por aqui, e trocar "Batman" por "The Batman" era trocar de filme.
+  { static const char *const OBRA[] = { "Batman", "Blade Runner 2049", "Fallout" };
+    for (lg = 0; lg < IDIOMA_N; lg++)
+      for (size_t i = 0; i < sizeof OBRA / sizeof *OBRA; i++) confere(OBRA[i], OBRA[i]);
+    lg = IDIOMA_EN; }
 
   // Em portugues NADA e traduzido, nem o que esta na tabela.
   lg = IDIOMA_PT;

@@ -11,6 +11,7 @@
 #include <strings.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <stddef.h>
 static pthread_mutex_t colTrava = PTHREAD_MUTEX_INITIALIZER;
 // PASTAS EM BLOCOS (#255). Um bloco de 64 so e alocado quando a montagem chega
 // nele, e nunca e devolvido: col_folder entrega o ENDERECO da pasta, e quem o
@@ -27,12 +28,15 @@ static int altaMarca;
 static ColFolder extras[COL_EXTRA_MAX];
 static int nExtras;
 // FONTES. `fontesConta` e o bloco do conjunto na tela (pacote ou conta); `novas` e
-// o que a montagem em curso enche, e vira `fontesConta` em fecharMontagem. Os dois
+// o que a montagem do pacote enche, e vira `fontesConta` em fecharMontagem (a da
+// conta enche o bloco de uma ColPronta, fora da trava). Os dois
 // terminam com COL_SOURCE_MAX posicoes zeradas de folga: quem guarda o
 // endereco de uma pasta e le sources[k] com um k da pasta ANTERIOR que morava
 // ali le zeros, e nao memoria alheia — a mesma garantia do vetor embutido.
-static ColSource *fontesConta, *novas, *extrasFontes;
-static int nFontes, nNovas, capNovas;
+typedef struct { ColSource *v; int n, cap; } Fontes;
+static ColSource *fontesConta, *extrasFontes;
+static Fontes novas;
+static int nFontes;
 // Destino das pastas que sobraram de um conjunto maior. So zeros.
 static ColSource vazias[COL_SOURCE_MAX];
 
@@ -59,38 +63,36 @@ static void fecharSobras(void) {
     PASTA(i).nSources = 0;
   }
 }
-// Espaco para mais uma pasta no fim de `novas`, com a folga zerada do fim ja
+static int crescerFontes(Fontes *f, int precisa) {
+  if (precisa > f->cap) {
+    int cap = f->cap ? f->cap * 2 : 8 * COL_SOURCE_MAX;
+    while (cap < precisa) cap *= 2;
+    ColSource *n = realloc(f->v, sizeof(ColSource) * (size_t)cap);
+    if (!n) { printf("[colecoes] sem memoria para %d fontes\n", cap); return 0; }
+    f->v = n; f->cap = cap;
+  }
+  return 1;
+}
+// Espaco para mais uma pasta no fim de `f`, com a folga zerada do fim ja
 // garantida. `fontes` e o total declarado; `capFontes` recebe quantas fontes
 // validas ainda cabem no teto global. Como entradas invalidas sao compactadas,
 // uma declaracao maior que a vaga nao descarta a pasta: so uma fonte valida
 // a mais estoura a colecao (#661). NULL so sem memoria.
-static ColSource *vagaFontesN(int fontes, int *capFontes) {
-  int cabem = COL_FONTES_MAX - nNovas;
+static ColSource *vagaFontesN(Fontes *f, int fontes, int *capFontes) {
+  int cabem = COL_FONTES_MAX - f->n;
   if (cabem < 0) cabem = 0;
   int limite = fontes < cabem ? fontes : cabem;
   if (capFontes) *capFontes = limite;
   int reserva = limite < COL_SOURCE_MAX ? COL_SOURCE_MAX : limite;
-  if (nNovas + reserva + COL_SOURCE_MAX > capNovas) {
-    int cap = capNovas ? capNovas * 2 : 8 * COL_SOURCE_MAX;
-    while (cap < nNovas + reserva + COL_SOURCE_MAX) cap *= 2;
-    ColSource *n = realloc(novas, sizeof(ColSource) * (size_t)cap);
-    if (!n) { printf("[colecoes] sem memoria para %d fontes\n", cap); return NULL; }
-    novas = n; capNovas = cap;
-  }
-  return novas + nNovas;
+  return crescerFontes(f, f->n + reserva + COL_SOURCE_MAX) ? f->v + f->n : NULL;
 }
-// Folga final do bloco. Nao conta fonte de pasta, entao tambem nao entra no
-// teto global: sem ela, um conjunto com exatamente COL_FONTES_MAX fontes seria
+// Folga final do bloco, zerada. Nao conta fonte de pasta, entao tambem nao entra
+// no teto global: sem ela, um conjunto com exatamente COL_FONTES_MAX fontes seria
 // descartado ao fechar a montagem.
-static ColSource *vagaFontes(void) {
-  if (nNovas + 2 * COL_SOURCE_MAX > capNovas) {
-    int cap = capNovas ? capNovas * 2 : 8 * COL_SOURCE_MAX;
-    while (cap < nNovas + 2 * COL_SOURCE_MAX) cap *= 2;
-    ColSource *n = realloc(novas, sizeof(ColSource) * (size_t)cap);
-    if (!n) { printf("[colecoes] sem memoria para %d fontes\n", cap); return NULL; }
-    novas = n; capNovas = cap;
-  }
-  return novas + nNovas;
+static int folgaFontes(Fontes *f) {
+  if (!crescerFontes(f, f->n + 2 * COL_SOURCE_MAX)) return 0;
+  memset(f->v + f->n, 0, sizeof(ColSource) * (size_t)(f->cap - f->n));
+  return 1;
 }
 // Entradas do vetor de fontes da pasta, antes de ler: so a contagem, sem
 // interpretar — cada entrada invalida (provedor desconhecido, campos faltando)
@@ -105,7 +107,7 @@ static void entrarFonte(ColFolder *v, int cap, int *estourou) {
   else *estourou = 1;
 }
 static void comecarMontagem(void) {
-  free(novas); novas = NULL; nNovas = capNovas = 0;
+  free(novas.v); memset(&novas, 0, sizeof novas);
 }
 // A montagem terminou com as pastas [0,count), na ordem em que as fontes
 // entraram em `novas` (realloc pode ter mudado o endereco no caminho: o
@@ -114,35 +116,41 @@ static void comecarMontagem(void) {
 // para ele.
 static void fecharMontagem(void) {
   int off = 0;
-  if (!vagaFontes()) { count = 0; fecharSobras(); return; }
-  memset(novas + nNovas, 0, sizeof(ColSource) * (size_t)(capNovas - nNovas));
+  if (!folgaFontes(&novas)) { count = 0; fecharSobras(); return; }
   for (int i = 0; i < count; i++) {
-    PASTA(i).sources = novas + off;
+    PASTA(i).sources = novas.v + off;
     off += PASTA(i).nSources;
   }
   fecharSobras();
   free(fontesConta);
-  fontesConta = novas;
-  nFontes = nNovas;
-  novas = NULL; nNovas = capNovas = 0;
+  fontesConta = novas.v;
+  nFontes = novas.n;
+  memset(&novas, 0, sizeof novas);
 }
 // Uma impressao digital do conjunto, para decidir se a Home remonta. Era um
 // memcmp das pastas com as fontes embutidas; agora as fontes estao fora, e o
 // ponteiro muda a cada montagem mesmo com o mesmo conteudo.
-static unsigned long long assinatura(void) {
-  unsigned long long h = 1469598103934665603ULL;
-  for (int i = 0; i < count; i++) {
-    ColFolder f = PASTA(i);
-    const unsigned char *b;
-    size_t k;
-    f.sources = NULL;
-    b = (const unsigned char *)&f;
-    for (k = 0; k < sizeof f; k++) h = (h ^ b[k]) * 1099511628211ULL;
-    b = (const unsigned char *)PASTA(i).sources;
-    for (k = 0; b && k < sizeof(ColSource) * (size_t)PASTA(i).nSources; k++)
-      h = (h ^ b[k]) * 1099511628211ULL;
-  }
+static unsigned long long somarPasta(unsigned long long h, const ColFolder *p) {
+  ColFolder f = *p;
+  const unsigned char *b;
+  size_t k;
+  f.sources = NULL;
+  b = (const unsigned char *)&f;
+  for (k = 0; k < sizeof f; k++) h = (h ^ b[k]) * 1099511628211ULL;
+  b = (const unsigned char *)p->sources;
+  for (k = 0; b && k < sizeof(ColSource) * (size_t)p->nSources; k++)
+    h = (h ^ b[k]) * 1099511628211ULL;
   return h;
+}
+// A mesma pergunta de somarPasta, com as duas pastas na mao: so o ponteiro das
+// fontes fica de fora. A soma do conjunto lia ~2 MB byte a byte, duas vezes por
+// resposta.
+static int pastaIgual(const ColFolder *a, const ColFolder *b) {
+  const size_t p = offsetof(ColFolder, sources), d = p + sizeof a->sources;
+  return !memcmp(a, b, p) && !memcmp((const char *)a + d, (const char *)b + d, sizeof *a - d) &&
+         (a->sources == b->sources || a->nSources < 1 ||
+          (a->sources && b->sources &&
+           !memcmp(a->sources, b->sources, sizeof(ColSource) * (size_t)a->nSources)));
 }
 // TROCA DE PERFIL (col_esquecer_perfil). A pasta do pacote fica guardada para a
 // arte curada voltar quando a conta mandar as colecoes do perfil novo; semConta
@@ -244,6 +252,13 @@ static int substituirExtras(const char *grupo, size_t prefixo, const ColFolder *
   if (prefixo && n)
     for (int i = base; i < base + k; i++) if (!reservarPasta(i)) goto fim;
   if (persistir && !persistir(contexto)) goto fim;
+  // O MESMO GRUPO DE NOVO nao e troca: cada sync republica Listas e as fixadas, e
+  // o bump cego remontava a Home e invalidava a resposta da conta ja aplicada
+  // (55 ms relendo 500 KB no fio de desenho, a cada 5 min, na TCL).
+  { unsigned long long a = 1469598103934665603ULL, b = a;
+    for (int i = 0; i < nExtras; i++) if (grupoExtraIgual(&extras[i], grupo, prefixo)) a = somarPasta(a, &extras[i]);
+    for (int i = preservadas; i < k; i++) b = somarPasta(b, &novas[i]);
+    if (a == b && k == nExtras) { resultado = nExtras; goto fim; } }
   velho = extrasFontes;
   extrasFontes = bloco;
   bloco = NULL;
@@ -304,10 +319,19 @@ static int lerBase(const char *s, const char *se, const char *chave, ColSource *
            (unsigned long)sizeof a->base - 1);
   return 1;
 }
+static unsigned revBases;   // ver col_bases_revisao; sob colTrava
 static void resolverBases(ColFolder *v) {
   for (int s = 0; s < v->nSources; s++)
-    if (!v->sources[s].prov[0] && !v->sources[s].base[0] && v->sources[s].addonId[0])
+    if (!v->sources[s].prov[0] && !v->sources[s].base[0] && v->sources[s].addonId[0]) {
       baseCabe(&v->sources[s], addons_base_por_id(v->sources[s].addonId));
+      if (v->sources[s].base[0]) revBases++;
+    }
+}
+unsigned col_bases_revisao(void) {
+  pthread_mutex_lock(&colTrava);
+  unsigned n = revBases;
+  pthread_mutex_unlock(&colTrava);
+  return n;
 }
 const ColFolder *col_folder(int i) {
   pthread_mutex_lock(&colTrava);
@@ -687,7 +711,7 @@ static int carregarPacote(const char *dir) {
       const char *pe=js_fim(p);ColFolder *v=&PASTA(count);memset(v,0,sizeof *v);
       const char *src=js_array(p,pe,"sources");
       int capFontes=0, estourouFontes=0;
-      if(!(v->sources=vagaFontesN(contarFontes(src),&capFontes)))break;
+      if(!(v->sources=vagaFontesN(&novas,contarFontes(src),&capFontes)))break;
       snprintf(v->group,sizeof v->group,"%s",group);snprintf(v->groupId,sizeof v->groupId,"%s",groupId);
       js_texto(p,pe,"id",v->id,sizeof v->id);js_texto(p,pe,"title",v->title,sizeof v->title);
       js_texto(p,pe,"cover",v->cover,sizeof v->cover);js_texto(p,pe,"hero",v->hero,sizeof v->hero);js_texto(p,pe,"logo",v->logo,sizeof v->logo);
@@ -720,7 +744,7 @@ static int carregarPacote(const char *dir) {
       }
       v->local=1;
       if(estourouFontes)printf("[colecoes] pacote: pasta \"%s\" acima do teto global de fontes\n",v->title);
-      if(v->nSources&&v->title[0]&&!estourouFontes){nNovas+=v->nSources;count++;}
+      if(v->nSources&&v->title[0]&&!estourouFontes){novas.n+=v->nSources;count++;}
     }
   }free(body);fecharMontagem();aplicarExtras();return count;
 }
@@ -769,25 +793,51 @@ static void tirarManifest(char *base) {
 // descartadas nao deixavam rastro nenhum: quem instalava uma colecao na conta e
 // nao a via na TV nao tinha como saber se ela nao chegou, se chegou vazia, ou se
 // foi recusada aqui — e os tres tem conserto diferente. E o issue #13.
-static int fPulProvedor, fPulSemFonte, fPulSemTitulo, fPulCheio, fGifCortado;
-static char fPrimeiraPulada[128];
+//
+// A RESPOSTA JA LIDA, sem nada do estado vivo: nem trava, nem folders[], nem a
+// lista de addons. Montada no fio do sync e publicada por adotarPronta.
+struct ColPronta {
+  int valida;
+  int semMemoria;      // faltou memoria no meio: quem publica rele
+  char *original;      // o corpo, para col_arte_conta refazer o casamento
+  ColFolder *pastas;   // cabecalhos; `sources` so vale depois de fechada
+  int n, cap;
+  Fontes f;
+  int pulProvedor, pulSemFonte, pulSemTitulo, pulCheio, gifCortado;
+  char primeiraPulada[128];
+};
+
+static int vagaPronta(ColPronta *m) {
+  if (m->n >= COL_MAX) return 0;
+  if (m->n >= m->cap) {
+    int cap = m->cap ? m->cap * 2 : COL_BLOCO;
+    ColFolder *n = realloc(m->pastas, sizeof *n * (size_t)cap);
+    if (!n) {
+      printf("[colecoes] sem memoria para %d pastas\n", cap);
+      m->semMemoria = 1;
+      return 0;
+    }
+    m->pastas = n; m->cap = cap;
+  }
+  return 1;
+}
 
 // Devolve 0 quando a colecao NAO COUBE (teto de pastas, de fontes ou falta de
 // memoria). Quem chama desfaz a colecao inteira: cortar no meio deixava a
 // colecao com parte das pastas e o resto das fontes solto na Home (#255).
-static int lerColecaoWeb(const char *c, const char *ce) {
+static int lerColecaoWeb(ColPronta *m, const char *c, const char *ce) {
   char group[64] = "", groupId[64] = "", fundo[512] = "";   // js_texto nao zera o que nao acha
   js_texto_raiz_em(c, ce, "title", group, sizeof group);
   js_texto_raiz_em(c, ce, "id", groupId, sizeof groupId);
   js_texto_raiz_em(c, ce, "backdropImageUrl", fundo, sizeof fundo);
   if (!group[0]) return 1;
   for (const char *p = js_array(c, ce, "folders"), *pe = NULL; p; p = js_prox(pe)) {
-    if (!vagaPasta(count)) return 0;
-    pe = js_fim(p); ColFolder *v = &PASTA(count); memset(v, 0, sizeof *v);
+    if (!vagaPronta(m)) return 0;
+    pe = js_fim(p); ColFolder *v = &m->pastas[m->n]; memset(v, 0, sizeof *v);
     const char *src = js_array(p, pe, "sources");
     if (!src) src = js_array(p, pe, "catalogSources");
     int capFontes = 0, estourouFontes = 0;
-    if (!(v->sources = vagaFontesN(contarFontes(src), &capFontes))) return 0;
+    if (!(v->sources = vagaFontesN(&m->f, contarFontes(src), &capFontes))) { m->semMemoria = 1; return 0; }
     snprintf(v->group, sizeof v->group, "%s", group);
     snprintf(v->groupId, sizeof v->groupId, "%s", groupId);
     js_texto_raiz_em(p, pe, "id", v->id, sizeof v->id); js_texto_raiz_em(p, pe, "title", v->title, sizeof v->title);
@@ -807,8 +857,8 @@ static int lerColecaoWeb(const char *c, const char *ce) {
     // uma URL cortada nao e URL — baixaria um 404 ou outra coisa, e o cartaz
     // ficaria parado sem dizer nada. Cheia ate o ultimo byte = cortada:
     // descarta e conta (a linha do fim diz quantas).
-    if (strlen(v->focusGif) >= sizeof v->focusGif - 1) { v->focusGif[0] = 0; fGifCortado++; }
-    if (strlen(v->cover) >= sizeof v->cover - 1) { v->cover[0] = 0; fGifCortado++; }
+    if (strlen(v->focusGif) >= sizeof v->focusGif - 1) { v->focusGif[0] = 0; m->gifCortado++; }
+    if (strlen(v->cover) >= sizeof v->cover - 1) { v->cover[0] = 0; m->gifCortado++; }
     { char b[8]; v->hideTitle = js_bruto(p, pe, "hideTitle", b, sizeof b) && strstr(b, "true") ? 1 : 0; }
     // FORMA DO CARTAO: tileShape, e posterShape como o web aceita
     // (homeScreen.js le `item.tileShape || item.posterShape`). Ausente vira
@@ -849,14 +899,14 @@ static int lerColecaoWeb(const char *c, const char *ce) {
         js_texto(s, se, "sortBy", a->ordenar, sizeof a->ordenar);
         js_texto(s, se, "sortHow", a->ordem, sizeof a->ordem);
         if (!a->title[0]) snprintf(a->title, sizeof a->title, "Lista Trakt");
-        if (a->traktLista <= 0) { fPulProvedor++; continue; }
+        if (a->traktLista <= 0) { m->pulProvedor++; continue; }
         snprintf(a->prov, sizeof a->prov, "trakt"); entrarFonte(v, capFontes, &estourouFontes); continue;
       }
-      if (prov[0] && strcasecmp(prov, "addon")) { fPulProvedor++; continue; }
+      if (prov[0] && strcasecmp(prov, "addon")) { m->pulProvedor++; continue; }
       if (!lerBase(s, se, "addonBaseUrl", a, v->title)) lerBase(s, se, "addon_base_url", a, v->title);
       tirarManifest(a->base);
       js_texto(s, se, "addonId", a->addonId, sizeof a->addonId);
-      if (!a->base[0]) baseCabe(a, addons_base_por_id(a->addonId));
+      // Sem base, quem procura pelo id e adotarPronta: a lista de addons e viva.
       js_texto(s, se, "type", a->type, sizeof a->type);
       if (!js_texto(s, se, "catalogId", a->catId, sizeof a->catId)) js_texto(s, se, "catalog_id", a->catId, sizeof a->catId);
       if (!js_texto(s, se, "title", a->title, sizeof a->title) && !js_texto(s, se, "catalogName", a->title, sizeof a->title))
@@ -868,12 +918,12 @@ static int lerColecaoWeb(const char *c, const char *ce) {
     }
     if (estourouFontes) return 0;
     if (v->nSources && v->title[0]) {
-      if (nNovas + v->nSources > COL_FONTES_MAX) return 0;
-      nNovas += v->nSources; count++;
+      if (m->f.n + v->nSources > COL_FONTES_MAX) return 0;
+      m->f.n += v->nSources; m->n++;
     } else {
-      if (!v->nSources) fPulSemFonte++; else fPulSemTitulo++;
-      if (!fPrimeiraPulada[0] && v->title[0])
-        snprintf(fPrimeiraPulada, sizeof fPrimeiraPulada, "%s", v->title);
+      if (!v->nSources) m->pulSemFonte++; else m->pulSemTitulo++;
+      if (!m->primeiraPulada[0] && v->title[0])
+        snprintf(m->primeiraPulada, sizeof m->primeiraPulada, "%s", v->title);
     }
   }
   return 1;
@@ -1065,6 +1115,7 @@ static int arrayCompleto(const char *p) {
   }
 }
 
+// 1 valida, 0 invalida, -1 sem memoria para dizer.
 static int prepararResposta(const char *json, char **solto, const char **arrOut) {
   if (!jsonCompleto(json)) return 0;
   while (*json && (unsigned char)*json <= ' ') json++;
@@ -1081,7 +1132,8 @@ static int prepararResposta(const char *json, char **solto, const char **arrOut)
     if (*v == '"') {
       size_t n = strlen(v);
       *solto = malloc(n + 1);
-      if (!*solto || !jsonDecodificar(v, *solto)) return 0;
+      if (!*solto) return -1;
+      if (!jsonDecodificar(v, *solto)) return 0;
       json = *solto;
       if (!jsonCompleto(json)) return 0;
     } else json = v;
@@ -1139,30 +1191,85 @@ static int prepararResposta(const char *json, char **solto, const char **arrOut)
 int col_resposta_valida(const char *json) {
   char *solto = NULL;
   const char *arr = NULL;
-  int ok = prepararResposta(json, &solto, &arr);
+  int ok = prepararResposta(json, &solto, &arr) > 0;
   free(solto);
   return ok;
 }
 
-static int definirJson(const char *json, int fresco) {
+void col_soltar(ColPronta *m) {
+  if (!m) return;
+  free(m->original); free(m->pastas); free(m->f.v);
+  free(m);
+}
+int col_pronta_valida(const ColPronta *m) { return m && m->valida; }
+
+static ColPronta *montarPronta(const char *json) {
   char *solto = NULL;
-  int fundosXp = 0, arteDaConta = 0;
   const char *arr = NULL;
+  ColPronta *m = calloc(1, sizeof *m);
+  if (!m) return NULL;
+  int r = prepararResposta(json, &solto, &arr);
+  m->valida = r > 0;
+  m->semMemoria = r < 0;
+  if (r <= 0) { free(solto); return m; }
+  { const char *c = arr, *cFim;
+    for (; c && *c == '{'; c = js_prox(cFim)) {
+      int c0 = m->n, f0 = m->f.n;
+      cFim = js_fim(c);
+      if (lerColecaoWeb(m, c, cFim)) continue;
+      // NAO COUBE: sai a colecao inteira, e o log diz qual. As seguintes ainda
+      // tentam — uma colecao menor pode caber no que sobrou.
+      { char titulo[128] = "";
+        int nPastas = 0;
+        const char *p;
+        m->n = c0; m->f.n = f0;
+        js_texto_raiz_em(c, cFim, "title", titulo, sizeof titulo);
+        for (p = js_array(c, cFim, "folders"); p; p = js_prox(js_fim(p))) nPastas++;
+        m->pulCheio++;
+        printf("[colecoes] colecao \"%s\" fora: %d pasta(s) nao cabem (teto de %d pastas e "
+               "%d fontes; %d pastas e %d fontes ja dentro)\n",
+               titulo, nPastas, COL_MAX, COL_FONTES_MAX, m->n, m->f.n); }
+    } }
+  free(solto);
+  // realloc pode ter mudado o bloco no caminho: o endereco sai pela posicao.
+  if (!folgaFontes(&m->f)) { m->n = 0; m->semMemoria = 1; }
+  for (int i = 0, off = 0; i < m->n; i++) {
+    m->pastas[i].sources = m->f.v + off;
+    off += m->pastas[i].nSources;
+  }
+  m->original = strdup(json);
+  return m;
+}
+ColPronta *col_preparar(const char *json) {
+  ColPronta *m = montarPronta(json);
+  if (m && m->semMemoria) { col_soltar(m); m = NULL; }
+  return m;
+}
+
+// Publica uma resposta lida. Com colTrava; consome `m`.
+static int adotarPronta(ColPronta *m, int fresco) {
+  int fundosXp = 0, arteDaConta = 0;
   int antes, nConta;
-  const char *original = json;
-  if (!prepararResposta(json, &solto, &arr)) {
+  if (!m || !m->valida) {
     printf("[collections] missing or incomplete account snapshot retained\n");
-    free(solto); return 0;
+    col_soltar(m); return 0;
   }
   int antesTela = count;
   int recarregou = 0;
-  // O QUE ESTA NA TELA, antes de mexer: decide no fim se a Home remonta.
+  // O QUE ESTA NA TELA, antes de mexer: decide no fim se a Home remonta. So os
+  // CABECALHOS (~4 KB cada); as fontes ficam no bloco velho ate a comparacao.
   for (int i = 0; i < count; i++) resolverBases(&PASTA(i));
-  unsigned long long assinaturaAntes = assinatura();
+  ColFolder *tela = malloc(sizeof(ColFolder) * (size_t)(count > 0 ? count : 1)), *antigas = tela;
+  // As vagas antes de mexer em qualquer coisa: sem elas a tela fica como esta.
+  int vagas = tela != NULL;
+  for (int i = 0; vagas && i < m->n; i += COL_BLOCO) vagas = reservarPasta(i);
+  if (!vagas) { free(tela); col_soltar(m); return 0; }
+  for (int i = 0; i < count; i++) tela[i] = PASTA(i);
   // Depois de uma troca de perfil folders[] esta vazio: recarrega o pacote para
   // o casamento de arte abaixo ter com quem casar. A revisao volta ao que era —
-  // quem decide se a home remonta e o resultado, nao esta recarga.
-  if (semConta && arr && dirPacote[0]) {
+  // quem decide se a home remonta e o resultado, nao esta recarga. Aqui a tela
+  // so tem as extras, e as fontes delas nao moram no bloco que a recarga solta.
+  if (semConta && m->n && dirPacote[0]) {
     unsigned rev = revisao;
     carregarPacote(dirPacote);
     revisao = rev;
@@ -1174,52 +1281,40 @@ static int definirJson(const char *json, int fresco) {
   // quadros de animacao e ajustes curados que a conta nao tem — a versao local
   // da pasta e a que fica, com grupo e titulo da conta. Sem isto cada pull
   // trocava a arte curada pela capa crua do CDN.
-  //
-  // So os CABECALHOS (~4 KB cada): as fontes delas nao sao lidas no casamento,
-  // a pasta casada leva as fontes da conta. Antes eram 52 KB por pasta, 13 MB
-  // alocados e copiados a cada pull com 256 pastas.
-  ColFolder *antigas = malloc(sizeof(ColFolder) * (size_t)(antes > 0 ? antes : 1));
-  if (!antigas) {
-    // semConta: a tela so tinha as extras. Volta a isso.
-    if (recarregou) { count = 0; aplicarExtras(); semConta = 1; }
-    free(solto); return 0;
+  if (recarregou) {
+    antigas = malloc(sizeof(ColFolder) * (size_t)(antes > 0 ? antes : 1));
+    if (!antigas) {
+      // semConta: a tela so tinha as extras. Volta a isso.
+      count = 0; aplicarExtras(); semConta = 1;
+      free(tela); col_soltar(m); return 0;
+    }
+    for (int i = 0; i < antes; i++) antigas[i] = PASTA(i);
   }
-  for (int i = 0; i < antes; i++) antigas[i] = PASTA(i);
-  count = 0;
-  comecarMontagem();
-  fPulProvedor = fPulSemFonte = fPulSemTitulo = fPulCheio = fGifCortado = 0;
-  fPrimeiraPulada[0] = 0;
-  { const char *c = arr, *cFim;
-    for (; c && *c == '{'; c = js_prox(cFim)) {
-      int c0 = count, f0 = nNovas;
-      cFim = js_fim(c);
-      if (lerColecaoWeb(c, cFim)) continue;
-      // NAO COUBE: sai a colecao inteira, e o log diz qual. As seguintes ainda
-      // tentam — uma colecao menor pode caber no que sobrou.
-      { char titulo[128] = "";
-        int nPastas = 0;
-        const char *p;
-        count = c0; nNovas = f0;
-        js_texto_raiz_em(c, cFim, "title", titulo, sizeof titulo);
-        for (p = js_array(c, cFim, "folders"); p; p = js_prox(js_fim(p))) nPastas++;
-        fPulCheio++;
-        printf("[colecoes] colecao \"%s\" fora: %d pasta(s) nao cabem (teto de %d pastas e "
-               "%d fontes; %d pastas e %d fontes ja dentro)\n",
-               titulo, nPastas, COL_MAX, COL_FONTES_MAX, count, nNovas); }
-    } }
-  fecharMontagem();
+  ColSource *fontesVelhas = fontesConta;
+  for (count = 0; count < m->n && vagaPasta(count); count++) PASTA(count) = m->pastas[count];
+  fontesConta = m->f.v; nFontes = m->f.n;
+  m->f.v = NULL;
+  fecharSobras();
+  // A base que a resposta nao trouxe, pelo id do addon e com a lista DE AGORA.
+  // Nao conta em revBases: a fonte ja nasce com ela, como sempre nasceu.
+  for (int i = 0; i < count; i++) for (int k = 0; k < PASTA(i).nSources; k++) {
+    ColSource *a = &PASTA(i).sources[k];
+    if (!a->prov[0] && !a->base[0]) baseCabe(a, addons_base_por_id(a->addonId));
+  }
   nConta = count;
   // UMA LINHA QUE RESPONDE "cade a colecao que eu instalei". Cada contagem e um
   // conserto diferente: provedor sem equivalente e falta de recurso, pasta sem
   // fonte e dado incompleto do lado da conta, e teto cheio e limite nosso.
-  if (fPulProvedor || fPulSemFonte || fPulSemTitulo || fPulCheio)
+  if (m->pulProvedor || m->pulSemFonte || m->pulSemTitulo || m->pulCheio)
     printf("[colecoes] descartadas: %d fonte(s) de provedor nao-addon, "
            "%d pasta(s) sem fonte utilizavel, %d sem titulo, %d colecao(oes) inteira(s) alem do teto "
            "(%d pastas / %d fontes)%s%s\n",
-           fPulProvedor, fPulSemFonte, fPulSemTitulo, fPulCheio, COL_MAX, COL_FONTES_MAX,
-           fPrimeiraPulada[0] ? " | primeira: " : "", fPrimeiraPulada);
-  if (nConta && antigas) {
-    int casadas = 0;
+           m->pulProvedor, m->pulSemFonte, m->pulSemTitulo, m->pulCheio, COL_MAX, COL_FONTES_MAX,
+           m->primeiraPulada[0] ? " | primeira: " : "", m->primeiraPulada);
+  if (nConta) {
+    int casadas = 0, temLocal = 0;
+    for (int j = 0; j < antes && !temLocal; j++) temLocal = antigas[j].local;
+    if (!temLocal) antes = 0;   // sem pacote nao ha com quem casar
     for (int i = 0; i < count; i++) for (int j = 0; j < antes; j++) {
       if (!antigas[j].local || strcmp(antigas[j].id, PASTA(i).id)) continue;
       ColFolder v = antigas[j];
@@ -1306,20 +1401,28 @@ static int definirJson(const char *json, int fresco) {
       }
       printf("[colecoes] %d pastas vindas da conta: %d com focusGifUrl, %d sem ele com capa que parece GIF\n",
              nConta, comGif, capaGif);
-      if (fGifCortado)
-        printf("[colecoes] %d URL(s) de capa/GIF passavam de 511 bytes e foram descartadas\n", fGifCortado); }
+      if (m->gifCortado)
+        printf("[colecoes] %d URL(s) de capa/GIF passavam de 511 bytes e foram descartadas\n", m->gifCortado); }
   }
   aplicarExtras();
-  for (int i = 0; i < count; i++) resolverBases(&PASTA(i));
-  int mudou = count != antesTela || assinatura() != assinaturaAntes;
+  int mudou = count != antesTela;
+  for (int i = 0; i < count; i++) {
+    unsigned bases = revBases;
+    resolverBases(&PASTA(i));
+    // As fontes das extras sao as mesmas dos dois lados: a base que chegou agora
+    // nelas nao aparece na comparacao.
+    if (PASTA(i).extra && bases != revBases) mudou = 1;
+  }
+  for (int i = 0; i < count && !mudou; i++) mudou = !pastaIgual(&tela[i], &PASTA(i));
   if (mudou) revisao++;
-  free(antigas);
+  if (antigas != tela) free(antigas);
+  free(tela);
+  free(fontesVelhas);
   semConta = nConta == 0;
   contaAplicada = 1;
   contaFresca = fresco;
   contaPerfil = perfis_ativo ? perfis_ativo() : 1;
-  { char *copia = strdup(original);
-    if (copia) { free(ultimoJson); ultimoJson = copia; } }
+  if (m->original) { free(ultimoJson); ultimoJson = m->original; m->original = NULL; }
   ultimoComConta = nConta > 0;
   printf("[collections] account snapshot: %d folders, revision=%u, changed=%d\n",
          nConta, revisao, mudou);
@@ -1329,16 +1432,26 @@ static int definirJson(const char *json, int fresco) {
     printf("[colecoes] memoria: %d pasta(s) em %d bloco(s) = %lu KB, %d fonte(s) = %lu KB\n",
            count, nb, (unsigned long)(sizeof(ColFolder) * COL_BLOCO * (size_t)nb / 1024),
            nFontes, (unsigned long)(sizeof(ColSource) * (size_t)(nFontes + COL_SOURCE_MAX) / 1024)); }
-  free(solto);
+  col_soltar(m);
   return nConta;
 }
-static int definirSobTrava(const char *json, int fresco) {
+int col_adotar(ColPronta *m, int fresco) {
   pthread_mutex_lock(&colTrava);
-  int n = definirJson(json, fresco);
+  int n = adotarPronta(m, fresco);
   pthread_mutex_unlock(&colTrava);
   return n;
 }
 
+// Leitura e publicacao no mesmo fio, as duas dentro da trava: ler fora dela e so
+// entao pedi-la deixava o principal na fila dos fios que fazem o hash em laco
+// (colhash_corrida.sh passava de 8 s para mais de 170 s). Sem memoria no meio,
+// fica o que coube.
+static int definirSobTrava(const char *json, int fresco) {
+  pthread_mutex_lock(&colTrava);
+  int n = adotarPronta(montarPronta(json), fresco);
+  pthread_mutex_unlock(&colTrava);
+  return n;
+}
 int col_definir_json(const char *json) { return definirSobTrava(json, 1); }
 int col_definir_json_cache(const char *json) { return definirSobTrava(json, 0); }
 
@@ -1379,7 +1492,7 @@ void col_arte_conta(int sim) {
   if (!j) return;
   pthread_mutex_lock(&colTrava);
   carregarPacote(dirPacote);
-  definirJson(j, contaFresca);
+  adotarPronta(montarPronta(j), contaFresca);
   pthread_mutex_unlock(&colTrava);
   free(j);
 }
@@ -1414,21 +1527,27 @@ void col_chave_pasta(const ColFolder *f, char *dst, unsigned n) {
   snprintf(dst, n, "collection_%s", f ? (f->groupId[0] ? f->groupId : f->group) : "");
 }
 
+// A chave desta pasta e `chave`? A pergunta de col_chave_pasta + strcmp sem
+// montar o texto: a montagem da Home a faz pastas x grupos vezes, duas vezes
+// por grupo, e o snprintf aparecia na pilha do quadro de 104 ms da TCL. Os dois
+// nomes cabem inteiros na chave (64 + 11 < 192), entao nada e cortado.
+static int colPastaTemChave(const ColFolder *f, const char *chave) {
+  const char *id = f->groupId[0] ? f->groupId : f->group;
+  return !strncmp(chave, "collection_", 11) && !strcmp(chave + 11, id);
+}
+
 int col_grupo_chave(const char *chave, int *indices, int max) {
   int n = 0;
-  for (int i = 0; i < count && n < max; i++) {
-    char k[192]; col_chave_pasta(&PASTA(i), k, sizeof k);
-    if (!strcmp(k, chave)) indices[n++] = i;
-  }
+  for (int i = 0; i < count && n < max; i++)
+    if (colPastaTemChave(&PASTA(i), chave)) indices[n++] = i;
   return n;
 }
 
 int col_grupo_forma_chave(const char *chave) {
   int conta[COL_FORMA_N] = {0}, primeiro = -1, melhor;
   for (int i = 0; i < count; i++) {
-    char k[192]; col_chave_pasta(&PASTA(i), k, sizeof k);
     int f = PASTA(i).forma;
-    if (strcmp(k, chave) || f < 0 || f >= COL_FORMA_N) continue;
+    if (!colPastaTemChave(&PASTA(i), chave) || f < 0 || f >= COL_FORMA_N) continue;
     if (primeiro < 0) primeiro = f;
     conta[f]++;
   }

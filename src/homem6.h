@@ -108,6 +108,7 @@ void m6_cabecalho(float y, const char *titulo, const char *contador, int focado,
 // `tex` desfocada. Chame ANTES dos cartoes da fileira (os vizinhos o cobrem).
 void m6_brilho(GfxRect capa, GLuint tex, float texAsp, float alfa);
 void m6_brilho_estavel(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa);
+void m6_brilho_fora(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa, GfxRect furo);
 // Sombra do cartao: repouso 0,12/28, foco 0,18/40, interpolada por `f`.
 void m6_sombra(GfxRect capa, float raio, float f, float alfa);
 

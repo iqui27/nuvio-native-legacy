@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fluxo 05 · Onda 2 · Suíte headless autossuficiente de capturas 1920x1080 (48 PNGs).
+# Fluxo 05 · Onda 2 · Suíte headless autossuficiente de capturas 1920x1080 (51 PNGs).
 # Renderiza o codigo real dos 7 modulos via Xvfb + Mesa GLES2 com fixtures sinteticas
 # deterministicas (0 rede, 0 conta real) e grava PNGs + SHA256SUMS.txt no diretorio alvo.
 #
@@ -114,7 +114,7 @@ NUVIO_DADOS="$work/dados" \
   cd "$work/capturas"
   shopt -s nullglob
   pngs=(*.png)
-  esperado=48
+  esperado=51
   if [[ -n ${NUVIO_SHOT_SO:-} ]]; then esperado=1; fi
   if [[ ${#pngs[@]} -ne $esperado ]]; then
     echo "f05_shot_all.sh: esperados $esperado PNGs, gerados ${#pngs[@]}" >&2

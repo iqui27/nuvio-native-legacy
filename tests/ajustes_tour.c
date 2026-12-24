@@ -65,11 +65,13 @@ static void tourNavigation(void) {
     for (int b = 0; b < 2; b++) {
       assert(tourFoco == i && tourBtn == b);
       for (int frame = 0; frame < 90; frame++) tourAtualizar(dt);
-      float x = TOUR_X0 + (i % TOUR_COLS) * (TOUR_CW + TOUR_GAP);
-      float y = TOUR_Y0 + (i / TOUR_COLS) * (TOUR_CH + TOUR_GAP) - tourRol;
-      assert(x >= 0 && x + TOUR_CW <= NV_VTELA_W);
-      assert(y >= TOUR_Y0 - .01f && y + TOUR_CH <= TOUR_Y0 + 2 * TOUR_CH + TOUR_GAP + .01f);
-      assert(y + TOUR_CH <= NV_VTELA_H);
+      // A grade da TV (prancha S-06): quatro colunas de 438, linhas de 424.
+      assert(triBladeLayout());
+      float x = TT_CAB + (i % TOUR_COLS) * TT_PASSO;
+      float y = TT_TOPO + (i / TOUR_COLS) * TT_LIN - tourRol;
+      assert(x >= 96 && x + TT_W <= 1824.01f);
+      assert(y >= TT_TOPO - .01f && y + TT_H <= TT_TOPO + TT_LIN + TT_H + .01f);
+      assert(y + TT_H <= NV_VTELA_H);
       if (i + TOUR_COLS < TOUR_N) {
         key(SDLK_DOWN); assert(tourFoco == i + TOUR_COLS && tourBtn == b);
         key(SDLK_UP); assert(tourFoco == i && tourBtn == b);
@@ -113,7 +115,10 @@ static void tourNavigation(void) {
     key(SDLK_ESCAPE);
     assert(!sair && focoIndice);
     assert(secAtual == uxSecaoDe(AJ_SEEKR_LIGADO) && triIlha == TRI_SECOES && triSecFoco == secAtual);
-    key(SDLK_RIGHT); key(SDLK_RIGHT);
+    // 22/12/2026: OK enters the section (Right goes to the root shortcuts); keys wait
+    // for the rail to collapse (320 ms) before reaching the list.
+    key(SDLK_RETURN); for (int frame = 0; frame < 60; frame++) ajustes_atualizar(dt, SDL_GetTicks());
+    key(SDLK_RIGHT); for (int frame = 0; frame < 60; frame++) ajustes_atualizar(dt, SDL_GetTicks());
     assert(!focoIndice && focoOp == AJ_SEEKR_LIGADO && !sair);
   }
 

@@ -42,8 +42,13 @@ static int clampAddons(void) {
   return n;
 }
 
+static void atZerar(void), atParar(void);
+static int atTv(void), atQrAbrir(int a), atEvento(const SDL_Event *e);
+
 void addonsui_abrir(void) {
-  foco = 0; rodapeCol = 0; folhaAberta = 0; folhaAddon = 0; folhaFoco = 0;
+  atZerar();
+  foco = 0; rodapeCol = atTv() && clampAddons() == 0;   // vazio na TV: o foco nasce em Conectar ou importar
+  folhaAberta = 0; folhaAddon = 0; folhaFoco = 0;
   sair = 0; pediuRelogio = 0; mexeu = 0; scrollY = 0.0f;
   memset(animFoco, 0, sizeof animFoco);
   addons_sondar_manifestos();
@@ -51,6 +56,7 @@ void addonsui_abrir(void) {
 
 // NA SAIDA DA TELA, e nao a cada alteracao: refaz o ciclo uma unica vez.
 int addonsui_quer_sair(void) {
+  if (sair) atParar();
   if (sair && mexeu) { mexeu = 0; desc_tirar_fileiras_de_addons_ausentes(); desc_repetir(); }
   return sair;
 }
@@ -192,6 +198,7 @@ static void folhaAtivar(void) {
       alternarAoVivo(a);
       break;
     case ADDON_AC_QR:
+      if (atTv() && atQrAbrir(a)) break;
       folhaFechar();
       addonguia_configurar(a);
       break;
@@ -253,6 +260,8 @@ static void addonsuiAtivar(void) {
   }
 }
 
+#include "addonsui_tv.inc"
+
 void addonsui_evento(const SDL_Event *e) {
   int n = addons_n();
   if (n > 128) n = 128;
@@ -260,6 +269,7 @@ void addonsui_evento(const SDL_Event *e) {
   pediuRelogio = 0;
   if (e->type != SDL_KEYDOWN) return;
   SDL_Keycode key = e->key.keysym.sym;
+  if (atTv() && atEvento(e)) return;
   if (folhaAberta) { folhaEvento(key, e->key.repeat); return; }
   switch (key) {
     case SDLK_UP:
@@ -321,6 +331,7 @@ void addonsui_atualizar(float dt, Uint32 agora) {
   if (folhaAberta && (folhaAddon < 0 || folhaAddon >= n)) folhaFechar();
   for (i = 0; i < n && i < 128; i++)
     animFoco[i] = anim_mola(animFoco[i], i == foco ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
+  if (atTv()) { atAtualizar(dt); return; }
   alvo = (float)foco * (LINHA_H + LINHA_GAP);
   if (alvo - scrollY > BASE - TOPO - LINHA_H) scrollY = alvo - (BASE - TOPO - LINHA_H);
   if (alvo - scrollY < 0.0f) scrollY = alvo;
@@ -328,6 +339,7 @@ void addonsui_atualizar(float dt, Uint32 agora) {
 
 void addonsui_desenhar(Uint32 agora) {
   (void)agora;
+  if (atTv()) { atDesenhar(); return; }
   ajustes_desenhar_addons(foco);
 }
 

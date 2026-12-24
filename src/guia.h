@@ -30,6 +30,7 @@ void guia_abrir(void);           // tela cheia
 void guia_overlay_abrir(void);   // por cima do player (video continua atras)
 int  guia_aberta(void);          // tela cheia em pe
 int  guia_overlay_aberta(void);  // overlay em pe
+int  guia_overlay_saindo(void);  // a faixa ja fechou e ainda apaga: siga desenhando
 int  guia_visivel(void);         // qualquer um dos dois
 
 // Foca o canal deste id se ele existir na lista. Usado pela home ("ver tudo"
@@ -199,7 +200,9 @@ void guia_preparar_busca(void);
 int  guia_canal_numero(int i);   /* provider number of channel i, 0 outside */
 /* Source i for the guide's health sheets: name, LTV_SAUDE_* state, channels,
  * channels with EPG, cached list and list time. 0 past the last source. */
-typedef struct { const char *nome; int saude, canais, comGuia, deCache; long long atualizada; const char *chave; } GuiaFonteSaude;
+typedef struct { const char *nome; int saude, canais, comGuia, deCache; long long atualizada; const char *chave;
+  int semResposta;   /* the last fetch failed; a fresh cached list (deCache) is not a failure */
+} GuiaFonteSaude;
 const char *guia_canal_fonte(int i);
 int  guia_fonte_saude(int i, GuiaFonteSaude *o);
 int guia_fonte_ligada(int i);

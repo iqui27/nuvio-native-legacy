@@ -284,6 +284,7 @@ GLuint tex_obter_larg(const char *caminho, float largLayout) {
 float tex_aspecto(const char *caminho) { (void)caminho; return 0.67f; }
 
 TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return TXT_G21B; }
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return TXT_G21B; }
 TxtFamilia txt_fonte_interface(void) { return TXT_FAMILIA_INTER; }
 int txt_largura_familia(TxtEstilo estilo, const char *s, TxtFamilia familia) {
   (void)estilo; (void)familia; return s ? (int)strlen(s) * 10 : 0;
@@ -311,6 +312,9 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g, in
   (void)maxW; return txt_linha_bruta(estilo, s, r, g, b, a);
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float alpha) {
+  (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)alpha;
+}
 
 void plrui_limpar_sep(char *s) { (void)s; }
 void plrui_material_plano(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }

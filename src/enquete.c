@@ -297,16 +297,19 @@ static void mostrarConvite(int doPonto) {
   snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Enquete"));
   snprintf(m.titulo, sizeof m.titulo, "%s", cur.pergunta);
   snprintf(m.texto, sizeof m.texto, "%s", i18n("Leva poucos segundos. Ninguém vê o seu voto, só o total."));
-  snprintf(m.icone, sizeof m.icone, "aj_bell");
+  snprintf(m.icone, sizeof m.icone, "aj_vote");
   m.cabecalho = 1; m.tipo = ILHA_ACENTO; m.nBotoes = 3;
   m.focoInicial = 1;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Responder"));
   snprintf(m.botao[1], sizeof m.botao[1], "%s", doPonto ? i18n("Dispensar") : i18n("Agora não"));
   conviteDoPonto = doPonto;
   snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Não receber mais enquetes"));
+  if (layout_tv_ativo()) {   // I04 (bmJgC)
+    snprintf(m.texto, sizeof m.texto, "%s", i18n("Leva poucos segundos. Ninguém vê seu voto, só o total."));
+    snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Sem enquetes"));
+  }
   memset(&e, 0, sizeof e);
-  e.chave = CH_CONVITE; e.tipo = ILHA_ACENTO; e.icone = "aj_bell";
-  if (layout_tv_ativo()) e.ponto = ILHA_PONTO_ENQUETE;
+  e.chave = CH_CONVITE; e.tipo = ILHA_ACENTO; e.icone = "aj_vote";
   e.texto = i18n("Tem uma enquete para você"); e.ms = 60000u; e.modal = &m; e.abrir = 1;
   if (!doPonto || !layout_tv_ativo()) ilha_avisar_ex(&e);
   else if (!ilha_ponto_abrir(CH_CONVITE, &m)) return;
@@ -325,13 +328,16 @@ static void mostrarOpcoes(void) {
   snprintf(m.titulo, sizeof m.titulo, "%s", cur.pergunta);
   snprintf(m.arte, sizeof m.arte, "%s", cur.arte);
   if (cur.arte[0]) tex_obter_larg(cur.arte, 480.0f);   // aquece antes de a pilula crescer
-  if (!cur.arte[0]) snprintf(m.icone, sizeof m.icone, "aj_bell");
+  if (!cur.arte[0]) snprintf(m.icone, sizeof m.icone, "aj_vote");
   prazoTexto(&cur, m.estado, sizeof m.estado);
   snprintf(m.rodape, sizeof m.rodape, "%s", i18n("Voltar deixa para depois."));
   m.tipo = ILHA_ACENTO; m.nBotoes = cur.n;
-  for (i = 0; i < cur.n; i++) snprintf(m.botao[i], sizeof m.botao[i], "%s", cur.texto[i]);
+  for (i = 0; i < cur.n; i++) {
+    snprintf(m.botao[i], sizeof m.botao[i], "%s", cur.texto[i]);
+    if (layout_tv_ativo()) snprintf(m.botaoIcone[i], sizeof m.botaoIcone[i], "aj_circle");
+  }
   memset(&e, 0, sizeof e);
-  e.chave = CH_OPCOES; e.tipo = ILHA_ACENTO; e.icone = "aj_bell";
+  e.chave = CH_OPCOES; e.tipo = ILHA_ACENTO; e.icone = "aj_vote";
   e.texto = i18n("Tem uma enquete para você"); e.ms = 60000u; e.modal = &m; e.abrir = 1;
   ilha_avisar_ex(&e);
   posto(CH_OPCOES);
@@ -346,7 +352,7 @@ static void mostrarResultado(void) {
   snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Obrigado pelo voto"));
   snprintf(m.titulo, sizeof m.titulo, "%s", cur.pergunta);
   snprintf(m.arte, sizeof m.arte, "%s", cur.arte);
-  if (!cur.arte[0]) snprintf(m.icone, sizeof m.icone, "aj_bell");
+  if (!cur.arte[0]) snprintf(m.icone, sizeof m.icone, "aj_vote");
   m.resultado = 1; m.tipo = ILHA_OK;
   for (i = 0; i < cur.n; i++) {
     snprintf(m.lista[i], sizeof m.lista[i], "%s", cur.texto[i]);
@@ -360,7 +366,7 @@ static void mostrarResultado(void) {
   m.nBotoes = 1;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Ok"));
   memset(&e, 0, sizeof e);
-  e.chave = CH_RESULTADO; e.tipo = ILHA_OK; e.icone = "check";
+  e.chave = CH_RESULTADO; e.tipo = ILHA_OK; e.icone = "aj_check";
   e.texto = i18n("Obrigado pelo voto"); e.ms = 30000u; e.modal = &m; e.abrir = 1;
   ilha_avisar_ex(&e);
   posto(CH_RESULTADO);
@@ -387,7 +393,7 @@ static void optoutFeito(void) {
   ajustes_espelhar_enquetes(0);
   enquete_definir_optout(1);
   memset(&a, 0, sizeof a);
-  a.icone = "aj_bell"; a.frase = i18n("Você não vai mais receber enquetes");
+  a.icone = "aj_bell-off"; a.frase = i18n("Você não vai mais receber enquetes");
   a.titulo = ""; a.onde = i18n("Dá para ligar de novo em Ajustes.");
   a.tipo = ILHA_INFO; a.desfazer = desfazerOptout;
   ilhaacao_feita(&a);
@@ -426,7 +432,7 @@ static void aplicar(const Resp *r) {
       const char *t = r->status == 410 ? i18n("Esta enquete já terminou.")
                                        : i18n("Não deu para enviar o voto. Tente de novo.");
       if (r->status == 410) memset(&cur, 0, sizeof cur);
-      ilha_avisar("enquete:e1", ILHA_ERRO, "aj_triangle-alert", t, 6000u, 0);
+      ilha_avisar("enquete:e1", ILHA_ERRO, "aj_circle-alert", t, 6000u, 0);
       atualizarPonto();
       return;
     }

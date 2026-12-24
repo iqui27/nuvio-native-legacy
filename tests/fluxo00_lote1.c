@@ -92,6 +92,8 @@ void teclado_tipo(int tipo) { (void)tipo; }
 void teclado_mascarar(int mascara) { (void)mascara; }
 int teclado_mascarado(void) { return 1; }
 int teclado_aberto(void) { return editando; }
+int teclado_fluxo00_ativo(void) { return editando; }
+int teclado_credencial_ime(void) { return 0; }
 void teclado_evento(const SDL_Event *evento) {
   if (editando && evento->type == SDL_KEYDOWN && !evento->key.repeat &&
       evento->key.keysym.sym == SDLK_ESCAPE) {

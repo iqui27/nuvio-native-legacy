@@ -69,9 +69,9 @@ enum { PAUSAO_FOCO_ACOES = 0,
        PAUSAO_FOCO_SENSE = 1,
        PAUSAO_FOCO_COM   = 2 };
 
-#define PAUSAO_ACOES_H_PX 48.0f
+#define PAUSAO_ACOES_H_PX 60.0f
 #define PAUSAO_SENSE_W_PX 728.0f
-#define PAUSAO_SENSE_H_PX 56.0f
+#define PAUSAO_SENSE_H_PX 52.0f
 
 // Uma vez por quadro, ANTES do desenho. `podeSubir` e a traducao de
 // canShowPauseOverlay (:7299) e quem a monta e o player, que e o unico que sabe
@@ -178,6 +178,8 @@ int   pausao_foco_acao_idx(void);
 float pausao_anim_alfa(void);
 float pausao_anim_desloc(void);
 int   pausao_ambiente_ativo(void);
+// Segura o relogio da tela ambiente enquanto o Sense esta aberto por cima.
+void  pausao_segurar_ambiente(Uint32 agora);
 int   pausao_com_indice(void);
 void  pausao_preparar_acoes_teste(int temPerdi, int temMarcar, int nCenas,
                                   int temAmbiente, int nCom);

@@ -29,6 +29,8 @@ extern void guia_reordenar(void);
 #endif
 
 #define ED_MAX_CANAIS 512
+// Canal so renomeado ou oculto: fica onde estava no Guia, fora da ordem escolhida.
+#define ED_SEM_ORDEM (1 << 20)
 #define ED_ARQ_CANAIS "edremoto-canais.txt"
 #define ED_ARQ_SES "edremoto-sessao.txt"
 
@@ -438,7 +440,7 @@ static EdremotoCanalEdicao *stageAcharOuCriar(const char *id) {
     EdremotoCanalEdicao *e = &stageLista[stageN++];
     memset(e, 0, sizeof *e);
     limparTab(e->id, sizeof e->id, id);
-    e->ordem = stageN - 1;
+    e->ordem = ED_SEM_ORDEM;
     return e;
   }
 }
@@ -650,7 +652,7 @@ int edremoto_aplicar_lote(const char *json, int autoCommit) {
 
   if (mudancas <= 0) return 0;
   qsort(stageLista, (size_t)stageN, sizeof stageLista[0], cmpOrdemEd);
-  for (int i = 0; i < stageN; i++) stageLista[i].ordem = i;
+  for (int i = 0; i < stageN; i++) stageLista[i].ordem = stageLista[i].ordem < ED_SEM_ORDEM ? i : ED_SEM_ORDEM;
   stageAlteracoes += mudancas;
 
   if (autoCommit) return edremoto_commit();
@@ -732,7 +734,9 @@ int edremoto_listar_edicoes(EdremotoCanalEdicao *out, int max) {
 
 int edremoto_ordem(char ids[][96], int max) {
   carregarEstado();
-  int k = commN < max ? commN : max;
+  int n = 0, k;
+  while (n < commN && commLista[n].ordem < ED_SEM_ORDEM) n++;   // commLista vem ordenada
+  k = n < max ? n : max;
   if (ids && max > 0) {
     for (int i = 0; i < k; i++) {
       memcpy(ids[i], commLista[i].id, 95);

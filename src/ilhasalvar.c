@@ -8,6 +8,7 @@
 #include "dados.h"
 #include "descoberta.h"
 #include "idioma.h"
+#include "layout.h"
 #include "salvos.h"
 #include "simkl.h"
 #include "simklauth.h"
@@ -1237,6 +1238,25 @@ int ilhasalvar_perguntar(const CatItem *ci, int entrar) {
     snprintf(m.botao[i], sizeof m.botao[i], "%s", r);
   }
   snprintf(m.rodape, sizeof m.rodape, "%s", i18n("Voltar mantém o padrão."));
+  if (layout_tv_ativo()) {   // I02 (opXol): Folha com uma linha por destino
+    snprintf(m.texto, sizeof m.texto, "%s",
+             i18n("Escolha onde o botão + adiciona um título. Você pode mudar depois em Ajustes › Listas."));
+    // O Trakt ja grava a lista desta TV junto (gravarLista): "Ambos" e o mesmo destino.
+    if (nOpcao == 2 && opcao[1] == AJ_SALVOS_TRAKT) opcao[nOpcao++] = AJ_SALVOS_TRAKT;
+    for (i = 0; i < nOpcao; i++) {
+      int local = opcao[i] == AJ_SALVOS_LOCAL, trakt = opcao[i] == AJ_SALVOS_TRAKT, ambos = i == 2 && trakt;
+      snprintf(m.botao[i], sizeof m.botao[i], "%s",
+               local ? i18n("Salvos") : ambos ? i18n("Ambos") : trakt ? i18n("Lista do Trakt") : i18n("Simkl"));
+      snprintf(m.botaoIcone[i], sizeof m.botaoIcone[i], "%s", local ? "aj_bookmark" : ambos ? "aj_copy" : "aj_list");
+      snprintf(m.opcaoNota[i], sizeof m.opcaoNota[i], "%s",
+               local ? i18n("Nesta TV, no painel Salvos") : ambos ? i18n("Salvos e Trakt ao mesmo tempo")
+               : trakt ? i18n("Sincronizada com sua conta Trakt") : i18n("Sincronizada com sua conta Simkl"));
+    }
+    m.opcoes = nOpcao;
+    m.nBotoes = nOpcao + 1;
+    m.focoInicial = nOpcao;   // "Agora não": mantem o padrao, como Voltar
+    snprintf(m.botao[nOpcao], sizeof m.botao[nOpcao], "%s", i18n("Agora não"));
+  }
   memset(&e, 0, sizeof e);
   e.chave = CHAVE_ONDE; e.tipo = ILHA_ACENTO; e.icone = "aj_bookmark";
   e.texto = i18n("Onde o + salva?"); e.ms = 60000u; e.modal = &m; e.abrir = 1;

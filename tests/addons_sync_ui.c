@@ -4,6 +4,9 @@
 #include "addonmodo.h"
 #include "addons.h"
 #include "farolacao_addon.h"
+#include "ajustes.h"
+#include "celbotao.h"
+#include "importarfluxo.h"
 #include "fontefalha.h"
 #include <string.h>
 #include <assert.h>
@@ -13,6 +16,16 @@ static int total, logada, ocupado, pedidos, avisos, trocas, guia, configurou, re
 static int flags[128], saveFail, reapplied, isolado[128], desfezQuarentena;
 static int catalogo;
 
+// The TV sheets (addonsui_tv.inc) have their own captures; this contract drives
+// the page used outside the TV.
+int ajustes_tv(void) { return 0; }
+int celb_embutido(int dono) { (void)dono; return 0; }
+int celb_sem_qr(int dono) { (void)dono; return 0; }
+int celb_regerar(int dono) { (void)dono; return 0; }
+void importarfluxo_comecar(int origem) { (void)origem; }
+void importarfluxo_cancelar(void) {}
+ImpfEstado importarfluxo_estado(void) { return IMPF_PARADO; }
+int addonguia_config_url(int addon, char *out, size_t n) { (void)addon; if (n) out[0] = 0; return 0; }
 void aioui_abrir(int i) { (void)i; aio++; }
 int aioui_detectar(int i) { return detectado && i == 0; }
 const char *addons_base(int i) { static char b[64]; snprintf(b, sizeof b, "addon-%d", i); return b; }

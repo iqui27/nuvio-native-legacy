@@ -158,6 +158,11 @@ void gfx_arte_cover(GfxRect r, GLuint t, float asp, float raio, int soTopo, floa
   arteOpacidade = gfx_opacidade_grupo; }
 void gfx_degrade(GfxRect r, float raio, int hor, int n, const float *pos, const unsigned *cor) {
   (void)raio; (void)hor; (void)n; (void)pos; (void)cor; testeRegistra(r); }
+// Arte e veu juntos valem os dois desenhos separados, como em gfx.c.
+void gfx_arte_cover_veu(GfxRect r, GLuint t, float asp, float raio, float a,
+                        float y0, float h, int n, const float *pos, const unsigned *cor) {
+  gfx_arte_cover(r, t, asp, raio, 0, a);
+  gfx_degrade((GfxRect){ r.x, r.y + y0, r.w, h }, raio, 0, n, pos, cor); }
 void gfx_sombra_caixa(GfxRect r, float raio, float dx, float dy, float blur, unsigned cor) {
   (void)raio; (void)dx; (void)dy; (void)blur; (void)cor; testeRegistra(r); }
 void gfx_sombra_caixa_sob(GfxRect r, float raio, float dx, float dy, float blur, unsigned cor, float alfaCartao) {

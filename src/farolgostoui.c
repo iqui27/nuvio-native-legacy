@@ -447,8 +447,9 @@ void farolgostoui_evento(const SDL_Event *e) {
       else if (foco <= AP_REGRAS && !usoInfantil) usoVisivel = 1;
     }
   } else if (modoAtual == FGUI_ZERAR) {
-    if (k == SDLK_LEFT || k == SDLK_UP) foco = 0;
-    else if (k == SDLK_RIGHT || k == SDLK_DOWN) foco = 1;
+    // G12 (TJe9w): "Cancelar" (1) a esquerda, "Zerar gosto" (0) a direita.
+    if (k == SDLK_LEFT || k == SDLK_UP) foco = 1;
+    else if (k == SDLK_RIGHT || k == SDLK_DOWN) foco = 0;
   } else if (modoAtual == FGUI_REGRAS) {
     if (k == SDLK_UP) {
       if (foco > 0 && foco < FGUI_RG_N) foco--;
@@ -623,12 +624,16 @@ static void desenharAprendeu(GfxRect palco, float a) {
       int total = contaRegras(&regras) + !!regras.livre.ativa;
       snprintf(nRegras, sizeof nRegras, i18n(total == 1 ? "%d ativa" : "%d ativas"), total);
     } else linhaResumo(meta, sizeof meta, itens[i], ns[i]);
-    if (i > 1 && foco != i && foco != i - 1) colecao_fio(x, row.y - 4, row.w, 1, a);
+    if (i > 1) colecao_fio(x, row.y - 4, row.w, 1,
+      a * (1 - farol_foco(i18n(nomes[i]), foco == i)) * (1 - farol_foco(i18n(nomes[i - 1]), foco == i - 1)));
     int habilitada = i != AP_REGRAS || podeEditarRegras();
     colecao_linha_opcao(row, foco == i, icones[i], i18n(nomes[i]),
       meta[0] ? meta : i18n(FT_GOSTO_NENHUM_AINDA), nRegras[0] ? 105 : 0, habilitada, a);
-    if (nRegras[0]) colecao_direita(TXT_PAPEL_LABEL_S, nRegras, x + row.w - 67, row.y + 35, 105,
-                                  foco == i ? NV_COLECAO_TINTA : NV_C_GLASS_FG_66, a);
+    if (nRegras[0]) {
+      float f = farol_foco(i18n(nomes[i]), foco == i);
+      colecao_direita(TXT_PAPEL_LABEL_S, nRegras, x + row.w - 67, row.y + 35, 105, NV_C_GLASS_FG_66, a * (1 - f));
+      colecao_direita(TXT_PAPEL_LABEL_S, nRegras, x + row.w - 67, row.y + 35, 105, NV_COLECAO_TINTA, a * f);
+    }
     if (querAberto && modoAtual == FGUI_APRENDEU && habilitada) ponteiro_alvo(row.x, row.y, row.w, row.h, onHoverBotao, onClickBotao, i, 0);
   }
   colecao_fio(x + 864, y, 1, 420, a);
@@ -675,12 +680,21 @@ static void desenharAprendeu(GfxRect palco, float a) {
     const char *zerar = i18n("Zerar gosto");
     b.x += b.w + NV_SP_BUTTONS;
     b.w = colecao_botao_largura(zerar, "aj_rotate-ccw");
-    if (foco == AP_ZERAR) colecao_botao(b, zerar, "aj_rotate-ccw", 1, 0, a);
-    else modal21_botao(b, zerar, "aj_rotate-ccw", 0, MODAL21_BTN_PERIGO, a);
+    float f = farol_foco(zerar, foco == AP_ZERAR);
+    if (f < 1) modal21_botao(b, zerar, "aj_rotate-ccw", 0, MODAL21_BTN_PERIGO, a * farol_repouso(f));
+    if (f > 0) colecao_botao_pintar(b, zerar, "aj_rotate-ccw", 1, 0, 1, a * f);
     if (querAberto && modoAtual == FGUI_APRENDEU) ponteiro_alvo(b.x, b.y, b.w, b.h, onHoverBotao, onClickBotao, AP_ZERAR, 0);
   }
   colecao_direita(TXT_PAPEL_CAPTION, i18n("Só neste perfil · Salvo localmente nesta TV"),
     x + w, by + 18, w / 2, NV_C_GLASS_FG_45, a);
+}
+
+static void corMista(GfxRect r, unsigned c0, unsigned c1, float k, float a) {
+  gfx_cor(r, 0.5f, anim_mistura(GFX_TOK_R(c0), GFX_TOK_R(c1), k), anim_mistura(GFX_TOK_G(c0), GFX_TOK_G(c1), k),
+          anim_mistura(GFX_TOK_B(c0), GFX_TOK_B(c1), k), anim_mistura(GFX_TOK_A(c0), GFX_TOK_A(c1), k) * a);
+}
+static const char *regraRotulo(int i) {
+  return i == 1 ? "Filmes até 1 h 45" : i == 4 ? "Preferir dublado" : FGUI_RG_LABELS[i];
 }
 
 static void desenharRegras(GfxRect palco, Uint32 agora, float a) {
@@ -698,34 +712,42 @@ static void desenharRegras(GfxRect palco, Uint32 agora, float a) {
     i18n("O Sense segue as regras ativas sempre que indica ou compara títulos."), a);
   colecao_direita(TXT_PAPEL_LABEL_S, contagem, x + w, y + 57, 125, NV_C_GLASS_FG_66, a);
   y += 110;
-  for (int i = livre; i < FGUI_RG_N; i++) {
-    GfxRect r = {x, y + (i - livre) * 96, w, 90};
+  // A linha da regra escrita entra por baixo: a lista rola um passo em vez de saltar.
+  float rola = foco_vivo_k(&regrasEdit, -1, livre, 14.0f);
+  for (int i = rola >= 1.0f; i < FGUI_RG_N; i++) {
+    GfxRect r = {x, y + (i - rola) * 96, w, 90};
+    float aTela = a, a = i ? aTela : aTela * (1 - rola);
     int f = foco == i, ligado = (regrasEdit.flags & FGUI_RG_MASKS[i]) != 0;
-    const char *rot = i == 1 ? "Filmes até 1 h 45" : i == 4 ? "Preferir dublado" : FGUI_RG_LABELS[i];
-    if (i > 1 && foco != i && foco != i - 1) colecao_fio(x, r.y - 4, w, 1, a);
+    const char *rot = regraRotulo(i);
+    float fv = farol_foco(i18n(rot), f), lig = foco_vivo(&regrasEdit, i, ligado);
+    if (i > 1) colecao_fio(x, r.y - 4, w, 1,
+                           a * (1 - fv) * (1 - farol_foco(i18n(regraRotulo(i - 1)), foco == i - 1)));
     colecao_linha_opcao(r, f, NULL, i18n(rot), i18n(desc[i]), 74, 0, a);
     GfxRect trilha = {x + w - 24 - 56, r.y + (r.h - 32) / 2, 56, 32};
     unsigned off = ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS;
-    unsigned bg = f ? NV_COLECAO_TINTA : ligado ? NV_COLECAO_PAPEL : off;
-    unsigned disco = f ? NV_COLECAO_PAPEL : ligado ? NV_COLECAO_TINTA : NV_C_GLASS_FG_45;
-    colecao_cor(trilha, 0.5f, bg, a);
-    colecao_cor((GfxRect){trilha.x + (ligado ? 28 : 4), trilha.y + 4, 24, 24}, 0.5f, disco, a);
-    if (alvos) ponteiro_alvo(r.x, r.y, r.w, r.h, onHoverBotao, onClickBotao, i, 0);
+    GfxRect disco = {trilha.x + 4 + 24 * lig, trilha.y + 4, 24, 24};
+    corMista(trilha, off, NV_COLECAO_PAPEL, lig, a * farol_repouso(fv));
+    corMista(disco, NV_C_GLASS_FG_45, NV_COLECAO_TINTA, lig, a * farol_repouso(fv));
+    colecao_cor(trilha, 0.5f, NV_COLECAO_TINTA, a * fv);
+    colecao_cor(disco, 0.5f, NV_COLECAO_PAPEL, a * fv);
+    if (alvos && i >= livre) ponteiro_alvo(r.x, r.y, r.w, r.h, onHoverBotao, onClickBotao, i, 0);
   }
-  if (livre) {
+  if (rola > 0.0f) {
+    float aTela = a, a = aTela * rola;
+    int alvosLivre = alvos && livre;
     char regra[192] = "";
     if (regrasEdit.livre.ativa) senseregras_reconstruir(&regrasEdit.livre, regra, sizeof regra);
-    GfxRect r = {x, y + 4 * 96, w, 90};
-    colecao_linha_opcao(r, 1, NULL, i18n(FT_SENSE_REGRA_FRASE),
+    GfxRect r = {x, y + (5 - rola) * 96, w, 90};
+    colecao_linha_pintar(r, 1, NULL, i18n(FT_SENSE_REGRA_FRASE),
                        regra[0] ? regra : i18n("Desligado"), 430, 0, a);
     const char *ed = i18n(FT_SENSE_REGRA_EDITAR), *ap = i18n(FT_SENSE_REGRA_APAGAR);
     GfxRect b = {x + w - 412, r.y + 16, 200, MODAL21_BOTAO_H};
     colecao_botao(b, ed, NULL, foco == FGUI_RG_EDITAR, 1, a);
-    if (alvos) ponteiro_alvo(b.x, b.y, b.w, b.h, onHoverBotao, onClickBotao, FGUI_RG_EDITAR, 0);
+    if (alvosLivre) ponteiro_alvo(b.x, b.y, b.w, b.h, onHoverBotao, onClickBotao, FGUI_RG_EDITAR, 0);
     if (regrasEdit.livre.ativa) {
       b.x += b.w + NV_SP_BUTTONS;
       colecao_botao(b, ap, NULL, foco == FGUI_RG_APAGAR, 1, a);
-      if (alvos) ponteiro_alvo(b.x, b.y, b.w, b.h, onHoverBotao, onClickBotao, FGUI_RG_APAGAR, 0);
+      if (alvosLivre) ponteiro_alvo(b.x, b.y, b.w, b.h, onHoverBotao, onClickBotao, FGUI_RG_APAGAR, 0);
     }
   }
   colecao_fio(x, by - 24, w, 1, a);
@@ -782,27 +804,31 @@ void farolgostoui_desenhar(Uint32 agora) {
   }
   float s = anim_mistura(T21_SHEET_SCALE, 1.0f, a);
   float sheetW = fminf(MODAL21_PERGUNTA_W, sw - 2 * T21_SHEET_MARGIN) * s;
-  float sheetH = fminf(256, sh - 2 * T21_SHEET_MARGIN) * s;
+  const char *corpoZ = i18n("O Sense esquece os gêneros, temas e pessoas aprendidos neste perfil. Isso não pode ser desfeito.");
+  float corpoH = txt_bloco_corta(TXT_PAPEL_BODY_L, corpoZ, GFX_TOK_BYTES(NV_C_GLASS_FG), 0, -4000.0f,
+                                 MODAL21_PERGUNTA_W - 2.0f * MODAL21_PERGUNTA_PAD, MODAL21_LINHA, 0.0f, 3);
+  float sheetH = fminf(2.0f * MODAL21_PERGUNTA_PAD + MODAL21_CAB_H + corpoH + MODAL21_ACOES_VAO + MODAL21_BOTAO_H,
+                       sh - 2 * T21_SHEET_MARGIN) * s;
   GfxRect r = {(sw - sheetW) / 2, (sh - sheetH) / 2, sheetW, sheetH};
-  modal21_desenhar_fundo((GfxRect){0, 0, sw, sh}, r, NV_R_ISLAND_MODAL, a);
-  float pad = 32.0f;
+  modal21_desenhar_fundo((GfxRect){0, 0, sw, sh}, r, NV_R_ISLAND, a);
+  float pad = MODAL21_PERGUNTA_PAD;
   float areaW = r.w - 2.0f * pad;
   float y = modal21_cabecalho_relogio(r, pad, r.y + pad, i18n("Zerar o que o Sense aprendeu?"), a);
-  txt_bloco_corta(TXT_PAPEL_BODY_L, i18n(FT_GOSTO_ZERAR_CONF),
+  txt_bloco_corta(TXT_PAPEL_BODY_L, corpoZ,
                   GFX_TOK_BYTES(NV_C_GLASS_FG), r.x + pad, y, areaW,
-                  28.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66), 2);
-  const char *labels[2] = { i18n("Zerar o gosto"), i18n("Cancelar") };
-  float natW[2] = { colecao_botao_largura(labels[0], NULL),
-                    colecao_botao_largura(labels[1], NULL) };
+                  MODAL21_LINHA, a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+  const char *labels[2] = { i18n("Cancelar"), i18n("Zerar gosto") };
+  float natW[2] = { modal21_botao_largura(labels[0], NULL),
+                    modal21_botao_largura(labels[1], NULL) };
   float outW[2] = { natW[0], natW[1] };
   modal21_botoes_dividir(areaW, 2, natW, outW);
   float bx = r.x + pad, by = r.y + r.h - pad - MODAL21_BOTAO_H;
   for (int i = 0; i < 2; i++) {
     GfxRect br = { bx, by, outW[i], MODAL21_BOTAO_H };
-    if (i == 0 && foco != i) modal21_botao(br, labels[i], NULL, 0, MODAL21_BTN_PERIGO, a);
-    else colecao_botao(br, labels[i], NULL, foco == i, 0, a);
+    int id = 1 - i;   // ids de sempre: 0 zera, 1 cancela
+    modal21_botao(br, labels[i], NULL, foco == id, i ? MODAL21_BTN_PERIGO : MODAL21_BTN_NORMAL, a);
     if (querAberto && a > 0.5f)
-      ponteiro_alvo(br.x, br.y, br.w, br.h, onHoverBotao, onClickBotao, i, 0);
+      ponteiro_alvo(br.x, br.y, br.w, br.h, onHoverBotao, onClickBotao, id, 0);
     bx += outW[i] + MODAL21_BOTAO_GAP;
   }
 }

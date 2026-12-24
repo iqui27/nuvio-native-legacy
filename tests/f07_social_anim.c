@@ -107,6 +107,8 @@ int txt_largura(TxtEstilo es, const char *s) { (void)es; return s ? (int)strlen(
 TxtLinha txt_linha(TxtEstilo es, const char *s, int r, int g, int b, int a) { (void)es;(void)r;(void)g;(void)b;(void)a; return (TxtLinha){ .w = txt_largura(es, s), .h = 22 }; }
 TxtLinha txt_linha_corta(TxtEstilo es, const char *s, int r, int g, int b, int a, float max) { (void)es;(void)s;(void)r;(void)g;(void)b;(void)a; return (TxtLinha){ .w = (int)max, .h = 22 }; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l;(void)x;(void)y;(void)a; }
+float gfx_opacidade_grupo = 1.0f;
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l;(void)x;(void)y;(void)r;(void)g;(void)b;(void)a; }
 float txt_bloco_corta(TxtEstilo es, const char *s, int r, int g, int b, float x, float y, float w, float ld, float a, int ml) { (void)es;(void)s;(void)r;(void)g;(void)b;(void)x;(void)y;(void)w;(void)ld;(void)a;(void)ml; return 28.0f; }
 
 void plrui_material(GfxRect r, float ra, int m, float a) { (void)r;(void)ra;(void)m;(void)a; }
@@ -144,7 +146,7 @@ static const int FPS[3] = { 60, 120, 1000 };
 // ------------------------------------------------------------------ T-04 r3 (puro)
 static void t04_geometria_e_veu(void) {
   GfxRect o = espRect(0.0f), d = espRect(1.0f);
-  CHECK(perto(o.x, 1699.0f, .01f) && perto(o.y, 31.0f, .01f) && perto(o.w, 173.0f, .01f) && perto(o.h, 64.0f, .01f));
+  CHECK(perto(o.x, 1683.0f, .01f) && perto(o.y, 31.0f, .01f) && perto(o.w, 189.0f, .01f) && perto(o.h, 64.0f, .01f));
   CHECK(perto(o.x + o.w, 1872.0f, .01f));  // UWhIr em JQG5w
   CHECK(perto(d.x, 540.0f, .01f) && perto(d.y, 296.0f, .01f) && perto(d.w, 840.0f, .01f) && perto(d.h, 488.0f, .01f));
   CHECK(perto(espRaio(0.0f), 32.0f, .01f) && perto(espRaio(1.0f), 36.0f, .01f));

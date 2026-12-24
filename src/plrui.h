@@ -28,6 +28,8 @@ void plrui_cartao(GfxRect r, float raioPx, float a);
 // Superficie de FOCO de uma linha/celula: vidro branco 12%, solido #2B2D34
 // (com o filete claro de cima e a sombra do mockup).
 void plrui_linha_foco(GfxRect r, float raioPx, float a);
+// A mesma linha com o aro branco de 2 px das folhas do player.
+void plrui_linha_foco_aro(GfxRect r, float raioPx, float a);
 // FOCO DE BOTAO: pilula cheia no acento com a luz colorida por baixo (o
 // box-shadow 0 8 28 acento 35% do mockup), nos dois materiais.
 void plrui_pilula_foco(GfxRect r, float a);
@@ -92,6 +94,10 @@ void plrui_barra_marcas(float x, float y, float w, int foco, const float *marcas
 void plrui_barra(float x, float y, float w, float frac, float buf, int foco,
                  const float *caps, int nCaps, float a);
 
+// A camada de leitura das folhas do player no Vidro (DxJ6l): $glass-island a 58 %
+// e a luz do canto, por cima do desfoque. No Solido e nos efeitos leves, nada.
+void plrui_folha_leitura(GfxRect r, float raioPx, float a);
+
 // TRILHO FINO (4 px, .trilho): carregando, Seekr carregando, lembrete.
 // `cr/cg/cb` < 0 = acento.
 void plrui_trilho(GfxRect r, float frac, float cr, float cg, float cb, float a);
@@ -124,5 +130,10 @@ void plrui_limpar_sep(char *s);
 
 // Tinta do texto sobre a pilula de foco (0..255).
 int plrui_tinta(void);
+// A tinta vira enquanto a placa ainda esta a meio tom: com os dois no mesmo
+// passo, texto e placa cruzam no mesmo cinza e a palavra some por dois quadros.
+static inline float plrui_tinta_f(float f) {
+  return f <= 0.38f ? 0.0f : f >= 0.58f ? 1.0f : (f - 0.38f) * 5.0f;
+}
 
 #endif

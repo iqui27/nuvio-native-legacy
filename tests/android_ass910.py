@@ -20,7 +20,7 @@ ok(re.search(r'external fun nativeFaixa\([^\n]*trilhaMkv: Int\)', kt) is not Non
    "JNI recebe a trilha MKV como argumento próprio")
 ok('f.containerMimeType == MimeTypes.VIDEO_MATROSKA' in kt and 'MimeTypes.VIDEO_WEBM' in kt,
    "TrackNumber só é aceito em Matroska/WebM")
-ok(re.search(r'f\.id\?\.toIntOrNull\(\)\s*\?:\s*-1', kt) is not None,
+ok(re.search(r'idProprio\(f\)\?\.toIntOrNull\(\)\s*\?:\s*-1', kt) is not None and 'else f.id' in kt,
    "Format.id vira TrackNumber numérico")
 ok('MimeTypes.APPLICATION_MEDIA3_CUES' in kt and 'f.codecs!!' in kt and
    re.search(r'nativeFaixa\(1,[^\n]+mimeLeg', kt) is not None,

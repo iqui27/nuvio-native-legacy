@@ -679,24 +679,19 @@ HUB4_API void hub4PerguntaAtualizar(float dt) {
   hubPerguntaAnimAtualizar(&gHub4Perg.anim, dt, hubReduzido());
 }
 
-static void hub4BotaoModalDesenhar(GfxRect r, const char *nome, int focused,
+static void hub4BotaoModalDesenhar(int id, GfxRect r, const char *nome, int focused,
                                    int destrutivo, float alpha) {
+  static char dono;
   if (alpha <= 0.002f) return;
-  if (focused) {
+  const float f = foco_vivo(&dono, id, focused);
+  if (f > 0.0f) {
     gfx_sombra_sob((GfxRect){r.x - 10.0f, r.y - 2.0f, r.w + 20.0f, r.h + 20.0f},
-                   1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.35f * alpha,
-                   r, hubRaio(r.h, NV_R_PILL) * r.h, alpha);
-    hubCor(r, NV_R_PILL, NV_C_GLASS_FG, alpha);
+                   1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.35f * f * alpha,
+                   r, hubRaio(r.h, NV_R_PILL) * r.h, f * alpha);
+    hubCor(r, NV_R_PILL, NV_C_GLASS_FG, f * alpha);
   }
-  TxtEstilo est = hubPapel(focused ? NV_TXT_LABEL_SIZE : NV_TXT_BODY_L_SIZE,
-                           focused ? NV_TXT_LABEL_WEIGHT : NV_TXT_BODY_L_WEIGHT);
-  float maxTxtW = r.w > 24.0f ? (r.w - 24.0f) : r.w;
-  float tw = fminf(largura(est, nome), maxTxtW);
-  unsigned tok = focused ? NV_C_GLASS_BG
-                         : (destrutivo ? NV_C_STATUS_RED : NV_C_TEXT_PRIMARY);
-  float ta = focused ? alpha : (destrutivo ? alpha : 0.88f * alpha);
-  hubTxtBruta(est, nome, r.x + (r.w - tw) * 0.5f, r.y + (r.h - 26.0f) * 0.5f,
-              maxTxtW, tok, ta, 0);
+  hubRotuloVivo(r, nome, r.w > 24.0f ? r.w - 24.0f : r.w, destrutivo ? NV_C_STATUS_RED : NV_C_TEXT_PRIMARY,
+                destrutivo ? 1.0f : 0.88f, NV_C_GLASS_BG, f, alpha);
 }
 
 static float hub4PerguntaCalcularAltura(const Hub4PerguntaCfg *cfg) {
@@ -914,7 +909,7 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
   for (int i = 0; i < cfg->nBotoes; i++) {
     GfxRect rb = {bx, btnY, bWidths[i], HUB_W1WJJ_BTN_H};
     int foc = focoVisivel && (gHub4Perg.foco == i);
-    hub4BotaoModalDesenhar(rb, cfg->botoes[i].rotulo, foc,
+    hub4BotaoModalDesenhar(i, rb, cfg->botoes[i].rotulo, foc,
                            cfg->botoes[i].destrutivo, alfa);
     if (gHub4Perg.anim.aberta) {
       ponteiro_alvo(rb.x, rb.y, rb.w, rb.h, hub4PerguntaPonteiro, hub4PerguntaClick, i, 0);

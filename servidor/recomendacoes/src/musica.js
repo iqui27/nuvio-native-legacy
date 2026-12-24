@@ -461,7 +461,8 @@ async function catalogoApple(buscar, env, titulo, ano, temp, country, agora) {
     return { album: { titulo: a.name, artista: a.artistName, ano: parseInt(a.releaseDate, 10),
       genero: (a.genreNames || []).join(", "), nota: a.editorialNotes?.short || "",
       capa: https(a.artwork?.url).replace(/\{w\}|\{h\}/g, "600"), cores,
-      appleId: String(match.id), apple: https(a.url), appleUrl: https(a.url) }, faixas };
+      appleId: String(match.id), apple: https(a.url), appleUrl: https(a.url),
+      ...(a.copyright ? { copyright: String(a.copyright).slice(0, 90) } : {}) }, faixas };
   } catch { return null; } // Optional provider: never log signing material or tokens.
 }
 
@@ -486,7 +487,8 @@ export async function trilha(buscar, titulo, ano, temp, country = "br", state = 
     if (!faixas.length) continue;
     return { album: { titulo: a.collectionName, artista: a.artistName, ano: parseInt(a.releaseDate, 10),
       genero: a.primaryGenreName || "Soundtrack", capa: https(a.artworkUrl100).replace(/\d+x\d+bb/, "600x600bb"),
-      apple: https(a.collectionViewUrl), appleUrl: https(a.collectionViewUrl) }, faixas };
+      apple: https(a.collectionViewUrl), appleUrl: https(a.collectionViewUrl),
+      ...(a.copyright ? { copyright: String(a.copyright).slice(0, 90) } : {}) }, faixas };
   }
   return null;
 }

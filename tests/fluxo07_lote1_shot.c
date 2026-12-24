@@ -463,7 +463,7 @@ static void quadroLote1(Fluxo00Shot s, Uint32 t, int final,
     if (tentativa == 0) atualizar(0.05f, t);
     desenhar(t);
     ilha_relogio_visivel(1);
-    ilha_posicionar(1);
+    ilha_posicionar(ILHA_POS_PERFIL);   // como app.c no Perfil e no Diario
     ilha_coberta(0);
     ilha_desenhar(t);
     glFlush();
@@ -819,6 +819,18 @@ static void capturarLote(Fluxo00Shot s, const char *saida, const char *sub, int 
   diarioui_teste_abrir_sync();
   assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
   salvarDiarioShot(s, saida, sub, "D-11", 10, 0);
+  teclaDiario(SDLK_ESCAPE);
+  for (int i = 0; i < 6; i++) diarioui_atualizar(0.05f, (Uint32)(9400 + i * 50));
+
+  // G08: a TV sem rede troca os serviços pela explicação, com e sem data.
+  diarioui_teste_sync_sim_ex(1, 1, 1, "Offline", 1, 0, 0,
+                             "Offline", 0, 0, 0, 0, 0, 0);
+  diarioui_teste_sync_offline(1, (long long)RELOGIO_FIXO - 3 * 3600);
+  diarioui_teste_abrir_sync();
+  salvarDiarioShot(s, saida, sub, "G08", 10, 0);
+  diarioui_teste_sync_offline(1, 0);
+  salvarDiarioShot(s, saida, sub, "G08-nunca", 4, 0);
+  diarioui_teste_sync_offline(0, 0);
   diarioui_teste_sync_sim_ex(0, 0, 0, NULL, 0, 0, 0, NULL, 0, 0, 0, 0, 0, 0);
   teclaDiario(SDLK_ESCAPE);
   for (int i = 0; i < 6; i++) diarioui_atualizar(0.05f, (Uint32)(9500 + i * 50));
@@ -870,6 +882,67 @@ static void capturarLote(Fluxo00Shot s, const char *saida, const char *sub, int 
   socialvis_demo(0);
 }
 
+// Os dados das pranchas H-02 e H-13 (Ana, sem foto, mes vazio) e o caso F07-04:
+// obra sem nome conhecido aparece pelo tipo, nunca pelo codigo tt.
+static void capturarExtras(Fluxo00Shot s, const char *saida, const char *sub, int vidro) {
+  PerfilDados d;
+  gravarSessaoTeste();
+  dados_gravar("perfis.txt", "1\t0\t1\t0\t#6B4EE6\tAna\t\t\t0\n");
+  perfis_carregar_ativo();
+  setSocialAtivo(0, vidro);
+  sessao_sair();
+  trakt_esquecer();
+  socialvis_demo(0);
+  diario_esquecer();
+  diario_dono(vidro ? "f07-extra-vazio-v" : "f07-extra-vazio-s");
+  diario_iniciar();
+  assert(perfil_iniciar());
+  perfil_teste_definir_agora_ms(1000u, (long long)RELOGIO_FIXO);
+  perfil_abrir();
+  perfil_teste_estado_t9(PERFIL_ESTADO_PRONTO, NULL, 0, 0u);
+  perfil_focar_chave("porta:diario");
+  if (vidro) salvarPerfilShot(s, saida, sub, "H-02-ana", 1500u, 8);   // so o primeiro material parte sem emblemas
+  perfil_fechar();
+  perfil_encerrar();
+
+  gravarSessaoTeste();
+  dados_gravar("perfis.txt", "1\t0\t1\t0\t#6B4EE6\tAna\t\t\t0\n");
+  perfis_carregar_ativo();
+  trakt_definir("nvteste-token", "nvteste-cliente");
+  semearCatalogo(vidro);
+  semearDiario(sub);   // a jornada em andamento nasce do Diario cheio
+  semearJornadasTravasECelulares();
+  diario_esquecer();
+  diario_dono(vidro ? "f07-extra-nome-v" : "f07-extra-nome-s");
+  diario_iniciar();
+  assert(perfil_iniciar());
+  perfil_teste_definir_agora_ms(1000u, (long long)RELOGIO_FIXO);
+  perfil_abrir();
+  perfil_definir_dados(NULL);
+  perfil_teste_estado_t9(PERFIL_ESTADO_SEM_ATIVIDADE, NULL, 0, 0u);
+  perfil_focar_chave("porta:diario");
+  salvarPerfilShot(s, saida, sub, "H-13-ana", 3000u, 6);
+
+  addDiario("tt0412142", DIARIO_SERIE, 1, 3, dataUtc(2026, 11, 28, 20, 0), 8, 0, 0, 0, 0, 2600,
+            DIARIO_ORIG_PLAYER, 0, "", 0, "");
+  addDiario("tt9990001", DIARIO_FILME, 0, 0, dataUtc(2026, 11, 27, 20, 0), 0, DIARIO_F_DORMIU | DIARIO_F_PARCIAL,
+            0, 0, 2040, 6000, DIARIO_ORIG_PLAYER, 0, "", 0, "");
+  diario_perfil_dados_mes(0, 2026, 11, &d, (long long)RELOGIO_FIXO);
+  for (int i = 0; i < d.nDestaques; i++) assert(strncmp(d.destaques[i].titulo, "tt", 2) != 0);
+  perfil_teste_estado_t9(PERFIL_ESTADO_PRONTO, NULL, 0, 0u);
+  perfil_definir_dados(&d);
+  perfil_focar_chave("porta:diario");
+  salvarPerfilShot(s, saida, sub, "F07-04", 4500u, 8);
+  perfil_teste_definir_aba(1);
+  salvarPerfilShot(s, saida, sub, "F07-04-sobre", 6000u, 8);
+  perfil_fechar();
+  perfil_encerrar();
+  diarioui_relogio_teste = RELOGIO_FIXO;
+  diarioui_abrir();
+  salvarDiarioShot(s, saida, sub, "F07-04-diario", 12, 0);
+  limparEstadoPerfilUI();
+}
+
 int main(int argc, char **argv) {
   const char *dir = getenv("NUVIO_DADOS");
   const char *saida = argc > 1 ? argv[1] : ".";
@@ -901,8 +974,13 @@ int main(int argc, char **argv) {
   salvos_iniciar();
   ponteiro_teste_janela(1920, 1080);
 
-  capturarLote(s, saida, "glass", 1);
-  capturarLote(s, saida, "solid", 0);
+  if (getenv("NUVIO_F07_EXTRAS")) {
+    capturarExtras(s, saida, "glass", 1);
+    capturarExtras(s, saida, "solid", 0);
+  } else {
+    capturarLote(s, saida, "glass", 1);
+    capturarLote(s, saida, "solid", 0);
+  }
 
   fluxo00_shot_fechar(s);
   printf("fluxo07_lote1_shot: ok\n");

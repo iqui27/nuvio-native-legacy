@@ -290,7 +290,7 @@ int main(int argc, char **argv) {
     g5ui_open("grade"); gv_zone=5; focus=1105; gv_go("ajustes");
     capture(window, dir, "options-first");
     if (!baseline) {
-      assert(focus==1940 && gv_gfolha_visto);
+      assert(focus==1940);
       const int down[]={1942,1944,1945,1947,1948,1949,1937,1938,1939};
       for(unsigned i=0;i<sizeof down/sizeof *down;i++) {
         gv_event(SDLK_DOWN,0); assert(focus==down[i]); quadro();
@@ -379,12 +379,12 @@ int main(int argc, char **argv) {
       snprintf(mv_items[1].id,80,"xtream:501");snprintf(mv_items[1].name,140,"HBO Max 01");
       snprintf(mv_items[1].source,48,"xtream");snprintf(mv_fonte[1],24,"xt");
       mv_count=2;mv_main=0;focus=1;
-      for(int i=0;i<4;i++)mv_glide[i].ok=0;
+      for(int i=0;i<4;i++)mv_ok[i]=0;
       for(int i=0;i<2;i++){g5_mv_ctl_set(&mvctl,i,mv_items[i].id,mv_fonte[i],0);g5_mv_ctl_pronto(&mvctl,i);}
       capture(window,dir,"mv-2");
       focus=802;MV_KEY(SDLK_RETURN);focus=2;capture(window,dir,"mv-4");
       focus=801;MV_KEY(SDLK_RETURN);mv_items[2]=mv_items[0];snprintf(mv_items[2].id,80,"c2");snprintf(mv_items[2].name,140,"GloboNews");
-      snprintf(mv_fonte[2],24,"fixture");mv_count=3;focus=2;for(int i=0;i<4;i++)mv_glide[i].ok=0;
+      snprintf(mv_fonte[2],24,"fixture");mv_count=3;focus=2;for(int i=0;i<4;i++)mv_ok[i]=0;
       g5_mv_ctl_set(&mvctl,2,"c2","fixture",0);g5_mv_ctl_pronto(&mvctl,2);
       capture(window,dir,"mv-3");
       /* empty slot tile */
@@ -460,7 +460,7 @@ int main(int argc, char **argv) {
   focus=1100;quadro();gv_event(SDLK_RETURN,0);assert(!strcmp(screen,"grade"));
   /* Search uses Spotlight; sheet motion remains covered by the options sheet. */
   gv_zone=5;focus=1105;gv_go("ajustes");focus=1940;quadro();SDL_Delay(20);quadro();
-  {float y0=gv_gfolha.y;focus=1949;SDL_Delay(20);quadro();assert(gv_gfolha.ok&&gv_gfolha.y!=y0);}
+  focus=1949;SDL_Delay(20);quadro();
   gv_voltar();query[0]=0;gv_sai_t=0;gv_zone=0;
   const char *names[] = {
     "preview-idle-dark", "preview-focus-moving", "fontes-gerenciar", "preview-playing", "grade", "cartoes", "preview", "preview-grade", "preview-foco", "preview-hero-cheio",
@@ -509,15 +509,15 @@ int main(int argc, char **argv) {
       video_simular(&sim);player_definir_fonte("https://example.invalid/live.m3u8");
       assert(guia_preview_no_ar());
     }
-    gv_zone = 0; gv_lin = 0; gv_pin = 0; gv_sb = 3; gv_chipi = 0; gv_card = 0; gv_hbt = 0;
+    gv_zone = 0; gv_lin = 0; gv_pin = 0; gv_sb = 3; gv_chipi = 0; gv_card = 0;
     gv_snap_force = 1; gv_snapshot();
     if (!strcmp(names[n], "grade@rolada")) gv_lin = 6;
     if (!strcmp(names[n], "grade@futuro")) for (int k = 0; k < 3; k++) gv_tempo_passo(1);
-    if (!strcmp(names[n], "grade@heroi")) { gv_zone = 2; gv_hbt = 1; }
+    if (!strcmp(names[n], "grade@heroi")) gv_zone = 2;
     if (!strcmp(names[n], "grade@chips")) { gv_zone = 4; gv_chipi = 1; }
     if (!strcmp(names[n], "grade@topo")) { gv_zone = 5; focus = 1101; }
     if (!strcmp(names[n], "cartoes@lateral")) { gv_zone = 3; gv_sb = 2; }
-    if (!strcmp(names[n], "preview-foco")) { gv_zone = 2; gv_hbt = 2; }
+    if (!strcmp(names[n], "preview-foco")) gv_zone = 2;
     if (!strcmp(names[n], "dock")) gv_zone = 1;
     if (!strcmp(names[n], "categorias")) { gv_zone = 3; gv_sb = 6; }
     if (!strcmp(page, "cartoes") && gv_zone == 0) gv_zone = 6;

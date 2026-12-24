@@ -59,8 +59,8 @@ static void testarB4Plataforma(void) {
   novidades20_aparelho(N20_DEV_ANDROID);
   assert(novidades20_dev() == N20_DEV_ANDROID);
   assert(strcmp(novidades20_dev_nome(), "Android TV") == 0);
-  assert(novidades20_disponivel(4, 3) == 1);
-  assert(novidades20_disponivel(3, 7) == 0);
+  assert(novidades20_disponivel(4) == 1);
+  assert(novidades20_disponivel(3) == 0);
 
   novidades20_aparelho(N20_DEV_LG);
   assert(novidades20_dev() == N20_DEV_LG);
@@ -69,23 +69,23 @@ static void testarB4Plataforma(void) {
   novidades20_aparelho(N20_DEV_TPK);
   assert(novidades20_dev() == N20_DEV_TPK);
   assert(strcmp(novidades20_dev_nome(), "Samsung Tizen 6+") == 0);
-  assert(novidades20_disponivel(3, 7) == 1);
+  assert(novidades20_disponivel(3) == 1);
 
   novidades20_aparelho(N20_DEV_WGT);
   assert(novidades20_dev() == N20_DEV_WGT);
   assert(strcmp(novidades20_dev_nome(), "Samsung .wgt") == 0);
-  assert(novidades20_disponivel(9, 0) == 0);
+  assert(novidades20_disponivel(0) == 0);
 
   novidades20_aparelho(N20_DEV_MACOS);
   assert(novidades20_dev() == N20_DEV_MACOS);
   assert(strcmp(novidades20_dev_nome(), "macOS") == 0);
-  assert(novidades20_disponivel(9, 0) == 1);
-  assert(novidades20_disponivel(3, 7) == 0);
+  assert(novidades20_disponivel(0) == 1);
+  assert(novidades20_disponivel(3) == 0);
 
   novidades20_aparelho(N20_DEV_LINUX);
   assert(novidades20_dev() == N20_DEV_LINUX);
   assert(strcmp(novidades20_dev_nome(), "Linux") == 0);
-  assert(novidades20_disponivel(9, 0) == 1);
+  assert(novidades20_disponivel(0) == 1);
 
   novidades20_aparelho(-1);
   printf("PASS: B4 desktop platform label and availability matrix\n");
@@ -148,7 +148,7 @@ static void testarB5ContadoresENav(void) {
   }
   assert(novidades20_tela_tipo(novidades20_tela()) == N20_RESUMO);
 
-  /* V02 button focus + scene state cycle + repeat guard */
+  /* V02 button focus + repeat guard; Up/Down do nothing in a chapter */
   novidades20_ir(1);
   assert(novidades20_foco() == 0);
   enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
@@ -158,7 +158,8 @@ static void testarB5ContadoresENav(void) {
   enviarRepeat(SDLK_RIGHT, novidades20_evento);
   assert(novidades20_foco() == 2);
   enviarTecla(SDLK_UP, 0, novidades20_evento);
-  assert(novidades20_estado(0) == 1);
+  enviarTecla(SDLK_DOWN, 0, novidades20_evento);
+  assert(novidades20_tela() == 1 && novidades20_foco() == 2);
   enviarTecla(SDLK_RETURN, 0, novidades20_evento); /* focus 2 = Ir ao resumo */
   assert(novidades20_tela_tipo(novidades20_tela()) == N20_RESUMO);
 
@@ -288,9 +289,11 @@ static void testarT7aCrossfade(void) {
   assentarN20();
   assert(novidades20_tela_estado() == M21_FECHADO);
 
-  /* RM contract: MT (telaP5) dry cut 0 ms on open/close, P5 Pergunta (sairP5) 120 ms fade */
+  /* RM contract: MT (telaP5) 120 ms fade on open/close (was a dry cut), P5 Pergunta (sairP5) 120 ms fade */
   valor[AJ_ANIM] = 1;
   novidades20_abrir(0);
+  assert(novidades20_tela_estado() == M21_ABRINDO);
+  novidades20_atualizar(0.125f, 3115u);
   assert(novidades20_tela_estado() == M21_ABERTO);
   enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
   assert(novidades20_saindo() == 1 && novidades20_sair_estado() == M21_ABRINDO);
@@ -300,6 +303,7 @@ static void testarT7aCrossfade(void) {
   assert(novidades20_sair_estado() == M21_ABERTO);
   enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
   enviarTecla(SDLK_RETURN, 0, novidades20_evento);
+  novidades20_atualizar(0.125f, 3366u);
   assert(novidades20_tela_estado() == M21_FECHADO);
   valor[AJ_ANIM] = 0;
   assentarN20();
@@ -318,19 +322,34 @@ static void testarDicasControleD01D04(void) {
     assert(dicascontrole_tecla(3)[0] != 0);
   }
 
-  /* Manual D01 -> D04 stepping and clamping */
+  /* TV: Up/Down step through the tips and clamp; Left/Right move the actions */
   dicascontrole_teste_modo(DICAS_TV_GTV);
   valor[AJ_ANIM] = 0;
   dicascontrole_abrir();
   assert(dicascontrole_aberto() == 1 && dicascontrole_pagina() == 0);
+  enviarTecla(SDLK_UP, 0, dicascontrole_evento);
   enviarTecla(SDLK_LEFT, 0, dicascontrole_evento);
   assert(dicascontrole_pagina() == 0);
-  for (int p = 1; p <= 3; p++) {
-    enviarTecla(SDLK_RIGHT, 0, dicascontrole_evento);
+  for (int i = 0; i < 40; i++) dicascontrole_atualizar(1.0f / 60.0f, 3000u + (Uint32)(i * 16));
+  for (int p = 1; p <= 2; p++) {
+    enviarTecla(SDLK_DOWN, 0, dicascontrole_evento);
     assert(dicascontrole_pagina() == p);
   }
-  enviarTecla(SDLK_RIGHT, 0, dicascontrole_evento);
+  enviarTecla(SDLK_RETURN, 0, dicascontrole_evento); /* Proxima dica focused */
   assert(dicascontrole_pagina() == 3);
+  enviarTecla(SDLK_DOWN, 0, dicascontrole_evento);
+  assert(dicascontrole_pagina() == 3);
+  enviarTecla(SDLK_LEFT, 0, dicascontrole_evento);   /* last tip has only Pronto */
+  assert(dicascontrole_pagina() == 2);
+  /* A key press stops the auto-advance */
+  for (int i = 0; i < 200; i++) dicascontrole_atualizar(0.05f, 3500u + (Uint32)(i * 50));
+  assert(dicascontrole_aberto() == 1 && dicascontrole_pagina() == 2);
+  enviarTecla(SDLK_RIGHT, 0, dicascontrole_evento);
+  enviarTecla(SDLK_RETURN, 0, dicascontrole_evento); /* Pronto */
+  assert(dicascontrole_aberto() == 0);
+  for (int i = 0; i < 45; i++) dicascontrole_atualizar(1.0f / 60.0f, 3900u + (Uint32)(i * 16));
+  assert(!dicascontrole_visivel());
+  dicascontrole_abrir();
   enviarTecla(SDLK_ESCAPE, 0, dicascontrole_evento);
   assert(dicascontrole_aberto() == 0);
   for (int i = 0; i < 30; i++) dicascontrole_atualizar(1.0f / 60.0f, 4000u + (Uint32)(i * 16));
@@ -351,9 +370,9 @@ static void testarDicasControleD01D04(void) {
   dicascontrole_abrir();
   dicascontrole_atualizar(0.016f, 9000u);
   assert(dicascontrole_aberto() && dicascontrole_visivel());
-  enviarTecla(SDLK_RIGHT, 0, dicascontrole_evento);
+  enviarTecla(SDLK_DOWN, 0, dicascontrole_evento);
   assert(dicascontrole_pagina() == 1);
-  enviarTecla(SDLK_RETURN, 0, dicascontrole_evento);
+  enviarTecla(SDLK_ESCAPE, 0, dicascontrole_evento);
   dicascontrole_atualizar(0.016f, 9016u);
   assert(!dicascontrole_aberto() && !dicascontrole_visivel());
   valor[AJ_ANIM] = 0;
@@ -459,7 +478,7 @@ static void testarT7bDicasCrossfade(void) {
   for (int i = 0; i < 20; i++) dicascontrole_atualizar(1.0f / 60.0f, 11000u + (Uint32)(i * 16));
   assert(dicascontrole_troca_alfa() > 0.99f);
 
-  enviarTecla(SDLK_RIGHT, 0, dicascontrole_evento);
+  enviarTecla(SDLK_DOWN, 0, dicascontrole_evento);
   assert(dicascontrole_pagina() == 1 && fabsf(dicascontrole_troca_alfa() - 0.55f) < 0.01f);
   dicascontrole_atualizar(0.080f, 12000u);
   float mid = dicascontrole_troca_alfa();
@@ -468,7 +487,7 @@ static void testarT7bDicasCrossfade(void) {
   assert(dicascontrole_troca_alfa() > 0.99f);
 
   valor[AJ_ANIM] = 1;
-  enviarTecla(SDLK_RIGHT, 0, dicascontrole_evento);
+  enviarTecla(SDLK_DOWN, 0, dicascontrole_evento);
   assert(dicascontrole_pagina() == 2 && dicascontrole_troca_alfa() > 0.99f);
   valor[AJ_ANIM] = 0;
   dicascontrole_atualizar(0.016f, 12116u);

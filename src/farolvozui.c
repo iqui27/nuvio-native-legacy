@@ -2,6 +2,8 @@
 // (ADENDO-2.1.md #31 e #32). Ver farolvozui.h.
 // Sem armazenamento por thread, sem printf/log de frase/token/perfil.
 #include "farolvozui.h"
+#include "farolfoco.h"
+#include "textopeso.h"
 #include "farolvozmov.h"
 #include "farolachaui.h"
 #include "farolbusca.h"
@@ -701,17 +703,17 @@ static const char *rotuloAcao(FarolVozEstado estado, int id) {
 }
 
 static void desenharBotao(GfxRect r, const char *rotulo, int foco, float a) {
+  float f = farol_foco(rotulo, foco), larg = r.w - MODAL21_BOTAO_PAD_X;
   unsigned cor = NV_C_GLASS_FG;
-  if (foco) {
+  if (f > 0.0f) {
     float vermelho, verde, azul;
     ajustes_acento(&vermelho, &verde, &azul);
-    gfx_cor(r, 0.5f, vermelho, verde, azul, a);
+    gfx_cor(r, 0.5f, vermelho, verde, azul, a * f);
     cor = (ajustes_tinta_sobre_acento() << 8) | 255u;
   }
-  TxtLinha l = txt_linha_corta_bruta(foco ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, rotulo,
-                                   GFX_TOK_BYTES(cor), 255, r.w - MODAL21_BOTAO_PAD_X);
-  txt_desenhar_alpha(l, r.x + (r.w - l.w) * 0.5f, r.y + (r.h - l.h) * 0.5f,
-                    GFX_TOK_A(cor) * a);
+  TxtLinha l0 = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, rotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg);
+  TxtLinha l1 = f > 0.0f ? txt_linha_corta_bruta(TXT_PAPEL_T22B, rotulo, GFX_TOK_BYTES(cor), 255, larg) : l0;
+  texto_peso(l0, l1, r.x + (r.w - texto_peso_larg(l0, l1, f)) * 0.5f, r.y + r.h * 0.5f, f, 1, 1, 1, a);
 }
 
 static void desenharAcoes(FarolVozEstado estado, int foco, float x, float y,
@@ -889,7 +891,7 @@ void farolvozui_desenhar(float ox, float oy, float alpha, Uint32 agora) {
   desenharAcoes(V.estado, V.foco, x, by, cw, alpha * op, 1);
   // O cabeçalho persiste em 100% durante T5a/b.
   r.w += NV_SP_FLOW00_INSET - NV_FV_FOLHA_PAD_DIR;
-  modal21_cabecalho_relogio(r, NV_SP_FLOW00_INSET, r.y + NV_FV_FOLHA_PAD_TOPO + 2,
+  modal21_cabecalho_relogio(r, NV_SP_FLOW00_INSET, r.y + NV_FV_FOLHA_PAD_TOPO,
                             i18n("Digite ou fale"), alpha);
   gfx_recorte_voltar(rec);
 #endif

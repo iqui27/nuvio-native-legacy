@@ -2,10 +2,16 @@
 #define NV_AIOSTREAMSUI_H
 #include <SDL2/SDL.h>
 #include "aiostreams.h"
+#include "gfx.h"
 void aioui_arte(const char *dir);
 void aioui_abrir(int addon);
 void aioui_inspecionar(const char *id, const char *tipo);
 int aioui_aberto(void);
+// PELO COMPANION: abre o painel e entra com UUID e senha da configuracao;
+// `origem` vazia usa a instancia instalada (ou a publica). 1 = tentando,
+// 0 = dados que nao servem. _estado: 0 sem tentativa, 1 conferindo, 2 entrou, 3 recusou.
+int aioui_celular_conectar(const char *origem, const char *uuid, const char *senha);
+int aioui_celular_estado(void);
 int aioui_opaco(void);
 void aioui_evento(const SDL_Event *e);
 void aioui_atualizar(float dt, Uint32 agora);
@@ -13,6 +19,7 @@ void aioui_desenhar(Uint32 agora);
 int aioui_detectar(int addon);
 // Multi-instance selection & safe redacted labels (for Fontes & Hub).
 int aioui_instancias(int *indices, int max);
+void aioui_marca(GfxRect r, float a);   // o quadro com a marca, nas linhas dos Ajustes
 int aioui_instancia_ativa(void);
 int aioui_selecionar_instancia(int addon);
 int aioui_instancia_rotulo(int addon, char *dst, size_t n);

@@ -2,6 +2,7 @@
 #define NV_SENSE_PALCO_H
 
 #include "ajustes.h"
+#include "relogiocap.h"
 #include "gfx.h"
 #include "nv_tokens.h"
 #include "perfis.h"
@@ -18,6 +19,7 @@
 #pragma weak gfx_sem_girar
 #pragma weak txt_desenhar_rect
 #pragma weak perfis_item_ativo
+#pragma weak menu_avatar_d21
 #pragma weak gfx_arte_cover
 #pragma weak gfx_desfocado_tela
 #pragma weak gfx_mini_ativo
@@ -47,6 +49,7 @@ static inline void sense_sombra(GfxRect r, float raio, float dy, float blur, flo
 
 static inline void sense_relogio(float x, float cy, const char *hora, const char *inicial, float a) {
   char hhmm[8] = "", letra[5] = "";
+  int doPerfil = !inicial;   // sem letra pedida, o rosto e o da capsula do relogio
   if (!hora) {
     time_t t = time(NULL);
     struct tm local;
@@ -65,9 +68,11 @@ static inline void sense_relogio(float x, float cy, const char *hora, const char
     do { letra[n] = nome[n]; n++; } while (n < 4 && (nome[n] & 192) == 128);
     inicial = letra;
   }
-  sense_texto(TXT_PAPEL_BODY, hora, x, cy, 66, NV_C_GLASS_FG, a);
-  sense_cor((GfxRect){ x + 68, cy - 10, 1, 20 }, 0, NV_C_GLASS_DIVIDER, a);
-  GfxRect avatar = { x + 83, cy - 18, 36, 36 };
+  // `x` + 119 e a borda direita do avatar; as medidas sao as da capsula.
+  GfxRect avatar = { x + 119 - REL_AV, cy - REL_AV / 2, REL_AV, REL_AV };
+  rel_so_hora(avatar.x + REL_AV - REL_COLA, cy, hora, a);
+  rel_fio(avatar.x - REL_GAP - 1, cy, a);
+  if (doPerfil && SENSE_TEM(menu_avatar_d21)) { menu_avatar_d21(avatar.x, avatar.y, REL_AV, a); return; }
   sense_cor(avatar, 0.5f, NV_C_SOLID_ROW_FOCUS, a);
   sense_cor(avatar, 0.5f, NV_C_PROFILE_1, 0.34f * a);
   gfx_anel(avatar, 0.5f, 1, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);

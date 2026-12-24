@@ -160,9 +160,8 @@ static void ajDesenharInspetor(void) {
       ajMiniRotuloV2 = 0;
       if (ed) valor[opPv] = salvo;
       // O segmentado da opcao em foco, no canto de baixo da previa, sobre um
-      // fundo escuro (a arte por tras pode ser clara). No Palco o estagio nao
-      // tem controle nenhum: os pips moram na linha (mockup claude-c).
-      if (op >= 0 && ajSegmentada(op) && !inativa(op) && !triBladeLayout()) {
+      // fundo escuro (a arte por tras pode ser clara).
+      if (op >= 0 && ajSegmentada(op) && !inativa(op)) {
         int n = nOpcoesLista(op);
         float bx = x + w - 26.0f, by = y + (ph > 0 && ph < caixa ? ph : caixa) - 26.0f - 31.5f, sw;
         if (n > 3) n = 3;
@@ -324,23 +323,7 @@ static void ajDesenharMais(int item, float y, float f, float a) {
   TxtLinha r, v;
   if (a <= 0.004f) return;
   ajFocoLinha(ln, 20.0f, f, aTx);
-  if (ajFocoCompart && aj2FocoNaLista(item)) triSupReportar(ln);
   if (aTx <= 0.004f) return;
-  if (triBladeLayout()) {   // Palco (mockup claude-c): "Mais opcoes   3 tecnicas ›"
-    char q[48];
-    ajIcone("aj_sliders-horizontal", ln.x + 18.0f, yc - 14.0f, 28.0f, (f > 0.5f ? 0.95f : 0.62f) * aTx);
-    // Label and count share the row (ru "Другие параметры" + "39 технических" overlapped).
-    float livre = xDir - 34.0f - (ln.x + AJ_PALCO_TX) - 16.0f;
-    snprintf(q, sizeof q, i18n("%d técnicas"), n);
-    if (txt_largura(TXT_AJ_VALOR, q) > livre - txt_largura(TXT_AJ_ROTULO, "Mais opções")) snprintf(q, sizeof q, "%d", n);   // "39", never "39…"
-    v = ajTxtC(TXT_AJ_VALOR, aberto ? i18n("Esconder") : q,
-               fmaxf(120.0f, fminf(220.0f, livre - (float)txt_largura(TXT_AJ_ROTULO, "Mais opções"))));
-    r = ajTxtC(TXT_AJ_ROTULO, "Mais opções", livre - v.w);
-    txt_desenhar_alpha(r, ln.x + AJ_PALCO_TX, yc - r.h * 0.5f, (f > 0.5f ? 1.0f : 0.88f) * aTx);
-    aj2Chevron(xDir, yc, (f > 0.5f ? 0.7f : 0.32f) * aTx);
-    txt_desenhar_alpha(v, xDir - 34.0f - v.w, yc - v.h * 0.5f, (f > 0.5f ? 0.95f : 0.72f) * aTx);
-    return;
-  }
   ajIcone("aj_sliders-horizontal", ln.x + 20.0f, yc - 12.0f, 24.0f, (f > 0.5f ? 0.9f : 0.6f) * aTx);
   snprintf(rot, sizeof rot, "%s · %d", i18n("Mais opções"), n);
 #ifdef NV_DESKTOP_UI
@@ -363,7 +346,7 @@ static void ajDesenharMais(int item, float y, float f, float a) {
 
 static float ajAlturaItem(int i) {
   if (!triMostrar(i) || !visivel(i)) return 0.0f;
-  if (triTopico(i)) return AJ2_LN_GAP + AJ2_LN_H + (triBladeLayout() && ajRotDuas(i) ? AJ_ROT_LH * animItem[i] : 0.0f);
+  if (triTopico(i)) return AJ2_LN_GAP + AJ2_LN_H;
   switch (TELA[i].tipo) {
     case IT_SEC: return 0.0f;
     case IT_ROT: return AJ2_GRUPO_H;
@@ -521,32 +504,30 @@ static void ajModalFundoFolha(GfxRect m, float raioPx) {
   if (ajVid()) gfx_cor(m, raioPx / m.h, 0.055f, 0.060f, 0.075f, 0.90f);
   ajIlha(m, raioPx, 1.0f, 1);
 }
+// A pilula acende e apaga no lugar; a chave e o rotulo, porque quem chama nao tem indice.
+static float ajPilulaViva(TxtEstilo e, const char *rot, const char *icone, float x, float y, float h, float borda, float ic, int foco, float a) {
+  static char dono;
+  unsigned k = 2166136261u;
+  const char *q;
+  float f, w, repouso = h > 58 ? 0.88f : 0.85f;
+  TxtLinha t;
+  for (q = rot; q && *q; q++) k = (k ^ (unsigned char)*q) * 16777619u;
+  f = foco_vivo(&dono, (int)(k >> 1), foco);
+  t = f > 0.5f ? ajTxtT(e, rot) : ajTxt(e, rot);
+  w = borda * 2 + (icone ? ic + 10 : 0) + t.w;
+  if (f < 0.996f) ajNeutro((GfxRect){ x, y, w, h }, h * 0.5f, 0.08f, AJ_CHIP_SOL, (1 - f) * a);
+  if (f > 0.004f) ajPilulaAcento((GfxRect){ x, y, w, h }, h * 0.5f, f * a);
+  if (icone) {
+    if (f > 0.5f) ajIconeT(icone, x + borda, y + (h - ic) * 0.5f, ic, a);
+    else ajIcone(icone, x + borda, y + (h - ic) * 0.5f, ic, repouso * a);
+  }
+  txt_desenhar_alpha(t, x + borda + (icone ? ic + 10 : 0), y + (h - t.h) * 0.5f, (repouso + (1 - repouso) * f) * a);
+  return w;
+}
 // Botao pilula 60 (21/600): o focado cheio no acento, o outro neutro 8%.
-static float ajBotao(const char *rot, const char *icone, float x, float y, int foco, float a) {
-  TxtLinha t = foco ? ajTxtT(TXT_ILHA_ITEM, rot) : ajTxt(TXT_ILHA_ITEM, rot);
-  float w = 28 + (icone ? 22 + 10 : 0) + t.w + 28;
-  if (foco) ajPilulaAcento((GfxRect){ x, y, w, 60 }, 30, a);
-  else ajNeutro((GfxRect){ x, y, w, 60 }, 30, 0.08f, AJ_CHIP_SOL, a);
-  if (icone) {
-    if (foco) ajIconeT(icone, x + 28, y + 19, 22, a);
-    else ajIcone(icone, x + 28, y + 19, 22, 0.88f * a);
-  }
-  txt_desenhar_alpha(t, x + 28 + (icone ? 32 : 0), y + (60 - t.h) * 0.5f, (foco ? 1.0f : 0.88f) * a);
-  return w;
-}
+static float ajBotao(const char *rot, const char *icone, float x, float y, int foco, float a) { return ajPilulaViva(TXT_ILHA_ITEM, rot, icone, x, y, 60, 28, 22, foco, a); }
 // Chip 56 (19/600) com icone: "Restaurar padrao" no rodape dos editores.
-static float ajChip(const char *rot, const char *icone, float x, float y, int foco, float a) {
-  TxtLinha t = foco ? ajTxtT(TXT_AJ_SEG, rot) : ajTxt(TXT_AJ_SEG, rot);
-  float w = 22 + (icone ? 20 + 10 : 0) + t.w + 22;
-  if (foco) ajPilulaAcento((GfxRect){ x, y, w, 56 }, 28, a);
-  else ajNeutro((GfxRect){ x, y, w, 56 }, 28, 0.08f, AJ_CHIP_SOL, a);
-  if (icone) {
-    if (foco) ajIconeT(icone, x + 22, y + 18, 20, a);
-    else ajIcone(icone, x + 22, y + 18, 20, 0.85f * a);
-  }
-  txt_desenhar_alpha(t, x + 22 + (icone ? 30 : 0), y + (56 - t.h) * 0.5f, (foco ? 1.0f : 0.85f) * a);
-  return w;
-}
+static float ajChip(const char *rot, const char *icone, float x, float y, int foco, float a) { return ajPilulaViva(TXT_AJ_SEG, rot, icone, x, y, 56, 22, 20, foco, a); }
 // A previa da opcao com o valor PENDENTE (so o desenho; nada e gravado).
 static float aj2PreviaEditor(int op, float x, float y, float w);
 static float aj2PreviaPendente(float x, float y, float w) {
@@ -576,6 +557,7 @@ static void ajPontRisco(int sim, int b) { (void)b; if (riscoFolha) riscoFolhaFoc
 static void ajConfirmacao(const char *kick, int alerta, const char *pergunta, const char *texto,
                           const char *de, const char *para, const char *sim, const char *nao, int focoSim,
                           PonteiroFn focar) {
+  if (triBladeLayout()) { ajFolhaPergunta(alerta, pergunta, texto, de, para, sim, nao, focoSim, focar); return; }
   GfxRect m = { 560, 300, 800, 0 };
   float x = m.x + 44, y, hTxt;
   hTxt = txt_bloco(TXT_AJ_TEXTO, texto, 0, 0, 0, 0, -4000, m.w - 88, 30, 0, 6);
@@ -764,9 +746,12 @@ typedef struct {
   char sheetIco[3][40];
   char aviso[160];
 } AjModalSnap;
+static void ajFolhaAcoes(const AjModalSnap *s, PonteiroFn focar);
+static void ajFolhaDependencia(const AjModalSnap *s);
 static AjModalSnap ajModalSnap;
 static void ajModalSnapLimpar(void) { ajModalSnap.tipo = AJ_MSNAP_NADA; }
 static void ajModalDepDesenhar(const AjModalSnap *s, int comPonteiro) {
+  if (triBladeLayout()) { ajFolhaDependencia(s); return; }
   GfxRect m = { 560, 0, 800, 0 };
   float x = m.x + 44, y, hTxt;
   hTxt = s->depUsb ? ajUsbPainel(0, 0, m.w - 88, 0) : txt_bloco(TXT_AJ_TEXTO, s->texto, 0, 0, 0, 0, -4000, m.w - 88, 30, 0, 6);
@@ -846,6 +831,7 @@ static void ajModalConfirmar(const char *kick, int alerta, const char *pergunta,
   ajConfirmacao(kick, alerta, pergunta, texto, de, para, sim, nao, focoSim, focar);
 }
 static void ajModalSheetDesenhar(const AjModalSnap *s, int comPonteiro) {
+  if (triBladeLayout()) { ajFolhaAcoes(s, triPontSheetRow); return; }
   int i;
   float mh = 250.0f + s->sheetN * 70.0f;
   GfxRect m = { (NV_VTELA_W - 640.0f) * 0.5f, (NV_VTELA_H - mh) * 0.5f, 640.0f, mh };
@@ -985,6 +971,7 @@ static void ajConteudoModal(void) {
       ajModalConfirmar(rotuloOpcao(uxOp), 0, "Restaurar este ajuste?", texto, de, padrao, "Restaurar", "Cancelar", uxConfirmar, ajPontConfirmar);
     }
   } else if (uxEditor == 2) ajDependencia();
+  if (uxAviso[0] && triBladeLayout()) { ajFolhaAviso(uxAviso); return; }
   if (uxAviso[0]) {
     TxtLinha t = ajTxtC(TXT_AJ_SUB, uxAviso, 1100);
     snprintf(ajModalSnap.aviso, sizeof ajModalSnap.aviso, "%s", uxAviso);
@@ -992,14 +979,16 @@ static void ajConteudoModal(void) {
   }
 }
 
+static int pgAcoesNoInsp(void);   // ajustes_tri_pagina.inc: na TV as acoes ficam no inspetor
 static int triModalVisivel(void) {
-  return triBuscaAuthOp >= 0 || (triSheetModo > 0 && triSheetOp >= 0) ||
+  return triBuscaAuthOp >= 0 || (triSheetModo > 0 && triSheetOp >= 0 && !pgAcoesNoInsp()) ||
          (uxEditor && !ajEditandoLinha(uxOp) && (uxRestaurar || uxAvisoRisco || uxEditor == 2));
 }
 
 static void ajDesenharModais(void) {
   int aberto = triModalVisivel();
   float g = gfx_opacidade_grupo;
+  if (triBladeLayout()) { if (aberto) ajConteudoModal(); return; }   // a folha da TV entra e sai sozinha
   if (ajustes_animacoes_reduzidas()) triModalTempo = (float)aberto;
   if (!aberto && triModalTempo <= 0) { ajModalSnapLimpar(); return; }
   float k = anim_suave(triModalTempo);
@@ -1022,7 +1011,7 @@ static void desenhaRiscoFolha(void) {
   int fil = riscoFolha == SEG_AVISO_FILEIRAS;
   int v = riscoAtual(riscoFolhaOp), nv = v + riscoFolhaDir * (OPCOES[riscoFolhaOp].tipo == OP_NUMERO ? OPCOES[riscoFolhaOp].passo : 1);
   ponteiro_camada();
-  ajVeuModal();
+  if (!triBladeLayout()) ajVeuModal();
   if (fil) { snprintf(de, sizeof de, i18n("%d fileiras"), v); snprintf(para, sizeof para, i18n("%d fileiras"), nv); }
   else { uxValorTexto(riscoFolhaOp, v, de, sizeof de); uxValorTexto(riscoFolhaOp, nv, para, sizeof para); }
   ajConfirmacao(fil ? "Tela inicial · Fileiras" : uxCaminho(riscoFolhaOp), 1, riscoFolhaTitulo(), i18n(riscoFolhaTexto()),
@@ -1038,6 +1027,7 @@ static int ajVinculoTeste;
 #endif
 static void desenhaVinculo(const char *servico, const char *codigo,
                            const char *endereco, const char *falha, int esperando) {
+  if (triBladeLayout()) { ajFolhaVinculo(servico, codigo, endereco, falha, esperando); return; }
   GfxRect m = { 410, 230, 1100, 620 };
   if (ajRetrato()) m.h = 1040.0f;
   float x, y;
@@ -1494,7 +1484,7 @@ static void aj2DesenharDiferencas(void) {
     if (foco) { fl0 = y + rol; fl1 = fl0 + 76.0f; }
     if (y + 76 < topo || y > base) { y += 78; continue; }   // fora da janela: so conta a altura
     if (ajPontLista || ajPontUtil) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, base, ajPontDif, NULL, i, 0);
-    if (foco && !ajFocoMudo) {
+    if (foco) {
       float ar, ag, ab;
       ajFocoLinha(r, 18, 1, a);
       ajustes_acento(&ar, &ag, &ab);
@@ -1602,8 +1592,8 @@ static void aj2InspetorDiferencas(void) {
 
 // --- A TELA ---------------------------------------------------------------------
 static int ajModalOutroAberto(void) {
-  return riscoFolha || frAberta || capFolha || debFolhaOp || hcAberta || ajVinculoAtivo() ||
-         pfTela || teclado_aberto() || registro_envio_aberto() || apoioAberto || byokEditorAberto ||
+  return riscoFolha || afCt.passo || frAberta || capFolha || debFolhaOp || hcAberta || ajVinculoAtivo() ||
+         pfTela || teclado_aberto() || registro_envio_aberto() || registro_legal_aberto() || apoioAberto || byokEditorAberto ||
          addonsui_folha_aberta();
 }
 static int ajModalAberto(void) {
@@ -1615,6 +1605,7 @@ static int ajModalAberto(void) {
 // piscar 16% -> 100% no quadro 0 do fechamento. Modais sem triModalTempo
 // mantem o recuo imediato em 16%.
 static float ajModalFundoOpacidade(int modal) {
+  if (triBladeLayout()) return 1.0f;   // o veu da folha escurece a pagina, que segue visivel
   int vis = triModalVisivel();
   if (ajModalOutroAberto() || (modal && !vis)) return 0.16f;
   float t = ajustes_animacoes_reduzidas() ? (float)vis : triModalTempo;

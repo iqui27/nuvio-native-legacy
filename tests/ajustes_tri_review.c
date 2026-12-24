@@ -3,13 +3,19 @@
 static TxtLinha checked_line(TxtEstilo, const char *, int, int, int, int, float);
 static TxtLinha checked_full(TxtEstilo, const char *, int, int, int, int);
 static float checked_block(TxtEstilo, const char *, int, int, int, float, float, float, float, float, int);
+static TxtLinha checked_raw(TxtEstilo, const char *, int, int, int, int);
+static TxtLinha checked_rawcut(TxtEstilo, const char *, int, int, int, int, float);
 #define txt_linha checked_full
 #define txt_linha_corta checked_line
 #define txt_bloco checked_block
+#define txt_linha_bruta checked_raw
+#define txt_linha_corta_bruta checked_rawcut
 #include "../src/ajustes.c"
 #undef txt_linha
 #undef txt_linha_corta
 #undef txt_bloco
+#undef txt_linha_bruta
+#undef txt_linha_corta_bruta
 #include "nvtmp.h"
 #include <assert.h>
 #include <SDL2/SDL_image.h>
@@ -27,6 +33,12 @@ static TxtLinha checked_full(TxtEstilo e,const char *s,int r,int g,int b,int a) 
 }
 static TxtLinha checked_line(TxtEstilo e,const char *s,int r,int g,int b,int a,float w) {
   observe(e,s,w,1); return txt_linha_corta(e,s,r,g,b,a,w);
+}
+static TxtLinha checked_raw(TxtEstilo e,const char *s,int r,int g,int b,int a) {
+  observe(e,s,1920,1);return txt_linha_bruta(e,s,r,g,b,a);
+}
+static TxtLinha checked_rawcut(TxtEstilo e,const char *s,int r,int g,int b,int a,float w) {
+  observe(e,s,w,1); return txt_linha_corta_bruta(e,s,r,g,b,a,w);
 }
 static float checked_block(TxtEstilo e,const char *s,int r,int g,int b,float x,float y,float w,float lh,float a,int lines) {
   observe(e,s,w,lines); return txt_bloco(e,s,r,g,b,x,y,w,lh,a,lines);
@@ -54,6 +66,7 @@ static void frame(SDL_Window *win,const char *dir,const char *name) {
 }
 static void watch(const char *a,const char *b,const char *c,const char *d) {
   wanted[0]=a;wanted[1]=b;wanted[2]=c;wanted[3]=d;
+  pgSujo=1;pgBasePronta=0;pgBaseVista=0;   // the page is baked: draw its text again
   memset(seen,0,sizeof seen);memset(clipped,0,sizeof clipped);
 }
 static void key(SDL_Keycode k) { SDL_Event e={0};e.type=SDL_KEYDOWN;e.key.keysym.sym=k;ajustes_evento(&e); }
@@ -92,11 +105,15 @@ int main(int argc,char **argv) {
   expect(seen[0],"difference count follows saved values");
   // A focused row explains itself in the inspector, with scope and recommended value.
   focarOpcao(AJ_QUALIDADE);
-  // Palco (mock claude-c): the stage facts name the factory value "Padrão".
-  watch("Qualidade máxima","Vale para",triBladeLayout()?"Padrão":"Recomendado",NULL);frame(win,output,"opcao");
+  // 22/12/2026: a level-2 page says what it is now; its editor names the factory value and the scope.
+  watch(pgRotulo(AJ_QUALIDADE),"Agora",NULL,NULL);frame(win,output,"opcao");
+  expect(seen[0]&&!clipped[0]&&seen[1],"inspector shows the full title and the current value");
+  uxAbrirEditor(AJ_QUALIDADE);
+  watch(pgRotulo(AJ_QUALIDADE),"Vale para",triBladeLayout()?"Padrão":"Recomendado",NULL);frame(win,output,"opcao-editor");
   // Palco: the inspector is the stage, which draws the full title; the 464-wide
   // blade row may shorten its own copy of the label next to the value.
   expect(seen[0]&&(triBladeLayout()?seen[0]>clipped[0]:!clipped[0])&&seen[1]&&seen[2],"inspector shows title, scope and recommended value");
+  uxCancelar();
   // Dependencies explain themselves on the row and OK enables both.
   valor[AJ_CW_LIGADO]=0;valor[AJ_CW_THUMB]=1;valor[AJ_CW_BLUR_PROX]=1;
   focarOpcao(AJ_CW_BLUR_PROX);
@@ -177,8 +194,8 @@ int main(int argc,char **argv) {
   expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1],"choice editor shows the title and the restore pill unclipped");
   uxCancelar();
   focarOpcao(AJ_LEG1_TAMANHO);key(SDLK_RETURN);
-  watch("Tamanho","← → Ajustar · OK Confirmar · Voltar Cancelar",NULL,NULL);frame(win,output,"numero-inline");
-  expect(seen[0]&&seen[1]&&!clipped[1],"Wave 3 inline slider shows title and inline hint unclipped");
+  watch(pgRotulo(AJ_LEG1_TAMANHO),"salvo:","Restaurar padrão",NULL);frame(win,output,"numero-inline");
+  expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1]&&seen[2]&&!clipped[2],"number editor shows the title, the saved value and the restore pill unclipped");
   uxCancelar();
   { int salvoInd=uxIndice; uxIndice=1; focarOpcao(AJ_LEG1_TAMANHO); uxIndice=1; uxAbrirEditor(AJ_LEG1_TAMANHO);
     watch("Tamanho","salvo:",NULL,NULL);frame(win,output,"numero");
@@ -186,11 +203,11 @@ int main(int argc,char **argv) {
     uxCancelar(); uxIndice=salvoInd; focarOpcao(AJ_AUD_LINGUA); }
   // The batch review names what changes before anything is applied.
   assert(ajustes_teste_quadro("tri-revisao"));
-  watch("Prévia da mudança","Aplicar mudanças","Manter como está",NULL);frame(win,output,"revisao");
-  expect(seen[0]&&seen[1]&&!clipped[1]&&seen[2]&&!clipped[2],"review names both actions unclipped");
+  watch(triBladeLayout()?"Aplicar «":"Prévia da mudança","Aplicar mudanças","Manter como está",NULL);frame(win,output,"revisao");
+  expect(seen[0]&&!clipped[0]&&seen[1]&&!clipped[1]&&seen[2]&&!clipped[2],"review names both actions unclipped");
   // Wave 1: Dynamic Parental inspector switches between 4-digit profile PIN and 4-8 digit TV admin PIN.
-  triIniciar();triEntrar(nSecoes);
-  triLinha=TRI_P_PIN;watch("PIN do perfil (4 dígitos)",NULL,NULL,NULL);frame(win,output,"parental-pin");
+  triIniciar();triEntrar(nSecoes);pgParGrupo=0;   // "Perfil infantil e PIN"
+  triLinha=TRI_P_PIN;watch("Um código de 4 dígitos",NULL,NULL,NULL);frame(win,output,"parental-pin");
   expect(seen[0]&&!clipped[0],"Parental inspector shows 4-digit copy on profile PIN row");
   triLinha=TRI_P_TRAVAR;watch("4–8 dígitos",NULL,NULL,NULL);frame(win,output,"parental-lock");
   expect(seen[0]&&!clipped[0],"Parental inspector shows 4-8 digit TV admin copy on Lock Settings row");

@@ -1,4 +1,4 @@
-// v2 walkthrough: first/repeat show, auto-advance timing, component lifecycle
+// Remote tips: first/repeat show, auto-advance timing, component lifecycle
 // (opens by the real code path, closes, leaves nothing open), Settings replay,
 // reduced motion, and the hidden SDL/GL FBO screenshot harness with a real
 // catalog so the poster-menu tip has a poster to open on.
@@ -56,7 +56,10 @@ static void state(int first) {
     assert(!dicascontrole_ocupado());
     for (int i = 0; i < 20; i++) dicascontrole_home_livre(1, .05f);
     assert(dicascontrole_aberto());                      // fresh install: shows
-    key(SDLK_RIGHT, app_evento);                         // any key dismisses, swallowed
+    key(SDLK_RIGHT, app_evento);                         // TV: the first key already moves the focus
+    assert(dicascontrole_aberto() && dicascontrole_pagina() == 0);
+    settle();
+    key(SDLK_RETURN, app_evento);                        // Pronto closes, nothing reaches Home
     assert(!dicascontrole_aberto() && dicascontrole_pagina() == 0);
     settle();
     char *s = dados_ler(DICASCONTROLE_ARQUIVO); assert(s && !strcmp(s, "dev" "\n")); free(s);
@@ -214,7 +217,7 @@ static void shots(const char *out) {
       static const char *const quer[]={"CH+","CH-","CH+","OK"};
       valor[AJ_IDIOMA]=IDIOMA_PT+1; dicascontrole_abrir();
       for (int p=0;p<4;p++) {
-        if (p) { key(SDLK_RIGHT,dicascontrole_evento); }
+        if (p) { key(SDLK_DOWN,dicascontrole_evento); }
         for(int i=0;i<30;i++) frame();
         const char *rot[8]; int on[8]; dicascontrole_teste_gravar(1); frame();
         int n=dicascontrole_teste_teclas(rot,on,8); dicascontrole_teste_gravar(0);
@@ -243,7 +246,7 @@ static void shots(const char *out) {
           if (f==iAberto) { snprintf(nome,sizeof nome,"%s-%s-tip-%d-aberto",modes[m],idi==0?"pt":"de",p+1); capture(out,nome); }
           if (f==216) { snprintf(nome,sizeof nome,"%s-%s-tip-%d-legenda",modes[m],idi==0?"pt":"de",p+1); capture(out,nome); }
         }
-        assert(compAbriu);
+        assert(compAbriu == (m == DICAS_TOQUE));   // TV draws the preview, opens nothing
         assert(!spainel_aberto() && !spot_aberto() && !central_aberta() && !ctx_aberto() && !menu_aberto());
       }
       assert(!dicascontrole_aberto());   // a ultima dica conclui sozinha
@@ -251,7 +254,7 @@ static void shots(const char *out) {
     }
   }
   puts("PASS: lit key matches page text in every remote");
-  puts("PASS: components open and close cleanly in all modes and languages");
+  puts("PASS: touch opens and closes the real component; TV opens nothing");
   touch();
   width=1920; height=1080; layout_tela_definir(width,height); gfx_tamanho_alvo(width,height);
   gfx_snap_encerrar(); assert(gfx_snap_iniciar(width,height));

@@ -117,6 +117,7 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, 
 }
 void txt_desenhar(TxtLinha l, float x, float y) { (void)l; (void)x; (void)y; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; lastTxtAlpha = alpha; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float alpha) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; lastTxtAlpha = alpha; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float leading, float alpha, int lines) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)alpha; (void)lines; captureText(s); return leading * 2;
 }
@@ -139,6 +140,17 @@ float plrui_dicas(const char *const *teclas, const char *const *rotulos, int n, 
 void plrui_anel(float cx, float cy, float d, int cinza, Uint32 agora, float a) { (void)cx; (void)cy; (void)d; (void)cinza; (void)agora; (void)a; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
+float gfx_px_por_unidade(void) { return 1.0f; }
+int gfx_snap_ativo(void) { return 0; }
+int gfx_mini_ativo(void) { return 0; }
+int gfx_mini_alvo(GfxMini *m, int w, int h) { (void)m; (void)w; (void)h; return 0; }
+void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc) { (void)m; (void)x0; (void)y0; (void)esc; }
+void gfx_mini_terminar(void) {}
+void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a) { (void)m; (void)r; (void)raioPx; (void)a; }
+void gfx_mini_liberar(GfxMini *m) { (void)m; }
+int layout_modo_mobile(void) { return 0; }
+void menu_avatar_d21(float x, float y, float size, float alpha) { (void)x; (void)y; (void)size; (void)alpha; }
+int txt_largura(TxtEstilo e, const char *s) { (void)e; return s ? (int)strlen(s) * 10 : 0; }
 void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
 void gfx_sem_girar(void) {}
 #undef ponteiro_alvo
@@ -277,8 +289,7 @@ static void testW1WJJAndFocusParity(void) {
 }
 
 static void testMotionContracts(void) {
-  // MV-01: 160ms cubic-bezier(0.2, 0, 0, 1) + 2-row scroll margin + 8 rows/s repeat throttle
-  assert(HUB_MV01_FOCUS_S == 0.160f);
+  // MV-01: mola de foco do app (25) + 2-row scroll margin + 8 rows/s repeat throttle
   assert(HUB_MV01_REPEAT_MS == 125u);
   mockReduced = 0;
   static AioSnapshot s; memset(&s, 0, sizeof s); s.valida = 1; s.configurada = 1; s.addons = 8;
@@ -288,8 +299,8 @@ static void testMotionContracts(void) {
   foco = 1;
   movimento(0.08f);
   float mid = focoDe(1, 0);
-  assert(mid > 0.5f && mid < 1.0f); // fast ease-out cubic-bezier(.2,0,0,1)
-  movimento(0.08f);
+  assert(mid > 0.5f && mid < 1.0f); // mola 25: 86% em 80 ms
+  for (int i = 0; i < 3; i++) movimento(0.08f);
   assert(focoDe(1, 0) == 1.0f);
 
   // Repeat throttling: 2nd repeat within <125ms must not skip rows
@@ -322,20 +333,20 @@ static void testMotionContracts(void) {
   for (int i = 0; i < 40; i++) movimento(0.01f);
   mudar(FILTROS);
   movimento(0.045f);
-  assert(paginaAnterior == FONTES && corpo > 0.4f && corpo < 0.6f);
+  assert(paginaAnterior == FONTES && fabsf(corpo - 0.6f) < 0.01f);
   movimento(0.045f);
-  assert(paginaAnterior == FILTROS && corpo == 0.0f);
+  assert(paginaAnterior == FILTROS && fabsf(corpo - 0.2f) < 0.001f);
   movimento(0.220f);
   assert(paginaAnterior == FILTROS && corpo == 1.0f);
 
   mockReduced = 1;
   mudar(SAUDE);
   movimento(0.03f);
-  assert(paginaAnterior == FILTROS && fabsf(corpo - 0.5f) < 0.01f);
+  assert(paginaAnterior == FILTROS && fabsf(corpo - 0.6f) < 0.01f);
   movimento(0.03f);
-  assert(paginaAnterior == SAUDE && corpo == 0.0f);
+  assert(paginaAnterior == SAUDE && fabsf(corpo - 0.2f) < 0.001f);
   movimento(0.03f);
-  assert(paginaAnterior == SAUDE && fabsf(corpo - 0.5f) < 0.01f);
+  assert(paginaAnterior == SAUDE && fabsf(corpo - 0.6f) < 0.01f);
   movimento(0.03f);
   assert(paginaAnterior == SAUDE && corpo == 1.0f);
 
