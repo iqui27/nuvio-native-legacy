@@ -625,8 +625,9 @@ static const char *FS_COVER =
   "";
 
 // PONTILHADO DOS DEGRADES ESCUROS (OLED; dono, 24/12/2026: "granulado com linhas
-// de degrade nos cantos"). Ruido azul triangular de +-1/255, um por canal: o olho
-// nao acha desenho nele, e a media de cada ponto e a cor exata. NV_ESC = quantas
+// de degrade nos cantos"). Ruido azul uniforme de +-meio nivel, a MENOR dose que
+// devolve a media exata. Vermelho e azul levam o ruido do verde ao contrario: o brilho
+// de um desconta o do outro, e o olho ve brilho, nao cor, num ponto tao pequeno. NV_ESC = quantas
 // vezes os alvos pequenos guardam a cor: 2,5x mais niveis onde o OLED mostra degrau.
 #define NV_ESC "2.5"
 #define NV_ESC_SALA "3.5"   // o teto de luz da sala deixa cada canal abaixo de 0,28
@@ -634,7 +635,7 @@ static const char *FS_COVER =
   "uniform sampler2D uAzul;\n" \
   "vec3 nv_azul(){\n" \
   "  NV_HP vec2 g = gl_FragCoord.xy * 0.015625;\n" \
-  "  return (texture2D(uAzul, g).rgb * 2.0 - 1.0) * (min(uDither, 1.4) / 255.0);\n" \
+  "  return (texture2D(uAzul, g).rgb * 2.0 - 1.0) * (min(uDither, 1.5) * 0.5 / 255.0);\n" \
   "}\n"
 static const char *FS_CORPO[GFX_NMODOS] = {
   // GFX_CARD — arte inteira com cantos e especular no foco (sem zoom nem corte)
@@ -3671,11 +3672,9 @@ static void azulLigar(void) {
   glActiveTexture(GL_TEXTURE4);
   if (!azulTex) {
     static unsigned char px[64 * 64 * 4];
-    for (int i = 0; i < 4096; i++) {   // um canal por deslocamento: ruidos independentes
-      int x = i & 63, y = i >> 6;
-      px[i * 4] = NV_RUIDO_AZUL[i];
-      px[i * 4 + 1] = NV_RUIDO_AZUL[((y + 23) & 63) * 64 + ((x + 41) & 63)];
-      px[i * 4 + 2] = NV_RUIDO_AZUL[((y + 47) & 63) * 64 + ((x + 13) & 63)];
+    for (int i = 0; i < 4096; i++) {   // R e B = o avesso do G
+      px[i * 4 + 1] = NV_RUIDO_AZUL[i];
+      px[i * 4] = px[i * 4 + 2] = (unsigned char)(255 - NV_RUIDO_AZUL[i]);
       px[i * 4 + 3] = 255;
     }
     glGenTextures(1, &azulTex);
