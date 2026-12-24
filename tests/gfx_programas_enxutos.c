@@ -13,6 +13,7 @@
 #include "legfontes.h"
 #include "marco.h"
 #include "perftv.h"
+#include "plracao.h"
 #include "tex_cache.h"
 
 int perftv_enabled = 0, perftv_uploads = 0, perftv_blur = 0, perftv_glass = 0;
@@ -239,6 +240,17 @@ static void cJanela(void) {
   gfx_janela_atual[0] = gfx_janela_atual[1] = 0; gfx_janela_atual[2] = gfx_janela_atual[3] = 1;
 }
 
+// Os veus de leitura do player: rampas de uma tinta so, em pe e deitada.
+static void rampas(void) {
+  const float px[3] = { .2f, .5f, .9f };
+  const unsigned cx[3] = { 0x0A0A0DA6u, 0x0A0A0D6Bu, 0x0A0A0D00u };
+  plrVeuBase(W, H, 540, 0, .45f, .55f, .85f);
+  gfx_degrade((GfxRect){ 0, 0, 1700, 500 }, 0, 1, 3, px, cx);
+}
+static void cRampas(void)     { rampas(); }
+static void cRampasLeve(void) { gfx_definir_efeitos_leves(1); rampas(); gfx_definir_efeitos_leves(0); }
+static void cRampasTela(void) { plrVeuBase(W, H, 520, .3f, .45f, .55f, .85f); }
+
 static unsigned char *pinta(void (*f)(void), unsigned desligadas) {
   unsigned char *b = malloc(W * H * 4);
   assert(b);
@@ -276,6 +288,96 @@ static int caso(const char *nome, void (*f)(void), int tol, long bordaMax) {
   return falhou;
 }
 
+// A PAUSA SOBRE O FURO DO VIDEO. O que a pessoa ve e cor + (1 - alfa) * video: a
+// passada unica contra as tres de antes e contra a conta exata, por nivel da fusao.
+static float gPausa, gPainel, gEsc = 1; static int gDireita;   // gEsc = Tamanho da interface
+static void cPausa(void) {
+  float amb = gPausa > 0 ? 1 - gPainel / gPausa : 0;
+  float ant = gfx_escala_entrar();
+  plrVeuPausa(W / gEsc, H / gEsc, 520 - 120 * amb, GFX_TOK_A(NV_C_VEU_TELA_SOLIDO) * gPainel, .45f + .1f * amb, gPausa, gPainel, gDireita);
+  gfx_escala_sair(ant);
+}
+static unsigned char *pintaFuro(unsigned desligadas, double *ms, double *fill) {
+  unsigned char *b = malloc(W * H * 4);
+  Uint64 t0;
+  assert(b);
+  gfx_var_desligadas = desligadas;
+  gfx_novo_quadro();
+  glClearColor(1, 1, 1, 1);
+  glClear(GL_COLOR_BUFFER_BIT);
+  gfx_furo((GfxRect){ 0, 0, W, H });
+  glFinish();
+  gfx_fill_gpu = 0;
+  t0 = SDL_GetPerformanceCounter();
+  cPausa();
+  glFinish();
+  *ms = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
+  *fill = gfx_fill_gpu;
+  glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, b);
+  return b;
+}
+static void exato(int x, int y, double *cor, double *alfa) {   // cor = tinta 8/255 ja multiplicada
+  float pos[3]; unsigned cv[3];
+  float amb = gPausa > 0 ? 1 - gPainel / gPausa : 0, fy = (y + .5f) / H, dy = H / gEsc - 1080, g = gfx_opacidade_grupo;
+  const double r[2][6] = { { -560, 260 + dy, 1570, 680, .45, .68 }, { 560, 285 + dy, 1744, 640, .35, .62 } };
+  double a, c = 0;
+  plrVeuParadas(W / gEsc, H / gEsc, 520 - 120 * amb, GFX_TOK_A(NV_C_VEU_TELA_SOLIDO) * gPainel, .45f + .1f * amb, .55f * gPausa, .85f * gPausa, pos, cv);
+  a = fy <= pos[0] ? cv[0] : fy <= pos[1] ? cv[0] + ((double)cv[1] - cv[0]) * (fy - pos[0]) / (pos[1] - pos[0])
+      : cv[1] + ((double)cv[2] - cv[1]) * (fy - pos[1]) / (pos[2] - pos[1]);
+  a *= g / 255;
+  for (int i = 0; i < 1 + gDireita && gPainel > .004f; i++) {
+    double u = ((x + .5) / gEsc - r[i][0]) / r[i][2] * 2 - 1, v = ((y + .5) / gEsc - r[i][1]) / r[i][3] * 2 - 1, t = sqrt(u * u + v * v);
+    double e, k, e0 = (int)(166 * gPainel) / 255.0, e1 = (int)(107 * gPainel) / 255.0;
+    if (t >= 1) continue;
+    if (t < r[i][4]) e = e0, k = 1;
+    else if (t < r[i][5]) k = 1 - (t - r[i][4]) / (r[i][5] - r[i][4]), e = e1 + (e0 - e1) * k;
+    else k = (t - r[i][5]) / (1 - r[i][5]), e = e1 * (1 - k);
+    e *= g;
+    c = c * (1 - e) + k * e; a = a + e - a * e;
+  }
+  *cor = c * 8; *alfa = a;
+}
+static int pausa(float a, float painel, int direita, int leve, int dither) {
+  static double soma[3][H / 8][W / 8];
+  unsigned char *v[2];
+  double ms[2], fill[2], piorExato[2] = { 0, 0 }, piorMedia[2] = { 0, 0 };
+  int pior = 0, piorA = 0, falhou, longe = 0, video[2] = { 255, 128 };
+  gPausa = a; gPainel = painel; gDireita = direita; g_dither = (float)dither;
+  gfx_definir_efeitos_leves(leve);
+  v[0] = pintaFuro(~0u, &ms[0], &fill[0]); v[1] = pintaFuro(0, &ms[1], &fill[1]);
+  memset(soma, 0, sizeof soma);
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++) {
+      const unsigned char *p[2] = { v[0] + ((H - 1 - y) * W + x) * 4, v[1] + ((H - 1 - y) * W + x) * 4 };
+      double c, al;
+      exato(x, y, &c, &al);
+      for (int k = 0; k < 2; k++) {
+        double tela[2];
+        for (int i = 0; i < 2; i++) tela[i] = p[i][0] + (255 - p[i][3]) / 255.0 * video[k];
+        for (int i = 0; i < 2; i++) piorExato[i] = fmax(piorExato[i], fabs(tela[i] - (c + (1 - al) * video[k])));
+        if (!k) { soma[2][y / 8][x / 8] += c + (1 - al) * 255; for (int i = 0; i < 2; i++) soma[i][y / 8][x / 8] += tela[i]; }
+        pior = (int)fmax(pior, ceil(fabs(tela[0] - tela[1]) - .01));
+        longe += !k && fabs(tela[0] - tela[1]) > 2.01;
+      }
+      piorA = (int)fmax(piorA, abs(p[0][3] - p[1][3]));
+      for (int i = 0; i < 3; i++) pior = (int)fmax(pior, abs(p[0][i] - p[1][i]));
+    }
+  for (int i = 0; i < 2; i++)
+    for (int y = 0; y < H / 8; y++)
+      for (int x = 0; x < W / 8; x++) piorMedia[i] = fmax(piorMedia[i], fabs(soma[i][y][x] - soma[2][y][x]) / 64);
+  // A media de 8x8 e o que o olho junta: faixa de 8 bits sem pontilhado aparece ali.
+  // As tres passadas somam tres pontilhados: num ponto solto elas fogem da conta exata
+  // ate 4 niveis, a unica no maximo 2,25. Por isso o limite e contra a conta exata.
+  falhou = piorExato[1] > (dither ? 2.25 : 1.9) || (dither && piorExato[1] > piorExato[0]) || piorMedia[1] > (dither ? .85 : 1.05) ||
+           longe > W * H / 50 || fill[1] > 1.001 || fill[0] < 1.3;
+  printf("%s pausa a=%.2f ficha=%.2f dir=%d leve=%d dither=%d esc=%.1f grupo=%.1f | contra as tres: pior=%d alfa=%d >2: %.3f%% | exato %.2f -> %.2f | media 8x8 %.2f -> %.2f | telas %.2f -> %.2f | %.1f -> %.1f ms\n",
+         falhou ? "FALHOU" : "ok", a, painel, direita, leve, dither, gEsc, gfx_opacidade_grupo, pior, piorA, longe * 100.0 / (W * H), piorExato[0], piorExato[1],
+         piorMedia[0], piorMedia[1], fill[0], fill[1], ms[0], ms[1]);
+  gfx_definir_efeitos_leves(0);
+  free(v[0]); free(v[1]);
+  return falhou;
+}
+
 int main(void) {
   SDL_Window *w; SDL_GLContext c;
   int falhou = 0;
@@ -301,7 +403,22 @@ int main(void) {
   gfx_tamanho_alvo(W, H);
   assert(gfx_iniciar());
   for (int i = 0; i < 24; i++) gfx_aquecer();
-  assert(gfx_programas_enxutos() == 13);
+  assert(gfx_programas_enxutos() == 15);
+  gfx_definir_efeitos_leves(1);   // o par do pontilhado leve so e montado onde ele vale
+  for (int i = 0; i < 2; i++) gfx_aquecer();
+  assert(gfx_programas_enxutos() == 16);
+  { static const float nivel[] = { .02f, .1f, .25f, .4f, .5f, .6f, .75f, .9f, 1 };
+    for (int leve = 1; leve >= 0; leve--) {
+      if (!leve) { gfx_definir_efeitos_leves(0); gfx_aquecer(); }
+      for (int d = 0; d < 2; d++)
+        for (unsigned i = 0; i < sizeof nivel / sizeof *nivel; i++) falhou |= pausa(nivel[i], nivel[i], i & 1 || nivel[i] == 1, leve, d);
+      falhou |= pausa(1, 1, 0, leve, 1);
+      falhou |= pausa(1, .6f, 1, leve, 1);   // indo para a tela ambiente
+      falhou |= pausa(1, .15f, 1, leve, 1);
+      gfx_opacidade_grupo = .5f; falhou |= pausa(1, 1, 1, leve, 1); gfx_opacidade_grupo = 1;
+      gEsc = 1.2f; gfx_escala_ui_definir(gEsc); falhou |= pausa(1, 1, 1, leve, 1); falhou |= pausa(.5f, .5f, 1, leve, 1);
+      gEsc = 1; gfx_escala_ui_definir(gEsc);
+    } }
   arte = textura(512, 288); arteAlta = textura(200, 300);
   falhou |= caso("card", cCard, 1, 64);   // quina: a mistura arredonda alfa 254/255
   falhou |= caso("contem", cContem, 0, 0);
@@ -318,6 +435,9 @@ int main(void) {
   falhou |= caso("empurra esq", cEmpurraEsq, 2, 4 * H);
   falhou |= caso("empurra ini", cEmpurraIni, 2, 0);
   falhou |= caso("veu css", cVeuCss, 1, 0);
+  falhou |= caso("rampas", cRampas, 1, 0);
+  falhou |= caso("rampas lv", cRampasLeve, 1, 0);
+  falhou |= caso("rampas tela", cRampasTela, 1, 0);
   falhou |= caso("sombra", cSombra, 1, 64);   // a tabela e de 8 bits
   falhou |= caso("brilho", cBrilho, 1, 0);
   falhou |= caso("arte", cArte, 1, 0);

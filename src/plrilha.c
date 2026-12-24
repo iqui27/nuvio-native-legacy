@@ -254,6 +254,8 @@ void plrilha_titulo(const char *t) { snprintf(titulo, sizeof titulo, "%s", t ? t
 // corpo antigo um quadro inteiro.
 void plrilha_esconder(void) { escondida = 1; temUlt = 0; corpoA = 0.0f; }
 
+int plrilha_relogio_no_ar(void) { return relAntes > 0.01f; }
+
 int plrilha_direita(void) {
   return 1;   // sempre a direita (dono, 03/10)
 }
@@ -804,7 +806,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   PlrIlhaPedido vazio;
   Linha L;
   float alvoW, alvoH, pilH, x, conteudoW, cresce, wAntes, hAntes;
-  int corpo, quer, voltando, d21Pilula, red, liveCanal, liveP0, glemAtivo;
+  int corpo, quer, voltando, d21Pilula, red, liveCanal, glemAtivo;
   PlrPilConteudo novoPil;
   ultQuadro = agora;
   if (dt > 0.1f) dt = 0.1f;
@@ -836,10 +838,9 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   double ringA = 0.0;
   double ringFill = juntosui_anel_carga_player(0u, &ringA);
   int anelAtivo = (ringFill > 0.001 && ringA > 0.001);
-  liveP0 = !escondida && !temPed && !corpo && !anelAtivo && relA <= 0.01f && p0RelA <= 0.01f &&
-           liveCanal && player_visivel() && !player_carregando() &&
-           !player_fonte_falhou() && !player_quer_sair() && ajustes_relogio_ligado();
-  quer = !escondida && (temPed || relA > 0.01f || p0RelA > 0.01f || liveP0 ||
+  // Canal ao vivo segue a regra do filme: com os controles escondidos fica so o
+  // video, sem relogio (dono, 23/12/2026; substitui o repouso ao vivo do Fluxo 05).
+  quer = !escondida && (temPed || relA > 0.01f || p0RelA > 0.01f ||
                         anelAtivo ||
                         central_segurar_progresso(agora) > 0.0f ||
                         (horaAte && (int)(horaAte - agora) > 0));
@@ -848,12 +849,12 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   // pilula apaga no fim do caminho em vez de a folha sumir parada no meio.
   voltando = !quer && !red && !escondida && !corpo && fol.on;
 
-  if (quer || red || escondida || suprimida || temCen || corpo || fol.on || liveCanal) vol.on = 0;
+  if (quer || red || escondida || suprimida || temCen || corpo || fol.on) vol.on = 0;
   else if (vol.antes && !vol.on && W > 0.0f) { vol.on = 1; vol.t = 0.0f; vol.deW = W; }
   vol.antes = temPed && !corpo && A > 0.5f;
 
   if (!temPed && temUlt && corpoA > 0.02f) p = &ult;
-  dsP = p == &vazio && quer && !liveP0 ? desempenho_forma() : DS_DESLIGADO;
+  dsP = p == &vazio && quer ? desempenho_forma() : DS_DESLIGADO;
   pilH = CAB_H;
   d21Pilula = !corpo && dsP == DS_DESLIGADO && !(p->insetEsq > 0.0f);
 
@@ -883,19 +884,13 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     float clockW, leftW;
     horaAgora(hStr, sizeof hStr, NULL, 0, 1);
     clockW = rel_vaga((float)txt_largura(horaEst(), hStr));
-    if (liveP0) {
-      memset(&novoPil, 0, sizeof novoPil);
-      alvoW = REL_PAD + clockW + REL_COLA + REL_PAD;
-      alvoH = CAB_H;
-    } else {
-      // Keep P0 at REL_W with only clock + avatar unless OSD/toast supplies left content.
-      capturarConteudoD21(temPed ? p : NULL, relA > 0.01f || (horaAte && (int)(horaAte - agora) > 0), anelAtivo, &novoPil);
-      leftW = larguraEsquerdaD21(&novoPil);
-      alvoW = (leftW > 0.0f ? 24.0f + leftW + 29.0f : REL_PAD) + clockW + 29.0f + PIL_AVATAR_D + PIL_AVATAR_PAD_D;
-      if (alvoW < PIL_MIN_W) alvoW = PIL_MIN_W;
-      if (liveCanal && novoPil.fim[0] && alvoW < 330.0f) alvoW = 330.0f;
-      alvoH = CAB_H;
-    }
+    // Keep P0 at REL_W with only clock + avatar unless OSD/toast supplies left content.
+    capturarConteudoD21(temPed ? p : NULL, relA > 0.01f || (horaAte && (int)(horaAte - agora) > 0), anelAtivo, &novoPil);
+    leftW = larguraEsquerdaD21(&novoPil);
+    alvoW = (leftW > 0.0f ? 24.0f + leftW + 29.0f : REL_PAD) + clockW + 29.0f + PIL_AVATAR_D + PIL_AVATAR_PAD_D;
+    if (alvoW < PIL_MIN_W) alvoW = PIL_MIN_W;
+    if (liveCanal && novoPil.fim[0] && alvoW < 330.0f) alvoW = 330.0f;
+    alvoH = CAB_H;
 
     if (!pilAtual.ativa && !novoPil.ativa && !pilMorphAtivo) {
       pilAtual = novoPil;
@@ -989,7 +984,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   else A = anim_mola(A, quer ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   // M1: so com o OSD por tras, a capsula sai na opacidade dele (era corte no fim).
   { float osdA = fmaxf(relA, p0RelA);
-    if (osdA > 0.01f && osdA < relAntes && !fol.on && !temPed && !temUlt && !anelAtivo && !liveP0 && !horaAte &&
+    if (osdA > 0.01f && osdA < relAntes && !fol.on && !temPed && !temUlt && !anelAtivo && !horaAte &&
         central_segurar_progresso(agora) <= 0.0f) A = fminf(A, osdA);
     relAntes = osdA; }
   if (fol.trocando && A <= 0.01f) { fol.trocando = 0; W = alvoW; H = alvoH; }
@@ -1084,7 +1079,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     gfx_recorte(R.x, R.y, R.w, R.h);
 
     if (d21Pilula) {
-      float hc = !liveP0 && h > CAB_H ? CAB_H : h;   // a folha ainda encolhendo: a hora fica no lugar
+      float hc = h > CAB_H ? CAB_H : h;   // a folha ainda encolhendo: a hora fica no lugar
       float yc = R.y + hc * 0.5f;
       float avD = PIL_AVATAR_D, avPad = PIL_AVATAR_PAD_D;
       float ax = R.x + R.w - avPad - avD;

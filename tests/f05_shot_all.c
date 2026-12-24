@@ -1294,14 +1294,14 @@ int main(int argc, char **argv) {
     semear_guia(1, 0);
   }
   if (quer("G-11")) {
-    ltvF[0].deCache = 1;
+    ltvF[0].deCache = ltvF[0].semResposta = 1;
     ltvF[0].saude = LTV_SAUDE_FORA;
     ltvF[0].atualizada = (long long)(shot_agora - 83 * 60);
     base_guia("grade");
     gv_zone = 7;
     focus = 1710;
     captura_guia(w, dir, "G-11", 40);
-    ltvF[0].deCache = 0;
+    ltvF[0].deCache = ltvF[0].semResposta = 0;
     ltvF[0].saude = LTV_SAUDE_OK;
     ltvF[0].atualizada = (long long)(shot_agora - 240);
   }

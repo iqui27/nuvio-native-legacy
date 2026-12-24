@@ -159,7 +159,7 @@ void stream_audioext_entrada(const Stream *s, AudioExtEntrada *e) {
   e->temUrl = !!s->url[0];
   e->codec = s->altura;
   e->canais = 6;
-  e->cache = 1;
+  e->cache = s->foraCache ? -1 : 1;
   e->nIdiomas = 1;
   snprintf(e->idiomas[0], sizeof e->idiomas[0], "%.7s", s->provedor);
 }
@@ -188,6 +188,8 @@ void video_escolher_audio_arquivo(int i) {
 
 /* --- Drawing boundary: what the island asked and what its body wrote ------ */
 static char textos[256][160];
+static TxtEstilo textosF[256];
+static float textosA[256];      /* how much of glass-fg it was drawn with (txt_desenhar_alpha), 0..1 */
 static int textosN;
 static PlrIlhaPedido pedido;
 static int pedidos;
@@ -197,15 +199,26 @@ static PonteiroAlvo alvos[32];
 static int nAlvos;
 /* plrilha.c draws the body below the top margin (31) and clock (64). */
 #define CORPO_Y 95.0f
-static void limparDesenho(void) { textosN = 0; }
+static GfxRect icones[128];
+static int iconesN;
+static void limparDesenho(void) { textosN = 0; iconesN = 0; }
+static int textoDe(const char *t) {
+  for (int i = 0; i < textosN; i++) if (!strcmp(textos[i], t)) return i;
+  return -1;
+}
 static int viu(const char *sub) {
   for (int i = 0; i < textosN; i++) if (strstr(textos[i], sub)) return 1;
   return 0;
 }
 TxtLinha txt_linha(TxtEstilo fonte, const char *t, int r, int g, int b, int a) {
-  (void)fonte; (void)r; (void)g; (void)b; (void)a;
-  if (textosN < 256 && t) snprintf(textos[textosN++], sizeof textos[0], "%s", t);
-  TxtLinha l = { 0 }; l.w = t ? (int)strlen(t) * 10 : 0; l.h = 24; return l;
+  TxtLinha l = { 0 };
+  (void)r; (void)g; (void)b; (void)a;
+  if (textosN < 256 && t) {
+    snprintf(textos[textosN], sizeof textos[0], "%s", t);
+    textosF[textosN] = fonte; textosA[textosN] = 0;
+    l.corR = (unsigned char)r; l.ph = ++textosN;
+  }
+  l.w = t ? (int)strlen(t) * 10 : 0; l.h = 24; return l;
 }
 TxtLinha txt_linha_corta(TxtEstilo fonte, const char *t, int r, int g, int b, int a, float maxW) {
   (void)maxW; return txt_linha(fonte, t, r, g, b, a);
@@ -297,6 +310,7 @@ void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return escala; }
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) {
+  if (iconesN < 128) icones[iconesN++] = r;
   if (nome && !strcmp(nome, "aj_volume-2")) viuIconeVolOk = 1;
   if (nome && !strcmp(nome, "pl_volume-2")) viuIconeVolRuim = 1;
 }
@@ -333,6 +347,7 @@ int modonoite_capacidade(void) { static int z; return z; }
 int modonoite_suportado(void) { static int z; return z; }
 int player_aberto(void) { static int z; return z; }
 int player_indice(void) { static int z; return z; }
+void player_legenda_sobre_veu(void) { }
 VideoLegendaEstilo * player_leg_estilo(void) { static VideoLegendaEstilo z; return &z; }
 void player_leg_estilo_mudou(void) { }
 int player_leg_estilo_restaurar(void) { static int z; return z; }
@@ -373,7 +388,9 @@ GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
   return (GfxRecorteAnt){0};
 }
 void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
-void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { }
+void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
+  if (l.ph > 0 && l.ph <= textosN) textosA[l.ph - 1] = alpha * l.corR / (float)((NV_C_GLASS_FG >> 24) & 255u);
+}
 int txt_largura(TxtEstilo estilo, const char *s) { static int z; return z; }
 TxtLinha txt_linha_corta_familia(TxtEstilo estilo, const char *s, int r, int g, int b, int a, float maxW, TxtFamilia familia) { (void)familia; return txt_linha_corta(estilo, s, r, g, b, a, maxW); }
 int vel_passo(int cent, int dir) { static int z; return z; }
@@ -600,6 +617,18 @@ int main(void) {
         "the island draws the page (corpoExt: the two versions' rows), not the audio rows");
   CHECA(fabsf(pedido.h - alturaExt()) < 0.5f, "the island is sized for the page (alturaExt %.1f, asked %.1f)", alturaExt(), pedido.h);
   OK("1. OK on the row opens the page and the island draws and sizes it");
+  /* 1b. The version that is not cached: under the cached one, never under the text floor
+   * (DESIGN.md: secondary glass-fg-66, metadata glass-fg-55; the provider's name and the detail). */
+  { sources[2].foraCache = 1;
+    extMontar(1); quadro();
+    int ok = textoDe("Library 1080p PL"), fora = textoDe("Torrentio 1080p PL");
+    CHECA(ok > 0 && fora > 0, "both versions are drawn");
+    CHECA(textosA[ok] >= .655f && textosA[ok - 1] >= .655f, "cached: label %.2f, detail %.2f", textosA[ok], textosA[ok - 1]);
+    CHECA(textosA[fora] >= .545f && textosA[fora - 1] >= .545f, "not cached: label %.2f, detail %.2f", textosA[fora], textosA[fora - 1]);
+    CHECA(textosA[fora] < textosA[ok] && textosA[fora - 1] < textosA[ok - 1], "not cached stays under cached");
+    sources[2].foraCache = 0;
+    extMontar(1); quadro();
+    OK("1b. contrast of the rows that are not cached"); }
 
   /* 2. UP/DOWN reach the page; OK picks the focused version. */
   { int linhas = exLinN, f0 = exFoco;
@@ -626,6 +655,23 @@ int main(void) {
   faixas_abrir_em(0);
   quadro();
   CHECA(focarLinha(FXA_SINC, NULL), "the Audio sync row is on the sheet while the other audio plays");
+  quadro();
+  if (!telefoneui_ativo()) {
+    /* 3a. Audio sync and Match automatically in the style of the rows around them. */
+    const char *nomes[] = { "Audio sync", "Match automatically" };
+    for (int j = 0; j < 2; j++) {
+      int t = textoDe(nomes[j]);
+      if (t < 0) { CHECA(TV_AUDIO && j, "%s is on the sheet", nomes[j]); continue; }
+      CHECA(textosF[t] == TXT_VOD_22M || textosF[t] == TXT_VOD_22B, "%s: compact name", nomes[j]);
+    }
+    CHECA(focoDesenhado.h == AU_FAIXA_H, "the row has the height of the others");
+    { int achou = 0;
+      for (int j = 0; j < iconesN; j++)
+        if (icones[j].w == 24.0f && icones[j].x == focoDesenhado.x + 16.0f &&
+            icones[j].y == focoDesenhado.y + (AU_FAIXA_H - 24.0f) * .5f) achou = 1;
+      CHECA(achou, "Audio sync: 24 px icon, 16 px from the row's edge"); }
+    OK("3a. sync rows in the compact style");
+  }
   { int antes = audioext_offset_ms();
     tecla(SDLK_RETURN);
     CHECA(sincEd, "OK on Audio sync opens the editor");

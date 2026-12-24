@@ -691,6 +691,25 @@ int main(void) {
   player_restaurar();player_minimizar_para_guia(0,0,NV_TELA_W,NV_TELA_H);guia_adotar_canal("gap-late");
   {GVCh *f=gv_focus();CHECK(!strcmp(screen,"grade")&&gv_zone==0&&gv_lin==1&&f&&!strcmp(f->id,"gap-late"),
     "returning from the player keeps the delayed-schedule grid row");}
+  /* Zapping through the mini guide changes the channel without the grid: Back
+   * must land on the channel on air, dropping the filter that hides it. */
+  gv_zone=5;focus=1104;gv_tfoc=time(NULL)+3600;
+  {CatItem tv2={.tipo="channel",.imdb="gap-far",.titulo="gap-far"};
+   cat_definir(&tv2,1);player_abrir(0,NULL);player_marcar_canal(&tv2);}
+  player_restaurar();player_minimizar_para_guia(0,0,NV_TELA_W,NV_TELA_H);guia_adotar_canal("gap-far");
+  {GVCh *f=gv_canal_focado();CHECK(gv_zone==0&&focus==-1&&!gv_tfoc&&f&&!strcmp(f->id,"gap-far"),
+    "Back after a mini guide zap focuses the channel on air");}
+  snprintf(gv_grupo,sizeof gv_grupo,"%s",GV_FAV);gv_lin=0;gv_snap_force=1;gv_snapshot();
+  guia_adotar_canal("gap-late");
+  {GVCh *f=gv_canal_focado();CHECK(!gv_grupo[0]&&f&&!strcmp(f->id,"gap-late"),
+    "a filter without the channel on air yields to it");}
+  snprintf(screen,sizeof screen,"cartoes");snprintf(gv_pagina,sizeof gv_pagina,"cartoes");
+  gv_zone=6;gd_cart_lado=0;gv_card=0;gv_lin=gd_cart_lin=0;gv_off=0;gv_snap_force=1;gv_snapshot();
+  guia_adotar_canal("gap-far");
+  {GVCh *f=gv_canal_focado();CHECK(gv_zone==6&&gd_cart_lado&&f&&!strcmp(f->id,"gap-far"),
+    "Cards also focus the channel on air");}
+  gd_cart_lado=0;gd_cart_lin=0;
+  snprintf(screen,sizeof screen,"grade");snprintf(gv_pagina,sizeof gv_pagina,"grade");
   player_encerrar();
   {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
   /* Controle na grade atrasada: DIREITA primeiro foca o primeiro programa

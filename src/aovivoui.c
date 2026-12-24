@@ -39,6 +39,7 @@
 #include "relogiocap.h"
 #include "menu.h"
 #include "idioma.h"
+#include "plracao.h"
 #include "plrui.h"
 #include "plrilha.h"
 #include "telefoneui.h"
@@ -575,8 +576,9 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
   if (e->temAgora && e->agoraFim > agoraT)
     plrilha_relogio(a, (double)(e->agoraFim - agoraT));
 
-  // Sombra inferior unica (0, 560, 1920, 520): sem vidro nem passadas de blur no OSD.
-  gfx_veu_css((GfxRect){ 0.0f, NV_TELA_H - 520.0f, NV_TELA_W, 520.0f }, 0, 1.25f, 1.0f, 0.85f * a);
+  // A sombra inferior e a do OSD do filme (plrVeuBase, M1): a rampa antiga dava 22%
+  // atras do titulo e ele sumia sobre imagem clara. Sem vidro nem blur no OSD.
+  plrVeuBase(NV_TELA_W, NV_TELA_H, 540.0f, 0.0f, 0.45f, 0.55f * a, 0.85f * a);
 
   // --- BLOCO DO PROGRAMA E CANAL (96, 706, 1728, 176) -----------------------
   { const char *tit = (e->temAgora && e->agoraTit[0]) ? e->agoraTit

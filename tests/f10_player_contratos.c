@@ -1135,6 +1135,7 @@ void glem_aviso_curto(const char *t) { (void)t; }
 #include "tex_cache.h"
 #include <SDL2/SDL.h>
 
+float gfx_opacidade_grupo = 1.0f;
 float gfx_tex_aspect_atual = 0.0f;
 static int t_noPlayer = 1;
 static int t_travaBloq = 1;

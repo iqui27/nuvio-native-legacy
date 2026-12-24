@@ -141,7 +141,28 @@ static void gd_relogio_cresce(float dir,float k,int fio_depois){(void)k;(void)fi
 static int gd_vivo_fixture;
 static int gd_status_vivo(void){return gv_is(screen)&&!gv_sports()&&gv_total_n>0&&(guia_preview_no_ar()||gd_vivo_fixture);}
 #define GD_CAP16 txt_papel_vod(NV_TXT_CAPTION_SIZE,NV_TXT_CAPTION_WEIGHT)
-static float gd_vivo_w(void){return 8+8+gd_larg(GD_CAP16,i18n("Prévia ao vivo"))+12+gd_larg(GD_CAP16,"·")+12;}
+/* A previa pedida que ainda nao tem imagem: a capsula diz o canal e
+ * «Sintonizando…», como a ilha do player na tela cheia. */
+static int gd_sintonizando(void){return gv_is(screen)&&!gv_sports()&&gv_total_n>0&&!gd_vivo_fixture&&player_mini_no_guia_ativo()&&!guia_preview_no_ar();}
+/* O texto do segmento: o atual e o que sai na troca (fusao no lugar, a largura
+ * vai da antiga para a nova). `teto` deixa a fileira de abas em paz. */
+typedef struct{char nome[96];int sint;}GDCapsTxt;
+static GDCapsTxt gd_caps_txt,gd_caps_ant;static float gd_caps_w0,gd_caps_teto=420;static Uint32 gd_caps_tt;static int gd_caps_troca;
+static float gd_caps_nome_w(const GDCapsTxt *t){
+  if(!t->nome[0])return 0;
+  return fminf(gd_larg(GD_CAP16,t->nome),fmaxf(80,gd_caps_teto-gd_larg(GD_CAP16,"·")-16-gd_larg(GD_CAP16,i18n("Sintonizando…"))));
+}
+static float gd_caps_tw(const GDCapsTxt *t){
+  if(!t->sint)return gd_larg(GD_CAP16,i18n("Prévia ao vivo"));
+  float n=gd_caps_nome_w(t);
+  return (n>0?n+16+gd_larg(GD_CAP16,"·"):0)+gd_larg(GD_CAP16,i18n("Sintonizando…"));
+}
+static float gd_caps_seg_w(float tw){return 8+8+tw+12+gd_larg(GD_CAP16,"·")+12;}
+static float gd_caps_tk(double ms){return !gd_caps_troca||gv_reduzir_movimento()?1:(float)f05_sat((double)(SDL_GetTicks()-gd_caps_tt)/ms);}
+static float gd_vivo_w(void){
+  float w=gd_caps_seg_w(gd_caps_tw(&gd_caps_txt)),k=gd_caps_tk(200);
+  return k<1?(float)f05_mix(gd_caps_w0,w,f05_bez_y(k,0.22,1.0,0.36,1.0)):w;
+}
 /* VM16 (OJeZm): o segmento «• Prévia ao vivo ·» entra e sai pela esquerda,
  * borda direita travada em x1872. Largura em 200 ms (.22,1,.36,1), a partir
  * da largura atual quando o sentido inverte; o segmento em 120 ms ease-out;
@@ -162,7 +183,16 @@ static float gd_caps_a_em(Uint32 agora){
 /* Progresso da largura (0 so relogio, 1 com o segmento); troca de alvo
  * retoma da pose atual, sem salto. */
 static float gd_caps_p(void){
-  Uint32 agora=SDL_GetTicks();int alvo=gd_status_vivo();
+  Uint32 agora=SDL_GetTicks();int sint=gd_sintonizando(),alvo=gd_status_vivo()||sint;
+  if(alvo){   /* de saida ele guarda o texto que tinha */
+    GDCapsTxt t={.sint=sint};
+    if(sint)snprintf(t.nome,sizeof t.nome,"%s",player_titulo_canal());
+    if(t.sint!=gd_caps_txt.sint||strcmp(t.nome,gd_caps_txt.nome)){
+      float w0=gd_vivo_w();
+      gd_caps_troca=gd_caps.ok&&gd_caps_p_em(agora)>.01f;
+      gd_caps_w0=w0;gd_caps_tt=agora;gd_caps_ant=gd_caps_txt;gd_caps_txt=t;
+    }
+  }
   if(!gd_caps.ok){gd_caps.ok=1;gd_caps.alvo=alvo;gd_caps.p0=gd_caps.a0=(float)alvo;gd_caps.t0=gd_caps.pulso0=agora;}
   else if(alvo!=gd_caps.alvo){
     gd_caps.p0=gd_caps_p_em(agora);gd_caps.a0=gd_caps_a_em(agora);
@@ -177,6 +207,21 @@ static float gd_caps_pulso(void){
 static GfxRect gd_capsula(void){
   float w=GD_REL_PAD+gd_rel_w()+GD_REL_PAD+gd_vivo_w()*gd_caps_p();
   return (GfxRect){GD_CAPS_R-w,GD_CAPS_Y,w,GD_CAPS_H};
+}
+/* Um texto do segmento na pose final dele: `fim` e a borda esquerda do «·». */
+static void gd_caps_texto(const GDCapsTxt *t,float fim,float cy,float a){
+  if(a<=.002f)return;
+  float x=fim-12-gd_caps_tw(t),y=cy-gd_caixa(GD_CAP16)*.5f,og=gfx_opacidade_grupo;
+  gfx_opacidade_grupo=og*a;
+  if(t->sint)plrui_respira(x-12,cy,8,SDL_GetTicks(),1);
+  else gd_cor((GfxRect){x-16,cy-4,8,8},4,NV_C_STATUS_RED,gd_caps_pulso());
+  if(t->sint&&t->nome[0]){
+    float n=gd_caps_nome_w(t);
+    gd_tx(GD_CAP16,t->nome,NV_C_GLASS_FG,x,y,n+1);x+=n+8;
+    x+=gd_tx(GD_CAP16,"·",NV_C_GLASS_FG_45,x,y,20)+8;
+  }
+  gd_tx(GD_CAP16,i18n(t->sint?"Sintonizando…":"Prévia ao vivo"),NV_C_GLASS_FG_88,x,y,400);
+  gfx_opacidade_grupo=og;
 }
 static int gd_ilha_aberta(void);
 static int mv_ilha_aberta(void);
@@ -193,12 +238,12 @@ static void gd_capsula_desenhar(void){
   if(seg>.002f){
     /* O segmento fica na pose final (a partir do relogio) e a borda esquerda
      * da capsula o recorta enquanto ela cresce. */
-    float x=GD_CAPS_R-(GD_REL_PAD+gd_rel_w()+GD_REL_PAD+gd_vivo_w())+GD_REL_PAD,cy=GD_REL_YC,ch=gd_caixa(GD_CAP16);
+    float cy=GD_REL_YC,ch=gd_caixa(GD_CAP16),fim=GD_CAPS_R-GD_REL_PAD-gd_rel_w()-12-gd_larg(GD_CAP16,"·"),k=gd_caps_tk(GD_CAPS_SEG_MS);
     float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*seg;
     GfxRecorteAnt clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);
-    gd_cor((GfxRect){x,cy-4,8,8},4,NV_C_STATUS_RED,gd_caps_pulso());x+=16;
-    x+=gd_tx(GD_CAP16,i18n("Prévia ao vivo"),NV_C_GLASS_FG_88,x,cy-ch*.5f,200)+12;
-    gd_tx(GD_CAP16,"·",NV_C_GLASS_FG_45,x,cy-ch*.5f,20);
+    if(k<1)gd_caps_texto(&gd_caps_ant,fim,cy,1-k);
+    gd_caps_texto(&gd_caps_txt,fim,cy,k);
+    gd_tx(GD_CAP16,"·",NV_C_GLASS_FG_45,fim,cy-ch*.5f,20);
     gfx_recorte_voltar(clip);gfx_opacidade_grupo=og;
   }
   gd_relogio(r.x+r.w,1);
@@ -207,11 +252,10 @@ static void gd_capsula_desenhar(void){
 /* --- fundo: o video em tela cheia e o veu que da leitura ao herói ----------- */
 /* Harness: a arte declarada no lugar do plano de video (o host nao decodifica). */
 static GLuint gd_video_fixture;static float gd_video_fixture_asp=16.0f/9.0f;
-static void gd_video(void){
+/* So pintura: a cena parada (gfx_cena_parada) chama isto todo quadro, sem pintar. */
+static void gd_video_pintar(void){
   GfxRect tela={0,0,NV_TELA_W,NV_TELA_H};
   int vivo=guia_preview_no_ar();
-  player_mini_guia_preencher(1);
-  if(player_mini_no_guia_ativo())player_mini_no_guia(tela.x,tela.y,tela.w,tela.h);
   /* Esportes e Match Center ficam sobre $glass-bg liso: o video aparece so no
    * quadro da propria pagina, que abre o furo dele por cima. */
   if(!strncmp(gv_overlay()?gv_pagina:screen,"esportes-",9)){gd_cor(tela,0,NV_C_GLASS_BG,1);return;}
@@ -230,6 +274,28 @@ static void gd_video(void){
   /* $flow00-hero-scrim: escuro embaixo e a esquerda, o video livre no alto direito. */
   gfx_rect(tela,0,GFX_VEU_CSS,0,0,1.0f,0,GFX_TOK_RGB(NV_C_FLOW00_HERO_SCRIM_95),GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95));
   gfx_rect(tela,0,GFX_VEU_CSS,0,2,.76f,0,GFX_TOK_RGB(NV_C_FLOW00_HERO_SCRIM_95),1.0f);
+}
+
+/* A dock parada sai de uma copia: o vidro e o degrade dela sao os mesmos pixels ate ela
+ * andar. Com video, junto com o furo e os veus; sem ele o fundo e so um clear, e a copia
+ * e do tamanho da dock. Quem pinta e a cena; o gd_pagina deste quadro (gv_screen) pula o
+ * painel, e so ele: a Grade que sai para outra tela redesenha a dock inteira. */
+static int gd_doca_na_cena;
+static void gd_painel(GfxRect r,float raioPx,int folha,float a);
+static void gd_cena_fundo(void *u){(void)u;gd_video_pintar();}
+static void gd_cena_doca(void *d){gd_painel(*(GfxRect*)d,GD_RAIO,0,1);}
+static void gd_cena_tudo(void *d){gd_video_pintar();gd_cena_doca(d);}
+/* O gd_video_pintar e um clear so (cor chapada, ou o furo com o Guia vazio). */
+static int gd_fundo_liso(void){return !gv_total_n||(!guia_preview_no_ar()&&!gd_video_fixture);}
+static void gd_video(const GfxRect *doca){
+  player_mini_guia_preencher(1);
+  if(player_mini_no_guia_ativo())player_mini_no_guia(0,0,NV_TELA_W,NV_TELA_H);
+  gd_doca_na_cena=doca!=NULL;
+  if(doca&&gd_fundo_liso())gfx_cena_parada(GFX_CENA_DOCA,gd_cena_fundo,gd_cena_doca,(void*)doca);
+  else if(doca)gfx_cena_parada(GFX_CENA_DOCA,NULL,gd_cena_tudo,(void*)doca);
+  else if(guia_preview_no_ar()&&gv_total_n&&strncmp(gv_overlay()?gv_pagina:screen,"esportes-",9))
+    gfx_cena_parada(GFX_CENA_FUNDO,NULL,gd_cena_fundo,NULL);
+  else gd_video_pintar();
 }
 
 /* --- cabecalho: Guia TV + abas + capsula ----------------------------------- */
@@ -276,6 +342,7 @@ static void gd_cabecalho(void){
   /* Tela estreita (retrato): as abas sem foco nem selecao ficam so no icone
    * para nao invadir a capsula do relogio. Na TV a fileira inteira cabe. */
   float total=x;for(int i=0;i<4;i++)total+=46+gd_larg(GD_BODYL,gd_ctx(nomes[i]))+16+vao;
+  gd_caps_teto=fmaxf(80,fminf(420,GD_CAPS_R-GD_REL_PAD-gd_rel_w()-GD_REL_PAD-gd_caps_seg_w(0)-GD_CAB_DIR-16-total));
   int compacta=total>gd_capsula().x-GD_CAB_DIR-16;
   GfxRect abas[4];
   {float ax=x;for(int i=0;i<4;i++){
@@ -988,6 +1055,21 @@ static void gd_filtro_vazio(GfxRect d,int saindo){
   if(gd_vazio_fav)gd_tx(GD_BODY,i18n("Segure OK num canal · opções do canal"),NV_C_GLASS_FG_88,x,y+46,w);
   gd_pilula(GD_ID_VER_TODOS,"aj_tv",i18n("Todos os canais"),x,y+91,56,0);
 }
+/* Subtitulo da faixa de erro. A hora sozinha so vale para hoje: «as 17:04»
+ * lido as 15:58 e de ontem, entao o dia entra na frente dela. */
+static void gd_grade_salva(char *dst,size_t n,time_t quando,time_t agora){
+  static const char *const DIA[7]={"dom","seg","ter","qua","qui","sex","sáb"};
+  char hh[16],dia[24];struct tm q,a;
+  if(quando<=0||!localtime_r(&quando,&q)||!localtime_r(&agora,&a)){snprintf(dst,n,"%s",i18n("Exibindo a grade salva"));return;}
+  hora_tela_t(hh,sizeof hh,quando);
+  struct tm dq=q,da=a;dq.tm_hour=da.tm_hour=12;dq.tm_min=dq.tm_sec=da.tm_min=da.tm_sec=0;dq.tm_isdst=da.tm_isdst=-1;
+  long dias=lround(difftime(mktime(&da),mktime(&dq))/86400.0);
+  if(dias<=0){snprintf(dst,n,i18n("Exibindo a grade salva às %s"),hh);return;}
+  if(dias==1)snprintf(dia,sizeof dia,"%s",i18n("ontem"));
+  else if(dias<7)snprintf(dia,sizeof dia,"%s",i18n(DIA[q.tm_wday]));
+  else snprintf(dia,sizeof dia,"%02d/%02d",q.tm_mday,q.tm_mon+1);
+  snprintf(dst,n,"%s · %s %s",i18n("Exibindo a grade salva"),dia,hh);
+}
 /* Faixa dentro da dock (Smart Pin ou erro de fonte), 72 px, raio 20. */
 static void gd_faixa_desenhar(GfxRect d){
   int tipo=gd_faixa_tipo,viva=gd_faixa()==tipo;float og=gfx_opacidade_grupo,a=gd_faixa_alfa();
@@ -1002,8 +1084,7 @@ static void gd_faixa_desenhar(GfxRect d){
     icone="aj_wifi-off";
     if(viva)snprintf(t,sizeof t,i18n("%s não respondeu"),f.nome);
     if(!viva){}
-    else if(f.atualizada){char hh[16];hora_tela_t(hh,sizeof hh,(time_t)f.atualizada);snprintf(s,sizeof s,i18n("Exibindo a grade salva às %s"),hh);}
-    else snprintf(s,sizeof s,"%s",i18n("Exibindo a grade salva"));
+    else gd_grade_salva(s,sizeof s,(time_t)f.atualizada,time(NULL));
     b1=i18n("Tentar novamente");i1="aj_rotate-ccw";id1=1710;b2=i18n("Diagnóstico");i2="aj_activity";id2=1711;
   }else{
     GVCh *c=gd_sugerido();
@@ -1627,6 +1708,17 @@ static void gd_corpo_trocar(GfxRect d){
   gfx_opacidade_grupo=og*gd_troca_entra(&gd_troca_cart);
   gd_corpo(d);gfx_opacidade_grupo=og;
 }
+/* A dock pode ser pintada junto do fundo, ANTES do heroi: parada, opaca, sem troca de
+ * pagina no meio e sem o heroi por baixo dela. No material solido sobre fundo liso ela ja
+ * e uma camada so: a copia nao tiraria nada. */
+static int gd_doca_parada_na_cena(int vm5,GfxRect *d){
+  if(!gfx_cena_ligada||vm5||gfx_opacidade_grupo!=1||gv_pag_t<1||gv_pag_ms<80||g5_sai_ms<80
+     ||gv_pag_copia_ms<80||strcmp(gv_pag_ult,gv_overlay()?gv_pagina:screen)
+     ||!strncmp(gv_pag_ult,"esportes-",9)||gd_doca_opcoes.alfa!=1||gd_doca_opcoes_movendo()
+     ||gd_doca_t5_oculta_visual()||(!ajustes_vidro()&&gd_fundo_liso()))return 0;
+  *d=gd_doca();
+  return d->y>=GD_TOPO_BAIXA||gd_vazio()||gd_cat_mix>=1||gd_heroi_alfa()<=.01f;
+}
 static void gd_pagina(int folha_fechando){
   /* T4: heroi usa f05_t4_heroi_alfa(B(p)) no normal e fade 120 ms no reduzido;
    * a dock permanece em opacidade 1.0 no movimento reduzido (G-02). */
@@ -1648,7 +1740,7 @@ static void gd_pagina(int folha_fechando){
     gfx_material_tv_regional(d,GD_RAIO/d.h,GFX_MAT_ILHA,1,gd_doca_opcoes.ocultar||folha_fechando);
     gfx_vidro_sem_aro=aro;
     gd_painel_cor(d,GD_RAIO,0,1);
-  }else gd_painel(d,GD_RAIO,0,1);
+  }else if(!gd_doca_na_cena)gd_painel(d,GD_RAIO,0,1);
   int ponteiro=gd_sem_ponteiro;
   int sem_input=gd_doca_opcoes_sem_input();
   gd_sem_ponteiro=ponteiro||sem_input;

@@ -65,6 +65,11 @@ import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import java.io.InterruptedIOException
 import java.util.concurrent.atomic.AtomicInteger
 
+// Retomada so com percentual (centesimos de ponto) em ms, com a mesma regra do
+// player.c: ate o piso o filme comeca do inicio (0), numa carga so.
+internal fun pontoDaFracao(duracaoMs: Long, fracao: Int, pisoMs: Int): Long =
+    (duracaoMs * fracao / 10000L).let { if (it > pisoMs) it else 0L }
+
 // Player do Nuvio no Android TV: Media3 ExoPlayer numa SurfaceView ATRAS da
 // SDLSurface (o C abre um furo transparente por onde ela aparece, ver
 // src/video_android.c). Mesma ABI do host .NET do .tpk (tizen-tpk/Video.cs):
@@ -208,6 +213,8 @@ object NvPlayer {
     @JvmStatic external fun nativeErroTexto(texto: String)
     @JvmStatic external fun nativeAudioLog(texto: String)
     @JvmStatic external fun nativeRetomada(geracao: Int, aceita: Int)
+    // Piso da retomada em ms (PLAYER_RETOMAR_MIN_SEG, player.h): o numero mora so no C.
+    @JvmStatic external fun nativeRetomarMinMs(): Int
     @JvmStatic external fun nativeFitPassiva(rede: Long, geracao: Int, origem: String, kbps: IntArray, fimMs: Long)
     @JvmStatic external fun nativeAudioPcm(pcm: ShortArray, n: Int, ptsUs: Long)
     @JvmStatic external fun nativeAudioEstado(fmt: Int)
@@ -781,6 +788,7 @@ object NvPlayer {
         var analitico: AnalyticsListener? = null
         @Volatile var fracaoPendente = if (inicioMs <= 0) fracao else 0
         @Volatile var inicioAceito = false
+        @Volatile var doInicio = false   // o percentual caiu ate o piso: pronto em 0, sem ponto aplicado
         @Volatile var posicaoFonteMs = inicioMs.toLong()
         @Volatile var duracaoFonteMs = C.TIME_UNSET
         @Volatile var fonteBusca = false
@@ -887,15 +895,16 @@ object NvPlayer {
                     if (p.isCurrentMediaItemLive) { s.fracaoPendente = 0; return }
                     val d = p.duration
                     if (d == C.TIME_UNSET || d <= 1000L || !p.isCurrentMediaItemSeekable) return
-                    val f = s.fracaoPendente
+                    val alvo = pontoDaFracao(d, s.fracaoPendente, nativeRetomarMinMs())
                     s.fracaoPendente = 0
-                    try { p.seekTo(d * f / 10000L); s.inicioAceito = true }
+                    if (alvo <= 0L) { s.doInicio = true; return }
+                    try { p.seekTo(alvo); s.inicioAceito = true }
                     catch (e: Exception) { Log.w(TAG, "preparo: retomada recusada: $e") }
                 }
                 override fun onPlaybackStateChanged(state: Int) {
                     if (!preparoAtual(s)) return
                     if (state == Player.STATE_READY) {
-                        if (s.fracao > 0 && !s.inicioAceito) {
+                        if (s.fracao > 0 && !s.inicioAceito && !s.doInicio) {
                             publicarPreparo(s, -1)
                             soltarPreparo()
                         } else publicarPreparo(s, 2)
@@ -981,11 +990,13 @@ object NvPlayer {
                 if (preparoAtual(s)) { publicarPreparo(s, -1); soltarPreparo() }
             }
         }
+        // true: o ponto e o comeco, que o periodo preliminar ja carrega; segue nele.
         fun retomar(mediaSource: PreloadMediaSource): Boolean {
             val d = s.duracaoFonteMs
             if (!s.fonteBusca || d == C.TIME_UNSET || d <= 1000L) { falhou(); return false }
-            s.posicaoFonteMs = d * s.fracaoPendente / 10000L
+            s.posicaoFonteMs = pontoDaFracao(d, s.fracaoPendente, nativeRetomarMinMs())
             s.fracaoPendente = 0
+            if (s.posicaoFonteMs <= 0L) { s.doInicio = true; return true }
             s.inicioAceito = true
             s.faixasFonteProntas = false
             // The preliminary progressive period has read the container. Stop
@@ -1001,7 +1012,7 @@ object NvPlayer {
             }
             override fun onTracksSelected(mediaSource: PreloadMediaSource): Boolean {
                 if (!preparoAtual(s)) return false
-                if (s.fracaoPendente > 0) return retomar(mediaSource)
+                if (s.fracaoPendente > 0 && !retomar(mediaSource)) return false
                 s.faixasFonteProntas = true
                 if (s.inicioMs > 0) s.inicioAceito = s.fonteBusca
                 return true
@@ -1072,7 +1083,7 @@ object NvPlayer {
                 s.idiomaAudio == idiomaAudio && doadorProximo == null &&
                 r.stereoDownmix == nativeStereoDownmix() &&
                 s.buffer == bufferPreset && s.cacheMb == cacheMbPedido && (!r.construido() || r.p.playerError == null) &&
-                (f == 0 || s.inicioAceito || s.fracaoPendente > 0)) {
+                (f == 0 || s.inicioAceito || s.doInicio || s.fracaoPendente > 0)) {
                 preparo = null
                 if (r.construido()) {
                     s.ouvinte?.let { r.p.removeListener(it) }
@@ -2934,8 +2945,13 @@ object NvPlayer {
         }
         val d = p.duration
         if (d == C.TIME_UNSET || d <= 1000L || !p.isCurrentMediaItemSeekable) return
-        val alvo = d * f / 10000L
+        val alvo = pontoDaFracao(d, f, nativeRetomarMinMs())
         fracaoPendente = 0
+        if (alvo <= 0L) {
+            // A abertura ja esta no comeco: nenhum seek aqui, e o ack "sem ponto" evita o do C.
+            Log.i(TAG, "[player] retomada na preparacao: ${f / 100}.${"%02d".format(f % 100)}% de ${d} ms nao passa do piso; comeca do inicio")
+            confirmarRetomada(geracaoNative, false); return
+        }
         try {
             p.seekTo(alvo)
             Log.i(TAG, "[player] retomada na preparacao: ${alvo} ms de ${d} ms (${f / 100}.${"%02d".format(f % 100)}%)")

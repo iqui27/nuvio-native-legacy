@@ -71,6 +71,8 @@ const char *guia_canal_grupo_id(const char *id) { return id ? id : ""; }
 const char *player_id_canal(void) { return stCanalAtual; }
 int   player_aberto(void) { return stPlayerAberto; }
 int   player_mini_ativo(void) { return stPlayerMini; }
+int   player_visivel(void) { return stPlayerAberto; }
+int   plrilha_relogio_no_ar(void) { return 0; }
 int   gfx_vidro_sem_aro = 0;
 
 static int resolverCanalJogo(const Lembrete *l, char *id, size_t nId,

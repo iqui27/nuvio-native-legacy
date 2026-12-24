@@ -26,6 +26,15 @@ static inline unsigned player_frame_wait(int ui, unsigned elapsed) {
   return ui && elapsed < 16u ? 16u - elapsed : 0u;
 }
 
+/* Android throttles the whole app to the frame rate of its video when no other
+ * surface asks for a rate (TCL, 23/12/2026: guide over a 30 fps channel ran at
+ * exactly 30). The UI asks for the panel rate while it draws over a video or
+ * around a preview, and withdraws the request over a bare film, so the panel
+ * can still follow the film. */
+static inline int player_ui_wants_rate(int video, int open, int ui) {
+  return video && (!open || ui);
+}
+
 /* While the source sheet is loading and no video is out yet, keep the UI on
  * the paced path so a busy source wait cannot starve vsync. */
 static inline int player_source_ui_unpaced(int ui, int sources, int loading, int video) {

@@ -1,7 +1,12 @@
 package space.nuvio.nativelegacy
 
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.extractor.DiscardingTrackOutput
+import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.TrackOutput
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -59,6 +64,23 @@ class AudioDeOutraFonteTest {
         val semAtmos = PistasDoExtrator()
         for (i in 0..2) semAtmos.chegou(i, fmt(MimeTypes.AUDIO_E_AC3))
         assertEquals(listOf(0, 1, 2), (0..2).map { semAtmos.lugar(it) })
+    }
+
+    // The debrid's placeholder clip is silent: no audio track to ask the length of.
+    @Test fun clipeMudoAindaDizQuantoDura() {
+        val saida = object : ExtractorOutput {
+            override fun track(id: Int, type: Int): TrackOutput = DiscardingTrackOutput()
+            override fun endTracks() {}
+            override fun seekMap(seekMap: SeekMap) {}
+        }
+        val vistas = ArrayList<Long>()
+        val so = SaidaSoAudio(saida, { vistas.add(it) }, null)
+        so.track(0, C.TRACK_TYPE_VIDEO); so.endTracks()
+        so.seekMap(SeekMap.Unseekable(C.TIME_UNSET))
+        assertEquals("duracao desconhecida nao e duracao", emptyList<Long>(), vistas)
+        so.seekMap(SeekMap.Unseekable(15_000_000L))
+        assertEquals(listOf(15_000_000L), vistas)
+        assertEquals(true, clipeProvisorio(vistas[0] / 1_000_000L, 6_428))
     }
 
     @Test fun versaoCurtaDeUmVideoCurtoNaoEOAvisoDoServico() {

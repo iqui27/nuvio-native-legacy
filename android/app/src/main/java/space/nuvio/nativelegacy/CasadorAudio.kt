@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import space.nuvio.nativelegacy.audiosync.AnalisadorPcm
 import space.nuvio.nativelegacy.audiosync.AudioSyncDecoder
+import space.nuvio.nativelegacy.audiosync.Compasso
 
 /**
  * Which track of each file to compare: a language both have (the same voices), the ones that play
@@ -56,6 +57,8 @@ internal class PistasDoExtrator {
  * "Match automatically": the same stretch of both files' audio, over connections of its own next to
  * the player's, compared by src/dts/dts_match.inc (the matcher of the LG and Samsung players). It
  * looks near the offset in force, then where the two lengths point to, then a minute to each side.
+ * The reading is spread over [ALVO_MS] ([Compasso]): flat out, the film's 4K mux and a decoder in the
+ * system's codec service (above the interface in priority) took its frames.
  * Blocking: one background thread. [resultado] = "ok;ms;how;hint ms;too heavy;place ms;percent;...".
  */
 internal class CasadorAudio(
@@ -66,10 +69,12 @@ internal class CasadorAudio(
 ) {
     @Volatile private var cancelado = false
     fun cancelar() { cancelado = true }
+    private lateinit var compasso: Compasso
 
     fun executar(): String = synchronized(UM_POR_VEZ) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
         val ini = SystemClock.elapsedRealtime()
+        compasso = Compasso(ALVO_MS, SystemClock::elapsedRealtime, SystemClock::sleep)
         var melhor = VAZIO
         var pesado = 0
         try {
@@ -78,12 +83,13 @@ internal class CasadorAudio(
                     val (a, b) = parParaCasar(video.faixas, outro.faixas, faixa, faixaDoador)
                     if (a < 0 || b < 0) throw IOException("no audio track")
                     val t0 = maxOf(0L, posMs - 2_000L)
-                    val inicio = video.ler(0, a, t0, JANELA_MS)
-                    if (inicio < 0) throw IOException("nothing read of this file")
                     val tentativas = ArrayList<Triple<Int, Int, Int>>()          // centre ms, radius ms, how
                     tentativas.add(Triple(offsetMs, 10_000, 1))
                     if (abs(dicaMs - offsetMs) > 8_000 && abs(dicaMs) <= 900_000) tentativas.add(Triple(dicaMs, 10_000, 2))
                     tentativas.add(Triple(offsetMs, 60_000, 3))
+                    compasso.planejar((JANELA_MS + tentativas.sumOf { JANELA_MS + 2L * it.second }) * 1000L)
+                    val inicio = video.ler(0, a, t0, JANELA_MS)
+                    if (inicio < 0) throw IOException("nothing read of this file")
                     var porMs = 0.0
                     for ((centro, raio, como) in tentativas) {
                         if (cancelado) return VAZIO
@@ -157,15 +163,18 @@ internal class CasadorAudio(
             val curva = Curva(lado, (duraMs / 10L).toInt() + 200)
             var surdo = false
             val dec = AudioSyncDecoder(curva, curva) { surdo = true }
+            compasso.trecho()
             try {
                 while (!surdo) {
                     conferir()
                     val t = e.sampleTime
                     if (t < 0 || t >= fimUs) break
+                    prazo += compasso.passo(t)   // the limit is for the reading, not for its rests
                     val tam = e.sampleSize.toInt()
                     if (tam > amostra.capacity()) amostra = ByteBuffer.allocate(tam)
                     amostra.clear()
                     val lidos = e.readSampleData(amostra, 0)
+                    dec.awaitBacklog(FILA_MAX, 5_000L)
                     if (lidos > 0 && !dec.offer(formato, t, amostra.array(), 0, lidos)) {
                         // The decoder is behind the network: wait for it, never lose a sample.
                         dec.awaitDrained(5_000L)
@@ -222,6 +231,10 @@ internal class CasadorAudio(
         private const val TAG = "NvDoador"
         private const val JANELA_MS = 40_000L
         private const val LER_MS = 90_000L
+        /** What the whole match may take while the network keeps up. */
+        private const val ALVO_MS = 130_000L
+        /** Samples read ahead of the decoder. */
+        private const val FILA_MAX = 32
         private const val PESADO_BYTES = 400.0 * 1024 * 1024
         private const val VAZIO = "0;0;0;0;0"
         private val UM_POR_VEZ = Any()

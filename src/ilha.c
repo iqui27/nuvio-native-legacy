@@ -788,6 +788,8 @@ int ilha_vivo_capa_rect(float *x, float *y, float *w, float *h) {
 // serie so sai se eu entrar na serie"). Agora "Depois" tira o cartao ate o app
 // fechar e "Dispensar" tira de vez aquele episodio (ver ILHA_PEDIU_* em ilha.h).
 // AMIGO: Ver tambem · Detalhes · Fechar, o A5 de oportunidades.md.
+static int vivoRetida;
+void ilha_vivo_retida_definir(int retida) { vivoRetida = retida; }
 int ilha_retomar_focado(IlhaCartao *c) {
   if (!modalAberto || modalAviso || modalAtividade || modalQual != ILHA_VIVO || modalFoco != 0) return 0;
   if (c) *c = modalC;
@@ -3505,10 +3507,13 @@ static void desenharModal(GfxRect m, float a) {
     float pad = 28.0f, x0 = m.x + pad, y0 = m.y + 28.0f, iw = m.w - 2.0f * pad;
     // Cabecalho: ponto verde + "Em segundo plano · volta sem recarregar" | 21:20 | A
     { float yc = y0 + 20.0f, hx = ilhaHoraAvatar(m.x + m.w - pad, yc, a);
-      gfx_cor((GfxRect){ x0, yc - 5.0f, 10.0f, 10.0f }, 0.5f, GFX_TOK_RGB(NV_C_STATUS_GREEN), a);
-      { TxtLinha st = txt_linha_corta(TXT_PAPEL_CAPTION_STRONG, i18n("Em segundo plano · volta sem recarregar"),
+      // A sessao ja solta (prazo, trailer, "Manter o video" desligado) recarrega:
+      // o cartao nao promete o contrario.
+      if (vivoRetida) gfx_cor((GfxRect){ x0, yc - 5.0f, 10.0f, 10.0f }, 0.5f, GFX_TOK_RGB(NV_C_STATUS_GREEN), a);
+      { TxtLinha st = txt_linha_corta(TXT_PAPEL_CAPTION_STRONG,
+                                      vivoRetida ? i18n("Em segundo plano · volta sem recarregar") : i18n("Continuar assistindo"),
                                       GFX_TOK_BYTES(NV_C_GLASS_FG), 255, hx - x0 - 32.0f);
-        txt_desenhar_alpha(st, x0 + 20.0f, yc - (float)st.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88)); }
+        txt_desenhar_alpha(st, x0 + (vivoRetida ? 20.0f : 0.0f), yc - (float)st.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88)); }
     }
     y0 += 60.0f;
     // Mini-capa 16:9 (168x96) + barra de progresso na base + titulo/ep/estado

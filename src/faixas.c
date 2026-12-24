@@ -2769,7 +2769,7 @@ static void scanTecla(SDL_Keycode k) {
   // A scan in progress gives way to this one (owner 28/11: it could not be stopped).
   if (audioext_dopasuj_ativo()) audioext_dopasuj_parar();
   audioext_dopasuj_pedir();
-  player_toast(i18n("Scanning the sync again: subtitles, then about 40 s of audio"), 4000);
+  player_toast(i18n("Scanning the sync again: subtitles, then about 2 min of audio"), 4000);
   sincEd = 0; aberta = 0;
 }
 #else
@@ -2850,7 +2850,7 @@ static void sincTecla(SDL_Keycode k, int repeat) {
       printf("[ext-audio] sync editor: match here from %d ms\n", audioext_offset_ms()); fflush(stdout);
       if (!audioext_dopasuj_ativo()) {
         audioext_dopasuj_pedir();
-        player_toast(i18n("Matching the audio automatically… (about 40 s)"), 4000);
+        player_toast(i18n("Matching the audio automatically… (about 2 min)"), 4000);
       }
       sincEd = 0; aberta = 0; return;
     }
@@ -3112,7 +3112,7 @@ void faixas_evento(const SDL_Event *e) {
     if (!modo && coluna == 0 && tipoLinha(foco[0], NULL) == FXA_DOPASUJ) {
       if (!audioext_dopasuj_ativo()) {
         audioext_dopasuj_pedir();
-        player_toast(i18n("Matching the audio automatically… (about 40 s)"), 4000);
+        player_toast(i18n("Matching the audio automatically… (about 2 min)"), 4000);
       }
       aberta = 0; return;
 #endif
@@ -3555,6 +3555,26 @@ static void extJuntar(char *dst, size_t tam, const char *parte) {
   if (dst[0]) strncat(dst, " \xc2\xb7 ", tam - strlen(dst) - 1);
   strncat(dst, parte, tam - strlen(dst) - 1);
 }
+// The name an add-on gives a source, on one line: line breaks, invisible spaces
+// and private-use icons become one space, never a gap at the start of a line.
+static void extNomeLinha(const char *s, char *dst, size_t tam) {
+  size_t k = 0;
+  if (!dst || !tam) return;
+  while (s && *s) {
+    const unsigned char *p = (const unsigned char *)s;
+    size_t n = p[0] < 0x80 ? 1 : p[0] < 0xe0 ? 2 : p[0] < 0xf0 ? 3 : 4, i;
+    for (i = 1; i < n; i++) if ((p[i] & 0xc0) != 0x80) { n = i; break; }
+    int vazio = p[0] <= 0x20 || (n == 2 && p[0] == 0xc2 && p[1] <= 0xa0) ||        // controls, U+00A0
+                (n == 3 && p[0] == 0xe2 && p[1] == 0x80 && (p[2] <= 0x8f || p[2] == 0xaf)) ||  // U+2000-200F, U+202F
+                (n == 3 && p[0] == 0xef && p[1] == 0xb8 && p[2] >= 0x80 && p[2] <= 0x8f) ||    // variation selectors
+                (n == 3 && (p[0] == 0xee || (p[0] == 0xef && p[1] <= 0xa3)));      // private use
+    if (vazio) { if (k && dst[k - 1] != ' ' && k + 1 < tam) dst[k++] = ' '; }
+    else { if (k + n >= tam) break; memcpy(dst + k, s, n); k += n; }
+    s += n;
+  }
+  while (k && dst[k - 1] == ' ') k--;
+  dst[k] = 0;
+}
 // What a version brings, for its row and for "Now: …": "DD+ 5.1 → AC-3 ·
 // WEB-DL 1080p · 4.2 GB · Cached". Another cut comes first (it is what may
 // be cut off otherwise). *dim = not cached (the row is dimmed).
@@ -3633,6 +3653,10 @@ static void chaveFaixas(float x, float cy, float f, float a) {
   gfx_cor((GfxRect){x + 4 + 25 * f, cy - 11.5f, 23, 23}, .5f, tinta, tinta, tinta, a);
 }
 
+static void iconeLinha(GfxRect lr, const char *icone, const char *grande, float f, float a);
+static float valorLinha(const char *val, const char *larga, int acento, GfxRect lr, int sel, float f, float a, float aRep,
+                        int pont, PonteiroFn focar, PonteiroFn passo);
+
 // A row of the audio of another source: Audio sync, Match automatically,
 // this file's own audio, or "From another source" (the count and a chevron;
 // while one plays, "Now: Español · DD+ 5.1 · WEB-DL 1080p · 4.2 GB").
@@ -3656,7 +3680,8 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float f, flo
       char d[192] = "";
       snprintf(sub, sizeof sub, "%s", extNomeIdioma(audioext_idioma()));
       if (t >= 0) extDetalhes(t, audioext_idioma(), d, sizeof d, NULL);
-      extJuntar(sub, sizeof sub, d[0] ? d : audioext_nome());
+      if (!d[0]) extNomeLinha(audioext_nome(), d, sizeof d);
+      extJuntar(sub, sizeof sub, d);
       detalhe = sub;
     } else if (audioext_carregando()) detalhe = i18n("Carregando…");
     TxtLinha titulo = txt_linha_corta(compact ? (sel ? TXT_VOD_22B : TXT_VOD_22M) : TXT_ILHA_FORTE, i18n(fonte ? "Fonte" : "Áudio de outra versão"), c, c, c, 255, tw);
@@ -3708,7 +3733,7 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float f, flo
   } else if (tipo == FXA_DOPASUJ) {
     int ativa = audioext_dopasuj_ativo();
     snprintf(nome, sizeof nome, "%s", i18n(ativa ? "Matching automatically…" : "Match automatically"));
-    snprintf(sub, sizeof sub, "%s", i18n("Compares both audios, in the same language when it can (about 40 s)"));
+    snprintf(sub, sizeof sub, "%s", i18n("Compares both audios, in the same language when it can (about 2 min)"));
     icone = "aj_zap";
     if (ativa) da = a * 0.6f;
 #endif
@@ -3748,6 +3773,29 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float f, flo
     return;
   }
   focoLinhaFolha(lr, 16.0f, a * f);
+  if (compact) {
+    // The same anatomy as the rows around it: 24 px icon, name and detail at
+    // x + 56, and the value with the sound rows' < > discs.
+    GfxRect lv = lr;
+    float tx = x + 56.0f, tw, k = anim_mistura(243.0f, 255.0f, f) / 255.0f, hSub, ty;
+    int cd = (int)anim_mistura(243.0f, 255.0f, f);
+    iconeLinha(lr, icone, icone, f, da);
+#if defined(NV_TPK) || defined(NV_WEBOS)
+    if (tipo == FXA_SINC) {   // OK opens the sync editor
+      gfx_icone((GfxRect){ dir - 24.0f, y + lh * 0.5f - 12.0f, 24.0f, 24.0f }, "pl_chevron-right", 1, 1, 1, anim_mistura(0.66f, 1.0f, f) * a);
+      dir -= 24.0f + 10.0f; lv.w -= 24.0f + 10.0f;
+    }
+#endif
+    if (val[0]) dir = valorLinha(val, "+0000 ms", audioext_offset_ms() != 0, lv, sel, f, a, a, pont && tipo == FXA_SINC,
+                                 ponteiroExtSyncFocar, ponteiroExtSyncPasso);
+    tw = dir - tx;
+    { TxtLinha l0 = brancaCorta(TXT_VOD_22M, nome, tw), l1 = f > 0.002f ? brancaCorta(TXT_VOD_22B, nome, tw) : l0;
+      hSub = txt_bloco(TXT_VOD_16M, sub, cd, cd, cd, tx, 0, tw, 21, 0, 2);
+      ty = y + (lh - ((float)l0.h + 3.0f + hSub)) * 0.5f;
+      plrTextoMorfa(l0, l1, f, tx, ty + (float)l0.h * 0.5f, k, k, k - 2.0f / 255.0f, da);
+      txt_bloco(TXT_VOD_16M, sub, cd, cd, cd, tx, ty + (float)l0.h + 3.0f, tw, 21, anim_mistura(0.66f, 1.0f, f) * da, 2); }
+    return;
+  }
   rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, f, da);
 #if defined(NV_TPK) || defined(NV_WEBOS)
   if (tipo == FXA_SINC) {

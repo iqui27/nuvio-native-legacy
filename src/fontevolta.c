@@ -281,6 +281,12 @@ int fontevolta_toca_guardada(int escolherManual, int canal, int playerAberto) {
   return 1;
 }
 
+static int mesmoAudio(const FontevoltaAudio *x, const FontevoltaAudio *y) {
+  return !strcmp(x->url, y->url) && !strcmp(x->cabecalhos, y->cabecalhos) && !strcmp(x->nome, y->nome) &&
+         !strcmp(x->idioma, y->idioma) && x->faixa == y->faixa && x->offsetMs == y->offsetMs &&
+         x->velocidadePpm == y->velocidadePpm;
+}
+
 int fontevolta_guardar_audio(const char *alvo, const char *conta, int perfil,
                              const char *urlVideo, const FontevoltaAudio *a) {
   int i, tem = a && a->tem && a->url[0];
@@ -290,6 +296,9 @@ int fontevolta_guardar_audio(const char *alvo, const char *conta, int perfil,
   i = acharSemTrava(alvo, conta, perfil);
   if (i < 0 || strcmp(ent[i].s.url, urlVideo) || (!tem && !ent[i].a.tem)) {
     pthread_mutex_unlock(&trava); return 0;
+  }
+  if (tem && ent[i].a.tem && mesmoAudio(&ent[i].a, a)) {   // the checkpoints repeat it: no write
+    pthread_mutex_unlock(&trava); return 1;
   }
   if (tem) ent[i].a = *a; else memset(&ent[i].a, 0, sizeof ent[i].a);
   ent[i].a.tem = tem;

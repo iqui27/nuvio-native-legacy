@@ -2790,13 +2790,25 @@ static void sondarCanalXtream(const char *id) {
   if (pthread_create(&t, NULL, sondarCanalXtreamFio, c) == 0) pthread_detach(t);
   else free(c);
 }
-// No PREVIEW do guia a miniatura morre quieta (ver o watchdog); para o Xtream
-// sai ao menos a frase curta por cima do guia — no registro 6314 a pessoa
-// ficava olhando um preview preto sem saber por que.
-static void avisoCanalXtreamMini(void) {
-  char t[160], d[200];
-  motivoCanalXtream(t, sizeof t, d, sizeof d);
-  glem_aviso_curto(t);
+// CANAL QUE NAO ABRE NA PREVIA DO GUIA (ou no PiP): a miniatura sai e a ilha
+// diz qual canal falhou e por que. Era quieta para tudo que nao fosse Xtream —
+// na TCL (23/12) um M3U com 403/404 ficou 3,4 s sem nada e sumiu sem uma
+// palavra. `motivo` NULL usa o que se sabe do canal.
+#define AVISO_PREVIA "previa-canal"
+static void falhaCanalMini(const char *motivo) {
+  char t[160], d[200], nome[96], txt[300];
+  if (!motivo || !motivo[0]) {
+    if (xtream_e_id(player_id_canal())) motivoCanalXtream(t, sizeof t, d, sizeof d);
+    else snprintf(t, sizeof t, "%s", i18n("Nenhuma fonte deste canal abriu agora"));
+    motivo = t;
+  }
+  if (player_titulo_canal()[0])
+    snprintf(txt, sizeof txt, "%s \xc2\xb7 %s", ilha_forte(nome, sizeof nome, player_titulo_canal()), motivo);
+  else snprintf(txt, sizeof txt, "%s", motivo);
+  player_fechar_mini();
+  { IlhaAvisoEx av = {0};
+    av.chave = AVISO_PREVIA; av.tipo = ILHA_ERRO; av.texto = txt; av.ms = 4500u; av.comHora = 1;
+    ilha_avisar_ex(&av); }
 }
 
 // Preparar a fonte ao abrir o titulo (ver prepararAoAbrir, mais abaixo).
@@ -2941,7 +2953,7 @@ static void processarFonteJob(void) {
         canalFonteIdx = agrupado ? atual : -1;
         if (agrupado) stalkerTentativas = CANAL_STALKER_TENTATIVAS;
         else if (sessao) {
-          if (player_mini_ativo()) player_fechar_mini();
+          if (player_mini_ativo()) falhaCanalMini(NULL);
           else player_erro_fonte();
         }
       }
@@ -3043,6 +3055,10 @@ static void erroSemFonte(void) {
   char motivo[160];
   int canal = player_id_canal()[0] != 0;
   int semPlano = debrid_sem_plano();
+  if (canal && player_mini_ativo()) {
+    falhaCanalMini(addons_motivo_vazio(motivo, sizeof motivo) ? motivo : NULL);
+    return;
+  }
   if (!canal && stream_filtro_bloqueou()) {
     player_erro_fonte_motivo(i18n("Nenhuma fonte passa pelos filtros"),
         i18n("Revise os filtros em Fontes e addons."));
@@ -5400,6 +5416,7 @@ static void tocarCanal(const CatItem *it) {
   canalViaProxy = 0;
   stalkerTentativas = 0;          // canal novo: o teto de renovacao recomeca
   stalkerRenovando = 0;            // resposta de renovacao antiga sera descartada
+  ilha_retirar(AVISO_PREVIA);
   // Canal de portal nao esta em addon nenhum: perguntar seria esperar o prazo
   // de todos eles para receber lista vazia, com a pessoa olhando "carregando".
   if (!stalker_e_id(it->imdb) && !xtream_e_id(it->imdb) && !guia_e_m3u(it->imdb) && !m3u_e_id(it->imdb) && strncmp(it->imdb, "g5live:", 7)) {
@@ -6031,6 +6048,9 @@ static int appTratarTeclaCor(const SDL_Event *e, int contexto) {
   }
   if (contexto == AJ_COR_CTX_GUIA) {
     (void)viaRemoto;
+    // Quem digita num campo do Guia nao troca de tela nem favorita o canal de
+    // tras: a tecla segue para o teclado, que e o dono da vez.
+    if (teclado_aberto()) return 0;
     acao = ajustes_tecla_cor(AJ_COR_CTX_GUIA, cor);
     switch (acao) {
       case AJ_COR_GUIA_NADA: return 0;
@@ -11050,6 +11070,7 @@ void app_atualizar(float dt, Uint32 agora) {
           cwTocarT = cwTocarE = 0; cwEspera = 0; cwRewatch = -1;
           if (o == ILHA_PEDIU_TOCAR && ic.serie && ic.t >= 0 && ic.e > 0) { cwTocarT = ic.t; cwTocarE = ic.e; }
           cwRetomar = o == ILHA_PEDIU_TOCAR;
+          player_retomar_decidido(o == ILHA_PEDIU_TOCAR && qual == ILHA_VIVO ? ic.imdb : NULL);
           if (o == ILHA_PEDIU_TOCAR) detail_pedir_reproduzir();
         }
       } else {
@@ -12201,8 +12222,9 @@ void app_atualizar(float dt, Uint32 agora) {
         nomeParaFolha(); stream_folha_abrir();
       }
       else {
+        int eraCanal = player_id_canal()[0] != 0;   // a previa que falha fecha a sessao do canal
         limparFonteVOD(); erroSemFonte();
-        if (!player_id_canal()[0]) {
+        if (!eraCanal) {
           folhaParaTocar = 1;
           nomeParaFolha(); stream_folha_abrir();
           stream_folha_contexto(i18n("Abra Fontes para escolher outra opção ou recarregar."));
@@ -12275,6 +12297,7 @@ void app_atualizar(float dt, Uint32 agora) {
     if (xt && xtream_conexoes_limitadas() && limitedError &&
         (strstr(limitedError, "403") || strstr(limitedError, "458") || strstr(limitedError, "509"))) {
       canalFonteIdx = -1;
+      if (player_mini_ativo()) { falhaCanalMini(NULL); return; }
       erroCanalXtream();
       video_parar();
       return;
@@ -12436,7 +12459,7 @@ void app_atualizar(float dt, Uint32 agora) {
         }
         if (!guia_tem_variantes(player_id_canal())) {
           canalFonteIdx = -1;
-          if (player_mini_ativo()) player_fechar_mini();
+          if (player_mini_ativo()) falhaCanalMini(NULL);
           else player_erro_fonte();
           return;
         }
@@ -12472,9 +12495,9 @@ void app_atualizar(float dt, Uint32 agora) {
           player_definir_fonte(urlCanal(s, viaProxy, sizeof viaProxy)); }
       } else {
         canalFonteIdx = -1;
-        // Sem mais fonte na lista: na tela cheia vira o erro de sempre; no
-        // PiP a miniatura morre quieta em vez de prender um quadro morto.
-        if (player_mini_ativo()) { if (xt) avisoCanalXtreamMini(); player_fechar_mini(); }
+        // Sem mais fonte na lista: na tela cheia vira o erro de sempre; na
+        // previa e no PiP a miniatura sai e a ilha diz o que houve.
+        if (player_mini_ativo()) falhaCanalMini(NULL);
         else if (xt) erroCanalXtream();
         else player_erro_fonte();
         if (semDecoder) { video_parar(); sondarCanalXtream(player_id_canal()); }
@@ -12976,6 +12999,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
 
   cwRetidoSincronizar();
+  ilha_vivo_retida_definir(player_retido() && !player_retido_so_voo());
 #ifdef NV_TOUCH_UI
   { static float guiaW, guiaH;
     if (guiaW != NV_TELA_W || guiaH != NV_TELA_H) {

@@ -2021,6 +2021,9 @@ int addons_chave_estatistica(int i, char chave[32]) {
 }
 int addons_isolado_s(int i) {
   char chave[32];
+  // Sem quarentena viva nao ha o que casar, e a chave e o hash da URL inteira:
+  // a folha de Fontes pergunta isto de cada add-on todo quadro.
+  if (!addonstats_isolados_n()) return 0;
   return addons_chave_estatistica(i, chave) ? addonstats_isolado_s(chave) : 0;
 }
 // "De lado ate amanha" quando em quarentena; "" fora dela.

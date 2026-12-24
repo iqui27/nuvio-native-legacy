@@ -31,6 +31,9 @@ void android_player_tela_cheia(int ativa);
 // se a superficie veio nesse tamanho.
 int android_pedir_superficie(int w, int h);
 int android_hdr_interface(int ativa);
+// 1 pede ao Android a taxa do painel para a superficie da interface; 0 retira
+// o pedido. So chama a Activity quando o valor muda.
+void android_taxa_interface(int ativa);
 // Entrega o APK em `caminho` ao instalador do sistema (NuvioActivity.instalarApk,
 // FileProvider). 1 = instalador aberto, 2 = falta a permissao de instalar apps
 // desta fonte (a tela dela foi aberta), 0 = falhou. Chamar do fio do SDL.

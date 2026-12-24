@@ -1058,11 +1058,62 @@ static void pgMenu(float g0) {
 }
 
 // --- O ALTO: OS ATALHOS E O CAMINHO ------------------------------------------------------
+// Ate onde o alto pode ir: 20 px antes da ilha como ela esta desenhada agora (o
+// filme guardado, o medidor e o aviso alargam a pilula para a esquerda). O modal
+// da ilha cobre a tela por cima e nao aperta a fila: fica valendo a ultima.
+static float pgAltoFim(void) {
+  static float ultimo;
+  float tela = NV_LAYOUT_REAL_W - 48.0f, e = gfx_escala_ui(), x, y, w, h;
+  if (!ajustes_relogio_ligado() || !ilha_rect(&x, &y, &w, &h) || x * e <= NV_LAYOUT_REAL_W * 0.5f) ultimo = tela;
+  else if (h <= 90.0f) ultimo = fminf(tela, x * e - 20.0f);
+  else if (ultimo <= 0 || ultimo > tela) ultimo = tela;
+  return triPx(ultimo);
+}
+#define PG_CHIP_PAD   22.0f
+#define PG_CHIP_PAD_M 12.0f   // o respiro minimo da pilula quando a ilha cresce
+#define PG_CHIP_VAO   4.0f
+// Os cinco atalhos em `livre`: primeiro cede o respiro das pilulas; se ainda nao
+// couber, os rotulos sao cortados na ordem de PG_CHIP_CEDE, menos o que tem o foco
+// (f); o "Avançado · Ligado" e o ultimo, porque diz um estado. `fixo` e o
+// icone e a contagem, que nunca saem. Devolve o respiro; teto e a largura maxima de
+// cada rotulo.
+static const int PG_CHIP_CEDE[TRI_C_N] = { TRI_C_DIF, TRI_C_TOUR, TRI_C_BUSCA, TRI_C_PRESETS, TRI_C_AV };
+static float pgChipsCaber(const float *rot, const float *fixo, const float *f, int n, float livre, float *teto) {
+  float soma = PG_CHIP_VAO * (n - 1), pad;
+  int i, k;
+  for (i = 0; i < n; i++) { soma += rot[i] + fixo[i]; teto[i] = rot[i]; }
+  pad = triClamp((livre - soma - PG_CHIP_PAD) / (2.0f * n - 1.0f), PG_CHIP_PAD_M, PG_CHIP_PAD);
+  soma += PG_CHIP_PAD + (2.0f * n - 1.0f) * pad;   // o 1.o respiro nao cede: o icone fica na coluna
+  if (soma <= livre + 0.5f) return pad;
+  // Um rotulo cede quase tudo antes do seguinte: melhor um cortado que tres.
+  for (soma -= livre, k = 0; k < 2 * n && soma > 0.5f; k++) {
+    float d;
+    i = PG_CHIP_CEDE[k % n];
+    d = fminf(soma, fmaxf(0, teto[i] - (k < n ? 128.0f : 72.0f)) * (1.0f - f[i]));
+    teto[i] -= d; soma -= d;
+  }
+  return pad;
+}
+// O rotulo cortado letra a letra: por palavra ("Diferentes do…") sobrava um buraco
+// antes da contagem. Guarda o ultimo corte de cada atalho; so mede quando muda.
+static const char *pgChipCorte(int i, TxtEstilo e, const char *s, float larg) {
+  static struct { char de[96], out[100]; float larg; TxtEstilo e; } c[TRI_C_N];
+  size_t n = strlen(s);
+  if (c[i].out[0] && c[i].larg == larg && c[i].e == e && !strcmp(c[i].de, s)) return c[i].out;
+  snprintf(c[i].de, sizeof c[i].de, "%s", s); c[i].larg = larg; c[i].e = e;
+  do {
+    do n--; while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80);
+    while (n > 0 && s[n - 1] == ' ') n--;
+    snprintf(c[i].out, sizeof c[i].out, "%.*s…", (int)n, s);
+  } while (n > 1 && (float)txt_largura_familia(e, c[i].out, txt_fonte_interface()) > larg);
+  return c[i].out;
+}
 static void pgChips(float g0, float a) {
   static const char *const icones[] = { "aj_search", "aj_sliders-horizontal", "aj_wand-sparkles", "aj_rotate-ccw", "aj_sparkles" };
   static const char *const rot[] = { "Buscar ajuste", "Avançado", "Predefinições", "Diferentes do padrão", "O que o Nuvio faz?" };
   static char t[TRI_C_N][96];
-  float x = pgDx() + triU(452), ar, ag, ab;
+  char cont[TRI_C_N][16];
+  float x = pgDx() + triU(452), ar, ag, ab, f[TRI_C_N], wt[TRI_C_N], fixo[TRI_C_N], teto[TRI_C_N], pad;
   int i, r8, g8, b8, tinta = ajTinta();
   static int difs;
   if (a <= 0.01f) return;
@@ -1072,24 +1123,30 @@ static void pgChips(float g0, float a) {
   gfx_opacidade_grupo = g0 * a;
   for (i = 0; i < TRI_C_N; i++) {
     int av = i == TRI_C_AV && lig(AJ_AVANCADAS);
-    float w, tx, wt, f = foco_vivo(pgDono + PGD_CHIP, i, triIlha == TRI_CHIPS && !triUtil && i == triChip && !ilha_relogio_focado()), tt = pgTinta(f);
-    PgCor base = av ? PG_COR(r8, g8, b8) : PG_COR(PG_FG), esc = { tinta, tinta, tinta };
-    char cont[16] = "";
-    GfxRect r;
+    f[i] = foco_vivo(pgDono + PGD_CHIP, i, triIlha == TRI_CHIPS && !triUtil && i == triChip && !ilha_relogio_focado());
     snprintf(t[i], sizeof t[i], "%s", i18n(rot[i]));
     if (av) snprintf(t[i], sizeof t[i], "%s · %s", i18n(rot[i]), i18n("Ligado"));
-    if (i == TRI_C_DIF && difs) snprintf(cont, sizeof cont, " · %d", difs);
-    tx = i == TRI_C_BUSCA ? 34.0f : 0;
+    cont[i][0] = 0;
+    if (i == TRI_C_DIF && difs) snprintf(cont[i], sizeof cont[i], " · %d", difs);
     // o negrito alarga a pilula: ela cresce com o foco e as vizinhas acompanham
-    wt = anim_mistura((float)txt_largura_familia(TXT_VOD_22M, t[i], txt_fonte_interface()), (float)txt_largura_familia(TXT_VOD_22B, t[i], txt_fonte_interface()), f);
-    w = 44.0f + tx + wt + (cont[0] ? 4.0f + (float)txt_largura_familia(TXT_VOD_22M, cont, txt_fonte_interface()) : 0);
-    r = (GfxRect){ x, triU(35), w, triU(56) };
-    if (f > 0.004f) ajPilulaAcento(r, r.h * 0.5f, f);
-    if (i == TRI_C_BUSCA) pgIcCor(icones[i], x + 22 + 12, r.y + r.h * 0.5f, 24, PG_RGB(pgMist(PG_COR(PG_FG), esc, tt)), 1);
-    pgTx(f > 0.5f ? TXT_VOD_22B : TXT_VOD_22M, t[i], x + 22 + tx, r.y + r.h * 0.5f, PG_RGB(pgMist(base, esc, tt)), 0, 1);
-    if (cont[0]) pgTx(TXT_VOD_22M, cont, x + 26 + tx + wt, r.y + r.h * 0.5f, PG_RGB(pgMist(PG_COR(PG_FG), esc, tt)), 0, 0.66f + 0.04f * tt);
+    wt[i] = anim_mistura((float)txt_largura_familia(TXT_VOD_22M, t[i], txt_fonte_interface()), (float)txt_largura_familia(TXT_VOD_22B, t[i], txt_fonte_interface()), f[i]);
+    fixo[i] = (i == TRI_C_BUSCA ? 34.0f : 0) + (cont[i][0] ? 4.0f + (float)txt_largura_familia(TXT_VOD_22M, cont[i], txt_fonte_interface()) : 0);
+  }
+  pad = pgChipsCaber(wt, fixo, f, TRI_C_N, pgAltoFim() - x, teto);
+  x += PG_CHIP_PAD - pad;   // a pilula aperta por fora: a lupa nao sai da coluna do conteudo
+  for (i = 0; i < TRI_C_N; i++) {
+    float w = 2.0f * pad + fixo[i] + teto[i], tx = i == TRI_C_BUSCA ? 34.0f : 0, tt = pgTinta(f[i]);
+    // o corte anda de 8 em 8: a ilha crescendo nao faz uma textura por quadro
+    float corte = teto[i] < wt[i] - 0.5f ? fmaxf(8.0f, floorf(teto[i] / 8.0f) * 8.0f) : 0;
+    PgCor base = i == TRI_C_AV && lig(AJ_AVANCADAS) ? PG_COR(r8, g8, b8) : PG_COR(PG_FG), esc = { tinta, tinta, tinta };
+    GfxRect r = { x, triU(35), w, triU(56) };
+    if (f[i] > 0.004f) ajPilulaAcento(r, r.h * 0.5f, f[i]);
+    if (i == TRI_C_BUSCA) pgIcCor(icones[i], x + pad + 12, r.y + r.h * 0.5f, 24, PG_RGB(pgMist(PG_COR(PG_FG), esc, tt)), 1);
+    TxtEstilo est = f[i] > 0.5f ? TXT_VOD_22B : TXT_VOD_22M;
+    pgTx(est, corte > 0 ? pgChipCorte(i, est, t[i], corte) : t[i], x + pad + tx, r.y + r.h * 0.5f, PG_RGB(pgMist(base, esc, tt)), 0, 1);
+    if (cont[i][0]) pgTx(TXT_VOD_22M, cont[i], x + pad + 4.0f + tx + teto[i], r.y + r.h * 0.5f, PG_RGB(pgMist(PG_COR(PG_FG), esc, tt)), 0, 0.66f + 0.04f * tt);
     if (a > 0.9f && triNavPonteiroLivre()) ponteiro_alvo(r.x, r.y, r.w, r.h, triPontChip, NULL, i, 0);
-    x += w + 4.0f;
+    x += w + PG_CHIP_VAO;
   }
 }
 static void pgCaminho(float g0, float a) {
@@ -1098,7 +1155,7 @@ static void pgCaminho(float g0, float a) {
   static float t = 1, antA;
   const char *p[4];
   int n = 0, i, claro = pgV.est21, k, igual;
-  float x = pgDx() + triU(212), y = triU(63), fim = triPx(NV_LAYOUT_REAL_W - 260.0f), xc = x, sai, entra;
+  float x = pgDx() + triU(212), y = triU(63), fim = fminf(triPx(NV_LAYOUT_REAL_W - 260.0f), pgAltoFim()), xc = x, sai, entra;
   if (a <= 0.01f) { nc = 0; return; }
   p[n++] = i18n("Ajustes");
   if (pgV.util == TRI_U_PARENTAL) {
@@ -1123,7 +1180,7 @@ static void pgCaminho(float g0, float a) {
     if (i == k) xc = x;
     if (i && i <= k) { float v = i < k ? 1 : na > k && t < 1 ? fmaxf(entra, sai) : entra; pgIcCor("aj_chevron-right", x - 22, y, 20, PG_MUDO, (claro ? 1 : 0.9f) * v); }
     else if (i) pgIcCor("aj_chevron-right", x - 22, y, 20, PG_MUDO, (claro ? 1 : 0.9f) * e);
-    w = pgTx(TXT_VOD_22M, cur[i], x, y, PG_RGB(pgMist(claro ? PG_COR(PG_MUDO) : PG_COR(PG_FG), PG_COR(PG_FG), f)), i == n - 1 ? fim - x : 420, (claro ? 1 : 0.66f + 0.34f * f) * e);
+    w = pgTx(TXT_VOD_22M, cur[i], x, y, PG_RGB(pgMist(claro ? PG_COR(PG_MUDO) : PG_COR(PG_FG), PG_COR(PG_FG), f)), i == n - 1 ? floorf((fim - x) / 8.0f) * 8.0f : 420, (claro ? 1 : 0.66f + 0.34f * f) * e);
     if (e <= 0.004f) w = (float)txt_largura_familia(TXT_VOD_22M, cur[i], txt_fonte_interface());
     x += w + 44.0f;
   }
@@ -1131,7 +1188,7 @@ static void pgCaminho(float g0, float a) {
   if (t < 1 && sai > 0.004f) for (i = k, x = xc; i < na; i++) {
     int ult = i == na - 1;
     if (i > k || n == k) pgIcCor("aj_chevron-right", x - 22, y, 20, PG_MUDO, (claro0 ? 1 : 0.9f) * sai);
-    x += pgTx(TXT_VOD_22M, ant[i], x, y, PG_FG, ult ? fim - x : 420, (ult ? 1 : 0.66f) * sai) + 44.0f;
+    x += pgTx(TXT_VOD_22M, ant[i], x, y, PG_FG, ult ? floorf((fim - x) / 8.0f) * 8.0f : 420, (ult ? 1 : 0.66f) * sai) + 44.0f;
   }
   if (a > 0.9f && triSubmenu >= 0 && !triUtil && triNavPonteiroLivre())
     ponteiro_alvo(pgDx() + triU(212), triU(35), triU(420), triU(56), NULL, triPontSubVoltar, 0, 0);

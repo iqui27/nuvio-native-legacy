@@ -509,6 +509,42 @@ class NuvioActivity : SDLActivity() {
         return ok
     }
 
+    // TAXA DA INTERFACE. O Media3 vota a taxa do video na superficie dele; sem
+    // outro voto, o Android limita o app inteiro a essa taxa (TCL, 23/12: o Guia
+    // sobre um canal de 30 qps andava a 30 num painel de 60). A interface vota a
+    // taxa do MODO ATUAL do painel (display.mode: refreshRate ja viria limitado),
+    // logo nunca pede troca de modo. Superficie recriada nasce sem voto.
+    private var taxaInterfaceAtiva = false
+    private var taxaInterfaceOuvinte: SurfaceHolder.Callback? = null
+
+    fun taxaInterface(ativa: Boolean) {
+        if (Build.VERSION.SDK_INT < 30) return
+        runOnUiThread {
+            taxaInterfaceAtiva = ativa
+            val holder = mSurface?.holder ?: return@runOnUiThread
+            if (taxaInterfaceOuvinte == null) {
+                val ouvinte = object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(hd: SurfaceHolder) { votarTaxaInterface(hd) }
+                    override fun surfaceChanged(hd: SurfaceHolder, f: Int, w: Int, h: Int) {}
+                    override fun surfaceDestroyed(hd: SurfaceHolder) {}
+                }
+                holder.addCallback(ouvinte)
+                taxaInterfaceOuvinte = ouvinte
+            }
+            votarTaxaInterface(holder)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun votarTaxaInterface(holder: SurfaceHolder) {
+        if (Build.VERSION.SDK_INT < 30 || !holder.surface.isValid) return
+        val taxa = if (taxaInterfaceAtiva) windowManager.defaultDisplay.mode.refreshRate else 0f
+        try {
+            holder.surface.setFrameRate(taxa, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+            Log.i("Nuvio", "[quadro] interface pede ${taxa}Hz")
+        } catch (e: Exception) { Log.w("Nuvio", "[quadro] interface: $e") }
+    }
+
     fun pedirSuperficie(w: Int, h: Int): Boolean {
         // SDL normalizes touches against the holder buffer dimensions. On a
         // phone that buffer must follow the viewport's physical view size.

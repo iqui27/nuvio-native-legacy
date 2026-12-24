@@ -226,27 +226,30 @@ internal fun fabricaRedeDoador(context: Context, cabecalhos: String): DataSource
 // --- extratores so de audio --------------------------------------------------
 
 /** Audio tracks keep their order in Format.id ([DOADOR_ID] + n), everything else is read and dropped. */
-internal class ExtratoresSoAudio(private val aoFormato: ((Int, Format) -> Unit)? = null) : ExtractorsFactory {
+internal class ExtratoresSoAudio(private val aoDuracao: ((Long) -> Unit)? = null,
+                                 private val aoFormato: ((Int, Format) -> Unit)? = null) : ExtractorsFactory {
     private val base = DefaultExtractorsFactory()
     override fun createExtractors(): Array<Extractor> = envolver(base.createExtractors())
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
         envolver(base.createExtractors(uri, responseHeaders))
 
     private fun envolver(v: Array<Extractor>): Array<Extractor> =
-        Array(v.size) { ExtratorSoAudio(v[it], aoFormato) }
+        Array(v.size) { ExtratorSoAudio(v[it], aoDuracao, aoFormato) }
 }
 
-private class ExtratorSoAudio(private val e: Extractor, private val aoFormato: ((Int, Format) -> Unit)?) : Extractor {
+private class ExtratorSoAudio(private val e: Extractor, private val aoDuracao: ((Long) -> Unit)?,
+                              private val aoFormato: ((Int, Format) -> Unit)?) : Extractor {
     override fun sniff(input: ExtractorInput): Boolean = e.sniff(input)
     override fun getSniffFailureDetails(): List<SniffFailure> = e.sniffFailureDetails
-    override fun init(output: ExtractorOutput) = e.init(SaidaSoAudio(output, aoFormato))
+    override fun init(output: ExtractorOutput) = e.init(SaidaSoAudio(output, aoDuracao, aoFormato))
     override fun read(input: ExtractorInput, seekPosition: PositionHolder): Int = e.read(input, seekPosition)
     override fun seek(position: Long, timeUs: Long) = e.seek(position, timeUs)
     override fun release() = e.release()
     override fun getUnderlyingImplementation(): Extractor = e.underlyingImplementation
 }
 
-internal class SaidaSoAudio(private val saida: ExtractorOutput, private val aoFormato: ((Int, Format) -> Unit)?) : ExtractorOutput {
+internal class SaidaSoAudio(private val saida: ExtractorOutput, private val aoDuracao: ((Long) -> Unit)?,
+                            private val aoFormato: ((Int, Format) -> Unit)?) : ExtractorOutput {
     private val faixas = SparseArray<TrackOutput>()
     private var audios = 0
     override fun track(id: Int, type: Int): TrackOutput {
@@ -257,7 +260,11 @@ internal class SaidaSoAudio(private val saida: ExtractorOutput, private val aoFo
         return t
     }
     override fun endTracks() = saida.endTracks()
-    override fun seekMap(seekMap: SeekMap) = saida.seekMap(seekMap)
+    // The file's own length: the only one there is when it has no audio track.
+    override fun seekMap(seekMap: SeekMap) {
+        if (seekMap.durationUs != C.TIME_UNSET) aoDuracao?.invoke(seekMap.durationUs)
+        saida.seekMap(seekMap)
+    }
 }
 
 private class FaixaNumerada(private val t: TrackOutput, private val ordinal: Int,
@@ -540,7 +547,9 @@ internal class SondaDoador(private val context: Context, private val url: String
         val ini = SystemClock.elapsedRealtime()
         val rede = fabricaRedeDoador(context, cab)
         val mapa = java.util.TreeMap<Int, FaixaDoador>()
-        val e = MediaExtractorCompat(ExtratoresSoAudio { i, f -> synchronized(mapa) { mapa[i] = faixaDoador(i, f) } }) {
+        var durS = 0L
+        var arquivoUs = 0L
+        val e = MediaExtractorCompat(ExtratoresSoAudio({ arquivoUs = it }) { i, f -> synchronized(mapa) { mapa[i] = faixaDoador(i, f) } }) {
             val d = rede.createDataSource()
             object : DataSource by d {
                 override fun open(dataSpec: DataSpec): Long { conferir(); return d.open(dataSpec) }
@@ -554,7 +563,8 @@ internal class SondaDoador(private val context: Context, private val url: String
         }
         try {
             e.setDataSource(Uri.parse(url), 0L)
-            var durS = 0L
+            // A placeholder clip is often silent: without a track, only the file tells its length.
+            durS = arquivoUs / 1_000_000L
             for (i in 0 until e.trackCount) {
                 val m = e.getTrackFormat(i)
                 if (m.containsKey(android.media.MediaFormat.KEY_DURATION))
@@ -569,6 +579,6 @@ internal class SondaDoador(private val context: Context, private val url: String
         } finally {
             try { e.release() } catch (_: Exception) {}
         }
-        Log.i(TAG, "sonda: n=$n em ${SystemClock.elapsedRealtime() - ini} ms $motivo")
+        Log.i(TAG, "sonda: n=$n, arquivo de $durS s, em ${SystemClock.elapsedRealtime() - ini} ms $motivo")
     }
 }

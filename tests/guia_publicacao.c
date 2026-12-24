@@ -94,6 +94,8 @@ int main(int argc, char **argv) {
   montarLista();
   fixtureM3uBody = corpo;
   tetoCarga = 30000; favLido = modoLido = previewLido = cacheLido = fontesOk = 1;
+  // Como em Ajustes: as listas entram no arquivo do perfil que a carga le.
+  ltv_urls_carregar(perfis_ativo());
   assert(ltv_urls_adicionar(LTV_URL_M3U, "Lista A", "https://a.invalid/l.m3u") >= 0);
   assert(ltv_urls_adicionar(LTV_URL_M3U, "Lista B", "https://b.invalid/l.m3u") >= 0);
 
