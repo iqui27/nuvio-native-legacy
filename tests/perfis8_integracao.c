@@ -104,8 +104,8 @@ static void quadroComHome(unsigned ms) {
   if (perfilsel_em_transicao_home()) {
     float homeVis = perfilsel_opacidade_home();
     if (homeVis > 0.002f) {
-      gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f,
-                      1.0f + 0.045f * (1.0f - homeVis), 0.0f, 22.0f * (1.0f - homeVis));
+      float solta = perfilsel_leva_arte() ? 0.0f : 1.0f - homeVis;
+      gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f, 1.0f + 0.045f * solta, 0.0f, 22.0f * solta);
       if (gfx_grupo_comecar(&homeGrupo, (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, homeVis)) {
         home_desenhar(agora);
         gfx_grupo_terminar(&homeGrupo, homeVis);
@@ -624,6 +624,7 @@ int main(int argc, char **argv) {
   perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
   assert(perfilsel_concluido() == 1 && entering == 1 && perfilsel_em_transicao_home() == 1);
   assert(preview == -1 && cinema <= 0.001f);
+  assert(perfilsel_leva_arte() == 1);   // a arte da previa vai junto
   // O primeiro avatar permanece na coluna durante a espera. Se a fila
   // virasse uma tela de um só avatar, piscaria ao liberar a Home.
   {
