@@ -14,7 +14,7 @@ draw = ui[ui.index('void juntosui_desenhar(Uint32 agora) {'):][:200]
 assert 'stream_folha_aberta()' not in draw, 'lobby must not vanish while the Sources sheet is up'
 app = Path('src/app.c').read_text()
 under = app.index('stream_folha_anim() > .005f) {')
-assert under < app.index('juntosui_desenhar(agora);') < app.index('stream_folha_desenhar(agora);'), 'lobby must draw before (under) the Sources sheet'
+assert under < app.index('juntosui_desenhar(agora);', under) < app.index('stream_folha_desenhar(agora);', under), 'lobby must draw before (under) the Sources sheet'
 assert 'stream_folha_anim() <= .005f) juntosui_desenhar(agora);' in app, 'lobby must not redraw over a closing sheet'
 PY
 bash tests/juntos_shot.sh "$out/" --lobby21

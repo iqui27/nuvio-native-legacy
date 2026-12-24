@@ -29,6 +29,8 @@ void vertudo_abrir(const char *base, const char *tipo, const char *catId,
                    const char *titulo);
 void vertudo_servidores(const char *chave);
 int  vertudo_aberta(void);
+// 1 = o fundo ja cobriu a tela de tras: so entao ela pode deixar de ser desenhada.
+int vertudo_cobre_tela(void);
 int  vertudo_cabecalho_b8(void);   // o cabecalho das pranchas B8 (relogio a 48 do topo)
 // Cinema B (CF-20/21, CS-09/10): a proxima abertura (vertudo_colecao ou
 // vertudo_abrir) usa a grade do Cinema B, com `logo` no cabecalho. Vale so

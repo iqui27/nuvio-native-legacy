@@ -211,12 +211,9 @@ int cat_visto(const CatItem *c) { (void)c; return 0; }
 const char *col_banner(const ColFolder *f) { (void)f; return ""; }
 const char *col_capa(const ColFolder *f) { (void)f; return ""; }
 int layout_modo_mobile(void) { return 0; }
-int txt_largura(TxtEstilo e, const char *s) { (void)e; return (int)strlen(s) * 10; }
 float txt_tracking(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float a, float tracking) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)a; return (float)strlen(s) * (10.0f + tracking);
 }
-int tex_logo_tom_unico(const char *c) { (void)c; return 0; }
-int tex_luminancia(const char *c) { (void)c; return -1; }
 void diretor_pedir(const char *n) { (void)n; }
 const char *diretor_foto(const char *n) { (void)n; return ""; }
 const char *diretor_hero(const char *n) { (void)n; return ""; }
@@ -858,6 +855,9 @@ static void teste_b8_m1_e_descarte_download(void) {
   assert(approx(panB8.escalaVisivel, 1.08f, 0.001f));
   assert(panB8.textoItem == &panB8.novoItem && !strcmp(panB8.textoItem->imdb, "tt0000001"));
 
+  foco = 0;
+  vertudo_desenhar(1000u);   // A assentado na tela
+
   uint32_t seqA = panB8.pedidoSeq;
   vtPainelSelecionar(&stub_desc_itens[1], 1, 2000u, 0);
   assert(panB8.emTransicao && panB8.pedidoSeq != seqA);
@@ -877,17 +877,20 @@ static void teste_b8_m1_e_descarte_download(void) {
   assert(panB8.amostra.textoNovo == 0);
   assert(!strcmp(panB8.textoItem->imdb, "tt0000001"));
 
-  /* Verificar no desenho real: ambas as artes desenhadas e pilula ainda em "1 de 7". */
+  /* Verificar no desenho real: a arte antiga segue inteira por baixo, a nova sobe por
+   * cima (180 ms) e a pilula ainda esta em "1 de 7". */
   foco = 1;
   spy_limpar();
+  anim_dt_quadro = 0.045f;
   vertudo_desenhar(2040u);
+  anim_dt_quadro = 0.0f;
   assert(spy_texto_contem("1 de 7") && !spy_texto_contem("2 de 7"));
   {
     int achouAnt = 0, achouNovo = 0;
     GLuint texA = tex_id_por_url(stub_desc_itens[0].backdrop);
     GLuint texB = tex_id_por_url(stub_desc_itens[1].backdrop);
     for (int i = 0; i < spy_artes_n; i++) {
-      if (spy_artes[i].soTopo && spy_artes[i].tex == texA && approx(spy_artes[i].alpha, 0.75f, 0.02f))
+      if (spy_artes[i].soTopo && spy_artes[i].tex == texA && approx(spy_artes[i].alpha, 1.0f, 0.02f))
         achouAnt = 1;
       if (spy_artes[i].soTopo && spy_artes[i].tex == texB && approx(spy_artes[i].alpha, 0.25f, 0.02f))
         achouNovo = 1;

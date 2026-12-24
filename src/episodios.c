@@ -869,16 +869,15 @@ static void menuTvDesenhar(GfxRect area, float a) {
       // apagada em vidro.
       float f = vmFocoAnim[i], cr, cg, cb;
       ajustes_acento(&cr, &cg, &cb);
-      if (f > 0.01f) gfx_sombra_caixa(r, r.h / 2.0f, 0, 12, NV_BLUR_SURFACE, NV_C_ACCENT_GLOW);
-      if (f > 0.5f) {
+      unsigned tinta = tintafoco(NV_C_GLASS_FG);
+      brilhofoco(r, r.h / 2.0f, 12, NV_BLUR_SURFACE, f * a);
+      if (f < 1.0f) ctx_menu_linha(r, vmLin[i].rot, vmLin[i].icone, 0.0f, focoPassoA(0, f) * a, -1.0f);
+      if (f > 0.0f) {
         gfx_cor(r, 0.5f, cr, cg, cb, f * a);
         gfx_icone((GfxRect){ r.x + 18.0f, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f },
-                  vmLin[i].icone, GFX_TOK_RGB(NV_C_GLASS_FG), f * a);
-        TxtLinha t = txt_linha_corta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT),
-                                     vmLin[i].rot, 243, 242, 239, 255, r.w - 70.0f);
-        txt_desenhar_alpha(t, r.x + 18.0f + 22.0f + 14.0f, r.y + (r.h - t.h) * 0.5f, f * a);
-      } else {
-        ctx_menu_linha(r, vmLin[i].rot, vmLin[i].icone, f, a, -1.0f);
+                  vmLin[i].icone, GFX_TOK_RGB(tinta), f * a);
+        TxtLinha t = linhaTinta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT), i18n(vmLin[i].rot), tinta, r.w - 70.0f);
+        linhaPintar(t, tinta, r.x + 18.0f + 22.0f + 14.0f, r.y + (r.h - t.h) * 0.5f, f * a);
       }
     } else {
       ctx_menu_linha(r, vmLin[i].rot, vmLin[i].icone, vmFocoAnim[i], a, -1.0f);

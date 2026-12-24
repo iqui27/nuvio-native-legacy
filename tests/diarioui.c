@@ -420,6 +420,7 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g, in
   if ((float)l.w > maxW && maxW > 0) l.w = (int)maxW;
   return l;
 }
+void menu_avatar_d21(float x, float y, float size, float alpha) { (void)x; (void)y; (void)size; (void)alpha; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
   (void)l; (void)x; (void)y; (void)alpha;
 }
@@ -1687,6 +1688,19 @@ int main(void) {
   assert(gNuvemDefinirChamadas == 0);
   tecla(SDLK_RETURN); // aciona toggle Cofre (nao Sincronizar)
   assert(gNuvemDefinirChamadas == 1 && gSyncChamadas == 0);
+
+  // Sem rede e sem nenhuma fonte ligada: a folha nao vira a pergunta que so
+  // fecha, e o Cofre continua ao alcance. Com o Cofre ligado, G08.
+  diarioui_teste_sync_offline(1, 0);
+  diarioui_teste_abrir_sync();
+  assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
+  desenharQuadro();
+  tecla(SDLK_RETURN);
+  assert(gNuvemDefinirChamadas == 2 && gSyncChamadas == 0);
+  diarioui_teste_sync_sim_ex(1, 1, 1, "Offline", 0, 0, 0, "Offline", 0, 0, 0, 0, 0, 0);
+  diarioui_teste_abrir_sync();
+  assert(!strcmp(diarioui_foco_chave(), "sync:fechar"));
+  diarioui_teste_sync_offline(0, 0);
 
   // D-15: Cofre desligado mas Trakt ativo permite Sync now
   diarioui_teste_sync_sim_ex(1, 1, 0, "Connected", 1, 0, 0, "Offline", 0, 0, 0, 0, 0, 0);

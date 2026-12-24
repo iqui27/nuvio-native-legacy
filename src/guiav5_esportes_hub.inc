@@ -108,6 +108,9 @@ static void gs_hub_hold(int id, int unused) {
   }
 }
 
+/* Na troca o cartao antigo segura a arte inteira por baixo e so o texto dele
+ * sai: a imagem nao escurece no meio do caminho. */
+static float gs_hub_hero_txt = 1.0f;
 static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha, int spoiler, int interactive) {
   if (!e || alpha <= 0.01f) return;
   float og = gfx_opacidade_grupo;
@@ -125,6 +128,7 @@ static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha
     gfx_degrade(heroR, radPx, 1, 4, pos, cor);
   }
   gs_disco((GfxRect){heroR.x + heroR.w - 76.0f, heroR.y + 24.0f, 48.0f, 48.0f}, "aj_volume-x", 22.0f);
+  gfx_opacidade_grupo = og * alpha * gs_hub_hero_txt;
 
   float cx = heroR.x + 32.0f, dir = cx + 520.0f;
   float cy = heroR.y + 97.0f;
@@ -161,7 +165,8 @@ static void gs_hub_draw_hero_card(const EspEvento *e, GfxRect heroR, float alpha
     gd_tx(TXT_VOD_40B, e->nome, NV_C_GLASS_FG, cx, ty + 20.0f, 620.0f);
   }
 
-  if (interactive) {
+  if (interactive) {   /* os mesmos botoes nos dois cartoes: nao piscam */
+    gfx_opacidade_grupo = og;
     float by = heroR.y + 343.0f;
     const char *tPlay = i18n("Assistir"), *tDet = i18n("Detalhes");
     float bwPlay = gs_pilula_w(tPlay, "aj_play", 24.0f, 14.0f, 1);
@@ -289,7 +294,9 @@ static void gs_hub_draw_inner(int draw_hero) {
     if (draw_hero) {
       if (gs_agenda_n > 0) {
         if (gs_hero_prev >= 0 && gs_hero_prev < gs_agenda_n && gs_hero_t < 1.0f) {
-          gs_hub_draw_hero_card(&gs_games[gs_agenda_ids[gs_hero_prev]], heroR, 1.0f - gs_hero_t, spoiler, 0);
+          gs_hub_hero_txt = 1.0f - gs_hero_t;
+          gs_hub_draw_hero_card(&gs_games[gs_agenda_ids[gs_hero_prev]], heroR, 1.0f, spoiler, 0);
+          gs_hub_hero_txt = 1.0f;
           gs_hub_draw_hero_card(&gs_games[gs_agenda_ids[gs_hero_idx]], heroR, gs_hero_t, spoiler, 1);
         } else {
           gs_hub_draw_hero_card(&gs_games[gs_agenda_ids[gs_hero_idx]], heroR, 1.0f, spoiler, 1);

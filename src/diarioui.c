@@ -29,6 +29,7 @@
 #include "trakt.h"
 #include "perfisessao.h"
 
+#include "artechega.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -1017,7 +1018,7 @@ static void escreverFoco(TxtEstilo e, const char *s, uint32_t repouso, float f, 
 static void desenharChip(GfxRect r, const char *rot, const char *ico,
                          float f, float ajuste, float af) {
   fundoFoco(r, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, f, af);
-  float ink = anim_mistura(243.0f, (float)ajustes_tinta_foco(), f) / 255.0f;
+  float ink = anim_mistura(243.0f, f > 0.0f ? (float)ajustes_tinta_foco() : 243.0f, f) / 255.0f;
   float cx = r.x + DU_CHIP_PAD + ajuste;
   if (ico && ico[0]) {
     gfx_icone((GfxRect){ cx, r.y + (r.h - DU_CHIP_ICON) * .5f, DU_CHIP_ICON, DU_CHIP_ICON }, ico, ink, ink, ink, af);
@@ -1158,12 +1159,13 @@ static void consultarSync(DiarioNuvemStatus *st, char *coS, size_t coN,
 }
 
 // G08: ha uma fonte ligada, mas a TV esta sem rede. A folha vira uma pergunta
-// curta; sem conta, D-11 (Entrar) continua valendo.
-static int syncSemRede(int semConta) {
+// curta. Sem fonte ligada a rede nao muda nada: D-11 (Entrar) continua valendo,
+// e a conta com o Cofre desligado mantem a folha com o interruptor.
+static int syncSemRede(int semConn) {
 #ifdef NV_DIARIOUI_TEST
-  if (S.syncSimAtivo) return S.syncSimOffline && !semConta;
+  if (S.syncSimAtivo) return S.syncSimOffline && !semConn;
 #endif
-  return !semConta && rede_saude_offline();
+  return !semConn && rede_saude_offline();
 }
 static int syncFolhaSemRede(void) {
   DiarioNuvemStatus st;
@@ -1171,7 +1173,7 @@ static int syncFolhaSemRede(void) {
   int coErr, trErr, siErr, semConn, semConta;
   consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
                 &coErr, &trErr, &siErr, &semConn, &semConta);
-  return syncSemRede(semConta);
+  return syncSemRede(semConn);
 }
 
 static int syncDisponivel(void) {
@@ -1370,6 +1372,49 @@ void diarioui_desenhar_foco_trava(void) {
   txt_desenhar_alpha(rot, x + DU_CHIP_ICON + DU_CHIP_GAP, r.y + (r.h - rot.h) * .5f, 1.f);
 }
 
+static void editorialArteUma(GfxRect ar, const char *post, float a) {
+  GLuint tex = post[0] ? tex_obter_larg(post, ar.w) : 0;
+  float k = arte_chega(post, tex != 0, SDL_GetTicks());
+  if (a <= 0.002f) return;
+  if (k < 1.0f) desenharSuperficie(ar, 20.0f, 0, a);
+  if (tex) {
+    gfx_tex_aspect_atual = tex_aspecto(post);
+    gfx_rect(ar, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 20.0f / ar.h, 0.0f, 0.0f, 0.0f, a * k);
+    gfx_tex_aspect_atual = 0;
+  }
+}
+// So o texto apaga na troca de registro. A arte antiga fica ate a nova estar pronta, e
+// a nova sobe por cima dela: o quadro grande nunca passa por vazio.
+#define DU_ED_ARTE_MS   180.0f
+#define DU_ED_ESPERA_MS 500.0f
+static void desenharEditorialArte(GfxRect ar, const char *visivel, float a) {
+  static char antes[512], agora[512];
+  static float ms, espera;
+  static unsigned quadro;
+  const DiarioEntrada *alvo = S.muralSel >= 0 && S.muralSel < S.nItens ? &S.itens[S.muralSel] : NULL;
+  char tit[160], quer[512] = "";
+  float dt = anim_dt_quadro * 1000.0f;
+  if (alvo) nomeParaUi(alvo, tit, sizeof tit, quer, sizeof quer);
+  else snprintf(quer, sizeof quer, "%s", visivel);
+  if (dt <= 0.0f || anim_quadro_id - quadro > 12u) {
+    snprintf(agora, sizeof agora, "%s", quer);
+    ms = DU_ED_ARTE_MS;
+  } else if (strcmp(quer, agora)) {
+    espera += dt;
+    if ((quer[0] && tex_obter_larg(quer, ar.w)) || espera >= DU_ED_ESPERA_MS) {
+      memcpy(antes, agora, sizeof antes);
+      snprintf(agora, sizeof agora, "%s", quer);
+      ms = espera = 0.0f;
+    }
+  } else espera = 0.0f;
+  quadro = anim_quadro_id;
+  ms += dt;
+  float k = anim_clamp(ms / DU_ED_ARTE_MS, 0.0f, 1.0f);
+  k = 1.0f - (1.0f - k) * (1.0f - k);
+  if (k < 1.0f) editorialArteUma(ar, antes, a);
+  editorialArteUma(ar, agora, a * k);
+}
+
 // D-01 Pose B: Editorial com linha de tags reservada -> botoes em y = 836 sempre!
 static void desenharEditorial(float a, int ptr, int paginaAtiva) {
   const DiarioEntrada *e = entradaVisual();
@@ -1379,17 +1424,7 @@ static void desenharEditorial(float a, int ptr, int paginaAtiva) {
   if (!e) return;
 
   nomeParaUi(e, tit, sizeof tit, post, sizeof post);
-  {
-    GfxRect ar = { x, y, w, w * 9.0f / 16.0f };
-    GLuint tex = post[0] ? tex_obter_larg(post, w) : 0;
-    if (tex) {
-      gfx_tex_aspect_atual = tex_aspecto(post);
-      gfx_rect(ar, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 20.0f / ar.h, 0.0f, 0.0f, 0.0f, aEd);
-      gfx_tex_aspect_atual = 0;
-    } else {
-      desenharSuperficie(ar, 20.0f, 0, aEd);
-    }
-  }
+  desenharEditorialArte((GfxRect){ x, y, w, w * 9.0f / 16.0f }, post, S.edDip.ativo ? a : aEd);
 
   escreverTokBruta(papelTitle(), tit, NV_C_GLASS_FG, x, y + 330.f, w, aEd);
   formatarMetaCartao(e, meta, sizeof meta);
@@ -1467,12 +1502,12 @@ static void desenharMural(float a, int ptr, int fadeT01) {
     if (fc > 0.005f) f07_hd_foco(cell, NV_R_CONTAINER, fc * (fadeT01 ? (float)S.aberto : em ? a0 : a));
     nomeParaUi(e, tit, sizeof tit, post, sizeof post);
     GLuint tex = post[0] ? tex_obter_larg(post, DU_SLOT_W) : 0;
+    float k = arte_chega(post, tex != 0, SDL_GetTicks());
+    if (k < 1.0f) desenharSuperficie(artR, 14.0f, 0, a);
     if (tex) {
       gfx_tex_aspect_atual = tex_aspecto(post);
-      gfx_rect(artR, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 14.0f / artR.h, 0.0f, 0.0f, 0.0f, a);
+      gfx_rect(artR, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 14.0f / artR.h, 0.0f, 0.0f, 0.0f, a * k);
       gfx_tex_aspect_atual = 0;
-    } else {
-      desenharSuperficie(artR, 14.0f, 0, a);
     }
 
     escreverTokBruta(papelBodyL(), tit, NV_C_GLASS_FG,
@@ -2176,11 +2211,13 @@ static void desenharFolhaOverlay(float a) {
   ponteiro_alvo(sh.x, sh.y, sh.w, sh.h, NULL, NULL, 0, 0);
 
   int ptr = S.aberto && S.folha != FOLHA_NADA && ka > 0.5f;
-  if (fVis == FOLHA_DIAS) desenharFolhaDias(sh, ka, ptr);
-  else if (fVis == FOLHA_NOTA) desenharFolhaNota(sh, ka, ptr);
-  else if (fVis == FOLHA_ACOES) desenharFolhaAcoes(sh, ka, ptr);
-  else if (fVis == FOLHA_SYNC && semRede) desenharFolhaSemRede(sh, ka, ptr);
-  else if (fVis == FOLHA_SYNC) desenharFolhaSync(sh, ka, ptr);
+  // A superficie chega primeiro; o texto entra quando ela ja cobre a pagina.
+  float kc = red ? ka : anim_clamp((S.folhaAnim - 0.6f) / 0.4f, 0.0f, 1.0f) * a;
+  if (fVis == FOLHA_DIAS) desenharFolhaDias(sh, kc, ptr);
+  else if (fVis == FOLHA_NOTA) desenharFolhaNota(sh, kc, ptr);
+  else if (fVis == FOLHA_ACOES) desenharFolhaAcoes(sh, kc, ptr);
+  else if (fVis == FOLHA_SYNC && semRede) desenharFolhaSemRede(sh, kc, ptr);
+  else if (fVis == FOLHA_SYNC) desenharFolhaSync(sh, kc, ptr);
 }
 
 // --- Eventos e teclado -----------------------------------------------------
@@ -2253,7 +2290,7 @@ static void eventoFolha(SDL_Keycode k, int ok, int voltar) {
     int coErr, trErr, siErr, semConn, semConta;
     consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
                   &coErr, &trErr, &siErr, &semConn, &semConta);
-    if (syncSemRede(semConta)) {   // G08: so Fechar responde
+    if (syncSemRede(semConn)) {   // G08: so Fechar responde
       if (ok) fecharFolha();
     } else if (semConta) {
       S.syncFoco = 0;
@@ -2550,7 +2587,7 @@ const char *diarioui_foco_chave(void) {
     int c1, c2, c3, semConn, semConta;
     consultarSync(&st, a1, sizeof a1, a2, sizeof a2, a3, sizeof a3, &c1, &c2, &c3, &semConn, &semConta);
     if (semConta) return "sync:entrar";
-    if (syncSemRede(semConta)) return duChave("sync", "fec", "har");
+    if (syncSemRede(semConn)) return duChave("sync", "fec", "har");
     if (semConn) return st.disponivel ? "sync:cofre" : duChave("sync", "ag", "ora");
     return S.syncFoco == 1 ? "sync:cofre" : duChave("sync", "ag", "ora");
   }

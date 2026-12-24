@@ -52,6 +52,7 @@ extern unsigned sensesaude_prazo_ref_ms(void) __attribute__((weak));
 extern __attribute__((weak)) int senseacao_saude_linhas(SenseSaudeLinha *out, int max);
 extern __attribute__((weak)) int farolacao_rede_hdr_desligado_ativo(void);
 extern __attribute__((weak)) int player_aberto(void);
+extern __attribute__((weak)) int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio);
 extern __attribute__((weak)) int ilhasalvar_perguntar(const CatItem *ci, int entrar);
 extern __attribute__((weak)) void ilhasalvar_executar(const CatItem *ci, int entrar);
 
@@ -229,6 +230,10 @@ static SenseUi S;
 // esta saindo. Sem ele a resposta nova apagava a velha em um quadro.
 static SenseUi cenaAntes, cenaVelha;
 static int     cenaAntesPs[2], cenaVelhaPs[2], cenaSemAlvos;
+/* Reduzido: o palco nao anda. Mudou de tamanho, o velho apaga por baixo do novo. */
+static float   palcoTroca = 1.0f;
+static GfxRect palcoDe;
+static int     palcoComCena;             /* mudou junto com a cena: a barra velha e a de cenaVelha */
 static float   cenaSaiA;                 /* alfa da cena que sai; 0 = nenhuma */
 static float   cenaSegura;               /* s restantes com a pergunta anterior no ar enquanto a proxima nao chega */
 #define SUI_FOCO_K     17.0f
@@ -1028,7 +1033,6 @@ int senseui_disponivel_pausa(void) { return !(seguro_perfil_ativo && seguro_perf
 void senseui_abrir_dock(void) {
   senseui_abrir(1);
   daDock = 1;
-  if (ajustes_animacoes_reduzidas()) S.alpha = 1;
 }
 void senseui_revelar_dock(float alfa) { revelarDock = alfa; }
 int senseui_voltou_dock(void) {
@@ -1127,11 +1131,16 @@ int senseui_pediu_resposta(void) { return S.aberta && !S.ouvindo && S.est != SEN
 void senseui_passar_dock(void) {
   senseui_fechar();
   recolhida = 0;
-  S.alpha = 0;
+  if (!ajustes_animacoes_reduzidas()) S.alpha = 0;
 }
 void senseui_perguntas_dock(void) {
   senseui_abrir_frase("Me ajuda a escolher?");
   daDock = 1;
+}
+const SenseResposta *senseui_guiada_resultado(void) {
+  const SenseBloco *b = &S.resp.blocos[0];
+  return S.resp.nBlocos > 0 && b->tipo == SENSE_B_TITULOS && b->nTitulos > 0 &&
+         !strcmp(S.resp.intencao, "escolha_guiada") ? &S.resp : NULL;
 }
 
 void senseui_abrir_pedido(SensePedidoLocal pedido) {
@@ -2424,6 +2433,17 @@ static void acionarTarget(int tIdx) {
     return;
   }
   if (t->tipo == TARG_TENTAR) {
+    /* no diagnostico (V0kx8c/padeP) o que se tenta de novo e a reproducao; no
+       erro da resposta (xC9fh), a pergunta */
+    int diag = 0;
+    for (int b = 0; b < S.resp.nBlocos; b++)
+      if (S.resp.blocos[b].tipo == SENSE_B_DIAG) { diag = 1; break; }
+    if (diag && ((player_aberto && player_aberto()) ||
+                 (player_ultimo_titulo && player_ultimo_titulo(NULL, NULL, NULL)))) {
+      copiarTxtUi(S.pedTela, sizeof S.pedTela, "tentar");
+      senseui_fechar();
+      return;
+    }
     if (S.frase[0]) submeterPedido(S.frase, S.ultimoPedido[0] ? S.ultimoPedido : S.frase);
     return;
   }
@@ -2646,6 +2666,13 @@ static void sauMover(int dx, int dy) {
   else if (dy < 0) for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_INPUT) { S.foco = i; return; }
 }
 
+// z0ztCB: a primeira pilula da acao bloqueada ("Abrir") e desenhada apagada e
+// sem foco; as setas e o ponteiro passam direto por ela.
+static int alvoInerte(const SuiTarg *t) {
+  const SenseBloco *bl = t->bloco >= 0 && t->bloco < S.resp.nBlocos ? &S.resp.blocos[t->bloco] : NULL;
+  return bl && t->tipo == TARG_ACAO_SEC && bl->tipo == SENSE_B_ACAO && bl->acaoBloqueada && t->idx == primeiroPillIdx(bl);
+}
+
 static void moverFocoVertical(int dir) {
   if (S.nTargs < 2) return;
   garantirFocoValido();
@@ -2660,6 +2687,7 @@ static void moverFocoVertical(int dir) {
     int r = S.targs[i].row;
     if (dir > 0 && r <= curRow) continue;
     if (dir < 0 && r >= curRow) continue;
+    if (alvoInerte(&S.targs[i])) continue;
     float cx = S.targs[i].r.x + S.targs[i].r.w * 0.5f;
     float dist = fabsf(cx - curCx);
     int closerRow = dir > 0 ? (r < bestRow) : (r > bestRow);
@@ -2687,8 +2715,8 @@ static void moverFocoHorizontal(int dir) {
   if (S.nTargs < 2) return;
   garantirFocoValido();
   if (cenaSaude()) { sauMover(dir, 0); return; }
-  if (dir > 0 && S.foco + 1 < S.nTargs) S.foco++;
-  else if (dir < 0 && S.foco > 0) S.foco--;
+  for (int i = S.foco + dir; i >= 0 && i < S.nTargs; i += dir)
+    if (!alvoInerte(&S.targs[i])) { S.foco = i; return; }
 }
 
 // -------------------------------------------------- eventos e atualizacao ----
@@ -2744,7 +2772,7 @@ void senseui_evento(const SDL_Event *e) {
     duracaoA = .24f;
     senseui_fechar();
     senseacao_limpar();
-    if (voltarDock) S.alpha = 0;
+    if (voltarDock && !ajustes_animacoes_reduzidas()) S.alpha = 0;   // reduzido: dissolve sobre a Dock
     return;
   }
 
@@ -2769,7 +2797,7 @@ void senseui_evento(const SDL_Event *e) {
       recolhida = S.est == SENSE_EST_PENSANDO || S.est == SENSE_EST_PRONTO || S.est == SENSE_EST_ERRO;
       duracaoA = recolhida ? .36f : .24f;
       senseui_fechar();
-      if (voltarDock) S.alpha = 0;
+      if (voltarDock && !ajustes_animacoes_reduzidas()) S.alpha = 0;   // reduzido: dissolve sobre a Dock
     }
     return;
   }
@@ -2913,13 +2941,19 @@ void senseui_atualizar(float dt, Uint32 agora) {
   // ancorado no canto direito; o conteudo novo entra por cima. Reduzido: troca
   // sem deslocamento, so a opacidade.
   { float w = SUI_W, h = S.stageH > 8.0f ? S.stageH : 220.0f;
-    uint32_t id = (uint32_t)S.est * 131071u + (uint32_t)S.resp.geracao * 31u + (uint32_t)senseacao_pagina_atual() + (uint32_t)S.overlay * 65537u;
+    uint32_t id = (uint32_t)S.est * 131071u + (uint32_t)S.resp.geracao * 31u + (uint32_t)senseacao_pagina_atual() + (uint32_t)S.overlay * 65537u + (S.ouvindo ? 524287u : 0u);
     if (S.pausa) id = psCenaId();
     if (S.est != SENSE_EST_PENSANDO || !S.cenaId) cenaSegura = 0.0f;
     else if (cenaSegura > 0.0f) {   /* passo da guiada: nada de palco vazio no meio */
       cenaSegura = fmaxf(0.0f, cenaSegura - dt);
       id = S.cenaId;
       w = S.palcoW; h = S.palcoH;
+    }
+    if (palcoTroca < 1.0f) palcoTroca = fminf(1.0f, palcoTroca + dt * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS);
+    if (red && palcoTroca >= 1.0f && S.palcoW >= 1.0f && S.alpha >= 0.05f &&
+        (fabsf(w - S.palcoW) > 1.0f || fabsf(h - S.palcoH) > 1.0f)) {
+      palcoDe = (GfxRect){ 1872.0f - S.palcoW, SUI_Y, S.palcoW, S.palcoH };
+      palcoTroca = 0.0f; palcoComCena = S.cenaId && id != S.cenaId;
     }
     if (red || S.palcoW < 1.0f || S.alpha < 0.05f) { S.palcoW = w; S.palcoH = h; S.palcoVW = S.palcoVH = 0.0f; }
     else {
@@ -2939,9 +2973,10 @@ void senseui_atualizar(float dt, Uint32 agora) {
       }
       S.cenaId = id;
     }
-    { float meio = red ? (float)NV_MOTION_FADE_REDUCED_MS * 0.5f : 0.0f;
-      if (cenaSaiA > 0.0f) cenaSaiA = fmaxf(0.0f, cenaSaiA - dt * 1000.0f / (red ? meio : CENA_SAI_MS));
-      if (cenaSaiA <= (red ? 0.0f : 0.5f)) S.cenaT = fminf(1.0f, S.cenaT + dt * 1000.0f / (red ? meio : CENA_ENTRA_MS)); }
+    { float sai = red ? NV_MOTION_FADE_REDUCED_MS * 0.5f : CENA_SAI_MS;
+      float entra = red ? NV_MOTION_FADE_REDUCED_MS * 0.65f : CENA_ENTRA_MS;
+      if (cenaSaiA > 0.0f) cenaSaiA = fmaxf(0.0f, cenaSaiA - dt * 1000.0f / sai);
+      if (cenaSaiA <= 0.3f) S.cenaT = fminf(1.0f, S.cenaT + dt * 1000.0f / entra); }
     { float alvo = palcoTipo() == PALCO_RESPOSTA ? 0.94f : 0.854f;
       S.veu = red || S.veu <= 0.0f ? alvo : anim_mola(S.veu, alvo, dt, NV_MOTION_VEIL_K); } }
   // Guardada no fim do passo: a tecla do proximo quadro ja pode mudar a resposta.
@@ -3641,7 +3676,7 @@ static void desenharCenaAcao(const SenseBloco *bl, float curY, float a) {
                       : !strcmp(t->id, "desfazer-voltar") ? "aj_undo-2"
                       : iconeDoRotulo(bl->fatos[t->idx][1]);
       desenharPilhaVidroIco(t->r, bl->fatos[t->idx][1], 0, fPill, aPill, prim, 0, ico);
-      registrarAlvoRecorte(i, t->r);
+      if (!inerte) registrarAlvoRecorte(i, t->r);
     }
   }
 }
@@ -4881,11 +4916,27 @@ void senseui_desenhar(Uint32 agora) {
   float stageW = S.palcoW > 1.0f ? S.palcoW : SUI_W;
   GfxRect stage = { 1872.0f - stageW, SUI_Y, stageW, stageH };
   S.dotDrawCalls = S.ouvindo || S.est == SENSE_EST_PENSANDO;   /* a luz viva e a da barra */
-  desenharPalco(stage, a);
+  float troca = palcoTroca, barraA = a;
+  if (troca < 1.0f) desenharPalco(palcoDe, a * (1.0f - troca));
+  desenharPalco(stage, a * troca);
 
   // Barra superior: pilula da frase + chrome da direita
-  desenharPilhaFrase(a, agora);
-  desenharChromeDireita(a);
+  if (troca < 1.0f && fabsf(palcoDe.w - stageW) > 1.0f) {
+    static SenseUi atual;
+    float velhaA = anim_clamp(1.0f - troca * 2.2f, 0.0f, 1.0f);
+    barraA = a * anim_clamp((troca - 0.4f) / 0.6f, 0.0f, 1.0f);
+    if (velhaA > 0.0f) {
+      atual = S;
+      if (palcoComCena) S = cenaVelha;
+      S.palcoW = palcoDe.w;
+      desenharPilhaFrase(a * velhaA, agora);
+      S = atual;
+    }
+  }
+  desenharPilhaFrase(barraA, agora);
+  // A hora da pilula do app esta 20 px acima desta: uma so aparece depois que a
+  // outra some, senao as duas ficavam a meio tom, dobradas.
+  desenharChromeDireita(anim_clamp(a * 2.0f - 1.0f, 0.0f, 1.0f));
 
   // Conteudo dentro de area recortada
   if (stageH > 84.0f)

@@ -82,6 +82,35 @@ static void tePinEvento(SDL_Keycode k, int repete) {
     else if (tePinPronto()) fechar(TECLADO_PRONTO);
   }
 }
+// O FOCO DAS TECLAS (docs/ui-direto/MOVIMENTO.md): cada tecla e cada botao acendem no
+// lugar. O foco unico da cena (tfFoco) corria de uma tecla a outra e a letra trocava
+// de cor antes de ele chegar.
+static char tefDono;
+static void tefLuz(GfxRect r, int p, float a) { tfFocoDesenhar(p & 15, r, (float)(p >> 4), a); }
+static void tefApaga(TfCena *c, int desde, float k) { for (; desde < c->n; desde++) c->c[desde].a *= k; }
+static void tefFoco(TfCena *c, int tipo, GfxRect r, float raio, float f) {
+  int n0 = c->n;
+  if (f <= 0) return;
+  c->luzPropria = 1;   // sem isto a folha nao acha a luz e devolve a tinta clara a tecla acesa
+  tfLivre(c, tefLuz, r, tipo | (int)raio << 4);
+  tefApaga(c, n0, f);
+}
+static float tefBotao(TfCena *c, float x, float y, float w, const char *rot, const char *icone,
+                      int foco, int ativo, PonteiroFn focar, int a, int b) {
+  float f = foco_vivo(&tefDono, 4096 + a * 64 + b, foco), larg = w > 0 ? w : tfBotaoLarg(rot, icone);
+  int n0 = c->n;
+  if (f < 1) tfBotao(c, x, y, w, TF_BOTAO_H, rot, icone, TFF_BRANCO, 0, ativo, focar, NULL, a, b);
+  tefApaga(c, n0, 1 - f * f);
+  if (f > 0) {
+    tefFoco(c, TFF_BRANCO, (GfxRect){ x, y, larg, TF_BOTAO_H }, TF_BOTAO_H * 0.5f, f);
+    n0 = c->n;
+    tfBotao(c, x, y, w, TF_BOTAO_H, rot, icone, TFF_BRANCO, 1, ativo, focar, NULL, a, b);
+    if (f < 1 && ativo) c->n--;   // o alvo do ponteiro ja saiu no desenho de repouso
+    tefApaga(c, n0, f);
+    c->ft = TFF_NADA;
+  }
+  return larg;
+}
 static void tePinMontar(Folha *f, int id) {
   TfCena *c = tfMontar(f, id, 1, TF_CURTA, i18n(tituloAtual), 0);
   int casas = maxN <= 4 ? maxN : n < 4 ? 4 : n < maxN ? n + 1 : maxN, i, j, l;
@@ -98,13 +127,20 @@ static void tePinMontar(Folha *f, int id) {
   for (i = 0; i < 4; i++) for (j = i == 3; j < 3; j++) {
     GfxRect r = { 164 + j * 108.0f, 220 + i * 92.0f, 96, 80 };
     int foco = fileira == i && coluna == j;
-    unsigned tinta = foco ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG;
+    float fv = foco_vivo(&tefDono, i * 16 + j, foco);
     char d[2] = { (char)(i == 3 ? '0' : '1' + i * 3 + j), 0 };
-    if (foco) tfFoco(c, TFF_BRANCO, r, TF_R_LINHA);
-    else tfRet(c, r, TF_R_LINHA, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY);
+    int n0 = c->n;
+    if (fv < 1) tfRet(c, r, TF_R_LINHA, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY);
+    tefApaga(c, n0, 1 - fv * fv);
+    tefFoco(c, TFF_BRANCO, r, TF_R_LINHA, fv);
     tfAlvo(c, r, tePinFocar, NULL, i, j);
-    if (i == 3 && j == 2) tfIcone(c, "aj_delete", r.x + 48, r.y + 40, 28, tinta);
-    else tfTexto(c, foco ? TXT_VOD_28B : TXT_PAPEL_T28M, d, r.x + 48, r.y + 40, 0, tinta, TF_CEN);
+    for (int p = fv >= 1; p <= (fv > 0); p++) {
+      unsigned tinta = p ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG;
+      n0 = c->n;
+      if (i == 3 && j == 2) tfIcone(c, "aj_delete", r.x + 48, r.y + 40, 28, tinta);
+      else tfTexto(c, p ? TXT_VOD_28B : TXT_PAPEL_T28M, d, r.x + 48, r.y + 40, 0, tinta, TF_CEN);
+      tefApaga(c, n0, p ? fv : 1 - fv);
+    }
   }
   if (l) y += 6;
   { static const char *const ic[] = { "aj_eye", "aj_check", NULL };
@@ -115,8 +151,8 @@ static void tePinMontar(Folha *f, int id) {
     for (i = 0; i < 3; i++) { lb[i] = tfBotaoLarg(i18n(rt[i]), ic[i]); if (lb[i] > w) falta += lb[i] - w; else sobra += w - lb[i]; }
     for (i = 0; i < 3; i++) if (falta > 0 && lb[i] <= w) lb[i] = w - (w - lb[i]) * fminf(1, falta / fmaxf(sobra, 1)); else if (falta <= 0) lb[i] = w;
     for (i = 0; i < 3; xb += lb[i] + 12, i++)
-      tfBotao(c, xb, y, lb[i], TF_BOTAO_H, i18n(rt[i]), i == 0 && !mascarar ? "aj_eye-off" : ic[i], TFF_BRANCO,
-              fileira == 4 && coluna == i, i != 1 || tePinPronto(), tePinFocar, NULL, 4, i); }
+      tefBotao(c, xb, y, lb[i], i18n(rt[i]), i == 0 && !mascarar ? "aj_eye-off" : ic[i],
+               fileira == 4 && coluna == i, i != 1 || tePinPronto(), tePinFocar, 4, i); }
   tfPronta(f, y + TF_BOTAO_H + 32);
 }
 static const char *teFolhaAtalho(int k) {
@@ -192,8 +228,9 @@ static void teFolhaCampo(TfCena *c) {
   float x = r.x + 20, yc = r.y + 32, livre = r.w - 44, cx = x;
   int total = teContarChars(texto), antes = cursorApp >= 0 && cursorApp < total ? cursorApp : total;
   TxtEstilo e = TXT_VOD_22M;
-  if (fileira < 0 && coluna == TE_B_CAMPO && campoFocavel()) tfFoco(c, TFF_CAMPO, r, TF_R_LINHA);
-  else tfRet(c, r, TF_R_LINHA, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY);
+  float fv = foco_vivo(&tefDono, 4095, fileira < 0 && coluna == TE_B_CAMPO && campoFocavel());
+  if (fv < 1) tfRet(c, r, TF_R_LINHA, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY);
+  tefFoco(c, TFF_CAMPO, r, TF_R_LINHA, fv);
   if (campoFocavel()) tfAlvo(c, r, focarBarra, NULL, TE_B_CAMPO, 0);
   if (mascarar) {
     int vis = (int)((livre - 8) / teSpecPassoPonto), ini = antes > vis ? antes - vis : 0;
@@ -222,24 +259,31 @@ static void teFolhaTeclas(TfCena *c) {
     GfxRect r = teFolhaTecla(f, k);
     int foco = fileira == f && coluna == k, m = ehCamadas(f) ? teclaCam[k] : -1;
     int ligado = (m == TE_K_CAIXA && caixa) || (m == TE_K_SINAIS && camada);
-    unsigned tinta = foco ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG;
+    float fv = foco_vivo(&tefDono, f * 16 + k, foco);
+    int n0 = c->n;
     float xc = r.x + r.w * 0.5f, yc = r.y + r.h * 0.5f;
-    if (foco) tfFoco(c, TFF_TECLA, r, NV_R_TILE);
-    else tfRet(c, r, NV_R_TILE, ligado ? (ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON) : (ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY));
+    if (fv < 1) tfRet(c, r, NV_R_TILE, ligado ? (ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON) : (ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY));
+    tefApaga(c, n0, 1 - fv * fv);
+    tefFoco(c, TFF_TECLA, r, NV_R_TILE, fv);
     tfAlvo(c, r, focarTecla, NULL, f, k);
+    for (int p = fv >= 1; p <= (fv > 0); p++) {
+    unsigned tinta = p ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG;
+    n0 = c->n;
     if (ehChar(f)) {
       char g[] = { teCaixa(celula[camada][f][k]), 0 };
-      tfTexto(c, foco ? TXT_PAPEL_OSK_GLYPH_FOCUS : TXT_PAPEL_OSK_GLYPH, g, xc, yc, 0, tinta, TF_CEN);
+      tfTexto(c, p ? TXT_PAPEL_OSK_GLYPH_FOCUS : TXT_PAPEL_OSK_GLYPH, g, xc, yc, 0, tinta, TF_CEN);
     } else if (m == TE_K_CAIXA) {
       tfIcone(c, caixa == 2 ? "aj_arrow-big-up-dash" : "aj_arrow-big-up", xc, yc, 30, tinta);
       if (caixa == 2) tfRet(c, (GfxRect){ r.x + r.w * 0.25f - 4, yc - 4, 8, 8 }, 4, tinta);
     } else {
       const char *s = m < 0 ? i18n(rotuloExtra(k)) : m == TE_K_SINAIS ? (camada ? "abc" : "#+=") : m == TE_K_ESPACO ? i18n("espaço") : teFolhaAtalho(m);
-      TxtEstilo e = foco ? TXT_VOD_28B : TXT_PAPEL_T28M;
+      TxtEstilo e = p ? TXT_VOD_28B : TXT_PAPEL_T28M;
       float lw = tfLargura(e, s);
-      if (lw > r.w - 24 && foco) { e = TXT_PAPEL_T28M; lw = tfLargura(e, s); }
-      if (lw > r.w - 24) e = foco ? TXT_VOD_22B : TXT_VOD_22M;
+      if (lw > r.w - 24 && p) { e = TXT_PAPEL_T28M; lw = tfLargura(e, s); }
+      if (lw > r.w - 24) e = p ? TXT_VOD_22B : TXT_VOD_22M;
       tfTexto(c, e, s, xc, yc, r.w - 24, tinta, TF_CEN);
+    }
+    tefApaga(c, n0, p ? fv : 1 - fv);
     }
   }
 }
@@ -270,11 +314,11 @@ static float teFolhaPe(TfCena *c, float y) {
     if (!strncmp(u, "http://", 7)) u += 7;
     if (u[0]) { size_t k = strlen(t); snprintf(t + k, sizeof t - k, " · %s", u); }
     tfTexto(c, TXT_VOD_16M, t, 194, y + 102, w - bw - 24 - 194, NV_C_GLASS_FG_66, TF_ESQ);
-    tfBotao(c, w - bw, y + 80, 0, TF_BOTAO_H, i18n("Fechar QR"), "aj_x", TFF_BRANCO, foco, 1, focarBarra, NULL, TE_B_CEL, 0);
+    tefBotao(c, w - bw, y + 80, 0, i18n("Fechar QR"), "aj_x", foco, 1, focarBarra, TE_B_CEL, 0);
     x = w - bw - 24;
     for (i = 0; i < nm; i++) if (col[i] != TE_B_CEL) {   // os outros modos seguem alcancaveis
       float b = tfBotaoLarg(i18n(rot[i]), icones[col[i]]);
-      tfBotao(c, w - b, y + 14, 0, TF_BOTAO_H, i18n(rot[i]), icones[col[i]], TFF_BRANCO, fileira < 0 && coluna == col[i], 1, focarBarra, NULL, col[i], 0);
+      tefBotao(c, w - b, y + 14, 0, i18n(rot[i]), icones[col[i]], fileira < 0 && coluna == col[i], 1, focarBarra, col[i], 0);
       w -= b + 12;
     }
     return y + 164;
@@ -285,13 +329,13 @@ static float teFolhaPe(TfCena *c, float y) {
     if (av) tfTexto(c, TXT_VOD_22M, i18n(av), x, y + 50, w - x - b - 24, NV_C_GLASS_FG, TF_ESQ);
     for (i = nm - 1; i >= 0; i--) {
       b = tfBotaoLarg(i18n(rot[i]), icones[col[i]]);
-      tfBotao(c, w - b, y, 0, TF_BOTAO_H, i18n(rot[i]), icones[col[i]], TFF_BRANCO, fileira < 0 && coluna == col[i], 1, focarBarra, NULL, col[i], 0);
+      tefBotao(c, w - b, y, 0, i18n(rot[i]), icones[col[i]], fileira < 0 && coluna == col[i], 1, focarBarra, col[i], 0);
       w -= b + 12;
     }
     return y + 84;
   }
   for (i = 0; i < nm; i++)
-    x += 12 + tfBotao(c, x, y, 0, TF_BOTAO_H, i18n(rot[i]), icones[col[i]], TFF_BRANCO, fileira < 0 && coluna == col[i], 1, focarBarra, NULL, col[i], 0);
+    x += 12 + tefBotao(c, x, y, 0, i18n(rot[i]), icones[col[i]], fileira < 0 && coluna == col[i], 1, focarBarra, col[i], 0);
   return y + 84;
 }
 int teclado_folha(void) { return folhaTv && aberto; }

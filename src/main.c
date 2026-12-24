@@ -1189,6 +1189,7 @@ static void textoRitmo(Uint32 semGesto, int transicao) {
   txt_movimento(semGesto < TEXTO_ANDANDO_MS || transicao);
   if (semGesto < TEXTO_PARADO_MS || transicao || player_aberto() || !nvPrimeiroQuadroFeito) return;
   txt_aquecer(TEXTO_AQUECE_MS);
+  gfx_aquecer();
   if (SDL_GetTicks() - gravadoEm > 60000u) {
     char lista[256];
     int rev = txt_estilos_usados(lista, sizeof lista);
@@ -1276,6 +1277,7 @@ int main(int argc, char **argv) {
 #endif
 #ifdef NV_ANDROID
   android_iniciar();   // [tv] no log + espelho no logcat (android.c)
+  android_prioridade_desenho();
 #endif
   if (!getenv("XDG_RUNTIME_DIR")) setenv("XDG_RUNTIME_DIR", "/tmp/xdg", 1);
 

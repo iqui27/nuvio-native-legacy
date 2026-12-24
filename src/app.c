@@ -1492,6 +1492,7 @@ static int podeAbrirPorIndice(const CatItem *c) {
   return c && (c->backdrop[0] || c->poster[0]);
 }
 
+static void trocaCongelar(void);
 static int abrirTitulo(const HomeItem *it, int exigeArte, int descartarRetido) {
   if (!it || (exigeArte && !it->arte)) return 0;
   if (farolPendExec) farolPendCancelar();
@@ -1500,6 +1501,9 @@ static int abrirTitulo(const HomeItem *it, int exigeArte, int descartarRetido) {
   if (descartarRetido) player_descartar_retido();
   // Discovery serves native tmdb: ids through Nuvio, including titles with
   // no IMDb mapping. Open the existing card and let its metadata load there.
+  // De um titulo para outro (relacionado, credito, voltar): a pagina que sai se
+  // funde na nova, em vez de cortar para o fundo vazio ate a arte chegar.
+  if (detail_aberto()) trocaCongelar();
   detail_abrir(it);
   cenaPainelAssociarFicha(it->indice >= 0 ? cat_item(it->indice) : NULL);
   return 1;
@@ -1843,6 +1847,8 @@ static const char *appLiveTvMotivo(void) {
 static void appAbrirTelaInicialPerfil(void);
 static void trocaCongelar(void);
 static void trocaCongelarTudo(void);
+static void trocaSoltar(void);
+static int  trocaAtiva(void);
 // Os Ajustes so pedem para sair depois de se apagarem e soltarem as miniaturas:
 // a copia deles e o fundo liso, de onde a tela nova surge.
 static int trocaApagada;
@@ -1864,7 +1870,9 @@ static void trocarTela(Tela nova) {
     glem_aviso_curto(appLiveTvMotivo());
     return;
   }
-  if (nova != TELA_PLAYER) trocaCongelar();
+  // O guia nao tem menu nem a ilha do app (a hora e dele): os dois saem com a cena.
+  if (nova == TELA_GUIA && !layout_desktop_ativo()) trocaCongelarTudo();
+  else if (nova != TELA_PLAYER) trocaCongelar();
   ponteiro_ocultar();
   player_duck_conquista(0.0f);
   juntosui_cancelar_pressao_foco();
@@ -7814,9 +7822,17 @@ void app_evento(const SDL_Event *e) {
 
   switch (tela) {
     case TELA_EXPLORAR:   explorar_evento(e);   break;
-    case TELA_GUIA:
+    case TELA_GUIA: {
+      // Voltar fecha o guia dentro do proprio evento: a copia dele sai antes.
+      SDL_Keycode gk = e->key.keysym.sym;
+      int volta = e->type == SDL_KEYDOWN && !trocaAtiva() && guia_aberta() &&
+                  (gk == SDLK_AC_BACK || gk == SDLK_ESCAPE || gk == SDLK_BACKSPACE || gk == SDLK_DELETE ||
+                   e->key.keysym.scancode == NV_SCANCODE_BACK);
+      if (volta) trocaCongelar();
       if (!appTratarTeclaCor(e, AJ_COR_CTX_GUIA)) guia_evento(e);
+      if (volta && guia_aberta()) trocaSoltar();
       break;
+    }
     case TELA_BUSCA:      busca_evento(e);      break;
     case TELA_BIBLIOTECA: biblioteca_evento(e); break;
     case TELA_AGENDA:     agendaui_evento(e);   break;
@@ -13163,6 +13179,7 @@ static void trocaSoltar(void) {
   gfx_mini_liberar(&troca.m);
   troca.ativa = troca.inteira = 0;
 }
+static int trocaAtiva(void) { return troca.ativa; }
 static void trocaPintar(void) {
   float falta = 1.0f - troca.t;
   gfx_mini_desenhar(&troca.m, (GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, falta * falta);
@@ -13171,16 +13188,18 @@ static void trocaCongelarCom(int tudo) {
   GfxMini novo = {0};
   float esc = gfx_px_por_unidade(), grupo = gfx_opacidade_grupo;
   Uint32 agora = SDL_GetTicks();
-  if (!troca.viva || troca.inteira || player_visivel() || gfx_mini_ativo() || gfx_snap_ativo()) return;
+  const int sala = juntosui_cobre_tela();   // o lobby esconde ate o player que carrega por baixo
+  if (!troca.viva || troca.inteira || (player_visivel() && !sala) || gfx_mini_ativo() || gfx_snap_ativo()) return;
   // Os Ajustes assam as proprias miniaturas ao desenhar, e uma miniatura dentro da
   // outra encerra a de fora: a primeira passada, na tela que sera refeita, as apronta.
-  if (tela == TELA_AJUSTES && !trocaApagada) desenharCena(agora);
+  if (tela == TELA_AJUSTES && !trocaApagada && !sala) desenharCena(agora);
   if (!gfx_mini_alvo(&novo, (int)(NV_TELA_W * esc + 0.5f), (int)(NV_TELA_H * esc + 0.5f))) return;
   gfx_mini_comecar(&novo, 0.0f, 0.0f, esc);
   gfx_opacidade_grupo = 1.0f;
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
   if (tela == TELA_LOGIN) login_desenhar(agora);
   else if (tela == TELA_ESCOLHA_PERFIL) perfilsel_desenhar(agora);
+  else if (sala) juntosui_desenhar(agora);
   else if (!trocaApagada) {
     desenharCena(agora);
     if (srvsetup_aberto()) srvsetup_desenhar(agora);
@@ -13204,6 +13223,7 @@ static void trocaCongelarCom(int tudo) {
   troca.ativa = troca.inteira = 1;
 }
 static void trocaCongelar(void) { trocaCongelarCom(0); }
+void app_cena_congelar(void) { trocaCongelar(); }
 // Para o login e a escolha de perfil, que nao desenham menu nem ilha: os dois saem
 // junto com a cena, em vez de sumirem num quadro.
 static void trocaCongelarTudo(void) { trocaCongelarCom(1); }
@@ -13533,6 +13553,14 @@ int app_home_recebe_teclas(void) {
 // Biblioteca da TV: os menus dela apagam o relogio com o veu, nao o escondem.
 static int relogioSobVeu(void) {
   return layout_tv_ativo() && tela == TELA_BIBLIOTECA && !detail_aberto() && !vertudo_aberta() && ctx_sob_relogio();
+}
+// O guia desenha a propria hora no lugar da pilula. A da ilha fica por baixo, ja na
+// medida, em vez de murchar e nascer de novo ao lado dela; um aviso a descobre.
+static int relogioSobGuia(void) {
+  static int sob;
+  float x, y, w, h;
+  if (tela != TELA_GUIA || !layout_tv_ativo() || !ajustes_relogio_ligado() || ilha_ocupada()) return sob = 0;
+  return sob = sob || trocaAtiva() || !ilha_rect(&x, &y, &w, &h);
 }
 static int relogioCabe(void) {
   if (layout_desktop_ativo()) return 0;
@@ -13866,7 +13894,8 @@ void app_desenhar(Uint32 agora) {
 #endif
       ) && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
     ilhaSocial = relogioSocial();
-    ilha_relogio_visivel((ilhaSocial || relogioCabe()) && ajustes_relogio_ligado());
+    const int sobGuia = relogioSobGuia();
+    ilha_relogio_visivel((ilhaSocial || sobGuia || relogioCabe()) && ajustes_relogio_ligado());
     int perfilTv = layout_tv_ativo() && !detail_aberto() &&
                    (tela == TELA_PERFIL || tela == TELA_DIARIO ||
                     (tela == TELA_EXPLORAR && paraagora_ativo()));   // EI-15: hora com avatar
@@ -13884,7 +13913,7 @@ void app_desenhar(Uint32 agora) {
       spainel_recolher_para(ok, ix, iy, iw, ih); }
     // O CARTAO DA ATUALIZACAO e a pilula crescida (atualizacao.c): enquanto
     // ele esta na tela, ela fica por baixo, medindo, sem se desenhar.
-    ilha_coberta(!ilhaSocial && (salaui_aberta() || companionui_busca_folha() ||
+    ilha_coberta(!ilhaSocial && (sobGuia || salaui_aberta() || companionui_busca_folha() ||
                  farolvozui_ativo() || farolconsentui_visivel() || farolenvioui_ativo() ||
                  spainel_visivel() || atualizacao_cobre_ilha() ||
                  novidades20_visivel() ||

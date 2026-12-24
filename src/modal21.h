@@ -260,6 +260,11 @@ static inline void modal21_troca(float ms, float *sai, float *entra) {
   *sai = 1.0f - anim_suave(anim_clamp(ms / 80.0f, 0.0f, 1.0f));
   *entra = anim_suave(anim_clamp((ms - 40.0f) / 160.0f, 0.0f, 1.0f));
 }
+// Passo do relogio da troca, em ms. Reduzido: a mesma fusao inteira em 120 ms.
+static inline float modal21_troca_passo(float dt, int reduzida) {
+  float ms = dt > 0.0f ? dt * 1000.0f : 0.0f;
+  return reduzida ? ms * MODAL21_TROCA_MS / (float)NV_MOTION_FADE_REDUCED_MS : ms;
+}
 float modal21_crossfade(float tMs, float durMs, int reduzida);
 float modal21_pulso(Uint32 agora, int reduzida);
 

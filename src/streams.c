@@ -9665,7 +9665,7 @@ static void corpoCanais(float lx,float rw,float tx,float tr,float a,Uint32 agora
   for(int i=0;i<s->n;i++) {
     GfxRect r={lx,FOLHA_TOPO+i*(FOLHA_LINHA_H+FOLHA_LINHA_GAP)-rolagem,rw,FOLHA_LINHA_H};
     if(r.y+r.h<FOLHA_TOPO || r.y>folhaBase)continue;
-    { float f=foco_vivo(&canaisFolha,i,grupo==1&&foco==i); if(f>0)plrui_linha_foco(r,18,a*f); }
+    { float f=foco_vivo(&canaisFolha,i,grupo==1&&foco==i); if(f>0)plrui_linha_foco_aro(r,18,a*f); }
     const FonteCanal *c=&s->canais[i];
     char quando[64];int vivo=canaisHorario(c,agoraT,quando,sizeof quando);
     float nomeW=tr-tx;

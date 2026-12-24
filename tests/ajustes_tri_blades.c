@@ -118,8 +118,25 @@ static void movimento(void) {
       if (pgV.n > 14) assert(andou > 6); }
     // Movimento reduzido: o trilho chega no mesmo quadro.
     valor[AJ_ANIM] = 1; triIrSecoes(); pgAtualizar(dt); assert(pgP == 0);
-    triEntrar(AJS_APARENCIA); pgAtualizar(dt); assert(pgP == 1);
+    for (int i = 0; i < hz; ++i) pgAtualizar(dt);
+    assert(pgListaA == 0);
+    // o conteúdo funde em 120 ms, sem corte seco.
+    triEntrar(AJS_APARENCIA); pgAtualizar(0.02f); assert(pgP == 1 && pgListaA > 0 && pgListaA < 0.5f);
+    for (int i = 0; i < hz; ++i) pgAtualizar(dt);
+    assert(pgListaA == 1);
     valor[AJ_ANIM] = 0;
+    // Uma chave que esconde as linhas de baixo: elas apagam onde estavam, o texto
+    // do inspetor funde e a página não troca.
+    { int bloco = block(AJS_FONTES, "Servidores pessoais"), antesN;
+      triIrSecoes(); triEntrar(AJS_FONTES); focar(bloco); triSubEntrar(bloco); pgSujo = 1;
+      for (int i = 0; i < 2 * hz; ++i) pgAtualizar(dt);
+      antesN = pgV.n;
+      key(SDLK_RETURN); pgSujo = 1; pgAtualizar(dt);
+      assert(pgV.n != antesN && pgInT < 1 && pgTroca == 1);
+      if (pgV.n > antesN) { for (int i = 0; i < hz; ++i) pgAtualizar(dt); antesN = pgV.n; key(SDLK_RETURN); pgSujo = 1; pgAtualizar(dt); }
+      assert(pgV.n < antesN && pgSaem.n == antesN - pgV.n && pgSaemT < 1);
+      for (int i = 0; i < hz; ++i) pgAtualizar(dt);
+      assert(pgSaemT == 1); }
 
     ajMovReiniciar();
     valor[AJ_ATMOS] = 1;
@@ -205,6 +222,93 @@ static void movimento(void) {
   triIniciar();
 }
 
+// Diagnóstico: o inspetor acompanha a linha em foco sem tomar o ponteiro da lista,
+// e nem um clique fora dos alvos vira OK no botão do painel.
+static void diagnosticoPonteiro(void) {
+  const PonteiroAlvo *v;
+  int n, linha = -1, botoes = 0, i;
+  ponteiro_teste_toque(1);
+  pgDiagAbrir(); settle();
+  key(SDLK_UP); assert(triLinha == PG_D_OBJ); settle();
+  assert(pgPnOn && pgPn.tipo == PN_HIST && pgPn.nb == 2 && pgHistFoco < 0);
+  ponteiro_quadro(1000);
+  ponteiro_alvo(200, 300, 700, 64, pgPontPar, NULL, -60 - PG_D_INI, 0);   // Iniciar diagnóstico, na lista
+  pgPnDesenhar(pgInspIlha(), 1, 1);
+  ponteiro_desenhar();
+  n = ponteiro_teste_lista(&v);
+  linha = ponteiro_teste_hit(400, 330);
+  assert(linha >= 0 && v[linha].focar == pgPontPar && v[linha].a == -60 - PG_D_INI);
+  for (i = 0; i < n; i++) if (v[i].focar == pgPnFocar) botoes++;
+  assert(botoes == 2 && n == 3);
+  // Do botão do painel o ponteiro volta para a lista.
+  pgPnFocar(1, 0); assert(pgHistFoco == 1);
+  v[linha].focar(v[linha].a, v[linha].b);
+  assert(triLinha == PG_D_INI && pgHistFoco < 0);
+  pgDiagFechar(); settle();
+  ponteiro_teste_toque(0);
+}
+
+// Em árabe os botões do inspetor ficam na mesma ordem: as setas seguem a tela.
+static void diagnosticoArabe(void) {
+  int idioma = valor[AJ_IDIOMA];
+  valor[AJ_IDIOMA] = 1 + IDIOMA_AR;
+  assert(triRTL());
+  pgDiagAbrir(); settle();
+  key(SDLK_UP); key(SDLK_RETURN);
+  assert(triLinha == PG_D_OBJ && pgHistFoco == 0);
+  key(SDLK_RIGHT); assert(pgHistFoco == 1);
+  key(SDLK_RIGHT); assert(pgHistFoco == 1);
+  key(SDLK_LEFT); assert(pgHistFoco == 0);
+  key(SDLK_LEFT); assert(pgHistFoco < 0 && triUtil == TRI_U_DIAG);   // o painel está à direita da lista
+  pgDiagFechar();
+  valor[AJ_IDIOMA] = idioma;
+}
+
+// Quem recebe o ponteiro em (x, y) da folha: o último alvo da cena que contém o ponto.
+static const TfCmd *folhaAlvo(float x, float y) {
+  const TfCena *c = tfCena(&ajFolha);
+  const TfCmd *m = NULL;
+  for (int i = 0; i < c->n; i++) {
+    const TfCmd *k = &c->c[i];
+    if (k->t == TFC_ALVO && x >= k->r.x && x < k->r.x + k->r.w && y >= k->r.y && y < k->r.y + k->r.h) m = k;
+  }
+  return m;
+}
+// As listas da folha: o botão dentro da linha ganha o ponteiro, e o resto é da linha.
+static void folhaBotoesDaLinha(void) {
+  int setas = 0, linhas = 0;
+  frAberta = 7; frFoco = 2; frCol = 1; frMontar();   // Ordem das notas: subir (0) e descer (1)
+  ajFolha.id = AF_ORDEM; afMontarOrdem();
+  for (int i = 0; i < tfCena(&ajFolha)->n; i++) {
+    const TfCmd *k = &tfCena(&ajFolha)->c[i], *m;
+    if (k->t != TFC_ALVO) continue;
+    if (k->q < 0) { m = folhaAlvo(k->r.x + 80, k->r.y + 36); linhas++; }
+    else { m = folhaAlvo(k->r.x + k->r.w * 0.5f, k->r.y + k->r.h * 0.5f); setas++; }
+    assert(m == k);
+    m->f1(m->p, m->q);
+    assert(frFoco == k->p && (k->q < 0 || frCol == k->q));
+  }
+  assert(linhas > 1 && setas == 2 * (linhas - 1));   // a primeira linha e "Padrão", sem setas
+  frAberta = 0; frFoco = frCol = 0;
+  // Fileiras fora da Home: "Adicionar à Home" na linha em foco.
+  fil_registrar("org.teste_movie_top", "Populares", "Teste", "movie", 10);
+  fil_registrar("org.teste_series_new", "Novidades", "Teste", "series", 10);
+  for (int i = 0; i < fil_n(); i++) if (fil_estado(i) != FIL_FORA) fil_remover(i);
+  filAba = 1; filNaBarra = filPegou = filFoco = 0; filCampo = 1; filMontarLista();
+  assert(filListaN == 2);
+  afMontarFileiras(); setas = 0;
+  for (int i = 0; i < tfCena(&ajFolha)->n; i++) {
+    const TfCmd *k = &tfCena(&ajFolha)->c[i];
+    if (k->t != TFC_ALVO || k->p < 0 || k->q != 1) continue;
+    assert(folhaAlvo(k->r.x + k->r.w * 0.5f, k->r.y + k->r.h * 0.5f) == k);
+    k->f1(k->p, k->q); setas++;
+    assert(filFoco == k->p && filCampo == 1);
+  }
+  assert(setas == 1);
+  filAba = filFoco = filCampo = 0; filMontarLista();
+  afSujo = 1;
+}
+
 int main(void) {
   char dir[1024];
   snprintf(dir, sizeof dir, "%s/nuvio-ajustes-blades-XXXXXX", nvt_dir());
@@ -214,6 +318,9 @@ int main(void) {
   ajustes_iniciar(); assert(gravar());
   movimento();
   gfx_escala_txt_definir(ajustes_escala_texto());
+  diagnosticoPonteiro();
+  diagnosticoArabe();
+  folhaBotoesDaLinha();
   assert(triBladeLayout());
   float s = ajustes_tamanho_ajustes();
   float x0 = triX0() * s, xf = triXFim() * s;

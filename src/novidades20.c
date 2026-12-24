@@ -149,6 +149,7 @@ static const struct { const char *t; int so; } APARELHO[N20_NAPARELHO] = {
 // ------------------------------------------------------------------ estado
 static int aberto, decidido, novo, pedido, essencial, devForcado = -1;
 static int lista[N20_NCAP + 3], nLista, idx;
+static float capAltura[N20_NCAP];  // altura medida dos destaques; ver alturaCap
 static int focoHero, focoCap, focoFim, saindo, focoSair;
 static float entrada, troca = 1.0f, trocaMs = 160.0f;
 static float cenaMs = MODAL21_TROCA_MS, cenaK = 1.0f;   // relogio da troca de tela e o alfa que a anterior tinha
@@ -220,7 +221,7 @@ static void irPara(int i) {
   if (i == idx) return;
   cenaSai = idx;
   { float s; modal21_troca(cenaMs, &s, &cenaK); }
-  cenaMs = ajustes_animacoes_reduzidas() ? MODAL21_TROCA_MS : 0.0f;
+  cenaMs = 0.0f;
   idx = i;
   if (ajustes_animacoes_reduzidas()) {
     trocaMs = 160.0f;
@@ -294,6 +295,7 @@ void novidades20_abrir(int n) {
                         1, 0, ajustes_animacoes_reduzidas()))
     return;
   aberto = 1;
+  memset(capAltura, 0, sizeof capAltura);
   decidido = 1;
   novo = n ? 1 : 0;
   essencial = 0;
@@ -608,11 +610,11 @@ void novidades20_atualizar(float dt, Uint32 agora) {
   if (red) {
     troca = 1.0f;
     trocaMs = 160.0f;
-    cenaMs = MODAL21_TROCA_MS;
+    if (cenaMs < MODAL21_TROCA_MS) cenaMs += modal21_troca_passo(dt, 1);
     miniCruza = 1.0f;
     return;
   }
-  if (cenaMs < MODAL21_TROCA_MS) cenaMs += dt > 0.0f ? dt * 1000.0f : 0.0f;
+  if (cenaMs < MODAL21_TROCA_MS) cenaMs += modal21_troca_passo(dt, 0);
   if (troca < 1.0f) {
     trocaMs += (dt > 0.0f ? dt * 1000.0f : 0.0f);
     troca = modal21_crossfade(trocaMs, 160.0f, 0);
@@ -899,10 +901,15 @@ static float colunaCap(const Cap *C, float x, float y, float w, float a) {
   for (int i = 0; i < 3; i++) y += destaque(&C->i[i], x, y, w, a) + 20.0f;
   return y + 16.0f - y0;
 }
+// A quebra de linha depende do idioma e da fonte da interface; a fonte importada
+// guarda a mesma familia ao trocar de arquivo, e por isso novidades20_abrir zera.
 static float alturaCap(int c) {
-  static float h[N20_NCAP];
-  static int idioma = -1;
-  if (idioma != ajustes_idioma()) { idioma = ajustes_idioma(); memset(h, 0, sizeof h); }
+  static int idioma = -1, familia = -1;
+  float *h = capAltura;
+  if (idioma != ajustes_idioma() || familia != (int)txt_fonte_interface()) {
+    idioma = ajustes_idioma(); familia = (int)txt_fonte_interface();
+    memset(capAltura, 0, sizeof capAltura);
+  }
   if (h[c] <= 0.0f) h[c] = colunaCap(&CAP[c], 0.0f, 0.0f, 576.0f, 0.0f);
   return h[c];
 }

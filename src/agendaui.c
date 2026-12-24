@@ -167,6 +167,7 @@
 #include "sinopse.h"
 #include "tex_cache.h"
 #include "anim.h"
+#include "fusao.h"
 #include "layout.h"
 #include "ajustes.h"
 #include "idioma.h"
@@ -184,6 +185,7 @@
 #include "escala.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
+#include "artechega.h"
 #include <stdlib.h>
 #include <time.h>
 #include <stdio.h>
@@ -1173,7 +1175,11 @@ void agendaui_atualizar(float dt, Uint32 agora) {
   // cresce mais: o que a mola ainda move e a ROLAGEM, e e ela que quem liga o
   // ajuste pediu para nao deslizar.
   int reduz = ajustes_animacoes_reduzidas();
-  ctxA = reduz ? (ctxAberto ? 1.0f : 0.0f) : anim_mola(ctxA, ctxAberto ? 1.0f : 0.0f, dt, 18.0f);
+  if (!reduz) ctxA = anim_mola(ctxA, ctxAberto ? 1.0f : 0.0f, dt, 18.0f);
+  else {   // reduzido: a folha nao anda, funde
+    float passo = dt > 0.0f ? dt * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS : 1.0f;
+    ctxA = ctxAberto ? fminf(1.0f, ctxA + passo) : fmaxf(0.0f, ctxA - passo);
+  }
   if (ctxAberto) ctxUltimo = ctxAberto;
   // A rolagem da noticia: o alvo anda 132 px por tecla e para no fim do texto
   // (notRolMax, medido no desenho); a mesma mola 2 da lista.
@@ -1208,8 +1214,8 @@ void agendaui_atualizar(float dt, Uint32 agora) {
       if (arteCur.imdb[0]) { arteAnt = arteCur; arteT = 0.0f; }
       else arteT = 1.0f;
     }
-    if (f && f != &arteCur) arteCur = *f;
-    else memset(&arteCur, 0, sizeof arteCur);
+    if (!f) memset(&arteCur, 0, sizeof arteCur);
+    else if (f != &arteCur) arteCur = *f;   // esperando: a cena atual fica
     arteT = reduz ? 1.0f : arteT + dt / 0.24f;
     if (arteT > 1.0f) arteT = 1.0f; }
   if (!agColunaUnica()) { tvAtualizar(dt, reduz); return; }
@@ -2885,16 +2891,30 @@ void agendaui_painel_linha(float lsX, float lsW, const AgItem *it, float y, floa
 // A AGENDA DA DOCK (Fluxo 04 D1-13/D7, YLor7) desenha a linha na propria Dock;
 // daqui saem so os dados e a arte, para a data e a rede serem as desta tela.
 // `data` = "Sex., 18 de dez.   ·   Apple TV+"; `ep` = "T2 E5".
-// "Sex., 18 de dez." (D1-13): o primeiro dia do mes leva o ordinal.
-static void dockData(const AgItem *it, char *dst, size_t tam) {
-  static const char *MES[12] = { "jan.", "fev.", "mar.", "abr.", "mai.", "jun.",
-                                 "jul.", "ago.", "set.", "out.", "nov.", "dez." };
+// O dia da semana curto da Dock: "Sex." em portugues; os outros idiomas nao levam
+// o ponto na abreviacao que as tabelas usam ("Fri", "vie", "金").
+static void dockSemana(const AgItem *it, char *dst, size_t tam) {
+  int id = ajustes_idioma();
   char sem[24];
-  int d = agenda_dia(it->dataProx), m = agenda_mes(it->dataProx);
-  if (agenda_dias(it->dataProx) == 0) { snprintf(dst, tam, "%s", i18n("Hoje")); return; }
   capital(sem, sizeof sem, i18n(agenda_semana_nome(agenda_semana(it->dataProx))));
-  if (d == 1) snprintf(dst, tam, i18n("%s., 1º de %s"), sem, i18n(MES[m - 1]));
-  else snprintf(dst, tam, i18n("%s., %d de %s"), sem, d, i18n(MES[m - 1]));
+  snprintf(dst, tam, id == IDIOMA_PT || id == IDIOMA_PTPT ? "%s." : "%s", sem);
+}
+// "Sex., 18 de dez." (D1-13): o primeiro dia do mes leva o ordinal. O "de" e do
+// portugues; nos outros idiomas o mes curto e a ordem saem de idiomacod.h
+// ("Fri, Dec 18", "Vie, 18 dic", "12月18日 金").
+static void dockData(const AgItem *it, char *dst, size_t tam) {
+  int id = ajustes_idioma(), d = agenda_dia(it->dataProx);
+  const char *mes = idioma_mes_curto(id, agenda_mes(it->dataProx) - 1);
+  char sem[28], data[40];
+  if (agenda_dias(it->dataProx) == 0) { snprintf(dst, tam, "%s", i18n("Hoje")); return; }
+  dockSemana(it, sem, sizeof sem);
+  if (id == IDIOMA_PT || id == IDIOMA_PTPT) {
+    snprintf(dst, tam, d == 1 ? "%s, %dº de %s." : "%s, %d de %s.", sem, d, mes);
+    return;
+  }
+  idioma_data_curta(id, d, mes, 0, data, sizeof data);
+  if (idioma_data_asiatica(id)) snprintf(dst, tam, "%s %s", data, sem);
+  else snprintf(dst, tam, "%s, %s", sem, data);
 }
 // "Hoje · Sexta-feira, 4 de dezembro" (D7-01), com as chaves da tela de descanso.
 void agendaui_dock_hoje(char *dst, size_t tam) {
@@ -2914,12 +2934,12 @@ void agendaui_dock_mes(const AgItem *it, char *dst, size_t tam) {
 }
 // A linha de D7-02: o mes esta no cabecalho, entao so "Sex., 4 · Apple TV+".
 void agendaui_dock_dia(const AgItem *it, char *dst, size_t tam, char *ep, size_t te) {
-  char sem[24];
+  char sem[28];
   int u;
   ep[0] = 0;
   if (it->temporada > 0 && it->episodio > 0) snprintf(ep, te, i18n("T%d E%d"), it->temporada, it->episodio);
-  capital(sem, sizeof sem, i18n(agenda_semana_nome(agenda_semana(it->dataProx))));
-  u = snprintf(dst, tam, "%s., %d", sem, agenda_dia(it->dataProx));
+  dockSemana(it, sem, sizeof sem);
+  u = snprintf(dst, tam, "%s, %d", sem, agenda_dia(it->dataProx));
   if (it->rede[0] && u > 0 && (size_t)u < tam) snprintf(dst + u, tam - (size_t)u, " \xc2\xb7 %s", it->rede);
 }
 void agendaui_dock_textos(const AgItem *it, char *data, size_t td, char *ep, size_t te) {
