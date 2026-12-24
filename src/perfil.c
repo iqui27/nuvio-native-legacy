@@ -1767,6 +1767,8 @@ static float t01ProgressoPorta(void) {
 // fica fora do retrato congelado para o seu conteúdo nunca sair em dobro.
 static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
   int falha = t9Origem(T9_FALHA);
+  // Celulares nao depende do resumo do mes: fica mesmo com o Perfil indisponivel.
+  int soCelulares = estado == PERFIL_ESTADO_INDISPONIVEL;
   int semDadosMsg = loadingMenos200ms(agora) || skeletonAtivo(agora) || t9Origem(T9_DADOS) || falha;
   float detalhe = t9Origem(T9_DADOS) ? f07_dip_alfa_sai(&t9.dip) : (semDadosMsg ? 1.f : t9AlfaDados());
   int bloq = errosBloqueantesEstado(estado);
@@ -1780,6 +1782,7 @@ static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
   portasAtualizarCache(agora, semDadosMsg, bloq, semLogin, infantil);
 
   for (int idx = 0; idx < 4; idx++) {
+    if (soCelulares && !falha && idx != 3) continue;
     float x = PF_PAGE_X + (float)idx * (PF_DOOR_W + PF_DOOR_GAP);
     GfxRect dr = { x, PF_DOOR_Y, PF_DOOR_W, PF_DOOR_H };
     int em = hubComFoco() && focoZ1 == (FocoZ1)(Z1_PORTA_DIARIO + idx);
@@ -1788,7 +1791,7 @@ static void desenharPortas(Uint32 agora, float pai, const GfxRect *viajando) {
       if (idx != t01Porta) continue;
       dr = *viajando;
     } else if (idx == t01Porta && !t01.red) continue;
-    float base = falha && !em ? pai * f07_dip_alfa_sai(&t9.dip) : pai;
+    float base = falha && !em && !(soCelulares && idx == 3) ? pai * f07_dip_alfa_sai(&t9.dip) : pai;
     float detalheA = base * detalhe;
     const char *ico = "aj_book-open";
     const char *sub = portaC.sub[idx];
@@ -2323,7 +2326,7 @@ static void eventoVisaoGeral(SDL_Keycode k, int ok, int voltar) {
   if (focoZ1 == Z1_TENTAR) {
     if (k == SDLK_LEFT) sair = 1;
     else if (k == SDLK_UP) focoZ1 = Z1_MES;
-    else if (k == SDLK_DOWN) focoZ1 = Z1_PORTA_DIARIO;
+    else if (k == SDLK_DOWN) focoZ1 = estado == PERFIL_ESTADO_INDISPONIVEL ? Z1_PORTA_CELULARES : Z1_PORTA_DIARIO;
     else if (ok) clickTentar(0, 0);
     return;
   }
@@ -2347,7 +2350,7 @@ static void eventoVisaoGeral(SDL_Keycode k, int ok, int voltar) {
   if (focoZ1 >= Z1_PORTA_DIARIO && focoZ1 <= Z1_PORTA_CELULARES) {
     int pIdx = (int)(focoZ1 - Z1_PORTA_DIARIO);
     if (k == SDLK_LEFT) {
-      if (pIdx > 0) focoZ1 = (FocoZ1)(Z1_PORTA_DIARIO + pIdx - 1);
+      if (pIdx > 0 && estado != PERFIL_ESTADO_INDISPONIVEL) focoZ1 = (FocoZ1)(Z1_PORTA_DIARIO + pIdx - 1);
       else sair = 1;
     } else if (k == SDLK_RIGHT) {
       if (pIdx < 3) focoZ1 = (FocoZ1)(Z1_PORTA_DIARIO + pIdx + 1);
