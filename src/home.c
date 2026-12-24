@@ -5795,7 +5795,14 @@ static float m6DinHeroAlfa(void) {
   return 1.0f - anim_suave(anim_clamp(-dinHeroY() / M6_DIN_SUBIDA, 0.0f, 1.0f));
 }
 
-static void m6LuzDin(Uint32 agora) {
+// A cor e as artes que cruzam eram TRES passadas de tela cheia por quadro (a base, a
+// arte de antes e a nova, as duas com mistura). MEDIDO na TCL (Mali-G52, 24/12/2026):
+// cada seta na fileira perdia 4 quadros, sempre dentro dos 180 ms da fusao. Agora tudo
+// cruza num quadro de 320x180 (gfx_luz_canal) e a tela leva UMA passada, opaca. As
+// artes ja sao copias desfocadas: nao ha detalhe a perder.
+typedef struct { GLuint tex; float asp, a; } DinLuzCamada;
+typedef struct { int n; DinLuzCamada camada[2]; } DinLuz;
+static void m6LuzDin(Uint32 agora, DinLuz *d) {
   static char atual[sizeof ((CatItem *)0)->backdrop], anterior[sizeof atual];
   static uint64_t sessao;
   static Uint32 inicio;
@@ -5837,27 +5844,47 @@ static void m6LuzDin(Uint32 agora) {
   if (!atual[0]) return;
   const float t = anim_suave(anim_clamp((float)(agora - inicio) / duracao, 0.0f, 1.0f));
   const float alpha = .60f * luz * (1.0f - (NV_C_FLOW00_HERO_SCRIM_65 & 255u) / 255.0f);
-  const GfxRect r = {-200.0f, -200.0f, 2320.0f, 1480.0f};
   const char *cam[] = {anterior, atual};
   const float a[] = {alpha * (1.0f - t) / (1.0f - alpha * t), alpha * t};
   for (int i = 0; i < 2; ++i) {
     if (!cam[i][0] || a[i] <= .004f) continue;
     GLuint src = tex_obter_larg(cam[i], 480.0f);
     GLuint desf = src ? gfx_desfocado_tela(src, cam[i], 140.0f) : 0;
-    if (desf) gfx_arte_cover(r, desf, tex_aspecto(cam[i]), 0.0f, 0, a[i]);
+    if (desf) d->camada[d->n++] = (DinLuzCamada){ desf, tex_aspecto(cam[i]), a[i] };
   }
 }
 
-static void desenhaFundoDin(Uint32 agora) {
-  float dt = dinPasso(agora, dinArteDaCor());
+static void dinLuzCamadas(const DinLuz *d) {
+  const GfxRect r = {-200.0f, -200.0f, 2320.0f, 1480.0f};
+  for (int i = 0; i < d->n; i++) gfx_arte_cover(r, d->camada[i].tex, d->camada[i].asp, 0.0f, 0, d->camada[i].a);
+}
+static void dinBasePintar(void) {
   // A flat background needs no gradient shader; gfx_cor clears opaque full screens.
   if (dinQueda == 1.0f)
     gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, dinCor[0], dinCor[1], dinCor[2], 1);
   else
     gfx_fundo_din_desenhar(dinCor, dinQueda);
+}
+static void dinLuzPintar(void *ctx) {
+  dinBasePintar();
+  dinLuzCamadas(ctx);
+}
+
+static void desenhaFundoDin(Uint32 agora) {
+  float dt = dinPasso(agora, dinArteDaCor());
   // BRILHO (dono, 14/12/2026): a arte em foco, bem desfocada, acende o
   // fundo atras das fileiras — a mesma luz da M6 Dinamica (mockup F01).
-  if (ajustes_fundo_din() == DIN_FUNDO_BRILHO) m6LuzDin(agora);
+  DinLuz luz = {0};
+  GLuint pronto = 0;
+  if (ajustes_fundo_din() == DIN_FUNDO_BRILHO) m6LuzDin(agora, &luz);
+  if (luz.n) {
+    const DinLuzCamada *a = &luz.camada[0], *b = &luz.camada[1];   // n == 1: a segunda e zero
+    const float k[] = { dinCor[0], dinCor[1], dinCor[2], dinQueda, (float)a->tex, a->asp, a->a, (float)b->tex, b->asp, b->a };
+    pronto = gfx_luz_canal(GFX_CANAL_HOME, k, (int)(sizeof k / sizeof *k), dinLuzPintar, &luz);
+  }
+  if (pronto) gfx_luz_canal_desenhar(pronto, 1.0f, NULL, 1);
+  else if (luz.n) dinLuzPintar(&luz);
+  else dinBasePintar();
   if (!layout_desktop_ativo()) dinArteColecao(dt);
 }
 
@@ -7980,7 +8007,7 @@ static void desenhaFundo(Uint32 agora) {
   // Cor chapada de tela cheia vira glClear em gfx_rect (nenhum fragmento a mais).
   gfx_cor(tela, 0.0f, ((NV_C_BG_NEUTRAL >> 24) & 255u) / 255.0f, ((NV_C_BG_NEUTRAL >> 16) & 255u) / 255.0f,
           ((NV_C_BG_NEUTRAL >> 8) & 255u) / 255.0f, 1.0f);
-  if (m6_ativo() && m6_dinamica()) m6LuzDin(agora);
+  if (m6_ativo() && m6_dinamica()) { DinLuz luz = {0}; m6LuzDin(agora, &luz); dinLuzCamadas(&luz); }
 }
 
 // PONTEIRO (#99). Poe o foco pelas MESMAS variaveis que as setas mexem em

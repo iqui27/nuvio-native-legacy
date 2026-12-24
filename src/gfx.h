@@ -852,6 +852,7 @@ int  gfx_link_ocorreu(void);                              // 1 if a shader linke
 // `pintar(ctx)` em coordenadas de layout de tela cheia pelo MESMO assado da luz
 // imersiva, so quando `chave` (n <= 24 floats) muda. Devolve a textura (0 =
 // sem FBO: desenhe direto).
+#define GFX_CANAL_HOME 3   // a cor e a luz da arte em foco na Home (home.c, dinLuzPintar)
 GLuint gfx_luz_canal(int canal, const float *chave, int n, void (*pintar)(void *), void *ctx);
 // O MESMO fundo de tela cheia (alfa 1, sem veu), ADIADO como a luz imersiva
 // pendente: o primeiro desenho decide. A arte com rampa de tela cheia

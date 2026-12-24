@@ -7125,8 +7125,9 @@ void gfx_vidro_elevacao(GfxRect r, float foco, float a) {
 // passada (uFoco do GFX_SNAP), e o quadro sem veu e a fonte do vidro fosco.
 // fundo.c ainda confere UMA vez o pixel da tela contra a conta feita no CPU
 // e, se errar, volta ao desenho direto pela sessao (ver fundo.c).
-#define CAN_N 3      // canais: 0 Arte borrada, 1 Frost (a imersiva e o ambTex),
-                     // 2 o degrade radial opaco de tela cheia (gfx_degrade_radial)
+#define CAN_N 4      // canais: 0 Arte borrada, 1 Frost (a imersiva e o ambTex),
+                     // 2 o degrade radial opaco de tela cheia (gfx_degrade_radial),
+                     // 3 a luz da arte em foco na Home (GFX_CANAL_HOME)
 #define CAN_RADIAL 2
 #define CAN_ALVOS 2  // conteudo parado: dois alvos alternados bastam
 static GLuint canTex[CAN_N][CAN_ALVOS], canFbo[CAN_N][CAN_ALVOS];
