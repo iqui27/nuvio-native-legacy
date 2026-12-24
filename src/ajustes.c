@@ -3029,6 +3029,7 @@ static void pstAtivar(int op);
 static void pstTesteRecolher(void);
 static const char *pstTexto(int op);
 static char dvrSmbTesteMsg[160];
+static int dvrSmbTesteOk;   // o ultimo teste passou
 static int ajDvrSmbInfo(char *host, size_t nhost, char *share, size_t nshare,
                         char *user, size_t nuser, int *temPass) {
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
@@ -3105,7 +3106,8 @@ static void dvrSmbAtivar(int op) {
     teclado_tipo(TECLADO_TIPO_SENHA);
     teclado_mascarar(1);
   } else if (op == AJ_DVR_SMB_TESTAR) {
-    if (!ajDvrSmbTestar(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg) && !dvrSmbTesteMsg[0])
+    dvrSmbTesteOk = ajDvrSmbTestar(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg) > 0;
+    if (!dvrSmbTesteOk && !dvrSmbTesteMsg[0])
       snprintf(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg, "%s", i18n("Falha ao testar conexão SMB"));
     uxNotificar(dvrSmbTesteMsg);
   }
@@ -3183,7 +3185,7 @@ static int valor[] = {
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
 // o valor for o aplicado. Mudado a mao depois, a ajuda diz que o Desfazer
 // tudo nao o reverte (a transacao ja recusa por conflito). Vale na sessao.
-static struct { int ativo, depois; time_t quando; } ajSenseMarca[AJ_N];
+static struct { int ativo, antes, depois; time_t quando; } ajSenseMarca[AJ_N];
 static int ajSenseMarcaValor(int op) {
   return op >= 0 && op < AJ_N && ajSenseMarca[op].ativo ? (valor[op] == ajSenseMarca[op].depois ? 1 : 2) : 0;
 }
@@ -3264,6 +3266,8 @@ static const char *ajIptvAdicionarNome(int tipo) {
   return tipo==IPTV_XTREAM?"Adicionar conta Xtream":tipo==IPTV_M3U?"Adicionar lista M3U":"Adicionar portal Stalker";
 }
 static void ajIptvNovaAbrir(int op);
+static int ajIptvAlvoAtual(void);
+static int ajIptvLinhaPropria(void);
 static void ajIptvSalvar(void);
 static void ajIptvVoltar(void);
 static void ajIptvLimparForm(void) { memset(&iptvForm,0,sizeof iptvForm); }
@@ -3290,6 +3294,12 @@ static char *ajIptvRascunho(int op,size_t *n) {
 }
 static int ajIptvLinhaVisivel(int op) {
   if(ajIptvGerenciador(op))return !iptvForm.tipo;
+  // A TV deitada mostra a pagina inteira das pranchas: a conta escolhida, o
+  // nome, o liga e desliga, os "Adicionar" e a remocao, alem dos gerenciadores.
+  if(triBladeLayout() && !iptvForm.tipo) {
+    if(op==AJ_IPTV_CONTA || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA || op==AJ_IPTV_REMOVER || op==AJ_IPTV_ACOES)return iptv_contas(NULL,0)>0;
+    if(ajIptvAdicionar(op))return 1;
+  }
   if(op==AJ_IPTV_ACOES || op==AJ_IPTV_EXCLUIR || ajIptvAdicionar(op) || op==AJ_IPTV_CONTA || op==AJ_IPTV_REMOVER)return 0;
   if(op==AJ_IPTV_SALVAR)return iptvForm.tipo && iptvForm.nova;
   if(op==AJ_IPTV_CANCELAR || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA)return iptvForm.tipo!=0;
@@ -9296,7 +9306,12 @@ void ajustes_suspender(void){
   ajIptvLimparForm();byokEditorFechar();teclado_esquecer();pfSaida();
 }
 void ajustes_retomar(void){sair=0;sairArmado=0;screenReveal=0;screenRoute=-1;pediuRelogio=0;}
-int ajustes_quer_sair(void) { return sair && screenReveal<.002f; }
+static void pgLiberar(void);   // ajustes_tri_pagina.inc: miniaturas e a base assada
+int ajustes_quer_sair(void) {
+  int v = sair && screenReveal<.002f;
+  if (v) pgLiberar();
+  return v;
+}
 int ajustes_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 
 // Valor das linhas so de leitura. O espaco em disco NAO e um numero inventado:
@@ -10229,7 +10244,8 @@ static int visivelSemMaisDep(int i, int depAlternavel) {
     if (op == AJ_BUSCA_CINEMETA && valor[op] == 0 && !cinemetaInstalado()) return 0;
     if (op == AJ_DIARIO_NUVEM && !diarionuvem_disponivel()) return 0;
     if (op == AJ_AMPLIACAO_NITIDEZ && valor[AJ_AMPLIACAO_ALGO] != 2 && valor[AJ_AMPLIACAO_ALGO] != 3) return 0;
-    if (uxDepOculta(op) && (!depAlternavel || uxDepOcultaDura(op))) return 0;
+    if (uxDepOculta(op) && !(op == AJ_VIDRO_CONTORNO && triBladeLayout()) &&   // na TV fica, indisponivel (lRxKt)
+        (!depAlternavel || uxDepOcultaDura(op))) return 0;
   }
   // A linha "Mais opcoes" some com a pilula Avancadas ligada (ja esta tudo a
   // vista): sem ela e a porta das avancadas da categoria (maisAberto).
@@ -10510,9 +10526,11 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_STALKER_PORTAL: return "Os canais do portal entram no Guia de TV, junto com os dos addons. Endereço sem http:// e sem barra no fim: meu-portal.exemplo.tv:8080";
     case AJ_STALKER_MAC: return "O MAC que o provedor cadastrou para você. É credencial: vale como senha, e só aparece nesta tela mascarado.";
     case AJ_STALKER_LIMPAR: return "Apaga o portal e o MAC deste perfil, e os canais dele somem do Guia. Sair da conta também apaga.";
+    case AJ_IPTV_LISTA_XTREAM: case AJ_IPTV_LISTA_M3U: case AJ_IPTV_LISTA_STALKER: case AJ_IPTV_ORDEM: case AJ_IPTV_ACOES:
     case AJ_IPTV_CONTA: case AJ_IPTV_ADD_XTREAM: case AJ_IPTV_ADD_M3U: case AJ_IPTV_ADD_STALKER: case AJ_IPTV_ATIVA:
       return "O Guia de TV reúne todas as contas ativadas deste perfil.";
     case AJ_IPTV_NOME: return "Nome da conta";
+    case AJ_IPTV_EXCLUIR:
     case AJ_IPTV_REMOVER: return "Apaga apenas a conta selecionada e seus canais.";
     case AJ_GUIA_FONTE: return "Fontes exibidas no Guia de TV.";
     case AJ_GUIA_RECARREGAR: return "Mantém os canais disponíveis durante a atualização.";
@@ -13087,6 +13105,7 @@ static void triSrvTestarConexao(int op) {
 static void triAbrirAcaoCurta(int op) {
   int di = debIdx(op);
   if (di >= 0) {
+    if (triBladeLayout()) { pgDebAbrir(op); return; }   // TV: chave, teste e QR no inspetor
     if (debrid_origem(DEB_SERV[di]) == 0) addonguia_abrir(AG_CONECTAR, 0, NULL);
     else { triSheetModo = 1; triSheetOp = op; triSheetFoco = 0; }
     return;
@@ -13228,6 +13247,7 @@ static void eventoTela(const SDL_Event *e);
 static int ajModalAberto(void);
 void ajustes_evento(const SDL_Event *e) {
   pediuRelogio = 0;
+  if (pgTeclaReter(e)) return;   // a tela ainda entra: a tecla espera a lista
   if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER)) {
     if (triSegConsumirUp) { triSegConsumirUp = 0; return; }
     if (triSegDesde) {
@@ -13342,7 +13362,7 @@ static void eventoTela(const SDL_Event *e) {
   if (hcAberta) { hcEvento(k); return; }
   if (capFolha) { capFolhaEvento(k); return; }
   if (frAberta) { frEvento(k); return; }
-  if (debFolhaOp) { debFolhaEvento(k); return; }
+  if (debFolhaOp) { if (triBladeLayout()) pgDebEvento(k); else debFolhaEvento(k); return; }
   // A folha de fileiras e modal, como a do vinculo acima.
   if (filAberta) { eventoFileiras(k); return; }
   if (triBuscaAuthEvento(k)) return;
@@ -13436,7 +13456,7 @@ static void eventoTela(const SDL_Event *e) {
       frAbrir(focoOp == AJ_FONTE_PLUGINS_PERM); return;
     }
     if (focoOp == AJ_FONTE_REGEX_PADRAO) { frRegexAbrir(); return; }
-    if (focoOp == AJ_DIAGNOSTICO) { pediuDiagnostico = 1; return; }
+    if (focoOp == AJ_DIAGNOSTICO) { if (triBladeLayout()) pgDiagAbrir(); else pediuDiagnostico = 1; return; }
     if (focoOp == AJ_LEG1_RESTAURAR || focoOp == AJ_LEG2_RESTAURAR) {
       int ok;
       if (focoOp == AJ_LEG1_RESTAURAR) {
@@ -13470,6 +13490,8 @@ static void eventoTela(const SDL_Event *e) {
                         iptvForm.nova ? (!mac?iptvForm.servidor:NULL) : (!mac && stalker_configurado()) ? stalker_portal_curto() : NULL);
       return;
     }
+    // Na TV deitada a remocao confirma no editor do inspetor ("Remover a conta X?").
+    if(focoOp==AJ_IPTV_REMOVER && triBladeLayout()) { if(ajIptvAlvoAtual())uxAbrirEditor(AJ_IPTV_EXCLUIR);return; }
     // O primeiro OK so arma (ver pedeConfirmacao); o segundo age.
     if (pedeConfirmacao(focoOp) && sairArmado != focoOp) { sairArmado = focoOp; return; }
     sairArmado = 0;
@@ -13676,10 +13698,11 @@ static void eventoTela(const SDL_Event *e) {
     if (focoOp >= AJ_POSTER_INST && focoOp <= AJ_POSTER_TESTAR) { pstAtivar(focoOp); return; }
     if (focoOp >= AJ_DVR_SMB_HOST && focoOp <= AJ_DVR_SMB_TESTAR) { dvrSmbAtivar(focoOp); return; }
     if (debIdx(focoOp) >= 0) {
-      debFolhaAbrir(focoOp);
+      if (triBladeLayout()) pgDebAbrir(focoOp); else debFolhaAbrir(focoOp);
       return;
     }
     if (debTesteServico(focoOp) >= 0) { adTesteIniciar(debTesteServico(focoOp)); return; }
+    if (triBladeLayout() && (focoOp == AJ_TRAKT || focoOp == AJ_SIMKL) && pgVincConectado(focoOp)) { pgVinc = focoOp; pgVincFoco = 0; return; }
     if (focoOp == AJ_TRAKT) {
       if (traktauth_estado() == TRA_LIGADO || (traktauth_estado() == TRA_PARADO && trakt_ativo())) { traktauth_desconectar(); desc_repetir(); }
       else traktauth_comecar();
@@ -14148,6 +14171,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
                                   ajustes_animacoes_reduzidas());
   triAtualizar(dt);
   AJ_ESCALA_FIM();
+  pgEntregar();
 }
 
 // Leva a escolha da linha para linguas.c. "Da conta" (indice 0) manda string
@@ -15135,7 +15159,7 @@ static void ajDesenharTudo(Uint32 agora) {
   else if (frAberta == 3) desenhaFolhaOrdem();
   else if (frAberta) desenhaFolhaPermitidos();
   if (capFolha) desenhaFolhaCapitulos();
-  if (debFolhaOp) desenhaFolhaDebrid();
+  if (debFolhaOp && !triBladeLayout()) desenhaFolhaDebrid();
   if (hcAberta) desenhaFolhaHeroCat();
 
   // Por cima de tudo: enquanto um vinculo esta em andamento, ele e a pergunta
@@ -15160,7 +15184,7 @@ static void ajDesenharTudo(Uint32 agora) {
   // A modal de digitacao e a ultima: ela e sempre a pergunta mais recente da
   // tela, e tem de ficar por cima ate do cartao de vinculo.
   if (apoioAberto) apoioDesenhar();
-  if (byokEditorAberto) byokEditorDesenhar();
+  if (byokEditorAberto && !triBladeLayout()) byokEditorDesenhar();
   if (teclado_aberto()) teclado_desenhar(agora);
 }
 
@@ -15169,7 +15193,7 @@ int ajustes_edicao_ativa(void) { return uxEditor != 0; }
 int ajustes_relogio_cabe(void) {
   TraEstado ta = traktauth_estado();
   SmkEstado sa = simklauth_estado();
-  if (teclado_aberto() || (ajModalAberto() && !filAberta)) return 0;
+  if (teclado_aberto() || (ajModalAberto() && !filAberta && !pgAcoesNoInsp())) return 0;
   if (!traktauth_aguardando() && (ta == TRA_PEDINDO || ta == TRA_AGUARDANDO || ta == TRA_ERRO)) return 0;
   if (sa == SMK_PEDINDO || sa == SMK_AGUARDANDO || sa == SMK_ERRO) return 0;
   if (srvVinculoAtivo()) return 0;
@@ -15863,6 +15887,7 @@ static int ajSenseTransacao(const AjSensePacote *p, int desfazer) {
   for (i = 0; i < p->n; i++) {
     int ajIdx = ajSenseOpParaAj(p->itens[i].op, NULL);
     ajSenseMarca[ajIdx].ativo = !desfazer;
+    ajSenseMarca[ajIdx].antes = p->itens[i].antes;
     ajSenseMarca[ajIdx].depois = p->itens[i].depois;
     ajSenseMarca[ajIdx].quando = time(NULL);
   }
