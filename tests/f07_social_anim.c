@@ -91,6 +91,11 @@ void gfx_vidro_folha(GfxRect r, float ra, float a) { (void)r;(void)ra;(void)a; v
 GLuint gfx_desfocado(GLuint s, const char *c) { (void)s;(void)c; return 0; }
 void gfx_recorte(float x, float y, float w, float h) { (void)x;(void)y;(void)w;(void)h; recorteProf++; }
 void gfx_sem_recorte(void) { recorteProf--; }
+GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){ 0, 0, 0, 1, 0, 0 }; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  (void)cx; (void)cy; (void)s; (void)dx; (void)dy;
+}
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return 1.0f; }
 void gfx_escala_sair(float ant) { (void)ant; }
@@ -99,6 +104,7 @@ void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1
 static int stubReduzido;
 int ajustes_animacoes_reduzidas(void) { return stubReduzido; }
 int ajustes_vidro(void) { return 1; }
+int ajustes_vidro_contorno(void) { return 0; }
 GLuint tex_obter_larg(const char *c, float w) { (void)c;(void)w; return 0; }
 float tex_aspecto(const char *c) { (void)c; return 1.77f; }
 void rec_avatar_estilo(GfxRect a, const char *u, const char *n, const char *id, float al, int es) { (void)a;(void)u;(void)n;(void)id;(void)al;(void)es; }
@@ -139,7 +145,8 @@ static void tecla(SDL_Keycode sym) {
   ev.key.keysym.sym = sym;
   travaui_evento(&ev);
 }
-static void anda(float ms) { travaui_atualizar(ms / 1000.0f, 0); }
+// Como no app: cada passo e um quadro novo (as trocas no lugar contam por ele).
+static void anda(float ms) { anim_quadro_id++; anim_dt_quadro = ms / 1000.0f; travaui_atualizar(ms / 1000.0f, 0); }
 
 static const int FPS[3] = { 60, 120, 1000 };
 
@@ -263,6 +270,12 @@ static void preparar_travas(void) {
   trava_passo("tt0001", 2, 1, 1, 0);
 }
 
+// A folha de criar segue a mola do app (movimento.h): o valor esperado apos ms.
+static float molaFolha(float de, float alvo, float ms) {
+  float v = 0.f;
+  return alvo > 0.f ? mov_mola(&v, de, alvo, ms / 1000.f, MOV_CHEGAR)
+                    : mov_mola(&v, de, alvo, ms / 1000.f, MOV_SAIR);
+}
 static void t1_criacao(void) {
   stubItens[1] = stubItens[0];
   snprintf(stubItens[1].imdb, sizeof stubItens[1].imdb, "tt0002");
@@ -279,7 +292,7 @@ static void t1_criacao(void) {
       CHECK(perto(corpoCriacao.x + corpoCriacao.w * .5f, NV_TELA_W * .5f, .001f));
       CHECK(perto(corpoCriacao.y + corpoCriacao.h * .5f, cy, .001f));
       anda(40);
-      CHECK(perto(anim, red ? 1.f / 3.f : f07_curva_expo(.125f), .001f));
+      CHECK(perto(anim, red ? 1.f / 3.f : molaFolha(0.f, 1.f, 40.f), .002f));
       travaui_desenhar(40);
       CHECK(perto(corpoCriacao.w, TU_W * (red ? 1.f : .96f + .04f * anim), .001f));
       CHECK(perto(corpoCriacao.y + corpoCriacao.h * .5f, cy, .001f));
@@ -287,18 +300,24 @@ static void t1_criacao(void) {
         float v = folhaCriacao.v;
         tecla(SDLK_ESCAPE);
         CHECK(!travaui_aberta() && !travaui_transicao_ativa() && folhaCriacao.v == v);
+        // A mola guarda o embalo: no primeiro quadro nao salta, e logo inverte.
         anda(10);
+        CHECK(folhaCriacao.dir == -1 && fabsf(folhaCriacao.v - v) < .1f);
+        anda(red ? 10 : 50);
         CHECK(folhaCriacao.v > 0.f && folhaCriacao.v < v);
         v = folhaCriacao.v;
         CHECK(travaui_abrir(&stubItens[1], 1) && folhaCriacao.v == v && folhaCriacao.dir == 1);
         anda(10);
+        CHECK(fabsf(folhaCriacao.v - v) < .1f);
+        for (int i = 0; i < 3; ++i) anda(50);
         CHECK(folhaCriacao.v > v);
-        for (int i = 0; i < 4; ++i) anda(90);
+        for (int i = 0; i < 16; ++i) anda(90);
       } else {
         if (!red) { anda(100); anda(100); }
         anda(79);
         CHECK(folhaCriacao.dir == 1);
         anda(1.01f);
+        if (!red) for (int i = 0; i < 16; ++i) anda(90);
       }
       CHECK(folhaCriacao.v == 1.f && !folhaCriacao.dir);
       tecla(SDLK_ESCAPE);
@@ -307,10 +326,11 @@ static void t1_criacao(void) {
       travaui_desenhar(0);
       CHECK(!aneisCriacao && !ponteiroHits && !recorteProf);
       anda(red ? 60 : 90);
-      CHECK(perto(anim, red ? .5f : 1.f - f07_curva_saida(.5f), .001f));
+      CHECK(perto(anim, red ? .5f : molaFolha(1.f, 0.f, 90.f), .002f));
       anda(red ? 59 : 89);
       CHECK(folhaCriacao.dir == -1 && anim > 0.f);
       anda(1.01f);
+      if (!red) for (int i = 0; i < 8; ++i) anda(90);
       CHECK(!folhaCriacao.v && !anim && !folhaCriacao.dir);
     }
   }
