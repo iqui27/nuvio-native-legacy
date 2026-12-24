@@ -100,7 +100,7 @@ int main(int argc, char **argv) {
       focus = 3; tecla(SDLK_RETURN); assert(credential_field == 1 && focus == 110); snprintf(draft.server, sizeof draft.server, "%s", sv); credential_field = 1; en_erro = 0; }
     // The left edge of the keys goes to the field and Right comes back to the same key.
     focus = 120; tecla(SDLK_LEFT); assert(focus == 1); tecla(SDLK_RIGHT); assert(focus == 120);
-    focus = 141; tecla(SDLK_RETURN); assert(!en_simbolos); tecla(SDLK_RETURN); assert(en_simbolos);
+    en_simbolos = 1; focus = 141; tecla(SDLK_RETURN); assert(!en_simbolos); tecla(SDLK_RETURN); assert(en_simbolos);
     focus = 122; tecla(SDLK_RETURN); focus = 140; tecla(SDLK_RETURN); focus = 122; tecla(SDLK_RETURN); assert(!strcmp(draft.user, "ãÃ"));
     focus = 145; tecla(SDLK_RETURN); assert(!strcmp(draft.user, "ã")); focus = 140; tecla(SDLK_RETURN); focus = 141; tecla(SDLK_RETURN);
     draft.user[0] = 0; activate(142); activate(143); assert(!strcmp(draft.user, "http://.com")); draft.user[0] = 0; }
