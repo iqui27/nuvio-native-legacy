@@ -7,6 +7,11 @@ void aioui_arte(const char *dir);
 void aioui_abrir(int addon);
 void aioui_inspecionar(const char *id, const char *tipo);
 int aioui_aberto(void);
+// PELO COMPANION: abre o painel e entra com UUID e senha da configuracao;
+// `origem` vazia usa a instancia instalada (ou a publica). 1 = tentando,
+// 0 = dados que nao servem. _estado: 0 sem tentativa, 1 conferindo, 2 entrou, 3 recusou.
+int aioui_celular_conectar(const char *origem, const char *uuid, const char *senha);
+int aioui_celular_estado(void);
 int aioui_opaco(void);
 void aioui_evento(const SDL_Event *e);
 void aioui_atualizar(float dt, Uint32 agora);

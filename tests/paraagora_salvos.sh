@@ -1,5 +1,5 @@
 #!/bin/bash
-# Seus salvos do Para agora: filme e serie. Ver tests/paraagora_salvos.c.
+# Salvos do Explorar da TV: ordem, filme e serie. Ver tests/paraagora_salvos.c.
 #   bash tests/paraagora_salvos.sh
 set -eu
 cd "$(dirname "$0")/.."

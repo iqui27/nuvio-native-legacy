@@ -188,6 +188,7 @@ static void navigationRange(float,float,float,float,float,float,PonteiroFn,Ponte
 #include "vertudo.h"
 #include "artereserva.h"
 #include "corviva.h"
+#include "compcofre.h"
 #include "fundo.h"
 #include "p2p.h"
 #include "curadoria.h"

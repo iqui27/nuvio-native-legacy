@@ -238,4 +238,19 @@ select{font:inherit;color:inherit;border:0;appearance:none;-webkit-appearance:no
 @media(max-height:700px){#tv{height:140px}.v{gap:14px}}
 @media(max-width:350px){.estrelas span{font-size:28px}.v .lado.meio{gap:12px!important}.r.vt{width:68px;height:68px}.folha .entre{flex-wrap:wrap}.hora{width:112px;font-size:14px}}
 @media(max-width:350px) and (max-height:600px){#tv{height:104px}.r.g{width:68px;height:68px}}
+
+/* funcoes da TV no celular */
+:is(.campo,.busca,.area) :is(input,textarea):focus-visible{outline:0}:is(.busca,.area):has(:is(input,textarea):focus-visible){box-shadow:inset 0 0 0 2px var(--marca)}
+#recado{bottom:auto;top:max(10px,env(safe-area-inset-top));transform:translate(-50%,-20px) scale(.9)}
+.nPreso .lado .b{padding-inline:12px}.nPreso .lado .b.pri{flex-grow:1.9}.nPreso .lado .b .i{flex:none}
+.campos{display:grid;gap:10px}.campo input:disabled{opacity:.4}
+.nEscreve{min-height:170px}.nEscreve :is(textarea,input){font-size:20px;font-weight:500;width:100%;height:92px;resize:none}.nEscreve input{height:48px;margin-bottom:auto}
+.canal .nome{flex:1;min-width:0;min-height:44px}.canal .nome :is(b,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.alca{min-width:32px;min-height:44px;display:grid;place-items:center}.canal{position:relative}
+.fim.nPreso{position:sticky;bottom:0;z-index:4;padding-top:28px;background:linear-gradient(#0000,var(--bg) 28px);box-shadow:0 60px var(--bg),0 120px var(--bg);margin-inline:-16px;padding-inline:16px}
+.disco{width:112px;height:112px;object-fit:cover;border-radius:16px;flex:none}a.li{color:inherit;text-decoration:none}
+.reg b{overflow-wrap:anywhere}.nRecibo{min-height:150px;justify-content:center;align-items:center}.nRecibo .metrica{font-size:44px;letter-spacing:4px}
+.visor{border-radius:24px;overflow:hidden;background:#000;aspect-ratio:4/3;position:relative}.visor video{width:100%;height:100%;object-fit:cover;display:block}.visor:after{content:"";position:absolute;inset:14% 22%;border-radius:24px;box-shadow:0 0 0 3px #fff,0 0 0 999px #0006}
+@media(max-width:350px){.nPreso .lado .b{padding-inline:10px;font-size:14px;gap:6px}.nPreso .lado .b .i{display:none}}
+@media(max-height:700px){.visor{aspect-ratio:2/1}.visor:after{inset:8% 34%}}
 `;

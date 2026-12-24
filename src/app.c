@@ -27,6 +27,8 @@
 #include "travarede.h"
 #include "travaui.h"
 #include "companion.h"
+#include "js.h"
+#include "iptvfontes.h"
 #include "companionui.h"
 #include "grupo.h"
 #include "grupoui.h"
@@ -86,6 +88,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "retomamorna.h"
 #include "dados.h"
 #include "fonteescolha.h"
+#include "farolsonda.h"
 #include "fontesonda.h"
 #include "fonteantecipa.h"
 #include "fonteregra.h"
@@ -8790,6 +8793,7 @@ static void compListaPor(char itens[][COMP_TRACK_MAX], int cap, const char *s) {
   }
 }
 
+#include "companion_cofre.inc"
 static void companionPublicarEstado(void) {
   CompEstadoTela st;
   memset(&st, 0, sizeof st);
@@ -8820,6 +8824,7 @@ static void companionPublicarEstado(void) {
   }
 
   companionAcento(&st);
+  compCofreCampo(&st);
 
   if (companionui_busca_ativa()) {
     compCopiar(st.tela, sizeof st.tela, "busca");
@@ -9457,6 +9462,7 @@ static void companionPasso(float dt, Uint32 agora) {
     }
     while (companion_pegar_cmd(&cmd))
       companionExecutarCmd(&cmd, agora);
+    compCofrePasso();
   }
 
   if (!companionui_aberta()) {
@@ -10361,6 +10367,10 @@ void app_atualizar(float dt, Uint32 agora) {
         trocarTela(canais ? TELA_LIVETV_DIAG : TELA_DIAGNOSTICO);
         menu_definir_destino(MENU_AJUSTES);
       }
+      else if (!strcmp(sTela, "saude-tentar")) {   /* D8-19: qualquer resposta HTTP prova que a internet voltou */
+        (void)farolsonda_iniciar("https://api.themoviedb.org/3/configuration", NULL);
+        senseacao_saude_atualizar();
+      }
       else if (!strcmp(sTela, "saude-desfazer")) { spainel_sense_desfazer_saude(); senseacao_saude_atualizar(); }   /* D8-09 */
       else if (!strncmp(sTela, "saude-dfa:", 10)) { (void)spainel_sense_desfazer_saude_alvo(sTela + 10, 0); senseacao_saude_atualizar(); }
       else if (!strcmp(sTela, "saude-dfhdr")) { (void)spainel_sense_desfazer_saude_alvo(NULL, 1); senseacao_saude_atualizar(); }
@@ -11253,7 +11263,7 @@ void app_atualizar(float dt, Uint32 agora) {
         }
       }
     } }
-  // EXPLORAR · PARA AGORA: Salvar da ficha/destaque e as 3 perguntas.
+  // EXPLORAR: Salvar da ficha e do destaque.
   if (tela == TELA_EXPLORAR) {
     int paIdx;
     if (paraagora_pediu_salvar(&paIdx)) { salvarAlternarIndice(paIdx); paraagora_salvo_mudou(); }
@@ -13271,8 +13281,7 @@ static void desenharCena(Uint32 agora) {
     sidebarToqueRegistrar(0);
 #endif
     switch (tela) {
-      case TELA_EXPLORAR:   { float ix, iy, iw, ih; if (ilha_rect(&ix, &iy, &iw, &ih)) paraagora_ilha_x(ix); }
-                            explorar_desenhar(agora);   break;
+      case TELA_EXPLORAR:   explorar_desenhar(agora);   break;
       case TELA_GUIA:       guia_desenhar(agora);       break;
       case TELA_BUSCA:      busca_desenhar(agora);      break;
       case TELA_BIBLIOTECA: biblioteca_desenhar(agora); break;
@@ -13442,7 +13451,7 @@ static void desenharAtrasDoPainel(void *ctx) {
                  : tela == TELA_HOME ? home_topo_fracao()
                  : ajustes_menu_topo() ? -1.0f   // #461: a barra no topo fechada so mora na home
                  : (tela == TELA_EXPLORAR && explorar_resultados_ativos()) ? -1.0f   // F-04: a barra do Sense mora nesse canto
-                 : (tela == TELA_EXPLORAR && paraagora_ativo()) ? -1.0f   // Para agora: a marca Explorar mora nesse canto
+                 : (tela == TELA_EXPLORAR && paraagora_ativo()) ? -1.0f   // a marca Explorar mora nesse canto
                  : (tela == TELA_EXPLORAR || tela == TELA_BUSCA ||
                     (tela == TELA_BIBLIOTECA && !layout_tv_ativo()) || tela == TELA_AGENDA ||   // a Biblioteca da TV tem pilula propria
                     tela == TELA_AJUSTES) ? 1.0f : -1.0f;   // F07-01: o Perfil tem titulo proprio nesse canto

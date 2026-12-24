@@ -47,7 +47,6 @@ int ajustes_farol_avisos(void);
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "paraagora.h"
 
 #define SONDA_MS 2000u
 // "Sincronizando a conta…" so depois de 3 s rodando (mockup): o ciclo normal
@@ -113,7 +112,6 @@ static void acoes(void) {
   if (!b) return;
   if (!strncmp(chave, "av:", 3)) { avisos_ilha_acao(chave, b); return; }
   if (!strcmp(chave, ILHA_ACAO_CHAVE)) { ilhaacao_botao(b); return; }
-  if (!strncmp(chave, "pa:", 3)) { paraagora_ilha_acao(chave, b); return; }
   if (!strncmp(chave, "salvar:", 7)) { ilhasalvar_acao(chave, b); return; }
 #ifdef NV_ANDROID
   if (!strncmp(chave, "extplayer:", 10)) { extplayer_acao(chave, b); return; }

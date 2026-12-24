@@ -45,4 +45,10 @@ int g5ui_m3u_channels(G5Item *out, int cap);
 const char *g5ui_xmltv(void);
 int g5ui_provider_epg(void);
 void g5ui_multiview_rect(float *x,float *y,float *w,float *h);
+/* CANAIS PELO COMPANION. _lista escreve ["id","nome",oculto,numero],... a partir
+ * de `de`, na ordem do Guia, e devolve o total. _aplicar grava um lote do editor
+ * remoto (edremoto_aplicar_lote) na hora. So o que o perfil pode ver. */
+int g5ui_celular_lista(int de,char *dst,size_t cap);
+int g5ui_celular_aplicar(const char *lote);
+
 #endif
