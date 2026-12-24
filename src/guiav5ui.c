@@ -546,6 +546,8 @@ static void v21_restaurar_catalogo(void){
   if(episodes_mode&&series_catalog){free(inventory);inventory=series_catalog;series_catalog=NULL;count=series_count;selected=parent_series;}
   episodes_mode=0;
 }
+static int en_digitando(void);
+static void en_entrar(void);
 static void go(const char *name){
   input_fechar();
   if(!strcmp(screen,"edremoto-tv")&&strcmp(name,"edremoto-tv")){
@@ -1100,7 +1102,6 @@ static void mn_ok_passo(void);
 static int mn_dirx,mn_diry;
 static int en_simbolos;
 static int en_nav(SDL_Keycode k);
-static void en_entrar(void);
 static int en_pode_testar(void);
 #define EN_TECLA_INI 110   /* a primeira letra */
 static void top(void){
