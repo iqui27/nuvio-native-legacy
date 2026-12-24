@@ -300,6 +300,9 @@ typedef struct{const char *code,*vidro,*solido;}Spec;
 static const char *spec_de(const Spec *s){return vidro?s->vidro:s->solido;}
 static int tem(const Spec *s){return quer(s->code)&&spec_de(s);}
 static const Spec V01={"V-01","KxNf8","kiGo9"};
+/* LT-09: ficha de filme do provedor (sem prancha; molde da V-06). */
+static const Spec FILME={"LT-09","LT-09-solto","LT-09-solto"};
+static const Spec FILME_CW={"LT-09-cw","LT-09-cw","LT-09-cw"};
 static const Spec V03={"V-03","iDjFj",NULL};
 static const Spec V05={"V-05","YkOLX",NULL};
 static const Spec V06={"V-06","gEhQj","xSDLc"};
@@ -412,9 +415,10 @@ static void vm_chk(const char *vm,const char *o,float ms,float obtido,VmCurva c,
 }
 static void vm_quadro(SDL_Window *w){quadro();SDL_GL_SwapWindow(w);SDL_Delay(8);}
 static void vm_assenta(SDL_Window *w,int n){for(int f=0;f<n;f++)vm_quadro(w);}
-/* VM11 mede a cor do perfil no framebuffer antes da troca de buffers. */
+/* VM11 mede a cor da barra (acento a 45% do branco, V-10b) no framebuffer
+ * antes da troca de buffers. */
 static float vm_barra(GfxRect m){
-  unsigned cor=v21k_acento(1);
+  unsigned cor=v21_acento_claro();
   int r=cor>>24,g=(cor>>16)&255,b=(cor>>8)&255;
   int x0=(int)m.x+10,x1=(int)(m.x+m.w)-10,best=0;
   for(int y=(int)m.y+300;y<=(int)m.y+312;y++){
@@ -440,6 +444,7 @@ static void vm_tab(SDL_Window *w,const char *dir){
   arte(origem->backdrop,sizeof origem->backdrop,"generated-7.png");
   snprintf(origem->rating,sizeof origem->rating,"7.4");origem->duration=114;origem->age=16;
   snprintf(origem->plot,sizeof origem->plot,"Uma médica de plantão segue um chamado até uma ala que desapareceu dos mapas do hospital.");
+  snprintf(origem->name,sizeof origem->name,"Corredor 9 4K");
   vm_base("vod-filmes",VOD_ITEM+1);vm_assenta(w,60);quadro();
   assert(vod_item(vod_order[1])==origem && vod_item(vod_order[2])==&inventory[2]);
   assert(v21_ncam==1 && !strcmp(v21_cam[0].path,origem->backdrop));
@@ -672,6 +677,17 @@ int main(int argc,char **argv){
     base("vod-filmes",VOD_ITEM+2);captura(w,dir,spec_de(&V01));
     /* V-01: o heroi e o do foco e a capsula nao tem foco. */
     assert(vod_hero==2&&nav<0&&focus==VOD_ITEM+2);
+  }
+  for(int cw=0;cw<2;cw++)if(tem(cw?&FILME_CW:&FILME)){
+    /* LT-09: OK no cartao abre a ficha com o foco no filme; OK de novo toca. */
+    if(cw)filme_progresso(&inventory[2],2280,114*60);
+    base("vod-filmes",VOD_ITEM+2);focus=VOD_ITEM+pos_nome("Rua sem Saída 4K");vod_return_focus=focus;vod_hero=focus-VOD_ITEM;
+    for(int f=0;f<30;f++){quadro();SDL_GL_SwapWindow(w);SDL_Delay(8);}
+    activate(focus);assert(!strcmp(screen,"vod-titulo")&&selected==2&&focus==0);
+    captura(w,dir,spec_de(cw?&FILME_CW:&FILME));
+    assert(v21_filme_progresso(NULL)==cw&&focus==0&&nav<0);
+    tecla(SDLK_ESCAPE,0);assert(!strcmp(screen,"vod-filmes")&&focus>=VOD_ITEM&&!strcmp(vod_item(vod_order[focus-VOD_ITEM])->name,"Rua sem Saída 4K"));
+    progresso_limpar();
   }
   if(tem(&V03)){
     /* V-03: lateral aberta pelo ← no 1º cartao, foco em «Filmes» (800). */
