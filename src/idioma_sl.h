@@ -11731,7 +11731,7 @@
   T("Sem celular por perto: e-mail e senha direto na TV, embaixo do QR.", "Telefona ni pri roki: e-pošta in geslo kar na televizorju, pod kodo QR."),
   T("Sem chave", "Brez ključa"),
   T("Sem chave do TMDB: datas e cartazes vêm do Cinemeta e podem faltar em algumas séries", "Brez ključa TMDB: datumi in plakati prihajajo iz Cinemete in za nekatere serije morda manjkajo"),
-  T("Sem conexão", ""),
+  T("Sem conexão", "Ni povezave"),
   T("Sem conexão com a internet", ""),
   T("Sem conexão com a internet.", "Ni internetne povezave."),
   T("Sem conexão com o servidor", "Can't reach server"),

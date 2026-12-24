@@ -11731,7 +11731,7 @@
   T("Sem celular por perto: e-mail e senha direto na TV, embaixo do QR.", "近くに携帯がなくても、QR の下からメールとパスワードでテレビから直接ログイン。"),
   T("Sem chave", "キーなし"),
   T("Sem chave do TMDB: datas e cartazes vêm do Cinemeta e podem faltar em algumas séries", "TMDB キーなし: 公開日とポスターは Cinemeta から取得するため、一部の番組では欠ける場合があります"),
-  T("Sem conexão", ""),
+  T("Sem conexão", "接続なし"),
   T("Sem conexão com a internet", ""),
   T("Sem conexão com a internet.", "インターネット接続がありません。"),
   T("Sem conexão com o servidor", "Can't reach server"),

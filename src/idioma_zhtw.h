@@ -11731,7 +11731,7 @@
   T("Sem celular por perto: e-mail e senha direto na TV, embaixo do QR.", "身邊沒有手機：在 QR 碼下方直接用電視輸入電子郵件和密碼。"),
   T("Sem chave", "無金鑰"),
   T("Sem chave do TMDB: datas e cartazes vêm do Cinemeta e podem faltar em algumas séries", "沒有 TMDB 金鑰：日期和海報來自 Cinemeta，部分劇集可能缺失"),
-  T("Sem conexão", ""),
+  T("Sem conexão", "沒有連線"),
   T("Sem conexão com a internet", ""),
   T("Sem conexão com a internet.", "沒有網路連線。"),
   T("Sem conexão com o servidor", "Can't reach server"),

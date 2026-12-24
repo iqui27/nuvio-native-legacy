@@ -11731,7 +11731,7 @@
   T("Sem celular por perto: e-mail e senha direto na TV, embaixo do QR.", "Tidak ada ponsel di dekat Anda: email dan kata sandi langsung di TV, di bawah QR."),
   T("Sem chave", "Tanpa kunci"),
   T("Sem chave do TMDB: datas e cartazes vêm do Cinemeta e podem faltar em algumas séries", "Tanpa kunci TMDB: tanggal dan poster berasal dari Cinemeta dan mungkin tidak ada untuk beberapa serial"),
-  T("Sem conexão", ""),
+  T("Sem conexão", "Tidak ada koneksi"),
   T("Sem conexão com a internet", ""),
   T("Sem conexão com a internet.", "Tidak ada koneksi internet."),
   T("Sem conexão com o servidor", "Can't reach server"),

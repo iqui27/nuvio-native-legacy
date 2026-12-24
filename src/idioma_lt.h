@@ -11731,7 +11731,7 @@
   T("Sem celular por perto: e-mail e senha direto na TV, embaixo do QR.", "Telefono šalia nėra: el. paštas ir slaptažodis tiesiai televizoriuje, po QR kodu."),
   T("Sem chave", "Rakto nėra"),
   T("Sem chave do TMDB: datas e cartazes vêm do Cinemeta e podem faltar em algumas séries", "Nėra TMDB rakto: datos ir plakatai imami iš Cinemeta ir kai kuriems serialams gali trūkti"),
-  T("Sem conexão", ""),
+  T("Sem conexão", "Nėra ryšio"),
   T("Sem conexão com a internet", ""),
   T("Sem conexão com a internet.", "Nėra interneto ryšio."),
   T("Sem conexão com o servidor", "Can't reach server"),

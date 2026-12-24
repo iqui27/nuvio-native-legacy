@@ -11731,7 +11731,7 @@
   T("Sem celular por perto: e-mail e senha direto na TV, embaixo do QR.", "Không có điện thoại bên cạnh: email và mật khẩu ngay trên TV, bên dưới mã QR."),
   T("Sem chave", "Chưa có khóa"),
   T("Sem chave do TMDB: datas e cartazes vêm do Cinemeta e podem faltar em algumas séries", "Không có khóa TMDB: ngày và poster lấy từ Cinemeta và có thể thiếu ở một số phim bộ"),
-  T("Sem conexão", ""),
+  T("Sem conexão", "Không có kết nối"),
   T("Sem conexão com a internet", ""),
   T("Sem conexão com a internet.", "Không có kết nối internet."),
   T("Sem conexão com o servidor", "Can't reach server"),

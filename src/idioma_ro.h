@@ -11731,7 +11731,7 @@
   T("Sem celular por perto: e-mail e senha direto na TV, embaixo do QR.", "Fără telefon la îndemână: e-mail și parolă direct pe TV, sub codul QR."),
   T("Sem chave", "Fără cheie"),
   T("Sem chave do TMDB: datas e cartazes vêm do Cinemeta e podem faltar em algumas séries", "Fără cheie TMDB: datele și afișele vin de la Cinemeta și pot lipsi pentru unele seriale"),
-  T("Sem conexão", ""),
+  T("Sem conexão", "Fără conexiune"),
   T("Sem conexão com a internet", ""),
   T("Sem conexão com a internet.", "Fără conexiune la internet."),
   T("Sem conexão com o servidor", "Can't reach server"),

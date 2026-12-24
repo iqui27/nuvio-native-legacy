@@ -11731,7 +11731,7 @@
   T("Sem celular por perto: e-mail e senha direto na TV, embaixo do QR.", "Nincs kéznél telefon: e-mail és jelszó közvetlenül a tévén, a QR-kód alatt."),
   T("Sem chave", "Nincs kulcs"),
   T("Sem chave do TMDB: datas e cartazes vêm do Cinemeta e podem faltar em algumas séries", "TMDB-kulcs nélkül: a dátumok és posztererek a Cinemetáról jönnek, és egyes sorozatoknál hiányozhatnak"),
-  T("Sem conexão", ""),
+  T("Sem conexão", "Nincs kapcsolat"),
   T("Sem conexão com a internet", ""),
   T("Sem conexão com a internet.", "Nincs internetkapcsolat."),
   T("Sem conexão com o servidor", "Can't reach server"),

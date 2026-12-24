@@ -11731,7 +11731,7 @@
   T("Sem celular por perto: e-mail e senha direto na TV, embaixo do QR.", "Телефона поруч немає: e-mail і пароль просто на телевізорі, під QR-кодом."),
   T("Sem chave", "Немає ключа"),
   T("Sem chave do TMDB: datas e cartazes vêm do Cinemeta e podem faltar em algumas séries", "Немає ключа TMDB: дати й постери беруться з Cinemeta і можуть бути відсутні для деяких серіалів"),
-  T("Sem conexão", ""),
+  T("Sem conexão", "Немає підключення"),
   T("Sem conexão com a internet", ""),
   T("Sem conexão com a internet.", "Немає підключення до інтернету."),
   T("Sem conexão com o servidor", "Can't reach server"),

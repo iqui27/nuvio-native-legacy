@@ -11731,7 +11731,7 @@
   T("Sem celular por perto: e-mail e senha direto na TV, embaixo do QR.", "Yakında telefon yok mu: e-posta ve şifre doğrudan TV'de, QR kodunun altında."),
   T("Sem chave", "Anahtar yok"),
   T("Sem chave do TMDB: datas e cartazes vêm do Cinemeta e podem faltar em algumas séries", "TMDB anahtarı yok: tarihler ve afişler Cinemeta'dan gelir ve bazı dizilerde eksik olabilir"),
-  T("Sem conexão", ""),
+  T("Sem conexão", "Bağlantı yok"),
   T("Sem conexão com a internet", ""),
   T("Sem conexão com a internet.", "İnternet bağlantısı yok."),
   T("Sem conexão com o servidor", "Can't reach server"),

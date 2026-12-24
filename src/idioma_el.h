@@ -11731,7 +11731,7 @@
   T("Sem celular por perto: e-mail e senha direto na TV, embaixo do QR.", "Χωρίς κινητό κοντά: email και κωδικός κατευθείαν στην τηλεόραση, κάτω από το QR."),
   T("Sem chave", "Χωρίς κλειδί"),
   T("Sem chave do TMDB: datas e cartazes vêm do Cinemeta e podem faltar em algumas séries", "Χωρίς κλειδί TMDB: οι ημερομηνίες και οι αφίσες προέρχονται από το Cinemeta και μπορεί να λείπουν για κάποιες σειρές"),
-  T("Sem conexão", ""),
+  T("Sem conexão", "Χωρίς σύνδεση"),
   T("Sem conexão com a internet", ""),
   T("Sem conexão com a internet.", "Χωρίς σύνδεση στο διαδίκτυο."),
   T("Sem conexão com o servidor", "Can't reach server"),
