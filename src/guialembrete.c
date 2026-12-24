@@ -466,7 +466,7 @@ static float glemTx(TxtEstilo e, const char *t, unsigned cor, float x, float y, 
   if (!t || !*t || maxw < 8.0f) return 0.0f;
   txt_estilo_medidas(e, &corpo, NULL);
   l = txt_linha_corta_bruta(e, t, 255, 255, 255, 255, maxw);
-  txt_desenhar_tom(l, x, y + (SDL_roundf((float)corpo * 1.21f) - (float)l.h) * 0.5f - (corpo <= 16 ? 0.0f : 1.0f),
+  txt_desenhar_tom(l, x, y + (roundf((float)corpo * 1.21f) - (float)l.h) * 0.5f - (corpo <= 16 ? 0.0f : 1.0f),
                    GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
   return (float)l.w;
 }
