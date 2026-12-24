@@ -78,6 +78,7 @@ static void triModalAvancar(int aberto, float dt, int red) {
 // As colunas do layout padrao: ajustes_r2.inc.
 static float triRolSalva[2];   // rolagem dos submenus e dos grupos, para o Voltar
 static void r2Atualizar(float dt, int red);
+static void r2Iniciar(void);
 static void r2PlacaChegar(void);
 static int r2PopupAberto(void);   // ajustes_r2_popup.inc
 static float triChipF[TRI_C_N], triSecF[AJ_MAX_SECOES + 1], triUtilF[AJ_N];
@@ -132,6 +133,7 @@ static void triIniciar(void) {
   triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0;
   triSegCancelar();
   pgIniciar();
+  r2Iniciar();
 }
 // A PROFUNDIDADE da navegacao, LIDA DO ESTADO (nada de duplicar contagem):
 //   0 = a raiz (menu e vitrine), 1 = a secao ou uma rota utilitaria, 2 = o

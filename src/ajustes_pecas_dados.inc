@@ -57,7 +57,7 @@ static void pc_imagemsom(void) {
   pcRet(216.4f, (147.5f - (t19 / 2.0f)), 3.4f, fmaxf(0.0f, t19), 1.7f, PC_C(NV_C_SKY), 0.9f);
   pcRet(223.6f, (147.5f - (t20 / 2.0f)), 3.4f, fmaxf(0.0f, t20), 1.7f, PC_C(NV_C_SKY), 0.9f);
   pcTraco("M236 148H262V166", PC_C(NV_C_GLASS_FG), 2.0f, pcMi(0.2f, 1.0f, pcV(AJ_AUDIO_PASSTHROUGH)));
-  pcTexto(206.0f, 161.0f, 54.0f, i18n("No receiver"), 8.5f, PC_C(NV_C_GLASS_FG), 0.55f, 500, 0, NULL);
+  pcTexto(184.0f, 161.0f, 74.0f, i18n("No receiver"), 8.5f, PC_C(NV_C_GLASS_FG), 0.55f, 500, 0, NULL);
   pcDisco(206.0f, 178.0f, 2.6f, PC_C(NV_C_PRESSURE_OK), pcMi(0.2f, 1.0f, pcV(AJ_BITSTREAM_TRUEHD)));
   pcTexto(211.0f, 173.5f, 170.0f, "TrueHD", 8.0f, PC_C(NV_C_GLASS_FG), 0.85f, 500, 0, NULL);
   pcDisco(249.0f, 178.0f, 2.6f, PC_C(NV_C_PRESSURE_OK), pcMi(0.2f, 1.0f, pcV(AJ_BITSTREAM_DTSHD)));
@@ -66,7 +66,7 @@ static void pc_imagemsom(void) {
   pcTexto(284.0f, 173.5f, 170.0f, "DD+", 8.0f, PC_C(NV_C_GLASS_FG), 0.85f, 500, 0, NULL);
   pcTexto(12.0f, 172.0f, 170.0f, pcJ(2, pcJ(3, "", i18n("Som"), " "), pcOuS(pcX(AJ_AUDIO_OFFSET), "0 ms")), 9.0f, PC_C(NV_C_GLASS_FG), 0.6f, 500, 0, NULL);
   if (pcFoco(1, AJ_QUALIDADE)) {
-    pcZ(70.0f, 103.0f, 20.0f, 16.0f, 4.0f);
+    pcZ(70.0f, 103.0f, 28.0f, 16.0f, 4.0f);
   }
   if (pcFoco(1, AJ_FONTE_HDR)) {
     pcZ(110.0f, 103.0f, 24.0f, 16.0f, 4.0f);

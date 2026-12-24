@@ -78,6 +78,35 @@ static void placa(void) {
   valor[AJ_ANIM] = anim;
 }
 
+// The trip between levels: one spring, no overshoot, reversible from where it is,
+// and the new column always fills exactly the gap (columns never overlap).
+static void viagem(void) {
+  int anim = valor[AJ_ANIM];
+  valor[AJ_ANIM] = 0;
+  for (int hz = 30; hz <= 120; hz *= 2) {
+    float dt = 1.0f / hz, ant;
+    focarSecao(0); triIrSecoes(); settle();
+    assert(!r2GeoViva() && r2Nivel() == 0);
+    key(SDLK_RIGHT); ajustes_atualizar(dt, 0);
+    assert(r2Nivel() == 1 && r2GeoViva() && r2GeoRaiz && r2Geo < 0.3f);
+    ant = r2Geo;
+    for (int i = 0; i < hz / 12; i++) { ajustes_atualizar(dt, 0); assert(r2Geo >= ant && r2Geo <= 1); ant = r2Geo; }
+    assert(ant > 0.05f && ant < 0.95f);
+    key(SDLK_ESCAPE); ajustes_atualizar(dt, 0);   // back halfway: no jump
+    assert(r2Nivel() == 0 && r2GeoAlvo == 0 && fabsf(r2Geo - ant) < 12.0f * dt);
+    for (int i = 0; i < hz && r2GeoViva(); i++) { float p = r2Geo; ajustes_atualizar(dt, 0); assert(r2Geo <= p && r2Geo >= 0); }
+    assert(!r2GeoViva() && r2Geo == 0);
+    // Up and down: the neighbour column restarts its cascade; the geometry stays.
+    key(SDLK_DOWN); ajustes_atualizar(dt, 0);
+    assert(r2Casc < 0.5f && !r2GeoViva() && r2CascDir == 1);
+    settle(); assert(r2Casc == 1);
+  }
+  valor[AJ_ANIM] = 1;
+  triIrSecoes(); settle(); key(SDLK_RIGHT); ajustes_atualizar(1.0f / 60, 0);
+  assert(r2Nivel() == 1 && !r2GeoViva() && r2Casc == 1 && r2PlacaIn == 1);   // reduced: first frame
+  valor[AJ_ANIM] = anim; triIrSecoes(); settle();
+}
+
 // The page skeleton of the "Lista" layout (ajustes_tri_pagina.inc); placa() covers the columns.
 static void movimento(void) {
   int anim = valor[AJ_ANIM], atmos = valor[AJ_ATMOS], layout = valor[AJ_LAYOUT_AJUSTES];
@@ -395,7 +424,7 @@ int main(void) {
   dados_iniciar(dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); player_dir(dir); fontefalha_dir(dir);
   ajustes_iniciar(); assert(gravar());
   movimento();
-  placa();
+  placa(); viagem();
   popup();
   gfx_escala_txt_definir(ajustes_escala_texto());
   diagnosticoPonteiro();

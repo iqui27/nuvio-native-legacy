@@ -140,7 +140,11 @@ static void rpAmostra(int op, int v, const char *txt, float cx, float cy, float 
   aj2BolinhaK = 1.0f;
 }
 // Desenhado por cima das colunas; o inspetor vem depois, acima do veu.
-static void r2PopupDesenhar(float g0) {
+// O popup todo aberto: o veu, as sombras e os vidros nao mudam mais, e entram na
+// base assada. So as opcoes e o inspetor sao desenhados a cada quadro.
+static int r2PopupParado(void) { return rpOp >= 0 && rpM >= 1.0f && r2PopupAberto(); }
+// partes: 1 o veu e a ilha, 2 o conteudo, 3 os dois.
+static void r2PopupDesenhar(float g0, int partes) {
   RpForma f;
   GfxRect q, r, alvo;
   GfxRecorteAnt ant;
@@ -150,15 +154,18 @@ static void r2PopupDesenhar(float g0) {
   if (rpOp < 0 || rpM <= 0.002f) return;
   rpForma(rpOp, &f);
   gfx_opacidade_grupo = g0;
-  gfx_cor((GfxRect){ 0, 0, NV_VTELA_W, NV_VTELA_H }, 0, 0, 0, 0, (ajVid() ? 0.40f : 0.42f) * rpM);
+  if (partes & 1) gfx_cor((GfxRect){ 0, 0, NV_VTELA_W, NV_VTELA_H }, 0, 0, 0, 0, (ajVid() ? 0.40f : 0.42f) * rpM);
   q = (GfxRect){ rpLinha.x + rpLinha.w + 24.0f - f.w, triClamp(rpLinha.y - 12.0f, 36.0f, NV_VTELA_H - 36.0f - f.h), f.w, f.h };
   if (q.x < triX0()) q.x = triX0();
   r = pgMisturaR(rpLinha, q, m);
   raio = anim_mistura(16.0f, 34.0f, m);
   gfx_opacidade_grupo = g0 * a;
+  if (partes & 1) {
   gfx_sombra_sob((GfxRect){ r.x - 40.0f, r.y - 20.0f, r.w + 80.0f, r.h + 80.0f }, 1.0f, 0.0f, 0.5f, 0, 0, 0, 0.55f, r, raio, 1);
   gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_HOME21_C_14161A), 0.94f);   // o texto de tras nunca atravessa o vidro
   ajIlha(r, raio, 1, 1);
+  }
+  if (!(partes & 2)) { gfx_opacidade_grupo = g0; return; }
   if (viva) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, (float)NV_TELA_W, (float)NV_TELA_H, NULL, rpPontFora, 0, 0);

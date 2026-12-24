@@ -1918,10 +1918,21 @@ static int pgBaseServe(void) {
   int parado = (!pgLista() || (pgLargT == (float)pgLargAlvo() && pgLargV == 0)) && pgP == (float)pgDest && pgListaA == (float)pgDest && gfx_opacidade_grupo >= 0.999f && !gfx_transformado() && !gfx_mini_ativo();
   return parado;
 }
-static void pgBaseLiberar(void) {
+static void pgBaseSoltar(void) {
   if (pgBaseTex) glDeleteTextures(1, &pgBaseTex);
   pgBaseTex = 0; pgBasePronta = 0; pgBaseVista = 0;
 }
+// A segunda base, a do popup de escolha: so existe com ele aberto. A das colunas
+// fica guardada, e fechar nao refaz o Frost e as ilhas no meio do movimento.
+static struct { GLuint tex; int w, h, pronta; unsigned chave, vista; } pgBaseOutra;
+static void pgBaseTrocar(void) {
+  GLuint t = pgBaseTex; int w = pgBaseW, h = pgBaseH, p = pgBasePronta; unsigned c = pgBaseChave, v = pgBaseVista;
+  pgBaseTex = pgBaseOutra.tex; pgBaseW = pgBaseOutra.w; pgBaseH = pgBaseOutra.h; pgBasePronta = pgBaseOutra.pronta;
+  pgBaseChave = pgBaseOutra.chave; pgBaseVista = pgBaseOutra.vista;
+  pgBaseOutra.tex = t; pgBaseOutra.w = w; pgBaseOutra.h = h; pgBaseOutra.pronta = p; pgBaseOutra.chave = c; pgBaseOutra.vista = v;
+}
+static void pgBaseOutraSoltar(void) { if (pgBaseOutra.tex) { pgBaseTrocar(); pgBaseSoltar(); pgBaseTrocar(); } }
+static void pgBaseLiberar(void) { pgBaseSoltar(); pgBaseOutraSoltar(); }
 // 1 = a base ja esta na tela.
 static int pgBaseUsar(void) {
   unsigned c;

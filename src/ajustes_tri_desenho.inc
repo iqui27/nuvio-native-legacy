@@ -111,9 +111,11 @@ static int triEditorLargo(int op) {
 }
 // A largura NAO pergunta a aj2EditorPainel/ajEmLinha: ajSegmentada mede a lista,
 // que mede esta ilha (recursao infinita). Os editores largos nunca sao "na linha".
+static GfxRect r2InspMorf;
 static GfxRect triInspR(void) {
   if (r2Vale()) {
     GfxRect c[4];
+    if (r2InspMorf.w > 0) return r2InspMorf;   // so durante o desenho da viagem
     r2Colunas(r2Nivel(), c);
     if (uxEditor == 1 && uxOp >= 0 && triEditorLargo(uxOp)) {   // editor largo: 760
       float w = fmaxf(c[3].w, triU(760.0f));
