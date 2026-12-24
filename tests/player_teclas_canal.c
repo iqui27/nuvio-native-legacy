@@ -53,6 +53,10 @@ int main(void) {
   // Behind live: the first Back catches up, the second leaves even if the TV refused.
   zerar(); testeAtraso = 90; tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); assert(!saindo && avVoltouEm);
   tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); assert(saindo && pediuSair);
+  // Same millisecond on even and odd clocks, and a refusal much later asks again.
+  for (int i = 0; i < 40; i++) { zerar(); testeAtraso = 90; SDL_Delay(1);
+    tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); assert(saindo); }
+  zerar(); avVoltouEm = SDL_GetTicks() - AV_VOLTOU_MS - 5u; tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); assert(!saindo);
   zerar(); testeAtraso = 9; tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); assert(saindo);
   testeAtraso = 0;
   // Random keys: never a film shortcut, never stuck.

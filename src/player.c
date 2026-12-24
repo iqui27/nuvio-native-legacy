@@ -7989,7 +7989,7 @@ void player_evento(const SDL_Event *e) {
       // CANAL ATRASADO: Voltar leva ao vivo e o seguinte sai. O prazo garante a
       // saida mesmo que a TV recuse o salto e o atraso continue la.
       if (ehCanal() && avAtrasoS(SDL_GetTicks()) >= AV_ATRASO_BOTAO_S &&
-          (!avVoltouEm || SDL_GetTicks() - avVoltouEm > AV_VOLTOU_MS)) {
+          (!avVoltouEm || (Sint32)(SDL_GetTicks() - avVoltouEm) > (Sint32)AV_VOLTOU_MS)) {
         avVoltouEm = SDL_GetTicks() | 1u;
         avVoltarAoVivo();
         return;
