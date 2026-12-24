@@ -7482,10 +7482,28 @@ typedef struct {
   int vidro, amigos, leves, minimos, fosco, contorno;
 } SpPiso;
 static SpPiso pisoChave, pisoAnterior;
+// SO EM VOLTA DO PAINEL. Com o painel opaco e parado no lugar, o fundo, o veu e a sombra
+// embaixo dele nunca se veem, e na Mali eram eles que perdiam quadro enquanto a altura
+// mudava (sem copia do piso, tudo e repintado). Sao pintados em quatro faixas ao redor do
+// miolo; os cantos arredondados ficam fora dele. Os mesmos pixels (tests/spainel_piso.c).
+static int fundoVazado;        // o fundo deste quadro saiu com o miolo vazio
+static GfxRect fundoMiolo;
+static unsigned blurGeracao;   // a copia do fundo de que saiu o desfoque do Vidro
+static int painelMiolo(GfxRect *m, int vid, int temBlur);
+static int foraN(const GfxRect *m) { return m->w > 0.0f ? 4 : 1; }
+static void foraRecorte(const GfxRect *m, int k) {
+  if (m->w <= 0.0f) return;
+  if (k == 0)      gfx_recorte(0.0f, 0.0f, NV_TELA_W, m->y);
+  else if (k == 1) gfx_recorte(0.0f, m->y + m->h, NV_TELA_W, NV_TELA_H - m->y - m->h);
+  else if (k == 2) gfx_recorte(0.0f, m->y, m->x, m->h);
+  else             gfx_recorte(m->x + m->w, m->y, NV_TELA_W - m->x - m->w, m->h);
+}
+static void foraFim(const GfxRect *m) { if (m->w > 0.0f) gfx_sem_recorte(); }
 static int pisoPronto, pisoNaTela, pisoUsado, fundoParado, pisosCopiados, pisoDesligado;
 int  spainel_n_pisos(void) { return pisosCopiados; }
 int  spainel_no_piso(void) { return pisoUsado; }
-void spainel_piso_teste(int ligado) { pisoDesligado = !ligado; pisoPronto = 0; }
+static int pisoSemCopia;
+void spainel_piso_teste(int ligado) { pisoDesligado = !ligado; pisoSemCopia = ligado == 2; pisoPronto = 0; }
 static const Uint32 SP_FUNDO_REFAZ_MS[] = { 400, 1500, 4000 };
 #define SP_FUNDO_FALTA_MS   150
 #define SP_FUNDO_FALTA_MAX  80     /* ~12 s de tentativas por invalidacao */
@@ -7508,6 +7526,9 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
   static Uint32 desde, pintadoEm;
   // S-30/31 compõem o véu em degradê sobre o fundo limpo nos dois materiais.
   int vid = ajustes_vidro() != 0 || painelAmigos();
+  // Vidro sem desfoque (aparelho que nao aguenta): nada precisa do fundo limpo, e o veu
+  // vai assado como no Solido. Era uma camada de tela inteira a mais por quadro.
+  int assado = !vid || (!painelAmigos() && !gfx_modal_blur_possivel());
   int parado = podeParar && aberto && entrada >= 0.999f && spVeuFator() >= 0.999f &&
                gfx_snap_ok() && !gfx_snap_ativo();
   const char *motivo = "";
@@ -7515,7 +7536,7 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     if (pronto && vid) gfx_modal_blur_invalidar();
     pronto = 0; refeitas = 0; faltou = 0; tentativas = 0;
   }
-  if (pronto && prontoVidro != vid) {
+  if (pronto && prontoVidro != vid * 2 + assado) {
     pronto = 0; tentativas = 0; refeitas = 0;
     gfx_modal_blur_invalidar();
     motivo = "material";
@@ -7541,20 +7562,27 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     motivo = "tempo";
   }
   if (parado && !pronto && !motivo[0]) motivo = "abertura";
-  pisoNaTela = 0;
+  pisoNaTela = 0; fundoVazado = 0;
   fundoParado = parado;
   if (!parado) pisoPronto = 0;
   if (!aberto && entrada < 0.002f) gfx_piso_liberar();
-  // No modo Vidro o snap guarda o fundo limpo (sem veu assado): o blur do miolo
+  // No modo Vidro com desfoque o snap guarda o fundo limpo (sem veu assado): o blur do miolo
   // sai dele e o veu entra em desenharPainel, igual com podeParar=0/1.
-  veuNoFundo = parado && !vid;
+  veuNoFundo = parado && assado;
   if (parado && pronto) {
     home_fileiras_vistas(SDL_GetTicks());
-    if (pisoPronto && gfx_piso_ok() && pisoChave.geracao == gfx_snap_geracao() &&
+    // Com outra altura a copia nao serve: nem chega a ser pintada.
+    if (pisoPronto && gfx_piso_ok() && fabsf(pisoChave.caixa[3] - spAltura()) < 0.01f &&
+        pisoChave.geracao == gfx_snap_geracao() &&
         pisoChave.contexto == gfx_ctx_geracao()) {
       gfx_piso_desenhar();
       pisoNaTela = 1;
-    } else gfx_snap_desenhar();
+    } else {
+      fundoVazado = painelMiolo(&fundoMiolo, ajustes_vidro() != 0,
+                                blurGeracao == gfx_snap_geracao() && gfx_modal_blur_manter() != 0);
+      for (int k = 0; k < foraN(&fundoMiolo); k++) { foraRecorte(&fundoMiolo, k); gfx_snap_desenhar(); }
+      foraFim(&fundoMiolo);
+    }
     return;
   }
   if (parado) {
@@ -7575,7 +7603,7 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
   }
   if (parado) {
     int mx = 0;
-    if (!vid) veuInteiro(SP_VEU_SOLIDO * spVeuFator());
+    if (assado) veuInteiro(SP_VEU_SOLIDO * spVeuFator());
     gfx_sem_recorte();
     if (gfx_snap_vazio(&mx)) {
       copiaPreta = 1;
@@ -7595,7 +7623,7 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     if (!refeitas) desde = SDL_GetTicks();
     pintadoEm = SDL_GetTicks();
     pronto = 1;
-    prontoVidro = vid;
+    prontoVidro = vid * 2 + assado;
     revPronto = rev;
     fundosPintados++;
   }
@@ -8841,6 +8869,18 @@ static void painelSolido(GfxRect p, float raioPx, float a) {
   gfx_degrade(p, raioPx, 0, 3, pos, cor);
 }
 static void desenharCorpo(float xp, float x, float a, Uint32 agora);
+// O retangulo que o painel cobre por inteiro. O Vidro so e opaco com o desfoque; so com o
+// buffer em 1x ou 2x as faixas encostam sem sobra nem falta.
+static int painelMiolo(GfxRect *m, int vid, int temBlur) {
+  float esc = gfx_px_por_unidade(), rec = ceilf(SP_RAIO * 0.3f) + 2.0f;
+  memset(m, 0, sizeof *m);
+  if (pisoDesligado || !fundoParado || entrada < 0.999f || morfOn || painelAmigos() || spAltura() < 4.0f * SP_RAIO ||
+      NV_LAYOUT_REAL_W != NV_TELA_W || (esc != 1.0f && esc != 2.0f) ||
+      (vid && (!temBlur || !ajustes_vidro_fosco()))) return 0;
+  float x0 = ceilf(SP_X) + rec, y0 = ceilf(SP_Y) + rec;
+  *m = (GfxRect){ x0, y0, floorf(SP_X + SP_W) - rec - x0, floorf(SP_Y + spAltura()) - rec - y0 };
+  return 1;
+}
 static SpPiso pisoAgora(GfxRect p, float raio, float vf, int vid) {
   SpPiso k;
   memset(&k, 0, sizeof k);
@@ -8856,14 +8896,35 @@ static SpPiso pisoAgora(GfxRect p, float raio, float vf, int vid) {
   return k;
 }
 // Veu e painel acabaram de sair inteiros. Igual ao quadro anterior = assentou:
-// copia. Um painel andando nunca copia, porque a chave muda a cada quadro.
+// copia. Um painel andando nunca copia, porque a chave muda a cada quadro; com a aba
+// ainda deslizando a copia espera, para nao custar um quadro no meio do movimento.
 static void pisoGuardar(const SpPiso *k) {
   int igual = !memcmp(k, &pisoAnterior, sizeof *k);
   pisoAnterior = *k;
-  if (pisoDesligado || !fundoParado || !igual || morfOn) return;
+  if (pisoDesligado || pisoSemCopia || !fundoParado || !igual || morfOn || trocaT < 1.0f || trocaX != 0.0f) return;
   if (pisoPronto && !memcmp(k, &pisoChave, sizeof *k)) return;
   if (!gfx_piso_copiar()) return;
   pisoChave = *k; pisoPronto = 1; pisosCopiados++;
+}
+// SOMBRA DO PAINEL, da prancha: #00000066, y20, blur60. Ela alcanca 90 px (3 sigma) para cada
+// lado da borda; mais para dentro e uma cor so. No Vidro sem desfoque o painel deixa ver a
+// sombra embaixo dele: a conta por pixel fica na moldura e o miolo sai chapado.
+static void spSombra(GfxRect p, float raio, float a, int vid, GfxRect vazio) {
+  const float dy = 20.0f, blur = 60.0f, ar = 1.5f * blur;
+  float as = anim_clamp(a, 0.0f, 1.0f), esc = gfx_px_por_unidade();
+  unsigned cor = (unsigned)(102.0f * as);
+  int liso = vid && vazio.w <= 0.0f && (esc == 1.0f || esc == 2.0f) && NV_LAYOUT_REAL_W == NV_TELA_W &&
+             gfx_escala() == 1.0f && p.w > 2.0f * ar + 8.0f && p.h > 2.0f * ar + 8.0f && !gfx_efeitos_minimos();
+  if (liso) {
+    float x0 = ceilf(p.x + ar), y0 = ceilf(p.y + dy + ar);
+    vazio = (GfxRect){ x0, y0, floorf(p.x + p.w - ar) - x0, floorf(p.y + dy + p.h - ar) - y0 };
+  }
+  for (int k = 0; k < foraN(&vazio); k++) {
+    foraRecorte(&vazio, k);
+    gfx_sombra_caixa_sob(p, raio, 0.0f, dy, blur, cor, vid ? 0.0f : a);
+  }
+  foraFim(&vazio);
+  if (liso) gfx_cor(vazio, 0.0f, 0.0f, 0.0f, 0.0f, (float)cor / 255.0f);
 }
 static void desenharPainel(Uint32 agora) {
   float a = entrada, vf = spVeuFator(), x, xp, al = trocaEntra();
@@ -8904,6 +8965,22 @@ static void desenharPainel(Uint32 agora) {
   // A copia que esta na tela ja nao serve: volta o fundo limpo e pinta tudo.
   if (pisoNaTela && !noPiso) { gfx_snap_desenhar(); pisoPronto = 0; }
   pisoNaTela = 0; pisoUsado = noPiso;
+  GfxRect miolo;
+  // Com o fundo vazado o desfoque nao pode ser capturado da tela: vale o que ja existe da
+  // mesma copia. Se nesse meio-tempo ele se foi, o fundo inteiro volta antes da captura.
+  if (fundoVazado) {
+    if (vid) blurTex = gfx_modal_blur_manter();
+    painelMiolo(&miolo, vid, blurTex != 0);
+    if (memcmp(&miolo, &fundoMiolo, sizeof miolo)) { gfx_snap_desenhar(); fundoVazado = 0; }
+  }
+  if (!fundoVazado) {
+    memset(&miolo, 0, sizeof miolo);
+    if (vid && !noPiso && !painelAmigos()) {
+      blurTex = (!gfx_efeitos_leves() && !gfx_efeitos_minimos()) ? gfx_modal_blur_obter() : 0;
+      blurGeracao = fundoParado && blurTex ? gfx_snap_geracao() : 0;
+    }
+  }
+  fundoVazado = 0;
 
   // MATERIAL: no Vidro a Home fica nitida sob um veu de 45 % e so o miolo do
   // painel usa o blur compartilhado do modal. A Home continua congelada no snap,
@@ -8916,11 +8993,13 @@ static void desenharPainel(Uint32 agora) {
     spUltimoBlurUsado = 0; // Só o material da folha desfoca. O véu não usa o blur de tela.
     spUltimoVeuAlfa = .8f * vf;
   } else if (vid) {
-    blurTex = (!gfx_efeitos_leves() && !gfx_efeitos_minimos()) ? gfx_modal_blur_obter() : 0;
     // Sem textura de blur (efeitos leves) o painel nao separa sozinho da Home:
     // vale o veu do Solido.
     spUltimoVeuAlfa = (blurTex ? SP_VEU_VIDRO : SP_VEU_SOLIDO) * vf;
-    veuInteiro(spUltimoVeuAlfa);
+    if (!veuNoFundo) {
+      for (int k = 0; k < foraN(&miolo); k++) { foraRecorte(&miolo, k); veuInteiro(spUltimoVeuAlfa); }
+      foraFim(&miolo);
+    }
     spUltimoVidro = 1;
     spUltimoBlurUsado = blurTex != 0;
   } else {
@@ -8947,9 +9026,7 @@ static void desenharPainel(Uint32 agora) {
     // O PAINEL E UMA ILHA (Glass UI, mockup tela 3), no material da folha de
     // Fontes: sombra curta, miolo de vidro ou solido e uma luz larga e fraca
     // no canto de cima. Sem aro decorativo; o traco fino so separa a ilha.
-    // Sombra da prancha: #00000066, y20, blur60.
-    gfx_sombra_caixa_sob(p, raioPainel, 0.0f, 20.0f, 60.0f, (unsigned)(102.0f * anim_clamp(as, 0.0f, 1.0f)),
-                         vid ? 0.0f : as);
+    spSombra(p, raioPainel, as, vid, miolo);
     if (vid) {
       if (blurTex) {
         GLuint antFonte = gfx_vidro_fonte_fixa(blurTex);

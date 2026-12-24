@@ -6807,6 +6807,17 @@ static void vidroEmitir(GfxRect r, float raio, int tipo, int chapadoForc, int se
   gfx_rect(r, vidPend.fonte, GFX_VIDRO, 0, 0, 0, raio, 1, 1, 1, a);
 }
 
+// O aparelho e os ajustes de agora admitem o desfoque compartilhado?
+int gfx_modal_blur_possivel(void) {
+  return ajustes_vidro() && ajustes_vidro_fosco() && vidroFrost() && !efeitosLeves && !efeitosMinimos;
+}
+// O desfoque ja capturado, sem olhar o que foi desenhado neste quadro: para quem sabe que o
+// fundo e o mesmo da captura (uma copia congelada). 0 = nao ha; chame gfx_modal_blur_obter.
+GLuint gfx_modal_blur_manter(void) {
+  if (!gfx_modal_blur_possivel() || foscoBloq || vidroNFuros > 0 || snapAtivo || miniAtiva || giroOn ||
+      telaW != telaRealW || telaH != telaRealH || vidModalW != telaW || vidModalH != telaH) return 0;
+  return vidModalValido ? vidModalTex : 0;
+}
 GLuint gfx_modal_blur_obter(void) {
   static const float uv[1][4] = {{ 0.0f, 0.0f, 1.0f, 1.0f }};
   int mw, mh, tesoura;

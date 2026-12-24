@@ -2,7 +2,8 @@
 // as camadas paradas saem de uma copia da tela. A copia so vale se for a MESMA
 // imagem: aqui cada aba, nos dois materiais, e desenhada com o piso e sem ele e
 // os pixels sao comparados. Animacoes reduzidas param a seda do Sense, que e
-// desenhada por cima do piso e andaria entre os dois quadros.
+// desenhada por cima do piso e andaria entre os dois quadros. Tambem compara o painel
+// sem copia nenhuma mas pintado so em volta do miolo, como nos quadros em que a altura muda.
 //
 //   bash tests/spainel_piso.sh
 #include "ajustes.h"
@@ -59,7 +60,7 @@ static void rodarMs(Uint32 ms) {
   Uint32 ate = SDL_GetTicks() + ms;
   while (SDL_GetTicks() < ate) { quadro(); SDL_Delay(4); }
 }
-static unsigned char com[1920 * 1080 * 4], sem[1920 * 1080 * 4];
+static unsigned char com[1920 * 1080 * 4], sem[1920 * 1080 * 4], vaz[1920 * 1080 * 4];
 static int falhas;
 // A Home do teste pode ter arte que nunca chega, e ai o fundo e repintado de
 // tempos em tempos: vale o primeiro quadro em que nada foi repintado.
@@ -87,6 +88,17 @@ static void comparar(const char *rotulo) {
   assentar(0);
   glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, sem);
   fSem = gfx_fill;
+  spainel_piso_teste(2);
+  assentar(0);
+  glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, vaz);
+  { long dv = 0; int mv = 0;
+    for (k = 0; k < 1920 * 1080 * 4; k++) if (k % 4 != 3) {
+      int d = abs(vaz[k] - sem[k]);
+      if (d) dv++;
+      if (d > mv) mv = d;
+    }
+    printf("%-22s so em volta: canais diferentes=%ld maior=%d\n", rotulo, dv, mv);
+    if (mv) { printf("FALHA %s: pintar so em volta do painel mudou a imagem\n", rotulo); falhas++; } }
   spainel_piso_teste(1);
   for (k = 0; k < 1920 * 1080 * 4; k++) if (k % 4 != 3) {
     int d = abs(com[k] - sem[k]), x = k / 4 % 1920, y = 1079 - k / 4 / 1920;
@@ -176,15 +188,16 @@ int main(void) {
 
   if (!ajustes_animacoes_reduzidas()) { printf("FALHA: o teste precisa das animacoes reduzidas\n"); return 2; }
   rodarMs(1500);
-  for (v = 1; v >= 0; v--) {
-    ajustes_definir_vidro(v);
+  for (v = 2; v >= 0; v--) {   // 2 = Vidro sem desfoque, o dos aparelhos fracos
+    ajustes_definir_vidro(v != 0);
+    gfx_definir_efeitos_leves(v == 2);
     spainel_abrir();
     rodarMs(5500);      // entrada + as tres repinturas da Home
     for (k = 0; k < (int)(sizeof ABAS_ID / sizeof *ABAS_ID); k++) {
       char rot[64];
       spainel_ir_aba(ABAS_ID[k]);
       rodarMs(1500);
-      snprintf(rot, sizeof rot, "%s-%s", v ? "vidro" : "solido", ABA[k]);
+      snprintf(rot, sizeof rot, "%s-%s", v == 2 ? "vidroleve" : v ? "vidro" : "solido", ABA[k]);
       comparar(rot);
     }
     // Mudou por tras (catalogo republicado): copia nova, e nunca a velha.
@@ -192,7 +205,7 @@ int main(void) {
     cat_trocar_continuar(itens, PORFIL);
     rodarMs(5500);
     if (spainel_n_pisos() == n) { printf("FALHA: a Home mudou e o piso ficou\n"); falhas++; }
-    comparar(v ? "vidro-republicado" : "solido-republicado");
+    comparar(v == 2 ? "vidroleve-republicado" : v ? "vidro-republicado" : "solido-republicado");
     spainel_fechar();
     rodarMs(1500);
   }
