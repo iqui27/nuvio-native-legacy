@@ -11,6 +11,19 @@ static GfxRect r2MistR(GfxRect a, GfxRect b, float p) {
 static float r2TrechoA(float p, float de, float ate) { return pgSuave((p - de) / (ate - de)); }
 static float r2IlhaA(GfxRect r) { return triClamp((r.w - 84.0f) / 120.0f, 0, 1); }   // estreita demais para ser uma ilha
 static void r2IlhaViva(GfxRect r, float a) { if (a > 0.01f && r.w > 84.0f) ajIlha(r, NV_R_ISLAND, a, 0); }
+// O emblema e o mesmo objeto no cartao (96 x 60) e na linha (44 x 28).
+static void r2EmblemasViajam(GfxRect m, float p) {
+  int i, k = 0, n = 0;
+  float passo = 82.0f;
+  for (i = secIni[secAtual] + 1; i < secFim(secAtual); i++) if (triMostrar(i) && visivel(i)) n++;
+  if (n * passo > m.h - 132.0f) passo = (m.h - 132.0f) / (float)n;
+  for (i = secIni[secAtual] + 1; i < secFim(secAtual); i++) {
+    float yc, w = anim_mistura(96.0f, 44.0f, p);
+    if (!triMostrar(i) || !visivel(i)) continue;
+    yc = m.y + anim_mistura(122.0f + passo * (float)k + (passo - 8.0f) * 0.5f, R2_LN_INI + R2_LN_PASSO * (float)k + R2_LN_H * 0.5f, p); k++;
+    if (r2Menu(i)) emDesenhar(emDoItem(i), (GfxRect){ m.x + 32.0f, yc - w * 0.3125f, w, w * 0.625f }, anim_mistura(13.0f, 7.0f, p), 1);
+  }
+}
 static void r2Viagem(int n, float g0) {
   float p = r2Geo, vao = triPx(R2_VAO), gt = gfx_opacidade_grupo;
   int desce = r2GeoAlvo > 0.5f, ultimo = ajPalcoSemFundo;
@@ -55,6 +68,7 @@ static void r2Viagem(int n, float g0) {
   if (r2GeoRaiz) {
     float ca = 1 - r2TrechoA(p, 0.05f, 0.5f);
     r2MorfK = 1 - p;
+    if (hi.pai < 0) { r2SemEmblema = 1; r2MorfX = 52.0f * (1 - p); }
     if (ca > 0.004f) r2Submenus((GfxRect){ m.x, m.y, lo[2].w, m.h }, ca);
     am = r2TrechoA(p, 0.18f, 0.62f);
   } else am = anim_mistura(R2_ESPERA, 1.0f, p);
@@ -63,7 +77,8 @@ static void r2Viagem(int n, float g0) {
     if (desce && hi.nivel < 3) r2Lista(q, hi.pai, -1, R2_VIVA, -1, am);
     else r2Lista(q, hi.pai, -1, R2_CAMINHO, hi.nivel == 3 ? hi.sub : hi.foco, am);
   }
-  r2MorfK = 0;
+  r2MorfK = r2MorfX = 0;
+  if (r2SemEmblema) { mn = r2Abrir(-1, -1); r2SemEmblema = 0; r2EmblemasViajam(m, p); r2Fechar(mn); }
   gfx_recorte_voltar(ra);
   // A coluna que nasce no vao, com as linhas em cascata.
   ab = r2TrechoA(p, 0.2f, 0.7f);

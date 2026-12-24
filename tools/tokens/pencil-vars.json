@@ -1783,13 +1783,25 @@
     "type": "color",
     "value": "#FFCC00"
   },
+  "aj-emblema-1": {
+    "type": "color",
+    "value": "#2E2E36"
+  },
+  "aj-emblema-2": {
+    "type": "color",
+    "value": "#1D1D23"
+  },
+  "aj-foco-tinta": {
+    "type": "color",
+    "value": "#121216"
+  },
   "aj-peca-fundo-1": {
     "type": "color",
-    "value": "#202128"
+    "value": "#222228"
   },
   "aj-peca-fundo-2": {
     "type": "color",
-    "value": "#121317"
+    "value": "#131318"
   },
   "motion-aj-foco-w": {
     "type": "number",

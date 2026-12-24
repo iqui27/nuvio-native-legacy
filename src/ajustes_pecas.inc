@@ -319,3 +319,60 @@ static void pcPintar(const PvEst *e) {
   pcFocoOp = e->opFoco;
   PECAS[e->peca - 1].pintar();
 }
+
+// --- EMBLEMAS ----------------------------------------------------------------------------
+// O desenho pequeno de cada menu (64 x 40). Sao 5 a 15 formas: cada um e pintado uma vez
+// numa miniatura, no preparo do quadro, e depois custa um retangulo.
+#define EM_N 40
+static struct { GfxMini m; int id; short w; unsigned ger, uso; float a; } emCache[EM_N];
+static struct { int id; short w; } emPede[8];
+static int emNPede;
+static unsigned emRelogio;
+static int emDoItem(int i) {
+  const char *p = TELA[i].peca;
+  int k;
+  if (TELA[i].tipo == IT_SUB) for (k = i + 1; k < AJ_N_TELA && paiDoItem[k] == i; k++) if (TELA[k].tipo == IT_ROT && TELA[k].peca && TELA[k].peca[0]) { p = TELA[k].peca; break; }
+  for (k = 0; p && p[0] && k < (int)(sizeof EMBLEMAS / sizeof *EMBLEMAS); k++) if (!strcmp(EMBLEMAS[k].nome, p)) return k + 1;
+  return 0;
+}
+static void emPreparar(void) {   // fora da tela, antes do primeiro retangulo do quadro
+  int i, k, v;
+  float g0 = gfx_opacidade_grupo, esc = gfx_px_por_unidade();
+  emRelogio++;
+  for (i = 0; i < emNPede; i++) {
+    float w = (float)emPede[i].w, h = w * 0.625f;
+    for (v = 0, k = 1; k < EM_N; k++) if (!emCache[k].id || (emCache[v].id && emCache[k].uso < emCache[v].uso)) v = k;
+    if (!gfx_mini_alvo(&emCache[v].m, (int)ceilf(w * esc), (int)ceilf(h * esc))) break;
+    gfx_opacidade_grupo = 1;
+    gfx_mini_comecar(&emCache[v].m, 0, 0, esc);
+    pcK = w / 64.0f; pcX0 = pcY0 = 0; pvAlvo = NULL;
+    gfx_degrade((GfxRect){ 0, 0, w, h }, 0, 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ NV_C_AJ_EMBLEMA_1, NV_C_AJ_EMBLEMA_2 });
+    EMBLEMAS[emPede[i].id - 1].pintar();
+    gfx_mini_terminar();
+    emCache[v].id = emPede[i].id; emCache[v].w = emPede[i].w; emCache[v].ger = gfx_ctx_geracao(); emCache[v].uso = emRelogio; emCache[v].a = 0;
+  }
+  gfx_opacidade_grupo = g0;
+  emNPede = 0;
+}
+static void emDesenhar(int id, GfxRect r, float raio, float a) {
+  short w = r.w > 70.0f ? 96 : 44;
+  int k;
+  if (a <= 0.004f || r.w < 4.0f) return;
+  for (k = 0; k < EM_N; k++) if (id && emCache[k].id == id && emCache[k].w == w && emCache[k].ger == gfx_ctx_geracao()) break;
+  if (k < EM_N) {
+    emCache[k].uso = emRelogio;
+    emCache[k].a = ajustes_animacoes_reduzidas() ? 1.0f : fminf(1.0f, emCache[k].a + 0.2f);
+    if (emCache[k].a < 1.0f) ajNeutro(r, raio, 0.07f, AJ_CHIP_SOL, a);
+    gfx_mini_desenhar(&emCache[k].m, r, raio, a * emCache[k].a);
+    return;
+  }
+  ajNeutro(r, raio, 0.07f, AJ_CHIP_SOL, a);
+  if (!id) return;
+  for (k = 0; k < emNPede; k++) if (emPede[k].id == id && emPede[k].w == w) return;
+  if (emNPede < 8) { emPede[emNPede].id = id; emPede[emNPede++].w = w; }
+}
+static void emLiberar(void) {
+  int k;
+  for (k = 0; k < EM_N; k++) { gfx_mini_liberar(&emCache[k].m); memset(&emCache[k], 0, sizeof emCache[k]); }
+  emNPede = 0;
+}

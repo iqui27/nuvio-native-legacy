@@ -183,6 +183,9 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_ADDON_SLATE                0x7A7F8CFFu  // $addon-slate
 #define NV_C_ADDON_TEAL                 0x2F9E8FFFu  // $addon-teal
 #define NV_C_ADDON_TERRACOTA            0xC0563CFFu  // $addon-terracota
+#define NV_C_AJ_EMBLEMA_1               0x2E2E36FFu  // $aj-emblema-1
+#define NV_C_AJ_EMBLEMA_2               0x1D1D23FFu  // $aj-emblema-2
+#define NV_C_AJ_FOCO_TINTA              0x121216FFu  // $aj-foco-tinta
 #define NV_C_AJ_PECA_00A4DC             0x00A4DCFFu  // $aj-peca-00a4dc
 #define NV_C_AJ_PECA_00E054             0x00E054FFu  // $aj-peca-00e054
 #define NV_C_AJ_PECA_01B4E4             0x01B4E4FFu  // $aj-peca-01b4e4
@@ -213,8 +216,8 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_AJ_PECA_FA320A             0xFA320AFFu  // $aj-peca-fa320a
 #define NV_C_AJ_PECA_FAC333             0xFAC333FFu  // $aj-peca-fac333
 #define NV_C_AJ_PECA_FFCC00             0xFFCC00FFu  // $aj-peca-ffcc00
-#define NV_C_AJ_PECA_FUNDO_1            0x202128FFu  // $aj-peca-fundo-1
-#define NV_C_AJ_PECA_FUNDO_2            0x121317FFu  // $aj-peca-fundo-2
+#define NV_C_AJ_PECA_FUNDO_1            0x222228FFu  // $aj-peca-fundo-1
+#define NV_C_AJ_PECA_FUNDO_2            0x131318FFu  // $aj-peca-fundo-2
 #define NV_C_AMBER                      0xE8A84BFFu  // $amber
 #define NV_C_AV_ACCENT_0                0x5642EDFFu  // $av-accent-0
 #define NV_C_AV_ACCENT_1                0x0684DBFFu  // $av-accent-1

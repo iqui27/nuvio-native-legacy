@@ -194,6 +194,9 @@ Object.assign(G, {
 });
 for (const a of arqs) top(fs.readFileSync(path.join(DIR, a), 'utf8'));
 const VAL = JSON.parse(fs.readFileSync(path.join(DIR, 'valores.json'), 'utf8'));   // as funcoes que existem
+// Os emblemas (64 x 40) dos cartoes e da lista de menus: so constantes.
+const emb7 = fs.readFileSync(path.join(DIR, '7-emblemas.js'), 'utf8').replace(/^EMB\..*$/m, '').replace(/^const emblema=.*$/m, '');
+top(emb7);
 const v = nat(id => VAL[id] ? new Sym(`pcV(${op(id)})`) : 1), x = nat(id => VAL[id] ? new Raw(`pcR(${op(id)})`) : '');
 const z = nat((id, a, b, c, d, r) => { const l = [].concat(id).filter(i => VAL[i]); return l.length ? cond(`pcFoco(${l.length}, ${l.map(op).join(', ')})`, [{ k: 'z', x: a, y: b, w: c, h: d, r: r || 6 }], []) : []; });
 const out = ['// GERADO por tools/ajustes-pecas/gerar.mjs. Nao editar a mao: mude os .js de la.', '// As pecas do inspetor (Fluxo 08, rodada 2): uma por menu, em 320 x 200.'], nomes = Object.keys(G.PECA), vivas = [];
@@ -207,6 +210,13 @@ for (const n of nomes) {
   out.push(`static void pc_${n}(void) {`, corpo, '}');
 }
 out.push('static const struct { const char *nome; void (*pintar)(void); int viva; } PECAS[] = {', ...nomes.map(n => `  { "${n}", pc_${n}, ${vivas.includes(n) ? 1 : 0} },`), '};', '');
+for (const n of Object.keys(G.EMB)) {
+  temps = []; cache = new Map();
+  const o = [];
+  sai(chama(G.EMB[n], []), '  ', o);
+  out.push(`static void em_${n}(void) {`, ...o, '}');
+}
+out.push('static const struct { const char *nome; void (*pintar)(void); } EMBLEMAS[] = {', ...Object.keys(G.EMB).map(n => `  { "${n}", em_${n} },`), '  { "leg1b", em_leg1 },', '};', '');
 const txt = out.join('\n');
 if (process.argv.includes('--check')) { if (fs.readFileSync(OUT, 'utf8') != txt) { console.error('ajustes_pecas_dados.inc DESATUALIZADO: rode tools/ajustes-pecas/gerar.mjs'); process.exit(1); } console.log('ajustes_pecas_dados.inc em dia'); }
 else { fs.writeFileSync(OUT, txt); console.log(`${nomes.length} pecas, ${txt.split('\n').length} linhas, ${(txt.length / 1024) | 0} KB, vivas: ${vivas.join(' ')}`); }

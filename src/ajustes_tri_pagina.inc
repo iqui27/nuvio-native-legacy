@@ -1517,6 +1517,7 @@ static void pgPvFundir(GfxRect m, float a) {
     if (k > 0.004f) pgPvCena(i, (GfxRect){ m.x + triU(36), m.y + triU(28), PV_W * e, H * e }, (H > PV_H21 || H == 300.0f ? 20.0f : 24.0f) * e, a * k);
   }
 }
+static int r2CascDir;   // ajustes_r2.inc: o sentido da ultima tecla
 static void pgPvMostrarEm(GfxRect r, float raio, float a) {
   float k = pgPvTem ? pgSuave(pgPvK) : 0, sai = 1 - k;
   int cobre = pgPvTem && pgPvCobre(pgPvC, r);
@@ -1526,6 +1527,16 @@ static void pgPvMostrarEm(GfxRect r, float raio, float a) {
     k = pgSuave(mesma ? (pgPvK - 0.3f) / 0.3f : pgPvK / 0.7f); sai = 1 - pgSuave(mesma ? (pgPvK - 0.45f) / 0.3f : (pgPvK - 0.3f) / 0.7f);
   }
   if (!cobre || (k < 1 && !pvCena[1 - pgPvC].pronta)) gfx_cor(r, raio / r.h, 1, 1, 1, 0.05f * a);
+  // Colunas, outro assunto: a nova sobe para o lugar e cobre a velha depressa. Uma
+  // fusao lenta de dois desenhos diferentes le como defeito.
+  if (cobre && r2Vale() && k < 1 && pgPvTem > 1 && pvCena[0].tipo != pvCena[1].tipo && !ajustes_animacoes_reduzidas()) {
+    float e = anim_saida(pgPvK), kk = pgSuave(pgPvK / 0.42f);
+    GfxRecorteAnt ra = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
+    pgPvCena(1 - pgPvC, r, raio, a * (1 - pgSuave(pgPvK / 0.3f)));
+    pgPvCena(pgPvC, (GfxRect){ r.x, r.y + 26.0f * (1 - e) * (float)r2CascDir, r.w, r.h }, raio, a * kk);
+    gfx_recorte_voltar(ra);
+    return;
+  }
   if (pgPvK < 1 && pgPvTem > 1) pgPvCena(1 - pgPvC, r, raio, a * (cobre && a >= 0.999f ? 1 : sai));
   if (pgPvTem) pgPvCena(pgPvC, r, raio, a * k);
 }
@@ -1918,21 +1929,10 @@ static int pgBaseServe(void) {
   int parado = (!pgLista() || (pgLargT == (float)pgLargAlvo() && pgLargV == 0)) && pgP == (float)pgDest && pgListaA == (float)pgDest && gfx_opacidade_grupo >= 0.999f && !gfx_transformado() && !gfx_mini_ativo();
   return parado;
 }
-static void pgBaseSoltar(void) {
+static void pgBaseLiberar(void) {
   if (pgBaseTex) glDeleteTextures(1, &pgBaseTex);
   pgBaseTex = 0; pgBasePronta = 0; pgBaseVista = 0;
 }
-// A segunda base, a do popup de escolha: so existe com ele aberto. A das colunas
-// fica guardada, e fechar nao refaz o Frost e as ilhas no meio do movimento.
-static struct { GLuint tex; int w, h, pronta; unsigned chave, vista; } pgBaseOutra;
-static void pgBaseTrocar(void) {
-  GLuint t = pgBaseTex; int w = pgBaseW, h = pgBaseH, p = pgBasePronta; unsigned c = pgBaseChave, v = pgBaseVista;
-  pgBaseTex = pgBaseOutra.tex; pgBaseW = pgBaseOutra.w; pgBaseH = pgBaseOutra.h; pgBasePronta = pgBaseOutra.pronta;
-  pgBaseChave = pgBaseOutra.chave; pgBaseVista = pgBaseOutra.vista;
-  pgBaseOutra.tex = t; pgBaseOutra.w = w; pgBaseOutra.h = h; pgBaseOutra.pronta = p; pgBaseOutra.chave = c; pgBaseOutra.vista = v;
-}
-static void pgBaseOutraSoltar(void) { if (pgBaseOutra.tex) { pgBaseTrocar(); pgBaseSoltar(); pgBaseTrocar(); } }
-static void pgBaseLiberar(void) { pgBaseSoltar(); pgBaseOutraSoltar(); }
 // 1 = a base ja esta na tela.
 static int pgBaseUsar(void) {
   unsigned c;
@@ -2025,6 +2025,7 @@ static void pgDesenhar(void) {
 static void pgLiberar(void) {
   int k;
   pgBaseLiberar();
+  emLiberar();
   pvLiberar();
   for (k = 0; k < 6; k++) { PvCena *c = &pgRz[k / 3][k % 3]; gfx_mini_liberar(&c->mini); memset(c, 0, sizeof *c); }
   pgRzSec[0] = pgRzSec[1] = -1; pgRzK = 1; pgPvTem = 0;
@@ -2145,6 +2146,7 @@ static void pgAtualizar(float dt) {
 }
 // As miniaturas nascem fora da tela, antes do primeiro retangulo do quadro.
 static void pgPreparar(void) {
+  emPreparar();
   if (pgPvQuer && (pgPvK >= 1 || !pgPvTem)) {
     PvCena *cur = &pvCena[pgPvC], *x = &pvCena[1 - pgPvC];
     int igual = pgPvTem && cur->pronta && cur->chave == pgPvChave;

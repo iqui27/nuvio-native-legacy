@@ -79,7 +79,9 @@ static void triModalAvancar(int aberto, float dt, int red) {
 static float triRolSalva[2];   // rolagem dos submenus e dos grupos, para o Voltar
 static void r2Atualizar(float dt, int red);
 static void r2Iniciar(void);
+static float r2Aperto;   // o OK afunda a placa e ela volta
 static void r2PlacaChegar(void);
+static void r2Bater(int dir);
 static int r2PopupAberto(void);   // ajustes_r2_popup.inc
 static float triChipF[TRI_C_N], triSecF[AJ_MAX_SECOES + 1], triUtilF[AJ_N];
 static float triUtilRol, triUtilRolAlvo;   // rolagem das rotas utilitarias: o desenho acha o alvo, triAtualizar segue
@@ -370,6 +372,7 @@ static int triSecoesEvento(SDL_Keycode k) {
   }
   if (k == SDLK_DOWN) {
     if (triSecFoco < nSecoes) { triSubmenu = triPai = -1; triSecFoco++; if (!triParental(triSecFoco)) focarSecao(triSecFoco); }
+    else if (r2Ativo()) r2Bater(1);
     return 1;
   }
   if (k == SDLK_RIGHT && triBladeLayout() && !r2Ativo() && pgTemAtalhos()) { triIlha = TRI_ATALHOS; focoIndice = 1; return 1; }
@@ -392,8 +395,10 @@ static int triListaEvento(SDL_Keycode k) {
     uxAbrirEditor(focoOp); return 1;
   }
   if (k == SDLK_UP || k == SDLK_DOWN) {
-    if (!triNavLista(k == SDLK_DOWN ? 1 : -1) && k == SDLK_UP) {
-      if (r2Ativo()) return 1;   // o foco para na ponta (spec, secao 8)
+    int andou = triNavLista(k == SDLK_DOWN ? 1 : -1);
+    if (!andou && k == SDLK_DOWN && r2Ativo()) r2Bater(1);
+    if (!andou && k == SDLK_UP) {
+      if (r2Ativo()) { r2Bater(-1); return 1; }   // o foco para na ponta (spec, secao 8)
       if (triSubmenu >= 0) { triSubVoltar(); return 1; }
       if (ajRetrato()) triIrSecoes();   // a faixa de secoes fica entre a lista e os chips
       else { triIlha = TRI_CHIPS; focoIndice = 1; triSecFoco = secAtual; }
@@ -572,7 +577,7 @@ static int triSetaSemantica(SDL_Keycode k) {
 static int triEvento(SDL_Keycode k) {
   if (pgVinc >= 0 && triBladeLayout()) return pgVincEvento(k);
   if (triUtil) return triUtilEvento(k);
-  if (uxOk(k) && r2Ativo()) r2PlacaChegar();
+  if (uxOk(k) && r2Ativo()) { r2PlacaChegar(); r2Aperto = 1; }
   if (uxVeioBusca && uxVoltar(k)) { uxVoltarBusca(); return 1; }
   if (uxVoltar(k) && uxRetornarOp >= 0) { int op = uxRetornarOp; uxRetornarOp = -1; focarOpcao(op); return 1; }
   if (triIlha == TRI_CHIPS) return triChipEvento(k);

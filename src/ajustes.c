@@ -3337,6 +3337,7 @@ static int ajIptvLinhaVisivel(int op) {
   // A TV deitada mostra a pagina inteira das pranchas: a conta escolhida, o
   // nome, o liga e desliga, os "Adicionar" e a remocao, alem dos gerenciadores.
   if(triBladeLayout() && !ajIptvFormPagina()) {
+    if(op==AJ_IPTV_ACOES && !iptvAlvo.nome[0])return 0;   // sem conta escolhida a linha nao tem nome
     if(op==AJ_IPTV_CONTA || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA || op==AJ_IPTV_REMOVER || op==AJ_IPTV_ACOES)return iptv_contas(NULL,0)>0;
     if(ajIptvAdicionar(op))return 1;
   }

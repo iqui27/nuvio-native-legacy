@@ -371,7 +371,7 @@ static void popup(void) {
     for (int i = 0; i < AJ_N_TELA; i++) {
       int op = TELA[i].op, antes;
       RpForma f;
-      float y;
+      GfxRect col[4];
       if (TELA[i].tipo != IT_OPC || !visivel(i) || !ajOpcaoDisponivel(op) || inativa(op) || soLeitura(op)) continue;
       focarOpcao(op);
       if (focoOp != op || !r2PopupServe(op)) continue;
@@ -382,12 +382,20 @@ static void popup(void) {
       assert(r2PopupAberto()); settle();
       assert(rpOp == op && rpM == 1.0f);
       rpForma(op, &f);
-      y = triClamp(rpLinha.y - 12.0f, 36.0f, NV_VTELA_H - 36.0f - f.h);
-      if (y < 35.5f || y + f.h > NV_VTELA_H - 35.5f || rpLinha.x + rpLinha.w + 24.0f - f.w < triX0() - 1.0f)
-        fprintf(stderr, "popup fora da tela: %s n %d h %.0f\n", rotuloOpcao(op), f.n, f.h);
-      assert(y >= 35.5f && y + f.h <= NV_VTELA_H - 35.5f);
-      assert(rpLinha.x + rpLinha.w + 24.0f - f.w >= triX0() - 1.0f);
-      for (int k = 0; k < f.n + 2; k++) { key(SDLK_DOWN); assert(r2PopupAberto() && valor[op] == antes); }
+      // The row grows in place: the open block always fits the column, and the
+      // list moves up just enough to show it whole.
+      r2Colunas(3, col);
+      { float vista = col[2].h - R2_LN_INI - 12.0f, y = yDoItem(focoItem) - scrollY - r2EscolhaSobe(vista);
+        if (y < -0.5f || y + R2_LN_H + r2EscolhaAltura() > vista + 0.5f) fprintf(stderr, "nao cabe: %s n %d y %.0f h %.0f\n", rotuloOpcao(op), f.n, y, f.h);
+        assert(y >= -0.5f && y + R2_LN_H + r2EscolhaAltura() <= vista + 0.5f); }
+      assert(f.vis <= f.tot && f.cw > 60.0f);
+      for (int k = 0; k < f.n + 2; k++) {
+        GfxRect cel;
+        key(SDLK_DOWN); assert(r2PopupAberto() && valor[op] == antes);
+        for (int t = 0; t < 60; t++) r2PopupAtualizar(1.0f / 60, 0);
+        cel = rpCelula(&f, rpIndice(op, uxPendente));   // the focused choice is always inside the window
+        assert(cel.y - rpRol > -0.5f && cel.y + cel.h - rpRol < f.vis + 0.5f);
+      }
       for (int k = 0; k < f.col; k++) if (f.col > 1) { key(SDLK_RIGHT); assert(r2PopupAberto() && valor[op] == antes); }
       key(SDLK_ESCAPE);
       assert(!uxEditor && valor[op] == antes && focoOp == op); settle();
