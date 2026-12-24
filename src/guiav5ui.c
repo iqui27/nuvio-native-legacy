@@ -3230,7 +3230,6 @@ static size_t gv_json_esc(char *dst,size_t cap,const char *src){
   return w;
 }
 #include "guiav5_doca.inc"
-#include "guiav5_entrada.inc"
 #include "guiav5_dvr_comp.inc"
 #include "guiav5_multiview.inc"
 #include "guiav5_vod21.inc"
@@ -3378,6 +3377,7 @@ static void g5p_botao(int id,const char *text,const char *icon,GfxRect r,int row
   if(ic>0)gd_icone(icon,x,r.y+(r.h-20)*.5f,20,ink);
   gd_tx(e,text,ink,x+ic,r.y+(r.h-gd_caixa(e))*.5f,r.w-32-ic+4);
 }
+#include "guiav5_entrada.inc"
 static void gv_draw_sheet(int err){
   if(gd_folha_ilha(screen)||!strcmp(screen,"numero"))gd_ilha_desenhar(screen);
   else if(!strcmp(screen,"dvr-lista"))gv_dvr_sheet();
