@@ -937,12 +937,16 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // GFX_BLUR — uma passada de desfoque gaussiano de 9 amostras. uPar da a
   // direcao e o passo (horizontal numa passada, vertical na outra). Separar em
   // duas passadas custa 18 leituras em vez das 81 de um kernel 9x9.
+  // uFoco > 0,5: pontilha antes de guardar (as copias desfocadas). Um desfoque
+  // largo em 256 niveis vira escada, e quem o clareia mostra o degrau na OLED.
+  FS_AZUL
   "void main(){\n"
   "  vec3 c = texture2D(uTex, vUv).rgb * 0.1633;\n"
   "  c += (texture2D(uTex, vUv + uPar).rgb        + texture2D(uTex, vUv - uPar).rgb)        * 0.1531;\n"
   "  c += (texture2D(uTex, vUv + uPar*2.0).rgb    + texture2D(uTex, vUv - uPar*2.0).rgb)    * 0.1224;\n"
   "  c += (texture2D(uTex, vUv + uPar*3.0).rgb    + texture2D(uTex, vUv - uPar*3.0).rgb)    * 0.0836;\n"
   "  c += (texture2D(uTex, vUv + uPar*4.0).rgb    + texture2D(uTex, vUv - uPar*4.0).rgb)    * 0.0477;\n"
+  "  if (uFoco > 0.5) c += nv_azul();\n"
   "  gl_FragColor = vec4(c, 1.0);\n"
   "}\n",
 
@@ -8380,7 +8384,7 @@ static void desfPasso(GLuint src, GLuint dst, int w, int h, float ux, float uy) 
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dst, 0);
   glViewport(0, 0, w, h);
   gpun_descartar_cor(0);
-  gfx_rect(cheio, src, GFX_BLUR, 0, ux, uy, 0.0f, 0, 0, 0, 1.0f);
+  gfx_rect(cheio, src, GFX_BLUR, 1.0f, ux, uy, 0.0f, 0, 0, 0, 1.0f);
 }
 
 static GLuint desfComPasso(GLuint src, const char *chave, float passo) {
