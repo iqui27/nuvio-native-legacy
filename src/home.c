@@ -5053,6 +5053,7 @@ void home_sob_menu(int sim) { homeSobMenu = sim ? 1 : 0; }
 // baixa. Barato no quadro: depois de pedidos os dois, so compara dois inteiros;
 // enquanto a URL nao resolve (catalogo chegando) tenta no maximo a cada 250 ms.
 static void heroPedirLogo(const CatItem *ci, int lay, int cheio);
+extern __attribute__((weak)) void desc_localizar_destaque(const int *idx, int n);
 static int heroInfoItem = -1;
 static void heroPreBuscarInfo(int indice) {
   if (indice < 0 || heroInfoItem == indice) return;
@@ -5069,6 +5070,7 @@ static void heroPreBuscarInfo(int indice) {
     }
   }
   desc_sinopse_hero(lista, n);
+  if (desc_localizar_destaque) desc_localizar_destaque(lista, n);
   heroPedirLogo(cat_item_exato(indice), ajustes_home_layout(), focoHero);
   // Logo dos vizinhos: nivel de logo (fura os fundos) e o MESMO teto do hero,
   // para a chegada nao promover nem decodificar de novo.
