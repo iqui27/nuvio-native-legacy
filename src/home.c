@@ -7258,7 +7258,7 @@ static void desenhaHero(Uint32 agora, float saida) {
     const char *arte = (arteA && arteA[0]) ? arteA : ci ? arteDoItem(ci, &ehPoster) : NULL;
     if (arte && arte[0] && !home_proximo_desfocar(ci, arte)) {
       homeluz_alvo(arteA, agora);
-      if (homeluz_veus(0.0f, 0.0f)) heroLuzUnico = gfx_hero_luz(r, tAtu, tex_aspecto(arte));
+      if (homeluz_veus()) heroLuzUnico = gfx_hero_luz(r, tAtu, tex_aspecto(arte));
     }
   }
   if (!heroM6Unico && !heroLuzUnico) {

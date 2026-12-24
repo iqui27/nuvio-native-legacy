@@ -2,7 +2,6 @@
 #include "homeluz.h"
 #include "f01paleta.h"
 #include "gfx.h"
-#include "layout.h"
 #include "tex_cache.h"
 #include "ajustes.h"
 #include <string.h>
@@ -132,18 +131,13 @@ static void fundoDireto(const HomeLuzCor *c, GfxRect tela, float pFileira, float
                        lerp(0.625f, 0.525f, p), lerp(0.61f, 0.60f, p), 3, pos, cor); }
 }
 
-static void veusPintar(const float *k) {
-  HomeLuzCor c;
-  memcpy(&c.base[0], k, 12 * sizeof *k);
-  fundoDireto(&c, (GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, k[12], k[13], 1.0f);
-}
-int homeluz_veus(float pFileira, float cxFileira) {
-  float k[14];
-  memcpy(k, &homeluz_cor()->base[0], 12 * sizeof *k);
-  k[12] = pFileira; k[13] = cxFileira;
-  return gfx_veu_assado(k, 14, veusPintar);
+// Os veus do destaque parado (pFileira 0) moram assados em gfx.c (GFX_VEU_LUZ),
+// com as MESMAS paradas de fundoDireto: mudou uma, mude a outra.
+int homeluz_veus(void) {
+  const HomeLuzCor *c = homeluz_cor();
+  return gfx_veu_assado(c->base, c->sombra, c->luz);
 }
 void homeluz_fundo(GfxRect tela, float pFileira, float cxFileira, float alfa) {
-  if (homeluz_veus(pFileira, cxFileira)) gfx_veu_assado_desenhar(tela, alfa);
+  if (pFileira <= 0.0f && homeluz_veus()) gfx_veu_assado_desenhar(tela, alfa);
   else fundoDireto(homeluz_cor(), tela, pFileira, cxFileira, alfa);
 }

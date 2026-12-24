@@ -341,7 +341,9 @@ typedef enum {
   // DESTAQUE DA DINAMICA NUMA PASSADA OPACA: arte em cover (uTex) + os tres veus
   // da luz ambiente ja somados num alvo pequeno (uTexB, pre-multiplicado).
   GFX_HERO_LUZ = 69,
-  GFX_NMODOS = 70
+  GFX_VEU_LUZ = 70,     // assa os tres veus da luz ambiente, calculados em float
+  GFX_FUNDO_FINO = 71,  // poe o fundo da sala na tela: decodifica e pontilha com ruido azul
+  GFX_NMODOS = 72
 } GfxModo;
 
 
@@ -1048,10 +1050,10 @@ extern int gfx_home_estilo;
 // lado >= 2 = tudo fosco). `raio` em fracao da altura, como o GFX_CARD.
 void gfx_cristal(GfxRect r, GLuint tex, float asp, float raio, float f, float base,
                  float lado, float ancY, float varre, float a);
-// VEUS DA LUZ AMBIENTE ASSADOS. `pinta` desenha os veus na tela inteira de layout
-// quando a `chave` (n floats) muda; roda antes do clear do proximo quadro.
-// 1 = o assado desta chave (ou da anterior, a 1 quadro) esta pronto.
-int  gfx_veu_assado(const float *chave, int n, void (*pinta)(const float *chave));
+// VEUS DA LUZ AMBIENTE ASSADOS (homeluz.c): lateral, vertical e radial na paleta
+// da arte, somados num alvo pequeno antes do clear do proximo quadro, quando a cor
+// muda. 1 = prontos (o assado desta cor, ou o da anterior, a 1 quadro).
+int  gfx_veu_assado(const float base[3], const float sombra[3], const float luz[3]);
 int  gfx_hero_luz(GfxRect r, GLuint tex, float asp);     // arte + veus, opaco; 0 = nao deu
 void gfx_veu_assado_desenhar(GfxRect r, float a);        // so os veus, uma mistura
 // A luz que cai do cartao em foco (acabamento Projecao); `tex` ja desfocada.
