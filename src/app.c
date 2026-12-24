@@ -9158,7 +9158,37 @@ static int abrirFolhaManualSeNextFalhou(int eraNextManual) {
   abrirFolhaManualNext();
   return 1;
 }
+#if defined(NV_PLAYER_DEBUG) && defined(NV_LINUX_DESKTOP)
+// PLAYER LOCAL: NUVIO_TESTE_VIDEO=<arquivo> abre direto no player, com uma serie de
+// exemplo (artes em NUVIO_TESTE_ARTES), sem conta nem addon. So no build de teste.
+static void testeLocalPlayer(void) {
+  static int feito;
+  const char *v = getenv("NUVIO_TESTE_VIDEO"), *A = getenv("NUVIO_TESTE_ARTES");
+  static CatItem c; static CatEp e[9];
+  static const char *N[9] = { "Good News About Hell", "Half Loop", "In Perpetuity", "The You You Are", "The Grim Barbarity of Optics and Design", "Hide and Seek", "Defiant Jazz", "What's for Dinner?", "The We We Are" };
+  static const char *P[5][3] = { { "Adam Scott", "Mark", "adam-scott" }, { "Britt Lower", "Helly", "britt-lower" }, { "John Turturro", "Irving", "john-turturro" }, { "Zach Cherry", "Dylan", "zach-cherry" }, { "Patricia Arquette", "Cobel", "patricia-arquette" } };
+  if (feito || !v || !A || SDL_GetTicks() < 3500) return;
+  feito = 1;
+  snprintf(c.tipo, sizeof c.tipo, "series"); snprintf(c.titulo, sizeof c.titulo, "Severance"); snprintf(c.imdb, sizeof c.imdb, "tt11280740");
+  snprintf(c.meta, sizeof c.meta, "2022 \xc2\xb7 57 min \xc2\xb7 Drama");
+  snprintf(c.sinopse, sizeof c.sinopse, "Mark descobre mais sobre Petey. A rebeldia de Helly cresce, e uma sess\xc3\xa3o de bem-estar abala Irving.");
+  snprintf(c.backdrop, sizeof c.backdrop, "%s/severance-hero.jpg", A); snprintf(c.logo, sizeof c.logo, "%s/severance-logo.png", A);
+  snprintf(c.nomeEpisodio, sizeof c.nomeEpisodio, "%s", N[3]); c.temporada = 1; c.episodio = 4;
+  for (int i = 0; i < 5; i++) { snprintf(c.elenco[i].nome, 64, "%s", P[i][0]); snprintf(c.elenco[i].papel, 64, "%s", P[i][1]); snprintf(c.elenco[i].foto, 512, "%s/elenco-%s.jpg", A, P[i][2]); }
+  c.nElenco = 5;
+  cat_definir(&c, 1);
+  for (int i = 0; i < 9; i++) { e[i].temporada = 1; e[i].episodio = i + 1; snprintf(e[i].nome, sizeof e[i].nome, "%s", N[i]); snprintf(e[i].thumb, sizeof e[i].thumb, "%s/s1e0%d-w300.jpg", A, i + 1); e[i].notaImdb = 80 + i; e[i].nota = 78 + i; }
+  cat_definir_episodios(0, e, 9);
+  player_abrir(0, v);
+  player_definir_episodio(1, 4);
+  trocarTela(TELA_PLAYER);
+}
+#endif
+
 void app_atualizar(float dt, Uint32 agora) {
+#if defined(NV_PLAYER_DEBUG) && defined(NV_LINUX_DESKTOP)
+  testeLocalPlayer();
+#endif
   static int tbPlayU, tbPlayItem, tbPlayArq;
   static const char *tbPlayTit;
 #ifdef NV_ANDROID

@@ -143,7 +143,12 @@ int main(int argc, char **argv) {
   player_shot_buscando(1); foto("31-busca"); player_shot_buscando(0);
   tecla(SDLK_UP); tecla(SDLK_UP); foto("32-capitulos");
   capFoco = 0; quadros(40);
-  player_shot_foco(PLR_OPTIONS, 0); player_shot_opcoes(relogio, 1, 9, 0); foto("40-opcoes-teste");
+  player_shot_foco(PLR_OPTIONS, 0); player_shot_opcoes(relogio, 1, 0, 0); foto("40-opcoes");
+  { MarcaCena mc; int s0 = (int)posSeg; (void)mc; snprintf(itemFixo.imdb, sizeof itemFixo.imdb, "tt11280740"); (void)s0; }
+  tecla(SDLK_RIGHT); quadros(4); salvar("41-opcoes-proporcao-meio"); foto("41-opcoes-proporcao");
+  tecla(SDLK_DOWN); tecla(SDLK_RIGHT); foto("42-opcoes-perdi");
+  tecla(SDLK_DOWN); foto("43-opcoes-neste"); tecla(SDLK_DOWN); foto("44-opcoes-cena"); tecla(SDLK_DOWN); foto("45-opcoes-linha");
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); foto("46-opcoes-teste");
   player_shot_opcoes(relogio, 0, 0, 0);
   // Pausa: 4 s parado sobe o painel; depois, um foco por vez.
   player_shot_foco(PLR_PLAY, 0); tocando = 0; pausaPessoa = 1; fundo = cenaTex ? cenaFundo : NULL;

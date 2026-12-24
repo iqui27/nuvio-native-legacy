@@ -1325,7 +1325,7 @@ int main(int argc, char **argv) {
   // Antes de qualquer fio: ver nv_blindar_formatos em sdlcompat.h (issue #65).
   nv_blindar_formatos();
 
-#if (defined(__APPLE__) && !defined(NV_IOS)) || defined(_WIN32)
+#if (defined(__APPLE__) && !defined(NV_IOS)) || defined(_WIN32) || (defined(NV_LINUX_DESKTOP) && defined(NV_DESKTOP_MPV))
   // Perfil de compatibilidade: e o unico do macOS que ainda aceita GLSL 1.20 e
   // as funcoes fixas que o GLES2 tem como core.
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);

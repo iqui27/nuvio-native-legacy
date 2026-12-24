@@ -379,6 +379,11 @@ void video_encerrar(void) {
   for (int i=0; i<7; ++i) mpv_free_node_contents(&cached[i]);
   memset(cached,0,sizeof cached);
 }
+// O mpv desenha a legenda no proprio quadro: ela sai enquanto o painel de pausa cobre a tela.
+void video_desktop_legenda(int visivel) {
+  static int era = -1;
+  if (era != visivel) { era = visivel; set("sub-visibility", visivel ? "yes" : "no"); }
+}
 void video_pausar(int p) { set("pause", p ? "yes" : "no"); }
 void video_volume(int pct) { volume = pct < 0 ? 0 : pct > 100 ? 100 : pct; setNumber("volume", volume); }
 void video_buscar(double seconds) {
@@ -410,6 +415,7 @@ int video_pausa_confirmada(void) { return active && ready && paused; }
 int video_pronto(void) { return ready; }
 int video_ativo(void) { return active; }
 int video_falhou(void) { return failed; }
+__attribute__((weak)) int video_tv_dts(void) { return 0; }
 const char *video_erro_texto(void) { return errorText; }
 int video_decoder_anunciou(void) { return width > 0 && height > 0; }
 int video_iniciando(void) { return active && !ready; }

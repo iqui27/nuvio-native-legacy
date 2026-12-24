@@ -195,6 +195,7 @@ extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #include "xtepg.h"   /* grade curta do Xtream quando a XMLTV nao casa (#158) */
 #include "ajustes.h"
 #include "esmaecer.h"
+#include "folhatv.h"
 #include "proxyts.h"
 #include "timeshift_regras.h"
 #include "p2pmotor.h"
@@ -8727,6 +8728,9 @@ void player_atualizar(float dt, Uint32 agora) {
   // comportamento original, com o painel ocupando o rodape sozinho, so que
   // ancorado mais abaixo — onde a barra ficaria. Um lugar, um conteudo.
   if (pausao_visivel()) visivel = 0;
+#ifdef NV_DESKTOP_MPV
+  { extern void video_desktop_legenda(int); if (comVideo) video_desktop_legenda(!pausao_visivel()); }
+#endif
   // ABERTURA SEM OSD (dono, 14/10): o filme entra suave, sem controles, ate a
   // primeira tecla — tambem no Dolby Vision que comeca pausado.
   if (abrecine_osd_calado(&cine) && !ehCanal() && !erroFonte) visivel = 0;
@@ -11620,7 +11624,11 @@ static float opcoesAltura(const int *itens, int n) {
   return 80.0f + tot + 26.0f;
 }
 
+static int opcoesComecarHabilitado(void);
+static void opcoesExecutarItem(int id);
+#include "player_opcoes_tv.inc"
 static GfxRect opcoesDestinoRect(const int *itens, int n) {
+  if (osdNovo()) return opnDestino();
   float maxW = fmaxf(240.0f, NV_VTELA_W - (float)NV_SP_TV_SAFE * 2.0f);
   float maxH = fmaxf(200.0f, NV_VTELA_H - (float)MODAL21_FOLHA_TOPO * 2.0f);
   float w = fminf(MODAL21_FOLHA_W, maxW);
@@ -11663,6 +11671,7 @@ static void opcoesAbrir(int viaOk, int focoItem) {
   opcoes.scrollAlvo = 0.0f;
   modal21_p5_abrir(&opcoes.p5, MODAL21_FORMA_FOLHA, orig, 32.0f,
                    dest, (float)NV_R_PANEL_LG, 0, viaOk, playerAnimReduzida());
+  opn.id = focoItem; opn.valA = 1.0f; memset(opn.fid, 0, sizeof opn.fid);
   opcoes.foco = 0;
   for (int i = 0; i < n; i++) if (itens[i] == focoItem) { opcoes.foco = i; break; }
   opcoesGarantirFocoVisivel(itens, n, dest);
@@ -11789,6 +11798,7 @@ static int opcoesEvento(const SDL_Event *e) {
   if (modal21_p5_evento(&opcoes.p5, e, &acAtivar, &acVoltar)) {
     if (acVoltar) { modal21_p5_fechar(&opcoes.p5); return 1; }
     if (acAtivar) {
+      if (osdNovo()) { opnExecutar(opn.id); return 1; }
       n = opcoesItensVisiveis(itens);
       if (opcoes.foco >= 0 && opcoes.foco < n) opcoesExecutarItem(itens[opcoes.foco]);
       return 1;
@@ -11796,6 +11806,7 @@ static int opcoesEvento(const SDL_Event *e) {
     return 1;
   }
   if (e->type != SDL_KEYDOWN) return 0;
+  if (osdNovo()) return opnTecla(e);
   k = e->key.keysym.sym;
   n = opcoesItensVisiveis(itens);
   if (n <= 0) return 1;
@@ -11871,6 +11882,13 @@ static void opcoesDesenhar(Uint32 agora) {
   }
 
   if (ac > 0.005f) {
+    if (osdNovo()) {
+      ftv_texto(TXT_G28B, i18n("Opções"), R.x + R.w - OPN_W + 36.0f + slideDx, R.y + 32.0f, 300, 0, 0, 1, ac);
+      opnDesenhar(agora, &mDraw, slideDx, ac);
+      modal21_p5_recorte_encerrar(rec);
+      ESCALA_FIM();
+      return;
+    }
     TxtLinha tit = txt_linha(TXT_PAPEL_LABEL, i18n("Opções"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     txt_desenhar_alpha(tit, R.x + 48.0f + slideDx, R.y + 32.0f - (float)tit.h * 0.5f, ac);
 
