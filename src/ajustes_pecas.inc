@@ -70,26 +70,51 @@ static unsigned pcCorLeg(const char *n, unsigned s) {
 // --- FORMAS --------------------------------------------------------------------------
 #define PC_RGB(c) (((c) >> 16) & 255u) / 255.0f, (((c) >> 8) & 255u) / 255.0f, ((c) & 255u) / 255.0f
 static GfxRect pcCaixa(float x, float y, float w, float h) { return (GfxRect){ pcX0 + x * pcK, pcY0 + y * pcK, w * pcK, h * pcK }; }
+// A peca e pintada duas vezes: a primeira so mede (pcMede), a segunda desenha. Com as
+// medidas de verdade, na lingua da tela, o texto para antes do vizinho e o contorno
+// abraca o que esta dentro dele, centralizado.
+typedef struct { char k; float x0, y0, x1, y1; } PcEl;
+static PcEl pcEl[240];
+static struct { float x, y, w, h, r; } pcZs[PV_CONT_MAX];
+static int pcNEl, pcNZs, pcMede;
+static int pcAnota(char k, float x, float y, float w, float h, float o) {   // 1 = so medindo
+  if (pcMede && o > 0.02f && pcNEl < (int)(sizeof pcEl / sizeof *pcEl)) pcEl[pcNEl++] = (PcEl){ k, x, y, x + w, y + h };
+  return pcMede;
+}
+static float pcVizinho(float x, float y, float h, float lim) {   // onde comeca o proximo na mesma linha
+  int i;
+  for (i = 0; i < pcNEl; i++) {
+    const PcEl *e = &pcEl[i];
+    float cy = (e->y0 + e->y1) * 0.5f;
+    if (e->k == 'r' || e->x0 < x + 6.0f || cy < y || cy > y + h) continue;
+    if (e->x0 - 5.0f < lim) lim = e->x0 - 5.0f;
+  }
+  return lim;
+}
 static float pcRaio(GfxRect q, float r) { return fminf(r * pcK, fminf(q.w, q.h) * 0.5f) / q.h; }
+static int pcDiscoAgora;
 static void pcRet(float x, float y, float w, float h, float r, unsigned c, float o) {
   GfxRect q = pcCaixa(x, y, w, h);
+  if (pcAnota(pcDiscoAgora ? 'c' : 'r', x, y, w, h, o)) return;
   if (o > 0.004f && q.w > 0.05f && q.h > 0.05f) gfx_cor(q, pcRaio(q, r), PC_RGB(c), fminf(o, 1));
 }
 static void pcBorda(float x, float y, float w, float h, float r, unsigned c, float e, float o) {
   GfxRect q = pcCaixa(x - e * 0.5f, y - e * 0.5f, w + e, h + e);
+  if (pcAnota('r', x, y, w, h, o)) return;
   if (o > 0.004f) gfx_anel(q, pcRaio(q, r + e * 0.5f), e * pcK, PC_RGB(c), fminf(o, 1));
 }
-static void pcDisco(float x, float y, float r, unsigned c, float o) { pcRet(x - r, y - r, 2 * r, 2 * r, r, c, o); }
+static void pcDisco(float x, float y, float r, unsigned c, float o) { pcDiscoAgora = 1; pcRet(x - r, y - r, 2 * r, 2 * r, r, c, o); pcDiscoAgora = 0; }
 static void pcAnel(float x, float y, float r, unsigned c, float e, float o) { pcBorda(x - r, y - r, 2 * r, 2 * r, r, c, e, o); }
 static void pcArte(float x, float y, float w, float h, float r, int n, float o, int cabe) {
   char rel[48], p[1100];
   GfxRect q = pcCaixa(x, y, w, h);
-  if (o <= 0.004f) return;
+  if (pcAnota('i', x, y, w, h, o) || o <= 0.004f) return;
   snprintf(rel, sizeof rel, PC_ARTES, n, n >= 9 && n <= 11 ? "png" : "jpg");
   gfx_arte_caminho(rel, p, sizeof p);
   if (cabe) ajLogo(p, q.x, q.y, q.w, q.h, fminf(o, 1)); else ajImg(p, q, r * pcK, fminf(o, 1));
 }
 static void pcIcone(const char *n, float x, float y, float z, unsigned c, float o) {
+  if (pcAnota('g', x, y, z, z, o)) return;
   if (o > 0.004f) pvIc(n + 3, pcX0 + x * pcK, pcY0 + y * pcK, z * pcK, (int)((c >> 16) & 255u), (int)((c >> 8) & 255u), (int)(c & 255u), fminf(o, 1));
 }
 // O estilo de texto mais perto do corpo e do peso pedidos.
@@ -121,16 +146,37 @@ static void pcTexto(float x, float y, float w, const char *s, float z, unsigned 
   for (i = 1; fonte && i < TXT_FAMILIA_N; i++) if (!strcmp(fonte, TXT_FAMILIAS_PT[i])) fam = i;
   if (al != 0 && maxW < w) maxW = w;
   { float larg = (float)txt_largura_familia(e, s, fam > 0 ? (TxtFamilia)fam : txt_fonte_interface());
+    if (!pcMede && al == 0) maxW = fmaxf(14.0f, pcVizinho(x, y, z * 1.2f, x + maxW) - x);
     if (larg > maxW * pcK) e = pcEstilo(px * fmaxf(0.75f, maxW * pcK / larg), peso); }
   l = fam > 0 ? txt_linha_corta_familia(e, s, 255, 255, 255, 255, maxW * pcK, (TxtFamilia)fam) : txt_linha_corta_bruta(e, s, 255, 255, 255, 255, maxW * pcK);
+  if (pcAnota('t', al == 0 ? x : al == 1 ? x + w * 0.5f - l.w / pcK * 0.5f : x + w - l.w / pcK, y + z * 0.12f, l.w / pcK, z * 0.97f, o)) return;
   tx = pcX0 + (al == 0 ? x * pcK : al == 1 ? (x + w * 0.5f) * pcK - l.w * 0.5f : (x + w) * pcK - l.w);
   txt_desenhar_tom(l, tx, pcY0 + (y + z * 0.605f) * pcK - l.h * 0.5f, PC_RGB(c), fminf(o, 1));
 }
 static void pcZ(float x, float y, float w, float h, float r) {   // desenhado vivo, fora da miniatura
+  if (!pcMede || pcNZs >= PV_CONT_MAX) return;
+  pcZs[pcNZs].x = x; pcZs[pcNZs].y = y; pcZs[pcNZs].w = w; pcZs[pcNZs].h = h; pcZs[pcNZs++].r = r;
+}
+static void pcContornos(void) {   // depois da segunda pintura
   PvCena *a = pvAlvo;
-  if (!a || a->nCont >= PV_CONT_MAX) return;
-  a->cont[a->nCont].r = pcCaixa(x - 3.9f, y - 3.9f, w + 7.8f, h + 7.8f);
-  a->cont[a->nCont++].raio = (r + 3.9f) * pcK;
+  int i, k;
+  for (k = 0; a && k < pcNZs && a->nCont < PV_CONT_MAX; k++) {
+    float x = pcZs[k].x, y = pcZs[k].y, w = pcZs[k].w, h = pcZs[k].h, x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, r = pcZs[k].r;
+    for (i = 0; i < pcNEl; i++) {
+      const PcEl *e = &pcEl[i];
+      float ew = e->x1 - e->x0, eh = e->y1 - e->y0, cx = e->k == 't' ? fmaxf(e->x0, fminf(e->x1, x + w * 0.5f)) : (e->x0 + e->x1) * 0.5f, cy = (e->y0 + e->y1) * 0.5f;
+      if (cx < x - 2 || cx > x + w + 2 || cy < y - 1 || cy > y + h + 1 || eh > h * 1.25f || (e->k != 't' && ew > w * 1.15f)) continue;
+      x0 = fminf(x0, e->x0); y0 = fminf(y0, e->y0); x1 = fmaxf(x1, e->x1); y1 = fmaxf(y1, e->y1);
+    }
+    if (x1 > x0 && (x1 - x0) * (y1 - y0) > 0.3f * w * h) { x = x0; y = y0; w = x1 - x0; h = y1 - y0; }
+    x -= 5.0f; y -= 4.0f; w += 10.0f; h += 8.0f;
+    if (x < 3) { w -= 3 - x; x = 3; }
+    if (y < 3) { h -= 3 - y; y = 3; }
+    if (x + w > 317) w = 317 - x;
+    if (y + h > 197) h = 197 - y;
+    a->cont[a->nCont].r = pcCaixa(x, y, w, h);
+    a->cont[a->nCont++].raio = fminf(r + 4.0f, h * 0.5f) * pcK;
+  }
 }
 
 // --- CAMINHOS ------------------------------------------------------------------------
@@ -226,6 +272,7 @@ static int pcLimites(float folga, int *x0, int *y0, int *w, int *h) {   // em un
   return *w > 0 && *h > 0 && *w <= 1024 && *h <= 1024;
 }
 static void pcTraco(const char *d, unsigned c, float e, float o) {
+  if (pcMede) return;
   float m = e * pcK * 0.5f;
   int x0, y0, w, h, i, x, y;
   unsigned char *cob;
@@ -245,6 +292,7 @@ static void pcTraco(const char *d, unsigned c, float e, float o) {
   free(cob);
 }
 static void pcArea(const char *d, unsigned c, float o) {   // preenchida: 4 linhas por ponto, borda exata em x
+  if (pcMede) return;
   int x0, y0, w, h, i, j, k, y, n;
   float *lin;
   unsigned char *cob;
@@ -317,7 +365,9 @@ static void pcPintar(const PvEst *e) {
   pvOy = 0;
   gfx_degrade((GfxRect){ 0, 0, PV_W, H }, 0, 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ NV_C_AJ_PECA_FUNDO_1, NV_C_AJ_PECA_FUNDO_2 });
   pcFocoOp = e->opFoco;
-  PECAS[e->peca - 1].pintar();
+  pcNEl = pcNZs = 0; pcMede = 1; PECAS[e->peca - 1].pintar();
+  pcMede = 0; PECAS[e->peca - 1].pintar();
+  pcContornos();
 }
 
 // --- EMBLEMAS ----------------------------------------------------------------------------
@@ -347,7 +397,7 @@ static void emPreparar(void) {   // fora da tela, antes do primeiro retangulo do
     gfx_mini_comecar(&emCache[v].m, 0, 0, esc);
     pcK = w / 64.0f; pcX0 = pcY0 = 0; pvAlvo = NULL;
     gfx_degrade((GfxRect){ 0, 0, w, h }, 0, 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ NV_C_AJ_EMBLEMA_1, NV_C_AJ_EMBLEMA_2 });
-    EMBLEMAS[emPede[i].id - 1].pintar();
+    pcNEl = 0; EMBLEMAS[emPede[i].id - 1].pintar();
     gfx_mini_terminar();
     emCache[v].id = emPede[i].id; emCache[v].w = emPede[i].w; emCache[v].ger = gfx_ctx_geracao(); emCache[v].uso = emRelogio; emCache[v].a = 0;
   }
