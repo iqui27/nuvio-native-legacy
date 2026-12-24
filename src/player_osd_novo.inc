@@ -51,19 +51,7 @@ static int osdNovo(void) {
          NV_VTELA_W - PLR_MARGEM * 2.0f >= 1280.0f;
 }
 
-// Mola exata (docs/motion): nao depende do tamanho do quadro. w em rad/s, z amortecimento.
-static void osdnMola(float *x, float *v, float alvo, float dt, float w, float z) {
-  float d = *x - alvo, v0 = *v;
-  if (z >= 0.999f) {
-    float e = expf(-w * dt), b = v0 + w * d, p = d + b * dt;
-    *x = alvo + p * e; *v = (b - w * p) * e;
-  } else {
-    float a = z * w, q = w * sqrtf(1.0f - z * z), e = expf(-a * dt), c = cosf(q * dt), s = sinf(q * dt), b = (v0 + a * d) / q;
-    *x = alvo + e * (d * c + b * s);
-    *v = e * (-a * (d * c + b * s) + q * (b * c - d * s));
-  }
-  if (fabsf(*x - alvo) < 0.0005f && fabsf(*v) < 0.002f) { *x = alvo; *v = 0.0f; }
-}
+#define osdnMola anim_mola_exata
 typedef struct { float x, v; } OsdnM;
 static struct {
   OsdnM foco[PLR_NBTNS], dx[PLR_NBTNS], viz[PLR_NBTNS], larg[PLR_NBTNS], cab;
@@ -92,19 +80,6 @@ static void osdnTexto(TxtEstilo e, const char *s, float x, float y, float max, i
     float xx = dir ? x - (float)l.w : x, yy = y - (float)l.h * 0.5f;
     txt_desenhar_alpha(n, xx, yy + 1.5f, a * 0.45f);
     txt_desenhar_alpha(l, xx, yy, a); }
-}
-
-// Superficie clara de cima para baixo. gfx_degrade nao passa pelo fator de HDR
-// (esmaecer.h): sem isto o foco sairia a 100% num filme em Dolby Vision.
-static unsigned osdnClara(float c, float a) {
-  float r = c, g = c + (c < 1.0f ? 0.008f : 0.0f), b = c + (c < 1.0f ? 0.023f : 0.0f);
-  if (gfx_hdr_ui < 0.999f) esmaecer_cor_hdr(gfx_hdr_ui, &r, &g, &b, &a);
-  return ((unsigned)(r * 255.0f) << 24) | ((unsigned)(g * 255.0f) << 16) | ((unsigned)(b * 255.0f) << 8) | (unsigned)(anim_clamp(a, 0, 1) * 255.0f);
-}
-static void osdnSuperficie(GfxRect r, float raio, float c0, float a0, float c1, float a1) {
-  static const float p[] = { 0.0f, 1.0f };
-  unsigned c[2] = { osdnClara(c0, a0), osdnClara(c1, a1) };
-  gfx_degrade(r, raio, 0, 2, p, c);
 }
 
 static float osdnVeuK(void) { return osdnVeu == 0 ? 0.75f : 1.0f; }
@@ -215,7 +190,7 @@ static void osdnCaixa(int tipo, GfxRect r, float a) {
   else if (solido) gfx_cor(r, 0.5f, tipo == 2 ? 0.204f : 0.075f, tipo == 2 ? 0.212f : 0.078f, tipo == 2 ? 0.243f : 0.090f, a);
   else if (tipo == 2) gfx_cor(r, 0.5f, 1, 1, 1, 0.14f * a);
   else {
-    osdnSuperficie(r, raio, 1.0f, 0.18f * a, 1.0f, 0.08f * a);
+    plrui_superficie(r, raio, 1.0f, 0.18f * a, 1.0f, 0.08f * a);
     gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.22f * a);
   }
 }
@@ -271,12 +246,12 @@ static void osdnBotoes(Uint32 agora, float dt, float a) {
       int aberto_ = nome && w[k] > vI + 1.0f;
       float ix = r.x + (aberto_ ? 20.0f * z : (H - ic) * 0.5f), t = 0.953f + (0.043f - 0.953f) * fc;
       if (nome) {
-        if (ajustes_vidro()) osdnSuperficie(r, H * 0.5f, 1.0f, 0.18f * al * (1 - fc), 1.0f, 0.08f * al * (1 - fc));
+        if (ajustes_vidro()) plrui_superficie(r, H * 0.5f, 1.0f, 0.18f * al * (1 - fc), 1.0f, 0.08f * al * (1 - fc));
         else gfx_cor(r, 0.5f, 0.114f, 0.118f, 0.137f, al * (1 - fc));
       }
       if (fc > 0.01f) {
         gfx_sombra_caixa(r, H * 0.5f, 0, 6, 20, (unsigned)(0.35f * al * fc * 255.0f));
-        osdnSuperficie(r, H * 0.5f, 1.0f, al * fc, 0.925f, al * fc);
+        plrui_superficie(r, H * 0.5f, 1.0f, al * fc, 0.925f, al * fc);
       }
       if (fc < 0.99f && !nome && !OSDN_VAR[osdnVar].caixa)
         gfx_icone((GfxRect){ ix, cy - ic * 0.5f + 1.5f, ic, ic }, osdnIcone(i), 0, 0, 0, al * 0.45f * (1 - fc));
@@ -294,15 +269,14 @@ static void osdnBotoes(Uint32 agora, float dt, float a) {
   }
 }
 
-static void osdNovoDesenhar(Uint32 agora, float a, float ac, const CatItem *c) {
+// A barra, com capitulos, cortes, marcas e os dois tempos. O OSD e o painel de pausa usam a mesma.
+typedef struct { MkvCap cc[MKV_MAX_CAPS]; int nc, filme; float x0, x1, frac; double off, tot; } OsdnGeo;
+static void osdnTrilho(Uint32 agora, float dt, float a, OsdnGeo *G) {
   double off = 0, tot = 0, dur, val;
   int filme = barraFilme(&off, &tot), red = playerAnimReduzida(), nc = 0, nCaps = 0, nT = 0, nM = 0, i;
-  float dt = osdn.t && agora - osdn.t < 200 ? (float)(agora - osdn.t) / 1000.0f : 0.016f;
-  float frac, atual, buf, caps[16], ticks[MKV_MAX_CAPS + 16], marcas[16], x0, x1, abre = fmaxf(seekAnim, capAnim), solto = ac * (1.0f - abre);
+  float frac, atual, buf, caps[16], ticks[MKV_MAX_CAPS + 16], marcas[16], x0, x1;
   char t1[24], t2[24], tr[28];
-  MkvCap cc[MKV_MAX_CAPS];
-  if (dt > 0.05f) dt = 0.05f;
-  osdn.t = agora;
+  MkvCap *cc = G->cc;
   dur = filme ? tot : (double)duracaoSeg;
   if (dur < 1.0) dur = 1.0;
   if (!filme) { off = 0.0; nc = duracaoSeg > 1.0f ? capitulosDoArquivo(cc, MKV_MAX_CAPS) : 0; }
@@ -348,6 +322,26 @@ static void osdNovoDesenhar(Uint32 agora, float a, float ac, const CatItem *c) {
   osdnTexto(TXT_G26B, t1, PLR_MARGEM, OSDN_BARRA_Y + 4.0f, 260, 0, a);
   osdnTexto(TXT_G26B, tr, NV_VTELA_W - PLR_MARGEM, OSDN_BARRA_Y + 4.0f, 260, 1, a);
   desenharCapitulos(agora, x0, x1 - x0, OSDN_BARRA_Y, a, -1.0f);   // so a mola e os limites da fileira
+  G->nc = nc; G->filme = filme; G->x0 = x0; G->x1 = x1; G->frac = frac; G->off = off; G->tot = tot;
+}
+static float osdnDt(Uint32 agora) {
+  float dt = osdn.t && agora - osdn.t < 200 ? (float)(agora - osdn.t) / 1000.0f : 0.016f;
+  osdn.t = agora;
+  return dt > 0.05f ? 0.05f : dt;
+}
+static void osdnTrilhoPausa(Uint32 agora, float a) {
+  static OsdnGeo g;
+  if (a <= 0.004f || !osdNovo()) return;
+  ESCALA_INI(); osdnTrilho(agora, osdnDt(agora), a, &g); ESCALA_FIM();
+}
+static void osdNovoDesenhar(Uint32 agora, float a, float ac, const CatItem *c) {
+  static OsdnGeo g;
+  const MkvCap *cc = g.cc;
+  float dt = osdnDt(agora), abre = fmaxf(seekAnim, capAnim), solto = ac * (1.0f - abre), x0, x1, frac;
+  int red = playerAnimReduzida(), nc, filme;
+  double off, tot;
+  osdnTrilho(agora, dt, a, &g);
+  nc = g.nc; filme = g.filme; x0 = g.x0; x1 = g.x1; frac = g.frac; off = g.off; tot = g.tot;
 
   // Titulo no alto: logo, filete e episodio. Com a Ilha a esquerda, comeca depois dela.
   if (ac > 0.005f) {

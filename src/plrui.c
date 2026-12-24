@@ -1,6 +1,7 @@
 // Pecas do player no Glass UI — ver plrui.h.
 #include "plrui.h"
 #include "ajustes.h"
+#include "esmaecer.h"
 #include "anim.h"
 #include "idioma.h"
 #include "idiomacod.h"
@@ -51,9 +52,32 @@ void plrui_cartao(GfxRect r, float raioPx, float a) {
   else gfx_vidro_material(r, raio, GFX_VIDRO_DENS, a);
 }
 
+static unsigned claraHdr(float c, float a) {
+  float r = c, g = c + (c < 1.0f ? 0.008f : 0.0f), b = c + (c < 1.0f ? 0.023f : 0.0f);
+  // gfx_degrade nao passa pelo fator de HDR (esmaecer.h): sem isto o foco sairia a 100% em Dolby Vision.
+  if (gfx_hdr_ui < 0.999f) esmaecer_cor_hdr(gfx_hdr_ui, &r, &g, &b, &a);
+  return ((unsigned)(r * 255.0f) << 24) | ((unsigned)(g * 255.0f) << 16) | ((unsigned)(b * 255.0f) << 8) | (unsigned)(anim_clamp(a, 0, 1) * 255.0f);
+}
+void plrui_superficie(GfxRect r, float raioPx, float c0, float a0, float c1, float a1) {
+  static const float p[] = { 0.0f, 1.0f };
+  unsigned c[2] = { claraHdr(c0, a0), claraHdr(c1, a1) };
+  gfx_degrade(r, raioPx, 0, 2, p, c);
+}
+void plrui_foco_claro(GfxRect r, float raioPx, float a) {
+  if (a <= 0.002f) return;
+  gfx_sombra_caixa(r, raioPx, 0, 12, 30, (unsigned)(0.42f * a * 255.0f));
+  plrui_superficie(r, raioPx, 1.0f, a, 0.925f, a);
+}
+void plrui_foco_cinza(GfxRect r, float raioPx, float a) {
+  if (a <= 0.002f) return;
+  gfx_sombra_caixa(r, raioPx, 0, 14, 32, (unsigned)(0.45f * a * 255.0f));
+  plrui_superficie(r, raioPx, 0.326f, a, 0.263f, a);
+}
+
 void plrui_linha_foco(GfxRect r, float raioPx, float a) {
   float raio = raioDe(r, raioPx);
   if (a <= 0.002f) return;
+  if (layout_tv_ativo()) { plrui_foco_cinza(r, raio * r.h, a); return; }
   if (gfx_foco_placa(r, raio, 1.0f, a)) return;
   gfx_vidro_foco(r, raio, 1.0f, a);
 }
@@ -68,8 +92,9 @@ void plrui_pilula_foco_video(GfxRect r, float a) {
 static void pilulaFoco(GfxRect r, float a, int video) {
   float ar, ag, ab;
   if (a <= 0.002f) return;
-  if (!video && layout_tv_ativo()) {
-    gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
+  if (layout_tv_ativo()) {
+    if (ajustes_player_claro) plrui_foco_claro(r, r.h * 0.5f, a);
+    else gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
     return;
   }
   ajustes_acento(&ar, &ag, &ab);

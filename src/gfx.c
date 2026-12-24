@@ -5525,6 +5525,11 @@ static void materialTv(GfxRect r, float raio, int papel, float a, int semCaptura
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.001f) return;
   if (papel == GFX_MAT_FOCO) {
     float ar, ag, ab;
+    if (ajustes_player_claro) {   // player da TV: branco, sem a cor de destaque
+      gfx_sombra_caixa(r, raio * r.h, 0, 12, 30, (unsigned)(0.42f * a * 255.0f));
+      gfx_cor(r, raio, 0.965f, 0.969f, 0.976f, a);
+      return;
+    }
     ajustes_acento(&ar, &ag, &ab);
     if (!efeitosMinimos)
       gfx_rect((GfxRect){ r.x - 22.0f, r.y - 4.0f, r.w + 44.0f, r.h + 40.0f }, 0, GFX_SOMBRA,

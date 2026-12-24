@@ -5610,6 +5610,7 @@ static void perdiAbrir(void) {
 
 static int osdNovo(void);
 static void osdnVeus(float a);
+static void osdnTrilhoPausa(Uint32 agora, float a);
 typedef struct { int id, habilitada; } PlrAcao;
 static int transporteSerie(void) { return !ehCanal() && epT >= 0 && epE > 0; }
 static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
@@ -7286,6 +7287,7 @@ void player_evento(const SDL_Event *e) {
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE) {
     // Back dismisses exactly one layer. Loading/buffering keeps its exit path.
+    if (pausao_voltar()) return;
     if (pausao_visivel()) { pausao_dispensar(); acordar(); return; }
     if (!erroFonte && !player_carregando() && !video_bufferando_ms()) {
       if (capFoco) { capFoco = 0; if (scrubbing) scrubUltimo = SDL_GetTicks(); return; }
@@ -7412,6 +7414,7 @@ void player_evento(const SDL_Event *e) {
     if (r == PAUSAO_PERDI) { perdiAbrir(); return; }
     if (r == PAUSAO_MARCAR_CENA) { if (!e->key.repeat) pedMarcarCena = 1; return; }
     if (r == PAUSAO_CENAS) { cenasAbrirLista(); return; }
+    if (r == PAUSAO_NESTE) { ativarAcaoInterna(PLR_NESTE, 0); return; }
   }
   if (!ehCanal() && audioext_tocando()) {
     int sc = (int)e->key.keysym.scancode;
@@ -8717,6 +8720,7 @@ void player_atualizar(float dt, Uint32 agora) {
     else if (pa == PAUSAO_SENSE) senseui_abrir(0);
     else if (pa == PAUSAO_PERDI) perdiAbrir();
     else if (pa == PAUSAO_MARCAR_CENA) pedMarcarCena = 1;
+    else if (pa == PAUSAO_NESTE) ativarAcaoInterna(PLR_NESTE, 0);
     else if (pa == PAUSAO_CENAS) cenasAbrirLista(); }
   // Com o painel de pe os controles SAEM de cena. Este ponto ja foi das duas
   // formas: com os controles visiveis o dono achou pior e pediu de volta o
@@ -11041,7 +11045,8 @@ void player_desenhar(Uint32 agora) {
     cena.nCenas = totalCenas;
     cena.marcas = marcas;
     cena.nMarcas = nMarcas;
-    pausao_desenhar(agora, &cena); }
+    pausao_desenhar(agora, &cena);
+    osdnTrilhoPausa(agora, pausao_alfa_barra()); }
 
   // O PAINEL DE POS-REPRODUCAO DESENHA AQUI, e o lugar importa.
   //

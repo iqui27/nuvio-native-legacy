@@ -112,8 +112,16 @@ int main(int argc, char **argv) {
     if (lg) snprintf(serie.logo, sizeof serie.logo, "%s", lg); }
   snprintf(serie.meta, sizeof serie.meta, "2022 \xc2\xb7 57 min \xc2\xb7 Drama");
   snprintf(serie.nomeEpisodio, sizeof serie.nomeEpisodio, "The You You Are");
+  snprintf(serie.sinopse, sizeof serie.sinopse, "Mark's outie learns more about Petey. Helly's rebellion gets louder, and a wellness session leaves Irving shaken.");
+  { static const char *E[][3] = { { "Adam Scott", "Mark", "adam-scott" }, { "Britt Lower", "Helly", "britt-lower" }, { "John Turturro", "Irving", "john-turturro" }, { "Zach Cherry", "Dylan", "zach-cherry" }, { "Patricia Arquette", "Cobel", "patricia-arquette" } };
+    for (i = 0; i < 5; i++) { snprintf(serie.elenco[i].nome, 64, "%s", E[i][0]); snprintf(serie.elenco[i].papel, 64, "%s", E[i][1]);
+      if (getenv("ELENCO")) snprintf(serie.elenco[i].foto, 512, "%s/elenco-%s.jpg", getenv("ELENCO"), E[i][2]); }
+    serie.nElenco = 5; }
+  ajustes_shot_valor("pausaElencoLocal", 0); ajustes_shot_valor("pausaNotasLocal", 0); ajustes_shot_valor("pausaComentariosLocal", 0); ajustes_shot_valor("pausaAmbienteLocal", 0);
+  ajustes_player_claro = 1;
   abrir(&serie);
   memset(eps, 0, sizeof eps);
+  eps[3].notaImdb = 86; eps[3].nota = 84;
   { static const char *N[] = { "Good News About Hell", "Half Loop", "In Perpetuity", "The You You Are", "The Grim Barbarity of Optics and Design", "Hide and Seek" };
     for (i = 0; i < 6; i++) { eps[i].temporada = 1; eps[i].episodio = i + 1; snprintf(eps[i].nome, sizeof eps[i].nome, "%s", N[i]);
       if (getenv("THUMB")) snprintf(eps[i].thumb, sizeof eps[i].thumb, "%s", getenv("THUMB")); } }
@@ -136,6 +144,12 @@ int main(int argc, char **argv) {
   tecla(SDLK_UP); tecla(SDLK_UP); foto("32-capitulos");
   capFoco = 0; quadros(40);
   player_shot_foco(PLR_OPTIONS, 0); player_shot_opcoes(relogio, 1, 9, 0); foto("40-opcoes-teste");
+  player_shot_opcoes(relogio, 0, 0, 0);
+  // Pausa: 4 s parado sobe o painel; depois, um foco por vez.
+  player_shot_foco(PLR_PLAY, 0); tocando = 0; pausaPessoa = 1; fundo = cenaTex ? cenaFundo : NULL;
+  quadros(300); printf("pausa %d\n", pausao_visivel()); salvar("50-pausa");
+  { static const struct { int k; const char *n; } P[] = { { SDLK_RIGHT, "51-pausa-perdi" }, { SDLK_UP, "52-pausa-sense" }, { SDLK_RIGHT, "53-pausa-elenco" }, { SDLK_UP, "54-pausa-comentario" } };
+    for (i = 0; i < 4; i++) { SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = P[i].k; player_evento(&e); quadros(45); salvar(P[i].n); } }
   printf("ok\n");
   return 0;
 }

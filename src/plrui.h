@@ -28,6 +28,13 @@ void plrui_cartao(GfxRect r, float raioPx, float a);
 // Superficie de FOCO de uma linha/celula: vidro branco 12%, solido #2B2D34
 // (com o filete claro de cima e a sombra do mockup).
 void plrui_linha_foco(GfxRect r, float raioPx, float a);
+// Superficie clara de cima para baixo, ja no fator de HDR (gfx_degrade nao passa por ele).
+void plrui_superficie(GfxRect r, float raioPx, float c0, float a0, float c1, float a1);
+// FOCO NA TV, sem contorno (24/12/2026). Claro: branco suave, texto escuro (PLRUI_TINTA_CLARO).
+// Cinza: neutro e opaco, texto claro; nada do item parado aparece por baixo.
+#define PLRUI_TINTA_CLARO 11
+void plrui_foco_claro(GfxRect r, float raioPx, float a);
+void plrui_foco_cinza(GfxRect r, float raioPx, float a);
 // FOCO DE BOTAO: pilula cheia no acento com a luz colorida por baixo (o
 // box-shadow 0 8 28 acento 35% do mockup), nos dois materiais.
 void plrui_pilula_foco(GfxRect r, float a);

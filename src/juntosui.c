@@ -27,6 +27,7 @@
 #include "revela.h"
 #include "salvospainel.h"
 #include "layout.h"
+#include "plrui.h"
 #include "ponteiro.h"
 #include "teclavoltar.h"
 #include "focus.h"
@@ -1908,6 +1909,7 @@ static void desenharBotaoLobby(GfxRect r, const char *rot, const char *ic, float
 static void desenharLinhaFolha(GfxRect r, float f, int vidro, float a) {
   (void)vidro;
   if (f <= 0.01f) return;
+  if (layout_tv_ativo()) { plrui_foco_cinza(r, NV_R_CARD, f * a); return; }
   corTok(r, NV_R_CARD / r.h, NV_C_GLASS_FG_38, f * a);
   float tr, tg, tb, ta;
   unpackTok(NV_C_TEXT_PRIMARY, &tr, &tg, &tb, &ta);

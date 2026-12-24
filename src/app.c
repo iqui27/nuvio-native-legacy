@@ -12127,6 +12127,7 @@ static void desenharTelas(Uint32 agora) {
   // UI EM HDR (esmaecer.h): branco a 80% e veus mais densos com o video em
   // HDR/DV, legenda e tela do DV inclusive. Volta a 1 depois da tela do DV.
   if (player_visivel()) gfx_hdr_ui = player_ui_hdr();
+  ajustes_player_claro = player_visivel() && layout_tv_ativo();
   CAMADA_SE(player_visivel());
   if (!juntosui_cobre_tela()) player_desenhar(agora);
   mnDesenhar(agora);
@@ -12168,6 +12169,7 @@ static void desenharTelas(Uint32 agora) {
   // filme. Sem o brilho do OSD (e tela, nao controle).
   if (player_aberto()) dvtela_desenhar(agora);
   gfx_hdr_ui = 1.0f;
+  ajustes_player_claro = 0;
 }
 
 // ONDE O RELOGIO DA ILHA CABE (ilha.h). Em toda tela de menu (Home, Explorar,

@@ -4829,7 +4829,9 @@ static unsigned tintaAcentoFixo(int tema) {
   return cache[tema].rgb;
 }
 
+int ajustes_player_claro;
 unsigned ajustes_tinta_sobre_acento(void) {
+  if (ajustes_player_claro) return 0x0B0C0Eu;
   static float ultimo[3] = { -1, -1, -1 };
   static unsigned tinta;
   static int excecaoAnterior = -1;
@@ -4870,10 +4872,10 @@ float ajustes_acento_tinta(float *r, float *g, float *b) {
   if (i >= 0) return TEMA_ACENTO[i].fam == 'c' ? AJ_TINTA_ESCURA : 1.0f;
   return tokensVivos()->tintaBranca ? 1.0f : AJ_TINTA_ESCURA;
 }
-int ajustes_tinta_foco(void)  { return ajustes_acento_tinta(NULL, NULL, NULL) > 0.5f ? 255 : 18; }
+int ajustes_tinta_foco(void)  { if (ajustes_player_claro) return 11; return ajustes_acento_tinta(NULL, NULL, NULL) > 0.5f ? 255 : 18; }
 // Secundario sobre realce colorido: 238, nao 225 — a 3 m, sobre rosa, 225
 // ja lia como cinza (dono, 21/09/2026).
-int ajustes_tinta_foco2(void) { return ajustes_acento_tinta(NULL, NULL, NULL) > 0.5f ? 238 : 60; }
+int ajustes_tinta_foco2(void) { if (ajustes_player_claro) return 60; return ajustes_acento_tinta(NULL, NULL, NULL) > 0.5f ? 238 : 60; }
 void ajustes_acento_marca(float *r, float *g, float *b) {
   int i = temaFixoAtual();
   if (i >= 0) { corDeHex(TEMA_ACENTO[i].marca, r, g, b); return; }

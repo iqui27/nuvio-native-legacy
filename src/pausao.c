@@ -96,11 +96,15 @@ static int senseFoco, temSense;
 static int comFoco, comManual = -1, comAtualVisivel, ultimoNCom;
 static int acaoPendente;
 static int nesteProntoSubida;
+static int elFoco;
+static int ptvAtivo(void);
+static int ptvTecla(SDL_Keycode k);
 
 static void painelResetInteracao(void) {
   acaoIdx = 0;
   senseFoco = temSense = 0;
   comFoco = 0;
+  elFoco = 0;
   comManual = -1;
   comAtualVisivel = 0;
   ultimoNCom = 0;
@@ -250,6 +254,8 @@ int pausao_evento(const SDL_Event *e) {
     return PAUSAO_RETOMAR;
   }
 
+  if (ptvAtivo()) { int t = ptvTecla(k); if (t >= 0) return t; }
+
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
     if (senseFoco) return PAUSAO_INTERNO;
     int d = (k == SDLK_RIGHT) ? 1 : -1;
@@ -379,7 +385,7 @@ static void ponteiroFicha(int a, int b) { (void)a; (void)b; }
 // foco. Sem `ativar` proprio o clique vira um OK sintetico (ponteiro.c) e o
 // painel disparava a acao focada — "Marcar cena" em vez de voltar a tocar.
 static void ponteiroFichaRetomar(int a, int b) { (void)a; (void)b; if (visivel) acaoPendente = PAUSAO_RETOMAR; }
-static void ponteiroAcaoFocar(int idx, int b) { (void)b; if (visivel && idx >= 0 && idx < nAcoes) { acaoIdx = idx; senseFoco = comFoco = 0; } }
+static void ponteiroAcaoFocar(int idx, int b) { (void)b; if (visivel && idx >= 0 && idx < nAcoes) { acaoIdx = idx; senseFoco = comFoco = elFoco = 0; } }
 static void ponteiroAcaoAtivar(int idx, int b) {
   int ac;
   (void)b;
@@ -442,6 +448,12 @@ typedef struct {
 } PausaoPessoa;
 
 static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena);
+#include "pausao_tv.inc"
+int pausao_voltar(void) {
+  if (!visivel || !ptvAtivo() || ptvAmb() <= 0.3f) return 0;
+  ambOverride = -1;
+  return 1;
+}
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 void pausao_desenhar(Uint32 agora, const PausaoCena *cena) {
   ESCALA_INI();
@@ -449,6 +461,7 @@ void pausao_desenhar(Uint32 agora, const PausaoCena *cena) {
   ESCALA_FIM();
 }
 static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
+  if (ptvAtivo()) { ptvDesenhar(agora, cena); return; }
   const CatItem *c;
   float a = anim, y, sobe, alt = 0.0f, hSin = 0.0f, hMeta = 0.0f, lw = 0.0f, lh = 0.0f;
   const char *marca, *sin;

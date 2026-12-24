@@ -61,6 +61,7 @@ enum { PAUSAO_LIVRE = 0,       // nao consumiu: trate a tecla normalmente
        PAUSAO_MARCAR_CENA = 4, // marca cena atual ou envia no segundo toque
        PAUSAO_CENAS = 5,       // abre lista de cenas marcadas na ilha
        PAUSAO_SENSE = 7,       // abre o Sense sem retomar o video
+       PAUSAO_NESTE = 8,       // abre "Neste episodio" mantendo a pausa
        PAUSAO_INTERNO = 6 };   // tratado dentro do painel (mantem o painel de pe)
 
 // Uma vez por quadro, ANTES do desenho. `podeSubir` e a traducao de
@@ -123,6 +124,11 @@ void pausao_desenhar(Uint32 agora, const PausaoCena *cena);
 // O selo "Pausado" do alto do painel, para quem mais mostra pausa (o OSD do
 // canal ao vivo). `direita` = 1 ancora pela borda direita em `x`. Devolve a
 // largura.
+// Alfa da barra do player sobre o painel da TV (0 = o painel desenha a propria).
+float pausao_alfa_barra(void);
+// Voltar com a tela Ambiente no ar traz a ficha de volta: 1 = tratou.
+int pausao_voltar(void);
+
 #define PAUSAO_SELO_H 56.0f
 float pausao_selo(float x, float y, int direita, float a);
 

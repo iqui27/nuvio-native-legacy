@@ -8422,7 +8422,8 @@ static void desenhaPartes(float x, float w, int ptr, Uint32 agora) {
         continue;
       }
       GfxRect rr = {ix - 14, ry, iw + 28, ln->h - 6};
-      if (sel && !gfx_foco_placa(rr, FOLHA_RAIO / rr.h, 1, a)) {
+      if (sel && layout_tv_ativo()) plrui_linha_foco(rr, FOLHA_RAIO, a);
+      else if (sel && !gfx_foco_placa(rr, FOLHA_RAIO / rr.h, 1, a)) {
         if (ajustes_vidro()) gfx_cor(rr, FOLHA_RAIO / rr.h, 1, 1, 1, .12f * a);
         else gfx_cor(rr, FOLHA_RAIO / rr.h, .17f, .176f, .204f, a);
       }
@@ -9051,7 +9052,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       OndeVer o;
       if (ptr) ponteiro_alvo(r.x,r.y,r.w,r.h,ponteiroFolhaLinha,NULL,row,0);
       if (sel) {
-        if (!gfx_foco_placa(r,FOLHA_RAIO/h,1,anim)) {
+        if (layout_tv_ativo()) plrui_linha_foco(r, FOLHA_RAIO, anim);
+        else if (!gfx_foco_placa(r,FOLHA_RAIO/h,1,anim)) {
           if (ajustes_vidro()) gfx_cor(r,FOLHA_RAIO/h,1,1,1,.12f*anim);
           else gfx_cor(r,FOLHA_RAIO/h,.17f,.176f,.204f,anim);
         }
@@ -9068,10 +9070,9 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     }
     if(sel){
       if (f10) {
-        streamsCorTok(r, 18.0f / h, NV_C_GLASS_FG_38, anim);
-        float trc, tgc, tbc, tac; streamsTok(NV_C_TEXT_PRIMARY, &trc, &tgc, &tbc, &tac);
-        gfx_anel(r, 18.0f / h, 2.0f, trc, tgc, tbc, tac * anim);
-      } else if (!gfx_foco_placa(r,FOLHA_RAIO/h,1,anim)) {
+        plrui_linha_foco(r, 18.0f, anim);   // TV: cinza opaco, sem contorno
+      } else if (layout_tv_ativo()) plrui_linha_foco(r, FOLHA_RAIO, anim);
+      else if (!gfx_foco_placa(r,FOLHA_RAIO/h,1,anim)) {
         if (ajustes_vidro()) gfx_cor(r,FOLHA_RAIO/h,1,1,1,.12f*anim);
         else gfx_cor(r,FOLHA_RAIO/h,.17f,.176f,.204f,anim);
       }
