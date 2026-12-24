@@ -5612,6 +5612,7 @@ static void perdiAbrir(void) {
 static int osdNovo(void);
 static void osdnVeus(float a);
 static void osdnTrilhoPausa(Uint32 agora, float a);
+static float osdnMargem(float dur);
 typedef struct { int id, habilitada; } PlrAcao;
 static int transporteSerie(void) { return !ehCanal() && epT >= 0 && epE > 0; }
 static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
@@ -11050,6 +11051,7 @@ void player_desenhar(Uint32 agora) {
     cena.nCenas = totalCenas;
     cena.marcas = marcas;
     cena.nMarcas = nMarcas;
+    if (osdNovo()) { double off = 0, tot = 0; ESCALA_INI(); cena.margem = osdnMargem(barraFilme(&off, &tot) ? (float)tot : duracaoSeg); ESCALA_FIM(); }
     pausao_desenhar(agora, &cena);
     osdnTrilhoPausa(agora, pausao_alfa_barra()); }
 

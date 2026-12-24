@@ -66,12 +66,15 @@ static void ptvTexto(TxtEstilo e, const char *s, float x, float yc, float max, i
 static void ptvElFocar(int i, int b) { (void)b; if (visivel && i < nEl) { elFoco = 1; elIdx = i; senseFoco = comFoco = 0; } }
 static void ptvElAtivar(int i, int b) { ptvElFocar(i, b); if (visivel && elTemFolha) acaoPendente = PAUSAO_NESTE; }
 
+static float ptvM = 96.0f;   // margem da barra: as duas colunas seguem as pontas dela
+#define PTV_DIR (NV_TELA_W - ptvM - 784.0f)
+#define PTV_ESQ_W (PTV_DIR - 36.0f - ptvM)
 static void ptvComentario(int i, float dx, float a) {
   PcComentario cm;
   char b[160];
   if (a < 0.004f || !pausacom_obter(i, &cm)) return;
-  sinopse_bloco_corta(TXT_G22M, cm.texto, 243, 242, 239, 1040.0f + dx, 556.0f, 784.0f, 32.0f, a, 2);
-  { float x = 1040.0f + dx;
+  sinopse_bloco_corta(TXT_G22M, cm.texto, 243, 242, 239, PTV_DIR + dx, 556.0f, 784.0f, 32.0f, a, 2);
+  { float x = PTV_DIR + dx;
     if (cm.nota > 0) { snprintf(b, sizeof b, "%d/10", cm.nota); ptvTexto(TXT_LOG_19B, b, x, 645.0f, 100, 0, 243, a); x += (float)txt_largura(TXT_LOG_19B, b) + 14.0f; }
     { char c[40]; snprintf(c, sizeof c, i18n("%d curtidas"), cm.curtidas);
       snprintf(b, sizeof b, "%s  \xc2\xb7  %s  \xc2\xb7  Trakt", cm.autor, c); }
@@ -81,11 +84,13 @@ static void ptvComentario(int i, float dx, float a) {
 static void ptvDesenhar(Uint32 agora, const PausaoCena *cena) {
   const CatItem *c;
   static const float vp[] = { 0.0f, 0.24f, 0.55f, 1.0f };
-  float dt = ptv.t && agora - ptv.t < 200 ? (float)(agora - ptv.t) / 1000.0f : 0.016f, q, a, w = NV_TELA_W, xr = w - 96.0f;
+  float dt = ptv.t && agora - ptv.t < 200 ? (float)(agora - ptv.t) / 1000.0f : 0.016f, q, a, w = NV_TELA_W, xr;
   const char *marca, *sin;
   GLuint logo;
   int i, nCom, red = anim_politica_reduzida;
   ptv.t = agora;
+  ptvM = cena && cena->margem > 0.0f ? cena->margem : 96.0f;
+  xr = w - ptvM;
   if (dt > 0.05f) dt = 0.05f;
   if (anim <= 0.004f) return;
   if (visivel) ponteiro_alvo(0, 0, w, NV_TELA_H, ponteiroFicha, ponteiroFichaRetomar, 0, 0);
@@ -125,7 +130,7 @@ static void ptvDesenhar(Uint32 agora, const PausaoCena *cena) {
       if (lh > 104.0f) { lh = 104.0f; lw = lh * ar; }
     } else lh = 60.0f;
     { // Filme com varias notas ganha uma linha so para elas; o episodio cabe numa.
-      int cru[EX_NFONTES], f; unsigned char querer[EX_NFONTES]; NotasPlano notas; char meta[200], ano[64]; float x = 96.0f, yM, nw;
+      int cru[EX_NFONTES], f; unsigned char querer[EX_NFONTES]; NotasPlano notas; char meta[200], ano[64]; float x = ptvM, yM, nw;
       memset(cru, 0, sizeof cru); memset(&notas, 0, sizeof notas);
       for (f = 0; f < EX_NFONTES; f++) querer[f] = epEp > 0 ? ajustes_nota_episodio(f) : ajustes_nota_titulo(f);
       if (ajustes_pausa_notas()) {
@@ -134,34 +139,34 @@ static void ptvDesenhar(Uint32 agora, const PausaoCena *cena) {
         else { ExResumo r;
           if (idItem[0] && extras_resumo_obter(idItem, &r)) for (f = 0; f < EX_NFONTES; f++) cru[f] = r.cru[f];
           if (!cru[EX_IMDB] && ajustes_mdblist_fonte(EX_IMDB) && c->imdb[0]) cru[EX_IMDB] = imdbnota_obter(c->imdb, c->nota, !strcmp(c->tipo, "series")); }
-        notasui_modo_icone(1); notasui_planejar(&notas, cru, 760.0f, 0.0f, querer); nw = notas.n > 0 ? notasui_plano_largura(&notas, 24.0f) : 0.0f; notasui_modo_icone(0);
+        notasui_modo_icone(1); notasui_planejar(&notas, cru, PTV_ESQ_W, 0.0f, querer); nw = notas.n > 0 ? notasui_plano_largura(&notas, 24.0f) : 0.0f; notasui_modo_icone(0);
       } else nw = 0.0f;
       { const char *s = strstr(c->meta, " \xc2\xb7 "); int n = s ? (int)(s - c->meta) : (int)strlen(c->meta); snprintf(ano, sizeof ano, "%.*s", n > 60 ? 60 : n, c->meta); }
       snprintf(meta, sizeof meta, "%s", epLinha[0] ? epLinha : ano);
       { float mw = fminf((float)txt_largura(TXT_ILHA_ITEM, meta), 560.0f), aw = epLinha[0] && ano[0] ? (float)txt_largura(TXT_G22M, ano) + 20.0f : 0.0f;
-        int duas = nw > 0.0f && mw + aw + 24.0f + nw > 800.0f;
+        int duas = nw > 0.0f && mw + aw + 24.0f + nw > PTV_ESQ_W;
         yM = duas ? 624.0f : 668.0f;
         ptvTexto(TXT_ILHA_ITEM, meta, x, yM + sobe, 560, 0, 243, a);
         if (aw > 0.0f) ptvTexto(TXT_G22M, ano, x + mw + 20.0f, yM + sobe, 200, 0, 243, a * 0.66f);
         if (nw > 0.0f) { notasui_modo_icone(1); notasui_desenhar_linha_vao(&notas, duas ? x : x + mw + aw + 24.0f, (duas ? 668.0f : yM) + sobe, 24.0f, a); notasui_modo_icone(0); }
         yLogo = yM - 14.0f - 24.0f - lh; }
     }
-    if (logo) gfx_rect((GfxRect){ 96.0f, yLogo + sobe + desce, lw, lh }, logo, tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0, .95f, .95f, .97f, aL);
-    else ptvTexto(TXT_TITULO2, c->titulo, 96.0f, yLogo + lh * 0.5f + sobe + desce, 800, 0, 250, aL);
+    if (logo) gfx_rect((GfxRect){ ptvM, yLogo + sobe + desce, lw, lh }, logo, tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0, .95f, .95f, .97f, aL);
+    else ptvTexto(TXT_TITULO2, c->titulo, ptvM, yLogo + lh * 0.5f + sobe + desce, 800, 0, 250, aL);
     sin = epSinopse[0] ? epSinopse : c->sinopse;
-    if (sin[0]) sinopse_bloco_corta(TXT_V2_24, sin, 243, 242, 239, 96.0f, 698.0f + sobe, 760.0f, 32.0f, a * 0.88f, 2);
+    if (sin[0]) sinopse_bloco_corta(TXT_V2_24, sin, 243, 242, 239, ptvM, 698.0f + sobe, PTV_ESQ_W, 32.0f, a * 0.88f, 2);
 
     // --- Nuvio Sense: em repouso, uma linha; a superficie nasce no foco -----
     temSense = 1;
     anim_mola_exata(&ptv.se.x, &ptv.se.v, visivel && senseFoco ? 1.0f : 0.0f, dt, 22.0f, senseFoco ? 0.72f : 1.0f);
-    { float f = anim_clamp(ptv.se.x, 0, 1), x = 96.0f + 20.0f * f, y = 790.0f + sobe - 2.5f * f, g = 5.0f * ptv.se.x;
+    { float f = anim_clamp(ptv.se.x, 0, 1), sw = PTV_ESQ_W, x = ptvM + 20.0f * f, y = 790.0f + sobe - 2.5f * f, g = 5.0f * ptv.se.x;
       TxtLinha nm = txt_linha(TXT_G21B, i18n("Nuvio Sense"), 255, 255, 255, 255);
-      plrui_foco_cinza((GfxRect){ 96.0f - g, y - g, 728.0f + 2 * g, 52.0f + 2 * g }, 26.0f + g, a * f);
+      plrui_foco_cinza((GfxRect){ ptvM - g, y - g, sw + 2 * g, 52.0f + 2 * g }, 26.0f + g, a * f);
       gfx_icone((GfxRect){ x, y + 13.0f, 26, 26 }, "aj_droplet", .54f, .83f, 1, a);
       txt_desenhar_alpha(nm, x + 40.0f, y + 26.0f - (float)nm.h * 0.5f, a);
       ptvTexto(TXT_G18M, i18n("Pergunte ou peça uma ação"), x + 58.0f + (float)nm.w, y + 26.0f, 420, 0, 228, a);
-      if (f > 0.01f) gfx_icone((GfxRect){ 790.0f, y + 16.0f, 20, 20 }, "pl_chevron-right", 1, 1, 1, a * f);
-      if (visivel) ponteiro_alvo(96.0f, y, 728.0f, 52.0f, ponteiroSense, ativarSense, 0, 0); }
+      if (f > 0.01f) gfx_icone((GfxRect){ ptvM + sw - 34.0f, y + 16.0f, 20, 20 }, "pl_chevron-right", 1, 1, 1, a * f);
+      if (visivel) ponteiro_alvo(ptvM, y, sw, 52.0f, ponteiroSense, ativarSense, 0, 0); }
 
     // --- comentario do Trakt -------------------------------------------------
     nCom = comProntos ? pausacom_n() : 0;
@@ -174,7 +179,7 @@ static void ptvDesenhar(Uint32 agora, const PausaoCena *cena) {
       comAtualVisivel = k;
       if (ptv.k != k) { ptv.kAnt = ptv.k; ptv.k = k; ptv.dir = k > ptv.kAnt || (k == 0 && ptv.kAnt == nCom - 1) ? 1 : -1; ptv.com.x = 0; ptv.com.v = 0; }
       anim_mola_exata(&ptv.com.x, &ptv.com.v, 1.0f, dt, 18.0f, 1.0f);
-      plrui_foco_cinza((GfxRect){ 1016.0f, 540.0f + sobe, 832.0f, 136.0f }, 24.0f, a * ptv.co.x);
+      plrui_foco_cinza((GfxRect){ PTV_DIR - 24.0f, 540.0f + sobe, 832.0f, 136.0f }, 24.0f, a * ptv.co.x);
       if (ptv.com.x < 0.95f && ptv.kAnt < nCom) ptvComentario(ptv.kAnt, -12.0f * ptv.dir * ptv.com.x, a * anim_clamp(1.0f - ptv.com.x * 1.7f, 0, 1));
       ptvComentario(k, 12.0f * ptv.dir * (1.0f - ptv.com.x), a * ptv.com.x);
       if (nCom > 1) {
@@ -202,7 +207,7 @@ static void ptvDesenhar(Uint32 agora, const PausaoCena *cena) {
         GLuint t;
         if (!c->elenco[i].nome[0]) continue;
         if ((elFoco && elIdx == k) != pass) { k++; continue; }
-        f = ptv.el[k].x; F = anim_clamp(f, 0, 1); x = 1040.0f + 168.0f * k; s = 112.0f * (1.0f + 0.1f * f); b = a * (1.0f - 0.35f * grupo * (1.0f - F));
+        f = ptv.el[k].x; F = anim_clamp(f, 0, 1); x = PTV_DIR + 168.0f * k; s = 112.0f * (1.0f + 0.1f * f); b = a * (1.0f - 0.35f * grupo * (1.0f - F));
         { GfxRect r = { x + 56.0f - s * 0.5f, y + 112.0f - s, s, s };
           if (F > 0.01f) gfx_sombra_caixa(r, 16, 0, 16, 34, (unsigned)(0.60f * F * a * 255));
           gfx_cor(r, 16.0f / s, .13f, .135f, .15f, b);
@@ -224,7 +229,7 @@ static void ptvDesenhar(Uint32 agora, const PausaoCena *cena) {
     if (ajustes_pausa_ambiente() && c->backdrop[0]) acaoLista[nAcoes++] = PAC_AMBIENTE;
     if (acaoIdx < 0) acaoIdx = 0;
     if (acaoIdx >= nAcoes) acaoIdx = nAcoes - 1;
-    { float x = 96.0f;
+    { float x = ptvM;
       for (i = 0; i < nAcoes; i++) {
         int id = acaoLista[i], on = visivel && !comFoco && !senseFoco && !elFoco && i == acaoIdx, tom;
         const char *ic = id == PAC_PERDI ? "aj_sparkles" : id == PAC_MARCAR ? (cena->cenaMarcada ? "pl_star-f" : "pl_star") : id == PAC_CENAS ? "pl_bookmark" : id == PAC_AMBIENTE ? "aj_image" : "po_play";
@@ -249,7 +254,7 @@ static void ptvDesenhar(Uint32 agora, const PausaoCena *cena) {
       float s = (q - 0.5f) * 2.0f * anim, bw; char b[300], t1[24], t2[24]; TxtLinha l = txt_linha(TXT_G21B, i18n("Ver quadro"), 11, 12, 14, 255);
       plrui_tempo(t1, sizeof t1, cena ? cena->pos : 0); plrui_tempo(t2, sizeof t2, cena ? cena->dur : 0);
       snprintf(b, sizeof b, "%s%s%s / %s", epLinha, epLinha[0] ? "  \xc2\xb7  " : "", t1, t2);
-      ptvTexto(TXT_G18M, b, 96.0f, 992.0f, 900, 0, 243, s * 0.88f);
+      ptvTexto(TXT_G18M, b, ptvM, 992.0f, 900, 0, 243, s * 0.88f);
       bw = 54.0f + (float)l.w + 28.0f;
       plrui_foco_claro((GfxRect){ xr - bw, 944, bw, 60 }, 30, s);
       gfx_icone((GfxRect){ xr - bw + 24.0f, 964, 20, 20 }, "aj_eye", .043f, .047f, .055f, s);

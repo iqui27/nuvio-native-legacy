@@ -107,6 +107,7 @@ typedef struct {
   int nCenas;
   const float *marcas;
   int nMarcas;
+  float margem;        // TV: ponta esquerda da barra (a direita e simetrica); 0 = a margem comum
 } PausaoCena;
 
 // O painel e uma CAMADA DE TELA CHEIA (1920x1080 em unidades de layout, seja

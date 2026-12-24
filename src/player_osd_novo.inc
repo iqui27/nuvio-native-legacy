@@ -58,7 +58,7 @@ typedef struct { float x, v; } OsdnM;
 static struct {
   OsdnM foco[PLR_NBTNS], dx[PLR_NBTNS], viz[PLR_NBTNS], larg[PLR_NBTNS], cab;
   int botao, info, pronto;
-  float infoA;
+  float infoA, ini, fim;   // as pontas da barra: botoes e textos comecam e terminam nelas
   Uint32 t, trocou;
 } osdn;
 
@@ -129,7 +129,7 @@ static void osdnBarra(float x, float w, float frac, float buf, float atual, int 
 
 // O que o botao em foco faz e em que estado esta: funcao em cima, estado embaixo.
 static void osdnInfo(Uint32 agora, int id, const CatItem *c, float dy, float a) {
-  float xr = NV_VTELA_W - PLR_MARGEM, y1 = 764.0f + dy, y2 = 812.0f + dy;
+  float xr = osdn.fim, y1 = 764.0f + dy, y2 = 812.0f + dy;
   char b[220] = "";
   if (a < 0.004f) return;
   if (id == PLR_PLAY) {
@@ -202,7 +202,7 @@ static void osdnBotoes(Uint32 agora, float dt, float a) {
   const int nome = OSDN_VAR[osdnVar].nome, red = playerAnimReduzida();
   PlrAcao ac[PLR_NBTNS];
   int n = transporteAcoes(ac), k, foco = !barraFoco && !capFoco && !scrubbing && !skipFoco ? botao : -1, pf = -1, seg;
-  float x[PLR_NBTNS], w[PLR_NBTNS], e = PLR_MARGEM + vP, d = NV_VTELA_W - PLR_MARGEM - vP;   // o circulo do foco encosta na margem
+  float x[PLR_NBTNS], w[PLR_NBTNS], e = osdn.ini + vP, d = osdn.fim - vP;   // o circulo do foco encosta nas pontas da barra
   int ne = 0;
   for (k = 0; k < n; k++) { if (ac[k].id == foco) pf = k; if (osdnEsquerda(ac[k].id)) ne++; }
   // Seta segurada: a luz so acende e apaga, sem mola nem vizinho.
@@ -271,6 +271,13 @@ static void osdnBotoes(Uint32 agora, float dt, float a) {
   }
 }
 
+// A margem da barra, igual dos dois lados: cabe o tempo restante a direita dela.
+static float osdnMargem(float dur) {
+  char g[24];
+  plrui_tempo(g, sizeof g, dur);
+  for (int i = 0; g[i]; i++) if (g[i] != ':') g[i] = '0';   // largura fixa: a barra nao anda com os segundos
+  return PLR_MARGEM + (float)txt_largura(TXT_G26B, g) + (float)txt_largura(TXT_G26B, "\xe2\x88\x92") + 24.0f;
+}
 // A barra, com capitulos, cortes, marcas e os dois tempos. O OSD e o painel de pausa usam a mesma.
 typedef struct { MkvCap cc[MKV_MAX_CAPS]; int nc, filme; float x0, x1, frac; double off, tot; } OsdnGeo;
 static void osdnTrilho(Uint32 agora, float dt, float a, OsdnGeo *G) {
@@ -307,15 +314,10 @@ static void osdnTrilho(Uint32 agora, float dt, float a, OsdnGeo *G) {
   plrui_tempo(t1, sizeof t1, (float)val);
   plrui_tempo(t2, sizeof t2, (float)(dur - val));
   snprintf(tr, sizeof tr, "\xe2\x88\x92%s", t2);
-  { char m[24]; float larg;
-    for (i = 0; t2[i] && i < 23; i++) m[i] = t2[i] == ':' ? ':' : '0';
-    m[i] = 0;
-    { char g[24]; plrui_tempo(g, sizeof g, (float)dur); for (i = 0; g[i]; i++) if (g[i] != ':') g[i] = '0'; larg = (float)txt_largura(TXT_G26B, g); (void)m; }
-    x0 = PLR_MARGEM;   // a barra comeca na margem, com os botoes; so o restante tem numero fixo
-    x1 = NV_VTELA_W - PLR_MARGEM - larg - (float)txt_largura(TXT_G26B, "\xe2\x88\x92") - 24.0f; }
+  x0 = osdnMargem((float)dur); x1 = NV_VTELA_W - x0;
   { float alvo = barraFoco || scrubbing || capFoco ? 1.0f : 0.0f;
     if (red) osdn.cab.x = alvo; else osdnMola(&osdn.cab.x, &osdn.cab.v, alvo, dt, 22.0f, 0.72f); }
-  barraPtrX = x0; barraPtrW = x1 - x0;
+  barraPtrX = x0; barraPtrW = x1 - x0; osdn.ini = x0; osdn.fim = x1;
   if (ponteiroNoPlayer() && a > 0.3f) {
     ponteiro_alvo(x0, OSDN_BARRA_Y - 14.0f, x1 - x0, OSDN_BARRA_H + 28.0f, ponteiroBarra, ponteiroBuscar, 0, 0);
     ponteiro_alvo_arrastavel();
@@ -381,12 +383,12 @@ static void osdNovoDesenhar(Uint32 agora, float a, float ac, const CatItem *c) {
     char b[40], nb[48];
     if (k >= 0) {
       snprintf(b, sizeof b, i18n("Capítulo %d"), k + 1);
-      if (cc[k].nome[0]) { osdnTexto(TXT_V2_LN, b, PLR_MARGEM, 764.0f, 600, 0, solto * 0.88f); osdnTexto(TXT_V2_36B, capituloNome(cc, k, nb, sizeof nb), PLR_MARGEM, 812.0f, 770, 0, solto); }
-      else osdnTexto(TXT_V2_36B, b, PLR_MARGEM, 812.0f, 600, 0, solto);
+      if (cc[k].nome[0]) { osdnTexto(TXT_V2_LN, b, x0, 764.0f, 600, 0, solto * 0.88f); osdnTexto(TXT_V2_36B, capituloNome(cc, k, nb, sizeof nb), x0, 812.0f, 770, 0, solto); }
+      else osdnTexto(TXT_V2_36B, b, x0, 812.0f, 600, 0, solto);
       // Clicar no nome abre a fileira (Magic Remote). Para antes da faixa da barra: arrastar no trilho continua buscando.
       if (ponteiroNoPlayer() && a > 0.3f && !capFoco) {
         float w = fminf((float)txt_largura(TXT_V2_36B, cc[k].nome[0] ? capituloNome(cc, k, nb, sizeof nb) : b), 770.0f);
-        ponteiro_alvo(PLR_MARGEM - 6.0f, 744.0f, w + 12.0f, 96.0f, NULL, ponteiroAbrirCapitulos, 0, 0);
+        ponteiro_alvo(x0 - 6.0f, 744.0f, w + 12.0f, 96.0f, NULL, ponteiroAbrirCapitulos, 0, 0);
       }
     }
   }
