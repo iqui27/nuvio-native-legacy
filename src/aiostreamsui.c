@@ -8,6 +8,7 @@
 #include "aionotice.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "focovivo.h"
 #include "catalogo.h"
 #include "celular.h"
 #include "celbotao.h"
@@ -110,6 +111,7 @@ static float sidebarOpen;
 static int dashboardReturn;
 static void manualConnect(void);
 /* Declarações antecipadas de HUB-2 / HUB-3 / HUB-4 (incluídos após aiostreamsui_edit.inc). */
+static char hub2ResFoco;   // dono do foco vivo da pagina de recursos
 static void hub2MpAbrir(Uint32 agora, int retornoFoco);
 static void hub2MpFechar(void);
 static int  hub2MpAtivo(void);
@@ -3006,6 +3008,16 @@ static float hubTxt(TxtEstilo e, const char *s, float x, float y, float w, unsig
 static float hubTxtBruta(TxtEstilo e, const char *s, float x, float y, float w, unsigned tok, float a, int direita) {
   return hubTxtDraw(e, s, x, y, w, tok, a, direita, 1);
 }
+// Linha branca com a cor no desenho: para tinta que anda com o foco.
+static float hubTxtVivo(TxtEstilo e, const char *s, float x, float y, float w, unsigned tok, float a) {
+  float scale = gfx_escala_txt(), alpha = hubA(tok) * anim_clamp(a, 0.0f, 1.0f);
+  if (alpha <= 0.002f || !s || !s[0]) return 0.0f;
+  TXT_INI();
+  TxtLinha l = txt_linha_corta_bruta(e, s, 255, 255, 255, 255, w / scale);
+  txt_desenhar_tom(l, x / scale, y / scale, GFX_TOK_RGB(tok), alpha);
+  TXT_FIM();
+  return l.w * scale;
+}
 static float largura(TxtEstilo e, const char *s) {
   if (!s || !s[0]) return 0.0f;
   float scale = gfx_escala_txt();
@@ -3209,18 +3221,36 @@ static float hubGhostButton(int id, const char *nome, const char *ic, float x, f
   if (clickable && id >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, id, 0);
   return w;
 }
-static void hubModalButton(GfxRect r, const char *nome, int focused, float alpha) {
-  if (alpha <= 0.002f) return;
-  if (focused) {
-    gfx_sombra_sob((GfxRect){r.x - 10.0f, r.y - 2.0f, r.w + 20.0f, r.h + 20.0f}, 1.0f, 0, 0.5f,
-                   0, 0, 0, 0.35f * alpha, r, hubRaio(r.h, NV_R_PILL) * r.h, alpha);
-    hubCor(r, NV_R_PILL, NV_C_GLASS_FG, alpha);
+static unsigned hubMeio(unsigned repouso, unsigned foco, float f) {
+  unsigned r = 0;
+  for (int k = 0; k < 32; k += 8)
+    r |= (unsigned)lroundf(anim_mistura((float)((repouso >> k) & 255u), (float)((foco >> k) & 255u), f)) << k;
+  return r;
+}
+// Rotulo de botao de Pergunta nos dois pesos: um cede ao outro no lugar, centrados.
+static void hubRotuloVivo(GfxRect r, const char *nome, float maxW, unsigned repouso, float alphaRep, unsigned foco,
+                          float f, float alpha) {
+  const int tam[] = {NV_TXT_BODY_L_SIZE, NV_TXT_LABEL_SIZE}, peso[] = {NV_TXT_BODY_L_WEIGHT, NV_TXT_LABEL_WEIGHT};
+  unsigned tok = hubMeio(repouso, foco, f);
+  for (int i = 0; i < 2; i++) {
+    float a = i ? f : 1.0f - f;
+    if (a <= 0.004f) continue;
+    TxtEstilo est = hubPapel(tam[i], peso[i]);
+    float tw = fminf(largura(est, nome), maxW);
+    hubTxtVivo(est, nome, r.x + (r.w - tw) * 0.5f, r.y + (r.h - 26.0f) * 0.5f, maxW, tok,
+               a * alpha * anim_mistura(alphaRep, 1.0f, f));
   }
-  TxtEstilo est = hubPapel(focused ? NV_TXT_LABEL_SIZE : NV_TXT_BODY_L_SIZE,
-                           focused ? NV_TXT_LABEL_WEIGHT : NV_TXT_BODY_L_WEIGHT);
-  float tw = fminf(largura(est, nome), r.w - 32.0f);
-  hubTxtBruta(est, nome, r.x + (r.w - tw) * 0.5f, r.y + (r.h - 26.0f) * 0.5f, r.w - 32.0f,
-              focused ? NV_C_GLASS_BG : NV_C_TEXT_PRIMARY, focused ? alpha : (0.84f * alpha), 0);
+}
+static void hubModalButton(int id, GfxRect r, const char *nome, int focused, float alpha) {
+  static char dono;
+  if (alpha <= 0.002f) return;
+  const float f = foco_vivo(&dono, id, focused);
+  if (f > 0.0f) {
+    gfx_sombra_sob((GfxRect){r.x - 10.0f, r.y - 2.0f, r.w + 20.0f, r.h + 20.0f}, 1.0f, 0, 0.5f,
+                   0, 0, 0, 0.35f * f * alpha, r, hubRaio(r.h, NV_R_PILL) * r.h, f * alpha);
+    hubCor(r, NV_R_PILL, NV_C_GLASS_FG, f * alpha);
+  }
+  hubRotuloVivo(r, nome, r.w - 32.0f, NV_C_TEXT_PRIMARY, 0.84f, NV_C_GLASS_BG, f, alpha);
 }
 static void qrDesenhar(const char *url, float x, float y, float size) {
   float scale = size / celb_qr_lado();
@@ -5123,8 +5153,8 @@ static void hubPerguntaDesenhar(void) {
   float bw = (sheet.w - 2 * pad - 12.0f) * 0.5f;
   GfxRect rb0 = {sheet.x + pad, btnY, bw, HUB_W1WJJ_BTN_H};
   GfxRect rb1 = {rb0.x + bw + 12.0f, btnY, bw, HUB_W1WJJ_BTN_H};
-  hubModalButton(rb0, hubPerguntaCta, hubPerguntaFocus == 0, ease);
-  hubModalButton(rb1, i18n("Agora não"), hubPerguntaFocus == 1, ease);
+  hubModalButton(0, rb0, hubPerguntaCta, hubPerguntaFocus == 0, ease);
+  hubModalButton(1, rb1, i18n("Agora não"), hubPerguntaFocus == 1, ease);
 
   const char *k[] = {"◀ ▶", "OK", "Voltar"};
   const char *l[] = {"Botões", hubPerguntaFocus == 0 ? "Confirmar" : "Agora não", "Cancelar"};

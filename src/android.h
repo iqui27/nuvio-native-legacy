@@ -86,6 +86,9 @@ char *android_http_seguro(const char *verbo, const char *url, const char *cabs,
                           const char *corpo, int prazoMs, int *status, int *retryAfter,
                           long *n, char *erro, size_t nErro);
 void android_quadro(void);
+// Nivel (nice) do fio que chama; e o do fio de desenho, uma vez, no main.
+void android_prioridade(int nice);
+void android_prioridade_desenho(void);
 #endif
 #endif
 

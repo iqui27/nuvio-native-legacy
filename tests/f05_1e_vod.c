@@ -331,22 +331,25 @@ static void test_v01_and_decision_d(void) {
   send_key(SDLK_UP); CHECK(focus == 811, "V-01 ↑ da 1a fileira vai a 811");
   send_key(SDLK_LEFT); CHECK(vod_sidebar && focus == 800, "Decisao D: ← em 811 abre lateral");
   send_key(SDLK_RIGHT); CHECK(!vod_sidebar && focus == VOD_ITEM + 2, "Lateral → restaura cartao original");
-  float seg_x0 = v21_seg.x;
+  int novo;
+#define TIPO(i) foco_vivo_acha(&v21_capsula_tipo, i, &novo)->v
   int pg_before = pg_n;
   send_key(SDLK_UP); send_key(SDLK_RIGHT);
   CHECK(focus == 812 && !strcmp(screen, "vod-filmes"), "Decisao D: → em 811 move foco a 812 sem trocar tipo");
   draw_step(16);
-  CHECK(fabsf(v21_seg.x - seg_x0) < 0.5f, "Decisao D: indicador permanece no tipo aplicado ate OK");
+  CHECK(TIPO(0) == 1 && TIPO(1) == 0, "Decisao D: indicador permanece no tipo aplicado ate OK");
   send_key(SDLK_RETURN);
   CHECK(!strcmp(screen, "vod-series") && focus == 812 && pg_n == pg_before,
         "Decisao D: OK em 812 aplica Series, mantem foco e nao empilha pg_pilha");
-  draw_step(40);
-  CHECK(v21_seg.x > seg_x0 + 10.0f, "Decisao D: indicador desliza em direcao a Series com k=25/s");
+  anim_dt_quadro = .016f; anim_quadro_id++;
+  draw_step(16);
+  CHECK(TIPO(0) > .5f && TIPO(0) < 1 && TIPO(1) > 0 && TIPO(1) < .5f, "Decisao D: Series acende no lugar enquanto Filmes apaga");
+  anim_dt_quadro = 0;
   /* Reduzido: indicador vai direto ao destino no 1o quadro. */
   anim_politica_reduzida = 1;
   send_key(SDLK_LEFT); send_key(SDLK_RETURN);
   draw_step(16);
-  CHECK(!strcmp(screen, "vod-filmes") && fabsf(v21_seg.x - seg_x0) < 1.0f,
+  CHECK(!strcmp(screen, "vod-filmes") && TIPO(0) == 1 && TIPO(1) == 0,
         "Decisao D reduzido: indicador salta direto ao destino");
   anim_politica_reduzida = 0;
 }

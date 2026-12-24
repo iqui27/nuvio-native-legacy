@@ -46,7 +46,8 @@ event = function('int juntosui_evento_sdl(')
 end = event.index('  m = juntos_motor();')
 event = event[:end] + '  return 1;\n}'
 Path(sys.argv[1]).with_name('juntos_ui_boundary.h').write_text(
-    event + '\n' + function('void juntosui_desenhar('))
+    # O corpo da sala; a fusao da pagina do codigo em volta dele e so desenho.
+    event + '\n' + function('static void desenharJuntos(').replace('static void desenharJuntos(', 'void juntosui_desenhar(', 1))
 PY
 for platform in desktop NV_ANDROID NV_WEBOS __EMSCRIPTEN__ NV_TPK NV_TPK40; do
 flags=(-std=gnu11)

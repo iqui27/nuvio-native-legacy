@@ -34,7 +34,11 @@ class Preparo(val proximo: Boolean) {
 }
 class Ouv { fun onTracksChanged(t: Int) {}; fun onVideoSizeChanged(t: Int) {}; fun onPlaybackStateChanged(t: Int) {} }
 class R { val fontePrecarregada: String? = "warm" }
+object C { const val TIME_UNSET = -1L }
+class Pedido
 object Fixture {
+    val act = 0; var doadorDaAbertura: Pedido? = null; var pares = 0
+    fun montarPar(a: Int, r: R, url: String, p: Pedido, ms: Long): String { pares++; return url }
     const val TAG = "test"; const val EV_PAUSADO = 3
     var fracaoAtual = 0; var fracaoPendente = 0; val geracao = 1
     var pausaPedida = true
@@ -59,6 +63,11 @@ fun main() {
         Fixture.pausaPedida = true; Fixture.open(warm, 0)
         Fixture.pausaPedida = true; Fixture.open(warm, 12000)
     }
+    // With another version's audio the pair is what gets prepared, still paused.
+    for (ms in listOf(0, 12000)) {
+        Fixture.doadorDaAbertura = Pedido(); Fixture.pausaPedida = true; Fixture.open(null, ms)
+    }
+    check(Fixture.pares == 2 && Fixture.doadorDaAbertura == null)
     println("PASS Android cold/warm/next prepare stays paused; only room Go starts playback")
 }
 '''.replace('BRANCHES', branches).replace('INITIAL_PAUSE', initial_pause)
