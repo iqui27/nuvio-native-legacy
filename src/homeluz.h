@@ -22,5 +22,7 @@ unsigned homeluz_rgba(const float c[3], unsigned alfa);
 // `pFileira` 0 = foco no destaque, 1 = foco na fileira; `cxFileira` = centro
 // do card em foco em fracao da largura (so vale com pFileira > 0).
 void homeluz_fundo(GfxRect r, float pFileira, float cxFileira, float alfa);
+// Pede/confere os veus assados desta paleta; 1 = prontos (gfx_hero_luz pode usar).
+int  homeluz_veus(float pFileira, float cxFileira);
 
 #endif

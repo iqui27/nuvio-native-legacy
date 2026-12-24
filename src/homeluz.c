@@ -2,6 +2,7 @@
 #include "homeluz.h"
 #include "f01paleta.h"
 #include "gfx.h"
+#include "layout.h"
 #include "tex_cache.h"
 #include "ajustes.h"
 #include <string.h>
@@ -104,8 +105,7 @@ static unsigned byteA(float a, float k) {
 }
 static float lerp(float a, float b, float t) { return a + (b - a) * t; }
 
-void homeluz_fundo(GfxRect tela, float pFileira, float cxFileira, float alfa) {
-  const HomeLuzCor *c = homeluz_cor();
+static void fundoDireto(const HomeLuzCor *c, GfxRect tela, float pFileira, float cxFileira, float alfa) {
   const float p = pFileira < 0.0f ? 0.0f : pFileira > 1.0f ? 1.0f : pFileira;
   if (alfa <= 0.004f) return;
   // Veu lateral (u = x / 1920): F5, B8, 24, 00 na base.
@@ -130,4 +130,20 @@ void homeluz_fundo(GfxRect tela, float pFileira, float cxFileira, float alfa) {
                              homeluz_rgba(c->base, 0)};
     gfx_degrade_radial(tela, lerp(0.08f, cxFileira, p), lerp(0.93f, 0.71f, p),
                        lerp(0.625f, 0.525f, p), lerp(0.61f, 0.60f, p), 3, pos, cor); }
+}
+
+static void veusPintar(const float *k) {
+  HomeLuzCor c;
+  memcpy(&c.base[0], k, 12 * sizeof *k);
+  fundoDireto(&c, (GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, k[12], k[13], 1.0f);
+}
+int homeluz_veus(float pFileira, float cxFileira) {
+  float k[14];
+  memcpy(k, &homeluz_cor()->base[0], 12 * sizeof *k);
+  k[12] = pFileira; k[13] = cxFileira;
+  return gfx_veu_assado(k, 14, veusPintar);
+}
+void homeluz_fundo(GfxRect tela, float pFileira, float cxFileira, float alfa) {
+  if (homeluz_veus(pFileira, cxFileira)) gfx_veu_assado_desenhar(tela, alfa);
+  else fundoDireto(homeluz_cor(), tela, pFileira, cxFileira, alfa);
 }

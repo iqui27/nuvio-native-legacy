@@ -68,7 +68,7 @@ static void ajusta(int v) {
   static const char *N[] = { "Padrão", "Cristal", "Projeção" }; char c[800], t[300];
   acab = v; snprintf(c, sizeof c, "%s/ajustes.txt", dirLab);
   FILE *a = fopen(c, "w");
-  fprintf(a, "idioma 1\ntrailerHero 0\nhomeLayoutLocal 2\nheroSectionEnabled 1\nfundoDinamicaLocal %d\nfundoDinamicaCorLocal %d\nmodernLandscapePostersEnabled 0\nacabamentoCartaoLocal %d\n", fundo, cor, v);
+  fprintf(a, "idioma 1\ntrailerHero 0\nhomeLayoutLocal 2\nheroSectionEnabled 0\nfundoDinamicaLocal %d\nfundoDinamicaCorLocal %d\nmodernLandscapePostersEnabled 0\nacabamentoCartaoLocal %d\n", fundo, cor, v);
   fclose(a); ajustes_dir(dirLab);
   if (ajustes_cartao_acab() != v) printf("[lab] AJUSTE NAO PEGOU %d\n", v);
   static const char *FN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro", "Brilho" };
@@ -97,7 +97,7 @@ static void quadro(const char *shot) {
   gfx_ambiente(1.0f);
   home_desenhar(agora);
   menu_pilula_mostrar(home_topo_fracao()); menu_atualizar(dt, agora); menu_desenhar(agora);
-  if (shot) { gravar(shot); }
+  if (shot) { gravar(shot); printf("[lab] %s fill57=%.2f 60=%.2f 63=%.2f 69=%.2f 25=%.2f\n", shot, gfx_fill_modo[57], gfx_fill_modo[60], gfx_fill_modo[63], gfx_fill_modo[69], gfx_fill_modo[25]); }
   glFinish(); { double ms = SDL_GetTicks() - agora; if (ms > pior) pior = ms; }
   SDL_GL_SwapWindow(jan);
 }

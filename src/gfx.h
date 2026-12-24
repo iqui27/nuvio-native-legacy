@@ -338,7 +338,10 @@ typedef enum {
   // O mesmo cartao SEM foco: so arte, fosco e fio. O completo custa caro na
   // Mali-G52 da TCL e so o cartao em foco precisa dele.
   GFX_CRISTAL_R = 68,
-  GFX_NMODOS = 69
+  // DESTAQUE DA DINAMICA NUMA PASSADA OPACA: arte em cover (uTex) + os tres veus
+  // da luz ambiente ja somados num alvo pequeno (uTexB, pre-multiplicado).
+  GFX_HERO_LUZ = 69,
+  GFX_NMODOS = 70
 } GfxModo;
 
 
@@ -1045,6 +1048,12 @@ extern int gfx_home_estilo;
 // lado >= 2 = tudo fosco). `raio` em fracao da altura, como o GFX_CARD.
 void gfx_cristal(GfxRect r, GLuint tex, float asp, float raio, float f, float base,
                  float lado, float ancY, float varre, float a);
+// VEUS DA LUZ AMBIENTE ASSADOS. `pinta` desenha os veus na tela inteira de layout
+// quando a `chave` (n floats) muda; roda antes do clear do proximo quadro.
+// 1 = o assado desta chave (ou da anterior, a 1 quadro) esta pronto.
+int  gfx_veu_assado(const float *chave, int n, void (*pinta)(const float *chave));
+int  gfx_hero_luz(GfxRect r, GLuint tex, float asp);     // arte + veus, opaco; 0 = nao deu
+void gfx_veu_assado_desenhar(GfxRect r, float a);        // so os veus, uma mistura
 // A luz que cai do cartao em foco (acabamento Projecao); `tex` ja desfocada.
 void gfx_projecao(GfxRect r, GLuint tex, float a);
 // FUNDO DA SALA: o degrade da Dinamica (topo, queda) com a luz de ate duas artes

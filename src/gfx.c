@@ -2223,6 +2223,12 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  c *= 0.150 / (0.150 + l * l / (0.150 + l));\n"
   "  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n"
   "}\n",
+  [GFX_HERO_LUZ] =
+  "void main(){\n"
+  "  vec3 c = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb;\n"
+  "  vec4 v = texture2D(uTexB, vec2(vUv.x, 1.0 - vUv.y));\n"
+  "  gl_FragColor = nv_dither(c * (1.0 - v.a) + v.rgb, 1.0);\n"
+  "}\n",
   [GFX_CRISTAL_R] =
   // uG4c0 = enquadramento pronto (escala, deslocamento); uG4p = (inicio da
   // base, tem copia desfocada, 1 px, lado).
@@ -2306,7 +2312,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,0},   /* GFX_VEUS_CB */
   {1,0},   /* GFX_CRISTAL — SDF; o enquadramento e proprio (ancora) */
   {0,1},   /* GFX_SALA */
-  {1,0}    /* GFX_CRISTAL_R */
+  {1,0},   /* GFX_CRISTAL_R */
+  {0,1}    /* GFX_HERO_LUZ */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -2558,6 +2565,7 @@ static void vidroEsquecerFonte(GLuint tex);
 static void briEsquecerFonte(GLuint tex);
 static void salaEsquecer(GLuint tex);
 static void salaAssar(void);
+static void veuAssar(void);
 void gfx_tex_esquecer(GLuint tex) {
   if (tex == 0 || texAtual == tex) texAtual = 0;
   // Textura de arte que vai ser destruida: a copia desfocada dela deixa de
@@ -3859,8 +3867,8 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     comAmb = nv_ambiente_forca > 0.001f;
   }
   if (modo == GFX_ARTE_CB) { duplo = 1; opaco = ca == 1.0f; }
-  if (modo == GFX_CRISTAL || modo == GFX_CRISTAL_R || modo == GFX_SALA) duplo = 1;
-  if (modo == GFX_VITRINE_DIN || modo == GFX_HERO_M6) opaco = 1;
+  if (modo == GFX_CRISTAL || modo == GFX_CRISTAL_R || modo == GFX_SALA || modo == GFX_HERO_LUZ) duplo = 1;
+  if (modo == GFX_VITRINE_DIN || modo == GFX_HERO_M6 || modo == GFX_HERO_LUZ) opaco = 1;
   cheia = !giroOn && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H;
   // COR CHAPADA DE TELA CHEIA, canto vivo e alfa 1 (o fundo opaco que varias
   // telas pintam por cima do clear): e um glClear com essa cor — o mesmo
@@ -4967,6 +4975,7 @@ static void ambAssar(void) {
 
 void gfx_ambiente_preparar(void) {
   salaAssar();
+  veuAssar();
   if (nv_ambiente_forca <= 0.003f || efeitosMinimos || snapAtivo || !ambPreparar()) return;
   ambAssar();
 }
@@ -8027,6 +8036,59 @@ void gfx_sala_fundo(const float topo[3], float queda, const GLuint tex[2], const
   ESC_REAL_INI();
   gfx_rect(tela, salaAlvo[salaAtual].tex, GFX_SNAP, 0, 1.0f, 1.0f, 0.0f, 0, 0, 0, 1.0f);
   ESC_REAL_FIM();
+}
+
+// --- VEUS DO DESTAQUE ASSADOS --------------------------------------------------
+// MEDIDO na C9 (24/12/2026): a arte mais tres degrades de tela cheia misturados
+// deixavam o destaque em 24-30 fps. Os degrades so mudam com a paleta da arte.
+static GfxMini veuAlvo[SALA_ALVOS];
+static int veuAtual = -1, veuN, veuPede;
+static float veuK[16], veuFeito[16];
+static void (*veuPinta)(const float *);
+static void veuAssar(void) {
+  if (!veuPede || !veuPinta) return;
+  veuPede = 0;
+  int n = (veuAtual + 1) % SALA_ALVOS;
+  // 480x270: o lateral sai de 96% e a borda dele e a mais ingreme dos tres.
+  if (!gfx_mini_alvo(&veuAlvo[n], 480, 270)) return;
+  GLfloat clear[4]; float g = gfx_opacidade_grupo;
+  glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+  gfx_opacidade_grupo = 1.0f;
+  gfx_mini_comecar(&veuAlvo[n], 0, 0, 480.0f / NV_TELA_W);
+  veuPinta(veuK);
+  gfx_mini_terminar();
+  gfx_opacidade_grupo = g;
+  glClearColor(clear[0], clear[1], clear[2], clear[3]);
+  memcpy(veuFeito, veuK, sizeof veuFeito);
+  veuAtual = n;
+}
+int gfx_veu_assado(const float *chave, int n, void (*pinta)(const float *)) {
+  int mudou = veuAtual < 0 || n != veuN;
+  static int ligado = -1;   // NUVIO_OPT_OFF=herolz: os degrades direto na tela
+  if (ligado < 0) { const char *e = getenv("NUVIO_OPT_OFF"); ligado = !(e && gfxOptContem(e, "herolz")); }
+  if (n > 16 || !ligado) return 0;
+  for (int i = 0; i < n && !mudou; i++) mudou = fabsf(chave[i] - veuFeito[i]) > 0.0015f;
+  if (mudou) { memcpy(veuK, chave, (size_t)n * sizeof *chave); veuN = n; veuPinta = pinta; veuPede = 1; }
+  return veuAtual >= 0 && veuAlvo[veuAtual].tex != 0;
+}
+int gfx_hero_luz(GfxRect r, GLuint tex, float asp) {
+  static int falhou;
+  if (!tex || veuAtual < 0 || gfx_opacidade_grupo < 0.999f || snapAtivo || miniAtiva || giroOn) return 0;
+  if (!progs[GFX_HERO_LUZ].prog) {
+    if (falhou || !progMontar(GFX_HERO_LUZ)) { falhou = 1; return 0; }
+    progAtual = -1;
+  }
+  if (!recorteAtivo && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H) {
+    dinPendente = dinAdiado = 0; ambPendente = 0; ambIntacta = 0;   // cobre a tela, opaco
+  }
+  camTexB = veuAlvo[veuAtual].tex; camAspB = 0.0f; camAlfaB = 1.0f;
+  gfx_tex_aspect_atual = asp;
+  gfx_rect(r, tex, GFX_HERO_LUZ, 0, 0, 0, 0.0f, 1, 1, 1, 1.0f);
+  gfx_tex_aspect_atual = 0.0f;
+  return 1;
+}
+void gfx_veu_assado_desenhar(GfxRect r, float a) {
+  if (veuAtual >= 0 && a > 0.004f) gfx_mini_desenhar(&veuAlvo[veuAtual], r, 0.0f, a);
 }
 
 void gfx_logo(GfxRect r, GLuint tex, float a) {

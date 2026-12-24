@@ -7194,7 +7194,7 @@ static void desenhaHero(Uint32 agora, float saida) {
     gfx_furo(furo);
     aArte *= (1.0f - aTrailer);
   }
-  int heroM6Unico = 0;
+  int heroM6Unico = 0, heroLuzUnico = 0;
   if (deslizando) {
     m6FundoDescarregar(agora);
     // O que sai do retangulo da arte nao pinta: o shader corta a arte de tela,
@@ -7251,7 +7251,17 @@ static void desenhaHero(Uint32 agora, float saida) {
       if (heroM6Unico && cobreTela) m6FundoPendente = 0;
     }
   }
-  if (!heroM6Unico) {
+  // LUZ B parada: arte e veus numa passada opaca (gfx_hero_luz).
+  if (luzB(lay) && modoHero == GFX_ARTE_M6 && aTrailer <= 0.0f && aArte >= 0.999f &&
+      heroSai <= 0.0f && heroEntra >= 0.999f && tAtu != 0) {
+    int ehPoster = 0;
+    const char *arte = (arteA && arteA[0]) ? arteA : ci ? arteDoItem(ci, &ehPoster) : NULL;
+    if (arte && arte[0] && !home_proximo_desfocar(ci, arte)) {
+      homeluz_alvo(arteA, agora);
+      if (homeluz_veus(0.0f, 0.0f)) heroLuzUnico = gfx_hero_luz(r, tAtu, tex_aspecto(arte));
+    }
+  }
+  if (!heroM6Unico && !heroLuzUnico) {
   m6FundoDescarregar(agora);
   // CROSSFADE NUMA PASSADA: a arte que sai e a que entra compostas no
   // fragmento sobre a luz (gfx_hero_camadas) — eram tres telas cheias por
@@ -7303,7 +7313,7 @@ static void desenhaHero(Uint32 agora, float saida) {
   gfx_tex_aspect_atual = 0.0f;
   // LUZ B: lateral, vertical e radial na paleta da arte, sobre a arte (e sobre
   // o trailer, como as rampas de #290), antes de qualquer texto.
-  if (luzB(lay)) {
+  if (luzB(lay) && !heroLuzUnico) {
     homeluz_alvo(arteA, agora);
     homeluz_fundo(r, 0.0f, 0.0f, aArte);
   }

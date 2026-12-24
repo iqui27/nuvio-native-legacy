@@ -318,7 +318,7 @@
   0, /* poster menu: Full, device-local */
   0, /* row title style (#205): Classic */
   0, /* glass quality: Automatica */
-  0, /* Dynamic layout background (#205): Gray */
+  4, /* Dynamic layout background (#205): Glow of the focused art (dono, 24/12/2026; era Gray) */
   12, /* Dynamic layout background colour (#205): Ocean */
   ESCALA_TEXTO_PADRAO, /* text and component scale: 100% */
   0, 0, /* prefer binge group (the hand pick for the whole show + the auto memory) Ligado, across sessions Ligado */
