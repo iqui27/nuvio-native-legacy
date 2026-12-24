@@ -722,7 +722,7 @@ function contextoCompanion(script, serviceWorker) {
     DecompressionStream: globalThis.DecompressionStream,
     Response: globalThis.Response,
     document: {
-      documentElement: { lang: "pt" },
+      documentElement: { lang: "pt", dataset: {} },
       getElementById: () => null,
       querySelector: () => null,
       querySelectorAll: () => [],
@@ -1059,3 +1059,39 @@ function montarZipTeste(entradas) {
   eocd.writeUInt32LE(offset, 16);
   return new Uint8Array(Buffer.concat([...locais, cd, eocd]));
 }
+
+test("/c/novo: mesmo script com o visual novo; /c continua igual", async () => {
+  const pede = (rota) => { const u = new URL("https://juntos.test" + rota); return respostaCompanion(new Request(u), u, {}); };
+  const novo = await pede("/c/novo/483921").text();
+  assert.match(novo, /const CODIGO_URL = "483921"/);
+  assert.match(novo, /id="fone"/);
+  assert.doesNotMatch(await pede("/c").text(), /N_TEXTOS|id="fone"/);
+  assert.equal((await pede("/c/novo/manifest.webmanifest").json()).start_url, "/c/novo");
+  for (const f of ["inter", "ph", "phf"]) assert.equal(Buffer.from(await pede("/c/f/" + f + ".woff2").arrayBuffer()).toString("latin1", 0, 4), "wOF2");
+
+  const ctx = contextoCompanion(novo.match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const app = ctx.document.createElement();
+  ctx.document.getElementById = (id) => (id === "app" ? app : null);
+  ctx.enviados = [];
+  const tela = (estado, extra = {}, js = "") => {
+    ctx.snap = { t: "estado", status: "ativo", tvOnline: 1, geracao: 1, perfil: 1, perfilNome: "Ana", nomeTv: "TV", tela: estado.tela, estado, ...extra };
+    vm.runInContext(`st.cred ||= { tvId: "t", celId: "c", celSegredo: "s", nomeTv: "TV" }; st.wsStatus = "online"; st.codigoUrl = ""; st.snap = snap; enviarWs = (m) => (enviados.push(m), true); ${js}; render();`, ctx);
+    return app.innerHTML;
+  };
+  assert.match(app.innerHTML || tela({ tela: "home" }), /data-n="aba"/);
+  const player = tela({ tela: "player", titulo: "<b>Duna", imdb: "tt1160419", tocando: 1, pos: 60, dur: 9000, legendas: ["Português"], audios: ["Inglês"] });
+  assert.match(player, /id="nScrub"/);
+  assert.doesNotMatch(player, /<b>Duna/);
+  assert.match(tela({ tela: "home" }), /tt1160419|&lt;b&gt;Duna/);            // continuar de onde parou
+  assert.doesNotMatch(tela({ tela: "home" }, { perfil: 2 }), /Duna/);       // outro perfil nao ve
+  assert.match(tela({ tela: "busca", recentes: ["Severance"] }), /id="query"/);   // acompanha a TV
+  const pin = tela({ tela: "pin" }, { status: "restrito" });
+  assert.match(pin, /id="v-pin"/);
+  assert.doesNotMatch(pin, /Duna|id="query"/);
+  tela({ tela: "home" }, {}, 'nIr("agora")');
+  vm.runInContext('nIr("buscar")', ctx);
+  assert.equal(ctx.enviados.at(-1).op, "abrir_busca");
+  tela({ tela: "player", titulo: "Duna", dur: 9000 }, {}, 'enviados.length = 0; nIr("buscar")');
+  assert.equal(ctx.enviados.length, 0);                                     // nao fecha o video sozinho
+  for (const lingua of Object.values(vm.runInContext("N_TEXTOS", ctx))) assert.deepEqual(Object.keys(lingua), Object.keys(vm.runInContext("N_TEXTOS.pt", ctx)));
+});

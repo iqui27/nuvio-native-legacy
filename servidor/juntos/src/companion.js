@@ -3,6 +3,9 @@
 // (#0d0d0d / #ffd06c) fiel aos mockups aprovados, PT/EN/ES via navigator.language
 // e zero jargao tecnico exposto ao usuario.
 import { ICONES_PWA } from "./icones-pwa.js";
+import { JS_NOVO } from "./companion-novo.js";
+import { CSS_NOVO } from "./companion-novo-css.js";
+import { FONTES_NOVO } from "./companion-novo-fontes.js";
 
 const TEXTOS = {
   pt: {
@@ -762,14 +765,14 @@ const ICONE_PWA_SVG =
   "<path d='M224 196l88 42-88 42z' fill='#ffd06c'/>" +
   "</svg>";
 
-export function manifestCompanion() {
+export function manifestCompanion(base = "/c") {
   return JSON.stringify(
     {
-      id: "/c",
+      id: base,
       name: "Nuvio Companion",
       short_name: "Nuvio",
       description: "Controle a busca, reprodução, votação em grupo, resenhas e salas da sua TV Nuvio.",
-      start_url: "/c",
+      start_url: base,
       scope: "/",   // /g (votacao) e /j (sala) abrem dentro do app
       display: "standalone",
       background_color: "#0d0d0d",
@@ -810,12 +813,15 @@ self.addEventListener("fetch", (event) => {
   if (event.request.mode !== "navigate") return;
   const u = new URL(event.request.url);
   event.respondWith(fetch(event.request).then((resp) => {
-    if (resp.ok && u.pathname === "/c" && !u.search) {
+    if (resp.ok && (u.pathname === "/c" || u.pathname === "/c/novo") && !u.search) {
       const copia = resp.clone();
-      event.waitUntil(caches.open("nuvio-casca").then((c) => c.put("/c", copia)).catch(() => {}));
+      event.waitUntil(caches.open("nuvio-casca").then((c) => c.put(u.pathname, copia)).catch(() => {}));
     }
     return resp;
-  }).catch(async () => (await (await caches.open("nuvio-casca")).match("/c")) || Response.error()));
+  }).catch(async () => {
+    const c = await caches.open("nuvio-casca");
+    return (await c.match(u.pathname)) || (await c.match("/c")) || Response.error();
+  }));
 });
 
 // O navegador trocou a assinatura: refaz e avisa o servidor, sem esperar o app abrir.
@@ -905,7 +911,7 @@ self.addEventListener("notificationclick", (event) => {
 `;
 }
 
-export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle" } = {}) {
+export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle", novo = false } = {}) {
   const codLimpo = String(codigo || "").replace(/\D/g, "").slice(0, 6);
   const apiLimpa = String(apiBase || "").replace(/\/+$/, "");
   const modoInicial = modo === "grupo" ? "grupo" : "controle";
@@ -921,12 +927,12 @@ export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle" }
 <meta name="theme-color" content="#141518">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="manifest" href="/c/manifest.webmanifest">
+<link rel="manifest" href="${novo ? "/c/novo/manifest.webmanifest" : "/c/manifest.webmanifest"}">
 <link rel="icon" href="${iconeUrl}">
 <link rel="apple-touch-icon" href="/c/icone-180.png">
 <meta name="apple-mobile-web-app-title" content="Nuvio">
 <title>Nuvio Companion</title>
-<style>
+<style>${novo ? CSS_NOVO : `
 :root{
   --ink:#f3f2ef;--sub:#b8b9b9;--focus:#ffd06c;--acento:#ffd06c;--acento-tinta:#241b0c;--acento-fraco:#ffd06c2e;--surface:rgba(14,15,18,.91);
   --bg:#0d0d0d;--card:#141518;--ok:#89d6ab;--warn:#f2debc;--err:#f29b9b;
@@ -1064,11 +1070,11 @@ input[type="range"]{width:100%;accent-color:var(--focus);margin:0;min-height:28p
 #recado{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));z-index:6;transform:translate(-50%,20px);max-width:88vw;padding:12px 18px;
   border-radius:999px;background:#f3f2ef;color:#141518;font-size:14px;font-weight:600;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
 #recado.on{opacity:1;transform:translate(-50%,0)}
-</style>
+`}</style>
 </head>
 <body>
-<main><article class="phone" id="app"></article></main>
-<div id="recado" role="status"></div>
+${novo ? '<div id="fone"><div id="luz" aria-hidden="true"><i></i><i></i></div><div id="app"></div><div id="recado" role="status"></div></div>'
+    : '<main><article class="phone" id="app"></article></main>\n<div id="recado" role="status"></div>'}
 <script>
 "use strict";
 const TEXTOS = ${JSON.stringify(TEXTOS)};
@@ -1076,6 +1082,7 @@ const ICONES = ${JSON.stringify(ICONES_SVG)};
 const CODIGO_URL = ${JSON.stringify(codLimpo)};
 const MODO_INICIAL = ${JSON.stringify(modoInicial)};
 const API_BASE = ${JSON.stringify(apiLimpa)};
+const ENDERECO = ${JSON.stringify(novo ? "/c/novo" : "/c")};
 const CHAVE_STORAGE = "nuvio_companion_v1";
 const CHAVE_GRUPO_SESSAO = "nuvio_grupo_sessao_v1";
 const LISTA_TAGS_OFICIAIS = ["visual", "soundtrack", "acting", "screenplay", "ending", "slow pace",
@@ -3239,7 +3246,7 @@ document.addEventListener("click", async (ev) => {
   if (act === "instalar") { st.instalar = true; render(); return; }
   if (act === "instalar-fechar") { recusarInstalar(); return; }
   if (act === "instalar-copiar") {
-    try { await navigator.clipboard.writeText(location.origin + "/c"); dizer(T.instCopiado); } catch { dizer(location.origin + "/c"); }
+    try { await navigator.clipboard.writeText(location.origin + ENDERECO); dizer(T.instCopiado); } catch { dizer(location.origin + ENDERECO); }
     return;
   }
   if (act === "instalar-ja") {
@@ -3465,6 +3472,7 @@ window.addEventListener?.("online", () => {
   if (st.cred && st.wsStatus === "offline") renovarSessao().then((ok) => { if (ok) conectarWs(); });
 });
 
+${novo ? JS_NOVO : ""}
 (async function iniciar() {
   render();
   // Guarda a pagina para abrir sem rede, mesmo sem avisos ligados.
@@ -3519,8 +3527,8 @@ export function respostaCompanion(req, url, env = {}) {
   const rota = url.pathname;
   if (req.method !== "GET") return null;
 
-  if (rota === "/c/manifest.webmanifest") {
-    return new Response(manifestCompanion(), {
+  if (rota === "/c/manifest.webmanifest" || rota === "/c/novo/manifest.webmanifest") {
+    return new Response(manifestCompanion(rota.replace("/manifest.webmanifest", "")), {
       headers: {
         "content-type": "application/manifest+json; charset=utf-8",
         "cache-control": "public, max-age=3600",
@@ -3535,6 +3543,12 @@ export function respostaCompanion(req, url, env = {}) {
     });
   }
 
+  if (Object.hasOwn(FONTES_NOVO, rota)) {
+    return new Response(Uint8Array.from(atob(FONTES_NOVO[rota]), (c) => c.charCodeAt(0)), {
+      headers: { "content-type": "font/woff2", "cache-control": "public, max-age=604800", "x-content-type-options": "nosniff" },
+    });
+  }
+
   if (rota === "/c/sw.js") {
     return new Response(swCompanion(), {
       headers: {
@@ -3546,7 +3560,7 @@ export function respostaCompanion(req, url, env = {}) {
     });
   }
 
-  const comp = rota.match(/^\/c(?:\/([0-9]{6}|[0-9]{3}-[0-9]{3}))?\/?$/);
+  const comp = rota.match(/^\/c(?:\/novo)?(?:\/([0-9]{6}|[0-9]{3}-[0-9]{3}))?\/?$/);
   const grupo = !comp ? rota.match(/^\/g(?:\/([0-9]{6}|[0-9]{3}-[0-9]{3}))?\/?$/) : null;
   if (!comp && !grupo) return null;
 
@@ -3558,13 +3572,14 @@ export function respostaCompanion(req, url, env = {}) {
   const codRaw = comp ? comp[1] : grupo[1];
   const codigo = codRaw ? codRaw.replace("-", "") : "";
   const modo = grupo ? "grupo" : "controle";
-  return new Response(paginaCompanion({ codigo, apiBase, modo }), {
+  const novo = !!comp && rota.startsWith("/c/novo");   // visual novo, em teste
+  return new Response(paginaCompanion({ codigo, apiBase, modo, novo }), {
     headers: {
       "content-type": "text/html; charset=utf-8",
       ...SEM_CACHE,
       "referrer-policy": "no-referrer",
       "content-security-policy":
-        "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; " +
+        "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; " +
         `connect-src ${connectSrc.join(" ")}; img-src 'self' https: data:; manifest-src 'self'; worker-src 'self'; ` +
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       "x-content-type-options": "nosniff",
