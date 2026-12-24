@@ -2134,9 +2134,9 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "}\n",
   [GFX_CRISTAL] =
   // uPar = (base, lado); uG4c0 = (fosco, bisel, ancoraY, px) em fracao da
-  // altura; uG4c1.x = reflexo periodico (-9 = nenhum); uG4p = tom + forca.
+  // altura; (o envio dos uG4c depende de o programa usar uG4p)
+  // uG4p.x = reflexo periodico (-9 = nenhum).
   "uniform vec4 uG4c0;\n"
-  "uniform vec4 uG4c1;\n"
   "uniform vec4 uG4p;\n"
   "float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }\n"
   "vec2 enq(vec2 uv){\n"
@@ -2181,7 +2181,6 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  c *= (1.0 - 0.58 * fb) * (1.0 - 0.62 * fl);\n"
   "  l = luma(c);\n"
   "  c *= min(1.0, mix(1.0, 0.30, fosco) / max(l, 0.001));\n"
-  "  c = mix(c, uG4p.rgb * (0.08 + luma(c) * 1.35), uG4p.a);\n"
   "  c *= mix(0.78, 1.0, uFoco);\n"
   "  vec3 z = vec3(0.0);\n"
   "  if (uFoco > 0.004) {\n"
@@ -2199,7 +2198,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    c += luz * lab * lab * (0.20 * k1 + 0.10 * k2) * uFoco;\n"
   "    float e = (dot(vUv - 0.5, vec2(0.5029, -0.8644)) + uVarre) * 3.6;\n"
   "    c += luz * exp(-e * e) * 0.22 * min(abs(uVarre) * 3.0, 1.0) * uFoco;\n"
-  "    float s = (vUv.x - vUv.y * 0.45 - uG4c1.x) / 0.13;\n"
+  "    float s = (vUv.x - vUv.y * 0.45 - uG4p.x) / 0.13;\n"
   "    c += luz * exp(-min(s * s, 40.0)) * 0.12 * uFoco;\n"
   "  }\n"
   "  c += (1.0 - smoothstep(0.8, 1.8, pro / uG4c0.w)) * 0.07 * (1.0 - uFoco);\n"
@@ -7903,9 +7902,7 @@ void gfx_brilho_desenhar(int id, GfxRect box, float blur, float a) {
 }
 
 // --- ESTUDO HOME CRISTAL ------------------------------------------------------
-int gfx_home_estilo = 2;
-static float cristalTom[3] = { 0.35f, 0.16f, 0.61f };
-void gfx_cristal_tom(const float rgb[3]) { memcpy(cristalTom, rgb, sizeof cristalTom); }
+int gfx_home_estilo = 1;
 void gfx_cristal(GfxRect r, GLuint tex, float asp, float raio, float f, float base,
                  float lado, float ancY, float varre, float a) {
   if (!tex || r.w <= 0.0f || r.h <= 0.0f || a <= 0.0f) return;
@@ -7915,9 +7912,7 @@ void gfx_cristal(GfxRect r, GLuint tex, float asp, float raio, float f, float ba
   gfxG4c[0][1] = fminf(12.0f, menor * 0.06f) / r.h;
   gfxG4c[0][2] = ancY;
   gfxG4c[0][3] = 1.0f / r.h;
-  gfxG4c[1][0] = t < 1.0f && !ajustes_animacoes_reduzidas() ? t * 1.9f - 0.7f : -9.0f;
-  memcpy(gfxG4p, cristalTom, sizeof cristalTom);
-  gfxG4p[3] = gfx_home_estilo == 4 ? 0.88f * (1.0f - 0.35f * f) : 0.0f;
+  gfxG4p[0] = t < 1.0f && !ajustes_animacoes_reduzidas() ? t * 1.9f - 0.7f : -9.0f;
   gfx_tex_aspect_atual = asp;
   gfx_varre_atual = varre;
   gfx_rect(r, tex, GFX_CRISTAL, f, base, lado, raio, 1, 1, 1, a);

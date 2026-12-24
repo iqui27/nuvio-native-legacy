@@ -1036,13 +1036,12 @@ void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTop
 // O mesmo, com `pb` de 0 (cor) a 1 (preto e branco).
 void gfx_arte_cover_pb(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float pb, float a);
 // Logo com a cor e o alfa da propria imagem (r ja no aspecto dela).
-// 1 = Atual, 2 = Cristal, 3 = Projecao, 4 = Cor unica (teclas 1..4 na Home).
+// Acabamento dos cartoes (ajustes_cartao_acab + 1): 1 Padrao, 2 Cristal, 3 Projecao.
 extern int gfx_home_estilo;
 // `base`/`lado`: onde o fosco comeca embaixo e onde acaba a esquerda (0 = sem;
 // lado >= 2 = tudo fosco). `raio` em fracao da altura, como o GFX_CARD.
 void gfx_cristal(GfxRect r, GLuint tex, float asp, float raio, float f, float base,
                  float lado, float ancY, float varre, float a);
-void gfx_cristal_tom(const float rgb[3]);   // tom do estilo 4 para os proximos cartoes
 // projetada = 0: luz da sala em torno de (cx,cy) 0..1; 1: a luz que cai do cartao.
 void gfx_sala(GfxRect r, GLuint tex, float asp, int projetada, float cx, float cy, float a);
 void gfx_logo(GfxRect r, GLuint tex, float a);

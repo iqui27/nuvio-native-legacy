@@ -5859,15 +5859,10 @@ static void brilhosPintar(void) {
       GLuint t = tex_obter_larg(b->arte, b->larg);
       if (!t) continue;
       gfx_opacidade_grupo = b->grupo;
-      if (gfx_home_estilo == 3) {
-        GLuint d = gfx_desfocado_tela(t, b->arte, 90.0f);
-        GfxRect q = { b->capa.x - b->capa.w * 0.275f, b->capa.y + b->capa.h - 6.0f,
-                      b->capa.w * 1.55f, fminf(b->capa.h * 0.80f, 260.0f) };
-        gfx_sala(q, d ? d : t, 0.0f, 1, 0, 0, 0.62f * b->a);
-        continue;
-      }
-      if (gfx_home_estilo >= 2) continue;
-      m6_brilho_estavel(b->capa, b->capaF, t, b->asp, b->a);
+      GLuint d = gfx_desfocado_tela(t, b->arte, 90.0f);
+      GfxRect q = { b->capa.x - b->capa.w * 0.275f, b->capa.y + b->capa.h - 6.0f,
+                    b->capa.w * 1.55f, fminf(b->capa.h * 0.80f, 260.0f) };
+      gfx_sala(q, d ? d : t, 0.0f, 1, 0, 0, 0.62f * b->a);
     }
   homeBrilhoN = 0;
   gfx_opacidade_grupo = grupo;
@@ -7688,7 +7683,6 @@ static int navigationMove(SDL_Keycode key){
   if(navigation[next].row<0)ponteiroHero(0,0);else ponteiroCard(navigation[next].row,navigation[next].col);return 1;
 }
 
-static void cristalTomDe(const char *caminho);
 static void desenhaRedonda(const CatItem *ci, GLuint t, const char *caminho,
                            GfxRect base, GfxRect disco, float f, const char *nome);
 
@@ -7858,8 +7852,7 @@ static void desenhaAtalhos(int r, float y) {
       // especular e nao respondia ao foco de jeito nenhum — a queixa do dono
       // de que "tem cards que nao tem as animacoes de foco". A forma continua
       // diferente; a resposta ao foco, nao.
-      if (gfx_home_estilo >= 2) { cristalTomDe(gifDesenhando ? NULL : arte);
-        gfx_cristal(card, tex, gfx_tex_aspect_atual, raio, f, 0, 0, 0.5f, 0, 1); }
+      if (gfx_home_estilo >= 2) {        gfx_cristal(card, tex, gfx_tex_aspect_atual, raio, f, 0, 0, 0.5f, 0, 1); }
       else
       gfx_rect(card, tex, GFX_CARD, f, 0, 0, raio, 0, 0, 0, 1);
       gfx_tex_aspect_atual = 0;
@@ -8560,7 +8553,6 @@ static void palcoUniao(int r, float cardY, float lw, float artH) {
     GLuint t = pa ? tex_obter_larg(pa, uniao.w) : 0;
     if (t) {
       gfx_vidro_elevacao(uniao, 1.0f, 1.0f);
-      cristalTomDe(pa);
       gfx_cristal(uniao, t, tex_aspecto(pa), 22.0f / uniao.h, 1.0f, 0.0f, 2.0f, 0.3f, 0.0f, 1.0f);
       return;
     }
@@ -8637,7 +8629,6 @@ static void desenhaFicha(const CatItem *it, const char *path, GLuint tex, float 
   // DESIGN.md solid surface, even when the rest of the app uses glass.
   const char *paC = gfx_home_estilo >= 2 && it ? arte_por_identidade(fileiraItemIndice(&fileiras[r], c), 1) : NULL;
   GLuint txC = paC && b.w > pw + 2.0f ? tex_obter_larg(paC, 640.0f) : 0;
-  cristalTomDe(gfx_home_estilo == 4 ? path : NULL);
   if (txC) gfx_cristal(b, txC, tex_aspecto(paC), radius, f, 0.0f, 2.0f, 0.3f, 0.0f, 1.0f);
   else gfx_cor(b, radius, GFX_TOK_RGB(NV_C_HOME21_C_121316), 1);
   GfxRect poster = {b.x, b.y, pw, b.h};
@@ -8866,13 +8857,6 @@ static void desenhaLinhaTempo(int r, float topoFil, float top, float passo, floa
 
 // A pilha do ranking empilhado: ate seis cartazes num card so. `s` e a escala
 // da previa (1 na fileira).
-static void cristalTomDe(const char *caminho) {
-  CorvivaPaleta p;
-  if (gfx_home_estilo != 4 || !caminho) return;
-  tex_publicar_paleta(caminho);
-  static const float NEUTRO[3] = { 0.62f, 0.64f, 0.70f };
-  gfx_cristal_tom(corviva_paleta(caminho, &p) && p.ok ? p.acento : NEUTRO);
-}
 static float pilhaFoco;   // mola do grupo que desenhaPilha pinta (estudo cristal)
 static void desenhaPilha(const Fileira *f, int coluna, int stackN, float px, float py, float h, float s) {
   // GRUPO DO TOP 10 (prancha hSVrI; dono, 14/12/2026): cada cartao e um painel
@@ -8886,7 +8870,6 @@ static void desenhaPilha(const Fileira *f, int coluna, int stackN, float px, flo
   GLuint txF = paF ? tex_obter_larg(paF, w) : 0;
   if (txF) {
     if (pilhaFoco > 0.01f) gfx_vidro_elevacao(painel, pilhaFoco, 1.0f);
-    cristalTomDe(paF);
     gfx_cristal(painel, txF, tex_aspecto(paF), 18.0f / h, pilhaFoco, 0.0f, 2.0f, 0.3f, 0.0f, 1.0f);
   } else {
   gfx_cor(painel, 18.0f / h, GFX_TOK_RGB(NV_C_HOME21_C_121316), 0.94f);
@@ -8963,7 +8946,6 @@ static void desenhaArteCard(GfxRect card, TipoFileira tipo, const char *caminho,
       if (fr > 0.01f) base = 1.0f - fr * 0.88f;
       if (tipo == FILEIRA_POSTER_GRANDE) base = 1.0f - NV_POSTER_G_VEU_F * 0.95f;
       if (tipo == FILEIRA_HEROI) { base = 0.0f; lado = 0.62f; }
-      cristalTomDe(caminho);
       gfx_cristal(card, t, tex_aspecto(caminho), raio, f, base, lado, 0.30f, varre, aArte);
       if (aArte >= 0.999f) gfx_mascara_opaca(card, raio * card.h);
     } else {
@@ -9369,8 +9351,7 @@ static void desenhaRedonda(const CatItem *ci, GLuint t, const char *caminho,
   if (t) {
     gfx_tex_aspect_atual = caminho ? tex_aspecto(caminho) : 0.0f;
     // Collection covers stay centered; catalog portraits keep their face crop.
-    if (gfx_home_estilo >= 2) { cristalTomDe(caminho);
-      gfx_cristal(disco, t, gfx_tex_aspect_atual, 0.5f, f, 0, 0, ci ? 0.12f : 0.5f, 0, 1); }
+    if (gfx_home_estilo >= 2) {      gfx_cristal(disco, t, gfx_tex_aspect_atual, 0.5f, f, 0, 0, ci ? 0.12f : 0.5f, 0, 1); }
     else
     gfx_rect(disco, t, GFX_AVATAR, 0, 0.0f, ci ? 0.10f : 0.0f, 0, 1, 1, 1, 1);
     gfx_tex_aspect_atual = 0.0f;
@@ -11184,20 +11165,13 @@ static void home_desenhar_(Uint32 agora) {
             cartaoTrailerServe = naTela && deitadoJa && (!expande || abre >= 0.999f);
             trailerCard = cartaoTrailerAlpha(idxCat, agora);
           }
-          // BRILHO DO FOCO DA PRANCHA (MM6l2, p4v0gL; dono, 14/12/2026): a
-          // propria arte, desfocada, acende atras do cartao em foco seguindo a
-          // mola animFoco. A vaga e gerada no tamanho FINAL do foco (capaF)
-          // para nao refazer o desfoque a cada quadro da mola.
-          //
-          // ATRAS DE TODOS OS CARTOES (dono, 17/12/2026: "o brilho tem que
-          // ficar por tras dos outros cards"): aqui so se GUARDA o brilho; ele
-          // e pintado no proximo quadro antes da primeira fileira (brilhosPintar),
-          // e nenhum vizinho da esquerda ou de cima fica sob a luz. Um quadro de
-          // atraso numa vaga desfocada nao se ve. Continue Watching sem brilho,
-          // e o ajuste "Brilho dos cartoes" desliga todos.
-          if (t && f > 0.01f && !focoHero && tipo != FILEIRA_SOCIAL && (tipo != FILEIRA_CONTINUE || gfx_home_estilo == 3) &&
+          // PROJECAO: a luz da arte cai embaixo do cartao em foco. Aqui so se
+          // GUARDA; ela e pintada no proximo quadro antes da primeira fileira
+          // (brilhosPintar), e nenhum cartao fica sob a luz. O halo atras do
+          // cartao saiu de todos os acabamentos (dono, 24/12/2026).
+          if (t && f > 0.01f && !focoHero && tipo != FILEIRA_SOCIAL &&
               tipo != FILEIRA_CATALOGOS && tipo != FILEIRA_HEROI && tipo != FILEIRA_FICHA &&
-              (gfx_home_estilo == 3 || ajustes_brilho_cartao())) {
+              gfx_home_estilo == 3) {
             float kF = (1.0f + escalaDe(tipo)) / (esc > 0.01f ? esc : 1.0f);
             float wF = w * kF, hF = h * kF;
             GfxRect capa  = { px, py, w, h };
@@ -11806,26 +11780,11 @@ void home_trailer_passo(int topo, float dt, Uint32 agora) { TXT_INI(); home_trai
 // Home M6 desenha fora da camada do tamanho do texto (escala 1). Os retangulos
 // que saem daqui para outras telas (ancora do menu, item em foco, arte do
 // hero) voltam para a unidade da camada em m6Camada.
-static Uint32 estiloAvisoAte;
-int home_estilo_tecla(int sym) {
-  if (sym < SDLK_1 || sym > SDLK_4) return 0;
-  gfx_home_estilo = sym - SDLK_0;
-  estiloAvisoAte = SDL_GetTicks() + 2000u;
-  printf("[estilo] %d\n", gfx_home_estilo); fflush(stdout);
-  return 1;
-}
 void home_desenhar(Uint32 agora) {
+  gfx_home_estilo = ajustes_cartao_acab() + 1;
   TXT_INI();
   if (m6_ativo()) { float a = gfx_escala(); gfx_escala_sair(1.0f); home_desenhar_(agora); gfx_escala_sair(a); }
   else home_desenhar_(agora);
-  if (estiloAvisoAte && (Sint32)(estiloAvisoAte - SDL_GetTicks()) > 0) {
-    static const char *NOME[] = { "", "1 \xc2\xb7 Atual", "2 \xc2\xb7 Cristal", "3 \xc2\xb7 Projeção", "4 \xc2\xb7 Cor única" };
-    float a = fminf(1.0f, (float)(estiloAvisoAte - SDL_GetTicks()) / 250.0f);
-    TxtLinha l = txt_linha(TXT_M6_LABEL, NOME[gfx_home_estilo], 243, 242, 239, 255);
-    GfxRect p = { (NV_TELA_W - l.w) * 0.5f - 28.0f, 40.0f, l.w + 56.0f, l.h + 24.0f };
-    gfx_cor(p, 0.5f, 0.05f, 0.05f, 0.06f, 0.88f * a);
-    txt_desenhar_alpha(l, p.x + 28.0f, p.y + 12.0f, a);
-  }
   TXT_FIM();
 }
 int home_cartao_foco_por_cima(int indice) {

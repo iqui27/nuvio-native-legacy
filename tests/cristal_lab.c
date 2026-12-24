@@ -1,6 +1,6 @@
 // LABORATORIO INTERATIVO DO ESTUDO "HOME CRISTAL": a Home de verdade (home.c),
-// sem conta e sem rede, com uma fileira de cada estilo. Setas navegam, 1..4
-// trocam o acabamento, Tab alterna Atual x Cristal, Esc fecha.
+// sem conta e sem rede, com uma fileira de cada estilo. Setas navegam, 1..3
+// trocam o ajuste "Acabamento dos cartoes", Tab alterna Padrao x Cristal, Esc fecha.
 // LAB_ROTEIRO="down,s90,shot:nome": teclas, quadros e capturas, e sai.
 #include "ajustes.h"
 #include "artehero.h"
@@ -62,6 +62,18 @@ static const struct { const char *chave, *titulo; int tipo, n; } F[] = {
 };
 #define NFIL (int)(sizeof F / sizeof *F)
 static SDL_Window *jan; static int dw, dh;
+static const char *dirLab; static int acab = 1;
+// Pelo mesmo arquivo que a TV le: exercita o ajuste de verdade.
+static void ajusta(int v) {
+  static const char *N[] = { "Padrão", "Cristal", "Projeção" }; char c[800], t[200];
+  acab = v; snprintf(c, sizeof c, "%s/ajustes.txt", dirLab);
+  FILE *a = fopen(c, "w");
+  fprintf(a, "idioma 1\ntrailerHero 0\nhomeLayoutLocal 2\nheroSectionEnabled 1\nfundoDinamicaLocal 3\nmodernLandscapePostersEnabled 0\nacabamentoCartaoLocal %d\n", v);
+  fclose(a); ajustes_dir(dirLab);
+  if (ajustes_cartao_acab() != v) printf("[lab] AJUSTE NAO PEGOU %d\n", v);
+  snprintf(t, sizeof t, "Nuvio · Laboratório Cristal · %s   (setas navegam · 1 Padrão · 2 Cristal · 3 Projeção · F tela cheia)", N[v]);
+  SDL_SetWindowTitle(jan, t);
+}
 static void medir(void) { SDL_GL_GetDrawableSize(jan, &dw, &dh); glViewport(0, 0, dw, dh); gfx_tamanho_alvo(dw, dh); }
 static void gravar(const char *nome) {
   char cam[900]; unsigned char *px = malloc((size_t)dw * dh * 4);
@@ -102,9 +114,7 @@ int main(int argc, char **argv) {
   SDL_GLContext gl = SDL_GL_CreateContext(jan); assert(gl); SDL_GL_SetSwapInterval(1); medir();
   assert(gfx_iniciar()); assert(txt_iniciar("deploy/app", 1)); tex_iniciar(400); gfx_borrao_iniciar(480, 270);
   artehero_definir_falhou(tex_falhou); snprintf(c1, sizeof c1, "%s/cache", dir); tex_cache_dir(c1); gfx_icones_dir("deploy/app/art");
-  snprintf(c1, sizeof c1, "%s/ajustes.txt", dir);
-  { FILE *a = fopen(c1, "w"); fprintf(a, "idioma 1\ntrailerHero 0\nhomeLayoutLocal 2\nheroSectionEnabled 1\nfundoDinamicaLocal 3\nmodernLandscapePostersEnabled 0\n"); fclose(a); }
-  ajustes_dir(dir); gfx_escala_txt_definir(ajustes_escala_texto());
+  dirLab = dir; ajusta(1); gfx_escala_txt_definir(ajustes_escala_texto());
   artehero_fundo_addon(ajustes_fundo_addon()); posterprov_preferir_addon(ajustes_poster_addon());
   assert(home_iniciar("deploy/app/art"));
   fil_definir_limite(NFIL + 2);
@@ -132,12 +142,26 @@ int main(int argc, char **argv) {
   }
   cat_definir_tudo(it, ini, fl, NFIL);
   const char *rot = getenv("LAB_ROTEIRO");
+#ifdef AJUSTES_TESTE
+  { // Foto da linha "Acabamento dos cartões" em Ajustes.
+    extern int ajustes_teste_focar_opcao(int); extern const char *ajustes_op_rotulo(int);
+    ajustes_iniciar(); int op = 0; while (op < 900 && strcmp(ajustes_op_rotulo(op), "Card finish") && strcmp(ajustes_op_rotulo(op), "Acabamento dos cartões")) op++;
+    printf("[lab] op=%d focou=%d\n", op, ajustes_teste_focar_opcao(op));
+    for (int v = 0; v < 2; v++) {
+      for (int i = 0; i < 90; i++) {
+        Uint32 ag = SDL_GetTicks(); tex_bombear(8); ajustes_atualizar(1 / 60.0f, ag); txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); gfx_ambiente_preparar();
+        glClearColor(0.02f, 0.02f, 0.025f, 1); glClear(GL_COLOR_BUFFER_BIT); ajustes_desenhar(ag); if (i == 89) gravar(v ? "l2" : "l1"); SDL_GL_SwapWindow(jan);
+      }
+      SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; ajustes_evento(&e); e.type = SDL_KEYUP; ajustes_evento(&e);
+    }
+    return 0; }
+#endif
   if (rot) {
     static char b[4000]; snprintf(b, sizeof b, "%s", rot); for (int i = 0; i < 90; i++) quadro(NULL);
     for (char *p = strtok(b, ","); p; p = strtok(NULL, ",")) {
       if (!strncmp(p, "shot:", 5)) quadro(p + 5);
       else if (*p == 's') { int n = atoi(p + 1); pior = 0; while (n--) quadro(NULL); printf("[lab] pior quadro %.0f ms\n", pior); }
-      else if (*p >= '1' && *p <= '4') home_estilo_tecla(*p);
+      else if (*p >= '1' && *p <= '3') ajusta(*p - '1');
       else { tecla(!strcmp(p,"down") ? SDLK_DOWN : !strcmp(p,"up") ? SDLK_UP : !strcmp(p,"left") ? SDLK_LEFT : SDLK_RIGHT); quadro(NULL); }
     }
     return 0;
@@ -152,8 +176,8 @@ int main(int argc, char **argv) {
       if (e.type == SDL_KEYDOWN) {
         if (k == SDLK_ESCAPE) return 0;
         if (k == SDLK_f) SDL_SetWindowFullscreen(jan, SDL_GetWindowFlags(jan) & SDL_WINDOW_FULLSCREEN_DESKTOP ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
-        if (k == SDLK_TAB) home_estilo_tecla(gfx_home_estilo == 1 ? SDLK_2 : SDLK_1);
-        if (home_estilo_tecla(k)) continue;
+        if (k == SDLK_TAB) ajusta(acab ? 0 : 1);
+        if (k >= SDLK_1 && k <= SDLK_3) { ajusta(k - SDLK_1); continue; }
       }
       if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT) home_evento(&e);
     }
