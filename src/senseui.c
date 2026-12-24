@@ -4240,15 +4240,15 @@ static void desenharGraficoBuffer(GfxRect c, const int *vals, const int *pauses,
       const char *s = i18n("Sem leitura");
       float w = (float)txt_largura(TXT_VOD_20M, s);
       txtC(TXT_VOD_20M, s, 213, 220, 234, x - w, c.y + 36.0f, w + 4.0f, a);
-      for (int k = 0; k < 3; k++) gfx_cor((GfxRect){ x - w - 41.0f + 12.0f * (float)k, c.y + 34.5f, 7.0f, 3.0f }, 0.5f, 138 / 255.0f, 150 / 255.0f, 174 / 255.0f, a);
+      for (int k = 0; k < 3; k++) gfx_cor((GfxRect){ x - w - 41.0f + 12.0f * (float)k, c.y + 34.5f, 7.0f, 3.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8A96AE), a);
       x -= w + 69.0f;
     }
     if (nPausa) {
       const char *s = i18n("Pausa");
       float w = (float)txt_largura(TXT_VOD_20M, s), dx = x - w - 34.0f;
       txtC(TXT_VOD_20M, s, 213, 220, 234, x - w, c.y + 36.0f, w + 4.0f, a);
-      gfx_cor((GfxRect){ dx, c.y + 24.0f, 24.0f, 24.0f }, 0.5f, 1.0f, 195 / 255.0f, 121 / 255.0f, a);
-      for (int k = 0; k < 2; k++) gfx_cor((GfxRect){ dx + 7.5f + 6.0f * (float)k, c.y + 31.0f, 3.0f, 10.0f }, 0.15f, 58 / 255.0f, 36 / 255.0f, 18 / 255.0f, a);
+      gfx_cor((GfxRect){ dx, c.y + 24.0f, 24.0f, 24.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_FFC379), a);
+      for (int k = 0; k < 2; k++) gfx_cor((GfxRect){ dx + 7.5f + 6.0f * (float)k, c.y + 31.0f, 3.0f, 10.0f }, 0.15f, GFX_TOK_RGB(NV_C_HOME21_C_3A2412), a);
     } }
   for (int k = 0; k < 3; k++) {
     /* a chave "Baixo" da tabela e a direcao (Down): as outras linguas usam "Reserva baixa" */
@@ -4271,7 +4271,7 @@ static void desenharGraficoBuffer(GfxRect c, const int *vals, const int *pauses,
       int j = i;
       while (j >= 0 && niv[j] == BUF_SEM) j--;
       y = j >= 0 ? niv[j] : BUF_FOLGADO;
-      for (int d = 0; d < 3; d++) gfx_cor((GfxRect){ xa + passo * 0.105f + passo * 0.316f * (float)d, Y[y] - 1.5f, 7.0f, 3.0f }, 0.5f, 138 / 255.0f, 150 / 255.0f, 174 / 255.0f, a);
+      for (int d = 0; d < 3; d++) gfx_cor((GfxRect){ xa + passo * 0.105f + passo * 0.316f * (float)d, Y[y] - 1.5f, 7.0f, 3.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8A96AE), a);
       continue;
     }
     if (de != BUF_SEM && de != k) { xa += 14.0f; }
@@ -4285,8 +4285,8 @@ static void desenharGraficoBuffer(GfxRect c, const int *vals, const int *pauses,
   for (int i = 0; i < 30; i++)
     if (i < n && pauses[i]) {
       GfxRect p = { x0 + passo * ((float)i + 0.5f) - 17.0f, Y[2] - 17.0f, 34.0f, 34.0f };
-      gfx_cor(p, 0.5f, 1.0f, 195 / 255.0f, 121 / 255.0f, a);
-      for (int k = 0; k < 2; k++) gfx_cor((GfxRect){ p.x + 11.0f + 8.0f * (float)k, p.y + 10.0f, 4.0f, 14.0f }, 0.14f, 58 / 255.0f, 36 / 255.0f, 18 / 255.0f, a);
+      gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_FFC379), a);
+      for (int k = 0; k < 2; k++) gfx_cor((GfxRect){ p.x + 11.0f + 8.0f * (float)k, p.y + 10.0f, 4.0f, 14.0f }, 0.14f, GFX_TOK_RGB(NV_C_HOME21_C_3A2412), a);
     }
   if (ult == 29) {   /* a leitura de agora */
     const unsigned char *k = BUF_COR[niv[29]];
@@ -4397,7 +4397,7 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
     txtC(TXT_EX_SUB, ap, TINTA_APOIO, L, curY + 194.0f, SUI_W - 112.0f, a);
   } else {
     GfxRect q = { L, curY + 182.0f, SUI_W - 112.0f, 116.0f };                                /* wQKcx */
-    gfx_cor(q, normR(26.0f, q.h), 155.0f / 255.0f, 184.0f / 255.0f, 1.0f, 0.07f * a);
+    gfx_cor(q, normR(26.0f, q.h), GFX_TOK_RGB(NV_C_HOME21_C_9BB8FF), 0.07f * a);
     gfx_anel(q, normR(26.0f, q.h), 1.0f, 1, 1, 1, 0.08f * a);
     gfx_icone((GfxRect){ q.x + 24.0f, q.y + 37.0f, 42.0f, 42.0f }, "aj_monitor-play", 159.0f / 255.0f, 184.0f / 255.0f, 1.0f, a);
     txtC(TXT_SENSE_26, bl->nFatos > 0 && bl->fatos[0][0][0] ? bl->fatos[0][0] : i18n("Nenhum vídeo em reprodução"), TINTA_FALA,

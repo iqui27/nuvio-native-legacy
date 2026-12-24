@@ -839,9 +839,25 @@
     "type": "color",
     "value": "#1C4433"
   },
+  "home21-c-2fe0a5": {
+    "type": "color",
+    "value": "#2FE0A5"
+  },
+  "home21-c-3a2412": {
+    "type": "color",
+    "value": "#3A2412"
+  },
+  "home21-c-8a96ae": {
+    "type": "color",
+    "value": "#8A96AE"
+  },
   "home21-c-8febc0": {
     "type": "color",
     "value": "#8FEBC0"
+  },
+  "home21-c-9bb8ff": {
+    "type": "color",
+    "value": "#9BB8FF"
   },
   "home21-c-bdd0ff": {
     "type": "color",
@@ -874,6 +890,10 @@
   "home21-c-e1e5ef": {
     "type": "color",
     "value": "#E1E5EF"
+  },
+  "home21-c-ffc379": {
+    "type": "color",
+    "value": "#FFC379"
   },
   "home21-c-ffffff16": {
     "type": "color",

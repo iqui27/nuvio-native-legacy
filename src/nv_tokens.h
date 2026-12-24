@@ -429,6 +429,7 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_HOME21_C_2E3038            0x2E3038FFu  // $home21-c-2e3038
 #define NV_C_HOME21_C_2E333B            0x2E333BFFu  // $home21-c-2e333b
 #define NV_C_HOME21_C_2F3C61            0x2F3C61FFu  // $home21-c-2f3c61
+#define NV_C_HOME21_C_2FE0A5            0x2FE0A5FFu  // $home21-c-2fe0a5
 #define NV_C_HOME21_C_303237            0x303237FFu  // $home21-c-303237
 #define NV_C_HOME21_C_30323A            0x30323AFFu  // $home21-c-30323a
 #define NV_C_HOME21_C_304264            0x304264FFu  // $home21-c-304264
@@ -436,6 +437,7 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_HOME21_C_323339            0x323339FFu  // $home21-c-323339
 #define NV_C_HOME21_C_334057            0x334057FFu  // $home21-c-334057
 #define NV_C_HOME21_C_393D47            0x393D47FFu  // $home21-c-393d47
+#define NV_C_HOME21_C_3A2412            0x3A2412FFu  // $home21-c-3a2412
 #define NV_C_HOME21_C_3A4056            0x3A4056FFu  // $home21-c-3a4056
 #define NV_C_HOME21_C_3A4E7C            0x3A4E7CFFu  // $home21-c-3a4e7c
 #define NV_C_HOME21_C_3C3075            0x3C3075FFu  // $home21-c-3c3075
@@ -457,12 +459,14 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_HOME21_C_80807D            0x80807DFFu  // $home21-c-80807d
 #define NV_C_HOME21_C_85C8F4            0x85C8F4FFu  // $home21-c-85c8f4
 #define NV_C_HOME21_C_8994A6FF          0x8994A6FFu  // $home21-c-8994a6ff
+#define NV_C_HOME21_C_8A96AE            0x8A96AEFFu  // $home21-c-8a96ae
 #define NV_C_HOME21_C_8C73FF            0x8C73FFFFu  // $home21-c-8c73ff
 #define NV_C_HOME21_C_8C919E            0x8C919EFFu  // $home21-c-8c919e
 #define NV_C_HOME21_C_8FA6CC            0x8FA6CCFFu  // $home21-c-8fa6cc
 #define NV_C_HOME21_C_8FB0F0            0x8FB0F0FFu  // $home21-c-8fb0f0
 #define NV_C_HOME21_C_8FB0FF            0x8FB0FFFFu  // $home21-c-8fb0ff
 #define NV_C_HOME21_C_8FEBC0            0x8FEBC0FFu  // $home21-c-8febc0
+#define NV_C_HOME21_C_9BB8FF            0x9BB8FFFFu  // $home21-c-9bb8ff
 #define NV_C_HOME21_C_9FB2FF            0x9FB2FFFFu  // $home21-c-9fb2ff
 #define NV_C_HOME21_C_A4BBFF            0xA4BBFFFFu  // $home21-c-a4bbff
 #define NV_C_HOME21_C_A6BEFF            0xA6BEFFFFu  // $home21-c-a6beff
@@ -514,6 +518,7 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_HOME21_C_F8FAFF            0xF8FAFFFFu  // $home21-c-f8faff
 #define NV_C_HOME21_C_FF6B6E            0xFF6B6EFFu  // $home21-c-ff6b6e
 #define NV_C_HOME21_C_FFBE73            0xFFBE73FFu  // $home21-c-ffbe73
+#define NV_C_HOME21_C_FFC379            0xFFC379FFu  // $home21-c-ffc379
 #define NV_C_HOME21_C_FFFFFF16          0xFFFFFF16u  // $home21-c-ffffff16
 #define NV_C_HOME21_C_FFFFFF1C          0xFFFFFF1Cu  // $home21-c-ffffff1c
 #define NV_C_HOME21_C_FFFFFF21          0xFFFFFF21u  // $home21-c-ffffff21

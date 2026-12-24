@@ -8187,7 +8187,7 @@ static void respLeque(GfxRect c, float a) {
   passo = n <= 5 ? 104.0f : 416.0f / (float)(n - 1);
   { const float R = 1.35f * c.w;   /* a luz de conclusao, atras do selo */
     GfxRecorteAnt ant = gfx_recorte_dentro(c.x, c.y, c.w, c.h);
-    gfx_luz_canto(c, 24.0f / c.h, c.x + c.w * 0.89f - c.x, c.h * 0.235f, R * 0.5f, 0x2F / 255.0f, 0xE0 / 255.0f, 0xA5 / 255.0f, 0.20f * anim_clamp(t / 0.6f, 0.0f, 1.0f) * a);
+    gfx_luz_canto(c, 24.0f / c.h, c.x + c.w * 0.89f - c.x, c.h * 0.235f, R * 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_2FE0A5), 0.20f * anim_clamp(t / 0.6f, 0.0f, 1.0f) * a);
     gfx_recorte_voltar(ant); }
   for (k = n - 1; k >= 0; k--) {
     const SenseTitulo *ti = &ac->titulos[k];
