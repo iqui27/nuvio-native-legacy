@@ -10119,7 +10119,7 @@ void app_atualizar(float dt, Uint32 agora) {
   { static int morno = -1; int ligado = ajustes_retomada_morna();
     if (morno != ligado) { morno = ligado; cacheboost_backend_morno(ligado); }
   }
-  if (player_aberto() || player_mini_ativo()) diagnostico_cancelar_vazao();
+  if ((player_aberto() && !diagnostico_vazao_na_pausa()) || player_mini_ativo()) diagnostico_cancelar_vazao();
   // Login e escolha de perfil retornam cedo; a atividade da conta anterior
   // precisa sair antes deles, junto de qualquer modal/pedido ja enfileirado.
   ilhacart_validar_identidade();
@@ -10185,6 +10185,14 @@ void app_atualizar(float dt, Uint32 agora) {
     if (senseui_pediu_tela(sTela, sizeof sTela)) {
       if (!strcmp(sTela, "diagnostico")) resolver_abrir_diagnostico();
       else if (!strcmp(sTela, "fontes")) senseFontes = 1;   /* O7-04/05: a lista do player */
+      else if (!strncmp(sTela, "pausa-", 6)) {   /* S-27, linhas de "Mais": a tela e propria, o video sai */
+        int canais = !strcmp(sTela, "pausa-canais");
+        if (player_aberto()) player_encerrar();
+        if (detail_aberto()) detail_fechar_seco();
+        diagDaHome = !canais; ltdDoGuia = 0;
+        trocarTela(canais ? TELA_LIVETV_DIAG : TELA_DIAGNOSTICO);
+        menu_definir_destino(MENU_AJUSTES);
+      }
       else if (!strcmp(sTela, "saude-desfazer")) { spainel_sense_desfazer_saude(); senseacao_saude_atualizar(); }   /* D8-09 */
       else if (!strncmp(sTela, "saude-dfa:", 10)) { (void)spainel_sense_desfazer_saude_alvo(sTela + 10, 0); senseacao_saude_atualizar(); }
       else if (!strcmp(sTela, "saude-dfhdr")) { (void)spainel_sense_desfazer_saude_alvo(NULL, 1); senseacao_saude_atualizar(); }
@@ -12488,7 +12496,8 @@ void app_atualizar(float dt, Uint32 agora) {
     nomeParaFolha(); stream_folha_abrir();
   } }
   if (player_pediu_sense() && player_aberto()) {
-    senseui_abrir(0);
+    if (pausao_visivel()) senseui_abrir_pausa();   /* S-27: o resumo da reproducao */
+    else senseui_abrir(0);                         /* cartao de erro da fonte */
   }
   if (senseui_aberto() && player_aberto()) {
     pausao_activity();

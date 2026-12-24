@@ -13,8 +13,12 @@
 #include "senseacao.h"
 
 void senseui_abrir(int iniciarOuvindo);
+void senseui_abrir_pausa(void);                  // OK no Nuvio Sense do Painel de Pausa
 void senseui_abrir_dock(void);
 void senseui_perguntas_dock(void);
+// A resposta da escolha guiada que estava na tela; NULL se a pessoa saiu antes
+// do resultado ou ja tinha outra resposta. Vale ate o proximo pedido.
+const SenseResposta *senseui_guiada_resultado(void);
 void senseui_frase_dock(const char *frase);
 void senseui_revelar_dock(float alfa);
 int senseui_voltou_dock(void);

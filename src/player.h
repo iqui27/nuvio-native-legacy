@@ -116,6 +116,8 @@ int player_indice(void);
 const char *player_linha_episodio(void);
 int player_pediu_fontes(void);
 int player_pediu_sense(void);
+// Os engasgos que a linha do Sense no painel de pausa conta, e a janela deles.
+int player_engasgos(int *minutos);
 // FAROL (#21): acao do botao primario do cartao de erro delegada ao app
 // (debrid, enviar registro, tentar de novo). Devolve FAROL_A_* ou 0 e zera.
 int player_pediu_farol_acao(void);

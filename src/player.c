@@ -1479,6 +1479,10 @@ int  player_pediu_ultimo(void) { int v = pedUltimo; pedUltimo = 0; return v; }
 int  player_pediu_numero(void) { int v = pedNumero; pedNumero = 0; return v; }
 const char *player_titulo_canal(void) { return itemCanal.titulo; }
 void player_episodio_atual(int *t, int *e) { *t = epT; *e = epE; }
+int player_engasgos(int *minutos) {
+  if (minutos) *minutos = (int)(PLR_ENGASGO_JANELA_MS / 60000u);
+  return ehCanal() ? 0 : engasgosRecentes(SDL_GetTicks());
+}
 // O dono avancou na mao (Comecar agora): lembra quanto faltava (credaprende.h).
 void player_aprender_creditos(void) {
   const CatItem *c = item();

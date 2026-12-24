@@ -49,6 +49,7 @@ typedef struct {
   unsigned ms;         /* duracao real; nunca inventa janelas de 1 s */
   unsigned inicio_ms;  /* relativo ao primeiro byte do corpo */
   int completa;        /* >=1 s; amostra final curta vale 0 */
+  int status;          /* HTTP da resposta em curso: 206 = o trecho pedido */
 } RedeIntervalo;
 typedef struct {
   const char *metodo;   /* NULL = GET; GET/HEAD/POST/PUT/PATCH/DELETE */

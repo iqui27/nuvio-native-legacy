@@ -155,6 +155,7 @@ static void pedidoIntervalo(PedidoCtx *c, uint64_t agora, int final) {
   v.bytes = c->fio >= c->baseFio ? c->fio - c->baseFio : 0;
   v.ms = pedidoMs(tempo); v.inicio_ms = pedidoMs(c->janela - c->primeiro);
   v.completa = tempo >= 1000;
+  v.status = c->status;
   if (v.completa) c->r->intervalos_completos++;
   if (c->p->intervalo) c->p->intervalo(&v, c->p->intervalo_usuario);
   c->janela = agora; c->baseFio = c->fio;
