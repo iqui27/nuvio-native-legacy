@@ -46,6 +46,7 @@ static GfxRect r2ListaIlha(void) {
   return n == 1 || n == 2 ? c[1] : c[2];
 }
 
+static void r2PopupAtualizar(float dt, int red);   // ajustes_r2_popup.inc
 // --- MOVIMENTO -------------------------------------------------------------------
 // Placa: mola critica, 95% em 119 ms. Colunas: 95% em 264 ms, 24 e 38 px.
 static float r2Placa, r2PlacaV, r2PlacaAlvo;   // y da placa dentro da coluna, sem a rolagem
@@ -88,6 +89,7 @@ static void r2Atualizar(float dt, int red) {
     r2Ent = anim_mola2(&r2EntV, r2Ent, 1.0f, dt, NV_MOTION_AJ_PAINEL_W);
     if (r2Ent > 0.999f) r2Ent = 1.0f;
   }
+  r2PopupAtualizar(dt, red);
 }
 static void r2PlacaDesenhar(GfxRect r, float a) {
   float raio = 16.0f / r.h;
@@ -175,6 +177,7 @@ static int r2Menu(int i) { return TELA[i].tipo == IT_ROT || TELA[i].tipo == IT_S
 static int r2Editando(int op) { return uxEditor == 1 && uxOp == op; }
 // O foco esta no inspetor (editor ou acoes): a linha fica marcada, sem placa.
 static int r2FocoFora(void) { return (uxEditor && uxOp >= 0) || pgPnFocado(); }
+static void r2PopupDesenhar(float g0);
 // O que vai a direita de uma funcao. Devolve a largura usada.
 static float r2Valor(int op, float xd, float yc, float larg, int foco, float a) {
   int tipo = ajTipo(op), fv, ed = r2Editando(op);
@@ -508,6 +511,8 @@ static void r2Caminho(float a) {
   if (triNavPonteiroLivre()) ponteiro_alvo(x0, yc - 26.0f, x - x0, 52.0f, NULL, triPontSubVoltar, 0, 0);
 }
 
+#include "ajustes_r2_popup.inc"
+
 // --- A TELA --------------------------------------------------------------------------
 // As ilhas vao num passo so, antes do conteudo: paradas, elas e o Frost viram a
 // base assada (pgBaseUsar), que era quase todo o preenchimento da tela.
@@ -542,6 +547,11 @@ static void r2Desenhar(void) {
     if (TELA[focoItem].tipo == IT_SUB) r2Lista(b, focoItem, -1, R2_PREVIA, -1, a);
     else if (TELA[focoItem].tipo == IT_ROT) r2Lista(b, triPai, focoItem, R2_PREVIA, -1, a);
     else r2Revela(b, a);
+  }
+  if (rpOp >= 0) {   // a previa responde acima do veu
+    r2PopupDesenhar(g0);
+    gfx_opacidade_grupo = g0;
+    ajIlha(in, NV_R_ISLAND, a, 0);
   }
   r2Inspetor(in, n, g0, a);
   ajPalcoSemFundo = ultimo;

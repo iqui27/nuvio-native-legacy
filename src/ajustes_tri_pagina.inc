@@ -2070,7 +2070,7 @@ static void pgAtualizar(float dt) {
   pgTroca = fminf(1, pgTroca + dt * 1000.0f / (red ? PG_RED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS));
   pgInT = fminf(1, pgInT + dt * 1000.0f / (red ? PG_RED_MS : (float)NV_MOTION_SETTINGS_SCENE_MS));
   // O editor no lugar do inspetor: um texto apaga em 80 ms, o outro acende em 160.
-  { int ed = uxEditor == 1 && uxOp >= 0 && !(ajEmLinha(uxOp) && ajTipo(uxOp) == AJL_TOG);
+  { int ed = uxEditor == 1 && uxOp >= 0 && !r2PopupAberto() && !(ajEmLinha(uxOp) && ajTipo(uxOp) == AJL_TOG);
     if (ed) { pgEdOp = uxOp; pgEdPend = uxPendente; }
     if (pgPnOn != (pgPnTipo() != PN_NADA) || pgSujo0 || pgQuadros % 12 == 0) pgPnMontar();
     if (pgPnOn || ajPenParentEditor >= 0) ed = 1;
@@ -2089,6 +2089,7 @@ static void pgAtualizar(float dt) {
   { PvEst e = pgI.e;
     unsigned ch = pgI.pv;
     int i;
+    if (r2PopupAberto()) { pgPrevia(&e, uxOp, uxPendente, PV_HN1); ch = pvChaveDe(&e); }
     if (uxEditor == 1 && uxOp >= 0 && uxOp == pgEdOp && nOpcoesLista(uxOp) <= 4 && OPCOES[uxOp].tipo == OP_ESCOLHA) {
       pgPrevia(&e, uxOp, uxPendente, 300.0f);
       if (uxOp == AJ_VIDRO) { e.tipo = PV_A_MATERIAL; e.pg = 0; e.liga = uxPendente == 1; }

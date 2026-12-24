@@ -102,6 +102,7 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_LEADING_FLOW00_TIGHT         1.3f  // $leading-flow00-tight
 #define NV_MOTION_AJ_FOCO_W             40  // $motion-aj-foco-w
 #define NV_MOTION_AJ_PAINEL_W           18  // $motion-aj-painel-w
+#define NV_MOTION_AJ_POPUP_W            20  // $motion-aj-popup-w
 #define NV_MOTION_BOOT_PANEL_MS         1000  // $motion-boot-panel-ms
 #define NV_MOTION_BREATHE_MS            2000  // $motion-breathe-ms
 #define NV_MOTION_DWELL_MS              500  // $motion-dwell-ms

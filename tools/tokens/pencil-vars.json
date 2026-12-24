@@ -1671,6 +1671,10 @@
     "type": "number",
     "value": 18
   },
+  "motion-aj-popup-w": {
+    "type": "number",
+    "value": 20
+  },
   "motion-settings-depth-ms": {
     "type": "number",
     "value": 320

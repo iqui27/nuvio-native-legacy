@@ -330,6 +330,63 @@ static void folhaBotoesDaLinha(void) {
   afSujo = 1;
 }
 
+// Popup (rodada 2): every choice opens from its row, whole on the screen, in the
+// default language, German and Russian. Moving only previews; Back keeps the value.
+static void popup(void) {
+  static const int idiomas[] = { 0, 1 + IDIOMA_DE, 1 + IDIOMA_RU };
+  int salvoAv = valor[AJ_AVANCADAS], salvoId = valor[AJ_IDIOMA];
+  valor[AJ_AVANCADAS] = 0;
+  for (int l = 0; l < 3; l++) {
+    int abertas = 0;
+    valor[AJ_IDIOMA] = idiomas[l];
+    for (int i = 0; i < AJ_N_TELA; i++) {
+      int op = TELA[i].op, antes;
+      RpForma f;
+      float y;
+      if (TELA[i].tipo != IT_OPC || !visivel(i) || !ajOpcaoDisponivel(op) || inativa(op) || soLeitura(op)) continue;
+      focarOpcao(op);
+      if (focoOp != op || !r2PopupServe(op)) continue;
+      settle();
+      antes = valor[op];
+      uxAbrirEditor(op);
+      if (!r2PopupAberto()) fprintf(stderr, "nao abriu: %s ed %d\n", rotuloOpcao(op), uxEditor);
+      assert(r2PopupAberto()); settle();
+      assert(rpOp == op && rpM == 1.0f);
+      rpForma(op, &f);
+      y = triClamp(rpLinha.y - 12.0f, 36.0f, NV_VTELA_H - 36.0f - f.h);
+      if (y < 35.5f || y + f.h > NV_VTELA_H - 35.5f || rpLinha.x + rpLinha.w + 24.0f - f.w < triX0() - 1.0f)
+        fprintf(stderr, "popup fora da tela: %s n %d h %.0f\n", rotuloOpcao(op), f.n, f.h);
+      assert(y >= 35.5f && y + f.h <= NV_VTELA_H - 35.5f);
+      assert(rpLinha.x + rpLinha.w + 24.0f - f.w >= triX0() - 1.0f);
+      for (int k = 0; k < f.n + 2; k++) { key(SDLK_DOWN); assert(r2PopupAberto() && valor[op] == antes); }
+      for (int k = 0; k < f.col; k++) if (f.col > 1) { key(SDLK_RIGHT); assert(r2PopupAberto() && valor[op] == antes); }
+      key(SDLK_ESCAPE);
+      assert(!uxEditor && valor[op] == antes && focoOp == op); settle();
+      assert(rpOp < 0);
+      abertas++;
+    }
+    printf("popup: %d escolhas, idioma %d\n", abertas, idiomas[l]);
+    assert(abertas > 60);
+  }
+  valor[AJ_AVANCADAS] = salvoAv; valor[AJ_IDIOMA] = salvoId;
+  // OK applies and closes; Left in a single column closes without changing.
+  focarOpcao(AJ_QUALIDADE); settle();
+  { int v = valor[AJ_QUALIDADE];
+    key(SDLK_RETURN); assert(r2PopupAberto());
+    key(v == 0 ? SDLK_DOWN : SDLK_UP); key(SDLK_LEFT); assert(!uxEditor && valor[AJ_QUALIDADE] == v);
+    key(SDLK_RETURN); key(v == 0 ? SDLK_DOWN : SDLK_UP); key(SDLK_RETURN);
+    assert(!uxEditor && valor[AJ_QUALIDADE] != v);
+    valor[AJ_QUALIDADE] = v; }
+  // Closing halfway starts from where it is, and never overshoots.
+  key(SDLK_RETURN);
+  { float ant = 0, m;
+    for (int i = 0; i < 5; i++) { r2PopupAtualizar(1.0f / 60, 0); assert(rpM >= ant && rpM <= 1.0f); ant = rpM; }
+    key(SDLK_ESCAPE); m = rpM; r2PopupAtualizar(0, 0); assert(fabsf(rpM - m) < 0.001f);
+    for (int i = 0; i < 30; i++) { r2PopupAtualizar(1.0f / 60, 0); assert(rpM <= m + 0.001f); }
+    assert(rpOp < 0); }
+  triIniciar();
+}
+
 int main(void) {
   char dir[1024];
   snprintf(dir, sizeof dir, "%s/nuvio-ajustes-blades-XXXXXX", nvt_dir());
@@ -339,6 +396,7 @@ int main(void) {
   ajustes_iniciar(); assert(gravar());
   movimento();
   placa();
+  popup();
   gfx_escala_txt_definir(ajustes_escala_texto());
   diagnosticoPonteiro();
   diagnosticoArabe();

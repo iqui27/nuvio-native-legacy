@@ -79,6 +79,7 @@ static void triModalAvancar(int aberto, float dt, int red) {
 static float triRolSalva[2];   // rolagem dos submenus e dos grupos, para o Voltar
 static void r2Atualizar(float dt, int red);
 static void r2PlacaChegar(void);
+static int r2PopupAberto(void);   // ajustes_r2_popup.inc
 static float triChipF[TRI_C_N], triSecF[AJ_MAX_SECOES + 1], triUtilF[AJ_N];
 static float triUtilRol, triUtilRolAlvo;   // rolagem das rotas utilitarias: o desenho acha o alvo, triAtualizar segue
 static float triSecRolY, triSecRolYAlvo;   // ilha 1: rola ate a secao em foco quando nao cabe (texto grande)
