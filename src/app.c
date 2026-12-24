@@ -10265,7 +10265,7 @@ void app_atualizar(float dt, Uint32 agora) {
         : i18n("Dolby Vision não abriu nesta fonte. Continuando em HDR10.");
       // The island is hidden while a film plays: the player's own toast is
       // what the person sees there (the island alone showed it after exit).
-      if (player_aberto()) player_toast(t, 6000u);
+      if (player_aberto()) player_toast_ex(t, 6000u, "aj_info", 1);   // F2Cwo: aviso em ambar
       else ilha_avisar("dv-mkv", ILHA_INFO, NULL, t, 6000u, 0);
     } }
   player_validar_retido(agora);
@@ -13719,11 +13719,9 @@ void app_desenhar(Uint32 agora) {
       IlhaAtvCarga carga = { NULL, load.ms, load.addonsProntos, load.addonsTotal, load.fileiras, load.falhas, load.ativo };
       ilha_atividade_detalhes(i18n("Carregamento da Home"), stage);
       ilha_atividade_carga(&carga);
-      if (load.ativo) {
-        char shortStatus[160];
-        snprintf(shortStatus, sizeof shortStatus, "%s · %s", i18n("Carregando fileiras…"), i18n("Detalhes"));
-        ilha_atividade(shortStatus, -1.0f);
-      } else if (concluida) ilha_atividade(i18n("Home carregada"), -1.0f);
+      // O " · Detalhes" quem poe e a ilha (a pilula se expande no OK).
+      if (load.ativo) ilha_atividade(i18n("Carregando fileiras…"), -1.0f);
+      else if (concluida) ilha_atividade(i18n("Home carregada"), -1.0f);
     } else ilha_atividade_detalhes(NULL, NULL);
   } else ilha_atividade_detalhes(NULL, NULL);
   if (guia_atualizando_lista()) ilha_atividade(i18n("Atualizando a lista de canais…"), -1.0f);
@@ -13737,10 +13735,13 @@ void app_desenhar(Uint32 agora) {
     int perfilTv = layout_tv_ativo() && !detail_aberto() &&
                    (tela == TELA_PERFIL || tela == TELA_DIARIO ||
                     (tela == TELA_EXPLORAR && paraagora_ativo()));   // EI-15: hora com avatar
-    ilha_posicionar(ilhaSocial || perfilTv ? ILHA_POS_PERFIL : tela == TELA_AJUSTES ? 3 :
+    // Biblioteca (e Ver tudo) e Agenda: a pilula na linha do cabecalho delas.
+    int cabecalhoTv = ilhaSocial || !layout_tv_ativo() || detail_aberto() ? 0 :
+                      (vertudo_aberta() ? vertudo_cabecalho_b8() : tela == TELA_BIBLIOTECA) ? ILHA_POS_BIBLIOTECA :
+                      tela == TELA_AGENDA && !vertudo_aberta() ? ILHA_POS_AGENDA : 0;
+    ilha_posicionar(ilhaSocial || perfilTv ? ILHA_POS_PERFIL : cabecalhoTv ? cabecalhoTv : tela == TELA_AJUSTES ? 3 :
                     (layout_tv_ativo() ? detail_aberto() : detail_tem_servidores()) ? 2 : 1);
-    if (!ilhaSocial && layout_tv_ativo() && !detail_aberto() &&
-        (vertudo_aberta() ? vertudo_cabecalho_b8() : tela == TELA_BIBLIOTECA)) biblioteca_ancorar_relogio();
+    if (cabecalhoTv == ILHA_POS_BIBLIOTECA) biblioteca_ancorar_relogio();
     detail_relogio_ancorar();
     // O painel de Salvos que nasceu da pilula recolhe para ela (o retangulo
     // do quadro anterior) e, enquanto esta na tela, a cobre.

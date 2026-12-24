@@ -133,10 +133,10 @@ static void testarPinSeletor(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, c
       perfilsel_desenhar(gAgora);
     }
     unsigned char pap[3], ink[3], above5[3], above4[3];
-    px(930, 702, pap);
+    px(930, 575, pap);   /* PIN do Fluxo 00: a tecla 5 em 960x598 */
     assert(pap[0] > 235 && pap[1] > 235 && pap[2] > 235);
     ink[0] = ink[1] = ink[2] = 255;
-    for (int gy = 687; gy <= 717; gy++) {
+    for (int gy = 583; gy <= 613; gy++) {
       for (int gx = 949; gx <= 971; gx++) {
         unsigned char c[3];
         px(gx, gy, c);
@@ -144,8 +144,8 @@ static void testarPinSeletor(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, c
       }
     }
     assert(ink[0] < 90 && ink[1] < 90 && ink[2] < 90);
-    px(960, 648, above5);
-    px(846, 648, above4);
+    px(960, 552, above5);
+    px(846, 552, above4);
     assert(abs((int)above5[0] - (int)above4[0]) <= 12);
     snprintf(nome, sizeof nome, "c2_seletor_pin_%s", suf);
     salvarPng(dir, nome);
@@ -159,7 +159,7 @@ static void testarPinSeletor(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, c
       perfilsel_teste_f01_f02("Ana", 4, 1, 2, 4);
       perfilsel_desenhar(gAgora);
     }
-    px(930, 702, pap);
+    px(930, 575, pap);   /* PIN do Fluxo 00: a tecla 5 em 960x598 */
     assert(pap[0] > 235 && pap[1] > 235 && pap[2] > 235);
     snprintf(nome, sizeof nome, "c2_seletor_pin_erro_%s", suf);
     salvarPng(dir, nome);
@@ -239,7 +239,7 @@ static void testarContinuarF06F07(SDL_Window *win, GLuint t0, GLuint t1, GLuint 
 
 static int contarBarraBranca(void) {
   int br = 0;
-  for (int y = 230; y <= 360; y++) {
+  for (int y = 230; y <= 335; y++) {   /* acima do botao "Ocultar" */
     int row = 0;
     for (int x = 1280; x <= 1480; x += 2) {
       unsigned char c[3];
@@ -505,8 +505,8 @@ static void testarIlhaG09I04I07(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2
   /* G09 AV_CRASH (2 acoes) */
   memset(&m, 0, sizeof m);
   snprintf(m.kicker, sizeof m.kicker, "%s", "Aviso");
-  snprintf(m.titulo, sizeof m.titulo, "%s", "O app fechou sozinho da última vez");
-  snprintf(m.texto, sizeof m.texto, "%s", "Você pode enviar o último registro para ajudar a corrigir o problema.");
+  snprintf(m.titulo, sizeof m.titulo, "%s", "O Nuvio fechou de repente");
+  snprintf(m.texto, sizeof m.texto, "%s", "Enviar o registro ajuda a encontrar a causa. Ele some sozinho em 30 dias.");
   m.cabecalho = 1; m.nBotoes = 2; m.focoInicial = 0;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", "Agora não");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", "Enviar registro");
@@ -522,25 +522,50 @@ static void testarIlhaG09I04I07(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2
   m.cabecalho = 1; m.nBotoes = 3; m.focoInicial = 1;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", "Responder");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", "Agora não");
-  snprintf(m.botao[2], sizeof m.botao[2], "%s", "Não receber mais enquetes");
+  snprintf(m.botao[2], sizeof m.botao[2], "%s", "Sem enquetes");
   memset(&ex, 0, sizeof ex);
   ex.chave = "enquete:v1"; ex.tipo = ILHA_ACENTO; ex.texto = m.kicker; ex.ms = 10000u; ex.abrir = 1;
   rodarIlhaCaso(win, t0, t1, t2, &ex, &m, 1, "i04_enquete", dir);
 
-  /* I07 Juntos ("De Sam", foco inicial Agora nao = 1) */
+  /* I07 Juntos ("De Sam", foco inicial Agora nao = 0, a esquerda) */
   memset(&m, 0, sizeof m);
   snprintf(m.kicker, sizeof m.kicker, "%s", "Juntos");
-  snprintf(m.titulo, sizeof m.titulo, "%s", "The Martian");
-  snprintf(m.texto, sizeof m.texto, "%s", "Quer assistir este episódio agora?");
+  snprintf(m.titulo, sizeof m.titulo, "%s", "Assistir Arrival juntos?");
+  snprintf(m.texto, sizeof m.texto, "%s", "Cada pessoa assiste na própria conta. Se sua fonte for outra versão, o Nuvio avisa.");
   snprintf(m.rostoNome, sizeof m.rostoNome, "%s", "Sam");
-  m.nBotoes = 2; m.focoInicial = 1;
-  snprintf(m.botao[0], sizeof m.botao[0], "%s", "Entrar");
-  snprintf(m.botao[1], sizeof m.botao[1], "%s", "Agora não");
+  m.nBotoes = 2; m.focoInicial = 0;
+  snprintf(m.botao[0], sizeof m.botao[0], "%s", "Agora não");
+  snprintf(m.botao[1], sizeof m.botao[1], "%s", "Entrar");
   memset(&ex, 0, sizeof ex);
   ex.chave = "juntos:c:1"; ex.tipo = ILHA_ACENTO; ex.texto = "Convite"; ex.rostoNome = "Sam"; ex.ms = 10000u; ex.abrir = 1;
-  rodarIlhaCaso(win, t0, t1, t2, &ex, &m, 1, "i07_juntos", dir);
+  rodarIlhaCaso(win, t0, t1, t2, &ex, &m, 0, "i07_juntos", dir);
 
   printf("G09 + I04 + I07 render OK\n");
+}
+
+/* I09 (JbHzy): a Pergunta da chave da API, com os renderers de ajustes.c. */
+static void testarI09(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const char *dir) {
+  valor[AJ_IDIOMA] = IDIOMA_PT + 1;
+  valor[AJ_TEMA] = 0;
+  valor[AJ_ANIM] = 0;
+  byokEditorProv = SENSE_BYOK_GEMINI;
+  byokEditorFoco = 0;
+  byokEditorQrAtivo = 0;
+  byokEditorMsg[0] = 0;
+  byokEditorAberto = 1;
+  for (int vidro = 1; vidro >= 0; vidro--) {
+    valor[AJ_VIDRO] = vidro == 0;
+    for (int f = 0; f < 8; f++) {
+      tick(25);
+      quadroIni();
+      desenhaFundoRico(t0, t1, t2, 0.9f);
+      byokEditorDesenhar();
+      if (f < 7) SDL_GL_SwapWindow(win);
+    }
+    salvarPng(dir, vidro ? "i09_chave_glass" : "i09_chave_solido");
+    SDL_GL_SwapWindow(win);
+  }
+  byokEditorAberto = 0;
 }
 
 static void testarB7KeyPin(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const char *dir) {
@@ -699,6 +724,7 @@ int main(void) {
   testarG01eB3(win, t0, t1, t2, outDir);
   testarIlhaG09I04I07(win, t0, t1, t2, outDir);
   testarG07(win, t0, t1, t2, outDir);
+  testarI09(win, t0, t1, t2, outDir);
   testarB7KeyPin(win, t0, t1, t2, outDir);
   for (int vidro = 0; vidro <= 1; vidro++)
     testarB14DiarySync(win, t0, t1, t2, outDir, vidro);
@@ -708,7 +734,7 @@ int main(void) {
     valor[AJ_IDIOMA] = IDIOMA_PT + 1;
     valor[AJ_TEMA] = 0;
     valor[AJ_ANIM] = 0;
-    GfxRect errBox = modal21_p5_destino_pergunta(244.0f);
+    GfxRect errBox = modal21_p5_destino_pergunta(285.0f);
     for (int vidro = 0; vidro <= 1; vidro++) {
       valor[AJ_VIDRO] = vidro;
       quadroIni();
@@ -825,9 +851,9 @@ int main(void) {
     assert(farol_gosto_top(FG_DIM_GENERO, tops, 4) > 0);
     farolgostoui_abrir_zerar();
     assert(farolgostoui_aberto() && farolgostoui_foco() == 1);
-    SDL_Event kLeft = mkKey(SDL_KEYDOWN, SDLK_LEFT);
+    SDL_Event kRight = mkKey(SDL_KEYDOWN, SDLK_RIGHT);   // Fluxo 09 G12: [Cancelar][Zerar gosto]
     SDL_Event kOk = mkKey(SDL_KEYDOWN, SDLK_RETURN);
-    farolgostoui_evento(&kLeft);
+    farolgostoui_evento(&kRight);
     assert(farolgostoui_foco() == 0);
     farolgostoui_evento(&kOk);
     for (int w = 0; w < 200 && farolsinal_teste_trabalho(); w++) SDL_Delay(5);
