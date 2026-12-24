@@ -516,7 +516,9 @@ static void exLinhaCand(const AudioExtCand *c, float x, float y, float w, float 
     if (st && st->rotulo[0]) {
       float lw = tw - (float)ln.w - 18.0f;
       if (lw > 60.0f) {
-        TxtLinha lr = txt_linha_corta(TXT_ILHA_GENERO, st->rotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, lw);
+        char dito[192];
+        extNomeLinha(st->rotulo, dito, sizeof dito);
+        TxtLinha lr = txt_linha_corta(TXT_ILHA_GENERO, dito, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, lw);
         txt_desenhar_alpha(lr, tx + tw - (float)lr.w, ty + (float)(ln.h - lr.h) * 0.5f, ds);
       }
     } }

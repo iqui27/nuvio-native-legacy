@@ -1181,7 +1181,7 @@ static const char *semDecorativoSemGlifo(TTF_Font *fonte, TTF_Font *alt, TTF_Fon
   const unsigned char *p = (const unsigned char *)s;
   size_t k = 0;
   int algum = 0, tirou = 0;
-  for (; *p; p++) if (*p >= 0x80) { algum = 1; break; }
+  for (; *p; p++) if (*p >= 0x80 || *p < 0x20) { algum = 1; break; }
   if (!algum) return s;
   // Linha maior que o buffer: fica como esta. Cortar texto visivel para caber
   // num buffer meu seria trocar um defeito visual por perda de informacao.
@@ -1192,6 +1192,9 @@ static const char *semDecorativoSemGlifo(TTF_Font *fonte, TTF_Font *alt, TTF_Fon
     Uint32 cp = decodifica(p, &n);
     int tirar = 0, falta = 0;
     char comum = 0;
+    // A line break or tab inside a single line (add-on names bring them) has no
+    // glyph and came out as the .notdef box: it is a space here.
+    if (cp < 0x20) { dst[k++] = ' '; tirou = 1; p += n; continue; }
     if (cp >= 0x80)
       falta = cp >= 0x10000 || (!TTF_GlyphIsProvided(fonte, (Uint16)cp) &&
                                 !(alt && TTF_GlyphIsProvided(alt, (Uint16)cp)) &&
