@@ -33,12 +33,21 @@ void plrui_material_s(GfxRect r, float raioPx, int modal, float a, int semSombra
   if (ajustes_vidro()) {
     if (!semSombra) gfx_rect((GfxRect){ r.x - 20.0f, r.y - 6.0f, r.w + 40.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
              1.0f, 0, 0, 0.5f, 0, 0, 0, 0.36f * a);
-    if (layout_tv_ativo()) gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
-    else gfx_vidro_material(r, raio, modal ? GFX_VIDRO_DENS_MODAL : GFX_VIDRO_DENS, a);
+    if (layout_tv_ativo()) {
+      gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+      // $glass-modal e neutro: sem esta camada o desfoque sai azulado.
+      if (modal) plrui_folha_leitura(r, raioPx, a);
+    } else gfx_vidro_material(r, raio, modal ? GFX_VIDRO_DENS_MODAL : GFX_VIDRO_DENS, a);
   } else {
     if (!semSombra) gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
                    0, 0, 0, 0.45f * a, r, raio * r.h, a);
-    if (layout_tv_ativo()) gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+    if (layout_tv_ativo() && modal == 2) {
+      gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), a);
+      gfx_anel(r, raio, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
+    } else if (layout_tv_ativo()) {
+      gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+      if (modal) plrui_folha_leitura(r, raioPx, a);
+    }
     else gfx_cor(r, raio, 0.082f, 0.086f, 0.102f, a);
   }
 }
@@ -459,6 +468,18 @@ void plrui_barra_marcas(float x, float y, float w, int foco, const float *marcas
     gfx_cor((GfxRect){ mx - 1.25f, yy - 3.0f, 2.5f, h + 6.0f }, 0.5f, 0.91f, 0.776f, 0.502f, 0.90f * a);
     gfx_icone((GfxRect){ mx - 6.0f, yy - 16.0f, 12.0f, 12.0f }, "pl_star-f", 0.91f, 0.776f, 0.502f, 0.92f * a);
   }
+}
+
+void plrui_folha_leitura(GfxRect r, float raioPx, float a) {
+  float raio;
+  if (a <= 0.002f || r.w <= 0.0f || r.h <= 0.0f || gfx_efeitos_leves() || gfx_efeitos_minimos()) return;
+  raio = fminf(0.5f, raioPx / r.h);
+  if (!ajustes_vidro()) {   // no Solido fica so a luz do canto (F11-03, F11-24)
+    gfx_luz_canto(r, raio, 0, 0, r.w * 0.8f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.04f * a);
+    return;
+  }
+  gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * a);
+  gfx_luz_canto(r, raio, 0, 0, r.w * 0.8f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.07f * a);
 }
 
 void plrui_trilho(GfxRect r, float frac, float cr, float cg, float cb, float a) {

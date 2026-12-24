@@ -1763,6 +1763,18 @@ void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
 int plrilha_direita(void) { return 1; }
 void plrilha_pedir(const PlrIlhaPedido *p) { (void)p; }
 int plrilha_rect(GfxRect *r) { (void)r; return 0; }
+int plrilha_fim_atual(char *o, size_t n) { if (o && n) o[0] = 0; return 0; }
+float gfx_opacidade_grupo = 1.0f;
+float modal21_botao_largura(const char *s, const char *ic) { (void)ic; return s ? (float)strlen(s) * 8.0f + 48.0f : 56.0f; }
+float modal21_botao(GfxRect r, const char *s, const char *ic, int f, int e, float a) {
+  (void)s; (void)ic; (void)f; (void)e; (void)a; return r.w;
+}
+float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
+}
+float txt_bloco_centro_bruto(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
+}
 void plrui_anel(float cx, float cy, float d, int c, Uint32 ag, float a) { (void)cx; (void)cy; (void)d; (void)c; (void)ag; (void)a; }
 void plrui_decimal(char *s) { (void)s; }
 float plrui_kicker(const char *s, float x, float y, int r, int g, int b, float a) { (void)s; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; return 100.0f; }

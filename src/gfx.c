@@ -5968,8 +5968,8 @@ static GfxMatPerfil matPerfilTv(int papel) {
       return (GfxMatPerfil){
         GFX_MAT_MODAL, GFX_VIDRO_PAINEL, 0,
         0.075f, 0.082f, 0.106f, 0.72f, 0.80f,
-        0.86f, 0.90f, 0.68f,
-        0.094f, 0.102f, 0.122f, 0.84f,   // #181A1F
+        0.86f, 0.90f, 0.90f,             // sobre o video nao ha desfoque: so a placa protege o texto
+        0.094f, 0.102f, 0.122f, 1.00f,   // #181A1F, sempre opaca
         0.105f, 0.80f, 0.88f,
         0.055f, 0.08f, 1.08f, 0.28f, 0.16f
       };
@@ -6006,7 +6006,7 @@ static GfxMatPerfil matPerfilTv(int papel) {
         GFX_MAT_ILHA, GFX_VIDRO_ILHA, 0,
         0.067f, 0.075f, 0.094f, 0.62f, 0.72f,
         0.78f, 0.84f, 0.65f,
-        0.071f, 0.075f, 0.086f, 0.78f,   // #121316
+        0.071f, 0.075f, 0.086f, 1.00f,   // #121316, sempre opaca
         0.115f, 0.76f, 0.86f,
         0.055f, 0.10f, 1.12f, 0.32f, 0.14f
       };
