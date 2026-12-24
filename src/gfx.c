@@ -2556,6 +2556,8 @@ static GLuint texAtual = 0;
 static void desfEsquecerFonte(GLuint tex);
 static void vidroEsquecerFonte(GLuint tex);
 static void briEsquecerFonte(GLuint tex);
+static void salaEsquecer(GLuint tex);
+static void salaAssar(void);
 void gfx_tex_esquecer(GLuint tex) {
   if (tex == 0 || texAtual == tex) texAtual = 0;
   // Textura de arte que vai ser destruida: a copia desfocada dela deixa de
@@ -2569,6 +2571,7 @@ void gfx_tex_esquecer(GLuint tex) {
   // O mesmo para a copia do brilho do foco (M6): o nome reciclado traria a
   // elipse da arte antiga.
   if (tex) briEsquecerFonte(tex);
+  if (tex) salaEsquecer(tex);
 }
 
 GLuint gfx_tex_rgba_criar(int w, int h, const unsigned char *rgba) {
@@ -4963,6 +4966,7 @@ static void ambAssar(void) {
 }
 
 void gfx_ambiente_preparar(void) {
+  salaAssar();
   if (nv_ambiente_forca <= 0.003f || efeitosMinimos || snapAtivo || !ambPreparar()) return;
   ambAssar();
 }
@@ -7976,34 +7980,52 @@ void gfx_projecao(GfxRect r, GLuint tex, float a) {
   gfx_tex_aspect_atual = 0.0f;
   gfx_rect(r, tex, GFX_SALA, 1.0f, 0, 0, 0.0f, 1, 1, 1, a);
 }
+// O ASSADO MORA ANTES DO CLEAR (gfx_ambiente_preparar), um quadro atrasado.
+// MEDIDO na C9 (24/12/2026): assado no meio do quadro, a GPU de ladrilhos grava
+// e rele a tela, e depois de algumas fileiras a Home ficava presa em 20-30 fps
+// (48 sem ele). Tres alvos em rodizio: nunca escreve no que a tela ainda le.
+#define SALA_ALVOS 3
+static GfxMini salaAlvo[SALA_ALVOS];
+static int salaAtual = -1, salaPede;
+static float salaK[10], salaFeito[10];
+static GLuint salaTex[2], salaTexFeito[2];
+static void salaAssar(void) {
+  if (!salaPede) return;
+  salaPede = 0;
+  int n = (salaAtual + 1) % SALA_ALVOS;
+  GfxMini *m = &salaAlvo[n];
+  if (!gfx_mini_alvo(m, 240, 135)) return;
+  const GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+  float g = gfx_opacidade_grupo, aspAnt = gfx_tex_aspect_atual; GLfloat clear[4];
+  glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+  gfx_opacidade_grupo = 1.0f;
+  gfx_mini_comecar(m, 0, 0, 240.0f / NV_TELA_W);
+  gfxG4c[0][0] = salaTex[1] ? salaK[7] : 0.0f; gfxG4c[0][1] = salaTex[0] ? salaK[6] : 0.0f;
+  memcpy(gfxG4p, salaK, 4 * sizeof *salaK);
+  camTexB = salaTex[0] ? salaTex[0] : salaTex[1]; camAspB = salaK[4]; camAlfaB = 1.0f;
+  gfx_tex_aspect_atual = salaK[5];
+  gfxBlend(0);
+  gfx_rect(tela, salaTex[1] ? salaTex[1] : salaTex[0], GFX_SALA, 0, salaK[8], salaK[9], 0.0f, 1, 1, 1, 1);
+  gfxBlend(1);
+  gfx_mini_terminar();
+  gfx_opacidade_grupo = g; gfx_tex_aspect_atual = aspAnt;
+  glClearColor(clear[0], clear[1], clear[2], clear[3]);
+  memcpy(salaFeito, salaK, sizeof salaFeito); memcpy(salaTexFeito, salaTex, sizeof salaTexFeito);
+  salaAtual = n; diagSala++;
+}
+static void salaEsquecer(GLuint tex) { if (tex == salaTex[0] || tex == salaTex[1]) salaPede = 0; }
 void gfx_sala_fundo(const float topo[3], float queda, const GLuint tex[2], const float asp[2],
                     const float a[2], float cx, float cy) {
-  static GfxMini alvo;
-  static float ant[12]; static GLuint antTex[2]; static int pronto;
   const GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-  float k[12] = { topo[0], topo[1], topo[2], queda, asp[0], asp[1], a[0], a[1], cx, cy, 0, 0 };
-  int mudou = !pronto || !alvo.tex || tex[0] != antTex[0] || tex[1] != antTex[1];
-  for (int i = 0; i < 10 && !mudou; i++) mudou = fabsf(k[i] - ant[i]) > 0.0008f;
+  float k[10] = { topo[0], topo[1], topo[2], queda, asp[0], asp[1], a[0], a[1], cx, cy };
+  int mudou = salaAtual < 0 || tex[0] != salaTexFeito[0] || tex[1] != salaTexFeito[1];
+  for (int i = 0; i < 10 && !mudou; i++) mudou = fabsf(k[i] - salaFeito[i]) > 0.002f;
+  if (mudou) { memcpy(salaK, k, sizeof k); salaTex[0] = tex[0]; salaTex[1] = tex[1]; salaPede = 1; }
+  if (salaAtual < 0 || !salaAlvo[salaAtual].tex) return;   // 1o quadro: fica o degrade que ja esta pendente
   dinPendente = dinAdiado = 0; ambPendente = 0; ambIntacta = 0;   // cobre a tela, opaco
-  if (mudou && gfx_mini_alvo(&alvo, 240, 135)) {
-    diagSala++;
-    float g = gfx_opacidade_grupo;
-    gfx_opacidade_grupo = 1.0f;
-    gfx_mini_comecar(&alvo, 0, 0, 240.0f / NV_TELA_W);
-    gfxG4c[0][0] = tex[1] ? a[1] : 0.0f; gfxG4c[0][1] = tex[0] ? a[0] : 0.0f;
-    memcpy(gfxG4p, k, 4 * sizeof *k);
-    camTexB = tex[0] ? tex[0] : tex[1]; camAspB = asp[0]; camAlfaB = 1.0f;
-    gfx_tex_aspect_atual = asp[1];
-    gfx_rect(tela, tex[1] ? tex[1] : tex[0], GFX_SALA, 0, cx, cy, 0.0f, 1, 1, 1, 1);
-    gfx_tex_aspect_atual = 0.0f;
-    gfx_mini_terminar();
-    gfx_opacidade_grupo = g;
-    memcpy(ant, k, sizeof ant); antTex[0] = tex[0]; antTex[1] = tex[1]; pronto = 1;
-  }
-  if (!alvo.tex) return;
   gfx_tex_aspect_atual = 0.0f;
   ESC_REAL_INI();
-  gfx_rect(tela, alvo.tex, GFX_SNAP, 0, 1.0f, 1.0f, 0.0f, 0, 0, 0, 1.0f);
+  gfx_rect(tela, salaAlvo[salaAtual].tex, GFX_SNAP, 0, 1.0f, 1.0f, 0.0f, 0, 0, 0, 1.0f);
   ESC_REAL_FIM();
 }
 
