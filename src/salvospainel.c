@@ -4575,11 +4575,12 @@ void spainel_evento(const SDL_Event *e) {
   }
   if (ehBack) {
     // D1: Voltar com a faixa expandida RECOLHE e devolve o foco a origem;
-    // so com a faixa recolhida ele fecha a Dock.
-    if (faixaExpandida || (temAbas() && foco == SP_FOCO_ABAS)) {
+    // so com a faixa recolhida ele fecha a Dock. Aba sem linha e sem barra
+    // (Avisos vazio) nao tem origem: ali Voltar fecha, ou o foco ficaria preso.
+    if ((faixaExpandida || (temAbas() && foco == SP_FOCO_ABAS)) && (nVisiveis() > 0 || temBarra())) {
       faixaExpandida = 0; editLapis = 0; focoTitulo = 0;
       if (nVisiveis() > 0) foco = 0;
-      else if (temBarra()) { foco = SP_FOCO_BARRA; if (barraFoco >= nChips()) barraFoco = 0; }
+      else { foco = SP_FOCO_BARRA; if (barraFoco >= nChips()) barraFoco = 0; }
       return;
     }
     spainel_fechar(); return;

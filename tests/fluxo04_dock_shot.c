@@ -708,6 +708,15 @@ static void cenas(int argc, char **argv) {
   CENA("h0Mdxf") { padrao(); avisos_shot_semear(2); abrir(SP_ABA_AVISOS, 0); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); tecla(SDLK_RIGHT); foto("h0Mdxf"); }
   CENA("iPrQm") { padrao(); avisos_shot_semear(2); abrir(SP_ABA_AVISOS, 4); tecla(SDLK_RETURN); foto("iPrQm"); material(1, 0); foto("x-iPrQm-vidro"); material(0, 0); tecla(SDLK_ESCAPE); }
   CENA("yesP5") { padrao(); avisos_shot_semear(3); abrir(SP_ABA_AVISOS, 0); tecla(SDLK_MENU); foto("yesP5"); tecla(SDLK_ESCAPE); assentar(60); }
+  // Aba sem linha e sem barra: o foco nas abas nao tem para onde voltar, entao Voltar fecha a Dock.
+  // Com avisos, o primeiro Voltar devolve o foco a lista e so o segundo fecha.
+  CENA("voltar-abas") {
+    padrao(); avisos_shot_semear(0); abrir(SP_ABA_AVISOS, 0); foco = SP_FOCO_ABAS; faixaExpandida = 1;
+    assert(nVisiveis() == 0 && !temBarra()); tecla(SDLK_ESCAPE); assert(!spainel_aberto()); assentar(60);
+    padrao(); avisos_shot_semear(2); abrir(SP_ABA_AVISOS, 0); foco = SP_FOCO_ABAS; faixaExpandida = 1;
+    tecla(SDLK_ESCAPE); assert(spainel_aberto() && foco == 0); tecla(SDLK_ESCAPE); assert(!spainel_aberto()); assentar(60);
+    puts("voltar-abas ok");
+  }
   // Agenda
   CENA("YLor7") { padrao(); abrir(SP_ABA_AGENDA, 0); foto("YLor7"); material(1, 0); foto("rIQOP"); material(0, 0); }
   CENA("BVFzv") { padrao(); agCena(1); abrir(SP_ABA_AGENDA, 0); foto("BVFzv"); }
