@@ -9593,6 +9593,7 @@ int gfx_mini_alvo(GfxMini *m, int w, int h) {
   return 1;
 }
 int gfx_mini_ativo(void) { return miniAtiva; }
+static int miniManter;
 void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc) {
   if (!m->fbo || miniAtiva || esc <= 0.0f) return;
   // O fundo pendente (luz, Frost adiado, fundo da Dinamica) e da TELA: sai
@@ -9606,7 +9607,7 @@ void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc) {
   glDisable(GL_SCISSOR_TEST);
   recorteAtivo = 0;
   glClearColor(0, 0, 0, 0);
-  glClear(GL_COLOR_BUFFER_BIT);
+  if (!miniManter) glClear(GL_COLOR_BUFFER_BIT);
   // A miniatura e uma tela REAL de 1920x1080 reduzida: dentro dela nao ha
   // camada ampliada (escala.h), venha de onde vier quem a desenha.
   miniEscAnt = escAtiva; escAtiva = 1.0f;
@@ -9617,6 +9618,11 @@ void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc) {
   uTelaH = y0 + (float)m->h / esc;
   glViewport((GLint)(-x0 * esc), 0, (GLsizei)(uTelaW * esc + 0.5f), (GLsizei)(uTelaH * esc + 0.5f));
   GFX_OUTRO_FIM();
+}
+void gfx_mini_retomar(GfxMini *m, float x0, float y0, float esc) {
+  miniManter = 1;
+  gfx_mini_comecar(m, x0, y0, esc);
+  miniManter = 0;
 }
 void gfx_mini_terminar(void) {
   if (!miniAtiva) return;
