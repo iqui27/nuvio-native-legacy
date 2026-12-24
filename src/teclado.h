@@ -172,6 +172,13 @@ int  teclado_painel_furo(float *x, float *y, float *w, float *h);
 // segunda, e nao age duas vezes sobre o mesmo OK.
 enum { TECLADO_NADA = 0, TECLADO_PRONTO, TECLADO_CANCELOU };
 int  teclado_resultado(void);
+// O CAMPO PELO COMPANION (celular ja pareado). _id: numero desta abertura, 0 sem
+// teclado, em campo que nao aceita celular (teclado_segredo) ou em PIN, que so
+// entra pelo controle da TV. _receber: o texto inteiro do campo; `pronto` conclui
+// como o OK. 0 = o campo ja nao e aquele, ou `pronto` com valor que ele nao aceita.
+int  teclado_campo_id(void);
+void teclado_campo_info(char *titulo, size_t nT, char *dica, size_t nD, int *senha, int *max);
+int  teclado_campo_receber(int id, const char *t, int pronto);
 // O que foi digitado. Continua valido depois de teclado_resultado(); so a
 // proxima abertura o zera.
 const char *teclado_texto(void);

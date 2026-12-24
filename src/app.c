@@ -27,6 +27,8 @@
 #include "travarede.h"
 #include "travaui.h"
 #include "companion.h"
+#include "js.h"
+#include "iptvfontes.h"
 #include "companionui.h"
 #include "grupo.h"
 #include "grupoui.h"
@@ -8790,6 +8792,7 @@ static void compListaPor(char itens[][COMP_TRACK_MAX], int cap, const char *s) {
   }
 }
 
+#include "companion_cofre.inc"
 static void companionPublicarEstado(void) {
   CompEstadoTela st;
   memset(&st, 0, sizeof st);
@@ -8820,6 +8823,7 @@ static void companionPublicarEstado(void) {
   }
 
   companionAcento(&st);
+  compCofreCampo(&st);
 
   if (companionui_busca_ativa()) {
     compCopiar(st.tela, sizeof st.tela, "busca");
@@ -9457,6 +9461,7 @@ static void companionPasso(float dt, Uint32 agora) {
     }
     while (companion_pegar_cmd(&cmd))
       companionExecutarCmd(&cmd, agora);
+    compCofrePasso();
   }
 
   if (!companionui_aberta()) {

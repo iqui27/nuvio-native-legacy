@@ -304,6 +304,7 @@ static int   nativo, nativoPend;   // NSAlert sheet pending / on screen
 #endif
 static char  tituloAtual[96], dicaAtual[160];
 static int   celRecebido;
+static int   aberturas;    // numero da abertura atual (teclado_campo_id)
 // SENHA (#216): o campo mostra pontos, nunca o texto. A modal fica na tela e
 // a tela vira foto.
 static int   mascarar, tipoIme, aceitaUtf8, abriuComValor;
@@ -726,6 +727,7 @@ static void abrirCom(const char *titulo, const char *dica, int max,
   folhaDireita = folhaDireitaPend == 1; folhaTv = folhaDireitaPend == TECLADO_FOLHA_TV; folhaDireitaPend = 0;
   teMontar(0);
   aberto = 1;
+  if (++aberturas <= 0) aberturas = 1;
   fileira = 0; coluna = 0; colunaAntes = 0;
   voltaF = voltaC = 0; barraAntes = -1;
   medido = 0;
@@ -1473,6 +1475,37 @@ static void aplicar(void) {
   // confirm an empty value when they opened empty. Pairing remains nonempty.
   if (n < 1 && !abriuComValor && !confirmarVazio && !(fluxo00 && semCel)) return;
   fechar(TECLADO_PRONTO);
+}
+
+int teclado_campo_id(void) {
+  const char *a = alfa();
+  if (!aberto || semCel || ehSegredo) return 0;
+  if (ehSenha && a[strspn(a, "0123456789")] == 0) return 0;   // PIN
+  return aberturas;
+}
+void teclado_campo_info(char *titulo, size_t nT, char *dica, size_t nD, int *senha, int *max) {
+  snprintf(titulo, nT, "%s", tituloAtual[0] ? i18n(tituloAtual) : "");
+  snprintf(dica, nD, "%s", dicaAtual[0] ? i18n(dicaAtual) : "");
+  *senha = ehSenha || mascarar;
+  *max = maxCharsN > 0 ? maxCharsN : maxN;
+}
+int teclado_campo_receber(int id, const char *t, int pronto) {
+  if (!id || id != teclado_campo_id() || !t) return 0;
+  st_fechar(ST_TECLADO);
+  celb_fechar_dono(CELB_TECLADO);
+  definirDoSistema(t);
+  celRecebido = 1;
+  if (!modoF06) { fileira = nFileiras - 1; coluna = colunaPronto(); }
+#ifdef NV_TOUCH_UI
+  if (teTelefoneIme()) tePhoneFoco = TE_P_PRONTO;
+#endif
+#ifdef NV_DESKTOP_UI
+  deCaret = deAncora = n;
+#endif
+  if (!pronto) return 1;
+  if (modoF06 ? !confirmarVazio && !teF06TemTexto(texto) : n < 1 && !abriuComValor && !confirmarVazio) return 0;
+  if (modoF06) fecharF06(TECLADO_PRONTO); else fechar(TECLADO_PRONTO);
+  return 1;
 }
 
 // Accents, IME and emoji reach free-text fields (both cases and a space);

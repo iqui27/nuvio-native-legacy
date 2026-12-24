@@ -4616,3 +4616,43 @@ int g5ui_camada_bloqueante(void){
   if(!strcmp(screen,"fontes-gerenciar")&&sources_remove>=0)return 1;
   return 0;
 }
+
+static int gv_cel_item(char *dst,size_t cap,size_t *w,int i,const char *id,const char *nome){
+  char e[256],m[320],um[640],buf[160];EdremotoCanalEdicao ed;
+  int tem=edremoto_obter_edicao(id,&ed);
+  gv_json_esc(e,sizeof e,id);
+  gv_json_esc(m,sizeof m,guia_nome_tela(tem&&ed.nome[0]?ed.nome:nome,buf,sizeof buf));
+  int k=snprintf(um,sizeof um,"%s[\"%s\",\"%s\",%d,%d]",*w?",":"",e,m,tem&&ed.oculto,guia_canal_numero(i));
+  if(k<0||k>=(int)sizeof um)return 1;          /* um canal impossivel nao trava a lista */
+  if(*w+(size_t)k>=cap)return 0;
+  memcpy(dst+*w,um,(size_t)k+1);*w+=(size_t)k;
+  return 1;
+}
+int g5ui_celular_lista(int de,char *dst,size_t cap){
+  static char ord[64][96];
+  const char *id,*nome;size_t w=0;int n=0,cabe=1,no=edremoto_ordem(ord,64);
+  if(!dst||!cap)return 0;
+  dst[0]=0;
+  guia_preparar_busca();
+  for(int o=0;o<no;o++)for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
+    if(!guia_canal_campos(i,&id,&nome,NULL,NULL,NULL)||!id||strcmp(id,ord[o]))continue;
+    if(n++>=de&&cabe)cabe=gv_cel_item(dst,cap,&w,i,id,nome);
+    break;
+  }
+  for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
+    int o=0;
+    if(!guia_canal_campos(i,&id,&nome,NULL,NULL,NULL)||!id||!id[0])continue;
+    while(o<no&&strcmp(id,ord[o]))o++;
+    if(o<no)continue;
+    if(n++>=de&&cabe)cabe=gv_cel_item(dst,cap,&w,i,id,nome);
+  }
+  return n;
+}
+int g5ui_celular_aplicar(const char *lote){
+  int temp=0,ok;
+  if(!edremoto_ativo()){char cod[16];time_t exp=0;temp=edremoto_gerar_codigo(cod,sizeof cod,&exp);}
+  ok=edremoto_aplicar_lote(lote,1);
+  if(temp)edremoto_encerrar();
+  if(ok){gv_snap_force=1;dirty=1;}
+  return ok;
+}

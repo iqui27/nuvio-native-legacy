@@ -37,6 +37,7 @@ const LIMITES_TV = {
   cmdJanelaMs: 1000,
   cmdPorS: 15,
   textoPorS: 25,
+  cofrePorS: 6,
   posTickFolgaS: 5,
 };
 
@@ -88,6 +89,16 @@ function limparPoster(v) {
 
 function limparCor(v) {
   return typeof v === "string" && /^[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : "";
+}
+
+// Envelope cifrado entre celular e TV (src/compcofre.h): aqui so se confere a forma.
+const limparChave = (v) => (typeof v === "string" && /^[A-Za-z0-9+/]{43}=$/.test(v) ? v : "");
+
+function limparEnvelope(m) {
+  const k = limparChave(m.k);
+  if (!k || typeof m.n !== "string" || !/^[A-Za-z0-9+/]{32}$/.test(m.n)) return null;
+  if (typeof m.c !== "string" || m.c.length > 7600 || !/^[A-Za-z0-9+/]{24,}={0,2}$/.test(m.c)) return null;
+  return { k, n: m.n, c: m.c };
 }
 
 function limparLinkLb(v) {
@@ -148,6 +159,12 @@ function estadoVazio() {
     acento: "",
     acentoTinta: "",
     acentoMarca: "",
+    chave: "",
+    campoId: 0,
+    campoTitulo: "",
+    campoDica: "",
+    campoSenha: 0,
+    campoMax: 0,
     legendas: [],
     audios: [],
     recentes: [],
@@ -330,7 +347,7 @@ export class TvLogica {
     }
     return {
       t: "presenca",
-      geracao: s.geracao,
+      geracao: s.geracaoTv ?? s.geracao,
       conectados,
       focoCelId: s.focoTeclado ? s.focoTeclado.celId : "",
       focoNome: s.focoTeclado ? s.focoTeclado.nome : "",
@@ -372,6 +389,7 @@ export class TvLogica {
     if (!b || (b.tipo !== "tv" && b.tipo !== "cel")) {
       return { ok: false, codigo: 4401, motivo: "bilhete", ...out };
     }
+    const reconectou = !!this.s;
     if (!this.s) this.inicializarBase(b);
     const s = this.s;
     if (b.tvId !== s.tvId || b.conta !== s.conta) {
@@ -382,7 +400,14 @@ export class TvLogica {
       if (this.vivos.tv) out.fechar.push({ para: "tv", codigo: 4001, motivo: "substituido" });
       this.vivos.tv = true;
       if (typeof b.nomeTv === "string" && b.nomeTv) s.nomeTv = txt(b.nomeTv, 64);
-      if (Number.isInteger(b.geracao) && b.geracao > s.geracao) s.geracao = b.geracao;
+      // A TV volta a 1 ao reiniciar. O celular precisa de uma geracao nova
+      // para que pedidos da conexao anterior continuem invalidos.
+      s.geracaoTv = Number.isInteger(b.geracao) && b.geracao > 0 ? b.geracao : 1;
+      s.geracao = Math.max(s.geracao + (reconectou ? 1 : 0), s.geracaoTv);
+      if (reconectou) {
+        s.focoTeclado = null;
+        s.estado = limparContexto(s.estado.rev + 1);
+      }
       if (b.perfil !== undefined || b.perfilNome !== undefined || b.inf !== undefined) {
         const nextPerfil = b.perfil !== undefined ? normPerfil(b.perfil) : s.perfil;
         const nextInf = b.inf !== undefined ? bit(b.inf) : s.inf;
@@ -517,6 +542,9 @@ export class TvLogica {
         case "chamar_celular":
           this.chamarCelular(m, out);
           break;
+        case "cofre":
+          this.cofreTv(m, out);
+          break;
         default:
           break;
       }
@@ -546,11 +574,12 @@ export class TvLogica {
         return out;
       }
 
-      if (m.t === "assumir_foco" || m.t === "texto" || m.t === "cmd") {
+      if (m.t === "assumir_foco" || m.t === "texto" || m.t === "cmd" || m.t === "cofre") {
         if (!this.verificarPermissaoCel(cel, m, out)) return out;
         if (m.t === "assumir_foco") this.assumirFoco(cel, m, out);
         else if (m.t === "texto") this.textoCel(cel, m, out, t);
         else if (m.t === "cmd") this.cmdCel(cel, m, out, t);
+        else if (m.t === "cofre") this.cofreCel(cel, m, out, t);
       }
     }
     return out;
@@ -576,7 +605,7 @@ export class TvLogica {
       out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
       return false;
     }
-    if (m.t === "texto" && m.geracao !== s.geracao) {
+    if ((m.t === "texto" || m.t === "cofre") && m.geracao !== s.geracao) {
       out.envios.push({ para: "cel:" + cel.celId, msg: { t: "recusado", motivo: "geracao", geracao: s.geracao } });
       out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
       return false;
@@ -620,12 +649,12 @@ export class TvLogica {
       nextEscolha !== prevEscolha || nextPin !== prevPin || nextInf !== prevInf || (nextRestrito && !prevRestrito);
     const perfilMudou = !mesmoPerfil(nextPerfil, prevPerfil);
 
-    let nextGeracao = s.geracao;
-    if (Number.isInteger(src.geracao) && src.geracao > nextGeracao) {
-      nextGeracao = src.geracao;
-    } else if (restritoMudou || perfilMudou) {
-      nextGeracao += 1;
-    }
+    const anteriorTv = s.geracaoTv ?? s.geracao;
+    const trocou = restritoMudou || perfilMudou;
+    const atualTv = Number.isInteger(src.geracao) && src.geracao > 0
+      ? src.geracao : anteriorTv + (trocou ? 1 : 0);
+    const nextGeracao = s.geracao + Math.max(trocou ? 1 : 0, atualTv - anteriorTv);
+    s.geracaoTv = atualTv;
 
     if (restritoMudou || perfilMudou) {
       s.focoTeclado = null;
@@ -703,6 +732,15 @@ export class TvLogica {
     const nextAcento = cor("acento");
     const nextAcentoTinta = cor("acentoTinta");
     const nextAcentoMarca = cor("acentoMarca");
+    // Chave publica da TV e o campo de texto aberto nela. Nunca o valor do campo.
+    const nextChave = src.chave !== undefined ? limparChave(src.chave) : prevEstado.chave || "";
+    const nextCampoId = src.campoId !== undefined ? int(src.campoId, 0, 2147483647, 0) : prevEstado.campoId || 0;
+    const doCampo = (c, limpa, vazio) =>
+      !nextCampoId ? vazio : src[c] !== undefined ? limpa(src[c]) : prevEstado[c] || vazio;
+    const nextCampoTitulo = doCampo("campoTitulo", (v) => txt(v, 96), "");
+    const nextCampoDica = doCampo("campoDica", (v) => txt(v, 160), "");
+    const nextCampoSenha = doCampo("campoSenha", bit, 0);
+    const nextCampoMax = doCampo("campoMax", (v) => int(v, 0, 4096, 0), 0);
     const nextLegendas =
       src.legendas !== undefined ? listaTextos(src.legendas, 20, 48) : prevEstado.legendas;
     const nextAudios = src.audios !== undefined ? listaTextos(src.audios, 20, 48) : prevEstado.audios;
@@ -746,6 +784,12 @@ export class TvLogica {
       nextAcento !== (prevEstado.acento || "") ||
       nextAcentoTinta !== (prevEstado.acentoTinta || "") ||
       nextAcentoMarca !== (prevEstado.acentoMarca || "") ||
+      nextChave !== (prevEstado.chave || "") ||
+      nextCampoId !== (prevEstado.campoId || 0) ||
+      nextCampoTitulo !== (prevEstado.campoTitulo || "") ||
+      nextCampoDica !== (prevEstado.campoDica || "") ||
+      nextCampoSenha !== (prevEstado.campoSenha || 0) ||
+      nextCampoMax !== (prevEstado.campoMax || 0) ||
       JSON.stringify(nextLegendas) !== JSON.stringify(prevEstado.legendas) ||
       JSON.stringify(nextAudios) !== JSON.stringify(prevEstado.audios) ||
       JSON.stringify(nextRecentes) !== JSON.stringify(prevEstado.recentes) ||
@@ -802,6 +846,12 @@ export class TvLogica {
       acento: nextAcento,
       acentoTinta: nextAcentoTinta,
       acentoMarca: nextAcentoMarca,
+      chave: nextChave,
+      campoId: nextCampoId,
+      campoTitulo: nextCampoTitulo,
+      campoDica: nextCampoDica,
+      campoSenha: nextCampoSenha,
+      campoMax: nextCampoMax,
       legendas: nextLegendas,
       audios: nextAudios,
       recentes: nextRecentes,
@@ -911,7 +961,7 @@ export class TvLogica {
     if (this.vivos.tv) {
       out.envios.push({
         para: "tv",
-        msg: { t: "busca_texto", geracao: s.geracao, celId: cel.celId, celNome: cel.nome, q },
+        msg: { t: "busca_texto", geracao: s.geracaoTv ?? s.geracao, celId: cel.celId, celNome: cel.nome, q },
       });
       if (atribuiu) out.envios.push({ para: "tv", msg: this.presencaTv() });
     }
@@ -927,7 +977,7 @@ export class TvLogica {
     }
     const cmd = {
       t: "cmd",
-      geracao: s.geracao,
+      geracao: s.geracaoTv ?? s.geracao,
       celId: cel.celId,
       celNome: cel.nome,
       op: m.op,
@@ -974,6 +1024,28 @@ export class TvLogica {
       if (typeof m.valor === "string" && m.valor) cmd.valor = txt(m.valor, 160);
     }
     if (this.vivos.tv) out.envios.push({ para: "tv", msg: cmd });
+  }
+
+  // Cifrado de ponta a ponta: o servidor confere quem manda e repassa, sem ler nem guardar.
+  cofreCel(cel, m, out, t) {
+    const env = limparEnvelope(m);
+    if (!env) return;
+    if (!this.vivos.tv || !this.podeTaxa(cel.celId, "cofre", LIMITES_TV.cofrePorS, t)) {
+      const motivo = this.vivos.tv ? "rapido" : "tv_off";
+      out.envios.push({ para: "cel:" + cel.celId, msg: { t: "recusado", motivo, geracao: this.s.geracao } });
+      return;
+    }
+    out.envios.push({
+      para: "tv",
+      msg: { t: "cofre", geracao: this.s.geracaoTv ?? this.s.geracao, celId: cel.celId, celNome: cel.nome, ...env },
+    });
+  }
+
+  cofreTv(m, out) {
+    const env = limparEnvelope(m);
+    const cel = typeof m.celId === "string" && Object.hasOwn(this.s.celulares, m.celId) ? this.s.celulares[m.celId] : null;
+    if (!env || !cel || !this.celVivo(cel.celId).on || !this.celElegivel(cel)) return;
+    out.envios.push({ para: "cel:" + cel.celId, msg: { t: "cofre", ...env } });
   }
 
   enviarBilheteSala(m, out) {

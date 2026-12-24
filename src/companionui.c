@@ -1140,7 +1140,7 @@ static void icone(const char *nome, float cx, float cy, float d, unsigned cor, f
 }
 
 static void privacidade(float x, float y, float w, float a) {
-  linha(TXT_VOD_16M, i18n("PINs e senhas continuam só na TV."), x,
+  linha(TXT_VOD_16M, i18n("PINs só podem ser digitados na TV."), x,
         y + NV_SP_FLOW00_CAPTION, w, NV_C_GLASS_FG_66, a);
 }
 
@@ -1372,7 +1372,7 @@ static void escopo(Camada c, float y) {
 }
 
 static const char *permissoes(void) {
-  return i18n("Este celular poderá buscar, controlar a TV, votar em grupo, escrever resenhas longas e importar do Letterboxd.");
+  return i18n("Este celular poderá buscar, controlar a TV, votar em grupo, escrever resenhas e importar do Letterboxd. Também poderá digitar, editar canais e fontes e ver o registro da TV.");
 }
 
 static void desenhar_texto_parear(const CompPareamentoInfo *pi, Camada c) {
