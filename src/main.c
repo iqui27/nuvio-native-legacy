@@ -7,6 +7,7 @@
 #include "swapint.h"
 #include "quadroc.h"
 #include "anim.h"
+#include "focovivo.h"
 #include "animdt.h"
 #include "streams.h"
 #ifdef NV_DTS_DEBUG
@@ -2559,6 +2560,7 @@ int main(int argc, char **argv) {
 #endif
     anim_dt_quadro = dt;
     anim_quadro_id++;
+    foco_toque_passo(dt);
     // Ignore startup only, not the first 21 frames of every sample: at 5 fps
     // a three-second window has only 15 frames and otherwise reports 0 ms.
     txtMsQuadro = txt_ms; txtNQuadro = txt_rasterizadas;

@@ -324,6 +324,26 @@ static float gfxCascDy(float y) {
   return gfxTr.cAmp * u * u * u;   // cubica de saida, como anim_saida
 }
 int gfx_transformado(void) { return gfxTr.on; }
+GfxTransforma gfx_transforma_ler(void) {
+  GfxTransforma t = { gfxTr.on, gfxTr.ox, gfxTr.oy, gfxTr.s, gfxTr.dx, gfxTr.dy };
+  if (!t.on) { t.ox = t.oy = t.dx = t.dy = 0.0f; t.s = 1.0f; }
+  return t;
+}
+void gfx_transforma_por(GfxTransforma t) {
+  gfxTr.on = t.on || gfxTr.cAmp != 0.0f;   // a cascata tem vida propria
+  gfxTr.ox = t.ox; gfxTr.oy = t.oy; gfxTr.s = t.s; gfxTr.dx = t.dx; gfxTr.dy = t.dy;
+}
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  // x' = tx + s*x por dentro; X = ox + (x' - ox)*S + DX por fora. Com o centro
+  // em 0, o produto cabe na mesma forma: escala S*s e deslocamento direto.
+  float tx = cx - cx * s + dx, ty = cy - cy * s + dy;
+  if (gfxTr.on) {
+    tx = gfxTr.ox + (tx - gfxTr.ox) * gfxTr.s + gfxTr.dx;
+    ty = gfxTr.oy + (ty - gfxTr.oy) * gfxTr.s + gfxTr.dy;
+    s *= gfxTr.s;
+  }
+  gfx_transformar(0.0f, 0.0f, s, tx, ty);
+}
 // GIRO DE GRUPO (gfx_girar): cos, sin e o pivo em pixels do alvo. Identidade
 // = (1, 0, 0, 0). Aplicado no vertice, depois do fator da camada.
 static float giroLayout[3];          // angulo e pivo como quem chamou pediu

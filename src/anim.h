@@ -98,6 +98,55 @@ static inline float anim_mola2(float *v, float atual, float alvo, float dt, floa
   return novo;
 }
 
+// MOLA COM AMORTECIMENTO z (estudo do dono, 24/12/2026; docs/ui-direto/MOVIMENTO.md).
+// Solucao exata: mesma posicao em 30, 60 e 120 Hz, e troca de alvo no meio do
+// caminho sem salto de posicao nem de velocidade. z < 1 passa do ponto de leve e
+// so vale onde ha contato (foco, toque, limite, confirmacao). As receitas (w e z de
+// cada gesto) sao os NV_MOTION_* e tem nome em movimento.h.
+static inline float anim_mola_z(float *v, float atual, float alvo, float dt, float w, float z) {
+  if (anim_politica_reduzida) { *v = 0.0f; return alvo; }
+  if (dt <= 0.0f || w <= 0.0f) return atual;
+  if (dt > 0.05f) dt = 0.05f;
+  float d = atual - alvo;
+  if (z >= 0.999f) {
+    float e = expf(-w * dt), b = *v + w * d, p = d + b * dt;
+    *v = (b - w * p) * e;
+    return alvo + p * e;
+  }
+  float a = z * w, wd = w * sqrtf(1.0f - z * z), e = expf(-a * dt);
+  float c = cosf(wd * dt), s = sinf(wd * dt), b = (*v + a * d) / wd;
+  *v = e * (wd * (b * c - d * s) - a * (d * c + b * s));
+  return alvo + e * (d * c + b * s);
+}
+// Igual, e assenta de vez: devolve o alvo exato quando nao ha mais o que ver.
+static inline float anim_mola_z_assenta(float *v, float atual, float alvo, float dt, float w, float z) {
+  float x = anim_mola_z(v, atual, alvo, dt, w, z);
+  if (fabsf(x - alvo) < 0.0015f && fabsf(*v) < 0.02f) { *v = 0.0f; return alvo; }
+  return x;
+}
+// O tamanho de um item que ganha ou perde o foco, 0..1 (passa um pouco de 1 ao
+// chegar e nunca ao sair). Para quem guarda o proprio vetor; as outras telas usam
+// foco_vivo_forma().
+static inline float anim_foco_forma(float *v, float atual, int focado, float dt) {
+  return anim_mola_z_assenta(v, atual, focado ? 1.0f : 0.0f, dt, (float)NV_MOTION_FOCUS_W,
+                             focado ? NV_MOTION_FOCUS_Z : 1.0f);
+}
+// CHEGAR e SAIR com relogio proprio (`seg` desde o comeco): a mesma curva da mola
+// parada, em forma fechada. Sair e duas vezes mais rapido.
+static inline float anim_curva_mola(float seg, float w) {
+  if (anim_politica_reduzida) return 1.0f;
+  if (seg <= 0.0f) return 0.0f;
+  float wt = w * seg;
+  return wt > 7.0f ? 1.0f : 1.0f - (1.0f + wt) * expf(-wt);
+}
+static inline float anim_chegar(float seg) { return anim_curva_mola(seg, (float)NV_MOTION_IN_W); }
+static inline float anim_sair(float seg)   { return anim_curva_mola(seg, (float)NV_MOTION_OUT_W); }
+// Item `i` de uma cascata: 34 ms entre um e outro, oito no maximo.
+static inline float anim_chegar_item(float seg, int i) {
+  i = i < 0 ? 0 : i > 7 ? 7 : i;
+  return anim_chegar(seg - i * (float)NV_MOTION_STAGGER_MS / 1000.0f);
+}
+
 // Reduced motion e uma politica, nao um detalhe de cada tela.
 static inline float anim_reduzida(float atual, float alvo, int reduzida) {
   return reduzida ? alvo : atual;
@@ -165,36 +214,40 @@ static inline void anim_expande(float *largura, float *rotulo, float alvo,
   }
 }
 
-// RETORNO DE BORDA: a seta que bate no fim (ultimo cartao, topo da pagina) nao
-// move o foco, e sem resposta nenhuma o controle parece ter falhado. Aqui um
-// deslocamento curto na direcao da tecla, que volta a zero com mola.
+// RESISTIR NO LIMITE: a seta que bate no fim (ultimo cartao, topo da pagina) nao
+// move o foco, e sem resposta nenhuma o controle parece ter falhado. Um impulso
+// curto na direcao da tecla (NV_MOTION_EDGE_V, uns 4 px) e a mola traz de volta.
+// `amplitude` so da o sentido: a medida e uma so no app inteiro.
 //
-// DUAS FASES, porque a anim_mola2 zera a velocidade que se afasta do alvo e
-// um "impulso" puro nao sairia do lugar: a ida persegue `alvo` (= amplitude)
-// com a mola de 1a ordem, que parte rapido como uma batida; ao chegar perto
-// o alvo vira zero e a volta e a criticamente amortecida, sem overshoot.
+// `anim_borda_erro` e outra coisa: a acao FALHOU (curtida recusada, PIN errado). Ali
+// o deslocamento tem de ser visto, e `amplitude` vale em pixels.
 //
-// Parado (x == 0 e alvo == 0) o passo sai na primeira comparacao. Com a
-// politica reduzida nao ha movimento nenhum: bater nao arma e o passo zera.
-typedef struct { float x, v, alvo; } AnimBorda;
-#define ANIM_BORDA_IDA   32.0f   // rigidez da ida: ~90% em 70 ms
-#define ANIM_BORDA_VOLTA NV_MOTION_GLIDE_W   // w da volta, o mesmo NV_MOLA2_SCROLL do deslize
+// Parado o passo sai na primeira comparacao. Com a politica reduzida nada arma.
+typedef struct { float x, v, alvo; } AnimBorda;   // alvo != 0: a ida do erro
+#define ANIM_BORDA_IDA   32.0f   // rigidez da ida do erro: ~90% em 70 ms
 static inline void anim_borda_bater(AnimBorda *b, float amplitude) {
+  if (anim_politica_reduzida) return;
+  float lado = amplitude > 0.0f ? 1.0f : -1.0f;
+  b->alvo = 0.0f;
+  if (amplitude == 0.0f || b->x * lado > 2.0f) return;   // tecla presa: um impulso por vez, nao soma
+  b->v = lado * (float)NV_MOTION_EDGE_V;
+}
+static inline void anim_borda_erro(AnimBorda *b, float amplitude) {
   if (anim_politica_reduzida) return;
   b->alvo = amplitude;
   b->v = 0.0f;
 }
 // 1 enquanto ha deslocamento a desenhar.
 static inline int anim_borda_passo(AnimBorda *b, float dt, int reduzida) {
-  if (b->x == 0.0f && b->alvo == 0.0f) return 0;
+  if (b->x == 0.0f && b->v == 0.0f && b->alvo == 0.0f) return 0;
   if (reduzida || anim_politica_reduzida) { b->x = b->v = b->alvo = 0.0f; return 0; }
   if (b->alvo != 0.0f) {
     b->x = b->x + (b->alvo - b->x) * (1.0f - expf(-ANIM_BORDA_IDA * dt));
     if (fabsf(b->x) >= fabsf(b->alvo) * 0.9f) { b->alvo = 0.0f; b->v = 0.0f; }
     return 1;
   }
-  b->x = anim_mola2(&b->v, b->x, 0.0f, dt, ANIM_BORDA_VOLTA);
-  if (fabsf(b->x) < 0.25f) { b->x = b->v = 0.0f; return 0; }
+  b->x = anim_mola_z(&b->v, b->x, 0.0f, dt, (float)NV_MOTION_EDGE_W, NV_MOTION_EDGE_Z);
+  if (fabsf(b->x) < 0.1f && fabsf(b->v) < 4.0f) { b->x = b->v = 0.0f; return 0; }
   return 1;
 }
 

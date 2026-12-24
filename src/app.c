@@ -227,6 +227,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "ajustes.h"
 #include "ajustes_ux.h"
 #include "anim.h"
+#include "focovivo.h"
 #include "diagnostico.h"
 #include "debrid.h"
 #include "fontefalha.h"
@@ -7121,6 +7122,12 @@ static int maoParada(Uint32 *ultimo, Uint32 agora) {
 
 void app_evento(const SDL_Event *e) {
   if (e->type == SDL_KEYDOWN) maoEm = SDL_GetTicks();
+  // Afundar no toque (focovivo.h): o item em foco responde no KEYDOWN, em qualquer
+  // tela, antes de um gesto ou painel abaixo poder comer a tecla.
+  if ((e->type == SDL_KEYDOWN && !e->key.repeat) || e->type == SDL_KEYUP) {
+    SDL_Keycode k = e->key.keysym.sym;
+    if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SELECT) foco_toque_tecla(e->type == SDL_KEYDOWN);
+  }
   ilha_ciclo_evento(e);
   // A janela pode parar de receber quadros antes da próxima atualização.
   if (ilha_janela_suspensa()) conquistas_aviso_suspender(1);

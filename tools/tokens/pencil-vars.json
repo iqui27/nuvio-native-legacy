@@ -1649,7 +1649,7 @@
   },
   "motion-enter-dy": {
     "type": "number",
-    "value": 24
+    "value": 16
   },
   "motion-exit-ms": {
     "type": "number",
@@ -1717,7 +1717,127 @@
   },
   "motion-stagger-ms": {
     "type": "number",
-    "value": 40
+    "value": 34
+  },
+  "motion-in-w": {
+    "type": "number",
+    "value": 15
+  },
+  "motion-out-w": {
+    "type": "number",
+    "value": 30
+  },
+  "motion-focus-w": {
+    "type": "number",
+    "value": 22
+  },
+  "motion-focus-z": {
+    "type": "number",
+    "value": 0.72
+  },
+  "motion-press-w": {
+    "type": "number",
+    "value": 26
+  },
+  "motion-press-z": {
+    "type": "number",
+    "value": 0.5
+  },
+  "motion-press-scale": {
+    "type": "number",
+    "value": 0.93
+  },
+  "motion-edge-w": {
+    "type": "number",
+    "value": 20
+  },
+  "motion-edge-z": {
+    "type": "number",
+    "value": 0.86
+  },
+  "motion-edge-v": {
+    "type": "number",
+    "value": 190
+  },
+  "motion-sheet-w": {
+    "type": "number",
+    "value": 16
+  },
+  "motion-sheet-z": {
+    "type": "number",
+    "value": 0.85
+  },
+  "motion-text-w": {
+    "type": "number",
+    "value": 18
+  },
+  "motion-text-out-w": {
+    "type": "number",
+    "value": 26
+  },
+  "motion-text-dy": {
+    "type": "number",
+    "value": 12
+  },
+  "motion-page-w": {
+    "type": "number",
+    "value": 13
+  },
+  "motion-lens-w": {
+    "type": "number",
+    "value": 3.6
+  },
+  "motion-fly-w": {
+    "type": "number",
+    "value": 10
+  },
+  "motion-fly-z": {
+    "type": "number",
+    "value": 0.9
+  },
+  "motion-seal-w": {
+    "type": "number",
+    "value": 18
+  },
+  "motion-seal-z": {
+    "type": "number",
+    "value": 0.55
+  },
+  "motion-label-w": {
+    "type": "number",
+    "value": 18
+  },
+  "motion-label-z": {
+    "type": "number",
+    "value": 0.9
+  },
+  "motion-enter-scale": {
+    "type": "number",
+    "value": 0.965
+  },
+  "motion-exit-dy": {
+    "type": "number",
+    "value": 8
+  },
+  "motion-side-dx": {
+    "type": "number",
+    "value": 24
+  },
+  "motion-focus-circle": {
+    "type": "number",
+    "value": 1.1
+  },
+  "motion-focus-face": {
+    "type": "number",
+    "value": 1.15
+  },
+  "motion-focus-emoji": {
+    "type": "number",
+    "value": 1.3
+  },
+  "motion-focus-lift": {
+    "type": "number",
+    "value": 2.5
   },
   "motion-veil-k": {
     "type": "number",

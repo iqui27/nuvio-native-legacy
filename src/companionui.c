@@ -319,7 +319,7 @@ static void voltar_lista(void) {
   int abrindo = U.t8Kind == T8_CONECTAR;
   float alfa = abrindo ? t8_entrada() : 1;
   float qr = abrindo ? t8_qr() : 1;
-  float dx = abrindo ? NV_MOTION_ENTER_DY * (1 - f07_curva_expo(f07_jan(U.t8T, U.t8M, U.t8Tot))) : 0;
+  float dx = abrindo ? NV_MOTION_SIDE_DX * (1 - f07_curva_expo(f07_jan(U.t8T, U.t8M, U.t8Tot))) : 0;
   companion_cancelar_pareamento();
   t8_iniciar(T8_VOLTAR, COMPUI_T8_CONECTAR_M_MS, COMPUI_T8_CONECTAR_MS);
   U.t8Alfa = alfa;
@@ -1563,18 +1563,18 @@ static Camada camada_pagina(float a) {
   if (U.t8Kind == T8_REVERTER) {
     float volta = f07_curva_rev(f07_jan(U.t8T, 0, U.t8Tot));
     c.a *= U.t8Alfa + (1 - U.t8Alfa) * volta;
-    if (!red) c.dx = -NV_MOTION_ENTER_DY * (1 - U.t8Alfa) * (1 - volta);
+    if (!red) c.dx = -NV_MOTION_SIDE_DX * (1 - U.t8Alfa) * (1 - volta);
   } else if (U.t8Kind == T8_CONECTAR || U.t8Kind == T8_VOLTAR) {
     int dir = U.t8Kind == T8_CONECTAR ? 1 : -1;
     if (t8_antes_de_m()) {
       c.a *= t8_saida();
       if (!red) {
         float p = f07_curva_saida(f07_jan(U.t8T, 0, U.t8M));
-        c.dx = U.t8Dx * (1 - p) - dir * NV_MOTION_ENTER_DY * p;
+        c.dx = U.t8Dx * (1 - p) - dir * NV_MOTION_SIDE_DX * p;
       }
     } else {
       c.a *= t8_entrada();
-      if (!red) c.dx = dir * NV_MOTION_ENTER_DY * (1 - f07_curva_expo(f07_jan(U.t8T, U.t8M, U.t8Tot)));
+      if (!red) c.dx = dir * NV_MOTION_SIDE_DX * (1 - f07_curva_expo(f07_jan(U.t8T, U.t8M, U.t8Tot)));
     }
   }
   return c;

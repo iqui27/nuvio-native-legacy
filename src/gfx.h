@@ -440,6 +440,23 @@ void gfx_cascata(float amp, float t, float atraso, float dur);
 // e os retangulos das funcoes nao sao os da tela: quem registra alvos de
 // ponteiro/toque espera ele voltar 0.
 int  gfx_transformado(void);
+// COMPOR com a transformacao ativa (gfx_transformar nao aninha): escala `s` em
+// torno de (cx, cy) e desloca (dx, dy) DENTRO da que ja vale. Quem chama le a
+// de antes com gfx_transforma_ler e a devolve com gfx_transforma_por.
+typedef struct { int on; float ox, oy, s, dx, dy; } GfxTransforma;
+GfxTransforma gfx_transforma_ler(void);
+void gfx_transforma_por(GfxTransforma t);
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy);
+// O jeito curto de crescer um item inteiro (placa, icone e texto) pelo centro:
+//   GfxTransforma t = gfx_item_ini(r, foco_vivo_escala(&lista, i, focado, NV_FOCUS_SCALE));
+//   ... desenha como sempre, no retangulo de repouso ...
+//   gfx_transforma_por(t);
+// O alvo do ponteiro continua o de repouso: registre-o ANTES.
+static inline GfxTransforma gfx_item_ini(GfxRect r, float s) {
+  GfxTransforma t = gfx_transforma_ler();
+  if (s != 1.0f) gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, 0.0f, 0.0f);
+  return t;
+}
 // GIRO DE GRUPO: todo retangulo desenhado ate gfx_sem_girar sai girado `rad`
 // radianos em torno de (cx, cy), em coordenadas de layout. Existe para a parede
 // inclinada da escolha de perfil e o feixe do projetor (perfilsel.c). O recorte

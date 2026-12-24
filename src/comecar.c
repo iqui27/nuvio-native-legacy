@@ -1384,11 +1384,11 @@ void comecar_desenhar(Uint32 agora) {
   if (passoAnterior >= 0 && fotoValida == passoAnterior + 1) {
     float t = fminf(1, tempoPasso * 1000.0f / (red ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_EXIT_MS));
     float sai = red ? t : anim_saida(t);
-    float x = red ? 0 : -sentido * NV_MOTION_ENTER_DY * sai;
+    float x = red ? 0 : -sentido * NV_MOTION_SIDE_DX * sai;
     gfx_mini_desenhar(&fotoPasso, (GfxRect){x, 0, NV_TELA_W, NV_TELA_H}, 0, a * (1 - sai));
   }
-  float dx = red ? 0 : aberto ? sentido * NV_MOTION_ENTER_DY * (1 - p) :
-             fechouBack ? NV_MOTION_ENTER_DY * anim_saida(tempoSaida) : 0;
+  float dx = red ? 0 : aberto ? sentido * NV_MOTION_SIDE_DX * (1 - p) :
+             fechouBack ? NV_MOTION_SIDE_DX * anim_saida(tempoSaida) : 0;
   if (fabsf(dx) > 0.05f) gfx_transformar(0, 0, 1, dx, 0);
   desenha_passo(a * p);
   if (fabsf(dx) > 0.05f) gfx_sem_transformar();

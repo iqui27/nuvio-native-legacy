@@ -34,16 +34,19 @@
 #include <SDL2/SDL.h>
 
 #define NV_REVELA_MS        220.0f
-#define NV_VARRE_MS         520.0f
+#define NV_VARRE_MS         900.0f   // estudo do dono (24/12/2026): cruza uma vez, sem pressa
+#define NV_VARRE_ESPERA_MS   90.0f   // depois de o item chegar
 #define NV_VARRE_REPETE_MS  180u
 // Distancia de partida da faixa, na unidade do shader (projecao na diagonal
 // do card; o card inteiro cobre ~+-0.68). 1.0 nasce fora do canto.
 #define NV_VARRE_INICIO     1.0f
-#define NV_ENTRA_MS         300.0f
-#define NV_ENTRA_PASSO_MS    38.0f   // atraso entre colunas visiveis
+#define NV_ENTRA_MS         450.0f   // a mola de chegar (NV_MOTION_IN_W) assenta em 442 ms
+#define NV_ENTRA_PASSO_MS    ((float)NV_MOTION_STAGGER_MS)   // atraso entre colunas visiveis
 #define NV_ENTRA_FIL_MS      ((float)NV_MOTION_STAGGER_LG_MS)   // atraso entre fileiras visiveis
 #define NV_ENTRA_MAX_COL        7    // depois disso o atraso para de crescer
-#define NV_ENTRA_DY          22.0f   // quanto o card sobe ate assentar
+#define NV_ENTRA_DY          ((float)NV_MOTION_ENTER_DY)   // quanto o card sobe ate assentar
+// A escala do card na mesma entrada: 0,965 ate 1.
+static inline float revela_entra_escala(float entra) { return anim_mistura(NV_MOTION_ENTER_SCALE, 1.0f, entra); }
 
 // Saida rapida e cauda longa, sem passar do ponto: o "ease-out" exponencial
 // que tvOS e Google TV usam para o que ENTRA. Cubica, e nao expf, porque tem
@@ -89,7 +92,7 @@ static inline float revela_varre(RevelaVarre *v, int alvo, Uint32 agora) {
   }
   if (!v->desde) return 0.0f;
   if (anim_politica_reduzida) { v->desde = 0; return 0.0f; }
-  float t = (float)(agora - v->desde) / NV_VARRE_MS;
+  float t = ((float)(agora - v->desde) - NV_VARRE_ESPERA_MS) / NV_VARRE_MS;
   if (t >= 1.0f) { v->desde = 0; return 0.0f; }
   return NV_VARRE_INICIO * (1.0f - revela_saida(t));
 }
@@ -99,9 +102,8 @@ static inline float revela_varre(RevelaVarre *v, int alvo, Uint32 agora) {
 static inline float revela_entra(Uint32 inicio, float atrasoMs, Uint32 agora) {
   if (!inicio || anim_politica_reduzida) return 1.0f;
   // Com sinal: `inicio` pode estar no futuro (atraso da fileira).
-  float t = ((float)(Sint32)(agora - inicio) - atrasoMs) / NV_ENTRA_MS;
-  if (t <= 0.0f) return 0.0f;
-  return revela_saida(t);
+  // CHEGAR (docs/ui-direto/MOVIMENTO.md): a mesma curva em toda entrada do app.
+  return anim_chegar(((float)(Sint32)(agora - inicio) - atrasoMs) * 0.001f);
 }
 
 // ONDA DE GRADE: atraso de um card pela coluna e pela fileira VISIVEIS.

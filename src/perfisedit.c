@@ -1706,7 +1706,7 @@ void perfisedit_desenhar(Uint32 agora) {
   float old = red ? 1 - nivelP : fmaxf(0, 1 - 2.5f * nivelP);
   float op = red ? nivelP : anim_clamp((nivelP - 0.25f) / 0.75f, 0, 1);
   int temAntigo = old > 0.001f && nivelAnterior.est != est;
-  float dx = red ? 0 : nivelSentido * NV_MOTION_ENTER_DY * (1 - nivelP);
+  float dx = red ? 0 : nivelSentido * NV_MOTION_SIDE_DX * (1 - nivelP);
   // Fluxo 00: o painel é UM só e muda de tamanho de uma camada para a outra. Antes o
   // velho apagava até quase nada e o novo acendia depois, com um buraco no meio.
   if (fluxo00) {

@@ -94,6 +94,7 @@ MACOS_REGRESSION_TESTS = [
     ("test-conquistas-progresso", "tests/conquistas_progresso.sh"),
     ("test-conquistas-regressao", "tests/conquistas_regressao.sh"),
     ("test-menu-geometry", "tests/menu_geometry.sh"),
+    ("test-movimento-padrao", "tests/movimento_padrao.sh"),
 ]
 
 

@@ -3491,8 +3491,8 @@ static int cbRwCurtidas(int i) {
 }
 static void cbRwCurtir(int i) {
   long long id = extras_comentario_id(i);
-  if (i < 0 || i >= 64 || id <= 0 || cbRwCurtindo >= 0 || !cbRwTraktOk()) { anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return; }
-  if (!trakt_resenha_curtir(id, !cbRwCurtiu[i])) { anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return; }
+  if (i < 0 || i >= 64 || id <= 0 || cbRwCurtindo >= 0 || !cbRwTraktOk()) { anim_borda_erro(&cbBorda, (float)NV_MOTION_SHAKE_PX); return; }
+  if (!trakt_resenha_curtir(id, !cbRwCurtiu[i])) { anim_borda_erro(&cbBorda, (float)NV_MOTION_SHAKE_PX); return; }
   // Otimista: o +1 aparece ja; uma falha do Trakt desfaz (cbRwPasso).
   cbRwCurtiu[i] = (unsigned char)!cbRwCurtiu[i];
   cbRwCurtindo = i;
@@ -3506,7 +3506,7 @@ static void cbRwTrocar(int d) {
 static void cbRwPublicar(void) {
   const CatItem *ci = cat_item(idx);
   if (!ci || trakt_resenha_palavras(cbRwTexto) < TRAKT_RESENHA_MIN_PALAVRAS || cbRwPublicando || cbRwCurtindo >= 0) {
-    anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return;
+    anim_borda_erro(&cbBorda, (float)NV_MOTION_SHAKE_PX); return;
   }
   if (!cbRwTraktOk()) return;
   if (!trakt_resenha_publicar(ci->imdb, ci->tipo, cbRwTexto, cbRwSpoiler)) {
@@ -3865,7 +3865,7 @@ static int cbCiTecla(SDL_Keycode k, int ok) {
   // A fala nao traz o episodio: Ver a cena abre a fala no leitor (x22br) ate
   // haver a cena; Salvar fala espera o dono (CINEMA-B.md · divergencias).
   if (ok == 2 && cbCiAcao == 0) { fraseAbrirLeitor(cbCiFoco); return 1; }
-  if (ok == 2) { anim_borda_bater(&cbBorda, (float)NV_MOTION_SHAKE_PX); return 1; }
+  if (ok == 2) { anim_borda_erro(&cbBorda, (float)NV_MOTION_SHAKE_PX); return 1; }
   return ok ? 1 : 0;
 }
 static int cbCiAtor(const char *quem) {
@@ -4351,7 +4351,7 @@ static void cbDesenhar(int s) {
   if (sai) {
     cbSaida = cbRampa(cbSaida, 0.0f, dt, CB_SAI_MS);
     if (cbSaida > 0.002f) {
-      float dy = cbDescer(cbLista[cbDe]) - (anim_politica_reduzida ? 0.0f : (float)cbDir * (float)NV_MOTION_ENTER_DY * (1.0f - cbSaida));
+      float dy = cbDescer(cbLista[cbDe]) - (anim_politica_reduzida ? 0.0f : (float)cbDir * (float)NV_MOTION_SIDE_DX * (1.0f - cbSaida));
       if (dy != 0.0f) gfx_transformar(0, 0, 1, 0, dy);
       // Uma troca rapida nao pode fazer a nota saltar para o valor final nem
       // revelar barras que ainda nao haviam entrado.
@@ -4372,7 +4372,7 @@ static void cbDesenhar(int s) {
     // M-20: o novo entra pelo lado de onde a tecla o traz e assenta em
     // cascata, do topo ao pe (gfx_cascata atrasa cada desenho pela altura).
     if (cbChegaT < CB_CHEGA_S && !anim_politica_reduzida)
-      gfx_cascata((float)cbDir * 2.0f * (float)NV_MOTION_ENTER_DY, cbChegaT, CB_CHEGA_CASC, CB_CHEGA_DUR);
+      gfx_cascata((float)cbDir * 2.0f * (float)NV_MOTION_SIDE_DX, cbChegaT, CB_CHEGA_CASC, CB_CHEGA_DUR);
     if (dx != 0.0f || dy != 0.0f) gfx_transformar(0, 0, 1, dx, dy);   // sacode na horizontal (borda de ← →)
     cbConteudo(s, a * cbMeia(cbChegaA), cbRelogio);
     if (dx != 0.0f || dy != 0.0f) gfx_sem_transformar();
@@ -4403,7 +4403,7 @@ static void cbIrPara(int pos) {
   if (pos == cbDe && cbSaida > 0.0f) {
     // Inverteu no meio: as duas trocam de papel a partir da pose atual.
     float o = cbSaida, r = cbRelogioSaida;
-    cbChegaDy = -(float)cbDir * (float)NV_MOTION_ENTER_DY * (1.0f - o);
+    cbChegaDy = -(float)cbDir * (float)NV_MOTION_SIDE_DX * (1.0f - o);
     cbSaida = cbChegaA; cbRelogioSaida = cbRelogio;
     cbChegaA = o; cbRelogio = r; cbChegaT = CB_CHEGA_S;
     cbDe = cbAt;

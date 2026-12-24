@@ -1092,7 +1092,7 @@ static float t2_alfa(void) {
 }
 
 static float t2_dx(int sub) {
-  return t2Seg.red || !t2Seg.ativo ? 0 : (sub - t2Seg.atual) * NV_MOTION_ENTER_DY;
+  return t2Seg.red || !t2Seg.ativo ? 0 : (sub - t2Seg.atual) * NV_MOTION_SIDE_DX;
 }
 
 static void t2_ir(int destino) {
@@ -1305,7 +1305,7 @@ static void iniciar_trilha_modal(int absIdx) {
 // a origem ate M, inclusive se Back interromper a saida.
 static T7Pose t7_pose(void) {
   if (!t7Dip.ativo) return (T7Pose){1, 0};
-  float lado = t7Dip.red ? 0 : (view == V_BUSCA ? NV_MOTION_ENTER_DY : -NV_MOTION_ENTER_DY);
+  float lado = t7Dip.red ? 0 : (view == V_BUSCA ? NV_MOTION_SIDE_DX : -NV_MOTION_SIDE_DX);
   if (t7Revertendo) {
     float v = f07_curva_rev(f07_jan(t7Dip.ms, 0, t7Dip.fim));
     return (T7Pose){t7Inicio.alfa + (1 - t7Inicio.alfa) * v, t7Inicio.x * (1 - v)};

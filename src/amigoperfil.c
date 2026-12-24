@@ -1090,7 +1090,7 @@ void amigoperfil_desenhar(Uint32 agora) {
     gfx_cor((GfxRect){NV_AP_X, NV_AP_DIVISOR_Y, NV_TELA_W - NV_AP_X * 2, NV_BORDER_FLOW00_HAIRLINE},
             0, GFX_TOK_RGB(NV_C_STROKE_SOFT), a * GFX_TOK_A(NV_C_STROKE_SOFT) * .55f);
     float u = apAlphaReviews();
-    float delta = apAbas.red ? 0 : NV_MOTION_ENTER_DY;
+    float delta = apAbas.red ? 0 : NV_MOTION_SIDE_DX;
     if (u < 1.f) apPerfil(-apAbas.atual * delta, (1.f - u) * a);
     if (u > 0.f) apReviews((1.f - apAbas.atual) * delta, u * a);
   }

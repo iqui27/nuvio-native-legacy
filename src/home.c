@@ -571,6 +571,9 @@ static void publicarItemFoco(void) {
   temItemFoco = 1;
 }
 static float animFoco[MAX_FIL][MAX_CARDS];
+// O TAMANHO do card, separado da luz (animFoco): a luz responde no primeiro quadro e o
+// tamanho usa a mola do foco do estudo do dono (24/12/2026), que passa do ponto de leve.
+static float animForma[MAX_FIL][MAX_CARDS], animFormaV[MAX_FIL][MAX_CARDS];
 // M6: a opacidade do brilho de cada cartao. Segue animFoco, mas com movimento
 // reduzido nao salta: troca por fade de $motion-fade-reduced-ms
 // (efeitos-fundo.md, "Com movimento reduzido").
@@ -654,6 +657,7 @@ static int okLongDisparado = 0;
 static int okConsumirSoltura = 0;
 static float okHold = 0.0f;
 static float okDip = 1.0f;   // escala do card sob o OK apertado (pressdip.h)
+static PressDip okDipP;
 
 // --- hero-carrossel ---
 // O DESTAQUE E A PRIMEIRA FILEIRA DA HOME, e nao um cabecalho decorativo.
@@ -5210,7 +5214,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
     okHold = anim_clamp((agora - okDesde) / (float)NV_HOLD_MS, 0.0f, 1.0f);
   else if (!okPressionando)
     okHold = 0.0f;
-  okDip = pressdip_passo(okDip, okPressionando && !focoHero, dt);
+  okDip = pressdip_passo(&okDipP, okPressionando && !focoHero, dt);
   if (okPressionando && okHold >= 1.0f && !okLongDisparado) {
     okLongDisparado = 1;
     okConsumirSoltura = 1;
@@ -5514,6 +5518,9 @@ static void home_atualizar_(float dt, Uint32 agora) {
                      ? alvo
                      : anim_mola(animFoco[r][c], alvo, dt,
                                  alvo > animFoco[r][c] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+      if (animForma[r][c] != alvo || animFormaV[r][c] != 0.0f)
+        animForma[r][c] = motionReduzido ? (animFormaV[r][c] = 0.0f, alvo)
+                        : anim_foco_forma(&animFormaV[r][c], animForma[r][c], alvo > 0.5f, dt);
       if (motionReduzido) {
         float passo = dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS, d = alvo - m6BriA[r][c];
         m6BriA[r][c] += anim_clamp(d, -passo, passo);
@@ -8123,7 +8130,8 @@ static void desenhaAtalhos(int r, float y) {
     // O MESMO CRESCIMENTO DO FOCO das outras fileiras (escalaDe), a partir do
     // centro do cartao. Sem ele, com o anel desligado, a colecao em foco nao
     // mudava em nada.
-    float f = animFoco[r][c], esc = 1.0f + escalaDe(FILEIRA_CATALOGOS) * f;
+    float f = animFoco[r][c], esc = 1.0f + escalaDe(FILEIRA_CATALOGOS) * animForma[r][c];
+    if (r == foco.fileira && c == foco.coluna) esc *= okDip;
     float cw = w * esc, ch = h * esc, x = x0 - (cw - w) * 0.5f, cy = y - (ch - h) * 0.5f;
     float raio = raioDe(cw, ch);
     GfxRect card = {x, cy, cw, ch};
@@ -11291,7 +11299,8 @@ static void home_desenhar_(Uint32 agora) {
       if (fileiras[r].verTudo) {
         int c = fileiras[r].n;
         float f = animFoco[r][c];
-        float esc = 1.0f + escalaDe(tipo) * f;
+        float esc = 1.0f + escalaDe(tipo) * animForma[r][c];
+        if (r == foco.fileira && c == foco.coluna) esc *= okDip;
         float w = lw * esc, h = artH * esc;
         float cx = homeFileiraX(r, c) + lw * 0.5f + xOffTipo(tipo);
         float cy = cardY + artH * 0.5f;
@@ -11370,7 +11379,8 @@ static void home_desenhar_(Uint32 agora) {
         for (int c = 0; c < fileiras[r].n; c++) {
           float f = animFoco[r][c];
           if (passe == 0 && f < 0.01f) continue;
-          float esc = 1.0f + (retomada ? HOME_CW_FOCO : escalaDe(tipo)) * f;
+          const float forma = animForma[r][c];
+          float esc = 1.0f + (retomada ? HOME_CW_FOCO : escalaDe(tipo)) * forma;
           if (r == foco.fileira && c == foco.coluna && tipo != FILEIRA_FICHA) esc *= okDip;
           float w = lw * esc, h = artH * esc;
           if (tipo == FILEIRA_FICHA) w += fichaExtraW(r) * anim_clamp(f, 0, 1);
@@ -11390,6 +11400,8 @@ static void home_desenhar_(Uint32 agora) {
             if (ordem < 0) ordem = 0;
             if (ordem > NV_ENTRA_MAX_COL) ordem = NV_ENTRA_MAX_COL;
             entra = revela_entra(filEntraEm[r], ordem * NV_ENTRA_PASSO_MS, agora);
+            esc *= revela_entra_escala(entra); w = lw * esc; h = artH * esc;
+            if (tipo == FILEIRA_FICHA) w += fichaExtraW(r) * anim_clamp(f, 0, 1);
           }
           gfx_opacidade_grupo = grupoFil * entra;
           const float empurra = empurraAc;
@@ -11400,7 +11412,7 @@ static void home_desenhar_(Uint32 agora) {
           // ficam por cima do outro", 20/09/2026). Com o vizinho empurrado
           // pela medida certa sobra so a folga normal de um card focado.
           if (abre > 0.0f) {
-            const float escF = 1.0f + escalaDe(tipo) * f;
+            const float escF = 1.0f + escalaDe(tipo) * forma;
             empurraAc += (artH * escF * NV_EXP_ASPECTO - lw * escF) * abre;
             w = lw * esc + (larguraAberta - lw * esc) * abre;
           }
@@ -11414,9 +11426,9 @@ static void home_desenhar_(Uint32 agora) {
           if (retomada) {
             // Cresce a partir do canto superior esquerdo. O próximo cartão
             // acompanha a mola sem perder o vão entre títulos.
-            float extra = lw * HOME_CW_FOCO * f;
+            float extra = lw * HOME_CW_FOCO * forma;
             cx += extraRetomada + extra * 0.5f;
-            cy += artH * HOME_CW_FOCO * f * 0.5f;
+            cy += artH * HOME_CW_FOCO * forma * 0.5f;
             extraRetomada += extra;
           }
           if (tipo == FILEIRA_FICHA
@@ -12249,7 +12261,7 @@ void home_abrir_sessao(void) {
   nFileiras = nStreamBarra = nProxHome = 0;
   memset(fileiras, 0, sizeof fileiras);
   filsAplicadas = prefsAplicadas = -1;
-  memset(animFoco, 0, sizeof animFoco);
+  memset(animFoco, 0, sizeof animFoco); memset(animForma, 0, sizeof animForma); memset(animFormaV, 0, sizeof animFormaV);
   memset(m6BriA, 0, sizeof m6BriA);
   m6DinHeroRedA = 1.0f;
   memset(revArte, 0, sizeof revArte); revVarre = (RevelaVarre){ -1, 0, 0 };

@@ -1925,7 +1925,7 @@ static void pgConteudo(void) {
   pgCaminho(g0, dentro);
   if (la > 0.01f) {
     GfxRecorteAnt ant = { 0 };
-    float ny = red ? 0 : (float)NV_MOTION_ENTER_DY * (1 - k) * pgAntDir;
+    float ny = red ? 0 : (float)NV_MOTION_SIDE_DX * (1 - k) * pgAntDir;
     if (voo) ant = gfx_recorte_dentro(lista.x, lista.y, lista.w, lista.h);
     fim.x = lista.x;   // o conteudo anda com a borda esquerda da ilha
     if (pgTroca < 1 && pgAnt.n) pgListaCorpo(&pgAnt, g0, la * pgAntA * pgSaiT(pgTroca), fim, 0, 0);

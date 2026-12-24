@@ -10,6 +10,12 @@
 //   MOV_MODAL   w  7,5  zeta 0,80   a forma grande: modal, painel (~0,7 s)
 //   MOV_CORPO   w 10,0  zeta 1,00   texto e conteudo: mesma velocidade, sem repique
 //
+// AS RECEITAS DO APP (estudo do dono, 24/12/2026). Cada gesto tem um par w,z e nenhuma
+// tela inventa o seu; a tabela inteira, com o quando usar, esta em
+// docs/ui-direto/MOVIMENTO.md:
+//
+//   mov_mola(&v, x, alvo, dt, MOV_FOLHA)
+//
 // Animacoes reduzidas (ajuste ou politica de anim.h): vai direto ao alvo.
 #ifndef NV_MOVIMENTO_H
 #define NV_MOVIMENTO_H
@@ -24,17 +30,24 @@
 #define MOV_CORPO_W  10.0f
 #define MOV_CORPO_Z   1.00f
 
-// Mola de 2a ordem (posicao x, velocidade *v), integrada em 4 subpassos.
+#define MOV_CHEGAR   (float)NV_MOTION_IN_W, 1.0f                         // item que aparece
+#define MOV_SAIR     (float)NV_MOTION_OUT_W, 1.0f                        // item que some
+#define MOV_FOCO     (float)NV_MOTION_FOCUS_W, NV_MOTION_FOCUS_Z         // tamanho de quem ganha o foco
+#define MOV_DESFOCO  (float)NV_MOTION_FOCUS_W, 1.0f                      // tamanho de quem perde
+#define MOV_TOQUE    (float)NV_MOTION_PRESS_W, NV_MOTION_PRESS_Z         // volta do afundar no OK
+#define MOV_FOLHA    (float)NV_MOTION_SHEET_W, NV_MOTION_SHEET_Z         // folha, painel do player e Dock
+#define MOV_TEXTO    (float)NV_MOTION_TEXT_W, 1.0f                       // texto novo no mesmo lugar
+#define MOV_TEXTO_SAI (float)NV_MOTION_TEXT_OUT_W, 1.0f                  // o texto que ele troca
+#define MOV_RECUO    (float)NV_MOTION_PAGE_W, 1.0f                       // pagina atras da folha
+#define MOV_LENTE    NV_MOTION_LENS_W, 1.0f                              // puxar o foco no inicio do filme
+#define MOV_VOO      (float)NV_MOTION_FLY_W, NV_MOTION_FLY_Z             // o que sai de um lugar e pousa noutro
+#define MOV_SELO     (float)NV_MOTION_SEAL_W, NV_MOTION_SEAL_Z           // confirmacao
+#define MOV_ROTULO   (float)NV_MOTION_LABEL_W, NV_MOTION_LABEL_Z         // icone que abre o rotulo
+
+// Mola de 2a ordem (posicao x, velocidade *v): a de anim.h, que tambem ouve o ajuste.
 static inline float mov_mola(float *v, float x, float alvo, float dt, float w, float z) {
-  int k;
-  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { *v = 0.0f; return alvo; }
-  if (dt > 0.05f) dt = 0.05f;
-  for (k = 0; k < 4; k++) {
-    float h = dt * 0.25f, ac = w * w * (alvo - x) - 2.0f * z * w * (*v);
-    *v += ac * h;
-    x += *v * h;
-  }
-  return x;
+  if (ajustes_animacoes_reduzidas()) { *v = 0.0f; return alvo; }
+  return anim_mola_z(v, x, alvo, dt, w, z);
 }
 // Como mov_mola, mas assenta de vez (a cauda exponencial nunca chega la, e um
 // painel nao pode ficar "animando" para sempre).

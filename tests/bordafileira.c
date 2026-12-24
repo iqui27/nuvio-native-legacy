@@ -62,6 +62,7 @@ void vertudo_abrir(const char *b, const char *t, const char *c, const char *ti) 
   (void)b; (void)t; (void)c; (void)ti; nVerTudo++;
 }
 void vertudo_colecao(const ColFolder *f) { (void)f; nVerTudoCol++; }
+int sensefileira_eh(const char *chave) { (void)chave; return 0; }
 const char *i18n(const char *s) { return s; }
 const char *idioma_mes_data(int mes, const char *nomePt) { (void)mes; return nomePt; }
 float tex_aspecto(const char *caminho) { (void)caminho; return 0.0f; }
@@ -86,26 +87,31 @@ static void parteMola(void) {
   while (ativo && t < 2.0f) {
     ativo = anim_borda_passo(&b, 0.016f, 0);
     t += 0.016f;
-    assert(b.x >= 0.0f);                             // nunca passa para o outro lado
+    assert(b.x > -0.2f);                             // a volta mal cruza o lugar
     if (b.x > pico) { pico = b.x; tPico = t; }
     ultimo = b.x;
   }
   printf("mola: pico %.2f px aos %.0f ms, repouso aos %.0f ms\n", pico, tPico * 1000, t * 1000);
-  assert(pico >= 17.5f && pico <= 20.0f);
+  assert(pico >= 3.0f && pico <= 5.0f);              // o impulso do estudo de 24/12/2026
   assert(tPico < 0.12f);
   assert(!ativo && ultimo == 0.0f && t < 0.9f);
   // Sinal: esquerda / cima.
   anim_borda_bater(&b, -20.0f);
   for (int i = 0; i < 4; i++) anim_borda_passo(&b, 0.016f, 0);
-  assert(b.x < -10.0f);
+  assert(b.x < -3.0f);
   // Reduzida no meio do movimento: zera na hora.
   assert(!anim_borda_passo(&b, 0.016f, 1));
-  assert(b.x == 0.0f && b.alvo == 0.0f);
+  assert(b.x == 0.0f && b.v == 0.0f);
   // Politica reduzida: bater nem arma.
   anim_politica_reduzida = 1;
   anim_borda_bater(&b, 20.0f);
-  assert(b.alvo == 0.0f && !anim_borda_passo(&b, 0.016f, 0) && b.x == 0.0f);
+  assert(b.v == 0.0f && !anim_borda_passo(&b, 0.016f, 0) && b.x == 0.0f);
+  anim_borda_erro(&b, 20.0f); assert(b.alvo == 0.0f);
   anim_politica_reduzida = 0;
+  // Erro de acao: o deslocamento vale em pixels e tem de ser visto.
+  anim_borda_erro(&b, 12.0f); pico = 0.0f;
+  for (int i = 0; i < 60; i++) { anim_borda_passo(&b, 0.016f, 0); pico = fmaxf(pico, b.x); }
+  assert(pico > 10.0f && pico <= 12.0f && b.x == 0.0f);
   printf("mola: OK\n");
 }
 
@@ -152,11 +158,11 @@ static void parteHome(void) {
   teclaSo(SDLK_RIGHT);
   assert(foco.coluna == nCol - 1 && foco.fileira == r && !focoHero);
   quadro(4);
-  assert(bordaFil[r].x > 10.0f);
+  assert(bordaFil[r].x > 3.0f);
   for (int o = 0; o < nFileiras; o++) if (o != r) assert(bordaFil[o].x == 0.0f);
   assert(bordaPag.x == 0.0f);
   quadro(60);
-  assert(bordaFil[r].x == 0.0f && bordaFil[r].alvo == 0.0f);
+  assert(bordaFil[r].x == 0.0f && bordaFil[r].v == 0.0f);
   assert(foco.coluna == nCol - 1);
   printf("home: direita no ultimo cartao bate e volta, foco parado OK\n");
 
@@ -179,7 +185,7 @@ static void parteHome(void) {
   assert(focoHero);
   assert(home_pediu_ilha() == 1);   // #495: CIMA no destaque pede a ilha
   quadro(4);
-  assert(bordaPag.x < -10.0f);      // a pagina sobe
+  assert(bordaPag.x < -3.0f);      // a pagina sobe
   quadro(60);
   assert(bordaPag.x == 0.0f);
   printf("home: cima no destaque bate e volta OK\n");

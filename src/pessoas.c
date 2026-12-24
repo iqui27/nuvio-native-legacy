@@ -2531,7 +2531,7 @@ static void pessoas_desenharCorpo_(Uint32 agora) {
   if (peAbas.ativo && peSaida.vista.it && !peSubpagina()) {
     float u = f07_seg_u(&peAbas);
     float dir = atual.aba > peSaida.vista.aba ? 1.f : -1.f;
-    float dx = peAbas.red ? 0 : dir * NV_MOTION_ENTER_DY;
+    float dx = peAbas.red ? 0 : dir * NV_MOTION_SIDE_DX;
     float p = f07_curva_expo(f07_c01(peAbas.ms / F07_T1_ABRE_MS));
     pnRegistrar = 0;
     int origemPrivada = peSaida.vista.aba == ABA_COMUNIDADE || peSaida.vista.aba == ABA_GOSTO;
