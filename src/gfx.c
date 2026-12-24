@@ -51,6 +51,7 @@ typedef struct {
   GLint peso;    // uPeso: GFX_TEXTO faux-bold scale/offsets in highp
   GLint dither;  // uDither: amplitude, 0 disables colour and alpha noise
   GLint azul;    // uAzul: ruido azul dos degrades escuros (unidade 4)
+  GLint fase;    // uFase: 0 ou 0,5, alternando por quadro
   GLint leve;    // uLeve: 1 = efeitos leves (sem dither), ver gfx_definir_efeitos_leves
   GLint sub;     // uSub do VS: o pedaco do rect desenhado (gfx_sombra_vazada)
   float subAtual[4];
@@ -627,15 +628,20 @@ static const char *FS_COVER =
 // PONTILHADO DOS DEGRADES ESCUROS (OLED; dono, 24/12/2026: "granulado com linhas
 // de degrade nos cantos"). Ruido azul uniforme de +-meio nivel, a MENOR dose que
 // devolve a media exata. Vermelho e azul levam o ruido do verde ao contrario: o brilho
-// de um desconta o do outro, e o olho ve brilho, nao cor, num ponto tao pequeno. NV_ESC = quantas
+// de um desconta o do outro, e o olho ve brilho, nao cor, num ponto tao pequeno.
+// RUIDO VIVO (uFase 0 / 0,5 em quadros alternados): o ponto que subiu num quadro desce
+// no seguinte e o olho soma os dois. Parado nos alvos assados,
+// no ajuste Forte e em NUVIO_OPT_OFF=vivo. NV_ESC = quantas
 // vezes os alvos pequenos guardam a cor: 2,5x mais niveis onde o OLED mostra degrau.
 #define NV_ESC "2.5"
 #define NV_ESC_SALA "3.5"   // o teto de luz da sala deixa cada canal abaixo de 0,28
 #define FS_AZUL \
   "uniform sampler2D uAzul;\n" \
+  "uniform float uFase;\n" \
   "vec3 nv_azul(){\n" \
   "  NV_HP vec2 g = gl_FragCoord.xy * 0.015625;\n" \
-  "  return (texture2D(uAzul, g).rgb * 2.0 - 1.0) * (min(uDither, 1.5) * 0.5 / 255.0);\n" \
+  "  float n = fract(texture2D(uAzul, g).g * 0.99609 + uFase) * 2.0 - 1.0;\n" \
+  "  return vec3(-n, n, -n) * (min(uDither, 1.5) * 0.5 / 255.0);\n" \
   "}\n"
 static const char *FS_CORPO[GFX_NMODOS] = {
   // GFX_CARD — arte inteira com cantos e especular no foco (sem zoom nem corte)
@@ -2479,6 +2485,7 @@ static int progMontarEm(Programa *dst, int m, int usarBayer) {
   dst->margem = glGetUniformLocation(p, "uMargem");
   dst->dither = glGetUniformLocation(p, "uDither");
   dst->azul = glGetUniformLocation(p, "uAzul");
+  dst->fase = glGetUniformLocation(p, "uFase");
   dst->leve   = glGetUniformLocation(p, "uLeve");
   dst->jan    = glGetUniformLocation(p, "uJan");
   dst->sub    = glGetUniformLocation(p, "uSub");
@@ -2798,6 +2805,7 @@ static int efeitosMinimos = 0;
 void gfx_definir_efeitos_minimos(int m) { efeitosMinimos = m ? 1 : 0; }
 int  gfx_efeitos_minimos(void) { return efeitosMinimos; }
 static double gfxFreqMs = 0.0;
+static unsigned azulQuadro; static int azulVivo = -1;
 static int diagDesf, diagSala, diagQ;   // DIAGNOSTICO do estudo Cristal
 static int desfGeradosQuadro = 0;   // ver gfx_desfocado
 // Estado da luz ambiente (ver a nota "A LUZ AMBIENTE PENDENTE", em gfx_rect).
@@ -3426,6 +3434,8 @@ void gfx_novo_quadro(void) {
   memcpy(gfx_fill_modo_ult, gfx_fill_modo, sizeof gfx_fill_modo);
   memset(gfx_fill_modo, 0, sizeof gfx_fill_modo);
   desfGeradosQuadro = 0;
+  azulQuadro++;
+  if (azulVivo < 0) { const char *e = getenv("NUVIO_OPT_OFF"); azulVivo = !(e && gfxOptContem(e, "vivo")); }
   if (++diagQ >= 120) { if (diagDesf || diagSala) printf("[cristal-diag] em 120 quadros: copias=%d salas=%d\n", diagDesf, diagSala); diagDesf = diagSala = diagQ = 0; }
   ambPendente = 0; ambIntacta = 0; foscoBloq = 0;
   furoAtivo = 0; misturaEspecial = 0;
@@ -4206,7 +4216,10 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     glUniform4f(P->sub, subAtual[0], subAtual[1], subAtual[2], subAtual[3]);
     memcpy(P->subAtual, subAtual, sizeof subAtual);
   }
-  if (P->azul >= 0) azulLigar();
+  if (P->azul >= 0) {
+    azulLigar();
+    glUniform1f(P->fase, azulVivo && ajustes_suavizar_degrades() == 1.0f && !miniAtiva && !snapAtivo ? 0.5f * (float)(azulQuadro & 1u) : 0.0f);
+  }
   if (P->dither >= 0) {
     float amplitude = ajustes_suavizar_degrades();
     if (P->ditherAtual != amplitude) {
