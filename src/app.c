@@ -539,6 +539,7 @@ static int cenaPainelParaFicha(const CatItem *ci, int *t, int *e);
 static int homeAcaoDet = -1;   // home_pediu_acao_detalhe, esperando a pagina
 static Uint32 homeAcaoDetEm;
 static int cwRewatch = -1;
+static int senseFontes;   // o diagnostico do Sense pediu a lista de fontes do player
 // O pedido de reproducao veio do card de Continuar assistindo (ou da ilha):
 // "Reusar o ultimo link" toca a fonte guardada mesmo com "Escolher a fonte ao
 // reproduzir" ligado — e o "Remember last selected source in Continue
@@ -10147,6 +10148,16 @@ void app_atualizar(float dt, Uint32 agora) {
       if (sCatIdx >= 0) abrirPorIndice(sCatIdx);
       else app_abrir_titulo(simdb);
       if (sEpE > 0) detail_selecionar_episodio(sEpT, sEpE);
+      /* O3-01: Retomar e Do inicio, pelo mesmo caminho do cartao de retomada.
+         O indice e conferido de novo: o catalogo pode ter mudado no meio. */
+      { int sTocar = senseui_pediu_tocar(), k = sTocar ? cat_indice_por_imdb(simdb) : -1;
+        const CatItem *c = k >= 0 ? cat_item(k) : NULL;
+        if (c && detail_aberto() && detail_indice() == k && perfilPermiteReproduzir(k)) {
+          cwEspera = 0; cwRewatch = -1;
+          if (c->episodio > 0) { cwTocarT = c->temporada; cwTocarE = c->episodio; }
+          if (sTocar == PED_INICIO) detail_pedir_do_inicio();
+          else detail_pedir_reproduzir();
+        } }
     }
   }
   {
@@ -10157,6 +10168,7 @@ void app_atualizar(float dt, Uint32 agora) {
     char sTela[64] = "";
     if (senseui_pediu_tela(sTela, sizeof sTela)) {
       if (!strcmp(sTela, "diagnostico")) resolver_abrir_diagnostico();
+      else if (!strcmp(sTela, "fontes")) senseFontes = 1;   /* O7-04/05: a lista do player */
       else if (!strcmp(sTela, "saude-desfazer")) { spainel_sense_desfazer_saude(); senseacao_saude_atualizar(); }   /* D8-09 */
       else if (!strncmp(sTela, "saude-dfa:", 10)) { (void)spainel_sense_desfazer_saude_alvo(sTela + 10, 0); senseacao_saude_atualizar(); }
       else if (!strcmp(sTela, "saude-dfhdr")) { (void)spainel_sense_desfazer_saude_alvo(NULL, 1); senseacao_saude_atualizar(); }
@@ -12444,13 +12456,15 @@ void app_atualizar(float dt, Uint32 agora) {
       player_pausar(1);
   }
   cenas_atualizar();
-  if (aguardandoFonte != 2 && (player_pediu_fontes() || juntosui_pediu_fontes())) {
+  { int daSense = senseFontes && player_aberto();
+  senseFontes = 0;
+  if (aguardandoFonte != 2 && (player_pediu_fontes() || juntosui_pediu_fontes() || daSense)) {
     char base[24];
     stream_folha_contexto(player_linha_episodio());
     idBaseDoTitulo(base, sizeof base);
     stream_preferir(base[0] ? fontepref_escolher_manual(base) : -1);
     nomeParaFolha(); stream_folha_abrir();
-  }
+  } }
   if (player_pediu_sense() && player_aberto()) {
     senseui_abrir(0);
   }

@@ -1501,7 +1501,7 @@ static void tvAvatarEstilo(GfxRect av, float alfa, int perfil) {
       gfx_cor(av, 0.5f, cr, cg, cb, alfa);
       tvIniciais(p ? p->nome : NULL, ini, sizeof ini);
     }
-    { TxtLinha l = txt_linha(perfil ? TXT_VOD_14B : TXT_CAPTION2, ini, 255, 255, 255, 255);
+    { TxtLinha l = txt_linha(perfil ? TXT_VOD_14B : TXT_PAPEL_CAPTION_STRONG, ini, 255, 255, 255, 255);
       txt_desenhar_alpha(l, av.x + (av.w - l.w) * 0.5f, av.y + (av.h - l.h) * 0.5f, alfa); }
   }
 }
