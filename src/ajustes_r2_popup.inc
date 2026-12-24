@@ -73,7 +73,7 @@ static int r2PopupEvento(SDL_Keycode k) {
   RpForma f;
   int i, j, dx = 0, dy = 0;
   if (!r2PopupAberto()) return 0;
-  if (uxOk(k)) { r2Aperto = 1; uxAplicar(); return 1; }
+  if (uxOk(k)) { r2Tocar(); uxAplicar(); return 1; }
   k = pgPnSeta(k);   // no arabe a grade nao espelha: vale a seta da tela
   if (k == SDLK_LEFT) dx = -1; else if (k == SDLK_RIGHT) dx = 1; else if (k == SDLK_UP) dy = -1; else if (k == SDLK_DOWN) dy = 1; else return 1;
   rpForma(uxOp, &f);
@@ -174,7 +174,7 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
   bl = (GfxRect){ r.x, r.y, r.w, r.h + f.h * m };
   // A placa da linha vira o bloco: mesma cor no comeco, mais funda depois de aberta.
   gfx_sombra_sob((GfxRect){ bl.x - 14.0f, bl.y + 2.0f, bl.w + 28.0f, bl.h + 26.0f }, 1.0f, 0.0f, 0.5f, 0, 0, 0, 0.34f * a, bl, 18.0f, 0);
-  if (ajVid()) gfx_cor(bl, anim_mistura(16.0f, 20.0f, m) / bl.h, 1, 1, 1, anim_mistura(0.13f, 0.085f, m) * a);
+  if (ajVid()) gfx_cor(bl, anim_mistura(16.0f, 20.0f, m) / bl.h, 1, 1, 1, anim_mistura(0.16f, 0.085f, m) * a);
   else gfx_cor(bl, anim_mistura(16.0f, 20.0f, m) / bl.h, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), a);
   gfx_luz_canto(bl, 18.0f / bl.h, bl.w * 0.5f, -30.0f, 130.0f, 1, 1, 1, 0.06f * a);
   if (viva) {
@@ -188,16 +188,13 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
   jan = (GfxRect){ r.x, r.y + r.h, r.w, fmaxf(0, f.h * m - 4.0f) };
   ant = gfx_recorte_dentro(jan.x, jan.y, jan.w, jan.h);
   gfx_opacidade_grupo = g0 * a * so;
-  { float ox = r.x, oy = r.y + r.h + 10.0f - rpRol - (1.0f - m) * 18.0f, ap = 4.0f * r2Aperto;
-    if (f.tipo != RP_COR) {
-      GfxRect q = { ox + rpFx + ap, oy + rpFy + ap * 0.5f, f.cw - 2.0f * ap, f.ch - ap };
-      gfx_rect((GfxRect){ q.x - 8.0f, q.y + 4.0f, q.w + 16.0f, q.h + 14.0f }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.30f * luz);
-      gfx_cor(q, 14.0f / q.h, GFX_TOK_RGB(NV_C_GLASS_FG), triClamp((m - 0.1f) / 0.4f, 0, 1));
-    }
+  { float ox = r.x, oy = r.y + r.h + 10.0f - rpRol - (1.0f - m) * 18.0f;
     for (i = 0; i < f.n; i++) {
       int v = rpValor(rpOp, i), fora = pgOpcaoFora(rpOp, v), grav = v == rpGrav;
       GfxRect c = rpCelula(&f, i);
-      float perto = triClamp(1.0f - (fabsf(rpFy - c.y) + fabsf(rpFx - c.x)) / (f.ch * 0.8f), 0, 1), al, yc, x, xd;
+      float perto, al, yc, x, xd;
+      R2Foco *fo = r2FocoDe(R2F_ESC + i, v == rpPend && f.tipo != RP_COR);
+      perto = r2FocoV(fo);
       int foco = perto > 0.5f;
       TxtEstilo e = foco ? TXT_G23B : TXT_AJ_ITEM;
       al = (fora ? 0.38f : 1.0f) * triClamp((m - 0.12f - 0.05f * (float)(i / f.col < 8 ? i / f.col : 8)) / 0.4f, 0, 1);
@@ -213,8 +210,13 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
         gfx_opacidade_grupo = gc;
         continue;
       }
+      if (fo) {
+        r2Erguer(c, fo);
+        gfx_sombra_caixa_sob(c, 14, 0, 6, 18, NV_C_FLOW00_SHADOW, 0.5f * perto * al);
+        fluxo00_papel(c, 14, perto * al);
+      }
       if (rpOp == AJ_TEX_MB && fora && OPCOES[rpOp].valores) snprintf(b, sizeof b, "%s", i18n(OPCOES[rpOp].valores[v]));
-      x = r.x + 62.0f + 5.0f * perto; xd = c.x + c.w - 16.0f;
+      x = r.x + 62.0f ; xd = c.x + c.w - 16.0f;
       if (f.tipo == RP_NUM) {
         float w = (float)txt_largura_familia(AJ_TEXTO(e), b, txt_fonte_interface()), ic = grav ? 26.0f : 0.0f;
         if (w + ic > c.w - 12.0f) { e = TXT_AJ_18; w = (float)txt_largura_familia(AJ_TEXTO(e), b, txt_fonte_interface()); }
@@ -228,6 +230,7 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
       }
       { TxtLinha l = foco ? txt_linha_corta_bruta(AJ_TEXTO(e), b, GFX_TOK_BYTES(NV_C_AJ_FOCO_TINTA), 255, fmaxf(40.0f, xd - x)) : txt_linha_corta_bruta(AJ_TEXTO(e), b, AJ_TX, fmaxf(40.0f, xd - x));
         txt_desenhar_alpha(l, x, yc - l.h * 0.5f, (foco ? 1.0f : 0.82f) * al); }
+      if (fo) gfx_sem_transformar();
     }
   }
   gfx_recorte_voltar(ant);

@@ -3,6 +3,7 @@
 // pagina so. O foco continua sendo a linha da lista (focoItem): a pagina e outra forma de
 // mostrar as mesmas opcoes, e OK segue o caminho de sempre. Editor aberto: voltam as colunas.
 #include "ajustes_r2_servicos_dados.inc"
+#include "ajustes_cena.h"
 #define PS_AL_N 40
 typedef struct { const PsItem *it; int op; float x, y, w, h; int passo; } PsAl;
 static int psPag;                      // a pagina mostrada (1..), fica ate sair de cena
@@ -26,8 +27,14 @@ static int psDoMenu(int menu) {
   for (k = 0; k < (int)(sizeof PS_PAGINAS / sizeof *PS_PAGINAS); k++) if (!strcmp(PS_PAGINAS[k].peca, TELA[menu].peca)) return k + 1;
   return 0;
 }
+static Uint32 psVista;                        // a pagina estava na tela neste instante
+static float psHosp, psHospV, psEtA, psEtV;   // a cena de segundo nivel; as etapas na coluna
+static int psCenaTipo(void);
+static const char *psTrilha(void);
+static void psCenaAtualizar(float dt, int red);
 static int psMenu(void) { return triSubmenu >= 0 ? triSubmenu : focoItem; }
-static int psQuer(void) { int n = r2Nivel(); return n && !triUtil && !r2FocoFora() ? psDoMenu(psMenu()) : 0; }
+static int psNaPagina(void) { int m = psMenu(), k; if (r2Nivel() != 3 || m < 0 || !TELA[m].peca) return 0; for (k = 0; k < (int)(sizeof PS_PAGINAS / sizeof *PS_PAGINAS); k++) if (!strcmp(PS_PAGINAS[k].peca, TELA[m].peca)) return k + 1; return 0; }
+static int psQuer(void) { int n = r2Nivel(); if (n && !triUtil && psCenaTipo()) return psNaPagina() ? psNaPagina() : psPag ? psPag : 1; return n && !triUtil && !r2FocoFora() ? psDoMenu(psMenu()) : 0; }
 static int psAtiva(void) { return r2Nivel() == 3 && psQuer() > 0; }
 // Conectado ou preenchido: pergunta a quem sabe; no resto, le o que a linha escreve.
 static const char *psEstado(int op, int *ligado) {
@@ -132,6 +139,8 @@ static int psFoco(const PsAl *al, int n) {
   for (i = 0; i < n; i++) if (psLink ? al[i].op == (psLink > 0 ? psLink - 1000 : psLink) : al[i].op >= 0 && al[i].op == focoOp) return i;
   return -1;
 }
+static float psLarg(void);
+static GfxRect psPagR(void) { GfxRect c[4]; r2Colunas(1, c); c[2].w = psLarg(); return c[2]; }
 static float psLarg(void) { GfxRect c[4]; r2Colunas(1, c); return c[3].x + c[3].w - c[2].x; }
 static void psFocar(const PsAl *a) {
   if (a->op >= 0 && psVirtual(a->op)) psLink = 1000 + a->op;
@@ -193,10 +202,11 @@ static int psEvento(SDL_Keycode k) {
 static void psAtualizar(float dt, int red, int abrindo) {
   int q = psQuer(), i;
   if (q) psPag = q;
+  psCenaAtualizar(dt, red);
   if (!psAtiva()) { psAjuda = 0; psLink = 0; }
   if (red || abrindo) { psL = q ? 1.0f : 0.0f; psLV = 0; }
   else psL = r2Mola(&psLV, psL, q ? 1.0f : 0.0f, dt, NV_MOTION_AJ_PAINEL_W);
-  if (psAtiva() && !psAjuda) {
+  if (psAtiva() && !psAjuda && psNaPagina()) {
     PsAl al[PS_AL_N];
     GfxRect c[4];
     float alt, alvo = 0;
@@ -263,9 +273,7 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
   float yc = r.y + r.h * 0.5f;
   const char *est = al->op >= 0 ? psEstado(al->op, &lig) : "";
   if (t == PS_CARTAO) {
-    gfx_cor(r, 26.0f / r.h, 1, 1, 1, (0.045f + 0.05f * foco) * a);
-    gfx_luz_canto(r, 26.0f / r.h, r.w * 0.12f, 0, r.w * 0.95f, GFX_TOK_RGB(it->cor), (0.22f + 0.20f * foco) * a);
-    if (foco < 0.99f) gfx_anel(r, 26.0f / r.h, 1.0f, 1, 1, 1, 0.08f * a);
+    acCorFunda(r, 26.0f / r.h, it->cor, foco, a);
     psMarca(it, r.x + 26.0f, r.y + 26.0f, 52.0f, a);
     { int marca = !it->ic || strncmp(it->ic, "aj_", 3);   // nome de marca nao se traduz
       TxtLinha l = txt_linha_corta_bruta(AJ_TEXTO(TXT_AJ_TIT28), marca ? it->a : i18n(it->a), AJ_TX, r.w - 110.0f); txt_desenhar_alpha(l, r.x + 94.0f, r.y + 52.0f - l.h * 0.5f, a); }
@@ -277,14 +285,14 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
     { GfxRect q = { r.x + 26.0f, r.y + r.h - 72.0f, r.w - 52.0f, 50.0f };
       const char *bt = i18n(lig && !strcmp(it->bt, "Conectar") ? "Gerenciar" : it->bt);
       TxtLinha l;
-      if (foco > 0.01f) gfx_cor(q, 16.0f / q.h, GFX_TOK_RGB(NV_C_GLASS_FG), foco * a);
+      if (foco > 0.01f) { gfx_sombra_caixa_sob(q, 16, 0, 8, 24, NV_C_FLOW00_SHADOW, 0.5f * foco * a); fluxo00_papel(q, 16, foco * a); }
       l = forte ? txt_linha_corta_bruta(AJ_TEXTO(TXT_G21B), bt, GFX_TOK_BYTES(NV_C_AJ_FOCO_TINTA), 255, q.w - 60.0f) : txt_linha_corta_bruta(AJ_TEXTO(TXT_G21B), bt, AJ_TX, q.w - 60.0f);
       txt_desenhar_alpha(l, q.x + anim_mistura(0, (q.w - l.w - 32.0f) * 0.5f, foco), q.y + (q.h - l.h) * 0.5f, a);
       gfx_icone((GfxRect){ anim_mistura(q.x + q.w - 22.0f, q.x + (q.w - l.w - 32.0f) * 0.5f + l.w + 10.0f, foco), q.y + 14.0f, 22.0f, 22.0f }, "aj_arrow-right", GFX_TOK_RGB(forte ? NV_C_AJ_FOCO_TINTA : NV_C_GLASS_FG), (forte ? 1.0f : 0.6f) * a); }
   } else if (t == PS_CAMPO || t == PS_LINHA) {
     const char *rot = i18n(it->a), *val = it->b && !lig ? i18n(it->b) : est[0] ? est : it->b ? i18n(it->b) : "";
     TxtLinha u, v;
-    ajNeutro(r, 20.0f, t == PS_CAMPO ? 0.06f : 0.045f, AJ_CHIP_SOL, (1.0f - 0.9f * foco) * a);
+    acNeutraFunda(r, 20.0f / r.h, (1.0f - foco) * a);
     ajIcone(it->ic, r.x + 24.0f, yc - 14.0f, 28.0f, (0.88f + 0.12f * foco) * a);
     u = ajTxtC(t == PS_CAMPO ? TXT_AJ_18 : TXT_G23B, it->a, r.w - 150.0f); (void)rot;
     v = txt_linha_corta_bruta(AJ_TEXTO(t == PS_CAMPO ? TXT_G23B : TXT_AJ_18), val, AJ_TX, r.w - 150.0f);
@@ -295,11 +303,11 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
     const char *rb = psRotBotao(it, al->op);
     TxtLinha l = forte ? txt_linha_bruta(AJ_TEXTO(TXT_G21B), rb, GFX_TOK_BYTES(NV_C_AJ_FOCO_TINTA), 255) : txt_linha_bruta(AJ_TEXTO(TXT_G21B), rb, AJ_TX);
     ajNeutro(r, 18.0f, 0.08f, AJ_CHIP_SOL, a);
-    if (foco > 0.01f) gfx_cor(r, 18.0f / r.h, GFX_TOK_RGB(NV_C_GLASS_FG), foco * a);
+    if (foco > 0.01f) { gfx_sombra_caixa_sob(r, 18, 0, 8, 24, NV_C_FLOW00_SHADOW, 0.5f * foco * a); fluxo00_papel(r, 18, foco * a); }
     gfx_icone((GfxRect){ r.x + 26.0f, yc - 11.0f, 22.0f, 22.0f }, it->ic, GFX_TOK_RGB(forte ? NV_C_AJ_FOCO_TINTA : NV_C_GLASS_FG), a);
     txt_desenhar_alpha(l, r.x + 60.0f, yc - l.h * 0.5f, a);
   } else if (t == PS_FUNC) {
-    if (it || al->y > 120.0f) ajNeutro(r, 18.0f, 0.045f, AJ_CHIP_SOL, (1.0f - 0.9f * foco) * a);
+    if (it || al->y > 120.0f) acNeutraFunda(r, 18.0f / r.h, (1.0f - foco) * a);
     r2Perto = foco;
     r2Linha(psItemDe(al->op), r, forte, 0, a);
     r2Perto = -1;
@@ -310,7 +318,7 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
     char num[8];
     TxtLinha l;
     snprintf(num, sizeof num, "%d", al->passo);
-    gfx_anel((GfxRect){ r.x, r.y, 44.0f, 44.0f }, 0.5f, 1.5f, 1, 1, 1, 0.3f * a);
+    gfx_cor((GfxRect){ r.x, r.y, 44.0f, 44.0f }, 0.5f, 1, 1, 1, 0.11f * a);
     l = txt_linha_bruta(AJ_TEXTO(TXT_G21B), num, AJ_TX); txt_desenhar_alpha(l, r.x + 22.0f - l.w * 0.5f, r.y + 22.0f - l.h * 0.5f, a);
     { float h = psTexto(TXT_G21B, i18n(it->a), r.x + 60.0f, r.y + 6.0f, r.w - 66.0f, 26.0f, a, 2);
       psTexto(TXT_AJ_18, i18n(it->b), r.x + 60.0f, r.y + 10.0f + h, r.w - 66.0f, 24.0f, 0.62f * a, 2); }
@@ -330,14 +338,16 @@ static void psAjudaDesenhar(GfxRect b, float a) {
   int i, k = 0;
   psCabecalho(b, i18n(psAjuda == PS_AJ_DEBRID ? "Ajuda com debrid" : psAjuda == PS_AJ_IPTV ? "Qual destas parece a sua?" : psAjuda == PS_AJ_TRAKT ? "Trakt ou Simkl?" : "Ajuda com servidores pessoais"), psAjuda == PS_AJ_DEBRID ? "Entenda antes de assinar. O Nuvio funciona sem nenhum destes serviços." : psAjuda == PS_AJ_IPTV ? "Compare com a mensagem que o provedor mandou." : "Respostas curtas, na ordem em que as dúvidas aparecem.", b.w - 80.0f, a);
   for (i = 0; i < (int)(sizeof PS_DUVIDAS / sizeof *PS_DUVIDAS); i++) {
-    GfxRect r = { b.x + 28.0f, y + 70.0f * (float)k - r2Borda.x, 420.0f, 64.0f };
+    GfxRect r = { b.x + 28.0f, y + 70.0f * (float)k, 420.0f, 64.0f };
     if (PS_DUVIDAS[i].de != psAjuda) continue;
-    if (i == psDuv) r2PlacaDesenhar(r, a);
+    R2Foco *fo = r2FocoDe(R2F_DUV + i, i == psDuv);
+    if (fo) { r2Erguer(r, fo); r2PlacaDesenhar(r, a * r2FocoV(fo)); }
     r2Rotulo(i18n(PS_DUVIDAS[i].q), i == psDuv, r.x + 22.0f, r.y + 32.0f, r.w - 40.0f, (i == psDuv ? 1.0f : 0.82f) * a);
+    if (fo) gfx_sem_transformar();
     k++;
   }
-  r2CascE = r2Casc; r2CascDy = 22.0f * (float)r2CascDir;
-  ajNeutro((GfxRect){ x, y, w, b.h - 198.0f }, 26.0f, 0.045f, AJ_CHIP_SOL, a);
+  r2CascE = r2Casc; r2CascDy = NV_MV_ENTRA_Y * (float)r2CascDir;
+  acCartaoDes((GfxRect){ x, y, w, b.h - 198.0f }, AC_NEUTRO, a);
   la = r2CascLinha(0, &dx, &dy) * a;
   gfx_cor((GfxRect){ x + 36.0f, y + 36.0f + dy, 64.0f, 64.0f }, 0.3f, 1, 1, 1, 0.09f * la);
   ajIcone(d->ic, x + 52.0f, y + 52.0f + dy, 32.0f, la);
@@ -357,12 +367,16 @@ static void psAjudaDesenhar(GfxRect b, float a) {
 }
 static void psDesenhar(GfxRect b, float viva, float a) {
   PsAl al[PS_AL_N];
-  float alt, dy = b.y - psRol - r2Borda.x;
+  float alt, dy = b.y - psRol;
   int n, f, i, ativa = psAtiva();
+  float some = 1.0f - triClamp(psHosp / 0.5f, 0, 1);
   const PsPagina *p;
   GfxRecorteAnt ra;
   float gt = gfx_opacidade_grupo;
-  if (!psPag || a <= 0.004f) return;
+  if (psNaPagina()) psVista = SDL_GetTicks();
+  else if (psHosp > 0) return;   // a cena veio de uma lista: nao ha pagina por baixo
+  if (!psPag || a * some <= 0.004f) return;
+  a *= some;
   p = &PS_PAGINAS[psPag - 1];
   gfx_opacidade_grupo = gt * a * anim_mistura(0.8f, 1.0f, viva);
   ra = gfx_recorte_dentro(b.x, b.y, b.w, b.h);
@@ -371,22 +385,23 @@ static void psDesenhar(GfxRect b, float viva, float a) {
   n = psMontar(psPag, b.w, al, &alt); f = ativa ? psFoco(al, n) : -1;
   { const ContaPerfil *cp = p->tit ? NULL : perfis_item(perfis_ativo());
     psCabecalho((GfxRect){ b.x, dy, b.w, b.h }, p->tit ? i18n(p->tit) : cp && cp->nome[0] ? cp->nome : i18n("Perfil em uso"), p->res, b.w - 80.0f, 1); }
-  if (f >= 0 && psPlacaOk) {
-    int cart = al[f].it && al[f].it->t == PS_CARTAO, bot = al[f].it && al[f].it->t == PS_BOTAO;
-    GfxRect r = { b.x + psP[0], dy + psP[1], psP[2], psP[3] };
-    float ap = 4.0f * r2Aperto;
-    r.x += ap; r.w -= 2 * ap; r.y += ap * 0.5f; r.h -= ap;
-    if (cart) { gfx_rect((GfxRect){ r.x - 20, r.y + 4, r.w + 40, r.h + 34 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.4f); gfx_anel_fora(r, 26.0f / r.h, 0, 3.0f, GFX_TOK_RGB(NV_C_GLASS_FG), 1); }
-    else if (!bot) { ajNeutro(r, 18.0f, 0.13f, AJ_CHIP_SOL, 1); gfx_luz_canto(r, 18.0f / r.h, r.w * 0.5f, -r.h * 0.4f, r.h * 1.5f, 1, 1, 1, 0.07f); }
-  }
-  r2CascE = r2Casc < 1 ? r2Casc : 1; r2CascDy = 22.0f * (float)r2CascDir;
+  r2CascE = r2Casc < 1 ? r2Casc : 1; r2CascDy = NV_MV_ENTRA_Y * (float)r2CascDir;
   for (i = 0; i < n; i++) {
     float dx, ddy, la = r2CascLinha(i, &dx, &ddy), perto = 0;
     GfxRect r = { b.x + al[i].x, dy + al[i].y + ddy, al[i].w, al[i].h };
     if (r.y > b.y + b.h || r.y + r.h < b.y) continue;
-    if (i == f) perto = triClamp(1.0f - (fabsf(psP[0] - al[i].x) + fabsf(psP[1] - al[i].y)) / 90.0f, 0, 1);
+    R2Foco *fo = r2FocoDe(R2F_PAG + i, i == f);
+    if (fo) {
+      int t = al[i].it ? al[i].it->t : PS_FUNC;
+      perto = r2FocoV(fo);
+      r2Erguer(r, fo);
+      if (t == PS_CARTAO) {
+        gfx_rect((GfxRect){ r.x - 20, r.y + 4, r.w + 40, r.h + 34 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.4f * perto);
+      } else if (t != PS_BOTAO) r2PlacaDesenhar(r, perto);
+    }
     psDesenharItem(&al[i], r, perto, la);
-    if (psFocavel(&al[i]) && triNavPonteiroLivre()) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, b.y, b.y + b.h, psPontFoco, NULL, i, 0);
+    if (fo) gfx_sem_transformar();
+    if (psFocavel(&al[i]) && triNavPonteiroLivre() && some >= 1) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, b.y, b.y + b.h, psPontFoco, NULL, i, 0);
   }
   r2CascE = 1; r2CascDy = 0;
   { int k, dic = 0, ex = 0;   // a ajuda ao lado do formulario
@@ -395,14 +410,14 @@ static void psDesenhar(GfxRect b, float viva, float a) {
     if (ex || dic) {
       float altura = b.h - 198.0f;
       TxtLinha l = ajTxt(TXT_G23B, "Onde encontro isso?");
-      ajNeutro((GfxRect){ x, y, w, altura }, 26.0f, 0.045f, AJ_CHIP_SOL, 1);
+      acCartaoDes((GfxRect){ x, y, w, altura }, AC_NEUTRO, 1);
       ajIcone("aj_life-buoy", x + 30.0f, y + 32.0f, 26.0f, 1);
       if (!ex) l = ajTxt(TXT_G23B, "Bom saber");
       txt_desenhar_alpha(l, x + 70.0f, y + 45.0f - l.h * 0.5f, 1);
       y += 84.0f;
       if (ex) {
         GfxRect q = { x + 30.0f, y, w - 60.0f, 58.0f + 46.0f * (float)ex };
-        gfx_cor(q, 20.0f / q.h, 1, 1, 1, 0.045f); gfx_anel(q, 20.0f / q.h, 1, 1, 1, 1, 0.08f);
+        gfx_cor(q, 20.0f / q.h, 1, 1, 1, 0.045f);
         l = ajTxt(TXT_AJ_18, "Mensagem do provedor"); txt_desenhar_alpha(l, q.x + 24.0f, y + 30.0f - l.h * 0.5f, 0.62f);
         y += 52.0f;
         for (k = 0; k < 20 && p->it[k].t; k++) if (p->it[k].t == PS_EX) {

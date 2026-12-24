@@ -202,7 +202,7 @@ int main(void) {
     ajustes_atualizar(1.0f / 60.0f, 1699);   // 699 ms: NOT expired
     assert(!triSegDisparou && triSegDesde == 1000);
     keyT(SDLK_RETURN, SDL_KEYUP, 1699, 0);
-    assert(!triSheetModo && debFolhaOp == AJ_DEBRID_RD && pgAcoesNoInsp() && debFolhaFoco == 1);
+    assert(!triSheetModo && debFolhaOp == AJ_DEBRID_RD && pgAcoesNoInsp() && debFolhaFoco == 2);   // with a key saved, "Testar a conta agora" comes first
     key(SDLK_ESCAPE); assert(!debFolhaOp && focoOp == AJ_DEBRID_RD);
     for (int i = 0; i < 120; i++) ajustes_atualizar(1.0f / 60.0f, 0);
 
@@ -309,21 +309,19 @@ int main(void) {
   definirValorDireto(AJ_DEBRID_LIGADO, 0);
   debDefinir(AJ_DEBRID_RD, "rd-local-1234");
   assert(debrid_origem("realdebrid") == 2 && debTemLocal(AJ_DEBRID_RD));
-  // Prancha I-20 (22/12/2026): as ações ficam no inspetor, na ordem Substituir,
-  // Testar, Remover e QR. Remover pede 2 OK.
+  // Prancha WbsLZ: na página, Testar, Trocar a chave (pelo QR ou digitando) e Remover.
+  // Remover pede 2 OK.
   focarOpcao(AJ_DEBRID_RD); keyT(SDLK_RETURN, SDL_KEYDOWN, 100, 0);
   assert(triSegDesde && triSegOp == AJ_DEBRID_RD);
   keyT(SDLK_RETURN, SDL_KEYUP, 300, 0);
-  assert(!triSheetModo && debFolhaOp == AJ_DEBRID_RD && pgAcoesNoInsp() && debFolhaFoco == 1);
-  key(SDLK_DOWN); assert(debFolhaFoco == 2);
+  assert(!triSheetModo && debFolhaOp == AJ_DEBRID_RD && pgAcoesNoInsp() && debFolhaFoco == 2);   // with a key saved, "Testar a conta agora" comes first
+  key(SDLK_DOWN); assert(debFolhaFoco == (celb_disponivel() ? 0 : 1));
   key(SDLK_DOWN); assert(debFolhaFoco == 3);
   debTesteSlot[DEBRID_TB].ok = 1;
   snprintf(debTesteSlot[DEBRID_TB].msg, sizeof debTesteSlot[DEBRID_TB].msg, "%s", "tb-only");
   atomic_store(&debTesteSlot[DEBRID_TB].est, 2);
   assert(strcmp(adTesteTexto(DEBRID_RD), adTesteTexto(DEBRID_TB)) != 0);
-  key(SDLK_DOWN); assert(debFolhaFoco == 0);
-  key(SDLK_DOWN); assert(debFolhaFoco == 0);
-  key(SDLK_UP); assert(debFolhaFoco == 3);
+  key(SDLK_DOWN); assert(debFolhaFoco == 3);
   key(SDLK_RETURN); assert(debRemoverArmado == AJ_DEBRID_RD && debTemLocal(AJ_DEBRID_RD));
   key(SDLK_RETURN); assert(!debRemoverArmado && !debTemLocal(AJ_DEBRID_RD) && debrid_origem("realdebrid") == 0 && !triSheetModo);
   while (debFolhaOp) key(SDLK_ESCAPE);

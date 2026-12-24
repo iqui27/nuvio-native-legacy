@@ -1146,6 +1146,10 @@ const char *ajustes_sense_op_valor_nome(AjSenseOp op, int idx);
 // Devolve o id da conta nova, 0 se os dados nao servem ou nao ha vaga.
 unsigned ajustes_celular_fonte(int tipo, const char *nome, const char *a, const char *b, const char *senha);
 
+// A pagina de servico dos Ajustes em colunas, para quem mostra uma cena no lugar dela
+// (srvsetup). 0 = ela nao esta na tela. `a` = quanto a cena ja entrou.
+#include "gfx.h"
+int ajustes_pagina(GfxRect *pag, GfxRect *col, float *a);
 #endif
 
 // External audio uses the webOS converter; disabled by default.

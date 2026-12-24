@@ -1,5 +1,6 @@
 // FUNDO ATRAS DOS PAINEIS. Ver fundo.h.
 #include "fundo.h"
+#include "nv_tokens.h"
 #include "ajustes.h"
 #include "corviva.h"
 #include "layout.h"
@@ -422,6 +423,32 @@ static void frostTela(GfxRect r, float raioPx, float a) {
     }
   }
   if (nv_ambiente_forca <= 0.0f) depoisDoFrost(t, k, a);
+}
+// A malha da prancha em cinco luzes. O destaque entra so um pouco na luz do meio, e o
+// amarelo entra como terracota: no escuro ele vira oliva.
+static void pintarAjustes(void *ctx) {
+  const float *c = ctx;
+  GfxRect t = { 0, 0, NV_TELA_W, NV_TELA_H };
+  static const float D[2] = { 0, 1 };
+  static const unsigned V[2] = { NV_C_AJ_FUNDO_VEU & 0xFFFFFF00u, NV_C_AJ_FUNDO_VEU };
+  gfx_cor(t, 0, GFX_TOK_RGB(NV_C_AJ_FUNDO_BASE), 1);
+  gfx_luz_canto(t, 0, t.w * 0.02f, t.h * 0.10f, t.h * 1.00f, GFX_TOK_RGB(NV_C_AJ_FUNDO_ESQ), 0.95f);
+  gfx_luz_canto(t, 0, t.w * 0.48f, t.h * 0.22f, t.h * 1.25f, c[0], c[1], c[2], 0.95f);
+  gfx_luz_canto(t, 0, t.w * 1.00f, t.h * 0.00f, t.h * 0.95f, GFX_TOK_RGB(NV_C_AJ_FUNDO_VIOLETA), 0.95f);
+  gfx_luz_canto(t, 0, t.w * 1.00f, t.h * 0.56f, t.h * 0.80f, GFX_TOK_RGB(NV_C_AJ_FUNDO_AZUL), 0.95f);
+  gfx_degrade(t, 0, 0, 2, D, V);
+}
+void fundo_ajustes(void) {
+  GfxRect t = { 0, 0, NV_TELA_W, NV_TELA_H };
+  float k[20] = { GFX_TOK_RGB(NV_C_AJ_FUNDO_MEIO) }, ac[3];
+  GLuint tex = 0;
+  if (nv_ambiente_forca > 0.0f) { frostTela(t, 0, 1); return; }
+  ajustes_acento_luz(&ac[0], &ac[1], &ac[2]);
+  if (ac[0] > ac[2] && ac[1] > ac[2] * 1.15f && ac[1] < ac[0] * 1.1f) ac[1] = ac[0] * 0.42f + ac[2] * 0.30f;
+  for (int i = 0; i < 3; i++) k[i] += (ac[i] - k[i]) * 0.12f;
+  k[16] = -8.0f;   // outra pintura no mesmo canal do Frost
+  if (conferido[K_FROST] != 0) tex = gfx_luz_canal(CANAL_FROST, k, 20, pintarAjustes, k);
+  if (tex) gfx_luz_canal_desenhar(tex, 1, NULL, 1); else pintarAjustes(k);
 }
 void fundo_desenhar_modo(int modo, GfxRect r, float raioPx, const char *c, float a) {
   if (r.w < 1 || r.h < 1 || a <= 0.003f) return;

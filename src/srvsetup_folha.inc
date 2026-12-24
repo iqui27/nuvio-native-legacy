@@ -4,11 +4,13 @@
 // folha tem. O celular, o desktop e a TV em pe seguem na tela cheia.
 #include "folhatv_assist.h"
 
-enum { SF_CANCELAR = 200, SF_SERVIDOR, SF_MOSTRAR, SF_TENTAR, SF_ENDERECO, SF_CONCLUIR };
+enum { SF_CANCELAR = 200, SF_SERVIDOR, SF_MOSTRAR, SF_TENTAR, SF_ENDERECO, SF_CONCLUIR, SF_REDE, SF_SINC, SF_ABRIR };
+static int spSrv;
 static int sfSujo, sfQuadro, sfPadrao;
 static unsigned sfResumo;
 static const char *const SF_ENTRAR[] = { "Entrar no Plex", "Entrar no Jellyfin", "Entrar no Emby" };
 
+static void sfPronta(float h) { if (sfPag) tfPainelPronto(&sf, h); else tfPronta(&sf, h); }
 static int sfTv(void) { return ajustes_tv(); }
 static int sfVencido(const char *m) { return !strcmp(message, i18n(m)); }
 #define SF_SEM_RESPOSTA "O servidor não respondeu dentro do prazo."
@@ -38,7 +40,10 @@ static int sfAtivar(void) {
   switch (selected) {
     case SF_CANCELAR: srvsetup_fechar(); return 1;
     case SF_CONCLUIR: srvsetup_fechar(); return 1;
-    case SF_SERVIDOR: case SF_ENDERECO: change(ADDRESS); selected = 0; return 1;
+    case SF_REDE: stopWorker(); code[0] = 0; discover(); return 1;
+    case SF_SINC: provider = spSrv; message[0] = 0; startWorker(JOB_CATALOG); return 1;
+    case SF_ABRIR: provider = spSrv; freshSetup = 0; if (connected(provider)) { change(LIBRARIES); librariesLoad(); } else sfComecar(); return 1;
+    case SF_SERVIDOR: case SF_ENDERECO: if (sfPag) { cancelLogin(); stopWorker(); } change(ADDRESS); selected = 0; return 1;
     case SF_MOSTRAR: sfMostra = !sfMostra; return 1;
     case SF_TENTAR: sfTentar(); return 1;
   }
@@ -54,6 +59,7 @@ static int sfAtivar(void) {
 }
 // As pilulas dentro de uma linha nao entram na geometria das setas.
 static int sfSeta(SDL_Keycode k) {
+  if (sfPag) return 0;
   if (screen == PASSWORD || screen == CONNECT_PASSWORD) {
     if (selected == 1 && k == SDLK_RIGHT && password[0]) { selected = SF_MOSTRAR; return 1; }
     if (selected == SF_MOSTRAR) { selected = 1; if (k == SDLK_LEFT || k == SDLK_RIGHT) return 1; }
@@ -130,7 +136,7 @@ static void sfCodigo(TfCena *c, Uint32 now) {
   if (provider || venceu || message[0]) bx += tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Novo código"), NULL, TFF_BRANCO, selected == 1, 1, sfPont, sfAgir, 1, 0) + 12;
   if (provider) tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Usar usuário e senha"), NULL, TFF_BRANCO, selected == 2, 1, sfPont, sfAgir, 2, 0);
   tfAssPessoal(c, y + 90);
-  tfPronta(&sf, y + (plexo ? 123 : 130));
+  sfPronta( y + (plexo ? 123 : 130));
 }
 static void sfMontar(Uint32 now) {
   static const char *const PASSO[] = { "Escolher serviço", "Conectar", "Entrar", "Bibliotecas", "Pronto" };
@@ -151,7 +157,7 @@ static void sfMontar(Uint32 now) {
   else if (screen == REMOVE) snprintf(tit, sizeof tit, i18n("Remover %s deste perfil?"), srv);
   else if (screen == ERROR_SCREEN) snprintf(tit, sizeof tit, "%s", providers[provider]);
   else snprintf(tit, sizeof tit, "%s", i18n(SF_ENTRAR[provider]));
-  c = tfMontar(&sf, 1, etapa, screen == REMOVE ? TF_PERGUNTA : TF_LISTA, tit, screen == REMOVE);
+  c = tfMontar(&sf, 1, etapa, screen == REMOVE ? TF_PERGUNTA : sfPag ? 900.0f : TF_LISTA, tit, screen == REMOVE);
   sfPadrao = 0;
   if (screen == REMOVE) {
     y = 126 + 29.0f * (float)(tfBloco(c, TXT_VOD_21R, i18n("A conexão e o catálogo salvos deste servidor saem deste perfil. As fileiras da Home deixam de carregar."), 48, 126, c->w - 96, 29, NV_C_GLASS_FG, 5));
@@ -159,11 +165,11 @@ static void sfMontar(Uint32 now) {
     { float w = (c->w - 96 - 12) * 0.5f;
       tfBotao(c, 48, y, w, TF_BOTAO_H, i18n("Manter conexão"), NULL, TFF_BRANCO, selected == 0, 1, sfPont, sfAgir, 0, 0);
       tfBotao(c, 60 + w, y, w, TF_BOTAO_H, i18n("Remover conexão"), NULL, TFF_BRANCO, selected == 1, 1, sfPont, sfAgir, 1, 0); }
-    tfPronta(&sf, y + TF_BOTAO_H + 36);
+    sfPronta( y + TF_BOTAO_H + 36);
     return;
   }
   if (screen == MANAGE || screen == PLAYBACK || screen == ROWS || (screen == ERROR_SCREEN)) y = TF_CORPO;
-  else tfPassos(c, passos, 5, sfPasso());
+  else if (!sfPag) tfPassos(c, passos, 5, sfPasso());
 
   if (screen == CODE || screen == CONNECT_CODE) { sfCodigo(c, now); return; }
   if (erro) {
@@ -174,14 +180,14 @@ static void sfMontar(Uint32 now) {
     bx += tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Tentar de novo"), "aj_refresh-cw", TFF_BRANCO, selected == SF_TENTAR, 1, sfPont, sfAgir, SF_TENTAR, 0) + 12;
     bx += tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Mudar o endereço"), NULL, TFF_BRANCO, selected == SF_ENDERECO, 1, sfPont, sfAgir, SF_ENDERECO, 0) + 12;
     tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Cancelar"), NULL, TFF_BRANCO, selected == SF_CANCELAR, 1, sfPont, sfAgir, SF_CANCELAR, 0);
-    tfPronta(&sf, y + 92);
+    sfPronta( y + 92);
     return;
   }
   switch (screen) {
     case CHOOSE:
       for (i = 0; i < 3; i++) tfAssLinha(c, y + i * TFA_LINHA_P, selected == i, sfMarca, i, NULL, providers[i],
         i18n(i ? "Endereço do servidor, usuário e senha" : "Código no celular ou no computador"), NULL, 1, sfPont, sfAgir, i);
-      tfPronta(&sf, y + 3 * TFA_LINHA_P + 28);
+      sfPronta( y + 3 * TFA_LINHA_P + 28);
       return;
     case HOW: {
       int de = provider == 1 ? 1 : 0;
@@ -193,7 +199,7 @@ static void sfMontar(Uint32 now) {
         tfAssLinha(c, y, selected == i - de, NULL, 0, i == 0 ? "aj_log-in" : i == 1 ? "aj_radar" : "aj_link", t, s, NULL, 1, sfPont, sfAgir, i - de);
         y += TFA_LINHA_P;
       }
-      tfPronta(&sf, y + 20);
+      sfPronta( y + 20);
       return;
     }
     case MANAGE:
@@ -224,7 +230,7 @@ static void sfMontar(Uint32 now) {
       sfMensagem(c, &y, 0);
       sfBotao(c, &bx, y, "Conectar um servidor", 1, 3);
       tfTexto(c, TXT_VOD_16M, i18n("Remover a conexão não apaga arquivos do servidor."), 32, y + 88, c->w - 64, NV_C_GLASS_FG_66, TF_ESQ);
-      tfPronta(&sf, y + 128);
+      sfPronta( y + 128);
       return;
     case DISCOVER: case PLEX_SERVERS: case CONNECT_SERVERS:
       n = listCount(screen);
@@ -234,7 +240,7 @@ static void sfMontar(Uint32 now) {
         sfPadrao = SF_CANCELAR;
         if (screen == DISCOVER) y = sfBotao(c, &bx, y, "Informar endereço", 0, 1);
         sfBotao(c, &bx, y, "Cancelar", 0, SF_CANCELAR);
-        tfPronta(&sf, y + 91);
+        sfPronta( y + 91);
         return;
       }
       if (!n) {
@@ -268,7 +274,7 @@ static void sfMontar(Uint32 now) {
       y = sfBotao(c, &bx, y, screen == CONNECT_SERVERS ? "Usuário e senha" : screen == PLEX_SERVERS ? "Buscar na rede local" : "Buscar novamente", 0, n);
       if (screen != CONNECT_SERVERS) y = sfBotao(c, &bx, y, "Informar endereço", 0, n + 1);
       y = sfBotao(c, &bx, y, "Cancelar", 0, SF_CANCELAR);
-      tfPronta(&sf, y + 91);
+      sfPronta( y + 91);
       return;
     case ADDRESS:
       snprintf(s, sizeof s, i18n("Por exemplo: https://media.example.test/%s"), provider == 1 ? "jellyfin" : provider == 2 ? "emby" : "");
@@ -280,7 +286,7 @@ static void sfMontar(Uint32 now) {
       y = sfBotao(c, &bx, y, "Conectar", 1, 1);
       y = sfBotao(c, &bx, y, "Buscar na rede", 0, 2);
       y = sfBotao(c, &bx, y, "Cancelar", 0, SF_CANCELAR);
-      tfPronta(&sf, y + 91);
+      sfPronta( y + 91);
       return;
     case LOGIN: case USERS:
       n = listCount(screen);
@@ -289,7 +295,7 @@ static void sfMontar(Uint32 now) {
         tfAssEstado(c, 32, y + 21, NV_C_STATUS_YELLOW, s);
         sfPadrao = SF_CANCELAR;
         sfBotao(c, &bx, y + 58, "Cancelar", 0, SF_CANCELAR);
-        tfPronta(&sf, y + 149);
+        sfPronta( y + 149);
         return;
       }
       tfTexto(c, TXT_VOD_21R, i18n("Quem está assistindo?"), 32, y + 13, c->w - 64, NV_C_GLASS_FG_88, TF_ESQ);
@@ -306,7 +312,7 @@ static void sfMontar(Uint32 now) {
         y = sfBotao(c, &bx, y, "Outro usuário", 0, screen == LOGIN ? 4 : listCount(USERS));
         y = sfBotao(c, &bx, y, provider == 1 ? "Usar Quick Connect" : "Usar Emby Connect", 0, screen == LOGIN ? 1 : listCount(USERS) + 1);
         y = sfBotao(c, &bx, y, "Cancelar", 0, SF_CANCELAR); }
-      tfPronta(&sf, y + 91);
+      sfPronta( y + 91);
       return;
     case PASSWORD: case CONNECT_PASSWORD: {
       char bola[80] = "";
@@ -323,7 +329,7 @@ static void sfMontar(Uint32 now) {
       if (con) y = sfBotao(c, &bx, y, "Informar endereço do servidor", 0, SF_ENDERECO);
       else y = sfBotao(c, &bx, y, provider == 1 ? "Usar Quick Connect" : "Usar Emby Connect", 0, 3);
       y = sfBotao(c, &bx, y, "Cancelar", 0, SF_CANCELAR);
-      tfPronta(&sf, y + 91);
+      sfPronta( y + 91);
       return;
     }
     case LIBRARIES: {
@@ -349,7 +355,7 @@ static void sfMontar(Uint32 now) {
       y = sfBotao(c, &bx, y, libraryRetry ? "Tentar novamente" : "Continuar", 1, nLibraries);
       y = sfBotao(c, &bx, y, "Voltar", 0, nLibraries + 1);
       y = sfBotao(c, &bx, y, "Reprodução", 0, nLibraries + 2);
-      tfPronta(&sf, y + 91);
+      sfPronta( y + 91);
       return;
     }
     case READY: {
@@ -371,7 +377,7 @@ static void sfMontar(Uint32 now) {
       bx += tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Abrir a Biblioteca"), NULL, TFF_BRANCO, selected == 0, 1, sfPont, sfAgir, 0, 0) + 12;
       bx += tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Concluir"), NULL, TFF_BRANCO, selected == SF_CONCLUIR, 1, sfPont, sfAgir, SF_CONCLUIR, 0) + 12;
       tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Adicionar à Home"), NULL, TFF_BRANCO, selected == 1, 1, sfPont, sfAgir, 1, 0);
-      tfPronta(&sf, y + 92);
+      sfPronta( y + 92);
       return;
     }
     case PLAYBACK: {
@@ -400,7 +406,7 @@ static void sfMontar(Uint32 now) {
       sfMensagem(c, &y, 0);
       y = sfBotao(c, &bx, y, "Salvar", 1, playbackHls ? 2 : 1);
       y = sfBotao(c, &bx, y, "Voltar", 0, playbackHls ? 3 : 2);
-      tfPronta(&sf, y + 91);
+      sfPronta( y + 91);
       return;
     }
     case ROWS: {
@@ -431,7 +437,7 @@ static void sfMontar(Uint32 now) {
       }
       y = sfBotao(c, &bx, y, "Adicionar à Home", 1, nLibraries + 3);
       y = sfBotao(c, &bx, y, "Cancelar", 0, nLibraries + 4);
-      tfPronta(&sf, y + 91);
+      sfPronta( y + 91);
       return;
     }
     default: {   // a conexao salva que parou de responder
@@ -446,7 +452,7 @@ static void sfMontar(Uint32 now) {
       y += TF_BOTAO_H + 12; bx = 32;
       bx += tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Abrir a Biblioteca"), NULL, TFF_BRANCO, selected == 2, 1, sfPont, sfAgir, 2, 0) + 12;
       if (!recoveryAuth) tfBotao(c, bx, y, 0, TF_BOTAO_H, i18n("Seus servidores"), NULL, TFF_BRANCO, selected == 3, 1, sfPont, sfAgir, 3, 0);
-      tfPronta(&sf, y + 92);
+      sfPronta( y + 92);
       return;
     }
   }
@@ -458,7 +464,7 @@ static void sfNavegar(void) {
   navigationCount = 0;
   for (i = 0; i < c->n && navigationCount < SRV_VISAO_MAX + 8; i++) {
     const TfCmd *m = &c->c[i];
-    if (m->t != TFC_ALVO || m->p == SF_MOSTRAR || (screen == MANAGE && m->p >= 4 && m->p < 7)) continue;
+    if (m->t != TFC_ALVO || (!sfPag && m->p == SF_MOSTRAR) || (!sfPag && screen == MANAGE && m->p >= 4 && m->p < 7)) continue;
     navigationIds[navigationCount] = m->p; navigationRects[navigationCount++] = m->r;
   }
 }
@@ -480,7 +486,7 @@ static void sfDesenhar(Uint32 now) {
   tfDesenhar(&sf);
 }
 static void sfAtualizar(float dt) {
-  tfAtualizar(&sf, dt);
+  if (!sfPag) tfAtualizar(&sf, dt);
   tfChavesAtualizar(dt);
   // Servidor que nao lista usuarios: direto ao formulario com os campos, tanto ao
   // conectar quanto no "Usar usuário e senha" do codigo e da conexao recusada.

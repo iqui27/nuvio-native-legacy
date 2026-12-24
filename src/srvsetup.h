@@ -18,6 +18,9 @@ int em_connect_trocar(JfConta *c, const EmConnectServidor *server, const char *u
 void srvsetup_abrir(int provider); // -1 choose service, -2 manage
 void srvsetup_abrir_servidor(int provider); // Opens Plex server picker or LAN discovery.
 void srvsetup_abrir_codigo(int provider); // Explicit phone-code route from Settings.
+void srvsetup_gerir(int provider); // Settings page: the servers list with this one selected.
+int srvsetup_na_pagina(void);      // 0 = own surface, 1 = inside the Settings page, 2 = with the steps column
+const char *srvsetup_titulo(void); // breadcrumb of the current page
 void srvsetup_fechar(void);
 int srvsetup_aberto(void);
 void srvsetup_evento(const SDL_Event *e);

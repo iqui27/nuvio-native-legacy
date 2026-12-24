@@ -348,6 +348,7 @@ static void ajFundo(void) {
     return;
   }
 #endif
+  if (r2Ativo()) { fundo_ajustes(); return; }
   fundo_desenhar_modo(FUNDO_FROST, (GfxRect){ 0, 0, NV_VTELA_W, NV_VTELA_H }, 0.0f, ajFundoArte(), 1.0f);
 }
 static void ajFundoPagina(void) {

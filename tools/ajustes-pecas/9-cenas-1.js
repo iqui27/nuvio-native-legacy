@@ -1,7 +1,7 @@
 // Uma cena por opcao que a peca do menu nao mostrava mudar. PECA.c_<OPCAO> vale quando
 // essa opcao esta em foco. Duas formas: os dois estados lado a lado, com o atual aceso
 // (ab), ou o resultado do valor em foco. Tempo e sempre um relogio.
-const mt=(X,on,rot,d)=>[R(X,20,132,116,12,L,on?.1:.04),on?B(X,20,132,116,12,L,1.6,.8):[],d(X,on?1:.4),T(X,147,132,rot,11.5,L,on?1:.5,on?700:500,'center'),on?C(X+66,172,2.6,VE):[]];
+const mt=(X,on,rot,d)=>[R(X,20,132,116,12,L,on?.2:.035),d(X,on?1:.4),T(X,147,132,rot,11.5,L,on?1:.5,on?700:500,'center'),on?C(X+66,172,2.6,VE):[]];
 const ab=(q,a,b,ra,rb)=>[mt(20,!q,ra||'Desligado',a),mt(168,q,rb||'Ligado',b)];
 const tvz=(X,o,n)=>[R(X+14,38,104,64,7,'#2B2D34',o),I(X+16,40,100,60,5,n||0,o)];
 const lnh=(X,y,o,k,s)=>[R(X+10,y,112,18,5,L,o*k),T(X+18,y+3.6,96,s,9.5,L,o,600)];

@@ -79,7 +79,8 @@ static void triModalAvancar(int aberto, float dt, int red) {
 static float triRolSalva[2];   // rolagem dos submenus e dos grupos, para o Voltar
 static void r2Atualizar(float dt, int red);
 static void r2Iniciar(void);
-static float r2Aperto;   // o OK afunda a placa e ela volta
+static int r2FDx, r2FDy;     // de onde veio a ultima seta
+static void r2Tocar(void);   // o OK afunda o item e ele volta
 static void r2PlacaChegar(void);
 static void r2Bater(int dir);
 static int psAtiva(void);   // ajustes_r2_servicos.inc: a pagina de servico tem o foco
@@ -581,7 +582,7 @@ static int triSetaSemantica(SDL_Keycode k) {
 static int triEvento(SDL_Keycode k) {
   if (pgVinc >= 0 && triBladeLayout()) return pgVincEvento(k);
   if (triUtil) return triUtilEvento(k);
-  if (uxOk(k) && r2Ativo()) { r2PlacaChegar(); r2Aperto = 1; }
+  if (uxOk(k) && r2Ativo()) r2PlacaChegar();
   if (uxVeioBusca && uxVoltar(k)) { uxVoltarBusca(); return 1; }
   if (uxVoltar(k) && uxRetornarOp >= 0) { int op = uxRetornarOp; uxRetornarOp = -1; focarOpcao(op); return 1; }
   if (triIlha == TRI_CHIPS) return triChipEvento(k);

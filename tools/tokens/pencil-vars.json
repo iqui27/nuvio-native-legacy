@@ -1791,6 +1791,30 @@
     "type": "color",
     "value": "#1D1D23"
   },
+  "aj-fundo-base": {
+    "type": "color",
+    "value": "#120A12"
+  },
+  "aj-fundo-esq": {
+    "type": "color",
+    "value": "#2A1027"
+  },
+  "aj-fundo-meio": {
+    "type": "color",
+    "value": "#4A1C3E"
+  },
+  "aj-fundo-violeta": {
+    "type": "color",
+    "value": "#1E1538"
+  },
+  "aj-fundo-azul": {
+    "type": "color",
+    "value": "#162238"
+  },
+  "aj-fundo-veu": {
+    "type": "color",
+    "value": "#0000008C"
+  },
   "aj-foco-tinta": {
     "type": "color",
     "value": "#121216"

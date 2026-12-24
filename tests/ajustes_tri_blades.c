@@ -54,28 +54,67 @@ static void verifyDepths(float expectX0) {
   key(SDLK_ESCAPE); assert(r2Nivel() == 1 && focoItem == fonte);
   triIrSecoes(); settle();
 }
-// The focus plate: 95% in 119 ms, no overshoot, snaps on OK and when reduced.
+// The focus (docs/motion): the item itself rises where it is, a little past its size, and the
+// old one settles without bounce; it arrives 9 px from the side the arrow came from. The same
+// at 30, 60 and 120 Hz; reduced motion goes straight there.
 static void placa(void) {
   int anim = valor[AJ_ANIM];
+  float em200[3];
+  int q = 0;
   valor[AJ_ANIM] = 0;
-  for (int hz = 30; hz <= 120; hz *= 2) {
-    float ini, alvo, ant, dt = 1.0f / hz;
-    triIrSecoes(); triSecFoco = 0; settle();
-    ini = r2Placa; key(SDLK_DOWN); r2AlvoPlaca(&alvo, &(int){0});
-    assert(alvo > ini);
-    ant = ini;
-    for (int i = 0; i < (int)ceilf(0.119f * hz); i++) {
-      ajustes_atualizar(dt, 0);
-      assert(r2Placa >= ant && r2Placa <= alvo); ant = r2Placa;
+  for (int hz = 30; hz <= 120; hz *= 2, q++) {
+    float dt = 1.0f / hz, pico = 0;
+    R2Foco *f;
+    memset(r2Focos, 0, sizeof r2Focos); r2FDx = 0; r2FDy = 1; r2FocoAgora = 0;
+    f = r2FocoDe(7, 1);
+    assert(f && f->vy.x == -NV_MV_FOCO_VEM && f->m.x < 0.01f);
+    for (int i = 0; i < hz; i++) {
+      r2FocosPasso(dt, 0); r2FocoDe(7, 1);
+      if (f->m.x > pico) pico = f->m.x;
+      if (i + 1 == hz / 5) em200[q] = f->m.x;
     }
-    assert((r2Placa - ini) / (alvo - ini) > 0.94f);
-    key(SDLK_DOWN); r2AlvoPlaca(&alvo, &(int){0});
-    assert(r2Placa < alvo); r2PlacaChegar(); assert(r2Placa == alvo);
+    assert(pico > 1.02f && pico < 1.08f && fabsf(f->m.x - 1) < 0.005f && f->vy.x == 0);
+    r2FocoDe(7, 0);
+    for (int i = 0; i < hz; i++) { float a = f->m.x; r2FocosPasso(dt, 0); assert(f->m.x <= a && f->m.x >= 0); }
+    assert(f->m.x == 0 && !r2FocoDe(7, 0));
   }
-  valor[AJ_ANIM] = 1;
-  key(SDLK_UP); ajustes_atualizar(1.0f / 60, 0);
-  { float alvo; int d; r2AlvoPlaca(&alvo, &d); assert(r2Placa == alvo); }
-  valor[AJ_ANIM] = anim;
+  assert(fabsf(em200[0] - em200[1]) < 0.002f && fabsf(em200[1] - em200[2]) < 0.002f);
+  valor[AJ_ANIM] = 1; memset(r2Focos, 0, sizeof r2Focos);
+  assert(r2FocoDe(9, 1)->m.x == 1 && r2FocoDe(9, 1)->vy.x == 0);
+  r2Bater(1); assert(r2Borda.x == 0 && r2Borda.v == 0);
+  valor[AJ_ANIM] = anim; memset(r2Focos, 0, sizeof r2Focos);
+}
+
+// Pages that replaced the sheets: they take the panel, the keys walk them and Back returns.
+static void paginas(void) {
+  FonteFiltroConfig antes, g;
+  int m = -1, i;
+  valor[AJ_AVANCADAS] = 1;
+  for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == AJ_FILTROS_FONTES) m = i;
+  assert(m >= 0);
+  fontefalha_filtro(&antes); g = antes; memset(&g, 0, sizeof g); fontefalha_filtro_definir(&g);
+  triIrSecoes(); focarOpcao(AJ_FILTROS_FONTES); triIlha = TRI_LISTA; triSubmenu = triDono(m); settle();
+  assert(r2Nivel() == 3);
+  ffAbrir(); settle();
+  assert(psCenaTipo() == PC_FIL && psHosp == 1 && !tfVisivel(&ajFolha));
+  key(SDLK_DOWN); key(SDLK_DOWN); assert(ffFoco == 2 && !fiDir);
+  key(SDLK_RIGHT); assert(fiDir && ffValorFoco == 0);
+  key(SDLK_RIGHT); key(SDLK_DOWN); assert(ffValorFoco == 4);
+  key(SDLK_RETURN); fontefalha_filtro(&g); assert(g.excluir[FONTEFILTRO_QUALIDADE] == fontefiltro_bit(FONTEFILTRO_QUALIDADE, 4));
+  key(SDLK_RETURN); fontefalha_filtro(&g); assert(!g.excluir[FONTEFILTRO_QUALIDADE]);
+  key(SDLK_LEFT); key(SDLK_LEFT); assert(!fiDir);
+  key(SDLK_DOWN); key(SDLK_RETURN); key(SDLK_RIGHT); key(SDLK_RETURN); fontefalha_filtro(&g); assert(g.maxGB == 5);
+  key(SDLK_ESCAPE); assert(!fiDir && frAberta == 6); key(SDLK_ESCAPE); settle();
+  assert(!frAberta && psHosp == 0 && psL == 0);
+  for (i = 0; i < FF_LINHAS; i++) { ffFoco = i; for (int k = 0; k < fiN(); k++) { char b[200]; fiValorTexto(k, b, sizeof b); assert(b[0] && fiValorDiz(k)[0]); } }
+  ffFoco = 0; fontefalha_filtro_definir(&antes);
+  // The Debrid page: connect without a key, manage with one.
+  for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == AJ_DEBRID_RD) m = i;
+  focarOpcao(AJ_DEBRID_RD); triIlha = TRI_LISTA; triSubmenu = triDono(m); settle();
+  pgDebAbrir(AJ_DEBRID_RD); settle();
+  assert(psCenaTipo() == PC_DEB && psAtiva() && psHosp == 1);
+  key(SDLK_ESCAPE); settle(); assert(!debFolhaOp && psHosp == 0);
+  triIrSecoes(); settle();
 }
 
 // The trip between levels: one spring, no overshoot, reversible from where it is,
@@ -103,7 +142,7 @@ static void viagem(void) {
   }
   valor[AJ_ANIM] = 1;
   triIrSecoes(); settle(); key(SDLK_RIGHT); ajustes_atualizar(1.0f / 60, 0);
-  assert(r2Nivel() == 1 && !r2GeoViva() && r2Casc == 1 && r2PlacaIn == 1);   // reduced: first frame
+  assert(r2Nivel() == 1 && !r2GeoViva() && r2Casc == 1);    // reduced: first frame
   valor[AJ_ANIM] = anim; triIrSecoes(); settle();
 }
 
@@ -500,6 +539,7 @@ int main(void) {
   placa(); viagem();
   popup();
   servicos();
+  paginas();
   gfx_escala_txt_definir(ajustes_escala_texto());
   diagnosticoPonteiro();
   diagnosticoArabe();

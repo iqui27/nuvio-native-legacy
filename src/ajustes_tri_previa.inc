@@ -1025,7 +1025,7 @@ static void pvMostrar(const PvCena *c, float x, float y, float H, float raio, fl
     float p = red ? 1 : 0.75f + 0.25f * sinf(fmodf(pvRelogio, 2.4f) / 2.4f * 6.2831853f);
     for (i = 0; i < c->nCont; i++) {
       GfxRect r = { x + c->cont[i].r.x * s, y + c->cont[i].r.y * s, c->cont[i].r.w * s, c->cont[i].r.h * s };
-      gfx_anel(r, fminf(c->cont[i].raio * s, fminf(r.w, r.h) * 0.5f) / r.h, 4.7f * s, GFX_TOK_RGB(NV_C_ACCENT), p * a);
+      gfx_cor(r, fminf(c->cont[i].raio * s, fminf(r.w, r.h) * 0.5f) / r.h, GFX_TOK_RGB(NV_C_ACCENT), 0.18f * p * a);   // o trecho aceso, sem contorno
     }
   }
   if (c->onda && !red) gfx_cor((GfxRect){ x + 56 * s, y + (c->onda + c->oy) * s, 738 * s, 48 * s }, 0, GFX_TOK_RGB(NV_C_HOME21_C_121926FF), a * 0.18f * (1 - cosf(1.5f * pvRelogio)));

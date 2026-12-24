@@ -143,15 +143,15 @@ static void afMontarContas(void) {
   static const char *const C_SUB[3] = { "Decide na entrada, pelo que o provedor informa", "Trata a conta como de uma conexão só", "Não limita; o provedor decide" };
   int xt = afCt.passo == CT_TIPO || iptvForm.tipo == IPTV_XTREAM, i, n = 0;
   const char *p[4];
-  TfCena *c = tfMontar(&ajFolha, AF_CONTAS, afCt.passo * 8 + (afCt.passo == CT_TIPO ? 0 : iptvForm.tipo), TF_LISTA,
+  TfCena *c = tfMontar(afOnde, AF_CONTAS, afCt.passo * 8 + (afCt.passo == CT_TIPO ? 0 : iptvForm.tipo), afLarg > 0 ? afLarg : TF_LISTA,
                        i18n(afCt.passo == CT_TIPO ? "Adicionar fonte de TV ao vivo" : ajIptvAdicionarNome(iptvForm.tipo)), 0);
   float y = TFA_Y, x = 32;
   char s[420], u[200];
   for (i = 0; i < 4; i++) if (i != 2 || xt) p[n++] = i18n(PASSO[i]);
-  tfPassos(c, p, n, afCt.passo == CT_TIPO ? 0 : afCt.passo == CT_CONEXOES ? 2 : 1);
+  if (afLarg <= 0) tfPassos(c, p, n, afCt.passo == CT_TIPO ? 0 : afCt.passo == CT_CONEXOES ? 2 : 1);
   if (afCt.passo == CT_TIPO) {
     for (i = 0; i < 3; i++, y += TFA_LINHA_P) tfAssLinha(c, y, afCt.foco == i, NULL, 0, T_IC[i], T_ROT[i], i18n(T_SUB[i]), NULL, 1, afPontFocar, NULL, i);
-    tfPronta(&ajFolha, y + 28);
+    afPronta( y + 28);
     return;
   }
   if (afCt.passo == CT_CONEXOES) {
@@ -168,7 +168,7 @@ static void afMontarContas(void) {
     y += 14;
     x = tfAssBotao(c, 40, y, i18n("Salvar"), 0, afCt.foco == CT_SEGUIR, 1, afPontFocar, NULL, CT_SEGUIR);
     tfAssBotao(c, x, y, i18n("Cancelar"), 0, afCt.foco == CT_CANCELAR, 1, afPontFocar, NULL, CT_CANCELAR);
-    tfPronta(&ajFolha, y + TF_BOTAO_H + 28);
+    afPronta( y + TF_BOTAO_H + 28);
     return;
   }
   if (afCt.passo == CT_ERRO) {
@@ -180,7 +180,7 @@ static void afMontarContas(void) {
     y = tfAssErro(c, y, i18n(t), s);
     x += tfBotao(c, x, y, 0, TF_BOTAO_H, i18n(b), afCt.erro == CTE_GRAVAR ? "aj_refresh-cw" : NULL, TFF_BRANCO, afCt.foco == CT_SEGUIR, 1, afPontFocar, NULL, CT_SEGUIR, 0) + 12;
     tfBotao(c, x, y, 0, TF_BOTAO_H, i18n("Cancelar"), NULL, TFF_BRANCO, afCt.foco == CT_CANCELAR, 1, afPontFocar, NULL, CT_CANCELAR, 0);
-    tfPronta(&ajFolha, y + TF_BOTAO_H + 28);
+    afPronta( y + TF_BOTAO_H + 28);
     return;
   }
   { int op[4], sen, so = iptvForm.tipo == IPTV_STALKER;
@@ -203,6 +203,6 @@ static void afMontarContas(void) {
     x = tfAssBotao(c, x, y - 3, i18n(xt ? "Continuar" : "Salvar"), 1, afCt.foco == CT_SEGUIR, 1, afPontFocar, NULL, CT_SEGUIR);
     if (afCtTemCelular()) x = tfAssBotaoIc(c, x, y - 3, "aj_smartphone", i18n("Digitar pelo celular"), 0, afCt.foco == CT_CELULAR, 1, afPontFocar, NULL, CT_CELULAR);
     tfAssBotao(c, x, y - 3, i18n("Cancelar"), 0, afCt.foco == CT_CANCELAR, 1, afPontFocar, NULL, CT_CANCELAR);
-    tfPronta(&ajFolha, y + 82);
+    afPronta( y + 82);
   }
 }

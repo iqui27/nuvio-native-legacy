@@ -186,6 +186,12 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_AJ_EMBLEMA_1               0x2E2E36FFu  // $aj-emblema-1
 #define NV_C_AJ_EMBLEMA_2               0x1D1D23FFu  // $aj-emblema-2
 #define NV_C_AJ_FOCO_TINTA              0x121216FFu  // $aj-foco-tinta
+#define NV_C_AJ_FUNDO_AZUL              0x162238FFu  // $aj-fundo-azul
+#define NV_C_AJ_FUNDO_BASE              0x120A12FFu  // $aj-fundo-base
+#define NV_C_AJ_FUNDO_ESQ               0x2A1027FFu  // $aj-fundo-esq
+#define NV_C_AJ_FUNDO_MEIO              0x4A1C3EFFu  // $aj-fundo-meio
+#define NV_C_AJ_FUNDO_VEU               0x0000008Cu  // $aj-fundo-veu
+#define NV_C_AJ_FUNDO_VIOLETA           0x1E1538FFu  // $aj-fundo-violeta
 #define NV_C_AJ_MARCA_ALLDEBRID         0xFAC333FFu  // $aj-marca-alldebrid
 #define NV_C_AJ_MARCA_DISCORD           0x5865F2FFu  // $aj-marca-discord
 #define NV_C_AJ_MARCA_EMBY              0x52B54BFFu  // $aj-marca-emby

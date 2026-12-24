@@ -185,6 +185,7 @@ static void navigationRange(float,float,float,float,float,float,PonteiroFn,Ponte
 #include "plex.h"
 #include "servidores.h"
 #include "srvsetup.h"
+#include "motion_nuvio.h"
 #include "vertudo.h"
 #include "artereserva.h"
 #include "corviva.h"
@@ -9618,7 +9619,7 @@ static int srvVinculoAtivo(void) {
 }
 static int srvVinculoDesenhar(void) {
   char det[160], url[600];
-  if (!jellyfin_disponivel()) return 0;
+  if (!jellyfin_disponivel() || srvsetup_na_pagina()) return 0;   // o codigo ja esta na pagina
   if (jellyfin_estado(det, sizeof det) == JF_EST_QC_CODIGO && det[0]) {
     if (!jellyfin_qc_url(url, sizeof url) || strlen(url) > 134) url[0] = 0;
     desenhaVinculo("o Jellyfin", det, url, NULL, 1);
@@ -9681,6 +9682,11 @@ static void ajServidoresSair(int srv) {
   if (srv == 1) uxNotificar("Sessão do Jellyfin encerrada.");
   else if (srv == 2) uxNotificar("Sessão do Emby encerrada.");
   else if (srv == 0) uxNotificar("Sessão do Plex encerrada.");
+}
+// Conectado, na pagina de servico: a tela dos servidores com este em foco (G6H3R).
+static void ajServidorAbrir(int p) {
+  int con = p == 0 ? plex_conectado() : p == 1 ? jellyfin_conectado() : emby_conectado();
+  if (con && ajustes_pagina(NULL, NULL, NULL)) srvsetup_gerir(p); else srvsetup_abrir(p);
 }
 static void ajPlexServidorSelecionar(void) {
   srvsetup_abrir_servidor(0);
@@ -12359,6 +12365,9 @@ static const char *faResumo(int provedores) {
 // All/Cached/Uncached choice. Both save atomically on OK/tap; size uses the
 // existing explicit-confirmation editor. Every edit reads the saved config
 // first, so another field is never lost.
+static int fiDir;            // na pagina: o foco esta nos valores (ajustes_r2_filtros.inc)
+static void fiEvento(SDL_Keycode k);
+static int psCenaTipo(void);
 static int ffCategoria = -1, ffFoco, ffValorFoco;
 // Centered modal lifecycle (clock/player sheets): the shape springs in and out
 // with the last body retained while closing, a category list eases in, row
@@ -12438,6 +12447,7 @@ static const char *ffResumo(void) {
 static void ffAbrir(void) {
   if (!ajOpcaoDisponivel(AJ_FILTROS_FONTES)) return;
   uxCancelar(); faRetornarFolha = 0; frAberta = 6;
+  fiDir = 0;
   ffCategoria = ffCatVista = -1; ffFoco = ffValorFoco = 0;
   ffForma = ffFormaV = 0.0f; ffFechando = ffRolPronto = 0; ffCatA = 1.0f;
   memset(ffFocoA, 0, sizeof ffFocoA); ffFocoA[0] = 1.0f;
@@ -12679,7 +12689,7 @@ static void frEventoOrdem(SDL_Keycode k) {
 static void frEvento(SDL_Keycode k) {
   int plugin = frAberta == 2;
   if (frAberta == 7) { frEventoOrdem(k); return; }
-  if (frAberta == 6) { ffEvento(k); return; }
+  if (frAberta == 6) { if (psCenaTipo()) fiEvento(k); else ffEvento(k); return; }
   if (frAberta >= 4) { faEvento(k); return; }
   if (frAberta == 3) { frEventoOrdem(k); return; }
   frMontar();
@@ -13264,9 +13274,9 @@ static void triAbrirAcaoCurta(int op) {
   if (op == AJ_JF_ENTRAR || op == AJ_EM_ENTRAR || op == AJ_PX_ENTRAR) {
     int con = op == AJ_JF_ENTRAR ? jellyfin_conectado() : op == AJ_EM_ENTRAR ? emby_conectado() : plex_conectado();
     int prov = op == AJ_JF_ENTRAR ? 1 : op == AJ_EM_ENTRAR ? 2 : 0;
-    if (!con) {
+    if (!con || ajustes_pagina(NULL, NULL, NULL)) {
       if (triSrvTesteOp == op) { triSrvTesteOp = -1; triSrvTesteRes = 0; }
-      srvsetup_abrir(prov);
+      ajServidorAbrir(prov);
     } else { triSheetModo = 2; triSheetOp = op; triSheetFoco = 0; }
   }
 }
@@ -13396,7 +13406,28 @@ static const char *uxCaminho(int op);
 static const char *uxBloco(int op);
 static void eventoTela(const SDL_Event *e);
 static int ajModalAberto(void);
+// AFUNDAR NO TOQUE: nas colunas o OK afunda o item e a acao roda 130 ms depois. Outra
+// tecla nao espera: solta a acao guardada e segue.
+static SDL_Event okGuardado[2];
+static int okN;
+static Uint32 okEm;
+static void ajustes_evento_ja(const SDL_Event *e);
+static int ajFolhaVisivel(void);
+static void okSoltar(void) { SDL_Event q[2]; int n = okN, i; memcpy(q, okGuardado, sizeof q); okN = 0; for (i = 0; i < n; i++) ajustes_evento_ja(&q[i]); }
+static void okPasso(void) { if (okN && (Sint32)(SDL_GetTicks() - okEm) >= NV_MV_TOQUE_MS) okSoltar(); }
 void ajustes_evento(const SDL_Event *e) {
+  int tecla = e->type == SDL_KEYDOWN || e->type == SDL_KEYUP, ok = tecla && uxOk(e->key.keysym.sym);
+  if (e->type == SDL_KEYDOWN) { SDL_Keycode k = e->key.keysym.sym; r2FDx = (k == SDLK_RIGHT) - (k == SDLK_LEFT); r2FDy = (k == SDLK_DOWN) - (k == SDLK_UP); }
+  if (okN && e->type == SDL_KEYUP && ok) { if (okN < 2) okGuardado[okN++] = *e; return; }
+  if (okN && tecla) okSoltar();
+#ifndef AJUSTES_TESTE
+  if (ok && e->type == SDL_KEYDOWN && !e->key.repeat && SDL_WasInit(SDL_INIT_VIDEO) && r2Ativo() && !teclado_aberto() && !ajFolhaVisivel() && !guiaAberto && !tourAberto && !ajustes_animacoes_reduzidas()) {
+    r2Tocar(); okGuardado[0] = *e; okN = 1; okEm = SDL_GetTicks(); return;
+  }
+#endif
+  ajustes_evento_ja(e);
+}
+static void ajustes_evento_ja(const SDL_Event *e) {
   pediuRelogio = 0;
   if (e->type == SDL_KEYDOWN) {
     afSujo = 1;
@@ -13849,10 +13880,10 @@ static void eventoTela(const SDL_Event *e) {
     if (focoOp == AJ_PX_SAIR) { ajServidoresSair(0); return; }
     if (focoOp == AJ_PX_SERVIDOR) { ajPlexServidorSelecionar(); return; }
     if (focoOp == AJ_JF_SERVIDOR) { srvsetup_abrir_servidor(1); return; }
-    if (focoOp == AJ_JF_ENTRAR) { srvsetup_abrir(1); return; }
+    if (focoOp == AJ_JF_ENTRAR) { ajServidorAbrir(1); return; }
     if (focoOp == AJ_EM_SERVIDOR) { srvsetup_abrir_servidor(2); return; }
-    if (focoOp == AJ_EM_ENTRAR) { srvsetup_abrir(2); return; }
-    if (focoOp == AJ_PX_ENTRAR) { srvsetup_abrir(0); return; }
+    if (focoOp == AJ_EM_ENTRAR) { ajServidorAbrir(2); return; }
+    if (focoOp == AJ_PX_ENTRAR) { ajServidorAbrir(0); return; }
     if (focoOp == AJ_PERFIL_EDITAR) { pessoas_abrir_perfil(); return; }
     if (focoOp == AJ_AMIGOS_PERFIS) { recenviar_abrir_perfis(); return; }
     if (focoOp == AJ_P2P_TESTAR) { p2pTesteIniciar(); return; }
@@ -13919,6 +13950,7 @@ void ajustes_fontes_atualizar(void) {
   if (fonteStatus) uxNotificar(fonteStatus);
 }
 void ajustes_atualizar(float dt, Uint32 agora) {
+  okPasso();
 #ifndef NV_ANDROID
   // A trava infantil fecha a importacao de fonte como a troca de perfil.
   if (ajFonteUrlOp && (!nv_perfil_sessao_atual(ajFonteUrlSessao) || pfBloqueado())) {
@@ -15391,7 +15423,8 @@ int ajustes_edicao_ativa(void) { return uxEditor != 0; }
 int ajustes_relogio_cabe(void) {
   TraEstado ta = traktauth_estado();
   SmkEstado sa = simklauth_estado();
-  if (ajFolhaVisivel() || registro_legal_aberto() || (triBladeLayout() && (srvsetup_aberto() || addonguia_aberto()))) return 0;
+  if (ajFolhaVisivel() || registro_legal_aberto() || (triBladeLayout() && ((srvsetup_aberto() && !srvsetup_na_pagina()) || addonguia_aberto()))) return 0;
+  if (psCenaTipo() && !teclado_aberto()) return 1;   // a cena mora na pagina: a capsula continua
   if (teclado_aberto() || (ajModalAberto() && !filAberta && !pgAcoesNoInsp())) return 0;
   if (!traktauth_aguardando() && (ta == TRA_PEDINDO || ta == TRA_AGUARDANDO || ta == TRA_ERRO)) return 0;
   if (sa == SMK_PEDINDO || sa == SMK_AGUARDANDO || sa == SMK_ERRO) return 0;

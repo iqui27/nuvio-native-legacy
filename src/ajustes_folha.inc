@@ -14,7 +14,7 @@ enum { AF_NADA = 0, AF_PERGUNTA, AF_ACOES, AF_BUSCA, AF_PRESETS, AF_DIF, AF_VINC
 static int afPedido, afEtapa, afQuadro, afVista;
 static void ajFolhaPedir(int id, int etapa) { afPedido = id; afEtapa = etapa; }
 // Com a folha (daqui ou do assistente de servidores) a linha de tras perde a placa do foco.
-static int ajFolhaVisivel(void) { return tfVisivel(&ajFolha) || (triBladeLayout() && (srvsetup_aberto() || addonguia_aberto())); }
+static int ajFolhaVisivel(void) { return tfVisivel(&ajFolha) || (triBladeLayout() && ((srvsetup_aberto() && !srvsetup_na_pagina()) || addonguia_aberto())); }
 // O OK so vale quando a folha ja chegou; a mesma regra vale para o ponteiro.
 static int ajFolhaAbrindo(void) { return ajFolha.aberta && ajFolha.p5.estado == M21_ABRINDO && ajFolha.p5.p < 0.8f; }
 
@@ -480,11 +480,13 @@ static void uxVoltarBusca(void) {
 #include "ajustes_folha_listas.inc"
 #include "ajustes_folha_contas.inc"
 #include "ajustes_guia_tv.inc"
+#include "ajustes_r2_filtros.inc"
+#include "ajustes_r2_conta.inc"
 
 // --- O PONTEIRO ------------------------------------------------------------------------------
 static void afPontFocar(int i, int b) {
   afSujo = 1;
-  if (ajFolha.id == AF_CONTAS) { afCt.foco = i; return; }
+  if (afCt.passo) { afCt.foco = i; return; }
   if (afPontListas(i, b)) return;
   switch (ajFolha.id) {
     case AF_BUSCA: afBFoco = i; break;
@@ -502,6 +504,7 @@ static void ajFolhaDesenhar(void) {
   if (teclado_folha()) p = AF_TECLADO;
   if (!p) { if (triUtil == TRI_U_BUSCA) p = AF_BUSCA; else if (triUtil == TRI_U_PRESETS) p = AF_PRESETS;
     else if (triUtil == TRI_U_REVISAO) p = AF_PRESETS; else if (triUtil == TRI_U_DIF) p = AF_DIF; }
+  if ((p == AF_VINCULO || p == AF_CONTAS || p == AF_FILTROS || p == AF_ORDEM || p == AF_PERMITIDOS) && psCenaTipo()) p = 0;   // a pagina de servico mostra no lugar dela
   if (!p) { tfFechar(&ajFolha); afVista = 0; }
   else if (afSujo || p != afVista || !ajFolha.montou || ++afQuadro % (ponteiro_ativo() ? 3 : 12) == 0) {
     afVista = p; afSujo = 0;
@@ -525,5 +528,6 @@ static void ajFolhaDesenhar(void) {
     }
   }
   afPedido = AF_NADA;
+  psCenaDesenhar();
   tfDesenhar(&ajFolha);
 }
