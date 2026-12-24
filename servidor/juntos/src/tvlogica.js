@@ -605,7 +605,8 @@ export class TvLogica {
       out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
       return false;
     }
-    if ((m.t === "texto" || m.t === "cofre") && m.geracao !== s.geracao) {
+    const buscaComTexto = m.t === "cmd" && m.op === "abrir_busca" && m.valor;
+    if ((m.t === "texto" || m.t === "cofre" || buscaComTexto) && m.geracao !== s.geracao) {
       out.envios.push({ para: "cel:" + cel.celId, msg: { t: "recusado", motivo: "geracao", geracao: s.geracao } });
       out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
       return false;
@@ -988,6 +989,14 @@ export class TvLogica {
     } else if (m.op === "seek") {
       if (!Number.isFinite(m.pos)) return;
       cmd.pos = num(m.pos, 0, 86400, 0);
+    } else if (m.op === "abrir_busca" && m.valor) {
+      if (s.focoTeclado && s.focoTeclado.celId !== cel.celId) {
+        out.envios.push({ para: "cel:" + cel.celId, msg: { t: "recusado", motivo: "sem_foco", geracao: s.geracao, focoTeclado: s.focoTeclado } });
+        out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
+        return;
+      }
+      cmd.valor = txt(m.valor, 120).trim();
+      if (!cmd.valor) return;
     } else if (m.op === "legenda" || m.op === "audio") {
       cmd.valor = txt(m.valor, 48);
     } else if (m.op === "assistir" || m.op === "salvar") {

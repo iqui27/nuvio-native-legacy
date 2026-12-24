@@ -168,13 +168,14 @@ function nVerInicio(e) {
 
 // ---- Buscar -----------------------------------------------------------------
 function nVerBusca(s, e) {
+  const link = nOnline() ? nBot(C.link, nFaz("filme"), "", "copy") : "";
   if (nTelaTv() !== "busca") return { k: "buscar-fora", esq: nCh(T.buscarTitulo, N.buscaSub), html:
-    nBot(T.abrirBusca, 'type="button" data-cmd="abrir_busca"', "pri", "magnifying-glass") + (nTelaTv() === "player" ? '<small class="meio">' + esc(N.buscaPara) + '</small>' : "") };
+    nBot(T.abrirBusca, 'type="button" data-cmd="abrir_busca"', "pri", "magnifying-glass") + (nTelaTv() === "player" ? '<small class="meio">' + esc(N.buscaPara) + '</small>' : "") + nMicrofone(false) + nSituacaoVoz() + link };
   const foco = s.focoTeclado, outro = foco && foco.celId && foco.celId !== st.cred.celId;
   const rec = (Array.isArray(e.recentes) ? e.recentes : []).slice(0, 8);
-  return { k: "buscar", esq: '<div class="busca">' + ph("magnifying-glass") + '<input id="query" type="search" enterkeyhint="search" autocomplete="off" aria-label="' + esc(T.buscarTitulo) + '" placeholder="' + esc(T.buscarPlaceholder) + '" value="' + esc(st.textoLocal) + '"' + (outro ? " disabled" : "") + '></div>' +
+  return { k: "buscar", esq: '<div class="busca">' + ph("magnifying-glass") + '<input id="query" type="search" enterkeyhint="search" autocomplete="off" aria-label="' + esc(T.buscarTitulo) + '" placeholder="' + esc(T.buscarPlaceholder) + '" value="' + esc(st.textoLocal) + '"' + (outro ? " disabled" : "") + '>' + nMicrofone(true) + '</div>' + nSituacaoVoz() +
       (outro ? '<div class="area"><div class="lado" style="gap:14px">' + nPes(foco.nome || T.celPadrao, 1) + '<b>' + esc(fmt(T.outroDigitando, { n: foco.nome || T.celPadrao })) + '</b></div>' + nBot(T.assumirTeclado, nAct("assumir-foco"), "cla", "keyboard") + '</div>' : ""),
-    html: '<small>' + esc(T.buscarDica) + '</small>' + (rec.length ? '<h2>' + esc(T.buscasRapidas) + '</h2><div class="chips">' + rec.map((c) => '<button type="button" class="c" data-quick="' + esc(c) + '"' + (outro ? " disabled" : "") + '>' + esc(c) + '</button>').join("") + '</div>' : "") };
+    html: '<small>' + esc(T.buscarDica) + '</small>' + (rec.length ? '<h2>' + esc(T.buscasRapidas) + '</h2><div class="chips">' + rec.map((c) => '<button type="button" class="c" data-quick="' + esc(c) + '"' + (outro ? " disabled" : "") + '>' + esc(c) + '</button>').join("") + '</div>' : "") + link };
 }
 
 // ---- Juntos: votacao em grupo -----------------------------------------------
@@ -285,7 +286,7 @@ function nVerTv(s) {
     : p === "busy" ? nLin("bell", T.ativandoAvisos, "") : nLin("bell-ringing", T.ativarAvisos, p === "erro" ? T.avisosErro : N.avisosSub, nAct("ativar-avisos"));
   return { k: "tv", esq: nCh(s.nomeTv || st.cred.nomeTv || T.tvPadrao, s.perfilNome ? fmt(N.perfil, { n: s.perfilNome }) : ""), html:
     nMenuTv() + nBl(av, EH_CELULAR && !instalado() ? nLin("device-mobile", T.instalarApp, N.instSub, nAct("instalar")) : "") +
-    nBl('<label class="li">' + ph("squares-four") + '<div><b>' + esc(N.tema) + '</b></div><input type="checkbox" class="sw" id="nTema"' + (nClaro ? " checked" : "") + '></label>') + nMenuSuporte() +
+    nBl('<label class="li">' + ph("squares-four") + '<div><b>' + esc(N.tema) + '</b></div><input type="checkbox" class="sw" id="nTema"' + (nClaro ? " checked" : "") + '></label>', nOpcaoTela()) + nMenuSuporte() +
     nBl(nLin("qr-code", N.outra, N.outraSub, nFaz("qr"))) +
     nBot(T.desconectarTv, nFaz("folha", "sair"), "per", "sign-out") };
 }
@@ -347,6 +348,7 @@ function nCamada(e) {
       nBl(li("detalhes", "eye", T.avDetalhes, st.detalhes), li("silencio", "bell", T.avSilencio, silencio)) + (silencio ? '<div class="entre">' + hora("ini", T.avDas) + hora("fim", T.avAs) + '</div>' : "") +
       nBot(T.pronto, nAct("avisos-fechar"), "pri") + nBot(T.avTestar, nAct("avisos-teste"), "", "paper-plane-right") + nBot(T.avDesligar, nAct("avisos-desligar"), "per"));
   }
+  if (nFolha === "filme" && nFilme && nOnline()) return nVerFilme();
   if (nFolha === "qr") return nVerQr();
   if (nFolha === "canal") return nFolhaCanal();
   if (nFolha === "faixas" && nTelaTv() === "player") return nFolhaHtml("faixas", N.faixas, '<h2>' + esc(N.faixas) + '</h2>' + nListas(e));
@@ -356,14 +358,14 @@ function nCamada(e) {
 function nFecha() {
   if (st.chamado) return;
   if (st.instalar) { recusarInstalar(); return; }
-  st.ajAvisos = false; nFolha = ""; nParaCam();
+  st.ajAvisos = false; nFolha = ""; nFilme = null; nParaCam();
   render();
 }
 
 // ---- Montagem ---------------------------------------------------------------
 const N_ABAS = [["agora", "play-circle"], ["buscar", "magnifying-glass"], ["juntos", "users-three"], ["diario", "notebook"], ["tv", "television-simple"]];
 const nAba = () => (st.tab === "grupo" ? "juntos" : st.tab === "controle" ? nSub : "diario");
-function nIr(a) {
+function nSelecionarAba(a) {
   nFolha = ""; nPag = ""; nVezPag++; nOcupado = ""; nRuim = "";
   if (a === "juntos") st.tab = "grupo";
   else if (a === "diario") {
@@ -372,8 +374,11 @@ function nIr(a) {
     if (id) { st.resenha.imdbAtivo = id; if (st.resenha.carregadoImdb !== id) carregarResenhaServidor(id); }
   } else {
     st.tab = "controle"; nSub = a;
-    if (a === "buscar" && nTelaTv() === "home" && st.snap.tvOnline !== 0) nCmd("abrir_busca");
   }
+}
+function nIr(a) {
+  nSelecionarAba(a);
+  if (a === "buscar" && nTelaTv() === "home" && st.snap.tvOnline !== 0) nCmd("abrir_busca");
   render();
 }
 // O celular acompanha a TV: abre a busca com ela e volta quando ela sai.
@@ -431,9 +436,13 @@ function render() {
   if (!app) return;
   if (nPega) { nDeve = true; return; }
   nSegue();
+  nAplicarEntrada();
+  if (!nPodeOuvir() || (nVoz && nTelaVoz !== nTelaTv())) { nVozParar(); nErroVoz = ""; }
+  if (nFilme && (!nOnline() || nFolha !== "filme")) { nFilme = null; if (nFolha === "filme") nFolha = ""; }
   const foco = document.activeElement, fId = foco?.id, fAct = foco?.dataset?.act, endereco = $("enderecoLocal")?.value;
   const s = st.snap || { status: "", nomeTv: st.cred?.nomeTv };
   const v = nVista(s), tv = nTvDe(v), info = statusCabecalho(), aba = nAba(), k = N_ABAS.findIndex((a) => a[0] === aba);
+  nManterTela(v.k);
   const abas = !!st.cred && !v.semAbas && s.status !== "pendente", camada = nCamada(nEstado()), preso = camada && !st.chamado ? " inert" : "";
   const quem = s.perfilNome || st.cred?.nomeCel || "N", largo = nLargo();
   const corpo = (largo ? "" : v.depois ? v.html + v.esq : v.esq + v.html) + (largo ? v.html : "") + (v.pe || "");
@@ -464,28 +473,45 @@ function atualizarCabecalho() {
 const nVibra = (n) => navigator.vibrate?.(n || 8);
 document.addEventListener("input", (ev) => {
   const id = ev.target.id;
-  if (id === "query" && $("nEco")) $("nEco").textContent = ev.target.value || T.buscarPlaceholder;
+  if (id === "nLink" && nFilme) {
+    nFilme.entrada = ev.target.value;
+    if (nFilme.erro) { nFilme.erro = ""; render(); }
+  }
+  if (id === "query") {
+    if ($("nEco")) $("nEco").textContent = ev.target.value || T.buscarPlaceholder;
+    if (nVoz || nErroVoz) { nVozParar(); nErroVoz = ""; render(); }
+  }
   if (id !== "codInput" && id !== "gCodInput" && id !== "nQrCod") return;
   const d = ev.target.value.replace(/\D/g, ""), c = ev.target.parentNode.querySelectorAll("span");
   c.forEach((x, i) => { if (x.textContent !== (d[i] || "")) x.innerHTML = d[i] ? "<b>" + d[i] + "</b>" : ""; x.className = i === d.length ? "f" : ""; });
 });
 document.addEventListener("change", (ev) => {
+  if (ev.target.id === "nAcesa") {
+    nAcesa = ev.target.checked;
+    try { localStorage.setItem(CHAVE_ACESA, nAcesa ? "1" : "0"); } catch {}
+    render(); return;
+  }
   if (ev.target.id !== "nTema") return;
   nClaro = ev.target.checked;
   nTema(nClaro);
   try { localStorage.setItem(CHAVE_TEMA, nClaro ? "claro" : ""); } catch {}
 });
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape") nFecha();
+  if (ev.key === "Escape") { nVozParar(); nFecha(); }
+  if (ev.key === "Enter" && ev.target.id === "nLink") nEnviarFilme();
   if (ev.key === "Enter" && ev.target.id === "query") ev.target.blur();
   if (ev.target.id === "nScrub" && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) { ev.preventDefault(); nBusca((Number(st.posLocal) || 0) + (ev.key === "ArrowLeft" ? -10 : 10)); }
 });
 document.addEventListener("click", (ev) => {
   const b = ev.target.closest?.("[data-n]");
+  if (nVoz && ev.target.closest?.("[data-quick]")) { nVozParar(); render(); }
   if (ev.target.closest?.("button,label")) nVibra();
   if (!b || b.disabled) return;
   const f = b.dataset.n, v = b.dataset.v;
-  if (f === "aba") nIr(v);
+  if (f === "voz") nVozIniciar();
+  else if (f === "filme") { nMostrarFilme({ titulo: "", imdb: "", manual: true }); render(); $("nLink")?.focus(); }
+  else if (f === "enviarFilme") nEnviarFilme();
+  else if (f === "aba") nIr(v);
   else if (f === "fecha") nFecha();
   else if (f === "folha") { nFolha = v; render(); }
   else if (f === "continuar" && nUltimo) { if (nCmd("assistir", { imdb: nUltimo.imdb })) dizer(fmt(N.continuar, { n: nUltimo.titulo })); }
@@ -582,6 +608,8 @@ document.addEventListener("pointercancel", nLarga);
 function nMede() {
   const w = window.innerWidth || 0, h = window.innerHeight || 0, a = document.activeElement;
   if (!w || (/^(INPUT|TEXTAREA)$/.test(a?.tagName || "") && w === nMede.w)) return;
+  // O Safari do Duo pode ampliar o layout ate a borda por baixo da barra lateral.
+  if (nMede.w !== w) document.documentElement.style?.setProperty("--janela", w + "px");
   nMede.w = w;
   const toque = !!window.matchMedia?.("(pointer: coarse)").matches;
   const p = !toque ? "" : w > h ? (w >= 600 && h >= 480 ? "aberto" : "") : w >= 600 ? "mesa" : w >= 440 && w / h > 0.6 ? "fechado" : "";
@@ -590,6 +618,5 @@ function nMede() {
   if (p) document.documentElement.dataset.duo = p; else delete document.documentElement.dataset.duo;
   render();
 }
-nMede();
 window.addEventListener?.("resize", nMede);
 `;

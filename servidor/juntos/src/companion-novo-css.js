@@ -96,6 +96,7 @@ small{font-size:13px;font-weight:500;color:var(--fg66);display:block}
 .scrub em{position:absolute;bottom:52px;transform:translateX(-50%) scale(.6);opacity:0;background:var(--fg);color:var(--bg);font:700 17px/1 Inter;padding:9px 12px;border-radius:12px;transition:transform .4s var(--mola),opacity .15s;font-variant-numeric:tabular-nums;pointer-events:none}.scrub.pega em{transform:translateX(-50%) scale(1,.8);opacity:1}
 .tempos{display:flex;justify-content:space-between;font-size:13px;margin-top:8px;font-variant-numeric:tabular-nums}
 .fx{flex:1;height:60px;border-radius:20px;background:var(--chip);padding:0 16px;display:flex;gap:12px;align-items:center;font-weight:700}
+.microfone[aria-pressed=true]{background:var(--accent);color:var(--ink)}.escuta:empty{display:none}.escuta{display:flex;gap:10px;align-items:center}.escuta i{width:10px;height:10px;border-radius:50%;background:var(--marca);animation:escuta 1.2s ease-in-out infinite alternate}@keyframes escuta{to{box-shadow:0 0 0 5px var(--acento-fraco);transform:scale(.8)}}
 .busca{height:56px;border-radius:99px;background:var(--seg);display:flex;align-items:center;gap:12px;padding:0 6px 0 18px}.busca input{flex:1;min-width:0;height:100%;font-size:17px;font-weight:500}
 .fila{display:flex;gap:10px;overflow-x:auto;margin:0 -16px;padding:0 16px;scrollbar-width:none}.fila>*{flex:none}.fila img,.cart{width:104px;aspect-ratio:2/3;object-fit:cover;border-radius:12px;display:block}
 .escolhas{align-items:flex-end;height:264px}.escolhas img{width:116px;border-radius:16px;transition:width .6s var(--mola),opacity .3s;opacity:.6}.escolhas .on img{width:172px;opacity:1}
@@ -207,7 +208,7 @@ small{font-size:13px;font-weight:500;color:var(--fg66);display:block}
 /* app real */
 [data-tema=claro]{--marca:color-mix(in srgb,var(--acento) 45%,#0B0C0E);color-scheme:light}
 :root{color-scheme:dark}
-html,body{height:100dvh}#app{display:contents}
+html,body{height:100dvh}body{max-width:var(--janela,100%)}#app{display:contents}
 #topo,[data-duo] #topo{height:auto;padding-top:calc(env(safe-area-inset-top) + 8px)}#topo.fora{visibility:hidden}
 #topo.off .ponto{background:var(--fg45)}#topo.off .ponto:after{display:none}
 #ilha b{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

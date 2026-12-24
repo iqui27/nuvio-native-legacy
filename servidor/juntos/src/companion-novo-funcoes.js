@@ -112,6 +112,7 @@ const nChip = (rot, at, on) => '<button class="c" ' + at + (on === undefined ? "
 
 // Nenhum gesto, formulario ou pedido pendente pode atravessar uma troca de perfil ou TV.
 function nLimpaSessao() {
+  nLimparCelular();
   nSessao++; nVezPag++;
   for (const fim of nPedidos.values()) fim(null);
   nPedidos.clear(); nPar = null;
