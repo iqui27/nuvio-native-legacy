@@ -110,6 +110,8 @@ static void limpar_pendencias_motor(CompMotor *m) {
   m->cmdIni = 0;
   m->cmdN = 0;
   memset(m->cmds, 0, sizeof m->cmds);
+  m->cofreN = 0;
+  memset(m->cofres, 0, sizeof m->cofres);
   m->confN = 0;
   memset(m->confs, 0, sizeof m->confs);
   m->focoCelId[0] = '\0';

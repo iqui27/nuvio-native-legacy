@@ -913,7 +913,7 @@ self.addEventListener("notificationclick", (event) => {
 `;
 }
 
-export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle", novo = false } = {}) {
+export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle", novo = true, base = "/c" } = {}) {
   const codLimpo = String(codigo || "").replace(/\D/g, "").slice(0, 6);
   const apiLimpa = String(apiBase || "").replace(/\/+$/, "");
   const modoInicial = modo === "grupo" ? "grupo" : "controle";
@@ -929,7 +929,7 @@ export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle", 
 <meta name="theme-color" content="#141518">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="manifest" href="${novo ? "/c/novo/manifest.webmanifest" : "/c/manifest.webmanifest"}">
+<link rel="manifest" href="${base}/manifest.webmanifest">
 <link rel="icon" href="${iconeUrl}">
 <link rel="apple-touch-icon" href="/c/icone-180.png">
 <meta name="apple-mobile-web-app-title" content="Nuvio">
@@ -1084,7 +1084,7 @@ const ICONES = ${JSON.stringify(ICONES_SVG)};
 const CODIGO_URL = ${JSON.stringify(codLimpo)};
 const MODO_INICIAL = ${JSON.stringify(modoInicial)};
 const API_BASE = ${JSON.stringify(apiLimpa)};
-const ENDERECO = ${JSON.stringify(novo ? "/c/novo" : "/c")};
+const ENDERECO = ${JSON.stringify(base)};
 const CHAVE_STORAGE = "nuvio_companion_v1";
 const CHAVE_GRUPO_SESSAO = "nuvio_grupo_sessao_v1";
 const LISTA_TAGS_OFICIAIS = ["visual", "soundtrack", "acting", "screenplay", "ending", "slow pace",
@@ -1547,7 +1547,7 @@ function erroApi(res, padrao) {
 // O codigo da URL vale uma vez: sem tira-lo, recarregar pergunta "outra TV?".
 function limparCodigoDaUrl() {
   st.codigoUrl = "";
-  const limpo = location.pathname.replace(/\\/[0-9]{6}\\/?$/, "");
+  const limpo = location.pathname.replace(/\\/[0-9]{3}-?[0-9]{3}\\/?$/, "");
   if (limpo !== location.pathname) history.replaceState(null, "", limpo + location.search + location.hash);
 }
 async function resgatarCodigo() {
@@ -1715,6 +1715,13 @@ function tratarMensagemWs(m) {
     const prevFoco = prev && prev.focoTeclado ? prev.focoTeclado.celId : "";
     const nextFoco = m.focoTeclado ? m.focoTeclado.celId : "";
 
+    const mudouSessao = prev && (prevGer !== m.geracao || prev.perfil !== m.perfil ||
+      (prevStatus === "ativo" && m.status !== "ativo") || (prev.estado?.chave && prev.estado.chave !== m.estado?.chave));
+    if (mudouSessao && typeof nLimpaSessao === "function") nLimpaSessao();
+    else if (typeof nF !== "undefined" && nF.campo.id && nF.campo.id !== m.estado?.campoId) {
+      nF.campo = { id: 0, texto: "", ver: "" };
+      if (nOcupado === "campo") nOcupado = "";
+    }
     st.snap = m;
     if (m.status !== "pendente") {
       clearTimeout(pollPendenteTimer);
@@ -1780,13 +1787,14 @@ function tratarMensagemWs(m) {
       nextTela === "busca" &&
       prevStatus === "ativo" &&
       prevTela === "busca" &&
-      prevGer === m.geracao &&
-      prevFoco === nextFoco
+      !mudouSessao &&
+      prevFoco === nextFoco &&
+      !m.estado?.campoId
     ) {
       atualizarCabecalho();
       return;
     }
-    if (document.activeElement?.id === "revText" && st.tab === "resenha" && m.status === "ativo") {
+    if (!mudouSessao && document.activeElement?.id === "revText" && st.tab === "resenha" && m.status === "ativo") {
       atualizarCabecalho();
       return;
     }
@@ -1835,6 +1843,7 @@ function sairDaTv() {
 }
 
 function desconectarLocal(motivo = "") {
+  if (typeof nLimpaSessao === "function") nLimpaSessao();
   limparTimers();
   fecharWs();
   limparCredencial();
@@ -2988,9 +2997,10 @@ function casar(a, b) {
     if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; continue; }
     for (const at of [...x.attributes]) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
     for (const at of y.attributes) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+    const valor = y.value;   // casar() leva os filhos embora, e o texto da textarea e um filho
     casar(x, y);
     if (x.nodeName === "INPUT" && x.type === "checkbox") x.checked = y.checked;
-    else if (/^(INPUT|TEXTAREA|SELECT)$/.test(x.nodeName) && x.type !== "file" && x.value !== y.value) x.value = y.value;
+    else if (/^(INPUT|TEXTAREA|SELECT)$/.test(x.nodeName) && x.type !== "file" && x.value !== valor) x.value = valor;
   }
 }
 function pintar(app, html) {
@@ -3460,6 +3470,7 @@ setInterval(() => {
   const dur = Number(e.dur) || 0;
   const decorrido = (Date.now() - st.posBaseEm) / 1000;
   st.posLocal = Math.min(dur || Infinity, Math.max(0, (Number(e.pos) || 0) + decorrido));
+  if (typeof nPinta === "function") return nPinta();
   const bar = $("progBar");
   const cur = $("progCur");
   if (bar && dur > 0) bar.style.width = Math.min(100, Math.round((100 * st.posLocal) / dur)) + "%";
@@ -3581,8 +3592,9 @@ export function respostaCompanion(req, url, env = {}) {
   const codRaw = comp ? comp[1] : grupo[1];
   const codigo = codRaw ? codRaw.replace("-", "") : "";
   const modo = grupo ? "grupo" : "controle";
-  const novo = !!comp && rota.startsWith("/c/novo");   // visual novo, em teste
-  return new Response(paginaCompanion({ codigo, apiBase, modo, novo }), {
+  // /c/novo foi o endereco de teste: quem instalou por ele continua com a mesma identidade.
+  const base = rota.startsWith("/c/novo") ? "/c/novo" : "/c";
+  return new Response(paginaCompanion({ codigo, apiBase, modo, base }), {
     headers: {
       "content-type": "text/html; charset=utf-8",
       ...SEM_CACHE,

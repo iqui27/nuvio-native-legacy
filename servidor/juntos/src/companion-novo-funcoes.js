@@ -59,17 +59,20 @@ const nScript = (src) => (nScripts[src] ||= new Promise((ok, erro) => {
 const n64 = (u) => { let s = ""; for (const b of u) s += String.fromCharCode(b); return btoa(s); };
 const nDe64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 const nEspera = (ms) => new Promise((r) => setTimeout(r, ms));
-let nPar = null, nSeq = 0, nVez = Promise.resolve();
+let nPar = null, nSeq = 0, nVez = Promise.resolve(), nSessao = 0;
 const nPedidos = new Map();
 const nChave = () => nEstado().chave || "";
 // Devolve a resposta da TV, ou null se ela nao veio (ja avisado, a menos que mudo).
 async function nPedir(op, dados, mudo) {
+  const sessao = nSessao;
   try { if (!window.nacl) await nScript("/c/l/nacl.js"); } catch { if (!mudo) dizer(N.semLib); return null; }
+  if (sessao !== nSessao) return null;
   nPar ||= window.nacl.box.keyPair();
   const antes = nVez;
   let passa; nVez = new Promise((r) => { passa = r; });
   await antes;
   setTimeout(passa, 220);                       // o servidor aceita 6 por segundo
+  if (sessao !== nSessao) return null;
   const chave = nChave(), s = ++nSeq, n = window.nacl.randomBytes(24);
   if (!chave) { if (!mudo) dizer(N.antiga); return null; }
   let c;
@@ -80,6 +83,7 @@ async function nPedir(op, dados, mudo) {
     if (!enviarWs({ t: "cofre", geracao: st.snap.geracao, k: n64(nPar.publicKey), n: n64(n), c: n64(c) })) ok(null);
   });
   nPedidos.delete(s);
+  if (sessao !== nSessao) return null;
   if (!mudo && !r) dizer(N.semResp);
   if (!mudo && r && !r.op) dizer(N.antiga);
   return r && r.op ? r : null;
@@ -95,9 +99,9 @@ function nRecebeCofre(m) {
 
 // ---- Estado das telas ---------------------------------------------------------
 let nPag = "", nVezPag = 0, nOcupado = "", nRuim = "";
-const nF = { campo: { id: 0, texto: "", ver: "" }, fonte: { tipo: "1", nome: "", a: "", b: "", senha: "" }, aio: { uuid: "", origem: "", senha: "" } };
-const nC = { l: null, base: new Map(), ordem: 0, filtro: "", ate: 60, edita: "" };
-const nR = { l: null, sev: 0, filtro: "", fora: false };
+const nFormularios = () => ({ campo: { id: 0, texto: "", ver: "" }, fonte: { tipo: "1", nome: "", a: "", b: "", senha: "" }, aio: { uuid: "", origem: "", senha: "" } });
+const nCanaisVazios = () => ({ l: null, base: new Map(), ordem: 0, filtro: "", ate: 60, edita: "" });
+let nF = nFormularios(), nC = nCanaisVazios(), nR = { l: null, sev: 0, filtro: "", fora: false };
 const nM = { id: "", d: null, onde: "spotify" };
 let nRec = { e: 0 };
 try { nM.onde = localStorage.getItem("nuvio_ouvir_v1") || nM.onde; } catch {}
@@ -106,6 +110,18 @@ const nInp = (caminho, rot, tipo, x) => { const [f, c] = caminho.split("."); ret
 const nPri = (rot, rotOcupado, at, icone) => '<button class="b pri" ' + at + (nOcupado ? " disabled" : "") + '>' + ph(nOcupado ? "circle-notch" : icone, 0, nOcupado ? "gira" : "") + esc(nOcupado ? rotOcupado : rot) + '</button>';
 const nChip = (rot, at, on) => '<button class="c" ' + at + (on === undefined ? "" : ' aria-pressed="' + !!on + '"') + '>' + esc(rot) + '</button>';
 
+// Nenhum gesto, formulario ou pedido pendente pode atravessar uma troca de perfil ou TV.
+function nLimpaSessao() {
+  nSessao++; nVezPag++;
+  for (const fim of nPedidos.values()) fim(null);
+  nPedidos.clear(); nPar = null;
+  nPega = null; nDeve = false; nUltimo = null; nTelaAnt = "";
+  nFolha = ""; nPag = ""; nRuim = ""; nOcupado = ""; nSub = "agora";
+  nParaCam();
+  nF = nFormularios(); nC = nCanaisVazios(); nR = { l: null, sev: 0, filtro: "", fora: false };
+  nM.id = ""; nM.d = null; nRec = { e: 0 };
+  st.chamado = null; st.ajAvisos = false;
+}
 function nAbre(p) {
   nPag = p; nRuim = ""; nOcupado = ""; nFolha = ""; nVezPag++;
   st.tab = "controle"; nSub = "tv";
@@ -144,10 +160,11 @@ function nVerCampo(e) {
 }
 function nEcoCampo() { const t = nF.campo.texto; return nEstado().campoSenha ? "•".repeat(Math.min(24, t.length)) : t.slice(-60); }
 async function nMandaCampo() {
-  const c = nF.campo, id = c.id;
+  const c = nF.campo, id = c.id, vez = nVezPag;
   if (nOcupado || !c.texto) { $("nTexto")?.focus(); return; }
   nOcupado = "campo"; nRuim = ""; render();
   const r = await nPedir("campo", { id, texto: c.texto.replace(/[\r\n]+/g, " "), pronto: 1 });
+  if (vez !== nVezPag || c !== nF.campo || c.id !== id) return;
   nOcupado = "";
   if (r && r.ok) { c.texto = ""; c.ver = ""; if (nPag === "digitar") nPag = ""; dizer(N.enviado); }
   else if (r) nRuim = N.campoFoi;
@@ -197,6 +214,7 @@ function nLeva(id, para) {
 }
 async function nMandaCanais() {
   if (nOcupado) return;
+  const vez = nVezPag;
   nOcupado = "canais"; nRuim = ""; render();
   const muda = nC.l.filter((c) => !nIgual(c)).map((c) => ({ id: c.id, nome: c.nome, oculto: c.oculto })), lotes = [];
   let lote = [], tam = 0;
@@ -212,7 +230,11 @@ async function nMandaCanais() {
     lotes.push({ ordem });
   }
   let certo = true;
-  for (const x of lotes) { const r = await nPedir("canais_mudar", x); if (!r || !r.ok) { certo = false; if (r) nRuim = N.guiaErro; break; } }
+  for (const x of lotes) {
+    const r = await nPedir("canais_mudar", x);
+    if (vez !== nVezPag) return;
+    if (!r || !r.ok) { certo = false; if (r) nRuim = N.guiaErro; break; }
+  }
   nOcupado = "";
   if (certo) { nC.base = new Map(nC.l.map((c) => [c.id, { nome: c.nome, oculto: c.oculto }])); nC.ordem = 0; dizer(N.guiaOk); }
   render();
@@ -237,7 +259,9 @@ async function nMandaFonte() {
   if (r && r.ok) {
     for (let i = 0; i < 25 && !fim && vez === nVezPag; i++) {
       await nEspera(1500);
+      if (vez !== nVezPag) return;
       const e = await nPedir("fonte_estado", { id: r.id, tipo: m3u ? 2 : 1 }, true);
+      if (vez !== nVezPag) return;
       if (e && e.total > 0) {
         Object.assign(f, { nome: "", a: "", b: "", senha: "" });
         dizer(fmt(N.fonteOk, { n: e.total }));
@@ -273,6 +297,7 @@ async function nMandaAio() {
   if (r && r.ok === 1) {
     for (let i = 0; i < 30 && !fim && !feito && vez === nVezPag; i++) {
       await nEspera(1200);
+      if (vez !== nVezPag) return;
       const e = await nPedir("aio_estado", {}, true);
       if (e && e.e === 2) feito = true;
       else if (e && e.e === 3) fim = N.aioSenha;
@@ -280,8 +305,8 @@ async function nMandaAio() {
     }
     if (!feito) fim ||= N.aioDemora;
   }
-  if (feito) { Object.assign(f, { uuid: "", origem: "", senha: "" }); dizer(N.aioOk); }
   if (vez !== nVezPag) return;
+  if (feito) { Object.assign(f, { uuid: "", origem: "", senha: "" }); dizer(N.aioOk); }
   nOcupado = ""; nRuim = fim;
   if (feito) nPag = "";
   render();
@@ -359,7 +384,11 @@ async function nMandaRecibo() {
   if (nOcupado) return;
   nOcupado = "recibo"; nRuim = ""; render();
   let r = await nPedir("recibo", {});
-  for (let i = 0; i < 30 && r && r.e === 1 && vez === nVezPag; i++) { await nEspera(1200); r = (await nPedir("recibo_estado", {}, true)) || r; }
+  for (let i = 0; i < 30 && r && r.e === 1 && vez === nVezPag; i++) {
+    await nEspera(1200);
+    if (vez !== nVezPag) return;
+    r = (await nPedir("recibo_estado", {}, true)) || r;
+  }
   if (vez !== nVezPag) return;
   nOcupado = "";
   if (r && r.e === 2 && r.codigo) nRec = r;
@@ -430,7 +459,15 @@ function nFuncao(f, v) {
   else if (f === "campo") nMandaCampo();
   else if (f === "limpar") { nF.campo.texto = ""; render(); $("nTexto")?.focus(); }
   else if (f === "ver") { nF.campo.ver = nF.campo.ver ? "" : "1"; render(); }
-  else if (f === "colar") navigator.clipboard?.readText ? navigator.clipboard.readText().then((t) => { nF.campo.texto = t.replace(/[\r\n]+/g, " ").trim().slice(0, Number(nEstado().campoMax) || 500); render(); }).catch(() => dizer(N.semColar)) : dizer(N.semColar);
+  else if (f === "colar") {
+    if (!navigator.clipboard?.readText) return dizer(N.semColar);
+    const campo = nF.campo;
+    navigator.clipboard.readText().then((t) => {
+      if (campo !== nF.campo || campo.id !== nEstado().campoId) return;
+      campo.texto = t.replace(/[\r\n]+/g, " ").trim().slice(0, Number(nEstado().campoMax) || 500);
+      render();
+    }).catch(() => dizer(N.semColar));
+  }
   else if (f === "tipo") { Object.assign(nF.fonte, { tipo: v, b: "", senha: "" }); nRuim = ""; render(); }
   else if (f === "fonte") nMandaFonte();
   else if (f === "aio") nMandaAio();

@@ -89,12 +89,17 @@ static void testar_dedup_e_privacidade(void) {
   assert(m.temBusca == 1);
   assert(m.cmdN == 1);
 
+  const char *pedido = "{\"t\":\"cofre\",\"geracao\":1,\"celId\":\"c1\",\"k\":\"k\",\"n\":\"n\",\"c\":\"c\"}";
+  assert(comp_motor_receber_ws(&m, pedido, strlen(pedido)) == 1);
+  assert(m.cofreN == 1);
+
   /* Enter profile choice -> bumps geracao (1 -> 2), clears queues, scrubs consulta/titulo. */
   st.emEscolha = 1;
   assert(comp_motor_publicar_estado(&m, &st) == 1);
   assert(m.geracao == 2u);
   assert(m.temBusca == 0);
   assert(m.cmdN == 0);
+  assert(m.cofreN == 0);
   assert(m.estado.consulta[0] == '\0');
   assert(comp_motor_pegar_busca(&m, q, sizeof q) == 0);
   assert(comp_motor_pegar_cmd(&m, &cmd) == 0);

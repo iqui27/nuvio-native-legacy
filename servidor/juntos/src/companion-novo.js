@@ -1,8 +1,8 @@
-// Visual novo do Companion, servido em /c/novo ate substituir o atual.
+// Visual do Companion em /c e /g. Mantem /c/novo para instalacoes anteriores.
 // Roda dentro do <script> de companion.js: sem crase nem interpolacao aqui.
 export const JS_NOVO = String.raw`
 const N_ICONES = {"arrow-clockwise":"e036","arrow-counter-clockwise":"e038","arrow-line-up":"e066","arrow-square-out":"e5de","arrow-u-up-left":"e08a","balloon":"e76c","bell":"e0ce","bell-ringing":"e5e8","bookmark-simple":"e0ea","broadcast":"e0f2","cards":"e0f8","caret-left":"e138","caret-right":"e13a","check":"e182","check-circle":"e184","circle":"e18a","circle-notch":"eb44","closed-captioning":"e1a4","copy":"e1ca","device-mobile":"e1e0","dots-six-vertical":"eae2","dots-three-vertical":"e208","download-simple":"e20c","export":"eaf0","eye":"e220","eye-slash":"e224","heart":"e2a8","keyboard":"e2d8","list-dashes":"e2f4","lock-key":"e2fe","magnifying-glass":"e30c","music-notes":"e340","notebook":"e34e","paper-plane-right":"e396","pause":"e39e","play":"e3d0","play-circle":"e3d2","plugs-connected":"eb5a","plus-square":"ed4a","power":"e3da","qr-code":"e3e6","receipt":"e3ec","sign-out":"e42a","speaker-high":"e44a","squares-four":"e464","stack":"e466","star":"e46a","television-simple":"eae6","terminal-window":"eae8","users-three":"e68e","wifi-high":"e4ea","wifi-slash":"e4f2","x":"e4f6"};
-// ==== Visual novo (/c/novo). Redefine so o desenho: conexao, pareamento, votos,
+// ==== Visual do Companion. Redefine so o desenho: conexao, pareamento, votos,
 // avisos e resenha continuam nas funcoes de companion.js.
 const N_TEXTOS = {
   pt: { agora: "Agora", buscar: "Buscar", juntos: "Juntos", diario: "Diário", tv: "TV", principal: "Principal", voltar: "Voltar",
@@ -577,7 +577,6 @@ function nLarga(ev) {
 }
 document.addEventListener("pointerup", nLarga);
 document.addEventListener("pointercancel", nLarga);
-setInterval(() => { if (!nPega) nPinta(); }, 1000);
 
 // iPhone Duo e telas largas: fechado, aberto e na mesa.
 function nMede() {

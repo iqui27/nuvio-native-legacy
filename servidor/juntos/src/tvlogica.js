@@ -347,7 +347,7 @@ export class TvLogica {
     }
     return {
       t: "presenca",
-      geracao: s.geracao,
+      geracao: s.geracaoTv ?? s.geracao,
       conectados,
       focoCelId: s.focoTeclado ? s.focoTeclado.celId : "",
       focoNome: s.focoTeclado ? s.focoTeclado.nome : "",
@@ -389,6 +389,7 @@ export class TvLogica {
     if (!b || (b.tipo !== "tv" && b.tipo !== "cel")) {
       return { ok: false, codigo: 4401, motivo: "bilhete", ...out };
     }
+    const reconectou = !!this.s;
     if (!this.s) this.inicializarBase(b);
     const s = this.s;
     if (b.tvId !== s.tvId || b.conta !== s.conta) {
@@ -399,7 +400,14 @@ export class TvLogica {
       if (this.vivos.tv) out.fechar.push({ para: "tv", codigo: 4001, motivo: "substituido" });
       this.vivos.tv = true;
       if (typeof b.nomeTv === "string" && b.nomeTv) s.nomeTv = txt(b.nomeTv, 64);
-      if (Number.isInteger(b.geracao) && b.geracao > s.geracao) s.geracao = b.geracao;
+      // A TV volta a 1 ao reiniciar. O celular precisa de uma geracao nova
+      // para que pedidos da conexao anterior continuem invalidos.
+      s.geracaoTv = Number.isInteger(b.geracao) && b.geracao > 0 ? b.geracao : 1;
+      s.geracao = Math.max(s.geracao + (reconectou ? 1 : 0), s.geracaoTv);
+      if (reconectou) {
+        s.focoTeclado = null;
+        s.estado = limparContexto(s.estado.rev + 1);
+      }
       if (b.perfil !== undefined || b.perfilNome !== undefined || b.inf !== undefined) {
         const nextPerfil = b.perfil !== undefined ? normPerfil(b.perfil) : s.perfil;
         const nextInf = b.inf !== undefined ? bit(b.inf) : s.inf;
@@ -641,12 +649,12 @@ export class TvLogica {
       nextEscolha !== prevEscolha || nextPin !== prevPin || nextInf !== prevInf || (nextRestrito && !prevRestrito);
     const perfilMudou = !mesmoPerfil(nextPerfil, prevPerfil);
 
-    let nextGeracao = s.geracao;
-    if (Number.isInteger(src.geracao) && src.geracao > nextGeracao) {
-      nextGeracao = src.geracao;
-    } else if (restritoMudou || perfilMudou) {
-      nextGeracao += 1;
-    }
+    const anteriorTv = s.geracaoTv ?? s.geracao;
+    const trocou = restritoMudou || perfilMudou;
+    const atualTv = Number.isInteger(src.geracao) && src.geracao > 0
+      ? src.geracao : anteriorTv + (trocou ? 1 : 0);
+    const nextGeracao = s.geracao + Math.max(trocou ? 1 : 0, atualTv - anteriorTv);
+    s.geracaoTv = atualTv;
 
     if (restritoMudou || perfilMudou) {
       s.focoTeclado = null;
@@ -953,7 +961,7 @@ export class TvLogica {
     if (this.vivos.tv) {
       out.envios.push({
         para: "tv",
-        msg: { t: "busca_texto", geracao: s.geracao, celId: cel.celId, celNome: cel.nome, q },
+        msg: { t: "busca_texto", geracao: s.geracaoTv ?? s.geracao, celId: cel.celId, celNome: cel.nome, q },
       });
       if (atribuiu) out.envios.push({ para: "tv", msg: this.presencaTv() });
     }
@@ -969,7 +977,7 @@ export class TvLogica {
     }
     const cmd = {
       t: "cmd",
-      geracao: s.geracao,
+      geracao: s.geracaoTv ?? s.geracao,
       celId: cel.celId,
       celNome: cel.nome,
       op: m.op,
@@ -1029,7 +1037,7 @@ export class TvLogica {
     }
     out.envios.push({
       para: "tv",
-      msg: { t: "cofre", geracao: this.s.geracao, celId: cel.celId, celNome: cel.nome, ...env },
+      msg: { t: "cofre", geracao: this.s.geracaoTv ?? this.s.geracao, celId: cel.celId, celNome: cel.nome, ...env },
     });
   }
 

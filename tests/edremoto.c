@@ -9,6 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef __APPLE__
+#include <unistd.h>  /* mkdtemp */
+#endif
 
 static time_t gAgora = 1700000000;
 static time_t mockAgora(void) { return gAgora; }

@@ -36,9 +36,10 @@ static void compCofreExecutar(const CompCofre *de, const char *j) {
   } else if (!strcmp(op, "fonte_estado")) {
     unsigned id = (unsigned)js_num(j, fim, "id", 0);
     int http = 0, m3u = js_int(j, fim, "tipo", 0) == 2;
+    int falha = m3u ? 0 : xtream_fonte_estado(id, &http);
     ok = id != 0;
     snprintf(meio, sizeof meio, ",\"total\":%d,\"falha\":%d,\"http\":%d",
-             m3u ? m3u_fonte_total(id) : xtream_fonte_total(id), m3u ? 0 : xtream_fonte_estado(id, &http), http);
+             m3u ? m3u_fonte_total(id) : xtream_fonte_total(id), falha, http);
   } else if (!strcmp(op, "aio")) {
     a[0] = b[0] = c[0] = 0;
     js_texto_raiz_em(j, fim, "origem", a, sizeof a);
