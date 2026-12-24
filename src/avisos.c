@@ -1,3 +1,4 @@
+#include "focolinha.h"
 #include "arranque.h"
 #include "avisos.h"
 #include "queda.h"
@@ -1752,8 +1753,8 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
     vl = v * (1.0f - cx);
     if (focar) ponteiro_alvo_faixa(x, y, w, h, clipY0, clipY1, focar, NULL, i, 0);
     if (vl > 0.004f) {
-      if (!ajustes_vidro()) dkSombra(row, raio, vl * a);
-      dkF(row, raio, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, vl * a);
+      dkSombra(row, raio, vl * a);
+      focolinha_pintar(row, raio, vl * a);
       if (ajustes_vidro_contorno()) gfx_anel(row, raio / h, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), vl * a);
     }
     // O cartao acende enquanto a linha simples apaga, os dois presos a altura
@@ -1837,10 +1838,12 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
     if (n == 1) {   // D1-12: com um aviso so, o atalho e discreto
       r = (GfxRect){ x, y + 8.0f, 94.0f + (float)txt_largura(txt_papel_vod(20, 600), rot), 54.0f };
       dkSombra(r, 27.0f, v * a);
-      dkF(r, 27.0f, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, v * a);
+      dkF(r, 27.0f, NV_C_HOME21_C_F4F5F7FF, v * a);
       dkF((GfxRect){ r.x + 16.0f, r.y + 4.0f, 46.0f, 46.0f }, 23.0f, ajustes_vidro() ? NV_C_GLASS_CHIP : AVD_CARTAO, a);
-      dkI("aj_x", r.x + 28.5f, r.y + 16.5f, 21.0f, v > 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, a);
-      dkT(20, 600, rot, v > 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, r.x + 78.0f, r.y + 15.0f, 0.0f, a);
+      dkI("aj_x", r.x + 28.5f, r.y + 16.5f, 21.0f, NV_C_GLASS_FG_66, a * (1.0f - v));
+      if (v > 0.001f) dkI("aj_x", r.x + 28.5f, r.y + 16.5f, 21.0f, NV_C_HOME21_C_101828, a * v);
+      dkT(20, 600, rot, NV_C_GLASS_FG_66, r.x + 78.0f, r.y + 15.0f, 0.0f, a * (1.0f - v));
+      if (v > 0.001f) dkT(20, 600, rot, NV_C_HOME21_C_101828, r.x + 78.0f, r.y + 15.0f, 0.0f, a * v);
     } else {
       r = (GfxRect){ x, y + 16.0f, 0.0f, 56.0f };
       r.w = dkPilula(r, "aj_check-check", rot, v, a);

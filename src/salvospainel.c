@@ -110,6 +110,7 @@ extern void tirarremoto_executar_pedido(const TirarRemotoPedido *, const char *,
 #include "telefoneui.h"
 #include "modal21.h"
 #include "tela21.h"
+#include "focolinha.h"
 static int painelAmigos(void);
 #define SP_X          (painelAmigos() ? (float)NV_SP_TV_SAFE : NV_TELA_W - SP_W - NV_SP_COLUMNS)
 #define SP_W          telefoneui_largura(MODAL21_FOLHA_LISTA_W, NV_TELA_W, NV_SP_COLUMNS)
@@ -5322,14 +5323,8 @@ static unsigned dkCorFocoLinha(void) { return ajustes_vidro() ? NV_C_GLASS_ROW_F
 static void superficieItem(GfxRect r, float raio, float f, float a) {
   float v = focoVisual(f), px = raio * (r.w < r.h ? r.w : r.h);
   if (v <= .001f || a <= .001f) return;
-  /* vgCDw: #676D7D para #5D6271, igual nos dois materiais. Sem o fio da prancha:
-     o foco do app e superficie, nunca contorno (dono, 24/12). */
-  { const float pos[2] = { 0.0f, 1.0f };
-    unsigned al = (unsigned)(255.0f * anim_clamp(v * a, 0.0f, 1.0f) + 0.5f);
-    const unsigned cor[2] = { DK_COR(0x67, 0x6D, 0x7D, 0) | al, DK_COR(0x5D, 0x62, 0x71, 0) | al };
-    dkSombraFoco(r, px, v * a);
-    gfx_degrade(r, px, 0, 2, pos, cor);
-  }
+  dkSombraFoco(r, px, v * a);
+  focolinha_pintar(r, px, v * a);   // sem o fio da prancha: o foco do app e superficie (dono, 24/12)
   spAroFoco(r, raio, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), v * a);
 }
 // FOCO DE BOTAO: repouso em $glass-chip; em foco a pilula clara #F4F5F7 com a
