@@ -1775,7 +1775,7 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
       } else dkDiscoAviso(av, x + 20.0f, y + 20.0f, a);
       dkT(26, 700, av->titulo, NV_C_GLASS_FG, x + 82.0f, y + 20.0f, w - 164.0f, a);
       if (av->texto[0])
-        ty += txt_bloco_corta_bruto(txt_papel_vod(21, 400), av->texto, GFX_TOK_BYTES(NV_C_GLASS_FG_66), x + 82.0f, ty - 1.0f, 606.0f, 25.0f, GFX_TOK_A(NV_C_GLASS_FG_66) * a, 2);
+        ty += txt_bloco_corta_bruto(txt_papel_vod(21, 400), av->texto, GFX_TOK_BYTES(NV_C_GLASS_FG_88), x + 82.0f, ty - 1.0f, 606.0f, 25.0f, GFX_TOK_A(NV_C_GLASS_FG_88) * a, 2);
       ty = y + h - 44.0f;
       switch (av->tipo) {
         case AV_REC:    acao = i18n("OK abre Salvos"); break;
@@ -1787,8 +1787,8 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
         default: break;
       }
       if (acao) { ax += dkT(20, 600, acao, NV_C_GLASS_FG, ax, ty, 0.0f, a) + 8.0f;
-                  ax += dkT(20, 500, "\xc2\xb7  ", NV_C_GLASS_FG_66, ax, ty, 0.0f, a); }
-      dkT(20, 500, i18n("Segure OK para dispensar"), NV_C_GLASS_FG_66, ax, ty, x + w - 20.0f - ax, a);
+                  ax += dkT(20, 500, "\xc2\xb7  ", NV_C_GLASS_FG_88, ax, ty, 0.0f, a); }
+      dkT(20, 500, i18n("Segure OK para dispensar"), NV_C_GLASS_FG_88, ax, ty, x + w - 20.0f - ax, a);
       if (cx > 0.01f) {   /* Direita tambem chega em Dispensar no cartao aberto */
         const char *d = i18n("Dispensar");
         float pw = 78.0f + (float)txt_largura(txt_papel_vod(21, 600), d);
@@ -1799,7 +1799,7 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
       float a = aLinha * vs, dy = (h - 48.0f) * 0.5f, larg = 540.0f - 131.0f * cx;
       dkDiscoAviso(av, x + 14.0f, y + (cx > 0.5f ? dy : 13.0f), a);
       dkT(21, 600, av->titulo, NV_C_TEXT_PRIMARY, x + 78.0f, y + 10.0f + 2.0f * cx, larg, a);
-      dkT(20, 500, av->texto, NV_C_GLASS_FG_66, x + 78.0f, y + 39.0f + 2.0f * cx, larg, a);
+      dkT(20, 500, av->texto, NV_C_GLASS_FG_66, x + 78.0f, y + 39.0f + 2.0f * cx, larg, a * (1.0f + 0.33f * vl));   // 66 % vira 88 % na linha acesa
       if (cx < 0.99f) {
         GfxRect xb = { x + w - 62.0f, y + 13.0f, 48.0f, 48.0f };
         dkF(xb, 24.0f, NV_C_GLASS_CHIP, a * (1.0f - cx));

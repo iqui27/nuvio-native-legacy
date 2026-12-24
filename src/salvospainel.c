@@ -140,7 +140,7 @@ static int painelAmigos(void);
 // Keep the summary and title below the top tab row.
 // CABECALHO (D1, 23/12): uma linha de 56 a 32 do topo com o nome da aba e a faixa
 // de icones, sem resumo nem contadores, igual em toda a Dock.
-static void pessoaTexto(float x0, float y, float h, float larg, const char *nome, const char *sub, float a);
+static void pessoaTexto(float x0, float y, float h, float larg, const char *nome, const char *sub, float v, float a);
 static void addTecla(SDL_Keycode k, int voltar, int repete);
 #define SP_CAB_Y       (SP_Y + 32.0f)
 #define SP_CAB_H       56.0f
@@ -6622,7 +6622,7 @@ static void visivelLinha(int i, float dx, float y, float h, const char *ic, cons
   superficieItem((GfxRect){ x0, y, 696.0f, h }, SP_LINHA_RAIO / h, f, a);
   dkFundo(d, 24.0f, NV_C_SOLID_ROW_FOCUS, a);
   dkIcone(ic, d.x + 13.0f, d.y + 13.0f, 22.0f, NV_C_TEXT_PRIMARY, a);
-  pessoaTexto(x0, y, h, larg, nome, sub, a);
+  pessoaTexto(x0, y, h, larg, nome, sub, focoVisual(f), a);
 }
 // A pilula do fim da linha, so de leitura: a linha inteira e o alvo.
 static float visivelPilula(float dx, float y, float h, const char *ic, const char *rot, unsigned fundo, float a) {
@@ -6681,10 +6681,11 @@ static void circBotao(GfxRect r, const char *ic, float f, float a) {
 }
 // Duas linhas de uma fila (D4-01, D6-*): nome 21/600 em x+78 e apoio 20/500 em
 // $glass-fg-66 29 abaixo, o bloco centrado na altura `h`.
-static void pessoaTexto(float x0, float y, float h, float larg, const char *nome, const char *sub, float a) {
+// `v`: foco da linha inteira, que clareia o apoio sobre a superficie acesa.
+static void pessoaTexto(float x0, float y, float h, float larg, const char *nome, const char *sub, float v, float a) {
   float ty = y + (h - (sub && sub[0] ? 53.0f : 25.0f)) * 0.5f;
   dkTexto(21, 600, nome, NV_C_TEXT_PRIMARY, x0 + 78.0f, ty, larg, a);
-  if (sub && sub[0]) dkTexto(20, 500, sub, NV_C_GLASS_FG_66, x0 + 78.0f, ty + 29.0f, larg, a);
+  if (sub && sub[0]) dkTexto(20, 500, sub, tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, v), x0 + 78.0f, ty + 29.0f, larg, a);
 }
 
 // "ADICIONAR PESSOAS" (D1-11): cartao de 78 com o disco de 46 #303033, a seta e,
@@ -6713,7 +6714,8 @@ static void desenhaPorta(int i, float dx, float y, float alt, float a) {
     fim = p.x - 12.0f;
   }
   dkTexto(21, 600, i18n("Adicionar pessoas"), NV_C_GLASS_FG, r.x + 74.0f, r.y + 12.0f, fim - r.x - 74.0f, a);
-  dkTexto(20, 400, i18n("Busque por nome ou @usuário ou use um código."), NV_C_GLASS_FG_66,
+  dkTexto(20, 400, i18n("Busque por nome ou @usuário ou use um código."),
+          tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, focoVisual(f)),
           r.x + 74.0f, r.y + 42.0f, fim - r.x - 74.0f, a);
   dkIcone("aj_chevron-right", r.x + 659.0f, r.y + 29.0f, 21.0f, NV_C_GLASS_FG_66, a);
 }
@@ -6956,7 +6958,7 @@ static void desenhaSugLinha(int i, int idx, float dx, float y, float a, Uint32 a
     agBotao(&p, "aj_user-plus", i18n("Adicionar"), f, a * v);
   }
   if (v < 0.999f) circBotao((GfxRect){ x0 + 634.0f, y + 14.0f, 48.0f, 48.0f }, "aj_user-plus", 0.0f, a * (1.0f - v));
-  pessoaTexto(x0, y, 76.0f, v > 0.5f ? 588.0f - w : 540.0f, sg->nome, origem, a);
+  pessoaTexto(x0, y, 76.0f, v > 0.5f ? 588.0f - w : 540.0f, sg->nome, origem, 0.0f, a);
 }
 
 // Um PEDIDO DE AMIZADE (D6-03): Aceitar e o X redondo (Recusar). O foco anda
@@ -6968,7 +6970,7 @@ static void desenhaPedidoLinha(int i, int idx, float dx, float y, float a, Uint3
   GfxRect xb = { x0 + 634.0f, y + 14.0f, 48.0f, 48.0f };
   GfxRect p = { xb.x - 16.0f - w, y + 10.0f, w, 56.0f };
   rostoIlha((GfxRect){ x0 + 14.0f, y + 14.0f, 48.0f, 48.0f }, pp->avatar, nome, pp->pub, 0, a, agora);
-  pessoaTexto(x0, y, 76.0f, p.x - 16.0f - (x0 + 78.0f), nome, pp->bio[0] ? pp->bio : i18n("Quer ser seu amigo"), a);
+  pessoaTexto(x0, y, 76.0f, p.x - 16.0f - (x0 + 78.0f), nome, pp->bio[0] ? pp->bio : i18n("Quer ser seu amigo"), 0.0f, a);
   agBotao(&p, "aj_check", i18n("Aceitar"), foco_vivo(&pedCol, i * 2, aberto && foco == i && pedCol == 0), a);
   circBotao(xb, "aj_x", foco_vivo(&pedCol, i * 2 + 1, aberto && foco == i && pedCol == 1), a);
 #ifdef NV_TOUCH_UI
@@ -6999,7 +7001,7 @@ static void desenhaAmigoLinha(int i, int idx, float dx, float y, float a, Uint32
       snprintf(linha2, sizeof linha2, "%s \xc2\xb7 %s%s", i18n("Agora"), e->titulo, resto ? resto : "");
     } else snprintf(linha2, sizeof linha2, "%s%s%s", e->titulo, st[0] ? " \xc2\xb7 " : "", st);
   } else snprintf(linha2, sizeof linha2, "%s", i18n("Ainda sem atividade"));
-  pessoaTexto(x0, y, h, larg, c->nome, linha2, a);
+  pessoaTexto(x0, y, h, larg, c->nome, linha2, focoVisual(f), a);
   // O SELO DE CRIADOR logo depois do nome, quando cabe.
   if (rec_selo_pessoa_largura(c->selo) > 0.0f) {
     float nw = fminf(dkLargura(21, 600, c->nome), larg);
@@ -7049,9 +7051,9 @@ static void desenhaAtvLinha(int i, float dx, float y, float a, Uint32 agora) {
     snprintf(linha, sizeof linha, i18n("Nota %d/10"), (e->nota + 5) / 10);
   juntar(linha, sizeof linha, q);
   { float nw = dkTexto(22, 700, e->pessoaNome, NV_C_GLASS_FG, tx, y + 10.0f, larg * 0.6f, a);
-    dkTexto(20, 400, i18n(socialvis_verbo(e)), NV_C_GLASS_FG_66, tx + nw + 7.0f, y + 12.0f, larg - nw - 7.0f, a);
+    dkTexto(20, 400, i18n(socialvis_verbo(e)), tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, focoVisual(f)), tx + nw + 7.0f, y + 12.0f, larg - nw - 7.0f, a);
     dkTexto(20, 500, tit, NV_C_GLASS_FG, tx, y + 42.0f, larg, a);
-    if (linha[0]) dkTexto(20, 400, metaEspacada(linha, 1, tit, sizeof tit), NV_C_GLASS_FG_62, tx, y + 71.0f, larg, a); }
+    if (linha[0]) dkTexto(20, 400, metaEspacada(linha, 1, tit, sizeof tit), tintaEntre(NV_C_GLASS_FG_62, NV_C_GLASS_FG, focoVisual(f)), tx, y + 71.0f, larg, a); }
 }
 
 // PILULA DE ACAO (D3-05, D4-*, D5-04, D7-*): 56 de altura, 24 de recuo, icone
@@ -7096,11 +7098,11 @@ static void agLinha(float dx, float y, const AgItem *it, int i, float f, float a
   agendaui_dock_textos(it, data, sizeof data, ep, sizeof ep);
   epw = ep[0] ? dkLargura(20, 500, ep) + 10.0f : 0.0f;
   { float nw = dkTexto(22, 700, it && it->titulo[0] ? it->titulo : i18n("Série"), NV_C_GLASS_FG, tx, y + 20.0f, tw - epw, a);
-    dkTexto(20, 500, ep, NV_C_GLASS_FG_66, tx + nw + 10.0f, y + 22.0f, 0.0f, a); }
-  dkTexto(21, 400, data, NV_C_GLASS_FG_66, tx, y + 52.0f, tw, a);
+    dkTexto(20, 500, ep, tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, focoVisual(f)), tx + nw + 10.0f, y + 22.0f, 0.0f, a); }
+  dkTexto(21, 400, data, tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, focoVisual(f)), tx, y + 52.0f, tw, a);
   sino = agendaui_dock_sino(it);
   if (sino) dkIcone(sino == 2 ? "aj_bell-ring" : "aj_bell", x0 + 658.0f, y + 38.0f, 22.0f,
-                    sino == 2 ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, a);
+                    sino == 2 ? NV_C_GLASS_FG : tintaEntre(NV_C_GLASS_FG_66, NV_C_GLASS_FG, focoVisual(f)), a);
 }
 static float cartaoEstado(float dx, float y, const char *ic, const char *tit, const char *txt,
                           const char *ic1, const char *rot1, const char *ic2, const char *rot2, float a);
@@ -7312,7 +7314,7 @@ static void desenhaGerCats(float dx, float a) {
     else snprintf(sub, sizeof sub, "%s", i18n("Sem títulos"));
     dkFundo(d, 24.0f, NV_C_GLASS_CHIP, a);
     dkIcone("aj_folder", d.x + 13.0f, d.y + 13.0f, 22.0f, NV_C_TEXT_PRIMARY, a);
-    pessoaTexto(x0, y, alt, exc ? 604.0f : p.x - 16.0f - (x0 + 78.0f), nome ? i18n(nome) : "", sub, a);
+    pessoaTexto(x0, y, alt, exc ? 604.0f : p.x - 16.0f - (x0 + 78.0f), nome ? i18n(nome) : "", sub, 0.0f, a);
     if (!exc) {
       agBotao(&p, "aj_pencil", ren, animGer[i][0], a);
       circBotao((GfxRect){ x0 + 634.0f, y + 14.0f, 48.0f, 48.0f }, "aj_trash-2", animGer[i][1], a);
