@@ -1,0 +1,162 @@
+// LABORATORIO INTERATIVO DO ESTUDO "HOME CRISTAL": a Home de verdade (home.c),
+// sem conta e sem rede, com uma fileira de cada estilo. Setas navegam, 1..4
+// trocam o acabamento, Tab alterna Atual x Cristal, Esc fecha.
+// LAB_ROTEIRO="down,s90,shot:nome": teclas, quadros e capturas, e sai.
+#include "ajustes.h"
+#include "artehero.h"
+#include "addons.h"
+#include "catalogo.h"
+#include "colecoes.h"
+#include "corviva.h"
+#include "ctxmenu.h"
+#include "dados.h"
+#include "fileiras.h"
+#include "gfx.h"
+#include "home.h"
+#include "layout.h"
+#include "menu.h"
+#include "tex_cache.h"
+#include "text.h"
+#include "posterprov.h"
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
+#include "gl_compat.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static const struct { const char *s, *t, *g, *m, *x; int serie; } T[] = {
+ {"severance","Severance","Series · Thriller","2022 · 2 seasons","Office workers have their memories split between work and home.",1},
+ {"blade-runner-2049","Blade Runner 2049","Movie · Sci-fi","2017 · 2 h 44","A young blade runner uncovers a long-buried secret.",0},
+ {"dune-part-two","Dune: Part Two","Movie · Sci-fi","2024 · 2 h 46","Paul Atreides unites with the Fremen to seek revenge.",0},
+ {"nope","Nope","Movie · Horror","2022 · 2 h 10","Ranch owners discover something hiding in the clouds.",0},
+ {"oppenheimer","Oppenheimer","Movie · Drama","2023 · 3 h","The story of the physicist behind the atomic bomb.",0},
+ {"the-bear","The Bear","Series · Comedy","2022 · 4 seasons","A chef comes home to run the family sandwich shop.",1},
+ {"past-lives","Past Lives","Movie · Romance","2023 · 1 h 46","Two childhood friends reunite after twenty years.",0},
+ {"andor","Andor","Series · Sci-fi","2022 · 2 seasons","A thief becomes a rebel hero.",1},
+ {"the-batman","The Batman","Movie · Crime","2022 · 2 h 56","Batman follows a killer's trail of riddles.",0},
+ {"arrival","Arrival","Movie · Sci-fi","2016 · 1 h 56","A linguist learns to speak with alien visitors.",0},
+ {"interstellar","Interstellar","Movie · Sci-fi","2014 · 2 h 49","Explorers travel through a wormhole to save humanity.",0},
+ {"pulp-fiction","Pulp Fiction","Movie · Crime","1994 · 2 h 34","Four tales of crime in Los Angeles.",0},
+ {"smile","Smile","Movie · Horror","2022 · 1 h 55","A doctor is haunted after a patient's death.",0},
+ {"everything-everywhere-all-at-once","Everything Everywhere All at Once","Movie · Adventure","2022 · 2 h 19","A laundromat owner must connect with her other lives.",0},
+};
+#define NT (int)(sizeof T / sizeof *T)
+static const char *P[][2] = {{"christopher-nolan","Christopher Nolan"},{"denis-villeneuve","Denis Villeneuve"},{"greta-gerwig","Greta Gerwig"},
+ {"jordan-peele","Jordan Peele"},{"quentin-tarantino","Quentin Tarantino"},{"celine-song","Celine Song"}};
+static const struct { const char *chave, *titulo; int tipo, n; } F[] = {
+ {"continue_watching","Continue Watching",0,7},
+ {"l_grande","Pôster grande",FIL_TIPO_POSTER_GRANDE,10},
+ {"l_cartaz","Pôster",FIL_TIPO_CARTAZ,14},
+ {"l_larga","Paisagem",FIL_TIPO_LARGA,10},
+ {"l_rank","Ranking numerado",FIL_TIPO_RANKING,10},
+ {"l_top","Ranking empilhado",FIL_TIPO_TOP10,10},
+ {"l_palco","Palco",FIL_TIPO_PALCO,10},
+ {"l_div","Herói dividido",FIL_TIPO_HEROI_DIVIDIDO,10},
+ {"l_heroi","Herói",FIL_TIPO_HEROI,5},
+ {"l_quad","Destaque 4:3",FIL_TIPO_DESTAQUE_QUADRADO,8},
+ {"l_dest","Destaque",FIL_TIPO_DESTAQUE,8},
+ {"l_tempo","Linha do tempo",FIL_TIPO_LINHA_TEMPO,12},
+ {"l_ficha","Cartaz com ficha",FIL_TIPO_FICHA,10},
+ {"l_pessoas","Redonda",FIL_TIPO_REDONDA,6},
+};
+#define NFIL (int)(sizeof F / sizeof *F)
+static SDL_Window *jan; static int dw, dh;
+static void medir(void) { SDL_GL_GetDrawableSize(jan, &dw, &dh); glViewport(0, 0, dw, dh); gfx_tamanho_alvo(dw, dh); }
+static void gravar(const char *nome) {
+  char cam[900]; unsigned char *px = malloc((size_t)dw * dh * 4);
+  SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, dw, dh, 32, SDL_PIXELFORMAT_RGBA32);
+  glReadPixels(0, 0, dw, dh, GL_RGBA, GL_UNSIGNED_BYTE, px);
+  for (int i = 3; i < dw * dh * 4; i += 4) px[i] = 255;
+  for (int y = 0; y < dh; y++) memcpy((char *)s->pixels + y * s->pitch, px + (size_t)(dh - 1 - y) * dw * 4, dw * 4);
+  snprintf(cam, sizeof cam, "build/cap/%s.bmp", nome); SDL_SaveBMP(s, cam); SDL_FreeSurface(s); free(px);
+}
+static double pior;
+static void quadro(const char *shot) {
+  static Uint32 ant; Uint32 agora = SDL_GetTicks(); float dt = ant ? (agora - ant) / 1000.0f : 1 / 60.0f;
+  if (dt > .05f) dt = .05f; ant = agora;
+  tex_bombear(8);
+  home_atualizar(dt, agora);
+  corviva_quadro(dt, ajustes_cor_viva(), ajustes_cor_logo(), ajustes_animacoes_reduzidas());
+  txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); gfx_ambiente_preparar();
+  glClearColor(0.02f, 0.02f, 0.025f, 1); glClear(GL_COLOR_BUFFER_BIT);
+  gfx_ambiente(1.0f);
+  home_desenhar(agora);
+  menu_pilula_mostrar(home_topo_fracao()); menu_atualizar(dt, agora); menu_desenhar(agora);
+  if (shot) { gravar(shot); }
+  glFinish(); { double ms = SDL_GetTicks() - agora; if (ms > pior) pior = ms; }
+  SDL_GL_SwapWindow(jan);
+}
+static void tecla(SDL_Keycode k) {
+  SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = k; home_evento(&e);
+  e.type = SDL_KEYUP; home_evento(&e);
+}
+int main(int argc, char **argv) {
+  static CatItem it[200]; static CatFileira fl[NFIL]; char c1[800]; int ini = 0; (void)argc; (void)argv;
+  dados_iniciar("deploy/app/art");
+  const char *dir = dados_dir(); assert(dir && strstr(dir, "cristal-lab"));
+  SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER); IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+  jan = SDL_CreateWindow("Nuvio · Laboratório Cristal   (setas navegam · 1 Atual · 2 Cristal · 3 Projeção · 4 Cor única · Tab compara)",
+    SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1600, 900, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+  SDL_GLContext gl = SDL_GL_CreateContext(jan); assert(gl); SDL_GL_SetSwapInterval(1); medir();
+  assert(gfx_iniciar()); assert(txt_iniciar("deploy/app", 1)); tex_iniciar(400); gfx_borrao_iniciar(480, 270);
+  artehero_definir_falhou(tex_falhou); snprintf(c1, sizeof c1, "%s/cache", dir); tex_cache_dir(c1); gfx_icones_dir("deploy/app/art");
+  snprintf(c1, sizeof c1, "%s/ajustes.txt", dir);
+  { FILE *a = fopen(c1, "w"); fprintf(a, "idioma 1\ntrailerHero 0\nhomeLayoutLocal 2\nheroSectionEnabled 1\nfundoDinamicaLocal 3\nmodernLandscapePostersEnabled 0\n"); fclose(a); }
+  ajustes_dir(dir); gfx_escala_txt_definir(ajustes_escala_texto());
+  artehero_fundo_addon(ajustes_fundo_addon()); posterprov_preferir_addon(ajustes_poster_addon());
+  assert(home_iniciar("deploy/app/art"));
+  fil_definir_limite(NFIL + 2);
+  AddonRemoto ad = { .nome = "Lab", .url = "http://127.0.0.1:1/manifest.json", .ativo = 1 }; addons_definir_lista(&ad, 1);
+  for (int k = 0; k < NFIL; k++) {
+    CatFileira *f = &fl[k]; int pes = F[k].tipo == FIL_TIPO_REDONDA;
+    snprintf(f->chave, sizeof f->chave, "%s", F[k].chave); snprintf(f->titulo, sizeof f->titulo, "%s", F[k].titulo); snprintf(f->tipo, sizeof f->tipo, "movie");
+    if (k) { snprintf(f->base, sizeof f->base, "https://addon.invalid/x"); snprintf(f->catId, sizeof f->catId, "%s", F[k].chave);
+      fil_registrar(F[k].chave, F[k].titulo, "Lab", "movie", F[k].n); if (!fil_definir_tipo(F[k].chave, F[k].tipo)) printf("[lab] recusou %s\n", F[k].chave); }
+    f->ini = ini; f->n = F[k].n;
+    for (int i = 0; i < f->n; i++) {
+      CatItem *c = &it[ini + i]; int a = (k * 3 + i) % NT;
+      if (F[k].tipo == FIL_TIPO_LINHA_TEMPO) { static const int O[] = {11,10,9,1,0,3,5,7,8,4,6,2}; a = O[i % 12]; }
+      snprintf(c->imdb, sizeof c->imdb, "tt90%05d", ini + i);
+      if (pes) { snprintf(c->titulo, sizeof c->titulo, "%s", P[i][1]); snprintf(c->tipo, sizeof c->tipo, "movie");
+        snprintf(c->poster, sizeof c->poster, "build/arte/person-%s.jpg", P[i][0]); snprintf(c->backdrop, sizeof c->backdrop, "%s", c->poster); continue; }
+      snprintf(c->tipo, sizeof c->tipo, "%s", T[a].serie ? "series" : "movie");
+      snprintf(c->titulo, sizeof c->titulo, "%s", T[a].t); snprintf(c->genero, sizeof c->genero, "%s", T[a].g);
+      snprintf(c->meta, sizeof c->meta, "%s", T[a].m); snprintf(c->sinopse, sizeof c->sinopse, "%s", T[a].x);
+      snprintf(c->backdrop, sizeof c->backdrop, "build/arte/%s-hero.jpg", T[a].s); snprintf(c->backdropCatalogo, sizeof c->backdropCatalogo, "%s", c->backdrop);
+      snprintf(c->poster, sizeof c->poster, "build/arte/%s-poster.jpg", T[a].s); snprintf(c->logo, sizeof c->logo, "build/arte/%s-logo.png", T[a].s);
+      if (!k) { c->progresso = 22 + i * 10; c->restanteMin = 84 - i * 9; if (T[a].serie) { c->temporada = 1; c->episodio = i + 2; } }
+    }
+    ini += f->n;
+  }
+  cat_definir_tudo(it, ini, fl, NFIL);
+  const char *rot = getenv("LAB_ROTEIRO");
+  if (rot) {
+    static char b[4000]; snprintf(b, sizeof b, "%s", rot); for (int i = 0; i < 90; i++) quadro(NULL);
+    for (char *p = strtok(b, ","); p; p = strtok(NULL, ",")) {
+      if (!strncmp(p, "shot:", 5)) quadro(p + 5);
+      else if (*p == 's') { int n = atoi(p + 1); pior = 0; while (n--) quadro(NULL); printf("[lab] pior quadro %.0f ms\n", pior); }
+      else if (*p >= '1' && *p <= '4') home_estilo_tecla(*p);
+      else { tecla(!strcmp(p,"down") ? SDLK_DOWN : !strcmp(p,"up") ? SDLK_UP : !strcmp(p,"left") ? SDLK_LEFT : SDLK_RIGHT); quadro(NULL); }
+    }
+    return 0;
+  }
+  for (;;) {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) {
+      if (e.type == SDL_QUIT) return 0;
+      if (e.type == SDL_WINDOWEVENT) medir();
+      if (e.type != SDL_KEYDOWN && e.type != SDL_KEYUP) continue;
+      SDL_Keycode k = e.key.keysym.sym;
+      if (e.type == SDL_KEYDOWN) {
+        if (k == SDLK_ESCAPE) return 0;
+        if (k == SDLK_f) SDL_SetWindowFullscreen(jan, SDL_GetWindowFlags(jan) & SDL_WINDOW_FULLSCREEN_DESKTOP ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+        if (k == SDLK_TAB) home_estilo_tecla(gfx_home_estilo == 1 ? SDLK_2 : SDLK_1);
+        if (home_estilo_tecla(k)) continue;
+      }
+      if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT) home_evento(&e);
+    }
+    quadro(NULL);
+  }
+}

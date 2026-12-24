@@ -6870,6 +6870,8 @@ static int appLembreteAdiado(void) {
 }
 
 void app_evento(const SDL_Event *e) {
+  if (e->type == SDL_KEYDOWN && !strcmp(app_tela_nome(), "home") && !spot_aberto() &&
+      home_estilo_tecla(e->key.keysym.sym)) return;
   // Fluxo 10 (M8): perda de foco da janela / segundo plano cancela pressao de OK.
   if ((e->type == SDL_WINDOWEVENT &&
        (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST ||

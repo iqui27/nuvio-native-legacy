@@ -417,6 +417,7 @@ static void entregarCh(SDL_Event *e) {
 // controle: escreva "down", "ok", "back"... em /tmp/nuvio-key e o app processa
 // como se viesse do D-pad. Uma tecla por linha, o arquivo e consumido.
 static SDL_Keycode codigoDaTecla(const char *nome) {
+  if (nome[0] >= '1' && nome[0] <= '4' && !nome[1]) return SDLK_0 + (nome[0] - '0');
   if (!strcmp(nome, "up"))    return SDLK_UP;
   if (!strcmp(nome, "down"))  return SDLK_DOWN;
   if (!strcmp(nome, "left"))  return SDLK_LEFT;
@@ -478,9 +479,9 @@ static void consome(const char *caminho) {
 // tratadas como a mesma. No caminho normal (arquivo do proprio app) o consumo
 // funciona e nada disto entra em jogo.
 static const char *capturePath(const char *path) {
-#ifdef NV_DESKTOP_UI
+#if 1   // estudo cristal: entrada e captura isoladas das outras sessoes
   const char *directory=getenv("NV_CAPTURA_DIR");
-  if (getenv("NV_CAPTURA") && directory) {
+  if (directory) {
     static char paths[4][1024];static unsigned slot;
     char *result=paths[slot++%4];
     snprintf(result,1024,"%s/%s",directory,strrchr(path,'/')+1);
@@ -1504,6 +1505,10 @@ int main(int argc, char **argv) {
     if (quer4k) { printf("[4k] pedindo %dx%d — a linha `janela=` abaixo diz o "
                          "que a TV concedeu\n", pedeW, pedeH); fflush(stdout); } }
   SDL_Window *win;
+#ifdef __APPLE__
+  if (getenv("NUVIO_JANELA")) { pedeW = 1600; pedeH = 900;
+    flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI; }
+#endif
 #ifdef NV_TPK
   tpk_pedir_saida(pedeW, pedeH);
 #endif

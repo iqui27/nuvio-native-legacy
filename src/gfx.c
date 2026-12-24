@@ -2132,6 +2132,101 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float wa = a.a*(1.0-b.a), alpha = wa+b.a;\n"
   "  gl_FragColor = vec4((a.rgb*wa + b.rgb*b.a) / max(alpha,0.0001),alpha);\n"
   "}\n",
+  [GFX_CRISTAL] =
+  // uPar = (base, lado); uG4c0 = (fosco, bisel, ancoraY, px) em fracao da
+  // altura; uG4c1.x = reflexo periodico (-9 = nenhum); uG4p = tom + forca.
+  "uniform vec4 uG4c0;\n"
+  "uniform vec4 uG4c1;\n"
+  "uniform vec4 uG4p;\n"
+  "float luma(vec3 c){ return dot(c, vec3(0.299,0.587,0.114)); }\n"
+  "vec2 enq(vec2 uv){\n"
+  "  if (uTexAsp <= 0.0) return uv;\n"
+  "  float ra = uAspect / uTexAsp;\n"
+  "  if (ra > 1.0) uv.y = uv.y / ra + (1.0 - 1.0/ra) * uG4c0.z;\n"
+  "  else          uv.x = (uv.x - 0.5) * ra + 0.5;\n"
+  "  return uv;\n"
+  "}\n"
+  "vec3 ler(vec2 uv){ return texture2D(uTex, clamp(enq(uv), 0.004, 0.996)).rgb; }\n"
+  "void main(){\n"
+  "  float d = sdf(vUv, uRaio, uAspect);\n"
+  "  float m = borda(d);\n"
+  "  if (m <= 0.001) discard;\n"
+  "  vec2 inv = vec2(1.0/uAspect, 1.0);\n"
+  "  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);\n"
+  "  vec2 q = abs(p) - (vec2(0.5*uAspect, 0.5) - uRaio);\n"
+  "  vec2 n = max(q.x,q.y) > 0.0 ? normalize(max(q,0.0) + 0.00001) : (q.x > q.y ? vec2(1.0,0.0) : vec2(0.0,1.0));\n"
+  "  n *= vec2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);\n"
+  "  float pro = max(-d, 0.0);\n"
+  "  float lab = clamp(1.0 - pro / uG4c0.y, 0.0, 1.0);\n"
+  "  float curva = lab * lab * uFoco;\n"
+  "  vec2 uv = vUv - n * curva * uG4c0.y * 2.2 * inv;\n"
+  "  float fb = uPar.x > 0.0 ? smoothstep(uPar.x, min(uPar.x + 0.34, 1.0), vUv.y) : 0.0;\n"
+  "  float fl = uPar.y >= 2.0 ? 1.0 : uPar.y > 0.0 ? 1.0 - smoothstep(uPar.y * 0.45, uPar.y, vUv.x) : 0.0;\n"
+  "  float fosco = max(fb, fl);\n"
+  "  float R = fosco * uG4c0.x + curva * 0.012;\n"
+  "  vec3 c;\n"
+  // Desvio por UNIFORM, nao por pixel: um if por pixel deixava as derivadas
+  // (mip) erradas na divisa, e aparecia um fio horizontal no comeco do fosco.
+  "  if (uPar.x > 0.0 || uPar.y > 0.0 || uFoco > 0.004) {\n"
+  "    float g = nv_ruido() * 6.2832;\n"
+  "    c = vec3(0.0);\n"
+  "    for (int i = 0; i < 40; i++) {\n"
+  "      float a = float(i) * 2.399963 + g;\n"
+  "      c += ler(uv + vec2(cos(a), sin(a)) * inv * sqrt((float(i) + 0.5) / 40.0) * R);\n"
+  "    }\n"
+  "    c /= 40.0;\n"
+  "  } else c = ler(uv);\n"
+  "  float l = luma(c);\n"
+  "  c = mix(vec3(l), c, 1.0 + fosco * 0.25 - (1.0 - uFoco) * 0.12);\n"
+  "  c *= (1.0 - 0.58 * fb) * (1.0 - 0.62 * fl);\n"
+  "  l = luma(c);\n"
+  "  c *= min(1.0, mix(1.0, 0.30, fosco) / max(l, 0.001));\n"
+  "  c = mix(c, uG4p.rgb * (0.08 + luma(c) * 1.35), uG4p.a);\n"
+  "  c *= mix(0.78, 1.0, uFoco);\n"
+  "  vec3 z = vec3(0.0);\n"
+  "  if (uFoco > 0.004) {\n"
+  "    for (int i = 0; i < 8; i++) { float a = float(i) * 0.7854;\n"
+  "      z += ler(vUv - n * 0.07 * inv + vec2(cos(a), sin(a)) * 0.06 * inv); }\n"
+  "    z /= 8.0;\n"
+  "    vec3 luz = mix(z / max(max(z.r, max(z.g, z.b)), 0.08), vec3(1.0), 0.55);\n"
+  // A luz CORRE pela borda enquanto a mola do foco chega e para no canto.
+  "    float gi = (1.0 - uFoco) * 2.2;\n"
+  "    vec2 L = vec2(-0.62 * cos(gi) + 0.78 * sin(gi), -0.62 * sin(gi) - 0.78 * cos(gi));\n"
+  "    float k1 = pow(max(dot(n, L), 0.0), 2.6), k2 = pow(max(dot(n, -L), 0.0), 4.0);\n"
+  "    float fio = 1.0 - smoothstep(1.2, 2.6, pro / uG4c0.w);\n"
+  "    c *= 1.0 - 0.22 * lab * (1.0 - k1) * (1.0 - k2) * uFoco * (1.0 - fio);\n"
+  "    c += luz * fio * (0.10 + 0.95 * k1 + 0.55 * k2) * uFoco;\n"
+  "    c += luz * lab * lab * (0.20 * k1 + 0.10 * k2) * uFoco;\n"
+  "    float e = (dot(vUv - 0.5, vec2(0.5029, -0.8644)) + uVarre) * 3.6;\n"
+  "    c += luz * exp(-e * e) * 0.22 * min(abs(uVarre) * 3.0, 1.0) * uFoco;\n"
+  "    float s = (vUv.x - vUv.y * 0.45 - uG4c1.x) / 0.13;\n"
+  "    c += luz * exp(-min(s * s, 40.0)) * 0.12 * uFoco;\n"
+  "  }\n"
+  "  c += (1.0 - smoothstep(0.8, 1.8, pro / uG4c0.w)) * 0.07 * (1.0 - uFoco);\n"
+  "  gl_FragColor = nv_dither(clamp(c, 0.0, 1.0), m * uCor.a);\n"
+  "}\n",
+  [GFX_SALA] =
+  // uTex ja vem desfocada. uPar = centro da luz; uFoco > 0,5 = projetada.
+  "void main(){\n"
+  "  vec3 c;\n"
+  "  float a;\n"
+  "  if (uFoco > 0.5) {\n"
+  "    float abre = 1.0 + vUv.y * 0.55;\n"
+  "    float x = (vUv.x - 0.5) * 1.55 / abre;\n"
+  "    c = texture2D(uTex, vec2(clamp(x + 0.5, 0.02, 0.98), 0.96 - vUv.y * 0.5)).rgb;\n"
+  "    float lado = 1.0 - smoothstep(0.26 + 0.05 * vUv.y, 0.40 + 0.10 * vUv.y, abs(x));\n"
+  "    a = lado * pow(1.0 - vUv.y, 1.7);\n"
+  "  } else {\n"
+  "    c = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb;\n"
+  "    vec2 e = (vUv - uPar) * vec2(1.05, 1.25);\n"
+  "    a = 0.12 + 0.88 * exp(-dot(e, e) * 2.6);\n"
+  "  }\n"
+  "  float l = dot(c, vec3(0.299,0.587,0.114));\n"
+  "  c = max(mix(vec3(l), c, 1.08), 0.0);\n"
+  "  l = max(max(l, 0.12), max(c.r, max(c.g, c.b)) * 0.72);\n"
+  "  c /= l * (uFoco > 0.5 ? 2.2 : 3.4);\n"
+  "  gl_FragColor = nv_dither(clamp(c, 0.0, 1.0), clamp(a, 0.0, 1.0) * uCor.a);\n"
+  "}\n",
 };
 
 // Cada corpo declara o que usa; montar so o necessario mantem o shader enxuto.
@@ -2188,7 +2283,9 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,1},   /* GFX_HERO_M6 — cover + veus lateral/base numa passada opaca */
   {0,1},   /* GFX_LUZ_DIN */
   {0,1},   /* GFX_ARTE_CB */
-  {0,0}    /* GFX_VEUS_CB */
+  {0,0},   /* GFX_VEUS_CB */
+  {1,0},   /* GFX_CRISTAL — SDF; o enquadramento e proprio (ancora) */
+  {0,1}    /* GFX_SALA */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -7803,6 +7900,35 @@ void gfx_brilho_desenhar(int id, GfxRect box, float blur, float a) {
   GfxRect q = { box.x - 3.0f * sig, box.y - 3.0f * sig, box.w + 6.0f * sig, box.h + 6.0f * sig };
   gfx_tex_aspect_atual = 0.0f;
   gfx_rect(q, b->outTex, GFX_BRILHO, 0, 0.0f, b->flipY ? 1.0f : 0.0f, 0.0f, 1, 1, 1, a);
+}
+
+// --- ESTUDO HOME CRISTAL ------------------------------------------------------
+int gfx_home_estilo = 2;
+static float cristalTom[3] = { 0.35f, 0.16f, 0.61f };
+void gfx_cristal_tom(const float rgb[3]) { memcpy(cristalTom, rgb, sizeof cristalTom); }
+void gfx_cristal(GfxRect r, GLuint tex, float asp, float raio, float f, float base,
+                 float lado, float ancY, float varre, float a) {
+  if (!tex || r.w <= 0.0f || r.h <= 0.0f || a <= 0.0f) return;
+  f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+  float menor = fminf(r.w, r.h), t = (float)(SDL_GetTicks() % 7000u) / 1500.0f;
+  gfxG4c[0][0] = fminf(46.0f, menor * 0.17f) / r.h;
+  gfxG4c[0][1] = fminf(12.0f, menor * 0.06f) / r.h;
+  gfxG4c[0][2] = ancY;
+  gfxG4c[0][3] = 1.0f / r.h;
+  gfxG4c[1][0] = t < 1.0f && !ajustes_animacoes_reduzidas() ? t * 1.9f - 0.7f : -9.0f;
+  memcpy(gfxG4p, cristalTom, sizeof cristalTom);
+  gfxG4p[3] = gfx_home_estilo == 4 ? 0.88f * (1.0f - 0.35f * f) : 0.0f;
+  gfx_tex_aspect_atual = asp;
+  gfx_varre_atual = varre;
+  gfx_rect(r, tex, GFX_CRISTAL, f, base, lado, raio, 1, 1, 1, a);
+  gfx_varre_atual = 0.0f;
+  gfx_tex_aspect_atual = 0.0f;
+}
+void gfx_sala(GfxRect r, GLuint tex, float asp, int projetada, float cx, float cy, float a) {
+  if (!tex || a <= 0.0f) return;
+  gfx_tex_aspect_atual = asp;
+  gfx_rect(r, tex, GFX_SALA, projetada ? 1.0f : 0.0f, cx, cy, 0.0f, 1, 1, 1, a);
+  gfx_tex_aspect_atual = 0.0f;
 }
 
 void gfx_logo(GfxRect r, GLuint tex, float a) {
