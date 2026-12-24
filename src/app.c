@@ -13116,7 +13116,7 @@ static void desenharAtrasDoPainel(void *ctx) {
                  : (tela == TELA_EXPLORAR && paraagora_ativo()) ? -1.0f   // Para agora: a marca Explorar mora nesse canto
                  : (tela == TELA_EXPLORAR || tela == TELA_BUSCA ||
                     tela == TELA_BIBLIOTECA || tela == TELA_AGENDA ||
-                    tela == TELA_PERFIL || tela == TELA_AJUSTES) ? 1.0f : -1.0f;
+                    tela == TELA_AJUSTES) ? 1.0f : -1.0f;   // F07-01: o Perfil tem titulo proprio nesse canto
 #ifdef NV_IOS
     // Telefone em pe: a barra vertical do sistema ja diz a tela e leva as abas
     // (mocks ios-02/08/11 sem pilula); a gaveta abre pelo gesto da borda.
@@ -13671,7 +13671,8 @@ void app_desenhar(Uint32 agora) {
     ilhaSocial = relogioSocial();
     ilha_relogio_visivel((ilhaSocial || relogioCabe()) && ajustes_relogio_ligado());
     int perfilTv = layout_tv_ativo() && !detail_aberto() &&
-                   (tela == TELA_PERFIL || tela == TELA_DIARIO);
+                   (tela == TELA_PERFIL || tela == TELA_DIARIO ||
+                    (tela == TELA_EXPLORAR && paraagora_ativo()));   // EI-15: hora com avatar
     ilha_posicionar(ilhaSocial || perfilTv ? ILHA_POS_PERFIL : tela == TELA_AJUSTES ? 3 :
                     (layout_tv_ativo() ? detail_aberto() : detail_tem_servidores()) ? 2 : 1);
     // O painel de Salvos que nasceu da pilula recolhe para ela (o retangulo

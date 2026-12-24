@@ -12,6 +12,8 @@
 #include "gfx.h"
 #include "layout.h"
 #include "modal21.h"
+#include "modal21_topo.h"
+#include "redesaude.h"
 #include "idioma.h"
 #include "idiomacod.h"
 #include "ilha.h"
@@ -22,6 +24,7 @@
 #include "simkl.h"
 #include "tex_cache.h"
 #include "text.h"
+#include "fluxo00_ui.h"
 #include "trakt.h"
 #include "perfisessao.h"
 
@@ -252,6 +255,7 @@ typedef struct {
   int syncSimTraktAtivo, syncSimTraktErr, syncSimTraktSync;
   int syncSimSimklAtivo, syncSimSimklErr, syncSimSimklSync;
   int syncSimCofreErr, syncSimCofreSync, syncSimPend;
+  int syncSimOffline; long long syncSimUltima;
   char syncSimTraktMsg[96], syncSimSimklMsg[96];
 #endif
 } Estado;
@@ -310,12 +314,14 @@ static void tokRgbInt(uint32_t tok, int *r, int *g, int *b, int *a) {
   *a = (int)(tok & 255u);
 }
 
-static TxtEstilo papelDisplay(void) { return txt_papel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT); }
-static TxtEstilo papelTitle(void)   { return txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT); }
-static TxtEstilo papelBodyL(void)   { return txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT); }
-static TxtEstilo papelBody(void)    { return txt_papel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT); }
-static TxtEstilo papelCap(void)     { return txt_papel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT); }
-static TxtEstilo papelMin(void)     { return txt_papel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT); }
+// As pranchas do Fluxo 07 usam a Inter de texto, como Comunidade, Trava e
+// Assistir Juntos ja usam; a Display estreitava as frases e mudava as quebras.
+static TxtEstilo papelDisplay(void) { return F00_TXT(DISPLAY); }
+static TxtEstilo papelTitle(void)   { return F00_TXT(TITLE); }
+static TxtEstilo papelBodyL(void)   { return F00_TXT(BODY_L); }
+static TxtEstilo papelBody(void)    { return F00_TXT(BODY); }
+static TxtEstilo papelCap(void)     { return F00_TXT(CAPTION); }
+static TxtEstilo papelMin(void)     { return F00_TXT(MIN); }
 
 static float escreverTok(TxtEstilo e, const char *s, uint32_t tok,
                          float x, float y, float maxW, float alpha) {
@@ -618,7 +624,9 @@ static void nomeParaUi(const DiarioEntrada *e, char *titulo, size_t tt,
   if (poster && tp && !poster[0] && strncmp(e->id, "tt", 2) == 0) {
     snprintf(poster, tp, "https://images.metahub.space/poster/medium/%s/img", e->id);
   }
-  if (titulo && tt && !titulo[0]) snprintf(titulo, tt, "%s", e->id);
+  if (titulo && tt && !titulo[0])   // o id nunca e texto de tela
+    snprintf(titulo, tt, "%s", e->tipo == DIARIO_SERIE || e->temporada || e->episodio
+                                 ? i18n("S\xc3\xa9rie") : i18n("Filme"));
 }
 
 
@@ -1149,6 +1157,23 @@ static void consultarSync(DiarioNuvemStatus *st, char *coS, size_t coN,
   if (semConn) *semConn = ((!st->disponivel || !st->ligado) && !trakt_ativo() && !simkl_ativo());
 }
 
+// G08: ha uma fonte ligada, mas a TV esta sem rede. A folha vira uma pergunta
+// curta; sem conta, D-11 (Entrar) continua valendo.
+static int syncSemRede(int semConta) {
+#ifdef NV_DIARIOUI_TEST
+  if (S.syncSimAtivo) return S.syncSimOffline && !semConta;
+#endif
+  return !semConta && rede_saude_offline();
+}
+static int syncFolhaSemRede(void) {
+  DiarioNuvemStatus st;
+  char coS[128], trS[96], siS[96];
+  int coErr, trErr, siErr, semConn, semConta;
+  consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
+                &coErr, &trErr, &siErr, &semConn, &semConta);
+  return syncSemRede(semConta);
+}
+
 static int syncDisponivel(void) {
   DiarioNuvemStatus st;
   char coS[128], trS[96], siS[96];
@@ -1182,12 +1207,13 @@ static void desenharCabecalho(float a, int ptr, int titulo) {
         if (ajustes_vidro()) gfx_anel(mr, 0.5f, 1.0f, 1, 1, 1, 0.13f * a * fv);
       }
     }
-    gfx_icone((GfxRect){ mr.x + 14.0f, mr.y + 14.0f, 20.0f, 20.0f }, "pl_chevron-left",
-              hr, hg, hb, (emMes ? 1.0f : 0.65f) * a);
+    gfx_icone((GfxRect){ mr.x + 12.0f, mr.y + 12.0f, 24.0f, 24.0f }, "pl_chevron-left",
+              hr, hg, hb, (emMes ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88)) * a);
     escreverTokBruta(papelBodyL(), per, emMes ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
                      mr.x + 48.0f, mr.y + 10.0f, (float)pw + 8.0f, a);
-    gfx_icone((GfxRect){ mr.x + mw - 34.0f, mr.y + 14.0f, 20.0f, 20.0f }, "pl_chevron-right",
-              hr, hg, hb, (noLim ? 0.25f : (emMes ? 1.0f : 0.65f)) * a);
+    gfx_icone((GfxRect){ mr.x + mw - 36.0f, mr.y + 12.0f, 24.0f, 24.0f }, "pl_chevron-right",
+              hr, hg, hb,
+              (noLim ? GFX_TOK_A(NV_C_GLASS_FG_45) : emMes ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_88)) * a);
     if (ptr) {
       ponteiro_alvo(mr.x, mr.y, mr.w * 0.5f, mr.h, NULL, ptrCab, Z_CAB, CAB_MES_ANT);
       if (!noLim) ponteiro_alvo(mr.x + mr.w * 0.5f, mr.y, mr.w * 0.5f, mr.h, NULL, ptrCab, Z_CAB, CAB_MES_PROX);
@@ -1213,7 +1239,8 @@ static void desenharCabecalho(float a, int ptr, int titulo) {
       if (fv < 0.98f) corTok(cr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
       if (fv > 0.02f) plrui_linha_foco(cr, 28.0f, a * fv); }
     (void)emCofre;
-    gfx_icone((GfxRect){ cr.x + NV_R_CONTAINER, cr.y + NV_R_CARD, DU_CHIP_ICON, DU_CHIP_ICON }, "aj_cloud",
+    gfx_icone((GfxRect){ cr.x + NV_R_CONTAINER, cr.y + NV_R_CARD, DU_CHIP_ICON, DU_CHIP_ICON },
+              st.disponivel && st.ligado && !st.erro ? "aj_cloud-check" : "aj_cloud",
               hr, hg, hb, 0.85f * a);
     escreverTokBruta(papelBodyL(), cofLbl, NV_C_GLASS_FG, cr.x + DU_CHIP_H, cr.y + 14.f, (float)cw1 + 8.0f, a);
     escreverTokBruta(papelCap(), stLbl, stCor, cr.x + DU_CHIP_H + (float)cw1 + NV_R_COMPACT, cr.y + 19.0f, (float)cw2 + 8.0f, a);
@@ -1342,7 +1369,7 @@ void diarioui_desenhar_foco_trava(void) {
   gfx_rect((GfxRect){ r.x - blur, r.y + dy - blur, r.w + 2 * blur, r.h + 2 * blur },
            0, GFX_SOMBRA, 1.f, 0, 0, .5f, 0, 0, 0, .36f);
   corTok(r, .5f, NV_C_HOME21_C_F4F5F7FF, 1.f);
-  TxtLinha rot = txt_linha_corta_bruta(TXT_PAPEL_T22B, i18n("Ações"),
+  TxtLinha rot = txt_linha_corta_bruta(TXT_VOD_22B, i18n("Ações"),
                                        GFX_TOK_BYTES(NV_C_GLASS_BG), 255,
                                        r.w - DU_CHIP_ICON - DU_CHIP_GAP - 2 * NV_R_COMPACT);
   float x = r.x + (r.w - DU_CHIP_ICON - DU_CHIP_GAP - rot.w) * .5f;
@@ -1472,10 +1499,10 @@ static void desenharMural(float a, int ptr, int fadeT01) {
     float hr, hg, hb, ha;
     tokRgba(NV_C_GLASS_FG, &hr, &hg, &hb, &ha);
     gfx_icone((GfxRect){ px, DU_PAG_Y, 20.0f, 20.0f }, "pl_chevron-left",
-              hr, hg, hb, (pagD > 0 ? 0.85f : 0.25f) * a);
+              hr, hg, hb, (pagD > 0 ? 0.85f : GFX_TOK_A(NV_C_GLASS_FG_45)) * a);
     float pw = escreverTokBruta(papelCap(), pStr, NV_C_GLASS_FG_66, px + 28.0f, DU_PAG_Y, 100.0f, a);
     gfx_icone((GfxRect){ px + 36.0f + pw, DU_PAG_Y, 20.0f, 20.0f }, "pl_chevron-right",
-              hr, hg, hb, (pagD + 1 < totPag ? 0.85f : 0.25f) * a);
+              hr, hg, hb, (pagD + 1 < totPag ? 0.85f : GFX_TOK_A(NV_C_GLASS_FG_45)) * a);
     if (ptr) {
       ponteiro_alvo(px - 8.0f, DU_PAG_Y - 8.0f, 52.0f, 36.0f, NULL, ptrPag, Z_PAG, 0);
       ponteiro_alvo(px + pw + 24.0f, DU_PAG_Y - 8.0f, 52.0f, 36.0f, NULL, ptrPag, Z_PAG, 1);
@@ -1979,7 +2006,7 @@ static void clickCofreSwitch(int a, int b) {
 }
 
 static void desenharFonteSync(GfxRect linha, const char *icone, const char *nome,
-                              const char *estado, int erro, int temChave, float a) {
+                              const char *estado, int temChave, float a) {
   float fr, fg, fb, fa;
   float x = linha.x + NV_SP_BLOCKS;
   float tx = x + 26.0f + NV_SP_ITEMS;
@@ -1988,8 +2015,60 @@ static void desenharFonteSync(GfxRect linha, const char *icone, const char *nome
   tokRgba(NV_C_GLASS_FG_88, &fr, &fg, &fb, &fa);
   gfx_icone((GfxRect){ x, linha.y + 23.0f, 26.0f, 26.0f }, icone, fr, fg, fb, fa * a);
   escreverTokBruta(papelBodyL(), nome, NV_C_GLASS_FG_88, tx, linha.y + 12.0f, largura, a);
-  escreverTokBruta(papelCap(), estado, erro ? NV_C_STATUS_RED : NV_C_GLASS_FG_66,
+  escreverTokBruta(papelCap(), estado, NV_C_GLASS_FG_66,
                    tx, linha.y + 41.0f, largura, a);
+}
+
+// Frase + "Ultima sincronizacao": o corpo do G08. Devolve a altura; com a = 0
+// so mede (as linhas vem do cache de texto).
+static float corpoSemRede(float x, float y, float w, float a) {
+  const char *frase = i18n("A sincroniza\xc3\xa7\xc3\xa3o fica indispon\xc3\xadvel enquanto a TV est\xc3\xa1 offline. Seu Di\xc3\xa1rio continua salvando aqui.");
+  float h = txt_bloco_corta_bruto(papelBodyL(), frase, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 29.0f,
+                                  a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+  DiarioNuvemStatus st;
+  memset(&st, 0, sizeof st);
+  diarionuvem_status(&st);
+#ifdef NV_DIARIOUI_TEST
+  if (S.syncSimAtivo) st.ultimaSync = S.syncSimUltima;
+#endif
+  if (st.ultimaSync > 0) {
+    char hora[16], frs[160];
+    time_t t = (time_t)st.ultimaSync, ag = time(NULL);
+    struct tm a1, b1;
+    hora_tela_t(hora, sizeof hora, t);
+    int temT = localtime_r(&t, &a1) != NULL, temA = localtime_r(&ag, &b1) != NULL;
+    if (temT && temA && a1.tm_year == b1.tm_year && a1.tm_yday == b1.tm_yday)
+      snprintf(frs, sizeof frs, i18n("\xc3\x9altima sincroniza\xc3\xa7\xc3\xa3o hoje \xc3\xa0s %s"), hora);
+    else {
+      char dia[32];
+      idioma_data_curta(ajustes_idioma(), temT ? a1.tm_mday : 1,
+                        idioma_mes_curto(ajustes_idioma(), temT ? a1.tm_mon : 0), 0, dia, sizeof dia);
+      snprintf(frs, sizeof frs, i18n("\xc3\x9altima sincroniza\xc3\xa7\xc3\xa3o em %s"), dia);
+    }
+    escreverTokBruta(papelCap(), frs, NV_C_GLASS_FG_88, x, y + h + 24.0f, w, a);
+    h += 24.0f + 22.0f;
+  }
+  return h;
+}
+#define SYNC_G08_CORPO_DY 64.0f   // topo do cabecalho ao topo da frase
+static float alturaSemRede(void) {
+  float w = MODAL21_PERGUNTA_W - 2.0f * MODAL21_FOLHA_MARGEM;
+  return 2.0f * MODAL21_FOLHA_MARGEM + SYNC_G08_CORPO_DY + corpoSemRede(0, 0, w, 0.0f) + 40.0f + MODAL21_BOTAO_H;
+}
+static void desenharFolhaSemRede(GfxRect sh, float a, int ptr) {
+  float x = sh.x + MODAL21_FOLHA_MARGEM, y = sh.y + MODAL21_FOLHA_MARGEM;
+  float w = sh.w - 2.0f * MODAL21_FOLHA_MARGEM;
+  modal21_cabecalho_relogio(sh, MODAL21_FOLHA_MARGEM, y, i18n("Sincroniza\xc3\xa7\xc3\xa3o do Di\xc3\xa1rio"), a);
+  corpoSemRede(x, y + SYNC_G08_CORPO_DY, w, a);
+  const char *fechar = "Fechar", *agora = "Sincronizar agora";   // traduzidos ao desenhar
+  float nat[2] = { modal21_botao_largura(fechar, NULL), modal21_botao_largura(agora, NULL) }, larg[2];
+  modal21_botoes_dividir(w, 2, nat, larg);
+  float by = sh.y + sh.h - MODAL21_FOLHA_MARGEM - MODAL21_BOTAO_H;
+  GfxRect b0 = { x, by, larg[0], MODAL21_BOTAO_H };
+  GfxRect b1 = { x + larg[0] + MODAL21_BOTAO_GAP, by, larg[1], MODAL21_BOTAO_H };
+  modal21_botao(b0, fechar, NULL, 1, MODAL21_BTN_NORMAL, a);
+  modal21_botao(b1, agora, NULL, 0, MODAL21_BTN_DESABILITADO, a);
+  if (ptr) ponteiro_alvo(b0.x, b0.y, b0.w, b0.h, NULL, ptrFecharFolha, 0, 0);
 }
 
 static void desenharFolhaSync(GfxRect sh, float a, int ptr) {
@@ -2005,10 +2084,10 @@ static void desenharFolhaSync(GfxRect sh, float a, int ptr) {
   GfxRect linha = { x, y + 34.0f + NV_SP_BLOCKS, w, 72.0f };
 
   // Cofre + Switch
-  const char *ico = st.disponivel ? "aj_shield-check" : "aj_link-2-off";
+  const char *ico = st.disponivel ? "aj_shield-check" : "aj_shield-off";
   if (!semConta && st.disponivel && (semConn || S.syncFoco == 1))
     plrui_linha_foco(linha, 16.0f, a);
-  desenharFonteSync(linha, ico, i18n("Cofre"), coS, coErr, st.disponivel, a);
+  desenharFonteSync(linha, ico, i18n("Cofre"), coS, st.disponivel, a);
   if (st.disponivel) {
     float ar, ag, ab;
     acento(&ar, &ag, &ab);
@@ -2021,9 +2100,9 @@ static void desenharFolhaSync(GfxRect sh, float a, int ptr) {
   }
 
   linha.y += linha.h + NV_SP_ICON_LABEL;
-  desenharFonteSync(linha, "aj_refresh-cw", "Trakt", trS, trErr, 0, a);
+  desenharFonteSync(linha, "aj_refresh-cw", "Trakt", trS, 0, a);
   linha.y += linha.h + NV_SP_ICON_LABEL;
-  desenharFonteSync(linha, "aj_refresh-cw", "Simkl", siS, siErr, 0, a);
+  desenharFonteSync(linha, "aj_refresh-cw", "Simkl", siS, 0, a);
 
   // Botoes na base (D-11 sem login vs Cofre desligado sem fontes vs conectado)
   float by = sh.y + sh.h - MODAL21_FOLHA_MARGEM - MODAL21_BOTAO_H;
@@ -2052,6 +2131,7 @@ static void desenharFolhaOverlay(float a) {
   float ka = S.folhaAnim * a;
   float sc;
   float fw = 720.0f, fh = 520.0f, fx, fy;
+  int semRede = 0;
   int red = ajustes_animacoes_reduzidas_usuario();
 
   if (fVis == FOLHA_NADA || ka <= 0.002f) return;
@@ -2067,8 +2147,9 @@ static void desenharFolhaOverlay(float a) {
     fw = 720.0f;
     fh = S.envioAberto ? 360.0f : 180.0f + (float)la.n * 84.0f;
   } else if (fVis == FOLHA_SYNC) {
-    fw = MODAL21_FOLHA_LISTA_W;
-    fh = 466.0f; // D-10, D-11 e D-13 a D-15
+    semRede = syncFolhaSemRede();
+    fw = semRede ? MODAL21_PERGUNTA_W : MODAL21_FOLHA_LISTA_W;
+    fh = semRede ? alturaSemRede() : 466.0f; // G08; D-10, D-11 e D-13 a D-15
   }
 
   int modoVidro = ajustes_vidro();
@@ -2087,7 +2168,7 @@ static void desenharFolhaOverlay(float a) {
   if (fVis == FOLHA_NOTA) fy = 120.0f * sc + (1.0f - sc) * 320.0f;
   else if (fVis == FOLHA_DIAS) fy = 140.0f * sc + (1.0f - sc) * 320.0f;
   else if (fVis == FOLHA_ACOES) fy = 200.0f * sc + (1.0f - sc) * 320.0f;
-  else if (fVis == FOLHA_SYNC) fy = 190.0f * sc + (1.0f - sc) * 320.0f;
+  else if (fVis == FOLHA_SYNC && !semRede) fy = 190.0f * sc + (1.0f - sc) * 320.0f;
 
   GfxRect sh = { fx, fy, fw, fh };
   float raio = 36.0f / (sh.h > 1.0f ? sh.h : 1.0f);
@@ -2112,6 +2193,7 @@ static void desenharFolhaOverlay(float a) {
   if (fVis == FOLHA_DIAS) desenharFolhaDias(sh, ka, ptr);
   else if (fVis == FOLHA_NOTA) desenharFolhaNota(sh, ka, ptr);
   else if (fVis == FOLHA_ACOES) desenharFolhaAcoes(sh, ka, ptr);
+  else if (fVis == FOLHA_SYNC && semRede) desenharFolhaSemRede(sh, ka, ptr);
   else if (fVis == FOLHA_SYNC) desenharFolhaSync(sh, ka, ptr);
 }
 
@@ -2185,7 +2267,9 @@ static void eventoFolha(SDL_Keycode k, int ok, int voltar) {
     int coErr, trErr, siErr, semConn, semConta;
     consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
                   &coErr, &trErr, &siErr, &semConn, &semConta);
-    if (semConta) {
+    if (syncSemRede(semConta)) {   // G08: so Fechar responde
+      if (ok) fecharFolha();
+    } else if (semConta) {
       S.syncFoco = 0;
       if (ok) { S.pediuLogin = 1; fecharFolha(); }
     } else if (semConn) {
@@ -2480,6 +2564,7 @@ const char *diarioui_foco_chave(void) {
     int c1, c2, c3, semConn, semConta;
     consultarSync(&st, a1, sizeof a1, a2, sizeof a2, a3, sizeof a3, &c1, &c2, &c3, &semConn, &semConta);
     if (semConta) return "sync:entrar";
+    if (syncSemRede(semConta)) return duChave("sync", "fec", "har");
     if (semConn) return st.disponivel ? "sync:cofre" : duChave("sync", "ag", "ora");
     return S.syncFoco == 1 ? "sync:cofre" : duChave("sync", "ag", "ora");
   }
@@ -2705,6 +2790,9 @@ int diarioui_teste_item(int i, DiarioEntrada *s) {
   if (!S.itens || i < 0 || i >= S.nItens) return 0;
   if (s) *s = S.itens[i];
   return 1;
+}
+void diarioui_teste_sync_offline(int offline, long long ultima) {
+  S.syncSimOffline = offline; S.syncSimUltima = ultima;
 }
 void diarioui_teste_mes(int *ano, int *mes) {
   if (ano) *ano = S.ano;
