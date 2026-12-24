@@ -188,6 +188,8 @@ int video_iniciar(void) {
 #else
   mpv_set_option_string(player, "hwdec", "auto-safe");
 #endif
+  if (getenv("NUVIO_SEM_SOM")) mpv_set_option_string(player, "ao", "null");   // o PulseAudio do WSL pode segurar a abertura por 15 s
+  if (getenv("NUVIO_MPV_LOG")) mpv_set_option_string(player, "log-file", getenv("NUVIO_MPV_LOG"));
   mpv_set_option_string(player, "idle", "yes");
   mpv_set_option_string(player, "terminal", "no");
   mpv_set_option_string(player, "input-default-bindings", "no");
@@ -386,18 +388,13 @@ void video_encerrar(void) {
 // O mpv desenha a legenda no proprio quadro: ela sai enquanto o painel de pausa cobre a tela.
 // Com os controles na tela a legenda sobe, somada a posicao que a pessoa escolheu.
 static int legSobe;
-// Pausado, o mpv repete o quadro com a legenda antiga: pedir o mesmo ponto redesenha.
-static void legRedesenha(void) {
-  const char *cmd[] = {"seek", "0", "relative+exact", NULL};
-  if (player && active && ready && paused) mpv_command_async(player, 0, cmd);
-}
 static void legPosicao(void) { setNumber("sub-pos", 100 - (haveSubtitleStyle ? subtitleStyle.posicao * 3 : 0) - (legSobe ? 32 : 0)); }
 void video_desktop_legenda_sobe(int sobe) {
-  if (legSobe != sobe) { legSobe = sobe; legPosicao(); legRedesenha(); }
+  if (legSobe != sobe) { legSobe = sobe; legPosicao(); }
 }
 void video_desktop_legenda(int visivel) {
   static int era = -1;
-  if (era != visivel) { era = visivel; set("sub-visibility", visivel ? "yes" : "no"); legRedesenha(); }
+  if (era != visivel) { era = visivel; set("sub-visibility", visivel ? "yes" : "no"); }
 }
 void video_pausar(int p) { set("pause", p ? "yes" : "no"); }
 void video_volume(int pct) { volume = pct < 0 ? 0 : pct > 100 ? 100 : pct; setNumber("volume", volume); }
