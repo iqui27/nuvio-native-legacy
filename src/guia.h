@@ -231,6 +231,8 @@ int  guia_canal_reproducoes(const char *id);
 int  guia_sugerir_fixar(const char *id);
 void guia_sugestao_fixar_dispensar(const char *id);
 int  guia_canais_recentes(int *indices, int max);
+// O canal visto antes de `atual`, pelo historico do perfil. 0 = nenhum.
+int  guia_canal_anterior(const char *atual, CatItem *it);
 int  guia_fixar_id(const char *id, int fixar);
 int  guia_canal_epg_estado(const char *id);
 int  guia_epg_carregando(void);

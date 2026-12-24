@@ -8891,6 +8891,17 @@ int guia_canais_recentes(int *indices, int max) {
   return out;
 }
 
+int guia_canal_anterior(const char *atual, CatItem *it) {
+  int rec[4], n = guia_canais_recentes(rec, 4);
+  const char *grupo = guia_canal_grupo_id(atual ? atual : "");
+  for (int i = 0; i < n; i++) {
+    GCanal *c = &canais[rec[i]];
+    if (!strcmp(guia_canal_grupo_id(c->id), grupo)) continue;
+    return guia_item_do_canal(c->id, c->nome, c->base, it);
+  }
+  return 0;
+}
+
 int guia_fixar_id(const char *id, int fixar) {
   if (!id || !id[0]) return 0;
   if (!favLido) { favLer(); favAplicar(); }

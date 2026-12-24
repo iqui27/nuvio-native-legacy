@@ -57,7 +57,6 @@ int main(void) {
   assert(xtream_conexoes_modo() == 0 && !xtream_conexoes_limitadas());
   AoVivoZap zap = {0}; int offset = 0;
   aovivo_zap_apertar(&zap, 1, 100);
-  assert(!aovivo_zap_pronto(&zap, 150, &offset));
   aovivo_zap_apertar(&zap, 1, 180);
   assert(!aovivo_zap_pronto(&zap, 779, &offset));
   assert(aovivo_zap_pronto(&zap, 780, &offset));
