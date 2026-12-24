@@ -424,6 +424,7 @@ static void desenharBibFundo(void *ctx) {
 static void capturarSalvos(const char *nome, int quadros) {
   for (int i = 0; i < quadros; i++) {
     g_clock += 16u;
+    ctx_atualizar(1.0f / 60.0f, g_clock);
     biblioteca_atualizar(1.0f / 60.0f, g_clock);
     spainel_atualizar(1.0f / 60.0f, g_clock);
     quadroInicio();
@@ -1066,7 +1067,7 @@ int main(int argc, char **argv) {
   /* =========================================================================
    * LOTE 4A: B7 Salvos Dock D1 — 6 pares Vidro / Solido sobre fundo Biblioteca
    *          (B7-01 Salvos, B7-02 Atividade, B7-03 Amigos, B7-04 Avisos,
-   *           B7-05 Agenda, B7-07 Menu Mais aberto solido com foco em Categoria)
+   *           B7-05 Agenda, B7-07 menu do OK longo, D2-05 do Fluxo 04)
    * ========================================================================= */
   semearCatalogoCompleto();
   semearSocialEAgenda();
@@ -1100,7 +1101,7 @@ int main(int argc, char **argv) {
       snprintf(nome, sizeof nome, "%s-%s", B7_ABAS[a].cod, suf);
       capturarSalvos(nome, 36);
     }
-    /* B7-07: Menu "Mais" interno solido aberto na aba Salvos com foco exclusivo em Categoria. */
+    /* B7-07: o menu do OK longo dentro do cartao (Fluxo 04 D2-05). */
     {
       char nome[64];
       spainel_ir_aba(0); /* Salvos, foco na linha 0 */
@@ -1113,10 +1114,11 @@ int main(int argc, char **argv) {
         spainel_desenhar(g_clock);
         quadroFim();
       }
-      teclaSp(SDLK_MENU); /* abre menu Mais interno solido focado em Categoria */
+      teclaSp(SDLK_MENU); /* abre o menu dentro do cartao */
       snprintf(nome, sizeof nome, "B7-07-%s", suf);
       capturarSalvos(nome, 28);
-      teclaSp(SDLK_ESCAPE); /* fecha Mais */
+      { SDL_Event ev; memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_ESCAPE;
+        if (ctx_aberto()) ctx_evento(&ev); }   /* fecha o menu */
     }
     spainel_fechar();
     for (int k = 0; k < 20; k++) {

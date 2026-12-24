@@ -2875,7 +2875,44 @@ void agendaui_painel_linha(float lsX, float lsW, const AgItem *it, float y, floa
 }
 // A AGENDA DA DOCK (Fluxo 04 D1-13/D7, YLor7) desenha a linha na propria Dock;
 // daqui saem so os dados e a arte, para a data e a rede serem as desta tela.
-// `data` = "Sex, 18 dez · Apple TV+"; `ep` = "T2 E5".
+// `data` = "Sex., 18 de dez.   ·   Apple TV+"; `ep` = "T2 E5".
+// "Sex., 18 de dez." (D1-13): o primeiro dia do mes leva o ordinal.
+static void dockData(const AgItem *it, char *dst, size_t tam) {
+  static const char *MES[12] = { "jan.", "fev.", "mar.", "abr.", "mai.", "jun.",
+                                 "jul.", "ago.", "set.", "out.", "nov.", "dez." };
+  char sem[24];
+  int d = agenda_dia(it->dataProx), m = agenda_mes(it->dataProx);
+  if (agenda_dias(it->dataProx) == 0) { snprintf(dst, tam, "%s", i18n("Hoje")); return; }
+  capital(sem, sizeof sem, i18n(agenda_semana_nome(agenda_semana(it->dataProx))));
+  if (d == 1) snprintf(dst, tam, i18n("%s., 1º de %s"), sem, i18n(MES[m - 1]));
+  else snprintf(dst, tam, i18n("%s., %d de %s"), sem, d, i18n(MES[m - 1]));
+}
+// "Hoje · Sexta-feira, 4 de dezembro" (D7-01), com as chaves da tela de descanso.
+void agendaui_dock_hoje(char *dst, size_t tam) {
+  static const char *DIA[7] = { "domingo", "segunda-feira", "ter\xc3\xa7" "a-feira", "quarta-feira",
+                                "quinta-feira", "sexta-feira", "s\xc3\xa1" "bado" };
+  const char *hj = agenda_hoje();
+  int s = agenda_semana(hj);
+  char dia[48], data[72];
+  if (s < 0) { snprintf(dst, tam, "%s", i18n("Hoje")); return; }
+  capital(dia, sizeof dia, i18n(DIA[s]));
+  snprintf(data, sizeof data, i18n("%s, %d de %s"), dia, agenda_dia(hj), i18n(agenda_mes_nome(agenda_mes(hj))));
+  snprintf(dst, tam, "%s \xc2\xb7 %s", i18n("Hoje"), data);
+}
+// O cabecalho de mes de D7-02: "Dezembro".
+void agendaui_dock_mes(const AgItem *it, char *dst, size_t tam) {
+  capital(dst, tam, i18n(agenda_mes_nome(agenda_mes(it->dataProx))));
+}
+// A linha de D7-02: o mes esta no cabecalho, entao so "Sex., 4 · Apple TV+".
+void agendaui_dock_dia(const AgItem *it, char *dst, size_t tam, char *ep, size_t te) {
+  char sem[24];
+  int u;
+  ep[0] = 0;
+  if (it->temporada > 0 && it->episodio > 0) snprintf(ep, te, i18n("T%d E%d"), it->temporada, it->episodio);
+  capital(sem, sizeof sem, i18n(agenda_semana_nome(agenda_semana(it->dataProx))));
+  u = snprintf(dst, tam, "%s., %d", sem, agenda_dia(it->dataProx));
+  if (it->rede[0] && u > 0 && (size_t)u < tam) snprintf(dst + u, tam - (size_t)u, " \xc2\xb7 %s", it->rede);
+}
 void agendaui_dock_textos(const AgItem *it, char *data, size_t td, char *ep, size_t te) {
   char dl[48];
   size_t u = 0;
@@ -2883,7 +2920,7 @@ void agendaui_dock_textos(const AgItem *it, char *data, size_t td, char *ep, siz
   if (!it) return;
   if (it->temporada > 0 && it->episodio > 0) snprintf(ep, te, i18n("T%d E%d"), it->temporada, it->episodio);
   if (temData(it)) {
-    dataLinha(it, dl, sizeof dl);
+    dockData(it, dl, sizeof dl);
     u = (size_t)snprintf(data, td, "%s", dl);
   } else {
     const char *sit = situacaoTxt(it);

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Unit & ASan/UBSan tests for F06 Onda 1A (B7 Salvos Dock D1, internal Mais menu, B0-M1.3).
+# Unit & ASan/UBSan tests for F06 Onda 1A (B7 Salvos Dock D1, OK longo D2-05, B0-M1.3).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
