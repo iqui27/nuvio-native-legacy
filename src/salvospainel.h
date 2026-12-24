@@ -67,6 +67,9 @@ int  spainel_n_reconstrucoes(void);
 const char *spainel_foco_social(void);
 // Quantas vezes o fundo parado foi pintado no FBO.
 int  spainel_n_fundos(void);
+int  spainel_n_pisos(void);           // copias do fundo assentado (testes)
+int  spainel_no_piso(void);           // 1 = o ultimo quadro saiu da copia (testes)
+void spainel_piso_teste(int ligado);  // 0 = pinta as camadas a cada quadro (testes)
 // Quantas linhas da aba Salvos estao em "Continuar" (com progresso). Testes.
 int  spainel_n_continuar(void);
 

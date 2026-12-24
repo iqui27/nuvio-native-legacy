@@ -22,5 +22,8 @@ unsigned homeluz_rgba(const float c[3], unsigned alfa);
 // `pFileira` 0 = foco no destaque, 1 = foco na fileira; `cxFileira` = centro
 // do card em foco em fracao da largura (so vale com pFileira > 0).
 void homeluz_fundo(GfxRect r, float pFileira, float cxFileira, float alfa);
+// Antes da arte de tela cheia do destaque: pede os veus na passada dela. Se
+// gfx_veu_luz_juntou() der 1 depois, homeluz_fundo nao e preciso neste quadro.
+void homeluz_juntar(float alfa);
 
 #endif

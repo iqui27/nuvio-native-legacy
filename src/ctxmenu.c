@@ -4018,12 +4018,14 @@ static void desenhaPainelVertical(float a) {
       unsigned ic = perigo ? CTX_DK_PERIGO_IC : NV_C_TEXT_PRIMARY, tx = perigo ? CTX_DK_PERIGO_TX : NV_C_TEXT_PRIMARY;
       if (f > 0.004f) {
         painelSombra(r, 14.0f, 6.0f, 18.0f, 56.0f, f * a);
-        gfx_cor(r, 14.0f / r.h, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), f * a);
+        gfx_cor(r, 14.0f / r.h, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), f * a);   // a faixa clara dos outros menus
         if (ajustes_vidro_contorno()) gfx_anel(r, 14.0f / r.h, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), f * a);
       }
       if (aberto && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
+      ic = corMistura(ic, CTX_DK_TINTA_BTN, tintaVira(f)); tx = corMistura(tx, CTX_DK_TINTA_BTN, tintaVira(f));
       gfx_icone((GfxRect){ r.x + 16.0f, r.y + 16.0f, 20.0f, 20.0f }, painelIcone(i, ci), GFX_TOK_RGB(ic), a);
-      dkCtxTexto(21, 600, painelRot(i, ci, buf, sizeof buf), tx, r.x + 48.0f, r.y, r.h, 346.0f, a);
+      rotuloPesos(txt_papel_vod(21, 600), txt_papel_vod(21, 600), painelRot(i, ci, buf, sizeof buf), 346.0f,
+                  r.x + 48.0f, r.y + r.h * 0.5f, GFX_TOK_RGB(tx), GFX_TOK_A(tx) * a, f);
     }
   }
 }
