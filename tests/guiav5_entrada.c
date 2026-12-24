@@ -80,6 +80,10 @@ int main(int argc, char **argv) {
   snprintf(draft.name, sizeof draft.name, "IPTV da sala"); credential_field = 0; focus = 119; snprintf(draft.server, sizeof draft.server, "http://iptv.exemplo.ne");
   foto("s02-xtream"); alcanca("xtream", 0);
   credential_field = 2; focus = 100; snprintf(draft.password, sizeof draft.password, "segredo"); foto("s02-senha");
+  // OK on a field goes to the keys of the sheet, never to a second keyboard.
+  { static const int C[] = { 6, 0, 1, 2 };
+    for (int i = 0; i < 4; i++) { focus = C[i]; tecla(SDLK_RETURN); assert(credential_field == C[i] && focus == 100 && edit < 0 && !teclado_aberto()); }
+    draft.user[0] = 0; focus = 1; tecla(SDLK_RETURN); tecla(SDLK_RETURN); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); assert(!strcmp(draft.user, "ab") && !teclado_aberto()); }
   draft.type = 1; credential_field = 0; snprintf(draft.playlist, sizeof draft.playlist, "https://user:pass@exemplo.net/uma/pasta/bem/comprida/lista-da-sala.m3u?output=ts");
   foto("s03-lista"); alcanca("m3u", 0);
   { char h[200]; assert(!strcmp(en_host(h, sizeof h), "exemplo.net")); }

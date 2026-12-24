@@ -1840,6 +1840,9 @@ static void activate(int id){
       if(id==100+CRED_APAGA){int fim=-1;busca_apagar_antes(value,n,&fim);}else if(n+1<cap){value[n]=cred_tecla(id-100);value[n+1]=0;}use_saved=0;return;
     }
     if(id==5){pg_tras();return;}
+    /* Na TV as teclas ja estao na folha: OK no campo leva o foco a elas, e nunca
+     * abre um segundo teclado por cima do primeiro. */
+    if(en_ativo()&&(id==6||(id>=0&&id<3))){credential_field=id;credential_caixa=0;focus=100;return;}
     if(id==6){credential_field=6;credential_caixa=0;input(6,"Nome",draft.name,0);return;}
     if(id==4){phone();return;}if(id==3){
       if(draft.type==0&&!g5_http_url(draft.server)){snprintf(message,sizeof message,"%s",i18n("Endereço inválido"));return;}
