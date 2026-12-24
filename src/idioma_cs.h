@@ -6090,6 +6090,7 @@
   T("Forçada", "Vynucené"),
   T("Forçar efeito pesado", "Silný silný účinek"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "Kulatá fotka se jménem pod ní, pro řady s osobami."),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "Fotografie herců a jména postav z TMDB."),
   T("Fotos e papéis de quem joga", "Fotky a role těch, kteří hrají"),
   T("Francês", "Francouzština"),

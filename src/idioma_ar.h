@@ -6090,6 +6090,7 @@
   T("Forçada", "إجبارية"),
   T("Forçar efeito pesado", "قوة التأثير الثقيل"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "صورة دائرية بالاسم تحتها، لصفوف الأشخاص."),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "صور طاقم التمثيل وأسماء الشخصيات، من TMDB."),
   T("Fotos e papéis de quem joga", "صور وأدوار أولئك الذين يلعبون"),
   T("Francês", "الفرنسية"),

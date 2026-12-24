@@ -6090,6 +6090,7 @@
   T("Forçada", "Bắt buộc"),
   T("Forçar efeito pesado", "Buộc tác dụng nặng nề"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "Ảnh tròn kèm tên bên dưới, dành cho hàng người."),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "Ảnh diễn viên và tên nhân vật, từ TMDB."),
   T("Fotos e papéis de quem joga", "Hình ảnh và vai trò của những người chơi"),
   T("Francês", "Tiếng Pháp"),

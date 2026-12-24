@@ -6090,6 +6090,7 @@
   T("Forçada", "强制"),
   T("Forçar efeito pesado", "力重效果"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "圆形照片，名称显示在下方，适用于人物行。"),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "演员照片和角色名，来自 TMDB。"),
   T("Fotos e papéis de quem joga", "扮演者的照片和角色"),
   T("Francês", "法语"),

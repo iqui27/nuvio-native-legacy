@@ -59,7 +59,7 @@ static int nSug(int *idx) {
 }
 static int nPills(void) { return nSug(NULL) + 2; }
 
-static int ehPessoa(const CacaInfo *c) { return c->tipo == CACA_DIRECAO || c->tipo == CACA_ATUACAO; }
+static int ehPessoa(const CacaInfo *c) { return caca_tipo_pessoa(c->tipo); }
 
 // Os botoes desta cacada, na ordem da tela. Devolve quantos.
 static int botoes(int *ids) {
@@ -67,7 +67,7 @@ static int botoes(int *ids) {
   int n = 0;
   if (!caca_info(sel, &c)) return 0;
   ids[n++] = B_FILEIRA; ids[n++] = B_COLECAO;
-  if (ehPessoa(&c)) { ids[n++] = B_DOC; ids[n++] = B_CURTA; }
+  if (ehPessoa(&c) && !caca_tipo_selecao(c.tipo)) { ids[n++] = B_DOC; ids[n++] = B_CURTA; }
   ids[n++] = B_AMIGOS; ids[n++] = B_PARAR;
   return n;
 }

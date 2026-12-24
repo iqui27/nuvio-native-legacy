@@ -6090,6 +6090,7 @@
   T("Forçada", "Kényszerített"),
   T("Forçar efeito pesado", "Erős erős hatás"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "Kerek fotó alatta a névvel, személyeket tartalmazó sorokhoz."),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "Szereplők fotói és karakternevek a TMDB-ből."),
   T("Fotos e papéis de quem joga", "A szereplők fotói és szerepei"),
   T("Francês", "Francia"),

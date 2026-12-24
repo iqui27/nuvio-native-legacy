@@ -6090,6 +6090,7 @@
   T("Forçada", "Priverstiniai"),
   T("Forçar efeito pesado", "Sunkus jėgos poveikis"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "Apvali nuotrauka su vardu apačioje, asmenų eilėms."),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "Aktorių nuotraukos ir veikėjų vardai iš TMDB."),
   T("Fotos e papéis de quem joga", "Vaidinančiųjų nuotraukos ir vaidmenys"),
   T("Francês", "Prancūzų"),
