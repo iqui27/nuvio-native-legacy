@@ -384,9 +384,11 @@ void video_encerrar(void) {
   memset(cached,0,sizeof cached);
 }
 // O mpv desenha a legenda no proprio quadro: ela sai enquanto o painel de pausa cobre a tela.
+// Com os controles na tela a legenda sobe, somada a posicao que a pessoa escolheu.
+static int legSobe;
+static void legPosicao(void) { setNumber("sub-pos", 100 - (haveSubtitleStyle ? subtitleStyle.posicao * 3 : 0) - (legSobe ? 32 : 0)); }
 void video_desktop_legenda_sobe(int sobe) {
-  static int era = -1;
-  if (era != sobe) { era = sobe; set("sub-pos", sobe ? "66" : "100"); }
+  if (legSobe != sobe) { legSobe = sobe; legPosicao(); }
 }
 void video_desktop_legenda(int visivel) {
   static int era = -1;
@@ -457,7 +459,7 @@ void video_legenda_estilo(const VideoLegendaEstilo *e) {
   setNumber("sub-font-size", 32.0 * (e->tamanho >= 50 && e->tamanho <= 200 ? e->tamanho : 120) / 120.0);
   setNumber("sub-delay", e->atrasoMs / 1000.0);
   set("sub-color", VIDEO_LEG_CORES[e->cor >= 0 && e->cor < VIDEO_LEG_NCORES ? e->cor : 0]);
-  setNumber("sub-pos", 100 - e->posicao * 3);
+  legPosicao();
   setNumber("sub-border-size", e->borda == 1 ? 2 : 0);
   setNumber("sub-shadow-offset", e->borda == 2 ? 2 : 0);
   set("sub-bold", e->negrito ? "yes" : "no");
