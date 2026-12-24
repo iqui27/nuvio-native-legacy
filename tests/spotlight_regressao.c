@@ -535,7 +535,10 @@ int main(void) {
       { char quem[64]; float f0;   // resposta da rede com o foco na lista: nada pisca nem troca de lugar
         snprintf(quem, sizeof quem, "%s", lin[focoL].id); f0 = animLin[focoL];
         remontar();
-        check(!strcmp(quem, lin[focoL].id) && animLin[focoL] == f0 && f0 > .9f, "remontar com o foco na lista nao apaga o foco"); }
+        check(!strcmp(quem, lin[focoL].id) && animLin[focoL] == f0 && f0 > .5f, "remontar com o foco na lista nao apaga o foco");
+        // e a mola segue dali ate assentar, sem recuar
+        { float menor = f0; for (int q = 0; q < 30; q++) { spot_atualizar(1.0f / 60, 740u + (unsigned)q); if (animLin[focoL] < menor) menor = animLin[focoL]; }
+          check(menor >= f0 && animLin[focoL] > .99f, "depois de remontar o foco assenta sem voltar atras"); } }
       { char antes[64]; int l0 = nLin;   // letra nova: a lista fica ate a proxima estar pronta
         snprintf(antes, sizeof antes, "%s", montada);
         snprintf(consulta, sizeof consulta, "silox"); nConsulta = 5; textoMudou();

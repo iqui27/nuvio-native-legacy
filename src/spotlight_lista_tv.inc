@@ -103,7 +103,8 @@ static int tvVizinha(int dx, int dy) {
 }
 static void tvMover(int dx, int dy) {
   int v = tvVizinha(dx, dy);
-  if (v >= 0) { focoL = v; andouLista = 1; return; }
+  if (v >= 0) { focoL = v; andouLista = 1; motfoco_andou(&motLin, dx, dy); return; }
+  if (dx > 0 || dy > 0) motfoco_limite(&motLin, dx, dy);
   if (dy < 0) { painel = P_CAMPO; return; }
   // ESQUERDA sai da lista para o teclado, na tecla de onde o foco veio. Onde quem
   // digita e o teclado do sistema, para o campo.
@@ -239,11 +240,10 @@ static float tvEncaixe(float alvo, float maximo) {
   return melhor;
 }
 
-static void tvLinha(int i, float x, float y, float a) {
+static void tvLinhaCorpo(int i, float x, float y, float a) {
   Linha *l = &lin[i];
   const float f = animLin[i], pad = SP_R(12);
   GfxRect r = { x, y, l->w, l->h };
-  float ar, ag, ab;
   if (l->tipo == L_CAB) {
     TxtLinha t = txt_linha_corta(SP_SECAO, l->t1, SP_TINTA, 255, r.w - 2.0f * pad);
     txt_desenhar_alpha(t, x + pad, y + SP_R(4), SP_A_APOIO * a);
@@ -259,11 +259,9 @@ static void tvLinha(int i, float x, float y, float a) {
   if (l->tipo == L_RECENTE || l->tipo == L_LIMPAR) {   // o chip da Busca
     float tom = anim_mistura(243.0f, (float)ajustes_tinta_foco(), f) / 255.0f;
     TxtLinha t = txt_linha_corta(TV_CHIP, l->t1, 255, 255, 255, 255, r.w - SP_R(40));
-    ajustes_acento(&ar, &ag, &ab);
     tvLadrilho(r, r.h * .5f, NULL, 0, a * (1.0f - f));
     if (f > .01f) {
-      gfx_rect((GfxRect){ r.x - 12, r.y - 4, r.w + 24, r.h + 24 }, 0, GFX_SOMBRA, 1.0f, 0, 0, .5f, ar, ag, ab, .28f * f * a);
-      gfx_cor(r, .5f, ar, ag, ab, f * a);
+      mot_pilula(r, r.h * .5f, f * a);
     }
     txt_desenhar_tom(t, r.x + (r.w - t.w) * .5f, r.y + (r.h - t.h) * .5f, tom, tom, tom, a);
     if (painel == P_LISTA && i == focoL && okPress && !okLongo) {   // solte antes de encher e nao apaga
@@ -318,6 +316,18 @@ static void tvLinha(int i, float x, float y, float a) {
       if (l->t2[0]) tvMeta(k > .5f ? TV_DET : TV_META, l->t2, tx, ty + t.h + v, tw, (k > .5f ? SP_A_META : anim_mistura(SP_A_APOIO, SP_A_META, f)) * a);
       if (g.h) txt_desenhar_alpha(g, tx, ty + t.h + v + m.h + v, SP_A_APOIO * a); }
   }
+}
+
+// O foco levanta a propria linha (guia de movimento): chip e cartaz 1,06, cartao de
+// pessoa 1,03 e a linha larga so 1,012, para nao encostar na borda da ilha.
+static void tvLinha(int i, float x, float y, float a) {
+  const Linha *l = &lin[i];
+  const int foc = painel == P_LISTA && i == focoL;
+  const float e = l->tipo == L_RECENTE || l->tipo == L_LIMPAR ? NV_MV_FOCO_BOTAO : l->tipo == L_CARTAZ ? 1.0f
+                : l->tipo == L_PESSOA ? 1.03f : 1.012f;
+  int mot = l->tipo == L_CAB || l->tipo == L_AVISO ? 0 : mot_ini((GfxRect){ x, y, l->w, l->h }, &movLin[i], foc ? &motLin : NULL, e, 0.0f);
+  tvLinhaCorpo(i, x, y, a);
+  mot_fim(mot);
 }
 
 // O titulo por tras da linha, se ainda e o mesmo (o catalogo pode ter mudado).

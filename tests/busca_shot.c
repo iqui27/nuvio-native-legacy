@@ -112,6 +112,10 @@ int main(int argc, char **argv) {
   gfx_icones_dir("deploy/app/art");
   dados_iniciar(dir);
   assert(!strcmp(dados_dir(), dir));
+  if (getenv("NUVIO_SHOT_TEMA")) {   // indice de TEMA_ACENTO, para ver com o acento de quem reclamou
+    char ta[700]; FILE *tf; snprintf(ta, sizeof ta, "%s/ajustes.txt", dir);
+    if ((tf = fopen(ta, "w"))) { fprintf(tf, "selected_theme %s\n", getenv("NUVIO_SHOT_TEMA")); fclose(tf); }
+  }
   ajustes_iniciar();
   if (getenv("NUVIO_SHOT_SOLIDO")) ajustes_aplicar_blob("{\"vidro\":false}");
   if (getenv("NUVIO_SHOT_ESCALA")) gfx_escala_txt_definir((float)atof(getenv("NUVIO_SHOT_ESCALA")));

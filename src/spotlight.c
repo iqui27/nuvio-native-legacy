@@ -44,6 +44,7 @@
 #include "addons.h"
 #include "teclado.h"
 #include "kbbusca.h"
+#include "motbusca.h"
 #include "gfx.h"
 #include "text.h"
 #include "tex_cache.h"
@@ -198,6 +199,8 @@ typedef struct {
 static Linha lin[SP_MAX_LIN];
 static int   nLin;
 static float animLin[SP_MAX_LIN], entraLin[SP_MAX_LIN];
+static NvMola movLin[SP_MAX_LIN], movTecla[SP_KB_MAX_FIL + 1][KBB_COLS_MAX];
+static MotFoco motTecla, motLin;   // guia de docs/motion: motbusca.h
 
 // --- Estado ----------------------------------------------------------------------
 static int   aberto;
@@ -1550,6 +1553,7 @@ static void textoMudou(void) {
   if (!spGate() || busca_codepoints(consulta) < 2) remontar();   // senao, spot_atualizar
 }
 static void aplicarTecla(void) {
+  motfoco_toque(&motTecla);
   if (kbF < kbFil) {
     int k = kbF * kbCols + kbC;
     if (k < kbN) acrescentar(kbTeclas[k]);
@@ -1578,7 +1582,7 @@ static void kbMover(int dx, int dy) {
   if (dy) {
     int nf = kbF + dy;
     if (nf < 0) { painel = P_CAMPO; return; }   // cima da primeira fileira: o campo
-    if (nf > kbFil) return;
+    if (nf > kbFil) { motfoco_limite(&motTecla, 0, 1); return; }
     // Entre a grade e a fileira de comandos o x e o que conta: a coluna da
     // tecla mais perto do centro da tecla de onde se saiu.
     { GfxRect a = teclaRect(kbF, kbC);
@@ -1590,12 +1594,13 @@ static void kbMover(int dx, int dy) {
         if (d < 0) d = -d;
         if (d < melhor) { melhor = d; alvo = c; }
       }
-      kbF = nf; kbC = alvo; }
+      kbF = nf; kbC = alvo; motfoco_andou(&motTecla, 0, dy); }
     return;
   }
   { int alvo = kbC + (kbEspelhada(kbF) ? -dx : dx);
-    if (alvo >= 0 && alvo < kbColunas(kbF)) kbC = alvo;
-    else if (dx > 0) entrarLista(); }
+    if (alvo >= 0 && alvo < kbColunas(kbF)) { kbC = alvo; motfoco_andou(&motTecla, dx, 0); }
+    else if (dx > 0) { entrarLista(); if (painel == P_TECLADO) motfoco_limite(&motTecla, 1, 0); }
+    else motfoco_limite(&motTecla, -1, 0); }
 }
 
 static void focarTecla(int f, int c) { painel = P_TECLADO; kbF = f; kbC = c; }
@@ -1744,7 +1749,7 @@ void spot_evento(const SDL_Event *e) {
     case SDLK_TAB: painel = P_CAMPO; break;
     case SDLK_UP:   moverLista(-1); break;
     case SDLK_DOWN: moverLista(1);  break;
-    case SDLK_RETURN: case SDLK_KP_ENTER: acionar(focoL); break;
+    case SDLK_RETURN: case SDLK_KP_ENTER: motfoco_toque(&motLin); acionar(focoL); break;
     default: break;
   }
 }
@@ -1871,12 +1876,17 @@ void spot_atualizar(float dt, Uint32 agora) {
   for (f = 0; f <= kbFil && f <= SP_KB_MAX_FIL; f++)
     for (c = 0; c < KBB_COLS_MAX; c++) {
       float alvo = (painel == P_TECLADO && f == kbF && c == kbC) ? 1.0f : 0.0f;
-      animTecla[f][c] = anim_mola(animTecla[f][c], alvo, dt, NV_MOLA_FOCO);
+      if (layout_tv_ativo()) mot_foco(&animTecla[f][c], &movTecla[f][c], alvo > 0.5f, dt);
+      else animTecla[f][c] = anim_mola(animTecla[f][c], alvo, dt, NV_MOLA_FOCO);
     }
+  motfoco_anda(&motTecla, dt); motfoco_anda(&motLin, dt);
   animCampo = anim_mola(animCampo, painel == P_CAMPO ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
   for (i = 0; i < nLin; i++) {
     float alvo = (painel == P_LISTA && i == focoL) ? 1.0f : 0.0f;
-    animLin[i] = anim_mola(animLin[i], alvo, dt, NV_MOLA_FOCO);
+    if (layout_tv_ativo()) {
+      mot_foco(&animLin[i], &movLin[i], alvo > 0.5f, dt);
+      if (entraLin[i] <= 0.0f && (int)(agora - montadaEm) < nv_cascata_ms(i)) continue;   // chega em cascata
+    } else animLin[i] = anim_mola(animLin[i], alvo, dt, NV_MOLA_FOCO);
     entraLin[i] = anim_mola(entraLin[i], 1.0f, dt, 14.0f);
   }
   if (painel == P_LISTA && okPress && !okLongo && segurar_venceu(agora, okDesde ? okDesde : 1, "spotlight recentes")) {
@@ -1950,6 +1960,7 @@ static void ilhaSpot(GfxRect p, float raioPx, float a) {
     gfx_vidro_camada = 1;
     ajustes_ui_ilha_a(p, raioPx, 0, a);   // o mesmo vidro dos paineis de Ajustes e da Busca
     gfx_vidro_camada = camAntes;
+    mot_ilha_luz(p, raioPx, a);
     return;
   }
   raio = raioPx / p.h;
@@ -2077,7 +2088,7 @@ static void desenhaCampo(float dy, float a, Uint32 agora) {
   // Cursor (ajustes_ui_cursor), com o foco no campo ou com o teclado do
   // sistema aberto para ele.
   if (painel == P_CAMPO || painel == P_TECLADO || digitandoSis())
-    ajustes_ui_cursor(cursorX, ty, SP_TV(SP_R(30), 30.0f), agora, a);
+    ajustes_ui_cursor(cursorX, ty, SP_TV(SP_R(34) - 12.0f, 30.0f), agora, a);
   // MICROFONE: botao focavel a direita, so onde ha voz (nao se promete o que a
   // TV nao faz). Ouvindo, acende na cor do tema e um anel cresce com o som.
   if (comMic) {
@@ -2138,9 +2149,11 @@ static void desenhaTeclado(float dy, float a) {
   }
 #endif
   ajustes_acento(&ar, &ag, &ab);
+  for (int passe = 0; passe < (layout_tv_ativo() ? 2 : 1); passe++)
   for (f = 0; f <= kbFil; f++)
     for (c = 0; c < kbColunas(f); c++) {
       float k = animTecla[f][c], esc = 1.0f + SP_TV(0.0f, 0.08f) * k;
+      if (layout_tv_ativo() && (passe == 1) != (k > 0.01f)) continue;   // a focada por cima das vizinhas
       GfxRect b = teclaRect(f, c), t;
       const char *s = "", *ic = NULL;
       int tom;
@@ -2149,9 +2162,12 @@ static void desenhaTeclado(float dy, float a) {
       // Tecla em repouso: branco a 7 % no vidro, cinza opaco no solido; o foco
       // e a pilula cheia no acento (foco de botao), como ja era.
       const float raio = SP_TV(SP_R(NV_R_TILE) / t.h, 0.16f);
+      const int mot = mot_ini(t, &movTecla[f][c], painel == P_TECLADO && f == kbF && c == kbC ? &motTecla : NULL,
+                              NV_MV_FOCO_BOTAO, mot_vizinho(movTecla[f], kbColunas(f), c));
       if (ajustes_vidro()) gfx_cor(t, raio, 1, 1, 1, .07f * a);
       else gfx_cor(t, raio, .125f, .13f, .153f, a);
-      if (k > 0.01f) {
+      if (k > 0.01f && layout_tv_ativo()) mot_pilula(t, raio * t.h, k * a);
+      else if (k > 0.01f) {
         gfx_rect((GfxRect){ t.x - 12, t.y - 12, t.w + 24, t.h + 24 }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f,
                  ar, ag, ab, 0.28f * k * a);
         gfx_cor(t, raio, ar, ag, ab, k * a);
@@ -2194,6 +2210,7 @@ static void desenhaTeclado(float dy, float a) {
           : txt_linha(f < kbFil ? TXT_PAINEL_ITEM : TXT_CAPTION, s, tom, tom, tom, 255);
         txt_desenhar_alpha(l, t.x + (t.w - l.w) * 0.5f, t.y + (t.h - l.h) * 0.5f, a);
       }
+      mot_fim(mot);
     }
 #ifdef NV_TOUCH_UI
   if (spTelefone()) gfx_sem_recorte();

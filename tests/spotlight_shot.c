@@ -194,6 +194,10 @@ int main(int argc, char **argv) {
   gfx_icones_dir("deploy/app/art");
   dados_iniciar(dir);
   assert(!strcmp(dados_dir(), dir));
+  if (getenv("NUVIO_SHOT_TEMA")) {   // indice de TEMA_ACENTO, para ver com o acento de quem reclamou
+    char ta[700]; FILE *tf; snprintf(ta, sizeof ta, "%s/ajustes.txt", dir);
+    if ((tf = fopen(ta, "w"))) { fprintf(tf, "selected_theme %s\n", getenv("NUVIO_SHOT_TEMA")); fclose(tf); }
+  }
   ajustes_iniciar();
   // NUVIO_SHOT_PT=1: interface em portugues (a lingua dos mockups), para a
   // comparacao lado a lado medir o mesmo texto.
