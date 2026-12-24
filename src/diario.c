@@ -3415,11 +3415,9 @@ int diario_perfil_apagar(int p) {
   dados_apagar(pendNomeArquivo(p, donoArquivoHex, nome, sizeof nome));
   dados_apagar(delNomeArquivo(p, donoHash, nome, sizeof nome));
   dados_apagar(delLocNomeArquivo(p, donoHash, nome, sizeof nome));
-  { static const char *const CURSORES[] = { "trakt", "simkl", "sync-desde" };
-    for (i = 0; i < 3; i++) {
-      snprintf(nome, sizeof nome, "diario-%s-%08x-p%d.txt", CURSORES[i], donoHash, p);
-      dados_apagar(nome);
-    } }
+  snprintf(nome, sizeof nome, "diario-trakt-%08x-p%d.txt", donoHash, p); dados_apagar(nome);
+  snprintf(nome, sizeof nome, "diario-simkl-%08x-p%d.txt", donoHash, p); dados_apagar(nome);
+  snprintf(nome, sizeof nome, "diario-sync-desde-%08x-p%d.txt", donoHash, p); dados_apagar(nome);
   // diario-rev fica: e so um contador, e voltar a zero repetiria numeros.
   L->consentPendente = DIARIO_PEND_APAGAR;
   montarNuvem(buf, sizeof buf);
