@@ -55,11 +55,13 @@ static GLuint en_tabela(int q,int y0,int h,unsigned c0,unsigned c1){
 }
 static void en_degrade(int q,GfxRect r,float raio,unsigned c0,unsigned c1){
   float pos[2]={0,1};unsigned cor[2]={c0,c1};int h=(int)r.h;
-  GLuint t=g5p_tab_desligada||page_t<1||gfx_opacidade_grupo<.999f||gfx_transformado()||gfx_snap_ativo()||gfx_mini_ativo()||h!=r.h||(raio>0&&h<4*raio)?0:en_tabela(q,(int)r.y,h,c0,c1);
+  GLuint t=g5p_tab_desligada||gfx_opacidade_grupo<.999f||gfx_transformado()||gfx_snap_ativo()||gfx_mini_ativo()||h!=r.h||(raio>0&&h<4*raio)?0:en_tabela(q,(int)r.y,h,c0,c1);
   if(!t){gfx_degrade(r,raio,0,2,pos,cor);return;}
-  for(int i=0;raio>0&&i<2;i++){
+  for(int i=0;raio>0&&i<2;i++){   /* so a faixa do canto: pintar a peca inteira custava mais que a camada que ela troca */
+    float y=i?r.y+r.h-2*raio:r.y,k0=(y-r.y)/r.h,k1=(y+2*raio-r.y)/r.h;
+    unsigned c[2]={gd_mistura(c0,c1,k0),gd_mistura(c0,c1,k1)};
     GfxRecorteAnt a=gfx_recorte_dentro(r.x,i?r.y+r.h-raio:r.y,r.w,raio);
-    gfx_degrade(r,raio,0,2,pos,cor);gfx_recorte_voltar(a);
+    gfx_degrade((GfxRect){r.x,y,r.w,2*raio},raio,0,2,pos,c);gfx_recorte_voltar(a);
   }
   GfxRecorteAnt a=gfx_recorte_dentro(r.x,r.y+raio,r.w,r.h-2*raio);
   for(int x=(int)r.x/G5P_TAB_W*G5P_TAB_W;x<r.x+r.w;x+=G5P_TAB_W)gfx_rect((GfxRect){x,r.y,G5P_TAB_W,r.h},t,GFX_SNAP,0,0,0,0,1,1,1,1);
@@ -285,16 +287,35 @@ static const char *en_letra(int i,char *b){
   }
   return b;
 }
+static char *en_alvo(size_t *max){
+  int f=credential_field;
+  *max=(size_t)input_max(draft.type&&f==0?3:f);
+  return f==6?draft.name:f==1?draft.user:f==2?draft.password:draft.type?draft.playlist:draft.server;
+}
+/* Escreve no campo, da folha ou de um teclado fisico. Para numa letra inteira. */
+static void en_inserir(const char *t){
+  size_t max;char *v=en_alvo(&max);size_t n=strlen(v);
+  for(;*t;){
+    unsigned char c=(unsigned char)*t;size_t k=c<0x80?1:c<0xE0?2:c<0xF0?3:4;
+    if(strnlen(t,k)<k||n+k>max)break;
+    if(c>=0x20&&c!=0x7F){memcpy(v+n,t,k);n+=k;}
+    t+=k;
+  }
+  v[n]=0;use_saved=0;
+}
+static int en_digitando(void){return en_ativo()&&!strcmp(screen,"setup-credenciais");}
+/* Apagar do teclado fisico: 1 enquanto ha o que apagar; vazio, volta uma tela. */
+static int en_apagar(void){
+  size_t max;char *v=en_alvo(&max);int fim=-1;
+  if(!v[0])return 0;
+  busca_apagar_antes(v,strlen(v),&fim);use_saved=0;return 1;
+}
 static void en_tecla(int id){
-  char *v=credential_field==6?draft.name:credential_field==1?draft.user:credential_field==2?draft.password:draft.type?draft.playlist:draft.server;
-  size_t cap=credential_field==6?sizeof draft.name:credential_field==1?sizeof draft.user:credential_field==2?sizeof draft.password:draft.type?sizeof draft.playlist:sizeof draft.server;
-  size_t n=strlen(v);char b[8];const char *t;
+  char b[8];
   if(id==140){credential_caixa=!credential_caixa;return;}
   if(id==141){en_simbolos=!en_simbolos;return;}
-  use_saved=0;
-  if(id==145){int fim=-1;busca_apagar_antes(v,n,&fim);return;}
-  t=id==142?"http://":id==143?".com":id==144?" ":en_letra(id-100,b);
-  if(n+strlen(t)<cap)memcpy(v+n,t,strlen(t)+1);
+  if(id==145){en_apagar();return;}
+  en_inserir(id==142?"http://":id==143?".com":id==144?" ":en_letra(id-100,b));
 }
 static void en_credenciais(void){
   int xt=draft.type==0,f=focus==6||(focus>=0&&focus<3)?focus:credential_field;
@@ -446,7 +467,6 @@ static void en_celular(void){
 }
 static int en_ativo(void){return g5p_ativo()&&!strncmp(screen,"setup-",6);}
 static void en_tela(void){
-  en_fundo();
   if(!strcmp(screen,"setup-celular-tv")||(!strcmp(screen,"setup-pronto")&&phone_stage==3))en_celular();
   else if(!strcmp(screen,"setup-tipo"))en_tipo();
   else if(!strcmp(screen,"setup-arquivo"))en_arquivo();

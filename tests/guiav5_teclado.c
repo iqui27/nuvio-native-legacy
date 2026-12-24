@@ -92,41 +92,29 @@ static int mudou(void) {
   return n;
 }
 
+/* S-02: as teclas ficam na folha. Nenhum campo abre um segundo teclado, e o que
+ * o primeiro fazia (teclado fisico, limites, mascara, Voltar) continua valendo. */
 static void campo_na_tv(void) {
   const char *url = "https://lista.test/Raw/a_b?u=1&p=%20";
-  credenciais(1);
-  focus = 0; quadros(20); ler(tela_a); capturar("m3u-vazio");
+  credenciais(1); draft.playlist[0] = 0;
+  focus = 0; quadros(20); capturar("m3u-vazio");
   aperta(SDLK_RETURN);
-  CHECK(teclado_aberto(), "OK no campo da URL abre o teclado");
-  CHECK(!teclado_mascarado(), "a URL aparece enquanto e digitada, como em Ajustes");
-  quadros(40); ler(tela_b);
-  CHECK(mudou() > 4000, "o teclado aparece na tela");
-  capturar("m3u-teclado");
+  CHECK(!teclado_aberto() && edit < 0 && focus == EN_TECLA_INI, "OK no campo da URL leva as teclas da folha");
   aperta(SDLK_RETURN);
-  CHECK(strlen(teclado_texto()) == 1, "OK digita a letra em foco, uma vez");
+  CHECK(!strcmp(draft.playlist, "q"), "OK digita a letra em foco, uma vez");
   aperta(SDLK_BACKSPACE);
+  CHECK(!draft.playlist[0] && !strcmp(screen, "setup-credenciais"), "apagar do teclado fisico apaga, nao sai");
   digita(url);
-  CHECK(!strcmp(teclado_texto(), url), "o texto do sistema entra no campo");
-  /* Voltar segurado: fecha so o teclado. */
+  CHECK(!strcmp(draft.playlist, url), "o teclado fisico escreve no campo");
+  capturar("m3u-preenchido");
   tecla(SDLK_AC_BACK, SDL_KEYDOWN, 0); quadros(2);
   tecla(SDLK_AC_BACK, SDL_KEYDOWN, 1); quadros(2);
-  tecla(SDLK_AC_BACK, SDL_KEYUP, 0); quadros(40);
-  CHECK(!teclado_aberto() && !strcmp(screen, "setup-credenciais"), "Voltar fecha so o teclado");
-  CHECK(!draft.playlist[0], "Voltar nao grava o texto");
-  CHECK(!teclado_texto()[0], "o texto sai da memoria");
-  ler(tela_b);
-  CHECK(!mudou(), "a tela volta a ser a mesma");
-  aperta(SDLK_RETURN); digita(url); concluir();
-  CHECK(!teclado_aberto() && !strcmp(draft.playlist, url), "Concluir grava a URL");
-  CHECK(!strcmp(screen, "setup-credenciais"), "o soltar do OK nao ativa a tela de baixo");
-  capturar("m3u-preenchido");
-
-  credenciais(0);
-  focus = 2; aperta(SDLK_RETURN);
-  CHECK(teclado_aberto() && teclado_mascarado(), "a senha abre mascarada");
-  digita("s3nha"); concluir();
-  CHECK(!strcmp(draft.password, "s3nha"), "Concluir grava a senha");
-  capturar("xtream");
+  tecla(SDLK_AC_BACK, SDL_KEYUP, 0); quadros(2);
+  CHECK(!strcmp(screen, "setup-tipo"), "Voltar segurado volta uma tela so");
+  credenciais(0); draft.password[0] = 0;
+  focus = 2; aperta(SDLK_RETURN); digita("s3nha");
+  CHECK(!strcmp(draft.password, "s3nha") && !draft.server[0], "a senha vai para a senha");
+  capturar("xtream"); draft.password[0] = 0;
 }
 
 /* Todo campo que chama input() fora do assistente. */
@@ -159,22 +147,21 @@ static int utf8_inteiro(const char *s) { return !strchr(s, '?') && SDL_utf8strle
 /* Texto humano volta inteiro do teclado do sistema, e cabe onde e guardado. */
 static void texto_do_sistema(void) {
   char longo[2100];
-  credenciais(0); snprintf(draft.name, sizeof draft.name, "Televisão"); focus = 6; aperta(SDLK_RETURN);
-  teclado_teste_sistema("Televisão"); concluir();
-  CHECK(!strcmp(draft.name, "Televisão"), "o nome da fonte volta com acento");
-  activate(100 + CRED_APAGA); activate(100 + CRED_APAGA);
+  credenciais(0); draft.name[0] = 0; focus = 6; aperta(SDLK_RETURN);
+  en_inserir("Televisão");
+  CHECK(!strcmp(draft.name, "Televisão"), "o nome da fonte leva acento");
+  activate(145); activate(145);
   CHECK(!strcmp(draft.name, "Televis"), "apagar tira a letra acentuada inteira");
-  draft.name[0] = 0; focus = 6; aperta(SDLK_RETURN);
+  draft.name[0] = 0;
   for (int i = 0; i < 60; i++) memcpy(longo + i * 2, "é", 3);
-  teclado_teste_sistema(longo); concluir();
+  en_inserir(longo);
   CHECK(strlen(draft.name) == 94 && utf8_inteiro(draft.name), "o nome para numa letra inteira");
   draft.name[0] = 0;
-  focus = 2; aperta(SDLK_RETURN); teclado_teste_sistema("señha"); concluir();
+  focus = 2; aperta(SDLK_RETURN); en_inserir("se\xC3\xB1ha\n");
   CHECK(!strcmp(draft.password, "señha"), "a senha aceita o que o provedor aceita"); draft.password[0] = 0;
   focus = 0; aperta(SDLK_RETURN);
-  memset(longo, 'a', 400); longo[400] = 0; teclado_teste_sistema(longo);
-  CHECK(strlen(teclado_texto()) == sizeof draft.server - 1, "o servidor para no que cabe");
-  aperta(SDLK_AC_BACK);
+  memset(longo, 'a', 400); longo[400] = 0; en_inserir(longo);
+  CHECK(strlen(draft.server) == sizeof draft.server - 1, "o servidor para no que cabe"); draft.server[0] = 0;
   g5ui_open("setup-categorias"); quadros(40); focus = 0; aperta(SDLK_RETURN);
   teclado_teste_sistema("Новости"); concluir();
   CHECK(!strcmp(query, "Новости"), "a busca aceita cirilico"); query[0] = 0;
@@ -197,8 +184,8 @@ static void texto_do_sistema(void) {
 static void teclas_seguem_a_fonte(void) {
   credenciais(0); draft.password[0] = draft.playlist[0] = 0;
   focus = 2; aperta(SDLK_RETURN); aperta(SDLK_AC_BACK);
-  credenciais(1); activate(100); activate(101);
-  CHECK(!strcmp(draft.playlist, "ab") && !draft.password[0], "as teclas ao lado escrevem na URL, nao na senha da outra fonte");
+  credenciais(1); activate(110); activate(111);
+  CHECK(!strcmp(draft.playlist, "qw") && !draft.password[0], "as teclas ao lado escrevem na URL, nao na senha da outra fonte");
   draft.playlist[0] = 0;
 }
 
@@ -221,15 +208,15 @@ static void teclas_de_cor(void) {
   teste_app_no_guia();
   for (int acao = AJ_COR_GUIA_ESPORTES; acao <= AJ_COR_GUIA_MULTIVIEW; acao++) {
     ajustes_definir_tecla_cor(AJ_COR_CTX_GUIA, AJ_COR_AMARELA, acao);
-    credenciais(1); focus = 0; aperta(SDLK_RETURN); digita("http://a.b/lista");
+    credenciais(1); draft.playlist[0] = 0; focus = 0; aperta(SDLK_RETURN); digita("http://a.b/lista");
     e.key.keysym.sym = SDLK_F3; app_evento(&e);
     e.key.keysym.sym = 0; e.key.keysym.scancode = NV_SCANCODE_YELLOW; app_evento(&e);
     e.key.keysym.scancode = 0; quadros(2);
-    CHECK(teste_app_tela_do_guia() && !strcmp(screen, "setup-credenciais") && !strcmp(teclado_texto(), "http://a.b/lista"),
+    CHECK(teste_app_tela_do_guia() && !strcmp(screen, "setup-credenciais") && !strcmp(draft.playlist, "http://a.b/lista"),
           "a tecla de cor nao joga fora o que se digita");
     aperta(SDLK_AC_BACK);
     e.key.keysym.sym = SDLK_F3; app_evento(&e); quadros(2);
-    CHECK(strcmp(screen, "setup-credenciais"), "com o teclado fechado a tecla de cor age");
+    CHECK(strcmp(screen, "setup-credenciais"), "fora do campo a tecla de cor age");
   }
   ajustes_definir_tecla_cor(AJ_COR_CTX_GUIA, AJ_COR_AMARELA, AJ_COR_GUIA_NADA);
 }
@@ -292,10 +279,14 @@ static void url_comprida(void) {
 static void teclas_ao_lado(void) {
   char feitas[128] = "";
   credenciais(1); draft.playlist[0] = 0; credential_field = 0;
-  for (int id = 100; id < 100 + 60; id++) {   /* a tecla de apagar devolve o campo vazio */
-    draft.playlist[0] = 0; activate(id);
-    if (draft.playlist[0]) strncat(feitas, draft.playlist, 1);
+  for (int s = 0; s < 2; s++) {   /* letras e, com #+=, simbolos */
+    en_simbolos = s;
+    for (int id = 100; id < 140; id++) {
+      draft.playlist[0] = 0; activate(id);
+      if ((unsigned char)draft.playlist[0] < 0x80) strncat(feitas, draft.playlist, 1);
+    }
   }
+  en_simbolos = 0;
   draft.playlist[0] = 0;
   int faltam = 0;
   for (const char *c = "abcdefghijklmnopqrstuvwxyz0123456789.:/-@_?=&%"; *c; c++) faltam += !strchr(feitas, *c);

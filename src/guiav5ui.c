@@ -1088,6 +1088,10 @@ static void v21_serie_carregar(int season);
 static int en_ativo(void);   /* adicionar fonte na TV: guiav5_entrada.inc */
 static void en_tela(void);
 static void en_tecla(int id);
+static void en_fundo(void);
+static void en_inserir(const char *t);
+static int en_digitando(void);
+static int en_apagar(void);
 static int en_simbolos;
 #define EN_TECLA_INI 110   /* a primeira letra */
 static void top(void){
@@ -1701,6 +1705,7 @@ static void page_draw(void){
 static void g5_fundo(void){
   if(gv_is(screen)&&guia_overlay_transparente())
     gfx_cor((GfxRect){0,0,1920,1080},0,.027f,.035f,.051f,.66f);
+  else if(en_ativo())en_fundo();
   else
     gfx_cor((GfxRect){0,0,1920,1080},0,G5_FUNDO_RGB,1);
 }
@@ -1968,6 +1973,7 @@ static int g5ui_event_inner(const SDL_Event *e){
     sources_key[0]=0;if(!nav_spatial(k)&&k==SDLK_UP)nav=0;return 1;
   }
   if(!strncmp(screen,"vod-",4)&&v21_event(k,rep))return 1;
+  if(k==SDLK_BACKSPACE&&en_digitando()&&en_apagar())return 1;
   if(k==SDLK_ESCAPE||k==SDLK_AC_BACK||k==SDLK_BACKSPACE){
     if(rep)return 1;
     gv_consumir_keyup=k;if(gv_ok_pressionado)gv_ok_solta_consumir=1;
@@ -2011,6 +2017,7 @@ static int g5ui_event_inner(const SDL_Event *e){
 }
 int g5ui_event(const SDL_Event *e){
   if(!screen[0])return 0;
+  if(e->type==SDL_TEXTINPUT&&edit<0&&en_digitando()){en_inserir(e->text.text);return 1;}
   unsigned pose=gv_foco_pose();
   if(e->type==SDL_KEYDOWN&&(e->key.keysym.sym==SDLK_RETURN||e->key.keysym.sym==SDLK_KP_ENTER))gv_ok_pressionado=1;
   if(e->type==SDL_KEYUP){
@@ -2047,7 +2054,16 @@ int g5ui_event(const SDL_Event *e){
 }
 static int gv_sports(void);
 static int gs_picker_busca(const char *texto);
+/* Escrevendo nos dados do provedor: letra de teclado fisico e texto, e tecla de
+ * cor nao troca de tela no meio (o que se digitou iria embora). */
+int g5ui_digitando(void){return screen[0]&&en_digitando();}
+static void en_teclado_fisico(void){
+  static int ligou;int quer=g5ui_digitando();
+  if(quer&&!ligou&&SDL_GetEventState(SDL_TEXTINPUT)!=SDL_ENABLE){SDL_EventState(SDL_TEXTINPUT,SDL_ENABLE);ligou=1;}
+  else if(!quer&&ligou){if(!teclado_aberto())SDL_EventState(SDL_TEXTINPUT,SDL_DISABLE);ligou=0;}
+}
 void g5ui_update(void){
+  en_teclado_fisico();
   context();
   if(!atomic_load(&busy)&&!strncmp(screen,"vod-",4)&&guia_catalog_refresh_revision()!=vod_refresh_revision){
     if(draft.type==0)vod_begin();else{action[0]=0;start(2);}
