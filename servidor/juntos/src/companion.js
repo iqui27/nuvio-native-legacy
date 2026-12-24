@@ -3,10 +3,12 @@
 // (#0d0d0d / #ffd06c) fiel aos mockups aprovados, PT/EN/ES via navigator.language
 // e zero jargao tecnico exposto ao usuario.
 import { ICONES_PWA } from "./icones-pwa.js";
+import { ICONES_ATALHOS } from "./icones-atalhos.js";
 import { JS_NOVO } from "./companion-novo.js";
 import { CSS_NOVO } from "./companion-novo-css.js";
 import { FONTES_NOVO } from "./companion-novo-fontes.js";
 import { JS_FUNCOES } from "./companion-novo-funcoes.js";
+import { JS_CELULAR } from "./companion-celular.js";
 import { LIBS } from "./companion-libs.js";
 
 const TEXTOS = {
@@ -775,6 +777,13 @@ export function manifestCompanion(base = "/c") {
       short_name: "Nuvio",
       description: "Controle a busca, reprodução, votação em grupo, resenhas e salas da sua TV Nuvio.",
       start_url: base,
+      shortcuts: [["Agora", "agora"], ["Buscar", "buscar"], ["Juntos", "juntos"], ["Diário", "diario"]]
+        .map(([name, aba]) => ({ name, url: base + "#atalho=" + aba,
+          icons: [{ src: "/c/atalho-" + aba + ".png", sizes: "96x96", type: "image/png" }] })),
+      share_target: {
+        action: base + "/receber", method: "POST", enctype: "application/x-www-form-urlencoded",
+        params: { title: "titulo", text: "texto", url: "url" },
+      },
       scope: "/",   // /g (votacao) e /j (sala) abrem dentro do app
       display: "standalone",
       background_color: "#0d0d0d",
@@ -788,6 +797,21 @@ export function manifestCompanion(base = "/c") {
     null,
     2
   );
+}
+
+// No app instalado, o próprio celular trata o POST. A mesma função atende a primeira
+// abertura sem controle do SW. O fragmento não vai na requisição GET nem na cache.
+async function receberFilme(req) {
+  const u = new URL(req.url);
+  u.pathname = u.pathname.replace(/\/receber$/, "");
+  u.search = "";
+  let dados = [];
+  if (Number(req.headers.get("content-length")) <= 32768 && /^application\/x-www-form-urlencoded\b/i.test(req.headers.get("content-type"))) {
+    const form = new URLSearchParams(await req.text());
+    dados = ["url", "texto", "titulo"].map((k) => (form.get(k) || "").slice(0, 2048).replace(/(https?:\/\/[^\s?#]+)[?#]\S*/gi, "$1"));
+  }
+  u.hash = "filme=" + encodeURIComponent(JSON.stringify(dados));
+  return Response.redirect(u.href, 303);
 }
 
 // Service Worker do Nuvio Companion (/c/sw.js).
@@ -811,9 +835,14 @@ self.addEventListener("install", (event) => {
 });
 
 // Sem rede, o app ainda abre e explica. So a pagina /c e guardada: nunca codigos nem dados.
+const receber = ${receberFilme.toString()};
 self.addEventListener("fetch", (event) => {
-  if (event.request.mode !== "navigate") return;
   const u = new URL(event.request.url);
+  if (event.request.method === "POST" && u.origin === self.location.origin && (u.pathname === "/c/receber" || u.pathname === "/c/novo/receber")) {
+    event.respondWith(receber(event.request));
+    return;
+  }
+  if (event.request.mode !== "navigate" || event.request.method !== "GET") return;
   event.respondWith(fetch(event.request).then((resp) => {
     if (resp.ok && (u.pathname === "/c" || u.pathname === "/c/novo") && !u.search) {
       const copia = resp.clone();
@@ -1783,7 +1812,7 @@ function tratarMensagemWs(m) {
       nextTela === "busca" &&
       prevStatus === "ativo" &&
       prevTela === "busca" &&
-      !mudouSessao &&
+      !mudouSessao && prev.tvOnline === m.tvOnline &&
       prevFoco === nextFoco &&
       !m.estado?.campoId
     ) {
@@ -1839,6 +1868,7 @@ function sairDaTv() {
 }
 
 function desconectarLocal(motivo = "") {
+  st.snap = null;
   limparDadosPerfil();
   limparTimers();
   fecharWs();
@@ -1846,7 +1876,6 @@ function desconectarLocal(motivo = "") {
   st.cred = null;
   st.wsUrl = "";
   st.bilhete = "";
-  st.snap = null;
   st.textoLocal = "";
   st.chamado = null;
   st.wsStatus = "idle";
@@ -3494,7 +3523,7 @@ window.addEventListener?.("online", () => {
   if (st.cred && st.wsStatus === "offline") renovarSessao().then((ok) => { if (ok) conectarWs(); });
 });
 
-${novo ? JS_NOVO + JS_FUNCOES : ""}
+${novo ? JS_NOVO + JS_FUNCOES + JS_CELULAR : ""}
 (async function iniciar() {
   render();
   // Guarda a pagina para abrir sem rede, mesmo sem avisos ligados.
@@ -3547,6 +3576,7 @@ export function normalizarApi(bruto, apenasLocal) {
 
 export function respostaCompanion(req, url, env = {}) {
   const rota = url.pathname;
+  if (req.method === "POST" && (rota === "/c/receber" || rota === "/c/novo/receber")) return receberFilme(req);
   if (req.method !== "GET") return null;
 
   if (rota === "/c/manifest.webmanifest" || rota === "/c/novo/manifest.webmanifest") {
@@ -3559,8 +3589,9 @@ export function respostaCompanion(req, url, env = {}) {
     });
   }
 
-  if (Object.hasOwn(ICONES_PWA, rota)) {
-    return new Response(Uint8Array.from(atob(ICONES_PWA[rota]), (c) => c.charCodeAt(0)), {
+  const icone = ICONES_PWA[rota] || ICONES_ATALHOS[rota];
+  if (icone) {
+    return new Response(Uint8Array.from(atob(icone), (c) => c.charCodeAt(0)), {
       headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" },
     });
   }
