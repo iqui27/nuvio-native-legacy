@@ -8,12 +8,13 @@
  * So desenha: ids, ordem dos passos e o que o OK faz continuam em wizard(),
  * phone_screen() e activate(). Celular e computador seguem com o desenho antigo. */
 #define EN_X 56.0f
-#define EN_VX 960.0f
+#define EN_VX 824.0f
 #define EN_VY 320.0f
-#define EN_VW 904.0f
-#define EN_VH 508.0f
+#define EN_VW 1040.0f
+#define EN_VH 585.0f
 #define EN_IX EN_X
-#define EN_IW 800.0f
+#define EN_IW 728.0f
+#define EN_CW 800.0f   /* os campos de S-02 */
 #define EN_TOPO 320.0f   /* onde o conteudo comeca, debaixo do titulo */
 #define EN_LINHA 64.0f
 #define EN_PASSO 72.0f
@@ -179,11 +180,11 @@ static void en_aparelho(const char *ic,const char *nome,const char *sub,float x,
 }
 /* Dois aparelhos e a ligacao entre eles: -1 falhou, 0 esperando, 1 ok, 2 so o caminho. */
 static void en_ligacao(const char *ic,const char *n1,const char *s1,const char *ic2,const char *n2,const char *s2,int estado){
-  GfxRect v=en_vitrine();float y=v.y+118,cx=v.x+v.w*.5f,cy=y+87;
-  en_aparelho(ic,n1,s1,v.x+56,y,1);en_aparelho(ic2,n2,s2,v.x+v.w-356,y,0);
+  GfxRect v=en_vitrine();float y=v.y+150,cx=v.x+v.w*.5f,cy=y+87;
+  en_aparelho(ic,n1,s1,v.x+90,y,1);en_aparelho(ic2,n2,s2,v.x+650,y,0);
   unsigned c=estado>1?NV_C_TEXT_PRIMARY:estado>0?NV_C_STATUS_GREEN:estado<0?NV_C_STATUS_YELLOW:NV_C_BLUE;
-  gd_cor((GfxRect){cx-88,cy-2,44,4},2,c,1);
-  gd_cor((GfxRect){cx+44,cy-2,44,4},2,c,estado<0?.25f:1);
+  gd_cor((GfxRect){cx-110,cy-2,58,4},2,c,1);
+  gd_cor((GfxRect){cx+52,cy-2,58,4},2,c,estado<0?.25f:1);
   /* Confirmar: o selo entra com a mola e solta uma onda, uma vez. */
   static NvMola selo,onda;static int ult=9;
   if(!mn_saindo){
@@ -198,8 +199,8 @@ static void en_ligacao(const char *ic,const char *n1,const char *s1,const char *
 }
 /* O guia sendo montado: nomes reais quando ja existem, barras no lugar do que falta. */
 static void en_guia(float y,int programas){
-  GfxRect g={EN_VX+32,y,840,294};gd_cor(g,24,en_chapa(),1);
-  int k=0;static const float w[3]={246,196,198};
+  GfxRect g={EN_VX+32,y,976,294};gd_cor(g,24,en_chapa(),1);
+  int k=0;static const float w[3]={300,230,238};
   for(int l=0;l<4;l++){
     while(k<count&&(inventory[k].kind!=G5_LIVE||!inventory[k].name[0]))k++;
     float ly=g.y+16+l*68,x=g.x+16;
@@ -420,14 +421,14 @@ static void en_teclado(void){
 /* Rotulo em cima, valor na caixa. O campo em edicao clareia e leva o cursor. */
 static void en_campo(int id,const char *rot,const char *val,const char *vazio,float y){
   int at=credential_field==id,foc=nav<0&&focus==id&&!sem_foco,tem=val[0]!=0;
-  GfxRect p={EN_X,y+36,EN_IW,64};float t,dx,f=anim_clamp(mn_foco(id,foc,&t,&dx),0,1),v=gv_ff_tinta(f);
+  GfxRect p={EN_X,y+36,EN_CW,64};float t,dx,f=anim_clamp(mn_foco(id,foc,&t,&dx),0,1),v=gv_ff_tinta(f);
   mn_ini(p,t,dx,0);GfxRect r=gv_ff_ceder(p,f);
-  gd_tx(GD_APOIO,rot,at?NV_C_TEXT_PRIMARY:NV_C_GLASS_FG_66,EN_X,y,EN_IW);
+  gd_tx(GD_APOIO,rot,at?NV_C_TEXT_PRIMARY:NV_C_GLASS_FG_66,EN_X,y,EN_CW);
   gd_cor(r,18,at?NV_C_GLASS_SEG_ON:en_chapa(),1);gd_papel_foco(r,18,f);
   TxtEstilo e=txt_papel_vod(26,at?600:400);
   const char *s=tem?val:vazio;unsigned c=tem?NV_C_TEXT_PRIMARY:en_erro&&id!=6?NV_C_STATUS_RED:NV_C_GLASS_FG_66;
-  if(tem)while(*s&&gd_larg(e,s)>EN_IW-56){s++;while(((unsigned char)*s&0xC0)==0x80)s++;}   /* um link comprido mostra o FIM */
-  float ch=34,cy=r.y+(r.h-gd_caixa(e))*.5f,w=gd_tx(e,s,gd_mistura(c,GD_PAPEL_TINTA,v),r.x+22+(at&&!tem?8:0),cy,EN_IW-40);
+  if(tem)while(*s&&gd_larg(e,s)>EN_CW-56){s++;while(((unsigned char)*s&0xC0)==0x80)s++;}   /* um link comprido mostra o FIM */
+  float ch=34,cy=r.y+(r.h-gd_caixa(e))*.5f,w=gd_tx(e,s,gd_mistura(c,GD_PAPEL_TINTA,v),r.x+22+(at&&!tem?8:0),cy,EN_CW-40);
   if(at&&focus>=100&&!mn_saindo){float ar,ag,ab;ajustes_acento(&ar,&ag,&ab);gfx_cor((GfxRect){r.x+22+(tem?w+3:0),r.y+15,3,ch},1.5f/ch,ar,ag,ab,1);}
   mn_fim();en_reg(id,p);
 }
@@ -525,7 +526,7 @@ static void en_grupos(void){
   EN_BT(fim,y+6,1);
 }
 static void en_epg(void){
-  en_vitrine();en_guia(EN_VY+107,draft.epg||draft.xmltv[0]?4:0);
+  en_vitrine();en_guia(EN_VY+146,draft.epg||draft.xmltv[0]?4:0);
   en_legenda(i18n("Guia de programação"),i18n("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando."),6,7);
   EnBt b[]={{2,i18n("Importar"),"aj_check"}};
   en_topo();
@@ -539,8 +540,8 @@ static void en_pronto(void){
     float pos[2]={0,1};unsigned c[2]={GD_COM_ALFA(NV_C_HOME21_C_0B0D10,90),GD_COM_ALFA(NV_C_HOME21_C_0B0D10,235)};
     gfx_degrade(v,28,0,2,pos,c);
   }
-  gd_tx(TXT_VOD_40B,draft.name[0]?draft.name:i18n("Sua fonte"),NV_C_TEXT_PRIMARY,v.x+40,v.y+104,v.w-80);
-  en_guia(v.y+182,4);
+  gd_tx(TXT_VOD_40B,draft.name[0]?draft.name:i18n("Sua fonte"),NV_C_TEXT_PRIMARY,v.x+40,v.y+150,v.w-80);
+  en_guia(v.y+227,4);
   en_legenda(i18n("Fonte adicionada ao perfil"),i18n("Conteúdo adulto oculto por padrão."),7,7);
   static const char *n[]={"Canais ao vivo","Filmes","Séries"},*ic[]={"aj_tv","aj_film","aj_clapperboard"};
   int q[]={en_quantos(G5_LIVE),en_quantos(G5_MOVIE),en_quantos(G5_SERIES)},m=0;
@@ -555,7 +556,7 @@ static void en_celular(void){
   if(passo==4){en_pronto();return;}
   EnBt b[]={{4,i18n("Continuar na TV"),"aj_tv"},{5,i18n("Novo QR"),"aj_rotate-cw"}};
   if(passo==0||venceu){
-    GfxRect v=en_vitrine(),q={v.x+232,v.y+34,440,440};
+    GfxRect v=en_vitrine(),q={v.x+300,v.y+72,440,440};
     int url=!venceu&&celular_url()[0];
     gd_cor(q,32,NV_C_TEXT_PRIMARY,url?1:.16f);
     if(url)celb_qr_desenhar_lado(celular_url(),q.x+32,q.y+32,376,1);
@@ -573,7 +574,7 @@ static void en_celular(void){
     return;
   }
   static const char *n[]={"Conectado à TV","Dados do provedor","Importar","Categorias"},*ic[]={"aj_smartphone","aj_key-round","aj_download","aj_folder"};
-  en_vitrine();en_guia(EN_VY+107,0);
+  en_vitrine();en_guia(EN_VY+146,0);
   en_legenda(i18n(phone_stage==4?"Importando…":phone_stage==1?"Testando conexão…":"Conectado à TV"),i18n(passo>=3?"Conectado. Escolha o conteúdo e os grupos antes de importar.":"Use os dados enviados pelo seu provedor."),passo+1>4?4:passo+1,4);
   en_topo();
   for(int i=0;i<4;i++)en_linha(-1,ic[i],i18n(n[i]),i18n(i<passo?"Pronto":i==passo?"Em andamento":"A seguir"),i<passo?2:0,EN_TOPO+i*EN_PASSO);
