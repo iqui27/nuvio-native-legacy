@@ -25,6 +25,7 @@
 #include "anos.h"
 #include "desktop_native.h"
 #include "home.h"
+#include "trailer.h"
 #include "cwretido.h"
 #include "salvos.h"
 #include "salvosorg.h"
@@ -7600,6 +7601,15 @@ int  spainel_n_pisos(void) { return pisosCopiados; }
 int  spainel_no_piso(void) { return pisoUsado; }
 static int pisoSemCopia;
 void spainel_piso_teste(int ligado) { pisoDesligado = !ligado; pisoSemCopia = ligado == 2; pisoPronto = 0; }
+// A ABERTURA. Enquanto o painel entra, a Home era redesenhada inteira sob um
+// veu de tela cheia a cada quadro (51 fps na TCL, 24/12), e no fim dela era
+// pintada mais uma vez na copia. Agora a copia limpa sai no primeiro quadro e o
+// veu cresce na mesma passada que a desenha; quando o painel para, ela ja esta
+// pronta. Com a pagina deslizando ou o trailer na tela vale o caminho antigo.
+static int copiaLimpa;
+static void fundoCopia(void) {
+  gfx_snap_desenhar_veu(GFX_TOK_RGB(NV_C_BG_NEUTRAL), copiaLimpa ? SP_VEU_SOLIDO * spVeuFator() : 0.0f);
+}
 static const Uint32 SP_FUNDO_REFAZ_MS[] = { 400, 1500, 4000 };
 #define SP_FUNDO_FALTA_MS   150
 #define SP_FUNDO_FALTA_MAX  80     /* ~12 s de tentativas por invalidacao */
@@ -7620,6 +7630,8 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
   }
   static unsigned revPronto;
   static Uint32 desde, pintadoEm;
+  static unsigned viagemGer, viagemRev;
+  static int viagemOk, viagemFaltou;
   // S-30/31 compõem o véu em degradê sobre o fundo limpo nos dois materiais.
   int vid = ajustes_vidro() != 0 || painelAmigos();
   // Vidro sem desfoque (aparelho que nao aguenta): nada precisa do fundo limpo, e o veu
@@ -7659,6 +7671,15 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     motivo = "tempo";
   }
   if (parado && !pronto && !motivo[0]) motivo = "abertura";
+  if (!aberto || !podeParar || !assado || copiaPreta || painelAmigos()) viagemOk = 0;
+  // Chegou: a copia da viagem serve como esta.
+  if (parado && !pronto && viagemOk && viagemGer == gfx_snap_geracao() && viagemRev == rev && motivo[0] == 'a') {
+    pronto = 1; copiaLimpa = 1; motivo = "";
+    prontoVidro = vid * 2 + assado; revPronto = rev; fundoGeracao = viagemGer;
+    faltou = viagemFaltou;
+    desde = pintadoEm = SDL_GetTicks();
+  }
+  if (parado) viagemOk = 0;
   pisoNaTela = 0; fundoVazado = 0;
   fundoParado = parado;
   if (!parado) pisoPronto = 0;
@@ -7677,12 +7698,39 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     } else {
       fundoVazado = painelMiolo(&fundoMiolo, ajustes_vidro() != 0,
                                 blurGeracao == gfx_snap_geracao() && gfx_modal_blur_manter() != 0);
-      for (int k = 0; k < foraN(&fundoMiolo); k++) { foraRecorte(&fundoMiolo, k); gfx_snap_desenhar(); }
+      for (int k = 0; k < foraN(&fundoMiolo); k++) { foraRecorte(&fundoMiolo, k); fundoCopia(); }
       foraFim(&fundoMiolo);
     }
     return;
   }
+  if (!parado && aberto && podeParar && assado && !copiaPreta && !painelAmigos() &&
+      gfx_snap_ok() && !gfx_snap_ativo()) {
+    int vale = viagemOk && viagemGer == gfx_snap_geracao() && viagemRev == rev;
+    if (!vale && !home_rolando() && !trailer_aberto()) {
+      unsigned faltas0 = tex_n_falta;
+      gfx_snap_comecar();
+      gfx_sem_recorte();
+      glClearColor(NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
+      glClear(GL_COLOR_BUFFER_BIT);
+      if (fundo) fundo(ctx);
+      gfx_sem_recorte();
+      // A leitura espera a GPU: uma vez por contexto aqui; as repinturas leem sempre.
+      { static unsigned conferido; int mx = 0;
+        if (conferido != gfx_ctx_geracao()) { copiaPreta = gfx_snap_vazio(&mx); if (!copiaPreta) conferido = gfx_ctx_geracao(); } }
+      gfx_snap_terminar();
+      viagemFaltou = tex_n_falta != faltas0;
+      viagemGer = gfx_snap_geracao(); viagemRev = rev;
+      vale = viagemOk = !copiaPreta;
+    }
+    if (vale) {
+      copiaLimpa = 1;
+      veuNoFundo = 1;
+      fundoCopia();
+      return;
+    }
+  }
   if (parado) {
+    copiaLimpa = 0;
     gfx_snap_comecar();
     gfx_sem_recorte();
     glClearColor(NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
@@ -9098,7 +9146,7 @@ static void desenharPainel(Uint32 agora) {
   const SpPiso piso = pisoAgora(caixa, raioForma, vf, vid);
   int noPiso = pisoNaTela && !memcmp(&piso, &pisoChave, sizeof piso);
   // A copia que esta na tela ja nao serve: volta o fundo limpo e pinta tudo.
-  if (pisoNaTela && !noPiso) { gfx_snap_desenhar(); pisoPronto = 0; }
+  if (pisoNaTela && !noPiso) { fundoCopia(); pisoPronto = 0; }
   pisoNaTela = 0; pisoUsado = noPiso;
   GfxRect miolo;
   // Com o fundo vazado o desfoque nao pode ser capturado da tela: vale o que ja existe da
@@ -9106,7 +9154,7 @@ static void desenharPainel(Uint32 agora) {
   if (fundoVazado) {
     if (vid) blurTex = gfx_modal_blur_manter();
     painelMiolo(&miolo, vid, blurTex != 0);
-    if (memcmp(&miolo, &fundoMiolo, sizeof miolo)) { gfx_snap_desenhar(); fundoVazado = 0; }
+    if (memcmp(&miolo, &fundoMiolo, sizeof miolo)) { fundoCopia(); fundoVazado = 0; }
   }
   if (!fundoVazado) {
     memset(&miolo, 0, sizeof miolo);

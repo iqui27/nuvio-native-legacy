@@ -8033,14 +8033,15 @@ void gfx_snap_terminar(void) {
   GFX_OUTRO_FIM();
 }
 
-void gfx_snap_desenhar(void) {
+void gfx_snap_desenhar_veu(float r, float g, float b, float forca) {
   if (!snapTex) return;
-  GfxRect r = { 0, 0, NV_TELA_W, NV_TELA_H };
+  GfxRect t = { 0, 0, NV_TELA_W, NV_TELA_H };
   gfx_tex_aspect_atual = 0.0f;
   { ESC_REAL_INI();
-    gfx_rect(r, snapTex, GFX_SNAP, 0, 0.0f, 1.0f, 0.0f, 0, 0, 0, 1.0f);
+    gfx_rect(t, snapTex, GFX_SNAP, forca, 0.0f, 1.0f, 0.0f, r, g, b, 1.0f);
     ESC_REAL_FIM(); }
 }
+void gfx_snap_desenhar(void) { gfx_snap_desenhar_veu(0, 0, 0, 0); }
 
 // O PISO: a tela como esta agora, copiada para uma textura. Serve a quem
 // empilha varias camadas paradas (salvospainel.c): elas sao pintadas uma vez, a
@@ -8808,16 +8809,16 @@ void gfx_aquecer(void) {
     {GFX_LUZ_DIN, 0}, {GFX_SOMBRA_CX, 0} };
   static unsigned i, ger;
   if (ger != gfxCtxGen) { ger = gfxCtxGen; i = 0; }
-  // Primeiro os enxutos: sao os que a tela parada ja esta desenhando.
+  // As luzes do Sense antes de tudo: a Dock abre a um toque da Home, e o link
+  // delas caia no quadro da abertura (233 ms na TCL, 24/12).
+  if (!fluxoProg && !fluxoFalhou) { fluxoMontar(); return; }
+  if (!smatProg && !smatFalhou) { smatMontar(); return; }
+  // Depois os enxutos: sao os que a tela parada ja esta desenhando.
   for (int v = 0; v < PV_N; v++)
     if (v != (efeitosLeves ? PV_GRAD : PV_GRAD_LEVE) && v != (efeitosLeves ? PV_RADIAL : PV_RADIAL_LEVE) &&
         v != (efeitosLeves ? PV_CANTO : PV_CANTO_LEVE) && !progsVar[v].prog && !varFalhou[v]) { varMontar(v); return; }
   while (i < sizeof LISTA / sizeof *LISTA && progs[LISTA[i].modo].prog) i++;
   if (i >= sizeof LISTA / sizeof *LISTA) {
-    // As luzes do Sense: sem isto o link caia no quadro em que a aba abre
-    // (233 ms na TCL, 24/12).
-    if (!fluxoProg && !fluxoFalhou) { fluxoMontar(); return; }
-    if (!smatProg && !smatFalhou) { smatMontar(); return; }
     if (!luzProg && !luzFalhou) { luzMontar(); return; }
     leituraMontar();
     return;

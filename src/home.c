@@ -5049,6 +5049,11 @@ void home_ir_topo(void) {
   backDesde = 0;
   heroUltTecla = SDL_GetTicks();
 }
+int home_rolando(void) {
+  if (fabsf(velY) > 6.0f) return 1;
+  for (int i = 0; i < MAX_FIL; i++) if (fabsf(velX[i]) > 6.0f) return 1;
+  return 0;
+}
 
 // A HOME SE MONTA POR TRAS DA ESCOLHA DE PERFIL (app.c), mas NAO E PINTADA. Sem
 // isto o carrossel girava no vazio: marcava o proximo desejo a cada 7 s, o
