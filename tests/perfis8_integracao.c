@@ -86,6 +86,9 @@ static void lerPixel(int x, int y, unsigned char rgba[4]) {
   glReadPixels(x, SHOT_H - 1 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
   assert(glGetError() == GL_NO_ERROR);
 }
+static void lerNome(unsigned char *rgba) {
+  for (int y = 0; y < 40; y++) for (int x = 0; x < 200; x++) lerPixel(102 + x, 580 + y, rgba + (y * 200 + x) * 4);
+}
 
 static void quadro(unsigned ms) {
   agora += ms;
@@ -630,9 +633,20 @@ int main(int argc, char **argv) {
   {
     unsigned char antes[4], espera[4], saida[4];
     lerPixel(202, 457, antes);
+    // Nome do primeiro perfil: sem PIN, nao muda quando a sessao revalida.
+    static unsigned char nome0[200 * 40 * 4], nome1[200 * 40 * 4];
+    lerNome(nome0);
+    perfis_invalidar_token();
+    assert(!perfis_pin_snapshot_confirmado() && perfis_acesso_protegido(perfis_item(0)));
     perfilsel_preparar(1, agora);
     quadro(16u);
     lerPixel(202, 457, espera);
+    lerNome(nome1);
+    // So o texto e o selo contam: o fundo animado anda um quadro.
+    { int mudou = 0;
+      for (size_t i = 0; i < sizeof nome0; i += 4) mudou += abs((int)nome0[i] - nome1[i]) > 40;
+      printf("nome na espera: %d px mudaram\n", mudou);
+      assert(mudou < 40); }
     perfilsel_preparar(0, agora);
     quadroComHome(16u);
     lerPixel(202, 457, saida);

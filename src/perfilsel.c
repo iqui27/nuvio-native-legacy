@@ -2833,6 +2833,14 @@ static void p8LevaDesenhar(void) {
   p8CinemaPintar(&p8Leva.md, &p8Leva.k, p8Leva.a, p8Trecho(0.0f, 0.62f));
 }
 
+// SO O DESENHO do selo. Na entrada a sessao e revalidada e, sem o snapshot dos
+// PINs, todo perfil conta como protegido (e o acesso segue assim): o selo piscava
+// em quem nao tem PIN. Ate a resposta chegar vale o ultimo estado conhecido.
+static int seloPin(const ContaPerfil *p, int i) {
+  if (p8Cena.entering && !perfis_pin_snapshot_confirmado()) return perfis_acao(i) == PERFIL_ACAO_PIN;
+  return perfis_acesso_protegido(p);
+}
+
 static void p8DesenharCinema(float a) {
   int pv = p8Cena.preview;
   int m = perfis_n();
@@ -3127,7 +3135,7 @@ static void desenharP8(Uint32 agora, float a) {
     // Nome em Y=584, centrado em 202 + 216*i (w=192): selo PIN medido primeiro
     float cxCol = 202.0f + 216.0f * (float)i;
     unsigned corNome = perfis_ui_meio(NV_C_P8_NAME_REST, NV_C_TEXT_PRIMARY, f);
-    float pinW = perfis_acesso_protegido(p) ? perfis_ui_largura_pin(0) + NV_SP_ITEMS : 0.0f;
+    float pinW = seloPin(p, i) ? perfis_ui_largura_pin(0) + NV_SP_ITEMS : 0.0f;
     TxtLinha nomes[2];
     for (int k = 0; k < 2; k++) {
       char nomeBuf[128];
@@ -3258,7 +3266,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
       perfis_ui_texto(kids, selo, op);
     }
     float limite = d + gap - NV_SP_IN_BADGE;
-    int comPin = p && perfis_acesso_protegido(p);
+    int comPin = p && seloPin(p, i);
     const float seloVao = NV_SP_ITEMS + NV_SP_FLOW00_HAIRLINE;
     float seloW = fluxo00 && comPin ? perfis_ui_largura_pin(1) + seloVao : 0;
     TxtEstilo estilo = fluxo00 ? TXT_VOD_30S : F00_TXT(BODY_L);
