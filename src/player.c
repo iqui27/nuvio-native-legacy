@@ -5608,6 +5608,8 @@ static void perdiAbrir(void) {
   legenda_documento_liberar(doc);
 }
 
+static int osdNovo(void);
+static void osdnVeus(float a);
 typedef struct { int id, habilitada; } PlrAcao;
 static int transporteSerie(void) { return !ehCanal() && epT >= 0 && epE > 0; }
 static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
@@ -9825,7 +9827,7 @@ static void desenharAcoesEpisodioCorpo(void){
     const float h=64.0f;
     float w=22.0f+26.0f+12.0f+(float)t.w+28.0f;
     float k=anim, xa=posplay_visivel() ? NV_VTELA_W-PLR_MARGEM-w : PLR_MARGEM, ya=NV_VTELA_H-120.0f;
-    float xb=NV_VTELA_W-PLR_MARGEM-w, yb=transporteBarraY()-36.0f-h;
+    float xb=NV_VTELA_W-PLR_MARGEM-w, yb=osdNovo()?690.0f-h:transporteBarraY()-36.0f-h;
     GfxRect p={xa+(xb-xa)*k,ya+(yb-ya)*k,w,h};
     int tinta=sel?plrui_tinta():243;
     float kt=tinta/255.0f;
@@ -11252,7 +11254,8 @@ void player_desenhar(Uint32 agora) {
   }
 
   // Single bottom edge veil (300 px solo-bar -> 520 px OSD), zero top veil.
-  { ESCALA_INI();
+  if (osdNovo()) { ESCALA_INI(); osdnVeus(a); ESCALA_FIM(); }
+  else { ESCALA_INI();
     float vh = 300.0f + 220.0f * cheio;
     int solido = !ajustes_vidro();
     float curva = solido ? 0.90f : (1.0f + 0.15f * cheio);
@@ -11514,7 +11517,11 @@ static void ponteiroAbrirCapitulos(int a, int b) {
 // --- FOLHA OPCOES (Fluxo 11 P1b, Modal21P5 + #1032) ------------------------
 enum {
   OP_PROPORCAO = 0, OP_COMECAR, OP_NESTE, OP_PERDI,
-  OP_MARCAR, OP_CENAS, OP_ESTAT, OP_PLAYINFO, OP_MAIS, OP_N
+  OP_MARCAR, OP_CENAS, OP_ESTAT, OP_PLAYINFO, OP_MAIS,
+#ifdef NV_PLAYER_DEBUG
+  OP_T_BOTOES, OP_T_VEU,
+#endif
+  OP_N
 };
 
 typedef struct { int id; int sec; const char *icone; const char *rotulo; } OpItemDef;
@@ -11528,7 +11535,15 @@ static const OpItemDef OP_DEFS[OP_N] = {
   { OP_ESTAT,     2, "aj_activity",           "Estatísticas na tela" },
   { OP_PLAYINFO,  2, "pl_info",               "Informações de reprodução" },
   { OP_MAIS,      2, "aj_sliders-horizontal", "Mais controles" },
+#ifdef NV_PLAYER_DEBUG
+  { OP_T_BOTOES,  3, "pl_layers",             "Desenho dos botões" },
+  { OP_T_VEU,     3, "aj_moon",               "Véu do player" },
+#endif
 };
+#ifdef NV_PLAYER_DEBUG
+static const char *osdnTesteValor(int veu);
+static void osdnTesteCiclar(int veu);
+#endif
 
 static struct {
   Modal21P5 p5;
@@ -11567,6 +11582,7 @@ static int opcoesItensVisiveis(int out[OP_N]) {
 static const char *opcoesSecTitulo(int sec) {
   if (sec == 0) return "Este vídeo";
   if (sec == 1) return "Cenas";
+  if (sec == 3) return "Teste do player";
   return "Técnico";
 }
 
@@ -11714,6 +11730,10 @@ static void opcoesExecutarItem(int id) {
       central_abrir();
       central_definir_origem_opcoes(1);
       break;
+#ifdef NV_PLAYER_DEBUG
+    case OP_T_BOTOES: osdnTesteCiclar(0); break;
+    case OP_T_VEU:    osdnTesteCiclar(1); break;
+#endif
     default: break;
   }
 }
@@ -11921,6 +11941,9 @@ static void opcoesDesenhar(Uint32 agora) {
         } else if (id == OP_ESTAT) {
           snprintf(valBuf, sizeof valBuf, "%s", i18n(estatLigado ? "Ligado" : "Desligado"));
         }
+#ifdef NV_PLAYER_DEBUG
+        else if (id == OP_T_BOTOES || id == OP_T_VEU) snprintf(valBuf, sizeof valBuf, "%s", osdnTesteValor(id == OP_T_VEU));
+#endif
         float valW = 0.0f;
         if (valBuf[0]) {
           TxtLinha lv = txt_linha_corta(TXT_G18M, valBuf, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 180.0f);
@@ -12036,7 +12059,7 @@ static void desenharCapitulos(Uint32 agora, float bx, float bw, float yBarra, fl
   if (capSel < 0) capSel = 0;
   (void)ticks; (void)nt;
   capAnim = passoCurvaAnim(&capFocoCurva, capAnim, capFoco, 320.0f, 180.0f, dt, playerAnimReduzida());
-  if (n < 2 || a <= 0.002f) return;
+  if (n < 2 || a <= 0.002f || ac < 0.0f) return;
   pont = ponteiroNoPlayer() && a > 0.3f;
   atual = capituloEm(c, n, posSeg);
   if (atual >= 0 && capAnim < 0.99f && seekAnim < 0.99f) {
@@ -12070,7 +12093,9 @@ static void plrTempoAlfas(float cheioVal, int emScrub, float seekVal,
   if (outSolo)  *outSolo  = emScrub ? 0.0f : soloA;
 }
 
+#include "player_osd_novo.inc"
 static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) {
+  if (osdNovo()) { osdNovoDesenhar(agora, a, ac, c); return; }
   // O bloco inteiro desliza junto: titulo, barra e botoes sao UM objeto que
   // sobe, acompanhando o OSD (`anim`) e a abertura da tela (`entrada`, numa
   // desaceleracao: a mola crua repica e num bloco alto isso le como tremida).
