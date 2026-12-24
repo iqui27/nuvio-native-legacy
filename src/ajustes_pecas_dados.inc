@@ -3624,7 +3624,7 @@ static void pc_pin(void) {
   int t1 = pcV(PC_TRI_TRAVA) > 0.5f;
   pcDisco(62.0f, 58.0f, 28.0f, PC_C(NV_C_PROFILE_3), 1.0f);
   pcIcone((t0 ? "aj_baby" : "aj_user"), 46.0f, 42.0f, 32.0f, PC_C(NV_C_GLASS_FG), 1.0f);
-  pcTexto(20.0f, 94.0f, 84.0f, "Téo", 12.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 1, NULL);
+  pcTexto(20.0f, 94.0f, 84.0f, pcX(PC_TRI_ALVO), 12.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 1, NULL);
   if (t0) {
     pcDisco(((62.0f - (pcPw((t0 ? i18n("Infantil") : i18n("Comum"))) / 2.0f)) + 4.0f), 120.0f, 2.8f, PC_C(NV_C_PRESSURE_OK), 1.0f);
   } else {

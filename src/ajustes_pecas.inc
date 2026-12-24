@@ -39,7 +39,8 @@ static const char *pcX(int op) {   // o texto do valor, no idioma da tela
   char *b = novo();
   b[0] = 0;
   if (op == PC_TRI_TEMPO) snprintf(b, 512, "%d min", perfil_regra(ajPenParentProfile(), PR_TEMPO));   // a peca tira o " min" e escreve por extenso
-  else if (op >= AJ_N) ;
+  else if (op == PC_TRI_ALVO) { const ContaPerfil *p = perfis_item(ajPenParentProfile()); snprintf(b, 512, "%s", p && p->nome[0] ? p->nome : i18n("Perfil em uso")); }
+  else if (op >= AJ_N) { }
   else if (OPCOES[op].tipo == OP_ESCOLHA || OPCOES[op].tipo == OP_NUMERO) uxValorTexto(op, pcAlvo(op), b, 512);
   else pgValorDe(op, b, 512);
   return b;
@@ -278,6 +279,11 @@ static void pcArea(const char *d, unsigned c, float o) {   // preenchida: 4 linh
 static int pcAchar(const char *nome) {
   int i;
   for (i = 0; nome && nome[0] && i < (int)(sizeof PECAS / sizeof *PECAS); i++) if (!strcmp(PECAS[i].nome, nome)) return i + 1;
+  return 0;
+}
+static int pcParental(int pin) {
+  int i;
+  for (i = 0; i < (int)(sizeof PECAS / sizeof *PECAS); i++) if (PECAS[i].pintar == (pin ? pc_pin : pc_limites)) return i + 1;
   return 0;
 }
 // A peca do menu a que o item pertence; num submenu de grupos, a do primeiro grupo que aparece.

@@ -1053,7 +1053,7 @@ static void pgMontarInsp(void) {
     if (l->item >= 0 && TELA[l->item].tipo != IT_MAIS && TELA[l->item].tipo != IT_OPC) pgPecaPor(&novo.e, l->item, -1);
     else if (l->item >= 0 && TELA[l->item].tipo == IT_MAIS) novo.e.opFoco = -1;
     else if (l->item < 0 && l->op > -60) {
-      novo.e.peca = (short)pcAchar(l->op == -20 || (i >= 0 && i < TRI_P_PERFIL) ? "pin" : "limites"); novo.e.menu = -1;
+      novo.e.peca = (short)pcParental(l->op == -20 || (i >= 0 && i < TRI_P_PERFIL)); novo.e.menu = -1;
       novo.e.opFoco = i >= 0 && i < TRI_P_N ? PAR[i] : -1;
       if (r2Vale()) novo.e.H = PV_HP;
     }
