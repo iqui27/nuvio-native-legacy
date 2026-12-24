@@ -1663,6 +1663,134 @@
     "type": "number",
     "value": 25
   },
+  "aj-peca-00a4dc": {
+    "type": "color",
+    "value": "#00A4DC"
+  },
+  "aj-peca-00e054": {
+    "type": "color",
+    "value": "#00E054"
+  },
+  "aj-peca-01b4e4": {
+    "type": "color",
+    "value": "#01B4E4"
+  },
+  "aj-peca-04bf8a": {
+    "type": "color",
+    "value": "#04BF8A"
+  },
+  "aj-peca-0c0e14": {
+    "type": "color",
+    "value": "#0C0E14"
+  },
+  "aj-peca-101116": {
+    "type": "color",
+    "value": "#101116"
+  },
+  "aj-peca-1276ce": {
+    "type": "color",
+    "value": "#1276CE"
+  },
+  "aj-peca-218649": {
+    "type": "color",
+    "value": "#218649"
+  },
+  "aj-peca-26272e": {
+    "type": "color",
+    "value": "#26272E"
+  },
+  "aj-peca-4284ca": {
+    "type": "color",
+    "value": "#4284CA"
+  },
+  "aj-peca-52b54b": {
+    "type": "color",
+    "value": "#52B54B"
+  },
+  "aj-peca-5c6270": {
+    "type": "color",
+    "value": "#5C6270"
+  },
+  "aj-peca-85878e": {
+    "type": "color",
+    "value": "#85878E"
+  },
+  "aj-peca-8a8c93": {
+    "type": "color",
+    "value": "#8A8C93"
+  },
+  "aj-peca-8c7f6a": {
+    "type": "color",
+    "value": "#8C7F6A"
+  },
+  "aj-peca-8fb8ff": {
+    "type": "color",
+    "value": "#8FB8FF"
+  },
+  "aj-peca-9b54c8": {
+    "type": "color",
+    "value": "#9B54C8"
+  },
+  "aj-peca-9b8cff": {
+    "type": "color",
+    "value": "#9B8CFF"
+  },
+  "aj-peca-b79cff": {
+    "type": "color",
+    "value": "#B79CFF"
+  },
+  "aj-peca-b85a09": {
+    "type": "color",
+    "value": "#B85A09"
+  },
+  "aj-peca-b8d995": {
+    "type": "color",
+    "value": "#B8D995"
+  },
+  "aj-peca-c8a24b": {
+    "type": "color",
+    "value": "#C8A24B"
+  },
+  "aj-peca-e8e8e8": {
+    "type": "color",
+    "value": "#E8E8E8"
+  },
+  "aj-peca-ed1c24": {
+    "type": "color",
+    "value": "#ED1C24"
+  },
+  "aj-peca-f0905a": {
+    "type": "color",
+    "value": "#F0905A"
+  },
+  "aj-peca-f5c518": {
+    "type": "color",
+    "value": "#F5C518"
+  },
+  "aj-peca-f7c600": {
+    "type": "color",
+    "value": "#F7C600"
+  },
+  "aj-peca-fa320a": {
+    "type": "color",
+    "value": "#FA320A"
+  },
+  "aj-peca-fac333": {
+    "type": "color",
+    "value": "#FAC333"
+  },
+  "aj-peca-ffcc00": {
+    "type": "color",
+    "value": "#FFCC00"
+  },
+  "aj-peca-fundo-1": {
+    "type": "color",
+    "value": "#202128"
+  },
+  "aj-peca-fundo-2": {
+    "type": "color",
+    "value": "#121317"
+  },
   "motion-aj-foco-w": {
     "type": "number",
     "value": 40

@@ -101,7 +101,7 @@ search-check settings share-2 shopping-bag shrink sigma skip-forward speaker spl
 star-off sun sun-medium swords tags text text-cursor ticket timer timer-reset trash-2 tv-minimal
 unfold-horizontal unfold-vertical ungroup user user-check user-minus user-round-check user-round-cog
 user-round-x user-search user-x video-off volleyball wallpaper waves waypoints weight wrench zap-off
-zoom-in zoom-out
+zoom-in zoom-out sofa
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e

@@ -879,6 +879,14 @@ static void pgFocarPrimeira(void) {
 }
 
 // --- O INSPETOR ------------------------------------------------------------------------
+#include "ajustes_pecas.inc"
+// Na rodada 2 a previa e a peca do menu, com a parte da funcao em foco contornada.
+static void pgPecaPor(PvEst *e, int item, int op) {
+  int menu = -1, p = pcDoItem(item, &menu);
+  if (!r2Ativo() || !p) return;
+  e->peca = (short)p; e->menu = (short)menu; e->opFoco = (short)op;
+  if (r2Vale() && e->H > 300.0f) e->H = PV_HP;
+}
 static void pgPrevia(PvEst *e, int op, int v, float H) {
   int pg = pgPranchaDe(op, v);
   memset(e, 0, sizeof *e);
@@ -889,6 +897,7 @@ static void pgPrevia(PvEst *e, int op, int v, float H) {
   if (ajTipo(op) == AJL_ESC || ajTipo(op) == AJL_NUM) uxValorTexto(op, v, e->val, sizeof e->val);
   else if (ajTipo(op) != AJL_TOG) pgValorDe(op, e->val, sizeof e->val);
   snprintf(e->rot, sizeof e->rot, "%s", pgRotulo(op));
+  if (r2Ativo()) { int i; for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == op) { pgPecaPor(e, i, op); break; } }
 }
 // "Vale para" com as palavras das pranchas: as chaves de sempre, para traduzir.
 static const char *pgEscopo(const char *e) {
@@ -1037,6 +1046,18 @@ static void pgMontarInsp(void) {
   if (pgLista() && !pgV.util) novo.nDesc = pgQuebrar(TXT_VOD_21R, desc, triU(1380), novo.desc, 2);
   else novo.nDesc = pgQuebrar(est21 ? TXT_VOD_23M : TXT_VOD_21R, desc, est21 ? fminf(824.0f, w) : fminf(780.0f, w), novo.desc, novo.nota ? 2 : novo.aviso[0] ? 4 : est21 ? 5 : pgV.util == TRI_U_DIAG ? 3 : r2Vale() ? 4 : 2);
   novo.e.rot[sizeof novo.e.rot - 1] = 0;
+  if (r2Ativo() && novo.e.H > 0) {   // menus, "Mais N opções", Controle parental e Diagnostico
+    static const short PAR[TRI_P_N] = { [TRI_P_INFANTIL] = PC_TRI_INFANTIL, [TRI_P_TRAVAR] = PC_TRI_TRAVA, [TRI_P_PIN] = PC_TRI_PIN, [TRI_P_REMOVER_PIN] = PC_TRI_PIN_REM, [TRI_P_PERFIL] = PC_TRI_ALVO,
+      [TRI_P_TEMPO] = PC_TRI_TEMPO, [TRI_P_IDADE] = PC_TRI_CLASSE, [TRI_P_BUSCA] = PC_TRI_BUSCA, [TRI_P_COMPRAS] = PC_TRI_COMPRAS, [TRI_P_FILMES] = PC_TRI_FILMES };
+    int i = -40 - l->op;
+    if (l->item >= 0 && TELA[l->item].tipo != IT_MAIS && TELA[l->item].tipo != IT_OPC) pgPecaPor(&novo.e, l->item, -1);
+    else if (l->item >= 0 && TELA[l->item].tipo == IT_MAIS) novo.e.opFoco = -1;
+    else if (l->item < 0 && l->op > -60) {
+      novo.e.peca = (short)pcAchar(l->op == -20 || (i >= 0 && i < TRI_P_PERFIL) ? "pin" : "limites"); novo.e.menu = -1;
+      novo.e.opFoco = i >= 0 && i < TRI_P_N ? PAR[i] : -1;
+      if (r2Vale()) novo.e.H = PV_HP;
+    }
+  }
   novo.pv = pvChaveDe(&novo.e);
   // O mesmo item com outro texto (um ajuste ligado) tambem funde; o que ficou igual nao pisca,
   // e a leitura que muda sozinha (progresso) troca direto.
@@ -2082,7 +2103,7 @@ static void pgAtualizar(float dt) {
     if (!ed && pgEdT <= 0 && pgEdA <= 0 && pgInA >= 1) pgEdOp = -1;
     if (!pgDest || red) { pgLargT = (float)pgLargAlvo(); pgLargV = 0; }
     else if (pgLargT != (float)pgLargAlvo()) pgLargT = pgMola(&pgLargV, pgLargT, (float)pgLargAlvo(), dt, PG_W); }
-  { float h = pgI.est21 ? PV_H21 : PV_HN1;
+  { float h = pgI.e.peca && r2Vale() ? PV_HP : pgI.est21 ? PV_H21 : PV_HN1;
     if (red || dt <= 0 || pgListaA <= 0.01f) { pgQuadroH = h; pgQuadroV = 0; }
     else if (pgQuadroH != h) { pgQuadroH = anim_mola2(&pgQuadroV, pgQuadroH, h, dt, PG_W); if (fabsf(pgQuadroH - h) < 0.2f && fabsf(pgQuadroV) < 4) { pgQuadroH = h; pgQuadroV = 0; } } }
   // A previa pedida.
@@ -2124,6 +2145,14 @@ static void pgPreparar(void) {
     }
   }
   if (!pgDest) pgRaizPreparar();
+  // As pecas vivas: a mesma miniatura repintada a cada dois quadros; oito voltas sem
+  // tecla e param na fase 0,3.
+  { static float feito = -1;
+    float t = fminf(pgFocoT, 8.3f * 2.4f), f = ajustes_animacoes_reduzidas() || gfx_efeitos_leves() ? 0.3f : fmodf(t, 2.4f) / 2.4f;
+    PvCena *c = &pvCena[pgPvC];
+    if (pgPvTem && c->pronta && c->peca && PECAS[c->peca - 1].viva && c->chave == pgPvChave && pgPvK >= 1 && !c->faltas && fabsf(f - feito) > 0.001f && (pgQuadros & 1)) {
+      pcFase = feito = f; c->pronta = 0; pvPreparar(c, &pgPvE, pgPvChave);
+    } else if (!c->peca || !PECAS[c->peca - 1].viva) { pcFase = 0.3f; feito = -1; } }
 }
 static int pgTeclaReter(const SDL_Event *e) {
   SDL_Keycode k;

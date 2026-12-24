@@ -1078,6 +1078,9 @@ IGNORAR_POR_ARQUIVO = {
     },
     # Nome da peca do inspetor (GRU/SUB, spec do Fluxo 08), nunca desenhado.
     "src/ajustes_ux_tela.inc": {"destaque"},
+    # Pecas do inspetor: nomes de exemplo, pedaco comparado com pcTem() e nomes de peca.
+    "src/ajustes_pecas_dados.inc": {"BR| Três 4K", "Téo", "Sólid", "destaque"},
+    "src/ajustes_tri_pagina.inc": {"pin", "limites"},
     # Caminhos do Guia: cada trecho entre "›" passa por i18n() sozinho (guiaOnde, gtOnde).
     "src/ajustes_ux_guia_dados.inc": {
         "Ajustes › Fontes e add-ons › Add-ons", "Ajustes › Fontes e add-ons › Debrid",
