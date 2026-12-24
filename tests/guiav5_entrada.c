@@ -87,7 +87,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 4; i++) { focus = C[i]; tecla(SDLK_RETURN); assert(credential_field == C[i] && focus == 110 && edit < 0 && !teclado_aberto()); }
     draft.user[0] = 0; focus = 1; tecla(SDLK_RETURN); tecla(SDLK_RETURN); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); assert(!strcmp(draft.user, "qw") && !teclado_aberto());
     // Symbols and accents: every character an M3U link needs, and accented capitals.
-    draft.user[0] = 0; focus = 141; tecla(SDLK_RETURN); foto("s02s-simbolos"); alcanca("simbolos", 110);
+    draft.user[0] = 0; focus = 141; tecla(SDLK_RETURN); foto("s02s-simbolos"); alcanca("simbolos", 110); credential_field = 1; draft.user[0] = 0;
     { static const int S[] = { 112, 113, 114, 110, 111, 115 }; for (int i = 0; i < 6; i++) { focus = S[i]; tecla(SDLK_RETURN); } }
     assert(!strcmp(draft.user, "?=&-_%")); draft.user[0] = 0;
     // Next walks the fields and ends on Test; a bad address goes back to http:// (S-22).
