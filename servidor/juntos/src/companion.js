@@ -6,6 +6,8 @@ import { ICONES_PWA } from "./icones-pwa.js";
 import { JS_NOVO } from "./companion-novo.js";
 import { CSS_NOVO } from "./companion-novo-css.js";
 import { FONTES_NOVO } from "./companion-novo-fontes.js";
+import { JS_FUNCOES } from "./companion-novo-funcoes.js";
+import { LIBS } from "./companion-libs.js";
 
 const TEXTOS = {
   pt: {
@@ -1809,6 +1811,7 @@ function tratarMensagemWs(m) {
     render();
     return;
   }
+  if (m.t === "cofre") { if (typeof nRecebeCofre === "function") nRecebeCofre(m); return; }
   if (m.t === "recusado") {
     if (m.motivo === "revogado" || m.motivo === "recusado_tv") {
       desconectarLocal(m.motivo === "recusado_tv" ? T.recusadoTv : T.revogado);
@@ -3273,7 +3276,7 @@ document.addEventListener("click", async (ev) => {
     return;
   }
   if (act === "ir-parear") { st.tab = "controle"; render(); return; }
-  if (act === "usar-novo-codigo") { sairDaTv(); st.codigoForm = fmtCod(CODIGO_URL); render(); return; }
+  if (act === "usar-novo-codigo") { const c = st.codigoUrl || CODIGO_URL; sairDaTv(); st.codigoForm = fmtCod(c); render(); return; }
   if (act === "manter-tv") {
     limparCodigoDaUrl();
     st.substituirConfirmado = true;
@@ -3472,7 +3475,7 @@ window.addEventListener?.("online", () => {
   if (st.cred && st.wsStatus === "offline") renovarSessao().then((ok) => { if (ok) conectarWs(); });
 });
 
-${novo ? JS_NOVO : ""}
+${novo ? JS_NOVO + JS_FUNCOES : ""}
 (async function iniciar() {
   render();
   // Guarda a pagina para abrir sem rede, mesmo sem avisos ligados.
@@ -3540,6 +3543,12 @@ export function respostaCompanion(req, url, env = {}) {
   if (Object.hasOwn(ICONES_PWA, rota)) {
     return new Response(Uint8Array.from(atob(ICONES_PWA[rota]), (c) => c.charCodeAt(0)), {
       headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" },
+    });
+  }
+
+  if (Object.hasOwn(LIBS, rota)) {
+    return new Response(LIBS[rota], {
+      headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=604800", "x-content-type-options": "nosniff" },
     });
   }
 

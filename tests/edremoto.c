@@ -143,6 +143,20 @@ int main(void) {
     puts("ok   Auto-commit mode persists across restart and encerrar() locks code");
   }
 
+  // 6. Renomear ou ocultar nao tira o canal do lugar; so a ordem explicita conta
+  {
+    char ids[8][96];
+    assert(edremoto_aplicar_lote("{\"edits\":[{\"id\":\"solto\",\"nome\":\"Solto\"}]}", 1) == 0);   // sem sessao
+    char cod[16]; time_t exp = 0;
+    assert(edremoto_gerar_codigo(cod, sizeof cod, &exp) == 1);
+    assert(edremoto_aplicar_lote("{\"edits\":[{\"id\":\"solto\",\"nome\":\"Solto\"}]}", 1) == 1);
+    assert(edremoto_ordem(ids, 8) == 3);
+    assert(edremoto_aplicar_lote("{\"ordem\":[\"solto\"]}", 1) == 1);
+    assert(edremoto_ordem(ids, 8) == 4 && !strcmp(ids[0], "solto") && !strcmp(ids[1], "ch3"));
+    edremoto_encerrar();
+    puts("ok   Rename and hide keep the channel in place");
+  }
+
   printf("edremoto: PASS\n");
   return 0;
 }
