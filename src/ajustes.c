@@ -15449,6 +15449,24 @@ void ajustes_teste_cena_desenhar(int op, float t, float x, float y, float w) {
   ajCenaGerada(uxSecaoDe(op), op, x, y, w);
   ajcTesteT = -1.0f;
 }
+// Every CENAS entry with its first, middle and last value (tests, contact sheets).
+// Returns -1 past the end, 0 when the step repeats a value.
+static PvEst testeCena2;
+int ajustes_teste_cenas2(int i, int passo, char *nome, int nn) {
+  int op, k, n, v;
+  if (i < 0 || i >= (int)(sizeof CENAS / sizeof *CENAS)) return -1;
+  op = CENAS[i].op;
+  snprintf(nome, (size_t)nn, "%s", PECAS[CENAS[i].peca - 1].nome + 2);
+  n = OPCOES[op].tipo == OP_ESCOLHA ? OPCOES[op].n : 0;
+  v = n ? (passo == 0 ? 0 : passo == 1 ? n / 2 : n - 1) : OPCOES[op].min + (OPCOES[op].max - OPCOES[op].min) * passo / 2;
+  if (n && ((passo == 1 && n < 3) || (passo == 2 && n < 2))) return 0;
+  valor[op] = v;
+  memset(&testeCena2, 0, sizeof testeCena2);
+  for (k = 0; k < AJ_N_TELA; k++) if (TELA[k].tipo == IT_OPC && TELA[k].op == op) testeCena2.menu = (short)k;
+  testeCena2.peca = CENAS[i].peca; testeCena2.op = op; testeCena2.opFoco = (short)op; testeCena2.H = PV_HP;
+  return 1;
+}
+void ajustes_teste_cena2_pintar(void) { pcPintar(&testeCena2); }
 // A cena no relogio de quem testa (t >= 0) em vez do SDL_GetTicks; -1 volta.
 void ajustes_teste_cena_t(float t) { ajcTesteT = t; }
 void ajustes_teste_tema(int tema, int vidro);

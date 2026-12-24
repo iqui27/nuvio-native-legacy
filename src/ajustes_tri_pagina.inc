@@ -884,6 +884,7 @@ static void pgFocarPrimeira(void) {
 static void pgPecaPor(PvEst *e, int item, int op) {
   int menu = -1, p = pcDoItem(item, &menu);
   if (!r2Ativo() || !p) return;
+  { int i; for (i = 0; op >= 0 && i < (int)(sizeof CENAS / sizeof *CENAS); i++) if (CENAS[i].op == op) { p = CENAS[i].peca; break; } }
   e->peca = (short)p; e->menu = (short)menu; e->opFoco = (short)op;
   if (r2Vale() && e->H > 300.0f) e->H = PV_HP;
 }

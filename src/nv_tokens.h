@@ -218,6 +218,8 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_AJ_PECA_FFCC00             0xFFCC00FFu  // $aj-peca-ffcc00
 #define NV_C_AJ_PECA_FUNDO_1            0x222228FFu  // $aj-peca-fundo-1
 #define NV_C_AJ_PECA_FUNDO_2            0x131318FFu  // $aj-peca-fundo-2
+#define NV_C_AJ_PECA_LEGENDA_AMARELA    0xFFDE30FFu  // $aj-peca-legenda-amarela
+#define NV_C_AJ_PECA_LEGENDA_PRETA      0x121212FFu  // $aj-peca-legenda-preta
 #define NV_C_AMBER                      0xE8A84BFFu  // $amber
 #define NV_C_AV_ACCENT_0                0x5642EDFFu  // $av-accent-0
 #define NV_C_AV_ACCENT_1                0x0684DBFFu  // $av-accent-1

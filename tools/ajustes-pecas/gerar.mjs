@@ -136,7 +136,7 @@ const ev = (n, env) => {
 const ou = (a, b) => isN(a) && isN(b) ? new Sym(`pcOuN(${N(a)}, ${N(b)})`) : a instanceof Tab ? Object.assign(new Tab(a.o, a.k), { senao: b }) : a instanceof Raw && typeof b == 'string' ? Object.assign(new Raw(a.c), { senao: b }) : erro('ou', a);
 // --- texto: cada pedaco constante com letras passa por i18n(), sem as bordas ---
 // Nomes, siglas e enderecos de exemplo: iguais em todo idioma.
-const PROPRIOS = new Set(["0 ms", "12 dp", "126 dp", "18 GB", "2 GB", "62 GB", "8 GB", "4K Dolby Vision", "4K Remux", "4K TrueHD 7.1", "4K WEB-DL", "4K · 24 fps", "8K AV1", "480p · 300 MB", "9:20 PM", "AD", "PM", "RD", "TB", "AIOMetadata", "Aa", "Andor", "Atmos", "DD+", "DUAL", "PT-BR", "Duna.2.1080p.", "Duna.2.2160p.", "Duna.2.2160p.HDR.x265", "Duna.2.720p.WEBRip", "Ebert", "HDR10", "IMDb 8,5", "IMDb 8,5 · RT 92%", "IMDb 9,1", "Inter", "Legendary", "Lttrbxd", "MAC", "MAL", "Meta", "Meta ★", "NAS", "RT", "RT 92%", "TMDB 8,2", "TMDB 8,9", "TrueHD", "TrueHD 7.1", "Téo", "WEB-DL", "Warner Bros.", "We have to go back.", "http://servidor:porta", "http://…/guia.xml", "http://…/lista.m3u", "https://…", "portal.exemplo.tv:8080", "duna", "DUAL|PT-BR", "[RD+] Duna 2 | WEB 2160p", "BR| Um HD", "BR| Dois FHD", "BR| Três 4K", "BR| Quatro HD"]);
+const PROPRIOS = new Set(["English", "21:20", "ES", "FR", "EN", "P2P", "0 ms", "12 dp", "126 dp", "18 GB", "2 GB", "62 GB", "8 GB", "4K Dolby Vision", "4K Remux", "4K TrueHD 7.1", "4K WEB-DL", "4K · 24 fps", "8K AV1", "480p · 300 MB", "9:20 PM", "AD", "PM", "RD", "TB", "AIOMetadata", "Aa", "Andor", "Atmos", "DD+", "DUAL", "PT-BR", "Duna.2.1080p.", "Duna.2.2160p.", "Duna.2.2160p.HDR.x265", "Duna.2.720p.WEBRip", "Ebert", "HDR10", "IMDb 8,5", "IMDb 8,5 · RT 92%", "IMDb 9,1", "Inter", "Legendary", "Lttrbxd", "MAC", "MAL", "Meta", "Meta ★", "NAS", "RT", "RT 92%", "TMDB 8,2", "TMDB 8,9", "TrueHD", "TrueHD 7.1", "Téo", "WEB-DL", "Warner Bros.", "We have to go back.", "http://servidor:porta", "http://…/guia.xml", "http://…/lista.m3u", "https://…", "portal.exemplo.tv:8080", "duna", "DUAL|PT-BR", "[RD+] Duna 2 | WEB 2160p", "BR| Um HD", "BR| Dois FHD", "BR| Três 4K", "BR| Quatro HD"]);
 const lit = s => { if (PROPRIOS.has(s)) return cs(s); if (!/[A-Za-zÀ-ú]{2}/.test(s)) return cs(s); const m = s.match(/^([^A-Za-zÀ-ú0-9\[\\(+-]*)(.*?)([\s:·]*)$/s); if (PROPRIOS.has(m[2])) return cs(s); return m[1] || m[3] ? `pcJ(3, ${cs(m[1])}, i18n(${cs(m[2])}), ${cs(m[3])})` : `i18n(${cs(s)})`; };
 const S = v => typeof v == 'number' ? cs(String(v)) : typeof v == 'string' ? lit(v) : v instanceof Raw ? (v.senao ? `pcOuS(${v.c.replace(/^pcR/, 'pcX')}, ${lit(v.senao)})` : v.c.replace(/^pcR/, 'pcX')) : v instanceof Cond ? `(${v.c} ? ${S(v.a)} : ${S(v.b)})` : v instanceof Str ? `pcJ(${v.p.length}, ${v.p.map(S).join(', ')})` : erro('texto', v);
 // Toda cor sai por token: 0xRRGGBBAA >> 8.
@@ -179,8 +179,8 @@ const G = {
   parseInt: nat(a => aberto(a) ? new Sym(`pcInt(${a.c})`) : parseInt(a)),
   String: nat(a => aberto(a) ? a : String(a)),
 };
-const base = fs.readFileSync(path.join(DIR, '0-base.js'), 'utf8'), arqs = fs.readdirSync(DIR).filter(f => /^[1-6]-.*\.js$/.test(f)).sort();
-const top = src => { for (const s of acorn.parse(src, { ecmaVersion: 'latest' }).body) { if (s.type == 'VariableDeclaration') for (const d of s.declarations) G[d.id.name] = ev(d.init, G); else if (s.type == 'ExpressionStatement') { const e = s.expression; const l = e.type == 'AssignmentExpression' ? [e] : e.expressions; for (const q of l) G.PECA[q.left.property.name] = ev(q.right, G); } else if (s.type == 'FunctionDeclaration'); else erro('topo', s.type); } };
+const base = fs.readFileSync(path.join(DIR, '0-base.js'), 'utf8'), arqs = fs.readdirSync(DIR).filter(f => /^([1-6]|9)-.*\.js$/.test(f)).sort();
+const top = src => { for (const s of acorn.parse(src, { ecmaVersion: 'latest' }).body) { if (s.type == 'VariableDeclaration') for (const d of s.declarations) G[d.id.name] = ev(d.init, G); else if (s.type == 'ExpressionStatement') { const e = s.expression; if (e.type == 'CallExpression') { ev(e, G); continue; } const l = e.type == 'AssignmentExpression' ? [e] : e.expressions; for (const q of l) G.PECA[q.left.property.name] = ev(q.right, G); } else if (s.type == 'FunctionDeclaration'); else erro('topo', s.type); } };
 temps = []; cache = new Map();
 top(base);
 Object.assign(G, {
@@ -210,6 +210,7 @@ for (const n of nomes) {
   out.push(`static void pc_${n}(void) {`, corpo, '}');
 }
 out.push('static const struct { const char *nome; void (*pintar)(void); int viva; } PECAS[] = {', ...nomes.map(n => `  { "${n}", pc_${n}, ${vivas.includes(n) ? 1 : 0} },`), '};', '');
+out.push('// A cena propria de uma opcao: vale no lugar da peca do menu quando ela esta em foco.', 'static const struct { short op, peca; } CENAS[] = {', ...nomes.map((n, i) => n.startsWith('c_') && VAL[n.slice(2)] ? `  { ${op(n.slice(2))}, ${i + 1} },` : '').filter(Boolean), '};');
 for (const n of Object.keys(G.EMB)) {
   temps = []; cache = new Map();
   const o = [];

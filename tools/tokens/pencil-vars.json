@@ -1795,6 +1795,14 @@
     "type": "color",
     "value": "#121216"
   },
+  "aj-peca-legenda-amarela": {
+    "type": "color",
+    "value": "#FFDE30"
+  },
+  "aj-peca-legenda-preta": {
+    "type": "color",
+    "value": "#121212"
+  },
   "aj-peca-fundo-1": {
     "type": "color",
     "value": "#222228"
