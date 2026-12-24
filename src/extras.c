@@ -401,6 +401,7 @@ static int heroTrailerSerie;
 static long heroTrailerTmdb;
 // Trailer audio the cached ranking was made for: a change refetches.
 static char heroTrailerAudio[16];
+static char heroTrailerDirecao[96];   // credits.crew do mesmo corpo
 static unsigned long heroTrailerGer, heroTrailerExecutada;
 static int heroTrailerVivo, heroTrailerFio;
 static int heroTrailerTentativas;
@@ -2676,6 +2677,17 @@ void extras_teste_url_hero(char *dst, unsigned cap, int serie, long id, const ch
 }
 #endif
 
+// Quem dirigiu, dos creditos que a ficha do TMDB ja traz (urlFicha).
+static void direcaoDaFicha(const char *corpo, char *dst, size_t cap) {
+  const char *b = ajustes_tmdb_ficha() ? strstr(corpo, "\"credits\"") : NULL;
+  dst[0] = 0;
+  b = b ? strchr(b, '{') : NULL;
+  for (const char *c = b ? js_array(b, js_fim(b), "crew") : NULL; c; c = js_prox(js_fim(c))) {
+    char job[40] = "";
+    js_texto(c, js_fim(c), "job", job, sizeof job);
+    if (!strcmp(job, "Director")) { js_texto(c, js_fim(c), "name", dst, cap); return; }
+  }
+}
 static void *lacoHeroTrailer(void *ignorado) {
   (void)ignorado;
   for (;;) {
@@ -2685,6 +2697,7 @@ static void *lacoHeroTrailer(void *ignorado) {
     unsigned long ger;
     HeroTrailer encontrados[EX_TRAILER_MAX];
     int n = 0;
+    char direcao[sizeof heroTrailerDirecao] = "";
     pthread_mutex_lock(&heroTrailerTrava);
     while (heroTrailerExecutada == heroTrailerGer)
       pthread_cond_wait(&heroTrailerCv, &heroTrailerTrava);
@@ -2723,6 +2736,7 @@ static void *lacoHeroTrailer(void *ignorado) {
               if (comOriginal) { free(corpo); corpo = comOriginal; }
             }
             n = parsearHeroVideos(corpo, serie, desc_tmdb_idioma(), encontrados);
+            direcaoDaFicha(corpo, direcao, sizeof direcao);
             free(corpo);
           } }
       }
@@ -2736,6 +2750,7 @@ static void *lacoHeroTrailer(void *ignorado) {
       int i;
       nHeroTrailer = n;
       for (i = 0; i < n; i++) heroTrailer[i] = encontrados[i];
+      snprintf(heroTrailerDirecao, sizeof heroTrailerDirecao, "%s", direcao);
       heroTrailerVivo = 0;
     }
     pthread_mutex_unlock(&heroTrailerTrava);
@@ -2798,6 +2813,21 @@ int extras_hero_trailer_obter(const char *imdb, char *dst, unsigned cap) {
   }
   pthread_mutex_unlock(&heroTrailerTrava);
   return ok;
+}
+
+int extras_hero_trailer_ficha(const char *imdb, char *direcao, unsigned cap) {
+  char id[24];
+  int n = -1;
+  if (direcao && cap) direcao[0] = 0;
+  normalizarHeroId(imdb, id, sizeof id);
+  if (!id[0]) return -1;
+  pthread_mutex_lock(&heroTrailerTrava);
+  if (!strcmp(heroTrailerPedido, id) && !heroTrailerVivo && heroTrailerExecutada == heroTrailerGer) {
+    n = nHeroTrailer;
+    if (direcao && cap) snprintf(direcao, cap, "%s", heroTrailerDirecao);
+  }
+  pthread_mutex_unlock(&heroTrailerTrava);
+  return n;
 }
 
 int extras_hero_trailer_idioma_preferido(const char *imdb) {

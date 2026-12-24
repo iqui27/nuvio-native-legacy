@@ -20,7 +20,7 @@ code = r'''
 #include <string.h>
 #define VT_UI_MAX 32
 #define VT_LAY_FLUXO 2
-typedef struct { char imdb[64], tipo[8]; long tmdb; int year; } CatItem;
+typedef struct { char imdb[64], tipo[8]; long tmdb; int year, nota; } CatItem;
 typedef struct { char id[64], tipo[8]; long tmdb; } VtChave;
 static CatItem items[VT_UI_MAX];
 static int n, done, lay=VT_LAY_FLUXO, foco, focoLembrado=-1;
@@ -37,6 +37,9 @@ static int itemDaLista(int i, CatItem *out) { if(i<0 || i>=n) return 0; *out=ite
 static int viewItem(int i, CatItem *out) { return itemDaLista(i<orderN?order[i]:i,out); }
 static int yearOf(const CatItem *it) { return it->year; }
 static void ctxhold_cancelar(int *p) { (void)p; }
+static int cpPorNota(void) { return 0; }
+static int cpAtivo(void) { return 0; }
+static int imdbnota_obter(const char *id, int nota, int serie) { (void)id; (void)serie; return nota; }
 static int precisaMontar(int count) { return celLay!=lay || celN!=count; }
 '''
 code += '\n'.join(function(f) for f in ('guardarChave','mesmaChave','lembrarFoco','ordenar'))

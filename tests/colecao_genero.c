@@ -142,11 +142,20 @@ int main(void) {
   assert(!strcmp(fontes[0].genre, "Action"));
   SDL_Event e = {0}; e.type = SDL_KEYDOWN;
   tabFocus = 0; e.key.keysym.sym = SDLK_UP; vertudo_evento(&e);
-  assert(tabFocus == 3);
+  assert(tabFocus == 1 && cp.topo == CP_EXIB);
+  e.key.keysym.sym = SDLK_LEFT; vertudo_evento(&e);
+  assert(cp.topo == CP_GENERO);
+  // OK abre a lateral com os generos, no atual; subir ate o topo e "Todos".
   e.key.keysym.sym = SDLK_RETURN; vertudo_evento(&e);
+  assert(cp.lat == CP_LAT_GENEROS && tabFocus == 4 && cp.nGen == 3 && cp.gen[cp.latFoco] == 1);
+  e.key.keysym.sym = SDLK_UP; vertudo_evento(&e); vertudo_evento(&e);
+  assert(cp.latFoco == 0 && !strcmp(openedGenre, "Comedy"));
+  cpLatFechar(1);
   assert(genSel == -1 && openedGenre[0] == 0);
-  e.key.keysym.sym = SDLK_DOWN; vertudo_evento(&e);
-  assert(tabFocus == 0);
+  assert(tabFocus == 0 && cp.lat == CP_LAT_NAO);
+  // Voltar desfaz a previa.
+  cpLatAbrir(CP_LAT_GENEROS); cpLatMostrar(2); assert(!strcmp(openedGenre, "Comedy"));
+  cpLatFechar(0); assert(genSel == -1 && openedGenre[0] == 0 && cp.topo == CP_GENERO);
   snprintf(fontes[0].genre, sizeof fontes[0].genre, "Custom genre");
   openSource(); assert(!strcmp(openedGenre, "Custom genre"));
   optionsAvailable = 0; openSource();
@@ -191,19 +200,6 @@ int main(void) {
     assert(!strcmp(openedGenre, "None")); // raw "None" kept in URL
     assert(!strcmp(genRotulo(), i18n("Todos"))); // UI renders normalized "Todos"
 
-    // Empty grid must NOT trap focus on DOWN
-    tabFocus = 3; testItemCount = 0;
-    e.key.keysym.sym = SDLK_DOWN; vertudo_evento(&e);
-    assert(tabFocus == 3);
-    testItemCount = 2;
-    vertudo_evento(&e);
-    assert(tabFocus == 0);
-
-    // LEFT at leftmost boundary opens sidebar
-    tabFocus = 3; (void)vertudo_pediu_menu();
-    e.key.keysym.sym = SDLK_LEFT; vertudo_evento(&e);
-    assert(vertudo_pediu_menu());
-
     // Single required option hides chip while still passing required value
     singleNone = 1;
     vertudo_colecao(&pasta);
@@ -216,6 +212,19 @@ int main(void) {
     assert(!collection && genTem() && genSel == -1);
     tabFocus = 3; e.key.keysym.sym = SDLK_RETURN; vertudo_evento(&e);
     assert(genSel == 0 && !strcmp(openedGenre, "Action"));
+
+    // Empty grid must NOT trap focus on DOWN
+    tabFocus = 3; testItemCount = 0;
+    e.key.keysym.sym = SDLK_DOWN; vertudo_evento(&e);
+    assert(tabFocus == 3);
+    testItemCount = 2;
+    vertudo_evento(&e);
+    assert(tabFocus == 0);
+
+    // LEFT at leftmost boundary opens sidebar
+    tabFocus = 3; genSel = -1; (void)vertudo_pediu_menu();
+    e.key.keysym.sym = SDLK_LEFT; vertudo_evento(&e);
+    assert(vertudo_pediu_menu());
   }
   // URLs com o mesmo prefixo de 299 bytes identificam manifestos distintos.
   char baseLonga[368] = "https://long.example/", outraBase[368];

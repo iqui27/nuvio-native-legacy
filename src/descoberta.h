@@ -301,7 +301,8 @@ int desc_estudio_total(long tmdbId, int rede, int serie);
 // [limite,limite+extraN).
 // 1 = terminou nesta sessao (erro distingue falha de lista vazia); 0 = pedido
 // invalido ou de sessao antiga. Quem chama possui fonte/base/buffers.
-typedef struct { int n, extraN, erro, pagina, mais; } DescColecaoResultado;
+// `total` = titulos distintos lidos; e o tamanho da lista quando `mais` e 0.
+typedef struct { int n, extraN, erro, pagina, mais, total; } DescColecaoResultado;
 int desc_colecao_inicial(const ColSource *fonte, const char *base,
                          NvPerfilSessao sessao, CatItem *itens, int limite,
                          DescColecaoResultado *resultado);

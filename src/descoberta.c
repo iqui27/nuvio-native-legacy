@@ -11782,6 +11782,7 @@ int desc_colecao_inicial(const ColSource *fonte, const char *base,
     skip += raw;
   }
   free(ids);
+  r.total = total;
   if (r.erro) r.mais = 0;
   if (!descSessaoAtual()) return 0;
   if (prov == 2 || prov == 4) {

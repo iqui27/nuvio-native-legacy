@@ -13075,6 +13075,7 @@ void app_atualizar(float dt, Uint32 agora) {
       abrirTitulo(&it, 0, 0);
     } }
 
+  vertudo_foco_fora(relogioFoco.ativo || menu_aberto() || ilha_modal_aberto() || senseui_aberto() || central_aberta() || spainel_aberto());
   vertudo_atualizar(dt, agora);
   // O guia publica o fio de carga e bombeia o EPG mesmo fechado — barato, e e
   // o que deixa o zap por CH+/- responder na segunda tecla em vez de na
@@ -13118,6 +13119,12 @@ void app_atualizar(float dt, Uint32 agora) {
     if (idx >= 0 && abrirPorIndice(idx))
       detail_pedir_reproduzir();
   }
+  // Pagina da colecao: o botao Trailer do card e as saidas dos avisos.
+  { int idx = vertudo_pediu_trailer();
+    if (idx >= 0 && abrirPorIndice(idx)) { homeAcaoDet = DETAIL_BARRA_TRAILER; homeAcaoDetEm = agora; } }
+  if (vertudo_pediu_addons()) { addonsui_abrir(); trocarTela(TELA_ADDONS); }
+  { int servico = vertudo_pediu_ajustes();
+    if (servico) { ajustes_abrir_no_servico(servico); abrirTelaFilha(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); } }
   srvsetup_atualizar(agora);
   if (tela == TELA_BIBLIOTECA) srvsetup_ligar_biblioteca();
   APP_TEMPO("menu-e-pos-play");
