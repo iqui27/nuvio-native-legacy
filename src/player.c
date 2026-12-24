@@ -1575,11 +1575,11 @@ void player_episodio_pedido_liberar(void) {
 }
 // A regra mora em prox_indice_seguinte (proximo.h), a mesma do cartao.
 const CatEp *player_proximo_episodio(void) {
-  int ix=idxAtual(),n=cat_n_episodios(ix),i;
-  const CatEp *base=n>0?cat_episodio(ix,0):NULL;
+  int n,i;
+  const CatEp *base=cat_episodios(idxAtual(),&n);
   if(!base)return NULL;
   i=prox_indice_seguinte(base,n,epT,epE);
-  return i>=0?cat_episodio(ix,i):NULL;
+  return i>=0?base+i:NULL;
 }
 // O MOTIVO DO CARTAO DE ERRO (issue #112). O cartao dizia sempre "Nao foi
 // possivel abrir a fonte / Abra Fontes para escolher outra opcao" — e para um

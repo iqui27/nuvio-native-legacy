@@ -13,7 +13,7 @@
 #endif
 
 /* Lossless sparse byte storage; limit covers allocations, excluding allocator
- * overhead and the fixed index itself. This store is not yet used by the view. */
+ * overhead and the fixed index itself. Backs every "Ver tudo" source. */
 #define VT_STORE_MAX VT_ADDON_MAX
 typedef struct {
   size_t bytes;
@@ -68,6 +68,15 @@ static int vt_store_get(const VtStore *s, int index, CatItem *out) {
     pos += 4 + n;
   }
   return 1;
+}
+// Volta a lista aos `n` primeiros (uma pagina que nao coube inteira).
+static inline void vt_store_truncar(VtStore *s, int n) {
+  while (s->n > n) {
+    VtStoreNode *node = s->index[--s->n];
+    s->used -= sizeof *node + node->bytes;
+    NV_VT_STORE_FREE(node);
+    s->index[s->n] = NULL;
+  }
 }
 static void vt_store_free(VtStore *s) {
   for (int i = 0; i < s->n; i++) NV_VT_STORE_FREE(s->index[i]);

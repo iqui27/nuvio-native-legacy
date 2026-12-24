@@ -414,7 +414,19 @@ typedef struct {
   char imdb[24];
 } ArteRegistro;
 static ArteRegistro reg[AR_REG];
-static char regTexto[AR_TEXT_MAX];
+static char *regTexto;           // cresce ate AR_TEXT_MAX (regTextoCabe), sob regTrava
+static uint32_t regTextoCap;
+static int regTextoCabe(size_t precisa) {
+  uint32_t cap = regTextoCap ? regTextoCap : 64u * 1024u;
+  char *novo;
+  if (precisa <= regTextoCap) return 1;
+  while (cap < precisa) cap *= 2u;
+  if (cap > AR_TEXT_MAX) cap = AR_TEXT_MAX;
+  novo = precisa <= cap ? realloc(regTexto, cap) : NULL;
+  if (!novo) return 0;
+  regTexto = novo; regTextoCap = cap;
+  return 1;
+}
 static uint32_t regTextoN;
 static pthread_mutex_t regTrava = PTHREAD_MUTEX_INITIALIZER;
 static int regAvisouCheia, regAvisouTexto, regAvisouUrlLonga;
@@ -468,7 +480,7 @@ int arte_reserva_registrar(const char *url, const char *imdb, int poster) {
     return 0;
   }
   if (!achou) {
-    if (regTextoN + n > AR_TEXT_MAX) {
+    if (regTextoN + n > AR_TEXT_MAX || !regTextoCabe(regTextoN + n)) {
       if (!regAvisouTexto) {
         regAvisouTexto = 1;
         fprintf(stderr, "[tex] reserva addon: arena de URLs cheia (%u bytes), fallback omitido\n", AR_TEXT_MAX);

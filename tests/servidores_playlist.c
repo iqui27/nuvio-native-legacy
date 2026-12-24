@@ -76,6 +76,7 @@ int main(int argc, char **argv) {
     strcpy(vtBase, "servidores");
     for (int page = 0; page < 3; page++) {
       vtPagina = vtPaginaInicial = page * VT_MAX;
+      vt_store_free(&vtAddon);   // como desc_vertudo_abrir
       vtN = vtFim = 0; vtGeracao++;
       if (page == 1) {
         falhaUmaVez = 1;

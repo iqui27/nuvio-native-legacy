@@ -86,6 +86,7 @@ const CatItem *cat_item(int i) { return i == 0 ? &c_catItem : NULL; }
 int cat_n(void) { return 1; }
 int cat_n_episodios(int i) { (void)i; return 0; }
 const CatEp *cat_episodio(int i, int k) { (void)i; (void)k; return NULL; }
+const CatEp *cat_episodios(int i, int *n) { (void)i; *n = 0; return NULL; }
 int cat_ep_indice(int i, int t, int e) { (void)i; (void)t; (void)e; return -1; }
 int cat_indice_titulo(const char *imdb, int p) { (void)imdb; return p; }
 int cat_indice_por_imdb(const char *imdb) { (void)imdb; return 0; }

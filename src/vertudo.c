@@ -574,8 +574,17 @@ static int viewItem(int i,CatItem *out) {if (servidorAtivo) return i >= 0 && i <
 // lista sem mudar seu tamanho. Chaves pequenas evitam guardar outro CatItem.
 typedef struct { char id[64], tipo[16]; long tmdb; } VtChave;
 static VtChave focoChave;
-static VtChave fluxoChaves[VT_UI_MAX];
-static int fluxoChavesN, fluxoPendente;
+static VtChave *fluxoChaves;   // cresce com a lista (fluxoChavesCabe); so na Linha do tempo
+static int fluxoChavesN, fluxoChavesCap, fluxoPendente;
+static int fluxoChavesCabe(int n) {
+  int cap = fluxoChavesCap ? fluxoChavesCap : 128;
+  if (n <= fluxoChavesCap) return 1;
+  while (cap < n) cap *= 2;
+  VtChave *novo = realloc(fluxoChaves, sizeof *novo * (size_t)cap);
+  if (!novo) return 0;
+  fluxoChaves = novo; fluxoChavesCap = cap;
+  return 1;
+}
 static unsigned gradeRevisao, gradePonteiroRevisao;
 static int gradeRevisaoValida, gradePonteiroValido, focoLembrado = -1;
 static void guardarChave(VtChave *chave, const CatItem *it) {
@@ -1164,12 +1173,33 @@ static int celulaAceitaMenu(void) {
   return viewItem(foco, &it);
 }
 static int vistoItem(const CatItem *it) { return cat_visto(it) || desc_filme_visto(it); }
+// Rascunho de contarVistos. Cresce com a lista e fica: a conta se repete a cada
+// 1,5 s com a tela animando, e o vetor cheio eram 1,4 MiB.
+static struct { VcEntrada *ent; char (*ids)[64], (*tipos)[8]; int cap; } vistosRasc;
+static int vistosRascCabe(int n) {
+  int cap = vistosRasc.cap ? vistosRasc.cap : 64;
+  void *p;
+  if (n <= vistosRasc.cap) return 1;
+  while (cap < n) cap *= 2;
+  if (cap > VT_UI_MAX) cap = VT_UI_MAX;
+  // `cap` so sobe com os tres no tamanho novo; um que ja cresceu fica maior.
+  if (!(p = realloc(vistosRasc.ent, sizeof *vistosRasc.ent * (size_t)cap))) return 0;
+  vistosRasc.ent = p;
+  if (!(p = realloc(vistosRasc.ids, sizeof *vistosRasc.ids * (size_t)cap))) return 0;
+  vistosRasc.ids = p;
+  if (!(p = realloc(vistosRasc.tipos, sizeof *vistosRasc.tipos * (size_t)cap))) return 0;
+  vistosRasc.tipos = p;
+  vistosRasc.cap = cap;
+  return 1;
+}
 static void contarVistos(int n) {
-  static VcEntrada ent[VT_UI_MAX];
-  static char ids[VT_UI_MAX][64], tipos[VT_UI_MAX][8];
+  if (n > VT_UI_MAX) n = VT_UI_MAX;
   int ne = 0;
+  if (!vistosRascCabe(n)) return;   // ficam as marcas da conta anterior
+  VcEntrada *ent = vistosRasc.ent;
+  char (*ids)[64] = vistosRasc.ids, (*tipos)[8] = vistosRasc.tipos;
   sagaVistos = 0;
-  for (int i = 0; i < n && i < VT_UI_MAX; i++) {
+  for (int i = 0; i < n; i++) {
     CatItem it;
     int ok = viewItem(i, &it);
     celVisto[i] = ok && vistoItem(&it);
@@ -1369,7 +1399,7 @@ static int atualizarGrade(void) {
       if (viewItem(i, &it) && mesmaChave(&focoChave, &it)) { foco = i; break; }
     }
   }
-  if (lay == VT_LAY_FLUXO && (!gradeRevisaoValida || mudou)) {
+  if (lay == VT_LAY_FLUXO && (!gradeRevisaoValida || mudou) && fluxoChavesCabe(n)) {
     for (int i = 0; i < n; i++) {
       CatItem it;
       guardarChave(&fluxoChaves[i], itemDaLista(i, &it) ? &it : NULL);

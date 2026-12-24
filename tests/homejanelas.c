@@ -56,6 +56,7 @@ void addons_catalogo_chave(const char *id, const char *base, const char *type,
   (void)base; snprintf(dst, size, "%s_%s_%s", id, type, catalogue);
 }
 const CatEp *cat_episodio(int item, int ep) { (void)item; (void)ep; return NULL; }
+const CatEp *cat_episodios(int item, int *n) { (void)item; *n = 0; return NULL; }
 int cat_gravar_cache_se_sessao(const char *d, const char *u, int p, uint64_t s) {
   (void)d; (void)u; (void)p; (void)s; return 1;
 }

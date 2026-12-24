@@ -2723,8 +2723,9 @@ static int episodioPadrao(int *temp, int *epis, int *origem) {
     return 1;
   }
   if (ci && rewatch_ativa(ci->imdb)) {
-    int pct = 0;
-    if (!rewatch_alvo(ci->imdb, cat_episodio(idx, 0), cat_n_episodios(idx), temp, epis, &pct)) return 0;
+    int pct = 0, nEps;
+    const CatEp *eps = cat_episodios(idx, &nEps);
+    if (!rewatch_alvo(ci->imdb, eps, nEps, temp, epis, &pct)) return 0;
     if (origem) *origem = pct ? 2 : 3;
     return 1;
   }

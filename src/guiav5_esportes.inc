@@ -93,7 +93,9 @@ typedef struct {
 static GSStep gs_history[12];
 static int gs_depth;
 
-static EspEvento gs_games[ESP_MAX_EVENTOS], gs_selected;
+/* 1,3 MiB: alocado na primeira coleta de Esportes (gs_collect), antes de gs_n
+ * deixar de ser 0. Toda leitura e guardada por gs_n ou por ids tirados dele. */
+static EspEvento *gs_games, gs_selected;
 static int gs_n, gs_indices[ESP_MAX_FILEIRAS], gs_count, gs_article;
 static Uint32 gs_refresh;
 static int gs_started;
@@ -512,10 +514,11 @@ static void gs_add(const EspEvento *e) {
   if (!gs_accept(e)) return;
   for (int i = 0; i < gs_n; i++)
     if (!strcmp(gs_games[i].id, e->id) && !strcmp(gs_games[i].ligaId, e->ligaId) && !strcmp(gs_games[i].modalidade, e->modalidade)) return;
-  if (gs_n < ESP_MAX_EVENTOS) gs_games[gs_n++] = *e;
+  if (gs_games && gs_n < ESP_MAX_EVENTOS) gs_games[gs_n++] = *e;
 }
 static void gs_collect(void) {
   char selected[100] = "", sport[32] = "", league[80] = "";
+  if (!gs_games) gs_games = calloc(ESP_MAX_EVENTOS, sizeof *gs_games);
   if (strcmp(gs_collection_page, screen)) gs_n = 0;
   int old = focus >= 2200 && focus < 2206 ? gs_page * 3 + focus - 2200 : -1;
   if (old >= 0 && old < gs_n) {
@@ -554,7 +557,7 @@ static void gs_collect(void) {
       for (int i = 0; i < esportes_jogos_seguidos_n(); i++) gs_add(esportes_jogo_seguido(i));
     }
   }
-  qsort(gs_games, (size_t)gs_n, sizeof *gs_games, gs_order);
+  if (gs_n > 1) qsort(gs_games, (size_t)gs_n, sizeof *gs_games, gs_order);
   memset(gs_shelf_n, 0, sizeof gs_shelf_n);
   for (int i = 0; i < gs_n; i++) {
     const EspEvento *e = &gs_games[i];
