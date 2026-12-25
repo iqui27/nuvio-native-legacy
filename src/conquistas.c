@@ -590,7 +590,7 @@ static float canal(Tinta t, int shift) {
 }
 
 static void cor(GfxRect r, float raio, Tinta t, float a) {
-  gfx_cor(r, raio / fminf(r.w, r.h), canal(t, 24), canal(t, 16), canal(t, 8), canal(t, 0) * a);
+  gfx_cor(r, fminf(.5f, raio / r.h), canal(t, 24), canal(t, 16), canal(t, 8), canal(t, 0) * a);
 }
 
 // A linha e branca e a cor entra no desenho: a tinta do foco anda sem rasterizar.

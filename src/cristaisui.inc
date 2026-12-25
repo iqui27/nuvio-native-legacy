@@ -233,18 +233,27 @@ static void ui_placa(GfxRect r, int id, float a) {
   cor(r, 28, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * f);
 }
 
+// Os tres primeiros filmes das sagas do catalogo (caca.c), para o cartao ter
+// cartaz antes de a pessoa abrir a jornada e o TMDB mandar a lista.
+static const struct { long id; const char *imdb[3]; } SAGA_3[] = {
+  {119, {"tt0120737", "tt0167261", "tt0167260"}}, {1241, {"tt0241527", "tt0295297", "tt0304141"}},
+  {10, {"tt0076759", "tt0080684", "tt0086190"}}, {10194, {"tt0114709", "tt0120363", "tt0435761"}},
+  {264, {"tt0088763", "tt0096874", "tt0099088"}}, {2344, {"tt0133093", "tt0234215", "tt0242653"}},
+  {230, {"tt0068646", "tt0071562", "tt0099674"}}, {263, {"tt0372784", "tt0468569", "tt1345836"}}
+};
+
 // Tres cartazes de uma jornada que ainda nao comecou, do que a TV ja conhece.
 static int ui_tres(const char *chave, int previa, int j, char *url, size_t tam) {
   const CqTrilha *tr = cqd_trilha_buscar(chave);
+  CacaFilme f = {0};
+  CatItem arte;
   url[0] = 0;
-  if (previa >= 0 && previa < 3 && j < previas[previa].n) snprintf(url, tam, "%s", previas[previa].poster[j]);
-  else if (tr && j < tr->n) {
-    CacaFilme f = {0};
-    CatItem arte;
-    snprintf(f.imdb, sizeof f.imdb, "%s", tr->p[tr->n > 20 ? tr->n - 1 - j : j].imdb);
-    arte_filme(&f, &arte);
-    snprintf(url, tam, "%s", arte.poster);
-  }
+  if (tr && j < tr->n) snprintf(f.imdb, sizeof f.imdb, "%s", tr->p[tr->n > 20 ? tr->n - 1 - j : j].imdb);
+  else if (!strncmp(chave, "saga:", 5))
+    for (size_t i = 0; i < sizeof SAGA_3 / sizeof *SAGA_3; i++)
+      if (SAGA_3[i].id == atol(chave + 5)) snprintf(f.imdb, sizeof f.imdb, "%s", SAGA_3[i].imdb[j]);
+  if (f.imdb[0]) { arte_filme(&f, &arte); snprintf(url, tam, "%s", arte.poster); }
+  else if (previa >= 0 && previa < 3 && j < previas[previa].n) snprintf(url, tam, "%s", previas[previa].poster[j]);
   return url[0] != 0;
 }
 
@@ -502,7 +511,7 @@ static GfxRect r_rosto(int i) {
 static GfxRect r_papel(int i) { return (GfxRect){1068 + 192 * (float)i, 712, 180, 56}; }
 
 static const char *papel_nome(int tipo) {
-  return i18n(tipo == CACA_DIRECAO ? "Direção" : tipo == CACA_ATUACAO ? "Atuação" : tipo == CACA_MUSICA ? "Música" : "Fotografia");
+  return i18n(tipo == CACA_DIRECAO ? "Diretor" : tipo == CACA_ATUACAO ? "Atuação" : tipo == CACA_MUSICA ? "Música" : "Fotografia");
 }
 
 static void pagina_pessoas(float a) {
