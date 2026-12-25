@@ -3323,12 +3323,13 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   if (gfx_opacidade_grupo <= 0.0f) return;
   // BRILHO DA INTERFACE DO PLAYER: multiplica a cor, nao o alfa (esmaecer.h).
   if (gfx_osd_mult < 0.999f &&
-      (modo == GFX_COR || modo == GFX_TEXTO || modo == GFX_ANEL || modo == GFX_MARCA)) {
+      (modo == GFX_COR || modo == GFX_ANEL || modo == GFX_MARCA)) {
     cr *= gfx_osd_mult; cg *= gfx_osd_mult; cb *= gfx_osd_mult;
   }
   // UI EM HDR (esmaecer.h): o texto pelo uFoco do proprio shader (o RGB dele
   // vem da textura); retangulos de cor e logos pela cor. Arte nao muda.
-  if (modo == GFX_TEXTO) foco = 1.0f - gfx_hdr_ui;
+  // O brilho vai pelo mesmo caminho: a linha sem tinta nao le a cor, e saia mais clara que a vizinha.
+  if (modo == GFX_TEXTO) foco = 1.0f - gfx_hdr_ui * gfx_osd_mult;
   else if (gfx_hdr_ui < 0.999f && (!tex || modo == GFX_MARCA))
     esmaecer_cor_hdr(gfx_hdr_ui, &cr, &cg, &cb, &ca);
   GFX_TR_RECT(r.x, r.y, r.w, r.h);
