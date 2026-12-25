@@ -36,7 +36,7 @@ static void tvPosicionar(void) {
       case L_CAB:
         if (ant >= 0 && tvMesmaFaixa(ant) && ant != L_PESSOA) y += SP_R(16);
         l->w = W; l->h = SP_R(45); break;
-      case L_AVISO: l->w = W; l->h = l->t2[0] ? SP_R(104) : SP_R(64); break;
+      case L_AVISO: l->w = W; l->h = l->ref ? SP_R(l->t2[0] ? 98 : 59) : l->t2[0] ? SP_R(104) : SP_R(64); break;
       case L_RECENTE: case L_LIMPAR:
         l->w = fminf((float)txt_linha(TV_CHIP, l->t1, SP_TINTA, 255).w + SP_R(56), W - 2.0f * pad);
         l->h = SP_R(56); break;
@@ -251,6 +251,11 @@ static void tvLinhaCorpo(int i, float x, float y, float a) {
     return;
   }
   if (l->tipo == L_AVISO) {
+    if (l->ref) {   // o aviso do microfone
+      float h = tvTexto(TXT_G26B, l->t1, x + SP_R(12), y + SP_R(8), r.w - 2.0f * pad, a);
+      tvTexto(TV_DET, l->t2, x + SP_R(12), y + SP_R(18) + h, r.w - 2.0f * pad, SP_A_APOIO * a);
+      return;
+    }
     float h = tvTexto(l->t2[0] ? TV_GRANDE : TV_TIT, l->t1, x + pad, y + SP_R(4), r.w - 2.0f * pad, a);
     tvTexto(TV_DET, l->t2, x + pad, y + SP_R(10) + h, r.w - 2.0f * pad, SP_A_APOIO * a);
     return;
@@ -261,7 +266,9 @@ static void tvLinhaCorpo(int i, float x, float y, float a) {
     TxtLinha t = txt_linha_corta(TV_CHIP, l->t1, 255, 255, 255, 255, r.w - SP_R(40));
     tvLadrilho(r, r.h * .5f, NULL, 0, a * (1.0f - f));
     if (f > .01f) {
+      mot_brilho_s = painel == P_LISTA && i == focoL ? motLin.idade : -1.0f;
       mot_pilula(r, r.h * .5f, f * a);
+      mot_brilho_s = -1.0f;
     }
     txt_desenhar_tom(t, r.x + (r.w - t.w) * .5f, r.y + (r.h - t.h) * .5f, tom, tom, tom, a);
     if (painel == P_LISTA && i == focoL && okPress && !okLongo) {   // solte antes de encher e nao apaga

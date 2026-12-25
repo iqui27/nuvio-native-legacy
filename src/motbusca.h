@@ -8,6 +8,8 @@
 #include "gfx.h"
 #include "layout.h"
 #include "ajustes.h"
+#include "text.h"
+#include <string.h>
 
 // O que e do item em FOCO e nao de cada item: de onde ele chegou, o afundar do
 // OK e a batida na borda.
@@ -88,6 +90,21 @@ static inline unsigned mot_rgba(float r, float g, float b, float a) {
   return (MOT8(r) << 24) | (MOT8(g) << 16) | (MOT8(b) << 8) | MOT8(a);
   #undef MOT8
 }
+// Segundos em foco da pilula que vai ser desenhada; < 0 = sem brilho. Quem desenha a
+// focada define antes e devolve a -1.
+static float mot_brilho_s = -1.0f;
+static inline void mot_brilho(GfxRect r, float a) {   // cruza uma vez, so em pilula larga
+  static const float p3[3] = { 0.0f, 0.5f, 1.0f };
+  float t = (mot_brilho_s - 0.09f) / (NV_MV_BRILHO_MS * 0.001f), m = r.h * 0.22f, meio, q, x;
+  unsigned c[3] = { 0xFFFFFF00u, 0, 0xFFFFFF00u };
+  if (mot_brilho_s < 0.0f || t <= 0.0f || t >= 1.0f || r.w <= r.h * 1.4f || anim_politica_reduzida) return;
+  x = r.x - 140.0f + anim_suave(t) * (r.w + 260.0f); meio = x + 55.0f;
+  q = 0.34f * anim_clamp((meio - r.x - m) / (r.h * 0.9f), 0, 1) * anim_clamp((r.x + r.w - m - meio) / (r.h * 0.9f), 0, 1);
+  c[1] = mot_rgba(1, 1, 1, q * a);
+  { GfxRecorteAnt g = gfx_recorte_dentro(r.x + m, r.y, r.w - 2 * m, r.h);
+    gfx_degrade((GfxRect){ x, r.y, 110.0f, r.h }, 0, 1, 3, p3, c);
+    gfx_recorte_voltar(g); }
+}
 static inline void mot_pilula(GfxRect r, float raioPx, float a) {
   static const float pos[2] = { 0.0f, 1.0f };
   float ar, ag, ab, claro;
@@ -103,6 +120,7 @@ static inline void mot_pilula(GfxRect r, float raioPx, float a) {
   { GfxRecorteAnt q = gfx_recorte_dentro(r.x, r.y - 1.0f, r.w, r.h * 0.40f);
     gfx_anel(r, raioPx / r.h, 1.2f, 1, 1, 1, (claro > 0.0f ? 0.34f : 0.80f) * a);
     gfx_recorte_voltar(q); }
+  mot_brilho(r, a);
 }
 // A luz do canto de cima da ilha (prancha: radial branca de 6 %) e o fio claro na
 // borda de cima: e o que separa vidro de chapa escura.
@@ -116,5 +134,46 @@ static inline void mot_ilha_luz(GfxRect r, float raioPx, float a) {
       gfx_anel(r, raio, 1.0f, 1, 1, 1, 0.035f * a);
       gfx_recorte_voltar(q);
     } }
+}
+
+// TROCAR O TEXTO no mesmo lugar: o novo sobe 12 px, o velho sai por cima. O desfoque
+// do guia e o mesmo texto repetido em volta, e so enquanto ele se move.
+typedef struct { char t[2][192]; NvMola m[2]; } MotTexto;
+static inline void mot_texto_linha(TxtLinha l, float x, float y, float v, float a) {
+  static const float X[5] = { 0, 1, -1, 0, 0 }, Y[5] = { 0, 0, 0, 1, -1 };
+  float raio = (1.0f - v) * 3.0f, al = anim_clamp(v, 0, 1) * a;
+  if (al <= 0.01f) return;
+  if (raio < 0.4f || gfx_efeitos_leves() || anim_politica_reduzida) { txt_desenhar_alpha(l, x, y, al); return; }
+  al = 1.0f - powf(1.0f - fminf(al, 0.96f), 0.2f);
+  for (int i = 0; i < 5; i++) txt_desenhar_alpha(l, x + X[i] * raio, y + Y[i] * raio, al);
+}
+static inline void mot_texto(MotTexto *m, TxtEstilo e, const char *s, float x, float cy, float maxW, float a, float dt) {
+  if (strcmp(m->t[0], s)) {
+    int nasce = !m->t[0][0];
+    memcpy(m->t[1], m->t[0], sizeof m->t[0]); m->m[1] = m->m[0];
+    snprintf(m->t[0], sizeof m->t[0], "%s", s);
+    m->m[0] = nv_mola(nasce ? 1.0f : 0.0f, NV_MV_TEXTO);
+    nv_mola_vai(&m->m[0], 1.0f, NV_MV_TEXTO); nv_mola_vai(&m->m[1], 0.0f, (NvCurva){ 26.f, 1.f });
+  }
+  for (int i = 1; i >= 0; i--) {
+    TxtLinha l;
+    float v;
+    if (!m->t[i][0]) continue;
+    nv_mola_anda(&m->m[i], dt, anim_politica_reduzida);
+    v = m->m[i].x;
+    if (i && v < 0.01f) { m->t[1][0] = 0; continue; }
+    l = txt_linha_corta(e, m->t[i], 243, 242, 239, 255, maxW);
+    mot_texto_linha(l, x, cy - l.h * 0.5f + (i ? -12.0f : 12.0f) * (1.0f - v), v, a);
+  }
+}
+// "Nao entendi. Tente de novo." -> titulo e ajuda. Ponto final comum ou o do japones e
+// do chines.
+static inline void mot_partir(const char *s, char *t1, size_t n1, char *t2, size_t n2) {
+  const char *p = strstr(s, ". "), *q = strstr(s, "\xe3\x80\x82");
+  size_t k = p ? (size_t)(p - s) + 1 : q ? (size_t)(q - s) + 3 : strlen(s);
+  t2[0] = 0;
+  snprintf(t1, n1, "%.*s", (int)k, s);
+  s += k; while (*s == ' ') s++;
+  snprintf(t2, n2, "%s", s);
 }
 #endif

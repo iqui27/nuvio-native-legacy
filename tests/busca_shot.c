@@ -12,6 +12,7 @@
 #include "ajustes.h"
 #include "rail_shot.h"
 #include "gfx.h"
+#include "anim.h"
 #include "text.h"
 #include "tex_cache.h"
 #include "catalogo.h"
@@ -53,6 +54,7 @@ static void quadro(void) {
   tex_novo_quadro();
   tex_bombear(12);
   gfx_novo_quadro();
+  anim_dt_quadro = 1.0f / 60.0f;
   vt_antes();
   busca_atualizar(1.0f / 60.0f, SDL_GetTicks());
   glClearColor(0.051f, 0.051f, 0.051f, 1.0f);

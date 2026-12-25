@@ -39,6 +39,7 @@
 #include "ajustes.h"
 #include "ajustes_ux.h"
 #include "gfx.h"
+#include "anim.h"
 #include "text.h"
 #include "tex_cache.h"
 #include "catalogo.h"
@@ -124,6 +125,7 @@ static void quadro(void) {
   tex_novo_quadro();
   tex_bombear(16);
   gfx_novo_quadro();
+  anim_dt_quadro = 1.0f / 60.0f;
   spot_atualizar(1.0f / 60.0f, agora);
   glClearColor(0.051f, 0.051f, 0.051f, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT);

@@ -202,6 +202,8 @@ static int   nLin;
 static float animLin[SP_MAX_LIN], entraLin[SP_MAX_LIN];
 static NvMola movLin[SP_MAX_LIN], movTecla[SP_KB_MAX_FIL + 1][KBB_COLS_MAX];
 static MotFoco motTecla, motLin;   // guia de docs/motion: motbusca.h
+static MotTexto motConvite;
+static const char *avIgnora, *avMontado = "";   // o aviso que ja estava la ao abrir; o que esta na lista
 
 // --- Estado ----------------------------------------------------------------------
 static int   aberto;
@@ -1102,6 +1104,13 @@ static int    querLista;    // veio de uma pesquisa recente: o foco vai para o r
 static int    andouLista;   // a pessoa ja moveu o foco nesta consulta
 static int    pendPediu;
 static int spEsperando(void) { return spGate() && !pendPediu && !strcmp(pendTermo, consulta); }
+// O que o microfone tem a dizer (TV): primeira linha da ilha, fora do campo.
+static const char *spAvisoMic(void) {
+  if (!layout_tv_ativo() || nConsulta) return "";
+  if (ouvindo()) return st_estado() == ST_PERMISSAO ? "Permita o microfone para falar…" : "";
+  if (st_dono() && st_dono() != ST_SPOT) return "";
+  return st_aviso() == avIgnora ? "" : st_aviso();
+}
 static void remontar(void) {
 #ifdef NV_TOUCH_UI
   if (strcmp(montada, consulta)) toquerol_limpar(&toqueSpot);
@@ -1171,6 +1180,15 @@ static void remontar(void) {
       if (layout_tv_ativo()) montarVazio();   // a saida: as pesquisas de antes
     }
   }
+  }
+  avMontado = spAvisoMic();
+  if (avMontado[0] && nLin < SP_MAX_LIN) {
+    memmove(&lin[1], &lin[0], sizeof lin[0] * (size_t)nLin);
+    nLin++;
+    memset(&lin[0], 0, sizeof lin[0]);
+    lin[0].tipo = L_AVISO; lin[0].ref = 1;
+    mot_partir(i18n(avMontado), lin[0].t1, sizeof lin[0].t1, lin[0].t2, sizeof lin[0].t2);
+    snprintf(lin[0].chave, sizeof lin[0].chave, "mic|%.80s", avMontado);
   }
   // Posicoes, e quem ja estava herda foco e entrada.
   { float y = 0.0f;
@@ -1261,7 +1279,7 @@ static void abrirTecladoSis(void) {
   kbAberto = 0; painel = P_CAMPO;
   st_ime_abrir(ST_SPOT, consulta, SP_MAX_TXT - 1);
 }
-static void ditar(void) { if (ditadoDisponivel()) { st_voz_teclado_inicial(consulta); st_voz_iniciar(ST_SPOT); } }
+static void ditar(void) { if (ditadoDisponivel()) { avIgnora = NULL; st_voz_teclado_inicial(consulta); st_voz_iniciar(ST_SPOT); } }
 
 // OK no campo: respeita "Do app" no Android; senao usa o sistema onde ha.
 static void okCampo(void) {
@@ -1297,6 +1315,8 @@ static void lerSistema(void) {
     // Fim da fala ou "Concluir": o proximo passo provavel e escolher.
     if (temResultados()) entrarLista(); else painel = P_CAMPO;
   }
+  // Nao entendeu: o foco fica no microfone, onde OK tenta de novo.
+  if (r == ST_CANCELOU && layout_tv_ativo() && painel == P_MIC && strstr(st_aviso(), "Tente de novo.")) return;
   if (r == ST_CANCELOU && painel != P_LISTA) painel = P_CAMPO;
 }
 
@@ -1323,6 +1343,7 @@ static void spotAbrirBase(int voz, int tecladoAuto) {
   corpoH = corpoV = 0.0f; animMic = 0.0f; nivelVoz = 0.0f;
   nConsulta = 0; consulta[0] = 0; montada[0] = 0; cursorApp = -1;
   scrollY = scrollAlvo = velY = 0.0f;
+  avIgnora = st_aviso(); memset(&motConvite, 0, sizeof motConvite);
   temPedido = 0; pendTermo[0] = 0; pendPediu = 0; montadaEm = 0; querLista = 0; okPress = okLongo = 0;
   memset(animTecla, 0, sizeof animTecla);
   nLin = 0; focoL = -1;
@@ -1846,7 +1867,7 @@ void spot_atualizar(float dt, Uint32 agora) {
   }
   if (spGate() && strcmp(montada, consulta) && busca_codepoints(consulta) >= 2 && !tvPronta(agora)) {
     /* a lista anterior fica: nada pisca entre uma letra e outra */
-  } else if (tvMudou || strcmp(montada, consulta) ||
+  } else if (tvMudou || strcmp(montada, consulta) || strcmp(avMontado, spAvisoMic()) ||
       (layout_tv_ativo() && !modoTV && !modoAjustes && !nConsulta && montadaKb != kbAberto) ||
       (!modoTV && !modoAjustes && cat_revisao_itens() != ultimaRevCatalogo && tvJunta200(agora))) { remontar(); montadaEm = agora; }
   else if (!modoTV && !modoAjustes && nConsulta >= 2 && tvJunta200(agora)) {
@@ -2059,6 +2080,7 @@ static void desenhaCampo(float dy, float a, Uint32 agora) {
   }
   float cursorX = tx - 3.0f;
   if (nConsulta) {
+    motConvite.t[0][0] = motConvite.t[1][0] = 0;
     TxtLinha l = txt_linha_corta(SP_TXT_CAMPO, consulta, SP_TINTA, 255, xMax - tx - 10.0f);
     char antes[SP_MAX_TXT * 2];
     txt_desenhar_alpha(l, tx, ty - l.h * 0.5f, a);
@@ -2077,16 +2099,20 @@ static void desenhaCampo(float dy, float a, Uint32 agora) {
       cursorX = tx + fminf((float)p.w, (float)l.w) + 1.0f;
     }
   } else {
-    const char *ph = ouve ? i18n(st_estado() == ST_PERMISSAO ? "Permita o microfone para falar…" : "Ouvindo…")
-                   : av[0] ? i18n(av)
+    const int tvAv = layout_tv_ativo();   // na TV o aviso e uma linha da ilha
+    const char *ph = ouve && !(tvAv && st_estado() == ST_PERMISSAO) ? i18n(st_estado() == ST_PERMISSAO ? "Permita o microfone para falar…" : "Ouvindo…")
+                   : av[0] && !tvAv ? i18n(av)
                    : modoTV ? i18n("Buscar canais, filmes e séries")
                    : modoAjustes ? i18n(modoGuia ? "Buscar no guia" : "Buscar nos ajustes")
                    : i18n(comMic ? "Buscar ou falar: filmes, séries, pessoas, canais"
                                  : "Buscar filmes, séries, pessoas e canais");
     int amb = !ouve && av[0];
+    if (tvAv) mot_texto(&motConvite, SP_TXT_CAMPO, ph, tx, ty, xMax - tx - 10.0f, SP_A_APOIO * a, anim_dt_quadro);
+    else {
     TxtLinha l = amb ? txt_linha_corta(TXT_ILHA_META, ph, 240, 190, 130, 255, xMax - tx - 10.0f)
                      : txt_linha_corta(SP_TXT_CAMPO, ph, SP_TINTA, 255, xMax - tx - 10.0f);
-    txt_desenhar_alpha(l, tx, ty - l.h * 0.5f, (amb ? 0.95f : layout_tv_ativo() ? SP_A_APOIO : 0.45f) * a);
+    txt_desenhar_alpha(l, tx, ty - l.h * 0.5f, (amb ? 0.95f : 0.45f) * a);
+    }
   }
   // Cursor (ajustes_ui_cursor), com o foco no campo ou com o teclado do
   // sistema aberto para ele.
@@ -2169,7 +2195,11 @@ static void desenhaTeclado(float dy, float a) {
                               NV_MV_FOCO_BOTAO, mot_vizinho(movTecla[f], kbColunas(f), c));
       if (ajustes_vidro()) gfx_cor(t, raio, 1, 1, 1, .07f * a);
       else gfx_cor(t, raio, .125f, .13f, .153f, a);
-      if (k > 0.01f && layout_tv_ativo()) mot_pilula(t, raio * t.h, k * a);
+      if (k > 0.01f && layout_tv_ativo()) {
+        mot_brilho_s = painel == P_TECLADO && f == kbF && c == kbC ? motTecla.idade : -1.0f;
+        mot_pilula(t, raio * t.h, k * a);
+        mot_brilho_s = -1.0f;
+      }
       else if (k > 0.01f) {
         gfx_rect((GfxRect){ t.x - 12, t.y - 12, t.w + 24, t.h + 24 }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f,
                  ar, ag, ab, 0.28f * k * a);

@@ -72,6 +72,7 @@ int main(int argc, char **argv) {
   glViewport(0, 0, 1920, 1080); gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar() && txt_iniciar("deploy/app", 1)); tex_iniciar(96); gfx_icones_dir("deploy/app/art");
   dados_iniciar(getenv("NUVIO_DADOS")); ajustes_iniciar();
+  if (getenv("NUVIO_SHOT_SOLIDO")) ajustes_definir_vidro(0);
   snprintf(base.imdb, sizeof base.imdb, "tt1"); snprintf(base.titulo, sizeof base.titulo, "Base"); snprintf(base.tipo, sizeof base.tipo, "movie");
   cat_definir(&base, 1); busca_iniciar(); espera(400);
 
