@@ -215,10 +215,14 @@ for (const n of nomes) {
 }
 out.push('static const struct { const char *nome; void (*pintar)(void); int viva; } PECAS[] = {', ...nomes.map(n => `  { "${n}", pc_${n}, ${vivas.includes(n) ? 1 : 0} },`), '};', '');
 out.push('// A cena propria de uma opcao: vale no lugar da peca do menu quando ela esta em foco.', 'static const struct { short op, peca; } CENAS[] = {', ...nomes.map((n, i) => n.startsWith('c_') && VAL[n.slice(2)] ? `  { ${op(n.slice(2))}, ${i + 1} },` : '').filter(Boolean), '};');
+// Uma familia so: fora o claro, o escuro e os cinzas, toda cor vira a de destaque.
+const NEUTRAS = new Set(['#F3F2EF', '#0B0C0E', '#101116', '#A6ABB2', '#5C6270', '#26272E']);
+const grande = f => f.k == 'r' && f.w * f.h > 330;   // um bloco grande na cor de destaque pesa: vira claro
+const umaCor = f => Array.isArray(f) ? f.map(umaCor) : !f?.k || f.k == 'l' ? f : { ...f, ...(typeof f.c == 'string' && !NEUTRAS.has(f.c) ? grande(f) ? { c: '#F3F2EF', o: f.o * .62 } : { c: '#D93FB5' } : {}), ...(typeof f.b == 'string' && !NEUTRAS.has(f.b) ? { b: '#D93FB5' } : {}) };
 for (const n of Object.keys(G.EMB)) {
   temps = []; cache = new Map();
   const o = [];
-  sai(chama(G.EMB[n], []), '  ', o);
+  { const f = chama(G.EMB[n], []); sai(G.EMB_COR.includes(n) ? f : umaCor(f), '  ', o); }
   out.push(`static void em_${n}(void) {`, ...o, '}');
 }
 // O desenho de cada valor das escolhas (10-valores.js): corpos iguais viram um so.
@@ -228,7 +232,7 @@ const corpos = new Map(), valLin = [], emNomes = [...Object.keys(G.EMB).map(n =>
 for (const o of Object.keys(G.VALEM)) for (const val of Object.keys(G.VALEM[o])) {
   temps = []; cache = new Map();
   const c = [];
-  try { sai(chama(G.VALEM[o][val], []), '  ', c); } catch (e) { e.message = `${o} ${val}: ${e.message}`; throw e; }
+  try { const f = chama(G.VALEM[o][val], []); sai(G.COR_PROPRIA.includes(o) ? f : umaCor(f), '  ', c); } catch (e) { e.message = `${o} ${val}: ${e.message}`; throw e; }
   const t = c.join('\n');
   for (const [, ic] of t.matchAll(/pcIcone\("(aj_[^"]+)"/g)) if (!fs.existsSync(path.join(DIR, '../../deploy/app/art/icones', ic + '.png'))) erro('icone que nao existe', ic);
   if (!corpos.has(t)) { const n = `v${corpos.size}`; corpos.set(t, n); out.push(`static void em_${n}(void) {`, t, '}'); emNomes.push([n, n]); }

@@ -429,7 +429,7 @@ static void r2Linha(int i, GfxRect r, int foco, int aberta, float a) {
   tx += desl;
   if (r2Menu(i)) {
     float forte = foco || aberta ? 1.0f : 0.88f;
-    if (!r2SemEmblema) { GfxRect em = { r.x + 20.0f, yc - 13.75f, 44.0f, 27.5f }; if (!foco || !emGesto(emDoItem(i), em, 7.0f, a, i)) emDesenhar(emDoItem(i), em, 7.0f, a); }
+    if (!r2SemEmblema) { GfxRect em = { r.x + 20.0f, floorf(yc - 15.0f), 48.0f, 30.0f }; if (!foco || !emGesto(emDoItem(i), em, 7.0f, a, i)) emDesenhar(emDoItem(i), em, 7.0f, a); }
     tx = r.x + 80.0f + desl + r2MorfX;
     if (aberta) {
       ajIcone("aj_chevron-right", xd - 20.0f, yc - 10.0f, 20.0f, 0.62f * a);

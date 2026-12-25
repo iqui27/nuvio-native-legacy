@@ -257,7 +257,7 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
         const char *cru = rpEhFonte(rpOp) ? rpCru(rpOp, v, b, sizeof b) : "";
         x = c.x + 86.0f;
         if (rpOp != AJ_ICONE_APP && rpOp != AJ_LOGO_APP) {
-          GfxRect q = { c.x + 12.0f, yc - 18.75f, 60.0f, 37.5f };
+          GfxRect q = { floorf(c.x + 10.0f), floorf(yc - 20.0f), 64.0f, 40.0f };
           if (rpEhFonte(rpOp) && strncmp(cru, "Igual", 5)) {   // a letra, nela mesma
             TxtLinha l = txt_linha_corta_familia(TXT_G26B, "Aa", GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 58.0f, rpFamilia(cru));
             gfx_cor(q, 10.0f / q.h, GFX_TOK_RGB(NV_C_AJ_EMBLEMA_1), al);
@@ -265,7 +265,7 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
           } else if (em) emDesenhar(em, q, 10.0f, al);
           else {
             gfx_cor(q, 10.0f / q.h, GFX_TOK_RGB(NV_C_AJ_EMBLEMA_1), al);
-            gfx_icone((GfxRect){ q.x + 18.0f, yc - 12.0f, 24.0f, 24.0f }, r2Icone(rpOp), GFX_TOK_RGB(NV_C_GLASS_FG), 0.9f * al);
+            gfx_icone((GfxRect){ q.x + 20.0f, q.y + 8.0f, 24.0f, 24.0f }, r2Icone(rpOp), GFX_TOK_RGB(NV_C_GLASS_FG), 0.9f * al);
           }
         } else x = c.x + 14.0f;
         if (grav) xd -= 34.0f;

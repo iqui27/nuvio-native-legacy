@@ -11,14 +11,14 @@ static GfxRect r2MistR(GfxRect a, GfxRect b, float p) {
 static float r2TrechoA(float p, float de, float ate) { return pgSuave((p - de) / (ate - de)); }
 static float r2IlhaA(GfxRect r) { return triClamp((r.w - 84.0f) / 120.0f, 0, 1); }   // estreita demais para ser uma ilha
 static void r2IlhaViva(GfxRect r, float a) { if (a > 0.01f && r.w > 84.0f) ajIlha(r, NV_R_ISLAND, a, 0); }
-// O emblema e o mesmo objeto no cartao (96 x 60) e na linha (44 x 28).
+// O emblema e o mesmo objeto no cartao (96 x 60) e na linha (48 x 30).
 static void r2EmblemasViajam(GfxRect m, float p) {
   int i, k = 0, n = 0;
   float passo = 82.0f;
   for (i = secIni[secAtual] + 1; i < secFim(secAtual); i++) if (triMostrar(i) && visivel(i)) n++;
   if (n * passo > m.h - 132.0f) passo = (m.h - 132.0f) / (float)n;
   for (i = secIni[secAtual] + 1; i < secFim(secAtual); i++) {
-    float yc, w = anim_mistura(96.0f, 44.0f, p);
+    float yc, w = anim_mistura(96.0f, 48.0f, p);
     if (!triMostrar(i) || !visivel(i)) continue;
     yc = m.y + anim_mistura(122.0f + passo * (float)k + (passo - 8.0f) * 0.5f, R2_LN_INI + R2_LN_PASSO * (float)k + R2_LN_H * 0.5f, p); k++;
     if (r2Menu(i)) emDesenhar(emDoItem(i), (GfxRect){ m.x + 32.0f, yc - w * 0.3125f, w, w * 0.625f }, anim_mistura(13.0f, 7.0f, p), 1);

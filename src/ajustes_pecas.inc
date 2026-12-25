@@ -450,7 +450,7 @@ static void emPreparar(void) {   // fora da tela, antes do primeiro retangulo do
   emNPede = 0;
 }
 static void emDesenhar(int id, GfxRect r, float raio, float a) {
-  short w = r.w > 70.0f ? 96 : r.w == 60.0f ? 60 : 44;   // 60: os valores de uma escolha aberta
+  short w = r.w > 70.0f ? 96 : r.w == 64.0f ? 64 : 48;   // 64: os valores de uma escolha aberta. Multiplos de 8: a altura (5/8) da pixel inteiro
   int k;
   if (a <= 0.004f || r.w < 4.0f) return;
   for (k = 0; k < EM_N; k++) if (id && emCache[k].id == id && emCache[k].w == w && emCache[k].ger == gfx_ctx_geracao()) break;
