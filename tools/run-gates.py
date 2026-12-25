@@ -67,6 +67,7 @@ PORTABLE_C_TESTS = [
     ("test-hist-semlogin", "tests/hist_semlogin.sh"),
     ("test-js-int-sat", "tests/js_int_sat.sh"),
     ("test-diariosimkl", "tests/diariosimkl.sh"),
+    ("test-perfilvaga", "tests/perfilvaga.sh"),
     ("test-epg-extra-oom", "tests/epg_extra_oom.sh"),
     ("test-tex-ticks-wrap", "tests/tex_ticks_wrap.sh"),
     ("test-lunaapp-vida", "tests/lunaapp_vida.sh"),

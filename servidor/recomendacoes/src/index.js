@@ -9,6 +9,7 @@
 // O QUE ELE NAO GUARDA, de proposito: token (so o SHA-256, e por 10 min),
 // e-mail, IP. A identidade e um identificador estavel e um nome de exibicao.
 
+import { rotaPessoaApagar } from "./apagar.js";
 import { rotaXtream } from "./xtream.js";
 import { rotaPerfisContatos } from "./perfis-contatos.js";
 import { routeAioPair } from "./aiopair.js";
@@ -1247,6 +1248,11 @@ export default {
                                    : erro("metodo nao suportado", 405);
     if (rota === "/v1/ia/traduzir")
       return req.method === "POST" ? rotaIaTraduzir(env, quemBruto, corpo, h, limitar)
+                                   : erro("metodo nao suportado", 405);
+
+    // Antes de `registrar`, que recriaria a pessoa que esta saindo.
+    if (rota === "/v1/pessoa/apagar")
+      return req.method === "POST" ? rotaPessoaApagar(env, quemToken, h)
                                    : erro("metodo nao suportado", 405);
 
     const quem = { ...(await registrar(env, quemBruto)), bruto: quemBruto.bruto || quemBruto.id };
