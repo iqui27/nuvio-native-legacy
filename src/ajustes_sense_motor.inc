@@ -11,6 +11,7 @@ typedef struct {
   int cap, ops[SE_OPS], n, receita;
 } SeResp;
 static SeResp seR;
+static int seSeco;   // so entender: seAgir diz o que faria e nao muda nada
 static int seLivre(void) { return !edPerfil && !SEGURO && !perfil_infantil_ativo() && !perfil_ajustes_travados(perfis_ativo()); }
 
 static const struct { const char *nome, *pal; int op; } SE_CAPS[SC_N] = {
@@ -247,7 +248,9 @@ static void seAgir(int op, int novo) {   // o pedido claro
   int antes = uxValorAtual(op);
   seR.antes = antes; seR.depois = novo;
   if (novo == antes) { seR.feito = 2; return; }
-  if (!seMutavel(op) || uxRiscoFinal(op, novo) || !definirValorDireto(op, novo)) { seR.feito = 3; return; }
+  if (!seMutavel(op) || uxRiscoFinal(op, novo)) { seR.feito = 3; return; }
+  if (seSeco) return;
+  if (!definirValorDireto(op, novo)) { seR.feito = 3; return; }
   seR.feito = 1; seR.depois = uxValorAtual(op); ajSensePediu[op] = seR.depois + 1; ajSenseGen++;
 }
 static int seDesfazer(void) {
