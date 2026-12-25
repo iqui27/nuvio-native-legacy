@@ -2770,6 +2770,7 @@ void faixas_evento(const SDL_Event *e) {
       d = -audioext_passo(ajustes_audio_externo_passo(), e->key.repeat);
     if (d) { audioext_offset_somar(d); return; }
   }
+  if (!modo && k == SDLK_UP && foco[0] == 0 && hubDeOnde()) return;   // na folha da TV esses ajustes ficam na tela de cima
   if (!modo && k == SDLK_UP && foco[0] == 0 && atrasoVisivel()) { atrasoFoco = 1; return; }
   if (!modo && k == SDLK_UP && foco[0] == 0 && noiteVisivel()) { noiteFoco = 1; return; }
   if (!modo && k == SDLK_UP && foco[0] == 0 && velFocavel()) { velFoco = 1; return; }
@@ -4528,11 +4529,13 @@ static void corpoSinc(GfxRect c, float a) {
     plrui_dicas(k, rt, 3, x0 + w - 10.0f, yc, 1, a); }
 }
 #include "faixas_fonte.inc"
+#include "faixas_lista_tv.inc"
 
 static void corpoIlha(GfxRect c, float a, void *u) {
   (void)u;
   if (hub.pag) { hubCorpo(c, a); return; }
   if (faixas_estilo_topo() || (!aberta && animTopo > 0.5f)) corpoEstilo(c, a);
+  else if (!modo && auvCorpo(c, a)) return;
   else if (modo) legendasui_corpo(c, a);
   else if (sincEd) corpoSinc(c, a);
   else if (exPagAtiva()) corpoExt(c, a);
@@ -4561,6 +4564,8 @@ static void faixas_desenharCorpo_(Uint32 agora) {
       p.w = est ? NV_TELA_W - 144.0f : (!modo && !sincEd && !exPagAtiva() && !telefoneui_ativo() ? 640.0f : IL_W);
       p.h = est ? alturaEstilo() : modo ? legendasui_altura() : sincEd ? alturaSinc() : exPagAtiva() ? alturaExt() : alturaLista(0);
       p.corpo = corpoIlha;
+      if (!hub.pag && !est && !modo && auvLigada()) { p.w = HB_W; p.h = auvAltura(); p.direita = auvTitulo(); p.cabFontes = 1; p.semFim = 1; }
+      if (!hub.pag && !est && modo && legendasui_tv_titulo()) { p.w = HB_W; p.direita = legendasui_tv_titulo(); p.cabFontes = 1; p.semFim = 1; }
       if (hub.pag) { p.w = HB_W; p.h = hubAltura(); p.direita = hubTitulo(); p.cabFontes = 1; p.semFim = 1; }
       if (est && etvLigado() && (ctlVis < 0 || etvCtl())) {
         static char tit[96];

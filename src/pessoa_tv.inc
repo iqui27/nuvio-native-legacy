@@ -93,5 +93,5 @@ static void corpoPessoaTv(GfxRect c, float a, void *u) {
   }
   { GfxRect q = { X + 28, c.y + c.h - 24 - 64, 704, 64 }; ftv_foco(&pes1.m[PTVP_MAX], pes1.foco >= pes1.n, mtv.dt);
     if (pt) ponteiro_alvo(q.x, q.y, q.w, q.h, pes1Focar, pes1Ativar, pes1.n, 0);
-    mtvLinha(q, "aj_user", i18n("Abrir perfil completo"), "", pes1.m[PTVP_MAX].x, a); }
+    mtvLinha(q, "aj_user", i18n("Ver perfil"), "", pes1.m[PTVP_MAX].x, a); }
 }

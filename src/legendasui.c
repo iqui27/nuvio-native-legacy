@@ -23,11 +23,15 @@
 #include "rolagemtoque.h"
 #include "telefoneui.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <ctype.h>
 #include "bidi.h"
 #include "layout.h"
+#include "folhatv.h"
+#include "streams.h"
+#include <math.h>
 
 // --- identity -------------------------------------------------------------------
 // FNV-1a 64 over the fields that identify a candidate within one media session.
@@ -183,6 +187,12 @@ static void capturar(void) {
   if (capOk && versao == capVersao && canal == capCanal && h == capEmb) return;
   // Live channels have no addon subtitles (faixas.c, tests/faixas_canal).
   if (!canal) nA = addons_legendas_copiar(capturaAdd, LEG_MAX, NULL, NULL);
+#ifdef NV_PLAYER_DEBUG
+  if (!canal && getenv("NUVIO_TESTE_LEGENDAS")) {   // exemplo para as capturas
+    static const char *const X[9][3] = { { "eng", "OpenSubtitles", "Severance.S01E04.2160p.ATVP.WEB-DL.DV.HDR10.DDP5.1.Atmos.srt" }, { "eng", "OpenSubtitles", "Severance.S01E04.SDH.1080p.WEB.srt" }, { "eng", "SubDL", "Severance.S01E04.720p.HDTV.srt" }, { "por", "OpenSubtitles", "Severance.S01E04.WEB-DL.pt-BR.srt" }, { "por", "SubDL", "Severance.1x04.The.You.You.Are.srt" }, { "spa", "SubDL", "Severance.S01E04.LATAM.srt" }, { "spa", "OpenSubtitles", "Severance.S01E04.Castellano.srt" }, { "fre", "OpenSubtitles", "Severance.S01E04.VOSTFR.srt" }, { "ger", "SubDL", "Severance.S01E04.German.srt" } };
+    for (nA = 0; nA < 9; nA++) { Legenda *l = &capturaAdd[nA]; memset(l, 0, sizeof *l); snprintf(l->idioma, sizeof l->idioma, "%s", X[nA][0]); snprintf(l->provedor, sizeof l->provedor, "%s", X[nA][1]); snprintf(l->arquivo, sizeof l->arquivo, "%s", X[nA][2]); snprintf(l->rotulo, sizeof l->rotulo, "%s", X[nA][0]); snprintf(l->url, sizeof l->url, "https://exemplo.invalid/%d.srt", nA); l->addonIndice = nA % 2; }
+  }
+#endif
   nCand = legendasui_montar(emb, nE, capturaAdd, nA, cand, LEGUI_MAX_CAND);
   capOk = 1; capVersao = versao; capCanal = canal; capEmb = h;
   candSujo = gruposSujos = 1;
@@ -660,7 +670,9 @@ void legendasui_abrir(void) {
   focar(i < nLinhasV ? i : 0);
 }
 
+static void ltvAbrir(int modo);
 void legendasui_abrir_segunda(void) {
+  if (player_osd_novo() && layout_tv_ativo()) { ltvAbrir(2); return; }
   legendasui_abrir();
   mais = 1; alvo = 1; rolagemZerar(); focoChave[0] = 0; foco = 0;
   montarLinhas(); focar(0);
@@ -850,7 +862,12 @@ static void menuEscolher(void) {
   }
 }
 
+static int ltvLigada(void);
+static int ltvEvento(const SDL_Event *e);
+static float ltvAltura(void);
+static void ltvCorpo(GfxRect c, float a);
 int legendasui_evento(const SDL_Event *e) {
+  if (ltvLigada() && (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP)) return ltvEvento(e);
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo() && toquerol_navegacao(e)) {
     rolagem = (int)(toqueLegendasOffset / 92.0f);
@@ -1017,6 +1034,7 @@ static int luVis(void) {
 
 float legendasui_altura(void) {
   int n;
+  if (ltvLigada()) return ltvAltura();
   montarLinhas();
   n = nLinhasV < luVis() ? nLinhasV : luVis();
   return LU_PAD_Y + LU_TIT_H + 14.0f + n * LU_LN_H + (n > 0 ? (n - 1) * LU_LN_VAO : 0.0f) +
@@ -1438,7 +1456,9 @@ static void desenharMenu(GfxRect c, float a) {
   }
 }
 
+#include "legendasui_tv.inc"
 void legendasui_corpo(GfxRect c, float a) {
+  if (ltv.modo && player_osd_novo() && layout_tv_ativo()) { ltvCorpo(c, a); return; }
   float x0 = c.x + LU_PAD_X, w = c.w - LU_PAD_X * 2.0f, y = c.y + LU_PAD_Y;
   int vis = luVis(), fim, i;
   montarLinhas();

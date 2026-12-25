@@ -38,7 +38,7 @@ static void corpoReagirTv(GfxRect c, float a, void *u) {
       ftv_icone(ic, r.x + 65.5f - s * .5f + dx, r.y + 48 + dy, s, f, 1, a);
       ftv_texto(TXT_G22M, jtvReacaoNome(i), r.x + 65.5f, r.y + 104, 122, 2, f, 1, a);
     } else if (i < 9) { ftv_cartao(r, 24, f, 5, a); ftv_texto(TXT_V2_LN_B, frase(FRASES[col]), r.x + 173, r.y + 32, 320, 2, f, 1, a); }
-    else { const JsMotor *m = juntos_motor(); char b[16] = ""; if (m) snprintf(b, sizeof b, "%d", m->sala.n); ftv_linha(r, 24, f, a); ftv_icone("pl_users", r.x + 22, r.y + 32, 28, f, 1, a); ftv_texto(TXT_V2_LN, i18n("Ver a sala"), r.x + 72, r.y + 32, 420, 0, f, 1, a); ftv_icone("pl_chevron-right", r.x + 658, r.y + 32, 24, f, .66f, a); ftv_texto(TXT_G22M, b, r.x + 644, r.y + 32, 80, 1, f, .66f, a); }
+    else { const JsMotor *m = juntos_motor(); char b[16] = ""; if (m) snprintf(b, sizeof b, "%d", m->sala.n); ftv_linha(r, 24, f, a); ftv_icone("pl_users", r.x + 22, r.y + 32, 28, f, 1, a); ftv_texto(TXT_V2_LN, i18n("Assistir Juntos"), r.x + 72, r.y + 32, 420, 0, f, 1, a); ftv_icone("pl_chevron-right", r.x + 658, r.y + 32, 24, f, .66f, a); ftv_texto(TXT_G22M, b, r.x + 644, r.y + 32, 80, 1, f, .66f, a); }
     ftv_item_fim();
   }
   gfx_cor((GfxRect){ X + 36, y + 302, 688, 1 }, 0, 1, 1, 1, .08f * a);
@@ -87,7 +87,7 @@ static void corpoChamarTv(GfxRect c, float a, void *u) {
       if (r.y + r.h < y - 8 || r.y > y + jan + 8) continue;
       for (int j = 0; m && j < m->sala.n; j++) dentro |= !strcmp(m->sala.m[j].id, amigoId[i]);
       s = socialvis_amigo_indice(amigoId[i]); sv = s >= 0 ? socialvis_amigo(s) : NULL;
-      if (dentro) st = i18n("Na sala"); else if (marcado[i]) st = i18n("Convite enviado"); else if (sv && sv->agora && sv->nTit > 0) { snprintf(b, sizeof b, i18n("Assistindo %s"), sv->tit[0].titulo); st = b; }
+      if (dentro) st = i18n("Na sala"); else if (marcado[i]) st = i18n("Convite enviado"); else if (sv && sv->agora && sv->nTit > 0) { snprintf(b, sizeof b, "%s \xc2\xb7 %s", i18n("Assistindo"), sv->tit[0].titulo); st = b; }
       if (pt) pontAlvoFaixa(r, y, y + jan, pontFocarConvite, pontAtivarConvite, i, 0);
       ftv_item_ini(r, f); ftv_linha(r, 24, f, a);
       rec_avatar((GfxRect){ r.x + 16, r.y + 14, 48, 48 }, amigoAv[i], amigoNome[i], amigoId[i], a);
@@ -111,7 +111,7 @@ static const char *jtvEstado(int i, const JsMembro *p, char *b, size_t n) {
   if (!p->on || !strcmp(p->st, "ausente")) return i18n("Ausente");
   if (membroSemFonte(i, p)) return i18n("Sem fonte");
   if (!strcmp(p->st, "procurando")) return i18n("Procurando fonte");
-  if (!strcmp(p->st, "entrando")) return i18n("Entrando");
+  if (!strcmp(p->st, "entrando")) return i18n("Carregando");
   if (!strcmp(p->st, "tocando")) return i18n("Assistindo");
   if (!strcmp(p->st, "pausado")) return i18n("Pausado");
   if (membroPronto(p)) { if (p->altura > 0) { snprintf(b, n, "%s \xc2\xb7 %dp", i18n("Pronto"), p->altura); return b; } return i18n("Pronto"); }
@@ -136,6 +136,6 @@ static void jtvSala(float x, float y, float w, float a) {
 const char *juntosui_segurando(void) {
   static char nome[JSP_NOME]; const JsMotor *m = juntos_motor(); const JsMembro *p;
   if (!juntos_no_player() || !m || m->sala.rel.estado != JSE_ESPERANDO || m->sala.nEsperando < 1) return NULL;
-  p = jsm_membro(m, m->sala.esperando[0]); snprintf(nome, sizeof nome, "%s", p && p->nome[0] ? p->nome : i18n("ele"));
+  p = jsm_membro(m, m->sala.esperando[0]); snprintf(nome, sizeof nome, "%s", p && p->nome[0] ? p->nome : "?");
   return nome;
 }

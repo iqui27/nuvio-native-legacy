@@ -16,9 +16,9 @@ static void retvEstado(const RecContato *c, const char *sub, char *b, size_t n) 
   int i = socialvis_amigo_indice(c->id); const SvAmigo *a = i >= 0 ? socialvis_amigo(i) : NULL; long long d;
   snprintf(b, n, "%s", sub);
   if (!a || a->nTit < 1) return;
-  if (a->agora) { snprintf(b, n, i18n("Assistindo %s"), a->tit[0].titulo); return; }
+  if (a->agora) { snprintf(b, n, "%s \xc2\xb7 %s", i18n("Assistindo"), a->tit[0].titulo); return; }
   d = a->tit[0].quando > 0 ? ((long long)time(NULL) - a->tit[0].quando) / 86400 : -1;
-  if (d == 0) snprintf(b, n, "%s", i18n("Visto hoje")); else if (d == 1) snprintf(b, n, "%s", i18n("Visto ontem"));
+  if (d == 0) snprintf(b, n, "%s", i18n("Hoje")); else if (d == 1) snprintf(b, n, "%s", i18n("Ontem"));
 }
 static void retvLinha(int i, GfxRect r, float f, float a) {
   int t = linhaTipo(i); const RecContato *c = contatoDaLinha(i); const char *ic = NULL, *nome = "", *sub = "", *dir = NULL; char n1[96], s1[200], s2[128]; float cy = r.y + r.h * .5f; GfxRect av = { r.x + 16, r.y + 14, 48, 48 };
@@ -28,7 +28,7 @@ static void retvLinha(int i, GfxRect r, float f, float a) {
   else if (t == RL_FRASE) { nome = i18n(recomenda_modelo(i) ? recomenda_modelo(i) : ""); ic = "aj_send"; }
   else if (t == RL_ADICIONAR) { nome = i18n("Adicionar um amigo"); ic = "aj_user-plus"; dir = "pl_chevron-right"; }
   else if (t == RL_TENTAR || t == RL_REENVIAR) { nome = i18n("Tentar de novo"); ic = "pl_rotate-ccw"; }
-  else if (t == RL_TRAKT) { nome = i18n("Procurar no Trakt"); sub = i18n("Quem você segue e já usa o app"); ic = "aj_search"; }
+  else if (t == RL_TRAKT) { nome = i18n("Procurar amigos do Trakt agora"); ic = "aj_search"; }
   else if (t == RL_CODIGO) { nome = i18n("Digitar o código de um amigo"); ic = "aj_plus"; }
   else if (t == RL_PERFIS) { nome = i18n("Perfis desta conta"); ic = "pl_users"; dir = "pl_chevron-right"; }
   else if (t == RL_VAZIO) { nome = i18n("Aguarde..."); ic = "pl_users"; }
@@ -70,7 +70,7 @@ static void corpoRecenviarTv(GfxRect c, float a, void *u) {
     GfxRect r = { X + 28, y, 704, 196 }; const char *cod = recomenda_meu_codigo(); float cx = r.x + 24, w = 72; int ok = strlen(cod) == 6;
     ftv_cartao(r, 24, 0, 0, a); ftv_texto(TXT_G22M, i18n("Seu código"), r.x + 24, r.y + 32, 400, 0, 0, .66f, a);
     for (int i = 0; i < 6; i++) { char ch[2] = { ok ? cod[i] : 0, 0 }; GfxRect q = { cx + i * (w + 10), r.y + 54, w, 76 }; gfx_cor(q, 16.0f / 76, 1, 1, 1, .08f * a); ftv_texto(TXT_ILHA_TITULO, ch, q.x + w * .5f, q.y + 38, w, 2, 0, 1, a); }
-    ftv_texto(TXT_G20M, i18n(ok ? "Dite para seu amigo: ele digita no app dele e vocês viram contatos." : "Seu código aparece assim que a TV falar com o serviço."), r.x + 24, r.y + 164, 660, 0, 0, .74f, a);
+    txt_bloco_corta(TXT_G18M, ok ? "Dite este código ao seu amigo. Ele digita aqui e vocês dois viram contatos." : "Seu código aparece assim que a TV falar com o serviço.", 190, 189, 187, r.x + 24, r.y + 141, 656, 23, a, 2);
   } else if (pagina == RE_PAG_PERFIS) ftv_texto(TXT_G22M, i18n("Escolha um perfil para adicionar aos seus amigos."), X + 36, y + 20, 688, 0, 0, .74f, a);
   else if (textoVazio()) txt_bloco(TXT_G22M, textoVazio(), 214, 213, 210, X + 36, y + 8, 688, 31, a, 3);
   y += retvTopo();

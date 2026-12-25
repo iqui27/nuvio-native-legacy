@@ -7392,7 +7392,7 @@ static const char *fonteMenuRotulo(int r, const char **icone) {
     if (fmSondaN <= 0) { *icone = "aj_triangle-alert"; return i18n("Nenhuma faixa disponível nesta fonte."); }
     return fmRotFaixa[r];
   }
-  if (fmAcoes[r] == FM_TOCAR) { *icone = "pl_play-f"; return i18n("Tocar esta fonte"); }
+  if (fmAcoes[r] == FM_TOCAR) { *icone = "pl_play-f"; return i18n("Reproduzir"); }
   if (fmAcoes[r] == FM_COPIAS) { *icone = "aj_copy"; return i18n("Escolher outra cópia"); }
   if (fmAcoes[r] == FM_PORQUE) { *icone = "aj_info"; return i18n("Por que esta fonte?"); }
   if (fmAcoes[r] == FM_SYNC) { *icone = "pl_audio-lines"; return i18n("Sincronizar áudio automaticamente"); }
@@ -8228,6 +8228,11 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha);
 #define DET_LD       30.0f
 #include "streams_tv.inc"
 static void fonTvMostrarTodas(float lx, float rw, int ptr, float a);
+float stream_marcas_fileira(const Stream *s, float x, float yc, float cap, float max, int res, float f, float a) { return fonTvMarcas(s, x, yc, cap, max, res, f, a); }
+void stream_qualidade_texto(const Stream *s, char *b, size_t n) {
+  char rs[16], fx[16]; int hd; rotuloQualidade(s, rs, sizeof rs, fx, sizeof fx, &hd);
+  if (!strcmp(rs, "?")) b[0] = 0; else snprintf(b, n, "%s %s", rs, s->dolbyVision ? "Dolby Vision" : fx);
+}
 static float fonTvPilula(float lx, float rw, float yc, int ptr, float a);
 static void fonTvFiltroNome(float x, float dir, float yc, float a);
 static int detLayoutAcoes(float ix, float iw, float minAreaTop, float bottomY, float *labelW, float *labelH, float *areaTop) {

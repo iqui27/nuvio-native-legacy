@@ -9218,7 +9218,7 @@ static void testeLocalPlayer(void) {
     for (int i = 0; i < 6; i++) {
       snprintf(f[i].rotulo, sizeof f[i].rotulo, "%s", X[i].r); snprintf(f[i].provedor, sizeof f[i].provedor, "%s", X[i].p);
       snprintf(f[i].descricao, sizeof f[i].descricao, "\xf0\x9f\x8e\xac Severance S01E04 \xc2\xb7 The You You Are\n\xf0\x9f\x8e\xa5 %s \xc2\xb7 43 Mbps\n\xf0\x9f\x94\x8a DD+ 5.1 \xc2\xb7 English\n\xf0\x9f\x92\xbe %.1f GB \xc2\xb7 %s", X[i].r + 17, X[i].mb / 1024.0, X[i].p);
-      snprintf(f[i].url, sizeof f[i].url, "%s", v); snprintf(f[i].audioIdiomas, sizeof f[i].audioIdiomas, "en");
+      snprintf(f[i].url, sizeof f[i].url, i && getenv("NUVIO_TESTE_AUDIO") ? "%s?%d" : "%s", v, i); snprintf(f[i].audioIdiomas, sizeof f[i].audioIdiomas, "en");
       f[i].altura = X[i].alt; f[i].dolbyVision = X[i].dv; f[i].dolbyAtmos = X[i].at; f[i].tamanhoMB = X[i].mb; f[i].badges = badges_detectar(X[i].r);
       f[i].emCache = i == 0 || i == 4; f[i].mp4 = i == 0 || i == 5;   // para ver os filtros escondendo parte da lista
     }

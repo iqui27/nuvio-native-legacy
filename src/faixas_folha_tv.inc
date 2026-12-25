@@ -169,8 +169,8 @@ static void hubAgir(int id) {
       hub.volta = HB_LEGENDAS; hub.pag = 0; hub.regua = HI_ATRASO; coluna = FX_COL_ESTILO; estAbrir(7); ctlAnim = 1.0f; break;
     case HI_SYNC: legendasui_sync_agir(); break;
     case HI_SEG: hubSair(); legendasui_abrir_segunda(); break;
-    case HI_BUSCA: if (addons_legendas_busca_manual(0) == 1) addons_legendas_busca_manual(1); break;
-    case HI_TODAS: hubSair(); legendasui_abrir(); break;
+    case HI_BUSCA: hubSair(); legendasui_abrir_busca(); break;
+    case HI_TODAS: hubSair(); legendasui_abrir_todas(); break;
     case HI_ESTILO: hubSair(); coluna = FX_COL_ESTILO; ctl = ctlVis = -1; ctlAnim = 0.0f; break;
     case HI_IRAUDIO: hubIr(HB_AUDIO); break;
     case HI_IRLEG: hubIr(HB_LEGENDAS); video_sondar_mkv_agora(); break;

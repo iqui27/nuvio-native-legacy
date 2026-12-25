@@ -10,7 +10,7 @@ static int fonTvSub(void) { return !fonTv() ? SUB_NADA : detAberto ? (detTemFont
 typedef struct { int tipo, arg, on, n; const char *ic; char nome[96]; } OcLinha;   // tipo: 0 regra da TV, 1 filtro rapido, 2 acao de detAcoes
 static int fonTvOcConta(int regra) { int k = 0; for (int i = 0; i < n; i++) k += incompatRegra(&lista[i]) == regra; return k; }
 static int fonTvOcLinhas(OcLinha *l) {
-  static const char *const NM[4] = { 0, "Dolby Vision incompatível", "Áudio incompatível", "Vídeo incompatível" }, *const IC[4] = { 0, "aj_tv", "pl_audio-lines", "aj_film" };
+  static const char *const NM[4] = { 0, "Ocultar Dolby Vision incompatível", "Ocultar áudio incompatível", "Ocultar vídeo incompatível" }, *const IC[4] = { 0, "aj_tv", "pl_audio-lines", "aj_film" };
   int k = 0;
   for (int r = 1; r <= 3; r++) { int c = fonTvOcConta(r); if (!c || incompatContar() >= n) continue; l[k] = (OcLinha){ 0, r, !incompatRevelada && !(incompatLiberadas >> r & 1), c, IC[r], "" }; snprintf(l[k++].nome, 96, "%s", i18n(NM[r])); }
   for (int b = 0; b < 3; b++) { static const int BT[3] = { BT_SO_MP4, BT_CACHE, BT_DUB }; int tem = 0; for (int j = 0; j < nBotoes(); j++) tem |= botaoDe(j) == BT[b]; if (!tem) continue;
@@ -153,7 +153,7 @@ static void fonTvSubMenu(float X, float y, float dt, int pt, float a) {
     const char *ic = "", *nm; GfxRect r = { X + 28, y + 64.0f * (j - ini), 704, 64 }; int ac = !fmModoFaixas && j < fmN ? fmAcoes[j] : -1; const char *val = "";
     if ((j == fmFoco) != pass) continue;
     nm = fonteMenuRotulo(j, &ic);
-    if (ac == FM_AUDIOEXT && !fmMarcada) val = i18n("Mantém esta imagem");
+    (void)ac;
     if (pt) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroFonteMenuFoco, ponteiroFonteMenuEscolher, j - ini, 0);
     fonTvSubLinha(r, ic, nm, val, ac == FM_ARQUIVOS || ac == FM_COPIAS || ac == FM_PORQUE || ac == FM_FAIXAS, fonTvSubMola(j, j == fmFoco, dt), a);
   }
