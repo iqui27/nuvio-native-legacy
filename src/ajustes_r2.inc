@@ -289,9 +289,11 @@ static void r2Rotulo(const char *s, int forte, float x, float yc, float w, float
     txt_bloco_corta(AJ_TEXTO(e), s, r2Tinta > 0.5f ? 11 : 243, r2Tinta > 0.5f ? 12 : 242, r2Tinta > 0.5f ? 14 : 239, x, yc - (25.0f + t.h) * 0.5f, w, 25.0f, a, 2);
   }
 }
+// Letras, e nao bytes. A funcao pronta do SDL nao existe no SDL 2.0.4 da LG: o app nem abriria.
+static int r2Letras(const char *s) { int n = 0; for (; s && *s; s++) n += ((unsigned char)*s & 0xC0) != 0x80; return n; }
 static void r2Titulo(GfxRect c, const char *s, float a) {
   const char *t = i18n(s);
-  TxtEstilo e = (float)txt_largura(AJ_TEXTO(TXT_AJ_INSP), t) > c.w - 64.0f || SDL_utf8strlen(t) > 16 ? TXT_ILHA_NOME_L : TXT_AJ_INSP;
+  TxtEstilo e = (float)txt_largura(AJ_TEXTO(TXT_AJ_INSP), t) > c.w - 64.0f || r2Letras(t) > 16 ? TXT_ILHA_NOME_L : TXT_AJ_INSP;
   TxtLinha l = ajTxtC(e, t, c.w - 64.0f);
   txt_desenhar_alpha(l, c.x + 32.0f, c.y + 48.0f - l.h * 0.5f, a);
 }

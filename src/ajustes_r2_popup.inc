@@ -51,8 +51,8 @@ static void rpForma(int op, RpForma *f) {
   for (i = 0; i < f->n && i < 64; i++) {
     uxValorTexto(op, rpValor(op, i), b, sizeof b);
     if (strpbrk(b, "0123456789")) dig++;
-    if (SDL_utf8strlen(b) > 10) curto = 0;
-    if ((int)SDL_utf8strlen(b) > larg) larg = (int)SDL_utf8strlen(b);
+    if (r2Letras(b) > 10) curto = 0;
+    if (r2Letras(b) > larg) larg = r2Letras(b);
   }
   f->tipo = ajPaleta(op) || rpLegCor(op) ? RP_COR : f->n > 4 && curto && dig * 10 > f->n * 6 ? RP_NUM : RP_LISTA;
   f->ins = f->tipo == RP_COR || (f->tipo == RP_LISTA && !insTipo(op)) ? 0 : 1;
