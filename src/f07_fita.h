@@ -167,7 +167,8 @@ static inline void fita_cartaz(GfxRect r, const char *url, float luz, float somb
   unsigned base = ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, lugar = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
   GLuint t = url && url[0] ? tex_obter_larg(url, r.w) : 0;
   unsigned s = (unsigned)((NV_C_FLOW00_SHADOW & 255u) * (.6f + sombra));
-  gfx_sombra_caixa_sob(r, raio * r.h, 0, 6 + 10 * sombra, 14 + 20 * sombra,
+  if (r.w >= 60.0f)                       // mes cheio: cartaz fino vai sem sombra
+    gfx_sombra_caixa_sob(r, raio * r.h, 0, 6 + 10 * sombra, 14 + 20 * sombra,
                        (NV_C_FLOW00_SHADOW & ~255u) | (s > 255 ? 255 : s), a);
   gfx_cor(r, raio, GFX_TOK_RGB(base), a);
   if (url && url[0]) k = arte_chega(url, t != 0, SDL_GetTicks());
