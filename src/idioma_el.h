@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Επανάληψη προβολής"),
   T("Reassistindo T%dE%d", "Επανάληψη προβολής S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Επανάληψη προβολής · %d από %d επεισόδια"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Δείτε ξανά"),
   T("Reassistir do início", "Επανάληψη από την αρχή"),
   T("Reações e frases", "Αντιδράσεις και φράσεις"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Opakované sledování"),
   T("Reassistindo T%dE%d", "Opakované sledování S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Opakované sledování · %d z %d dílů"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Zhlédnout znovu"),
   T("Reassistir do início", "Sledovat znovu od začátku"),
   T("Reações e frases", "Reakce a fráze"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

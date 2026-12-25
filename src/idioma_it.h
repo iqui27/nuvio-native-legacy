@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Rivisione"),
   T("Reassistindo T%dE%d", "Rivisione S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Rivisione · %d di %d episodi"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Riguarda"),
   T("Reassistir do início", "Rivedi dall'inizio"),
   T("Reações e frases", "Reazioni e frasi"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

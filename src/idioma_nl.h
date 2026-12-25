@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Opnieuw kijken"),
   T("Reassistindo T%dE%d", "Opnieuw kijken S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Opnieuw kijken · %d van %d afleveringen"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Opnieuw kijken"),
   T("Reassistir do início", "Opnieuw kijken vanaf het begin"),
   T("Reações e frases", "Reacties en zinnetjes"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

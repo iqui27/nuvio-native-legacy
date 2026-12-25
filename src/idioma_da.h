@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Gensyn"),
   T("Reassistindo T%dE%d", "Gensyn S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Gensyn · %d af %d afsnit"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Se igen"),
   T("Reassistir do início", "Se igen fra starten"),
   T("Reações e frases", "Reaktioner og fraser"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

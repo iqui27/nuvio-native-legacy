@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Tittar igen"),
   T("Reassistindo T%dE%d", "Tittar igen S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Tittar igen · %d av %d avsnitt"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Se igen"),
   T("Reassistir do início", "Titta om från början"),
   T("Reações e frases", "Reaktioner och fraser"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

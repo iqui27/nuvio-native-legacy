@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Tornant a veure"),
   T("Reassistindo T%dE%d", "Tornant a veure S%dE %d"),
   T("Reassistindo · %d de %d episódios", "Tornant a veure · %d de %d episodis"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Torna-ho a veure"),
   T("Reassistir do início", "Torna a veure des del principi"),
   T("Reações e frases", "Reaccions i frases"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", "Rebaixat per StreamFit: la taxa de bits supera la teva connexió."),

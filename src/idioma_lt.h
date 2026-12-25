@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Žiūrima iš naujo"),
   T("Reassistindo T%dE%d", "Žiūrima iš naujo S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Žiūrima iš naujo · %d iš %d serijų"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Žiūrėti dar kartą"),
   T("Reassistir do início", "Žiūrėti iš naujo nuo pradžių"),
   T("Reações e frases", "Reakcijos ir frazės"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

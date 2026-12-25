@@ -10970,7 +10970,7 @@
   T("Reassistindo", "重看中"),
   T("Reassistindo T%dE%d", "重看中 S%dE%d"),
   T("Reassistindo · %d de %d episódios", "重看中 · %d / %d 集"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "重新觀看"),
   T("Reassistir do início", "從頭重看"),
   T("Reações e frases", "反應與短句"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

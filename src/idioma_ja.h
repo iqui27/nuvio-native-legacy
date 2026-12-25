@@ -10970,7 +10970,7 @@
   T("Reassistindo", "見返し中"),
   T("Reassistindo T%dE%d", "見返し中 S%dE%d"),
   T("Reassistindo · %d de %d episódios", "見返し中 · %d / %d エピソード"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "もう一度見る"),
   T("Reassistir do início", "最初から見返す"),
   T("Reações e frases", "リアクションとフレーズ"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

@@ -10970,7 +10970,7 @@
   { "Reassistindo", "Rewatching" },
   { "Reassistindo T%dE%d", "Rewatching S%dE%d" },
   { "Reassistindo · %d de %d episódios", "Rewatching · %d of %d episodes" },
-  { "Reassistir", "Reassistir" },
+  { "Reassistir", "Rewatch" },
   { "Reassistir do início", "Rewatch from the start" },
   { "Reações e frases", "Reactions and phrases" },
   { "Rebaixada pelo StreamFit: bitrate acima da sua conexão.", "Demoted by StreamFit: bitrate exceeds your connection." },

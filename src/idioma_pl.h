@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Ponowne oglądanie"),
   T("Reassistindo T%dE%d", "Ponowne oglądanie S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Ponowne oglądanie · %d z %d odcinków"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Obejrzyj ponownie"),
   T("Reassistir do início", "Obejrzyj ponownie od początku"),
   T("Reações e frases", "Reakcje i zwroty"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

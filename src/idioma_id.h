@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Menonton ulang"),
   T("Reassistindo T%dE%d", "Menonton ulang S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Menonton ulang · %d dari %d episode"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Tonton lagi"),
   T("Reassistir do início", "Tonton ulang dari awal"),
   T("Reações e frases", "Reaksi dan frasa"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Yeniden izleniyor"),
   T("Reassistindo T%dE%d", "Yeniden izleniyor S%dB%d"),
   T("Reassistindo · %d de %d episódios", "Yeniden izleniyor · %d / %d bölüm"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Tekrar izle"),
   T("Reassistir do início", "Baştan yeniden izle"),
   T("Reações e frases", "Tepkiler ve ifadeler"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

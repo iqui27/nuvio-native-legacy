@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Đang xem lại"),
   T("Reassistindo T%dE%d", "Đang xem lại S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Đang xem lại · %d trên %d tập"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Xem lại"),
   T("Reassistir do início", "Xem lại từ đầu"),
   T("Reações e frases", "Phản ứng và câu nói"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

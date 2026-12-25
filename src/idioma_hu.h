@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Újranézés"),
   T("Reassistindo T%dE%d", "Újranézés S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Újranézés · %d / %d epizód"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Újranézés"),
   T("Reassistir do início", "Újranézés az elejétől"),
   T("Reações e frases", "Reakciók és mondatok"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

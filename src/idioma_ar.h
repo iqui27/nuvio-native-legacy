@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Rewatching"),
   T("Reassistindo T%dE%d", "Rewatching S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Rewatching · %d of %d episodes"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "إعادة المشاهدة"),
   T("Reassistir do início", "Rewatch from the start"),
   T("Reações e frases", "ردود فعل وعبارات"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", "تم خفضها بواسطة StreamFit: معدل البت يتجاوز اتصالك."),

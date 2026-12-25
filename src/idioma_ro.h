@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Revizionare"),
   T("Reassistindo T%dE%d", "Revizionare S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Revizionare · %d din %d episoade"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Vezi din nou"),
   T("Reassistir do início", "Revizionează de la început"),
   T("Reações e frases", "Reacții și replici"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),

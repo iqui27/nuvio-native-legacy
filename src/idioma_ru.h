@@ -10970,7 +10970,7 @@
   T("Reassistindo", "Пересмотр"),
   T("Reassistindo T%dE%d", "Пересмотр S%dE%d"),
   T("Reassistindo · %d de %d episódios", "Пересмотр · %d из %d серий"),
-  T("Reassistir", "Reassistir"),
+  T("Reassistir", "Пересмотреть"),
   T("Reassistir do início", "Пересмотреть с начала"),
   T("Reações e frases", "Реакции и фразы"),
   T("Rebaixada pelo StreamFit: bitrate acima da sua conexão.", ""),
