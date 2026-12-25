@@ -21,7 +21,8 @@ echo "$F" | cmp -s - $O/flags || { rm -f $O/*.o; echo "$F" > $O/flags; }
 for x in $O/*.o; do b=$(basename $x .c.o); f=src/${b#src_}.c; [ -f "$f" ] || [ -f "src/dts/${b#src_dts_}.c" ] || rm -f $x $x.d; done
 ls src/*.c src/dts/*.c | xargs -P $(nproc) -I{} bash -c 'x=$O/$(echo {}|tr / _).o; if [ -f $x ] && [ -f $x.d ] && ! find $(sed "s/^[^:]*://;s/\\\\$//" $x.d) -newer $x 2>/dev/null | grep -q .; then exit 0; fi; /opt/llvm-mingw/bin/x86_64-w64-mingw32-clang $F -MMD -MF $x.d -c {} -o $x || { echo "FALHOU {}"; exit 1; }'
 /opt/llvm-mingw/bin/x86_64-w64-mingw32-clang $O/*.o -o $P/Nuvio.exe "${L[@]}" -lSDL2 -lSDL2_image -lSDL2_ttf $MPV_WINDOWS/libmpv.dll.a $CURL/lib/libz.a -lws2_32 -lbcrypt -lopengl32 -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
-find $DESKTOP_CACHE/SDL2_image-2.8.8/x86_64-w64-mingw32 -name "*.dll" -exec cp {} $P/ \;
+fetch https://github.com/libsdl-org/SDL_image/releases/download/release-2.8.8/SDL2_image-2.8.8-win32-x64.zip 740d6c7fe40087db01e0d7bd636e3eaebe4bffbde58b595bf0c3b7c359a43033
+unzip -qoj "$DESKTOP_CACHE/SDL2_image-2.8.8-win32-x64.zip" "optional/libwebp*.dll" "optional/libsharpyuv*.dll" -d $P 2>/dev/null || true
 cp $CURL/bin/libcurl-x64.dll $MPV_WINDOWS/libmpv-2.dll "$VULKAN_WINDOWS" $P/
 /opt/llvm-mingw/bin/llvm-objdump -p $P/Nuvio.exe | awk '/DLL Name:/{print $3}' | tr '\n' ' '; echo
 desktop_art $P
