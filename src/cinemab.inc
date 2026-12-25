@@ -2027,11 +2027,12 @@ static float cbTrkBloco(TxtEstilo est, const char *t, unsigned cor, float x, flo
 }
 
 // ---- Sobre (CB-06, CF-04) ---------------------------------------------------
+static float cbSobreCol = 1320.0f;
 static void cbSobreCampo(const char *rot, const char *val, float y, float a) {
   TxtLinha l;
   cbTexto(TXT_CB_24M, i18n(rot), NV_C_GLASS_FG_62, 1190.0f, y, a);
-  l = txt_linha_corta_bruta(TXT_CB_24B, val, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 480.0f);
-  txt_desenhar_alpha(l, 1320.0f, y, a);
+  l = txt_linha_corta_bruta(TXT_CB_24B, val, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1800.0f - cbSobreCol);
+  txt_desenhar_alpha(l, cbSobreCol, y, a);
 }
 static void cbSobre(float a) {
   const CatItem *ci = cat_item(idx);
@@ -2064,12 +2065,21 @@ static void cbSobre(float a) {
     y -= 96.0f - 73.0f;
   }
   if (frase && frase[0]) { y -= 73.0f; txt_cabe_bruta(TXT_CB_60B, frase, GFX_TOK_BYTES(NV_C_GLASS_FG), 120.0f, y, 1680.0f, 0.5f, a); y -= 32.0f; } else y -= 40.0f;
-  cbTexto(TXT_CB_24M, lin, NV_C_GLASS_FG_66, 120.0f, y, a);
+  { char b[400]; size_t o = 0; const char *c = lin;   // um respiro so em todos os pontos
+    while (*c && o + 8 < sizeof b) {
+      if (!strncmp(c, "\xc2\xb7", 2)) { while (o && b[o - 1] == ' ') o--; memcpy(b + o, "  \xc2\xb7  ", 6); o += 6; c += 2; while (*c == ' ') c++; }
+      else b[o++] = *c++;
+    }
+    b[o] = 0;
+    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_CB_24M, b, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1500.0f), 120.0f, y, a * GFX_TOK_A(NV_C_GLASS_FG_66)); }
   // Quem fez, de baixo para cima, e a marca do canal.
   { const char *v[4], *r[4], *ar = musEstadoAtual(&mus) == MUS_PRONTO ? mus.artista : "";
     int n = 0, i;
     if (serie) { r[0] = "Criação"; v[0] = criador; r[1] = "Direção"; v[1] = extras_ficha_direcao()[0] ? extras_ficha_direcao() : ci->direcao; r[2] = "Música"; v[2] = extras_ficha_musica()[0] ? extras_ficha_musica() : ar; n = 3; }
     else { r[0] = "Direção"; v[0] = ci->direcao; r[1] = "Roteiro"; v[1] = extras_ficha_roteiro(); r[2] = "Música"; v[2] = extras_ficha_musica()[0] ? extras_ficha_musica() : ar; n = 3; }
+    { float larg = 106.0f;   // a coluna dos nomes segue o rotulo mais largo do idioma
+      for (i = 0; i < n; i++) if (v[i] && v[i][0]) larg = fmaxf(larg, cbTextoLarg(TXT_CB_24M, i18n(r[i])));
+      cbSobreCol = 1190.0f + larg + 24.0f; }
     y = 938.0f;
     for (i = n - 1; i >= 0; i--) if (v[i] && v[i][0]) { cbSobreCampo(r[i], v[i], y, a); y -= 46.0f; }
     for (i = 0; serie && i < extras_n_estudios(); i++) if (extras_estudio_rede(i)) {
@@ -3886,6 +3896,7 @@ static void cbDetalhes(float a, float t) {
     } }
 }
 
+#include "vinil.h"
 #include "cinemablista.inc"
 
 static void cbZerarSecoes(void) {

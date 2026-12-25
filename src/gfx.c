@@ -2213,7 +2213,15 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float q = 1.0 / (max(uG4c0.x, 0.0001) * 1.41421356);\n"
   "  float ax = 0.5 * (nvErf((p.x - b0.x) * q) - nvErf((p.x - b1.x) * q));\n"
   "  float ay = 0.5 * (nvErf((p.y - b0.y) * q) - nvErf((p.y - b1.y) * q));\n"
-  "  float a = ax * ay * uCor.a;\n"
+  "  float a = ax * ay;\n"
+  // Canto maior que o desfoque (pilula): a sombra segue a curva da peca. O produto
+  // continua valendo como teto, para a peca baixa nao ganhar peso no meio.
+  "  if (uG4c0.y > 0.0) {\n"
+  "    vec2 h2 = (b1 - b0) * 0.5, qh = abs(p - (b0 + b1) * 0.5) - (h2 - uG4c0.y);\n"
+  "    float d = min(max(qh.x, qh.y), 0.0) + length(max(qh, 0.0)) - uG4c0.y;\n"
+  "    a = min(a, 0.5 - 0.5 * nvErf(d * q));\n"
+  "  }\n"
+  "  a *= uCor.a;\n"
   "  if (a <= 0.002) discard;\n"
   "  gl_FragColor = nv_dither(uCor.rgb, a);\n"
   "}\n",
@@ -3965,7 +3973,7 @@ static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float pa
     if (foco <= 0.004f && !contem && gfx_card_veu_tela_atual <= 0.5f && u[0] >= 0.0f)
       v = u[1] > 0.0f || u[3] > 0.0f ? PV_CARD_VEU : PV_CARD;
   } else if (modo == GFX_SOMBRA_CX) {
-    if (gfxG4p[2] * razao >= 6.0f * gfxG4c[0][0] && gfxG4p[3] >= 6.0f * gfxG4c[0][0]) v = PV_SOMBRA;
+    if (gfxG4c[0][1] <= 0.0f && gfxG4p[2] * razao >= 6.0f * gfxG4c[0][0] && gfxG4p[3] >= 6.0f * gfxG4c[0][0]) v = PV_SOMBRA;
   } else if (modo == GFX_GRAD4) {
     if (raio <= 0.0f && pary <= 0.5f && b3Ativo > 0 && rampaReta(parx)) v = efeitosLeves ? PV_GRAD_LEVE : PV_GRAD;
     else if (pary > 0.5f && raio <= 0.0f && b3Ativo > 0 && rampaCores(2, 0.0f)) {
@@ -8915,14 +8923,14 @@ void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
 
 void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur,
                       unsigned cor) {
-  (void)raioPx;   // r <= sigma nos cartoes do M6: o canto some no desfoque
   float sig = blur * 0.5f, c[4];
   if (sig < 0.5f || card.w <= 0.0f || card.h <= 0.0f || !progM6(GFX_SOMBRA_CX)) return;
   GfxRect box = { card.x + dx, card.y + dy, card.w, card.h };
   GfxRect q = { box.x - 3.0f * sig, box.y - 3.0f * sig, box.w + 6.0f * sig, box.h + 6.0f * sig };
   gfxG4p[0] = (box.x - q.x) / q.w; gfxG4p[1] = (box.y - q.y) / q.h;
   gfxG4p[2] = box.w / q.w;         gfxG4p[3] = box.h / q.h;
-  gfxG4c[0][0] = sig / q.h; gfxG4c[0][1] = gfxG4c[0][2] = gfxG4c[0][3] = 0.0f;
+  gfxG4c[0][0] = sig / q.h; gfxG4c[0][1] = raioPx > sig * 0.9f ? fminf(raioPx, fminf(box.w, box.h) * 0.5f) / q.h : 0.0f;   // canto menor some no desfoque
+  gfxG4c[0][2] = gfxG4c[0][3] = 0.0f;
   corRgba(cor, c);
   gfx_rect(q, 0, GFX_SOMBRA_CX, 0.0f, 0.0f, 0.0f, 0.0f, c[0], c[1], c[2], c[3]);
 }

@@ -3,13 +3,15 @@
 // Estudo de 26/12, com as regras de lista da Apple (HIG, Lists and tables; Motion) e do
 // Google TV (Lists; Immersive list; Navigation):
 //
-//   1. LINHAS IGUAIS. Andar nao muda o tamanho nem o lugar de nenhuma linha. Antes a linha
-//      em foco crescia para 276 e cada tecla remontava a folha inteira.
-//   2. O DETALHE MORA FORA DA LINHA. O item em foco aparece grande a esquerda, no cartao da
+//   1. NADA MUDA DE LUGAR. Andar nao muda o tamanho nem a posicao dos outros itens.
+//   2. O DETALHE MORA FORA DA LISTA: o item em foco aparece grande a esquerda, no cartao da
 //      propria pagina, com o texto e as acoes. Nenhum botao dentro da linha.
-//   3. O FOCO ACENDE NO LUGAR, branco, e diz o que o OK faz ("Continuar", "Ler resenha").
-//   4. A LISTA SO ROLA QUANDO PRECISA, com uma linha de folga, e rola inteira.
-//   5. CADA TECLA TEM UM PAPEL. ↑ ↓ a lista; ← as acoes do item; → volta; Voltar fecha.
+//   3. CADA LISTA DESENHA O SEU ASSUNTO. Episodios, uma pelicula; elenco, o holofote; trailers,
+//      a tela que ilumina a sala; mais como este, a prateleira; resenhas, baloes; faixas, o
+//      disco. O item em foco acende com a cor da propria imagem, e os outros recuam.
+//   4. A LISTA SO ROLA QUANDO PRECISA, e rola inteira.
+//   5. CADA TECLA TEM UM PAPEL. ↑ ↓ (e ← → nas grades) a lista; OK a acao acesa a esquerda;
+//      ← na ponta, as outras acoes; Voltar fecha.
 //
 // A folha cresce da Ilha; so a fila de cartoes da lugar a ela, e o resto da pagina fica.
 #define CB_FO_X   1132.0f
@@ -29,7 +31,9 @@ static float cbLiRol, cbLiRolV, cbLiAlvo;   // rolagem: onde esta e onde assenta
 static int   cbLiNova = 1;                  // lista nova: nasce no lugar, sem correr
 static float cbLiParado = 9.0f;             // segundos desde o ultimo passo
 static float cbFoVis(void) { return anim_clamp(1.0f - 2.2f * cbFoE, 0.0f, 1.0f); }
-static int cbFoLado(int acao) { return cbFo && cbFoZona == FO_LADO && cbFoAcao == acao; }
+// O botao aceso a esquerda e o que o OK faz: com o foco na lista, o principal; com o foco
+// nas acoes, a escolhida.
+static int cbFoLado(int acao) { return cbFo && (cbFoZona == FO_LINHAS ? acao == 0 : cbFoZona == FO_LADO && cbFoAcao == acao); }
 // Chegar em cascata: 34 ms entre linhas, 16 px, depois que a forma passou da metade.
 static float cbFoCasc(int i) {
   float t = cbFoT - 0.034f * (float)(i < 0 ? 0 : i > 8 ? 8 : i);
@@ -121,133 +125,282 @@ static int cbFoElPessoa(int i, EquipePessoa *p, char *sub, size_t ns) {
   return 1;
 }
 
-// ---- a linha --------------------------------------------------------------------
-typedef struct {
-  const char *img; float iw, ih, ir;      // a imagem; iw 0 = numero ou inicial
-  char num[8];                            // sem imagem: o numero (faixa) ou a inicial (resenha)
-  int inicial, visto, oculto, toca;
-  float pct;                              // andamento, 0..1; < 0 = sem barra
-  char t1[200], t2[200], fim[40];         // nome, apoio e o que fica na ponta
-  char acao[64]; const char *ico;         // o que o OK faz, na ponta da linha em foco
-} CbLi;
-static float cbLiAlt(int q) { return q == CB_FO_MUSICA ? 64.0f : q == CB_FO_ELENCO ? 80.0f : 88.0f; }
-static void cbLiDados(int q, int i, CbLi *l) {
-  const CatItem *ci = cat_item(idx);
-  memset(l, 0, sizeof *l);
-  l->pct = -1.0f; l->ico = "aj_play"; l->ir = 12.0f;
-  if (q == CB_FO_EPI) {
-    const CatEp *e = cbEp(i);
-    int pct, min;
-    if (!e) return;
-    pct = cbEpPct(e); min = minutosDe(e->duracao);
-    l->img = e->thumb[0] ? cbUrlTam(e->thumb, "w300") : ""; l->iw = 128.0f; l->ih = 72.0f; l->oculto = epOculto(e);
-    l->visto = cbEpVisto(e) && pct <= 0;
-    if (pct > 0) l->pct = (float)pct / 100.0f;
-    snprintf(l->t1, sizeof l->t1, "%d.  %s", e->episodio, l->oculto ? i18n("Sem spoilers") : e->nome);
-    if (pct > 0 && min > 0) { char d[32]; cbDuracao((min * (100 - pct) + 99) / 100, d, sizeof d); snprintf(l->t2, sizeof l->t2, i18n("%s restantes"), d); }
-    else if (min > 0) cbDuracao(min, l->t2, sizeof l->t2);
-    snprintf(l->acao, sizeof l->acao, "%s", i18n(pct > 0 ? "Continuar" : l->visto ? "Reassistir" : "Assistir"));
-    if (l->visto) l->ico = "aj_rotate-ccw";
-  } else if (q == CB_FO_ELENCO) {
-    static EquipePessoa p;
-    if (!cbFoElPessoa(i, &p, l->t2, sizeof l->t2)) return;
-    snprintf(l->t1, sizeof l->t1, "%s", p.nome);
-    { static char foto[4][200]; static int k; char *f = foto[k++ & 3]; snprintf(f, sizeof foto[0], "%s", p.foto); l->img = f; }
-    l->iw = l->ih = 60.0f; l->ir = 30.0f;
-    if (p.id > 0 || !cbFoAba) snprintf(l->acao, sizeof l->acao, "%s", i18n("Ver filmografia"));
-    l->ico = "aj_clapperboard";
-  } else if (q == CB_FO_TRAIL) {
-    const char *rot;
-    int ano = extras_trailer_ano(i);
-    cbTrTipo(i, &rot);
-    l->img = extras_trailer_miniatura(i); l->iw = 128.0f; l->ih = 72.0f;
-    snprintf(l->t1, sizeof l->t1, "%s", extras_trailer_nome(i) ? extras_trailer_nome(i) : "");
-    if (ano > 0) snprintf(l->t2, sizeof l->t2, "%s  \xc2\xb7  %d", rot, ano); else snprintf(l->t2, sizeof l->t2, "%s", rot);
-    snprintf(l->acao, sizeof l->acao, "%s", i18n("Assistir"));
-  } else if (q == CB_FO_RESEN) {
-    const char *u = extras_comentario_usuario(i);
-    int nt = extras_comentario_nota(i);
-    snprintf(l->t1, sizeof l->t1, "%s", u && u[0] ? u : "Trakt"); l->inicial = 1;
-    if (extras_comentario_spoiler(0, i)) snprintf(l->t2, sizeof l->t2, "%s", i18n("Conta partes da história"));
-    else { const char *t = extras_comentario_texto(i); size_t k = 0;   // a primeira linha do que a pessoa escreveu
-      for (; t && *t && k + 2 < sizeof l->t2; t++) { char c = (unsigned char)*t <= ' ' ? ' ' : *t; if (c == ' ' && (!k || l->t2[k - 1] == ' ')) continue; l->t2[k++] = c; }
-      l->t2[k] = 0; }
-    if (nt > 0) snprintf(l->fim, sizeof l->fim, "%d/10", nt);
-    snprintf(l->acao, sizeof l->acao, "%s", i18n("Ler")); l->ico = "aj_book-open";
-  } else if (q == CB_FO_MUSICA) {
-    static MusAlbum al;
-    if (!cbMuAlbum(&al) || i >= al.n) return;
-    l->toca = musicaui_previa_atual() == i;
-    snprintf(l->num, sizeof l->num, "%d", i + 1); snprintf(l->t1, sizeof l->t1, "%s", al.faixa[i].titulo);
-    if (al.faixa[i].dur > 0) snprintf(l->fim, sizeof l->fim, "%d:%02d", al.faixa[i].dur / 60, al.faixa[i].dur % 60);
-    snprintf(l->acao, sizeof l->acao, "%s", i18n(l->toca && !musicaui_previa_pausada() ? "Pausar" : "Ouvir"));
-    l->ico = l->toca && !musicaui_previa_pausada() ? "aj_pause" : "aj_play";
+// ---- a forma de cada lista ----------------------------------------------------------
+// A navegacao e uma so; a forma e a luz sao de cada conteudo. Em todas, quem acende e o
+// proprio item, com a luz da imagem dele, e os outros recuam um pouco.
+typedef struct { int col; float x0, cw, ch; } CbLiGeo;
+static CbLiGeo cbLiGeo(int q) {
+  switch (q) {
+    case CB_FO_ELENCO: return (CbLiGeo){ 3, CB_FO_X + 22.0f, 232.0f, 238.0f };   // rostos no palco
+    case CB_FO_TRAIL:  return (CbLiGeo){ 2, CB_FO_X + 26.0f, 348.0f, 268.0f };   // parede de telas
+    case CB_FO_REL:    return (CbLiGeo){ 4, CB_FO_X + 24.0f, 173.0f, 272.0f };   // a prateleira
+    case CB_FO_RESEN:  return (CbLiGeo){ 1, CB_FO_X + 20.0f, 700.0f, 178.0f };   // baloes de fala
+    case CB_FO_MUSICA: return (CbLiGeo){ 1, CB_FO_X + 12.0f, 716.0f, 64.0f };
+    default:           return (CbLiGeo){ 1, CB_FO_X + 12.0f, 716.0f, 86.0f };    // a pelicula
   }
-  (void)ci;
 }
-static void cbLiTexto(TxtEstilo est, const char *s, float x, float y, float larg, float claro, float op, float a) {
-  if (s && s[0] && a > 0.002f) txt_desenhar_tom(txt_linha_corta_bruta(est, s, 255, 255, 255, 255, larg), x, y, claro, claro, claro, a * op);
+static float cbLiTopo(int q) { return q == CB_FO_REL || q == CB_FO_RESEN || q == CB_FO_TRAIL ? CB_LI_TOPO - 38.0f : CB_LI_TOPO; }   // sem abas, a lista sobe
+static void cbLiTexto(TxtEstilo est, const char *s, float x, float y, float larg, float op, float a) {
+  if (s && s[0] && a * op > 0.002f) txt_desenhar_alpha(txt_linha_corta_bruta(est, s, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg), x, y, a * op);
 }
-// Uma linha. `f` acende o foco; `cam` = o foco saiu da lista, e a linha fica marcada em cinza.
-static void cbLiDesenhar(int q, int i, float y, float f, float cam, float a) {
-  float h = cbLiAlt(q), x = CB_FO_X + 12.0f, w = CB_FO_W - 24.0f, tx, dir = x + w - 20.0f, k = anim_clamp(f, 0, 1), ci = anim_mistura(0.953f, 0.07f, anim_suave(anim_clamp(k * 1.4f - 0.2f, 0, 1)));
-  const BtMola *m = bt_mola(f);
-  GfxRect r = { x, y + 2.0f, w, h - 4.0f };
-  GfxTransforma ant = gfx_transforma_ler();
-  CbLi l;
-  float s = anim_politica_reduzida ? 1.0f : 1.0f + 0.018f * m->x, wAcao, wFim, apaga;
-  if (a <= 0.002f) return;
-  cbLiDados(q, i, &l);
-  if (m->alvo && !anim_politica_reduzida) s *= 1.0f - 0.03f * bt_toque;   // OK afunda
-  if (fabsf(s - 1.0f) > 0.0003f) gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, 0, 0);
-  if (cam > 0.004f) gfx_cor(r, 20.0f / r.h, 1, 1, 1, 0.13f * cam * (1.0f - k) * a);
+static void cbLiMeio(TxtEstilo est, const char *s, float cx, float y, float larg, float op, float a) {
+  TxtLinha l;
+  if (!s || !s[0] || a * op <= 0.002f) return;
+  l = txt_linha_corta_bruta(est, s, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg);
+  txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, y, a * op);
+}
+// A cor que manda numa imagem, para a luz que ela espalha. 0 = ainda nao ha.
+static int cbLiCor(const char *u, float *c) {
+  static struct { unsigned h; float c[3]; } mem[24];
+  static int vez;
+  static unsigned char px[16 * 16 * 4];
+  unsigned h = 2166136261u;
+  const char *p;
+  float s[3] = { 0, 0, 0 }, tot = 0, mx;
+  int i, k;
+  if (!u || !u[0]) return 0;
+  for (p = u; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
+  for (i = 0; i < 24; i++) if (mem[i].h == h) { memcpy(c, mem[i].c, sizeof mem[i].c); return 1; }
+  if (!tex_cores(u, px)) return 0;
+  for (i = 0; i < 256; i++) {   // as cores vivas pesam mais que o cinza
+    float r = px[i * 4] / 255.0f, g = px[i * 4 + 1] / 255.0f, b = px[i * 4 + 2] / 255.0f, hi = fmaxf(r, fmaxf(g, b)), lo = fminf(r, fminf(g, b)), w = 0.02f + (hi - lo) * hi * hi;
+    s[0] += r * w; s[1] += g * w; s[2] += b * w; tot += w;
+  }
+  for (k = 0; k < 3; k++) s[k] /= tot;
+  mx = fmaxf(0.05f, fmaxf(s[0], fmaxf(s[1], s[2])));
+  for (k = 0; k < 3; k++) mem[vez].c[k] = c[k] = s[k] / mx;
+  mem[vez].h = h; vez = (vez + 1) % 24;
+  return 1;
+}
+// A luz que a peca espalha em volta, na cor da propria imagem.
+static void cbLiBrilho(const char *u, GfxRect r, float raio, float dy, float blur, float a) {
+  float c[3] = { 1, 1, 1 };
+  if (a <= 0.004f) return;
+  cbLiCor(u, c);
+  gfx_sombra_caixa(r, raio, 0.0f, dy, blur, movfoco_cor(c[0], c[1], c[2], a));
+}
+// A placa de um episodio em foco: a luz da cena, escura o bastante para o texto.
+static void cbLiPlaca(const char *u, GfxRect r, float raio, float k, float a) {
+  float c[3] = { 0.55f, 0.58f, 0.64f };
+  static const float pos[2] = { 0, 1 };
+  unsigned cor[2];
+  if (k * a <= 0.004f) return;
+  cbLiCor(u, c);
+  cor[0] = movfoco_cor(c[0], c[1], c[2], 0.40f * k * a); cor[1] = movfoco_cor(c[0], c[1], c[2], 0.10f * k * a);
+  gfx_sombra_caixa(r, raio, 0.0f, 14.0f, 34.0f, cbAlfa(NV_C_FLOW00_SHADOW, 0.9f * k * a));
+  gfx_cor(r, raio / r.h, 0.085f, 0.09f, 0.105f, k * a);
+  gfx_degrade(r, raio, 1, 2, pos, cor);
+  gfx_anel(r, raio / r.h, 1.5f, 1, 1, 1, 0.20f * k * a);
+}
+// A PELICULA: a tira escura atras das cenas e as perfuracoes, que rolam com a lista. Na
+// linha em foco a luz do projetor passa por elas.
+static void cbLiPelicula(float y0, float y1, float fase, float luz, float a) {
+  float y, x0 = CB_FO_X + 15.0f;
+  gfx_cor((GfxRect){ x0, y0, 158.0f, y1 - y0 }, 0, 0.012f, 0.013f, 0.016f, 0.86f * a);
+  for (y = y0 + fmodf(fase - y0, 21.5f) - 21.5f; y < y1; y += 21.5f) {
+    float o = anim_mistura(0.13f, 0.86f, luz) * a;
+    if (y + 10.0f < y0) continue;
+    gfx_cor((GfxRect){ x0 + 4.0f, y + 5.0f, 7.0f, 11.0f }, 2.5f / 11.0f, 1, 1, 1, o);
+    gfx_cor((GfxRect){ x0 + 147.0f, y + 5.0f, 7.0f, 11.0f }, 2.5f / 11.0f, 1, 1, 1, o);
+  }
+}
+static void cbLiEp(int i, GfxRect c, float k, float m, float cam, float a) {
+  const CatEp *e = cbEp(i);
+  GfxRect r = { c.x, c.y + 2.0f, c.w, c.h - 4.0f }, im;
+  const char *u;
+  char t[200], d[40] = "";
+  int pct, min, visto;
+  float z = 1.0f + 0.035f * m, ap, tx, dir = c.x + c.w - 24.0f, w = 0.0f;
+  GLuint tx0;
+  if (!e) return;
+  pct = cbEpPct(e); min = minutosDe(e->duracao); visto = cbEpVisto(e) && pct <= 0;
+  u = e->thumb[0] ? cbUrlTam(e->thumb, "w300") : "";
+  cbLiPlaca(u, r, 20.0f, k, a);
+  if (cam > 0.004f) gfx_cor(r, 20.0f / r.h, 1, 1, 1, 0.12f * cam * (1.0f - k) * a);
+  if (k > 0.004f) cbLiPelicula(r.y, r.y + r.h, c.y, 1.0f, k * a);
+  im = (GfxRect){ c.x + 82.0f - 64.0f * z, c.y + c.h * 0.5f - 36.0f * z, 128.0f * z, 72.0f * z };
+  if (k > 0.01f) cbLiBrilho(u, im, 6.0f, 0.0f, 26.0f, 0.75f * k * a);
+  tx0 = u[0] && !tex_falhou(u) ? tex_obter(u) : 0;
+  if (tx0 && epOculto(e)) tx0 = gfx_desfocado(tx0, u);
+  if (tx0) gfx_arte_cover_pb(im, tx0, tex_aspecto(u), 6.0f, 0, 0.0f, a); else gfx_cor(im, 6.0f / im.h, 1, 1, 1, 0.10f * a);
+  if (visto && k < 1.0f) gfx_cor(im, 6.0f / im.h, 0.03f, 0.03f, 0.035f, 0.58f * (1.0f - k) * a);
+  if (pct > 0) {
+    GfxRect b = { im.x + 10.0f, im.y + im.h - 12.0f, im.w - 20.0f, 4.0f };
+    gfx_cor(b, 0.5f, 1, 1, 1, 0.38f * a); b.w = fmaxf(4.0f, b.w * (float)pct / 100.0f); gfx_cor(b, 0.5f, 1, 1, 1, a);
+  }
+  ap = visto ? 0.56f : 0.92f; ap = anim_mistura(ap, 1.0f, k); tx = c.x + 182.0f;
+  if (visto) { w = 22.0f; gfx_icone((GfxRect){ dir - 22.0f, c.y + c.h * 0.5f - 11.0f, 22.0f, 22.0f }, "aj_check", GFX_TOK_RGB(NV_C_GLASS_FG), a * anim_mistura(0.6f, 0.95f, k)); }
+  snprintf(t, sizeof t, "%d.  %s", e->episodio, epOculto(e) ? i18n("Sem spoilers") : e->nome);
+  if (pct > 0 && min > 0) { char q[32]; cbDuracao((min * (100 - pct) + 99) / 100, q, sizeof q); snprintf(d, sizeof d, i18n("%s restantes"), q); } else if (min > 0) cbDuracao(min, d, sizeof d);
+  cbLiTexto(TXT_CB_24B, t, tx, c.y + c.h * 0.5f - (d[0] ? 29.0f : 14.5f), dir - w - 20.0f - tx, ap, a);
+  cbLiTexto(TXT_CB_19M, d, tx, c.y + c.h * 0.5f + 4.0f, 400.0f, 0.68f * ap + 0.12f * k, a);
+}
+// O ROSTO CRESCE, com sombra e um halo da propria foto; o nome acende (a regra das pessoas).
+static void cbLiPessoa(int i, GfxRect c, float k, float m, float a) {
+  static EquipePessoa p;
+  char sub[160];
+  float cx = c.x + c.w * 0.5f, z = 1.0f + 0.16f * m, d = 146.0f * z, cy = c.y + 87.0f;
+  GfxRect r = { cx - d * 0.5f, cy - d * 0.5f, d, d };
+  if (!cbFoElPessoa(i, &p, sub, sizeof sub)) return;
+  if (k > 0.004f) {
+    // O HOLOFOTE: um facho que desce do alto e abre no rosto, e a luz dele no chao.
+    static const float pos[3] = { 0.0f, 0.55f, 1.0f };
+    unsigned f1[3] = { movfoco_cor(1.0f, 0.95f, 0.86f, 0.62f * k * a), movfoco_cor(1.0f, 0.95f, 0.86f, 0.24f * k * a), movfoco_cor(1.0f, 0.95f, 0.86f, 0.0f) };
+    unsigned f2[3] = { movfoco_cor(1.0f, 0.96f, 0.90f, 0.42f * k * a), movfoco_cor(1.0f, 0.96f, 0.90f, 0.14f * k * a), movfoco_cor(1.0f, 0.96f, 0.90f, 0.0f) };
+    gfx_degrade_radial((GfxRect){ cx - 128.0f, c.y - 12.0f, 256.0f, 230.0f }, 0.5f, 0.42f, 0.50f, 0.42f, 3, pos, f1);
+    gfx_degrade_radial((GfxRect){ cx - 116.0f, c.y + 150.0f, 232.0f, 84.0f }, 0.5f, 0.5f, 0.5f, 0.5f, 3, pos, f2);
+    cbLiBrilho(p.foto, r, d * 0.5f, 0.0f, 34.0f, 0.55f * k * a);
+    gfx_sombra_caixa(r, d * 0.5f, 0.0f, 14.0f, 30.0f, cbAlfa(NV_C_FLOW00_SHADOW, k * a));
+  }
+  cbRetrato(p.foto, r, d * 0.5f, a * anim_mistura(0.80f, 1.0f, k));
+  if (!p.foto[0]) gfx_icone((GfxRect){ cx - d * 0.18f, cy - d * 0.18f, d * 0.36f, d * 0.36f }, "aj_user", GFX_TOK_RGB(NV_C_GLASS_FG), a * anim_mistura(0.45f, 0.9f, k));
+  cbLiMeio(TXT_CB_20B, p.nome, cx, c.y + 172.0f + 5.0f * k, c.w - 10.0f, anim_mistura(0.78f, 1.0f, k), a);
+  { char *s = strstr(sub, "  \xc2\xb7  "); if (s) *s = 0; }   // so o papel; os episodios ja estao a esquerda
+  cbLiMeio(TXT_CB_19M, sub, cx, c.y + 198.0f + 5.0f * k, c.w - 10.0f, anim_mistura(0.50f, 0.78f, k), a);
+}
+// A TELA ACENDE: cresce com a luz do quadro em volta, e o play aparece nela.
+static void cbLiTela(int i, GfxRect c, float k, float m, float a) {
+  float z = 1.0f + 0.05f * m, w = 332.0f * z, h = 187.0f * z, cx = c.x + c.w * 0.5f, cy = c.y + 12.0f + 93.5f;
+  GfxRect r = { cx - w * 0.5f, cy - h * 0.5f, w, h };
+  const char *u = extras_trailer_miniatura(i), *rot;
+  char s[64];
+  int ano = extras_trailer_ano(i);
+  if (k > 0.004f) {
+    cbLiBrilho(u, (GfxRect){ r.x + 10.0f, r.y + 10.0f, r.w - 20.0f, r.h - 10.0f }, 16.0f, 14.0f, 64.0f, 0.95f * k * a);   // a tela derrama luz na sala
+    cbLiBrilho(u, r, 16.0f, 0.0f, 14.0f, 0.60f * k * a);
+  }
+  cbRetrato(u, r, 16.0f, a * anim_mistura(0.74f, 1.0f, k));
+  if (k > 0.004f) {
+    float g = anim_politica_reduzida ? 1.0f : 0.7f + 0.3f * m, d = 58.0f * g;
+    gfx_cor((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, 0.5f, 0.03f, 0.03f, 0.035f, 0.50f * k * a);
+    gfx_icone((GfxRect){ cx - 12.0f * g + 2.0f, cy - 13.0f * g, 26.0f * g, 26.0f * g }, "aj_play", 1, 1, 1, k * a);
+  }
+  cbTrTipo(i, &rot);
+  if (ano > 0) snprintf(s, sizeof s, "%s  \xc2\xb7  %d", rot, ano); else snprintf(s, sizeof s, "%s", rot);
+  cbLiTexto(TXT_CB_20B, extras_trailer_nome(i), cx - 166.0f, c.y + 208.0f + 4.0f * k, 332.0f, anim_mistura(0.78f, 1.0f, k), a);
+  cbLiTexto(TXT_CB_19M, s, cx - 166.0f, c.y + 233.0f + 4.0f * k, 332.0f, anim_mistura(0.50f, 0.74f, k), a);
+}
+// O CARTAZ SAI DA PRATELEIRA, na propria cor.
+static void cbLiCartaz(int i, GfxRect c, float k, float m, float a) {
+  float z = 1.0f + 0.09f * m, w = 160.0f * z, h = 240.0f * z, cx = c.x + c.w * 0.5f, cy = c.y + 136.0f - 11.0f * m;
+  GfxRect r = { cx - w * 0.5f, cy - h * 0.5f, w, h };
+  const char *u = extras_relacionado_poster(i);
+  if (k > 0.004f) {
+    cbLiBrilho(u, r, 10.0f, 0.0f, 36.0f, 0.80f * k * a);
+    gfx_sombra_caixa(r, 10.0f, 0.0f, 18.0f, 30.0f, cbAlfa(NV_C_FLOW00_SHADOW, k * a));
+  }
+  cbRetrato(u, r, 10.0f, a * anim_mistura(0.72f, 1.0f, k));
+}
+static void cbLiPrateleira(float y, float a) {   // a borda da prateleira pega a luz de cima
+  static const float pos[2] = { 0, 1 };
+  unsigned c1[2] = { movfoco_cor(1, 1, 1, 0.26f * a), movfoco_cor(1, 1, 1, 0.07f * a) }, c2[2] = { movfoco_cor(0, 0, 0, 0.42f * a), movfoco_cor(0, 0, 0, 0) };
+  gfx_degrade((GfxRect){ CB_FO_X + 20.0f, y, CB_FO_W - 40.0f, 7.0f }, 2.0f, 0, 2, pos, c1);
+  gfx_degrade((GfxRect){ CB_FO_X + 20.0f, y + 7.0f, CB_FO_W - 40.0f, 20.0f }, 0, 0, 2, pos, c2);
+}
+// UM BALAO DE FALA: a frase manda; as aspas grandes atras; a nota, num anel que enche.
+static void cbLiFala(int i, GfxRect c, float k, float cam, float a) {
+  const Acetinado *ac = cbAcet();
+  GfxRect r = { c.x, c.y + 4.0f, c.w, 146.0f };
+  const char *q = extras_comentario_usuario(i);
+  int nt = extras_comentario_nota(i);
+  float x = c.x + 26.0f, dir = c.x + c.w - 24.0f, larg = c.w - 52.0f - (nt > 0 ? 78.0f : 0.0f), v = 0.118f + 0.03f * cam, z;
+  char n[8];
+  // O rabicho sai do balao para quem falou.
+  { float cx = c.x + 47.0f, cy = r.y + r.h - 3.0f;
+    GfxRect b = { cx - 11.0f, cy - 11.0f, 22.0f, 22.0f };
+    float y0 = r.y + r.h - 1.0f;
+    GfxRecorteAnt cr = gfx_recorte_dentro(CB_FO_X, y0, CB_FO_W, 40.0f);
+    gfx_girar(0.7853982f, cx, cy);
+    gfx_cor(b, 4.0f / 22.0f, anim_mistura(v, ac->baixo[0], 0.72f * k), anim_mistura(v, ac->baixo[1], 0.72f * k), anim_mistura(v + 0.01f, ac->baixo[2], 0.72f * k), a);
+    gfx_sem_girar();
+    gfx_recorte_voltar(cr); }
+  if (k > 0.004f) gfx_sombra_caixa(r, 26.0f, 0.0f, 14.0f, 34.0f, cbAlfa(NV_C_FLOW00_SHADOW, 0.8f * k * a));
+  gfx_cor(r, 26.0f / r.h, v, v, v + 0.01f, a);
   if (k > 0.004f) {
     static const float pos[2] = { 0, 1 };
-    unsigned cor[2] = { movfoco_cor(1, 1, 1, k * a), movfoco_cor(0.914f, 0.922f, 0.937f, k * a) };
-    gfx_sombra_caixa(r, 20.0f, 0.0f, 12.0f, 28.0f, cbAlfa(NV_C_FLOW00_SHADOW, 0.8f * k * a));
-    gfx_degrade(r, 20.0f, 0, 2, pos, cor);
+    unsigned cor[2] = { movfoco_cor(ac->cima[0], ac->cima[1], ac->cima[2], 0.80f * k * a), movfoco_cor(ac->baixo[0], ac->baixo[1], ac->baixo[2], 0.72f * k * a) };
+    gfx_degrade(r, 26.0f, 0, 2, pos, cor);
   }
-  apaga = l.visto ? anim_mistura(0.58f, 1.0f, k) : 1.0f;
-  // A imagem, o numero ou a inicial.
-  tx = x + 24.0f;
-  if (l.iw > 0.0f) {
-    GfxRect im = { x + (l.ir > 20.0f ? 14.0f : 12.0f), y + (h - l.ih) * 0.5f, l.iw, l.ih };
-    if (q == CB_FO_EPI) { const char *u = l.img; GLuint t = u && u[0] && !tex_falhou(u) ? tex_obter(u) : 0;
-      if (t && l.oculto) t = gfx_desfocado(t, u);
-      if (t) gfx_arte_cover_pb(im, t, tex_aspecto(u), l.ir, 0, 0.0f, a); else gfx_cor(im, l.ir / im.h, 0.5f, 0.5f, 0.52f, 0.22f * a); }
-    else cbRetrato(l.img, im, l.ir, a);
-    if (q == CB_FO_ELENCO && !l.img[0]) gfx_icone((GfxRect){ im.x + 17.0f, im.y + 17.0f, 26.0f, 26.0f }, "aj_user", ci, ci, ci, 0.5f * a);
-    if (l.visto && k < 1.0f) gfx_cor(im, l.ir / im.h, 0.03f, 0.03f, 0.035f, 0.55f * (1.0f - k) * a);
-    if (l.pct >= 0.0f) {
-      GfxRect b = { im.x + 8.0f, im.y + im.h - 11.0f, im.w - 16.0f, 4.0f };
-      gfx_cor(b, 0.5f, 1, 1, 1, 0.38f * a); b.w = fmaxf(4.0f, b.w * l.pct); gfx_cor(b, 0.5f, 1, 1, 1, a);
-    }
-    tx = im.x + im.w + 20.0f;
-  } else if (l.inicial) { cbInicial(l.t1, x + 14.0f, y + (h - 48.0f) * 0.5f, 48.0f, TXT_CB_22B, a); tx = x + 14.0f + 48.0f + 18.0f; }
-  else {
-    float cx = x + 32.0f, cy = y + h * 0.5f;
-    if (l.toca) for (int b = 0; b < 3; b++) {   // a que toca: tres barras vivas no lugar do numero
-      float bh = musicaui_previa_pausada() || anim_politica_reduzida ? 10.0f : 12.0f + 8.0f * sinf((float)SDL_GetTicks() * 0.009f + (float)b * 1.9f);
-      gfx_cor((GfxRect){ cx - 10.0f + 8.0f * (float)b, cy - bh * 0.5f, 4.0f, bh }, 0.5f, ci, ci, ci, a);
-    } else cbLiTexto(TXT_CB_20M, l.num, cx - cbTextoLarg(TXT_CB_20M, l.num) * 0.5f, cy - 12.0f, 60.0f, ci, 0.6f, a);
-    tx = x + 68.0f;
+  { GfxRecorteAnt cr = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
+    cbLiTexto(TXT_CB_112B, "\xe2\x80\x9d", r.x + r.w - (nt > 0 ? 170.0f : 96.0f), r.y + 62.0f, 120.0f, 0.06f + 0.10f * k, a);
+    gfx_recorte_voltar(cr); }
+  cbReTrecho(i, x, r.y + 22.0f, TXT_CB_24M, larg, 34.0f, 0.0f, 3, a * anim_mistura(0.72f, 1.0f, k));
+  if (nt > 0) {
+    GfxRect an = { dir - 58.0f, r.y + 24.0f, 58.0f, 58.0f };
+    z = anim_politica_reduzida ? 1.0f : anim_saida(anim_clamp((cbFoT - 0.15f) / 0.6f, 0, 1));
+    gfx_anel(an, 0.5f, 4.5f, 1, 1, 1, 0.16f * a);
+    gfx_arco(an, 4.5f, 0.0f, (float)nt / 10.0f * z, 1, 1, 1, a * anim_mistura(0.72f, 1.0f, k));
+    snprintf(n, sizeof n, "%d", nt);
+    cbLiMeio(TXT_CB_24X, n, an.x + 29.0f, an.y + 14.0f, 50.0f, anim_mistura(0.85f, 1.0f, k), a);
   }
-  // A ponta: em repouso a duracao, a nota ou o visto; em foco, o que o OK faz.
-  wAcao = l.acao[0] ? 28.0f + cbTextoLarg(TXT_CB_20B, l.acao) : 0.0f; wFim = l.fim[0] ? cbTextoLarg(TXT_CB_20M, l.fim) : l.visto ? 22.0f : 0.0f;
-  { float ar = a * anim_clamp(1.0f - 2.2f * k, 0, 1), af = a * anim_clamp(2.2f * k - 1.2f, 0, 1), cy = y + h * 0.5f, dx = anim_politica_reduzida ? 0.0f : 10.0f * (1.0f - anim_suave(anim_clamp(2.2f * k - 1.2f, 0, 1)));
-    if (l.fim[0]) cbLiTexto(TXT_CB_20M, l.fim, dir - wFim, cy - 12.0f, 200.0f, 0.953f, 0.66f, ar);
-    else if (l.visto) gfx_icone((GfxRect){ dir - 22.0f, cy - 11.0f, 22.0f, 22.0f }, "aj_check", 0.953f, 0.949f, 0.937f, 0.62f * ar);
-    if (af > 0.002f && wAcao > 0.0f) {
-      gfx_icone((GfxRect){ dir - wAcao + dx, cy - 10.0f, 20.0f, 20.0f }, l.ico, ci, ci, ci, af);
-      cbLiTexto(TXT_CB_20B, l.acao, dir - wAcao + 28.0f + dx, cy - 12.0f, 260.0f, ci, 1.0f, af);
-    } }
-  // O texto reserva a ponta inteira: ele nunca muda de corte com o foco.
-  { float larg = dir - fmaxf(wAcao, wFim) - 28.0f - tx, y1 = l.t2[0] ? y + h * 0.5f - 29.0f : y + h * 0.5f - 14.5f;
-    cbLiTexto(TXT_CB_24B, l.t1, tx, y1, larg, ci, apaga, a);
-    cbLiTexto(TXT_CB_19M, l.t2, tx, y1 + 33.0f, larg, ci, anim_mistura(0.62f, 0.70f, k) * (l.visto ? anim_mistura(0.8f, 1.0f, k) : 1.0f), a); }
-  gfx_transforma_por(ant);
+  cbLiTexto(TXT_CB_19M, q && q[0] ? q : "Trakt", c.x + 70.0f, c.y + 154.0f, 420.0f, anim_mistura(0.58f, 0.95f, k), a);
 }
-// Rolagem: a lista so anda quando o foco chega a uma linha da borda, e anda inteira.
+// O DISCO: sai da borda da folha, com um sulco por faixa na largura da duracao. O da faixa em
+// foco acende, o da que toca enche no tempo da previa, e o selo (a capa) gira com ela.
+static float cbDiAng, cbDiGira;
+static void cbLiDisco(float cy, float a) {
+  static MusAlbum al;
+  static int dur[MUS_FAIXAS_MAX];
+  static char dono;
+  const Acetinado *ac = cbAcet();
+  float R = 396.0f, cx = CB_FO_X + CB_FO_W + 40.0f, c[3], f, g;
+  int i, toca = musicaui_previa_atual(), anda;
+  GLuint t;
+  if (!cbMuAlbum(&al) || al.n < 1) return;
+  for (i = 0; i < al.n; i++) dur[i] = al.faixa[i].dur;
+  anda = toca >= 0 && !musicaui_previa_pausada() && !anim_politica_reduzida;
+  cbDiGira = cbRampa(cbDiGira, (float)anda, cbDt, 900.0f);   // pega embalo e freia como um prato
+  cbDiAng = fmodf(cbDiAng + cbDt * 1.6f * anim_suave(cbDiGira), 6.2831853f);
+  if ((t = vinil_tex(dur, al.n)) != 0) { gfx_tex_aspect_atual = 0.0f; gfx_rect((GfxRect){ cx - R, cy - R, 2 * R, 2 * R }, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a); }
+  for (i = 0; i < 3; i++) c[i] = 0.35f + 0.65f * ac->cima[i];
+  for (i = 0; i < al.n; i++) {
+    float k = foco_vivo(&dono, i, i == cbFoCur && cbFoZona == FO_LINHAS && cbFo);
+    if (k <= 0.004f && i != toca) continue;
+    vinil_sulco(dur, al.n, i, &f, &g); f = f * R - 1.5f; g = g * R + 1.5f;
+    { GfxRect s = { cx - f, cy - f, 2 * f, 2 * f };
+      gfx_anel(s, 0.5f, fmaxf(3.0f, f - g), c[0], c[1], c[2], a * fmaxf(0.42f * k, i == toca ? 0.20f : 0.0f));
+      if (i == toca) gfx_arco(s, fmaxf(3.0f, f - g), 0.5f, 0.5f * anim_clamp((float)(musicaui_previa_pos() / 30.0), 0.0f, 1.0f), c[0], c[1], c[2], a); }
+  }
+  { float q = R * 0.340f;   // o selo
+    GfxRect s = { cx - q, cy - q, 2 * q, 2 * q };
+    GLuint tc = al.capa[0] ? tex_obter(al.capa) : 0;
+    gfx_sombra_caixa(s, q, 0.0f, 0.0f, 16.0f, movfoco_cor(0, 0, 0, 0.6f * a));
+    gfx_girar(cbDiAng, cx, cy);
+    if (tc) gfx_arte_cover(s, tc, tex_aspecto(al.capa), q, 0, a); else gfx_cor(s, 0.5f, ac->baixo[0], ac->baixo[1], ac->baixo[2], a);
+    gfx_sem_girar();
+    gfx_anel(s, 0.5f, 2.0f, 0, 0, 0, 0.5f * a);
+    gfx_cor((GfxRect){ cx - 9.0f, cy - 9.0f, 18.0f, 18.0f }, 0.5f, 0.03f, 0.03f, 0.035f, a); }
+}
+static void cbLiFaixa(int i, GfxRect c, float k, float m, float cam, float a) {
+  static MusAlbum al;
+  const Acetinado *ac = cbAcet();
+  GfxRect r = { c.x, c.y + 3.0f, 470.0f, c.h - 6.0f };
+  float cx = c.x + 34.0f, cy = c.y + c.h * 0.5f, op, w;
+  int toca = musicaui_previa_atual() == i, pausa = toca && musicaui_previa_pausada(), b;
+  char n[16], d[24] = "";
+  if (!cbMuAlbum(&al) || i >= al.n) return;
+  if (k > 0.004f || cam > 0.004f) {   // a luz sai do titulo e vai ao sulco dela no disco
+    static const float pos[2] = { 0.0f, 1.0f };
+    float q = fmaxf(k, 0.35f * cam);
+    unsigned cor[2] = { movfoco_cor(ac->cima[0], ac->cima[1], ac->cima[2], 0.92f * q * a), movfoco_cor(ac->baixo[0], ac->baixo[1], ac->baixo[2], 0.0f) };
+    gfx_degrade(r, r.h * 0.5f, 1, 2, pos, cor);
+  }
+  op = toca ? 1.0f : anim_mistura(0.84f, 1.0f, k);
+  if (toca && !pausa) for (b = 0; b < 3; b++) {
+    float h = anim_politica_reduzida ? 12.0f : 13.0f + 9.0f * sinf((float)SDL_GetTicks() * 0.009f + (float)b * 1.9f);
+    gfx_cor((GfxRect){ cx - 10.0f + 8.0f * (float)b, cy - h * 0.5f, 4.0f, h }, 0.5f, 1, 1, 1, a);
+  } else {   // o numero vira o play
+    float z = 0.7f + 0.3f * m;
+    snprintf(n, sizeof n, "%d", i + 1);
+    cbLiMeio(TXT_CB_20M, n, cx, cy - 12.0f, 60.0f, 0.55f * (pausa ? 0.0f : anim_clamp(1.0f - 2.0f * k, 0, 1)), a);
+    gfx_icone((GfxRect){ cx - 11.0f * z, cy - 11.0f * z, 22.0f * z, 22.0f * z }, "aj_play", 1, 1, 1, a * (pausa ? 1.0f : anim_clamp(2.0f * k - 1.0f, 0, 1)));
+  }
+  if (al.faixa[i].dur > 0) snprintf(d, sizeof d, "%d:%02d", al.faixa[i].dur / 60, al.faixa[i].dur % 60);
+  w = fminf(cbTextoLarg(TXT_CB_24B, al.faixa[i].titulo), 400.0f);
+  cbLiTexto(TXT_CB_24B, al.faixa[i].titulo, c.x + 70.0f, cy - 14.5f, 400.0f, op, a);
+  cbLiTexto(TXT_CB_19M, d, c.x + 70.0f + w + 14.0f, cy - 9.5f, 90.0f, anim_mistura(0.55f, 0.85f, fmaxf(k, (float)toca)), a);
+}
+// Rolagem: a lista so anda quando o foco chega perto da borda, e anda inteira.
 static void cbLiRolar(float y0, float y1, float vista, float total, float folga) {
   float mx = fmaxf(0.0f, total - vista);
   if (cbLiNova) cbLiAlvo = y0 - vista * 0.35f;   // lista nova: o item no terco de cima, para ver o que vem
@@ -259,44 +412,36 @@ static void cbLiRolar(float y0, float y1, float vista, float total, float folga)
 }
 static void cbLiTudo(int q, float topo, float fundo, float a) {
   static char dono, dCam;
-  int n = cbFoN(q), cur = *cbFoCursor(q), i, passo;
-  float h = cbLiAlt(q), vista = fundo - topo;
+  CbLiGeo g = cbLiGeo(q);
+  int n = cbFoN(q), cur = *cbFoCursor(q), i, passo, lin;
+  float vista = fundo - topo;
   GfxRecorteAnt cr;
   if (n < 1) return;
-  cbLiRolar((float)cur * h, (float)(cur + 1) * h, vista, (float)n * h + 12.0f, h);
-  cr = gfx_recorte_dentro(CB_FO_X, topo - 8.0f, CB_FO_W, fundo - topo + 8.0f);
-  for (passo = 0; passo < 2; passo++) for (i = 0; i < n; i++) {   // a em foco por cima: a sombra cai nas vizinhas
-    float y = topo + (float)i * h - cbLiRol, e, al, f, cam;
+  lin = (n + g.col - 1) / g.col;
+  cbLiRolar((float)(cur / g.col) * g.ch, (float)(cur / g.col + 1) * g.ch, vista, (float)lin * g.ch + 14.0f, g.col > 1 ? g.ch * 0.3f : g.ch * 0.8f);
+  cr = gfx_recorte_dentro(CB_FO_X, topo - (g.col > 1 ? 16.0f : 4.0f), CB_FO_W, fundo - topo + 16.0f);
+  if (q == CB_FO_EPI) cbLiPelicula(fmaxf(topo, topo - cbLiRol), fminf(fundo, topo - cbLiRol + (float)n * g.ch), topo - cbLiRol, 0.0f, a * cbFoCasc(0));
+  if (q == CB_FO_MUSICA) cbLiDisco(topo + vista * 0.5f - 6.0f, a * cbFoCasc(2));
+  if (q == CB_FO_REL) for (i = 0; i < lin; i++) { float y = topo + (float)i * g.ch - cbLiRol + 256.0f; if (y > topo && y < fundo) cbLiPrateleira(y, a * cbFoCasc(2 * i)); }
+  for (passo = 0; passo < 2; passo++) for (i = 0; i < n; i++) {   // o em foco por cima: a luz cai nos vizinhos
+    GfxRect c = { g.x0 + g.cw * (float)(i % g.col), topo + (float)(i / g.col) * g.ch - cbLiRol, g.cw, g.ch };
+    float cam, f, e, al, m;
     if ((i == cur) != passo) continue;
-    f = foco_vivo(&dono, q * 1000 + i, cbFo && cbFoZona == FO_LINHAS && i == cur);
-    if (y > fundo || y + h < topo) continue;
-    e = cbFoCasc((int)((y - topo) / h));
-    al = a * e * anim_clamp((fundo - y) / h, 0, 1) * (y < topo ? anim_clamp((y + h - topo) / h, 0, 1) : 1.0f);
     cam = foco_vivo(&dCam, q * 1000 + i, i == cur && cbFoZona != FO_LINHAS);
     f = foco_vivo(&dono, q * 1000 + i, cbFo && cbFoZona == FO_LINHAS && i == cur);
-    cbLiDesenhar(q, i, y + 16.0f * (1.0f - e), f, cam, al);
-  }
-  gfx_recorte_voltar(cr);
-}
-// Mais como este: a grade de cartazes. O em foco cresce no lugar; nome e ano a esquerda.
-#define CB_RG_COL 4
-#define CB_RG_PASSO 256.0f
-static void cbLiGrade(float topo, float fundo, float a) {
-  static char dono;
-  int n = cbRelN(), i, passo;
-  float vista = fundo - topo, l0 = (float)(cbRelFoco / CB_RG_COL) * CB_RG_PASSO;
-  GfxRecorteAnt cr;
-  cbLiRolar(l0, l0 + CB_RG_PASSO, vista, CB_RG_PASSO * (float)((n + CB_RG_COL - 1) / CB_RG_COL) + 12.0f, 40.0f);
-  cr = gfx_recorte_dentro(CB_FO_X, topo - 14.0f, CB_FO_W, fundo - topo + 14.0f);
-  for (passo = 0; passo < 2; passo++) for (i = 0; i < n; i++) {
-    float f = foco_vivo(&dono, i, cbFo && cbFoZona == FO_LINHAS && i == cbRelFoco), y = topo + 6.0f + CB_RG_PASSO * (float)(i / CB_RG_COL) - cbLiRol, e = cbFoCasc(i % CB_RG_COL + 2 * (int)((y - topo) / CB_RG_PASSO)), s = 1.0f + (anim_politica_reduzida ? 0.0f : 0.07f * bt_mola(f)->x);
-    GfxRect r = { CB_FO_X + 28.0f + 173.0f * (float)(i % CB_RG_COL), y + 16.0f * (1.0f - e), 159.0f, 238.0f };
-    float al = a * e * anim_clamp((fundo + 60.0f - r.y - r.h * 0.5f) / 120.0f, 0, 1);
-    if ((i == cbRelFoco) != passo || r.y > fundo || r.y + r.h < topo - 14.0f) continue;
-    r = (GfxRect){ r.x - r.w * (s - 1.0f) * 0.5f, r.y - r.h * (s - 1.0f) * 0.5f, r.w * s, r.h * s };
-    if (f > 0.01f) gfx_sombra_caixa(r, 16.0f, 0.0f, 14.0f, 34.0f, cbAlfa(NV_C_FLOW00_SHADOW, al * f));
-    cbRetrato(extras_relacionado_poster(i), r, 16.0f, al);
-    if (f > 0.01f) gfx_anel((GfxRect){ r.x - 5.0f, r.y - 5.0f, r.w + 10.0f, r.h + 10.0f }, 20.0f / (r.h + 10.0f), 3.0f, 1, 1, 1, al * f);
+    m = anim_politica_reduzida ? 0.0f : bt_mola(f)->x;
+    if (i == cur && cbFoZona == FO_LINHAS && !anim_politica_reduzida) m -= 0.6f * bt_toque;   // OK afunda
+    if (c.y > fundo || c.y + c.h < topo - 16.0f) continue;
+    e = cbFoCasc(i % g.col + (int)((c.y - topo) / g.ch) * (g.col > 1 ? 2 : 1));
+    al = a * e * anim_clamp((fundo - c.y) / fminf(c.h, 110.0f), 0, 1) * (c.y < topo - 2.0f ? anim_clamp((c.y + c.h - topo) / c.h, 0, 1) : 1.0f);
+    c.y += 16.0f * (1.0f - e);
+    if (al <= 0.002f) continue;
+    if (q == CB_FO_EPI) cbLiEp(i, c, f, m, cam, al);
+    else if (q == CB_FO_ELENCO) cbLiPessoa(i, c, f, m, al);
+    else if (q == CB_FO_TRAIL) cbLiTela(i, c, f, m, al);
+    else if (q == CB_FO_REL) cbLiCartaz(i, c, f, m, al);
+    else if (q == CB_FO_RESEN) cbLiFala(i, c, f, cam, al);
+    else cbLiFaixa(i, c, f, m, cam, al);
   }
   gfx_recorte_voltar(cr);
 }
@@ -332,8 +477,7 @@ static float cbFoChip(float dir, float y, const char *ico, const char *rot, floa
 static float cbFoAltura(int q) {
   int n = cbFoN(q);
   if (q == CB_FO_MUSICA && cbFoQr) return 826.0f;
-  if (q == CB_FO_REL) return fminf(1018.0f, CB_LI_TOPO - 40.0f + CB_RG_PASSO * (float)((n + CB_RG_COL - 1) / CB_RG_COL) + 12.0f);
-  return fminf(1018.0f, CB_LI_TOPO - (q == CB_FO_RESEN || q == CB_FO_TRAIL ? 40.0f : 0.0f) + cbLiAlt(q) * (float)n + 14.0f);
+  return fminf(1018.0f, cbLiTopo(q) + cbLiGeo(q).ch * (float)((n + cbLiGeo(q).col - 1) / cbLiGeo(q).col) + 16.0f);
 }
 static void cbFoCabeca(int q, float a) {
   static char dAba, dF, dC;
@@ -395,11 +539,10 @@ static void cbFoDesenhar(int s, float a) {
   ilha_relogio_nu(a);
   ai = a * cbFoSai * anim_clamp(cbFoT / 0.10f, 0, 1);
   if (ai <= 0.002f) return;
-  topo = CB_FO_Y + CB_LI_TOPO - (q == CB_FO_REL || q == CB_FO_RESEN || q == CB_FO_TRAIL ? 40.0f : 0.0f);   // sem abas, a lista sobe
+  topo = CB_FO_Y + cbLiTopo(q);
   cr = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
   cbFoCabeca(q, ai);
   if (q == CB_FO_MUSICA && cbFoQr) cbFoQrDes(ai);
-  else if (q == CB_FO_REL) cbLiGrade(topo, CB_FO_Y + H, ai);
   else if (cbFoN(q) > 0) cbLiTudo(q, topo, CB_FO_Y + H, ai);
   else if (q == CB_FO_MUSICA) { const CatItem *ci = cat_item(idx);
     cbTexto(TXT_CB_22M, i18n(mus_estado(ci ? ci->imdb : "", cbMuTemp(), NULL) == MUS_NADA ? "Sem trilha nesta temporada" : "Carregando"), NV_C_GLASS_FG_66, CB_FO_TX, CB_FO_Y + 170.0f, ai); }
@@ -450,7 +593,7 @@ static void cbFoOk(int q, int acao) {
 static int cbFoEvento(const SDL_Event *e) {
   SDL_Keycode k = e->key.keysym.sym;
   int rep = e->key.repeat != 0, ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER) && !rep, v = k == SDLK_UP || k == SDLK_DOWN, h = k == SDLK_LEFT || k == SDLK_RIGHT, d = k == SDLK_DOWN || k == SDLK_RIGHT ? 1 : -1;
-  int q = cbFo, n, cur, col = q == CB_FO_REL ? CB_RG_COL : 1;
+  int q = cbFo, n, cur, col = cbLiGeo(q).col;
   const CatItem *ci = cat_item(idx);
   if (e->type != SDL_KEYDOWN) return 1;
   if (cbVoltar(k, e)) { if (cbFoQr) cbFoQr = 0; else if (cbFoZona == FO_LADO) cbFoZona = FO_LINHAS; else cbFoFechar(); return 1; }
@@ -498,7 +641,7 @@ static int cbFoEvento(const SDL_Event *e) {
   } else if (h) {
     int c = cur % col + d;
     if (col > 1 && c >= 0 && c < col && cur + d < n) cbFoMudar(q, cur + d, d);
-    else if (d < 0 && !rep && cbFoLadoN(q)) { cbFoZona = FO_LADO; cbFoAcao = 0; }
+    else if (d < 0 && !rep && cbFoLadoN(q) > 1) { cbFoZona = FO_LADO; cbFoAcao = 1; }   // a principal ja e o OK: ← vai a segunda
     else if (d < 0 && !rep && q == CB_FO_MUSICA) cbFoFechar();
     else cbFoBate((float)(d * NV_MOTION_SHAKE_PX));
   } else if (ok) cbFoOk(q, 0);
