@@ -623,6 +623,17 @@ static void progressoTemporadaContrato(void) {
   assert(AJ_KIT_HOME_REMOVER == AJ_DORMIU + 1 && !strcmp(CHAVE[AJ_KIT_HOME_REMOVER], "-kitHomeRemover"));
   assert(OPCOES[AJ_KIT_HOME_REMOVER].tipo == OP_ACAO && valorPadrao[AJ_KIT_HOME_REMOVER] == 0);
   assert(AJ_ANDROID_ESTEREO == AJ_KIT_HOME_REMOVER + 1 && !strcmp(CHAVE[AJ_ANDROID_ESTEREO], "androidStereoDownmixLocal"));
+  // Fundo na cor de destaque (Desligado) e Cor do foco (Claro): locais, no fim da lista.
+  assert(AJ_FUNDO_ACENTO == AJ_BRILHO_CARTAO + 1 && AJ_FOCO_TOM == AJ_FUNDO_ACENTO + 1);
+  assert(!strcmp(CHAVE[AJ_FUNDO_ACENTO], "fundoAcentoLocal") && !strcmp(CHAVE[AJ_FOCO_TOM], "focoTomLocal"));
+  assert(somenteDesteAparelho(AJ_FUNDO_ACENTO) && somenteDesteAparelho(AJ_FOCO_TOM));
+  assert(valorPadrao[AJ_FUNDO_ACENTO] == 1 && valorPadrao[AJ_FOCO_TOM] == 0);
+  { int v0 = valor[AJ_FUNDO_ACENTO], v1 = valor[AJ_FOCO_TOM], v2 = valor[AJ_FOCO_ACENTO];
+    valor[AJ_FUNDO_ACENTO] = 1; valor[AJ_FOCO_TOM] = 0; valor[AJ_FOCO_ACENTO] = 1;
+    assert(!ajustes_fundo_acento() && !ajustes_foco_escuro() && ajustes_foco_branco());
+    valor[AJ_FUNDO_ACENTO] = 0; valor[AJ_FOCO_TOM] = 1; assert(ajustes_fundo_acento() && ajustes_foco_escuro() && !ajustes_foco_branco());
+    valor[AJ_FOCO_TOM] = 0; valor[AJ_FOCO_ACENTO] = 0; assert(!ajustes_foco_branco());
+    valor[AJ_FUNDO_ACENTO] = v0; valor[AJ_FOCO_TOM] = v1; valor[AJ_FOCO_ACENTO] = v2; }
   assert(AJ_DET_PROG_TRILHA == AJ_ANDROID_ESTEREO + 1 && AJ_N > AJ_DET_PROG_TRILHA);
   assert(!strcmp(CHAVE[AJ_DET_PROG_TRILHA], "detalheProgressoTrilhaLocal"));
   assert(OPCOES[AJ_DET_PROG_TRILHA].n == 2 && valorPadrao[AJ_DET_PROG_TRILHA] == 0);

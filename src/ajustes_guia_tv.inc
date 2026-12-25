@@ -719,8 +719,8 @@ static void ttCartao(int i, float x, float y, float topo, float base, float a) {
       float fb = foco_vivo(&tourBtn, k, tourBtn == k), tw = fminf((float)txt_largura_familia(TXT_G21B, t[k], txt_fonte_interface()), w[k] - 20);
       GfxRect b = { xb, yb, w[k], triU(52) };
       gfx_cor(b, triU(17) / b.h, 1, 1, 1, 0.11f * (1 - fb) * f * al);
-      if (fb > 0.004f) fluxo00_papel(b, triU(17), fb * f * al);
-      pgTx(TXT_G21B, t[k], xb + (w[k] - tw) * 0.5f, yb + triU(26), PG_RGB(pgMist(PG_COR(PG_FG), PG_COR(GFX_TOK_BYTES(NV_C_AJ_FOCO_TINTA)), pgTinta(fb))), w[k] - 20, entra * al);
+      if (fb > 0.004f) foco_papel(b, triU(17), fb * f * al);
+      pgTx(TXT_G21B, t[k], xb + (w[k] - tw) * 0.5f, yb + triU(26), PG_RGB(pgMist(PG_COR(PG_FG), PG_COR(GFX_TOK_BYTES(foco_tinta())), pgTinta(fb))), w[k] - 20, entra * al);
       if (tourAberto && !seOn && i == tourFoco && a > 0.9f) ponteiro_alvo_faixa(xb, yb, w[k], triU(52), topo, base, tourPontFoco, NULL, i, k);
       xb += w[k] + 10;
     }

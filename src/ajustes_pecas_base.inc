@@ -4,7 +4,10 @@
 #ifndef PC_TEXTO_CRU
 #define pcR pcX
 #endif
-#define PC_C(token) ((token) >> 8)   // 0xRRGGBB
+#ifndef PC_ACENTO
+#define PC_ACENTO(token) (token)
+#endif
+#define PC_C(token) (PC_ACENTO(token) >> 8)   // 0xRRGGBB
 static int pcFocoOp = -1;   // a funcao em foco: a parte dela ganha o contorno
 static float pcMi(float a, float b, float t) { return a + (b - a) * t; }
 static float pcCl(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }

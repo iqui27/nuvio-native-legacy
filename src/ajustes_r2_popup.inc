@@ -144,7 +144,7 @@ static void r2PopupAtualizar(float dt, int red) {
 static void rpPontFora(int a, int b) { (void)a; (void)b; if (r2PopupAberto()) uxCancelar(); }
 static void rpPontValor(int v, int b) { (void)b; if (r2PopupAberto() && !pgOpcaoFora(uxOp, v)) { uxRodape = 0; uxPendente = v; } }
 static void rpVisto(float cx, float cy, float z, int foco, float a) {
-  gfx_icone((GfxRect){ cx - z * 0.5f, cy - z * 0.5f, z, z }, "aj_check", GFX_TOK_RGB(foco ? NV_C_AJ_FOCO_TINTA : NV_C_GLASS_FG), a);
+  gfx_icone((GfxRect){ cx - z * 0.5f, cy - z * 0.5f, z, z }, "aj_check", GFX_TOK_RGB(foco ? foco_tinta() : NV_C_GLASS_FG), a);
 }
 static void rpAmostra(int op, int v, const char *txt, float cx, float cy, float foco, float grav) {
   int i;
@@ -243,7 +243,7 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
       if (fo) {
         r2Erguer(c, fo);
         gfx_sombra_caixa_sob(c, 14, 0, 6, 18, NV_C_FLOW00_SHADOW, 0.5f * perto * al);
-        fluxo00_papel(c, 14, perto * al);
+        foco_papel(c, 14, perto * al);
       }
       if (rpOp == AJ_TEX_MB && fora && OPCOES[rpOp].valores) snprintf(b, sizeof b, "%s", i18n(OPCOES[rpOp].valores[v]));
       x = r.x + 62.0f ; xd = c.x + c.w - 16.0f;
@@ -275,7 +275,7 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
         if (rpOp == AJ_LOGO_APP) { logoapp_miniatura(v, (GfxRect){ x, yc - 21.0f, 42.0f, 42.0f }, al, 1); x += 56.0f; }
         if (grav) rpVisto(c.x + c.w - 28.0f, yc, 24.0f, foco, al);
       }
-      { TxtLinha l = foco ? txt_linha_corta_bruta(AJ_TEXTO(e), b, GFX_TOK_BYTES(NV_C_AJ_FOCO_TINTA), 255, fmaxf(40.0f, xd - x)) : txt_linha_corta_bruta(AJ_TEXTO(e), b, AJ_TX, fmaxf(40.0f, xd - x));
+      { TxtLinha l = foco ? txt_linha_corta_bruta(AJ_TEXTO(e), b, GFX_TOK_BYTES(foco_tinta()), 255, fmaxf(40.0f, xd - x)) : txt_linha_corta_bruta(AJ_TEXTO(e), b, AJ_TX, fmaxf(40.0f, xd - x));
         txt_desenhar_alpha(l, x, yc - l.h * 0.5f, (foco ? 1.0f : 0.82f) * al); }
       if (fo) gfx_sem_transformar();
     }

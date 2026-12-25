@@ -53,6 +53,14 @@ static const char *pcR(int op) {   // o mesmo em portugues, para comparar
 #ifndef NV_ANDROID
 #define AJ_BAIXAR_REGISTRO (-2)   // so existe no Android; -2 nunca esta em foco
 #endif
+// "Fundo na cor de destaque": o rosa dos desenhos vira a cor da pessoa.
+static unsigned pcAcento(void) {
+  float r, g, b;
+  if (!ajustes_fundo_acento()) return NV_C_ACCENT;
+  ajustes_acento(&r, &g, &b);
+  return ((unsigned)(r * 255.0f + 0.5f) << 24) | ((unsigned)(g * 255.0f + 0.5f) << 16) | ((unsigned)(b * 255.0f + 0.5f) << 8) | 255u;
+}
+#define PC_ACENTO(token) ((token) == NV_C_ACCENT ? pcAcento() : (token))
 #define PC_TEXTO_CRU
 #include "ajustes_pecas_base.inc"
 
@@ -423,6 +431,8 @@ static void emPreparar(void) {   // fora da tela, antes do primeiro retangulo do
   int i, k, v;
   float g0 = gfx_opacidade_grupo, esc = gfx_px_por_unidade();
   emRelogio++;
+  { static unsigned cor; unsigned c = pcAcento();   // a cor mudou: os guardados nao servem mais
+    if (c != cor) { cor = c; for (k = 0; k < EM_N; k++) emCache[k].id = 0; } }
   for (i = 0; i < emNPede; i++) {
     float w = (float)emPede[i].w, h = w * 0.625f;
     for (v = 0, k = 1; k < EM_N; k++) if (!emCache[k].id || (emCache[v].id && emCache[k].uso < emCache[v].uso)) v = k;

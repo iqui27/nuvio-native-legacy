@@ -285,10 +285,10 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
     { GfxRect q = { r.x + 26.0f, r.y + r.h - 72.0f, r.w - 52.0f, 50.0f };
       const char *bt = i18n(lig && !strcmp(it->bt, "Conectar") ? "Gerenciar" : it->bt);
       TxtLinha l;
-      if (foco > 0.01f) { gfx_sombra_caixa_sob(q, 16, 0, 8, 24, NV_C_FLOW00_SHADOW, 0.5f * foco * a); fluxo00_papel(q, 16, foco * a); }
-      l = forte ? txt_linha_corta_bruta(AJ_TEXTO(TXT_G21B), bt, GFX_TOK_BYTES(NV_C_AJ_FOCO_TINTA), 255, q.w - 60.0f) : txt_linha_corta_bruta(AJ_TEXTO(TXT_G21B), bt, AJ_TX, q.w - 60.0f);
+      if (foco > 0.01f) { gfx_sombra_caixa_sob(q, 16, 0, 8, 24, NV_C_FLOW00_SHADOW, 0.5f * foco * a); foco_papel(q, 16, foco * a); }
+      l = forte ? txt_linha_corta_bruta(AJ_TEXTO(TXT_G21B), bt, GFX_TOK_BYTES(foco_tinta()), 255, q.w - 60.0f) : txt_linha_corta_bruta(AJ_TEXTO(TXT_G21B), bt, AJ_TX, q.w - 60.0f);
       txt_desenhar_alpha(l, q.x + anim_mistura(0, (q.w - l.w - 32.0f) * 0.5f, foco), q.y + (q.h - l.h) * 0.5f, a);
-      gfx_icone((GfxRect){ anim_mistura(q.x + q.w - 22.0f, q.x + (q.w - l.w - 32.0f) * 0.5f + l.w + 10.0f, foco), q.y + 14.0f, 22.0f, 22.0f }, "aj_arrow-right", GFX_TOK_RGB(forte ? NV_C_AJ_FOCO_TINTA : NV_C_GLASS_FG), (forte ? 1.0f : 0.6f) * a); }
+      gfx_icone((GfxRect){ anim_mistura(q.x + q.w - 22.0f, q.x + (q.w - l.w - 32.0f) * 0.5f + l.w + 10.0f, foco), q.y + 14.0f, 22.0f, 22.0f }, "aj_arrow-right", GFX_TOK_RGB(forte ? foco_tinta() : NV_C_GLASS_FG), (forte ? 1.0f : 0.6f) * a); }
   } else if (t == PS_CAMPO || t == PS_LINHA) {
     const char *rot = i18n(it->a), *val = it->b && !lig ? i18n(it->b) : est[0] ? est : it->b ? i18n(it->b) : "";
     TxtLinha u, v;
@@ -301,10 +301,10 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
     ajIcone(t == PS_CAMPO && forte ? "aj_pencil-line" : "aj_chevron-right", r.x + r.w - 46.0f, yc - 11.0f, 22.0f, (0.45f + 0.5f * foco) * a);
   } else if (t == PS_BOTAO) {
     const char *rb = psRotBotao(it, al->op);
-    TxtLinha l = forte ? txt_linha_bruta(AJ_TEXTO(TXT_G21B), rb, GFX_TOK_BYTES(NV_C_AJ_FOCO_TINTA), 255) : txt_linha_bruta(AJ_TEXTO(TXT_G21B), rb, AJ_TX);
+    TxtLinha l = forte ? txt_linha_bruta(AJ_TEXTO(TXT_G21B), rb, GFX_TOK_BYTES(foco_tinta()), 255) : txt_linha_bruta(AJ_TEXTO(TXT_G21B), rb, AJ_TX);
     ajNeutro(r, 18.0f, 0.08f, AJ_CHIP_SOL, a);
-    if (foco > 0.01f) { gfx_sombra_caixa_sob(r, 18, 0, 8, 24, NV_C_FLOW00_SHADOW, 0.5f * foco * a); fluxo00_papel(r, 18, foco * a); }
-    gfx_icone((GfxRect){ r.x + 26.0f, yc - 11.0f, 22.0f, 22.0f }, it->ic, GFX_TOK_RGB(forte ? NV_C_AJ_FOCO_TINTA : NV_C_GLASS_FG), a);
+    if (foco > 0.01f) { gfx_sombra_caixa_sob(r, 18, 0, 8, 24, NV_C_FLOW00_SHADOW, 0.5f * foco * a); foco_papel(r, 18, foco * a); }
+    gfx_icone((GfxRect){ r.x + 26.0f, yc - 11.0f, 22.0f, 22.0f }, it->ic, GFX_TOK_RGB(forte ? foco_tinta() : NV_C_GLASS_FG), a);
     txt_desenhar_alpha(l, r.x + 60.0f, yc - l.h * 0.5f, a);
   } else if (t == PS_FUNC) {
     if (it || al->y > 120.0f) acNeutraFunda(r, 18.0f / r.h, (1.0f - foco) * a);

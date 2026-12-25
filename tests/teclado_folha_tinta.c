@@ -37,6 +37,7 @@ void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance, flo
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) {}
 void gfx_sem_transformar(void) {}
 int ajustes_foco_acento(void) { return 0; }
+int ajustes_foco_escuro(void) { return 0; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
 int gfx_foco_placa(GfxRect r, float raio, float foco, float a) { return 0; }
 int ponteiro_ativo(void) { return 0; }

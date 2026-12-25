@@ -387,13 +387,13 @@ static void botoes(int ini) {
     if (lin) {
       gfx_cor(q, 20.0f / q.h, 0, 0, 0, 0.30f * (1 - v) * k * AA);
       if (v > 0.01f) tfFocoDesenhar(TFF_PLACA, q, 20, v * k * AA);
-      unsigned c1 = v > 0.5f && !ajustes_foco_acento() ? NV_C_AJ_FOCO_TINTA : NV_C_GLASS_FG;   // placa branca, letra escura
+      unsigned c1 = v > 0.5f && ajustes_foco_branco() ? NV_C_AJ_FOCO_TINTA : NV_C_GLASS_FG;   // placa branca, letra escura
       ic(icn, r.x + 24, r.y + dy + 40, 28, c1, k);
       tx(TXT_G23B, s, r.x + 70, r.y + dy + 26, r.w - 130, c1, k, TF_ESQ);
       tx(TXT_AJ_18, a[i] == A_CHAMAR ? C.nome[0] ? C.nome : i18n("O celular deste perfil") : i18n(a[i] == A_REDE ? "Vale para qualquer celular na mesma rede" : "O teclado da TV"), r.x + 70, r.y + dy + 56, r.w - 130, c1, 0.66f * k, TF_ESQ);
       ic("aj_chevron-right", r.x + r.w - 46, r.y + dy + 40, 22, c1, 0.66f * k);
     } else {
-      unsigned c = v > 0.5f ? NV_C_AJ_FOCO_TINTA : NV_C_GLASS_FG;
+      unsigned c = v > 0.5f ? foco_tinta() : NV_C_GLASS_FG;
       float x = r.x + 24;
       gfx_cor(q, 18.0f / q.h, 1, 1, 1, 0.09f * (1 - v) * k * AA);
       if (v > 0.01f) tfFocoDesenhar(TFF_BRANCO, q, 18, v * k * AA);

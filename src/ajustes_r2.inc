@@ -73,14 +73,14 @@ enum { R2F_SEC = 20000, R2F_CHIP = 21000, R2F_DUV = 22000, R2F_ESC = 23000, R2F_
 // a linha em foco vira placa clara e tudo que se escreve nela vira tinta. Quem ligou o
 // foco com cor (AJ_FOCO_ACENTO) fica com a placa de sempre.
 static float r2Tinta;   // 0 claro .. 1 tinta, ligado so enquanto a linha em foco se desenha
-static float r2TintaDe(float v) { return ajustes_foco_acento() ? 0 : pgTinta(v); }   // a virada e curta: no meio dela letra e placa teriam a mesma cor
+static float r2TintaDe(float v) { return ajustes_foco_branco() ? pgTinta(v) : 0; }   // a virada e curta: no meio dela letra e placa teriam a mesma cor
 static void r2TxD(TxtLinha l, float x, float y, float a) {
   if (r2Tinta <= 0.004f) txt_desenhar_alpha(l, x, y, a);
-  else txt_desenhar_tom(l, x, y, anim_mistura(1, GFX_TOK_R(NV_C_AJ_FOCO_TINTA), r2Tinta), anim_mistura(1, GFX_TOK_G(NV_C_AJ_FOCO_TINTA), r2Tinta), anim_mistura(1, GFX_TOK_B(NV_C_AJ_FOCO_TINTA), r2Tinta), a);
+  else txt_desenhar_tom(l, x, y, anim_mistura(1, GFX_TOK_R(foco_tinta()), r2Tinta), anim_mistura(1, GFX_TOK_G(foco_tinta()), r2Tinta), anim_mistura(1, GFX_TOK_B(foco_tinta()), r2Tinta), a);
 }
 static void r2IcD(const char *n, float x, float y, float z, float a) {
   if (r2Tinta <= 0.004f) { ajIcone(n, x, y, z, a); return; }
-  gfx_icone((GfxRect){ x, y, z, z }, n, anim_mistura(GFX_TOK_R(NV_C_GLASS_FG), GFX_TOK_R(NV_C_AJ_FOCO_TINTA), r2Tinta), anim_mistura(GFX_TOK_G(NV_C_GLASS_FG), GFX_TOK_G(NV_C_AJ_FOCO_TINTA), r2Tinta), anim_mistura(GFX_TOK_B(NV_C_GLASS_FG), GFX_TOK_B(NV_C_AJ_FOCO_TINTA), r2Tinta), a);
+  gfx_icone((GfxRect){ x, y, z, z }, n, anim_mistura(GFX_TOK_R(NV_C_GLASS_FG), GFX_TOK_R(foco_tinta()), r2Tinta), anim_mistura(GFX_TOK_G(NV_C_GLASS_FG), GFX_TOK_G(foco_tinta()), r2Tinta), anim_mistura(GFX_TOK_B(NV_C_GLASS_FG), GFX_TOK_B(foco_tinta()), r2Tinta), a);
 }
 #define txt_desenhar_alpha r2TxD
 #define ajIcone r2IcD
@@ -256,7 +256,7 @@ static void r2Atualizar(float dt, int red) {
 static void r2PlacaDesenhar(GfxRect r, float a) {
   float raio = 16.0f / r.h;
   if (a <= 0.004f) return;
-  if (!ajustes_foco_acento()) { gfx_sombra_caixa_sob(r, 16, 0, 10, 24, NV_C_FLOW00_SHADOW, 0.55f * a); fluxo00_papel(r, 16, a); return; }
+  if (!ajustes_foco_acento()) { gfx_sombra_caixa_sob(r, 16, 0, 10, 24, NV_C_FLOW00_SHADOW, 0.55f * a); foco_papel(r, 16, a); return; }
   gfx_rect((GfxRect){ r.x - 10, r.y + 2, r.w + 20, r.h + 18 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.28f * a);
   if (ajustes_foco_acento() && gfx_foco_placa(r, raio, 1.0f, a)) return;
   if (ajVid()) gfx_cor(r, raio, 1, 1, 1, 0.16f * a);
@@ -378,7 +378,7 @@ static float r2Valor(int op, float xd, float yc, float larg, int foco, float a) 
   if (tipo == AJL_TOG) {
     float on = anim_clamp(aj2PilulaOn(op, lig(op)), 0.0f, 1.0f);
     GfxRect r = { xd - 52.0f, yc - 15.0f, 52.0f, 30.0f };
-    if (r2Tinta > 0.004f) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_AJ_FOCO_TINTA), anim_mistura(0.30f, 0.88f, on) * r2Tinta * a);
+    if (r2Tinta > 0.004f) gfx_cor(r, 0.5f, GFX_TOK_RGB(foco_tinta()), anim_mistura(0.30f, 0.88f, on) * r2Tinta * a);
     gfx_cor(r, 0.5f, 1, 1, 1, ((foco ? 0.24f : 0.14f) * (1.0f - on) + 0.38f * on) * (1 - r2Tinta) * a);
     gfx_cor((GfxRect){ r.x + 4.0f + 22.0f * on, yc - 11.0f, 22.0f, 22.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), fmaxf(r2Tinta, 0.45f + 0.55f * on) * a);
     return 52.0f;
@@ -786,7 +786,7 @@ static void r2Botoes(float a) {
       float v = r2FocoV(fo) * a;
       r2Erguer(r, fo);
       if (ajustes_foco_acento()) { ajNeutro(r, h * 0.5f, 0.16f, AJ_CHIP_SOL, v); gfx_luz_canto(r, 0.5f, r.w * 0.5f, -r.h * 0.4f, r.h * 1.5f, 1, 1, 1, 0.07f * v); }
-      else { gfx_sombra_caixa_sob(r, r.h * 0.5f, 0, 10, 24, NV_C_FLOW00_SHADOW, 0.55f * v); fluxo00_papel(r, r.h * 0.5f, v); }
+      else { gfx_sombra_caixa_sob(r, r.h * 0.5f, 0, 10, 24, NV_C_FLOW00_SHADOW, 0.55f * v); foco_papel(r, r.h * 0.5f, v); }
       r2Tinta = r2TintaDe(r2FocoV(fo));
     }
     if (i == TRI_C_AV && lig(AJ_AVANCADAS)) {

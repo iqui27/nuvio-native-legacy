@@ -252,8 +252,8 @@ static void insPasso(int op, GfxRect r, float a, int viva) {   // ‹ 5 s ›, a
   v = r2FocoV(fo);
   if (fo) r2Erguer(q, fo);
   gfx_cor(q, 16 / q.h, 0, 0, 0, 0.26f * (1 - v) * a);
-  if (v > 0) { gfx_sombra_caixa_sob(q, 16, 0, 6, 18, NV_C_FLOW00_SHADOW, 0.5f * v * a); fluxo00_papel(q, 16, v * a); }
-  { unsigned c = v > 0.5f ? NV_C_AJ_FOCO_TINTA : NV_C_GLASS_FG;
+  if (v > 0) { gfx_sombra_caixa_sob(q, 16, 0, 6, 18, NV_C_FLOW00_SHADOW, 0.5f * v * a); foco_papel(q, 16, v * a); }
+  { unsigned c = v > 0.5f ? foco_tinta() : NV_C_GLASS_FG;
     float n = triClamp(insTroca.x, 0, 1), cy = q.y + q.h * 0.5f;
     for (k = 0; k < 2; k++) {
       const char *s = k ? insAte : insDe;
@@ -276,10 +276,10 @@ static void insPasso(int op, GfxRect r, float a, int viva) {   // ‹ 5 s ›, a
   fo = r2FocoDe(R2F_ESC + 61, rod); v = r2FocoV(fo);
   if (fo) r2Erguer(p, fo);
   gfx_cor(p, 14 / p.h, 0, 0, 0, 0.26f * (1 - v) * a);
-  if (v > 0) { gfx_sombra_caixa_sob(p, 14, 0, 6, 18, NV_C_FLOW00_SHADOW, 0.5f * v * a); fluxo00_papel(p, 14, v * a); }
+  if (v > 0) { gfx_sombra_caixa_sob(p, 14, 0, 6, 18, NV_C_FLOW00_SHADOW, 0.5f * v * a); foco_papel(p, 14, v * a); }
   uxValorTexto(op, pad, b, sizeof b);
   snprintf(t, sizeof t, "%s · %s", i18n("Padrão"), b);
-  { unsigned c = v > 0.5f ? NV_C_AJ_FOCO_TINTA : NV_C_GLASS_FG;
+  { unsigned c = v > 0.5f ? foco_tinta() : NV_C_GLASS_FG;
     TxtLinha l = txt_linha_corta_bruta(AJ_TEXTO(TXT_G21B), t, GFX_TOK_BYTES(c), 255, p.w - 80);
     float x = p.x + (p.w - l.w - 32) * 0.5f, yc = p.y + p.h * 0.5f, al = (v > 0.5f ? 1 : 0.75f) * a;
     gfx_icone((GfxRect){ x, yc - 11, 22, 22 }, "aj_rotate-ccw", GFX_TOK_RGB(c), al);

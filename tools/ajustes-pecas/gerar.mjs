@@ -142,7 +142,7 @@ const lit = s => { if (fixo || PROPRIOS.has(s)) return cs(s); if (!/[A-Za-zÀ-ú
 const S = v => typeof v == 'number' ? cs(String(v)) : typeof v == 'string' ? lit(v) : v instanceof Raw ? (v.senao ? `pcOuS(${v.c.replace(/^pcR/, 'pcX')}, ${lit(v.senao)})` : v.c.replace(/^pcR/, 'pcX')) : v instanceof Cond ? `(${v.c} ? ${S(v.a)} : ${S(v.b)})` : v instanceof Str ? `pcJ(${v.p.length}, ${v.p.map(S).join(', ')})` : erro('texto', v);
 // Toda cor sai por token: 0xRRGGBBAA >> 8.
 const TOK = {};
-for (const [, n, h] of fs.readFileSync(path.join(DIR, '../../src/nv_tokens.h'), 'utf8').matchAll(/#define (NV_C_\w+)\s+0x([0-9A-F]{6})FFu/g)) TOK[h] ??= n;
+for (const [, n, h] of fs.readFileSync(path.join(DIR, '../../src/nv_tokens.h'), 'utf8').matchAll(/#define (NV_C_\w+)\s+0x([0-9A-F]{6})FFu/g)) if (n != "NV_C_AJ_FOCO_ESC_TINTA") TOK[h] ??= n;   // o mesmo claro de $glass-fg: o nome antigo fica
 const cor = v => typeof v == 'string' ? `PC_C(${(TOK[v.slice(1).toUpperCase()] ?? erro('cor sem token', v))})` : v instanceof Cond ? `(${v.c} ? ${cor(v.a)} : ${cor(v.b)})` : v instanceof Tab ? `pcCor${v.o === G.CORLEG ? 'Leg' : ''}(${v.k.c}, ${cor(v.senao ?? '#F3F2EF')})` : erro('cor', v);
 const caminho = v => { if (typeof v == 'string') return cs(v); if (v instanceof Cond) return `(${v.c} ? ${caminho(v.a)} : ${caminho(v.b)})`; let f = '', a = []; for (const p of v.p) if (typeof p == 'string') f += p; else { f += '%g'; a.push(`(double)${N(p)}`); } return `pcD(${cs(f)}, ${a.join(', ')})`; };
 const nome = v => typeof v == 'string' ? cs('aj_' + v) : `(${v.c} ? ${nome(v.a)} : ${nome(v.b)})`;

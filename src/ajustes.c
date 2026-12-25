@@ -1054,6 +1054,9 @@ typedef enum {
   // Brilho da arte atras do cartao em foco nas fileiras da Home (dono,
   // 17/12/2026: toggle geral). LOCAL, Ligado de fabrica, append-only.
   AJ_BRILHO_CARTAO,
+  // Personalizacao dos Ajustes (dono, 25/12/2026): o fundo na cor de destaque
+  // (Desligado de fabrica) e a placa do foco clara ou escura. LOCAIS, append-only.
+  AJ_FUNDO_ACENTO, AJ_FOCO_TOM,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1070,6 +1073,7 @@ static const char *V_SELOS_PACOTE[] = { "Do Nuvio", "Pacote 1", "Pacote 2", "Pac
 // Selo de assistido: a ordem e a do disco (0 = Ligado do V_LIGA antigo vira Icone,
 // 1 = Desligado continua), entao o que ja foi gravado nao precisa migrar.
 static const char *V_EP_TAMANHO[] = { "Pequeno", "Médio", "Grande" };
+static const char *V_FOCO_TOM[] = { "Claro", "Escuro" };
 static const char *V_SELO_VISTO[] = { "Ícone", "Desligado", "Escrito" };
 // "Listas e guias por URL": so o TAMANHO importa (nenhuma + LTV_URLS_MAX); o texto
 // de cada valor vem de urlTextoValor.
@@ -2430,6 +2434,8 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Chave do TheIntroDB"),
   ACAO("ID de contribuinte do AniSkip"),
   ESC("Brilho dos cartões", V_LIGA, 2),                 // local: brilhoCartaoLocal (17/12/2026)
+  ESC("Fundo na cor de destaque", V_LIGA, 2),           // local: fundoAcentoLocal
+  ESC("Cor do foco", V_FOCO_TOM, 2),                    // local: focoTomLocal
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2889,6 +2895,7 @@ static const char *CHAVE[] = {
   "-introdbChave",
   "-aniskipContribId",
   "brilhoCartaoLocal",
+  "fundoAcentoLocal", "focoTomLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3219,6 +3226,8 @@ static int valor[] = {
   0, /* chave do TheIntroDB: acao (introdb.txt) */
   0, /* ID de contribuinte do AniSkip: acao (aniskip-contrib.txt) */
   0, /* brilhoCartaoLocal: Ligado (17/12/2026) */
+  1, /* fundoAcentoLocal: Desligado */
+  0, /* focoTomLocal: Claro */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3240,6 +3249,8 @@ static const int valorPadrao[] = {
   0, /* chave do TheIntroDB: acao (introdb.txt) */
   0, /* ID de contribuinte do AniSkip: acao (aniskip-contrib.txt) */
   0, /* brilhoCartaoLocal: Ligado (17/12/2026) */
+  1, /* fundoAcentoLocal: Desligado */
+  0, /* focoTomLocal: Claro */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -4281,6 +4292,9 @@ static void ajustes_heranca_restaurar_base(void) {
   memset(herdadoBase, 0, sizeof herdadoBase);
 }
 int ajustes_foco_acento(void) { return lig(AJ_FOCO_ACENTO); }
+int ajustes_fundo_acento(void) { return lig(AJ_FUNDO_ACENTO); }
+int ajustes_foco_escuro(void) { return valor[AJ_FOCO_TOM] == 1; }
+int ajustes_foco_branco(void) { return !ajustes_foco_acento() && !ajustes_foco_escuro(); }
 int ajustes_brilho_cartao(void) { return lig(AJ_BRILHO_CARTAO); }
 float ajustes_vidro_opacidade(void) {
   static const float F[] = { 0.60f, 0.70f, 0.78f, 0.86f, 0.92f };
@@ -8300,6 +8314,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_ARTE_TOM:       /* Art tone belongs to this device. */
     case AJ_FOCO_ACENTO:    /* local appearance */
     case AJ_BRILHO_CARTAO:  /* idem */
+    case AJ_FUNDO_ACENTO: case AJ_FOCO_TOM:   /* idem */
     case AJ_LAYOUT_AJUSTES: /* #339: o arranjo dos Ajustes e desta TV */
     case AJ_INTERFACE_MODO: /* TV/Mobile follows this device, never the account */
     case AJ_MENU_TOPO:      /* #461: o web nao tem; por perfil (perfilLocal) */
@@ -10916,6 +10931,8 @@ static const char *ajudaOpcaoTv(int op) {
 #endif
 
     // --- Posteres e cards
+    case AJ_FUNDO_ACENTO: return "O fundo dos Ajustes sai da sua cor de destaque, com as mesmas luzes. Os detalhes rosa dos desenhos seguem a cor também.";
+    case AJ_FOCO_TOM: return "Como o item em foco aparece nos Ajustes, nas folhas e no teclado: placa branca com letra escura, ou placa grafite com letra clara. Com “Foco na cor de destaque” ligado, vale a cor.";
     case AJ_BRILHO_CARTAO: return "A arte do cartão em foco acende um brilho suave atrás dele nas fileiras da Home. O Continue Watching não tem brilho. Vale só nesta TV.";
     case AJ_EXPANDIR: return "O cartaz em foco cresce e abre a arte deitada atrás dele depois de um instante parado.";
     case AJ_EXPANDIR_ATRASO: return "Quanto tempo o foco precisa ficar parado antes de o cartaz expandir.";
@@ -15015,7 +15032,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_LARGURA_DP: case AJ_RAIO_DP:
       return AJPV_CARTAZ;
     case AJ_IDIOMA: case AJ_ANIM: case AJ_TEMA: case AJ_ARTE_TOM:
-    case AJ_COR_LOGO: case AJ_FONTE_UI: case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_FOCO_ACENTO:
+    case AJ_COR_LOGO: case AJ_FONTE_UI: case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_FOCO_ACENTO: case AJ_FUNDO_ACENTO: case AJ_FOCO_TOM:
     case AJ_RELOGIO: case AJ_RELOGIO_POS: case AJ_SAIDA_PLAYER: case AJ_RELOGIO_12H:
     case AJ_TAMANHO_UI: case AJ_ESCALA_TEXTO: case AJ_DET_ESPACO: case AJ_TAMANHO_AJUSTES: case AJ_LAYOUT_AJUSTES: case AJ_INTERFACE_MODO: case AJ_TECLADO_ANDROID: case AJ_FUNDO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE:
     case AJ_AVANCADAS: case AJ_LOGO_APP: case AJ_ABERTURA:

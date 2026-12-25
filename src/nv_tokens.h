@@ -185,6 +185,9 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_ADDON_TERRACOTA            0xC0563CFFu  // $addon-terracota
 #define NV_C_AJ_EMBLEMA_1               0x2E2E36FFu  // $aj-emblema-1
 #define NV_C_AJ_EMBLEMA_2               0x1D1D23FFu  // $aj-emblema-2
+#define NV_C_AJ_FOCO_ESC_1              0x4A4D5AFFu  // $aj-foco-esc-1
+#define NV_C_AJ_FOCO_ESC_2              0x363943FFu  // $aj-foco-esc-2
+#define NV_C_AJ_FOCO_ESC_TINTA          0xF3F2EFFFu  // $aj-foco-esc-tinta
 #define NV_C_AJ_FOCO_TINTA              0x121216FFu  // $aj-foco-tinta
 #define NV_C_AJ_FUNDO_AZUL              0x162238FFu  // $aj-fundo-azul
 #define NV_C_AJ_FUNDO_BASE              0x120A12FFu  // $aj-fundo-base

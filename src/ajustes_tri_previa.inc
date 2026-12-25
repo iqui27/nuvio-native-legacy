@@ -977,7 +977,7 @@ static unsigned pvChaveDe(const PvEst *e) {
   char b[160];
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
-  snprintf(b, sizeof b, "%d.%d.%d.%d.%d.%.0f.%d.%d.%u.%d%d%d", e->pg, e->tipo, e->op, e->fora, e->liga, e->H, (int)ajustes_idioma(),
+  snprintf(b, sizeof b, "%d.%d.%d.%d.%d.%d.%.0f.%d.%d.%u.%d%d%d", ajustes_fundo_acento(), e->pg, e->tipo, e->op, e->fora, e->liga, e->H, (int)ajustes_idioma(),
            ajVid(), gfx_ctx_geracao(), (int)(ar * 255), (int)(ag * 255), (int)(ab * 255));
   { unsigned h = pvMistura(pvMistura(pvMistura(2166136261u, b), e->val), e->rot);
     int i;

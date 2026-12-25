@@ -135,7 +135,7 @@ static void tePinMontar(Folha *f, int id) {
     tefFoco(c, TFF_BRANCO, r, TF_R_LINHA, fv);
     tfAlvo(c, r, tePinFocar, NULL, i, j);
     for (int p = fv >= 1; p <= (fv > 0); p++) {
-      unsigned tinta = p ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG;
+      unsigned tinta = p && !ajustes_foco_escuro() ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG;
       n0 = c->n;
       if (i == 3 && j == 2) tfIcone(c, "aj_delete", r.x + 48, r.y + 40, 28, tinta);
       else tfTexto(c, p ? TXT_VOD_28B : TXT_PAPEL_T28M, d, r.x + 48, r.y + 40, 0, tinta, TF_CEN);
@@ -267,7 +267,7 @@ static void teFolhaTeclas(TfCena *c) {
     tefFoco(c, TFF_TECLA, r, NV_R_TILE, fv);
     tfAlvo(c, r, focarTecla, NULL, f, k);
     for (int p = fv >= 1; p <= (fv > 0); p++) {
-    unsigned tinta = p ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG;
+    unsigned tinta = p && !ajustes_foco_escuro() ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG;
     n0 = c->n;
     if (ehChar(f)) {
       char g[] = { teCaixa(celula[camada][f][k]), 0 };

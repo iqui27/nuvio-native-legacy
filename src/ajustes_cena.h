@@ -94,7 +94,7 @@ static inline void acLinha(TfCena *c, GfxRect r, const char *ic, const char *rot
   tfIcone(c, "aj_chevron-right", r.x + r.w - 35, yc, 22, foco ? AC_FG : AC_66);
   tfAlvo(c, r, focar, agir, i, 0);
 }
-static inline void acPapelDes(GfxRect r, int p, float a) { (void)p; fluxo00_papel(r, 14, a); }
+static inline void acPapelDes(GfxRect r, int p, float a) { (void)p; foco_papel(r, 14, a); }
 // O botao de 56: cinza parado, branco com volume no foco. w 0 = o do texto.
 static inline float acBotaoLarg(const char *ic, const char *rot) { return 48.0f + (ic ? 34.0f : 0) + tfLargura(TXT_G21B, rot); }
 static inline float acBotao(TfCena *c, float x, float y, float w, const char *ic, const char *rot, int foco, int ativo, PonteiroFn focar, PonteiroFn agir, int i) {
@@ -144,8 +144,8 @@ static inline float acPasso(TfCena *c, float x, float y, float w, int num, const
 }
 // O interruptor: a mesma forma da linha dos Ajustes.
 static inline void acChaveDes(GfxRect r, int p, float a) {
-  int on = p & 1, claro = p & 2 && !ajustes_foco_acento();   // 2 = sobre a placa branca do foco
-  if (claro) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_AJ_FOCO_TINTA), (on ? 0.88f : 0.30f) * a);
+  int on = p & 1, claro = p & 2 && ajustes_foco_branco();   // 2 = sobre a placa branca do foco
+  if (claro) gfx_cor(r, 0.5f, GFX_TOK_RGB(foco_tinta()), (on ? 0.88f : 0.30f) * a);
   else gfx_cor(r, 0.5f, 1, 1, 1, (on ? 0.38f : 0.16f) * a);
   gfx_cor((GfxRect){ r.x + (on ? 26.0f : 4.0f), r.y + 4, 22, 22 }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), (on || claro ? 1.0f : 0.45f) * a);
 }

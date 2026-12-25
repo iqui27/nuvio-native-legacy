@@ -114,11 +114,11 @@ static void seEmbDes(GfxRect r, int p, float a) {
 }
 static void seAcesoDes(GfxRect r, int p, float a) { gfx_cor(r, 18.0f / r.h, 1, 1, 1, (float)p * 0.01f * a); }
 static void seReguaDes(GfxRect r, int p, float a) {
-  int claro = p >= 10000 && !ajustes_foco_acento();
+  int claro = p >= 10000 && ajustes_foco_branco();
   float k = (float)(p % 10000) / 1000.0f;
-  if (claro) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_AJ_FOCO_TINTA), 0.16f * a); else gfx_cor(r, 0.5f, 1, 1, 1, 0.14f * a);
+  if (claro) gfx_cor(r, 0.5f, GFX_TOK_RGB(foco_tinta()), 0.16f * a); else gfx_cor(r, 0.5f, 1, 1, 1, 0.14f * a);
   gfx_cor((GfxRect){ r.x, r.y, fmaxf(r.h, r.w * k), r.h }, 0.5f, GFX_TOK_RGB(NV_C_SKY), a);
-  gfx_cor((GfxRect){ r.x + (r.w - 18) * k, r.y + r.h * 0.5f - 9, 18, 18 }, 0.5f, GFX_TOK_RGB(claro ? NV_C_AJ_FOCO_TINTA : NV_C_GLASS_FG), a);
+  gfx_cor((GfxRect){ r.x + (r.w - 18) * k, r.y + r.h * 0.5f - 9, 18, 18 }, 0.5f, GFX_TOK_RGB(claro ? foco_tinta() : NV_C_GLASS_FG), a);
 }
 // Um formato: verde fundo = toca, cinza = nao, ponto de interrogacao = a TV nao disse.
 static void seCapDes(GfxRect r, int p, float a) {

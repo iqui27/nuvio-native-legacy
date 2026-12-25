@@ -1307,7 +1307,7 @@ static void pgLinhaExp(GfxRect r, const PgInsp *q, float a) {
     } }
 }
 // 1 = a linha em foco e branca (nivel de edicao); 0 = neutra.
-static int pgFocoBranco(int est21) { return est21 && !ajustes_foco_acento(); }
+static int pgFocoBranco(int est21) { return est21 && ajustes_foco_branco(); }
 static void pgLinha(const PgVista *v, int i, GfxRect ilha, float dy, float a, float f, int forte) {
   static const PgCor FG = { PG_FG }, TX = { PG_TX }, MUDO = { PG_MUDO }, ESC = { PG_ESC }, ESC2 = { PG_ESC2 };
   const PgLin *l = &v->l[i];
@@ -1317,6 +1317,7 @@ static void pgLinha(const PgVista *v, int i, GfxRect ilha, float dy, float a, fl
   float yc = r.y + (pgLista() ? anim_mistura(triU(l->h) * 0.5f, triU(28.5f), ab) : r.h * 0.5f), xd = r.x + r.w - triU(20), x = r.x + triU(62), al = l->trava ? 0.55f + 0.17f * f : 1.0f, maxW;
   if (f > 0.004f) {
     if (branca) gfx_cor(r, triU(16) / r.h, PG_C(NV_C_FOCUS_ROW_BG), a * f);
+    else if (c21 && ajustes_foco_escuro() && !ajustes_foco_acento()) foco_papel(r, triU(16), a * f);
     else pgFocoNeutro(r, triU(16), a * f);
   }
   if (ab > 0.4f && pgLista()) {
@@ -1923,8 +1924,8 @@ static unsigned pgBaseConta(void) {
   GLint vp[4] = { 0 };
   ajustes_acento(&ar, &ag, &ab);
   glGetIntegerv(GL_VIEWPORT, vp);
-  snprintf(b, sizeof b, "%d.%d.%.2f.%d.%d.%d.%d.%d.%u.%.0f.%.0f.%.0f.%.0f.%.3f.%d.%d", pgBaseQuem, pgDest, pgLarg(), ajVid(), ajustes_vidro_contorno(), vp[2], vp[3], (int)ajustes_home_layout(),
-           gfx_ctx_geracao(), ar * 255, ag * 255, ab * 255, pgDx(), ajustes_tamanho_ajustes(), fundo_modo(), ajustes_vidro_fosco());
+  snprintf(b, sizeof b, "%d.%d.%.2f.%d.%d.%d.%d.%d.%u.%.0f.%.0f.%.0f.%.0f.%.3f.%d.%d.%d", pgBaseQuem, pgDest, pgLarg(), ajVid(), ajustes_vidro_contorno(), vp[2], vp[3], (int)ajustes_home_layout(),
+           gfx_ctx_geracao(), ar * 255, ag * 255, ab * 255, pgDx(), ajustes_tamanho_ajustes(), fundo_modo(), ajustes_vidro_fosco(), ajustes_fundo_acento());
   return pvMistura(2166136261u, b);
 }
 static int pgBaseServe(void) {

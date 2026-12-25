@@ -42,6 +42,8 @@ int main(void) {
   ajuste("tela de descanso em 10 min", AJ_ESMAECER, 0, 5);
   ajuste("desativa a tela de descanso", AJ_ESMAECER, 3, 0);
   ajuste("desliga as animações", AJ_ANIM, 0, 1);
+  ajuste("quero o foco escuro", AJ_FOCO_TOM, 0, 1);
+  ajuste("liga o fundo na cor de destaque", AJ_FUNDO_ACENTO, 1, 0);
   ajuste("relógio 12 horas", AJ_RELOGIO_12H, 0, 1);
   ajuste("desliga o próximo episódio automático", AJ_PROXIMO_AUTO, 0, 1);
   ajuste("ativa o próximo episódio automático", AJ_PROXIMO_AUTO, 1, 0);
