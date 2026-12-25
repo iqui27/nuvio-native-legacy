@@ -8267,6 +8267,11 @@ int gfx_hero_luz(GfxRect r, GLuint tex, float asp, float sai) {
   if (sai <= 0.0f && !recorteAtivo && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H) {
     dinPendente = dinAdiado = 0; ambPendente = 0; ambIntacta = 0;   // cobre a tela, opaco
   }
+  // Com o destaque parado ha ~1 s, monta os programas da troca e da colecao: montados
+  // na hora, a primeira troca engasgava.
+  { static int parado; parado = sai > 0.0f ? 0 : parado + 1;
+    const int m = parado == 60 ? GFX_HERO_DUO : parado == 90 ? GFX_BANNER : -1;
+    if (m >= 0 && !progs[m].prog) { (void)progMontar(m); progAtual = -1; } }
   camTexB = veuAlvo[veuAtual].tex; camAspB = 0.0f; camAlfaB = 1.0f;
   gfx_tex_aspect_atual = asp;
   gfx_rect(r, tex, GFX_HERO_LUZ, 0, 0, sai, 0.0f, 1, 1, 1, 1.0f);
