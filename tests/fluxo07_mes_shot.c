@@ -168,6 +168,13 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 7; i++) tecla(SDLK_LEFT);
   foto_("mapa-vazio", 40);
   tecla(SDLK_ESCAPE); tecla(SDLK_ESCAPE); espera("perfil:sobre");
+  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); espera("porta:travas"); tecla(SDLK_RETURN); foto_("travas", 80);
+  tecla(SDLK_RIGHT); foto_("travas-2", 60); tecla(SDLK_UP); foto_("travas-botao", 30);
+  tecla(SDLK_ESCAPE); espera("porta:travas");
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN); foto_("celulares", 60); tecla(SDLK_RIGHT); foto_("celulares-2", 40);
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_RETURN); foto_("celulares-qr", 60);
+  tecla(SDLK_ESCAPE); for (int i = 0; i < 30; i++) q2(); tecla(SDLK_ESCAPE); for (int i = 0; i < 20; i++) q2();
+  espera("porta:celulares"); tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_LEFT); espera("perfil:sobre");
   perfil_definir_estado(PERFIL_ESTADO_INDISPONIVEL, "");
   foto_("perfil-velho", 30);
   perfil_definir_dados(&d);

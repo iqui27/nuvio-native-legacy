@@ -1175,7 +1175,10 @@ void perfil_atualizar(float dt, Uint32 agora) {
     }
     if (f07_dip_passo(&t9.dip, dt) && t9.cena == T9_FALHA) focoZ1 = Z1_TENTAR;
     if (t9.cena != T9_REPOUSO && !t9.dip.ativo) t9Limpar();
-    if (emTravas) travaui_perfil_atualizar(dt);
+    if (emTravas) {
+      travaui_perfil_atualizar(dt);
+      travaui_pediu_serie(pedidoTitulo, sizeof pedidoTitulo);
+    }
     if (companionAberto) {
       companionui_atualizar(dt, agora);
       if (!companionui_aberta()) companionAberto = 0;
