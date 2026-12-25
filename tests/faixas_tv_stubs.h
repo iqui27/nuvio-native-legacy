@@ -2,7 +2,9 @@
 // so precisa ligar o executavel. Inclua depois de "../src/faixas.c".
 const int VEL_LISTA[VEL_N] = { 75, 100, 125, 150, 175, 200 };
 int addons_legendas_busca_manual(int p) { (void)p; return 0; }
+#ifndef NV_TPK   // no .tpk o proprio teste define
 int ajustes_audio_offset_ms(void) { return 0; }
+#endif
 const char *audioinfo_canais(int n) { (void)n; return ""; }
 const char *audioinfo_codec(const char *c) { (void)c; return ""; }
 void ftv_cartao(GfxRect r, float raio, float f, float g, float a) { (void)r; (void)raio; (void)f; (void)g; (void)a; }
