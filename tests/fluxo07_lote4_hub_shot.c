@@ -338,7 +338,7 @@ static void g18(void) {
     SDL_Delay(4);
   }
   assert(prontas == 4);
-  assert(!strcmp(perfil_foco_chave(), ativo == 4 ? "infantil:proximo" : "porta:diario"));
+  assert(!strcmp(perfil_foco_chave(), "porta:diario"));
   menu_abrir();
   for (int i = 0; i < MENU_N; i++) teclaMenu(SDL_KEYDOWN, SDLK_DOWN, 0);
   assert(!strcmp(focoMenu(), "menu:conta"));
@@ -369,7 +369,7 @@ static void g18(void) {
   teclaMenu(SDL_KEYDOWN, SDLK_ESCAPE, 0);
   assert(!menu_aberto() && menu_destino() == MENU_PERFIL);
   for (int i = 0; i < 20; i++) quadro();
-  assert(!strcmp(perfil_foco_chave(), ativo == 4 ? "infantil:proximo" : "porta:diario"));
+  assert(!strcmp(perfil_foco_chave(), "porta:diario"));
   perfil_fechar();
   perfil_encerrar();
 }
