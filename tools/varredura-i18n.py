@@ -1065,6 +1065,10 @@ IGNORAR = {
 # Exceções por arquivo, conferidas no consumidor de cada literal. Palavras
 # comuns do parser podem ser texto de UI em outros pontos do app.
 IGNORAR_POR_ARQUIVO = {
+    # Chaves de foco do Fluxo 07 (perfil_foco_chave e afins): identificadores, nunca texto de tela.
+    "src/perfil.c": ("perfil:sobre", "perfil:amigos", "perfil:cristais", "perfil:pessoa", "perfil:mes", "perfil:tentar", "perfil:trakt", "perfil:escolher", "sobre:horarios", "sobre:mapa", "porta:diario", "porta:jornadas", "porta:travas", "porta:celulares", "amigos:botao:%d", "sobre:sono:%d"),
+    "src/diarioui.c": ("diario:acao:ver", "diario:vazio:adicionar", "diario:vazio:mes-anterior", "diario:vazio:mes-seguinte", "dias:%d"),
+    "src/conquistas.c": ("acao:pessoa", "acao:todas"),
     # Palavras que nomeLimpo() tira do nome da saga vindo do TMDB; nunca aparecem.
     "src/sagas.c": {" - Coleção", " (Coleção)", " - Colección", " Coleção", "Coleção ", "Colección "},
     # Estado de prova das telas de servidor: nomes de pessoa e de aparelho.

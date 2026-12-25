@@ -43,7 +43,7 @@ static void tecla(SDL_Keycode k) {
   e.key.keysym.sym = k;
   if (naOutra == 1) amigoperfil_evento(&e);
   else if (naOutra == 2) pessoas_evento(&e);
-  else if (naOutra == 3) grupoui_evento_sdl(&e);
+  else if (naOutra == 3) { grupoui_evento_sdl(&e); e.type = SDL_KEYUP; grupoui_evento_sdl(&e); }
   else if (naConq) { conquistas_evento(&e); e.type = SDL_KEYUP; conquistas_evento(&e); SDL_Delay(k == SDLK_ESCAPE ? 260 : 0); }
   else if (noDiario) diarioui_evento(&e); else perfil_evento(&e);
   q2();

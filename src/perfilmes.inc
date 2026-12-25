@@ -263,9 +263,9 @@ static void pmMes(Uint32 agora, float a) {
   else if (!PM.f.n) snprintf(s, sizeof s, "%s", i18n("O primeiro filme acende o mês."));
   else {
     s[0] = 0;
-    if (PM.f.filmes == 1) snprintf(s, sizeof s, "%s", i18n("1 filme"));
+    if (PM.f.filmes == 1) snprintf(s, sizeof s, i18n("%d filme"), 1);
     else if (PM.f.filmes) snprintf(s, sizeof s, i18n("%d filmes"), PM.f.filmes);
-    if (PM.f.episodios == 1) snprintf(e, sizeof e, "%s", i18n("1 episódio"));
+    if (PM.f.episodios == 1) snprintf(e, sizeof e, i18n("%d episódio"), 1);
     else snprintf(e, sizeof e, i18n("%d episódios"), PM.f.episodios);
     if (PM.f.episodios) snprintf(s + strlen(s), sizeof s - strlen(s), "%s%s", s[0] ? " · " : "", e);
     if (PM.f.diasAtivos == 1) snprintf(e, sizeof e, "%s", i18n("1 dia"));
@@ -404,7 +404,7 @@ static void pmCartoes(float a) {
       int q = 0;
       float px = r.x + 32.0f;
       snprintf(tit, sizeof tit, "%s", i18n("Buscar pessoas"));
-      snprintf(s, sizeof s, "%s · %s · %s", i18n("Diretor"), i18n("Música"), i18n("Fotografia"));
+      snprintf(s, sizeof s, "%s · %s", i18n("Diretor"), i18n("Música"));
       for (int k = 0; k < caca_n() && q < 4; k++) {
         CacaInfo c2;
         if (!caca_info(k, &c2) || !caca_tipo_pessoa(c2.tipo) || !c2.foto[0]) continue;
