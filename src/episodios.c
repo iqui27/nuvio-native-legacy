@@ -42,6 +42,10 @@ extern int  diariofontes_ano(const char *meta) NV_PERFIL_OPCIONAL;
 #include "travaui.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
+#include "folhatv.h"
+#include "player.h"
+#include "tex_cache.h"
+#include "ajustes.h"
 
 // OS EPISODIOS NO PLAYER NASCEM DA ILHA DO RELOGIO (pedido do dono, 03/10),
 // como Audio e Legendas (faixas.c, plrilha.h): a pilula da hora cresce ate a
@@ -1157,6 +1161,7 @@ static void menuEvento(const SDL_Event *ev) {
   if (vmSo && !vmModoTemp) extras_comentarios_ep_cancelar(); // Back cancels pending pages.
 }
 
+static int epTv(void);
 void episodios_evento(const SDL_Event *ev) {
 #ifdef NV_TOUCH_UI
   if (toquerol_navegacao(ev)) { toquerol_limpar(&toqueEp); toquerol_limpar(&toqueEpTemporadas); }
@@ -1245,6 +1250,7 @@ void episodios_evento(const SDL_Event *ev) {
   if (k == SDLK_UP) { if (grupo == 1 && foco > 0) foco--; else grupo--; }
   if (k == SDLK_DOWN) { if (grupo < 1) grupo++; else if (foco < n - 1) foco++; }
   if (grupo < -1) grupo = -1;
+  if (grupo < 0 && epTv()) grupo = 0;   // a folha nova nao tem o disco de fechar
   // ESQUERDA/DIREITA TROCAM DE TEMPORADA TAMBEM COM O FOCO NUM EPISODIO (dono,
   // 03/10): a lista e vertical, entao os lados nao tem outro uso ali. O foco
   // continua na lista (no primeiro episodio da temporada nova); nas pontas
@@ -1616,6 +1622,8 @@ static void corpoIlha(GfxRect c, float a, void *u) {
   if (!vmSo) menuDesenhar(ilha, a);
 }
 
+#include "episodios_tv.inc"
+
 static void episodios_desenharCorpo_(void);
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 void episodios_desenhar(void) {
@@ -1634,6 +1642,11 @@ static void episodios_desenharCorpo_(void) {
     p.w = EP_W;
     p.h = alturaCorpo();
     p.corpo = corpoIlha;
+    if (epTv()) {
+      static char tit[200]; const CatItem *ci = cat_item(titulo);
+      snprintf(tit, sizeof tit, "%s%s%s", i18n("Episódios"), ci && ci->titulo[0] ? "  \xc2\xb7  " : "", ci ? ci->titulo : "");
+      p.w = EPT_W; p.h = epTvAltura(); p.corpo = epTvCorpo; p.direita = tit; p.cabFontes = 1; p.semFim = 1;
+    }
     p.modal = vmAberto && !vmSo;
     plrilha_pedir(&p); }
 }
