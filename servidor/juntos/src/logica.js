@@ -139,7 +139,8 @@ export class SalaLogica {
     if (s.espera.quem.length) { rel.esperando = s.espera.quem.slice(); rel.prazo = s.espera.ate; }
     return { t: "sala", seq: r.seq, s: this.agora(), rel,
       membros: Object.values(s.membros).sort((a, b) => a.ordem - b.ordem).map((m) => this.membroPub(m)),
-      controle: s.controle, max: this.max,
+      controle: s.controle, max: this.max, tvchat: 1,   // esta sala aceita texto digitado na TV
+     
       cfg: { ep: s.cfg.ep, titulo: s.cfg.titulo, poster: s.cfg.poster, imp: s.cfg.imp, codigo: s.cfg.codigo,
         espera: s.cfg.espera } };
   }
@@ -353,13 +354,21 @@ export class SalaLogica {
         out.envios.push({ para: "*", msg: { t: m.t, de: eu.id, k: m.k } });
         break;
       }
+      case "digitando": {
+        // So o sinal, nunca o texto. Vale por poucos segundos em quem recebe.
+        if (eu.inf || t - (eu.digT || 0) < 1500) break;
+        eu.digT = t;
+        out.envios.push({ para: "*", msg: { t: "digitando", de: eu.id } });
+        break;
+      }
       case "chat": {
-        // Texto livre so do celular, e so se o perfil deixa (infantil: desligado).
-        if (cx.papel !== "cel" || !eu.chat) break;
+        // Texto livre do celular (se o perfil deixa) ou digitado na propria TV.
+        // Perfil infantil: desligado nos dois. `tv: 1` diz de onde veio.
+        if (cx.papel === "cel" ? !eu.chat : cx.papel !== "tv" || eu.inf) break;
         const tx = String(m.txt || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, LIMITES.chatMax);
         if (!tx || t - eu.chatT < LIMITES.chatMs) break;
         eu.chatT = t;
-        const item = { t: "chat", id: ++s.chatSeq, de: eu.id, txt: tx };
+        const item = { t: "chat", id: ++s.chatSeq, de: eu.id, txt: tx, ...(cx.papel === "tv" ? { tv: 1 } : {}) };
         s.chat.push(item);
         if (s.chat.length > LIMITES.chatGuardado) s.chat.shift();
         out.envios.push({ para: "*", msg: item });
