@@ -133,7 +133,7 @@ static int apSincronizarTrava(void) {
 
 static int nColVisao0(int f) {
   switch (f) {
-    case AP_F_AMIGOS: return socialvis_n_amigos() > 0 ? socialvis_n_amigos() : 0;
+    case AP_F_AMIGOS: return 0;          // os rostos moram na pagina Amigos do Perfil
     case AP_F_HERO:   return temPerfil ? 2 : 0;
     case AP_F_LINK:   return temPerfil ? 1 : 0;
     case AP_F_COMUM:
@@ -675,30 +675,26 @@ static void desdeTexto(char *dst, size_t tam) {
 }
 
 
-// Pranchas oOn5F/hq0PJ. As duas visões compartilham as mesmas âncoras.
+// Prancha ZfRHK: voces dois no alto, o que viram juntos grande, o que so a
+// pessoa viu logo abaixo.
 #define NV_AP_X             96.f
-#define NV_AP_AMIGOS_Y      80.f
-#define NV_AP_AMIGOS_D      52.f
-#define NV_AP_AMIGOS_PASSO  80.f
-#define NV_AP_AMIGOS_ARO     6.f
-#define NV_AP_AVATAR_Y     152.f
-#define NV_AP_AVATAR_D     120.f
-#define NV_AP_NOME_Y       200.f
-#define NV_AP_DESDE_Y      240.f
-#define NV_AP_ABAS_Y       184.f
-#define NV_AP_DUPLA_D       88.f
-#define NV_AP_DUPLA_Y      334.f
-#define NV_AP_AFINIDADE_X  292.f
-#define NV_AP_AFINIDADE_Y  362.f
-#define NV_AP_DETALHE_Y    412.f
-#define NV_AP_ACOES_Y      476.f
-#define NV_AP_DIVISOR_Y    556.f
-#define NV_AP_TITULO_Y     597.f
-#define NV_AP_FILA_Y       620.f
-#define NV_AP_FILA_PASSO   232.f
-#define NV_AP_POSTER_W     112.f
-#define NV_AP_POSTER_H     168.f
-#define NV_AP_POSTER_RAIO   10.f
+#define NV_AP_ROSTO_Y       56.f
+#define NV_AP_ROSTO_D       96.f
+#define NV_AP_NOME_X       334.f
+#define NV_AP_NOME_Y        86.f
+#define NV_AP_DESDE_Y      136.f
+#define NV_AP_DETALHE_Y    200.f
+#define NV_AP_ACOES_Y      242.f
+#define NV_AP_TITULO_Y     358.f
+#define NV_AP_FILA_Y       388.f
+#define NV_AP_FILA_PASSO   322.f
+#define NV_AP_POSTER_W     162.f
+#define NV_AP_POSTER_H     243.f
+#define NV_AP_POSTER2_W    118.f
+#define NV_AP_POSTER2_H    177.f
+#define NV_AP_POSTER_RAIO   12.f
+#define NV_AP_LINHA_H      168.f
+#define NV_AP_LINHA_Y      350.f
 #define NV_AP_RESENHA_W     80.f
 #define NV_AP_RESENHA_H    120.f
 #define NV_AP_RESENHAS_POR_PAGINA 3
@@ -706,9 +702,6 @@ static void desdeTexto(char *dst, size_t tam) {
 static void apMaterial(GfxRect r, float raio, unsigned vidro, unsigned solido, float a) {
   unsigned tok = ajustes_vidro() ? vidro : solido;
   gfx_cor(r, raio, GFX_TOK_RGB(tok), a * GFX_TOK_A(tok));
-  if (vidro == NV_C_GLASS_CHIP && !gfx_efeitos_minimos())
-    gfx_anel(r, raio, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_STROKE_SOFT),
-             GFX_TOK_A(NV_C_STROKE_SOFT) * .5f * a);
 }
 
 static float apTexto(TxtEstilo est, const char *s, unsigned tok, float x, float cy, float max, float a) {
@@ -736,69 +729,26 @@ static void apAlvo(GfxRect r, int f, int c) {
   ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroFocar, ponteiroAtivar, f, c);
 }
 
-static void apIrAmigo(int f, int c) {
-  if (apTravaAtiva()) return;
-  if (apVisao) apFecharSubvisaoReviews();
-  ponteiroAtivar(f, c);
-}
-
-static void apBarra(int ativo, float a) {
-  const float d = NV_AP_AMIGOS_D, gap = NV_AP_AMIGOS_ARO;
-  int n = socialvis_n_amigos();
-  int visiveis = (int)((NV_TELA_W - NV_AP_X * 4) / NV_AP_AMIGOS_PASSO);
-  if (visiveis < 1) visiveis = 1;
-  int idx = (!apVisao && fila == AP_F_AMIGOS) ? col : ativo;
-  if (idx < apAmigosScroll) apAmigosScroll = (float)idx;
-  if (idx >= apAmigosScroll + visiveis) apAmigosScroll = (float)(idx - visiveis + 1);
-  apAmigosScroll = anim_clamp(apAmigosScroll, 0, fmaxf(0, n - visiveis));
-  for (int i = (int)apAmigosScroll; i < n && i < apAmigosScroll + visiveis; ++i) {
-    const SvAmigo *am = socialvis_amigo(i);
-    if (!am) continue;
-    float x = NV_AP_X + (i - apAmigosScroll) * NV_AP_AMIGOS_PASSO;
-    GfxRect r = {x + gap, NV_AP_AMIGOS_Y - d * .5f, d, d};
-    pessoas_avatar(r, am->avatar, am->nome, apCorAmigo(i), TXT_VOD_14B, a);
-    GfxRect aro = {x, r.y - gap, d + gap * 2, d + gap * 2};
-    float f = i < AP_AMIGO_MAX ? apFocoAmigo[i] : 0;
-    if (i == ativo || f > .001f) {
-      float cr, cg, cb;
-      ajustes_acento_tinta(&cr, &cg, &cb);
-      gfx_anel_fora(r, .5f, NV_SP_ICON_LABEL, NV_FOCUS_RING_W, 1.f + f * (cr - 1.f),
-               1.f + f * (cg - 1.f), 1.f + f * (cb - 1.f), (i == ativo ? 1.f : f) * a);
-    }
-    if (!apSuspenso)
-      ponteiro_alvo(aro.x, aro.y, aro.w, aro.h, apVisao ? NULL : ponteiroFocar,
-                    apIrAmigo, AP_F_AMIGOS, i);
-  }
-}
-
 static void apCabecalho(unsigned cor, float a) {
   const char *abas[] = {i18n("Perfil"), i18n("Resenhas")};
   GfxRect alvos[2];
   float w = NV_SP_ICON_LABEL * 3 + NV_SP_BLOCKS * 4 +
             txt_largura(NV_PE_FONTE(BODY_L), abas[0]) + txt_largura(NV_PE_FONTE(BODY_L), abas[1]);
   w = fminf(w, NV_TELA_W * .4f);
-  float fim = NV_TELA_W - NV_AP_X + NV_SP_BUTTONS;
-  pessoas_abas(fim - w, NV_AP_ABAS_Y, w, abas, NULL, 2, apAbas.atual,
+  float fim = NV_TELA_W - NV_AP_X;
+  pessoas_abas(fim - w, NV_AP_ACOES_Y, w, abas, NULL, 2, apAbas.atual,
                 apVisao ? apFocoRev[AP_R_VOLTAR][0] : apFocoLink, a, alvos);
   apAlvo(alvos[apVisao ? 0 : 1], apVisao ? AP_R_VOLTAR : AP_F_LINK, 0);
 
-  GfxRect r = {NV_AP_X, NV_AP_AVATAR_Y, NV_AP_AVATAR_D, NV_AP_AVATAR_D};
-  if (!gfx_efeitos_minimos()) {
-    GfxRect halo = {r.x - r.w * .5f, r.y - r.h * .5f, r.w * 2, r.h * 2};
-    // A luz acompanha o contorno do disco nos dois materiais. Deixar o
-    // centro transparente preserva o degradê da pessoa sobre a página.
-    static const float pos[] = {0, .5f, 1};
-    unsigned rgb = cor & ~255u;
-    unsigned grad[] = {rgb, rgb | (unsigned)(a * GFX_TOK_A(NV_C_STROKE_SOFT) * 255.f), rgb};
-    gfx_degrade_radial(halo, .5f, .55f, .42f, .42f, 3, pos, grad);
-  }
-  pessoas_avatar(r, perf.a.avatar, perf.a.nome, cor, NV_PE_DISPLAY, a);
-  if (!gfx_efeitos_minimos())
-    gfx_anel(r, .5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_STROKE_SOFT),
-             GFX_TOK_A(NV_C_STROKE_SOFT) * a);
-  float x = r.x + r.w + NV_SP_FLOW00_ROW, max = fim - w - x - NV_SP_BLOCKS;
-  apTexto(NV_PE_DISPLAY, perf.a.nome, NV_C_GLASS_FG, x, NV_AP_NOME_Y, max, a);
-  char sub[512], tmp[256];
+  const ContaPerfil *eu = perfis_item_ativo();
+  const char *meu = eu && eu->nome[0] ? eu->nome : i18n("Você");
+  for (int i = 0; i < 2; ++i)
+    pessoas_avatar((GfxRect){NV_AP_X + (NV_AP_ROSTO_D + 16.f) * i, NV_AP_ROSTO_Y, NV_AP_ROSTO_D, NV_AP_ROSTO_D},
+                   i ? perf.a.avatar : eu ? eu->avatarUrl : NULL, i ? perf.a.nome : meu,
+                   i ? cor : NV_C_PROFILE_1, NV_PE_DISPLAY, a);
+  char dois[256], sub[512], tmp[256];
+  snprintf(dois, sizeof dois, i18n("%s e %s"), meu, perf.a.nome);
+  apTexto(NV_PE_HERO, dois, NV_C_GLASS_FG, NV_AP_NOME_X, NV_AP_NOME_Y, 1200.f, a);
   desdeTexto(sub, sizeof sub);
   if (perf.desde > 0 && perf.viaCodigo && strncmp(pessoa, "perfil:", 7))
     apAnexar(sub, sizeof sub, i18n("via código"));
@@ -808,37 +758,20 @@ static void apCabecalho(unsigned cor, float a) {
     apAnexar(sub, sizeof sub, tmp);
     break;
   }
-  apTexto(NV_PE_FONTE(CAPTION), sub, NV_C_GLASS_FG_66, x, NV_AP_DESDE_Y, max, a);
+  apTexto(NV_PE_FONTE(BODY_L), sub, NV_C_GLASS_FG_66, NV_AP_NOME_X, NV_AP_DESDE_Y, 1200.f, a);
 }
 
-static void apAfinidade(unsigned cor, float a) {
-  const ContaPerfil *eu = perfis_item_ativo();
-  GfxRect r = {NV_AP_X, NV_AP_DUPLA_Y, NV_AP_DUPLA_D, NV_AP_DUPLA_D};
-  for (int i = 0; i < 2; ++i) {
-    gfx_anel_fora(r, .5f, 0, NV_SP_ICON_LABEL, GFX_TOK_RGB(NV_C_BG), a);
-    pessoas_avatar(r, i ? perf.a.avatar : eu ? eu->avatarUrl : NULL,
-                    i ? perf.a.nome : eu ? eu->nome : i18n("Você"),
-                    i ? cor : NV_C_PROFILE_1, NV_PE_FONTE(BODY_L), a);
-    r.x += r.w - NV_SP_FLOW00_COMPACT;
-  }
+static void apAfinidade(float a) {
   const SvCmp *m = &perf.cmp[SV_CMP_MATCH], *c = &perf.cmp[SV_CMP_COMUM];
-  char titulo[160], sub[512] = "", tmp[256];
+  char sub[512] = "", tmp[256];
   if (m->estado == SV_CMPE_OK) {
-    snprintf(titulo, sizeof titulo, i18n("%d%% de afinidade"), m->pct);
-  } else if (m->estado == SV_CMPE_POUCOS) {
-    snprintf(titulo, sizeof titulo, "%s", i18n("Em formação"));
-    snprintf(sub, sizeof sub, i18n("%d de %d em comum"), m->total, SV_CMP_MIN);
-  } else {
-    const char *t = m->estado == SV_CMPE_CARREGANDO ? i18n("Carregando…") :
-                    m->estado == SV_CMPE_PRIVADO || m->estado == SV_CMPE_EU_PRIVADO
-                    ? i18n("Privado") : i18n("Sem dados");
-    const char *d = m->estado == SV_CMPE_CARREGANDO ? i18n("Calculando afinidade") :
+    snprintf(tmp, sizeof tmp, i18n("%d%% de afinidade"), m->pct);
+    apAnexar(sub, sizeof sub, tmp);
+  } else if (m->estado != SV_CMPE_POUCOS)
+    apAnexar(sub, sizeof sub, m->estado == SV_CMPE_CARREGANDO ? i18n("Calculando afinidade") :
                     m->estado == SV_CMPE_EU_PRIVADO ? i18n("Ative sua atividade para comparar") :
                     m->estado == SV_CMPE_PRIVADO ? i18n("Atividade ocultada por este perfil") :
-                    soFonte() ? i18n("Sem perfil Nuvio vinculado") : i18n("Aguardando atividade em comum");
-    snprintf(titulo, sizeof titulo, "%s", t);
-    apAnexar(sub, sizeof sub, d);
-  }
+                    soFonte() ? i18n("Sem perfil Nuvio vinculado") : i18n("Aguardando atividade em comum"));
   if (c->estado == SV_CMPE_OK) {
     snprintf(tmp, sizeof tmp, i18n("%d títulos em comum"), c->filmes + c->series);
     apAnexar(sub, sizeof sub, tmp);
@@ -851,39 +784,18 @@ static void apAfinidade(unsigned cor, float a) {
     snprintf(tmp, sizeof tmp, i18n("ambos gostam de %s"), perf.generosComum);
     apAnexar(sub, sizeof sub, tmp);
   }
-  const float w = NV_TELA_W - NV_AP_AFINIDADE_X - NV_AP_X;
-  apTexto(NV_PE_HERO, titulo, NV_C_GLASS_FG, NV_AP_AFINIDADE_X, NV_AP_AFINIDADE_Y, w, a);
-  apTexto(NV_PE_FONTE(BODY), sub, NV_C_GLASS_FG_66, NV_AP_AFINIDADE_X, NV_AP_DETALHE_Y, w, a);
-}
-
-static void apSelos(float limite, float dx, float a) {
-  const char *selos[2];
-  int n = 0;
-  if (!strcmp(perf.a.selo, "criador")) selos[n++] = i18n("Criador");
-  for (int i = 0; i < perf.nConquistas && n < 2; ++i) {
-    const char *nome = perf.conquistas[i].nome;
-    if (*nome && (!n || strcmp(selos[0], nome))) selos[n++] = nome;
-  }
-  if (!n) return;
-  float x = NV_TELA_W - NV_AP_X + NV_SP_BLOCKS + dx;
-  float h = NV_SP_FLOW00_INSET, cy = NV_AP_ACOES_Y + NV_PESSOAS_CONTROLE_H * .5f;
-  for (int i = n - 1; i >= 0; --i) {
-    const float w = NV_SP_BUTTONS * 2 + txt_largura(TXT_VOD_14S, selos[i]);
-    if (x - w <= limite) break;
-    x -= w;
-    apMaterial((GfxRect){x, cy - h * .5f, w, h}, NV_R_BADGE / h,
-               NV_C_GLASS_CHIP, NV_C_SOLID_CHIP, a);
-    apTexto(TXT_VOD_14S, selos[i], NV_C_GLASS_FG_88, x + NV_SP_BUTTONS, cy, w, a);
-    x -= NV_SP_BUTTONS;
-  }
-  const char *titulo = i18n("Selos");
-  float w = txt_largura(NV_PE_FONTE(CAPTION), titulo);
-  if (x - w > limite) apTexto(NV_PE_FONTE(CAPTION), titulo, NV_C_GLASS_FG_66, x - w, cy, w, a);
+  apTexto(NV_PE_FONTE(TITLE), sub, NV_C_GLASS_FG_88, NV_AP_X, NV_AP_DETALHE_Y, NV_TELA_W - 2 * NV_AP_X, a);
 }
 
 static void apPoster(GfxRect r, const ApItem *it, float raio, float f, float a) {
   float rr = raio / r.h;
-  if (f > .001f) svd_aro_foco(r, rr, f, a);
+  (void)rr;
+  if (f > .001f) {        // sem aro: a capa cresce e ganha sombra
+    float k = 1.f + .10f * f, cx = r.x + r.w * .5f, pe = r.y + r.h;
+    r = (GfxRect){cx - r.w * k * .5f, pe - r.h * k, r.w * k, r.h * k};
+    unsigned som = (unsigned)(GFX_TOK_A(NV_C_FLOW00_SHADOW) * 1.6f * f * a * 255.f);
+    gfx_sombra_caixa_sob(r, raio, 0, 14, 32, (NV_C_FLOW00_SHADOW & ~255u) | (som > 255 ? 255 : som), a);
+  }
   // A capa sobe sobre a placa com o nome, em vez de a trocar num quadro.
   float chega = arte_chega(it->poster, it->poster[0] && tex_obter_larg(it->poster, r.w), SDL_GetTicks());
   if (chega < 1.f) {
@@ -909,13 +821,12 @@ static void apPrateleira(int j, float dy, float dx, float a) {
           NV_TELA_W - 2 * NV_AP_X, a);
   for (int i = 0; i < n; ++i) {
     const ApItem *it = j ? &apPrat[i] : &apComum[i];
-    GfxRect r = {NV_AP_X + dx + i * (NV_AP_POSTER_W + NV_SP_FLOW00_COMPACT),
-                 NV_AP_FILA_Y + dy, NV_AP_POSTER_W, NV_AP_POSTER_H};
+    int menor = j && apNComum;
+    float pw = menor ? NV_AP_POSTER2_W : NV_AP_POSTER_W, ph = menor ? NV_AP_POSTER2_H : NV_AP_POSTER_H;
+    GfxRect r = {NV_AP_X + dx + i * (pw + 14.f), NV_AP_FILA_Y + dy, pw, ph};
+    if (r.x + r.w > NV_TELA_W - NV_AP_X + 40.f) break;
     float f = apFocoSalvar[j][i], ativo = fmaxf(f, apFocoCartaz[j][i]);
     apPoster(r, it, NV_AP_POSTER_RAIO, ativo, a);
-    if (!gfx_efeitos_minimos())
-      gfx_anel(r, NV_AP_POSTER_RAIO / r.h, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_STROKE_SOFT),
-               GFX_TOK_A(NV_C_STROKE_SOFT) * .5f * a);
     if (!apVisao) apAlvo(r, base, i);
     if (ativo <= .001f) continue;
     const char *s = salvos_tem(it->imdb) ? i18n("Salvo") : i18n("Salvar");
@@ -935,13 +846,9 @@ static void apPerfil(float dx, float a) {
     float f = apFocoHero[i];
     GfxRect r = {x, NV_AP_ACOES_Y, pessoas_botao_largura(rot[i], ic[i], f), NV_PESSOAS_CONTROLE_H};
     pessoas_botao(r, rot[i], ic[i], f, a);
-    if (f < 1 && !gfx_efeitos_minimos())
-      gfx_anel(r, .5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_STROKE_SOFT),
-               GFX_TOK_A(NV_C_STROKE_SOFT) * .5f * (1 - f) * a);
     if (!apVisao) apAlvo(r, AP_F_HERO, i);
     x += r.w + NV_SP_BUTTONS;
   }
-  apSelos(x, dx, a);
   if (apNComum) apPrateleira(0, 0, dx, a);
   if (apNPrat) apPrateleira(1, apNComum ? NV_AP_FILA_PASSO : 0, dx, a);
   else {
@@ -1018,12 +925,13 @@ static void apReviews(float dx, float a) {
     a = aLista * anim_clamp(fminf(1.f + i - rola, rola + NV_AP_RESENHAS_POR_PAGINA - i), 0.f, 1.f);
     ApItem it;
     apDestaqueIndicacao(&it, i);
-    GfxRect row = {x, NV_AP_ACOES_Y + (i - rola) * (NV_AP_POSTER_H + NV_SP_ITEMS), w, NV_AP_POSTER_H};
+    GfxRect row = {x, NV_AP_LINHA_Y + (i - rola) * (NV_AP_LINHA_H + NV_SP_ITEMS), w, NV_AP_LINHA_H};
     float cy = row.y + row.h * .5f;
     int foco = !apSuspenso && apVisao && i == apRevSel && fila != AP_R_VOLTAR;
     float aceso = foco_vivo(&apRevSel, i, foco);
+    apMaterial(row, NV_R_PANEL / row.h, NV_C_GLASS_CHIP, NV_C_SOLID_CHIP, a * (1 - aceso));
     if (aceso > 0.f)
-      apMaterial(row, NV_R_PANEL / row.h, NV_C_GLASS_ROW_FOCUS, NV_C_SOLID_ROW_FOCUS, a * aceso);
+      apMaterial(row, NV_R_PANEL / row.h, NV_C_GLASS_SEG_ON, NV_C_SOLID_ROW_FOCUS, a * aceso);
     if (apVisao && !apSuspenso)
       ponteiro_alvo(row.x, row.y, row.w, row.h, apFocarResenha, apAtivarResenha, i, -1);
     GfxRect p = {x + pad, row.y + pad, NV_AP_RESENHA_W, NV_AP_RESENHA_H};
@@ -1065,9 +973,6 @@ static void apReviews(float dx, float a) {
       txt_bloco_bruto(NV_PE_FONTE(BODY), texto, GFX_TOK_BYTES(NV_C_GLASS_FG_88), tx,
                       yy - NV_SP_BUTTONS, fim - tx, NV_SP_BLOCKS, a * GFX_TOK_A(NV_C_GLASS_FG_88), 3);
     } else apTexto(NV_PE_FONTE(BODY), texto, NV_C_GLASS_FG_88, tx, yy, fim - tx, a);
-    float aro = foco_vivo(&apSpoilerVisivel, i, foco && fila == AP_R_SPOILER);
-    if (aro > 0.f)
-      gfx_anel(row, NV_R_PANEL / row.h, NV_FOCUS_RING_W, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a * aro);
   }
 }
 
@@ -1080,15 +985,12 @@ void amigoperfil_desenhar(Uint32 agora) {
   int ativo = socialvis_amigo_indice(pessoa);
   unsigned cor = apCorAmigo(ativo);
   f07_social_fundo_amigo(a, cor);
-  apBarra(ativo, a);
   if (!temPerfil) {
     apTexto(NV_PE_FONTE(TITLE), i18n("Perfil indisponível"), NV_C_GLASS_FG,
             NV_AP_X, NV_AP_NOME_Y, NV_TELA_W - 2 * NV_AP_X, a);
   } else {
     apCabecalho(cor, a);
-    apAfinidade(cor, a);
-    gfx_cor((GfxRect){NV_AP_X, NV_AP_DIVISOR_Y, NV_TELA_W - NV_AP_X * 2, NV_BORDER_FLOW00_HAIRLINE},
-            0, GFX_TOK_RGB(NV_C_STROKE_SOFT), a * GFX_TOK_A(NV_C_STROKE_SOFT) * .55f);
+    apAfinidade(a);
     float u = apAlphaReviews();
     float delta = apAbas.red ? 0 : NV_MOTION_ENTER_DY;
     if (u < 1.f) apPerfil(-apAbas.atual * delta, (1.f - u) * a);

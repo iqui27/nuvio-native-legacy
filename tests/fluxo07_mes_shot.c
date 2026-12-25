@@ -6,16 +6,22 @@
 #undef main
 #include "diarioui.h"
 #include <unistd.h>
+#include "amigoperfil.h"
+#include "pessoas.h"
+#include "grupoui.h"
 
 #include "conquistas.h"
 
-static int noDiario, naConq;
+static int noDiario, naConq, naOutra;   // naOutra: 1 amigo, 2 pessoas, 3 grupo
 
 static void q2(void) {
   agora += 32;
   perfil_teste_definir_agora_ms(agora, RELOGIO_FIXO);
   fluxo00_shot_quadro(shot, agora);
-  if (naConq) { conquistas_atualizar(.032f, agora); conquistas_desenhar(agora); }
+  if (naOutra == 1) { amigoperfil_atualizar(.032f, agora); amigoperfil_desenhar(agora); }
+  else if (naOutra == 2) { pessoas_atualizar(.032f, agora); pessoas_desenhar(agora); }
+  else if (naOutra == 3) { grupoui_atualizar(.032f, agora); grupoui_desenhar(agora); }
+  else if (naConq) { conquistas_atualizar(.032f, agora); conquistas_desenhar(agora); }
   else if (noDiario) { diarioui_atualizar(.032f, agora); diarioui_desenhar(agora); }
   else { perfil_atualizar(.032f, agora); perfil_desenhar(agora); }
   ilha_relogio_visivel(1);
@@ -35,7 +41,10 @@ static void foto_(const char *nome, int quadros) {
 static void tecla(SDL_Keycode k) {
   SDL_Event e = { .type = SDL_KEYDOWN };
   e.key.keysym.sym = k;
-  if (naConq) { conquistas_evento(&e); e.type = SDL_KEYUP; conquistas_evento(&e); SDL_Delay(k == SDLK_ESCAPE ? 260 : 0); }
+  if (naOutra == 1) amigoperfil_evento(&e);
+  else if (naOutra == 2) pessoas_evento(&e);
+  else if (naOutra == 3) grupoui_evento_sdl(&e);
+  else if (naConq) { conquistas_evento(&e); e.type = SDL_KEYUP; conquistas_evento(&e); SDL_Delay(k == SDLK_ESCAPE ? 260 : 0); }
   else if (noDiario) diarioui_evento(&e); else perfil_evento(&e);
   q2();
 }
@@ -232,6 +241,11 @@ int main(int argc, char **argv) {
   tecla(SDLK_ESCAPE); 
   while (caca_n()) caca_parar(0);
   conquistas_abrir_jornadas(-1); foto_("comecar", 80);
+  naOutra = 1; amigoperfil_abrir("nuvio:Bruno"); foto_("amigo", 80); tecla(SDLK_DOWN); foto_("amigo-foco", 30);
+  naOutra = 2; pessoas_abrir(); foto_("pessoas-add", 80);
+  for (int i = 0; i < 5; i++) { tecla(SDLK_UP); }
+  for (int i = 0; i < 6; i++) { char n[24]; tecla(SDLK_RIGHT); snprintf(n, sizeof n, "pessoas-aba-%d", i + 1); foto_(n, 40); }
+  naOutra = 3; grupoui_abrir(); foto_("grupo", 80); tecla(SDLK_DOWN); tecla(SDLK_DOWN); foto_("grupo-foco", 40);
   companion_encerrar();
   fluxo00_shot_fechar(shot);
   return 0;

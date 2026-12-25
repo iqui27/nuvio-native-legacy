@@ -84,24 +84,9 @@ void pessoas_avatar(GfxRect r, const char *url, const char *nome, unsigned cor,
   }
   if (gfx_efeitos_minimos()) gfx_cor(r, .5f, GFX_TOK_RGB(cor), a);
   else {
-    // O disco do Pencil tem o mesmo RGB nas duas paradas. Sua transparência
-    // deixa passar a placa ou a própria página sob o avatar.
-    static const float pos[] = {0, 1};
-    const unsigned rgb = cor & ~255u;
-    const unsigned cores[] = {
-      rgb | (unsigned)(a * GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95) * 255 + .5f),
-      rgb | (unsigned)(a * GFX_TOK_A(NV_C_GLASS_FG_55) * 255 + .5f)
-    };
-    // O eixo vertical de gfx_degrade equivale a 180° no Pencil. O giro
-    // ocorre após a translação de grupo, que não desloca o pivô do giro.
-    int girar = !gfx_transformado();
-    if (girar) gfx_girar(-(float)M_PI / 9, r.x + r.w * .5f, r.y + r.h * .5f);
-    gfx_degrade(r, r.h * .5f, 0, 2, pos, cores);
-    if (girar) gfx_sem_girar();
-    GfxRecorteAnt ant = gfx_recorte_dentro(r.x, r.y, r.w, NV_BORDER_FLOW00_FIELD);
-    gfx_anel(r, .5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_STROKE_SOFT),
-             GFX_TOK_A(NV_C_STROKE_SOFT) * a);
-    gfx_recorte_voltar(ant);
+    // Rosto cheio (Movimento v2): a cor da pessoa, com luz em cima.
+    gfx_rect(r, 0, GFX_DISCO, 0, 0, 0, 0, GFX_TOK_RGB(cor), a);
+    gfx_rect(r, 0, GFX_BRILHO_TOPO, 0, 1, 0, .5f, 1, 1, 1, .14f * a);
   }
   if (nome && *nome) {
     char ini[8];
@@ -145,6 +130,8 @@ void pessoas_botao(GfxRect r, const char *rotulo, const char *icone, float f, fl
   float ic = icone ? NV_PE_BOTAO_ICONE : 0;
   float cy = r.y + r.h * .5f;
   float ax = a;
+  int cresce = f > .002f && !gfx_transformado();
+  if (cresce) gfx_transformar(r.x + r.w * .5f, cy, 1.f + .06f * f, 0, 0);
   if (f < 1.f) gfx_cor(r, .5f, GFX_TOK_RGB(tok), GFX_TOK_A(tok) * (1.f - f) * a);
   if (f > 0.f) gfx_cor(r, .5f, cr, cg, cb, f * a);
   // As duas tintas (e os dois pesos) ja prontas cruzam; nada troca no meio.
@@ -159,6 +146,7 @@ void pessoas_botao(GfxRect r, const char *rotulo, const char *icone, float f, fl
     if (icone) gfx_icone((GfxRect){x, cy - NV_SP_BLOCKS * .5f, NV_SP_BLOCKS, NV_SP_BLOCKS}, icone, k, k, k, a);
     txt_desenhar_alpha(t, x + ic, cy - t.h * .5f, a);
   }
+  if (cresce) gfx_sem_transformar();
 }
 
 void pessoas_abas(float x, float y, float limite, const char *const *rotulos, const int *contagens,
@@ -194,12 +182,17 @@ void pessoas_abas(float x, float y, float limite, const char *const *rotulos, co
   atual = anim_clamp(atual, 0.f, (float)(n - 1));
   for (int i = 0; i < n; ++i) {
     // A aba que sai apaga e a que entra acende, cada uma no seu lugar.
-    float k = fmaxf(0.f, 1.f - fabsf(i - atual));
+    float k = fmaxf(0.f, 1.f - fabsf(i - atual)), tintaAba = 1.f;
     if (k > .001f) {
       gfx_cor(alvos[i], .5f, GFX_TOK_RGB(ativa), GFX_TOK_A(ativa) * k * a);
-      if (f > .001f) gfx_anel(alvos[i], .5f, NV_FOCUS_RING_W, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), f * k * a);
+      if (f > .001f) {
+        float cr, cg, cb;
+        tintaAba = ajustes_acento_tinta(&cr, &cg, &cb);
+        gfx_cor(alvos[i], .5f, cr, cg, cb, f * k * a);
+      }
     }
-    TxtLinha t = txt_linha_corta_bruta(texto, rotulos[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+    int tom = (int)(243.f + (tintaAba * 255.f - 243.f) * f * k + .5f);
+    TxtLinha t = txt_linha_corta_bruta(texto, rotulos[i], tom, tom, tom, 255,
                        alvos[i].w - cw[i] - NV_SP_IN_BADGE * 2);
     float xx = alvos[i].x + (alvos[i].w - cw[i] - t.w) * .5f;
     txt_desenhar_alpha(t, xx, y + (h - t.h) * .5f, a * (.66f + .34f * k));
@@ -1827,16 +1820,22 @@ static float peRotulo(TxtEstilo estilo, const char *s, float x, float cy, float 
   return t.w;
 }
 
-static void peFundoLinha(float x, float y, float h, float a) {
+// Linha: um cartao em repouso; em foco, a cor de destaque de Ajustes.
+static void peFundoLinha(float x, float y, float h, float f, float a) {
   if (a <= .001f) return;
   GfxRect r = retLinha(x, y, h);
-  pePlaca(r, NV_R_TILE / h, NV_C_GLASS_ROW_FOCUS, NV_C_SOLID_ROW_FOCUS, a);
-  if (ajustes_vidro()) {
-    GfxRecorteAnt ant = gfx_recorte_dentro(r.x, r.y, r.w, NV_BORDER_FLOW00_FIELD);
-    gfx_anel(r, NV_R_TILE / h, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_STROKE_SOFT),
-             GFX_TOK_A(NV_C_STROKE_SOFT) * a);
-    gfx_recorte_voltar(ant);
-  }
+  pePlaca(r, NV_R_TILE / h, NV_C_GLASS_CHIP, NV_C_SOLID_CHIP, a * (1 - f));
+  if (f <= .001f) return;
+  float cr, cg, cb;
+  ajustes_acento_tinta(&cr, &cg, &cb);
+  gfx_sombra_caixa_sob(r, NV_R_TILE, 0, 12, 28, NV_C_FLOW00_SHADOW, a * f);
+  gfx_cor(r, NV_R_TILE / h, cr, cg, cb, a * f);
+}
+// A tinta do texto sobre a linha: a de repouso, ou a do foco.
+static unsigned peTinta(unsigned tok, float f) {
+  float cr, cg, cb;
+  if (f < .5f) return tok;
+  return ajustes_acento_tinta(&cr, &cg, &cb) < .5f ? NV_C_GLASS_TINTA : NV_C_ACCENT_INK;
 }
 
 int pessoas_poster(GfxRect r, const char *url, float raio, float a) {
@@ -1949,7 +1948,8 @@ static void desenhaPessoa(const PeVista *v, float x, float y, int i, Uint32 agor
   const Linha *l = &v->it[i];
   const RecPessoa *p = &l->p;
   float f = v->f[i], cy = y + PE_H_PESSOA * .5f;
-  peFundoLinha(x, y, PE_H_PESSOA, f * a * (1 - peVivo(v, &coluna, i, v->coluna && v->linha == i && acaoDaPessoa(p) != A_NADA)));
+  float fr = f * (1 - peVivo(v, &coluna, i, v->coluna && v->linha == i && acaoDaPessoa(p) != A_NADA));
+  peFundoLinha(x, y, PE_H_PESSOA, fr, a);
   char nome[96], sub[512];
   peIdentidade(v, p, nome, sizeof nome, sub, sizeof sub);
   if (l->dica[0]) peAnexar(sub, sizeof sub, l->dica);
@@ -1961,9 +1961,9 @@ static void desenhaPessoa(const PeVista *v, float x, float y, int i, Uint32 agor
   float sw = rec_selo_pessoa_largura(p->selo);
   float ty = cy - (sub[0] ? NV_PE_LINHA_TIT : 0);
   float nw = peRotulo(NV_PE_FONTE(BODY_L), nome, tx, ty, fim - tx - sw - NV_SP_BUTTONS,
-                      NV_C_GLASS_FG, a * (.88f + (peFeito(p) ? 0.f : .12f * f)));
+                      peTinta(NV_C_GLASS_FG, fr), a);
   if (sw > 0) rec_selo_pessoa(tx + nw + NV_SP_BUTTONS, ty - BADGE_H * .5f, p->selo, a);
-  peRotulo(NV_PE_FONTE(CAPTION), sub, tx, cy + NV_PE_LINHA_SUB, fim - tx, NV_C_GLASS_FG_66, a);
+  peRotulo(NV_PE_FONTE(CAPTION), sub, tx, cy + NV_PE_LINHA_SUB, fim - tx, peTinta(NV_C_GLASS_FG_66, fr), a);
 }
 
 static void desenhaNav(const PeVista *v, float x, float y, int i, float a) {
@@ -1971,16 +1971,17 @@ static void desenhaNav(const PeVista *v, float x, float y, int i, float a) {
   int bloqueio = l->acao == A_DESBLOQ;
   float f = v->f[i], h = bloqueio ? PE_H_PESSOA : PE_H_NAV;
   float cy = y + h * .5f, tx = x, fim = x + PE_INTERNO;
-  peFundoLinha(x, y, h, f * a);
+  float fr = bloqueio ? f * (1 - peVivo(v, &confirmando, i, v->confirmacao == i && v->linha == i)) : f;
+  peFundoLinha(x, y, h, fr, a);
   if (bloqueio) {
     pessoas_avatar((GfxRect){x, cy - PE_AV * .5f, PE_AV, PE_AV}, NULL, "X",
                     NV_C_ADDON_SLATE, NV_PE_FONTE(BODY_L), a);
     tx += PE_AV + NV_SP_ITEMS;
-    fim = peAcao(i, 0, i18n("Desbloquear"), NULL, fim, cy, peVivo(v, &confirmando, i, v->confirmacao == i && v->linha == i), a);
+    fim = peAcao(i, 0, i18n("Desbloquear"), "aj_rotate-ccw", fim, cy, peVivo(v, &confirmando, i, v->confirmacao == i && v->linha == i), a);
   } else if (l->icone || l->acao == A_P_APELIDO) {
     float d = NV_SP_BLOCKS;
-    if (l->acao == A_P_APELIDO) peRotulo(TXT_PAPEL_SECTION, "@", x, cy, NV_PE_ICON_TX, NV_C_GLASS_FG, a);
-    else gfx_icone((GfxRect){x, cy - d * .5f, d, d}, l->icone, GFX_TOK_RGB(NV_C_GLASS_FG), a);
+    if (l->acao == A_P_APELIDO) peRotulo(TXT_PAPEL_SECTION, "@", x, cy, NV_PE_ICON_TX, peTinta(NV_C_GLASS_FG, fr), a);
+    else gfx_icone((GfxRect){x, cy - d * .5f, d, d}, l->icone, GFX_TOK_RGB(peTinta(NV_C_GLASS_FG, fr)), a);
     tx += NV_PE_ICON_TX;
   }
   if (l->sw >= 0) {
@@ -1992,13 +1993,13 @@ static void desenhaNav(const PeVista *v, float x, float y, int i, float a) {
     else snprintf(texto, sizeof texto, "%s", i18n("Editar"));
     float w = txt_largura(NV_PE_FONTE(CAPTION), texto);
     fim -= w;
-    peRotulo(NV_PE_FONTE(CAPTION), texto, fim, cy, w, NV_C_GLASS_FG_66, a);
+    peRotulo(NV_PE_FONTE(CAPTION), texto, fim, cy, w, peTinta(NV_C_GLASS_FG_66, fr), a);
     fim -= NV_SP_ITEMS;
   }
   peRotulo(NV_PE_FONTE(BODY_L), bloqueio ? l->rot : i18n(l->rot), tx,
-           cy - (l->sub[0] ? NV_PE_LINHA_TIT : 0), fim - tx, l->perigo ? NV_C_CORAL : NV_C_GLASS_FG,
-           a * (.88f + .12f * f));
-  peRotulo(NV_PE_FONTE(CAPTION), l->sub, tx, cy + NV_PE_LINHA_SUB, fim - tx, NV_C_GLASS_FG_66, a);
+           cy - (l->sub[0] ? NV_PE_LINHA_TIT : 0), fim - tx,
+           peTinta(l->perigo ? NV_C_CORAL : NV_C_GLASS_FG, fr), a);
+  peRotulo(NV_PE_FONTE(CAPTION), l->sub, tx, cy + NV_PE_LINHA_SUB, fim - tx, peTinta(NV_C_GLASS_FG_66, fr), a);
 }
 
 static void desenhaBusca(const PeVista *v, float x, float y, int i, float a) {
@@ -2006,7 +2007,7 @@ static void desenhaBusca(const PeVista *v, float x, float y, int i, float a) {
   float f = v->f[i], cy = y + PE_H_BUSCA * .5f;
   GfxRect r = {x, y, PE_BUSCA_W, PE_H_BUSCA};
   pePlaca(r, .5f, NV_C_GLASS_CHIP, NV_C_SOLID_CHIP, a);
-  if (f > .001f) gfx_anel(r, .5f, NV_FOCUS_RING_W, GFX_TOK_RGB(NV_C_GLASS_FG), f * a);
+  if (f > .001f) pePlaca(r, .5f, NV_C_GLASS_SEG_ON, NV_C_SOLID_SEG_ON, f * a);
   gfx_icone((GfxRect){x + NV_SP_BLOCKS, cy - NV_SP_BUTTONS, NV_SP_BLOCKS, NV_SP_BLOCKS},
             "aj_search", GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_66) * a);
   float tx = x + NV_PE_BUSCA_TX;
@@ -2400,6 +2401,8 @@ static void peDesenharCodigo(const PeVista *v, float a) {
     if (i == PE_TECLA_OK && n < PE_DIGITOS) continue;
     float f = foco_vivo(&peTecla, i, !naBarraAbas && v->tecla == i);
     GfxRect r = {PE_SAFE_X + (i % 3) * passo, NV_PE_COD_TECLAS_Y + (i / 3) * passo, d, d};
+    int cresce = f > .002f && !gfx_transformado();
+    if (cresce) gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, 1 + .10f * f, 0, 0);
     if (f < 1) pePlaca(r, .5f, NV_C_GLASS_CHIP, NV_C_SOLID_CHIP, a * (1 - f * f));
     if (f > 0) gfx_cor(r, .5f, cr, cg, cb, a * f);
     if (i == PE_TECLA_APAGAR || i == PE_TECLA_OK) {
@@ -2408,6 +2411,7 @@ static void peDesenharCodigo(const PeVista *v, float a) {
       gfx_icone(ic, i == PE_TECLA_APAGAR ? "aj_delete" : "aj_check", k, k, k, a);
     } else FOCO_PASSOS(p, f)
       peDigito(r, i == PE_TECLA_ZERO ? '0' : (char)('1' + i), p ? tinta : 1, a * focoPassoA(p, f));
+    if (cresce) gfx_sem_transformar();
     peAlvoCodigo(r, i, a);
   }
   const char *cod = recomenda_meu_codigo();

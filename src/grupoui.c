@@ -1,4 +1,5 @@
 #include "grupoui.h"
+#include "f07_fita.h"
 #include "f07_social.h"
 #include "f07_motion.h"
 #include "modal21.h"
@@ -184,14 +185,6 @@ enum {
   NV_GR_VOTO_MEMBROS_Y = 71, NV_GR_VOTO_PAINEL_H = 83, NV_GR_PILHA_VIS = 6
 };
 
-// S-27, vKuEu e wbtn3. O degradê conserva o RGB do tema e só muda a
-// cobertura da arte. Os três canais alfa do Pencil têm precisão de 8 bits.
-enum {
-  NV_GR_RESULTADO_A_TOPO = 51,
-  NV_GR_RESULTADO_A_MEIO = 179,
-  NV_GR_RESULTADO_A_BASE = 245
-};
-
 static unsigned gr_alpha(unsigned cor, float a) {
   return (cor & ~255u) | (unsigned)((cor & 255u) * a + .5f);
 }
@@ -303,6 +296,8 @@ static void gr_botao(GrAcao b, GfxRect r, float a) {
   if (b.inativo) a *= GFX_TOK_A(NV_C_GLASS_FG_38);
   else if (!b.some || gr_acao_foco(b)) registrar_foco_mouse(r, b.zona, b.idx);
   a *= 1 - b.some;
+  int cresce = f > .002f && !gfx_transformado();
+  if (cresce) gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, 1 + .06f * f, 0, 0);
   unsigned cor = gr_pilula(r, f, NV_C_GLASS_FG, 0, a);
   float dw = b.icone ? NV_SP_BLOCKS + MODAL21_BOTAO_ICONE_GAP : 0;
   const float max = r.w - dw - 2 * NV_SP_ITEMS;
@@ -313,6 +308,7 @@ static void gr_botao(GrAcao b, GfxRect r, float a) {
   // Os dois pesos cedem um ao outro no lugar.
   if (f < 1) gr_tom(m, x + dw, r.y + (r.h - m.h) * .5f, cor, a * (1 - f));
   if (f > 0) gr_tom(n, x + dw, r.y + (r.h - n.h) * .5f, cor, a * f);
+  if (cresce) gfx_sem_transformar();
 }
 
 // Ajusta somente os botões que excedem a coluna, inclusive em idiomas longos.
@@ -352,25 +348,12 @@ static int gr_vencedor(const GrupoMotor *m) {
 }
 
 static void desenhar_wash(const GrupoMotor *m, GrupoFase fase, float a) {
-  if (fase == GR_MATCH && gr_vencedor(m)) {
-    const GrupoCarta *c = &m->pilha[m->vencedorIdx];
-    const char *arte = c->backdrop[0] ? c->backdrop : c->poster;
-    GLuint tex = *arte ? tex_obter_hero(arte) : 0;
-    if (tex) {
-      // vKuEu. Somente a arte do vencedor ocupa a tela, nos dois materiais.
-      GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
-      static const float pos[] = {0, .5f, 1};
-      const unsigned cor[] = {
-        gr_alpha(NV_C_BG, a * GFX_TOK_A(NV_GR_RESULTADO_A_TOPO)),
-        gr_alpha(NV_C_BG, a * GFX_TOK_A(NV_GR_RESULTADO_A_MEIO)),
-        gr_alpha(NV_C_BG, a * GFX_TOK_A(NV_GR_RESULTADO_A_BASE))
-      };
-      gfx_arte_cover(tela, tex, tex_aspecto(arte), 0, 0, a);
-      gfx_degrade(tela, 0, 1, 3, pos, cor);
-      return;
-    }
-  }
+  // A carta da vez, ou a que venceu, e a tela: a cena cruza com a anterior.
+  static F07Cena cena;
+  const GrupoCarta *c = fase == GR_MATCH && gr_vencedor(m) ? &m->pilha[m->vencedorIdx] :
+                        fase == GR_VOTANDO && m->cartaAtual >= 0 && m->cartaAtual < m->nPilha ? &m->pilha[m->cartaAtual] : NULL;
   f07_social_fundo(a);
+  f07_cena_desenhar(&cena, c ? c->backdrop : "", 1.05f, anim_dt_quadro, a);
 }
 
 static void desenhar_cabecalho(const GrupoMotor *m, GrupoFase fase, float x, float a) {
@@ -401,9 +384,8 @@ static void gr_avatar(GfxRect r, const GrupoMembro *mb, int i, float a) {
     return;
   }
   unsigned cor = cores[i % (sizeof cores / sizeof cores[0])];
-  static const float pos[] = {0, 1};
-  const unsigned tons[] = {gr_alpha(cor, a), gr_alpha(cor, a * .55f)};
-  gfx_degrade(r, r.h * .5f, 0, 2, pos, tons);
+  gfx_rect(r, 0, GFX_DISCO, 0, 0, 0, 0, GFX_TOK_RGB(cor), a);
+  gfx_rect(r, 0, GFX_BRILHO_TOPO, 0, 1, 0, .5f, 1, 1, 1, .14f * a);
   char ini[5] = {0};
   size_t n = 1;
   while (n < sizeof ini - 1 && ((unsigned char)mb->nome[n] & 0xc0) == 0x80) ++n;
@@ -574,12 +556,11 @@ static void desenhar_montando(const GrupoMotor *m, float mar, float a) {
       registrar_foco_mouse(alvo, Z_MONT_PILHA, item);
       const float f = gr_foco(Z_MONT_PILHA, item);
       if (f > 0) {
-        gfx_sombra_caixa(alvo, NV_R_TILE, 0, NV_SP_IN_BADGE, NV_SP_BLOCKS, gr_alpha(NV_C_VEU_TELA_SOLIDO, a * f));
-        gr_tok(alvo, NV_R_TILE / alvo.h, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a * f);
         gr_linha(TXT_VOD_22M, c->titulo, mar, alvo.y + alvo.h + NV_SP_BLOCKS, w, NV_C_GLASS_FG,
                  pagina * gr_revela(f), 0);
       }
-      desenhar_poster(r, c, NV_R_COMPACT, a);
+      { float k = 1 + .10f * f;           // cresce no lugar, com o pe parado
+        desenhar_poster((GfxRect){r.x - r.w * (k - 1) * .5f, r.y - r.h * (k - 1), r.w * k, r.h * k}, c, NV_R_COMPACT, a); }
       if (c->extra) {
         GfxRect selo = {r.x + NV_SP_IN_BADGE, r.y + NV_SP_IN_BADGE, cw - 2 * NV_SP_IN_BADGE, NV_SP_BLOCKS};
         gr_tok(selo, .5f, NV_C_SOLID_SEG_ON, a);
@@ -768,7 +749,7 @@ static float gr_carta_texto(const GrupoMotor *m, int i, float x, float topo, flo
   char cont[64], ano[24] = {0}, meta[512] = {0};
   snprintf(cont, sizeof cont, i18n("Carta %d de %d"), i + 1, m->nPilha);
   gr_linha(TXT_VOD_16M, cont, x, topo + NV_SP_FLOW00_CAPTION, w, NV_C_GLASS_FG_66, a, 0);
-  gr_linha(TXT_VOD_40B, c->titulo, x, topo + MODAL21_BOTAO_H, w, NV_C_GLASS_FG, a, 0);
+  gr_linha(TXT_VOD_52B, c->titulo, x, topo + MODAL21_BOTAO_H, w, NV_C_GLASS_FG, a, 0);
   if (c->ano > 0) snprintf(ano, sizeof ano, "%d", c->ano);
   const char *campos[] = {ano, c->durLabel, c->generos, c->motivo, c->notaStr};
   for (size_t k = 0; k < sizeof campos / sizeof campos[0]; ++k) {
@@ -912,9 +893,9 @@ static void desenhar_match(const GrupoMotor *m, float mar, float a) {
   float y = NV_GR_RESULTADO_Y;
   gr_linha(TXT_VOD_16M, m->unanime ? i18n("Grupo unânime") : i18n("Resultado"),
            mar, y + NV_SP_FLOW00_CAPTION, NV_GR_RESULTADO_W, NV_C_GLASS_FG_88, a, 0);
-  gr_linha(TXT_VOD_52B, i18n("Deu match!"), mar, y + NV_SP_FLOW00_IME, NV_GR_RESULTADO_W,
+  gr_linha(TXT_VOD_40B, i18n("Deu match!"), mar, y + NV_SP_FLOW00_IME, NV_GR_RESULTADO_W,
            NV_C_GLASS_FG, a, 0);
-  gr_linha(TXT_VOD_40B, m->pilha[idx].titulo, mar, y + NV_GR_SUGESTAO_H + NV_GR_PESSOA_GAP,
+  gr_linha(TXT_VOD_52B, m->pilha[idx].titulo, mar, y + NV_GR_SUGESTAO_H + NV_GR_PESSOA_GAP,
            NV_GR_RESULTADO_W, NV_C_GLASS_FG, a, 0);
   gr_linha(TXT_VOD_16M, pontos, mar, NV_GR_RESULTADO_ACOES_Y - NV_SP_COLUMNS, NV_GR_RESULTADO_W,
            NV_C_GLASS_FG_88, a, 0);
