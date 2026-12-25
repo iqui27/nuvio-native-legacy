@@ -695,7 +695,7 @@ static void rostoPerfilEm(GfxRect r, int indice, float a, int relogio) {
       cor = (cor << 8) | 255u;
       if (relogio) cor = tuMisturaTok(NV_C_GLASS_ISLAND, cor, GFX_TOK_A(NV_C_GLASS_FG_55));
       pessoas_avatar(r, p->avatar, p->nome, cor, relogio ? TU_TXT_CAPTION :
-                     r.w <= NV_SP_COLUMNS ? TU_TXT_14B : TU_TXT_BODY_L, a);
+                     r.w <= NV_SP_COLUMNS ? TU_TXT_14B : r.w >= 96.f ? TU_TXT_DISPLAY : r.w >= 60.f ? TU_TXT_TITLE : TU_TXT_BODY_L, a);
       return;
     }
     snprintf(id, sizeof id, "perfil:%d", indice);

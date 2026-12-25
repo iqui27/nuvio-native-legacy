@@ -21,6 +21,8 @@ static void q2(void) {
   agora += 32;
   perfil_teste_definir_agora_ms(agora, RELOGIO_FIXO);
   fluxo00_shot_quadro(shot, agora);
+  anim_quadro_id++;
+  anim_dt_quadro = .032f;
   if (naOutra == 1) { amigoperfil_atualizar(.032f, agora); amigoperfil_desenhar(agora); }
   else if (naOutra == 2) { pessoas_atualizar(.032f, agora); pessoas_desenhar(agora); }
   else if (naOutra == 3) { grupoui_atualizar(.032f, agora); grupoui_desenhar(agora); }
@@ -174,7 +176,7 @@ static void novas(void) {
       { "tt15239678", "The second half begs for a big screen. The desert sound is the best of the year.", 9 },
       { "tt13238346", "Silences that say everything.", 10 } };
     assert(socialvis_perfil("nuvio:Bruno", &b));
-    b.nResenhas = 2;
+    b.estado = SV_PERFIL_OK; b.compartilha = 1; b.nResenhas = 2;
     for (int i = 0; i < 2; i++) {
       SvResenha *v = &b.resenhas[i];
       memset(v, 0, sizeof *v);

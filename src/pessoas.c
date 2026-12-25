@@ -681,7 +681,7 @@ static void montar(void) {
             peLinhaComId(&p, cts[i].id, A_CONTATO);
           }
         } else if (nL == 1) {
-          vazio("aj_search", "Adicionar pessoas",
+          vazio("aj_search", "Quem você quer achar?",
                 "Busque pelo nome ou @apelido, ou digite o código de 6 letras de um amigo.");
         }
       }
@@ -2309,7 +2309,10 @@ static void peDesenharCodigo(const PeVista *v, float a) {
   else snprintf(exibido, sizeof exibido, "%s", cod);
   for (char *c = exibido; *c; ++c) if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 'a' + 'A');
   float fp = foco_vivo(&peTecla, PE_TECLA_PROPRIO, !naBarraAbas && v->tecla == PE_TECLA_PROPRIO);
-  if (exibido[0]) {
+  if (!exibido[0]) {
+    peRotulo(NV_PE_FONTE(BODY_L), i18n("Seu código"), x, 232, 600, NV_C_GLASS_FG_66, a);
+    peRotulo(NV_PE_FONTE(TITLE), i18n("Aparece quando a TV estiver conectada."), x, 308, 1400, NV_C_GLASS_FG_66, a);
+  } else {
     float w = txt_largura(TXT_VOD_88B, exibido);
     GfxRect r = {x - 24, 246, w + 48, 124};
     pePlaca(r, 24 / r.h, NV_C_GLASS_SEG_ON, NV_C_SOLID_SEG_ON, a * fp);

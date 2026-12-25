@@ -392,6 +392,16 @@ test("fluxo completo: tv/sessao -> parear/iniciar -> resgatar (uso unico) -> con
     tvId: TV_A, celId: resg2.body.celId, celSegredo: resg2.body.celSegredo,
   })).status, 403);
 
+  // Mudar quem usa: valida a entrada, muda a lista e volta para um perfil so.
+  const escopo = (corpo, tok = "tok-a") => apiTv(tok, "POST", "/v1/companion/dispositivos/escopo", { tvId: TV_A, celId, ...corpo });
+  assert.equal((await escopo({ escopo: "todos" })).status, 400);
+  assert.equal((await escopo({ escopo: "perfil" })).status, 400);
+  assert.notEqual((await escopo({ escopo: "casa" }, "tok-b")).status, 200);
+  assert.equal((await escopo({ escopo: "casa" })).body.escopo, "casa");
+  assert.equal((await apiTv("tok-a", "GET", `/v1/companion/dispositivos?tvId=${TV_A}`)).body.dispositivos[0].escopo, "casa");
+  assert.equal((await escopo({ escopo: "perfil", perfil: 2 })).body.perfilDono, 2);
+  assert.equal((await escopo({ celId: resg2.body.celId, escopo: "casa" })).status, 404);
+
   // 9. Revogacao do dispositivo ativo bloqueia reconexao e remove da lista.
   assert.equal((await apiTv("tok-a", "POST", "/v1/companion/dispositivos/revogar", { tvId: TV_A, celId })).status, 200);
   assert.equal((await apiPub("/v1/companion/celular/sessao", { tvId: TV_A, celId, celSegredo })).status, 403);

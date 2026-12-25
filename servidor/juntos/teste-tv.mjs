@@ -355,6 +355,15 @@ test("TvLogica: ponte sala_bilhete, supressao de Web Push com visivel=1, custo z
   const pushHib = l2.mensagem(tvCx, { t: "chamar_celular", motivo: "chamar_central" });
   assert.equal(enviosPara(pushHib, "tv", "push_resultado")[0].suprimido, 1);
 
+  // A TV muda quem usa o aparelho: a sala troca o dono e avisa os dois lados.
+  l2.mensagem(tvCx, { t: "escopo", celId: "cel-1", escopo: "perfil" });
+  assert.equal(l2.serializar().celulares["cel-1"].escopo, "perfil");
+  const esc = l2.mensagem(tvCx, { t: "escopo", celId: "cel-1", escopo: "casa" });
+  assert.equal(l2.serializar().celulares["cel-1"].escopo, "casa");
+  assert.ok(enviosPara(esc, "tv", "presenca").length);
+  l2.mensagem(tvCx, { t: "escopo", celId: "cel-1", escopo: "outro" });
+  assert.equal(l2.serializar().celulares["cel-1"].escopo, "casa");
+
   // Revogacao fecha socket com 4403, limpa foco e impede reconexao
   l2.mensagem(c1.cx, { t: "assumir_foco", geracao: l2.serializar().geracao });
   const rev = l2.mensagem(tvCx, { t: "revogar", celId: "cel-1" });

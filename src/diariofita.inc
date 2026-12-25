@@ -481,7 +481,7 @@ static void dfVazioDesenhar(float a, int ptr) {
   float x = FITA_X;
   if (noMesAtual()) dataDeEpoch(agoraParede(), NULL, NULL, &hoje);
   escreverTokBruta(F00_TXT(METRIC), i18n(MESES[S.mes - 1]), NV_C_GLASS_FG, x - 4.0f, 158.0f, 1500.0f, a);
-  escreverTokBruta(papelTitle(), i18n(nada ? "Filmes e episódios assistidos aparecem aqui automaticamente." : "Nenhum filme ou episódio registrado neste mês."),
+  escreverTokBruta(papelTitle(), i18n(nada ? "Filmes e episódios assistidos aparecem aqui automaticamente." : "Um mês quieto."),
                    NV_C_GLASS_FG_88, x, 282.0f, 1500.0f, a);
   float vao = 12.0f, w = (FITA_W - vao * (float)(D.f.dias - 1)) / (float)D.f.dias;
   for (int d = 1; d <= D.f.dias; d++, x += w + vao) {
@@ -492,8 +492,8 @@ static void dfVazioDesenhar(float a, int ptr) {
   x = FITA_X;
   for (int i = 0; i < n; i++) {
     char rot[96];
-    if (ids[i] == 2) snprintf(rot, sizeof rot, "%s", i18n("Marcar como assistido"));
-    else snprintf(rot, sizeof rot, "%s", i18n(MESES[D.vizMes[ids[i]] - 1]));
+    if (ids[i] == 2) snprintf(rot, sizeof rot, "%s", i18n("Adicionar algo que vi"));
+    else snprintf(rot, sizeof rot, i18n("Ir para %s"), i18n(MESES[D.vizMes[ids[i]] - 1]));
     const char *ico = ids[i] == 0 ? "pl_chevron-left" : ids[i] == 1 ? "pl_chevron-right" : "aj_plus";
     GfxRect r = { x, 560.0f, largChip(rot, ico), DF_BTN_H };
     float f = foco_vivo(&D.vizN, ids[i], focoNaZona(Z_MURAL) && S.focoIdx == i);

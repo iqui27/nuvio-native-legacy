@@ -1220,10 +1220,10 @@ static void desenhar_topo(Camada c) {
   char frase[256];
   for (int i = 0; i < U.nDisps && !on; i++) if (U.disps[i].online) on = &U.disps[i];
   linha(TXT_VOD_40B, i18n("Celulares"), NV_CP_SAFE_X + c.dx, NV_CP_TITULO_Y, NV_CP_LISTA_W, NV_C_GLASS_FG_66, c.a);
-  if (on) snprintf(frase, sizeof frase, "%s · %s", on->nome[0] ? on->nome : i18n("Celular"), i18n("Online agora"));
+  if (on) snprintf(frase, sizeof frase, i18n("%s está conectado"), on->nome[0] ? on->nome : i18n("Celular"));
   else if (U.nDisps == 1) snprintf(frase, sizeof frase, "%s", i18n("1 pareado"));
   else if (U.nDisps) snprintf(frase, sizeof frase, i18n("%d pareados"), U.nDisps);
-  else snprintf(frase, sizeof frase, "%s", verificando() ? i18n("Verificando celulares...") : i18n("Nenhum celular conectado."));
+  else snprintf(frase, sizeof frase, "%s", verificando() ? i18n("Verificando celulares...") : i18n("Seu celular pode ser o controle"));
   linha(TXT_VOD_52B, frase, NV_CP_SAFE_X + c.dx, 156, 1500, NV_C_GLASS_FG, c.a);
 }
 
@@ -1239,7 +1239,7 @@ static void desenhar_gerenciar(Camada c, Uint32 agora, int comFoco, int titulo) 
     int carga = verificando();
     desenhar_fone((GfxRect){ x, NV_CP_FONE_Y, NV_CP_FONE_W, NV_CP_FONE_H }, 0, c.a * (carga ? .5f : 1));
     if (carga) return;
-    corpo(i18n("Conecte um celular para buscar, controlar a TV, votar em grupo, escrever resenhas longas e importar do Letterboxd."),
+    corpo(i18n("Busque digitando, vote sem ninguém ver, escreva resenhas longas e importe do Letterboxd."),
           x + NV_CP_FONE_W + 64, NV_CP_FONE_Y + 40, NV_CP_VAZIO_W, c.a, 4);
     xAcao = NV_CP_SAFE_X + NV_CP_FONE_W + 64;
     yAcao = NV_CP_FONE_Y + 220;
@@ -1335,14 +1335,14 @@ static void desenhar_texto_parear(const CompPareamentoInfo *pi, Camada c) {
   float x = NV_CP_TXT_X + c.dx;
   const char *tit, *sub;
   if (tem_escopo(e)) {
-    tit = i18n("Aponte a câmera do celular para o código ao lado.");
+    tit = i18n("Aponte a câmera do celular para cá");
     sub = permissoes();
   } else if (e == COMP_PAR_EXPIRADO) {
     tit = i18n("O código venceu");
-    sub = i18n("Gere um novo código para conectar o celular.");
+    sub = i18n("Cada código dura 5 minutos, para ninguém usar uma foto antiga da sua tela.");
   } else if (e == COMP_PAR_RECUSADO) {
     tit = i18n("Conexão recusada");
-    sub = i18n("A solicitação foi recusada nesta TV. Gere um novo código para tentar novamente.");
+    sub = i18n("Alguém recusou nesta TV. Se foi engano, gere um código novo.");
   } else if (e == COMP_PAR_BLOQUEADO) {
     tit = i18n("Disponível apenas em perfis adultos.");
     sub = i18n("Mude para um perfil adulto para conectar um celular.");

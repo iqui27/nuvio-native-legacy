@@ -6,10 +6,16 @@
 
 static void desenhar_wash(const GrupoMotor *m, GrupoFase fase, float a) {
   static F07Cena cena;
+  static char id[GR_IMDB_MAX], url[NV_ARTE_URL_MAX];
   const GrupoCarta *c = fase == GR_MATCH && gr_vencedor(m) ? &m->pilha[m->vencedorIdx] :
                         fase == GR_VOTANDO && m->cartaAtual >= 0 && m->cartaAtual < m->nPilha ? &m->pilha[m->cartaAtual] : NULL;
+  if (c && strcmp(id, c->imdb)) {          // a carta pode vir da sala sem cena
+    snprintf(id, sizeof id, "%s", c->imdb);
+    if (c->backdrop[0] && strcmp(c->backdrop, c->poster)) snprintf(url, sizeof url, "%s", c->backdrop);
+    else f07_cena_achar(c->imdb, c->poster, url, sizeof url, NULL, 0);
+  }
   f07_social_fundo(a);
-  f07_cena_desenhar(&cena, c ? c->backdrop : "", 1.05f, anim_dt_quadro, a);
+  f07_cena_desenhar(&cena, c ? url : "", 1.05f, anim_dt_quadro, a);
 }
 
 static void gn_topo(const char *pagina, const char *frase, const char *apoio, float a) {
@@ -318,7 +324,7 @@ static void desenhar_desempate(const GrupoMotor *m, float a) {
   const int id[] = {m->desempate.idxA, m->desempate.idxB};
   int vez = G.sorteando && G.sorteoTotal > 0 ? ((int)((1 - G.sorteoRest / G.sorteoTotal) * 12) & 1) : -1;
   static const char dono, visita;
-  static const float PE_P[] = {0, .45f, 1}, ALTO_P[] = {0, 1};
+  static const float PE_P[] = {0, .45f, 1}, ALTO_P[] = {.25f, 1};
   unsigned base = (ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL) & ~255u;
   for (int i = 0; i < 2; ++i) {
     if (id[i] < 0 || id[i] >= m->nPilha) continue;
@@ -328,9 +334,9 @@ static void desenhar_desempate(const GrupoMotor *m, float a) {
     GLuint t = c->poster[0] ? tex_obter_larg(c->poster, r.w) : 0;
     if (t) gfx_arte_cover(r, t, tex_aspecto(c->poster), 0, 0, a * (.38f + .62f * luz));
     if (!G.sorteando) registrar_foco_mouse(r, Z_DES_CONT, i);
-    const unsigned pe[] = {base, base | (unsigned)(150 * a), base | (unsigned)(255 * a)}, alto[] = {base | (unsigned)(170 * a), base};
+    const unsigned pe[] = {base, base | (unsigned)(150 * a), base | (unsigned)(255 * a)}, alto[] = {base | (unsigned)(250 * a), base};
     gfx_degrade((GfxRect){x0, 380, r.w, NV_TELA_H - 380}, 0, 0, 3, PE_P, pe);
-    gfx_degrade((GfxRect){x0, 0, r.w, 260}, 0, 0, 2, ALTO_P, alto);
+    gfx_degrade((GfxRect){x0, 0, r.w, 320}, 0, 0, 2, ALTO_P, alto);
     int querem = 0, pts = grupo_motor_pontos_carta(m, id[i]);
     for (int k = 0; k < m->nMembros; k++) querem += grupo_motor_voto_membro_visivel(m, k, id[i]) == GR_VOTO_SUPER;
     char s[160], p[48], rot[GR_TITULO_MAX + 32];

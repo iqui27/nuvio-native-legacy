@@ -354,7 +354,7 @@ static void gr_avatar(GfxRect r, const GrupoMembro *mb, int i, float a) {
   while (n < sizeof ini - 1 && ((unsigned char)mb->nome[n] & 0xc0) == 0x80) ++n;
   memcpy(ini, mb->nome, n);
   if (ini[0] >= 'a' && ini[0] <= 'z') ini[0] -= 'a' - 'A';
-  gr_linha(TXT_VOD_14B, ini, r.x, r.y + r.h * .5f, r.w, NV_C_GLASS_FG, a, 1);
+  gr_linha(TXT_VOD_22B, ini, r.x, r.y + r.h * .5f, r.w, NV_C_GLASS_FG, a, 1);
 }
 
 static int gr_clima(unsigned c) {

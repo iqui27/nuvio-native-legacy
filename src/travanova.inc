@@ -43,6 +43,7 @@ static void tnGente(float y, float a, int ptr) {
     float ia = a * borda, k = 1.f + .12f * f, d = TN_D * k;
     GfxRect av = { x + (TN_D - d) * .5f, y + (TN_D - d) * .5f, d, d };
     if (f > .01f) gfx_sombra_caixa_sob(av, d * .5f, 0, 14, 30, NV_C_FLOW00_SHADOW, ia * f);
+    tuCorTok(av, .5f, NV_C_GLASS_SOLID, ia);      // a cena nao vaza pelo rosto apagado
     float ra = ia * anim_mistura(.55f + .35f * f, 1.f, on);
     if (amigo) rec_avatar_estilo(av, am->avatar, am->nome, am->id, ra, -1);
     else rostoPerfil(av, p->indice, ra);
@@ -134,19 +135,29 @@ static void desenhaTravaPagina(float a, int ptr) {
     Trava t;
     int eu, ordem[TRAVA_MEMBROS];
     travaDaEscolha(&t, &eu, ordem);
-    if (t.n >= 2) trava_frase(&t, eu, nomeModalIdx, ordem, nota, sizeof nota);
+    if (t.n >= 2 && novo) {                // repete a escolha, em palavras
+      char nomes[192];
+      int o[TRAVA_MEMBROS], k = 0;
+      for (int i = 0; i < t.n; i++) if (i != eu) o[k++] = ordem[i];
+      if (k == 1) snprintf(nomes, sizeof nomes, "%s", nomeModalIdx(o, 0));
+      else if (k == 2) snprintf(nomes, sizeof nomes, i18n("%s e %s"), nomeModalIdx(o, 0), nomeModalIdx(o, 1));
+      else snprintf(nomes, sizeof nomes, i18n("%s e mais %d"), nomeModalIdx(o, 0), k - 1);
+      snprintf(nota, sizeof nota, i18n(t.modo == TRAVA_JUNTOS ? "Você vê com %s nesta TV, um episódio por vez." :
+               "Você vê com %s, cada um na sua hora. Ninguém passa do outro."), nomes);
+    } else if (t.n >= 2) trava_frase(&t, eu, nomeModalIdx, ordem, nota, sizeof nota);
     else snprintf(nota, sizeof nota, "%s", i18n("Escolha com quem travar."));
   }
   const char *fr;
   float frA = fraseViva(nota, &fr), x = TN_X, y = 744 + dy;
   static const char dono;
   for (int k = 0; k < nAcoes(); k++) {
-    float f = novo ? focoAnim[R_ACOES][0] : foco_vivo(&dono, k, linha == R_ACOES && coluna == k);
+    float f = novo ? focoAnim[R_ACOES][0] : foco_vivo(&dono, k, linha == R_ACOES && coluna == k && !confirmarApagar && !confirmarSair && !pinEstado);
     float w = acaoTrava(x, y, TN_W, rotuloAcao(k), iconeAcao(k), k > 1, f, a);
     alvoTrava((GfxRect){ x, y, w, TU_BOTAO_H }, R_ACOES, k, ptr);
     x += w + 14;
   }
-  if (novo) txt_bloco_corta(TU_TXT_BODY, fr, GFX_TOK_BYTES(NV_C_GLASS_FG), x + 12, y + 4, TN_X + TN_W - x - 12, 28, .88f * a * frA, 2);
+  if (novo && txt_largura(TU_TXT_BODY, fr) <= TN_X + TN_W - x - 12) linhaTrava(TU_TXT_BODY, fr, x + 12, y + TU_BOTAO_H * .5f, 1200, NV_C_GLASS_FG_88, a * frA);
+  else if (novo) txt_bloco_corta(TU_TXT_BODY, fr, GFX_TOK_BYTES(NV_C_GLASS_FG), x + 12, y + 4, TN_X + TN_W - x - 12, 28, .88f * a * frA, 2);
   else txt_bloco_corta(TU_TXT_BODY, fr, GFX_TOK_BYTES(NV_C_GLASS_FG), TN_X, y + 92, TN_W, 28, .88f * a * frA, 2);
 }
 

@@ -407,7 +407,7 @@ static void pmCartoes(float a) {
     } else {
       int q = 0;
       float px = r.x + 32.0f;
-      snprintf(tit, sizeof tit, "%s", i18n("Buscar pessoas"));
+      snprintf(tit, sizeof tit, "%s", i18n("Encontrar uma pessoa"));
       snprintf(s, sizeof s, "%s · %s", i18n("Diretor"), i18n("Música"));
       for (int k = 0; k < caca_n() && q < 4; k++) {
         CacaInfo c2;
@@ -435,7 +435,7 @@ static void pmCartoes(float a) {
 static void pmBotoesVazio(float a) {
   float x = PF_PAGE_X, dy, u = pmChega(3, &dy);
   for (int i = 0; i < pmVazios(); i++) {
-    static const char *const ROT[] = { "Escolher um filme", "Conectar Trakt", "Importar do Letterboxd" };
+    static const char *const ROT[] = { "Escolher algo para ver", "Trazer meu histórico do Trakt", "Importar do Letterboxd" };
     static const char *const ICO[] = { "aj_play", "aj_refresh-cw", "aj_smartphone" };
     const char *rot = i18n(ROT[pmVazioBotao(i)]), *ico = ICO[pmVazioBotao(i)];
     GfxRect r = { x, 700.0f + dy, pmBotaoW(rot, ico, NULL), PM_BTN_H };
@@ -579,7 +579,7 @@ static void pmSobre(float a) {
   pmCores(690.0f + dy, a * u);
 
   u = pmChega(3, &dy);
-  escreverTokBruta(papelTitle(), i18n("Parceiros de sofá"), NV_C_GLASS_FG, x, 266.0f + dy, 504.0f, a * u);
+  escreverTokBruta(papelTitle(), i18n("Com quem você assiste"), NV_C_GLASS_FG, x, 266.0f + dy, 504.0f, a * u);
   y = 322.0f + dy;
   int np = sobreDados.nParceiros < 2 ? sobreDados.nParceiros : 2;
   if (!np) txt_bloco_corta_bruto(papelBody(), i18n("Sessões confirmadas com outros perfis da casa aparecem aqui."), GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, 504.0f, 28.0f, a * u * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
@@ -593,7 +593,7 @@ static void pmSobre(float a) {
   }
 
   u = pmChega(4, &dy);
-  escreverTokBruta(papelTitle(), i18n("Pegou no sono"), NV_C_GLASS_FG, x, 546.0f + dy, 504.0f, a * u);
+  escreverTokBruta(papelTitle(), i18n("Onde você pegou no sono"), NV_C_GLASS_FG, x, 546.0f + dy, 504.0f, a * u);
   y = 602.0f + dy;
   if (!ns) txt_bloco_corta_bruto(papelBody(), i18n("Quando confirmar que dormiu, a retomada aparece aqui."), GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, 504.0f, 28.0f, a * u * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
   for (int i = 0; i < ns; i++, y += 126.0f) {

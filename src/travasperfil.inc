@@ -269,10 +269,10 @@ void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
   if (!n) {
     int podeNova = travaui_disponivel() && !infantil;
     u = tpK(1, &dy);
-    linhaTrava(F00_TXT(HERO), infantil ? i18n("Perfil infantil não usa travas de série") : i18n("Nenhuma série travada"), x, 156 + dy, 1500, NV_C_GLASS_FG, a * u);
+    linhaTrava(F00_TXT(HERO), infantil ? i18n("Perfil infantil não usa travas de série") : podeNova ? i18n("Veja uma série no mesmo ritmo") : i18n("Uma trava precisa de duas pessoas"), x, 156 + dy, 1500, NV_C_GLASS_FG, a * u);
     if (infantil) return;
-    txt_bloco_corta(TU_TXT_TITLE, podeNova ? i18n("Trave uma série com um amigo ou outro perfil: quem está à frente espera.")
-                                           : i18n("Para travar uma série, você precisa de um amigo ou de outro perfil nesta conta."),
+    txt_bloco_corta(TU_TXT_TITLE, podeNova ? i18n("Escolha uma série e um amigo. Quem passar na frente espera o outro.")
+                                           : i18n("Adicione um amigo ou use outro perfil desta TV."),
                     GFX_TOK_BYTES(NV_C_GLASS_FG), x, 206 + dy, 1200, 38, GFX_TOK_A(NV_C_GLASS_FG_66) * a * u, 2);
     u = tpK(2, &dy);
     float bw = tpBotao(x, 330 + dy, podeNova ? i18n("Nova trava") : i18n("Adicionar pessoas"), podeNova ? "aj_plus" : "aj_user-plus", foco_vivo(&dono, 90, foco), a * u);
