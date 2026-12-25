@@ -235,6 +235,7 @@ extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #include "descoberta.h"
 #include "guia.h"
 #include "livetv_regras.h"
+#include "liveturbo.h"
 #include "epg.h"
 #include "xtream.h"
 #include "xtepg.h"   /* grade curta do Xtream quando a XMLTV nao casa (#158) */
@@ -305,6 +306,7 @@ extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #pragma weak streamfitdur_formatar_min
 #pragma weak guia_variantes
 #pragma weak guia_m3u_canal
+#pragma weak guia_zap_ver
 #pragma weak xtream_url
 #pragma weak guia_variante_tocou
 #endif
@@ -933,6 +935,13 @@ static int idxAtual(void) {
   return idx;
 }
 static int ehCanal(void) { return canalSessao; }
+// Canal HLS passa pelo turbo (liveturbo.h) onde ele existe; o resto segue como veio.
+static const char *fonteDoCanal(const char *url) {
+  static char local[96];
+  if (!ehCanal() || !liveturbo_disponivel()) { liveturbo_parar(); return url; }
+  liveturbo_definir_cabecalhos(video_cabecalhos());
+  return liveturbo_resolver(url, local, sizeof local);
+}
 // A MARCA DO DTS da faixa que esta tocando (DTS, DTS-HD, DTS:X), ou -1. Aparece
 // em todo estado do DTS — a TV tocando sozinha, o app convertendo, a conversao
 // desligada ou falha (dono, 06/10: "a badge do DTS ... quando for ativado ou
@@ -2192,6 +2201,42 @@ static int avFailoverTentar(const char *motivo) {
   { void (*fnTocou)(const char *) = guia_variante_tocou;
     if (fnTocou) fnTocou(vars[pick].id); }
   return 1;
+}
+
+// REDE DO CANAL (liveturbo.h). Com a imagem no ar e folga, acorda a playlist do
+// canal anterior e do proximo: o CH+/CH- seguinte pula os 3 a 9 s do servidor. E
+// quando nem baixando em paralelo os segmentos chegam a tempo, desce para a
+// variante mais leve do mesmo canal em vez de ficar travando.
+#define AV_REDE_LENTA_MS 20000u
+static void avTurboPasso(Uint32 agora) {
+  static char doCanal[80];
+  static Uint32 noAr, lenta;
+  static int aqueceu;
+  int folga;
+  if (!liveturbo_disponivel() || !ehCanal() || miniGuia) return;
+  if (strncmp(doCanal, player_id_canal(), sizeof doCanal - 1)) {
+    snprintf(doCanal, sizeof doCanal, "%s", player_id_canal());
+    noAr = lenta = 0; aqueceu = 0;
+  }
+  if (!video_pronto()) return;
+  if (!noAr) noAr = agora ? agora : 1;
+  folga = liveturbo_folga();
+  if (!aqueceu && folga >= 150 && (Uint32)(agora - noAr) > 4000u && guia_zap_ver && guia_m3u_canal) {
+    aqueceu = 1;
+    for (int d = -1; d <= 1; d += 2) {
+      CatItem it; char u[NV_MEDIA_URL_MAX], ua[256], ref[512], cabs[800];
+      if (!guia_zap_ver(player_id_canal(), d, &it) || !guia_m3u_canal(it.imdb, u, sizeof u, ua, sizeof ua, ref, sizeof ref)) continue;
+      snprintf(cabs, sizeof cabs, "%s%s%s%s%s", ua[0] ? "User-Agent: " : "", ua, ua[0] ? "\n" : "", ref[0] ? "Referer: " : "", ref);
+      liveturbo_aquecer(u, cabs);
+    }
+  }
+  if (folga <= 0 || folga >= 100) lenta = 0;
+  else if (!lenta) lenta = agora ? agora : 1;
+  else if ((Uint32)(agora - lenta) > AV_REDE_LENTA_MS) {
+    lenta = 0;
+    printf("[turbo] rede nao acompanha (folga %d%%): procurando variante mais leve\n", folga); fflush(stdout);
+    avFailoverTentar("rede lenta");
+  }
 }
 
 int player_variante_failover_tentar(const char *motivo) {
@@ -3718,7 +3763,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
       // proxy herdaria os do canal de Live TV anterior (e os vazaria a outro
       // provedor). Canais ficam fora: a rota do guia ja define os seus.
       if (!ehCanal()) proxyts_definir_cabecalhos(video_cabecalhos());
-      comVideo = video_tocar(proxyts_resolver(u, px, sizeof px));
+      comVideo = video_tocar(fonteDoCanal(proxyts_resolver(u, px, sizeof px)));
     } else comVideo = 0; }
   zerarAssistido();
   mkvass_video_aberto(comVideo);
@@ -4058,7 +4103,7 @@ static void tocarFonteInterno(const char *url) {
     }
     if (!comVideo) retomadaNaPreparacao = 0;
 #else
-    comVideo = video_tocar(proxyts_resolver(playUrl, px, sizeof px));
+    comVideo = video_tocar(fonteDoCanal(proxyts_resolver(playUrl, px, sizeof px)));
 #endif
   }
   if (comVideo && juntos_precarregando()) player_juntos_pausar(1);
@@ -8686,6 +8731,7 @@ void player_atualizar(float dt, Uint32 agora) {
     avGestoPasso(agora);
     { int n; if (ltv_dig_pronto(&digitosCanal, agora, &n)) pedNumero = n; }
     avRelogioAoVivo(agora);
+    avTurboPasso(agora);
   } else {
     bannerAV = 0.0f;
   }
