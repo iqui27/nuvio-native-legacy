@@ -227,7 +227,7 @@ int main(int argc, char **argv) {
     for (int i = 1; i <= 9; i++) vistoep_definir(ID, 1, i, 1);
     tecla(SDLK_RIGHT); assentar();
     for (int i = 0; i < 4 && cbEpNaTemp == 1; i++) { tecla(SDLK_LEFT); assentar(); }
-    CONF(cbEpNaTemp == 2, "antes da primeira temporada fica Ver todos"); for (int i = 0; i < 2 && temporadaEm(temporada) != 2; i++) { tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); assentar(); } cbEpNaTemp = 2; assentar(); gravar("CB-02_foco-lista"); ok(); assentar(); assentar(); gravar("CB-27_lista");
+    CONF(cbEpNaTemp == 2, "antes da primeira temporada fica Ver todos"); if (temporadaEm(temporada) != 2) { tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); cbEpTempAplicar(); assentar(); assentar(); } CONF(temporadaEm(temporada) == 2, "de volta a temporada 2"); cbEpNaTemp = 2; assentar(); gravar("CB-02_foco-lista"); ok(); assentar(); assentar(); gravar("CB-27_lista");
     tecla(SDLK_DOWN); assentar(); gravar("CB-27_foco-5"); tecla(SDLK_ESCAPE); assentar();
     // CB-02: o mesmo episodio, concluido.
     for (int q = 0; q < 20 && cbEpCol > 3; q++) { tecla(SDLK_LEFT); assentar(); }
