@@ -524,10 +524,10 @@ static int ajPisoPronto(void) {
   unsigned r = ajPisoRev();
   Uint32 t = SDL_GetTicks();
   int parada = ajFolha.p5.estado == M21_ABERTO && ajFolha.aberta && screenReveal >= 1.0f && !layout_desktop_ativo() && layout_tv_ativo() && !gfx_snap_ativo() && !gfx_mini_ativo();
-  int meu = ajPisoMeu && ajFolha.piso;
+  int meu = ajPisoMeu && ajFolha.piso && gfx_piso_geracao() == ajFolha.pisoGer;
   ajFolha.piso = 0;
   if (!parada) {
-    if (ajPisoMeu) { gfx_piso_liberar(); ajPisoMeu = 0; }
+    if (ajPisoMeu) { if (gfx_piso_geracao() == ajFolha.pisoGer) gfx_piso_liberar(); ajPisoMeu = 0; }
     rev = 0; return 0;
   }
   if (r != rev) { rev = r; refeitas = 0; desde = t; return 0; }   // ainda mexendo: copia quando parar

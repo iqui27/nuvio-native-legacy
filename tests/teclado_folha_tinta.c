@@ -37,6 +37,7 @@ void gfx_sem_transformar(void) {}
 int ajustes_foco_acento(void) { return 0; }
 int ajustes_foco_branco(void) { return 1; }
 int gfx_piso_copiar(void) { return 0; }
+unsigned gfx_piso_geracao(void) { return 0; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
 int gfx_foco_placa(GfxRect r, float raio, float foco, float a) { return 0; }
 int ponteiro_ativo(void) { return 0; }

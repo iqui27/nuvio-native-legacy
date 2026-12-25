@@ -83,6 +83,7 @@ typedef struct {
   NvMola il, ia;             // a folha cresce da Ilha: largura e altura, cada uma com a sua mola
   int fOn;                   // 0 = a proxima luz nasce acesa
   int piso;                  // 1 = copie a tela depois do fundo; 2 = o fundo ja veio na copia (gfx_piso)
+  unsigned pisoGer;
   int subia;                 // a cena de antes ja usava as molas
   GfxRect fAnt;              // onde o foco estava: de que lado o novo chega
   float rol, rolAnt;
@@ -514,7 +515,7 @@ static inline void tfDesenhar(Folha *f) {
     ponteiro_alvo(0, 0, 1920.0f / e, 1080.0f / e, NULL, NULL, 0, 0);
   }
   if (f->piso != 2) modal21_p5_desenhar_fundo(&f->p5, 1);
-  if (f->piso == 1 && !gfx_piso_copiar()) f->piso = 0;
+  if (f->piso == 1) { if (gfx_piso_copiar()) f->pisoGer = gfx_piso_geracao(); else f->piso = 0; }
   r = f->p5.curRect;
   ca = f->p5.alfaConteudo;
   if (!f->semTopo) tfTopo(r, f->perg, f->p5.reduzida ? 1 : f->p5.p, f->p5.formaA);

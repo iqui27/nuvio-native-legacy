@@ -8030,6 +8030,8 @@ void gfx_snap_desenhar(void) {
 // tambem entra, o que um alvo a parte (GfxMini) nao permite.
 static GLuint pisoTex;
 static int pisoW, pisoH;
+static unsigned pisoGer;
+unsigned gfx_piso_geracao(void) { return pisoGer; }
 void gfx_piso_liberar(void) {
   if (pisoTex) { gfx_tex_esquecer(pisoTex); glDeleteTextures(1, &pisoTex); }
   pisoTex = 0; pisoW = pisoH = 0;
@@ -8055,6 +8057,7 @@ int gfx_piso_copiar(void) {
     pisoW = telaW; pisoH = telaH;
   } else glBindTexture(GL_TEXTURE_2D, pisoTex);
   glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, telaW, telaH);
+  pisoGer++;
   gfx_tex_esquecer(0);
   // O nome da textura fica, o conteudo mudou: nenhum vidro reaproveita captura.
   gfx_vidro_sujar();
