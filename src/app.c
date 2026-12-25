@@ -9173,6 +9173,7 @@ static void testeLocalPlayer(void) {
     static int audio;   // captura: a folha de Audio nao tem botao proprio no OSD novo
     fora = 0;
     if (!audio && getenv("NUVIO_TESTE_AUDIO") && SDL_GetTicks() > 15000) { audio = 1; faixas_abrir_em(0); }
+    if (!audio && getenv("NUVIO_TESTE_NOTA") && SDL_GetTicks() > 24000) { audio = 1; reacao_player_avaliar(cat_item(player_indice()), 1, 4, SDL_GetTicks()); }
     return;
   }
   if (!fora) fora = SDL_GetTicks();

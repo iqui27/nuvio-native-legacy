@@ -1,3 +1,6 @@
+#include "folhatv.h"
+#include "plrilha.h"
+#include "player.h"
 #include "arteurl.h"
 // Ver reacao.h.
 #include "reacao.h"
@@ -322,6 +325,7 @@ static int reacaoTelefoneGeracao;
 
 int reacao_aberta(void) { return c.aberto; }
 
+static void rtvZerar(void);
 static void abrir(const char *imdb, const char *midia, const char *titulo,
                   const char *poster, int detalhe, Uint32 agora) {
   memset(&c, 0, sizeof c);
@@ -341,6 +345,7 @@ static void abrir(const char *imdb, const char *midia, const char *titulo,
   c.envia = atividade_envia();
   c.desde = agora;
   c.cx = -1.0f;
+  rtvZerar();
 }
 
 // A RESPOSTA A QUEM MANDOU e direta (POST /v1/rec/resposta, recresp.h): ela
@@ -584,6 +589,8 @@ static void escolherMensagem(void) {
   } else { recresp_pular(c.rec); c.aberto = 0; }
 }
 
+static int rtvLigada(void);
+static int rtvTecla(SDL_Keycode k, int ok);
 int reacao_evento(const SDL_Event *e, int controlesVisiveis) {
   SDL_Keycode k;
   // O TECLADO DO PASSO 2 E DONO DE TODA TECLA, com ou sem a barra do player.
@@ -603,6 +610,7 @@ int reacao_evento(const SDL_Event *e, int controlesVisiveis) {
     c.aberto = 0;               // pula; a pendencia fica
     return 1;
   }
+  if (rtvLigada() && rtvTecla(k, k == SDLK_RETURN || k == SDLK_KP_ENTER)) return 1;
   if (c.passo == 2) {
     c.desde = ultimoAgora;
     if (!strchr(c.alvo, ':')) {
@@ -1015,10 +1023,12 @@ static void ilhaNotaDesenhar(float baseY, float a) {
     plrui_trilho((GfxRect){tx, y + h - 5, 642, 3}, fmaxf(0, 1.f - (float)(ultimoAgora - c.desde) / REACAO_TIMEOUT_MS), ar, ag, ab, .4f * a);
 }
 
+#include "reacao_tv.inc"
 static void reacao_desenharCorpo_(Uint32 agora, float baseY);
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 void reacao_desenhar(Uint32 agora, float baseY) {
-  { ESCALA_INI();
+  if (rtvLigada()) rtvPedir();
+  else { ESCALA_INI();
     reacao_desenharCorpo_(agora, baseY);
     ESCALA_FIM(); }
   // O teclado do passo 2 por cima do cartao (ele cuida da propria escala).

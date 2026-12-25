@@ -1,5 +1,11 @@
 // Ver central.h.
 #define NV_ESCALA_TELA
+#include "folhatv.h"
+#include "badges.h"
+#include "plrilha.h"
+#include "player.h"
+#include "ajustes.h"
+#include "layout.h"
 #include "central.h"
 #include "centrallista.h"
 #include "chsegura.h"
@@ -201,6 +207,7 @@ void central_abrir(void) {
   toquerol_limpar(&toqueCentral);
 #endif
   aviso[0] = 0;
+  if (player_aberto() && player_osd_novo()) { int op[CENTRAL_MAX + 2], n = botoes(op, NULL); for (int i = 0; i < n; i++) if (op[i] >= 0) { foco = i; break; } }
   printf("[central] aberta (%d atalhos)\n", botoes(NULL, NULL));
   fflush(stdout);
 }
@@ -208,6 +215,8 @@ void central_definir_origem_opcoes(int ativo) {
   origemOpcoes = ativo ? 1 : 0;
   if (origemOpcoes) retornoOpcoes = 0;
 }
+static int ctvLigada(void);
+static int ctvMover(SDL_Keycode k);
 int  central_veio_de_opcoes(void) { return origemOpcoes; }
 int  central_consumir_retorno_opcoes(void) { int r = retornoOpcoes; retornoOpcoes = 0; return r; }
 void central_fechar(void) { aberta = 0; editando = 0; escolhendoCor = 0; origemOpcoes = 0; }
@@ -327,6 +336,7 @@ void central_evento(const SDL_Event *e) {
     int n = botoes(NULL, NULL) + 1;   // + "Editar atalhos"
     if (foco >= n) foco = n - 1;
     if (nv_tecla_voltar(e)) { if (origemOpcoes) retornoOpcoes = 1; central_fechar(); return; }
+    if (ctvLigada() && ctvMover(k)) return;
     if (k == SDLK_LEFT && foco % CC_COLS > 0) foco--;
     else if (k == SDLK_RIGHT && foco % CC_COLS < CC_COLS - 1 && foco + 1 < n) foco++;
     else if (k == SDLK_UP && foco >= CC_COLS) foco -= CC_COLS;
@@ -347,6 +357,8 @@ static void ptOk(int i, int ed) {
 static void ptFora(int a, int b) { (void)a; (void)b; central_fechar(); }
 
 static void corpo(GfxRect r, float a, void *u);
+static float ctvAltura(void);
+static void corpoCentralTv(GfxRect c, float a, void *u);
 static float altura(int comFaixa);
 
 // A CENTRAL NAO TEM SUPERFICIE PROPRIA: ela e a ilha do relogio esticada
@@ -386,6 +398,12 @@ void central_desenhar(Uint32 agora) {
     p.ancoraTopo = 1;
     p.insetEsq = CC_PAD;
     p.tituloLeve = 1;
+    if (ctvLigada()) {
+      static char tit[96];
+      snprintf(tit, sizeof tit, "%s", i18n(escolhendoCor ? "Cor de destaque" : editando ? "Editar atalhos" : origemOpcoes ? "Mais controles" : "Central de controle"));
+      p.texto = NULL; p.direita = tit; p.cabFontes = 1; p.semFim = 1; p.insetEsq = 0; p.tituloLeve = 0;
+      p.w = 760.0f; p.h = ctvAltura(); p.corpo = corpoCentralTv; p.video = 1;
+    }
     plrilha_pedir(&p);
   }
 }
@@ -875,6 +893,8 @@ static void corpo(GfxRect r, float a, void *u) {
     txt_desenhar_alpha(l, cx, r.y + r.h - CC_PAD * 0.5f - (float)l.h, a);
   }
 }
+
+#include "central_tv.inc"
 
 // A PREVIA (novidades201.c): o mesmo desenho da central aberta, com os
 // atalhos de fabrica, sem ler nem gravar a lista da pessoa, sem alvo de
