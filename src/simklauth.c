@@ -504,7 +504,11 @@ void simklauth_passo(unsigned agoraMs) {
     pthread_mutex_lock(&trava);
     if (g == geracao && notaEpocaPendente) {
       if (marca >= 0) dados_uuid(notaEpoca, sizeof notaEpoca);
-      if (!gravarEm(p, token, notaEpoca)) notaEpoca[0] = 0;
+      if (!gravarEm(p, token, notaEpoca)) {
+        notaEpoca[0] = 0;
+        // Sem gravar a nova, o proximo arranque voltaria calado para a conta trocada.
+        if (trocaPendente) dados_apagar(arq(p).s);
+      }
       notaEpocaPendente = 0;
       if (trocaPendente) { bibliotecaApagar(p); trocaPendente = 0; contaTrocada = 1; }
     }
