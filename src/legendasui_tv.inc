@@ -157,7 +157,7 @@ static void ltvCorpo(GfxRect c, float a) {
       for (int i = 0; i < ltv.n; i++) { float h = ltvFechada(i) + (ltvAberta(i) - ltvFechada(i)) * ltv.f[i]; GfxRect r = { X + 28, yy, 704, h }; yy += h + 4;
         if ((i == ltv.foco) != pass || r.y + h < y - 8 || r.y > y + jan + 8) continue;
         if (pt && ltv.l[i].tipo != LT_CAB) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, y, y + jan, ltvPtFocar, ltvPtOk, i, 0);
-        ltvLinhaDes(i, r, ltv.f[i], a); } }
+        ltvLinhaDes(i, r, ltv.f[i], ajustes_player_foco == 2 && ltv.l[i].tipo == LT_CAND ? a * (.64f + .36f * anim_clamp(ltv.f[i], 0, 1)) : a); } }
     gfx_recorte_voltar(rec); }
   if (tot > jan + 1) { float th = fmaxf(40, jan * jan / tot); gfx_cor((GfxRect){ X + 742, y, 4, jan }, 2 / jan, 1, 1, 1, .08f * a); gfx_cor((GfxRect){ X + 742, y + (jan - th) * anim_clamp(ltv.rol / (tot - jan), 0, 1), 4, th }, 2 / th, 1, 1, 1, .38f * a); }
   if (aviso[0] && (Sint32)(avisoAte - t) > 0) { float w = fminf((float)txt_largura(TXT_G22M, aviso), 620) + 44; GfxRect z = { X + 380 - w * .5f, c.y + c.h - 72, w, 52 }; gfx_cor(z, .5f, .93f, .93f, .94f, a); ftv_texto(TXT_G22M, aviso, X + 380, z.y + 26, 620, 2, ajustes_player_foco == 2 ? 0 : 1, 1, a); }

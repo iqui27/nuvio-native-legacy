@@ -82,7 +82,7 @@ static void auvExt(GfxRect c, float a) {
   if (!exLinN) { ftv_icone("pl_audio-lines", X + 330, y + 40, 44, 0, .74f, a); txt_bloco(TXT_G22M, "No other version of this title can lend its audio.", 224, 223, 220, X + 72, y + 80, 560, 30, a, 2); return; }
   ftv_viva_passo(&auv.l, exLinN * 131 + (int)exLingCod[0] * 7 + exLingCod[1], exLinN, exFoco, jan);
   rec = gfx_recorte_dentro(c.x, y - 6, c.w, jan + 12);
-  for (int p = 0; p < 2; p++) for (int i = 0; i < exLinN && i < FTV_LV_MAX; i++) { float ry = y + ftv_viva_y(&auv.l, i, &h); if ((i == exFoco) != p || ry + h < y - 8 || ry > y + jan + 8) continue; if (pt) ponteiro_alvo_faixa(X, ry, 704, h, y, y + jan, exPonteiroFocar, NULL, i, exPag); auvVersao(i, (GfxRect){ X, ry, 704, h }, auv.l.f[i], a); }
+  for (int p = 0; p < 2; p++) for (int i = 0; i < exLinN && i < FTV_LV_MAX; i++) { float ry = y + ftv_viva_y(&auv.l, i, &h); if ((i == exFoco) != p || ry + h < y - 8 || ry > y + jan + 8) continue; if (pt) ponteiro_alvo_faixa(X, ry, 704, h, y, y + jan, exPonteiroFocar, NULL, i, exPag); auvVersao(i, (GfxRect){ X, ry, 704, h }, auv.l.f[i], ajustes_player_foco == 2 ? a * (.64f + .36f * anim_clamp(auv.l.f[i], 0, 1)) : a); }
   gfx_recorte_voltar(rec);
 }
 // 1 = desenhou.
