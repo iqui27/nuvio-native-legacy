@@ -125,7 +125,7 @@ export function paginaCelular() {
 <title>Nuvio · Watch Together</title>
 <style>
 :root{--texto:#f3f2ef;--fraco:rgba(243,242,239,.66);--vidro:rgba(255,255,255,.08);--fio:rgba(255,255,255,.1);
---cima:#f7f6f3;--baixo:#eae9e5;--tinta:#15161a;--ok:#4cc38a;--mola:cubic-bezier(.2,1.25,.35,1);--sai:cubic-bezier(.2,.8,.2,1)}
+--cima:#f7f6f3;--baixo:#eae9e5;--tinta:#15161a;--ok:#4cc38a;--me:max(20px,env(safe-area-inset-left));--md:max(20px,env(safe-area-inset-right));--mola:cubic-bezier(.2,1.25,.35,1);--sai:cubic-bezier(.2,.8,.2,1)}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;background:#080809;overscroll-behavior:none}
 body{color:var(--texto);font:16px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,Roboto,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
@@ -139,9 +139,9 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:ro
 #fundo i{position:absolute;inset:0;background-size:cover;background-position:50% 20%;filter:blur(42px) saturate(125%);opacity:0;transition:opacity 1.2s var(--sai);transform:scale(1.15)}
 #fundo i.on{opacity:.62}
 #fundo:after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(8,8,9,.38),rgba(8,8,9,.8) 46%,#080809 86%)}
-#app{position:fixed;left:0;right:0;top:0;height:var(--alto,100dvh);display:flex;flex-direction:column;max-width:560px;margin:0 auto;
+#app{position:fixed;left:0;right:0;top:0;height:var(--alto,100dvh);display:flex;flex-direction:column;
 padding:max(14px,env(safe-area-inset-top)) 0 0}
-header{display:flex;align-items:center;gap:14px;padding:6px 20px 0;flex:none}
+header{display:flex;align-items:center;gap:14px;padding:6px var(--md) 0 var(--me);flex:none}
 #poster{width:50px;height:74px;border-radius:10px;background:var(--vidro) center/cover;box-shadow:0 8px 22px rgba(0,0,0,.45);flex:none;transition:width .35s var(--sai),height .35s var(--sai)}
 #cab{min-width:0;flex:1}
 #nome{font-size:21px;line-height:26px;font-weight:650;letter-spacing:-.2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
@@ -153,8 +153,8 @@ header{display:flex;align-items:center;gap:14px;padding:6px 20px 0;flex:none}
 background:rgba(22,24,29,.94);border:1px solid var(--fio);border-radius:99px;padding:10px 18px;font-size:15px;font-weight:550;box-shadow:0 12px 34px rgba(0,0,0,.5);transition:opacity .2s,transform .35s var(--mola)}
 #aviso.on{opacity:1;transform:translate(-50%,0)}
 /* controles */
-#painel{flex:none;padding:18px 20px 0}
-.cheio{position:relative;width:100%;height:58px;border-radius:29px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:18px;font-weight:650;color:var(--tinta);
+#painel{flex:none;padding:18px var(--md) 0 var(--me)}
+.cheio{position:relative;width:100%;max-width:520px;margin:0 auto;height:58px;border-radius:29px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:18px;font-weight:650;color:var(--tinta);
 background:linear-gradient(var(--cima),var(--baixo)) padding-box,linear-gradient(rgba(255,255,255,.3),rgba(255,255,255,.05) 55%,rgba(255,255,255,.03)) border-box,linear-gradient(var(--cima),var(--baixo)) border-box;border:1px solid transparent;
 box-shadow:0 2px 5px rgba(0,0,0,.35),0 14px 32px rgba(0,0,0,.4);transition:transform .28s var(--mola),color .5s}
 .cheio:active,.circ:active,.chip:active,.reac button:active,#enviar:active{transform:scale(.94);transition-duration:.09s}
@@ -171,7 +171,7 @@ box-shadow:0 2px 5px rgba(0,0,0,.35),0 14px 32px rgba(0,0,0,.4);transition:trans
 #pedir{width:auto;height:48px;padding:0 20px;border-radius:24px;background:var(--vidro);box-shadow:inset 0 1px rgba(255,255,255,.12);display:flex;align-items:center;gap:9px;font-weight:600;transition:transform .28s var(--mola)}#pedir:active{transform:scale(.95)}#pedir svg{width:20px;height:20px}
 /* conversa */
 #conv{position:relative;flex:1;min-height:0;margin-top:14px}
-#mensagens{list-style:none;padding:26px 20px 14px;height:100%;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:11px;-webkit-mask:linear-gradient(transparent,#000 34px);mask:linear-gradient(transparent,#000 34px);scrollbar-width:none}
+#mensagens{list-style:none;padding:26px var(--md) 14px var(--me);height:100%;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:11px;-webkit-mask:linear-gradient(transparent,#000 34px);mask:linear-gradient(transparent,#000 34px);scrollbar-width:none}
 #mensagens::-webkit-scrollbar{display:none}#mensagens>:first-child{margin-top:auto}
 #mensagens li{display:flex;gap:10px;align-items:flex-start;--l:30px;max-width:88%;animation:chega .42s var(--sai) both}
 #mensagens li.eu{align-self:flex-end;flex-direction:row-reverse;animation-name:vai}
@@ -184,11 +184,11 @@ box-shadow:0 2px 5px rgba(0,0,0,.35),0 14px 32px rgba(0,0,0,.4);transition:trans
 #vazio{position:absolute;left:32px;right:32px;bottom:24px;text-align:center;color:var(--fraco);font-size:16px;transition:opacity .25s}
 /* doca */
 #doca{flex:none;padding:6px 0 max(14px,env(safe-area-inset-bottom));position:relative}
-.reac{display:flex;justify-content:space-between;padding:0 14px}
+.reac{display:flex;justify-content:space-between;padding:0 calc(var(--md) - 8px) 0 calc(var(--me) - 8px);max-width:520px;width:100%;margin:0 auto}
 .reac button{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;transition:transform .3s var(--mola)}.reac img{width:33px;height:33px;pointer-events:none}
-.chips{display:flex;gap:8px;overflow-x:auto;padding:6px 20px 12px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:6px var(--md) 12px var(--me);scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
 .chip{flex:none;height:40px;padding:0 16px;border-radius:20px;background:var(--vidro);font-size:15px;font-weight:570;white-space:nowrap;transition:transform .28s var(--mola)}
-#form{display:flex;gap:0;margin:0 16px;height:50px;border-radius:25px;background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px var(--fio);align-items:center;padding:0 5px 0 20px;transition:background .2s}#form:focus-within{background:rgba(255,255,255,.14)}
+#form{display:flex;gap:0;margin:0 calc(var(--md) - 4px) 0 calc(var(--me) - 4px);height:50px;border-radius:25px;background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px var(--fio);align-items:center;padding:0 5px 0 20px;transition:background .2s}#form:focus-within{background:rgba(255,255,255,.14)}
 #txt{flex:1;min-width:0;height:100%;font-size:17px}#txt::placeholder{color:var(--fraco)}
 #enviar{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--tinta);background:linear-gradient(var(--cima),var(--baixo));transform:scale(0);opacity:0;transition:transform .3s var(--mola),opacity .15s}.tem #enviar{transform:none;opacity:1}
 #chatOff{color:var(--fraco);font-size:14px;text-align:center;padding:0 24px 4px}
@@ -201,7 +201,40 @@ box-shadow:0 2px 5px rgba(0,0,0,.35),0 14px 32px rgba(0,0,0,.4);transition:trans
 .pre #painel,.pre #conv,.pre #doca,.pre header{opacity:0}#painel,#conv,#doca,header{transition:opacity .4s}
 @keyframes chega{from{opacity:0;transform:translateY(14px)}}@keyframes vai{from{opacity:0;transform:translateY(20px) scale(.92)}}@keyframes pula{from{transform:scale(.2)}}
 @keyframes ponto{0%,60%,100%{transform:none;opacity:.4}30%{transform:translateY(-5px);opacity:1}}@keyframes voa{15%{transform:translateY(-26px) scale(1.5)}to{transform:translateY(-190px) scale(1.05);opacity:0}}
-@media (max-height:700px){.p{--l:50px}.ro{width:50px}#gente{margin-bottom:14px}#painel{padding-top:12px}.cheio{height:52px}}
+/* baixo e largo: o iPhone Duo fechado (466 x 678) e telefones pequenos */
+@media (max-height:760px){#poster{width:42px;height:62px}header{padding-top:0}#painel{padding-top:13px}.p{--l:46px}.ro{width:46px}.p .rosto{margin-bottom:4px}.p small{font-size:12px;line-height:15px}.selo{width:18px;height:18px}#gente{margin-bottom:13px}
+.cheio{height:50px;border-radius:25px;font-size:17px}.circ.g{width:58px;height:58px}.circ{width:48px;height:48px}.circ b{top:19px}#conv{margin-top:6px}.reac button{width:48px;height:46px}.reac img{width:30px;height:30px}.chips{padding-top:4px;padding-bottom:9px}.chip{height:36px;border-radius:18px;font-size:14px}#form{height:46px}#txt{font-size:16px}#enviar{width:36px;height:36px}#doca{padding-bottom:max(10px,env(safe-area-inset-bottom))}}
+/* largo e deitado: o Duo aberto (951 x 669), telefone deitado, tablet. Duas
+   metades exatas, com a dobra no meio e nada para tocar em cima dela: a
+   esquerda, o filme e quem esta; a direita, a conversa. */
+@media (min-width:700px) and (orientation:landscape){
+#app{display:grid;grid-template-columns:50% 50%;grid-template-rows:auto 1fr auto auto;padding:0;--dobra:30px}
+#app:before{content:"";grid-area:1/2/5/3;background:linear-gradient(90deg,rgba(8,8,9,0),rgba(8,8,9,.42) 34%)}
+header{grid-area:1/1/2/2;padding:max(26px,env(safe-area-inset-top)) var(--dobra) 0 max(30px,env(safe-area-inset-left));gap:20px;align-items:flex-end}
+#poster{width:104px;height:154px;border-radius:14px}#nome{font-size:32px;line-height:37px;letter-spacing:-.6px;-webkit-line-clamp:3}#com{font-size:17px;line-height:23px;white-space:normal;margin-top:5px}#pilha{--l:44px;align-self:flex-end}
+#painel{grid-area:2/1/3/2;align-self:center;padding:16px var(--dobra) 16px max(30px,env(safe-area-inset-left));min-height:0}
+#gente{justify-content:flex-start;gap:4px;margin-bottom:24px}.p{--l:76px;max-width:118px}.ro{width:76px}.p b{font-size:16px}.p small{font-size:14px;line-height:18px}.selo{width:24px;height:24px}
+.cheio{height:62px;border-radius:31px;font-size:19px;max-width:none}#espera{text-align:left;font-size:17px}
+#toca{flex-wrap:wrap;gap:22px 16px}#tempo{flex:0 0 100%}#pos{font-size:64px;line-height:68px;letter-spacing:-2px}#est{font-size:18px;line-height:24px;margin-top:4px}.circ{width:62px;height:62px}.circ b{top:25px;font-size:11px}.circ.g{width:80px;height:80px}#pedir{height:56px;border-radius:28px;padding:0 24px;font-size:17px}
+#conv{grid-area:1/2/3/3;margin:0}#mensagens{padding:max(28px,env(safe-area-inset-top)) max(26px,env(safe-area-inset-right)) 14px var(--dobra)}
+#doca{display:contents}
+.reac{grid-area:3/1/5/2;align-self:end;max-width:none;padding:0 calc(var(--dobra) - 10px) max(20px,env(safe-area-inset-bottom)) calc(max(30px,env(safe-area-inset-left)) - 10px)}.reac button{width:60px;height:58px}.reac img{width:37px;height:37px}
+.chips{grid-area:3/2/4/3;padding:6px max(26px,env(safe-area-inset-right)) 12px var(--dobra)}
+#form,#chatOff{grid-area:4/2/5/3;margin:0 max(24px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) var(--dobra)}#form{height:52px}#chatOff{text-align:left;padding:0}
+#aviso{left:25%;top:22px}#vazio{left:var(--dobra);right:26px;bottom:26px}
+.escrevendo #painel{display:block}.escrevendo .chips{display:flex}.escrevendo #poster{width:104px;height:154px}.escrevendo #nome{-webkit-line-clamp:3}}
+/* deitado e baixo: telefone comum deitado, ou o Duo aberto com o teclado */
+@media (min-width:700px) and (orientation:landscape) and (max-height:540px){
+#poster{width:56px;height:83px}.escrevendo #poster{width:56px;height:83px}header{padding-top:max(16px,env(safe-area-inset-top));align-items:center;gap:16px}#nome,.escrevendo #nome{font-size:22px;line-height:27px;-webkit-line-clamp:2}#com{font-size:15px;line-height:20px;margin-top:2px}
+#painel{padding-top:10px;padding-bottom:8px}.p{--l:44px}.ro{width:44px}.p small{font-size:12px;line-height:15px}#gente{margin-bottom:12px}.cheio{height:48px;font-size:17px}#toca{flex-wrap:nowrap}#tempo{flex:1}#pos{font-size:32px;line-height:36px;letter-spacing:-.6px}#est{font-size:14px;margin:0}.circ{width:48px;height:48px}.circ b{top:19px}.circ.g{width:60px;height:60px}
+.reac{padding-bottom:max(12px,env(safe-area-inset-bottom))}.reac button{width:50px;height:46px}.reac img{width:31px;height:31px}#form,#chatOff{margin-bottom:max(12px,env(safe-area-inset-bottom))}#form{height:46px}.chips{padding-bottom:9px}}
+@media (min-width:700px) and (orientation:landscape) and (max-height:350px){.escrevendo #painel,.chips,.escrevendo .chips{display:none}}
+/* o Duo aberto em pe (669 x 951) e tablets em pe: uma coluna, com folego */
+@media (min-width:600px) and (min-height:761px) and (orientation:portrait){:root{--me:max(40px,env(safe-area-inset-left));--md:max(40px,env(safe-area-inset-right))}#poster{width:84px;height:124px;border-radius:13px}#nome{font-size:29px;line-height:34px;letter-spacing:-.5px}#com{font-size:17px;line-height:23px}#pilha{--l:46px}
+.p{--l:80px;max-width:136px}.ro{width:80px}.p b{font-size:17px}.p small{font-size:14px;line-height:18px}.cheio{height:62px;border-radius:31px;font-size:19px;max-width:none}#pos{font-size:48px;line-height:52px;letter-spacing:-1.2px}#est{font-size:17px;line-height:23px}.circ{width:62px;height:62px}.circ b{top:25px;font-size:11px}.circ.g{width:78px;height:78px}
+.b p{font-size:19px;line-height:26px}.b em{font-size:14px}.reac button{width:64px;height:62px}.reac img{width:40px;height:40px}.reac{max-width:560px}#form{height:54px;border-radius:27px}.chip{height:44px;border-radius:22px;font-size:16px}}
+/* dobrado como um laptop: o filme em cima, a conversa e os toques embaixo */
+@media (vertical-viewport-segments:2){#app{display:grid;grid-template-rows:env(viewport-segment-height 0 0,50%) env(viewport-segment-height 0 1,50%);align-content:space-between;padding:0}header{grid-area:1/1;align-self:start;padding-top:28px}#painel{grid-area:1/1;align-self:end;padding-bottom:28px}#conv{grid-area:2/1;margin-bottom:178px}#doca{grid-area:2/1;align-self:end}}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important}.voa{display:none}}
 </style>
 </head>
@@ -571,6 +604,13 @@ $("txt").onblur = () => { document.body.className = document.body.className.repl
   }
   for (const k of ${JSON.stringify(ORDEM_FR)}) {
     const b = el("button", "chip", T.fr[k]); b.type = "button"; b.onclick = () => { if (mandar({ t: "frase", k })) treme(8); }; $("frases").appendChild(b);
+  }
+  // Abrir, fechar ou girar muda o tamanho, nao a leitura: quem estava na ultima
+  // mensagem continua nela, e o texto por enviar fica onde estava.
+  if (typeof ResizeObserver !== "undefined") {
+    const u = $("mensagens"); let preso = true;
+    u.addEventListener("scroll", () => { preso = u.scrollHeight - u.scrollTop - u.clientHeight < 60; }, { passive: true });
+    new ResizeObserver(() => { if (preso) u.scrollTop = u.scrollHeight; }).observe(u);
   }
   // iPhone: o teclado nao muda a altura da pagina; a parte visivel, sim.
   const vv = typeof visualViewport === "undefined" ? null : visualViewport;
