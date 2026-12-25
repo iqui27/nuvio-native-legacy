@@ -29,12 +29,14 @@ static void noTecla(int t) { const int f = Nt.f; if (t == 'o') noAtiva(0, f); el
 static void noDesenhar(float a) {
   int total = 0, m = 0; const long long ag = (long long)time(NULL); char b[80], h[8]; float fim = 0;
   for (int i = 0; i < Nt.n; i++) total += Nt.b[i][Nt.op[i]].min;
-  const float escala = 1680.0f / fmaxf((float)total + 45.0f, 150.0f);
+  // A largura e o tempo, com um minimo para o bloco curto caber na leitura.
+  float escala = 1680.0f / fmaxf((float)total + 45.0f, 150.0f), larg[NB], px[NB], soma = 0;
+  for (int v = 0; v < 4; v++) { soma = 0; for (int i = 0; i < Nt.n; i++) { larg[i] = fmaxf((float)Nt.b[i][Nt.op[i]].min * escala, 190); px[i] = 120 + soma; soma += larg[i]; } if (soma > 1500) escala *= 1500 / soma; }
   fundo(NULL, a); cabecalho(i18n("Sua noite"), i18n("Cima e Baixo trocam. OK toca."), a);
   hora(h, sizeof h, ag + total * 60); snprintf(b, sizeof b, i18n("Termina às %s"), h); tx(TXT_G28B, b, 1800, 120, EM_DIR, 500, NV_C_GLASS_FG, a);
   cor((GfxRect){ 120, 792, 1680, 4 }, 2, 0xFFFFFF2Eu, a);
   for (int i = 0; i < Nt.n; i++) {
-    const Bloco *k = &Nt.b[i][Nt.op[i]]; const int f = i == Nt.f; const float en = red() ? 1 : suave((P.t - (float)i * .07f) / .35f), x = ate(&Nt.x[i], 120 + (float)m * escala, W0), w = ate(&Nt.w[i], fmaxf((float)k->min * escala - 12, 150), W0), fo = modal21_foco(&Nt, 10 + i, f), cr = 6 * fo; const GfxRect q = { x - cr, 300 - cr + (1 - en) * 60, w + cr * 2, 420 + cr * 2 }; GLuint t; float p; const float o = a * en, tr = suave(Nt.troca[i]); Nt.troca[i] = lim(Nt.troca[i] + P.dt / .3f);
+    const Bloco *k = &Nt.b[i][Nt.op[i]]; const int f = i == Nt.f; const float en = red() ? 1 : suave((P.t - (float)i * .07f) / .35f), x = ate(&Nt.x[i], px[i], W0), w = ate(&Nt.w[i], larg[i] - 12, W0), fo = modal21_foco(&Nt, 10 + i, f), cr = 6 * fo; const GfxRect q = { x - cr, 300 - cr + (1 - en) * 60, w + cr * 2, 420 + cr * 2 }; GLuint t; float p; const float o = a * en, tr = suave(Nt.troca[i]); Nt.troca[i] = lim(Nt.troca[i] + P.dt / .3f);
     if (arte(k->t.fundo, 900, &t, &p)) { const float pos[3] = { .2f, .6f, 1 }; const unsigned c[3] = { 0x07080B00u, 0x07080BA8u, 0x07080BEBu }; cor(q, 24, 0x15171DFFu, o); gfx_arte_cover_veu(q, t, p, 24, o * (.35f + .65f * tr), 0, q.h, 3, pos, c); if (!f) cor(q, 24, 0x07080B60u, o * (1 - fo)); } else cor(q, 24, 0x15171DFFu, o);
     { const float dy = (1 - tr) * 24 * (float)Nt.dir[i]; if (w > 260) titulo(k->t.logo, k->t.nome, x + 26, 628 + dy, fminf(260, w - 52), 74, o * tr); tx(w > 260 ? TXT_G23B : TXT_G20B, k->frase, x + 26, 660 + dy, EM_ESQ, w - 44, NV_C_GLASS_FG, o * tr); snprintf(b, sizeof b, i18n("%d min"), k->min); tx(TXT_G20M, b, x + 26, 692 + dy, EM_ESQ, w - 44, NV_C_GLASS_FG_88, o * tr); }
     if (fo > .01f) gfx_sense_aro(q, 24, 3, o * fo); ponteiro_alvo(x, 300, w, 420, noFoco, noAtiva, 0, i);
