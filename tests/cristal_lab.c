@@ -85,9 +85,10 @@ static void gravar(const char *nome) {
   for (int y = 0; y < dh; y++) memcpy((char *)s->pixels + y * s->pitch, px + (size_t)(dh - 1 - y) * dw * 4, dw * 4);
   snprintf(cam, sizeof cam, "build/cap/%s.bmp", nome); SDL_SaveBMP(s, cam); SDL_FreeSurface(s); free(px);
 }
-static double pior;
+static double pior; static int filmando;
 static void quadro(const char *shot) {
-  static Uint32 ant; Uint32 agora = SDL_GetTicks(); float dt = ant ? (agora - ant) / 1000.0f : 1 / 60.0f;
+  static Uint32 ant, folga; Uint32 agora = SDL_GetTicks() + folga; if (filmando && ant) { folga += ant + 17 - agora; agora = ant + 17; }   // o filme anda a 60 fps, sem contar a gravacao
+  float dt = ant ? (agora - ant) / 1000.0f : 1 / 60.0f;
   if (dt > .05f) dt = .05f; ant = agora;
   tex_bombear(8);
   home_atualizar(dt, agora);
@@ -97,13 +98,14 @@ static void quadro(const char *shot) {
   gfx_ambiente(1.0f);
   home_desenhar(agora);
   menu_pilula_mostrar(home_topo_fracao()); menu_atualizar(dt, agora); menu_desenhar(agora);
+  ctx_atualizar(dt, agora); ctx_desenhar(agora);
   if (shot) { gravar(shot); printf("[lab] %s fill57=%.2f 60=%.2f 63=%.2f 69=%.2f 25=%.2f\n", shot, gfx_fill_modo[57], gfx_fill_modo[60], gfx_fill_modo[63], gfx_fill_modo[69], gfx_fill_modo[25]); }
   glFinish(); { double ms = SDL_GetTicks() - agora; if (ms > pior) pior = ms; }
   SDL_GL_SwapWindow(jan);
 }
 static void tecla(SDL_Keycode k) {
-  SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = k; home_evento(&e);
-  e.type = SDL_KEYUP; home_evento(&e);
+  SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = k; if (ctx_aberto()) ctx_evento(&e); else home_evento(&e);
+  e.type = SDL_KEYUP; if (ctx_aberto()) ctx_evento(&e); else home_evento(&e);
 }
 const char *ajustes_lab_cor_nome(int i) {
   static const char *C[] = { "0","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16" }; return C[i % 17];
@@ -171,11 +173,15 @@ int main(int argc, char **argv) {
     for (char *p = strtok(b, ","); p; p = strtok(NULL, ",")) {
       if (!strncmp(p, "shot:", 5)) quadro(p + 5);
       else if (!strncmp(p, "par:", 4)) { char n[40]; for (int q = 0; q < 4; q++) { snprintf(n, sizeof n, "%s%c", p + 4, 'a' + q); quadro(n); } }
+      else if (!strncmp(p, "film:", 5)) {   // film:nome:n:passo = n quadros gravados, um a cada `passo`
+        char n[40]; int q = 6, d = 4; char *c = strchr(p + 5, ':'); if (c) { *c = 0; sscanf(c + 1, "%d:%d", &q, &d); }
+        filmando = 1; for (int i = 0; i < q; i++) { for (int j = 1; j < d; j++) quadro(NULL); snprintf(n, sizeof n, "%s%02d", p + 5, i); quadro(n); } filmando = 0; }
+      else if (!strcmp(p, "estilo")) { ctx_abrir_fileira(home_fileira_focada(), "Fileira"); SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYUP; e.key.keysym.sym = SDLK_RETURN; ctx_evento(&e); }
       else if (*p == 'b') { fundo = atoi(p + 1); ajusta(acab); }
       else if (*p == 'c') { cor = atoi(p + 1); ajusta(acab); }
       else if (*p == 's') { int n = atoi(p + 1); pior = 0; while (n--) quadro(NULL); printf("[lab] pior quadro %.0f ms\n", pior); }
       else if (*p >= '1' && *p <= '3') ajusta(*p - '1');
-      else { tecla(!strcmp(p,"down") ? SDLK_DOWN : !strcmp(p,"up") ? SDLK_UP : !strcmp(p,"left") ? SDLK_LEFT : SDLK_RIGHT); quadro(NULL); }
+      else { tecla(!strcmp(p,"down") ? SDLK_DOWN : !strcmp(p,"up") ? SDLK_UP : !strcmp(p,"left") ? SDLK_LEFT : !strcmp(p,"ok") ? SDLK_RETURN : SDLK_RIGHT); quadro(NULL); }
     }
     return 0;
   }

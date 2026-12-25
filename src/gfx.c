@@ -51,6 +51,7 @@ typedef struct {
   GLint peso;    // uPeso: GFX_TEXTO faux-bold scale/offsets in highp
   GLint dither;  // uDither: amplitude, 0 disables colour and alpha noise
   GLint azul;    // uAzul: ruido azul dos degrades escuros (unidade 4)
+  GLint veuTex;  // uVeu: o veu assado do destaque, na troca (unidade 5)
   GLint dose;    // uDose: amplitude do ruido azul (0 = desligado)
   GLint leve;    // uLeve: 1 = efeitos leves (sem dither), ver gfx_definir_efeitos_leves
   GLint sub;     // uSub do VS: o pedaco do rect desenhado (gfx_sombra_vazada)
@@ -2317,8 +2318,10 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  v.rgb /= " NV_ESC ";\n"
   "  vec3 n = nv_azul() * smoothstep(0.10, 0.60, v.a);\n"
   "  if (uPar.x > 0.5) { gl_FragColor = vec4(clamp((v.rgb + n) / max(v.a, 0.004), 0.0, 1.0), v.a * uCor.a); return; }\n"
-  "  vec3 c = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0), NV_NIT).rgb;\n"
-  "  gl_FragColor = vec4(clamp(c * (1.0 - v.a) + v.rgb + n, 0.0, 1.0), 1.0);\n"
+  "  vec2 p = (vUv - 0.5) * (1.0 - 0.08 * uPar.y) + 0.5; p.y += 0.04 * uPar.y;\n"
+  "  vec3 c = texture2D(uTex, clamp(cover(p), 0.0, 1.0), NV_NIT).rgb;\n"
+  "  float a = uPar.y > 0.0 ? smoothstep(0.0, 1.0, (1.45 - 1.70 * uPar.y - vUv.y) / 0.45) : 1.0;\n"
+  "  gl_FragColor = vec4(clamp(c * (1.0 - v.a) + v.rgb + n, 0.0, 1.0), a);\n"
   "}\n",
   [GFX_CRISTAL_R] =
   // uG4c0 = enquadramento pronto (escala, deslocamento); uG4p = (inicio da
@@ -2344,6 +2347,27 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  }\n"
   "  c = c * 0.78 + clamp(1.6 + d / uG4p.z, 0.0, 1.0) * 0.07;\n"
   "  gl_FragColor = vec4(c, m * uCor.a);\n"
+  "}\n",
+  [GFX_HERO_DUO] =
+  // uFoco = mistura; uPar = (percurso da deriva, lado). As duas andam POUCO e no mesmo
+  // sentido, com folga de zoom para a borda nunca entrar, e no fim a nova esta no
+  // lugar exato do GFX_HERO_LUZ: nao ha salto quando a troca assenta.
+  "uniform sampler2D uVeuTex;\n"
+  FS_AZUL
+  "void main(){\n"
+  "  float e = uPar.x, r = 1.0 - e;\n"
+  // Com direcao a fusao VARRE a tela, numa faixa de 60% da largura: dois rostos nunca
+  // ficam inteiros um sobre o outro.
+  "  float k = uPar.y == 0.0 ? uFoco : smoothstep(0.0, 1.0, (uFoco * 1.6 - 0.5 - (0.5 - vUv.x) * uPar.y) / 0.6);\n"
+  "  vec2 p = vUv - 0.5;\n"
+  "  vec2 a = p * (1.0 - 0.06 * r) + 0.5; a.x -= uPar.y * 0.028 * r;\n"
+  "  vec2 b = p * (1.0 - 0.06 * e) + 0.5; b.x += uPar.y * 0.028 * e;\n"
+  "  vec3 c = mix(texture2D(uTexB, clamp(coverAsp(b, uTexAspB), 0.0, 1.0), NV_NIT).rgb,\n"
+  "               texture2D(uTex, clamp(cover(a), 0.0, 1.0), NV_NIT).rgb, k);\n"
+  "  vec4 v = texture2D(uVeuTex, vec2(vUv.x, 1.0 - vUv.y));\n"
+  "  v.rgb /= " NV_ESC ";\n"
+  "  vec3 n = nv_azul() * smoothstep(0.10, 0.60, v.a);\n"
+  "  gl_FragColor = vec4(clamp(c * (1.0 - v.a) + v.rgb + n, 0.0, 1.0), 1.0);\n"
   "}\n",
   [GFX_BANNER] =
   // As capas de estudio sao degrades de ~9 KB para a tela inteira: chegam com
@@ -2426,7 +2450,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,1},   /* GFX_HERO_LUZ */
   {0,0},   /* GFX_VEU_LUZ */
   {0,0},   /* GFX_FUNDO_FINO */
-  {0,1}    /* GFX_BANNER */
+  {0,1},   /* GFX_BANNER */
+  {0,1}    /* GFX_HERO_DUO */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -2520,6 +2545,7 @@ static int progMontarEm(Programa *dst, int m, int usarBayer) {
   dst->margem = glGetUniformLocation(p, "uMargem");
   dst->dither = glGetUniformLocation(p, "uDither");
   dst->azul = glGetUniformLocation(p, "uAzul");
+  dst->veuTex = glGetUniformLocation(p, "uVeuTex");
   dst->dose = glGetUniformLocation(p, "uDose");
   dst->leve   = glGetUniformLocation(p, "uLeve");
   dst->jan    = glGetUniformLocation(p, "uJan");
@@ -2554,6 +2580,7 @@ static int progMontarEm(Programa *dst, int m, int usarBayer) {
   if (dst->amb >= 0) glUniform1i(dst->amb, 1);
   if (dst->texB >= 0) glUniform1i(dst->texB, 2);
   if (dst->azul >= 0) glUniform1i(dst->azul, 4);
+  if (dst->veuTex >= 0) glUniform1i(dst->veuTex, 5);
   if (dst->vid[VID_RUIDO] >= 0) glUniform1i(dst->vid[VID_RUIDO], 3);
   if (dst->vtex >= 0) glUniform1i(dst->vtex, 0);
   return 1;
@@ -2638,6 +2665,7 @@ static int heroM6Falhou;
 
 static unsigned gfxCtxGen = 1u;
 static GLuint azulTex[4];   // uma por fase do ciclo, ja na curva triangular
+static GLuint veuDuo;       // o veu que gfx_hero_duo liga na unidade 5
 unsigned gfx_ctx_geracao(void) { return gfxCtxGen; }
 
 void gfx_encerrar(void) {
@@ -4016,8 +4044,8 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     comAmb = nv_ambiente_forca > 0.001f;
   }
   if (modo == GFX_ARTE_CB) { duplo = 1; opaco = ca == 1.0f; }
-  if (modo == GFX_CRISTAL || modo == GFX_CRISTAL_R || modo == GFX_SALA || modo == GFX_HERO_LUZ || modo == GFX_BANNER) duplo = 1;
-  if (modo == GFX_VITRINE_DIN || modo == GFX_HERO_M6 || (modo == GFX_HERO_LUZ && parx < 0.5f) || modo == GFX_FUNDO_FINO || modo == GFX_VEU_LUZ) opaco = 1;
+  if (modo == GFX_CRISTAL || modo == GFX_CRISTAL_R || modo == GFX_SALA || modo == GFX_HERO_LUZ || modo == GFX_BANNER || modo == GFX_HERO_DUO) duplo = 1;
+  if (modo == GFX_VITRINE_DIN || modo == GFX_HERO_M6 || (modo == GFX_HERO_LUZ && parx < 0.5f && pary <= 0.0f) || modo == GFX_FUNDO_FINO || modo == GFX_VEU_LUZ || modo == GFX_HERO_DUO) opaco = 1;
   cheia = !giroOn && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H;
   // COR CHAPADA DE TELA CHEIA, canto vivo e alfa 1 (o fundo opaco que varias
   // telas pintam por cima do clear): e um glClear com essa cor — o mesmo
@@ -4260,6 +4288,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     glUniform4f(P->sub, subAtual[0], subAtual[1], subAtual[2], subAtual[3]);
     memcpy(P->subAtual, subAtual, sizeof subAtual);
   }
+  if (P->veuTex >= 0) { glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_2D, veuDuo); glActiveTexture(GL_TEXTURE0); }
   if (P->azul >= 0) {
     float d = ajustes_suavizar_degrades();
     azulLigar(azulVivo && !miniAtiva && !snapAtivo ? (int)(azulQuadro & 3u) : 0);
@@ -8228,19 +8257,36 @@ int gfx_veu_assado(const float base[3], const float sombra[3], const float luz[3
   if (mudou) { memcpy(veuK, k, sizeof k); veuPede = 1; }
   return veuAtual >= 0 && veuAlvo[veuAtual].tex != 0;
 }
-int gfx_hero_luz(GfxRect r, GLuint tex, float asp) {
+int gfx_hero_luz(GfxRect r, GLuint tex, float asp, float sai) {
   static int falhou;
   if (!tex || veuAtual < 0 || gfx_opacidade_grupo < 0.999f || snapAtivo || miniAtiva || giroOn) return 0;
   if (!progs[GFX_HERO_LUZ].prog) {
     if (falhou || !progMontar(GFX_HERO_LUZ)) { falhou = 1; return 0; }
     progAtual = -1;
   }
-  if (!recorteAtivo && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H) {
+  if (sai <= 0.0f && !recorteAtivo && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H) {
     dinPendente = dinAdiado = 0; ambPendente = 0; ambIntacta = 0;   // cobre a tela, opaco
   }
   camTexB = veuAlvo[veuAtual].tex; camAspB = 0.0f; camAlfaB = 1.0f;
   gfx_tex_aspect_atual = asp;
-  gfx_rect(r, tex, GFX_HERO_LUZ, 0, 0, 0, 0.0f, 1, 1, 1, 1.0f);
+  gfx_rect(r, tex, GFX_HERO_LUZ, 0, 0, sai, 0.0f, 1, 1, 1, 1.0f);
+  gfx_tex_aspect_atual = 0.0f;
+  return 1;
+}
+int gfx_hero_duo(GfxRect r, GLuint tex, float asp, GLuint antes, float aspAntes, float mistura, float anda, float dir) {
+  static int falhou;
+  if (!tex || !antes || veuAtual < 0 || gfx_opacidade_grupo < 0.999f || snapAtivo || miniAtiva || giroOn) return 0;
+  if (!progs[GFX_HERO_DUO].prog) {
+    if (falhou || !progMontar(GFX_HERO_DUO)) { falhou = 1; return 0; }
+    progAtual = -1;
+  }
+  if (!recorteAtivo && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H) {
+    dinPendente = dinAdiado = 0; ambPendente = 0; ambIntacta = 0;   // cobre a tela, opaco
+  }
+  veuDuo = veuAlvo[veuAtual].tex;
+  camTexB = antes; camAspB = aspAntes; camAlfaB = 1.0f;
+  gfx_tex_aspect_atual = asp;
+  gfx_rect(r, tex, GFX_HERO_DUO, mistura, anda, dir, 0.0f, 1, 1, 1, 1.0f);
   gfx_tex_aspect_atual = 0.0f;
   return 1;
 }

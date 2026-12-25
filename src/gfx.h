@@ -344,7 +344,8 @@ typedef enum {
   GFX_VEU_LUZ = 70,     // assa os tres veus da luz ambiente, calculados em float
   GFX_FUNDO_FINO = 71,  // poe o fundo da sala na tela: decodifica e pontilha com ruido azul
   GFX_BANNER = 72,      // arte da colecao atras do cabecalho: alisa os degraus e se dissolve no fundo
-  GFX_NMODOS = 73
+  GFX_HERO_DUO = 73,    // troca do destaque: as duas artes e o veu numa passada opaca
+  GFX_NMODOS = 74
 } GfxModo;
 
 
@@ -1055,7 +1056,12 @@ void gfx_cristal(GfxRect r, GLuint tex, float asp, float raio, float f, float ba
 // da arte, somados num alvo pequeno antes do clear do proximo quadro, quando a cor
 // muda. 1 = prontos (o assado desta cor, ou o da anterior, a 1 quadro).
 int  gfx_veu_assado(const float base[3], const float sombra[3], const float luz[3]);
-int  gfx_hero_luz(GfxRect r, GLuint tex, float asp);     // arte + veus, opaco; 0 = nao deu
+// arte + veus numa passada; 0 = nao deu. `sai` 0 = parada e opaca; ate 1 a arte
+// se dissolve de baixo para cima no que ja esta pintado (as fileiras subindo).
+int  gfx_hero_luz(GfxRect r, GLuint tex, float asp, float sai);
+// A troca: `antes` -> `tex`. `mistura` 0..1 = quanto da nova; `anda` 0..1 = percurso
+// da deriva; `dir` +1/-1 = lado de onde a nova vem (0 = so aproxima). 0 = nao deu.
+int  gfx_hero_duo(GfxRect r, GLuint tex, float asp, GLuint antes, float aspAntes, float mistura, float anda, float dir);
 void gfx_veu_assado_desenhar(GfxRect r, float a);        // so os veus, uma mistura
 // A luz que cai do cartao em foco (acabamento Projecao); `tex` ja desfocada.
 void gfx_projecao(GfxRect r, GLuint tex, float a);

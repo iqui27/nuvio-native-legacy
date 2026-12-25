@@ -13,6 +13,8 @@ typedef struct { float base[3], sombra[3], luz[3], botao[3]; } HomeLuzCor;
 // Chamar uma vez por quadro com a arte do destaque (NULL = sem arte, neutro).
 // A troca de paleta anda em 180 ms (120 ms com animacoes reduzidas).
 void homeluz_alvo(const char *arte, Uint32 agora);
+// O mesmo, com a mistura (0..1, ja suavizada) dada por quem anima a arte.
+void homeluz_alvo_em(const char *arte, Uint32 agora, float mistura);
 // As cores visiveis agora, ja interpoladas.
 const HomeLuzCor *homeluz_cor(void);
 // 0xRRGGBBAA de uma das cores com o alfa em bytes (0..255).

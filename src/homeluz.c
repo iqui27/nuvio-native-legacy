@@ -56,7 +56,8 @@ static uint32_t alvoBase = 0xFFFFFFFFu, alvoLuz, alvoBotao, alvoSombra;
 static Uint32 t0;
 static int iniciado;
 
-void homeluz_alvo(const char *arte, Uint32 agora) {
+void homeluz_alvo(const char *arte, Uint32 agora) { homeluz_alvo_em(arte, agora, -1.0f); }
+void homeluz_alvo_em(const char *arte, Uint32 agora, float mistura) {
   F01Paleta p;
   if (!paletaDe(arte, &p)) {
     // Sem a grade ainda: fica com o que esta na tela (nunca pisca no neutro).
@@ -74,11 +75,14 @@ void homeluz_alvo(const char *arte, Uint32 agora) {
     alvoBase = p.base; alvoSombra = p.sombra; alvoLuz = p.luz; alvoBotao = p.botao;
   }
   const int reduz = ajustes_animacoes_reduzidas();
-  const float dur = reduz ? 120.0f : 180.0f;
+  // NO MESMO TEMPO DA ARTE (NV_HERO_LUZ_MS em home.c; dono, 25/12/2026: "a mudanca de
+  // cor do veu e muito dura"): em 180 ms a cor chegava antes da imagem.
+  const float dur = reduz ? 120.0f : 700.0f;
   float t = (float)(agora - t0) / dur;
   if (t > 1.0f) t = 1.0f;
   if (t < 0.0f) t = 0.0f;
-  if (!reduz) t = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+  if (!reduz) t = t * t * (3.0f - 2.0f * t);
+  if (mistura >= 0.0f) t = mistura;
   float *a = &atual.base[0];
   const float *x = &de.base[0], *y = &para.base[0];
   for (int i = 0; i < 12; i++) a[i] = x[i] + (y[i] - x[i]) * t;

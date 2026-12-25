@@ -789,6 +789,11 @@ static int palcoFundoDestino(void) {
 //                  cartaz das fileiras deixa 0 e troca como sempre trocou.
 // Cubica de saida (anim_saida), sem mola: nao ha repique a assentar.
 #define NV_HERO_DESLIZA_MS 520.0f
+// LUZ B (Dinamica): as duas artes se fundem com uma deriva curta, no lugar do empurrao de
+// tela inteira (dono, 25/12/2026). Depois de NV_HERO_LUZ_LIVRE a proxima seta ja vale.
+#define NV_HERO_LUZ_MS     760.0f
+#define NV_HERO_LUZ_LIVRE  0.80f
+static int luzB(int lay);
 static float heroDesliza = 1.0f;
 static int   heroDeslizaDir = 0, heroDirDesejado = 0;
 #ifdef NV_TOUCH_UI
@@ -2297,6 +2302,9 @@ static float alfaFileiraHome(int r, float y, float topo, float corte) {
     // fileira fica inteira enquanto o topo dos cartoes nao entra na faixa do
     // topo (~100 px); o titulo pode subir alem dela antes disso.
     fade = anim_clamp((y + HOME_CAB_H - 100.0f) / 60.0f, 0.0f, 1.0f);
+    // A FILEIRA EM FOCO NUNCA APAGA (dono, 25/12/2026): com o Row style aberto um
+    // estilo alto sobe a fileira para dentro da faixa e ela sumia como "sem foco".
+    if (r >= 0 && r < MAX_FIL) fade = fmaxf(fade, anim_clamp(animFocoFil[r], 0.0f, 1.0f));
   }
 #ifdef NV_TOUCH_UI
   if ((layout_rolagem_livre() && toqueLivreY) || homeRetratoTelefone())
@@ -4611,6 +4619,7 @@ static void sincronizarFileiras(void) {
   memset(heroEspecialAlpha, 0, sizeof heroEspecialAlpha);
   memset(revArte, 0, sizeof revArte);
   memset(velX, 0, sizeof velX);
+  float rolava[MAX_FIL]; memcpy(rolava, scrollX, sizeof rolava);
   memset(scrollX, 0, sizeof scrollX);
 #ifdef NV_TOUCH_UI
   memset(toqueLivreX, 0, sizeof toqueLivreX); toqueFileira = -1;
@@ -4667,6 +4676,16 @@ static void sincronizarFileiras(void) {
       int cMin = fileiraColMin(&fileiras[foco.fileira]);
       if (foco.coluna < cMin) foco.coluna = cMin;
     }
+    // A ROLAGEM LATERAL FICA (dono, 25/12/2026): zerada aqui, cada estilo provado no Row
+    // style puxava a fileira do comeco ate o cartao em foco. Forma nova: ja nasce no lugar.
+    for (k = 0; k < nFileiras; k++)
+      for (int a = 0; a < nAntigas; a++)
+        if (fileiras[k].chave[0] && !strcmp(fileiras[k].chave, antigas[a].chave)) {
+          if (fileiras[k].tipo != FILEIRA_PALCO && cols[k] > 0)
+            scrollX[k] = fileiras[k].tipo == antigas[a].tipo ? rolava[a]
+                       : alvoScrollFil(k, foco.colunaLembrada[k], rolava[a], 0.0f);
+          break;
+        }
     // Rebase saved IDs on the restored columns. Otherwise navigation back
     // onto an old column can resurrect its previous ID on the next rebuild.
     nPosViva = 0;
@@ -4690,6 +4709,17 @@ int home_coluna_focada(void) {
 }
 int home_fileiras_n(void) { return nFileiras; }
 const char *home_fileira_chave(int i) { return (i >= 0 && i < nFileiras) ? fileiras[i].chave : ""; }
+const char *home_fileira_arte(const char *chave, int i, int larga) {
+  for (int r = 0; r < nFileiras; r++) {
+    const Fileira *f = &fileiras[r];
+    if (strcmp(f->chave, chave)) continue;
+    if (i < 0 || i >= (f->stackN ? f->stackN : f->n)) return NULL;
+    if (f->tipo == FILEIRA_CATALOGOS) { const ColFolder *p = col_folder(f->folders[i]); return p ? col_capa(p) : NULL; }
+    int idx = fileiraItemIndice(f, i);
+    return idx >= 0 ? arte_por_identidade(idx, larga) : NULL;
+  }
+  return NULL;
+}
 int home_fileira_n(const char *chave) {
   for (int r = 0; r < nFileiras; r++) if (!strcmp(fileiras[r].chave, chave)) return fileiras[r].n;
   return -1;
@@ -5142,7 +5172,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
   }
   if (heroDesliza < 1.0f) {
     heroDesliza = motionReduzido ? 1.0f
-                : heroDesliza + dt * (1000.0f / NV_HERO_DESLIZA_MS);
+                : heroDesliza + dt * (1000.0f / (luzB(layoutHome()) ? NV_HERO_LUZ_MS : NV_HERO_DESLIZA_MS));
     if (heroDesliza > 1.0f) heroDesliza = 1.0f;
   }
 
@@ -5398,33 +5428,44 @@ static const char *dinColQuer(void) {
   f = col_folder(fileiras[foco.fileira].folders[foco.coluna]);
   return f ? col_banner(f) : "";
 }
-static void dinArteColecao(float dt) {
-  const char *quer = dinColQuer();
-  int reduz = ajustes_animacoes_reduzidas();
-  if (strcmp(quer, dinColArte)) {   // outra pasta: apaga a que esta e troca no zero
-    dinColAlfa = reduz ? 0.0f : dinColAlfa - dt * 4.0f;
-    if (dinColAlfa <= 0.0f) {
-      dinColAlfa = 0.0f;
-      snprintf(dinColArte, sizeof dinColArte, "%s", quer);
-    }
-  } else if (dinColArte[0]) {
-    dinColAlfa = reduz ? 1.0f : dinColAlfa + dt * 3.0f;
-    if (dinColAlfa > 1.0f) dinColAlfa = 1.0f;
-  } else dinColAlfa = 0.0f;
-  if (dinColArte[0] && dinColAlfa > 0.004f) {
-    GLuint t = tex_obter_hero(dinColArte);
-    if (t) {
-      GfxRect r = { 0.0f, 0.0f, NV_TELA_W, DIN_COL_H };
-      const float a = dinColAlfa * (1.0f - trailercinema_t(&heroCinema));
-      GLuint src = tex_obter_larg(dinColArte, 480.0f);   // a mesma copia da luz (m6LuzDin)
-      GLuint desf = src ? gfx_desfocado_tela(src, dinColArte, 140.0f) : 0;
-      if (!gfx_banner(r, t, desf, tex_aspecto(dinColArte), a)) {
-        gfx_tex_aspect_atual = tex_aspecto(dinColArte);
-        gfx_rect(r, t, GFX_VITRINE, 0.92f, 0.28f, 1.0f, 0.0f, 0.0f, 0, 0, a);
-        gfx_tex_aspect_atual = 0.0f;
-      }
-    }
+// Uma pasta entra POR CIMA da outra, so com a arte ja pronta (dono, 25/12/2026): antes
+// a velha apagava ate zero e a nova estalava na tela quando o decode terminava.
+#define DIN_COL_MS      520.0f
+#define DIN_COL_ESPERA  900u
+static char  dinColAntes[sizeof dinColArte];
+static float dinColAntesA, dinColT = 1.0f;
+static int dinColDesenha(const char *arte, float a) {
+  GLuint t = arte[0] ? tex_obter_hero(arte) : 0;
+  if (!t || a <= 0.004f) return 0;
+  GfxRect r = { 0.0f, 0.0f, NV_TELA_W, DIN_COL_H };
+  GLuint src = tex_obter_larg(arte, 480.0f);   // a mesma copia da luz (m6LuzDin)
+  GLuint desf = src ? gfx_desfocado_tela(src, arte, 140.0f) : 0;
+  if (!gfx_banner(r, t, desf, tex_aspecto(arte), a)) {
+    gfx_tex_aspect_atual = tex_aspecto(arte);
+    gfx_rect(r, t, GFX_VITRINE, 0.92f, 0.28f, 1.0f, 0.0f, 0.0f, 0, 0, a);
+    gfx_tex_aspect_atual = 0.0f;
   }
+  return 1;
+}
+static void dinArteColecao(float dt) {
+  static char pedida[sizeof dinColArte]; static Uint32 desde;
+  const char *quer = dinColQuer();
+  const float cin = 1.0f - trailercinema_t(&heroCinema);
+  if (strcmp(quer, pedida)) { snprintf(pedida, sizeof pedida, "%s", quer); desde = SDL_GetTicks(); }
+  if (strcmp(quer, dinColArte) &&
+      (!quer[0] || tex_obter_hero(quer) || SDL_GetTicks() - desde > DIN_COL_ESPERA)) {
+    snprintf(dinColAntes, sizeof dinColAntes, "%s", dinColArte);
+    dinColAntesA = dinColArte[0] ? dinColAlfa : 0.0f;
+    snprintf(dinColArte, sizeof dinColArte, "%s", quer);
+    dinColT = 0.0f;
+  }
+  dinColT = ajustes_animacoes_reduzidas() ? 1.0f : fminf(1.0f, dinColT + dt * 1000.0f / DIN_COL_MS);
+  const float k = anim_suave(dinColT);
+  if (dinColArte[0] && !tex_obter_hero(dinColArte)) dinColT = 0.0f;   // so conta com ela na mao
+  dinColAlfa = dinColArte[0] ? k : 0.0f;
+  if (dinColAntes[0] && k < 1.0f) (void)dinColDesenha(dinColAntes, dinColAntesA * (1.0f - k) * cin);
+  else dinColAntes[0] = 0;
+  (void)dinColDesenha(dinColArte, dinColAlfa * cin);
 }
 static float m6DinHeroAlfa(void) {
   if (!ajustes_hero_ligado()) return 0.0f;
@@ -5447,7 +5488,18 @@ static void m6LuzDin(Uint32 agora) {
     sessao = geracao;
   }
   const float luz = 1.0f - m6DinHeroAlfa();
-  if (luz <= .004f) return;
+  if (luz <= .004f) {
+    // A luz ja nasce com a cor do destaque: quando ele se dissolve, o fundo e a luz dele,
+    // e dali cruza para o cartao em foco. Sem isto ficava preto por ~0,4 s.
+    const char *h = !m6_ativo() && focoHero && heroDesliza >= 1.0f ? arte_por_identidade(heroAtual, 2) : NULL;
+    if (h && *h && strcmp(atual, h)) {
+      GLuint src = tex_obter_larg(h, 480.0f);
+      if (src && gfx_desfocado_tela(src, h, 140.0f)) {
+        anterior[0] = 0; snprintf(atual, sizeof atual, "%s", h); inicio = agora - 5000u;
+      }
+    }
+    return;
+  }
   const char *arte = NULL;
   if (!focoHero && foco.fileira >= 0 && foco.fileira < nFileiras) {
     const Fileira *f = &fileiras[foco.fileira];
@@ -7035,7 +7087,7 @@ static void desenhaHero(Uint32 agora, float saida) {
       fflush(stdout);
     }
   }
-  if (heroDesejado >= 0 && heroDesejado != heroAtual && heroDesliza >= 1.0f) {
+  if (heroDesejado >= 0 && heroDesejado != heroAtual && heroDesliza >= (luzB(lay) ? NV_HERO_LUZ_LIVRE : 1.0f)) {
     const char *arteD = arte_por_identidade(heroDesejado, 2);
     // Ausencia de arte tambem e um estado pronto: o placeholder pertence ao
     // item e pode entrar sem apagar o hero anterior primeiro.
@@ -7110,6 +7162,11 @@ static void desenhaHero(Uint32 agora, float saida) {
       // troca. Animacoes reduzidas: troca seca, como antes.
       int desliza = heroDirDesejado != 0 && !heroEstourou && !motionReduzido &&
                     ajustes_hero_deslizar() && !gfx_efeitos_minimos();
+      // Luz B funde sempre; a direcao so diz para que lado as artes derivam.
+      if (luzB(lay)) {
+        desliza = !heroEstourou && !motionReduzido && arteD;
+        if (!ajustes_hero_deslizar()) heroDirDesejado = 0;
+      }
       heroEstourou = 0;
       heroAnterior = heroAtual;
       heroAtual = heroDesejado;
@@ -7152,7 +7209,8 @@ static void desenhaHero(Uint32 agora, float saida) {
   // visiveis para fora do orcamento.
   // No deslize o anterior tambem e desenhado (sai pelo lado), e so enquanto
   // ele dura: parado, nada a mais.
-  int deslizando = heroDesliza < 1.0f;
+  const int luzTroca = luzB(lay) && heroDesliza < 1.0f;
+  int deslizando = heroDesliza < 1.0f && !luzTroca;
   float pDesl = deslizando ? anim_saida(heroDesliza) : 1.0f;
   // Em fracao da largura da arte. As duas bordas andam JUNTAS: o que sai
   // termina onde o que entra comeca, sem vao nem sobreposicao.
@@ -7164,7 +7222,7 @@ static void desenhaHero(Uint32 agora, float saida) {
     toqueHeroDeslocamentos(r.w, &dAnt, &dAtu);
   }
 #endif
-  GLuint tAnt = ((heroSai > 0.0f || deslizando) && arteB) ? tex_obter_hero(arteB) : 0;
+  GLuint tAnt = ((heroSai > 0.0f || deslizando || luzTroca) && arteB) ? tex_obter_hero(arteB) : 0;
   // Pedir a nova JA, durante o esvanecimento: e este pedido que enfileira o
   // decode, e e por isso que o vazio dura o tempo do carregamento e nao mais.
   GLuint tAtu = arteA ? tex_obter_hero(arteA) : 0;
@@ -7199,6 +7257,10 @@ static void desenhaHero(Uint32 agora, float saida) {
     aArte *= (1.0f - aTrailer);
   }
   int heroM6Unico = 0, heroLuzUnico = 0;
+  // LUZ B: a arte NAO sobe com a pagina. Subindo, a borda de baixo dela aparecia cortada
+  // por cima do fundo e o veu apagava antes (dono, 25/12/2026: "mudar de fileira").
+  const GfxRect rLuz = { 0.0f, 0.0f, NV_TELA_W, NV_TELA_H };
+  const float luzSai = luzB(lay) ? anim_clamp(-dinY / NV_DIN_ARTE_FADE_B, 0.0f, 1.0f) : 0.0f;
   if (deslizando) {
     m6FundoDescarregar(agora);
     // O que sai do retangulo da arte nao pinta: o shader corta a arte de tela,
@@ -7256,13 +7318,27 @@ static void desenhaHero(Uint32 agora, float saida) {
     }
   }
   // LUZ B parada: arte e veus numa passada opaca (gfx_hero_luz).
-  if (luzB(lay) && modoHero == GFX_ARTE_M6 && aTrailer <= 0.0f && aArte >= 0.999f &&
+  if (luzTroca && tAtu) {
+    const float k = anim_suave(anim_clamp(heroDesliza / NV_HERO_LUZ_LIVRE, 0.0f, 1.0f));
+    const int limpa = !(ci && home_proximo_desfocar(ci, arteA)) && !(cAnt && home_proximo_desfocar(cAnt, arteB));
+    homeluz_alvo_em(arteA, agora, k);
+    if (homeluz_veus() && limpa && aTrailer <= 0.0f && aArte >= 0.999f)
+      heroLuzUnico = gfx_hero_duo(r, tAtu, tex_aspecto(arteA), tAnt, tAnt ? tex_aspecto(arteB) : 0.0f,
+                                  k, anim_saida(heroDesliza), (float)heroDeslizaDir);
+    if (!heroLuzUnico) {   // rolando, com trailer ou sem uma das artes: a mesma fusao em passadas
+      m6FundoDescarregar(agora);
+      if (tAnt && k < 1.0f) (void)desenhaArteHero(rLuz, modoHero, cAnt, arteB, aArte, 0.0f);
+      (void)desenhaArteHero(rLuz, modoHero, ci, arteA, (tAnt ? k : 1.0f) * aArte, 0.0f);
+      homeluz_fundo(rLuz, 0.0f, 0.0f, aArte);
+      heroLuzUnico = 1;
+    }
+  } else if (luzB(lay) && modoHero == GFX_ARTE_M6 && aTrailer <= 0.0f && gfx_opacidade_grupo >= 0.999f &&
       heroSai <= 0.0f && heroEntra >= 0.999f && tAtu != 0) {
     int ehPoster = 0;
     const char *arte = (arteA && arteA[0]) ? arteA : ci ? arteDoItem(ci, &ehPoster) : NULL;
     if (arte && arte[0] && !home_proximo_desfocar(ci, arte)) {
       homeluz_alvo(arteA, agora);
-      if (homeluz_veus()) heroLuzUnico = gfx_hero_luz(r, tAtu, tex_aspecto(arte));
+      if (homeluz_veus()) heroLuzUnico = gfx_hero_luz(rLuz, tAtu, tex_aspecto(arte), luzSai);
     }
   }
   if (!heroM6Unico && !heroLuzUnico) {
@@ -7436,6 +7512,18 @@ static void desenhaHero(Uint32 agora, float saida) {
                            ))
     desenhaCopiaHero(cAnt, 0, xAnterior, base, lay, cheio, logoH, sinW,
                      sinLinhas, aTexto, aCopy, cin, btnH, btnGap, slotBtn);
+  // LUZ B: o texto que sai apaga primeiro, e o que entra assenta depois da arte virar.
+  float aNovo = 1.0f, xNovo = 0.0f;
+  if (luzTroca && cAnt && cAnt != ci) {
+    const float dir = (float)heroDeslizaDir;
+    const float s = anim_suave(anim_clamp(heroDesliza / 0.30f, 0.0f, 1.0f));
+    const float t = anim_clamp((heroDesliza - 0.28f) / 0.72f, 0.0f, 1.0f);
+    aNovo = anim_suave(anim_clamp(t / 0.60f, 0.0f, 1.0f));
+    xNovo = dir * 36.0f * (1.0f - anim_saida(t));
+    if (s < 0.996f)
+      desenhaCopiaHero(cAnt, 0, x - dir * 28.0f * s, base, lay, cheio, logoH, sinW,
+                       sinLinhas, aTexto * (1.0f - s), aCopy * (1.0f - s), cin, btnH, btnGap, slotBtn);
+  }
   float actionY = 0;
 #ifdef NV_TOUCH_UI
   if (!(toqueHero.estado && toqueHero.alvo < 0))
@@ -7446,8 +7534,13 @@ static void desenhaHero(Uint32 agora, float saida) {
 #else
                     1,
 #endif
-                    xAtual, base, lay, cheio, logoH, sinW,
-                    sinLinhas, aTexto, aCopy, cin, btnH, btnGap, slotBtn);
+                    xAtual + xNovo, base, lay, cheio, logoH, sinW,
+                    sinLinhas, aTexto * aNovo, aCopy * aNovo, cin, btnH, btnGap, slotBtn);
+  // Titulos com blocos de alturas diferentes: o botao anda ate o lugar novo, sem pulo.
+  { static float de, para, agoraY;
+    if (fabsf(actionY - para) > 0.5f) { de = agoraY; para = actionY; }
+    agoraY = luzTroca ? de + (para - de) * anim_saida(heroDesliza) : para;
+    actionY = agoraY; }
 #ifdef NV_TOUCH_UI
   // During a drag/snap the copy moves but its stationary buttons cannot be
   // used. The original FINGERUP belongs to the gesture, never to a title.
@@ -11769,7 +11862,7 @@ void home_abrir_sessao(void) {
   heroTrailerFalhas = 0; heroTrailerFade = 0.0f;
   heroTrailerNoCartao = cartaoTrailerPode = cartaoTrailerServe = 0;
   trailercinema_zerar(&heroCinema);
-  dinColArte[0] = 0; dinColAlfa = 0.0f; dinUlt = 0;
+  dinColArte[0] = dinColAntes[0] = 0; dinColAlfa = 0.0f; dinColT = 1.0f; dinUlt = 0;
   dinArteVista[0] = dinArteAssentada[0] = 0; dinVistaDesde = 0;
   for (int i = 0; i < 3; i++) dinCor[i] = dinAlvo[i] = DIN_CINZA[i];
   dinQueda = dinQuedaAlvo = 1.0f;

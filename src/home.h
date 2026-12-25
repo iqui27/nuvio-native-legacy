@@ -81,6 +81,7 @@ const char *home_fileira_focada(void);   // chave sob o foco, "" no destaque
 int home_coluna_focada(void);            // coluna sob o foco (n = See all), -1 no destaque
 int  home_fileiras_n(void);                // fileiras na tela, na ordem
 const char *home_fileira_chave(int i);     // chave da i-esima, "" fora da faixa
+const char *home_fileira_arte(const char *chave, int i, int larga);   // capa do i-esimo cartao; NULL = sem
 int  home_fileira_n(const char *chave);    // cartoes da fileira na tela; -1 se nao existe
 const char *home_arte(int i);
 const char *home_backdrop(int i);   // arte do titulo i do catalogo
