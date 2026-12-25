@@ -164,7 +164,7 @@ static AjusteBuscaResultado *afBR;
 static int afBN, afBFoco, afBDigita;   // foco: 0 o campo, 1 o celular (vazio), depois as linhas
 static char afBTxt[96];
 static int afBuscaCelular(void) { return !afBTxt[0] && celb_digitar_disponivel(); }
-static int afBuscaTotal(void) { return 1 + afBuscaCelular() + (afBTxt[0] ? afBN : 4); }
+static int afBuscaTotal(void) { return 1 + afBuscaCelular() + (afBTxt[0] ? afBN ? afBN : 1 : 4); }   // sem resultado: a linha do Sense
 static void afBuscaRodar(void) {
   if (!afBR) afBR = calloc(AF_BUSCA_MAX, sizeof *afBR);
   afBN = afBR && afBTxt[0] ? ajustes_buscar(afBTxt, afBR, AF_BUSCA_MAX) : 0;
@@ -177,16 +177,17 @@ static void afBuscaDigitar(int celular) {
   teclado_permitir_vazio(1);
   if (celular) teclado_celular_abrir();
 }
-static int gtBuscaTeclado(int r);
+static int gtBuscaTeclado(int r), seTeclado(int r);
+static void seVoltarAqui(void), sePerguntar(const char *s);
 static void gtBuscaVoltar(void);
 static int afBuscaTeclado(int r) {   // o que veio do teclado; 1 = era da busca
-  if (gtBuscaTeclado(r)) return 1;
+  if (gtBuscaTeclado(r) || seTeclado(r)) return 1;
   if (!afBDigita || r == TECLADO_NADA) return 0;
   afBDigita = 0;
   if (r == TECLADO_PRONTO) {
     snprintf(afBTxt, sizeof afBTxt, "%s", teclado_texto());
     afBuscaRodar();
-    afBFoco = afBTxt[0] && afBN ? 1 : 0;
+    afBFoco = afBTxt[0] ? 1 : 0;
   }
   teclado_esquecer();
   return 1;
@@ -204,6 +205,7 @@ static int triBuscaFolhaEvento(SDL_Keycode k) {
   if (!uxOk(k)) return 1;
   if (afBFoco == 0) afBuscaDigitar(0);
   else if (afBFoco < base) afBuscaDigitar(1);
+  else if (afBTxt[0] && !afBN) { triUtil = TRI_U_NADA; tourAbrir(); sePerguntar(afBTxt); }
   else if (afBTxt[0]) { if (afBFoco - base < afBN) afIrPara(afBR[afBFoco - base].op, afBR[afBFoco - base].subacao, 1); }
   else afIrPara(AF_COMUNS[afBFoco - base], 0, 1);
   return 1;
@@ -246,6 +248,7 @@ static void afMontarBusca(void) {
     }
     tfRolaFim(c, total);
   }
+  if (afBTxt[0] && !n) { afLinha(c, y + 34, 80, afBFoco == base, "aj_sparkles", i18n("Pergunte ao Sense"), i18n("Entende frases, como “a legenda está pequena”"), "", 0, base); y += 108; }
   tfPronta(&ajFolha, y + (n ? jan : 24) + 22);
 }
 
@@ -473,12 +476,14 @@ static void uxVoltarBusca(void) {
   if (uxBuscaLocal == 1) afBuscaVoltar();
   else if (uxBuscaLocal == 2) { int f = uxDifFoco; triUtilAbrir(TRI_U_DIF); uxDifFoco = f < uxNDifs ? f : 0; }
   else if (uxBuscaLocal == 3) gtBuscaVoltar();
+  else if (uxBuscaLocal == 4) seVoltarAqui();
   else uxPediuBusca = 2;
   uxBuscaLocal = 0;
 }
 
 #include "ajustes_folha_listas.inc"
 #include "ajustes_folha_contas.inc"
+#include "ajustes_sense.inc"
 #include "ajustes_guia_tv.inc"
 #include "ajustes_r2_filtros.inc"
 #include "ajustes_r2_conta.inc"

@@ -54,7 +54,8 @@ static void tourNavigation(void) {
   anim_politica_reduzida = 0;
   triIniciar(); triIlha = TRI_CHIPS; triChip = TRI_C_TOUR; sair = 0;
   key(SDLK_RETURN);
-  assert(tourAberto && tourVis == 0);
+  assert(tourAberto && tourVis == 0 && tourPerg);
+  key(SDLK_DOWN); assert(!tourPerg);   // da barra do Sense para a grade
   tourAtualizar(dt);
   assert(tourVis > 0 && tourVis < 1 && tourFocoA[0] > 0 && tourFocoA[0] < 1);
   for (int frame = 0; frame < 60; frame++) tourAtualizar(dt);
@@ -99,6 +100,7 @@ static void tourNavigation(void) {
     triIniciar(); triIlha = TRI_CHIPS; triChip = TRI_C_TOUR; sair = 0;
     key(SDLK_RETURN);
     for (int frame = 0; frame < 60; frame++) tourAtualizar(dt);
+    key(SDLK_DOWN);
     key(SDLK_RIGHT); key(SDLK_RIGHT); key(SDLK_RIGHT); key(SDLK_RIGHT);
     assert(tourFoco == 2 && tourBtn == 0 && tourDisponivel(2));
     key(SDLK_RIGHT); key(SDLK_RETURN);

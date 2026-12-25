@@ -361,7 +361,7 @@ static int triChipEvento(SDL_Keycode k) {
       if (definirValorDireto(AJ_AVANCADAS, novo)) uxNotificar("Ajuste salvo nesta TV.");
     } else if (triChip == TRI_C_PRESETS) triUtilAbrir(TRI_U_PRESETS);
     else if (triChip == TRI_C_DIF) triUtilAbrir(TRI_U_DIF);
-    else tourAbrir();
+    else { tourAbrir(); if (r2Ativo()) seReset(1); }   // o botao se chama "Pergunte ao Sense": comeca na barra
     return 1;
   }
   return 1;

@@ -96,6 +96,7 @@ static void tourIr(int i, int editar) {
 void tourLigar(int i) { tourIr(i, 1); }
 void tourOnde(int i) { tourIr(i, 0); }
 
+static int seTourEvento(const SDL_Event *e);
 static void tourAbrir(void) {
   char *s = dados_ler("tour-visto.txt");
   tourInicio = s ? atol(s) : 0;
@@ -112,6 +113,7 @@ static void tourAbrir(void) {
   tourRol = tourRolV = tourRolAlvo = 0;
   tourVis = tourVisV = tourBtnA = 0;
   memset(tourFocoA, 0, sizeof tourFocoA);
+  seReset(0);
 }
 static void tourSair(void) { tourAberto = 0; focoIndice = 1; triUtil = TRI_U_NADA; triIlha = TRI_CHIPS; triChip = TRI_C_TOUR; }
 
@@ -150,15 +152,17 @@ static void tourMirar(void) {
   int r = tourFoco / TOUR_COLS;
   if (r < tourTopo) tourTopo = r;
   else if (r > tourTopo + 1) tourTopo = r - 1;
-  tourRolAlvo = tourTopo * (triBladeLayout() ? 424.0f : TOUR_CH + TOUR_GAP);   // TT_LIN na TV
+  tourRolAlvo = tourTopo * (triBladeLayout() ? 432.0f : TOUR_CH + TOUR_GAP);   // TT_LIN na TV
 }
 static int tourSeta(SDL_Keycode k) {
+  if (triBladeLayout()) return k==SDLK_LEFT || k==SDLK_RIGHT || k==SDLK_UP || k==SDLK_DOWN;   // a barra do Sense e a resposta tambem sao daqui
   return k==SDLK_LEFT || k==SDLK_RIGHT ||
     (k==SDLK_DOWN && tourFoco+TOUR_COLS<TOUR_N) ||
     (k==SDLK_UP && tourFoco>=TOUR_COLS);
 }
 static void tourEvento(const SDL_Event *e) {
   SDL_Keycode k;
+  if (e && seTourEvento(e)) return;
   if (!e || e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   if (guiaVoltar(k, e)) { tourSair(); return; }

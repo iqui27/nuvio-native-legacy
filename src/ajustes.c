@@ -3225,6 +3225,7 @@ static int valor[] = {
 // o valor for o aplicado. Mudado a mao depois, a ajuda diz que o Desfazer
 // tudo nao o reverte (a transacao ja recusa por conflito). Vale na sessao.
 static struct { int ativo, antes, depois; time_t quando; } ajSenseMarca[AJ_N];
+static int ajSensePediu[AJ_N];   // valor + 1 posto por uma frase (ajustes_sense_motor.inc); fora do historico de "Avaliar TV"
 static int ajSenseMarcaValor(int op) {
   return op >= 0 && op < AJ_N && ajSenseMarca[op].ativo ? (valor[op] == ajSenseMarca[op].depois ? 1 : 2) : 0;
 }
@@ -3599,6 +3600,7 @@ static int guiaAberto;
 static int tourAberto, tourPend;
 static void tourAbrir(void);
 static void tourEvento(const SDL_Event *e);
+static void seReset(int naBarra);
 static int tourSeta(SDL_Keycode k);
 static void tourDesenhar(void);
 static void tourAtualizar(float dt);
@@ -15351,7 +15353,7 @@ static void ajDesenharTudo(Uint32 agora) {
   montarTela();
   if (triBladeLayout() && guiaAberto && guiaVis > .99f) { ponteiro_camada(); guiaTvDesenhar(1); ajFolhaDesenhar(); return; }
   if (guiaAberto && !triBladeLayout()) { ponteiro_camada(); guiaDesenhar(); return; }
-  if (tourAberto && tourVis > .99f) { ponteiro_camada(); tourDesenhar(); return; }
+  if (tourAberto && tourVis > .99f) { ponteiro_camada(); tourDesenhar(); if (triBladeLayout()) ajFolhaDesenhar(); return; }
   triDesenhar();
   // Tour enter/exit: the page fades and rises over v4 instead of cutting.
   if (tourVis > .01f) { if (tourAberto) ponteiro_camada(); tourDesenhar(); }
@@ -15498,6 +15500,11 @@ int ajustes_teste_cenas2(int i, int passo, char *nome, int nn) {
   for (k = 0; k < AJ_N_TELA; k++) if (TELA[k].tipo == IT_OPC && TELA[k].op == op) testeCena2.menu = (short)k;
   testeCena2.peca = CENAS[i].peca; testeCena2.op = op; testeCena2.opFoco = (short)op; testeCena2.H = PV_HP;
   return 1;
+}
+// O tour (frase NULL ou "") ou a resposta do Sense a uma frase, ja abertos.
+void ajustes_teste_sense(const char *frase) {
+  tourAbrir(); tourVis = 1; seReset(!frase || !frase[0] ? 0 : 1);
+  if (frase && frase[0]) sePerguntar(frase);
 }
 // Folha de revisao: os desenhos de todos os valores, `n` por pagina, com opcao e valor embaixo.
 int ajustes_teste_emblemas(int pag) {

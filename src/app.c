@@ -11417,6 +11417,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // comeco; ao fechar, Ajustes continua onde estava.
   if (tela == TELA_AJUSTES && ajustes_pediu_novidades20()) novidades20_abrir(0);
   if (tela == TELA_AJUSTES && ajustes_pediu_dicascontrole()) dicascontrole_abrir();
+  if (tela == TELA_AJUSTES) { char frase[140]; if (ajustes_pediu_sense(frase, sizeof frase)) senseui_abrir_frase(frase); }
   if (tela == TELA_AJUSTES && ajustes_pediu_sessao_sala()) salaui_abrir();
   // Sessao (salaui.h): o titulo em que a sala fechou abre pelo mesmo caminho
   // de uma recomendacao.

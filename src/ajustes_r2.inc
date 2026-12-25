@@ -345,7 +345,7 @@ static float r2Valor(int op, float xd, float yc, float larg, int foco, float a) 
     if (ed) { uxValorTexto(op, uxPendente, vb, sizeof vb); v = vb; } else v = textoValor(op);
   }
   if (!v || !v[0]) return xd - x;
-  if (ajSenseMarcaValor(op) == 1) { pgSenseIc(x - 9.0f, yc, 18.0f, a); x -= 26.0f; larg -= 26.0f; }   // valor posto pelo Sense
+  if (ajSenseMarcaValor(op) == 1 || (op >= 0 && ajSensePediu[op] == valor[op] + 1)) { pgSenseIc(x - 9.0f, yc, 18.0f, a); x -= 26.0f; larg -= 26.0f; }   // valor posto pelo Sense
   if (op == AJ_TEMA) {
     float r, g, b;
     ajustes_acento(&r, &g, &b);
@@ -660,7 +660,7 @@ static void r2Inspetor(GfxRect c, int nivel, float g0, float a) {
 // --- TOPO ----------------------------------------------------------------------------
 static void r2Botoes(float a) {
   static const char *const ic[] = { "aj_search", "aj_sliders-horizontal", "aj_wand-sparkles", "aj_rotate-ccw", "aj_sparkles" };
-  static const char *const rot[] = { "Buscar ajuste", "Avançado", "Predefinições", "Diferentes do padrão", "O que o Nuvio faz?" };
+  static const char *const rot[] = { "Buscar ajuste", "Avançado", "Predefinições", "Diferentes do padrão", "Pergunte ao Sense" };
   GfxRect c[4];
   float x, y = triPx(32.0f), h = triPx(52.0f), fim = pgAltoFim(), total = 0.0f, w[TRI_C_N];
   char t[TRI_C_N][200];

@@ -1411,6 +1411,9 @@ def varrer():
                 continue
             if not direto and s in IGNORAR_POR_ARQUIVO.get(rel, ()):
                 continue
+            # Padroes que o Sense procura na frase da pessoa ("deslig* desativ*"); nunca tela.
+            if not direto and rel == "src/ajustes_sense_motor.inc" and "*" in s:
+                continue
             if not direto and not PT.search(s):
                 continue
             # POR NOME INTEIRO, e nao por substring: "printf" casa dentro de
