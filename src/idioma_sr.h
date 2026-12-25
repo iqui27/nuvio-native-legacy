@@ -2610,7 +2610,7 @@
   T("B (sem seleção de faixa)", "B (bez izbora trake)"),
   T("BEM-VINDO", "DOBRO DOŠLI"),
   T("BEM-VINDO DE VOLTA", "DOBRO DOŠLI NAZAD"),
-  T("BG · Bъlgariя", "BG · Bъlgariя"),
+  T("BG · България", "BG · България"),
   T("BIBLIOTECA", "BIBLIOTEKA"),
   T("BORDA E ATRASO", "IVA I KAŠNjENjE"),
   T("BR · Brasil", "BR · Brasil"),
