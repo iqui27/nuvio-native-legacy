@@ -6342,6 +6342,7 @@
   T("Fixo", "Fiksuota"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Viršelių srautas"),
+  T("Foco na cor de destaque", "Fokusas akcento spalva"),
   T("Foco no Pôster", "Plakato fokusas"),
   T("Foco no pôster", "Plakato fokusas"),
   T("Folgada", ""),

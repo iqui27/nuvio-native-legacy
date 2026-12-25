@@ -6342,6 +6342,7 @@
   T("Fixo", "Rögzített"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Borítófolyam"),
+  T("Foco na cor de destaque", "Fókusz kiemelőszínnel"),
   T("Foco no Pôster", "Poszter fókusza"),
   T("Foco no pôster", "Poszter fókusza"),
   T("Folgada", ""),

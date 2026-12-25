@@ -6342,6 +6342,7 @@
   T("Fixo", "Vast"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Omslagstroom"),
+  T("Foco na cor de destaque", "Focus in accentkleur"),
   T("Foco no Pôster", "Posterfocus"),
   T("Foco no pôster", "Posterfocus"),
   T("Folgada", ""),

@@ -6342,6 +6342,7 @@
   T("Fixo", "固定"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "カバーフロー"),
+  T("Foco na cor de destaque", "フォーカスにアクセントカラー"),
   T("Foco no Pôster", "ポスターのフォーカス"),
   T("Foco no pôster", "ポスターのフォーカス"),
   T("Folgada", ""),

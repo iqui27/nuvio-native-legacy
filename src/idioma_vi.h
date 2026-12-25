@@ -6342,6 +6342,7 @@
   T("Fixo", "Cố định"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Dòng ảnh bìa"),
+  T("Foco na cor de destaque", "Tiêu điểm theo màu nhấn"),
   T("Foco no Pôster", "Tiêu điểm poster"),
   T("Foco no pôster", "Tiêu điểm poster"),
   T("Folgada", ""),

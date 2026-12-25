@@ -6342,6 +6342,7 @@
   T("Fixo", "Sabit"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Kapak akışı"),
+  T("Foco na cor de destaque", "Vurgu renginde odak"),
   T("Foco no Pôster", "Afiş odağı"),
   T("Foco no pôster", "Afiş odağı"),
   T("Folgada", ""),

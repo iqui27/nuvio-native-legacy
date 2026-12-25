@@ -6342,6 +6342,7 @@
   T("Fixo", "Закріплено"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Потік обкладинок"),
+  T("Foco na cor de destaque", "Фокус у кольорі акценту"),
   T("Foco no Pôster", "Фокус на постері"),
   T("Foco no pôster", "Фокус на постері"),
   T("Folgada", ""),

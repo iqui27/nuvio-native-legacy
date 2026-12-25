@@ -6342,6 +6342,7 @@
   T("Fixo", "Tetap"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Aliran sampul"),
+  T("Foco na cor de destaque", "Fokus warna aksen"),
   T("Foco no Pôster", "Fokus poster"),
   T("Foco no pôster", "Fokus poster"),
   T("Folgada", ""),

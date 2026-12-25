@@ -6342,6 +6342,7 @@
   T("Fixo", "Σταθερό"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Ροή εξωφύλλων"),
+  T("Foco na cor de destaque", "Εστίαση στο χρώμα έμφασης"),
   T("Foco no Pôster", "Εστίαση αφίσας"),
   T("Foco no pôster", "Εστίαση αφίσας"),
   T("Folgada", ""),

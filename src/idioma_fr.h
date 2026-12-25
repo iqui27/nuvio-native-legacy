@@ -6342,6 +6342,7 @@
   T("Fixo", "Fixe"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Défilement des jaquettes"),
+  T("Foco na cor de destaque", "Focus à la couleur d’accent"),
   T("Foco no Pôster", "Focus sur l'affiche"),
   T("Foco no pôster", "Focus sur l'affiche"),
   T("Folgada", ""),

@@ -6342,6 +6342,7 @@
   T("Fixo", "Pevný"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Tok obalů"),
+  T("Foco na cor de destaque", "Zvýraznění v barvě motivu"),
   T("Foco no Pôster", "Fokus plakátu"),
   T("Foco no pôster", "Fokus plakátu"),
   T("Folgada", ""),

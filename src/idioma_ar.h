@@ -6342,6 +6342,7 @@
   T("Fixo", "ثابت"),
   T("Fluxo TS contínuo", "Continuous TS stream"),
   T("Fluxo de capas", "Cover Flow"),
+  T("Foco na cor de destaque", "تركيز بلون التمييز"),
   T("Foco no Pôster", "تركيز الملصق"),
   T("Foco no pôster", "تركيز الملصق"),
   T("Folgada", "فسيحة"),

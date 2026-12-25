@@ -6342,6 +6342,7 @@
   T("Fixo", "Fixat"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Flux de cobertura"),
+  T("Foco na cor de destaque", "Èmfasi en el color d'accent"),
   T("Foco no Pôster", "Enfocament del pòster"),
   T("Foco no pôster", "Enfocament del pòster"),
   T("Folgada", ""),

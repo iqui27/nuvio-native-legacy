@@ -6342,6 +6342,7 @@
   T("Fixo", "Fix"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Flux de coperți"),
+  T("Foco na cor de destaque", "Focus în culoarea de accent"),
   T("Foco no Pôster", "Focus pe afiș"),
   T("Foco no pôster", "Focus pe afiș"),
   T("Folgada", ""),

@@ -6342,6 +6342,7 @@
   { "Fixo", "Fixed" },
   { "Fluxo TS contínuo", "Continuous TS stream" },
   { "Fluxo de capas", "Cover Flow" },
+  { "Foco na cor de destaque", "Accent-colour focus" },
   { "Foco no Pôster", "Poster focus" },
   { "Foco no pôster", "Poster focus" },
   { "Folgada", "Loose" },

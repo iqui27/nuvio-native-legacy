@@ -6342,6 +6342,7 @@
   T("Fixo", "Fisso"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Flusso di copertine"),
+  T("Foco na cor de destaque", "Focus nel colore d’accento"),
   T("Foco no Pôster", "Focus delle locandine"),
   T("Foco no pôster", "Focus delle locandine"),
   T("Folgada", ""),

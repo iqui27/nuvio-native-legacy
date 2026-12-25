@@ -6342,6 +6342,7 @@
   T("Fixo", "固定"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "封面流"),
+  T("Foco na cor de destaque", "焦点使用强调色"),
   T("Foco no Pôster", "海报聚焦"),
   T("Foco no pôster", "海报聚焦"),
   T("Folgada", ""),

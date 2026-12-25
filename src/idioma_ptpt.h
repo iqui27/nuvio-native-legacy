@@ -6342,6 +6342,7 @@
   T("Fixo", "Fixo"),
   T("Fluxo TS contínuo", "Fluxo TS contínuo"),
   T("Fluxo de capas", "Fluxo de capas"),
+  T("Foco na cor de destaque", "Foco na cor de destaque"),
   T("Foco no Pôster", "Foco no cartaz"),
   T("Foco no pôster", "Foco no cartaz"),
   T("Folgada", ""),

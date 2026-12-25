@@ -6342,6 +6342,7 @@
   T("Fixo", "Fast"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Omslagsflöde"),
+  T("Foco na cor de destaque", "Fokus i dekorfärg"),
   T("Foco no Pôster", "Affischfokus"),
   T("Foco no pôster", "Affischfokus"),
   T("Folgada", ""),

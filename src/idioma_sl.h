@@ -6342,6 +6342,7 @@
   T("Fixo", "Fiksen"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Tok naslovnic"),
+  T("Foco na cor de destaque", "Fokus v barvi poudarka"),
   T("Foco no Pôster", "Fokus plakata"),
   T("Foco no pôster", "Fokus plakata"),
   T("Folgada", ""),

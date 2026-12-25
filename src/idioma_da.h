@@ -6342,6 +6342,7 @@
   T("Fixo", "Fast"),
   T("Fluxo TS contínuo", ""),
   T("Fluxo de capas", "Coverflow"),
+  T("Foco na cor de destaque", "Fokus i accentfarve"),
   T("Foco no Pôster", "Plakatfokus"),
   T("Foco no pôster", "Plakatfokus"),
   T("Folgada", ""),
