@@ -128,10 +128,6 @@ static void ga_jogo(const EspEvento *e, int id, GfxRect r, int spoiler) {
   else snprintf(b, sizeof b, "%s · %s", e->liga, canal[0] ? canal : i18n("canal a confirmar"));
   gd_tx(GD_PAPEL(18, 500), b, c2, r.x + 264.0f, r.y + 48.0f, dir - r.x - 264.0f);
 }
-static void ga_logo_caixa(const char *logo, const char *nome, GfxRect r) {
-  gs_cor(r, 12.0f, NV_C_HOME21_C_292E38, 1.0f);
-  guia_logo_desenhar(logo, nome, r, r.w - 24.0f, r.h - 20.0f, 0.965f, 1.0f);
-}
 static void ga_canal(int nth, int id, GfxRect r) {
   const char *cid = NULL, *nome = NULL, *grupo = NULL;
   float v;
@@ -143,7 +139,7 @@ static void ga_canal(int nth, int id, GfxRect r) {
   unsigned c1 = ga_placa(id, &r, &v), c2 = gd_mistura(NV_C_GLASS_FG_66, NV_C_HOME21_C_393D47, v);
   char logo[512] = "";
   guia_canal_logo_url(cid, logo, sizeof logo);
-  ga_logo_caixa(logo, nome, (GfxRect){r.x + 16.0f, r.y + 14.0f, 96.0f, 56.0f});
+  guia_logo_placa(logo, nome, (GfxRect){r.x + 16.0f, r.y + 14.0f, 96.0f, 56.0f}, 12.0f, 0.0f, gs_ff(id), 1.0f);
   int tem = guia_programa_agora(cid, now, &p) && p.titulo;
   if (tem && p.fim > p.ini) {
     float x = r.x + r.w - 174.0f;
@@ -176,7 +172,7 @@ static void ga_marca(int id, const char *logo, int m, const char *nome, const ch
   float v;
   unsigned c1 = ga_placa(id, &r, &v);
   if (m >= 0) esportesui_logo(logo, m, (GfxRect){r.x + 22.0f, r.y + 16.0f, 52.0f, 52.0f});
-  else if (logo[0]) gs_marca_papel(logo, (GfxRect){r.x + 22.0f, r.y + 16.0f, 52.0f, 52.0f}, 12.0f, 6.0f, NV_C_QR_PAPER);
+  else if (logo[0]) guia_logo_placa(logo, nome, (GfxRect){r.x + 22.0f, r.y + 16.0f, 52.0f, 52.0f}, 12.0f, 0.0f, gs_ff(id), 1.0f);
   else gd_icone("aj_trophy", r.x + 30.0f, r.y + 24.0f, 36.0f, c1);
   gd_tx(GD_PAPEL(24, 600), nome, c1, r.x + 98.0f, r.y + (apoio ? 15.0f : 28.0f), r.w - 220.0f);
   if (apoio) gd_tx(GD_PAPEL(18, 500), apoio, gd_mistura(NV_C_GLASS_FG_66, NV_C_HOME21_C_393D47, v), r.x + 98.0f, r.y + 48.0f, r.w - 220.0f);
@@ -240,7 +236,7 @@ static void ga_previa(int base, int i, int spoiler) {
     guia_canal_logo_url(cid, logo, sizeof logo);
     int vivo = player_mini_no_guia_ativo() && guia_preview_no_ar() && player_id_canal() && gs_watch_id_match(player_id_canal(), cid);
     if (vivo) { player_mini_guia_preencher(1); player_mini_no_guia(q.x, q.y, q.w, q.h); gfx_furo_raio(q, 24.0f / q.h); ga_aviso(i18n("Ao vivo"), NULL, 1); }
-    else { gs_cor(q, 24.0f, NV_C_HOME21_C_131417, 1.0f); guia_logo_desenhar(logo, nome, q, 260.0f, 150.0f, 0.965f, 1.0f); }
+    else guia_logo_placa(logo, nome, q, 24.0f, 0.46f, 2.0f, 1.0f);
     const char *nm = guia_nome_tela(nome, nb, sizeof nb);
     time_t now = time(NULL);
     int tem = guia_programa_agora(cid, now, &p) && p.titulo, nc = gs_canal_info(cid, NULL, 0);
@@ -262,7 +258,7 @@ static void ga_previa(int base, int i, int spoiler) {
     gs_cor(q, 24.0f, NV_C_HOME21_C_131417, 1.0f);
       int k = gs_indices[i], m = esportes_catalogo_modalidade(k), cfg = !strcmp(screen, "esportes-visibilidade");
       const EspLiga *l = esportes_catalogo_liga(k);
-      if (l->logo[0]) gs_marca_papel(l->logo, (GfxRect){GA_X2 + 260.0f, 394.0f, 200.0f, 200.0f}, 40.0f, 24.0f, NV_C_QR_PAPER);
+      if (l->logo[0]) guia_logo_placa(l->logo, l->nome, q, 24.0f, 0.5f, 2.0f, 1.0f);
       else gd_icone("aj_trophy", GA_X2 + 300.0f, 434.0f, 120.0f, NV_C_GLASS_FG_66);
       ga_textos(l->nome, i18n(esportes_modalidade(m)->nome), i18n(cfg ? "OK mostra ou esconde a liga." : "OK abre a liga."));
   }

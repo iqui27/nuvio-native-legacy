@@ -2336,6 +2336,25 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // prancha). uFoco = nivel 0..5, com fracao; uPar = forma (CQ_FAM_*) e lado em
   // px; uCor = cor da familia. Caro: so cristal.inc o chama, para dentro de um
   // alvo que ele guarda, uma vez por cristal e nivel.
+  [GFX_LOGO] =
+  // Claro <-> escuro com o matiz mantido; cor viva clara nao escurece.
+  "vec3 vira(vec3 c, float k){\n"
+  "  float a = max(c.r, max(c.g, c.b)), b = min(c.r, min(c.g, c.b)), d = 1.0 - a - b;\n"
+  "  return c + d * k * (d < 0.0 ? 1.0 - smoothstep(0.15, 0.5, a - b) : 1.0);\n"
+  "}\n"
+  "void main(){\n"
+  "  float m = bordaR(vUv, uRaio, uAspect);\n"
+  "  if (m <= 0.001) discard;\n"
+  "  vec2 u = uJan.xy + vUv * uJan.zw;\n"
+  "  vec2 d = step(vec2(0.0), u) * step(u, vec2(1.0));\n"
+  "  vec4 t = texture2D(uTex, clamp(u, 0.0, 1.0), NV_NIT);\n"
+  // Longe da marca (meia largura em uFoco, meia altura em uTexAsp) o fundo liso
+  // assume: o contorno do azulejo do arquivo nao aparece.
+  "  vec2 q = abs(vUv - 0.5) - vec2(uFoco, uTexAsp);\n"
+  "  float w = 1.0 - smoothstep(0.0, 0.05, max(q.x, q.y));\n"
+  "  vec3 c = mix(uCor.rgb, vira(t.rgb, uPar.y), t.a * d.x * d.y * w);\n"
+  "  gl_FragColor = vec4(vira(c, uPar.x), uCor.a * m);\n"
+  "}\n",
   [GFX_CRISTAL7] =
   "#ifdef NV_TEM_HIGHP\nprecision highp float;\n#endif\n"
   "float smax(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return max(a,b)+h*h*k*.25;}\n"
@@ -2856,7 +2875,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,0},   /* GFX_FUNDO_FINO */
   {0,1},   /* GFX_BANNER */
   {0,1},   /* GFX_HERO_DUO */
-  {0,0}    /* GFX_CRISTAL7 — forma propria, sem textura */
+  {0,0},   /* GFX_CRISTAL7 — forma propria, sem textura */
+  {1,0}    /* GFX_LOGO — SDF; o recorte vem em uJan */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -4446,7 +4466,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   if (modo >= GFX_COPIA_EASU && !progs[modo].prog) {
     // Opt-in upscaler: link on first use; a failed link falls back to the bilinear copy.
     static int falhou[GFX_NMODOS];
-    if (falhou[modo] || !progMontar(modo)) { falhou[modo] = 1; if (modo == GFX_CRISTAL7) return; modo = GFX_COPIA; parx = 0.0f; pary = 1.0f; }
+    if (falhou[modo] || !progMontar(modo)) { falhou[modo] = 1; if (modo == GFX_CRISTAL7 || modo == GFX_LOGO) return; modo = GFX_COPIA; parx = 0.0f; pary = 1.0f; }
     progAtual = -1;
   }
   if (modo == GFX_CARD && gfx_card_heroi_veu_atual[3] > 0.0f) modo = GFX_CARD_HERO;

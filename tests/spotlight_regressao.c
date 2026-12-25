@@ -18,7 +18,7 @@ static void teste_sp_free(void *ptr);
 #define spotpessoa_geracao teste_pessoas_geracao
 #define guia_preparar_busca teste_guia
 #define desc_ficha_curta teste_ficha
-#define guia_logo_desenhar teste_logo
+#define guia_logo_placa teste_logo
 #define gfx_recorte teste_recorte
 #define tex_obter_larg teste_tex
 #define tex_falhou teste_tex_falhou

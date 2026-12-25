@@ -357,8 +357,7 @@ static void gv_anel(float x,float y,float d,float frac,const char *meio,const ch
   gd_tx(GD_PAPEL(18,500),rot,NV_C_GLASS_FG_88,x+(d-gd_larg(GD_PAPEL(18,500),rot))*.5f,y+d*.5f+29,d);
 }
 static void gv_marca(const char *logo,const char *nome,float x,float y,float lado){
-  gd_cor((GfxRect){x,y,lado,lado},lado*.5f,NV_C_HOME21_C_292B33,1);
-  guia_logo_desenhar(logo,nome,(GfxRect){x,y,lado,lado},lado*.62f,lado*.54f,.965f,1);
+  guia_logo_placa(logo,nome,(GfxRect){x,y,lado,lado},lado*.5f,.66f,0,1);
 }
 static void gv_barra(float x,float y,float w,const char *nome,int v,int tot,int forte){
   TxtEstilo e=GD_PAPEL(18,forte?700:500);const char *t=gd_int(v);
@@ -390,11 +389,11 @@ static void gv_vit_do_canal(const char *s){
   GfxRect q=GV_VIT;GvCanal c;EpgProg p,n;char h1[16],h2[16],t[220];
   int viva=guia_preview_no_ar()||gd_video_fixture;
   if(!gv_vit_canal(s,&c))return;
-  if(!viva){gv_cartao(q);guia_logo_desenhar(c.logo,c.nome,(GfxRect){q.x,q.y+60,q.w,260},360,200,.965f,.9f);}
+  if(!viva){gv_cartao(q);guia_logo_placa(c.logo,c.nome,q,28,.44f,2,1);}
   gv_sombra_base(q);
-  {float nw=gd_larg(GD_PAPEL(22,600),c.nome),lw=c.logo&&c.logo[0]?62:0;
+  {float nw=gd_larg(GD_PAPEL(22,600),c.nome),lw=c.logo&&c.logo[0]?68:0;
    gd_cor((GfxRect){128,182,nw+lw+32,64},32,NV_C_HOME21_C_0B0D10,.92f);
-   if(lw>0)guia_logo_desenhar(c.logo,c.nome,(GfxRect){142,196,52,36},52,36,.965f,1);
+   if(lw>0)guia_logo_placa(c.logo,c.nome,(GfxRect){134,188,72,52},26,.72f,0,1);
    gd_tx(GD_PAPEL(22,600),c.nome,NV_C_TEXT_PRIMARY,144+lw,201,nw+8);}
   time_t now=time(NULL);
   int tem=guia_programa_agora(c.id,now,&p)&&p.titulo;

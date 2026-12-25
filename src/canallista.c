@@ -606,11 +606,10 @@ static void fundoLinha(GfxRect r, float raio, float repouso, float f, float a) {
   gfx_rect((GfxRect){ r.x - 20.0f, r.y - 6.0f, r.w + 40.0f, r.h + 36.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.4f * a * f);
   gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), a * f);
 }
-// A placa e sempre escura: as marcas de lista IPTV sao feitas para fundo escuro.
-static void placa(const GuiaListaCanal *c, float x, float y, float a) {
+static void placa(const GuiaListaCanal *c, float x, float y, float f, float a) {
   GfxRect r = { x, y, 52.0f, 52.0f };
-  gfx_cor(r, 15.0f / 52.0f, COR(NV_C_HOME21_C_292E38) * a);
-  if (c->logo[0] && tex_obter_larg(c->logo, 52.0f)) { guia_logo_desenhar(c->logo, c->nome, r, 40.0f, 34.0f, 0.965f, a); return; }
+  if (c->logo[0] && tex_obter_larg(c->logo, 52.0f)) { guia_logo_placa(c->logo, c->nome, r, 15.0f, 0.0f, f, a); return; }
+  gfx_cor(r, 15.0f / 52.0f, COR(NV_C_HOME21_C_131417) * a);
   // Sem marca: as tres primeiras letras do nome.
   { char s[16];
     size_t n = 0;
@@ -647,7 +646,7 @@ static void linhaCanal(int i, float x, float y, float w, float h, float f, time_
   int tem;
   if (!guia_lista_canal(lista[i], &c)) return;
   fundoLinha((GfxRect){ x, y, w, h }, 18.0f, 0.0f, f, a);
-  placa(&c, x + 16.0f, y + 10.0f, a);
+  placa(&c, x + 16.0f, y + 10.0f, f, a);
   if (c.numero > 0) {
     snprintf(n, sizeof n, "%d", c.numero);
     wNum = (float)txt_largura(txt_papel_vod(19, 600), n);
@@ -791,7 +790,7 @@ static void linhaDir(int k, float f, const GuiaListaCanal *c, const char *icone,
   float y = 115.0f + 92.0f * (float)k, k1 = f > 0.5f ? tinta() : 0.95f;
   GfxRect r = { 1260.0f, y, 584.0f, 84.0f };
   fundoLinha(r, 18.0f, 0.06f, f, a);
-  if (c) placa(c, 1274.0f, y + 16.0f, a);
+  if (c) placa(c, 1274.0f, y + 16.0f, f, a);
   else {
     gfx_cor((GfxRect){ 1274.0f, y + 16.0f, 52.0f, 52.0f }, 14.0f / 52.0f, f > 0.5f ? k1 : 1, f > 0.5f ? k1 : 1, f > 0.5f ? k1 : 1, (f > 0.5f ? 1.0f : 0.08f) * a);
     { float ic = f > 0.5f ? 1.0f - k1 : 1.0f; gfx_icone((GfxRect){ 1288.0f, y + 30.0f, 24.0f, 24.0f }, icone, ic, ic, ic, a); }
@@ -921,8 +920,7 @@ static void faixaDesenhar(float a) {
   }
   if (idx < 0 || !guia_lista_canal(idx, &c)) return;
   gfx_veu_css((GfxRect){ 0, 700.0f, NV_VTELA_W, 380.0f }, 0, 0.0f, 1.0f, 0.7f * e);
-  gfx_cor((GfxRect){ 96.0f, 892.0f + y, 104.0f, 104.0f }, 28.0f / 104.0f, COR(NV_C_HOME21_C_292E38) * e);
-  guia_logo_desenhar(c.logo, c.nome, (GfxRect){ 96.0f, 892.0f + y, 104.0f, 104.0f }, 78.0f, 64.0f, 0.965f, e);
+  guia_logo_placa(c.logo, c.nome, (GfxRect){ 96.0f, 892.0f + y, 104.0f, 104.0f }, 28.0f, 0.0f, 0.0f, e);
   if (c.numero > 0) {
     snprintf(s, sizeof s, "%d", c.numero);
     x += tx(TXT_PAPEL_T44, s, NV_C_GLASS_FG_88, x, 900.0f + y, 300.0f, e) + 14.0f;

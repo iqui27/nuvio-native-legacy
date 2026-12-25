@@ -285,7 +285,7 @@ static void mv_slot_arte(G5Item *it,GfxRect r,float a){
   float ap=tex_aspecto(it->poster);
   if(!tx)return;
   if(ap>1.5f&&ap<2.0f)gfx_rect(r,tx,GFX_CARD,0,0,0,MV_SLOT_R/r.h,1,1,1,a);
-  else guia_logo_desenhar(it->poster,it->name,r,r.w*.34f,r.h*.3f,1,.9f*a);
+  else guia_logo_placa(it->poster,it->name,r,MV_SLOT_R,.4f,2,a);
 }
 static void mv_slot_vazio(GfxRect r,float f){
   /* M-05: vaga vazia com o cartao claro em foco; nenhum decodificador aberto. */

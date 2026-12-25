@@ -360,7 +360,11 @@ typedef enum {
   GFX_HERO_DUO = 78,    // troca do destaque: as duas artes e o veu numa passada opaca
   // O cristal do Fluxo 07: nivel em `foco`, forma em `parx`, lado em px em `pary`.
   GFX_CRISTAL7 = 79,
-  GFX_NMODOS = 80
+  // Placa de logo numa passada: a marca recortada (gfx_janela_atual) sobre uCor,
+  // que segue ate os cantos. parx inverte tudo e pary so a marca (claro <-> escuro,
+  // com a cor mantida). Ver guia_logo_placa.
+  GFX_LOGO = 80,
+  GFX_NMODOS = 81
 } GfxModo;
 
 

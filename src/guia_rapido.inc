@@ -86,9 +86,7 @@ static void grLinha(GCanal *c, float y, float cresce, int foc, time_t ini, time_
   int i, n, tier = guia_canal_epg_tier(c->id, fn, sizeof fn);
   const char *logo = logoDe(c);
   GfxRect pl = { 92.0f, yc + 17.0f, 44.0f, 44.0f };
-  int tem = logo && logo[0] && tex_obter_larg(logo, 44.0f);
-  gfx_cor(pl, 12.0f / 44.0f, GFX_TOK_RGB(NV_C_HOME21_C_292E38), a);
-  guia_logo_desenhar(logo, canalNome(c), pl, tem ? 34.0f : 44.0f, tem ? 28.0f : 44.0f, 0.965f, a);
+  guia_logo_placa(logo, canalNome(c), pl, 12.0f, 0.0f, 0.0f, a);
   grTx(txt_papel_vod(22, 500), canalNome(c), foc ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, 150.0f, yc + 15.0f, c->fav ? 184.0f : 214.0f, a);
   { const char *t = tier == EPG_TIER_PROVEDOR ? "Provedor" : tier == EPG_TIER_PUBLICO ? "Público (guia)" : tier == EPG_TIER_MANUAL ? "Manual" : "Sem grade";
     char k[32];

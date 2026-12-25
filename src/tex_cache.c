@@ -196,6 +196,7 @@ typedef struct {
   // fundo proprio), -2 quando a borda e transparente (logo recortado), -1
   // enquanto nao se sabe. Ver tex_cor_fundo.
   int corR, corG, corB;
+  LogoMedida logo;   // tipo LOGO_NADA enquanto nao se sabe
   // FURA A FILA. Arte que OCUPA A TELA — o hero da home, o fundo do detalhe —
   // é uma só, é a que a pessoa está olhando, e ela entrava na mesma fila FIFO
   // dos pôsteres da fileira. MEDIDO no aparelho do @rawldon (#55): `pend=17`
@@ -1050,7 +1051,7 @@ static int slotLivre(void) {
     if (itens[i].estado == FALHOU && itens[i].falhas >= 3) {
       soltarBruto(&itens[i]);
       memset(&itens[i], 0, sizeof(Item));
-      itens[i].lum = -1; itens[i].corR = -1;
+      itens[i].lum = -1; itens[i].corR = -1; itens[i].logo.tipo = LOGO_NADA;
       return i;
     }
   // The picker keeps GLuints from update until draw. A new request must
@@ -1073,7 +1074,7 @@ static int slotLivre(void) {
         cadeiaGuardar(itens[i].hash, &itens[i]);
       soltarBruto(&itens[i]);
       memset(&itens[i], 0, sizeof(Item));
-      itens[i].lum = -1; itens[i].corR = -1;
+      itens[i].lum = -1; itens[i].corR = -1; itens[i].logo.tipo = LOGO_NADA;
       return i;
     }
   return -1;
@@ -1168,6 +1169,7 @@ sai:
   memset(&itens[melhor], 0, sizeof(Item));
   itens[melhor].lum = -1;   // 0 seria "preto"; o desconhecido e -1
   itens[melhor].corR = -1;
+  itens[melhor].logo.tipo = LOGO_NADA;
   return melhor;
 }
 
@@ -3587,12 +3589,15 @@ static int threadDecode(void *arg) {
     // num logo de 700x271 seria trabalho sem retorno.
     int lumMedia = -1, cromaMedia = 0, desvio1 = 0, opaco1 = 0;
     int corR = -1, corG = 0, corB = 0, opaca = 0;
+    LogoMedida logoM = {0};
     // OPACA DE PONTA A PONTA? JPEG e WebP lossy simples respondem pelo formato,
     // sem custo; os formatos/casos com alfa possivel continuam na varredura exata (para no primeiro
     // alfa < 255): e o que deixa o desenho dispensar a camada de tela cheia que
     // ficaria inteira atras desta arte (gfx_arte_opaca_atual). Uma amostra nao
     // basta — um pixel transparente perdido mostraria o fundo errado.
     opaca = arteOpaca(conv, fmtDec, nFmtDec);
+    if (conv && conv->format->BytesPerPixel == 4 && conv->w <= 1024 && conv->h <= 1024)
+      logoM = logo_medir((const unsigned char *)conv->pixels, conv->w, conv->h, conv->pitch);
     if (conv && conv->format->BytesPerPixel == 4) {
       const unsigned char *px = (const unsigned char *)conv->pixels;
       long soma = 0, somaC = 0, n = 0, nTudo = 0;
@@ -3734,6 +3739,7 @@ static int threadDecode(void *arg) {
       itens[idx].croma = cromaMedia;
       itens[idx].desvio1 = desvio1;
       itens[idx].opaco1 = opaco1;
+      itens[idx].logo = logoM;
       itens[idx].corR = corR; itens[idx].corG = corG; itens[idx].corB = corB;
       itens[idx].sup = conv;
       if (conv) {
@@ -4101,6 +4107,7 @@ int tex_esquecer(const char *caminho) {
     memset(&itens[i], 0, sizeof(Item));
     itens[i].lum = -1;
     itens[i].corR = -1;
+    itens[i].logo.tipo = LOGO_NADA;
     ok = 1;
   }
   SDL_UnlockMutex(mtx);
@@ -5009,6 +5016,17 @@ int tex_vazada(const char *caminho) {
   BUSCA_MEDIDA(i, caminho, h);
   if (i >= 0 && itens[i].tex && itens[i].opaco1 > 0)
     r = itens[i].opaco1 - 1 < NV_ARTE_VAZADA_OPACO;
+  SDL_UnlockMutex(mtx);
+  return r;
+}
+
+int tex_logo_medida(const char *caminho, LogoMedida *out) {
+  int i, r = 0;
+  unsigned long h;
+  if (!caminho || !*caminho) return 0;
+  h = hashCaminho(caminho);
+  BUSCA_MEDIDA(i, caminho, h);
+  if (i >= 0 && itens[i].tex && itens[i].logo.tipo) { *out = itens[i].logo; r = 1; }
   SDL_UnlockMutex(mtx);
   return r;
 }

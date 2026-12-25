@@ -717,7 +717,9 @@ static void gd_heroi_pintar(const GDHeroi *h,float a,float marca){
   if(a<=.01f||h->estado<0)return;
   float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*marca;
   /* Logo do canal solta sobre a cena, sem disco (capsula ZqI3x transparente). */
-  if(h->logo[0])guia_logo_desenhar(h->logo,h->base,(GfxRect){59,114,56,56},56,56,1,1);
+  GfxRect lr={48,114,190,56};
+  if(h->logo[0]&&guia_logo_solta(h->logo,lr,1));
+  else if(h->logo[0]&&tex_obter_larg(h->logo,90))guia_logo_placa(h->logo,h->base,(GfxRect){48,110,64,64},16,0,0,1);
   else gd_tx(GD_BODYL,h->nome,NV_C_GLASS_FG_88,48,129,850);
   gfx_opacidade_grupo=og*a;
   if(!h->estado){
@@ -856,10 +858,9 @@ static float gd_fixados(GfxRect d){
     static char dono;
     float f=gv_ff_de(&dono,i,gv_zone==1&&gv_pin==i&&!gv_overlay()&&!gd_doca_opcoes_sem_input());
     GfxRect r=gv_ff_ceder((GfxRect){cx,y,48,48},f);
-    if(f<1)gd_cor(r,24,NV_C_EO_TEXT,1);
-    plrui_pilula_foco(r,f);
-    if(c->logo[0])guia_logo_desenhar(c->logo,c->nome,(GfxRect){r.x+6,r.y+6,36,36},36,36,f>.5f?1:0,1);
-    else{char ini[8];gv_iniciais(nd,ini,sizeof ini);gd_tx(GD_BODYL,ini,gd_mistura(NV_C_GLASS_TINTA,gd_tinta_foco(),gv_ff_tinta(f)),r.x+(48-gd_larg(GD_BODYL,ini))*.5f,r.y+10,40);}
+    if(f>0)plrui_pilula_foco((GfxRect){r.x-4,r.y-4,56,56},f);
+    if(c->logo[0]&&tex_obter_larg(c->logo,60))guia_logo_placa(c->logo,c->nome,r,24,.66f,f,1);
+    else{if(f<1)gd_cor(r,24,NV_C_EO_TEXT,1-f);char ini[8];gv_iniciais(nd,ini,sizeof ini);gd_tx(GD_BODYL,ini,gd_mistura(NV_C_GLASS_TINTA,gd_tinta_foco(),gv_ff_tinta(f)),r.x+(48-gd_larg(GD_BODYL,ini))*.5f,r.y+10,40);}
     ponteiro_alvo(cx,y,r.w,r.h,point_focus,point_activate,1400+i,0);
   }
   return esq;
@@ -1157,8 +1158,8 @@ static void gd_regua(GfxRect d,float ry){
  * Title ou a logo (menor, dentro da mesma peca). */
 static int gd_letra_fixture;     /* harness: a prancha mostra sempre a letra */
 static void gd_disco_canal(const GVCh *c,const char *nd,GfxRect r,float raio,float a){
+  if(c->logo[0]&&!gd_letra_fixture&&tex_obter_larg(c->logo,r.w*1.6f)){guia_logo_placa(c->logo,c->nome,r,raio,0,0,a);return;}
   gd_cor(r,raio,ajustes_vidro()?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON,a);
-  if(c->logo[0]&&!gd_letra_fixture&&tex_obter_larg(c->logo,r.w)){guia_logo_desenhar(c->logo,c->nome,r,r.w-10,r.h-10,1,a);return;}
   char ini[8];gv_iniciais(nd,ini,sizeof ini);
   float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*a;
   gd_tx(GD_TITLE,ini,NV_C_GLASS_FG,r.x+(r.w-gd_larg(GD_TITLE,ini))*.5f,r.y+(r.h-gd_caixa(GD_TITLE))*.5f,r.w);
@@ -1546,9 +1547,8 @@ static void gd_cart_linha(const GdCartLinha *g,GfxRect base,float f){
   /* Quadro 112 x 63 da prancha: o guia nao recebe foto do programa, entao
    * leva a logo do canal (ou a letra) na mesma peca. */
   {GfxRect q={r.x+8,r.y+7,112,63};
-   gd_cor(q,10,gd_mistura(ajustes_vidro()?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON,NV_C_GLASS_SOLID,v),1);
-   if(g->logo[0])guia_logo_desenhar(g->logo,g->base,q,84,43,1,1);
-   else{char ini[8];gv_iniciais(g->nome,ini,sizeof ini);gd_tx(GD_TITLE,ini,NV_C_GLASS_FG,q.x+(q.w-gd_larg(GD_TITLE,ini))*.5f,q.y+(q.h-gd_caixa(GD_TITLE))*.5f,q.w);}}
+   if(g->logo[0]&&tex_obter_larg(g->logo,180))guia_logo_placa(g->logo,g->base,q,10,0,f,1);
+   else{gd_cor(q,10,gd_mistura(ajustes_vidro()?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON,NV_C_GLASS_SOLID,v),1);char ini[8];gv_iniciais(g->nome,ini,sizeof ini);gd_tx(GD_TITLE,ini,NV_C_GLASS_FG,q.x+(q.w-gd_larg(GD_TITLE,ini))*.5f,q.y+(q.h-gd_caixa(GD_TITLE))*.5f,q.w);}}
   gd_tx(GD_PAPEL(25,NV_TXT_TITLE_WEIGHT),g->titulo,gd_mistura(NV_C_GLASS_FG,GD_PAPEL_TINTA,v),r.x+140,r.y+11,lw-156);
   gd_tx(GD_PAPEL(19,NV_TXT_CAPTION_WEIGHT),g->meta,gd_mistura(NV_C_TEXT_SECONDARY,GD_PAPEL_TINTA,v),r.x+140,r.y+43,lw-156);
   gd_cor((GfxRect){base.x,base.y+77,lw,1},0,NV_C_GLASS_DIVIDER,1);
@@ -2106,7 +2106,7 @@ static void gd_ircanal(void){
   float x=alvo.x+16;
   gd_cor((GfxRect){x,40,48,48},24,alvoi>=0?NV_C_EO_TEXT:NV_C_GLASS_SEG,1);
   if(alvoi>=0){const char *logo=NULL;guia_canal_campos(alvoi,NULL,NULL,&logo,NULL,NULL);
-    if(logo&&logo[0])guia_logo_desenhar(logo,nome,(GfxRect){x+7,47,34,34},34,34,0,1);
+    if(logo&&logo[0]&&tex_obter_larg(logo,77))guia_logo_placa(logo,nome,(GfxRect){x,40,48,48},24,.66f,0,1);
     else{char ini[8],nn[140];gv_iniciais(guia_nome_tela(nome,nn,sizeof nn),ini,sizeof ini);
       gd_tx(GD_BODYL,ini,NV_C_GLASS_TINTA,x+(48-gd_larg(GD_BODYL,ini))*.5f,50,40);}}
   else gd_icone("aj_tv",x+12,52,24,NV_C_GLASS_FG_66);

@@ -2577,8 +2577,7 @@ static void desenhaLinha(int i, float x, float y, float a) {
       case L_COLECAO: ic.w = ic.h * 16.0f / 9.0f; arte(ic, l->arte, 8.0f / ic.h, 0, a); break;
       case L_CANAL:
         ic.w = ic.h * 16.0f / 9.0f;
-        gfx_cor(ic, 8.0f / ic.h, 0.16f, 0.165f, 0.185f, a);
-        guia_logo_desenhar(l->arte, l->t1, ic, ic.w - 16.0f, ic.h - 16.0f, 0.965f, a);
+        guia_logo_placa(l->arte, l->t1, ic, 8.0f, 0.0f, 0.0f, a);
         break;
       case L_AJUSTE: {
         // O icone da SECAO num ladrilho de 52 (raio 16), como no indice.

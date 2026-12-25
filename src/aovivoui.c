@@ -457,10 +457,7 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float aFila) 
 
 // A marca do canal numa caixa clara de raio 16 (usada no banner de zap e erro).
 static void caixaLogo(const char *logo, const char *nome, GfxRect r, float a) {
-  if (ajustes_vidro()) gfx_cor(r, 16.0f / r.h, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
-  else gfx_cor(r, 16.0f / r.h, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
-  guia_logo_desenhar(logo, nome, (GfxRect){ r.x + 10.0f, r.y + 8.0f, r.w - 20.0f, r.h - 16.0f },
-                     r.w - 20.0f, r.h - 16.0f, AV_LOGO_TOM, a);
+  guia_logo_placa(logo, nome, r, 16.0f, 0.0f, 0.0f, a);
 }
 
 // Regua unica do OSD ao vivo (D-05/D-06/T9): (96, 890, 1728, 24).
@@ -593,9 +590,8 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
   // Linha do canal e recepcao (y = 706 + 78 = 784, h = 36)
   { float cy = AV_OSD_Y + 78.0f, cx = AV_OSD_X;
     if (o->logo && o->logo[0]) {
-      guia_logo_desenhar(o->logo, o->nome, (GfxRect){ cx, cy + 5.0f, 63.0f, 26.0f },
-                         63.0f, 26.0f, AV_LOGO_TOM, a);
-      cx += 63.0f + 12.0f;
+      guia_logo_placa(o->logo, o->nome, (GfxRect){ cx, cy - 2.0f, 68.0f, 40.0f }, 10.0f, 0.0f, 0.0f, a);
+      cx += 68.0f + 14.0f;
     }
     { char chTxt[140] = "";
       if (o->numero > 0) snprintf(chTxt, sizeof chTxt, i18n("Canal %d"), o->numero);
@@ -764,10 +760,9 @@ static void trocaCorpo(float a) {
   if (ca > 0.004f) {
     GfxRect disco = { x + 16.0f, AV_TR_Y + 9.0f, 48.0f, 48.0f };
     if (t->achou) {
-      gfx_cor(disco, 0.5f, GFX_TOK_RGB(NV_C_EO_TEXT), ca);
-      if (t->logo[0])
-        guia_logo_desenhar(t->logo, t->nome, (GfxRect){ disco.x + 7.0f, disco.y + 7.0f, 34.0f, 34.0f }, 34.0f, 34.0f, 0, ca);
-      else gfx_icone((GfxRect){ disco.x + 12.0f, disco.y + 12.0f, 24.0f, 24.0f }, "aj_tv", GFX_TOK_RGB(NV_C_GLASS_TINTA), ca);
+      if (t->logo[0]) guia_logo_placa(t->logo, t->nome, disco, 24.0f, 0.66f, 0.0f, ca);
+      else gfx_cor(disco, 0.5f, GFX_TOK_RGB(NV_C_EO_TEXT), ca);
+      if (!t->logo[0]) gfx_icone((GfxRect){ disco.x + 12.0f, disco.y + 12.0f, 24.0f, 24.0f }, "aj_tv", GFX_TOK_RGB(NV_C_GLASS_TINTA), ca);
     } else {
       gfx_cor(disco, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * ca);
       gfx_icone((GfxRect){ disco.x + 12.0f, disco.y + 12.0f, 24.0f, 24.0f }, "aj_tv", GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_66) * ca);

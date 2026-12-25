@@ -179,6 +179,14 @@ int  guia_item_do_canal(const char *id, const char *nome, const char *base, CatI
 // logo (sem azulejo; recortado de um tom so vira branco, `tom` 0.965; com fundo
 // proprio, cantos arredondados; sem arquivo, iniciais num azulejo escuro) vive
 // num lugar so. `cx` e a caixa onde o logo fica centrado, cabendo em maxW x maxH.
+// PLACA DE LOGO (dono, 25/12/2026): a marca ocupa a peca `r` inteira, com o fundo
+// dela ate os cantos, sem moldura nem margem do arquivo. `enche` e a fracao da peca
+// que a marca toma (0 = o padrao, 0,84). `foco` 0..1: sobre o cartao branco a placa
+// clara vira escura, com a marca clara e as cores dela. Sem imagem, as iniciais.
+void  guia_logo_placa(const char *logo, const char *nome, GfxRect r, float raioPx,
+                      float enche, float foco, float a);
+// 1 quando a logo e recortada (sem fundo proprio) e pode ficar solta sobre a cena.
+int   guia_logo_solta(const char *logo, GfxRect r, float a);
 void  guia_logo_desenhar(const char *logo, const char *nome, GfxRect cx,
                          float maxW, float maxH, float tom, float a);
 // Pilula vermelha "AO VIVO" de 32 px; devolve a largura.

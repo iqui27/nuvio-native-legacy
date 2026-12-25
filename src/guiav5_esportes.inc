@@ -86,20 +86,6 @@ static void gs_pilula_fx(int id, const char *t, const char *icone, int icone_fim
 static void gs_pilula(int id, const char *t, const char *icone, float x, float y, float w, unsigned fundo, int marcada) {
   gs_pilula_fx(id, t, icone, 0, x, y, w, 20.0f, 10.0f, fundo, marcada, 0);
 }
-/* Marca (canal ou liga) no azulejo de papel, com as cores dela: esportesui_logo
- * tinge de branco a marca escura e a apagava sobre o papel. A marca clara de um
- * tom so recebe o azulejo de vidro. */
-static void gs_marca_papel(const char *url, GfxRect az, float raio, float folga, unsigned papel) {
-  int clara = tex_luminancia(url) > 215 && tex_logo_tom_unico(url) == 1;
-  gs_cor(az, raio, clara ? NV_C_GLASS_SEG_ON : papel, 1.0f);
-  GfxRect r = {az.x + folga, az.y + folga, az.w - folga * 2.0f, az.h - folga * 2.0f};
-  GLuint t = tex_obter_larg(url, r.w);
-  float ap = tex_aspecto(url);
-  if (!t || ap <= 0.0f) return;
-  float w = r.w, h = w / ap;
-  if (h > r.h) { h = r.h; w = h * ap; }
-  gfx_rect((GfxRect){r.x + (r.w - w) * 0.5f, r.y + (r.h - h) * 0.5f, w, h}, t, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, 1);
-}
 /* Disco de audio da previa ($glass-island). */
 static void gs_disco(GfxRect r, const char *icone, float lado) {
   gs_cor(r, r.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_ISLAND : NV_C_GLASS_SOLID, 1.0f);
@@ -1174,7 +1160,7 @@ static void gs_picker_draw(void) {
         unsigned forte = gd_mistura(NV_C_TEXT_PRIMARY, GD_PAPEL_TINTA, v);
         GfxRect lb = {rr.x + 16.0f, rr.y + 16.0f, 72.0f, 72.0f};
         if (l->logo[0]) {
-          gs_marca_papel(l->logo, lb, 18.0f, 9.0f, NV_C_QR_PAPER);
+          guia_logo_placa(l->logo, l->nome, lb, 18.0f, 0.0f, f, 1.0f);
         } else {
           char mg[8];
           gs_cor(lb, 18.0f, NV_C_SOLID_CHIP, 1.0f);
@@ -1905,7 +1891,7 @@ static void gs_comp_draw(void) {
   /* 1. Cabecalho: logo 96 em papel, nome 40/700, temporada e o seletor (3100). */
   {
     GfxRect lb = {48.0f, 116.0f + shiftY, 96.0f, 96.0f};
-    if (gs_comp_league.logo[0]) gs_marca_papel(gs_comp_league.logo, lb, 21.0f, 12.0f, NV_C_QR_PAPER);
+    if (gs_comp_league.logo[0]) guia_logo_placa(gs_comp_league.logo, gs_comp_league.nome, lb, 21.0f, 0.0f, 0.0f, 1.0f);
     else {
       gs_cor(lb, 21.0f, NV_C_QR_PAPER, 1.0f);
       char mg[8];
@@ -1996,7 +1982,7 @@ static void gs_comp_draw(void) {
       snprintf(rot + v, sizeof rot - v, i18n("canal %d"), num);
     }
     GfxRect disco = {ow.x + 8.0f, ow.y + 8.0f, 40.0f, 40.0f};
-    if (logo[0]) gs_marca_papel(logo, disco, 20.0f, 4.0f, NV_C_QR_PAPER);
+    if (logo[0]) guia_logo_placa(logo, "", disco, 20.0f, 0.7f, 0.0f, 1.0f);
     else gs_cor(disco, 20.0f, NV_C_GLASS_SEG_ON, 1.0f);
     if (!logo[0]) gd_icone("aj_tv", disco.x + 9.0f, disco.y + 9.0f, 22.0f, tinta);
     gd_tx(f > 0.5f ? GD_BODYL_SEL : GD_BODYL, rot, tinta, ow.x + 62.0f, ow.y + 15.0f, ow.w - 120.0f);

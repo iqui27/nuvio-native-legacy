@@ -642,7 +642,7 @@ static void gv_vit_dvr(char *tit,size_t nt,char *exp,size_t ne){
       gr[ig].smbEstado==DVR_SMB_PENDENTE?"A cópia para a rede está na fila.":gr[ig].smbEstado==DVR_SMB_ERRO?"A cópia para a rede falhou.":"O arquivo está só nesta TV."));
   }
   gv_cartao(q);
-  if(cid){char logo[512]="";guia_canal_logo_url(cid,logo,sizeof logo);guia_logo_desenhar(logo,nome,(GfxRect){q.x,q.y+40,q.w,330},340,190,.965f,1);}
+  if(cid){char logo[512]="";guia_canal_logo_url(cid,logo,sizeof logo);guia_logo_placa(logo,nome,(GfxRect){q.x+q.w*.5f-190,q.y+60,380,300},40,.8f,2,1);}
   unsigned long long livre=0,total=0;
   if(!dvr_espaco_disco(&livre,&total)||!total)return;
   dvr_fmt_espaco_par(livre,total,t,sizeof t);

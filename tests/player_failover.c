@@ -333,7 +333,7 @@ int trakt_scrobble(int ev, const char *id, double p, double d, double a, int as)
 int simkl_scrobble(int ev, const char *id, double p, double d, int t, int e) { (void)ev; (void)id; (void)p; (void)d; (void)t; (void)e; return 0; }
 int travaui_segura(const char *id, int idx, int t, int e, int *p, int *n) { (void)id; (void)idx; (void)t; (void)e; if (n) *n = 0; (void)p; return 0; }
 void glem_aviso_curto(const char *t) { (void)t; }
-void guia_logo_desenhar(const char *l, const char *n, GfxRect r, float r1, float g1, float b1, float a) {
+void guia_logo_placa(const char *l, const char *n, GfxRect r, float r1, float g1, float b1, float a) {
   (void)l; (void)n; (void)r; (void)r1; (void)g1; (void)b1; (void)a;
 }
 

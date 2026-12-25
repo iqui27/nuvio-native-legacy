@@ -154,6 +154,9 @@ int  tex_marca_escura(const char *caminho);
 // forma do alfa (GFX_MARCA) sem virar um bloco chapado.
 #define NV_LOGO_TOM_UNICO_DESVIO 28
 int  tex_logo_tom_unico(const char *caminho);
+#include "logomedida.h"
+// Onde a marca esta dentro do arquivo (medida no decode); 0 enquanto nao carregou.
+int  tex_logo_medida(const char *caminho, LogoMedida *out);
 
 // Identificador estável derivado do caminho, usado apenas no trace de uma
 // sessão. Não imprime nem armazena a URL original.

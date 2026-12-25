@@ -128,8 +128,7 @@ static void gj_canal(int id, int j, float x, float y, float w, int interativo) {
   gd_papel_foco(r, 18.0f, f);
   unsigned t1 = gd_mistura(NV_C_GLASS_FG, NV_C_HOME21_C_0B0D10, gv_ff_tinta(f)), t2 = gd_mistura(NV_C_GLASS_FG_66, NV_C_HOME21_C_393D47, gv_ff_tinta(f));
   GfxRect lb = {r.x + 14.0f, r.y + 14.0f, 96.0f, 56.0f};
-  gs_cor(lb, 12.0f, NV_C_HOME21_C_292E38, 1.0f);
-  guia_logo_desenhar(gs_watch[j].logo, gs_watch[j].name, lb, 72.0f, 36.0f, 0.965f, gfx_opacidade_grupo > 0.0f ? 1.0f : 0.0f);
+  guia_logo_placa(gs_watch[j].logo, gs_watch[j].name, lb, 12.0f, 0.0f, f, 1.0f);
   if (canal > 0) snprintf(d, sizeof d, i18n("Canal %d"), canal); else snprintf(d, sizeof d, "%s", i18n("Na sua lista"));
   if (gs_canal_quali[0]) { size_t n = strlen(d); snprintf(d + n, sizeof d - n, " · %s", gs_canal_quali); }
   const char *st = pend ? i18n("Abrindo…") : ativo ? i18n("No ar") : "";
