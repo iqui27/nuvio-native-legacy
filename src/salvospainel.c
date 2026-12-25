@@ -637,6 +637,7 @@ static float focoMemoria(void) {
 }
 // Velocidade da rolagem de 2a ordem (anim_mola2): partida macia, como na home.
 static float velY;
+static int spPreparou;      // o ultimo quadro pagou uma copia da abertura
 static Uint32 spTeclaEm;   // a ultima tecla dentro do painel
 // A seta alem da ponta (spainel_evento): o que tem o foco cede e volta. So no desenho.
 static AnimBorda bordaX, bordaY;
@@ -4883,6 +4884,11 @@ void spainel_atualizar(float dt, Uint32 agora) {
   }
   movAgoraAnt = agora;
   movAgoraTem = 1;
+  // O quadro que pagou a copia da Home, o desfoque ou a folha demora; a mola nao cobra essa
+  // demora, senao a forma pulava de 20 % para 50 % (C9, 25/12).
+  const float dtEntra = spPreparou ? fminf(dt, 1.0f / 60.0f) : dt;
+  if (spPreparou && passoMs > 17u) passoMs = 17u;
+  spPreparou = 0;
   movClock += passoMs;
 
   // "Abrir" das acoes em linha (D2-05): o mesmo que o OK curto no cartao.
@@ -5022,7 +5028,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
     entradaP = valor06(movPainel, movClock);
     entradaV = 0.0f;
   } else if (aberto) {
-    entradaP = mov_mola_assenta(&entradaV, entradaP, 1.0f, dt, MOV_FOLHA);
+    entradaP = mov_mola_assenta(&entradaV, entradaP, 1.0f, dtEntra, MOV_FOLHA);
     if (morfSense && entradaP == 1.0f && entradaV == 0.0f) morfSense = 0;
   } else entradaP = mov_mola_assenta(&entradaV, entradaP, 0.0f, dt, MOV_SAIR);
   entrada = anim_clamp(entradaP, 0.0f, 1.0f);
@@ -7618,6 +7624,21 @@ static int copiaLimpa;   // 1 = o veu do Solido entra na passada que desenha a c
 // alguem mexe nela. Eram 38 ms por quadro na TCL (25/12).
 static int fechaOk;
 void spainel_entrada_fora(void) { fechaOk = 0; }
+// A FOLHA PRONTA. Durante a abertura nada dentro do painel se mexe, mas sombra, vidro e
+// conteudo eram pintados de novo a cada quadro: 23 ms por quadro na C9 e 27 na TCL, um
+// quadro sim outro nao perdido (25/12). O painel e pintado uma vez no lugar final, copiado
+// da tela, e a abertura leva so essa imagem: o deslize a carrega, e o crescer a partir da ilha
+// abre uma janela sobre ela (o conteudo aparece no lugar, como antes). Tecla, troca de aba ou outra altura no meio
+// voltam ao desenho vivo, que esta na mesma pose.
+static GfxMini folha;
+static int folhaOk, folhaUso, folhaPintando, folhaDesligada, folhaAba, folhaVid, folhasUsadas;
+static float folhaH;
+static unsigned folhaCtx;
+static Uint32 folhaTecla, folhaQuando;
+static int fundoViajando;      // a tela tem so a copia da Home: da para pinta-la de novo
+void spainel_folha_teste(int ligada) { folhaDesligada = !ligada; }
+int  spainel_na_folha(void) { return folhaUso; }
+int  spainel_n_folhas(void) { return folhasUsadas; }
 static float copiaVeu(void) {
   if (copiaLimpa) return SP_VEU_SOLIDO * spVeuFator();
   return viagemVidro == 2 ? SP_VEU_VIDRO * spVeuFator() : 0.0f;
@@ -7701,7 +7722,7 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     motivo = "tempo";
   }
   if (parado && !pronto && !motivo[0]) motivo = "abertura";
-  viagemVidro = 0;
+  viagemVidro = fundoViajando = 0;
   if (!aberto || !podeParar || copiaPreta || painelAmigos()) viagemOk = 0;
   // Chegou: a copia da viagem serve como esta.
   if (parado && !pronto && viagemOk && viagemGer == gfx_snap_geracao() && viagemRev == rev && motivo[0] == 'a') {
@@ -7714,7 +7735,7 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
   pisoNaTela = 0; fundoVazado = 0;
   fundoParado = parado;
   if (!parado) pisoPronto = 0;
-  if (!aberto && entrada < 0.002f) gfx_piso_liberar();
+  if (!aberto && entrada < 0.002f) { gfx_piso_liberar(); gfx_mini_liberar(&folha); folhaOk = 0; }
   // No modo Vidro com desfoque o snap guarda o fundo limpo (sem veu assado): o blur do miolo
   // sai dele e o veu entra em desenharPainel, igual com podeParar=0/1.
   veuNoFundo = parado && assado;
@@ -7759,13 +7780,17 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
       viagemFaltou = tex_n_falta != faltas0;
       viagemGer = gfx_snap_geracao(); viagemRev = rev;
       vale = viagemOk = !copiaPreta;
+      spPreparou = 1;
     }
     if (vale) {
       copiaLimpa = assado;
       // Sem o desfoque desta copia na mao, ela sai limpa e desenharPainel o tira da tela.
       if (!assado) viagemVidro = blurGeracao == viagemGer && gfx_modal_blur_manter() ? 2 : 1;
       veuNoFundo = assado || viagemVidro == 2;
-      fundoCopia();
+      fundoVazado = veuNoFundo && painelMiolo(&fundoMiolo, vid, 1);
+      for (int k = 0; fundoVazado && k < foraN(&fundoMiolo); k++) { foraRecorte(&fundoMiolo, k); fundoCopia(); }
+      if (fundoVazado) foraFim(&fundoMiolo); else fundoCopia();
+      fundoViajando = 1;
       return;
     }
   }
@@ -9093,9 +9118,27 @@ static void painelSolido(GfxRect p, float raioPx, float a) {
 static void desenharCorpo(float xp, float x, float a, Uint32 agora);
 // O retangulo que o painel cobre por inteiro. O Vidro so e opaco com o desfoque; so com o
 // buffer em 1x ou 2x as faixas encostam sem sobra nem falta.
+static GfxRect formaMorf(float *raioPx) {
+  GfxRect o = (morfSense || aberto || !destinoOk) ? origem : destino, f;
+  float e = entradaP < 0.0f ? 0.0f : entradaP, rIni = o.h * 0.5f;
+  f.x = o.x + (SP_X - o.x) * e;  f.y = o.y + (SP_Y - o.y) * e;
+  f.w = o.w + (SP_W - o.w) * e;  f.h = o.h + (spAltura() - o.h) * e;
+  *raioPx = rIni + ((painelAmigos() ? NV_R_ISLAND : SP_RAIO) - rIni) * (e > 1.0f ? 1.0f : e);
+  return f;
+}
+static float formaAlfa(void) { return entrada > 0.08f ? 1.0f : entrada / 0.08f; }
+static int folhaServe(void);
 static int painelMiolo(GfxRect *m, int vid, int temBlur) {
   float esc = gfx_px_por_unidade(), rec = ceilf(SP_RAIO * 0.3f) + 2.0f;
   memset(m, 0, sizeof *m);
+  if (!pisoDesligado && deIlha && folhaServe() && formaAlfa() >= 1.0f && NV_LAYOUT_REAL_W == NV_TELA_W && (esc == 1.0f || esc == 2.0f)) {
+    float r; const GfxRect f = formaMorf(&r);
+    rec = ceilf(fminf(r, f.h * 0.5f) * 0.3f) + 2.0f;
+    float x0 = ceilf(f.x) + rec, y0 = ceilf(f.y) + rec, x1 = floorf(f.x + f.w) - rec, y1 = floorf(f.y + f.h) - rec;
+    if (x1 - x0 < 64.0f || y1 - y0 < 64.0f) return 0;
+    *m = (GfxRect){ x0, y0, x1 - x0, y1 - y0 };
+    return 1;
+  }
   if (pisoDesligado || !fundoParado || entrada < 0.999f || morfOn || painelAmigos() || spAltura() < 4.0f * SP_RAIO ||
       NV_LAYOUT_REAL_W != NV_TELA_W || (esc != 1.0f && esc != 2.0f) ||
       (vid && (!temBlur || !ajustes_vidro_fosco()))) return 0;
@@ -9135,7 +9178,7 @@ static void spSombra(GfxRect p, float raio, float a, int vid, GfxRect vazio) {
   const float dy = 20.0f, blur = 60.0f, ar = 1.5f * blur;
   float as = anim_clamp(a, 0.0f, 1.0f), esc = gfx_px_por_unidade();
   unsigned cor = (unsigned)(102.0f * as);
-  int liso = vid && vazio.w <= 0.0f && (esc == 1.0f || esc == 2.0f) && NV_LAYOUT_REAL_W == NV_TELA_W &&
+  int liso = (vid || folhaUso) && vazio.w <= 0.0f && (esc == 1.0f || esc == 2.0f) && NV_LAYOUT_REAL_W == NV_TELA_W &&
              gfx_escala() == 1.0f && p.w > 2.0f * ar + 8.0f && p.h > 2.0f * ar + 8.0f && !gfx_efeitos_minimos();
   if (liso) {
     float x0 = ceilf(p.x + ar), y0 = ceilf(p.y + dy + ar);
@@ -9143,10 +9186,41 @@ static void spSombra(GfxRect p, float raio, float a, int vid, GfxRect vazio) {
   }
   for (int k = 0; k < foraN(&vazio); k++) {
     foraRecorte(&vazio, k);
-    gfx_sombra_caixa_sob(p, raio, 0.0f, dy, blur, cor, vid ? 0.0f : a);
+    gfx_sombra_caixa_sob(p, raio, 0.0f, dy, blur, cor, vid || folhaUso ? 0.0f : a);
   }
   foraFim(&vazio);
   if (liso) gfx_cor(vazio, 0.0f, 0.0f, 0.0f, 0.0f, (float)cor / 255.0f);
+}
+static void desenharPainel(Uint32 agora);
+static GfxRect folhaLugar(void) { return (GfxRect){ SP_X, SP_Y, SP_W, ceilf(spAltura()) }; }
+static int folhaCabe(void) {
+  return !folhaDesligada && !folhaPintando && aberto && !morfSense && !painelAmigos() && !pop &&
+         !(entradaP == 1.0f && entradaV == 0.0f) &&   // ate a mola parar: passando do ponto a forma ainda anda
+        
+         !tecladoPara && !corpoAntTem && trocaT >= 1.0f && trocaX == 0.0f;
+}
+static int folhaServe(void) {
+  return folhaOk && folhaCabe() && folhaAba == aba && folhaTecla == spTeclaEm && folhaCtx == gfx_ctx_geracao() &&
+         folhaVid == (ajustes_vidro() != 0) && fabsf(folhaH - spAltura()) < 0.01f;
+}
+// 1 = o painel deste quadro e a folha pronta. Pinta-a na primeira vez que der.
+static int folhaPronta(Uint32 agora, int vid, GLuint blurTex) {
+  if (folhaDesligada) return 0;
+  if (folhaOk) return folhaOk = folhaServe();
+  // Perdida a vez, trocar no meio nao paga.
+  if (!folhaCabe() || !fundoViajando || entrada > 0.6f || (vid && (!blurTex || !ajustes_vidro_fosco()))) return 0;
+  const float e = entrada, ep = entradaP;
+  entrada = entradaP = 1.0f; folhaPintando = 1; folhaOk = 0;
+  desenharPainel(agora);
+  entrada = e; entradaP = ep; folhaPintando = 0;
+  gfx_sem_recorte();
+  if (folhaOk) folhaOk = gfx_folha_copiar(&folha, folhaLugar(), 1);
+  fundoCopia();
+  folhaAba = aba; folhaVid = vid; folhaTecla = spTeclaEm; folhaH = spAltura();
+  folhaCtx = gfx_ctx_geracao(); folhaQuando = SDL_GetTicks();
+  folhasUsadas += folhaOk;
+  spPreparou = 1;
+  return folhaOk;
 }
 static void desenharPainel(Uint32 agora) {
   float a = entrada, vf = spVeuFator(), x, xp, al = trocaEntra();
@@ -9161,18 +9235,15 @@ static void desenharPainel(Uint32 agora) {
   spPont = 0;
   if (corpoAnt.tex && (trocaMs >= 1000.0f || entrada < 0.2f)) corpoAntSoltar();
   if (entrada < 0.002f && vf < 0.002f) return;
-  spPont = entrada > 0.999f && trocaT >= 0.999f && spPontVale();
+  spPont = !folhaPintando && entrada > 0.999f && trocaT >= 0.999f && spPontVale();
 
   // B0-M1.3: deslocamento +64->0 (0 imediato em movimento reduzido);
   // ou morph a partir da ilha do relogio quando aberto por spainel_abrir_de().
   x = spPainelDx();
   if (deIlha) {
-    GfxRect o = (morfSense || aberto || !destinoOk) ? origem : destino;
-    float e = entradaP < 0.0f ? 0.0f : entradaP;
-    float rFim = raioPainel, rIni = o.h * 0.5f, ec = e > 1.0f ? 1.0f : e;
-    forma.x = o.x + (SP_X - o.x) * e;  forma.y = o.y + (SP_Y - o.y) * e;
-    forma.w = o.w + (SP_W - o.w) * e;  forma.h = o.h + (spAltura() - o.h) * e;
-    raioForma = forma.h > 1.0f ? (rIni + (rFim - rIni) * ec) / forma.h : 0.0f;
+    float rf;
+    forma = formaMorf(&rf);
+    raioForma = forma.h > 1.0f ? rf / forma.h : 0.0f;
     if (raioForma > 0.5f) raioForma = 0.5f;
     x = 0.0f;
     a = morfSense ? (entrada - .14f) / .83f : (entrada - 0.45f) / 0.55f;
@@ -9181,6 +9252,7 @@ static void desenharPainel(Uint32 agora) {
     morfR = forma;
   }
 
+  if (folhaPintando) raioForma = 0.0f;   // a janela da folha faz os cantos e o fio
   const GfxRect caixa = deIlha ? forma : (GfxRect){ SP_X + x, SP_Y, SP_W, spAltura() };
   const SpPiso piso = pisoAgora(caixa, raioForma, vf, vid);
   int noPiso = pisoNaTela && !memcmp(&piso, &pisoChave, sizeof piso);
@@ -9210,6 +9282,7 @@ static void desenharPainel(Uint32 agora) {
     }
   }
   fundoVazado = 0;
+  const int pronta = folhaUso = folhaPronta(agora, vid, blurTex);
 
   // MATERIAL: no Vidro a Home fica nitida sob um veu de 45 % e so o miolo do
   // painel usa o blur compartilhado do modal. A Home continua congelada no snap,
@@ -9239,7 +9312,7 @@ static void desenharPainel(Uint32 agora) {
   }
   gfx_vidro_cobrir();
   if (entrada < 0.002f) return;
-  if (aberto) ponteiro_camada();
+  if (aberto && !folhaPintando) ponteiro_camada();
 
   // Painel flutuante escuro e neutro; o veu separa a camada do conteudo sem
   // uma luz decorativa colorida competindo com posters e selos.
@@ -9249,13 +9322,29 @@ static void desenharPainel(Uint32 agora) {
     else { amigosFolha(painel, raioForma, deIlha ? entrada : a); pisoGuardar(&piso); }
   } else { GfxRect p = { SP_X + x, SP_Y, SP_W, spAltura() };
     float as = a;
-    if (deIlha) { p = forma; as = entrada > 0.08f ? 1.0f : entrada / 0.08f; }
+    if (deIlha) { p = forma; as = formaAlfa(); }
     if (noPiso) { if (vid) gfx_vidro_registrar(p); }
     else {
     // O PAINEL E UMA ILHA (Glass UI, mockup tela 3), no material da folha de
     // Fontes: sombra curta, miolo de vidro ou solido e uma luz larga e fraca
     // no canto de cima. Sem aro decorativo; o traco fino so separa a ilha.
     spSombra(p, raioPainel, as, vid, miolo);
+    if (pronta) {
+      // O veu do Sense nao anda enquanto a imagem dele esta parada: senao saltaria na troca.
+      const Uint32 t = SDL_GetTicks();
+      gfx_sense_relogio_segurar(t - folhaQuando);
+      folhaQuando = t;
+      if (vid) gfx_vidro_registrar(p);
+      GfxRect lugar = folhaLugar();
+      lugar.x += x;
+      gfx_folha_desenhar(&folha, p, lugar, raioForma * p.h, deIlha ? a : 1.0f, as);
+      for (int k = 0; k < foraN(&miolo); k++) {
+        foraRecorte(&miolo, k);
+        gfx_anel(p, raioForma, 1.0f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * as);
+      }
+      foraFim(&miolo);
+      return;
+    }
     if (vid) {
       if (blurTex) {
         GLuint antFonte = gfx_vidro_fonte_fixa(blurTex);
@@ -9272,7 +9361,7 @@ static void desenharPainel(Uint32 agora) {
     // e $glass-seg nos dois materiais; no vidro quem enche e $glass-modal sobre
     // o fundo desfocado.
     if (!vid) painelSolido(p, raioForma * p.h, as);
-    gfx_anel(p, raioForma, 1.0f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * as);
+    if (!folhaPintando) gfx_anel(p, raioForma, 1.0f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * as);
     pisoGuardar(&piso);
     }
     /* VEU DE SEDA: 760x300 no topo, so na aba Sense (D1-07, D8-*). As outras
@@ -9285,6 +9374,7 @@ static void desenharPainel(Uint32 agora) {
     if (morfSense) gfx_sense_fluxo(p, raioForma*p.h, senseFaseAgora(), 2, as*(1-entrada));
   }
 
+  if (folhaPintando) folhaOk = gfx_folha_copiar(&folha, folhaLugar(), 0);
   if (morfSense && a < .001f) return;
   // Tudo daqui para baixo fica preso ao painel: sem o recorte, a lista rolada
   // desenha por cima do cabecalho e por baixo da borda inferior.
