@@ -294,8 +294,8 @@ static void pmFita(Uint32 agora, float a) {
   int nr, em = focoZ1 == Z1_FITA && hubComFoco();
   float f = foco_vivo(&PM.f, 0, em), x = PF_PAGE_X;
   a *= u;
-  float tw = escreverTokBruta(papelDisplay(), i18n("Diário"), NV_C_GLASS_FG, x, 402.0f + dy, 0, a);
-  if (PM.f.n) escreverTokBruta(papelBodyL(), i18n("OK anda pelo mês"), NV_C_GLASS_FG_88, x + tw + 22.0f, 416.0f + dy, 0, a * (.35f + .65f * f));
+  float tw = escreverTokBruta(papelDisplay(), i18n("Diário"), NV_C_GLASS_FG, x, 392.0f + dy, 0, a);
+  if (PM.f.n) escreverTokBruta(papelBodyL(), i18n("OK anda pelo mês"), NV_C_GLASS_FG_88, x + tw + 22.0f, 406.0f + dy, 0, a * (.35f + .65f * f));
   if (!PM.f.n) {
     // Sem nada ainda: o mes inteiro apagado, com hoje mais alto.
     int carrega = skeletonAtivo(agora), hoje = 0, ano, mes;
@@ -305,7 +305,7 @@ static void pmFita(Uint32 agora, float a) {
     for (int d = 1; d <= PM.f.dias; d++, x += pw + vao) {
       int h = d == hoje && !carrega;
       GfxRect r = { x - (h ? 14 : 0), 500.0f - (h ? 26 : 0) + dy, pw + (h ? 28 : 0), 112.0f + (h ? 26 : 0) };
-      corTok(r, 8.0f / r.w, h ? (ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON) : ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * k);
+      corTok(r, 8.0f / r.h, h ? (ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON) : ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * k);
       if (h) {
         const char *s = i18n("Hoje");
         escreverTokBruta(papelCap(), s, NV_C_GLASS_FG, r.x + (r.w - (float)txt_largura_familia(papelCap(), s, txt_fonte_interface())) * .5f, 624.0f + dy, 0, a);
@@ -359,10 +359,10 @@ static void pmPlaca(GfxRect r, float f, float a) {
 static void pmFace(GfxRect r, const char *url, float a) {
   GLuint t = url && url[0] ? tex_obter_larg(url, r.w) : 0;
   float k = url && url[0] ? arte_chega(url, t != 0, SDL_GetTicks()) : 0;
-  corTok(r, 14.0f / r.w, NV_C_SOLID_INFO, a);
+  corTok(r, 14.0f / r.h, NV_C_SOLID_INFO, a);
   if (!t) return;
   gfx_tex_aspect_atual = tex_aspecto(url);
-  gfx_rect(r, t, GFX_VITRINE, 0, .3f, 0, 14.0f / r.w, 0, 0, 0, a * k);
+  gfx_rect(r, t, GFX_VITRINE, 0, .3f, 0, 14.0f / r.h, 0, 0, 0, a * k);
   gfx_tex_aspect_atual = 0;
 }
 
@@ -471,6 +471,27 @@ static void pmTitulo(const char *pagina, const char *frase, const char *apoio, f
   escreverTokBruta(papelTitle(), apoio, NV_C_GLASS_FG_66, PF_PAGE_X, 196.0f + dy, 1480.0f, a * u);
 }
 
+// Rosto cheio: a foto, ou a cor da pessoa com a inicial.
+static void pmRosto(GfxRect r, int cor, const char *url, const char *nome, float a) {
+  GLuint t = url && url[0] ? tex_obter_larg(url, r.w) : 0;
+  uint32_t c = corDoPerfil(cor);
+  gfx_rect(r, 0, GFX_DISCO, 0, 0, 0, 0, GFX_TOK_RGB(c), a);
+  gfx_rect(r, 0, GFX_BRILHO_TOPO, 0, 1, 0, .5f, 1, 1, 1, .14f * a);
+  if (t) {
+    gfx_tex_aspect_atual = tex_aspecto(url);
+    gfx_rect(r, t, GFX_AVATAR, 0, 0, 0, 0, 1, 1, 1, a);
+    gfx_tex_aspect_atual = 0;
+    return;
+  }
+  char ini[8] = "";
+  size_t k = nome && nome[0] ? 1 : 0;
+  while (k && k < 4 && ((unsigned char)nome[k] & 0xC0u) == 0x80u) k++;
+  snprintf(ini, sizeof ini, "%.*s", (int)k, nome ? nome : "");
+  int grande = r.w > 120;
+  TxtLinha l = txt_linha_bruta(grande ? papelMetric() : papelTitle(), ini, 255, 255, 255, 255);
+  if (l.tex) txt_desenhar_alpha(l, r.x + (r.w - (float)l.w) * .5f, r.y + (r.h - (float)l.h) * .5f, a);
+}
+
 static void ptrPmModo(int m, int b) { (void)b; focoZ2 = Z2_HORA; horaModo = m; }
 static void ptrPmSono(int i, int b) { (void)b; sonoIdx = i; sonoPedido = sobreDados.sonos[i]; pedirSono = 1; ponteiro_ocultar(); }
 
@@ -532,9 +553,9 @@ static void pmCores(float y, float a) {
     int agoraM = m == hoje;
     GfxRect r = { x, y + 52.0f - (agoraM ? 14 : 0), 84.0f, 118.0f + (agoraM ? 14 : 0) };
     if (c) {
-      gfx_cor(r, 14.0f / r.w, (float)((c >> 16) & 255) / 255, (float)((c >> 8) & 255) / 255, (float)(c & 255) / 255, a);
-      gfx_rect(r, 0, GFX_BRILHO_TOPO, 0, 1, 0, 14.0f / r.w, 1, 1, 1, .10f * a);
-    } else corTok(r, 14.0f / r.w, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+      gfx_cor(r, 14.0f / r.h, (float)((c >> 16) & 255) / 255, (float)((c >> 8) & 255) / 255, (float)(c & 255) / 255, a);
+      gfx_rect(r, 0, GFX_BRILHO_TOPO, 0, 1, 0, 14.0f / r.h, 1, 1, 1, .10f * a);
+    } else corTok(r, 14.0f / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
     const char *s = idioma_mes_curto(idi, m - 1);
     escreverTokBruta(papelCap(), s, agoraM ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, x + (84.0f - (float)txt_largura_familia(papelCap(), s, txt_fonte_interface())) * .5f, y + 184.0f, 0, a);
   }
@@ -573,7 +594,7 @@ static void pmSobre(float a) {
   if (!np) txt_bloco_corta_bruto(papelBody(), i18n("Sessões confirmadas com outros perfis da casa aparecem aqui."), GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, 504.0f, 28.0f, a * u * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
   for (int i = 0; i < np; i++, y += 96.0f) {
     const PerfilParceiro *p = &sobreDados.parceiros[i];
-    desenharAvatarDisco((GfxRect){ x, y, 72.0f, 72.0f }, p->perfil + 1, "", p->nome, 0, a * u);
+    pmRosto((GfxRect){ x, y, 72.0f, 72.0f }, p->perfil + 1, "", p->nome, a * u);
     escreverTokBruta(papelTitle(), p->nome, NV_C_GLASS_FG, x + 92.0f, y + 6.0f, 400.0f, a * u);
     if (p->sessoes == 1) snprintf(s, sizeof s, "%s", i18n("1 sessão"));
     else snprintf(s, sizeof s, i18n("%d sessões"), p->sessoes);
@@ -647,7 +668,11 @@ static void pmMapa(float a) {
   int q = mapaDados.decadaQtd[mapaDecIdx], ano = CQD_DECADA_INI + mapaDecIdx * 10;
   assegurarSobre();
   if (mapaTot == 1) snprintf(s, sizeof s, "%s", i18n("1 título")); else snprintf(s, sizeof s, i18n("%d títulos"), mapaTot);
-  snprintf(apoio, sizeof apoio, i18n("%d décadas · %d países · %d idiomas"), mapaDados.decadas, mapaDados.paises, mapaDados.idiomas);
+  { const int N[3] = { mapaDados.decadas, mapaDados.paises, mapaDados.idiomas };
+    static const char *const ROT[3] = { "décadas", "países", "idiomas" };
+    apoio[0] = 0;
+    for (int i = 0; i < 3; i++)          // so o que a TV sabe contar
+      if (N[i] > 1) snprintf(apoio + strlen(apoio), sizeof apoio - strlen(apoio), "%s%d %s", apoio[0] ? " · " : "", N[i], i18n(ROT[i])); }
   pmTitulo(i18n("Mapa de Descobertas"), s, apoio, a);
   for (int passe = 0; passe < 2; passe++)
     for (int k = 0; k < CQD_DECADAS; k++) {
@@ -733,7 +758,7 @@ static void pmAmigosTela(float a) {
     u = pmChega(2 + (i < 4 ? i : 4) / 2, &dy);
     GfxRect r = { cx - d * .5f, cy - d * .5f + dy, d, d };
     if (f > .01f) gfx_sombra_caixa_sob(r, d * .5f, 0, 18, 40, NV_C_FLOW00_SHADOW, a * u * f);
-    if (p) desenharAvatarDisco(r, i + 2, p->avatar, p->nome, 1, a * u);
+    if (p) pmRosto(r, i + 2, p->avatar, p->nome, a * u);
     else {
       corTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * u);
       gfx_icone((GfxRect){ cx - 26.0f, cy - 26.0f + dy, 52.0f, 52.0f }, "aj_plus", GFX_TOK_RGB(NV_C_GLASS_FG), a * u);

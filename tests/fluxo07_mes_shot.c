@@ -65,7 +65,7 @@ static void mesDaPrancha(void) {
     snprintf(cat[i].poster, sizeof cat[i].poster, "%s/%s-poster.jpg", dir, OBRA[i].arte);
     snprintf(p, sizeof p, "%s/%s-hero.jpg", dir, OBRA[i].arte);
     if (!access(p, R_OK)) snprintf(cat[i].backdrop, sizeof cat[i].backdrop, "%.500s", p);
-    diario_nome_definir(OBRA[i].id, OBRA[i].tit, 2014, cat[i].poster);
+    diario_nome_definir(OBRA[i].id, OBRA[i].tit, (const int[]){ 2001, 2022, 1994, 2014, 2022, 2022, 2016, 2017, 2022, 2023, 2023, 2024 }[i], cat[i].poster);
   }
   cat_definir_tudo(cat, 12, NULL, 0);
   int ep[12] = { 0 };
@@ -79,13 +79,13 @@ static void mesDaPrancha(void) {
       d.episodio = OBRA[o].serie ? ++ep[o] : 0;
       d.quando = RELOGIO_FIXO - (28 - MES[i].dia) * 86400 - 14400 + k * 3600 + (long long)(i % 3) * 600;
       d.hora = (short)(((MES[i].dia + 0) % 7) * 24 + 16 + k);
-      d.nota10 = i % 3 ? 9 : 0;
+      d.nota10 = o == 8 || o == 3 ? 0 : 9;
       d.durSeg = OBRA[o].serie ? 2940 : 9960;
       d.cor = 0x3355AAu + 0x100u * (unsigned)i * 7;
       d.origem = DIARIO_ORIG_PLAYER;
       if (o == 11) d.tags = 1u << DIARIO_TAG_VISUAL | 1u << DIARIO_TAG_TRILHA;
       if (o == 8 && MES[i].dia == 19 && k == 1) { d.flags = DIARIO_F_DORMIU; d.dormiuSeg = 2040; d.nota10 = 0; }
-      if (o == 8) d.comPerfis = 2;
+      if (o == 8) { d.comPerfis = 2; d.flags |= DIARIO_F_JUNTOS; }
       assert(diario_adicionar(0, &d) == 1);
     }
   }
@@ -183,7 +183,7 @@ int main(int argc, char **argv) {
   tecla(SDLK_RETURN); espera("nota:9"); foto_("nota-viagem", 3); foto_("nota", 60);
   tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); foto_("nota-tags", 20);
   DiarioEntrada e;
-  assert(diario_entrada(0, diario_n(0) - 5, &e) && e.tags == (1u << 0 | 1u << 1 | 1u << 2));
+  assert(diario_entrada(0, diario_n(0) - 5, &e) && !strcmp(e.id, "tt15239678") && e.tags == (1u << 0 | 1u << 1 | 1u << 2));
   tecla(SDLK_ESCAPE); foto_("diario-volta", 40);
   tecla(SDLK_UP); foto_("diario-filtros", 1); tecla(SDLK_RIGHT); espera("diario:filtro:filmes"); foto_("diario-filmes", 60);
   tecla(SDLK_LEFT); tecla(SDLK_DOWN);

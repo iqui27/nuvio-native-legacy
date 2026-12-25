@@ -24,7 +24,7 @@
 #define FITA_MAX     160          // cartazes de um mes; acima disso ficam os mais novos
 #define FITA_X        96.0f
 #define FITA_W      1728.0f
-#define FITA_HUB_Y   476.0f       // topo do cartaz no Perfil
+#define FITA_HUB_Y   484.0f       // topo do cartaz no Perfil
 #define FITA_HUB_PW   92.0f
 #define FITA_DIA_Y   968.0f       // pe do cartaz no Diario
 

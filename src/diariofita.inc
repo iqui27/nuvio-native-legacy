@@ -486,7 +486,7 @@ static void dfVazioDesenhar(float a, int ptr) {
   float vao = 12.0f, w = (FITA_W - vao * (float)(D.f.dias - 1)) / (float)D.f.dias;
   for (int d = 1; d <= D.f.dias; d++, x += w + vao) {
     int h = d == hoje;
-    corTok((GfxRect){ x - (h ? 6 : 0), 380.0f - (h ? 18 : 0), w + (h ? 12 : 0), 112.0f + (h ? 18 : 0) }, 8.0f / (w + (h ? 12 : 0)),
+    corTok((GfxRect){ x - (h ? 6 : 0), 380.0f - (h ? 18 : 0), w + (h ? 12 : 0), 112.0f + (h ? 18 : 0) }, 8.0f / (112.0f + (h ? 18 : 0)),
            h ? (ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON) : ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
   }
   x = FITA_X;
@@ -526,11 +526,11 @@ static void dfNota(float v, float a, int ptr) {
     float f = foco_vivo(&S.notaLinha, n, em), h = 24.0f + 6.4f * (float)n;
     h += (96.0f - h) * f;
     GfxRect r = { x + 84.0f * (float)n, 472.0f - h, 72.0f, h };
-    float raio = 12.0f / fminf(r.w, r.h);
+    float raio = 12.0f / r.h;
     if (raio > .5f) raio = .5f;
     if (n < topo) gfx_cor(r, raio, GFX_TOK_RGB(NV_C_STATUS_YELLOW), (.42f + .05f * (float)n) * k * (1 - f));
     else corTok(r, raio, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, k * (1 - f));
-    if (f > .005f) gfx_cor(r, 16.0f / 72.0f, ar, ag, ab, k * f);
+    if (f > .005f) gfx_cor(r, 16.0f / r.h, ar, ag, ab, k * f);
     if (n == topo || em || !n || n == 10) {
       snprintf(num, sizeof num, "%d", n);
       TxtEstilo e = em ? papelDisplay() : papelBodyL();
