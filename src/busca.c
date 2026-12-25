@@ -2445,7 +2445,7 @@ static void buNeutro(GfxRect r, float raioPx, float vidA, float a) {
   const float g = gfx_opacidade_grupo;
   gfx_opacidade_grupo = g * a;
   // Solido na TV: o tom do Spotlight; o de Ajustes sumia no fundo escuro desta tela.
-  if (layout_tv_ativo() && !ajustes_vidro()) gfx_cor(r, raioPx / r.h, .141f, .149f, .173f, 1.0f);
+  if (layout_tv_ativo() && !ajustes_vidro()) gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(NV_C_SOLID_CHIP), 1.0f);
   else ajustes_ui_neutro(r, raioPx, vidA);
   gfx_opacidade_grupo = g;
 }
@@ -2952,7 +2952,7 @@ static void desenhaRecentesTv(Uint32 agora, float dy) {
       if (b.h) txt_desenhar_alpha(b, tx, ty + a.h + 2.0f, anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), GFX_TOK_A(NV_C_GLASS_FG_88), f)); }
     if (foc && okPress && !okLongo) {
       float p = anim_clamp((agora - okDesde) / (float)NV_HOLD_MS, 0.0f, 1.0f);
-      if (p > 0.02f) gfx_cor((GfxRect){ r.x + 20.0f, r.y + h - 8.0f, (w - 40.0f) * p, 4.0f }, 0.5f, .953f, .949f, .937f, 0.9f);
+      if (p > 0.02f) gfx_cor((GfxRect){ r.x + 20.0f, r.y + h - 8.0f, (w - 40.0f) * p, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), 0.9f);
     }
     mot_fim(mot);
   }
@@ -3044,7 +3044,7 @@ static void desenhaPessoasTv(int r, float cy, float grupo, Uint32 agora) {
     } else if (pess[q].foto[0] && !tex_falhou(pess[q].foto))
       gfx_esqueleto(av, 0.5f, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, 1.0f);
     else {
-      gfx_cor(av, 0.5f, 0.20f, 0.205f, 0.225f, 1.0f);
+      gfx_cor(av, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_323339), 1.0f);
       gfx_icone((GfxRect){ av.x + d * .3f, av.y + d * .3f, d * .4f, d * .4f }, "aj_user-round", .78f, .79f, .82f, 1);
     }
     { TxtLinha nm = txt_linha_corta(TXT_ILHA_NOME, pess[q].nome, BU_TX, tw);
@@ -3375,7 +3375,7 @@ static void desenhaFundoDireto(int emFbo) {
   // TV (prancha: #2E2110 no canto caindo para #101012): um cinza quase preto por
   // cima baixa a SATURACAO e deixa um resto de cor. So preto apagava o vidro; sem
   // nada a tela inteira ficava da cor do tema.
-  if (layout_tv_ativo()) gfx_cor(area, 0.0f, 0.058f, 0.059f, 0.066f, 0.46f);
+  if (layout_tv_ativo()) gfx_cor(area, 0.0f, GFX_TOK_RGB(NV_C_HOME21_C_0E0F11), 0.46f);
   else gfx_veu_css_base(area, 0, 1.0f, 1.0f, 0.60f, 0.45f);
 }
 static void desenhaFundo(void) {

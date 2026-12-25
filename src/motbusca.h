@@ -96,7 +96,7 @@ static float mot_brilho_s = -1.0f;
 static inline void mot_brilho(GfxRect r, float a) {   // cruza uma vez, so em pilula larga
   static const float p3[3] = { 0.0f, 0.5f, 1.0f };
   float t = (mot_brilho_s - 0.09f) / (NV_MV_BRILHO_MS * 0.001f), m = r.h * 0.22f, meio, q, x;
-  unsigned c[3] = { 0xFFFFFF00u, 0, 0xFFFFFF00u };
+  unsigned c[3] = { NV_C_AC_BRANCO & ~255u, 0, NV_C_AC_BRANCO & ~255u };
   if (mot_brilho_s < 0.0f || t <= 0.0f || t >= 1.0f || r.w <= r.h * 1.4f || anim_politica_reduzida) return;
   x = r.x - 140.0f + anim_suave(t) * (r.w + 260.0f); meio = x + 55.0f;
   q = 0.34f * anim_clamp((meio - r.x - m) / (r.h * 0.9f), 0, 1) * anim_clamp((r.x + r.w - m - meio) / (r.h * 0.9f), 0, 1);

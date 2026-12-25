@@ -171,7 +171,7 @@ static void tvPrevia(float dt) {
 // --- Desenho ------------------------------------------------------------------
 static void tvLadrilho(GfxRect r, float raio, const char *icone, float lado, float a) {
   if (ajustes_vidro()) gfx_cor(r, raio / r.h, 1, 1, 1, .08f * a);
-  else gfx_cor(r, raio / r.h, .141f, .149f, .173f, a);
+  else gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
   if (icone) gfx_icone((GfxRect){ r.x + (r.w - lado) * .5f, r.y + (r.h - lado) * .5f, lado, lado },
                        icone[0] ? icone : "aj_rotate-ccw-clock", .953f, .949f, .937f, .9f * a);
 }
@@ -282,11 +282,11 @@ static void tvLinhaCorpo(int i, float x, float y, float a) {
     float rr = SP_R(NV_R_TILE) / r.h;
     if (gfx_foco_placa(r, rr, f, a)) { /* placa no acento, se o ajuste pedir */ }
     else if (ajustes_vidro()) gfx_cor(r, rr, 1, 1, 1, .12f * f * a);
-    else gfx_cor(r, rr, .17f, .176f, .204f, f * a);
+    else gfx_cor(r, rr, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), f * a);
   }
   if (painel == P_LISTA && i == focoL && okPress && !okLongo && (l->tipo == L_RECENTE || l->tipo == L_LIMPAR)) {
     float p = anim_clamp((SDL_GetTicks() - okDesde) / (float)NV_HOLD_MS, 0.0f, 1.0f);   // solte antes de encher e nao apaga
-    if (p > .02f) gfx_cor((GfxRect){ r.x + SP_R(20), r.y + r.h - SP_R(8), (r.w - SP_R(40)) * p, SP_R(4) }, .5f, .953f, .949f, .937f, .9f * a);
+    if (p > .02f) gfx_cor((GfxRect){ r.x + SP_R(20), r.y + r.h - SP_R(8), (r.w - SP_R(40)) * p, SP_R(4) }, .5f, GFX_TOK_RGB(NV_C_GLASS_FG), .9f * a);
   }
   { // Miniatura e dois textos. O melhor resultado cresce com o teclado aberto.
     float k = l->tipo == L_TOPO ? anim_suave(kbAnim) : 0.0f, h = r.h - 2.0f * pad, w, tx, tw, ty, bloco;
@@ -401,7 +401,7 @@ static void tvPreviaTitulo(const Linha *l, const CatItem *ci, float x, float y, 
     if (ci->progresso > 0 && ci->progresso < 90) {   // quanto ja foi visto, dentro da imagem
       GfxRect t = { r.x + pad, r.y + r.h - SP_R(16), r.w - 2.0f * pad, SP_R(6) };
       gfx_cor(t, .5f, 0, 0, 0, .55f * a);
-      gfx_cor((GfxRect){ t.x, t.y, fmaxf(t.h, t.w * (float)ci->progresso / 100.0f), t.h }, .5f, .953f, .949f, .937f, a);
+      gfx_cor((GfxRect){ t.x, t.y, fmaxf(t.h, t.w * (float)ci->progresso / 100.0f), t.h }, .5f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
     }
     x += pad; w -= 2.0f * pad; y += r.h + SP_R(14);
     y += tvTexto(TV_GRANDE, l->t1, x, y, w, a) + SP_R(4);

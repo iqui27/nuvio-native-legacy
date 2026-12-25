@@ -1995,7 +1995,7 @@ void spot_veu(void) {
   ESCALA_MIN_FIM();
 }
 static void spot_veuCorpo_(void) {
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.0f, 0.0f, 0.01f,
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.0f, 0.0f, 0.0f,
           layout_tv_ativo() ? GFX_TOK_A(ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO) : 0.72f);
   // As dicas do pe da tela ficam direto sobre a arte: a base escurece ate
   // apagar o texto da tela de tras (o titulo de uma fileira da Home cai ali).
@@ -2228,7 +2228,7 @@ static void desenhaTeclado(float dy, float a) {
       const int mot = mot_ini(t, &movTecla[f][c], painel == P_TECLADO && f == kbF && c == kbC ? &motTecla : NULL,
                               NV_MV_FOCO_BOTAO, mot_vizinho(movTecla[f], kbColunas(f), c));
       if (ajustes_vidro()) gfx_cor(t, raio, 1, 1, 1, .07f * a);
-      else gfx_cor(t, raio, .125f, .13f, .153f, a);
+      else gfx_cor(t, raio, GFX_TOK_RGB(NV_C_SOLID_KEY), a);
       if (k > 0.01f && layout_tv_ativo()) {
         mot_brilho_s = painel == P_TECLADO && f == kbF && c == kbC ? motTecla.idade : -1.0f;
         mot_pilula(t, raio * t.h, k * a);
