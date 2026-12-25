@@ -77,7 +77,7 @@ static void pkCartaz(GfxRect r, const char *url, float a) {
   if (k < 1.0f) corTok(r, 14.0f / r.h, NV_C_SOLID_INFO, a);
   if (!t) return;
   gfx_tex_aspect_atual = tex_aspecto(url);
-  gfx_rect(r, t, GFX_ARTE_M6, 0, 0, 0, 14.0f / r.h, 1, 1, 1, a * k);
+  gfx_rect(r, t, GFX_VITRINE, 0, .5f, 0, 14.0f / r.h, 0, 0, 0, a * k);
   gfx_tex_aspect_atual = 0;
 }
 
