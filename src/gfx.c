@@ -1347,10 +1347,12 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "}\n",
 
   // GFX_ARTE — a textura intacta, recortada pelos cantos. Ver a nota em gfx.h.
+  // A leitura vem ANTES do discard: depois dele a derivada do vizinho descartado
+  // e indefinida e a GPU cai no menor mipmap, um ponto da cor media em cada canto.
   "void main(){\n"
+  "  vec4 t = texture2D(uTex, vUv);\n"
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
-  "  vec4 t = texture2D(uTex, vUv);\n"
   // uFoco > 0 = ARTE DE TELA CHEIA COM O VEU DOS AJUSTES NA MESMA PASSADA (so
   // com arte opaca e alfa 1, ver gfx_arte_veu): preto de alfa V(x), V = uFoco
   // no meio, subindo ate uFoco + (1-uFoco)*uPar.x na borda esquerda e
