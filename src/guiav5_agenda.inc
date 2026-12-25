@@ -44,9 +44,9 @@ static float ga_rola(int base, int n) {
   return ga_topo(base, i) + (r - (float)i) * (ga_alt(base) + (ga_grupo(base, i)[0] ? 30.0f : 0.0f));
 }
 static void ga_cabecalho(void) {
-  int a = ga_aba(), fav = !strcmp(screen, "esportes-favoritos"), times = !strcmp(screen, "esportes-times");
+  int a = ga_aba(), vis = !strcmp(screen, "esportes-visibilidade");
   char sub[160] = "";
-  const char *t = i18n(a >= 0 ? "Agenda" : fav ? "Meus times" : times ? "Escolher times" : !strcmp(screen, "esportes-visibilidade") ? "Ligas visíveis" : "Ligas");
+  const char *t = i18n(a >= 0 ? "Agenda" : vis ? "Ligas visíveis" : "Ligas");
   if (a == 0) {
     static const char *const D[7] = {"Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"};
     time_t now = time(NULL); struct tm tm; localtime_r(&now, &tm);
@@ -55,18 +55,16 @@ static void ga_cabecalho(void) {
   else if (a == 2) snprintf(sub, sizeof sub, "%s", i18n("Últimos dias"));
   else if (a == 3) snprintf(sub, sizeof sub, "%s", i18n("Dos esportes que você acompanha"));
   else if (a == 4) snprintf(sub, sizeof sub, "%s", i18n("Canais de esportes da sua lista"));
-  else if (times) { const EspLiga *l = esportes_catalogo_liga(gs_league); snprintf(sub, sizeof sub, "%s", l ? l->nome : ""); }
-  else if (!fav) snprintf(sub, sizeof sub, "%s", gs_sport >= 0 ? i18n(esportes_modalidade(gs_sport)->nome) : i18n("Todos"));
+  else snprintf(sub, sizeof sub, "%s", gs_sport >= 0 ? i18n(esportes_modalidade(gs_sport)->nome) : i18n("Todos"));
   if (gs_so_meus_times && a >= 0 && a < 3) snprintf(sub, sizeof sub, "%s", i18n("Só meus times"));
   float x = 48.0f + gd_tx(GD_PAPEL(40, 700), t, NV_C_TEXT_PRIMARY, 48.0f, 128.0f, 700.0f) + 24.0f;
   gd_tx(GD_PAPEL(22, 400), sub, NV_C_GLASS_FG_88, x, 139.0f, 600.0f);
-  struct { int id, lit, tem; const char *t, *ico; } p[3] = {
+  struct { int id, lit, tem; const char *t, *ico; } p[2] = {
     {2021, query[0] != 0, 1, query[0] ? query : i18n("Buscar"), "aj_search"},
-    {2022, 0, fav, i18n("Escolher times"), "aj_plus"},
     {2002, gs_sem_spoiler() || gs_so_meus_times, 1, i18n("Filtros"), "aj_sliders-horizontal"}};
   float ant = gs_pilula_ico; gs_pilula_ico = 19.0f;
   x = GV_MX + GV_MW;
-  for (int i = 2; i >= 0; i--) {
+  for (int i = 1; i >= 0; i--) {
     if (!p[i].tem) continue;
     float w = fminf(ceilf(gd_larg(GD_BODYL, p[i].t)) + 59.0f, 300.0f);
     x -= w;
@@ -262,21 +260,11 @@ static void ga_previa(int base, int i, int spoiler) {
     ga_textos(a->titulo, a->resumo, i18n("OK abre a notícia."));
   } else {
     gs_cor(q, 24.0f, NV_C_HOME21_C_131417, 1.0f);
-    if (base == 2800) {
-      const EspParticipante *p = esportes_time(gs_team_ids[i]);
-      int n = esportes_favoritos_times();
-      esportesui_logo(p->logo, gs_sport, (GfxRect){GA_X2 + 260.0f, 394.0f, 200.0f, 200.0f});
-      if (n == 1) snprintf(d, sizeof d, "%s", i18n("Você segue 1 time. Os jogos dele aparecem primeiro."));
-      else if (n) snprintf(d, sizeof d, i18n("Você segue %d times. Os jogos deles aparecem primeiro."), n);
-      else snprintf(d, sizeof d, "%s", i18n("Os jogos dos times que você segue aparecem primeiro."));
-      ga_textos(p->nome, d, i18n("OK segue ou deixa de seguir."));
-    } else {
       int k = gs_indices[i], m = esportes_catalogo_modalidade(k), cfg = !strcmp(screen, "esportes-visibilidade");
       const EspLiga *l = esportes_catalogo_liga(k);
       if (l->logo[0]) gs_marca_papel(l->logo, (GfxRect){GA_X2 + 260.0f, 394.0f, 200.0f, 200.0f}, 40.0f, 24.0f, NV_C_QR_PAPER);
       else gd_icone("aj_trophy", GA_X2 + 300.0f, 434.0f, 120.0f, NV_C_GLASS_FG_66);
       ga_textos(l->nome, i18n(esportes_modalidade(m)->nome), i18n(cfg ? "OK mostra ou esconde a liga." : "OK abre a liga."));
-    }
   }
 }
 
@@ -285,13 +273,12 @@ static void ga_meio(TxtEstilo e, const char *t, unsigned cor, float y, float max
   gd_tx(e, t, cor, 960.0f - fminf(gd_larg(e, t), maxw) * 0.5f, y, maxw + 2.0f);
 }
 static void ga_vazio(int base) {
-  int est = gs_empty_state(screen), canais = base == 2700, fav = !strcmp(screen, "esportes-favoritos");
+  int est = gs_empty_state(screen), canais = base == 2700;
   const char *t, *d = NULL;
   struct { int id; const char *t, *i; } b[2] = {{0}};
   if (est > 0) { plrui_anel_solto(960.0f, 540.0f, 34.0f, SDL_GetTicks(), 0.85f); ga_meio(GD_PAPEL(40, 700), i18n("Carregando…"), NV_C_TEXT_PRIMARY, 610.0f, 1200.0f); return; }
   if (est < 0) { t = "Não foi possível atualizar"; d = "Confira a internet e tente de novo."; b[0].id = 2034; b[0].t = "Tentar novamente"; b[0].i = "aj_rotate-cw"; }
   else if (canais) { t = "Nenhum canal de esportes na sua lista"; d = "Procuramos pelo nome e pela categoria dos canais."; b[0].id = 3410; b[0].t = "Gerenciar fontes"; b[0].i = "aj_settings-2"; b[1].id = 3411; b[1].t = "Ver todos os canais"; b[1].i = "aj_layout-grid"; }
-  else if (fav && !esportes_favoritos_times()) { t = "Escolha os times que você segue"; d = "Os jogos deles aparecem aqui e abrem a Agenda."; b[0].id = 2022; b[0].t = "Escolher times"; b[0].i = "aj_star"; }
   else if (gs_so_meus_times && base == 2200) { t = "Nenhum jogo para seus times"; d = "O filtro «Só meus times» está ligado."; b[0].id = 3412; b[0].t = "Mostrar todos os jogos"; b[0].i = "aj_rotate-ccw"; }
   else { t = base == 2600 ? "Nenhuma notícia agora" : base == 2200 ? "Nenhum jogo por aqui" : "Nenhum resultado"; if (query[0]) { b[0].id = 3413; b[0].t = "Limpar busca"; b[0].i = "aj_x"; } }
   gd_icone(est < 0 ? "aj_wifi-off" : canais ? "aj_tv" : base == 2600 ? "aj_scroll-text" : "aj_calendar", 924.0f, 498.0f, 72.0f, NV_C_GLASS_FG_66);
@@ -323,11 +310,14 @@ static void ga_artigo(void) {
   gj_btn(2020, i18n("Voltar às notícias"), "aj_arrow-left", 96.0f, fminf(y, 960.0f));
 }
 
+#include "guiav5_times.inc"
+
 /* --- a pagina ------------------------------------------------------------------ */
 static void ga_pagina(void) {
   static int visto;
   static char pagina[48];
   if (!strcmp(screen, "esportes-artigo")) { ga_artigo(); return; }
+  if (gt_pagina()) { gt_desenhar(); return; }
   int n = 0, base = gs_lista_base(&n), spoiler = gs_sem_spoiler(), vis = gs_lista_lin();
   gs_pager(n, vis);
   if (strcmp(pagina, screen)) { snprintf(pagina, sizeof pagina, "%s", screen); visto = gs_page; }
@@ -358,11 +348,7 @@ static void ga_pagina(void) {
       if (base == 2200) ga_jogo(&gs_games[i], id, r, spoiler);
       else if (base == 2700) ga_canal(i, id, r);
       else if (base == 2600) ga_noticia(i, id, r);
-      else if (base == 2800) {
-        const EspParticipante *t = esportes_time(gs_team_ids[i]);
-        EspEvento e = gs_team_event(gs_team_ids[i]);
-        ga_marca(id, t->logo, gs_sport < 0 ? 0 : gs_sport, t->nome, NULL, 1, esportes_segue_time(&e, 0), r);
-      } else {
+      else {
         int k = gs_indices[i], m = esportes_catalogo_modalidade(k), cfg = !strcmp(screen, "esportes-visibilidade");
         const EspLiga *l = esportes_catalogo_liga(k);
         ga_marca(id, l->logo, -1, l->nome, i18n(esportes_modalidade(m)->nome), cfg, cfg && esportes_liga_habilitada(m, l->id), r);
@@ -395,6 +381,7 @@ static int ga_ativar(void) {
 /* Abas trocam na hora com ESQUERDA e DIREITA; BAIXO entra na lista. */
 static int ga_seta(SDL_Keycode k) {
   int a = ga_aba();
+  if (gt_seta(k)) return 1;
   if (a < 0) return 0;
   /* Entrar nas abas cai sempre na aberta, nao na mais proxima. */
   if ((k == SDLK_DOWN && (focus == 2002 || focus == 2021)) || (k == SDLK_UP && (focus == 2034 || (focus >= 3410 && focus <= 3413)))) { focus = GA_ABA + a; return 1; }

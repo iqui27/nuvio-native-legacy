@@ -1805,7 +1805,7 @@ static int gd_folha_ajuste(const char *s){
     ||(!strncmp(s,"epg-",4)&&strcmp(s,"epg-saude")));
 }
 static int gd_folha_ilha(const char *s){
-  return gd_folha_ajuste(s)||!strcmp(s,"opcoes")||!strcmp(s,"canal-opcoes")||!strcmp(s,"vincular-epg")
+  return !strcmp(s,"dvr-lista")||gd_folha_ajuste(s)||!strcmp(s,"opcoes")||!strcmp(s,"canal-opcoes")||!strcmp(s,"vincular-epg")
     ||!strcmp(s,"epg-saude")||!strcmp(s,"busca-tv")||!strcmp(s,"edremoto-tv")
     ||!strcmp(s,"parental-pin");
 }

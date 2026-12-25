@@ -777,6 +777,7 @@ static void gv_event_mv_baixo(int n) {
   while (n-- > 0) if (!mv_event_arrow(SDLK_DOWN)) focus = 900 + (npicks > 1);
 }
 static void semear_multiview(int ntelas) {
+  mv_fixture_arte = 1;
   /* Canais e numeros das pranchas M-01..M-06. */
   static const char *const ch_id[4] = {"c101", "c102", "c111", "c106"};
   static const char *const ch_nome[4] = {"HBO HD", "Sky Sports", "ESPN", "SporTV"};
@@ -1572,7 +1573,7 @@ int main(int argc, char **argv) {
     gv_event(SDLK_DOWN, 0);
     gv_event(SDLK_DOWN, 0);
     captura_guia(w, dir, "D-01", 45);
-    assert(focus == 2920);
+    assert(focus == 2910);
     dvr_aberto = 0;
   }
   /* So pelo nome: sete agendamentos encerrados acima do que esta gravando. O
@@ -1592,8 +1593,8 @@ int main(int argc, char **argv) {
     captura_guia(w, dir, "D-01-encerrados", 90);
     assert(focus == 2907);
     printf("D-01-encerrados linha y %.0f..%.0f folha ate %.0f\n", dvr_item_y[7] - dvr_scroll,
-           dvr_item_y[7] + dvr_item_h[7] - dvr_scroll, GD_ILHA_Y + (float)GV_DVR_D1_H);
-    assert(dvr_item_y[7] + dvr_item_h[7] - dvr_scroll <= GD_ILHA_Y + (float)GV_DVR_D1_H);
+           dvr_item_y[7] + dvr_item_h[7] - dvr_scroll, GD_FUNDO);
+    assert(dvr_item_y[7] + dvr_item_h[7] - dvr_scroll <= GD_FUNDO);
     dvr_aberto = 0;
   }
   if (quer("D-01-confirm")) {

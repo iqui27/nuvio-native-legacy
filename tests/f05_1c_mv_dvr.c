@@ -294,9 +294,11 @@ static void test_dvr_all(void) {
   send_key_r(SDLK_UP, 0);
   CHECK(focus == 2903, "D-01 Up from first eligible schedule does not enter ineligible rows");
   send_key_r(SDLK_DOWN, 0);
-  CHECK(focus == 2920, "D-01 Down from Cancelar (2903) preserves right column onto Apagar (2920)");
+  CHECK(focus == 2910, "D-01: BAIXO do agendamento vai a primeira gravacao (2910)");
   send_key_r(SDLK_DOWN, 0);
-  CHECK(focus == 2921, "D-01 Down moves to 2921");
+  CHECK(focus == 2911, "D-01: BAIXO anda pelas linhas (2911)");
+  send_key_r(SDLK_RIGHT, 0);
+  CHECK(focus == 2921, "D-01: DIREITA vai a Apagar da linha (2921)");
   send_key_r(SDLK_LEFT, 0);
   CHECK(focus == 2911, "D-01 Left moves to recording row (2911)");
   send_key_r(SDLK_UP, 0);
@@ -304,7 +306,9 @@ static void test_dvr_all(void) {
   send_key_r(SDLK_UP, 0);
   CHECK(focus == 2903, "D-01 Up from first recording returns to last eligible schedule (2903)");
   send_key_r(SDLK_DOWN, 0);
-  CHECK(focus == 2920, "D-01 Down returns to Apagar (2920)");
+  CHECK(focus == 2910, "D-01: BAIXO volta a gravacao (2910)");
+  send_key_r(SDLK_RIGHT, 0);
+  CHECK(focus == 2920, "D-01: DIREITA vai a Apagar (2920)");
 
   /* Mandatory explicit confirmation: Cancel, Back, repeat blocked, single delete. */
   send_key_r(SDLK_RETURN, 0);

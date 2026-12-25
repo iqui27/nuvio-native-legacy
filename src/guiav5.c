@@ -218,15 +218,12 @@ int g5_mv_layout(int mode,float x,float y,float w,float h,float gap,G5MvRect out
     out[0]=(G5MvRect){x0,y0,sw,sh};out[1]=(G5MvRect){x0+sw+gap,y0,sw,sh};
     out[2]=(G5MvRect){x0,y0+sh+gy,sw,sh};out[3]=(G5MvRect){x0+sw+gap,y0+sh+gy,sw,sh};
   }else{
-    /* 1 + 2 (M-02): main left is 2x secondary width/height, all 16:9:
-     * W = 3*wr + gap <= w  and  2*hr + gap <= h. */
-    float hr=(w-gap)/(3.0f*A),max_hr=(h-gap)/2.0f;
+    /* 1 + 2 (M-02): o principal tem a altura dos dois menores mais o vao, tudo 16:9. */
+    float hr=(w-gap-gap*A)/(3.0f*A),max_hr=(h-gap)/2.0f;
     if(max_hr<hr)hr=max_hr;
     if(hr<1.0f)hr=1.0f;
-    float wr=hr*A,wb=2.0f*wr,hb=2.0f*hr;
-    float x0=x+(w-(wb+gap+wr))/2.0f,y0,vgap;
-    if(h>=2.0f*hr+62.5f+144.0f){y0=y+72.0f;vgap=62.5f;}
-    else{vgap=gap;y0=y+(h-(2.0f*hr+vgap))*0.5f;}
+    float hb=2.0f*hr+gap,wr=hr*A,wb=hb*A,vgap=gap;
+    float x0=x+(w-(wb+gap+wr))/2.0f,y0=h>=hb+212.0f?y+68.0f:y+(h-hb)*0.5f;
     out[0]=(G5MvRect){x0,y0,wb,hb};
     out[1]=(G5MvRect){x0+wb+gap,y0,wr,hr};
     out[2]=(G5MvRect){x0+wb+gap,y0+hr+vgap,wr,hr};

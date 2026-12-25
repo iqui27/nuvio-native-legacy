@@ -6,7 +6,7 @@
  * colunas da linha de agenda do Hub (E-01). gs_page e a primeira linha visivel
  * e o id do foco conta a partir dela. */
 #define GS_LISTA_COLS 1
-#define GS_LISTA_VIS 7            /* ids por pagina; noticias mostram 5 (gs_lista_lin) */
+#define GS_LISTA_VIS 8            /* ids por pagina; cada tela mostra gs_lista_lin() */
 #define GS_LISTA_LIN gs_lista_lin()
 static int gs_lista_lin(void), ga_aba(void), ga_seta(SDL_Keycode k);
 #define GA_ABA 3400               /* abas da Agenda: 3400..3404 */
@@ -163,7 +163,7 @@ static const char *gs_hora(time_t t) {
   if (localtime_r(&t, &tm)) hora_tela(b[bi], sizeof b[bi], &tm);
   return b[bi];
 }
-static const char gd_liga[3], gd_desliga[3];
+static const char gd_seta[1], gd_liga[3], gd_desliga[3];
 static void gd_linha(int id, const char *icone, const char *rot, const char *apoio, const char *estado, float x, float y, float w);
 static void gd_grupo(const char *t, float x, float y);
 static GfxRect gd_capsula(void);
@@ -2543,7 +2543,9 @@ static void gs_lista_alvo(int id, GfxRect r, void (*segurar)(int, int)) {
   if (segurar) ponteiro_alvo_segurar(segurar);
   gv_registra(id, r.x, r.y, r.w, r.h);
 }
-static int gs_lista_lin(void) { return !strcmp(screen, "esportes-noticias") ? 5 : GS_LISTA_VIS; }
+static int gs_lista_lin(void) {
+  return !strcmp(screen, "esportes-noticias") || !strcmp(screen, "esportes-favoritos") ? 5 : !strcmp(screen, "esportes-times") ? 8 : 7;
+}
 /* Titulo e acoes na altura dos atalhos do Hub: a volta em pilula, como no Match
  * Center do futuro, e as acoes a direita. */
 static void gs_lista_cabecalho(const char *titulo, const char *apoio, int times) {
@@ -2696,7 +2698,7 @@ static int gs_activate(void) {
     else if (focus >= GS_MC_CANAL && focus < GS_MC_CANAL + 3 && focus - GS_MC_CANAL < gs_watch_n)
       gs_watch_escolher(focus - GS_MC_CANAL, 0);
     else if (focus == 2088) gs_remind();
-    else if (focus == 2089 && gs_follow_action && gs_selected.estado <= 1) gs_follow_action(&gs_selected);
+    else if (focus == 2089 && gs_follow_action) gs_follow_action(&gs_selected);
     return 1;
   }
 

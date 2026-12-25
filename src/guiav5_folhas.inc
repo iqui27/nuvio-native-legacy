@@ -326,8 +326,10 @@ static void gd_erros_folha(void){
 #define GV_VIT ((GfxRect){96,150,1040,585})
 static float gd_vit_k,gd_vit_v;
 static int gd_vit_tem(const char *s){
-  static const char *const t[]={"opcoes","ajustes","canal-opcoes","vincular-epg","epg-saude","busca-tv","erros","parental-pin"};
+  static const char *const t[]={"opcoes","ajustes","canal-opcoes","vincular-epg","epg-saude","busca-tv","erros","parental-pin","dvr-lista"};
   if(!layout_tv_ativo()||!gv_total_n)return 0;
+  /* Gravacoes vazias ou sem suporte ficam sobre o Guia (D-02 e D-03). */
+  if(!strcmp(s,"dvr-lista")&&(!dvr_suportado(NULL,0)||(!dvr_listar_agendados(NULL,0)&&!dvr_listar_gravacoes(NULL,0))))return 0;
   for(unsigned i=0;i<sizeof t/sizeof *t;i++)if(!strcmp(s,t[i]))return 1;
   return 0;
 }
@@ -559,6 +561,7 @@ static void gv_vit_texto_canal(const char *s,char *tit,size_t nt,char *exp,size_
     gv_prog(gv_canal_focado_ou_primeiro())?"A gravação fica em Gravações.":"Sem horário de fim, a gravação dura 1 hora. Dá para parar antes em Gravações.";
   snprintf(exp,ne,"%s",i18n(e));
 }
+static void gv_vit_dvr(char *tit,size_t nt,char *exp,size_t ne);
 static void gd_vitrine(const char *s,float k){
   static char ult[2][2][260];static int q;static GDTroca troca;static unsigned visto;
   char tit[260]="",exp[260]="";
@@ -568,6 +571,7 @@ static void gd_vitrine(const char *s,float k){
   if(!strcmp(s,"epg-saude"))gv_vit_cobertura(tit,sizeof tit,exp,sizeof exp);
   else if(!strcmp(s,"vincular-epg"))gv_vit_vinculo(tit,sizeof tit,exp,sizeof exp);
   else if(!strcmp(s,"parental-pin"))gv_vit_pin(tit,sizeof tit,exp,sizeof exp);
+  else if(!strcmp(s,"dvr-lista"))gv_vit_dvr(tit,sizeof tit,exp,sizeof exp);
   else if(!strcmp(s,"ajustes")&&gv_aj_sub==1947)gv_vit_periodo(tit,sizeof tit,exp,sizeof exp);
   else if(!strcmp(s,"canal-opcoes")||!strcmp(s,"busca-tv")){gv_vit_do_canal(s);gv_vit_texto_canal(s,tit,sizeof tit,exp,sizeof exp);}
   else{gv_vit_mini();gv_vit_texto(s,tit,sizeof tit,exp,sizeof exp);}

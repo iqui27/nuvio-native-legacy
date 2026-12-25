@@ -178,9 +178,11 @@ static void test_dvr_t1c_sheets(const char *channel_id, const char *channel_name
   gv_tick();
   CHECK(focus == 2900, "D-01 arrival focuses first eligible scheduled cancel button (2900)");
   press_key(SDLK_DOWN);
-  CHECK(focus == 2920, "D-01 Down from Cancelar preserves right column onto Apagar (2920)");
+  CHECK(focus == 2910, "D-01: BAIXO do agendamento vai a primeira gravacao (2910)");
   press_key(SDLK_DOWN);
-  CHECK(focus == 2921, "D-01 Down advances to second recording Apagar (2921)");
+  CHECK(focus == 2911, "D-01: BAIXO anda pelas linhas (2911)");
+  press_key(SDLK_RIGHT);
+  CHECK(focus == 2921, "D-01: DIREITA vai a Apagar da linha (2921)");
   press_key(SDLK_LEFT);
   CHECK(focus == 2911, "D-01 Left moves from Apagar to recording play row (2911)");
   press_key(SDLK_UP);

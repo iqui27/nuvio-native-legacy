@@ -172,12 +172,12 @@ static void mv_t1c_test_fluxo05(void) {
          fabsf(rs[1].w - 900.0f) < 0.01f && fabsf(rs[1].h - 506.25f) < 0.01f);
 
   assert(g5_mv_layout(3, 48.0f, MV_AREA_Y, 1824.0f, MV_AREA_H, 24.0f, rs) == 3);
-  assert(fabsf(rs[0].x - 48.0f) < 0.01f && fabsf(rs[0].y - 200.0f) < 0.01f &&
-         fabsf(rs[0].w - 1200.0f) < 0.01f && fabsf(rs[0].h - 675.0f) < 0.01f);
-  assert(fabsf(rs[1].x - 1272.0f) < 0.01f && fabsf(rs[1].y - 200.0f) < 0.01f &&
-         fabsf(rs[1].w - 600.0f) < 0.01f && fabsf(rs[1].h - 337.5f) < 0.01f);
-  assert(fabsf(rs[2].x - 1272.0f) < 0.01f && fabsf(rs[2].y - 600.0f) < 0.01f &&
-         fabsf(rs[2].w - 600.0f) < 0.01f && fabsf(rs[2].h - 337.5f) < 0.01f);
+  assert(fabsf(rs[0].x - 48.0f) < 0.01f && fabsf(rs[0].y - 196.0f) < 0.01f &&
+         fabsf(rs[0].w - 1214.2f) < 0.1f && fabsf(rs[0].h - 683.0f) < 0.1f);
+  assert(fabsf(rs[1].x - 1286.2f) < 0.1f && fabsf(rs[1].y - 196.0f) < 0.1f &&
+         fabsf(rs[1].w - 585.8f) < 0.1f && fabsf(rs[1].h - 329.5f) < 0.1f);
+  assert(fabsf(rs[2].x - 1286.2f) < 0.1f && fabsf(rs[2].y - 549.5f) < 0.1f &&
+         fabsf(rs[2].w - 585.8f) < 0.1f && fabsf(rs[2].h - 329.5f) < 0.1f);
 
   assert(g5_mv_layout(4, 48.0f, MV_AREA_Y, 1824.0f, MV_AREA_H, 24.0f, rs) == 4);
   assert(fabsf(rs[0].x - 164.0f) < 0.01f && fabsf(rs[0].y - 128.0f) < 0.01f &&
@@ -209,14 +209,14 @@ static void mv_t1c_test_fluxo05(void) {
   tick(2); app_frame();
   assert(fabsf(mv_frame_rect[0].w - 900.0f) < 0.05f);
 
-  /* Switch 2 -> 3 (T8): at dt=0 still 900, at dt=60 ms matches B(60/320) -> 1096.5658. */
+  /* Switch 2 -> 3 (T8): at dt=0 still 900, at dt=60 ms matches B(60/320) -> 1105.8847. */
   activate(801);
   assert(mode == 3 && !strcmp(screen, "multiview-3") && focus == 801);
   assert(fabsf(mv_frame_rect[0].w - 900.0f) < 0.05f);
   assert(mv_born[2] == now_ms);
   now_ms += 60;
   g5ui_update();
-  assert(fabsf(mv_frame_rect[0].w - 1096.5658f) < 0.1f);
+  assert(fabsf(mv_frame_rect[0].w - 1105.8847f) < 0.1f);
   {
     float mx, my, mw, mh;
     g5ui_multiview_rect(&mx, &my, &mw, &mh);
@@ -241,7 +241,7 @@ static void mv_t1c_test_fluxo05(void) {
   activate(800);
   assert(mode == 2 && fabsf(mv_frame_rect[0].w - 900.0f) < 0.05f);
   activate(801);
-  assert(mode == 3 && fabsf(mv_frame_rect[0].w - 1200.0f) < 0.05f);
+  assert(mode == 3 && fabsf(mv_frame_rect[0].w - 1214.222f) < 0.05f);
   assert(mv_born[2] == now_ms);
   anim_politica_reduzida = prev_red;
 
