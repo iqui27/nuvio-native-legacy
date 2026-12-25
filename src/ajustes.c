@@ -14047,6 +14047,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
   int route=triBladeLayout()?0:tourAberto+frAberta*8+(ffCategoria+2)*128;
   if(screenRoute!=route){screenRoute=route;screenReveal=0;}
   screenReveal=ajustes_animacoes_reduzidas()?!sair:anim_mola(screenReveal,!sair,dt,NV_MOLA_TELA);
+  if(!sair&&screenReveal>.999f)screenReveal=1;   // a mola so se aproxima: sem chegar a 1 nada opaco pode ser copiado
   guiaAtualizar(dt);
   tourAtualizar(dt);
   ffAtualizar(dt);
