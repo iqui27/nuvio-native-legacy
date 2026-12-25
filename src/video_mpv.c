@@ -190,6 +190,8 @@ int video_iniciar(void) {
   mpv_set_option_string(player, "sub-auto", "no");
   mpv_set_option_string(player, "keepaspect", "no");
   mpv_set_option_string(player, "cache", "yes");
+  mpv_set_option_string(player, "cache-pause-initial", "yes");   // nao comeca para travar logo em seguida
+  mpv_set_option_string(player, "cache-pause-wait", "3");
   mpv_set_option_string(player, "demuxer-max-bytes", "64MiB");
   // Test-only audio sink; production always uses mpv's native device selection.
 #ifdef NV_MPV_TEST

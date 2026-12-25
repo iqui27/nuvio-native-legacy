@@ -153,6 +153,8 @@ static void expurgarTeto(const char *dir, unsigned long long teto, const char *p
     snprintf(ent[ne].nome, sizeof ent[ne].nome, "%s", n);
 #ifdef __APPLE__
     ent[ne].mt = st.st_mtimespec;  /* macOS: so nos testes do Mac */
+#elif defined(_WIN32)
+    ent[ne].mt = (struct timespec){.tv_sec = st.st_mtime};
 #else
     ent[ne].mt = st.st_mtim;
 #endif
