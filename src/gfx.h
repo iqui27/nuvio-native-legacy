@@ -584,6 +584,8 @@ void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc);
 void gfx_mini_terminar(void);
 int  gfx_mini_ativo(void);
 void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a);
+// So o alto da miniatura (`fracao` da altura dela), com os quatro cantos de `r`.
+void gfx_mini_desenhar_topo(const GfxMini *m, GfxRect r, float fracao, float raioPx, float a);
 void gfx_mini_liberar(GfxMini *m);
 // Dentro da miniatura: a base de `r` some ate `alfa` (o .gv.fade do mockup).
 void gfx_mini_esvanecer(GfxRect r, float alfa);   // drawable real, para restaurar viewport

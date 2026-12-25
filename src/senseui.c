@@ -3183,7 +3183,10 @@ static void desenharPalco(GfxRect st, float a) {
       gfx_mini_terminar();
       lavagemPasso = passo; lavagemModo = (int)larg; lavagemRed = red;
     }
-    gfx_mini_desenhar(&lavagem, (GfxRect){ st.x, st.y, st.w, st.w * (float)mh / (float)mw }, raio, a);
+    /* Palco baixo (Ouvindo): a luz vai ate a base dele e segue os quatro cantos. */
+    { float alt = st.w * (float)mh / (float)mw;
+      GfxRect r = { st.x, st.y, st.w, st.h < alt ? st.h : alt };
+      gfx_mini_desenhar_topo(&lavagem, r, r.h / alt, raio, a); }
   } else gfx_sense_material((GfxRect){ st.x, st.y, st.w, 300.0f }, raio, GFX_SM_PAINEL, red ? 1.0f : 0.0f, st.w, 0.0f, a);
   gfx_recorte_voltar(ant);
   anelTok(st, rn, 1.0f, NV_C_GLASS_SEG, a);

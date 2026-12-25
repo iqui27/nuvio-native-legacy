@@ -1779,11 +1779,12 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "}\n",
 
   // GFX_MINI — o alvo de uma miniatura (gfx_mini_*): a textura e um FBO
-  // (origem embaixo), recortada pelos cantos.
+  // (origem embaixo), recortada pelos cantos. uFoco = quanto da altura dela,
+  // a partir do alto, cabe no rect (1 = toda).
   "void main(){\n"
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
-  "  vec4 t = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y));\n"
+  "  vec4 t = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y * uFoco));\n"
   "  gl_FragColor = nv_dither(t.rgb / max(t.a, 0.004), t.a * uCor.a * m);\n"
   "}\n",
 
@@ -9670,10 +9671,13 @@ void gfx_tex_aquecer(GLuint tex) {
   glClearColor(clear[0], clear[1], clear[2], clear[3]);
 }
 
-void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a) {
+void gfx_mini_desenhar_topo(const GfxMini *m, GfxRect r, float fracao, float raioPx, float a) {
   if (!m->tex || r.w < 1.0f || r.h < 1.0f) return;
   gfx_tex_aspect_atual = 0.0f;
-  gfx_rect(r, m->tex, GFX_MINI, 0, 0, 0, raioPx / r.h, 1, 1, 1, a);
+  gfx_rect(r, m->tex, GFX_MINI, fracao, 0, 0, raioPx / r.h, 1, 1, 1, a);
+}
+void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a) {
+  gfx_mini_desenhar_topo(m, r, 1.0f, raioPx, a);
 }
 // Dentro da miniatura: a imagem some no retangulo `r` (layout), de nada no
 // alto a `alfa` na base — o mask-image do mockup. Multiplica cor e alfa do
