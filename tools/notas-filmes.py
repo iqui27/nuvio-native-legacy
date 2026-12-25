@@ -17,7 +17,10 @@ for i, v in filmes:
     L.append('  { "%s", {\n' % i)
     for k in C:
         L.append("    { %s, %s },\n" % ((c(v[k]["pt"]), c(v[k]["en"])) if k in v else ("0", "0")))
-    L.append("  } },\n")
+    f = v.get("ficha", {})
+    L.append("  }, { %s, %s, %s, %s, %d } },\n" % (
+        c(" · ".join(f.get("direcao", []))), c((f.get("musica") or [""])[0]), c((f.get("musica") or ["", ""])[1] if len(f.get("musica", [])) > 1 else ""),
+        c((f.get("fotografia") or [""])[0]), f.get("min", 0)))
 L.append("};\nstatic const NotaDecada DECADAS[] = {\n")
 L += ["  { %d, { %s, %s } },\n" % (a, c(n["pt"]), c(n["en"])) for a, n in dec]
 L.append("};\n")

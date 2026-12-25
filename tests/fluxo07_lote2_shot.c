@@ -550,6 +550,23 @@ static void j_abrir(void) {
     } else if (getenv("NV_F07_FILMES")) {
       foco = getenv("NV_F07_OPCOES") ? B_JOPC : B_FILME0 + (caca_n_filmes(0) > 3 ? caca_n_filmes(0) / 3 : 1);
       if (foco == B_JOPC) ok();
+      if (getenv("NV_F07_NOTAS")) {
+        // OK curto num filme com nota: o cartaz afunda e as Notas abrem.
+        jorAtual = foco - B_FILME0;
+        t3.bloqueioOK = 0;
+        j_tecla(SDLK_RETURN);
+        for (int i = 0; i < 20; i++) conquistas_atualizar(1.f / 60, 600 + i * 16);
+        assert(jorNotas && foco == B_NTVER);
+        j_tecla(SDLK_DOWN); assert(foco == B_NTMUS);
+        j_tecla(SDLK_DOWN); assert(foco == B_NTFOT);
+        j_tecla(SDLK_DOWN); assert(foco == B_NTFOT);
+        j_tecla(SDLK_LEFT); assert(foco == B_NTVER);
+        j_tecla(SDLK_RIGHT); assert(foco == B_NTMUS);
+        j_tecla(SDLK_UP); assert(foco == B_NTVER);
+        backVisto = 0;
+        j_tecla(SDLK_ESCAPE); assert(!jorNotas && view == V_JDET && foco == B_FILME0 + jorAtual);
+        notas_abrir();
+      }
     } else {
       int slot = cenaJ == 13 ? 2 : 1;
       CacaFilme filme;

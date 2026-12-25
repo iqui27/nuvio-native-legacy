@@ -167,6 +167,9 @@ enum {
   B_JOPC = 51,
   B_JPROX = 52,
   B_JTENTAR = 53,
+  B_NTVER = 48,
+  B_NTMUS = 49,
+  B_NTFOT = 54,
   B_SW_HOME = 56,
   B_SW_COL = 57,
   B_SW_DOC = 58,
@@ -249,7 +252,7 @@ enum { colunas = 4, linhasVis = 2 };
 static int jorIdx;
 static int modalNova, modalOff, modalAntFoco;
 static int jdetSoFalta;
-static int jdetMap[CACA_FILMES_MAX], jdetNMap, jdetProxMapIdx = -1, jorOpcoes;
+static int jdetMap[CACA_FILMES_MAX], jdetNMap, jdetProxMapIdx = -1, jorOpcoes, jorNotas;
 static CqSugestao sugs[3];
 static int nSug;
 // Copias das URLs, pois os ponteiros do catalogo so valem por um quadro.
@@ -408,7 +411,7 @@ void conquistas_teste_esquecer(void) {
   modalNova = 0;
   modalOff = 0;
   jdetSoFalta = 0;
-  jorOpcoes = 0;
+  jorOpcoes = jorNotas = 0;
   jdetNMap = 0;
   jdetProxMapIdx = -1;
   nSug = 0;
@@ -768,6 +771,8 @@ static int jor_mover(int dx, int dy);
 static void jor_opcoes_abrir(void);
 static void jor_opcoes_fechar(void);
 static void jor_toque_iniciar(void);
+static void notas_fechar(void);
+static void notas_ok(void);
 static float jorToqueMs;
 static int jorToqueSolto;
 static int montar(Item *it) {
@@ -848,6 +853,8 @@ static void chave_item(int id, char *s, size_t tam) {
     static const char *const JOR_PE[] = {"nova", "opcoes", "proxima", "tentar"};
     snprintf(s, tam, "jornada:%s", JOR_PE[id - B_JNOVA]);
   }
+  else if (id == B_NTVER || id == B_NTMUS || id == B_NTFOT)
+    snprintf(s, tam, "notas:%s", id == B_NTVER ? "assistir" : id == B_NTMUS ? "musica" : "fotografia");
   else if (id >= T_ABA0 && id < T_ABA0 + A_N)
     snprintf(s, tam, "conq:filtro:%s", filtros[id - T_ABA0]);
   else if (id >= F_CARD0 && id < F_CARD0 + CQ_FAM_N)
@@ -1182,7 +1189,7 @@ static void abrir_detalhe_jornada(int idx) {
   origemJornada = view == V_BUSCA ? B_JOR_CACAR : foco;
   snprintf(chaveOrigem, sizeof chaveOrigem, "%s", chaveJornada);
   jorIdx = idx;
-  jdetSoFalta = jorOpcoes = 0;
+  jdetSoFalta = jorOpcoes = jorNotas = 0;
   view = V_JDET;
   reconstruir_rail_jdet(1);
   foco = jdetNMap ? B_FILME0 + (jdetProxMapIdx >= 0 ? jdetProxMapIdx : jdetNMap - 1) : B_JPIL0 + jorIdx;
@@ -1279,6 +1286,10 @@ static void t7_reverter(void) {
 }
 
 static void voltar(void) {
+  if (view == V_JDET && jorNotas) {
+    notas_fechar();
+    return;
+  }
   if (view == V_JDET && jorOpcoes) {
     jor_opcoes_fechar();
     return;
@@ -1396,6 +1407,10 @@ static void ok(void) {
   }
 
   if (view == V_JDET) {
+    if (jorNotas) {
+      notas_ok();
+      return;
+    }
     if (foco >= B_JPIL0 && foco < B_JPIL0 + CACA_MAX) {
       if (jdetNMap) foco = B_FILME0 + (jdetProxMapIdx >= 0 ? jdetProxMapIdx : jdetNMap - 1);
       return;
@@ -1662,7 +1677,7 @@ void conquistas_ocultar(void) {
   aberto = 0;
   entrada = 0;
   modalNova = 0;
-  jorOpcoes = 0;
+  jorOpcoes = jorNotas = 0;
   t1Nova = (F07Folha){0};
 }
 
@@ -1763,7 +1778,7 @@ static void conquistas_evento_(const SDL_Event *e) {
       foco = hubSub == HUB_JORNADAS ? inicial_jornada() : inicial_conquistas();
       garantir_visivel();
     }
-  } else if (view == V_JDET && !jorOpcoes && (k == SDLK_MENU || k == SDLK_APPLICATION)) {
+  } else if (view == V_JDET && !jorOpcoes && !jorNotas && (k == SDLK_MENU || k == SDLK_APPLICATION)) {
     if (!e->key.repeat) jor_opcoes_abrir();
   } else if (!e->key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SELECT)) {
     if (view == V_JDET && !jorOpcoes && foco >= B_FILME0 && !t3_descarta_ok()) jor_toque_iniciar();
@@ -1802,9 +1817,10 @@ static void atualizar_dados(void) {
     else
       foco = tem_trilha() ? B_DET_TRILHA : B_FECHAR;
   } else if (view == V_JDET) {
-    if (idx < 0)
+    if (idx < 0) {
+      jorNotas = jorOpcoes = 0;
       voltar();
-    else {
+    } else {
       reconstruir_rail_jdet(0);
       if (foco >= B_FILME0) {
         foco = recuperar(B_FILME0, jdetNMap, jdetNMap ? B_FILME0 : B_JPIL0 + jorIdx);

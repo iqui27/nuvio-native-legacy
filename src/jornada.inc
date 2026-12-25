@@ -28,6 +28,7 @@ static int jorToqueId;        // jorToqueMs > 0: OK apertado neste filme, contan
 #define JOR_SEGURAR_MS 480.0f
 static int jorAtual;          // o filme aberto, mesmo com o foco no pe
 static int jorOpcoesFoco;
+static NvMola jorNotasV;       // 0 jornada, 1 notas do filme aberto
 static float jorOpcoesV;
 // O mural vira UMA textura: 250 cartazes custam um desenho por quadro.
 static struct {
@@ -56,6 +57,10 @@ static GfxRect jor_rect_vivo(int m) {
 }
 
 static void jor_toque_agir(void);
+static int notas_montar(Item *it);
+static void notas_mover(int dx, int dy);
+static void notas_abrir(void);
+static const F07JorRect ntCartaz;
 
 static void jor_passo(float dt, int imediato) {
   int modo = f07_jor_modo(jdetNMap), red = imediato || ajustes_animacoes_reduzidas();
@@ -65,12 +70,12 @@ static void jor_passo(float dt, int imediato) {
   if (!jorToque.w) jorToque = nv_mola(1, NV_MV_TOQUE);
   for (int i = 0; i < jdetNMap; i++) {
     JorPos *p = &jorPos[i];
-    GfxRect r = r_filme_card(i);
+    GfxRect r = jorNotas && i == jorAtual ? (GfxRect){ntCartaz.x, ntCartaz.y, ntCartaz.w, ntCartaz.h} : r_filme_card(i);
     CacaFilme f;
     int aqui = i == jorAtual, focado = aqui && foco == B_FILME0 + i;
     float visto = caca_filme(jorIdx, jdetMap[i], &f) && f.visto;
     // No mural so o aberto e o anterior se mexem; o resto e a imagem unica.
-    NvCurva c = focado ? NV_MV_FOCO : p->foco.x > .01f ? NV_MV_DESFOCO : NV_MV_VIZINHO;
+    NvCurva c = aqui && jorNotasV.x > .02f && jorNotasV.x < .98f ? NV_MV_VOO : focado ? NV_MV_FOCO : p->foco.x > .01f ? NV_MV_DESFOCO : NV_MV_VIZINHO;
     if (!p->vivo) {
       // Cascata a partir do filme aberto: o que importa chega primeiro.
       int d = i > jorAtual ? i - jorAtual : jorAtual - i;
@@ -89,6 +94,8 @@ static void jor_passo(float dt, int imediato) {
     nv_mola_anda(&p->foco, dt, red); nv_mola_anda(&p->luz, dt, red); nv_mola_anda(&p->chega, dt, red);
   }
   nv_mola_anda(&jorLimite, dt, red);
+  nv_mola_vai(&jorNotasV, (float)jorNotas, jorNotas ? (NvCurva){10, 1} : (NvCurva){20, 1});
+  nv_mola_anda(&jorNotasV, dt, red);
   nv_mola_anda(&jorLuz.troca, dt, red);
   nv_mola_anda(&jorToque, dt, red);
   jorOpcoesV = red ? (float)jorOpcoes : anim_mola(jorOpcoesV, (float)jorOpcoes, dt, jorOpcoes ? 15 : 30);
@@ -120,8 +127,10 @@ static void jor_toque_iniciar(void) {
 }
 
 static void jor_toque_agir(void) {
+  CacaFilme f;
   jorToqueMs = 0;
-  ok();
+  if (jor_filme(jorAtual, &f) && nota_filme_tem(f.imdb)) notas_abrir();
+  else ok();
 }
 
 // Seta alem do ultimo: a fileira cede um pouco e volta.
@@ -193,6 +202,7 @@ static int jor_montar(Item *it) {
   CacaInfo ci = {0};
   int n = 0, ids[8];
   caca_info(jorIdx, &ci);
+  if (jorNotas) return notas_montar(it);
   if (jorOpcoes) {
     int k = jor_opcoes_ids(&ci, ids);
     for (int i = 0; i < k; i++)
@@ -228,6 +238,7 @@ static int jor_montar(Item *it) {
 
 // 1 = a jornada tratou a direcao.
 static int jor_mover(int dx, int dy) {
+  if (jorNotas) { notas_mover(dx, dy); return 1; }
   if (jorOpcoes) {
     CacaInfo ci = {0};
     int ids[8], n;
@@ -393,6 +404,16 @@ static const char *jor_nota(const CacaInfo *ci, const CacaFilme *f) {
   return n ? n : nota_filme(f->imdb, NOTA_CURIOSIDADE);
 }
 
+// O cartaz aberto sozinho, a caminho das Notas ou de volta.
+static void jor_cartaz(float a) {
+  CacaFilme f;
+  GfxRect r = jor_rect_vivo(jorAtual);
+  if (!jor_filme(jorAtual, &f)) return;
+  float raio = fminf(28, fmaxf(5, r.w * .06f));
+  jor_sombra(r, raio, 1, a);
+  jor_foto(r, &f, raio, 1, a);
+}
+
 static void jor_filmes(float a, int so) {
   CacaInfo ci = {0};
   CqEntrada e = {0};
@@ -445,7 +466,7 @@ static void jor_filmes(float a, int so) {
     }
   }
   CacaFilme f;
-  if (so < 0 && modo != F07_JOR_PALCO && jor_filme(jorAtual, &f)) {
+  if (so < 0 && !jorNotas && modo != F07_JOR_PALCO && jor_filme(jorAtual, &f)) {
     char premio[96], onde[64];
     texto(PAPEL(DISPLAY), f.titulo, F07_JOR_X, 708, F07_JOR_W, PRI, a);
     jor_premio(&ci, e.nivel, &f, premio, sizeof premio);
@@ -632,6 +653,8 @@ static void jor_luz(float a) {
   gfx_degrade((GfxRect){0, 380, Q_W, Q_H - 380}, 0, 0, 3, Q, pe);
 }
 
+#include "jornotas.inc"
+
 static void detalhe_jornada(float a) {
   CacaInfo ci = {0};
   CqEntrada e = {0};
@@ -639,6 +662,8 @@ static void detalhe_jornada(float a) {
   float cr, cg, cb;
   dados_jornada(&ci, &e);
   jor_luz(a);
+  float v = f07_c01(jorNotasV.x), inteiro = a;
+  a *= 1 - f07_c01(v * 1.6f);       // o cartaz segue; o resto da jornada sai antes
   if (ajustes_vidro()) {
     jor_cor(jor_familia(&ci, e.familia), &cr, &cg, &cb);
     gfx_luz_canto((GfxRect){0, 0, Q_W, Q_H}, 0, 1560, 440, 760, cr, cg, cb, (.05f + .025f * e.nivel) * a);
@@ -652,7 +677,7 @@ static void detalhe_jornada(float a) {
     texto(PAPEL(TITLE), s, F07_JOR_X + w + 26, 136, 420, SEC, a);
   }
   jor_cristal(a);
-  if (jdetNMap) jor_filmes(a, -1);
+  if (jdetNMap) { jor_filmes(a, -1); if (v > 0) jor_cartaz(inteiro); }
   else if (ci.estado == CACA_CARREGANDO)
     for (int i = 0; i < 8; i++) {    // os lugares ja estao la; os filmes acendem neles
       F07JorRect r = f07_jor_rect(8, i, 0);
@@ -672,4 +697,5 @@ static void detalhe_jornada(float a) {
   for (int i = 0; i < n; i++)
     if (it[i].id < B_FILME0 && !adiar_foco_trava(it[i])) jor_item(it[i], a);
   jor_folha(jorOpcoesV * a);
+  notas_desenhar(v, inteiro);
 }

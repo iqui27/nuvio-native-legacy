@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { const char *imdb; const char *t[NOTA_N][2]; } NotaFilme;   // [campo][0 pt, 1 en]
+typedef struct { const char *imdb; const char *t[NOTA_N][2]; NotaFicha ficha; } NotaFilme;   // [campo][0 pt, 1 en]
 typedef struct { int ano; const char *t[2]; } NotaDecada;
 #include "notasfilmes_dados.inc"
 
@@ -20,6 +20,10 @@ static const NotaFilme *achar(const char *imdb) {
 const char *nota_filme(const char *imdb, int campo) {
   const NotaFilme *n = campo >= 0 && campo < NOTA_N ? achar(imdb) : NULL;
   return n ? n->t[campo][emIngles()] : NULL;
+}
+const NotaFicha *nota_filme_ficha(const char *imdb) {
+  const NotaFilme *n = achar(imdb);
+  return n ? &n->ficha : NULL;
 }
 int nota_filme_tem(const char *imdb) { return achar(imdb) != NULL; }
 const char *nota_decada(int ano) {
