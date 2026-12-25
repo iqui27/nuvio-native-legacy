@@ -1100,6 +1100,8 @@ void gfx_sense_fio(const float *xy, int n, float w0, float w1, float ate, float 
 // ESTE OU AQUELE: duas artes de tela cheia (1920x1080 de layout) separadas pela costura
 // inclinada em `x` (meia inclinacao `k`), com o veu de leitura e o brilho da linha, numa
 // passada opaca. `esc*` escurece cada lado, `luz` a linha, `comp` 0..1 = quanto dela existe.
+// `_em`: a mesma cena num card de canto `raio`; `x` conta da borda esquerda dele.
+void gfx_sense_costura_em(GfxRect r, float raio, GLuint ta, float pa, GLuint tb, float pb, float x, float k, float escA, float escB, float luz, float comp, float a);
 void gfx_sense_costura(GLuint ta, float pa, GLuint tb, float pb, float x, float k, float escA, float escB, float luz, float comp, float a);
 GLuint gfx_snap_tex(void);
 // O snapshot na tela toda, indo do nitido (p 0) ao desfocado sob o veu (p 1).

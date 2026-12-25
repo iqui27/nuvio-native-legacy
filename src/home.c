@@ -322,6 +322,13 @@ static void dicaCapas(const Fileira *f, SenseCardFil *s) {
     if (strcmp(s->capa[n], u)) snprintf(s->capa[n], sizeof s->capa[0], "%s", u);
     n++;
   }
+  n = 0;
+  for (int c = 1; c < f->n && n < SC_CENAS; c++) {
+    const char *u = arte_por_identidade(fileiraItemIndice(f, c), 1);
+    if (!u || !u[0]) continue;
+    if (strcmp(s->cena[n], u)) snprintf(s->cena[n], sizeof s->cena[0], "%s", u);
+    n++;
+  }
 }
 static SenseCardFil dicaFil;
 static float expDe(int r, int c);

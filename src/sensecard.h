@@ -10,10 +10,12 @@
 #include "gfx.h"
 
 typedef enum { SC_NADA = 0, SC_PRINCIPAL, SC_DETALHES, SC_SALVAR, SC_TROCAR, SC_ESTILO, SC_HOJE_NAO, SC_OCULTAR } SenseCardAcao;
+#define SC_CENAS 7
 typedef struct {
   char chave[64], titulo[160];
   int  nTitulos;
   char capa[4][512];        // cartazes da propria fileira (frente das perguntas e verso sem titulo)
+  char cena[SC_CENAS][512];        // e as cenas deles: o card que abre uma pagina do Sense e feito delas
   FarolMotivoConta mot[4]; int nMot;
 } SenseCardFil;
 

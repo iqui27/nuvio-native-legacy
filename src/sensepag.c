@@ -145,7 +145,7 @@ int sensepag_proposta(int pf, int dia, FarolDica *d) {
   if (hoPronta(pf)) tipo = FD_TIPO_HOME; else if (tm.tm_wday == 0 && seNoites(pf) >= 3) tipo = FD_TIPO_SEMANA; else if ((tm.tm_wday == 5 || tm.tm_wday == 6) && noMontar(pf) >= 2) tipo = FD_TIPO_NOITE;
   if (!tipo) return 0;
   memset(d, 0, sizeof *d); d->tipo = tipo; d->perfil = pf; d->dia = dia; d->acao = FP_ACAO_ESCOLHA;
-  if (tipo == FD_TIPO_HOME) { snprintf(d->id, sizeof d->id, "d_home_%d%02d", tm.tm_year + 1900, tm.tm_mon + 1); snprintf(d->fato, sizeof d->fato, "%s", i18n("Sua Home")); snprintf(d->apoio, sizeof d->apoio, "%s", i18n("Sua Home do seu jeito")); }
+  if (tipo == FD_TIPO_HOME) { snprintf(d->id, sizeof d->id, "d_home_%d%02d", tm.tm_year + 1900, tm.tm_mon + 1); snprintf(d->fato, sizeof d->fato, "%s", i18n("Sua Home")); snprintf(d->apoio, sizeof d->apoio, "%s", i18n("O que eu notei em 30 dias, e o que cada coisa muda.")); }
   else if (tipo == FD_TIPO_SEMANA) { snprintf(d->id, sizeof d->id, "d_semana_%d", dia); snprintf(d->fato, sizeof d->fato, "%s", i18n("Sua semana")); snprintf(d->apoio, sizeof d->apoio, "%s", i18n("O que ficou em aberto, noite por noite")); }
   else { snprintf(d->id, sizeof d->id, "d_noite_%d", dia); snprintf(d->fato, sizeof d->fato, "%s", i18n("Sua noite")); snprintf(d->apoio, sizeof d->apoio, "%s", i18n("Cabe na noite de hoje")); }
   snprintf(d->l1, sizeof d->l1, "%s", d->fato); snprintf(d->icone, sizeof d->icone, "aj_farol");

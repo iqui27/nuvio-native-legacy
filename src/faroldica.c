@@ -604,6 +604,11 @@ static int alvoPermitido(const FarolDica *d) {
          sensepolitica_permite(&snap.pol, &ci);
 }
 
+void faroldica_teste_pagina(int tipo, const char *fato, const char *apoio) {
+  FarolDica d; memset(&d, 0, sizeof d); d.ativa = d.focavel = 1; d.tipo = tipo; d.perfil = perfilAtivo(); d.dia = diaDe(agoraS()); d.acao = FP_ACAO_ESCOLHA;
+  snprintf(d.id, sizeof d.id, "d_teste_%d", tipo); snprintf(d.fato, sizeof d.fato, "%s", fato); snprintf(d.apoio, sizeof d.apoio, "%s", apoio); snprintf(d.l1, sizeof d.l1, "%s", fato);
+  pthread_mutex_lock(&travaDica); dicaAtiva = d; prepPerfil = d.perfil; prepDia = d.dia; pthread_mutex_unlock(&travaDica); bumpGeracao();
+}
 int faroldica_permitido(const char *imdb, const char *tipo) {
   static FarolDica d; memset(&d, 0, sizeof d); snprintf(d.alvo, sizeof d.alvo, "%s", imdb ? imdb : ""); snprintf(d.alvoTipo, sizeof d.alvoTipo, "%s", tipo ? tipo : "");
   return alvoPermitido(&d);

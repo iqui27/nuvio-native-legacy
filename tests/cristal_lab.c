@@ -111,6 +111,7 @@ static void dica(int n) {
   faroldica_teste_reiniciar(); faroldica_teste_relogio(relLab); faroldica_ao_escolha(NULL);
   extern void lab_nada(void); faroldica_ao_escolha(lab_nada);
   { char f[200]; snprintf(f, sizeof f, "%d\n2 tt9000009 3 8 3 10\n1 tt9000011 2 1 0 0\n", (int)diaLab); dados_gravar("sense-fatos-p1.txt", f); sensefatos_esquecer(); sensefatos_pronto(1, (int)diaLab); }
+  if (n > 6) { static const char *const PG[3][2] = { { "Your Home", "What I noticed in 30 days, and what each thing changes." }, { "Your week", "What was left open, night by night" }, { "Your night", "Fits in tonight" } }; faroldica_teste_pagina(FD_TIPO_HOME + n - 7, PG[n - 7][0], PG[n - 7][1]); return; }
   if (D[n].alvo[0]) snprintf(alvo, sizeof alvo, ",\"alvo\":\"%s\"", D[n].alvo);
   snprintf(j, sizeof j, "{\"v\":1,\"tela\":\"home\",\"pecas\":[{\"t\":\"dica\",\"id\":\"lab_%d_%d\",\"l1\":{\"m\":\"%s},\"acao\":{\"tipo\":\"%s\"%s},\"icone\":\"aj_farol\"}]}", n, (int)diaLab, D[n].m, D[n].acao, alvo);
   printf("[lab] dica %d adotou=%d\n", n, faroldica_adotar_cena_json(j, 0, NULL, NULL, NULL));
@@ -252,7 +253,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   for (int i = 0; i < 90; i++) quadro(NULL);
-  dica(0); for (int i = 0; i < 40; i++) quadro(NULL);
+  dica(3); for (int i = 0; i < 40; i++) quadro(NULL);
   for (int i = 0; i < 3; i++) { tecla(SDLK_DOWN); for (int j = 0; j < 20; j++) quadro(NULL); }
   SDL_SetWindowTitle(jan, "Nuvio · Sense   (Enter toca · segurar Enter vira · D outro card · 6 Este ou aquele · 7 Semana · 8 Noite · 9 Sua Home · M Moderna/Dinâmica · F tela cheia · Q sai)");
   for (;;) {
@@ -264,7 +265,7 @@ int main(int argc, char **argv) {
       SDL_Keycode k = e.key.keysym.sym;
       if (e.type == SDL_KEYDOWN) {
         if (k == SDLK_q) return 0;
-        if (k == SDLK_d && !e.key.repeat && !sensecard_aberta()) { static int n; dica(n = (n + 1) % 7); continue; }
+        if (k == SDLK_d && !e.key.repeat && !sensecard_aberta()) { static int n = 3; dica(n = (n + 1) % 10); continue; }
         if (k == SDLK_m && !e.key.repeat) { leiaute = leiaute == 2 ? 0 : 2; ajusta(acab); continue; }
         if (k >= SDLK_6 && k <= SDLK_9 && !e.key.repeat) { sensepag_fechar(); sensepag_abrir(k - SDLK_6 + 1); continue; }
         if (k == SDLK_c && !e.key.repeat) { calibra_abrir(); continue; }

@@ -148,8 +148,52 @@ static void desenhoFato(const FarolDica *d, GfxRect r, float s, float p, float a
   }
 }
 
+// O CARD QUE ABRE UMA PAGINA DO SENSE e a miniatura dela, feita das cenas da propria fileira.
+// Este ou aquele: duas cenas e a costura de luz, que corre ate o meio enquanto o card abre.
+static void cenaEm(const char *u, GfxRect r, float raio, float a) {
+  GLuint t; float p; if (a <= 0.004f || r.w < 2.0f) return;
+  if (arteDe(u, fmaxf(r.w, r.h * 1.78f), &t, &p)) gfx_arte_cover(r, t, p, raio, 0, a); else cor(r, raio, NV_C_GLASS_CHIP, a);
+}
+static int miniatura(const FarolDica *d, const SenseCardFil *f, GfxRect r, float raioPx, float abre, float a) {
+  const float k = r.h / 404.0f, e = limpo(abre), en = 1.0f - (1.0f - e) * (1.0f - e);
+  if (!f || !f->cena[0][0]) return 0;
+  if (d->tipo < FD_TIPO_HOME) {
+    GLuint ta, tb; float pa, pb; const int j = f->cena[1][0] ? 1 : 0;
+    if (!arteDe(f->cena[0], fmaxf(r.h * 2.1f, 480.0f), &ta, &pa) || !arteDe(f->cena[j], fmaxf(r.h * 2.1f, 480.0f), &tb, &pb)) return 0;
+    const float x = r.w * anim_mistura(0.52f, 0.60f, en), inc = 30.0f * k;
+    gfx_sense_costura_em(r, raioPx, ta, pa, tb, pb, x, inc, 0, 0, 0.45f, 1, a);
+    { const float z = anim_mistura(46.0f, 68.0f, en) * k, m = z * 0.56f, cx = r.x + x, cy = r.y + r.h * anim_mistura(0.36f, 0.42f, en), sx = inc * (1.0f - 2.0f * (cy - r.y) / r.h);
+      cor((GfxRect){ cx + sx - z * 0.5f, cy - z * 0.5f, z, z }, z, 0x0B0D16FFu, a); gfx_anel((GfxRect){ cx + sx - z * 0.5f, cy - z * 0.5f, z, z }, 0.5f, 1.5f, 0.81f, 0.86f, 1.0f, 0.8f * a);
+      gfx_sense_marca((GfxRect){ cx + sx - m * 0.5f, cy - m * 0.5f, m, m }, en, 0, 0, a); }
+    return 1;
+  }
+  { const float pos[2] = { 0, 1 }; const unsigned c[2] = { 0x23283AFFu, 0x0E1017FFu }; const float og = gfx_opacidade_grupo; gfx_opacidade_grupo = og * a; gfx_degrade(r, raioPx, 0, 2, pos, c); gfx_opacidade_grupo = og; }
+  { GfxRecorteAnt rec = gfx_recorte_dentro(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
+    // Fechado, so a primeira parte da pagina; aberto, ela inteira a direita do texto.
+    const float mg = 16.0f * k, X = r.x + anim_mistura(mg, r.w * (d->tipo == FD_TIPO_NOITE ? 0.40f : 0.30f), en), L = r.x + r.w - mg - X, H = d->tipo == FD_TIPO_SEMANA ? r.h * 0.60f - mg : r.h - mg * 2.0f, ra = 14.0f * k; int nc = 0;
+    while (nc < SC_CENAS && f->cena[nc][0]) nc++;
+    if (d->tipo == FD_TIPO_SEMANA) {          // sete noites, a de hoje aberta
+      const float vao = 8.0f * k, larga = L * 0.36f, w = (L - larga - vao * 6.0f) / 6.0f; float x = X;
+      for (int i = 0; i < 7; i++) { const int hoje = i == 6; const float ww = hoje ? larga : w, q = e < 0.02f ? 1.0f : limpo(en * 9.0f - (float)i), sobe = (1.0f - q) * 36.0f * k; cenaEm(f->cena[i % nc], (GfxRect){ x, r.y + mg + sobe, ww, H }, ra, a * (0.35f + 0.65f * q) * (hoje ? 1.0f : 0.72f)); if (hoje) gfx_sense_aro((GfxRect){ x, r.y + mg + sobe, ww, H }, ra, 1.5f, a * en); x += ww + vao; }
+    } else if (d->tipo == FD_TIPO_NOITE) {    // blocos na largura do tempo
+      static const float P[3] = { 0.20f, 0.30f, 0.50f }; const float vao = 9.0f * k; float x = X;
+      for (int i = 0; i < 3; i++) { const float w = (L - vao * 2.0f) * P[i]; const GfxRect g = { x, r.y + mg, w, H }; cenaEm(f->cena[i % nc], g, ra, a * (i == 1 ? 1.0f : 0.72f)); if (i == 1) gfx_sense_aro(g, ra, 1.5f, a * en); x += w + vao; }
+    } else {                                  // a Home em fileiras: a que sobe troca de lugar e se acende
+      const float vao = 12.0f * k, h = (H - vao * 2.0f) / 3.0f, w = h * 1.78f, dir = r.x + r.w - mg, troca = (1.0f - en) * (h + vao);
+      for (int l = 2; l >= 0; l--) { const float y = r.y + mg + (float)l * (h + vao) + (l == 0 ? troca : l == 1 ? -troca : 0);
+        for (int i = 0; i < 5; i++) { const GfxRect g = { dir - w - (float)i * (w + vao), y, w, h }; if (g.x + g.w < r.x + 4.0f) break;
+          cenaEm(f->cena[(i + l * 3) % nc], g, ra, a * (l == 0 ? 1.0f : 0.60f)); if (l == 0) gfx_sense_aro(g, ra, 1.5f, a * en); } }
+    }
+    gfx_recorte_voltar(rec); }
+  { static const float px[3] = { 0, 0.30f, 0.60f }, py[3] = { 0.34f, 0.66f, 1.0f }; const unsigned cx[3] = { 0x0A0C12F0u, 0x0A0C12A0u, 0x0A0C1200u }, cy[3] = { 0x0A0C1200u, 0x0A0C128Cu, 0x0A0C12E6u }; const float og = gfx_opacidade_grupo;
+    gfx_opacidade_grupo = og * a * en; gfx_degrade(r, raioPx, 1, 3, px, cx); gfx_opacidade_grupo = og * a; gfx_degrade(r, raioPx, 0, 3, py, cy); gfx_opacidade_grupo = og; }
+  return 1;
+}
+
 // O RESUMO: selo, logo, o fato com o icone do tipo e uma linha de apoio.
 static void resumo(const FarolDica *d, const SenseCardFil *f, GfxRect r, float s, float a) {
+  static FarolDica du;   // as tres perguntas viraram o Este ou aquele
+  if (d->tipo == FC_DICA_PERGUNTAS && f && f->cena[0][0]) { du = *d; snprintf(du.fato, sizeof du.fato, "%s", i18n("Este ou aquele?")); snprintf(du.apoio, sizeof du.apoio, "%s", i18n("Quatro escolhas, um filme")); d = &du; }
   const float pad = 21.0f * s, larg = r.w - pad * 2; const int semTitulo = !d->alvo[0]; float y = r.y + r.h - 25.0f * s;
   const TxtEstilo ea = s > 0.92f ? TXT_ILHA_SEG : TXT_MINI; const char *apoio = d->fato[0] ? d->apoio : d->l2;
   if (apoio[0]) { TxtLinha l = txt_linha_corta_bruta(ea, apoio, 226, 225, 222, 255, larg); y -= (float)l.h; txt_desenhar_alpha(l, r.x + pad, y, 0.92f * a); y -= 7.0f * s; }
@@ -161,7 +205,7 @@ static void resumo(const FarolDica *d, const SenseCardFil *f, GfxRect r, float s
     y -= h; txt_bloco_corta_bruto(e1, d->l1, 243, 242, 239, r.x + pad, y, larg, ld, a, 4);
   }
   y -= 12.0f * s;
-  if (semTitulo) capas(f, (GfxRect){ r.x + pad, r.y + 60.0f * s, larg, fmaxf(y - r.y - 72.0f * s, 40.0f) }, s, a);
+  if (semTitulo) { if (!f || !f->cena[0][0]) capas(f, (GfxRect){ r.x + pad, r.y + 60.0f * s, larg, fmaxf(y - r.y - 72.0f * s, 40.0f) }, s, a); }
   else if (y - 40.0f * s > r.y + 50.0f * s && !logoBase(d->alvoLogo, r.x + pad, y, fminf(150.0f * s, larg), 40.0f * s, a) && d->alvoTitulo[0]) {
     TxtLinha l = txt_linha_corta_bruta(s > 0.92f ? TXT_G20B : TXT_ILHA_SEG, d->alvoTitulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg); txt_desenhar_alpha(l, r.x + pad, y - (float)l.h, a);
   }
@@ -180,7 +224,7 @@ static void aberto(const FarolDica *d, const SenseCardFil *f, GfxRect r, float q
   if (topo[0]) { TxtLinha l = txt_linha_corta_bruta(s > 0.86f ? TXT_G20M : TXT_G18M, topo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 260); const float h = 38.0f * s, w = (float)l.w + 32.0f * s; GfxRect p = { r.x + r.w - 24.0f * s - w, r.y + 20.0f * s, w, h };
     cor(p, h * 0.5f, NV_C_GLASS_ISLAND, a * q); txt_desenhar_alpha(l, p.x + 16.0f * s, p.y + (h - (float)l.h) * 0.5f, a * q); }
   { const float k = 84.0f * s; GfxRect c = { x, cyB - k * 0.5f, k, k }; cor(c, k * 0.5f, NV_C_GLASS_FG, a * q); const float z = 34.0f * s;
-    gfx_icone((GfxRect){ c.x + (k - z) * 0.5f + (d->tocavel ? 2.0f * s : 0), c.y + (k - z) * 0.5f, z, z }, semTitulo ? icone(d) : d->tocavel ? "aj_play" : "aj_info", 0.05f, 0.055f, 0.07f, a * q);
+    gfx_icone((GfxRect){ c.x + (k - z) * 0.5f + (d->tocavel ? 2.0f * s : 0), c.y + (k - z) * 0.5f, z, z }, semTitulo ? "aj_arrow-right" : d->tocavel ? "aj_play" : "aj_info", 0.05f, 0.055f, 0.07f, a * q);
     if (segura > 0.0f) { const float g = 9.0f * s; gfx_arco((GfxRect){ c.x - g, c.y - g, k + g * 2, k + g * 2 }, 5.0f * s, 0.0f, segura, 0.81f, 0.86f, 1.0f, a * q); } }
   if (d->tipo == FC_DICA_PERGUNTAS) snprintf(b, sizeof b, "%s", i18n("Quatro escolhas, um filme"));
   else if (d->tipo >= FD_TIPO_HOME) snprintf(b, sizeof b, "%s", d->apoio);
@@ -191,7 +235,7 @@ static void aberto(const FarolDica *d, const SenseCardFil *f, GfxRect r, float q
   { TxtLinha l = txt_linha_corta_bruta(ef, b, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg - 106.0f * s); y = cyB + 6.0f * s; txt_desenhar_alpha(l, tx, y + sobe, a * q); }
   if (semTitulo) { TxtLinha l = txt_linha_corta_bruta(s > 0.86f ? TXT_V2_INSP : TXT_G28B, d->tipo >= FD_TIPO_HOME ? d->fato : i18n("Este ou aquele?"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg - 106.0f * s); txt_desenhar_alpha(l, tx, y - (float)l.h - 4.0f * s + sobe, a * q); }
   else if (!logoBase(d->alvoLogo, tx, y - 10.0f * s + sobe, 300.0f * s, 62.0f * s, a * q) && d->alvoTitulo[0]) { TxtLinha l = txt_linha_corta_bruta(s > 0.86f ? TXT_V2_INSP : TXT_G28B, d->alvoTitulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg - 106.0f * s); txt_desenhar_alpha(l, tx, y - (float)l.h - 6.0f * s + sobe, a * q); }
-  if (semTitulo) capas(f, (GfxRect){ r.x + r.w - 300.0f * s, r.y + 34.0f * s, 268.0f * s, 150.0f * s }, s, a * q);
+  if (semTitulo && (!f || !f->cena[0][0])) capas(f, (GfxRect){ r.x + r.w - 300.0f * s, r.y + 34.0f * s, 268.0f * s, 150.0f * s }, s, a * q);
   desenhoFato(d, (GfxRect){ x, r.y + r.h - 32.0f * s - 54.0f * s, larg, 54.0f * s }, s, q * q * (3.0f - 2.0f * q), a * limpo(q * 1.4f));
 }
 
@@ -207,7 +251,7 @@ static void frente(const FarolDica *d, const SenseCardFil *f, GfxRect r, float r
     const float pos[3] = { 0.30f, 0.66f, 1.0f }; const unsigned c[3] = { 0x08090D00u, 0x08090DB8u, 0x08090DEBu };
     if (gfx_home_estilo >= 2) { gfx_cristal(r, t, asp, raioN, foco, 0.44f, 0.0f, 0.30f, 0.0f, a); gfx_degrade(r, raioPx, 0, 3, pos, c); }
     else gfx_arte_cover_veu(r, t, asp, raioPx, a, 0.0f, r.h, 3, pos, c);
-  } else {
+  } else if (d->alvo[0] || !miniatura(d, f, r, raioPx, abre, a)) {
     const float pos[2] = { 0, 1 }; const unsigned c[2] = { 0x2C3040FFu, 0x12131AFFu };
     gfx_degrade(r, raioPx, 0, 2, pos, c);
   }

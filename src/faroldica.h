@@ -178,6 +178,7 @@ void faroldica_esquecer_disco(void);
 void faroldica_teste_relogio(long long (*s)(void));
 // Reinicia estado em RAM (callbacks, pedidos, cota carregada) para testes.
 void faroldica_teste_reiniciar(void);
+void faroldica_teste_pagina(int tipo, const char *fato, const char *apoio);
 
 #ifndef NV_FAROLDICA_PURO
 #include "gfx.h"
