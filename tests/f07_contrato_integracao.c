@@ -458,6 +458,16 @@ void perfis_sessao_destravar(void) { CHECK(gTravaCq == 1); }
 int caca_aviso_recente(const char *chave, unsigned janelaMs) {
   return gCacaChave && gCacaIdade <= janelaMs && (!chave || !strcmp(chave, gCacaChave));
 }
+int caca_n_filmes(int i) { (void)i; return 3; }
+int caca_filme(int i, int j, CacaFilme *f) {
+  (void)i;
+  if (j < 0 || j > 2) return 0;
+  memset(f, 0, sizeof *f);
+  f->tmdb = 120 + j;
+  f->visto = !j;
+  snprintf(f->imdb, sizeof f->imdb, "tt000012%d", j);
+  return 1;
+}
 int caca_n(void) { return 1; }
 int caca_info(int i, CacaInfo *s) {
   if (i != 0 || !s) return 0;
@@ -513,6 +523,7 @@ int perfis_ativo(void) { return gPerfilAtivo; }
 const ContaPerfil *perfis_item_ativo(void) { return NULL; }
 int ajustes_conquistas(void) { return 1; }
 int ajustes_conquistas_aviso(void) { return 1; }
+int ajustes_idioma(void) { return 0; }
 static int gT7Reduzido;
 int ajustes_animacoes_reduzidas(void) { return gT7Reduzido; }
 int ajustes_vidro(void) { return 1; }
@@ -689,8 +700,8 @@ int main(void) {
   // opaco, o alvo de origem nao recebe OK nem eventos antigos do ponteiro.
   conquistas_abrir_jornadas(0);
   int revisao = versaoAlvos;
-  pt_foco(B_DET_VER, revisao);
-  CHECK(view == V_JDET && foco == B_DET_VER && !pediuTitulo);
+  pt_foco(B_FILME0 + 1, revisao);
+  CHECK(view == V_JDET && foco == B_FILME0 + 1 && !pediuTitulo);
   Item itens[MAX_ITENS], alvo = {0};
   int nItens = montar(itens);
   for (int i = 0; i < nItens; i++) if (itens[i].id == foco) alvo = itens[i];
@@ -700,17 +711,57 @@ int main(void) {
     gfx_quadro_n++;
     CHECK(adiar_foco_trava(alvo) == (etapa != 1));
     CHECK((quadroTrava == gfx_quadro_n) == (etapa != 1));
-    CHECK(qf(B_DET_VER) == (etapa != 1) && qf(B_SW_HOME) == 0);
-    pt_foco(B_FIL_ORDEM, revisao);
-    pt_ativar(B_DET_VER, revisao);
+    CHECK(qf(B_FILME0 + 1) == (etapa != 1) && qf(B_SW_HOME) == 0);
+    pt_foco(B_JOPC, revisao);
+    pt_ativar(B_FILME0 + 1, revisao);
     key(SDLK_RETURN);
     key(SDLK_ESCAPE);
     CHECK(view == V_JDET && !pediuTitulo && versaoAlvos == revisao);
-    CHECK(!strcmp(conquistas_foco_chave(), "jornada:saga:119/proximo"));
+    CHECK(!strcmp(conquistas_foco_chave(), "jornada:saga:119/filme:121"));
   }
   gT4Pergunta = 0;
+  // OK: o cartaz afunda, e a pagina abre ao soltar, nunca antes de 130 ms.
+  SDL_Event solta = {.type = SDL_KEYUP};
+  solta.key.keysym.sym = SDLK_RETURN;
   key(SDLK_RETURN);
+  conquistas_evento(&solta);
+  conquistas_atualizar(.060f, gTicks += 60);
+  CHECK(!pediuTitulo);
+  conquistas_atualizar(.080f, gTicks += 80);
   CHECK(conquistas_pediu_titulo(NULL, 0, NULL) && !pediuTitulo);
+  // Segurar abre as Opcoes e nao abre o filme; soltar depois nao faz nada.
+  key(SDLK_RETURN);
+  for (int i = 0; i < 6; i++) conquistas_atualizar(.090f, gTicks += 90);
+  CHECK(jorOpcoes && foco == B_SW_HOME && !pediuTitulo);
+  conquistas_evento(&solta);
+  conquistas_atualizar(.200f, gTicks += 200);
+  CHECK(jorOpcoes && !pediuTitulo);
+  gTicks += 1000;
+  key(SDLK_ESCAPE);
+  CHECK(!jorOpcoes && foco == B_FILME0 + 1);
+  // Mudar de filme com o OK preso desiste do toque.
+  key(SDLK_RETURN); key(SDLK_RIGHT); key(SDLK_LEFT);
+  key(SDLK_RIGHT); conquistas_atualizar(.050f, gTicks += 50); key(SDLK_LEFT);
+  conquistas_evento(&solta);
+  conquistas_atualizar(.200f, gTicks += 200);
+  CHECK(!pediuTitulo && foco == B_FILME0 + 1);
+
+  // A jornada inteira na tela: filmes, pe e Opcoes, so com o D-pad.
+  CHECK(foco == B_FILME0 + 1);
+  key(SDLK_RIGHT); CHECK(foco == B_FILME0 + 2);
+  key(SDLK_RIGHT); CHECK(foco == B_FILME0 + 2);                 // acabou: nao pula para o cristal
+  key(SDLK_UP);    CHECK(foco == B_FILME0 + 2);
+  key(SDLK_DOWN);  CHECK(foco == B_JPIL0);
+  key(SDLK_UP);    CHECK(foco == B_FILME0 + 2);                 // volta ao mesmo filme
+  key(SDLK_DOWN); key(SDLK_RIGHT); CHECK(foco == B_JNOVA);
+  key(SDLK_RIGHT); CHECK(foco == B_JOPC);
+  key(SDLK_RIGHT); CHECK(foco == B_JOPC);
+  key(SDLK_RETURN); CHECK(jorOpcoes && foco == B_SW_HOME);
+  key(SDLK_UP); CHECK(foco == B_SW_HOME);
+  for (int i = 0; i < 9; i++) key(SDLK_DOWN);
+  CHECK(foco == B_SW_PARAR);
+  gTicks += 1000;
+  key(SDLK_ESCAPE); CHECK(!jorOpcoes && view == V_JDET && foco == B_JOPC);
   conquistas_ocultar();
 
   // ---- Teste #8: A-04 Platina (apice, recuperacao pre-apice, 2x Back 300/950ms, duck=0, sem duplicar)

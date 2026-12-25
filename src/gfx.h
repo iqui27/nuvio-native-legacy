@@ -344,7 +344,9 @@ typedef enum {
   // gfx_veu_luz_juntar.
   GFX_VEU_LUZ = 69,
   GFX_LUZ_DIN_VEU = 70,
-  GFX_NMODOS = 71
+  // O cristal do Fluxo 07: nivel em `foco`, forma em `parx`, lado em px em `pary`.
+  GFX_CRISTAL = 71,
+  GFX_NMODOS = 72
 } GfxModo;
 
 // Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.
@@ -563,6 +565,8 @@ float gfx_px_por_unidade(void);   // pixels do alvo da tela por unidade de layou
 typedef struct { GLuint fbo, tex; int w, h; } GfxMini;
 int  gfx_mini_alvo(GfxMini *m, int w, int h);   // cria ou recria; 0 = sem FBO
 void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc);
+// Como comecar, sem limpar: acrescenta ao que o alvo ja tem.
+void gfx_mini_retomar(GfxMini *m, float x0, float y0, float esc);
 void gfx_mini_terminar(void);
 int  gfx_mini_ativo(void);
 void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a);

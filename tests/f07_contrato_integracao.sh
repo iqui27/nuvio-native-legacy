@@ -45,7 +45,7 @@ run_modo() {
     -c tests/f07_contrato_integracao.c -o "$TMP/p3_hooks_$modo.o"
   "$CC" -std=gnu11 -Isrc "${SDLF[@]}" -DF07_INTEG_PARTE=3 -ffunction-sections -fdata-sections \
     -Wall -Wextra -Werror -Wno-unused-function "${extra[@]}" \
-    tests/f07_contrato_integracao.c "$TMP/p3_hooks_$modo.o" src/conquistasregra.c \
+    tests/f07_contrato_integracao.c "$TMP/p3_hooks_$modo.o" src/conquistasregra.c src/conquista.c src/notasfilmes.c \
     "${GC[@]}" -pthread -lm -o "$TMP/p3_$modo"
   "$TMP/p3_$modo"
 

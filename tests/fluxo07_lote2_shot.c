@@ -138,6 +138,36 @@ void j_preparar_cacas(int cena) {
                     .nf = carregando ? 0 : J_COUNT(denis)};
   j_arte(slots[1].i.foto, sizeof slots[1].i.foto, "person-denis-villeneuve", "");
   nSlots = cena == 2 ? 0 : 2;
+  if (getenv("NV_F07_ERRO")) { slots[0].f = NULL; slots[0].nf = 0; slots[0].i.estado = CACA_ERRO; }
+  if (completa) for (int i = 0; i < J_COUNT(saga); i++) saga[i].quando = 1795800000L - (2 - i) * 20 * 86400L;
+  // NV_F07_FILMES=n: a primeira jornada com n filmes (as tres escalas).
+  const char *quantos = getenv("NV_F07_FILMES");
+  if (quantos && cena == 5 && !getenv("NV_F07_ERRO")) {
+    static CacaFilme muitos[CACA_FILMES_MAX];
+    int n = atoi(quantos), vistos = 0;
+    assert(n > 0 && n <= CACA_FILMES_MAX);
+    for (int i = 0; i < n; i++) {
+      const CacaFilme *base = i % 6 < 3 ? &saga[i % 3] : &denis[i % 6 - 3];
+      muitos[i] = *base;
+      if (n > 3) snprintf(muitos[i].poster, sizeof muitos[i].poster, "%s/muitos/%03d.jpg", getenv("NV_F07_ARTE"), i % 200);
+      snprintf(muitos[i].imdb, sizeof muitos[i].imdb, "tt9%06d", i);
+      muitos[i].tmdb = 900000 + i;
+      muitos[i].visto = i == 0 || (i * 7) % 5 == 1;
+      vistos += muitos[i].visto;
+    }
+    if (n > 3) {   // o filme em foco com nota aprovada
+      CacaFilme *f = &muitos[n / 3];
+      snprintf(f->imdb, sizeof f->imdb, "tt0816692");
+      snprintf(f->titulo, sizeof f->titulo, "Interstellar");
+      snprintf(f->poster, sizeof f->poster, "%s/f01/interstellar-poster.jpg", getenv("NV_F07_ARTE"));
+      f->data = 20141105;
+    }
+    slots[0].f = muitos;
+    slots[0].nf = n;
+    slots[0].i.total = n;
+    slots[0].i.vistos = vistos;
+    if (n > 14) { slots[0].i.tipo = CACA_MUSICA; slots[0].i.alvo = 947; snprintf(slots[0].i.nome, sizeof slots[0].i.nome, "Hans Zimmer"); }
+  }
   for (int i = 0; i < nSlots; i++) {
     CacaInfo *info = &slots[i].i;
     info->degraus = info->ganhos = conq_degraus(info->vistos, info->total, 0);
@@ -278,7 +308,7 @@ static const struct {
     {"KTDnS", NULL, NULL},
     {"kaWO0", "jornada:saga-senhor-dos-aneis/filme:o-retorno-do-rei", "jornada:saga:119/filme:122"},
     {"bwAWN", "jornada:pessoa:denis-villeneuve/filme:blade-runner-2049", "jornada:dir:137427/filme:335984"},
-    {"tqdUB", "jornada:pessoa:denis-villeneuve/interruptor:fixar", "jornada:dir:137427/interruptor:fixar"},
+    {"tqdUB", "jornada:pessoa:denis-villeneuve/interruptor:fixar", "jornada:dir:137427"},
     {"IyWRg", "jornada:saga-senhor-dos-aneis/detalhes", "jornada:saga:119/detalhes"},
     {"Q92GVg", NULL, NULL},
     {"mWbFZ", "busca:tecla:a", NULL}};
@@ -514,7 +544,12 @@ static void j_abrir(void) {
     assert(conquistas_vista() == CONQUISTAS_VISTA_JORNADA_DETALHE);
     if (cenaJ == 15) {
       assert(!caca_n_filmes(idx));
-      foco = B_SW_HOME;
+      foco = B_JPIL0 + idx;
+    } else if (getenv("NV_F07_ERRO")) {
+      foco = B_JTENTAR;
+    } else if (getenv("NV_F07_FILMES")) {
+      foco = getenv("NV_F07_OPCOES") ? B_JOPC : B_FILME0 + (caca_n_filmes(0) > 3 ? caca_n_filmes(0) / 3 : 1);
+      if (foco == B_JOPC) ok();
     } else {
       int slot = cenaJ == 13 ? 2 : 1;
       CacaFilme filme;
@@ -543,6 +578,7 @@ static void j_abrir(void) {
 }
 
 static void j_validar_foco(void) {
+  if (getenv("NV_F07_FILMES")) return;
   const char *real = conquistas_foco_chave();
   const char *esperada = planosJ[cenaJ - 1].esperada;
   const char *id = planosJ[cenaJ - 1].id;
@@ -611,7 +647,7 @@ static void j_capturar(Fluxo00Shot shot, const char *saida, int vidro) {
   for (int i = 1; i <= frames; i++)
     conquistas_atualizar(1.f / 60, 1000 + i * 1000 / 60);
   int prontos = 0;
-  for (int i = 0; i < 150 && prontos < 2; i++) {
+  for (int i = 0; i < (getenv("NV_F07_FILMES") ? 3000 : 150) && prontos < 2; i++) {
     int recusadas = txt_pendentes;
     j_quadro(shot, 2500);
     int pendentes;
@@ -620,6 +656,11 @@ static void j_capturar(Fluxo00Shot shot, const char *saida, int vidro) {
     if (pendentes) SDL_Delay(5);
   }
   assert(prontos == 2);
+  // A luz do cartaz cruza depois que a arte chega: mais um segundo de relogio.
+  for (int i = 1; conquistas_aberto() && i <= 60; i++) {
+    conquistas_atualizar(1.f / 60, 2500 + i * 1000 / 60);
+    if (i % 20 == 0) j_quadro(shot, 2500 + i * 1000 / 60);
+  }
   if (j_aviso()) assert(tex_obter_hero(fundoJ));
   char config[768];
   n = snprintf(config, sizeof config, "%s/%s/j-%02d-ajustes.txt", saida, material, cenaJ);
@@ -673,7 +714,7 @@ int main(int argc, char **argv) {
   printf("[J] fundo dos avisos: %s\n", fundoJ);
   ponteiro_teste_janela(SHOT_W, SHOT_H);
   glClearColor(.035f, .028f, .05f, 1.f);
-  for (cenaJ = 1; cenaJ <= J_COUNT(planosJ); cenaJ++)
+  for (cenaJ = getenv("NV_F07_FILMES") ? 5 : 1; cenaJ <= (getenv("NV_F07_FILMES") ? 5 : J_COUNT(planosJ)); cenaJ++)
     for (int vidro = 1; vidro >= 0; vidro--)
       j_capturar(shot, argv[1], vidro);
   tex_encerrar();

@@ -903,13 +903,12 @@ static void teste_detalhe_rail_e_switches(void) {
   assert(jdetProxMapIdx == 5);
   conferir_geometria("jornada-detalhe-ordem");
 
-  // Enquadramento: proximo visivel no quadro, anterior visto a esquerda, proximo seguinte a direita.
-  GfxRect rAntes = r_filme_card(jdetProxMapIdx - 1);
-  GfxRect rProx  = r_filme_card(jdetProxMapIdx);
-  GfxRect rDepois = r_filme_card(jdetProxMapIdx + 1);
-  assert(rProx.x >= 72 && rProx.x + rProx.w <= 72 + RAIL_W);
-  assert(rAntes.x < rProx.x && rAntes.x + rAntes.w > 0.0f);
-  assert(rDepois.x > rProx.x);
+  // A jornada inteira cabe na tela, sem rolar, com o proximo aberto.
+  assert(jorAtual == 5 && foco == B_FILME0 + 5);
+  for (int m = 0; m < jdetNMap; m++) {
+    GfxRect r = r_filme_card(m);
+    assert(r.x >= F07_JOR_X - 1 && r.x + r.w <= F07_JOR_X + F07_JOR_W + 1);
+  }
 
   // Alterna para "So o que falta".
   foco = B_FIL_FALTA;
@@ -917,7 +916,6 @@ static void teste_detalhe_rail_e_switches(void) {
   assert(jdetSoFalta == 1);
   assert(jdetNMap == 93);
   assert(jdetProxMapIdx == 0);
-  assert(jdetScrollAlvo == 0.0f);
   for (int m = 0; m < jdetNMap; m++) {
     CacaFilme ff;
     assert(caca_filme(idx, jdetMap[m], &ff));
@@ -926,7 +924,7 @@ static void teste_detalhe_rail_e_switches(void) {
   conferir_geometria("jornada-detalhe-so-falta");
 
   // Clique em "Proximo a ver" entrega tt0023876 uma unica vez.
-  foco = B_DET_VER;
+  foco = B_FILME0 + jdetProxMapIdx;
   ok();
   char retImdb[32] = "";
   CacaFilme retF = {0};

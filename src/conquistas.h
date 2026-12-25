@@ -15,6 +15,8 @@ void conquistas_abrir_jornadas(int focoCaca);
 void conquistas_abrir_emblema(const char *chave);
 int  conquistas_segmento(void);    // 0 = Jornadas, 1 = Conquistas (para testes).
 void conquistas_ocultar(void);
+// O cristal de uma familia (CQ_FAM_*) num nivel, para outras telas.
+void conquistas_desenhar_cristal(float x, float y, float lado, int fam, int nivel, float a);
 int  conquistas_aberto(void);
 int  conquistas_editando_pessoa(void);
 void conquistas_evento(const SDL_Event *e);

@@ -98,12 +98,30 @@ static void ordenarPorData(CacaFilme *v, int n) {
   }
 }
 
+const char *caca_papel(int tipo) {
+  return tipo == CACA_ATUACAO ? "ator" : tipo == CACA_MUSICA ? "mus"
+         : tipo == CACA_FOTOGRAFIA ? "fot" : "dir";
+}
+
+static int cargoServe(int papel, const char *job, const char *personagem) {
+  switch (papel) {
+    case CACA_DIRECAO:    return !strcmp(job, "Director");
+    case CACA_ATUACAO:    return !comoSiMesmo(personagem);
+    case CACA_MUSICA:     return !strcmp(job, "Original Music Composer") || !strcmp(job, "Music");
+    case CACA_FOTOGRAFIA: return !strcmp(job, "Director of Photography") || !strcmp(job, "Cinematography");
+    default:              return 0;
+  }
+}
+
 int caca_ler_creditos(const char *json, int papel, long hoje, CacaFilme *dst, int max) {
   const char *p;
   int n = 0;
   if (!json || !dst || max <= 0) return 0;
-  p = js_array(json, NULL, papel == CACA_DIRECAO ? "crew" : "cast");
-  while (p && n < max) {
+  int selecao = caca_tipo_selecao(papel);
+  long votos[CACA_ESSENCIAIS];
+  if (selecao && max > CACA_ESSENCIAIS) max = CACA_ESSENCIAIS;
+  p = js_array(json, NULL, papel == CACA_ATUACAO ? "cast" : "crew");
+  while (p && (selecao || n < max)) {
     const char *fim = js_fim(p);
     char job[48] = "", papelTxt[160] = "", data[16] = "", cam[128] = "";
     int g[16], ng, adulto;
@@ -124,9 +142,21 @@ int caca_ler_creditos(const char *json, int papel, long hoje, CacaFilme *dst, in
     js_texto(p, fim, "title", f.titulo, sizeof f.titulo);
     poster(cam, f.poster, sizeof f.poster);
     if (id > 0 && f.titulo[0] && !adulto && f.data > 0 && (hoje <= 0 || f.data <= hoje) &&
-        (papel != CACA_DIRECAO || !strcmp(job, "Director")) &&
-        (papel != CACA_ATUACAO || !comoSiMesmo(papelTxt)) && !jaTem(dst, n, id))
-      dst[n++] = f;
+        cargoServe(papel, job, papelTxt) && !jaTem(dst, n, id)) {
+      if (!selecao) dst[n++] = f;
+      else if (f.classe == CACA_LONGA) {
+        // Guarda os mais votados, do maior para o menor. Empate: o de menor id,
+        // para a TV e o Worker escolherem a mesma lista.
+        long v = (long)js_num(p, fim, "vote_count", 0.0);
+        int i = n;
+        while (i > 0 && (votos[i - 1] < v || (votos[i - 1] == v && dst[i - 1].tmdb > id))) i--;
+        if (i < max) {
+          int k = n < max ? n++ : max - 1;
+          for (; k > i; k--) { dst[k] = dst[k - 1]; votos[k] = votos[k - 1]; }
+          dst[i] = f; votos[i] = v;
+        }
+      }
+    }
     p = js_prox(fim);
   }
   ordenarPorData(dst, n);

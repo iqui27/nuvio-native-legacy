@@ -191,7 +191,7 @@ static int ler_passos(const CqTrilha *t, unsigned char *visto, long long *fim) {
 }
 
 static int cacaFamiliaDe(int tipo, const char *chave) {
-  if (tipo == CACA_DIRECAO || tipo == CACA_ATUACAO) return CQ_FAM_DIRETOR;
+  if (caca_tipo_pessoa(tipo)) return CQ_FAM_DIRETOR;
   if (tipo == CACA_TRILHA && chave &&
       (strstr(chave, "oscar") || strstr(chave, "premio") || strstr(chave, "award")))
     return CQ_FAM_PREMIO;
