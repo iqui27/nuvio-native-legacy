@@ -1029,9 +1029,39 @@ static void cbEpSlot(float d, GfxRect *r, float *op, float *grande) {
     *r = (GfxRect){ x, anim_mistura(812.0f, 621.0f, g), w, w * 9.0f / 16.0f }; }
   *op = o;
 }
-// Um sinal por estado (dono, 26/12: "tem informacoes duplicadas"): visto = o botao
-// e um check no canto; no meio = quanto falta e uma linha fina no pe; a ver = so o
-// botao, porque a duracao ja esta ao lado do titulo. A foto nao leva tinta.
+// O SELO DE VISTO (dono, 26/12: "quase nao da pra saber se eu vi ou nao"): um disco
+// branco com o check escuro, no canto de cima da foto. Branco porque a cor do
+// titulo vem da propria arte e sumia nela. E o mesmo na fila e na lista; no cartao
+// grande (`abre` 0..1) ele se estica e diz "Visto". So o episodio marcado na hora
+// brota, com um repique curto: o que entra na fila ja vem com o selo.
+static void cbSeloVisto(float dir, float y, float d, float abre, int chave, int visto, float a) {
+  static struct { int k; float v; unsigned q; } t[40];
+  const char *rot = i18n("Visto");
+  float e, w, alvo = visto ? 1.0f : 0.0f, ico = d * 0.62f;
+  int i, p = -1, velho = 0;
+  GfxRect r;
+  for (i = 0; i < 40 && p < 0; i++) { if (t[i].k == chave) p = i; else if (t[i].q < t[velho].q) velho = i; }
+  if (p < 0) { p = velho; t[p].k = chave; t[p].v = alvo; }
+  else if (anim_quadro_id - t[p].q > 4 || anim_politica_reduzida || anim_dt_quadro <= 0.0f) t[p].v = alvo;
+  else if (t[p].q != anim_quadro_id) t[p].v = cbRampa(t[p].v, alvo, cbDt, visto ? 420.0f : 160.0f);
+  t[p].q = anim_quadro_id;
+  if (t[p].v <= 0.01f || a <= 0.002f) return;
+  e = t[p].v >= 1.0f ? 1.0f : 1.0f + 2.70158f * powf(t[p].v - 1.0f, 3.0f) + 1.70158f * powf(t[p].v - 1.0f, 2.0f);
+  a *= anim_clamp(t[p].v * 3.0f, 0.0f, 1.0f);
+  abre = anim_suave(abre);
+  w = d + abre * (cbTextoLarg(TXT_CB_22B, rot) + 14.0f);
+  if (e != 1.0f) gfx_transformar(dir - w * 0.5f, y + d * 0.5f, e, 0, 0);
+  r = (GfxRect){ dir - w, y, w, d };
+  gfx_sombra_caixa(r, d * 0.5f, 0.0f, 4.0f, 18.0f, cbAlfa(NV_C_FLOW00_SHADOW, a));
+  gfx_cor(r, 0.5f, 0.97f, 0.975f, 0.98f, a);
+  gfx_icone((GfxRect){ r.x + (d - ico) * 0.5f, y + (d - ico) * 0.5f, ico, ico }, "aj_check", 0.07f, 0.075f, 0.085f, a);
+  if (abre > 0.6f) txt_desenhar_tom(txt_linha_bruta(TXT_CB_22B, rot, 255, 255, 255, 255), r.x + d - 5.0f, y + (d - 27.0f) * 0.5f,
+                                    0.07f, 0.075f, 0.085f, a * (abre - 0.6f) / 0.4f);
+  if (e != 1.0f) gfx_sem_transformar();
+}
+// O pe do cartao: o botao e a linha do tempo. A linha para onde a pessoa parou
+// (com quanto falta). Visto e a ver = so o botao: o selo diz o primeiro, e a
+// duracao ja esta ao lado do titulo. A foto nao leva tinta.
 static void cbEpFaixa(const CatEp *e, GfxRect c, float a) {
   static const float pos[2] = { 0.0f, 1.0f };
   const unsigned cor[2] = { cbAlfa(CB_S00, a), cbAlfa(NV_C_BG_NEUTRAL, a * 0.74f) };
@@ -1042,11 +1072,12 @@ static void cbEpFaixa(const CatEp *e, GfxRect c, float a) {
   if (a <= 0.002f) return;
   gfx_degrade((GfxRect){ c.x, c.y + c.h * 0.5f, c.w, c.h * 0.5f }, (float)NV_R_CONTAINER, 0, 2, pos, cor);
   if (pct > 0) {
-    GfxRect tr = { c.x + 24.0f, pe - 5.0f, c.w - 48.0f, 5.0f };
+    const Acetinado *m = cbAcet();
+    GfxRect tr = { c.x + 24.0f, pe - 6.0f, c.w - 48.0f, 6.0f };
     gfx_cor(tr, 0.5f, 1, 1, 1, 0.28f * a);
     tr.w *= (float)pct / 100.0f;
-    gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
-    pe -= 5.0f + 18.0f;
+    gfx_cor(tr, 0.5f, m->cima[0], m->cima[1], m->cima[2], a);
+    pe -= 6.0f + 18.0f;
   }
   cap = (GfxRect){ c.x + 24.0f, pe - 48.0f, 52.0f + cbTextoLarg(TXT_CB_22B, rot) + 24.0f, 48.0f };
   // O foco mora no botao do cartao; na linha das temporadas ele volta a vidro.
@@ -1057,8 +1088,7 @@ static void cbEpFaixa(const CatEp *e, GfxRect c, float a) {
     if (f > 0.0f) cbAcetinado(cap, 24.0f, a * f);
     cbIcone(fim ? "aj_rotate-ccw" : "aj_play", cap.x + 18.0f, cap.y + 12.0f, 24.0f, tinta, a);
     cbTexto(TXT_CB_22B, rot, tinta, cap.x + 52.0f, cap.y + 10.5f, a); }
-  if (fim) cbIcone("aj_circle-check", dir - 28.0f, cap.y + 10.0f, 28.0f, NV_C_GLASS_FG_88, a);
-  else if (pct > 0 && min > 0) {
+  if (pct > 0 && min > 0) {
     char t[32], lin[64];
     cbDuracao((min * (100 - pct) + 99) / 100, t, sizeof t);
     snprintf(lin, sizeof lin, i18n("%s restantes"), t);
@@ -1100,6 +1130,9 @@ static void cbEpCartao(const CatEp *e, float d, float dx, float a) {
   }
   if (tex) gfx_arte_cover_pb(r, tex, tex_aspecto(url), raio, 0, pb, al * chega);
   if (g > 0.01f) cbEpFaixa(e, r, al * anim_clamp((g - 0.5f) * 2.0f, 0.0f, 1.0f));
+  { float m = anim_mistura(12.0f, 24.0f, g);
+    cbSeloVisto(r.x + r.w - m, r.y + m, anim_mistura(38.0f, 46.0f, g), g, e->temporada * 1000 + e->episodio,
+                cbEpVisto(e) && cbEpPct(e) <= 0, al); }
 }
 // "Episodio 4 · ⏱ 54 min · TMDB 8,1" e o titulo, ao lado do cartao em foco.
 static void cbEpTexto(const CatEp *e, float a, const CbTroca *tr, float sobe) {
@@ -4443,21 +4476,21 @@ static void cbFoLinhaEp(int c, float y, float g, float a) {
   if (!e || a <= 0.002f) return;
   visto = cbEpVisto(e); pct = cbEpPct(e); min = minutosDe(e->duracao);
   if (min > 0) cbDuracao(min, dur, sizeof dur);
-  cbFoCena(e->thumb, m, anim_mistura(12.0f, 18.0f, g), a * (visto ? anim_mistura(0.6f, 1.0f, g) : 1.0f), e);
+  cbFoCena(e->thumb, m, anim_mistura(12.0f, 18.0f, g), a * (1.0f), e);
   if (pct > 0) {
     GfxRect tr = { m.x + 12.0f, m.y + m.h - 19.0f, m.w - 24.0f, 5.0f };
     gfx_cor(tr, 0.5f, 1, 1, 1, 0.3f * a); tr.w *= (float)pct / 100.0f;
     gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
   }
+  cbSeloVisto(m.x + m.w - 8.0f, m.y + 8.0f, anim_mistura(30.0f, 38.0f, g), 0.0f, -(e->temporada * 1000 + e->episodio), visto && pct <= 0, a);
   // Em repouso: numero e nome, duracao embaixo.
   ap = a * anim_clamp(1.0f - 3.0f * g, 0, 1);
   if (ap > 0.002f) {
     TxtLinha l;
     snprintf(t1, sizeof t1, "%d  %s", e->episodio, epOculto(e) ? i18n("Sem spoilers") : e->nome);
     l = txt_linha_corta_bruta(TXT_CB_24B, t1, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 460.0f);
-    txt_desenhar_alpha(l, x + 172.0f, y + 11.0f, ap * (visto ? 0.72f : 1.0f));
+    txt_desenhar_alpha(l, x + 172.0f, y + 11.0f, ap);
     cbTexto(TXT_CB_19M, dur, NV_C_GLASS_FG_66, x + 172.0f, y + 45.0f, ap);
-    if (visto) cbIcone("aj_check", fim - 32.0f, y + 32.0f, 22.0f, NV_C_GLASS_FG_66, ap);
   }
   // Em foco: titulo, sinopse, quanto falta e as acoes.
   ap = a * anim_clamp((g - 0.72f) / 0.28f, 0, 1);
