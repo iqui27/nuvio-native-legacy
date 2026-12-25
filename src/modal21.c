@@ -237,6 +237,8 @@ float modal21_curva_abrir(float t)  { return modal21_bezier(0.16f, 1.0f, 0.30f, 
 float modal21_curva_fechar(float t) { return modal21_bezier(0.40f, 0.0f, 1.00f, 1.0f, t); }
 float modal21_curva_tela(float t)   { return modal21_bezier(0.20f, 0.80f, 0.20f, 1.0f, t); }
 
+_Static_assert((int)MODAL21_CAB_AVATAR == (int)REL_AV && (int)MODAL21_CAB_VAO == (int)REL_GAP && (int)MODAL21_CAB_DIR == (int)REL_PAD,
+               "o cabecalho da folha nao e o da capsula");
 GfxRect modal21_p5_origem_padrao(void) {
   return (GfxRect){ NV_TELA_W - REL_MARGEM_D - REL_W, REL_TOPO, REL_W, REL_H };   // a capsula do relogio
 }
@@ -589,7 +591,7 @@ float modal21_crossfade(float tMs, float durMs, int reduzida) {
   return 0.55f + 0.45f * u;
 }
 
-// f09-I07 (GkdCj, weRF0): titulo 28, "21:33", fio e avatar de 36 no canto.
+// f09-I07 (GkdCj, weRF0): titulo 28, e a hora, o fio e o avatar da capsula no canto.
 float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
                         const char *hora, const char *inicial, unsigned corBadge, float a) {
   float cy = topoY + 20.0f;
@@ -634,7 +636,7 @@ void modal21_desenhar_erro_rotulos(GfxRect box, const char *titulo, const char *
   float padX = folha ? MODAL21_FOLHA_PADX : MODAL21_PERGUNTA_PAD;
   float topo = folha ? MODAL21_FOLHA_PADY : MODAL21_PERGUNTA_PAD;
   float padY = folha ? MODAL21_FOLHA_BASE : MODAL21_PERGUNTA_PAD;
-  float areaW = box.w - padX - modal21_cab_dir(box, padX);
+  float areaW = box.w - padX - (folha ? MODAL21_FOLHA_DIR : padX);
   float y = modal21_cabecalho(box, padX, box.y + topo, titulo, hora, inicial, corBadge, a);
   if (mensagem && mensagem[0]) {
     txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, mensagem, GFX_TOK_BYTES(NV_C_GLASS_FG),

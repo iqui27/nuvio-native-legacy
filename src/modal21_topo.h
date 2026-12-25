@@ -56,7 +56,7 @@ static inline float modal21_cabecalho_relogio(GfxRect box, float padX, float top
   hora_tela_t(hora, sizeof hora, time(NULL));
   // Foto do perfil ou o disco tingido com a inicial (lib Wgw4Y).
   if (a > 0.002f)
-    menu_avatar_d21(box.x + box.w - modal21_cab_dir(box, padX) - MODAL21_CAB_AVATAR, topoY + 2.0f, MODAL21_CAB_AVATAR, a);
+    menu_avatar_d21(box.x + box.w - modal21_cab_dir(box, padX) - MODAL21_CAB_AVATAR, topoY + 20.0f - MODAL21_CAB_AVATAR * 0.5f, MODAL21_CAB_AVATAR, a);
   return modal21_cabecalho(box, padX, topoY, titulo, hora, MODAL21_AVATAR_RESERVA, 0, a);
 }
 
@@ -67,8 +67,8 @@ static inline void modal21_desenhar_erro(GfxRect box, const char *titulo, const 
   int folha = box.w <= MODAL21_FOLHA_W;
   hora_tela_t(hora, sizeof hora, time(NULL));
   if (a > 0.002f)
-    menu_avatar_d21(box.x + box.w - (folha ? MODAL21_FOLHA_DIR : MODAL21_PERGUNTA_PAD) - MODAL21_CAB_AVATAR,
-                    box.y + (folha ? MODAL21_FOLHA_PADY : MODAL21_PERGUNTA_PAD) + 2.0f, MODAL21_CAB_AVATAR, a);
+    menu_avatar_d21(box.x + box.w - (folha ? MODAL21_CAB_DIR : MODAL21_PERGUNTA_PAD) - MODAL21_CAB_AVATAR,
+                    box.y + (folha ? MODAL21_FOLHA_PADY : MODAL21_PERGUNTA_PAD) + 20.0f - MODAL21_CAB_AVATAR * 0.5f, MODAL21_CAB_AVATAR, a);
   modal21_desenhar_erro_rotulos(box, (titulo && titulo[0]) ? titulo : i18n("Erro"),
                                 mensagem, hora, MODAL21_AVATAR_RESERVA, 0,
                                 i18n("Tentar de novo"), i18n("Fechar"), foco, a);

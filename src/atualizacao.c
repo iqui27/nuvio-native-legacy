@@ -1431,7 +1431,7 @@ void atualizacao_teste_f03(int est, float pct, const char *passo, const char *ta
   float alt = alturaFolhaF03(estado, instPct);
   memset(&atP5, 0, sizeof atP5);
   modal21_p5_abrir(&atP5, MODAL21_FORMA_FOLHA,
-                   modal21_p5_origem_padrao(), NV_ILHA_H_ABERTA * 0.5f,
+                   modal21_p5_origem_padrao(), 0.0f,
                    modal21_p5_destino_folha(MODAL21_FOLHA_W, alt), (float)NV_R_ISLAND,
                    1, 0, 1);
   atP5.estado = M21_ABERTO;

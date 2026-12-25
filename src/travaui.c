@@ -211,9 +211,9 @@ static float espAltura(void);
 #define TU_CAPA_H     108.f
 // A Ilha-relogio em repouso (origem do morph).
 #define TU_ILHA_X   (NV_TELA_W - NV_SP_TV_SAFE - TU_ILHA_W)
-#define TU_ILHA_Y     31.0f
+#define TU_ILHA_Y     REL_TOPO
 #define TU_ILHA_W    REL_W
-#define TU_ILHA_H     64.0f
+#define TU_ILHA_H     REL_H
 // Tempos T-04 r3 (ms): abrir expo, marco M, fecho 180 x g0, reduzido fixo 120.
 #define TU_ABRIR_MS  320.0f
 #define TU_M_MS      160.0f

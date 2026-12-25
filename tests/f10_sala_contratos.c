@@ -1277,11 +1277,11 @@ static void test_d01_t39_passivo_e_m15(void) {
     assert(f10_sala_evento(&ctx, &g_motor, &ev, 1600u + (uint64_t)i * 10u) == 0);
   }
 
-  /* M15 expandido (320 ms): 1472, 31 . 400x64 + "Sala descartada" (Vidro via gfx_vidro_folha) */
+  /* M15 expandido (320 ms): 1472, 35 . 400x56 + "Sala descartada" (Vidro via gfx_vidro_folha) */
   f10_sala_atualizar(&ctx, &g_motor, 1850u, 0.35f);
   reset_draws();
   f10_sala_desenhar_t39(&ctx, 1850u);
-  assert(has_vidro_rect_near(1472.0f, 31.0f, 400.0f, 64.0f));
+  assert(has_vidro_rect_near(1472.0f, 35.0f, 400.0f, 56.0f));
   assert(has_text("Sala descartada"));
 
   /* Apos 4000 ms fecha em 180 ms ate voltar a 1743,32 . 113x60 */

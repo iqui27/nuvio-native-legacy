@@ -216,22 +216,18 @@ static void f10s_desenhar_relogio(const F10UiCtx *ctx, const JsMotor *m,
                                   float rightEdge, float y, float a) {
   char hora[16], inic[8];
   const char *avUrl = NULL, *avNome = NULL;
-  float x;
-  TxtLinha th;
   GfxRect av;
   if (a <= 0.005f) return;
   if (ctx && ctx->host.desenhar_relogio) {
     ctx->host.desenhar_relogio(ctx->host.u, rightEdge, y, a);
     return;
   }
-  x = rightEdge - 129.0f;
   f10s_obter_hora_ctx(ctx, hora, sizeof hora);
   f10s_obter_perfil_ctx(ctx, m, inic, sizeof inic, &avUrl, &avNome);
-  th = f10s_medir_tok(TXT_PAPEL_BODY, hora, NV_C_GLASS_FG, 0.0f);
-  txt_desenhar_alpha(th, x + (64.0f - (float)th.w) * 0.5f, y + (40.0f - (float)th.h) * 0.5f, a);
-  f10s_cor_tok((GfxRect){ x + 78.0f, y + 10.0f, 1.0f, 20.0f }, 0.0f, NV_C_GLASS_DIVIDER, a);
-  av = (GfxRect){ x + 93.0f, y + 2.0f, 36.0f, 36.0f };
-  if (avUrl && avUrl[0] && tex_obter_larg(avUrl, 36.0f)) {
+  rel_so_hora(rightEdge - REL_COLA, y + 20.0f, hora, a);
+  rel_fio(rightEdge - REL_AV - REL_GAP - 1.0f, y + 20.0f, a);
+  av = (GfxRect){ rightEdge - REL_AV, y + 20.0f - REL_AV * 0.5f, REL_AV, REL_AV };
+  if (avUrl && avUrl[0] && tex_obter_larg(avUrl, REL_AV)) {
     rec_avatar(av, avUrl, avNome, avNome, a);
   } else {
     TxtLinha ti;
@@ -2929,7 +2925,7 @@ static void f10s_corpo_sala(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, F
                         : t28a ? i18n("Reconectando…")
                         : semLocal ? i18n("Sem fonte nesta TV")
                         : i18n("Sala privada");
-  f10s_texto_tok(TXT_PAPEL_TITLE, hdrTitulo, hx, r.y + 16.0f, NV_C_GLASS_FG, bodyA, r.w - 220.0f);
+  f10s_texto_tok(TXT_PAPEL_TITLE, hdrTitulo, hx, r.y + 13.0f, NV_C_GLASS_FG, bodyA, r.w - 220.0f);
 
   /* Fileira de lugares: 3 lugares de 232 px com margem de 32 px (32 + 3*232 + 32 = 760). */
   total = f10s_sala_build_items(ctx, m, items, &nSeats, &nActs, &prefSafe);
@@ -3128,7 +3124,7 @@ static void f10s_desenhar_camadas(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
     c[PERGUNTA].d = q.dest;
     c[PERGUNTA].veu = veuPlayer;
   }
-  c[CONVITE].mx = c[AJUSTES].mx = 22.0f;
+  c[CONVITE].mx = c[AJUSTES].mx = REL_PAD;
   c[CONVITE].my = c[AJUSTES].my = 12.0f;
   c[PERGUNTA].mx = 48.0f;
   c[PERGUNTA].my = 44.0f;
@@ -3139,9 +3135,13 @@ static void f10s_desenhar_camadas(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
     cx = f10_m1_rect(cx, c[BASE].d, frSala.g, red);
     mat = (float)f10_unit(frSala.g) * cena;
   }
-  /* Na Ilha do lobby a hora acompanha a margem de 32 dos lugares; nas Folhas, 22. */
-  mx = 22.0f + 10.0f * (float)f10_unit(frSala.g) * (float)comSala;
-  my = 12.0f + 4.0f * (float)f10_unit(frSala.g) * (float)comSala;
+  /* A hora fica parada no lugar que tem na capsula, no lobby e nas Folhas. O topo
+   * vai de 35 a 31 enquanto a caixa cresce, e `my` compensa. */
+  {
+    const float g = (float)f10_unit(frSala.g) * (float)comSala, my0 = red ? 12.0f : REL_H * 0.5f - 20.0f;
+    mx = REL_PAD;
+    my = my0 + (12.0f - my0) * g;
+  }
 
   for (k = BASE; k < NCAM; k++) {
     corpo[k] = c[k].on ? (float)(red && k ? f10_unit(2.0 * c[k].f.g - 1.0) : c[k].f.body) * cena : 0.0f;
@@ -3392,9 +3392,8 @@ static void f10s_desenhar_cena_contagem(F10UiCtx *ctx, const JsMotor *m, uint64_
                    120.0f + (float)th.w + 24.0f, 52.0f, NV_C_GLASS_FG_88, texA, 900.0f);
   }
   if (p.tudo >= 1.0f) {
-    /* O relogio da ilha anda os 10 px ate a margem da contagem. */
     const float g = ctx->surfPergunta.active ? (float)f10_unit(f10_surf_eval(&ctx->surfPergunta, agoraMs, red).g) : 0.0f;
-    f10s_desenhar_relogio(ctx, m, 1840.0f + 10.0f * p.momento, 47.0f - 4.0f * p.momento, 1.0f - g);
+    f10s_desenhar_relogio(ctx, m, 1872.0f - REL_PAD, REL_YC - 20.0f, 1.0f - g);
   }
 
   if (p.digito > 0 && p.digA * p.tudo > 0.005f) {
@@ -3601,7 +3600,7 @@ void f10_sala_desenhar_cinema(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs)
   }
 
   /* M6: 1 unico relogio sempre acima da superficie a 100% durante toda a transicao! */
-  f10s_desenhar_relogio(ctx, m, 1850.0f, 43.0f, 1.0f);
+  f10s_desenhar_relogio(ctx, m, 1872.0f - REL_PAD, REL_YC - 20.0f, 1.0f);
 }
 
 /* ---- Desenho: D-01 T39 Sala descartada no Detalhe (M15) ------------------ */
@@ -3654,17 +3653,13 @@ void f10_sala_desenhar_t39(F10UiCtx *ctx, uint64_t agoraMs) {
   }
 
   /* M15 excecao confirmada: hora permanece visivel, avatar entra/sai em fade (pose.avatar_alpha). */
-  rightEdge = r.x + r.w - 22.0f;
-  clockY = r.y + (r.h - 40.0f) * 0.5f;
+  rightEdge = r.x + r.w - REL_PAD;
+  clockY = r.y + r.h * 0.5f;
   f10s_obter_hora_ctx(ctx, hora, sizeof hora);
-  {
-    TxtLinha th = f10s_medir_tok(TXT_PAPEL_BODY, hora, NV_C_GLASS_FG, 0.0f);
-    float hx = rightEdge - (avA > 0.01f ? 129.0f : 64.0f);
-    txt_desenhar_alpha(th, hx + (64.0f - (float)th.w) * 0.5f, clockY + (40.0f - (float)th.h) * 0.5f, 1.0f);
-  }
+  rel_so_hora(rightEdge - (avA > 0.01f ? REL_COLA : 0.0f), clockY, hora, 1.0f);
   if (avA > 0.01f) {
-    GfxRect av = { rightEdge - 36.0f, clockY + 2.0f, 36.0f, 36.0f };
-    f10s_cor_tok((GfxRect){ rightEdge - 51.0f, clockY + 10.0f, 1.0f, 20.0f }, 0.0f, NV_C_GLASS_DIVIDER, avA);
+    GfxRect av = { rightEdge - REL_AV, clockY - REL_AV * 0.5f, REL_AV, REL_AV };
+    rel_fio(rightEdge - REL_AV - REL_GAP - 1.0f, clockY, avA);
     f10s_obter_perfil_ctx(ctx, NULL, ini, sizeof ini, &avUrl, &avNome);
     if (avUrl && avUrl[0] && tex_obter_larg(avUrl, av.w)) {
       rec_avatar(av, avUrl, avNome, avNome, avA);

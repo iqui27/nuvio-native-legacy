@@ -13072,7 +13072,7 @@ static void opcoesAbrir(int viaOk, int focoItem) {
   opcoes.voltarT = 0.0f;
   opcoes.scroll = opcoes.scrollV = 0.0f;
   opcoes.scrollAlvo = 0.0f;
-  modal21_p5_abrir(&opcoes.p5, MODAL21_FORMA_FOLHA, orig, 32.0f,
+  modal21_p5_abrir(&opcoes.p5, MODAL21_FORMA_FOLHA, orig, orig.h * 0.5f,
                    dest, (float)NV_R_ISLAND, 0, viaOk, playerAnimReduzida());
   if (!ehCanal() && juntos_no_player() && focoItem == 0) {
     focoItem = opcoes.n05Ativo ? OP_JUNTOS_COMECAR_SEM : OP_JUNTOS_REAGIR;
@@ -13306,7 +13306,7 @@ static void opcoesDesenhar(Uint32 agora) {
 
   { char hStr[16];
     plrilha_hora_atual(hStr, sizeof hStr);
-    rel_desenhar(R.x + R.w - REL_PAD, R.y + REL_H * 0.5f, hStr, headAlpha);
+    rel_desenhar(R.x + R.w - REL_PAD, rel_linha(R.y), hStr, headAlpha);
   }
 
   if (ac > 0.005f) {

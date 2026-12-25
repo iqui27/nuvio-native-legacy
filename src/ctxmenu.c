@@ -1210,7 +1210,7 @@ static void abrirF06Com(int indice, const CatItem *ci, const char *progOverride,
   alt = alturaFolhaF06(&f06Item, f06Prog);
   memset(&f06P5, 0, sizeof f06P5);
   modal21_p5_abrir(&f06P5, MODAL21_FORMA_FOLHA,
-                   modal21_p5_origem_padrao(), NV_ILHA_H_ABERTA * 0.5f,
+                   modal21_p5_origem_padrao(), 0.0f,
                    modal21_p5_destino_folha(MODAL21_FOLHA_W, alt), (float)NV_R_ISLAND,
                    1, (armadoTeste < 0 && holdAtivo) ? 1 : 0,
                    anim_politica_reduzida || ajustes_animacoes_reduzidas());
