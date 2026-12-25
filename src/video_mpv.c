@@ -59,6 +59,15 @@ static void saveAttributes(void) {
     getAttributePointer(i,GL_VERTEX_ATTRIB_ARRAY_POINTER,&a->pointer);
   }
 }
+// O mpv espera o OpenGL no estado inicial. Os ponteiros de vertice do app ligados
+// (e o alinhamento de pixel dele) faziam a imagem sair preta ou riscada.
+static void mpvEstadoLimpo(void) {
+  bindBuffer(GL_ARRAY_BUFFER, 0); bindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  for (int i=0; i<16; ++i) disableAttribute(i);
+  useProgram(0);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4); glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  glPixelStorei(GL_UNPACK_SKIP_ROWS, 0); glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+}
 static void restoreAttributes(void) {
   for (int i=0; i<16; ++i) {
     Attribute *a=&attributes[i];
@@ -183,7 +192,10 @@ int video_iniciar(void) {
   if (!player) return check(MPV_ERROR_NOMEM);
   mpv_set_option_string(player, "config", "no");
   mpv_set_option_string(player, "vo", "libmpv");
-  mpv_set_option_string(player, "hwdec", "auto-safe");
+  mpv_set_option_string(player, "hwdec", getenv("NUVIO_HWDEC") ? getenv("NUVIO_HWDEC") : "auto-safe");
+  mpv_set_option_string(player, "gpu-dumb-mode", getenv("NUVIO_DUMB") ? getenv("NUVIO_DUMB") : "yes");
+  if (getenv("NUVIO_SEM_SOM")) mpv_set_option_string(player, "ao", "null");
+  if (getenv("NUVIO_MPV_LOG")) mpv_set_option_string(player, "log-file", getenv("NUVIO_MPV_LOG"));
   mpv_set_option_string(player, "idle", "yes");
   mpv_set_option_string(player, "terminal", "no");
   mpv_set_option_string(player, "input-default-bindings", "no");
@@ -336,6 +348,7 @@ int video_desktop_render(int drawableW, int drawableH) {
       {MPV_RENDER_PARAM_INVALID, NULL}};
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    mpvEstadoLimpo();
     mpv_render_context_update(renderer);
     ok = check(mpv_render_context_render(renderer, params));
   }
@@ -369,6 +382,16 @@ int video_desktop_render(int drawableW, int drawableH) {
   glPopClientAttrib(); glPopAttrib(); restoreAttributes();
   useProgram((GLuint)oldProgram); activeTexture((GLenum)oldActive);
   return ok;
+}
+// A janela sai opaca. O alfa que sobra da interface (e do recorte do video) e lido
+// pelo compositor do Windows, que mistura o fundo e deixa pontos e riscos na imagem.
+void video_desktop_opaca(void) {
+  GLfloat cor[4]; GLboolean m[4], tes = glIsEnabled(GL_SCISSOR_TEST);
+  glGetFloatv(GL_COLOR_CLEAR_VALUE, cor); glGetBooleanv(GL_COLOR_WRITEMASK, m);
+  if (tes) glDisable(GL_SCISSOR_TEST);
+  glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+  glColorMask(m[0], m[1], m[2], m[3]); glClearColor(cor[0], cor[1], cor[2], cor[3]);
+  if (tes) glEnable(GL_SCISSOR_TEST);
 }
 void video_desktop_swap(void) { if (renderer) mpv_render_context_report_swap(renderer); }
 void video_encerrar(void) {
@@ -457,9 +480,10 @@ void video_legenda_estilo(const VideoLegendaEstilo *e) {
   int opacity=leg_opacidade_byte(e->opacidade);
   static const unsigned colors[]={0xffffff,0xffff00,0x00ff00,0x0000ff,0xff0000,0};
   rgb=colors[e->cor>=0 && e->cor<6 ? e->cor : 0];
-  snprintf(color,sizeof color,"#%06X%02X",rgb,opacity); set("sub-color",color);
+  snprintf(color,sizeof color,"#%02X%06X",opacity,rgb);   // o mpv le #AARRGGBB
+  set("sub-color",color);
   int background=e->fundo>=1 && e->fundo<=4 ? 255*e->fundo/4 : 0;
-  snprintf(color,sizeof color,"#000000%02X",background); set("sub-back-color",color);
+  snprintf(color,sizeof color,"#%02X000000",background); set("sub-back-color",color);
 }
 void video_definir_cabecalhos(const char *value) { snprintf(headers, sizeof headers, "%s", value ? value : ""); }
 const char *video_cabecalhos(void) { return headers; }
