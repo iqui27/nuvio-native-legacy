@@ -152,6 +152,7 @@ static struct {
   Item it[2][4];
   SenseCardAcao depois, pedido;
   Uint32 ult, parou;
+  Uint32 giroDe, giroPior; int giroN;   // o giro medido, para o log
   int copias; unsigned gerSnap;       // a copia parada (gfx_piso)
 } S;
 
@@ -325,6 +326,12 @@ void sensecard_desenhar(int congelado) {
   // logo ainda podem chegar, e quando a Home de tras e repintada.
   static const Uint32 REFAZ[] = { 0, 250, 700, 1700, 4300 };
   const int parado = congelado && !S.fechando && S.t >= T_FIM;
+  if (S.t < T_FIM && !S.fechando) {
+    if (!S.giroN++) S.giroDe = ag; else if (ag - S.parou > S.giroPior && S.giroN > 2) S.giroPior = ag - S.parou;
+  } else if (S.giroN) {
+    printf("[sense] giro: %d quadros em %u ms, pior %u ms\n", S.giroN, (unsigned)(ag - S.giroDe), (unsigned)S.giroPior); fflush(stdout);
+    S.giroN = 0;
+  }
   if (!parado) { S.copias = 0; S.parou = ag; }
   else if (S.copias && gfx_piso_ok() && S.gerSnap == gfx_snap_geracao() && (S.copias > 4 || ag - S.parou < REFAZ[S.copias])) {
     gfx_piso_desenhar();
