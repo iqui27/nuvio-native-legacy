@@ -901,7 +901,7 @@ static int gd_doca_opcoes_oculta(void);
 #define GD_OP_FONTE_MAX 64
 static int gv_bloqueia_ponteiro(int id){
   if(!gv_is(screen))return 0;
-  if(!strcmp(screen,"opcoes")&&gd_doca_opcoes_oculta())return (id<5100||id>5134)&&(id<GD_OP_FONTE_ID||id>=GD_OP_FONTE_ID+GD_OP_FONTE_MAX);
+  if(!strcmp(screen,"opcoes")&&gd_doca_opcoes_oculta())return (id<5100||id>5135)&&(id<GD_OP_FONTE_ID||id>=GD_OP_FONTE_ID+GD_OP_FONTE_MAX);
   return !gv_overlay_nome(screen)&&gd_doca_opcoes_sem_input();
 }
 static void point_focus(int id,int unused){(void)unused;if(gv_bloqueia_ponteiro(id))return;if(!strcmp(screen,"fontes-gerenciar")&&id!=focus)sources_key[0]=0;focus=id;nav=-1;if(gv_is(screen))gv_point_focus(id);}
@@ -2427,7 +2427,7 @@ int g5ui_provider_epg(void){return !committed||(sources_adding?sources_saved_dra
 #define GV_SOURCE_Y 1046.0f
 #define GV_SOURCE_H 30.0f
 #define GV_GRID_BOTTOM 1044.0f
-#define GV_ROW_H 68.0f
+#define GV_ROW_H 77.0f
 #define GV_ROW_H_FOC 106.0f
 #define GV_ROW_GAP 10.0f
 #define GV_RULER_H 44.0f
@@ -3717,6 +3717,10 @@ static void gv_screen(void){
   int topo=gv_lista();   /* Tabs and content share the same focus registry. */
   int vm5=v21_vm5_volta();
   GfxRect doca;
+  /* Vitrine: a pagina sai de cena e, onde o assunto e o canal, o video vai para o quadro. */
+  {const char *v=ov?screen:sai?gv_sai:"";int tem=gd_vit_tem(v)&&!gv_sports()&&strncmp(ov?gv_pagina:screen,"esportes-",9);
+   gd_vit_k=tem?gv_veu_t:0;
+   gd_vit_v=red?(float)(tem&&ov&&gd_vit_video(v)):gv_ramp_ms(gd_vit_v,gv_dt,tem&&ov&&gd_vit_video(v),(float)F05_DUR_ILHA_ABRIR_MS);}
   gd_video(gd_doca_parada_na_cena(vm5,&doca)?&doca:NULL);
   /* VM5 volta: o backdrop do VOD fica sobre o video e cruza quando a previa
    * reabre; as fileiras do VOD saem por cima da Grade, que entra sem subir. */
@@ -3727,7 +3731,8 @@ static void gv_screen(void){
   /* Troca de pagina: o conteudo entra subindo, nunca aparece de estalo. */
   float pa=vm5?v21_vm5_entra():g5_entra(gv_pag_t,gv_pag_tarde||g5_sai_ms<1e3f),sobe=g5_sobe(gv_pag_t);
   if(gv_pag_t>=1)g5_sai_ms=1e3f;
-  float cab=g5_sai_ms<1e3f?og*pa:og;   /* vindo do Multiview o cabecalho entra com a pagina */
+  pa*=1-gd_vit_k;
+  float cab=(g5_sai_ms<1e3f?og*pa:og)*(1-gd_vit_k);   /* vindo do Multiview o cabecalho entra com a pagina */
   int esp=!strncmp(ov?gv_pagina:screen,"esportes-",9);
   int ptr_ant=gd_sem_ponteiro;
   if(ov)gd_sem_ponteiro=1;   /* camada de origem desenha sem registrar eventos/hitboxes */
@@ -3752,7 +3757,9 @@ static void gv_screen(void){
     const char *qual=ov?screen:gv_sai;
     if(gv_ilha_nome(qual)){
       /* $flow00-hero-scrim-65 sob a folha; o Ir para canal fica sem veu. */
-      if(strcmp(qual,"numero"))gd_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,NV_C_FLOW00_HERO_SCRIM_65,gv_veu_t);
+      if(gd_vit_k>0){if(gd_vit_v<1)gd_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,NV_C_GLASS_BG,.92f*gd_vit_k*(1-gd_vit_v));}
+      else if(strcmp(qual,"numero"))gd_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,NV_C_FLOW00_HERO_SCRIM_65,gv_veu_t);
+      if(gd_vit_k>0){if(ov)gd_vitrine(qual,gd_vit_k);else gv_como(gv_sai,gd_vitrine_sai);}
     }else gv_dim(e2?248:0,e2?.5f:.42f);
     gv_sem_veu=1;
     if(sai_sob)gv_como(gv_sai,gv_fantasma);
@@ -3810,10 +3817,7 @@ static void gv_go(const char *name){
     gd_folha_troca_reset();gd_ilha_troca=0;
   }
   go(name);
-  if(!strcmp(name,"opcoes")){gv_ok_desde=0;gd_aj_rolar=gd_aj_rolar_v=0;memset(gd_op_h,0,sizeof gd_op_h);gd_op_fim=0;
-#ifdef NV_TOUCH_UI
-    toquerol_limpar(&gd_op_touch);
-#endif
+  if(!strcmp(name,"opcoes")){gv_ok_desde=0;
   }
   if(!strcmp(name,"epg-saude"))gd_saude_pag=0;
   if(!strcmp(name,"busca-tv"))gd_busca_invalidar();
@@ -4061,6 +4065,7 @@ static int gv_activate(void){
     if(focus==5132){gv_go("dvr-lista");return 1;}
     if(focus==5133){gv_edremoto_abrir();return 1;}
     if(focus==5134){gv_go("ajustes");return 1;}
+    if(focus==5135){gv_go("pastas");return 1;}
     return 1;}
   if(!strcmp(screen,"busca-tv")){
     /* Campo: no desktop o teclado do app; na TV o campo abre a Busca do
@@ -4369,7 +4374,7 @@ static void gv_ajustes_move(SDL_Keycode k){
   int ids[16],n=0;
   int tv=layout_tv_ativo();   /* a Ilha nao tem disco de fechar: Voltar fecha */
   if(!gv_aj_sub){n=(int)(sizeof gv_aj_ids/sizeof *gv_aj_ids)-tv;memcpy(ids,gv_aj_ids+tv,(size_t)n*sizeof *ids);
-    if(tv){memmove(ids+6,ids+5,(size_t)(n-5)*sizeof *ids);ids[5]=1962;n++;}   /* so a folha da TV tem a linha */
+    if(tv){static const int t[]={1940,1944,1945,1947,1948,1962,1937,1949,1938,1959};n=(int)(sizeof t/sizeof *t);memcpy(ids,t,sizeof t);}   /* a ordem da folha (A-01) */
   }else if(gv_aj_sub==1962){ids[n++]=1963;ids[n++]=1964;ids[n++]=1965;}
   else{
     if(!tv)ids[n++]=1936;

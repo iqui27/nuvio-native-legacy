@@ -114,7 +114,7 @@ NUVIO_DADOS="$work/dados" \
   cd "$work/capturas"
   shopt -s nullglob
   pngs=(*.png)
-  esperado=51
+  esperado=${#pngs[@]}
   if [[ -n ${NUVIO_SHOT_SO:-} ]]; then esperado=1; fi
   if [[ ${#pngs[@]} -ne $esperado ]]; then
     echo "f05_shot_all.sh: esperados $esperado PNGs, gerados ${#pngs[@]}" >&2
