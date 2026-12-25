@@ -38,6 +38,7 @@
 #define COMP_MOTIVO_GRUPO      "chamar_grupo"
 #define COMP_MOTIVO_RESENHA    "chamar_resenha"
 #define COMP_MOTIVO_DIARIO     "chamar_diario"
+#define COMP_MOTIVO_TEXTO      "chamar_texto"   /* um campo de texto aberto (tecladocel.c) */
 
 typedef enum CompParEstado {
   COMP_PAR_NENHUM = 0,
@@ -236,6 +237,8 @@ typedef struct CompMotor {
 
   CompPushPendente   pushPend;
   int                chamadoId;     /* chamado urgente esperando o celular abrir */
+  uint32_t           chamadosAbertos;          /* quantos celulares ja abriram um chamado */
+  char               chamadoNome[COMP_NOME_MAX]; /* o ultimo deles */
   uint32_t           chamadoEm;     /* 0 = o relogio comeca no proximo quadro */
 
   uint32_t           backoffTentativa;
@@ -309,6 +312,8 @@ int  companion_revogar(const char *celId);
 /* Actions & Watch Together bridge */
 int  companion_convidar_perfil(const char *motivo, char *nome, size_t capacidade);
 int  companion_chamar_celular(const char *celId, const char *motivo);
+/* Conta de chamados abertos pelo celular; muda quando mais um abre. `nome` = o ultimo. */
+unsigned companion_chamados_abertos(char *nome, size_t n);
 int  companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel, const char *celId);
 
 /* UI Queries & Events */

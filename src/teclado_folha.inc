@@ -340,6 +340,7 @@ static float teFolhaPe(TfCena *c, float y) {
 }
 int teclado_folha(void) { return folhaTv && aberto; }
 void teclado_folha_montar(Folha *f, int id) {
+  if (folhaCel && folhaCel->montar(f, id)) return;
   if (tePin()) { tePinMontar(f, id); return; }
   TfCena *c = tfMontar(f, id, 0, TF_TECLADO, i18n(tituloAtual), 0);
   const char *dica = st_dono() == ST_TECLADO && st_aviso()[0] ? st_aviso()

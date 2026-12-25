@@ -44,7 +44,7 @@ const LIMITES_TV = {
 // Por quantos segundos um chamado da TV espera o celular abrir. Mesmos prazos do
 // ttl de PUSH_POR_MOTIVO (servidor/recomendacoes/src/companion.js).
 const CHAMADO_TTL_S = {
-  chamar_busca: 120, chamar_central: 120, chamar_editor: 300, chamar_grupo: 300, convite_sala: 600,
+  chamar_busca: 120, chamar_texto: 300, chamar_central: 120, chamar_editor: 300, chamar_grupo: 300, convite_sala: 600,
   convite_trava: 3600, chamar_resenha: 43200, chamar_diario: 43200,
 };
 

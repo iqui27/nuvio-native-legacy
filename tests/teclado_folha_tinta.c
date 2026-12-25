@@ -32,6 +32,12 @@ void celb_qr_desenhar_placa(const char *url, float x, float y, float lado, float
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn focar, PonteiroFn ativar, int a, int b) {}
 void ponteiro_alvo_faixa(float x, float y, float w, float h, float y0, float y1, PonteiroFn focar, PonteiroFn ativar, int a, int b) {}
 int ajustes_vidro(void) { return 0; }
+void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco, float parx, float pary, float raio, float cr, float cg, float cb, float ca) {}
+void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alcance, float cr, float cg, float cb, float ca) {}
+void gfx_transformar(float ox, float oy, float s, float dx, float dy) {}
+void gfx_sem_transformar(void) {}
+int ajustes_foco_acento(void) { return 0; }
+int ajustes_animacoes_reduzidas(void) { return 1; }
 int gfx_foco_placa(GfxRect r, float raio, float foco, float a) { return 0; }
 int ponteiro_ativo(void) { return 0; }
 GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) { return (GfxRecorteAnt){0}; }

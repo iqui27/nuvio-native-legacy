@@ -348,6 +348,7 @@ static inline void tfAtualizar(Folha *f, float dt) {
   f->bate += dt;
   modal21_p5_atualizar(&f->p5, dt);
   if (f->p5.estado == M21_FECHADO) { f->aberta = f->montou = 0; return; }
+  if (c->pergunta) f->il.w = 0;   // virou pergunta no meio da chegada: quem conduz e a caixa
   if (!red && !c->pergunta && f->il.w > 0 && (f->p5.estado == M21_ABRINDO || f->p5.estado == M21_ABERTO)) {
     GfxRect o = f->p5.origem, d = f->cx, *r = &f->p5.curRect;
     int anda = nv_mola_anda(&f->il, dt, 0) | nv_mola_anda(&f->ia, dt, 0);

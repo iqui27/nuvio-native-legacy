@@ -30,6 +30,7 @@ const DISPOSITIVOS_MAX = 20;
 // url: tela que o toque abre no Companion.
 const PUSH_POR_MOTIVO = {
   chamar_busca: { ttl: 120, urgency: "high", url: "/c" },
+  chamar_texto: { ttl: 300, urgency: "high", url: "/c#texto" },   // um campo aberto na TV; o nome do campo nao vai no aviso
   chamar_central: { ttl: 120, urgency: "high", url: "/c" },
   chamar_editor: { ttl: 300, urgency: "high", url: "/c#editor" },
   chamar_grupo: { ttl: 300, urgency: "high", url: "/c#votacao" },
@@ -41,7 +42,7 @@ const PUSH_POR_MOTIVO = {
 // O que a pessoa liga e desliga no celular. Resenha nasce desligada.
 const TIPOS_AVISO = { texto: 1, convites: 1, votacao: 1, resenha: 0 };
 const TIPO_POR_MOTIVO = {
-  chamar_busca: "texto", chamar_central: "texto", chamar_editor: "texto",
+  chamar_busca: "texto", chamar_texto: "texto", chamar_central: "texto", chamar_editor: "texto",
   convite_sala: "convites", convite_trava: "convites",
   chamar_grupo: "votacao",
   chamar_resenha: "resenha", chamar_diario: "resenha",
@@ -222,6 +223,8 @@ function textoNotificacao(motivo, nomeTv, perfilNome, titulo) {
   switch (motivo) {
     case "chamar_busca":
       return { title: cab, body: "Toque para digitar a busca na TV" };
+    case "chamar_texto":
+      return { title: cab, body: "A TV pede um texto. Toque para digitar." };
     case "chamar_grupo":
       return { title: cab, body: "Entre na votação da noite usando o código da TV no mesmo Wi-Fi." };
     case "chamar_editor":

@@ -819,9 +819,9 @@ async function receberFilme(req) {
 export function swCompanion() {
   return `"use strict";
 const PADRAO_MSG = {
-  pt: { titulo: "Nuvio", busca: "A TV está chamando para buscar.", central: "A TV está chamando você.", sala: "Convite para assistir juntos na TV.", trava: "Aviso de série na TV.", grupo: "Convite para votar no que assistir em grupo.", resenha: "Escreva sua resenha pelo celular.", diario: "Seu diário está pronto para sincronizar." },
-  en: { titulo: "Nuvio", busca: "Your TV is calling to search.", central: "Your TV is calling you.", sala: "Invite to watch together on TV.", trava: "Series notice on TV.", grupo: "Invite to vote on what to watch together.", resenha: "Write your review from your phone.", diario: "Your diary is ready to sync." },
-  es: { titulo: "Nuvio", busca: "La TV te llama para buscar.", central: "La TV te está llamando.", sala: "Invitación para ver juntos en la TV.", trava: "Aviso de serie en la TV.", grupo: "Invitación para votar qué ver en grupo.", resenha: "Escribe tu reseña desde tu teléfono.", diario: "Tu diario está listo para sincronizar." }
+  pt: { titulo: "Nuvio", texto: "A TV pede um texto. Toque para digitar.", busca: "A TV está chamando para buscar.", central: "A TV está chamando você.", sala: "Convite para assistir juntos na TV.", trava: "Aviso de série na TV.", grupo: "Convite para votar no que assistir em grupo.", resenha: "Escreva sua resenha pelo celular.", diario: "Seu diário está pronto para sincronizar." },
+  en: { titulo: "Nuvio", texto: "Your TV needs some text. Tap to type.", busca: "Your TV is calling to search.", central: "Your TV is calling you.", sala: "Invite to watch together on TV.", trava: "Series notice on TV.", grupo: "Invite to vote on what to watch together.", resenha: "Write your review from your phone.", diario: "Your diary is ready to sync." },
+  es: { titulo: "Nuvio", texto: "La TV pide un texto. Toca para escribir.", busca: "La TV te llama para buscar.", central: "La TV te está llamando.", sala: "Invitación para ver juntos en la TV.", trava: "Aviso de serie en la TV.", grupo: "Invitación para votar qué ver en grupo.", resenha: "Escribe tu reseña desde tu teléfono.", diario: "Tu diario está listo para sincronizar." }
 };
 
 function textosSw() {
@@ -896,6 +896,7 @@ async function avisar(event) {
   let corpo = typeof dados.body === "string" && dados.body ? dados.body : "";
   if (!corpo) {
     if (dados.motivo === "chamar_busca") corpo = T.busca;
+    else if (dados.motivo === "chamar_texto") corpo = T.texto;
     else if (dados.motivo === "convite_sala") corpo = T.sala;
     else if (dados.motivo === "convite_trava") corpo = T.trava;
     else if (dados.motivo === "convite_grupo") corpo = T.grupo;
@@ -1349,10 +1350,10 @@ const sessaoGrupoSalva = lerGrupoSessao();
 
 // Tela que o aviso abre com o app fechado (mesmos hashes de PUSH_POR_MOTIVO no servidor).
 const HASH_MOTIVO = {
-  "#editor": "chamar_editor", "#votacao": "chamar_grupo", "#sala": "convite_sala", "#resenha": "chamar_resenha", "#diario": "chamar_diario",
+  "#texto": "chamar_texto", "#editor": "chamar_editor", "#votacao": "chamar_grupo", "#sala": "convite_sala", "#resenha": "chamar_resenha", "#diario": "chamar_diario",
 };
 const ABA_MOTIVO = {
-  chamar_busca: "controle", chamar_central: "controle", convite_sala: "controle", convite_trava: "controle",
+  chamar_busca: "controle", chamar_texto: "controle", chamar_central: "controle", convite_sala: "controle", convite_trava: "controle",
   chamar_editor: "controle",
   chamar_resenha: "resenha", chamar_diario: "letterboxd", convite_grupo: "grupo",
 };
@@ -1377,7 +1378,7 @@ const st = {
   textoLocal: "",
   posLocal: 0,
   posBaseEm: 0,
-  chamado: HASH_MOTIVO[location.hash] ? { motivo: HASH_MOTIVO[location.hash] } : null,
+  chamado: HASH_MOTIVO[location.hash] && location.hash !== "#texto" ? { motivo: HASH_MOTIVO[location.hash] } : null,
   salaUrl: "",
   salaSalaId: "",
   pedindoSala: false,
@@ -1831,6 +1832,13 @@ function tratarMensagemWs(m) {
     st.tab = abaDoMotivo(m.motivo) || st.tab;
     if (st.chamado) st.instalar = false;
     if (m.id) enviarWs({ t: "chamado_aberto", id: m.id });
+    if (m.motivo === "chamar_texto") {   // o campo aberto na TV e a propria resposta: nada por cima dele
+      st.chamado = null;
+      if (typeof nLargaPagina === "function") nLargaPagina();
+      render();
+      $("nTexto")?.focus();
+      return;
+    }
     render();
     if (m.motivo === "chamar_busca") $("query")?.focus();
     return;

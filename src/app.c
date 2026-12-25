@@ -30,6 +30,7 @@
 #include "js.h"
 #include "iptvfontes.h"
 #include "companionui.h"
+#include "tecladocel.h"
 #include "grupo.h"
 #include "grupoui.h"
 #include "reacao.h"
@@ -6409,6 +6410,7 @@ int app_iniciar(const char *dirArte) {
   farolsinal_iniciar();  // os sinais da tabela 2.2 passam a alimentar o gosto
   farolsinal_busca(mapa_detalhe_json);  // a fila de fichas usa o transporte do mapa (FAROL38B)
   travarede_iniciar();   // trava de serie: arquivo da conta, fila e ouvinte do visto
+  tecladocel_ligar();
   companion_iniciar();   // Nuvio Companion (pareamento celular + WebSocket + Web Push)
   grupo_iniciar();       // Escolher em grupo (/v1/grupo + /grupo/ws)
   // O envio da atividade segue o nivel de privacidade (alcance) do Social: a
@@ -9456,7 +9458,7 @@ static void companionPasso(float dt, Uint32 agora) {
   if (!compRestritoAtual() && sessao_logada()) {
     CompConfirmacao conf;
     CompCmd cmd;
-    if (!companionui_aberta() && !central_aberta() && !registro_aberto() &&
+    if (!companionui_aberta() && !central_aberta() && !registro_aberto() && !tecladocel_aberta() &&
         companion_pegar_confirmacao(&conf)) {
       companionui_abrir_confirmacao(&conf);
     }
@@ -9468,6 +9470,7 @@ static void companionPasso(float dt, Uint32 agora) {
   if (!companionui_aberta()) {
     char av[COMP_AVISO_MAX];
     while (companion_pegar_aviso(av, sizeof av)) {
+      if (tecladocel_aberta()) continue;   // a folha ja conta o que aconteceu
       if (sessao_logada() && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
         if (central_aberta())
           central_avisar(av);
