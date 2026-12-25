@@ -77,7 +77,7 @@ static inline void sense_relogio(float x, float cy, const char *hora, const char
   sense_cor(avatar, 0.5f, NV_C_PROFILE_1, 0.34f * a);
   gfx_anel(avatar, 0.5f, 1, GFX_TOK_RGB(NV_C_STROKE_SOFT), GFX_TOK_A(NV_C_STROKE_SOFT) * a);
   TxtLinha l = txt_linha_corta(TXT_PAPEL_CAPTION, inicial, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 30);
-  txt_desenhar_alpha(l, avatar.x + (36 - l.w) * 0.5f, cy - l.h * 0.5f, a);
+  txt_desenhar_alpha(l, avatar.x + (REL_AV - l.w) * 0.5f, cy - l.h * 0.5f, a);
 }
 
 typedef enum { SENSE_BASE, SENSE_TESTANDO, SENSE_CAUSA, SENSE_ERRO } SensePalcoEstado;

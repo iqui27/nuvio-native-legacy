@@ -38,11 +38,14 @@
 // A mola da ilha (ilha.c, ILHA_MOLA_W/Z; o Spotlight usa a mesma, SP_MOLA).
 #define MOLA_W NV_MOTION_ISLAND_PILL_W
 #define MOLA_Z NV_MOTION_ISLAND_PILL_Z
-// D21 player capsule anchor: top 31 px, right edge 1872 px (margin 48 px), height 64 px.
+// A capsula e a de relogiocap.h (topo 35, 56 de alto); a folha que nasce dela tem
+// o topo em 31 e a linha da hora em 64. A borda direita e 1872 nas duas.
 #define X_ESQ   ((float)NV_SP_TV_SAFE)
-#define Y_TOPO  ((float)MODAL21_FOLHA_TOPO)
 #define CAB_H   64.0f
-#define PIL_H   64.0f
+#define PIL_H   REL_H
+// O topo da caixa de altura `h`: a linha da hora fica em REL_YC da capsula a folha.
+#define CAIXA_TOPO(h) (REL_YC - anim_clamp((h) * 0.5f, PIL_H * 0.5f, CAB_H * 0.5f))
+_Static_assert((int)(REL_YC - CAB_H * 0.5f) == MODAL21_FOLHA_TOPO_PX, "folha fora da linha da capsula");
 #define PIL_MIN_W REL_W              // a capsula do relogio, a mesma do app (relogiocap.h)
 #define PIL_AVATAR_D REL_AV
 #define PIL_AVATAR_PAD_D REL_PAD
@@ -294,7 +297,7 @@ void plrilha_hora_atual(char *h, size_t n) {
 
 // A hora da capsula: 28/700 na TV (VMxv6, XfFd3), o mesmo corpo da pilula de
 // fora do player. Em 21 e em 24 ela ficava pequena a distancia.
-static TxtEstilo horaEst(void) { return layout_tv_ativo() ? TXT_PAPEL_TITLE : TXT_ILHA_NOME; }
+static TxtEstilo horaEst(void) { return layout_tv_ativo() ? rel_estilo() : TXT_ILHA_NOME; }
 
 static void horaAgora(char *h, size_t n, char *fim, size_t nf, int maiuscula) {
   time_t t = time(NULL);
@@ -687,7 +690,7 @@ static void formaDoCorpo(float wAntes, float hAntes, float alvoW, float alvoH, i
   fol.abre = corpo;
   fol.k = formaK(&fol.vk, fol.k, corpo, dt);
   W = wAntes > 0.0f ? wAntes : PIL_MIN_W;
-  H = hAntes > 0.0f ? hAntes : CAB_H;
+  H = hAntes > 0.0f ? hAntes : PIL_H;
   if (corpo) { W = formaMola(&fol.vw, W, alvoW, dt, MOV_FOLHA); H = formaMola(&fol.vh, H, alvoH, dt, MOV_FOLHA); }
   else       { W = formaMola(&fol.vw, W, alvoW, dt, MOV_SAIR);  H = formaMola(&fol.vh, H, alvoH, dt, MOV_SAIR); }
   vW = vH = 0.0f;
@@ -866,7 +869,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
 
   if (!temPed && temUlt && corpoA > 0.02f) p = &ult;
   dsP = p == &vazio && quer ? desempenho_forma() : DS_DESLIGADO;
-  pilH = CAB_H;
+  pilH = PIL_H;
   d21Pilula = !corpo && dsP == DS_DESLIGADO && !(p->insetEsq > 0.0f);
 
   { int folha = !d21Pilula && p->folha;
@@ -898,10 +901,10 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     // Keep P0 at REL_W with only clock + avatar unless OSD/toast supplies left content.
     capturarConteudoD21(temPed ? p : NULL, relA > 0.01f || (horaAte && (int)(horaAte - agora) > 0), anelAtivo, &novoPil);
     leftW = larguraEsquerdaD21(&novoPil);
-    alvoW = (leftW > 0.0f ? 24.0f + leftW + 29.0f : REL_PAD) + clockW + 29.0f + PIL_AVATAR_D + PIL_AVATAR_PAD_D;
+    alvoW = (leftW > 0.0f ? 24.0f + leftW + 2.0f * PIL_AVATAR_GAP + 1.0f : REL_PAD) + clockW + 2.0f * PIL_AVATAR_GAP + 1.0f + PIL_AVATAR_D + PIL_AVATAR_PAD_D;
     if (alvoW < PIL_MIN_W) alvoW = PIL_MIN_W;
-    if (liveCanal && novoPil.fim[0] && alvoW < 330.0f) alvoW = 330.0f;
-    alvoH = CAB_H;
+    if (liveCanal && novoPil.fim[0] && alvoW < PIL_MIN_W + 141.0f) alvoW = PIL_MIN_W + 141.0f;
+    alvoH = PIL_H;
 
     if (!pilAtual.ativa && !novoPil.ativa && !pilMorphAtivo) {
       pilAtual = novoPil;
@@ -948,17 +951,17 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         pilFadeSai = 0.0f;
         memset(&pilSaindo, 0, sizeof pilSaindo);
       }
-      H = CAB_H;
+      H = PIL_H;
       vH = 0.0f;
     } else if (vol.on) {
       vol.k = formaK(&vol.vk, vol.k, 0, dt);
       W = anim_mistura(PIL_MIN_W, vol.deW, vol.k);
-      H = CAB_H; vW = vH = 0.0f;
+      H = PIL_H; vW = vH = 0.0f;
       pilMorphAtivo = 0; pilFadeSai = 0.0f;
       pilFadeEntra = FORMA_CORPO_SAI(vol.k);
     } else {
-      if (voltando) { alvoW = PIL_MIN_W; alvoH = CAB_H; pilMorphAtivo = 0; }
-      else if (!quer) { alvoW = W > 0.0f ? W : PIL_MIN_W; alvoH = H > 0.0f ? H : CAB_H; pilMorphAtivo = 0; }
+      if (voltando) { alvoW = PIL_MIN_W; alvoH = PIL_H; pilMorphAtivo = 0; }
+      else if (!quer) { alvoW = W > 0.0f ? W : PIL_MIN_W; alvoH = H > 0.0f ? H : PIL_H; pilMorphAtivo = 0; }
       if (W <= 0.0f) { W = alvoW; H = alvoH; }
       W = molaFirme(&vW, W, alvoW, dt);
       H = molaFirme(&vH, H, alvoH, dt);
@@ -981,8 +984,8 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       if (bh > 0.0f) { if (bw > alvoW) alvoW = bw; alvoH = CAB_H + bh; }
       dsA = red ? (bh > 0.0f ? 1.0f : 0.0f)
           : anim_mola(dsA, bh > 0.0f && fabsf(H - alvoH) < 0.2f * alvoH ? 1.0f : 0.0f, dt, NV_MOLA_TELA); }
-    if (voltando) { alvoW = PIL_MIN_W; alvoH = CAB_H; }
-    else if (!quer) { alvoW = W > 0.0f ? W : PIL_MIN_W; alvoH = H > 0.0f ? H : CAB_H; }
+    if (voltando) { alvoW = PIL_MIN_W; alvoH = PIL_H; }
+    else if (!quer) { alvoW = W > 0.0f ? W : PIL_MIN_W; alvoH = H > 0.0f ? H : PIL_H; }
     if (W <= 0.0f) { W = alvoW; H = alvoH; }
     W = molaFirme(&vW, W, alvoW, dt);
     H = molaFirme(&vH, H, alvoH, dt);
@@ -1037,7 +1040,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   if (A < 0.01f) { ultOk = 0; return; }
 
   { float w = (W < H && H <= CAB_H) ? H : W, h = H < 8.0f ? 8.0f : H;
-    float topo = anim_mistura(Y_TOPO, topoFolha, topoK);
+    float topo = anim_mistura(CAIXA_TOPO(h), topoFolha, topoK);
     GfxRect R = { caixaX(w), topo, w, h };
     // Sem pedido, OSD, corpo nem hora a ilha so encolhe e some: o miolo vazio
     // sai de cena SEM o recorte do relogio/avatar (o "fantasma" 1:58 21:20 A).

@@ -99,7 +99,7 @@ static float barraRecuo(void);
 #define SUI_CONT_W     (SUI_W - SUI_PAD_BASE * 2.0f - capaColuna())
 #define SUI_BAR_PILL_Y (SUI_Y + 16.0f)
 #define SUI_BAR_H        48.0f
-#define SUI_BAR_DIR    233.0f   /* do fim do campo a borda do palco: ajustes, hora e rosto */
+#define SUI_BAR_DIR (REL_PAD + REL_COLA + REL_VAGA + 66.0f)   /* do fim do campo a borda do palco: ajustes, hora e rosto */
 #define SUI_PAD_BOT      28.0f
 #define SUI_HERO_Y     (SUI_Y + 102.0f)
 #define SUI_VIEW_Y     (SUI_Y + 82.0f)
@@ -3475,7 +3475,7 @@ static void horaBarra(char *hora, size_t cap) {
 static void desenharChromeDireita(float a) {
   /* a capsula do relogio (relogiocap.h) no canto do palco; ajustes antes dela */
   float cy = SUI_BAR_PILL_Y + SUI_BAR_H * 0.5f, dir = SUI_X + SUI_W;
-  gfx_icone((GfxRect){ dir - 208.0f, cy - 11.0f, 22.0f, 22.0f }, "aj_sliders-horizontal", GFX_TOK_RGB(NV_C_GLASS_FG), 0.66f * a);
+  gfx_icone((GfxRect){ dir - SUI_BAR_DIR + 25.0f, cy - 11.0f, 22.0f, 22.0f }, "aj_sliders-horizontal", GFX_TOK_RGB(NV_C_GLASS_FG), 0.66f * a);
   { char hora[8];
     horaBarra(hora, sizeof hora);
     rel_so_hora(dir - REL_PAD - REL_COLA, cy, hora, a); }

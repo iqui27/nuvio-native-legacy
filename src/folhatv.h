@@ -579,7 +579,7 @@ static inline void tfTopo(GfxRect r, float perg, float p, float a) {
   char hora[16] = "";
   if (a <= 0.004f) return;
   hora_tela_t(hora, sizeof hora, time(NULL));
-  rel_desenhar(r.x + r.w - REL_PAD - 26 * perg * p, r.y + REL_H * 0.5f + 36 * perg * p, hora, a);
+  rel_desenhar(r.x + r.w - REL_PAD - 26 * perg * p, rel_linha(r.y) + 36 * perg * p, hora, a);
 }
 static inline void tfDesenhar(Folha *f) {
   const TfCena *c = tfCena(f), *v = &f->cena[f->at ^ 1];

@@ -33,6 +33,7 @@
 #include "avatar_studio.h"
 #include "movimento.h"
 #include "movfoco.h"
+#include "relogiocap.h"
 
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
 #define PEX_WEAK __attribute__((weak_import))
@@ -1701,7 +1702,7 @@ static void desenharNivel(Uint32 agora, float a) {
 
 static void desenharRelogio(void) {
   if (!fluxo00 && est != PEX_LISTA && layout_tv_ativo() && ajustes_relogio_ligado())
-    juntosui_desenhar_relogio(1850.0f, 43.0f, anim);
+    juntosui_desenhar_relogio(1872.0f - REL_PAD, REL_YC - 20.0f, anim);
 }
 
 // Sem teclado físico (iOS esconde o Voltar nativo no seletor) cada camada do

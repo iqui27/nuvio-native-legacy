@@ -98,6 +98,7 @@ static int navigationMove(SDL_Keycode);
 #include "escala.h"
 #include "nv_tokens.h"
 #include "juntos_mov.h"
+#include "relogiocap.h"
 extern __attribute__((weak)) void juntosui_desenhar_relogio(float rightEdge, float y, float a);
 extern __attribute__((weak)) float f10_streams_sala_bloco_h(void);
 extern __attribute__((weak)) void f10_streams_sala_bloco_desenhar(float x, float y, float w, float a);
@@ -9743,7 +9744,7 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
     gfx_vidro_sem_aro = rim;
     GfxRecorteAnt clip = gfx_recorte_dentro(corpo.x, corpo.y, corpo.w, corpo.h);
     if (bodyA > 0.005f) corpoFolha(corpo.x, corpo.w, bodyA, agora, 0);
-    else if (juntosui_desenhar_relogio) juntosui_desenhar_relogio(corpo.x + corpo.w - 22.0f, 43.0f, gAlpha);
+    else if (juntosui_desenhar_relogio) juntosui_desenhar_relogio(corpo.x + corpo.w - REL_PAD, REL_YC - 20.0f, gAlpha);
     gfx_recorte_voltar(clip);
     return;
   }
@@ -10292,7 +10293,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     float subY = abasVod ? 92.0f : 86.0f;
     char fimF11[48] = "";
     txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, i18n("Fontes"), 243, 242, 239, 255, 420.0f), lx, titY, anim);
-    if (f10 && juntosui_desenhar_relogio) juntosui_desenhar_relogio(x + w - 22.0f, 43.0f, anim);
+    if (f10 && juntosui_desenhar_relogio) juntosui_desenhar_relogio(x + w - REL_PAD, REL_YC - 20.0f, anim);
     if (ajuda && !vodF11) {
       cbTextoVivo(&ajudaTxt, TXT_PAPEL_CAPTION, i18n(ajuda), NV_C_GLASS_FG_55, lx, subY, 696.0f, 0, anim);
     } else if (vodGuia || (vodF11 && !(n > 0 && addons_ocupado()) && plrilha_fim_atual(fimF11, sizeof fimF11))) {

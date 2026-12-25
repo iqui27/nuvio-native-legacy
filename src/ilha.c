@@ -1250,8 +1250,8 @@ void ilha_ancorar(float x, float y, int daDireita) {
 // Na TV ha UMA capsula: as medidas de relogiocap.h, em todas as telas. O medidor
 // e os avisos continuam no compositor da Ilha e preservam a area do ponteiro.
 /* Com o Sense na pilula (IDRAT/U6h8j/ZaJR6/x5FexH) os vaos em volta do fio e do
-   disco sao de 14, os mesmos da capsula. */
-#define SENSE_VAO    14.0f
+   disco sao os mesmos da capsula. */
+#define SENSE_VAO    REL_GAP
 static int clockProfile,clockSettings;
 
 typedef struct { float padE, padD, vao, fioH, avatar, horaMin, h; } RelogioMed;
@@ -1259,12 +1259,14 @@ static RelogioMed relogioMed(void) {
   if (!layout_tv_ativo()) return (RelogioMed){ 22.0f, 22.0f, 18.0f, 20.0f, 38.0f, 0.0f, NV_ILHA_H };
   return (RelogioMed){ REL_PAD, REL_PAD, REL_GAP, REL_FIO, REL_AV, REL_VAGA, REL_H };
 }
-/* A hora: 28/700 na TV; fora dela o corpo de sempre. */
+/* A hora: a da capsula na TV; fora dela o corpo de sempre. */
 static TxtEstilo horaEstilo(void) { return layout_tv_ativo() ? rel_estilo() : TXT_PG_RELOGIO; }
 /* A altura da pilula e onde ela mora, sem depender da tela aberta. */
 static float pilH(void) { return layout_tv_ativo() ? REL_H : NV_ILHA_H; }
 static float pilTopo(void) { return layout_tv_ativo() ? REL_TOPO : NV_ILHA_Y; }
 static float pilMargemD(void) { return layout_tv_ativo() ? REL_MARGEM_D : NV_ILHA_MARGEM_D; }
+/* O topo da folha que cresce da pilula em `y`: 4 px acima dela na TV. */
+static float pilTopoFolha(float y) { return layout_tv_ativo() ? y - (REL_TOPO - MODAL21_FOLHA_TOPO) / gfx_escala_txt() : y; }
 /* A vaga da hora: fixa na TV, para a pilula nao mudar de largura a cada minuto. */
 static float horaVaga(float w) { return fmaxf(relogioMed().horaMin, w); }
 
@@ -1490,10 +1492,10 @@ static void capaEm(GfxRect r, const char *url, float a) {
   } else gfx_cor(r, 6.0f / r.h, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
 }
 static int temRosto(const Aviso *v) { return v->rosto[0] || v->rostoNome[0]; }
-// AVISO NA TV (K8uny, FQXVs, qjN8q): rosto de 44 e capa lado a lado com 12 de
-// vao; rosto e capa entram a 10 da borda, o icone a 22; a direita sobram 26.
-#define AV_ROSTO 44.0f
-#define AV_PAD_LEAD 10.0f
+// AVISO NA TV (K8uny, FQXVs, qjN8q): rosto de 40 e capa lado a lado com 12 de
+// vao; rosto e capa entram a 8 da borda (a folga em volta na capsula de 56), o icone a 22; a direita sobram 26.
+#define AV_ROSTO 40.0f
+#define AV_PAD_LEAD 8.0f
 #define AV_PAD_D 26.0f
 static float avisoPadE(const Aviso *v) {
   return layout_tv_ativo() && (temRosto(v) || v->capa[0]) ? AV_PAD_LEAD : PAD_E;
@@ -1935,7 +1937,7 @@ static float larguraConteudo(int m, TxtLinha *t1, TxtLinha *t2) {
   float w;
   t1->w = t1->h = 0; t2->w = t2->h = 0;
   if (m == M_RELOGIO) {
-    // Um corpo so em todas as telas (28/700 na TV).
+    // Um corpo so em todas as telas (relogiocap.h na TV).
     RelogioMed med = relogioMed();
     if (layout_tv_ativo()) *t1 = txt_linha(horaEstilo(), hora, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
     else *t1 = txt_linha(horaEstilo(), hora, 244, 245, 248, 255);
@@ -2364,6 +2366,7 @@ static float larguraModalAviso(void) {
 }
 
 static GfxRect modalAlvo(GfxRect p, int dir) {
+  p.y = pilTopoFolha(p.y);
   int compacto = modalAtividade && atvTemCarga;
   // I02 (opXol): Folha de 640 na mesma ancora das outras Ilhas largas.
   if (!compacto && modalLista()) {
@@ -2591,7 +2594,7 @@ static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
     float y = m.y + pad + 40.0f + 24.0f;
     if (perigo) modal21_cabecalho_relogio(m, pad, m.y + pad, cabTit, ad);
     else if (ad > 0.002f) {
-      // Mesmo topo das perguntas do player (F11-24/25): hora em $glass-fg, fio e avatar de 36.
+      // Mesmo topo das perguntas do player (F11-24/25): hora em $glass-fg, fio e avatar.
       float esq = ilhaHoraAvatar(m.x + m.w - pad, m.y + pad + 20.0f, ad);
       modal21_cabecalho((GfxRect){ m.x, m.y, esq - 20.0f + pad - m.x, m.h }, pad, m.y + pad,
                         cabTit, NULL, NULL, 0, ad);
@@ -2685,7 +2688,7 @@ static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
 // T4 (JO1x9). O cabeçalho não participa do fade do corpo. A linha de
 // 38 px é fixa nos dois sentidos, inclusive no modo de movimento reduzido.
 static void cabecalhoDiario(GfxRect m, float a) {
-  rel_desenhar(m.x + m.w - REL_PAD, m.y + REL_H * 0.5f, hora, a);
+  rel_desenhar(m.x + m.w - REL_PAD, rel_linha(m.y), hora, a);
 }
 
 static float layoutDiarioTV(GfxRect m, float a, int desenha) {
@@ -2755,7 +2758,7 @@ static float layoutModalPergunta(GfxRect m, float a, int desenha) {
   int i;
   if (desenha) {
     atualizarHora();
-    rel_desenhar(m.x + m.w - REL_PAD, m.y + REL_H * 0.5f, hora, ad);
+    rel_desenhar(m.x + m.w - REL_PAD, rel_linha(m.y), hora, ad);
   }
   y = m.y + 68.0f;
   if (desenha && c->icone[0]) {
@@ -3912,7 +3915,7 @@ static void salvarVoo(Uint32 agora, float x, float y, int dir) {
   svooT = ilha_voo_fracao(agora - svooDesde);
   cw = larguraAviso(&mostraA, esperando(), &L);
   pw = PAD_E + PAD_D + cw;
-  pf = (GfxRect){ dir ? x - pw : x, y, pw, NV_ILHA_H_ABERTA };
+  pf = (GfxRect){ dir ? x - pw : x, y, pw, layout_tv_ativo() ? pilH() : NV_ILHA_H_ABERTA };
   alvo = (GfxRect){ pf.x + (pf.w - cw) * 0.5f, pf.y + pf.h * 0.5f - ICONE * 0.5f, ICONE, ICONE };
   if (layout_tv_ativo() && mostraA.capa[0])
     alvo = (GfxRect){ alvo.x + avisoPadE(&mostraA) - PAD_E, pf.y + (pf.h - MINI_H) * 0.5f, MINI_W, MINI_H };
@@ -4102,12 +4105,10 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   }
 
   alvoH = alvo == M_RELOGIO ? (clockSettings && !layout_tv_ativo() ? 56 : relogioMed().h) : NV_ILHA_H_ABERTA;
-  // Na TV so o aviso cresce para 64; cartao e atividade seguem nos 60 do repouso
-  // (HIU93, J7lfYx, BLP7i).
-  if (layout_tv_ativo() && (alvo == M_CARTAO || alvo == M_ATIVIDADE)) alvoH = pilH();
-  /* atualizacao 15/12 jRBBS: relogio em repouso 60; com atividade do Sense
-     (Pensando, Pronto, Erro, Feito) 64. */
-  if (alvo == M_RELOGIO && senseEst && senseEst != 4) alvoH = NV_ILHA_H_ABERTA;
+  // Na TV tudo o que cabe numa linha (hora, aviso, cartao, atividade, Sense) tem a
+  // altura da capsula: ela so muda de largura (dono, 25/12/2026).
+  if (layout_tv_ativo()) alvoH = pilH();
+  else if (alvo == M_RELOGIO && senseEst && senseEst != 4) alvoH = NV_ILHA_H_ABERTA;
   if (alvo == M_AVISO && avisoV2(&cur)) alvoH = V2_AV_H;
   if (alvo == M_ATIVIDADE && atvV2 && !(layout_tv_ativo() && !atvIcone[0])) alvoH = V2_ATV_H;
   if (alvo == M_CARTAO) { LinhasCartao L; alvoW = PAD_E + PAD_D + larguraCartao(&cartoes[cartaoVez], cartaoVez, &L); }
@@ -4251,7 +4252,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     else if (corpoT > 0.0f && corpoFn) {
       int soHora = mostra == M_RELOGIO && dsMostra == DS_DESLIGADO;
       float k3 = (corpoT - 0.08f) * 5.0f;
-      GfxRect C = { dir ? x - corpoWa : x, y, corpoWa, corpoHa };
+      GfxRect C = { dir ? x - corpoWa : x, pilTopoFolha(y), corpoWa, corpoHa };
       float t = corpoT > 1.06f ? 1.06f : corpoT, tr = t > 1.0f ? 1.0f : t, rpx;
       R.x = r.x + (C.x - r.x) * t; R.y = r.y + (C.y - r.y) * t;
       R.w = r.w + (C.w - r.w) * t; R.h = r.h + (C.h - r.h) * t;
@@ -4489,7 +4490,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     if (corpoT > 0.0f && corpoFn && modalT <= 0.0f) {
       horaNoLugar(x, dir, y, camadaA * aHora);
       corpoR = R;
-      if (aMod > 0.0f) corpoFn((GfxRect){ dir ? x - corpoWa : x, y, corpoWa, corpoHa }, camadaA * aMod, corpoU);
+      if (aMod > 0.0f) corpoFn((GfxRect){ dir ? x - corpoWa : x, pilTopoFolha(y), corpoWa, corpoHa }, camadaA * aMod, corpoU);
     }
     gfx_sem_recorte();
     if (diario) { salvarVoo(agora, x, y, dir); return; }

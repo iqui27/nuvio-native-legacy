@@ -298,7 +298,7 @@ void juntosui_desenhar_relogio(float rightEdge, float y, float a) {
   rel_so_hora(fim, yc, hora, a);
   rel_fio(fim + REL_GAP, yc, a);
   av = (GfxRect){ rightEdge - REL_AV, yc - REL_AV * 0.5f, REL_AV, REL_AV };
-  if (avUrl && avUrl[0] && tex_obter_larg(avUrl, 36.0f)) {
+  if (avUrl && avUrl[0] && tex_obter_larg(avUrl, REL_AV)) {
     rec_avatar(av, avUrl, avNome, avNome, a);
   } else {
     float sr, sg, sb, sa;
