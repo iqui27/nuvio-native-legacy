@@ -111,7 +111,7 @@ static void dica(int n) {
   faroldica_teste_reiniciar(); faroldica_teste_relogio(relLab); faroldica_ao_escolha(NULL);
   extern void lab_nada(void); faroldica_ao_escolha(lab_nada);
   { char f[200]; snprintf(f, sizeof f, "%d\n2 tt9000009 3 8 3 10\n1 tt9000011 2 1 0 0\n", (int)diaLab); dados_gravar("sense-fatos-p1.txt", f); sensefatos_esquecer(); sensefatos_pronto(1, (int)diaLab); }
-  if (n > 6) { static const char *const PG[3][2] = { { "Your Home", "What I noticed in 30 days, and what each thing changes." }, { "Your week", "What was left open, night by night" }, { "Your night", "Fits in tonight" } }; faroldica_teste_pagina(FD_TIPO_HOME + n - 7, PG[n - 7][0], PG[n - 7][1]); return; }
+  if (n > 6) { static const char *const PG[3][2] = { { "Your Home", "For you" }, { "Your week", "What was left open, night by night" }, { "Your night", "Fits in tonight" } }; faroldica_teste_pagina(FD_TIPO_HOME + n - 7, PG[n - 7][0], PG[n - 7][1]); return; }
   if (D[n].alvo[0]) snprintf(alvo, sizeof alvo, ",\"alvo\":\"%s\"", D[n].alvo);
   snprintf(j, sizeof j, "{\"v\":1,\"tela\":\"home\",\"pecas\":[{\"t\":\"dica\",\"id\":\"lab_%d_%d\",\"l1\":{\"m\":\"%s},\"acao\":{\"tipo\":\"%s\"%s},\"icone\":\"aj_farol\"}]}", n, (int)diaLab, D[n].m, D[n].acao, alvo);
   printf("[lab] dica %d adotou=%d\n", n, faroldica_adotar_cena_json(j, 0, NULL, NULL, NULL));

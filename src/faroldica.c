@@ -606,7 +606,7 @@ static int alvoPermitido(const FarolDica *d) {
 
 void faroldica_teste_pagina(int tipo, const char *fato, const char *apoio) {
   FarolDica d; memset(&d, 0, sizeof d); d.ativa = d.focavel = 1; d.tipo = tipo; d.perfil = perfilAtivo(); d.dia = diaDe(agoraS()); d.acao = FP_ACAO_ESCOLHA;
-  snprintf(d.id, sizeof d.id, "d_teste_%d", tipo); snprintf(d.fato, sizeof d.fato, "%s", fato); snprintf(d.apoio, sizeof d.apoio, "%s", apoio); snprintf(d.l1, sizeof d.l1, "%s", fato);
+  snprintf(d.id, sizeof d.id, "d_teste_%d", tipo); snprintf(d.fato, sizeof d.fato, "%s", fato); snprintf(d.apoio, sizeof d.apoio, "%s", apoio); snprintf(d.l1, sizeof d.l1, "%s", tipo == FD_TIPO_HOME ? i18n("Sua Home do seu jeito") : fato); if (tipo == FD_TIPO_HOME) snprintf(d.l2, sizeof d.l2, "%s", i18n("Nada é apagado. Dá para desfazer."));
   pthread_mutex_lock(&travaDica); dicaAtiva = d; prepPerfil = d.perfil; prepDia = d.dia; pthread_mutex_unlock(&travaDica); bumpGeracao();
 }
 int faroldica_permitido(const char *imdb, const char *tipo) {

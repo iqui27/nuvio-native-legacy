@@ -227,13 +227,13 @@ static void aberto(const FarolDica *d, const SenseCardFil *f, GfxRect r, float q
     gfx_icone((GfxRect){ c.x + (k - z) * 0.5f + (d->tocavel ? 2.0f * s : 0), c.y + (k - z) * 0.5f, z, z }, semTitulo ? "aj_arrow-right" : d->tocavel ? "aj_play" : "aj_info", 0.05f, 0.055f, 0.07f, a * q);
     if (segura > 0.0f) { const float g = 9.0f * s; gfx_arco((GfxRect){ c.x - g, c.y - g, k + g * 2, k + g * 2 }, 5.0f * s, 0.0f, segura, 0.81f, 0.86f, 1.0f, a * q); } }
   if (d->tipo == FC_DICA_PERGUNTAS) snprintf(b, sizeof b, "%s", i18n("Quatro escolhas, um filme"));
-  else if (d->tipo >= FD_TIPO_HOME) snprintf(b, sizeof b, "%s", d->apoio);
+  else if (d->tipo >= FD_TIPO_HOME) snprintf(b, sizeof b, "%s", d->l2[0] ? d->l2 : d->apoio);
   else if (d->tipo == FC_DICA_CURTO && d->minutos > 0) { char h[8]; horaTexto(h, sizeof h, d->minutos); snprintf(b, sizeof b, i18n("Comece agora e termina às %s"), h); }
   else if (d->tipo == FC_DICA_PAROU && d->apoio[0]) snprintf(b, sizeof b, "%s", d->apoio);
   else if (d->fato[0]) snprintf(b, sizeof b, "%s %s", d->fato, d->apoio);
   else snprintf(b, sizeof b, "%s", d->l1);
   { TxtLinha l = txt_linha_corta_bruta(ef, b, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg - 106.0f * s); y = cyB + 6.0f * s; txt_desenhar_alpha(l, tx, y + sobe, a * q); }
-  if (semTitulo) { TxtLinha l = txt_linha_corta_bruta(s > 0.86f ? TXT_V2_INSP : TXT_G28B, d->tipo >= FD_TIPO_HOME ? d->fato : i18n("Este ou aquele?"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg - 106.0f * s); txt_desenhar_alpha(l, tx, y - (float)l.h - 4.0f * s + sobe, a * q); }
+  if (semTitulo) { TxtLinha l = txt_linha_corta_bruta(s > 0.86f ? TXT_V2_INSP : TXT_G28B, d->tipo >= FD_TIPO_HOME ? d->l1 : i18n("Este ou aquele?"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg - 106.0f * s); txt_desenhar_alpha(l, tx, y - (float)l.h - 4.0f * s + sobe, a * q); }
   else if (!logoBase(d->alvoLogo, tx, y - 10.0f * s + sobe, 300.0f * s, 62.0f * s, a * q) && d->alvoTitulo[0]) { TxtLinha l = txt_linha_corta_bruta(s > 0.86f ? TXT_V2_INSP : TXT_G28B, d->alvoTitulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg - 106.0f * s); txt_desenhar_alpha(l, tx, y - (float)l.h - 6.0f * s + sobe, a * q); }
   if (semTitulo && (!f || !f->cena[0][0])) capas(f, (GfxRect){ r.x + r.w - 300.0f * s, r.y + 34.0f * s, 268.0f * s, 150.0f * s }, s, a * q);
   desenhoFato(d, (GfxRect){ x, r.y + r.h - 32.0f * s - 54.0f * s, larg, 54.0f * s }, s, q * q * (3.0f - 2.0f * q), a * limpo(q * 1.4f));
