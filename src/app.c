@@ -7122,6 +7122,7 @@ static int maoParada(Uint32 *ultimo, Uint32 agora) {
 
 void app_evento(const SDL_Event *e) {
   if (e->type == SDL_KEYDOWN) maoEm = SDL_GetTicks();
+  if (e->type != SDL_KEYUP && e->type != SDL_WINDOWEVENT && !spainel_aberto()) spainel_entrada_fora();
   // Afundar no toque (focovivo.h): o item em foco responde no KEYDOWN, em qualquer
   // tela, antes de um gesto ou painel abaixo poder comer a tecla.
   if ((e->type == SDL_KEYDOWN && !e->key.repeat) || e->type == SDL_KEYUP) {
@@ -14039,7 +14040,7 @@ void app_desenhar(Uint32 agora) {
       IlhaAtvCarga carga = { NULL, load.ms, load.addonsProntos, load.addonsTotal, load.fileiras, load.falhas, load.ativo };
       ilha_atividade_detalhes(i18n("Carregamento da Home"), stage);
       ilha_atividade_carga(&carga);
-      // O " · Detalhes" quem poe e a ilha (a pilula se expande no OK).
+      // A pilula se expande no OK; o aviso em si so diz o que esta acontecendo.
       if (load.ativo) ilha_atividade(i18n("Carregando fileiras…"), -1.0f);
       else if (concluida) ilha_atividade(i18n("Home carregada"), -1.0f);
     } else ilha_atividade_detalhes(NULL, NULL);

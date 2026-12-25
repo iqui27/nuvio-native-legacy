@@ -7612,7 +7612,12 @@ void spainel_piso_teste(int ligado) { pisoDesligado = !ligado; pisoSemCopia = li
 // No Vidro com desfoque o primeiro quadro sai sem veu, para o desfoque do painel ser
 // tirado dele uma vez so; antes a Home e o desfoque eram refeitos a cada quadro (42 fps
 // na TCL, 25/12).
-static int copiaLimpa;   // 1 = a copia nao tem o veu do Solido e ele entra na passada dela
+static int copiaLimpa;   // 1 = o veu do Solido entra na passada que desenha a copia
+// O FECHAMENTO sobre a mesma copia: a Home fica na pose dela enquanto o painel esta
+// aberto (home_painel_aberto), entao a viva so precisa voltar quando ele some ou quando
+// alguem mexe nela. Eram 38 ms por quadro na TCL (25/12).
+static int fechaOk;
+void spainel_entrada_fora(void) { fechaOk = 0; }
 static float copiaVeu(void) {
   if (copiaLimpa) return SP_VEU_SOLIDO * spVeuFator();
   return viagemVidro == 2 ? SP_VEU_VIDRO * spVeuFator() : 0.0f;
@@ -7645,7 +7650,8 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
   static unsigned revPronto;
   static Uint32 desde, pintadoEm;
   static unsigned viagemGer, viagemRev;
-  static int viagemOk, viagemFaltou;
+  static int viagemOk, viagemFaltou, fechaMat;
+  static unsigned fechaGer, fechaRev;
   // S-30/31 compõem o véu em degradê sobre o fundo limpo nos dois materiais.
   int vid = ajustes_vidro() != 0 || painelAmigos();
   // Vidro sem desfoque (aparelho que nao aguenta): nada precisa do fundo limpo, e o veu
@@ -7655,6 +7661,16 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
   int parado = podeParar && aberto && entrada >= 0.999f && fabsf(entradaV) < 0.08f && spVeuFator() >= 0.999f &&
                gfx_snap_ok() && !gfx_snap_ativo();
   const char *motivo = "";
+  if (aberto) fechaOk = 0;
+  else if ((pronto || viagemOk) && !painelAmigos() && !copiaPreta) {
+    fechaOk = 1;
+    fechaGer = pronto ? fundoGeracao : viagemGer;
+    fechaRev = pronto ? revPronto : viagemRev;
+    fechaMat = pronto ? prontoVidro : vid * 2 + assado;
+  }
+  if (fechaOk && (!podeParar || entrada < 0.002f || rev != fechaRev || fechaGer != gfx_snap_geracao() ||
+                  fechaMat != vid * 2 + assado || home_rolando() || trailer_aberto() || !gfx_snap_ok() || gfx_snap_ativo()))
+    fechaOk = 0;
   if (!parado) {
     if (pronto && vid && aberto) gfx_modal_blur_invalidar();   // fechando, o painel segue no mesmo desfoque
     pronto = 0; refeitas = 0; faltou = 0; tentativas = 0;
@@ -7718,6 +7734,13 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     }
     return;
   }
+  if (fechaOk) {
+    copiaLimpa = assado;
+    if (!assado) viagemVidro = blurGeracao == fechaGer && gfx_modal_blur_manter() ? 2 : 1;
+    veuNoFundo = assado || viagemVidro == 2;
+    fundoCopia();
+    return;
+  }
   if (!parado && aberto && podeParar && !copiaPreta && !painelAmigos() &&
       gfx_snap_ok() && !gfx_snap_ativo()) {
     int vale = viagemOk && viagemGer == gfx_snap_geracao() && viagemRev == rev;
@@ -7747,7 +7770,7 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     }
   }
   if (parado) {
-    copiaLimpa = 0;
+    copiaLimpa = assado;
     gfx_snap_comecar();
     gfx_sem_recorte();
     glClearColor(NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
@@ -7765,7 +7788,6 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
   }
   if (parado) {
     int mx = 0;
-    if (assado) veuInteiro(SP_VEU_SOLIDO * spVeuFator());
     gfx_sem_recorte();
     if (gfx_snap_vazio(&mx)) {
       copiaPreta = 1;
@@ -7781,7 +7803,7 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
       return;
     }
     if (vid) gfx_modal_blur_invalidar();
-    gfx_snap_desenhar();
+    fundoCopia();
     if (!refeitas) desde = SDL_GetTicks();
     pintadoEm = SDL_GetTicks();
     pronto = 1;

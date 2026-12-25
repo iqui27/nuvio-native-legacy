@@ -58,6 +58,8 @@ void spainel_desenhar(Uint32 agora);
 // FBO com o veu por cima e os quadros seguintes so copiam; `rev` diferente da
 // ultima refaz a copia. Fora disso, `fundo` e desenhado direto. Ver a nota
 // em salvospainel.c.
+// Tecla, ponteiro ou toque com o painel ja fechando: a Home volta a ser desenhada viva.
+void spainel_entrada_fora(void);
 void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx);
 // Quantas vezes a lista foi montada desde o arranque (tests/salvospainel.sh).
 int  spainel_n_reconstrucoes(void);

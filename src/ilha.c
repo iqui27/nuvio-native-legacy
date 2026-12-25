@@ -1814,11 +1814,7 @@ static void desenharAviso(const Aviso *v, GfxRect r, float a) {
   }
 }
 
-// Largura do relogio e da atividade (sem o recuo), e as linhas deles. O
-// sufixo " · Details" da pilula de atividade e medido aqui e desenhado em
-// desenharConteudo — medida e desenho sempre no mesmo quadro.
-static TxtLinha atvDetLinha;
-static float atvDetalhesW;
+// Largura do relogio e da atividade (sem o recuo), e as linhas deles.
 // O PEDIDO DO SENSE NA PILULA (Fluxo 04 I1/I2): marca do Sense + o pedido
 // (pensando) ou o resumo com o chip OK (pronto), ou a nuvem cortada (erro),
 // antes da hora, com o divisor. A hora e o avatar ficam onde estavam.
@@ -1951,7 +1947,7 @@ static float larguraConteudo(int m, TxtLinha *t1, TxtLinha *t2) {
   if (layout_tv_ativo()) {
     // Fluxo 09: 22/500 nas tres formas. Sem icone (BLP7i) so o texto; com icone
     // (yJuTi) 28 + texto + porcentagem 16/600 e o trilho de 180 x 6 sob o texto;
-    // a da Home (J7lfYx) leva o ponto branco e " · Detalhes" no mesmo corpo.
+    // a da Home leva so o ponto branco (sem "· Detalhes": dono, 25/12/2026).
     w = avisoPadD() - PAD_D;
     *t1 = txt_linha_corta(TXT_PAPEL_BODY_L, atvTexto, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, NV_ILHA_TEXTO_MAX);
     if (atvIcone[0]) w += ICONE + VAO;
@@ -1962,14 +1958,6 @@ static float larguraConteudo(int m, TxtLinha *t1, TxtLinha *t2) {
       snprintf(n, sizeof n, "%d%%", (int)(atvProg * 100.0f + 0.5f));
       *t2 = txt_linha(TXT_PAPEL_CAPTION_STRONG, n, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       w += VAO + (float)t2->w;
-    }
-    atvDetLinha.w = atvDetLinha.h = 0; atvDetalhesW = 0.0f;
-    if (!atvV2 && ilha_atividade_expansivel()) {
-      char det[48];
-      snprintf(det, sizeof det, "· %s", i18n("Detalhes"));
-      atvDetLinha = txt_linha(TXT_PAPEL_BODY_L, det, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-      atvDetalhesW = VAO + (float)atvDetLinha.w;
-      w += atvDetalhesW;
     }
     return w;
   }
@@ -2095,7 +2083,7 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
     } else if (!atvV2) {
       // O ponto que respira: "esta acontecendo", branco e sem halo.
       float p = ajustes_animacoes_reduzidas() ? 1.0f
-              : 0.55f + 0.45f * sinf((float)agora * (2.0f * 3.14159265f / 1200.0f));
+              : 0.75f + 0.25f * sinf((float)agora * (2.0f * 3.14159265f / 1200.0f));
       gfx_cor((GfxRect){ x, yc - ATV_PONTO * 0.5f, ATV_PONTO, ATV_PONTO }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a * p);
       x += ATV_PONTO + VAO;
     }
@@ -2107,12 +2095,8 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
       if (tr.w * pr > tr.h) gfx_cor((GfxRect){ tr.x, tr.y, tr.w * pr, tr.h }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
     }
     x += coluna;
-    if (atvProg >= 0.0f) {
+    if (atvProg >= 0.0f)
       txt_desenhar_alpha(t2, x + VAO, yc - (float)t2.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
-      x += VAO + (float)t2.w;
-    }
-    if (atvDetalhesW > 0.0f)
-      txt_desenhar_alpha(atvDetLinha, x + VAO, yc - (float)atvDetLinha.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
     return;
   }
   if (atvV2) {
