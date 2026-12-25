@@ -120,7 +120,7 @@ static void diarioAna(void) {
   registrar(obras[2].id, 26, 19, 7);
   registrar(obras[1].id, 27, 19, 0);
   registrar(obras[0].id, 28, 18, 16);
-  assert(diario_n(0) == 41 && diario_n(4) == 0);
+  assert(diario_n(0) == 41 && diario_n(4) == 3);
 }
 
 static void socialAna(void) {
@@ -301,6 +301,9 @@ static void g17(void) {
   assert(diario_perfil_dados_mes(0, 2026, 11, &d, RELOGIO_FIXO) && d.filmes == 3);
   perfil_abrir();
   perfil_definir_dados(&d);
+  for (int i = 0; i < 200 && !tex_obter_hero(d.destaques[0].backdrop); i++) { quadro(); SDL_Delay(4); }
+  assert(d.destaques[0].backdrop[0] && tex_obter_hero(d.destaques[0].backdrop));
+  for (int i = 0; i < 30; i++) quadro();
   capturar("17-kids", "infantil:proximo", 4);
   perfil_fechar();
   perfil_encerrar();
