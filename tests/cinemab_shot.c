@@ -76,7 +76,7 @@ static void abrir(void) {
       snprintf(e->duracao, sizeof e->duracao, "%dm", t == 1 ? m1[k] : m2[k]);
       if (t == 1) snprintf(f, sizeof f, k ? "s1e%02d-w300.jpg" : "s1e%02d-w780.jpg", k + 1);
       else if (k == 3) snprintf(f, sizeof f, "s2e04-original.jpg");
-      else snprintf(f, sizeof f, k > 3 ? "s2e%02d-w300-pb.jpg" : "s2e%02d-w300.jpg", k + 1);
+      else snprintf(f, sizeof f, "s2e%02d-w300.jpg", k + 1);
       arq(e->thumb, sizeof e->thumb, f);
     }
     strcpy(eps[0].sinopse, "Mark é promovido a líder de uma equipe de funcionários que tiveram as memórias divididas cirurgicamente entre o trabalho e a vida pessoal.");
@@ -211,6 +211,8 @@ int main(int argc, char **argv) {
     for (int q = 0; q < 20 && cbEpCol > 3; q++) { tecla(SDLK_LEFT); assentar(); }
     for (int q = 0; q < 20 && cbEpCol < 3; q++) { tecla(SDLK_RIGHT); assentar(); }
     cx->progresso = 0; vistoep_definir(ID, 2, 4, 1); assentar(); assentar(); gravar("CB-02_a7mk1");
+    tecla(SDLK_LEFT); assentar(); tecla(SDLK_LEFT); assentar(); assentar(); assentar(); gravar("CB-02_fila-vista");
+    tecla(SDLK_RIGHT); assentar(); tecla(SDLK_RIGHT); assentar();
     cx->progresso = 50; vistoep_definir(ID, 2, 4, 0); quadros(4);
   }
   if (getenv("CB_SO") && quer("cortina")) {   // CB_SO=cortina: a troca de secao e a de episodio, quadro a quadro

@@ -832,7 +832,7 @@ static const char *cbUrlTam(const char *u, const char *tam) {
 // ---- Episodios (CB-02 a7mk1, CB-03 EZdGK; M-02 R7Szqb) ----------------------
 // A tira: o cartao em foco 640 x 360 na margem, o texto dele ao lado e os
 // vizinhos 300 x 169; o anterior e o seguinte do seguinte espiam a 40 %. O
-// episodio a ver sai em preto e branco. ← → andam um episodio; nas pontas da
+// episodio ja visto recua (cbEpRecuo). ← → andam um episodio; nas pontas da
 // temporada passam para a vizinha; nas pontas da serie batem.
 #define CB_EP_TEMP_Y   546.0f
 #define CB_EP_TXT_X    792.0f
@@ -1029,39 +1029,31 @@ static void cbEpSlot(float d, GfxRect *r, float *op, float *grande) {
     *r = (GfxRect){ x, anim_mistura(812.0f, 621.0f, g), w, w * 9.0f / 16.0f }; }
   *op = o;
 }
-// O SELO DE VISTO (dono, 26/12: "quase nao da pra saber se eu vi ou nao"): um disco
-// branco com o check escuro, no canto de cima da foto. Branco porque a cor do
-// titulo vem da propria arte e sumia nela. E o mesmo na fila e na lista; no cartao
-// grande (`abre` 0..1) ele se estica e diz "Visto". So o episodio marcado na hora
-// brota, com um repique curto: o que entra na fila ja vem com o selo.
-static void cbSeloVisto(float dir, float y, float d, float abre, int chave, int visto, float a) {
+// O EPISODIO VISTO RECUA (dono, 26/12, variacao F): na fila e na lista a foto apaga
+// e leva um check fino no meio; o que falta ver fica em cores. Com o foco (`k` vai a
+// 0) as cores voltam, e quem diz "Visto" e o botao. O marcado na hora recua devagar;
+// o que entra na fila ja vem recuado.
+// `aVeu` separado de `a`: o cartao que espia ja e translucido, e com a mesma
+// opacidade o veu nele quase nao apagava.
+static void cbEpRecuo(GfxRect r, float raioPx, float ico, int chave, int visto, float k, float a, float aVeu) {
   static struct { int k; float v; unsigned q; } t[40];
-  const char *rot = i18n("Visto");
-  float e, w, alvo = visto ? 1.0f : 0.0f, ico = d * 0.62f;
+  float v, alvo = visto ? 1.0f : 0.0f, e;
   int i, p = -1, velho = 0;
-  GfxRect r;
   for (i = 0; i < 40 && p < 0; i++) { if (t[i].k == chave) p = i; else if (t[i].q < t[velho].q) velho = i; }
   if (p < 0) { p = velho; t[p].k = chave; t[p].v = alvo; }
-  else if (anim_quadro_id - t[p].q > 4 || anim_politica_reduzida || anim_dt_quadro <= 0.0f) t[p].v = alvo;
-  else if (t[p].q != anim_quadro_id) t[p].v = cbRampa(t[p].v, alvo, cbDt, visto ? 420.0f : 160.0f);
+  else if (anim_quadro_id - t[p].q > 4 || anim_dt_quadro <= 0.0f) t[p].v = alvo;
+  else if (t[p].q != anim_quadro_id) t[p].v = cbRampa(t[p].v, alvo, cbDt, 360.0f);
   t[p].q = anim_quadro_id;
-  if (t[p].v <= 0.01f || a <= 0.002f) return;
-  e = t[p].v >= 1.0f ? 1.0f : 1.0f + 2.70158f * powf(t[p].v - 1.0f, 3.0f) + 1.70158f * powf(t[p].v - 1.0f, 2.0f);
-  a *= anim_clamp(t[p].v * 3.0f, 0.0f, 1.0f);
-  abre = anim_suave(abre);
-  w = d + abre * (cbTextoLarg(TXT_CB_22B, rot) + 14.0f);
-  if (e != 1.0f) gfx_transformar(dir - w * 0.5f, y + d * 0.5f, e, 0, 0);
-  r = (GfxRect){ dir - w, y, w, d };
-  gfx_sombra_caixa(r, d * 0.5f, 0.0f, 4.0f, 18.0f, cbAlfa(NV_C_FLOW00_SHADOW, a));
-  gfx_cor(r, 0.5f, 0.97f, 0.975f, 0.98f, a);
-  gfx_icone((GfxRect){ r.x + (d - ico) * 0.5f, y + (d - ico) * 0.5f, ico, ico }, "aj_check", 0.07f, 0.075f, 0.085f, a);
-  if (abre > 0.6f) txt_desenhar_tom(txt_linha_bruta(TXT_CB_22B, rot, 255, 255, 255, 255), r.x + d - 5.0f, y + (d - 27.0f) * 0.5f,
-                                    0.07f, 0.075f, 0.085f, a * (abre - 0.6f) / 0.4f);
-  if (e != 1.0f) gfx_sem_transformar();
+  v = anim_suave(t[p].v) * anim_clamp(k, 0.0f, 1.0f);
+  if (v * a <= 0.002f) return;
+  gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.72f * v * aVeu);
+  e = ico * (anim_politica_reduzida ? 1.0f : 0.8f + 0.2f * anim_saida(t[p].v));
+  gfx_icone((GfxRect){ r.x + (r.w - e) * 0.5f, r.y + (r.h - e) * 0.5f, e, e }, "aj_check", GFX_TOK_RGB(NV_C_GLASS_FG),
+            0.88f * a * anim_clamp(2.0f * k - 1.0f, 0.0f, 1.0f) * anim_suave(t[p].v));
 }
 // O pe do cartao: o botao e a linha do tempo. A linha para onde a pessoa parou
-// (com quanto falta). Visto e a ver = so o botao: o selo diz o primeiro, e a
-// duracao ja esta ao lado do titulo. A foto nao leva tinta.
+// (com quanto falta). Visto: estado e acao numa peca so, "✓ Visto | Reassistir", no
+// vidro escuro da Ilha. A ver: so o botao, a duracao ja esta ao lado do titulo.
 static void cbEpFaixa(const CatEp *e, GfxRect c, float a) {
   static const float pos[2] = { 0.0f, 1.0f };
   const unsigned cor[2] = { cbAlfa(CB_S00, a), cbAlfa(NV_C_BG_NEUTRAL, a * 0.74f) };
@@ -1080,14 +1072,25 @@ static void cbEpFaixa(const CatEp *e, GfxRect c, float a) {
     pe -= 6.0f + 18.0f;
   }
   cap = (GfxRect){ c.x + 24.0f, pe - 48.0f, 52.0f + cbTextoLarg(TXT_CB_22B, rot) + 24.0f, 48.0f };
+  if (fim) {
+    const char *sv = i18n("Visto");
+    float w1 = 49.0f + cbTextoLarg(TXT_CB_22M, sv) + 16.0f;
+    GfxRect v = { cap.x, pe - 52.0f, w1 + cap.w + 4.0f, 52.0f };
+    if (ajustes_vidro()) gfx_vidro_chip(v, 0.5f, 0.0f, a);
+    gfx_cor(v, 0.5f, 0.051f, 0.067f, 0.086f, 0.78f * a);
+    gfx_anel(v, 0.5f, 1.0f, 1, 1, 1, 0.14f * a);
+    cbIcone("aj_check", v.x + 18.0f, v.y + 14.5f, 23.0f, NV_C_GLASS_FG, a);
+    cbTexto(TXT_CB_22M, sv, NV_C_GLASS_FG, v.x + 49.0f, v.y + 12.5f, a);
+    cap.x += w1; cap.y = v.y + 4.0f; cap.h = 44.0f;
+  }
   // O foco mora no botao do cartao; na linha das temporadas ele volta a vidro.
   { static char dono;
     float f = foco_vivo(&dono, 0, !cbEpNaTemp);
     unsigned tinta = cbTinta(f);
     if (f < 1.0f) cbCapsulaVidro(cap, NV_C_GLASS_SEG_ON, a * (1.0f - f * f));
-    if (f > 0.0f) cbAcetinado(cap, 24.0f, a * f);
-    cbIcone(fim ? "aj_rotate-ccw" : "aj_play", cap.x + 18.0f, cap.y + 12.0f, 24.0f, tinta, a);
-    cbTexto(TXT_CB_22B, rot, tinta, cap.x + 52.0f, cap.y + 10.5f, a); }
+    if (f > 0.0f) cbAcetinado(cap, cap.h * 0.5f, a * f);
+    cbIcone(fim ? "aj_rotate-ccw" : "aj_play", cap.x + 18.0f, cap.y + (cap.h - 24.0f) * 0.5f, 24.0f, tinta, a);
+    cbTexto(TXT_CB_22B, rot, tinta, cap.x + 52.0f, cap.y + (cap.h - 27.0f) * 0.5f, a); }
   if (pct > 0 && min > 0) {
     char t[32], lin[64];
     cbDuracao((min * (100 - pct) + 99) / 100, t, sizeof t);
@@ -1097,7 +1100,7 @@ static void cbEpFaixa(const CatEp *e, GfxRect c, float a) {
 }
 static void cbEpCartao(const CatEp *e, float d, float dx, float a) {
   GfxRect r;
-  float op, g, al, pb, raio;
+  float op, g, al, raio;
   GLuint tex = 0;
   const char *url;
   if (!e) return;
@@ -1106,7 +1109,6 @@ static void cbEpCartao(const CatEp *e, float d, float dx, float a) {
   al = a * op;
   if (al <= 0.002f || r.x > NV_TELA_W || r.x + r.w < 0) return;
   raio = anim_mistura((float)NV_R_CARD, (float)NV_R_CONTAINER, g);
-  pb = cbEpVisto(e) || cbEpPct(e) > 0 ? 0.0f : 1.0f - g;
   if (g > 0.01f) gfx_sombra_caixa(r, raio, 0.0f, 16.0f, 40.0f, cbAlfa(NV_C_FLOW00_SHADOW, al * g));
   url = e->thumb[0] ? cbUrlTam(e->thumb, g > 0.3f ? "w780" : "w300") : NULL;
   if (url && !tex_falhou(url)) tex = tex_obter(url);
@@ -1128,11 +1130,9 @@ static void cbEpCartao(const CatEp *e, float d, float dx, float a) {
     txt_bloco_corta_bruto(TXT_CB_22X, epOculto(e) ? i18n("Sem spoilers") : e->nome, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x + 20.0f, r.y + 20.0f,
                           r.w - 40.0f, 31.0f, al * anim_clamp(1.0f - 2.5f * chega, 0.0f, 1.0f), 2);
   }
-  if (tex) gfx_arte_cover_pb(r, tex, tex_aspecto(url), raio, 0, pb, al * chega);
+  if (tex) gfx_arte_cover_pb(r, tex, tex_aspecto(url), raio, 0, 0.0f, al * chega);
   if (g > 0.01f) cbEpFaixa(e, r, al * anim_clamp((g - 0.5f) * 2.0f, 0.0f, 1.0f));
-  { float m = anim_mistura(12.0f, 24.0f, g);
-    cbSeloVisto(r.x + r.w - m, r.y + m, anim_mistura(38.0f, 46.0f, g), g, e->temporada * 1000 + e->episodio,
-                cbEpVisto(e) && cbEpPct(e) <= 0, al); }
+  cbEpRecuo(r, raio, 44.0f, e->temporada * 1000 + e->episodio, cbEpVisto(e) && cbEpPct(e) <= 0, 1.0f - g, al, a * anim_clamp(op * 2.5f, 0.0f, 1.0f));
 }
 // "Episodio 4 · ⏱ 54 min · TMDB 8,1" e o titulo, ao lado do cartao em foco.
 static void cbEpTexto(const CatEp *e, float a, const CbTroca *tr, float sobe) {
@@ -4482,14 +4482,14 @@ static void cbFoLinhaEp(int c, float y, float g, float a) {
     gfx_cor(tr, 0.5f, 1, 1, 1, 0.3f * a); tr.w *= (float)pct / 100.0f;
     gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
   }
-  cbSeloVisto(m.x + m.w - 8.0f, m.y + 8.0f, anim_mistura(30.0f, 38.0f, g), 0.0f, -(e->temporada * 1000 + e->episodio), visto && pct <= 0, a);
+  cbEpRecuo(m, anim_mistura(12.0f, 18.0f, g), 30.0f, -(e->temporada * 1000 + e->episodio), visto && pct <= 0, 1.0f - g, a, a);
   // Em repouso: numero e nome, duracao embaixo.
   ap = a * anim_clamp(1.0f - 3.0f * g, 0, 1);
   if (ap > 0.002f) {
     TxtLinha l;
     snprintf(t1, sizeof t1, "%d  %s", e->episodio, epOculto(e) ? i18n("Sem spoilers") : e->nome);
     l = txt_linha_corta_bruta(TXT_CB_24B, t1, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 460.0f);
-    txt_desenhar_alpha(l, x + 172.0f, y + 11.0f, ap);
+    txt_desenhar_alpha(l, x + 172.0f, y + 11.0f, ap * (visto && pct <= 0 ? 0.62f : 1.0f));
     cbTexto(TXT_CB_19M, dur, NV_C_GLASS_FG_66, x + 172.0f, y + 45.0f, ap);
   }
   // Em foco: titulo, sinopse, quanto falta e as acoes.
@@ -4504,7 +4504,7 @@ static void cbFoLinhaEp(int c, float y, float g, float a) {
   if (pct > 0 && min > 0) { char a1[32];
     if (min < 60) snprintf(a1, sizeof a1, "%d", min * pct / 100); else cbDuracao(min * pct / 100, a1, sizeof a1);   // "27 de 54 min"
     snprintf(t2, sizeof t2, i18n("%s de %s"), a1, dur); }
-  else snprintf(t2, sizeof t2, "%s", dur);
+  else snprintf(t2, sizeof t2, visto && dur[0] ? "%s \xc2\xb7 %s" : "%s%s", visto ? i18n("Visto") : "", dur);
   cbTexto(TXT_CB_19M, t2, NV_C_GLASS_FG_66, xt, y + 155.0f, ap);
   { static char dono;
     float bx = x;
