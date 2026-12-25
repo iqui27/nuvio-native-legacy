@@ -37,6 +37,13 @@ void plrui_superficie(GfxRect r, float raioPx, float c0, float a0, float c1, flo
 void plrui_amostra(GfxRect r, float raioPx, unsigned rgb, float a);
 void plrui_foco_claro(GfxRect r, float raioPx, float a);
 void plrui_foco_cinza(GfxRect r, float raioPx, float a);
+// O foco de LISTA no estilo escolhido. Quem usa abre PLRUI_SOBRE_FOCO(sel) antes de montar o
+// texto da linha: no Claro, tudo o que o bloco desenha dali ate o fim troca de tinta.
+void plrui_foco_lista(GfxRect r, float raioPx, float a);
+int  plrui_sobre_ini(int on);
+void plrui_sobre_fim(int *ant);
+#define PLRUI_SOBRE_FOCO(on) int plruiSobre_ __attribute__((cleanup(plrui_sobre_fim), unused)) = plrui_sobre_ini(on)
+int  plrui_tinta_video(void);   // a tinta do botao em foco direto sobre o video: sempre Claro
 // FOCO DE BOTAO: pilula cheia no acento com a luz colorida por baixo (o
 // box-shadow 0 8 28 acento 35% do mockup), nos dois materiais.
 void plrui_pilula_foco(GfxRect r, float a);

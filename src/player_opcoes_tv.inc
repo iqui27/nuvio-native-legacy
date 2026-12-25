@@ -4,9 +4,9 @@
 enum { OPN_CENA = 100 };          // OPN_CENA + i = a i-esima cena marcada
 #define OPN_MAX 20
 #ifdef NV_PLAYER_DEBUG
-#define OP_T_VEU_ OP_T_VEU
+#define OP_T_FOCO_ OP_T_FOCO
 #else
-#define OP_T_VEU_ -1
+#define OP_T_FOCO_ -1
 #endif
 typedef struct { int id, lin; GfxRect r; } OpnCel;
 static struct { int id; FtvMola f[OPN_MAX]; int fid[OPN_MAX]; Uint32 t; float valA; int asp; MarcaCena cena[2]; } opn;
@@ -40,7 +40,7 @@ static int opnMontar(OpnCel *c, float *alt, float *yCenas, float *yFio) {
   CEL(OP_PLAYINFO, 28, 704, 64); lin++; y += 64;
   CEL(OP_MAIS, 28, 704, 64); lin++; y += 64;
 #ifdef NV_PLAYER_DEBUG
-  CEL(OP_T_BOTOES, 28, 350, 64); CEL(OP_T_VEU, 382, 350, 64); lin++; y += 64;
+  CEL(OP_T_FOCO, 28, 320, 64); CEL(OP_T_BOTOES, 352, 380, 64); lin++; y += 64;   // o veu fica so na lista com rolagem
 #endif
 #undef CEL
   *alt = y + 24.0f;
@@ -142,10 +142,10 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
       ftv_texto(TXT_G22M, i18n("Proporção"), r.x + 322, r.y + 35, 280, 0, f, 0.66f, a);
       ftv_texto(TXT_ILHA_TITULO, i18n(player_aspecto_rotulo(aspecto)), r.x + 322, r.y + 76 + 10 * (1 - opn.valA), 360, 0, f, 1, a * opn.valA);
       for (int j = 0; j < PLR_ASP_N; j++) { float t = ftv_tinta(f) / 255.0f, on = j == aspecto; gfx_cor((GfxRect){ r.x + 322 + 15 * j, r.y + 126, 8, 8 }, 0.5f, t, t, t, a * (on ? 1.0f : 0.28f)); }
-      if (F > 0.02f) { gfx_icone((GfxRect){ r.x + 622, r.y + 20, 28, 28 }, "pl_chevron-left", .043f, .047f, .055f, a * F); gfx_icone((GfxRect){ r.x + 656, r.y + 20, 28, 28 }, "pl_chevron-right", .043f, .047f, .055f, a * F); }
+      if (F > 0.02f) { gfx_icone((GfxRect){ r.x + 622, r.y + 20, 28, 28 }, "pl_chevron-left", ftv_tinta(1) / 255.0f, ftv_tinta(1) / 255.0f, ftv_tinta(1) / 255.0f, a * F); gfx_icone((GfxRect){ r.x + 656, r.y + 20, 28, 28 }, "pl_chevron-right", ftv_tinta(1) / 255.0f, ftv_tinta(1) / 255.0f, ftv_tinta(1) / 255.0f, a * F); }
     } else if (id == OP_COMECAR || id == OP_PERDI) {
       ftv_cartao(r, 24, f, 5, a);
-      if (id == OP_COMECAR) { char t[24]; plrui_tempo(t, sizeof t, posSeg); snprintf(b, sizeof b, i18n("Agora em %s"), t); }
+      if (id == OP_COMECAR) { char t[24]; plrui_tempo(t, sizeof t, posSeg); snprintf(b, sizeof b, i18n("Agora %s"), t); }
       else snprintf(b, sizeof b, "%s", i18n("Resumo até aqui"));
       ftv_icone(OP_DEFS[id].icone, r.x + 22, cy, 30, f, 1, a);
       ftv_texto(TXT_V2_LN_B, i18n(OP_DEFS[id].rotulo), r.x + 72, r.y + 35, r.w - 90, 0, f, 1, a);
@@ -164,17 +164,18 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
       GfxRect p = { r.x + 6, r.y + 6, 158, 89 }; float b2 = a * (1 - 0.30f * grupo * (1 - F));
       int perto = ct && cenas_tem_perto(ct->imdb, epE > 0 ? epT : 0, epE > 0 ? epE : 0, (int)posSeg);
       opnFoto(p, 16, cena, f, id >= OPN_CENA ? 0.12f : 0.52f, b2);
-      if (id == OP_MARCAR) { gfx_icone((GfxRect){ p.x + 59, p.y + 24 - 4 * f, 40, 40 }, perto ? "pl_star-f" : "pl_bookmark", 1, 1, 1, b2); snprintf(b, sizeof b, "%s", i18n(perto ? "Marcada" : "Marcar")); }
+      if (id == OP_MARCAR) { gfx_icone((GfxRect){ p.x + 59, p.y + 24 - 4 * f, 40, 40 }, perto ? "pl_star-f" : "pl_bookmark", 1, 1, 1, b2); snprintf(b, sizeof b, "%s", i18n(perto ? "Marcada" : "Salvar")); }
       else if (id == OP_CENAS) { char k[12]; snprintf(k, sizeof k, "%d", cenasDoTituloAtual(NULL, 0)); ftv_texto(TXT_ILHA_TITULO, k, p.x + 79, p.y + 44 - 4 * f, 120, 2, 0, 1, b2); snprintf(b, sizeof b, "%s", i18n("Ver todas")); }
       else marcacena_tempo(opn.cena[id - OPN_CENA].seg, b, sizeof b);
       ftv_texto(TXT_ILHA_ITEM, b, p.x + 79, r.y + 118 + 3 * f, 166, 2, 0, 1, b2);
     } else {
       ftv_linha(r, 24, f, a);
       ftv_icone(OP_DEFS[id].icone, r.x + 22, cy, 28, f, 1, a);
-      ftv_texto(TXT_V2_LN, r.w > 600 ? i18n(OP_DEFS[id].rotulo) : id == OP_T_VEU_ ? "Véu" : "Botões", r.x + 72, cy, id == OP_PLAYINFO ? 520 : r.w > 600 ? 300 : 170, 0, f, 1, a);
+      ftv_texto(TXT_V2_LN, r.w > 600 ? i18n(OP_DEFS[id].rotulo) : id == OP_T_FOCO_ ? "Foco" : "Botões", r.x + 72, cy, id == OP_PLAYINFO ? 520 : r.w > 600 ? 300 : 170, 0, f, 1, a);
       if (id == OP_ESTAT) snprintf(b, sizeof b, "%s", i18n(estatvivo_aberto() || estatvivo_fixado() ? "Ligado" : "Desligado"));
       else if (id == OP_MAIS) snprintf(b, sizeof b, "%s", i18n("Dolby Vision, Atmos, temporizador"));
 #ifdef NV_PLAYER_DEBUG
+      else if (id == OP_T_FOCO) snprintf(b, sizeof b, "%s", i18n(ajustes_foco_estilo() ? "Discreto" : "Claro"));
       else if (id == OP_T_BOTOES || id == OP_T_VEU) snprintf(b, sizeof b, "%s", osdnTesteValor(id == OP_T_VEU));
 #endif
       { int seta = id == OP_PLAYINFO || id == OP_MAIS;

@@ -8721,7 +8721,8 @@ static void corpoCanais(float lx,float rw,float tx,float tr,float a,Uint32 agora
   for(int i=0;i<s->n;i++) {
     GfxRect r={lx,FOLHA_TOPO+i*(FOLHA_LINHA_H+FOLHA_LINHA_GAP)-rolagem,rw,FOLHA_LINHA_H};
     if(r.y+r.h<FOLHA_TOPO || r.y>folhaBase)continue;
-    if(grupo==1&&foco==i)plrui_linha_foco(r,18,a);
+    PLRUI_SOBRE_FOCO(grupo==1&&foco==i);
+    if(grupo==1&&foco==i)plrui_foco_lista(r,18,a);
     const FonteCanal *c=&s->canais[i];
     char quando[64];int vivo=canaisHorario(c,agoraT,quando,sizeof quando);
     float nomeW=tr-tx;
@@ -9042,6 +9043,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     float y=FOLHA_TOPO+linhaTopo(row)-rolagem+12*(1-entry), h=linhaAltura(row), cy, colW, txtW;
     if (y>NV_TELA_H) break;
     int i=ordem[row], sel=grupo==1&&foco==row;
+    PLRUI_SOBRE_FOCO(sel);
     const Stream *s=i>=0?&lista[i]:NULL;
     if (s && stream_fonte_estado(i) == FA_CONFERINDO)
       anim *= ajustes_fonte_carga_brilho_alto() ? 1.15f : 0.88f;
@@ -9052,7 +9054,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       OndeVer o;
       if (ptr) ponteiro_alvo(r.x,r.y,r.w,r.h,ponteiroFolhaLinha,NULL,row,0);
       if (sel) {
-        if (layout_tv_ativo()) plrui_linha_foco(r, FOLHA_RAIO, anim);
+        if (layout_tv_ativo()) plrui_foco_lista(r, FOLHA_RAIO, anim);
         else if (!gfx_foco_placa(r,FOLHA_RAIO/h,1,anim)) {
           if (ajustes_vidro()) gfx_cor(r,FOLHA_RAIO/h,1,1,1,.12f*anim);
           else gfx_cor(r,FOLHA_RAIO/h,.17f,.176f,.204f,anim);
@@ -9070,8 +9072,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     }
     if(sel){
       if (f10) {
-        plrui_linha_foco(r, 18.0f, anim);   // TV: cinza opaco, sem contorno
-      } else if (layout_tv_ativo()) plrui_linha_foco(r, FOLHA_RAIO, anim);
+        plrui_foco_lista(r, 18.0f, anim);   // TV: cinza opaco, sem contorno
+      } else if (layout_tv_ativo()) plrui_foco_lista(r, FOLHA_RAIO, anim);
       else if (!gfx_foco_placa(r,FOLHA_RAIO/h,1,anim)) {
         if (ajustes_vidro()) gfx_cor(r,FOLHA_RAIO/h,1,1,1,.12f*anim);
         else gfx_cor(r,FOLHA_RAIO/h,.17f,.176f,.204f,anim);
@@ -9079,7 +9081,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     }
     // COLUNA DA DIREITA: tamanho grande, addon embaixo. Medida primeiro: o
     // titulo e a fileira de logos param antes dela.
-    const int hi = f10 && sel;
+    const int hi = f10 && sel && gfx_sobre_claro != 1;   // Discreto: tudo branco; no Claro a tinta guarda a hierarquia
     { char gb[24]="";
       TxtLinha lg, lu, lp;
       int cg=hi?255:(sel?250:218);

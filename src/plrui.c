@@ -79,8 +79,27 @@ void plrui_foco_claro(GfxRect r, float raioPx, float a) {
 void plrui_foco_cinza(GfxRect r, float raioPx, float a) {
   if (a <= 0.002f) return;
   gfx_sombra_caixa(r, raioPx, 0, 14, 32, (unsigned)(0.45f * a * 255.0f));
-  plrui_superficie(r, raioPx, 0.326f, a, 0.263f, a);
+  { static const float p[] = { 0.0f, 1.0f }, C[2][3] = { { 83, 85, 91 }, { 67, 69, 73 } };   // #53555B -> #434549
+    unsigned c[2];
+    for (int i = 0; i < 2; i++) {
+      float R = C[i][0] / 255.0f, G = C[i][1] / 255.0f, B = C[i][2] / 255.0f, A = a;
+      if (gfx_hdr_ui < 0.999f) esmaecer_cor_hdr(gfx_hdr_ui, &R, &G, &B, &A);
+      c[i] = ((unsigned)(R * 255.0f + .5f) << 24) | ((unsigned)(G * 255.0f + .5f) << 16) | ((unsigned)(B * 255.0f + .5f) << 8) | (unsigned)(anim_clamp(A, 0, 1) * 255.0f);
+    }
+    gfx_degrade(r, raioPx, 0, 2, p, c); }
 }
+
+int plrui_sobre_ini(int on) {
+  int ant = gfx_sobre_claro;
+  gfx_sobre_claro = on ? ajustes_player_foco : 0;
+  return ant;
+}
+void plrui_sobre_fim(int *ant) { gfx_sobre_claro = *ant; }
+void plrui_foco_lista(GfxRect r, float raioPx, float a) {
+  if (ajustes_player_foco == 1) plrui_foco_claro(r, raioPx, a);
+  else plrui_linha_foco(r, raioPx, a);
+}
+int plrui_tinta_video(void) { return ajustes_player_foco ? PLRUI_TINTA_CLARO : ajustes_tinta_foco(); }
 
 void plrui_linha_foco(GfxRect r, float raioPx, float a) {
   float raio = raioDe(r, raioPx);
@@ -101,7 +120,9 @@ static void pilulaFoco(GfxRect r, float a, int video) {
   float ar, ag, ab;
   if (a <= 0.002f) return;
   if (layout_tv_ativo()) {
-    if (ajustes_player_claro) plrui_foco_claro(r, r.h * 0.5f, a);
+    // Direto sobre o video, sempre Claro: o cinza sumiria na cena.
+    if (ajustes_player_foco == 2 && !video) plrui_foco_cinza(r, r.h * 0.5f, a);
+    else if (ajustes_player_foco) plrui_foco_claro(r, r.h * 0.5f, a);
     else gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
     return;
   }
@@ -182,7 +203,7 @@ static float botao(float x, float y, const char *rotulo, const char *icone, floa
     if (video) plrui_botao_repouso_video(r, a * (1.0f - f));
     else plrui_botao_repouso(r, a * (1.0f - f));
   }
-  if (f > 0.5f) c = plrui_tinta();
+  if (f > 0.5f) c = video ? plrui_tinta_video() : plrui_tinta();
   if (icone) {
     float k = c / 255.0f;
     gfx_icone((GfxRect){ tx, y + (BT_H - BT_ICONE) * 0.5f, BT_ICONE, BT_ICONE }, icone, k, k, k, a);

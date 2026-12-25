@@ -204,7 +204,7 @@ static void desenharCorpo(Uint32 agora) {
       if (i == foco) plrui_pilula_foco_video(r, a);
       else plrui_botao_repouso_video(r, a);
       // Na pilula de foco (clara) o texto e escuro, como nos botoes do plrui.
-      { int c = i == foco ? plrui_tinta() : 243;
+      { int c = i == foco ? plrui_tinta_video() : 243;
         TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, arq[i].nome, c, c, c + (i == foco ? 0 : -4), 255, r.w - 40.0f);
         txt_desenhar_alpha(l, r.x + 22.0f, r.y + 16.0f, a); }
       if (i == atual) snprintf(sub, sizeof sub, "%s", i18n("Tocando agora"));
@@ -216,7 +216,7 @@ static void desenharCorpo(Uint32 agora) {
         if (mb < 1) mb = 1;
         snprintf(sub, sizeof sub, "%s \xc2\xb7 %lu MB", rotuloTipo(arq[i].tipo), mb);
       } else snprintf(sub, sizeof sub, "%s", rotuloTipo(arq[i].tipo));
-      { int c = i == foco ? plrui_tinta() : 243;
+      { int c = i == foco ? plrui_tinta_video() : 243;
         TxtLinha l = txt_linha_corta(TXT_MINI, sub, c, c, c + (i == foco ? 0 : -4), i == foco ? 190 : 150, r.w - 40.0f);
         txt_desenhar_alpha(l, r.x + 22.0f, r.y + r.h - 16.0f - (float)l.h, a); }
       if (visivel && a > 0.99f && a < 1.01f) {

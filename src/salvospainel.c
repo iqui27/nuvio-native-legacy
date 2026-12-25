@@ -4052,7 +4052,7 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
         float pw = fmaxf(22.0f, (float)num.w + 12.0f), ph = 22.0f;
         float px = x + SP_SEG_PX + baseW + SP_SEG_NUM;
         float py = p.y + (p.h - ph) * 0.5f;
-        if (focada || (ativa && ajustes_foco_acento())) {
+        if (focada) {
           gfx_cor((GfxRect){ px, py, pw, ph }, 0.5f, ic, ic, ic, 0.20f * a);
           num = txt_linha(TXT_ILHA_NUM, b, cor, cor, cor, 255);
         } else {
@@ -4063,11 +4063,11 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
         txt_desenhar_alpha(num, px + (pw - (float)num.w) * 0.5f,
                            py + (ph - (float)num.h) * 0.5f, a);
       } else {
-        if (focada || (ativa && ajustes_foco_acento()))
+        if (focada)
           num = txt_linha(TXT_ILHA_NUM, b, cor, cor, cor, 255);
         txt_desenhar_alpha(num, x + SP_SEG_PX + baseW + SP_SEG_NUM,
                            p.y + (p.h - num.h) * 0.5f,
-                           a * (focada || (ativa && ajustes_foco_acento()) ? 0.7f : 0.45f));
+                           a * (focada ? 0.7f : 0.45f));
       }
     }
     x += w + SP_SEG_VAO;

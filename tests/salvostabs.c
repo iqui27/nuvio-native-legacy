@@ -80,7 +80,6 @@ int main(int argc, char **argv) {
             langs[l], !g, !c, s == 0 ? 0 : s == 1 ? 2 : 5);
     fclose(settings); ajustes_dir(dir); ajustes_dir(dir);
     gfx_escala_ui_definir(1); gfx_escala_txt_definir(scale);
-    check(ajustes_foco_acento() == c, "accent focus independent of glass", scales[s], g, c, l, -1);
     for (t = 0; t < 6; t++) {
       float previous = gfx_escala_entrar();
       float rowY = SP_ABAS_Y, kickY = SP_KICK_Y;

@@ -458,22 +458,18 @@ static void ajcCenaVidro(int op) {
 }
 // Foco na cor de destaque: tres linhas, a do meio em foco; o cinza de sempre
 // cede ao vidro tingido com o realce.
-static void ajcCenaFocoAcento(int op) {
-  float k = op == AJ_VIDRO ? ajcVidro() : ajcLig(op), v = ajcVidro();
+static void ajcCenaFocoEstilo(int op) {
+  float d = op == AJ_VIDRO ? 0.0f : ajustes_foco_estilo() == AJ_FOCO_DISCRETO ? 1.0f : 0.0f, g = 5.0f + 3.0f * d, t = d > .5f ? 1.0f : .05f;
   int i;
   ajc_ret(120, 70, 400, 220, 22, 0.08f, 0.085f, 0.10f, 0.9f);
   for (i = 0; i < 3; i++) {
-    float y = 92 + i * 62;
+    float y = 92 + i * 62, k = i == 1 ? t : 1.0f;
     if (i == 1) {
-      ajc_ret(136, y, 368, 50, 25, 1, 1, 1, 0.12f * (1 - k));
-      { float tint = ajustes_tinta_foco() == 18 ? .22f : .38f;
-        ajc_ret(136, y, 368, 50, 25, .055f + C.ar * tint, .055f + C.ag * tint, .055f + C.ab * tint, k * (1 - v)); }
-      ajc_ret(136, y, 368, 50, 25, 1, 1, 1, 0.05f * k * v);
-      ajc_ret(136, y, 368, 50, 25, C.ar, C.ag, C.ab, gfx_foco_placa_alfa(C.ar, C.ag, C.ab) * k * v);
-      gfx_anel(ajc_r(136, y, 368, 50), 25.0f / 50.0f, ajc_px(1.5f), C.ar, C.ag, C.ab, 0.62f * k * v * C.a);
+      ajc_ret(136 - g, y - g + 8, 368 + 2 * g, 50 + 2 * g, 25 + g, 0, 0, 0, 0.35f);
+      ajc_ret(136 - g, y - g, 368 + 2 * g, 50 + 2 * g, 25 + g, d > .5f ? .295f : .965f, d > .5f ? .302f : .969f, d > .5f ? .323f : .976f, 1);
     }
-    ajc_ret(158, y + 13, 24, 24, 12, 1, 1, 1, 0.55f);
-    ajc_barra(196, y + 16, i == 1 ? 190 : 140, i == 1 ? 0.9f : 0.5f);
+    ajc_ret(158, y + 13, 24, 24, 12, k, k, k, 0.75f);
+    ajc_ret(196, y + 20, i == 1 ? 190 : 140, 10, 5, k, k, k, i == 1 ? 0.9f : 0.5f);
   }
 }
 // Logo, abertura e icone do app.
@@ -1263,7 +1259,7 @@ static void ajcCenaOpcao(int sec, int op) {
     case AJ_TEMA: case AJ_COR_LOGO: ajcCenaCor(op); return;
     case AJ_FUNDO: ajcCenaFundo(); return;
     case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE: ajcCenaVidro(op); return;
-    case AJ_FOCO_ACENTO: ajcCenaFocoAcento(op); return;
+    case AJ_FOCO_ESTILO: ajcCenaFocoEstilo(op); return;
     case AJ_LOGO_APP: case AJ_ABERTURA: case AJ_ICONE_APP: ajcCenaMarca(op); return;
     case AJ_FONTE_UI: case AJ_TAMANHO_UI: case AJ_TAMANHO_AJUSTES: ajcCenaTexto(op); return;
     case AJ_LAYOUT_AJUSTES: ajcCenaLayoutAjustes(op); return;

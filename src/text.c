@@ -2540,10 +2540,19 @@ static int atlasDesenhar(int slot, GfxRect r, float cr, float cg, float cb, floa
 }
 // `trk` != NULL: a linha de txt_tracking, letra a letra com *trk entre elas,
 // numa textura so (a largura volta em *larg).
+// Ver gfx_sobre_claro (gfx.h). Idempotente: a tinta ja escura passa igual.
+static void tintaSobreClaro(int *r, int *g, int *b, int *a) {
+  float R, G, B, A;
+  if (!gfx_sobre_claro) return;
+  R = *r / 255.0f; G = *g / 255.0f; B = *b / 255.0f; A = *a / 255.0f;
+  gfx_tinta_sobre_claro(0, &R, &G, &B, &A);
+  *r = (int)(R * 255.0f + .5f); *g = (int)(G * 255.0f + .5f); *b = (int)(B * 255.0f + .5f); *a = (int)(A * 255.0f + .5f);
+}
 static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
                            int a, TxtFamilia familia, int enfase,
                            const float *trk, float *larg) {
   TxtLinha vazia = {0, 0, 0, 0, 0};
+  tintaSobreClaro(&r, &g, &b, &a);
   char limpo[1024], pre[16] = "";
   if (larg) *larg = 0.0f;
   camadaAtualizar();

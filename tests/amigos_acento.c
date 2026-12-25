@@ -92,14 +92,14 @@ int main(int argc, char **argv) {
   for (int i=0;i<6;i++) { tex_obter(items[i].backdrop); tex_obter(items[i].poster); }
   for (int i=0;i<120;i++) { tex_bombear(10); SDL_Delay(2); }
   for (int glass = 0; glass < 2; glass++) for (int accent = 0; accent < 2; accent++) for (int enabled = 0; enabled < 2; enabled++) {
-    valor[AJ_VIDRO] = glass ? 0 : 1; valor[AJ_TEMA] = accent ? 5 : 0; valor[AJ_FOCO_ACENTO] = enabled ? 0 : 1;
+    valor[AJ_VIDRO] = glass ? 0 : 1; valor[AJ_TEMA] = accent ? 5 : 0; valor[AJ_FOCO_ESTILO] = enabled ? 0 : 1;
     valor[AJ_ANIM] = 1;
     const char *names[] = {"home", "friends", "settings", "detail", "people"};
     for (int screen = 0; screen < 5; screen++) {
       spainel_fechar(); menu_fechar(); detail_fechar_seco();
       if (screen == 0) { menu_abrir(); }
       if (screen == 1) { spainel_abrir(); spainel_ir_aba(2); SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_DOWN; spainel_evento(&e); spainel_evento(&e); }
-      if (screen == 2) { focarOpcao(AJ_FOCO_ACENTO); ajcTesteT = 1.0f; }
+      if (screen == 2) { focarOpcao(AJ_FOCO_ESTILO); ajcTesteT = 1.0f; }
       if (screen == 3) { HomeItem item = {0}; item.indice = 0; item.rect = (GfxRect){300,300,400,225}; item.arte = "deploy/app/art/00.jpg"; item.titulo = "Fallout"; item.genero = "Drama"; item.meta = "2024"; detail_abrir(&item); }
       if (screen == 4) pessoas_abrir();
       for (int i = 0; i < 90; i++) { SDL_PumpEvents(); frame(screen); SDL_Delay(5); }
@@ -110,27 +110,11 @@ int main(int argc, char **argv) {
   GfxRect r = {400,300,600,90};
   for (int glass = 0; glass < 2; glass++) for (int accent = 0; accent < 2; accent++) {
     unsigned char old[3], current[3];
-    valor[AJ_VIDRO] = glass ? 0 : 1; valor[AJ_FOCO_ACENTO] = 1; valor[AJ_TEMA] = accent ? 5 : 0;
+    valor[AJ_VIDRO] = glass ? 0 : 1; valor[AJ_FOCO_ESTILO] = 1; valor[AJ_TEMA] = accent ? 5 : 0;
     clear(); plrui_linha_foco(r,22,1); pixel(old);
     save("focus",glass,accent,0);
     clear(); assert(!gfx_foco_placa(r,22.f/r.h,1,1)); plrui_linha_foco(r,22,1); pixel(current);
     assert(!memcmp(old,current,3));
-  }
-  valor[AJ_VIDRO] = 1; valor[AJ_TEMA] = 5; valor[AJ_FOCO_ACENTO] = 0;
-  clear(); plrui_linha_foco(r,22,1);
-  unsigned char p[3]; pixel(p);
-  printf("glass off + toggle on: plate RGB %d,%d,%d\n",p[0],p[1],p[2]); fflush(stdout);
-  {
-    assert(p[0] > p[1] + 12 && p[1] > p[2] + 3);
-    assert(ajustes_foco_acento()); assert(!inativa(AJ_FOCO_ACENTO)); assert(uxRequisito(AJ_FOCO_ACENTO) == -1);
-    // Light text remains readable on every fixed accent in the solid material.
-    for (int theme=0;theme<AJ_N_TEMAS_OPC;theme++) if (TEMA_ACENTO[theme].fam) {
-      valor[AJ_TEMA]=theme; clear(); assert(gfx_foco_placa(r,22.f/r.h,1,1)); pixel(p);
-      float y=0;
-      const float weights[3]={.2126f,.7152f,.0722f};
-      for (int c=0;c<3;c++) { float v=p[c]/255.f; y+=weights[c]*(v<=.04045f?v/12.92f:powf((v+.055f)/1.055f,2.4f)); }
-      assert((.9f+.05f)/(y+.05f)>=4.5f);
-    }
   }
   puts("amigos_acento: finished"); return 0;
 }

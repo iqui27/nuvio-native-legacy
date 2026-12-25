@@ -1376,6 +1376,7 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
   // cores de texto trocam no ponto medio (rasterizado nao recolore por quadro).
   float selF = (i == focoLinIdx) ? focoLin : (i == focoLinAntIdx ? focoLinAnt : 0.0f);
   int sel = selF > 0.5f;
+  PLRUI_SOBRE_FOCO(sel);
   int vid = ajustes_vidro();
   GfxRect row = { lx, y, lw, EP_ROW - 4.0f };
   // A LISTA SOME NA BASE (mask-image do mockup): as linhas que entram no
@@ -1387,7 +1388,7 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
     float b = y + row.h > base ? base : y + row.h;
     if (b > t) ponteiro_alvo(row.x, t, row.w, b - t, ponteiroEpLinha, NULL, i, 0);
   }
-  if (selF > 0.005f) plrui_linha_foco(row, 22.0f, ra * selF);
+  if (selF > 0.005f) plrui_foco_lista(row, 22.0f, ra * selF);
   const char *arte = ep->thumb[0] ? ep->thumb : (ci ? ci->backdrop : "");
   GLuint tex = tex_obter_larg(arte, 240);
   // Still que nao existe (nem metahub nem TMDB): o fundo da serie.
@@ -1441,7 +1442,7 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
   { float tx = tr.x + tr.w + 20.0f, w = row.x + row.w - 16.0f - tx, ty = y + 14.0f;
     char num[48], estado[96], dur[32];
     snprintf(num, sizeof num, i18n("Episódio %d"), ep->episodio);
-    plrui_kicker(num, tx, ty, 243, 242, 239, ra * 0.42f);
+    plrui_kicker(num, tx, ty, 243, 242, 239, ra * (gfx_sobre_claro ? 0.74f : 0.42f));
     ty += 22.0f;
     if (travado) {
       travaui_esperando(travQuem, travN, estado, sizeof estado);
@@ -1459,11 +1460,11 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
       } else {
         if (visto == 1) snprintf(estado, sizeof estado, "%s%s%s", i18n("Assistido"), dur[0] ? " \xc2\xb7 " : "", dur);
         else snprintf(estado, sizeof estado, "%s%s%s", ep->data, ep->data[0] && dur[0] ? " \xc2\xb7 " : "", dur);
-        txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_APOIO, estado, 243, 242, 239, 128, w), tx, ty, ra);
+        txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_APOIO, estado, 243, 242, 239, gfx_sobre_claro ? 200 : 128, w), tx, ty, ra);
       }
       ty += 20.0f + 8.0f;
       if (selF > 0.02f && ep->sinopse[0])
-        sinopse_bloco_corta(TXT_ILHA_APOIO, ep->sinopse, 243, 242, 239, tx, ty, w, 23.0f, ra * 0.5f * selF, 2);
+        sinopse_bloco_corta(TXT_ILHA_APOIO, ep->sinopse, 243, 242, 239, tx, ty, w, 23.0f, ra * (gfx_sobre_claro ? 0.78f : 0.5f) * selF, 2);
     }
   }
 }

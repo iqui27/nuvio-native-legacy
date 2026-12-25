@@ -820,7 +820,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     soIcones = tot > maxAx - PAUSAO_X;
     for (i = 0; i < nAcoes; i++) {
       int ac = acaoLista[i], focado = visivel && !comFoco && !senseFoco && i == acaoIdx;
-      int tinta = focado ? plrui_tinta() : 243;
+      int tinta = focado ? plrui_tinta_video() : 243;
       float pw = soIcones ? (18.0f + 20.0f + 18.0f) : pws[i];
       GfxRect rp = { ax, yA, pw, PAUSAO_ACOES_H };
       if (focado) plrui_pilula_foco_video(rp, a);

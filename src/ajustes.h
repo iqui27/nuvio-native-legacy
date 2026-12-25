@@ -315,9 +315,12 @@ int  ajustes_vidro(void);
 // "Contorno do vidro": 1 = o fio fino dos cartoes/linhas em repouso aparece.
 int  ajustes_vidro_contorno(void);
 // Accent focus is independent of glass: tinted glass or a solid tinted plate.
-int  ajustes_foco_acento(void);
+// ESTILO DO FOCO (Fluxo 11): so dois. Vale no player da TV.
+enum { AJ_FOCO_CLARO = 0, AJ_FOCO_DISCRETO };
+int  ajustes_foco_estilo(void);
+void ajustes_foco_estilo_trocar(void);   // salva como nos Ajustes
 // 1 enquanto o player da TV desenha: botao em foco e branco com texto escuro, e nao a cor de destaque.
-extern int ajustes_player_claro;
+extern int ajustes_player_foco;   // 0 = fora do player da TV, 1 = Claro, 2 = Discreto
 // Ajustes > Conta, "Usar os addons do perfil principal" (padrao ligado): o
 // perfil que nao e o principal le os addons do principal. Ver perfis_ativo_addons.
 int  ajustes_addons_do_principal(void);

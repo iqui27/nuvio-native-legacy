@@ -9169,7 +9169,12 @@ static void testeLocalPlayer(void) {
   static const char *P[5][3] = { { "Adam Scott", "Mark", "adam-scott" }, { "Britt Lower", "Helly", "britt-lower" }, { "John Turturro", "Irving", "john-turturro" }, { "Zach Cherry", "Dylan", "zach-cherry" }, { "Patricia Arquette", "Cobel", "patricia-arquette" } };
   static Uint32 fora;
   if (!v || !A || SDL_GetTicks() < 3500) return;
-  if (player_aberto()) { fora = 0; return; }
+  if (player_aberto()) {
+    static int audio;   // captura: a folha de Audio nao tem botao proprio no OSD novo
+    fora = 0;
+    if (!audio && getenv("NUVIO_TESTE_AUDIO") && SDL_GetTicks() > 15000) { audio = 1; faixas_abrir_em(0); }
+    return;
+  }
   if (!fora) fora = SDL_GetTicks();
   if (feito && SDL_GetTicks() - fora < 1500) return;   // saiu do player: volta sozinho
   feito = 1; fora = 0;
@@ -9185,6 +9190,21 @@ static void testeLocalPlayer(void) {
   cat_definir_episodios(0, e, 9);
   player_abrir(0, v);
   player_definir_episodio(1, 4);
+  { static Stream f[6];   // fontes de exemplo: todas apontam para o mesmo video
+    static const struct { const char *r, *p; int alt, dv, at; long mb; } X[6] = {
+      { "Severance.S01E04.2160p.ATVP.WEB-DL.DV.HDR10.DDP5.1.Atmos", "Torrentio", 2160, 1, 1, 18842 },
+      { "Severance.S01E04.2160p.BluRay.REMUX.HDR10.TrueHD.7.1.Atmos", "Comet", 2160, 0, 1, 55400 },
+      { "Severance.S01E04.2160p.WEB-DL.HDR10.DDP5.1.HEVC", "Torrentio", 2160, 0, 0, 15260 },
+      { "Severance.S01E04.1080p.BluRay.REMUX.DTS-HD.MA.5.1", "Comet", 1080, 0, 0, 11470 },
+      { "Severance.S01E04.1080p.ATVP.WEB-DL.DDP5.1.H.264", "Torrentio", 1080, 0, 0, 4710 },
+      { "Severance.S01E04.720p.WEB.x265.AAC", "Comet", 720, 0, 0, 840 } };
+    memset(f, 0, sizeof f);
+    for (int i = 0; i < 6; i++) {
+      snprintf(f[i].rotulo, sizeof f[i].rotulo, "%s", X[i].r); snprintf(f[i].provedor, sizeof f[i].provedor, "%s", X[i].p);
+      snprintf(f[i].url, sizeof f[i].url, "%s", v); snprintf(f[i].audioIdiomas, sizeof f[i].audioIdiomas, "en");
+      f[i].altura = X[i].alt; f[i].dolbyVision = X[i].dv; f[i].dolbyAtmos = X[i].at; f[i].tamanhoMB = X[i].mb; f[i].badges = badges_detectar(X[i].r);
+    }
+    stream_definir_alvo("tt11280740:1:4"); stream_definir_lista(f, 6); stream_definir_atual(0); }
   trocarTela(TELA_PLAYER);
 }
 #endif
@@ -12161,7 +12181,7 @@ static void desenharTelas(Uint32 agora) {
   // UI EM HDR (esmaecer.h): branco a 80% e veus mais densos com o video em
   // HDR/DV, legenda e tela do DV inclusive. Volta a 1 depois da tela do DV.
   if (player_visivel()) gfx_hdr_ui = player_ui_hdr();
-  ajustes_player_claro = player_visivel() && layout_tv_ativo();
+  ajustes_player_foco = player_visivel() && layout_tv_ativo() ? 1 + ajustes_foco_estilo() : 0;
   CAMADA_SE(player_visivel());
   if (!juntosui_cobre_tela()) player_desenhar(agora);
   mnDesenhar(agora);
@@ -12203,7 +12223,7 @@ static void desenharTelas(Uint32 agora) {
   // filme. Sem o brilho do OSD (e tela, nao controle).
   if (player_aberto()) dvtela_desenhar(agora);
   gfx_hdr_ui = 1.0f;
-  ajustes_player_claro = 0;
+  ajustes_player_foco = 0;
 }
 
 // ONDE O RELOGIO DA ILHA CABE (ilha.h). Em toda tela de menu (Home, Explorar,

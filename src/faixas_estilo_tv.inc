@@ -257,7 +257,7 @@ static void etvLista(int i, GfxRect c, float a, int vivo) {
   if (topo > n - vis) topo = n - vis;
   if (topo < 0) topo = 0;
   for (int k = 0; k < vis; k++) {
-    int j = topo + k, sel = j == ctlSub, t = sel ? PLRUI_TINTA_CLARO : 243;
+    int j = topo + k, sel = j == ctlSub, t = ftv_tinta(sel ? 1 : 0);
     GfxRect r = { x, c.y + 14 + ETV_LIN_H * k, w, ETV_LIN_H };
     float cy = r.y + r.h * .5f;
     TxtLinha l;

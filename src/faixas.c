@@ -3328,6 +3328,7 @@ static void chaveFaixas(float x, float cy, float f, float a) {
 // while one plays, "Now: Español · DD+ 5.1 · WEB-DL 1080p · 4.2 GB").
 static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
   int k, tipo = tipoLinha(i, &k), ativo = 0, c = sel ? 255 : 219, cs = 122, entrada = 0;
+  PLRUI_SOBRE_FOCO(sel);
   char nome[112] = "", sub[224] = "", val[24] = "";
   const char *icone = NULL, *idioma = NULL;
   float da = a, dir = x + w - 22.0f;
@@ -3346,7 +3347,7 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
       detalhe = sub;
     } else if (audioext_carregando()) detalhe = i18n("Carregando…");
     TxtLinha titulo = txt_linha_corta(TXT_ILHA_FORTE, i18n(fonte ? "Fonte" : "Áudio de outra versão"), c, c, c, 255, tw);
-    if (sel) plrui_linha_foco(lr, 22, a);
+    if (sel) plrui_foco_lista(lr, 22, a);
     gfx_icone((GfxRect){x + 22, cy - 13, 26, 26}, fonte ? "pl_audio-lines" : "aj_layers", 1, 1, 1, a);
     txt_desenhar_alpha(titulo, tx, y + 8, a);
     txt_bloco(TXT_ILHA_GENERO, detalhe, 190, 190, 190, tx, y + 11 + titulo.h, tw, 21, a, 2);
@@ -3396,7 +3397,7 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
   }
   if (entrada) {
     float yc = y + IL_LN_H * 0.5f;
-    if (sel) plrui_linha_foco(lr, 22.0f, a);
+    if (sel) plrui_foco_lista(lr, 22, a);
 #if defined(NV_TPK) || defined(NV_WEBOS)
     rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, sel, a);
 #else
@@ -3426,7 +3427,7 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
       txt_desenhar_alpha(ls, tx, ty + (float)ln.h + 5.0f, a); }
     return;
   }
-  if (sel) plrui_linha_foco(lr, 22.0f, a);
+  if (sel) plrui_foco_lista(lr, 22, a);
   rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, sel, da);
 #if defined(NV_TPK) || defined(NV_WEBOS)
   if (tipo == FXA_SINC) {
@@ -3485,6 +3486,7 @@ static void linhaExterna(int i, float x, float y, float w, int sel, float a) {
 // Uma linha da lista (audio ou legenda) em (x, y), largura w.
 static void linhaLista(int col, int i, float x, float y, float w, float a) {
   int sel = col == coluna && i == foco[col] && !(col == 0 && (volFoco || velFoco || noiteFoco || atrasoFoco));
+  PLRUI_SOBRE_FOCO(sel);
   const char *marca = NULL, *icone = NULL, *idioma = NULL;
 #if defined(NV_TPK) || defined(NV_WEBOS)
   char nome[64], sub[96];
@@ -3517,7 +3519,7 @@ static void linhaLista(int col, int i, float x, float y, float w, float a) {
     if (k < emb) { const VideoFaixa *f = video_legenda(k); idioma = f ? f->idioma : NULL; }
     else { const Legenda *l = addons_legenda(k - emb); idioma = l ? l->idioma : NULL; }
   }
-  if (sel) plrui_linha_foco(lr, 22.0f, a);
+  if (sel) plrui_foco_lista(lr, 22, a);
   rostoIdioma((GfxRect){ x + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, sel, a);
   ativo = col == 0 ? i < video_n_audio() && i == video_audio_atual() : legDaLinha(i - 1) == legendaAtiva();
   { float tx = x + 22.0f + 52.0f + 18.0f, tw = w - (tx - x) - 22.0f - (ativo ? 46.0f : 0.0f);
@@ -3585,13 +3587,14 @@ static void alvoDisco(GfxRect d, PonteiroFn focar, PonteiroFn ativar, int passo)
 static void linhaVolume(float x, float y, float w, float a) {
   int disp = volFocavel(), pt = cacheboost_ganho_estado() == CB_GANHO_PASSTHROUGH;
   int sel = disp && volFoco && !modo, v = cacheboost_volume(), acima = v > CB_VOL_NORMAL;
+  PLRUI_SOBRE_FOCO(sel);
   float da = disp ? a : a * 0.5f, dir = x + w - 22.0f, tx, tw;
   GfxRect lr = { x, y, w, alturaControleSom() };
   int pont = a > 0.99f && ponteiro_ativo();   // so com a ilha assentada
   const char *sub = !disp ? "Não disponível nesta TV"
                   : pt    ? "Passthrough: o receptor controla o volume"
                   : acima ? "Reforço ativo, só neste vídeo" : "Só neste vídeo";
-  if (sel) plrui_linha_foco(lr, 22.0f, a);
+  if (sel) plrui_foco_lista(lr, 22, a);
   if (pont && disp && !modo) ponteiro_alvo(x, y, w, alturaControleSom(), ponteiroVol, ponteiroVol, 0, 0);
   rostoIdioma((GfxRect){ x + 22.0f, y + (alturaControleSom() - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, "pl_audio-lines", sel, da);
   if (disp) {
@@ -3650,12 +3653,13 @@ static void linhaVolume(float x, float y, float w, float a) {
 static void linhaVelocidade(float x, float y, float w, float a) {
   int bloq = video_velocidade_bloqueada();
   int sel = velFoco && !modo && !bloq, v = video_velocidade_atual();
+  PLRUI_SOBRE_FOCO(sel);
   float da = bloq ? a * 0.5f : a, dir = x + w - 22.0f, yc = y + alturaControleSom() * 0.5f, tx, tw;
   GfxRect lr = { x, y, w, alturaControleSom() };
   int pont = a > 0.99f && ponteiro_ativo() && !bloq && !modo;   // so com a ilha assentada
   char val[16];
   TxtLinha lv;
-  if (sel) plrui_linha_foco(lr, 22.0f, a);
+  if (sel) plrui_foco_lista(lr, 22, a);
   if (pont) ponteiro_alvo(x, y, w, alturaControleSom(), ponteiroVel, ponteiroVel, 0, 0);
   rostoIdioma((GfxRect){ x + 22.0f, y + (alturaControleSom() - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, "aj_gauge", sel, da);
   vel_rotulo(val, sizeof val, v);
@@ -3703,6 +3707,7 @@ static void linhaNoite(float x, float y, float w, float a) {
   int pt = proc && cacheboost_ganho_estado() == CB_GANHO_PASSTHROUGH;
   int nivel = ajustes_modo_noite();
   int sel = noiteFoco && !modo;
+  PLRUI_SOBRE_FOCO(sel);
   float dir = x + w - 22.0f, yc = y + alturaControleSom() * 0.5f, tx, tw;
   GfxRect lr = { x, y, w, alturaControleSom() };
   int pont = a > 0.99f && ponteiro_ativo() && !modo;
@@ -3714,7 +3719,7 @@ static void linhaNoite(float x, float y, float w, float a) {
   sub = pt ? i18n("Indisponível com áudio pelo receptor")
            : proc ? i18n("Diálogo mais claro e explosões mais baixas.")
                   : i18n("Prefere faixa estéreo (diálogo mais nítido)");
-  if (sel) plrui_linha_foco(lr, 22.0f, a);
+  if (sel) plrui_foco_lista(lr, 22, a);
   if (pont) ponteiro_alvo(x, y, w, alturaControleSom(), ponteiroNoite, ponteiroNoite, 0, 0);
   rostoIdioma((GfxRect){ x + 22.0f, y + (alturaControleSom() - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, "aj_moon", sel, a);
   if (nivel > 0) {
@@ -3768,6 +3773,7 @@ static void ponteiroAtrasoPasso(int passo, int b) {
   passoAtraso(passo);
 }
 static void linhaAtraso(float x, float y, float w, float a) {
+  PLRUI_SOBRE_FOCO(atrasoFoco);
   const int ms = ajustes_audio_offset_ms();
   int pont = a > 0.99f && ponteiro_ativo();
   float cy = y + IL_LN_H * .5f, cx = x + w - 118, tx = x + 22, tw = w - 250;
@@ -3775,7 +3781,7 @@ static void linhaAtraso(float x, float y, float w, float a) {
   snprintf(valor, sizeof valor, ms > 0 ? "+%d ms" : "%d ms", ms);
   TxtLinha v = txt_linha(TXT_ILHA_FORTE, valor, 243, 242, 239, 255);
   TxtLinha t = txt_linha_corta(TXT_ILHA_FORTE, i18n("Ajuste do áudio (ms)"), 243, 242, 239, 255, tw);
-  if (atrasoFoco) plrui_linha_foco((GfxRect){x, y, w, IL_LN_H}, 22, a);
+  if (atrasoFoco) plrui_foco_lista((GfxRect){x, y, w, IL_LN_H}, 22, a);
   if (pont) ponteiro_alvo(x, y, w, IL_LN_H, ponteiroAtraso, ponteiroAtraso, 0, 0);
   txt_desenhar_alpha(t, tx, y + 6, a);
   txt_bloco(TXT_ILHA_GENERO, i18n("Positivo atrasa; negativo adianta. Só áudio convertido, a partir do próximo vídeo."),

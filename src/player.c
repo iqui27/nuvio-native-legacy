@@ -7064,7 +7064,7 @@ static void corpoCenas(GfxRect r, float a, void *u) {
       float bw[3], bx = x + w - 12.0f;
       int k;
       for (k = 2; k >= 0; k--) {
-        int bFoc = (cenasAcao == k), tin = bFoc ? plrui_tinta() : 230;
+        int bFoc = (cenasAcao == k), tin = bFoc ? plrui_tinta_video() : 230;
         TxtLinha tb = txt_linha(TXT_G18M, lbls[k], tin, tin, tin, 255);
         bw[k] = 12.0f + 16.0f + 6.0f + (float)tb.w + 12.0f;
         bx -= bw[k];
@@ -9836,11 +9836,11 @@ static void desenharAcoesEpisodioCorpo(void){
     float k=anim, xa=posplay_visivel() ? NV_VTELA_W-PLR_MARGEM-w : PLR_MARGEM, ya=NV_VTELA_H-120.0f;
     float xb=NV_VTELA_W-PLR_MARGEM-w, yb=osdNovo()?690.0f-h:transporteBarraY()-36.0f-h;
     GfxRect p={xa+(xb-xa)*k,ya+(yb-ya)*k,w,h};
-    int tinta=sel?plrui_tinta():243;
+    int tinta=sel?plrui_tinta_video():243;
     float kt=tinta/255.0f;
     if (ponteiroNoPlayer()) ponteiro_alvo(p.x, p.y, p.w, p.h, ponteiroSkip, NULL, 0, 0);
     if(!visivel) gfx_veu_css((GfxRect){0,NV_VTELA_H-300.0f,NV_VTELA_W,300.0f},0,1.0f,1.0f,0.60f*entrada*(1.0f-anim));
-    if(sel) plrui_pilula_foco(p,entrada);
+    if(sel) plrui_pilula_foco_video(p,entrada);
     else plrui_disco_osd(p,entrada);
     gfx_icone((GfxRect){p.x+22.0f,p.y+(h-26.0f)*0.5f,26.0f,26.0f},"pl_skip-forward",kt,kt,kt,entrada);
     t=txt_linha(TXT_G21B,rot,tinta,tinta,tinta,255);
@@ -10174,7 +10174,7 @@ static void corpoErro(GfxRect r, float a, void *u) {
     }
     for (int i = 0; i < n; i++) {
       GfxRect b = {x + (float)i * (bw + 12.0f), y, bw, 76};
-      int foco = erroBotao == i, tinta = foco ? plrui_tinta() : 225;
+      int foco = erroBotao == i, tinta = foco ? plrui_tinta_video() : 225;
       const char *rot = i18n(erroBotaoChave(i));
       if (foco) plrui_pilula_foco_video(b, a); else plrui_botao_repouso_video(b, a);
       float th = txt_bloco_corta(TXT_G21B, rot, tinta, tinta, tinta, 0, 0, b.w - 32, 28, 0, 2);
@@ -11539,7 +11539,7 @@ enum {
   OP_PROPORCAO = 0, OP_COMECAR, OP_NESTE, OP_PERDI,
   OP_MARCAR, OP_CENAS, OP_ESTAT, OP_PLAYINFO, OP_MAIS,
 #ifdef NV_PLAYER_DEBUG
-  OP_T_BOTOES, OP_T_VEU,
+  OP_T_BOTOES, OP_T_VEU, OP_T_FOCO,
 #endif
   OP_N
 };
@@ -11558,6 +11558,7 @@ static const OpItemDef OP_DEFS[OP_N] = {
 #ifdef NV_PLAYER_DEBUG
   { OP_T_BOTOES,  3, "pl_layers",             "Desenho dos botões" },
   { OP_T_VEU,     3, "aj_moon",               "Véu do player" },
+  { OP_T_FOCO,    3, "aj_contrast",           "Estilo do foco" },
 #endif
 };
 #ifdef NV_PLAYER_DEBUG
@@ -11758,6 +11759,7 @@ static void opcoesExecutarItem(int id) {
 #ifdef NV_PLAYER_DEBUG
     case OP_T_BOTOES: osdnTesteCiclar(0); break;
     case OP_T_VEU:    osdnTesteCiclar(1); break;
+    case OP_T_FOCO:   ajustes_foco_estilo_trocar(); break;
 #endif
     default: break;
   }
@@ -11940,8 +11942,10 @@ static void opcoesDesenhar(Uint32 agora) {
       }
 
       GfxRect rowR = { rx, y, rw, rh };
+      PLRUI_SOBRE_FOCO(foco);
       if (rowR.y + rowR.h > listTop - 16.0f && rowR.y < listBot + 16.0f) {
-        if (foco) {
+        if (foco && ajustes_player_foco) plrui_foco_lista(rowR, (float)NV_R_CARD, ac);
+        else if (foco) {
           if (solido)
             gfx_cor(rowR, (float)NV_R_CARD / rh, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), 0.95f * ac);
           else
@@ -11976,6 +11980,7 @@ static void opcoesDesenhar(Uint32 agora) {
           snprintf(valBuf, sizeof valBuf, "%s", i18n(estatLigado ? "Ligado" : "Desligado"));
         }
 #ifdef NV_PLAYER_DEBUG
+        else if (id == OP_T_FOCO) snprintf(valBuf, sizeof valBuf, "%s", i18n(ajustes_foco_estilo() ? "Discreto" : "Claro"));
         else if (id == OP_T_BOTOES || id == OP_T_VEU) snprintf(valBuf, sizeof valBuf, "%s", osdnTesteValor(id == OP_T_VEU));
 #endif
         float valW = 0.0f;

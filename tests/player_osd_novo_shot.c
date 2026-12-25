@@ -118,7 +118,7 @@ int main(int argc, char **argv) {
       if (getenv("ELENCO")) snprintf(serie.elenco[i].foto, 512, "%s/elenco-%s.jpg", getenv("ELENCO"), E[i][2]); }
     serie.nElenco = 5; }
   ajustes_shot_valor("pausaElencoLocal", 0); ajustes_shot_valor("pausaNotasLocal", 0); ajustes_shot_valor("pausaComentariosLocal", 0); ajustes_shot_valor("pausaAmbienteLocal", 0);
-  ajustes_player_claro = 1;
+  ajustes_player_foco = 1;
   abrir(&serie);
   memset(eps, 0, sizeof eps);
   eps[3].notaImdb = 86; eps[3].nota = 84;

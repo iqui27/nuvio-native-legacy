@@ -161,6 +161,7 @@ float gfx_desliza_atual = 0.0f;
 float gfx_opacidade_grupo = 1.0f;
 float gfx_osd_mult = 1.0f;
 float gfx_hdr_ui = 1.0f;
+int gfx_sobre_claro = 0;
 int gfx_hdr_output;
 // Tamanho real do alvo da tela (em retina, maior que 1920x1080). Guardado aqui
 // porque toda volta de FBO precisa restaurar o viewport com ele.
@@ -3293,6 +3294,7 @@ static void arteMedir(GfxRect r, GLuint tex, GfxModo modo) {
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
               float parx, float pary, float raio,
               float cr, float cg, float cb, float ca) {
+  if (gfx_sobre_claro && (modo == GFX_COR || modo == GFX_MARCA || modo == GFX_ANEL)) gfx_tinta_sobre_claro(modo == GFX_COR, &cr, &cg, &cb, &ca);
   GfxRect rOrig = r;
   GfxModo modoOrig = modo;
   float focoOrig = foco, parxOrig = parx, paryOrig = pary;
@@ -5525,9 +5527,10 @@ static void materialTv(GfxRect r, float raio, int papel, float a, int semCaptura
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.001f) return;
   if (papel == GFX_MAT_FOCO) {
     float ar, ag, ab;
-    if (ajustes_player_claro) {   // player da TV: branco, sem a cor de destaque
-      gfx_sombra_caixa(r, raio * r.h, 0, 12, 30, (unsigned)(0.42f * a * 255.0f));
-      gfx_cor(r, raio, 0.965f, 0.969f, 0.976f, a);
+    if (ajustes_player_foco) {   // player da TV: Claro ou Discreto, sem a cor de destaque
+      int d = ajustes_player_foco == 2;
+      gfx_sombra_caixa(r, raio * r.h, 0, d ? 14 : 12, d ? 32 : 30, (unsigned)((d ? 0.45f : 0.42f) * a * 255.0f));
+      gfx_cor(r, raio, d ? 0.294f : 0.965f, d ? 0.302f : 0.969f, d ? 0.323f : 0.976f, a);
       return;
     }
     ajustes_acento(&ar, &ag, &ab);
@@ -5945,7 +5948,7 @@ void gfx_vidro_superficie(GfxRect r, float raio, float a) {
   gfx_cor(r, raio, 1, 1, 1, 0.05f * gfx_vidro_opacidade() * a);
 }
 // A linha sobe um degrau de superficie. No vidro, a opcao de contorno
-// acrescenta um aro neutro; "Foco no realce" mantem seu tratamento proprio.
+// acrescenta um aro neutro; o desktop tem o anel do teclado.
 void gfx_vidro_foco(GfxRect r, float raio, float foco, float a) {
   float f = foco < 0.0f ? 0.0f : (foco > 1.0f ? 1.0f : foco);
   if (f <= 0.01f || a <= 0.001f) return;
@@ -5963,14 +5966,7 @@ void gfx_vidro_foco(GfxRect r, float raio, float foco, float a) {
   if (ajustes_vidro()) gfx_cor(r, raio, 1, 1, 1, 0.14f * f * a);
   else gfx_cor(r, raio, NV_COR_FOCO_RGB, f * a);
 }
-// Accent focus keeps the caller's geometry and light foreground. Without glass,
-// use an opaque dark tint, limited by the accent's contrast ink. With glass,
-// keep the tinted surface well within >= 7:1 WCAG contrast for #F3F2EF text.
-float gfx_foco_placa_alfa(float cr, float cg, float cb) {
-  float l = 0.2126f * cr * cr + 0.7152f * cg * cg + 0.0722f * cb * cb;
-  float al = 0.26f - 0.16f * l;
-  return al < 0.10f ? 0.10f : al > 0.26f ? 0.26f : al;
-}
+// So o desktop tem placa propria (anel do teclado); devolve 1 quando ja desenhou o foco.
 int gfx_foco_placa(GfxRect r, float raio, float foco, float a) {
   float f = foco < 0.0f ? 0.0f : (foco > 1.0f ? 1.0f : foco), cr, cg, cb;
   if (layout_desktop_ativo()) {
@@ -5980,29 +5976,7 @@ int gfx_foco_placa(GfxRect r, float raio, float foco, float a) {
     }
     return 1;
   }
-  if (!ajustes_foco_acento()) return 0;
-  if (f <= 0.01f || a <= 0.001f) return 1;
-  ajustes_acento(&cr, &cg, &cb);
-  if (layout_tv_ativo()) {
-    float l = 0.2126f * cr * cr + 0.7152f * cg * cg + 0.0722f * cb * cb;
-    float mixA = l > 0.35f ? 0.16f : 0.28f;
-    float pr = 0.071f * (1.0f - mixA) + cr * mixA;
-    float pg = 0.075f * (1.0f - mixA) + cg * mixA;
-    float pb = 0.086f * (1.0f - mixA) + cb * mixA;
-    gfx_cor(r, raio, pr, pg, pb, (ajustes_vidro() ? 0.78f : 1.0f) * f * a);
-    if (ajustes_vidro() && ajustes_vidro_contorno()) gfx_anel(r, raio, 1.0f, cr, cg, cb, f * a);
-    return 1;
-  }
-  if (!ajustes_vidro()) {
-    float tint = ajustes_tinta_foco() == 18 ? 0.22f : 0.38f;
-    gfx_cor(r, raio, 0.055f + cr * tint, 0.055f + cg * tint, 0.055f + cb * tint, f * a);
-    return 1;
-  }
-  gfx_cor(r, raio, 1, 1, 1, 0.05f * f * a);
-  gfx_cor(r, raio, cr, cg, cb, gfx_foco_placa_alfa(cr, cg, cb) * f * a);
-  if (!efeitosMinimos) gfx_brilho_topo(r, raio, 0.45f, 1.0f, 1.0f, 1.0f, 0.07f * f * a);
-  if (ajustes_vidro_contorno()) gfx_anel(r, raio, 2.0f, cr, cg, cb, 0.90f * f * a);
-  return 1;
+  return 0;
 }
 void gfx_vidro_cartao(GfxRect r, float raio, float foco, float a) {
   float f = foco < 0.0f ? 0.0f : (foco > 1.0f ? 1.0f : foco);

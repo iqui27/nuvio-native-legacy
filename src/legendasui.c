@@ -1247,6 +1247,7 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
 
 static void ponteiroMenuAbrir(int i, int b);
 static void desenharLinha(const LuiLinha *l, int idx, int sel, float x, float y, float w, float a) {
+  PLRUI_SOBRE_FOCO(sel);
   char nome[96], sub[256];
   const char *idioma, *icone;
   int ativo, apagada;
@@ -1254,7 +1255,7 @@ static void desenharLinha(const LuiLinha *l, int idx, int sel, float x, float y,
   GfxRect lr = { x, y, w, LU_LN_H };
   textoLinha(l, nome, sizeof nome, sub, sizeof sub, &idioma, &icone, &ativo, &apagada);
   if (apagada) aL = a * 0.55f;
-  if (sel) plrui_linha_foco(lr, 22.0f, a);
+  if (sel) plrui_foco_lista(lr, 22.0f, a);
   if (pont) ponteiro_alvo(x, y, w, LU_LN_H, ponteiroLinha, NULL, idx, 0);
   rosto((GfxRect){ x + 22.0f, y + (LU_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, idioma, icone, sel, aL);
   if (ativo) {
