@@ -5,6 +5,7 @@
 #include "fluxo07_lote4_hub_shot.c"
 #undef main
 #include "diarioui.h"
+#include <unistd.h>
 
 static int noDiario;
 
