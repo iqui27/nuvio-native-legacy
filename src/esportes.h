@@ -95,6 +95,7 @@ void esportes_catalogo_visiveis(void);
 void esportes_catalogo_pedir(int linha);
 int esportes_catalogo_eventos_n(int linha);
 const EspEvento *esportes_catalogo_evento(int linha, int evento);
+int esportes_catalogo_buscando(void); /* ha liga pedida ainda sem a primeira resposta */
 int esportes_catalogo_estado(int linha); /* 0 loading, 1 ready, -1 failed */
 int esportes_catalogo_carregando(void);
 void esportes_pedir_ligas(int modalidade, int atualizar);

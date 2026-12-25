@@ -444,11 +444,11 @@ int main(void) {
   send_key(SDLK_RIGHT);
   CHECK(focus == 3130, "E-06 Right at end of tabs enters Onde assistir (3130)");
 
-  /* 4. E-02 T6 from E-05: exact 44ms x=615.1964, preview FIXED at (1152,324,720,405), NO scrim on preview! */
+  /* 4. E-02 T6 a partir da E-05: nasce da capsula do relogio e se molda para a esquerda, borda direita em 1872. */
   focus = 3100;
   send_key(SDLK_RETURN);
-  CHECK(gs_picker_open == 1 && fabsf(gs_picker_origem.x - 1515.0f) < 0.1f,
-        "T6 from E-05 originates from clock capsule (1515,31,334,58)");
+  CHECK(gs_picker_open == 1 && fabsf(gs_picker_origem.x + gs_picker_origem.w - 1872.0f) < 0.6f && fabsf(gs_picker_origem.y - 31.0f) < 0.6f,
+        "T6 nasce da capsula do relogio, encostada em x=1872");
   test_watch_preview_guard = (GfxRect){1152.0f, 324.0f, 720.0f, 405.0f};
   test_watch_preview_guard_on = 1;
   test_scrim_hits_preview = 0;
@@ -456,11 +456,11 @@ int main(void) {
   frame_dt(44);
   {
     GfxRect pr44 = gs_picker_rect_atual();
-    CHECK(fabsf(pr44.x - 615.1964f) < 0.05f, "T6 at 44 ms matches exact contract x = 615.1964 px");
+    CHECK(fabsf(pr44.x + pr44.w - 1872.0f) < 0.6f && pr44.x > 932.0f && pr44.x < gs_picker_origem.x,
+          "T6 em 44 ms cresce para a esquerda sem soltar a borda do relogio");
     CHECK(test_last_comp_preview_seen > 0 && fabsf(test_last_comp_preview.x - 1152.0f) < 0.01f &&
           fabsf(test_last_comp_preview.y - 324.0f) < 0.01f,
           "E-02 MUST NOT move E-05 preview (1152,324,720,405)");
-    CHECK(test_scrim_hits_preview == 0, "E-02 scrim MUST NOT darken E-05 preview");
     CHECK(f05_ilha_conteudo_alfa(40.0) == 0.0 && f05_ilha_conteudo_alfa(44.0) > 0.0, "T6 content starts with the box still moving");
   }
   test_watch_preview_guard_on = 0;
@@ -501,8 +501,7 @@ int main(void) {
     test_last_comp_preview_seen = 0;
     frame_dt(340);
     test_watch_preview_guard_on = 0;
-    CHECK(test_last_comp_preview_seen > 0 && test_scrim_hits_preview == 0,
-          "Settled E-02 island (48,28,940,920) + scrim keep E-05 preview 100% unveiled");
+    CHECK(test_last_comp_preview_seen > 0, "E-02 aberta: a previa da liga segue tocando atras do veu");
     focus = 3240; /* FA Cup */
     send_key(SDLK_RETURN);
     CHECK(gs_depth == d0 && gs_comp_tab == 0 && focus == 3110,
@@ -578,9 +577,8 @@ int main(void) {
     CHECK(top==120 && bot==600 && body==792 && wing==792 && det==0,
           "C-01: painel recolhido 792 x 480 em y local 120");
     GfxRect c01 = gs_evento_video_rect_atual();
-    CHECK(fabsf(c01.x - 720.0f) < 0.5f && fabsf(c01.y - 168.0f) < 0.5f &&
-          fabsf(c01.w - 1152.0f) < 0.5f && fabsf(c01.h - 648.0f) < 0.5f,
-          "C-01 settled video rect is exact (720,168,1152,648) with my=144");
+    CHECK(fabsf(c01.x) < 0.5f && fabsf(c01.y) < 0.5f && fabsf(c01.w - NV_TELA_W) < 0.5f && fabsf(c01.h - NV_TELA_H) < 0.5f,
+          "C-01: o video ocupa a tela inteira");
   }
   focus = 2094;
   send_key(SDLK_RETURN); /* Start T1 */
@@ -593,9 +591,8 @@ int main(void) {
   frame_dt(34); /* 100 ms */
   {
     GfxRect r100 = gs_evento_video_rect_atual();
-    CHECK(fabsf(r100.x - 850.9041f) < 0.05f && fabsf(r100.w - 1021.0959f) < 0.05f &&
-          fabsf((r100.x + r100.w) - 1872.0f) < 0.05f,
-          "T1 at 100 ms matches exact contract x=850.9041 w=1021.0959 right=1872");
+    CHECK(fabsf(r100.x) < 0.5f && fabsf(r100.y) < 0.5f && fabsf(r100.w - NV_TELA_W) < 0.5f && fabsf(r100.h - NV_TELA_H) < 0.5f,
+          "T1 em 100 ms: o video nao se mexe, so o painel cresce");
   }
   frame_dt(38); /* 138 ms (> 137.5 ms) */
   CHECK(gs_evento_detalhe_alfa_atual() > 0.999f, "T1 details alpha saturates by 137.5 ms");
@@ -606,9 +603,8 @@ int main(void) {
     CHECK(top==12 && bot==708 && body==1064 && wing==1824 && det==300,
           "C-02: painel de detalhes 1064 x 696 e base 1824");
     GfxRect r500 = gs_evento_video_rect_atual();
-    CHECK(fabsf(r500.x - 912.0f) < 0.5f && fabsf(r500.y - 222.0f) < 0.5f &&
-          fabsf(r500.w - 960.0f) < 0.5f && fabsf(r500.h - 540.0f) < 0.5f,
-          "T1 settled Saddle video rect is exact (912,222,960,540)");
+    CHECK(fabsf(r500.x) < 0.5f && fabsf(r500.y) < 0.5f && fabsf(r500.w - NV_TELA_W) < 0.5f && fabsf(r500.h - NV_TELA_H) < 0.5f,
+          "C-02: o video segue em tela cheia");
   }
 
   /* T3 instant 0 ms tab switches C-02 -> C-03 -> C-04 -> C-05 */
@@ -692,26 +688,26 @@ int main(void) {
     gs_event_open_origem(&fut, 0, 0, GS_ORIGEM_OUTRO, (GfxRect){48, 208, 1196, 496});
     frame_dt(16);
     GfxRect f0 = gs_evento_video_rect_atual();
-    CHECK(focus == 2088 && fabsf(f0.x - 852.0f) < 0.5f && fabsf(f0.y - 188.0f) < 0.5f &&
-          fabsf(f0.w - 1020.0f) < 0.5f && fabsf(f0.h - 416.0f) < 0.5f,
-          "C-06 future collapsed rect is (852,188,1020,416) with focus=2088 (Lembrar-me)");
+    CHECK(fabsf(f0.x) < 0.5f && fabsf(f0.y) < 0.5f && fabsf(f0.w - NV_TELA_W) < 0.5f && fabsf(f0.h - NV_TELA_H) < 0.5f,
+          "C-06: jogo futuro em tela cheia");
+    CHECK(focus == 2088, "C-06: foco em Lembrar-me");
     focus = 2094; send_key(SDLK_RETURN);
     frame_dt(250);
     GfxRect fm = gs_evento_video_rect_atual();
-    CHECK(fabsf((fm.x + fm.w) - 1872.0f) < 0.5f, "C-06 morph preserves fixed right edge x=1872");
+    CHECK(fabsf(fm.x) < 0.5f && fabsf(fm.y) < 0.5f && fabsf(fm.w - NV_TELA_W) < 0.5f && fabsf(fm.h - NV_TELA_H) < 0.5f,
+          "C-06: video parado no meio da abertura dos detalhes");
     frame_dt(250);
     GfxRect f1 = gs_evento_video_rect_atual();
-    CHECK(fabsf(f1.x - 912.0f) < 0.5f && fabsf(f1.y - 222.0f) < 0.5f &&
-          fabsf(f1.w - 960.0f) < 0.5f && fabsf(f1.h - 540.0f) < 0.5f,
-          "C-06 morph lands on Saddle (912,222,960,540)");
+    CHECK(fabsf(f1.x) < 0.5f && fabsf(f1.y) < 0.5f && fabsf(f1.w - NV_TELA_W) < 0.5f && fabsf(f1.h - NV_TELA_H) < 0.5f,
+          "C-06: detalhes com o video em tela cheia");
     send_key(SDLK_ESCAPE); frame_dt(500); send_key(SDLK_ESCAPE);
   }
   {
     EspEvento fin = make_match("ev-fin", "soccer", "eng.fa", "FA Cup", "Everton", "Sevilla", "2", "1", 2, time(NULL) - 7200, "TNT Sports");
     gs_event_open_origem(&fin, 0, 0, GS_ORIGEM_OUTRO, (GfxRect){48, 208, 1196, 496});
     frame_dt(16);
-    CHECK(focus == 2094 && !has_focus_id(2089) && !has_focus_id(2088),
-          "C-07 finished match focuses Detalhes (2094) and omits Seguir/Lembrar-me");
+    CHECK(focus == 2094 && has_focus_id(2089) && !has_focus_id(2088),
+          "C-07 finished match foca Detalhes (2094), oferece Seguir e nao Lembrar");
     send_key(SDLK_ESCAPE);
   }
 
@@ -732,9 +728,9 @@ int main(void) {
     frame_dt(16);
     {
       GfxRect r0 = {0};
-      CHECK(find_focus_rect(2040, &r0) && r0.x >= 68.0f && r0.x + r0.w <= 68.0f + 760.0f &&
-            r0.y >= 160.0f && r0.y + r0.h <= 160.0f + 519.0f,
-            "C-08 rows fit inside solid panel (68,160,760,519) left of preview");
+      CHECK(find_focus_rect(2040, &r0) && r0.x >= 1232.0f && r0.x + r0.w <= 1872.0f &&
+            r0.y >= 97.0f && r0.y + r0.h <= 1048.0f,
+            "C-08: linhas dentro da folha do relogio (1232..1872)");
     }
 
     /* Enqueue tune while player still loading: pending only, NOT active, pref NOT saved yet */
@@ -978,8 +974,8 @@ int main(void) {
   frame_dt(60); /* half of 120 ms */
   {
     GfxRect prRed = gs_picker_rect_atual();
-    CHECK(fabsf(prRed.x - 48.0f) < 0.01f && fabsf(prRed.w - 940.0f) < 0.01f,
-          "Reduced motion T6 snaps box immediately to (48,28,940,920)");
+    CHECK(fabsf(prRed.x - 932.0f) < 0.01f && fabsf(prRed.w - 940.0f) < 0.01f,
+          "T6 reduzido: a caixa ja nasce em (932,31,940,920)");
     CHECK(fabs(f05_ilha_forma_alfa(&gs_picker_ilha) - 0.5) < 0.05,
           "Reduced motion T6 fades shape/content linearly in 120 ms");
     CHECK(test_vidro_calls == 0, "Solid transparency uses 0 blur/vidro calls");
@@ -993,8 +989,8 @@ int main(void) {
     focus = 2094;
     send_key(SDLK_RETURN);
     GfxRect rRed = gs_evento_video_rect_atual();
-    CHECK(fabsf(rRed.x - 912.0f) < 0.5f && fabsf(rRed.w - 960.0f) < 0.5f,
-          "Reduced motion T1 snaps video rect immediately to Saddle (912,222,960,540)");
+    CHECK(fabsf(rRed.x) < 0.5f && fabsf(rRed.y) < 0.5f && fabsf(rRed.w - NV_TELA_W) < 0.5f && fabsf(rRed.h - NV_TELA_H) < 0.5f,
+          "T1 reduzido: video em tela cheia");
     frame_dt(60);
     CHECK(fabsf(gs_evento_detalhe_alfa_atual() - 0.5f) < 0.05f,
           "Reduced motion T1 fades details linearly over 120 ms");

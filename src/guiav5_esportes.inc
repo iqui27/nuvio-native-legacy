@@ -5,9 +5,11 @@
 /* Paginas de lista de Esportes (agenda, times, ligas, noticias, canais): duas
  * colunas da linha de agenda do Hub (E-01). gs_page e a primeira linha visivel
  * e o id do foco conta a partir dela. */
-#define GS_LISTA_COLS 2
-#define GS_LISTA_LIN 6
-#define GS_LISTA_VIS (GS_LISTA_COLS*GS_LISTA_LIN)
+#define GS_LISTA_COLS 1
+#define GS_LISTA_VIS 7            /* ids por pagina; noticias mostram 5 (gs_lista_lin) */
+#define GS_LISTA_LIN gs_lista_lin()
+static int gs_lista_lin(void), ga_aba(void), ga_seta(SDL_Keycode k);
+#define GA_ABA 3400               /* abas da Agenda: 3400..3404 */
 #define GS_LISTA_Y 216.0f
 #define GS_LISTA_H 128.0f
 #define GS_LISTA_VAO 56.0f
@@ -164,6 +166,7 @@ static const char *gs_hora(time_t t) {
 static const char gd_liga[3], gd_desliga[3];
 static void gd_linha(int id, const char *icone, const char *rot, const char *apoio, const char *estado, float x, float y, float w);
 static void gd_grupo(const char *t, float x, float y);
+static GfxRect gd_capsula(void);
 static void gd_cabecalho(void);
 static void gd_relogio_cresce(float dir, float k, int fio_depois);
 
@@ -426,6 +429,10 @@ static void gs_open(const char *page) {
     focus = 2040;
   } else if (!strcmp(page, "esportes-liga")) {
     focus = 3110;
+  } else if (ga_aba() >= 0) {
+    /* A Agenda e de todos os esportes; Voltar devolve o que estava escolhido (gs_history). */
+    if (gs_depth && !strcmp(gs_history[gs_depth - 1].page, "esportes-ligas")) gs_sport = -1;
+    focus = GA_ABA + ga_aba();
   } else {
     focus = 2020;
   }
@@ -540,7 +547,7 @@ static void gs_back_pop(void) {
         gs_page = clamped / GS_LISTA_COLS;
         focus = 2200 + clamped - gs_page * GS_LISTA_COLS;
       } else {
-        focus = 2020;
+        focus = ga_aba() >= 0 ? GA_ABA + ga_aba() : 2020;
       }
     }
   } else {
@@ -910,9 +917,9 @@ static void gs_watch_abrir(const EspEvento *ev, GfxRect previewRect) {
   focus = 2040 + focusIdx;
 }
 
-/* --- E-02 Sport & League Picker in Clock Island (T6: (48,28,940,920)) ---
- * Product decision: NEVER moves the E-05 preview (1152,324,720,405) and never
- * dims the preview. Clock & avatar travel inside the Island at alpha 1. */
+/* --- E-02 Sport & League Picker in Clock Island (T6: (932,31,940,920)) ---
+ * A Ilha fica encostada no relogio (x 932 a 1872, dono 25/12): cobre a previa da liga, que segue tocando atras.
+ * Clock & avatar travel inside the Island at alpha 1. */
 static int gs_picker_sports(int out[16]) {
   /* Mesma ordem do hub: Futebol, Basquete, Automobilismo, Tenis e as demais. */
   static const char *const ORDEM[] = {"soccer", "basketball", "racing", "tennis"};
@@ -964,7 +971,7 @@ static void gs_picker_monogram(const char *nome, char out[8]) {
 }
 
 static GfxRect gs_picker_rect_atual(void) {
-  GfxRect dest = {48.0f, 28.0f, 940.0f, 920.0f};
+  GfxRect dest = {932.0f, 31.0f, 940.0f, 920.0f};   /* encostada na capsula do relogio */
   double k = f05_ilha_caixa_frac(&gs_picker_ilha);
   return gs_mix_rect(gs_picker_origem, dest, k);
 }
@@ -977,9 +984,7 @@ static void gs_picker_abrir(int opener_focus, int sport, int start_col) {
   gs_picker_league = 0;
   gs_picker_gen++;
   gs_picker_req_sport = gs_picker_sport;
-  gs_picker_origem = (!strcmp(screen, "esportes-liga"))
-                       ? (GfxRect){1515.0f, 31.0f, 334.0f, 58.0f}
-                       : (GfxRect){1690.0f, 31.0f, 182.0f, 58.0f};
+  gs_picker_origem = gd_capsula();   /* nasce e recolhe na capsula do relogio, venha de onde vier */
   f05_ilha_iniciar_abrir(&gs_picker_ilha, gv_reduzir_movimento());
   esportes_catalogo_iniciar(gs_picker_sport, 0);
 
@@ -1033,18 +1038,7 @@ static void gs_picker_draw(void) {
                        ? (float)f05_ilha_conteudo_alfa_atual(&gs_picker_ilha)
                        : (float)f05_ilha_t6_fechar_conteudo_alfa(gs_picker_ilha.origem_conteudo, gs_picker_ilha.t_ms));
 
-  /* Na pagina da liga o veu contorna a previa (1152,324,720,405), que segue
-   * limpa; no hub cobre a tela inteira. */
-  if (!strcmp(screen, "esportes-liga")) {
-    GfxRect pv = {1152.0f, 324.0f, 720.0f, 405.0f};
-    unsigned veu = NV_C_FLOW00_HERO_SCRIM_90;
-    gs_cor((GfxRect){0.0f, 0.0f, NV_TELA_W, pv.y}, 0.0f, veu, veuA);
-    gs_cor((GfxRect){0.0f, pv.y + pv.h, NV_TELA_W, NV_TELA_H - (pv.y + pv.h)}, 0.0f, veu, veuA);
-    gs_cor((GfxRect){0.0f, pv.y, pv.x, pv.h}, 0.0f, veu, veuA);
-    gs_cor((GfxRect){pv.x + pv.w, pv.y, NV_TELA_W - (pv.x + pv.w), pv.h}, 0.0f, veu, veuA);
-  } else {
-    gs_cor((GfxRect){0.0f, 0.0f, NV_TELA_W, NV_TELA_H}, 0.0f, NV_C_FLOW00_HERO_SCRIM_65, veuA);
-  }
+  gs_cor((GfxRect){0.0f, 0.0f, NV_TELA_W, NV_TELA_H}, 0.0f, !strcmp(screen, "esportes-liga") ? NV_C_FLOW00_HERO_SCRIM_90 : NV_C_FLOW00_HERO_SCRIM_65, veuA);
 
   GfxRect pr = gs_picker_rect_atual();
   float k = (float)f05_ilha_caixa_frac(&gs_picker_ilha);
@@ -1070,7 +1064,8 @@ static void gs_picker_draw(void) {
     float og = gfx_opacidade_grupo;
     gfx_opacidade_grupo = og * contA;
     GfxRecorteAnt clip = gfx_recorte_dentro(pr.x, pr.y, pr.w, pr.h);
-    float ox = pr.x - 48.0f, oy = pr.y - 28.0f, px = ox + 80.0f;
+    /* O conteudo ja esta no lugar final; a forma cresce por cima dele. */
+    float ox = 884.0f, oy = 3.0f, px = ox + 80.0f;
     int red = gv_reduzir_movimento();
 
     int spIds[16], nSp = gs_picker_sports(spIds);
@@ -2350,6 +2345,7 @@ static int gs_arrow(SDL_Keycode k, int repeat) {
     return 1;
   }
 
+  if (ga_seta(k)) return 1;
   if (gs_lista_arrow(k)) return 1;
   if (focus == 2076) { nav_spatial(k); return 1; }
   if (focus >= 2070 && focus < 2076) {
@@ -2388,7 +2384,15 @@ static void gs_tick(void) {
     int spFilter = gs_picker_open ? gs_picker_sport : gs_sport;
     esportes_catalogo_visiveis();
     int n = 0;
-    for (int i = 0; i < esportes_catalogo_n() && n < 8; i++) {
+    /* Agenda: a liga principal de cada esporte entra antes, para o futebol nao tomar todas as vagas. */
+    static const char *const principais[] = {"bra.1", "eng.1", "uefa.champions", "conmebol.libertadores", "nba", "f1", "atp", "wta", "nfl", "mlb", "nhl", "ufc"};
+    if (!gs_picker_open && ga_aba() >= 0 && spFilter < 0)
+      for (int p = 0; p < (int)(sizeof principais / sizeof *principais); p++)
+        for (int i = 0; i < esportes_catalogo_n(); i++) {
+          const EspLiga *l = esportes_catalogo_liga(i);
+          if (l && !strcmp(l->id, principais[p]) && gs_visible(esportes_catalogo_modalidade(i), l->id)) { esportes_catalogo_pedir(i); n++; break; }
+        }
+    for (int i = 0; i < esportes_catalogo_n() && n < (ga_aba() >= 0 ? 16 : 8); i++) {
       const EspLiga *l = esportes_catalogo_liga(i);
       int m = esportes_catalogo_modalidade(i);
       if (l && gs_visible(m, l->id) && (spFilter < 0 || spFilter == m)) { esportes_catalogo_pedir(i); n++; }
@@ -2401,7 +2405,7 @@ static int gs_empty_state(const char *page) {
   if (!strcmp(page, "esportes-noticias")) return esportes_noticias_estado() == 0 ? 1 : esportes_noticias_estado() < 0 ? -1 : 0;
   if (!strcmp(page, "esportes-favoritos")) return esportes_favoritos_carregando() ? 1 : esportes_favoritos_erro() ? -1 : 0;
   if (!strcmp(page, "esportes-liga")) return esportes_carregando() ? 1 : esportes_erro() ? -1 : 0;
-  if (esportes_catalogo_carregando() || esportes_carregando()) return 1;
+  if (esportes_catalogo_carregando() || esportes_carregando() || (ga_aba() >= 0 && esportes_catalogo_buscando())) return 1;
   if (esportes_erro()) return -1;
   for (int i = 0; i < gs_count; i++) if (esportes_catalogo_estado(gs_indices[i]) < 0) return -1;
   return 0;
@@ -2515,6 +2519,7 @@ static int gs_lista_arrow(SDL_Keycode k) {
     at = gs_page * cols + focus - base;
   }
   int prox = at;
+  if (cols == 1 && k == SDLK_UP && !at && ga_aba() >= 0) { focus = GA_ABA + ga_aba(); return 1; }
   if (k == SDLK_LEFT) { if (at % cols == 0) return 1; prox--; }
   else if (k == SDLK_RIGHT) { if (at % cols == cols - 1) return 1; prox++; }
   else if (k == SDLK_UP) { if (at < cols) { nav_spatial(k); return 1; } prox -= cols; }
@@ -2533,34 +2538,12 @@ static float gs_lista_rola(void) {
   else gs_grid_row = gd_rolar(&gs_grid_v, gs_grid_row, (float)gs_page);
   return gs_grid_row;
 }
-static GfxRect gs_lista_rect(int i, float rola) {
-  float w = (GV_MW - GS_LISTA_VAO) * 0.5f;
-  return (GfxRect){GV_MX + (float)(i % GS_LISTA_COLS) * (w + GS_LISTA_VAO), GS_LISTA_Y + ((float)(i / GS_LISTA_COLS) - rola) * GS_LISTA_H, w, GS_LISTA_H};
-}
 static void gs_lista_alvo(int id, GfxRect r, void (*segurar)(int, int)) {
   ponteiro_alvo(r.x, r.y, r.w, r.h, point_focus, point_activate, id, 0);
   if (segurar) ponteiro_alvo_segurar(segurar);
   gv_registra(id, r.x, r.y, r.w, r.h);
 }
-/* Linha de lista na gramatica da agenda do Hub: emblema de 48, nome, apoio e o
- * estado a direita; o foco e a folha clara. */
-static void gs_lista_linha(int id, const char *logo, int m, const char *icone, const char *nome, const char *apoio, const char *estado, const char *marca, GfxRect c) {
-  GfxRect rr = {c.x - 16.0f, c.y + 4.0f, c.w + 16.0f, 120.0f};
-  float f = gs_ff(id), v = gv_ff_tinta(f);
-  gd_papel_foco(gv_ff_ceder(rr, f), (float)NV_R_TILE, f);
-  c = gv_ff_ceder(c, f);
-  unsigned forte = gd_mistura(NV_C_GLASS_FG, GD_PAPEL_TINTA, v);
-  unsigned fraco = gd_mistura(NV_C_GLASS_MUT, GD_COM_ALFA(GD_PAPEL_TINTA, 178), v);
-  if (logo && logo[0]) esportesui_logo(logo, m, (GfxRect){c.x, c.y + 40.0f, 48.0f, 48.0f});
-  else if (icone) gd_icone(icone, c.x + 10.0f, c.y + 50.0f, 28.0f, forte);
-  float ew = estado && estado[0] ? gd_larg(GD_CAP, estado) + 24.0f : 0.0f, mw = marca ? 40.0f : 0.0f;
-  float tx = c.x + 72.0f, tw = c.w - 72.0f - 20.0f - ew - mw;
-  gd_tx(GD_BODYL, nome, forte, tx, c.y + (apoio && apoio[0] ? 35.0f : 50.0f), tw);
-  if (apoio && apoio[0]) gd_tx(GD_CAP, apoio, fraco, tx, c.y + 69.0f, tw);
-  if (ew > 0) gd_tx(GD_CAP, estado, fraco, c.x + c.w - 20.0f - (ew - 24.0f), c.y + (GS_LISTA_H - gd_caixa(GD_CAP)) * 0.5f, ew);
-  if (marca) gd_icone(marca, c.x + c.w - 44.0f, c.y + 52.0f, 24.0f, forte);
-  gs_lista_alvo(id, rr, NULL);
-}
+static int gs_lista_lin(void) { return !strcmp(screen, "esportes-noticias") ? 5 : GS_LISTA_VIS; }
 /* Titulo e acoes na altura dos atalhos do Hub: a volta em pilula, como no Match
  * Center do futuro, e as acoes a direita. */
 static void gs_lista_cabecalho(const char *titulo, const char *apoio, int times) {
@@ -2580,6 +2563,8 @@ static void gs_lista_cabecalho(const char *titulo, const char *apoio, int times)
     x -= 24.0f;
   }
 }
+static void gf_interruptor(int id, int on, float x, float y, float f);
+#include "guiav5_agenda.inc"
 static void gs_lista_modalidades(void) {
   int config = !strcmp(screen, "esportes-modalidades-config"), ids[16], n = gs_modalidades(ids);
   gs_pager((n + GS_MOD_COLS - 1) / GS_MOD_COLS, GS_MOD_LIN);
@@ -2603,77 +2588,9 @@ static void gv_sports_screen_base(void) {
   if (!strcmp(screen, "esportes-ligas")) { gs_hub(); return; }
   if (!strcmp(screen, "esportes-liga")) { gs_comp_draw(); return; }
 
-  const char *title = i18n("Esportes"), *sub = "";
-  for (int i = 0; i < 6; i++) if (!strcmp(screen, gs_pages[i])) title = i18n(gs_sections[i]);
-  if (!strcmp(screen, "esportes-catalogo")) { title = i18n("Ligas"); sub = gs_sport >= 0 ? i18n(esportes_modalidade(gs_sport)->nome) : i18n("Todos"); }
-  if (!strcmp(screen, "esportes-visibilidade")) title = i18n("Ligas visíveis");
-  if (!strcmp(screen, "esportes-modalidades-config")) title = i18n("Esportes neste perfil");
-  if (!strcmp(screen, "esportes-canais")) title = i18n("Canais ao vivo");
-  if (!strcmp(screen, "esportes-times")) { const EspLiga *l = esportes_catalogo_liga(gs_league); title = i18n("Escolher times"); sub = l ? l->nome : ""; }
-  int favoritos = !strcmp(screen, "esportes-favoritos");
-  gs_lista_cabecalho(title, sub, favoritos);
-
-  if (!strcmp(screen, "esportes-artigo")) {
-    const EspNoticia *a = esportes_noticia(gs_article);
-    if (!a) return;
-    gd_tx(GD_CAP, a->origem[0] ? a->origem : "ESPN", NV_C_GLASS_MUT, GV_MX, 232.0f, GV_MW);
-    float h = txt_bloco_bruto(TXT_VOD_40B, a->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), GV_MX, 268.0f, 1200.0f, 48.0f, 1, 4);
-    txt_bloco_bruto(GD_BODYL, a->resumo, GFX_TOK_BYTES(NV_C_GLASS_FG_88), GV_MX, 268.0f + h + 24.0f, 1200.0f, 34.0f, 1, 12);
-    return;
-  }
-  if (!strcmp(screen, "esportes-modalidades") || !strcmp(screen, "esportes-modalidades-config")) { gs_lista_modalidades(); return; }
-
-  int n = 0, base = gs_lista_base(&n), spoiler = gs_sem_spoiler();
-  gs_pager((n + GS_LISTA_COLS - 1) / GS_LISTA_COLS, GS_LISTA_LIN);
-  if (!n) {
-    if (favoritos && !esportes_favoritos_carregando() && !esportes_favoritos_erro()) {
-      int times = esportes_favoritos_times() > 0;
-      gs_empty_draw(GS_LISTA_Y, 0, times ? "Nenhum jogo ao vivo ou próximo" : "Escolha seus times favoritos",
-                    times ? "Escolha seus times favoritos" : NULL, 0, NULL, "aj_star");
-    } else gs_empty();
-    return;
-  }
-  float rola = gs_lista_rola();
-  int first = (int)floorf(fmaxf(0, rola)) * GS_LISTA_COLS;
-  GfxRecorteAnt clip = gfx_recorte_dentro(GV_MX - 24.0f, GS_LISTA_Y - 8.0f, GV_MW + 48.0f, GS_LISTA_H * GS_LISTA_LIN + 16.0f);
-  for (int i = first; i < n && i < first + GS_LISTA_VIS + GS_LISTA_COLS; i++) {
-    int j = i - gs_page * GS_LISTA_COLS, id = base + j, reg = gv_reg;
-    GfxRect c = gs_lista_rect(i, rola);
-    if (j < 0 || j >= GS_LISTA_VIS) { gv_reg = 0; id = -9; }   /* linha que so aparece na rolagem */
-    gs_chave = 0x4000000 + base * 4096 + i;
-    if (base == 2200) {
-      const EspEvento *e = &gs_games[i];
-      gs_agenda_linha(e, id, c.x, c.y, c.w, spoiler, gs_hold);
-      if (esportes_segue_evento(e)) gd_icone(esportes_segue_jogo(e) ? "pl_bell" : "aj_star", c.x + c.w - 44.0f, c.y + 52.0f, 24.0f, gd_mistura(NV_C_GLASS_FG_88, GD_PAPEL_TINTA, gv_ff_tinta(gs_ff(id))));
-    } else if (base == 2700) {
-      const char *cid = NULL, *nome = NULL, *grupo = NULL;
-      gs_live(i, &cid, &nome, &grupo);
-      if (nome) { char b[160]; gs_lista_linha(id, NULL, 0, "aj_tv", guia_nome_tela(nome, b, sizeof b), grupo, NULL, NULL, c); }
-    } else if (base == 2800) {
-      const EspParticipante *t = esportes_time(gs_team_ids[i]);
-      EspEvento e = gs_team_event(gs_team_ids[i]);
-      gs_lista_linha(id, t->logo, gs_sport, "aj_star", t->nome, NULL, NULL, esportes_segue_time(&e, 0) ? "aj_check" : "aj_plus", c);
-    } else if (base == 2500) {
-      int k = gs_indices[i], m = esportes_catalogo_modalidade(k);
-      const EspLiga *l = esportes_catalogo_liga(k);
-      int config = !strcmp(screen, "esportes-visibilidade");
-      /* Emblema sobre papel, como em E-02 e no topo da competicao: a marca escura da
-       * Premier League sumia no fundo. */
-      gs_lista_linha(id, NULL, 0, l->logo[0] ? NULL : "aj_trophy", l->nome, i18n(esportes_modalidade(m)->nome),
-                     config ? i18n(esportes_liga_habilitada(m, l->id) ? "Ligado" : "Desligado") : NULL, config ? NULL : "aj_chevron-right", c);
-      if (l->logo[0]) gs_marca_papel(l->logo, (GfxRect){c.x, c.y + 40.0f, 48.0f, 48.0f}, (float)NV_R_COMPACT, 6.0f, NV_C_QR_PAPER);
-    } else {
-      const EspNoticia *a = esportes_noticia(i);
-      gs_lista_linha(id, NULL, 0, "aj_scroll-text", a->titulo, a->origem[0] ? a->origem : "ESPN", NULL, "aj_chevron-right", c);
-    }
-    gv_reg = reg;
-  }
-  gs_chave = 0;
-  gfx_recorte_voltar(clip);
-  if (base == 2200 && esportes_erro()) {
-    gd_icone("aj_wifi-off", GV_MX, 1000.0f, 22.0f, NV_C_GLASS_FG_66);
-    gd_tx(GD_CAP, i18n("Não foi possível atualizar os eventos"), NV_C_GLASS_FG_66, GV_MX + 34.0f, 1002.0f, GV_MW - 34.0f);
-  }
+  if (strncmp(screen, "esportes-modalidades", 20)) { ga_pagina(); return; }
+  gs_lista_cabecalho(i18n(!strcmp(screen, "esportes-modalidades-config") ? "Esportes neste perfil" : "Por modalidade"), "", 0);
+  gs_lista_modalidades();
 }
 
 static void gv_sports_screen(void) {
@@ -2716,6 +2633,7 @@ static int gs_watch_escolher(int idx, int fechar) {
 static int gs_activate(void) {
   if (gs_picker_activate()) return 1;
   if (gs_hub_activate()) return 1;
+  if (ga_ativar()) return 1;
   if (focus == 2034 && strcmp(screen, "esportes-ajustes")) { gs_retry(); return 1; }
 
   /* Competition page (E-05 / E-06 / E-07) actions */

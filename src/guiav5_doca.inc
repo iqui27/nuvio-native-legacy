@@ -668,10 +668,10 @@ static void gd_hora(time_t t,char *d,size_t n){gv_hora(t,d,n);}
  * uma linha cai na linha cortada. */
 static void gd_heroi_titulo(const char *t){
   float w=gd_larg(GD_HERO,t);
-  if(w>850){gd_tx(GD_HERO,t,NV_C_EO_TEXT,56,280,850);return;}
+  if(w>850){gd_tx(GD_HERO,t,NV_C_EO_TEXT,48,280,850);return;}
   float k=gfx_escala_txt();TXT_INI();
   TxtLinha l=(txt_linha_bruta)(GD_HERO,"H",255,255,255,255);
-  txt_tracking(GD_HERO,t,GFX_TOK_BYTES(NV_C_EO_TEXT),56/k,(280+(gd_caixa(GD_HERO)-(float)l.h*k)*.5f)/k,1,GD_HERO_TRACO);
+  txt_tracking(GD_HERO,t,GFX_TOK_BYTES(NV_C_EO_TEXT),48/k,(280+(gd_caixa(GD_HERO)-(float)l.h*k)*.5f)/k,1,GD_HERO_TRACO);
   TXT_FIM();
 }
 /* O que o heroi escreve, ja em texto: a troca desenha o programa anterior
@@ -1158,7 +1158,7 @@ static void gd_regua(GfxRect d,float ry){
 static int gd_letra_fixture;     /* harness: a prancha mostra sempre a letra */
 static void gd_disco_canal(const GVCh *c,const char *nd,GfxRect r,float raio,float a){
   gd_cor(r,raio,ajustes_vidro()?NV_C_GLASS_SEG_ON:NV_C_SOLID_SEG_ON,a);
-  if(c->logo[0]&&!gd_letra_fixture){guia_logo_desenhar(c->logo,c->nome,r,r.w-10,r.h-10,1,a);return;}
+  if(c->logo[0]&&!gd_letra_fixture&&tex_obter_larg(c->logo,r.w)){guia_logo_desenhar(c->logo,c->nome,r,r.w-10,r.h-10,1,a);return;}
   char ini[8];gv_iniciais(nd,ini,sizeof ini);
   float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*a;
   gd_tx(GD_TITLE,ini,NV_C_GLASS_FG,r.x+(r.w-gd_larg(GD_TITLE,ini))*.5f,r.y+(r.h-gd_caixa(GD_TITLE))*.5f,r.w);
