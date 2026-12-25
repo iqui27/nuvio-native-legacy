@@ -264,7 +264,8 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
     L->temVel = 1;
     w += (modoD21 ? 16.0f : 12.0f + 1.0f + 12.0f) + (float)L->vel.w;
   }
-  if (p && p->direita) L->dir = txt_linha(p->cabFontes ? TXT_PAPEL_TITLE : TXT_G19M, p->direita, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  if (p && p->direita) L->dir = p->cabFontes && p->w > 400.0f ? txt_linha_corta(TXT_PAPEL_TITLE, p->direita, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, p->w - 210.0f)
+                                                 : txt_linha(p->cabFontes ? TXT_PAPEL_TITLE : TXT_G19M, p->direita, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   L->ds = dsP ? desempenho_linha_w(dsP) : 0.0f;
   w += L->ds;
   L->w = w;

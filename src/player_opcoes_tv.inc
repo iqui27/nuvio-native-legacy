@@ -150,7 +150,8 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
       if (id == OP_COMECAR) { char t[24]; plrui_tempo(t, sizeof t, posSeg); snprintf(b, sizeof b, i18n("Agora %s"), t); }
       else snprintf(b, sizeof b, "%s", i18n("Resumo até aqui"));
       ftv_icone(OP_DEFS[id].icone, r.x + 22, cy, 30, f, 1, a);
-      ftv_texto(TXT_V2_LN_B, i18n(OP_DEFS[id].rotulo), r.x + 72, r.y + 35, r.w - 90, 0, f, 1, a);
+      { const char *no = i18n(OP_DEFS[id].rotulo); float max = r.w - 84;   // nome comprido desce um corpo antes de cortar
+        ftv_texto((float)txt_largura(TXT_V2_LN_B, no) <= max ? TXT_V2_LN_B : (float)txt_largura(TXT_G23B, no) <= max ? TXT_G23B : TXT_LOG_19B, no, r.x + 72, r.y + 35, max, 0, f, 1, a); }
       ftv_texto(TXT_G20M, b, r.x + 72, r.y + 67, r.w - 90, 0, f, 0.66f, a);
     } else if (id == OP_NESTE) {
       ftv_cartao(r, 24, f, 5, a);
@@ -166,8 +167,10 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
       GfxRect p = { r.x + 6, r.y + 6, 158, 89 }; float b2 = a * (1 - 0.30f * grupo * (1 - F));
       int perto = ct && cenas_tem_perto(ct->imdb, epE > 0 ? epT : 0, epE > 0 ? epE : 0, (int)posSeg);
       opnFoto(p, 16, cena, f, id >= OPN_CENA ? 0.12f : 0.52f, b2);
+      if (id >= OPN_CENA) { GLuint t = mtvQuadro(opn.cena[id - OPN_CENA].seg); float s = 1.0f + 0.10f * f;   // o quadro da propria cena, quando ha
+        if (t) { gfx_tex_aspect_atual = 16.0f / 9.0f; gfx_rect((GfxRect){ p.x + p.w * .5f * (1 - s), p.y + p.h * (1 - s), p.w * s, p.h * s }, t, GFX_CARD, 0, 0, 0, 16.0f / (p.h * s), 0, 0, 0, b2); gfx_tex_aspect_atual = 0.0f; } }
       if (id == OP_MARCAR) { gfx_icone((GfxRect){ p.x + 59, p.y + 24 - 4 * f, 40, 40 }, perto ? "pl_star-f" : "pl_bookmark", 1, 1, 1, b2); snprintf(b, sizeof b, "%s", i18n(perto ? "Marcada" : "Salvar")); }
-      else if (id == OP_CENAS) { char k[12]; snprintf(k, sizeof k, "%d", cenasDoTituloAtual(NULL, 0)); ftv_texto(TXT_ILHA_TITULO, k, p.x + 79, p.y + 44 - 4 * f, 120, 2, 0, 1, b2); snprintf(b, sizeof b, "%s", i18n("Ver todas")); }
+      else if (id == OP_CENAS) { char k[12]; snprintf(k, sizeof k, "%d", cenasDoTituloAtual(NULL, 0)); ftv_texto(TXT_ILHA_TITULO, k, p.x + 79, p.y + 44 - 4 * f, 120, 2, 0, 1, b2); snprintf(b, sizeof b, "%s", i18n("Ver tudo")); }
       else marcacena_tempo(opn.cena[id - OPN_CENA].seg, b, sizeof b);
       ftv_texto(TXT_ILHA_ITEM, b, p.x + 79, r.y + 118 + 3 * f, 166, 2, 0, 1, b2);
     } else {

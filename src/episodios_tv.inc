@@ -3,7 +3,7 @@
 #define EPT_W 760.0f
 #define EPT_JANELA 696.0f
 static FtvViva epv = { .fechada = 60.0f, .aberta = 188.0f, .vao = 4.0f };
-static FtvMola epvAba;
+static FtvMola epvAba, epvLuz;
 static int epTv(void) { return layout_tv_ativo() && !telefoneui_ativo() && !vmSo && player_visivel() && player_osd_novo() && NV_TELA_W >= 1800.0f; }
 static float epTvJanela(void) { float h = ftv_viva_altura(&epv, nLinhas()); return h < 1.0f ? EP_VAZIO : h < EPT_JANELA ? h : EPT_JANELA; }
 static float epTvAltura(void) {
@@ -13,7 +13,7 @@ static float epTvAltura(void) {
 }
 static void epTvLinha(int i, const CatItem *ci, GfxRect r, float f, float topo, float base, int ptr, float a) {
   const CatEp *ep = epLinha(i);
-  float F, cur, com, forca;
+  float F, luz, cur, com, forca;
   int atual, visto, travQuem[8], travN = 0, travado;
   char num[48], b[200], dur[32];
   const char *arte, *nome;
@@ -23,7 +23,7 @@ static void epTvLinha(int i, const CatItem *ci, GfxRect r, float f, float topo, 
   travado = ci && ci->imdb[0] && travaui_segura(ci->imdb, titulo, ep->temporada, ep->episodio, travQuem, &travN);
   if (ptr) { float t = r.y < topo ? topo : r.y, z = r.y + r.h > base ? base : r.y + r.h; if (z > t) ponteiro_alvo(r.x, t, r.w, z - t, ponteiroEpLinha, NULL, i, 0); }
   ftv_viva_textos(f, &cur, &com);
-  F = ftv_viva_luz(r, f, a);
+  luz = anim_clamp(epvLuz.x, 0, 1); F = anim_clamp(f, 0, 1); ftv_viva_luz(r, F * luz, a);
   forca = grupo == 1 && ajustes_player_foco == 2 ? 0.62f + 0.38f * F : 1.0f;   // Discreto: as outras recuam
   snprintf(num, sizeof num, "%d", ep->episodio);
   { char n2[48]; snprintf(n2, sizeof n2, i18n("Episódio %d"), ep->episodio); snprintf(b, sizeof b, "%s", n2); }
@@ -52,7 +52,7 @@ static void epTvLinha(int i, const CatItem *ci, GfxRect r, float f, float topo, 
   }
   if (com > 0.01f) {
     float x = r.x + 322, w = r.w - 322 - 22, y = r.y + 34 + 14 * (1 - com), q = a * com, h; char t1[24], t2[24];
-    PLRUI_SOBRE_FOCO(1);
+    PLRUI_SOBRE_FOCO(luz > .5f);
     gfx_opacidade_grupo = plruiSobre_.opac;   // so a tinta: quem cresce aqui e a propria linha
     desc_duracao_txt(ep->duracao, dur, sizeof dur);
     if (atual && player_duracao_seg() > 1.0) { plrui_tempo(t1, sizeof t1, player_posicao_seg()); plrui_tempo(t2, sizeof t2, player_duracao_seg()); snprintf(b, sizeof b, "E%d \xc2\xb7 %s / %s", ep->episodio, t1, t2); }
@@ -77,7 +77,8 @@ static void epTvCorpo(GfxRect c, float a) {
   { GfxRect s = { X + 28, c.y + 12, 704, 60 };
     ftv_abas(s, rot, ns, sel, &epvAba, grupo == 0, dt, a);
     if (ptr) for (i = 0; i < ns; i++) { ponteiro_alvo(s.x + s.w / ns * i, s.y, s.w / ns, s.h, NULL, ponteiroEpTemporada, ini + i, 0); ponteiro_alvo_segurar(ponteiroEpTemporada); } }
-  ftv_viva_passo(&epv, titulo * 1000 + temporada, n, grupo == 1 ? foco : -1, jan);
+  ftv_viva_passo(&epv, titulo * 1000 + temporada, n, foco < n ? foco : n - 1, jan);
+  ftv_foco(&epvLuz, grupo == 1, dt);
   { GfxRecorteAnt rec = gfx_recorte_dentro(c.x, topo - 2, c.w, jan + 4);
     for (int pass = 0; pass < 2; pass++) for (i = 0; i < n && i < FTV_LV_MAX; i++) {   // a que cresce por cima
       float h, y; int viva = epv.f[i] > 0.02f;

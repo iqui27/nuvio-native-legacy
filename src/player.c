@@ -5431,6 +5431,8 @@ static void corpoNeste(GfxRect r, float a, void *u) {
 // O QUE EU PERDI? (pesquisa 4.3): cartao da ilha com o resumo ate o minuto
 // atual, feito pelo Gemini a partir da legenda ativa (perdi.h). So o texto que
 // JA passou sai do aparelho; a chave e a do usuario (Ajustes).
+static int osdNovo(void);
+static void mtvAbriu(void);
 static int perdiAberto, perdiModo, perdiT, perdiE;
 static int cenasAberto, pedCenasExec;
 static void alternarTocando(void);
@@ -5593,6 +5595,7 @@ static void perdiAbrir(void) {
   }
   perdifio_cancelar();
   perdiAberto = 1; perdiId = 0; perdiTexto[0] = 0;
+  mtvAbriu();
   perdiCartaoSessao = perdiSessao; perdiT = epT; perdiE = epE;
   snprintf(perdiImdb, sizeof perdiImdb, "%s", c ? c->imdb : "");
   snprintf(perdiAte, sizeof perdiAte, "%ld:%02ld:%02ld", s / 3600, (s / 60) % 60, s % 60);
@@ -5602,14 +5605,16 @@ static void perdiAbrir(void) {
          perdiModo, falasDoc, video_legenda_atual() >= 0, falasHist, perdiHist.n);
   fflush(stdout);
   if (trecho && (perdiModo == PERDI_MODO_PEDIR_DOC || perdiModo == PERDI_MODO_PEDIR_HIST)) {
-    corpo = perdi_pedido(c ? c->titulo : "", ep, posSeg, idioma_bcp47(ajustes_idioma()), trecho);
+    corpo = (osdNovo() ? perdi_pedido_momentos : perdi_pedido)(c ? c->titulo : "", ep, posSeg, idioma_bcp47(ajustes_idioma()), trecho);
+#ifdef NV_PLAYER_DEBUG
+    if (!getenv("NUVIO_TESTE_PERDI"))   // resumo de exemplo: nada sai do aparelho
+#endif
     perdiId = perdifio_pedir(ajustes_perdi_chave(), corpo);
   }
   free(trecho);
   legenda_documento_liberar(doc);
 }
 
-static int osdNovo(void);
 static void osdnVeus(float a);
 static void osdnTrilhoPausa(Uint32 agora, float a);
 typedef struct { int id, habilitada; } PlrAcao;
@@ -6871,7 +6876,7 @@ static int ativarAcaoInterna(int i, int repetiu) {
     case PLR_OPTIONS: if (repetiu) return 0; opcoesAbrir(1, 0); break;
     case PLR_JUNTOS: juntosui_abrir_convidar_player(); break;
     case PLR_FONTES: pedFontes = 1; break;
-    case PLR_NESTE: if (!ehCanal() && epT >= 0 && epE > 0) { nesteAberto = 1; nesteT = epT; nesteE = epE; } break;
+    case PLR_NESTE: if (!ehCanal() && epT >= 0 && epE > 0) { nesteAberto = 1; nesteT = epT; nesteE = epE; mtvAbriu(); } break;
     case PLR_MARCAR: if (!repetiu) pedMarcarCena = 1; break;
     case PLR_PERDI: perdiAbrir(); break;
     case PLR_EPISODIOS:
@@ -6936,6 +6941,7 @@ static void cenasAbrirLista(void) {
   perdiFechar();
   nesteAberto = 0;
   cenasAberto = 1;
+  mtvAbriu();
   pedCenasExec = 0;
   cenasSel = 0;
   cenasAcao = 0;
@@ -7086,6 +7092,7 @@ static void corpoCenas(GfxRect r, float a, void *u) {
     const char *dk[2] = { "OK", "Voltar" }, *dr[2] = { "Ir para", "Fechar" };
     plrui_dicas_video(dk, dr, 2, x + w, yd + 14.0f, 1, a * 0.95f); }
 }
+#include "player_momentos_tv.inc"
 void player_juntos_pausar(int pausado) {
   if (!aberto || !comVideo) return;
   tocando = !pausado;
@@ -7241,6 +7248,7 @@ void player_evento(const SDL_Event *e) {
   // Left/Right - never has it reappear under their hands and take the controls
   // away. Called before any handler returns.
   pausao_activity();
+  if (mtvTecla(e)) return;
   if (nesteAberto) { nesteAberto = 0; return; }
   if (perdiAberto) { perdiFechar(); return; }
   if (cenasAberto) {
@@ -8691,8 +8699,11 @@ void player_atualizar(float dt, Uint32 agora) {
   // subiria invisivel, atras dela.
   if (pedCenasExec) {
     pedCenasExec = 0;
-    if (cenasAberto) cenasAcaoExecutar(cenasSel, cenasAcao);
+    if (cenasAberto && mtvLigado() && cenasSel >= cenasDoTituloAtual(NULL, 0)) cenasTvMarcar();
+    else if (cenasAberto) cenasAcaoExecutar(cenasSel, cenasAcao);
   }
+  if (pedPerdiOk) { pedPerdiOk = 0; if (perdiAberto && mtvLigado()) perdiTvOk(); }
+  mtvSoltarQuadros();
   {
     int podeSubir =
                    // `!scrubbing`: durante o avanco o video fica pausado por
@@ -10959,6 +10970,7 @@ void player_desenhar(Uint32 agora) {
     pd.w = 640.0f;
     pd.h = (nst == NESTE_PRONTO && nel.n > 0) ? (36.0f + 34.0f * (float)nel.n) : 76.0f;
     pd.corpo = corpoNeste;
+    if (mtvLigado()) mtvPedido(&pd, mtvTitulo("Neste episódio", linhaEp), nesteTvAltura(), corpoNesteTv);
     plrilha_pedir(&pd);
   }
   perdiColher();
@@ -10971,6 +10983,7 @@ void player_desenhar(Uint32 agora) {
     pd.direita = perdiAte;
     pd.semFim = 1; pd.aberta = 1; pd.video = 1;
     pd.w = PERDI_UI_W; pd.h = perdiAltura(); pd.corpo = corpoPerdi;
+    if (mtvLigado()) mtvPedido(&pd, mtvTitulo("O que eu perdi?", linhaEp), perdiTvAltura(), corpoPerdiTv);
     plrilha_pedir(&pd);
   }
   { const CatItem *cc = item();
@@ -10990,6 +11003,7 @@ void player_desenhar(Uint32 agora) {
       }
       pd.semFim = 1; pd.aberta = 1; pd.video = 1;
       pd.w = CENAS_UI_W; pd.h = cenasAltura(); pd.corpo = corpoCenas;
+      if (mtvLigado()) { char q[12]; snprintf(q, sizeof q, "%d", nc); mtvPedido(&pd, mtvTitulo("Cenas marcadas", q), cenasTvAltura(), corpoCenasTv); }
       plrilha_pedir(&pd);
     }
   }
@@ -11724,6 +11738,7 @@ static void opcoesExecutarItem(int id) {
     case OP_NESTE:
       modal21_p5_fechar(&opcoes.p5);
       if (aberto && !saindo) ativarAcaoInterna(PLR_NESTE, 0);
+      mtv.origem = id + 1;
       break;
     case OP_PERDI:
       modal21_p5_fechar(&opcoes.p5);
@@ -11736,6 +11751,7 @@ static void opcoesExecutarItem(int id) {
     case OP_CENAS:
       modal21_p5_fechar(&opcoes.p5);
       cenasAbrirLista();
+      mtv.origem = id + 1;
       break;
     case OP_ESTAT:
       if (estatvivo_aberto() || estatvivo_fixado()) {
