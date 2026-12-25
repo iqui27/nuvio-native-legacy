@@ -17,6 +17,8 @@
 // Weak fallback so isolated mpv smoke tests link without juntos.c.
 __attribute__((weak)) int juntos_precarregando(void) { return 0; }
 
+int video_tv_dts(void) { return 0; }   // so o webOS pergunta a TV sobre DTS (video.c)
+
 static mpv_handle *player;
 static mpv_render_context *renderer;
 static GLuint texture, framebuffer;

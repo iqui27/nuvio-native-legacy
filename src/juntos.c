@@ -713,6 +713,7 @@ static void resposta(Resp *r) {
     }
     case OP_CONVIDAR:
       printf("[juntos] invite: request completed status=%d\n", r->status);
+      if (!ok) juntosui_convite_falhou();
       break;
     case OP_CONVITES:
       buscandoConvites = 0;
@@ -814,7 +815,7 @@ static void websocket(Uint32 agora) {
     fecharWs();
     if (cod == 4100) return;   // aceito: JSV_ACEITO ja pediu bilhete novo
     if (cod == 4403 || cod == 4409 || cod == 4410 || cod == 4404) {
-      juntosui_erro(cod == 4409 ? "cheia" : cod == 4410 ? "fim" : cod == 4404 ? "sem_sala" : "recusado");
+      juntosui_erro(cod == 4409 ? "cheia" : cod == 4410 ? "fim" : cod == 4404 ? "sem_sala" : motor.temSala ? "removido" : "recusado");
       zerar();
       return;
     }

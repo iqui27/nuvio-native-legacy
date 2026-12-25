@@ -22,6 +22,7 @@
 #include "detrotulo.h"
 #include "detmais.h"
 #include "dethero.h"
+#include "movfoco.h"
 #include "gfx.h"
 #include "rewatchui.h"
 #include "trailer.h"
@@ -514,6 +515,7 @@ static void markFichaFechada(void) {
 }
 
 int main(void) {
+  movfoco_ligado = 0;   // o hero srj7l; o CB-01 e o movimento novo saem em tests/plateia_shot.c
   const char *dir = getenv("NUVIO_DADOS");
   if (!dir || !dir[0]) return 2;
   dados_iniciar(dir);

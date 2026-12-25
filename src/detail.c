@@ -80,6 +80,7 @@ static TituloTempo detalheTempo;
 #include "text.h"
 #include "tex_cache.h"
 #include "focus.h"
+#include "movfoco.h"
 #include "anim.h"
 #include "trailercinema.h"
 #include "revela.h"
@@ -485,6 +486,7 @@ static int rolagemAba = -1;          // aba aberta pelos chips de About
 static int rolagemReacao = -1;       // -1: cartão de nota; demais: ação da fileira
 static Foco foco;
 static float animFoco[N_SECOES][N_ITENS];
+static MovFoco heroMov;             // o movimento da linha de acoes do hero (movfoco.h)
 // Lower-section readers share the row focus/scroll springs.
 static int lowerList, lowerCursor, studioBrowse;
 static float lowerEnter, lowerScroll, lowerScrollVel, lowerTarget;
@@ -3507,6 +3509,8 @@ static void maisDisponiveis(int d[DMAIS_N]) {
     // Sense/Farol: o comparativo de gosto sai do menu da prancha (NLM7t) —
     // "More like this" e o Explorar, nao o Compare do Farol.
     d[DMAIS_COMPARAR] = 0;
+    // CB-01: Assistir Juntos esta na linha de acoes; o Trailer desce para ca.
+    if (movfoco_ligado && temJuntos()) { d[DMAIS_TRAILER] = temTrailer(); d[DMAIS_JUNTOS] = 0; }
   }
 }
 static int temMais(void) {
@@ -3808,6 +3812,7 @@ static int heroSpecAcao(int acao) {
   switch (acao) {
     case ACAO_LISTA:     return DET_HERO_SALVAR;
     case ACAO_ASSISTIDO: return DET_HERO_ASSISTIDO;
+    case ACAO_JUNTOS:    // a mesma vaga
     case ACAO_TRAILER:   return DET_HERO_TRAILER;
     case ACAO_NOTA:      return DET_HERO_NOTA;
     case ACAO_MAIS:      return DET_HERO_MAIS;
@@ -3830,7 +3835,8 @@ static int heroSpecLinha(int *v) {
   v[n++] = ACAO_PRIMARIO;
   v[n++] = ACAO_LISTA;
   if (alvo) v[n++] = ACAO_ASSISTIDO;
-  if (temTrailer()) v[n++] = ACAO_TRAILER;
+  if (movfoco_ligado && temJuntos()) v[n++] = ACAO_JUNTOS;      // CB-01: no lugar do Trailer, que vai ao menu
+  else if (temTrailer()) v[n++] = ACAO_TRAILER;
   // Rate existe sempre: com episodio elegivel mira o episodio; sem ele mira a
   // serie (filme mira o filme). Nao ha controle separado para a serie quando
   // ha episodio — o alvo e um so por desenho do dono do lote.
@@ -4355,6 +4361,13 @@ static void heroSpecAgir(int acao, const HeroAlvo *alvoGesto) {
   ci = cat_item(idx);
   const HeroAlvo *a = alvoGesto && alvoGesto->tem ? alvoGesto : (heroSpecAlvo(&agora), &agora);
   int serie = a->tem && !strcmp(a->tipo, "series");
+  if (acao == ACAO_JUNTOS) {
+    int t0 = 0, e0 = 0, de = 0;
+    trailer_fechar();
+    if (ehSerie()) episodioAlvo(&t0, &e0, &de);
+    juntosui_abrir_folha(idx, t0, e0);
+    return;
+  }
   if (acao == ACAO_LISTA) pedMarcar = 1;
   else if (acao == ACAO_ASSISTIDO) {
     // Serie: o circular diz "Mark S2:E2 as watched" e marca SO esse episodio
@@ -5173,6 +5186,7 @@ static void detail_evento_(const SDL_Event *e) {
     // Esquerda no primario pede o menu lateral; Baixo entra nas secoes.
     focoVersao = 0; focoTrava = 0; focoServidor = -1; focoAmigos = 0;
     if (faroldetalhe_focado()) faroldetalhe_focar(0);
+    if (k == SDLK_RIGHT && botao >= nBotoes() - 1 && !e->key.repeat) movfoco_borda(&heroMov, 1);
     if (k == SDLK_UP) { if (!e->key.repeat && detail_relogio_navegavel()) pediuRelogio = 1; return; }
     if (k == SDLK_RIGHT) { botao = det_mover(botao, nBotoes(), 1); return; }
     if (k == SDLK_LEFT) {
@@ -7347,6 +7361,7 @@ void detail_shot_etiqueta_assistido(char *dst, size_t n) { heroSpecEtiquetaAssis
 #endif
 // O HERO [spec] (srj7l..rMVS2): monta o DetHeroDados do titulo aberto e
 // desenha pela mesma funcao que o harness das pranchas usa.
+static int heroSoTexto, heroTemProg;   // detail_hero_sala
 static void heroSpec(float a, float desloc) {
   const CatItem *ci = cat_item(idx);
   DetHeroDados d;
@@ -7427,6 +7442,7 @@ static void heroSpec(float a, float desloc) {
   snprintf(etqTr, sizeof etqTr, "%s",
            extras_n_trailers() > 0 && extras_trailer_nome(0)[0] ? extras_trailer_nome(0) : i18n("Trailer"));
   d.etiqueta[DET_HERO_TRAILER] = etqTr;
+  if (movfoco_ligado && temJuntos()) { d.juntos = 1; d.etiqueta[DET_HERO_TRAILER] = i18n("Assistir Juntos"); }
   d.etiqueta[DET_HERO_NOTA] = i18n(ehSerie() ? "Avaliar o episódio de hoje" : "Avaliar");
   d.etiqueta[DET_HERO_MAIS] = i18n("Mais opções");
   // Progresso: "S2:E2 · The Afterhours · 22m left" e o trilho.
@@ -7458,6 +7474,18 @@ static void heroSpec(float a, float desloc) {
   }
   d.progresso = prog;
   d.sinopse = sinopseDe(idx);
+  // CB-01: o episodio e o que falta, separados; e o que ha ao descer.
+  static char resta2[64], kick2[200];
+  resta2[0] = kick2[0] = 0;
+  if (prog[0]) {
+    int rm = heroSpecRestanteMin();
+    if (rm > 0 && rm < 60) snprintf(resta2, sizeof resta2, i18n("%d min restantes"), rm);
+    else if (rm >= 60) snprintf(resta2, sizeof resta2, i18n("%dh %dmin Restantes"), rm / 60, rm % 60);
+    heroSpecKicker(kick2, sizeof kick2);
+    if (!kick2[0]) snprintf(kick2, sizeof kick2, "%s", tituloDe(idx));
+    d.progEp = kick2; d.progResta = resta2;
+  }
+  if (nivel == 0 && ehSerie() && secaoPresente(SEC_EPISODIOS)) d.abaixo = i18n("Episódios");
   d.vitrine = estiloVitrine();
   // Com um overlay do hero aberto (nota, confirmacao, ficha) o foco mora nele:
   // a linha fica em repouso e sem etiqueta (BExHu, vcR3S, NjJ50).
@@ -7466,6 +7494,25 @@ static void heroSpec(float a, float desloc) {
     for (b = 0; b < n; b++)
       d.foco[heroSpecAcao(acaoEm(b))] = focoBotao(b, nivel == 0 && !relogio && botao == b);
     d.focoEtiqueta = nivel == 0 && !relogio ? heroSpecAcao(acaoEm(botao)) : -1; }
+  heroTemProg = prog[0] != 0;
+  if (heroSoTexto) { d.soTexto = 1; d.sinopse = NULL; dethero_desenhar(&d, a, NULL); return; }
+  // O FOCO LEVANTA O BOTAO (movfoco.h): por acao, nao por indice, para o
+  // trailer que chega depois nao fazer a linha pular.
+  static struct DetHeroPose heroPose[DET_HERO_N];
+  static float etqVis[DET_HERO_N], etqV[DET_HERO_N];
+  { static Uint32 antes;
+    Uint32 ag = SDL_GetTicks();
+    float dt = antes ? anim_clamp((float)(Uint32)(ag - antes) * 0.001f, 0.0f, 0.05f) : 0.0f;
+    antes = ag;
+    movfoco_passo(&heroMov, d.focoEtiqueta, okDesceEm != 0 && nivel == 0 && !okBloqueadoEntrada, dt);
+    for (b = 0; b < DET_HERO_N; b++) {
+      MovPose p = movfoco_pose(&heroMov, b, b == DET_HERO_CONTINUAR ? MOVF_BOTAO : MOVF_CIRCULO);
+      heroPose[b].s = p.s; heroPose[b].dx = p.dx; heroPose[b].dy = p.dy;
+      heroPose[b].idade = heroMov.idade[b]; heroPose[b].k = heroMov.k[b];
+      etqVis[b] = mov_mola_assenta(&etqV[b], etqVis[b], b == d.focoEtiqueta ? 1.0f : 0.0f, dt,
+                                   b == d.focoEtiqueta ? 18.0f : 26.0f, 1.0f);
+    }
+    if (movfoco_ligado) { d.pose = heroPose; d.etqVis = etqVis; } }
   d.maisOculto = detmais_visivel() >= .003f;
   { int move = desloc != 0.0f && !gfx_transformado();
     if (move) gfx_transformar(0, 0, 1, 0, desloc);
@@ -7487,6 +7534,18 @@ static void heroSpec(float a, float desloc) {
       GfxRect r = heroSpecSaida.botao[heroSpecAcao(acaoEm(b))];
       if (r.w > 0.0f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroDetalhe, NULL, -1, b);
     }
+}
+// A SALA NASCE NA PAGINA DO TITULO (juntosplateia.inc): o mesmo logo, a mesma
+// linha e o mesmo progresso, no mesmo pixel. 0 = a pagina nao e deste titulo
+// (convidado, outra tela); 1 = desenhou; 2 = desenhou com o progresso.
+int detail_hero_sala(const char *imdb, float a) {
+  const CatItem *ci = aberto ? cat_item(idx) : NULL;
+  size_t n = ci ? strlen(ci->imdb) : 0;
+  if (!ci || !n || !imdb || strncmp(ci->imdb, imdb, n) || (imdb[n] && imdb[n] != ':') || !heroSpecAtivo() || estiloVitrine()) return 0;
+  heroSoTexto = 1;
+  heroSpec(a, 0.0f);
+  heroSoTexto = 0;
+  return heroTemProg ? 2 : 1;
 }
 // Os overlays do hero [spec], por cima de tudo da pagina.
 static void heroSpecOverlays(void) {

@@ -31,6 +31,11 @@ BIN="${NUVIO_MAC_BIN:-${TMPDIR:-/tmp}/nuvio-native-legacy-mac}"
 # NUVIO_RUST_MKVCORE=0 volta ao caminho C.
 FLAGS="-O1 -g $ENV_D -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -Wno-deprecated-declarations"
 RUST_A=""
+# NUVIO_MAC_VIDEO=1: a UI de TV com video de verdade (libmpv do Homebrew), para
+# testar o que so existe com o filme andando (Assistir juntos). Sem isso o Mac
+# nao toca nada: os cotos de video.c.
+MPV_L=""
+if [ "${NUVIO_MAC_VIDEO:-0}" = 1 ]; then FLAGS="$FLAGS -DNV_DESKTOP_MPV"; MPV_L="-lmpv -framework QuartzCore"; fi
 if [ "${NUVIO_RUST_MKVCORE:-1}" = 1 ]; then FLAGS="$FLAGS -DNV_RUST_MKVCORE"; RUST_A=$(tools/rust-mkvcore.sh); fi
 # Mesmo construtor de objetos da TV: so recompila o .c alterado e quem inclui o
 # header alterado. Flags/compilador diferentes = pasta de objetos diferente.
@@ -42,6 +47,6 @@ make -s -f tools/native-objects.mk -j "$(getconf _NPROCESSORS_ONLN)" CC=cc OBJDI
   SOURCES="${SRC[*]}" NATIVE_FLAGS="${FLAGS//\$/\$\$}"
 OBJ=("${SRC[@]/%.c/.o}")
 cc "${OBJ[@]/#/$O/}" -o "$BIN" ${RUST_A:+"$RUST_A"} \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL
+  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL $MPV_L
 [ -n "$NUVIO_MAC_SO_COMPILAR" ] && exit 0
 exec "$BIN" "$(pwd)/deploy/app/art" "$@"

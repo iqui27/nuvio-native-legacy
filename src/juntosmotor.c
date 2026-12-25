@@ -198,7 +198,8 @@ void jsm_receber(JsMotor *m, const char *json, double agora) {
     case JSM_AVISO: evento(m, JSV_AVISO, g.k, g.quem, g.nome[0] ? g.nome : nomeDe(m, g.quem), g.prazo); break;
     case JSM_REACAO: evento(m, JSV_REACAO, g.k, g.quem, nomeDe(m, g.quem), 0); break;
     case JSM_FRASE: evento(m, JSV_FRASE, g.k, g.quem, nomeDe(m, g.quem), 0); break;
-    case JSM_CHAT: evento(m, JSV_CHAT, NULL, g.quem, g.txt, 0); break;
+    case JSM_DIGITANDO: evento(m, JSV_DIGITANDO, NULL, g.quem, NULL, 0); break;
+    case JSM_CHAT: evento(m, JSV_CHAT, NULL, g.quem, g.txt, g.tv); break;
     case JSM_PEDIDO: {
       JsEvento *e;
       evento(m, JSV_PEDIDO, NULL, g.quem, g.av, 0);
@@ -409,6 +410,17 @@ static int simples(JsMotor *m, const char *t, const char *k) {
 }
 int jsm_reacao(JsMotor *m, const char *k) { return simples(m, "reacao", k); }
 int jsm_frase(JsMotor *m, const char *k) { return simples(m, "frase", k); }
+int jsm_quem(JsMotor *m, const char *op, const char *quem) {
+  char b[320];
+  if (!jsm_sou_anfitriao(m)) return 0;
+  return jsp_quem(b, sizeof b, op, quem) > 0 ? mandar(m, b) : -1;
+}
+int jsm_digitando(JsMotor *m) { return !m->sala.chatTv ? 0 : mandar(m, "{\"t\":\"digitando\"}"); }
+int jsm_chat(JsMotor *m, const char *txt) {
+  char b[960];
+  if (!m->sala.chatTv) return 0;
+  return jsp_chat(b, sizeof b, txt) > 0 ? mandar(m, b) : -1;
+}
 int jsm_pedir_pausa(JsMotor *m) { return simples(m, "pedir", "pausa"); }
 int jsm_aceitar(JsMotor *m, const char *quem, int ok) {
   char b[300];

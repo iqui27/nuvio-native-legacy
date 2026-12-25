@@ -202,6 +202,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "enquete.h"
 #include "juntos.h"
 #include "juntosui.h"
+#include "movfoco.h"
 #include "recintro.h"
 #include "atualizacao.h"
 #include "pipintro.h"
@@ -1329,7 +1330,7 @@ static void voltarAoPainel(void) {
     spainel_voltar_titulo();
   }
 }
-#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE) || defined(__APPLE__)
 static int uiPreview;
 #endif
 static int sair = 0;
@@ -5216,7 +5217,7 @@ static char   zapDe[80], zapPara[80];
 
 // Conta e perfil escolhidos (ou o preview de interface, que nao tem conta).
 static int mnAppPronto(void) {
-#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE) || defined(__APPLE__)
   if (uiPreview) return 1;   // uiPreview so existe no desktop
 #endif
   return (login_concluido() || login_convidado_concluido() || sessao_convidado()) && perfilsel_concluido();
@@ -5731,7 +5732,7 @@ static void perfilAbrirSessao(int antes) {
   homeestado_iniciar();
   cat_cache_substituido();
   cat_ler_cache(perfilDirArte);
-#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE) || defined(__APPLE__)
   // A troca de perfil limpa o catálogo. Sem descoberta no preview, use os
   // dados do pacote quando não houver cache com fileiras para este perfil.
   if (uiPreview && cat_n_fileiras() == 0) {
@@ -5816,6 +5817,7 @@ static void dicaComparar(const char *imdb) {
 
 int app_iniciar(const char *dirArte) {
   aioui_arte(dirArte);
+  juntosui_arte(dirArte);
   esportesui_recursos(dirArte);
   if (stream_foco_demorado != fonteEmFoco) focoAnterior = stream_foco_demorado;
   stream_foco_demorado = fonteEmFoco;   // the early TorBox lookup (tbabrir.h)
@@ -5831,7 +5833,7 @@ int app_iniciar(const char *dirArte) {
   perfis_ao_abrir_sessao(perfilEncerrarSessao);
   cat_cache_perfis(1);
   snprintf(perfilDirArte, sizeof perfilDirArte, "%s", dirArte ? dirArte : "");
-#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE) || defined(__APPLE__)
   const char *preview = getenv("NUVIO_UI_PREVIEW");
   uiPreview = preview && !strcmp(preview, "1");
 #endif
@@ -5945,7 +5947,7 @@ int app_iniciar(const char *dirArte) {
   perfis_lembrar_ultimo_configurar(ajustes_lembrar_perfil());
   // Sem conta, o app abre no login. Com sessao gravada ele nem passa por ela —
   // pedir o codigo de novo a cada arranque seria o mesmo que nao ter gravado.
-#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE) || defined(__APPLE__)
   if (uiPreview) {
     tela = TELA_HOME;
     perfilAntes = perfis_ativo();
@@ -6607,6 +6609,13 @@ void app_evento(const SDL_Event *e) {
       musicaui_evento(e); return;
     }
   }
+  // Um campo de texto do Assistir Juntos: a letra e do campo antes de qualquer
+  // atalho do teclado (M, S, i...).
+  if (juntosui_digitando() && (e->type == SDL_TEXTINPUT || (e->type == SDL_KEYDOWN &&
+      !(e->key.keysym.mod & (KMOD_GUI | KMOD_CTRL)) &&
+      ((e->key.keysym.sym >= 32 && e->key.keysym.sym < 127) || e->key.keysym.sym == SDLK_BACKSPACE)))) {
+    if (juntosui_evento_sdl(e)) return;
+  }
   static int backRetido;
   static Uint32 backUltimo;
   // Guard before any sheet/panel consumes Back. Flagged repeats are always held;
@@ -6620,6 +6629,16 @@ void app_evento(const SDL_Event *e) {
       backUltimo = agora;
       if (retido) return;
     }
+  }
+  // PROTOTIPO (movfoco.h): M compara o movimento novo com o de antes na pagina
+  // do titulo e na sala. Sai antes de qualquer integracao.
+  if (e->type == SDL_KEYDOWN && !e->key.repeat && e->key.keysym.sym == SDLK_m &&
+      !player_aberto() && !teclado_aberto() && (detail_aberto() || juntosui_aberta())) {
+    movfoco_ligado = !movfoco_ligado;
+    ilha_avisar("movimento", ILHA_INFO, movfoco_ligado ? "aj_sparkles" : "aj_minus",
+                movfoco_ligado ? "Assistir juntos novo" : "Assistir juntos de antes", 1500u, 0);
+    printf("[movimento] %s\n", movfoco_ligado ? "novo" : "antes");
+    return;
   }
   // Measurement anchors: only with perf enabled and an authenticated profile.
   // D-pad scrolling still follows the real screen handlers.
@@ -8766,7 +8785,7 @@ static void rotearDetalhe(void) {
           esperaFoco = SDL_GetTicks() - pendDesde < 1200u;
         } }
       if (
-#ifdef NV_DESKTOP_UI
+#if defined(NV_DESKTOP_UI) || defined(__APPLE__)
           !uiPreview &&
 #endif
           detail_ciclo() && !cwEspera && !player_visivel() && aguardandoFonte != 2 && ci && ci->imdb[0] && !esperaFoco &&
@@ -9341,7 +9360,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // unica saida honesta. Continuar na home mostraria o catalogo de exemplo do
   // pacote como se fosse o da pessoa.
   if (!sessao_logada() && !sessao_convidado()
-#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE) || defined(__APPLE__)
       && !uiPreview
 #endif
      ) {
@@ -12158,6 +12177,7 @@ static void desenharTelas(Uint32 agora) {
 #endif
     central_desenhar(agora);
     if (!registro_aberto() && addonguia_aberto()) { ponteiro_camada(); addonguia_desenhar(); }
+    juntosui_veu_falas();
     plrilha_desenhar(agora);
     playinfo_draw(agora);
     if (episodios_aberto() && sinopse_aberta()) sinopse_desenhar();
@@ -12513,7 +12533,7 @@ void app_desenhar(Uint32 agora) {
   } else ilha_atividade_detalhes(NULL, NULL);
   if (guia_atualizando_lista()) ilha_atividade(i18n("Atualizando a lista de canais…"), -1.0f);
   if (!registro_aberto() && !player_aberto() && (sessao_logada()
-#if defined(NV_DESKTOP_UI) || defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+#if defined(NV_DESKTOP_UI) || defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE) || defined(__APPLE__)
       || uiPreview
 #endif
       ) && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {

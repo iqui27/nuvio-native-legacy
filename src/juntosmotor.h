@@ -42,7 +42,8 @@ typedef enum {
   JSV_ACAO,          // alguem agiu: k = op (play pausa seek proximo comecar esperar prazo pronto), quem = autor, n = delta s
   JSV_AVISO,         // k = entrou voltou ausente saiu anfitriao esperando seguindo; quem; n = prazo
   JSV_REACAO, JSV_FRASE,   // k, quem
-  JSV_CHAT,          // quem, txt
+  JSV_CHAT,          // quem, txt, n = 1 digitado na TV
+  JSV_DIGITANDO,     // quem
   JSV_PEDIDO,        // entrada por codigo: quem, nome, txt = avatar (so o anfitriao recebe)
   JSV_PEDIR_PAUSA,   // quem
   JSV_RECUSADO,      // k = so_anfitriao | velho | rapido | anfitriao ; quem = anfitriao
@@ -117,6 +118,9 @@ int jsm_cmd(JsMotor *m, const char *op, double pos, const char *ep, double agora
 int jsm_seek_rajada(JsMotor *m, double pos, double agora);
 int jsm_reacao(JsMotor *m, const char *k);
 int jsm_frase(JsMotor *m, const char *k);
+int jsm_quem(JsMotor *m, const char *op, const char *quem);   // anfitriao | remover
+int jsm_digitando(JsMotor *m);
+int jsm_chat(JsMotor *m, const char *txt);
 int jsm_pedir_pausa(JsMotor *m);
 int jsm_aceitar(JsMotor *m, const char *quem, int ok);
 int jsm_controle(JsMotor *m, int soAnfitriao);

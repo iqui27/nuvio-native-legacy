@@ -19,6 +19,9 @@
 #include "gfx.h"
 #include "detrotulo.h"
 
+// Escala e deslocamento de cada botao no desenho (movfoco.h).
+struct DetHeroPose { float s, dx, dy, idade, k; };
+
 typedef struct {
   GLuint logo;            // 0 = sem logo: o titulo em $txt-hero no lugar (rMVS2)
   float logoAspecto;      // largura / altura da arte do logo
@@ -36,6 +39,12 @@ typedef struct {
                           // no primario; a largura entra na medida da linha
   const char *sinopse;    // texto do provedor (nao traduz); NULL = sem bloco
   float foco[DET_HERO_N]; // 0..1, quanto cada acao esta em foco (anima)
+  const struct DetHeroPose *pose;  // [DET_HERO_N]; NULL = sem movimento (movfoco.h)
+  const float *etqVis;    // [DET_HERO_N] 0..1, a troca da etiqueta; NULL = direto
+  int juntos;             // a vaga do Trailer e do Assistir Juntos (CB-01)
+  const char *progEp, *progResta;   // CB-01: o episodio a esquerda, o que falta a direita
+  const char *abaixo;     // CB-01: o que ha descendo ("Episodios")
+  int soTexto;            // 1 = so logo, meta e progresso (a sala desenha as acoes dela)
   int focoEtiqueta;       // DET_HERO_* cuja etiqueta aparece; -1 = nenhuma
   int maisOculto;         // a ilha More nasceu do circular: ele nao se desenha
   int vitrine;            // SHOWCASE (pWA1G): coluna ancorada no topo (x 96,

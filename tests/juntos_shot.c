@@ -18,6 +18,7 @@
 #include "ilhasinais.h"
 #include "central.h"
 #include "juntosui.h"
+#include "movfoco.h"
 #include "detail.h"
 #include "avisodisp.h"
 #include "salvospainel.h"
@@ -140,6 +141,7 @@ int main(int argc, char **argv) {
   char aj[700];
   FILE *f;
   base = argc > 1 ? argv[1] : "/tmp/nuvio-juntos";
+  movfoco_ligado = 0;   // a interface de antes; a nova e tests/plateia_shot.c
   snprintf(aj, sizeof aj, "%s/ajustes.txt", dir);
   transitionsOnly = argc > 2 && !strcmp(argv[2], "--transitions");
   flowOnly = transitionsOnly || (argc > 2 && !strcmp(argv[2], "--flow"));

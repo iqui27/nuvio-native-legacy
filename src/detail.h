@@ -491,4 +491,5 @@ void detail_evento(const SDL_Event *e);
 void detail_atualizar(float dt, Uint32 agora);
 void detail_desenhar(Uint32 agora);   // desenhe DEPOIS da home: ele cobre
 
+int detail_hero_sala(const char *imdb, float a);   // logo, meta e progresso do titulo aberto (juntosplateia.inc)
 #endif

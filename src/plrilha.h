@@ -52,6 +52,14 @@ typedef struct {
   void (*ponteiroOk)(int a, int b);
   float insetEsq;           // recuo esquerdo do cabecalho do corpo (o titulo); 0 = 28
   int semSombra;            // 1 = material sem a sombra caida (Fontes)
+  // CONTEUDO PROPRIO NA PILULA (sem corpo): `linha` desenha em (x, y, linhaW, 64), antes da
+  // hora. A largura pode mudar a cada quadro: a pilula acompanha com a mola.
+  PlrIlhaCorpo linha;
+  float linhaW;
+  // CABECALHO IGUAL AO DA PILULA: a hora e o avatar ficam onde ja estavam, o
+  // texto vira o titulo a esquerda, sem fio. E a mola da folha do Assistir juntos.
+  int cabecalhoPilula;
+  PlrIlhaCorpo cab;         // desenha o cabecalho no lugar de `texto` (o campo de escrever)
   int tituloLeve;           // 1 = titulo delicado (PLR_TIT_*): Medium um degrau abaixo, cinza polido
 } PlrIlhaPedido;
 

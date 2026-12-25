@@ -238,6 +238,24 @@ void gfx_transformar(float ox, float oy, float s, float dx, float dy) {
 }
 void gfx_sem_transformar(void) { gfxTr.on = 0; }
 int gfx_transformado(void) { return gfxTr.on; }
+GfxTransforma gfx_transforma_ler(void) {
+  GfxTransforma t = { gfxTr.on, gfxTr.ox, gfxTr.oy, gfxTr.s, gfxTr.dx, gfxTr.dy };
+  return t;
+}
+void gfx_transforma_por(GfxTransforma t) {
+  gfxTr.on = t.on; gfxTr.ox = t.ox; gfxTr.oy = t.oy; gfxTr.s = t.s; gfxTr.dx = t.dx; gfxTr.dy = t.dy;
+}
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  // x' = tx + s*x por dentro; X = ox + (x' - ox)*S + DX por fora. Com o centro
+  // em 0, o produto cabe na mesma forma: escala S*s e deslocamento direto.
+  float tx = cx - cx * s + dx, ty = cy - cy * s + dy;
+  if (gfxTr.on) {
+    tx = gfxTr.ox + (tx - gfxTr.ox) * gfxTr.s + gfxTr.dx;
+    ty = gfxTr.oy + (ty - gfxTr.oy) * gfxTr.s + gfxTr.dy;
+    s *= gfxTr.s;
+  }
+  gfx_transformar(0.0f, 0.0f, s, tx, ty);
+}
 // GIRO DE GRUPO (gfx_girar): cos, sin e o pivo em pixels do alvo. Identidade
 // = (1, 0, 0, 0). Aplicado no vertice, depois do fator da camada.
 static float giroLayout[3];          // angulo e pivo como quem chamou pediu

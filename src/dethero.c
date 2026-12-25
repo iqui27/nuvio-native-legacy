@@ -1,5 +1,6 @@
 // O hero [spec] da pagina do titulo e as pecas dos overlays — ver dethero.h.
 #include "dethero.h"
+#include "movfoco.h"
 #include "okgesto.h"
 // Desenha na camada de quem chama (o detalhe liga a escala de texto): a tela
 // e a da escala ATIVA, e a coluna se ancora na base dela (escala.h).
@@ -98,21 +99,38 @@ static float dy(void) { return NV_TELA_H - NV_TELA_BASE_H; }
 #define DHV_TRILHO_W  448.0f
 #define DHV_PISO      (DHV_TRILHO_Y + DH_TRILHO_H)
 static int vitrineAtiva = 0;
+// CB-01 (Fluxo 02, a prancha 1 do Fluxo 10): a coluna sobe, o progresso ocupa a
+// largura do texto e a sinopse fecha embaixo. So no hero padrao e com o
+// movimento novo ligado (movfoco.h); a tecla M volta a srj7l.
+#define CB_LOGO_Y    478.0f
+#define CB_LOGO_H    106.0f
+#define CB_META_Y    612.0f
+#define CB_ACOES_Y   670.0f
+#define CB_ACOES_GAP 16.0f
+#define CB_PRIM_W    330.0f
+#define CB_PROG_Y    763.0f
+#define CB_TRILHO_Y  804.0f
+#define CB_TRILHO_W  760.0f
+#define CB_TRILHO_H  8.0f
+#define CB_SIN_Y     838.0f
+#define CB_SIN_LEAD  30.0f
+#define CB_BAIXO_Y   975.0f
+static int cb(void) { return movfoco_ligado && !vitrineAtiva; }
 static float colX(void) { return vitrineAtiva ? DHV_X : DH_X; }
-static float logoY(void) { return vitrineAtiva ? DHV_LOGO_Y : DH_LOGO_Y + dy(); }
+static float logoY(void) { return vitrineAtiva ? DHV_LOGO_Y : (cb() ? CB_LOGO_Y : DH_LOGO_Y) + dy(); }
 static float logoW(void) { return vitrineAtiva ? DHV_LOGO_W : DH_LOGO_W; }
-static float logoH(void) { return vitrineAtiva ? DHV_LOGO_H : DH_LOGO_H; }
-static float metaY(void) { return vitrineAtiva ? DHV_META_Y : DH_META_Y + dy(); }
-static float sinY(void) { return vitrineAtiva ? DHV_SIN_Y : DH_SIN_Y + dy(); }
+static float logoH(void) { return vitrineAtiva ? DHV_LOGO_H : cb() ? CB_LOGO_H : DH_LOGO_H; }
+static float metaY(void) { return vitrineAtiva ? DHV_META_Y : (cb() ? CB_META_Y : DH_META_Y) + dy(); }
+static float sinY(void) { return vitrineAtiva ? DHV_SIN_Y : (cb() ? CB_SIN_Y : DH_SIN_Y) + dy(); }
 static float sinW(void) { return vitrineAtiva ? DHV_SIN_W : DH_SIN_W; }
-static float sinLead(void) { return vitrineAtiva ? DHV_SIN_LEAD : DH_SIN_LEAD; }
-static float acoesY(void) { return vitrineAtiva ? DHV_ACOES_Y : DH_ACOES_Y + dy(); }
-static float progY(void) { return vitrineAtiva ? DHV_PROG_Y : DH_PROG_Y + dy(); }
-static float trilhoY(void) { return vitrineAtiva ? DHV_TRILHO_Y : DH_TRILHO_Y + dy(); }
-static float trilhoW(void) { return vitrineAtiva ? DHV_TRILHO_W : DH_TRILHO_W; }
+static float sinLead(void) { return vitrineAtiva ? DHV_SIN_LEAD : cb() ? CB_SIN_LEAD : DH_SIN_LEAD; }
+static float acoesY(void) { return vitrineAtiva ? DHV_ACOES_Y : (cb() ? CB_ACOES_Y : DH_ACOES_Y) + dy(); }
+static float progY(void) { return vitrineAtiva ? DHV_PROG_Y : (cb() ? CB_PROG_Y : DH_PROG_Y) + dy(); }
+static float trilhoY(void) { return vitrineAtiva ? DHV_TRILHO_Y : (cb() ? CB_TRILHO_Y : DH_TRILHO_Y) + dy(); }
+static float trilhoW(void) { return vitrineAtiva ? DHV_TRILHO_W : cb() ? CB_TRILHO_W : DH_TRILHO_W; }
 float dethero_piso(void) {
   if (vitrineAtiva) return DHV_PISO;
-  return DH_SIN_Y + dy() + DH_SIN_LEAD * (float)DH_SIN_LINHAS;
+  return sinY() + sinLead() * (float)DH_SIN_LINHAS;
 }
 
 static void corRet(GfxRect r, float raioPx, unsigned cor, float a) {
@@ -178,12 +196,13 @@ void dethero_veus(float a) {
 
 // ---------------------------------------------------------------- botoes
 
+static int juntosNaLinha;      // a vaga do Trailer e do Assistir Juntos (CB-01)
 static const char *iconeAcao(int acao, int salvo) {
   switch (acao) {
     case DET_HERO_CONTINUAR: return "aj_play";
     case DET_HERO_SALVAR:    return salvo ? "aj_check" : "aj_plus";
     case DET_HERO_ASSISTIDO: return "aj_circle-check";
-    case DET_HERO_TRAILER:   return "aj_clapperboard";
+    case DET_HERO_TRAILER:   return juntosNaLinha ? "aj_users" : "aj_clapperboard";
     case DET_HERO_NOTA:      return "aj_smile";
     case DET_HERO_MAIS:      return "aj_ellipsis";
   }
@@ -192,7 +211,8 @@ static const char *iconeAcao(int acao, int salvo) {
 
 static float larguraPrimario(const char *rot) {
   float tw = rot && rot[0] ? (float)txt_largura(DH_TXT(LABEL), rot) : 0.0f;
-  return 2.0f * (float)NV_SP_FLOW00_INSET + DH_ICONE_PRIM + (float)NV_SP_BUTTONS + tw;
+  tw += 2.0f * (float)NV_SP_FLOW00_INSET + DH_ICONE_PRIM + (float)NV_SP_BUTTONS;
+  return cb() && tw < CB_PRIM_W ? CB_PRIM_W : tw;
 }
 
 // O brilho do acento atras de uma peca em foco ($accent-glow, y+12, blur 40).
@@ -217,23 +237,34 @@ static void fundoFoco(GfxRect r, float raioPx, float k, float a) {
   gfx_cor(r, raioPx / r.h, ar, ag, ab, k * a);
 }
 
+static const struct DetHeroPose *poseAtual;   // o movimento do botao que esta sendo desenhado
+static void iconeBotao(GfxRect r, const char *n, unsigned cor, float a) {
+  if (poseAtual) movfoco_icone(r, n, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a, poseAtual->k, movfoco_giro(n));
+  else gfx_icone(r, n, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+}
 void dethero_botao(GfxRect r, int acao, const char *rotulo, int salvo, float k, float a) {
   if (a <= 0.002f || r.w <= 0.0f) return;
-  brilho(r, k, a);
-  fundoFoco(r, r.h * 0.5f, k, a);
+  if (!poseAtual) { brilho(r, k, a); fundoFoco(r, r.h * 0.5f, k, a); }
+  else {
+    float f = anim_clamp(k, 0.0f, 1.0f);
+    corRet(r, r.h * 0.5f, NV_C_GLASS_CHIP, (1.0f - f) * a);
+    movfoco_acetinado(r, poseAtual->idade, f, a);
+  }
   if (acao == DET_HERO_CONTINUAR) {
-    // Texto sobre o acento: $glass-fg (branco), nunca a tinta adaptativa.
-    unsigned cor = k >= 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
+    // Texto sobre o acento: a tinta que ele pede (movfoco_tinta). A pagina de
+    // antes segue em $glass-fg.
+    unsigned cor = poseAtual ? movfoco_tinta(k, 0.88f) : k >= 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
     float x = r.x + (float)NV_SP_FLOW00_INSET;
-    gfx_icone((GfxRect){ x, r.y + (r.h - DH_ICONE_PRIM) * 0.5f, DH_ICONE_PRIM, DH_ICONE_PRIM },
-              iconeAcao(acao, salvo), GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+    if (cb()) x = r.x + (r.w - DH_ICONE_PRIM - (float)NV_SP_BUTTONS - (float)txt_largura(DH_TXT(LABEL), rotulo ? rotulo : "")) * 0.5f;
+    iconeBotao((GfxRect){ x, r.y + (r.h - DH_ICONE_PRIM) * 0.5f, DH_ICONE_PRIM, DH_ICONE_PRIM },
+               iconeAcao(acao, salvo), cor, a);
     x += DH_ICONE_PRIM + (float)NV_SP_BUTTONS;
     textoEm(DH_TXT(LABEL), rotulo, cor, x, r.y, r.h, r.x + r.w - x, a);
     return;
   }
-  gfx_icone((GfxRect){ r.x + (r.w - DH_ICONE_CIRC) * 0.5f, r.y + (r.h - DH_ICONE_CIRC) * 0.5f,
-                       DH_ICONE_CIRC, DH_ICONE_CIRC },
-            iconeAcao(acao, salvo), GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG) * a);
+  iconeBotao((GfxRect){ r.x + (r.w - DH_ICONE_CIRC) * 0.5f, r.y + (r.h - DH_ICONE_CIRC) * 0.5f,
+                        DH_ICONE_CIRC, DH_ICONE_CIRC },
+             iconeAcao(acao, salvo), poseAtual ? movfoco_tinta(k, 1) : NV_C_GLASS_FG, a);
 }
 
 void dethero_medir(const DetHeroDados *d, DetHeroSaida *out) {
@@ -247,7 +278,7 @@ void dethero_medir(const DetHeroDados *d, DetHeroSaida *out) {
     if (i != DET_HERO_CONTINUAR && !d->tem[i]) continue;
     w = i == DET_HERO_CONTINUAR ? larguraPrimario(d->primario) : DH_BOTAO;
     out->botao[i] = (GfxRect){ x, acoesY(), w, DH_BOTAO };
-    x += w + (float)NV_SP_BUTTONS;
+    x += w + (cb() ? CB_ACOES_GAP : (float)NV_SP_BUTTONS);
     // STAGE (iqYfG): a pilula "S2:E2 · 22m left" gruda no primario com 4 px e
     // ocupa lugar na linha — sem a reserva ela cobria o circular seguinte.
     if (i == DET_HERO_CONTINUAR && d->chipEp && d->chipEp[0]) {
@@ -292,7 +323,7 @@ static void metaLinha(const DetHeroDados *d, float a) {
     selo.h = cs + 2.0f * DH_SELO_PAD_V;
     selo.x = x;
     selo.y = my + (caixa - selo.h) * 0.5f;
-    corRet(selo, (float)NV_R_BADGE, NV_C_STATUS_YELLOW, a);
+    corRet(selo, (float)NV_R_BADGE, cb() ? NV_C_GLASS_FG_88 : NV_C_STATUS_YELLOW, a);
     textoEm(est, "IMDb", NV_C_GLASS_BG, selo.x + (float)NV_SP_IN_BADGE, selo.y, selo.h, selo.w, a);
     x += selo.w + (float)NV_SP_IN_BADGE;
     textoEm(est, d->imdb, NV_C_GLASS_FG_88, x, my, caixa, logoW(), a);
@@ -308,6 +339,14 @@ static void etiqueta(const char *s, float x, float a) {
   p.h = cs + 2.0f * DH_ETIQ_PAD_V;
   p.x = x;
   p.y = acoesY() + DH_ETIQ_DY;
+  if (cb()) {
+    est = DH_TXT(LABEL); cs = DH_CAIXA(NV_TXT_LABEL_SIZE);
+    p.w = (float)txt_largura(est, s) + 36.0f; p.h = cs + 16.0f;
+    p.y = acoesY() + (DH_BOTAO - p.h) * 0.5f;
+    gfx_cor(p, 0.5f, 0.055f, 0.059f, 0.071f, 0.80f * a);
+    textoEm(est, s, NV_C_GLASS_FG, p.x + 18.0f, p.y, p.h, p.w, a);
+    return;
+  }
   corRet(p, p.h * 0.5f, NV_C_GLASS_CHIP, a);
   textoEm(est, s, NV_C_GLASS_FG, p.x + (float)NV_SP_FLOW00_HINT, p.y, p.h, p.w, a);
 }
@@ -317,6 +356,7 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   float fimLinha;
   int i;
   if (!d) return;
+  juntosNaLinha = d->juntos;
   dethero_medir(d, &s);
   if (out) *out = s;
   if (a <= 0.002f) return;
@@ -328,19 +368,37 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   if (vitrineAtiva && d->sinopse && d->sinopse[0])
     txt_bloco_corta_bruto(txt_papel(NV_TXT_BODY_L_SIZE, 400), d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88),
                           colX(), sinY(), sinW(), sinLead(), a * GFX_TOK_A(NV_C_GLASS_FG_88), DH_SIN_LINHAS);
-  for (i = 0; i < DET_HERO_N; i++) {
+  for (i = 0; i < DET_HERO_N && !d->soTexto; i++) {
     GfxRect r = s.botao[i];
     if (r.w <= 0.0f) continue;
     fimLinha = r.x + r.w;
     if (i == DET_HERO_MAIS && d->maisOculto) continue;
-    dethero_botao(r, i, d->primario, d->salvo, d->foco[i], a);
+    if (d->pose) {
+      GfxTransforma ant = gfx_transforma_ler();
+      gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, d->pose[i].s, d->pose[i].dx, d->pose[i].dy);
+      poseAtual = &d->pose[i];
+      dethero_botao(r, i, d->primario, d->salvo, d->foco[i], a);
+      poseAtual = NULL;
+      gfx_transforma_por(ant);
+    } else dethero_botao(r, i, d->primario, d->salvo, d->foco[i], a);
   }
-  if (d->focoEtiqueta > DET_HERO_CONTINUAR && d->focoEtiqueta < DET_HERO_N &&
+  if (d->etqVis) {
+    // A etiqueta nova sobe 12 px enquanto a velha sai: nunca troca de estalo.
+    for (i = DET_HERO_CONTINUAR + 1; i < DET_HERO_N; i++) {
+      float v = d->etqVis[i];
+      GfxTransforma ant;
+      if (v <= 0.01f || s.botao[i].w <= 0.0f || d->maisOculto) continue;
+      ant = gfx_transforma_ler();
+      gfx_transformar_sobre(0, 0, 1, 0, (i == d->focoEtiqueta ? 12.0f : -12.0f) * (1.0f - v));
+      MOV_DESFOCA((1.0f - v) * 5.0f, anim_clamp(v, 0.0f, 1.0f)) etiqueta(d->etiqueta[i], fimLinha + (cb() ? CB_ACOES_GAP : DH_ETIQ_GAP), a);
+      gfx_transforma_por(ant);
+    }
+  } else if (!d->soTexto && d->focoEtiqueta > DET_HERO_CONTINUAR && d->focoEtiqueta < DET_HERO_N &&
       s.botao[d->focoEtiqueta].w > 0.0f && !d->maisOculto)
     etiqueta(d->etiqueta[d->focoEtiqueta], fimLinha + DH_ETIQ_GAP, a);
   // STAGE (iqYfG): o andamento do episodio e o chip grudado no primario —
   // vidro $glass-seg com o rotulo curto, no lugar da linha de progresso.
-  if (d->chipEp && d->chipEp[0] && s.botao[DET_HERO_CONTINUAR].w > 0.0f) {
+  if (!d->soTexto && d->chipEp && d->chipEp[0] && s.botao[DET_HERO_CONTINUAR].w > 0.0f) {
     GfxRect prim = s.botao[DET_HERO_CONTINUAR];
     TxtEstilo est = DH_TXT(LABEL);
     TxtLinha cl = txt_linha_corta_bruta(est, d->chipEp, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 320.0f);
@@ -349,7 +407,19 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
     txt_desenhar_alpha(cl, pilula.x + (float)NV_SP_BLOCKS, pilula.y + (pilula.h - (float)cl.h) * 0.5f,
                        a * GFX_TOK_A(NV_C_GLASS_FG_88));
   }
-  if (d->progresso && d->progresso[0]) {
+  if (cb() && d->progEp && d->progEp[0]) {
+    // "T2:E4 · Vale da aflicao" ......... "27 min restantes", e o trilho largo.
+    GfxRect t = { colX(), trilhoY(), CB_TRILHO_W, CB_TRILHO_H };
+    float p = anim_clamp(d->progressoPct, 0.0f, 1.0f), rw = 0, ar, ag, ab;
+    if (d->progResta && d->progResta[0]) {
+      rw = (float)txt_largura(DH_TXT(BODY_L), d->progResta);
+      textoEm(DH_TXT(BODY_L), d->progResta, NV_C_GLASS_FG_88, colX() + CB_TRILHO_W - rw, progY(), DH_CAIXA(NV_TXT_BODY_L_SIZE), rw + 4.0f, a);
+    }
+    textoEm(DH_TXT(LABEL), d->progEp, NV_C_GLASS_FG, colX(), progY(), DH_CAIXA(NV_TXT_LABEL_SIZE), CB_TRILHO_W - rw - 24.0f, a);
+    gfx_cor(t, 0.5f, 1, 1, 1, 0.18f * a);
+    ar = movfoco_acento()->cima[0]; ag = movfoco_acento()->cima[1]; ab = movfoco_acento()->cima[2];      // a cor do botao
+    if (p > 0.0f) { t.w = fmaxf(t.h, t.w * p); gfx_cor(t, 0.5f, ar, ag, ab, a); }
+  } else if (d->progresso && d->progresso[0]) {
     textoEm(DH_TXT(CAPTION_STRONG), d->progresso, NV_C_GLASS_FG_88, colX(), progY(),
             DH_CAIXA(NV_TXT_CAPTION_STRONG_SIZE), sinW(), a);
     if (d->progressoPct >= 0.0f) {
@@ -358,6 +428,12 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
       corRet(t, DH_TRILHO_H * 0.5f, NV_C_GLASS_FG_32, a);
       if (p > 0.0f) { t.w *= p; corRet(t, DH_TRILHO_H * 0.5f, NV_C_GLASS_FG, a); }
     }
+  }
+  if (cb() && !d->soTexto && d->abaixo && d->abaixo[0]) {
+    TxtLinha l = txt_linha(DH_TXT(LABEL), d->abaixo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    float bx = (NV_TELA_W - l.w - 34.0f) * 0.5f, by = CB_BAIXO_Y + dy();
+    gfx_icone((GfxRect){ bx, by + 1.0f, 26, 26 }, "aj_chevron-down", GFX_TOK_RGB(NV_C_GLASS_FG), 0.66f * a);
+    txt_desenhar_alpha(l, bx + 34.0f, by + (27.0f - (float)l.h) * 0.5f, 0.88f * a);
   }
   if (!vitrineAtiva && d->sinopse && d->sinopse[0])
     txt_bloco_corta_bruto(DH_TXT(BODY), d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88), colX(), sinY(),

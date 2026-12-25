@@ -428,6 +428,7 @@ static SDL_Keycode codigoDaTecla(const char *nome) {
   if (!strcmp(nome, "azul"))  return SDLK_s;
   // "zero" cicla o modo de aspecto no player (tecla 0 do controle).
   if (!strcmp(nome, "zero"))  return SDLK_0;
+  if (!strcmp(nome, "mov"))   return SDLK_m;   // prototipo do movimento (app.c)
   // "guia" abre o Guia de TV de qualquer lugar (F10, roteado em app.c). Ver la
   // por que uma porta direta vale mais que navegar ate ele por setas.
   if (!strcmp(nome, "guia"))  return SDLK_F10;

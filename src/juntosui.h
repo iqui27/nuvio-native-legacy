@@ -27,6 +27,7 @@ typedef struct {
 void juntosui_convite(const JuntosConvite *c);
 void juntosui_evento(const JsEvento *e);
 void juntosui_erro(const char *k);
+void juntosui_convite_falhou(void);              // o convite nao saiu: a pessoa volta a poder ser chamada
 void juntosui_sala_abriu(void);
 void juntosui_sala_fechou(void);
 void juntosui_sala_descartada(void);
@@ -47,6 +48,7 @@ void juntosui_desenhar(Uint32 agora);
 int  juntosui_cobre_tela(void);                  // Settled opaque lobby hides page/player draws.
 int  juntosui_cobre_ilha(void);                  // 1 quando o lobby ou aviso T39 ocupa a cápsula do relógio.
 int  juntosui_aberta(void);                      // alguma camada nossa com foco
+int  juntosui_digitando(void);                   // a letra vai para um campo nosso, nunca para atalho
 // Desenha relogio + avatar padrao da ilha (TEvQG) quando shared sheets (Fontes) precisam compor no header.
 void juntosui_desenhar_relogio(float rightEdge, float y, float a);
 // "Sair da sessao" confirmado com o player aberto: 1 uma vez, e o app fecha o
@@ -59,6 +61,8 @@ int  juntosui_escolhendo_filme(void);             // Browse without player prese
 int  juntosui_voltar_filme(void);                 // Restore lobby when browsing exits.
 int  juntosui_pediu_escolher_filme(void);          // "Escolher um filme" no cinema: abrir a busca
 int  juntosui_pediu_fontes(void);                 // Local source picker, consumed by app.c.
+void juntosui_veu_falas(void);                    // antes de plrilha_desenhar
+void juntosui_arte(const char *dirArte);           // art/juntos (as reacoes)
 int  juntosui_pediu_escolher_grupo(void);         // "Escolher em grupo" from CAMADA_CODIGO.
 
 #ifdef NV_SHOT_HOOKS
@@ -68,6 +72,9 @@ const char *juntosui_shot_ilha(void);
 void juntosui_shot_player(int sim);
 void juntosui_shot_folha(int idx, const char *const *nomes, int n);
 void juntosui_shot_bolhas(void);
+void juntosui_shot_amigos(const char *const *nomes, int n);
+int juntosui_shot_lista_n(void);
+int juntosui_shot_conversa_n(void);
 void juntosui_shot_camada(int c, int f);
 float juntosui_shot_entrada(void);
 float juntosui_shot_foco(int i);
