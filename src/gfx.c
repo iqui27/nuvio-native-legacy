@@ -163,6 +163,10 @@ float gfx_osd_mult = 1.0f;
 float gfx_hdr_ui = 1.0f;
 int gfx_sobre_claro = 0;
 int gfx_hdr_output;
+// --- a area do foco (gfx.h) ---
+static struct { int on; float x, y, w, h; } focoArea;
+static int focoPintando;
+void gfx_foco_area_limpar(void) { focoArea.on = 0; }
 // Tamanho real do alvo da tela (em retina, maior que 1920x1080). Guardado aqui
 // porque toda volta de FBO precisa restaurar o viewport com ele.
 static int telaW = (int)NV_TELA_BASE_W, telaH = (int)NV_TELA_BASE_H;
@@ -3291,9 +3295,56 @@ static void arteMedir(GfxRect r, GLuint tex, GfxModo modo) {
                           escAtiva * (gfxTr.on ? gfxTr.s : 1.0f), ex, tex_dims_gl, l, sizeof l))
     fputs(l, stdout);
 }
+static void focoTela(GfxRect *r) {
+  GFX_TR_RECT(r->x, r->y, r->w, r->h);
+  if (escAtiva != 1.0f) { r->x *= escAtiva; r->y *= escAtiva; r->w *= escAtiva; r->h *= escAtiva; }
+}
+int gfx_foco_dentro(GfxRect r) {
+  float cx, cy;
+  if (!focoArea.on || gfx_sobre_claro || focoPintando) return 0;
+  focoTela(&r); cx = r.x + r.w * 0.5f; cy = r.y + r.h * 0.5f;
+  if (r.w > focoArea.w + 8.0f || r.h > focoArea.h + 8.0f) return 0;
+  return cx > focoArea.x && cx < focoArea.x + focoArea.w && cy > focoArea.y && cy < focoArea.y + focoArea.h ? focoArea.on : 0;
+}
+void gfx_foco_pintar(GfxRect r, float raio, float f, float a) {
+  float F = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f, k = F * a;
+  if (k <= 0.004f || !ajustes_player_foco) return;
+  focoArea.on = 0; focoPintando++;
+  if (ajustes_player_foco == 1) {
+    gfx_sombra_caixa(r, raio * r.h, 0, 12, 30, (unsigned)(0.42f * k * 255.0f));
+    gfx_cor(r, raio, 0.957f, 0.961f, 0.969f, k);
+  } else gfx_cor((GfxRect){ r.x - 4.0f * F, r.y - 4.0f * F, r.w + 8.0f * F, r.h + 8.0f * F }, raio, 1, 1, 1, 0.17f * k);
+  focoPintando--;
+  if (k > 0.5f) { focoTela(&r); focoArea.x = r.x; focoArea.y = r.y; focoArea.w = r.w; focoArea.h = r.h; focoArea.on = ajustes_player_foco; }
+}
+// Antes de cada desenho. 1 = nao desenhar (o contorno do foco).
+static int focoAntes(GfxRect r, GfxModo modo, float *cr, float *cg, float *cb, float *ca) {
+  int d;
+  if (!focoArea.on || focoPintando || gfx_sobre_claro) return 0;
+  focoTela(&r);
+  if (r.x <= focoArea.x + 1.0f && r.y <= focoArea.y + 1.0f && r.x + r.w >= focoArea.x + focoArea.w - 1.0f && r.y + r.h >= focoArea.y + focoArea.h - 1.0f) {
+    if (modo == GFX_ANEL && r.w < focoArea.w + 40.0f && r.h < focoArea.h + 40.0f) return 1;
+    // Uma camada nova por cima (folha, menu, veu): o que vier agora ja nao e da linha.
+    if ((r.w > focoArea.w + 12.0f || r.h > focoArea.h + 12.0f) && *ca * gfx_opacidade_grupo > 0.25f && modo != GFX_ANEL && modo != GFX_TEXTO) focoArea.on = 0;
+    return 0;
+  }
+  if (modo != GFX_COR && modo != GFX_MARCA && modo != GFX_ANEL) return 0;
+  { float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
+    if (cx < focoArea.x || cx > focoArea.x + focoArea.w || cy < focoArea.y || cy > focoArea.y + focoArea.h) return 0; }
+  d = gfx_sobre_claro; gfx_sobre_claro = focoArea.on;
+  gfx_tinta_sobre_claro(modo == GFX_COR, cr, cg, cb, ca);
+  gfx_sobre_claro = d;
+  return 0;
+}
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
               float parx, float pary, float raio,
               float cr, float cg, float cb, float ca) {
+  // Superficie grande na cor exata do destaque e foco ou escolha: segue o estilo. Barra, ponto e
+  // selo pequeno continuam na cor da pessoa.
+  if (ajustes_player_foco && modo == GFX_COR && !focoPintando && !gfx_sobre_claro && r.h >= 40.0f && r.w >= 40.0f && r.h < 260.0f && ca > 0.01f &&
+      cr == nv_acento_viva[0] && cg == nv_acento_viva[1] && cb == nv_acento_viva[2]) { gfx_foco_pintar(r, raio, 1.0f, ca); return; }
+  if (focoAntes(r, modo, &cr, &cg, &cb, &ca)) return;
+  if (ajustes_player_foco && (modo == GFX_SOMBRA || modo == GFX_SOMBRA_CX) && fmaxf(cr, fmaxf(cg, cb)) - fminf(cr, fminf(cg, cb)) > 0.12f) { cr = cg = cb = 0.0f; ca *= 0.8f; }   // sem luz colorida
   if (gfx_sobre_claro && (modo == GFX_COR || modo == GFX_MARCA || modo == GFX_ANEL)) gfx_tinta_sobre_claro(modo == GFX_COR, &cr, &cg, &cb, &ca);
   GfxRect rOrig = r;
   GfxModo modoOrig = modo;
@@ -4656,6 +4707,14 @@ void gfx_cor_painel(GfxRect r, float raio, float cr, float cg, float cb, float c
 void gfx_anel(GfxRect r, float raio, float esp,
               float cr, float cg, float cb, float ca) {
   if (r.h <= 0.0f || esp <= 0.0f) return;
+  // Contorno de foco (cor do destaque ou branco grosso): no cartao sai, que ele ja cresce; no
+  // controle pequeno vira uma camada clara, para nao ficar sem aviso.
+  if (ajustes_player_foco && ca > 0.30f && r.h > 20.0f && r.w > 20.0f &&
+      ((cr == nv_acento_viva[0] && cg == nv_acento_viva[1] && cb == nv_acento_viva[2]) ||
+       (cr > 0.9f && cg > 0.9f && cb > 0.9f && ca > 0.55f && esp >= 1.9f))) {
+    if (r.h < 130.0f) { focoPintando++; gfx_cor(r, raio, 1, 1, 1, 0.16f * ca); focoPintando--; }
+    return;
+  }
   // A ring has no fill: past max(corner, stroke) + 2 px inside the rect the
   // shader writes alpha 0. Large rings draw only the four border strips (same
   // rect, other uSub, so each fragment is identical to the whole draw). Only
@@ -5317,13 +5376,15 @@ typedef struct {
 } GfxMatPerfil;
 
 static GfxMatPerfil matPerfilTv(int papel) {
+  // Sobre o video vivo nao ha desfoque: com pouca tinta a cena passa e tinge a folha (a Ilha
+  // marrom). Por isso o vidro fica denso ali, e o Solido e opaco de verdade.
   switch (papel) {
     case GFX_MAT_MODAL:
       return (GfxMatPerfil){
         GFX_MAT_MODAL, GFX_VIDRO_PAINEL, 0,
         0.075f, 0.082f, 0.106f, 0.72f, 0.80f,
-        0.86f, 0.90f, 0.68f,
-        0.094f, 0.102f, 0.122f, 0.84f,   // #181A1F
+        0.86f, 0.90f, 0.94f,
+        0.094f, 0.102f, 0.122f, 1.0f,   // #181A1F
         0.105f, 0.80f, 0.88f,
         0.055f, 0.08f, 1.08f, 0.28f, 0.16f
       };
@@ -5331,8 +5392,8 @@ static GfxMatPerfil matPerfilTv(int papel) {
       return (GfxMatPerfil){
         GFX_MAT_CHROME, GFX_VIDRO_BARRA, 0,
         0.067f, 0.075f, 0.090f, 0.58f, 0.68f,
-        0.76f, 0.82f, 0.64f,
-        0.071f, 0.075f, 0.086f, 0.78f,   // #121316
+        0.76f, 0.82f, 0.92f,
+        0.071f, 0.075f, 0.086f, 1.0f,   // #121316
         0.115f, 0.74f, 0.84f,
         0.040f, 0.08f, 1.12f, 0.32f, 0.14f
       };
@@ -5340,8 +5401,8 @@ static GfxMatPerfil matPerfilTv(int papel) {
       return (GfxMatPerfil){
         GFX_MAT_CONTROLE_ANINHADO, GFX_VIDRO_PAINEL, 1,
         0.114f, 0.125f, 0.157f, 0.72f, 0.78f,
-        0.72f, 0.78f, 0.56f,
-        0.141f, 0.149f, 0.173f, 0.78f,   // #24262C
+        0.72f, 0.78f, 0.88f,
+        0.141f, 0.149f, 0.173f, 1.0f,   // #24262C
         0.115f, 0.78f, 0.86f,
         0.030f, 0.06f, 1.00f, 0.0f, 0.14f
       };
@@ -5349,8 +5410,8 @@ static GfxMatPerfil matPerfilTv(int papel) {
       return (GfxMatPerfil){
         GFX_MAT_CONTROLE, GFX_VIDRO_PAINEL, 1,
         0.090f, 0.098f, 0.125f, 0.68f, 0.74f,
-        0.68f, 0.74f, 0.56f,
-        0.110f, 0.114f, 0.133f, 0.74f,   // #1C1D22
+        0.68f, 0.74f, 0.88f,
+        0.110f, 0.114f, 0.133f, 1.0f,   // #1C1D22
         0.115f, 0.76f, 0.84f,
         0.030f, 0.06f, 1.00f, 0.0f, 0.14f
       };
@@ -5359,8 +5420,8 @@ static GfxMatPerfil matPerfilTv(int papel) {
       return (GfxMatPerfil){
         GFX_MAT_ILHA, GFX_VIDRO_ILHA, 0,
         0.067f, 0.075f, 0.094f, 0.62f, 0.72f,
-        0.78f, 0.84f, 0.65f,
-        0.071f, 0.075f, 0.086f, 0.78f,   // #121316
+        0.78f, 0.84f, 0.92f,
+        0.071f, 0.075f, 0.086f, 1.0f,   // #121316
         0.115f, 0.76f, 0.86f,
         0.055f, 0.10f, 1.12f, 0.32f, 0.14f
       };
@@ -5528,15 +5589,7 @@ static void materialTv(GfxRect r, float raio, int papel, float a, int semCaptura
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.001f) return;
   if (papel == GFX_MAT_FOCO) {
     float ar, ag, ab;
-    if (ajustes_player_foco) {   // player da TV: Claro ou Discreto, sem a cor de destaque
-      if (ajustes_player_foco == 2) {   // Discreto: nao pinta, so cresce
-        gfx_cor((GfxRect){ r.x - 4.0f, r.y - 4.0f, r.w + 8.0f, r.h + 8.0f }, raio, 1, 1, 1, 0.17f * a);
-        return;
-      }
-      gfx_sombra_caixa(r, raio * r.h, 0, 12, 30, (unsigned)(0.42f * a * 255.0f));
-      gfx_cor(r, raio, 0.965f, 0.969f, 0.976f, a);
-      return;
-    }
+    if (ajustes_player_foco) { gfx_foco_pintar(r, raio, 1.0f, a); return; }   // Claro ou Discreto, sem a cor de destaque
     ajustes_acento(&ar, &ag, &ab);
     if (!efeitosMinimos)
       gfx_rect((GfxRect){ r.x - 22.0f, r.y - 4.0f, r.w + 44.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
@@ -5980,6 +6033,7 @@ int gfx_foco_placa(GfxRect r, float raio, float foco, float a) {
     }
     return 1;
   }
+  if (ajustes_player_foco) { gfx_foco_pintar(r, raio, f, a); return 1; }
   return 0;
 }
 void gfx_vidro_cartao(GfxRect r, float raio, float foco, float a) {
@@ -5999,6 +6053,7 @@ void gfx_vidro_pilula_cheia(GfxRect r, float raio, float foco, float a) {
     if (!ponteiro_mouse()) gfx_anel(r,raio,2/gfx_escala(),1,1,1,f*a);
     return;
   }
+  if (ajustes_player_foco) { gfx_foco_pintar(r, raio, f, a); return; }
   ajustes_acento(&cr, &cg, &cb);
   // Coloured accents supply their own frost, including Library tabs/chips
   // without a glass backing. 0.92 preserves >= 90 % of solid accent chroma.
@@ -6034,6 +6089,7 @@ int gfx_vidro_fosco_efetivo(void) {
 }
 int gfx_vidro_tinta(float foco) {
   if (layout_desktop_ativo() || foco < 0.5f) return 235;
+  if (ajustes_player_foco) return ajustes_tinta_foco();
   return ajustes_acento_tinta(NULL, NULL, NULL) < 0.5f ? 20 : 255;
 }
 unsigned gfx_vidro_tinta_rgb(float foco) {
@@ -6917,6 +6973,7 @@ static int briAlvo(Brilho *b, int w, int h, int b1) {
 }
 
 int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blur) {
+  if (ajustes_player_foco) return 0;   // sem brilho colorido no foco: tamanho e sombra bastam
   if (!tex || boxW <= 1.0f || boxH <= 1.0f || !progM6(GFX_BRILHO)) return 0;
   // Com efeitos minimos (ou o modo desligado) o gfx_rect engole as passadas:
   // a vaga ficaria marcada pronta com o conteudo de antes.

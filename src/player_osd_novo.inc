@@ -2,9 +2,9 @@
 // Incluido por player.c: usa os estados estaticos de la. Medidas em 1920 x 1080.
 // So TV, filme e serie; canal ao vivo, toque e janela estreita seguem no OSD de antes.
 // Foco nunca tem contorno: e superficie clara, tamanho e sombra.
-#define OSDN_BARRA_Y 878.0f
+#define OSDN_BARRA_Y 922.0f
 #define OSDN_BARRA_H 10.0f
-#define OSDN_BTN_CY  946.0f
+#define OSDN_BTN_CY  990.0f   // 58 px ate a borda: a margem segura da TV
 
 // Cinco desenhos do grupo de botoes para comparar na TV; 5 = o OSD de antes.
 #ifdef NV_PLAYER_DEBUG
@@ -129,8 +129,8 @@ static void osdnBarra(float x, float w, float frac, float buf, float atual, int 
 
 // AS INFORMACOES SOBRE A BARRA. Um par so, em todos os botoes e no capitulo: rotulo
 // apagado em cima, valor forte embaixo e, na mesma linha, um detalhe apagado.
-#define OSDN_ROT_Y 774.0f
-#define OSDN_VAL_Y 814.0f
+#define OSDN_ROT_Y 818.0f
+#define OSDN_VAL_Y 858.0f
 #define OSDN_APAG 0.84f
 static float osdnLarg(TxtEstilo e, const char *s, float max) { return s && s[0] ? fminf((float)txt_largura(e, s), max) : 0.0f; }
 // UMA LINHA DE PECAS, texto ou marca, que termina em xr. `vao` e o espaco DEPOIS da peca.
@@ -224,7 +224,7 @@ static void osdnInfo(Uint32 agora, int id, const CatItem *c, float dy, float a) 
     if (!e) return;
     t = e->thumb[0] ? tex_obter_larg_qualquer(e->thumb, 480) : 0;
     if (t) {
-      GfxRect r = { xr - 208.0f, 720.0f + dy, 208.0f, 117.0f };
+      GfxRect r = { xr - 208.0f, 764.0f + dy, 208.0f, 117.0f };
       gfx_sombra_caixa(r, 14.0f, 0, 6, 18, (unsigned)(0.36f * a * 255.0f));
       gfx_tex_aspect_atual = tex_aspecto(e->thumb);
       gfx_rect(r, t, GFX_ARTE_M6, 0, 0, 0, 14.0f / 117.0f, 1, 1, 1, a);
@@ -488,7 +488,7 @@ static void osdNovoDesenhar(Uint32 agora, float a, float ac, const CatItem *c) {
       // Clicar no nome abre a fileira (Magic Remote). Para antes da faixa da barra: arrastar no trilho continua buscando.
       if (ponteiroNoPlayer() && a > 0.3f && !capFoco) {
         float w = fminf((float)txt_largura(TXT_G30B, cc[k].nome[0] ? capituloNome(cc, k, nb, sizeof nb) : b), 770.0f);
-        ponteiro_alvo(x0 - 6.0f, 744.0f, w + 12.0f, 96.0f, NULL, ponteiroAbrirCapitulos, 0, 0);
+        ponteiro_alvo(x0 - 6.0f, 788.0f, w + 12.0f, 96.0f, NULL, ponteiroAbrirCapitulos, 0, 0);
       }
     }
   }

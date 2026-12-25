@@ -2879,7 +2879,7 @@
   T("Como no Nuvio oficial: só os add-ons e plugins que você permitir, na ordem que quiser, e um filtro pelo nome da fonte (regex) que prefere ou exige.", "مثل Nuvio الرسمي: فقط الإضافات والملحقات التي تسمح بها، بالترتيب الذي تريده، ومرشح على اسم المصدر (regex) يفضّل أو يشترط."),
   T("Como o %s vai tocar?", "كيف سيتم تشغيل %s؟"),
   T("Como o app amplia a interface para a tela. Automático escolhe sozinho; SGSR nítido e FSR 1 usam mais GPU. Vale na hora.", "كيفية تكبير الواجهة للشاشة. التلقائي يختار وحده؛ SGSR حاد و FSR 1 يستهلكان معالج رسوم أكثر. يسري فورًا."),
-  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "شكل العنصر المحدد في مشغل التلفاز. فاتح: أبيض وواضح في أي غرفة. هادئ: لا يتغير اللون، يكبر فقط."),
+  T("Como o item em foco aparece. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "شكل العنصر المحدد. فاتح: أبيض وواضح في أي غرفة. هادئ: لا يتغير اللون، يكبر فقط."),
   T("Como o logo some quando o app abre. Padrão para um instante, aproxima e esmaece; Só esmaece não aproxima; Direto abre a Home sem parar. Vale só nesta TV.", "كيف يختفي الشعار عند فتح التطبيق. الافتراضي يتوقف لحظة، ثم يكبّر ويتلاشى؛ تلاشٍ فقط لا يكبّر؛ فوري يفتح الرئيسية دون توقف. ينطبق على هذا التلفاز فقط."),
   T("Como o player escolhe a fonte, qualidade e formatos de áudio, e os idiomas preferidos de áudio e legenda.", "كيف يختار المشغل المصدر والجودة وتنسيقات الصوت، ولغات الصوت والترجمة المفضلة لديك."),
   T("Como o provedor mandou", "كما قدّمه المزوّد"),

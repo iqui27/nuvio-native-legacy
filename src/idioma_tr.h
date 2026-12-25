@@ -2879,7 +2879,7 @@
   T("Como no Nuvio oficial: só os add-ons e plugins que você permitir, na ordem que quiser, e um filtro pelo nome da fonte (regex) que prefere ou exige.", "Resmi Nuvio’daki gibi: yalnızca izin verdiğiniz eklentiler ve pluginler, istediğiniz sırayla, ve kaynak adına göre tercih eden ya da zorunlu kılan bir filtre (regex)."),
   T("Como o %s vai tocar?", "%s nasıl oynayacak?"),
   T("Como o app amplia a interface para a tela. Automático escolhe sozinho; SGSR nítido e FSR 1 usam mais GPU. Vale na hora.", "Uygulamanın arayüzü ekrana nasıl ölçeklediği. Otomatik kendisi seçer; SGSR keskin ve FSR 1 daha fazla GPU kullanır. Hemen uygulanır."),
-  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "TV oynatıcısında odaktaki öğenin görünümü. Açık: beyaz, her odada görünür. Sade: renk değişmez, yalnızca büyür."),
+  T("Como o item em foco aparece. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "Odaktaki öğenin görünümü. Açık: beyaz, her odada görünür. Sade: renk değişmez, yalnızca büyür."),
   T("Como o logo some quando o app abre. Padrão para um instante, aproxima e esmaece; Só esmaece não aproxima; Direto abre a Home sem parar. Vale só nesta TV.", "Uygulama açılırken logonun nasıl kaybolduğu. Varsayılan bir an durur, yaklaşır ve solar; Yalnızca solma yaklaşmaz; Doğrudan Ana Sayfa'yı duraksamadan açar. Yalnızca bu TV için geçerlidir."),
   T("Como o player escolhe a fonte, qualidade e formatos de áudio, e os idiomas preferidos de áudio e legenda.", "Oynatıcının kaynağı, kaliteyi ve ses biçimlerini nasıl seçtiği ile tercih ettiğin ses ve altyazı dilleri."),
   T("Como o provedor mandou", "Sağlayıcının verdiği gibi"),

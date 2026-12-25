@@ -3263,6 +3263,8 @@ void player_toast_apagar_se(const char *texto) {
   if (texto && toastAte && !strcmp(toastTexto, texto)) toastAte = 0;
 }
 
+static int opnAspectoTecla(const SDL_Event *e);
+static Uint32 aspIlhaAte;   // a Ilha com os pontos manda nas teclas ate aqui (player_opcoes_tv.inc)
 void player_aspecto_ciclar(void) {
   durFonteAcaoAte = 0;
   int m = aspecto, i;
@@ -7248,6 +7250,7 @@ void player_evento(const SDL_Event *e) {
   // Left/Right - never has it reappear under their hands and take the controls
   // away. Called before any handler returns.
   pausao_activity();
+  if (opnAspectoTecla(e)) return;
   if (mtvTecla(e)) return;
   if (nesteAberto) { nesteAberto = 0; return; }
   if (perdiAberto) { perdiFechar(); return; }
@@ -9845,7 +9848,7 @@ static void desenharAcoesEpisodioCorpo(void){
     const float h=64.0f;
     float w=22.0f+26.0f+12.0f+(float)t.w+28.0f;
     float k=anim, xa=posplay_visivel() ? NV_VTELA_W-PLR_MARGEM-w : PLR_MARGEM, ya=NV_VTELA_H-120.0f;
-    float xb=NV_VTELA_W-PLR_MARGEM-w, yb=osdNovo()?690.0f-h:transporteBarraY()-36.0f-h;
+    float xb=NV_VTELA_W-PLR_MARGEM-w, yb=osdNovo()?734.0f-h:transporteBarraY()-36.0f-h;
     GfxRect p={xa+(xb-xa)*k,ya+(yb-ya)*k,w,h};
     int tinta=sel?plrui_tinta_video():243;
     float kt=tinta/255.0f;

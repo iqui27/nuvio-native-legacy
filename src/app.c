@@ -9161,6 +9161,16 @@ static int abrirFolhaManualSeNextFalhou(int eraNextManual) {
 #if defined(NV_PLAYER_DEBUG) && (defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE))
 // PLAYER LOCAL: NUVIO_TESTE_VIDEO=<arquivo> abre direto no player, com uma serie de
 // exemplo (artes em NUVIO_TESTE_ARTES), sem conta nem addon. So no build de teste.
+// NUVIO_TESTE_TELA=ajustes|biblioteca|busca|explorar|agenda|perfil: abre a tela direto (capturas).
+static void testeTela(void) {
+  static int feito; const char *q = getenv("NUVIO_TESTE_TELA");
+  static const struct { const char *n; int t; } T[] = { { "ajustes", TELA_AJUSTES }, { "biblioteca", TELA_BIBLIOTECA }, { "busca", TELA_BUSCA }, { "explorar", TELA_EXPLORAR }, { "agenda", TELA_AGENDA }, { "social", TELA_SOCIAL }, { "esportes", TELA_ESPORTES } };
+  if (feito || !q || SDL_GetTicks() < 7000) return;
+  feito = 1;
+  for (size_t i = 0; i < sizeof T / sizeof *T; i++) if (!strcmp(q, T[i].n)) { trocarTela(T[i].t); if (T[i].t == TELA_AJUSTES) ajustes_iniciar(); }
+  if (!strcmp(q, "titulo")) abrirPorIndice(0);
+  if (!strcmp(q, "menu")) menu_abrir();
+}
 static void testeLocalPlayer(void) {
   static int feito;
   const char *v = getenv("NUVIO_TESTE_VIDEO"), *A = getenv("NUVIO_TESTE_ARTES");
@@ -9212,7 +9222,7 @@ static void testeLocalPlayer(void) {
 
 void app_atualizar(float dt, Uint32 agora) {
 #if defined(NV_PLAYER_DEBUG) && (defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE))
-  testeLocalPlayer();
+  testeLocalPlayer(); testeTela();
 #endif
   static int tbPlayU, tbPlayItem, tbPlayArq;
   static const char *tbPlayTit;
@@ -12182,6 +12192,7 @@ static void desenharTelas(Uint32 agora) {
   // UI EM HDR (esmaecer.h): branco a 80% e veus mais densos com o video em
   // HDR/DV, legenda e tela do DV inclusive. Volta a 1 depois da tela do DV.
   if (player_visivel()) gfx_hdr_ui = player_ui_hdr();
+  { int foraDoPlayer = ajustes_player_foco;
   ajustes_player_foco = player_visivel() && layout_tv_ativo() ? 1 + ajustes_foco_estilo() : 0;
   CAMADA_SE(player_visivel());
   if (!juntosui_cobre_tela()) player_desenhar(agora);
@@ -12224,7 +12235,7 @@ static void desenharTelas(Uint32 agora) {
   // filme. Sem o brilho do OSD (e tela, nao controle).
   if (player_aberto()) dvtela_desenhar(agora);
   gfx_hdr_ui = 1.0f;
-  ajustes_player_foco = 0;
+  ajustes_player_foco = foraDoPlayer; }
 }
 
 // ONDE O RELOGIO DA ILHA CABE (ilha.h). Em toda tela de menu (Home, Explorar,
@@ -12320,6 +12331,9 @@ static int miniToquePermitido(void) {
 #endif
 
 void app_desenhar(Uint32 agora) {
+  // O estilo do foco vale no app inteiro, na TV. A TV ao vivo segue com o foco dela.
+  gfx_foco_area_limpar();
+  ajustes_player_foco = layout_tv_ativo() && tela != TELA_GUIA && !guia_overlay_aberta() && !player_id_canal()[0] ? 1 + ajustes_foco_estilo() : 0;
   if (aioui_opaco() && !registro_aberto() && !player_aberto()) {
     // Opaque dashboard: avoid rendering Settings, title and sources underneath.
     gfx_sem_recorte(); ponteiro_camada(); aioui_desenhar(agora); celb_desenhar(); pecatv_desenhar();

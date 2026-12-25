@@ -2879,7 +2879,7 @@
   T("Como no Nuvio oficial: só os add-ons e plugins que você permitir, na ordem que quiser, e um filtro pelo nome da fonte (regex) que prefere ou exige.", "Como no Nuvio oficial: só os add-ons e plugins que permitir, na ordem que quiser, e um filtro pelo nome da fonte (regex) que prefere ou exige."),
   T("Como o %s vai tocar?", "Como o %s vai tocar?"),
   T("Como o app amplia a interface para a tela. Automático escolhe sozinho; SGSR nítido e FSR 1 usam mais GPU. Vale na hora.", "Como a app amplia a interface para o ecrã. Automático escolhe por si; SGSR nítido e FSR 1 usam mais GPU. Aplica-se de imediato."),
-  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "Como o item em foco aparece no leitor da TV. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce."),
+  T("Como o item em foco aparece. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "Como o item em foco aparece. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce."),
   T("Como o logo some quando o app abre. Padrão para um instante, aproxima e esmaece; Só esmaece não aproxima; Direto abre a Home sem parar. Vale só nesta TV.", "Como o logótipo desaparece quando a app abre. Predefinição pára um instante, aproxima e esbate; Só esbater não aproxima; Direto abre o Início sem pausa. Vale só para esta TV."),
   T("Como o player escolhe a fonte, qualidade e formatos de áudio, e os idiomas preferidos de áudio e legenda.", "Como o leitor escolhe a fonte, a qualidade e os formatos de áudio, e os idiomas preferidos de áudio e legendas."),
   T("Como o provedor mandou", "Como o teu fornecedor o enviou"),

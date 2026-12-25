@@ -2879,7 +2879,7 @@
   T("Como no Nuvio oficial: só os add-ons e plugins que você permitir, na ordem que quiser, e um filtro pelo nome da fonte (regex) que prefere ou exige.", "Seperti Nuvio resmi: hanya add-on dan plugin yang Anda izinkan, dalam urutan pilihan Anda, dan filter nama sumber (regex) yang mengutamakan atau mewajibkan."),
   T("Como o %s vai tocar?", "Bagaimana %s akan bermain?"),
   T("Como o app amplia a interface para a tela. Automático escolhe sozinho; SGSR nítido e FSR 1 usam mais GPU. Vale na hora.", "Cara aplikasi memperbesar antarmuka ke layar. Otomatis memilih sendiri; SGSR tajam dan FSR 1 memakai lebih banyak GPU. Berlaku langsung."),
-  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "Tampilan item terfokus di pemutar TV. Terang: putih, terlihat di ruangan mana pun. Halus: warna tetap, hanya membesar."),
+  T("Como o item em foco aparece. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "Tampilan item terfokus. Terang: putih, terlihat di ruangan mana pun. Halus: warna tetap, hanya membesar."),
   T("Como o logo some quando o app abre. Padrão para um instante, aproxima e esmaece; Só esmaece não aproxima; Direto abre a Home sem parar. Vale só nesta TV.", "Cara logo menghilang saat aplikasi dibuka. Default berhenti sejenak, mendekat, lalu memudar; Hanya memudar tidak mendekat; Langsung membuka Beranda tanpa jeda. Hanya berlaku untuk TV ini."),
   T("Como o player escolhe a fonte, qualidade e formatos de áudio, e os idiomas preferidos de áudio e legenda.", "Cara pemutar memilih sumber, kualitas, dan format audio, serta bahasa audio dan subtitel pilihanmu."),
   T("Como o provedor mandou", "Seperti yang diberikan penyediamu"),

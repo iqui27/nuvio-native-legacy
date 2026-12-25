@@ -2667,6 +2667,7 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
 
   SDL_Color cor = { (Uint8)r, (Uint8)g, (Uint8)b, (Uint8)a };
   float w = 0.0f;
+  cache[slot].corR = cor.r; cache[slot].corG = cor.g; cache[slot].corB = cor.b;
   SDL_Surface *cv = trk ? rasterTracking(estilo, s, cor, familia, *trk, &w)
                         : rasterLinha(estilo, s, cor, familia, enfase);
   // O slot ja perdeu a textura: sem linha nova ele sai da tabela.
@@ -3245,8 +3246,26 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb
   txt_desenhar_rect(l, r, cr, cg, cb, alpha);
 }
 
+// Texto dentro da area do foco (gfx.h). A cor de uma linha fora do atlas ja esta na textura: no
+// Claro da para escurecer multiplicando; no Discreto ela ja e clara e fica como esta.
+static void tintaNaArea(TxtLinha l, GfxRect r, float *cr, float *cg, float *cb, float *alpha) {
+  int d = gfx_foco_dentro(r), slot = -1, ant = gfx_sobre_claro;
+  float R, G, B, tr, tg, tb;
+  if (!d) return;
+  if (texEhAtlas(l.tex)) slot = slotDeAtlasTex(l.tex);
+  else for (int i = 0; i < MAX_LINHAS; i++) if (cache[i].ocupado && cache[i].linha.tex == l.tex) { slot = i; break; }
+  if (slot < 0) return;
+  tr = cache[slot].corR / 255.0f; tg = cache[slot].corG / 255.0f; tb = cache[slot].corB / 255.0f;
+  R = tr * *cr; G = tg * *cg; B = tb * *cb;
+  gfx_sobre_claro = d; gfx_tinta_sobre_claro(0, &R, &G, &B, alpha); gfx_sobre_claro = ant;
+  if (tr > 0.02f) *cr = R / tr;
+  if (tg > 0.02f) *cg = G / tg;
+  if (tb > 0.02f) *cb = B / tb;
+  if (!texEhAtlas(l.tex)) { *cr = fminf(*cr, 1); *cg = fminf(*cg, 1); *cb = fminf(*cb, 1); }
+}
 void txt_desenhar_rect(TxtLinha l, GfxRect r, float cr, float cg, float cb, float alpha) {
   if (!l.tex || alpha <= 0.0f || r.w <= 0.0f || r.h <= 0.0f) return;
+  tintaNaArea(l, r, &cr, &cg, &cb, &alpha);
   if (texEhAtlas(l.tex)) {
     int slot = slotDeAtlasTex(l.tex);
     if (slot < 0 || atlasDesenhar(slot, r, cr, cg, cb, alpha)) return;

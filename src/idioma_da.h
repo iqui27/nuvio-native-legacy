@@ -2879,7 +2879,7 @@
   T("Como no Nuvio oficial: só os add-ons e plugins que você permitir, na ordem que quiser, e um filtro pelo nome da fonte (regex) que prefere ou exige.", "Som i den officielle Nuvio: kun tilføjelser og plugins, du tillader, i den rækkefølge du vil, og et filter på kildens navn (regex), der foretrækker eller kræver."),
   T("Como o %s vai tocar?", "Hvordan vil %s spille?"),
   T("Como o app amplia a interface para a tela. Automático escolhe sozinho; SGSR nítido e FSR 1 usam mais GPU. Vale na hora.", "Hvordan appen opskalerer brugerfladen til skærmen. Automatisk vælger selv; SGSR skarp og FSR 1 bruger mere GPU. Gælder med det samme."),
-  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "Sådan ser det valgte element ud i tv-afspilleren. Lys: hvid, synlig i alle rum. Diskret: ingen farveændring, kun større."),
+  T("Como o item em foco aparece. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "Sådan ser det valgte element ud. Lys: hvid, synlig i alle rum. Diskret: ingen farveændring, kun større."),
   T("Como o logo some quando o app abre. Padrão para um instante, aproxima e esmaece; Só esmaece não aproxima; Direto abre a Home sem parar. Vale só nesta TV.", "Hvordan logoet forsvinder, når appen åbner. Standard holder en pause, zoomer ind og toner ud; Kun udtoning zoomer ikke; Direkte åbner Hjem uden pause. Gælder kun dette tv."),
   T("Como o player escolhe a fonte, qualidade e formatos de áudio, e os idiomas preferidos de áudio e legenda.", "Hvordan afspilleren vælger kilde, kvalitet og lydformater samt dine foretrukne sprog til lyd og undertekster."),
   T("Como o provedor mandou", "Som din udbyder sendte den"),

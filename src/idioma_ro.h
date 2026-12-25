@@ -2878,7 +2878,7 @@
   T("Como no Nuvio oficial: só os add-ons e plugins que você permitir, na ordem que quiser, e um filtro pelo nome da fonte (regex) que prefere ou exige.", "Ca în Nuvio oficial: doar add-on-urile și pluginurile permise, în ordinea dorită, și un filtru după numele sursei (regex) care preferă sau impune."),
   T("Como o %s vai tocar?", "Cum va juca %s?"),
   T("Como o app amplia a interface para a tela. Automático escolhe sozinho; SGSR nítido e FSR 1 usam mais GPU. Vale na hora.", "Cum scalează aplicația interfața pe ecran. Automat alege singur; SGSR clar și FSR 1 folosesc mai mult GPU. Se aplică imediat."),
-  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "Cum arată elementul selectat în playerul TV. Deschis: alb, vizibil în orice cameră. Discret: nu își schimbă culoarea, doar crește."),
+  T("Como o item em foco aparece. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "Cum arată elementul selectat. Deschis: alb, vizibil în orice cameră. Discret: nu își schimbă culoarea, doar crește."),
   T("Como o logo some quando o app abre. Padrão para um instante, aproxima e esmaece; Só esmaece não aproxima; Direto abre a Home sem parar. Vale só nesta TV.", "Cum dispare logoul când se deschide aplicația. Implicit se oprește o clipă, apropie și estompează; Doar estompare nu apropie; Direct deschide Home fără pauză. Se aplică doar acestui televizor."),
   T("Como o player escolhe a fonte, qualidade e formatos de áudio, e os idiomas preferidos de áudio e legenda.", "Cum alege playerul sursa, calitatea și formatele audio, plus limbile preferate pentru audio și subtitrări."),
   T("Como o provedor mandou", "Cum l-a trimis furnizorul"),

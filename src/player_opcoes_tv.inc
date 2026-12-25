@@ -67,8 +67,26 @@ static void opnAspecto(int d) {
   player_aspecto_definir(m);
   opn.valA = 0.0f;
 }
+// A proporcao se escolhe olhando o video: a folha sai, os controles tambem, e fica so a Ilha
+// com o nome do modo e os pontos. As setas (e OK) seguem trocando enquanto ela esta ali.
+#define ASP_ILHA_MS 4000u
+static void aspIlha(int d) {
+  opnAspecto(d);
+  if (opcoesAberta()) modal21_p5_fechar(&opcoes.p5);
+  visivel = 0; durFonteAcaoAte = 0; toastTexto[0] = 0;
+  toastAte = aspIlhaAte = SDL_GetTicks() + ASP_ILHA_MS;
+}
+static int opnAspectoTecla(const SDL_Event *e) {
+  SDL_Keycode k = e->key.keysym.sym;
+  if (!aspIlhaAte || (Sint32)(aspIlhaAte - SDL_GetTicks()) <= 0 || toastTexto[0] || e->type != SDL_KEYDOWN) { aspIlhaAte = 0; return 0; }
+  if (k == SDLK_LEFT) aspIlha(-1);
+  else if (k == SDLK_RIGHT || k == SDLK_RETURN || k == SDLK_KP_ENTER) aspIlha(1);
+  else if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE) { if (!e->key.repeat) toastAte = aspIlhaAte = 0; }
+  else { aspIlhaAte = 0; return 0; }
+  return 1;
+}
 static void opnExecutar(int id) {
-  if (id == OP_PROPORCAO) { opnAspecto(1); return; }
+  if (id == OP_PROPORCAO) { aspIlha(1); return; }
   if (id >= OPN_CENA) { MarcaCena m = opn.cena[id - OPN_CENA]; modal21_p5_fechar(&opcoes.p5); cenasPular(&m); return; }
   opcoesExecutarItem(id);
 }
@@ -81,7 +99,7 @@ static int opnTecla(const SDL_Event *e) {
   SDL_Keycode k = e->key.keysym.sym;
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
     int d = k == SDLK_RIGHT ? 1 : -1;
-    if (c[i].id == OP_PROPORCAO) opnAspecto(d);
+    if (c[i].id == OP_PROPORCAO) aspIlha(d);
     else if (i + d >= 0 && i + d < n && c[i + d].lin == c[i].lin) opn.id = c[i + d].id;
   } else if (k == SDLK_UP || k == SDLK_DOWN) {
     int lin = c[i].lin + (k == SDLK_DOWN ? 1 : -1); float melhor = 1e9f, cx = c[i].r.x + (c[i].r.w > 600 ? 1.0f : c[i].r.w * 0.5f);

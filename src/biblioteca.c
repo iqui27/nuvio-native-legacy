@@ -6388,7 +6388,8 @@ static void desenhaOpcoesLista(void) {
       if (opcoesLista && opcoesListaA > 0.5f)
         ponteiro_alvo(row.x, row.y, row.w, row.h, ponteiroOpcoesLista, acionaOpcoesLista, i, 0);
       if (k > 0.01f) {
-        if (ajustes_vidro())
+        if (ajustes_player_foco) gfx_foco_pintar(row, T21_R_ROW / rowH, k, 1.0f);
+        else if (ajustes_vidro())
           gfx_cor(row, T21_R_ROW / rowH, 1.0f, 1.0f, 1.0f, k * (NV_C_GLASS_ROW_FOCUS & 255u) / 255.0f);
         else
           gfx_cor(row, T21_R_ROW / rowH,

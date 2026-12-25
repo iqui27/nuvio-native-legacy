@@ -131,6 +131,7 @@ int plrui_tinta_video(void) { return ajustes_player_foco ? PLRUI_TINTA_CLARO : a
 void plrui_linha_foco(GfxRect r, float raioPx, float a) {
   float raio = raioDe(r, raioPx);
   if (a <= 0.002f) return;
+  if (ajustes_player_foco) { gfx_foco_pintar(r, raio, 1.0f, a); return; }
   if (layout_tv_ativo()) { plrui_foco_cinza(r, raio * r.h, a); return; }
   if (gfx_foco_placa(r, raio, 1.0f, a)) return;
   gfx_vidro_foco(r, raio, 1.0f, a);

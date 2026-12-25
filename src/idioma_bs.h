@@ -2879,7 +2879,7 @@
   T("Como no Nuvio oficial: só os add-ons e plugins que você permitir, na ordem que quiser, e um filtro pelo nome da fonte (regex) que prefere ou exige.", "Kao u zvaničnom Nuviju: samo dodaci i pluginovi koje dozvoliš, redom koji želiš, i filter po nazivu izvora (regex) koji preferira ili zahtijeva."),
   T("Como o %s vai tocar?", "Kako će %s igrati?"),
   T("Como o app amplia a interface para a tela. Automático escolhe sozinho; SGSR nítido e FSR 1 usam mais GPU. Vale na hora.", "Kako aplikacija povećava interfejs na ekran. Automatski bira sama; SGSR oštri i FSR 1 više koriste GPU. Važi odmah."),
-  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "Izgled odabrane stavke u TV playeru. Svijetao: bijel, vidljiv u svakoj sobi. Diskretan: ne mijenja boju, samo se poveća."),
+  T("Como o item em foco aparece. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "Izgled odabrane stavke. Svijetao: bijel, vidljiv u svakoj sobi. Diskretan: ne mijenja boju, samo se poveća."),
   T("Como o logo some quando o app abre. Padrão para um instante, aproxima e esmaece; Só esmaece não aproxima; Direto abre a Home sem parar. Vale só nesta TV.", "Kako logo nestaje kad se aplikacija otvori. Podrazumijevano se na trenutak zaustavi, približi i izblijedi; Samo blijeđenje se ne približava; Direktno otvara Početnu bez pauze. Važi samo za ovaj TV."),
   T("Como o player escolhe a fonte, qualidade e formatos de áudio, e os idiomas preferidos de áudio e legenda.", "Kako plejer bira izvor, kvalitet i audio formate, te vaše željene jezike zvuka i titlova."),
   T("Como o provedor mandou", "Onako kako ga je dao vaš provajder"),

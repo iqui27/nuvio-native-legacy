@@ -699,6 +699,14 @@ extern float gfx_osd_mult;
 // Enquanto ligado, tinta clara neutra vira escura, cinza vira escura mais fraca, chapa escura
 // vira um cinza leve e cor viva escurece. No Discreto o cinza vira branco a 82% e a cor clareia. Texto (text.c), icone, marca e chapa; foto nao muda.
 extern int gfx_sobre_claro;
+// O FOCO NO APP INTEIRO (26/12/2026). Pinta a superficie de foco no estilo escolhido (Claro ou
+// Discreto) e guarda a AREA dela: ate o proximo foco, tudo o que for desenhado com o centro ali
+// dentro (texto, icone, chapa) troca de tinta sozinho, e o contorno que viria na borda nao sai.
+// Assim uma tela feita para fundo escuro nao precisa ser reescrita linha a linha. So age com
+// ajustes_player_foco ligado; nas folhas novas do player quem manda e o PLRUI_SOBRE_FOCO.
+void gfx_foco_pintar(GfxRect r, float raio, float f, float a);
+int  gfx_foco_dentro(GfxRect r);   // 0 fora, 1 sobre o Claro, 2 sobre o Discreto
+void gfx_foco_area_limpar(void);
 static inline void gfx_tinta_sobre_claro(int chapa, float *r, float *g, float *b, float *a) {
   float mx = fmaxf(*r, fmaxf(*g, *b)), mn = fminf(*r, fminf(*g, *b));
   if (gfx_sobre_claro == 2) {
