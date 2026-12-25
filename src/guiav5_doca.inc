@@ -1716,10 +1716,13 @@ static int gd_doca_parada_na_cena(int vm5,GfxRect *d){
      ||gv_pag_copia_ms<80||strcmp(gv_pag_ult,gv_overlay()?gv_pagina:screen)
      ||!strncmp(gv_pag_ult,"esportes-",9)||gd_doca_opcoes.alfa!=1||gd_doca_opcoes_movendo()
      ||gd_doca_t5_oculta_visual()||(!ajustes_vidro()&&gd_fundo_liso()))return 0;
+  if(gd_vazio()&&layout_tv_ativo())return 0;
   *d=gd_doca();
   return d->y>=GD_TOPO_BAIXA||gd_vazio()||gd_cat_mix>=1||gd_heroi_alfa()<=.01f;
 }
+static void en_vazio(void);
 static void gd_pagina(int folha_fechando){
+  if(gd_vazio()&&layout_tv_ativo()){en_vazio();return;}   /* G-09, G-20, G-21 */
   /* T4: heroi usa f05_t4_heroi_alfa(B(p)) no normal e fade 120 ms no reduzido;
    * a dock permanece em opacidade 1.0 no movimento reduzido (G-02). */
   if(!gd_vazio()&&gd_cat_mix<1)gd_heroi(gd_heroi_alfa()*(gd_cat_mix>0?(float)f05_t4_heroi_alfa((double)gd_cat_mix):1));

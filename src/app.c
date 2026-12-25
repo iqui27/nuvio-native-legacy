@@ -6053,7 +6053,7 @@ static int appTratarTeclaCor(const SDL_Event *e, int contexto) {
     (void)viaRemoto;
     // Quem digita num campo do Guia nao troca de tela nem favorita o canal de
     // tras: a tecla segue para o teclado, que e o dono da vez.
-    if (teclado_aberto()) return 0;
+    if (teclado_aberto() || g5ui_digitando()) return 0;
     acao = ajustes_tecla_cor(AJ_COR_CTX_GUIA, cor);
     switch (acao) {
       case AJ_COR_GUIA_NADA: return 0;

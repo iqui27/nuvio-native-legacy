@@ -13,7 +13,8 @@ void g5ui_remove_source(void); // Active profile only; retain the setup page and
 int g5ui_active(void);
 void g5ui_focar_canal(const char *id);   /* the channel on air takes the page focus */
 int g5ui_camada_bloqueante(void);
-int g5ui_cobre_ilha(void);   /* 1: ilha global waits under the guide's own island */
+int g5ui_cobre_ilha(void);
+int g5ui_digitando(void);   /* 1 no passo dos dados do provedor, na TV */   /* 1: ilha global waits under the guide's own island */
 int g5ui_event(const SDL_Event *e);
 void g5ui_update(void);
 int g5ui_draw(void);
