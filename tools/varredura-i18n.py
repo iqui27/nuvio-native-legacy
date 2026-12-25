@@ -1136,7 +1136,8 @@ IGNORAR_POR_ARQUIVO = {
     # tools/notas-filmes.json (tests/notasfilmes.sh confere). Nao passa por i18n().
     "src/notasfilmes_dados.inc": {
         re.sub(r"\s+", " ", v[k][i]).strip()
-        for v in json.loads((RAIZ / "tools/notas-filmes.json").read_text(encoding="utf-8")).values()
+        for v in (json.loads((RAIZ / "tools/notas-filmes.json").read_text(encoding="utf-8")).values()
+                  if (RAIZ / "tools/notas-filmes.json").exists() else ())
         for k in ("intro", "look", "listen", "note") if k in v for i in ("pt", "en")
     },
     # Nomes de bloco do medidor de tempo da UI (APP_TEMPO -> log [ritmo-ui]), nunca tela.
