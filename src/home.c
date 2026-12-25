@@ -5415,10 +5415,14 @@ static void dinArteColecao(float dt) {
     GLuint t = tex_obter_hero(dinColArte);
     if (t) {
       GfxRect r = { 0.0f, 0.0f, NV_TELA_W, DIN_COL_H };
-      gfx_tex_aspect_atual = tex_aspecto(dinColArte);
-      gfx_rect(r, t, GFX_VITRINE, 0.92f, 0.28f, 1.0f, 0.0f, 0.0f, 0, 0,
-               dinColAlfa * (1.0f - trailercinema_t(&heroCinema)));
-      gfx_tex_aspect_atual = 0.0f;
+      const float a = dinColAlfa * (1.0f - trailercinema_t(&heroCinema));
+      GLuint src = tex_obter_larg(dinColArte, 480.0f);   // a mesma copia da luz (m6LuzDin)
+      GLuint desf = src ? gfx_desfocado_tela(src, dinColArte, 140.0f) : 0;
+      if (!gfx_banner(r, t, desf, tex_aspecto(dinColArte), a)) {
+        gfx_tex_aspect_atual = tex_aspecto(dinColArte);
+        gfx_rect(r, t, GFX_VITRINE, 0.92f, 0.28f, 1.0f, 0.0f, 0.0f, 0, 0, a);
+        gfx_tex_aspect_atual = 0.0f;
+      }
     }
   }
 }

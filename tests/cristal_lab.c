@@ -145,6 +145,11 @@ int main(int argc, char **argv) {
     }
     ini += f->n;
   }
+  if (getenv("LAB_COL")) {   // capas de colecao: LAB_COL=1, artes em build/ban
+    static const char *N[] = {"Marvel","DC","A24","Pixar","Disney"}; static char j[8000]; int q = snprintf(j, sizeof j, "[{\"id\":\"st\",\"title\":\"Studios\",\"folders\":[");
+    for (int i = 0; i < 5; i++) q += snprintf(j + q, sizeof j - (size_t)q, "%s{\"id\":\"f%d\",\"title\":\"%s\",\"coverImageUrl\":\"build/ban/%s.png\",\"heroBackdropUrl\":\"build/ban/%s.png\",\"tileShape\":\"SQUARE\",\"sources\":[{\"addonBaseUrl\":\"http://127.0.0.1:1\",\"type\":\"movie\",\"catalogId\":\"x\"}]}", i ? "," : "", i, N[i], N[i], N[i]);
+    snprintf(j + q, sizeof j - (size_t)q, "]}]"); printf("[lab] colecoes %d\n", col_definir_json(j));
+  }
   cat_definir_tudo(it, ini, fl, NFIL);
   const char *rot = getenv("LAB_ROTEIRO");
 #ifdef AJUSTES_TESTE

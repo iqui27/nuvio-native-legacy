@@ -343,7 +343,8 @@ typedef enum {
   GFX_HERO_LUZ = 69,
   GFX_VEU_LUZ = 70,     // assa os tres veus da luz ambiente, calculados em float
   GFX_FUNDO_FINO = 71,  // poe o fundo da sala na tela: decodifica e pontilha com ruido azul
-  GFX_NMODOS = 72
+  GFX_BANNER = 72,      // arte da colecao atras do cabecalho: alisa os degraus e se dissolve no fundo
+  GFX_NMODOS = 73
 } GfxModo;
 
 
@@ -1063,6 +1064,8 @@ void gfx_projecao(GfxRect r, GLuint tex, float a);
 // quando algo muda e posto na tela numa passada opaca, no lugar do fundo.
 void gfx_sala_fundo(const float topo[3], float queda, const GLuint tex[2], const float asp[2],
                     const float a[2], float cx, float cy);
+// Arte da colecao; `desf` = a copia desfocada dela. 0 = nao deu (use GFX_VITRINE).
+int  gfx_banner(GfxRect r, GLuint tex, GLuint desf, float asp, float a);
 void gfx_logo(GfxRect r, GLuint tex, float a);
 // Chave runtime da otimizacao A3 (padrao 1; 0 se NUVIO_OPT_OFF ou
 // /tmp/nuvio-opt-off contiver o token `a3` ou `all`).

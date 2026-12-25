@@ -2340,6 +2340,24 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  c = c * 0.78 + clamp(1.6 + d / uG4p.z, 0.0, 1.0) * 0.07;\n"
   "  gl_FragColor = vec4(c, m * uCor.a);\n"
   "}\n",
+  [GFX_BANNER] =
+  // As capas de estudio sao degrades de ~9 KB para a tela inteira: chegam com
+  // degraus de 3 a 5 niveis, que nenhum pontilhado por cima esconde (dono, C9,
+  // 24/12/2026). Onde a arte difere pouco da copia desfocada ela E um degrade, e
+  // vale a copia; onde ha desenho, a arte. A saida e por ALFA: escurecer a arte
+  // deixava uma faixa preta entre ela e a luz do fundo.
+  FS_AZUL
+  "void main(){\n"
+  "  vec2 uv = clamp(cover(vUv), 0.0, 1.0);\n"
+  "  vec3 c = texture2D(uTex, uv).rgb;\n"
+  "  vec2 d = vec2(0.0031, 0.0056);\n"
+  "  vec3 b = (texture2D(uTexB, uv + d).rgb + texture2D(uTexB, uv - d).rgb\n"
+  "          + texture2D(uTexB, uv + vec2(d.x, -d.y)).rgb + texture2D(uTexB, uv - vec2(d.x, -d.y)).rgb) * 0.25;\n"
+  "  vec3 e = abs(c - b);\n"
+  "  c = mix(b, c, smoothstep(0.026, 0.060, max(e.r, max(e.g, e.b))));\n"
+  "  float a = (1.0 - 0.80 * smoothstep(0.62, 0.0, vUv.x)) * (1.0 - smoothstep(0.25, 1.0, vUv.y)) * uCor.a;\n"
+  "  gl_FragColor = vec4(clamp(c + nv_azul(), 0.0, 1.0), a);\n"
+  "}\n",
 };
 
 // Cada corpo declara o que usa; montar so o necessario mantem o shader enxuto.
@@ -2402,7 +2420,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {1,0},   /* GFX_CRISTAL_R */
   {0,1},   /* GFX_HERO_LUZ */
   {0,0},   /* GFX_VEU_LUZ */
-  {0,0}    /* GFX_FUNDO_FINO */
+  {0,0},   /* GFX_FUNDO_FINO */
+  {0,1}    /* GFX_BANNER */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -3992,7 +4011,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     comAmb = nv_ambiente_forca > 0.001f;
   }
   if (modo == GFX_ARTE_CB) { duplo = 1; opaco = ca == 1.0f; }
-  if (modo == GFX_CRISTAL || modo == GFX_CRISTAL_R || modo == GFX_SALA || modo == GFX_HERO_LUZ) duplo = 1;
+  if (modo == GFX_CRISTAL || modo == GFX_CRISTAL_R || modo == GFX_SALA || modo == GFX_HERO_LUZ || modo == GFX_BANNER) duplo = 1;
   if (modo == GFX_VITRINE_DIN || modo == GFX_HERO_M6 || (modo == GFX_HERO_LUZ && parx < 0.5f) || modo == GFX_FUNDO_FINO || modo == GFX_VEU_LUZ) opaco = 1;
   cheia = !giroOn && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H;
   // COR CHAPADA DE TELA CHEIA, canto vivo e alfa 1 (o fundo opaco que varias
@@ -8217,6 +8236,19 @@ int gfx_hero_luz(GfxRect r, GLuint tex, float asp) {
   camTexB = veuAlvo[veuAtual].tex; camAspB = 0.0f; camAlfaB = 1.0f;
   gfx_tex_aspect_atual = asp;
   gfx_rect(r, tex, GFX_HERO_LUZ, 0, 0, 0, 0.0f, 1, 1, 1, 1.0f);
+  gfx_tex_aspect_atual = 0.0f;
+  return 1;
+}
+int gfx_banner(GfxRect r, GLuint tex, GLuint desf, float asp, float a) {
+  static int falhou;
+  if (!tex || !desf || a <= 0.004f) return 0;
+  if (!progs[GFX_BANNER].prog) {
+    if (falhou || !progMontar(GFX_BANNER)) { falhou = 1; return 0; }
+    progAtual = -1;
+  }
+  camTexB = desf; camAspB = 0.0f; camAlfaB = 1.0f;
+  gfx_tex_aspect_atual = asp;
+  gfx_rect(r, tex, GFX_BANNER, 0, 0, 0, 0.0f, 1, 1, 1, a);
   gfx_tex_aspect_atual = 0.0f;
   return 1;
 }
