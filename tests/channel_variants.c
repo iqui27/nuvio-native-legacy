@@ -50,10 +50,11 @@ static void fixture(void){
 static int visible(void){int n=0;for(int i=0;i<nCanais;i++)if(guia_canal_campos(i,NULL,NULL,NULL,NULL,NULL))n++;return n;}
 int main(int argc,char **argv){
   assert(argc==2);pasta=argv[1];
-  const char *names[]={"HBO HD+","HBO FHD¹","HBO FHD²","HBO H265¹","HBO UHD HEVC","hbo 4K H264 ALT 2","HBO SD BACKUP 3","HBO HD 2"};
+  const char *names[]={"HBO HD+","HBO FHD¹","HBO FHD²","HBO H265¹","HBO UHD HEVC","hbo 4K H264 ALT 2","HBO SD BACKUP 3"};
   char normalized[160];
   for(unsigned i=0;i<sizeof names/sizeof *names;i++){nv_nome_base(names[i],normalized,sizeof normalized);assert(!strcmp(normalized,"hbo"));}
   nv_nome_base("HBO 2 HD",normalized,sizeof normalized);assert(!strcmp(normalized,"hbo 2"));
+  nv_nome_base("HBO HD 2",normalized,sizeof normalized);assert(!strcmp(normalized,"hbo 2"));
   nv_nome_base("SporTV 2",normalized,sizeof normalized);assert(!strcmp(normalized,"sportv 2"));
   G5Item parsed;const char *json="{\"stream_id\":1,\"name\":\"HBO HD\",\"epg_channel_id\":\"hbo.br\"}";
   assert(g5_parse_xtream_item(json,json+strlen(json),G5_LIVE,&parsed)&&!strcmp(parsed.epg,"hbo.br"));
