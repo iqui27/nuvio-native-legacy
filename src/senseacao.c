@@ -80,6 +80,8 @@ extern __attribute__((weak)) int agenda_alternar_lembrete(const char *imdb);
 extern __attribute__((weak)) int agenda_n(void);
 extern __attribute__((weak)) void glem_aviso_curto(const char *texto);
 
+extern __attribute__((weak)) int ajustes_sense_entender(const char *frase, AjSenseEntendido *out);
+extern __attribute__((weak)) int ajustes_sense_mudar(int op, int de, int para, int desfazendo);
 extern __attribute__((weak)) int ajustes_rapido_op(const char *chave);
 extern __attribute__((weak)) const char *ajustes_rapido_rotulo(int op);
 extern __attribute__((weak)) const char *ajustes_rapido_valor(int op);
@@ -296,6 +298,7 @@ typedef struct {
   int         ajOp;
   int         ajPrevTema;
   int         ajPassosAplicados;
+  int         ajMotor, ajDe, ajPara;   // mudado pelo motor de frases dos Ajustes
   char        ajChave[40];
   // sofa / familia
   unsigned    sofaPrevMask;
@@ -3351,6 +3354,52 @@ static void compararFatos(SenseResposta *out, SenseBloco *b) {
   }
 }
 
+// Os Ajustes entendem a frase primeiro (ajustes_sense_motor.inc). Aqui a conversa tambem e sobre
+// filmes: so vale o que e claro, e a mudanca espera a execucao, com o Desfazer deste cartao.
+#define SENSE_CHAVE_MOTOR "@motor"   // nunca aceita do servidor
+static int resolverPeloMotor(const char *limpa, const char *norm, int sobreTitulo, int reproducao, int ehAjuste, SenseResposta *out) {
+  AjSenseEntendido e;
+  int t = ajustes_sense_entender ? ajustes_sense_entender(limpa, &e) : AJ_ENT_NADA;
+  if (t == AJ_ENT_NADA || t == AJ_ENT_OPCOES || (t == AJ_ENT_AJUSTE && !ehAjuste)) return 0;
+  if ((t == AJ_ENT_PROBLEMA || t == AJ_ENT_TV) && (sobreTitulo || reproducao)) return 0;   // o player mediu: ele responde melhor
+  // Falando de filme ou serie, ou com "mostra", o pedido e por titulos: so liga e desliga mudam algo.
+  if ((sobreTitulo || temSubstr(norm, "mostr") || temSubstr(norm, "show") || temSubstr(norm, "muestr")) && !temSubstr(norm, "ligar") && !temSubstr(norm, "liga ") && !temSubstr(norm, "ligue ") && !temSubstr(norm, "ative") && !temSubstr(norm, "ativa") &&
+      !temSubstr(norm, "activa") && !temSubstr(norm, "turn o") && !temSubstr(norm, "enable") && !temSubstr(norm, "disable")) return 0;
+  SenseBloco *b = &out->blocos[out->nBlocos++];
+  copiarTxt(b->cabecalho, sizeof b->cabecalho, e.titulo);
+  if (t == AJ_ENT_PROBLEMA || t == AJ_ENT_TV) {
+    copiarTxt(out->intencao, sizeof out->intencao, t == AJ_ENT_TV ? "ajustes_tv" : "ajustes_problema");
+    copiarTxt(out->fala, sizeof out->fala, t == AJ_ENT_TV ? e.titulo : e.texto);
+    b->tipo = SENSE_B_FICHA;
+    copiarTxt(b->corpo, sizeof b->corpo, e.texto);
+    for (; b->nFatos < e.n && b->nFatos < SENSE_FATOS_MAX; b->nFatos++) {
+      copiarTxt(b->fatos[b->nFatos][0], sizeof b->fatos[0][0], e.linha[b->nFatos][0]);
+      copiarTxt(b->fatos[b->nFatos][1], sizeof b->fatos[0][1], e.linha[b->nFatos][1]);
+    }
+    adicionarSugestao(out, "Abrir Ajustes");
+    return 1;
+  }
+  copiarTxt(out->intencao, sizeof out->intencao, "mudar_ajuste");
+  copiarTxt(out->fala, sizeof out->fala, e.titulo);
+  b->tipo = SENSE_B_ACAO;
+  b->acaoTipo = SENSE_AC_MUDAR_AJUSTE;
+  copiarTxt(b->acaoAlvo, sizeof b->acaoAlvo, e.titulo);
+  if (t == AJ_ENT_MUDAR) {
+    copiarTxt(b->acaoChave, sizeof b->acaoChave, SENSE_CHAVE_MOTOR);
+    snprintf(b->acaoValor, sizeof b->acaoValor, "%d %d %d", e.op, e.de, e.para);
+    char nm[61], de[41], pa[41];   // copiarTxt corta em limite de caractere
+    copiarTxt(nm, sizeof nm, e.titulo); copiarTxt(de, sizeof de, e.valDe); copiarTxt(pa, sizeof pa, e.valPara);
+    snprintf(b->acaoResumo, sizeof b->acaoResumo, txtLoc("%.60s: de %.40s para %.40s."), nm, de, pa);
+  } else {   // nada a executar: o cartao so conta
+    b->acaoTipo = SENSE_AC_NENHUMA;
+    b->tipo = SENSE_B_TEXTO;
+    if (t == AJ_ENT_NAO_PODE) copiarTxt(b->corpo, sizeof b->corpo, txtLoc("Este eu não mudo sozinho. Abra os Ajustes para mudar."));
+    else snprintf(b->corpo, sizeof b->corpo, txtLoc(t == AJ_ENT_IGUAL ? "Já estava em %s." : "Agora está em %s."), e.valDe);
+    adicionarSugestao(out, "Abrir Ajustes");
+  }
+  return 1;
+}
+
 void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   char limpa[SENSE_FRASE_MAX], norm[SENSE_FRASE_MAX];
   uint16_t origOff[SENSE_FRASE_MAX];
@@ -3649,6 +3698,8 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   }
 
   if (resolverJanela(norm, soFilme, soSerie, out)) return;
+
+  if (!ehAbrir && !ehComparar && !ehInfoFilme && resolverPeloMotor(limpa, norm, soFilme || soSerie, ehReproducao || ehDiag, ehAjuste, out)) return;
 
   if (ehReproducao && !ehAjuste) {
     construirDiagReproducao(out);
@@ -4049,6 +4100,7 @@ int senseacao_parsear_resposta(const char *json, size_t len, SenseResposta *out)
           js_texto(b, bf, "horario", bl->acaoValor, sizeof bl->acaoValor);
         } else if (!strcmp(subtipo, "ajuste")) {
           js_texto(b, bf, "chave_ajuste", bl->acaoChave, sizeof bl->acaoChave);
+          if (!strcmp(bl->acaoChave, SENSE_CHAVE_MOTOR)) bl->acaoChave[0] = 0;   // so esta TV fala com o motor
           js_texto(b, bf, "valor", bl->acaoValor, sizeof bl->acaoValor);
         } else {
           js_texto(b, bf, "nome", bl->acaoChave, sizeof bl->acaoChave);
@@ -4310,6 +4362,20 @@ int senseacao_executar_acao(SenseResposta *resp) {
 
   if (ba->acaoTipo == SENSE_AC_MUDAR_AJUSTE) {
     const char *chave = ba->acaoChave;
+    if (!strcmp(chave, SENSE_CHAVE_MOTOR)) {
+      int op, de, para;
+      if (sscanf(ba->acaoValor, "%d %d %d", &op, &de, &para) != 3 || !ajustes_sense_mudar || !ajustes_sense_mudar(op, de, para, 0)) {
+        copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc("Não foi possível agora. Tente novamente."));
+        return 0;
+      }
+      undoAtual.ajMotor = 1; undoAtual.ajOp = op; undoAtual.ajDe = de; undoAtual.ajPara = para;
+      undoAtual.ativa = 1;
+      ba->acaoExecutada = 1;
+      resp->temUndo = resp->undoDisponivel = 1;
+      resp->undoDesfeito = 0;
+      copiarTxt(resp->undoResumo, sizeof resp->undoResumo, ba->acaoResumo);
+      return 1;
+    }
     if (!chave[0] || !ajustes_rapido_op) return 0;
     int op = ajustes_rapido_op(chave);
     if (op < 0) return 0;
@@ -4450,7 +4516,8 @@ int senseacao_desfazer(void) {
       pthread_mutex_unlock(&trava);
     }
   } else if (u.tipo == SENSE_AC_MUDAR_AJUSTE) {
-    if (u.ajOp == AJ_RAPIDO_COR) {
+    if (u.ajMotor) rev = ajustes_sense_mudar && ajustes_sense_mudar(u.ajOp, u.ajPara, u.ajDe, 1);   // mudado a mao depois: nao desfaz
+    else if (u.ajOp == AJ_RAPIDO_COR) {
       if (u.ajPrevTema >= 0) {
         if (ajustes_rapido_cor_retrato && ajustes_rapido_cor_restaurar)
           rev = ajustes_rapido_cor_restaurar(u.ajPrevTema);
@@ -5404,6 +5471,8 @@ uint64_t senseacao_pedir(const char *frase) {
   // parecidos com ela, a hora local e as leituras do player.
   int soLocal = !strcmp(preLocal.intencao, "escolha_guiada") || !strcmp(preLocal.intencao, "obra") ||
                 !strcmp(preLocal.intencao, "parecidos") || !strcmp(preLocal.intencao, "janela") ||
+                !strcmp(preLocal.intencao, "ajustes_tv") || !strcmp(preLocal.intencao, "ajustes_problema") ||
+                (!strcmp(preLocal.intencao, "mudar_ajuste") && (preLocal.blocos[0].tipo == SENSE_B_TEXTO || !strcmp(preLocal.blocos[0].acaoChave, SENSE_CHAVE_MOTOR))) ||
                 preLocal.blocos[0].tipo == SENSE_B_DIAG;
 
   const char *idi = (ajustes_tmdb_idioma && ajustes_tmdb_idioma()) ? ajustes_tmdb_idioma() : "pt-BR";

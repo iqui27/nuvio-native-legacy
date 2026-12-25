@@ -1145,6 +1145,20 @@ typedef struct {
   AjSenseMudanca itens[AJ_SENSE_PACOTE_MAX];
 } AjSensePacote;
 
+// O MOTOR DE FRASES DOS AJUSTES (ajustes_sense_motor.inc) para o Sense completo. `entender` so
+// le: nada muda, nada sai da TV. Quem executa chama `mudar`, que confere tudo de novo e recusa
+// se o valor ja nao for `de`. Fio principal.
+enum { AJ_ENT_NADA = 0, AJ_ENT_MUDAR, AJ_ENT_IGUAL, AJ_ENT_NAO_PODE, AJ_ENT_AJUSTE, AJ_ENT_OPCOES, AJ_ENT_PROBLEMA, AJ_ENT_TV };
+typedef struct {
+  int  tipo, op, de, para;
+  int  receita;                 // AJ_ENT_PROBLEMA: 0 = video travando; AJ_ENT_TV: a capacidade
+  char titulo[120], texto[240]; // ja traduzidos
+  char valDe[64], valPara[64];
+  int  n;                       // linhas: ajuste e valor de agora, ou formato e o que a TV diz
+  char linha[8][2][96];
+} AjSenseEntendido;
+int         ajustes_sense_entender(const char *frase, AjSenseEntendido *out);
+int         ajustes_sense_mudar(int op, int de, int para, int desfazendo);
 int         ajustes_sense_aplicar(const AjSensePacote *p);
 int         ajustes_sense_desfazer(const AjSensePacote *p);
 uint64_t    ajustes_sense_geracao(void);

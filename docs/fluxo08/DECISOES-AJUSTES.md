@@ -86,6 +86,7 @@ A cena pede `c->sobe = 1` e usa `tfSubir`, o mesmo código das páginas. Duas te
 - T5. A folha "Digitar pelo celular" já pareia ali mesmo quando não há celular; não precisa de outro atalho.
 - S1. O Sense dos Ajustes é local, por regras (português, inglês e espanhol), sem servidor. Pedido claro muda e oferece Desfazer; dúvida nunca muda nada.
 - S2. Nunca mudam por frase: conta, perfis, controle parental, idioma do app, P2P, sincronização, envio de registros e resolução da interface.
+- S3. O Sense completo usa o mesmo motor (`ajustes_sense_entender` e `ajustes_sense_mudar`, PR #1410). Ali a conversa também é sobre filmes: com "filme", "série" ou "mostra" na frase, só "liga" e "desliga" mudam algo. A frase entendida pela TV não vai ao servidor, e o servidor não consegue acionar o motor.
 
 ## 6. Imagens
 

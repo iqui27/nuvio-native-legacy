@@ -412,3 +412,49 @@ static void seAtualizar(float dt) {
   }
   tfPainelAtualizar(&seF, dt);
 }
+
+// --- PARA O SENSE COMPLETO (ajustes.h) ------------------------------------------------------
+static void seValorCurto(int op, int v, char *b, size_t n) { uxValorTexto(op, v, b, n); }
+int ajustes_sense_entender(const char *frase, AjSenseEntendido *out) {
+  SeResp guarda = seR, r;
+  int i, caps[SC_N];
+  memset(out, 0, sizeof *out); out->op = -1;
+  if (!frase || !frase[0]) return AJ_ENT_NADA;
+  montarTela();
+  seSeco = 1; seEntender(frase); seSeco = 0;
+  r = seR;
+  out->op = r.op;
+  if (r.tipo == SE_AJUSTE) {
+    out->tipo = r.feito == 2 ? AJ_ENT_IGUAL : r.feito == 3 ? AJ_ENT_NAO_PODE : r.antes != r.depois ? AJ_ENT_MUDAR : AJ_ENT_AJUSTE;
+    out->de = r.antes; out->para = r.depois;
+    snprintf(out->titulo, sizeof out->titulo, "%s", seNome(r.op));
+    seValorCurto(r.op, out->tipo == AJ_ENT_AJUSTE ? uxValorAtual(r.op) : r.antes, out->valDe, sizeof out->valDe);
+    seValorCurto(r.op, r.depois, out->valPara, sizeof out->valPara);
+  } else if (r.tipo == SE_LISTA) {
+    out->tipo = r.receita ? AJ_ENT_PROBLEMA : AJ_ENT_OPCOES;
+    out->receita = r.receita - 1;
+    if (r.receita) { snprintf(out->titulo, sizeof out->titulo, "%s", i18n(SE_RECEITAS[r.receita - 1].tit)); snprintf(out->texto, sizeof out->texto, "%s", i18n(SE_RECEITAS[r.receita - 1].txt)); }
+    for (i = 0; i < r.n && out->n < 8; i++, out->n++) {
+      snprintf(out->linha[out->n][0], sizeof out->linha[0][0], "%s", seNome(r.ops[i]));
+      if (OPCOES[r.ops[i]].tipo == OP_ACAO) snprintf(out->linha[out->n][1], sizeof out->linha[0][1], "%s", i18n("Abrir"));
+      else seValorCurto(r.ops[i], uxValorAtual(r.ops[i]), out->linha[out->n][1], sizeof out->linha[0][1]);
+    }
+  } else if (r.tipo == SE_TV) {
+    out->tipo = AJ_ENT_TV; out->receita = r.cap;
+    memcpy(caps, seCaps, sizeof caps);
+    seLer();
+    for (i = 0; i < SC_N && out->n < 8; i++) if (r.cap == SC_TODAS || r.cap == i) {
+      snprintf(out->linha[out->n][0], sizeof out->linha[0][0], "%s", SE_CAPS[i].nome);
+      snprintf(out->linha[out->n++][1], sizeof out->linha[0][1], "%s", i18n(seCaps[i] > 0 ? "Toca" : seCaps[i] == 0 ? "Não toca" : "A TV não informou"));
+    }
+    memcpy(seCaps, caps, sizeof caps);
+    snprintf(out->titulo, sizeof out->titulo, "%s", r.cap == SC_TODAS ? i18n("O que esta TV aguenta") : SE_CAPS[r.cap].nome);
+  }
+  seR = guarda;
+  return out->tipo;
+}
+int ajustes_sense_mudar(int op, int de, int para, int desfazendo) {
+  if (op < 0 || op >= AJ_N || uxValorAtual(op) != de || de == para || !seMutavel(op) || uxRiscoFinal(op, para) || !definirValorDireto(op, para)) return 0;
+  ajSensePediu[op] = desfazendo ? 0 : uxValorAtual(op) + 1; ajSenseGen++;
+  return 1;
+}
