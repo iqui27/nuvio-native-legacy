@@ -233,15 +233,25 @@ test("entrada por codigo sem amizade: pedido ao anfitriao, aceitar e reconectar"
   assert.ok(!x.l.s.pend.w);
 });
 
-test("reacoes: so chaves conhecidas, 1 a cada 2 s; chat so do celular e so se liberado", () => {
+test("reacoes: so chaves conhecidas, 1 a cada 2 s; chat do celular liberado ou da TV; infantil sem chat", () => {
   const x = tres();
   assert.equal(x.l.mensagem(tv("r"), { t: "reacao", k: "risada" }).envios[0].msg.k, "risada");
   assert.equal(x.l.mensagem(tv("r"), { t: "reacao", k: "coracao" }).envios.length, 0);
   x.andar(2000);
   assert.equal(x.l.mensagem(tv("r"), { t: "reacao", k: "<script>" }).envios.length, 0);
   assert.equal(x.l.mensagem(tv("r"), { t: "frase", k: "ja_volto" }).envios[0].msg.k, "ja_volto");
-  // chat da TV: ignorado
-  assert.equal(x.l.mensagem(tv("r"), { t: "chat", txt: "oi" }).envios.length, 0);
+  // chat digitado na TV: vai para todos, marcado; no perfil infantil, nao
+  assert.equal(x.l.snapshot().tvchat, 1);
+  assert.deepEqual(msgs(x.l.mensagem(tv("r"), { t: "chat", txt: " oi " }), "chat").map((m) => [m.de, m.txt, m.tv]), [["r", "oi", 1]]);
+  assert.equal(x.l.mensagem(tv("r"), { t: "chat", txt: "de novo" }).envios.length, 0, "1 por segundo");
+  x.l.s.membros.f.inf = 1;
+  assert.equal(x.l.mensagem(tv("f"), { t: "chat", txt: "oi" }).envios.length, 0);
+  assert.equal(x.l.mensagem(tv("f"), { t: "digitando" }).envios.length, 0);
+  x.l.s.membros.f.inf = 0;
+  // "escrevendo": so o sinal, 1 a cada 1,5 s
+  assert.deepEqual(msgs(x.l.mensagem(tv("r"), { t: "digitando" }), "digitando"), [{ t: "digitando", de: "r" }]);
+  assert.equal(x.l.mensagem(tv("r"), { t: "digitando" }).envios.length, 0);
+  x.andar(1500);
   x.l.conectar(bil("r", "celular", { chat: 1 }), { chaveCelular: "k1" });
   x.l.conectar(bil("f", "celular", { chat: 0 }), { chaveCelular: "k2" });
   const c = x.l.mensagem({ pessoa: "r", papel: "cel" }, { t: "chat", txt: "  oi\u0000 gente " + "x".repeat(300) });
