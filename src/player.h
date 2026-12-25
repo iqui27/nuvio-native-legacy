@@ -473,6 +473,7 @@ const VideoLegendaEstilo *player_leg_estilo_padrao(void);
 #define PLR_LEG_FUNDO 16
 #define PLR_LEG_POSICAO 32
 #define PLR_LEG_NEGRITO 64
+int  player_osd_novo(void);   // 1 = o OSD novo da TV esta no ar (Fluxo 11)
 void player_leg_estilo_tocou(int campos);  // PLR_LEG_NADA zera
 int  player_leg_estilo_tocado(int campo);
 // Diretorio de DADOS (nao de arte) onde art/player.txt e gravado. Chamada por

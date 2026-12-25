@@ -64,6 +64,7 @@
 #include <stdlib.h>
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
+#include "folhatv.h"
 #include "assperf.h"   // ASS_NOVO: the new engine's Subtitles > Style rows
 #include "legimagem.h"
 #include <stdio.h>
@@ -119,10 +120,8 @@ static float animTopo;
 #define FX_BARRA_COLS 4
 // As cores das legendas, na ordem de VIDEO_LEG_CORES (a mesma de player.c).
 static void corLegenda(int i, int *r, int *g, int *b) {
-  static const unsigned char c[VIDEO_LEG_NCORES][3] = {
-    {255,255,255},{255,222,48},{64,224,112},{78,156,255},{255,80,80},{18,18,18}};
-  if (i < 0 || i >= VIDEO_LEG_NCORES) i = 0;
-  *r = c[i][0]; *g = c[i][1]; *b = c[i][2];
+  unsigned c = video_leg_cor_rgb(i);
+  *r = (c >> 16) & 255; *g = (c >> 8) & 255; *b = c & 255;
 }
 
 // Qual legenda EXTERNA (OpenSubtitles) esta valendo, em indice da lista
@@ -1447,7 +1446,9 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
         snprintf(dst, tam, "%d%%", e->tamanho);
       break;
     case 1: snprintf(dst, tam, "%s", legfontes_selecionada(0) >= 0 ? legfontes_nome(legfontes_selecionada(0)) : TXT_FAMILIAS_PT[e->familia >= 0 && e->familia < TXT_FAMILIA_N ? e->familia : 0]); break;
-    case 2: snprintf(dst, tam, "%s", VIDEO_LEG_CORES_PT[e->cor % VIDEO_LEG_NCORES]); break;
+    case 2: if (e->cor >= VIDEO_LEG_COR_LIVRE) snprintf(dst, tam, "#%06X", video_leg_cor_rgb(e->cor));
+      else snprintf(dst, tam, "%s", VIDEO_LEG_CORES_PT[e->cor % VIDEO_LEG_NCORES]);
+      break;
     case 3: snprintf(dst, tam, "%d%%", leg_opacidade_pct(e->opacidade)); break;
     case 4: snprintf(dst, tam, "%s", i18n(e->fundo ? "Preto" : "Nenhum")); break;
     // O uMS aceita -3..4; a folha mostra 1..8 porque "posicao -3" nao diz nada
@@ -1463,6 +1464,7 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
     // a faixa que o player da TV desenha segue o peso do aparelho.
     case 8: snprintf(dst, tam, "%s", i18n(e->negrito ? "Ligado" : "Desligado")); break;
     case EST_COR_BORDA: {
+      if (e->corBorda >= VIDEO_LEG_COR_LIVRE) { snprintf(dst, tam, "#%06X", video_leg_cor_rgb(e->corBorda)); break; }
       int c = e->corBorda >= 0 && e->corBorda < VIDEO_LEG_NCORES ? e->corBorda : 0;
       snprintf(dst, tam, "%s", VIDEO_LEG_CORES_PT[c ? c - 1 : VIDEO_LEG_NCORES - 1]);
       break; }
@@ -1651,6 +1653,9 @@ static void estDeFrac(int i, float f) {
   int v = s->min + (int)lroundf((f < 0 ? 0 : f > 1 ? 1 : f) * (float)(s->max - s->min) / (float)s->toque) * s->toque;
   estGravar(i, v);
 }
+static int  etvLigado(void);
+static void etvAbriu(int i);
+static void etvTecla(int ok, int voltar, int dx, int dy, int rep);
 static void estAbrir(int i) {
   if (i == EST_FUNDO_OPAC && !player_leg_estilo()->fundo) return;
   if (i == EST_ESPACO && estiloPreservadoAss(i)) return;
@@ -1665,6 +1670,7 @@ static void estAbrir(int i) {
       if (video_legenda_borda_rgb(c) == rgb) { ctlSub = c; break; }
   }
   if (estSlider(i)) ctlFrac = estFrac(i);
+  if (etvLigado()) etvAbriu(i);
 }
 static void estEscolher(int i) {   // amostra / fonte `i`: aplica ao vivo
   VideoLegendaEstilo *e = player_leg_estilo();
@@ -2398,6 +2404,7 @@ static int estiloTecla(SDL_Keycode k, int rep) {
     for (j = 0; j < nEst(); j++) if (estLinhas[j] == ctl) break;
     if (j >= nEst()) { ctl = -1; return 1; }
     t = estTipo(ctl);
+    if (t != 4 && etvLigado()) { etvTecla(ok, voltar, dx, dy, rep); return 1; }
     if (voltar) { ctl = -1; return 1; }
 #if ASS_NOVO
     if (t == 4) {   // picture sync: Left/Right 1 ms (held: faster), OK switches normal / busy
@@ -2428,7 +2435,7 @@ static int estiloTecla(SDL_Keycode k, int rep) {
   }
   else if (ok) {
     int id = estId(*f);
-    if (estTipo(id)) estAbrir(id); else ciclarEstilo(id);
+    if (estTipo(id) || (id == 6 && etvLigado())) estAbrir(id); else ciclarEstilo(id);
   }
   return 1;
 }
@@ -4254,9 +4261,13 @@ static void controleEstilo(int i, GfxRect g, float a, int ativo) {
     if (estTipo(i) == 1) sliderCtl(i, rb, a, ativo); else paletaCtl(rb, a, ativo); }
 }
 
+static void ponteiroEscolherLista(int i, int b);
+#include "faixas_estilo_tv.inc"
+static void ponteiroEscolherLista(int i, int b) { (void)b; if (ctl >= 0) { etvListaIr(i); ctl = -1; } }
 static float alturaEstilo(void) { return IL_PAD_Y + IL_EST_TOPO + 14.0f + IL_EST_GRADE_H + IL_PAD_Y; }
 
 static void corpoEstilo(GfxRect c, float a) {
+  if (etvLigado() && (ctlVis < 0 || etvCtl())) { etvCorpo(c, a); return; }
   float pad = estiloPadX(), x0 = c.x + pad, w = c.w - pad * 2.0f, y = c.y + IL_PAD_Y;
   float cw = (w - (FX_BARRA_COLS - 1) * 6.0f) / FX_BARRA_COLS;
   int i, nM = nEst(), assentada = a > 0.99f && ponteiro_ativo();
@@ -4527,6 +4538,13 @@ static void faixas_desenharCorpo_(Uint32 agora) {
       p.w = est ? NV_TELA_W - 144.0f : (!modo && !sincEd && !exPagAtiva() && !telefoneui_ativo() ? 640.0f : IL_W);
       p.h = est ? alturaEstilo() : modo ? legendasui_altura() : sincEd ? alturaSinc() : exPagAtiva() ? alturaExt() : alturaLista(0);
       p.corpo = corpoIlha;
+      if (est && etvLigado() && (ctlVis < 0 || etvCtl())) {
+        static char tit[96];
+        if (ctl >= 0) snprintf(tit, sizeof tit, "%s", i18n(EST_ROT[ctl]));
+        else snprintf(tit, sizeof tit, "%s  \xc2\xb7  %s", i18n("Legendas"), i18n("Estilo"));
+        p.w = etvLargura(); p.h = etvAltura(); p.direita = tit; p.cabFontes = 1; p.semFim = 1;
+        if (ctlVis == 5 && ctlAnim > .01f) etvPosicao(anim * ctlAnim);
+      }
       plrilha_pedir(&p); } }
 }
 

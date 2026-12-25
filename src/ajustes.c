@@ -3343,7 +3343,7 @@ static int ajLegendaValor(int op) {
   switch (op) {
     case AJ_LEG1_TAMANHO: return e->tamanho;
     case AJ_LEG1_FONTE: return ajFonteAtual(op);
-    case AJ_LEG1_COR: return e->cor;
+    case AJ_LEG1_COR: return video_leg_cor_indice(e->cor, 0);
     case AJ_LEG1_OPACIDADE: return leg_opacidade_indice(e->opacidade);
     case AJ_LEG1_FUNDO: return e->fundo ? 1 : 0;
     case AJ_LEG1_FUNDO_OPAC: return video_leg_fundo_opacidade(e);
@@ -3352,7 +3352,7 @@ static int ajLegendaValor(int op) {
     case AJ_LEG1_BORDA: return e->borda;
     case AJ_LEG1_ATRASO: return e->atrasoMs;
     case AJ_LEG1_NEGRITO: return !e->negrito;
-    default: return e->corBorda < 0 ? 0 : e->corBorda;
+    default: return e->corBorda < 0 ? 0 : video_leg_cor_indice(e->corBorda, 1);
   }
 }
 static void ajLegendaEspelhar(void) {
@@ -3367,7 +3367,8 @@ static int ajLegendaDefinir(int op, int v) {
   switch (op) {
     case AJ_LEG1_TAMANHO: e.tamanho = v; break;
     case AJ_LEG1_FONTE: e.familia = v; break;
-    case AJ_LEG1_COR: if (e.cor != v) tocou = PLR_LEG_COR; e.cor = v; break;
+    // Cor livre: gravar de novo o indice vizinho (espelho, sincronia) nao a apaga.
+    case AJ_LEG1_COR: if (video_leg_cor_indice(e.cor, 0) != v) { tocou = PLR_LEG_COR; e.cor = v; } break;
     case AJ_LEG1_OPACIDADE: e.opacidade = leg_opacidade_do_indice(v); break;
     case AJ_LEG1_FUNDO: e.fundo = v ? 1 : 0; tocou = PLR_LEG_FUNDO; break;
     case AJ_LEG1_FUNDO_OPAC: e.fundoOpacidade = v; tocou = PLR_LEG_FUNDO; break;
@@ -3376,7 +3377,7 @@ static int ajLegendaDefinir(int op, int v) {
     case AJ_LEG1_BORDA: e.borda = v; break;
     case AJ_LEG1_ATRASO: e.atrasoMs = v; break;
     case AJ_LEG1_NEGRITO: e.negrito = !v; break;
-    case AJ_LEG1_COR_BORDA: e.corBorda = v; break;
+    case AJ_LEG1_COR_BORDA: if (e.corBorda < VIDEO_LEG_COR_LIVRE || video_leg_cor_indice(e.corBorda, 1) != v) e.corBorda = v; break;
     default: return 0;
   }
   int ok = player_leg_estilo_definir(&e, tocou);

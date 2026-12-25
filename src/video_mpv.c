@@ -471,7 +471,6 @@ void video_legenda_estilo(const VideoLegendaEstilo *e) {
   subtitleStyle=*e; haveSubtitleStyle=1;
   setNumber("sub-font-size", 32.0 * (e->tamanho >= 50 && e->tamanho <= 200 ? e->tamanho : 120) / 120.0);
   setNumber("sub-delay", e->atrasoMs / 1000.0);
-  set("sub-color", VIDEO_LEG_CORES[e->cor >= 0 && e->cor < VIDEO_LEG_NCORES ? e->cor : 0]);
   legPosicao();
   setNumber("sub-border-size", e->borda == 1 ? 2 : 0);
   setNumber("sub-shadow-offset", e->borda == 2 ? 2 : 0);
@@ -481,10 +480,11 @@ void video_legenda_estilo(const VideoLegendaEstilo *e) {
   snprintf(color,sizeof color,"#%06X",rgb); set("sub-border-color",color);
   int opacity=leg_opacidade_byte(e->opacidade);
   static const unsigned colors[]={0xffffff,0xffff00,0x00ff00,0x0000ff,0xff0000,0};
-  rgb=colors[e->cor>=0 && e->cor<6 ? e->cor : 0];
-  snprintf(color,sizeof color,"#%06X%02X",rgb,opacity); set("sub-color",color);
+  rgb=e->cor>=VIDEO_LEG_COR_LIVRE ? video_leg_cor_rgb(e->cor) : colors[e->cor>=0 && e->cor<6 ? e->cor : 0];
+  snprintf(color,sizeof color,"#%02X%06X",opacity,rgb);   // o mpv le #AARRGGBB
+  set("sub-color",color);
   int background=e->fundo>=1 && e->fundo<=4 ? 255*e->fundo/4 : 0;
-  snprintf(color,sizeof color,"#000000%02X",background); set("sub-back-color",color);
+  snprintf(color,sizeof color,"#%02X000000",background); set("sub-back-color",color);
 }
 void video_definir_cabecalhos(const char *value) { snprintf(headers, sizeof headers, "%s", value ? value : ""); }
 const char *video_cabecalhos(void) { return headers; }

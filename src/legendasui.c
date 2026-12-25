@@ -1500,10 +1500,8 @@ static float bandaFim;
 static float larguraSecundaria(void) { return NV_TELA_W - 120.0f; }
 
 static void corEstilo(int i, int *r, int *g, int *b) {
-  static const unsigned char c[VIDEO_LEG_NCORES][3] = {
-    {255,255,255},{255,222,48},{64,224,112},{78,156,255},{255,80,80},{18,18,18}};
-  if (i < 0 || i >= VIDEO_LEG_NCORES) i = 0;
-  *r = c[i][0]; *g = c[i][1]; *b = c[i][2];
+  unsigned c = video_leg_cor_rgb(i);
+  *r = (c >> 16) & 255; *g = (c >> 8) & 255; *b = c & 255;
 }
 
 typedef struct { TxtLinha cor, borda; } Leg2Linha;

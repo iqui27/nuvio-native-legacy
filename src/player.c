@@ -2776,13 +2776,13 @@ static void prefsLer(void) {
       if(v>=0&&v<=4)legEstilo.tamanho=antigo[v];
       else if(v>=TXT_LEG_PCT_MIN&&v<=TXT_LEG_PCT_MAX)legEstilo.tamanho=(v/10)*10;
     }
-    else if (!strcmp(chave, "leg_cor")     && v >= 0 && v < VIDEO_LEG_NCORES) legEstilo.cor = v;
+    else if (!strcmp(chave, "leg_cor")     && video_leg_cor_ok(v)) legEstilo.cor = v;
     else if (!strcmp(chave, "leg_fundo")   && v >= 0 && v <= 4)  legEstilo.fundo = v;
     else if (!strcmp(chave, "leg_pos")     && v >= 0 && v <= 7)  legEstilo.posicao = v;
     else if (!strcmp(chave, "leg_borda")   && v >= 0 && v <= 2)  legEstilo.borda = v;
     else if (!strcmp(chave, "leg_atraso")  && v >= -LEG_ATRASO_MANUAL_MAX && v <= LEG_ATRASO_MANUAL_MAX) { legEstilo.atrasoMs = v; temAtraso = 1; }
     else if (!strcmp(chave, "leg_atraso_sinal") && v == 1) sinalNovo = 1;
-    else if (!strcmp(chave, "leg_cor_borda") && v >= -1 && v < VIDEO_LEG_NCORES) legEstilo.corBorda = v;
+    else if (!strcmp(chave, "leg_cor_borda") && (v == -1 || video_leg_cor_ok(v))) legEstilo.corBorda = v;
     else if (!strcmp(chave, "leg_cor_borda_explicita") && v == 1) bordaExplicita = 1;
     else if (!strcmp(chave, "leg_opacidade") && v >= 0 && v < LEG_OPAC_N) legEstilo.opacidade = v;
     else if (!strcmp(chave, "leg_espaco") && v >= VIDEO_LEG_ESPACO_MIN && v <= VIDEO_LEG_ESPACO_MAX) legEstilo.espacamento = v;
@@ -2853,8 +2853,8 @@ const VideoLegendaEstilo *player_leg_estilo_padrao(void) {
 }
 static int estiloPreparar(const VideoLegendaEstilo *estilo, int tocou) {
   if (!estilo || estilo->tamanho < TXT_LEG_PCT_MIN || estilo->tamanho > TXT_LEG_PCT_MAX ||
-      estilo->tamanho % 10 || estilo->cor < 0 || estilo->cor >= VIDEO_LEG_NCORES ||
-      estilo->corBorda < -1 || estilo->corBorda >= VIDEO_LEG_NCORES ||
+      estilo->tamanho % 10 || !video_leg_cor_ok(estilo->cor) ||
+      (estilo->corBorda != -1 && !video_leg_cor_ok(estilo->corBorda)) ||
       estilo->familia < 0 || estilo->familia >= TXT_FAMILIA_N ||
       estilo->fundo < 0 || estilo->fundo > 4 || estilo->posicao < 0 || estilo->posicao > 7 ||
       estilo->borda < 0 || estilo->borda > 2 || estilo->opacidade < 0 || estilo->opacidade >= LEG_OPAC_N ||
@@ -9195,10 +9195,8 @@ static const char *rotuloBotao(int i) {
 }
 
 static void corLegenda(int i,int *r,int *g,int *b){
-  static const unsigned char c[VIDEO_LEG_NCORES][3]={
-    {255,255,255},{255,222,48},{64,224,112},{78,156,255},{255,80,80},{18,18,18}};
-  if(i<0||i>=VIDEO_LEG_NCORES)i=0;
-  *r=c[i][0];*g=c[i][1];*b=c[i][2];
+  unsigned c=video_leg_cor_rgb(i);
+  *r=(c>>16)&255;*g=(c>>8)&255;*b=c&255;
 }
 
 // Um bloco ASS na tela: quem manda em cada coisa.
@@ -12124,6 +12122,7 @@ static void plrTempoAlfas(float cheioVal, int emScrub, float seekVal,
 }
 
 #include "player_osd_novo.inc"
+int player_osd_novo(void) { return osdNovo(); }
 static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) {
   if (osdNovo()) { osdNovoDesenhar(agora, a, ac, c); return; }
   // O bloco inteiro desliza junto: titulo, barra e botoes sao UM objeto que
