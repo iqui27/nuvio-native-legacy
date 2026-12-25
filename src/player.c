@@ -11339,18 +11339,9 @@ static void fmtPecaDesenhar(const FmtPeca *p, float x, float yy, float H, float 
     marca_formato(p->f, x, yy + (H - mh) * 0.5f + perna, mh, 0.953f, 0.949f, 0.937f, a);
   }
 }
-static float fileiraFormato(Uint32 agora, float x, float y, float ac, int medir, float *larg) {
-  const float mh = 34.0f;
-  const int estilo = ajustes_plr_formato(), pil = estilo == PLR_FMT_PILULA;
-  const float gap = estilo == PLR_FMT_MARCAS ? 22.0f : 18.0f, H = pil ? FORMATO_PIL_H : FORMATO_FIL_H;
-  FormatoMarca selos[5];
-  FmtPeca p[8];
-  int nSelos = 0, n = 0, i;
-  float wPac = 0.0f, total = 0.0f;
-  const float hPac = 30.0f;
-  char txtPac[160] = "";
-  if (larg) *larg = 0.0f;
-  if (estilo == PLR_FMT_OFF) return 0.0f;
+// Resolucao e HDR do que toca, na ordem de leitura. Devolve quantas marcas pos em `selos`.
+static int formatoImagem(FormatoMarca *selos) {
+  int nSelos = 0;
   // Resolucao e HDR pela regra de selotoca.h (o que o pipeline MEDIU; onde a
   // plataforma nao mede HDR, o selo e o da FONTE e nunca Dolby Vision).
   { int r = selotoca_resolucao(video_largura(), video_altura()), mf = -1, hd;
@@ -11368,6 +11359,21 @@ static float fileiraFormato(Uint32 agora, float x, float y, float ac, int medir,
     hd = selotoca_hdr(video_hdr(), video_tem_dolby_vision(), mf);
     if (r >= 0) selos[nSelos++] = (FormatoMarca)r;
     if (hd >= 0) selos[nSelos++] = (FormatoMarca)hd; }
+  return nSelos;
+}
+static float fileiraFormato(Uint32 agora, float x, float y, float ac, int medir, float *larg) {
+  const float mh = 34.0f;
+  const int estilo = ajustes_plr_formato(), pil = estilo == PLR_FMT_PILULA;
+  const float gap = estilo == PLR_FMT_MARCAS ? 22.0f : 18.0f, H = pil ? FORMATO_PIL_H : FORMATO_FIL_H;
+  FormatoMarca selos[5];
+  FmtPeca p[8];
+  int nSelos = 0, n = 0, i;
+  float wPac = 0.0f, total = 0.0f;
+  const float hPac = 30.0f;
+  char txtPac[160] = "";
+  if (larg) *larg = 0.0f;
+  if (estilo == PLR_FMT_OFF) return 0.0f;
+  nSelos = formatoImagem(selos);
   if (video_tem_atmos())        selos[nSelos++] = FMT_ATMOS;
   if (marcaDtsAtual() >= 0)     selos[nSelos++] = (FormatoMarca)marcaDtsAtual();
   const char *rotAudio = ehCanal() ? "" : rotuloAudioOsd();

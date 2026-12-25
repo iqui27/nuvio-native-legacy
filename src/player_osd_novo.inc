@@ -133,13 +133,57 @@ static void osdnBarra(float x, float w, float frac, float buf, float atual, int 
 #define OSDN_VAL_Y 814.0f
 #define OSDN_APAG 0.84f
 static float osdnLarg(TxtEstilo e, const char *s, float max) { return s && s[0] ? fminf((float)txt_largura(e, s), max) : 0.0f; }
+// UMA LINHA DE PECAS, texto ou marca, que termina em xr. `vao` e o espaco DEPOIS da peca.
+typedef struct { int marca; const char *txt; TxtEstilo est; float cap, vao, forca, max; } OsdnPc;
+static float osdnPecas(const OsdnPc *p, int n, float xr, float yc, float a) {
+  float w[8], tot = 0.0f, x;
+  for (int i = 0; i < n; i++) {
+    w[i] = p[i].marca >= 0 ? marca_linha_largura((FormatoMarca)p[i].marca, p[i].cap) : osdnLarg(p[i].est, p[i].txt, p[i].max);
+    tot += w[i] + (i < n - 1 ? p[i].vao : 0.0f);
+  }
+  if (a < 0.004f) return tot;
+  x = xr - tot;
+  for (int i = 0; i < n; i++) {
+    if (p[i].marca >= 0) marca_linha((FormatoMarca)p[i].marca, x, yc, p[i].cap, a * p[i].forca);
+    else osdnTexto(p[i].est, p[i].txt, x, yc, p[i].max, 0, a * p[i].forca);
+    x += w[i] + p[i].vao;
+  }
+  return tot;
+}
+#define OSDN_TXT(S, E, F, V) (OsdnPc){ -1, S, E, 0, V, F, 640.0f }
+#define OSDN_MARCA(M, C, F, V) (OsdnPc){ M, NULL, TXT_G22M, C, V, F, 0 }
+// O som que toca: idioma, a marca do codec e o que sobra do texto (canais, superficie).
+static int osdnSom(char *idioma, size_t ni, const char **resto) {
+  static const struct { const char *pre; int marca, corta; } C[] = {
+    { "DTS-HD", FMT_DTSHD, 6 }, { "DTS:X", FMT_DTSX, 5 }, { "DTS", FMT_DTS, 3 }, { "E-AC-3", FMT_DDP, 6 },
+    { "AC-3", FMT_DD, 4 }, { "TrueHD", FMT_TRUEHD, 6 } };
+  const char *au = rotuloAudioOsd(), *p = strstr(au, " \xc2\xb7 "), *r;
+  const VideoFaixa *f = video_audio(video_audio_atual());
+  int temIdioma = f && f->idioma[0] && strcasecmp(f->idioma, "und"), dts = marcaDtsAtual();
+  idioma[0] = 0; r = au;
+  if (temIdioma) {
+    snprintf(idioma, ni, "%.*s", p ? (int)(p - au) : (int)strlen(au), au);
+    r = p ? p + 4 : "";
+  }
+  *resto = r;
+  for (size_t i = 0; i < sizeof C / sizeof *C; i++) if (!strncmp(r, C[i].pre, strlen(C[i].pre))) {
+    r += C[i].corta; while (*r == ' ') r++;
+    *resto = r;
+    return video_tem_atmos() ? FMT_ATMOS : dts >= 0 ? dts : C[i].marca;
+  }
+  return video_tem_atmos() ? FMT_ATMOS : dts;
+}
 // Um par que termina em xr. Devolve a largura, para o par seguinte comecar a esquerda.
-static float osdnPar(float xr, float dy, const char *rot, const char *val, const char *det, float a) {
-  float wd = osdnLarg(TXT_V2_LN, det, 360.0f), wv = osdnLarg(TXT_G30B, val, 640.0f), gap = wd > 0.0f ? 12.0f : 0.0f;
+static float osdnPar(float xr, float dy, const char *rot, const OsdnPc *p, int n, float a) {
+  float w = osdnPecas(p, n, xr, OSDN_VAL_Y + dy, a);
   osdnTexto(TXT_V2_LN, rot, xr, OSDN_ROT_Y + dy, 620, 1, a * OSDN_APAG);
-  if (wd > 0.0f) osdnTexto(TXT_V2_LN, det, xr, OSDN_VAL_Y + 1.0f + dy, 360, 1, a * OSDN_APAG);
-  osdnTexto(TXT_G30B, val, xr - wd - gap, OSDN_VAL_Y + dy, 640, 1, a);
-  return fmaxf(osdnLarg(TXT_V2_LN, rot, 620.0f), wd + gap + wv);
+  return fmaxf(osdnLarg(TXT_V2_LN, rot, 620.0f), w);
+}
+static float osdnParTxt(float xr, float dy, const char *rot, const char *val, const char *det, float a) {
+  OsdnPc p[2]; int n = 0;
+  p[n++] = OSDN_TXT(val, TXT_G30B, 1.0f, 12.0f);
+  if (det && det[0]) p[n++] = OSDN_TXT(det, TXT_V2_LN, OSDN_APAG, 0);
+  return osdnPar(xr, dy, rot, p, n, a);
 }
 static float osdnFilete(float xr, float dy, float a) {
   gfx_cor((GfxRect){ xr - 32.0f, OSDN_ROT_Y - 10.0f + dy, 1, 60 }, 0, 1, 1, 1, 0.22f * a);
@@ -150,13 +194,26 @@ static void osdnInfo(Uint32 agora, int id, const CatItem *c, float dy, float a) 
   char b[220] = "", d[120] = "";
   if (a < 0.004f) return;
   if (id == PLR_PLAY) {
-    // Repouso: uma linha so, tudo no mesmo corpo.
-    float lw = 0.0f, h = fileiraFormato(agora, 0, 0, a, 1, &lw), x = xr, y = OSDN_VAL_Y + dy;
-    if (h > 0.0f) { x -= lw; fileiraFormato(agora, x, y - h * 0.5f, a, 0, NULL); x -= 18.0f; }
+    // Repouso: uma linha so, tudo na mesma altura. Pilulas e selos escolhidos nos Ajustes ficam como sao.
+    float y = OSDN_VAL_Y + dy, x = xr;
+    int est = ajustes_plr_formato();
+    OsdnPc p[8]; int n = 0;
     if (c && c->meta[0]) {
       const char *f = strstr(c->meta, " \xc2\xb7 ");
-      int n = f ? (int)(f - c->meta) : (int)strlen(c->meta);
-      snprintf(b, sizeof b, "%.*s", n > 60 ? 60 : n, c->meta);
+      int k = f ? (int)(f - c->meta) : (int)strlen(c->meta);
+      snprintf(b, sizeof b, "%.*s", k > 60 ? 60 : k, c->meta);
+    }
+    if (est == PLR_FMT_MARCAS) {
+      FormatoMarca img[4]; const char *resto; int k = formatoImagem(img), som = osdnSom(d, sizeof d, &resto);
+      if (b[0]) p[n++] = OSDN_TXT(b, TXT_G22M, 0.9f, 24.0f);
+      for (int i = 0; i < k && i < 3; i++) p[n++] = OSDN_MARCA((int)img[i], 17.0f, 0.94f, 24.0f);
+      if (d[0]) p[n++] = OSDN_TXT(d, TXT_G22M, 0.9f, 12.0f);
+      if (som >= 0) p[n++] = OSDN_MARCA(som, 17.0f, 0.94f, 12.0f);
+      if (resto[0]) p[n++] = OSDN_TXT(resto, TXT_G22M, 0.9f, 0);
+      osdnPecas(p, n, x, y, a);
+    } else {
+      float lw = 0.0f, h = fileiraFormato(agora, 0, 0, a, 1, &lw);
+      if (h > 0.0f) { x -= lw; fileiraFormato(agora, x, y - h * 0.5f, a, 0, NULL); x -= 18.0f; }
       osdnTexto(TXT_G22M, b, x, y, 300, 1, a * 0.9f);
     }
     return;
@@ -176,19 +233,19 @@ static void osdnInfo(Uint32 agora, int id, const CatItem *c, float dy, float a) 
     }
     snprintf(d, sizeof d, i18n("T%d:E%d"), e->temporada, e->episodio);
     snprintf(b, sizeof b, "%s  \xc2\xb7  %s", i18n("A seguir"), d);
-    osdnPar(xr, dy, b, e->nome[0] ? e->nome : d, "", a);
+    osdnParTxt(xr, dy, b, e->nome[0] ? e->nome : d, "", a);
     return;
   }
   if (id == PLR_CC) {
     // Idioma no valor; o tipo da legenda e o formato do som ficam no detalhe.
     int i = video_legenda_atual();
     const VideoFaixa *f = i >= 0 ? video_legenda(i) : NULL;
-    const char *au = rotuloAudioOsd(), *p = strstr(au, " \xc2\xb7 ");
-    if (au[0]) {
-      snprintf(b, sizeof b, "%.*s", p ? (int)(p - au) : (int)strlen(au), au);
-      snprintf(d, sizeof d, "%s", p ? p + 4 : "");
-      xr = osdnFilete(xr - osdnPar(xr, dy, i18n("\xc3\x81udio"), b, d, a), dy, a);
-    }
+    const char *resto; int som = osdnSom(b, sizeof b, &resto), n = 0;
+    OsdnPc p[3];
+    if (b[0]) p[n++] = OSDN_TXT(b, TXT_G30B, 1.0f, 14.0f);
+    if (som >= 0) p[n++] = OSDN_MARCA(som, 19.0f, 0.94f, 12.0f);
+    if (resto[0]) p[n++] = OSDN_TXT(resto, TXT_V2_LN, OSDN_APAG, 0);
+    if (n) xr = osdnFilete(xr - osdnPar(xr, dy, i18n("\xc3\x81udio"), p, n, a), dy, a);
     d[0] = 0;
     if (f && f->idioma[0] && strcasecmp(f->idioma, "und")) {
       snprintf(b, sizeof b, "%s", i18n(ling_nome(f->idioma)));
@@ -196,7 +253,7 @@ static void osdnInfo(Uint32 agora, int id, const CatItem *c, float dy, float a) 
       else if (f->tipoLeg == LING_LEG_FORCADA) snprintf(d, sizeof d, "%s", i18n("Forçada"));
       else if (f->tipoLeg == LING_LEG_LETREIROS) snprintf(d, sizeof d, "%s", i18n("Letreiros"));
     } else snprintf(b, sizeof b, "%s", f && f->rotulo[0] ? f->rotulo : i18n(i >= 0 || legenda_ligada_em(legenda_geracao()) ? "Ligada" : "Desligada"));
-    osdnPar(xr, dy, i18n("Legendas"), b, d, a);
+    osdnParTxt(xr, dy, i18n("Legendas"), b, d, a);
     return;
   }
   if (id == PLR_OPTIONS) {
@@ -204,17 +261,18 @@ static void osdnInfo(Uint32 agora, int id, const CatItem *c, float dy, float a) 
     char v[16];
     vel_rotulo(v, sizeof v, player_velocidade_efetiva());
     plrui_decimal(v);
-    xr = osdnFilete(xr - osdnPar(xr, dy, i18n("Velocidade"), v, "", a), dy, a);
-    osdnPar(xr, dy, i18n("Proporção"), i18n(player_aspecto_rotulo(player_aspecto())), "", a);
+    xr = osdnFilete(xr - osdnParTxt(xr, dy, i18n("Velocidade"), v, "", a), dy, a);
+    osdnParTxt(xr, dy, i18n("Proporção"), i18n(player_aspecto_rotulo(player_aspecto())), "", a);
     return;
   }
   if (id == PLR_FONTES) {
     // O que esta tocando, medido, e de onde vem.
-    int res = selotoca_resolucao(video_largura(), video_altura()), hd = selotoca_hdr(video_hdr(), video_tem_dolby_vision(), -1);
+    FormatoMarca img[4]; OsdnPc p[6]; int k = formatoImagem(img), n = 0;
     const Stream *st = stream_item(stream_atual());
-    snprintf(b, sizeof b, "%s%s%s", res >= 0 ? marca_formato_nome((FormatoMarca)res) : "", res >= 0 && hd >= 0 ? " " : "",
-             hd >= 0 ? marca_formato_nome((FormatoMarca)hd) : "");
-    if (st && st->provedor[0]) snprintf(d, sizeof d, "%s", st->provedor);
+    for (int i = 0; i < k && i < 3; i++) p[n++] = OSDN_MARCA((int)img[i], 21.0f, 1.0f, 20.0f);
+    if (video_tem_atmos()) p[n++] = OSDN_MARCA(FMT_ATMOS, 21.0f, 1.0f, 20.0f);
+    if (st && st->provedor[0]) p[n++] = OSDN_TXT(st->provedor, TXT_V2_LN, OSDN_APAG, 0);
+    if (n) { osdnPar(xr, dy, i18n(rotuloBotao(id)), p, n, a); return; }
   } else if (id == PLR_EPISODIOS && epE > 0) {
     // O alto da tela ja diz qual e: aqui, quanto falta da temporada.
     int ix = idxAtual(), n = cat_n_episodios(ix), k, tot = 0, pos = 0;
@@ -223,8 +281,8 @@ static void osdnInfo(Uint32 agora, int id, const CatItem *c, float dy, float a) 
     if (tot > 1 && pos > 0) { snprintf(b, sizeof b, i18n("%d de %d"), pos, tot); snprintf(d, sizeof d, i18n("Temporada %d"), epT); }
     else snprintf(b, sizeof b, i18n("T%d:E%d"), epT, epE);
   }
-  if (b[0]) osdnPar(xr, dy, i18n(rotuloBotao(id)), b, d, a);
-  else osdnPar(xr, dy, "", i18n(rotuloBotao(id)), "", a);
+  if (b[0]) osdnParTxt(xr, dy, i18n(rotuloBotao(id)), b, d, a);
+  else osdnParTxt(xr, dy, "", i18n(rotuloBotao(id)), "", a);
 }
 
 static void osdnCaixa(int tipo, GfxRect r, float a) {
