@@ -1343,6 +1343,7 @@
   T("Abra este endereço no navegador do computador, na mesma rede. Ele não muda: salve nos favoritos. OK atualiza o registro.", "在同一網路中的電腦瀏覽器開啟此網址。網址不會改變：請加入書籤。按 OK 重新整理記錄。"),
   T("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela.", "在手機開啟以將此設定安裝到其他 App。憑證將在畫面隱藏。"),
   T("Abra o Guia de TV e escolha outro canal.", "開啟電視指南，選擇其他頻道。"),
+  T("Abra o Nuvio no celular para digitar", "在手機上開啟 Nuvio 進行輸入"),
   T("Abra o guia numa fileira com canais e volte aqui.", "請在有頻道的列中開啟指南，然後回到這裡。"),
   T("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais.", "請在同一個 Wi-Fi 網路下用手機開啟連結或掃描條碼，整理頻道列表。"),
   T("Abra o pareamento no OpenSeek (openseek pair, ou a página de administração no próprio computador) e digite o código de 8 letras que aparece. O cálculo do pareamento leva alguns segundos.", "Open pairing on OpenSeek (openseek pair, or the admin page on that computer) and type the 8-letter code it shows. The pairing calculation takes a few seconds."),

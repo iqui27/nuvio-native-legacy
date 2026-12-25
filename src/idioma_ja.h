@@ -1343,6 +1343,7 @@
   T("Abra este endereço no navegador do computador, na mesma rede. Ele não muda: salve nos favoritos. OK atualiza o registro.", "同じネットワークのパソコンのブラウザーでこのアドレスを開いてください。アドレスは変わりません。ブックマークに保存してください。OKでログを更新します。"),
   T("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela.", "他のアプリに設定を入れるにはスマホで開いてください。認証情報は画面に隠されます。"),
   T("Abra o Guia de TV e escolha outro canal.", "テレビガイドを開いて別のチャンネルを選びます。"),
+  T("Abra o Nuvio no celular para digitar", "入力するにはスマホでNuvioを開いてください"),
   T("Abra o guia numa fileira com canais e volte aqui.", "チャンネルのある列でガイドを開いてから、ここに戻ってください。"),
   T("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais.", "同じWi-Fi上のスマートフォンでリンクを開くかQRコードを読み取り、チャンネル表を整理してください。"),
   T("Abra o pareamento no OpenSeek (openseek pair, ou a página de administração no próprio computador) e digite o código de 8 letras que aparece. O cálculo do pareamento leva alguns segundos.", "Open pairing on OpenSeek (openseek pair, or the admin page on that computer) and type the 8-letter code it shows. The pairing calculation takes a few seconds."),

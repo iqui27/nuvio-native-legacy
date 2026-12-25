@@ -51,7 +51,7 @@ rotate-ccw-clock rows-3 star user-round mic keyboard smartphone shuffle undo-2
 rotate-cw x library eye eye-off users
 clock triangle-alert tv-minimal-play calendar download wifi-off wifi link-2-off
 cloud megaphone bookmark music
-clapperboard languages search chevron-right check plus minus memory-stick delete
+clapperboard languages search chevron-right check plus minus memory-stick delete space
 activity gauge zap database
 arrow-up-down heart moon sun-dim
 arrow-up arrow-down pencil

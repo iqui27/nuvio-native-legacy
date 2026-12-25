@@ -1343,6 +1343,7 @@
   T("Abra este endereço no navegador do computador, na mesma rede. Ele não muda: salve nos favoritos. OK atualiza o registro.", "افتح هذا العنوان في متصفح الكمبيوتر على الشبكة نفسها. لا يتغير: احفظه في الإشارات المرجعية. يحدّث OK السجل."),
   T("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela.", "افتح على الهاتف لتثبيت هذا الإعداد في تطبيق آخر. تبقى البيانات مخفية على الشاشة."),
   T("Abra o Guia de TV e escolha outro canal.", "افتح دليل التلفاز واختر قناة أخرى."),
+  T("Abra o Nuvio no celular para digitar", "افتح Nuvio على هاتفك للكتابة"),
   T("Abra o guia numa fileira com canais e volte aqui.", "افتح الدليل على صف فيه قنوات ثم عد إلى هنا."),
   T("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais.", "افتح الرابط أو امسح رمز الاستجابة على هاتفك على نفس شبكة Wi-Fi لترتيب جدول القنوات."),
   T("Abra o pareamento no OpenSeek (openseek pair, ou a página de administração no próprio computador) e digite o código de 8 letras que aparece. O cálculo do pareamento leva alguns segundos.", "Open pairing on OpenSeek (openseek pair, or the admin page on that computer) and type the 8-letter code it shows. The pairing calculation takes a few seconds."),

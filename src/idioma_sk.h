@@ -1343,6 +1343,7 @@
   T("Abra este endereço no navegador do computador, na mesma rede. Ele não muda: salve nos favoritos. OK atualiza o registro.", "Otvorte túto adresu v prehliadači počítača v tej istej sieti. Nemení sa: uložte si ju medzi záložky. OK obnoví záznam."),
   T("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela.", "Otvorte v mobile a nainštalujte toto nastavenie do inej aplikácie. Údaje ostanú skryté."),
   T("Abra o Guia de TV e escolha outro canal.", "Otvorte TV sprievodcu a vyberte iný kanál."),
+  T("Abra o Nuvio no celular para digitar", "Ak chcete písať, otvorte Nuvio v telefóne"),
   T("Abra o guia numa fileira com canais e volte aqui.", "Otvorte sprievodcu na rade s kanálmi a vráťte sa sem."),
   T("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais.", "Otvorte odkaz alebo naskenujte QR kód v telefóne na rovnakej sieti Wi-Fi a usporiadajte zoznam kanálov."),
   T("Abra o pareamento no OpenSeek (openseek pair, ou a página de administração no próprio computador) e digite o código de 8 letras que aparece. O cálculo do pareamento leva alguns segundos.", "Open pairing on OpenSeek (openseek pair, or the admin page on that computer) and type the 8-letter code it shows. The pairing calculation takes a few seconds."),

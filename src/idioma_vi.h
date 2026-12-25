@@ -1343,6 +1343,7 @@
   T("Abra este endereço no navegador do computador, na mesma rede. Ele não muda: salve nos favoritos. OK atualiza o registro.", "Mở địa chỉ này trong trình duyệt của máy tính, cùng mạng. Địa chỉ không đổi: hãy lưu vào dấu trang. OK làm mới nhật ký."),
   T("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela.", "Mở trên điện thoại để cài cấu hình này cho ứng dụng khác. Thông tin đăng nhập được ẩn."),
   T("Abra o Guia de TV e escolha outro canal.", "Mở Hướng dẫn TV và chọn kênh khác."),
+  T("Abra o Nuvio no celular para digitar", "Mở Nuvio trên điện thoại để nhập"),
   T("Abra o guia numa fileira com canais e volte aqui.", "Mở hướng dẫn ở một hàng có kênh rồi quay lại đây."),
   T("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais.", "Mở liên kết hoặc quét mã QR trên điện thoại cùng mạng Wi-Fi để sắp xếp danh sách kênh."),
   T("Abra o pareamento no OpenSeek (openseek pair, ou a página de administração no próprio computador) e digite o código de 8 letras que aparece. O cálculo do pareamento leva alguns segundos.", "Open pairing on OpenSeek (openseek pair, or the admin page on that computer) and type the 8-letter code it shows. The pairing calculation takes a few seconds."),

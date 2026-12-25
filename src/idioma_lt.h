@@ -1343,6 +1343,7 @@
   T("Abra este endereço no navegador do computador, na mesma rede. Ele não muda: salve nos favoritos. OK atualiza o registro.", "Atidarykite šį adresą kompiuterio naršyklėje tame pačiame tinkle. Jis nesikeičia: įsirašykite jį į žymes. OK atnaujina žurnalą."),
   T("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela.", "Atidarykite telefone, kad įdiegtumėte šią sąranką kitoje programėlėje. Prisijungimo duomenys ekrane slepiami."),
   T("Abra o Guia de TV e escolha outro canal.", "Atidarykite TV vadovą ir pasirinkite kitą kanalą."),
+  T("Abra o Nuvio no celular para digitar", "Norėdami rašyti, atidarykite „Nuvio“ telefone"),
   T("Abra o guia numa fileira com canais e volte aqui.", "Atidarykite vadovą eilutėje su kanalais ir grįžkite čia."),
   T("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais.", "Atidarykite nuorodą arba nuskaitykite QR kodą telefone tame pačiame „Wi-Fi“ tinkle, kad sutvarkytumėte kanalų sąrašą."),
   T("Abra o pareamento no OpenSeek (openseek pair, ou a página de administração no próprio computador) e digite o código de 8 letras que aparece. O cálculo do pareamento leva alguns segundos.", "Open pairing on OpenSeek (openseek pair, or the admin page on that computer) and type the 8-letter code it shows. The pairing calculation takes a few seconds."),

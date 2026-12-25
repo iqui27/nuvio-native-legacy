@@ -1466,6 +1466,12 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco, float px, float p
 void gfx_brilho_topo(GfxRect r, float raio, float alcance, float cr, float cg, float cb, float ca) {
   (void)r; (void)raio; (void)alcance; (void)cr; (void)cg; (void)cb; (void)ca;
 }
+void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n, const float *pos, const unsigned *cor) {
+  (void)r; (void)raioPx; (void)horizontal; (void)n; (void)pos; (void)cor;
+}
+void celb_qr_desenhar_placa(const char *url, float x, float y, float lado, float raio, float a) {
+  (void)url; (void)x; (void)y; (void)lado; (void)raio; (void)a;
+}
 void celb_qr_desenhar_textura(const char *url, float x, float y, float lado, float a) {
   assert(lado == 344.0f && a > 0 && a <= 1);
   (void)x; (void)y; (void)lado; (void)a;

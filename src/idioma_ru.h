@@ -1343,6 +1343,7 @@
   T("Abra este endereço no navegador do computador, na mesma rede. Ele não muda: salve nos favoritos. OK atualiza o registro.", "Откройте этот адрес в браузере компьютера в той же сети. Он не меняется: добавьте его в закладки. OK обновляет журнал."),
   T("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela.", "Откройте на телефоне, чтобы установить конфигурацию в другом приложении. Данные скрыты на экране."),
   T("Abra o Guia de TV e escolha outro canal.", "Откройте ТВ-гид и выберите другой канал."),
+  T("Abra o Nuvio no celular para digitar", "Откройте Nuvio на телефоне, чтобы ввести текст"),
   T("Abra o guia numa fileira com canais e volte aqui.", "Откройте гид на ряду с каналами и вернитесь сюда."),
   T("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais.", "Откройте ссылку или отсканируйте QR-код на телефоне в той же сети Wi-Fi, чтобы упорядочить сетку каналов."),
   T("Abra o pareamento no OpenSeek (openseek pair, ou a página de administração no próprio computador) e digite o código de 8 letras que aparece. O cálculo do pareamento leva alguns segundos.", "Open pairing on OpenSeek (openseek pair, or the admin page on that computer) and type the 8-letter code it shows. The pairing calculation takes a few seconds."),

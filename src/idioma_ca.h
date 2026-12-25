@@ -1343,6 +1343,7 @@
   T("Abra este endereço no navegador do computador, na mesma rede. Ele não muda: salve nos favoritos. OK atualiza o registro.", "Obriu aquesta adreça al navegador del vostre ordinador, a la mateixa xarxa. No canvia: afegiu-la als preferits. OK actualitza el registre."),
   T("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela.", "Obre al telèfon per instal·lar aquesta configuració en una altra aplicació. Les credencials romanen ocultes a la pantalla."),
   T("Abra o Guia de TV e escolha outro canal.", "Obre la Guia de TV i tria un altre canal."),
+  T("Abra o Nuvio no celular para digitar", "Obre el Nuvio al mòbil per escriure"),
   T("Abra o guia numa fileira com canais e volte aqui.", "Obre la guia en una fila amb canals i torna aquí."),
   T("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais.", "Obre l'enllaç o escaneja el codi QR al telèfon a través de la mateixa xarxa Wi-Fi per organitzar la graella de canals."),
   T("Abra o pareamento no OpenSeek (openseek pair, ou a página de administração no próprio computador) e digite o código de 8 letras que aparece. O cálculo do pareamento leva alguns segundos.", "Obre l'emparellament a OpenSeek (openseek pair o la pàgina d'administració d'aquest ordinador) i escriu el codi de 8 lletres que es mostra. El càlcul de l'emparellament triga uns segons."),

@@ -1343,6 +1343,7 @@
   T("Abra este endereço no navegador do computador, na mesma rede. Ele não muda: salve nos favoritos. OK atualiza o registro.", "Nyisd meg ezt a címet a számítógép böngészőjében, ugyanazon a hálózaton. Nem változik: mentsd el a könyvjelzők közé. Az OK frissíti a naplót."),
   T("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela.", "Nyisd meg telefonon a beállítás telepítéséhez másik appba. A hitelesítő adatok rejtve maradnak."),
   T("Abra o Guia de TV e escolha outro canal.", "Nyisd meg a TV-útmutatót, és válassz másik csatornát."),
+  T("Abra o Nuvio no celular para digitar", "A gépeléshez nyisd meg a Nuviót a telefonon"),
   T("Abra o guia numa fileira com canais e volte aqui.", "Nyisd meg az útmutatót egy csatornákat tartalmazó soron, és gyere vissza ide."),
   T("Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais.", "Nyissa meg a linket vagy olvassa be a QR-kódot a telefonon ugyanazon a Wi-Fi hálózaton a csatornák rendezéséhez."),
   T("Abra o pareamento no OpenSeek (openseek pair, ou a página de administração no próprio computador) e digite o código de 8 letras que aparece. O cálculo do pareamento leva alguns segundos.", "Open pairing on OpenSeek (openseek pair, or the admin page on that computer) and type the 8-letter code it shows. The pairing calculation takes a few seconds."),

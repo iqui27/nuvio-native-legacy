@@ -1343,6 +1343,7 @@
   { "Abra este endereço no navegador do computador, na mesma rede. Ele não muda: salve nos favoritos. OK atualiza o registro.", "Open this address in your computer's browser, on the same network. It doesn't change: bookmark it. OK refreshes the log." },
   { "Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela.", "Open on your phone to install this setup in another app. Credentials stay hidden on screen." },
   { "Abra o Guia de TV e escolha outro canal.", "Open the TV Guide and pick another channel." },
+  { "Abra o Nuvio no celular para digitar", "Open Nuvio on your phone to type" },
   { "Abra o guia numa fileira com canais e volte aqui.", "Open the guide on a row with channels and come back here." },
   { "Abra o link ou leia o QR no celular na mesma rede Wi-Fi para organizar a grade de canais.", "Open the link or scan the QR on your phone over the same Wi-Fi network to organize the channel grid." },
   { "Abra o pareamento no OpenSeek (openseek pair, ou a página de administração no próprio computador) e digite o código de 8 letras que aparece. O cálculo do pareamento leva alguns segundos.", "Open pairing on OpenSeek (openseek pair, or the admin page on that computer) and type the 8-letter code it shows. The pairing calculation takes a few seconds." },
