@@ -637,6 +637,7 @@ static float focoMemoria(void) {
 }
 // Velocidade da rolagem de 2a ordem (anim_mola2): partida macia, como na home.
 static float velY;
+static Uint32 spTeclaEm;   // a ultima tecla dentro do painel
 // A seta alem da ponta (spainel_evento): o que tem o foco cede e volta. So no desenho.
 static AnimBorda bordaX, bordaY;
 #ifdef NV_TOUCH_UI
@@ -4454,6 +4455,7 @@ static SpOnde spOnde(void) {
 static void spEvento(const SDL_Event *e);
 void spainel_evento(const SDL_Event *e) {
   SDL_Keycode k = e && e->type == SDL_KEYDOWN ? e->key.keysym.sym : 0;
+  if (k) spTeclaEm = SDL_GetTicks();
   int dx = (k == SDLK_RIGHT) - (k == SDLK_LEFT), dy = (k == SDLK_DOWN) - (k == SDLK_UP);
   if ((!dx && !dy) || !aberto || (entrada < 0.9f && e->key.repeat) || teclado_aberto() || reacao_painel_aberta()) { spEvento(e); return; }
   SpOnde antes = spOnde(), depois;
@@ -7520,6 +7522,7 @@ static void desenhaVazio(float dx, float a) {
 
 // 1 = o veu ja esta no fundo (a copia parada foi pintada com ele).
 static int veuNoFundo;
+static int viagemVidro;       // a copia da abertura no Vidro: 1 = limpa na tela, 2 = ja com o veu
 
 // Veu em tela real inteira. No Solido ele entra assado no snapshot de
 // spainel_fundo; no Vidro e um retangulo por cima da Home nitida.
@@ -7606,9 +7609,20 @@ void spainel_piso_teste(int ligado) { pisoDesligado = !ligado; pisoSemCopia = li
 // pintada mais uma vez na copia. Agora a copia limpa sai no primeiro quadro e o
 // veu cresce na mesma passada que a desenha; quando o painel para, ela ja esta
 // pronta. Com a pagina deslizando ou o trailer na tela vale o caminho antigo.
-static int copiaLimpa;
-static void fundoCopia(void) {
-  gfx_snap_desenhar_veu(GFX_TOK_RGB(NV_C_BG_NEUTRAL), copiaLimpa ? SP_VEU_SOLIDO * spVeuFator() : 0.0f);
+// No Vidro com desfoque o primeiro quadro sai sem veu, para o desfoque do painel ser
+// tirado dele uma vez so; antes a Home e o desfoque eram refeitos a cada quadro (42 fps
+// na TCL, 25/12).
+static int copiaLimpa;   // 1 = a copia nao tem o veu do Solido e ele entra na passada dela
+static float copiaVeu(void) {
+  if (copiaLimpa) return SP_VEU_SOLIDO * spVeuFator();
+  return viagemVidro == 2 ? SP_VEU_VIDRO * spVeuFator() : 0.0f;
+}
+static void fundoCopia(void) { gfx_snap_desenhar_veu(GFX_TOK_RGB(NV_C_BG_NEUTRAL), copiaVeu()); }
+// O painel esta parado para quem olha: nenhuma tecla ha pouco e nenhuma aba deslizando.
+// Repintar o fundo custa 50 a 60 ms na TCL, e no meio de um movimento isso e um tranco.
+#define SP_QUIETO_MS 350
+static int spQuieto(void) {
+  return trocaT >= 1.0f && trocaX == 0.0f && SDL_GetTicks() - spTeclaEm >= SP_QUIETO_MS;
 }
 static const Uint32 SP_FUNDO_REFAZ_MS[] = { 400, 1500, 4000 };
 #define SP_FUNDO_FALTA_MS   150
@@ -7642,7 +7656,7 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
                gfx_snap_ok() && !gfx_snap_ativo();
   const char *motivo = "";
   if (!parado) {
-    if (pronto && vid) gfx_modal_blur_invalidar();
+    if (pronto && vid && aberto) gfx_modal_blur_invalidar();   // fechando, o painel segue no mesmo desfoque
     pronto = 0; refeitas = 0; faltou = 0; tentativas = 0;
   }
   if (pronto && prontoVidro != vid * 2 + assado) {
@@ -7658,23 +7672,24 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     pronto = 0; tentativas = 0; refeitas = 0; motivo = "revisao";
   }
   else if (rev != revPronto) { pronto = 0; tentativas = 0; }
-  else if (pronto && faltou && tentativas < SP_FUNDO_FALTA_MAX &&
+  else if (pronto && faltou && tentativas < SP_FUNDO_FALTA_MAX && spQuieto() &&
            SDL_GetTicks() - pintadoEm >= SP_FUNDO_FALTA_MS) {
     pronto = 0;
     tentativas++;
     motivo = "arte faltando";
   }
-  else if (pronto && refeitas < (int)(sizeof SP_FUNDO_REFAZ_MS / sizeof *SP_FUNDO_REFAZ_MS) &&
+  else if (pronto && refeitas < (int)(sizeof SP_FUNDO_REFAZ_MS / sizeof *SP_FUNDO_REFAZ_MS) && spQuieto() &&
            SDL_GetTicks() - desde >= SP_FUNDO_REFAZ_MS[refeitas]) {
     pronto = 0;
     refeitas++;
     motivo = "tempo";
   }
   if (parado && !pronto && !motivo[0]) motivo = "abertura";
-  if (!aberto || !podeParar || !assado || copiaPreta || painelAmigos()) viagemOk = 0;
+  viagemVidro = 0;
+  if (!aberto || !podeParar || copiaPreta || painelAmigos()) viagemOk = 0;
   // Chegou: a copia da viagem serve como esta.
   if (parado && !pronto && viagemOk && viagemGer == gfx_snap_geracao() && viagemRev == rev && motivo[0] == 'a') {
-    pronto = 1; copiaLimpa = 1; motivo = "";
+    pronto = 1; copiaLimpa = assado; motivo = "";
     prontoVidro = vid * 2 + assado; revPronto = rev; fundoGeracao = viagemGer;
     faltou = viagemFaltou;
     desde = pintadoEm = SDL_GetTicks();
@@ -7703,7 +7718,7 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
     }
     return;
   }
-  if (!parado && aberto && podeParar && assado && !copiaPreta && !painelAmigos() &&
+  if (!parado && aberto && podeParar && !copiaPreta && !painelAmigos() &&
       gfx_snap_ok() && !gfx_snap_ativo()) {
     int vale = viagemOk && viagemGer == gfx_snap_geracao() && viagemRev == rev;
     if (!vale && !home_rolando() && !trailer_aberto()) {
@@ -7723,8 +7738,10 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
       vale = viagemOk = !copiaPreta;
     }
     if (vale) {
-      copiaLimpa = 1;
-      veuNoFundo = 1;
+      copiaLimpa = assado;
+      // Sem o desfoque desta copia na mao, ela sai limpa e desenharPainel o tira da tela.
+      if (!assado) viagemVidro = blurGeracao == viagemGer && gfx_modal_blur_manter() ? 2 : 1;
+      veuNoFundo = assado || viagemVidro == 2;
       fundoCopia();
       return;
     }
@@ -9159,8 +9176,15 @@ static void desenharPainel(Uint32 agora) {
   if (!fundoVazado) {
     memset(&miolo, 0, sizeof miolo);
     if (vid && !noPiso && !painelAmigos()) {
-      blurTex = (!gfx_efeitos_leves() && !gfx_efeitos_minimos()) ? gfx_modal_blur_obter() : 0;
-      blurGeracao = fundoParado && blurTex ? gfx_snap_geracao() : 0;
+      if (viagemVidro == 2 && !(blurTex = gfx_modal_blur_manter())) {   // o desfoque se foi: volta a copia limpa
+        viagemVidro = 1; veuNoFundo = 0;
+        fundoCopia();
+      }
+      // Fechando, a folha que encolhe fica com o desfoque que ja tinha: tirar outro da Home
+      // a cada quadro custava uma copia da tela e duas passadas.
+      const int fecha = !aberto && blurGeracao && (blurTex = gfx_modal_blur_manter()) != 0;
+      if (!blurTex) blurTex = (!gfx_efeitos_leves() && !gfx_efeitos_minimos()) ? gfx_modal_blur_obter() : 0;
+      if (!fecha) blurGeracao = (fundoParado || viagemVidro) && blurTex ? gfx_snap_geracao() : 0;
     }
   }
   fundoVazado = 0;
