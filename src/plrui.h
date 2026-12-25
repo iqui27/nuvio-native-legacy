@@ -33,6 +33,8 @@ void plrui_superficie(GfxRect r, float raioPx, float c0, float a0, float c1, flo
 // FOCO NA TV, sem contorno (24/12/2026). Claro: branco suave, texto escuro (PLRUI_TINTA_CLARO).
 // Cinza: neutro e opaco, texto claro; nada do item parado aparece por baixo.
 #define PLRUI_TINTA_CLARO 11
+// Amostra de cor: sai com a cor exata, sem o esmaecer das pecas do OSD.
+void plrui_amostra(GfxRect r, float raioPx, unsigned rgb, float a);
 void plrui_foco_claro(GfxRect r, float raioPx, float a);
 void plrui_foco_cinza(GfxRect r, float raioPx, float a);
 // FOCO DE BOTAO: pilula cheia no acento com a luz colorida por baixo (o

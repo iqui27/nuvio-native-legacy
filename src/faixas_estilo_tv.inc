@@ -116,8 +116,8 @@ static float etvLargura(void) {
 // --- desenhinhos dos cartoes ------------------------------------------------------
 static void etvBarra(float x, float y, float w, float h, float t, float a) { gfx_cor((GfxRect){ x, y, w, h }, h < w ? 0.5f : 0.5f * w / h, t, t, t, a); }
 static void etvDisco(float cx, float cy, float d, unsigned rgb, float a) {
-  gfx_sombra_caixa((GfxRect){ cx - d * .5f, cy - d * .5f, d, d }, d * .5f, 0, 2, 7, (unsigned)(0.34f * a * 255));
-  gfx_cor((GfxRect){ cx - d * .5f, cy - d * .5f, d, d }, 0.5f, ((rgb >> 16) & 255) / 255.0f, ((rgb >> 8) & 255) / 255.0f, (rgb & 255) / 255.0f, a);
+  for (int k = 3; k > 0; k--) { float D = d + 3.0f * k; gfx_cor((GfxRect){ cx - D * .5f, cy - D * .5f + 1.5f, D, D }, .5f, 0, 0, 0, .10f * a); }
+  plrui_amostra((GfxRect){ cx - d * .5f, cy - d * .5f, d, d }, d * .5f, rgb, a);
 }
 static void etvLetra(TxtEstilo e, const char *s, float cx, float cy, int t, float a) {
   TxtLinha l = txt_linha(e, s, t, t, t, 255); txt_desenhar_alpha(l, cx - (float)l.w * .5f, cy - (float)l.h * .5f, a);
@@ -289,14 +289,14 @@ static void etvCores(GfxRect c, float a, float dt, int vivo) {
   for (int l = 0; l < 6; l++) for (int i = 0; i < 12; i++) {
     unsigned t = etvTom(l, i);
     GfxRect r = { x + cw * i, y + ch * l, cw + .6f, ch + .6f };
-    gfx_cor(r, 0, ((t >> 16) & 255) / 255.0f, ((t >> 8) & 255) / 255.0f, (t & 255) / 255.0f, a);
+    plrui_amostra(r, 0, t, a);
     if (vivo) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, etvCorPt, l, i);
   }
   if (etv.lin >= 0) {
     float g = 10.0f * k; unsigned t = etvTom(etv.lin, etv.col);
     GfxRect r = { x + cw * etv.col - g, y + ch * etv.lin - g, cw + 2 * g, ch + 2 * g };
     gfx_sombra_caixa(r, 14, 0, 6, 18, (unsigned)(.62f * a * 255));
-    gfx_cor(r, 14.0f / r.h, ((t >> 16) & 255) / 255.0f, ((t >> 8) & 255) / 255.0f, (t & 255) / 255.0f, a);
+    plrui_amostra(r, 14, t, a);
   }
   etvAjuda(x + w * .5f, c.y + 398, a);
 }
@@ -325,7 +325,6 @@ static void etvPosicao(float a) {
   float cx = NV_VTELA_W * .5f, base, topo, p = ctlFrac * 7.0f;
 #define ETV_BASE(P) ((P) >= 3.0f ? 1000.0f - ((P) - 3.0f) * 48.0f : 1000.0f + (3.0f - (P)) * 20.0f)
   base = ETV_BASE(p); topo = base - 2.0f * (58.0f * (float)e->tamanho / 120.0f + video_leg_espaco(e));
-  gfx_sombra_caixa((GfxRect){ cx - 14, topo - 40, 28, 28 }, 14, 0, 0, 12, (unsigned)(.40f * a * 255));
   gfx_icone((GfxRect){ cx - 20, topo - 46, 40, 40 }, "aj_chevron-up", 1, 1, 1, a * (e->posicao < 7 ? 1 : .28f));
   gfx_icone((GfxRect){ cx - 20, fminf(base + 6, 1038), 40, 40 }, "aj_chevron-down", 1, 1, 1, a * (e->posicao > 0 ? 1 : .28f));
   for (int k = 0; k < 8; k++) {

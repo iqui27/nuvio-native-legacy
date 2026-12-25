@@ -63,6 +63,14 @@ void plrui_superficie(GfxRect r, float raioPx, float c0, float a0, float c1, flo
   unsigned c[2] = { claraHdr(c0, a0), claraHdr(c1, a1) };
   gfx_degrade(r, raioPx, 0, 2, p, c);
 }
+void plrui_amostra(GfxRect r, float raioPx, unsigned rgb, float a) {
+  static const float p[] = { 0.0f, 1.0f };
+  float R = (float)((rgb >> 16) & 255) / 255.0f, G = (float)((rgb >> 8) & 255) / 255.0f, B = (float)(rgb & 255) / 255.0f, A = a;
+  unsigned c[2];
+  if (gfx_hdr_ui < 0.999f) esmaecer_cor_hdr(gfx_hdr_ui, &R, &G, &B, &A);
+  c[0] = c[1] = ((unsigned)(R * 255.0f + .5f) << 24) | ((unsigned)(G * 255.0f + .5f) << 16) | ((unsigned)(B * 255.0f + .5f) << 8) | (unsigned)(anim_clamp(A, 0, 1) * 255.0f);
+  gfx_degrade(r, raioPx, 0, 2, p, c);
+}
 void plrui_foco_claro(GfxRect r, float raioPx, float a) {
   if (a <= 0.002f) return;
   gfx_sombra_caixa(r, raioPx, 0, 12, 30, (unsigned)(0.42f * a * 255.0f));

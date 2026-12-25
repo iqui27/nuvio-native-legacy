@@ -123,7 +123,7 @@ static void osdnBarra(float x, float w, float frac, float buf, float atual, int 
     gfx_cor((GfxRect){ x + w * atual - 2.0f, cy - 9.0f, 4.0f, 18.0f }, 0.5f, 1, 1, 1, 0.66f * a);
   { float r = 9.0f * (1.0f + 0.25f * osdn.cab.x), cx = x + w * frac;
     (void)foco;
-    gfx_sombra_caixa((GfxRect){ cx - r, cy - r, r * 2, r * 2 }, r, 0, 1, 6, (unsigned)(0.5f * a * 255.0f));
+    for (i = 2; i > 0; i--) { float R = r + 1.5f * i; gfx_cor((GfxRect){ cx - R, cy - R + 1.0f, R * 2, R * 2 }, 0.5f, 0, 0, 0, 0.18f * a); }
     gfx_cor((GfxRect){ cx - r, cy - r, r * 2, r * 2 }, 0.5f, 1, 1, 1, a); }
 }
 
