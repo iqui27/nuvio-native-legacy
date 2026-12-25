@@ -459,17 +459,13 @@ static void ajcCenaVidro(int op) {
 // Foco na cor de destaque: tres linhas, a do meio em foco; o cinza de sempre
 // cede ao vidro tingido com o realce.
 static void ajcCenaFocoEstilo(int op) {
-  float d = op == AJ_VIDRO ? 0.0f : ajustes_foco_estilo() == AJ_FOCO_DISCRETO ? 1.0f : 0.0f, g = 5.0f + 3.0f * d, t = d > .5f ? 1.0f : .05f;
-  int i;
+  int d = op != AJ_VIDRO && ajustes_foco_estilo() == AJ_FOCO_DISCRETO, i;
   ajc_ret(120, 70, 400, 220, 22, 0.08f, 0.085f, 0.10f, 0.9f);
   for (i = 0; i < 3; i++) {
-    float y = 92 + i * 62, k = i == 1 ? t : 1.0f;
-    if (i == 1) {
-      ajc_ret(136 - g, y - g + 8, 368 + 2 * g, 50 + 2 * g, 25 + g, 0, 0, 0, 0.35f);
-      ajc_ret(136 - g, y - g, 368 + 2 * g, 50 + 2 * g, 25 + g, d > .5f ? .295f : .965f, d > .5f ? .302f : .969f, d > .5f ? .323f : .976f, 1);
-    }
-    ajc_ret(158, y + 13, 24, 24, 12, k, k, k, 0.75f);
-    ajc_ret(196, y + 20, i == 1 ? 190 : 140, 10, 5, k, k, k, i == 1 ? 0.9f : 0.5f);
+    float y = 92 + i * 62, m = i == 1, k = m && !d ? .05f : 1.0f, z = m && d ? 1.16f : 1.0f, a = d && !m ? 0.45f : 1.0f;
+    if (m && !d) { ajc_ret(131, y + 3, 378, 60, 30, 0, 0, 0, 0.35f); ajc_ret(131, y - 5, 378, 60, 30, .965f, .969f, .976f, 1); }
+    ajc_ret(170 - 12 * z, y + 25 - 12 * z, 24 * z, 24 * z, 12 * z, k, k, k, 0.75f * a);
+    ajc_ret(196 + 4 * (z - 1) * 10, y + 25 - 5 * z, (m ? 190 : 140) * z, 10 * z, 5 * z, k, k, k, (m ? 0.9f : 0.5f) * a);
   }
 }
 // Logo, abertura e icone do app.

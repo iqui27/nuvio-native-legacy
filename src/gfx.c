@@ -5528,9 +5528,12 @@ static void materialTv(GfxRect r, float raio, int papel, float a, int semCaptura
   if (papel == GFX_MAT_FOCO) {
     float ar, ag, ab;
     if (ajustes_player_foco) {   // player da TV: Claro ou Discreto, sem a cor de destaque
-      int d = ajustes_player_foco == 2;
-      gfx_sombra_caixa(r, raio * r.h, 0, d ? 14 : 12, d ? 32 : 30, (unsigned)((d ? 0.45f : 0.42f) * a * 255.0f));
-      gfx_cor(r, raio, d ? 0.294f : 0.965f, d ? 0.302f : 0.969f, d ? 0.323f : 0.976f, a);
+      if (ajustes_player_foco == 2) {   // Discreto: nao pinta, so cresce
+        gfx_cor((GfxRect){ r.x - 4.0f, r.y - 4.0f, r.w + 8.0f, r.h + 8.0f }, raio, 1, 1, 1, 0.17f * a);
+        return;
+      }
+      gfx_sombra_caixa(r, raio * r.h, 0, 12, 30, (unsigned)(0.42f * a * 255.0f));
+      gfx_cor(r, raio, 0.965f, 0.969f, 0.976f, a);
       return;
     }
     ajustes_acento(&ar, &ag, &ab);

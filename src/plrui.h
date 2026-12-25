@@ -38,11 +38,19 @@ void plrui_amostra(GfxRect r, float raioPx, unsigned rgb, float a);
 void plrui_foco_claro(GfxRect r, float raioPx, float a);
 void plrui_foco_cinza(GfxRect r, float raioPx, float a);
 // O foco de LISTA no estilo escolhido. Quem usa abre PLRUI_SOBRE_FOCO(sel) antes de montar o
-// texto da linha: no Claro, tudo o que o bloco desenha dali ate o fim troca de tinta.
+// texto da linha e chama plrui_foco_lista antes de desenha-la; vale ate o fim do bloco.
+// Claro: a linha acende e tudo o que vem depois troca de tinta.
+// Discreto: nada muda de cor. A linha inteira cresce (texto, icone e foto juntos), o texto fica
+// branco e as outras linhas apagam um pouco.
 void plrui_foco_lista(GfxRect r, float raioPx, float a);
-int  plrui_sobre_ini(int on);
-void plrui_sobre_fim(int *ant);
-#define PLRUI_SOBRE_FOCO(on) int plruiSobre_ __attribute__((cleanup(plrui_sobre_fim), unused)) = plrui_sobre_ini(on)
+void plrui_foco_lista_f(GfxRect r, float raioPx, float a, float f);   // com a mola de quem chama
+// O mesmo crescimento para um cartao. f = 0..1; devolve ao normal com gfx_sem_transformar().
+void plrui_cresce(GfxRect r, float f);
+#define PLRUI_APAGADO 0.70f   // as linhas sem foco, no Discreto
+typedef struct { int tinta; float opac; } PlruiSobre;
+PlruiSobre plrui_sobre_ini(int on);
+void plrui_sobre_fim(PlruiSobre *ant);
+#define PLRUI_SOBRE_FOCO(on) PlruiSobre plruiSobre_ __attribute__((cleanup(plrui_sobre_fim), unused)) = plrui_sobre_ini(on)
 int  plrui_tinta_video(void);   // a tinta do botao em foco direto sobre o video: sempre Claro
 // FOCO DE BOTAO: pilula cheia no acento com a luz colorida por baixo (o
 // box-shadow 0 8 28 acento 35% do mockup), nos dois materiais.

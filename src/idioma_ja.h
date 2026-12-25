@@ -2879,7 +2879,7 @@
   T("Como no Nuvio oficial: só os add-ons e plugins que você permitir, na ordem que quiser, e um filtro pelo nome da fonte (regex) que prefere ou exige.", "公式 Nuvio と同じく、許可したアドオンとプラグインだけを好きな順で使い、ソース名のフィルター（正規表現）で優先または必須にできます。"),
   T("Como o %s vai tocar?", "%sはどのようにプレイしますか?"),
   T("Como o app amplia a interface para a tela. Automático escolhe sozinho; SGSR nítido e FSR 1 usam mais GPU. Vale na hora.", "アプリがインターフェースを画面に拡大する方法。自動はアプリが選びます。SGSR シャープと FSR 1 は GPU をより多く使います。すぐに反映されます。"),
-  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: cinza, com sombra e mais tamanho.", "テレビのプレーヤーで選択中の項目の見え方。明るい色：白で、どの部屋でも見やすい。控えめ：グレーで、影が付き大きめ。"),
+  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "テレビのプレーヤーで選択中の項目の見え方。明るい色：白で、どの部屋でも見やすい。控えめ：色は変わらず、大きくなるだけ。"),
   T("Como o logo some quando o app abre. Padrão para um instante, aproxima e esmaece; Só esmaece não aproxima; Direto abre a Home sem parar. Vale só nesta TV.", "アプリを開くときのロゴの消え方です。「標準」は少し止まってから近づいてフェードし、「フェードのみ」は近づかず、「即時」は止まらずにホームを開きます。このテレビだけに適用されます。"),
   T("Como o player escolhe a fonte, qualidade e formatos de áudio, e os idiomas preferidos de áudio e legenda.", "プレーヤーがソース、画質、音声形式をどう選ぶか。優先する音声と字幕の言語もここで設定します。"),
   T("Como o provedor mandou", "プロバイダーの指定どおり"),

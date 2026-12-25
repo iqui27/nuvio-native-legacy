@@ -2879,7 +2879,7 @@
   T("Como no Nuvio oficial: só os add-ons e plugins que você permitir, na ordem que quiser, e um filtro pelo nome da fonte (regex) que prefere ou exige.", "和官方 Nuvio 一樣：只用你允許的外掛和擴充，依你想要的順序，並可用來源名稱篩選（正規表示式）來優先或強制。"),
   T("Como o %s vai tocar?", "%s 將如何發揮？"),
   T("Como o app amplia a interface para a tela. Automático escolhe sozinho; SGSR nítido e FSR 1 usam mais GPU. Vale na hora.", "App 將介面放大到螢幕的方式。自動會自行選擇；SGSR 銳利和 FSR 1 使用更多 GPU。立即生效。"),
-  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: cinza, com sombra e mais tamanho.", "電視播放器中選取項目的外觀。淺色：白色，任何房間都清晰可見。低調：灰色，帶陰影且更大。"),
+  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "電視播放器中選取項目的外觀。淺色：白色，任何房間都清晰可見。低調：顏色不變，只會變大。"),
   T("Como o logo some quando o app abre. Padrão para um instante, aproxima e esmaece; Só esmaece não aproxima; Direto abre a Home sem parar. Vale só nesta TV.", "應用程式開啟時標誌消失的方式。「預設」會稍作停頓、放大並淡出，「僅淡出」不放大，「直接」不停頓直接開啟首頁。僅對這台電視生效。"),
   T("Como o player escolhe a fonte, qualidade e formatos de áudio, e os idiomas preferidos de áudio e legenda.", "播放器如何選擇片源、畫質和音訊格式，以及你偏好的音訊和字幕語言。"),
   T("Como o provedor mandou", "依供應商原樣顯示"),

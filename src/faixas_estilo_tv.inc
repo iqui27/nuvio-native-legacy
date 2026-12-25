@@ -189,6 +189,7 @@ static void etvGrade(GfxRect c, float a, float dt, int vivo) {
     if (id < 0 || id >= EST_TOTAL) continue;
     ftv_foco(&etv.f[id], sel, dt); f = etv.f[id].x; y = r.y;
     if (vivo) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroEstilo, NULL, p, 0);
+    ftv_item_ini(r, f);
     ftv_cartao(r, 24, f, 5, ac);
     if (id == EST_RESTAURAR || id == EST2_RESTAURAR) ftv_texto(TXT_V2_LN_B, i18n(EST_ROT[id]), r.x + 24, y + r.h * .5f, r.w - 110, 0, f, 1, ac);
     else {
@@ -198,6 +199,7 @@ static void etvGrade(GfxRect c, float a, float dt, int vivo) {
       ftv_texto(TXT_V2_LN_B, i18n(v), r.x + 24, y + 62, r.w - 160, 0, f, estiloPreservadoAss(id) ? .60f : 1, ac);
     }
     etvIlustra(id, r.x + r.w - 22, y + r.h * .5f, f, ac);
+    ftv_item_fim();
   }
 }
 
@@ -261,7 +263,8 @@ static void etvLista(int i, GfxRect c, float a, int vivo) {
     GfxRect r = { x, c.y + 14 + ETV_LIN_H * k, w, ETV_LIN_H };
     float cy = r.y + r.h * .5f;
     TxtLinha l;
-    if (sel) ftv_linha(r, 20, 1, a);
+    PLRUI_SOBRE_FOCO(sel);
+    if (sel) plrui_foco_lista(r, 20, a);
     if (i == 6) l = txt_linha(TXT_V2_LN_B, i18n(EST_BORDA[j]), t, t, t, 255);
     else if (j >= TXT_FAMILIA_N) l = txt_linha_corta(TXT_G28B, legfontes_nome(j - TXT_FAMILIA_N), t, t, t, 255, w - 100);
     else l = txt_linha_corta_familia(TXT_G28B, TXT_FAMILIAS_PT[j], t, t, t, 255, w - 100, (TxtFamilia)j);

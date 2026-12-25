@@ -2879,7 +2879,7 @@
   T("Como no Nuvio oficial: só os add-ons e plugins que você permitir, na ordem que quiser, e um filtro pelo nome da fonte (regex) que prefere ou exige.", "Som i officiella Nuvio: bara tillägg och plugins du tillåter, i den ordning du vill, och ett filter på källans namn (regex) som föredrar eller kräver."),
   T("Como o %s vai tocar?", "Hur kommer %s att spela?"),
   T("Como o app amplia a interface para a tela. Automático escolhe sozinho; SGSR nítido e FSR 1 usam mais GPU. Vale na hora.", "Hur appen skalar upp gränssnittet till skärmen. Automatiskt väljer själv; SGSR skarp och FSR 1 använder mer GPU. Gäller direkt."),
-  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: cinza, com sombra e mais tamanho.", "Så ser det markerade objektet ut i TV-spelaren. Ljus: vit, syns i alla rum. Diskret: grå, med skugga och större."),
+  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "Så ser det markerade objektet ut i TV-spelaren. Ljus: vit, syns i alla rum. Diskret: ingen färgändring, bara större."),
   T("Como o logo some quando o app abre. Padrão para um instante, aproxima e esmaece; Só esmaece não aproxima; Direto abre a Home sem parar. Vale só nesta TV.", "Hur logotypen försvinner när appen öppnas. Standard stannar ett ögonblick, zoomar in och tonas ut; Bara toning zoomar inte; Direkt öppnar Hem utan paus. Gäller bara den här tv:n."),
   T("Como o player escolhe a fonte, qualidade e formatos de áudio, e os idiomas preferidos de áudio e legenda.", "Hur spelaren väljer källa, kvalitet och ljudformat, samt dina föredragna språk för ljud och undertexter."),
   T("Como o provedor mandou", "Så som din leverantör skickade den"),

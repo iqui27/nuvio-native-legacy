@@ -14,7 +14,7 @@ static float contraste(float t, float g, float b, const float *fundo) {
   return x > y ? (x + .05f) / (y + .05f) : (y + .05f) / (x + .05f);
 }
 int main(void) {
-  static const float FUNDO[3][3] = { { 0 }, { 236 / 255.f, 238 / 255.f, 242 / 255.f }, { 83 / 255.f, 85 / 255.f, 91 / 255.f } };
+  static const float FUNDO[3][3] = { { 0 }, { 236 / 255.f, 238 / 255.f, 242 / 255.f }, { 38 / 255.f, 42 / 255.f, 48 / 255.f } };   // Claro: fim do degrade; Discreto: a folha, porque o item nao pinta
   static const int CINZA[] = { 255, 243, 219, 190, 178, 150, 122 };   // as tintas que as listas usam
   for (gfx_sobre_claro = 1; gfx_sobre_claro <= 2; gfx_sobre_claro++)
     for (unsigned i = 0; i < sizeof CINZA / sizeof *CINZA; i++) {

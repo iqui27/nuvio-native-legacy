@@ -2879,7 +2879,7 @@
   T("Como no Nuvio oficial: só os add-ons e plugins que você permitir, na ordem que quiser, e um filtro pelo nome da fonte (regex) que prefere ou exige.", "Jako v oficiálním Nuviu: jen povolené doplňky a pluginy, v pořadí, jaké chcete, a filtr na název zdroje (regex), který upřednostní nebo vyžaduje."),
   T("Como o %s vai tocar?", "Jak bude %s hrát?"),
   T("Como o app amplia a interface para a tela. Automático escolhe sozinho; SGSR nítido e FSR 1 usam mais GPU. Vale na hora.", "Jak aplikace zvětšuje rozhraní na obrazovku. Automaticky vybere sama; SGSR ostrý a FSR 1 víc zatěžují GPU. Platí hned."),
-  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: cinza, com sombra e mais tamanho.", "Vzhled vybrané položky v TV přehrávači. Světlý: bílý, viditelný v každé místnosti. Nenápadný: šedý, se stínem a větší."),
+  T("Como o item em foco aparece no player da TV. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.", "Vzhled vybrané položky v TV přehrávači. Světlý: bílý, viditelný v každé místnosti. Nenápadný: beze změny barvy, jen větší."),
   T("Como o logo some quando o app abre. Padrão para um instante, aproxima e esmaece; Só esmaece não aproxima; Direto abre a Home sem parar. Vale só nesta TV.", "Jak logo zmizí při otevření aplikace. Výchozí se na chvíli zastaví, přiblíží a zeslábne; Jen zeslabení se nepřibližuje; Přímo otevře Domů bez zastavení. Platí jen pro tuto televizi."),
   T("Como o player escolhe a fonte, qualidade e formatos de áudio, e os idiomas preferidos de áudio e legenda.", "Jak přehrávač vybírá zdroj, kvalitu a zvukové formáty a vaše preferované jazyky zvuku a titulků."),
   T("Como o provedor mandou", "Tak, jak ho dodal váš poskytovatel"),

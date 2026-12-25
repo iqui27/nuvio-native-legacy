@@ -131,6 +131,8 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
     if (id == OP_COMECAR && !opcoesComecarHabilitado()) a *= 0.45f;
     if (ponteiroNoPlayer() && m->alfaConteudo > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, opnFocarPt, opnAtivarPt, id, 0);
     cy = r.y + r.h * 0.5f;
+    ftv_item_ini(r, f);
+    if (id == OP_MARCAR || id == OP_CENAS || id >= OPN_CENA) gfx_sem_transformar();   // a foto ja cresce sozinha
     if (id == OP_PROPORCAO) {
       ftv_cartao(r, 24, f, 5, a);
       { GfxRect p = { r.x + 14, r.y + 14, 284, 160 }; float z = aspecto == PLR_ASP_ORIGINAL ? 1.0f : 1.12f; GfxRecorteAnt rec;
@@ -182,5 +184,6 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
         if (seta) ftv_icone("pl_chevron-right", r.x + r.w - 46, cy, 24, f, 0.66f, a);
         ftv_texto(TXT_G20M, b, r.x + r.w - (seta ? 60 : 22), cy, 330, 1, f, 0.66f, a); }
     }
+    ftv_item_fim();
   }
 }

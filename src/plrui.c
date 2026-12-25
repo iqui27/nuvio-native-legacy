@@ -89,15 +89,42 @@ void plrui_foco_cinza(GfxRect r, float raioPx, float a) {
     gfx_degrade(r, raioPx, 0, 2, p, c); }
 }
 
-int plrui_sobre_ini(int on) {
-  int ant = gfx_sobre_claro;
+static float sobreOpac = 1.0f;   // a opacidade de fora do bloco aberto
+PlruiSobre plrui_sobre_ini(int on) {
+  PlruiSobre ant = { gfx_sobre_claro, gfx_opacidade_grupo };
   gfx_sobre_claro = on ? ajustes_player_foco : 0;
+  sobreOpac = gfx_opacidade_grupo;
+  if (ajustes_player_foco == 2) gfx_opacidade_grupo *= PLRUI_APAGADO;
   return ant;
 }
-void plrui_sobre_fim(int *ant) { gfx_sobre_claro = *ant; }
-void plrui_foco_lista(GfxRect r, float raioPx, float a) {
+void plrui_sobre_fim(PlruiSobre *ant) {
+  if (ajustes_player_foco == 2) gfx_sem_transformar();
+  gfx_sobre_claro = ant->tinta; gfx_opacidade_grupo = ant->opac;
+}
+// 16 px de cada lado, no maximo 6%: a linha larga nao encosta na borda da folha.
+void plrui_cresce(GfxRect r, float f) {
+  float s = r.w > 1.0f ? fminf(32.0f / r.w, 0.06f) : 0.0f;
+  gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f, 1.0f + s * f, 0, 0);
+}
+void plrui_foco_lista_f(GfxRect r, float raioPx, float a, float f) {
   if (ajustes_player_foco == 1) plrui_foco_claro(r, raioPx, a);
-  else plrui_linha_foco(r, raioPx, a);
+  else if (ajustes_player_foco == 2) {
+    gfx_opacidade_grupo = sobreOpac * (PLRUI_APAGADO + (1.0f - PLRUI_APAGADO) * anim_clamp(f, 0, 1));
+    plrui_cresce(r, f);
+  } else plrui_linha_foco(r, raioPx, a);
+}
+void plrui_foco_lista(GfxRect r, float raioPx, float a) {
+  // Uma mola so: a lista que muda de linha pula mais de meia altura; rolar anda menos que isso por quadro.
+  static struct { float x, y, f, v; Uint32 t; } m;
+  Uint32 t = SDL_GetTicks();
+  if (ajustes_player_foco == 2) {
+    float dt = (float)(t - m.t) / 1000.0f;
+    if (t - m.t > 200 || fabsf(r.y - m.y) > r.h * 0.5f || fabsf(r.x - m.x) > 60.0f) { m.f = m.v = 0.0f; dt = 0.016f; }
+    if (dt > 0.05f) dt = 0.05f;
+    if (dt > 0.0f) anim_mola_exata(&m.f, &m.v, 1.0f, dt, 22.0f, 0.72f);
+    m.x = r.x; m.y = r.y; m.t = t;
+  }
+  plrui_foco_lista_f(r, raioPx, a, m.f);
 }
 int plrui_tinta_video(void) { return ajustes_player_foco ? PLRUI_TINTA_CLARO : ajustes_tinta_foco(); }
 
@@ -120,8 +147,9 @@ static void pilulaFoco(GfxRect r, float a, int video) {
   float ar, ag, ab;
   if (a <= 0.002f) return;
   if (layout_tv_ativo()) {
-    // Direto sobre o video, sempre Claro: o cinza sumiria na cena.
-    if (ajustes_player_foco == 2 && !video) plrui_foco_cinza(r, r.h * 0.5f, a);
+    // Direto sobre o video, sempre Claro: so o tamanho nao avisa na cena.
+    if (ajustes_player_foco == 2 && !video)   // Discreto: o mesmo vidro do botao, um pouco maior e mais cheio
+      gfx_cor((GfxRect){ r.x - 4.0f, r.y - 4.0f, r.w + 8.0f, r.h + 8.0f }, 0.5f, 1, 1, 1, 0.17f * a);
     else if (ajustes_player_foco) plrui_foco_claro(r, r.h * 0.5f, a);
     else gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
     return;
