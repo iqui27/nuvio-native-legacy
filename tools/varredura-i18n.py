@@ -20,7 +20,7 @@ Uso:
     python3 tools/varredura-i18n.py          # lista o que falta
     python3 tools/varredura-i18n.py --tabela # so as linhas prontas para colar
 """
-import bisect, re, sys, pathlib, unicodedata
+import bisect, json, re, sys, pathlib, unicodedata
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
 
