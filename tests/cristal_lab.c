@@ -17,6 +17,9 @@
 #include "menu.h"
 #include "tex_cache.h"
 #include "calibra.h"
+#include "faroldica.h"
+#include "sensefatos.h"
+#include "sensecard.h"
 #include "text.h"
 #include "posterprov.h"
 #include <SDL2/SDL.h>
@@ -47,6 +50,7 @@ static const char *P[][2] = {{"christopher-nolan","Christopher Nolan"},{"denis-v
  {"jordan-peele","Jordan Peele"},{"quentin-tarantino","Quentin Tarantino"},{"celine-song","Celine Song"}};
 static const struct { const char *chave, *titulo; int tipo, n; } F[] = {
  {"continue_watching","Continue Watching",0,7},
+ {"farol_gosto1","For fans of Drama",FIL_TIPO_CARTAZ,12},
  {"l_grande","Pôster grande",FIL_TIPO_POSTER_GRANDE,10},
  {"l_cartaz","Pôster",FIL_TIPO_CARTAZ,14},
  {"l_larga","Paisagem",FIL_TIPO_LARGA,10},
@@ -86,6 +90,26 @@ static void gravar(const char *nome) {
   for (int y = 0; y < dh; y++) memcpy((char *)s->pixels + y * s->pitch, px + (size_t)(dh - 1 - y) * dw * 4, dw * 4);
   snprintf(cam, sizeof cam, "build/cap/%s.bmp", nome); SDL_SaveBMP(s, cam); SDL_FreeSurface(s); free(px);
 }
+// dica:N = um card do Sense de cada tipo, sobre os titulos da fileira do farol (itens 7..18).
+static long long diaLab; static long long relLab(void) { return 1767225600LL + 86400LL * diaLab + 50000; }
+static void dica(int n) {
+  static const struct { const char *m, *a, *alvo; const char *acao; } D[] = {
+    { "FT_DICA_PAROU_L1\",\"a\":[\"tt9000011\",\"2\",\"4\"]},\"l2\":{\"m\":\"FT_DICA_PAROU_L2\",\"a\":[\"3\"]", "", "tt9000011", "abrir" },
+    { "FT_DICA_SALVO_L1\",\"a\":[\"2 months\"]},\"l2\":{\"m\":\"FT_DICA_SALVO_L2\",\"a\":[\"1h46\"]", "", "tt9000010", "abrir" },
+    { "FT_DICA_CURTO\",\"a\":[\"tt9000013\"]", "", "tt9000013", "tocar" },
+    { "FT_DICA_PERGUNTAS\"", "", "", "escolha" },
+    { "FT_DICA_FALTA_L1\",\"a\":[\"3\",\"3\",\"tt9000009\"]", "", "tt9000009", "tocar" },
+    { "FT_DICA_TEMPORADA\",\"a\":[\"tt9000011\"]", "", "tt9000011", "tocar" },
+    { "FT_DICA_REVER\",\"a\":[\"tt9000014\"]", "", "tt9000014", "abrir" } };
+  char j[900], alvo[60] = ""; diaLab += 1; if (diaLab < 5) diaLab = 5;
+  faroldica_teste_reiniciar(); faroldica_teste_relogio(relLab); faroldica_ao_escolha(NULL);
+  extern void lab_nada(void); faroldica_ao_escolha(lab_nada);
+  { char f[200]; snprintf(f, sizeof f, "%d\n2 tt9000009 3 8 3 10\n1 tt9000011 2 1 0 0\n", (int)diaLab); dados_gravar("sense-fatos-p1.txt", f); sensefatos_esquecer(); sensefatos_pronto(1, (int)diaLab); }
+  if (D[n].alvo[0]) snprintf(alvo, sizeof alvo, ",\"alvo\":\"%s\"", D[n].alvo);
+  snprintf(j, sizeof j, "{\"v\":1,\"tela\":\"home\",\"pecas\":[{\"t\":\"dica\",\"id\":\"lab_%d_%d\",\"l1\":{\"m\":\"%s},\"acao\":{\"tipo\":\"%s\"%s},\"icone\":\"aj_farol\"}]}", n, (int)diaLab, D[n].m, D[n].acao, alvo);
+  printf("[lab] dica %d adotou=%d\n", n, faroldica_adotar_cena_json(j, 0, NULL, NULL, NULL));
+}
+void lab_nada(void) {}
 static double pior; static int filmando;
 static void quadro(const char *shot) {
   static Uint32 ant, folga; Uint32 agora = SDL_GetTicks() + folga; if (filmando && ant) { folga += ant + 17 - agora; agora = ant + 17; }   // o filme anda a 60 fps, sem contar a gravacao
@@ -101,12 +125,16 @@ static void quadro(const char *shot) {
   menu_pilula_mostrar(home_topo_fracao()); menu_atualizar(dt, agora); menu_desenhar(agora);
   ctx_atualizar(dt, agora); ctx_desenhar(agora);
   txt_brilho(ajustes_texto_brilho_k(ajustes_texto_brilho())); if (calibra_aberta()) calibra_desenhar();
+  if (sensecard_aberta()) {   // a Home parada na copia, como em app_desenhar
+    static int snap; if (!snap) { snap = 1; gfx_snap_iniciar((int)NV_TELA_W, (int)NV_TELA_H); }
+    gfx_snap_comecar(); gfx_sem_recorte(); glClearColor(0.02f, 0.02f, 0.025f, 1); glClear(GL_COLOR_BUFFER_BIT); gfx_ambiente(1.0f); home_desenhar(agora); gfx_sem_recorte(); gfx_snap_terminar(); gfx_snap_desenhar();
+    sensecard_desenhar(1); }
   if (shot) { gravar(shot); printf("[lab] %s fill57=%.2f 60=%.2f 63=%.2f 69=%.2f 25=%.2f\n", shot, gfx_fill_modo[57], gfx_fill_modo[60], gfx_fill_modo[63], gfx_fill_modo[69], gfx_fill_modo[25]); }
   glFinish(); { double ms = SDL_GetTicks() - agora; if (ms > pior) pior = ms; }
   SDL_GL_SwapWindow(jan);
 }
 static void tecla(SDL_Keycode k) {
-  SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = k; if (calibra_aberta()) { calibra_evento(&e); return; } if (ctx_aberto()) ctx_evento(&e); else home_evento(&e);
+  SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = k; if (calibra_aberta()) { calibra_evento(&e); return; } if (sensecard_aberta()) { sensecard_evento(&e); e.type = SDL_KEYUP; sensecard_evento(&e); return; } if (ctx_aberto()) ctx_evento(&e); else home_evento(&e);
   e.type = SDL_KEYUP; if (ctx_aberto()) ctx_evento(&e); else home_evento(&e);
 }
 const char *ajustes_lab_cor_nome(int i) {
@@ -125,6 +153,7 @@ int main(int argc, char **argv) {
   artehero_definir_falhou(tex_falhou); snprintf(c1, sizeof c1, "%s/cache", dir); tex_cache_dir(c1); gfx_icones_dir("deploy/app/art");
   dirLab = dir; ajusta(1); gfx_escala_txt_definir(ajustes_escala_texto());
   artehero_fundo_addon(ajustes_fundo_addon()); posterprov_preferir_addon(ajustes_poster_addon());
+  { extern void farolsinal_iniciar(void); extern void farolsinal_definir_recomendar(int); farolsinal_iniciar(); farolsinal_definir_recomendar(1); }
   assert(home_iniciar("deploy/app/art"));
   fil_definir_limite(NFIL + 2);
   AddonRemoto ad = { .nome = "Lab", .url = "http://127.0.0.1:1/manifest.json", .ativo = 1 }; addons_definir_lista(&ad, 1);
@@ -179,6 +208,15 @@ int main(int argc, char **argv) {
         char n[40]; int q = 6, d = 4; char *c = strchr(p + 5, ':'); if (c) { *c = 0; sscanf(c + 1, "%d:%d", &q, &d); }
         filmando = 1; for (int i = 0; i < q; i++) { for (int j = 1; j < d; j++) quadro(NULL); snprintf(n, sizeof n, "%s%02d", p + 5, i); quadro(n); } filmando = 0; }
       else if (!strcmp(p, "calibra")) calibra_abrir();
+      else if (!strncmp(p, "dica:", 5)) dica(atoi(p + 5));
+      else if (!strncmp(p, "tipo:", 5)) { fil_definir_tipo("farol_gosto1", atoi(p + 5)); }
+      else if (!strcmp(p, "volta")) tecla(SDLK_ESCAPE);
+      else if (!strcmp(p, "verso")) {   // com motivos, que no laboratorio ninguem compoe
+        FarolDica d; SenseCardFil f; memset(&f, 0, sizeof f); static const char *M[] = { "You like Drama", "Because you finished Severance", "From your saved list" }, *I[] = { "aj_heart", "aj_check", "aj_bookmark" };
+        snprintf(f.chave, sizeof f.chave, "farol_gosto1"); snprintf(f.titulo, sizeof f.titulo, "For fans of Drama"); f.nTitulos = 12; f.nMot = 3;
+        for (int i = 0; i < 3; i++) { snprintf(f.mot[i].rotulo, 200, "%s", M[i]); f.mot[i].icone = I[i]; f.mot[i].n = 7 - i * 2; }
+        for (int i = 0; i < 4; i++) snprintf(f.capa[i], 512, "%s", cat_item(8 + i)->poster);
+        faroldica_atual(&d); sensecard_abrir(&d, &f, (GfxRect){ 114, 560, 225, 341 }, 0.07f); }
       else if (!strcmp(p, "estilo")) { ctx_abrir_fileira(home_fileira_focada(), "Fileira"); SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYUP; e.key.keysym.sym = SDLK_RETURN; ctx_evento(&e); }
       else if (*p == 'y') { leiaute = atoi(p + 1); ajusta(acab); }   // 0 Moderna, 1 Padrao, 2 Dinamica
       else if (*p == 'b') { fundo = atoi(p + 1); ajusta(acab); }

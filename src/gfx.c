@@ -5665,6 +5665,113 @@ int gfx_sense_marca(GfxRect r, float giro, float abre, float pulso, float op) {
   return luzDesenhar(r, 0.0f, 1.0f, 0.0f, a, NULL, NULL, NULL, op);
 }
 
+static const char *SCARD_FS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\nprecision highp float;\n#endif\n"
+  "varying vec2 vUv;\nuniform vec2 res;\nuniform float uRaio,uAlfa;\nuniform vec4 A;\nuniform sampler2D uTex;\n"
+  "vec3 tom(float u){vec3 c=mix(vec3(.341,.878,1.),vec3(.251,.471,1.),smoothstep(0.,.45,u));return mix(c,vec3(.612,.412,1.),smoothstep(.45,1.,u));}\n"
+  "float sdf(vec2 p,vec2 h){vec2 q=abs(p)-(h-vec2(uRaio));return length(max(q,0.))+min(max(q.x,q.y),0.)-uRaio;}\n"
+  "void main(){\n"
+  " if(A.x>0.){float d=sdf(vUv*res-res*.5,res*.5);\n"
+  "  gl_FragColor=vec4(tom((vUv.x+vUv.y)*.5),clamp(.5-d,0.,1.)*clamp(.5+d+A.x,0.,1.)*uAlfa);return;}\n"
+  // O quadro e 1,5x o card; daqui sai o ponto do card que este pixel ve.
+  " vec2 s=(vUv-.5)*res*1.5;float D=1700.,c=cos(A.y),n=sin(A.y);\n"
+  " float X=s.x*D/(c*D-s.x*n),k=(D+X*n)/D,Y=s.y*k;\n"
+  " float d=sdf(vec2(X,Y),res*.5),px=max(k/max(abs(c),.05),k);\n"
+  " if(k<=0.||d>px){gl_FragColor=vec4(0.);return;}\n"
+  " vec2 uv=vec2(X,Y)/res+.5;float ya=uv.y/A.w;vec3 base=vec3(.078,.078,.082),col=base;\n"
+  " if(A.z>0.&&ya<1.){float ra=res.x/(res.y*A.w);vec2 z=ra<A.z?vec2(ra/A.z,1.):vec2(1.,A.z/ra);\n"
+  "  col=mix(texture2D(uTex,vec2(uv.x,ya)*z+(1.-z)*.5).rgb,base,smoothstep(.36,.97,ya));}\n"
+  " col*=1.-.42*abs(n)*(1.-.5*uv.x);\n"
+  " col=mix(col,tom((uv.x+uv.y)*.5),smoothstep(-2.5-px,-2.5,d));\n"
+  " gl_FragColor=vec4(col,clamp(.5-d/px,0.,1.)*uAlfa);\n"
+  "}\n";
+static GLuint scardProg;
+static int scardFalhou;
+static GLint scardU[6];
+static int scardMontar(void) {
+  static const char *const NOME[6] = { "uTela", "res", "uRaio", "uAlfa", "A", "uTex" };
+  if (scardProg) return 1;
+  if (scardFalhou) return 0;
+  GLuint vs = compila(GL_VERTEX_SHADER, FLUXO_VS), fs = compila(GL_FRAGMENT_SHADER, SCARD_FS), p = glCreateProgram();
+  GLint ok = 0;
+  glAttachShader(p, vs); glAttachShader(p, fs);
+  glBindAttribLocation(p, 0, "aPos"); glBindAttribLocation(p, 1, "aUv");
+  linkOcorreu = 1;
+  glLinkProgram(p);
+  glGetProgramiv(p, GL_LINK_STATUS, &ok);
+  glDeleteShader(vs); glDeleteShader(fs);
+  if (!ok) {
+    char log[700];
+    glGetProgramInfoLog(p, 700, NULL, log);
+    printf("gfx link card do sense: %s\n", log);
+    glDeleteProgram(p);
+    scardFalhou = 1;
+  } else {
+    scardProg = p;
+    for (int i = 0; i < 6; i++) scardU[i] = glGetUniformLocation(p, NOME[i]);
+    progAtual = -1;
+    if (!fluxoVbo) glGenBuffers(1, &fluxoVbo);
+  }
+  return scardProg != 0;
+}
+// `v`: retangulos em px com o uv deles, 4 + 4 floats cada.
+static void scardDesenhar(GfxRect r, float raio, const float A[4], float a, GLuint tex, const float (*v)[8], int n) {
+  GLfloat vb[4 * 24]; int k = 0;
+  if (dinPendente) dinDescarregar();
+  if (ambPendente) gfx_ambiente_descarregar();
+  gfx_n_rect++;
+  glUseProgram(scardProg);
+  progAtual = -1;
+  gfx_n_prog++;
+  glUniform2f(scardU[0], uTelaW, uTelaH);
+  glUniform2f(scardU[1], r.w, r.h);
+  glUniform1f(scardU[2], raio);
+  glUniform1f(scardU[3], a * gfx_opacidade_grupo);
+  glUniform4fv(scardU[4], 1, A);
+  if (tex) { glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex); glUniform1i(scardU[5], 0); gfx_tex_esquecer(0); }
+  for (int i = 0; i < n; i++) {
+    const float x0 = v[i][0], y0 = v[i][1], x1 = v[i][2], y1 = v[i][3], u0 = v[i][4], w0 = v[i][5], u1 = v[i][6], w1 = v[i][7];
+    const GLfloat q[24] = { x0, y0, u0, w0,  x1, y0, u1, w0,  x0, y1, u0, w1,  x1, y0, u1, w0,  x1, y1, u1, w1,  x0, y1, u0, w1 };
+    memcpy(vb + k, q, sizeof q); k += 24;
+  }
+  glBindBuffer(GL_ARRAY_BUFFER, fluxoVbo);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)0);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)(2 * sizeof(GLfloat)));
+  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)k * sizeof(GLfloat)), vb, GL_STREAM_DRAW);
+  glDrawArrays(GL_TRIANGLES, 0, 6 * n);
+  glDisableVertexAttribArray(1);
+  glBindBuffer(GL_ARRAY_BUFFER, quadVbo);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
+  ambIntacta = 0;
+}
+void gfx_sense_aro(GfxRect r, float raioPx, float esp, float a) {
+  if (a <= 0.004f || gfx_opacidade_grupo <= 0.0f || r.w < 8.0f || r.h < 8.0f || !scardMontar()) return;
+  GFX_TR_RECT(r.x, r.y, r.w, r.h);
+  if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; raioPx *= escAtiva; esp *= escAtiva; }
+  raioPx = fminf(raioPx, fminf(r.w, r.h) * 0.5f);
+  const float A[4] = { esp, 0, 0, 0 }, cy = fminf(raioPx + 1.0f, r.h * 0.5f), cx = fminf(esp + 1.5f, r.w * 0.5f), e = 1.0f;
+  const float x[4] = { r.x - e, r.x + cx, r.x + r.w - cx, r.x + r.w + e }, y[4] = { r.y - e, r.y + cy, r.y + r.h - cy, r.y + r.h + e };
+  const int f[4][4] = { { 0, 0, 3, 1 }, { 0, 2, 3, 3 }, { 0, 1, 1, 2 }, { 2, 1, 3, 2 } };
+  float v[4][8];
+  for (int i = 0; i < 4; i++) {
+    v[i][0] = x[f[i][0]]; v[i][1] = y[f[i][1]]; v[i][2] = x[f[i][2]]; v[i][3] = y[f[i][3]];
+    for (int j = 0; j < 4; j++) v[i][4 + j] = j & 1 ? (v[i][j] - r.y) / r.h : (v[i][j] - r.x) / r.w;
+  }
+  scardDesenhar(r, raioPx, A, a, 0, (const float (*)[8])v, 4);
+}
+int gfx_sense_virada(GfxRect r, float raioPx, float ang, GLuint tex, float asp, float arteFrac, float a) {
+  if (a <= 0.004f || r.w < 8.0f || r.h < 8.0f) return 1;
+  if (!scardMontar()) return 0;
+  GFX_TR_RECT(r.x, r.y, r.w, r.h);
+  if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; raioPx *= escAtiva; }
+  const float A[4] = { 0, ang, tex ? fmaxf(asp, 0.01f) : 0.0f, fmaxf(arteFrac, 0.05f) }, dx = r.w * 0.25f, dy = r.h * 0.25f;
+  const float v[1][8] = { { r.x - dx, r.y - dy, r.x + r.w + dx, r.y + r.h + dy, 0, 0, 1, 1 } };
+  scardDesenhar(r, raioPx, A, a, tex, v, 1);
+  return 1;
+}
+
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
   gfx_rect(r, 0, GFX_COR, 0, 0, 0, raio, cr, cg, cb, ca);
 }
@@ -8327,6 +8434,21 @@ void gfx_snap_terminar(void) {
   glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)snapFboAnt);
   glViewport(snapVpAnt[0], snapVpAnt[1], snapVpAnt[2], snapVpAnt[3]);
   GFX_OUTRO_FIM();
+}
+
+GLuint gfx_snap_tex(void) { return snapTex; }
+void gfx_snap_desfocado(float raioPx, float a) {
+  char k[32];
+  if (!snapTex || snapAtivo || a <= 0.004f) return;
+  // A chave leva a geracao: outra tela no mesmo alvo pede outra copia.
+  snprintf(k, sizeof k, "snap#%u", snapGeracao);
+  GLuint d = gfx_desfocado_tela(snapTex, k, raioPx);
+  if (!d) return;
+  GfxRect r = { 0, 0, NV_TELA_W, NV_TELA_H };
+  gfx_tex_aspect_atual = 0.0f;
+  { ESC_REAL_INI();
+    gfx_rect(r, d, GFX_SNAP, 0, 2.0f, 1.0f, 0.0f, 0, 0, 0, a);   // 2: B-spline, sem losangos
+    ESC_REAL_FIM(); }
 }
 
 void gfx_snap_desenhar(void) {

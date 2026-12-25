@@ -268,8 +268,15 @@ const char *fil_origem_ajuda(int o) {
 // GRUPO DE COLECAO ESCOLHE FORMA desde o menu do cartaz: o web deixa cada pasta
 // ser paisagem, quadrado ou pôster (tileShape), e a TV passou a desenhar as tres.
 // So as fileiras do app ficam de fora.
+// AS DO SENSE ACEITAM FORMA (25/12/2026): sao titulos de catalogo escolhidos pelo gosto, e o
+// verso do card delas oferece "Estilo da fileira". So os rankings ficam de fora: a ordem
+// ali nao e uma posicao.
+static int doSense(const char *c) {
+  return c && (!strncmp(c, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1) ||
+               !strncmp(c, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1));
+}
 static int formaFixa(const char *chave) {
-  return fil_origem_de(chave) == FIL_ORIGEM_APP;
+  return fil_origem_de(chave) == FIL_ORIGEM_APP && !doSense(chave);
 }
 
 // AS FORMAS QUE CADA ORIGEM ACEITA, na ordem em que o menu do cartaz e a tela
@@ -322,6 +329,7 @@ static const FilEstiloLinha LINHAS_CAT[] = {
 static int tipoValido(const char *chave, int t) {
   int o = fil_origem_de(chave);
   if (t == FIL_TIPO_AUTO) return 1;
+  if (doSense(chave)) return t > 0 && t < FIL_TIPO_N && t != FIL_TIPO_RANKING && t != FIL_TIPO_TOP10;
   return (o == FIL_ORIGEM_CATALOGO || o == FIL_ORIGEM_COLECAO || o == FIL_ORIGEM_SERVIDOR) && t > 0 && t < FIL_TIPO_N;
 }
 
@@ -2166,8 +2174,13 @@ void fil_ciclar_tipo(int i) {
 
 int fil_estilo_linhas(const char *chave, FilEstiloLinha *l, int max) {
   int o = fil_origem_de(chave), n = 0, k;
-  if (o == FIL_ORIGEM_CATALOGO || o == FIL_ORIGEM_COLECAO)
-    for (k = 0; k < N_LINHAS_CAT && n < max; k++, n++) if (l) l[n] = LINHAS_CAT[k];
+  const int sense = doSense(chave);
+  if (o == FIL_ORIGEM_CATALOGO || o == FIL_ORIGEM_COLECAO || sense)
+    for (k = 0; k < N_LINHAS_CAT && n < max; k++) {
+      if (sense && !tipoValido(chave, LINHAS_CAT[k].tipos[0])) continue;
+      if (l) l[n] = LINHAS_CAT[k];
+      n++;
+    }
   return n;
 }
 

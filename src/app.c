@@ -134,6 +134,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "detmais.h"
 #include "farolcompara.h"
 #include "faroldica.h"
+#include "sensecard.h"
 #include "farolgostoui.h"
 #include "farolvozui.h"
 #include "farolconsentui.h"
@@ -7394,6 +7395,7 @@ void app_evento(const SDL_Event *e) {
   // O COMECAR da 2.1 (comecar.h): primeiro uso guiado, tela inteira, come o
   // teclado todo. O tour do fim e o guia da 2.0 reaberto pelo pedido.
   if (calibra_aberta()) { calibra_evento(e); return; }
+  if (sensecard_aberta()) { sensecard_evento(e); return; }
   if (comecar_aberto()) {
     comecar_evento(e);
     if (comecar_pedido() == COMECAR_PEDIU_TOUR) novidades20_abrir(loginNovo);
@@ -8087,6 +8089,7 @@ static const char *homeTrailerBloqueio(void) {
   if (avisos_aberto() || avisos_cartao_aberto()) return "notices";
   if (sintro_aberto() || pipintro_aberto() || recintro_aberto() || telemetria_aberto()) return "intro";
   if (calibra_aberta()) return "calibra";
+  if (sensecard_aberta()) return "sense-card";
   if (comecar_aberto()) return "comecar";
   if (conquistas_aberto()) return "achievements";
   if (novidades_aberto() || novidades11_aberto() || novidades12_aberto() ||
@@ -13687,7 +13690,7 @@ static int relogioSocial(void) {
 }
 // FPS scenes need the Home to own the D-pad, not merely be underneath a modal.
 int app_home_recebe_teclas(void) {
-  return app_na_home() && !relogioCamadaAberta() &&
+  return app_na_home() && !relogioCamadaAberta() && !sensecard_aberta() &&
       !ctx_aberto() && !menu_aberto() && !spainel_aberto() && !vertudo_aberta() &&
       !central_aberta() && !senseui_aberto() && !ilha_modal_aberto() && !celb_aberto() && !spot_aberto() &&
       !registro_aberto() && !registro_envio_aberto() && !estatvivo_aberto() &&
@@ -13880,7 +13883,10 @@ void app_desenhar(Uint32 agora) {
     // Fora do Guia e com o trailer calado: o furo do video nao vai para a textura.
     int sense = senseui_aberto() && !spot_aberto() && tela != TELA_LOGIN && tela != TELA_GUIA &&
                 tela != TELA_ESCOLHA_PERFIL && !player_visivel() && !trailer_tocando();
-    int de = sense ? 1 + tela * 2 + detail_aberto() : 0;
+    // O CARD DO SENSE virando: a Home atras dele fica parada na copia, desfocada.
+    const int card = sensecard_aberta() && tela == TELA_HOME && !detail_aberto() && !spot_aberto() && !senseui_aberto() && !player_visivel() && !trailer_tocando();
+    if (card) sense = 1;
+    int de = card ? 999 : sense ? 1 + tela * 2 + detail_aberto() : 0;
     int parar = !registro_aberto() && (spot_cheio() || sense) && gfx_snap_ok() &&
                 !player_mini_ativo() && !player_aberto() && !spainel_visivel();
     spotVeuPronto = 0;
@@ -13926,6 +13932,10 @@ void app_desenhar(Uint32 agora) {
       if (regCongelado) gfx_snap_desenhar();
     } else desenharTelas(agora);
     if (!registro_aberto()) regCongelado = 0;
+    if (sensecard_aberta()) {
+      if (tela != TELA_HOME || detail_aberto()) sensecard_fechar();
+      else if (!registro_aberto()) { gfx_sem_recorte(); sensecard_desenhar(parar && pronto); }
+    }
 #ifdef NV_TOUCH_UI
     fundoGeracao = gfx_snap_geracao();
 #endif

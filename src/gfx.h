@@ -1086,6 +1086,14 @@ float gfx_sense_relogio(void);
 // `abre` 0..0,12 e `pulso` 0..1. 0 = sem shader, quem chama desenha outra coisa.
 int gfx_sense_luz(GfxRect r, float raioPx, float fase, const float a[4], const float b[4], const float c[4], const float d[4], float op);
 int gfx_sense_marca(GfxRect r, float giro, float abre, float pulso, float op);
+// OS CARDS DO SENSE (sensecard.c): o contorno em degrade ciano > azul > violeta, pintado so
+// nas bordas (o miolo do card nao paga preenchimento), e o card no meio do giro: `ang` em
+// radianos em volta do eixo vertical, arte na fracao `arteFrac` do alto e painel no resto.
+void gfx_sense_aro(GfxRect r, float raioPx, float esp, float a);
+int  gfx_sense_virada(GfxRect r, float raioPx, float ang, GLuint tex, float asp, float arteFrac, float a);
+GLuint gfx_snap_tex(void);
+// O snapshot desfocado, na tela toda; `a` mistura com o que ja esta pintado.
+void gfx_snap_desfocado(float raioPx, float a);
 void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
                  const float *pos, const unsigned *cor);
 // O degrade horizontal e, por cima dele, o vertical do MESMO rect: a mesma
