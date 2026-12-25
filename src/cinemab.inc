@@ -2502,8 +2502,7 @@ static void cbListaSaga(float a0) {
     // Saga comprida com a tecla segurada: a placa espera na ponta, meio a vista.
     pl.y = anim_clamp(pl.y, 251.0f - CB_LS_H, 879.0f);
     e = f * (red ? fundo : anim_atraso(cbLsT - CB_LS_TXT_S, colListaFoco - (int)(cbLsRol / CB_LS_PASSO) + 1, NV_MOTION_STAGGER_MS, CB_LS_TXT_MS));
-    if (ajustes_vidro()) gfx_vidro_chip(pl, (float)NV_R_CONTAINER / pl.h, 0.0f, aT * e);
-    gfx_cor(pl, (float)NV_R_CONTAINER / pl.h, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * aT * e);
+    gfx_cor(pl, (float)NV_R_CONTAINER / pl.h, 1, 1, 1, 0.10f * aT * e);   // quem sobe e o cartaz
     cbIcone("aj_chevron-right", pl.x + pl.w - 60.0f, pl.y + pl.h * 0.5f - 20.0f, 40.0f, NV_C_GLASS_FG, aT * e);
   }
   // Os textos antes: o cartaz que ainda voa passa por cima deles, nao por baixo.
@@ -2521,7 +2520,13 @@ static void cbListaSaga(float a0) {
       gfx_sem_recorte();
       cbLsCartaz(r, po, i == atual, anim_mistura((float)NV_R_CONTAINER, (float)NV_R_CARD, cbLsVoo), a);
       gfx_recorte(0, 175.0f, NV_TELA_W, 780.0f);
-    } else cbLsCartaz(r, po, i == atual, (float)NV_R_CARD, a * (cbLequeRect(i, &ini) ? 1.0f : e));
+    } else {
+      float f = foco_vivo(cbLsCampoUrl, i, i == colListaFoco), ac = a * (cbLequeRect(i, &ini) ? 1.0f : e);
+      BtAntes ant = bt_ergue(r, (float)NV_R_CARD, f, MOVF_BOTAO, ac);
+      cbLsCartaz(r, po, i == atual, (float)NV_R_CARD, ac);
+      bt_brilha(r, (float)NV_R_CARD, f, ac);
+      bt_fim(ant);
+    }
   }
   gfx_sem_recorte();
   if (dy != 0.0f) gfx_sem_transformar();
@@ -3022,13 +3027,14 @@ static const char *cbReTrechoTexto(const char *t, TxtEstilo est, float larg, flo
   return mem[m].sai;
 }
 // Altura do trecho (com a = 0 so mede).
+static int cbReEscura;   // 1 = sobre o balao branco da lista
 static float cbReTrecho(int i, float x, float y, TxtEstilo est, float larg, float lh, float trk, int linhas, float a) {
   const char *t = extras_comentario_texto(i);
   if (!t) return 0.0f;
   if (extras_comentario_spoiler(0, i))
     return txt_bloco_corta_bruto(est, i18n("Esta resenha conta partes da história. Abra a leitura para revelar."),
-                                 GFX_TOK_BYTES(NV_C_GLASS_FG_62), x, y, larg, lh, a, linhas);
-  return cbTrkBloco(est, cbReTrechoTexto(t, est, larg, trk, linhas), NV_C_GLASS_FG, x, y, larg * 1.01f, lh, trk, a, linhas);
+                                 GFX_TOK_BYTES(cbReEscura ? 0x121316FFu : NV_C_GLASS_FG_62), x, y, larg, lh, a, linhas);
+  return cbTrkBloco(est, cbReTrechoTexto(t, est, larg, trk, linhas), cbReEscura ? 0x121316FFu : NV_C_GLASS_FG, x, y, larg * 1.01f, lh, trk, a, linhas);
 }
 // `lado` = com a lista aberta: a coluna estreita e o trecho ganha linhas.
 static void cbReBloco(int i, float dx, float aMeta, float aTxt, float dyMeta, int lado) {
@@ -3884,13 +3890,16 @@ static void cbDetalhes(float a, float t) {
       r = (GfxRect){ anim_mistura(x, B.x, k), anim_mistura(900.0f, B.y, k), anim_mistura(wR, B.w, k), anim_mistura(84.0f, B.h, k) };
       ar = a * anim_mistura(cabe, 1.0f, k);
       if (r.x < NV_TELA_W && r.x + r.w > 0 && ar > 0.002f) {
-        float pl = anim_mistura(i == 0 ? 0.11f : 0.0f, 0.08f + 0.13f * f, k);
-        if (s < 0.999f) gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, 0, 0);
+        float pl = anim_mistura(i == 0 ? 0.11f : 0.0f, 0.08f - 0.02f * f, k);
+        BtAntes ant;
+        (void)s; (void)foco_vivo(&dono, i, i == foco); ant = bt_ergue(r, 24.0f, f, 1.0f, ar * k);
+        if (f > 0.004f) gfx_cor(r, 24.0f / r.h, 0.12f, 0.125f, 0.14f, f * k * ar);
         if (pl > 0.002f) gfx_cor(r, 24.0f / r.h, 1, 1, 1, pl * ar);
         lh = anim_mistura(hA, fminf(cbDeLogoH(lg, 0) * 1.35f * (1.0f + 0.2f * f), r.h - 40.0f), k); lw = cbDeMarcaW(lg, lh, anim_mistura(178.0f, 198.0f * (1.0f + 0.2f * f), k));
         if (lw > 0.0f) cbDeMarca(lg, r.x + (r.w - lw) * 0.5f, r.y + (r.h - lh) * 0.5f, lh, lw + 0.5f, ar);
         else { TxtLinha tl = txt_linha_corta_bruta(TXT_CB_22B, nm, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, fmaxf(r.w - 24.0f * k, 60.0f)); txt_desenhar_alpha(tl, r.x + (r.w - (float)tl.w) * 0.5f, r.y + (r.h - 27.0f) * 0.5f, ar); }
-        if (s < 0.999f) gfx_sem_transformar();
+        (void)foco_vivo(&dono, i, i == foco); bt_brilha(r, 24.0f, f, ar * k);
+        bt_fim(ant);
       }
       x += wR + 38.0f; xb += wB + 24.0f;
     } }
@@ -4119,6 +4128,7 @@ static int cbEvento(const SDL_Event *e) {
   k = e->key.keysym.sym;
   if (e->type == SDL_KEYDOWN) {
     if (k == SDLK_LEFT || k == SDLK_RIGHT) bt_seta(k == SDLK_LEFT ? -1 : 1);
+    else if (k == SDLK_UP || k == SDLK_DOWN) bt_seta_v(k == SDLK_UP ? -1 : 1);
     else if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !e->key.repeat) bt_ok();
   }
   cbConferirTitulo();

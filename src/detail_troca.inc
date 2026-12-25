@@ -169,9 +169,10 @@ typedef struct { GfxTransforma tr; float casc; } BtAntes;
 __attribute__((weak)) BtMola bt_tab[FOCO_VIVO_N];
 __attribute__((weak)) float bt_lado = 0, bt_ladoV = 0, bt_toque = 0, bt_toqueV = 0;
 __attribute__((weak)) unsigned bt_q = 0, bt_setaQ = 0;
-__attribute__((weak)) int bt_setaDir = 0;
+__attribute__((weak)) int bt_setaDir = 0, bt_setaV = 0;   // bt_setaV: a seta foi ↑ ou ↓
 // A tela avisa a seta (-1, +1) e o OK; o botao em foco responde.
-static inline void bt_seta(int dir) { bt_setaDir = dir; bt_setaQ = anim_quadro_id; }
+static inline void bt_seta(int dir) { bt_setaDir = dir; bt_setaV = 0; bt_setaQ = anim_quadro_id; }
+static inline void bt_seta_v(int dir) { bt_setaDir = dir; bt_setaV = 1; bt_setaQ = anim_quadro_id; }
 static inline void bt_ok(void) { if (!anim_politica_reduzida) { bt_toque = 1.0f; bt_toqueV = 0.0f; } }
 static inline const BtMola *bt_mola(float f) {
   static BtMola parado;
@@ -213,6 +214,24 @@ static inline float bt_larg(const char *ico, const char *rot, const char *cont, 
   if (cont && cont[0]) w += (g ? 9.0f : 7.0f) + (float)txt_largura(TXT_CB_19M, cont);
   return w;
 }
+// Sobe 2,5 px e chega 9 px do lado da seta, na horizontal ou na vertical.
+static inline void bt_pose(GfxRect r, const BtMola *m, float s, float k) {
+  float l = m->alvo && !anim_politica_reduzida ? bt_lado * k : 0.0f;
+  gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, bt_setaV ? 0.0f : l, anim_politica_reduzida ? 0.0f : (bt_setaV ? l : 0.0f) - MOVF_SOBE_PX * m->x);
+}
+// O FOCO DE UMA IMAGEM (cartaz, cena, rosto, marca): a mesma pose e a mesma sombra do botao.
+// Desenhe a imagem entre bt_ergue e bt_brilha, e feche com bt_fim. `escala`: MOVF_BOTAO para
+// cartaz e cena, MOVF_FOCO_ROSTO para rosto.
+static inline BtAntes bt_ergue(GfxRect r, float raio, float f, float escala, float a) {
+  const BtMola *m = bt_mola(f);
+  BtAntes ant = { gfx_transforma_ler(), gfx_cascata_grupo(r.y) };
+  float k = anim_clamp(f, 0.0f, 1.0f), s = anim_politica_reduzida ? 1.0f : 1.0f + (escala - 1.0f) * m->x;
+  if (m->alvo && !anim_politica_reduzida) s *= 1.0f - (1.0f - MOVF_TOQUE) * bt_toque;
+  if (fabsf(s - 1.0f) > 0.0005f || m->alvo) bt_pose(r, m, s, k);
+  if (k * a > 0.004f) { gfx_sombra_caixa(r, raio, 0, 16, 36, movfoco_cor(0, 0, 0, 0.55f * k * a)); gfx_sombra_caixa(r, raio, 0, 2, 5, movfoco_cor(0, 0, 0, 0.40f * k * a)); }
+  return ant;
+}
+static inline void bt_brilha(GfxRect r, float raio, float f, float a) { movfoco_brilho_imagem(r, raio, bt_mola(f)->idade, anim_clamp(f, 0.0f, 1.0f) * a); }
 // O fundo, sem o conteudo: para as pecas que desenham o proprio (o cartao de
 // marca, "A seguir", a chave). Devolve a transformacao de antes: feche com bt_fim.
 static inline BtAntes bt_fundo(GfxRect r, float raio, float sel, float f, int modo, float a) {
@@ -223,7 +242,7 @@ static inline BtAntes bt_fundo(GfxRect r, float raio, float sel, float f, int mo
     if (g * r.w - r.w > cap) g = 1.0f + cap / r.w; }
   s = anim_politica_reduzida ? 1.0f : 1.0f + (g - 1.0f) * m->x;
   if (m->alvo && !anim_politica_reduzida) s *= 1.0f - (1.0f - MOVF_TOQUE) * bt_toque;
-  if (fabsf(s - 1.0f) > 0.0005f || m->alvo) gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, m->alvo ? bt_lado * k : 0.0f, anim_politica_reduzida ? 0.0f : -MOVF_SOBE_PX * m->x);
+  if (fabsf(s - 1.0f) > 0.0005f || m->alvo) bt_pose(r, m, s, k);
   if (a <= 0.002f) return ant;
   if (k < 0.996f) {
     float q = 1.0f - k * k;
@@ -232,7 +251,7 @@ static inline BtAntes bt_fundo(GfxRect r, float raio, float sel, float f, int mo
     else { gfx_cor(r, raio / r.h, 0.02f, 0.024f, 0.03f, 0.30f * a * q); gfx_cor(r, raio / r.h, 1, 1, 1, (0.10f + 0.10f * sel) * a * q); }
   }
   if (modo & BT_ILHA) {
-    if (k > 0.004f) { gfx_sombra_caixa(r, raio, 0, 8, 22, movfoco_cor(0, 0, 0, 0.30f * k * a)); movfoco_volume(r, 0.975f, 0.98f, 0.985f, m->idade, k * a); }
+    if (k > 0.004f) { gfx_sombra_caixa(r, raio, 0, 8, 22, movfoco_cor(0, 0, 0, 0.30f * k * a)); movfoco_volume_raio(r, raio, 0.975f, 0.98f, 0.985f, m->idade, k * a); }
   } else if (!(modo & BT_ABA) || k > 0.004f) movfoco_acetinado(r, m->idade, k, (modo & BT_ABA) ? k * a : a);
   return ant;
 }

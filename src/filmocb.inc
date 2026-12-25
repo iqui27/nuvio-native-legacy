@@ -806,7 +806,8 @@ static void fcGrade(const FdFicha *d, float a) {
     int lin = i / FC_GR_COLS, cl = i % FC_GR_COLS;
     const FmCredito *c = &d->c[indices[i]];
     const FmEstado *s = &d->st[indices[i]];
-    float yy = FC_GR_Y + (float)lin * FC_GR_PASSO_Y - fcRolar, g = fcSaindo ? 0.0f : fcFocoGr[i], e, sc = 1.0f + (NV_FOCUS_SCALE - 1.0f) * g;
+    float yy = FC_GR_Y + (float)lin * FC_GR_PASSO_Y - fcRolar, g = fcSaindo ? 0.0f : fcFocoGr[i], e, px;
+    BtAntes ant;
     GfxRect r;
     char p[FM_PAP];
     if ((g > 0.01f) != volta) continue;
@@ -818,10 +819,18 @@ static void fcGrade(const FdFicha *d, float a) {
     ag *= anim_clamp((yy + 330.0f - 150.0f) / 160.0f, 0, 1);
     if (ag <= 0.002f) continue;
     yy += (1.0f - e) * NV_MOTION_ENTER_DY;
-    r = (GfxRect){ 120.0f + FC_GR_PASSO_X * (float)cl - FC_GR_W * (sc - 1) * 0.5f, yy - FC_GR_H * (sc - 1) * 0.5f, FC_GR_W * sc, FC_GR_H * sc };
-    if (g > 0.01f) gfx_vidro_elevacao(r, g, ag);
+    g = foco_vivo(fcFocoGr, i, !fcSaindo && !fcPa && !camada && fcZona == FZ_FILA && i == fcCol);   // o foco de sempre (bt_ergue)
+    px = 0.0f;
+    if (!anim_politica_reduzida && fcZona == FZ_FILA && !fcSaindo && lin == fcCol / FC_GR_COLS && i != fcCol) {   // os vizinhos abrem 5 px
+      float gv = foco_vivo(fcFocoGr, fcCol, !fcPa && !camada);
+      px = (i > fcCol ? MOVF_VIZ_PX : -MOVF_VIZ_PX) * gv; g = foco_vivo(fcFocoGr, i, 0);
+    }
+    r = (GfxRect){ 120.0f + FC_GR_PASSO_X * (float)cl + px, yy, FC_GR_W, FC_GR_H };
+    ant = bt_ergue(r, 18.0f, g, MOVF_BOTAO, ag);
     fcCartaz(c, r, 18.0f, ag);
     fcEstadoCartaz(c, s, r, ag);
+    bt_brilha(r, 18.0f, g, ag);
+    bt_fim(ant);
     fcTextoCorta(TXT_CB_21B, c->titulo, NV_C_GLASS_FG, 120.0f + FC_GR_PASSO_X * (float)cl, yy + 342.0f + 6.0f * g, FC_GR_W, ag);
     fcPersonagem(c, p, sizeof p);
     if (!p[0]) fm_rotulo(c, p, sizeof p, i18n);
@@ -1415,7 +1424,7 @@ static int fcEvento(const SDL_Event *e) {
   if (ok && e->key.repeat) return 0;
   if (!d->pronto) return 0;
   dir = k == SDLK_RIGHT ? 1 : -1;
-  if (ok) bt_ok(); else if (k == SDLK_LEFT || k == SDLK_RIGHT) bt_seta(dir);
+  if (ok) bt_ok(); else if (k == SDLK_LEFT || k == SDLK_RIGHT) bt_seta(dir); else if (k == SDLK_UP || k == SDLK_DOWN) bt_seta_v(k == SDLK_UP ? -1 : 1);
   preparar();
   if (fcPa) { fcFolhaTecla(d, k, ok); return 0; }
   // Seguir e Cacar continuam a linha das abas: → depois de Conquistas chega neles.

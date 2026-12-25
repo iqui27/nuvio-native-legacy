@@ -198,16 +198,16 @@ static inline void movfoco_acetinado(GfxRect r, float s, float f, float a) {
   }
 }
 // O branco dos botoes de dentro da Ilha.
-static inline void movfoco_volume(GfxRect r, float ar, float ag, float ab, float s, float a) {
+static inline void movfoco_volume_raio(GfxRect r, float raio, float ar, float ag, float ab, float s, float a) {
   const float p2[2] = { 0, 1 }, p3[3] = { 0, .5f, 1 };
   float t = (s - 0.09f) / 0.9f, claro = ar + ag + ab > 2.4f ? 0.0f : 0.13f;
   unsigned c2[2];
   if (a <= 0.01f) return;
   c2[0] = movfoco_cor(ar + (1 - ar) * claro, ag + (1 - ag) * claro, ab + (1 - ab) * claro, a);
   c2[1] = movfoco_cor(ar * (claro > 0 ? .84f : .93f), ag * (claro > 0 ? .84f : .935f), ab * (claro > 0 ? .84f : .95f), a);
-  gfx_degrade(r, r.h * 0.5f, 0, 2, p2, c2);
+  gfx_degrade(r, raio, 0, 2, p2, c2);
   { GfxRecorteAnt q = gfx_recorte_dentro(r.x, r.y - 1, r.w, r.h * 0.42f);
-    gfx_anel(r, 0.5f, 1.2f, 1, 1, 1, (claro > 0 ? 0.34f : 0.9f) * a);
+    gfx_anel(r, raio / r.h, 1.2f, 1, 1, 1, (claro > 0 ? 0.34f : 0.9f) * a);
     gfx_recorte_voltar(q); }
   if (t > 0 && t < 1 && r.w > r.h * 1.4f && !anim_politica_reduzida && !ajustes_animacoes_reduzidas()) {
     float m = r.h * 0.22f, x = r.x - 140 + anim_suave(t) * (r.w + 260), q = claro > 0 ? 0.42f : 0.75f;
@@ -218,6 +218,23 @@ static inline void movfoco_volume(GfxRect r, float ar, float ag, float ab, float
     gfx_degrade((GfxRect){ x, r.y, 110, r.h }, 0, 1, 3, p3, c3);
     gfx_recorte_voltar(g);
   }
+}
+static inline void movfoco_volume(GfxRect r, float ar, float ag, float ab, float s, float a) { movfoco_volume_raio(r, r.h * 0.5f, ar, ag, ab, s, a); }
+// O mesmo fio e o mesmo brilho sobre uma IMAGEM em foco (cartaz, cena, rosto).
+static inline void movfoco_brilho_imagem(GfxRect r, float raio, float s, float a) {
+  float t = (s - 0.09f) / 0.9f, m = raio * 0.5f, l = fminf(160.0f, r.w * 0.6f), x, q;
+  if (a <= 0.01f) return;
+  { GfxRecorteAnt c = gfx_recorte_dentro(r.x - 1, r.y - 1, r.w + 2, r.h * 0.42f);
+    gfx_anel(r, raio / r.h, 1.2f, 1, 1, 1, 0.34f * a);
+    gfx_recorte_voltar(c); }
+  if (t <= 0 || t >= 1 || anim_politica_reduzida || ajustes_animacoes_reduzidas()) return;
+  x = r.x - l + anim_suave(t) * (r.w + l);
+  q = 0.30f * a * anim_clamp(4.0f * t, 0, 1) * anim_clamp(4.0f * (1.0f - t), 0, 1);
+  { const float p3[3] = { 0, .5f, 1 };
+    unsigned c3[3] = { 0xFFFFFF00u, movfoco_cor(1, 1, 1, q), 0xFFFFFF00u };
+    GfxRecorteAnt g = gfx_recorte_dentro(r.x + (raio > r.h * 0.4f ? r.w * 0.16f : m * 0.3f), r.y + (raio > r.h * 0.4f ? r.h * 0.16f : 0.0f), r.w - (raio > r.h * 0.4f ? r.w * 0.32f : m * 0.6f), r.h - (raio > r.h * 0.4f ? r.h * 0.32f : 0.0f));
+    gfx_degrade((GfxRect){ x, r.y, l, r.h }, 0, 1, 3, p3, c3);
+    gfx_recorte_voltar(g); }
 }
 // O icone que reage ao foco: gira e cresce um instante (`k` do MovFoco).
 static inline void movfoco_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca, float k, float graus) {
