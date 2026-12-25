@@ -821,15 +821,15 @@ static void fcGrade(const FdFicha *d, float a) {
     yy += (1.0f - e) * NV_MOTION_ENTER_DY;
     g = foco_vivo(fcFocoGr, i, !fcSaindo && !fcPa && !camada && fcZona == FZ_FILA && i == fcCol);   // o foco de sempre (bt_ergue)
     px = 0.0f;
-    if (!anim_politica_reduzida && fcZona == FZ_FILA && !fcSaindo && lin == fcCol / FC_GR_COLS && i != fcCol) {   // os vizinhos abrem 5 px
+    if (!anim_politica_reduzida && fcZona == FZ_FILA && !fcSaindo && lin == fcCol / FC_GR_COLS && i != fcCol) {   // os vizinhos abrem 8 px
       float gv = foco_vivo(fcFocoGr, fcCol, !fcPa && !camada);
-      px = (i > fcCol ? MOVF_VIZ_PX : -MOVF_VIZ_PX) * gv; g = foco_vivo(fcFocoGr, i, 0);
+      px = (i > fcCol ? 8.0f : -8.0f) * gv; g = foco_vivo(fcFocoGr, i, 0);
     }
     r = (GfxRect){ 120.0f + FC_GR_PASSO_X * (float)cl + px, yy, FC_GR_W, FC_GR_H };
     ant = bt_ergue(r, 18.0f, g, MOVF_BOTAO, ag);
     fcCartaz(c, r, 18.0f, ag);
     fcEstadoCartaz(c, s, r, ag);
-    bt_brilha(r, 18.0f, g, ag);
+    bt_fio(r, 18.0f, g, ag);
     bt_fim(ant);
     fcTextoCorta(TXT_CB_21B, c->titulo, NV_C_GLASS_FG, 120.0f + FC_GR_PASSO_X * (float)cl, yy + 342.0f + 6.0f * g, FC_GR_W, ag);
     fcPersonagem(c, p, sizeof p);

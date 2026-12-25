@@ -163,7 +163,7 @@ static inline void cbAcetinado(GfxRect r, float raioPx, float a) {
 #include "movfoco.h"
 #define BT_ACAO 56.0f
 #define BT_FINO 44.0f
-enum { BT_PAGINA = 0, BT_ILHA = 1, BT_ABA = 2 };
+enum { BT_PAGINA = 0, BT_ILHA = 1, BT_ABA = 2, BT_LARGA = 4, BT_LINHA = BT_ILHA | BT_ABA | BT_LARGA };   // BT_LINHA: a linha de lista, 1,02 e sem o brilho que cruza
 typedef struct { uint64_t k; float x, v, i, iv, idade; unsigned q; int alvo; } BtMola;
 typedef struct { GfxTransforma tr; float casc; } BtAntes;
 __attribute__((weak)) BtMola bt_tab[FOCO_VIVO_N];
@@ -220,7 +220,7 @@ static inline void bt_pose(GfxRect r, const BtMola *m, float s, float k) {
   gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, bt_setaV ? 0.0f : l, anim_politica_reduzida ? 0.0f : (bt_setaV ? l : 0.0f) - MOVF_SOBE_PX * m->x);
 }
 // O FOCO DE UMA IMAGEM (cartaz, cena, rosto, marca): a mesma pose e a mesma sombra do botao.
-// Desenhe a imagem entre bt_ergue e bt_brilha, e feche com bt_fim. `escala`: MOVF_BOTAO para
+// Desenhe a imagem entre bt_ergue e bt_fio, e feche com bt_fim. `escala`: MOVF_BOTAO para
 // cartaz e cena, MOVF_FOCO_ROSTO para rosto.
 static inline BtAntes bt_ergue(GfxRect r, float raio, float f, float escala, float a) {
   const BtMola *m = bt_mola(f);
@@ -231,14 +231,14 @@ static inline BtAntes bt_ergue(GfxRect r, float raio, float f, float escala, flo
   if (k * a > 0.004f) { gfx_sombra_caixa(r, raio, 0, 16, 36, movfoco_cor(0, 0, 0, 0.55f * k * a)); gfx_sombra_caixa(r, raio, 0, 2, 5, movfoco_cor(0, 0, 0, 0.40f * k * a)); }
   return ant;
 }
-static inline void bt_brilha(GfxRect r, float raio, float f, float a) { movfoco_brilho_imagem(r, raio, bt_mola(f)->idade, anim_clamp(f, 0.0f, 1.0f) * a); }
+static inline void bt_fio(GfxRect r, float raio, float f, float a) { movfoco_fio_imagem(r, raio, anim_clamp(f, 0.0f, 1.0f) * a); }
 // O fundo, sem o conteudo: para as pecas que desenham o proprio (o cartao de
 // marca, "A seguir", a chave). Devolve a transformacao de antes: feche com bt_fim.
 static inline BtAntes bt_fundo(GfxRect r, float raio, float sel, float f, int modo, float a) {
   const BtMola *m = bt_mola(f);
   BtAntes ant = { gfx_transforma_ler(), gfx_cascata_grupo(r.y) };
   float g = r.w > r.h * 1.3f ? MOVF_BOTAO : MOVF_CIRCULO, s, k = anim_clamp(f, 0.0f, 1.0f);
-  { float cap = r.h >= 50.0f ? 10.0f : 6.0f;   // o largo cresce 5 px (ou 3, no fino) de cada lado: o vao da linha fica
+  { float cap = modo & BT_LARGA ? r.w * 0.02f : r.h >= 50.0f ? 10.0f : 6.0f;   // o largo cresce 5 px (ou 3, no fino) de cada lado: o vao da linha fica
     if (g * r.w - r.w > cap) g = 1.0f + cap / r.w; }
   s = anim_politica_reduzida ? 1.0f : 1.0f + (g - 1.0f) * m->x;
   if (m->alvo && !anim_politica_reduzida) s *= 1.0f - (1.0f - MOVF_TOQUE) * bt_toque;
@@ -251,7 +251,7 @@ static inline BtAntes bt_fundo(GfxRect r, float raio, float sel, float f, int mo
     else { gfx_cor(r, raio / r.h, 0.02f, 0.024f, 0.03f, 0.30f * a * q); gfx_cor(r, raio / r.h, 1, 1, 1, (0.10f + 0.10f * sel) * a * q); }
   }
   if (modo & BT_ILHA) {
-    if (k > 0.004f) { gfx_sombra_caixa(r, raio, 0, 8, 22, movfoco_cor(0, 0, 0, 0.30f * k * a)); movfoco_volume_raio(r, raio, 0.975f, 0.98f, 0.985f, m->idade, k * a); }
+    if (k > 0.004f) { gfx_sombra_caixa(r, raio, 0, 8, 22, movfoco_cor(0, 0, 0, 0.30f * k * a)); movfoco_volume_raio(r, raio, 0.975f, 0.98f, 0.985f, modo & BT_LARGA ? 9.0f : m->idade, k * a); }
   } else if (!(modo & BT_ABA) || k > 0.004f) movfoco_acetinado(r, m->idade, k, (modo & BT_ABA) ? k * a : a);
   return ant;
 }

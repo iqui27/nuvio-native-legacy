@@ -220,25 +220,15 @@ static inline void movfoco_volume_raio(GfxRect r, float raio, float ar, float ag
   }
 }
 static inline void movfoco_volume(GfxRect r, float ar, float ag, float ab, float s, float a) { movfoco_volume_raio(r, r.h * 0.5f, ar, ag, ab, s, a); }
-// O mesmo fio e o mesmo brilho sobre uma IMAGEM em foco (cartaz, cena, rosto).
-static inline void movfoco_brilho_imagem(GfxRect r, float raio, float s, float a) {
-  float t = (s - 0.09f) / 0.9f, m = raio * 0.5f, l = fminf(160.0f, r.w * 0.6f), x, q;
-  if (a <= 0.01f) return;
-  { static const float ATE[4] = { 1.0f, 0.62f, 0.38f, 0.18f }, PESO[4] = { 0.05f, 0.07f, 0.10f, 0.14f };   // apaga de cima para baixo
-    int i;
-    for (i = 0; i < 4; i++) {
-      GfxRecorteAnt c = gfx_recorte_dentro(r.x - 1, r.y - 1, r.w + 2, r.h * ATE[i] + 1);
-      gfx_anel(r, raio / r.h, 1.2f, 1, 1, 1, PESO[i] * a);
-      gfx_recorte_voltar(c);
-    } }
-  if (t <= 0 || t >= 1 || anim_politica_reduzida || ajustes_animacoes_reduzidas()) return;
-  x = r.x - l + anim_suave(t) * (r.w + l);
-  q = 0.30f * a * anim_clamp(4.0f * t, 0, 1) * anim_clamp(4.0f * (1.0f - t), 0, 1);
-  { const float p3[3] = { 0, .5f, 1 };
-    unsigned c3[3] = { 0xFFFFFF00u, movfoco_cor(1, 1, 1, q), 0xFFFFFF00u };
-    GfxRecorteAnt g = gfx_recorte_dentro(r.x + (raio > r.h * 0.4f ? r.w * 0.16f : m * 0.3f), r.y + (raio > r.h * 0.4f ? r.h * 0.16f : 0.0f), r.w - (raio > r.h * 0.4f ? r.w * 0.32f : m * 0.6f), r.h - (raio > r.h * 0.4f ? r.h * 0.32f : 0.0f));
-    gfx_degrade((GfxRect){ x, r.y, l, r.h }, 0, 1, 3, p3, c3);
-    gfx_recorte_voltar(g); }
+// O fio de luz no alto de uma IMAGEM em foco (cartaz, cena). Sem reflexo e sem halo.
+static inline void movfoco_fio_imagem(GfxRect r, float raio, float a) {
+  static const float ATE[4] = { 1.0f, 0.62f, 0.38f, 0.18f }, PESO[4] = { 0.05f, 0.07f, 0.10f, 0.14f };   // apaga de cima para baixo
+  int i;
+  for (i = 0; i < 4 && a > 0.01f; i++) {
+    GfxRecorteAnt c = gfx_recorte_dentro(r.x - 1, r.y - 1, r.w + 2, r.h * ATE[i] + 1);
+    gfx_anel(r, raio / r.h, 1.2f, 1, 1, 1, PESO[i] * a);
+    gfx_recorte_voltar(c);
+  }
 }
 // O icone que reage ao foco: gira e cresce um instante (`k` do MovFoco).
 static inline void movfoco_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca, float k, float graus) {

@@ -6,10 +6,9 @@
 //   1. NADA MUDA DE LUGAR. Andar nao muda o tamanho nem a posicao dos outros itens.
 //   2. O DETALHE MORA FORA DA LISTA: o item em foco aparece grande a esquerda, no cartao da
 //      propria pagina, com o texto e as acoes. Nenhum botao dentro da linha.
-//   3. CADA LISTA TEM O SEU CENARIO, E O FOCO E UM SO. Cenario: pelicula, palco, sala, prateleira,
-//      baloes, vinil. Foco: o de Movimento Nuvio. Linha (bt_fundo, branco da Ilha) ou imagem
-//      (bt_ergue + bt_brilha): sobe, chega do lado da seta, os vizinhos abrem, o brilho cruza
-//      uma vez, OK afunda.
+//   3. CADA LISTA TEM O SEU CENARIO, E O FOCO E UM SO, o de Movimento Nuvio: linha branca
+//      (BT_LINHA, 1,02) ou imagem que sobe (bt_ergue + bt_fio, 1,06; rosto 1,16). Sombra preta
+//      e fio claro em cima. Nenhum halo, nenhuma luz colorida, nenhum reflexo cruzando.
 //   4. A LISTA SO ROLA QUANDO PRECISA, e rola inteira.
 //   5. CADA TECLA TEM UM PAPEL. ↑ ↓ (e ← → nas grades) a lista; OK a acao acesa a esquerda;
 //      ← na ponta, as outras acoes; Voltar fecha.
@@ -153,36 +152,6 @@ static void cbLiMeio(TxtEstilo est, const char *s, float cx, float y, float larg
   l = linhaTinta(est, s, t, larg);
   linhaPintar(l, t, cx - (float)l.w * 0.5f, y, a * op);
 }
-// A cor que manda numa imagem, para a luz que ela espalha. 0 = ainda nao ha.
-static int cbLiCor(const char *u, float *c) {
-  static struct { unsigned h; float c[3]; } mem[24];
-  static int vez;
-  static unsigned char px[16 * 16 * 4];
-  unsigned h = 2166136261u;
-  const char *p;
-  float s[3] = { 0, 0, 0 }, tot = 0, mx;
-  int i, k;
-  if (!u || !u[0]) return 0;
-  for (p = u; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
-  for (i = 0; i < 24; i++) if (mem[i].h == h) { memcpy(c, mem[i].c, sizeof mem[i].c); return 1; }
-  if (!tex_cores(u, px)) return 0;
-  for (i = 0; i < 256; i++) {   // as cores vivas pesam mais que o cinza
-    float r = px[i * 4] / 255.0f, g = px[i * 4 + 1] / 255.0f, b = px[i * 4 + 2] / 255.0f, hi = fmaxf(r, fmaxf(g, b)), lo = fminf(r, fminf(g, b)), w = 0.02f + (hi - lo) * hi * hi;
-    s[0] += r * w; s[1] += g * w; s[2] += b * w; tot += w;
-  }
-  for (k = 0; k < 3; k++) s[k] /= tot;
-  mx = fmaxf(0.05f, fmaxf(s[0], fmaxf(s[1], s[2])));
-  for (k = 0; k < 3; k++) mem[vez].c[k] = c[k] = s[k] / mx;
-  mem[vez].h = h; vez = (vez + 1) % 24;
-  return 1;
-}
-// A luz que a peca espalha em volta, na cor da propria imagem.
-static void cbLiBrilho(const char *u, GfxRect r, float raio, float dy, float blur, float a) {
-  float c[3] = { 1, 1, 1 };
-  if (a <= 0.004f) return;
-  cbLiCor(u, c);
-  gfx_sombra_caixa(r, raio, 0.0f, dy, blur, movfoco_cor(c[0], c[1], c[2], a));
-}
 // A PELICULA: a tira escura atras das cenas e as perfuracoes, que rolam com a lista. Na
 // linha em foco a luz do projetor passa por elas.
 static void cbLiPelicula(float y0, float y1, float fase, float luz, float a) {
@@ -207,7 +176,7 @@ static void cbLiEp(int i, GfxRect c, float f, float cam, float a) {
   if (!e) return;
   pct = cbEpPct(e); min = minutosDe(e->duracao); visto = cbEpVisto(e) && pct <= 0;
   u = e->thumb[0] ? cbUrlTam(e->thumb, "w300") : "";
-  ant = bt_fundo(r, 20.0f, cam, f, BT_ILHA | BT_ABA, a);
+  ant = bt_fundo(r, 20.0f, cam, f, BT_LINHA, a);
   cbLiEsc = f;
   // O fotograma em foco: um pedaco da pelicula sobre a mesa de luz.
   if (k > 0.004f) {
@@ -237,7 +206,7 @@ static void cbLiEp(int i, GfxRect c, float f, float cam, float a) {
   cbLiEsc = 0.0f;
   bt_fim(ant);
 }
-// O rosto sobe, o nome acende (a regra das pessoas); atras dele, a luz do palco.
+// O rosto sobe, o nome acende (a regra das pessoas).
 static void cbLiPessoa(int i, GfxRect c, float f, float a) {
   static EquipePessoa p;
   char sub[160];
@@ -245,20 +214,15 @@ static void cbLiPessoa(int i, GfxRect c, float f, float a) {
   GfxRect r = { cx - d * 0.5f, cy - d * 0.5f, d, d };
   BtAntes ant;
   if (!cbFoElPessoa(i, &p, sub, sizeof sub)) return;
-  if (k > 0.004f) {
-    static const float pos[3] = { 0.0f, 0.55f, 1.0f };
-    unsigned l[3] = { movfoco_cor(1.0f, 0.95f, 0.86f, 0.34f * k * a), movfoco_cor(1.0f, 0.95f, 0.86f, 0.12f * k * a), movfoco_cor(1.0f, 0.95f, 0.86f, 0.0f) };
-    gfx_degrade_radial((GfxRect){ cx - 150.0f, cy - 150.0f, 300.0f, 300.0f }, 0.5f, 0.5f, 0.5f, 0.5f, 3, pos, l);
-  }
   ant = bt_ergue(r, d * 0.5f, f, MOVF_FOCO_ROSTO, a);
-  cbRetrato(p.foto, r, d * 0.5f, a * anim_mistura(0.88f, 1.0f, k));
+  cbRetrato(p.foto, r, d * 0.5f, a);
   if (!p.foto[0]) gfx_icone((GfxRect){ cx - d * 0.18f, cy - d * 0.18f, d * 0.36f, d * 0.36f }, "aj_user", GFX_TOK_RGB(NV_C_GLASS_FG), a * anim_mistura(0.45f, 0.9f, k));
   bt_fim(ant);
   cbLiMeio(TXT_CB_20B, p.nome, cx, c.y + 172.0f + 6.0f * k, c.w - 10.0f, anim_mistura(0.78f, 1.0f, k), a);
   { char *s = strstr(sub, "  \xc2\xb7  "); if (s) *s = 0; }   // so o papel; os episodios ja estao a esquerda
   cbLiMeio(TXT_CB_19M, sub, cx, c.y + 198.0f + 6.0f * k, c.w - 10.0f, anim_mistura(0.50f, 0.78f, k), a);
 }
-// A tela sobe, derrama a luz do quadro na sala, e o play aparece nela.
+// A tela sobe e o play aparece nela.
 static void cbLiTela(int i, GfxRect c, float f, float a) {
   float k = anim_clamp(f, 0, 1), cx = c.x + c.w * 0.5f, cy = c.y + 12.0f + 93.5f;
   GfxRect r = { cx - 166.0f, cy - 93.5f, 332.0f, 187.0f };
@@ -266,14 +230,13 @@ static void cbLiTela(int i, GfxRect c, float f, float a) {
   char s[64];
   int ano = extras_trailer_ano(i);
   BtAntes ant;
-  if (k > 0.004f) cbLiBrilho(u, r, 16.0f, 10.0f, 56.0f, 0.42f * k * a);
   ant = bt_ergue(r, 16.0f, f, MOVF_BOTAO, a);
-  cbRetrato(u, r, 16.0f, a * anim_mistura(0.88f, 1.0f, k));
+  cbRetrato(u, r, 16.0f, a);
   if (k > 0.004f) {
     gfx_cor((GfxRect){ cx - 28.0f, cy - 28.0f, 56.0f, 56.0f }, 0.5f, 0.03f, 0.03f, 0.035f, 0.50f * k * a);
     movfoco_icone((GfxRect){ cx - 11.0f, cy - 13.0f, 26.0f, 26.0f }, "aj_play", 1, 1, 1, k * a, bt_mola(f)->i, movfoco_giro("aj_play"));
   }
-  bt_brilha(r, 16.0f, f, a);
+  bt_fio(r, 16.0f, f, a);
   bt_fim(ant);
   cbTrTipo(i, &rot);
   if (ano > 0) snprintf(s, sizeof s, "%s  \xc2\xb7  %d", rot, ano); else snprintf(s, sizeof s, "%s", rot);
@@ -282,14 +245,13 @@ static void cbLiTela(int i, GfxRect c, float f, float a) {
 }
 // O cartaz sai da prateleira.
 static void cbLiCartaz(int i, GfxRect c, float f, float a) {
-  float k = anim_clamp(f, 0, 1), cx = c.x + c.w * 0.5f;
+  float cx = c.x + c.w * 0.5f;
   GfxRect r = { cx - 80.0f, c.y + 16.0f, 160.0f, 240.0f };
   const char *u = extras_relacionado_poster(i);
   BtAntes ant;
-  if (k > 0.004f) cbLiBrilho(u, r, 10.0f, 6.0f, 40.0f, 0.42f * k * a);
   ant = bt_ergue(r, 10.0f, f, MOVF_BOTAO, a);
-  cbRetrato(u, r, 10.0f, a * anim_mistura(0.88f, 1.0f, k));
-  bt_brilha(r, 10.0f, f, a);
+  cbRetrato(u, r, 10.0f, a);
+  bt_fio(r, 10.0f, f, a);
   bt_fim(ant);
 }
 static void cbLiPrateleira(float y, float a) {   // a borda da prateleira pega a luz de cima
@@ -308,10 +270,10 @@ static void cbLiFala(int i, GfxRect c, float f, float cam, float a) {
   unsigned t = bt_tinta(f, BT_ILHA, 1.0f);
   char n[8];
   if (k < 0.996f) gfx_cor(r, 26.0f / r.h, v, v, v + 0.01f, a * (1.0f - k * k));
-  ant = bt_fundo(r, 26.0f, 0.0f, f, BT_ILHA | BT_ABA, a);
+  ant = bt_fundo(r, 26.0f, 0.0f, f, BT_LINHA, a);
   // O rabicho sai do balao para quem falou, na cor do pe do balao.
   { float cx = c.x + 47.0f, cy = r.y + r.h - 3.0f;
-    GfxRecorteAnt cr = gfx_recorte_dentro(CB_FO_X, r.y + r.h - 1.0f, CB_FO_W, 40.0f);
+    GfxRecorteAnt cr = gfx_recorte_dentro(CB_FO_X, r.y + r.h - 1.0f - 5.0f * k, CB_FO_W, 40.0f);
     GfxTransforma tr = gfx_transforma_ler();
     float gx = cx, gy = cy;
     if (tr.on) { gx = tr.ox + (cx - tr.ox) * tr.s + tr.dx; gy = tr.oy + (cy - tr.oy) * tr.s + tr.dy; }
@@ -392,7 +354,7 @@ static void cbLiFaixa(int i, GfxRect c, float f, float cam, float a) {
   if (al.faixa[i].dur > 0) snprintf(d, sizeof d, "%d:%02d", al.faixa[i].dur / 60, al.faixa[i].dur % 60);
   w = fminf(cbTextoLarg(TXT_CB_24B, al.faixa[i].titulo), 400.0f);
   r.w = fmaxf(300.0f, 70.0f + w + 14.0f + cbTextoLarg(TXT_CB_19M, d) + 28.0f);   // a capsula tem o tamanho do nome
-  ant = bt_fundo(r, r.h * 0.5f, cam, f, BT_ILHA | BT_ABA, a);
+  ant = bt_fundo(r, r.h * 0.5f, cam, f, BT_LINHA, a);
   cbLiEsc = f;
   op = toca ? 1.0f : anim_mistura(0.88f, 1.0f, k);
   if (toca && !pausa) for (b = 0; b < 3; b++) {
@@ -431,7 +393,7 @@ static void cbLiTudo(int q, float topo, float fundo, float a) {
   if (q == CB_FO_EPI) cbLiPelicula(fmaxf(topo, topo - cbLiRol), fminf(fundo, topo - cbLiRol + (float)n * g.ch), topo - cbLiRol, 0.0f, a * cbFoCasc(0));
   if (q == CB_FO_MUSICA) cbLiDisco(topo + vista * 0.5f - 6.0f, a * cbFoCasc(2));
   if (q == CB_FO_REL) for (i = 0; i < lin; i++) { float y = topo + (float)i * g.ch - cbLiRol + 256.0f; if (y > topo && y < fundo) cbLiPrateleira(y, a * cbFoCasc(2 * i)); }
-  // Os vizinhos abrem espaco para quem subiu: 5 px na fileira, 3 entre linhas.
+  // Os vizinhos abrem espaco para quem subiu: 8 px na fileira, 3 entre linhas.
   struct { int i; float x; } ab[6];
   int nab = 0;
   for (i = 0; i < n && !anim_politica_reduzida; i++) {
@@ -447,7 +409,7 @@ static void cbLiTudo(int q, float topo, float fundo, float a) {
     f = foco_vivo(&dono, q * 1000 + i, cbFo && cbFoZona == FO_LINHAS && i == cur);
     for (j = 0; j < nab; j++) if (ab[j].i != i) {
       if (g.col == 1) c.y += (i > ab[j].i ? 3.0f : -3.0f) * ab[j].x;
-      else if (ab[j].i / g.col == i / g.col) c.x += (i > ab[j].i ? MOVF_VIZ_PX : -MOVF_VIZ_PX) * ab[j].x;
+      else if (ab[j].i / g.col == i / g.col) c.x += (i > ab[j].i ? 8.0f : -8.0f) * ab[j].x;
     }
     if (c.y > fundo || c.y + c.h < topo - 16.0f) continue;
     e = cbFoCasc(i % g.col + (int)((c.y - topo) / g.ch) * (g.col > 1 ? 2 : 1));
