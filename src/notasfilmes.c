@@ -1,8 +1,8 @@
 #include "notasfilmes.h"
-#include "ajustes.h"
 #include "idiomacod.h"
 #include <stdlib.h>
 #include <string.h>
+int ajustes_idioma(void);   // ajustes.h traz a SDL; daqui so se le o idioma
 
 typedef struct { const char *imdb; const char *t[NOTA_N][2]; NotaFicha ficha; } NotaFilme;   // [campo][0 pt, 1 en]
 typedef struct { int ano; const char *t[2]; } NotaDecada;

@@ -231,7 +231,7 @@ static inline void f07_cena_desenhar(F07Cena *c, const char *url, float forca, f
     c->k = nv_mola(0, (NvCurva){6, 1});
     nv_mola_vai(&c->k, 1, (NvCurva){6, 1});
   }
-  nv_mola_anda(&c->k, dt, ajustes_animacoes_reduzidas());
+  nv_mola_anda(&c->k, dt, dt <= 0 || ajustes_animacoes_reduzidas());   // relogio parado: troca direta
   float k = fmaxf(0, fminf(1, c->k.x));
   for (int i = 0; i < 2; i++) {
     const char *u = c->url[i ? c->vez : !c->vez];
