@@ -6887,7 +6887,11 @@ void app_evento(const SDL_Event *e) {
   // Android Guide/Menu and Tizen TV Guide also map to F10. During playback,
   // the live player or mini guide handles it below, preserving modal priority.
   if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_F10 &&
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
       (uiPreview || (login_concluido() && perfilsel_concluido())) && !player_aberto()) {
+#else
+      login_concluido() && perfilsel_concluido() && !player_aberto()) {
+#endif
     menu_fechar();
     if (!appLiveTvPermitida()) {
       glem_aviso_curto(appLiveTvMotivo());
