@@ -398,15 +398,8 @@ static inline void tfFocoDesenhar(int tipo, GfxRect r, float raio, float a) {
     case TFF_PLACA: foco_papel(r, raio, a); break;
     case TFF_CARTAO: break;   // o cartao acende a propria cor e sobe
     case TFF_ACENTO: ajustes_acento(&ar, &ag, &ab); gfx_cor(r, raio / r.h, ar, ag, ab, a); break;
-    case TFF_CAMPO:
-      ajustes_acento(&ar, &ag, &ab);
-      tfCorR(r, raio, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
-      gfx_anel(r, raio / r.h, (float)NV_FOCUS_RING_W, ar, ag, ab, a); break;
-    case TFF_TECLA: {
-      GfxRect aro = { r.x - 2, r.y - 2, r.w + 4, r.h + 4 };
-      ajustes_acento(&ar, &ag, &ab);
-      foco_papel(r, raio, a);
-      gfx_anel(aro, (raio + 2) / aro.h, (float)NV_FOCUS_RING_W, ar, ag, ab, a); break; }
+    case TFF_CAMPO: tfCorR(r, raio, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a); break;   // so acende: nada aqui tem contorno
+    case TFF_TECLA: foco_papel(r, raio, a); break;
   }
 }
 static inline void tfLuzes(const Folha *f, int rola, float x0, float y0, float a) {

@@ -85,7 +85,19 @@ static void tePinEvento(SDL_Keycode k, int repete) {
 // O FOCO DAS TECLAS (docs/ui-direto/MOVIMENTO.md): cada tecla e cada botao acendem no
 // lugar. O foco unico da cena (tfFoco) corria de uma tecla a outra e a letra trocava
 // de cor antes de ele chegar.
-static char tefDono;
+// SEM RASTRO: a que perde o foco apaga na hora e a nova acende em 50 ms. Com as duas em meio
+// tom ao mesmo tempo, correr pelas letras deixava uma fila de teclas acesas para tras.
+static float tefVivo(int item, int foco) {
+  static int atual = -1;
+  static Uint32 desde;
+  float k;
+  if (!foco) return 0;
+  if (item != atual) { atual = item; desde = SDL_GetTicks(); }
+  k = (float)(SDL_GetTicks() - desde) / 50.0f;
+  if (k >= 1 || ajustes_animacoes_reduzidas()) return 1;
+  foco_vivo_mexeu_q = anim_quadro_id;   // ainda acendendo: pede outro quadro
+  return 0.5f + 0.5f * k;
+}
 static void tefLuz(GfxRect r, int p, float a) { tfFocoDesenhar(p & 15, r, (float)(p >> 4), a); }
 static void tefApaga(TfCena *c, int desde, float k) { for (; desde < c->n; desde++) c->c[desde].a *= k; }
 static void tefFoco(TfCena *c, int tipo, GfxRect r, float raio, float f) {
@@ -97,7 +109,7 @@ static void tefFoco(TfCena *c, int tipo, GfxRect r, float raio, float f) {
 }
 static float tefBotao(TfCena *c, float x, float y, float w, const char *rot, const char *icone,
                       int foco, int ativo, PonteiroFn focar, int a, int b) {
-  float f = foco_vivo(&tefDono, 4096 + a * 64 + b, foco), larg = w > 0 ? w : tfBotaoLarg(rot, icone);
+  float f = tefVivo(4096 + a * 64 + b, foco), larg = w > 0 ? w : tfBotaoLarg(rot, icone);
   int n0 = c->n;
   if (f < 1) tfBotao(c, x, y, w, TF_BOTAO_H, rot, icone, TFF_BRANCO, 0, ativo, focar, NULL, a, b);
   tefApaga(c, n0, 1 - f * f);
@@ -127,7 +139,7 @@ static void tePinMontar(Folha *f, int id) {
   for (i = 0; i < 4; i++) for (j = i == 3; j < 3; j++) {
     GfxRect r = { 164 + j * 108.0f, 220 + i * 92.0f, 96, 80 };
     int foco = fileira == i && coluna == j;
-    float fv = foco_vivo(&tefDono, i * 16 + j, foco);
+    float fv = tefVivo(i * 16 + j, foco);
     char d[2] = { (char)(i == 3 ? '0' : '1' + i * 3 + j), 0 };
     int n0 = c->n;
     if (fv < 1) tfRet(c, r, TF_R_LINHA, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY);
@@ -228,7 +240,7 @@ static void teFolhaCampo(TfCena *c) {
   float x = r.x + 20, yc = r.y + 32, livre = r.w - 44, cx = x;
   int total = teContarChars(texto), antes = cursorApp >= 0 && cursorApp < total ? cursorApp : total;
   TxtEstilo e = TXT_VOD_22M;
-  float fv = foco_vivo(&tefDono, 4095, fileira < 0 && coluna == TE_B_CAMPO && campoFocavel());
+  float fv = tefVivo(4095, fileira < 0 && coluna == TE_B_CAMPO && campoFocavel());
   if (fv < 1) tfRet(c, r, TF_R_LINHA, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY);
   tefFoco(c, TFF_CAMPO, r, TF_R_LINHA, fv);
   if (campoFocavel()) tfAlvo(c, r, focarBarra, NULL, TE_B_CAMPO, 0);
@@ -259,7 +271,7 @@ static void teFolhaTeclas(TfCena *c) {
     GfxRect r = teFolhaTecla(f, k);
     int foco = fileira == f && coluna == k, m = ehCamadas(f) ? teclaCam[k] : -1;
     int ligado = (m == TE_K_CAIXA && caixa) || (m == TE_K_SINAIS && camada);
-    float fv = foco_vivo(&tefDono, f * 16 + k, foco);
+    float fv = tefVivo(f * 16 + k, foco);
     int n0 = c->n;
     float xc = r.x + r.w * 0.5f, yc = r.y + r.h * 0.5f;
     if (fv < 1) tfRet(c, r, NV_R_TILE, ligado ? (ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON) : (ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY));
