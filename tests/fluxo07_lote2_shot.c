@@ -155,6 +155,13 @@ void j_preparar_cacas(int cena) {
       muitos[i].visto = i == 0 || (i * 7) % 5 == 1;
       vistos += muitos[i].visto;
     }
+    if (n > 3) {   // o filme em foco com nota aprovada
+      CacaFilme *f = &muitos[n / 3];
+      snprintf(f->imdb, sizeof f->imdb, "tt0816692");
+      snprintf(f->titulo, sizeof f->titulo, "Interstellar");
+      snprintf(f->poster, sizeof f->poster, "%s/f01/interstellar-poster.jpg", getenv("NV_F07_ARTE"));
+      f->data = 20141105;
+    }
     slots[0].f = muitos;
     slots[0].nf = n;
     slots[0].i.total = n;
@@ -649,6 +656,11 @@ static void j_capturar(Fluxo00Shot shot, const char *saida, int vidro) {
     if (pendentes) SDL_Delay(5);
   }
   assert(prontos == 2);
+  // A luz do cartaz cruza depois que a arte chega: mais um segundo de relogio.
+  for (int i = 1; conquistas_aberto() && i <= 60; i++) {
+    conquistas_atualizar(1.f / 60, 2500 + i * 1000 / 60);
+    if (i % 20 == 0) j_quadro(shot, 2500 + i * 1000 / 60);
+  }
   if (j_aviso()) assert(tex_obter_hero(fundoJ));
   char config[768];
   n = snprintf(config, sizeof config, "%s/%s/j-%02d-ajustes.txt", saida, material, cenaJ);
