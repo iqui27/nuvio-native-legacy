@@ -426,6 +426,11 @@ static const char *FS_CABECA =
   "uniform float uRaio;\n"
   "uniform vec4  uCor;\n"
   "uniform float uAspect;\n"
+  // NITIDEZ DA ARTE (dono, C9, 25/12/2026: "icones, imagens" moles). O filtro e
+  // MIPMAP_NEAREST e arredonda o nivel: com a arte entre 1,41x e 2x o tamanho do
+  // desenho (a qualidade Alta decodifica a 1,6x) ele descia um nivel e AMPLIAVA uma
+  // copia menor que a tela. Meio nivel a menos: nunca usa copia menor que o desenho.
+  "#define NV_NIT -0.5\n"
   "uniform float uTexAsp;   // w/h da TEXTURA; 0 = nao ajustar\n"
   "uniform float uForceCover;\n"
   "uniform float uVeuTela;   // GFX_CARD: os veus de borda da tela de perfis, no fragmento (gfx.h)\n"
@@ -665,7 +670,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // a amostragem abre no eixo oposto e a faixa recebe a cor do esqueleto,
   // a mesma do card vazio. Dentro de +/-25% de proporcao segue cover.
   "#ifdef HERO_CARD\n"
-  "  vec3 cor = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb;\n"
+  "  vec3 cor = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0), NV_NIT).rgb;\n"
   "#else\n"
   "  float ra = uAspect / max(uTexAsp, 0.01);\n"
   "  float contem = (uForceCover < 0.5 && uTexAsp > 0.05 && (ra < 0.80 || ra > 1.25)) ? 1.0 : 0.0;\n"
@@ -685,7 +690,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  vec2 uv = uv0;\n"
   "  vec3 cor = (contem > 0.5 && (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0))\n"
   "    ? vec3(0.173)\n"
-  "    : texture2D(uTex, clamp(uv, 0.0, 1.0)).rgb;\n"
+  "    : texture2D(uTex, clamp(uv, 0.0, 1.0), NV_NIT).rgb;\n"
   "#endif\n"
   "  if (uFoco > 0.004) {\n"
   // uVarre = a LUZ ENTRANDO (revela.h): a faixa nasce fora do canto
@@ -791,7 +796,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   "  float xd = vUv.x - uDesliza;\n"
   "  float dentro = step(0.0, xd) * step(xd, 1.0);\n"
-  "  vec3 c = texture2D(uTex, clamp(cover(vec2(xd, vUv.y)), 0.0, 1.0)).rgb;\n"
+  "  vec3 c = texture2D(uTex, clamp(cover(vec2(xd, vUv.y)), 0.0, 1.0), NV_NIT).rgb;\n"
   "  vec3 bg = uFundo;\n"   // #0d0d0d fora do estilizado
   "  float y = vUv.y;\n"
   "  float av = clamp((y-0.820)/0.072,0.0,1.0)*0.25\n"
@@ -829,22 +834,22 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // GFX_TEXTO — a forma da letra vem do ALPHA da textura, nunca do RGB
   "void main(){\n"
   // uFoco = 1 - gfx_hdr_ui (UI em HDR, esmaecer.h); 0 fora do HDR.
-  "  vec4 g = texture2D(uTex, vUv);\n"
+  "  vec4 g = texture2D(uTex, vUv, NV_NIT);\n"
   // Negative uPar.x composes snapped faux-bold copies of the cached glyphs.
   "  if (uPar.x < 0.0) {\n"
   "    NV_HP vec2 uv = vec2(vUv.x / uPeso.x, vUv.y);\n"
-  "    g = texture2D(uTex, uv);\n"
+  "    g = texture2D(uTex, uv, NV_NIT);\n"
   "    g.a *= step(uv.x, 1.0) * uCor.a;\n"
   "    vec3 rgb = g.rgb * g.a;\n"
   "    if (uPeso.y >= 0.0) {\n"
   "      NV_HP vec2 p = uv - vec2(uPeso.y, 0.0);\n"
-  "      vec4 h = texture2D(uTex, p);\n"
+  "      vec4 h = texture2D(uTex, p, NV_NIT);\n"
   "      float a = h.a * uCor.a * step(0.0, p.x) * step(p.x, 1.0);\n"
   "      rgb = h.rgb * a + rgb * (1.0-a); g.a = a + g.a * (1.0-a);\n"
   "    }\n"
   "    if (uPeso.z >= 0.0) {\n"
   "      NV_HP vec2 p = uv - vec2(uPeso.z, 0.0);\n"
-  "      vec4 h = texture2D(uTex, p);\n"
+  "      vec4 h = texture2D(uTex, p, NV_NIT);\n"
   "      float a = h.a * uCor.a * step(0.0, p.x) * step(p.x, 1.0);\n"
   "      rgb = h.rgb * a + rgb * (1.0-a); g.a = a + g.a * (1.0-a);\n"
   "    }\n"
@@ -854,7 +859,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // uRaio = half-texel inset) for bucketed RGBA subtitle textures.
   "  if (uPar.y > 0.0) {\n"
   "    vec2 uv = min(vUv * uPar, max(uPar - vec2(uRaio), vec2(0.0)));\n"
-  "    g = texture2D(uTex, uv);\n"
+  "    g = texture2D(uTex, uv, NV_NIT);\n"
   "    gl_FragColor = vec4(g.rgb * (1.0 - uFoco), g.a * uCor.a); return;\n"
   "  }\n"
   // uPar.x liga o tint RGB do texto em cache; logos mantem a cor original.
@@ -875,13 +880,13 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    vec3 c=vec3(0.0);\n"
   "    for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++) {\n"
   "      float wx=x==0?6.0:(x==-1||x==1?4.0:1.0),wy=y==0?6.0:(y==-1||y==1?4.0:1.0);\n"
-  "      c+=texture2D(uTex,clamp(uv+vec2(float(x),float(y))*step,0.0,1.0)).rgb*wx*wy/256.0;\n"
+  "      c+=texture2D(uTex,clamp(uv+vec2(float(x),float(y))*step,0.0,1.0), NV_NIT).rgb*wx*wy/256.0;\n"
   "    }\n"
   "    gl_FragColor=nv_dither(mix(c,uCor.rgb,uFoco),uCor.a); return;\n"
   "  }\n"
 #endif
   // A textura ja chega desfocada pelo gaussiano de duas passadas.
-  "  vec3 cb = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)).rgb;\n"
+  "  vec3 cb = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y), NV_NIT).rgb;\n"
   // Curva conferida contra uma captura do app da Apple na mesma TV: a base
   // dele fica bem mais escura que a minha estava (L~39 contra L~84 a 5/6 da
   // altura) e a vinheta lateral e bem mais funda (L~55 na borda contra L~139 no
@@ -925,12 +930,12 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  vec2 w3 = f3 / 6.0, w2 = 1.0 - w0 - w1 - w3;\n"
   "  vec2 g0 = w0 + w1, g1 = w2 + w3;\n"
   "  vec2 a = (c - 1.0 + w1 / g0) / ts, b = (c + 1.0 + w3 / g1) / ts;\n"
-  "  return g0.y * (g0.x * texture2D(uTex, a).rgb + g1.x * texture2D(uTex, vec2(b.x, a.y)).rgb)\n"
-  "       + g1.y * (g0.x * texture2D(uTex, vec2(a.x, b.y)).rgb + g1.x * texture2D(uTex, b).rgb);\n"
+  "  return g0.y * (g0.x * texture2D(uTex, a, NV_NIT).rgb + g1.x * texture2D(uTex, vec2(b.x, a.y), NV_NIT).rgb)\n"
+  "       + g1.y * (g0.x * texture2D(uTex, vec2(a.x, b.y), NV_NIT).rgb + g1.x * texture2D(uTex, b, NV_NIT).rgb);\n"
   "}\n"
   "void main(){\n"
   "  vec2 uv = (uPar.y > 0.5) ? vec2(vUv.x, 1.0 - vUv.y) : vUv;\n"
-  "  vec3 t = uPar.x > 1.5 ? nv_bspline(uv) : texture2D(uTex, uv).rgb;\n"
+  "  vec3 t = uPar.x > 1.5 ? nv_bspline(uv) : texture2D(uTex, uv, NV_NIT).rgb;\n"
   "  vec3 c = mix(t, uCor.rgb, uFoco);\n"
   "  gl_FragColor = uPar.x > 0.5 ? nv_dither(c, uCor.a) : vec4(c, uCor.a);\n"
   "}\n",
@@ -953,11 +958,11 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // largo em 256 niveis vira escada, e quem o clareia mostra o degrau na OLED.
   FS_AZUL
   "void main(){\n"
-  "  vec3 c = texture2D(uTex, vUv).rgb * 0.1633;\n"
-  "  c += (texture2D(uTex, vUv + uPar).rgb        + texture2D(uTex, vUv - uPar).rgb)        * 0.1531;\n"
-  "  c += (texture2D(uTex, vUv + uPar*2.0).rgb    + texture2D(uTex, vUv - uPar*2.0).rgb)    * 0.1224;\n"
-  "  c += (texture2D(uTex, vUv + uPar*3.0).rgb    + texture2D(uTex, vUv - uPar*3.0).rgb)    * 0.0836;\n"
-  "  c += (texture2D(uTex, vUv + uPar*4.0).rgb    + texture2D(uTex, vUv - uPar*4.0).rgb)    * 0.0477;\n"
+  "  vec3 c = texture2D(uTex, vUv, NV_NIT).rgb * 0.1633;\n"
+  "  c += (texture2D(uTex, vUv + uPar, NV_NIT).rgb        + texture2D(uTex, vUv - uPar, NV_NIT).rgb)        * 0.1531;\n"
+  "  c += (texture2D(uTex, vUv + uPar*2.0, NV_NIT).rgb    + texture2D(uTex, vUv - uPar*2.0, NV_NIT).rgb)    * 0.1224;\n"
+  "  c += (texture2D(uTex, vUv + uPar*3.0, NV_NIT).rgb    + texture2D(uTex, vUv - uPar*3.0, NV_NIT).rgb)    * 0.0836;\n"
+  "  c += (texture2D(uTex, vUv + uPar*4.0, NV_NIT).rgb    + texture2D(uTex, vUv - uPar*4.0, NV_NIT).rgb)    * 0.0477;\n"
   "  if (uFoco > 0.5) c += nv_azul_min();\n"
   "  gl_FragColor = vec4(c, 1.0);\n"
   "}\n",
@@ -975,7 +980,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // pratica: a regra e `background-position:100% 0`, mas o backdrop e 16:9 num
   // quadro 16:9 e nao sobra nada para deslocar.
   "void main(){\n"
-  "  vec3 c = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb;\n"
+  "  vec3 c = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0), NV_NIT).rgb;\n"
   // O Cinema B ja aplica os veus depois da arte. Com vinheta zero, inclusive
   // no crossfade, nao calcular a curva CSS nem amostrar a luz que pesa zero.
   "  if (uFoco == 0.0 && uPar.x <= 0.5) {\n"
@@ -1036,7 +1041,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   "  float xd = vUv.x - uDesliza;\n"
   "  float dentro = step(0.0, xd) * step(xd, 1.0);\n"
-  "  vec3 c = texture2D(uTex, clamp(cover(vec2(xd, vUv.y)), 0.0, 1.0)).rgb;\n"
+  "  vec3 c = texture2D(uTex, clamp(cover(vec2(xd, vUv.y)), 0.0, 1.0), NV_NIT).rgb;\n"
   "  vec3 bg = uFundo;\n"
   "  float y = vUv.y;\n"
   "  float av = clamp((y-0.640)/0.108,0.0,1.0)*0.35\n"
@@ -1169,7 +1174,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
 
   // GFX_MARCA — a forma vem do ALPHA, a cor de uCor. Ver a nota em gfx.h.
   "void main(){\n"
-  "  float m = texture2D(uTex, vUv).a;\n"
+  "  float m = texture2D(uTex, vUv, NV_NIT).a;\n"
   "  gl_FragColor = vec4(uCor.rgb, uCor.a * m);\n"
   "}\n",
 
@@ -1204,7 +1209,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  if(m<=0.001) discard;\n"
   // uPar.y sobe a janela do cover (fracao da textura): rosto no alto do retrato.
   "  vec2 uvc=cover(vUv); uvc.y-=uPar.y;\n"
-  "  vec3 c=texture2D(uTex,clamp(uvc,0.0,1.0)).rgb;\n"
+  "  vec3 c=texture2D(uTex,clamp(uvc,0.0,1.0), NV_NIT).rgb;\n"
   "  gl_FragColor=vec4(c,m*uCor.a);\n"
   "}\n",
 
@@ -1227,7 +1232,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float localX=clamp((vUv.x-x0)/dispW,0.0,1.0);\n"
   "  vec2 uv=vec2(localX,cropY+vUv.y*cropH);\n"
   "  float inside=step(x0,vUv.x)*step(vUv.x,1.0);\n"
-  "  vec4 pix=texture2D(uTex,clamp(uv,0.0,1.0));\n"
+  "  vec4 pix=texture2D(uTex,clamp(uv,0.0,1.0), NV_NIT);\n"
   "  vec3 c=pix.rgb;\n"
   // Dissolve amplo nas quatro bordas: o retrato se mistura com o banner em
   // vez de denunciar um retangulo cinza. O centro continua inteiro para o
@@ -1253,7 +1258,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // Production illustration: do not crop, recolor, flatten or add fake detail.
   // The caller fits the source aspect within the header, anchored right.
   "void main(){\n"
-  "  vec4 c=texture2D(uTex,vUv);\n"
+  "  vec4 c=texture2D(uTex,vUv, NV_NIT);\n"
   "  float edge=smoothstep(0.0,0.32,vUv.x);\n"
   "  edge*=smoothstep(0.0,0.045,vUv.y);\n"
   "  edge*=1.0-smoothstep(0.84,1.0,vUv.y);\n"
@@ -1306,7 +1311,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
-  "  vec4 t = texture2D(uTex, vUv);\n"
+  "  vec4 t = texture2D(uTex, vUv, NV_NIT);\n"
   // uFoco > 0 = ARTE DE TELA CHEIA COM O VEU DOS AJUSTES NA MESMA PASSADA (so
   // com arte opaca e alfa 1, ver gfx_arte_veu): preto de alfa V(x), V = uFoco
   // no meio, subindo ate uFoco + (1-uFoco)*uPar.x na borda esquerda e
@@ -1509,7 +1514,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    if (ra > 1.0) uv.y = uv.y / ra + uPar.x * (1.0 - 1.0 / ra);\n"
   "    else          uv.x = (uv.x - 0.5) * ra + 0.5;\n"
   "  }\n"
-  "  vec3 c = texture2D(uTex, clamp(uv, 0.0, 1.0)).rgb;\n"
+  "  vec3 c = texture2D(uTex, clamp(uv, 0.0, 1.0), NV_NIT).rgb;\n"
   "  float ge = smoothstep(0.62, 0.0, vUv.x) * 0.80 * uFoco;\n"
   "  float gb = smoothstep(uCor.r > 0.0 ? uCor.r : 0.38, 1.0, vUv.y) * 0.72 * uFoco;\n"
   "  c *= 1.0 - clamp(ge + gb - ge * gb, 0.0, 1.0);\n"
@@ -1552,7 +1557,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   "  float xd = vUv.x - uDesliza;\n"
   "  float dentro = step(0.0, xd) * step(xd, 1.0);\n"
-  "  vec3 c = texture2D(uTex, clamp(cover(vec2(xd, vUv.y)), 0.0, 1.0)).rgb;\n"
+  "  vec3 c = texture2D(uTex, clamp(cover(vec2(xd, vUv.y)), 0.0, 1.0), NV_NIT).rgb;\n"
   "  vec3 bg = uFundo;\n"
   "  float y = vUv.y;\n"
   "  float av = clamp((y-0.820)/0.072,0.0,1.0)*0.25\n"
@@ -1577,7 +1582,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   "  float xd = vUv.x - uDesliza;\n"
   "  float dentro = step(0.0, xd) * step(xd, 1.0);\n"
-  "  vec3 c = texture2D(uTex, clamp(cover(vec2(xd, vUv.y)), 0.0, 1.0)).rgb;\n"
+  "  vec3 c = texture2D(uTex, clamp(cover(vec2(xd, vUv.y)), 0.0, 1.0), NV_NIT).rgb;\n"
   "  vec3 bg = uFundo;\n"
   "  float y = vUv.y;\n"
   "  float av = clamp((y-0.640)/0.108,0.0,1.0)*0.35\n"
@@ -1632,7 +1637,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  vec2 uv = u;\n"
   "  if (uTexAsp > 0.0) { float ra = 1.7777778 / uTexAsp;\n"
   "    if (ra > 1.0) uv.y = (uv.y - 0.5) / ra + 0.5; else uv.x = (uv.x - 0.5) * ra + 0.5; }\n"
-  "  vec3 c = texture2D(uTex, clamp(uv, 0.0, 1.0)).rgb;\n"
+  "  vec3 c = texture2D(uTex, clamp(uv, 0.0, 1.0), NV_NIT).rgb;\n"
   // A janela converge para a mesma composicao do GFX_DETALHE: a vinheta
   // revela a base ambiente/Frost, e a rolagem apaga a arte por alfa. No
   // cartao fechado (uPar.y=0) preserva o veu opaco anterior.
@@ -1662,7 +1667,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
-  "  vec4 t = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y));\n"
+  "  vec4 t = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y), NV_NIT);\n"
   "  gl_FragColor = nv_dither(t.rgb / max(t.a, 0.004), t.a * uCor.a * m);\n"
   "}\n",
 
@@ -1677,7 +1682,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
-  "  vec4 t = texture2D(uTex, uJan.xy + vUv * uJan.zw);\n"
+  "  vec4 t = texture2D(uTex, uJan.xy + vUv * uJan.zw, NV_NIT);\n"
   "  vec3 c = mix(uCor.rgb, t.rgb, t.a * uFoco);\n"
   "  vec2 q = (vUv - vec2(0.56, 0.5)) / vec2(0.62, 0.78);\n"
   "  c = mix(c, vec3(uPar.y), uPar.x * clamp(1.0 - length(q), 0.0, 1.0));\n"
@@ -1748,16 +1753,16 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "#else\n"
   "  float need = 0.0;\n"
   "  if (uDens.w > 0.5) {\n"
-  "    float lg = vd_lum(texture2D(uTex, uAmostra.xy).rgb);\n"
-  "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy + uAmostra.zw).rgb));\n"
-  "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy - uAmostra.zw).rgb));\n"
-  "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy + vec2(uAmostra.z, -uAmostra.w)).rgb));\n"
-  "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy - vec2(uAmostra.z, -uAmostra.w)).rgb));\n"
+  "    float lg = vd_lum(texture2D(uTex, uAmostra.xy, NV_NIT).rgb);\n"
+  "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy + uAmostra.zw, NV_NIT).rgb));\n"
+  "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy - uAmostra.zw, NV_NIT).rgb));\n"
+  "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy + vec2(uAmostra.z, -uAmostra.w), NV_NIT).rgb));\n"
+  "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy - vec2(uAmostra.z, -uAmostra.w), NV_NIT).rgb));\n"
   "    need = lg > uDens.x ? 1.0 - sqrt(uDens.x / lg) : 0.0;\n"
   "  }\n"
   "#endif\n"
   "  vec4 sc = vd_scrim(fy, need);\n"
-  "  vec3 bg = texture2D(uTex, vAmb).rgb;\n"
+  "  vec3 bg = texture2D(uTex, vAmb, NV_NIT).rgb;\n"
   // Miolo estrito: rimw e exatamente zero e a cobertura exatamente um. Sai o
   // mesmo pixel do caminho geral abaixo, sem a composicao de aro/especular da
   // borda; a maioria dos fragmentos do painel usa este early-out barato.
@@ -1827,7 +1832,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    if (ra > 1.0) uv.y = uv.y / ra + uPar.x * (1.0 - 1.0 / ra);\n"
   "    else          uv.x = (uv.x - 0.5) * ra + 0.5;\n"
   "  }\n"
-  "  vec3 c = texture2D(uTex, clamp(uv, 0.0, 1.0)).rgb;\n"
+  "  vec3 c = texture2D(uTex, clamp(uv, 0.0, 1.0), NV_NIT).rgb;\n"
   "  float ge = smoothstep(0.62, 0.0, vUv.x) * 0.80 * uFoco;\n"
   "  float gb = smoothstep(uCor.r > 0.0 ? uCor.r : 0.38, 1.0, vUv.y) * 0.72 * uFoco;\n"
   "  c *= 1.0 - clamp(ge + gb - ge * gb, 0.0, 1.0);\n"
@@ -1884,7 +1889,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float ra = uAspect / max(uTexAsp, 0.01);\n"
   "  if (ra > 1.0) uv.y = uv.y / ra + 0.3 * (1.0 - 1.0 / ra);\n"
   "  else          uv.x = uv.x * ra + uPar.y * (1.0 - ra);\n"
-  "  vec3 c = texture2D(uTex, clamp(uv, 0.0, 1.0)).rgb;\n"
+  "  vec3 c = texture2D(uTex, clamp(uv, 0.0, 1.0), NV_NIT).rgb;\n"
   "  float l = dot(c, vec3(0.299, 0.587, 0.114));\n"
   "  if (v < 0.5) a *= smoothstep(0.0, 0.3, vUv.x) * (1.0 - smoothstep(0.55, 1.0, vUv.y));\n"
   "  else if (v < 1.5) {\n"
@@ -1905,7 +1910,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // Explicit slots keep independently merged output passes aligned with GfxModo.
   // Decode sRGB, convert primaries for PQ, and anchor SDR white at 203 nits.
   [GFX_HDR_OUTPUT] = "void main(){\n"
-  "  vec4 t=texture2D(uTex,vec2(vUv.x,1.0-vUv.y));\n"
+  "  vec4 t=texture2D(uTex,vec2(vUv.x,1.0-vUv.y), NV_NIT);\n"
   "  vec3 s=clamp(t.rgb/max(t.a,0.00001),0.0,1.0);\n"
   "  vec3 c=mix(s/12.92,pow((s+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),s));\n"
   "  if(abs(uFoco-2.0)>0.1)\n"
@@ -1966,7 +1971,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  vec2 s=vec2(vAmb.x,1.0-vAmb.y);\n"
   "  float ra=uPar.x/max(uTexAsp,0.01);\n"
   "  if(ra>1.0) s.y=(s.y-0.5)/ra+0.5; else s.x=(s.x-0.5)*ra+0.5;\n"
-  "  gl_FragColor=nv_dither(texture2D(uTex,clamp(s,0.0,1.0)).rgb,uCor.a*m);\n"
+  "  gl_FragColor=nv_dither(texture2D(uTex,clamp(s,0.0,1.0), NV_NIT).rgb,uCor.a*m);\n"
   "}\n",
   // GFX_GRAD4 — degrade linear do Pencil: ate 4 paradas RGBA em uG4c0..3 nas
   // posicoes uG4p (crescentes; as nao usadas repetem a ultima). uPar.x > 0.5 =
@@ -2044,34 +2049,34 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   "  if (uPar.x > 3.5) {\n"
   "    vec2 o = uG4p.xy;\n"
-  "    vec4 c = texture2D(uTex, vUv + vec2(-2.0 * o.x, 0.0));\n"
-  "    c += texture2D(uTex, vUv + vec2( 2.0 * o.x, 0.0));\n"
-  "    c += texture2D(uTex, vUv + vec2(0.0, -2.0 * o.y));\n"
-  "    c += texture2D(uTex, vUv + vec2(0.0,  2.0 * o.y));\n"
-  "    c += 2.0 * texture2D(uTex, vUv + vec2(-o.x, -o.y));\n"
-  "    c += 2.0 * texture2D(uTex, vUv + vec2( o.x, -o.y));\n"
-  "    c += 2.0 * texture2D(uTex, vUv + vec2(-o.x,  o.y));\n"
-  "    c += 2.0 * texture2D(uTex, vUv + vec2( o.x,  o.y));\n"
+  "    vec4 c = texture2D(uTex, vUv + vec2(-2.0 * o.x, 0.0), NV_NIT);\n"
+  "    c += texture2D(uTex, vUv + vec2( 2.0 * o.x, 0.0), NV_NIT);\n"
+  "    c += texture2D(uTex, vUv + vec2(0.0, -2.0 * o.y), NV_NIT);\n"
+  "    c += texture2D(uTex, vUv + vec2(0.0,  2.0 * o.y), NV_NIT);\n"
+  "    c += 2.0 * texture2D(uTex, vUv + vec2(-o.x, -o.y), NV_NIT);\n"
+  "    c += 2.0 * texture2D(uTex, vUv + vec2( o.x, -o.y), NV_NIT);\n"
+  "    c += 2.0 * texture2D(uTex, vUv + vec2(-o.x,  o.y), NV_NIT);\n"
+  "    c += 2.0 * texture2D(uTex, vUv + vec2( o.x,  o.y), NV_NIT);\n"
   "    gl_FragColor = c * (uG4p.z * (1.0 / 12.0));\n"
   "    return;\n"
   "  }\n"
   "  if (uPar.x > 2.5) {\n"
   "    vec2 o = uG4p.xy;\n"
-  "    vec4 c = texture2D(uTex, vUv) * 4.0;\n"
-  "    c += texture2D(uTex, vUv - o);\n"
-  "    c += texture2D(uTex, vUv + o);\n"
-  "    c += texture2D(uTex, vUv + vec2(o.x, -o.y));\n"
-  "    c += texture2D(uTex, vUv - vec2(o.x, -o.y));\n"
+  "    vec4 c = texture2D(uTex, vUv, NV_NIT) * 4.0;\n"
+  "    c += texture2D(uTex, vUv - o, NV_NIT);\n"
+  "    c += texture2D(uTex, vUv + o, NV_NIT);\n"
+  "    c += texture2D(uTex, vUv + vec2(o.x, -o.y), NV_NIT);\n"
+  "    c += texture2D(uTex, vUv - vec2(o.x, -o.y), NV_NIT);\n"
   "    gl_FragColor = c * 0.125;\n"
   "    return;\n"
   "  }\n"
   "  if (uPar.x > 1.5) {\n"
   "    vec2 d = uG4p.xy;\n"
-  "    vec4 c = texture2D(uTex, vUv) * 0.1633;\n"
-  "    c += (texture2D(uTex, vUv + d)     + texture2D(uTex, vUv - d))     * 0.1531;\n"
-  "    c += (texture2D(uTex, vUv + d*2.0) + texture2D(uTex, vUv - d*2.0)) * 0.1224;\n"
-  "    c += (texture2D(uTex, vUv + d*3.0) + texture2D(uTex, vUv - d*3.0)) * 0.0836;\n"
-  "    c += (texture2D(uTex, vUv + d*4.0) + texture2D(uTex, vUv - d*4.0)) * 0.0477;\n"
+  "    vec4 c = texture2D(uTex, vUv, NV_NIT) * 0.1633;\n"
+  "    c += (texture2D(uTex, vUv + d, NV_NIT)     + texture2D(uTex, vUv - d, NV_NIT))     * 0.1531;\n"
+  "    c += (texture2D(uTex, vUv + d*2.0, NV_NIT) + texture2D(uTex, vUv - d*2.0, NV_NIT)) * 0.1224;\n"
+  "    c += (texture2D(uTex, vUv + d*3.0, NV_NIT) + texture2D(uTex, vUv - d*3.0, NV_NIT)) * 0.0836;\n"
+  "    c += (texture2D(uTex, vUv + d*4.0, NV_NIT) + texture2D(uTex, vUv - d*4.0, NV_NIT)) * 0.0477;\n"
   "    gl_FragColor = c;\n"
   "    return;\n"
   "  }\n"
@@ -2079,12 +2084,12 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    vec2 ab = uG4p.zw * 0.5;\n"
   "    float m = clamp((1.0 - length((vUv - uG4p.xy - ab) / ab)) * 32.0 + 0.5, 0.0, 1.0);\n"
   "    vec2 uv = clamp((vUv - uG4p.xy) / uG4p.zw, 0.0, 1.0);\n"
-  "    gl_FragColor = vec4(texture2D(uTex, uG4c0.xy + uv * uG4c0.zw).rgb * m, m);\n"
+  "    gl_FragColor = vec4(texture2D(uTex, uG4c0.xy + uv * uG4c0.zw, NV_NIT).rgb * m, m);\n"
   "    return;\n"
   "  }\n"
   "  vec2 uv = vUv;\n"
   "  if (uPar.y > 0.5) uv.y = 1.0 - uv.y;\n"
-  "  vec4 t = texture2D(uTex, uv);\n"
+  "  vec4 t = texture2D(uTex, uv, NV_NIT);\n"
   "  float a = t.a * uCor.a;\n"
   "  if (a <= 0.002) discard;\n"
   "  gl_FragColor = nv_dither(t.rgb / max(t.a, 0.004), a);\n"
@@ -2094,7 +2099,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   "  float m = bordaR(vUv, (uPar.y > 0.5 && vUv.y > 0.5) ? 0.0 : uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
-  "  vec4 t = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0));\n"
+  "  vec4 t = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0), NV_NIT);\n"
   "  float ta = uPar.x > 0.5 ? t.a : 1.0;\n"
   "  if (ta <= 0.002) discard;\n"
   // uFoco = quanto da cor sai (Cinema B: episodio a ver e o que falta no
@@ -2113,7 +2118,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "uniform vec4 uG4c2;\n"
   "uniform vec4 uG4p;\n"
   "void main(){\n"
-  "  vec3 col = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb;\n"
+  "  vec3 col = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0), NV_NIT).rgb;\n"
   "  float tx = clamp(vUv.x, 0.0, 1.0);\n"
   "  float a1 = uG4c0.x;\n"
   "  if (tx > uG4c1.x) a1 = mix(uG4c0.x, uG4c0.y, clamp((tx - uG4c1.x) / max(uG4c1.y - uG4c1.x, 0.00001), 0.0, 1.0));\n"
@@ -2130,7 +2135,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   // A arte passa das bordas: vUv pertence ao cover e vAmb ao degrade da tela.
   "  vec3 bg = uDin.rgb * mix(1.0, uDin.a, smoothstep(0.0, 1.0, 1.0 - vAmb.y));\n"
-  "  vec3 luz = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb;\n"
+  "  vec3 luz = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0), NV_NIT).rgb;\n"
   "  gl_FragColor = vec4(mix(nv_dither(bg, 1.0).rgb, luz, uCor.a), 1.0);\n"
   "}\n",
   [GFX_ARTE_CB] =
@@ -2143,7 +2148,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    dst = mix(dst, vec4(b.rgb,1.0), b.a);\n"
   "  }\n"
   "  if (uFoco > 0.002) {\n"
-  "    vec4 a = nv_dither(texture2D(uTex, clamp(cover(vUv),0.0,1.0)).rgb, uFoco);\n"
+  "    vec4 a = nv_dither(texture2D(uTex, clamp(cover(vUv),0.0,1.0), NV_NIT).rgb, uFoco);\n"
   "    dst = mix(dst, vec4(a.rgb,1.0), a.a);\n"
   "  }\n"
   "  gl_FragColor = vec4(dst.rgb / max(dst.a,0.0001),dst.a);\n"
@@ -2196,7 +2201,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // O desfoque vem PRONTO (uTexB, gfx_desfocado: uma vez por arte, guardado);
   // sem a copia ainda (uG4p.y = 0) o texto fica so sobre o escurecido.
   "  vec2 ue = clamp(enq(uv), 0.004, 0.996);\n"
-  "  vec3 c = texture2D(uTex, ue).rgb;\n"
+  "  vec3 c = texture2D(uTex, ue, NV_NIT).rgb;\n"
   "  if (fosco > 0.0) c = mix(c, texture2D(uTexB, ue).rgb, fosco * uG4p.y);\n"
   "  float l = luma(c);\n"
   "  c = mix(vec3(l), c, 1.0 + fosco * 0.25 - (1.0 - uFoco) * 0.12);\n"
@@ -2250,7 +2255,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  if (uFoco > 0.5) {\n"
   "    float abre = 1.0 + vUv.y * 0.55;\n"
   "    float x = (vUv.x - 0.5) * 1.55 / abre;\n"
-  "    vec3 c = tinta(texture2D(uTex, vec2(clamp(x + 0.5, 0.02, 0.98), 0.96 - vUv.y * 0.5)).rgb, 2.2);\n"
+  "    vec3 c = tinta(texture2D(uTex, vec2(clamp(x + 0.5, 0.02, 0.98), 0.96 - vUv.y * 0.5), NV_NIT).rgb, 2.2);\n"
   "    float lado = 1.0 - smoothstep(0.26 + 0.05 * vUv.y, 0.40 + 0.10 * vUv.y, abs(x));\n"
   "    float q = 1.0 - clamp(vUv.y, 0.0, 1.0);\n"
   "    gl_FragColor = vec4(clamp(c + nv_azul() * 1.5, 0.0, 1.0), clamp(lado * q * sqrt(q) * uCor.a, 0.0, 1.0));\n"
@@ -2269,7 +2274,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   [GFX_FUNDO_FINO] =
   FS_AZUL
   "void main(){\n"
-  "  vec3 c = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)).rgb / " NV_ESC_SALA ";\n"
+  "  vec3 c = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y), NV_NIT).rgb / " NV_ESC_SALA ";\n"
   "  gl_FragColor = vec4(clamp(c + nv_azul(), 0.0, 1.0), uCor.a);\n"
   "}\n",
   [GFX_VEU_LUZ] =
@@ -2312,7 +2317,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  v.rgb /= " NV_ESC ";\n"
   "  vec3 n = nv_azul() * smoothstep(0.10, 0.60, v.a);\n"
   "  if (uPar.x > 0.5) { gl_FragColor = vec4(clamp((v.rgb + n) / max(v.a, 0.004), 0.0, 1.0), v.a * uCor.a); return; }\n"
-  "  vec3 c = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb;\n"
+  "  vec3 c = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0), NV_NIT).rgb;\n"
   "  gl_FragColor = vec4(clamp(c * (1.0 - v.a) + v.rgb + n, 0.0, 1.0), 1.0);\n"
   "}\n",
   [GFX_CRISTAL_R] =
@@ -2326,7 +2331,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float m = borda(d);\n"
   "  if (m <= 0.001) discard;\n"
   "  vec2 uv = clamp(vUv * uG4c0.xy + uG4c0.zw, 0.004, 0.996);\n"
-  "  vec3 c = texture2D(uTex, uv).rgb;\n"
+  "  vec3 c = texture2D(uTex, uv, NV_NIT).rgb;\n"
   "  if (uG4p.x + uG4p.w > 0.0) {\n"
   "    float fb = uG4p.x > 0.0 ? clamp((vUv.y - uG4p.x) * uPar.x, 0.0, 1.0) : 0.0;\n"
   "    float fl = uG4p.w >= 2.0 ? 1.0 : uG4p.w > 0.0 ? clamp((uG4p.w - vUv.x) * uPar.y, 0.0, 1.0) : 0.0;\n"
@@ -2349,7 +2354,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   FS_AZUL
   "void main(){\n"
   "  vec2 uv = clamp(cover(vUv), 0.0, 1.0);\n"
-  "  vec3 c = texture2D(uTex, uv).rgb;\n"
+  "  vec3 c = texture2D(uTex, uv, NV_NIT).rgb;\n"
   "  vec2 d = vec2(0.0031, 0.0056);\n"
   "  vec3 b = (texture2D(uTexB, uv + d).rgb + texture2D(uTexB, uv - d).rgb\n"
   "          + texture2D(uTexB, uv + vec2(d.x, -d.y)).rgb + texture2D(uTexB, uv - vec2(d.x, -d.y)).rgb) * 0.25;\n"
