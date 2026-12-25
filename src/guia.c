@@ -47,6 +47,7 @@
 #include "guiaaddons.h"
 #include "guiafiltro.h"
 #include "plrui.h"
+#include "plrilha.h"
 #include "focovivo.h"
 #include "badges.h"   /* marcas de resolucao no heroi */
 #include "aovivo.h"
@@ -7685,7 +7686,9 @@ static int vizinhoLista(int *l, int *c, int dir) {
 // tela cheia e intocado (nenhum video_janela aqui). Degrade escuro de baixo
 // para cima, a regua de meia hora e cinco canais — o focado no meio sempre
 // que da, dois de cada lado. O canal no ar tem a barra na cor de realce.
+#include "guia_rapido.inc"
 static void desenharBanda(float a, Uint32 agora) {
+  if (layout_tv_ativo()) { grDesenhar(a, agora); return; }
   time_t agoraT = time(NULL);
   time_t iniAlvo = janelaIni(agoraT);
   time_t tFoco = tempoDesloc() > 0 ? iniAlvo + 10 * 60 : agoraT;

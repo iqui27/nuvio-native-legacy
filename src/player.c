@@ -9478,7 +9478,7 @@ void player_atualizar(float dt, Uint32 agora) {
   // legendas") fazia a barra comecar a entrar e sumir no mesmo instante — o
   // player "piscava" (video do dono, 24/11). Agora ela fica o prazo inteiro,
   // como ao fechar logo.
-  if (faixas_aberta() || stream_folha_aberta() || episodios_aberto() || canallista_aberta()) ultimoInput = agora;
+  if (faixas_aberta() || stream_folha_aberta() || episodios_aberto() || canallista_aberta() || guia_overlay_aberta()) ultimoInput = agora;
 
   // Pausado, os controles ficam. Sumir com eles deixaria o usuario diante de um
   // quadro parado sem nenhuma pista de que foi ele quem pausou.
