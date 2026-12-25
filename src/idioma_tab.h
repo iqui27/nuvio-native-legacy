@@ -9625,6 +9625,7 @@
   { "Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Your badges are kept. To see them again, turn achievements on in Settings › Account and services." },
   { "Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Episodes show up when TMDB or one of your addons lists them." },
   { "Os eventos recentes continuam salvos e não foram apagados.", "Recent events remain saved and were not erased." },
+  { "Os filmes desta jornada aparecem quando a internet voltar.", "The films in this journey show up when the internet is back." },
   { "Os filmes e as séries aparecem aqui quando a conexão voltar.", "Movies and shows appear here when the connection is back." },
   { "Os filmes e as séries reaparecem quando a conexão voltar.", "Movies and shows will reappear when you’re back online." },
   { "Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "The movies and shows in your Trakt collection are gathered in this tab." },

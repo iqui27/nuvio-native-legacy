@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Tvoje značke ostanejo shranjene. Če jih želiš znova videti, vklopi dosežke v meniju Nastavitve › Račun in storitve."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Epizode se prikažejo, ko jih navede TMDB ali eden od vaših dodatkov."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "Nedavni dogodki ostajajo shranjeni in niso bili izbrisani."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "Filmi tega potovanja se prikažejo, ko se vrne internet."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "Filmi in serije se prikažejo, ko se povezava vrne."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "Filmi in serije se znova prikažejo, ko se povezava vzpostavi."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "Filmi in serije iz vaše zbirke na Traktu so zbrani na tem zavihku."),

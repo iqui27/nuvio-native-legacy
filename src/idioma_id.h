@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Lencana Anda tetap tersimpan. Untuk melihatnya lagi, aktifkan pencapaian di Pengaturan › Akun dan layanan."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Episode muncul ketika TMDB atau salah satu add-on Anda mencantumkannya."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "Peristiwa terbaru tetap tersimpan dan tidak dihapus."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "Film dalam perjalanan ini muncul saat internet kembali."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "Film dan serial muncul di sini saat koneksi kembali."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "Film dan serial akan muncul lagi saat koneksi kembali."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "Film dan serial di koleksi Trakt-mu dikumpulkan di tab ini."),

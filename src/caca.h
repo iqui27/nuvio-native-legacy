@@ -121,6 +121,8 @@ int  caca_aviso_recente(const char *chave, unsigned janelaMs);
 int  caca_criar(int tipo, long alvo, const char *lista, const char *nome,
                 const char *foto);
 void caca_parar(int i);
+// Pede a lista de filmes outra vez (depois de uma falha de rede).
+void caca_recarregar(int i);
 void caca_alternar_escopo(int i, int bit);
 // Fileira/colecao/privacidade: alterna a marca e devolve o estado novo.
 int  caca_alternar(int i, int marca);

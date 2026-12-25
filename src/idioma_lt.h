@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Jūsų ženkliukai išsaugoti. Norėdami vėl juos matyti, įjunkite pasiekimus skiltyje Nustatymai › Paskyra ir paslaugos."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Epizodai rodomi, kai juos pateikia TMDB arba vienas iš jūsų priedų."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "Naujausi įvykiai išliko išsaugoti ir nebuvo ištrinti."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "Šios kelionės filmai atsiras, kai grįš internetas."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "Filmai ir serialai pasirodys atsikūrus ryšiui."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "Filmai ir serialai vėl atsiras, kai bus atkurtas ryšys."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "Jūsų Trakt kolekcijos filmai ir serialai surinkti šiame skirtuke."),

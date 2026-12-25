@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "A jelvényeid megmaradnak. Ha újra látni szeretnéd őket, kapcsold be az eredményeket a Beállítások › Fiók és szolgáltatások menüben."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Az epizódok akkor jelennek meg, ha a TMDB vagy valamelyik kiegészítője felsorolja őket."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "A legutóbbi események mentve maradtak és nem törlődtek."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "Az utazás filmjei megjelennek, amint visszajön az internet."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "A filmek és sorozatok akkor jelennek meg, ha visszatér a kapcsolat."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "A filmek és sorozatok újra megjelennek, ha visszatér a kapcsolat."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "A Trakt-gyűjteményed filmjei és sorozatai ezen a fülön gyűlnek össze."),

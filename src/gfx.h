@@ -344,7 +344,9 @@ typedef enum {
   // gfx_veu_luz_juntar.
   GFX_VEU_LUZ = 69,
   GFX_LUZ_DIN_VEU = 70,
-  GFX_NMODOS = 71
+  // O cristal do Fluxo 07: nivel em `foco`, forma em `parx`, lado em px em `pary`.
+  GFX_CRISTAL = 71,
+  GFX_NMODOS = 72
 } GfxModo;
 
 // Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.

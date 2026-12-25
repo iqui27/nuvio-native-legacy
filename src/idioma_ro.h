@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Insignele tale rămân salvate. Pentru a le vedea din nou, activează realizările în Setări › Cont și servicii."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Episoadele apar când TMDB sau unul dintre suplimentele dvs. le listează."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "Evenimentele recente rămân salvate și nu au fost șterse."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "Filmele din această călătorie apar când revine internetul."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "Filmele și serialele apar aici când revine conexiunea."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "Filmele și serialele reapar când revine conexiunea."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "Filmele și serialele din colecția ta Trakt sunt adunate în această filă."),

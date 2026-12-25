@@ -523,6 +523,7 @@ int perfis_ativo(void) { return gPerfilAtivo; }
 const ContaPerfil *perfis_item_ativo(void) { return NULL; }
 int ajustes_conquistas(void) { return 1; }
 int ajustes_conquistas_aviso(void) { return 1; }
+int ajustes_idioma(void) { return 0; }
 static int gT7Reduzido;
 int ajustes_animacoes_reduzidas(void) { return gT7Reduzido; }
 int ajustes_vidro(void) { return 1; }
@@ -720,8 +721,31 @@ int main(void) {
     CHECK(!strcmp(conquistas_foco_chave(), "jornada:saga:119/filme:121"));
   }
   gT4Pergunta = 0;
+  // OK: o cartaz afunda, e a pagina abre ao soltar, nunca antes de 130 ms.
+  SDL_Event solta = {.type = SDL_KEYUP};
+  solta.key.keysym.sym = SDLK_RETURN;
   key(SDLK_RETURN);
+  conquistas_evento(&solta);
+  conquistas_atualizar(.060f, gTicks += 60);
+  CHECK(!pediuTitulo);
+  conquistas_atualizar(.080f, gTicks += 80);
   CHECK(conquistas_pediu_titulo(NULL, 0, NULL) && !pediuTitulo);
+  // Segurar abre as Opcoes e nao abre o filme; soltar depois nao faz nada.
+  key(SDLK_RETURN);
+  for (int i = 0; i < 6; i++) conquistas_atualizar(.090f, gTicks += 90);
+  CHECK(jorOpcoes && foco == B_SW_HOME && !pediuTitulo);
+  conquistas_evento(&solta);
+  conquistas_atualizar(.200f, gTicks += 200);
+  CHECK(jorOpcoes && !pediuTitulo);
+  gTicks += 1000;
+  key(SDLK_ESCAPE);
+  CHECK(!jorOpcoes && foco == B_FILME0 + 1);
+  // Mudar de filme com o OK preso desiste do toque.
+  key(SDLK_RETURN); key(SDLK_RIGHT); key(SDLK_LEFT);
+  key(SDLK_RIGHT); conquistas_atualizar(.050f, gTicks += 50); key(SDLK_LEFT);
+  conquistas_evento(&solta);
+  conquistas_atualizar(.200f, gTicks += 200);
+  CHECK(!pediuTitulo && foco == B_FILME0 + 1);
 
   // A jornada inteira na tela: filmes, pe e Opcoes, so com o D-pad.
   CHECK(foco == B_FILME0 + 1);

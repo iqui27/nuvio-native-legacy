@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Vaši bedževi su sačuvani. Da biste ih ponovo videli, uključite dostignuća u odeljku Podešavanja › Nalog i usluge."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Epizode se prikazuju kada ih navede TMDB ili neki od vaših dodataka."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "Nedavni događaji ostaju sačuvani i nisu obrisani."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "Filmovi ovog putovanja pojaviće se kad se vrati internet."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "Filmovi i serije pojaviće se kad se veza vrati."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "Filmovi i serije će se ponovo pojaviti kada se veza vrati."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "Filmovi i serije iz vaše Trakt kolekcije skupljeni su na ovoj kartici."),

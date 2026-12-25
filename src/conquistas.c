@@ -1,5 +1,7 @@
 // Fluxo 07, secao J. D-pad e ponteiro compartilham os alvos de montar().
 #include "conquistas.h"
+#include "okgesto.h"
+#include "idiomacod.h"
 #include "relogiocap.h"
 #include "spotpessoa.h"
 #include "buscanorm.h"
@@ -43,6 +45,9 @@ __attribute__((weak)) int travaui_cobre_ilha(void) { return 0; }
 // Opcionais em binarios que linkam conquistas.c sem caca.c ou catalogo.c.
 __attribute__((weak)) int caca_n(void) {
   return 0;
+}
+__attribute__((weak)) void caca_recarregar(int i) {
+  (void)i;
 }
 __attribute__((weak)) int caca_info(int i, CacaInfo *saida) {
   (void)i;
@@ -160,6 +165,8 @@ enum {
   B_JPIL0 = 36,    // 36..47 (CACA_MAX jornadas no pe do detalhe)
   B_JNOVA = 50,
   B_JOPC = 51,
+  B_JPROX = 52,
+  B_JTENTAR = 53,
   B_SW_HOME = 56,
   B_SW_COL = 57,
   B_SW_DOC = 58,
@@ -191,7 +198,7 @@ static float entrada, detP;
 static float detMs;
 static int detVista, detOrigem, detOrigemSub;
 static const GfxRect heroiJ = {96, 228, 1728, 420};
-static const GfxRect cristalHeroi = {152, 284, 168, 168}, cristalCabecalho = {1370, 250, 380, 380};
+static const GfxRect cristalHeroi = {152, 284, 168, 168}, cristalCabecalho = {1415, 293, 290, 290};
 static const GfxRect cristalVitrine = {212, 244, 324, 324};
 static struct {
   F07Morph movimento;
@@ -760,6 +767,9 @@ static int jor_montar(Item *it);
 static int jor_mover(int dx, int dy);
 static void jor_opcoes_abrir(void);
 static void jor_opcoes_fechar(void);
+static void jor_toque_iniciar(void);
+static float jorToqueMs;
+static int jorToqueSolto;
 static int montar(Item *it) {
   int n = 0;
   if (view == V_BUSCA) {
@@ -834,8 +844,10 @@ static void chave_item(int id, char *s, size_t tam) {
     char k[96] = "";
     if (caca_info(id - B_JPIL0, &ci)) caca_chave(ci.tipo, ci.alvo, ci.lista, k, sizeof k);
     snprintf(s, tam, "jornada:%s", k);
-  } else if (id == B_JNOVA || id == B_JOPC)
-    snprintf(s, tam, "jornada:%s", id == B_JNOVA ? "nova" : "opcoes");
+  } else if (id >= B_JNOVA && id <= B_JTENTAR) {
+    static const char *const JOR_PE[] = {"nova", "opcoes", "a-seguir", "tentar"};
+    snprintf(s, tam, "jornada:%s", JOR_PE[id - B_JNOVA]);
+  }
   else if (id >= T_ABA0 && id < T_ABA0 + A_N)
     snprintf(s, tam, "conq:filtro:%s", filtros[id - T_ABA0]);
   else if (id >= F_CARD0 && id < F_CARD0 + CQ_FAM_N)
@@ -1392,6 +1404,16 @@ static void ok(void) {
       jor_opcoes_abrir();
       return;
     }
+    if (foco == B_JTENTAR) {
+      caca_recarregar(jorIdx);
+      foco = B_JPIL0 + jorIdx;
+      return;
+    }
+    if (foco == B_JPROX) {
+      iniciar_sugestao(0);
+      abrir_detalhe_jornada(jorIdx);
+      return;
+    }
     if (foco == B_JNOVA) {
       // A folha de trilhas e do hub: volta a ele e a abre no lugar de sempre.
       voltar();
@@ -1698,6 +1720,10 @@ static void conquistas_evento_(const SDL_Event *e) {
     digitar(e->text.text, -1);
     return;
   }
+  if (e->type == SDL_KEYUP && jorToqueMs > 0 && (okgesto_tecla_ok(e->key.keysym.sym) || e->key.keysym.sym == SDLK_SELECT)) {
+    jorToqueSolto = 1;             // jor_passo abre depois do afundar
+    return;
+  }
   if (e->type != SDL_KEYDOWN) return;
   // No Linux, main.c converte Backspace em AC_BACK mas conserva a tecla fisica.
   if (conquistas_editando_pessoa() && consulta[0] && e->key.keysym.scancode != NV_SCANCODE_BACK &&
@@ -1737,8 +1763,12 @@ static void conquistas_evento_(const SDL_Event *e) {
       foco = hubSub == HUB_JORNADAS ? inicial_jornada() : inicial_conquistas();
       garantir_visivel();
     }
-  } else if (!e->key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SELECT))
-    ok();
+  } else if (view == V_JDET && !jorOpcoes && (k == SDLK_MENU || k == SDLK_APPLICATION)) {
+    if (!e->key.repeat) jor_opcoes_abrir();
+  } else if (!e->key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SELECT)) {
+    if (view == V_JDET && !jorOpcoes && foco >= B_FILME0 && !t3_descarta_ok()) jor_toque_iniciar();
+    else ok();
+  }
 }
 
 // Reaplica a identidade salva antes de a fila de rede substituir os dados.

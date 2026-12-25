@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Rozetlerin saklanır. Onları tekrar görmek için Ayarlar › Hesap ve hizmetler bölümünde başarıları etkinleştir."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Bölümler, TMDB veya eklentilerinizden biri bunları listelediğinde görünür."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "Son olaylar kayıtlı kalmaya devam eder ve silinmemiştir."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "Bu yolculuğun filmleri internet gelince görünür."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "Bağlantı gelince filmler ve diziler burada görünür."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "Bağlantı geri geldiğinde filmler ve diziler yeniden görünür."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "Trakt koleksiyonundaki filmler ve diziler bu sekmede toplanır."),

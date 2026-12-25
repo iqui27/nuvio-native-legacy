@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Huy hiệu của bạn vẫn được lưu. Để xem lại, hãy bật thành tích trong Cài đặt › Tài khoản và dịch vụ."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Các tập hiển thị khi TMDB hoặc một trong các tiện ích bổ sung của bạn liệt kê chúng."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "Các sự kiện gần đây vẫn được lưu và chưa bị xóa."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "Phim của hành trình này sẽ hiện khi có mạng trở lại."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "Phim và series sẽ hiện ở đây khi có kết nối lại."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "Phim lẻ và phim bộ sẽ hiện lại khi có kết nối trở lại."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "Phim và phim bộ trong bộ sưu tập Trakt của bạn được gom trong tab này."),

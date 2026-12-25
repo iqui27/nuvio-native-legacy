@@ -138,6 +138,8 @@ void j_preparar_cacas(int cena) {
                     .nf = carregando ? 0 : J_COUNT(denis)};
   j_arte(slots[1].i.foto, sizeof slots[1].i.foto, "person-denis-villeneuve", "");
   nSlots = cena == 2 ? 0 : 2;
+  if (getenv("NV_F07_ERRO")) { slots[0].f = NULL; slots[0].nf = 0; slots[0].i.estado = CACA_ERRO; }
+  if (completa) for (int i = 0; i < J_COUNT(saga); i++) saga[i].quando = 1795800000L - (2 - i) * 20 * 86400L;
   // NV_F07_FILMES=n: a primeira jornada com n filmes (as tres escalas).
   const char *quantos = getenv("NV_F07_FILMES");
   if (quantos && cena == 5) {
@@ -536,6 +538,8 @@ static void j_abrir(void) {
     if (cenaJ == 15) {
       assert(!caca_n_filmes(idx));
       foco = B_JPIL0 + idx;
+    } else if (getenv("NV_F07_ERRO")) {
+      foco = B_JTENTAR;
     } else if (getenv("NV_F07_FILMES")) {
       foco = getenv("NV_F07_OPCOES") ? B_JOPC : B_FILME0 + (caca_n_filmes(0) > 3 ? caca_n_filmes(0) / 3 : 1);
       if (foco == B_JOPC) ok();

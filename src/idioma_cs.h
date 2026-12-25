@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Vaše odznaky zůstanou uložené. Pokud je chcete znovu vidět, zapněte úspěchy v nabídce Nastavení › Účet a služby."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Epizody se zobrazí, když je TMDB nebo některý z vašich doplňků uvádí."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "Nedávné události zůstávají uložené a nebyly smazány."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "Filmy z této cesty se objeví, až se vrátí internet."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "Filmy a seriály se zobrazí, až se obnoví připojení."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "Filmy a seriály se znovu zobrazí, až se obnoví připojení."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "Filmy a seriály z vaší kolekce na Traktu jsou shromážděny na této kartě."),

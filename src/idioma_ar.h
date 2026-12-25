@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "تظل شاراتك محفوظة. لرؤيتها مجددًا، فعّل الإنجازات في الإعدادات › الحساب والخدمات."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "تظهر الحلقات عندما يدرجها TMDB أو أحد الإضافات."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "تبقى الأحداث الأخيرة محفوظة ولم تُحذف."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "تظهر أفلام هذه الرحلة عند عودة الإنترنت."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "تظهر الأفلام والمسلسلات هنا عند عودة الاتصال."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "ستظهر الأفلام والمسلسلات مجددًا عند استعادة الاتصال."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "تُجمع الأفلام والمسلسلات في مجموعتك على Trakt في هذا التبويب."),

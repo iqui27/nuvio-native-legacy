@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Dine badges er gemt. Slå præstationer til under Indstillinger › Konto og tjenester for at se dem igen."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Episoder dukker op, når TMDB eller en af dine tilføjelser viser dem."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "Seneste hændelser er stadig gemt og blev ikke slettet."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "Filmene i rejsen vises, når internettet er tilbage."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "Film og serier vises her, når forbindelsen er tilbage."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "Film og serier vises igen, når forbindelsen er tilbage."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "Filmene og serierne i din Trakt-samling er samlet på denne fane."),

@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "バッジは保存されています。もう一度表示するには、設定 › アカウントとサービスで実績をオンにしてください。"),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "TMDB や追加機能から取得できる場合にエピソードを表示します。"),
   T("Os eventos recentes continuam salvos e não foram apagados.", "最近のイベントは保存されたままで、削除されていません。"),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "インターネットが戻ると、このジャーニーの作品が表示されます。"),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "接続が戻ると映画とシリーズがここに表示されます。"),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "接続が戻ると、映画とシリーズが再び表示されます。"),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "Trakt コレクションの映画と番組が、このタブにまとまっています。"),

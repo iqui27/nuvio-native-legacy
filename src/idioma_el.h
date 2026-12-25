@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Τα σήματά σου παραμένουν αποθηκευμένα. Για να τα δεις ξανά, ενεργοποίησε τα επιτεύγματα στις Ρυθμίσεις › Λογαριασμός και υπηρεσίες."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Τα επεισόδια εμφανίζονται όταν το TMDB ή ένα από τα πρόσθετά σας τα αναφέρει."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "Τα πρόσφατα συμβάντα παραμένουν αποθηκευμένα και δεν διαγράφηκαν."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "Οι ταινίες της διαδρομής θα εμφανιστούν μόλις επανέλθει το ίντερνετ."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "Οι ταινίες και οι σειρές εμφανίζονται όταν επανέλθει η σύνδεση."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "Οι ταινίες και οι σειρές θα εμφανιστούν ξανά όταν επανέλθει η σύνδεση."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "Οι ταινίες και οι σειρές της συλλογής σου στο Trakt συγκεντρώνονται σε αυτή την καρτέλα."),

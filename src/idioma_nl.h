@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Je badges blijven bewaard. Schakel prestaties in via Instellingen › Account en diensten om ze weer te zien."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Afleveringen verschijnen wanneer TMDB of een van uw add-ons ze vermeldt."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "Recente gebeurtenissen blijven bewaard en zijn niet gewist."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "De films van deze reis verschijnen zodra internet terug is."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "Films en series verschijnen hier zodra de verbinding terug is."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "Films en series verschijnen weer zodra de verbinding terug is."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "De films en series in je Trakt-collectie staan op dit tabblad."),

@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Les insígnies queden desades. Per tornar-les a veure, activa els assoliments a Configuració › Compte i serveis."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Els episodis apareixen quan TMDB o un dels teus complements els llista."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "Els esdeveniments recents es mantenen desats i no s'han esborrat."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "Les pel·lícules d'aquest viatge apareixeran quan torni internet."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "Les pel·lícules i sèries apareixeran aquí quan torni la connexió."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "Les pel·lícules i les sèries tornaran quan es recuperi la connexió."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "Les pel·lícules i els programes de la teva col·lecció de Trakt es troben reunits en aquesta pestanya."),

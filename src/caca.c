@@ -1174,6 +1174,12 @@ int caca_criar(int tipo, long alvo, const char *lista, const char *nome, const c
   return nSlots - 1;
 }
 
+void caca_recarregar(int i) {
+  if (i < 0 || i >= nSlots || slots[i].i.estado == CACA_CARREGANDO) return;
+  pedirLista(&slots[i]);
+  revisao++;
+}
+
 void caca_parar(int i) {
   if (i < 0 || i >= nSlots) return;
   printf("[caca] parou %s\n", slots[i].chave);

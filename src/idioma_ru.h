@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "Ваши значки сохраняются. Чтобы снова их увидеть, включите достижения в разделе Настройки › Аккаунт и сервисы."),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "Эпизоды появляются, когда их перечисляет TMDB или одно из ваших дополнений."),
   T("Os eventos recentes continuam salvos e não foram apagados.", "Недавние события сохранены и не были удалены."),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "Фильмы этого пути появятся, когда вернётся интернет."),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "Фильмы и сериалы появятся, когда вернётся связь."),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "Фильмы и сериалы появятся снова, когда восстановится подключение."),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "Фильмы и сериалы из вашей коллекции Trakt собраны на этой вкладке."),

@@ -9625,6 +9625,7 @@
   T("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e serviços.", "你的徽章已保存。要再次查看，请在设置 › 账户和服务中开启成就。"),
   T("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista.", "当 TMDB 或您的插件之一列出剧集时，剧集就会显示。"),
   T("Os eventos recentes continuam salvos e não foram apagados.", "最近的事件仍保留且未被清除。"),
+  T("Os filmes desta jornada aparecem quando a internet voltar.", "网络恢复后会显示这段旅程的影片。"),
   T("Os filmes e as séries aparecem aqui quando a conexão voltar.", "恢复连接后，影片和剧集会显示在这里。"),
   T("Os filmes e as séries reaparecem quando a conexão voltar.", "网络恢复后，电影和剧集会重新显示。"),
   T("Os filmes e séries da sua coleção no Trakt ficam reunidos nesta aba.", "你的 Trakt 合集中的电影和剧集都汇集在此标签页。"),
