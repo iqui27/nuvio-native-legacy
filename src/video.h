@@ -748,4 +748,9 @@ void video_mv_janela(int slot, int x, int y, int w, int h);
 void video_mv_parar(int slot);
 void video_mv_parar_todos(void);
 int  video_mv_estado(int slot);
+#ifdef NV_DESKTOP_MPV
+// O ultimo quadro do canal enquanto o seguinte abre (O-19).
+int  video_quadro_guardado(void);
+void video_quadro_congelar(void);
+#endif
 #endif

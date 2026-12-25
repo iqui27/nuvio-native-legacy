@@ -26,4 +26,4 @@ unzip -qoj "$DESKTOP_CACHE/SDL2_image-2.8.8-win32-x64.zip" "optional/libwebp*.dl
 cp $CURL/bin/libcurl-x64.dll $MPV_WINDOWS/libmpv-2.dll "$VULKAN_WINDOWS" $P/
 /opt/llvm-mingw/bin/llvm-objdump -p $P/Nuvio.exe | awk '/DLL Name:/{print $3}' | tr '\n' ' '; echo
 desktop_art $P
-D=$W/NuvioTV; mkdir -p $D; rsync -rlt --delete --exclude dados $P/ $D/; ls $D | tr '\n' ' '; echo; echo WIN_OK
+D=$W/${DEST:-NuvioTV}; mkdir -p $D; rsync -rlt --delete --exclude dados $P/ $D/; ls $D | tr '\n' ' '; echo; echo WIN_OK

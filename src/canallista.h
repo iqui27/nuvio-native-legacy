@@ -22,7 +22,16 @@ typedef struct { int tipo, comOk; CatItem item; char origemId[80], origemNome[14
 int  canallista_abrir(void);              // 0 = guia ainda sem lista
 int  canallista_zap(int dir);             // CH+/CH- e segurar CIMA/BAIXO; 0 = use o zap antigo
 int  canallista_recentes(void);
+int  canallista_abrir_em(const char *id); // vindo do guia rapido, na linha dele
 int  canallista_aberta(void);
+// O-24: 1 = CIMA e BAIXO trocam de canal; 0 = guia e controles.
+int  canallista_setas_canal(void);
+void canallista_setas_definir(int trocam);
+void canallista_atalhos_ver(void);        // O-17 a pedido, tambem fora do player
+int  canallista_atalhos_aberto(void);
+// O-19: numero, nome e programa do canal que acabou de abrir.
+void canallista_faixa(void);
+int  canallista_faixa_no_ar(void);
 void canallista_fechar(void);             // sem pedir nada
 int  canallista_evento(const SDL_Event *e);   // 1 = a tecla era dela
 void canallista_passo(float dt, Uint32 agora);

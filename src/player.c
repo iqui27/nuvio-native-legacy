@@ -7099,6 +7099,7 @@ static int avVideoLimpo(void) {
   return aberto && !saindo && !mini && ehCanal() && !visivel && !erroFonte &&
          !faixas_aberta() && !episodios_aberto() && !stream_folha_aberta();
 }
+void player_canal_abriu(void) { if (ehCanal()) esconderControles(); }
 int player_canal_limpo(void) { return avVideoLimpo() && !player_carregando(); }
 static void avGestoAgir(int tecla, int gesto) {
   if (gesto == AV_G_NADA || !avVideoLimpo()) return;
@@ -7110,6 +7111,8 @@ static void avGestoAgir(int tecla, int gesto) {
     else if (!canallista_zap(tecla == AV_T_CIMA ? -1 : 1)) pedZap = tecla == AV_T_CIMA ? -1 : 1;
     return;
   }
+  // "Setas no canal" em Ajustes do Guia (O-24): CIMA e BAIXO trocam de canal.
+  if (tecla != AV_T_OK && canallista_setas_canal()) { avZap(tecla == AV_T_CIMA ? -1 : 1); return; }
   if (tecla == AV_T_BAIXO) { pedGuia = 1; return; }
   // Os controles sobem sempre com o foco no Pausar, e nao onde ficou.
   if (tecla == AV_T_OK) { botaoAV = avFocoPosAnt = 0; avFocoId = AV_B_PAUSA; }
@@ -11656,6 +11659,11 @@ static void avisarTruehd(Uint32 agora) {
 }
 #endif
 
+#ifdef NV_DESKTOP_MPV
+static int canalQuadroParado(void) {
+  return ehCanal() && !mini && !miniGuia && !janAtiva && !saindo && (player_carregando() || erroFonte) && video_quadro_guardado();
+}
+#endif
 void player_desenhar(Uint32 agora) {
   if (!player_visivel()) return;
   // Keep the established reading windows while their island content is hidden.
@@ -11858,6 +11866,9 @@ void player_desenhar(Uint32 agora) {
       // preto nascia transparente e a arte do detalhe/cartao, que continua
       // desenhada por baixo do player, aparecia atras da ilha enquanto ele
       // abria — e a cada troca de fonte/tentativa.
+#ifdef NV_DESKTOP_MPV
+      if (!canalQuadroParado())
+#endif
       gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f,
               aberturaPagina ? pretoDoCruzamento(c)
               : (player_carregando() && !player_id_canal()[0] && !saindo) ? 1.0f : entrada);
@@ -11865,6 +11876,15 @@ void player_desenhar(Uint32 agora) {
       gfx_cor(tela, 0.0f, 0.04f, 0.04f, 0.05f, entrada);
     }
   }
+
+#ifdef NV_DESKTOP_MPV
+  // CANAL ABRINDO: o ultimo quadro escurecido no lugar do preto (O-19).
+  if (canalQuadroParado()) {
+    video_quadro_congelar();
+    gfx_furo(tela);
+    gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f, 0.6f);
+  }
+#endif
 
   // P6c-D e P9b compartilham a arte configurada para Cinema. Cima recolhe
   // o cartao de fonte e Baixo volta a mostrar sua grade.
@@ -11999,7 +12019,9 @@ void player_desenhar(Uint32 agora) {
     pd.texto = i18n("Retomando…");
     pd.semFim = 1; pd.aberta = 1;
     plrilha_pedir(&pd);
-  } else if (player_carregando() && ehCanal() && !(erroFonte && canallista_aberta())) {
+  } else if (player_carregando() && ehCanal() && (erroFonte || canallista_faixa_no_ar())) {
+    // A faixa do nome (O-19) ou o cartao de erro ja dizem o que acontece.
+  } else if (player_carregando() && ehCanal()) {
     // CANAL SINTONIZANDO: a versao COMPACTA, uma linha na propria ilha do
     // relogio (dono, 03/10: "no player do live tv vamos usar a versao compacta
     // do opening source, sendo na mesma linha do relogio, uma linha"). O ponto

@@ -147,6 +147,7 @@ int  guia_pediu_preview(CatItem *it);
 int  guia_pediu_parar_preview(void);
 int  guia_pediu_restaurar(void);
 int  guia_pediu_guia_cheio(void);
+int  guia_pediu_lista(char *id, size_t n);   // ESQUERDA na coluna Agora do guia rapido
 void guia_adotar_canal(const char *id);
 void guia_preview_rect(float *x, float *y, float *w, float *h);
 // O CatItem do canal de um lembrete (e a origem para a busca de fonte): o do

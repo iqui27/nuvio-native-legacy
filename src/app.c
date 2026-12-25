@@ -5442,6 +5442,7 @@ static void tocarCanal(const CatItem *it) {
   }
   aguardandoFonte = 1;
   marco("guia: buscando fontes do canal");
+  if (!canallista_aberta() && !player_mini_no_guia_ativo()) canallista_faixa();
 }
 
 // ---- MINHA NOITE (minhanoite.h) — "Ligou, tocou", pesquisa de mercado 4.1 ----
@@ -7719,6 +7720,7 @@ void app_evento(const SDL_Event *e) {
   if (faixas_aberta()) { faixas_evento(e); return; }
   if (episodios_aberto()) { episodios_evento(e); return; }
   if (stream_folha_aberta()) { stream_folha_evento(e); return; }
+  if (canallista_atalhos_aberto() && canallista_evento(e)) return;
   // O OVERLAY DO GUIA fica acima do player: aberto, ele e quem recebe o D-pad
   // (e o KEYUP do OK longo que marca favorito — por isso esta guarda vem antes
   // do player e nao dentro do switch de telas).
@@ -12842,6 +12844,8 @@ void app_atualizar(float dt, Uint32 agora) {
 
   // A LISTA SOBRE O VIDEO (canallista.h). Espiar e voltar nao contam como troca:
   // o "ultimo canal" so muda quando a pessoa escolhe.
+  { char id[80];
+    if (guia_pediu_lista(id, sizeof id) && player_aberto()) canallista_abrir_em(id); }
   { CanalListaPedido p;
     if (player_aberto() && aguardandoFonte != 2 && canallista_pediu(&p)) {
       char id[80], nome[140], base[600];
@@ -12849,6 +12853,7 @@ void app_atualizar(float dt, Uint32 agora) {
       snprintf(id, sizeof id, "%s", ultCanalId); snprintf(nome, sizeof nome, "%s", ultCanalNome);
       snprintf(base, sizeof base, "%s", ultCanalBase);
       if (!igual) tocarCanal(&p.item);
+      if (p.tipo == CL_P_FICAR) canallista_faixa();
       if (p.tipo != CL_P_FICAR) ultimoCanalDefinir(id, nome, base);
       else {
         if (strcmp(guia_canal_grupo_id(p.origemId), guia_canal_grupo_id(p.item.imdb))) {
@@ -13630,7 +13635,7 @@ static void desenharTelas(Uint32 agora) {
   if (player_visivel()) gfx_hdr_ui = player_ui_hdr();
   CAMADA_SE(player_visivel());
   if (!juntosui_cobre_tela()) player_desenhar(agora);
-  if (player_visivel() && !guia_overlay_aberta()) canallista_desenhar(agora);
+  if ((player_visivel() && !guia_overlay_aberta()) || canallista_atalhos_aberto()) canallista_desenhar(agora);
   mnDesenhar(agora);
   // O overlay do guia vai POR CIMA do player — o video continua atras do fundo
   // a 94%, que e o que diz "a TV nao parou" enquanto se troca de canal.

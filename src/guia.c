@@ -3123,6 +3123,12 @@ void guia_carregar(void) {
 }
 
 // --- estado de tela -------------------------------------------------------------
+static char pedLista[80];   // guia rapido pediu a lista de canais (canallista.h)
+int guia_pediu_lista(char *id, size_t n) {
+  if (!pedLista[0]) return 0;
+  snprintf(id, n, "%s", pedLista); pedLista[0] = 0;
+  return 1;
+}
 static int   aberta, overlay, overlayCheio, overlayTransp, querSair;
 static int   focoLin, focoCol;
 static float rolY, velY;
@@ -4900,7 +4906,11 @@ void guia_evento(const SDL_Event *e) {
       moverLista(k == SDLK_DOWN ? 1 : -1);
       return;
     }
-    if (k == SDLK_LEFT)  { if (janelaDesl > 0) janelaDesl -= G_L_PASSO_MIN; return; }
+    if (k == SDLK_LEFT) {   // na coluna Agora, a lista de canais na mesma linha
+      if (janelaDesl > 0) janelaDesl -= G_L_PASSO_MIN;
+      else if (!e->key.repeat && player_aberto()) { snprintf(pedLista, sizeof pedLista, "%s", guia_id_focado()); overlay = 0; okDesde = 0; }
+      return;
+    }
     if (k == SDLK_RIGHT) { if (janelaDesl < G_L_DESL_MAX) janelaDesl += G_L_PASSO_MIN; return; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
       // Require a fresh press: the opening OK may repeat past the time guard.

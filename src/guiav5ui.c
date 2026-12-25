@@ -1,6 +1,7 @@
 /* Approved Guide v5, native renderer. No network work in drawing. */
 #include "ilha.h"
 #include "guiav5ui.h"
+#include "canallista.h"
 #include "xtream.h"
 #include "perfis.h"
 #include "perfilinfantil.h"
@@ -2351,6 +2352,7 @@ int g5ui_channel_hidden(const char *id,const char *name,const char *group,const 
   if(committed&&!strncmp(id?id:"","xtream:",7)&&(!draft.live||!group_allowed(group?group:"")))return 1;
   return (rules.hide_locked||rules.kids)&&!g5ui_channel_allowed(id,name,group,source);
 }
+void g5ui_liberar_canal(const char *id,const char *source,int segundos){context();g5_grant(&lease,profile,source,id,time(NULL),segundos,1);}
 int g5ui_check_channel(const CatItem *item){
   context();
   char group[96]="";guia_info_canal(item->imdb,NULL,NULL,group,sizeof group);
@@ -2993,9 +2995,11 @@ static void gv_aj_target(int id,GfxRect r){
 }
 static const int gv_aj_ids[]={1936,1940,1944,1945,1947,1948,1949,1937,1938,1939,1959};
 static const char *gv_aj_title(int sub){
+  if(sub==1962)return i18n("Setas no canal");
   return i18n(sub==1944?"Quando iniciar a prévia":sub==1947?"Alcance do guia":sub==1937?"Gerenciar fontes":sub==1949?"Saúde do EPG":"Opções da grade");
 }
 static int gv_aj_selected(int sub){
+  if(sub==1962)return canallista_setas_canal()?1964:1963;
   return sub==1944?(ajustes_guia_previa_destacar()?1943:1944):sub==1947?(ajustes_guia_dias()==7?1958:ajustes_guia_dias()==3?1947:1946):sub==1937?1955:1975;
 }
 static void gd_folha_troca_iniciar(const char *ant);
@@ -4142,7 +4146,11 @@ static int gv_activate(void){
       if(focus==1936){gv_voltar();return 1;}
       if(!gv_aj_sub&&focus==1937){sources_options=0;g5ui_open("fontes-gerenciar");return 1;}
       if(!gv_aj_sub&&focus==1949&&layout_tv_ativo()){gv_go("epg-saude");focus=1970;return 1;}
-      if(!gv_aj_sub&&(focus==1944||focus==1947||focus==1949)){gv_aj_open(focus);return 1;}
+      if(!gv_aj_sub&&(focus==1944||focus==1947||focus==1949||focus==1962)){gv_aj_open(focus);return 1;}
+      if(gv_aj_sub==1962){
+        if(focus==1965)canallista_atalhos_ver();else canallista_setas_definir(focus==1964);
+        return 1;
+      }
       if(gv_aj_sub==1937||gv_aj_sub==1949){
         if(focus>=1985&&focus<1991){
           if(gv_aj_sub==1937){guia_fonte_alternar(gv_aj_source_off+focus-1985);gv_snap_force=1;}
@@ -4360,7 +4368,9 @@ static void gv_ajustes_move(SDL_Keycode k){
 #endif
   int ids[16],n=0;
   int tv=layout_tv_ativo();   /* a Ilha nao tem disco de fechar: Voltar fecha */
-  if(!gv_aj_sub){n=(int)(sizeof gv_aj_ids/sizeof *gv_aj_ids)-tv;memcpy(ids,gv_aj_ids+tv,(size_t)n*sizeof *ids);}
+  if(!gv_aj_sub){n=(int)(sizeof gv_aj_ids/sizeof *gv_aj_ids)-tv;memcpy(ids,gv_aj_ids+tv,(size_t)n*sizeof *ids);
+    if(tv){memmove(ids+6,ids+5,(size_t)(n-5)*sizeof *ids);ids[5]=1962;n++;}   /* so a folha da TV tem a linha */
+  }else if(gv_aj_sub==1962){ids[n++]=1963;ids[n++]=1964;ids[n++]=1965;}
   else{
     if(!tv)ids[n++]=1936;
     if(gv_aj_sub==1944||gv_aj_sub==1947){

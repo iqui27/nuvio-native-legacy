@@ -38,6 +38,8 @@ const char *g5ui_play_alvo(void);
 int g5ui_play_recomecar(void);
 int g5ui_channel_allowed(const char *id, const char *name, const char *group, const char *source);
 int g5ui_check_channel(const CatItem *item);
+// PIN ja conferido pela lista do player (O-25): libera so este canal por `segundos`.
+void g5ui_liberar_canal(const char *id,const char *source,int segundos);
 int g5ui_channel_hidden(const char *id,const char *name,const char *group,const char *source);
 int g5ui_live(const char *id, char *url, size_t cap);
 int g5ui_multiview_channel(CatItem *item);

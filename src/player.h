@@ -333,6 +333,7 @@ const char *player_id_canal(void);
 int  player_canal_atraso_s(void);
 int  player_canal_recusa(void);
 int  player_canal_limpo(void);
+void player_canal_abriu(void);   // canal novo: a faixa do nome (canallista.h) no lugar dos controles
 // Original resource type, including live-event add-ons using sport/sports.
 const char *player_tipo_canal(void);
 // Marca a sessao como CANAL com o item inteiro de quem abriu — usada pelo

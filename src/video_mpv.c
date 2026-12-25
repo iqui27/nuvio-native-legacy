@@ -312,8 +312,18 @@ void video_bombear(void) {
 
 // Composite behind the completed, premultiplied UI using destination alpha.
 // Requires desktop GL 2.1 compatibility and an RGBA drawable, on the SDL thread.
+// O ULTIMO QUADRO FICA na troca de canal (O-19): a textura dele continua viva e e
+// recomposta enquanto o canal novo abre. So vale se foi desenhada ha pouco: a
+// imagem de um filme fechado ha uma hora nao volta.
+static int congelar;
+static Uint32 quadroEm;
+static struct { int x, y, w, h; float u0, v0, u1, v1; } quadroCaixa;
+int video_quadro_guardado(void) { return renderer && texture && quadroEm && SDL_GetTicks() - quadroEm < 1500u; }
+void video_quadro_congelar(void) { congelar = 1; }
 int video_desktop_render(int drawableW, int drawableH) {
-  if (!renderer || !active || !ready || dw <= 0 || dh <= 0 || drawableW <= 0 || drawableH <= 0) return 0;
+  int parado = congelar && !(active && ready) && video_quadro_guardado();
+  congelar = 0;
+  if (drawableW <= 0 || drawableH <= 0 || (!parado && (!renderer || !active || !ready || dw <= 0 || dh <= 0))) return 0;
   GLint oldFbo, oldProgram, oldActive;
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &oldFbo);
   glGetIntegerv(GL_CURRENT_PROGRAM, &oldProgram);
@@ -332,14 +342,16 @@ int video_desktop_render(int drawableW, int drawableH) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  if (w != texW || h != texH) {
+  if (!parado && (w != texW || h != texH)) {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     texW = w; texH = h;
   }
+  int ok = parado;
+  if (!parado) {
   if (!framebuffer) genFramebuffer(1, &framebuffer);
   bindFramebuffer(GL_FRAMEBUFFER, framebuffer);
   attachTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
-  int ok = checkFramebuffer(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  ok = checkFramebuffer(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
   if (ok) {
     mpv_opengl_fbo fbo = {(int)framebuffer, w, h, GL_RGBA8};
     int flip = 1, block = 0;
@@ -351,6 +363,7 @@ int video_desktop_render(int drawableW, int drawableH) {
     mpvEstadoLimpo();
     mpv_render_context_update(renderer);
     ok = check(mpv_render_context_render(renderer, params));
+  }
   }
   bindFramebuffer(GL_FRAMEBUFFER, (GLuint)oldFbo);
   useProgram(0); activeTexture(GL_TEXTURE0);
@@ -368,12 +381,18 @@ int video_desktop_render(int drawableW, int drawableH) {
   float y0 = sh > 0 && height > 0 ? (float)sy / height : 0;
   float x1 = sw > 0 && width > 0 ? (float)(sx + sw) / width : 1;
   float y1 = sh > 0 && height > 0 ? (float)(sy + sh) / height : 1;
+  int qx = dx, qy = dy, qw = dw, qh = dh;
+  if (parado) { qx = quadroCaixa.x; qy = quadroCaixa.y; qw = quadroCaixa.w; qh = quadroCaixa.h;
+    x0 = quadroCaixa.u0; y0 = quadroCaixa.v0; x1 = quadroCaixa.u1; y1 = quadroCaixa.v1; }
+  else if (ok) { quadroCaixa.x = dx; quadroCaixa.y = dy; quadroCaixa.w = dw; quadroCaixa.h = dh;
+    quadroCaixa.u0 = x0; quadroCaixa.v0 = y0; quadroCaixa.u1 = x1; quadroCaixa.v1 = y1; }
   if (ok) {
+    quadroEm = SDL_GetTicks() | 1u;
     glBegin(GL_QUADS);
-    glTexCoord2f(x0, 1-y0); glVertex2i(dx, dy);
-    glTexCoord2f(x1, 1-y0); glVertex2i(dx+dw, dy);
-    glTexCoord2f(x1, 1-y1); glVertex2i(dx+dw, dy+dh);
-    glTexCoord2f(x0, 1-y1); glVertex2i(dx, dy+dh);
+    glTexCoord2f(x0, 1-y0); glVertex2i(qx, qy);
+    glTexCoord2f(x1, 1-y0); glVertex2i(qx+qw, qy);
+    glTexCoord2f(x1, 1-y1); glVertex2i(qx+qw, qy+qh);
+    glTexCoord2f(x0, 1-y1); glVertex2i(qx, qy+qh);
     glEnd();
   }
   glMatrixMode(GL_TEXTURE); glPopMatrix();

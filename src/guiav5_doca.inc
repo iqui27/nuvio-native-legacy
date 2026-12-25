@@ -2396,6 +2396,14 @@ static void gd_ajustes_folha(void){
   const char *lig=i18n("Ligado"),*des=i18n("Desligado");
   int sub=gv_aj_sub,sel=sub?gv_aj_selected(sub):0;
   gd_texto_inter=1;
+  if(sub==1962){
+    static const char *const ic[]={"aj_layout-grid","aj_chevrons-up-down","aj_gamepad-2"};
+    static const char *const ro[]={"Guia e controles","Mudar de canal","Ver os atalhos"};
+    static const char *const de[]={"Para baixo abre o guia, para cima mostra os controles","Para baixo vai ao próximo, para cima ao anterior","Mostra o que cada tecla faz no canal"};
+    gd_folha_corpo_w(640,116+3*76-12+28-31,gv_aj_title(sub));
+    for(int i=0;i<3;i++)y+=gd_linha_passo(1963+i,1963+i==sel?"aj_check":ic[i],i18n(ro[i]),i18n(de[i]),NULL,x,y,w);
+    gd_folha_fim();gd_texto_inter=0;return;
+  }
   if(sub==1944||sub==1947){
     int n=sub==1944?2:3;
     static const int ids[2][3]={{1943,1944,0},{1946,1947,1958}};
@@ -2408,14 +2416,15 @@ static void gd_ajustes_folha(void){
     for(int i=0;i<n;i++){int id=ids[sub==1947][i];y+=gd_linha_passo(id,id==sel?"aj_check":NULL,i18n(rot[sub==1947][i]),NULL,NULL,x,y,w);}
     gd_folha_fim();gd_texto_inter=0;return;
   }
-  gd_folha_corpo_w(640,821,i18n("Mais opções da grade"));
+  gd_folha_corpo_w(640,897,i18n("Mais opções da grade"));
   gd_grupo(i18n("Prévia"),x,y);y+=31;
   y+=gd_linha_passo(1940,"aj_tv-minimal-play",i18n("Prévia ao vivo no guia"),NULL,guia_preview_ligado()?lig:des,x,y,w);
   y+=gd_linha_passo(1944,"aj_play",i18n("Quando iniciar a prévia"),NULL,i18n(ajustes_guia_previa_destacar()?"Ao destacar":"Ao selecionar"),x,y,w);
   y+=gd_linha_passo(1945,"aj_volume-2",i18n("Prévia sem som"),NULL,ajustes_guia_previa_sem_som()?lig:des,x,y,w)+12;
   gd_grupo(i18n("Aparência"),x,y);y+=31;
   y+=gd_linha_passo(1947,"aj_calendar-days",i18n("Alcance do guia"),i18n("Menos dias usam menos memória."),i18n(ajustes_guia_dias()==7?"7 dias":ajustes_guia_dias()==3?"Três dias":"Um dia"),x,y,w);
-  y+=gd_linha_passo(1948,"aj_palette",i18n("Interface de vidro"),NULL,ajustes_vidro()?lig:des,x,y,w)+12;
+  y+=gd_linha_passo(1948,"aj_palette",i18n("Interface de vidro"),NULL,ajustes_vidro()?lig:des,x,y,w);
+  y+=gd_linha_passo(1962,"aj_chevrons-up-down",i18n("Setas no canal"),i18n("Para cima e para baixo enquanto você assiste"),i18n(canallista_setas_canal()?"Mudar de canal":"Guia e controles"),x,y,w)+12;
   gd_grupo(i18n("Guia"),x,y);y+=31;
   y+=gd_linha_passo(1949,"aj_calendar",i18n("Saúde do EPG"),NULL,gd_seta,x,y,w);
   y+=gd_linha_passo(1937,"aj_settings-2",i18n("Gerenciar fontes"),NULL,gd_seta,x,y,w);
