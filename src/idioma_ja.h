@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "ポスターの幅を変えずに、行と行の縦の間隔を調整します。"),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "離れた場所からプロフィールを選びやすいようにアバターの大きさを調整します。"),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "同時接続数は、チャンネル配信元との契約上限に合わせてください。"),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "このテレビに保存しました。"),
   T("Ajustes", "設定"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "設定  ·  ホームの行  ·  行数の上限"),

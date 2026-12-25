@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "اضبط المسافة الرأسية بين الصفوف دون تغيير عرض الملصقات."),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "اضبط حجم الصور الرمزية لتسهيل اختيار الملف من بعيد."),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "اضبط عدد الاتصالات على الحد المتعاقد عليه مع مزود القنوات."),
+  T("Ajuste salvo", "Saved"),
   T("Ajuste salvo nesta TV.", "حُفظ الإعداد على هذا التلفاز."),
   T("Ajustes", "الإعدادات"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "الإعدادات  ·  صفوف الرئيسية  ·  حد الصفوف"),

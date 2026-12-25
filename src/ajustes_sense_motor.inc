@@ -103,8 +103,15 @@ static int seNoIdioma(int op) {
   for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == op) return visivelSemMaisDep(i, 1) && !foraDestaPlataforma(op);
   return 0;
 }
+static int seDesligado(const char *s) { return !strcmp(s, "Desligado") || !strcmp(s, "Desligada") || !strcmp(s, "Não") || !strcmp(s, "Nenhum") || !strcmp(s, "Nenhuma") || !strcmp(s, "Ocultar") || !strcmp(s, "Reduzidas") || !strcmp(s, "Mínimos"); }
+static int seLigaDesliga(int op) {
+  int k;
+  if (ehInterruptor(op)) return 1;
+  for (k = 0; OPCOES[op].tipo == OP_ESCOLHA && OPCOES[op].valores && k < OPCOES[op].n; k++) if (OPCOES[op].valores[k] && seDesligado(OPCOES[op].valores[k])) return 1;
+  return 0;
+}
 // As melhores opcoes para as palavras da frase; `cobre` = quanto da frase a primeira explica.
-static int seProcurar(const char *f, SeCand *out, int max, float *cobre) {
+static int seProcurar(const char *f, int verbo, SeCand *out, int max, float *cobre) {
   const char *w[12];
   size_t nw[12];
   float peso[12], soma = 0;
@@ -157,6 +164,7 @@ static int seProcurar(const char *f, SeCand *out, int max, float *cobre) {
     if (s <= 0) continue;
     s *= 1.0f + 0.60f * (float)tit / (float)palavras;   // o nome curto que casa inteiro passa na frente
     if (op == AJ_QUALIDADE || op == AJ_LEG_LINGUA || op == AJ_AUD_LINGUA || op == AJ_TEMA || op == AJ_HOME_LAYOUT || op == AJ_ANIM) s *= 1.12f;   // dito sem mais nada, e destes que se fala
+    if (verbo == SV_LIGAR || verbo == SV_DESLIGAR) s *= seLigaDesliga(op) ? 1.25f : OPCOES[op].tipo == OP_NUMERO || OPCOES[op].tipo == OP_ACAO ? 0.80f : 1;   // liga e desliga pedem o que liga e desliga
     for (k = total < max ? total++ : max; k > 0 && out[k - 1].pt < s; k--) if (k < max) out[k] = out[k - 1];
     if (k < max) out[k] = (SeCand){ (short)op, s, tit };
   }
@@ -196,7 +204,6 @@ static int seValorDito(const char *f, int op) {   // o valor escrito na frase, o
   }
   return melhor;
 }
-static int seDesligado(const char *s) { return !strcmp(s, "Desligado") || !strcmp(s, "Desligada") || !strcmp(s, "Não") || !strcmp(s, "Nenhum") || !strcmp(s, "Nenhuma") || !strcmp(s, "Ocultar") || !strcmp(s, "Reduzidas") || !strcmp(s, "Mínimos"); }
 static int seNovoValor(const char *f, int op, int verbo) {   // -1 = a frase nao diz para onde
   int dito = seValorDito(f, op), k, n;
   char b[160];
@@ -280,7 +287,7 @@ static void seEntender(const char *frase) {
     }
     seReceita(i); if (seR.n) return;
   }
-  n = seProcurar(f, c, SE_OPS, &cobre);
+  n = seProcurar(f, verbo, c, SE_OPS, &cobre);
   if (!n || cobre < 0.30f) {   // nada que explique a frase: no maximo os parecidos
     seR.tipo = SE_NADA;
     for (i = 0; i < n && i < 3 && c[i].tit; i++) seR.ops[seR.n++] = c[i].op;

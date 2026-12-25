@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "Atur jarak vertikal antarbaris tanpa mengubah lebar poster."),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "Atur ukuran avatar agar profil mudah dipilih dari jauh."),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "Sesuaikan jumlah koneksi dengan batas paket dari penyedia saluranmu."),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "Pengaturan disimpan di TV ini."),
   T("Ajustes", "Pengaturan"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "Pengaturan  ·  Baris Beranda  ·  Batas baris"),

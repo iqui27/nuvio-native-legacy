@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "Reguliuokite vertikalų tarpą tarp eilių nekeisdami plakatų pločio."),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "Reguliuokite avatarų dydį, kad profilį būtų lengviau rinktis iš toli."),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "Ryšių skaičių priderinkite prie kanalų teikėjo plano ribos."),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "Nustatymas išsaugotas šiame televizoriuje."),
   T("Ajustes", "Nustatymai"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "Nustatymai  ·  Pradžios eilutės  ·  Eilučių riba"),

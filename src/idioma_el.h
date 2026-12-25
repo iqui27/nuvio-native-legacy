@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "Ρύθμισε το κάθετο κενό μεταξύ σειρών χωρίς να αλλάξει το πλάτος των αφισών."),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "Ρύθμισε το μέγεθος των avatar για εύκολη επιλογή προφίλ από μακριά."),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "Ταίριαξε τις συνδέσεις με το όριο της συνδρομής στον πάροχο καναλιών."),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "Η ρύθμιση αποθηκεύτηκε σε αυτή την τηλεόραση."),
   T("Ajustes", "Ρυθμίσεις"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "Ρυθμίσεις  ·  Σειρές Αρχικής  ·  Όριο σειρών"),

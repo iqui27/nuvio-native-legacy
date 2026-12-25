@@ -27,6 +27,8 @@ int main(void) {
   int v[AJ_N];
   assert(mkdtemp(dir)); assert(setenv("NUVIO_DADOS", dir, 1) == 0);
   dados_iniciar(dir); player_dir(dir); ajustes_dir(dir); ajustes_iniciar(); montarTela();
+  for (int av = 0; av < 2; av++) {   // com e sem as opcoes avancadas a mostra
+  valor[AJ_AVANCADAS] = !av; montarTela();
   // Ligar, desligar e valores.
   ajuste("liga o modo noite", AJ_MODO_NOITE, 0, 1);
   ajuste("Ativar modo noturno à noite", AJ_MODO_NOITE, 0, 1);
@@ -42,6 +44,8 @@ int main(void) {
   ajuste("desliga as animações", AJ_ANIM, 0, 1);
   ajuste("relógio 12 horas", AJ_RELOGIO_12H, 0, 1);
   ajuste("desliga o próximo episódio automático", AJ_PROXIMO_AUTO, 0, 1);
+  ajuste("ativa o próximo episódio automático", AJ_PROXIMO_AUTO, 1, 0);
+  }
   // Perguntar nao muda.
   ajuste("o que é a tela de descanso?", AJ_ESMAECER, -1, 0);
   ajuste("onde fica o modo noite", AJ_MODO_NOITE, -1, 0);

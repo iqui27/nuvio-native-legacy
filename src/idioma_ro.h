@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "Reglează spațiul vertical dintre rânduri fără să schimbi lățimea afișelor."),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "Reglează mărimea avatarurilor ca să alegi mai ușor profilul de la distanță."),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "Potrivește numărul de conexiuni cu limita din abonamentul de la furnizorul de canale."),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "Setare salvată pe acest televizor."),
   T("Ajustes", "Setări"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "Setări  ·  Rânduri Acasă  ·  Limită de rânduri"),

@@ -144,8 +144,10 @@ static inline float acPasso(TfCena *c, float x, float y, float w, int num, const
 }
 // O interruptor: a mesma forma da linha dos Ajustes.
 static inline void acChaveDes(GfxRect r, int p, float a) {
-  gfx_cor(r, 0.5f, 1, 1, 1, (p ? 0.38f : 0.16f) * a);
-  gfx_cor((GfxRect){ r.x + (p ? 26.0f : 4.0f), r.y + 4, 22, 22 }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), (p ? 1.0f : 0.45f) * a);
+  int on = p & 1, claro = p & 2 && !ajustes_foco_acento();   // 2 = sobre a placa branca do foco
+  if (claro) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_AJ_FOCO_TINTA), (on ? 0.88f : 0.30f) * a);
+  else gfx_cor(r, 0.5f, 1, 1, 1, (on ? 0.38f : 0.16f) * a);
+  gfx_cor((GfxRect){ r.x + (on ? 26.0f : 4.0f), r.y + 4, 22, 22 }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), (on || claro ? 1.0f : 0.45f) * a);
 }
 // O codigo em caixas (svODf). `venc` = nao vale mais.
 static inline void acCaixaDes(GfxRect r, int p, float a) {

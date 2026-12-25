@@ -1857,6 +1857,7 @@
   { "Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "Adjust the vertical space between rows without changing the poster width." },
   { "Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "Adjust the avatar size to make picking a profile easier from a distance." },
   { "Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "Match the number of connections to the limit in your channel provider's plan." },
+  { "Ajuste salvo", "Saved" },
   { "Ajuste salvo nesta TV.", "Setting saved on this TV." },
   { "Ajustes", "Settings" },
   { "Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "Settings  ·  Home rows  ·  Row limit" },

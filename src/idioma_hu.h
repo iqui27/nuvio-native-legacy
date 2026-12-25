@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "Állítsd a sorok közti függőleges teret a poszterek szélessége nélkül."),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "Állítsd az avatarok méretét, hogy messziről is könnyebb legyen profilt választani."),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "Igazítsd a kapcsolatok számát a csatornaszolgáltatód előfizetési korlátjához."),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "A beállítás ezen a tévén mentve."),
   T("Ajustes", "Beállítások"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "Beállítások  ·  Főoldali sorok  ·  Sorkorlát"),

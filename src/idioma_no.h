@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "Juster avstanden mellom radene uten å endre plakatbredden."),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "Juster størrelsen på avatarene så det er lettere å velge profil på avstand."),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "Tilpass antall tilkoblinger til grensen hos kanalleverandøren."),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "Innstillingen er lagret på denne TV-en."),
   T("Ajustes", "Innstillinger"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "Innstillinger  ·  Rader på Hjem  ·  Radgrense"),

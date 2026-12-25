@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "调整行与行的垂直间距，不改变海报宽度。"),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "调整头像大小，方便远距离选择个人资料。"),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "将连接数设为与频道提供商套餐上限一致。"),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "设置已保存在这台电视上。"),
   T("Ajustes", "设置"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "设置  ·  主页行  ·  行数上限"),

@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "Afiş genişliğini değiştirmeden satırlar arasındaki dikey boşluğu ayarla."),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "Uzaktan profil seçmeyi kolaylaştırmak için avatar boyutunu ayarla."),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "Bağlantı sayısını kanal sağlayıcındaki sözleşme sınırına göre ayarla."),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "Ayar bu televizyona kaydedildi."),
   T("Ajustes", "Ayarlar"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "Ayarlar  ·  Ana ekran satırları  ·  Satır sınırı"),

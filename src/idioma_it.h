@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "Regola lo spazio verticale tra le righe senza cambiare la larghezza delle locandine."),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "Regola la dimensione degli avatar per scegliere meglio il profilo da lontano."),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "Adegua le connessioni al limite previsto dal tuo provider di canali."),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "Impostazione salvata su questa TV."),
   T("Ajustes", "Impostazioni"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "Impostazioni  ·  Righe della Home  ·  Limite di righe"),

@@ -341,9 +341,10 @@ static void psAjudaDesenhar(GfxRect b, float a) {
     GfxRect r = { b.x + 28.0f, y + 70.0f * (float)k, 420.0f, 64.0f };
     if (PS_DUVIDAS[i].de != psAjuda) continue;
     R2Foco *fo = r2FocoDe(R2F_DUV + i, i == psDuv);
-    if (fo) { r2Erguer(r, fo); r2PlacaDesenhar(r, a * r2FocoV(fo)); }
+    if (fo) { r2Erguer(r, fo); r2PlacaDesenhar(r, a * r2FocoV(fo)); r2Tinta = r2TintaDe(r2FocoV(fo)); }
     r2Rotulo(i18n(PS_DUVIDAS[i].q), i == psDuv, r.x + 22.0f, r.y + 32.0f, r.w - 40.0f, (i == psDuv ? 1.0f : 0.82f) * a);
     if (fo) gfx_sem_transformar();
+    r2Tinta = 0;
     k++;
   }
   r2CascE = r2Casc; r2CascDy = NV_MV_ENTRA_Y * (float)r2CascDir;
@@ -397,9 +398,10 @@ static void psDesenhar(GfxRect b, float viva, float a) {
       r2Erguer(r, fo);
       if (t == PS_CARTAO) {
         gfx_rect((GfxRect){ r.x - 20, r.y + 4, r.w + 40, r.h + 34 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.4f * perto);
-      } else if (t != PS_BOTAO) r2PlacaDesenhar(r, perto);
+      } else if (t != PS_BOTAO) { r2PlacaDesenhar(r, perto); r2Tinta = r2TintaDe(perto); }
     }
     psDesenharItem(&al[i], r, perto, la);
+    r2Tinta = 0;
     if (fo) gfx_sem_transformar();
     if (psFocavel(&al[i]) && triNavPonteiroLivre() && some >= 1) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, b.y, b.y + b.h, psPontFoco, NULL, i, 0);
   }

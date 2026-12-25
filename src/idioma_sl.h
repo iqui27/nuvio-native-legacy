@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "Prilagodite navpični razmik med vrsticami, ne da bi spremenili širino plakatov."),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "Prilagodite velikost avatarjev, da profil od daleč lažje izberete."),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "Število povezav prilagodite omejitvi pri ponudniku kanalov."),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "Nastavitev shranjena na tem televizorju."),
   T("Ajustes", "Nastavitve"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "Nastavitve  ·  Vrstice domačega zaslona  ·  Omejitev vrstic"),

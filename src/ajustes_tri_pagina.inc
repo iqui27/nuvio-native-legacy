@@ -2045,13 +2045,14 @@ static float pgRampa(float v, float alvo, float dt, float ms) {
 // A tecla presa: a troca chega antes de a anterior completar isto. Enquanto dura,
 // so o foco e o titulo respondem; o resto espera o foco parar.
 #define PG_SEGURA_S 0.20f
-static float pgEspera(int segura) { return segura ? 0.16f : 0.03f; }   // solta, dois quadros: a linha acende antes de o texto ser montado, e titulo e corpo trocam juntos
+static float pgEspera(int segura) { return r2Vale() ? 0.140f : segura ? 0.16f : 0.03f; }   // solta, dois quadros: a linha acende antes de o texto ser montado, e titulo e corpo trocam juntos
 static float pgMola(float *v, float x, float alvo, float dt, float w) {
   x = anim_mola2(v, x, alvo, dt, w);
   if (fabsf(x - alvo) < 0.003f && fabsf(*v) < 0.06f) { x = alvo; *v = 0; }
   return x;
 }
 static void pgLugarInsp(void) { pgPend = 0; pgSegura = 0; pgMontarInsp(); }
+static int r2EsperaAgora(void), r2Nivel(void);
 static void pgAtualizar(float dt) {
   int pgSujo0 = pgSujo, red = ajustes_animacoes_reduzidas(), dest = r2Vale() || triProfundidade() > 0 || (uxEditor == 1 && uxOp >= 0 && triIlha == TRI_LISTA);
   pgQuadros++;
@@ -2079,7 +2080,8 @@ static void pgAtualizar(float dt) {
           pgAntRol = pgRol; pgAntResto = pgResto; pgAntRestoA = pgRestoA;
         }
         pgVistaChave = pgVMont; pgRolSolta = 1; pgPend = 0; pgSegura = 0; pgFocoT = c0 ? 0 : 1;
-      } else if (k != kViu) { pgSegura = !red && pgFocoT < PG_SEGURA_S; pgFocoT = 0; pgPend = 1; }
+        if (r2Vale() && c0 && !r2Nivel() && r2EsperaAgora()) pgPend = 1;   // a raiz: o Inspetor troca junto com a coluna do meio
+      } else if (k != kViu) { pgSegura = !red && !r2Vale() && pgFocoT < PG_SEGURA_S; pgFocoT = 0; pgPend = 1; }
       kViu = k;
       if (pgV.n) pgTitPor(&pgTitI, pgV.l[pgV.foco].rot, pgV.est21, pgSegura);
       if (!pgPend || !pgI.chave || red) pgLugarInsp();

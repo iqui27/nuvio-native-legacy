@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "Нагласете разстоянието между редовете, без да променяте ширината на плакатите."),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "Нагласете размера на аватарите, за да се избира профил по-лесно отдалеч."),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "Съобразете връзките с лимита на плана при доставчика на канали."),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "Настройката е запазена на този телевизор."),
   T("Ajustes", "Настройки"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "Настройки  ·  Редове на началото  ·  Лимит на редовете"),

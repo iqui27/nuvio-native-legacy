@@ -14033,6 +14033,10 @@ void ajustes_atualizar(float dt, Uint32 agora) {
                                    .texto = dito, .ms = 4500u, .comHora = 1 });
     uxAviso[0] = 0;
   }
+  if (uxAviso[0] && r2Ativo() && !strcmp(uxAviso, "Ajuste salvo nesta TV.")) {   // a Ilha abre, diz e fecha; mudar de novo so renova o tempo
+    ilha_avisar_ex(&(IlhaAvisoEx){ .chave = "ajustes-salvo", .tipo = ILHA_OK, .icone = "aj_check", .texto = i18n("Ajuste salvo"), .ms = 1800u, .comHora = 1 });
+    uxAviso[0] = 0;
+  }
   if (uxAviso[0] && SDL_TICKS_PASSED(agora, uxAvisoAte)) uxAviso[0] = 0;
   montarTela();
   valor[AJ_PERFIL_PESQ] = recomenda_pesquisavel() ? 0 : 1;   // V_LIGA: 0 = Ligado

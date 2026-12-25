@@ -276,7 +276,7 @@ static inline int tfPronto(const Folha *f) { return f->aberta && f->p5.estado !=
 // SUBIR COM O FOCO (docs/motion): nas paginas dos Ajustes o proprio item cresce e ganha a
 // luz; nada desliza entre eles. Ele chega 9 px do lado de onde veio a seta.
 static inline float tfCresce(GfxRect r, float v) {   // 1,06 num botao; numa linha larga, poucos pixels de cada lado
-  return 1.0f + fminf(NV_MV_FOCO_BOTAO - 1.0f, 14.0f / fmaxf(fmaxf(r.w, r.h), 1)) * v;
+  return 1.0f + (r.w > 300 && r.h < 160 ? 0.02f : fminf(NV_MV_FOCO_BOTAO - 1.0f, 14.0f / fmaxf(fmaxf(r.w, r.h), 1))) * v;
 }
 static inline void tfTocar(Folha *f) { if (!tfReduz()) { f->toque.x = NV_MV_TOQUE_ESC; f->toque.v = -0.6f; } f->toque.alvo = 1; }
 static inline void tfSubir(Folha *f, const TfCena *c, float dt, int red) {
@@ -312,7 +312,7 @@ static inline void tfSubir(Folha *f, const TfCena *c, float dt, int red) {
 // O item da luz `i` sob a transformacao dele: conteudo e luz sobem juntos.
 static inline void tfErguer(const Folha *f, int i, float x0, float y0) {
   GfxRect r = f->luz[i].r;
-  float e = tfCresce(r, f->luz[i].m.x) * (f->luz[i].m.alvo > 0.5f && f->toque.w > 0 ? 1 - (1 - f->toque.x) * fminf(1, 260.0f / r.w) : 1);
+  float e = tfCresce(r, f->luz[i].m.x) * (f->luz[i].m.alvo > 0.5f && f->toque.w > 0 ? 1 - (1 - f->toque.x) * (r.w > 300 ? 0.571f : 1) : 1);
   gfx_transformar(x0 + r.x + r.w * 0.5f, y0 + r.y + r.h * 0.5f, e, f->luz[i].vx.x, f->luz[i].vy.x - NV_MV_FOCO_LIFT * f->luz[i].m.x);
 }
 // A rolagem e as luzes do foco, na folha e no painel.
@@ -384,7 +384,8 @@ static inline void tfFocoDesenhar(int tipo, GfxRect r, float raio, float a) {
       gfx_sombra_caixa_sob(r, raio, 0, 12, 28, NV_C_FLOW00_SHADOW, a);
       tfCorR(r, raio, NV_C_SOLID_ROW_FOCUS, a); break;
     case TFF_BRANCO: gfx_sombra_caixa_sob(r, raio, 0, 8, 24, NV_C_FLOW00_SHADOW, 0.6f * a); fluxo00_papel(r, raio, a); break;
-    case TFF_PLACA:
+    case TFF_PLACA:   // branco e foco; com o foco colorido, a placa da cor
+      if (!ajustes_foco_acento()) { gfx_sombra_caixa_sob(r, raio, 0, 10, 24, NV_C_FLOW00_SHADOW, 0.55f * a); fluxo00_papel(r, raio, a); break; }
       gfx_rect((GfxRect){ r.x - 10, r.y + 2, r.w + 20, r.h + 18 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.28f * a);
       if (ajustes_foco_acento() && gfx_foco_placa(r, raio / r.h, 1, a)) break;
       gfx_cor(r, raio / r.h, 1, 1, 1, 0.16f * a);
@@ -418,7 +419,7 @@ static inline float tfClara(const Folha *f, float x, float y) {
   float v = 0;
   for (int i = 0; i < TF_LUZES; i++) {
     GfxRect r = f->luz[i].r;
-    if ((f->luz[i].tipo == TFF_BRANCO || f->luz[i].tipo == TFF_TECLA) && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
+    if ((f->luz[i].tipo == TFF_BRANCO || f->luz[i].tipo == TFF_TECLA || (f->luz[i].tipo == TFF_PLACA && !ajustes_foco_acento())) && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
       v = fmaxf(v, f->luz[i].v);
   }
   return v;
@@ -441,7 +442,7 @@ static inline void tfCenaDesenhar(const Folha *f, const TfCena *c, float x0, flo
       a = cheio * e; if (m->t != TFC_ROLA) r.y += NV_MV_ENTRA_Y * (1 - e);
     }
     float k = GFX_TOK_A(m->cor) * m->a * a, tom[3] = { GFX_TOK_RGB(m->cor) };
-    int vira = vivo && !c->luzPropria && (m->t == TFC_TX || m->t == TFC_IC) && (m->cor == NV_C_GLASS_FG || m->cor == NV_C_OSK_FOCUS_INK);
+    int vira = vivo && !c->luzPropria && (m->t == TFC_TX || m->t == TFC_IC) && ((m->cor >> 8) == (NV_C_GLASS_FG >> 8) || m->cor == NV_C_OSK_FOCUS_INK);   // os claros apagados tambem viram tinta
     if (vira) {
       float ic = m->t == TFC_IC ? 0.5f : 0, u = modal21_tinta(tfClara(f, m->r.x + m->r.w * ic, m->r.y + m->r.h * ic));
       const float de[3] = { GFX_TOK_RGB(NV_C_GLASS_FG) }, ate[3] = { GFX_TOK_RGB(NV_C_OSK_FOCUS_INK) };

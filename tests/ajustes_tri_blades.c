@@ -67,7 +67,7 @@ static void placa(void) {
     R2Foco *f;
     memset(r2Focos, 0, sizeof r2Focos); r2FDx = 0; r2FDy = 1; r2FocoAgora = 0;
     f = r2FocoDe(7, 1);
-    assert(f && f->vy.x == -NV_MV_FOCO_VEM && f->m.x < 0.01f);
+    assert(f && f->vy.x == -7.0f && f->m.x < 0.01f);
     for (int i = 0; i < hz; i++) {
       r2FocosPasso(dt, 0); r2FocoDe(7, 1);
       if (f->m.x > pico) pico = f->m.x;
@@ -136,9 +136,21 @@ static void viagem(void) {
     for (int i = 0; i < hz && r2GeoViva(); i++) { float p = r2Geo; ajustes_atualizar(dt, 0); assert(r2Geo <= p && r2Geo >= 0); }
     assert(!r2GeoViva() && r2Geo == 0);
     // Up and down: the neighbour column restarts its cascade; the geometry stays.
-    key(SDLK_DOWN); ajustes_atualizar(dt, 0);
-    assert(r2Casc < 0.5f && !r2GeoViva() && r2CascDir == 1);
-    settle(); assert(r2Casc == 1);
+    // The column waits 140 ms after the last arrow (docs/motion/ajustes-movimento.html).
+    { int era = r2VSec, passos = 0;
+      key(SDLK_DOWN); ajustes_atualizar(dt, 0);
+      assert(r2Casc == 1 && r2Esp > 0 && r2VSec == era && triSecFoco == era + 1);
+      for (int i = 0; i < hz / 10; i++) ajustes_atualizar(dt, 0);
+      key(SDLK_DOWN);                                          // held: the wait starts over, nothing in between is built
+      for (int i = 0; i < hz / 10; i++) { ajustes_atualizar(dt, 0); assert(r2VSec == era); }
+      while (r2VSec == era && passos < hz) { ajustes_atualizar(dt, 0); passos++; }
+      assert(r2VSec == era + 2 && r2SSec == era && r2Casc < 0.5f && r2SaiMs < 40 && !r2GeoViva() && r2CascDir == 1);
+      assert((float)passos * dt < 0.08f); }
+    settle(); assert(r2Casc == 1 && r2Esp <= 0);
+    // Entering flushes the wait.
+    key(SDLK_UP); ajustes_atualizar(dt, 0); assert(r2Esp > 0);
+    key(SDLK_RIGHT); ajustes_atualizar(dt, 0); assert(r2Esp <= 0 && r2VSec == triSecFoco && r2VIt == focoItem);
+    key(SDLK_ESCAPE); settle();
   }
   valor[AJ_ANIM] = 1;
   triIrSecoes(); settle(); key(SDLK_RIGHT); ajustes_atualizar(1.0f / 60, 0);

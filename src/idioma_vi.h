@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "Chỉnh khoảng cách dọc giữa các hàng mà không đổi độ rộng áp phích."),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "Chỉnh cỡ ảnh đại diện để chọn hồ sơ dễ hơn từ xa."),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "Đặt số kết nối đúng với giới hạn gói của nhà cung cấp kênh."),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "Đã lưu cài đặt trên TV này."),
   T("Ajustes", "Cài đặt"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "Cài đặt  ·  Hàng Trang chủ  ·  Giới hạn hàng"),

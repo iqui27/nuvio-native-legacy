@@ -69,7 +69,16 @@ static unsigned pcCorLeg(const char *n, unsigned s) {
 
 // --- FORMAS --------------------------------------------------------------------------
 #define PC_RGB(c) (((c) >> 16) & 255u) / 255.0f, (((c) >> 8) & 255u) / 255.0f, ((c) & 255u) / 255.0f
-static GfxRect pcCaixa(float x, float y, float w, float h) { return (GfxRect){ pcX0 + x * pcK, pcY0 + y * pcK, w * pcK, h * pcK }; }
+static float pcGesto = -1;   // >= 0: segundos do gesto; cada forma balanca 30 ms depois da anterior
+static int pcGestoN;
+static GfxRect pcCaixa(float x, float y, float w, float h) {
+  GfxRect r = { pcX0 + x * pcK, pcY0 + y * pcK, w * pcK, h * pcK };
+  if (pcGesto >= 0) {
+    float q = pcGesto - 0.05f - 0.03f * (float)pcGestoN++;
+    if (q > 0) { float s = sinf(q * 13) * expf(-3.4f * q), dw = r.w * 0.10f * s, dh = r.h * 0.28f * s; r.x -= dw * 0.5f; r.w += dw; r.y -= dh * 0.5f; r.h += dh; }
+  }
+  return r;
+}
 // A peca e pintada duas vezes: a primeira so mede (pcMede), a segunda desenha. Com as
 // medidas de verdade, na lingua da tela, o texto para antes do vizinho e o contorno
 // abraca o que esta dentro dele, centralizado.
@@ -446,6 +455,25 @@ static void emDesenhar(int id, GfxRect r, float raio, float a) {
   if (!id) return;
   for (k = 0; k < emNPede; k++) if (emPede[k].id == id && emPede[k].w == w) return;
   if (emNPede < 8) { emPede[emNPede].id = id; emPede[emNPede++].w = w; }
+}
+// DAR UM GESTO: ao ganhar o foco a miniatura balanca uma vez, por 1,5 s, desenhada viva.
+// 0 = parada: quem chama desenha a guardada.
+static int emGesto(int id, GfxRect r, float raio, float a, int dono) {
+  static int de = -1;
+  static Uint32 em;
+  Uint32 ja = SDL_GetTicks();
+  float t, k0 = pcK, x0 = pcX0, y0 = pcY0, g0 = gfx_opacidade_grupo;
+  if (de != dono) { de = dono; em = ja; }
+  t = (float)(ja - em) / 1000.0f;
+  if (!id || t > 1.5f || ajustes_animacoes_reduzidas() || gfx_efeitos_leves()) return 0;
+  gfx_degrade(r, raio, 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ (NV_C_AJ_EMBLEMA_1 & ~255u) | (unsigned)(255 * a), (NV_C_AJ_EMBLEMA_2 & ~255u) | (unsigned)(255 * a) });
+  gfx_opacidade_grupo = g0 * a;
+  pcK = r.w / 64.0f; pcX0 = r.x; pcY0 = r.y; pvAlvo = NULL; pcNEl = 0;
+  pcGesto = t; pcGestoN = 0; emPintando = 1;
+  EMBLEMAS[id - 1].pintar();
+  emPintando = 0; pcGesto = -1;
+  pcK = k0; pcX0 = x0; pcY0 = y0; gfx_opacidade_grupo = g0;
+  return 1;
 }
 static void emLiberar(void) {
   int k;

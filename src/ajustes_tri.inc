@@ -82,7 +82,7 @@ static void r2Iniciar(void);
 static int r2FDx, r2FDy;     // de onde veio a ultima seta
 static void r2Tocar(void);   // o OK afunda o item e ele volta
 static void r2PlacaChegar(void);
-static void r2Bater(int dir);
+static void r2Bater(int dir), r2BaterX(int dir);
 static int psAtiva(void);   // ajustes_r2_servicos.inc: a pagina de servico tem o foco
 static int psEvento(SDL_Keycode k);
 static int psEntrou;        // acabou de entrar num menu: a pagina escolhe o primeiro foco
@@ -351,7 +351,7 @@ static int triNavLista(int dir) {
 static int triChipEvento(SDL_Keycode k) {
   if (uxVoltar(k)) { sair = 1; return 1; }
   if (k == SDLK_LEFT) { if (triChip > 0) triChip--; else sair = 1; return 1; }
-  if (k == SDLK_RIGHT) { if (triChip + 1 < TRI_C_N) triChip++; return 1; }
+  if (k == SDLK_RIGHT) { if (triChip + 1 < TRI_C_N) triChip++; else if (r2Ativo()) r2BaterX(1); return 1; }
   if (k == SDLK_DOWN) { triIlha = TRI_SECOES; triSecFoco = secAtual; return 1; }
   if (k == SDLK_UP) { pediuRelogio = 1; return 1; }
   if (uxOk(k)) {
@@ -367,7 +367,7 @@ static int triChipEvento(SDL_Keycode k) {
   return 1;
 }
 static int triSecoesEvento(SDL_Keycode k) {
-  if (k == SDLK_LEFT && r2Ativo()) return 1;
+  if (k == SDLK_LEFT && r2Ativo()) { r2BaterX(-1); return 1; }
   if (uxVoltar(k) || k == SDLK_LEFT) { sair = 1; return 1; }
   if (k == SDLK_UP) {
     if (triSecFoco > 0) { triSubmenu = triPai = -1; triSecFoco--; if (!triParental(triSecFoco)) focarSecao(triSecFoco); }

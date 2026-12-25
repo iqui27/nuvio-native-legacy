@@ -114,10 +114,11 @@ static void seEmbDes(GfxRect r, int p, float a) {
 }
 static void seAcesoDes(GfxRect r, int p, float a) { gfx_cor(r, 18.0f / r.h, 1, 1, 1, (float)p * 0.01f * a); }
 static void seReguaDes(GfxRect r, int p, float a) {
-  float k = (float)p / 1000.0f;
-  gfx_cor(r, 0.5f, 1, 1, 1, 0.14f * a);
+  int claro = p >= 10000 && !ajustes_foco_acento();
+  float k = (float)(p % 10000) / 1000.0f;
+  if (claro) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_AJ_FOCO_TINTA), 0.16f * a); else gfx_cor(r, 0.5f, 1, 1, 1, 0.14f * a);
   gfx_cor((GfxRect){ r.x, r.y, fmaxf(r.h, r.w * k), r.h }, 0.5f, GFX_TOK_RGB(NV_C_SKY), a);
-  gfx_cor((GfxRect){ r.x + (r.w - 18) * k, r.y + r.h * 0.5f - 9, 18, 18 }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
+  gfx_cor((GfxRect){ r.x + (r.w - 18) * k, r.y + r.h * 0.5f - 9, 18, 18 }, 0.5f, GFX_TOK_RGB(claro ? NV_C_AJ_FOCO_TINTA : NV_C_GLASS_FG), a);
 }
 // Um formato: verde fundo = toca, cinza = nao, ponto de interrogacao = a TV nao disse.
 static void seCapDes(GfxRect r, int p, float a) {
@@ -146,7 +147,7 @@ static float seLinha(TfCena *c, float y, int k) {   // um ajuste da lista: muda 
   snprintf(p, sizeof p, "%s%s%s", i18n(uxCaminho(op)), b[0] ? " › " : "", b[0] ? i18n(b) : "");
   tfTexto(c, TXT_G23B, seNome(op), 98, y + 29, 470, AC_FG, TF_ESQ);
   tfTexto(c, TXT_AJ_18, p, 98, y + 58, 470, f ? AC_88 : AC_66, TF_ESQ);
-  if (ehInterruptor(op)) tfLivre(c, acChaveDes, (GfxRect){ SE_LE - 76, y + 27, 52, 30 }, uxValorAtual(op) == 0);
+  if (ehInterruptor(op)) tfLivre(c, acChaveDes, (GfxRect){ SE_LE - 76, y + 27, 52, 30 }, (uxValorAtual(op) == 0) | (f ? 2 : 0));
   else {
     uxValorTexto(op, uxValorAtual(op), v, sizeof v);
     tfTexto(c, TXT_AJ_ITEM, v, SE_LE - 56, y + 42, 190, AC_88, TF_DIR);
@@ -164,7 +165,7 @@ static float seControle(TfCena *c, float y) {   // o ajuste, inteiro, aqui
     f = seItem(c, r, SI_LIGA, 0);
     if (f) tfFoco(c, TFF_PLACA, r, 20); else tfLivre(c, acLinhaDes, r, 0);
     tfTexto(c, TXT_G26B, i18n(v == 0 ? "Ligado" : "Desligado"), 28, y + 42, 500, AC_FG, TF_ESQ);
-    tfLivre(c, acChaveDes, (GfxRect){ SE_LE - 76, y + 27, 52, 30 }, v == 0);
+    tfLivre(c, acChaveDes, (GfxRect){ SE_LE - 76, y + 27, 52, 30 }, (v == 0) | (f ? 2 : 0));
     return y + 100;
   }
   if (OPCOES[op].tipo == OP_NUMERO) {
@@ -176,7 +177,7 @@ static float seControle(TfCena *c, float y) {   // o ajuste, inteiro, aqui
     tfIcone(c, "aj_chevron-left", 40, y + 46, 28, v > o->min ? AC_FG : AC_38);
     tfTexto(c, TXT_G30B, b, SE_LE * 0.5f, y + 46, 500, AC_FG, TF_CEN);
     tfIcone(c, "aj_chevron-right", SE_LE - 40, y + 46, 28, v < o->max ? AC_FG : AC_38);
-    tfLivre(c, seReguaDes, (GfxRect){ 40, y + 90, SE_LE - 80, 6 }, o->max > o->min ? (int)(1000.0f * (float)(v - o->min) / (float)(o->max - o->min)) : 0);
+    tfLivre(c, seReguaDes, (GfxRect){ 40, y + 90, SE_LE - 80, 6 }, o->max > o->min ? (int)(1000.0f * (float)(v - o->min) / (float)(o->max - o->min)) + (f ? 10000 : 0) : 0);
     return y + 132;
   }
   n = rpN(op);

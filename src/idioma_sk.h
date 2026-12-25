@@ -1857,6 +1857,7 @@
   T("Ajuste o espaço vertical entre as fileiras sem mudar a largura dos cartazes.", "Upravte zvislé medzery medzi radmi bez zmeny šírky plagátov."),
   T("Ajuste o tamanho dos avatares para facilitar a escolha de perfil à distância.", "Upravte veľkosť avatarov, aby sa profil z diaľky vyberal ľahšie."),
   T("Ajuste o uso de conexões ao limite contratado com seu provedor de canais.", "Nastavte počet pripojení podľa limitu od poskytovateľa kanálov."),
+  T("Ajuste salvo", ""),
   T("Ajuste salvo nesta TV.", "Nastavenie uložené v tomto televízore."),
   T("Ajustes", "Nastavenia"),
   T("Ajustes  ·  Fileiras da Home  ·  Limite de fileiras", "Nastavenia  ·  Riadky domovskej obrazovky  ·  Limit riadkov"),
