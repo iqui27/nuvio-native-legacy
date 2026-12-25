@@ -1,8 +1,6 @@
-// A TECLA EM FOCO TEM TINTA ESCURA. O teclado da folha desenha a propria luz
-// (tefFoco), e a folha nao pode trocar a tinta dela por nao achar luz ali. As tres
-// funcoes do teclado saem de src/teclado_folha.inc; ver tests/teclado_folha_tinta.sh.
+// O FOCO DO TECLADO DA FOLHA: a letra em foco e escura sobre a placa clara, e a tecla que
+// perde o foco apaga antes de a nova acender (sem fila de teclas acesas ao correr).
 #include "folhatv.h"
-#include "teclado_tinta.inc"
 
 static float visto[3];
 static int nTexto;
@@ -56,18 +54,32 @@ int main(void) {
   static Folha f;
   GfxRect tecla = { 100, 200, 82, 82 };
   TfCena *c;
-  // A tecla acesa pelo teclado: a letra escura fica escura.
-  c = tfMontar(&f, 1, 0, TF_TECLADO, "Titulo", 0);
-  tefFoco(c, TFF_TECLA, tecla, 14, 1);
-  tfTexto(c, 0, "a", 141, 241, 0, NV_C_OSK_FOCUS_INK, TF_CEN);
+  // A cena do teclado: o foco sobe com a mola das paginas (c->sobe).
+  c = tfMontar(&f, 1, 0, TF_TECLADO, "Titulo", 0); c->sobe = 1;
+  tfFoco(c, TFF_TECLA, tecla, 14);
+  tfTexto(c, 0, "a", 141, 241, 0, NV_C_GLASS_FG, TF_CEN);
+  tfMoverFoco(&f, 0.016f, 0);
   desenha(&f); tinta("tecla em foco", NV_C_OSK_FOCUS_INK);
-  // A tecla em repouso continua clara.
-  c = tfMontar(&f, 1, 0, TF_TECLADO, "Titulo", 0);
-  tefFoco(c, TFF_TECLA, tecla, 14, 1);
-  tfTexto(c, 0, "b", 235, 241, 0, NV_C_GLASS_FG, TF_CEN);
+  // Correr: a cada 33 ms o foco vai para a tecla seguinte. Nunca duas acesas de verdade.
+  for (int n = 1; n < 40; n++) {
+    float soma = 0;
+    int acesas = 0;
+    c = tfMontar(&f, 1, 0, TF_TECLADO, "Titulo", 0); c->sobe = 1;
+    tfFoco(c, TFF_TECLA, (GfxRect){ 100 + 94 * (float)(n % 10), 200 + 94 * (float)(n / 10), 82, 82 }, 14);
+    for (int q = 0; q < 2; q++) {
+      tfMoverFoco(&f, 0.0165f, 0);
+      soma = 0; acesas = 0;
+      for (int i = 0; i < TF_LUZES; i++) { float v = f.luz[i].v > 0 ? tfLuzA(&f, i) : 0; soma += v; acesas += v > 0.5f; }
+      if (acesas > 1 || soma > 1.05f) { falhas++; printf("FALHOU: rastro na tecla %d: %d acesas, soma %.2f\n", n, acesas, soma); }
+    }
+  }
+  // Parado, so a ultima fica acesa, e a do lado continua clara.
+  for (int q = 0; q < 30; q++) tfMoverFoco(&f, 0.0165f, 0);
+  { int vivas = 0; for (int i = 0; i < TF_LUZES; i++) vivas += f.luz[i].v > 0; if (vivas != 1) { falhas++; printf("FALHOU: %d luzes no repouso\n", vivas); } }
+  tfTexto(c, 0, "b", 141, 241, 0, NV_C_GLASS_FG, TF_CEN);
   desenha(&f); tinta("tecla em repouso", NV_C_GLASS_FG);
   // Nas outras folhas a tinta segue a luz da folha, acesa e apagada.
-  c = tfMontar(&f, 2, 0, TF_LISTA, "Titulo", 0);
+  c = tfMontar(&f, 2, 0, TF_LISTA, "Titulo", 0); memset(f.luz, 0, sizeof f.luz);
   tfTexto(c, 0, "c", 141, 241, 0, NV_C_GLASS_FG, TF_CEN);
   f.luz[0].r = tecla; f.luz[0].tipo = TFF_BRANCO; f.luz[0].v = 1;
   desenha(&f); tinta("item aceso pela folha", NV_C_OSK_FOCUS_INK);

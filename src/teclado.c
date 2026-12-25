@@ -407,6 +407,7 @@ static void teMontarFolha(int email);
 static const char *teFolhaAtalho(int k);
 static int teFolhaEvento(SDL_Keycode k), tePin(void);
 static void tePinEvento(SDL_Keycode k, int repete);
+static int tefToque;
 static void teMontar(int email) {
   if (folhaTv) { teMontarFolha(email); return; }
   const char *a = email && fluxo00 ? "abcdefghijklmnopqrstuvwxyz@1234567890._-+" : alfa(), *p;
@@ -1717,6 +1718,7 @@ static void teclado_evento_(const SDL_Event *e) {
 #ifdef NV_TOUCH_UI
   if (teTelefoneIme() && tePhoneEvento(e)) return;
 #endif
+  if (folhaTv && !e->key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) tefToque = 1;
   if (tePin()) { tePinEvento(k, e->key.repeat); return; }
   if (folhaTv && teFolhaEvento(k)) return;
   if (fileira < 0) {
