@@ -845,7 +845,7 @@ static void chave_item(int id, char *s, size_t tam) {
     if (caca_info(id - B_JPIL0, &ci)) caca_chave(ci.tipo, ci.alvo, ci.lista, k, sizeof k);
     snprintf(s, tam, "jornada:%s", k);
   } else if (id >= B_JNOVA && id <= B_JTENTAR) {
-    static const char *const JOR_PE[] = {"nova", "opcoes", "a-seguir", "tentar"};
+    static const char *const JOR_PE[] = {"nova", "opcoes", "proxima", "tentar"};
     snprintf(s, tam, "jornada:%s", JOR_PE[id - B_JNOVA]);
   }
   else if (id >= T_ABA0 && id < T_ABA0 + A_N)

@@ -1132,6 +1132,13 @@ IGNORAR_POR_ARQUIVO = {
         "SR 1\nperfil %d\nflags %u\nlivre %u %u %u %u %u %u %u\n",
         "sem", "assistir", "dos", "menos", "uma", "para", "que",
     },
+    # Notas dos filmes: a tabela ja traz portugues e ingles lado a lado, gerada de
+    # tools/notas-filmes.json (tests/notasfilmes.sh confere). Nao passa por i18n().
+    "src/notasfilmes_dados.inc": {
+        re.sub(r"\s+", " ", v[k][i]).strip()
+        for v in json.loads((RAIZ / "tools/notas-filmes.json").read_text(encoding="utf-8")).values()
+        for k in ("intro", "look", "listen", "note") if k in v for i in ("pt", "en")
+    },
     # Nomes de bloco do medidor de tempo da UI (APP_TEMPO -> log [ritmo-ui]), nunca tela.
     "src/app.c": {"troca-titulo", "perfil-e-rotas"},
 }
