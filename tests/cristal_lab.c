@@ -227,6 +227,10 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
+  for (int i = 0; i < 90; i++) quadro(NULL);
+  dica(0); for (int i = 0; i < 40; i++) quadro(NULL);
+  for (int i = 0; i < 3; i++) { tecla(SDLK_DOWN); for (int j = 0; j < 20; j++) quadro(NULL); }
+  SDL_SetWindowTitle(jan, "Nuvio · Cards do Sense   (Enter vira · Esc volta · D troca o card · M Moderna/Dinâmica · C calibração · F tela cheia · Q sai)");
   for (;;) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -235,14 +239,21 @@ int main(int argc, char **argv) {
       if (e.type != SDL_KEYDOWN && e.type != SDL_KEYUP) continue;
       SDL_Keycode k = e.key.keysym.sym;
       if (e.type == SDL_KEYDOWN) {
-        if (k == SDLK_ESCAPE) return 0;
+        if (k == SDLK_q) return 0;
+        if (k == SDLK_d && !e.key.repeat && !sensecard_aberta()) { static int n; dica(n = (n + 1) % 7); continue; }
+        if (k == SDLK_m && !e.key.repeat) { leiaute = leiaute == 2 ? 0 : 2; ajusta(acab); continue; }
+        if (k == SDLK_c && !e.key.repeat) { calibra_abrir(); continue; }
         if (k == SDLK_f) SDL_SetWindowFullscreen(jan, SDL_GetWindowFlags(jan) & SDL_WINDOW_FULLSCREEN_DESKTOP ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
         if (k == SDLK_b) ajusta((fundo = (fundo + 1) % 5, acab));
         if (k == SDLK_n) { fundo = 1; cor = (cor + 1) % 17; ajusta(acab); }
         if (k == SDLK_TAB) ajusta(acab ? 0 : 1);
         if (k >= SDLK_1 && k <= SDLK_3) { ajusta(k - SDLK_1); continue; }
       }
-      if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT) home_evento(&e);
+      if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_RETURN || k == SDLK_SPACE || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) {
+        if (calibra_aberta()) calibra_evento(&e); else if (sensecard_aberta()) sensecard_evento(&e); else if (ctx_aberto()) ctx_evento(&e); else home_evento(&e);
+        // Aqui nao ha player nem pagina do titulo: o pedido so vai para o terminal.
+        if (home_pediu_tocar()) puts("[lab] pediu tocar"); if (home_pediu_abrir()) puts("[lab] pediu abrir");
+      }
     }
     quadro(NULL);
   }
