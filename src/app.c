@@ -188,6 +188,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "novidades139.h"
 #include "novidades1312.h"
 #include "novidades142.h"
+#include "calibra.h"
 #include "comecar.h"
 #include "conquistas.h"
 #include "conquistasdados.h"
@@ -7392,6 +7393,7 @@ void app_evento(const SDL_Event *e) {
   // O CARTAO DA VERSAO ATUAL (novidades_cartao.h, 2.0.3 em diante) tambem.
   // O COMECAR da 2.1 (comecar.h): primeiro uso guiado, tela inteira, come o
   // teclado todo. O tour do fim e o guia da 2.0 reaberto pelo pedido.
+  if (calibra_aberta()) { calibra_evento(e); return; }
   if (comecar_aberto()) {
     comecar_evento(e);
     if (comecar_pedido() == COMECAR_PEDIU_TOUR) novidades20_abrir(loginNovo);
@@ -8084,6 +8086,7 @@ static const char *homeTrailerBloqueio(void) {
   if (vertudo_aberta()) return "see-all";
   if (avisos_aberto() || avisos_cartao_aberto()) return "notices";
   if (sintro_aberto() || pipintro_aberto() || recintro_aberto() || telemetria_aberto()) return "intro";
+  if (calibra_aberta()) return "calibra";
   if (comecar_aberto()) return "comecar";
   if (conquistas_aberto()) return "achievements";
   if (novidades_aberto() || novidades11_aberto() || novidades12_aberto() ||
@@ -10708,6 +10711,9 @@ void app_atualizar(float dt, Uint32 agora) {
   // grava as marcas da 2.0.1 e da 2.0.2, que entao nao abrem nunca mais. A
   // condicao (Home pronta, sem player nem pagina do titulo) mora nele, onde o
   // teste a exercita.
+  // A CALIBRACAO (calibra.h) vem depois de todos eles: so com a Home limpa.
+  calibra_decidir(homeTrailerBloqueio() == NULL);
+  if (ajustes_pediu_calibrar()) calibra_abrir();
   novcartao_decidir(tela == TELA_HOME && homePronta, player_aberto(), detail_aberto());
   if (tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto()) {
     // O COMECAR da 2.1 primeiro: e ele o primeiro uso. Quando abre, o guia da
@@ -13771,6 +13777,11 @@ static int relogioSemClique(void) {
 }
 void app_desenhar(Uint32 agora) {
   int ilhaSocial = 0;
+  txt_brilho(ajustes_texto_brilho_k(ajustes_texto_brilho()));
+  if (calibra_aberta() && !registro_aberto() && !player_aberto()) {
+    gfx_sem_recorte(); ponteiro_camada(); calibra_desenhar();
+    return;
+  }
   if (aioui_opaco() && !registro_aberto() && !player_aberto()) {
     // Opaque dashboard: avoid rendering Settings, title and sources underneath.
     gfx_sem_recorte(); ponteiro_camada(); aioui_desenhar(agora); celb_desenhar(); pecatv_desenhar();

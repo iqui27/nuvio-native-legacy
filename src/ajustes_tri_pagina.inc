@@ -267,6 +267,8 @@ static const char *pgIconeN1(int op) {
     case AJ_AMPLIACAO_ALGO: return "aj_monitor-cog";
     case AJ_DIAGNOSTICO: return "aj_activity";
     case AJ_VELOCIDADE: return "aj_gauge";
+    case AJ_CALIBRAR: case AJ_LUZ_FUNDO: return "aj_sun";
+    case AJ_TEXTO_BRILHO: return "aj_type";
     case AJ_ESPACO: return "aj_images";
     case AJ_LIMPAR_CACHE: return "aj_trash-2";
     case AJ_GUIA: return "aj_book-open";

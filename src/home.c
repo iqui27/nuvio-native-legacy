@@ -5895,7 +5895,7 @@ static void m6LuzDin(Uint32 agora) {
                                     ay = (itemFoco.rect.y + itemFoco.rect.h * 0.5f) / NV_TELA_H; }
     ax = anim_clamp(ax, 0.0f, 1.0f); ay = anim_clamp(ay, 0.1f, 1.0f);
     sx = anim_mola(sx, ax, dt, 2.4f); sy = anim_mola(sy, ay, dt, 2.4f);
-    const float A = 0.86f * luz;
+    const float A = ajustes_luz_fundo_k(ajustes_luz_fundo()) * luz;
     const char *cs[] = { anterior, atual };
     const float as[] = { A * (1.0f - t) / (1.0f - A * t), A * t };
     GLuint ts[2] = { 0, 0 }; float aspS[2] = { 0, 0 };

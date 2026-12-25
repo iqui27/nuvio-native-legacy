@@ -1054,6 +1054,11 @@ typedef enum {
   // Projecao. Tomou o lugar do "Brilho dos cartoes" (o halo saiu de vez), com
   // chave nova no disco. LOCAL, Padrao de fabrica.
   AJ_CARTAO_ACAB,
+  // Calibrar a interface (calibra.h; dono, 25/12/2026): a acao e os dois niveis que ela
+  // acerta. LOCAIS: sao deste painel. Normal de fabrica nos dois.
+  AJ_CALIBRAR,
+  AJ_LUZ_FUNDO,
+  AJ_TEXTO_BRILHO,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1092,6 +1097,8 @@ static const char *V_DEGRADES[] = { "Automático", "Forte", "Desligado" };
 static const char *V_AFR[] = { "Desligado", "Automático" };
 static const char *V_VIDRO_QUALIDADE[] = { "Automática", "Desempenho", "Alta" };
 static const char *V_CARTAO_ACAB[] = { "Padrão", "Cristal", "Projeção" };
+static const char *V_LUZ_FUNDO[] = { "Mínimo", "Mais suave", "Normal", "Forte" };
+static const char *V_TEXTO_BRILHO[] = { "Mais suave", "Normal", "Mais claro", "Máximo" };
 static const char *V_FUNDO_DIN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro", "Brilho" };
 // A cor do fundo "Cor" sai da paleta do acento (TEMA_ACENTO), em ordem de
 // matiz. Sem o Branco (o fundo e escuro) e sem os dinamicos. Os nomes sao os
@@ -2431,6 +2438,9 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Chave do TheIntroDB"),
   ACAO("ID de contribuinte do AniSkip"),
   ESC("Acabamento dos cartões", V_CARTAO_ACAB, 3),      // local: acabamentoCartaoLocal (24/12/2026)
+  ACAO("Calibrar a interface"),
+  ESC("Luz do fundo", V_LUZ_FUNDO, 4),                  // local: luzFundoLocal (25/12/2026)
+  ESC("Brilho do texto", V_TEXTO_BRILHO, 4),            // local: textoBrilhoLocal (25/12/2026)
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2890,6 +2900,9 @@ static const char *CHAVE[] = {
   "-introdbChave",
   "-aniskipContribId",
   "acabamentoCartaoLocal",
+  "calibrarInterfaceLocal",
+  "luzFundoLocal",
+  "textoBrilhoLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3195,6 +3208,9 @@ static int valor[] = {
   0, /* chave do TheIntroDB: acao (introdb.txt) */
   0, /* ID de contribuinte do AniSkip: acao (aniskip-contrib.txt) */
   0, /* acabamentoCartaoLocal: Padrao (24/12/2026) */
+  0, /* calibrarInterfaceLocal: acao */
+  2, /* luzFundoLocal: Normal (25/12/2026) */
+  1, /* textoBrilhoLocal: Normal (25/12/2026) */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3215,6 +3231,9 @@ static const int valorPadrao[] = {
   0, /* chave do TheIntroDB: acao (introdb.txt) */
   0, /* ID de contribuinte do AniSkip: acao (aniskip-contrib.txt) */
   0, /* acabamentoCartaoLocal: Padrao (24/12/2026) */
+  0, /* calibrarInterfaceLocal: acao */
+  2, /* luzFundoLocal: Normal (25/12/2026) */
+  1, /* textoBrilhoLocal: Normal (25/12/2026) */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -4254,6 +4273,22 @@ static void ajustes_heranca_restaurar_base(void) {
   memset(herdadoBase, 0, sizeof herdadoBase);
 }
 int ajustes_foco_acento(void) { return lig(AJ_FOCO_ACENTO); }
+// CALIBRACAO (calibra.h). A prova vale na hora sem tocar no disco; so gravar escreve.
+static int calLuz = -1, calTexto = -1;
+static int nivel4(int v, int fabrica) { return v >= 0 && v <= 3 ? v : fabrica; }
+int ajustes_luz_fundo(void) { return nivel4(calLuz >= 0 ? calLuz : valor[AJ_LUZ_FUNDO], 2); }
+int ajustes_texto_brilho(void) { return nivel4(calTexto >= 0 ? calTexto : valor[AJ_TEXTO_BRILHO], 1); }
+float ajustes_luz_fundo_k(int n) { static const float K[4] = { 0.25f, 0.52f, 0.86f, 1.0f }; return K[nivel4(n, 2)]; }
+float ajustes_texto_brilho_k(int n) { static const float K[4] = { 0.94f, 1.0f, 1.11f, 1.22f }; return K[nivel4(n, 1)]; }
+void ajustes_calibra_provar(int luz, int texto) { calLuz = luz; calTexto = texto; }
+void ajustes_calibra_gravar(int luz, int texto) {
+  calLuz = calTexto = -1;
+  valor[AJ_LUZ_FUNDO] = nivel4(luz, 2); valor[AJ_TEXTO_BRILHO] = nivel4(texto, 1);
+  sync_proteger_ajustes_locais();
+  AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+}
+static int pediuCalibrar;
+int ajustes_pediu_calibrar(void) { int v = pediuCalibrar; pediuCalibrar = 0; return v; }
 int ajustes_cartao_acab(void) { int v = valor[AJ_CARTAO_ACAB]; return v >= 0 && v <= 2 ? v : 0; }
 float ajustes_vidro_opacidade(void) {
   static const float F[] = { 0.60f, 0.70f, 0.78f, 0.86f, 0.92f };
@@ -8273,6 +8308,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_ARTE_TOM:       /* Art tone belongs to this device. */
     case AJ_FOCO_ACENTO:    /* local appearance */
     case AJ_CARTAO_ACAB:  /* idem */
+    case AJ_CALIBRAR: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:   /* deste painel */
     case AJ_LAYOUT_AJUSTES: /* #339: o arranjo dos Ajustes e desta TV */
     case AJ_INTERFACE_MODO: /* TV/Mobile follows this device, never the account */
     case AJ_MENU_TOPO:      /* #461: o web nao tem; por perfil (perfilLocal) */
@@ -10798,6 +10834,9 @@ static const char *ajudaOpcaoTv(int op) {
 #endif
 
     // --- Posteres e cards
+    case AJ_CALIBRAR: return "Duas perguntas rápidas para acertar a luz do fundo e o brilho do texto nesta TV.";
+    case AJ_LUZ_FUNDO: return "Quanto da cor da arte aparece no fundo da Home Dinâmica.";
+    case AJ_TEXTO_BRILHO: return "Deixa os textos do app mais suaves ou mais claros nesta TV.";
     case AJ_CARTAO_ACAB: return "Padrão: arte com sombra no foco. Cristal: vidro com luz na borda e texto sobre a arte desfocada. Projeção: o Cristal com a luz do cartão em foco caindo embaixo dele.";
     case AJ_EXPANDIR: return "O cartaz em foco cresce e abre a arte deitada atrás dele depois de um instante parado.";
     case AJ_EXPANDIR_ATRASO: return "Quanto tempo o foco precisa ficar parado antes de o cartaz expandir.";
@@ -13526,6 +13565,7 @@ static void eventoTela(const SDL_Event *e) {
     }
     if (focoOp == AJ_HERO_CATALOGOS) { if (!inativa(focoOp)) hcAbrir(); return; }
     if (focoOp == AJ_VELOCIDADE) { pediuVelocidade = 1; return; }
+    if (focoOp == AJ_CALIBRAR) { pediuCalibrar = 1; return; }
     if (focoOp == AJ_LIVETV_DIAG) { pediuLivetvDiag = 1; return; }
     if (focoOp == AJ_STALKER_PORTAL || focoOp == AJ_STALKER_MAC) {
       int mac = focoOp == AJ_STALKER_MAC;
@@ -14858,7 +14898,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_TRAILER_AUDIO:
       return AJPV_DETALHE;
     case AJ_EXPANDIR: case AJ_EXPANDIR_ATRASO: case AJ_NAV_RAPIDA:
-    case AJ_BORDA_FOCO: case AJ_CARTAO_ACAB:
+    case AJ_BORDA_FOCO: case AJ_CARTAO_ACAB: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:
       return AJPV_FOCO;
     case AJ_PROF: case AJ_PROF_BORDA: case AJ_PROF_BRILHO:
     case AJ_PROF_COBERTURA: case AJ_PROF_POSTERS: case AJ_PROF_CW:
@@ -14918,7 +14958,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_SELOS_PACOTE_ADD: case AJ_SELOS_PACOTE_REM:
     case AJ_URL_LISTA: case AJ_URL_M3U_ADD: case AJ_URL_XMLTV_ADD: case AJ_URL_REM:
     case AJ_XTREAM_CONEXOES: case AJ_XTREAM_CONTA: case AJ_GUIA_RECARREGAR: case AJ_M3U_URL: case AJ_M3U_EPG: case AJ_M3U_LIMPAR:
-    case AJ_DIAGNOSTICO: case AJ_VELOCIDADE: case AJ_LIVETV_DIAG:
+    case AJ_DIAGNOSTICO: case AJ_VELOCIDADE: case AJ_LIVETV_DIAG: case AJ_CALIBRAR:
     case AJ_P2P_URL: case AJ_P2P_TESTAR:
     case AJ_JF_SERVIDOR: case AJ_JF_ENTRAR: case AJ_JF_SAIR:
     case AJ_EM_SERVIDOR: case AJ_EM_ENTRAR: case AJ_EM_SAIR:

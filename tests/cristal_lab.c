@@ -16,6 +16,7 @@
 #include "layout.h"
 #include "menu.h"
 #include "tex_cache.h"
+#include "calibra.h"
 #include "text.h"
 #include "posterprov.h"
 #include <SDL2/SDL.h>
@@ -99,12 +100,13 @@ static void quadro(const char *shot) {
   home_desenhar(agora);
   menu_pilula_mostrar(home_topo_fracao()); menu_atualizar(dt, agora); menu_desenhar(agora);
   ctx_atualizar(dt, agora); ctx_desenhar(agora);
+  txt_brilho(ajustes_texto_brilho_k(ajustes_texto_brilho())); if (calibra_aberta()) calibra_desenhar();
   if (shot) { gravar(shot); printf("[lab] %s fill57=%.2f 60=%.2f 63=%.2f 69=%.2f 25=%.2f\n", shot, gfx_fill_modo[57], gfx_fill_modo[60], gfx_fill_modo[63], gfx_fill_modo[69], gfx_fill_modo[25]); }
   glFinish(); { double ms = SDL_GetTicks() - agora; if (ms > pior) pior = ms; }
   SDL_GL_SwapWindow(jan);
 }
 static void tecla(SDL_Keycode k) {
-  SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = k; if (ctx_aberto()) ctx_evento(&e); else home_evento(&e);
+  SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = k; if (calibra_aberta()) { calibra_evento(&e); return; } if (ctx_aberto()) ctx_evento(&e); else home_evento(&e);
   e.type = SDL_KEYUP; if (ctx_aberto()) ctx_evento(&e); else home_evento(&e);
 }
 const char *ajustes_lab_cor_nome(int i) {
@@ -176,6 +178,7 @@ int main(int argc, char **argv) {
       else if (!strncmp(p, "film:", 5)) {   // film:nome:n:passo = n quadros gravados, um a cada `passo`
         char n[40]; int q = 6, d = 4; char *c = strchr(p + 5, ':'); if (c) { *c = 0; sscanf(c + 1, "%d:%d", &q, &d); }
         filmando = 1; for (int i = 0; i < q; i++) { for (int j = 1; j < d; j++) quadro(NULL); snprintf(n, sizeof n, "%s%02d", p + 5, i); quadro(n); } filmando = 0; }
+      else if (!strcmp(p, "calibra")) calibra_abrir();
       else if (!strcmp(p, "estilo")) { ctx_abrir_fileira(home_fileira_focada(), "Fileira"); SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYUP; e.key.keysym.sym = SDLK_RETURN; ctx_evento(&e); }
       else if (*p == 'y') { leiaute = atoi(p + 1); ajusta(acab); }   // 0 Moderna, 1 Padrao, 2 Dinamica
       else if (*p == 'b') { fundo = atoi(p + 1); ajusta(acab); }
