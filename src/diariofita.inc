@@ -357,15 +357,13 @@ static void dfTopo(float a, int ptr) {
 }
 
 static void dfTitulo(const FitaItem *t, char *nome, size_t tn, char *ep, size_t te) {
-  char l[96];
   nomeParaUi(&t->e, nome, tn, NULL, 0);
   ep[0] = 0;
   if (t->e.tipo != DIARIO_SERIE || !t->e.episodio) return;
   if (t->n > 1) {
-    if (t->epDe && t->epAte - t->epDe + 1 == t->n) snprintf(l, sizeof l, "S%d · E%d–E%d", t->e.temporada, t->epDe, t->epAte);
-    else snprintf(l, sizeof l, i18n("%d episódios"), t->n);
-  } else snprintf(l, sizeof l, "S%d · E%d", t->e.temporada, t->e.episodio);
-  snprintf(ep, te, "%s", l);
+    if (t->epDe && t->epAte - t->epDe + 1 == t->n) snprintf(ep, te, "S%d · E%d–E%d", t->e.temporada, t->epDe, t->epAte);
+    else snprintf(ep, te, i18n("%d episódios"), t->n);
+  } else snprintf(ep, te, "S%d · E%d", t->e.temporada, t->e.episodio);
 }
 
 static void dfData(long long quando, char *s, size_t tam) {
