@@ -21,6 +21,7 @@ echo "$F" | cmp -s - $O/flags || { rm -f $O/*.o; echo "$F" > $O/flags; }
 for x in $O/*.o; do b=$(basename $x .c.o); f=src/${b#src_}.c; [ -f "$f" ] || [ -f "src/dts/${b#src_dts_}.c" ] || rm -f $x $x.d; done
 ls src/*.c src/dts/*.c | xargs -P $(nproc) -I{} bash -c 'x=$O/$(echo {}|tr / _).o; if [ -f $x ] && [ -f $x.d ] && ! find $(sed "s/^[^:]*://;s/\\\\$//" $x.d) -newer $x 2>/dev/null | grep -q .; then exit 0; fi; /opt/llvm-mingw/bin/x86_64-w64-mingw32-clang $F -MMD -MF $x.d -c {} -o $x || { echo "FALHOU {}"; exit 1; }'
 /opt/llvm-mingw/bin/x86_64-w64-mingw32-clang $O/*.o -o $P/Nuvio.exe "${L[@]}" -lSDL2 -lSDL2_image -lSDL2_ttf $MPV_WINDOWS/libmpv.dll.a $CURL/lib/libz.a -lws2_32 -lbcrypt -lopengl32 -Wl,-Bstatic -lwinpthread -Wl,-Bdynamic
+find $DESKTOP_CACHE/SDL2_image-2.8.8/x86_64-w64-mingw32 -name "*.dll" -exec cp {} $P/ \;
 cp $CURL/bin/libcurl-x64.dll $MPV_WINDOWS/libmpv-2.dll "$VULKAN_WINDOWS" $P/
 /opt/llvm-mingw/bin/llvm-objdump -p $P/Nuvio.exe | awk '/DLL Name:/{print $3}' | tr '\n' ' '; echo
 desktop_art $P
