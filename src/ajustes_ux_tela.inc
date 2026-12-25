@@ -663,6 +663,8 @@ static const Item TELA[] = {
         OPC(AJ_PERFIL_EDITAR),
         OPC(AJ_AMIGOS_PERFIS),
         OPC(AJ_SAIR),
+    SUB("Celulares", "Digitar, buscar e controlar a TV pelo celular.", "aj_smartphone", "celulares"),
+        OPC(AJ_CEL_CONECTAR),
     SUB("Trakt e Simkl", "Histórico, listas e amigos.", "aj_link", "trakt"),
         OPC(AJ_TRAKT),
         OPC(AJ_SIMKL),

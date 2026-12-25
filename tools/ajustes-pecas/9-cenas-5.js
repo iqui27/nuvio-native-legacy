@@ -37,4 +37,4 @@ Object.assign(PECA,{
  c_SENSE_SEGURAR_ILHA:v=>ab(v('SENSE_SEGURAR_ILHA')>.5,(X,o)=>pares(X,o,'chevron-up','mic'),(X,o)=>pares(X,o,'chevron-up','sliders-horizontal'),'Falar com o Sense','Central de controle'),
  c_MEDIDOR:(v,x)=>[quadroL([R(196,26,[0,46,62,78][v('MEDIDOR')],[0,18,34,58][v('MEDIDOR')],5,K,.8),v('MEDIDOR')?T(200,30,60,'60 FPS',10,VE,1,700):[],v('MEDIDOR')>1.500?T(200,45,60,'214 MB',9,L,1,600):[],v('MEDIDOR')>2.500?P('M202 78L214 68L226 74L240 64L264 70',AZ,1.800):[]]),T(40,168,240,x('MEDIDOR'),14,L,1,700,'center')],
 });
-const pcTam=n=>n<50?1:n/100;
+const pcTam=n=>n>=50?n/100:1;

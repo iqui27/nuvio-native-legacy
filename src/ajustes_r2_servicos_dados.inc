@@ -2,7 +2,7 @@
 // Cada item aponta para uma opcao de verdade: o estado escrito e o dela, e OK faz o que a
 // linha dela faz. Uma opcao que nao existe nesta TV nao ocupa lugar.
 enum { PS_CARTAO = 1, PS_CAMPO, PS_LINHA, PS_FUNC, PS_BOTAO, PS_SUB, PS_PASSO, PS_NOTA, PS_DICA, PS_EX };
-enum { PS_AJ_DEBRID = -10, PS_AJ_SRV = -11, PS_AJ_IPTV = -12, PS_AJ_TRAKT = -13 };
+enum { PS_AJ_DEBRID = -10, PS_AJ_SRV = -11, PS_AJ_IPTV = -12, PS_AJ_TRAKT = -13, PS_AJ_CEL = -14 };
 typedef struct { unsigned char t; short op, op2; const char *a, *b, *ic, *bt; unsigned cor; } PsItem;
 typedef struct { const char *peca, *tit, *res; short chave; const char *mais; PsItem it[20]; } PsPagina;
 static const PsPagina PS_PAGINAS[] = {
@@ -74,6 +74,7 @@ static const PsPagina PS_PAGINAS[] = {
   { "sessao", "O que a gente vai ver hoje?", "Todo mundo vota pelo celular. A TV abre o primeiro título que agradar a todos.", -1, NULL, {
     { PS_PASSO, -1, -1, "A TV mostra um código", "Cada pessoa entra pelo celular, sem instalar nada." }, { PS_PASSO, -1, -1, "Todos veem os mesmos títulos", "Cada um diz sim ou não no próprio celular." }, { PS_PASSO, -1, -1, "Deu sim de todo mundo", "O título abre aqui, pronto para tocar." },
     { PS_BOTAO, AJ_SESSAO_SALA, -1, "Criar sala", NULL, "aj_users" } } },
+  { "celulares", "Seu celular junto da TV", "", -1, NULL, { { PS_BOTAO, AJ_CEL_CONECTAR, -1, "Conectar celular", NULL, "aj_plus" } } },   // os itens vem de clPagina
   { "servidor", "Servidor da sua conta", "Quase ninguém precisa mexer aqui.", -1, NULL, {
     { PS_CAMPO, AJ_NUVIO_BACKEND_URL, -1, "Endereço em uso", NULL, "aj_server" }, { PS_NOTA, -1, -1, "Só aceita https, ou http dentro da sua rede.", NULL, "aj_shield-check" },
     { PS_DICA, -1, -1, "Mude se você mantém o seu próprio servidor Nuvio em casa.", NULL, "aj_house" }, { PS_DICA, -1, -1, "Com o endereço errado, as recomendações e os serviços da conta param.", NULL, "aj_triangle-alert" } } },
@@ -106,5 +107,10 @@ static const PsDuvida PS_DUVIDAS[] = {
   { PS_AJ_TRAKT, "O que os dois fazem?", "Os dois guardam o que você assiste. Se já tem conta em um, fique com ele.", "aj_history", { "Marcam o que você viu.", "Continuam de onde parou." } },
   { PS_AJ_TRAKT, "Trakt", "A lista para ver depois se chama Watchlist.", "aj_circle-play", { "Animes ficam junto com as séries.", "Mostra o que os amigos assistem." } },
   { PS_AJ_TRAKT, "Simkl", "A lista para ver depois se chama Plan to Watch.", "aj_circle-check", { "Animes ficam em uma lista separada." } },
+  { PS_AJ_CEL, "Quem pode usar?", "Você escolhe ao conectar. Pode valer só para o seu perfil ou para todos os perfis desta TV.", "aj_users", { "Cada pessoa pode conectar o próprio celular.", "Perfil infantil não conecta celular." } },
+  { PS_AJ_CEL, "É seguro?", "Sim. Ninguém entra só com o código: a TV pergunta, e só quem está com o controle permite.", "aj_shield-check", { "Senhas e chaves digitadas no celular chegam cifradas à TV.", "O PIN dos perfis continua só no controle.", "Desconectar corta o acesso na hora." } },
+  { PS_AJ_CEL, "Preciso instalar algo?", "Não. É uma página que abre no navegador do celular.", "aj_globe", { "Dá para pôr a página na tela inicial do celular, como um app." } },
+  { PS_AJ_CEL, "O celular não conecta", "Confira nesta ordem.", "aj_wifi-off", { "O código venceu? Ele vale poucos minutos. Peça outro.", "A TV e o celular estão com internet? Não precisa ser a mesma rede.", "A câmera não lê o QR? Abra o endereço e digite o código." } },
+  { PS_AJ_CEL, "Não recebo o aviso", "O aviso só chega se as notificações do Nuvio estiverem permitidas no celular.", "aj_bell-off", { "Sem elas, deixe a página aberta quando quiser usar." } },
   { PS_AJ_TRAKT, "Posso conectar os dois?", "Pode. Em Fonte da biblioteca você escolhe de qual vem a sua lista.", "aj_link", { NULL } },
 };

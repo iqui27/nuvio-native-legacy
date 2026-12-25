@@ -232,6 +232,7 @@ static const char *uxSinonimos(int op) {
     case AJ_BRILHO_PLAYER: return "brilho interface player controles barra escurecer forte claro oled hdr osd luz";
     case AJ_DICASCONTROLE: return "controle dicas atalhos remote tips CH+ CH- toque";
     case AJ_NOVIDADES20: return "novidades novo versao 2.0 tour guia o que mudou mudancas whats new";
+    case AJ_CEL_CONECTAR: return "celular celulares telefone companion parear conectar qr controle remoto digitar aparelho desconectar phone pair connect remote";
     case AJ_SESSAO_SALA: return "sessao sala celular qr escolher filme grupo votar sim nao deslizar movie night session phone vote swipe";
     case AJ_DTS_AC3: return "dts truehd convertido ac3 aac dolby digital 5.1 surround estereo audio som barra de som receiver arc earc conversao lg samsung desligado converted stereo off original passthrough";
     case AJ_ANDROID_ESTEREO: return "android estéreo stereo downmix pcm multicanal surround 5.1 7.1 alto-falantes tv dois canais";

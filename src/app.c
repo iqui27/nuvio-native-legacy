@@ -9459,7 +9459,7 @@ static void companionPasso(float dt, Uint32 agora) {
     CompConfirmacao conf;
     CompCmd cmd;
     if (!companionui_aberta() && !central_aberta() && !registro_aberto() && !tecladocel_aberta() &&
-        companion_pegar_confirmacao(&conf)) {
+        !ajustes_celular_pareando() && companion_pegar_confirmacao(&conf)) {
       companionui_abrir_confirmacao(&conf);
     }
     while (companion_pegar_cmd(&cmd))
@@ -11419,6 +11419,7 @@ void app_atualizar(float dt, Uint32 agora) {
   if (tela == TELA_AJUSTES && ajustes_pediu_dicascontrole()) dicascontrole_abrir();
   if (tela == TELA_AJUSTES) { char frase[140]; if (ajustes_pediu_sense(frase, sizeof frase)) senseui_abrir_frase(frase); }
   if (tela == TELA_AJUSTES && ajustes_pediu_sessao_sala()) salaui_abrir();
+  if (tela == TELA_AJUSTES && ajustes_pediu_celulares() && celularesPermitidos()) companionui_abrir_gerenciar();
   // Sessao (salaui.h): o titulo em que a sala fechou abre pelo mesmo caminho
   // de uma recomendacao.
   { char tt[64]; if (salaui_pediu_titulo(tt, sizeof tt)) app_abrir_titulo(tt); }

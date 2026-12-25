@@ -4,6 +4,7 @@
 // mostrar as mesmas opcoes, e OK segue o caminho de sempre. Editor aberto: voltam as colunas.
 #include "ajustes_r2_servicos_dados.inc"
 #include "ajustes_cena.h"
+#include "ajustes_r2_celular.inc"
 #define PS_AL_N 40
 typedef struct { const PsItem *it; int op; float x, y, w, h; int passo; } PsAl;
 static int psPag;                      // a pagina mostrada (1..), fica ate sair de cena
@@ -74,7 +75,7 @@ static float psTexto(TxtEstilo e, const char *s, float x, float y, float w, floa
 static const char *psRotBotao(const PsItem *it, int op) { const char *s = op >= 0 && sairArmado == op ? ajEstadoAcao(op) : NULL; return s && s[0] ? s : i18n(it->a); }
 // Posiciona tudo. Devolve quantos; `alt` = a altura do conteudo.
 static int psMontarH(int pag, float W, PsAl *al, float *alt, float cartH) {
-  const PsPagina *p = &PS_PAGINAS[pag - 1];
+  const PsPagina *p = psPg(pag);
   float y = 158.0f, Wi = W - 80.0f, wl = Wi, x;
   int n = 0, i, j, k, dir = 0, menu = psMenu();
   for (i = 0; i < 20 && p->it[i].t; i++) if (p->it[i].t == PS_DICA || p->it[i].t == PS_EX) dir = 1;
@@ -87,7 +88,7 @@ static int psMontarH(int pag, float W, PsAl *al, float *alt, float cartH) {
     if (t == PS_DICA || t == PS_EX || !nq) continue;
     if (t == PS_SUB) {   // titulo de um grupo que esta TV nao tem
       int m, tem = 0;
-      for (m = j; m < 20 && p->it[m].t == p->it[j].t; m++) if (psOpDe(&p->it[m]) != -1) tem = 1;
+      for (m = j; m < 20 && p->it[m].t == p->it[j].t; m++) if (psOpDe(&p->it[m]) != -1 || p->it[m].t == PS_NOTA) tem = 1;
       if (!tem) continue;
     }
     x = 40.0f;
@@ -175,6 +176,7 @@ static int psEvento(SDL_Keycode k) {
   }
   if (uxOk(k) && (focoOp == AJ_POSTER_INST || focoOp == AJ_POSTER_CHAVE || focoOp == AJ_POSTER_MODELO) && inativa(focoOp))
     definirValorDireto(AJ_POSTER_PROV, focoOp == AJ_POSTER_INST ? PP_SPATIAL : focoOp == AJ_POSTER_CHAVE ? PP_RPDB : PP_MODELO);
+  if (uxOk(k) && psLink <= CL_LINHA) { clGerir(CL_LINHA - psLink); return 1; }
   if (uxOk(k) && psLink) {
     psAjuda = psLink;
     for (psDuv = 0; PS_DUVIDAS[psDuv].de != psAjuda; ) psDuv++;
@@ -336,7 +338,7 @@ static void psAjudaDesenhar(GfxRect b, float a) {
   const PsDuvida *d = &PS_DUVIDAS[psDuv];
   float y = b.y + 158.0f, x = b.x + 40.0f + 452.0f, w = b.w - 40.0f - 452.0f - 40.0f, dx, dy, la;
   int i, k = 0;
-  psCabecalho(b, i18n(psAjuda == PS_AJ_DEBRID ? "Ajuda com debrid" : psAjuda == PS_AJ_IPTV ? "Qual destas parece a sua?" : psAjuda == PS_AJ_TRAKT ? "Trakt ou Simkl?" : "Ajuda com servidores pessoais"), psAjuda == PS_AJ_DEBRID ? "Entenda antes de assinar. O Nuvio funciona sem nenhum destes serviços." : psAjuda == PS_AJ_IPTV ? "Compare com a mensagem que o provedor mandou." : "Respostas curtas, na ordem em que as dúvidas aparecem.", b.w - 80.0f, a);
+  psCabecalho(b, i18n(psAjuda == PS_AJ_DEBRID ? "Ajuda com debrid" : psAjuda == PS_AJ_IPTV ? "Qual destas parece a sua?" : psAjuda == PS_AJ_TRAKT ? "Trakt ou Simkl?" : psAjuda == PS_AJ_CEL ? "Dúvidas sobre o celular" : "Ajuda com servidores pessoais"), psAjuda == PS_AJ_DEBRID ? "Entenda antes de assinar. O Nuvio funciona sem nenhum destes serviços." : psAjuda == PS_AJ_IPTV ? "Compare com a mensagem que o provedor mandou." : "Respostas curtas, na ordem em que as dúvidas aparecem.", b.w - 80.0f, a);
   for (i = 0; i < (int)(sizeof PS_DUVIDAS / sizeof *PS_DUVIDAS); i++) {
     GfxRect r = { b.x + 28.0f, y + 70.0f * (float)k, 420.0f, 64.0f };
     if (PS_DUVIDAS[i].de != psAjuda) continue;
@@ -378,7 +380,7 @@ static void psDesenhar(GfxRect b, float viva, float a) {
   else if (psHosp > 0) return;   // a cena veio de uma lista: nao ha pagina por baixo
   if (!psPag || a * some <= 0.004f) return;
   a *= some;
-  p = &PS_PAGINAS[psPag - 1];
+  p = psPg(psPag);
   gfx_opacidade_grupo = gt * a * anim_mistura(0.8f, 1.0f, viva);
   ra = gfx_recorte_dentro(b.x, b.y, b.w, b.h);
   b.w = psLarg();   // o conteudo ja nasce na largura final; a coluna que abre o descobre

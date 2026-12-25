@@ -3,7 +3,7 @@
 // Sense) troca o inspetor: titulo, explicacao, o QR quando ha, os botoes e os
 // fatos. Nada abre por cima da tela. O estado continua em quem ja o tinha
 // (debFolha*, byokEditor*, triSheet*); aqui so a vista, montada por mudanca.
-enum { PC_NADA = 0, PC_DEB, PC_VINC, PC_COD, PC_CTA, PC_FIL, PC_LISTA };   // as cenas da pagina de servico
+enum { PC_NADA = 0, PC_DEB, PC_VINC, PC_COD, PC_CTA, PC_FIL, PC_LISTA, PC_CEL };   // as cenas da pagina de servico
 enum { PN_NADA = 0, PN_DEB, PN_BYOK, PN_SRV, PN_VINC, PN_HIST };
 typedef struct {
   int tipo, op, nDesc, pilha, nb, foco, nf, qr, cena, sense;

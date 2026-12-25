@@ -321,6 +321,8 @@ int  ajustes_vidro_contorno(void);
 int  ajustes_foco_acento(void);          // o foco tingido saiu (AJ_FOCO_ESTILO): sempre 0, ate as telas deixarem de perguntar
 enum { AJ_FOCO_CLARO = 0, AJ_FOCO_DISCRETO };
 int  ajustes_foco_estilo(void);
+int  ajustes_pediu_celulares(void);      // abrir a tela de Celulares (fora das colunas)
+int  ajustes_celular_pareando(void);     // a pagina Celulares responde ao pedido de pareamento
 void ajustes_foco_estilo_trocar(void);   // salva como nos Ajustes
 int  ajustes_fundo_acento(void);   // 1 = o fundo e os detalhes dos Ajustes seguem a cor de destaque
 int  ajustes_foco_escuro(void);    // "Cor do foco": 1 = placa escura, letra clara

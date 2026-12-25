@@ -729,6 +729,7 @@ static const struct { short op; unsigned char pg; const char *ic; } PG_OP[] = {
   { AJ_CONQ_AVISO, 94, "aj_skip-forward" },
   { AJ_CONQ_DICAS, 94, "aj_star" },
   { AJ_SESSAO_SALA, 95, "aj_sliders-horizontal" },
+  { AJ_CEL_CONECTAR, 95, "aj_smartphone" },
   { AJ_RESOLUCAO, 96, "aj_tv" },
   { AJ_GPU_EFEITOS, 96, "aj_sliders-horizontal" },
   { AJ_AMPLIAR_UI, 96, "aj_panels-top-left" },
