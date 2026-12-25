@@ -2674,7 +2674,9 @@ static void desenhaLista(float dy, float a) {
     float y = topo + lin[i].y - scrollY;
     float e = entraLin[i];
     if (layout_tv_ativo()) {
-      float b = tvBorda(y, lin[i].h, topo, vis);
+      // A ilha que encolhe passa um pouco do ponto e volta: sem esta folga a ultima linha
+      // apagava e acendia nesse meio segundo.
+      float b = tvBorda(y, lin[i].h, topo, fmaxf(vis, fminf(listaVisivel(), vis + SP_R(24))));
       if (b > .01f) desenhaLinha(i, listaX, y + (1.0f - e) * 10.0f, a * e * b);
       continue;
     }

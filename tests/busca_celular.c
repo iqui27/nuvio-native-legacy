@@ -109,6 +109,14 @@ int main(int argc, char **argv) {
   // sem teclado nem cartao: na Busca o campo sobe e os resultados usam a largura toda
 #ifdef SPOT
   assert(!kbAberto && painel == P_CAMPO);
+  { int apagou = 0;   // o painel encolhendo nao apaga as recentes
+    dc_teclado(&dcSp); okCampo(); espera(900); kbAberto = 0; painel = P_CAMPO; espera(250);
+    for (int q = 0; q < 60; q++) {
+      float vis = corpoH - SP_CPAD_T - SP_CPAD_B, v2 = fmaxf(vis, fminf(listaVisivel(), vis + SP_R(24)));
+      quadro();
+      for (int i = 0; i < nLin; i++) if (kbAnim < .01f && lin[i].tipo == L_RECENTE && tvBorda(lin[i].y - scrollY, lin[i].h, 0, v2) < .5f) apagou = 1;
+    }
+    assert(!apagou); }
 #else
   assert(celLivre && campoFoco == 1 && buCampoTopo() && BU_RES_X < 200.0f && buTopoEsq() < 40.0f);
 #endif
