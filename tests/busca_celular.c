@@ -49,11 +49,13 @@ static int t_chamar(const char *id, const char *m) { (void)id; assert(!strcmp(m,
 
 static SDL_Window *janela;
 static const char *saida;
+static int comIlha;
 static void quadro(void) {
   SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(12); gfx_novo_quadro(); anim_dt_quadro = 1 / 60.f;
   ATUALIZAR(1 / 60.f, SDL_GetTicks());
   glClearColor(.12f, .10f, .16f, 1); glClear(GL_COLOR_BUFFER_BIT);
   DESENHAR(SDL_GetTicks());
+  if (comIlha) { ilha_relogio_visivel(1); ilha_desenhar(SDL_GetTicks()); }
   SDL_GL_SwapWindow(janela);
 }
 static void espera(Uint32 ms) {
@@ -122,6 +124,17 @@ int main(int argc, char **argv) {
 #endif
   // abrir de novo so avisa na ilha, uma vez por abertura
   ABRIR(); espera(500); assert(PAINEL.modo == DC_CELULAR && chamadas == 2); espera(700); assert(chamadas == 2);
+#ifndef SPOT
+  { // a ilha do relogio nunca encosta no campo: nem com o aviso, nem aberta
+    float x, y, w, h; GfxRect c;
+    comIlha = 1; pares = ligados = 1; ABRIR();
+    for (int i = 0; i < 90; i++) { quadro(); c = buCampoRect(); if (ilha_rect(&x, &y, &w, &h)) assert(c.x + c.w <= x - 12.0f); }
+    espera(600); foto("aviso"); assert(ajustes_relogio_ligado() && ilha_rect(&x, &y, &w, &h) && ilha_tem(DIGITARCEL_AVISO));
+    assert(ilha_aviso_abrir()); espera(1500); foto("aberta"); c = buCampoRect();
+    ilha_rect(&x, &y, &w, &h); printf("ilha %.1f %.1f %.1f %.1f campo %.1f %.1f\n", x, y, w, h, c.x, c.w); fflush(stdout);
+    assert(fabsf(w - 640.0f) < 2.0f && x + w > 1800.0f && y < 60.0f && c.w >= 420.0f && c.w < 700.0f && c.x + c.w <= x - 12.0f);
+    ilha_modal_fechar(0); espera(1200); assert(buCampoRect().w > 700.0f); comIlha = 0; chamadas = 2; }
+#endif
   tecla(SDLK_DOWN); espera(500); foto("resultados"); tecla(SDLK_ESCAPE); espera(200);
   // OK no campo: o teclado da TV so desta vez
   tecla(SDLK_RETURN); espera(900); assert(!PAINEL.modo && ajustes_busca_celular() == 1); foto("teclado");

@@ -14089,7 +14089,7 @@ void app_desenhar(Uint32 agora) {
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());
 #endif
     // Sob o veu do Spotlight o aviso sairia apagado: enquanto ele fala, a ilha vem por cima.
-    ilhaSobreSpot = !ilhaSocial && layout_tv_ativo() && spot_visivel() && ilha_tem(DIGITARCEL_AVISO);
+    ilhaSobreSpot = !ilhaSocial && layout_tv_ativo() && spot_visivel() && (ilha_tem(DIGITARCEL_AVISO) || ilha_modal_visivel());
     if (!ilhaSocial && !ilhaSobreSpot) {
       float opIlha = gfx_opacidade_grupo;
       if (layout_tv_ativo() && tela == TELA_BIBLIOTECA && !detail_aberto() && !vertudo_aberta())

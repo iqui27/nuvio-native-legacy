@@ -191,7 +191,8 @@ static float buTopoEsq(void) {
 #define BU_RES_X       (buUmaColuna() ? buX() : buX() + ANC(BU_COL_BASE + BU_COL_GAP))
 #define BU_RES_Y       buResY()
 #define BU_DIR         buDir()
-#define BU_RES_AREA_H  (NV_TELA_H - 48.0f - BU_RES_Y)
+// Na largura toda as dicas do rodape ficam sob os resultados: eles param antes delas.
+#define BU_RES_AREA_H  (NV_TELA_H - (celLivre ? 100.0f : 48.0f) - BU_RES_Y)
 // 32 fixas, e nao FOCUS_MAX_FILEIRAS: aquele teto subiu para a grade da
 // Biblioteca caber inteira, e a busca nao precisa de mais fileiras por isso.
 #define BU_MAX_FILEIRAS 32
@@ -2511,6 +2512,14 @@ static GfxRect buCampoRect(void) {
   if (buCampoTopo()) {   // metade da largura, centrado sobre os resultados
     c.w = fminf(c.w, celLivre ? 800.0f : ANC(960.0f));
     c.x = (buX() + buDir() - c.w) * 0.5f;
+    // A ilha do relogio cresce com um aviso (e mais ainda aberta): a ponta direita do
+    // campo recua com ela, no mesmo passo, e o texto nao sai do lugar.
+    float ix, iy, iw, ih;
+    if (layout_tv_ativo() && ajustes_relogio_ligado() && ilha_rect(&ix, &iy, &iw, &ih)) {
+      const float e = gfx_escala_txt();   // a ilha vem em px reais
+      if (ix > NV_LAYOUT_REAL_W * 0.5f && iy < (c.y + c.h) * e && iy + ih > c.y * e)
+        c.w = fmaxf(420.0f, fminf(c.w, ix / e - 20.0f - c.x));
+    }
   }
   return c;
 }

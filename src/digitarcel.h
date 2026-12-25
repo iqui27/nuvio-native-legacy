@@ -35,12 +35,16 @@ static inline void digitarcel_avisar(void) {
   IlhaAvisoEx e;
   IlhaModal m;
   memset(&e, 0, sizeof e); memset(&m, 0, sizeof m);
-  digitarcel_nome(m.kicker, sizeof m.kicker);
+  char nome[COMP_NOME_MAX];
+  digitarcel_nome(nome, sizeof nome);
   snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Digitar no celular"));
   snprintf(m.texto, sizeof m.texto, "%s", i18n(liga ? "O que você escrever no celular aparece aqui." : "Abra o Nuvio no celular para digitar"));
-  snprintf(m.estado, sizeof m.estado, "%s", i18n(liga ? "Celular conectado" : "Esperando o celular"));
-  snprintf(m.icone, sizeof m.icone, "aj_smartphone");
-  m.cabecalho = 1; m.tipo = liga ? ILHA_OK : ILHA_INFO; m.nBotoes = 2;
+  // A propria ilha cresce no canto dela (a Folha de 640 do "Onde o + salva?"), sem
+  // pergunta no meio da tela: uma linha com o aparelho e o botao do teclado.
+  m.opcoes = 1; m.nBotoes = 2; m.tipo = liga ? ILHA_OK : ILHA_INFO;
+  snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_smartphone");
+  snprintf(m.opcaoNota[0], sizeof m.opcaoNota[0], "%.40s%s%s", nome, nome[0] ? " \xc2\xb7 " : "",
+           i18n(liga ? "Celular conectado" : "Esperando o celular"));
   snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Chamar de novo"));
   snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Teclado da TV"));
   e.chave = DIGITARCEL_AVISO; e.tipo = m.tipo; e.icone = "aj_smartphone";
