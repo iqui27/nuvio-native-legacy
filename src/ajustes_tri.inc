@@ -75,6 +75,18 @@ static void triModalAvancar(int aberto, float dt, int red) {
   if (!aberto && triModalTempo <= 0.0f) ajModalSnapLimpar();
 }
 
+// As colunas do layout padrao: ajustes_r2.inc.
+static float triRolSalva[2];   // rolagem dos submenus e dos grupos, para o Voltar
+static void r2Atualizar(float dt, int red);
+static void r2Iniciar(void);
+static int r2FDx, r2FDy;     // de onde veio a ultima seta
+static void r2Tocar(void);   // o OK afunda o item e ele volta
+static void r2PlacaChegar(void);
+static void r2Bater(int dir), r2BaterX(int dir);
+static int psAtiva(void);   // ajustes_r2_servicos.inc: a pagina de servico tem o foco
+static int psEvento(SDL_Keycode k);
+static int psEntrou;        // acabou de entrar num menu: a pagina escolhe o primeiro foco
+static int r2PopupAberto(void);   // ajustes_r2_popup.inc
 static float triChipF[TRI_C_N], triSecF[AJ_MAX_SECOES + 1], triUtilF[AJ_N];
 static float triUtilRol, triUtilRolAlvo;   // rolagem das rotas utilitarias: o desenho acha o alvo, triAtualizar segue
 static float triSecRolY, triSecRolYAlvo;   // ilha 1: rola ate a secao em foco quando nao cabe (texto grande)
@@ -116,17 +128,18 @@ static int triDisponivel(int op) {
   return 1;
 }
 static void triIniciar(void) {
-  int k;
-  triSubmenu = -1;
+  triSubmenu = triPai = -1;
   triIlha = TRI_SECOES; triChip = 0; triUtil = TRI_U_NADA; triUtilVolta = 0;
   triLinha = triAcao = 0; triTrocarPerfil = 0; triUtilRol = triUtilRolAlvo = 0;
   triSecFoco = secAtual; triSecaoDeixada = -1;
   triModalTempo = 0;
+  triRolSalva[0] = triRolSalva[1] = 0.0f;
   ajModalSnapLimpar();
   triSheetModo = 0; triSheetOp = -1; triSheetFoco = 0;
   triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0;
   triSegCancelar();
   pgIniciar();
+  r2Iniciar();
 }
 // A PROFUNDIDADE da navegacao, LIDA DO ESTADO (nada de duplicar contagem):
 //   0 = a raiz (menu e vitrine), 1 = a secao ou uma rota utilitaria, 2 = o
@@ -152,38 +165,42 @@ static int triPilha(int *tipo, int *val, int *pend) {
   }
   if (triIlha != TRI_LISTA) return 0;
   tipo[n] = TRI_PG_SEC; val[n] = secAtual; pend[n++] = 0;
+  if (triPai >= 0) { tipo[n] = TRI_PG_SUB; val[n] = triPai; pend[n++] = 0; }
   if (triSubmenu >= 0) { tipo[n] = TRI_PG_SUB; val[n] = triSubmenu; pend[n++] = 0; }
   if (triEditorBlade() && !triEditorLargo(uxOp)) { tipo[n] = TRI_PG_ED; val[n] = uxOp; pend[n++] = uxPendente; }
   return n;
 }
-static int triProfundidade(void) { int t[4], v[4], p[4]; return triPilha(t, v, p); }
+static int triProfundidade(void) { int t[5], v[5], p[5]; return triPilha(t, v, p); }
 // Foco direto numa opcao (busca, atalhos, tour): a lista da secao dela.
 static void triFocar(int op) {
   int dono = triDono(focoItem);
   (void)op;
+  // Mover o foco dentro do topico aberto guarda a rolagem salva do pai.
+  if (dono != triSubmenu) triRolSalva[0] = triRolSalva[1] = 0.0f;
   triSubmenu = dono;
+  triPai = dono >= 0 && r2Ativo() ? paiDoItem[dono] : -1;
   triUtil = TRI_U_NADA; triIlha = TRI_LISTA; triSecFoco = secAtual; focoIndice = 0;
 }
 // O foco numa secao da ilha 1, sem entrar (D-pad, ponteiro e os testes).
 static void triFocarSecao(int i) {
   if (i < 0 || i > nSecoes) return;
-  triSubmenu = -1;
+  triSubmenu = triPai = -1;
   triUtil = TRI_U_NADA; triIlha = TRI_SECOES; focoIndice = 1; triSecFoco = i;
   if (!triParental(i)) focarSecao(i);
 }
 static void triIrSecoes(void) {
-  triSubmenu = -1;
+  triSubmenu = triPai = -1;
   triIlha = TRI_SECOES; focoIndice = 1; triSecFoco = secAtual; triSecaoDeixada = secAtual; sairArmado = 0; uxRetornarOp = -1;
 }
 static void triEntrar(int s) {
-  triSubmenu = -1;
+  triSubmenu = triPai = -1;
   if (triParental(s)) { triUtil = TRI_U_PARENTAL; pgParGrupo = -1; pgParVolta = 0; triLinha = triAcao = 0; triIlha = TRI_LISTA; focoIndice = 0; triUtilRol = triUtilRolAlvo = 0; return; }
   focarSecao(s);
-  if (s != triSecaoDeixada) { if (triBladeLayout()) pgFocarPrimeira(); else focar(primeiroDaSecao(s)); }   // secao nova: a 1.ª linha
+  if (s != triSecaoDeixada) { if (triBladeLayout() && !r2Ativo()) pgFocarPrimeira(); else focar(primeiroDaSecao(s)); }   // secao nova: a 1.ª linha
   triSecaoDeixada = -1; focoIndice = 0; triIlha = TRI_LISTA;
 }
 static void triUtilAbrir(int u) {
-  triSubmenu = -1;
+  triSubmenu = triPai = -1;
   triUtil = u; triLinha = triAcao = 0; triIlha = TRI_LISTA; focoIndice = 0; triUtilRol = triUtilRolAlvo = 0;
   if (u == TRI_U_DIF) { uxListarDiferencas(); uxDifFoco = 0; uxIndice = 1; }
 }
@@ -294,28 +311,39 @@ static void triPontParentalValor(int v, int b) { (void)b; if (ajPenParentEditor 
 
 
 // Topic navigation shares the existing list, controls and page animation.
-static float triRolPai;   // a rolagem da lista da secao, devolvida ao voltar do topico
 static void triSubEntrar(int item) {
+  int i, pai = TELA[item].tipo == IT_SUB;
   if (!triTopico(item)) return;
-  triRolPai = scrollY;
-  triSubmenu = item;
-  for (int i = item + 1; i < secFim(secAtual) && TELA[i].tipo == IT_OPC; i++)
-    if (focavel(i)) { focar(i); break; }
-  if (triBladeLayout()) pgFocarPrimeira();   // a ordem das paginas
-  scrollY = velY = 0; paginaA = 0;
+  triRolSalva[triPai >= 0] = scrollY;
+  if (pai) triPai = item; else triSubmenu = item;
+  for (i = item + 1; i < secFim(secAtual); i++) if (focavel(i)) { focar(i); break; }
+  if (triBladeLayout() && !r2Ativo()) pgFocarPrimeira();   // a ordem das paginas
+  scrollY = velY = 0; paginaA = 0; psEntrou = 1;
 }
+// Um nivel para cima, na linha que abriu este.
 static void triSubVoltar(void) {
-  int item = triSubmenu;
-  float paiRol = triRolPai;
-  triSubmenu = -1;
-  scrollY = paiRol; velY = 0;
+  int item = triSubmenu >= 0 ? triSubmenu : triPai;
+  if (item < 0) return;
+  if (triSubmenu >= 0) triSubmenu = -1; else triPai = -1;
+  scrollY = triRolSalva[triPai >= 0]; velY = 0; psEntrou = 0;
   focar(item);
   paginaA = 0;
+}
+// O layout pode trocar com a tela aberta (Aparencia, retrato): o caminho aberto
+// passa a ser o do layout novo, com o foco na mesma linha.
+static void triSincronizar(void) {
+  int dono;
+  if (triIlha != TRI_LISTA || triUtil || focoItem < 0) return;
+  if (triMostrar(focoItem) && (triPai < 0 || r2Ativo())) return;
+  dono = TELA[focoItem].tipo == IT_ROT ? focoItem : triDono(focoItem);
+  triPai = r2Ativo() && dono >= 0 ? paiDoItem[dono] : -1;
+  triSubmenu = TELA[focoItem].tipo == IT_OPC ? dono : -1;
+  if (!focavel(focoItem)) focar(primeiroDaSecao(secAtual));
 }
 // --- EVENTOS -------------------------------------------------------------------------
 static int triNavLista(int dir) {
   int i;
-  if (triBladeLayout()) return pgMover(dir);
+  if (triBladeLayout() && !r2Ativo()) return pgMover(dir);
   for (i = focoItem + dir; i > secIni[secAtual] && i < secFim(secAtual); i += dir)
     if (focavel(i)) { focar(i); return 1; }
   return 0;
@@ -323,7 +351,7 @@ static int triNavLista(int dir) {
 static int triChipEvento(SDL_Keycode k) {
   if (uxVoltar(k)) { sair = 1; return 1; }
   if (k == SDLK_LEFT) { if (triChip > 0) triChip--; else sair = 1; return 1; }
-  if (k == SDLK_RIGHT) { if (triChip + 1 < TRI_C_N) triChip++; return 1; }
+  if (k == SDLK_RIGHT) { if (triChip + 1 < TRI_C_N) triChip++; else if (r2Ativo()) r2BaterX(1); return 1; }
   if (k == SDLK_DOWN) { triIlha = TRI_SECOES; triSecFoco = secAtual; return 1; }
   if (k == SDLK_UP) { pediuRelogio = 1; return 1; }
   if (uxOk(k)) {
@@ -333,32 +361,35 @@ static int triChipEvento(SDL_Keycode k) {
       if (definirValorDireto(AJ_AVANCADAS, novo)) uxNotificar("Ajuste salvo nesta TV.");
     } else if (triChip == TRI_C_PRESETS) triUtilAbrir(TRI_U_PRESETS);
     else if (triChip == TRI_C_DIF) triUtilAbrir(TRI_U_DIF);
-    else tourAbrir();
+    else { tourAbrir(); if (r2Ativo()) seReset(1); }   // o botao se chama "Pergunte ao Sense": comeca na barra
     return 1;
   }
   return 1;
 }
 static int triSecoesEvento(SDL_Keycode k) {
+  if (k == SDLK_LEFT && r2Ativo()) { r2BaterX(-1); return 1; }
   if (uxVoltar(k) || k == SDLK_LEFT) { sair = 1; return 1; }
   if (k == SDLK_UP) {
-    if (triSecFoco > 0) { triSubmenu = -1; triSecFoco--; if (!triParental(triSecFoco)) focarSecao(triSecFoco); }
+    if (triSecFoco > 0) { triSubmenu = triPai = -1; triSecFoco--; if (!triParental(triSecFoco)) focarSecao(triSecFoco); }
     else triIlha = TRI_CHIPS;
     return 1;
   }
   if (k == SDLK_DOWN) {
-    if (triSecFoco < nSecoes) { triSubmenu = -1; triSecFoco++; if (!triParental(triSecFoco)) focarSecao(triSecFoco); }
+    if (triSecFoco < nSecoes) { triSubmenu = triPai = -1; triSecFoco++; if (!triParental(triSecFoco)) focarSecao(triSecFoco); }
+    else if (r2Ativo()) r2Bater(1);
     return 1;
   }
-  if (k == SDLK_RIGHT && triBladeLayout() && pgTemAtalhos()) { triIlha = TRI_ATALHOS; focoIndice = 1; return 1; }
+  if (k == SDLK_RIGHT && triBladeLayout() && !r2Ativo() && pgTemAtalhos()) { triIlha = TRI_ATALHOS; focoIndice = 1; return 1; }
   if (uxOk(k) || (!ajRetrato() && k == SDLK_RIGHT)) { triEntrar(triSecFoco); return 1; }
   return 1;
 }
 static int triListaEvento(SDL_Keycode k) {
+  if (r2Ativo() && psAtiva() && psEvento(k)) return 1;
   if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_PAGEUP || k == SDLK_PAGEDOWN) { uxRetornarOp = -1; sairArmado = 0; }
   if (k == SDLK_LEFT && iptvForm.tipo) { ajIptvVoltar(); return 1; }   // o formulario aberto fecha como em Voltar
   if (uxVoltar(k) || k == SDLK_LEFT) {
     sairArmado = 0;
-    if (triSubmenu >= 0) triSubVoltar(); else triIrSecoes();
+    if (triSubmenu >= 0 || triPai >= 0) triSubVoltar(); else triIrSecoes();
     return 1;
   }
   if ((uxOk(k) || k == SDLK_RIGHT) && triTopico(focoItem)) { triSubEntrar(focoItem); return 1; }
@@ -369,13 +400,17 @@ static int triListaEvento(SDL_Keycode k) {
     uxAbrirEditor(focoOp); return 1;
   }
   if (k == SDLK_UP || k == SDLK_DOWN) {
-    if (!triNavLista(k == SDLK_DOWN ? 1 : -1) && k == SDLK_UP) {
+    int andou = triNavLista(k == SDLK_DOWN ? 1 : -1);
+    if (!andou && k == SDLK_DOWN && r2Ativo()) r2Bater(1);
+    if (!andou && k == SDLK_UP) {
+      if (r2Ativo()) { r2Bater(-1); return 1; }   // o foco para na ponta (spec, secao 8)
       if (triSubmenu >= 0) { triSubVoltar(); return 1; }
       if (ajRetrato()) triIrSecoes();   // a faixa de secoes fica entre a lista e os chips
       else { triIlha = TRI_CHIPS; focoIndice = 1; triSecFoco = secAtual; }
     }
     return 1;
   }
+  if (k == SDLK_RIGHT && TELA[focoItem].tipo == IT_MAIS && r2Ativo()) { maisAlternar(); return 1; }
   if (k == SDLK_RIGHT) return 1;
   if (k == SDLK_PAGEUP || k == SDLK_PAGEDOWN) return 0;   // eventoTela troca a secao
   if (!uxOk(k)) return 1;
@@ -547,6 +582,7 @@ static int triSetaSemantica(SDL_Keycode k) {
 static int triEvento(SDL_Keycode k) {
   if (pgVinc >= 0 && triBladeLayout()) return pgVincEvento(k);
   if (triUtil) return triUtilEvento(k);
+  if (uxOk(k) && r2Ativo()) r2PlacaChegar();
   if (uxVeioBusca && uxVoltar(k)) { uxVoltarBusca(); return 1; }
   if (uxVoltar(k) && uxRetornarOp >= 0) { int op = uxRetornarOp; uxRetornarOp = -1; focarOpcao(op); return 1; }
   if (triIlha == TRI_CHIPS) return triChipEvento(k);
@@ -558,7 +594,8 @@ static int triEvento(SDL_Keycode k) {
 static int __attribute__((unused)) triRota(void) { return triIlha * 10 + triUtil * 100; }   // lido pelos testes (nav21)
 static void triAtualizar(float dt) {
   int i, red = ajustes_animacoes_reduzidas();
-    for (i = 0; i < TRI_C_N; i++) {
+  triSincronizar();
+  for (i = 0; i < TRI_C_N; i++) {
     float alvo = triIlha == TRI_CHIPS && !triUtil && i == triChip ? 1.0f : 0.0f;
     triChipF[i] = red ? alvo : anim_mola(triChipF[i], alvo, dt, alvo > triChipF[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
@@ -589,6 +626,7 @@ static void triAtualizar(float dt) {
   triSecRolY = red ? triSecRolYAlvo : anim_mola(triSecRolY, triSecRolYAlvo, dt, NV_MOLA_FOCO);
   if (triUtil != triUtilVisto) { triUtilVisto = triUtil; triUtilA = 0.0f; }
   triUtilA = red ? 1.0f : anim_rampa(triUtilA, 1.0f, dt, 220.0f);
+  if (r2Ativo()) r2Atualizar(dt, red);
   triModalAvancar(triModalVisivel(), dt, red);
   ajMovAtualizar(dt);
   ajCenaTrocaAtualizar(dt);

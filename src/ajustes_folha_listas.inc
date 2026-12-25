@@ -13,13 +13,17 @@ static void afAtualizar(float dt) {
   }
 }
 // Listas longas: so entram na cena as linhas da janela de hoje e da de chegada.
+static Folha *afOnde = &ajFolha;   // a folha, ou a pagina de servico
+static float afLarg;                // largura na pagina; 0 = a da folha
+static void afPronta(float h) { if (afLarg > 0) tfPainelPronto(afOnde, h); else tfPronta(afOnde, h); }
+static float afMaxH(void) { return afLarg > 0 ? psPagR().h - (AC_Y - TF_CORPO) : tfMaxH(&ajFolha); }
 static float afJanDe, afJanAte, afJanDe2, afJanAte2;
 static void afJanela(TfCena *c, float total, float jan) {
   float alvo;
-  c->rolH = total; alvo = tfRolAlvo(c, ajFolha.rol); c->rolH = -1;
-  afJanDe = ajFolha.rol - 160; afJanAte = ajFolha.rol + jan + 160;
+  c->rolH = total; alvo = tfRolAlvo(c, afOnde->rol); c->rolH = -1;
+  afJanDe = afOnde->rol - 160; afJanAte = afOnde->rol + jan + 160;
   afJanDe2 = alvo - 160; afJanAte2 = alvo + jan + 160;
-  if (fabsf(alvo - ajFolha.rol) > 1) afSujo = 1;
+  if (fabsf(alvo - afOnde->rol) > 1) afSujo = 1;
 }
 static int afNaJanela(float y, float h) { return (y + h > afJanDe && y < afJanAte) || (y + h > afJanDe2 && y < afJanAte2); }
 
@@ -54,11 +58,13 @@ static float afCelula(TfCena *c, float xd, float yc, const char *t, const char *
   tfAlvo(c, r, afPontFocar, NULL, i, col);
   return w;
 }
+static char afDito[400];   // na pagina, a explicacao vai para o cartao ao lado
 static float afIntro(TfCena *c, const char *s) {
+  if (afLarg > 0) { snprintf(afDito, sizeof afDito, "%s", s ? s : ""); return TF_CORPO; }
   int n = s && s[0] ? tfBloco(c, TXT_VOD_21R, s, 32, 97, c->w - 64, 25, AF_66, 3) : 0;
   return n ? 150 + (n - 2) * 25.0f : TF_CORPO;
 }
-static float afJan(float y, int n, float pe) { return fminf(n * AF_P72 - 2, fmaxf(3 * AF_P72 - 2, tfMaxH(&ajFolha) - y - pe)); }
+static float afJan(float y, int n, float pe) { return fminf(n * AF_P72 - 2, fmaxf(3 * AF_P72 - 2, afMaxH() - y - pe)); }
 // As teclas da folha, ao pe: a tecla em pastilha e o que ela faz.
 static float afTecla(TfCena *c, float x, float yc, const char *k1, const char *k2, const char *txt) {
   float w = k2 ? 50 : tfLargura(TXT_VOD_16M, k1) + 24, lw = tfLargura(TXT_VOD_16M, txt);
@@ -261,7 +267,7 @@ static void afMontarOrdem(void) {
   if (contas && !nv_perfil_sessao_atual(faIptvSessao)) { frAberta = 0; return; }
   if (fa) faMontar(); else frMontar();
   n = fa ? faN : frN + 1; foco = fa ? faFoco : frFoco;
-  c = tfMontar(&ajFolha, AF_ORDEM, frAberta, TF_LISTA, i18n(contas ? "Contas de TV ao vivo" : frAberta == 4 ? "Ordem e limites dos provedores" : frAberta == 5 ? "Ordem e limites dos add-ons"
+  c = tfMontar(afOnde, AF_ORDEM, frAberta, (afLarg > 0 ? afLarg : TF_LISTA), i18n(contas ? "Contas de TV ao vivo" : frAberta == 4 ? "Ordem e limites dos provedores" : frAberta == 5 ? "Ordem e limites dos add-ons"
                : frAberta == 7 ? "Ordem das notas na linha do título" : "Ordem dos add-ons"), 0);
   y = afIntro(c, contas ? "" : i18n(frAberta == 4 ? "Os limites contam links distintos, incluindo o primeiro. O primeiro provedor tenta os links dele antes do próximo."
               : frAberta == 5 ? "Limites contam links distintos, incluindo o primeiro. Use as setas para ordenar e o número para ajustar."
@@ -269,7 +275,7 @@ static void afMontarOrdem(void) {
   if (!n) {
     tfTexto(c, TXT_VOD_22M, i18n(contas ? "Nenhuma" : "Nenhum add-on instalado."), 52, y + 30, c->w - 104, AF_88, TF_ESQ);
     tfBotao(c, 32, y + 68, 0, TF_BOTAO_H, i18n("Fechar"), NULL, TFF_BRANCO, 1, 1, afPontFocar, NULL, 0, 0);
-    tfPronta(&ajFolha, y + 160);
+    afPronta( y + 160);
     return;
   }
   jan = afJan(y, n, 32);
@@ -302,7 +308,7 @@ static void afMontarOrdem(void) {
     }
   }
   tfRolaFim(c, n * AF_P72 - 2);
-  tfPronta(&ajFolha, y + jan + 24);
+  afPronta( y + jan + 24);
 }
 
 // --- PERMITIDOS (1 add-ons, 2 plugins) e CAPITULOS -----------------------------------------
@@ -312,7 +318,7 @@ static void afMontarPermitidos(void) {
   float y, jan;
   if (!cap) frMontar();
   n = cap ? 4 : frN + 1; foco = cap ? capFolhaFoco : frFoco;
-  c = tfMontar(&ajFolha, AF_PERMITIDOS, cap ? 3 : frAberta, TF_LISTA, i18n(cap ? "Capítulos no player" : plugin ? "Plugins permitidos" : "Add-ons permitidos"), 0);
+  c = tfMontar(afOnde, AF_PERMITIDOS, cap ? 3 : frAberta, (afLarg > 0 ? afLarg : TF_LISTA), i18n(cap ? "Capítulos no player" : plugin ? "Plugins permitidos" : "Add-ons permitidos"), 0);
   y = afIntro(c, cap ? "" : i18n(ajustes_fonte_usar_outros() ? "Nenhum marcado = todos. Os marcados vêm primeiro; os outros só tocam se eles não tiverem fonte."
                                  : "Nenhum marcado = todos. Só os marcados tocam no automático; sem fonte neles, a lista abre."));
   jan = afJan(y, n, 32);
@@ -324,11 +330,11 @@ static void afMontarPermitidos(void) {
     const char *nome = cap ? i18n(i ? CAP_TIPO_NOME[i - 1] : "Desligado") : i ? frNome[i - 1] : i18n(plugin ? "Todos os plugins ligados" : "Todos os add-ons");
     int on = cap ? (i ? (v >> (i - 1)) & 1 : !v) : i ? fonteregra_contem(plugin, frNome[i - 1]) : fonteregra_n(plugin) == 0;
     if (!afNaJanela(i * AF_P72, AF_L72)) continue;
-    tfChave(&ajFolha, c, c->w - 53, yl + 36, i, on);
+    tfChave(afOnde, c, c->w - 53, yl + 36, i, on);
     afL72(c, yl, 0, 0, NULL, nome, !cap && i && frApoio[i - 1][0] ? i18n(frApoio[i - 1]) : "", c->w - 53 - 72, i);
   }
   tfRolaFim(c, n * AF_P72 - 2);
-  tfPronta(&ajFolha, y + jan + 24);
+  afPronta( y + jan + 24);
 }
 
 // --- CATALOGOS DO DESTAQUE ----------------------------------------------------------------
@@ -381,6 +387,8 @@ static void afPerfilPedir(void) {
   pfTextos(kick, sizeof kick, tit, corpo, sizeof corpo);
   ajFolhaPergunta(pfTela == PF_BLOQUEIO, tit[0], corpo, NULL, NULL, L[0].rot, L[1].rot, pfFoco == 0, afPontPf);
 }
+static void afRelogioDes(GfxRect r, int p, float a) { insParental(r, p, a); }
+static void afSeloDes(GfxRect r, int p, float a) { insSelo(r, p, a); }
 static void afMontarPerfil(void) {
   PfLinha L[PF_MAX];
   char tit[160], corpo[400] = "", kick[160];
@@ -402,16 +410,21 @@ static void afMontarPerfil(void) {
   y = afIntro(c, corpo);
   if (regra) n = vals;
   jan = afJan(y, n, 32);
+  if (regra && pfChave.regra == PR_TEMPO) tfLivre(c, afRelogioDes, (GfxRect){ c->w - 236, y, 204, jan }, ajPenParentDraft);   // o relogio acompanha a linha em foco
   tfRolaIni(c, y, y + jan);
   for (i = 0; i < n; i++) {
     float yl = y + i * AF_P72;
     if (regra) {
+      int tempo = pfChave.regra == PR_TEMPO, selo = V == AJ_PEN_AGE && !bin;
+      GfxRect rl = { 32, yl, c->w - 64 - (tempo ? 216 : 0), AF_L72 };
       int v = bin ? i : V[i];
       char b[120];
       pfRegraValor(pfChave.regra, v, b, sizeof b);
-      if (v == ajPenParentDraft) tfFoco(c, TFF_LINHA, afR72(c, yl), TF_R_LINHA);
-      if (v == perfil_regra(pfParentalTarget, pfChave.regra)) tfIcone(c, "aj_check", c->w - 65, yl + 36, 24, AF_FG);
-      afL72(c, yl, 0, 0, NULL, b, "", c->w - 97, i);
+      if (v == ajPenParentDraft) tfFoco(c, TFF_LINHA, rl, TF_R_LINHA);
+      if (v == perfil_regra(pfParentalTarget, pfChave.regra)) tfIcone(c, "aj_check", rl.x + rl.w - 33, yl + 36, 24, AF_FG);
+      if (selo) tfLivre(c, afSeloDes, (GfxRect){ 48, yl + 16, 52, 40 }, i);
+      tfAlvo(c, rl, afPontFocar, NULL, i, -1);
+      tfTexto(c, TXT_VOD_22M, b, selo ? 118 : 52, yl + 36, rl.w - (selo ? 150 : 84), AF_FG, TF_ESQ);
       continue;
     }
     { const PfLinha *l = &L[i];
@@ -437,7 +450,7 @@ static void afMontarPerfil(void) {
 
 // O ponteiro nas listas: a mesma variavel que as setas mexem.
 static int afPontListas(int i, int b) {
-  switch (ajFolha.id) {
+  switch (psCenaTipo() == PC_LISTA ? frAberta > 2 ? AF_ORDEM : AF_PERMITIDOS : ajFolha.id) {
     case AF_FILEIRAS:
       if (filPegou) return 1;
       if (i < 0) { filNaBarra = 1; filBarra = -1 - i; filCampo = 0; }

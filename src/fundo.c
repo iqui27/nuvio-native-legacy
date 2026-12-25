@@ -1,5 +1,6 @@
 // FUNDO ATRAS DOS PAINEIS. Ver fundo.h.
 #include "fundo.h"
+#include "nv_tokens.h"
 #include "ajustes.h"
 #include "corviva.h"
 #include "layout.h"
@@ -422,6 +423,65 @@ static void frostTela(GfxRect r, float raioPx, float a) {
     }
   }
   if (nv_ambiente_forca <= 0.0f) depoisDoFrost(t, k, a);
+}
+// A malha da prancha em cinco luzes. O destaque entra so um pouco na luz do meio, e o
+// amarelo entra como terracota: no escuro ele vira oliva.
+static void pintarAjustes(void *ctx) {
+  const float *c = ctx;   // base, esquerda, meio, alto a direita, meio a direita
+  GfxRect t = { 0, 0, NV_TELA_W, NV_TELA_H };
+  static const float D[2] = { 0, 1 };
+  static const unsigned V[2] = { NV_C_AJ_FUNDO_VEU & 0xFFFFFF00u, NV_C_AJ_FUNDO_VEU };
+  gfx_cor(t, 0, c[0], c[1], c[2], 1);
+  gfx_luz_canto(t, 0, t.w * 0.02f, t.h * 0.10f, t.h * 1.00f, c[3], c[4], c[5], 0.95f);
+  gfx_luz_canto(t, 0, t.w * 0.48f, t.h * 0.22f, t.h * 1.25f, c[6], c[7], c[8], 0.95f);
+  gfx_luz_canto(t, 0, t.w * 1.00f, t.h * 0.00f, t.h * 0.95f, c[9], c[10], c[11], 0.95f);
+  gfx_luz_canto(t, 0, t.w * 1.00f, t.h * 0.56f, t.h * 0.80f, c[12], c[13], c[14], 0.95f);
+  gfx_degrade(t, 0, 0, 2, D, V);
+}
+static void matiz(const float c[3], float *h, float *s) {
+  float mx = fmaxf(c[0], fmaxf(c[1], c[2])), mn = fminf(c[0], fminf(c[1], c[2])), d = mx - mn;
+  *s = mx > 0 ? d / mx : 0;
+  *h = d <= 0 ? 0 : mx == c[0] ? 60 * (c[1] - c[2]) / d : mx == c[1] ? 60 * (c[2] - c[0]) / d + 120 : 60 * (c[0] - c[1]) / d + 240;
+  if (*h < 0) *h += 360;
+}
+static float claro(const float c[3]) { return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2]; }
+// "Fundo na cor de destaque": cada luz gira para o matiz da pessoa e fica com a mesma
+// claridade da prancha. As vizinhas guardam parte da distancia entre elas, para a malha nao
+// virar uma cor so. Destaque sem cor (Branco, Grafite) da um fundo neutro.
+static void giraLuz(float c[3], float hRef, float hAc, float sAc) {
+  float h, s, y = claro(c), d, f, m, y2;
+  int i;
+  matiz(c, &h, &s);
+  d = h - hRef; if (d > 180) d -= 360; if (d < -180) d += 360;
+  h = fmodf(hAc + d * 0.4f + 720, 360); s *= fminf(1, sAc / 0.45f);
+  for (i = 0; i < 3; i++) {   // HSV com v = 1
+    f = fmodf(h / 60 + (i == 0 ? 0 : i == 1 ? 4 : 2), 6);
+    m = fminf(1, fmaxf(0, fabsf(f - 3) - 1));
+    c[i] = 1 - s + s * m;
+  }
+  y2 = claro(c);
+  for (i = 0; i < 3; i++) c[i] = fminf(1, c[i] * y / fmaxf(y2, 0.001f));
+}
+void fundo_ajustes(void) {
+  GfxRect t = { 0, 0, NV_TELA_W, NV_TELA_H };
+  float k[20] = { GFX_TOK_RGB(NV_C_AJ_FUNDO_BASE), GFX_TOK_RGB(NV_C_AJ_FUNDO_ESQ), GFX_TOK_RGB(NV_C_AJ_FUNDO_MEIO),
+                  GFX_TOK_RGB(NV_C_AJ_FUNDO_VIOLETA), GFX_TOK_RGB(NV_C_AJ_FUNDO_AZUL) }, ac[3];
+  GLuint tex = 0;
+  if (nv_ambiente_forca > 0.0f) { frostTela(t, 0, 1); return; }
+  if (ajustes_fundo_acento()) {
+    float hr, sr, ha, sa;
+    ajustes_acento(&ac[0], &ac[1], &ac[2]);
+    matiz(k + 6, &hr, &sr); matiz(ac, &ha, &sa);
+    if (ha > 40 && ha < 70) ha = 34 + (ha - 40) * 0.2f; else if (ha >= 70 && ha < 100) ha = 40 + (ha - 70) * 2;   // amarelo escuro e ambar, nunca oliva
+    for (int i = 0; i < 5; i++) giraLuz(k + i * 3, hr, ha, sa);
+  } else {
+    ajustes_acento_luz(&ac[0], &ac[1], &ac[2]);
+    if (ac[0] > ac[2] && ac[1] > ac[2] * 1.15f && ac[1] < ac[0] * 1.1f) ac[1] = ac[0] * 0.42f + ac[2] * 0.30f;
+    for (int i = 0; i < 3; i++) k[6 + i] += (ac[i] - k[6 + i]) * 0.12f;
+  }
+  k[16] = -8.0f;   // outra pintura no mesmo canal do Frost
+  if (conferido[K_FROST] != 0) tex = gfx_luz_canal(CANAL_FROST, k, 20, pintarAjustes, k);
+  if (tex) gfx_luz_canal_desenhar(tex, 1, NULL, 1); else pintarAjustes(k);
 }
 void fundo_desenhar_modo(int modo, GfxRect r, float raioPx, const char *c, float a) {
   if (r.w < 1 || r.h < 1 || a <= 0.003f) return;

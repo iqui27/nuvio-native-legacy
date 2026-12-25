@@ -5,6 +5,7 @@ static int aj2TopoVisivel(int t) { return t >= 0 && t < AJ2_T_N && (t != AJ2_T_L
 static int ajEmLinha(int op);
 static int ajOrdenada(int op);
 static int triBladeLayout(void);   // ajustes_tri_desenho.inc: o layout Palco
+static int r2PopupEvento(SDL_Keycode k);   // ajustes_r2_popup.inc
 static int ajPaleta(int op) { return op == AJ_TEMA || op == AJ_FUNDO_DIN_COR; }
 static int ajReguaMover(int op, int v, int dx, int dy);
 // Interação do seletor: só OK aplica; foco e rascunho nunca persistem.
@@ -269,8 +270,10 @@ static void ajIptvNovaAbrir(int op) {
     tipo==IPTV_M3U?1099:64,tipo==IPTV_M3U?CUR_ALFA_URL:ST_ALFA_PORTAL,NULL);
   teclado_permitir_vazio(tipo==IPTV_M3U);
 }
+static int psFecharForm(void);   // ajustes_r2_servicos.inc
 static void ajIptvVoltar(void) {
   int op=uxEditor?uxOp:-1;
+  if(r2Ativo() && psFecharForm())return;
   uxCancelar();
   if((op==AJ_IPTV_EXCLUIR || op==AJ_IPTV_ACOES) && ajIptvLinhaPropria())return;   // aberto da propria linha
   if(op==AJ_IPTV_EXCLUIR) { uxAbrirEditor(AJ_IPTV_ACOES);return; }
@@ -493,6 +496,7 @@ static int uxEvento(SDL_Keycode k) {
       }
       return 1;
     }
+    if (r2PopupEvento(k)) return 1;   // as colunas: a escolha abre num popup
     // NA LINHA (segmentado, interruptor, cor de destaque): as setas laterais
     // movem o valor pendente; nao ha rodape de "Restaurar padrao" ali.
     // A REGUA DA COR: ← → na fileira, ↑ ↓ entre as fileiras (claros,

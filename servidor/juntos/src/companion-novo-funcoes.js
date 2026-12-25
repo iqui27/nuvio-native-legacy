@@ -136,6 +136,8 @@ function nAbre(p) {
 }
 const nPagina = (e) => (!nPag ? null : nPag === "trilha" ? nVerTrilha(e) : !nChave() ? null
   : { digitar: nVerCampo, canais: nVerCanais, fonte: nVerFonte, aio: nVerAio, registro: nVerRegistro, recibo: nVerRecibo }[nPag]?.(e));
+// A TV chamou por um texto: volta ao controle, onde o campo aberto aparece. Nao apaga o que ja foi escrito.
+function nLargaPagina() { nPag = ""; nFolha = ""; nRuim = ""; st.tab = "controle"; nSub = "agora"; }
 // Linhas da aba TV; uma TV antiga nao tem a chave e recebe so o convite a atualizar.
 function nMenuTv() {
   const quad = (icone, rot, p) => '<button class="quad" ' + nFaz("pag", p) + '>' + ph(icone) + esc(rot) + '</button>';

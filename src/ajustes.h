@@ -37,6 +37,7 @@ void ajustes_desenhar(Uint32 agora);
 int  ajustes_quer_sair(void);
 // 1 quando a linha "Addons" foi acionada. Lido e zerado na chamada.
 int  ajustes_pediu_addons(void);
+int  ajustes_pediu_sense(char *frase, size_t n);   // "Perguntar ao Sense completo": o app.c abre o Sense com a frase
 int  ajustes_pediu_dicascontrole(void); // Settings > About and help
 int  ajustes_pediu_sessao_sala(void);   // Settings > Account and services > Session (salaui.h)
 int  ajustes_pediu_novidades20(void);   // OK em Sobre e ajuda › Novidades 2.0: o app.c abre o guia
@@ -318,6 +319,9 @@ int  ajustes_vidro(void);
 int  ajustes_vidro_contorno(void);
 // Accent focus is independent of glass: tinted glass or a solid tinted plate.
 int  ajustes_foco_acento(void);
+int  ajustes_fundo_acento(void);   // 1 = o fundo e os detalhes dos Ajustes seguem a cor de destaque
+int  ajustes_foco_escuro(void);    // "Cor do foco": 1 = placa escura, letra clara
+int  ajustes_foco_branco(void);    // 1 = a placa do foco e a branca (nem escura, nem na cor)
 int  ajustes_brilho_cartao(void);   // brilho atras do cartao em foco na Home (local, Ligado)
 // Ajustes > Conta, "Usar os addons do perfil principal" (padrao ligado): o
 // perfil que nao e o principal le os addons do principal. Ver perfis_ativo_addons.
@@ -1146,6 +1150,10 @@ const char *ajustes_sense_op_valor_nome(AjSenseOp op, int idx);
 // Devolve o id da conta nova, 0 se os dados nao servem ou nao ha vaga.
 unsigned ajustes_celular_fonte(int tipo, const char *nome, const char *a, const char *b, const char *senha);
 
+// A pagina de servico dos Ajustes em colunas, para quem mostra uma cena no lugar dela
+// (srvsetup). 0 = ela nao esta na tela. `a` = quanto a cena ja entrou.
+#include "gfx.h"
+int ajustes_pagina(GfxRect *pag, GfxRect *col, float *a);
 #endif
 
 // External audio uses the webOS converter; disabled by default.

@@ -66,27 +66,30 @@ static void key(SDL_Keycode k) {
   ajustes_evento(&e);
 }
 static unsigned char visto[AJ_N];
+// Walks the open list with Down. Rows are options, menus (IT_ROT) or submenus
+// that hold groups (IT_SUB): Enter opens each one and Back returns to its row.
+static void percorrerLista(int nivel) {
+  assert(nivel < 3);
+  for (int passos = 0; passos <= AJ_N_TELA; passos++) {
+    int item = focoItem;
+    if (focoOp >= 0) visto[focoOp] = 1;
+    if (triTopico(item)) {
+      int pai = triPai, sub = triSubmenu;
+      key(SDLK_RETURN);
+      assert(TELA[item].tipo == IT_SUB ? triPai == item && triSubmenu < 0 : triSubmenu == item);
+      percorrerLista(nivel + 1);
+      key(SDLK_ESCAPE); assert(triPai == pai && triSubmenu == sub && focoItem == item);
+    }
+    key(SDLK_DOWN);
+    if (focoItem == item) break;
+  }
+}
 static void percorrer(void) {
   int avAntes = valor[AJ_AVANCADAS];
   valor[AJ_AVANCADAS] = 0;   // 0 = Avancado ligado, so Down visits OPCA() rows too
   for (int s = 0; s < nSecoes; s++) {
     triEntrar(s); focar(primeiroDaSecao(s));
-    for (int passos = 0; passos <= AJ_N_TELA; passos++) {
-      int item = focoItem;
-      if (focoOp >= 0) visto[focoOp] = 1;
-      if (triTopico(item)) {
-        key(SDLK_RETURN); assert(triSubmenu == item);
-        for (int step = 0; step < AJ_N_TELA; step++) {
-          int child = focoItem;
-          if (focoOp >= 0) visto[focoOp] = 1;
-          key(SDLK_DOWN);
-          if (child == focoItem) break;
-        }
-        key(SDLK_ESCAPE); assert(triSubmenu < 0 && focoItem == item);
-      }
-      key(SDLK_DOWN);
-      if (focoItem == item) break;
-    }
+    percorrerLista(0);
     key(SDLK_ESCAPE);
   }
   valor[AJ_AVANCADAS] = avAntes;

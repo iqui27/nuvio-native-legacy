@@ -35,6 +35,17 @@ static inline void fluxo00_papel(GfxRect r, float raio, float a) {
   gfx_degrade(r, raio, 0, 2, pos, cores);
 }
 
+// O FOCO DOS AJUSTES, das folhas e do teclado: clara ou escura, conforme "Cor do foco".
+// Mudar a cor do foco e mudar estes tokens.
+int ajustes_foco_escuro(void);
+static inline unsigned foco_tinta(void) { return ajustes_foco_escuro() ? NV_C_AJ_FOCO_ESC_TINTA : NV_C_AJ_FOCO_TINTA; }
+static inline void foco_papel(GfxRect r, float raio, float a) {
+  const float pos[] = {0, 1};
+  if (!ajustes_foco_escuro()) { fluxo00_papel(r, raio, a); return; }
+  { const unsigned cores[] = {fluxo00_alfa(NV_C_AJ_FOCO_ESC_1, a), fluxo00_alfa(NV_C_AJ_FOCO_ESC_2, a)};
+    gfx_degrade(r, raio, 0, 2, pos, cores); }
+}
+
 // Preserva o acento escolhido no tema e o tratamento de outras plataformas.
 static inline int fluxo00_padrao(float r, float g, float b) {
   return layout_tv_ativo() && r == GFX_TOK_R(NV_C_ACCENT) &&

@@ -74,10 +74,13 @@ static float ajcSeloVivo(const char *t, float x, float y, float px, float ativo,
 // O bloco (titulo ROT) da opcao na TELA: as faixas do enum nao seguem os
 // blocos, entao "esta no bloco X" e por nome.
 static int ajcNoBloco(int op, const char *rot) {
-  int i, r = -1;
+  int i, r = -1, s = -1;   // o menu da opcao e, com grupos, o submenu dele
   for (i = 0; i < AJ_N_TELA; i++) {
     if (TELA[i].tipo == IT_ROT || TELA[i].tipo == IT_SEC) r = i;
-    if (TELA[i].tipo == IT_OPC && TELA[i].op == op) return r >= 0 && TELA[r].tipo == IT_ROT && !strcmp(TELA[r].titulo, rot);
+    if (TELA[i].tipo == IT_SUB || TELA[i].tipo == IT_SEC || (TELA[i].tipo == IT_ROT && !TELA[i].grupo)) s = i;
+    if (TELA[i].tipo == IT_OPC && TELA[i].op == op)
+      return (r >= 0 && TELA[r].tipo == IT_ROT && !strcmp(TELA[r].titulo, rot)) ||
+             (s >= 0 && TELA[s].tipo == IT_SUB && !strcmp(TELA[s].titulo, rot));
   }
   return 0;
 }
@@ -1349,10 +1352,10 @@ static void ajcCenaOpcao(int sec, int op) {
   switch (op) {
     case AJ_HOME_LAYOUT: ajcCenaLayouts(); return;
     case AJ_PS_FUNDO: case AJ_PS_CONTINUAR: ajcCenaPerfis(op); return;
-    case AJ_TEMA: case AJ_COR_LOGO: ajcCenaCor(op); return;
+    case AJ_TEMA: case AJ_COR_LOGO: case AJ_FUNDO_ACENTO: ajcCenaCor(op); return;
     case AJ_FUNDO: ajcCenaFundo(); return;
     case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE: ajcCenaVidro(op); return;
-    case AJ_FOCO_ACENTO: ajcCenaFocoAcento(op); return;
+    case AJ_FOCO_ACENTO: case AJ_FOCO_TOM: ajcCenaFocoAcento(op); return;
     case AJ_LOGO_APP: case AJ_ABERTURA: case AJ_ICONE_APP: ajcCenaMarca(op); return;
     case AJ_FONTE_UI: case AJ_TAMANHO_UI: case AJ_TAMANHO_AJUSTES: ajcCenaTexto(op); return;
     case AJ_LAYOUT_AJUSTES: ajcCenaLayoutAjustes(op); return;

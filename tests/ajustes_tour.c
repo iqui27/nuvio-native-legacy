@@ -54,7 +54,8 @@ static void tourNavigation(void) {
   anim_politica_reduzida = 0;
   triIniciar(); triIlha = TRI_CHIPS; triChip = TRI_C_TOUR; sair = 0;
   key(SDLK_RETURN);
-  assert(tourAberto && tourVis == 0);
+  assert(tourAberto && tourVis == 0 && tourPerg);
+  key(SDLK_DOWN); assert(!tourPerg);   // da barra do Sense para a grade
   tourAtualizar(dt);
   assert(tourVis > 0 && tourVis < 1 && tourFocoA[0] > 0 && tourFocoA[0] < 1);
   for (int frame = 0; frame < 60; frame++) tourAtualizar(dt);
@@ -99,6 +100,7 @@ static void tourNavigation(void) {
     triIniciar(); triIlha = TRI_CHIPS; triChip = TRI_C_TOUR; sair = 0;
     key(SDLK_RETURN);
     for (int frame = 0; frame < 60; frame++) tourAtualizar(dt);
+    key(SDLK_DOWN);
     key(SDLK_RIGHT); key(SDLK_RIGHT); key(SDLK_RIGHT); key(SDLK_RIGHT);
     assert(tourFoco == 2 && tourBtn == 0 && tourDisponivel(2));
     key(SDLK_RIGHT); key(SDLK_RETURN);
@@ -107,18 +109,17 @@ static void tourNavigation(void) {
     key(SDLK_ESCAPE);
     tourAtualizar(dt);
     // 2.1: the pending "Where it is" lands on the row first; each Back goes up
-    // one level, never out of Settings. Since topic submenus (502a111b5) the
-    // Seekr row sits inside a topic: Back -> topic row, Back -> sections island.
+    // one level, never out of Settings. The Seekr row sits in a group of its
+    // submenu: Back -> group row, Back -> submenu row, Back -> sections.
     assert(!sair && !tourPend && !tourAberto && !uxEditor && !focoIndice);
-    assert(secAtual == uxSecaoDe(AJ_SEEKR_LIGADO) && triIlha == TRI_LISTA && triSubmenu < 0 && triTopico(focoItem));
+    assert(secAtual == uxSecaoDe(AJ_SEEKR_LIGADO) && triIlha == TRI_LISTA && triSubmenu < 0 && triPai >= 0 && triTopico(focoItem));
     assert(tourVis > 0 && tourVis < 1);
+    key(SDLK_ESCAPE);
+    assert(!sair && !focoIndice && triPai < 0 && TELA[focoItem].tipo == IT_SUB);
     key(SDLK_ESCAPE);
     assert(!sair && focoIndice);
     assert(secAtual == uxSecaoDe(AJ_SEEKR_LIGADO) && triIlha == TRI_SECOES && triSecFoco == secAtual);
-    // 22/12/2026: OK enters the section (Right goes to the root shortcuts); keys wait
-    // for the rail to collapse (320 ms) before reaching the list.
-    key(SDLK_RETURN); for (int frame = 0; frame < 60; frame++) ajustes_atualizar(dt, SDL_GetTicks());
-    key(SDLK_RIGHT); for (int frame = 0; frame < 60; frame++) ajustes_atualizar(dt, SDL_GetTicks());
+    key(SDLK_RIGHT); key(SDLK_RIGHT); key(SDLK_RIGHT);
     assert(!focoIndice && focoOp == AJ_SEEKR_LIGADO && !sair);
   }
 

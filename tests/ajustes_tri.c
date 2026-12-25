@@ -23,12 +23,49 @@ static int itemDe(int op) {
 static int countBlockVisible(int sec, const char *titulo) {
   int inBlock = 0, c = 0;
   for (int i = secIni[sec] + 1; i < secFim(sec); i++) {
-    if (TELA[i].tipo == IT_ROT) {
+    if (TELA[i].tipo == IT_ROT || TELA[i].tipo == IT_SUB) {
       if (inBlock) break;
       inBlock = !strcmp(TELA[i].titulo, titulo);
     } else if (inBlock && TELA[i].tipo == IT_OPC && visivel(i)) c++;
   }
   return c;
+}
+// Percorre a lista aberta por Baixo e desce em todo submenu e grupo.
+static void percorrer(unsigned char *seen, int nivel) {
+  assert(nivel < 3);
+  if (psAtiva()) {   // service page: a grid, walked with the four arrows
+    static const SDL_Keycode S[] = { SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT };
+    PsAl al[PS_AL_N];
+    unsigned char visto[PS_AL_N] = { 0 };
+    float alt;
+    int n = psMontar(psQuer(), psLarg(), al, &alt), fila[PS_AL_N], a = 0, b = 0;
+    fila[b++] = psFoco(al, n); assert(fila[0] >= 0); visto[fila[0]] = 1;
+    while (a < b) {
+      int de = fila[a++];
+      if (al[de].op >= 0) seen[al[de].op] = 1;
+      for (int k = 0; k < 4; k++) {
+        int f;
+        psFocar(&al[de]);
+        if (!psEvento(S[k])) continue;
+        f = psFoco(al, n); assert(f >= 0);
+        if (!visto[f]) { visto[f] = 1; fila[b++] = f; }
+      }
+    }
+    psFocar(&al[fila[0]]);
+    return;
+  }
+  for (int steps = 0; steps < AJ_N_TELA; steps++) {
+    int item = focoItem;
+    if (focoOp >= 0) seen[focoOp] = 1;
+    if (triTopico(item)) {
+      key(SDLK_RETURN); assert(focoItem != item);
+      percorrer(seen, nivel + 1);
+      key(SDLK_ESCAPE); assert(focoItem == item && "Back returns to the row that opened the menu");
+    }
+    key(SDLK_DOWN);
+    if (focoItem == item) return;
+  }
+  assert(!"list never ends");
 }
 int main(void) {
   char dir[1024];
@@ -45,9 +82,8 @@ int main(void) {
   // Down/Up move the section and the list follows; Right enters, Left/Back leave.
   triSecFoco = 0; focarSecao(0);
   key(SDLK_DOWN); assert(triSecFoco == 1 && secAtual == 1 && focoIndice);
-  // Prancha n1XhA4: na raiz, Right alcança os atalhos do painel; Left volta ao menu.
-  assert(pgTemAtalhos());
-  key(SDLK_RIGHT); assert(triIlha == TRI_ATALHOS && focoIndice && triSecFoco == 1);
+  // Colunas (rodada 2): na raiz, Right entra na seção; Left volta ao menu.
+  key(SDLK_RIGHT); assert(triIlha == TRI_LISTA && !focoIndice && triSecFoco == 1);
   key(SDLK_LEFT); assert(triIlha == TRI_SECOES && focoIndice && triSecFoco == 1);
   key(SDLK_RETURN); assert(triIlha == TRI_LISTA && !focoIndice && secAtual == 1 && focavel(focoItem));
   key(SDLK_LEFT); assert(triIlha == TRI_SECOES && focoIndice && triSecFoco == 1);
@@ -57,10 +93,13 @@ int main(void) {
   key(SDLK_UP); assert(triIlha == TRI_CHIPS && triChip == 0);
   key(SDLK_DOWN); assert(triIlha == TRI_SECOES);
   key(SDLK_ESCAPE); assert(sair); sair = 0;
-  // Up from the first row of the list reaches the header chips; Down comes back.
+  // Palco: focus stops at the end of a column. Up from the first row stays put;
+  // the header buttons belong to the sections level.
   triEntrar(0); assert(focoItem == primeiroDaSecao(0));
-  key(SDLK_UP); assert(triIlha == TRI_CHIPS);
-  key(SDLK_DOWN); assert(triIlha == TRI_SECOES && triSecFoco == 0);
+  { int item = focoItem; key(SDLK_UP);
+    if (triBladeLayout()) { assert(triIlha == TRI_LISTA && focoItem == item); triIrSecoes(); }
+    else { assert(triIlha == TRI_CHIPS); key(SDLK_DOWN); } }
+  assert(triIlha == TRI_SECOES && triSecFoco == 0);
   // Right in the list never changes a value; in the Palco it opens the
   // drill-in (the choice editor as a blade) without touching the value.
   triEntrar(0); if (triTopico(focoItem)) { key(SDLK_RIGHT); assert(triSubmenu >= 0 && focoOp >= 0); }
@@ -73,27 +112,11 @@ int main(void) {
   valor[AJ_AVANCADAS] = 0;   // 0 = Avancado ligado
   for (int s = 0; s < nSecoes; s++) {
     unsigned char seen[AJ_N] = {0};
-    int steps = 0;
     triEntrar(s);
     focar(primeiroDaSecao(s));
-    for (;;) {
-      int item = focoItem;
-      if (focoOp >= 0) seen[focoOp] = 1;
-      if (triTopico(item)) {
-        key(SDLK_RETURN); assert(triSubmenu == item);
-        for (int childSteps = 0; childSteps < AJ_N_TELA; childSteps++) {
-          int child = focoItem;
-          if (focoOp >= 0) seen[focoOp] = 1;
-          key(SDLK_DOWN);
-          if (child == focoItem) break;
-        }
-        key(SDLK_ESCAPE); assert(triSubmenu < 0 && focoItem == item);
-      }
-      key(SDLK_DOWN);
-      if (focoItem == item || ++steps > AJ_N_TELA) break;
-    }
+    percorrer(seen, 0);
     for (int i = secIni[s] + 1; i < secFim(s); i++)
-      if (TELA[i].tipo == IT_OPC && visivel(i)) assert(seen[TELA[i].op] && "every visible option is reachable by Down");
+      if (TELA[i].tipo == IT_OPC && visivel(i)) assert(seen[TELA[i].op] && "every visible option is reachable with the arrows");
     key(SDLK_ESCAPE); assert(triIlha == TRI_SECOES && triSecFoco == s);
   }
 
@@ -179,7 +202,7 @@ int main(void) {
     ajustes_atualizar(1.0f / 60.0f, 1699);   // 699 ms: NOT expired
     assert(!triSegDisparou && triSegDesde == 1000);
     keyT(SDLK_RETURN, SDL_KEYUP, 1699, 0);
-    assert(!triSheetModo && debFolhaOp == AJ_DEBRID_RD && pgAcoesNoInsp() && debFolhaFoco == 1);
+    assert(!triSheetModo && debFolhaOp == AJ_DEBRID_RD && pgAcoesNoInsp() && debFolhaFoco == 2);   // with a key saved, "Testar a conta agora" comes first
     key(SDLK_ESCAPE); assert(!debFolhaOp && focoOp == AJ_DEBRID_RD);
     for (int i = 0; i < 120; i++) ajustes_atualizar(1.0f / 60.0f, 0);
 
@@ -286,21 +309,19 @@ int main(void) {
   definirValorDireto(AJ_DEBRID_LIGADO, 0);
   debDefinir(AJ_DEBRID_RD, "rd-local-1234");
   assert(debrid_origem("realdebrid") == 2 && debTemLocal(AJ_DEBRID_RD));
-  // Prancha I-20 (22/12/2026): as ações ficam no inspetor, na ordem Substituir,
-  // Testar, Remover e QR. Remover pede 2 OK.
+  // Prancha WbsLZ: na página, Testar, Trocar a chave (pelo QR ou digitando) e Remover.
+  // Remover pede 2 OK.
   focarOpcao(AJ_DEBRID_RD); keyT(SDLK_RETURN, SDL_KEYDOWN, 100, 0);
   assert(triSegDesde && triSegOp == AJ_DEBRID_RD);
   keyT(SDLK_RETURN, SDL_KEYUP, 300, 0);
-  assert(!triSheetModo && debFolhaOp == AJ_DEBRID_RD && pgAcoesNoInsp() && debFolhaFoco == 1);
-  key(SDLK_DOWN); assert(debFolhaFoco == 2);
+  assert(!triSheetModo && debFolhaOp == AJ_DEBRID_RD && pgAcoesNoInsp() && debFolhaFoco == 2);   // with a key saved, "Testar a conta agora" comes first
+  key(SDLK_DOWN); assert(debFolhaFoco == (celb_disponivel() ? 0 : 1));
   key(SDLK_DOWN); assert(debFolhaFoco == 3);
   debTesteSlot[DEBRID_TB].ok = 1;
   snprintf(debTesteSlot[DEBRID_TB].msg, sizeof debTesteSlot[DEBRID_TB].msg, "%s", "tb-only");
   atomic_store(&debTesteSlot[DEBRID_TB].est, 2);
   assert(strcmp(adTesteTexto(DEBRID_RD), adTesteTexto(DEBRID_TB)) != 0);
-  key(SDLK_DOWN); assert(debFolhaFoco == 0);
-  key(SDLK_DOWN); assert(debFolhaFoco == 0);
-  key(SDLK_UP); assert(debFolhaFoco == 3);
+  key(SDLK_DOWN); assert(debFolhaFoco == 3);
   key(SDLK_RETURN); assert(debRemoverArmado == AJ_DEBRID_RD && debTemLocal(AJ_DEBRID_RD));
   key(SDLK_RETURN); assert(!debRemoverArmado && !debTemLocal(AJ_DEBRID_RD) && debrid_origem("realdebrid") == 0 && !triSheetModo);
   while (debFolhaOp) key(SDLK_ESCAPE);
