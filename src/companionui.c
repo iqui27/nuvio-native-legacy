@@ -1210,8 +1210,8 @@ static void desenhar_fone(GfxRect r, int ligado, float a) {
   GfxRect t = { r.x + 8, r.y + 8, r.w - 16, r.h - 16 };
   float rt = (38.0f * r.w / NV_CP_FONE_W - 8) / t.h;
   gfx_sombra_caixa_sob(r, raio * r.h, 0, 16, 38, NV_C_FLOW00_SHADOW, a);
-  gfx_cor(r, raio, .165f, .18f, .20f, a);
-  gfx_cor(t, rt, .10f, .095f, .13f, a);
+  tok_cor(r, raio, NV_C_SOLID_ROW_FOCUS, a);
+  tok_cor(t, rt, NV_C_GLASS_SOLID, a);
   if (ligado) {
     float rr, gg, bb;
     ajustes_acento(&rr, &gg, &bb);

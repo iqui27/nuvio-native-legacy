@@ -670,7 +670,8 @@ static void pmMapa(float a) {
       for (int i = pilha; i > 0; i--) {
         GfxRect c = { r.x, r.y - 30.0f * (float)i * anim_clamp(PM.chega.x * 1.6f - .1f * (float)i, 0, 1), r.w, 90.0f };
         gfx_sombra_caixa_sob(c, 12.0f, 0, -4, 12, NV_C_FLOW00_SHADOW, a * u * .6f);
-        gfx_cor(c, 12.0f / c.h, .27f, .25f, .33f, a * u);
+        corTok(c, 12.0f / c.h, NV_C_SOLID_SEG_ON, a * u);
+        gfx_rect(c, 0, GFX_BRILHO_TOPO, 0, 1, 0, 12.0f / c.h, 1, 1, 1, .14f * a * u);
       }
       if (n && mapaPosters[k][0][0]) snprintf(url, sizeof url, "%s", mapaPosters[k][0]);
       else snprintf(url, sizeof url, "https://images.metahub.space/poster/medium/%s/img", PM_PORTA[k].imdb);
