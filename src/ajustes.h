@@ -893,6 +893,8 @@ int   ajustes_botao_trailer(void);           // detailPageTrailerButtonEnabled
 int   ajustes_meta_externo(void);            // preferExternalMetaAddonDetail
 // "Usar sempre o Cinemeta": 1 = a ficha e os episodios vem so do Cinemeta (como
 // antes); 0 (padrao) = catalogo primeiro, ver descoberta.c (metaCatalogo).
+int   ajustes_busca_celular(void);    // celular pareado no lugar do teclado: 0 = Perguntar (padrao), 1 = Sempre, 2 = Nunca
+void  ajustes_definir_busca_celular(int v);
 int   ajustes_busca_nuvio(void);      // 0 = Primeiro (padrao), 1 = Por ultimo, 2 = Desligado (#311)
 int   ajustes_busca_origem(void);     // 0 = sem "de <fonte>" nos grupos da busca (#311)
 int   ajustes_busca_cinemeta(void);   // 0 = Cinemeta fora da busca (#231)

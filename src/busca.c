@@ -275,6 +275,7 @@ static int nada, buscandoTela;
 static struct { char t1[192], t2[224]; int grande; NvMola a; float h; } buAv;
 static NvMola avDesce;
 static MotTexto motConvite;
+static DcPainel dcBu;   // o celular pareado no lugar da grade (digitarcel.h)
 // Arte chegando e luz do foco, as mesmas da home (revela.h).
 static RevelaArte  revRes[BU_MAX_FILEIRAS][BU_MAX_POR_FIL];
 static RevelaVarre revVarre = { -1, 0, 0 };
@@ -1372,6 +1373,7 @@ static void campoOk(void) {
     digitarcel_ok(CELB_BUSCA, "Buscar", "Buscar filmes e séries");
   }
   else if (campoFoco == 2) { st_voz_teclado_inicial(consulta); st_voz_iniciar(ST_BUSCA); }
+  else if (layout_tv_ativo() && dcBu.modo == DC_CELULAR) digitarcel_chamar();
   else if (buCursorApp()) campoFoco = 0;   // OK no campo volta as letras
   else st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1);
 }
@@ -1420,6 +1422,9 @@ static void ponteiroRecente(int i, int b) {
   painel = 2; focoRec = i;
 }
 
+static int buPainelCel(void) { return dcBu.modo && layout_tv_ativo() && !buTecladoNativo() && !buSoSistema(); }
+static void ponteiroCelular(int i, int b) { (void)b; painel = 0; campoFoco = 0; dcBu.foco = i; }
+void busca_celular_novo(void) { dcBu.tocado = dcBu.teclado = 0; dcBu.chamou = 1; }
 static void aplicarTecla(void) {
   motfoco_toque(&motTecla);   // a letra entra na hora: esperar o afundar engoliria quem digita depressa
   if (focoKb.fileira < kbFil) {
@@ -1514,6 +1519,7 @@ int busca_iniciar(void) {
   focus_iniciar(&focoKb, kbFil + 1, KB_COLUNAS);
   painel = 0; sair = 0; pediuRelogio = 0; pedido = -1; pedidoPessoa = 0;
   sugestao = 0; nPess = 0; sugDesloc = 0.0f;
+  dc_abrir(&dcBu);
   nada = buscandoTela = 0; memset(&buAv, 0, sizeof buAv); memset(&avDesce, 0, sizeof avDesce); memset(&motConvite, 0, sizeof motConvite);
   nConsulta = 0; consulta[0] = 0; cursorApp = -1; campoCursorTocou();
   consultaFiltrada[0] = 0;
@@ -1713,6 +1719,7 @@ static void busca_evento_(const SDL_Event *e) {
     okPress = 0; okLongo = 0; okDesde = 0;
   }
   if (e->type != SDL_KEYDOWN) return;
+  dcBu.tocado = 1;
   if ((buTecladoNativo() || buSoSistema()) && painel == 0 && !campoFoco) campoFoco = 1;
 
   if (k == SDLK_BACKSPACE && painel == 0) {
@@ -1808,9 +1815,21 @@ static void busca_evento_(const SDL_Event *e) {
     if (k == SDLK_TAB && temResultados()) { registrarConsulta(); painel = 1; return; }
     if (k == SDLK_TAB && recentesVisiveis()) { recentesEntrar(); return; }
     if (k == SDLK_TAB && nFil > 0) { painel = 1; return; }
+    if (buPainelCel() && k != SDLK_LEFT) {   // ESQUERDA sai como no teclado
+      if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { if (!e->key.repeat) dc_ok(&dcBu); }
+      else if (k == SDLK_DOWN) { if (!dc_mover(&dcBu, 1)) motfoco_limite(&dcBu.mot, 0, 1); }
+      else if (k == SDLK_UP) { if (!dc_mover(&dcBu, -1)) campoFoco = buCelDisponivel() ? 3 : 0; }
+      else if (k == SDLK_RIGHT) {
+        if (temResultados()) { registrarConsulta(); painel = 1; }
+        else if (recentesVisiveis()) recentesEntrar();
+        else if (nFil > 0) painel = 1;
+        else motfoco_limite(&dcBu.mot, 1, 0);
+      }
+      return;
+    }
     switch (k) {
       case SDLK_LEFT:
-        if (!moverTecla(-1, 0)) { registrarConsulta(); sair = 1; }
+        if (buPainelCel() || !moverTecla(-1, 0)) { registrarConsulta(); sair = 1; }
         break;
       case SDLK_RIGHT:
         // Passar da ULTIMA coluna do teclado entra nos resultados. E a unica
@@ -2236,6 +2255,7 @@ static void busca_atualizar_(float dt, Uint32 agora) {
     if (layout_tv_ativo() && nConsulta && (nFil == 0 || nada) && busca_codepoints(consulta) >= 2 && buBuscando() != buscandoTela) refiltrar();
     if (painel == 2 && !recentesVisiveis()) painel = 0;
     buAvisoPasso(dt);
+    if (layout_tv_ativo()) dc_passo(&dcBu, buPainelCel() && painel == 0 && !campoFoco, dt);
     if (sugestao && cat_n() != ultimoCat) { ultimoCat = cat_n(); refiltrar(); }
     if (farol_selo) {
       unsigned sl = farol_selo();
@@ -2263,7 +2283,7 @@ static void busca_atualizar_(float dt, Uint32 agora) {
     } }
   for (int f = 0; f <= kbFil; f++)
     for (int c = 0; c < KB_COLUNAS[f]; c++) {
-      float alvo = (painel == 0 && !campoFoco && focus_indice(&focoKb, f, c)) ? 1.0f : 0.0f;
+      float alvo = (painel == 0 && !campoFoco && !buPainelCel() && focus_indice(&focoKb, f, c)) ? 1.0f : 0.0f;
       if (layout_tv_ativo()) mot_foco(&animTecla[f][c], &movTecla[f][c], alvo > 0.5f, dt);
       else animTecla[f][c] = anim_mola(animTecla[f][c], alvo, dt,
                                   alvo > animTecla[f][c] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
@@ -2795,11 +2815,18 @@ static void desenhaCampo(Uint32 agora) {
 static void desenhaTeclado(void) {
   if (buTecladoNativo() || buSoSistema()) return;
   char rotulo[8];
+  const Uint32 agora = SDL_GetTicks();
   int linhas = kbFil + 1;
   GfxRect ilha = { BU_KB_X, BU_KB_Y, BU_COL_W,
                    2.0f * BU_KB_PAD + linhas * BU_TECLA_W + (linhas - 1) * BU_TECLA_GAP };
   ajustes_ui_ilha(ilha, layout_tv_ativo() ? NV_R_ISLAND : 32.0f, 0);
   if (layout_tv_ativo()) mot_ilha_luz(ilha, NV_R_ISLAND, 1.0f);
+  if (buPainelCel()) {
+    const DcMedida m = { 1.0f, TXT_V3_LN_B, txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), TXT_VOD_22B };
+    dc_desenhar(&dcBu, (GfxRect){ ilha.x + BU_KB_PAD, ilha.y + BU_KB_PAD, ilha.w - 2 * BU_KB_PAD, ilha.h - 2 * BU_KB_PAD }, &m,
+                painel == 0 && !campoFoco, ponteiroCelular, agora, 1.0f);
+    return;
+  }
   // Duas passadas na TV: a tecla em foco cresce por cima das vizinhas.
   for (int passe = 0; passe < (layout_tv_ativo() ? 2 : 1); passe++)
   for (int f = 0; f <= kbFil; f++) {
@@ -3440,7 +3467,7 @@ static void busca_desenhar_(Uint32 agora) {
     int nD = 0;
     if (painel == 0) {
       const int apaga = !campoFoco && focoKb.fileira == kbFil && focoKb.coluna == 1;
-      ks[nD] = "OK"; ls[nD++] = campoFoco == 2 ? "Falar" : campoFoco == 3 ? "Digitar pelo celular" : apaga ? "Apagar" : "Digitar";
+      ks[nD] = "OK"; ls[nD++] = buPainelCel() && !campoFoco ? "Selecionar" : campoFoco == 2 ? "Falar" : campoFoco == 3 ? "Digitar pelo celular" : apaga ? "Apagar" : "Digitar";
       if (nFil > 0 || recentesVisiveis()) { ks[nD] = "\xe2\x86\x92"; ls[nD++] = "Resultados"; }
       ks[nD] = "Voltar"; ls[nD++] = buVoltaAoTeclado() ? "Teclado" : "Fechar";
     } else if (painel == 2) {

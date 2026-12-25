@@ -158,4 +158,6 @@ int  spot_linha_focada(void);
 int  spot_teclado_app_aberto(void);
 int  spot_foco_campo(void);
 float spot_altura_corpo(void);
+// Um celular acabou de parear: a ilha do teclado reavalia (digitarcel.h).
+void spot_celular_novo(void);
 #endif

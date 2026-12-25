@@ -12,6 +12,11 @@
 #include "idioma.h"
 #include "ilha.h"
 #include "layout.h"
+#include "ajustes.h"
+#include "motbusca.h"
+#include "perfilinfantil.h"
+#include "ponteiro.h"
+#include "text.h"
 
 #define DIGITARCEL_AVISO "digitar-celular"
 #define DIGITARCEL_DENOVO_MS 12000u
@@ -31,5 +36,107 @@ static inline void digitarcel_ok(int dono, const char *onde, const char *tituloQ
   if (companion_disponivel()) {
     if (layout_tv_ativo()) companionui_abrir_digitar(i18n(onde)); else companionui_abrir_parear();
   } else if (celb_digitar_disponivel()) celb_abrir(dono, tituloQr);
+}
+
+// O CELULAR NO LUGAR DO TECLADO (dono, 25/12/2026). Ja pareado: na primeira vez a ilha
+// do teclado pergunta se e para digitar sempre por ele; com "Sempre", ela vira o estado
+// do celular e a TV o chama ao abrir. O modo so muda antes da primeira tecla: a lista de
+// pareados pode chegar depois, e trocar o teclado sob o dedo perderia a letra.
+enum { DC_TECLADO = 0, DC_PERGUNTA, DC_CELULAR };
+typedef struct {
+  int modo, foco, tocado, teclado, chamou;   // `teclado` = quer o da TV nesta abertura
+  NvMola f[2];
+  MotFoco mot;
+} DcPainel;
+typedef struct { float u; TxtEstilo tit, corpo, botao; } DcMedida;
+
+static inline int digitarcel_modo(void) {
+  CompDispositivo d[COMP_MAX_DISPOSITIVOS];
+  static Uint32 visto;
+  static int pareado;
+  Uint32 agora = SDL_GetTicks();
+  int v = ajustes_busca_celular();
+  if (!layout_tv_ativo() || v == 2 || perfil_infantil_ativo() || !companion_disponivel()) return DC_TECLADO;
+  if (!visto || agora - visto > 500u) {
+    visto = agora ? agora : 1u;
+    pareado = companion_conectado_n() > 0 || companion_dispositivos(d, COMP_MAX_DISPOSITIVOS) > 0;
+  }
+  return !pareado ? DC_TECLADO : v == 1 ? DC_CELULAR : DC_PERGUNTA;
+}
+static inline void dc_abrir(DcPainel *p) { memset(p, 0, sizeof *p); p->modo = digitarcel_modo(); }
+static inline void dc_passo(DcPainel *p, int focado, float dt) {
+  int m = p->teclado ? DC_TECLADO : digitarcel_modo();
+  if (m != p->modo && (!p->tocado || !m)) p->modo = m;
+  if (p->modo == DC_CELULAR && !p->chamou) { p->chamou = 1; digitarcel_chamar(); }
+  for (int i = 0; i < 2; i++) {
+    nv_mola_vai(&p->f[i], focado && p->foco == i ? 1.0f : 0.0f, focado && p->foco == i ? NV_MV_FOCO : NV_MV_DESFOCO);
+    nv_mola_anda(&p->f[i], dt, anim_politica_reduzida);
+  }
+  motfoco_anda(&p->mot, dt);
+}
+// Cima/Baixo entre os dois botoes. 0 = nao tinha para onde ir.
+static inline int dc_mover(DcPainel *p, int dy) {
+  int f = p->foco + dy;
+  if (f < 0 || f > 1) return 0;
+  p->foco = f; motfoco_andou(&p->mot, 0, dy);
+  return 1;
+}
+// OK. 1 = a pessoa quer o teclado da TV.
+static inline int dc_ok(DcPainel *p) {
+  motfoco_toque(&p->mot);
+  if (p->foco == 1) {
+    if (p->modo == DC_PERGUNTA) ajustes_definir_busca_celular(2);
+    p->teclado = 1; p->modo = DC_TECLADO;
+    return 1;
+  }
+  if (p->modo == DC_PERGUNTA) { ajustes_definir_busca_celular(1); p->modo = DC_CELULAR; }
+  p->chamou = 1; digitarcel_chamar();
+  return 0;
+}
+static inline void dc_botao(DcPainel *p, int i, GfxRect r, const char *rot, const DcMedida *m, int focado, PonteiroFn focar, float a) {
+  float f = anim_clamp(p->f[i].x, 0, 1), tom = anim_mistura(243.0f, (float)ajustes_tinta_foco(), f) / 255.0f;
+  TxtLinha l = txt_linha_corta(m->botao, rot, 255, 255, 255, 255, r.w - 40.0f * m->u);
+  if (ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, NULL, i, 0);
+  int mot = mot_ini(r, &p->f[i], focado && p->foco == i ? &p->mot : NULL, 1.03f, 0.0f);
+  if (ajustes_vidro()) gfx_cor(r, 20.0f * m->u / r.h, 1, 1, 1, .08f * a);
+  else gfx_cor(r, 20.0f * m->u / r.h, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
+  mot_brilho_s = focado && p->foco == i ? p->mot.idade : -1.0f;
+  mot_pilula(r, 20.0f * m->u, f * a);
+  mot_brilho_s = -1.0f;
+  txt_desenhar_tom(l, r.x + (r.w - l.w) * .5f, r.y + (r.h - l.h) * .5f, tom, tom, tom, a);
+  mot_fim(mot);
+}
+// `r` = o miolo da ilha, onde ficaria a grade de teclas.
+static inline void dc_desenhar(DcPainel *p, GfxRect r, const DcMedida *m, int focado, PonteiroFn focar, Uint32 agora, float a) {
+  CompDispositivo d[COMP_MAX_DISPOSITIVOS];
+  const float u = m->u, disco = 96.0f * u, bh = 64.0f * u;
+  const int n = companion_dispositivos(d, COMP_MAX_DISPOSITIVOS), liga = companion_conectado_n() > 0, cel = p->modo == DC_CELULAR;
+  const char *nome = n > 0 ? d[0].nome : "";
+  float y = r.y + 12.0f * u, x = r.x + 12.0f * u, w = r.w - 24.0f * u, ar, ag, ab;
+  GfxRect c = { x, y, disco, disco };
+  for (int i = 0; i < n; i++) if (d[i].online) { nome = d[i].nome; break; }
+  ajustes_acento(&ar, &ag, &ab);
+  if (cel && !anim_politica_reduzida) {   // a onda de quem chama; ligado, ela sossega
+    float t = (float)(agora % 1800u) / 1800.0f, e = 26.0f * u * t;
+    if (!liga) gfx_anel((GfxRect){ c.x - e, c.y - e, c.w + 2 * e, c.h + 2 * e }, .5f, 2.0f * u, ar, ag, ab, .55f * (1.0f - t) * a);
+  }
+  if (ajustes_vidro()) gfx_cor(c, .5f, 1, 1, 1, .09f * a); else gfx_cor(c, .5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
+  gfx_icone((GfxRect){ c.x + disco * .27f, c.y + disco * .27f, disco * .46f, disco * .46f }, "aj_smartphone", GFX_TOK_RGB(NV_C_GLASS_FG), a);
+  y += disco + 28.0f * u;
+  y += txt_bloco_corta(m->tit, i18n(cel ? "Digitar no celular" : "Digitar sempre pelo celular?"), GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 40.0f * u, a, 3) + 12.0f * u;
+  y += txt_bloco_corta(m->corpo, i18n(!cel ? "O teclado sai daqui e você escreve no Nuvio do celular. Dá para mudar em Ajustes."
+                                      : liga ? "O que você escrever no celular aparece aqui." : "Abra o Nuvio no celular para digitar"),
+                       GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 31.0f * u, GFX_TOK_A(NV_C_GLASS_FG_88) * a, 4) + 18.0f * u;
+  { char t[COMP_NOME_MAX + 64];
+    float s = 10.0f * u, pulso = liga || anim_politica_reduzida ? 1.0f : .6f + .4f * cosf((float)(agora % 1600u) * .003927f);
+    TxtLinha l;
+    if (!cel && !liga && nome[0]) snprintf(t, sizeof t, "%s", nome);   // ainda nao chamou ninguem
+    else snprintf(t, sizeof t, "%s%s%s", nome, nome[0] ? " \xc2\xb7 " : "", i18n(liga ? "Celular conectado" : "Esperando o celular"));
+    l = txt_linha_corta(m->corpo, t, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 24.0f * u);
+    if (liga) gfx_cor((GfxRect){ x, y + (l.h - s) * .5f, s, s }, .5f, GFX_TOK_RGB(NV_C_PRESSURE_OK), a);
+    else gfx_cor((GfxRect){ x, y + (l.h - s) * .5f, s, s }, .5f, 1, 1, 1, .5f * pulso * a);
+    txt_desenhar_alpha(l, x + 22.0f * u, y, GFX_TOK_A(NV_C_GLASS_FG_66) * a); }
+  dc_botao(p, 0, (GfxRect){ r.x, r.y + r.h - 2.0f * bh - 12.0f * u, r.w, bh }, i18n(cel ? "Chamar de novo" : "Sim, sempre"), m, focado, focar, a);
+  dc_botao(p, 1, (GfxRect){ r.x, r.y + r.h - bh, r.w, bh }, i18n("Teclado da TV"), m, focado, focar, a);
 }
 #endif

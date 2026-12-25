@@ -9457,7 +9457,7 @@ static void companionPasso(float dt, Uint32 agora) {
   companion_atualizar(agora);
   // A porta do Perfil já avança T-01 e T8. As demais entradas são globais.
   if (tela != TELA_PERFIL || !perfil_celulares_abertos()) companionui_atualizar(dt, agora);
-  if (companionui_digitar_conectou()) digitarcel_chamar();
+  if (companionui_digitar_conectou()) { digitarcel_chamar(); busca_celular_novo(); spot_celular_novo(); }
   companionSincronizarContexto();
   companionPublicarEstado();
   compPassoSala(agora);

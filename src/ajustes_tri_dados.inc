@@ -440,6 +440,7 @@ static const struct { short op; unsigned char pg; const char *ic; } PG_OP[] = {
   { AJ_BUSCA_CINEMETA, 35, "aj_sliders-horizontal" },
   { AJ_BUSCA_NUVIO, 35, "aj_sliders-horizontal" },
   { AJ_BUSCA_ORIGEM, 35, "aj_layers" },
+  { AJ_BUSCA_CELULAR, 35, "aj_smartphone" },
   { AJ_FILTROS_FONTES, 36, "aj_layers" },
   { AJ_FALHA_PROVEDORES, 36, "aj_sliders-horizontal" },
   { AJ_FALHA_PROVEDOR_ORDEM, 36, "aj_list" },
