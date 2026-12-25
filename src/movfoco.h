@@ -224,9 +224,13 @@ static inline void movfoco_volume(GfxRect r, float ar, float ag, float ab, float
 static inline void movfoco_brilho_imagem(GfxRect r, float raio, float s, float a) {
   float t = (s - 0.09f) / 0.9f, m = raio * 0.5f, l = fminf(160.0f, r.w * 0.6f), x, q;
   if (a <= 0.01f) return;
-  { GfxRecorteAnt c = gfx_recorte_dentro(r.x - 1, r.y - 1, r.w + 2, r.h * 0.42f);
-    gfx_anel(r, raio / r.h, 1.2f, 1, 1, 1, 0.34f * a);
-    gfx_recorte_voltar(c); }
+  { static const float ATE[4] = { 1.0f, 0.62f, 0.38f, 0.18f }, PESO[4] = { 0.05f, 0.07f, 0.10f, 0.14f };   // apaga de cima para baixo
+    int i;
+    for (i = 0; i < 4; i++) {
+      GfxRecorteAnt c = gfx_recorte_dentro(r.x - 1, r.y - 1, r.w + 2, r.h * ATE[i] + 1);
+      gfx_anel(r, raio / r.h, 1.2f, 1, 1, 1, PESO[i] * a);
+      gfx_recorte_voltar(c);
+    } }
   if (t <= 0 || t >= 1 || anim_politica_reduzida || ajustes_animacoes_reduzidas()) return;
   x = r.x - l + anim_suave(t) * (r.w + l);
   q = 0.30f * a * anim_clamp(4.0f * t, 0, 1) * anim_clamp(4.0f * (1.0f - t), 0, 1);
