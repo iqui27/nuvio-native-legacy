@@ -888,8 +888,8 @@ static void cpCartazRanking(int i, const CatItem *it, GfxRect r0, float a, float
   float cr, cg, cb;
   snprintf(k, sizeof k, "%d", ranked && it->ranking > 0 ? it->ranking : i + 1);
   l = txt_linha_bruta(TXT_CB_112B, k, 255, 255, 255, 255);
-  cr = anim_mistura(0x6E / 255.0f, GFX_TOK_R(NV_C_GLASS_FG), f); cg = anim_mistura(0x6E / 255.0f, GFX_TOK_G(NV_C_GLASS_FG), f);
-  cb = anim_mistura(0x73 / 255.0f, GFX_TOK_B(NV_C_GLASS_FG), f);
+  cr = anim_mistura(GFX_TOK_R(NV_C_V3_FG3), GFX_TOK_R(NV_C_GLASS_FG), f); cg = anim_mistura(GFX_TOK_G(NV_C_V3_FG3), GFX_TOK_G(NV_C_GLASS_FG), f);
+  cb = anim_mistura(GFX_TOK_B(NV_C_V3_FG3), GFX_TOK_B(NV_C_GLASS_FG), f);
   // O numero encosta no cartaz; a partir de 100 ele entra por baixo da arte.
   txt_desenhar_tom(l, fmaxf(r0.x - U(8.0f) - (float)l.w, r0.x - U(110.0f)), r0.y + r0.h - (float)l.h + U(28.0f), cr, cg, cb, a);
   cpArte(i, artePoster(it), r, r0.w, U(NV_R_TILE), a, f, agora);
@@ -935,8 +935,8 @@ static void cpCartazLinha(int i, const CatItem *it, GfxRect r0, float a, float f
       txt_desenhar_tom(l, x0 - U(10.0f) - (float)l.w, cy - (float)l.h * 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a * f); }
   }
   { const float k = cp01(f);
-    gfx_cor((GfxRect){ x0 + U(20.0f) - d * 0.5f, cy - d * 0.5f, d, d }, 0.5f, anim_mistura(0x8E / 255.0f, GFX_TOK_R(NV_C_GLASS_FG), k),
-            anim_mistura(0x8E / 255.0f, GFX_TOK_G(NV_C_GLASS_FG), k), anim_mistura(0x93 / 255.0f, GFX_TOK_B(NV_C_GLASS_FG), k), a); }
+    gfx_cor((GfxRect){ x0 + U(20.0f) - d * 0.5f, cy - d * 0.5f, d, d }, 0.5f, anim_mistura(GFX_TOK_R(NV_C_HOME21_C_8C919E), GFX_TOK_R(NV_C_GLASS_FG), k),
+            anim_mistura(GFX_TOK_G(NV_C_HOME21_C_8C919E), GFX_TOK_G(NV_C_GLASS_FG), k), anim_mistura(GFX_TOK_B(NV_C_HOME21_C_8C919E), GFX_TOK_B(NV_C_GLASS_FG), k), a); }
   cpArte(i, arteDeitada(it), r, r0.w, U(NV_R_TILE), a, f, agora);
   cpSelo(r, it, i, a);
   { const float larg = U(cpX0() + cpLarg() + cpDirX()) - tx;
@@ -1056,8 +1056,8 @@ static void cpFluxo(int n, float x0, float a, Uint32 agora) {
       char ano[16];
       TxtLinha l;
       if (i < 0 || i >= n || b <= 0.0f || !viewItem(i, &it)) continue;
-      gfx_cor((GfxRect){ mx - D * 0.5f, ly + U(1.0f) - D * 0.5f, D, D }, 0.5f, anim_mistura(0x8E / 255.0f, 0.95f, f), anim_mistura(0x8E / 255.0f, 0.95f, f),
-              anim_mistura(0x93 / 255.0f, 0.94f, f), a * b);
+      gfx_cor((GfxRect){ mx - D * 0.5f, ly + U(1.0f) - D * 0.5f, D, D }, 0.5f, anim_mistura(GFX_TOK_R(NV_C_HOME21_C_8C919E), 0.95f, f), anim_mistura(GFX_TOK_G(NV_C_HOME21_C_8C919E), 0.95f, f),
+              anim_mistura(GFX_TOK_B(NV_C_HOME21_C_8C919E), 0.94f, f), a * b);
       if (yearOf(&it) != 9999) {
         snprintf(ano, sizeof ano, "%d", yearOf(&it));
         l = txt_linha_bruta(TXT_VOD_21M, ano, 255, 255, 255, 255);
