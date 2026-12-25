@@ -6887,7 +6887,7 @@ void app_evento(const SDL_Event *e) {
   // Android Guide/Menu and Tizen TV Guide also map to F10. During playback,
   // the live player or mini guide handles it below, preserving modal priority.
   if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_F10 &&
-      login_concluido() && perfilsel_concluido() && !player_aberto()) {
+      (uiPreview || (login_concluido() && perfilsel_concluido())) && !player_aberto()) {
     menu_fechar();
     if (!appLiveTvPermitida()) {
       glem_aviso_curto(appLiveTvMotivo());
@@ -9158,7 +9158,7 @@ static int abrirFolhaManualSeNextFalhou(int eraNextManual) {
   abrirFolhaManualNext();
   return 1;
 }
-#if defined(NV_PLAYER_DEBUG) && defined(NV_LINUX_DESKTOP)
+#if defined(NV_PLAYER_DEBUG) && (defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE))
 // PLAYER LOCAL: NUVIO_TESTE_VIDEO=<arquivo> abre direto no player, com uma serie de
 // exemplo (artes em NUVIO_TESTE_ARTES), sem conta nem addon. So no build de teste.
 static void testeLocalPlayer(void) {
@@ -9211,7 +9211,7 @@ static void testeLocalPlayer(void) {
 #endif
 
 void app_atualizar(float dt, Uint32 agora) {
-#if defined(NV_PLAYER_DEBUG) && defined(NV_LINUX_DESKTOP)
+#if defined(NV_PLAYER_DEBUG) && (defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE))
   testeLocalPlayer();
 #endif
   static int tbPlayU, tbPlayItem, tbPlayArq;

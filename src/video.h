@@ -29,6 +29,7 @@ int  video_iniciar(void);
 int video_desktop_render(int drawableW, int drawableH);
 // Immediately after SDL_GL_SwapWindow(). Destroy video BEFORE deleting GL context.
 void video_desktop_swap(void);
+void video_desktop_opaca(void);   // alfa 1 na janela inteira, depois do video
 #endif
 // O MESMO, para quem se oferece sozinho (o trailer do detalhe): segue o recuo
 // de lsregistro.h e desiste depois de poucas recusas, em vez de chamar

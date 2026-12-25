@@ -195,7 +195,7 @@ int video_iniciar(void) {
 #ifdef NV_LINUX_DESKTOP
   mpv_set_option_string(player, "hwdec", "no");   // janela local no WSL: o interop da GPU as vezes entrega quadro preto
 #else
-  mpv_set_option_string(player, "hwdec", "auto-safe");
+  mpv_set_option_string(player, "hwdec", getenv("NUVIO_HWDEC") ? getenv("NUVIO_HWDEC") : "auto-safe");
 #endif
   if (getenv("NUVIO_SEM_SOM")) mpv_set_option_string(player, "ao", "null");   // o PulseAudio do WSL pode segurar a abertura por 15 s
   if (getenv("NUVIO_MPV_LOG")) mpv_set_option_string(player, "log-file", getenv("NUVIO_MPV_LOG"));
@@ -206,6 +206,8 @@ int video_iniciar(void) {
   mpv_set_option_string(player, "sub-auto", "no");
   mpv_set_option_string(player, "keepaspect", "no");
   mpv_set_option_string(player, "cache", "yes");
+  mpv_set_option_string(player, "cache-pause-initial", "yes");   // nao comeca para travar logo em seguida
+  mpv_set_option_string(player, "cache-pause-wait", "3");
   mpv_set_option_string(player, "demuxer-max-bytes", "64MiB");
   // Test-only audio sink; production always uses mpv's native device selection.
 #ifdef NV_MPV_TEST
@@ -382,6 +384,16 @@ int video_desktop_render(int drawableW, int drawableH) {
   glPopClientAttrib(); glPopAttrib(); restoreAttributes();
   useProgram((GLuint)oldProgram); activeTexture((GLenum)oldActive);
   return ok;
+}
+// A janela sai opaca. O alfa que sobra da interface (e do recorte do video) e lido
+// pelo compositor do Windows, que mistura o fundo e deixa pontos e riscos na imagem.
+void video_desktop_opaca(void) {
+  GLfloat cor[4]; GLboolean m[4], tes = glIsEnabled(GL_SCISSOR_TEST);
+  glGetFloatv(GL_COLOR_CLEAR_VALUE, cor); glGetBooleanv(GL_COLOR_WRITEMASK, m);
+  if (tes) glDisable(GL_SCISSOR_TEST);
+  glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+  glColorMask(m[0], m[1], m[2], m[3]); glClearColor(cor[0], cor[1], cor[2], cor[3]);
+  if (tes) glEnable(GL_SCISSOR_TEST);
 }
 void video_desktop_swap(void) { if (renderer) mpv_render_context_report_swap(renderer); }
 void video_encerrar(void) {

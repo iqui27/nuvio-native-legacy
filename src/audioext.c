@@ -506,7 +506,7 @@ static AudioExtFaixa sondaFaixas[AUDIOEXT_FAIXAS_MAX];
 typedef struct { unsigned ger; char *url, *cab; int cancel; } SondaPedido;
 static SondaPedido *sondaAtiva;
 static SondaPedido *sondaFila;   // the one waiting request (owned under sondaLock)
-static char *dup(const char *t) { size_t n = strlen(t) + 1; char *d = malloc(n); if (d) memcpy(d, t, n); return d; }
+static char *dupTexto(const char *t) { size_t n = strlen(t) + 1; char *d = malloc(n); if (d) memcpy(d, t, n); return d; }
 static void sondaLiberar(SondaPedido *p) { if (p) { free(p->url); free(p->cab); free(p); } }
 static void *sondaFio(void *arg) {
   (void)arg;
@@ -545,7 +545,7 @@ unsigned audioext_sondar(const char *url, const char *cab) {
   pthread_t t;
   unsigned ger;
   int criar = 0, ocupado;
-  if (p) { p->url = dup(url ? url : ""); p->cab = dup(cab ? cab : ""); }
+  if (p) { p->url = dupTexto(url ? url : ""); p->cab = dupTexto(cab ? cab : ""); }
   pthread_mutex_lock(&sondaLock);
   ger = ++sondaGer; sondaN = -2;
   if (sondaAtiva) __atomic_store_n(&sondaAtiva->cancel, 1, __ATOMIC_RELAXED);
