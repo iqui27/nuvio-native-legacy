@@ -439,6 +439,7 @@ int fm_filtrar(const FmCredito *l, const FmEstado *st, int n, const FmFiltro *f,
     if (f->papel == FM_P_VOZ ? !c->voz : (f->papel != FM_P_TODOS && !(c->papeis & bit[f->papel]))) continue;
     if (f->status == FM_S_VISTOS && st[i].estado != FM_VISTO) continue;
     if (f->status == FM_S_NAO && st[i].estado != FM_NAO && st[i].estado != FM_ANDA) continue;
+    if (f->status == FM_S_BREVE && st[i].estado != FM_EM_BREVE) continue;
     if (f->ano && c->ano != f->ano) continue;
     idx[k++] = i;
   }

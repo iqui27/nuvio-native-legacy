@@ -273,10 +273,6 @@ static const CbDeg CB_V_EPI   = { 7, { 0, .17f, .33f, .58f, .75f, .998f, 1 },
 // CS-07 e CF-14: com o trilho Mais como este em foco a secao recolhe e a arte
 // volta no alto; a base fecha antes, atras dos cartazes.
 
-static unsigned cbAlfa(unsigned c, float a) {
-  unsigned al = (unsigned)((float)(c & 255u) * anim_clamp(a, 0, 1) + 0.5f);
-  return (c & 0xFFFFFF00u) | al;
-}
 // gfx_degrade leva ate 4 paradas: as mais longas vao em faixas que dividem a
 // parada da emenda, no mesmo pixel.
 static void cbDegrade(const CbDeg *d, int horizontal, float a) {
@@ -514,36 +510,6 @@ static void cbLogo(float a) {
   { TxtLinha l = txt_linha_corta_bruta(TXT_CB_24B, tituloDe(idx), GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
                                        CB_LOGO_WMAX);
     txt_desenhar_alpha(l, CB_LOGO_X, CB_LOGO_Y + (CB_LOGO_H - (float)l.h) * 0.5f, a); }
-}
-// O material da peca em foco (docs/motion/botoes.html, C Acetinado): o matiz do
-// destaque com o brilho igualado e um degrade curto. A conta so roda quando a cor muda.
-static const Acetinado *cbAcet(void) {
-  static Acetinado m;
-  static float de[3] = { -1, -1, -1 };
-  float c[3];
-  ajustes_acento(&c[0], &c[1], &c[2]);
-  if (memcmp(c, de, sizeof c)) { m = acetinado(c[0], c[1], c[2], tintafoco_contraste(0xFFFFFFFFu) < 2.6f); memcpy(de, c, sizeof c); }
-  return &m;
-}
-static unsigned cbRgb(const float *c, float a);
-// A letra acompanha o material: branca no forte, escura no claro. Vira no meio.
-static unsigned cbTinta(float f) {
-  const Acetinado *m = cbAcet();
-  float c[3], k = anim_clamp((f - 0.42f) / 0.16f, 0.0f, 1.0f);
-  c[0] = anim_mistura(GFX_TOK_R(NV_C_GLASS_FG), m->tinta[0], k);
-  c[1] = anim_mistura(GFX_TOK_G(NV_C_GLASS_FG), m->tinta[1], k);
-  c[2] = anim_mistura(GFX_TOK_B(NV_C_GLASS_FG), m->tinta[2], k);
-  return cbRgb(c, 1.0f);
-}
-static unsigned cbRgb(const float *c, float a) {
-  return ((unsigned)(c[0] * 255.0f + 0.5f) << 24) | ((unsigned)(c[1] * 255.0f + 0.5f) << 16) |
-         ((unsigned)(c[2] * 255.0f + 0.5f) << 8) | (unsigned)(anim_clamp(a, 0, 1) * 255.0f + 0.5f);
-}
-static void cbAcetinado(GfxRect r, float raioPx, float a) {
-  const Acetinado *m = cbAcet();
-  float pos[2] = { 0.0f, 1.0f };
-  unsigned cor[2] = { cbRgb(m->cima, a), cbRgb(m->baixo, a) };
-  gfx_degrade(r, raioPx, 0, 2, pos, cor);
 }
 static void cbCapsula(GfxRect r, unsigned cor, float a) {
   if (a <= 0.002f || r.w <= 0) return;

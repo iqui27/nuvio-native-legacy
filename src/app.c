@@ -147,6 +147,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "homeestado.h"
 #include "trailer.h"
 #include "detail.h"
+#include "filmo.h"
 #include "musicaui.h"
 #include "menu.h"
 #include "ios.h"
@@ -7994,7 +7995,11 @@ static void trocaDeTituloSeSolicitada(void) {
   int alvo = detail_pediu_abrir();
   if (alvo >= 0) {
     const CatItem *c = cat_item(alvo);
-    if (podeAbrirPorIndice(c)) { detail_volta_notar(alvo); abrirItemPorIndice(alvo, c); }
+    if (podeAbrirPorIndice(c)) {
+      int toca = filmo_tocar();   // Continuar ou Rever na ficha da pessoa
+      detail_volta_notar(alvo); abrirItemPorIndice(alvo, c);
+      if (toca && detail_aberto()) detail_pedir_reproduzir();
+    }
     return;
   }
   // Titulo que veio de FORA do catalogo: a descoberta buscou o meta num fio e

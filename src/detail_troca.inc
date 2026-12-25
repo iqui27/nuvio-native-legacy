@@ -7,6 +7,7 @@
 #include "text.h"
 #include "layout.h"
 #include "tintafoco.h"
+#include "acetinado.h"
 #include <stdio.h>
 #include <string.h>
 // Foco vivo de peca com dois desenhos prontos (repouso e foco): enquanto acende
@@ -109,5 +110,38 @@ static inline float cbTextoVivo(CbTxt *v, TxtEstilo est, const char *s, unsigned
     if (!k) w = (float)l.w;
   }
   return w;
+}
+static inline unsigned cbAlfa(unsigned c, float a) {
+  unsigned al = (unsigned)((float)(c & 255u) * anim_clamp(a, 0, 1) + 0.5f);
+  return (c & 0xFFFFFF00u) | al;
+}
+static inline unsigned cbRgb(const float *c, float a) {
+  return ((unsigned)(c[0] * 255.0f + 0.5f) << 24) | ((unsigned)(c[1] * 255.0f + 0.5f) << 16) |
+         ((unsigned)(c[2] * 255.0f + 0.5f) << 8) | (unsigned)(anim_clamp(a, 0, 1) * 255.0f + 0.5f);
+}
+// O material da peca em foco (docs/motion/botoes.html, C Acetinado): o matiz do
+// destaque com o brilho igualado e um degrade curto. A conta so roda quando a cor muda.
+static inline const Acetinado *cbAcet(void) {
+  static Acetinado m;
+  static float de[3] = { -1, -1, -1 };
+  float c[3];
+  ajustes_acento(&c[0], &c[1], &c[2]);
+  if (memcmp(c, de, sizeof c)) { m = acetinado(c[0], c[1], c[2], tintafoco_contraste(0xFFFFFFFFu) < 2.6f); memcpy(de, c, sizeof c); }
+  return &m;
+}
+// A letra acompanha o material: branca no forte, escura no claro. Vira no meio.
+static inline unsigned cbTinta(float f) {
+  const Acetinado *m = cbAcet();
+  float c[3], k = anim_clamp((f - 0.42f) / 0.16f, 0.0f, 1.0f);
+  c[0] = anim_mistura(GFX_TOK_R(NV_C_GLASS_FG), m->tinta[0], k);
+  c[1] = anim_mistura(GFX_TOK_G(NV_C_GLASS_FG), m->tinta[1], k);
+  c[2] = anim_mistura(GFX_TOK_B(NV_C_GLASS_FG), m->tinta[2], k);
+  return cbRgb(c, 1.0f);
+}
+static inline void cbAcetinado(GfxRect r, float raioPx, float a) {
+  const Acetinado *m = cbAcet();
+  float pos[2] = { 0.0f, 1.0f };
+  unsigned cor[2] = { cbRgb(m->cima, a), cbRgb(m->baixo, a) };
+  gfx_degrade(r, raioPx, 0, 2, pos, cor);
 }
 #endif

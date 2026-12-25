@@ -8,6 +8,8 @@ int filmo_atualizar(float dt);
 int filmo_evento(const SDL_Event *e);
 void filmo_desenhar(float a);
 int filmo_titulo(void);
+int filmo_tocar(void);   // 1 uma vez: o ultimo titulo pedido e para tocar
+
 int filmo_foco(void);
 int filmo_aba(void);
 int filmo_camada(void);
