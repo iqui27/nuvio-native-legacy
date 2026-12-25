@@ -5674,8 +5674,8 @@ static const char *SCARD_FS =
   "void main(){\n"
   " if(A.x>0.){float d=sdf(vUv*res-res*.5,res*.5);\n"
   "  gl_FragColor=vec4(tom((vUv.x+vUv.y)*.5),clamp(.5-d,0.,1.)*clamp(.5+d+A.x,0.,1.)*uAlfa);return;}\n"
-  // O quadro e 1,5x o card; daqui sai o ponto do card que este pixel ve.
-  " vec2 s=(vUv-.5)*res*1.5;float D=1700.,c=cos(A.y),n=sin(A.y);\n"
+  // O quadro e -A.x vezes o card; daqui sai o ponto do card que este pixel ve.
+  " vec2 s=(vUv-.5)*res*-A.x;float D=1700.,c=cos(A.y),n=sin(A.y);\n"
   " float X=s.x*D/(c*D-s.x*n),k=(D+X*n)/D,Y=s.y*k;\n"
   " float d=sdf(vec2(X,Y),res*.5),px=max(k/max(abs(c),.05),k);\n"
   " if(k<=0.||d>px){gl_FragColor=vec4(0.);return;}\n"
@@ -5766,7 +5766,9 @@ int gfx_sense_virada(GfxRect r, float raioPx, float ang, GLuint tex, float asp, 
   if (!scardMontar()) return 0;
   GFX_TR_RECT(r.x, r.y, r.w, r.h);
   if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; raioPx *= escAtiva; }
-  const float A[4] = { 0, ang, tex ? fmaxf(asp, 0.01f) : 0.0f, fmaxf(arteFrac, 0.05f) }, dx = r.w * 0.25f, dy = r.h * 0.25f;
+  // Parado o quadro e o proprio card; girando, sobra lugar para a borda que vem a frente.
+  const float q = fabsf(ang) < 0.001f ? 1.0f : 1.5f;
+  const float A[4] = { -q, ang, tex ? fmaxf(asp, 0.01f) : 0.0f, fmaxf(arteFrac, 0.05f) }, dx = r.w * (q - 1) * 0.5f, dy = r.h * (q - 1) * 0.5f;
   const float v[1][8] = { { r.x - dx, r.y - dy, r.x + r.w + dx, r.y + r.h + dy, 0, 0, 1, 1 } };
   scardDesenhar(r, raioPx, A, a, tex, v, 1);
   return 1;
@@ -8437,17 +8439,19 @@ void gfx_snap_terminar(void) {
 }
 
 GLuint gfx_snap_tex(void) { return snapTex; }
-void gfx_snap_desfocado(float raioPx, float a) {
+void gfx_snap_fundo(float raioPx, float p, float veu, float cr, float cg, float cb) {
   char k[32];
-  if (!snapTex || snapAtivo || a <= 0.004f) return;
+  if (!snapTex || snapAtivo) return;
   // A chave leva a geracao: outra tela no mesmo alvo pede outra copia.
   snprintf(k, sizeof k, "snap#%u", snapGeracao);
-  GLuint d = gfx_desfocado_tela(snapTex, k, raioPx);
-  if (!d) return;
-  GfxRect r = { 0, 0, NV_TELA_W, NV_TELA_H };
+  const GLuint d = gfx_desfocado_tela(snapTex, k, raioPx);
+  const GfxRect r = { 0, 0, NV_TELA_W, NV_TELA_H };
+  // O veu vai na mesma passada (uFoco), e parado so a copia desfocada e pintada: eram tres
+  // telas cheias por quadro, e a C9 caia para 30 fps.
   gfx_tex_aspect_atual = 0.0f;
   { ESC_REAL_INI();
-    gfx_rect(r, d, GFX_SNAP, 0, 2.0f, 1.0f, 0.0f, 0, 0, 0, a);   // 2: B-spline, sem losangos
+    if (!d || p < 0.999f) gfx_rect(r, snapTex, GFX_SNAP, veu * p, 0.0f, 1.0f, 0.0f, cr, cg, cb, 1.0f);
+    if (d && p > 0.004f) gfx_rect(r, d, GFX_SNAP, veu * p, 2.0f, 1.0f, 0.0f, cr, cg, cb, p < 0.999f ? p : 1.0f);   // 2: B-spline
     ESC_REAL_FIM(); }
 }
 

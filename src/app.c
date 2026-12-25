@@ -13900,7 +13900,7 @@ void app_desenhar(Uint32 agora) {
     // o fechar liam a ausencia como volta de outra tela, e as fileiras sumiam
     // um quadro para entrar de novo em cascata.
     if ((parar ? pronto : regCongelado) && tela == TELA_HOME && !detail_aberto()) home_fileiras_vistas(agora);
-    if (parar && pronto) { gfx_snap_desenhar(); spotVeuPronto = !sense; }
+    if (parar && pronto) { if (!card) gfx_snap_desenhar(); spotVeuPronto = !sense; }
     else if (parar) {
       gfx_snap_comecar();
       gfx_sem_recorte();
@@ -13910,7 +13910,7 @@ void app_desenhar(Uint32 agora) {
       if (!sense) spot_veu();
       gfx_sem_recorte();
       gfx_snap_terminar();
-      gfx_snap_desenhar();
+      if (!card) gfx_snap_desenhar();
       if (!refeitas) desde = SDL_GetTicks();
       pronto = 1; revPronta = cat_revisao();
       spotVeuPronto = !sense;

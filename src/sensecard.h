@@ -26,7 +26,7 @@ void sensecard_marca(GfxRect r, float alpha);
 void sensecard_abrir(const FarolDica *d, const SenseCardFil *f, GfxRect origem, float raio);
 int  sensecard_aberta(void);
 void sensecard_evento(const SDL_Event *e);
-// `congelado` = o snapshot da Home esta na tela (ganha o desfoque).
+// `congelado` = a Home esta no snapshot: quem pinta o fundo inteiro e o card.
 void sensecard_desenhar(int congelado);
 SenseCardAcao sensecard_pediu(char *chave, size_t cap);
 void sensecard_fechar(void);          // sem animacao: a Home mudou por baixo

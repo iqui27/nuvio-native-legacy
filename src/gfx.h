@@ -1092,8 +1092,8 @@ int gfx_sense_marca(GfxRect r, float giro, float abre, float pulso, float op);
 void gfx_sense_aro(GfxRect r, float raioPx, float esp, float a);
 int  gfx_sense_virada(GfxRect r, float raioPx, float ang, GLuint tex, float asp, float arteFrac, float a);
 GLuint gfx_snap_tex(void);
-// O snapshot desfocado, na tela toda; `a` mistura com o que ja esta pintado.
-void gfx_snap_desfocado(float raioPx, float a);
+// O snapshot na tela toda, indo do nitido (p 0) ao desfocado sob o veu (p 1).
+void gfx_snap_fundo(float raioPx, float p, float veu, float cr, float cg, float cb);
 void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
                  const float *pos, const unsigned *cor);
 // O degrade horizontal e, por cima dele, o vertical do MESMO rect: a mesma

@@ -127,7 +127,7 @@ static void quadro(const char *shot) {
   txt_brilho(ajustes_texto_brilho_k(ajustes_texto_brilho())); if (calibra_aberta()) calibra_desenhar();
   if (sensecard_aberta()) {   // a Home parada na copia, como em app_desenhar
     static int snap; if (!snap) { snap = 1; gfx_snap_iniciar((int)NV_TELA_W, (int)NV_TELA_H); }
-    gfx_snap_comecar(); gfx_sem_recorte(); glClearColor(0.02f, 0.02f, 0.025f, 1); glClear(GL_COLOR_BUFFER_BIT); gfx_ambiente(1.0f); home_desenhar(agora); gfx_sem_recorte(); gfx_snap_terminar(); gfx_snap_desenhar();
+    gfx_snap_comecar(); gfx_sem_recorte(); glClearColor(0.02f, 0.02f, 0.025f, 1); glClear(GL_COLOR_BUFFER_BIT); gfx_ambiente(1.0f); home_desenhar(agora); gfx_sem_recorte(); gfx_snap_terminar();
     sensecard_desenhar(1); }
   if (shot) { gravar(shot); printf("[lab] %s fill57=%.2f 60=%.2f 63=%.2f 69=%.2f 25=%.2f\n", shot, gfx_fill_modo[57], gfx_fill_modo[60], gfx_fill_modo[63], gfx_fill_modo[69], gfx_fill_modo[25]); }
   glFinish(); { double ms = SDL_GetTicks() - agora; if (ms > pior) pior = ms; }

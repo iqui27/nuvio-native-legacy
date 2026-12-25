@@ -315,8 +315,8 @@ void sensecard_desenhar(int congelado) {
   if (red) p = S.t > 0 ? 1.0f : 0.0f;
   const float entra = red ? limpo(S.t / 0.18f) : limpo((S.t - (T_SAI + T_GIRA - 0.05f)) / T_ENTRA), sai = red ? 0.0f : 1.0f - limpo(S.t / T_SAI), veu = red ? entra : limpo(S.t / (T_SAI + T_GIRA));
   gfx_opacidade_grupo = 1.0f;
-  if (congelado) gfx_snap_desfocado(30.0f, veu);
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0.020f, 0.022f, 0.030f, 0.60f * veu);
+  if (congelado) gfx_snap_fundo(30.0f, veu, 0.60f, 0.020f, 0.022f, 0.030f);
+  else gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0.020f, 0.022f, 0.030f, 0.60f * veu);
   ponteiro_camada();
   const GfxRect o = S.origem, v = S.destino;
   GfxRect r = { anim_mistura(o.x, v.x, p), anim_mistura(o.y, v.y, p), anim_mistura(o.w, v.w, p), anim_mistura(o.h, v.h, p) };
