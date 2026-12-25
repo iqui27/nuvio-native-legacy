@@ -4686,7 +4686,7 @@ const char *detail_transicao(void) {
   if (!aberto) return "-";
   if (cbAtivo()) {
     if (cbVis > 0 && cbVis < 1) return nivel ? "desce" : "sobe";
-    if (nivel && (cbSaida > 0 || cbArteT < 1 || cbChegaT < CB_CHEGA_S || fabsf(cbRodaPV) > 0.1f)) return "secao";
+    if (nivel && (cbSaida > 0 || cbArteT < 1 || cbChegaT < CB_CHEGA_S || (cbMenuW > 0.0f && cbMenuW < 1.0f))) return "secao";
   }
   if (fabsf(pg - alvoPg) <= 0.02f && fabsf(velY) < 5.0f) return "-";
   return alvoPg < pg || velY < 0.0f ? "sobe" : "desce";

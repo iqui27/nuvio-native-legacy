@@ -2330,7 +2330,26 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   [GFX_ARTE_CB] =
   // Compor em alfa premultiplicado, na ordem base, anterior, atual. A saida
   // volta a alfa reto para misturar com o hero ainda visivel durante a mola.
+  // CORTINA (dono, 26/12): uPar = sentido da tecla (0,1 desce; 1,0 vai a
+  // direita) e uFoco o avanco. A cena nova sobe do escuro com a borda larga e
+  // as duas nunca somam: onde se encontram fica a cor de fundo. As duas leituras
+  // ficam fora de desvio por pixel (derivada do mipmap).
   "void main(){\n"
+  "  if (abs(uPar.x) + abs(uPar.y) > 0.5) {\n"
+  "    float k = (uFoco * 1.55 - (0.5 - dot(vUv - 0.5, uPar))) / 0.55;\n"
+  "    float oa = 1.0 - smoothstep(0.0, 0.62, k), ob = smoothstep(0.30, 1.0, k);\n"
+  "    vec3 a = texture2D(uTexB, clamp(coverAsp(vUv + uPar * 0.055 * uFoco, uTexAspB), 0.002, 0.998)).rgb;\n"
+  // uAlfaB 0: sem cena nova, a que sai se recolhe e mostra o que ja esta na tela.
+  "    if (uAlfaB < 0.5) {\n"
+  "      float r = 1.0 - ob;\n"
+  "      gl_FragColor = vec4(nv_dither((a * oa + uCor.rgb * (1.0 - oa) * r) / max(r, 0.01), 1.0).rgb, r);\n"
+  "      return;\n"
+  "    }\n"
+  "    vec3 b = texture2D(uTex, clamp(cover(vUv - uPar * 0.075 * (1.0 - uFoco)), 0.002, 0.998)).rgb;\n"
+  "    vec3 c = a * oa + b * ob + uCor.rgb * (1.0 - oa) * (1.0 - ob);\n"
+  "    gl_FragColor = vec4(nv_dither(min(c, vec3(1.0)), 1.0).rgb, uCor.a);\n"
+  "    return;\n"
+  "  }\n"
   "  vec4 dst = vec4(uCor.rgb * uCor.a, uCor.a);\n"
   "  if (uAlfaB > 0.002) {\n"
   "    vec4 b = nv_dither(texture2D(uTexB, clamp(coverAsp(vUv,uTexAspB),0.0,1.0)).rgb, uAlfaB);\n"
@@ -8493,6 +8512,18 @@ int gfx_arte_cb(GLuint atual, float asp, float alfa, GLuint anterior, float aspA
   gfx_tex_aspect_atual = asp;
   gfx_rect((GfxRect){0,0,NV_TELA_W,NV_TELA_H}, atual, GFX_ARTE_CB,
            alfa, 0, 0, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), base);
+  gfx_tex_aspect_atual = 0;
+  glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
+  return 1;
+}
+
+int gfx_cortina_cb(GLuint nova, float asp, GLuint anterior, float aspAnt, float e, float dx, float dy, float a) {
+  if (!anterior || a <= .002f || !compostoCb(GFX_ARTE_CB)) return 0;
+  camTexB = anterior; camAspB = aspAnt; camAlfaB = nova ? 1.0f : 0.0f;
+  if (!nova) { nova = anterior; asp = aspAnt; a = 0.999f; }   // recolhe: a saida tem alfa por pixel
+  gfx_tex_aspect_atual = asp;
+  gfx_rect((GfxRect){0,0,NV_TELA_W,NV_TELA_H}, nova, GFX_ARTE_CB,
+           e, dx, dy, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
   gfx_tex_aspect_atual = 0;
   glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
   return 1;

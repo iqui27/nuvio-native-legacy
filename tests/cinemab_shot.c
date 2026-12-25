@@ -51,10 +51,11 @@ static void abrir(void) {
     strcpy(tres[2].imdb, "tt9000002"); strcpy(tres[2].tipo, "series"); strcpy(tres[2].titulo, "Xógum");
     arq(tres[2].backdrop, sizeof tres[2].backdrop, "../xogum/s1e09-original.jpg"); strcpy(tres[2].backdropCatalogo, tres[2].backdrop);
     cat_definir_tudo(tres, shCarro ? 3 : 1, NULL, 0); }
-  { const char *f[] = { "fundo-cabeca.jpg", "fundo-baia.jpg", "fundo-escritorio.jpg", "fundo-sala-reuniao.jpg", "fundo-elevador.jpg", "fundo-estacionamento.jpg" };
-    const char *p[6];
-    for (int i = 0; i < 6; i++) p[i] = arqs(f[i]);
-    cbartes_shot(cat_item(0), p, 6); }
+  cbartes_ep_shot(cat_item(0), 2, 4, arqs("s2e04-fundo.jpg")); cbartes_ep_shot(cat_item(0), 2, 5, arqs("s2e05-fundo.jpg"));
+  { const char *f[] = { "fundo-cabeca.jpg", "fundo-baia.jpg", "fundo-escritorio.jpg", "fundo-sala-reuniao.jpg", "fundo-elevador.jpg", "fundo-estacionamento.jpg", "t2-fundo.jpg" };
+    const char *p[7];
+    for (int i = 0; i < 7; i++) p[i] = arqs(f[i]);
+    cbartes_shot(cat_item(0), p, 7); }
   { const char *t1[] = { "Boas notícias sobre o inferno", "Meia volta", "Na perpetuidade", "A você que você é", "O grotesco e belo reino", "Esconde-esconde", "Jazz desafiador", "O que é o jantar?", "O que somos nós" };
     const char *t2[] = { "Olá, Ms. Cobel", "Adeus, Mrs. Selvig", "Quem está viva?", "Vale da aflição", "Cavalo de Troia",
                          "Átila", "Química", "Doce Vitriol", "O depois", "Cold Harbor" };
@@ -74,7 +75,7 @@ static void abrir(void) {
       snprintf(e->dataIso, sizeof e->dataIso, "%s", t == 1 ? d1[k] : d2[k]);
       snprintf(e->duracao, sizeof e->duracao, "%dm", t == 1 ? m1[k] : m2[k]);
       if (t == 1) snprintf(f, sizeof f, k ? "s1e%02d-w300.jpg" : "s1e%02d-w780.jpg", k + 1);
-      else if (k == 3) snprintf(f, sizeof f, "s2e04-alt2-w1280.jpg");
+      else if (k == 3) snprintf(f, sizeof f, "s2e04-original.jpg");
       else snprintf(f, sizeof f, k > 3 ? "s2e%02d-w300-pb.jpg" : "s2e%02d-w300.jpg", k + 1);
       arq(e->thumb, sizeof e->thumb, f);
     }
@@ -182,6 +183,18 @@ int main(int argc, char **argv) {
     { int d = SDLK_RIGHT; vai(&d, 12); } ok(); assentar(); gravar("TL-01_servidores-menu");
     tecla(SDLK_ESCAPE); assentar(); shServidores = 0; { int d = SDLK_LEFT; vai(&d, 5); }   // mais uma abriria a barra lateral assentar();
   }
+  if (getenv("CB_SO") && quer("entra")) {   // CB_SO=entra: do Hero aos Episodios e a volta, quadro a quadro
+    const char *im[] = { "s2e04-fundo.jpg" };
+    char nm[64];
+    CONF(carregar(im, 1), "cena do episodio"); assentar();
+    for (int q = 0; q < 2; q++) {
+      tecla(q ? SDLK_ESCAPE : SDLK_DOWN);
+      for (int z = 0; z < 6; z++) { Uint32 t0 = SDL_GetTicks(); while (SDL_GetTicks() - t0 < 95u) quadros(1);
+        snprintf(nm, sizeof nm, "entra-%d-%d", q, z); gravar(nm); }
+      for (int z = 0; z < 8; z++) assentar();
+    }
+    return falhas ? 1 : 0;
+  }
   CONF(ir_secao(CB_EPI), "secao Episodios");
   if (quer("epi")) {
     CatItem *cx = (CatItem *)cat_item(0);
@@ -191,12 +204,30 @@ int main(int argc, char **argv) {
     vistoep_definir(ID, 1, 2, 1);   // na prancha so o E2 da fila esta em cor, a marca de ja visto
     tecla(SDLK_LEFT); assentar(); assentar(); gravar("CB-26_OmTiT");
     for (int i = 1; i <= 9; i++) vistoep_definir(ID, 1, i, 1);
-    tecla(SDLK_RIGHT); assentar(); tecla(SDLK_DOWN); assentar();
+    tecla(SDLK_RIGHT); assentar();
+    tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); assentar(); gravar("CB-02_foco-lista"); CONF(temporadaEm(temporada) == 2, "chegar a Lista nao troca de temporada"); ok(); assentar(); assentar(); gravar("CB-27_lista");
+    tecla(SDLK_DOWN); assentar(); gravar("CB-27_foco-5"); tecla(SDLK_ESCAPE); assentar();
     // CB-02: o mesmo episodio, concluido.
-    while (cbEpCol > 3) { tecla(SDLK_LEFT); assentar(); }
-    while (cbEpCol < 3) { tecla(SDLK_RIGHT); assentar(); }
+    for (int q = 0; q < 20 && cbEpCol > 3; q++) { tecla(SDLK_LEFT); assentar(); }
+    for (int q = 0; q < 20 && cbEpCol < 3; q++) { tecla(SDLK_RIGHT); assentar(); }
     cx->progresso = 0; vistoep_definir(ID, 2, 4, 1); assentar(); assentar(); gravar("CB-02_a7mk1");
     cx->progresso = 50; vistoep_definir(ID, 2, 4, 0); quadros(4);
+  }
+  if (getenv("CB_SO") && quer("cortina")) {   // CB_SO=cortina: a troca de secao e a de episodio, quadro a quadro
+    char nm[64];
+    int tec[] = { SDLK_DOWN, SDLK_UP, SDLK_RIGHT, SDLK_LEFT };
+    const char *im[] = { "s2e04-fundo.jpg", "s2e05-fundo.jpg", "fundo-cabeca.jpg", "fundo-baia.jpg" };
+    CONF(carregar(im, 4), "cenas da cortina");
+    for (int q = 0; q < 4; q++) {
+      if (q == 0) { ir_secao(CB_AVAL); }
+      if (q == 2) { for (int z = 0; z < 8 && cbSecao() != CB_EPI; z++) { tecla(SDLK_UP); quadros(40); } assentar(); }
+      for (int z = 0; z < 60; z++) quadros(1);
+      tecla(tec[q]);
+      for (int z = 0; z < 5; z++) { Uint32 t0 = SDL_GetTicks(); while (SDL_GetTicks() - t0 < (z ? 105u : 190u)) quadros(1);
+        snprintf(nm, sizeof nm, "cortina-%d-%d", q, z); gravar(nm); }
+      assentar(); assentar();
+    }
+    return falhas ? 1 : 0;
   }
   if (quer("prog")) { CONF(ir_secao(CB_PROG), "Progresso"); assentar(); gravar("CB-04_gKbVc"); }
   if (quer("aval")) { CONF(ir_secao(CB_AVAL), "Avaliacoes"); assentar(); gravar("CB-05_ylIQ8"); }
@@ -230,7 +261,9 @@ int main(int argc, char **argv) {
     musicaui_fechar(); shPrevia = -1.0; temporada = antesT; assentar();
   }
   if (quer("resen")) {
-    CONF(ir_secao(CB_RESEN), "Resenhas"); gravar("CB-14_RnFut"); shTrilhoFecha = 1; cbUltTecla = SDL_GetTicks() - 60000; assentar(); gravar("CB-18_I8mxJ"); shTrilhoFecha = 0;
+    CONF(ir_secao(CB_RESEN), "Resenhas"); gravar("CB-14_RnFut"); shTrilhoAberto = 1; assentar(); gravar("CB-18_I8mxJ"); shTrilhoAberto = 0; assentar();
+    { int d = SDLK_RIGHT; vai(&d, 3); } ok(); assentar(); assentar(); gravar("CB-28_lista"); tecla(SDLK_DOWN); assentar(); gravar("CB-28_foco-2"); tecla(SDLK_ESCAPE); assentar();
+    { int d = SDLK_LEFT; vai(&d, 3); } for (int q = 0; q < 9 && cbReFoco; q++) { tecla(SDLK_LEFT); assentar(); }
     ok(); assentar(); gravar("CB-14b_A8Tl2"); tecla(SDLK_ESCAPE); assentar();
     { int d = SDLK_RIGHT; vai(&d, 2); } shTrakt = 1; ok(); assentar(); cbRwNota = 9; assentar(); gravar("CB-14c_ogBNu"); tecla(SDLK_ESCAPE); assentar(); shTrakt = 0;
   }

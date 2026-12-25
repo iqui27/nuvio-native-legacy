@@ -81,6 +81,7 @@ headphones cable panel-bottom message-square-text expand award target corner-dow
 git-compare circle-x chart-gantt rectangle-vertical
 target
 link-2 vote
+gallery-horizontal
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e
@@ -104,6 +105,8 @@ LOCAIS="farol smile"
 # 22/12): Comparar com..., Tirar de Continuar assistindo, Linha do tempo e Pôster grande. SVG transcritos a mao.
 # "target" e o Objetivo do Sense aberto da pausa (fluxo 08 S-27, 22/12). SVG da
 # tag 1.48.0 transcrito a mao; so circulos, o PNG saiu dos tres aneis a 16x.
+# "gallery-horizontal" e do CINEMA B (CB-27, 26/12): "Cartões", que desfaz a lista de
+# episodios. SVG da tag 1.48.0 transcrito a mao.
 # A linha "list-music copy-plus circle-user" e do CINEMA B (fluxo 02, 17/12):
 # Ver faixas e Salvar no Apple Music da secao Musica (CB-11/12), e
 # a autora da resenha em Resenhas (CB-14). O "skip-back"
