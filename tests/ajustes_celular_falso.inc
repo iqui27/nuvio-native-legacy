@@ -22,7 +22,7 @@ static void clPar(CompPareamentoInfo *p) {
   p->estado = (CompParEstado)CK.estado; p->restanteS = 272; p->escopoCasa = CK.escopo;
   snprintf(p->codigo, sizeof p->codigo, "%s", CK.cod);
   snprintf(p->url, sizeof p->url, "https://example.test/c?c=%s", CK.cod);
-  snprintf(p->pagina, sizeof p->pagina, "https://example.test/c");
+  snprintf(p->pagina, sizeof p->pagina, "https://nuvio-exemplo.enderecocomprido.workers.dev/c");
   if (CK.estado == COMP_PAR_PENDENTE) { snprintf(p->celId, sizeof p->celId, "cel-1"); snprintf(p->celNome, sizeof p->celNome, "%s", CK.d[0].nome); }
 }
 static void clDecidir(const char *id, int sim) { (void)id; CK.decidiu = sim; CK.estado = sim ? COMP_PAR_CONFIRMADO : COMP_PAR_RECUSADO; if (sim && !CK.n) CK.n = 1; }

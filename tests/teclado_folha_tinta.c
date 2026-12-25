@@ -36,6 +36,7 @@ void gfx_transformar(float ox, float oy, float s, float dx, float dy) {}
 void gfx_sem_transformar(void) {}
 int ajustes_foco_acento(void) { return 0; }
 int ajustes_foco_branco(void) { return 1; }
+int gfx_piso_copiar(void) { return 0; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
 int gfx_foco_placa(GfxRect r, float raio, float foco, float a) { return 0; }
 int ponteiro_ativo(void) { return 0; }
@@ -79,11 +80,11 @@ int main(void) {
   tfTexto(c, 0, "b", 141, 241, 0, NV_C_GLASS_FG, TF_CEN);
   desenha(&f); tinta("tecla em repouso", NV_C_GLASS_FG);
   // Nas outras folhas a tinta segue a luz da folha, acesa e apagada.
-  c = tfMontar(&f, 2, 0, TF_LISTA, "Titulo", 0); memset(f.luz, 0, sizeof f.luz);
+  c = tfMontar(&f, 2, 0, TF_LISTA, "Titulo", 0); c->sobe = 0; memset(f.luz, 0, sizeof f.luz);
   tfTexto(c, 0, "c", 141, 241, 0, NV_C_GLASS_FG, TF_CEN);
   f.luz[0].r = tecla; f.luz[0].tipo = TFF_BRANCO; f.luz[0].v = 1;
   desenha(&f); tinta("item aceso pela folha", NV_C_OSK_FOCUS_INK);
-  c = tfMontar(&f, 2, 0, TF_LISTA, "Titulo", 0);
+  c = tfMontar(&f, 2, 0, TF_LISTA, "Titulo", 0); c->sobe = 0;
   tfTexto(c, 0, "c", 141, 241, 0, NV_C_OSK_FOCUS_INK, TF_CEN);
   f.luz[0].v = 0;
   desenha(&f); tinta("item apagado pela folha", NV_C_GLASS_FG);

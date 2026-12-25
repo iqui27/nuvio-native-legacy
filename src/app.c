@@ -6879,6 +6879,7 @@ static int ilhaAvisoAtende(void) {
   return ilha_ok_aviso() && ilhaPilulaLivre() &&
       !(tela == TELA_AGENDA && agendaui_menu_aberto());
 }
+int app_relogio_em_foco(void) { return relogioFoco.ativo; }
 static void relogioFocoLimpar(void) {
   relogioFoco.ativo = 0;
   relogioFoco.azulArmado = 0;

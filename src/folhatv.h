@@ -82,6 +82,7 @@ typedef struct {
   NvMola toque;              // o OK afunda o item
   NvMola il, ia;             // a folha cresce da Ilha: largura e altura, cada uma com a sua mola
   int fOn;                   // 0 = a proxima luz nasce acesa
+  int piso;                  // 1 = copie a tela depois do fundo; 2 = o fundo ja veio na copia (gfx_piso)
   int subia;                 // a cena de antes ja usava as molas
   GfxRect fAnt;              // onde o foco estava: de que lado o novo chega
   float rol, rolAnt;
@@ -190,7 +191,7 @@ static inline float tfBotaoLarg(const char *rot, const char *icone) {
 }
 static inline float tfBotao(TfCena *c, float x, float y, float w, float h, const char *rot, const char *icone, int tipo,
                             int foco, int ativo, PonteiroFn focar, PonteiroFn agir, int a, int b) {
-  TxtEstilo e = foco && tipo != TFF_LINHA ? TXT_VOD_22B : TXT_VOD_22M;
+  TxtEstilo e = foco ? TXT_VOD_22B : TXT_VOD_22M;
   float tw = tfLargura(e, rot), larg = w > 0 ? w : tfBotaoLarg(rot, icone), cx, max;
   unsigned cor = foco ? (tipo == TFF_BRANCO ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG) : NV_C_GLASS_FG;
   if (!ativo) cor = NV_C_GLASS_FG_38;
@@ -210,7 +211,7 @@ static inline void tfPonto(TfCena *c, float xc, float yc, unsigned cor) { tfRet(
 // O campo de texto: rotulo em cima quando ha, valor ou a dica.
 static inline void tfCampo(TfCena *c, GfxRect r, const char *icone, const char *valor, const char *dica, int foco, int tipo) {
   float x = r.x + 24;
-  if (foco) tfFoco(c, tipo, r, 16);
+  if (foco) tfFoco(c, tipo == TFF_LINHA ? TFF_CAMPO : tipo, r, 16);   // o campo so clareia
   else tfRet(c, r, 16, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY);
   if (icone) { tfIcone(c, icone, r.x + 32, r.y + r.h * 0.5f, 24, foco ? NV_C_GLASS_FG : NV_C_GLASS_FG_66); x = r.x + 56; }
   if (valor && valor[0]) tfTexto(c, TXT_VOD_22M, valor, x, r.y + r.h * 0.5f, r.x + r.w - 24 - x, NV_C_GLASS_FG, TF_ESQ);
@@ -225,7 +226,7 @@ static inline TfCena *tfMontar(Folha *f, int id, int etapa, float w, const char 
   } else if (!f->aberta) { f->troca = 1; f->fOn = 0; f->rol = 0; }
   f->id = id; f->etapa = etapa; f->montou = 1;
   c = tfCena(f);
-  c->n = c->u = 0; c->ft = TFF_NADA; c->rola = -1; c->rolH = 0; c->fRola = 0; c->sobe = 0; c->base = 0;
+  c->n = c->u = 0; c->ft = TFF_NADA; c->rola = -1; c->rolH = 0; c->fRola = 0; c->sobe = 1; c->base = 0;
   c->w = w; c->h = 0; c->pergunta = pergunta;
   c->tit = tfGuardar(c, titulo ? titulo : "");
   return c;
@@ -392,12 +393,11 @@ static inline void tfCorR(GfxRect r, float raio, unsigned cor, float a) {
 }
 static inline void tfFocoDesenhar(int tipo, GfxRect r, float raio, float a) {
   float ar, ag, ab;
-  if (tipo == TFF_LINHA && gfx_foco_placa(r, raio / r.h, 1, a)) return;
   switch (tipo) {
-    case TFF_LINHA: tfCorR(r, raio, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a); break;
     case TFF_PEGO:
       gfx_sombra_caixa_sob(r, raio, 0, 12, 28, NV_C_FLOW00_SHADOW, a);
       tfCorR(r, raio, NV_C_SOLID_ROW_FOCUS, a); break;
+    case TFF_LINHA:   // nas folhas dos Ajustes a linha usa o mesmo foco das paginas
     case TFF_BRANCO: foco_papel(r, raio, a); break;
     case TFF_PLACA: foco_papel(r, raio, a); break;
     case TFF_CARTAO: break;   // o cartao acende a propria cor e sobe
@@ -421,7 +421,7 @@ static inline float tfClara(const Folha *f, float x, float y) {
   float v = 0;
   for (int i = 0; i < TF_LUZES; i++) {
     GfxRect r = f->luz[i].r;
-    if (ajustes_foco_branco() && (f->luz[i].tipo == TFF_BRANCO || f->luz[i].tipo == TFF_TECLA || f->luz[i].tipo == TFF_PLACA) && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
+    if (ajustes_foco_branco() && (f->luz[i].tipo == TFF_BRANCO || f->luz[i].tipo == TFF_TECLA || f->luz[i].tipo == TFF_PLACA || f->luz[i].tipo == TFF_LINHA) && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
       v = fmaxf(v, tfLuzA(f, i));
   }
   return v;
@@ -513,7 +513,8 @@ static inline void tfDesenhar(Folha *f) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, 1920.0f / e, 1080.0f / e, NULL, NULL, 0, 0);
   }
-  modal21_p5_desenhar_fundo(&f->p5, 1);
+  if (f->piso != 2) modal21_p5_desenhar_fundo(&f->p5, 1);
+  if (f->piso == 1 && !gfx_piso_copiar()) f->piso = 0;
   r = f->p5.curRect;
   ca = f->p5.alfaConteudo;
   if (!f->semTopo) tfTopo(r, f->perg, f->p5.reduzida ? 1 : f->p5.p, f->p5.formaA);

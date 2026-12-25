@@ -165,7 +165,7 @@ static void clIconeDes(GfxRect r, int p, float a) {
 }
 static const char *clTitulo(void) { const CompDispositivo *d = clAtual(); return CL.cena == CL_GERIR ? d && d->nome[0] ? d->nome : i18n("Celular") : i18n("Conectar celular"); }
 static void clCenaConectar(TfCena *c) {
-  float cw = (c->w - 108) * 0.5f, x2 = AC_PAD + cw + 28, h = 520, y = AC_Y + h - 86, q = 280, tx = 70 + q + 28, tw = cw - q - 88, x = 70;
+  float cw = (c->w - 108) * 0.5f, x2 = AC_PAD + cw + 28, h = 580, y = AC_Y + h - 86, q = 280, tx = 70 + q + 28, tw = cw - q - 88, x = 70;
   int ok = CL.par.estado == COMP_PAR_PRONTO, falha = clFalhou(), i;
   const char *pg = strstr(CL.par.pagina, "://");
   char s[300], u[120];
@@ -193,20 +193,20 @@ static void clCenaConectar(TfCena *c) {
   else { tfLivre(c, acFundoDes, (GfxRect){ 70, AC_Y + 86, q, q }, 80); tfIcone(c, "aj_qr-code", 70 + q * 0.5f, AC_Y + 86 + q * 0.5f, 72, AC_38); }
   snprintf(u, sizeof u, "%s", pg ? pg + 3 : CL.par.pagina);
   if (ok && u[0]) {
-    tfTexto(c, TXT_AJ_18, i18n("Ou abra no celular"), tx, AC_Y + 102, tw, AC_66, TF_ESQ);
-    i = tfBloco(c, TXT_G21B, u, tx, AC_Y + 134, tw, 27, AC_FG, 3);
-    tfTexto(c, TXT_AJ_18, i18n("e digite o código"), tx, AC_Y + 146 + 27.0f * (float)i, tw, AC_66, TF_ESQ);
-    tfTexto(c, TXT_VOD_38B, CL.par.codigo, tx, AC_Y + 190 + 27.0f * (float)i, tw, AC_FG, TF_ESQ);
+    tfTexto(c, TXT_AJ_18, i18n("Código"), tx, AC_Y + 186, tw, AC_66, TF_ESQ);
+    tfTexto(c, TXT_VOD_38B, CL.par.codigo, tx, AC_Y + 230, tw, AC_FG, TF_ESQ);
+    tfTexto(c, TXT_AJ_18, i18n("Sem câmera? Abra o endereço e digite o código:"), 70, AC_Y + 86 + q + 30, cw - 60, AC_66, TF_ESQ);
+    tfTexto(c, tfLargura(TXT_G21B, u) > cw - 60 ? TXT_AJ_18 : TXT_G21B, u, 70, AC_Y + 86 + q + 58, cw - 60, AC_FG, TF_ESQ);
   }
   if (ok && CL.par.restanteS > 0) snprintf(s, sizeof s, i18n("Esperando o celular · vale por %d:%02d"), CL.par.restanteS / 60, CL.par.restanteS % 60);
   else snprintf(s, sizeof s, "%s", i18n(CL.par.estado == COMP_PAR_RECUSADO ? "Você não permitiu este celular." : CL.par.estado == COMP_PAR_EXPIRADO ? "O código venceu." : falha ? "Não foi possível agora. Tente novamente." : "Preparando o código…"));
-  acEstado(c, 70, AC_Y + 86 + q + 32, falha ? NV_C_V3_ERRO : NV_C_STATUS_YELLOW, s, cw - 60);
+  acEstado(c, 70, AC_Y + 86 + q + (ok ? 96 : 32), falha ? NV_C_V3_ERRO : NV_C_STATUS_YELLOW, s, cw - 60);
   if (falha) x += acBotao(c, x, y, 0, "aj_refresh-cw", i18n("Pedir outro código"), CL.foco == CL_F_OUTRO, 1, clPont, clAgir, CL_F_OUTRO) + 12;
   acBotao(c, x, y, 0, NULL, i18n("Cancelar"), CL.foco == CL_F_CANCELAR, 1, clPont, clAgir, CL_F_CANCELAR);
   tfTexto(c, TXT_G26B, i18n("Com quem ele funciona"), x2 + 30, AC_Y + 47, cw - 60, AC_FG, TF_ESQ);
   for (i = 0; i < 2; i++)
     acLinha(c, (GfxRect){ x2 + 20, AC_Y + 86 + AC_LP * (float)i, cw - 40, AC_LN }, CL.casa == i ? "aj_circle-check" : i ? "aj_users" : "aj_user-round", i18n(clEscopo(i)),
-            i18n(i ? "Vale também quando outra pessoa entra." : "Para o seu celular, que só mexe no seu perfil."), CL.foco == (i ? CL_F_CASA : CL_F_PERFIL), clPont, clAgir, i ? CL_F_CASA : CL_F_PERFIL);
+            i18n(i ? "Vale também quando outra pessoa entra." : "Só mexe no seu perfil."), CL.foco == (i ? CL_F_CASA : CL_F_PERFIL), clPont, clAgir, i ? CL_F_CASA : CL_F_PERFIL);
   acDica(c, x2 + 30, AC_Y + 296, cw - 60, "aj_globe", AC_66, i18n("A página do Nuvio abre no navegador. Não precisa instalar nada."));
   acNota(c, x2 + 30, AC_Y + h - 30, cw - 60, "aj_shield-check", i18n("Ninguém entra só com o código: a TV pergunta antes, e você decide com o controle."));
 }

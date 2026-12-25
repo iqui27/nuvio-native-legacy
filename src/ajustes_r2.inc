@@ -72,6 +72,7 @@ enum { R2F_SEC = 20000, R2F_CHIP = 21000, R2F_DUV = 22000, R2F_ESC = 23000, R2F_
 // BRANCO E FOCO, CINZA E CAMINHO (docs/motion/ajustes-movimento.html). Um branco so na tela:
 // a linha em foco vira placa clara e tudo que se escreve nela vira tinta. Quem ligou o
 // foco Discreto nao tem placa: a letra fica clara.
+extern __attribute__((weak)) int app_relogio_em_foco(void);
 static float r2Tinta;   // 0 claro .. 1 tinta, ligado so enquanto a linha em foco se desenha
 static float r2TintaDe(float v) { return ajustes_foco_branco() ? pgTinta(v) : 0; }   // a virada e curta: no meio dela letra e placa teriam a mesma cor
 static void r2TxD(TxtLinha l, float x, float y, float a) {
@@ -800,7 +801,7 @@ static void r2Botoes(float a) {
     int nome = !curto || f > 0.5f;
     GfxRect r = { x, y, nome ? w[i] : 50.0f, h };
     if (triNavPonteiroLivre()) ponteiro_alvo(r.x, r.y, r.w, r.h, triPontChip, NULL, i, 0);
-    R2Foco *fo = r2FocoDe(R2F_CHIP + i, i == triChip && triIlha == TRI_CHIPS && !triUtil);
+    R2Foco *fo = r2FocoDe(R2F_CHIP + i, i == triChip && triIlha == TRI_CHIPS && !triUtil && !(app_relogio_em_foco && app_relogio_em_foco()));   // o relogio ao lado pode estar com ele
     if (fo) {
       float v = r2FocoV(fo) * a;
       r2Erguer(r, fo);

@@ -15384,10 +15384,12 @@ static void ajDesenharTudo(Uint32 agora) {
   montarTela();
   if (triBladeLayout() && guiaAberto && guiaVis > .99f) { ponteiro_camada(); guiaTvDesenhar(1); ajFolhaDesenhar(); return; }
   if (guiaAberto && !triBladeLayout()) { ponteiro_camada(); guiaDesenhar(); return; }
-  if (tourAberto && tourVis > .99f) { ponteiro_camada(); tourDesenhar(); if (triBladeLayout()) ajFolhaDesenhar(); return; }
-  triDesenhar();
+  int piso = triBladeLayout() && ajPisoPronto();   // com a folha aberta, a pagina de tras vem da copia
+  if (piso) gfx_piso_desenhar();
+  if (tourAberto && tourVis > .99f) { if (!piso) { ponteiro_camada(); tourDesenhar(); } if (triBladeLayout()) ajFolhaDesenhar(); return; }
+  if (!piso) triDesenhar();
   // Tour enter/exit: the page fades and rises over v4 instead of cutting.
-  if (tourVis > .01f) { if (tourAberto) ponteiro_camada(); tourDesenhar(); }
+  if (tourVis > .01f && !piso) { if (tourAberto) ponteiro_camada(); tourDesenhar(); }
   if (guiaVis > .01f) { if (guiaAberto) ponteiro_camada(); guiaTvDesenhar(guiaVis); }
 
   // A folha de fileiras cobre a lista; o vinculo cobre as duas, porque ele e a

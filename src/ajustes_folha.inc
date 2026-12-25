@@ -505,6 +505,37 @@ static void afPontFocar(int i, int b) {
 }
 
 // --- O QUADRO -----------------------------------------------------------------------------
+// A PAGINA PARADA atras da folha aberta e pintada uma vez so: na C9 repintar tudo a cada quadro
+// custava quase quatro telas, e correr pelo teclado caia para 46 quadros por segundo.
+static int ajPisoMeu;
+static unsigned ajPisoRev(void) {
+  unsigned h = 2166136261u;
+  const int extra[] = { triUtil, focoItem, triSubmenu, tourAberto, seOn, tourFoco, (int)ajFolha.p5.curRect.x, (int)ajFolha.p5.curRect.y, (int)ajFolha.p5.curRect.w, (int)ajFolha.p5.curRect.h, (int)NV_TELA_W, (int)NV_TELA_H, psCenaTipo() };
+  for (int i = 0; i < AJ_N; i++) h = (h ^ (unsigned)valor[i]) * 16777619u;
+  for (int i = 0; i < (int)(sizeof extra / sizeof *extra); i++) h = (h ^ (unsigned)extra[i]) * 16777619u;
+  return h;
+}
+// 1 = a copia vale: a pagina de tras nao precisa ser desenhada neste quadro.
+static int ajPisoPronto(void) {
+  static const Uint32 REFAZ[] = { 350, 1400 };   // a arte que chegou depois
+  static unsigned rev;
+  static Uint32 desde;
+  static int refeitas;
+  unsigned r = ajPisoRev();
+  Uint32 t = SDL_GetTicks();
+  int parada = ajFolha.p5.estado == M21_ABERTO && ajFolha.aberta && screenReveal >= 1.0f && !layout_desktop_ativo() && layout_tv_ativo() && !gfx_snap_ativo() && !gfx_mini_ativo();
+  int meu = ajPisoMeu && ajFolha.piso;
+  ajFolha.piso = 0;
+  if (!parada) {
+    if (ajPisoMeu) { gfx_piso_liberar(); ajPisoMeu = 0; }
+    rev = 0; return 0;
+  }
+  if (r != rev) { rev = r; refeitas = 0; desde = t; return 0; }   // ainda mexendo: copia quando parar
+  if (meu && gfx_piso_ok() && !(refeitas < 2 && t - desde >= REFAZ[refeitas])) { ajFolha.piso = 2; return 1; }
+  if (meu) refeitas++;
+  ajFolha.piso = 1; ajPisoMeu = 1;
+  return 0;
+}
 static void ajFolhaDesenhar(void) {
   int p = afPedido;
   ajFolha.escala = ajustes_tamanho_ajustes();
@@ -535,6 +566,6 @@ static void ajFolhaDesenhar(void) {
     }
   }
   afPedido = AF_NADA;
-  psCenaDesenhar();
+  if (ajFolha.piso != 2) psCenaDesenhar();
   tfDesenhar(&ajFolha);
 }
