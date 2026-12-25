@@ -497,6 +497,6 @@ void tecladocel_ligar(void) {
   teclado_ligar_celular(&T);
 }
 #ifdef NV_TESTE_TECLADOCEL
-const char *tecladocel_teste_fase(void) { static const char *const N[] = { "fora", "convite", "conectar", "permitir", "chamando", "escrevendo", "voo", "chegou", "sem" }; return N[C.fase]; }
+const char *tecladocel_teste_fase(void) { static const char *const N[] = { "fora", "convite", "conectar", "permitir", "chamando", "escrevendo", "voo", "chegou", "timeout" }; return N[C.fase]; }
 int tecladocel_teste_acao(void) { int a[4], n = acoes(a); return n ? a[C.foco] : 0; }
 #endif

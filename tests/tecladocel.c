@@ -53,12 +53,12 @@ int main(void) {
   assert(!C.nVoo && !C.voo[0][0]);   // nada do segredo sobra na folha
   tecla(SDLK_ESCAPE); teclado_resultado(); teclado_esquecer();
   // Sem resposta em 25 s; chamar de novo; se ele abrir depois, a folha segue.
-  campoNovo(0, "abc"); teclado_celular_abrir(); anda(24.5f); assert(fase("chamando")); anda(1.0f); assert(fase("sem")); monta();
-  tecla(SDLK_RETURN); assert(fase("chamando")); anda(25.5f); assert(fase("sem"));
+  campoNovo(0, "abc"); teclado_celular_abrir(); anda(24.5f); assert(fase("chamando")); anda(1.0f); assert(fase("timeout")); monta();
+  tecla(SDLK_RETURN); assert(fase("chamando")); anda(25.5f); assert(fase("timeout"));
   FK.abertos++; anda(0.05f); assert(fase("escrevendo"));
   tecla(SDLK_ESCAPE); assert(!tecladocel_aberta() && teclado_aberto() && !strcmp(teclado_texto(), "abc"));   // voltar nao perde o que havia
   // Nenhum celular alcancavel; e Voltar durante a chamada cancela o aviso.
-  FK.alcanca = 0; teclado_celular_abrir(); assert(fase("sem")); tecla(SDLK_ESCAPE);
+  FK.alcanca = 0; teclado_celular_abrir(); assert(fase("timeout")); tecla(SDLK_ESCAPE);
   FK.alcanca = 1; n = FK.cancelou; teclado_celular_abrir(); assert(fase("chamando")); tecla(SDLK_ESCAPE); assert(FK.cancelou == n + 1);
   // O teclado fechou por outro motivo: a folha vai junto e o pareamento para.
   FK.pares = 0; teclado_celular_abrir(); tecla(SDLK_RETURN); assert(fase("conectar") && FK.estado == COMP_PAR_PRONTO);
