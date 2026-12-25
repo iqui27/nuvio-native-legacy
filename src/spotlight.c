@@ -45,6 +45,7 @@
 #include "teclado.h"
 #include "kbbusca.h"
 #include "motbusca.h"
+#include "capabusca.h"
 #include "digitarcel.h"
 #include "gfx.h"
 #include "text.h"
@@ -1814,8 +1815,13 @@ static int tvColuna(void);
 static float tvAlto(void) { return fmaxf(SP_CORPO_MAX, NV_TELA_H - SP_CORPO_Y - SP_R(120)); }
 static float corpoAlvo(void) {
   if (layout_tv_ativo()) {   // com coluna a esquerda, a altura e a do teclado, sempre
-    // Sem o teclado os resultados descem ate as dicas; com ele, a altura e a da grade.
-    if (temResultados() && !kbAberto) return tvAlto();
+    // Sem o teclado os resultados descem ate as dicas, se houver titulo para detalhar ou
+    // lista que peca; so duas pessoas ou um catalogo deixariam meia ilha vazia.
+    if (temResultados() && !kbAberto) {
+      int i, alta = alturaLista() + SP_CPAD_T + SP_CPAD_B > SP_CORPO_MAX;
+      for (i = 0; i < nLin && !alta; i++) alta = !modoTV && !modoAjustes && (lin[i].tipo == L_TOPO || lin[i].tipo == L_TITULO);
+      return alta ? tvAlto() : SP_CORPO_MAX;
+    }
     if (tvColuna()) return SP_CORPO_MAX;
     return nLin ? fminf(tvAlto(), alturaLista() + SP_CPAD_T + SP_CPAD_B) : 0.0f;
   }

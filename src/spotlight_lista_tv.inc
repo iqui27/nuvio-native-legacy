@@ -176,27 +176,7 @@ static void tvLadrilho(GfxRect r, float raio, const char *icone, float lado, flo
                        icone[0] ? icone : "aj_rotate-ccw-clock", .953f, .949f, .937f, .9f * a);
 }
 // A arte da linha dentro de `r`, para a miniatura e para a previa.
-// A pesquisa com a cara do que ela trouxe: a capa guardada; senao, o titulo de mesmo
-// nome que ja esta no catalogo; senao, so o termo com o relogio.
-static void tvVestir(Linha *l) {
-  const BuscaCapa *c = buscasrec_capa(l->ref);
-  char alvo[160], nome[200];
-  if (c) {
-    snprintf(l->arte, sizeof l->arte, "%s", c->arte); snprintf(l->t2, sizeof l->t2, "%s", c->sub);
-    l->ref2 = c->redonda;
-    return;
-  }
-  busca_normalizar(l->t1, alvo, sizeof alvo);
-  for (int i = 0; i < cat_n(); i++) {
-    const CatItem *ci = cat_item(i);
-    if (!ci || !ci->poster[0] || !perfil_regra_busca(ci->classificacao)) continue;
-    busca_normalizar(ci->titulo, nome, sizeof nome);
-    if (strcmp(nome, alvo)) continue;
-    snprintf(l->arte, sizeof l->arte, "%s", ci->poster);
-    if (strspn(ci->meta, "0123456789") == 4) snprintf(l->t2, sizeof l->t2, "%.4s", ci->meta);
-    return;
-  }
-}
+static void tvVestir(Linha *l) { l->ref2 = capabusca(l->ref, l->arte, sizeof l->arte, l->t2, sizeof l->t2); }
 static void tvArte(const Linha *l, GfxRect r, float raio, float a) {
   switch (l->tipo) {
     case L_RECENTE: case L_LIMPAR:

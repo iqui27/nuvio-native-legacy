@@ -40,6 +40,7 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "anim.h"
 #include "revela.h"
 #include "motbusca.h"
+#include "capabusca.h"
 #include "digitarcel.h"
 #include "layout.h"
 #define NV_TXT_TELA
@@ -1235,11 +1236,13 @@ static void registrarConsulta(void) {
 }
 
 static int recentesVisiveis(void) { return (nConsulta == 0 || nada) && buscasrec_n() > 0; }
+// Quantas pesquisas a tela mostra. TV: cinco, que com o Limpar fecham duas fileiras de tres.
+static int recentesN(void) { int n = buscasrec_n(); return layout_tv_ativo() && n > 5 ? 5 : n; }
 // Resultados DE VERDADE (e nao as sugestoes do campo vazio).
 static int temResultados(void) { return !sugestao && nFil > 0; }
 
 static void recentesAjustarFoco(void) {
-  int n = buscasrec_n();
+  int n = recentesN();
   if (focoRec > n) focoRec = n;
   if (focoRec < 0) focoRec = 0;
   if (n == 0 && painel == 2) painel = 0;
@@ -1298,7 +1301,7 @@ static int recentesVertical(int dy) {
 // resultados chegam da rede em seguida e a ponte -> e a mesma de sempre;
 // deixar o foco numa lista que acabou de sumir o poria em lugar nenhum.
 static void recentesAcionar(void) {
-  int n = buscasrec_n();
+  int n = recentesN();
   if (focoRec >= n) { buscasrec_limpar(); recentesAjustarFoco(); return; }
   snprintf(consulta, sizeof consulta, "%s", buscasrec_termo(focoRec));
   nConsulta = (int)strlen(consulta); cursorApp = -1; campoCursorTocou();
@@ -1309,7 +1312,7 @@ static void recentesAcionar(void) {
 
 // Pressao longa: remove o termo em foco; no "Limpar", o mesmo que o OK curto.
 static void recentesRemover(void) {
-  if (focoRec >= buscasrec_n()) buscasrec_limpar();
+  if (focoRec >= recentesN()) buscasrec_limpar();
   else buscasrec_remover(focoRec);
   recentesAjustarFoco();
 }
@@ -2896,7 +2899,67 @@ static void desenhaVazio(void) {
 
 // Buscas recentes: chips de 56 (o .chip do mockup), em linhas que quebram na
 // borda; foco = pilula no acento; o filete enche enquanto o OK segura.
+// TV: cartoes com a capa do que a pesquisa trouxe, na mesma linguagem da lista do
+// Spotlight (miniatura, termo, legenda) e com a placa clara no foco.
+static void desenhaRecentesTv(Uint32 agora, float dy) {
+  static struct { char termo[BUSCASREC_TERMO], arte[NV_ARTE_URL_MAX], sub[200]; int redonda; } capa[5];
+  static unsigned rev; static int nRev = -1;
+  const int n = recentesN();
+  const float pad = 12.0f, h = 72.0f, vao = 8.0f, x0 = BU_RES_X - pad, w = (BU_DIR + pad - x0 - 2.0f * pad) / 3.0f, y0 = BU_REC_Y + dy;
+  const int renova = rev != cat_revisao_itens() || nRev != n;
+  rev = cat_revisao_itens(); nRev = n;
+  buSecao(i18n("Buscas recentes"), BU_RES_X, BU_RES_Y + dy, 1.0f);
+  nRecLayout = 0;
+  for (int i = 0; i <= n && i < BU_REC_ITENS; i++) {
+    const int foc = !cenaVelha && painel == 2 && i == focoRec;
+    const float f = cenaVelha ? 0.0f : animRec[i], lado = 40.0f, ah = h - 2.0f * pad;
+    GfxRect r = { x0 + (float)(i % 3) * (w + pad), y0 + (float)(i / 3) * (h + vao), w, h }, m = { r.x + pad, r.y + pad, lado, ah };
+    const char *t = i < n ? buscasrec_termo(i) : i18n("Limpar"), *arte = "", *sub = "";
+    int red = 0;
+    if (i < n) {   // procurar no catalogo a cada quadro custaria caro: so quando algo muda
+      if (renova || strcmp(capa[i].termo, t) || !capa[i].arte[0] != !buscasrec_capa(i)) {
+        snprintf(capa[i].termo, sizeof capa[i].termo, "%s", t);
+        if (renova || buscasrec_capa(i) || !capa[i].arte[0])
+          capa[i].redonda = capabusca(i, capa[i].arte, sizeof capa[i].arte, capa[i].sub, sizeof capa[i].sub);
+      }
+      arte = capa[i].arte; sub = capa[i].sub; red = capa[i].redonda;
+    }
+    recRect[i] = r; recLin[i] = i / 3; nRecLayout = i + 1;
+    buAlvoResultado(r, ponteiroRecente, i, 0);
+    const int mot = cenaVelha || i >= 24 ? 0 : mot_ini(r, &movRec[i], foc ? &motRec : NULL, 1.03f, 0.0f);
+    if (f > 0.01f) {
+      const float g = gfx_opacidade_grupo;
+      gfx_opacidade_grupo = g * f;
+      ajustes_ui_foco_linha(r, NV_R_TILE);
+      gfx_opacidade_grupo = g;
+    }
+    if (arte[0] && !tex_falhou(arte)) {
+      GLuint tex = tex_obter_larg(arte, lado);
+      if (red) m = (GfxRect){ m.x, r.y + (h - lado) * 0.5f, lado, lado };
+      if (red && tex) { gfx_tex_aspect_atual = tex_aspecto(arte); gfx_rect(m, tex, GFX_AVATAR, 0, 0, 0.09f, 0, 0, 0, 0, 1); gfx_tex_aspect_atual = 0.0f; }
+      else buArte(m, arte, red ? lado * 0.5f : (float)NV_R_BADGE, 1.0f);
+    } else {
+      buNeutro(m, (float)NV_R_BADGE, 0.08f, 1.0f);
+      gfx_icone((GfxRect){ m.x + (lado - 24.0f) * 0.5f, m.y + (ah - 24.0f) * 0.5f, 24.0f, 24.0f },
+                i < n ? "aj_rotate-ccw-clock" : "aj_trash-2", .953f, .949f, .937f, .9f);
+    }
+    { const float tx = m.x + lado + 20.0f, tw = r.x + w - tx - pad;
+      TxtLinha a = txt_linha_corta(TXT_ILHA_NOME, t, BU_TX, tw), b = { 0, 0, 0 };
+      float ty;
+      if (sub[0]) b = txt_linha_corta(txt_papel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), sub, BU_TX, tw);
+      ty = r.y + (h - a.h - (b.h ? b.h + 2.0f : 0.0f)) * 0.5f;
+      txt_desenhar_alpha(a, tx, ty, 1.0f);
+      if (b.h) txt_desenhar_alpha(b, tx, ty + a.h + 2.0f, anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), GFX_TOK_A(NV_C_GLASS_FG_88), f)); }
+    if (foc && okPress && !okLongo) {
+      float p = anim_clamp((agora - okDesde) / (float)NV_HOLD_MS, 0.0f, 1.0f);
+      if (p > 0.02f) gfx_cor((GfxRect){ r.x + 20.0f, r.y + h - 8.0f, (w - 40.0f) * p, 4.0f }, 0.5f, .953f, .949f, .937f, 0.9f);
+    }
+    mot_fim(mot);
+  }
+  sugDesloc = BU_KICK_H + (float)(n / 3) * (h + vao) + h + BU_SECAO_GAP;
+}
 static void desenhaRecentes(Uint32 agora, float dy) {
+  if (layout_tv_ativo()) { desenhaRecentesTv(agora, dy); return; }
   int n = buscasrec_n(), i, lin = 0;
   float x = BU_RES_X, y = BU_REC_Y + dy, maxW = BU_DIR - BU_RES_X;
   const char *limpar = i18n("Limpar");
