@@ -11333,7 +11333,13 @@ static void fmtPecaDesenhar(const FmtPeca *p, float x, float yy, float H, float 
   }
   if (p->tipo == 0) txt_desenhar_alpha(p->l, x, yy + (H - (float)p->l.h) * 0.5f, a);
   else if (p->tipo == 2) stream_selos_medidos(txtPac, x, yy + (H - hPac) * 0.5f, wPac + 1.0f, hPac, 0.953f, a, 0);
-  else marca_formato(p->f, x, yy + (H - mh) * 0.5f, mh, 0.953f, 0.949f, 0.937f, a);
+  else {
+    // "1080p": a perna do p entra na altura da arte e deixa os numeros acima da linha do texto.
+    const char *nome = marca_formato_nome(p->f);
+    size_t n = strlen(nome);
+    float perna = n > 1 && nome[n - 1] == 'p' && nome[n - 2] == '0' ? 3.0f : 0.0f;
+    marca_formato(p->f, x, yy + (H - mh) * 0.5f + perna, mh, 0.953f, 0.949f, 0.937f, a);
+  }
 }
 static float fileiraFormato(Uint32 agora, float x, float y, float ac, int medir, float *larg) {
   const float mh = 34.0f;

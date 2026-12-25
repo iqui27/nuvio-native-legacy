@@ -59,6 +59,15 @@ static void saveAttributes(void) {
     getAttributePointer(i,GL_VERTEX_ATTRIB_ARRAY_POINTER,&a->pointer);
   }
 }
+// O mpv espera o OpenGL no estado inicial. Os ponteiros de vertice do app ligados
+// (e o alinhamento de pixel dele) faziam a imagem sair preta em parte das aberturas.
+static void mpvEstadoLimpo(void) {
+  bindBuffer(GL_ARRAY_BUFFER, 0); bindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  for (int i=0; i<16; ++i) disableAttribute(i);
+  useProgram(0);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4); glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  glPixelStorei(GL_UNPACK_SKIP_ROWS, 0); glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+}
 static void restoreAttributes(void) {
   for (int i=0; i<16; ++i) {
     Attribute *a=&attributes[i];
@@ -190,6 +199,7 @@ int video_iniciar(void) {
 #endif
   if (getenv("NUVIO_SEM_SOM")) mpv_set_option_string(player, "ao", "null");   // o PulseAudio do WSL pode segurar a abertura por 15 s
   if (getenv("NUVIO_MPV_LOG")) mpv_set_option_string(player, "log-file", getenv("NUVIO_MPV_LOG"));
+  mpv_set_option_string(player, "gpu-dumb-mode", "yes");
   mpv_set_option_string(player, "idle", "yes");
   mpv_set_option_string(player, "terminal", "no");
   mpv_set_option_string(player, "input-default-bindings", "no");
@@ -338,6 +348,7 @@ int video_desktop_render(int drawableW, int drawableH) {
       {MPV_RENDER_PARAM_INVALID, NULL}};
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    mpvEstadoLimpo();
     mpv_render_context_update(renderer);
     ok = check(mpv_render_context_render(renderer, params));
   }

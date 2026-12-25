@@ -127,20 +127,37 @@ static void osdnBarra(float x, float w, float frac, float buf, float atual, int 
     gfx_cor((GfxRect){ cx - r, cy - r, r * 2, r * 2 }, 0.5f, 1, 1, 1, a); }
 }
 
-// O que o botao em foco faz e em que estado esta: funcao em cima, estado embaixo.
+// AS INFORMACOES SOBRE A BARRA. Um par so, em todos os botoes e no capitulo: rotulo
+// apagado em cima, valor forte embaixo e, na mesma linha, um detalhe apagado.
+#define OSDN_ROT_Y 774.0f
+#define OSDN_VAL_Y 814.0f
+#define OSDN_APAG 0.84f
+static float osdnLarg(TxtEstilo e, const char *s, float max) { return s && s[0] ? fminf((float)txt_largura(e, s), max) : 0.0f; }
+// Um par que termina em xr. Devolve a largura, para o par seguinte comecar a esquerda.
+static float osdnPar(float xr, float dy, const char *rot, const char *val, const char *det, float a) {
+  float wd = osdnLarg(TXT_V2_LN, det, 360.0f), wv = osdnLarg(TXT_G30B, val, 640.0f), gap = wd > 0.0f ? 12.0f : 0.0f;
+  osdnTexto(TXT_V2_LN, rot, xr, OSDN_ROT_Y + dy, 620, 1, a * OSDN_APAG);
+  if (wd > 0.0f) osdnTexto(TXT_V2_LN, det, xr, OSDN_VAL_Y + 1.0f + dy, 360, 1, a * OSDN_APAG);
+  osdnTexto(TXT_G30B, val, xr - wd - gap, OSDN_VAL_Y + dy, 640, 1, a);
+  return fmaxf(osdnLarg(TXT_V2_LN, rot, 620.0f), wd + gap + wv);
+}
+static float osdnFilete(float xr, float dy, float a) {
+  gfx_cor((GfxRect){ xr - 32.0f, OSDN_ROT_Y - 10.0f + dy, 1, 60 }, 0, 1, 1, 1, 0.22f * a);
+  return xr - 64.0f;
+}
 static void osdnInfo(Uint32 agora, int id, const CatItem *c, float dy, float a) {
-  float xr = osdn.fim, y1 = 764.0f + dy, y2 = 812.0f + dy;
-  char b[220] = "";
+  float xr = osdn.fim;
+  char b[220] = "", d[120] = "";
   if (a < 0.004f) return;
   if (id == PLR_PLAY) {
-    float lw = 0.0f, h = fileiraFormato(agora, 0, 0, a, 1, &lw), x = xr;
-    if (h > 0.0f) { x -= lw; fileiraFormato(agora, x, y2 - h * 0.5f, a, 0, NULL); x -= 18.0f; }
+    // Repouso: uma linha so, tudo no mesmo corpo.
+    float lw = 0.0f, h = fileiraFormato(agora, 0, 0, a, 1, &lw), x = xr, y = OSDN_VAL_Y + dy;
+    if (h > 0.0f) { x -= lw; fileiraFormato(agora, x, y - h * 0.5f, a, 0, NULL); x -= 18.0f; }
     if (c && c->meta[0]) {
       const char *f = strstr(c->meta, " \xc2\xb7 ");
       int n = f ? (int)(f - c->meta) : (int)strlen(c->meta);
       snprintf(b, sizeof b, "%.*s", n > 60 ? 60 : n, c->meta);
-      if (h > 0.0f) { gfx_cor((GfxRect){ x, y2 - 12.0f, 1, 24 }, 0, 1, 1, 1, 0.24f * a); x -= 18.0f; }
-      osdnTexto(TXT_V2_LN, b, x, y2, 300, 1, a * 0.88f);
+      osdnTexto(TXT_G22M, b, x, y, 300, 1, a * 0.9f);
     }
     return;
   }
@@ -150,39 +167,64 @@ static void osdnInfo(Uint32 agora, int id, const CatItem *c, float dy, float a) 
     if (!e) return;
     t = e->thumb[0] ? tex_obter_larg_qualquer(e->thumb, 480) : 0;
     if (t) {
-      GfxRect r = { xr - 208.0f, 718.0f + dy, 208.0f, 117.0f };
+      GfxRect r = { xr - 208.0f, 720.0f + dy, 208.0f, 117.0f };
+      gfx_sombra_caixa(r, 14.0f, 0, 6, 18, (unsigned)(0.36f * a * 255.0f));
       gfx_tex_aspect_atual = tex_aspecto(e->thumb);
       gfx_rect(r, t, GFX_ARTE_M6, 0, 0, 0, 14.0f / 117.0f, 1, 1, 1, a);
       gfx_tex_aspect_atual = 0.0f;
-      xr -= 232.0f;
+      xr -= 232.0f; dy -= 15.0f;   // o par fica no meio da foto
     }
-    snprintf(b, sizeof b, i18n("T%d:E%d"), e->temporada, e->episodio);
-    { char k[260]; snprintf(k, sizeof k, "%s  \xc2\xb7  %s", i18n("A seguir"), b); osdnTexto(TXT_V2_LN, k, xr, y1 - 8.0f, 620, 1, a * 0.88f); }
-    osdnTexto(TXT_G30B, e->nome, xr, y2 - 12.0f, 620, 1, a);
+    snprintf(d, sizeof d, i18n("T%d:E%d"), e->temporada, e->episodio);
+    snprintf(b, sizeof b, "%s  \xc2\xb7  %s", i18n("A seguir"), d);
+    osdnPar(xr, dy, b, e->nome[0] ? e->nome : d, "", a);
     return;
   }
   if (id == PLR_CC) {
+    // Idioma no valor; o tipo da legenda e o formato do som ficam no detalhe.
     int i = video_legenda_atual();
     const VideoFaixa *f = i >= 0 ? video_legenda(i) : NULL;
-    const char *au = rotuloAudioOsd();
-    snprintf(b, sizeof b, "%s", f && f->rotulo[0] ? f->rotulo : i18n(i >= 0 || legenda_ligada_em(legenda_geracao()) ? "Ligada" : "Desligada"));
-    if (au[0]) { osdnTexto(TXT_V2_LN, i18n("\xc3\x81udio"), xr, y1, 260, 1, a * 0.88f); osdnTexto(TXT_G30B, au, xr, y2, 300, 1, a);
-      { float w = fmaxf((float)txt_largura(TXT_G30B, au), (float)txt_largura(TXT_V2_LN, i18n("\xc3\x81udio")));
-        xr -= fminf(w, 300.0f) + 40.0f; }
-      gfx_cor((GfxRect){ xr, y1 - 14.0f, 1, 76 }, 0, 1, 1, 1, 0.20f * a); xr -= 40.0f; }
-    osdnTexto(TXT_V2_LN, i18n("Legendas"), xr, y1, 260, 1, a * 0.88f);
-    osdnTexto(TXT_G30B, b, xr, y2, 420, 1, a);
+    const char *au = rotuloAudioOsd(), *p = strstr(au, " \xc2\xb7 ");
+    if (au[0]) {
+      snprintf(b, sizeof b, "%.*s", p ? (int)(p - au) : (int)strlen(au), au);
+      snprintf(d, sizeof d, "%s", p ? p + 4 : "");
+      xr = osdnFilete(xr - osdnPar(xr, dy, i18n("\xc3\x81udio"), b, d, a), dy, a);
+    }
+    d[0] = 0;
+    if (f && f->idioma[0] && strcasecmp(f->idioma, "und")) {
+      snprintf(b, sizeof b, "%s", i18n(ling_nome(f->idioma)));
+      if (f->tipoLeg == LING_LEG_SDH) snprintf(d, sizeof d, "SDH");
+      else if (f->tipoLeg == LING_LEG_FORCADA) snprintf(d, sizeof d, "%s", i18n("Forçada"));
+      else if (f->tipoLeg == LING_LEG_LETREIROS) snprintf(d, sizeof d, "%s", i18n("Letreiros"));
+    } else snprintf(b, sizeof b, "%s", f && f->rotulo[0] ? f->rotulo : i18n(i >= 0 || legenda_ligada_em(legenda_geracao()) ? "Ligada" : "Desligada"));
+    osdnPar(xr, dy, i18n("Legendas"), b, d, a);
+    return;
+  }
+  if (id == PLR_OPTIONS) {
+    // Os dois ajustes que mais mudam a imagem, como estao agora.
+    char v[16];
+    vel_rotulo(v, sizeof v, player_velocidade_efetiva());
+    plrui_decimal(v);
+    xr = osdnFilete(xr - osdnPar(xr, dy, i18n("Velocidade"), v, "", a), dy, a);
+    osdnPar(xr, dy, i18n("Proporção"), i18n(player_aspecto_rotulo(player_aspecto())), "", a);
     return;
   }
   if (id == PLR_FONTES) {
-    // O que esta tocando, medido: resolucao, HDR e som.
+    // O que esta tocando, medido, e de onde vem.
     int res = selotoca_resolucao(video_largura(), video_altura()), hd = selotoca_hdr(video_hdr(), video_tem_dolby_vision(), -1);
-    snprintf(b, sizeof b, "%s%s%s%s%s", res >= 0 ? marca_formato_nome((FormatoMarca)res) : "", res >= 0 && hd >= 0 ? " " : "",
-             hd >= 0 ? marca_formato_nome((FormatoMarca)hd) : "", video_tem_atmos() ? (res >= 0 || hd >= 0 ? ", " : "") : "", video_tem_atmos() ? "Atmos" : "");
-  } else if (id == PLR_EPISODIOS && epE > 0) snprintf(b, sizeof b, i18n("T%d:E%d"), epT, epE);
-  else if (id == PLR_OPTIONS) snprintf(b, sizeof b, "%s", i18n("Proporção, cenas, estatísticas"));
-  if (b[0]) { osdnTexto(TXT_V2_LN, i18n(rotuloBotao(id)), xr, y1, 620, 1, a * 0.88f); osdnTexto(TXT_V2_36B, b, xr, y2, 860, 1, a); }
-  else osdnTexto(TXT_V2_36B, i18n(rotuloBotao(id)), xr, y2, 620, 1, a);
+    const Stream *st = stream_item(stream_atual());
+    snprintf(b, sizeof b, "%s%s%s", res >= 0 ? marca_formato_nome((FormatoMarca)res) : "", res >= 0 && hd >= 0 ? " " : "",
+             hd >= 0 ? marca_formato_nome((FormatoMarca)hd) : "");
+    if (st && st->provedor[0]) snprintf(d, sizeof d, "%s", st->provedor);
+  } else if (id == PLR_EPISODIOS && epE > 0) {
+    // O alto da tela ja diz qual e: aqui, quanto falta da temporada.
+    int ix = idxAtual(), n = cat_n_episodios(ix), k, tot = 0, pos = 0;
+    for (k = 0; k < n; k++) { const CatEp *e = cat_episodio(ix, k);
+      if (e && e->temporada == epT) { tot++; if (e->episodio <= epE) pos++; } }
+    if (tot > 1 && pos > 0) { snprintf(b, sizeof b, i18n("%d de %d"), pos, tot); snprintf(d, sizeof d, i18n("Temporada %d"), epT); }
+    else snprintf(b, sizeof b, i18n("T%d:E%d"), epT, epE);
+  }
+  if (b[0]) osdnPar(xr, dy, i18n(rotuloBotao(id)), b, d, a);
+  else osdnPar(xr, dy, "", i18n(rotuloBotao(id)), "", a);
 }
 
 static void osdnCaixa(int tipo, GfxRect r, float a) {
@@ -380,13 +422,14 @@ static void osdNovoDesenhar(Uint32 agora, float a, float ac, const CatItem *c) {
   if (solto > 0.005f && nc >= 2) {
     int k = capituloEm(cc, nc, posSeg);
     char b[40], nb[48];
+    float sobe = -14.0f * osdn.cab.x;   // com a barra em uso, abre lugar para o tempo sobre a bolinha
     if (k >= 0) {
       snprintf(b, sizeof b, i18n("Capítulo %d"), k + 1);
-      if (cc[k].nome[0]) { osdnTexto(TXT_V2_LN, b, x0, 764.0f, 600, 0, solto * 0.88f); osdnTexto(TXT_V2_36B, capituloNome(cc, k, nb, sizeof nb), x0, 812.0f, 770, 0, solto); }
-      else osdnTexto(TXT_V2_36B, b, x0, 812.0f, 600, 0, solto);
+      if (cc[k].nome[0]) { osdnTexto(TXT_V2_LN, b, x0, OSDN_ROT_Y + sobe, 600, 0, solto * OSDN_APAG); osdnTexto(TXT_G30B, capituloNome(cc, k, nb, sizeof nb), x0, OSDN_VAL_Y + sobe, 770, 0, solto); }
+      else osdnTexto(TXT_G30B, b, x0, OSDN_VAL_Y + sobe, 600, 0, solto);
       // Clicar no nome abre a fileira (Magic Remote). Para antes da faixa da barra: arrastar no trilho continua buscando.
       if (ponteiroNoPlayer() && a > 0.3f && !capFoco) {
-        float w = fminf((float)txt_largura(TXT_V2_36B, cc[k].nome[0] ? capituloNome(cc, k, nb, sizeof nb) : b), 770.0f);
+        float w = fminf((float)txt_largura(TXT_G30B, cc[k].nome[0] ? capituloNome(cc, k, nb, sizeof nb) : b), 770.0f);
         ponteiro_alvo(x0 - 6.0f, 744.0f, w + 12.0f, 96.0f, NULL, ponteiroAbrirCapitulos, 0, 0);
       }
     }
