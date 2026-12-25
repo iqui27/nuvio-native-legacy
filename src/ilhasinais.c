@@ -105,12 +105,16 @@ int ilhasinais_pediu_farol(void) { int p = farolPediu; farolPediu = -1; return p
 
 int ilhasinais_pediu_trakt(void) { int p = pediuTrakt; pediuTrakt = 0; return p; }
 
+static int digitarPediu;
+int ilhasinais_pediu_digitar(void) { int p = digitarPediu; digitarPediu = 0; return p; }
+
 // --- os botoes dos modais --------------------------------------------------------
 static void acoes(void) {
   char chave[96];
   int b = ilha_aviso_pediu(chave, sizeof chave);
   if (!b) return;
   if (!strncmp(chave, "av:", 3)) { avisos_ilha_acao(chave, b); return; }
+  if (!strcmp(chave, "digitar-celular")) { digitarPediu = b; return; }   // digitarcel.h
   if (!strcmp(chave, ILHA_ACAO_CHAVE)) { ilhaacao_botao(b); return; }
   if (!strncmp(chave, "salvar:", 7)) { ilhasalvar_acao(chave, b); return; }
 #ifdef NV_ANDROID

@@ -160,4 +160,6 @@ int  spot_foco_campo(void);
 float spot_altura_corpo(void);
 // Um celular acabou de parear: a ilha do teclado reavalia (digitarcel.h).
 void spot_celular_novo(void);
+// O teclado da TV so nesta abertura (com "Sempre" pelo celular).
+void spot_teclado_da_tv(void);
 #endif

@@ -89,6 +89,9 @@ int main(int argc, char **argv) {
   dados_iniciar(getenv("NUVIO_DADOS")); ajustes_iniciar();
   if (getenv("NUVIO_SHOT_SOLIDO")) ajustes_definir_vidro(0);
   cat_carregar("deploy/app/art");
+  { CatFileira fl[1]; memset(fl, 0, sizeof fl); snprintf(fl[0].titulo, sizeof fl[0].titulo, "Populares");
+    snprintf(fl[0].tipo, sizeof fl[0].tipo, "movie"); fl[0].n = cat_n() < 12 ? cat_n() : 12; cat_republicar_fileiras(fl, 1); }
+  buscasrec_registrar("matrix"); buscasrec_registrar("fallout");
   assert(ajustes_busca_celular() == 0);
 
   // sem celular: o teclado de sempre
@@ -101,13 +104,24 @@ int main(int argc, char **argv) {
   ABRIR(); grade(); assert(!PAINEL.modo && !chamadas);
   // de volta a perguntar (Ajustes); "Sim, sempre" chama o celular
   ajustes_definir_busca_celular(0); ABRIR(); grade(); assert(PAINEL.modo == DC_PERGUNTA);
-  tecla(SDLK_RETURN); espera(500); assert(PAINEL.modo == DC_CELULAR && ajustes_busca_celular() == 1 && chamadas == 1); foto("espera");
-  ligados = 1; espera(400); foto("ligado");
-  // abrir de novo chama sozinho, uma vez por abertura
+  tecla(SDLK_RETURN); espera(700); assert(PAINEL.modo == DC_CELULAR && ajustes_busca_celular() == 1 && chamadas == 1);
+  assert(ilha_tem(DIGITARCEL_AVISO)); foto("sempre");
+  // sem teclado nem cartao: na Busca o campo sobe e os resultados usam a largura toda
+#ifdef SPOT
+  assert(!kbAberto && painel == P_CAMPO);
+#else
+  assert(celLivre && campoFoco == 1 && buCampoTopo() && BU_RES_X < 200.0f && buTopoEsq() < 40.0f);
+#endif
+  // abrir de novo so avisa na ilha, uma vez por abertura
   ABRIR(); espera(500); assert(PAINEL.modo == DC_CELULAR && chamadas == 2); espera(700); assert(chamadas == 2);
-  // o teclado so desta vez
-  grade(); tecla(SDLK_DOWN); tecla(SDLK_RETURN); espera(400); assert(!PAINEL.modo && ajustes_busca_celular() == 1); foto("teclado");
-  tecla(SDLK_RIGHT); espera(700); assert(!PAINEL.modo);
+  tecla(SDLK_DOWN); espera(500); foto("resultados"); tecla(SDLK_ESCAPE); espera(200);
+  // OK no campo: o teclado da TV so desta vez
+  tecla(SDLK_RETURN); espera(900); assert(!PAINEL.modo && ajustes_busca_celular() == 1); foto("teclado");
+#ifdef SPOT
+  assert(kbAberto);
+#else
+  assert(!celLivre && !buCampoTopo() && !campoFoco);
+#endif
   // a escolha sobrevive a reabrir o app; sem o celular pareado, o teclado
   ajustes_iniciar(); assert(ajustes_busca_celular() == 1);
   pares = ligados = 0; ABRIR(); espera(700); ABRIR(); grade(); assert(!PAINEL.modo);

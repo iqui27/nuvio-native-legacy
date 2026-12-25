@@ -21,11 +21,38 @@
 #define DIGITARCEL_AVISO "digitar-celular"
 #define DIGITARCEL_DENOVO_MS 12000u
 
+// O aviso curto da ilha do relogio; aberto (AZUL ou CH+), diz quem e o aparelho e traz
+// "Chamar de novo" e "Teclado da TV" (ilhasinais_pediu_digitar).
+static inline const char *digitarcel_nome(char *dst, size_t n) {
+  CompDispositivo d[COMP_MAX_DISPOSITIVOS];
+  int q = companion_dispositivos(d, COMP_MAX_DISPOSITIVOS), k = 0;
+  for (int i = 0; i < q; i++) if (d[i].online) { k = i; break; }
+  snprintf(dst, n, "%s", q > 0 ? d[k].nome : "");
+  return dst;
+}
+static inline void digitarcel_avisar(void) {
+  const int liga = companion_conectado_n() > 0;
+  IlhaAvisoEx e;
+  IlhaModal m;
+  memset(&e, 0, sizeof e); memset(&m, 0, sizeof m);
+  digitarcel_nome(m.kicker, sizeof m.kicker);
+  snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Digitar no celular"));
+  snprintf(m.texto, sizeof m.texto, "%s", i18n(liga ? "O que você escrever no celular aparece aqui." : "Abra o Nuvio no celular para digitar"));
+  snprintf(m.estado, sizeof m.estado, "%s", i18n(liga ? "Celular conectado" : "Esperando o celular"));
+  snprintf(m.icone, sizeof m.icone, "aj_smartphone");
+  m.cabecalho = 1; m.tipo = liga ? ILHA_OK : ILHA_INFO; m.nBotoes = 2;
+  snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Chamar de novo"));
+  snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Teclado da TV"));
+  e.chave = DIGITARCEL_AVISO; e.tipo = m.tipo; e.icone = "aj_smartphone";
+  e.texto = i18n(liga ? "Digitar no celular" : "Esperando o celular");   // curto: a barra da Busca esta ao lado
+  e.ms = 8000u; e.modal = &m; e.comHora = 1;
+  ilha_avisar_ex(&e);
+}
 static inline int digitarcel_chamar(void) {
   CompDispositivo d[COMP_MAX_DISPOSITIVOS];
   if (companion_dispositivos(d, COMP_MAX_DISPOSITIVOS) <= 0 && companion_conectado_n() <= 0) return 0;
   if (!companion_chamar_celular("", COMP_MOTIVO_BUSCA)) return 0;
-  ilha_avisar(DIGITARCEL_AVISO, ILHA_INFO, "aj_smartphone", i18n("Abra o Nuvio no celular para digitar"), 6000u, 0);
+  digitarcel_avisar();
   return 1;
 }
 static inline void digitarcel_ok(int dono, const char *onde, const char *tituloQr) {
@@ -39,9 +66,10 @@ static inline void digitarcel_ok(int dono, const char *onde, const char *tituloQ
 }
 
 // O CELULAR NO LUGAR DO TECLADO (dono, 25/12/2026). Ja pareado: na primeira vez a ilha
-// do teclado pergunta se e para digitar sempre por ele; com "Sempre", ela vira o estado
-// do celular e a TV o chama ao abrir. O modo so muda antes da primeira tecla: a lista de
-// pareados pode chegar depois, e trocar o teclado sob o dedo perderia a letra.
+// do teclado pergunta se e para digitar sempre por ele. Com "Sempre" nao ha mais teclado
+// nem cartao: a tela inteira e da busca e a ilha do relogio avisa ao abrir. OK no campo
+// traz o teclado da TV so daquela vez. O modo so muda antes da primeira tecla: a lista
+// de pareados pode chegar depois, e trocar o teclado sob o dedo perderia a letra.
 enum { DC_TECLADO = 0, DC_PERGUNTA, DC_CELULAR };
 typedef struct {
   int modo, foco, tocado, teclado, chamou;   // `teclado` = quer o da TV nesta abertura
@@ -81,17 +109,14 @@ static inline int dc_mover(DcPainel *p, int dy) {
   p->foco = f; motfoco_andou(&p->mot, 0, dy);
   return 1;
 }
-// OK. 1 = a pessoa quer o teclado da TV.
+static inline void dc_teclado(DcPainel *p) { p->teclado = 1; p->modo = DC_TECLADO; }
+// OK na pergunta: 1 = teclado da TV, 2 = sempre o celular.
 static inline int dc_ok(DcPainel *p) {
   motfoco_toque(&p->mot);
-  if (p->foco == 1) {
-    if (p->modo == DC_PERGUNTA) ajustes_definir_busca_celular(2);
-    p->teclado = 1; p->modo = DC_TECLADO;
-    return 1;
-  }
-  if (p->modo == DC_PERGUNTA) { ajustes_definir_busca_celular(1); p->modo = DC_CELULAR; }
-  p->chamou = 1; digitarcel_chamar();
-  return 0;
+  if (p->foco == 1) { ajustes_definir_busca_celular(2); dc_teclado(p); return 1; }
+  ajustes_definir_busca_celular(1); p->modo = DC_CELULAR; p->chamou = 1;
+  digitarcel_chamar();
+  return 2;
 }
 static inline void dc_botao(DcPainel *p, int i, GfxRect r, const char *rot, const DcMedida *m, int focado, PonteiroFn focar, float a) {
   float f = anim_clamp(p->f[i].x, 0, 1), tom = anim_mistura(243.0f, (float)ajustes_tinta_foco(), f) / 255.0f;
@@ -106,37 +131,27 @@ static inline void dc_botao(DcPainel *p, int i, GfxRect r, const char *rot, cons
   txt_desenhar_tom(l, r.x + (r.w - l.w) * .5f, r.y + (r.h - l.h) * .5f, tom, tom, tom, a);
   mot_fim(mot);
 }
-// `r` = o miolo da ilha, onde ficaria a grade de teclas.
-static inline void dc_desenhar(DcPainel *p, GfxRect r, const DcMedida *m, int focado, PonteiroFn focar, Uint32 agora, float a) {
-  CompDispositivo d[COMP_MAX_DISPOSITIVOS];
-  const float u = m->u, disco = 96.0f * u, bh = 64.0f * u;
-  const int n = companion_dispositivos(d, COMP_MAX_DISPOSITIVOS), liga = companion_conectado_n() > 0, cel = p->modo == DC_CELULAR;
-  const char *nome = n > 0 ? d[0].nome : "";
-  float y = r.y + 12.0f * u, x = r.x + 12.0f * u, w = r.w - 24.0f * u, ar, ag, ab;
+// A pergunta. `r` = o miolo da ilha, onde ficaria a grade de teclas.
+static inline void dc_desenhar(DcPainel *p, GfxRect r, const DcMedida *m, int focado, PonteiroFn focar, float a) {
+  const float u = m->u, disco = 96.0f * u, bh = 64.0f * u, x = r.x + 12.0f * u, w = r.w - 24.0f * u;
+  const int liga = companion_conectado_n() > 0;
+  float y = r.y + 12.0f * u, s = 10.0f * u;
   GfxRect c = { x, y, disco, disco };
-  for (int i = 0; i < n; i++) if (d[i].online) { nome = d[i].nome; break; }
-  ajustes_acento(&ar, &ag, &ab);
-  if (cel && !anim_politica_reduzida) {   // a onda de quem chama; ligado, ela sossega
-    float t = (float)(agora % 1800u) / 1800.0f, e = 26.0f * u * t;
-    if (!liga) gfx_anel((GfxRect){ c.x - e, c.y - e, c.w + 2 * e, c.h + 2 * e }, .5f, 2.0f * u, ar, ag, ab, .55f * (1.0f - t) * a);
-  }
+  char nome[COMP_NOME_MAX];
+  TxtLinha l;
   if (ajustes_vidro()) gfx_cor(c, .5f, 1, 1, 1, .09f * a); else gfx_cor(c, .5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
   gfx_icone((GfxRect){ c.x + disco * .27f, c.y + disco * .27f, disco * .46f, disco * .46f }, "aj_smartphone", GFX_TOK_RGB(NV_C_GLASS_FG), a);
   y += disco + 28.0f * u;
-  y += txt_bloco_corta(m->tit, i18n(cel ? "Digitar no celular" : "Digitar sempre pelo celular?"), GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 40.0f * u, a, 3) + 12.0f * u;
-  y += txt_bloco_corta(m->corpo, i18n(!cel ? "O teclado sai daqui e você escreve no Nuvio do celular. Dá para mudar em Ajustes."
-                                      : liga ? "O que você escrever no celular aparece aqui." : "Abra o Nuvio no celular para digitar"),
+  y += txt_bloco_corta(m->tit, i18n("Digitar sempre pelo celular?"), GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 40.0f * u, a, 3) + 12.0f * u;
+  y += txt_bloco_corta(m->corpo, i18n("O teclado sai daqui e você escreve no Nuvio do celular. Dá para mudar em Ajustes."),
                        GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, 31.0f * u, GFX_TOK_A(NV_C_GLASS_FG_88) * a, 4) + 18.0f * u;
-  { char t[COMP_NOME_MAX + 64];
-    float s = 10.0f * u, pulso = liga || anim_politica_reduzida ? 1.0f : .6f + .4f * cosf((float)(agora % 1600u) * .003927f);
-    TxtLinha l;
-    if (!cel && !liga && nome[0]) snprintf(t, sizeof t, "%s", nome);   // ainda nao chamou ninguem
-    else snprintf(t, sizeof t, "%s%s%s", nome, nome[0] ? " \xc2\xb7 " : "", i18n(liga ? "Celular conectado" : "Esperando o celular"));
-    l = txt_linha_corta(m->corpo, t, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 24.0f * u);
+  if (digitarcel_nome(nome, sizeof nome)[0]) {
+    l = txt_linha_corta_bruta(m->corpo, nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 24.0f * u);
     if (liga) gfx_cor((GfxRect){ x, y + (l.h - s) * .5f, s, s }, .5f, GFX_TOK_RGB(NV_C_PRESSURE_OK), a);
-    else gfx_cor((GfxRect){ x, y + (l.h - s) * .5f, s, s }, .5f, 1, 1, 1, .5f * pulso * a);
-    txt_desenhar_alpha(l, x + 22.0f * u, y, GFX_TOK_A(NV_C_GLASS_FG_66) * a); }
-  dc_botao(p, 0, (GfxRect){ r.x, r.y + r.h - 2.0f * bh - 12.0f * u, r.w, bh }, i18n(cel ? "Chamar de novo" : "Sim, sempre"), m, focado, focar, a);
+    else gfx_cor((GfxRect){ x, y + (l.h - s) * .5f, s, s }, .5f, 1, 1, 1, .5f * a);
+    txt_desenhar_alpha(l, x + 22.0f * u, y, GFX_TOK_A(NV_C_GLASS_FG_66) * a);
+  }
+  dc_botao(p, 0, (GfxRect){ r.x, r.y + r.h - 2.0f * bh - 12.0f * u, r.w, bh }, i18n("Sim, sempre"), m, focado, focar, a);
   dc_botao(p, 1, (GfxRect){ r.x, r.y + r.h - bh, r.w, bh }, i18n("Teclado da TV"), m, focado, focar, a);
 }
 #endif

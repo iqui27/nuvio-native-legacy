@@ -57,4 +57,6 @@ void busca_teste_layout_recentes(void);
 
 // Um celular acabou de parear: a ilha do teclado reavalia (digitarcel.h).
 void busca_celular_novo(void);
+// O teclado da TV so nesta abertura (com "Sempre" pelo celular).
+void busca_teclado_da_tv(void);
 #endif

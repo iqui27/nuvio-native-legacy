@@ -9460,6 +9460,9 @@ static void companionPasso(float dt, Uint32 agora) {
   if (companionui_digitar_conectou()) { digitarcel_chamar(); busca_celular_novo(); spot_celular_novo(); }
   companionSincronizarContexto();
   companionPublicarEstado();
+  { int b = ilhasinais_pediu_digitar();   // o aviso aberto na ilha do relogio
+    if (b == 1) digitarcel_chamar();
+    else if (b == 2) { if (spot_aberto()) spot_teclado_da_tv(); else if (tela == TELA_BUSCA) busca_teclado_da_tv(); } }
   compPassoSala(agora);
 
   if (!compRestritoAtual() && sessao_logada()) {
