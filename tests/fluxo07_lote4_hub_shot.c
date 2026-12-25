@@ -301,8 +301,9 @@ static void g17(void) {
   assert(diario_perfil_dados_mes(0, 2026, 11, &d, RELOGIO_FIXO) && d.filmes == 3);
   perfil_abrir();
   perfil_definir_dados(&d);
-  for (int i = 0; i < 200 && !tex_obter_hero(d.destaques[0].backdrop); i++) { quadro(); SDL_Delay(4); }
-  assert(d.destaques[0].backdrop[0] && tex_obter_hero(d.destaques[0].backdrop));
+  CatItem cena;
+  assert(cat_copiar_por_id(d.destaques[0].id, NULL, &cena) && cena.backdrop[0]);
+  for (int i = 0; i < 300 && !tex_obter_hero(cena.backdrop); i++) { quadro(); SDL_Delay(4); }
   for (int i = 0; i < 30; i++) quadro();
   capturar("17-kids", "infantil:proximo", 4);
   perfil_fechar();

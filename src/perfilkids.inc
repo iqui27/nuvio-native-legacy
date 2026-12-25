@@ -91,14 +91,21 @@ static void desenharPerfilKids(Uint32 agora, float a) {
   assegurarPreviasDiary();
   pkAssegurarCristal();
 
-  // A cena do que ela mais viu no mes; o degrade do modo segura o texto.
-  if (tem && dados.nDestaques > 0 && dados.destaques[0].backdrop[0]) {
-    GLuint t = tex_obter_hero(dados.destaques[0].backdrop);
-    if (t) {
-      GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-      gfx_tex_aspect_atual = tex_aspecto(dados.destaques[0].backdrop);
-      gfx_rect(tela, t, GFX_HERO, 0, 0, 0, 0, 0, 0, 0, .85f * a);
-      gfx_tex_aspect_atual = 0;
+  // A cena do que ela mais viu no mes; o degrade do modo segura o texto. So
+  // cena de verdade: um cartaz esticado na tela inteira nao serve.
+  if (tem && dados.nDestaques > 0) {
+    const PerfilDestaque *h = &dados.destaques[0];
+    const DestCache *c = destResolver(0, h, (unsigned)(agora >> 8));
+    char cartaz[NV_ARTE_URL_MAX] = "";
+    diario_nome(h->id, NULL, 0, NULL, cartaz, sizeof cartaz);
+    if (c->art[0] && strcmp(c->art, h->poster) && strcmp(c->art, cartaz)) {
+      GLuint t = tex_obter_hero(c->art);
+      float k = arte_chega(c->art, t != 0, SDL_GetTicks());
+      if (t) {
+        gfx_tex_aspect_atual = tex_aspecto(c->art);
+        gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, t, GFX_HERO, 0, 0, 0, 0, 0, 0, 0, .85f * a * k);
+        gfx_tex_aspect_atual = 0;
+      }
     }
   }
 
