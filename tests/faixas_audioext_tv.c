@@ -34,6 +34,7 @@ typedef unsigned int GLuint;
 #undef __APPLE__
 void ajustes_modo_noite_definir(int nivel);
 #include "../src/faixas.c"
+#include "faixas_tv_stubs.h"
 
 #ifdef NV_TPK
 #define VARIANTE "tv-tpk"

@@ -36,6 +36,7 @@ int  faixas_ch_sincronia(void);
 // Estilo): o player desenha a legenda onde ela vai tocar, com uma linha de
 // previa quando nao ha fala naquele momento.
 int  faixas_estilo_topo(void);
+int  faixas_previa_estilo(void);   // 1 = mostrar a frase de exemplo no video
 // Abertura animada da folha (0..1): o player apaga o OSD por baixo dela.
 float faixas_anim(void);
 void faixas_evento(const SDL_Event *e);

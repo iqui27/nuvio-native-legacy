@@ -56,8 +56,8 @@
 #if defined(NV_TPK) || defined(NV_WEBOS)
 #else
 #include "audioextep.h"
-#include "tex_cache.h"
 #endif
+#include "tex_cache.h"
 #include "ctxlista.h"
 #include "streams.h"
 #include "farolacao_audio.h"
@@ -65,6 +65,8 @@
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 #include "folhatv.h"
+#include "badges.h"
+#include "audioinfo.h"
 #include "assperf.h"   // ASS_NOVO: the new engine's Subtitles > Style rows
 #include "legimagem.h"
 #include <stdio.h>
@@ -107,6 +109,14 @@ static void exAbrir(int g);
 #else
 static void exAbrir(void);
 #endif
+static void hubAbrir(int col);
+static int  hubAberto(void);
+static int  hubVoltar(void);
+static int  hubFoiOutra(void);
+static int  hubReguaFechou(void);
+static void hubTecla(const SDL_Event *e);
+static void hubPasso(Uint32 agora);
+
 static int exPagAtiva(void);
 static void exEvento(const SDL_Event *e);
 static void exPasso(Uint32 agora);
@@ -755,6 +765,7 @@ void faixas_abrir_em(int col) {
   else if (!modo && !nLinhas(0) && velFocavel()) velFoco = 1;
   else if (!modo && !nLinhas(0) && noiteVisivel()) noiteFoco = 1;
   else if (!modo && !nLinhas(0) && atrasoVisivel()) atrasoFoco = 1;
+  hubAbrir(col);
 }
 
 int faixas_aberta(void) { return aberta; }
@@ -1654,6 +1665,7 @@ static void estDeFrac(int i, float f) {
   estGravar(i, v);
 }
 static int  etvLigado(void);
+static int  hubDeOnde(void);   // a folha nova da TV (faixas_folha_tv.inc): 0 = nenhuma
 static void etvAbriu(int i);
 static void etvTecla(int ok, int voltar, int dx, int dy, int rep);
 static void estAbrir(int i) {
@@ -2425,7 +2437,7 @@ static int estiloTecla(SDL_Keycode k, int rep) {
   if (voltar) return 0;
   // A grade de FX_BARRA_COLS colunas: as quatro setas andam nela; a esquerda da
   // primeira coluna volta para a lista de legendas.
-  if (dx < 0) { if (*f % FX_BARRA_COLS) (*f)--; else coluna = 1; }
+  if (dx < 0) { if (*f % FX_BARRA_COLS) (*f)--; else if (!hubDeOnde()) coluna = 1; }
   else if (dx > 0) { if (*f % FX_BARRA_COLS < FX_BARRA_COLS - 1 && *f + 1 < nEst()) (*f)++; }
   else if (dy < 0) { if (*f >= FX_BARRA_COLS) *f -= FX_BARRA_COLS; }
   else if (dy > 0) {
@@ -2657,11 +2669,12 @@ void faixas_evento(const SDL_Event *e) {
 #endif
   SDL_Keycode k;
   if (!aberta) return;
+  if (hubAberto()) { hubTecla(e); return; }
   // F04: the subtitle LIST is the selector of legendasui.c (simple view and
   // "Mais opções"); the Estilo bar below stays here.
   if (modo && coluna == 1) {
     int r = legendasui_evento(e);
-    if (r == LEGUI_FECHAR) aberta = 0;
+    if (r == LEGUI_FECHAR) { if (!hubVoltar()) aberta = 0; }
     else if (r == LEGUI_ESTILO) coluna = FX_COL_ESTILO;
     return;
   }
@@ -2670,11 +2683,11 @@ void faixas_evento(const SDL_Event *e) {
   if (!modo && e->type == SDL_KEYDOWN && e->key.repeat &&
       (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SPACE)) return;
   // "From another source": its pages take every key (and the hold of OK).
-  if (!modo && exPagAtiva()) { exEvento(e); return; }
+  if (!modo && exPagAtiva()) { exEvento(e); if (aberta && !exPagAtiva() && hubFoiOutra()) hubVoltar(); return; }
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   // ESTILO: Voltar fecha antes o controle aberto (slider, paleta, fontes).
-  if (coluna == FX_COL_ESTILO && estiloTecla(k, e->key.repeat)) return;
+  if (coluna == FX_COL_ESTILO) { int tratou = estiloTecla(k, e->key.repeat); if (hubReguaFechou() || tratou) return; }
   if (sincEd) { sincTecla(k, e->key.repeat); return; }
 #if defined(NV_TPK) || defined(NV_WEBOS)
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) {
@@ -2685,10 +2698,11 @@ void faixas_evento(const SDL_Event *e) {
       ajustarRolagem();
       return;
     }
-    aberta = 0; return;
+    if (!hubVoltar()) aberta = 0;
+    return;
   }
 #else
-  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) { aberta = 0; return; }
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) { if (!hubVoltar()) aberta = 0; return; }
 #endif
   // F07: the volume row of the audio sheet. The change is live (no OK needed);
   // OK just closes, like Back.
@@ -2955,6 +2969,7 @@ void faixas_atualizar(float dt, Uint32 agora) {
   // ESTILO: a grade vira o controle aberto (mola da tela); o marcador do
   // slider e a amostra em foco perseguem o alvo (segurar a seta desliza).
   if (!aberta) ctl = -1;
+  hubPasso(agora);
   moverChaves(dt);
   ctlAnim = anim_mola(ctlAnim, ctl >= 0 ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (estSlider(ctl)) ctlFrac = anim_mola(ctlFrac, estFrac(ctl), dt, NV_MOLA_FOCO);
@@ -4269,6 +4284,7 @@ static void controleEstilo(int i, GfxRect g, float a, int ativo) {
 
 static void ponteiroEscolherLista(int i, int b);
 #include "faixas_estilo_tv.inc"
+#include "faixas_folha_tv.inc"
 static void ponteiroEscolherLista(int i, int b) { (void)b; if (ctl >= 0) { etvListaIr(i); ctl = -1; } }
 static float alturaEstilo(void) { return IL_PAD_Y + IL_EST_TOPO + 14.0f + IL_EST_GRADE_H + IL_PAD_Y; }
 
@@ -4515,6 +4531,7 @@ static void corpoSinc(GfxRect c, float a) {
 
 static void corpoIlha(GfxRect c, float a, void *u) {
   (void)u;
+  if (hub.pag) { hubCorpo(c, a); return; }
   if (faixas_estilo_topo() || (!aberta && animTopo > 0.5f)) corpoEstilo(c, a);
   else if (modo) legendasui_corpo(c, a);
   else if (sincEd) corpoSinc(c, a);
@@ -4544,6 +4561,7 @@ static void faixas_desenharCorpo_(Uint32 agora) {
       p.w = est ? NV_TELA_W - 144.0f : (!modo && !sincEd && !exPagAtiva() && !telefoneui_ativo() ? 640.0f : IL_W);
       p.h = est ? alturaEstilo() : modo ? legendasui_altura() : sincEd ? alturaSinc() : exPagAtiva() ? alturaExt() : alturaLista(0);
       p.corpo = corpoIlha;
+      if (hub.pag) { p.w = HB_W; p.h = hubAltura(); p.direita = hubTitulo(); p.cabFontes = 1; p.semFim = 1; }
       if (est && etvLigado() && (ctlVis < 0 || etvCtl())) {
         static char tit[96];
         if (ctl >= 0) snprintf(tit, sizeof tit, "%s", i18n(EST_ROT[ctl]));

@@ -660,6 +660,13 @@ void legendasui_abrir(void) {
   focar(i < nLinhasV ? i : 0);
 }
 
+void legendasui_abrir_segunda(void) {
+  legendasui_abrir();
+  mais = 1; alvo = 1; rolagemZerar(); focoChave[0] = 0; foco = 0;
+  montarLinhas(); focar(0);
+}
+const char *legendasui_sync_texto(void) { const char *s = estadoSync(0); return s ? s : ""; }
+
 int legendasui_mais(void) { return aberto && mais; }
 int legendasui_versoes(void) { return aberto && ver; }
 
@@ -1109,6 +1116,16 @@ static const char *estadoSecundaria(void) {
 }
 
 
+const char *legendasui_segunda_texto(void) {
+  const char *s = estadoSecundaria(), *id = idiomaSegunda();
+  if (s) return s;
+  if (legenda2_estado() != LEG2_ATIVA) return i18n("Desligada");
+  return id && id[0] ? nomeIdioma(id) : i18n("Ligada");
+}
+void legendasui_sync_agir(void) {
+  const char *rot[4];
+  if (nAcoes(0, rot, 4) > 0 && sync && sync->executar) sync->executar(0, 0, sync->u);
+}
 static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size_t ts,
                        const char **idioma, const char **icone, int *ativo, int *apagada) {
   const LegUiCand *c = l->cand >= 0 ? &cand[l->cand] : NULL;

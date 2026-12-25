@@ -9620,7 +9620,7 @@ static void desenharLegendaPrincipal(float *topoPilha){
   // PREVIA DA BARRA DE ESTILO (faixas.c): sem fala neste instante, DUAS
   // linhas de exemplo com o estilo da pessoa, para tamanho, cor, posicao,
   // espacamento e fundo terem o que mostrar ao vivo.
-  if (n <= 0 && faixas_estilo_topo() && !faixas_legenda_eh_pgs()) {
+  if (n <= 0 && faixas_previa_estilo() && !faixas_legenda_eh_pgs()) {
     memset(&cues[0], 0, sizeof cues[0]);
     snprintf(cues[0].texto, sizeof cues[0].texto, "%s\n%s",
              i18n("Assim a legenda vai aparecer"), i18n("Assim a legenda vai aparecer"));

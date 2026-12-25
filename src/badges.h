@@ -44,6 +44,10 @@ const char *marca_formato_nome(FormatoMarca f);
 // meio das letras maiusculas; `cap`, a altura delas. Usada nas informacoes do player.
 float marca_linha_largura(FormatoMarca f, float cap);
 float marca_linha(FormatoMarca f, float x, float yc, float cap, float a);
+// Sem sombra e na tinta pedida (0..1): dentro de folha e sobre o foco claro.
+float marca_linha_tinta(FormatoMarca f, float x, float yc, float cap, float tinta, float a);
+// O nome que audioinfo_codec devolve ("E-AC-3", "TrueHD"...) -> a marca, ou -1.
+int marca_som(const char *codec);
 // Nome de RESOLUCAO como os addons e o player escrevem -> a marca, ou -1:
 // "4K"/"UHD"/"2160p" -> 4K, "1080p"/"FHD" -> 1080p, "720p"/"HD" -> 720p (o
 // "HD" dos pacotes de IPTV, ao lado de FHD, e 720p) e "SD" -> SD. Sem caixa.

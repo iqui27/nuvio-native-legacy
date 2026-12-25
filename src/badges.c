@@ -181,7 +181,7 @@ float marca_linha_largura(FormatoMarca f, float cap) {
     if (!strcmp(LINHA_W[i].id, FORMATOS[f].id)) return LINHA_W[i].w * cap / LINHA_CAP;
   return 0.0f;
 }
-float marca_linha(FormatoMarca f, float x, float yc, float cap, float a) {
+static float marcaLinha(FormatoMarca f, float x, float yc, float cap, float r, float g, float b, float a, int sombra) {
   float w = marca_linha_largura(f, cap), h = LINHA_ALT * cap / LINHA_CAP;
   char p[700];
   GLuint t;
@@ -191,9 +191,21 @@ float marca_linha(FormatoMarca f, float x, float yc, float cap, float a) {
   if (!t) return w;
   x = floorf(x + 0.5f);
   { float y = floorf(yc - h * 0.5f + 0.5f);
-    gfx_rect((GfxRect){ x, y + 1.5f, w, h }, t, GFX_MARCA, 0, 0, 0, 0, 0, 0, 0, a * 0.45f);
-    gfx_rect((GfxRect){ x, y, w, h }, t, GFX_MARCA, 0, 0, 0, 0, 0.953f, 0.949f, 0.937f, a); }
+    if (sombra) gfx_rect((GfxRect){ x, y + 1.5f, w, h }, t, GFX_MARCA, 0, 0, 0, 0, 0, 0, 0, a * 0.45f);
+    gfx_rect((GfxRect){ x, y, w, h }, t, GFX_MARCA, 0, 0, 0, 0, r, g, b, a); }
   return w;
+}
+float marca_linha(FormatoMarca f, float x, float yc, float cap, float a) {
+  return marcaLinha(f, x, yc, cap, 0.953f, 0.949f, 0.937f, a, 1);
+}
+float marca_linha_tinta(FormatoMarca f, float x, float yc, float cap, float tinta, float a) {
+  return marcaLinha(f, x, yc, cap, tinta, tinta, tinta, a, 0);
+}
+int marca_som(const char *c) {
+  static const struct { const char *n; int m; } T[] = { { "E-AC-3", FMT_DDP }, { "AC-3", FMT_DD }, { "TrueHD", FMT_TRUEHD },
+    { "DTS-HD MA", FMT_DTSHD }, { "DTS-HD", FMT_DTSHD }, { "DTS:X", FMT_DTSX }, { "DTS", FMT_DTS } };
+  for (size_t i = 0; c && i < sizeof T / sizeof *T; i++) if (!strcmp(c, T[i].n)) return T[i].m;
+  return -1;
 }
 void badges_carregar(const char *dir) {
   snprintf(dirMarcas, sizeof dirMarcas, "%s", dir);
