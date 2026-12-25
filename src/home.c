@@ -5289,7 +5289,7 @@ static void fioSeguir(float dt, Uint32 agora) {
     if (strcmp(visto, ci->imdb) && !ctx_aberto() && agora - desde >= (sensefio_aceso() ? SENSEFIO_TROCA_MS : SENSEFIO_ESPERA_MS)) {
       static FarolFio fio; const char *m = farol_motivo(F->chave, foco.coluna - (F->temDica ? 1 : 0), ci->imdb);
       snprintf(visto, sizeof visto, "%s", ci->imdb);
-      char fr[200]; if (farolfio_de(perfis_ativo() > 0 ? perfis_ativo() : 1, ci, &fio)) { if (!m) { snprintf(fr, sizeof fr, i18n(fio.liga == FFIO_PESSOA ? "Com %s, que você acompanha." : fio.liga == FFIO_TEMA ? "Do mesmo tema: %s." : "Você gosta de %s."), fio.quem); m = fr; } sensefio_mostrar(&fio, m, ci); } else sensefio_apagar();
+      char fr[200]; if (farolfio_de(perfis_ativo() > 0 ? perfis_ativo() : 1, ci, &fio)) { const FarolFioProva *pv = &fio.ev[fio.nEv - 1]; if (pv->terminou) { snprintf(fr, sizeof fr, i18n("Porque você terminou %s."), pv->titulo); m = fr; } else if (!m || strstr(m, fio.quem)) { snprintf(fr, sizeof fr, "%s", ci->titulo); m = fr; } sensefio_mostrar(&fio, m, ci); } else sensefio_apagar();
     }
   }
   sensefio_passo(dt);
@@ -9111,6 +9111,8 @@ static float dtFil(Uint32 *ult, Uint32 agora) {
 }
 // A coluna que a fileira mostra: a do foco, ou a lembrada quando ela nao o tem.
 // A coluna do contador: a do foco (inclusive "Ver tudo"), ou a lembrada.
+// O fio desce sobre o titulo da fileira quando o foco esta no primeiro cartaz: o titulo cede.
+static int fioNoTitulo(int r) { return sensefio_op && r == foco.fileira && farol_fileira(fileiras[r].chave) && fioAncora.x + fioAncora.w * 0.5f < homeConteudoX() + 340.0f; }
 static int colunaFocoFil(int r) {
   return foco.fileira == r ? foco.coluna : (r < FOCUS_MAX_FILEIRAS ? foco.colunaLembrada[r] : 0);
 }
@@ -11408,6 +11410,7 @@ static void home_desenhar_(Uint32 agora) {
         const int mudo = tipo == FILEIRA_SOCIAL && ajustes_amigos_estilo() == 3 && !amigosfil_convite();
         const float og = gfx_opacidade_grupo;
         if (tipo == FILEIRA_HEROI_DIVIDIDO) gfx_opacidade_grupo = og * divididoRotuloAlfa(k);
+        if (fioNoTitulo(r)) gfx_opacidade_grupo *= 1.0f - sensefio_op();
         fimTit = desenhaTituloFil(r, y, rotFil, cr, cg, cb, k, maxW, !mudo, &tl);
         gfx_opacidade_grupo = og; }
       // PONTO DE LUZ + MOTIVO DO FAROL (issue 45, PLANO-GOSTO 4.2). O ponto de
@@ -11430,7 +11433,7 @@ static void home_desenhar_(Uint32 agora) {
         }
         const float titY = (ajustes_titulo_fil() == 2 && !homeRetratoTelefone()) ? y + 10.0f : y;
         tfAcento(&ar, &ag, &ab);
-        if (sensecard_marca) sensecard_marca((GfxRect){ homeConteudoX(), titY + tl.h * 0.5f - 13.0f, 26.0f, 26.0f }, 0.85f + 0.15f * animFocoFil[r]);
+        if (sensecard_marca) sensecard_marca((GfxRect){ homeConteudoX(), titY + tl.h * 0.5f - 13.0f, 26.0f, 26.0f }, (0.85f + 0.15f * animFocoFil[r]) * (fioNoTitulo(r) ? 1.0f - sensefio_op() : 1.0f));
         else gfx_cor((GfxRect){ homeConteudoX() + 3.0f, titY + tl.h * 0.5f - 5.0f,
                            10.0f, 10.0f }, 0.5f, ar, ag, ab,
                 0.85f + 0.15f * animFocoFil[r]);
@@ -11566,7 +11569,7 @@ static void home_desenhar_(Uint32 agora) {
       } else if (tipo != FILEIRA_HEROI && tipo != FILEIRA_FICHA) {
         // Os dois textos trocam pela mola da fileira: o total sai primeiro, a
         // posicao entra depois, sem os numeros se cruzarem a meio tom.
-        const float kPos = anim_suave((kFil - 0.35f) / 0.65f), kTot = 1.0f - anim_clamp(kFil / 0.35f, 0.0f, 1.0f);
+        const float kPos = anim_suave((kFil - 0.35f) / 0.65f) * (sensefio_op && r == foco.fileira ? 1.0f - sensefio_op() : 1.0f), kTot = 1.0f - anim_clamp(kFil / 0.35f, 0.0f, 1.0f);
         const int col = colunaFocoFil(r);
         // PRANCHA (FnOT8, xM67d; dono, 14/12/2026): fileira SEM foco mostra o
         // total em cinza a direita ("18"); com foco vira "1 / 18" (abaixo).

@@ -103,7 +103,7 @@ void sensefio_desenhar(GfxRect alvo) {
   if (S.limpo || red) { S.cx = acx; S.d = ad; S.vcx = S.vd = 0; for (int i = 0; i < 3; i++) S.ent[i] = 0; S.limpo = 0; }
   S.cx = anim_mola2(&S.vcx, S.cx, acx, dt, 11.5f); S.d = anim_mola2(&S.vd, S.d, ad, dt, 11.5f);
   // A cena de cima da lugar: um veu do topo ate a fileira.
-  { const float pos[3] = { 0.0f, 0.62f, 1.0f }; const unsigned c[3] = { 0x07080BD9u, 0x07080BB8u, 0x07080B00u }; const float og = gfx_opacidade_grupo; gfx_opacidade_grupo = og * S.op; gfx_degrade((GfxRect){ 0, 0, NV_TELA_W, by + 30.0f }, 0, 0, 3, pos, c); gfx_opacidade_grupo = og; }
+  { const float pos[3] = { 0.0f, (by - 40.0f) / (by + 380.0f), 1.0f }; const unsigned c[3] = { 0x07080BF0u, 0x07080BE4u, 0x07080B00u }; const float og = gfx_opacidade_grupo; gfx_opacidade_grupo = og * S.op; gfx_degrade((GfxRect){ 0, 0, NV_TELA_W, by + 380.0f }, 0, 0, 3, pos, c); gfx_opacidade_grupo = og; }
   const int n = caminho(o, S.cx, S.d, S.tem1, bx, by); const float p = suave(S.t / T_LINHA), q = suave(S.luz / T_LUZ); const int indo = p < 1.0f;
   gfx_sense_fio(o, n, 1.6f, 4.2f, p, indo ? p : q, indo ? 0.95f : q < 1.0f ? 0.95f * sinf(3.14159f * lim(q * 1.05f)) : 0.0f, S.op);
   for (int i = 0; i < 3; i++) {
@@ -114,10 +114,10 @@ void sensefio_desenhar(GfxRect alvo) {
     peca(i, &S.p[i], x, z * (0.92f + 0.08f * tr), a * tr);
   }
   // Ao lado: quem liga, a conclusao e o que decide.
-  { const float a = S.op * suave(S.tex), larg = dir ? 440.0f : 700.0f, x = (dir ? 120.0f : S.cx + FR + 62.0f) - (1.0f - suave(S.tex)) * 14.0f; float y = 118.0f;
+  { const float a = S.op * suave(S.tex), larg = dir ? 480.0f : 760.0f, x = (dir ? 120.0f : S.cx + FR + 62.0f) - (1.0f - suave(S.tex)) * 14.0f; float y = 112.0f;
     if (a > 0.004f) {
       TxtLinha l = txt_linha_corta_bruta(TXT_G21B, S.quem, 185, 198, 255, 255, larg); txt_desenhar_alpha(l, x, y, a); y += 32.0f;
-      y += txt_bloco_corta_bruto(TXT_CB_32B, S.frase, 243, 242, 239, x, y, larg, 41.0f, a, 2) + 10.0f;
+      y += txt_bloco_corta_bruto(TXT_VOD_40B, S.frase, 243, 242, 239, x, y, larg, 48.0f, a, 2) + 14.0f;
       for (int i = 0; i < S.nf; i++) { gfx_icone((GfxRect){ x, y + 3, 22, 22 }, S.fic[i], 0.73f, 0.78f, 1.0f, a); l = txt_linha_corta_bruta(TXT_G21S, S.fato[i], 226, 225, 222, 255, larg - 40.0f); txt_desenhar_alpha(l, x + 35.0f, y, a); y += 37.0f; }
     } }
 }
