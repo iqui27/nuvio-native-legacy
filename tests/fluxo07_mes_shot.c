@@ -133,7 +133,17 @@ int main(int argc, char **argv) {
   }
   mesDaPrancha();
   socialAna();
-  jornadaAna();
+  { const char *dir = getenv("NV_F07_ARTE");
+    char l[2000];
+    snprintf(l, sizeof l, "v1 1795896840\n120\ttt0120737\t20011219\t0\t%s/lotr-fellowship-poster.jpg\tThe Fellowship of the Ring\n"
+             "121\ttt0167261\t20021218\t0\t%s/lotr-two-towers-poster.jpg\tThe Two Towers\n122\ttt0167260\t20031217\t0\t%s/lotr-return-of-the-king-poster.jpg\tThe Return of the King\n", dir, dir, dir);
+    assert(dados_gravar("caca-l-trilha_lotr.txt", l)); }
+  caca_iniciar();
+  assert(caca_criar(CACA_TRILHA, 0, "lotr", "The Lord of the Rings", "") == 0);
+  { CacaInfo info = { 0 };
+    for (int i = 0; i < 200 && info.estado != CACA_PRONTA; i++) { caca_passo(agora + i, 0); caca_info(0, &info); SDL_Delay(5); }
+    assert(info.vistos == 1 && info.total == 3); }
+  cqd_atualizar_local();
   assert(diario_perfil_dados_mes(0, 2026, 11, &d, RELOGIO_FIXO) && d.filmes == 9 && d.episodios == 23 && d.diasAtivosMes == 15);
   perfil_abrir();
   perfil_definir_dados(&d);

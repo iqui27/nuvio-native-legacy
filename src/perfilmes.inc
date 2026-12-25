@@ -339,6 +339,14 @@ static void pmFita(Uint32 agora, float a) {
   alvoHub(PF_PAGE_X, FITA_HUB_Y, FITA_W, FITA_HUB_PW * 1.5f, NULL, ptrPmFita, 0, 0);
 }
 
+// O cartaz de um filme da jornada, mesmo antes de o TMDB responder.
+static const char *pmPoster(const CacaFilme *f, char *b, size_t tam) {
+  if (f->poster[0]) return f->poster;
+  b[0] = 0;
+  if (!strncmp(f->imdb, "tt", 2)) snprintf(b, tam, "https://images.metahub.space/poster/medium/%s/img", f->imdb);
+  return b;
+}
+
 static void pmPlaca(GfxRect r, float f, float a) {
   corTok(r, 28.0f / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1 - f));
   if (f <= .005f) return;
@@ -386,11 +394,12 @@ static void pmCartoes(float a) {
         if (ini > n - 3) ini = n - 3 > 0 ? n - 3 : 0;
         if (!vazio) for (int k = 0; k < 3 && ini + k < n; k++) {
           CacaFilme fl;
+          char mh[96];
           int aberto_ = ini + k == prox;
           float pw = aberto_ ? 112.0f : 100.0f;
           if (!caca_filme(PM.jor, ini + k, &fl)) continue;
           GfxRect pr = { r.x + r.w - 372.0f + 116.0f * (float)k + (100.0f - pw) * .5f, r.y + (r.h - pw * 1.5f) * .5f, pw, pw * 1.5f };
-          fita_cartaz(pr, fl.poster, fl.visto ? 1 : aberto_ ? .8f : .4f, .4f, ka);
+          fita_cartaz(pr, pmPoster(&fl, mh, sizeof mh), fl.visto ? 1 : aberto_ ? .8f : .4f, .4f, ka);
         }
       } else snprintf(s, sizeof s, "%s", i18n("Uma saga, um diretor, um compositor"));
     } else if (i == 1) {
