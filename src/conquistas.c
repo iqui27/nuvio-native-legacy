@@ -1669,6 +1669,12 @@ void conquistas_abrir_jornadas(int focoCaca) {
   }
 }
 
+// Direto na busca de pessoas. Voltar leva as Jornadas, como na busca de la.
+void conquistas_abrir_pessoas(void) {
+  conquistas_abrir_jornadas(-1);
+  t7_transferir();
+}
+
 void conquistas_ocultar(void) {
   if (aberto && view == V_BUSCA) spotpessoa_pedir("", SDL_GetTicks());
   t7Dip.ativo = 0;

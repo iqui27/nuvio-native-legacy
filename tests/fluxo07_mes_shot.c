@@ -1,0 +1,194 @@
+// Fluxo 07 · Perfil, Sobre voce, Mapa, Amigos e Diario novos (g7w1uz, TxX0j).
+// Reaproveita a conta da Ana de fluxo07_lote4_hub_shot.c com o mes da prancha:
+// 9 filmes e 23 episodios em 15 dias. Confere tambem o caminho do D-pad.
+#define main hub_main
+#include "fluxo07_lote4_hub_shot.c"
+#undef main
+#include "diarioui.h"
+
+static int noDiario;
+
+static void q2(void) {
+  agora += 32;
+  perfil_teste_definir_agora_ms(agora, RELOGIO_FIXO);
+  fluxo00_shot_quadro(shot, agora);
+  if (noDiario) { diarioui_atualizar(.032f, agora); diarioui_desenhar(agora); }
+  else { perfil_atualizar(.032f, agora); perfil_desenhar(agora); }
+  ilha_relogio_visivel(1);
+  ilha_posicionar(2);
+  ilha_coberta(0);
+  ilha_desenhar(agora);
+}
+
+static void foto_(const char *nome, int quadros) {
+  char c[1024];
+  for (int i = 0; i < quadros; i++) { q2(); SDL_Delay(3); }
+  assert(snprintf(c, sizeof c, "%s/%s-%s.png", saida, nome, vidro ? "glass" : "solid") < (int)sizeof c);
+  fluxo00_shot_png(shot, c);
+  printf("%s foco=%s\n", nome, noDiario ? diarioui_foco_chave() : perfil_foco_chave());
+}
+
+static void tecla(SDL_Keycode k) {
+  SDL_Event e = { .type = SDL_KEYDOWN };
+  e.key.keysym.sym = k;
+  if (noDiario) diarioui_evento(&e); else perfil_evento(&e);
+  q2();
+}
+
+static void espera(const char *chave) {
+  const char *f = noDiario ? diarioui_foco_chave() : perfil_foco_chave();
+  if (strcmp(f, chave)) { fprintf(stderr, "foco %s, esperado %s\n", f, chave); abort(); }
+}
+
+static const struct { const char *id, *tit, *arte; int serie; } OBRA[] = {
+  { "tt0120737", "The Fellowship of the Ring", "lotr-fellowship", 0 }, { "tt11280740", "Severance", "severance", 1 },
+  { "tt0110912", "Pulp Fiction", "pulp-fiction", 0 }, { "tt0816692", "Interstellar", "interstellar", 0 },
+  { "tt9253284", "Andor", "andor", 1 }, { "tt10954984", "Nope", "nope", 0 }, { "tt2543164", "Arrival", "arrival", 0 },
+  { "tt1856101", "Blade Runner 2049", "blade-runner-2049", 0 }, { "tt14452776", "The Bear", "the-bear", 1 },
+  { "tt15398776", "Oppenheimer", "oppenheimer", 0 }, { "tt13238346", "Past Lives", "past-lives", 0 },
+  { "tt15239678", "Dune: Part Two", "dune-part-two", 0 }
+};
+static const struct { int dia, obra, eps; } MES[] = {
+  { 3, 0, 0 }, { 6, 1, 2 }, { 7, 2, 0 }, { 8, 3, 0 }, { 11, 1, 3 }, { 13, 4, 3 }, { 14, 5, 0 }, { 14, 1, 2 }, { 17, 6, 0 },
+  { 19, 7, 0 }, { 19, 8, 2 }, { 20, 9, 0 }, { 22, 4, 3 }, { 24, 10, 0 }, { 25, 8, 4 }, { 27, 11, 0 }, { 28, 1, 4 }
+};
+
+static void mesDaPrancha(void) {
+  static CatItem cat[12];
+  const char *dir = getenv("NV_F07_ARTE");
+  char p[600];
+  for (int i = 0; i < 12; i++) {
+    snprintf(cat[i].imdb, sizeof cat[i].imdb, "%s", OBRA[i].id);
+    snprintf(cat[i].tipo, sizeof cat[i].tipo, "%s", OBRA[i].serie ? "series" : "movie");
+    snprintf(cat[i].titulo, sizeof cat[i].titulo, "%s", OBRA[i].tit);
+    snprintf(cat[i].poster, sizeof cat[i].poster, "%s/%s-poster.jpg", dir, OBRA[i].arte);
+    snprintf(p, sizeof p, "%s/%s-hero.jpg", dir, OBRA[i].arte);
+    if (!access(p, R_OK)) snprintf(cat[i].backdrop, sizeof cat[i].backdrop, "%.500s", p);
+    diario_nome_definir(OBRA[i].id, OBRA[i].tit, 2014, cat[i].poster);
+  }
+  cat_definir_tudo(cat, 12, NULL, 0);
+  int ep[12] = { 0 };
+  for (size_t i = 0; i < sizeof MES / sizeof *MES; i++) {
+    int o = MES[i].obra;
+    for (int k = 0; k < (MES[i].eps ? MES[i].eps : 1); k++) {
+      DiarioEntrada d = { 0 };
+      snprintf(d.id, sizeof d.id, "%s", OBRA[o].id);
+      d.tipo = OBRA[o].serie ? DIARIO_SERIE : DIARIO_FILME;
+      d.temporada = OBRA[o].serie ? 1 : 0;
+      d.episodio = OBRA[o].serie ? ++ep[o] : 0;
+      d.quando = RELOGIO_FIXO - (28 - MES[i].dia) * 86400 - 14400 + k * 3600 + (long long)(i % 3) * 600;
+      d.hora = (short)(((MES[i].dia + 0) % 7) * 24 + 16 + k);
+      d.nota10 = i % 3 ? 9 : 0;
+      d.durSeg = OBRA[o].serie ? 2940 : 9960;
+      d.cor = 0x3355AAu + 0x100u * (unsigned)i * 7;
+      d.origem = DIARIO_ORIG_PLAYER;
+      if (o == 11) d.tags = 1u << DIARIO_TAG_VISUAL | 1u << DIARIO_TAG_TRILHA;
+      if (o == 8 && MES[i].dia == 19 && k == 1) { d.flags = DIARIO_F_DORMIU; d.dormiuSeg = 2040; d.nota10 = 0; }
+      if (o == 8) d.comPerfis = 2;
+      assert(diario_adicionar(0, &d) == 1);
+    }
+  }
+}
+
+int main(int argc, char **argv) {
+  PerfilDados d;
+  assert(argc == 2);
+  saida = argv[1];
+  vidro = getenv("NV_F07_SOLIDO") == NULL;
+  assert(!setenv("TZ", "UTC", 1));
+  tzset();
+  const char *dados = getenv("NUVIO_DADOS"), *lingua = getenv("NV_F07_IDIOMA");
+  assert(dados && dados[0]);
+  dados_iniciar(dados);
+  char conf[512], pasta[4096];
+  snprintf(conf, sizeof conf, "idioma %s\nidiomaAutoLocal 0\nperformanceAutoVersaoLocal 1\n"
+           "tamanhoUiLocal 0\nescalaTextoVersaoLocal 2\nescalaTextoLocal 2\nvidroLocal %d\n"
+           "vidroFoscoLocal 1\nvidroQualidadeLocal 2\nperfilFundoLocal 0\n"
+           "menuTopoLocal 0\nhomeLayoutLocal 0\nmenuPerfilLocal 0\nsocialLocal 0\n", lingua ? lingua : "1", !vidro);
+  assert(dados_gravar("aparencia-20.txt", "1\n") && dados_gravar("perfilfundo-20.txt", "1\n") && dados_gravar("ajustes.txt", conf));
+  ajustes_dir(dados);
+  shot = fluxo00_shot_iniciar("fluxo07-mes");
+  assert(realpath("deploy/app/art", pasta));
+  gfx_icones_dir(pasta);
+  logoapp_iniciar(pasta);
+  assert(companion_iniciar() && menu_iniciar());
+  perfisConta();
+  perfis_definir_ativo(1);
+  assert(perfil_iniciar());
+
+  // Mes vazio: hoje aceso, duas acoes e tres cartoes.
+  perfil_teste_definir_agora_ms(agora, RELOGIO_FIXO);
+  perfil_abrir();
+  foto_("perfil-vazio", 40);
+  espera("perfil:escolher");
+  perfil_fechar();
+
+  for (int i = 0; i < 4; i++) {        // as obras que socialAna e jornadaAna usam
+    static const char *const T[4][3] = { { "tt11280740", "Severance", "severance" }, { "tt15239678", "Dune: Part Two", "dune-part-two" },
+                                         { "tt14452776", "The Bear", "the-bear" }, { "tt13238346", "Past Lives", "past-lives" } };
+    snprintf(itens[i].imdb, sizeof itens[i].imdb, "%s", T[i][0]);
+    snprintf(itens[i].titulo, sizeof itens[i].titulo, "%s", T[i][1]);
+    snprintf(itens[i].poster, sizeof itens[i].poster, "%s/%s-poster.jpg", getenv("NV_F07_ARTE"), T[i][2]);
+  }
+  mesDaPrancha();
+  socialAna();
+  jornadaAna();
+  assert(diario_perfil_dados_mes(0, 2026, 11, &d, RELOGIO_FIXO) && d.filmes == 9 && d.episodios == 23 && d.diasAtivosMes == 15);
+  perfil_abrir();
+  perfil_definir_dados(&d);
+  for (int i = 0; i < 3; i++) q2();
+  foto_("perfil-entrada", 1);
+  foto_("perfil", 80);
+  espera("porta:diario");
+  tecla(SDLK_DOWN); espera("porta:jornadas"); foto_("perfil-jornada", 20);
+  tecla(SDLK_RIGHT); espera("perfil:cristais"); tecla(SDLK_RIGHT); espera("perfil:pessoa");
+  tecla(SDLK_UP); espera("porta:diario"); tecla(SDLK_UP); espera("perfil:mes"); foto_("perfil-mes", 20);
+  tecla(SDLK_UP); espera("perfil:sobre"); tecla(SDLK_RIGHT); espera("perfil:amigos"); foto_("perfil-topo", 20);
+  tecla(SDLK_RETURN); espera("amigo:0"); foto_("amigos", 60);
+  tecla(SDLK_ESCAPE); espera("perfil:amigos");
+  tecla(SDLK_LEFT); tecla(SDLK_RETURN); espera("sobre:horarios"); foto_("sobre", 60);
+  while (strcmp(perfil_foco_chave(), "sobre:mapa")) tecla(SDLK_DOWN);
+  foto_("sobre-mapa", 20);
+  tecla(SDLK_RETURN); foto_("mapa", 60);
+  for (int i = 0; i < 7; i++) tecla(SDLK_LEFT);
+  foto_("mapa-vazio", 40);
+  tecla(SDLK_ESCAPE); tecla(SDLK_ESCAPE); espera("perfil:sobre");
+  perfil_definir_estado(PERFIL_ESTADO_INDISPONIVEL, "");
+  foto_("perfil-velho", 30);
+  perfil_definir_dados(&d);
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN); espera("porta:diario");
+  tecla(SDLK_RETURN); assert(perfil_pediu_diario());
+
+  // O Diario parte da fita do Perfil: o primeiro quadro tem os cartazes de la.
+  noDiario = 1;
+  diarioui_abrir_mes(2026, 11);
+  diarioui_do_perfil();
+  foto_("diario-viagem-0", 1); foto_("diario-viagem-1", 4);
+  foto_("diario", 80);
+  assert(diarioui_teste_fita_n() == 17 && diarioui_teste_fita_sel() == 16);
+  tecla(SDLK_LEFT); foto_("diario-dune", 80);
+  espera("diario:tt15239678");
+  tecla(SDLK_UP); espera("diario:acao:ver"); tecla(SDLK_RIGHT); foto_("diario-botoes", 20);
+  tecla(SDLK_RETURN); espera("nota:9"); foto_("nota-viagem", 3); foto_("nota", 60);
+  tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); foto_("nota-tags", 20);
+  DiarioEntrada e;
+  assert(diario_entrada(0, diario_n(0) - 5, &e) && e.tags == (1u << 0 | 1u << 1 | 1u << 2));
+  tecla(SDLK_ESCAPE); foto_("diario-volta", 40);
+  tecla(SDLK_UP); foto_("diario-filtros", 1); tecla(SDLK_RIGHT); espera("diario:filtro:filmes"); foto_("diario-filmes", 60);
+  tecla(SDLK_LEFT); tecla(SDLK_DOWN);
+  while (diarioui_teste_fita_sel() > 10) tecla(SDLK_LEFT);
+  tecla(SDLK_UP); foto_("diario-sono", 60);
+  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); espera("diario:acao:acoes");
+  tecla(SDLK_RETURN); espera("acao:retomar"); foto_("acoes", 60);
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN); espera("acao:data"); foto_("acoes-data", 20);
+  tecla(SDLK_ESCAPE); for (int i = 0; i < 40; i++) q2();
+  tecla(SDLK_UP);
+  while (strcmp(diarioui_foco_chave(), "diario:cofre")) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN); foto_("sync", 60);
+  tecla(SDLK_ESCAPE); for (int i = 0; i < 30; i++) q2();
+  tecla(SDLK_UP); espera("diario:mes"); foto_("diario-mes", 20);
+  tecla(SDLK_LEFT); foto_("diario-vazio", 60);
+  companion_encerrar();
+  fluxo00_shot_fechar(shot);
+  return 0;
+}

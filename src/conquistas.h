@@ -14,6 +14,7 @@ void conquistas_abrir_grade(void); // Destino explicito Conquistas.
 void conquistas_abrir_jornadas(int focoCaca);
 void conquistas_abrir_emblema(const char *chave);
 int  conquistas_segmento(void);    // 0 = Jornadas, 1 = Conquistas (para testes).
+void conquistas_abrir_pessoas(void);      // Perfil: "Encontrar uma pessoa".
 void conquistas_ocultar(void);
 // O cristal de uma familia (CQ_FAM_*) num nivel, para outras telas.
 void conquistas_desenhar_cristal(float x, float y, float lado, int fam, int nivel, float a);
