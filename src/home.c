@@ -4989,17 +4989,6 @@ int home_coluna_focada(void) {
 }
 int home_fileiras_n(void) { return nFileiras; }
 const char *home_fileira_chave(int i) { return (i >= 0 && i < nFileiras) ? fileiras[i].chave : ""; }
-const char *home_fileira_arte(const char *chave, int i, int larga) {
-  for (int r = 0; r < nFileiras; r++) {
-    const Fileira *f = &fileiras[r];
-    if (strcmp(f->chave, chave)) continue;
-    if (i < 0 || i >= (f->stackN ? f->stackN : f->n)) return NULL;
-    if (f->tipo == FILEIRA_CATALOGOS) { const ColFolder *p = col_folder(f->folders[i]); return p ? col_capa(p) : NULL; }
-    int idx = fileiraItemIndice(f, i);
-    return idx >= 0 ? arte_por_identidade(idx, larga) : NULL;
-  }
-  return NULL;
-}
 int home_fileira_n(const char *chave) {
   for (int r = 0; r < nFileiras; r++) if (!strcmp(fileiras[r].chave, chave)) return fileiras[r].n;
   return -1;

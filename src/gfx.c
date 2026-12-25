@@ -721,7 +721,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "#ifdef NV_VAR_REPOUSO\n"
   "void main(){\n"
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
-  "  vec3 cor = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb * 0.80;\n"
+  "  vec3 cor = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0), NV_NIT).rgb * 0.80;\n"
   "#ifdef NV_VAR_VEU\n"
   "  float yb = 1.0 - vUv.y;\n"
   "  float t1 = 1.0 - smoothstep(0.42, 1.0, yb / max(uVeu.x, 0.001));\n"
@@ -1625,7 +1625,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "#ifdef NV_VAR_TAB\n"
   "void main(){\n"
   "  NV_HP float x = gl_FragCoord.x * 0.015625;\n"
-  "  gl_FragColor = vec4(texture2D(uTex, vec2(fract(x), vUv.y)).rgb, 1.0);\n"
+  "  gl_FragColor = vec4(texture2D(uTex, vec2(fract(x), vUv.y), NV_NIT).rgb, 1.0);\n"
   "}\n"
   "#else\n"
   "void main(){\n"
@@ -1647,7 +1647,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // furo de alpha 0 por onde o plano de video aparece tem de sobreviver.
   // NV_VAR_COPIA: a cena parada (gfx_cena_parada), texel a texel, sem ampliar.
   "#ifdef NV_VAR_COPIA\n"
-  "void main(){ gl_FragColor = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)); }\n"
+  "void main(){ gl_FragColor = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y), NV_NIT); }\n"
   "#else\n"
   NV_SGSR_SHADER
   "#endif\n",
@@ -1723,7 +1723,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "uniform NV_HP vec4 uG4p;\n"
   "void main(){\n"
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
-  "  vec3 c = texture2D(uTex, clamp(uG4p.xy + vUv * uG4p.zw, 0.0, 1.0)).rgb;\n"
+  "  vec3 c = texture2D(uTex, clamp(uG4p.xy + vUv * uG4p.zw, 0.0, 1.0), NV_NIT).rgb;\n"
   "  c = mix(c, uFundo, uPar.x * (1.0 - uPar.y));\n"
   "  float h = uG4c1.x + dot(clamp((vUv.xx - uG4c0.xz) * uG4c0.yw, 0.0, 1.0), uG4c1.yz);\n"
   "  float v = uG4c3.x + dot(clamp((vUv.yy - uG4c2.xz) * uG4c2.yw, 0.0, 1.0), uG4c3.yz);\n"
@@ -1965,7 +1965,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "uniform NV_HP vec4 uG4c0;\n"
   "#endif\n"
   "void main(){\n"
-  "  vec3 c = texture2D(uTex, clamp(uG4p.xy + vUv * uG4p.zw, 0.0, 1.0)).rgb;\n"
+  "  vec3 c = texture2D(uTex, clamp(uG4p.xy + vUv * uG4p.zw, 0.0, 1.0), NV_NIT).rgb;\n"
   "  float luz = 1.0 - smoothstep(0.62, 0.0, vUv.x) * 0.80 * uFoco;\n"
   "  luz *= 1.0 - smoothstep(uCor.r > 0.0 ? uCor.r : 0.38, 1.0, vUv.y) * 0.72 * uFoco;\n"
   "  c *= luz;\n"
@@ -2218,7 +2218,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "#ifdef NV_VAR_TABELA\n"
   "  NV_HP vec2 pt = vUv * k, t0 = uG4p.xy * k, t1 = (uG4p.xy + uG4p.zw) * k;\n"
   "  vec2 dt = min(pt - t0, t1 - pt) / (max(uG4c0.x, 0.0001) * 1.41421356);\n"
-  "  float at = texture2D(uTex, dt * (0.5 / NV_SOMBRA_R) + 0.5).a * uCor.a;\n"
+  "  float at = texture2D(uTex, dt * (0.5 / NV_SOMBRA_R) + 0.5, NV_NIT).a * uCor.a;\n"
   "  gl_FragColor = nv_dither(uCor.rgb, at <= 0.002 ? 0.0 : at);\n"
   "  return;\n"
   "#endif\n"
@@ -2309,7 +2309,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "#ifdef NV_VAR_ARTE\n"
   "void main(){\n"
   "  float m = bordaR(vUv, (uPar.y > 0.5 && vUv.y > 0.5) ? 0.0 : uRaio, uAspect);\n"
-  "  vec3 c = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb;\n"
+  "  vec3 c = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0), NV_NIT).rgb;\n"
   "#ifdef NV_VAR_VEU\n"
   "  float t = clamp(vUv.y, 0.0, 1.0);\n"
   "  vec4 g = mix(uG4c0, uG4c1, clamp((t - uG4p.x) / max(uG4p.y - uG4p.x, 0.0001), 0.0, 1.0));\n"
@@ -2401,7 +2401,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "#ifdef NV_VAR_UMA\n"
   "void main(){\n"
   "  float b = uPar.x - 8.0 * step(7.5, uPar.x);\n"
-  "  vec3 c = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)).rgb;\n"
+  "  vec3 c = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y), NV_NIT).rgb;\n"
   "  float d = b < 0.5 ? 1.0 - vUv.y : b < 1.5 ? vUv.y : b < 2.5 ? vUv.x : 1.0 - vUv.x;\n"
   "  float g = 1.0 - clamp(d / max(uPar.y, 0.001), 0.0, 1.0);\n"
   "  gl_FragColor = nv_dither(mix(c, uCor.rgb, uRaio + (1.0 - uRaio) * uCor.a * g), 1.0);\n"
@@ -2409,7 +2409,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "#else\n"
   "void main(){\n"
   "  float pont = step(7.5, uPar.x), b = uPar.x - 8.0 * pont;\n"
-  "  vec3 c = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y)).rgb;\n"
+  "  vec3 c = texture2D(uTex, vec2(vUv.x, 1.0 - vUv.y), NV_NIT).rgb;\n"
   "  if (pont > 0.5) c = nv_dither(c, 1.0).rgb;\n"
   "  c = floor(c * 255.0 + 0.5) / 255.0;\n"
   "  float d = b < 0.5 ? 1.0 - vUv.y : b < 1.5 ? vUv.y : b < 2.5 ? vUv.x : 1.0 - vUv.x;\n"
@@ -2445,7 +2445,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "uniform vec4 uG4p, uG4c0, uG4c1, uG4c2;\n"
   "void main(){\n"
   "  vec2 k = clamp((vec2(vUv.y) - uG4p.xy) * uG4p.zw, 0.0, 1.0);\n"
-  "  vec4 e = texture2D(uTex, vUv);\n"
+  "  vec4 e = texture2D(uTex, vUv, NV_NIT);\n"
   "  vec2 t = 1.0 - uG4c1.xy * e.xy;\n"
   "  float a = 1.0 - (uG4c0.x - dot(k, uG4c0.yz)) * t.x * t.y;\n"
   "  float q = uG4c1.x * e.z * t.y + uG4c1.y * e.w;\n"
@@ -2473,7 +2473,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   [GFX_LUZ_DIN_VEU] =
   NV_LUZ_PESOS("uTexB")
   "  vec3 bg = uDin.rgb * mix(1.0, uDin.a, smoothstep(0.0, 1.0, 1.0 - vAmb.y));\n"
-  "  vec3 arte = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb;\n"
+  "  vec3 arte = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0), NV_NIT).rgb;\n"
   "  gl_FragColor = nv_dither(mix(bg, arte, uCor.a) * passa + soma, 1.0);\n"
   "}\n",
   [GFX_CRISTAL] =
@@ -3207,7 +3207,6 @@ void gfx_definir_efeitos_minimos(int m) { efeitosMinimos = m ? 1 : 0; }
 int  gfx_efeitos_minimos(void) { return efeitosMinimos; }
 static double gfxFreqMs = 0.0;
 static unsigned azulQuadro; static int azulVivo = -1;
-static int diagDesf, diagSala, diagQ;   // DIAGNOSTICO do estudo Cristal
 static int desfGeradosQuadro = 0;   // ver gfx_desfocado
 // Estado da luz ambiente (ver a nota "A LUZ AMBIENTE PENDENTE", em gfx_rect).
 static GLuint ambTex;          // a que se LE neste quadro (ambTexPar[ambLado])
@@ -3850,7 +3849,6 @@ void gfx_novo_quadro(void) {
   desfGeradosQuadro = 0;
   azulQuadro++;
   if (azulVivo < 0) { const char *e = getenv("NUVIO_OPT_OFF"); azulVivo = !(e && gfxOptContem(e, "vivo")); }
-  if (++diagQ >= 120) { if (diagDesf || diagSala) printf("[cristal-diag] em 120 quadros: copias=%d salas=%d\n", diagDesf, diagSala); diagDesf = diagSala = diagQ = 0; }
   ambPendente = 0; ambIntacta = 0; foscoBloq = 0;
   furoAtivo = 0; misturaEspecial = 0;
   memset(vidroDesde, 0, sizeof vidroDesde);
@@ -9603,7 +9601,7 @@ static void salaAssar(void) {
   gfx_opacidade_grupo = g; gfx_tex_aspect_atual = aspAnt;
   glClearColor(clear[0], clear[1], clear[2], clear[3]);
   memcpy(salaFeito, salaK, sizeof salaFeito); memcpy(salaTexFeito, salaTex, sizeof salaTexFeito);
-  salaAtual = n; diagSala++;
+  salaAtual = n;
 }
 static void salaEsquecer(GLuint tex) { if (tex == salaTex[0] || tex == salaTex[1]) salaPede = 0; }
 void gfx_sala_fundo(const float topo[3], float queda, const GLuint tex[2], const float asp[2],
@@ -10028,7 +10026,7 @@ static GLuint desfComPasso(GLuint src, const char *chave, float passo) {
   desf[vago].chave = h;
   desf[vago].passo = passo;
   desf[vago].uso = desfRelogio;
-  desfGeradosQuadro++; diagDesf++;
+  desfGeradosQuadro++;
   return desf[vago].tex;
 }
 
