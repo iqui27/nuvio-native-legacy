@@ -81,7 +81,9 @@ A cena pede `c->sobe = 1` e usa `tfSubir`, o mesmo código das páginas. Duas te
 
 - T1. "Digitar pelo celular" usa o caminho cifrado do companion. Sem conta, sem internet ou em perfil infantil, vale o QR da rede de casa.
 - T2. O texto só é gravado depois de **Salvar**. Segredo mostra só os quatro últimos sinais. PIN nunca vai ao celular.
-- T3. O pareamento do companion fica em **Perfil › Celulares**, fora dos Ajustes.
+- T3. O pareamento do companion fica em **Perfil › Celulares** e em **Ajustes › Conta e serviços › Celulares**: conectar, ver, chamar e desconectar, com o que dá para fazer e as dúvidas. Os dois usam `companion.c`. (Dono, 25/12)
+- T4. Só quem está com o controle permite um celular. O foco começa em "Agora não" e Voltar nunca permite. Desconectar pede dois OK.
+- T5. A folha "Digitar pelo celular" já pareia ali mesmo quando não há celular; não precisa de outro atalho.
 - S1. O Sense dos Ajustes é local, por regras (português, inglês e espanhol), sem servidor. Pedido claro muda e oferece Desfazer; dúvida nunca muda nada.
 - S2. Nunca mudam por frase: conta, perfis, controle parental, idioma do app, P2P, sincronização, envio de registros e resolução da interface.
 
@@ -127,11 +129,13 @@ Prompts dos 22 cartões: `images/ajustes-tour/PROMPTS.md`.
 
 **Decisão do dono**
 
-- [ ] Publicar os servidores `juntos` e `recomendacoes`. Sem isso, "Digitar pelo celular" cai em "O celular não respondeu".
-- [ ] Linha **Celulares** em Conta e serviços › Perfil, e atalho para parear na folha "Digitar pelo celular". Propostos, sem resposta.
-- [ ] Armazenamento, neste PR ou no próximo. Recomendado: próximo.
-- [ ] Levar o motor do Sense dos Ajustes ao Sense completo. Recomendado: PR separado.
+- [ ] Publicar a parte de servidor **deste PR**. Em 25/12, a página no ar era igual à `integracao/2.1` e não conhecia `chamar_texto`: sem isso, "Digitar pelo celular" cai em "O celular não respondeu". São `servidor/juntos` (`tools/juntos-publicar.sh`) e `servidor/recomendacoes`.
 - [ ] Quando tirar o #1385 do rascunho.
+
+**Decidido em 25/12**
+
+- Armazenamento fica para o próximo PR.
+- O motor do Sense dos Ajustes vai para o Sense completo, em PR separado.
 
 **Trabalho que falta**
 
