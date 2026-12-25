@@ -22,9 +22,12 @@
 // empurra o relogio; o canal so troca depois de AV_ZAP_MS sem novo toque, e
 // aponta direto para o alvo somado. Enquanto isso o banner mostra quem vai
 // tocar. CH+ e CH- que se cancelam nao trocam nada.
+// O toque SOZINHO (nenhum outro nos ultimos AV_ZAP_SOZINHO_MS) abre na hora:
+// quem so quer o canal seguinte nao espera o prazo de quem esta percorrendo.
 #define AV_ZAP_MS 600u
+#define AV_ZAP_SOZINHO_MS 1500u
 #define AV_ZAP_MAX 200   // teto do deslocamento: mais que isso e tecla presa
-typedef struct { int pend; Uint32 ultimo; } AoVivoZap;
+typedef struct { int pend, sozinho, visto; Uint32 ultimo; } AoVivoZap;
 void aovivo_zap_apertar(AoVivoZap *z, int dir, Uint32 agora);
 // 1 quando o prazo venceu COM deslocamento: `*offset` recebe o total e o estado
 // zera. Vencido a zero, zera e devolve 0 (nada a trocar).

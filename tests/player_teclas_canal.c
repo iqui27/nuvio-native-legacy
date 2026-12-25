@@ -1,0 +1,72 @@
+// Real player_evento with a live channel on air: tap, hold and Back.
+#include "video.h"
+static int testeAtraso;
+#define NV_TESTE_ATRASO testeAtraso
+#include "../src/player.c"
+#include <assert.h>
+static void tecla(Uint32 tipo, SDL_Keycode k, int rep) {
+  SDL_Event e = {0}; e.type = tipo; e.key.keysym.sym = k; e.key.repeat = (Uint8)rep; player_evento(&e);
+}
+static void toque(SDL_Keycode k) { tecla(SDL_KEYDOWN, k, 0); tecla(SDL_KEYUP, k, 0); }
+static void zerar(void) {
+  aberto = canalSessao = tocando = 1; mini = saindo = pediuSair = visivel = erroFonte = esperandoFonte = 0;
+  anim = 0.0f; pedGuia = pedGuiaCheio = pedUltimo = pedZap = 0; infoAV = 0;
+  memset(&avGesto, 0, sizeof avGesto); memset(&zapEst, 0, sizeof zapEst);
+  avVoltouEm = 0; pausao_fechar(); posplay_fechar(); reacao_fechar();
+}
+static void passar(Uint32 ms) { avGestoPasso(avGesto.desde + ms); }
+int main(void) {
+  assert(SDL_Init(SDL_INIT_TIMER) == 0);
+  snprintf(itemCanal.imdb, sizeof itemCanal.imdb, "%s", "m3u:t:1");
+  snprintf(itemCanal.titulo, sizeof itemCanal.titulo, "%s", "Canal");
+  SDL_Delay(5);
+  zerar(); assert(ehCanal() && avVideoLimpo());
+  // OK shows the controls on Pause, never the guide; the video keeps playing.
+  botaoAV = 4; avFocoPosAnt = 4; avFocoId = AV_B_AUDIO;
+  tecla(SDL_KEYDOWN, SDLK_RETURN, 0); assert(!visivel);
+  tecla(SDL_KEYUP, SDLK_RETURN, 0);
+  assert(visivel && !pedGuia && tocando && botaoAV == 0 && avFocoId == AV_B_PAUSA);
+  // UP closes them; UP again shows them.
+  toque(SDLK_UP); assert(!visivel);
+  toque(SDLK_UP); assert(visivel && !pedZap);
+  // DOWN opens the quick guide, from clear video and from the controls.
+  zerar(); toque(SDLK_DOWN); assert(pedGuia && !pedZap);
+  zerar(); visivel = 1; tecla(SDL_KEYDOWN, SDLK_DOWN, 0); assert(pedGuia);
+  // Holding OK goes to the last channel once; repeats never reach Pause.
+  zerar(); tecla(SDL_KEYDOWN, SDLK_RETURN, 0); passar(499); assert(!pedUltimo);
+  passar(500); assert(pedUltimo && !visivel);
+  pedUltimo = 0; visivel = 1;             // the new channel opened with its controls up
+  for (int i = 0; i < 6; i++) { tecla(SDL_KEYDOWN, SDLK_RETURN, 1); assert(tocando && !pedUltimo); }
+  tecla(SDL_KEYUP, SDLK_RETURN, 0); assert(tocando);
+  // Holding the arrows changes the channel once.
+  zerar(); tecla(SDL_KEYDOWN, SDLK_UP, 0); tecla(SDL_KEYDOWN, SDLK_UP, 1); passar(500);
+  assert(pedZap == -1 && !visivel);
+  zerar(); tecla(SDL_KEYDOWN, SDLK_DOWN, 0); tecla(SDL_KEYDOWN, SDLK_DOWN, 1); passar(500);
+  assert(pedZap == 1 && !pedGuia); tecla(SDL_KEYUP, SDLK_DOWN, 0); assert(!pedGuia);
+  // A key held since another screen does nothing here.
+  zerar(); tecla(SDL_KEYDOWN, SDLK_RETURN, 1); tecla(SDL_KEYUP, SDLK_RETURN, 0); assert(!visivel && !pedUltimo);
+  // The error card keeps its keys.
+  zerar(); erroFonte = 1; avErroFoco = 0; tecla(SDL_KEYDOWN, SDLK_RETURN, 0); assert(pedRecarregar);
+  // Back: controls first, then out.
+  zerar(); visivel = 1; tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); assert(!visivel && !saindo);
+  tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); assert(saindo && pediuSair);
+  // Behind live: the first Back catches up, the second leaves even if the TV refused.
+  zerar(); testeAtraso = 90; tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); assert(!saindo && avVoltouEm);
+  tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); assert(saindo && pediuSair);
+  // Same millisecond on even and odd clocks, and a refusal much later asks again.
+  for (int i = 0; i < 40; i++) { zerar(); testeAtraso = 90; SDL_Delay(1);
+    tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); assert(saindo); }
+  zerar(); avVoltouEm = SDL_GetTicks() - AV_VOLTOU_MS - 5u; tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); assert(!saindo);
+  zerar(); testeAtraso = 9; tecla(SDL_KEYDOWN, SDLK_ESCAPE, 0); assert(saindo);
+  testeAtraso = 0;
+  // Random keys: never a film shortcut, never stuck.
+  { static const SDL_Keycode K[] = { SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT, SDLK_RETURN };
+    unsigned r = 7; zerar();
+    for (int i = 0; i < 1000; i++) { r = r * 1103515245u + 12345u; SDL_Keycode k = K[(r >> 16) % 5];
+      if ((r >> 24) & 1) toque(k);
+      else { tecla(SDL_KEYDOWN, k, 0); tecla(SDL_KEYDOWN, k, 1); if (avGesto.tecla) passar(500); tecla(SDL_KEYUP, k, 0); }
+      assert(aberto && !saindo && !avGesto.tecla && botaoAV >= 0); pedGuia = pedZap = pedUltimo = 0; } }
+  SDL_Quit();
+  puts("PASS: live channel keys: tap, hold, dead repeats, Back to live");
+  return 0;
+}

@@ -52,6 +52,9 @@ static void semear(void) {
   adotarStaging();
 }
 static void rotulo(int i,const char *s){assert(!strcmp(linhaNome(i),s));}
+#ifndef CHANNEL_VARIANTS_TEST
+int g5ui_channel_allowed(const char *id,const char *name,const char *group,const char *source){return 1;}
+#endif
 int main(int argc,char **argv) {
   assert(argc==2);pasta=argv[1];semear();
   assert(nCanais==4 && nCats==4 && nLinhas()==4);
@@ -77,6 +80,13 @@ int main(int argc,char **argv) {
   assert(guia_categorias_definir(cs,4));assert(nLinhas()==0 && nCanais==4);
   for(int i=0;i<4;i++)cs[i].oculta=0;assert(guia_categorias_definir(cs,4));assert(nLinhas()==4);
   fonteEscolhida=2;vistaMontar();assert(nLinhas()==0);fonteEscolhida=1;vistaMontar();assert(nLinhas()==4);fonteEscolhida=0;
+  // The last channel comes from the history and never is the one on air.
+  { char a0[80],a1[80];CatItem it;snprintf(a0,sizeof a0,"%s",canais[0].id);snprintf(a1,sizeof a1,"%s",canais[1].id);
+    assert(!guia_canal_anterior(a0,&it));
+    guia_registrar_reproducao(a0);assert(!guia_canal_anterior(a0,&it));
+    guia_registrar_reproducao(a1);
+    assert(guia_canal_anterior(a1,&it)&&!strcmp(it.imdb,a0));
+    assert(guia_canal_anterior(a0,&it)&&!strcmp(it.imdb,a1)); }
   contasTeste[0].ativa=0;empacotar();assert(nCanais==2 && nLinhas()==2);contasTeste[0].ativa=1;
   // Old per-profile favorites and guide presentation migrate without account leakage.
   assert(dados_gravar("guia-fav-p1.txt", "xtream:@0000000b:1\n"));

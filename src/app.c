@@ -12822,10 +12822,12 @@ void app_atualizar(float dt, Uint32 agora) {
     } }
   mnAtualizar(agora);
 
-  // ULTIMO CANAL: "0" ou o botao do OSD na Live TV.
+  // ULTIMO CANAL: "0", OK segurado ou o botao do OSD na Live TV. Na primeira
+  // vez da sessao, o canal anterior vem do historico.
   if (player_pediu_ultimo() && player_aberto() && aguardandoFonte != 2) {
     CatItem it;
-    if (ultCanalId[0] && guia_item_do_canal(ultCanalId, ultCanalNome, ultCanalBase, &it)) {
+    if (ultCanalId[0] ? guia_item_do_canal(ultCanalId, ultCanalNome, ultCanalBase, &it)
+                      : guia_canal_anterior(player_id_canal(), &it)) {
       printf("[livetv] ultimo canal\n"); fflush(stdout);
       tocarCanal(&it);
     }
