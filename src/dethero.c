@@ -93,16 +93,16 @@ static float dy(void) { return NV_TELA_H - NV_TELA_BASE_H; }
 // a coluna e ancorada na base. Com sinopse mais curta tudo desce 30 por linha
 // que falta (cbLinhasDesce). O logo cabe em 640 x 180 com a base 26 acima da
 // meta: o empilhado do Blade Runner sai 365 x 180, o largo de Ruptura 640 x 106.
-#define DHV_LOGO_BASE 552.0f
+#define DHV_LOGO_BASE 689.0f
 #define DHV_LOGO_W    640.0f
 #define DHV_LOGO_H    180.0f
-#define DHV_META_Y    578.0f
-#define DHV_ACOES_Y   635.0f
-#define DHV_PROG_Y    725.0f
-#define DHV_TRILHO_Y  769.0f
+#define DHV_META_Y    715.0f
+#define DHV_ACOES_Y   772.0f
+#define DHV_PROG_Y    862.0f
+#define DHV_TRILHO_Y  906.0f
 #define DHV_TRILHO_W  760.0f
 #define DHV_TRILHO_H  8.0f
-#define DHV_SIN_Y     803.0f
+#define DHV_SIN_Y     940.0f
 #define DHV_SIN_W     760.0f
 #define DHV_SIN_LEAD  30.0f
 #define DHV_SIN_LINHAS 3

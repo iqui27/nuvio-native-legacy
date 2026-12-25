@@ -52,10 +52,10 @@ static void abrir(void) {
     arq(tres[2].backdrop, sizeof tres[2].backdrop, "../xogum/s1e09-original.jpg"); strcpy(tres[2].backdropCatalogo, tres[2].backdrop);
     cat_definir_tudo(tres, shCarro ? 3 : 1, NULL, 0); }
   cbartes_ep_shot(cat_item(0), 2, 4, arqs("s2e04-fundo.jpg")); cbartes_ep_shot(cat_item(0), 2, 5, arqs("s2e05-fundo.jpg"));
-  { const char *f[] = { "fundo-cabeca.jpg", "fundo-baia.jpg", "fundo-escritorio.jpg", "fundo-sala-reuniao.jpg", "fundo-elevador.jpg", "fundo-estacionamento.jpg", "t2-fundo.jpg" };
-    const char *p[7];
-    for (int i = 0; i < 7; i++) p[i] = arqs(f[i]);
-    cbartes_shot(cat_item(0), p, 7); }
+  { const char *f[] = { "fundo-cabeca.jpg", "fundo-baia.jpg", "fundo-escritorio.jpg", "fundo-sala-reuniao.jpg", "fundo-elevador.jpg", "fundo-estacionamento.jpg", "t2-fundo.jpg", "fundo-mesa-relogio.jpg", "fundo-balao.jpg" };
+    const char *p[9];
+    for (int i = 0; i < 9; i++) p[i] = arqs(f[i]);
+    cbartes_shot(cat_item(0), p, 9); }
   { const char *t1[] = { "Boas notícias sobre o inferno", "Meia volta", "Na perpetuidade", "A você que você é", "O grotesco e belo reino", "Esconde-esconde", "Jazz desafiador", "O que é o jantar?", "O que somos nós" };
     const char *t2[] = { "Olá, Ms. Cobel", "Adeus, Mrs. Selvig", "Quem está viva?", "Vale da aflição", "Cavalo de Troia",
                          "Átila", "Química", "Doce Vitriol", "O depois", "Cold Harbor" };
@@ -231,15 +231,24 @@ int main(int argc, char **argv) {
     }
     return falhas ? 1 : 0;
   }
-  if (quer("prog")) { CONF(ir_secao(CB_PROG), "Progresso"); assentar(); gravar("CB-04_gKbVc"); }
+  if (quer("prog")) { CONF(ir_secao(CB_PROG), "Progresso"); assentar(); gravar("CB-04_gKbVc");
+    { int d = SDLK_RIGHT; vai(&d, 3); } assentar(); assentar(); gravar("CB-29_regua"); { int d = SDLK_LEFT; vai(&d, 3); } assentar(); }
   if (quer("aval")) { CONF(ir_secao(CB_AVAL), "Avaliacoes"); assentar(); gravar("CB-05_ylIQ8"); }
   if (quer("sobre")) { CONF(ir_secao(CB_SOBRE), "Sobre"); gravar("CB-06_pjEYS"); }
   if (quer("elenco")) {
+    { static char eq[1800]; const char *n[] = { "ben-stiller", "aoife-mcardle", "jessica-lee-gagne", "uta-briesewitz" }, *nm[] = { "Ben Stiller", "Aoife McArdle", "Jessica Lee Gagné", "Uta Briesewitz" };
+      const int e[] = { 11, 3, 1, 1 }; size_t o = (size_t)snprintf(eq, sizeof eq, "{\"crew\":[");
+      (void)n;
+      for (int i = 0; i < 4; i++) o += (size_t)snprintf(eq + o, sizeof eq - o, "%s{\"id\":%d,\"name\":\"%s\",\"department\":\"Directing\",\"jobs\":[{\"job\":\"Director\",\"episode_count\":%d}]}", i ? "," : "", 900 + i, nm[i], e[i]);
+      snprintf(eq + o, sizeof eq - o, ",{\"id\":910,\"name\":\"Dan Erickson\",\"department\":\"Writing\",\"jobs\":[{\"job\":\"Writer\",\"episode_count\":6}]},{\"id\":911,\"name\":\"Theodore Shapiro\",\"department\":\"Sound\",\"jobs\":[{\"job\":\"Original Music Composer\",\"episode_count\":19}]}]}");
+      equipe_shot(cat_item(0), eq); }
     CONF(ir_secao(CB_ELENCO), "Elenco"); gravar("CB-07_DdBCd");
-    tecla(SDLK_DOWN); assentar(); gravar("CS-07_IVoHb"); tecla(SDLK_UP); assentar();
+    tecla(SDLK_RIGHT); quadros(14); gravar("CB-07_passo"); assentar(); tecla(SDLK_LEFT); assentar();
+    tecla(SDLK_UP); assentar(); ok(); assentar(); assentar(); gravar("CB-30_lista");
+    tecla(SDLK_UP); assentar(); tecla(SDLK_RIGHT); assentar(); tecla(SDLK_DOWN); assentar(); assentar(); gravar("CB-31_direcao"); tecla(SDLK_ESCAPE); assentar(); assentar();
   }
   if (quer("trail")) {
-    CONF(ir_secao(CB_TRAIL), "Trailers"); gravar("CB-08_Ptpe3");
+    CONF(ir_secao(CB_TRAIL), "Trailers"); gravar("CB-08_Ptpe3"); tecla(SDLK_UP); assentar(); ok(); assentar(); assentar(); gravar("CB-33_lista"); tecla(SDLK_ESCAPE); assentar();
     // A previa muda atras da pagina e a tela cheia: trailer falso do desktop.
     trailer_teste_falso(1); shVideoDur = 151; shVideoPos = 29;
     cbTrAbrir("falso", TRF_YOUTUBE, 0, 0); assentar();
@@ -252,15 +261,9 @@ int main(int argc, char **argv) {
     int antesT = temporada;
     temporada = 0;   // a trilha das pranchas e a da Temporada 1
     CONF(ir_secao(CB_MUSICA), "Musica"); shPrevia = 12.0; shPreviaFaixa = 0; assentar(); gravar("CB-11_u2h42");
-    { int d = SDLK_RIGHT; vai(&d, 2); } ok();
-    // Quadros largos: a previa de 30 s corre no relogio real e trocaria de faixa.
-    for (int i = 0; i < 24; i++) quadro(1.f / 12);
-    gravar("CB-12_OdDCo");
-    // Salvar no Apple Music troca a capa pelo QR, com a faixa 1 ainda tocando.
-    musicaui_fechar(); assentar(); cbMuTocar(0); ok();   // reabre com a previa no comeco da faixa 1
-    { int d = SDLK_RIGHT; vai(&d, 2); } ok(); for (int i = 0; i < 24; i++) quadro(1.f / 12);
-    gravar("CB-13_mNrxH");
-    musicaui_fechar(); shPrevia = -1.0; temporada = antesT; assentar();
+    { int d = SDLK_RIGHT; vai(&d, 2); } ok(); assentar(); assentar(); tecla(SDLK_DOWN); tecla(SDLK_DOWN); assentar(); assentar(); gravar("CB-12_OdDCo");
+    cbFoQr = 1; assentar(); assentar(); gravar("CB-13_mNrxH"); tecla(SDLK_ESCAPE); tecla(SDLK_ESCAPE);
+    shPrevia = -1.0; temporada = antesT; assentar();
   }
   if (quer("resen")) {
     CONF(ir_secao(CB_RESEN), "Resenhas"); gravar("CB-14_RnFut"); shTrilhoAberto = 1; assentar(); gravar("CB-18_I8mxJ"); shTrilhoAberto = 0; assentar();
@@ -275,14 +278,17 @@ int main(int argc, char **argv) {
     cbCiDe = -1; assentar(); gravar("CB-15_fala-longa"); shFrase = NULL; assentar();
   }
   if (quer("det")) {
-    CONF(ir_secao(CB_DET), "Detalhes"); gravar("CS-08_dzcsV");
-    // OK numa placa de Canal e producao: a grade do canal e a do estudio.
-    while (cbDeFoco > 0) tecla(SDLK_UP), tecla(SDLK_LEFT);
+    CONF(ir_secao(CB_DET), "Detalhes"); assentar(); gravar("CB-16_ftH4Y");
+    ok(); assentar(); assentar(); gravar("CB-17_g3AyG8"); ok(); assentar();
+    tecla(SDLK_DOWN); assentar(); assentar(); gravar("CS-08_dzcsV");
+    // OK numa marca: a grade do canal e a do estudio.
     fxChave = 1; fxEst[2].id = 2552; fxEst[3].id = 2;
     ok(); assentar(); assentar(); gravar("CS-09_t6aAM"); tecla(SDLK_ESCAPE); assentar();
-    { int d = SDLK_RIGHT; vai(&d, 2); } ok(); assentar(); assentar(); gravar("CS-10_o0uOa"); tecla(SDLK_ESCAPE); assentar();
-    tecla(SDLK_DOWN); assentar(); gravar("CB-16_ftH4Y");
-    ok(); assentar(); assentar(); gravar("CB-17_g3AyG8");
+    { int d = SDLK_RIGHT; vai(&d, 2); } assentar(); gravar("CS-08_passo"); tecla(SDLK_LEFT); assentar();
+  }
+  if (quer("rel")) {
+    CONF(ir_secao(CB_REL), "Mais como este"); assentar(); gravar("CS-07_IVoHb");
+    tecla(SDLK_UP); assentar(); ok(); assentar(); assentar(); gravar("CB-32_lista");
   }
   printf("cinemab_shot: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;

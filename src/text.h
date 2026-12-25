@@ -305,6 +305,10 @@ typedef enum {
   TXT_CB_28M,       // o trecho na lista de resenhas (CB-28)                28/500
   TXT_CB_26R,       // sinopse ao lado do cartao do episodio (CB-02)        26/400
   TXT_CB_19M,       // apoio das linhas das listas (CB-27, CB-28)           19/500
+  TXT_CB_40B,       // titulo da ficha, nome na lista (CB-16, CB-30)        40/700
+  TXT_CB_60B,       // a frase do titulo em Sobre (CB-06)                   60/700
+  TXT_CB_26B,       // valores da ficha (CB-16)                             26/600
+  TXT_CB_28T,       // sinopse inteira em Sobre (CB-06)                     28/400
   // FLUXO 05 LOTE 6 (VOD palco aberto, V-01..V-21). As pranchas do VOD
   // desenham em Inter de TEXTO ($font-ui = "Inter"), nao na Inter Display
   // do resto do app: a Display e 3-9% mais estreita no mesmo corpo e a
