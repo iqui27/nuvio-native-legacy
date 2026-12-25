@@ -203,7 +203,7 @@ static void pagina_cristais(float a) {
         snprintf(s, sizeof s, "%s · %s", i18n(e->nome), q);
       } else snprintf(s, sizeof s, "%s", i18n(e->nome));
       texto(PAPEL(BODY_L), s, 900, y, 920, PRI, a * u);
-      if (cr_abre()) texto(PAPEL(BODY_L), i18n("OK abre a jornada"), 900, y + 38, 920, SEC, a * u);
+      if (cr_abre()) texto(PAPEL(BODY_L), i18n("Abrir jornada"), 900, y + 38, 920, SEC, a * u);
     } else texto(PAPEL(SECTION), i18n("Ainda não"), 900, y, 900, SEC, a * u);
   }
 
@@ -275,8 +275,8 @@ static void pagina_comecar(float a) {
   char s[160];
   int comecou = 0;
   for (int i = 0; i < nSug; i++) comecou |= sugs[i].vistos > 0;
-  ui_titulo(i18n("Jornadas"), i18n(comecou ? "Você já começou algumas destas" : "Escolha a primeira jornada"),
-            i18n("O Nuvio guarda a ordem, a conta e o próximo filme."), a);
+  ui_titulo(i18n("Jornadas"), i18n(comecou ? "Pelo seu Diário" : "Começar jornada"),
+            i18n("Escolha uma pessoa ou trilha curada para acompanhar seus filmes em ordem."), a);
   for (int i = 0; i < nSug; i++) {
     const CqSugestao *g = &sugs[i];
     GfxRect r = r_comecar(i);
@@ -519,11 +519,11 @@ static void pagina_pessoas(float a) {
   char s[160];
   int total = pes_total();
   ajustes_acento_tinta(&rr, &gg, &bb);
-  texto(PAPEL(DISPLAY), i18n("Encontrar uma pessoa"), 96, 58 + dy, 1200, PRI, a * u);
+  texto(PAPEL(DISPLAY), i18n("Buscar pessoas"), 96, 58 + dy, 1200, PRI, a * u);
   if (consulta[0]) {
     texto(PAPEL(HERO), consulta, 96, 122 + dy, 1400, PRI, a * u);
     gfx_cor((GfxRect){102 + fminf(1400, largura(PAPEL(HERO), consulta)), 132 + dy, 3, 48}, .5f, rr, gg, bb, a * u);
-  } else texto(PAPEL(SECTION), i18n(pesN ? "Digite um nome, ou comece por quem fez o que você já viu." : "Digite um nome."), 96, 146 + dy, 1400, NV_C_GLASS_FG_88, a * u);
+  } else texto(PAPEL(SECTION), i18n(pesN ? "Digite um nome, ou comece por quem fez o que você já viu." : "Digite pelo menos 3 letras."), 96, 146 + dy, 1400, NV_C_GLASS_FG_88, a * u);
   u = ui_chega(1, &dy);
   for (int i = 0; i < 28; i++) {
     GfxRect r = r_letra(i);
@@ -583,7 +583,7 @@ static void pagina_pessoas(float a) {
   if (tem) snprintf(s, sizeof s, i18n("%d de %d vistos"), ci.vistos, ci.total);
   else snprintf(s, sizeof s, "%s", p->tmdb ? i18n(ci.estado == CACA_ERRO ? "Sem conexão" : "Carregando filmografia…") : p->nome);
   texto(PAPEL(TITLE), s, 208, 704 + dy, 800, PRI, a * u);
-  texto(PAPEL(BODY_L), i18n(cheia ? "Limite de jornadas atingido" : ativa >= 0 ? "OK abre a jornada" : "OK começa a jornada"), 208, 744 + dy, 800, SEC, a * u);
+  texto(PAPEL(BODY_L), i18n(cheia ? "Limite de jornadas atingido" : ativa >= 0 ? "Abrir jornada" : "Começar jornada"), 208, 744 + dy, 800, SEC, a * u);
   for (int i = 0; i < 4; i++) {
     int id = B_PAPEL_DIR + i, sel = PES_TIPO[i] == tipo;
     GfxRect r = r_papel(i);
@@ -649,7 +649,7 @@ static int ui_montar(Item *it) {
     char q[16];
     for (int i = 0; i < nSug; i++) poe(it, &n, B_SUG0 + i, r_comecar(i));
     snprintf(q, sizeof q, "%d", caca_n_trilhas());
-    float w = ui_botao_w(i18n("Encontrar uma pessoa"), "");
+    float w = ui_botao_w(i18n("Buscar pessoas"), "");
     poe(it, &n, B_JOR_CACAR, (GfxRect){96, 918, w, 64});
     poe(it, &n, B_JOR_NOVA, (GfxRect){110 + w, 918, ui_botao_w(i18n("Todas as jornadas"), q), 64});
   }
@@ -805,7 +805,7 @@ static void ui_desenhar(float a) {
   for (int i = 0; i < n; i++) {
     GfxRect r = it[i].r;
     r.y += dy;
-    if (it[i].id == B_JOR_CACAR) ui_botao(r, it[i].id, i18n("Encontrar uma pessoa"), "aj_search", "", a * u);
+    if (it[i].id == B_JOR_CACAR) ui_botao(r, it[i].id, i18n("Buscar pessoas"), "aj_search", "", a * u);
     if (it[i].id == B_JOR_NOVA) ui_botao(r, it[i].id, i18n("Todas as jornadas"), "aj_layout-grid", q, a * u);
   }
 }

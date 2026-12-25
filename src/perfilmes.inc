@@ -250,7 +250,7 @@ static void pmMes(Uint32 agora, float a) {
   int erroB = errosBloqueantesEstado(estado), velho = estado == PERFIL_ESTADO_STALE;
   if (erroB || velho) {
     if (velho) formatarTempoAtras(syncEpochAtivo, s, sizeof s);
-    else snprintf(s, sizeof s, "%s", erro[0] ? i18n(erro) : i18n("Não foi possível carregar"));
+    else snprintf(s, sizeof s, "%s", erro[0] ? i18n(erro) : i18n("Não foi possível carregar seu Perfil"));
     gfx_icone((GfxRect){ x, 312.0f + dy, 28.0f, 28.0f }, "aj_cloud-off", GFX_TOK_RGB(NV_C_STATUS_YELLOW), a * u);
     x += 44.0f + escreverTokBruta(papelTitle(), s, NV_C_GLASS_FG_88, x + 44.0f, 308.0f + dy, 1000.0f, a * u) + 24.0f;
     const char *rot = i18n("Tentar de novo");
@@ -388,11 +388,10 @@ static void pmCartoes(float a) {
           GfxRect pr = { r.x + r.w - 372.0f + 116.0f * (float)k + (100.0f - pw) * .5f, r.y + (r.h - pw * 1.5f) * .5f, pw, pw * 1.5f };
           fita_cartaz(pr, pmPoster(&fl, mh, sizeof mh), fl.visto ? 1 : aberto_ ? .8f : .4f, .4f, ka);
         }
-      } else snprintf(s, sizeof s, "%s", i18n("Uma saga, um diretor, um compositor"));
+      } else snprintf(s, sizeof s, "%s", i18n("Coleções e sagas"));
     } else if (i == 1) {
       snprintf(tit, sizeof tit, "%s", i18n("Cristais"));
-      if (PM.nCristais) snprintf(s, sizeof s, i18n("%d de %d"), PM.nCristais, 18);
-      else snprintf(s, sizeof s, "%s", i18n("O primeiro vem com uma jornada"));
+      snprintf(s, sizeof s, i18n("%d de %d"), PM.nCristais, 18);
       if (!vazio) {
         int q = PM.nivel[2] ? 3 : PM.nivel[1] ? 2 : 1;
         for (int k = 0; k < q; k++)
@@ -400,12 +399,12 @@ static void pmCartoes(float a) {
       }
     } else if (vazio) {
       snprintf(tit, sizeof tit, "%s", i18n("Adicionar amigo"));
-      snprintf(s, sizeof s, "%s", i18n("Veja o que eles assistiram"));
+      snprintf(s, sizeof s, "%s", i18n("Indicações aparecem aqui"));
     } else {
       int q = 0;
       float px = r.x + 32.0f;
-      snprintf(tit, sizeof tit, "%s", i18n("Encontrar uma pessoa"));
-      snprintf(s, sizeof s, "%s", i18n("Direção, música, fotografia"));
+      snprintf(tit, sizeof tit, "%s", i18n("Buscar pessoas"));
+      snprintf(s, sizeof s, "%s · %s · %s", i18n("Diretor"), i18n("Música"), i18n("Fotografia"));
       for (int k = 0; k < caca_n() && q < 4; k++) {
         CacaInfo c2;
         if (!caca_info(k, &c2) || !caca_tipo_pessoa(c2.tipo) || !c2.foto[0]) continue;
@@ -564,7 +563,7 @@ static void pmSobre(float a) {
     if (maxV == 1) snprintf(apoio, sizeof apoio, i18n("Seu pico é %s por volta de %s (1 sessão)"), i18n(DIAS_C[d]), hs);
     else snprintf(apoio, sizeof apoio, i18n("Seu pico é %s por volta de %s (%d sessões)"), i18n(DIAS_C[d]), hs, maxV);
   } else {
-    snprintf(frase, sizeof frase, "%s", i18n("Ainda sem um horário seu"));
+    snprintf(frase, sizeof frase, "%s", i18n("Horários das sessões"));
     snprintf(apoio, sizeof apoio, "%s", i18n("Sem horários confirmados neste recorte ainda."));
   }
   pmTitulo(i18n("Sobre você"), frase, apoio, a);
@@ -732,8 +731,8 @@ static void pmAmigosTela(float a) {
     snprintf(frase, sizeof frase, "%s · %s", am->nome, am->tit[0].titulo);
     socialvis_status(&am->tit[0], apoio, sizeof apoio);
   } else if (am) { snprintf(frase, sizeof frase, "%s", am->nome); snprintf(apoio, sizeof apoio, "%s", i18n("Nada por aqui ainda")); }
-  else if (n) { snprintf(frase, sizeof frase, "%s", i18n("Adicionar amigo")); snprintf(apoio, sizeof apoio, "%s", i18n("Veja o que eles assistiram")); }
-  else { snprintf(frase, sizeof frase, "%s", i18n("Nenhum amigo ainda")); snprintf(apoio, sizeof apoio, "%s", i18n("Veja o que eles assistiram")); }
+  else if (n) { snprintf(frase, sizeof frase, "%s", i18n("Adicionar amigo")); snprintf(apoio, sizeof apoio, "%s", i18n("Indicações aparecem aqui")); }
+  else { snprintf(frase, sizeof frase, "%s", i18n("Nenhum amigo ainda")); snprintf(apoio, sizeof apoio, "%s", i18n("Indicações aparecem aqui")); }
   pmTitulo(i18n("Amigos"), frase, apoio, a);
   for (int i = 0; i <= n; i++) {
     const SvAmigo *p = i < n ? socialvis_amigo(i) : NULL;
@@ -759,7 +758,7 @@ static void pmAmigosTela(float a) {
     escreverTokBruta(papelBody(), st, NV_C_GLASS_FG_66, cx - w * .5f, 628.0f + dy, passo - 20.0f, a * u);
     alvoHub(r.x, r.y, d, d + 80.0f, NULL, ptrPmAmigo, i, 0);
   }
-  static const char *const R[3] = { "Assistir juntos", "Pedidos e pessoas", "Quem pode me achar" };
+  static const char *const R[3] = { "Assistir juntos agora", "Pedidos", "Quem pode te encontrar" };
   static const char *const I[3] = { "aj_users", "aj_user-plus", "aj_eye" };
   float x = PF_PAGE_X;
   u = pmChega(4, &dy);

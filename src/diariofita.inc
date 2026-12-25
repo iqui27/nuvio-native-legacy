@@ -151,7 +151,7 @@ static float dfChipLarg(int id, char *num, size_t tam) {
 static void dfBotao(int i, const DiarioEntrada *e, const char **rot, const char **ico) {
   int dorme = e->dormiuSeg > 0 && (e->flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS));
   if (i == BT_VER) { *rot = i18n(dorme ? "Retomar de onde dormiu" : "Assistir de novo"); *ico = "aj_play"; }
-  else if (i == BT_NOTA) { *rot = i18n(e->nota10 ? "Mudar a nota" : "Avaliar"); *ico = "aj_star"; }
+  else if (i == BT_NOTA) { *rot = i18n(e->nota10 ? "Nota e tags" : "Avaliar"); *ico = "aj_star"; }
   else if (i == BT_DETALHES) { *rot = i18n("Detalhes"); *ico = "aj_info"; }
   else { *rot = i18n("Opções"); *ico = "aj_ellipsis"; }
 }
@@ -405,7 +405,7 @@ static void dfTexto(float a) {
   if (dur[0]) cx += escreverTokBruta(papelBodyL(), dur, NV_C_GLASS_FG_88, cx, y, 400.0f, a) + 20.0f;
   if (t->nota) {
     gfx_icone((GfxRect){ cx, y + 1.0f, 24.0f, 24.0f }, "aj_star", GFX_TOK_RGB(NV_C_STATUS_YELLOW), a);
-    snprintf(s, sizeof s, i18n("Sua nota: %d"), t->nota);
+    snprintf(s, sizeof s, "%s: %d", i18n("Sua nota"), t->nota);
     cx += 34.0f + escreverTokBruta(papelBodyL(), s, NV_C_STATUS_YELLOW, cx + 34.0f, y, 400.0f, a) + 20.0f;
   }
   if (t->flags & DIARIO_F_CORACAO) gfx_icone((GfxRect){ cx, y + 1.0f, 24.0f, 24.0f }, "aj_heart", GFX_TOK_RGB(NV_C_STATUS_RED), a);
@@ -481,7 +481,7 @@ static void dfVazioDesenhar(float a, int ptr) {
   float x = FITA_X;
   if (noMesAtual()) dataDeEpoch(agoraParede(), NULL, NULL, &hoje);
   escreverTokBruta(F00_TXT(METRIC), i18n(MESES[S.mes - 1]), NV_C_GLASS_FG, x - 4.0f, 158.0f, 1500.0f, a);
-  escreverTokBruta(papelTitle(), i18n(nada ? "Filmes e episódios assistidos aparecem aqui automaticamente." : "Nada visto neste mês."),
+  escreverTokBruta(papelTitle(), i18n(nada ? "Filmes e episódios assistidos aparecem aqui automaticamente." : "Nenhum filme ou episódio registrado neste mês."),
                    NV_C_GLASS_FG_88, x, 282.0f, 1500.0f, a);
   float vao = 12.0f, w = (FITA_W - vao * (float)(D.f.dias - 1)) / (float)D.f.dias;
   for (int d = 1; d <= D.f.dias; d++, x += w + vao) {
@@ -492,8 +492,8 @@ static void dfVazioDesenhar(float a, int ptr) {
   x = FITA_X;
   for (int i = 0; i < n; i++) {
     char rot[96];
-    if (ids[i] == 2) snprintf(rot, sizeof rot, "%s", i18n("Adicionar algo que já vi"));
-    else snprintf(rot, sizeof rot, i18n("Ir para %s"), i18n(MESES[D.vizMes[ids[i]] - 1]));
+    if (ids[i] == 2) snprintf(rot, sizeof rot, "%s", i18n("Marcar como assistido"));
+    else snprintf(rot, sizeof rot, "%s", i18n(MESES[D.vizMes[ids[i]] - 1]));
     const char *ico = ids[i] == 0 ? "pl_chevron-left" : ids[i] == 1 ? "pl_chevron-right" : "aj_plus";
     GfxRect r = { x, 560.0f, largChip(rot, ico), DF_BTN_H };
     float f = foco_vivo(&D.vizN, ids[i], focoNaZona(Z_MURAL) && S.focoIdx == i);
@@ -564,7 +564,7 @@ static void dfNota(float v, float a, int ptr) {
   }
   k = dfK(v, 3) * a;
   { int on = (S.folhaEnt.flags & DIARIO_F_CORACAO) != 0;
-    const char *rs = i18n("Salvar"), *rc = i18n(on ? "Nos favoritos" : "Pôr nos favoritos");
+    const char *rs = i18n("Salvar"), *rc = i18n(on ? "Nos favoritos" : "Adicionar aos favoritos");
     GfxRect b0 = { x, 858.0f, largChip(rs, NULL), DF_BTN_H }, b1 = { b0.x + b0.w + 14.0f, 858.0f, largChip(rc, "aj_heart"), DF_BTN_H };
     desenharChip(b0, rs, NULL, foco_vivo(&S.notaLinha, 300, S.notaLinha == 4 && S.notaCol == 0), 0, k);
     desenharChip(b1, rc, "aj_heart", foco_vivo(&S.notaLinha, 301, S.notaLinha == 4 && S.notaCol == 1), 0, k);
@@ -607,7 +607,7 @@ static void dfAcoes(float v, float a, int ptr) {
     else if (id == ACT_DATA) { rot = i18n("Data"); dfData(S.folhaEnt.quando, dsc, sizeof dsc); desc = dsc; }
     else if (id == ACT_NOTA) {
       ico = "aj_star"; rot = i18n("Nota e tags");
-      if (S.folhaEnt.nota10) { snprintf(dsc, sizeof dsc, i18n("Sua nota: %d"), S.folhaEnt.nota10); desc = dsc; }
+      if (S.folhaEnt.nota10) { snprintf(dsc, sizeof dsc, "%s: %d", i18n("Sua nota"), S.folhaEnt.nota10); desc = dsc; }
       else desc = i18n("Sem nota");
     } else if (id == ACT_DETALHES) { ico = "aj_info"; rot = i18n("Detalhes"); }
     else if (apagar) { ico = "aj_trash-2"; rot = i18n("Apagar do Diário"); desc = i18n("Seus cristais ficam"); }
@@ -646,15 +646,15 @@ static void dfSync(float v, float a, int ptr) {
   escreverTokBruta(papelDisplay(), i18n("Sincronização do Diário"), NV_C_GLASS_FG_66, x, 58.0f, 1200.0f, k);
   if (off) snprintf(s, sizeof s, "%s", i18n("Sem conexão"));
   else if (lugares > 1) snprintf(s, sizeof s, i18n("Tudo salvo em %d lugares"), lugares);
-  else if (lugares) snprintf(s, sizeof s, "%s", i18n("Tudo salvo na sua conta"));
-  else snprintf(s, sizeof s, "%s", i18n("Salvo só nesta TV"));
+  else if (lugares) snprintf(s, sizeof s, "%s", ligado[0] && !err[0] ? msg[0] : i18n("Conectado"));
+  else snprintf(s, sizeof s, "%s", i18n("Só nesta TV"));
   escreverTokBruta(F00_TXT(HERO), s, NV_C_GLASS_FG, x, 124.0f, 1500.0f, k);
-  snprintf(s, sizeof s, i18n("%d registros"), diario_n(0));
+  s[0] = 0;
   if (st.ultimaSync > 0) {
     char hora[16];
     hora_tela_t(hora, sizeof hora, (time_t)st.ultimaSync);
     if (agoraParede() - st.ultimaSync < 20 * 3600)
-      { snprintf(s + strlen(s), sizeof s - strlen(s), " · "); snprintf(s + strlen(s), sizeof s - strlen(s), i18n("Última sincronização hoje às %s"), hora); }
+      { snprintf(s, sizeof s, i18n("Última sincronização hoje às %s"), hora); }
   }
   escreverTokBruta(papelTitle(), s, NV_C_GLASS_FG_66, x, 200.0f, 1300.0f, k);
 
