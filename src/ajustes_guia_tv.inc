@@ -493,7 +493,8 @@ static int gtFalar(void) { return teclado_voz_disponivel(); }
 static int gtAcoes(void) { return gtFalar() + celb_digitar_disponivel(); }
 static void gtDigitar(int modo) {   // 0 letras, 1 voz, 2 celular
   gtB.digita = 1;
-  teclado_abrir_com("Buscar no guia", "Digite o nome de um recurso", 40, NULL, gtB.txt);
+  teclado_abrir_com("Buscar no guia", "Digite o nome de um recurso", 40, AF_ALFA_FRASE, gtB.txt);
+  teclado_aceitar_utf8(1);
   teclado_permitir_vazio(1);
   if (modo == 1) teclado_voz_abrir();
   else if (modo == 2) teclado_celular_abrir();

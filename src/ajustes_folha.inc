@@ -171,9 +171,11 @@ static void afBuscaRodar(void) {
 }
 static void afBuscaAbrir(void) { afBTxt[0] = 0; afBFoco = 0; afBDigita = 0; afBuscaRodar(); triUtilAbrir(TRI_U_BUSCA); }
 static void afBuscaVoltar(void) { int f = afBFoco; triUtilAbrir(TRI_U_BUSCA); afBuscaRodar(); afBFoco = f < afBuscaTotal() ? f : 0; }
+#define AF_ALFA_FRASE "abcdefghijklmnopqrstuvwxyz0123456789 ?-"   // com espaco: aqui se escrevem palavras
 static void afBuscaDigitar(int celular) {
   afBDigita = 1;
-  teclado_abrir_com("Buscar ajuste", "Digite o nome de um ajuste", 40, NULL, afBTxt);
+  teclado_abrir_com("Buscar ajuste", "Digite o nome de um ajuste", 40, AF_ALFA_FRASE, afBTxt);
+  teclado_aceitar_utf8(1);
   teclado_permitir_vazio(1);
   if (celular) teclado_celular_abrir();
 }

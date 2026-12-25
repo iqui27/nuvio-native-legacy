@@ -52,7 +52,8 @@ static void seSugerir(int k) {
 }
 static void seDigitar(void) {
   seDigita = 1;
-  teclado_abrir_com("Pergunte ao Sense", "Diga o que você quer mudar ou saber", 120, NULL, seOn ? seFrase : NULL);
+  teclado_abrir_com("Pergunte ao Sense", "Diga o que você quer mudar ou saber", 120, AF_ALFA_FRASE, seOn ? seFrase : NULL);
+  teclado_aceitar_utf8(1);
 }
 static int seTeclado(int r) {
   if (!seDigita || r == TECLADO_NADA) return 0;

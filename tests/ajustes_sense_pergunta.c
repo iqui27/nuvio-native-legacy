@@ -68,7 +68,11 @@ int main(void) {
   triIniciar(); triIlha = TRI_CHIPS; triChip = TRI_C_TOUR; key(SDLK_RETURN);
   assert(tourAberto && tourPerg && !seOn); anda(0.5f);
   key(SDLK_DOWN); assert(!tourPerg && tourFoco == 0); key(SDLK_UP); assert(tourPerg);
-  key(SDLK_RETURN); assert(teclado_aberto() && seDigita); teclado_esquecer(); seDigita = 0; key(SDLK_ESCAPE); teclado_resultado();
+  key(SDLK_RETURN); assert(teclado_aberto() && seDigita && strchr(AF_ALFA_FRASE, ' '));
+  // A frase vem do celular, com espacos e acentos, e vira resposta.
+  valor[AJ_MODO_NOITE] = 0; assert(teclado_campo_receber(teclado_campo_id(), "liga o modo noturno à noite", 1));
+  assert(!teclado_aberto() && afBuscaTeclado(teclado_resultado()) && seOn && !strcmp(seFrase, "liga o modo noturno à noite") && valor[AJ_MODO_NOITE] == 1);
+  anda(1); key(SDLK_ESCAPE); assert(!seOn && tourPerg);
   valor[AJ_MODO_NOITE] = 0; sePerguntar("liga o modo noite"); anda(1);
   assert(seOn && valor[AJ_MODO_NOITE] == 1 && seN > 3 && seFT == SI_DESFAZER);
   for (int i = 0; i < seN; i++) {   // nada fora da pagina, nada em cima de nada
