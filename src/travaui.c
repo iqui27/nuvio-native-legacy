@@ -13,6 +13,8 @@
 // REMOTE-FIRST: setas + OK + Voltar fazem tudo. Uma parada de foco por bloco
 // (Pessoas, Modo, PIN, Botoes). Numeros do controle digitam o PIN; sem eles,
 // setas navegam no teclado S-33 e OK confirma. P-23 mantém o seletor original.
+#include "f07_fita.h"
+#include "f07_social.h"
 #include "travaui.h"
 #include "relogiocap.h"
 #include "trava.h"
@@ -184,46 +186,28 @@ enum { PIN_ALVO_NADA = 0, PIN_ALVO_ASSISTIR, PIN_ALVO_GERENCIAR, PIN_ALVO_DESFAZ
 #define TU_TXT_DISPLAY (TU_TV ? TXT_VOD_40B : TXT_PAPEL_DISPLAY)
 #define TU_TXT_14B     (TU_TV ? TXT_VOD_14B : TXT_G14B)
 
-#define TU_CRIAR_H   825.f
 #define TU_CRIAR_AV  ((float)NV_SP_FLOW00_QR_COLUMNS)
-#define TU_CRIAR_LINHA (TU_CRIAR_AV + NV_SP_BUTTONS * 2)
-#define TU_CRIAR_GRUPO 133.f
-#define TU_CRIAR_MODO 109.f
-#define TU_W        1040.0f      // S-04 (FwrbR): 1040 em (440,72)
-#define TU_X         440.0f
-#define TU_Y          72.0f
 #define TU_PAD        ((float)NV_SP_TV_SAFE)
 #define TU_RAIO       ((float)NV_R_ISLAND)
-#define TU_AV         84.0f
-#define TU_PESSOA_W  144.0f
-#define TU_PESSOA_H  200.0f
-#define TU_PESSOA2_H 112.0f
-#define TU_PESSOA2_GAP 12.0f
-#define TU_AMIGO_H    76.0f
-#define TU_AMIGO_GAP  10.0f
 #define TU_AMIGOS_MAX 12
-#define TU_MODO_H    140.0f
-#define TU_PIN_H      82.0f
-#define TU_NOTA_H     50.0f
 // S-05 Pergunta da trava (T-04 r3, JQG5w): 840x488 em (540,296), raio 36, pad 48.
-#define TU_ESP_W     840.0f
-#define TU_ESP_H     488.0f
-#define TU_ESP_X     ((NV_TELA_W - TU_ESP_W) * .5f)
-#define TU_ESP_Y     ((NV_TELA_H - TU_ESP_H) * .5f)
-#define TU_ESP_BTN_H  60.0f
-#define TU_ESP_BTN_GAP ((float)NV_SP_ICON_LABEL)
+#define TU_ESP_W     780.0f
+#define TU_ESP_H     espAltura()
+static float espAltura(void);
+#define TU_ESP_X     (TU_ILHA_X + TU_ILHA_W - TU_ESP_W)
+#define TU_ESP_Y     TU_ILHA_Y
+#define TU_ESP_BTN_H  64.0f
 // S-32 Desfazer trava: 760 em (580,300).
-#define TU_DES_W     760.0f
+#define TU_DES_W     920.0f
 #define TU_DES_X     ((NV_TELA_W - TU_DES_W) * .5f)
-#define TU_DES_Y     300.0f
-#define TU_DES_H     348.0f
+#define TU_DES_Y     270.0f
+#define TU_DES_H     470.0f
 #define TU_BOTAO_H   ((float)NV_SP_FLOW00_QR_COLUMNS)
 #define TU_PIN_TELA_W 640.0f
 #define TU_PIN_TELA_Y 100.0f
 #define TU_PIN_TELA_H 635.0f
 #define TU_PIN_TECLA  (2.f * NV_SP_COLUMNS)
 #define TU_CAPA_H     108.f
-#define TU_QUADRO_W   (TU_CAPA_H * 16.f / 9.f)
 // A Ilha-relogio em repouso (origem do morph).
 #define TU_ILHA_X   (NV_TELA_W - NV_SP_TV_SAFE - TU_ILHA_W)
 #define TU_ILHA_Y     31.0f
@@ -236,8 +220,6 @@ enum { PIN_ALVO_NADA = 0, PIN_ALVO_ASSISTIR, PIN_ALVO_GERENCIAR, PIN_ALVO_DESFAZ
 #define TU_RED_MS    ((float)NV_MOTION_FADE_REDUCED_MS)
 #define TU_RED_M_MS  (TU_RED_MS * .5f)
 // Pergunta: CTA de foco e tinta (spec cta-focus-base / tinta).
-#define TU_CTA_BASE  NV_C_HOME21_C_F4F5F7FF
-#define TU_CTA_INK   NV_C_GLASS_BG
 #define TU_ILHA_SOLIDA NV_C_ISLAND_SOLID_FILL   // p3-solid-surface (a Ilha no Solido)
 
 typedef struct {
@@ -1251,7 +1233,7 @@ static int licencaStatusEsp(void) {
 
 static int nAcoes(void) {
   if (tela == TU_CRIAR) return 1;              // Travar série. Back cancela.
-  if (tela == TU_GERENCIAR) return 5;          // Salvar, Pausar, Desfazer, Sair, Cancelar
+  if (tela == TU_GERENCIAR) return 4;          // Salvar, Pausar, Desfazer, Sair. Back cancela.
   if (tela == TU_ESPERA) {
     if (espModoF10 || espPedeLicenca) return 3;
     if (!espTemAmigo) return ativoInfantil() ? 2 : 3;  // Assistir mesmo assim, [Gerenciar], Voltar
@@ -1528,6 +1510,11 @@ static void acao(int k) {
 
 static void eventoPin(SDL_Keycode k) {
   if (pinEstado == PIN_CONFERINDO) return;
+  if (pinEstado == PIN_SEM_REDE && !espModoF10) {
+    if (k == SDLK_LEFT || k == SDLK_RIGHT) pinTecla = k == SDLK_RIGHT;
+    else if (teclaOk(k)) { if (pinTecla == 1) fechar(); else conferirPin(); }
+    return;
+  }
   if (pinEstado == PIN_INDISPONIVEL) {
     int membros[TRAVA_MEMBROS];
     if (!membrosComPin(membros, TRAVA_MEMBROS)) return;
@@ -1579,13 +1566,26 @@ static int perfisModalN(void) {
   return n > TRAVA_PERFIS_MAX ? TRAVA_PERFIS_MAX : (n < 0 ? 0 : n);
 }
 
-static int perfisModalCols(int n) { return (tela == TU_CRIAR || n > 6 || nModalAmigos > 0) ? 4 : n; }
-
-static int linhaVisivelModal(int l) {
-  if (l == R_PESSOAS) return perfisModalN() > 0;
-  if (l == R_AMIGOS) return nModalAmigos > 0;
-  if (l == R_PIN) return pinVisivel();
-  return 1;
+// A gente da trava numa fila so: os perfis desta TV (sem o ativo, que entra
+// sempre) e depois os amigos. linha/coluna seguem apontando para cada lista.
+static int genteN(void) {
+  int p = perfisModalN();
+  return (p > 0 ? p - 1 : 0) + nModalAmigos;
+}
+static void genteDe(int g, int *l, int *c) {
+  int p = perfisModalN(), eu = slotDoAtivo();
+  if (p > 0 && g < p - 1) { *l = R_PESSOAS; *c = g + (g >= eu); }
+  else { *l = R_AMIGOS; *c = g - (p > 0 ? p - 1 : 0); }
+}
+static int genteIndice(void) {
+  int p = perfisModalN(), eu = slotDoAtivo();
+  return linha == R_AMIGOS ? coluna + (p > 0 ? p - 1 : 0) : coluna - (coluna > eu);
+}
+static void genteFocar(int g) { genteDe(g, &linha, &coluna); }
+static void genteAjeitar(void) {
+  if (linha != R_PESSOAS && linha != R_AMIGOS) return;
+  if (!genteN()) { linha = R_MODO; coluna = 1; return; }
+  if (linha == R_PESSOAS && (coluna == slotDoAtivo() || coluna >= perfisModalN())) genteFocar(0);
 }
 
 // S-32 "Desfazer trava": 0 Manter (foco inicial) · 1 Desfazer trava.
@@ -1657,7 +1657,7 @@ void travaui_evento(const SDL_Event *e) {
 
 static void eventoReal(const SDL_Event *e) {
   SDL_Keycode k;
-  int n, cols;
+  int n;
   if (!tela || e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   if (pinEstado == PIN_NADA &&
@@ -1686,47 +1686,29 @@ static void eventoReal(const SDL_Event *e) {
     else if (teclaOk(k)) acao(coluna);
     return;
   }
-  n = perfisModalN();
-  cols = perfisModalCols(n);
-  if (k == SDLK_UP) {
-    if (linha == R_PESSOAS && cols > 0 && coluna >= cols) {
-      coluna -= cols;
-      return;
-    }
-    if (linha == R_AMIGOS && coluna >= 4) {
-      coluna -= 4;
-      return;
-    }
-    { int nl = linha;
-      do { nl--; } while (nl >= R_PESSOAS && !linhaVisivelModal(nl));
-      if (nl >= R_PESSOAS) linha = nl; }
-    coluna = linha == R_MODO ? (temAmigoSel() || escModo != TRAVA_JUNTOS ? 1 : 0) : 0;
+  genteAjeitar();
+  if (k == SDLK_UP || k == SDLK_DOWN) {
+    static const int ORDEM[] = { R_PESSOAS, R_MODO, R_PIN, R_ACOES };
+    int o = linha == R_MODO ? 1 : linha == R_PIN ? 2 : linha == R_ACOES ? 3 : 0, d = k == SDLK_UP ? -1 : 1;
+    do o += d; while (o == 2 && !pinVisivel());
+    if (o < 0 || o > 3 || (!o && !genteN())) return;
+    linha = ORDEM[o];
+    if (!o) genteFocar(0);
+    else coluna = linha == R_MODO ? (temAmigoSel() || escModo != TRAVA_JUNTOS ? 1 : 0) : 0;
     return;
   }
-  if (k == SDLK_DOWN) {
-    if (linha == R_PESSOAS && cols > 0 && coluna < cols && coluna + cols < n) {
-      coluna += cols;
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    int d = k == SDLK_LEFT ? -1 : 1;
+    if (linha == R_PESSOAS || linha == R_AMIGOS) {
+      int g = genteIndice() + d;
+      if (g >= 0 && g < genteN()) genteFocar(g);
       return;
     }
-    if (linha == R_PESSOAS && cols > 0 && n > cols && coluna < cols) {
-      coluna = n - 1;
-      return;
-    }
-    if (linha == R_AMIGOS && coluna + 4 < nModalAmigos) {
-      coluna += 4;
-      return;
-    }
-    { int nl = linha;
-      do { nl++; } while (nl <= R_ACOES && !linhaVisivelModal(nl));
-      if (nl <= R_ACOES) linha = nl; }
-    coluna = linha == R_MODO ? (temAmigoSel() || escModo != TRAVA_JUNTOS ? 1 : 0) : 0;
+    if (linha == R_MODO && d < 0 && temAmigoSel()) return;
+    n = linha == R_MODO ? 2 : linha == R_ACOES ? nAcoes() : 1;
+    if (coluna + d >= 0 && coluna + d < n) coluna += d;
     return;
   }
-  n = linha == R_PESSOAS ? n : linha == R_AMIGOS ? nModalAmigos
-    : linha == R_MODO ? 2 : linha == R_ACOES ? nAcoes() : 1;
-  if (tela == TU_CRIAR && linha == R_MODO && temAmigoSel() && k == SDLK_LEFT) return;
-  if (k == SDLK_LEFT && coluna > 0) { coluna--; return; }
-  if (k == SDLK_RIGHT && coluna + 1 < n) { coluna++; return; }
   if (!teclaOk(k)) return;
   switch (linha) {
     case R_PESSOAS:
@@ -1831,7 +1813,7 @@ void travaui_atualizar(float dt, Uint32 agora) {
         assistirMesmoAssim();
       } else fechar();
     } else if (v == 0) { pinEstado = PIN_ERRADO; printf("[trava] PIN recusado\n"); }
-    else if (v == -1) pinEstado = PIN_SEM_REDE;
+    else if (v == -1) { pinEstado = PIN_SEM_REDE; if (!espModoF10) pinTecla = 0; }
   }
   // A posicao do perfil ativo na serie aberta, pelo que o vistoep ja sabe
   // (a leitura do Trakt chega depois de a pagina abrir). Barato a cada 2 s.
@@ -1966,13 +1948,6 @@ static void material(GfxRect p, float raioPx, float a, float mat) {
     } }
 }
 
-// Rotulo de secao do modal: Caption em caixa normal (nada de kicker caixa-alta).
-static void rotuloSecao(const char *s, float x, float y, float a) {
-  txt_desenhar_alpha(txt_linha_corta(TXT_CAPTION, s, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 600.0f),
-                     x, y, GFX_TOK_A(NV_C_GLASS_FG_66) * a);
-}
-
-
 static void acentoRGB(float *r, float *g, float *b) { ajustes_acento(r, g, b); }
 
 static void linhaTrava(TxtEstilo estilo, const char *texto, float x, float cy,
@@ -2024,14 +1999,6 @@ static float acaoTrava(float x, float y, float limite, const char *rot, const ch
   return r.w;
 }
 
-static void selo(float x, float y, const char *rot, float a) {
-  TxtLinha l = txt_linha(TXT_MINI, rot, 245, 199, 77, 255);
-  GfxRect s = { x, y, (float)l.w + 18.0f, 26.0f };
-  gfx_cor(s, .5f, .961f, .780f, .302f, .14f * a);
-  gfx_anel(s, .5f, 1.5f, .961f, .780f, .302f, .55f * a);
-  txt_desenhar_alpha(l, x + 9.0f, y + (26.0f - (float)l.h) * .5f, a);
-}
-
 // A posicao conhecida do perfil nesta serie (das travas que a TV ja tem).
 static int posicaoConhecida(int perfil, int *t, int *e) {
   int i, k, achou = 0;
@@ -2053,195 +2020,6 @@ static int posicaoConhecida(int perfil, int *t, int *e) {
     achou = 1;
   }
   return achou;
-}
-
-static void textoSubPessoa(int indice, int eu, char *sub, size_t tam) {
-  int t, e;
-  sub[0] = 0;
-  if (eu) snprintf(sub, tam, "%s", i18n("Você"));
-  if (posicaoConhecida(indice, &t, &e)) {
-    char ep[24];
-    if (t > 0) trava_ep_texto(t, e, ep, sizeof ep);
-    else snprintf(ep, sizeof ep, "%s", i18n("não começou"));
-    if (eu && t > 0) { size_t L = strlen(sub); snprintf(sub + L, tam - L, " · %s", ep); }
-    else if (!eu) snprintf(sub, tam, "%s", ep);
-  }
-}
-
-static float alturaPessoas(int n) {
-  if (n <= 0) return 0.0f;
-  if (nModalAmigos > 0) {
-    int rows = (n + 3) / 4;
-    return (float)rows * TU_PESSOA2_H + (float)(rows - 1) * TU_PESSOA2_GAP;
-  }
-  return n > 6 ? (2.0f * TU_PESSOA2_H + TU_PESSOA2_GAP) : TU_PESSOA_H;
-}
-
-static float alturaAmigos(int n) {
-  int rows;
-  if (n <= 0) return 0.0f;
-  rows = (n + 3) / 4;
-  return (float)rows * TU_AMIGO_H + (float)(rows - 1) * TU_AMIGO_GAP;
-}
-
-static void rectPessoa(int n, int slot, float lx, float ly, float iw, GfxRect *out, int *compacto) {
-  if (n <= 6 && nModalAmigos == 0) {
-    *compacto = 0;
-    *out = (GfxRect){ lx + (float)slot * (TU_PESSOA_W + 12.0f), ly, TU_PESSOA_W, TU_PESSOA_H };
-  } else {
-    float cw = (iw - 3.0f * TU_PESSOA2_GAP) * 0.25f;
-    int r = slot / 4, c = slot % 4;
-    *compacto = 1;
-    *out = (GfxRect){ lx + (float)c * (cw + TU_PESSOA2_GAP),
-                      ly + (float)r * (TU_PESSOA2_H + TU_PESSOA2_GAP),
-                      cw, TU_PESSOA2_H };
-  }
-}
-
-static void rectAmigo(int slot, float lx, float ly, float iw, GfxRect *out) {
-  float cw = (iw - 3.0f * TU_AMIGO_GAP) * 0.25f;
-  int r = slot / 4, c = slot % 4;
-  *out = (GfxRect){ lx + (float)c * (cw + TU_AMIGO_GAP),
-                    ly + (float)r * (TU_AMIGO_H + TU_AMIGO_GAP),
-                    cw, TU_AMIGO_H };
-}
-
-static char selAnim[2];   // quem esta marcado (perfis, amigos)
-static void desenhaPessoa(GfxRect fundo, int compacto, int slot, float a) {
-  const TravaPerfil *p = trava_perfil(slot);
-  float f = focoAnim[R_PESSOAS][slot < 16 ? slot : 15];
-  int eu = p && p->indice == trava_perfil_ativo();
-  char sub[48];
-  float ar, ag, ab;
-  if (!p) return;
-  float on = foco_vivo(&selAnim[0], slot, sel[slot]);
-  acentoRGB(&ar, &ag, &ab);
-  plrui_linha_foco(fundo, 22.0f, f * a);
-  textoSubPessoa(p->indice, eu, sub, sizeof sub);
-  if (compacto) {
-    float avD = 68.0f;
-    GfxRect av = { fundo.x + 12.0f, fundo.y + (fundo.h - avD) * .5f, avD, avD };
-    float tx = av.x + avD + 14.0f, tw = fundo.x + fundo.w - 10.0f - tx;
-    rostoPerfil(av, p->indice, anim_mistura(.55f, 1.0f, on) * a);
-    if (on > .005f) {
-      gfx_anel_fora(av, .5f, 3.0f, 2.5f, ar, ag, ab, a * on);
-      { GfxRect ck = { av.x + avD - 22.0f, av.y + avD - 22.0f, 24.0f, 24.0f };
-        gfx_cor(ck, .5f, ar, ag, ab, a * on);
-        { float k = plrui_tinta() / 255.0f;
-          gfx_icone((GfxRect){ ck.x + 5.0f, ck.y + 5.0f, 14.0f, 14.0f }, "aj_check", k, k, k, a * on); } }
-    }
-    txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, p->nome, 243, 242, 239, 255, tw),
-                       tx, fundo.y + 14.0f, anim_mistura(.66f + .34f * f, 1.0f, on) * a);
-    if (sub[0])
-      txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, sub, 243, 242, 239, 255, tw),
-                         tx, fundo.y + 46.0f, .62f * a);
-    if (!p->temPin && !temAmigoSel()) selo(tx, fundo.y + fundo.h - 34.0f, "SEM PIN", a);
-    return;
-  }
-  { GfxRect av = { fundo.x + (TU_PESSOA_W - TU_AV) * .5f, fundo.y + 14.0f, TU_AV, TU_AV };
-    rostoPerfil(av, p->indice, anim_mistura(.55f, 1.0f, on) * a);
-    if (on > .005f) {
-      gfx_anel_fora(av, .5f, 4.0f, 3.0f, ar, ag, ab, a * on);
-      { GfxRect ck = { av.x + TU_AV - 26.0f, av.y + TU_AV - 26.0f, 30.0f, 30.0f };
-        gfx_cor(ck, .5f, ar, ag, ab, a * on);
-        { float k = plrui_tinta() / 255.0f;
-          gfx_icone((GfxRect){ ck.x + 6.0f, ck.y + 6.0f, 18.0f, 18.0f }, "aj_check", k, k, k, a * on); } }
-    }
-    { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, p->nome, 243, 242, 239, 255, TU_PESSOA_W - 16.0f);
-      txt_desenhar_alpha(l, fundo.x + (TU_PESSOA_W - (float)l.w) * .5f, av.y + TU_AV + 12.0f,
-                         anim_mistura(.66f + .34f * f, 1.0f, on) * a); }
-    if (sub[0]) {
-      TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, sub, 243, 242, 239, 255, TU_PESSOA_W - 12.0f);
-      txt_desenhar_alpha(l, fundo.x + (TU_PESSOA_W - (float)l.w) * .5f, av.y + TU_AV + 44.0f, .62f * a);
-    }
-    if (!p->temPin) {
-      float w = (float)txt_largura(TXT_MINI, i18n("SEM PIN")) + 18.0f;
-      selo(fundo.x + (TU_PESSOA_W - w) * .5f, fundo.y + TU_PESSOA_H - 34.0f, "SEM PIN", a);
-    } }
-}
-
-static void desenhaAmigoModal(GfxRect fundo, int slot, float a) {
-  const TuAmigo *am = &modalAmigos[slot];
-  float f = focoAnim[R_AMIGOS][slot < 16 ? slot : 15];
-  float ar, ag, ab, avD = 48.0f;
-  GfxRect av = { fundo.x + 12.0f, fundo.y + (fundo.h - avD) * .5f, avD, avD };
-  float tx = av.x + avD + 12.0f, tw = fundo.x + fundo.w - 10.0f - tx;
-  const char *sub = am->convidado ? "Convidado" : am->agora ? "Assistindo" : "Outra casa";
-  float on = foco_vivo(&selAnim[1], slot, selAmigos[slot]);
-  acentoRGB(&ar, &ag, &ab);
-  tuCorTok(fundo, 28.0f / TU_AMIGO_H,
-           ajustes_vidro() ? tuMisturaPlaca(NV_C_GLASS_SEG, NV_C_GLASS_SEG_ON, on)
-                           : tuMisturaPlaca(NV_C_SOLID_SEG, NV_C_SOLID_SEG_ON, on), a);
-  plrui_linha_foco(fundo, 28.0f, f * a);
-  rec_avatar_estilo(av, am->avatar, am->nome, am->id, anim_mistura(.62f, 1.0f, on) * a, TXT_ILHA_INICIAL);
-  if (on > .005f) {
-    gfx_anel_fora(av, .5f, 3.0f, 2.5f, ar, ag, ab, a * on);
-    { GfxRect ck = { av.x + avD - 18.0f, av.y + avD - 18.0f, 20.0f, 20.0f };
-      gfx_cor(ck, .5f, ar, ag, ab, a * on);
-      { float k = plrui_tinta() / 255.0f;
-        gfx_icone((GfxRect){ ck.x + 4.0f, ck.y + 4.0f, 12.0f, 12.0f }, "aj_check", k, k, k, a * on); } }
-  }
-  txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, am->nome, 243, 242, 239, 255, tw),
-                     tx, fundo.y + 14.0f, anim_mistura(.72f + .28f * f, 1.0f, on) * a);
-  txt_desenhar_alpha(txt_linha_corta(TXT_MINI, sub, 243, 242, 239, 255, tw),
-                     tx, fundo.y + 42.0f, (am->agora ? .82f : .56f) * a);
-}
-
-static void desenhaModo(float x, float y, float w, int qual, float a) {
-  float f = focoAnim[R_MODO][qual];
-  int bloqueado = qual == 0 && temAmigoSel();
-  int escolhido = !bloqueado && (qual == 0) == (escModo == TRAVA_JUNTOS);
-  GfxRect r = { x, y, w, TU_MODO_H };
-  float ar, ag, ab, op = bloqueado ? .40f : 1.0f;
-  const char *nome = qual == 0 ? "Assistir Juntos" : "Sem passar na frente";
-  const char *txt = qual == 0
-    ? (bloqueado
-       ? "Com amigos de outra casa, o modo é Sem passar na frente."
-       : "Mesma TV · marca o episódio como visto para todos.")
-    : "Cada um no seu perfil · quem está à frente espera os outros.";
-  static char dono;
-  float on = foco_vivo(&dono, qual, escolhido);
-  acentoRGB(&ar, &ag, &ab);
-  // Selecao = placa seg-on (sem contorno); o foco e a superficie mais clara.
-  tuCorTok(r, 28.0f / TU_MODO_H,
-           ajustes_vidro() ? tuMisturaPlaca(NV_C_GLASS_SEG, NV_C_GLASS_SEG_ON, on)
-                           : tuMisturaPlaca(NV_C_SOLID_SEG, NV_C_SOLID_SEG_ON, on), a * op);
-  plrui_linha_foco(r, 28.0f, f * a * (bloqueado ? .45f : 1.0f));
-  gfx_icone((GfxRect){ x + 24.0f, y + 22.0f, 30.0f, 30.0f }, qual == 0 ? "aj_users" : "aj_lock",
-            anim_mistura(.95f, ar, on), anim_mistura(.95f, ag, on), anim_mistura(.95f, ab, on), a * op);
-  txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, nome, 243, 242, 239, 255, w - 100.0f),
-                     x + 68.0f, y + 22.0f, a * op);
-  txt_bloco_corta(TXT_ILHA_SUB, txt, 243, 242, 239, x + 24.0f, y + 62.0f, w - 48.0f, 25.0f,
-                  (.58f + .2f * f) * a * op, 3);
-}
-
-static void desenhaChave(float x, float y, float w, float a) {
-  float f = focoAnim[R_PIN][0];
-  GfxRect r = { x, y, w, TU_PIN_H };
-  GfxRect trilho = { x + w - 24.0f - 64.0f, y + (TU_PIN_H - 36.0f) * .5f, 64.0f, 36.0f };
-  float ar, ag, ab;
-  acentoRGB(&ar, &ag, &ab);
-  plrui_linha_foco(r, 22.0f, f * a);
-  gfx_icone((GfxRect){ x + 24.0f, y + (TU_PIN_H - 26.0f) * .5f, 26.0f, 26.0f }, "aj_key-round", .95f, .95f, .95f, a);
-  txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, "Pedir PIN para Assistir mesmo assim", 243, 242, 239, 255, w - 200.0f),
-                     x + 66.0f, y + 12.0f, a);
-  txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, "Vale o PIN de qualquer outro membro que tenha PIN.", 243, 242, 239, 255, w - 200.0f),
-                     x + 66.0f, y + 46.0f, .55f * a);
-  static char dono;
-  float on = foco_vivo(&dono, 0, escPin);
-  gfx_cor(trilho, .5f, 1, 1, 1, .16f * a * (1.0f - on));
-  gfx_cor(trilho, .5f, ar, ag, ab, a * on);
-  { float d = 28.0f, cx = anim_mistura(trilho.x + 4.0f, trilho.x + trilho.w - d - 4.0f, on);
-    gfx_cor((GfxRect){ cx, trilho.y + 4.0f, d, d }, .5f, 1, 1, 1, a); }
-}
-
-static void desenhaNotaAmigosPin(float x, float y, float w, float a) {
-  GfxRect r = { x, y, w, TU_NOTA_H };
-  tuCorTok(r, 28.0f / TU_NOTA_H, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, a);
-  gfx_icone((GfxRect){ x + 20.0f, y + (TU_NOTA_H - 22.0f) * .5f, 22.0f, 22.0f }, "aj_send", .85f, .85f, .85f, a);
-  txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, "Com amigos usa Pedir licença na ilha.",
-                                     243, 242, 239, 255, w - 70.0f),
-                     x + 54.0f, y + (TU_NOTA_H - 22.0f) * .5f, .78f * a);
 }
 
 static const char *nomeModalIdx(void *ctx, int i) {
@@ -2288,18 +2066,15 @@ static const char *rotuloAcao(int k) {
   if (tela == TU_CRIAR) return i18n("Travar série");
   if (tela == TU_GERENCIAR) {
     const Trava *t = trava_por_id(idTrava);
-    if (k == 0) return "Salvar";
-    if (k == 1) return t && t->pausada ? "Retomar" : "Pausar";
-    if (k == 2) return confirmarApagar ? "OK de novo desfaz" : "Desfazer trava";
-    if (k == 3) return "Sair desta trava";
-    return "Cancelar";
+    static const char *const R[] = { "Salvar", "Pausar", "Desfazer trava", "Sair desta trava" };
+    return i18n(k == 1 && t && t->pausada ? "Retomar" : R[k & 3]);
   }
   if (espPedeLicenca) {
     static char pedir[192];
     if (k == 0) {
       const Trava *tv = trava_por_id(idTrava);
       if (estadoVisualLicenca(tv, trava_membro_do_perfil(tv, trava_perfil_ativo())))
-        return i18n("Voltar");
+        return i18n("Ver outra coisa");
       if (!espN) return i18n("Pedir licença");
       snprintf(pedir, sizeof pedir, i18n("Pedir licença a %s"), nomeDoPerfil(espQuem[0]));
       return pedir;
@@ -2309,7 +2084,7 @@ static const char *rotuloAcao(int k) {
   if (!espTemAmigo) {
     if (k == 0) return i18n("Assistir mesmo assim");
     if (k == 1 && !ativoInfantil()) return i18n("Gerenciar trava");
-    return i18n("Voltar");
+    return i18n("Ver outra coisa");
   }
   { int lic = licencaStatusEsp();
     int temOnline = amigosOnlineEspN(NULL, 0) > 0;
@@ -2317,7 +2092,7 @@ static const char *rotuloAcao(int k) {
     if (k == idxBtn++) return lic == 1 ? i18n("Assistir mesmo assim") : i18n("Pedir licença");
     if (temOnline && k == idxBtn++) return i18n("Assistir juntos agora");
     if (!ativoInfantil() && k == idxBtn++) return i18n("Gerenciar trava");
-    return i18n("Voltar"); }
+    return i18n("Ver outra coisa"); }
 }
 static const char *iconeAcao(int k) {
   if (tela == TU_CRIAR) return k == 0 ? "aj_lock" : NULL;
@@ -2329,30 +2104,23 @@ static const char *iconeAcao(int k) {
     if (k == 3) return "aj_log-out";
     return NULL;
   }
+  if (espPedeLicenca) {
+    const Trava *tv = trava_por_id(idTrava);
+    if (k == 0) return estadoVisualLicenca(tv, trava_membro_do_perfil(tv, trava_perfil_ativo())) ? "aj_shuffle" : "aj_message-circle";
+    return k == 1 ? espComPin ? "aj_key-round" : "aj_play" : "aj_log-out";
+  }
   if (!espTemAmigo) {
     if (k == 0) return espComPin ? "aj_key-round" : "aj_play";
     if (k == 1 && !ativoInfantil()) return "aj_settings-2";
-    return NULL;
+    return "aj_shuffle";
   }
   { int lic = licencaStatusEsp();
     int temOnline = amigosOnlineEspN(NULL, 0) > 0;
     int idxBtn = 0;
-    if (k == idxBtn++) return lic == 1 ? "aj_play" : "aj_send";
+    if (k == idxBtn++) return lic == 1 ? "aj_play" : "aj_message-circle";
     if (temOnline && k == idxBtn++) return "aj_users";
     if (!ativoInfantil() && k == idxBtn++) return "aj_settings-2";
-    return NULL; }
-}
-
-static float desenhaAcoes(float x, float y, float a, int ptr) {
-  int k, n = nAcoes();
-  for (k = 0; k < n; k++) {
-    static char dono;
-    float bw = plrui_botao(x, y, rotuloAcao(k), iconeAcao(k),
-                           foco_vivo(&dono, k, linha == R_ACOES && coluna == k), a);
-    if (ptr) ponteiro_alvo(x, y, bw, 60.0f, ptrModalAlvo, NULL, R_ACOES, k);
-    x += bw + 12.0f;
-  }
-  return x;
+    return "aj_shuffle"; }
 }
 
 static void desenhaPinCaixa(float bx, float ry, float lu, float a, int ptr, Uint32 agora) {
@@ -2389,154 +2157,6 @@ static void desenhaPinCaixa(float bx, float ry, float lu, float a, int ptr, Uint
 }
 
 static int folhaSaindo;   // desenhando a folha que sai: sem alvos
-// O ponteiro usa pixels da tela antes de gfx_transformar. A mesma âncora
-// e escala da folha levam cada alvo ao retângulo que o usuário vê.
-typedef struct { float cx, cy, escala; int ativa; } TuFolha;
-static void alvoCriacao(TuFolha f, GfxRect r, int l, int c) {
-  if (!f.ativa) return;
-  ponteiro_alvo(f.cx + (r.x - f.cx) * f.escala, f.cy + (r.y - f.cy) * f.escala,
-                r.w * f.escala, r.h * f.escala, l < 0 ? NULL : ptrModalAlvo, NULL, l, c);
-}
-
-// S-04. O recorte da fileira acompanha o mesmo grupo de quatro que o
-// controle percorre em cima/baixo. A largura de cada pílula vem dos dados.
-static void grupoCriacaoPag(int l, int inicio, float x, float y, float w, float a, TuFolha f) {
-  int amigos = l == R_AMIGOS;
-  int n = amigos ? nModalAmigos : perfisModalN();
-  int fim = inicio + 4 < n ? inicio + 4 : n, viva = inicio == (linha == l ? coluna / 4 * 4 : 0);
-  if (fim <= inicio) return;
-  float gap = NV_SP_IN_BADGE;
-  float limite = (w - (fim - inicio - 1) * gap) / (fim - inicio);
-  const char *grupo = amigos ? i18n("Amigos") : i18n("Nesta TV");
-  char pagina[128];
-  if (n > 4) {
-    snprintf(pagina, sizeof pagina, "%s · %d/%d", grupo, inicio / 4 + 1, (n + 3) / 4);
-    grupo = pagina;
-  }
-  linhaTrava(TU_TXT_CAPTION, grupo, x, y + NV_SP_FLOW00_CAPTION, w, NV_C_GLASS_FG_66, a);
-  y += TU_CRIAR_GRUPO - TU_CRIAR_LINHA - NV_SP_BLOCKS;
-  for (int i = inicio; i < fim; i++) {
-    float marcado = foco_vivo(&selAnim[amigos], i, amigos ? selAmigos[i] : sel[i]);
-    const TravaPerfil *p = amigos ? NULL : trava_perfil(i);
-    const TuAmigo *am = amigos ? &modalAmigos[i] : NULL;
-    const char *nome = amigos ? am->nome : p->indice == trava_perfil_ativo() ? i18n("Você") : p->nome;
-    char meta[256], ep[64];
-    int t, e;
-    if (amigos) { t = am->t; e = am->e; }
-    else posicaoConhecida(p->indice, &t, &e);
-    if (t && e) snprintf(ep, sizeof ep, i18n("T%d · E%d"), t, e);
-    else snprintf(ep, sizeof ep, "%s", i18n("não começou"));
-    if (amigos) {
-      if (t && e) snprintf(meta, sizeof meta, "%s · %s", i18n("outra casa"), ep);
-      else snprintf(meta, sizeof meta, "%s", i18n("outra casa"));
-    } else if (p->temPin) snprintf(meta, sizeof meta, "%s", ep);
-    else snprintf(meta, sizeof meta, "%s · %s", ep, i18n("sem PIN"));
-
-    float pad = NV_SP_BUTTONS, d = TU_CRIAR_AV, visto = NV_SP_FLOW00_COMPACT;
-    float dx = 2 * pad + d;
-    float fixo = dx + NV_SP_FLOW00_COMPACT + (visto + pad) * marcado;
-    float texto = fmaxf(txt_largura(TU_TXT_BODY_L, nome), txt_largura(TU_TXT_CAPTION, meta));
-    float largura = fminf(texto + fixo, limite);
-    GfxRect r = {x, y, largura, TU_CRIAR_LINHA};
-    unsigned cor = tuMisturaPlaca(ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP,
-                                  ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_ROW_FOCUS, marcado);
-    tuCorTok(r, .5f, cor, a);
-    if (viva) alvoCriacao(f, r, l, i);
-    // No próprio quadro do OK o anel já pertence à folha, mesmo com alfa zero.
-    if (f.ativa && focoAnim[l][i] > .01f) plrui_linha_foco(r, r.h * .5f, focoAnim[l][i] * (viva ? 1.f : a));
-    GfxRect av = {x + pad, y + pad, d, d};
-    if (!amigos) rostoPerfil(av, p->indice, a);
-    else {
-      static const unsigned paleta[] = {NV_C_PROFILE_2, NV_C_CORAL, NV_C_PROFILE_3, NV_C_PROFILE_5, NV_C_PROFILE_4};
-      pessoas_avatar(av, am->avatar, nome, paleta[i % (sizeof paleta / sizeof *paleta)], TU_TXT_BODY_L, a);
-    }
-    float cy = y + r.h * .5f;
-    linhaTrava(TU_TXT_BODY_L, nome, x + dx, cy - NV_SP_BUTTONS, largura - fixo, NV_C_GLASS_FG, a);
-    linhaTrava(TU_TXT_CAPTION, meta, x + dx, cy + NV_SP_FLOW00_HINT, largura - fixo, NV_C_GLASS_FG_66, a);
-    if (marcado > .005f) gfx_icone((GfxRect){x + largura - visto - NV_SP_FLOW00_COMPACT, cy - visto * .5f, visto, visto},
-                           "aj_check", GFX_TOK_RGB(NV_C_GLASS_FG), a * marcado);
-    x += largura + gap;
-  }
-}
-// Passar para outros quatro funde os dois grupos no lugar: o que sai some em
-// 80 ms e o outro espera 40, para os nomes nao se lerem um sobre o outro.
-static void grupoCriacao(int l, float x, float y, float w, float a, TuFolha f) {
-  static struct { int de, para; float ms; unsigned q; } g[2];
-  int k = l == R_AMIGOS, atual = linha == l ? coluna / 4 : 0;
-  if (g[k].q != anim_quadro_id) {
-    int nova = anim_quadro_id - g[k].q > FOCO_VIVO_VAO || anim_politica_reduzida || anim_dt_quadro <= 0.f;
-    if (nova) g[k].ms = 1e3f;
-    else if (atual != g[k].para) { g[k].de = g[k].para; g[k].ms = 0.f; }
-    g[k].para = atual; g[k].q = anim_quadro_id;
-    g[k].ms += anim_dt_quadro * 1000.f;
-  }
-  if (g[k].ms < 80.f) grupoCriacaoPag(l, g[k].de * 4, x, y, w, a * (1.f - g[k].ms / 80.f), f);
-  float e = anim_suave((g[k].ms - 40.f) / 120.f);
-  if (e > 0.f) grupoCriacaoPag(l, g[k].para * 4, x, y, w, a * e, f);
-}
-
-static void modosCriacao(float x, float y, float w, float a, TuFolha f) {
-  int externa = temAmigoSel();
-  // O modelo suporta Juntos e Separados. Uma seleção externa explica
-  // também por que não é possível assistir sem a regra de espera.
-  int n = externa ? 3 : 2;
-  float gap = NV_SP_IN_BADGE, largura = (w - gap * (n - 1)) / n;
-  linhaTrava(TU_TXT_CAPTION, i18n("Modo"), x, y + NV_SP_FLOW00_CAPTION, w, NV_C_GLASS_FG_66, a);
-  static char dono;
-  y += NV_SP_FLOW00_PANEL - 1.f;
-  for (int i = 0; i < n; i++) {
-    int livre = externa && i == 1, habilitado = !externa || i == n - 1;
-    int valor = i == 0 ? TRAVA_JUNTOS : TRAVA_SEPARADOS;
-    float marcado = foco_vivo(&dono, i, habilitado && escModo == valor);
-    const char *tit = !i ? i18n("Mesma TV") : livre ? i18n("Cada um no seu perfil") : i18n("Sem passar na frente");
-    const char *sub = !i ? i18n("Assistir Juntos marca o episódio para todos") :
-                      livre ? i18n("Cada um assiste no seu ritmo") : i18n("Quem está à frente espera");
-    float pad = NV_SP_FLOW00_COMPACT, texto = largura - 2 * pad;
-    float entrelinha = NV_TXT_CAPTION_SIZE * 1.2f;
-    float h = TU_CRIAR_MODO - (txt_largura(TU_TXT_CAPTION, sub) <= texto ? entrelinha : 0.f);
-    GfxRect r = {x, y, largura, h};
-    float alfa = habilitado ? a : GFX_TOK_A(NV_C_GLASS_FG_38) * a;
-    unsigned cor = tuMisturaPlaca(ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP,
-                                  ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, marcado);
-    tuCorTok(r, NV_R_CONTAINER / r.h, cor, alfa);
-    if (habilitado) {
-      alvoCriacao(f, r, R_MODO, valor);
-      if (focoAnim[R_MODO][valor] > .01f) plrui_linha_foco(r, NV_R_CONTAINER, focoAnim[R_MODO][valor] * a);
-    }
-    float disp = texto - (marcado > .005f ? NV_SP_BUTTONS + pad : 0.f);
-    float cy = y + NV_SP_FLOW00_INSET;
-    linhaTrava(TU_TXT_BODY_L, tit, x + pad, cy, disp, NV_C_GLASS_FG, alfa);
-    if (marcado > .005f) {
-      float sx = x + pad + fminf(txt_largura(TU_TXT_BODY_L, tit), disp) + NV_SP_BUTTONS;
-      gfx_icone((GfxRect){sx, cy - pad * .5f, pad, pad}, "aj_check", GFX_TOK_RGB(NV_C_GLASS_FG), alfa * marcado);
-    }
-    txt_bloco_corta(TU_TXT_CAPTION, sub, GFX_TOK_BYTES(NV_C_GLASS_FG),
-                    x + pad, cy + pad, texto, entrelinha, GFX_TOK_A(NV_C_GLASS_FG_66) * alfa, 2);
-    x += largura + gap;
-  }
-}
-
-static void pinCriacao(float x, float y, float w, float a, TuFolha f) {
-  const char *rotulo = i18n("Pedir PIN para passar na frente");
-  float d = NV_SP_BLOCKS, botao = NV_SP_FLOW00_INSET, pista = botao + NV_SP_FLOW00_COMPACT;
-  float dx = NV_SP_COLUMNS, cy = y + botao * .5f;
-  float texto = fminf(txt_largura(TU_TXT_BODY_L, rotulo), w - dx - NV_SP_ITEMS - pista);
-  GfxRect r = {x + dx + texto + NV_SP_ITEMS, y, pista, botao};
-  gfx_icone((GfxRect){x, cy - d * .5f, d, d}, "aj_key-round", GFX_TOK_RGB(NV_C_GLASS_FG), a);
-  linhaTrava(TU_TXT_BODY_L, rotulo, x + dx, cy, texto, NV_C_GLASS_FG, a);
-  static char dono;
-  float on = foco_vivo(&dono, 0, escPin), red, green, blue;
-  acentoRGB(&red, &green, &blue);
-  tuCorTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_ROW_FOCUS, a * (1.f - on));
-  gfx_cor(r, .5f, red, green, blue, a * on);
-  float cx = anim_mistura(r.x + botao * .5f, r.x + r.w - botao * .5f, on);
-  tuCorTok((GfxRect){cx - d * .5f, cy - d * .5f, d, d}, .5f, NV_C_GLASS_FG, a);
-  if (pinVisivel()) {
-    alvoCriacao(f, (GfxRect){x, y, r.x + r.w - x, botao}, R_PIN, 0);
-    if (focoAnim[R_PIN][0] > .01f) plrui_linha_foco(r, botao * .5f, focoAnim[R_PIN][0] * a);
-  }
-}
-
 // A frase muda com cada pessoa marcada: a velha apaga antes de a nova acender.
 static float fraseViva(const char *nova, const char **t) {
   static struct { char t[512]; float v; unsigned q; } fr;
@@ -2552,202 +2172,7 @@ static float fraseViva(const char *nova, const char **t) {
   return fr.v;
 }
 
-static float alturaCriacao(void) {
-  float h = TU_CRIAR_H;
-  if (!perfisModalN()) h -= TU_CRIAR_GRUPO;
-  if (!nModalAmigos) h -= TU_CRIAR_GRUPO;
-  return h;
-}
-
-static void desenhaCriacao(float a, int ptr) {
-  float h = alturaCriacao(), w = TU_W - 2 * TU_PAD, x = (NV_TELA_W - TU_W) * .5f;
-  float y = fminf(TU_Y, (NV_TELA_H - h) * .5f);
-  int animar = !folhaCriacao.red && a < 1.f && !gfx_transformado();
-  TuFolha f = {x + TU_W * .5f, y + h * .5f, animar ? f07_folha_escala(a) : 1.f, ptr};
-  if (ptr) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFechar, 0, 0);
-  alvoCriacao(f, (GfxRect){x, y, TU_W, h}, -1, 0);
-  if (animar) gfx_transformar(f.cx, f.cy, f.escala, 0.f, 0.f);
-  material((GfxRect){x, y, TU_W, h}, TU_RAIO, a, 1.f);
-  x += TU_PAD; y += TU_PAD;
-  char cab[384], nota[384];
-  snprintf(cab, sizeof cab, i18n("Travar %s com…"), titulo);
-  float capa = TU_CAPA_H * 2 / 3, dx = capa + NV_SP_FLOW00_COMPACT;
-  arteTrava((GfxRect){x, y, capa, TU_CAPA_H}, poster, NV_R_COMPACT, a);
-  linhaTrava(TU_TXT_TITLE, cab, x + dx, y + TU_CAPA_H * .5f - NV_SP_BUTTONS, w - dx, NV_C_GLASS_FG, a);
-  linhaTrava(TU_TXT_CAPTION, i18n("Trava de série"), x + dx, y + TU_CAPA_H * .5f + NV_SP_FLOW00_COMPACT,
-             w - dx, NV_C_GLASS_FG_66, a);
-  y += TU_CAPA_H + NV_SP_BLOCKS;
-  if (perfisModalN()) { grupoCriacao(R_PESSOAS, x, y, w, a, f); y += TU_CRIAR_GRUPO; }
-  if (nModalAmigos) { grupoCriacao(R_AMIGOS, x, y, w, a, f); y += TU_CRIAR_GRUPO; }
-  modosCriacao(x, y, w, a, f);
-  y += NV_SP_FLOW00_PANEL - 1.f + TU_CRIAR_MODO + NV_SP_BLOCKS;
-  if (aviso[0]) snprintf(nota, sizeof nota, "%s", aviso);
-  else if (temAmigoSel()) snprintf(nota, sizeof nota, "%s", i18n("Com amigos de outra casa, o modo é Sem passar na frente."));
-  else {
-    Trava t;
-    int eu, ordem[TRAVA_MEMBROS];
-    travaDaEscolha(&t, &eu, ordem);
-    if (t.n >= 2) trava_frase(&t, eu, nomeModalIdx, ordem, nota, sizeof nota);
-    else snprintf(nota, sizeof nota, "%s", i18n("Escolha com quem travar."));
-  }
-  const char *fr;
-  float frA = fraseViva(nota, &fr);
-  linhaTrava(TU_TXT_CAPTION, fr, x, y + NV_SP_FLOW00_CAPTION, w, NV_C_GLASS_FG_66, a * frA);
-  y += NV_SP_FLOW00_PANEL - 1.f;
-  pinCriacao(x, y, w, a, f);
-  y += NV_SP_FLOW00_INSET + NV_SP_BLOCKS;
-  float bw = acaoTrava(x, y, w, rotuloAcao(0), iconeAcao(0), 0, focoAnim[R_ACOES][0], a);
-  alvoCriacao(f, (GfxRect){x, y, bw, TU_BOTAO_H}, R_ACOES, 0);
-  if (animar) gfx_sem_transformar();
-}
-
-static float alturaModal(void) {
-  if (tela == TU_CRIAR || (!tela && ultTela == TU_CRIAR)) return alturaCriacao();
-  float h = TU_PAD + 120.0f + 24.0f;
-  if (perfisModalN() > 0) h += 32.0f + alturaPessoas(perfisModalN()) + 24.0f;
-  if (nModalAmigos > 0) h += 32.0f + alturaAmigos(nModalAmigos) + 24.0f;
-  h += 32.0f + TU_MODO_H + 20.0f;
-  if (temAmigoSel()) h += TU_NOTA_H + 16.0f;
-  else if (pinVisivel()) h += TU_PIN_H + 16.0f;
-  h += 54.0f + (tela == TU_GERENCIAR && pinEstado != PIN_NADA ? 80.0f : 60.0f) + TU_PAD;
-  return h;
-}
-
-static void desenhaModal(float a, Uint32 agora, int interativo) {
-  float h = alturaModal(), x = (NV_TELA_W - TU_W) * .5f, y;
-  float lx, ly, iw = TU_W - 2.0f * TU_PAD;
-  int i, n = perfisModalN(), ptr = interativo && a > .5f;
-  y = h <= NV_TELA_H - TU_Y - 48.0f ? TU_Y : (NV_TELA_H - h) * .5f;
-  y += (1.0f - a) * (float)NV_MOTION_ENTER_DY;
-  if (ptr) {
-    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFechar, 0, 0);
-    ponteiro_alvo(x, y, TU_W, h, NULL, NULL, 0, 0);
-  }
-  material((GfxRect){ x, y, TU_W, h }, TU_RAIO, a, 1.0f);
-  lx = x + TU_PAD; ly = y + TU_PAD;
-  // CABECALHO: a capa pequena e o titulo.
-  { GLuint tx = poster[0] ? tex_obter_larg(poster, 80.0f) : 0;
-    GfxRect cap = { lx, ly, 80.0f, 120.0f };
-    if (tx) { gfx_tex_aspect_atual = tex_aspecto(poster);
-              gfx_rect(cap, tx, GFX_CARD, 0, 0, 0, 12.0f / 120.0f, 0, 0, 0, a);
-              gfx_tex_aspect_atual = 0.0f; }
-    else tuCorTok(cap, 12.0f / 120.0f, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, a);
-    txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_TITULO, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG),
-                                       255, iw - 104.0f), lx + 104.0f, ly + 14.0f, a); }
-  ly += 120.0f + 24.0f;
-  // NESTA TV
-  if (n > 0) {
-    rotuloSecao("Nesta TV", lx, ly, a);
-    ly += 32.0f;
-    for (i = 0; i < n; i++) {
-      GfxRect pr;
-      int compacto = 0;
-      rectPessoa(n, i, lx, ly, iw, &pr, &compacto);
-      if (ptr) ponteiro_alvo(pr.x, pr.y, pr.w, pr.h, ptrModalAlvo, NULL, R_PESSOAS, i);
-      desenhaPessoa(pr, compacto, i, a);
-    }
-    ly += alturaPessoas(n) + 24.0f;
-  }
-  // AMIGOS (Social, quando !infantil e ha contatos)
-  if (nModalAmigos > 0) {
-    rotuloSecao("Amigos", lx, ly, a);
-    ly += 32.0f;
-    for (i = 0; i < nModalAmigos; i++) {
-      GfxRect ar;
-      rectAmigo(i, lx, ly, iw, &ar);
-      if (ptr) ponteiro_alvo(ar.x, ar.y, ar.w, ar.h, ptrModalAlvo, NULL, R_AMIGOS, i);
-      desenhaAmigoModal(ar, i, a);
-    }
-    ly += alturaAmigos(nModalAmigos) + 24.0f;
-  }
-  // MODO
-  rotuloSecao("Modo", lx, ly, a);
-  ly += 32.0f;
-  { float w = (iw - 20.0f) * .5f;
-    if (ptr) {
-      ponteiro_alvo(lx, ly, w, TU_MODO_H, ptrModalAlvo, NULL, R_MODO, 0);
-      ponteiro_alvo(lx + w + 20.0f, ly, w, TU_MODO_H, ptrModalAlvo, NULL, R_MODO, 1);
-    }
-    desenhaModo(lx, ly, w, 0, a);
-    desenhaModo(lx + w + 20.0f, ly, w, 1, a); }
-  ly += TU_MODO_H + 20.0f;
-  if (temAmigoSel()) {
-    desenhaNotaAmigosPin(lx, ly, iw, a);
-    ly += TU_NOTA_H + 16.0f;
-  } else if (pinVisivel()) {
-    if (ptr) ponteiro_alvo(lx, ly, iw, TU_PIN_H, ptrModalAlvo, NULL, R_PIN, 0);
-    desenhaChave(lx, ly, iw, a);
-    ly += TU_PIN_H + 16.0f;
-  }
-  // A LINHA DE ESTADO, viva.
-  { Trava t; int eu, ordem[TRAVA_MEMBROS];
-    char frase[260];
-    float ar, ag, ab;
-    acentoRGB(&ar, &ag, &ab);
-    travaDaEscolha(&t, &eu, ordem);
-    if (t.n >= 2) {
-      trava_frase(&t, eu, nomeModalIdx, ordem, frase, sizeof frase);
-    } else snprintf(frase, sizeof frase, "%s", i18n("Escolha com quem travar."));
-    if (aviso[0]) snprintf(frase, sizeof frase, "%s", aviso);
-    gfx_cor((GfxRect){ lx + 4.0f, ly + 18.0f, 12.0f, 12.0f }, .5f, ar, ag, ab, a);
-    const char *fr;
-    float frA = fraseViva(frase, &fr);
-    txt_bloco_corta(TXT_ILHA_TEXTO, fr, 243, 242, 239, lx + 30.0f, ly + 6.0f, iw - 30.0f, 28.0f, .9f * a * frA, 2); }
-  ly += 54.0f;
-  if (tela == TU_GERENCIAR && pinEstado != PIN_NADA) desenhaPinCaixa(lx, ly, iw, a, ptr, agora);
-  else desenhaAcoes(lx, ly, a, ptr);
-}
-
-// ---------------------------------------------------------------- S-32
-static void ptrDesfazerFoco(int c, int b) {
-  (void)b;
-  if ((confirmarApagar || confirmarSair) && tela && c >= 0 && c < 2) coluna = c;
-}
-static void ptrDesfazerAtivar(int c, int b) {
-  (void)b;
-  if (sincronizarIdentidade()) { fechar(); return; }
-  if ((confirmarApagar || confirmarSair) && tela && c >= 0 && c < 2) { coluna = c; desfazerOk(); }
-}
-
-static const char *nomeMembroTrava(void *ctx, int i);
-
-// S-32. O primeiro OK conserva a trava. Sair nunca apaga a dos demais.
-static void desenhaDesfazer(float a, int interativo) {
-  float x = TU_DES_X, y = TU_DES_Y + (1.f - a) * NV_MOTION_ENTER_DY;
-  float iw = TU_DES_W - 2 * TU_PAD, lx = x + TU_PAD, ly = y + TU_PAD;
-  int ptr = interativo && a > .5f;
-  if (ptr) {
-    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFechar, 0, 0);
-    ponteiro_alvo(x, y, TU_DES_W, TU_DES_H, NULL, NULL, 0, 0);
-  }
-  material((GfxRect){x, y, TU_DES_W, TU_DES_H}, TU_RAIO, a, 1.f);
-  float dw = 4 * NV_SP_COLUMNS, dh = dw * 9.f / 16.f;
-  arteTrava((GfxRect){lx, ly, dw, dh}, arte, NV_R_CARD, a);
-  const Trava *tv = trava_por_id(idTrava);
-  int eu = tv ? trava_membro_do_perfil(tv, trava_perfil_ativo()) : -1;
-  char cab[384], detalhe[512];
-  if (!confirmarSair && tv && tv->n == 2 && eu >= 0) {
-    const char *nome = nomeMembroTrava((void *)tv, !eu);
-    snprintf(detalhe, sizeof detalhe,
-             i18n("Você e %s voltam a assistir cada um no seu ritmo. %s recebe o aviso «Trava desfeita»."),
-             nome, nome);
-  } else snprintf(detalhe, sizeof detalhe, "%s", i18n("Cada um assiste no seu ritmo"));
-  if (confirmarSair) snprintf(cab, sizeof cab, "%s · %s", i18n("Sair desta trava"), titulo);
-  else snprintf(cab, sizeof cab, i18n("Desfazer a trava de %s?"), titulo);
-  float dx = dw + NV_SP_ITEMS;
-  linhaTrava(TU_TXT_TITLE, cab, lx + dx, ly + dh * .5f, iw - dx, NV_C_GLASS_FG, a);
-  txt_bloco_corta(TU_TXT_BODY, detalhe, GFX_TOK_BYTES(NV_C_GLASS_FG), lx, ly + dh + NV_SP_BLOCKS + NV_SP_FLOW00_HAIRLINE,
-                  iw, NV_SP_FLOW00_ROW, GFX_TOK_A(NV_C_GLASS_FG_66) * a, 2);
-  static char dono;
-  ly = y + TU_DES_H - TU_PAD - TU_BOTAO_H;
-  float bw = acaoTrava(lx, ly, iw * .45f, i18n("Manter trava"), NULL, 0, foco_vivo(&dono, 0, coluna == 0), a);
-  if (ptr) ponteiro_alvo(lx, ly, bw, TU_BOTAO_H, ptrDesfazerFoco, ptrDesfazerAtivar, 0, 0);
-  lx += bw + NV_SP_BUTTONS;
-  bw = acaoTrava(lx, ly, x + TU_DES_W - TU_PAD - lx, confirmarSair ? i18n("Sair desta trava") :
-                 i18n("Desfazer trava"), confirmarSair ? "aj_log-out" : "aj_lock-open", 1,
-                 foco_vivo(&dono, 1, coluna == 1), a);
-  if (ptr) ponteiro_alvo(lx, ly, bw, TU_BOTAO_H, ptrDesfazerFoco, ptrDesfazerAtivar, 1, 0);
-}
+#include "travanova.inc"
 
 // ---------------------------------------------------------------- S-05 (T-04 r3)
 static void relogioTexto(char *d, size_t n) {
@@ -2757,25 +2182,6 @@ static void relogioTexto(char *d, size_t n) {
   else snprintf(d, n, "--:--");
 }
 
-// A camada de foco é sempre opaca, inclusive no primeiro quadro do marco.
-// A ação em repouso pertence ao conteúdo que ainda está entrando ou saindo.
-static float botaoPergunta(float x, float y, float maxW, const char *rot,
-                           float f, float a) {
-  float pad = NV_SP_FLOW00_INSET;
-  float w;
-  unsigned fg = tuMisturaTok(NV_C_GLASS_FG, TU_CTA_INK, plrui_tinta_f(f));
-  TxtLinha l = rotuloFoco(rot, f, maxW - 2 * pad, &w);
-  w += 2 * pad;
-  if (f > .005f) {
-    float blur = NV_TXT_LABEL_SIZE, dy = NV_SP_BUTTONS * .5f;
-    gfx_rect((GfxRect){x - blur, y + dy - blur, w + 2 * blur, TU_ESP_BTN_H + 2 * blur},
-             0, GFX_SOMBRA, 1.f, 0, 0, .5f, 0, 0, 0, .36f * f);
-    tuCorTok((GfxRect){x, y, w, TU_ESP_BTN_H}, .5f, TU_CTA_BASE, f);
-  }
-  txt_desenhar_tom(l, x + pad, y + (TU_ESP_BTN_H - l.h) * .5f, GFX_TOK_RGB(fg), fmaxf(a, f));
-  return w;
-}
-
 static void nomesListaPerfis(const int *perfis, int n, char *dst, size_t tam) {
   if (!dst || !tam) return;
   dst[0] = 0;
@@ -2783,15 +2189,6 @@ static void nomesListaPerfis(const int *perfis, int n, char *dst, size_t tam) {
   if (n == 1) snprintf(dst, tam, "%s", nomeDoPerfil(perfis[0]));
   else if (n == 2) snprintf(dst, tam, i18n("%s e %s"), nomeDoPerfil(perfis[0]), nomeDoPerfil(perfis[1]));
   else snprintf(dst, tam, i18n("%s e mais %d"), nomeDoPerfil(perfis[0]), n - 1);
-}
-
-static const char *miniaturaEspera(void) {
-  int ne = idx >= 0 ? cat_n_episodios(idx) : 0;
-  for (int i = 0; i < ne; ++i) {
-    const CatEp *ep = cat_episodio(idx, i);
-    if (ep && ep->temporada == espT && ep->episodio == espE && ep->thumb[0]) return ep->thumb;
-  }
-  return arte[0] ? arte : poster;
 }
 
 static void rotuloPin(const int *com, int nc, char *dst, size_t tam) {
@@ -2814,7 +2211,7 @@ static float relogioEspera(const EspVis *v) {
   float p = esp.reduzido ? v->sup : v->p;
   float ox = TU_ILHA_X + (TU_ILHA_W - grupo) * .5f;
   float oy = TU_ILHA_Y + TU_ILHA_H * .5f;
-  float dx = TU_ESP_X + TU_ESP_W - TU_PAD - grupo, dy = TU_ESP_Y + TU_PAD + NV_SP_FLOW00_COMPACT;
+  float dx = ox, dy = oy;      // a pergunta cresce da Ilha; o relogio fica onde esta
   float x = ox + (dx - ox) * p, cy = oy + (dy - oy) * p;
   if (esp.reduzido && !v->sup) {
     float capsula = 1.f - tuClamp01(esp.t / TU_RED_M_MS);
@@ -2832,93 +2229,7 @@ static float relogioEspera(const EspVis *v) {
   return grupo;
 }
 
-static void textoEspera(float x, float y, float w, const char *nomes, float a) {
-  const Trava *tv = trava_por_id(idTrava);
-  int eu = tv ? trava_membro_do_perfil(tv, trava_perfil_ativo()) : -1;
-  char ln1[384], ln2[384], ln3[384], ep[32];
-  trava_ep_texto(espT, espE, ep, sizeof ep);
-  if (eu >= 0 && tv->m[eu].t == espT && tv->m[eu].e > 0 && tv->m[eu].e == espE - 1)
-    snprintf(ln1, sizeof ln1, i18n("Você alcançou o E%d. O E%d espera por vocês."), tv->m[eu].e, espE);
-  else if (*nomes)
-    snprintf(ln1, sizeof ln1, i18n("Você alcançou %s. O %s espera por vocês."), nomes, ep);
-  else travaui_esperando(espQuem, espN, ln1, sizeof ln1);
-  if (espTemAmigo) {
-    int lic = licencaStatusEsp();
-    const char *fb = lic == 1 ? i18n("Licença concedida · você pode assistir agora.") :
-                     (lic == -1 || licPedidaEsp) ?
-                       i18n("Pedido de licença enviado · aguarde a resposta na ilha (ou 10 min).") :
-                     espFeedback[0] ? espFeedback : i18n("Com amigos, peça licença antes de passar na frente.");
-    snprintf(ln2, sizeof ln2, "%s", fb);
-    snprintf(ln3, sizeof ln3, "%s", i18n("Com amigos usa Pedir licença na ilha."));
-  } else {
-    int lic = espPedeLicenca ? estadoVisualLicenca(tv, eu) : 0;
-    // Uma trava da conta não expira por tempo local. O PIN continua
-    // obrigatório mesmo quando o outro membro já respondeu.
-    if (lic == 1) snprintf(ln2, sizeof ln2, "%s", espComPin ?
-                          i18n("Licença concedida · confirme o PIN para assistir.") :
-                          i18n("Licença concedida"));
-    else if (lic == -1) snprintf(ln2, sizeof ln2, "%s", i18n("Pedido de licença enviado"));
-    else if (espPedeLicenca && espN)
-      snprintf(ln2, sizeof ln2, espComPin || !tv || tv->pin ?
-               i18n("Pedir licença a %s · a resposta chega na Ilha") :
-               i18n("Pedir licença a %s · a resposta chega na Ilha, ou libera em 10 min"),
-               nomeDoPerfil(espQuem[0]));
-    else if (eu >= 0) trava_frase(tv, eu, nomeMembroTrava, (void *)tv, ln2, sizeof ln2);
-    else travaui_esperando(espQuem, espN, ln2, sizeof ln2);
-    if (espComPin) {
-      int com[TRAVA_MEMBROS], nc = membrosComPin(com, TRAVA_MEMBROS);
-      char nome[256];
-      rotuloPin(com, nc, nome, sizeof nome);
-      snprintf(ln3, sizeof ln3, "%s · %s", i18n("Assistir mesmo assim"), nome);
-    } else snprintf(ln3, sizeof ln3, "%s", i18n("Cada um no seu perfil · quem está à frente espera os outros."));
-  }
-  linhaTrava(TU_TXT_BODY, ln1, x, y + NV_SP_FLOW00_COMPACT, w, NV_C_GLASS_FG_66, a);
-  linhaTrava(TU_TXT_CAPTION, ln2, x, y + NV_SP_FLOW00_QR_COLUMNS + NV_SP_FLOW00_HAIRLINE, w, NV_C_GLASS_FG_66, a);
-  linhaTrava(TU_TXT_CAPTION, ln3, x, y + TU_CAPA_H - NV_SP_ITEMS, w, NV_C_GLASS_FG_66, a);
-}
-
-static void desenhaEspera(const EspVis *v) {
-  GfxRect s = espRect(v->p);
-  float c = v->cont, x = TU_ESP_X + TU_PAD, w = TU_ESP_W - 2 * TU_PAD, y = TU_ESP_Y + TU_PAD;
-  int interativo = tela == TU_ESPERA && !esp.fechando && esp.mFeito && !folhaSaindo;
-  int temFoco = travaui_foco_espera(), n = nAcoes();
-  if (interativo) {
-    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFechar, 0, 0);
-    ponteiro_alvo(s.x, s.y, s.w, s.h, NULL, NULL, 0, 0);
-  }
-  material(s, espRaio(v->p), v->sup, v->mat);
-  float grupo = relogioEspera(v);
-  if (c <= .002f && !temFoco) return;
-  gfx_recorte(s.x, s.y, s.w, s.h);
-  if (c > .002f) {
-    char nomes[192], cabecalho[512];
-    nomesListaPerfis(espQuem, espN, nomes, sizeof nomes);
-    if (*nomes) snprintf(cabecalho, sizeof cabecalho, i18n("%s travada com %s"), titulo, nomes);
-    else snprintf(cabecalho, sizeof cabecalho, "%s", titulo);
-    linhaTrava(TU_TXT_TITLE, cabecalho, x, y + NV_SP_FLOW00_COMPACT, w - grupo - NV_SP_BLOCKS, NV_C_GLASS_FG, c);
-    y += NV_SP_FLOW00_IME;
-    arteTrava((GfxRect){x, y, TU_QUADRO_W, TU_CAPA_H}, miniaturaEspera(), NV_R_CARD, c);
-    float dx = TU_QUADRO_W + NV_SP_BLOCKS;
-    textoEspera(x + dx, y, w - dx, nomes, c);
-  }
-  // Com o atalho de assistir juntos há quatro ações. Preservar todas,
-  // sem invadir a miniatura ou reduzir a altura de toque.
-  float passo = TU_ESP_BTN_H + TU_ESP_BTN_GAP;
-  y = TU_ESP_Y + TU_ESP_H - TU_PAD - n * passo + TU_ESP_BTN_GAP;
-  if (n > 3) y = TU_ESP_Y + TU_PAD + NV_SP_FLOW00_IME + TU_CAPA_H + NV_SP_IN_BADGE;
-  // No marco o foco ja nasce aceso; depois acende e apaga no lugar.
-  static char dono;
-  static int tinhaFoco;
-  float mola = tinhaFoco ? (float)NV_MOTION_FOCUS_K : 0.f;
-  tinhaFoco = temFoco;
-  for (int i = 0; i < n; i++) {
-    float foco = foco_vivo_k(&dono, i, temFoco && linha == R_ACOES && coluna == i, mola);
-    float by = y + i * passo;
-    float bw = botaoPergunta(x, by, w, rotuloAcao(i), foco, c);
-    if (interativo) ponteiro_alvo(x, by, bw, TU_ESP_BTN_H, ptrModalAlvo, NULL, R_ACOES, i);
-  }
-  gfx_sem_recorte();
-}
+#include "travaespera.inc"
 
 static void ptrTeclaPin(int i, int ativar) {
   if (!travaui_pin_ativo() || pinEstado == PIN_CONFERINDO || i < 0 || i >= 12 || i == 9) return;
@@ -2934,6 +2245,7 @@ static void ptrAtivarPin(int i, int b) {
 
 // S-33. O erro preserva os quatro pontos, a tecla atual e o bloqueio.
 static void desenhaTecladoPin(float a, Uint32 agora) {
+  if (pinEstado == PIN_SEM_REDE && !espModoF10) { pinSemRede(a); return; }
   int com[TRAVA_MEMBROS], nc = membrosComPin(com, TRAVA_MEMBROS);
   char cab[256];
   rotuloPin(com, nc, cab, sizeof cab);
@@ -3137,11 +2449,10 @@ static GfxRect rectFolha(int qual) {
   if (qual == 1) return (GfxRect){(NV_TELA_W - TU_PIN_TELA_W) * .5f, TU_PIN_TELA_Y, TU_PIN_TELA_W, TU_PIN_TELA_H};
   if (qual) return (GfxRect){TU_DES_X, TU_DES_Y, TU_DES_W, TU_DES_H};
   if (esp.vivo) return espRect(1.f);
-  float h = alturaModal();
-  return (GfxRect){(NV_TELA_W - TU_W) * .5f, h <= NV_TELA_H - TU_Y - 48.0f ? TU_Y : (NV_TELA_H - h) * .5f, TU_W, h};
+  return (GfxRect){0, 0, NV_TELA_W, NV_TELA_H};
 }
 
-static void folhaTrava(int qual, float a, int criacao, Uint32 agora) {
+static void folhaTrava(int qual, float a, Uint32 agora) {
   if (qual == 1) desenhaTecladoPin(a, agora);
   else if (qual == 2) desenhaDesfazer(a, !folhaSaindo);
   else if (esp.vivo) {
@@ -3161,15 +2472,24 @@ static void folhaTrava(int qual, float a, int criacao, Uint32 agora) {
       desenhaEspera(&v);
     }
     tela = salvo;
-  } else if (criacao || (anim >= 0.01f && ultTela == TU_GERENCIAR)) {
-    int salvo = tela, interativo = tela != TU_NADA && !folhaSaindo;
-    float ac = criacao ? folhaCriacao.v : a * anim_suave(troca);
-    if (!salvo) tela = ultTela;   // só para desenhar a folha em saída
-    if (qual == 3) desenhaDesfazer(ac, interativo);
-    else if (tela == TU_CRIAR) desenhaCriacao(ac, interativo);
-    else desenhaModal(ac, agora, interativo);
-    tela = salvo;
   }
+}
+
+// Nova trava e Gerenciar. `qual` acende por cima: PIN, sair ou desfazer.
+static void paginaTrava(float a, int qual, Uint32 agora) {
+  static const char dono;
+  static int ult;
+  int salvo = tela, interativo = tela != TU_NADA && !folhaSaindo;
+  float k = foco_vivo(&dono, 0, qual != 0);
+  if (!salvo) tela = ultTela;     // só para desenhar a página em saída
+  if (qual) ult = qual;
+  desenhaTravaPagina(a, interativo && !qual);
+  if (k > .004f) {
+    tuCorTok((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, ajustes_vidro() ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, a * k);
+    if (qual == 1) desenhaTecladoPin(a * k, agora);
+    else if (ult != 1) desenhaDesfazer(a * k, interativo && qual);
+  }
+  tela = salvo;
 }
 
 void travaui_desenhar(Uint32 agora) {
@@ -3184,8 +2504,8 @@ void travaui_desenhar(Uint32 agora) {
     blurQuadro = blurFixo();
     if (esp.vivo && !espModoF10) esp.fundo = blurQuadro;
   }
-  { ESCALA_SE_COUBER_INI(tela == TU_ESPERA || esp.vivo ? TU_ESP_W : TU_W,
-                         tela == TU_ESPERA || esp.vivo ? TU_ESP_H + 40.0f : alturaModal() + 48.0f);
+  { ESCALA_SE_COUBER_INI(tela == TU_ESPERA || esp.vivo ? TU_ESP_W : NV_TELA_W,
+                         tela == TU_ESPERA || esp.vivo ? TU_ESP_H + 40.0f : NV_TELA_H);
     // A pergunta, o PIN e o «desfazer» sao uma folha so: ela anda ate a caixa
     // nova, o conteudo velho some em 80 ms e o outro espera 40.
     static struct { int de, para; float ms; unsigned q; } tr;
@@ -3196,6 +2516,12 @@ void travaui_desenhar(Uint32 agora) {
       else if (qual != tr.para) { tr.de = tr.para; tr.ms = 0.f; }
       tr.para = qual; tr.q = anim_quadro_id;
       tr.ms += anim_dt_quadro * 1000.f;
+    }
+    // Sobre a pagina da trava o aviso e o PIN so acendem: a pagina fica.
+    if (criacao || (!esp.vivo && ultTela == TU_GERENCIAR)) {
+      paginaTrava(criacao ? folhaCriacao.v : a, qual, agora);
+      ESCALA_SE_COUBER_FIM();
+      return;
     }
     float og = gfx_opacidade_grupo, m = anim_suave(tr.ms / 160.f);
     if (m < 1.f) veuTrava(tr.de, 1.f - m, criacao);
@@ -3209,11 +2535,11 @@ void travaui_desenhar(Uint32 agora) {
     }
     if (tr.ms < 80.f) {
       folhaSaindo = 1; gfx_opacidade_grupo = og * (1.f - tr.ms / 80.f);
-      folhaTrava(tr.de, a, criacao, agora);
+      folhaTrava(tr.de, a, agora);
       folhaSaindo = 0;
     }
     gfx_opacidade_grupo = og * anim_suave((tr.ms - 40.f) / 120.f);
-    folhaTrava(qual, a, criacao, agora);
+    folhaTrava(qual, a, agora);
     gfx_opacidade_grupo = og;
     if (folhaMorfa) gfx_sem_recorte();
     folhaMorfa = 0;

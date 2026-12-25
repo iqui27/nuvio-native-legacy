@@ -562,6 +562,16 @@ static void pedirRetomar(const DiarioEntrada *e) {
   fecharFolha();
 }
 
+static int pediuTocar;                  // Assistir de novo: o episodio vai em retT/retE
+static void pedirTocar(const DiarioEntrada *e) {
+  if (!e || !e->id[0]) return;
+  snprintf(S.titId, sizeof S.titId, "%s", e->id);
+  S.retT = e->temporada;
+  S.retE = e->episodio;
+  pediuTocar = 1;
+  ponteiro_ocultar();
+}
+
 static void sincronizarFolhaEntrada(void) {
   const DiarioEntrada *e = entradaFoco();
   if (e && !strcmp(e->id, S.folhaEnt.id) &&
@@ -1236,6 +1246,15 @@ int diarioui_pediu_titulo(char *id, size_t tam, char *tipo) {
   if (id && tam) snprintf(id, tam, "%s", S.titId);
   if (tipo) *tipo = S.titTipo;
   S.pediuTitulo = 0;
+  return 1;
+}
+
+int diarioui_pediu_tocar(char *id, size_t tam, int *t, int *e) {
+  if (!pediuTocar) return 0;
+  pediuTocar = 0;
+  snprintf(id, tam, "%s", S.titId);
+  *t = S.retT;
+  *e = S.retE;
   return 1;
 }
 

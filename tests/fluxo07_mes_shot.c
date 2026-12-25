@@ -9,10 +9,13 @@
 #include "amigoperfil.h"
 #include "pessoas.h"
 #include "grupoui.h"
+#include "grupo.h"
+#include "travaui.h"
+#include "companionui.h"
 
 #include "conquistas.h"
 
-static int noDiario, naConq, naOutra;   // naOutra: 1 amigo, 2 pessoas, 3 grupo
+static int noDiario, naConq, naOutra;   // naOutra: 1 amigo, 2 pessoas, 3 grupo, 4 trava, 5 celular
 
 static void q2(void) {
   agora += 32;
@@ -21,12 +24,14 @@ static void q2(void) {
   if (naOutra == 1) { amigoperfil_atualizar(.032f, agora); amigoperfil_desenhar(agora); }
   else if (naOutra == 2) { pessoas_atualizar(.032f, agora); pessoas_desenhar(agora); }
   else if (naOutra == 3) { grupoui_atualizar(.032f, agora); grupoui_desenhar(agora); }
+  else if (naOutra == 4) { travaui_atualizar(.032f, agora); travaui_desenhar(agora); }
+  else if (naOutra == 5) { companionui_atualizar(.032f, agora); companionui_desenhar(agora); }
   else if (naConq) { conquistas_atualizar(.032f, agora); conquistas_desenhar(agora); }
   else if (noDiario) { diarioui_atualizar(.032f, agora); diarioui_desenhar(agora); }
   else { perfil_atualizar(.032f, agora); perfil_desenhar(agora); }
   ilha_relogio_visivel(1);
   ilha_posicionar(2);
-  ilha_coberta(0);
+  ilha_coberta(naOutra == 4 && travaui_cobre_ilha());
   ilha_desenhar(agora);
 }
 
@@ -44,6 +49,8 @@ static void tecla(SDL_Keycode k) {
   if (naOutra == 1) amigoperfil_evento(&e);
   else if (naOutra == 2) pessoas_evento(&e);
   else if (naOutra == 3) { grupoui_evento_sdl(&e); e.type = SDL_KEYUP; grupoui_evento_sdl(&e); }
+  else if (naOutra == 4) travaui_evento(&e);
+  else if (naOutra == 5) companionui_evento(&e);
   else if (naConq) { conquistas_evento(&e); e.type = SDL_KEYUP; conquistas_evento(&e); SDL_Delay(k == SDLK_ESCAPE ? 260 : 0); }
   else if (noDiario) diarioui_evento(&e); else perfil_evento(&e);
   q2();
@@ -102,6 +109,88 @@ static void mesDaPrancha(void) {
       assert(diario_adicionar(0, &d) == 1);
     }
   }
+}
+
+// As telas que faltavam: grupo inteiro, trava, celular, resenhas e cristais desligados.
+static void novas(void) {
+  static const char *const NOME[] = { "Bruno", "Clara" };
+  for (int volta = 0; volta < 3; volta++) {        // 0 unanime, 1 empate, 2 ninguem
+    naOutra = 3;
+    grupoui_teste_esquecer();
+    grupoui_abrir();
+    GrupoMotor *m = grupoui_teste_motor_mut();
+    grupo_motor_definir_codigo(m, "328278");
+    m->conectado = 1;
+    for (int i = 0; i < 2; i++) assert(grupo_motor_adicionar_membro(m, NOME[i], NOME[i], "", "Phone", !i) == i + 1);
+    m->membros[2].online = volta > 0;
+    if (!volta) {
+      foto_("grupo", 80); tecla(SDLK_UP); foto_("grupo-foco", 40); tecla(SDLK_UP); foto_("grupo-filtro", 30);
+      tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); foto_("grupo-sugerir", 60);
+      tecla(SDLK_ESCAPE); for (int i = 0; i < 30; i++) q2(); tecla(SDLK_LEFT);
+    }
+    int n = m->nPilha;
+    tecla(SDLK_RETURN); for (int i = 0; i < 40; i++) q2();
+    if (!volta) { foto_("grupo-votar", 60); tecla(SDLK_RIGHT); foto_("grupo-muito", 30); tecla(SDLK_LEFT); }
+    for (int k = 0; k < n; k++)
+      for (int p = 1; p < 3; p++) grupo_motor_registrar_voto_membro(m, p, k, volta == 2 || k > (volta ? 1 : 0) ? GR_VOTO_PASSO : GR_VOTO_TOPO);
+    for (int k = 0; k < n; k++) {
+      if (volta && !(volta == 1 && k < 2)) { tecla(SDLK_LEFT); }
+      tecla(SDLK_RETURN);
+      for (int j = 0; j < 40; j++) q2();
+      if (!volta && k == n - 1 && m->fase == GR_VOTANDO) foto_("grupo-espera", 30);
+    }
+    if (m->fase == GR_VOTANDO) { tecla(SDLK_RETURN); for (int j = 0; j < 40; j++) q2(); }
+    foto_(volta == 0 ? "grupo-fim" : volta == 1 ? "grupo-empate" : "grupo-ninguem", 60);
+    if (!volta) { tecla(SDLK_DOWN); foto_("grupo-quase", 40); }
+  }
+  grupoui_fechar_imediato();
+
+  naOutra = 4;
+  assert(travaui_abrir(cat_item(4), 4));
+  foto_("trava-nova", 80); tecla(SDLK_RETURN); tecla(SDLK_RIGHT); foto_("trava-nova-2", 40);
+  tecla(SDLK_DOWN); tecla(SDLK_LEFT); foto_("trava-modo", 40);
+  tecla(SDLK_DOWN); foto_("trava-travar", 40); tecla(SDLK_RETURN); for (int i = 0; i < 40; i++) q2();
+  assert(travaui_abrir(cat_item(1), 1));
+  foto_("trava-gerenciar", 60);
+  travaui_shot_foco(4, 0);
+  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); foto_("trava-desfazer", 50);
+  tecla(SDLK_ESCAPE); tecla(SDLK_ESCAPE); for (int i = 0; i < 40; i++) q2();
+  trava_posicao("tt11280740", 1, 1, 4, 0); trava_posicao("tt11280740", 2, 1, 2, 0);
+  printf("espera %d\n", travaui_abrir_espera_ep(1, 1, 5));
+  foto_("trava-nasce", 4); foto_("trava-pergunta", 60); tecla(SDLK_DOWN); foto_("trava-pergunta-2", 30);
+  travaui_shot_pin("1234", 4); foto_("pin-sem-rede", 50);
+  travaui_shot_pin("12", 1); foto_("pin", 50);
+  tecla(SDLK_ESCAPE); tecla(SDLK_ESCAPE); for (int i = 0; i < 40; i++) q2();
+
+  naOutra = 5;
+  { CompConfirmacao c = { 0 };
+    snprintf(c.celId, sizeof c.celId, "cel-9"); snprintf(c.celNome, sizeof c.celNome, "Pixel 8"); c.escopoCasa = 0;
+    companionui_abrir_confirmacao(&c); foto_("celular-permitir", 60);
+    companionui_fechar_imediato(); }
+
+  naOutra = 1;
+  { static SvPerfil b;
+    static const struct { const char *id, *t; int nota; } R[] = {
+      { "tt15239678", "The second half begs for a big screen. The desert sound is the best of the year.", 9 },
+      { "tt13238346", "Silences that say everything.", 10 } };
+    assert(socialvis_perfil("nuvio:Bruno", &b));
+    b.nResenhas = 2;
+    for (int i = 0; i < 2; i++) {
+      SvResenha *v = &b.resenhas[i];
+      memset(v, 0, sizeof *v);
+      snprintf(v->pessoaId, sizeof v->pessoaId, "nuvio:Bruno"); snprintf(v->imdb, sizeof v->imdb, "%s", R[i].id);
+      snprintf(v->midia, sizeof v->midia, "movie"); snprintf(v->texto, sizeof v->texto, "%s", R[i].t);
+      v->nota10 = R[i].nota; v->atualizado = RELOGIO_FIXO - (i + 1) * 86400;
+    }
+    socialvis_definir_perfil_extra("nuvio:Bruno", &b);
+    amigoperfil_abrir("nuvio:Bruno"); for (int i = 0; i < 30; i++) q2();
+    tecla(SDLK_RIGHT); int col; for (int i = 0; i < 6 && amigoperfil_teste_foco(&col) != 2; i++) tecla(SDLK_DOWN);
+    tecla(SDLK_RETURN); foto_("resenha", 80); tecla(SDLK_DOWN); foto_("resenha-troca", 5); foto_("resenha-2", 60); }
+
+  naOutra = 0; naConq = 1;
+  ajustes_definir_conquistas(0); conquistas_abrir_grade(); foto_("cristais-desligados", 60);
+  tecla(SDLK_RETURN); assert(ajustes_conquistas()); foto_("cristais-ligados", 60);
+  naConq = 0;
 }
 
 int main(int argc, char **argv) {
@@ -252,10 +341,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 5; i++) { tecla(SDLK_UP); }
   for (int i = 0; i < 6; i++) { char n[24]; tecla(SDLK_RIGHT); snprintf(n, sizeof n, "pessoas-aba-%d", i + 1); foto_(n, 40);
     if (!i) { tecla(SDLK_DOWN); tecla(SDLK_r); tecla(SDLK_8); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); foto_("pessoas-codigo", 40); tecla(SDLK_UP); tecla(SDLK_UP); } }
-  naOutra = 3; grupoui_abrir(); foto_("grupo", 80); tecla(SDLK_UP); foto_("grupo-foco", 40); tecla(SDLK_DOWN);
-  tecla(SDLK_RETURN); foto_("grupo-votar", 80);
-  for (int i = 0; i < 6; i++) { tecla(SDLK_RETURN); for (int j = 0; j < 30; j++) q2(); }
-  foto_("grupo-fim", 60);
+  novas();
   companion_encerrar();
   fluxo00_shot_fechar(shot);
   return 0;

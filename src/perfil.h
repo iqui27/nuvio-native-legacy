@@ -82,7 +82,7 @@ int  perfil_pediu_pessoa(void);    // "Encontrar uma pessoa"
 int  perfil_pediu_trakt(void);     // mes vazio: conectar o Trakt em Ajustes
 int  perfil_pediu_grupo(void);     // Amigos: assistir juntos
 // Mapa: o classico que abre uma decada ainda apagada (id do IMDb).
-int  perfil_pediu_titulo(char *id, size_t tam);
+int  perfil_pediu_titulo(char *id, size_t tam, int *tocar);
 
 // Retorna 1 uma vez apos OK num destaque. `saida`, se nao NULL, recebe copia
 // estavel do item para o app abrir detalhes sem depender do storage interno.

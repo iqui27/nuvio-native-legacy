@@ -536,6 +536,9 @@ export class TvLogica {
         case "revogar":
           this.revogarCel(m.celId, out);
           break;
+        case "escopo":
+          this.escopoCel(m, out);
+          break;
         case "sala_bilhete":
           this.enviarBilheteSala(m, out);
           break;
@@ -893,6 +896,18 @@ export class TvLogica {
     out.fechar.push({ para: "cel:" + celId, codigo: 4403, motivo: "recusado" });
     delete s.celulares[celId];
     delete this.vivos.cels[celId];
+    if (this.vivos.tv) out.envios.push({ para: "tv", msg: this.presencaTv() });
+  }
+
+  // A TV mudou quem usa o aparelho. O snapshot novo ja sai com o que ele pode ver.
+  escopoCel(m, out) {
+    const s = this.s;
+    const cel = typeof m.celId === "string" ? s.celulares[m.celId] : null;
+    if (!cel || cel.pendente || (m.escopo !== "casa" && m.escopo !== "perfil")) return;
+    cel.escopo = m.escopo;
+    cel.perfilDono = m.escopo === "casa" ? 0 : s.perfil;
+    if (s.focoTeclado && s.focoTeclado.celId === cel.celId && !this.celElegivel(cel)) s.focoTeclado = null;
+    this.emitirSnapshots(out);
     if (this.vivos.tv) out.envios.push({ para: "tv", msg: this.presencaTv() });
   }
 

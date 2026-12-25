@@ -7982,6 +7982,33 @@ static void retomarSonoTitulo(const char *id, int t, int e, int seg, int dur) {
   else desc_pedir_titulo(base);
 }
 
+// ASSISTIR vindo do Perfil e do Diario: abre a pagina e ja toca. Fora do
+// catalogo, espera o titulo chegar; se demorar, fica so a pagina.
+static struct { char id[64]; int t, e, inicio; Uint32 desde; } tocarQuando;
+static int tocarInicio;                  // o pedido desta pagina comeca do zero
+
+static void tocarPagina(int t, int e, int inicio) {
+  if (t >= 0 && e > 0) { cwTocarT = t; cwTocarE = e; }
+  cwEspera = 0; cwRewatch = -1;
+  tocarInicio = inicio;
+  detail_pedir_reproduzir();
+}
+
+static void tocarPorId(const char *id, int t, int e, int inicio) {
+  char base[DIARIO_ID_MAX];
+  int idx;
+  if (!id || !id[0]) return;
+  diario_separar_id(id, base, sizeof base, NULL, NULL);
+  if (!base[0]) snprintf(base, sizeof base, "%s", id);
+  tocarQuando.id[0] = 0;
+  idx = cat_indice_por_imdb(base);
+  if (idx >= 0) { if (abrirPorIndice(idx)) tocarPagina(t, e, inicio); return; }
+  snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", base);
+  tocarQuando.t = t; tocarQuando.e = e; tocarQuando.inicio = inicio;
+  tocarQuando.desde = SDL_GetTicks();
+  desc_pedir_titulo(base);
+}
+
 static void trocaDeTituloSeSolicitada(void) {
   int alvo = detail_pediu_abrir();
   if (alvo >= 0) {
@@ -8007,6 +8034,10 @@ static void trocaDeTituloSeSolicitada(void) {
         if (player_aberto() || player_retido()) player_encerrar();
         detail_volta_notar(novo);
         abrirItemPorIndice(novo, c);
+        if (tocarQuando.id[0] && detail_aberto() && !strcmp(c->imdb, tocarQuando.id) &&
+            SDL_GetTicks() - tocarQuando.desde < 15000u)
+          tocarPagina(tocarQuando.t, tocarQuando.e, tocarQuando.inicio);
+        tocarQuando.id[0] = 0;
 #ifdef NV_ANDROID
         if (tvHomePending.tipo == DL_TOCAR && detail_aberto() &&
             tvHomePending.tvProfile == perfis_ativo() && ajustes_tv_home() && !perfil_infantil_ativo() &&
@@ -9552,6 +9583,8 @@ static void rotearDetalhe(void) {
     int doInicio = detail_pediu_do_inicio();
     int pedidoUsuario = detail_pedido_usuario_pendente();
     int querTocar = detail_pediu_reproduzir() || doInicio;
+    if (pedidoUsuario) tocarInicio = 0;
+    if (querTocar && tocarInicio) { doInicio = 1; tocarInicio = 0; }
     if (pedidoUsuario) {
       // Pedido da propria ficha (Reproduzir/do inicio): uma folha de espera
       // dispensada nao deixa resquicio — o episodio gravado em cwTocar* (ou o
@@ -10927,14 +10960,16 @@ void app_atualizar(float dt, Uint32 agora) {
   if (tela == TELA_PERFIL && perfil_pediu_atualizar()) pedirPerfil();
   if (tela == TELA_PERFIL) {
     int jor = perfil_pediu_jornada(), conq = perfil_pediu_conquistas();
-    char classico[24];
+    char classico[24] = "";
+    int jaToca = 0;
     if (jor >= 0) { ponteiro_ocultar(); conquistas_abrir_jornadas(jor); }
     else if (conq) { ponteiro_ocultar(); conquistas_abrir_grade(); }
     else if (perfil_pediu_caca()) { ponteiro_ocultar(); conquistas_abrir_do_perfil(); }
     else if (perfil_pediu_pessoa()) { ponteiro_ocultar(); conquistas_abrir_pessoas(); }
     else if (perfil_pediu_grupo()) abrirGrupoDe(GRUPO_PERFIL);
     else if (perfil_pediu_trakt()) { ajustes_abrir_no_trakt(); trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
-    else if (perfil_pediu_titulo(classico, sizeof classico)) {
+    else if (perfil_pediu_titulo(classico, sizeof classico, &jaToca) && jaToca) tocarPorId(classico, 0, 0, 0);
+    else if (classico[0]) {
       int ic = cat_indice_por_imdb(classico);
       if (ic >= 0) abrirPorIndice(ic); else desc_pedir_titulo(classico);
     }
@@ -11841,6 +11876,8 @@ void app_atualizar(float dt, Uint32 agora) {
         (void)stipo;
         idx = cat_indice_por_imdb(si);
         if (idx >= 0) abrirPorIndice(idx); else desc_pedir_titulo(si);
+      } else if (diarioui_pediu_tocar(sid, sizeof sid, &st, &se)) {
+        tocarPorId(sid, st, se, 1);
       } else if (diarioui_pediu_retomar(sid, sizeof sid, &st, &se, &sseg, &sdur) && sid[0]) {
         retomarSonoTitulo(sid, st, se, sseg, sdur);
       }

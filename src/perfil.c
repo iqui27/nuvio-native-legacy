@@ -128,6 +128,7 @@ static int pedirAmigo, pedirCaca, pedirDiario, pedirConquistas;
 static int pedirAtualizar, pedirSono, pedirLogin;
 static int pedirJornada;       // indice + 1 da jornada do cartao
 static int pedirPessoa, pedirTrakt, pedirGrupo;
+static int pedidoTocar;
 static char pedidoTitulo[64];  // o classico que abre uma decada
 static char dId[96];
 static PerfilSono sonoPedido;
@@ -771,6 +772,7 @@ int perfil_iniciar(void) {
   escolhido = -1;
   dTemPedido = pedirAmigo = pedirCaca = pedirDiario = pedirConquistas = 0;
   pedirAtualizar = pedirSono = pedirLogin = pedirJornada = pedirPessoa = pedirTrakt = pedirGrupo = pedidoTitulo[0] = 0;
+  pedidoTocar = 0;
   dId[0] = erro[0] = 0;
   estado = PERFIL_ESTADO_PRONTO;
   overSobre = temSobre = temMapa = 0;
@@ -1040,9 +1042,11 @@ int perfil_pediu_jornada(void) { int v = pedirJornada; pedirJornada = 0; return 
 int perfil_pediu_pessoa(void) { int v = pedirPessoa; pedirPessoa = 0; return v; }
 int perfil_pediu_trakt(void) { int v = pedirTrakt; pedirTrakt = 0; return v; }
 int perfil_pediu_grupo(void) { int v = pedirGrupo; pedirGrupo = 0; return v; }
-int perfil_pediu_titulo(char *id, size_t tam) {
+int perfil_pediu_titulo(char *id, size_t tam, int *tocar) {
   if (!pedidoTitulo[0]) return 0;
   snprintf(id, tam, "%s", pedidoTitulo);
+  if (tocar) *tocar = pedidoTocar;
+  pedidoTocar = 0;
   pedidoTitulo[0] = 0;
   return 1;
 }
@@ -1177,7 +1181,7 @@ void perfil_atualizar(float dt, Uint32 agora) {
     if (t9.cena != T9_REPOUSO && !t9.dip.ativo) t9Limpar();
     if (emTravas) {
       travaui_perfil_atualizar(dt);
-      travaui_pediu_serie(pedidoTitulo, sizeof pedidoTitulo);
+      if (travaui_pediu_serie(pedidoTitulo, sizeof pedidoTitulo)) pedidoTocar = 1;
     }
     if (companionAberto) {
       companionui_atualizar(dt, agora);

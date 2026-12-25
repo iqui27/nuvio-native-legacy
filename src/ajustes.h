@@ -650,6 +650,7 @@ void ajustes_definir_vaitocar(int ligado);
 int   ajustes_enquetes(void);
 // 2.1 Conquistas (Ajustes › Conta e serviços): chave geral, aviso depois dos creditos e dicas das secretas.
 int   ajustes_conquistas(void);
+void  ajustes_definir_conquistas(int ligado);
 int   ajustes_conquistas_aviso(void);   // chave geral E aviso
 int   ajustes_conquistas_dicas(void);
 void  ajustes_espelhar_enquetes(int ligado);

@@ -16,6 +16,7 @@ void diarioui_desenhar_foco_trava(void);
 int  diarioui_quer_sair(void);
 int  diarioui_pediu_relogio(void);
 int  diarioui_pediu_titulo(char *id, size_t tam, char *tipo);
+int  diarioui_pediu_tocar(char *id, size_t tam, int *t, int *e);   // Assistir de novo, do comeco
 int  diarioui_pediu_retomar(char *id, size_t tam, int *t, int *e, int *seg, int *dur);
 int  diarioui_pediu_sync(void);
 void diarioui_abrir_mes(int ano, int mes);

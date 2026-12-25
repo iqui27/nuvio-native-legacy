@@ -167,7 +167,7 @@ static void dfAcao(int i) {
   else if (i == BT_OPCOES) abrirFolha(FOLHA_ACOES);
   else if (i == BT_DETALHES) pedirDetalhes(e);
   else if (e->dormiuSeg > 0 && (e->flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS))) pedirRetomar(e);
-  else pedirDetalhes(e);
+  else pedirTocar(e);
 }
 
 static int dfVazios(int *ids) {           // botoes do mes sem nada

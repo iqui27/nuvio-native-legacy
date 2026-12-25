@@ -121,12 +121,16 @@ static void pmCartaoAgir(int i) {
   else pedirPessoa = 1;
 }
 
+static int pmVazios(void) { return trakt_ativo() ? 2 : 3; }
+static int pmVazioBotao(int i) { return i && trakt_ativo() ? 2 : i; }   // 0 filme, 1 Trakt, 2 Letterboxd
 static void pmVazioAgir(int i) {
   ponteiro_ocultar();
   if (i == 0) perfil_fechar();                 // de volta a Home, onde estao os filmes
-  else if (i == 1) pedirTrakt = 1;
+  else if (pmVazioBotao(i) == 1) pedirTrakt = 1;
+  // Letterboxd: o arquivo sai do celular, entao o caminho e conectar um.
+  else if (!sessao_logada()) pedirLogin = 1;
+  else { companionAberto = 1; companionui_abrir_gerenciar(); }
 }
-static int pmVazios(void) { return trakt_ativo() ? 1 : 2; }
 
 static void ptrPmTopo(int i, int b) { (void)b; focoZ1 = Z1_TOPO; topoIdx = i; pmTopoAgir(i); }
 static void ptrPmCartao(int i, int b) { (void)b; focoZ1 = Z1_CARTAO; cartaoIdx = i; pmCartaoAgir(i); }
@@ -431,7 +435,9 @@ static void pmCartoes(float a) {
 static void pmBotoesVazio(float a) {
   float x = PF_PAGE_X, dy, u = pmChega(3, &dy);
   for (int i = 0; i < pmVazios(); i++) {
-    const char *rot = i18n(i ? "Conectar Trakt" : "Escolher um filme"), *ico = i ? "aj_refresh-cw" : "aj_play";
+    static const char *const ROT[] = { "Escolher um filme", "Conectar Trakt", "Importar do Letterboxd" };
+    static const char *const ICO[] = { "aj_play", "aj_refresh-cw", "aj_smartphone" };
+    const char *rot = i18n(ROT[pmVazioBotao(i)]), *ico = ICO[pmVazioBotao(i)];
     GfxRect r = { x, 700.0f + dy, pmBotaoW(rot, ico, NULL), PM_BTN_H };
     pmBotao(r, rot, ico, NULL, foco_vivo(&vazioIdx, i, focoZ1 == Z1_VAZIO && vazioIdx == i && hubComFoco()), a * u);
     alvoHub(r.x, r.y, r.w, r.h, NULL, ptrPmVazio, i, 0);

@@ -4,6 +4,7 @@
 #include "focovivo.h"
 #include "pessoas.h"
 #include "f07_social.h"
+#include "f07_fita.h"
 #include "f07_motion.h"
 #include "okgesto.h"
 #include "perfis.h"
@@ -155,7 +156,7 @@ static int revAtualTemSpoiler(void) {
 
 static int nColVisao1(int f) {
   switch (f) {
-    case AP_R_VOLTAR:  return 1;
+    case AP_R_VOLTAR:  return apTotalResenhas() ? 0 : 1;
     case AP_R_SPOILER: return revAtualTemSpoiler() ? 1 : 0;
     case AP_R_ACOES:   return apTotalResenhas() ? 2 : 0;
     default:           return 0;
@@ -693,16 +694,6 @@ static void desdeTexto(char *dst, size_t tam) {
 #define NV_AP_POSTER2_W    118.f
 #define NV_AP_POSTER2_H    177.f
 #define NV_AP_POSTER_RAIO   12.f
-#define NV_AP_LINHA_H      168.f
-#define NV_AP_LINHA_Y      350.f
-#define NV_AP_RESENHA_W     80.f
-#define NV_AP_RESENHA_H    120.f
-#define NV_AP_RESENHAS_POR_PAGINA 3
-
-static void apMaterial(GfxRect r, float raio, unsigned vidro, unsigned solido, float a) {
-  unsigned tok = ajustes_vidro() ? vidro : solido;
-  gfx_cor(r, raio, GFX_TOK_RGB(tok), a * GFX_TOK_A(tok));
-}
 
 static float apTexto(TxtEstilo est, const char *s, unsigned tok, float x, float cy, float max, float a) {
   if (!s || !*s || max <= 0) return 0;
@@ -859,21 +850,6 @@ static void apPerfil(float dx, float a) {
   }
 }
 
-static void apFocarResenha(int i, int acao) {
-  if (apTravaAtiva()) return;
-  if (!apVisao || i < 0 || i >= apTotalResenhas()) return;
-  apRevSel = i;
-  fila = acao < 0 && revAtualTemSpoiler() ? AP_R_SPOILER : AP_R_ACOES;
-  col = acao > 0 ? 1 : 0;
-}
-
-static void apAtivarResenha(int i, int acao) {
-  if (apTravaAtiva()) return;
-  if (!apVisao || i < 0 || i >= apTotalResenhas()) return;
-  apFocarResenha(i, acao);
-  if (acao >= 0 || fila == AP_R_SPOILER) ativarFoco(fila, col);
-}
-
 static void apResenhaTexto(int i, const ApItem *it, char *titulo, size_t tc, char *meta, size_t mc) {
   snprintf(titulo, tc, "%s", it->titulo);
   meta[0] = 0;
@@ -906,75 +882,7 @@ static void apResenhaTexto(int i, const ApItem *it, char *titulo, size_t tc, cha
   }
 }
 
-static void apReviews(float dx, float a) {
-  const int n = apTotalResenhas();
-  if (!n) {
-    apTexto(NV_PE_FONTE(BODY), i18n("Nenhuma indicação recente"), NV_C_GLASS_FG_66,
-            NV_AP_X + dx, NV_AP_TITULO_Y, NV_TELA_W - 2 * NV_AP_X, a);
-    return;
-  }
-  const float pad = NV_SP_BLOCKS, x = NV_AP_X - pad + dx, w = NV_TELA_W - 2 * (NV_AP_X - pad);
-  int inicio = apRevSel >= NV_AP_RESENHAS_POR_PAGINA ? apRevSel - NV_AP_RESENHAS_POR_PAGINA + 1 : 0;
-  // A lista rola ate a linha focada; a que sobra em cada ponta apaga no caminho.
-  static float rola;
-  if (anim_dt_quadro <= 0.f || anim_politica_reduzida || fabsf(rola - inicio) > NV_AP_RESENHAS_POR_PAGINA) rola = inicio;
-  else rola = anim_mola(rola, inicio, anim_dt_quadro, NV_MOLA_SCROLL * 2.f);
-  if (fabsf(rola - inicio) < .002f) rola = inicio;
-  const float aLista = a;
-  for (int i = (int)rola; i < n && i < rola + NV_AP_RESENHAS_POR_PAGINA; ++i) {
-    a = aLista * anim_clamp(fminf(1.f + i - rola, rola + NV_AP_RESENHAS_POR_PAGINA - i), 0.f, 1.f);
-    ApItem it;
-    apDestaqueIndicacao(&it, i);
-    GfxRect row = {x, NV_AP_LINHA_Y + (i - rola) * (NV_AP_LINHA_H + NV_SP_ITEMS), w, NV_AP_LINHA_H};
-    float cy = row.y + row.h * .5f;
-    int foco = !apSuspenso && apVisao && i == apRevSel && fila != AP_R_VOLTAR;
-    float aceso = foco_vivo(&apRevSel, i, foco);
-    apMaterial(row, NV_R_PANEL / row.h, NV_C_GLASS_CHIP, NV_C_SOLID_CHIP, a * (1 - aceso));
-    if (aceso > 0.f)
-      apMaterial(row, NV_R_PANEL / row.h, NV_C_GLASS_SEG_ON, NV_C_SOLID_ROW_FOCUS, a * aceso);
-    if (apVisao && !apSuspenso)
-      ponteiro_alvo(row.x, row.y, row.w, row.h, apFocarResenha, apAtivarResenha, i, -1);
-    GfxRect p = {x + pad, row.y + pad, NV_AP_RESENHA_W, NV_AP_RESENHA_H};
-    if (!gfx_efeitos_minimos()) {
-      unsigned sombra = (unsigned)(GFX_TOK_A(NV_C_FLOW00_SHADOW) * a * 255.f);
-      gfx_sombra_caixa_sob(p, NV_R_COMPACT, 0, NV_SP_BUTTONS, NV_SP_BLOCKS, sombra, a);
-    }
-    apPoster(p, &it, NV_R_COMPACT, 0, a);
-    float tx = p.x + p.w + pad, fim = row.x + row.w - pad;
-    if (aceso > 0.f) {
-      int juntos = foco && fila == AP_R_ACOES && col == 1;
-      int salvo = salvos_tem(it.imdb);
-      const char *s = juntos ? i18n("Assistir Juntos") : salvo ? i18n("Salvo") : i18n("Salvar");
-      const char *ic = juntos ? "aj_users" : salvo ? "aj_check" : "aj_bookmark";
-      float f = juntos ? apFocoRev[AP_R_ACOES][1] : 0;
-      float bw = pessoas_botao_largura(s, ic, f);
-      GfxRect b = {fim - bw, cy - NV_PESSOAS_CONTROLE_H * .5f, bw, NV_PESSOAS_CONTROLE_H};
-      pessoas_botao(b, s, ic, f, a * aceso);
-      if (apVisao && foco) ponteiro_alvo(b.x, b.y, b.w, b.h, apFocarResenha, apAtivarResenha, i, juntos);
-      fim = b.x - pad;
-    }
-    char titulo[256], meta[192];
-    apResenhaTexto(i, &it, titulo, sizeof titulo, meta, sizeof meta);
-    float xx = tx + apTexto(NV_PE_FONTE(BODY_L), titulo, NV_C_GLASS_FG, tx, cy - NV_SP_FLOW00_COMPACT,
-                             fim - tx - txt_largura(NV_PE_FONTE(CAPTION), meta) - NV_SP_BUTTONS, a);
-    xx += NV_SP_BUTTONS;
-    apTexto(NV_PE_FONTE(CAPTION), meta, NV_C_GLASS_FG_66, xx, cy - NV_SP_ITEMS, fim - xx, a);
-    const char *texto;
-    if (i >= perf.nResenhas) {
-      const SvEnviada *env = &perf.mandou[i - perf.nResenhas];
-      texto = env->resposta[0] ? env->resposta : i18n("Recomendações");
-    } else {
-      const SvResenha *rv = &perf.resenhas[i];
-      texto = rv->spoiler && !apSpoilerVisivel[i] ? i18n("Contém spoiler · OK para ler") :
-              rv->texto[0] ? rv->texto : i18n("Avaliou sem comentário escrito");
-    }
-    float yy = cy + NV_SP_ITEMS;
-    if (txt_largura(NV_PE_FONTE(BODY), texto) > fim - tx) {
-      txt_bloco_bruto(NV_PE_FONTE(BODY), texto, GFX_TOK_BYTES(NV_C_GLASS_FG_88), tx,
-                      yy - NV_SP_BUTTONS, fim - tx, NV_SP_BLOCKS, a * GFX_TOK_A(NV_C_GLASS_FG_88), 3);
-    } else apTexto(NV_PE_FONTE(BODY), texto, NV_C_GLASS_FG_88, tx, yy, fim - tx, a);
-  }
-}
+#include "amigoresenha.inc"
 
 void amigoperfil_desenhar(Uint32 agora) {
   (void)agora;
@@ -989,9 +897,9 @@ void amigoperfil_desenhar(Uint32 agora) {
     apTexto(NV_PE_FONTE(TITLE), i18n("Perfil indisponível"), NV_C_GLASS_FG,
             NV_AP_X, NV_AP_NOME_Y, NV_TELA_W - 2 * NV_AP_X, a);
   } else {
-    apCabecalho(cor, a);
-    apAfinidade(a);
     float u = apAlphaReviews();
+    apCabecalho(cor, (1.f - u) * a);
+    apAfinidade((1.f - u) * a);
     float delta = apAbas.red ? 0 : NV_MOTION_ENTER_DY;
     if (u < 1.f) apPerfil(-apAbas.atual * delta, (1.f - u) * a);
     if (u > 0.f) apReviews((1.f - apAbas.atual) * delta, u * a);

@@ -117,6 +117,7 @@ static GfxRect r_cristal(int s) {
   return (GfxRect){96 + 292 * (s / 3) + 90 * (s % 3) + 36 - l / 2 + uiLimite.x, CR_LINHA_Y - l / 2 - 18 * f, l, l};
 }
 
+static const char *const CR_DESL[] = { "Ligar os cristais", "Ver minhas jornadas" };
 static int cr_abre(void) {          // o que OK faz neste cristal: 1 jornada, 2 trilha
   int e = crSlot[crSel].e;
   if (e < 0) return 0;
@@ -155,6 +156,7 @@ static void cr_cartazes(const CqEntrada *e, float y, float a) {
 static void pagina_cristais(float a) {
   char s[256];
   float dy, u = ui_chega(0, &dy), cr, cg, cb;
+  if (!ajustes_conquistas() && crSel > 1) { crSel = 0; foco = C_CARD0; }
   int fam = crSel / 3, k = crSel % 3, ligado = ajustes_conquistas(), ganhos = cristais_montar();
   const CqEntrada *e = crSlot[crSel].e >= 0 ? &st.e[crSlot[crSel].e] : NULL;
   const FamLinha *regra = &FAM[fam].l[k];
@@ -172,9 +174,15 @@ static void pagina_cristais(float a) {
 
   u = ui_chega(2, &dy) * g;
   if (!ligado) {
-    texto(PAPEL(HERO), i18n("Conquistas desligadas"), 900, 280 + dy, 920, PRI, a * u);
-    corpo(i18n("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e "
-               "serviços."), 900, 366 + dy, 860, a * u);
+    static const char *const ICO[] = { "aj_sparkles", "aj_layout-grid" };
+    texto(PAPEL(HERO), i18n("Cristais desligados"), 900, 250 + dy, 920, PRI, a * u);
+    corpo(i18n("Suas jornadas continuam contando os filmes, na ordem. Nada aparece quando você termina uma."), 900, 336 + dy, 860, a * u);
+    float bx = 900;
+    for (int i = 0; i < 2; i++) {
+      GfxRect b = {bx, 470 + dy, ui_botao_w(i18n(CR_DESL[i]), ""), 64};
+      ui_botao(b, C_CARD0 + i, i18n(CR_DESL[i]), ICO[i], "", a * u);
+      bx += b.w + 14;
+    }
   } else {
     texto(PAPEL(HERO), i18n(regra->nome), 900, 178 + dy, 920, PRI, a * u);
     texto(PAPEL(SECTION), i18n(regra->desc), 900, 256 + dy, 920, NV_C_GLASS_FG_88, a * u);
@@ -643,7 +651,10 @@ static int ui_montar(Item *it) {
     }
     for (int i = 0; i < catNVis; i++) { GfxRect r = r_cat(i); if (r.y > 190 && r.y < Q_H - 100) poe(it, &n, K_ITEM0 + i, r); }
   } else if (hubSub == HUB_CONQUISTAS) {
-    for (int i = 0; i < CR_N; i++) poe(it, &n, C_CARD0 + i, r_cristal(i));
+    if (!ajustes_conquistas()) {
+      float x = 900;
+      for (int i = 0; i < 2; i++) { float w = ui_botao_w(i18n(CR_DESL[i]), ""); poe(it, &n, C_CARD0 + i, (GfxRect){x, 470, w, 64}); x += w + 14; }
+    } else for (int i = 0; i < CR_N; i++) poe(it, &n, C_CARD0 + i, r_cristal(i));
   } else {
     char q[16];
     for (int i = 0; i < nSug; i++) poe(it, &n, B_SUG0 + i, r_comecar(i));
@@ -697,8 +708,9 @@ static void ui_mover(int dx, int dy) {
   }
   if (hubSub == HUB_CONQUISTAS) {
     int i = crSel + dx;
+    int n = ajustes_conquistas() ? CR_N : 2;      // desligados: so os dois botoes
     if (dy) return;
-    if (i < 0 || i >= CR_N) { ui_limite(dx); return; }
+    if (i < 0 || i >= n) { ui_limite(dx); return; }
     crSel = i; foco = C_CARD0 + i;
     uiGira = nv_mola(0, NV_MV_CHEGAR);
     nv_mola_vai(&uiGira, 1, (NvCurva){9, 1});
@@ -752,7 +764,12 @@ static void ui_ok(void) {
     return;
   }
   if (hubSub == HUB_CONQUISTAS) {
-    int modo = ajustes_conquistas() ? cr_abre() : 0;
+    if (!ajustes_conquistas()) {
+      if (crSel) { hubSub = HUB_JORNADAS; ir_raiz(); }
+      else { ajustes_definir_conquistas(1); cqd_atualizar_local(); carregar_emblemas(); uiGira = nv_mola(0, NV_MV_CHEGAR); nv_mola_vai(&uiGira, 1, (NvCurva){7, 1}); }
+      return;
+    }
+    int modo = cr_abre();
     if (modo == 1) { jorVoltaVista = V_HUB; abrir_detalhe_jornada(caca_por_chave(st.e[crSlot[crSel].e].chave)); }
     else if (modo == 2) conquistas_abrir_trilha(st.e[crSlot[crSel].e].chave);
     else ui_limite(1);
