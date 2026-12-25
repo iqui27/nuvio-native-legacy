@@ -699,10 +699,12 @@ int posplay_desfocar_thumb(int idxCatalogo, int temporada, int episodio) {
 
 // O ANEL DA CONTAGEM (26, traco 3): o trilho a 16% e o que resta no acento,
 // em pontos ao longo do circulo (nao ha arco no gfx).
+static int posNovo(void) { return player_osd_novo() && layout_tv_ativo(); }
 static void anelContagem(float cx, float cy, float frac, float a) {
   float ar, ag, ab;
   int k, n = 36;
   ajustes_acento(&ar, &ag, &ab);
+  if (posNovo()) ar = ag = ab = .95f;   // na TV nova a cor de destaque fica para a barra
   gfx_anel((GfxRect){ cx - 12.0f, cy - 12.0f, 24.0f, 24.0f }, 0.5f, 3.0f, 1, 1, 1, 0.16f * a);
   for (k = 0; k < n; k++) {
     float t = (float)k / (float)n, ang = t * 6.2831853f;
@@ -802,7 +804,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     if (aguardaCena && !temProximo())
       wrap = ilhaDicas(&ilha, 28 + 448 + 30, "Cena pós-créditos — continuar assistindo");
     else {
-      float botoes = plrui_botao_largura(primeiro, "pl_play-f") + 16 + plrui_botao_largura(segundo, NULL);
+      float botoes = plrui_botao_largura(primeiro, "pl_play-f") + 16 + plrui_botao_largura(segundo, posNovo() ? "pl_list-video" : NULL);
       ilha.w = fminf(NV_TELA_W - 80, fmaxf(ilha.w, 534 + botoes));
       if (botoes > ilha.w - 534) { wrap = 1; ilha.h += 72; ilha.y -= 72; }
       ilha.x = NV_TELA_W - x - ilha.w;
@@ -835,7 +837,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     if (px) desc_duracao_txt(px->duracao, dur, sizeof dur);
     snprintf(num, sizeof num, i18n("T%dE%d"), proxT, proxE);
     if (dur[0]) { size_t k = strlen(num); snprintf(num + k, sizeof num - k, " \xc2\xb7 %s", dur); }
-    { TxtLinha l = txt_linha(TXT_MINI, num, 243, 242, 239, 255);
+    if (!posNovo()) { TxtLinha l = txt_linha(TXT_MINI, num, 243, 242, 239, 255);
       GfxRect chip = { tr.x + 14.0f, tr.y + tr.h - 14.0f - 32.0f, (float)l.w + 24.0f, 32.0f };
       if (ajustes_vidro()) gfx_vidro_chip(chip, 0.5f, 0.80f, a);
       else gfx_cor(chip, 0.5f, 0.082f, 0.086f, 0.102f, a);
@@ -856,17 +858,21 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       else if (resta > 0) snprintf(cab, sizeof cab, i18n(emSala ? "Próximo juntos em %d s" : "A seguir em %d s"), resta);
       else snprintf(cab, sizeof cab, "%s", i18n("A seguir"));
       anelContagem(tx + 13.0f, ty + 13.0f, (resta > 0 && denom > 0) ? (float)resta / (float)denom : 1.0f, a);
-      plrui_kicker(cab, tx + 26.0f + 12.0f, ty + 4.0f, 243, 242, 239, a * 0.62f);
+      if (posNovo()) { TxtLinha l = txt_linha_corta(TXT_G20M, cab, 243, 242, 239, 255, tw - 40.0f); txt_desenhar_alpha(l, tx + 36.0f, ty + 13.0f - (float)l.h * .5f, a * .74f); }
+      else plrui_kicker(cab, tx + 26.0f + 12.0f, ty + 4.0f, 243, 242, 239, a * 0.62f);
       ty += 26.0f + 12.0f;
-      { TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO, (px && px->nome[0]) ? px->nome : num, 243, 242, 239, 255, tw);
+      if (posNovo()) {   // o nome inteiro, em ate duas linhas; embaixo, o episodio e a duracao
+        ty += txt_bloco_corta(TXT_ILHA_NOME, (px && px->nome[0]) ? px->nome : num, 243, 242, 239, tx, ty, tw, 36.0f, a, 2) + 8.0f;
+        if (px && px->nome[0]) { TxtLinha l = txt_linha_corta(TXT_G20M, num, 243, 242, 239, 255, tw); txt_desenhar_alpha(l, tx, ty, a * .66f); ty += (float)l.h + 8.0f; }
+      } else { TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO, (px && px->nome[0]) ? px->nome : num, 243, 242, 239, 255, tw);
         txt_desenhar_alpha(t, tx, ty, a); ty += (float)t.h + 6.0f; }
-      if (px && (px->data[0] || dur[0])) {
+      if (!posNovo() && px && (px->data[0] || dur[0])) {
         char est[96];
         snprintf(est, sizeof est, "%s%s%s", px->data, px->data[0] && dur[0] ? " \xc2\xb7 " : "", dur);
         { TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, est, 243, 242, 239, 140, tw);
           txt_desenhar_alpha(l, tx, ty, a); ty += (float)l.h + 10.0f; } }
       if (px && px->sinopse[0])
-        sinopse_bloco_corta(TXT_ILHA_SUB, px->sinopse, 243, 242, 239, tx, ty, tw, 28.5f, a * 0.68f, temMembros ? 1 : 2);
+        sinopse_bloco_corta(TXT_ILHA_SUB, px->sinopse, 243, 242, 239, tx, ty, tw, 28.5f, a * 0.68f, temMembros || (posNovo() && ty > ilha.y + 160.0f) ? 1 : 2);
       { float by = ilha.y + ilha.h - 28.0f - 60.0f - (wrap ? (temProximo() ? 72 : 52) : 0);
         if (temMembros) {
           float my = by - 38.0f, mx = tx;
@@ -891,7 +897,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
         if (!aguardaCena || temProximo()) {
           float b0 = plrui_botao_video(tx, by, primeiro, "pl_play-f", foco == 0 ? 1.0f : 0.0f, a);
           float sx = wrap ? tx : tx + b0 + 16, sy = wrap ? by + 72 : by;
-          float b1 = plrui_botao_video(sx, sy, segundo, NULL, foco == 1 ? 1.0f : 0.0f, a);
+          float b1 = plrui_botao_video(sx, sy, segundo, posNovo() ? "pl_list-video" : NULL, foco == 1 ? 1.0f : 0.0f, a);
           if (visivel && a > 0.99f && a < 1.01f) {
             ponteiro_alvo(tx, by, b0, 60.0f, ponteiroCena, NULL, 0, 0);
             ponteiro_alvo(sx, sy, b1, 60.0f, ponteiroCena, NULL, 1, 0);

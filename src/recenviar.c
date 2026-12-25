@@ -371,6 +371,9 @@ static void irPara(int pag, int novoFoco) {
 // --- EVENTOS -----------------------------------------------------------------
 
 static void enviar(void) {
+#ifdef NV_PLAYER_DEBUG
+  if (getenv("NUVIO_TESTE_SALA") && getenv("NUVIO_TESTE_SALA")[0]) { envEstado = RE_ENV_OK; return; }   // captura: nada sai do aparelho
+#endif
   // O INDICE DO MODELO E O QUE VIAJA, nao a frase: assim a mesma
   // recomendacao chega em portugues numa TV e em ingles na outra.
   if (cenaTexto[0] ? recomenda_enviar(&item, alvoId, -1, cenaTexto)

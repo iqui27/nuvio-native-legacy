@@ -9849,7 +9849,8 @@ static void desenharAcoesEpisodioCorpo(void){
     TxtLinha t=txt_linha(TXT_G21B,rot,255,255,255,255);
     const float h=64.0f;
     float w=22.0f+26.0f+12.0f+(float)t.w+28.0f;
-    float k=anim, xa=posplay_visivel() ? NV_VTELA_W-PLR_MARGEM-w : PLR_MARGEM, ya=NV_VTELA_H-120.0f;
+    // Na TV nova ele nunca troca de lado: sozinho fica no canto de baixo, a direita (Fluxo 11, P5a).
+    float k=anim, xa=posplay_visivel() || osdNovo() ? NV_VTELA_W-PLR_MARGEM-w : PLR_MARGEM, ya=NV_VTELA_H-(osdNovo() ? 76.0f+h : 120.0f);
     float xb=NV_VTELA_W-PLR_MARGEM-w, yb=osdNovo()?734.0f-h:transporteBarraY()-36.0f-h;
     GfxRect p={xa+(xb-xa)*k,ya+(yb-ya)*k,w,h};
     int tinta=sel?plrui_tinta_video():243;
@@ -10082,7 +10083,7 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
 
 // P6a: na TV a largura e fixa. Os botoes dividem o espaco conforme o idioma.
 static float erroLargura(void) {
-  return telefoneui_ativo() ? telefoneui_largura(880, NV_VTELA_W, 96) : MODAL21_PERGUNTA_W;
+  return telefoneui_ativo() ? telefoneui_largura(880, NV_VTELA_W, 96) : osdNovo() ? 760.0f : MODAL21_PERGUNTA_W;
 }
 
 #ifdef NV_TOUCH_UI
@@ -10151,7 +10152,44 @@ static void erroDicaExibida(char *dst, size_t cap) {
   if (sonda[0]) snprintf(dst, cap, "%s %s", dica, sonda);
   else snprintf(dst, cap, "%s", dica);
 }
+// --- PERGUNTAS NO MEIO DA TELA, NA TV (Fluxo 11, P8 e P6a): titulo, relogio e perfil no alto, o
+// que se sabe no meio e os botoes embaixo, separados por um fio.
+#define PGT_W 760.0f
+#define PGT_X 36.0f
+static int pgtLigada(void) { return osdNovo() && !telefoneui_ativo(); }
+static float pgtTopo(GfxRect r, const char *titulo, float a) {
+  ftv_texto(TXT_ILHA_NOME, titulo, r.x + PGT_X, r.y + 54, r.w - 2 * PGT_X - 170, 0, 0, 1, a);
+  if (juntosui_desenhar_relogio) juntosui_desenhar_relogio(r.x + r.w - PGT_X, r.y + 34, a);
+  return r.y + 98;
+}
+// Erro de fonte: o que houve, o que da para fazer e qual fonte falhou.
+static void erroQual(char *b, size_t n) {
+  const Stream *s = stream_item(stream_atual()); char q[40] = "";
+  b[0] = 0;
+  if (!s) return;
+  stream_qualidade_texto(s, q, sizeof q);
+  snprintf(b, n, "%s%s%s", s->provedor, q[0] && s->provedor[0] ? "  \xc2\xb7  " : "", q);
+  if (tentativaM > 1) { char f[40]; snprintf(f, sizeof f, i18n("Fonte %d de %d"), tentativaN, tentativaM); snprintf(b + strlen(b), n - strlen(b), "%s%s", b[0] ? "  \xc2\xb7  " : "", f); }
+}
+static float erroTv(GfxRect r, float a) {   // a = 0 so mede
+  const char *tit = erroTitulo[0] ? erroTitulo : "Não foi possível abrir a fonte"; char dica[360], q[200]; float x = r.x + PGT_X, w = PGT_W - 2 * PGT_X, y = r.y + 36; int n = erroBotoesN();
+  erroDicaExibida(dica, sizeof dica); erroQual(q, sizeof q);
+  if (erroFarolAcao != FAROL_A_NENHUMA) { if (a > 0) ftv_texto(TXT_G20M, i18n(FT_SENSE_MARCA), x, y + 10, w - 170, 0, 0, .74f, a); y += 32; }
+  y += fmaxf(40, txt_bloco_corta(TXT_ILHA_NOME, tit, 243, 242, 239, x, y, w - 180, 38, a, 3)) + 18;
+  y += txt_bloco_corta(TXT_G22M, dica, 214, 213, 210, x, y, w, 31, a, 4);
+  if (q[0]) { if (a > 0) ftv_texto(TXT_G20M, q, x, y + 24, w, 0, 0, .62f, a); y += 40; }
+  y += 26;
+  if (a > 0) {
+    float nat[4], lar[4], bx = x;
+    if (juntosui_desenhar_relogio) juntosui_desenhar_relogio(r.x + r.w - PGT_X, r.y + 34, a);
+    for (int i = 0; i < n; i++) nat[i] = modal21_botao_largura(i18n(erroBotaoChave(i)), erroBotaoIcone(i));
+    modal21_botoes_dividir(w, n, nat, lar);
+    for (int i = 0; i < n; i++) { float bw = modal21_botao((GfxRect){ bx, y, lar[i], 60 }, i18n(erroBotaoChave(i)), erroBotaoIcone(i), erroBotao == i, MODAL21_BTN_NORMAL, a); if (a > .99f && erroFonte && !ehCanal() && !addonguia_aberto()) ponteiro_alvo(bx, y, bw, 60, erroPonteiroFocar, erroPonteiroAcao, i, 0); bx += bw + 12; }
+  }
+  return y + 60 + 36 - r.y;
+}
 static float alturaErro(void) {
+  if (pgtLigada()) return erroTv((GfxRect){ 0 }, 0);
   TxtLinha t = txt_linha(TXT_ILHA_PERGUNTA, "Ag", 0, 0, 0, 255);
   float h = 18.0f + 4.0f + (erroFarolAcao != FAROL_A_NENHUMA ? 26.0f : 0.0f);
   const char *tit = erroTitulo[0] ? erroTitulo : "Não foi possível abrir a fonte";
@@ -10162,6 +10200,7 @@ static float alturaErro(void) {
   return telefoneui_ativo() ? h + 28 + 76 + 34 : fmaxf(314, h + 28 + 60 + 48);
 }
 static void corpoErro(GfxRect r, float a, void *u) {
+  if (pgtLigada()) { if (a > .005f) erroTv(r, a); return; }
   float x = r.x + 36.0f, w = r.w - 72.0f, y = r.y + 18.0f + 4.0f;
   TxtLinha t = txt_linha(TXT_ILHA_PERGUNTA, "Ag", 0, 0, 0, 255);
   const char *tit = erroTitulo[0] ? erroTitulo : "Não foi possível abrir a fonte";
@@ -10229,8 +10268,28 @@ static void corpoDurFonte(GfxRect r, float a, void *u) {
   if (a > .9f && durFonteAcaoAte && durFonteAcaoAte == toastAte)
     ponteiro_alvo(x, y, w, 60, NULL, durFonteTentar, 0, 0);
 }
+static void corpoRetomarTv(GfxRect r, float a) {
+  const CatItem *ci = item(); char t[32], b[200], f[64]; float y = pgtTopo(r, i18n("Retomar de onde parou"), a), x = r.x + PGT_X, dur = 0, w; double dm = 0; GfxRect p = { x, y, 192, 108 };
+  const char *still = "", *nome = ci ? ci->titulo : "";
+  if (player_duracao_midia(&dm)) dur = (float)dm;
+  if (ci && epE > 0) for (int i = 0, n = cat_n_episodios(player_indice()); i < n; i++) { const CatEp *e = cat_episodio(player_indice(), i); if (e && e->temporada == epT && e->episodio == epE) { still = e->thumb; if (e->nome[0]) nome = e->nome; break; } }
+  ftv_foto(p, 16, still[0] ? still : ci ? ci->backdrop : "", a);
+  if (dur > 60) { float k = anim_clamp((float)pontoRetomar / dur, 0, 1); gfx_cor((GfxRect){ p.x + 10, p.y + 94, 172, 4 }, .5f, 1, 1, 1, .30f * a); gfx_cor((GfxRect){ p.x + 10, p.y + 94, fmaxf(4, 172 * k), 4 }, .5f, 1, 1, 1, a); }
+  ftv_texto(TXT_V2_LN_B, nome, x + 212, y + 22, r.w - 2 * PGT_X - 212, 0, 0, 1, a);
+  if (epE > 0) snprintf(b, sizeof b, i18n("T%d E%d"), epT, epE); else b[0] = 0;
+  if (ci && nome != ci->titulo) snprintf(b + strlen(b), sizeof b - strlen(b), "%s%s", b[0] ? "  \xc2\xb7  " : "", ci->titulo);
+  else if (!b[0] && ci) snprintf(b, sizeof b, "%s", ci->meta);
+  ftv_texto(TXT_G22M, b, x + 212, y + 56, r.w - 2 * PGT_X - 212, 0, 0, .74f, a);
+  plrui_tempo(t, sizeof t, (float)pontoRetomar); f[0] = 0;
+  if (dur > pontoRetomar + 30) snprintf(f, sizeof f, i18n("Faltam %d min"), (int)((dur - pontoRetomar + 30) / 60));
+  snprintf(b, sizeof b, "%s%s%s", t, f[0] ? "  \xc2\xb7  " : "", f); ftv_texto(TXT_G20M, b, x + 212, y + 88, r.w - 2 * PGT_X - 212, 0, 0, .66f, a);
+  y += 132; gfx_cor((GfxRect){ x, y, r.w - 2 * PGT_X, 1 }, 0, 1, 1, 1, .08f * a); y += 20;
+  w = (r.w - 2 * PGT_X - 12) * .5f;
+  for (int i = 0; i < 2; i++) { GfxRect bt = { x + i * (w + 12), y, w, 60 }; modal21_botao(bt, i18n(i ? "Assistir do começo" : "Retomar"), i ? "pl_rotate-ccw" : "pl_play-f", focoRetomar == i, MODAL21_BTN_NORMAL, a); if (perguntaRetomar && a > .98f) ponteiro_alvo(bt.x, bt.y, bt.w, bt.h, focarRetomada, escolherRetomada, i, 0); }
+}
 static void corpoRetomar(GfxRect r, float a, void *u) {
   (void)u;
+  if (pgtLigada()) { corpoRetomarTv(r, a); return; }
   char tempo[32], linha[384];
   const CatItem *ci = item();
   plrui_tempo(tempo, sizeof tempo, (float)pontoRetomar);
@@ -10753,7 +10812,7 @@ void player_desenhar(Uint32 agora) {
     gfx_cor(tela, 0, 0, 0, 0, (ajustes_vidro() ? .45f : .42f) * entrada);
     ponteiro_camada();
     pd.centro = pd.modal = pd.video = pd.semFim = 1;
-    pd.w = MODAL21_PERGUNTA_W; pd.h = 284;
+    pd.w = pgtLigada() ? PGT_W : MODAL21_PERGUNTA_W; pd.h = pgtLigada() ? 98 + 132 + 20 + 60 + 36 : 284;
     pd.corpo = corpoRetomar;
     plrilha_suprimir_quadro();
     plrilha_pedir(&pd);
@@ -10924,6 +10983,9 @@ void player_desenhar(Uint32 agora) {
     plrui_anel_solto(NV_VTELA_W * 0.5f, NV_VTELA_H * 0.5f, 56.0f, agora, entrada);
     ESCALA_FIM();
   }
+#ifdef NV_PLAYER_DEBUG
+  if (getenv("NUVIO_TESTE_ERRO") && SDL_GetTicks() > 18000) { erroFonte = 1; pausao_activity(); tentativaN = 2; tentativaM = 5; if (!erroTitulo[0]) { snprintf(erroTitulo, sizeof erroTitulo, "%s", i18n("O servidor da fonte recusou o link.")); snprintf(erroDica, sizeof erroDica, "%s", i18n("Abra Fontes para escolher outra opção ou recarregar.")); } }   // captura
+#endif
   if (erroFonte && ehCanal()) {
     // Cartao no estilo do ao vivo: a marca do canal e a causa (provedor, conta)
     // que o app ja calculou em erroTitulo/erroDica.
