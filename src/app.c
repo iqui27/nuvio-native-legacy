@@ -13892,7 +13892,7 @@ void app_desenhar(Uint32 agora) {
     spotVeuPronto = 0;
     if (!parar || de != origem) { pronto = 0; refeitas = 0; }
     else if (revPronta != cat_revisao()) pronto = 0;
-    else if (pronto && refeitas < 3 && SDL_GetTicks() - desde >= REFAZ[refeitas]) {
+    else if (pronto && refeitas < 3 && SDL_GetTicks() - desde >= REFAZ[refeitas] + (card && !refeitas ? 600u : 0u)) {   // nunca no meio do giro
       pronto = 0; refeitas++;
     }
     origem = de;

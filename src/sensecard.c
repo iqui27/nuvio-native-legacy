@@ -345,11 +345,10 @@ void sensecard_desenhar(int congelado) {
   if (p < 1.0f) {
     // Um arco leve: no meio do giro o card vem para a frente.
     const float z = 1.0f + 0.05f * sinf(meia); const GfxRect g = { r.x - r.w * (z - 1) * 0.5f, r.y - r.h * (z - 1) * 0.5f, r.w * z, r.h * z };
-    gfx_sombra_caixa_sob(r, raio, 0, 24, 60, 0x00000099u, sinf(meia * 0.5f) * (0.35f + 0.65f * fabsf(cosf(meia))));
     if (!gfx_sense_virada(g, raio, meia < pi * 0.5f ? meia : meia - pi, t, asp, meia < pi * 0.5f ? 1.25f : ARTE_FRAC, 1.0f)) cor(r, raio, NV_C_PANEL, 1);
     return;
   }
-  gfx_sombra_caixa_sob(v, VRAIO, 0, 30, 70, 0x000000B3u, a);
+  gfx_sombra_caixa_sob(v, VRAIO, 0, 30, 70, 0x000000B3u, entra);   // no giro ela custava meia tela por quadro
   // O mesmo desenho do giro, parado: painel, arte, fusao e contorno numa passada so.
   if (S.d.alvo[0]) {
     if (!gfx_sense_virada(v, VRAIO, 0.0f, t, asp, ARTE_FRAC, a)) cor(v, VRAIO, NV_C_PANEL, a);

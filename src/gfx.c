@@ -5668,14 +5668,17 @@ int gfx_sense_marca(GfxRect r, float giro, float abre, float pulso, float op) {
 static const char *SCARD_FS =
   NV_GLSL_PREFIXO
   "#ifdef GL_ES\nprecision highp float;\n#endif\n"
-  "varying vec2 vUv;\nuniform vec2 res;\nuniform float uRaio,uAlfa;\nuniform vec4 A;\nuniform sampler2D uTex;\n"
+  "varying vec2 vUv;\nuniform vec2 res;\nuniform float uRaio,uAlfa;\nuniform vec4 A;\nuniform sampler2D uTex,uTex2;\n"
   "vec3 tom(float u){vec3 c=mix(vec3(.341,.878,1.),vec3(.251,.471,1.),smoothstep(0.,.45,u));return mix(c,vec3(.612,.412,1.),smoothstep(.45,1.,u));}\n"
   "float sdf(vec2 p,vec2 h){vec2 q=abs(p)-(h-vec2(uRaio));return length(max(q,0.))+min(max(q.x,q.y),0.)-uRaio;}\n"
   "void main(){\n"
+  // O fundo do giro: a Home nitida virando a desfocada (A.y) sob o veu (A.z), numa passada opaca.
+  " if(A.x>99.){vec2 u=vec2(vUv.x,1.-vUv.y);gl_FragColor=vec4(mix(mix(texture2D(uTex,u).rgb,texture2D(uTex2,u).rgb,A.y),vec3(.020,.022,.030),A.z),1.);return;}\n"
   " if(A.x>0.){float d=sdf(vUv*res-res*.5,res*.5);\n"
   "  gl_FragColor=vec4(tom((vUv.x+vUv.y)*.5),clamp(.5-d,0.,1.)*clamp(.5+d+A.x,0.,1.)*uAlfa);return;}\n"
-  // O quadro e -A.x vezes o card; daqui sai o ponto do card que este pixel ve.
-  " vec2 s=(vUv-.5)*res*-A.x;float D=1700.,c=cos(A.y),n=sin(A.y);\n"
+  // Girando, o quadro passa 8% dos lados e 24% da altura (a borda que vem a frente cresce);
+  // daqui sai o ponto do card que este pixel ve.
+  " vec2 s=(vUv-.5)*res*(1.-A.x*vec2(.08,.24));float D=1700.,c=cos(A.y),n=sin(A.y);\n"
   " float X=s.x*D/(c*D-s.x*n),k=(D+X*n)/D,Y=s.y*k;\n"
   " float d=sdf(vec2(X,Y),res*.5),px=max(k/max(abs(c),.05),k);\n"
   " if(k<=0.||d>px){gl_FragColor=vec4(0.);return;}\n"
@@ -5688,9 +5691,9 @@ static const char *SCARD_FS =
   "}\n";
 static GLuint scardProg;
 static int scardFalhou;
-static GLint scardU[6];
+static GLint scardU[7];
 static int scardMontar(void) {
-  static const char *const NOME[6] = { "uTela", "res", "uRaio", "uAlfa", "A", "uTex" };
+  static const char *const NOME[7] = { "uTela", "res", "uRaio", "uAlfa", "A", "uTex", "uTex2" };
   if (scardProg) return 1;
   if (scardFalhou) return 0;
   GLuint vs = compila(GL_VERTEX_SHADER, FLUXO_VS), fs = compila(GL_FRAGMENT_SHADER, SCARD_FS), p = glCreateProgram();
@@ -5709,7 +5712,7 @@ static int scardMontar(void) {
     scardFalhou = 1;
   } else {
     scardProg = p;
-    for (int i = 0; i < 6; i++) scardU[i] = glGetUniformLocation(p, NOME[i]);
+    for (int i = 0; i < 7; i++) scardU[i] = glGetUniformLocation(p, NOME[i]);
     progAtual = -1;
     if (!fluxoVbo) glGenBuffers(1, &fluxoVbo);
   }
@@ -5767,8 +5770,8 @@ int gfx_sense_virada(GfxRect r, float raioPx, float ang, GLuint tex, float asp, 
   GFX_TR_RECT(r.x, r.y, r.w, r.h);
   if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; raioPx *= escAtiva; }
   // Parado o quadro e o proprio card; girando, sobra lugar para a borda que vem a frente.
-  const float q = fabsf(ang) < 0.001f ? 1.0f : 1.5f;
-  const float A[4] = { -q, ang, tex ? fmaxf(asp, 0.01f) : 0.0f, fmaxf(arteFrac, 0.05f) }, dx = r.w * (q - 1) * 0.5f, dy = r.h * (q - 1) * 0.5f;
+  const float q = fabsf(ang) < 0.001f ? 0.0f : 1.0f;
+  const float A[4] = { -q, ang, tex ? fmaxf(asp, 0.01f) : 0.0f, fmaxf(arteFrac, 0.05f) }, dx = r.w * q * 0.04f, dy = r.h * q * 0.12f;
   const float v[1][8] = { { r.x - dx, r.y - dy, r.x + r.w + dx, r.y + r.h + dy, 0, 0, 1, 1 } };
   scardDesenhar(r, raioPx, A, a, tex, v, 1);
   return 1;
@@ -8446,6 +8449,18 @@ void gfx_snap_fundo(float raioPx, float p, float veu, float cr, float cg, float 
   snprintf(k, sizeof k, "snap#%u", snapGeracao);
   const GLuint d = gfx_desfocado_tela(snapTex, k, raioPx);
   const GfxRect r = { 0, 0, NV_TELA_W, NV_TELA_H };
+  if (d && p < 0.999f && scardMontar()) {
+    GfxRect t = r; const float A[4] = { 100.0f, p, veu * p, 0 };
+    if (escAtiva != 1.0f) { t.w *= escAtiva; t.h *= escAtiva; }
+    const float v[1][8] = { { 0, 0, t.w, t.h, 0, 0, 1, 1 } };
+    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, d);
+    glUseProgram(scardProg); glUniform1i(scardU[6], 1);
+    gfxBlend(0);
+    scardDesenhar(t, 0, A, 1.0f, snapTex, v, 1);
+    gfxBlend(1);
+    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
+    return;
+  }
   // O veu vai na mesma passada (uFoco), e parado so a copia desfocada e pintada: eram tres
   // telas cheias por quadro, e a C9 caia para 30 fps.
   gfx_tex_aspect_atual = 0.0f;
