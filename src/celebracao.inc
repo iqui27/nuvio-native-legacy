@@ -951,8 +951,7 @@ static void celDesenharComum(const CelAtiva *c) {
   if (larga) t21_ilha(r, raio, ca);
   else if (ajustes_vidro()) t21_ilha_folha(r, raio, ca);
   else cor(r, raio, NV_C_GLASS_SOLID, ca);
-  relogio(direita - NV_SP_IN_BADGE,
-          REL_TOPO + NV_SP_IN_BADGE - NV_SP_FLOW00_HAIRLINE, 1, ca);
+  relogio(direita, REL_TOPO, 1, ca);   /* parado no lugar da capsula */
   float sa = c->cam.seloA * ca;
   if (sa < .002f) return;
   GfxRecorteAnt rec = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
