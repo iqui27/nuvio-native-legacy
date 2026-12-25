@@ -15499,6 +15499,21 @@ int ajustes_teste_cenas2(int i, int passo, char *nome, int nn) {
   testeCena2.peca = CENAS[i].peca; testeCena2.op = op; testeCena2.opFoco = (short)op; testeCena2.H = PV_HP;
   return 1;
 }
+// Folha de revisao: os desenhos de todos os valores, `n` por pagina, com opcao e valor embaixo.
+int ajustes_teste_emblemas(int pag) {
+  enum { COL = 8, LIN = 5 };
+  int i, m = VALORES_EM[0].em - 1, t = m + (int)(sizeof VALORES_EM / sizeof *VALORES_EM), de = pag * COL * LIN;
+  if (de >= t) return 0;
+  emPreparar();
+  for (i = 0; i < COL * LIN && de + i < t; i++) {
+    float x = 20.0f + (float)(i % COL) * 237.0f, y = 14.0f + (float)(i / COL) * 212.0f;
+    int k = de + i - m;   // antes dos valores, os emblemas dos menus
+    TxtLinha a = txt_linha_corta_bruta(TXT_VOD_16M, k < 0 ? EMBLEMAS[de + i].nome : VALORES_EM[k].valor, 255, 255, 255, 255, 225.0f), b = txt_linha_corta_bruta(TXT_VOD_13M, k < 0 ? "menu" : VALORES_EM[k].op < 0 ? "*" : rotuloOpcao(VALORES_EM[k].op), 160, 160, 170, 255, 225.0f);
+    emDesenhar(k < 0 ? de + i + 1 : VALORES_EM[k].em, (GfxRect){ x, y, 224.0f, 140.0f }, 24.0f, 1);
+    txt_desenhar_alpha(a, x, y + 146.0f, 1); txt_desenhar_alpha(b, x, y + 170.0f, 1);
+  }
+  return 1;
+}
 void ajustes_teste_cena2_pintar(void) { pcPintar(&testeCena2); }
 // Every inline choice for the contact sheet: opens item `i` with the focus `passo` steps down.
 // -1 = past the end, 0 = not one; `y`, `h` = the open block on screen.

@@ -13357,7 +13357,7 @@
   { "Só o que muda pra mim", "Only what changes for me" },
   { "Só o que mudou", "Only what changed" },
   { "Só o que mudou.", "Just what changed." },
-  { "Só o que não é do seu idioma", "Only what isn't in your language" },
+  { "Só o que não é do seu idioma", "Only foreign lines" },
   { "Só o que você marcar aparece no Nuvio.", "Only what you select shows up in Nuvio." },
   { "Só o tempo do arquivo", "File timing only" },
   { "Só o áudio", "Just the audio" },

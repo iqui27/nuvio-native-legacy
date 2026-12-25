@@ -31,4 +31,4 @@ Object.assign(PECA,{
  c_SEEKR_AJUSTE:(v,x)=>trilhas(v('SEEKR_AJUSTE'),x('SEEKR_AJUSTE'),'Vídeo','Miniatura'),
 });
 const pcFr=q=>Math.min(.999,Math.max(.03,q*.95+.03));
-const trilhas=(q,s,a,b)=>{const d=(q-.5)*90;return [t(24,34,a,11,.7,600),t(24,136,b,11,.7,600),R(24,54,272,24,7,L,.07),R(24,106,272,24,7,L,.07),[60,130,214].map((x,i)=>[R(x,58,[44,56,40][i],16,5,AZ),R(x+d,110,[44,56,40][i],16,5,MAG),P(`M${x} 78L${x+d} 106`,L,1.400,.35)]),T(24,156,272,s,18,L,1,700,'center')]};
+const trilhas=(q,s,a,b)=>{const d=(q-.5)*70;return [t(24,34,a,11,.7,600),t(24,136,b,11,.7,600),R(24,54,272,24,7,L,.07),R(24,106,272,24,7,L,.07),[60,130,214].map((x,i)=>[R(x,58,[44,56,40][i],16,5,AZ),R(x+d,110,[44,56,40][i],16,5,MAG),P(`M${x} 78L${x+d} 106`,L,1.400,.35)]),T(24,156,272,s,18,L,1,700,'center')]};

@@ -24,6 +24,9 @@ static unsigned pcCorLeg(const char *n, unsigned s) { for (size_t i = 0; i < siz
 static void pcRet(float x, float y, float w, float h, float r, unsigned c, float o) { poe('r', x, y, w, h, r, o, 0, "", c); }
 static void pcBorda(float x, float y, float w, float h, float r, unsigned c, float e, float o) { poe('b', x, y, w, h, r, o, e, "", c); }
 static void pcDisco(float x, float y, float r, unsigned c, float o) { poe('c', x, y, r, 0, 0, o, 0, "", c); }
+static void pcLuz(float x, float y, float r, unsigned c, float o) { poe('l', x, y, r, 0, 0, o, 0, "", c); }
+static void pcDegrade(float x, float y, float w, float h, float r, unsigned c) { poe('d', x, y, w, h, r, 1, 0, "", c); }
+static void pcLogo(float x, float y, float z, int logo, float o) { poe('m', x, y, z, 0, 0, o, (float)logo, "", 0); }
 static void pcAnel(float x, float y, float r, unsigned c, float e, float o) { poe('o', x, y, r, 0, 0, o, e, "", c); }
 static void pcTraco(const char *d, unsigned c, float e, float o) { poe('p', 0, 0, 0, 0, 0, o, e, d, c); }
 static void pcArea(const char *d, unsigned c, float o) { poe('f', 0, 0, 0, 0, 0, o, 0, d, c); }

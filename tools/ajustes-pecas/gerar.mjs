@@ -154,6 +154,9 @@ const forma = (f, i, o) => {
   if (opac(f.o) && !f.b || (f.b && opac(f.o) && opac(f.bo))) return;
   if (f.k == 'r') { if (!opac(f.o)) L(`pcRet(${n('x')}, ${n('y')}, ${n('w')}, ${n('h')}, ${n('r')}, ${cor(f.c)}, ${n('o')});`); if (f.b) L(`pcBorda(${n('x')}, ${n('y')}, ${n('w')}, ${n('h')}, ${n('r')}, ${cor(f.b)}, ${n('bw')}, ${n('bo')});`); }
   else if (f.k == 'c') L(`pcDisco(${n('x')}, ${n('y')}, ${n('r')}, ${cor(f.c)}, ${n('o')});`);
+  else if (f.k == 'd') L(`pcDegrade(${n('x')}, ${n('y')}, ${n('w')}, ${n('h')}, ${n('r')}, ${cor(f.c)});`);
+  else if (f.k == 'm') L(`pcLogo(${n('x')}, ${n('y')}, ${n('z')}, ${f.n}, ${n('o')});`);
+  else if (f.k == 'l') L(`pcLuz(${n('x')}, ${n('y')}, ${n('r')}, ${cor(f.c)}, ${n('o')});`);
   else if (f.k == 'o') L(`pcAnel(${n('x')}, ${n('y')}, ${n('r')}, ${cor(f.c)}, ${n('w')}, ${n('o')});`);
   else if (f.k == 'p') L(`pcTraco(${caminho(f.d)}, ${cor(f.c)}, ${n('w')}, ${n('o')});`);
   else if (f.k == 'f') L(`pcArea(${caminho(f.d)}, ${cor(f.c)}, ${n('o')});`);

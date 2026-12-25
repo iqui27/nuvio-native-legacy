@@ -19,6 +19,8 @@ for (let j = 0; j < jogos; j++) {
       else if (g.k == 'c' || g.k == 'o') formas.push([g.k, g.x, g.y, g.r, 0, 0, g.o, g.w || 0, '', g.c]);
       else if (g.k == 'p' || g.k == 'f') formas.push([g.k, 0, 0, 0, 0, 0, g.o, g.w || 0, g.d, g.c]);
       else if (g.k == 'i') formas.push(['i', g.x, g.y, g.w, g.h, g.r, g.o, g.n, '', 0]);
+      else if (g.k == 'd') formas.push(['d', g.x, g.y, g.w, g.h, g.r, g.o, 0, '', g.c]);
+      else if (g.k == 'm') formas.push(['m', g.x, g.y, g.z, 0, 0, g.o, g.n, '', 0]);
       else if (g.k == 'g') formas.push(['g', g.x, g.y, g.z, 0, 0, g.o, 0, 'aj_' + g.n, g.c]);
       else formas.push(['t', g.x, g.y, g.w, g.z, g.b, g.o, 'lcr'.indexOf(g.a[0]), g.s, g.c]);
     }

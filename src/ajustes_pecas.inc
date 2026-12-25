@@ -104,6 +104,18 @@ static void pcBorda(float x, float y, float w, float h, float r, unsigned c, flo
   if (o > 0.004f) gfx_anel(q, pcRaio(q, r + e * 0.5f), e * pcK, PC_RGB(c), fminf(o, 1));
 }
 static void pcDisco(float x, float y, float r, unsigned c, float o) { pcDiscoAgora = 1; pcRet(x - r, y - r, 2 * r, 2 * r, r, c, o); pcDiscoAgora = 0; }
+static void pcLuz(float x, float y, float r, unsigned c, float o) {   // mancha difusa num emblema (64 x 40)
+  GfxRect q = pcCaixa(0, 0, 64, 40);
+  if (pcAnota('c', x - r, y - r, 2 * r, 2 * r, o) || o <= 0.004f) return;
+  gfx_luz_canto(q, 0, x * pcK, y * pcK, r * pcK, PC_RGB(c), o);
+}
+static void pcDegrade(float x, float y, float w, float h, float r, unsigned c) {   // da cor apagada a cheia
+  if (pcAnota('r', x, y, w, h, 1)) return;
+  gfx_degrade(pcCaixa(x, y, w, h), r * pcK, 1, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ (c << 8) | 0x14u, (c << 8) | 0xF0u });
+}
+static void pcLogo(float x, float y, float z, int logo, float o) {   // a marca de verdade
+  if (!pcAnota('i', x, y, z, z, o) && o > 0.004f && !logoapp_miniatura(logo, pcCaixa(x, y, z, z), 1, o)) ajCenaFaltas++;   // sem a imagem, pinta outra vez
+}
 static void pcAnel(float x, float y, float r, unsigned c, float e, float o) { pcBorda(x - r, y - r, 2 * r, 2 * r, r, c, e, o); }
 static void pcArte(float x, float y, float w, float h, float r, int n, float o, int cabe) {
   char rel[48], p[1100];
@@ -150,7 +162,7 @@ static TxtEstilo pcEstilo(float px, int peso) {
 }
 static void pcTexto(float x, float y, float w, const char *s, float z, unsigned c, float o, int peso, int al, const char *fonte) {
   // A traducao pode passar da caixa do desenho: encolhe ate 3/4 e so entao corta.
-  float maxW = al == 0 ? fminf(w + 4.0f, 314.0f - x) : al == 1 ? fminf(w + 28.0f, 2.0f * fminf(x + w * 0.5f, 320.0f - x - w * 0.5f) - 4.0f) : x + w - 6.0f, tx, px = z * pcK;
+  float maxW = al == 0 ? fminf(w + 4.0f, 314.0f - x) : al == 1 ? fminf(w + 8.0f, 2.0f * fminf(x + w * 0.5f, 320.0f - x - w * 0.5f) - 4.0f) : x + w - 6.0f, tx, px = z * pcK;
   int i, fam = -1;
   TxtEstilo e;
   TxtLinha l;

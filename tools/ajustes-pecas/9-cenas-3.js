@@ -5,7 +5,7 @@ const fluxo=(a,ia,b,ib,on,mid)=>[R(24,56,92,74,12,L,.08),g(ia,55,66,30),T(24,104
 const selo=(x,y,w,s,o,c,k)=>[R(x,y,w,16,k?3:8,c||L,o*(c?1:.16)),T(x,y+3,w,s,9,c?K:L,o,700,'center')];
 const canalL=(X,y,o,n,k)=>[R(X+10,y,112,20,5,L,o*(k||.07)),C(X+22,y+10,5,AZ,o),T(X+32,y+4.500,84,n,9.500,L,o,600)];
 const vezes=(X,o)=>P(`M${X+50} 54L${X+82} 86M${X+82} 54L${X+50} 86`,VM,3,o);
-const tresT=(i,l,d)=>l.map((s,k)=>{const X=[16,114,212][k],on=i>k-.5?i<k+.5:0;return [R(X,24,92,112,11,L,on?.2:.035),d(k,X,on?1:.4),T(X-4,144,100,s,10.500,L,on?1:.5,on?700:500,'center')]});
+const tresT=(i,l,d)=>l.map((s,k)=>{const X=[16,114,212][k],on=i>k-.5?i<k+.5:0;return [R(X,24,92,112,11,L,on?.2:.035),d(k,X,on?1:.4),T(X,144,92,s,10.500,L,on?1:.5,on?700:500,'center')]});
 Object.assign(PECA,{
  c_FONTE_IDIOMA_AUDIO:v=>ab(v('FONTE_IDIOMA_AUDIO'),(X,o)=>rol(X,o,['4K · EN','4K · PT-BR','4K · DUAL']),(X,o)=>rol(X,o,['4K · PT-BR','4K · DUAL','4K · EN'])),
  c_FOLHA_CLASSICA:v=>ab(v('FOLHA_CLASSICA')>.5,(X,o)=>[tvz(X,o),R(X+66,43,46,54,6,'#2B2D34',o),[0,1,2].map(i=>R(X+71,50+i*14,36,8,3,L,o*(i?.3:.9)))],(X,o)=>[tvz(X,o*.5),[0,1,2,3].map(i=>R(X+22,46+i*13,88,9,3,L,o*(i?.3:.9)))],'Nova (ilha)','Clássica'),

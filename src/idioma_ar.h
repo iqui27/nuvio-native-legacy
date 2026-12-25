@@ -13357,7 +13357,7 @@
   T("Só o que muda pra mim", "ما يتغير بالنسبة لي فقط"),
   T("Só o que mudou", "ما يتغيّر فقط"),
   T("Só o que mudou.", "فقط ما تغير."),
-  T("Só o que não é do seu idioma", "Only what isn't in your language"),
+  T("Só o que não é do seu idioma", "Only foreign lines"),
   T("Só o que você marcar aparece no Nuvio.", "Only what you select shows up in Nuvio."),
   T("Só o tempo do arquivo", "File timing only"),
   T("Só o áudio", "فقط الصوت"),
