@@ -676,7 +676,7 @@ static const struct { short op; unsigned char pg; const char *ic; } PG_OP[] = {
   { AJ_MENU_CARTAZ, 84, "aj_type" },
   { AJ_GRAD_CLASSICO, 84, "aj_image" },
   { AJ_MURAL_TITULOS, 84, "aj_type" },
-  { AJ_BRILHO_CARTAO, 84, NULL },
+  { AJ_CARTAO_ACAB, 84, NULL },
   { AJ_LARGURA_DP, 85, "aj_image" },
   { AJ_RAIO_DP, 85, "aj_image" },
   { AJ_PROF, 85, "aj_sliders-horizontal" },

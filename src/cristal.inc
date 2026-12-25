@@ -531,7 +531,7 @@ static const CrSlot *crObterSlot(int fam, int nivel, int texS, int metal) {
 }
 
 // ------------------------------------------------ o cristal de vidro (GPU)
-// O desenho aprovado (GFX_CRISTAL) custa caro por pixel, entao cada cristal e
+// O desenho aprovado (GFX_CRISTAL7) custa caro por pixel, entao cada cristal e
 // pintado UMA vez num alvo e reaproveitado. Sem alvo (dentro de outra
 // miniatura, GPU sem FBO) o chamador cai no cristal antigo, em textura.
 #define CV_N 28
@@ -573,7 +573,7 @@ static int cristal_vidro(float x, float y, float lado, int fam, float nivel, flo
     s->fam = fam; s->n20 = n20; s->px = px;
     cristal_cor_familia(fam, &r, &g, &b);
     gfx_mini_comecar(&s->m, 0, 0, 1);
-    gfx_rect((GfxRect){ 0, 0, (float)px, (float)px }, 0, GFX_CRISTAL, n20 / 20.0f, (float)fam, (float)px, 0, r, g, b, 1);
+    gfx_rect((GfxRect){ 0, 0, (float)px, (float)px }, 0, GFX_CRISTAL7, n20 / 20.0f, (float)fam, (float)px, 0, r, g, b, 1);
     gfx_mini_terminar();
   }
   s->lru = ++cvLru;

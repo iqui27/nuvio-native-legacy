@@ -608,7 +608,7 @@ static const Item TELA[] = {
         OPC(AJ_EXPANDIR),
         OPC(AJ_EXPANDIR_ATRASO),
         OPC(AJ_MENU_CARTAZ),
-        OPC(AJ_BRILHO_CARTAO),
+        OPC(AJ_CARTAO_ACAB),
         OPCA(AJ_GRAD_CLASSICO),
         OPCA(AJ_MURAL_TITULOS),
     SUB("Forma", "Largura, cantos e profundidade.", "aj_square", "forma"),
