@@ -1192,7 +1192,6 @@ void traktauth_passo(unsigned agoraMs) {
   if (tokenNovoLer()) {
     tokenNovoEscrever(0);
     aplicarMigracoesRenovacao(token);
-    int trocando = tokenNovoPareamento && !desconectado;
     desconectado = 0;
     renovacaoPend = 0;
     if (tokenNovoPareamento) {
@@ -1205,11 +1204,7 @@ void traktauth_passo(unsigned agoraMs) {
         notaRenovavel = prov_vinculo("trakt", epoca, token, nuvem_trakt_cliente(), notaVinculo);
       }
       pushPendente = 1;
-      if (!gravar()) {
-        notaRenovavel = 0; notaVinculo[0] = 0;
-        // Sem gravar a nova, o proximo arranque voltaria calado para a conta trocada.
-        if (trocando) dados_apagar(arqToken(perfil).s);
-      }
+      if (!gravar()) { notaRenovavel = 0; notaVinculo[0] = 0; }
     }
     pushPendente = 1;
     pushGeracaoAtual++;

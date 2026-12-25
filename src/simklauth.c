@@ -507,7 +507,12 @@ void simklauth_passo(unsigned agoraMs) {
       if (!gravarEm(p, token, notaEpoca)) {
         notaEpoca[0] = 0;
         // Sem gravar a nova, o proximo arranque voltaria calado para a conta trocada.
-        if (trocaPendente) dados_apagar(arq(p).s);
+        // A falha pode vir depois da troca do arquivo: so apaga o que nao e a nova.
+        if (trocaPendente) {
+          char *b = dados_ler(arq(p).s);
+          if (!b || strncmp(b, token, strlen(token))) dados_apagar(arq(p).s);
+          free(b);
+        }
       }
       notaEpocaPendente = 0;
       if (trocaPendente) { bibliotecaApagar(p); trocaPendente = 0; contaTrocada = 1; }
