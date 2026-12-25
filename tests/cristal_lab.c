@@ -62,13 +62,13 @@ static const struct { const char *chave, *titulo; int tipo, n; } F[] = {
 };
 #define NFIL (int)(sizeof F / sizeof *F)
 static SDL_Window *jan; static int dw, dh;
-static const char *dirLab; static int acab = 1, fundo = 2, cor = 12;
+static const char *dirLab; static int leiaute = 2, acab = 1, fundo = 2, cor = 12;
 // Pelo mesmo arquivo que a TV le: exercita o ajuste de verdade.
 static void ajusta(int v) {
   static const char *N[] = { "Padrão", "Cristal", "Projeção" }; char c[800], t[300];
   acab = v; snprintf(c, sizeof c, "%s/ajustes.txt", dirLab);
   FILE *a = fopen(c, "w");
-  fprintf(a, "idioma 1\ntrailerHero 0\nhomeLayoutLocal 2\nheroSectionEnabled 0\nfundoDinamicaLocal %d\nfundoDinamicaCorLocal %d\nmodernLandscapePostersEnabled 0\nacabamentoCartaoLocal %d\n", fundo, cor, v);
+  fprintf(a, "idioma 1\ntrailerHero 0\nhomeLayoutLocal %d\nheroSectionEnabled 0\nfundoDinamicaLocal %d\nfundoDinamicaCorLocal %d\nmodernLandscapePostersEnabled 0\nacabamentoCartaoLocal %d\n", leiaute, fundo, cor, v);
   fclose(a); ajustes_dir(dirLab);
   if (ajustes_cartao_acab() != v) printf("[lab] AJUSTE NAO PEGOU %d\n", v);
   static const char *FN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro", "Brilho" };
@@ -177,6 +177,7 @@ int main(int argc, char **argv) {
         char n[40]; int q = 6, d = 4; char *c = strchr(p + 5, ':'); if (c) { *c = 0; sscanf(c + 1, "%d:%d", &q, &d); }
         filmando = 1; for (int i = 0; i < q; i++) { for (int j = 1; j < d; j++) quadro(NULL); snprintf(n, sizeof n, "%s%02d", p + 5, i); quadro(n); } filmando = 0; }
       else if (!strcmp(p, "estilo")) { ctx_abrir_fileira(home_fileira_focada(), "Fileira"); SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYUP; e.key.keysym.sym = SDLK_RETURN; ctx_evento(&e); }
+      else if (*p == 'y') { leiaute = atoi(p + 1); ajusta(acab); }   // 0 Moderna, 1 Padrao, 2 Dinamica
       else if (*p == 'b') { fundo = atoi(p + 1); ajusta(acab); }
       else if (*p == 'c') { cor = atoi(p + 1); ajusta(acab); }
       else if (*p == 's') { int n = atoi(p + 1); pior = 0; while (n--) quadro(NULL); printf("[lab] pior quadro %.0f ms\n", pior); }

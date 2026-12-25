@@ -792,6 +792,8 @@ static int palcoFundoDestino(void) {
 // LUZ B (Dinamica): as duas artes se fundem com uma deriva curta, no lugar do empurrao de
 // tela inteira (dono, 25/12/2026). Depois de NV_HERO_LUZ_LIVRE a proxima seta ja vale.
 #define NV_HERO_LUZ_MS     760.0f
+// Moderna e Padrao, e "Esmaecer": a fusao das duas artes (eram 220 ms afundando no preto).
+#define NV_HERO_FUSAO_MS   480.0f
 #define NV_HERO_LUZ_LIVRE  0.80f
 static int luzB(int lay);
 static float heroDesliza = 1.0f;
@@ -5164,7 +5166,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
   }
 
   if (heroSai > 0.0f) {
-    heroSai -= dt * (1000.0f / NV_HERO_FADE_MS);
+    heroSai -= dt * (1000.0f / NV_HERO_FUSAO_MS);
     if (heroSai < 0.0f) heroSai = 0.0f;
     heroEntra = motionReduzido ? 1.0f : 1.0f - heroSai;
   } else {
@@ -7087,7 +7089,8 @@ static void desenhaHero(Uint32 agora, float saida) {
       fflush(stdout);
     }
   }
-  if (heroDesejado >= 0 && heroDesejado != heroAtual && heroDesliza >= (luzB(lay) ? NV_HERO_LUZ_LIVRE : 1.0f)) {
+  if (heroDesejado >= 0 && heroDesejado != heroAtual && heroDesliza >= (luzB(lay) ? NV_HERO_LUZ_LIVRE : 1.0f) &&
+      heroSai <= 0.2f) {   // no meio da fusao a proxima espera: cortar ali seria um pulo
     const char *arteD = arte_por_identidade(heroDesejado, 2);
     // Ausencia de arte tambem e um estado pronto: o placeholder pertence ao
     // item e pode entrar sem apagar o hero anterior primeiro.
@@ -7353,14 +7356,14 @@ static void desenhaHero(Uint32 agora, float saida) {
     float aspA = 0.0f, aspB = 0.0f;
     if (heroArtePlana(ci, arteA, &aspA) && heroArtePlana(cAnt, arteB, &aspB))
       camadas = gfx_hero_camadas(r, modoHero, tAtu, aspA, anim_suave(heroEntra) * aArte,
-                                 tAnt, aspB, anim_suave(heroSai) * aArte);
+                                 tAnt, aspB, aArte);   // inteira por baixo: a fusao nao escurece no meio
   }
   if (camadas) {
   } else if (tAnt) {
     // Esvanecimento com aceleracao e desaceleracao: o medido fica ~25% do
     // percurso quase parado no comeco, entao rampa reta le como corte na saida.
     (void)desenhaArteHero(r, modoHero, cAnt, arteB,
-                          anim_suave(heroSai) * aArte, 0.0f);
+                          (tAtu ? 1.0f : anim_suave(heroSai)) * aArte, 0.0f);
   } else if (heroSai > 0.0f) {
     desenhaPlaceholderHero(r, cAnt, anim_suave(heroSai) * aArte, 0);
   }
@@ -7523,6 +7526,13 @@ static void desenhaHero(Uint32 agora, float saida) {
     if (s < 0.996f)
       desenhaCopiaHero(cAnt, 0, x - dir * 28.0f * s, base, lay, cheio, logoH, sinW,
                        sinLinhas, aTexto * (1.0f - s), aCopy * (1.0f - s), cin, btnH, btnGap, slotBtn);
+  }
+  else if (!luzB(lay) && !deslizando && heroSai > 0.0f && cAnt && cAnt != ci && tAtu && !layout_desktop_ativo()) {
+    const float p = 1.0f - heroSai, s = anim_suave(anim_clamp(p / 0.40f, 0.0f, 1.0f));
+    aNovo = anim_suave(anim_clamp((p - 0.35f) / 0.65f, 0.0f, 1.0f));
+    if (s < 0.996f)
+      desenhaCopiaHero(cAnt, 0, x, base, lay, cheio, logoH, sinW, sinLinhas,
+                       aTexto * (1.0f - s), aCopy * (1.0f - s), cin, btnH, btnGap, slotBtn);
   }
   float actionY = 0;
 #ifdef NV_TOUCH_UI
@@ -10552,7 +10562,15 @@ static void home_desenhar_(Uint32 agora) {
 #endif
   if (querHero) {
     gfx_opacidade_grupo = !layout_desktop_ativo() && palcoFundoModo == PALCO_ATUAL ? palcoFundoAlpha : 1.0f;
+    // As rampas se dissolvem na cor que desenhaFundo pintou: com a de tema.h (#0D0D0D)
+    // sobre #080809 a borda esquerda da arte era uma linha na OLED.
+    if (layoutHome() != HOME_LAYOUT_DINAMICA) {
+      gfx_fundo_rampa[0] = ((NV_C_BG_NEUTRAL >> 24) & 255u) / 255.0f;
+      gfx_fundo_rampa[1] = ((NV_C_BG_NEUTRAL >> 16) & 255u) / 255.0f;
+      gfx_fundo_rampa[2] = ((NV_C_BG_NEUTRAL >> 8) & 255u) / 255.0f;
+    }
     desenhaHero(agora, pd);
+    gfx_fundo_rampa[0] = -1.0f;
     gfx_opacidade_grupo = 1.0f;
   }
   m6FundoDescarregar(agora);

@@ -380,6 +380,9 @@ void gfx_vidro_miolo(GfxRect r, float raio, float cr, float cg, float cb, float 
 
 // Proporcao (w/h) da textura a desenhar. 0 = mapeia direto (texto, veu).
 // Definir ANTES de gfx_rect para que a arte seja recortada, nunca esticada.
+// Cor em que as rampas do destaque se dissolvem; [0] < 0 = a de tema.h (NV_COR_FUNDO).
+// Tem de ser a cor PINTADA atras, senao a borda da arte aparece como uma linha.
+extern float gfx_fundo_rampa[3];
 extern float gfx_tex_aspect_atual;
 // 1 = a textura do proximo GFX_ARTE tem alfa 255 em todo pixel (tex_opaca).
 // Com ela, um GFX_ARTE de tela cheia, canto vivo e alfa 1 esconde tudo o que

@@ -2665,6 +2665,7 @@ static int heroM6Falhou;
 
 static unsigned gfxCtxGen = 1u;
 static GLuint azulTex[4];   // uma por fase do ciclo, ja na curva triangular
+float gfx_fundo_rampa[3] = { -1.0f, -1.0f, -1.0f };
 static GLuint veuDuo;       // o veu que gfx_hero_duo liga na unidade 5
 unsigned gfx_ctx_geracao(void) { return gfxCtxGen; }
 
@@ -4199,6 +4200,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   // fundo de detalhe desenhado, nao por retangulo.
   if (P->fundo >= 0) {
     float fundo[3] = { NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B };
+    if (gfx_fundo_rampa[0] >= 0.0f) memcpy(fundo, gfx_fundo_rampa, sizeof fundo);
     if (!(P->cacheIni & PCACHE_FUNDO) || memcmp(P->fundoAtual, fundo, sizeof P->fundoAtual)) {
       glUniform3f(P->fundo, fundo[0], fundo[1], fundo[2]);
       memcpy(P->fundoAtual, fundo, sizeof P->fundoAtual); P->cacheIni |= PCACHE_FUNDO;
