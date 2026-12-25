@@ -51,7 +51,7 @@ static void selo(float x, float y, float k, float a) {
   TxtLinha l = txt_linha_corta_bruta(k > 0.85f ? TXT_G18M : TXT_MINI, FT_NOME, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 160);
   const float h = 36.0f * k, m = 20.0f * k;
   GfxRect p = { x, y, 10.0f * k + m + 8.0f * k + (float)l.w + 14.0f * k, h };
-  gfx_cor(p, 0.5f, 0.043f, 0.051f, 0.086f, 0.86f * a);
+  cor(p, h * 0.5f, NV_C_GLASS_ISLAND, a);
   gfx_sense_aro(p, h * 0.5f, 1.0f, 0.6f * a);
   sensecard_marca((GfxRect){ x + 10.0f * k, y + (h - m) * 0.5f, m, m }, a);
   txt_desenhar_alpha(l, x + 18.0f * k + m, y + (h - (float)l.h) * 0.5f, a);
