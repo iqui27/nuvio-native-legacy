@@ -142,7 +142,7 @@ void j_preparar_cacas(int cena) {
   if (completa) for (int i = 0; i < J_COUNT(saga); i++) saga[i].quando = 1795800000L - (2 - i) * 20 * 86400L;
   // NV_F07_FILMES=n: a primeira jornada com n filmes (as tres escalas).
   const char *quantos = getenv("NV_F07_FILMES");
-  if (quantos && cena == 5) {
+  if (quantos && cena == 5 && !getenv("NV_F07_ERRO")) {
     static CacaFilme muitos[CACA_FILMES_MAX];
     int n = atoi(quantos), vistos = 0;
     assert(n > 0 && n <= CACA_FILMES_MAX);

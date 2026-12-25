@@ -548,7 +548,6 @@ const char *desc_chave_tmdb(void) { return ""; }
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn fo, PonteiroFn at, int a, int b) {
   (void)x; (void)y; (void)w; (void)h; (void)fo; (void)at; (void)a; (void)b;
 }
-void gfx_mini_liberar(GfxMini *m) { (void)m; }
 GLuint tex_obter_larg(const char *p, float w) { (void)p; (void)w; return 0; }
 float tex_aspecto(const char *p) { (void)p; return 1.0f; }
 float gfx_tex_aspect_atual;
