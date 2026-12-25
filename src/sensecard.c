@@ -151,11 +151,13 @@ static struct {
   FarolDica d; SenseCardFil f;
   Item it[2][4];
   SenseCardAcao depois, pedido;
-  Uint32 ult;
+  Uint32 ult, parou;
+  int copias; unsigned gerSnap;       // a copia parada (gfx_piso)
 } S;
 
 int sensecard_aberta(void) { return S.aberta; }
-void sensecard_fechar(void) { S.aberta = 0; S.depois = SC_NADA; }
+static void largar(void) { S.aberta = 0; S.copias = 0; gfx_piso_liberar(); }
+void sensecard_fechar(void) { if (S.aberta) largar(); S.depois = SC_NADA; }
 SenseCardAcao sensecard_pediu(char *chave, size_t cap) {
   const SenseCardAcao p = S.pedido;
   S.pedido = SC_NADA;
@@ -196,7 +198,7 @@ void sensecard_abrir(const FarolDica *d, const SenseCardFil *f, GfxRect origem, 
 static void executar(void) {
   const SenseCardAcao a = S.it[S.linha][S.col].acao;
   if (a == SC_SALVAR) { S.pedido = a; return; }                                  // fica aberto
-  if (a == SC_PRINCIPAL || a == SC_DETALHES) { S.pedido = a; S.aberta = 0; return; }   // o titulo entra por cima
+  if (a == SC_PRINCIPAL || a == SC_DETALHES) { S.pedido = a; largar(); return; }   // o titulo entra por cima
   S.depois = a; S.fechando = 1;                                                  // volta para o lugar, e entao age
 }
 static void focarP(int l, int c) { if (l >= 0 && l < 2 && c >= 0 && c < S.nLin[l]) { S.linha = l; S.col = c; } }
@@ -240,14 +242,17 @@ static void botao(Item *i, GfxRect r, int l, int c, int largo, float a) {
   ponteiro_alvo(r.x, r.y, r.w, r.h, focarP, ativarP, l, c);
 }
 
-static void versoTexto(GfxRect v, float a) {
+// `partes`: 1 = o que nao muda (vai para a copia parada), 2 = os botoes, 3 = tudo.
+static void versoTexto(GfxRect v, float a, int partes) {
+  const int fixo = partes & 1, vivo = partes & 2;
   const float x = v.x + 40.0f, larg = v.w - 80.0f, topo = v.y + VH * ARTE_FRAC;
   const FarolDica *d = &S.d;
   char b[220];
-  selo(v.x + 28.0f, v.y + 28.0f, 1.0f, a);
+  if (fixo) selo(v.x + 28.0f, v.y + 28.0f, 1.0f, a);
   // Titulo e fato: a base mora em cima da linha de botoes.
   float y = topo - 6.0f;
-  if (d->alvo[0]) {
+  if (!fixo) {}
+  else if (d->alvo[0]) {
     if (d->fato[0] && d->apoio[0]) snprintf(b, sizeof b, d->tipo == FC_DICA_PAROU || d->tipo == FC_DICA_CURTO ? "%s · %s" : "%s %s", d->fato, d->apoio);
     else snprintf(b, sizeof b, "%s", d->l1);
     const float h = txt_bloco_corta_bruto(TXT_G21S, b, 0, 0, 0, 0, 0, larg, 29, 0.0f, 2);
@@ -263,7 +268,7 @@ static void versoTexto(GfxRect v, float a) {
   // Botoes.
   y = topo + 14.0f;
   { const float resto = (float)(S.nLin[0] - 1) * 76.0f; float bx = x;
-    for (int i = 0; i < S.nLin[0]; i++) { const float w = i ? 64.0f : larg - resto; botao(&S.it[0][i], (GfxRect){ bx, y, w, 64 }, 0, i, !i, a); bx += w + 12.0f; } }
+    for (int i = 0; vivo && i < S.nLin[0]; i++) { const float w = i ? 64.0f : larg - resto; botao(&S.it[0][i], (GfxRect){ bx, y, w, 64 }, 0, i, !i, a); bx += w + 12.0f; } }
   // Por que a fileira.
   y += 64.0f + 24.0f;
   const float opY = v.y + v.h - 120.0f;
@@ -271,7 +276,7 @@ static void versoTexto(GfxRect v, float a) {
   while (n > 0 && 70.0f + 32.0f * (float)n > opY - y - 14.0f) n--;
   // Sem motivo contado, o painel mostra os proprios titulos.
   const int tira = !n && d->alvo[0] && S.f.capa[3][0];
-  { GfxRect p = { x, y, larg, tira ? 204.0f : 70.0f + 32.0f * (float)n - (n ? 0.0f : 6.0f) };
+  if (fixo) { GfxRect p = { x, y, larg, tira ? 204.0f : 70.0f + 32.0f * (float)n - (n ? 0.0f : 6.0f) };
     cor(p, 20, NV_C_GLASS_CHIP, a);
     snprintf(b, sizeof b, S.f.nTitulos == 1 ? i18n("%d título") : i18n("%d títulos"), S.f.nTitulos);
     TxtLinha q = txt_linha_corta_bruta(TXT_G18M, b, GFX_TOK_BYTES(NV_C_GLASS_FG_66), (int)(NV_C_GLASS_FG_66 & 255u), 200);
@@ -292,7 +297,7 @@ static void versoTexto(GfxRect v, float a) {
       txt_desenhar_alpha(c, p.x + p.w - 22 - (float)c.w, cy - (float)c.h * 0.5f, a);
     } }
   // As quatro opcoes.
-  for (int i = 0; i < S.nLin[1]; i++) {
+  for (int i = 0; vivo && i < S.nLin[1]; i++) {
     const float cw = 124.0f, cx = v.x + 28.0f + cw * ((float)i + 0.5f);
     botao(&S.it[1][i], (GfxRect){ cx - 30, opY, 60, 60 }, 1, i, 0, a);
     const float f = modal21_foco(&S, 8 + i, S.linha == 1 && S.col == i), c = anim_mistura(0.72f, 0.95f, f);
@@ -309,12 +314,24 @@ void sensecard_desenhar(int congelado) {
   S.ult = ag;
   S.t += S.fechando ? -dt * 1.35f : dt;
   if (S.t > T_FIM) S.t = T_FIM;
-  if (S.fechando && S.t <= 0) { S.aberta = 0; S.pedido = S.depois; S.depois = SC_NADA; }
+  if (S.fechando && S.t <= 0) { largar(); S.pedido = S.depois; S.depois = SC_NADA; }
   // p: o caminho. Sai devagar, assenta sem passar do ponto.
   float p = limpo((S.t - T_SAI) / T_GIRA); p = p * p * p * (p * (p * 6.0f - 15.0f) + 10.0f);
   if (red) p = S.t > 0 ? 1.0f : 0.0f;
   const float entra = red ? limpo(S.t / 0.18f) : limpo((S.t - (T_SAI + T_GIRA - 0.05f)) / T_ENTRA), sai = red ? 0.0f : 1.0f - limpo(S.t / T_SAI), veu = red ? entra : limpo(S.t / (T_SAI + T_GIRA));
   gfx_opacidade_grupo = 1.0f;
+  // PARADO, tudo menos os botoes vem de uma copia da propria tela: o desfoque, a sombra e a
+  // arte custavam 39 fps na C9 mesmo numa camada so. A copia se refaz enquanto a arte e o
+  // logo ainda podem chegar, e quando a Home de tras e repintada.
+  static const Uint32 REFAZ[] = { 0, 250, 700, 1700, 4300 };
+  const int parado = congelado && !S.fechando && S.t >= T_FIM;
+  if (!parado) { S.copias = 0; S.parou = ag; }
+  else if (S.copias && gfx_piso_ok() && S.gerSnap == gfx_snap_geracao() && (S.copias > 4 || ag - S.parou < REFAZ[S.copias])) {
+    gfx_piso_desenhar();
+    ponteiro_camada();
+    versoTexto(S.destino, 1.0f, 2);
+    return;
+  }
   if (congelado) gfx_snap_fundo(30.0f, veu, 0.60f, 0.020f, 0.022f, 0.030f);
   else gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0.020f, 0.022f, 0.030f, 0.60f * veu);
   ponteiro_camada();
@@ -349,5 +366,9 @@ void sensecard_desenhar(int congelado) {
       gfx_opacidade_grupo = a; gfx_degrade((GfxRect){ v.x + 3, v.y + 3, v.w - 6, VH * ARTE_FRAC }, VRAIO - 3, 0, 3, pos, c); gfx_opacidade_grupo = 1; }
   }
   if (!S.d.alvo[0]) gfx_sense_aro(v, VRAIO, 2.5f, a);
-  versoTexto(v, entra);
+  if (parado) {
+    versoTexto(v, 1.0f, 1);
+    if (gfx_piso_copiar()) { if (S.copias < 5) S.copias++; S.gerSnap = gfx_snap_geracao(); }
+    versoTexto(v, 1.0f, 2);
+  } else versoTexto(v, entra, 3);
 }

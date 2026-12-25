@@ -8451,7 +8451,7 @@ void gfx_snap_fundo(float raioPx, float p, float veu, float cr, float cg, float 
   gfx_tex_aspect_atual = 0.0f;
   { ESC_REAL_INI();
     if (!d || p < 0.999f) gfx_rect(r, snapTex, GFX_SNAP, veu * p, 0.0f, 1.0f, 0.0f, cr, cg, cb, 1.0f);
-    if (d && p > 0.004f) gfx_rect(r, d, GFX_SNAP, veu * p, 2.0f, 1.0f, 0.0f, cr, cg, cb, p < 0.999f ? p : 1.0f);   // 2: B-spline
+    if (d && p > 0.004f) gfx_rect(r, d, GFX_SNAP, veu * p, p < 0.999f ? 0.0f : 2.0f, 1.0f, 0.0f, cr, cg, cb, p < 0.999f ? p : 1.0f);   // 2: B-spline, so parado (4 leituras)
     ESC_REAL_FIM(); }
 }
 
