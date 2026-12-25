@@ -36,21 +36,19 @@ static void notas_mover(int dx, int dy) {
 }
 
 // O nome leva a busca de pessoas ja preenchida, para abrir a jornada dela.
-static void notas_pessoa(const char *nome) {
+static void notas_pessoa(const char *nome, int papel) {
   jorNotas = 0;
-  voltar();
-  view = V_BUSCA;
-  escolhida.tmdb = 0;
+  busca_abrir(V_JDET);
+  for (int i = 0; i < 12; i++) pesPapel[i] = papel;
   foco = ultimaTecla = B_TECLA0;
-  digitar(NULL, LIMPAR);
   digitar(nome, -1);
 }
 
 static void notas_ok(void) {
   CacaFilme f;
   const NotaFicha *c = nt_ficha(&f);
-  if (foco == B_NTMUS && c) notas_pessoa(c->musica);
-  else if (foco == B_NTFOT && c) notas_pessoa(c->fotografia);
+  if (foco == B_NTMUS && c) notas_pessoa(c->musica, 2);
+  else if (foco == B_NTFOT && c) notas_pessoa(c->fotografia, 3);
   else if (jor_filme(jorAtual, &f)) {
     pediuFilme = f;
     snprintf(pediuImdb, sizeof pediuImdb, "%s", f.imdb);

@@ -11,6 +11,7 @@
 __attribute__((weak)) void conquistas_desenhar_cristal(float x, float y, float lado, int fam, int nivel, float a) {
   (void)x; (void)y; (void)lado; (void)fam; (void)nivel; (void)a;
 }
+__attribute__((weak)) int conquistas_cristais(int fam[3], int nivel[3]) { (void)fam; nivel[0] = nivel[1] = nivel[2] = 0; return 0; }
 __attribute__((weak)) const NotaFicha *nota_filme_ficha(const char *imdb) { (void)imdb; return 0; }
 __attribute__((weak)) const char *nota_decada(int ano) { (void)ano; return 0; }
 
@@ -27,7 +28,7 @@ static struct {
   NvMola chega;
   F07Cena cena;
   char cenaUrl[NV_ARTE_URL_MAX], cenaId[64];
-  int fam[3], nivel[3], nCristais, nTotal;
+  int fam[3], nivel[3], nCristais;
   unsigned crGen;
   int crValido;
   int jor;                                // a jornada em andamento, -1 sem
@@ -57,22 +58,8 @@ static void pmDados(void) {
   }
   g = caca_revisao() ^ (g << 7);
   if (PM.crValido && PM.crGen == g) return;
-  CqEstado st;
   PM.crGen = g; PM.crValido = 1;
-  PM.nCristais = 0;
-  memset(PM.nivel, 0, sizeof PM.nivel);
-  cqd_carregar(&st);
-  PM.nTotal = st.n;
-  for (int i = 0; i < st.n; i++) {
-    if (!st.e[i].nivel) continue;
-    PM.nCristais++;
-    for (int k = 0; k < 3; k++)
-      if (st.e[i].nivel > PM.nivel[k]) {
-        for (int m = 2; m > k; m--) { PM.nivel[m] = PM.nivel[m - 1]; PM.fam[m] = PM.fam[m - 1]; }
-        PM.nivel[k] = st.e[i].nivel; PM.fam[k] = st.e[i].familia;
-        break;
-      }
-  }
+  PM.nCristais = conquistas_cristais(PM.fam, PM.nivel);
   // A jornada que esta mais perto do proximo cristal.
   PM.jor = -1;
   for (int i = 0, melhor = 1 << 20; i < caca_n(); i++) {
@@ -404,8 +391,7 @@ static void pmCartoes(float a) {
       } else snprintf(s, sizeof s, "%s", i18n("Uma saga, um diretor, um compositor"));
     } else if (i == 1) {
       snprintf(tit, sizeof tit, "%s", i18n("Cristais"));
-      if (PM.nCristais == 1) snprintf(s, sizeof s, "%s", i18n("1 cristal"));
-      else if (PM.nCristais) snprintf(s, sizeof s, i18n("%d cristais"), PM.nCristais);
+      if (PM.nCristais) snprintf(s, sizeof s, i18n("%d de %d"), PM.nCristais, 18);
       else snprintf(s, sizeof s, "%s", i18n("O primeiro vem com uma jornada"));
       if (!vazio) {
         int q = PM.nivel[2] ? 3 : PM.nivel[1] ? 2 : 1;

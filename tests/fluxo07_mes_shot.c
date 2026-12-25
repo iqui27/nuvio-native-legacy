@@ -7,13 +7,16 @@
 #include "diarioui.h"
 #include <unistd.h>
 
-static int noDiario;
+#include "conquistas.h"
+
+static int noDiario, naConq;
 
 static void q2(void) {
   agora += 32;
   perfil_teste_definir_agora_ms(agora, RELOGIO_FIXO);
   fluxo00_shot_quadro(shot, agora);
-  if (noDiario) { diarioui_atualizar(.032f, agora); diarioui_desenhar(agora); }
+  if (naConq) { conquistas_atualizar(.032f, agora); conquistas_desenhar(agora); }
+  else if (noDiario) { diarioui_atualizar(.032f, agora); diarioui_desenhar(agora); }
   else { perfil_atualizar(.032f, agora); perfil_desenhar(agora); }
   ilha_relogio_visivel(1);
   ilha_posicionar(2);
@@ -26,18 +29,19 @@ static void foto_(const char *nome, int quadros) {
   for (int i = 0; i < quadros; i++) { q2(); SDL_Delay(3); }
   assert(snprintf(c, sizeof c, "%s/%s-%s.png", saida, nome, vidro ? "glass" : "solid") < (int)sizeof c);
   fluxo00_shot_png(shot, c);
-  printf("%s foco=%s\n", nome, noDiario ? diarioui_foco_chave() : perfil_foco_chave());
+  printf("%s foco=%s\n", nome, naConq ? conquistas_foco_chave() : noDiario ? diarioui_foco_chave() : perfil_foco_chave());
 }
 
 static void tecla(SDL_Keycode k) {
   SDL_Event e = { .type = SDL_KEYDOWN };
   e.key.keysym.sym = k;
-  if (noDiario) diarioui_evento(&e); else perfil_evento(&e);
+  if (naConq) { conquistas_evento(&e); e.type = SDL_KEYUP; conquistas_evento(&e); SDL_Delay(k == SDLK_ESCAPE ? 260 : 0); }
+  else if (noDiario) diarioui_evento(&e); else perfil_evento(&e);
   q2();
 }
 
 static void espera(const char *chave) {
-  const char *f = noDiario ? diarioui_foco_chave() : perfil_foco_chave();
+  const char *f = naConq ? conquistas_foco_chave() : noDiario ? diarioui_foco_chave() : perfil_foco_chave();
   if (strcmp(f, chave)) { fprintf(stderr, "foco %s, esperado %s\n", f, chave); abort(); }
 }
 
@@ -199,6 +203,28 @@ int main(int argc, char **argv) {
   tecla(SDLK_ESCAPE); for (int i = 0; i < 30; i++) q2();
   tecla(SDLK_UP); espera("diario:mes"); foto_("diario-mes", 20);
   tecla(SDLK_LEFT); foto_("diario-vazio", 60);
+
+  // Cristais, todas as jornadas, pessoas e nenhuma jornada.
+  naConq = 1;
+  conquistas_arte_dir(pasta);
+  conquistas_abrir_grade();
+  foto_("cristais", 80);
+  for (int i = 0; i < 18 && strcmp(conquistas_foco_chave(), "cristal:premios:0"); i++) tecla(SDLK_RIGHT);
+  foto_("cristais-oscar", 60);
+  tecla(SDLK_ESCAPE); assert(!conquistas_aberto());
+  conquistas_abrir_jornadas(0); foto_("jornada", 60);
+  tecla(SDLK_DOWN);
+  while (strcmp(conquistas_foco_chave(), "jornada:nova")) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN); foto_("todas", 120);
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN); foto_("todas-baixo", 60);
+  tecla(SDLK_ESCAPE); espera("jornada:trilha:lotr/filme:121");
+  tecla(SDLK_ESCAPE); assert(!conquistas_aberto());
+  conquistas_abrir_pessoas(); foto_("pessoas", 60);
+  tecla(SDLK_UP); tecla(SDLK_RIGHT); foto_("pessoas-tecla", 20);
+  tecla(SDLK_RETURN); foto_("pessoas-digitar", 20);
+  tecla(SDLK_ESCAPE); 
+  while (caca_n()) caca_parar(0);
+  conquistas_abrir_jornadas(-1); foto_("comecar", 80);
   companion_encerrar();
   fluxo00_shot_fechar(shot);
   return 0;

@@ -213,6 +213,10 @@ static inline void f07_cena_veus(float a, float forca) {
     lado[i] = base | (unsigned)(fminf(255, LADO_A[i] * forca) * a + .5f);
     pe[i] = base | (unsigned)(PE_A[i] * a + .5f);
   }
+  // Os chips do alto tambem precisam de chao quando a cena e clara.
+  { static const float ALTO_P[] = { 0, 1 };
+    const unsigned alto[2] = { base | (unsigned)(120 * a + .5f), base };
+    gfx_degrade((GfxRect){ 0, 0, NV_TELA_W, 300.0f }, 0, 0, 2, ALTO_P, alto); }
   gfx_degrade((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 1, 3, LADO_P, lado);
   gfx_degrade((GfxRect){ 0, 380.0f, NV_TELA_W, NV_TELA_H - 380.0f }, 0, 0, 3, PE_P, pe);
 }

@@ -224,7 +224,7 @@ static void eventoDiario(SDL_Keycode k, int ok, int voltar, int menu, int solta)
     if (dx) {
       if (S.focoIdx + dx < 0 || S.focoIdx + dx >= n) { dfLimite(dx); return; }
       S.focoIdx += dx;
-      if (ids[S.focoIdx] != DF_N) dfFiltrar(ids[S.focoIdx]);   // o foco ja filtra: nada a confirmar
+      dfFiltrar(ids[S.focoIdx] == DF_N ? DF_TUDO : ids[S.focoIdx]);   // o foco ja filtra: nada a confirmar
     } else if (k == SDLK_UP) S.zona = Z_CAB;
     else if (k == SDLK_DOWN || ok) {
       if (ok && ids[S.focoIdx] == DF_N) { abrirFolha(FOLHA_SYNC); return; }
@@ -312,7 +312,7 @@ static void dfPasso(float dt, int red) {
 
 // -------------------------------------------------------------------- desenho
 static float dfK(float v, int ordem) {    // cascata das paginas, a partir de 0..1
-  return anim_clamp((v - .16f - .07f * (float)ordem) / (1.0f - .16f - .07f * (float)ordem), 0.0f, 1.0f);
+  return anim_clamp((v - .46f - .08f * (float)ordem) / (.54f - .08f * (float)ordem), 0.0f, 1.0f);
 }
 
 static void dfTopo(float a, int ptr) {
@@ -419,7 +419,7 @@ static void dfTexto(float a) {
   } else if (c && c->musica[0]) snprintf(s, sizeof s, "%s: %s", i18n("Música"), c->musica);
   for (int i = 0, q = 0; i < DIARIO_TAG_N && q < 3; i++)
     if (t->e.tags & (1u << i)) snprintf(s + strlen(s), sizeof s - strlen(s), "%s%s", q++ ? ", " : s[0] ? " · " : "", i18n(TAG_ROT[i]));
-  escreverTokBruta(papelBodyL(), s, NV_C_GLASS_FG_66, x, 526.0f, 1100.0f, a);
+  escreverTokBruta(papelBodyL(), s, NV_C_GLASS_FG_66, x, dur[0] || t->nota || (t->flags & DIARIO_F_CORACAO) ? 526.0f : 488.0f, 1100.0f, a);
 }
 
 static void dfBotoes(float a, int ptr) {
@@ -528,7 +528,7 @@ static void dfNota(float v, float a, int ptr) {
     GfxRect r = { x + 84.0f * (float)n, 472.0f - h, 72.0f, h };
     float raio = 12.0f / r.h;
     if (raio > .5f) raio = .5f;
-    if (n < topo) gfx_cor(r, raio, GFX_TOK_RGB(NV_C_STATUS_YELLOW), (.42f + .05f * (float)n) * k * (1 - f));
+    if (n < topo || (n && n == topo && S.notaLinha)) gfx_cor(r, raio, GFX_TOK_RGB(NV_C_STATUS_YELLOW), (.42f + .05f * (float)n) * k * (1 - f));
     else corTok(r, raio, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, k * (1 - f));
     if (f > .005f) gfx_cor(r, 16.0f / r.h, ar, ag, ab, k * f);
     if (n == topo || em || !n || n == 10) {

@@ -434,7 +434,7 @@ static void jor_filmes(float a, int so) {
     if (so < 0 && adiar_foco_trava((Item){B_FILME0 + i, r_filme_card(i)})) continue;
     GfxRect r = jor_rect_vivo(i);
     float fo = f07_c01(jorPos[i].foco.x), luz = f07_c01(jorPos[i].luz.x), chega = f07_c01(jorPos[i].chega.x);
-    float alfa = alfa_alvo(B_FILME0 + i, a) * chega, raio = fmaxf(5, r.w * .06f);
+    float alfa = a * chega, raio = fmaxf(5, r.w * .06f);
     int aberto_ = i == jorAtual;
     float olho = aberto_ ? fmaxf(fo, modo == F07_JOR_PALCO ? 0 : .7f) : fo;
     jor_sombra(r, raio, aberto_ ? .35f + .65f * fo : .25f, alfa);
@@ -487,7 +487,7 @@ static void jor_cristal(float a) {
   int prox = 0, falta;
   dados_jornada(&ci, &e);
   jor_cor(jor_familia(&ci, e.familia), &cr, &cg, &cb);
-  if (!t3.viajando) jor_pedra(&ci, e.familia, cristalCabecalho.x, cristalCabecalho.y, cristalCabecalho.w, jorNivel.x, e.nivel, a);
+  jor_pedra(&ci, e.familia, 1415, 293, 290, jorNivel.x, e.nivel, a);
   if (ci.estado == CACA_CARREGANDO && !ci.total) {
     centro(PAPEL(TITLE), i18n("Carregando filmografia…"), (GfxRect){1320, 672, 480, 48}, PRI, a);
     return;
@@ -512,7 +512,6 @@ static void jor_item(Item it, float a) {
   GfxRect r = it.r;
   int k = it.id - B_JPIL0, sel = it.id == B_JPIL0 + jorIdx;
   CacaInfo ci = {0};
-  a = alfa_alvo(it.id, a);
   Tinta t = capsula(r, it.id, sel, a);
   if (it.id >= B_JNOVA && it.id <= B_JTENTAR) {
     static const char *const ICONE[] = {"aj_plus", "aj_sliders-horizontal", "aj_play", "aj_rotate-ccw"};
@@ -568,7 +567,8 @@ static void jor_opcao(Item it, const CacaInfo *ci, float a) {
   gfx_icone((GfxRect){r.x + 26, r.y + 29, 26, 26}, icone, GFX_TOK_RGB(t), a);
   if (it.id == B_SW_PARAR) { texto(PAPEL(BODY_L_STRONG), i18n("Parar"), r.x + 76, r.y + 28, 520, t, a); return; }
   // O nome diz a opcao; a chave ao lado diz se ela esta ligada.
-  const char *nome = it.id == B_SW_COL ? i18n("Criar coleção") : it.id == B_SW_AMIGOS ? i18n("Amigos veem") : rotulo(it.id, ci);
+  const char *nome = it.id == B_SW_COL ? i18n("Criar coleção") : it.id == B_SW_AMIGOS ? i18n("Amigos veem") : i18n(it.id == B_SW_HOME ? "Fixar na Home" : it.id == B_SW_DOC ? "+ Documentários"
+                                 : it.id == B_SW_CURTA ? "+ Curtas" : "Só o que falta");
   texto(PAPEL(BODY_L_STRONG), nome, r.x + 76, r.y + 14, 540, t, a);
   texto(PAPEL(LABEL_S), jor_opcao_ajuda(it.id), r.x + 76, r.y + 45, 560, tinta_entre(SEC, tinta_foco(), f), a);
   GfxRect trilho = {r.x + r.w - 78, r.y + 26, 54, 32};
