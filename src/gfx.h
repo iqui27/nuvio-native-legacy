@@ -1091,6 +1091,16 @@ int gfx_sense_marca(GfxRect r, float giro, float abre, float pulso, float op);
 // radianos em volta do eixo vertical, arte na fracao `arteFrac` do alto e painel no resto.
 void gfx_sense_aro(GfxRect r, float raioPx, float esp, float a);
 int  gfx_sense_virada(GfxRect r, float raioPx, float ang, GLuint tex, float asp, float arteFrac, float a);
+// O FIO DE LUZ do Sense (sensefio.c, senseui de Sua Home e A semana): a fita que segue a
+// polilinha `xy` (n pontos, de 2 a GFX_FIO_MAX), do lavanda ao gelo, com `w0`..`w1` px de
+// espessura e o halo na mesma passada. `ate` 0..1 = quanto ja se acendeu; `luz` 0..1 = onde
+// passa o ponto claro, com `forca` (0 = nenhum). Uma chamada de desenho por fio.
+#define GFX_FIO_MAX 180
+void gfx_sense_fio(const float *xy, int n, float w0, float w1, float ate, float luz, float forca, float a);
+// ESTE OU AQUELE: duas artes de tela cheia (1920x1080 de layout) separadas pela costura
+// inclinada em `x` (meia inclinacao `k`), com o veu de leitura e o brilho da linha, numa
+// passada opaca. `esc*` escurece cada lado, `luz` a linha, `comp` 0..1 = quanto dela existe.
+void gfx_sense_costura(GLuint ta, float pa, GLuint tb, float pb, float x, float k, float escA, float escB, float luz, float comp, float a);
 GLuint gfx_snap_tex(void);
 // O snapshot na tela toda, indo do nitido (p 0) ao desfocado sob o veu (p 1).
 void gfx_snap_fundo(float raioPx, float p, float veu, float cr, float cg, float cb);

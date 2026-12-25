@@ -5669,7 +5669,7 @@ static const char *SCARD_FS =
   NV_GLSL_PREFIXO
   "#ifdef GL_ES\nprecision highp float;\n#endif\n"
   "varying vec2 vUv;\nuniform vec2 res;\nuniform float uRaio,uAlfa;\nuniform vec4 A;\nuniform sampler2D uTex,uTex2;\n"
-  "vec3 tom(float u){vec3 c=mix(vec3(.341,.878,1.),vec3(.251,.471,1.),smoothstep(0.,.45,u));return mix(c,vec3(.612,.412,1.),smoothstep(.45,1.,u));}\n"
+  "vec3 tom(float u){return mix(vec3(.863,.922,1.),vec3(.561,.624,.933),smoothstep(0.,1.,u));}\n"
   "float sdf(vec2 p,vec2 h){vec2 q=abs(p)-(h-vec2(uRaio));return length(max(q,0.))+min(max(q.x,q.y),0.)-uRaio;}\n"
   "void main(){\n"
   // O fundo do giro: a Home nitida virando a desfocada (A.y) sob o veu (A.z), numa passada opaca.
@@ -5763,6 +5763,105 @@ void gfx_sense_aro(GfxRect r, float raioPx, float esp, float a) {
     for (int j = 0; j < 4; j++) v[i][4 + j] = j & 1 ? (v[i][j] - r.y) / r.h : (v[i][j] - r.x) / r.w;
   }
   scardDesenhar(r, raioPx, A, a, 0, (const float (*)[8])v, 4);
+}
+static const char *FIO_FS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\nprecision highp float;\n#endif\n"
+  "varying vec2 vUv;\nuniform float uAlfa;\nuniform vec4 A;\nuniform vec4 B;\n"   // A = w0, w1, ate, comprimento; B = luz, forca, meia faixa
+  "void main(){\n"
+  " float x=vUv.x*A.w,v=abs(vUv.y)*B.z,w=.5*mix(A.x,A.y,vUv.x),fim=(A.z-vUv.x)*A.w;\n"
+  " float ponta=clamp(fim+.5,0.,1.),h=v/B.z;h=1.-h*h;\n"
+  " float a=clamp(w+.5-v,0.,1.)+.15*h*h*h;\n"
+  " vec2 q=vec2(x-B.x*A.w,v);float l=B.y*exp(-dot(q,q)/170.);\n"
+  " vec3 c=mix(vec3(.46,.52,.77),vec3(.863,.922,1.),vUv.x);c=mix(c,vec3(1.),clamp(l,0.,1.));\n"
+  " gl_FragColor=vec4(c,clamp(a*ponta+l,0.,1.)*uAlfa);\n"
+  "}\n";
+static GLuint fioProg; static int fioFalhou; static GLint fioU[4];
+static int fioMontar(void) {
+  if (fioProg) return 1;
+  if (fioFalhou) return 0;
+  GLuint vs = compila(GL_VERTEX_SHADER, FLUXO_VS), fs = compila(GL_FRAGMENT_SHADER, FIO_FS), p = glCreateProgram();
+  GLint ok = 0;
+  glAttachShader(p, vs); glAttachShader(p, fs);
+  glBindAttribLocation(p, 0, "aPos"); glBindAttribLocation(p, 1, "aUv");
+  linkOcorreu = 1;
+  glLinkProgram(p); glGetProgramiv(p, GL_LINK_STATUS, &ok);
+  glDeleteShader(vs); glDeleteShader(fs);
+  if (!ok) { char log[700]; glGetProgramInfoLog(p, 700, NULL, log); printf("gfx link fio do sense: %s\n", log); glDeleteProgram(p); fioFalhou = 1; return 0; }
+  fioProg = p;
+  fioU[0] = glGetUniformLocation(p, "uTela"); fioU[1] = glGetUniformLocation(p, "uAlfa"); fioU[2] = glGetUniformLocation(p, "A"); fioU[3] = glGetUniformLocation(p, "B");
+  progAtual = -1;
+  if (!fluxoVbo) glGenBuffers(1, &fluxoVbo);
+  return 1;
+}
+void gfx_sense_fio(const float *xy, int n, float w0, float w1, float ate, float luz, float forca, float a) {
+  static GLfloat vb[GFX_FIO_MAX * 8]; float L = 0, s = 0; int k = 0; const float e = escAtiva, faixa = 22.0f * e;
+  if (n < 2 || n > GFX_FIO_MAX || a <= 0.004f || ate <= 0.0f || gfx_opacidade_grupo <= 0.0f || !fioMontar()) return;
+  for (int i = 1; i < n; i++) L += hypotf(xy[i * 2] - xy[i * 2 - 2], xy[i * 2 + 1] - xy[i * 2 - 1]);
+  if (L < 1.0f) return;
+  for (int i = 0; i < n; i++) {
+    const int p = i ? i - 1 : 0, q = i < n - 1 ? i + 1 : i;
+    float dx = xy[q * 2] - xy[p * 2], dy = xy[q * 2 + 1] - xy[p * 2 + 1]; const float m = hypotf(dx, dy); if (m > 1e-4f) { dx /= m; dy /= m; } else { dx = 1; dy = 0; }
+    if (i) s += hypotf(xy[i * 2] - xy[i * 2 - 2], xy[i * 2 + 1] - xy[i * 2 - 1]);
+    for (int l = -1; l <= 1; l += 2) { vb[k++] = xy[i * 2] * e - dy * faixa * (float)l; vb[k++] = xy[i * 2 + 1] * e + dx * faixa * (float)l; vb[k++] = s / L; vb[k++] = (float)l; }
+  }
+  if (dinPendente) dinDescarregar();
+  if (ambPendente) gfx_ambiente_descarregar();
+  gfx_n_rect++; glUseProgram(fioProg); progAtual = -1; gfx_n_prog++;
+  glUniform2f(fioU[0], uTelaW, uTelaH); glUniform1f(fioU[1], a * gfx_opacidade_grupo);
+  glUniform4f(fioU[2], w0 * e, w1 * e, ate, L * e); glUniform4f(fioU[3], luz, forca, faixa, 0);
+  glBindBuffer(GL_ARRAY_BUFFER, fluxoVbo); glEnableVertexAttribArray(1);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)0);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)(2 * sizeof(GLfloat)));
+  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)k * sizeof(GLfloat)), vb, GL_STREAM_DRAW);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, n * 2);
+  glDisableVertexAttribArray(1); glBindBuffer(GL_ARRAY_BUFFER, quadVbo); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
+  ambIntacta = 0;
+}
+static const char *COST_FS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\nprecision highp float;\n#endif\n"
+  "varying vec2 vUv;\nuniform float uAlfa;\nuniform vec4 A;\nuniform vec4 B;\nuniform vec4 C;\nuniform vec4 D;\nuniform sampler2D uTex;\nuniform sampler2D uTex2;\n"
+  // A = x, k, escuro A, escuro B; B = 1/tamanho de cada arte; C = centro x de cada, luz, comprimento; D.xy = tem arte
+  "void main(){\n"
+  " vec2 p=vUv*vec2(1920.,1080.);float d=p.x-(A.x+A.y*(1.-2.*vUv.y));vec3 c;\n"
+  " if(d<0.)c=D.x*texture2D(uTex,vec2((p.x-C.x)*B.x,(p.y-540.)*B.y)+.5).rgb*(1.-A.z);\n"
+  " else c=D.y*texture2D(uTex2,vec2((p.x-C.y)*B.z,(p.y-540.)*B.w)+.5).rgb*(1.-A.w);\n"
+  " float y=vUv.y,v=y<.26?mix(.62,.02,y/.26):y<.42?mix(.02,.14,(y-.26)/.16):mix(.14,.95,smoothstep(.42,.94,y));\n"
+  " c=mix(c,vec3(.027,.031,.043),v);\n"
+  " float e=abs(d)*.99,l=(1.-smoothstep(C.w-.004,C.w,y))*(clamp(2.-e,0.,1.)+.30*exp(-e/9.)+.16*exp(-e/46.));vec2 q=vec2(d,(y-.5)*1080.);l+=C.z*.8*exp(-dot(q,q)/16000.);\n"
+  " c=mix(c,mix(vec3(.863,.922,1.),vec3(.561,.624,.933),y),clamp(l,0.,1.));\n"
+  " gl_FragColor=vec4(c,uAlfa);\n"
+  "}\n";
+void gfx_sense_costura(GLuint ta, float pa, GLuint tb, float pb, float x, float k, float escA, float escB, float luz, float comp, float a) {
+  static GLuint prog; static int falhou; static GLint u[8];
+  if (a <= 0.004f || falhou) return;
+  if (!prog) {
+    static const char *const N[8] = { "uTela", "uAlfa", "A", "B", "C", "D", "uTex", "uTex2" }; GLint ok = 0;
+    GLuint vs = compila(GL_VERTEX_SHADER, FLUXO_VS), fs = compila(GL_FRAGMENT_SHADER, COST_FS), p = glCreateProgram();
+    glAttachShader(p, vs); glAttachShader(p, fs); glBindAttribLocation(p, 0, "aPos"); glBindAttribLocation(p, 1, "aUv"); linkOcorreu = 1;
+    glLinkProgram(p); glGetProgramiv(p, GL_LINK_STATUS, &ok); glDeleteShader(vs); glDeleteShader(fs);
+    if (!ok) { char log[700]; glGetProgramInfoLog(p, 700, NULL, log); printf("gfx link costura: %s\n", log); glDeleteProgram(p); falhou = 1; return; }
+    prog = p; for (int i = 0; i < 8; i++) u[i] = glGetUniformLocation(p, N[i]);
+    if (!fluxoVbo) glGenBuffers(1, &fluxoVbo);
+  }
+  const float w = 1920.0f * escAtiva, h = 1080.0f * escAtiva, z = 1.14f, ha = pa >= 16.0f / 9.0f ? 1080 * z : 1920 * z / pa, hb = pb >= 16.0f / 9.0f ? 1080 * z : 1920 * z / pb;
+  // Cada arte acompanha a costura, dentro da sobra que o zoom deixa.
+  const float sa = fmaxf((ha * pa - 1920) * .5f, 0), sb = fmaxf((hb * pb - 1920) * .5f, 0), ca = 960 + anim_clamp((x * .5f - 960) * .88f, -sa, 960 * .5f), cb = 960 + anim_clamp(x * .44f, -sb, sb + 300);
+  if (dinPendente) dinDescarregar();
+  if (ambPendente) gfx_ambiente_descarregar();
+  gfx_n_rect++; glUseProgram(prog); progAtual = -1; gfx_n_prog++;
+  glUniform2f(u[0], uTelaW, uTelaH); glUniform1f(u[1], a * gfx_opacidade_grupo); glUniform4f(u[2], x, k, escA, escB);
+  glUniform4f(u[3], 1.0f / (ha * pa), 1.0f / ha, 1.0f / (hb * pb), 1.0f / hb); glUniform4f(u[4], ca, cb, luz, comp); glUniform4f(u[5], ta ? 1.0f : 0.0f, tb ? 1.0f : 0.0f, 0, 0);
+  glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tb ? tb : ta); glUniform1i(u[7], 1); gfx_tex_esquecer(1);
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, ta ? ta : tb); glUniform1i(u[6], 0); gfx_tex_esquecer(0);
+  glBindBuffer(GL_ARRAY_BUFFER, fluxoVbo); glEnableVertexAttribArray(1);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)0);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)(2 * sizeof(GLfloat)));
+  { const GLfloat v[16] = { 0, 0, 0, 0,  w, 0, 1, 0,  0, h, 0, 1,  w, h, 1, 1 }; glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW); }
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  glDisableVertexAttribArray(1); glBindBuffer(GL_ARRAY_BUFFER, quadVbo); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
+  ambIntacta = 0;
 }
 int gfx_sense_virada(GfxRect r, float raioPx, float ang, GLuint tex, float asp, float arteFrac, float a) {
   if (a <= 0.004f || r.w < 8.0f || r.h < 8.0f) return 1;

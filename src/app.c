@@ -135,6 +135,8 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "farolcompara.h"
 #include "faroldica.h"
 #include "sensecard.h"
+#include "sensepag.h"
+#include "usofil.h"
 #include "farolgostoui.h"
 #include "farolvozui.h"
 #include "farolconsentui.h"
@@ -7396,6 +7398,7 @@ void app_evento(const SDL_Event *e) {
   // teclado todo. O tour do fim e o guia da 2.0 reaberto pelo pedido.
   if (calibra_aberta()) { calibra_evento(e); return; }
   if (sensecard_aberta()) { sensecard_evento(e); return; }
+  if (sensepag_aberta()) { sensepag_evento(e); return; }
   if (comecar_aberto()) {
     comecar_evento(e);
     if (comecar_pedido() == COMECAR_PEDIU_TOUR) novidades20_abrir(loginNovo);
@@ -8090,6 +8093,7 @@ static const char *homeTrailerBloqueio(void) {
   if (sintro_aberto() || pipintro_aberto() || recintro_aberto() || telemetria_aberto()) return "intro";
   if (calibra_aberta()) return "calibra";
   if (sensecard_aberta()) return "sense-card";
+  if (sensepag_aberta()) return "sense-page";
   if (comecar_aberto()) return "comecar";
   if (conquistas_aberto()) return "achievements";
   if (novidades_aberto() || novidades11_aberto() || novidades12_aberto() ||
@@ -13690,7 +13694,7 @@ static int relogioSocial(void) {
 }
 // FPS scenes need the Home to own the D-pad, not merely be underneath a modal.
 int app_home_recebe_teclas(void) {
-  return app_na_home() && !relogioCamadaAberta() && !sensecard_aberta() &&
+  return app_na_home() && !relogioCamadaAberta() && !sensecard_aberta() && !sensepag_aberta() &&
       !ctx_aberto() && !menu_aberto() && !spainel_aberto() && !vertudo_aberta() &&
       !central_aberta() && !senseui_aberto() && !ilha_modal_aberto() && !celb_aberto() && !spot_aberto() &&
       !registro_aberto() && !registro_envio_aberto() && !estatvivo_aberto() &&
@@ -13884,7 +13888,7 @@ void app_desenhar(Uint32 agora) {
     int sense = senseui_aberto() && !spot_aberto() && tela != TELA_LOGIN && tela != TELA_GUIA &&
                 tela != TELA_ESCOLHA_PERFIL && !player_visivel() && !trailer_tocando();
     // O CARD DO SENSE virando: a Home atras dele fica parada na copia, desfocada.
-    const int card = sensecard_aberta() && tela == TELA_HOME && !detail_aberto() && !spot_aberto() && !senseui_aberto() && !player_visivel() && !trailer_tocando();
+    const int card = (sensecard_aberta() || sensepag_aberta()) && tela == TELA_HOME && !detail_aberto() && !spot_aberto() && !senseui_aberto() && !player_visivel() && !trailer_tocando();
     if (card) sense = 1;
     int de = card ? 999 : sense ? 1 + tela * 2 + detail_aberto() : 0;
     int parar = !registro_aberto() && (spot_cheio() || sense) && gfx_snap_ok() &&
@@ -13935,6 +13939,11 @@ void app_desenhar(Uint32 agora) {
     if (sensecard_aberta()) {
       if (tela != TELA_HOME || detail_aberto()) sensecard_fechar();
       else if (!registro_aberto()) { gfx_sem_recorte(); sensecard_desenhar(parar && pronto); }
+    }
+    // As paginas do Sense cobrem tudo; entrando ou saindo, a Home parada aparece por tras.
+    if (sensepag_aberta()) {
+      if (tela != TELA_HOME || detail_aberto()) sensepag_fechar();
+      else if (!registro_aberto()) { if (parar && pronto) gfx_snap_fundo(30.0f, 0.0f, 0.0f, 0, 0, 0); gfx_sem_recorte(); sensepag_desenhar(); }
     }
 #ifdef NV_TOUCH_UI
     fundoGeracao = gfx_snap_geracao();

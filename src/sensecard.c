@@ -15,6 +15,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #define VW 552.0f
 #define VH 892.0f
@@ -76,77 +77,160 @@ static void capas(const SenseCardFil *f, GfxRect r, float s, float a) {
   }
 }
 
-// `texto` 0..1: some antes do giro. Tudo se mede pelo card, que vai do cartaz de 212 px
-// ao Poster grande de 510 e as formas deitadas.
-static void frente(const FarolDica *d, const SenseCardFil *f, GfxRect r, float raioPx, float foco, float a, float texto) {
-  const int deitado = r.w > r.h * 1.15f;
-  const float s = anim_clamp(deitado ? r.h / 300.0f : fminf(r.w / 310.0f, r.h / 416.0f), 0.62f, 1.35f);
-  const float pad = 23.0f * s, larg = fminf(r.w - pad * 2, 460.0f * s), raioN = fminf(raioPx / r.h, 0.5f);
+// O icone que diz o tipo do card, a esquerda do fato.
+static const char *icone(const FarolDica *d) {
+  switch (d->tipo) {
+    case FC_DICA_PAROU: return "aj_pause";
+    case FC_DICA_FALTA: return "aj_flag";
+    case FC_DICA_TEMPORADA: return "aj_clapperboard";
+    case FC_DICA_SALVO: return "aj_bookmark";
+    case FC_DICA_CURTO: return "aj_timer";
+    case FC_DICA_PERGUNTAS: return "aj_circle-help";
+    case FD_TIPO_HOME: return "aj_rows-3";
+    case FD_TIPO_SEMANA: return "aj_calendar";
+    case FD_TIPO_NOITE: return "aj_moon";
+    default: return "aj_sparkles";
+  }
+}
+static void barra(GfxRect r, float p, float a) {
+  static const float pos[2] = { 0, 1 }; static const unsigned c[2] = { 0xDCEBFFFFu, 0x8F9FEEFFu };
+  cor(r, r.h * 0.5f, 0xFFFFFF3Du, a);
+  if (p <= 0.004f) return;
+  { const float og = gfx_opacidade_grupo; gfx_opacidade_grupo = og * a;
+    gfx_degrade((GfxRect){ r.x, r.y, fmaxf(r.w * p, r.h), r.h }, r.h * 0.5f, 1, 2, pos, c); gfx_opacidade_grupo = og; }
+  { const float k = r.h * 1.9f; cor((GfxRect){ r.x + r.w * p - k * 0.5f, r.y + (r.h - k) * 0.5f, k, k }, k * 0.5f, NV_C_GLASS_FG, a); }
+}
+static float textoEm(TxtEstilo e, const char *s, float x, float cy, int dir, float larg, float a) {
+  TxtLinha l = txt_linha_corta_bruta(e, s, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg);
+  txt_desenhar_alpha(l, dir ? x - (float)l.w : x, cy - (float)l.h * 0.5f, a);
+  return (float)l.w;
+}
+static void relogioTexto(char *b, size_t n, int seg) {
+  if (seg >= 3600) snprintf(b, n, "%d:%02d:%02d", seg / 3600, seg / 60 % 60, seg % 60); else snprintf(b, n, "%d:%02d", seg / 60, seg % 60);
+}
+static void horaTexto(char *b, size_t n, int somaMin) {
+  time_t t = time(NULL) + (time_t)somaMin * 60; struct tm tm; localtime_r(&t, &tm); snprintf(b, n, "%02d:%02d", tm.tm_hour, tm.tm_min);
+}
+// UM DESENHO DO FATO, na base do card aberto: onde o episodio parou, os que faltam, da
+// temporada vista para a nova, ou a noite ate a meia-noite. `p` 0..1 = ele se enchendo.
+static void desenhoFato(const FarolDica *d, GfxRect r, float s, float p, float a) {
+  char b[64], c[32]; const float x = r.x, dir = r.x + r.w, cy = r.y + r.h - 21.0f * s, by = r.y + 4.0f * s, bh = 9.0f * s;
+  const TxtEstilo e = s > 0.86f ? TXT_G20M : TXT_G18M;
+  if (d->tipo == FC_DICA_PAROU && d->durSeg > 60) {
+    barra((GfxRect){ x, by, r.w, bh }, limpo((float)d->posSeg / (float)d->durSeg) * p, a);
+    relogioTexto(b, sizeof b, d->posSeg); textoEm(e, b, x, cy, 0, 300, 0.85f * a);
+    snprintf(b, sizeof b, i18n("%d min restantes"), (d->durSeg - d->posSeg + 59) / 60); textoEm(e, b, dir, cy, 1, 400, a);
+  } else if (d->total > 0) {
+    const int n = d->total > 14 ? 14 : d->total, pula = d->total - n; const float vao = 8.0f * s, w = (r.w - vao * (float)(n - 1)) / (float)n, h = fminf(r.h, 54.0f * s);
+    for (int i = 0; i < n; i++) {
+      const int ep = i + 1 + pula, vi = ep <= d->vistos; const float k = limpo(p * (float)(n + 3) - (float)i) ; GfxRect q = { x + (float)i * (w + vao), r.y + r.h - h - 2, w, h };
+      cor(q, 12.0f * s, vi ? 0xFFFFFF1Fu : 0x232842F2u, a * k);
+      if (vi) { const float z = 20.0f * s; gfx_icone((GfxRect){ q.x + (w - z) * 0.5f, q.y + (h - z) * 0.5f, z, z }, "aj_check", 0.95f, 0.95f, 0.94f, 0.62f * a * k); }
+      else { gfx_sense_aro(q, 12.0f * s, 1.5f, a * k); snprintf(b, sizeof b, "%d", ep); TxtLinha l = txt_linha_corta_bruta(s > 0.86f ? TXT_G21B : TXT_G20B, b, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w); txt_desenhar_alpha(l, q.x + (w - (float)l.w) * 0.5f, q.y + (h - (float)l.h) * 0.5f, a * k); }
+    }
+  } else if (d->tipo == FC_DICA_TEMPORADA && d->alvoTemporada > 1) {
+    const float h = fminf(r.h, 54.0f * s), y = r.y + r.h - h - 2, w1 = r.w * 0.30f, vao = 62.0f * s; GfxRect g = { x + w1 + vao, y, (r.w - w1 - vao) * (0.35f + 0.65f * p), h };
+    static const float pos[2] = { 0, 1 }; static const unsigned cg[2] = { 0xDCEBFFFFu, 0x8F9FEEFFu };
+    cor((GfxRect){ x, y, w1, h }, 14.0f * s, 0xFFFFFF1Fu, a);
+    gfx_icone((GfxRect){ x + 18 * s, y + (h - 20 * s) * 0.5f, 20 * s, 20 * s }, "aj_check", 0.95f, 0.95f, 0.94f, 0.7f * a);
+    snprintf(b, sizeof b, i18n("Temporada %d"), d->alvoTemporada - 1); textoEm(e, b, x + 48 * s, y + h * 0.5f, 0, w1 - 58 * s, 0.85f * a);
+    gfx_icone((GfxRect){ x + w1 + (vao - 24 * s) * 0.5f, y + (h - 24 * s) * 0.5f, 24 * s, 24 * s }, "aj_arrow-right", 0.95f, 0.95f, 0.94f, 0.8f * a);
+    { const float og = gfx_opacidade_grupo; gfx_opacidade_grupo = og * a; gfx_degrade(g, 14.0f * s, 1, 2, pos, cg); gfx_opacidade_grupo = og; }
+    snprintf(b, sizeof b, i18n("T%d E%d"), d->alvoTemporada, d->alvoEpisodio);
+    { TxtLinha l = txt_linha_corta_bruta(TXT_G21B, b, 17, 19, 27, 255, 300); txt_desenhar_alpha(l, g.x + 22 * s, y + (h - (float)l.h) * 0.5f, a * p); }
+  } else if (d->minutos > 0) {     // agora, a hora em que acaba, e a meia-noite
+    time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm);
+    const int agora = tm.tm_hour * 60 + tm.tm_min, meia = 1440 - agora, span = meia > d->minutos + 20 && meia < 360 ? meia : d->minutos + d->minutos / 3; const float f = (float)d->minutos / (float)span * p;
+    barra((GfxRect){ x, by, r.w, bh }, f, a);
+    horaTexto(b, sizeof b, 0); textoEm(e, b, x, cy, 0, 200, 0.85f * a);
+    horaTexto(c, sizeof c, d->minutos); { TxtLinha l = txt_linha_corta_bruta(s > 0.86f ? TXT_G20B : TXT_G18M, c, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 200); txt_desenhar_alpha(l, anim_clamp(x + r.w * f - (float)l.w * 0.5f, x + 90 * s, dir - (float)l.w), cy - (float)l.h * 0.5f, a * p); }
+    if (span == meia && meia - d->minutos > 45) textoEm(e, "00:00", dir, cy, 1, 200, 0.85f * a);
+  }
+}
+
+// O RESUMO: selo, logo, o fato com o icone do tipo e uma linha de apoio.
+static void resumo(const FarolDica *d, const SenseCardFil *f, GfxRect r, float s, float a) {
+  const float pad = 21.0f * s, larg = r.w - pad * 2; const int semTitulo = !d->alvo[0]; float y = r.y + r.h - 25.0f * s;
+  const TxtEstilo ea = s > 0.92f ? TXT_ILHA_SEG : TXT_MINI; const char *apoio = d->fato[0] ? d->apoio : d->l2;
+  if (apoio[0]) { TxtLinha l = txt_linha_corta_bruta(ea, apoio, 226, 225, 222, 255, larg); y -= (float)l.h; txt_desenhar_alpha(l, r.x + pad, y, 0.92f * a); y -= 7.0f * s; }
+  if (d->fato[0]) {
+    const float z = 27.0f * s; TxtLinha l = fatoLinha(d->fato, larg - z - 11.0f * s, 56.0f * s); y -= (float)l.h;
+    gfx_icone((GfxRect){ r.x + pad, y + ((float)l.h - z) * 0.5f, z, z }, icone(d), 0.77f, 0.82f, 1.0f, a); txt_desenhar_alpha(l, r.x + pad + z + 11.0f * s, y, a);
+  } else if (d->l1[0]) {                // modelo sem versao curta: a frase inteira
+    const TxtEstilo e1 = s > 0.92f ? TXT_G23B : TXT_G20B; const float ld = s > 0.92f ? 29.0f : 25.0f, h = txt_bloco_corta_bruto(e1, d->l1, 0, 0, 0, 0, 0, larg, ld, 0.0f, 4);
+    y -= h; txt_bloco_corta_bruto(e1, d->l1, 243, 242, 239, r.x + pad, y, larg, ld, a, 4);
+  }
+  y -= 12.0f * s;
+  if (semTitulo) capas(f, (GfxRect){ r.x + pad, r.y + 60.0f * s, larg, fmaxf(y - r.y - 72.0f * s, 40.0f) }, s, a);
+  else if (y - 40.0f * s > r.y + 50.0f * s && !logoBase(d->alvoLogo, r.x + pad, y, fminf(150.0f * s, larg), 40.0f * s, a) && d->alvoTitulo[0]) {
+    TxtLinha l = txt_linha_corta_bruta(s > 0.92f ? TXT_G20B : TXT_ILHA_SEG, d->alvoTitulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg); txt_desenhar_alpha(l, r.x + pad, y - (float)l.h, a);
+  }
+}
+static int temDesenho(const FarolDica *d) { return (d->tipo == FC_DICA_PAROU && d->durSeg > 60) || d->total > 0 || (d->tipo == FC_DICA_TEMPORADA && d->alvoTemporada > 1) || d->minutos > 0; }
+static float segura;
+// ABERTO, medido no card de 404 de altura. `q` 0..1 = o texto chegando (sobe 10 px).
+static void aberto(const FarolDica *d, const SenseCardFil *f, GfxRect r, float q, float a) {
+  const float s = anim_clamp(r.h / 404.0f, 0.55f, 1.4f), x = r.x + 32.0f * s, larg = r.w - 64.0f * s, sobe = (1.0f - q) * 10.0f, tx = x + 106.0f * s;
+  const int semTitulo = !d->alvo[0]; const TxtEstilo ef = s > 0.86f ? TXT_G26B : s > 0.68f ? TXT_G23B : TXT_G20B;
+  char topo[64] = "", b[220]; float cyB = r.y + r.h - (temDesenho(d) ? 150.0f : 92.0f) * s, y;
+  if (d->tipo == FC_DICA_FALTA && d->alvoTemporada > 0) snprintf(topo, sizeof topo, i18n("Temporada %d"), d->alvoTemporada);
+  else if (d->tipo == FC_DICA_PAROU) snprintf(topo, sizeof topo, "%s", d->fato);
+  else if (d->minutos >= 60) snprintf(topo, sizeof topo, "%d h %02d", d->minutos / 60, d->minutos % 60);
+  else if (d->minutos > 0) snprintf(topo, sizeof topo, i18n("%d min"), d->minutos);
+  if (topo[0]) { TxtLinha l = txt_linha_corta_bruta(s > 0.86f ? TXT_G20M : TXT_G18M, topo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 260); const float h = 38.0f * s, w = (float)l.w + 32.0f * s; GfxRect p = { r.x + r.w - 24.0f * s - w, r.y + 20.0f * s, w, h };
+    cor(p, h * 0.5f, NV_C_GLASS_ISLAND, a * q); txt_desenhar_alpha(l, p.x + 16.0f * s, p.y + (h - (float)l.h) * 0.5f, a * q); }
+  { const float k = 84.0f * s; GfxRect c = { x, cyB - k * 0.5f, k, k }; cor(c, k * 0.5f, NV_C_GLASS_FG, a * q); const float z = 34.0f * s;
+    gfx_icone((GfxRect){ c.x + (k - z) * 0.5f + (d->tocavel ? 2.0f * s : 0), c.y + (k - z) * 0.5f, z, z }, semTitulo ? icone(d) : d->tocavel ? "aj_play" : "aj_info", 0.05f, 0.055f, 0.07f, a * q);
+    if (segura > 0.0f) { const float g = 9.0f * s; gfx_arco((GfxRect){ c.x - g, c.y - g, k + g * 2, k + g * 2 }, 5.0f * s, 0.0f, segura, 0.81f, 0.86f, 1.0f, a * q); } }
+  if (d->tipo == FC_DICA_PERGUNTAS) snprintf(b, sizeof b, "%s", i18n("Quatro escolhas, um filme"));
+  else if (d->tipo >= FD_TIPO_HOME) snprintf(b, sizeof b, "%s", d->apoio);
+  else if (d->tipo == FC_DICA_CURTO && d->minutos > 0) { char h[8]; horaTexto(h, sizeof h, d->minutos); snprintf(b, sizeof b, i18n("Comece agora e termina às %s"), h); }
+  else if (d->tipo == FC_DICA_PAROU && d->apoio[0]) snprintf(b, sizeof b, "%s", d->apoio);
+  else if (d->fato[0]) snprintf(b, sizeof b, "%s %s", d->fato, d->apoio);
+  else snprintf(b, sizeof b, "%s", d->l1);
+  { TxtLinha l = txt_linha_corta_bruta(ef, b, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg - 106.0f * s); y = cyB + 6.0f * s; txt_desenhar_alpha(l, tx, y + sobe, a * q); }
+  if (semTitulo) { TxtLinha l = txt_linha_corta_bruta(s > 0.86f ? TXT_V2_INSP : TXT_G28B, d->tipo >= FD_TIPO_HOME ? d->fato : i18n("Este ou aquele?"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg - 106.0f * s); txt_desenhar_alpha(l, tx, y - (float)l.h - 4.0f * s + sobe, a * q); }
+  else if (!logoBase(d->alvoLogo, tx, y - 10.0f * s + sobe, 300.0f * s, 62.0f * s, a * q) && d->alvoTitulo[0]) { TxtLinha l = txt_linha_corta_bruta(s > 0.86f ? TXT_V2_INSP : TXT_G28B, d->alvoTitulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg - 106.0f * s); txt_desenhar_alpha(l, tx, y - (float)l.h - 6.0f * s + sobe, a * q); }
+  if (semTitulo) capas(f, (GfxRect){ r.x + r.w - 300.0f * s, r.y + 34.0f * s, 268.0f * s, 150.0f * s }, s, a * q);
+  desenhoFato(d, (GfxRect){ x, r.y + r.h - 32.0f * s - 54.0f * s, larg, 54.0f * s }, s, q * q * (3.0f - 2.0f * q), a * limpo(q * 1.4f));
+}
+
+void sensecard_segurando(float p) { segura = p; }
+float sensecard_largura(float w, float h) { return fmaxf(w, fminf(h * 1.98f, 1080.0f)); }
+
+// `texto` 0..1: some antes do giro. O corte da arte e um so do resumo ao aberto: a janela se
+// alarga sobre a mesma foto. O texto do resumo sai cedo e o do aberto chega por ultimo.
+static void frente(const FarolDica *d, const SenseCardFil *f, GfxRect r, float raioPx, float foco, float abre, float a, float texto) {
+  const float raioN = fminf(raioPx / r.h, 0.5f), ta = a * texto, sai = 1.0f - limpo(abre / 0.22f), ent = limpo((abre - 0.72f) / 0.27f);
   GLuint t; float asp;
-  const int semTitulo = !d->alvo[0];
-  if (!semTitulo && (arteDe(d->alvoFundo, fmaxf(r.w, 480.0f), &t, &asp) || arteDe(d->alvoPoster, r.w, &t, &asp))) {
-    const float pos[3] = { 0.30f, 0.66f, 1.0f }; const unsigned c[3] = { 0x08090D00u, 0x08090DC4u, 0x08090DEBu };
+  if (d->alvo[0] && (arteDe(d->alvoFundo, fmaxf(sensecard_largura(r.w, r.h), 480.0f), &t, &asp) || arteDe(d->alvoPoster, r.w, &t, &asp))) {
+    const float pos[3] = { 0.30f, 0.66f, 1.0f }; const unsigned c[3] = { 0x08090D00u, 0x08090DB8u, 0x08090DEBu };
     if (gfx_home_estilo >= 2) { gfx_cristal(r, t, asp, raioN, foco, 0.44f, 0.0f, 0.30f, 0.0f, a); gfx_degrade(r, raioPx, 0, 3, pos, c); }
     else gfx_arte_cover_veu(r, t, asp, raioPx, a, 0.0f, r.h, 3, pos, c);
   } else {
-    const float pos[2] = { 0, 1 }; const unsigned c[2] = { 0x2C2F3CFFu, 0x12131AFFu };
+    const float pos[2] = { 0, 1 }; const unsigned c[2] = { 0x2C3040FFu, 0x12131AFFu };
     gfx_degrade(r, raioPx, 0, 2, pos, c);
   }
-  float y = r.y + r.h - pad;
-  const float ta = a * texto;
   if (ta > 0.004f) {
-    if (d->total > 0 && r.h > 180.0f) {   // os episodios: vistos cheios, os que faltam apagados
-      const int n = d->total > 16 ? 16 : d->total, v = d->total > 16 ? d->vistos * 16 / d->total : d->vistos;
-      const float h = 7.0f * s, vao = n > 12 ? 3.0f * s : 5.0f * s, w = (r.w - pad * 2 - vao * (float)(n - 1)) / (float)n;
-      y -= h;
-      for (int i = 0; i < n; i++) gfx_cor((GfxRect){ r.x + pad + (float)i * (w + vao), y, w, h }, 0.5f, 0.95f, 0.95f, 0.94f, (i < v ? 1.0f : 0.26f) * ta);
-      y -= 12.0f * s;
-    }
-    const TxtEstilo ea = s > 0.92f ? TXT_G21S : s > 0.72f ? TXT_ILHA_SEG : TXT_MINI;
-    const float lead = s > 0.92f ? 27.0f : s > 0.72f ? 24.0f : 21.0f;
-    const char *apoio = d->fato[0] ? d->apoio : d->l2;
-    if (apoio[0]) {
-      const float h = txt_bloco_corta_bruto(ea, apoio, 0, 0, 0, 0, 0, larg, lead, 0.0f, 2);
-      y -= h;
-      txt_bloco_corta_bruto(ea, apoio, 226, 225, 222, r.x + pad, y, larg, lead, 0.94f * ta, 2);
-      y -= 3.0f * s;
-    }
-    if (d->fato[0]) {
-      TxtLinha l = fatoLinha(d->fato, r.w - pad * 2, r.h * (deitado ? 0.30f : 0.19f));
-      y -= (float)l.h;
-      txt_desenhar_alpha(l, r.x + pad - 1.0f, y, ta);
-    } else if (d->l1[0]) {                // modelo sem versao curta: a frase inteira
-      const TxtEstilo e1 = s > 0.92f ? TXT_G28B : TXT_G23B; const float ld = s > 0.92f ? 35.0f : 29.0f;
-      const float h = txt_bloco_corta_bruto(e1, d->l1, 0, 0, 0, 0, 0, larg, ld, 0.0f, 4);
-      y -= h;
-      txt_bloco_corta_bruto(e1, d->l1, 243, 242, 239, r.x + pad, y, larg, ld, ta, 4);
-    }
-    y -= 8.0f * s;
-    if (!semTitulo) {
-      const float lw = fminf(190.0f * s, larg), lh = (deitado ? 40.0f : 50.0f) * s;
-      if (y - lh > r.y + 50.0f * s) {
-        if (!logoBase(d->alvoLogo, r.x + pad, y, lw, lh, ta) && d->alvoTitulo[0]) {
-          TxtLinha l = txt_linha_corta_bruta(s > 0.92f ? TXT_G23B : TXT_ILHA_SEG, d->alvoTitulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, larg);
-          txt_desenhar_alpha(l, r.x + pad, y - (float)l.h, ta);
-        }
-      }
-    } else if (!deitado) capas(f, (GfxRect){ r.x + pad, r.y + 64.0f * s, r.w - pad * 2, fmaxf(y - r.y - 84.0f * s, 40.0f) }, s, a);
-    selo(r.x + 17.0f * s, r.y + 17.0f * s, anim_clamp(s, 0.78f, 1.0f), ta);
+    const float s = anim_clamp(r.w > r.h * 1.15f && abre < 0.01f ? r.h / 300.0f : r.h / 360.0f, 0.62f, 1.35f);
+    if (sai > 0.004f) resumo(d, f, r, s, ta * sai);
+    if (ent > 0.004f) aberto(d, f, r, ent, ta);
+    selo(r.x + 15.0f * s, r.y + 15.0f * s, anim_clamp(s, 0.78f, 1.0f), ta);
   }
-  gfx_sense_aro(r, raioPx, 1.5f + foco, (0.78f + 0.22f * foco) * a);
+  gfx_sense_aro(r, raioPx, 1.5f + foco, (0.62f + 0.38f * foco) * a);
 }
 
-void sensecard_frente(const FarolDica *d, const SenseCardFil *f, GfxRect r, float raio, float foco, float alpha) {
+void sensecard_frente(const FarolDica *d, const SenseCardFil *f, GfxRect r, float raio, float foco, float abre, float alpha) {
   if (!d || !d->ativa || alpha <= 0.004f || r.w < 40.0f || r.h < 40.0f) return;
   if (foco > 0.01f) gfx_vidro_elevacao(r, foco, alpha);
-  frente(d, f, r, raio * r.h, foco, alpha, 1.0f);
+  frente(d, f, r, raio * r.h, foco, abre, alpha, 1.0f);
 }
 
 // ------------------------------------------------------------------ verso --
 typedef struct { SenseCardAcao acao; const char *icone; char rotulo[96]; GfxRect r; } Item;
 static struct {
   int aberta, fechando, linha, col, nLin[2], armado;
-  float t, raio;
+  float t, raio, abre;
   GfxRect origem, destino;
   FarolDica d; SenseCardFil f;
   Item it[2][4];
@@ -176,7 +260,7 @@ void sensecard_abrir(const FarolDica *d, const SenseCardFil *f, GfxRect origem, 
   char b[96];
   if (S.aberta || !d || !d->ativa || !f || origem.w < 40.0f || origem.h < 40.0f) return;
   memset(&S, 0, sizeof S);
-  S.d = *d; S.f = *f; S.origem = origem; S.raio = raio * origem.h;
+  S.d = *d; S.f = *f; S.origem = origem; S.raio = raio * origem.h; S.abre = origem.w >= sensecard_largura(0, origem.h) * 0.96f;
   S.destino = (GfxRect){ anim_clamp(origem.x, 48.0f, NV_TELA_W - VW - 48.0f), (NV_TELA_H - VH) * 0.5f + 46.0f, VW, VH };
   S.aberta = 1; S.ult = SDL_GetTicks();
   if (!d->alvo[0]) por(0, SC_PRINCIPAL, "aj_sparkles", i18n(FT_ACHAR_O_QUE_VER));
@@ -345,7 +429,7 @@ void sensecard_desenhar(int congelado) {
   const GfxRect o = S.origem, v = S.destino;
   GfxRect r = { anim_mistura(o.x, v.x, p), anim_mistura(o.y, v.y, p), anim_mistura(o.w, v.w, p), anim_mistura(o.h, v.h, p) };
   const float raio = anim_mistura(S.raio, VRAIO, p);
-  if (p <= 0.0f) { frente(&S.d, &S.f, o, S.raio, 1.0f, 1.0f, sai); return; }
+  if (p <= 0.0f) { frente(&S.d, &S.f, o, S.raio, 1.0f, S.abre, 1.0f, sai); return; }
   GLuint t; float asp;
   if (!arteDe(S.d.alvo[0] ? S.d.alvoFundo : S.f.capa[0], 720.0f, &t, &asp) && S.d.alvo[0]) arteDe(S.d.alvoPoster, 480.0f, &t, &asp);
   const float a = red ? entra : 1.0f, pi = 3.14159265f, meia = p * pi;

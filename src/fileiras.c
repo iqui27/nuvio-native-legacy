@@ -2556,6 +2556,41 @@ void fil_espelhar_ordem(const char *const *chaves,
   pthread_mutex_unlock(&trava);
 }
 
+int fil_mover_apos(const char *chave, const char *depois) {
+  int de = -1, para = 0, mudou = 0;
+  pthread_mutex_lock(&trava);
+  for (int i = 0; i < nLinhas; i++) if (!strcmp(linhas[i].chave, chave)) { de = i; break; }
+  if (de >= 0) {
+    Linha *t = malloc(sizeof *t);
+    if (t) {
+      *t = linhas[de];
+      memmove(&linhas[de], &linhas[de + 1], (size_t)(nLinhas - de - 1) * sizeof linhas[0]);
+      for (int i = 0; depois && i < nLinhas - 1; i++) if (!strcmp(linhas[i].chave, depois)) { para = i + 1; break; }
+      memmove(&linhas[para + 1], &linhas[para], (size_t)(nLinhas - 1 - para) * sizeof linhas[0]);
+      linhas[para] = *t; free(t);
+      if (para != de) { ordemLocal = 1; gravar(); mudou = 1; }
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  return mudou;
+}
+int fil_repor_ordem(const char (*chaves)[FIL_CHAVE], int n) {
+  int p = 0, mudou = 0;
+  Linha *t = malloc(sizeof *t);
+  if (!t) return 0;
+  pthread_mutex_lock(&trava);
+  for (int k = 0; k < n; k++) {
+    int i = p;
+    while (i < nLinhas && strcmp(linhas[i].chave, chaves[k])) i++;
+    if (i >= nLinhas) continue;
+    if (i != p) { *t = linhas[i]; memmove(&linhas[p + 1], &linhas[p], (size_t)(i - p) * sizeof linhas[0]); linhas[p] = *t; mudou = 1; }
+    p++;
+  }
+  if (mudou) { ordemLocal = 1; gravar(); }
+  pthread_mutex_unlock(&trava);
+  free(t);
+  return mudou;
+}
 int fil_mover(int i, int direcao) {
   int j, ret = i;
   pthread_mutex_lock(&trava);

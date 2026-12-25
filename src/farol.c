@@ -182,6 +182,7 @@ __attribute__((weak)) int farolcompor_pedir_home(const FarolGosto *g,
   return 0;
 }
 __attribute__((weak)) void farolcompor_trocar_perfil(void) {}
+extern __attribute__((weak)) void usofil_zerar(void);
 __attribute__((weak)) void farolcompor_zerar_gosto(void) {}
 __attribute__((weak)) void farolconsent_esquecer(void) {}
 __attribute__((weak)) void farolsinal_uso_obter(FarolUsoContadores *dst) {
@@ -1503,6 +1504,7 @@ void farol_gosto_zerar(const char *dirArte) {
   // zerado (FAROL45C).
   __atomic_add_fetch(&seloGosto, 1, __ATOMIC_ACQ_REL);
   farolsinal_zerar_gosto();
+  if (usofil_zerar) usofil_zerar();
   farolcompor_zerar_gosto();
 }
 
@@ -1785,6 +1787,8 @@ static int nomePessoaDeCatalogo(int32_t id, char *dst, size_t cap) {
 }
 
 typedef struct { int32_t peso; uint16_t n; char nome[64]; } FarolTopCand;
+
+const char *farol_genero_nome(long id) { return generoNome(id); }
 
 int farol_gosto_top(int dim, char (*nomes)[64], int max) {
   FarolGosto g;

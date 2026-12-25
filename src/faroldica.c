@@ -55,6 +55,8 @@ __attribute__((weak)) int sensefatos_pronto(int perfil, int dia) { (void)perfil;
 __attribute__((weak)) int sensefatos_ler(int perfil, SenseFato *out, int max) { (void)perfil; (void)out; (void)max; return 0; }
 __attribute__((weak)) int sensefatos_de(int perfil, const char *imdb, SenseFato *out) { (void)perfil; (void)imdb; (void)out; return 0; }
 __attribute__((weak)) void sensefatos_esquecer(void) {}
+extern __attribute__((weak)) void usofil_esquecer(void);
+extern __attribute__((weak)) int sensepag_proposta(int perfil, int dia, FarolDica *d);
 
 #define FD_DIA_EPOCA    1767225600LL  // 1/1/2026 UTC (mesma epoca de farol.c/farolsinal.c)
 #define FD_PERFIS_MAX   16
@@ -575,11 +577,13 @@ static void alvoTocavel(FarolDica *d) {
     char ch[48]; ProgRegistro r;
     prog_chave(ch, sizeof ch, d->alvo, d->alvoTemporada, d->alvoEpisodio);
     d->tocavel = prog_por_chave(ch, &r) && r.durSeg > 0 && r.posSeg / r.durSeg < 0.9;
+    if (d->tocavel) { d->posSeg = (int)r.posSeg; d->durSeg = (int)r.durSeg; }
   }
 }
 static void alvoArte(FarolDica *d) {
   CatItem ci; const int i = cat_indice_por_imdb(d->alvo);
   if (i >= 0 && cat_copiar_item(i, &ci) && !strcmp(ci.imdb, d->alvo)) {
+    if (strcmp(d->alvoTipo, "series")) d->minutos = farolacha_minutos_meta(ci.meta);
     snprintf(d->alvoFundo, sizeof d->alvoFundo, "%s", ci.backdrop);
     snprintf(d->alvoLogo, sizeof d->alvoLogo, "%s", ci.logo);
   }
@@ -598,6 +602,11 @@ static int alvoPermitido(const FarolDica *d) {
   if (!sensepolitica_tem_restricao_dura(&snap.pol)) return 1;
   return cat_copiar_por_id(d->alvo, d->alvoTipo, &ci) &&
          sensepolitica_permite(&snap.pol, &ci);
+}
+
+int faroldica_permitido(const char *imdb, const char *tipo) {
+  static FarolDica d; memset(&d, 0, sizeof d); snprintf(d.alvo, sizeof d.alvo, "%s", imdb ? imdb : ""); snprintf(d.alvoTipo, sizeof d.alvoTipo, "%s", tipo ? tipo : "");
+  return alvoPermitido(&d);
 }
 
 // ------------------------------------------------ adocao a partir da cena --
@@ -883,6 +892,18 @@ int faroldica_preparar(void) {
   // A grade dos episodios vem da rede, uma vez por dia. Sem ela a dica do dia sairia antes
   // de saber da temporada nova; a resposta (ou o prazo de 20 s) chama a Home de volta.
   if (!sensefatos_pronto(perfil, dia)) return 0;
+
+  // 0) Uma pagina do Sense e o assunto do dia? A cota e a mesma: um card por dia.
+  if (sensepag_proposta) {
+    static FarolDica pg; char idCota[FAROL_ID_TAM] = ""; const int temCota = cotaDoDia(perfil, dia, idCota, sizeof idCota);
+    if ((!temCota || !strncmp(idCota, "d_home", 6) || !strncmp(idCota, "d_semana", 8) || !strncmp(idCota, "d_noite", 7)) && sensepag_proposta(perfil, dia, &pg) && (!temCota || !strcmp(idCota, pg.id)) && !faroldica_dispensada(pg.id)) {
+      pg.ativa = pg.focavel = 1;
+      cotaRegistrar(perfil, dia, pg.id);
+      pthread_mutex_lock(&travaDica); dicaAtiva = pg; prepPerfil = perfil; prepDia = dia; pthread_mutex_unlock(&travaDica);
+      bumpGeracao();
+      return 1;
+    }
+  }
 
   if (farolsinal_modelo(&g)) nivel = farolrec_nivel(&g);
 
@@ -1329,6 +1350,7 @@ void faroldica_salvar_alternar(const FarolDica *d) {
 // --------------------------------------------------------- ciclo de vida ---
 void faroldica_esquecer(void) {
   sensefatos_esquecer();
+  if (usofil_esquecer) usofil_esquecer();
   pthread_mutex_lock(&travaDica);
   memset(&dicaAtiva, 0, sizeof dicaAtiva);
   prepPerfil = -1;

@@ -17,9 +17,14 @@ typedef struct {
   FarolMotivoConta mot[4]; int nMot;
 } SenseCardFil;
 
-// A frente. `raio` no padrao da Home (fracao da altura).
-void sensecard_frente(const FarolDica *d, const SenseCardFil *f, GfxRect r, float raio, float foco, float alpha);
+// A largura do card aberto na fileira, para a altura `h` dela.
+float sensecard_largura(float w, float h);
+// A frente. `raio` no padrao da Home (fracao da altura). `abre` 0 = resumo, do tamanho dos
+// vizinhos; 1 = aberto no foco: a arte larga, o botao, uma frase e um desenho do fato.
+void sensecard_frente(const FarolDica *d, const SenseCardFil *f, GfxRect r, float raio, float foco, float abre, float alpha);
 // O contorno discreto dos outros cards da fileira. `raio` idem.
+// O anel em volta do botao enquanto o OK esta seguro (0..1): cheio, o card vira.
+void sensecard_segurando(float p);
 void sensecard_contorno(GfxRect r, float raio, float alpha);
 void sensecard_marca(GfxRect r, float alpha);
 

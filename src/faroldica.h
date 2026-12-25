@@ -53,9 +53,16 @@ typedef struct {
   int     tipo;                          // FC_DICA_* ou -1
   char    fato[64], apoio[128];
   int     vistos, total;                 // Quase no fim: episodios da temporada
+  int     posSeg, durSeg;                // Serie parada: onde o video parou
+  int     minutos;                       // filme: duracao (0 = nao se sabe)
   int     tocavel;                       // o botao do verso pode tocar T/E (ou o filme)
   char    alvoFundo[512], alvoLogo[512];
 } FarolDica;
+
+// As dicas que sao uma pagina do Sense (sensepag.h), fora do compositor de cenas.
+enum { FD_TIPO_HOME = 100, FD_TIPO_SEMANA, FD_TIPO_NOITE };
+// 1 = a politica do perfil (infantil, classificacao) deixa mostrar este titulo.
+int faroldica_permitido(const char *imdb, const char *tipo);
 
 // Resultado de faroldica_executar() — cada acao.tipo executa o efeito proprio.
 typedef enum {
