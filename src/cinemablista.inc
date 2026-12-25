@@ -7,8 +7,8 @@
 //   2. O DETALHE MORA FORA DA LISTA: o item em foco aparece grande a esquerda, no cartao da
 //      propria pagina, com o texto e as acoes. Nenhum botao dentro da linha.
 //   3. CADA LISTA TEM O SEU CENARIO, E O FOCO E UM SO, o de Movimento Nuvio: linha branca
-//      (BT_LINHA, 1,02) ou imagem que sobe (bt_ergue + bt_fio, 1,06; rosto 1,16). Sombra preta
-//      e fio claro em cima. Nenhum halo, nenhuma luz colorida, nenhum reflexo cruzando.
+//      (BT_LINHA, 1,02) ou imagem que sobe (bt_ergue + bt_fio, 1,06; rosto 1,16). Sombra preta,
+//      fio claro em cima e o reflexo que cruza uma vez. Nenhuma luz atras do item.
 //   4. A LISTA SO ROLA QUANDO PRECISA, e rola inteira.
 //   5. CADA TECLA TEM UM PAPEL. ↑ ↓ (e ← → nas grades) a lista; OK a acao acesa a esquerda;
 //      ← na ponta, as outras acoes; Voltar fecha.

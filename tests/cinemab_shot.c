@@ -202,6 +202,12 @@ int main(int argc, char **argv) {
     for (int v = 0; v < 2; v++) { tecla(v ? SDLK_UP : SDLK_DOWN); for (int z = 0; z < 16; z++) { quadro(1.f / 60); snprintf(nm, sizeof nm, "anda%d-%02d", v, z); if (z % 2 == 0) gravar(nm); } assentar(); }
     return falhas ? 1 : 0;
   }
+  if (getenv("CB_SO") && quer("fio")) {   // CB_MOV=1 CB_SO=fio: o reflexo cruzando um cartaz da lista
+    char nm[64];
+    CONF(ir_secao(CB_REL), "secao Mais como este"); assentar(); cbFoAbrir(CB_REL); assentar(); assentar(); tecla(SDLK_RIGHT);
+    for (int z = 0; z < 8; z++) { for (int j = 0; j < 7; j++) quadro(1.f / 60); snprintf(nm, sizeof nm, "fio-%d", z); gravar(nm); }
+    return falhas ? 1 : 0;
+  }
   if (getenv("CB_SO") && quer("folha")) {   // CB_MOV=1 CB_SO=folha: a folha abrindo, trocando de temporada, de pagina e fechando
     char nm[64];
     int col0;
