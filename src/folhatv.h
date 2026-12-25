@@ -275,6 +275,13 @@ static inline int tfPronto(const Folha *f) { return f->aberta && f->p5.estado !=
 
 // SUBIR COM O FOCO (docs/motion): nas paginas dos Ajustes o proprio item cresce e ganha a
 // luz; nada desliza entre eles. Ele chega 9 px do lado de onde veio a seta.
+// Quanto a placa do foco esta acesa para o valor `x` da mola: 40 ms para acender, e a que
+// perde apaga primeiro. A letra vira com ela.
+static inline float tfPlacaA(float x, int ganha) {
+  float t = anim_clamp(ganha ? (x - 0.12f) / 0.38f : (x - 0.62f) / 0.30f, 0, 1);
+  return t * t * (3 - 2 * t);
+}
+static inline float tfLuzA(const Folha *f, int i) { return f->desliza ? tfPlacaA(f->luz[i].m.x, f->luz[i].m.alvo > 0.5f) : f->luz[i].v; }
 static inline float tfCresce(GfxRect r, float v) {   // 1,06 num botao; numa linha larga, poucos pixels de cada lado
   return 1.0f + (r.w > 300 && r.h < 160 ? 0.02f : fminf(NV_MV_FOCO_BOTAO - 1.0f, 14.0f / fmaxf(fmaxf(r.w, r.h), 1))) * v;
 }
@@ -383,15 +390,13 @@ static inline void tfFocoDesenhar(int tipo, GfxRect r, float raio, float a) {
     case TFF_PEGO:
       gfx_sombra_caixa_sob(r, raio, 0, 12, 28, NV_C_FLOW00_SHADOW, a);
       tfCorR(r, raio, NV_C_SOLID_ROW_FOCUS, a); break;
-    case TFF_BRANCO: gfx_sombra_caixa_sob(r, raio, 0, 8, 24, NV_C_FLOW00_SHADOW, 0.6f * a); foco_papel(r, raio, a); break;
+    case TFF_BRANCO: foco_papel(r, raio, a); break;
     case TFF_PLACA:   // branco e foco; com o foco colorido, a placa da cor
-      if (!ajustes_foco_acento()) { gfx_sombra_caixa_sob(r, raio, 0, 10, 24, NV_C_FLOW00_SHADOW, 0.55f * a); foco_papel(r, raio, a); break; }
-      gfx_rect((GfxRect){ r.x - 10, r.y + 2, r.w + 20, r.h + 18 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.28f * a);
+      if (!ajustes_foco_acento()) { foco_papel(r, raio, a); break; }
       if (gfx_foco_placa(r, raio / r.h, 1, a)) break;
       gfx_cor(r, raio / r.h, 1, 1, 1, 0.16f * a);
       gfx_luz_canto(r, raio / r.h, r.w * 0.5f, -r.h * 0.4f, r.h * 1.5f, 1, 1, 1, 0.07f * a); break;
-    case TFF_CARTAO:
-      gfx_rect((GfxRect){ r.x - 20, r.y + 4, r.w + 40, r.h + 34 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.6f * a); break;
+    case TFF_CARTAO: break;   // o cartao acende a propria cor e sobe
     case TFF_ACENTO: ajustes_acento(&ar, &ag, &ab); gfx_cor(r, raio / r.h, ar, ag, ab, a); break;
     case TFF_CAMPO:
       ajustes_acento(&ar, &ag, &ab);
@@ -410,7 +415,7 @@ static inline void tfLuzes(const Folha *f, int rola, float x0, float y0, float a
     if (f->luz[i].v <= 0 || f->luz[i].rola != rola) continue;
     r.x += x0; r.y += y0;
     if (f->desliza) tfErguer(f, i, x0, y0);
-    tfFocoDesenhar(f->luz[i].tipo, r, f->luz[i].raio, a * f->luz[i].v);
+    tfFocoDesenhar(f->luz[i].tipo, r, f->luz[i].raio, a * tfLuzA(f, i));
     if (f->desliza) gfx_sem_transformar();
   }
 }
@@ -420,7 +425,7 @@ static inline float tfClara(const Folha *f, float x, float y) {
   for (int i = 0; i < TF_LUZES; i++) {
     GfxRect r = f->luz[i].r;
     if (!ajustes_foco_escuro() && (f->luz[i].tipo == TFF_BRANCO || f->luz[i].tipo == TFF_TECLA || (f->luz[i].tipo == TFF_PLACA && !ajustes_foco_acento())) && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
-      v = fmaxf(v, f->luz[i].v);
+      v = fmaxf(v, tfLuzA(f, i));
   }
   return v;
 }

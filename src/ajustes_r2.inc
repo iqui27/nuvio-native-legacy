@@ -87,7 +87,12 @@ static void r2IcD(const char *n, float x, float y, float z, float a) {
 // O CONTEUDO ESPERA A SETA PARAR: o foco anda na hora; a coluna do lado so troca 140 ms
 // depois da ultima seta. A que estava sai junta e a nova chega em cascata.
 #define R2_ESPERA_S 0.140f
-#define R2_SAI_MS   260.0f
+#define R2_SAI_MS   150.0f
+#define R2_CASCATA_MS 900.0f   // espera, sete atrasos de 34 ms e a chegada inteira do ultimo
+// Quadro "de Reproducao para Aparencia" (fluxo10, UuWvL): o antigo some em 110 ms, junto e sem
+// atraso; so entao o novo chega, 16 px de baixo para cima, 34 ms entre linhas, oito no maximo.
+static float r2Parte(float ms) { return nv_partida(ms * 1.8f); }
+static float r2CascEsp;               // quanto a cascata espera antes da primeira linha
 static int r2VSec = -1, r2VIt = -1, r2SSec, r2SIt, r2SoVer;   // o que esta a vista; o que esta saindo
 static float r2Esp, r2SaiMs = 1e6f, r2InMs = 1e6f;
 static int r2InChave;
@@ -117,7 +122,9 @@ static R2Foco *r2FocoDe(int chave, int foco) {
   nv_mola_vai(&f->m, foco, foco ? NV_MV_FOCO : NV_MV_DESFOCO);
   return f;
 }
-static float r2FocoV(const R2Foco *f) { return f ? triClamp(f->m.x, 0, 1) : 0; }
+// A placa e a letra viram juntas, num trecho curto da mola: a que perde apaga antes de a nova
+// acender. Se a placa seguisse a mola inteira, as duas passavam pelo mesmo cinza da letra.
+static float r2FocoV(const R2Foco *f) { return f ? tfPlacaA(f->m.x, f->foco) : 0; }
 static void r2FocosPasso(float dt, int red) {
   for (int i = 0; i < (int)(sizeof r2Focos / sizeof *r2Focos); i++) {
     R2Foco *f = &r2Focos[i];
@@ -201,6 +208,7 @@ static void r2Atualizar(float dt, int red) {
     { int on = r2Selo.t > 0.16f && r2Selo.t < 1.36f; nv_mola_vai(&r2Selo.m, on, on ? NV_MV_SELO : NV_MV_SAIR); nv_mola_anda(&r2Selo.m, dt, red); } }
   if (n != r2EntNivel) {
     int de = r2Fundura(&r2Antes), para = r2Fundura(&e);
+    r2Casc = 1.0f;
     if (r2EntNivel >= 0) {
       r2Dir = n > r2EntNivel ? 1 : -1;
       if (red || e.util || r2Antes.util || e.sec != r2Antes.sec) { r2Ent = 0; r2EntV = 0; r2Geo = r2GeoAlvo; r2GeoV = 0; }   // outro assunto: so a entrada simples
@@ -210,19 +218,19 @@ static void r2Atualizar(float dt, int red) {
         if (!r2GeoViva() || raiz != r2GeoRaiz) { r2Geo = para > de ? 0.0f : 1.0f; r2GeoV = 0; }
         r2GeoRaiz = raiz; r2GeoAlvo = para > de ? 1.0f : 0.0f;
         if (para < de) r2Hi = r2Antes;
+        else { r2Casc = r2CascV = 0; r2CascEsp = 90; }   // a coluna abre e o que esta dentro chega em cascata
       }
     }
     r2EntNivel = n;
-    r2Casc = 1.0f;
     r2VSec = e.sf; r2VIt = e.foco; r2Esp = 0; r2SaiMs = 1e6f; r2CamK = r2CamV = 0;   // abrir e voltar sao decisoes: sem espera
   } else if (!e.util && (e.nivel ? e.nivel < 3 && e.foco != r2Antes.foco : e.sf != r2Antes.sf)) {
     r2CascDir = (e.nivel ? e.foco > r2Antes.foco : e.sf > r2Antes.sf) ? 1 : -1;
-    if (red || e.nivel == 3 || psQuer() || psL > 0 || r2GeoViva()) { r2VSec = e.sf; r2VIt = e.foco; r2Esp = 0; r2Casc = r2CascV = 0; r2SaiMs = 1e6f; }
+    if (red || e.nivel == 3 || psQuer() || psL > 0 || r2GeoViva()) { r2VSec = e.sf; r2VIt = e.foco; r2Esp = 0; r2Casc = r2CascV = 0; r2CascEsp = 0; r2SaiMs = 1e6f; }
     else r2Esp = R2_ESPERA_S;
   }
   if (r2Esp > 0 && (r2Esp -= dt) <= 0) {   // a seta parou
     r2Esp = 0;
-    if (r2VSec != e.sf || r2VIt != e.foco) { r2SSec = r2VSec; r2SIt = r2VIt; r2VSec = e.sf; r2VIt = e.foco; r2SaiMs = 0; r2Casc = r2CascV = 0; }
+    if (r2VSec != e.sf || r2VIt != e.foco) { r2SSec = r2VSec; r2SIt = r2VIt; r2VSec = e.sf; r2VIt = e.foco; r2SaiMs = 0; r2Casc = r2CascV = 0; r2CascEsp = 90; }
   } else if (r2Esp <= 0) { r2VSec = e.sf; r2VIt = e.foco; }
   // "Mais N opcoes" abriu: o que nao estava na lista desce para o lugar.
   if (e.nivel && TELA[r2Antes.foco].tipo == IT_MAIS && e.sec == r2Antes.sec && e.sub == r2Antes.sub && e.pai == r2Antes.pai) {
@@ -240,7 +248,7 @@ static void r2Atualizar(float dt, int red) {
   else {
     r2Geo = r2Mola(&r2GeoV, r2Geo, r2GeoAlvo, dt, NV_MOTION_AJ_PAINEL_W);
     r2Viva = r2Mola(&r2VivaV, r2Viva, e.nivel == 3 ? 1.0f : 0.0f, dt, NV_MOTION_AJ_POPUP_W);
-    r2Casc = fminf(1.0f, r2Casc + dt * 1000.0f / TF_CASCATA_MS);
+    r2Casc = fminf(1.0f, r2Casc + dt * 1000.0f / R2_CASCATA_MS);
     r2NovaT = r2Mola(&r2NovaV, r2NovaT, 1.0f, dt, NV_MOTION_AJ_PAINEL_W);
     r2Chega = r2Mola(&r2ChegaV, r2Chega, 1.0f, dt, R2_CHEGA_W);
   }
@@ -256,8 +264,7 @@ static void r2Atualizar(float dt, int red) {
 static void r2PlacaDesenhar(GfxRect r, float a) {
   float raio = 16.0f / r.h;
   if (a <= 0.004f) return;
-  if (!ajustes_foco_acento()) { gfx_sombra_caixa_sob(r, 16, 0, 10, 24, NV_C_FLOW00_SHADOW, 0.55f * a); foco_papel(r, 16, a); return; }
-  gfx_rect((GfxRect){ r.x - 10, r.y + 2, r.w + 20, r.h + 18 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.28f * a);
+  if (!ajustes_foco_acento()) { foco_papel(r, 16, a); return; }
   if (ajustes_foco_acento() && gfx_foco_placa(r, raio, 1.0f, a)) return;
   if (ajVid()) gfx_cor(r, raio, 1, 1, 1, 0.16f * a);
   else gfx_cor(r, raio, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), a);
@@ -285,8 +292,8 @@ static void r2Titulo(GfxRect c, const char *s, float a) {
 }
 // O titulo da coluna que chega espera o velho sair: os dois moram no mesmo lugar.
 static float r2CascE;
-static float r2CabA(void) { return r2CascE >= 1.0f ? 1.0f : r2SaiMs < 1e5f ? pgSuave((r2CascE * TF_CASCATA_MS - 90.0f) / 190.0f) : triClamp(0.15f + r2CascE * 4.0f, 0, 1); }
-static float r2CabY(void) { return r2SaiMs < 1e5f ? 12.0f * (1 - r2CabA()) : 0; }
+static float r2CabA(void) { return r2CascE >= 1.0f ? 1.0f : nv_chegada(r2CascE * R2_CASCATA_MS - r2CascEsp); }
+static float r2CabY(void) { return NV_MV_ENTRA_Y * (1 - r2CabA()); }
 static void r2Descricao(GfxRect c, const char *s, float a) {
   TxtLinha l;
   if (!s || !s[0]) return;
@@ -329,7 +336,7 @@ static void r2SecoesEm(GfxRect c, int trilho, float nomes, float larg) {
     }
     if (aberta) { ajNeutro(r, 16.0f, 0.12f, AJ_CHIP_SOL, r2CamK); ajIcone("aj_chevron-right", r.x + r.w - 40.0f, yc - 11.0f, 22.0f, 0.62f * r2CamK * nomes); }
     { R2Foco *fo = r2FocoDe(R2F_SEC + j, foco && !triUtil);
-    if (fo) { r2Erguer(r, fo); r2PlacaDesenhar(r, r2FocoV(fo)); r2Tinta = r2TintaDe(r2FocoV(fo)); }
+    if (fo) { r2Erguer(r, fo); r2PlacaDesenhar(r, r2FocoV(fo)); r2Tinta = r2TintaDe(r2FocoV(fo)); foco = r2FocoV(fo) > 0.5f; }   // peso, seta, letra e placa viram no mesmo quadro
     ajIcone(ic, r.x + 20.0f, yc - 13.0f, 26.0f, a);
     r2Rotulo(i18n(nome), foco, r.x + 62.0f, yc, larg - 24.0f - 62.0f - (foco ? 48.0f : 16.0f), a * nomes);
     if (foco) ajIcone("aj_chevron-right", r.x + r.w - 40.0f, yc - 11.0f, 22.0f, 0.7f * nomes);
@@ -473,13 +480,13 @@ static void r2PontIr(int i, int b) {
 static float r2CascE = 1.0f, r2CascDx, r2CascDy;   // ligados so durante o desenho da coluna
 static float r2MorfK;                              // cartoes <-> lista: 1 = ainda na altura dos cartoes
 static float r2CascLinha(int k, float *dx, float *dy) {
-  float e = r2CascE >= 1.0f ? 1.0f : nv_chegada(r2CascE * TF_CASCATA_MS - (r2SaiMs < 1e5f ? 50.0f : 0) - (float)nv_cascata_ms(k));   // 34 ms entre itens; 50 ms depois de o velho comecar a sair
+  float e = r2CascE >= 1.0f ? 1.0f : nv_chegada(r2CascE * R2_CASCATA_MS - r2CascEsp - (float)nv_cascata_ms(k + 1));   // o titulo e o primeiro da fila
   *dx = r2CascDx * (1.0f - e); *dy = r2CascDy * (1.0f - e);
   return e;
 }
 // Quem chega cresce de 0,965. 1 = ligou a transformacao (feche com gfx_sem_transformar).
 static int r2Nasce(GfxRect r, float e) {
-  if (e >= 0.999f || r2GeoViva() || ajustes_animacoes_reduzidas()) return 0;
+  if (e >= 0.999f || r2MorfK > 0 || ajustes_animacoes_reduzidas()) return 0;
   gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f, NV_MV_ENTRA_ESC + (1 - NV_MV_ENTRA_ESC) * e, 0, 0);
   return 1;
 }
@@ -524,7 +531,7 @@ static void r2Lista(GfxRect c, int pai, int sub, int papel, int aberto, float a)
         int nasce = !fo && papel != R2_CAMINHO && r2Nasce(r, la);
         if (fo) { r2Erguer(r, fo); r2PlacaDesenhar(r, la * r2FocoV(fo)); r2Tinta = r2TintaDe(r2FocoV(fo)); }
         if (papel == R2_VIVA) r2Perto = r2FocoV(fo);
-        r2Linha(i, r, papel == R2_VIVA && i == focoItem, papel == R2_CAMINHO && i == aberto, la);
+        r2Linha(i, r, fo && r2FocoV(fo) > 0.5f, papel == R2_CAMINHO && i == aberto, la);
         r2Perto = -1; r2Tinta = 0;
         if (fo || nasce) gfx_sem_transformar();
         if ((papel == R2_VIVA ? ajPontLista : toca) && rpOp < 0)
@@ -636,7 +643,7 @@ static void r2Submenus(GfxRect c, float a) {
 // --- INSPETOR ------------------------------------------------------------------------
 // O Inspetor chega em cascata: imagem, titulo, texto, "Como esta agora" e cada valor.
 static float r2InE(int k, float *dy) {
-  float e = r2InMs > 1e5f || ajustes_animacoes_reduzidas() ? 1 : nv_chegada(r2InMs - 50.0f - (float)nv_cascata_ms(k));
+  float e = r2InMs > 1e5f || ajustes_animacoes_reduzidas() ? 1 : nv_chegada(r2InMs - 90.0f - (float)nv_cascata_ms(k));
   *dy = NV_MV_ENTRA_Y * (1 - e);
   return e;
 }
@@ -694,32 +701,35 @@ static float r2InspTexto(const PgInsp *q, GfxRect c, float y, float a, int entra
   y += txt_bloco_corta_bruto(AJ_TEXTO(TXT_G30B), q->tit, 243, 242, 239, x, y + dy, w, 36.0f, a0 * e, 2) + 8.0f;
   if (entra) e = r2InE(2, &dy);
   for (i = 0; i < q->nDesc; i++) { pgTx(AJ_TEXTO(TXT_AJ_SUB), q->desc[i], x, y + 14.0f + dy, PG_FG, w, 0.72f * a0 * e); y += 28.0f; }
-  if (entra) { a = a0 * r2InE(3, &dy); y += dy; }
+  dy = 0; if (entra) a = a0 * r2InE(3, &dy);
   y += 22.0f;
-  if (q->aviso[0]) { pgAviso(q, x, y + 11.0f, w, a); y += 39.0f; }
+  if (q->aviso[0]) { pgAviso(q, x, y + dy + 11.0f, w, a); y += 39.0f; }
   if (op >= 0) {
-    int tipo = ajTipo(op);
+    int tipo = ajTipo(op), ord = 3;
+#define R2_FATO(rot, val) (dy = 0, a = a0 * (entra ? r2InE(ord++, &dy) : 1), y = r2Fato(c, y + dy, rot, val, a) - dy)   // cada informacao na sua vez
     if (entra && (tipo == AJL_TOG || tipo == AJL_NUM)) {   // liga e numero tambem dizem como estao
       char ag[160];
       uxValorTexto(op, uxValorAtual(op), ag, sizeof ag);
-      r2FatoOp = op; y = r2Fato(c, y, i18n("Agora"), r2AntesDepois(op, ag), a); r2FatoOp = -1;
+      r2FatoOp = op; R2_FATO(i18n("Agora"), r2AntesDepois(op, ag)); r2FatoOp = -1;
     }
     r2FatoOp = entra ? op : -1;
-    if (tipo != AJL_TOG && tipo != AJL_NUM && !strcmp(q->r1, i18n("Agora")) && q->v1[0] && strcmp(q->v1, i18n("Abrir"))) y = r2Fato(c, y, i18n("Agora"), r2AntesDepois(op, q->v1), a);
-    else if (r2FatoOp = -1, tipo != AJL_ACAO && q->vp[0]) y = r2Fato(c, y, i18n("Padrão"), q->vp, a);
+    if (tipo != AJL_TOG && tipo != AJL_NUM && !strcmp(q->r1, i18n("Agora")) && q->v1[0] && strcmp(q->v1, i18n("Abrir"))) R2_FATO(i18n("Agora"), r2AntesDepois(op, q->v1));
+    else if (r2FatoOp = -1, tipo != AJL_ACAO && q->vp[0]) R2_FATO(i18n("Padrão"), q->vp);
     r2FatoOp = -1;
-    if (q->v2[0]) y = r2Fato(c, y, q->r2, q->v2, a);
-    else if (q->v1[0] && !strcmp(q->r1, i18n("Vale para"))) y = r2Fato(c, y, q->r1, q->v1, a);
+    if (q->v2[0]) R2_FATO(q->r2, q->v2);
+    else if (q->v1[0] && !strcmp(q->r1, i18n("Vale para"))) R2_FATO(q->r1, q->v1);
+    dy = 0; if (entra) a = a0 * r2InE(ord++, &dy);
     if (q->nNota) {
-      GfxRect f = { x, y + 6.0f, w, q->nNota > 1 ? 80.0f : 56.0f };
+      GfxRect f = { x, y + dy + 6.0f, w, q->nNota > 1 ? 80.0f : 56.0f };
       float yf = f.y + f.h * 0.5f;
       ajNeutro(f, 16.0f, 0.06f, AJ_CHIP_SOL, a);
       if (q->nota == 1) pgSenseIc(x + 26.0f, yf, 22.0f, a); else pgIcCor("aj_user-round", x + 26.0f, yf, 22.0f, PG_FG, 0.88f * a);
       for (i = 0; i < q->nNota; i++) pgTx(TXT_VOD_20M, q->notaTx[i], x + 50.0f, yf + 29.0f * ((float)i - (float)(q->nNota - 1) * 0.5f), PG_FG, w - 60.0f, 0.88f * a);
-      y = f.y + f.h + 10.0f;
+      y = f.y - dy + f.h + 10.0f;
     }
-    if (q->dica2[0]) { pgTx(TXT_VOD_18M, q->dica2, x, y + 16.0f, PG_MUDO, w, a); y += 32.0f; }
+    if (q->dica2[0]) { pgTx(TXT_VOD_18M, q->dica2, x, y + dy + 16.0f, PG_MUDO, w, a); y += 32.0f; }
   }
+#undef R2_FATO
   return y;
 }
 static float r2ComoK = -1;   // na viagem da raiz, "Como está agora" apaga junto com os cartoes
@@ -729,7 +739,7 @@ static void r2Inspetor(GfxRect c, int nivel, float g0, float a) {
   float sai, entra = 1, fim;
   int i = pgI.chave - 1, red = ajustes_animacoes_reduzidas();
   if (pgI.chave != r2InChave) { r2InMs = r2InChave && !red ? 0 : 1e6f; r2InChave = pgI.chave; }
-  sai = r2InMs < R2_SAI_MS && pgIAnt.tit[0] && pgIAnt.chave != pgI.chave ? (1 - nv_partida(r2InMs)) * pgIAntA : 0;
+  sai = r2InMs < R2_SAI_MS && pgIAnt.tit[0] && pgIAnt.chave != pgI.chave ? (1 - r2Parte(r2InMs)) * pgIAntA : 0;
   if (red) entra = pgInT >= 1 ? 1 : pgEntraT(pgInT);
   m.x += dx;
   pgPreviaDes(m, g0, a);
@@ -737,7 +747,7 @@ static void r2Inspetor(GfxRect c, int nivel, float g0, float a) {
     gfx_opacidade_grupo = g0 * a * pgInA;
     if (sai > 0.004f) {   // o que sai leva junto a lista de valores dele
       int v = pgIAnt.chave - 1;
-      fim = r2InspTexto(&pgIAnt, c, y + NV_MV_SAI_Y * nv_partida(r2InMs), sai, 0);
+      fim = r2InspTexto(&pgIAnt, c, y + NV_MV_SAI_Y * r2Parte(r2InMs), sai, 0);
       if (v >= 0 && v < AJ_N_TELA && r2Menu(v) && r2ComoK < 0 && (!nivel || TELA[v].tipo == IT_SUB)) {
         float g1 = gfx_opacidade_grupo;
         gfx_opacidade_grupo *= sai; r2ComoEsta(c, fim, v, 0); gfx_opacidade_grupo = g1;
@@ -786,7 +796,7 @@ static void r2Botoes(float a) {
       float v = r2FocoV(fo) * a;
       r2Erguer(r, fo);
       if (ajustes_foco_acento()) { ajNeutro(r, h * 0.5f, 0.16f, AJ_CHIP_SOL, v); gfx_luz_canto(r, 0.5f, r.w * 0.5f, -r.h * 0.4f, r.h * 1.5f, 1, 1, 1, 0.07f * v); }
-      else { gfx_sombra_caixa_sob(r, r.h * 0.5f, 0, 10, 24, NV_C_FLOW00_SHADOW, 0.55f * v); foco_papel(r, r.h * 0.5f, v); }
+      else foco_papel(r, r.h * 0.5f, v);
       r2Tinta = r2TintaDe(r2FocoV(fo));
     }
     if (i == TRI_C_AV && lig(AJ_AVANCADAS)) {
@@ -851,8 +861,8 @@ static R2Vista r2Ver(int n, int sf, int it) {
   return a;
 }
 static void r2Desver(R2Vista a) { secAtual = a.sec; triSecFoco = a.sf; focoItem = a.it; }
-static void r2Velha(GfxRect b, int n, float a) {   // SAIR JUNTO: sobe 8 px, encolhe a 0,965, some em 195 ms
-  float q = nv_partida(r2SaiMs), e0 = r2CascE;
+static void r2Velha(GfxRect b, int n, float a) {   // SAIR JUNTO: sobe 8 px, encolhe a 0,965, some em 110 ms
+  float q = r2Parte(r2SaiMs), e0 = r2CascE;
   R2Vista v = r2Ver(n, r2SSec, r2SIt);
   r2SoVer = 1; r2CascE = 1;
   gfx_transformar(b.x + b.w * 0.5f, b.y + b.h * 0.5f, 1 - (1 - NV_MV_ENTRA_ESC) * q, 0, NV_MV_SAI_Y * q);
@@ -895,12 +905,14 @@ static void r2Desenhar(void) {
   gfx_opacidade_grupo = g0 * ac;
   r2Secoes(c[0], n > 0);
   gfx_opacidade_grupo = g0;
-  if (n < 3) { r2CascE = r2Casc; r2CascDy = NV_MV_ENTRA_Y * (float)r2CascDir; }
+  r2CascE = r2Casc; r2CascDy = NV_MV_ENTRA_Y;
   if (n < 3 && r2SaiMs < R2_SAI_MS) r2Velha(b, n, ab);
   R2Vista vis = n < 3 ? r2Ver(n, r2VSec, r2VIt) : (R2Vista){ secAtual, triSecFoco, focoItem };
   if (!n) r2Submenus(b, ab);
   else if (n == 3) {
+    r2CascE = 1.0f;
     if (psEtA < 0.5f) r2Lista(c[1], triPai, -1, R2_CAMINHO, triSubmenu, 1.0f - psEtA * 2.0f);
+    r2CascE = r2Casc;
     r2Lista(b, triPai, triSubmenu, R2_VIVA, -1, ab);
   } else {
     int at = focoItem;

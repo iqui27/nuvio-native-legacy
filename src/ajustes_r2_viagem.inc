@@ -91,11 +91,11 @@ static void r2Viagem(int n, float g0) {
   } else if (b.w > 40.0f && ab > 0.004f) {
     GfxRect q = { b.x, b.y, hc[2].w, b.h };
     ra = gfx_recorte_dentro(b.x, b.y, b.w, b.h);
-    r2CascE = triClamp((p - 0.2f) / 0.75f, 0, 1); r2CascDx = 44.0f;
+    r2CascE = r2Casc; r2CascDy = NV_MV_ENTRA_Y;   // o relogio da cascata segue depois que a coluna para
     if (hi.nivel == 3) r2Lista(q, hi.pai, hi.sub, desce ? R2_VIVA : R2_PREVIA, -1, ab);
     else if (TELA[hi.foco].tipo == IT_SUB) r2Lista(q, hi.foco, -1, R2_PREVIA, -1, ab);
     else if (TELA[hi.foco].tipo == IT_ROT) r2Lista(q, hi.pai, hi.foco, R2_PREVIA, -1, ab);
-    r2CascE = 1; r2CascDx = 0;
+    r2CascE = 1; r2CascDy = 0;
     gfx_recorte_voltar(ra);
   }
   if (in.w > 40.0f) {

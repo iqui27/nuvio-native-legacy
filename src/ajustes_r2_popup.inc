@@ -242,7 +242,6 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
       }
       if (fo) {
         r2Erguer(c, fo);
-        gfx_sombra_caixa_sob(c, 14, 0, 6, 18, NV_C_FLOW00_SHADOW, 0.5f * perto * al);
         foco_papel(c, 14, perto * al);
       }
       if (rpOp == AJ_TEX_MB && fora && OPCOES[rpOp].valores) snprintf(b, sizeof b, "%s", i18n(OPCOES[rpOp].valores[v]));

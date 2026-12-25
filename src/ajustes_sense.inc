@@ -366,7 +366,6 @@ static void seBarraDes(float a) {
   float v = triClamp(seBarraM.x, 0, 1), x = r.x + r.w - 26, e = 1 + 0.008f * seBarraM.x;
   if (a <= 0.004f) return;
   gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f, e, 0, -NV_MV_FOCO_LIFT * v);
-  gfx_sombra_caixa_sob(r, 36, 0, 10, 30, NV_C_FLOW00_SHADOW, 0.7f * v * a);
   gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_AJ_PECA_101116), 0.88f * a);
   gfx_cor(r, 0.5f, 1, 1, 1, (0.05f + 0.09f * v) * a);
   sense_luz_desenhar(&seLuz, r, 36, red, a);

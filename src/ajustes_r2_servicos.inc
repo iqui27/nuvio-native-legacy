@@ -285,7 +285,7 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
     { GfxRect q = { r.x + 26.0f, r.y + r.h - 72.0f, r.w - 52.0f, 50.0f };
       const char *bt = i18n(lig && !strcmp(it->bt, "Conectar") ? "Gerenciar" : it->bt);
       TxtLinha l;
-      if (foco > 0.01f) { gfx_sombra_caixa_sob(q, 16, 0, 8, 24, NV_C_FLOW00_SHADOW, 0.5f * foco * a); foco_papel(q, 16, foco * a); }
+      if (foco > 0.01f) foco_papel(q, 16, foco * a);
       l = forte ? txt_linha_corta_bruta(AJ_TEXTO(TXT_G21B), bt, GFX_TOK_BYTES(foco_tinta()), 255, q.w - 60.0f) : txt_linha_corta_bruta(AJ_TEXTO(TXT_G21B), bt, AJ_TX, q.w - 60.0f);
       txt_desenhar_alpha(l, q.x + anim_mistura(0, (q.w - l.w - 32.0f) * 0.5f, foco), q.y + (q.h - l.h) * 0.5f, a);
       gfx_icone((GfxRect){ anim_mistura(q.x + q.w - 22.0f, q.x + (q.w - l.w - 32.0f) * 0.5f + l.w + 10.0f, foco), q.y + 14.0f, 22.0f, 22.0f }, "aj_arrow-right", GFX_TOK_RGB(forte ? foco_tinta() : NV_C_GLASS_FG), (forte ? 1.0f : 0.6f) * a); }
@@ -303,7 +303,7 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
     const char *rb = psRotBotao(it, al->op);
     TxtLinha l = forte ? txt_linha_bruta(AJ_TEXTO(TXT_G21B), rb, GFX_TOK_BYTES(foco_tinta()), 255) : txt_linha_bruta(AJ_TEXTO(TXT_G21B), rb, AJ_TX);
     ajNeutro(r, 18.0f, 0.08f, AJ_CHIP_SOL, a);
-    if (foco > 0.01f) { gfx_sombra_caixa_sob(r, 18, 0, 8, 24, NV_C_FLOW00_SHADOW, 0.5f * foco * a); foco_papel(r, 18, foco * a); }
+    if (foco > 0.01f) foco_papel(r, 18, foco * a);
     gfx_icone((GfxRect){ r.x + 26.0f, yc - 11.0f, 22.0f, 22.0f }, it->ic, GFX_TOK_RGB(forte ? foco_tinta() : NV_C_GLASS_FG), a);
     txt_desenhar_alpha(l, r.x + 60.0f, yc - l.h * 0.5f, a);
   } else if (t == PS_FUNC) {
@@ -347,7 +347,7 @@ static void psAjudaDesenhar(GfxRect b, float a) {
     r2Tinta = 0;
     k++;
   }
-  r2CascE = r2Casc; r2CascDy = NV_MV_ENTRA_Y * (float)r2CascDir;
+  r2CascE = r2Casc; r2CascDy = NV_MV_ENTRA_Y;
   acCartaoDes((GfxRect){ x, y, w, b.h - 198.0f }, AC_NEUTRO, a);
   la = r2CascLinha(0, &dx, &dy) * a;
   gfx_cor((GfxRect){ x + 36.0f, y + 36.0f + dy, 64.0f, 64.0f }, 0.3f, 1, 1, 1, 0.09f * la);
@@ -386,7 +386,7 @@ static void psDesenhar(GfxRect b, float viva, float a) {
   n = psMontar(psPag, b.w, al, &alt); f = ativa ? psFoco(al, n) : -1;
   { const ContaPerfil *cp = p->tit ? NULL : perfis_item(perfis_ativo());
     psCabecalho((GfxRect){ b.x, dy, b.w, b.h }, p->tit ? i18n(p->tit) : cp && cp->nome[0] ? cp->nome : i18n("Perfil em uso"), p->res, b.w - 80.0f, 1); }
-  r2CascE = r2Casc < 1 ? r2Casc : 1; r2CascDy = NV_MV_ENTRA_Y * (float)r2CascDir;
+  r2CascE = r2Casc < 1 ? r2Casc : 1; r2CascDy = NV_MV_ENTRA_Y;
   for (i = 0; i < n; i++) {
     float dx, ddy, la = r2CascLinha(i, &dx, &ddy), perto = 0;
     GfxRect r = { b.x + al[i].x, dy + al[i].y + ddy, al[i].w, al[i].h };
@@ -396,9 +396,7 @@ static void psDesenhar(GfxRect b, float viva, float a) {
       int t = al[i].it ? al[i].it->t : PS_FUNC;
       perto = r2FocoV(fo);
       r2Erguer(r, fo);
-      if (t == PS_CARTAO) {
-        gfx_rect((GfxRect){ r.x - 20, r.y + 4, r.w + 40, r.h + 34 }, 0, GFX_SOMBRA, 1, 0, 0, 0.5f, 0, 0, 0, 0.4f * perto);
-      } else if (t != PS_BOTAO) { r2PlacaDesenhar(r, perto); r2Tinta = r2TintaDe(perto); }
+      if (t != PS_CARTAO && t != PS_BOTAO) { r2PlacaDesenhar(r, perto); r2Tinta = r2TintaDe(perto); }
     }
     psDesenharItem(&al[i], r, perto, la);
     r2Tinta = 0;
