@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "compcofre.h"
 
 #define COMP_TV_ID_LEN         33
 #define COMP_ID_MAX            64
@@ -17,9 +18,14 @@
 #define COMP_SALA_COD_MAX      32
 #define COMP_TRACK_MAX         48
 #define COMP_AVISO_MAX         160
-#define COMP_MAX_DISPOSITIVOS  16
+#define COMP_CHAMADO_SEM_RESPOSTA_MS 20000u
+#define COMP_LISTA_FAIXAS      12
+#define COMP_LISTA_RECENTES    6
+#define COMP_SALTO_POS_S       5   /* pulo maior que isto reenvia a posicao */
+#define COMP_MAX_DISPOSITIVOS  20  /* = DISPOSITIVOS_MAX do servidor */
 #define COMP_MAX_CMDS          8
 #define COMP_MAX_CONFS         4
+#define COMP_MAX_COFRES        3
 #define COMP_MAX_AVISOS        4
 #define COMP_MAX_MSG_POR_QUADRO 4
 #define COMP_BACKOFF_MIN_MS    1000u
@@ -95,7 +101,30 @@ typedef struct CompEstadoTela {
   int  resenhaSpoiler;
   char resenhaLinkLb[COMP_URL_MAX];
   int  diarioTotal;
+  /* Cor de destaque do perfil, "rrggbb"; vazio = ainda nao se sabe.
+     marca = a mesma cor legivel como texto sobre o escuro. */
+  char acento[8];
+  char acentoTinta[8];
+  char acentoMarca[8];
+  int  salvo;
+  /* Campo de texto aberto na TV; campoId 0 = nenhum. Nunca o valor digitado. */
+  int  campoId;
+  char campoTitulo[96];
+  char campoDica[160];
+  int  campoSenha;
+  int  campoMax;
+  /* Listas para o celular escolher; a primeira posicao vazia encerra. */
+  char legendas[COMP_LISTA_FAIXAS][COMP_TRACK_MAX];
+  char audios[COMP_LISTA_FAIXAS][COMP_TRACK_MAX];
+  char recentes[COMP_LISTA_RECENTES][COMP_TRACK_MAX];
 } CompEstadoTela;
+
+/* Segura a cor enquanto ela anima: so sai a que ficou parada. */
+#define COMP_ACENTO_ASSENTA_MS 600u
+typedef struct CompAcento {
+  int      temValor, temCand, perfil, modo;
+  uint32_t rgb, cand, candEm;
+} CompAcento;
 
 typedef struct CompDispositivo {
   char     celId[COMP_ID_MAX];
@@ -140,6 +169,15 @@ typedef struct CompCmd {
   char        linkLb[COMP_URL_MAX];
 } CompCmd;
 
+/* Envelope cifrado de um celular (compcofre.h), ainda fechado. */
+typedef struct CompCofre {
+  char celId[COMP_ID_MAX];
+  char celNome[COMP_NOME_MAX];
+  char k[COMPCOFRE_K_MAX];
+  char n[COMPCOFRE_N_MAX];
+  char c[COMPCOFRE_C_MAX];
+} CompCofre;
+
 typedef struct CompConfirmacao {
   char     celId[COMP_ID_MAX];
   char     celNome[COMP_NOME_MAX];
@@ -152,6 +190,7 @@ typedef struct CompPushPendente {
   int  ativo;
   char celId[COMP_ID_MAX];
   char motivo[32];
+  char exceto[COMP_MAX_DISPOSITIVOS * 33 + 1]; /* celIds já avisados, por vírgula */
 } CompPushPendente;
 
 /* Pure protocol & state engine (no SDL, no network, no threads). */
@@ -183,6 +222,9 @@ typedef struct CompMotor {
   int                cmdIni;
   int                cmdN;
 
+  char               chave[COMPCOFRE_K_MAX];   /* publica, vai no estado */
+  CompCofre          cofres[COMP_MAX_COFRES];
+  int                cofreN;
   CompConfirmacao    confs[COMP_MAX_CONFS];
   int                confN;
 
@@ -193,6 +235,8 @@ typedef struct CompMotor {
   int                nRevogados;
 
   CompPushPendente   pushPend;
+  int                chamadoId;     /* chamado urgente esperando o celular abrir */
+  uint32_t           chamadoEm;     /* 0 = o relogio comeca no proximo quadro */
 
   uint32_t           backoffTentativa;
   uint32_t           backoffSemente;
@@ -203,6 +247,11 @@ typedef struct CompMotor {
 /* Pure motor API (always compiled; usable standalone with -DCOMP_MOTOR_PURO). */
 void     comp_motor_iniciar(CompMotor *m, uint32_t semente);
 int      comp_motor_restrito_estado(const CompEstadoTela *st);
+/* 1 = a cor `rgb` assentou e deve ser publicada. `seguir`=0 mantem a ultima
+   (tema dinamico na Home: navegar nao pode virar uma mensagem por titulo).
+   Trocar de perfil ou de `modo` esquece a anterior. */
+int      comp_acento_assentar(CompAcento *a, int perfil, int modo, uint32_t rgb,
+                              int seguir, uint32_t agora);
 int      comp_motor_publicar_estado(CompMotor *m, const CompEstadoTela *st);
 void     comp_motor_marcar_ws_aberto(CompMotor *m, int aberto);
 int      comp_motor_gerar_estado_json(CompMotor *m, char *dst, size_t n);
@@ -218,6 +267,9 @@ int      comp_motor_marcar_revogado(CompMotor *m, const char *celId);
 void     comp_motor_aplicar_lista_rest(CompMotor *m, const CompDispositivo *lista, int n);
 int      comp_motor_pegar_busca(CompMotor *m, char *dst, size_t n);
 int      comp_motor_pegar_cmd(CompMotor *m, CompCmd *out);
+int      comp_motor_pegar_cofre(CompMotor *m, CompCofre *out);
+int      comp_motor_gerar_cofre_json(const char *celId, const char *k, const char *n,
+                                     const char *c, char *dst, size_t cap);
 int      comp_motor_pegar_confirmacao(CompMotor *m, CompConfirmacao *out);
 int      comp_motor_pegar_aviso(CompMotor *m, char *dst, size_t n);
 int      comp_motor_consumir_push(CompMotor *m, char *celId, size_t nCel,
@@ -257,13 +309,17 @@ int  companion_revogar(const char *celId);
 /* Actions & Watch Together bridge */
 int  companion_convidar_perfil(const char *motivo, char *nome, size_t capacidade);
 int  companion_chamar_celular(const char *celId, const char *motivo);
-int  companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel);
+int  companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel, const char *celId);
 
 /* UI Queries & Events */
 int  companion_conectado_n(void);
 int  companion_digitando_nome(char *dst, size_t n);
 int  companion_pegar_busca(char *dst, size_t n);
 int  companion_pegar_cmd(CompCmd *out);
+/* O proximo pedido cifrado, ja aberto em `texto` (JSON). Quem chama apaga com
+   compcofre_apagar. `de` serve para responder ao mesmo celular. */
+int  companion_pegar_cofre(CompCofre *de, char *texto, size_t n);
+int  companion_responder_cofre(const CompCofre *de, const char *texto);
 int  companion_pegar_confirmacao(CompConfirmacao *out);
 int  companion_pegar_aviso(char *dst, size_t n);
 

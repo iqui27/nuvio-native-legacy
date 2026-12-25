@@ -98,6 +98,8 @@ void  celb_desenhar_qr_em(int dono, GfxRect r, float alpha);
 // da moldura e celb_qr_lado(). Sem servidor: so o desenho.
 float celb_qr_lado(void);
 void  celb_qr_desenhar(const char *url, float x, float y, float a);
+/* Só a textura (inclui a zona de silêncio de quatro módulos). */
+void  celb_qr_desenhar_textura(const char *url, float x, float y, float lado, float a);
 void  celb_qr_desenhar_lado(const char *url, float x, float y, float lado, float a);
 void  celb_qr_desenhar_placa(const char *url, float x, float y, float lado, float raio, float a);
 // Solta a textura do ultimo QR desenhado (um endereco que deixou de valer).

@@ -6,6 +6,7 @@
 // Antes do reparo este teste FALHAVA: rede_baixar("file://...") devolvia o
 // conteudo do arquivo.
 #include "../src/rede.h"
+#include "nvtmp.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,7 +20,8 @@ static void ok(int cond, const char *o) {
 }
 
 int main(void) {
-  char canario[] = "/tmp/nuvio-rede-esquemas-XXXXXX";
+  char canario[NVT_MAX + 256];
+  nvt_set(canario, sizeof canario, "/nuvio-rede-esquemas-XXXXXX");
   int fd = mkstemp(canario);   // caminho exclusivo — nada de sobrescrever arquivo alheio
   assert(fd >= 0);
   FILE *f = fdopen(fd, "w");
@@ -27,7 +29,7 @@ int main(void) {
 
   printf("esquemas perigosos na camada de rede\n");
 
-  { char url[128];
+  { char url[sizeof canario + sizeof "file://"];
     snprintf(url, sizeof url, "file://%s", canario);
     char *r = rede_baixar(url, 5);
     ok(!r, "file:// nao devolve conteudo local (rede_baixar)");

@@ -2150,6 +2150,7 @@ typedef struct {
   char         chave[32];
   char         titulo[96];
   char         mixTag[64];
+  int          diaAuto;
   int          nItens;
   FarolUsrItem it[FAROL_USR_FIL_ITENS];
 } FarolUsrFil;
@@ -2299,6 +2300,8 @@ static void usrCarregarSePrecisoLocked_(int perfil) {
           }
         }
       }
+    } else if (!strncmp(p, "AUTO\t", 5) && cur >= 0) {
+      usrFil[cur].diaAuto = atoi(p + 5);
     } else if (!strncmp(p, "ITEM\t", 5) && cur >= 0 && usrFil[cur].nItens < FAROL_USR_FIL_ITENS) {
       FarolUsrItem *dst = &usrFil[cur].it[usrFil[cur].nItens];
       char *cols[12] = {0};
@@ -2400,6 +2403,11 @@ static int usrGravarLocked_(void) {
                    usrFil[k].chave, usrFil[k].titulo);
     if (w < 0 || (size_t)w >= cap - u) { free(buf); return 0; }
     u += (size_t)w;
+    if (usrFil[k].diaAuto > 0) {
+      w = snprintf(buf + u, cap - u, "AUTO\t%d\n", usrFil[k].diaAuto);
+      if (w < 0 || (size_t)w >= cap - u) { free(buf); return 0; }
+      u += (size_t)w;
+    }
     for (int i = 0; i < usrFil[k].nItens; i++) {
       const FarolUsrItem *it = &usrFil[k].it[i];
       if (it->episodio > 0) {
@@ -2630,6 +2638,7 @@ int farol_fileira_usuario_gravar_tag(const char *titulo, const char *mixTag,
     snprintf(nova.chave, sizeof nova.chave, "%s%u", CAT_PREFIXO_SENSE_USR, usrSeq++);
   } else {
     anterior = usrFil[slot];
+    nova.diaAuto = anterior.diaAuto;
     snprintf(nova.chave, sizeof nova.chave, "%s", anterior.chave);
     seqAntes = usrSeq;
   }
@@ -2696,6 +2705,62 @@ int farol_fileira_usuario_remover_tag(const char *mixTag) {
   }
   usrDestravar_();
   return ok;
+}
+
+int farol_fileira_auto(const char *chave, int alternarDia) {
+  int ativo = -1;
+  if (!chave || seguro_perfil_ativo() || !usrTravar_()) return -1;
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+    FarolUsrFil *f = &usrFil[k];
+    if (!f->ativa || strcmp(f->chave, chave)) continue;
+    int antes = f->diaAuto;
+    if (alternarDia > 0) {
+      f->diaAuto = antes ? 0 : alternarDia;
+      if (!usrGravarLocked_()) { f->diaAuto = antes; break; }
+    }
+    ativo = f->diaAuto > 0;
+    break;
+  }
+  usrDestravar_();
+  return ativo;
+}
+
+// Chave nula seleciona somente as fileiras vencidas. Sorteio fora da trava.
+int farol_fileira_renovar(const char *chave, int dia, FarolSorteio sortear) {
+  int mudou = 0;
+  uint64_t sessao = nv_perfil_sessao_ler();
+  if (seguro_perfil_ativo() || !sortear) return 0;
+  for (int k = 0; k < FAROL_USR_FIL_MAX; k++) {
+    if (!usrTravar_()) break;
+    FarolUsrFil *f = &usrFil[k];
+    if (!f->ativa || (chave ? strcmp(f->chave, chave) != 0 :
+        (f->diaAuto <= 0 || f->diaAuto >= dia)) || fil_oculta(f->chave)) {
+      usrDestravar_();
+      continue;
+    }
+    FarolUsrFil antes = *f, nova = antes;
+    usrDestravar_();
+    int n = sortear(antes.mixTag, nova.it, antes.nItens);
+    if (n < 1 || n > FAROL_USR_FIL_ITENS || !usrTravar_()) continue;
+    if (sessao == nv_perfil_sessao_ler() && !memcmp(f, &antes, sizeof antes) &&
+        !fil_oculta(f->chave)) {
+      nova.nItens = n;
+      if (nova.diaAuto) nova.diaAuto = dia;
+      if (usrPublicarCatalogo_(&nova)) {
+        *f = nova;
+        if (usrGravarLocked_()) {
+          usrFixarEpisodiosRow_(f);
+          mudou++;
+        } else {
+          *f = antes;
+          usrPublicarCatalogo_(f);
+        }
+      }
+    }
+    usrDestravar_();
+    if (chave) break;
+  }
+  return mudou;
 }
 
 int farol_fileira_usuario_remover(const char *chave) {

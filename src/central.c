@@ -1,5 +1,6 @@
 // Ver central.h.
 #define NV_ESCALA_TELA
+#include "plrcurva.h"
 #include "central.h"
 #include "centrallista.h"
 #include "chsegura.h"
@@ -43,7 +44,7 @@
 // O PAINEL e a ilha do relogio esticada, numa coluna estreita pendurada no
 // canto dela (dono, 06/10: "muito grandao... menos largo e so aumentar se
 // tiver mais botoes"). A altura segue o conteudo: poucos botoes, painel curto.
-#define CC_W       492.0f
+#define CC_W       640.0f
 #define CC_PAD      20.0f
 #define CC_COLS      3
 #define CC_GAP      10.0f
@@ -62,7 +63,17 @@
 #define CC_COR_NOME_H 26.0f
 #define CC_TETO     (NV_TELA_H - NV_ILHA_Y - 36.0f)
 
+// "MAIS CONTROLES" (F11-03): aberta pelas Opcoes do player, a central e a mesma
+// folha em LISTA, com as medidas das Opcoes (player.c, OP_*).
+#define CL_PAD      32.0f
+#define CL_TOPO     12.0f       // do fim do cabecalho da plrilha ao primeiro bloco
+#define CL_LINHA_H  55.0f
+#define CL_GAP       4.0f
+#define CL_SEC_H    41.0f       // 14 + 19 (caption) + 4 + 4
+#define CL_RODAPE_H 48.0f       // 20 de folga e a linha do perfil
+
 static int aberta, editando, origemOpcoes, retornoOpcoes;
+static int modoLista;           // vale ate a proxima abertura: a folha recolhe em lista
 static int escolhendoCor, focoCor;   // o seletor da cor de destaque (so os 18 fixos)
 static CentralHoldFn holdFn;
 static int holdCorSense;
@@ -137,12 +148,38 @@ static int temEstat(void) {
 #ifdef CENTRAL_TESTE
   if (testeEstat) return !previa;
 #endif
+  if (modoLista) return 0;      // as Opcoes ja tem Estatisticas e Informacoes
   return !previa && player_aberto() && player_com_video();
+}
+
+// As duas secoes da lista: 0 = Reproducao, 1 = Tela e app.
+static int secaoDe(const CentralItem *c) {
+  static const char *const TELA_APP[] = {
+    "trailerAuto", "trailerHero", "esmaecerLocal", "brilhoPlayerLocal", "corDestaque", "vidroLocal",
+    "fundoLocal", "animacoes", "tamanhoUiLocal", "relogioTelaLocal", "relogio12hLocal",
+    "medidorFormaLocal", "seloVistoLocal", "selosColoridosLocal", "celular",
+  };
+  size_t i;
+  for (i = 0; c && i < sizeof TELA_APP / sizeof *TELA_APP; i++) if (!strcmp(c->chave, TELA_APP[i])) return 1;
+  return 0;
 }
 
 // Os botoes que existem neste build (a chave pode nao estar na tela daqui).
 static int botoes(int *op, int *item) {
   int i, n = 0;
+  if (modoLista && !previa) {   // a ordem da pessoa, dentro de cada secao
+    int s;
+    for (s = 0; s < 2; s++)
+      for (i = 0; i < lista.n; i++) {
+        const CentralItem *c = central_catalogo(lista.item[i]);
+        int o = opCatalogo(c);
+        if (o == -1 || secaoDe(c) != s) continue;
+        if (op) op[n] = o;
+        if (item) item[n] = lista.item[i];
+        n++;
+      }
+    return n;
+  }
   if (temEstat()) {
     if (op) op[n] = CC_OP_ESTAT;
     if (item) item[n] = -1;
@@ -192,6 +229,7 @@ void central_abrir(void) {
   editando = 0;
   escolhendoCor = 0;
   origemOpcoes = 0;
+  modoLista = 0;
   retornoOpcoes = 0;
   foco = 0;
   memset(animFoco, 0, sizeof animFoco);   // o foco acende com a abertura da ilha
@@ -206,7 +244,7 @@ void central_abrir(void) {
 }
 void central_definir_origem_opcoes(int ativo) {
   origemOpcoes = ativo ? 1 : 0;
-  if (origemOpcoes) retornoOpcoes = 0;
+  if (origemOpcoes) { retornoOpcoes = 0; modoLista = 1; }
 }
 int  central_veio_de_opcoes(void) { return origemOpcoes; }
 int  central_consumir_retorno_opcoes(void) { int r = retornoOpcoes; retornoOpcoes = 0; return r; }
@@ -217,6 +255,7 @@ static void avisar(const char *s) {
   snprintf(aviso, sizeof aviso, "%s", s);
   avisoAte = SDL_GetTicks() + 2500u;
 }
+void central_avisar(const char *texto) { if (texto && *texto) avisar(texto); }
 
 // --- TECLADO -----------------------------------------------------------------
 // O CH+ depois do remapeamento (Salvos na Samsung/Android, scancode no LG) e a
@@ -327,6 +366,12 @@ void central_evento(const SDL_Event *e) {
     int n = botoes(NULL, NULL) + 1;   // + "Editar atalhos"
     if (foco >= n) foco = n - 1;
     if (nv_tecla_voltar(e)) { if (origemOpcoes) retornoOpcoes = 1; central_fechar(); return; }
+    if (modoLista) {
+      if (k == SDLK_UP && foco > 0) foco--;
+      else if (k == SDLK_DOWN && foco + 1 < n) foco++;
+      else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) ativarBotao(foco);
+      return;
+    }
     if (k == SDLK_LEFT && foco % CC_COLS > 0) foco--;
     else if (k == SDLK_RIGHT && foco % CC_COLS < CC_COLS - 1 && foco + 1 < n) foco++;
     else if (k == SDLK_UP && foco >= CC_COLS) foco -= CC_COLS;
@@ -366,7 +411,20 @@ void central_atualizar(float dt, Uint32 agora) {
 // corpo vence, e o player faz os dele no proprio desenho. O cabecalho e o da
 // plrilha ("Central de controle" e a hora); o corpo comeca abaixo dele.
 void central_desenhar(Uint32 agora) {
+  // F11-03: Mais controles e uma folha das Opcoes, com o mesmo veu das outras
+  // folhas sobre o video, na curva delas (320/180 ms; reduzido, fade de 120).
+  static PlrCurvaAnim veuCurva;
+  static float veuFolha;
   (void)agora;
+  if (!player_aberto()) { veuFolha = 0.0f; veuCurva = (PlrCurvaAnim){0}; }
+  else {
+    veuFolha = passoCurvaAnim(&veuCurva, veuFolha, aberta && modoLista, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS,
+                              quadroDt, ajustes_animacoes_reduzidas() || anim_politica_reduzida);
+    if (veuFolha > 0.004f) {
+      unsigned veu = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
+      gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(veu), GFX_TOK_A(veu) * veuFolha);
+    }
+  }
   if (aberta && player_aberto()) {
     PlrIlhaPedido p;
     memset(&p, 0, sizeof p);
@@ -384,8 +442,11 @@ void central_desenhar(Uint32 agora) {
     p.aberta = 1;
     p.modal = 1;
     p.ancoraTopo = 1;
-    p.insetEsq = CC_PAD;
+    p.insetEsq = modoLista ? CL_PAD : CC_PAD;
     p.tituloLeve = 1;
+    p.folha = modoLista;
+    p.semFim = modoLista;
+    p.semDivisor = modoLista;
     plrilha_pedir(&p);
   }
 }
@@ -540,9 +601,16 @@ static int linhasEdicao(void) {
 // ALTURA PELO CONTEUDO. `comFaixa` = a faixa de cima e da ilha (hora a
 // direita); no player o cabecalho e da plrilha e a linha de informacao entra
 // no corpo.
+static float listaTopo(int i, int n, const int *item);
 static float altura(int comFaixa) {
   char t[96], m[96];
   float h = comFaixa ? CC_INFO_H : CC_INFO_H - 12.0f;
+  if (modoLista && !previa && !editando && !escolhendoCor) {
+    int item[CENTRAL_MAX + 2], n = botoes(NULL, item);
+    h = CL_TOPO + (tocando(t, sizeof t, m, sizeof m) ? CC_TOC_H : 0.0f);
+    h += listaTopo(n, n, item) + CL_LINHA_H + CL_RODAPE_H + CL_PAD;
+    return h > CC_TETO ? CC_TETO : h;
+  }
   if (escolhendoCor) {
     h += 6.0f + 2.0f * CC_COR_D + CC_COR_LIN_GAP + 14.0f + CC_COR_NOME_H + 14.0f + CC_DICAS_H;
   } else if (editando) {
@@ -728,6 +796,107 @@ static void desenhaBotoes(float x, float y, float w, float h, float a) {
   gfx_recorte_voltar(clip);
 }
 
+// --- A LISTA ("Mais controles") ---------------------------------------------
+static int secaoLinha(int i, int n, const int *item) {
+  return i >= n ? 1 : secaoDe(central_catalogo(item[i]));   // "Editar atalhos" e de Tela e app
+}
+// O topo da linha `i`, contado do primeiro titulo de secao.
+static float listaTopo(int i, int n, const int *item) {
+  float y = 0.0f;
+  int j, sec = -1;
+  for (j = 0; j <= i; j++) {
+    int s = secaoLinha(j, n, item);
+    if (j) y += CL_GAP;
+    if (s != sec) { y += CL_SEC_H; sec = s; }
+    if (j < i) y += CL_LINHA_H;
+  }
+  return y;
+}
+static const char *rotuloLista(const CentralItem *c, int op) {
+  if (!c || op == CC_OP_CELULAR) return c ? c->curto : "";
+  if (!strcmp(c->chave, "qualidade")) return "Qualidade";
+  if (!strcmp(c->chave, "corDestaque")) return "Cor de destaque";
+  if (!strcmp(c->chave, "trailerAuto")) return "Trailer automático";
+  if (!strcmp(c->chave, "escolherFonteManual") || !strcmp(c->chave, "esmaecerLocal")) return c->curto;
+  return ajustes_rapido_rotulo(op);
+}
+static void linhaLista(GfxRect r, const char *icone, const char *rot, const char *val, int seta, int amostra,
+                       int emFoco, float f, float a) {
+  float raio = (float)NV_R_CARD / r.h, dir = r.x + r.w - 16.0f, tx = r.x + 56.0f;
+  TxtLinha l;
+  if (f > 0.005f) {
+    if (ajustes_vidro()) gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * f * a);
+    else gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_FG), 0.36f * f * a);
+    gfx_anel(r, raio, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), f * a);
+  }
+  gfx_icone((GfxRect){ r.x + 16.0f, r.y + (r.h - 24.0f) * 0.5f, 24.0f, 24.0f }, icone, GFX_TOK_RGB(NV_C_GLASS_FG),
+            anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1.0f, f) * a);
+  if (seta) {
+    gfx_icone((GfxRect){ dir - 22.0f, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, "aj_chevron-right",
+              GFX_TOK_RGB(NV_C_GLASS_FG), anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_45), 1.0f, f) * a);
+    dir -= 38.0f;
+  }
+  if (val && val[0]) {
+    TxtLinha v = txt_linha_corta(TXT_PAPEL_BODY, val, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, r.w * 0.40f);
+    dir -= (float)v.w;
+    txt_desenhar_alpha(v, dir, r.y + (r.h - (float)v.h) * 0.5f, anim_mistura(0.62f, 0.92f, f) * a);
+    dir -= 16.0f;
+  }
+  if (amostra) {
+    float cr, cg, cb;
+    ajustes_acento_marca(&cr, &cg, &cb);
+    dir -= 14.0f;
+    gfx_cor((GfxRect){ dir + 4.0f, r.y + (r.h - 14.0f) * 0.5f, 14.0f, 14.0f }, 0.5f, cr, cg, cb, a);
+    dir -= 12.0f;
+  }
+  l = txt_linha_corta(emFoco ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L, rot, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                      fmaxf(1.0f, dir - tx));
+  txt_desenhar_alpha(l, tx, r.y + (r.h - (float)l.h) * 0.5f, a);
+}
+static void desenhaLista(float x, float y, float w, float h, float a) {
+  int op[CENTRAL_MAX + 2], item[CENTRAL_MAX + 2], n = botoes(op, item), i, sec = -1;
+  float total = listaTopo(n, n, item) + CL_LINHA_H, maxR = fmaxf(0.0f, total - h), topo, alvo;
+  GfxRecorteAnt clip;
+  if (foco > n) foco = n;
+  topo = listaTopo(foco, n, item);
+  alvo = anim_clamp(topo - (h - CL_LINHA_H) * 0.5f, 0.0f, maxR);
+#ifdef NV_TOUCH_UI
+  toquerol_vincular(&toqueCentral, (GfxRect){x, y, w, h}, gfx_escala(), 0, maxR, 1, &rolaBotoes);
+  if (aberta && a > 0.5f) ponteiro_rolagem(toqueCentralRolar);
+  if (!toqueCentral.livre)
+#endif
+  rolaBotoes = anim_clamp(ajustes_animacoes_reduzidas() ? alvo : anim_mola(rolaBotoes, alvo, quadroDt, NV_MOLA_SCROLL),
+                          0.0f, maxR);
+  clip = gfx_recorte_dentro(x - 8.0f, y - 4.0f, w + 16.0f, h + 8.0f);
+  for (i = 0; i <= n; i++) {
+    float ly = y + listaTopo(i, n, item) - rolaBotoes;
+    int s = secaoLinha(i, n, item);
+    GfxRect r = { x, ly, w, CL_LINHA_H };
+    if (s != sec) {
+      TxtLinha t = txt_linha(TXT_PAPEL_CAPTION, i18n(s ? "Tela e app" : "Reprodução"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      txt_desenhar_alpha(t, x + 16.0f, ly - CL_SEC_H + 14.0f, GFX_TOK_A(NV_C_GLASS_FG_66) * a);
+      sec = s;
+    }
+    if (r.y + r.h < y || r.y > y + h) continue;
+    if (i == n) linhaLista(r, "aj_sliders-horizontal", i18n("Editar atalhos"), "", 1, 0, foco == i, animFoco[i], a);
+    else {
+      const CentralItem *c = central_catalogo(item[i]);
+      int lig = op[i] == CC_OP_CELULAR ? -1 : ajustes_rapido_ligado(op[i]);
+      const char *val;
+      if (op[i] == CC_OP_CELULAR) {
+        CompDispositivo disps[COMP_MAX_DISPOSITIVOS];
+        val = i18n(companion_conectado_n() > 0 ? "Conectado"
+                   : companion_dispositivos(disps, COMP_MAX_DISPOSITIVOS) > 0 ? "Chamar" : "Parear");
+      } else val = lig >= 0 ? i18n(lig ? "Ligado" : "Desligado") : i18n(ajustes_rapido_valor(op[i]));
+      linhaLista(r, c->icone, i18n(rotuloLista(c, op[i])), val, op[i] == AJ_RAPIDO_COR || op[i] == CC_OP_CELULAR,
+                 op[i] == AJ_RAPIDO_COR, foco == i, animFoco[i], a);
+    }
+    if (aberta && a > 0.5f && ponteiro_ativo())
+      ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, y, y + h, ptFoco, ptOk, i, 0);
+  }
+  gfx_recorte_voltar(clip);
+}
+
 // O SELETOR: 2 fileiras de 9 discos (claros em cima, profundos embaixo, a
 // ordem da regua de Ajustes). O atual leva o visto na tinta que contrasta; o
 // foco, o anel dos botoes. O nome da cor em foco fica embaixo.
@@ -822,6 +991,7 @@ static void corpo(GfxRect r, float a, void *u) {
   float infoW = u ? cw : cw - 110.0f;   // a hora ocupa a ponta direita da faixa
   Uint32 agora = SDL_GetTicks();
   if (a < 0.01f) return;
+  if (modoLista && !previa) { cx = r.x + CL_PAD; cw = r.w - 2.0f * CL_PAD; }
   if (aberta && a > 0.5f && ponteiro_ativo()) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptFora, 0, 0);
@@ -862,18 +1032,35 @@ static void corpo(GfxRect r, float a, void *u) {
     return;
   }
 
-  linhaInfo(cx, yc, infoW, a);
+  if (modoLista && !previa) {   // cartao, secoes e o rodape com perfil, rede e versao
+    char tit[96], meta[96];
+    float base = r.y + r.h - CL_PAD - CL_RODAPE_H;
+    cx = r.x + CL_PAD; cw = r.w - 2.0f * CL_PAD;
+    y = r.y + CL_TOPO;
+    if (tocando(tit, sizeof tit, meta, sizeof meta)) {
+      cartaoTocando((GfxRect){ cx, y, cw, CC_TOC_H }, tit, meta, a);
+      y += CC_TOC_H;
+    }
+    desenhaLista(cx, y, cw, fmaxf(CL_LINHA_H, base - y), a);
+    if (aviso[0] && (Sint32)(avisoAte - agora) > 0) {
+      TxtLinha l = txt_linha_corta(TXT_ILHA_HORA, aviso, 240, 184, 107, 255, cw);
+      txt_desenhar_alpha(l, cx, base + 34.0f - (float)l.h * 0.5f, a);
+    } else linhaInfo(cx + 16.0f, base + 34.0f, cw - 32.0f, a);
+    return;
+  }
+
+  // Aviso curto (falha ao gravar, resposta do celular): some sozinho; mora na
+  // faixa de cima, no lugar da linha, para nunca cair sobre os botoes.
+  if (!previa && aviso[0] && (Sint32)(avisoAte - agora) > 0) {
+    TxtLinha l = txt_linha_corta(TXT_ILHA_HORA, aviso, 240, 184, 107, 255, infoW);
+    txt_desenhar_alpha(l, cx, yc - (float)l.h * 0.5f, a);
+  } else linhaInfo(cx, yc, infoW, a);
   { char tit[96], meta[96];
     if (tocando(tit, sizeof tit, meta, sizeof meta)) {
       cartaoTocando((GfxRect){ cx, y, cw, CC_TOC_H }, tit, meta, a);
       y += CC_TOC_H + 10.0f;
     } }
   desenhaBotoes(cx, y, cw, fmaxf(CC_BOTAO_H, r.y + r.h - CC_PAD - 6.0f - y), a);
-  // Falha ao gravar: some sozinha; mora na faixa de cima, no lugar da linha.
-  if (!previa && aviso[0] && (Sint32)(avisoAte - agora) > 0) {
-    TxtLinha l = txt_linha_corta(TXT_ILHA_HORA, aviso, 240, 184, 107, 255, cw);
-    txt_desenhar_alpha(l, cx, r.y + r.h - CC_PAD * 0.5f - (float)l.h, a);
-  }
 }
 
 // A PREVIA (novidades201.c): o mesmo desenho da central aberta, com os

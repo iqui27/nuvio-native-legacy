@@ -10,6 +10,7 @@
 #include "ilha.h"
 #include "layout.h"
 #include "menu.h"
+#include "relogiocap.h"
 #include "text.h"
 #include "dados.h"
 #include "escala.h"
@@ -77,11 +78,12 @@ int main(void) {
     assert(g.n >= 5 && !g.cortado);
     assert(PERTO(g.h, 48.0f, 0.01f));                                  // capsula 48
     assert(PERTO(g.trilha[3], 60.0f, 0.01f));                          // + inset 6
-    // A27: avatar chip, trilha e ilha do relogio sao uma familia: mesmo topo,
-    // mesma altura (capsulas de raio h/2), margens 64/64.
-    assert(PERTO(g.trilha[1], NV_ILHA_Y, 0.01f) && PERTO(g.trilha[3], NV_ILHA_H, 0.01f));
-    assert(PERTO(g.trilha[1], 32.0f, 0.01f) && PERTO(NV_ILHA_MARGEM_D, g.avatar[0], 0.01f));
-    cy = NV_ILHA_Y + NV_ILHA_H * 0.5f;                                 // a linha da ilha
+    // A27: avatar chip, trilha e ilha do relogio sao uma familia: mesma linha de
+    // centro, mesma altura (capsulas de raio h/2), margens 64/64. Na TV a linha
+    // e a da capsula unica do relogio (relogiocap.h).
+    assert(PERTO(g.trilha[3], NV_ILHA_H, 0.01f));
+    assert(PERTO(NV_ILHA_MARGEM_D, g.avatar[0], 0.01f));
+    cy = layout_tv_ativo() ? REL_YC : NV_ILHA_Y + NV_ILHA_H * 0.5f;    // a linha da ilha
     assert(PERTO(g.trilha[1] + g.trilha[3] * 0.5f, cy, 0.01f));
     assert(PERTO(g.y + g.h * 0.5f, cy, 0.01f));
     assert(PERTO(g.avatar[1], g.trilha[1], 0.01f) && PERTO(g.avatar[3], g.trilha[3], 0.01f));
@@ -171,22 +173,22 @@ int main(void) {
   assert(PERTO(g.sel[0], g.x[0], 0.01f) && PERTO(g.sel[2], 1.0f, 0.001f));
   x0 = g.x[0]; x1 = g.x[1]; w1 = g.w[1];
 
-  // DIREITA: a capsula parte macia (mola critica), passa pelo meio, nao passa do alvo.
+  // DIREITA: nada viaja. A pilula nova acende no lugar dela enquanto a antiga apaga.
   tecla(SDLK_RIGHT);
   passo(0.016f, 1);
   menu_topo_geo(&g);
-  printf("1 quadro: foc x %.1f (de %.1f a %.1f), w %.1f, tinta %.2f/%.2f\n",
-         g.foc[0], x0, x1, g.foc[1], g.foco[0], g.foco[1]);
-  assert(g.foc[0] > x0 && g.foc[0] < x0 + 0.25f * (x1 - x0));
-  assert(g.foco[0] > 0.0f && g.foco[0] < 1.0f && g.foco[1] < 1.0f);
-  ultimo = g.foc[0];
+  printf("1 quadro: foc x %.1f (alvo %.1f), w %.1f, luz %.2f/%.2f\n",
+         g.foc[0], x1, g.foc[1], g.foco[0], g.foco[1]);
+  assert(PERTO(g.foc[0], x1, 0.01f) && PERTO(g.foc[1], w1, 0.01f));
+  assert(g.foco[0] > 0.0f && g.foco[0] < 1.0f && g.foco[1] > 0.0f && g.foco[1] < 0.4f);
+  assert(PERTO(g.foco[0] + g.foco[1], 1.0f, 0.02f));   // sem buraco na troca
+  ultimo = g.foco[1];
   for (i = 0; i < 40; i++) {
     passo(0.016f, 1);
     menu_topo_geo(&g);
-    assert(g.foc[0] >= ultimo - 0.001f && g.foc[0] <= x1 + 0.001f);   // monotona, sem repique
-    ultimo = g.foc[0];
+    assert(g.foco[1] >= ultimo - 0.001f && g.foco[1] <= 1.001f);   // monotona, sem repique
+    ultimo = g.foco[1];
   }
-  assert(PERTO(g.foc[0], x1, 0.5f) && PERTO(g.foc[1], w1, 0.5f));
   assert(g.foco[1] > 0.98f && g.foco[0] < 0.02f);
   assert(PERTO(g.sel[0], x0, 0.01f));   // a selecao e a pagina, nao o foco
 

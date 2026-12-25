@@ -55,7 +55,7 @@ clapperboard languages search chevron-right check plus minus memory-stick delete
 activity gauge zap database
 arrow-up-down heart moon sun-dim
 arrow-up arrow-down pencil
-pause send scroll-text server-crash shield-check cpu log-out
+pause send scroll-text server-crash shield-check shield-off cloud-check cpu log-out
 panel-left list-x bell audio-lines layers type sliders-horizontal book-open user-plus
 alarm-clock badge-check captions chart-column chevrons-down circle-check circle-dot compass droplet feather film funnel globe image image-plus inbox key key-round layout-list life-buoy link list-ordered list-video loader log-in map maximize-2 menu message-square monitor-play mouse-pointer move-horizontal pause picture-in-picture-2 play quote send server settings-2 shield sparkle stethoscope telescope thumbs-up unlink wand sparkles corner-up-left book-open-text
 pipette blend spotlight paint-roller
@@ -72,7 +72,15 @@ list-music copy-plus circle-user
 cake map-pin id-card drama
 image-off file-pen
 search-x clock-3 calendar-range list-checks
-usb monitor-x calendar-clock calendar-plus skip-back arrow-up-right layout-panel-left
+usb monitor-x calendar-clock calendar-plus calendar-x skip-back arrow-up-right layout-panel-left
+library-big triangle diamond notebook-pen
+bell-off bell-plus calendar-check
+columns-3 panels-top-left users-round
+rectangle-horizontal bookmark-plus scan-line list-filter save-off dice-3
+headphones cable panel-bottom message-square-text expand award target corner-down-right arrow-big-up arrow-big-up-dash filter-x heart-pulse radar router
+git-compare circle-x chart-gantt rectangle-vertical
+target
+link-2 vote
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e
@@ -82,6 +90,20 @@ usb monitor-x calendar-clock calendar-plus skip-back arrow-up-right layout-panel
 # o pacote lucide-static@1.48.0 publica icons/smile.svg): o SVG guardado veio
 # de la, sem editar, e nao e baixado de novo.
 LOCAIS="farol smile"
+# A linha "headphones cable ..." e dos AJUSTES em ilhas (Fluxo 08, 22/12): icones
+# dos topicos e das previas. SVG da tag 1.48.0 transcritos a mao.
+# A linha "library-big triangle diamond notebook-pen" e da BIBLIOTECA (fluxo 06):
+# a pilula do cabecalho, Jellyfin e Emby no seletor de fontes e a nota de B4.
+# SVG da tag transcritos a mao, como a trava.
+# A linha "columns-3 panels-top-left users-round" e do FLUXO 04 (overlay do Sense,
+# 22/12): Abrir no Comparar (UWCYc), Personalizar o inicio (rfEqe) e A dois
+# (JJRj8). SVG da tag 1.48.0 transcritos a mao.
+# "rectangle-horizontal bookmark-plus scan-line list-filter" e do FLUXO 04 (D3-03, D4-05, O1-07,
+# D8-05, O8-04): o estilo Paisagem, o vazio dos Salvos, o Diagnosticar da Saude, a gravacao que falhou e o dado do Explorar. SVG transcritos a mao da tag 1.48.0.
+# A linha "git-compare circle-x ..." e do MENU DO CARTAO e do ESTILO DA FILEIRA da Home (M9 e ufo31;
+# 22/12): Comparar com..., Tirar de Continuar assistindo, Linha do tempo e Pôster grande. SVG transcritos a mao.
+# "target" e o Objetivo do Sense aberto da pausa (fluxo 08 S-27, 22/12). SVG da
+# tag 1.48.0 transcrito a mao; so circulos, o PNG saiu dos tres aneis a 16x.
 # A linha "list-music copy-plus circle-user" e do CINEMA B (fluxo 02, 17/12):
 # Ver faixas e Salvar no Apple Music da secao Musica (CB-11/12), e
 # a autora da resenha em Resenhas (CB-14). O "skip-back"
@@ -117,6 +139,11 @@ LOCAIS="farol smile"
 # guarda trailer, Explorar, Trocar arte e Recomendar (src/detmais.h).
 # A de baixo e do TEXTO DO ADDON na folha de fontes (07/10): os emojis do AIOStreams
 # (💾 👤 🎞️ 🔊 🌐 ⚙️ ⚡ 📦 🏷️ ⏱️) viram estes icones — a TV nao tem emoji colorido.
+# A linha "bell-off bell-plus calendar-check" e da AGENDA do FLUXO 02 (22/12,
+# AG-01..AG-11): "Sem lembrete", ligar o lembrete no modal e o botao Hoje da
+# barra do mes. SVG da tag 1.48.0 transcritos a mao, como os da trava.
+# A linha "link-2 vote" e da ILHA na TV (fluxo 09, 22/12): Trakt reconectado
+# (qmFBZ) e a enquete (M5YocL). SVG da tag 1.48.0 transcritos a mao.
 # Conferencia: todo aj_* citado em src/ tem de estar em NOMES, e todo NOMES
 # tem de ser citado — senao sobra PNG morto no pacote ou falta icone na tela
 # (gfx_icone falha em silencio).

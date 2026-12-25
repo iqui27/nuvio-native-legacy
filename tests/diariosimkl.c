@@ -3,6 +3,7 @@
 // Sem rede (dubles).
 #include "diariosimkl.h"
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -101,11 +102,30 @@ char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) {
   return strdup(COMPLETED);
 }
 
+static void testar_limites_json(void) {
+  const char json[] =
+    "{\"movies\":[{\"last_watched_at\":\"2026-10-01T20:00:00Z\","
+      "\"movie\":{\"ids\":{\"imdb\":\"tt1234567\",\"tmdb\":4294967296}}}],"
+    "\"shows\":[{\"show\":{\"ids\":{\"imdb\":\"tt2345678\"}},\"seasons\":["
+      "{\"number\":65537,\"episodes\":[{\"number\":1,\"watched_at\":\"2026-12-01T20:00:00Z\"}]},"
+      "{\"number\":0,\"episodes\":["
+        "{\"number\":65537,\"watched_at\":\"2026-11-01T20:00:00Z\"},"
+        "{\"number\":2,\"watched_at\":\"2026-10-02T20:00:00Z\"}]}]}]}";
+  DiarioEntrada v[4];
+  long long novo;
+  assert(diariosimkl_ler_vistos(json, v, 4, &novo) == 2);
+  assert(v[0].tmdb == INT_MAX);
+  assert(v[1].temporada == 0 && v[1].episodio == 2);
+  assert(novo == v[1].quando);
+}
+
 int main(void) {
   DiarioEntrada v[8];
   long long novo = 0;
   char t[64];
   int ano = 0, n;
+
+  testar_limites_json();
 
   // 1. Leitura pura: movies, shows, anime, nomes e maisNovo.
   n = diariosimkl_ler_vistos(COMPLETED, v, 8, &novo);

@@ -58,9 +58,11 @@ async function anfitriaoAtual(env, sala, t) {
     exp: t + 30, n: nonce(),
   });
   try {
-    const r = await fetch(juntosBase(env) + "/interno/anfitriao?s=" + encodeURIComponent(sala) +
-      "&b=" + encodeURIComponent(prova));
-    if (!r.ok) return "";
+    // Um Worker nao alcanca outro da mesma conta pelo endereco workers.dev (erro
+    // 1042 da Cloudflare): sem a ligacao JUNTOS todo convite volta 503.
+    const alvo = juntosBase(env) + "/interno/anfitriao?s=" + encodeURIComponent(sala) + "&b=" + encodeURIComponent(prova);
+    const r = await (env.JUNTOS ? env.JUNTOS.fetch(alvo) : fetch(alvo));
+    if (!r.ok) { console.log("[sala] anfitriao atual: status=" + r.status); return ""; }
     const j = await r.json();
     return j && j.sala === sala && typeof j.anfitriao === "string" && j.anfitriao.length <= 128 ? j.anfitriao : "";
   } catch {

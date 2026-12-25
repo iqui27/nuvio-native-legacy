@@ -1,6 +1,5 @@
 /* Presentation-only groups retain every provider ID and playback record. */
-typedef struct { int root, tail, fonte, cat; char nome[160], epg[160]; } GVarKey;
-static LtvArena varianteArena;
+typedef struct { int root, tail; } GVarKey;   // indices + 1; the root channel holds the key
 static int variantesAtivas;
 static int *canalIndice;
 static unsigned canalIndiceCap;
@@ -12,7 +11,7 @@ static int varianteAlturaScore(int h) {
 }
 static int varianteScore(const GCanal *c) { return varianteAlturaScore(nv_res_do_texto(c->nome)); }
 static void variantesMontar(void) {
-  ltv_arena_soltar(&varianteArena);variantesAtivas=0;
+  variantesAtivas=0;
   for(int i=0;i<nCanais;i++){
     canais[i].varianteGrupo=canais[i].varianteProxima=0;canais[i].nomeGrupo=NULL;
   }
@@ -31,21 +30,21 @@ static void variantesMontar(void) {
   if(!ajustes_livetv_agrupar())return;
   GVarKey *keys=calloc(cap,sizeof *keys);if(!keys)return;
   for(int i=0;i<nCanais;i++){
-    char display[160],nome[160],epg[160];
-    nv_nome_limpo(canais[i].nome,display,sizeof display);
-    canais[i].nomeGrupo=ltv_dup(&varianteArena,display[0]?display:canais[i].nome);
-    nv_nome_base(canais[i].nome,nome,sizeof nome);
+    /* Names come folded from canaisDerivar (load thread); only grouping stays here. */
+    const GCanal *c=&canais[i];
+    canais[i].nomeGrupo=c->nomeLimpo;
     /* Distinct explicit EPG identities never collapse on a generic name. */
-    nv_dobrar(canais[i].epgId,epg,sizeof epg);
-    if(!nome[0])continue;
+    if(!c->nomeBase[0])continue;
     /* Each provider category needs its own visible representative. */
-    unsigned slot=(ltv_hash(nome)*31UL+ltv_hash(epg)*7UL+(unsigned)canais[i].fonte+(unsigned)canais[i].cat*17UL)&(cap-1);
-    while(keys[slot].root&&(keys[slot].fonte!=canais[i].fonte||keys[slot].cat!=canais[i].cat||
-          strcmp(keys[slot].nome,nome)||strcmp(keys[slot].epg,epg)))slot=(slot+1)&(cap-1);
+    unsigned slot=((unsigned)c->logoNome*31U+(unsigned)ltv_hash(c->epgBase)*7U+(unsigned)c->fonte+(unsigned)c->cat*17U)&(cap-1);
+    for(const GCanal *r;keys[slot].root;slot=(slot+1)&(cap-1)){
+      r=&canais[keys[slot].root-1];
+      if(r->fonte==c->fonte&&r->cat==c->cat&&r->logoNome==c->logoNome&&
+         !strcmp(r->nomeBase,c->nomeBase)&&!strcmp(r->epgBase,c->epgBase))break;
+    }
     GVarKey *key=&keys[slot];
     if(!key->root){
-      key->root=key->tail=i+1;key->fonte=canais[i].fonte;key->cat=canais[i].cat;
-      snprintf(key->nome,sizeof key->nome,"%s",nome);snprintf(key->epg,sizeof key->epg,"%s",epg);
+      key->root=key->tail=i+1;
     }else{
       int root=key->root-1;
       if(!canais[root].varianteGrupo)variantesAtivas++;

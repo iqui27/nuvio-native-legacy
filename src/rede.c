@@ -1,8 +1,8 @@
 #include "rede.h"
+// O numero ao vivo do teste (diagnostico.c); os testes de rede.c sozinho nao o
+// tem. Um aviso por segundo inteiro do corpo, e o tempo ate o primeiro byte.
+extern void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs) __attribute__((weak));
 
-// Contador thread-local de transferencias reais iniciadas neste fio (#676).
-static __thread unsigned long redeTransporteFio;
-unsigned long rede_transporte_fio(void) { return redeTransporteFio; }
 
 #ifdef NV_ANDROID
 #include "android.h"
@@ -167,6 +167,7 @@ typedef struct {
   int lateral;
   char erroTxt[200];
   char erroBuf[256];
+  unsigned long transporteFio;   // #676: transferencias reais neste fio
 } RedeFio;
 static pthread_key_t fioChave;
 static pthread_once_t fioUma = PTHREAD_ONCE_INIT;
@@ -205,6 +206,7 @@ long *rede_teto_ptr(void) { return &redeFio()->teto; }
 #define usoHost           (redeFio()->usoHost)
 #define redeRestoRecusado (redeFio()->restoRecusado)
 #define redeLateral       (redeFio()->lateral)
+#define redeTransporteFio (redeFio()->transporteFio)
 #else
 /* Controle local da requisicao corrente. O estado nunca e compartilhado
  * entre sondagens: cada fio recebe seu teto e seu cancel token. */
@@ -217,7 +219,10 @@ static _Thread_local int redeCancelouLocal;
 static _Thread_local long redeBytesLocal;
 // 1 = este fio e leitura lateral ao video (rede_lateral, #385).
 static _Thread_local int redeLateral;
+// Contador de transferencias reais iniciadas neste fio (#676).
+static _Thread_local unsigned long redeTransporteFio;
 #endif
+unsigned long rede_transporte_fio(void) { return redeTransporteFio; }
 RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) {
 #if defined(NV_TPK40) || defined(NV_UM_FIO)
   RedeFio *f = redeFio();
@@ -1232,17 +1237,23 @@ char *rede_baixar_st_retry(const char *url, int segundos, const char *const *cab
 // UM pedido de Range (o laco em pedacos e rede_baixar_trecho_st, no fim do
 // arquivo). XHR nao entrega corpo cortado: uma conexao que fecha antes do
 // Content-Length e erro de rede e o corpo some — aqui nunca ha "parcial".
-static char *trechoUmaVez(const char *url, int segundos, long long ini, long long fim,
+static char *trechoUmaVez(const char *url, int segundos, const char *const *extras,
+                          long long ini, long long fim,
                           long *tam, int *status, int *erro,
                           char *final, unsigned tamFinal) {
   char faixa[80];
-  const char *cab[2];
+  const char *cab[12];
   char *r;
-  int st = 0;
+  int st = 0, nc = 0, i;
   if (erro) *erro = 0;
   if (final && tamFinal) final[0] = 0;
   snprintf(faixa, sizeof faixa, "Range: bytes=%lld-%lld", ini, fim);
-  cab[0] = faixa; cab[1] = NULL;
+  // Cabecalhos da fonte (#910), a mesma regra da versao nativa: o Range e daqui.
+  if (extras) for (i = 0; extras[i] && nc < 10; i++) {
+    if (!strncasecmp(extras[i], "Range:", 6)) continue;
+    cab[nc++] = extras[i];
+  }
+  cab[nc++] = faixa; cab[nc] = NULL;
   rede_teto = (long)(fim - ini + 1);
   redeFinalDst = final; redeFinalTam = final ? tamFinal : 0;
   r = pedir("GET", url, segundos, cab, NULL, NULL, tam, &st);
@@ -1483,6 +1494,8 @@ int rede_medir_vazao(const char *url, const char *const *cab, int segundos,
     gasto = redeAgoraMs() - t0;
     reps = (int)(dt / 1000UL);
     if (reps < 1) reps = 1;
+    if (diagnostico_vazao_viva)
+      diagnostico_vazao_viva(nSeg, (int)((long long)n * 8 / (long long)(dt > 0 ? dt : 1)), res ? (int)res->esperaMs : -1);
     for (k = 0; k < reps && kbps && nSeg < nMax; k++)
       kbps[nSeg++] = (int)((long long)n * 8 / (long long)(dt > 0 ? dt : 1));
     if (st == 200) break;              // Range ignored: bounded sample only
@@ -4456,9 +4469,14 @@ typedef struct {
   unsigned long pedido, t0, janelaMs, espera, ultimo;
   long long bytes, maxBytes;
   long long balde[VAZ_SEG_BALDES];
-  int status, porJanela, porTeto, cancelou, porEspera;
+  int status, porJanela, porTeto, cancelou, porEspera, vivo;
   volatile int *cancel;
 } Contador;
+static void contadorVivo(Contador *c, unsigned long el) {
+  if (!diagnostico_vazao_viva) return;
+  for (; c->vivo < (int)(el / 1000UL) && c->vivo < VAZ_SEG_BALDES; c->vivo++)
+    diagnostico_vazao_viva(c->vivo, (int)(c->balde[c->vivo] * 8 / 1000), (int)(c->t0 - c->pedido));
+}
 
 // Linha de status de CADA resposta ("HTTP/1.1 302", depois "HTTP/1.1 206"):
 // a ultima vale. Corpo de 4xx/5xx nao e medida de nada.
@@ -4482,6 +4500,7 @@ static size_t contadorCorpo(void *dados, size_t tam, size_t qtd, void *u) {
   if (redeCancelLer(c->cancel)) { c->cancelou = 1; return 0; }
   if (!c->t0) c->t0 = agora;
   el = agora - c->t0;
+  contadorVivo(c, el);
   if (el >= c->janelaMs) { c->porJanela = 1; return 0; }
   if (el / 1000UL < VAZ_SEG_BALDES) c->balde[el / 1000UL] += (long long)b;
   c->bytes += (long long)b;
@@ -4495,6 +4514,7 @@ static int contadorVigia(void *u, long long dt, long long dn, long long ut, long
   Contador *c = (Contador *)u;
   (void)dt; (void)dn; (void)ut; (void)un;
   if (redeCancelLer(c->cancel)) { c->cancelou = 1; return 1; }
+  if (c->t0) contadorVivo(c, redeAgoraMs() - c->t0);
   if (c->t0 && redeAgoraMs() - c->t0 >= c->janelaMs) { c->porJanela = 1; return 1; }
   // Nenhum byte de corpo dentro do prazo: fonte parada, desiste.
   if (!c->t0 && c->espera && redeAgoraMs() - c->pedido >= c->espera) { c->porEspera = 1; return 1; }
@@ -5583,6 +5603,13 @@ char *rede_postar_repetindo(const char *url, int segundos, const char *const *ca
 }
 
 #ifdef __EMSCRIPTEN__
+// O portao de debrid (uma conexao por usuario) existe so no Android; aqui, como
+// na LG e no .tpk, estes tres nao fazem nada.
+static void aprenderVia(const char *pedido, const char *final) { (void)pedido; (void)final; }
+static int debridEntrar(const char *url, volatile int *cancel, unsigned long prazoMs) {
+  (void)url; (void)cancel; (void)prazoMs; return 0;
+}
+static void debridSair(int dentro) { (void)dentro; }
 char *rede_baixar_trecho64_tls(const char *u, const char *h, int64_t s, int64_t e, long *n, int64_t *t, int *st,
                                volatile int *c, char *f, int *x) {
   return rede_baixar_trecho64_final(u, h, s, e, n, t, st, c, f, x);

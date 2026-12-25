@@ -3,6 +3,7 @@
 #include "anim.h"
 #include "idioma.h"
 #include "layout.h"
+#include "relogiocap.h"
 #include "okgesto.h"
 #include "text.h"
 #include <math.h>
@@ -26,31 +27,67 @@ float modal21_botao_largura(const char *rotulo, const char *icone) {
   return w;
 }
 
+// O valor de foco de cada botao, guardado pelo rotulo. O chamador so sabe quem esta
+// focado agora; a placa acende e apaga no lugar. Rotulo repetido no mesmo quadro
+// e outro botao (a ordem de desenho os separa).
+static float botaoFoco(GfxRect r, const char *rotulo, const char *icone, int focado) {
+  static char dono;
+  static struct { unsigned h, q; int n; } rep[24];
+  static struct { GfxRect r; float f; unsigned q; } ult;
+  unsigned h = 2166136261u;
+  for (const char *c = rotulo; c && *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+  for (const char *c = icone; c && *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+  int livre = 0, n = 0, i;
+  for (i = 0; i < 24; i++) {
+    if (rep[i].n && rep[i].h == h && rep[i].q == anim_quadro_id) { n = rep[i].n++; break; }
+    if (rep[i].q != anim_quadro_id) livre = i;
+  }
+  if (i == 24) { rep[livre].h = h; rep[livre].q = anim_quadro_id; rep[livre].n = 1; }
+  int item = (int)((h ^ ((unsigned)n * 40503u)) & 0x7fffffffu);
+  float f = modal21_foco(&dono, item, focado);
+  if (focado) {
+    // O botao aceso so trocou de rotulo (Reproduzir, Pausar): a placa fica acesa.
+    if (f < ult.f && ult.q && anim_quadro_id - ult.q <= 2u &&
+        fabsf(r.x - ult.r.x) < 1.0f && fabsf(r.y - ult.r.y) < 1.0f) {
+      int novo;
+      f = foco_vivo_acha(&dono, item, &novo)->v = ult.f;
+    }
+    ult.r = r; ult.f = f; ult.q = anim_quadro_id;
+  }
+  return f;
+}
+
 float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
                     int focado, int estilo, float a) {
-  int ativoFoco = focado && estilo != MODAL21_BTN_DESABILITADO;
+  int aceso = focado && estilo != MODAL21_BTN_DESABILITADO;
+  return modal21_botao_f(r, rotulo, icone, botaoFoco(r, rotulo, icone, aceso), estilo, a);
+}
+
+float modal21_botao_f(GfxRect r, const char *rotulo, const char *icone,
+                      float f, int estilo, float a) {
+  f = estilo == MODAL21_BTN_DESABILITADO ? 0.0f : anim_clamp(f, 0.0f, 1.0f);
   if (r.h <= 0.0f) r.h = MODAL21_BOTAO_H;
   if (r.w <= 0.0f) r.w = modal21_botao_largura(rotulo, icone);
   if (a <= 0.002f) return r.w;
 
-  unsigned corTxt = NV_C_GLASS_FG;
-  float alfaTxt = a;
-  if (ativoFoco) {
-    gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
-    corTxt = (ajustes_tinta_sobre_acento() << 8) | 255u;
-  } else {
-    if (estilo == MODAL21_BTN_PERIGO) corTxt = NV_C_PRESSURE_CRIT;
-    else if (estilo == MODAL21_BTN_DESABILITADO) corTxt = NV_C_GLASS_FG_38;
-    alfaTxt = a * GFX_TOK_A(corTxt);
+  unsigned rep = estilo == MODAL21_BTN_PERIGO ? NV_C_PRESSURE_CRIT
+               : estilo == MODAL21_BTN_DESABILITADO ? NV_C_GLASS_FG_38 : NV_C_GLASS_FG;
+  unsigned foc = estilo == MODAL21_BTN_FOCO_BRANCO ? NV_C_GLASS_BG : gfx_mat_foco_tinta();
+  if (f > 0.002f) {
+    if (estilo == MODAL21_BTN_FOCO_BRANCO) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a * f);
+    else gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a * f);
   }
+  float c[3], cr[3] = { GFX_TOK_RGB(rep) }, cf[3] = { GFX_TOK_RGB(foc) };
+  for (int i = 0; i < 3; i++) c[i] = anim_mistura(cr[i], cf[i], modal21_tinta(f));
+  float alfaTxt = a * anim_mistura(GFX_TOK_A(rep), 1.0f, modal21_tinta(f));
 
-  TxtEstilo est = ativoFoco ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
+  TxtEstilo est = f > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
   int temIc = icone && icone[0];
   float padIc = temIc ? MODAL21_BOTAO_ICONE + MODAL21_BOTAO_ICONE_GAP : 0.0f;
   float maxTxtW = r.w - 24.0f - padIc;
   if (maxTxtW < 16.0f) maxTxtW = 16.0f;
   TxtLinha l = (rotulo && rotulo[0])
-    ? txt_linha_corta(est, rotulo, GFX_TOK_BYTES(corTxt), 255, maxTxtW)
+    ? txt_linha_corta(est, rotulo, 255, 255, 255, 255, maxTxtW)
     : (TxtLinha){ 0 };
   float conteudoW = (float)l.w;
   if (temIc) conteudoW += MODAL21_BOTAO_ICONE + (l.w > 0 ? MODAL21_BOTAO_ICONE_GAP : 0.0f);
@@ -58,10 +95,10 @@ float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
   if (temIc) {
     gfx_icone((GfxRect){ cx, r.y + (r.h - MODAL21_BOTAO_ICONE) * 0.5f,
                          MODAL21_BOTAO_ICONE, MODAL21_BOTAO_ICONE },
-              icone, GFX_TOK_RGB(corTxt), alfaTxt);
+              icone, c[0], c[1], c[2], alfaTxt);
     cx += MODAL21_BOTAO_ICONE + MODAL21_BOTAO_ICONE_GAP;
   }
-  if (l.w > 0) txt_desenhar_alpha(l, cx, r.y + (r.h - (float)l.h) * 0.5f, alfaTxt);
+  if (l.w > 0) txt_desenhar_tom(l, cx, r.y + (r.h - (float)l.h) * 0.5f, c[0], c[1], c[2], alfaTxt);
   return r.w;
 }
 
@@ -152,7 +189,7 @@ void modal21_p6_desenhar(const Modal21P6 *p, GfxRect r, const char *rotRepouso,
     float frac = modal21_p6_fio_frac(p, agora, red);
     float maxW = r.w - 2.0f * MODAL21_P6_FIO_INSET;
     if (frac > 0.0f && maxW > 1.0f) {
-      unsigned ink = (ajustes_tinta_sobre_acento() << 8) | 255u;
+      unsigned ink = gfx_mat_foco_tinta();
       GfxRect fio = {
         r.x + MODAL21_P6_FIO_INSET,
         r.y + r.h - MODAL21_P6_FIO_MARGEM - MODAL21_P6_FIO_H,
@@ -201,7 +238,7 @@ float modal21_curva_fechar(float t) { return modal21_bezier(0.40f, 0.0f, 1.00f, 
 float modal21_curva_tela(float t)   { return modal21_bezier(0.20f, 0.80f, 0.20f, 1.0f, t); }
 
 GfxRect modal21_p5_origem_padrao(void) {
-  return (GfxRect){ 1709.0f, 31.0f, 163.0f, 64.0f };
+  return (GfxRect){ NV_TELA_W - REL_MARGEM_D - REL_W, REL_TOPO, REL_W, REL_H };   // a capsula do relogio
 }
 
 GfxRect modal21_p5_destino_pergunta(float altura) {
@@ -235,16 +272,7 @@ int modal21_p5_abrir(Modal21P5 *m, int forma, GfxRect origem, float rOrigem,
   m->reduzida = reduzida ? 1 : 0;
   m->esperandoSolturaAbrir = viaOk ? 1 : 0;
   m->estado = M21_ABRINDO;
-  if (m->reduzida && forma == MODAL21_FORMA_TELA) {
-    m->estado = M21_ABERTO;
-    m->durMs = 0.0f;
-    m->curRect = destino;
-    m->curRaio = rDestino;
-    m->p = 1.0f;
-    m->formaA = 1.0f;
-    m->veuA = 1.0f;
-    m->alfaConteudo = 1.0f;
-  } else if (m->reduzida) {
+  if (m->reduzida) {
     m->durMs = (float)NV_MOTION_FADE_REDUCED_MS;
     m->curRect = destino;
     m->curRaio = rDestino;
@@ -274,10 +302,7 @@ int modal21_p5_fechar(Modal21P5 *m) {
   m->revFormaA = m->formaA;
   m->revP = m->p;
   m->quadrosLentosSeguidos = 0;
-  if (m->reduzida && m->forma == MODAL21_FORMA_TELA) {
-    m->snapFechando = 1;
-    m->durMs = 0.0f;
-  } else if (m->reduzida) {
+  if (m->reduzida) {
     float baseA = anim_clamp(m->formaA, 0.0f, 1.0f);
     m->snapFechando = 1;
     m->revAlfa = baseA;
@@ -533,6 +558,21 @@ void modal21_desenhar_fundo(GfxRect tela, GfxRect box, float raioPx, float a) {
   desenharSuperficieModal(tela, box, raioPx, a, 1.0f, 1.0f, 0, 1, GFX_MAT_MODAL);
 }
 
+// Para quem desenha em `destino`: o conteudo acompanha a superficie que cresce ou
+// recolhe, preso ao canto dela, em vez de ficar parado e ser cortado pela borda.
+GfxRecorteAnt modal21_p5_conteudo_iniciar(const Modal21P5 *m) {
+  GfxRecorteAnt ant = modal21_p5_recorte_iniciar(m);
+  if (m && m->destino.w > 0.0f && m->curRect.w > 0.0f)
+    gfx_transformar(m->destino.x, m->destino.y, m->curRect.w / m->destino.w,
+                    m->curRect.x - m->destino.x, m->curRect.y - m->destino.y);
+  return ant;
+}
+
+void modal21_p5_conteudo_encerrar(GfxRecorteAnt ant) {
+  gfx_sem_transformar();
+  gfx_recorte_voltar(ant);
+}
+
 GfxRecorteAnt modal21_p5_recorte_iniciar(const Modal21P5 *m) {
   if (!m || m->curRect.w <= 0.0f || m->curRect.h <= 0.0f)
     return gfx_recorte_dentro(0.0f, 0.0f, 0.0f, 0.0f);
@@ -549,56 +589,66 @@ float modal21_crossfade(float tMs, float durMs, int reduzida) {
   return 0.55f + 0.45f * u;
 }
 
+// f09-I07 (GkdCj, weRF0): titulo 28, "21:33", fio e avatar de 36 no canto.
 float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
                         const char *hora, const char *inicial, unsigned corBadge, float a) {
-  float hCab = 34.0f;
-  float cy = topoY + hCab * 0.5f;
-  if (a <= 0.002f) return topoY + hCab + 18.0f;
+  float cy = topoY + 20.0f;
+  // Nas Folhas o titulo divide a linha com a hora; nas Perguntas ele senta 2 px acima.
+  float cyTit = topoY + (box.w > MODAL21_FOLHA_W ? 17.0f : 19.0f);
+  if (a <= 0.002f) return topoY + MODAL21_CAB_H;
 
-  float rightX = box.x + box.w - padX;
+  float rightX = box.x + box.w - modal21_cab_dir(box, padX);
   if (inicial && inicial[0]) {
-    float sz = 34.0f;
-    unsigned badgeTok = corBadge ? corBadge : NV_C_AVATAR_VIOLET;
-    GfxRect br = { rightX - sz, cy - sz * 0.5f, sz, sz };
-    gfx_cor(br, 0.5f, GFX_TOK_RGB(badgeTok), a);
-    TxtLinha bi = txt_linha(TXT_PAPEL_LABEL_S, inicial, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-    txt_desenhar_alpha(bi, br.x + (sz - (float)bi.w) * 0.5f, cy - (float)bi.h * 0.5f, a);
-    rightX -= sz + 16.0f;
+    float sz = MODAL21_CAB_AVATAR;
+    if (inicial[0] != ' ') {
+      unsigned badgeTok = corBadge ? corBadge : NV_C_AVATAR_VIOLET;
+      GfxRect br = { rightX - sz, cy - sz * 0.5f, sz, sz };
+      gfx_cor(br, 0.5f, GFX_TOK_RGB(badgeTok), a);
+      TxtLinha bi = txt_linha(TXT_PAPEL_LABEL_S, inicial, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+      txt_desenhar_alpha(bi, br.x + (sz - (float)bi.w) * 0.5f, cy - (float)bi.h * 0.5f, a);
+    }
+    rightX -= sz + MODAL21_CAB_VAO;
+    if (hora && hora[0]) rel_fio(rightX, cy, a);
+    rightX -= MODAL21_CAB_VAO;
   }
   if (hora && hora[0]) {
-    TxtLinha hl = txt_linha(TXT_PAPEL_BODY_L, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    txt_desenhar_alpha(hl, rightX - (float)hl.w, cy - (float)hl.h * 0.5f, a * 0.72f);
-    rightX -= (float)hl.w + 20.0f;
+    rightX = rel_so_hora(rightX, cy, hora, a) - 20.0f;
   }
   if (titulo && titulo[0]) {
     float maxW = rightX - (box.x + padX);
     if (maxW > 8.0f) {
-      GfxRecorteAnt ant = gfx_recorte_dentro(box.x + padX, topoY - 6.0f, maxW, hCab + 12.0f);
+      GfxRecorteAnt ant = gfx_recorte_dentro(box.x + padX, topoY - 6.0f, maxW, 52.0f);
       TxtLinha tl = txt_linha(TXT_PAPEL_TITLE, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      txt_desenhar_alpha(tl, box.x + padX, cy - (float)tl.h * 0.5f, a);
+      txt_desenhar_alpha(tl, box.x + padX, cyTit - (float)tl.h * 0.5f, a);
       gfx_recorte_voltar(ant);
     }
   }
-  return topoY + hCab + 18.0f;
+  return topoY + MODAL21_CAB_H;
 }
 
 void modal21_desenhar_erro_rotulos(GfxRect box, const char *titulo, const char *mensagem,
                                    const char *hora, const char *inicial, unsigned corBadge,
                                    const char *rot0, const char *rot1, int foco, float a) {
   if (a <= 0.002f) return;
-  float padX = 32.0f, padY = 32.0f;
-  float areaW = box.w - 2.0f * padX;
-  float y = modal21_cabecalho(box, padX, box.y + padY, titulo, hora, inicial, corBadge, a);
+  int folha = box.w <= MODAL21_FOLHA_W;
+  float padX = folha ? MODAL21_FOLHA_PADX : MODAL21_PERGUNTA_PAD;
+  float topo = folha ? MODAL21_FOLHA_PADY : MODAL21_PERGUNTA_PAD;
+  float padY = folha ? MODAL21_FOLHA_BASE : MODAL21_PERGUNTA_PAD;
+  float areaW = box.w - padX - modal21_cab_dir(box, padX);
+  float y = modal21_cabecalho(box, padX, box.y + topo, titulo, hora, inicial, corBadge, a);
   if (mensagem && mensagem[0]) {
     txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, mensagem, GFX_TOK_BYTES(NV_C_GLASS_FG),
-                          box.x + padX, y, areaW, 28.0f,
-                          a * GFX_TOK_A(NV_C_GLASS_FG_88), 3);
+                          box.x + padX, y, areaW, MODAL21_LINHA,
+                          a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
   }
   const char *r0 = (rot0 && rot0[0]) ? rot0 : "Tentar de novo";
   const char *r1 = (rot1 && rot1[0]) ? rot1 : "Fechar";
-  float natW[2] = { modal21_botao_largura(r0, NULL), modal21_botao_largura(r1, NULL) };
+  float folga = folha ? MODAL21_FOLHA_BOTAO_FOLGA : 0.0f;
+  float natW[2] = { modal21_botao_largura(r0, NULL) + folga, modal21_botao_largura(r1, NULL) + folga };
   float outW[2] = { natW[0], natW[1] };
-  modal21_botoes_dividir(areaW, 2, natW, outW);
+  // PdEOG divide a largura; a Folha do U5 (tSZrD) deixa os dois no tamanho natural.
+  if (folha) modal21_botoes_caber(areaW, 2, natW, outW);
+  else modal21_botoes_dividir(areaW, 2, natW, outW);
   float by = box.y + box.h - padY - MODAL21_BOTAO_H;
   float bx = box.x + padX;
   modal21_botao((GfxRect){ bx, by, outW[0], MODAL21_BOTAO_H }, r0, NULL, foco == 0, MODAL21_BTN_NORMAL, a);

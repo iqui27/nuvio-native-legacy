@@ -1,33 +1,37 @@
 /* Nuvio Companion — Nuvio 2.1 TV UI (Celulares S-15..S-23, S-38 + T8 do Fluxo 07).
  *
- * Celulares e Conectar sao PAGINAS (moldura 1824x984 em (48,48), raio 28): lista
- * 1300 em (72,184) gap 4, acoes em (96,440); Conectar com QR 400x400 branco raio
- * 28 em (96,200) + bloco de texto 1000 em (560,200). Permitir conexao (S-23) e
- * Celular conectado (S-38) sao a mesma FOLHA 760 em (580,260), raio 36, padding 48.
- * Veu de folha 30% Vidro / 42% Solido; blur de captura fixa (0 por quadro). */
+ * Páginas sobre o fundo do Perfil. S-23 e S-38 compartilham a folha sobre a
+ * lista sem foco. A camada de foco sobrevive ao dip, inclusive em M. */
 
 #include "companionui.h"
+#include "f07_motion.h"
+#include "f07_social.h"
+#include <time.h>
 #include "ajustes.h"
+#include "modal21.h"
 #include "anim.h"
 #include "celbotao.h"
 #include "gfx.h"
 #include "idioma.h"
 #include "ponteiro.h"
 #include "teclavoltar.h"
+#include "okgesto.h"
 #include "text.h"
+#include "relogiocap.h"
 #ifndef TESTE_UI
 #include "celular.h"
 #include "faroltexto.h"
 #include "farolvozui.h"
 #include "modal21_topo.h"
 #include "conviteui.h"
-#include "okgesto.h"
 #endif
 
 #define NV_ESCALA_TELA_ATIVA
 #define NV_TXT_TELA
 #include "tela21.h"
+#include "plrcurva.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -36,38 +40,48 @@ typedef enum CompUiModo {
   COMP_UI_FECHADA = 0,
   COMP_UI_GERENCIAR,
   COMP_UI_PAREAR,
-  COMP_UI_CONFIRMACAO
+  COMP_UI_CONFIRMACAO,
+  COMP_UI_BLOQUEIO
 } CompUiModo;
 
 /* T8: o que esta em movimento. */
-enum { T8_NADA = 0, T8_CONECTAR, T8_ESTADO, T8_FOLHA };
+enum { T8_NADA = 0, T8_CONECTAR, T8_ESTADO, T8_FOLHA, T8_REVERTER, T8_VOLTAR };
+enum { SAIDA_PEDIDO, SAIDA_LIGADO, SAIDA_AVULSA };
 
-/* Geometria do spec (1920x1080). */
-#define CP_PAG_X       48.0f
-#define CP_PAG_Y       48.0f
-#define CP_PAG_W     1824.0f
-#define CP_PAG_H      984.0f
-#define CP_PAG_R       28.0f
-#define CP_SAFE_X      96.0f
-#define CP_LISTA_X     72.0f
-#define CP_LISTA_Y    196.0f
-#define CP_LISTA_W   1300.0f
-#define CP_LINHA_H     68.0f
-#define CP_LINHA_GAP   24.0f
-#define CP_LISTA_VIS    3          /* linhas visiveis antes de rolar */
-#define CP_ACOES_Y    440.0f
-#define CP_QR_X        96.0f
-#define CP_QR_Y       200.0f
-#define CP_QR_L       400.0f
-#define CP_TXT_X      560.0f
-#define CP_TXT_Y      200.0f
-#define CP_TXT_W     1000.0f
-#define CP_FOLHA_X    580.0f
-#define CP_FOLHA_Y    260.0f
-#define CP_FOLHA_W    760.0f
-#define CP_FOLHA_R     36.0f
-#define CP_FOLHA_PAD   48.0f
-#define CP_RODAPE_Y   944.0f       /* acao do rodape: 944 + 56 = 1000 <= 1032 */
+/* S-15..S-23, S-38. As duas linhas centram em y236 e y344. */
+#define NV_CP_SAFE_X      (2.0f * NV_SP_TV_SAFE)
+#define NV_CP_LISTA_X     (NV_CP_SAFE_X - NV_SP_BLOCKS)
+#define NV_CP_LISTA_Y    184.0f
+#define NV_CP_LISTA_W   1300.0f
+#define NV_CP_LINHA_H    104.0f
+#define NV_CP_LINHA_GAP  NV_SP_ICON_LABEL
+#define NV_CP_LISTA_VIS    3
+#define NV_CP_ACOES_Y    440.0f
+#define NV_CP_QR_X       NV_CP_SAFE_X
+#define NV_CP_QR_Y       200.0f
+#define NV_CP_QR_L       400.0f
+#define NV_CP_TXT_X      (NV_CP_QR_X + NV_CP_QR_L + NV_SP_FLOW00_IME)
+#define NV_CP_TXT_Y      NV_CP_QR_Y
+#define NV_CP_TXT_W     1000.0f
+#define NV_CP_FOLHA_X    ((NV_TELA_W - NV_CP_FOLHA_W) * .5f)
+#define NV_CP_FOLHA_Y    260.0f
+#define NV_CP_FOLHA_W    760.0f
+#define NV_CP_FOLHA_R    NV_R_ISLAND
+#define NV_CP_FOLHA_PAD  NV_SP_TV_SAFE
+#define NV_CP_RODAPE_Y   944.0f
+#define NV_CP_SKELETON_Y    360.0f
+#define NV_CP_VAZIO_Y       240.0f
+#define NV_CP_VAZIO_W       900.0f
+#define NV_CP_VAZIO_BOTAO_Y 426.0f
+#define NV_CP_LINHA          29.0f
+#define NV_CP_ESC_Y         402.0f
+#define NV_CP_TENTAR_Y      307.0f
+#define NV_CP_VALIDADE_Y    337.0f
+#define NV_CP_PRIVACIDADE_Y (NV_CP_QR_Y + NV_CP_QR_L + NV_SP_COLUMNS)
+#define NV_CP_TOAST_Y       880.0f
+#define NV_CP_QR_VENCIDO    .18f
+#define NV_CP_TITULO_Y       86.0f
+#define NV_CP_SUBTITULO_Y   126.0f
 
 static struct {
   CompUiModo         modo;
@@ -79,6 +93,7 @@ static struct {
   int                nDisps;
   int                gerRow;
   int                gerCol;
+  int                gerListaValida, gerPerdeuAlvo;
   float              gerScroll;
   float              gerScrollV;      /* velocidade da mola de 2a ordem */
   float              gerScrollAlvo;
@@ -89,8 +104,7 @@ static struct {
   int                parEscopo;
   int                parRow;     /* 0 = scope pill (when CRIANDO/PRONTO), 1 = footer buttons */
   int                parCol;
-  float              parSegPos;
-  float              parSegFoco;
+  F07Seg             parSeg;
 
   /* Confirmacao state (standalone dialog OR inline pending confirm) */
   CompConfirmacao    conf;
@@ -103,11 +117,12 @@ static struct {
   int                t8Fila;
   SDL_Keycode        t8Tecla;
   CompUiModo         modoAnt;
-  int                folhaSaiConectado;   /* a folha vinha do S-23 e vai ao S-38 */
+  float              t8Alfa, t8Dx, t8Qr;
+  F07Folha           folha;
+  int                folhaSaindo;
+  int                tipoSaida, listaSaindo, perfilP5;
 
-  /* Visual focus & toast */
-  float              parBtnAnim[2];
-  float              confBtnAnim[2];
+  /* Avisos */
   char               toast[COMP_AVISO_MAX];
   Uint32             toastAteMs;
   Uint32             ultRefreshMs;
@@ -131,6 +146,9 @@ static void t8_iniciar(int kind, float mMs, float totMs) {
   int red = ajustes_animacoes_reduzidas_usuario();
   U.t8Kind = kind;
   U.t8T = 0.0f;
+  U.t8Alfa = 1.0f;
+  U.t8Dx = 0.0f;
+  U.t8Qr = 1.0f;
   U.t8M = red ? COMPUI_T8_RED_M_MS : mMs;
   U.t8Tot = red ? COMPUI_T8_RED_MS : totMs;
   U.t8Mfeito = 0;
@@ -140,26 +158,59 @@ static void t8_iniciar(int kind, float mMs, float totMs) {
 static int t8_ativo(void) { return U.t8Kind != T8_NADA; }
 static int t8_antes_de_m(void) { return U.t8Kind != T8_NADA && !U.t8Mfeito; }
 
+/* O ponteiro pode entregar o callback do quadro anterior. O selo muda
+ * quando muda a correspondência entre linhas e aparelhos ou a própria tela. */
+static int versaoAlvos;
+
+static void invalidar_alvos(void) {
+  versaoAlvos = versaoAlvos == INT_MAX ? 1 : versaoAlvos + 1;
+}
+
+static void ajustar_scroll_gerenciar(void);
+
 static void sincronizar_dispositivos_local(void) {
-  U.nDisps = companion_dispositivos(U.disps, COMP_MAX_DISPOSITIVOS);
-  if (U.nDisps <= 0) {
-    U.gerRow = 0;
-    if (U.gerCol > 1) U.gerCol = 0;
-    U.gerScrollAlvo = 0.0f;
-  } else {
-    if (U.gerRow > U.nDisps) U.gerRow = U.nDisps;
-    if (U.gerCol < 0 || U.gerCol > 1) U.gerCol = 0;
+  CompDispositivo lista[COMP_MAX_DISPOSITIVOS];
+  int n = companion_dispositivos(lista, COMP_MAX_DISPOSITIVOS);
+  int mudou = n != U.nDisps;
+  for (int i = 0; i < n && !mudou; i++)
+    mudou = strcmp(lista[i].celId, U.disps[i].celId) != 0;
+
+  if (mudou) {
+    invalidar_alvos();
+    if (U.gerListaValida) {
+      /* O rodapé é uma chave estável, não o índice que a última lista
+       * tinha. Uma linha só conserva a ação se o celId ainda existe. */
+      int destino = n;
+      if (U.gerRow < U.nDisps) {
+        const char *id = U.disps[U.gerRow].celId;
+        for (int i = 0; i < n; i++)
+          if (id[0] && !strcmp(id, lista[i].celId)) { destino = i; break; }
+        if (destino == n) U.gerPerdeuAlvo = 1;
+      }
+      U.gerRow = destino;
+      if (destino == n) U.gerCol = 0;
+    }
+  }
+  U.nDisps = n;
+  memcpy(U.disps, lista, n * sizeof *lista);
+  U.gerListaValida = n > 0 || !companion_carregando_dispositivos();
+  if (mudou) {
+    float max = fmaxf(0, (n - NV_CP_LISTA_VIS) * (NV_CP_LINHA_H + NV_CP_LINHA_GAP));
+    U.gerScrollAlvo = fminf(U.gerScrollAlvo, max);
+    ajustar_scroll_gerenciar();
+    U.gerScroll = U.gerScrollAlvo;
+    U.gerScrollV = 0;
   }
 }
 
 static void ajustar_scroll_gerenciar(void) {
-  const float rowPasso = CP_LINHA_H + CP_LINHA_GAP;
-  const float visAlt = (float)CP_LISTA_VIS * CP_LINHA_H + (float)(CP_LISTA_VIS - 1) * CP_LINHA_GAP;
+  const float rowPasso = NV_CP_LINHA_H + NV_CP_LINHA_GAP;
+  const float visAlt = (float)NV_CP_LISTA_VIS * NV_CP_LINHA_H + (float)(NV_CP_LISTA_VIS - 1) * NV_CP_LINHA_GAP;
   float top = (U.gerRow < U.nDisps) ? (float)U.gerRow * rowPasso : 0.0f;
   if (U.gerRow >= U.nDisps) return;
   if (top < U.gerScrollAlvo) U.gerScrollAlvo = top;
-  if (top + CP_LINHA_H > U.gerScrollAlvo + visAlt)
-    U.gerScrollAlvo = top + CP_LINHA_H - visAlt;
+  if (top + NV_CP_LINHA_H > U.gerScrollAlvo + visAlt)
+    U.gerScrollAlvo = top + NV_CP_LINHA_H - visAlt;
   if (U.gerScrollAlvo < 0.0f) U.gerScrollAlvo = 0.0f;
 }
 
@@ -171,82 +222,193 @@ static void tok_cor(GfxRect r, float raio, unsigned tok, float a) {
   gfx_cor(r, raio, GFX_TOK_RGB(tok), GFX_TOK_A(tok) * a);
 }
 
-static void desenhar_icone_disco(float cx, float cy, float d, const char *icone,
-                                 int acento, float a) {
-  GfxRect r = { cx - d * 0.5f, cy - d * 0.5f, d, d };
-  float ir = 1.0f, ig = 1.0f, ib = 1.0f, alpha = 0.10f;
-  if (acento) {
-    ajustes_acento(&ir, &ig, &ib);
-    alpha = 0.22f;
+static int verificando(void) {
+  return !U.nDisps && companion_carregando_dispositivos();
+}
+
+static int tem_escopo(CompParEstado estado) {
+  return estado == COMP_PAR_CRIANDO || estado == COMP_PAR_PRONTO;
+}
+
+static void abrir_pedido(void) {
+  invalidar_alvos();
+  sincronizar_dispositivos_local();
+  U.t8Kind = T8_NADA;
+  U.t8Fila = 0; /* Uma tecla enviada ao QR nunca autoriza uma solicitação. */
+  U.entrada = 1;
+  U.parCol = 0;
+  U.parRow = 1;
+  U.folha = (F07Folha){0};
+  f07_folha_ir(&U.folha, 1, ajustes_animacoes_reduzidas_usuario());
+  gfx_modal_blur_invalidar();
+}
+
+static void t8_transferir(void) {
+  invalidar_alvos();
+  U.t8Mfeito = 1;
+  if (U.t8Kind == T8_VOLTAR) {
+    U.modo = COMP_UI_GERENCIAR;
+    sincronizar_dispositivos_local();
+    U.gerRow = U.nDisps;
+    U.gerCol = 0;
+  } else if (U.parInfo.estado == COMP_PAR_PENDENTE) {
+    abrir_pedido();
+  } else {
+    U.parRow = !tem_escopo(U.parInfo.estado);
+    U.parCol = 0;
   }
-  gfx_cor(r, 0.5f, ir, ig, ib, alpha * a);
-  if (icone && icone[0]) {
-    float s = d * 0.48f;
-    float tr = 0.96f, tg = 0.96f, tb = 0.97f;
-    if (acento) ajustes_acento_marca(&tr, &tg, &tb);
-    gfx_icone((GfxRect){ cx - s * 0.5f, cy - s * 0.5f, s, s }, icone, tr, tg, tb, 0.95f * a);
+}
+
+static float t8_entrada(void) {
+  if (t8_antes_de_m()) return 0;
+  if (ajustes_animacoes_reduzidas_usuario()) return f07_jan(U.t8T, U.t8M, U.t8Tot);
+  /* Em Conectar, o texto leva 120 ms e o deslocamento 200 ms, como T7. */
+  float fim = U.t8Kind == T8_CONECTAR || U.t8Kind == T8_VOLTAR ?
+              U.t8M + COMPUI_T8_CONECTAR_M_MS : U.t8Tot;
+  return companionui_t8_entra(U.t8T, U.t8M, fim, 0);
+}
+
+static float t8_saida(void) {
+  if (!t8_antes_de_m()) return 0;
+  if (ajustes_animacoes_reduzidas_usuario()) return U.t8Alfa * (1 - f07_jan(U.t8T, 0, U.t8M));
+  return U.t8Alfa * companionui_t8_sai(U.t8T, U.t8M, 0);
+}
+
+/* O QR acompanha o texto na entrada, mas só chega a 1 quando o cartão
+ * termina de se mover. A fase de B desacelera até o pouso aos 320 ms. */
+static float t8_qr(void) {
+  float t = f07_jan(U.t8T, U.t8M, U.t8Tot);
+  return ajustes_animacoes_reduzidas_usuario() ? t : f07_curva_B(t * (2 - t));
+}
+
+/* Eventos antes de M substituem o destino, nunca o que ainda está saindo.
+ * Depois de M a camada visível parte do alfa corrente em M × alfa ms. */
+static void t8_estado(CompPareamentoInfo anterior) {
+  if (t8_antes_de_m()) return;
+  /* Ao trocar o escopo, CRIANDO e PRONTO pertencem ao mesmo segmento.
+   * Só muda a imagem do QR. A seleção e o foco ficam onde o usuário os deixou. */
+  if (tem_escopo(anterior.estado) && tem_escopo(U.parInfo.estado)) return;
+  U.parAnt = anterior;
+  if (U.parInfo.estado == COMP_PAR_PENDENTE) {
+    abrir_pedido();
+  } else if (anterior.estado == COMP_PAR_PENDENTE && U.parInfo.estado == COMP_PAR_CONFIRMADO) {
+    t8_iniciar(T8_FOLHA, COMPUI_T8_ESTADO_M_MS, COMPUI_T8_FOLHA_MS);
+  } else {
+    float alfa = U.t8Kind == T8_ESTADO ? t8_entrada() : 1.0f;
+    t8_iniciar(T8_ESTADO, COMPUI_T8_ESTADO_M_MS, COMPUI_T8_ESTADO_MS);
+    U.t8Alfa = alfa;
+    U.t8Tot -= U.t8M * (1 - alfa);
+    U.t8M *= alfa;
+    if (U.t8M == 0) t8_transferir();
   }
+}
+
+static void voltar_antes_de_m(void) {
+  float decorrido = U.t8T, alfa = t8_saida();
+  companion_cancelar_pareamento();
+  U.modo = COMP_UI_GERENCIAR;
+  U.t8Kind = decorrido > 0 ? T8_REVERTER : T8_NADA;
+  U.t8Alfa = alfa;
+  U.t8T = 0;
+  U.t8Tot = decorrido;
+  U.t8Mfeito = 1;
+  U.t8Fila = 0;
+}
+
+static void voltar_lista(void) {
+  int abrindo = U.t8Kind == T8_CONECTAR;
+  float alfa = abrindo ? t8_entrada() : 1;
+  float qr = abrindo ? t8_qr() : 1;
+  float dx = abrindo ? NV_MOTION_ENTER_DY * (1 - f07_curva_expo(f07_jan(U.t8T, U.t8M, U.t8Tot))) : 0;
+  companion_cancelar_pareamento();
+  t8_iniciar(T8_VOLTAR, COMPUI_T8_CONECTAR_M_MS, COMPUI_T8_CONECTAR_MS);
+  U.t8Alfa = alfa;
+  U.t8Dx = dx;
+  U.t8Qr = qr;
+  U.t8Tot -= U.t8M * (1 - alfa);
+  U.t8M *= alfa;
+  if (U.t8M == 0) t8_transferir();
 }
 
 /* --- Pointer callbacks --------------------------------------------------- */
 
-static void ptr_fechar(int a, int b) {
-  (void)a; (void)b;
-  if (t8_antes_de_m()) return;
-  companionui_fechar();
+static void voltar_folha(void);
+
+static int alvo_atual(int versao) {
+  return versao == versaoAlvos && U.aberta && !t8_antes_de_m();
 }
 
-static void ptr_ger_focar(int row, int col) {
-  U.gerRow = row;
-  U.gerCol = col;
-  ajustar_scroll_gerenciar();
+static void ptr_fechar(int a, int versao) {
+  (void)a;
+  if (alvo_atual(versao)) voltar_folha();
 }
 
-static void ptr_ger_ativar(int row, int col) {
-  U.gerRow = row;
-  U.gerCol = col;
-  if (U.nDisps == 0) {
+static void ger_ativar(void) {
+  /* O serviço pode publicar uma lista nova entre o desenho e o OK. */
+  sincronizar_dispositivos_local();
+  if (!U.gerListaValida || U.gerPerdeuAlvo) return;
+  if (U.gerRow == U.nDisps) {
     companionui_abrir_parear();
     return;
   }
-  if (row >= 0 && row < U.nDisps) {
-    if (col == 0) {
-      companion_chamar_celular(U.disps[row].celId, COMP_MOTIVO_CENTRAL);
+  if (U.gerRow < 0 || U.gerRow >= U.nDisps) return;
+  const char *id = U.disps[U.gerRow].celId;
+  if (!id[0]) return;
+  if (!U.gerCol) {
+    if (companion_chamar_celular(id, COMP_MOTIVO_CENTRAL))
       mostrar_toast(i18n("Chamando celular..."), SDL_GetTicks());
-    } else {
-      companion_revogar(U.disps[row].celId);
-      sincronizar_dispositivos_local();
-      mostrar_toast(i18n("Celular desconectado."), SDL_GetTicks());
-    }
-  } else {
-    companionui_abrir_parear();
+  } else if (companion_revogar(id)) {
+    sincronizar_dispositivos_local();
+    mostrar_toast(i18n("Celular desconectado."), SDL_GetTicks());
   }
 }
 
+static int ger_selecionar(int indice, int versao) {
+  if (!alvo_atual(versao) || U.modo != COMP_UI_GERENCIAR) return 0;
+  sincronizar_dispositivos_local();
+  if (versao != versaoAlvos || !U.gerListaValida || indice < 0 || indice > 2 * U.nDisps)
+    return 0;
+  U.gerRow = indice / 2;
+  U.gerCol = indice % 2;
+  U.gerPerdeuAlvo = 0;
+  ajustar_scroll_gerenciar();
+  return 1;
+}
+
+static void ptr_ger_focar(int indice, int versao) {
+  ger_selecionar(indice, versao);
+}
+
+static void ptr_ger_ativar(int indice, int versao) {
+  if (ger_selecionar(indice, versao)) ger_ativar();
+}
+
 static void ptr_par_escopo(int escopo, int b) {
-  (void)b;
+  if (!alvo_atual(b)) return;
   U.parRow = 0;
-  U.parCol = 0;
+  U.parCol = !!escopo;
   if (U.parEscopo != (escopo ? 1 : 0)) {
     U.parEscopo = escopo ? 1 : 0;
+    f07_seg_ir(&U.parSeg, (float)U.parEscopo, ajustes_animacoes_reduzidas_usuario());
     companion_iniciar_pareamento(U.parEscopo);
   }
 }
 
 static void ptr_par_escopo_focar(int escopo, int b) {
-  (void)escopo; (void)b;
+  if (!alvo_atual(b)) return;
   U.parRow = 0;
+  U.parCol = !!escopo;
 }
 
 static void ptr_par_rodape_focar(int col, int b) {
-  (void)b;
+  if (!alvo_atual(b)) return;
   U.parRow = 1;
   U.parCol = col;
 }
 
 static void ptr_par_rodape_ativar(int col, int b) {
   CompParEstado est = U.parInfo.estado;
-  (void)b;
+  if (!alvo_atual(b)) return;
   U.parRow = 1;
   U.parCol = col;
 
@@ -256,7 +418,8 @@ static void ptr_par_rodape_ativar(int col, int b) {
     return;
   }
   if (est == COMP_PAR_CONFIRMADO) {
-    companionui_abrir_gerenciar();
+    if (col == 0) companionui_abrir_gerenciar();
+    else companionui_fechar();
     return;
   }
   if (est == COMP_PAR_EXPIRADO || est == COMP_PAR_RECUSADO || est == COMP_PAR_ERRO) {
@@ -271,54 +434,99 @@ static void ptr_par_rodape_ativar(int col, int b) {
 }
 
 static void ptr_conf_focar(int col, int b) {
-  (void)b;
+  if (!alvo_atual(b)) return;
   U.confCol = col ? 1 : 0;
 }
 
 static void ptr_conf_ativar(int col, int b) {
-  (void)b;
+  if (!alvo_atual(b)) return;
   companion_confirmar_pareamento(U.conf.celId, col == 0 ? 1 : 0);
   companionui_fechar();
 }
 
 /* --- Public lifecycle ---------------------------------------------------- */
 
+void companionui_abrir_bloqueio(void) {
+  invalidar_alvos();
+  if (U.modo == COMP_UI_PAREAR && U.aberta) companion_cancelar_pareamento();
+  memset(&U, 0, sizeof U);
+  U.modo = COMP_UI_BLOQUEIO;
+  U.aberta = 1;
+  U.entrada = 1;
+  U.parInfo.estado = COMP_PAR_BLOQUEADO;
+  ponteiro_ocultar();
+}
+
+int companionui_bloqueio(void) { return U.modo == COMP_UI_BLOQUEIO; }
+
+int companionui_mostra_relogio(void) {
+  return companionui_aberta() && (U.modo == COMP_UI_GERENCIAR ||
+                                  U.modo == COMP_UI_PAREAR || companionui_bloqueio());
+}
+
+static void recolher_folha(int tipo) {
+  U.tipoSaida = tipo;
+  U.folhaSaindo = 1;
+  /* Em S-23 invertemos a própria T1, inclusive no meio da abertura.
+   * S-38, depois do dip, já tem material à opacidade final. */
+  if (tipo == SAIDA_LIGADO) U.folha = (F07Folha){ .v = 1 };
+  f07_folha_ir(&U.folha, 0, ajustes_animacoes_reduzidas_usuario());
+}
+
+int companionui_folha_fechando(void) {
+  return !U.aberta && U.folhaSaindo;
+}
+
 void companionui_abrir_gerenciar(void) {
-  if (U.modo == COMP_UI_PAREAR && U.aberta)
-    companion_cancelar_pareamento();
+  invalidar_alvos();
+  int pareando = U.modo == COMP_UI_PAREAR && U.aberta;
+  if (pareando) companion_cancelar_pareamento();
+  else U.parEscopo = 0;
+  if (pareando && U.parInfo.estado == COMP_PAR_CONFIRMADO) recolher_folha(SAIDA_LIGADO);
+  else U.folhaSaindo = 0;
+  U.listaSaindo = 0;
   U.modo = COMP_UI_GERENCIAR;
   U.aberta = 1;
   U.gerRow = 0;
   U.gerCol = 0;
+  U.gerListaValida = U.gerPerdeuAlvo = 0;
   U.gerScroll = 0.0f;
   U.gerScrollV = 0.0f;
   U.gerScrollAlvo = 0.0f;
-  U.parBtnAnim[0] = 1.0f;
-  U.parBtnAnim[1] = 0.0f;
   U.toast[0] = '\0';
   U.t8Kind = T8_NADA;
+  U.t8Fila = 0;
   U.ultRefreshMs = SDL_GetTicks();
-  if (ajustes_animacoes_reduzidas_usuario()) U.entrada = 1.0f;
   companion_recarregar_dispositivos();
   sincronizar_dispositivos_local();
   ponteiro_ocultar();
 }
 
+void companionui_abrir_gerenciar_p5(void) {
+  companionui_abrir_gerenciar();
+  // A lista já entra e sai na superfície do Perfil. Uma rampa T21
+  // em paralelo atrasaria o Back e reabriria a camada avulsa do app.
+  U.perfilP5 = 1;
+  U.entrada = 1.f;
+}
+
 void companionui_abrir_parear(void) {
+  invalidar_alvos();
   int vinhaDeGerenciar = U.aberta && U.modo == COMP_UI_GERENCIAR;
-  U.modoAnt = U.modo;
+  U.modoAnt = vinhaDeGerenciar ? COMP_UI_GERENCIAR : COMP_UI_FECHADA;
   U.modo = COMP_UI_PAREAR;
   U.aberta = 1;
-  U.parEscopo = 0;
+  if (!vinhaDeGerenciar) {
+    U.parEscopo = 0;
+    U.nDisps = 0;
+  }
   U.parRow = 0;
   U.parCol = 0;
-  U.parSegPos = 0.0f;
-  U.parSegFoco = 1.0f;
-  U.parBtnAnim[0] = 0.0f;
-  U.parBtnAnim[1] = 0.0f;
+  U.parSeg = (F07Seg){ .atual = (float)U.parEscopo };
+  U.listaSaindo = U.folhaSaindo = 0;
   U.toast[0] = '\0';
-  if (ajustes_animacoes_reduzidas_usuario()) U.entrada = 1.0f;
-  companion_iniciar_pareamento(0);
+  U.parInfo = (CompPareamentoInfo){0};
+  companion_iniciar_pareamento(U.parEscopo);
   companion_estado_pareamento(&U.parInfo);
   U.parAnt = U.parInfo;
   /* T8 Conectar: a lista sai 0-120, M = 120 (foco e input passam ao QR), o QR
@@ -334,28 +542,69 @@ void companionui_abrir_confirmacao(const CompConfirmacao *c) {
       U.parInfo.estado == COMP_PAR_PENDENTE &&
       strcmp(U.parInfo.celId, c->celId) == 0)
     return;
+  invalidar_alvos();
   U.modo = COMP_UI_CONFIRMACAO;
   U.aberta = 1;
   U.conf = *c;
   U.confCol = 0;
-  U.confBtnAnim[0] = 1.0f;
-  U.confBtnAnim[1] = 0.0f;
+  U.entrada = 1;
+  U.listaSaindo = U.folhaSaindo = 0;
+  U.folha = (F07Folha){0};
+  f07_folha_ir(&U.folha, 1, ajustes_animacoes_reduzidas_usuario());
+  gfx_modal_blur_invalidar();
   U.toast[0] = '\0';
   U.t8Kind = T8_NADA;
-  if (ajustes_animacoes_reduzidas_usuario()) U.entrada = 1.0f;
+  U.t8Fila = 0;
   ponteiro_ocultar();
 }
 
 void companionui_fechar(void) {
   if (!U.aberta && U.modo == COMP_UI_FECHADA) return;
-  if (U.modo == COMP_UI_PAREAR)
+  if (U.modo == COMP_UI_PAREAR && U.aberta && U.t8Kind != T8_VOLTAR)
     companion_cancelar_pareamento();
+  /* Fechar em S-38 devolve o foco ao Perfil no mesmo quadro. O roteador
+   * termina T1 sobre o P5 inverso, sem reter o input nem a página antiga. */
+  if (U.modo == COMP_UI_PAREAR && U.parInfo.estado == COMP_PAR_CONFIRMADO &&
+      !t8_antes_de_m()) recolher_folha(SAIDA_LIGADO);
+  if (U.modo == COMP_UI_CONFIRMACAO) recolher_folha(SAIDA_AVULSA);
+  U.listaSaindo = U.modo == COMP_UI_GERENCIAR ||
+                  (U.modo == COMP_UI_PAREAR && U.modoAnt == COMP_UI_GERENCIAR && U.folhaSaindo);
   U.aberta = 0;
   U.t8Kind = T8_NADA;
-  if (ajustes_animacoes_reduzidas_usuario()) {
+  U.t8Fila = 0;
+  if (U.folhaSaindo || (U.perfilP5 && U.listaSaindo)) {
     U.entrada = 0.0f;
     U.modo = COMP_UI_FECHADA;
   }
+  U.perfilP5 = 0;
+}
+
+/* Back e clique no véu rejeitam o pedido. Só a entrada pelo Gerenciar
+ * tem a ação Conectar como origem. Um cartão externo devolve sua tela. */
+static void voltar_folha(void) {
+  if (U.modo == COMP_UI_CONFIRMACAO) {
+    ptr_conf_ativar(1, versaoAlvos);
+    return;
+  }
+  if (U.modo == COMP_UI_PAREAR && U.parInfo.estado == COMP_PAR_PENDENTE) {
+    companion_confirmar_pareamento(U.parInfo.celId, 0);
+    if (U.modoAnt == COMP_UI_GERENCIAR) {
+      companionui_abrir_gerenciar();
+      U.gerRow = U.nDisps;
+      U.gerCol = 0;
+      recolher_folha(SAIDA_PEDIDO);
+      return;
+    }
+    recolher_folha(SAIDA_PEDIDO);
+  }
+  companionui_fechar();
+}
+
+void companionui_fechar_imediato(void) {
+  int pareando = U.modo == COMP_UI_PAREAR || U.folhaSaindo;
+  companionui_fechar();
+  if (pareando) celb_qr_soltar();
+  memset(&U, 0, sizeof U);
 }
 
 int companionui_aberta(void) {
@@ -364,19 +613,41 @@ int companionui_aberta(void) {
 
 static int evento_real(const SDL_Event *e);
 
+/* Um OK pode ter começado em outra tela, inclusive no controle que estava
+ * ativo antes de o telefone solicitar confirmação. No TPK e no webOS os
+ * KEYDOWN seguintes podem vir com repeat=0. O roteador observa todos os
+ * inícios. A UI também filtra a entrega direta pelo Perfil. Os dois pontos
+ * veem o mesmo evento, por isso não podem compartilhar o mesmo filtro. */
+static OkGesto okApp, okCelulares;
+
+int companionui_gesto(const SDL_Event *e) {
+  if (!e) return 0;
+  int repetido = okgesto_filtrar(&okApp, e, 0, 0);
+  if (e->type != SDL_KEYDOWN) {
+    okgesto_filtrar(&okCelulares, e, -1, 0);
+    if (okgesto_perdeu_foco(e)) U.t8Fila = 0;
+    return 0;
+  }
+  return U.aberta && repetido;
+}
+
 int companionui_evento(const SDL_Event *e) {
-  if (!U.aberta || !e) return 0;
-  if (e->type != SDL_KEYDOWN) return 0;
+  if (!e) return 0;
+  if (e->type != SDL_KEYDOWN) return companionui_gesto(e);
+  if (!U.aberta) return 0;
+  if (okgesto_filtrar(&okCelulares, e, 0, 0)) return 1;
+  if (e->key.repeat && (tecla_ok(e->key.keysym.sym) || nv_tecla_voltar(e))) return 1;
+  if (companionui_bloqueio()) {
+    if (nv_tecla_voltar(e) || tecla_ok(e->key.keysym.sym)) companionui_fechar();
+    return 1;
+  }
   /* Marco M: ate M-1 o alvo de origem e a camada opaca. Back reverte (so o
    * Conectar tem origem a voltar); o resto fica na fila de 1 (a ultima vence)
    * e roda em M+1. */
   if (t8_antes_de_m()) {
     if (nv_tecla_voltar(e)) {
-      if (U.t8Kind == T8_CONECTAR) {
-        companion_cancelar_pareamento();
-        U.modo = U.modoAnt == COMP_UI_FECHADA ? COMP_UI_GERENCIAR : U.modoAnt;
-        U.t8Kind = T8_NADA;
-      }
+      if (U.t8Kind == T8_CONECTAR) voltar_antes_de_m();
+      else companionui_fechar();
       return 1;
     }
     U.t8Tecla = e->key.keysym.sym;
@@ -389,7 +660,10 @@ int companionui_evento(const SDL_Event *e) {
 static int evento_real(const SDL_Event *e) {
   SDL_Keycode k;
   if (nv_tecla_voltar(e)) {
-    companionui_fechar();
+    if (U.modo == COMP_UI_PAREAR && U.modoAnt == COMP_UI_GERENCIAR &&
+        U.parInfo.estado != COMP_PAR_CONFIRMADO && U.parInfo.estado != COMP_PAR_PENDENTE)
+      voltar_lista();
+    else voltar_folha();
     return 1;
   }
 
@@ -397,12 +671,13 @@ static int evento_real(const SDL_Event *e) {
 
   if (U.modo == COMP_UI_GERENCIAR) {
     if (U.nDisps == 0) {
-      if (tecla_ok(k)) { companionui_abrir_parear(); return 1; }
+      if (verificando()) return 1;
+      if (tecla_ok(k)) { ger_ativar(); return 1; }
       return 1;
     }
 
     if (k == SDLK_UP) {
-      if (U.gerRow > 0) { U.gerRow--; ajustar_scroll_gerenciar(); }
+      if (U.gerRow > 0) { U.gerPerdeuAlvo = 0; U.gerRow--; ajustar_scroll_gerenciar(); }
       if (U.gerRow == U.nDisps) U.gerCol = 0;
       return 1;
     }
@@ -415,7 +690,7 @@ static int evento_real(const SDL_Event *e) {
     if (k == SDLK_LEFT) { U.gerCol = 0; return 1; }
     if (k == SDLK_RIGHT) { if (U.gerRow < U.nDisps) U.gerCol = 1; return 1; }
     if (tecla_ok(k)) {
-      ptr_ger_ativar(U.gerRow, U.gerCol);
+      ger_ativar();
       return 1;
     }
     return 1;
@@ -424,24 +699,24 @@ static int evento_real(const SDL_Event *e) {
   if (U.modo == COMP_UI_PAREAR) {
     CompParEstado est = U.parInfo.estado;
     if (est == COMP_PAR_CRIANDO || est == COMP_PAR_PRONTO) {
-      if (k == SDLK_UP) { U.parRow = 0; return 1; }
+      if (k == SDLK_UP) { U.parRow = 0; U.parCol = U.parEscopo; return 1; }
       if (k == SDLK_DOWN) { U.parRow = 1; U.parCol = 0; return 1; }
       if (U.parRow == 0) {
-        if (k == SDLK_LEFT && U.parEscopo != 0) {
-          ptr_par_escopo(0, 0);
+        if (k == SDLK_LEFT) {
+          ptr_par_escopo(0, versaoAlvos);
           return 1;
         }
-        if (k == SDLK_RIGHT && U.parEscopo != 1) {
-          ptr_par_escopo(1, 0);
+        if (k == SDLK_RIGHT) {
+          ptr_par_escopo(1, versaoAlvos);
           return 1;
         }
         if (tecla_ok(k)) {
-          ptr_par_escopo(U.parEscopo ? 0 : 1, 0);
+          ptr_par_escopo(U.parCol, versaoAlvos);
           return 1;
         }
       } else {
         if (tecla_ok(k)) {
-          ptr_par_rodape_ativar(0, 0);
+          ptr_par_rodape_ativar(0, versaoAlvos);
           return 1;
         }
       }
@@ -453,15 +728,14 @@ static int evento_real(const SDL_Event *e) {
       return 1;
     }
 
-    /* PENDENTE tem 2 botoes (Permitir | Recusar); os demais, uma acao so. */
-    if (est == COMP_PAR_PENDENTE) {
+    if (est == COMP_PAR_PENDENTE || est == COMP_PAR_CONFIRMADO) {
       if (k == SDLK_LEFT) { U.parCol = 0; return 1; }
       if (k == SDLK_RIGHT) { U.parCol = 1; return 1; }
     } else {
       U.parCol = 0;
     }
     if (tecla_ok(k)) {
-      ptr_par_rodape_ativar(U.parCol, 0);
+      ptr_par_rodape_ativar(U.parCol, versaoAlvos);
       return 1;
     }
     return 1;
@@ -471,7 +745,7 @@ static int evento_real(const SDL_Event *e) {
     if (k == SDLK_LEFT) { U.confCol = 0; return 1; }
     if (k == SDLK_RIGHT) { U.confCol = 1; return 1; }
     if (tecla_ok(k)) {
-      ptr_conf_ativar(U.confCol, 0);
+      ptr_conf_ativar(U.confCol, versaoAlvos);
       return 1;
     }
     return 1;
@@ -634,10 +908,14 @@ void companionui_atualizar(float dt, Uint32 agora) {
   /* O app publica o estado e atualiza a Busca de fundo antes do Resolver. */
   buscaLerEdicao();
 #endif
+  if (U.folha.dir) {
+    f07_folha_passo(&U.folha, dt);
+    if (!U.folha.dir) U.folhaSaindo = 0;
+  }
   if (U.modo == COMP_UI_FECHADA && !U.aberta) return;
 
   if (red) {
-    U.entrada = U.aberta ? 1.0f : 0.0f;
+    U.entrada = passoFadeReduzido(U.entrada, U.aberta ? 1.0f : 0.0f, dt);
   } else {
     U.entrada = t21_entrada(U.entrada, dt, U.aberta);
   }
@@ -648,84 +926,39 @@ void companionui_atualizar(float dt, Uint32 agora) {
     return;
   }
 
-  /* T8: fila de 1 roda em M+1; o relogio anda depois. */
-  if (t8_ativo()) {
-    if (U.t8Mfeito && U.t8Fila) {
-      SDL_Event ev;
-      memset(&ev, 0, sizeof ev);
-      ev.type = SDL_KEYDOWN;
-      ev.key.keysym.sym = U.t8Tecla;
-      U.t8Fila = 0;
-      if (U.aberta) evento_real(&ev);
-    }
-    if (t8_ativo()) {
-      U.t8T += dt * 1000.0f;
-      if (!U.t8Mfeito && U.t8T >= U.t8M) U.t8Mfeito = 1;
-      if (U.t8T >= U.t8Tot) U.t8Kind = T8_NADA;
-    }
+  if (companionui_bloqueio() || !U.aberta) return;
+
+  /* Somente o último comando recebido antes de M passa ao destino em M+1. */
+  if (U.t8Fila && U.t8Mfeito) {
+    SDL_Event ev = {0};
+    ev.type = SDL_KEYDOWN;
+    ev.key.keysym.sym = U.t8Tecla;
+    U.t8Fila = 0;
+    evento_real(&ev);
+    if (!U.aberta) return;
   }
 
-  /* Drain user-facing toast notifications while modal is visible. */
-  if (U.aberta) {
-    char av[COMP_AVISO_MAX];
-    while (companion_pegar_aviso(av, sizeof av))
-      mostrar_toast(av, agora);
+  if (t8_ativo()) {
+    U.t8T += dt * 1000.0f;
+    if (t8_antes_de_m() && U.t8T >= U.t8M) t8_transferir();
+    if (U.t8T >= U.t8Tot) U.t8Kind = T8_NADA;
   }
+  char av[COMP_AVISO_MAX];
+  while (companion_pegar_aviso(av, sizeof av)) mostrar_toast(av, agora);
 
   if (U.modo == COMP_UI_GERENCIAR) {
     sincronizar_dispositivos_local();
-    /* Mola de 2a ordem (NV_MOLA2_SCROLL), nao a de 1a ordem com a constante errada. */
+    ajustar_scroll_gerenciar();
     U.gerScroll = companionui_scroll_passo(&U.gerScrollV, U.gerScroll, U.gerScrollAlvo, dt, red);
-    {
-      float t0 = (U.nDisps == 0 && U.gerCol == 0) || (U.nDisps > 0 && U.gerRow == U.nDisps && U.gerCol == 0) ? 1.0f : 0.0f;
-      U.parBtnAnim[0] = red ? t0 : anim_mola(U.parBtnAnim[0], t0, dt, NV_MOLA_FOCO);
-      U.parBtnAnim[1] = 0.0f;
-    }
-    if (U.aberta && (Uint32)(agora - U.ultRefreshMs) >= 5000u) {
+    if ((Uint32)(agora - U.ultRefreshMs) >= 5000u) {
       U.ultRefreshMs = agora;
       companion_recarregar_dispositivos();
     }
-  } else if (U.modo == COMP_UI_PAREAR) {
-    CompPareamentoInfo prev = U.parInfo;
-    CompParEstado antes = prev.estado;
+  } else if (U.modo == COMP_UI_PAREAR && U.t8Kind != T8_VOLTAR) {
+    CompPareamentoInfo anterior = U.parInfo;
     companion_estado_pareamento(&U.parInfo);
-    if (antes != U.parInfo.estado) {
-      /* T8 no lugar: QR e titulo parados; o texto sai 0-80, M = 80, entra 80-160.
-       * PENDENTE -> CONFIRMADO e a folha parada que encolhe 364 -> 263 em 160 ms. */
-      U.parAnt = prev;
-      if (antes == COMP_PAR_PENDENTE && U.parInfo.estado == COMP_PAR_CONFIRMADO)
-        t8_iniciar(T8_FOLHA, COMPUI_T8_ESTADO_M_MS, COMPUI_T8_FOLHA_MS);
-      else
-        t8_iniciar(T8_ESTADO, COMPUI_T8_ESTADO_M_MS, COMPUI_T8_ESTADO_MS);
-      U.t8T = dt * 1000.0f;
-      if (U.t8T >= U.t8M) U.t8Mfeito = 1;
-    }
-    if (antes != COMP_PAR_PENDENTE && U.parInfo.estado == COMP_PAR_PENDENTE) {
-      U.parCol = 0;
-      U.parRow = 1;
-    } else if (antes != U.parInfo.estado &&
-               (U.parInfo.estado == COMP_PAR_CONFIRMADO ||
-                U.parInfo.estado == COMP_PAR_EXPIRADO ||
-                U.parInfo.estado == COMP_PAR_RECUSADO ||
-                U.parInfo.estado == COMP_PAR_ERRO)) {
-      U.parCol = 0;
-    }
-    U.parSegPos = red ? (float)U.parEscopo
-                      : anim_mola(U.parSegPos, (float)U.parEscopo, dt, NV_MOLA_FOCO);
-    U.parSegFoco = red ? (U.parRow == 0 ? 1.0f : 0.0f)
-                       : anim_mola(U.parSegFoco, U.parRow == 0 ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
-    {
-      int footerAtivo = (U.parInfo.estado != COMP_PAR_CRIANDO && U.parInfo.estado != COMP_PAR_PRONTO) || (U.parRow == 1);
-      float t0 = (footerAtivo && U.parCol == 0) ? 1.0f : 0.0f;
-      float t1 = (footerAtivo && U.parCol == 1 && U.parInfo.estado == COMP_PAR_PENDENTE) ? 1.0f : 0.0f;
-      U.parBtnAnim[0] = red ? t0 : anim_mola(U.parBtnAnim[0], t0, dt, NV_MOLA_FOCO);
-      U.parBtnAnim[1] = red ? t1 : anim_mola(U.parBtnAnim[1], t1, dt, NV_MOLA_FOCO);
-    }
-  } else if (U.modo == COMP_UI_CONFIRMACAO) {
-    float t0 = (U.confCol == 0) ? 1.0f : 0.0f;
-    float t1 = (U.confCol == 1) ? 1.0f : 0.0f;
-    U.confBtnAnim[0] = red ? t0 : anim_mola(U.confBtnAnim[0], t0, dt, NV_MOLA_FOCO);
-    U.confBtnAnim[1] = red ? t1 : anim_mola(U.confBtnAnim[1], t1, dt, NV_MOLA_FOCO);
+    if (anterior.estado != U.parInfo.estado) t8_estado(anterior);
+    f07_seg_passo(&U.parSeg, dt);
   }
 }
 
@@ -755,14 +988,12 @@ static void buscaRelogio(const BuscaQuadro *q, GfxRect box, float a) {
     TxtLinha ini = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, q->inicial,
                                          GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 32.0f);
     txt_desenhar_alpha(ini, avatar.x + (avatar.w - ini.w) * 0.5f, cy - ini.h * 0.5f, a);
-    direita = avatar.x - 15.0f;
-    gfx_cor((GfxRect){ direita, cy - 10.0f, 1.0f, 20.0f }, 0,
-            GFX_TOK_RGB(NV_C_GLASS_DIVIDER), a * GFX_TOK_A(NV_C_GLASS_DIVIDER));
-    direita -= 14.0f;
+    direita = avatar.x - REL_GAP - 1.0f;
+    rel_fio(direita, cy, a);
+    direita -= REL_GAP;
   }
   if (q->hora && q->hora[0]) {
-    TxtLinha hora = txt_linha(TXT_PAPEL_BODY, q->hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    txt_desenhar_alpha(hora, direita - hora.w, cy - hora.h * 0.5f, a);
+    rel_so_hora(direita, cy, q->hora, a);
   }
 }
 
@@ -859,40 +1090,32 @@ void companionui_busca_desenhar(Uint32 agora, float alpha) {
 
 /* Blur de CAPTURA FIXA: uma captura antes do veu, 0 por quadro enquanto a folha
  * anima. 0 = Solido ou efeitosMinimos/leves (sem blur). */
-static GLuint blurQuadro;
-
 static GLuint blur_fixo(void) {
   if (!ajustes_vidro() || gfx_efeitos_leves() || gfx_efeitos_minimos()) return 0;
   return gfx_modal_blur_obter();
 }
 
-static void folha_material(GfxRect r, float raioPx, float a) {
-  float raio;
-  if (a <= 0.002f || r.w <= 0.0f || r.h <= 0.0f) return;
-  raio = raioPx / r.h;
-  if (raio > 0.5f) raio = 0.5f;
-  gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f },
-                 1, 0, .5f, 0, 0, 0, .36f * a, r, raioPx, a);
-  if (blurQuadro) {
-    int camAnt = gfx_vidro_camada;
-    GLuint ant = gfx_vidro_fonte_fixa(blurQuadro);
-    gfx_vidro_camada = 1;
-    gfx_material_tv(r, raio, GFX_MAT_MODAL, a);
-    gfx_vidro_fonte_fixa(ant);
-    gfx_vidro_camada = camAnt;
-  } else {
-    gfx_material_tv(r, raio, GFX_MAT_MODAL, a);
+static void folha_material(GfxRect r, GLuint fundo, float a) {
+  if (a <= 0 || r.w <= 0 || r.h <= 0) return;
+  float raio = NV_CP_FOLHA_R / r.h;
+  unsigned sombra = NV_C_VEU_MOMENTO_VIDRO;
+  sombra = (sombra & ~255u) | (unsigned)((sombra & 255u) * a + .5f);
+  gfx_sombra_caixa(r, NV_CP_FOLHA_R, 0, NV_SP_BLOCKS, NV_SP_FLOW00_IME, sombra);
+  if (fundo) {
+    /* A captura fica no espaço da tela. Só o recorte da folha acompanha
+     * a altura do T8. O véu incide também na região sob o vidro. */
+    const float aspecto = (float)NV_TELA_W / NV_TELA_H;
+    float anterior = gfx_tex_aspect_atual;
+    gfx_tex_aspect_atual = aspecto;
+    gfx_rect(r, fundo, GFX_TELA_ARTE, 0, aspecto, 0, raio, 1, 1, 1, a);
+    gfx_tex_aspect_atual = anterior;
+    tok_cor(r, raio, NV_C_VEU_TELA_VIDRO, a);
   }
+  tok_cor(r, raio, ajustes_vidro() ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, a);
+  if (ajustes_vidro())
+    gfx_brilho_topo(r, raio, NV_SP_FLOW00_HAIRLINE / r.h, GFX_TOK_RGB(NV_C_STROKE_SOFT),
+                    a * GFX_TOK_A(NV_C_STROKE_SOFT));
 }
-
-static void desenhar_pagina_base(float a, const char *titulo, float aTit) {
-  (void)a;
-  ponteiro_alvo(0.0f, 0.0f, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
-  txt_desenhar_alpha(txt_linha_corta_bruta(TXT_ILHA_TITULO, titulo,
-                                           T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, 1000.0f),
-                     CP_SAFE_X, 62.0f, aTit);
-}
-
 
 static void desenhar_pill_aviso(float cx, float y, const char *msg, float a) {
   TxtLinha tl;
@@ -905,372 +1128,479 @@ static void desenhar_pill_aviso(float cx, float y, const char *msg, float a) {
   txt_desenhar_alpha(tl, r.x + padX, r.y + (r.h - tl.h) * 0.5f, 0.92f * a);
 }
 
-/* S-15..S-22 Celulares (Aukin): full-bleed sobre o fundo ambiente, subtitulo
- * limpo sob Phones, linhas sem placa nem disco atras do icone, foco so no botao
- * ativo, Revoke sem lixeira e linha discreta de privacidade abaixo de + Conectar. */
-static void desenhar_gerenciar_conteudo(float a, Uint32 agora, int ptr) {
-  const char *rotAdd = i18n("Conectar celular");
-  float wAdd = plrui_botao_largura(rotAdd, "aj_plus");
-  float bx = CP_SAFE_X;
-  float yAdd = U.nDisps >= 3 ? 472.0f : CP_ACOES_Y;
 
-  if (U.nDisps > 0) {
-    int con = companion_conectado_n();
-    char sub[80];
-    TxtLinha ts;
-    if (con > 0) snprintf(sub, sizeof sub, i18n("%d online agora · %d pareados"), con, U.nDisps);
-    else if (U.nDisps == 1) snprintf(sub, sizeof sub, "%s", i18n("1 pareado"));
-    else snprintf(sub, sizeof sub, i18n("%d pareados"), U.nDisps);
-    ts = txt_linha_corta_bruta(TXT_G18M, sub, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, 1000.0f);
-    txt_desenhar_alpha(ts, CP_SAFE_X, 114.0f, T21_TEXT_SECONDARY * a);
+static void linha(TxtEstilo estilo, const char *s, float x, float cy, float w, unsigned cor, float a) {
+  if (a <= 0) return;
+  TxtLinha l = txt_linha_corta_bruta(estilo, s, GFX_TOK_BYTES(cor), 255, w);
+  txt_desenhar_alpha(l, x, cy - l.h * .5f, a * GFX_TOK_A(cor));
+}
+
+static void icone(const char *nome, float cx, float cy, float d, unsigned cor, float a) {
+  gfx_icone((GfxRect){cx - d * .5f, cy - d * .5f, d, d}, nome, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+}
+
+static void privacidade(float x, float y, float w, float a) {
+  linha(TXT_VOD_16M, i18n("PINs só podem ser digitados na TV."), x,
+        y + NV_SP_FLOW00_CAPTION, w, NV_C_GLASS_FG_66, a);
+}
+
+static float corpo(const char *s, float x, float y, float w, float a, int linhas) {
+  return txt_bloco_bruto(TXT_VOD_21R, s, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                         x, y, w, NV_CP_LINHA, a * GFX_TOK_A(NV_C_GLASS_FG_66), linhas);
+}
+
+static void cabecalho(const char *s, float dx, float a) {
+  linha(TXT_VOD_40B, s, NV_CP_SAFE_X + dx, NV_CP_TITULO_Y, NV_CP_LISTA_W, NV_C_GLASS_FG, a);
+}
+
+/* O alvo focado é uma camada própria. Até M-1 pertence à origem e desde M
+ * pertence ao destino, inclusive quando o resto da página está em alfa 0. */
+typedef struct { float a, foco, dx; int ptr; } Camada;
+
+// O peso muda com o foco: a largura anda junto, sem empurrar o vizinho num salto.
+static float largura_botao(const char *rotulo, const char *ico, float foco) {
+  float w = (float)txt_linha_bruta(TXT_VOD_22M, rotulo, 255, 255, 255, 255).w;
+  if (foco > 0.0f) w = anim_mistura(w, (float)txt_linha_bruta(TXT_VOD_22B, rotulo, 255, 255, 255, 255).w, foco);
+  return w + 2 * NV_SP_FLOW00_ROW + (ico ? NV_TXT_BODY_L_SIZE + NV_SP_BUTTONS : 0);
+}
+
+static void pilula(GfxRect r, const char *texto, const char *ico, float f, float a) {
+  if (a <= 0) return;
+  float rr, gg, bb, t = modal21_tinta(f), tom[3];
+  if (f < 0.998f && r.h == NV_CTRL_H)
+    tok_cor(r, NV_RAIO_PILL, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.0f - f));
+  if (f > 0.002f) {
+    ajustes_acento(&rr, &gg, &bb);
+    gfx_cor(r, NV_RAIO_PILL, rr, gg, bb, a * f);
   }
+  { unsigned foc = plrui_tinta() == 255 ? NV_C_ACCENT_INK : NV_C_GLASS_TINTA;
+    const float c0[3] = { GFX_TOK_RGB(NV_C_GLASS_FG) }, c1[3] = { GFX_TOK_RGB(foc) };
+    for (int i = 0; i < 3; i++) tom[i] = anim_mistura(c0[i], c1[i], t); }
+  float extra = ico ? NV_TXT_BODY_L_SIZE + NV_SP_BUTTONS : 0;
+  TxtLinha l = txt_linha_corta_bruta(f > 0.5f ? TXT_VOD_22B : TXT_VOD_22M,
+                                     texto, 255, 255, 255, 255, r.w - extra - NV_SP_ITEMS);
+  float x = r.x + (r.w - l.w - extra) * .5f;
+  if (ico) gfx_icone((GfxRect){ x, r.y + (r.h - NV_TXT_BODY_L_SIZE) * .5f, NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_SIZE },
+                     ico, tom[0], tom[1], tom[2], a);
+  txt_desenhar_tom(l, x + extra, r.y + (r.h - l.h) * .5f, tom[0], tom[1], tom[2], a);
+}
+static float camadaFoco(Camada c, float f) { return anim_mistura(c.a, c.foco, f); }
 
-  if (U.nDisps == 0) {
-    float tx = CP_SAFE_X + 80.0f;
-    if (companion_carregando_dispositivos()) {
-      TxtLinha tc = txt_linha_corta_bruta(TXT_G20M, i18n("Verificando celulares..."),
-                                          T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, 900.0f);
-      plrui_anel_solto(CP_SAFE_X + 32.0f, CP_LISTA_Y + 32.0f, 44.0f, agora, a);
-      txt_desenhar_alpha(tc, tx, CP_LISTA_Y + 20.0f, T21_TEXT_SECONDARY * a);
-    } else {
-      TxtLinha tVazio = txt_linha_corta_bruta(TXT_G26B, i18n("Nenhum celular conectado."),
-                                              T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, 1000.0f);
-      desenhar_icone_disco(CP_SAFE_X + 32.0f, CP_LISTA_Y + 32.0f, 64.0f, "aj_smartphone", 0, a);
-      txt_desenhar_alpha(tVazio, tx, CP_LISTA_Y + 2.0f, a);
-      txt_bloco_bruto(TXT_G20M,
-                      i18n("Conecte um celular para buscar, controlar a TV, votar em grupo, escrever resenhas longas e importar do Letterboxd."),
-                      T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                      tx, CP_LISTA_Y + 44.0f, 1000.0f, 26.0f, T21_TEXT_SECONDARY * a, 2);
+static void botao(Camada c, float x, float y, float w, const char *rotulo, const char *ico,
+                  float f, PonteiroFn focar, PonteiroFn ativar, int p, int q) {
+  GfxRect r = { x + c.dx, y, w, NV_CTRL_H };
+  pilula(r, rotulo, ico, f, camadaFoco(c, f));
+  if (c.ptr && (f > 0.5f || c.a > 0)) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, ativar, p, q);
+}
+
+static void metadados(const CompDispositivo *d, char *dst, size_t n) {
+  const char *estado = d->online ? i18n("Online agora") : i18n("Desconectado");
+  char visto[128];
+  if (!d->online && d->vistoEm) {
+    int dias = (int)(difftime(time(NULL), (time_t)d->vistoEm) / 86400);
+    if (dias >= 2) {
+      snprintf(visto, sizeof visto, i18n("Visto há %d dias"), dias);
+      estado = visto;
     }
+  }
+  snprintf(dst, n, "%s · %s: %s · %s: %s", estado, i18n("Usar com"),
+           d->escopoCasa ? i18n("Perfis desta TV") : i18n("Só este perfil"),
+           i18n("Notificações"), d->pushAtivo ? i18n("Ligado") : i18n("Desligado"));
+}
+
+static void desenhar_lista(Camada c, int comFoco) {
+  int con = companion_conectado_n();
+  char sub[128];
+  if (con > 0) snprintf(sub, sizeof sub, i18n("%d online agora · %d pareados"), con, U.nDisps);
+  else if (U.nDisps == 1) snprintf(sub, sizeof sub, "%s", i18n("1 pareado"));
+  else snprintf(sub, sizeof sub, i18n("%d pareados"), U.nDisps);
+  linha(TXT_VOD_16M, sub, NV_CP_SAFE_X + c.dx, NV_CP_SUBTITULO_Y, NV_CP_LISTA_W, NV_C_GLASS_FG_66, c.a);
+  float passo = NV_CP_LINHA_H + NV_CP_LINHA_GAP;
+  float altura = NV_CP_LISTA_VIS * passo - NV_CP_LINHA_GAP;
+  const char *chamar = i18n("Chamar"), *revogar = i18n("Revogar");
+  GfxRecorteAnt recorte = gfx_recorte_dentro(0, NV_CP_LISTA_Y, NV_TELA_W, altura);
+  for (int i = 0; i < U.nDisps; i++) {
+    float y = NV_CP_LISTA_Y + i * passo - U.gerScroll;
+    if (y + NV_CP_LINHA_H <= NV_CP_LISTA_Y || y >= NV_CP_LISTA_Y + altura) continue;
+    const CompDispositivo *d = &U.disps[i];
+    int linhaFoco = comFoco && U.gerRow == i;
+    float f0 = modal21_foco(&U.gerRow, 2 * i, linhaFoco && !U.gerCol), f1 = modal21_foco(&U.gerRow, 2 * i + 1, linhaFoco && U.gerCol);
+    float w0 = largura_botao(chamar, "aj_bell-ring", f0), w1 = largura_botao(revogar, NULL, f1);
+    float x1 = NV_CP_LISTA_X + NV_CP_LISTA_W - NV_SP_BLOCKS - w1, x0 = x1 - NV_SP_BUTTONS - w0;
+    float cy = y + NV_CP_LINHA_H * .5f, tx = NV_CP_SAFE_X + c.dx;
+    float dStatus = NV_SP_FLOW00_CAPTION;
+    icone("aj_smartphone", tx + NV_TXT_NUM_SIZE * .5f, cy, NV_TXT_NUM_SIZE, NV_C_GLASS_FG_88, c.a);
+    tx += NV_TXT_NUM_SIZE + NV_SP_ITEMS;
+    if (d->online) {
+      tok_cor((GfxRect){tx, cy - dStatus * .5f, dStatus, dStatus}, NV_RAIO_PILL, NV_C_STATUS_GREEN, c.a);
+      tx += dStatus + NV_SP_ITEMS;
+    }
+    char meta[384];
+    metadados(d, meta, sizeof meta);
+    float tw = x0 + c.dx - tx - NV_SP_BLOCKS;
+    linha(TXT_VOD_22M, d->nome[0] ? d->nome : i18n("Celular"), tx, cy - NV_SP_BUTTONS,
+          tw, NV_C_GLASS_FG_88, c.a);
+    linha(TXT_VOD_16M, meta, tx, cy + NV_SP_FLOW00_HINT, tw, NV_C_GLASS_FG_66, c.a);
+    botao(c, x0, cy - NV_CTRL_H * .5f, w0, chamar, "aj_bell-ring", f0, ptr_ger_focar, ptr_ger_ativar, 2 * i, versaoAlvos);
+    botao(c, x1, cy - NV_CTRL_H * .5f, w1, revogar, NULL, f1, ptr_ger_focar, ptr_ger_ativar, 2 * i + 1, versaoAlvos);
+  }
+  gfx_recorte_voltar(recorte);
+}
+
+static void desenhar_gerenciar(Camada c, Uint32 agora, int comFoco, int titulo) {
+  float x = NV_CP_SAFE_X + c.dx, yAcao = NV_CP_ACOES_Y;
+  if (titulo) cabecalho(i18n("Celulares"), c.dx, c.a);
+  if (U.nDisps) {
+    desenhar_lista(c, comFoco);
+    if (U.nDisps >= NV_CP_LISTA_VIS)
+      yAcao = NV_CP_LISTA_Y + NV_CP_LISTA_VIS * (NV_CP_LINHA_H + NV_CP_LINHA_GAP) + NV_SP_BLOCKS;
+    privacidade(x, yAcao + NV_CTRL_H + NV_SP_FLOW00_INSET, NV_CP_TXT_W, c.a);
   } else {
-    const float passo = CP_LINHA_H + CP_LINHA_GAP;
-    const float listAlt = (float)CP_LISTA_VIS * CP_LINHA_H + (float)(CP_LISTA_VIS - 1) * CP_LINHA_GAP;
-    int i;
-    gfx_recorte(0.0f, CP_LISTA_Y - 12.0f, NV_TELA_W, listAlt + 24.0f);
-    for (i = 0; i < U.nDisps; i++) {
-      const CompDispositivo *d = &U.disps[i];
-      float ry = CP_LISTA_Y + (float)i * passo - U.gerScroll;
-      GfxRect rowR = { CP_LISTA_X, ry, CP_LISTA_W, CP_LINHA_H };
-      int selRow = (U.gerRow == i);
-      char meta[160];
-      const char *stTxt = d->online ? i18n("Online agora") : i18n("Desconectado");
-      const char *escTxt = d->escopoCasa ? i18n("Perfis desta TV") : i18n("Só este perfil");
-      const char *nomeD = d->nome[0] ? d->nome : i18n("Celular");
-      TxtLinha tNome, tMeta;
-      float wChamar = plrui_botao_largura(i18n("Chamar"), "aj_bell");
-      float wRev = plrui_botao_largura(i18n("Revogar"), NULL);
-      float xRev = rowR.x + rowR.w - 16.0f - wRev;
-      float xChamar = xRev - 14.0f - wChamar;
-      float yAct = rowR.y + (rowR.h - T21_CTRL_H) * 0.5f;
-      float tx = CP_SAFE_X + 64.0f;
-      float tw = xChamar - tx - 24.0f;
-
-      if (ry + CP_LINHA_H < CP_LISTA_Y - 12.0f || ry > CP_LISTA_Y + listAlt + 12.0f) continue;
-
-      /* Icone outline limpo + ponto de status (sem circulo nem placa de linha). */
-      gfx_icone((GfxRect){ CP_SAFE_X, rowR.y + (rowR.h - 26.0f) * 0.5f, 26.0f, 26.0f },
-                "aj_smartphone", 0.92f, 0.92f, 0.95f, 0.85f * a);
-      if (d->online)
-        tok_cor((GfxRect){ CP_SAFE_X + 38.0f, rowR.y + rowR.h * 0.5f - 4.0f, 8.0f, 8.0f },
-                0.5f, NV_C_STATUS_GREEN, a);
-
-      tNome = txt_linha_corta_bruta(TXT_G23B, nomeD, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, (int)tw);
-      txt_desenhar_alpha(tNome, tx, rowR.y + 8.0f, a);
-
-      snprintf(meta, sizeof meta, "%s  ·  %s", stTxt, escTxt);
-      tMeta = txt_linha_corta_bruta(TXT_G18R, meta, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, (int)tw);
-      txt_desenhar_alpha(tMeta, tx, rowR.y + 38.0f, T21_TEXT_SECONDARY * a);
-
-      plrui_botao(xChamar, yAct, i18n("Chamar"), "aj_bell",
-                  (selRow && U.gerCol == 0) ? 1.0f : 0.0f, a);
-      if (ptr) ponteiro_alvo(xChamar, yAct, wChamar, T21_CTRL_H, ptr_ger_focar, ptr_ger_ativar, i, 0);
-
-      plrui_botao(xRev, yAct, i18n("Revogar"), NULL,
-                  (selRow && U.gerCol == 1) ? 1.0f : 0.0f, a);
-      if (ptr) ponteiro_alvo(xRev, yAct, wRev, T21_CTRL_H, ptr_ger_focar, ptr_ger_ativar, i, 1);
+    int carga = verificando();
+    icone(carga ? "aj_loader" : "aj_smartphone", x + NV_SP_COLUMNS * .5f, NV_CP_VAZIO_Y + NV_SP_COLUMNS * .5f,
+          NV_SP_COLUMNS, NV_C_GLASS_FG_66, c.a);
+    linha(TXT_VOD_28B, carga ? i18n("Verificando celulares...") : i18n("Nenhum celular conectado."),
+          x, NV_CP_VAZIO_Y + NV_SP_TV_SAFE + NV_SP_BLOCKS, NV_CP_TXT_W, NV_C_GLASS_FG, c.a);
+    if (carga) {
+      for (int i = 0; i < 2; i++) {
+        GfxRect r = { NV_CP_LISTA_X + c.dx, NV_CP_SKELETON_Y + i * (NV_CP_LINHA_H + NV_SP_IN_BADGE),
+                      NV_CP_LISTA_W, NV_CP_LINHA_H };
+        tok_cor(r, NV_R_TILE / r.h, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, c.a);
+      }
+      return;
     }
-    gfx_sem_recorte();
+    float y = NV_CP_VAZIO_Y + NV_CP_LINHA_H;
+    float h = corpo(i18n("Conecte um celular para buscar, controlar a TV, votar em grupo, escrever resenhas longas e importar do Letterboxd."),
+                    x, y, NV_CP_VAZIO_W, c.a, 4);
+    yAcao = fmaxf(NV_CP_VAZIO_BOTAO_Y, y + h + NV_SP_BLOCKS);
   }
-
-  plrui_botao(bx, yAdd, rotAdd, "aj_plus", U.parBtnAnim[0], a);
-  if (ptr) ponteiro_alvo(bx, yAdd, wAdd, T21_CTRL_H, ptr_ger_focar, ptr_ger_ativar, U.nDisps, 0);
-
-  { TxtLinha tPriv = txt_linha_corta_bruta(TXT_G18R, i18n("PINs e senhas continuam só na TV."),
-                                           T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, 1000.0f);
-    txt_desenhar_alpha(tPriv, CP_SAFE_X, yAdd + T21_CTRL_H + 28.0f, T21_TEXT_SECONDARY * a); }
-
+  const char *texto = i18n("Conectar celular");
+  int sel = comFoco && U.gerRow == U.nDisps;
+  /* Se o aparelho saiu, uma tecla anterior ao redesenho não pode
+   * acionar o rodapé que ainda não foi apresentado ao usuário. */
+  if (sel && c.ptr && c.foco > 0) U.gerPerdeuAlvo = 0;
+  float fs = modal21_foco(&U.gerRow, -1, sel);
+  botao(c, NV_CP_SAFE_X, yAcao, largura_botao(texto, "aj_plus", fs), texto, "aj_plus",
+        fs, ptr_ger_focar, ptr_ger_ativar, 2 * U.nDisps, versaoAlvos);
   if (U.toast[0] && (Sint32)(U.toastAteMs - agora) > 0)
-    desenhar_pill_aviso(CP_PAG_X + CP_PAG_W * 0.5f, 880.0f, U.toast, a);
+    desenhar_pill_aviso(NV_TELA_W * .5f + c.dx, NV_CP_TOAST_Y, U.toast, c.a);
 }
 
-/* QR 400x400 branco raio 28 em (96,200). `qa` = alfa do cartao (vencido: 0,18). */
-static void desenhar_qr(const CompPareamentoInfo *pi, float a, Uint32 agora) {
-  CompParEstado est = pi->estado;
-  GfxRect card = { CP_QR_X, CP_QR_Y, CP_QR_L, CP_QR_L };
-  float cx = card.x + card.w * 0.5f;
-  if (est == COMP_PAR_PRONTO && pi->url[0]) {
-    char codFmt[24], tmp[64];
-    TxtLinha tCod, tUrl, tTmp;
-    celb_qr_desenhar_lado(pi->url, card.x, card.y, card.w, a);
-    if (strlen(pi->codigo) == 6) snprintf(codFmt, sizeof codFmt, "%.3s %.3s", pi->codigo, pi->codigo + 3);
-    else copiar_ui_str(codFmt, sizeof codFmt, pi->codigo);
-    tCod = txt_linha_bruta(TXT_ILHA_TITULO, codFmt, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-    txt_desenhar_alpha(tCod, cx - tCod.w * 0.5f, card.y + card.h + 20.0f, a);
-    tUrl = txt_linha_corta_bruta(TXT_G18R, pi->url, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, (int)(card.w - 24.0f));
-    txt_desenhar_alpha(tUrl, cx - tUrl.w * 0.5f, card.y + card.h + 76.0f, 0.72f * a);
-    { int rest = pi->restanteS > 0 ? pi->restanteS : 0;
-      snprintf(tmp, sizeof tmp, i18n("Válido por %d:%02d"), rest / 60, rest % 60); }
-    tTmp = txt_linha_bruta(TXT_G18M, tmp, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-    txt_desenhar_alpha(tTmp, cx - tTmp.w * 0.5f, card.y + card.h + 110.0f, T21_TEXT_SUPPORT * a);
-    return;
-  }
-  if (est == COMP_PAR_CRIANDO) {
-    TxtLinha tG = txt_linha_bruta(TXT_G20M, i18n("Preparando código..."), T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-    tok_cor(card, CP_PAG_R / card.h, 0xFFFFFFFFu, 0.18f * a);
-    plrui_anel_solto(cx, card.y + 168.0f, 48.0f, agora, a);
-    txt_desenhar_alpha(tG, cx - tG.w * 0.5f, card.y + 218.0f, T21_TEXT_SECONDARY * a);
-    return;
-  }
-  /* Vencido / recusado / erro / bloqueado / folha por cima: o cartao fica, apagado. */
-  if (pi->url[0] && est != COMP_PAR_BLOQUEADO) celb_qr_desenhar_lado(pi->url, card.x, card.y, card.w, 0.18f * a);
-  else tok_cor(card, CP_PAG_R / card.h, 0xFFFFFFFFu, 0.18f * a);
+int companionui_lista_p5(void) {
+  return U.aberta ? (U.modo == COMP_UI_GERENCIAR && U.t8Kind == T8_NADA && !U.folhaSaindo)
+                  : U.listaSaindo;
 }
 
-/* O bloco de texto da direita (1000 em (560,200)) + a acao unica do rodape. */
-static void desenhar_texto_parear(const CompPareamentoInfo *pi, float a, int ptr, Uint32 agora) {
-  CompParEstado est = pi->estado;
-  (void)agora;
-  if (est == COMP_PAR_CRIANDO || est == COMP_PAR_PRONTO) {
-    const char *rotSeg[2] = { i18n("Só este perfil"), i18n("Perfis desta TV") };
-    const char *rotGer = i18n("Gerenciar celulares");
-    float wGer = plrui_botao_largura(rotGer, "aj_smartphone");
-    float dirX = CP_TXT_X, dirW = CP_TXT_W;
-    TxtLinha tN1 = txt_linha_bruta(TXT_G18M, "1", T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-    TxtLinha tN2 = txt_linha_bruta(TXT_G18M, "2", T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-    TxtLinha tUsar = txt_linha_corta_bruta(TXT_G18M, i18n("Usar com"),
-                                           T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, dirW);
-    TxtLinha tLock = txt_linha_corta_bruta(TXT_G18M, i18n("PINs e senhas continuam só na TV."),
-                                           T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, dirW - 68.0f);
-    unsigned chip = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
-    float yS1 = CP_TXT_Y + 12.0f, yS2 = yS1 + 78.0f, yEsc = yS2 + 86.0f, wSegTot, wSeg0, yLock;
-    GfxRect lockCard;
+void companionui_desenhar_lista_p5(Uint32 agora, float alfa, int reduzido) {
+  if (!companionui_lista_p5()) return;
+  int ptr = U.aberta && alfa > .5f && !gfx_transformado();
+  if (ptr) {
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptr_fechar, 0, versaoAlvos);
+  }
+  float foco = U.aberta ? (reduzido ? 1.f : alfa) : 0.f;
+  desenhar_gerenciar((Camada){alfa, foco, 0, ptr}, agora, U.aberta, reduzido);
+}
 
-    tok_cor((GfxRect){ dirX, yS1, 34.0f, 34.0f }, 0.5f, chip, a);
-    txt_desenhar_alpha(tN1, dirX + (34.0f - tN1.w) * 0.5f, yS1 + (34.0f - tN1.h) * 0.5f, a);
-    txt_bloco_bruto(TXT_G22M, i18n("Aponte a câmera do celular para o código ao lado."),
-                    T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                    dirX + 48.0f, yS1 + 2.0f, dirW - 52.0f, 28.0f, a, 2);
-
-    tok_cor((GfxRect){ dirX, yS2, 34.0f, 34.0f }, 0.5f, chip, a);
-    txt_desenhar_alpha(tN2, dirX + (34.0f - tN2.w) * 0.5f, yS2 + (34.0f - tN2.h) * 0.5f, a);
-    txt_bloco_bruto(TXT_G22M, i18n("Confirme aqui na TV quando o aviso do celular aparecer."),
-                    T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                    dirX + 48.0f, yS2 + 2.0f, dirW - 52.0f, 28.0f, a, 2);
-
-    txt_desenhar_alpha(tUsar, dirX, yEsc, T21_TEXT_SECONDARY * a);
-    wSegTot = plrui_seg_ex(rotSeg, NULL, 2, U.parEscopo, U.parSegPos, U.parSegFoco,
-                           dirX, yEsc + 32.0f, a, 1);
-    wSeg0 = plrui_seg_ex(rotSeg, NULL, 1, 0, 0.0f, 0.0f, -1.0f, 0.0f, 1.0f, 1);
-    if (ptr) {
-      ponteiro_alvo(dirX, yEsc + 32.0f, wSeg0, 56.0f, ptr_par_escopo_focar, ptr_par_escopo, 0, 0);
-      ponteiro_alvo(dirX + wSeg0, yEsc + 32.0f, wSegTot - wSeg0, 56.0f,
-                    ptr_par_escopo_focar, ptr_par_escopo, 1, 0);
+/* A textura conserva os quatro módulos da zona de silêncio. A borda branca
+ * fica fora dos 344 px do QR e o alfa de entrada atua uma só vez. */
+static void desenhar_qr(const CompPareamentoInfo *pi, float dx, float a, float tinta, Uint32 agora) {
+  if (a <= 0) return;
+  /* A amostragem NEAREST e o recorte interno do anel devem concordar
+   * no mesmo pixel também durante o deslocamento horizontal. */
+  GfxRect r = { roundf(NV_CP_QR_X + dx), NV_CP_QR_Y, NV_CP_QR_L, NV_CP_QR_L };
+  float raio = NV_R_PANEL / r.h, cx = r.x + r.w * .5f, cy = r.y + r.h * .5f;
+  if ((pi->estado == COMP_PAR_PRONTO || pi->estado == COMP_PAR_EXPIRADO) && pi->url[0]) {
+    if (tinta == 1) gfx_anel(r, raio, NV_R_PANEL, GFX_TOK_RGB(NV_C_QR_PAPER), a);
+    else tok_cor(r, raio, NV_C_QR_PAPER, a);
+    if (tinta > 0)
+      celb_qr_desenhar_textura(pi->url, r.x + NV_R_PANEL, r.y + NV_R_PANEL,
+                               r.w - 2 * NV_R_PANEL, tinta * a);
+    /* Os mesmos seis numeros, para quem digita em vez de ler o QR. */
+    if (pi->estado == COMP_PAR_PRONTO && strlen(pi->codigo) == 6) {
+      char cod[16];
+      snprintf(cod, sizeof cod, "%.3s %.3s", pi->codigo, pi->codigo + 3);
+      TxtLinha l = txt_linha_bruta(TXT_VOD_40B, cod, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      txt_desenhar_alpha(l, cx - l.w * .5f, r.y + r.h + NV_SP_BLOCKS, tinta * a);
     }
-
-    yLock = yEsc + 114.0f;
-    lockCard = (GfxRect){ dirX, yLock, dirW, 56.0f };
-    plrui_material_plano(lockCard, T21_R_ROW, a);
-    gfx_icone((GfxRect){ lockCard.x + 18.0f, lockCard.y + 18.0f, 20.0f, 20.0f },
-              "aj_lock", 0.90f, 0.90f, 0.94f, 0.72f * a);
-    txt_desenhar_alpha(tLock, lockCard.x + 50.0f, lockCard.y + (lockCard.h - tLock.h) * 0.5f, 0.78f * a);
-    txt_bloco_bruto(TXT_G18R,
-                    i18n("Ajuda também a votar em grupo, escrever resenhas longas e importar do Letterboxd."),
-                    T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                    dirX, yLock + 66.0f, dirW, 22.0f, T21_TEXT_SECONDARY * a, 2);
-
-    plrui_botao(CP_SAFE_X, CP_RODAPE_Y, rotGer, "aj_smartphone", U.parBtnAnim[0], a);
-    if (ptr) ponteiro_alvo(CP_SAFE_X, CP_RODAPE_Y, wGer, T21_CTRL_H,
-                           ptr_par_rodape_focar, ptr_par_rodape_ativar, 0, 0);
     return;
   }
+  unsigned material = ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO;
+  tok_cor(r, raio, material, a);
+  if (ajustes_vidro() && U.t8Kind == T8_ESTADO && !t8_antes_de_m())
+    tok_cor(r, raio, NV_C_GLASS_CHIP, a * (1 - t8_entrada()));
+  if (pi->estado == COMP_PAR_CRIANDO) {
+    plrui_anel_solto(cx, cy, NV_SP_TV_SAFE, agora, a);
+    linha(TXT_VOD_22M, i18n("Preparando código..."), r.x + NV_SP_BLOCKS, cy + NV_SP_TV_SAFE,
+          r.w - 2 * NV_SP_BLOCKS, NV_C_GLASS_FG_66, a);
+    return;
+  }
+  int recusado = pi->estado == COMP_PAR_RECUSADO;
+  const char *nome = pi->estado == COMP_PAR_BLOQUEADO ? "aj_baby" : recusado ? "aj_circle" : "aj_wifi-off";
+  float iconeA = U.t8Kind == T8_ESTADO ? (t8_antes_de_m() ? t8_saida() : t8_entrada()) * a : a;
+  icone(nome, cx, cy, 2 * NV_R_ISLAND, NV_C_GLASS_FG_45, iconeA);
+  if (recusado) icone("aj_x", cx, cy, NV_R_PANEL_LG, NV_C_GLASS_FG_45, iconeA);
+}
 
-  /* VENCEU / RECUSADA / ERRO / BLOQUEADO: o estado fala no lugar do texto. */
-  {
-    const char *ico = "aj_smartphone", *tit = i18n("Conectar um celular"), *sub = "", *b0 = NULL;
-    char corpoDyn[256] = {0};
-    int acentoIco = 0;
-    if (est == COMP_PAR_EXPIRADO) {
-      tit = i18n("O código venceu");
-      sub = i18n("Gere um novo código para conectar o celular.");
-      b0 = i18n("Gerar novo código");
-    } else if (est == COMP_PAR_RECUSADO) {
-      ico = "aj_x";
-      tit = i18n("Conexão recusada");
-      sub = i18n("Nenhum celular foi conectado.");
-      b0 = i18n("Abrir pareamento");
-    } else if (est == COMP_PAR_BLOQUEADO) {
-      ico = "aj_lock";
-      tit = i18n("Disponível apenas em perfis adultos.");
-      if (pi->erro[0] && strcmp(pi->erro, tit) != 0) copiar_ui_str(corpoDyn, sizeof corpoDyn, pi->erro);
-    } else {
-      ico = "aj_wifi-off";
-      tit = i18n("Não foi possível conectar");
-      copiar_ui_str(corpoDyn, sizeof corpoDyn,
-                    pi->erro[0] ? pi->erro : i18n("Confira a conexão da TV e tente novamente."));
-      b0 = i18n("Tentar novamente");
-    }
-    desenhar_icone_disco(CP_TXT_X + 34.0f, CP_TXT_Y + 34.0f, 68.0f, ico, acentoIco, a);
-    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_ILHA_TITULO, tit, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255,
-                                             CP_TXT_W - 100.0f),
-                       CP_TXT_X + 96.0f, CP_TXT_Y + 6.0f, a);
-    if (sub[0])
-      txt_bloco_bruto(TXT_G22M, sub, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                      CP_TXT_X, CP_TXT_Y + 100.0f, CP_TXT_W, 30.0f, T21_TEXT_SECONDARY * a, 2);
-    if (corpoDyn[0])
-      txt_bloco_bruto(TXT_G22M, corpoDyn, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                      CP_TXT_X, CP_TXT_Y + 100.0f, CP_TXT_W, 30.0f, 0.85f * a, 3);
-    if (b0) {
-      float w0 = plrui_botao_largura(b0, NULL);
-      plrui_botao(CP_SAFE_X, CP_RODAPE_Y, b0, NULL, U.parBtnAnim[0], a);
-      if (ptr) ponteiro_alvo(CP_SAFE_X, CP_RODAPE_Y, w0, T21_CTRL_H,
-                             ptr_par_rodape_focar, ptr_par_rodape_ativar, 0, 0);
-    }
+static void escopo(Camada c, float y) {
+  const char *rot[2] = { i18n("Só este perfil"), i18n("Perfis desta TV") };
+  const float pad = NV_SP_ICON_LABEL;
+  float x = NV_CP_TXT_X + c.dx, w[2];
+  int focado = U.parRow ? -1 : U.parCol;
+  for (int i = 0; i < 2; i++) {
+    TxtEstilo estilo = focado == i ? TXT_VOD_22B : TXT_VOD_22M;
+    TxtLinha l = txt_linha_bruta(estilo, rot[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    w[i] = fminf(NV_CP_TXT_W * .5f - 2 * pad, l.w + 2 * NV_TXT_BODY_L_SIZE);
+  }
+  GfxRect r = { x, y, w[0] + w[1] + 3 * pad, NV_CTRL_H };
+  tok_cor(r, NV_RAIO_PILL, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, c.a);
+  float pos = U.parSeg.red ? (float)U.parEscopo : U.parSeg.atual;
+  // A opcao marcada acende no lugar; a placa nao atravessa o controle.
+  for (int i = 0; i < 2; i++) {
+    float on = anim_clamp(1.0f - fabsf(pos - (float)i), 0.0f, 1.0f);
+    if (on > 0.002f) tok_cor((GfxRect){ x + pad + i * (w[0] + pad), y + pad, w[i], r.h - 2 * pad }, NV_RAIO_PILL,
+                             ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, c.a * on);
+  }
+  for (int i = 0; i < 2; i++) {
+    float f = modal21_foco(&U.parCol, i, focado == i);
+    GfxRect chip = { x + pad, y + pad, w[i], r.h - 2 * pad };
+    pilula(chip, rot[i], NULL, f, camadaFoco(c, f));
+    if (c.ptr && (f > 0.5f || c.a > 0))
+      ponteiro_alvo(chip.x, chip.y, chip.w, chip.h, ptr_par_escopo_focar, ptr_par_escopo, i, versaoAlvos);
+    x += w[i] + pad;
   }
 }
 
-/* Folha 760 em (580,260), raio 36, padding 48: S-23 Permitir (364) / S-38 Conectado (263).
- * `conectado` escolhe o conteudo; `ac` e o alfa do conteudo (dip), `af` o da folha. */
-static void desenhar_folha_conteudo(const GfxRect *fr, int conectado, float ac, const char *nomeC,
-                                    int escopoCasa, const float *btnAnim,
-                                    PonteiroFn focar, PonteiroFn ativar, int ptr) {
-  float x0 = fr->x + CP_FOLHA_PAD, w0 = fr->w - 2.0f * CP_FOLHA_PAD, y0 = fr->y + CP_FOLHA_PAD;
-  float yBtn = fr->y + fr->h - CP_FOLHA_PAD - T21_CTRL_H;
-  if (ac <= 0.002f) return;
-  if (!conectado) {
-    const char *esc = escopoCasa ? i18n("Perfis desta TV") : i18n("Só este perfil");
-    const char *rotAceitar = i18n("Permitir conexão"), *rotRecusar = i18n("Recusar");
-    float wA = plrui_botao_largura(rotAceitar, "aj_check"), wR = plrui_botao_largura(rotRecusar, "aj_x");
-    float xb = fr->x + (fr->w - (wA + T21_CTRL_GAP + wR)) * 0.5f;
-    float cx = fr->x + fr->w * 0.5f;
-    TxtLinha tTit = txt_linha_corta_bruta(TXT_G28B, i18n("Permitir esta conexão?"),
-                                          T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, w0);
-    TxtLinha tNome = txt_linha_corta_bruta(TXT_G23B, nomeC, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, w0);
-    TxtLinha tEsc = txt_linha_corta_bruta(TXT_G18M, esc, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, w0 - 24.0f);
-    TxtLinha tLock = txt_linha_corta_bruta(TXT_G18M, i18n("PINs e senhas continuam só na TV."),
-                                           T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, w0);
-    desenhar_icone_disco(cx, y0 + 28.0f, 56.0f, "aj_smartphone", 1, ac);
-    txt_desenhar_alpha(tTit, cx - tTit.w * 0.5f, y0 + 64.0f, ac);
-    txt_desenhar_alpha(tNome, cx - tNome.w * 0.5f, y0 + 106.0f, 0.92f * ac);
-    tok_cor((GfxRect){ cx - ((float)tEsc.w + 24.0f) * 0.5f, y0 + 142.0f, (float)tEsc.w + 24.0f, 30.0f },
-            0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, ac);
-    txt_desenhar_alpha(tEsc, cx - tEsc.w * 0.5f, y0 + 142.0f + (30.0f - tEsc.h) * 0.5f, 0.85f * ac);
-    txt_desenhar_alpha(tLock, cx - tLock.w * 0.5f, y0 + 182.0f, T21_TEXT_SUPPORT * ac);
-    plrui_botao(xb, yBtn, rotAceitar, "aj_check", btnAnim[0], ac);
-    plrui_botao(xb + wA + T21_CTRL_GAP, yBtn, rotRecusar, "aj_x", btnAnim[1], ac);
-    if (ptr) {
-      ponteiro_alvo(xb, yBtn, wA, T21_CTRL_H, focar, ativar, 0, 0);
-      ponteiro_alvo(xb + wA + T21_CTRL_GAP, yBtn, wR, T21_CTRL_H, focar, ativar, 1, 0);
-    }
+static const char *permissoes(void) {
+  return i18n("Este celular poderá buscar, controlar a TV, votar em grupo, escrever resenhas e importar do Letterboxd. Também poderá digitar, editar canais e fontes e ver o registro da TV.");
+}
+
+static void desenhar_texto_parear(const CompPareamentoInfo *pi, Camada c) {
+  CompParEstado e = pi->estado;
+  float x = NV_CP_TXT_X + c.dx;
+  const char *tit, *sub;
+  if (tem_escopo(e)) {
+    tit = i18n("Aponte a câmera do celular para o código ao lado.");
+    sub = permissoes();
+  } else if (e == COMP_PAR_EXPIRADO) {
+    tit = i18n("O código venceu");
+    sub = i18n("Gere um novo código para conectar o celular.");
+  } else if (e == COMP_PAR_RECUSADO) {
+    tit = i18n("Conexão recusada");
+    sub = i18n("A solicitação foi recusada nesta TV. Gere um novo código para tentar novamente.");
+  } else if (e == COMP_PAR_BLOQUEADO) {
+    tit = i18n("Disponível apenas em perfis adultos.");
+    sub = i18n("Mude para um perfil adulto para conectar um celular.");
   } else {
-    const char *rot = i18n("Ver celulares");
-    float w = plrui_botao_largura(rot, "aj_smartphone");
-    TxtLinha tTit = txt_linha_corta_bruta(TXT_G28B, i18n("Celular conectado"),
-                                          T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, w0 - 80.0f);
-    TxtLinha tNome = txt_linha_corta_bruta(TXT_G20M,
-                                           nomeC[0] ? nomeC : i18n("Tudo pronto para usar o celular com a TV."),
-                                           T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, w0 - 80.0f);
-    desenhar_icone_disco(x0 + 28.0f, y0 + 28.0f, 56.0f, "aj_circle-check", 1, ac);
-    txt_desenhar_alpha(tTit, x0 + 76.0f, y0 + 2.0f, ac);
-    txt_desenhar_alpha(tNome, x0 + 76.0f, y0 + 44.0f, T21_TEXT_SECONDARY * ac);
-    plrui_botao(x0, yBtn, rot, "aj_smartphone", btnAnim[0], ac);
-    if (ptr) ponteiro_alvo(x0, yBtn, w, T21_CTRL_H, focar, ativar, 0, 0);
+    tit = i18n("Não foi possível conectar");
+    sub = pi->erro[0] ? pi->erro : i18n("Confira a conexão da TV e tente novamente.");
+  }
+  linha(TXT_VOD_28B, tit, x, NV_CP_TXT_Y + NV_SP_ITEMS, NV_CP_TXT_W, NV_C_GLASS_FG, c.a);
+  float y = NV_CP_TXT_Y + NV_SP_TV_SAFE + NV_SP_ICON_LABEL;
+  float h = corpo(sub, x, y, tem_escopo(e) ? NV_CP_TXT_W - NV_CP_SAFE_X * 2 : NV_CP_TXT_W, c.a, 4);
+  if (tem_escopo(e)) {
+    float dy = fmaxf(0, h - 2 * NV_CP_LINHA);
+    if (e == COMP_PAR_PRONTO) {
+      char tempo[128];
+      int segundos = pi->restanteS > 0 ? pi->restanteS : 0;
+      snprintf(tempo, sizeof tempo, i18n("Válido por %d:%02d"), segundos / 60, segundos % 60);
+      icone("aj_timer", x + NV_TXT_BODY_L_SIZE * .5f, NV_CP_VALIDADE_Y + dy, NV_TXT_BODY_L_SIZE, NV_C_GLASS_FG_66, c.a);
+      linha(TXT_VOD_22M, tempo, x + NV_SP_FLOW00_INSET, NV_CP_VALIDADE_Y + dy, NV_CP_TXT_W, NV_C_GLASS_FG, c.a);
+    }
+    linha(TXT_VOD_16M, i18n("Usar com"), x, NV_CP_ESC_Y - NV_SP_BLOCKS + dy,
+          NV_CP_TXT_W, NV_C_GLASS_FG_66, c.a);
+    escopo(c, NV_CP_ESC_Y + dy);
+    if (U.parRow) {
+      const char *ger = i18n("Gerenciar celulares");
+      botao(c, NV_CP_SAFE_X, NV_CP_RODAPE_Y, largura_botao(ger, "aj_smartphone", 1), ger,
+            "aj_smartphone", 1, ptr_par_rodape_focar, ptr_par_rodape_ativar, 0, versaoAlvos);
+    }
+  } else if (e != COMP_PAR_BLOQUEADO) {
+    const char *rot = e == COMP_PAR_ERRO ? i18n("Tentar novamente") : i18n("Gerar um novo código");
+    botao(c, NV_CP_TXT_X, NV_CP_TENTAR_Y + fmaxf(0, h - NV_CP_LINHA), largura_botao(rot, "aj_rotate-cw", 1),
+          rot, "aj_rotate-cw", 1, ptr_par_rodape_focar, ptr_par_rodape_ativar, 0, versaoAlvos);
   }
 }
 
-static void desenhar_folha(float a, float h, int conectado, float ac, const CompPareamentoInfo *pi,
-                           int ptr) {
-  GfxRect fr = { CP_FOLHA_X, CP_FOLHA_Y, CP_FOLHA_W, h };
-  const char *nomeC = pi->celNome[0] ? pi->celNome : (conectado ? "" : i18n("Celular"));
-  folha_material(fr, CP_FOLHA_R, a);
-  ponteiro_alvo(fr.x, fr.y, fr.w, fr.h, NULL, NULL, 0, 0);
-  desenhar_folha_conteudo(&fr, conectado, ac * a, nomeC, pi->celEscopoCasa, U.parBtnAnim,
-                          ptr_par_rodape_focar, ptr_par_rodape_ativar, ptr);
+static void desenhar_conexao(Camada c, Uint32 agora) {
+  int mudando = U.t8Kind == T8_ESTADO;
+  const CompPareamentoInfo *pi = mudando && t8_antes_de_m() ? &U.parAnt : &U.parInfo;
+  int bloqueio = pi->estado == COMP_PAR_BLOQUEADO;
+  cabecalho(bloqueio ? i18n("Celulares") : i18n("Conectar celular"), c.dx, c.a);
+  float tinta = pi->estado == COMP_PAR_EXPIRADO ? NV_CP_QR_VENCIDO : 1;
+  float placa = c.a;
+  if (mudando) {
+    c.a *= t8_antes_de_m() ? t8_saida() : t8_entrada();
+    if (pi->estado == COMP_PAR_PRONTO) {
+      if (t8_antes_de_m() && U.parInfo.estado == COMP_PAR_EXPIRADO)
+        tinta = NV_CP_QR_VENCIDO + (1 - NV_CP_QR_VENCIDO) * c.a;
+      else tinta = c.a;
+    }
+  }
+  float alfaQr = placa;
+  if (U.t8Kind == T8_CONECTAR) alfaQr = U.entrada * t8_qr();
+  if (U.t8Kind == T8_VOLTAR && t8_antes_de_m() && U.t8Alfa > 0)
+    alfaQr *= U.t8Qr / U.t8Alfa;
+  desenhar_qr(pi, c.dx, alfaQr, tinta, agora);
+  desenhar_texto_parear(pi, c);
+  if (!bloqueio) privacidade(NV_CP_TXT_X + c.dx, NV_CP_PRIVACIDADE_Y, NV_CP_TXT_W, placa);
 }
 
-static void desenhar_parear(float a, Uint32 agora) {
+/* gfx_transformar atua no desenho, enquanto o ponteiro trabalha em
+ * coordenadas da tela. A mesma T1 transforma o cartão e seus dois alvos. */
+static void alvo_folha(GfxRect r, GfxRect folha, float escala,
+                       PonteiroFn focar, PonteiroFn ativar, int indice) {
+  float cx = folha.x + folha.w * .5f, cy = folha.y + folha.h * .5f;
+  ponteiro_alvo(cx + (r.x - cx) * escala, cy + (r.y - cy) * escala,
+                r.w * escala, r.h * escala, focar, ativar, indice, versaoAlvos);
+}
+
+static void desenhar_folha(Camada c, float h, float a, const char *nome, int casa, int ligado, int avulsa) {
+  GfxRect fr = { NV_CP_FOLHA_X, NV_CP_FOLHA_Y, NV_CP_FOLHA_W, h };
+  float x = fr.x + NV_CP_FOLHA_PAD, y = fr.y + NV_CP_FOLHA_PAD, largura = fr.w - 2 * NV_CP_FOLHA_PAD;
+  int col = avulsa ? U.confCol : U.parCol;
+  PonteiroFn focar = avulsa ? ptr_conf_focar : ptr_par_rodape_focar;
+  PonteiroFn ativar = avulsa ? ptr_conf_ativar : ptr_par_rodape_ativar;
+  const char *tit = ligado ? i18n("Celular conectado") : i18n("Permitir esta conexão?");
+  const char *b0 = ligado ? i18n("Ver celulares") : i18n("Permitir conexão");
+  const char *b1 = ligado ? i18n("Fechar") : i18n("Recusar");
+  const char *ico = ligado ? "aj_smartphone" : "aj_check";
+  char texto[1024];
+  if (ligado)
+    snprintf(texto, sizeof texto, "%s", nome[0] ? nome : i18n("Tudo pronto para usar o celular com a TV."));
+  else {
+    char pedido[384];
+    snprintf(pedido, sizeof pedido, i18n("%s quer usar %s."), nome[0] ? nome : i18n("Celular"),
+             casa ? i18n("Perfis desta TV") : i18n("Só este perfil"));
+    snprintf(texto, sizeof texto, "%s %s", pedido, permissoes());
+  }
+  float yCorpo = y + NV_CTRL_H + NV_SP_ICON_LABEL;
+  float medido = corpo(texto, x, yCorpo, largura, 0, 8);
+  float extra = fmaxf(0, medido - (ligado ? 1 : 3) * NV_CP_LINHA);
+  fr.h += extra;
+  GLuint fundo = blur_fixo();
+  tok_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0,
+          ajustes_vidro() ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, a);
+  int escala = U.folha.dir && !U.folha.red && U.t8Kind != T8_FOLHA && !gfx_transformado();
+  float fator = escala ? f07_folha_escala(U.folha.v) : 1;
+  if (escala) gfx_transformar(fr.x + fr.w * .5f, fr.y + fr.h * .5f, fator, 0, 0);
+  folha_material(fr, fundo, a);
+  if (c.ptr) alvo_folha(fr, fr, fator, NULL, NULL, 0);
+  icone(ligado ? "aj_circle-check" : "aj_smartphone", x + NV_SP_ITEMS, y + NV_SP_ITEMS,
+        NV_SP_FLOW00_INSET, NV_C_GLASS_FG, c.a);
+  linha(TXT_VOD_28B, tit, x + NV_SP_TV_SAFE, y + NV_SP_ITEMS, largura - NV_SP_TV_SAFE, NV_C_GLASS_FG, c.a);
+  /* kqX9i: em M o conteúdo de S-38 já ocupa sua posição final.
+   * Só o material termina de encolher entre M e 160 ms. */
+  float yBtn = fr.y + (ligado ? COMPUI_FOLHA_H_CONECTADO + extra : fr.h) - NV_CP_FOLHA_PAD - NV_CTRL_H;
+  /* R8.8: ao recolher a folha, os intervalos encolhem com a altura.
+   * Todas as linhas da permissão continuam presentes até o dip apagar. */
+  float colapso = ligado ? 0 : COMPUI_FOLHA_H_PERMITIR - h;
+  float entrelinha = NV_CP_LINHA;
+  if (colapso > 0) {
+    float p = colapso / (COMPUI_FOLHA_H_PERMITIR - COMPUI_FOLHA_H_CONECTADO);
+    yCorpo -= NV_SP_FLOW00_INSET * p;
+    entrelinha -= (NV_CP_LINHA - NV_TXT_BODY_SIZE) * p;
+  }
+  if (!ligado) privacidade(x, yBtn - NV_SP_FLOW00_PANEL + colapso * .25f, largura, c.a);
+  txt_bloco_bruto(TXT_VOD_21R, texto, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                  x, yCorpo, largura, entrelinha, c.a * GFX_TOK_A(NV_C_GLASS_FG_66), 8);
+
+  int f0 = !U.folhaSaindo && !col, f1 = !U.folhaSaindo && col;
+  float v0 = U.folhaSaindo ? f0 : modal21_foco(&U.folha, 0, f0), v1 = U.folhaSaindo ? f1 : modal21_foco(&U.folha, 1, f1);
+  float w0 = largura_botao(b0, ico, U.folhaSaindo ? !col : v0), w1 = largura_botao(b1, NULL, U.folhaSaindo ? col : v1);
+  if (w0 + w1 + NV_SP_BUTTONS > largura) {
+    w1 = fminf(w1, largura * .5f);
+    w0 = fminf(w0, largura - w1 - NV_SP_BUTTONS);
+  }
+  GfxRect r0 = {x, yBtn, w0, NV_CTRL_H}, r1 = {x + w0 + NV_SP_BUTTONS, yBtn, w1, NV_CTRL_H};
+  pilula(r0, b0, ico, v0, camadaFoco(c, v0));
+  pilula(r1, b1, NULL, v1, camadaFoco(c, v1));
+  if (c.ptr && (f0 || c.a > 0)) alvo_folha(r0, fr, fator, focar, ativar, 0);
+  if (c.ptr && (f1 || c.a > 0)) alvo_folha(r1, fr, fator, focar, ativar, 1);
+  if (escala) gfx_sem_transformar();
+}
+
+static void folha_saindo(float a) {
+  float v = U.folha.v * a;
+  int ligada = U.tipoSaida == SAIDA_LIGADO, avulsa = U.tipoSaida == SAIDA_AVULSA;
+  float h = ligada ? COMPUI_FOLHA_H_CONECTADO : COMPUI_FOLHA_H_PERMITIR;
+  desenhar_folha((Camada){v, 0, 0, 0}, h, v,
+                 avulsa ? U.conf.celNome : U.parInfo.celNome,
+                 avulsa ? U.conf.escopoCasa : U.parInfo.celEscopoCasa, ligada, avulsa);
+}
+
+void companionui_desenhar_folha_saida(void) {
+  if (!companionui_folha_fechando()) return;
+  ESCALA_SE_COUBER_INI(NV_TELA_W, NV_TELA_H);
+  folha_saindo(1);
+  ESCALA_SE_COUBER_FIM();
+}
+
+static void folha_pareamento(Camada c) {
   int red = ajustes_animacoes_reduzidas_usuario();
-  const CompPareamentoInfo *pi = &U.parInfo;
-  float aTxt = 1.0f, aGer = 0.0f, aPar = 1.0f, aTit = 1.0f, tT = U.t8T;
-  int ptr = U.aberta && !t8_ativo();
-  const char *titulo = "Conectar um celular";
-
-  if (U.t8Kind == T8_CONECTAR) {
-    /* A lista sai 0-120 (M); o QR so existe a partir de M e chega a 1 aos 320. */
-    float sai = companionui_t8_sai(tT, U.t8M, red);
-    float entra = companionui_t8_entra(tT, U.t8M, U.t8Tot, red);
-    if (!U.t8Mfeito) { aGer = sai; aPar = 0.0f; aTit = sai; titulo = "Celulares"; }
-    else { aPar = entra; aTit = entra; }
-  } else if (U.t8Kind == T8_ESTADO) {
-    if (!U.t8Mfeito) { pi = &U.parAnt; aTxt = companionui_t8_sai(tT, U.t8M, red); }
-    else aTxt = companionui_t8_entra(tT, U.t8M, U.t8Tot, red);
+  int dip = U.t8Kind == T8_FOLHA;
+  int recusa = U.t8Kind == T8_ESTADO && t8_antes_de_m();
+  int ligado = !t8_antes_de_m() && U.parInfo.estado == COMP_PAR_CONFIRMADO;
+  float h = dip ? companionui_t8_altura(U.t8T, red) :
+            ligado ? COMPUI_FOLHA_H_CONECTADO : COMPUI_FOLHA_H_PERMITIR;
+  const CompPareamentoInfo *pi = t8_antes_de_m() ? &U.parAnt : &U.parInfo;
+  desenhar_gerenciar((Camada){c.a, 0, 0, 0}, 0, 0, 1);
+  float a = c.a;
+  if (recusa) {
+    c.a *= t8_saida();
+    a = c.a;
+  } else if (dip) c.a *= t8_antes_de_m() ? t8_saida() : t8_entrada();
+  else if (!ligado) {
+    a *= U.folha.v;
+    c.a = a; /* O alvo da folha já é opaco no primeiro quadro de T1. */
   }
-
-  desenhar_pagina_base(a, i18n(titulo), a * aTit);
-  if (aGer > 0.002f) desenhar_gerenciar_conteudo(a * aGer, agora, 0);
-  if (aPar <= 0.002f) return;
-
-  /* QR e titulo ficam PARADOS nas trocas no lugar: o QR olha o estado de agora. */
-  desenhar_qr(&U.parInfo, a * aPar, agora);
-
-  if (U.t8Kind == T8_FOLHA) {
-    float h = companionui_t8_altura(tT, red);
-    if (!U.t8Mfeito) desenhar_folha(a, h, 0, companionui_t8_sai(tT, U.t8M, red), &U.parInfo, 0);
-    else desenhar_folha(a, h, 1, companionui_t8_entra(tT, U.t8M, U.t8Tot, red), &U.parInfo, 0);
-    return;
-  }
-  if (pi->estado == COMP_PAR_PENDENTE)
-    desenhar_folha(a * aTxt, COMPUI_FOLHA_H_PERMITIR, 0, 1.0f, pi, ptr);
-  else if (pi->estado == COMP_PAR_CONFIRMADO)
-    desenhar_folha(a * aTxt, COMPUI_FOLHA_H_CONECTADO, 1, 1.0f, pi, ptr);
-  else if (aTxt > 0.002f)
-    desenhar_texto_parear(pi, a * aPar * aTxt, ptr, agora);
+  desenhar_folha(c, h, a, pi->celNome, pi->celEscopoCasa, ligado, 0);
 }
 
-/* S-23 avulsa (pedido de conexao vindo do celular): a mesma folha 760 em (580,260). */
-static void desenhar_confirmacao(float a) {
-  CompPareamentoInfo pi;
-  GfxRect fr = { CP_FOLHA_X, CP_FOLHA_Y, CP_FOLHA_W, COMPUI_FOLHA_H_PERMITIR };
-  const char *nomeC = U.conf.celNome[0] ? U.conf.celNome : i18n("Celular");
-  memset(&pi, 0, sizeof pi);
-  folha_material(fr, CP_FOLHA_R, a);
-  ponteiro_alvo(fr.x, fr.y, fr.w, fr.h, NULL, NULL, 0, 0);
-  desenhar_folha_conteudo(&fr, 0, a, nomeC, U.conf.escopoCasa, U.confBtnAnim,
-                          ptr_conf_focar, ptr_conf_ativar, U.aberta);
+static Camada camada_pagina(float a) {
+  int red = ajustes_animacoes_reduzidas_usuario();
+  Camada c = {a, a, 0, U.aberta && !t8_antes_de_m()};
+  if (U.t8Kind == T8_REVERTER) {
+    float volta = f07_curva_rev(f07_jan(U.t8T, 0, U.t8Tot));
+    c.a *= U.t8Alfa + (1 - U.t8Alfa) * volta;
+    if (!red) c.dx = -NV_MOTION_ENTER_DY * (1 - U.t8Alfa) * (1 - volta);
+  } else if (U.t8Kind == T8_CONECTAR || U.t8Kind == T8_VOLTAR) {
+    int dir = U.t8Kind == T8_CONECTAR ? 1 : -1;
+    if (t8_antes_de_m()) {
+      c.a *= t8_saida();
+      if (!red) {
+        float p = f07_curva_saida(f07_jan(U.t8T, 0, U.t8M));
+        c.dx = U.t8Dx * (1 - p) - dir * NV_MOTION_ENTER_DY * p;
+      }
+    } else {
+      c.a *= t8_entrada();
+      if (!red) c.dx = dir * NV_MOTION_ENTER_DY * (1 - f07_curva_expo(f07_jan(U.t8T, U.t8M, U.t8Tot)));
+    }
+  }
+  return c;
 }
 
 void companionui_desenhar(Uint32 agora) {
-  float a;
-  int vidro = ajustes_vidro();
   if (U.modo == COMP_UI_FECHADA || U.entrada <= 0.005f) return;
-  a = anim_clamp(U.entrada, 0.0f, 1.0f);
-
-  blurQuadro = blur_fixo();   /* 1 captura fixa, antes do veu */
+  float a = anim_clamp(U.entrada, 0, 1);
   ESCALA_SE_COUBER_INI(NV_TELA_W, NV_TELA_H);
-  /* Veu de folha: 30% Vidro / 42% Solido (nada de 72% preto cheio). */
-  tok_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f,
-          vidro ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, a);
-  if (vidro) gfx_vidro_cobrir();
   ponteiro_camada();
-  ponteiro_alvo(0.0f, 0.0f, NV_TELA_W, NV_TELA_H, NULL, ptr_fechar, 0, 0);
-
-  if (U.modo == COMP_UI_GERENCIAR) {
-    desenhar_pagina_base(a, i18n("Celulares"), a);
-    desenhar_gerenciar_conteudo(a, agora, U.aberta);
-  } else if (U.modo == COMP_UI_PAREAR) {
-    desenhar_parear(a, agora);
-  } else if (U.modo == COMP_UI_CONFIRMACAO) {
-    desenhar_confirmacao(a);
+  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptr_fechar, 0, versaoAlvos);
+  Camada c = camada_pagina(a);
+  if (U.modo == COMP_UI_CONFIRMACAO) {
+    c.a = U.folha.v;
+    desenhar_folha(c, COMPUI_FOLHA_H_PERMITIR, U.folha.v, U.conf.celNome, U.conf.escopoCasa, 0, 1);
+  } else {
+    f07_social_fundo(a);
+    if (ajustes_vidro()) gfx_vidro_cobrir();
+    if (U.modo == COMP_UI_GERENCIAR || (U.t8Kind == T8_CONECTAR && t8_antes_de_m())) {
+      desenhar_gerenciar(c, agora, 1, 1);
+      if (U.folhaSaindo) folha_saindo(a);
+    } else {
+      CompParEstado estado = t8_antes_de_m() && U.t8Kind != T8_VOLTAR ? U.parAnt.estado : U.parInfo.estado;
+      if (estado == COMP_PAR_PENDENTE || estado == COMP_PAR_CONFIRMADO) folha_pareamento(c);
+      else desenhar_conexao(c, agora);
+    }
   }
-
   ESCALA_SE_COUBER_FIM();
 }

@@ -61,6 +61,44 @@ DTS_PREFIX="$CACHE/$DTS_PREFIX_REL"
 SAIDA="build/tpk"
 [ "${NV_TPK40_DTS_EXPERIMENTAL:-}" != 1 ] || SAIDA="$SAIDA/experimental-dts"
 mkdir -p "$SAIDA" "$CACHE"
+
+# Em alguns compartilhamentos do Colima o sed -i falha ao renomear arquivos.
+# NUVIO_TPK_CACHE_VOLUME=1 compila as dependências num volume anônimo do Docker.
+# Só o prefixo instalado volta ao cache local. --rm libera o volume no fim.
+# cp -a, não cp -R: sem a data original, configure fica mais novo que
+# configure.ac e o make da libwebp chama o automake, que a imagem não tem.
+tpk_compilar_deps() {
+  local prefixo="$1" script="$2"
+  shift 2
+  if [ "${NUVIO_TPK_CACHE_VOLUME:-}" != 1 ] || [ "$NUVIO_CTR" != docker ]; then
+    ctr_run --rm --platform "$TPK_PLATFORM" -v "$CACHE:/w" "$@" "$TPK_IMAGE" sh -ec "$script"
+    return
+  fi
+  ctr_run --rm --platform "$TPK_PLATFORM" -v "$CACHE:/cache" -v /w "$@" "$TPK_IMAGE" sh -ec '
+    prefixo=$1
+    if [ -n "${NUVIO_DTS_SRC:-}" ]; then
+      mkdir -p /w/src
+      cp -a "/cache/src/${NUVIO_DTS_SRC##*/}" /w/src/
+      cp /cache/build-dts-ffmpeg.sh /w/
+    else
+      cp -a /cache/src /w/
+      cp /cache/deps.sh /w/
+      if [ -d "/cache/$prefixo" ]; then cp -a "/cache/$prefixo" /w/; fi
+    fi
+    sh -ec "$2"
+    # Um erro de cópia não pode deixar um cache marcado como pronto.
+    case "$prefixo" in
+      prefix-dts*) carimbo=.carimbo ;;
+      *) carimbo=lib/.libass-nv ;;
+    esac
+    mv "/w/$prefixo/$carimbo" /w/carimbo
+    mkdir -p "/cache/$prefixo"
+    rm -f "/cache/$prefixo/$carimbo"
+    cp -R "/w/$prefixo/." "/cache/$prefixo/"
+    cp /w/carimbo "/cache/$prefixo/$carimbo"
+  ' tpk-deps "$prefixo" "$script"
+}
+
 # WHICH PACKAGES TO BUILD. Default is all four, as it always was. `NV_TPK_PACOTES`
 # exists for the Tizen 4/5 target, which is the one being built right now:
 #
@@ -89,31 +127,15 @@ if [ -n "$CANARIO" ]; then
   echo "[canario] nivel de GPU forcado em $NV_TPK_NIVEL ($CANARIO)"
 fi
 
+# O SDK anterior gerava libSDL2.a sem o subsistema de áudio.
+TPK_IMAGE="$TPK_IMAGE:sdl-audio"
 tpk_sdk
 
-# libass PATCHED for the TV (tools/tpk/libass-nv/patches): ARMv7 NEON bitmap
-# engine, blur threads, dialogue opacity. The patches are applied HERE, on the host (the
-# build image has no `patch`), to a fresh copy of the 0.17.5 tarball in
-# $CACHE/src/libass-nv; deps.sh builds a copy of that tree. The stamp is the
-# hash of the patches: change a patch and libass (only libass) is rebuilt.
-# Extra CFLAGS for libass only (tools/tpk/libass-nv/cflags, plan Step 2) are part of the stamp.
-NV_ASS_STAMP=$(cat tools/tpk/libass-nv/patches/*.patch tools/tpk/libass-nv/cflags | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)
-if [ "$(cat "$CACHE/src/libass-nv/.nv-stamp" 2>/dev/null)" != "$NV_ASS_STAMP" ]; then
-  echo "[deps] libass 0.17.5 + tools/tpk/libass-nv/patches"
-  mkdir -p "$CACHE/src"
-  [ -f "$CACHE/src/libass-0.17.5.tar.xz" ] ||
-    { curl -fsSL https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz -o "$CACHE/src/libass-0.17.5.tar.xz.tmp" &&
-      mv "$CACHE/src/libass-0.17.5.tar.xz.tmp" "$CACHE/src/libass-0.17.5.tar.xz"; }
-  rm -rf "$CACHE/src/libass-nv"; mkdir -p "$CACHE/src/libass-nv"
-  tar xJf "$CACHE/src/libass-0.17.5.tar.xz" -C "$CACHE/src/libass-nv" --strip-components=1
-  for p in tools/tpk/libass-nv/patches/*.patch; do
-    patch -d "$CACHE/src/libass-nv" -p1 -s --forward < "$p" || { echo "libass patch falhou: $p" >&2; exit 1; }
-  done
-  tr -d '\n' < tools/tpk/libass-nv/cflags > "$CACHE/src/libass-nv/.nv-cflags"
-  printf "%s" "$NV_ASS_STAMP" > "$CACHE/src/libass-nv/.nv-stamp"
-fi
+# libass 0.17.5 + patches, shared with the emulator build.
+source tools/tpk/libass-nv/preparar.sh
 
 if [ ! -f "$TPK_PREFIX/lib/libSDL2.a" ] || [ ! -f "$TPK_PREFIX/lib/libSDL2_ttf.a" ] ||
+   [ ! -f "$TPK_PREFIX/lib/.sdl-pulse-dinamico" ] ||
    [ ! -f "$TPK_PREFIX/lib/libwebp.a" ] || [ ! -f "$TPK_PREFIX/lib/.sdlimage-webp" ] ||
    [ ! -f "$TPK_PREFIX/lib/libass.a" ] || [ ! -f "$TPK_PREFIX/lib/.ttf-freetype-externo" ] ||
    [ "$(cat "$TPK_PREFIX/lib/.libass-nv" 2>/dev/null)" != "$NV_ASS_STAMP" ]; then
@@ -135,7 +157,7 @@ if [ ! -f "$TPK_PREFIX/lib/libSDL2.a" ] || [ ! -f "$TPK_PREFIX/lib/libSDL2_ttf.a
     [ -d "$d" ] || curl -fsSL "$u" | tar xJ -C "$CACHE/src"
   done
   cp tools/tpk/deps.sh "$CACHE/deps.sh"
-  ctr_run --rm --platform "$TPK_PLATFORM" -e NUVIO_TPK_PREFIX="/w/$TPK_PREFIX_REL" -v "$CACHE:/w" "$TPK_IMAGE" sh /w/deps.sh
+  tpk_compilar_deps "$TPK_PREFIX_REL" 'sh /w/deps.sh' -e NUVIO_TPK_PREFIX="/w/$TPK_PREFIX_REL"
 fi
 
 # DTS/TrueHD -> Dolby Digital 5.1 (docs/features/dts/README.md): FFmpeg 7.1.5
@@ -169,11 +191,11 @@ if [ "${NV_TPK_SEM_DTS:-}" != 1 ]; then
     # O container roda como root e o prefixo e dele: num host Linux (o CI do
     # GitHub) o usuario do host nao apaga nem escreve la. Apagar o velho e gravar
     # o carimbo (por ultimo: so build completo vale) ficam dentro do container.
-    ctr_run --rm --platform "$TPK_PLATFORM" -v "$CACHE:/w" \
+    tpk_compilar_deps "$DTS_PREFIX_REL" \
+      'rm -rf "$NUVIO_DTS_ROOT" && sh /w/build-dts-ffmpeg.sh && printf "%s" "$NUVIO_DTS_CARIMBO" > "$NUVIO_DTS_ROOT/.carimbo"' \
       -e NUVIO_DTS_TARGET=tpk -e NUVIO_DTS_SRC="/w/src/ffmpeg-$DTS_VER" -e NUVIO_DTS_ROOT="/w/$DTS_PREFIX_REL" \
       -e NUVIO_DTS_BUILD=/tmp/nuvio-dts-build -e NUVIO_DTS_JOBS="${NUVIO_BUILD_JOBS:-6}" \
-      -e NUVIO_DTS_CARIMBO="$DTS_CARIMBO" \
-      "$TPK_IMAGE" sh -c 'rm -rf "$NUVIO_DTS_ROOT" && sh /w/build-dts-ffmpeg.sh && printf "%s" "$NUVIO_DTS_CARIMBO" > "$NUVIO_DTS_ROOT/.carimbo"'
+      -e NUVIO_DTS_CARIMBO="$DTS_CARIMBO"
   fi
   DTS_VOL="-v $DTS_PREFIX:/dts"
 fi

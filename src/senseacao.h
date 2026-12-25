@@ -43,8 +43,8 @@ typedef enum {
   SENSE_B_TV,
   SENSE_B_MIX,
   // Fluxo 04 Lote 5: blocos dedicados de pergunta guiada e diagnostico em cadeia.
-  // O renderer do overlay (senseui.c) e a bateria de contratos exercitam ambos;
-  // aguardam apenas emissao direta do backend quando houver schema dedicado.
+  // A pergunta vem da escolha guiada (farolescolha.c); o diagnostico, das
+  // leituras do player desta TV (senseacao_diag_amostrar).
   SENSE_B_PERGUNTA,
   SENSE_B_DIAG
 } SenseBlocoTipo;
@@ -219,6 +219,12 @@ int         senseacao_parsear_resposta(const char *json, size_t len, SenseRespos
 // Gancho deterministico para testes sem esperar worker/rede (-1 = real).
 void        senseacao_teste_rede_desligada(int off);
 void        senseacao_teste_relogio(long long (*fn)(void));
+
+// Uma leitura do player por quadro (custa duas comparacoes fora do segundo
+// cheio): alimenta o diagnostico da reproducao (O7-04..06). Fio principal.
+void        senseacao_diag_amostrar(unsigned agoraMs);
+// O3-03: liga/desliga o aviso de estreia da obra em cena. 1 = ficou ligado.
+int         senseacao_avisar_titulo(void);
 
 // O7: ha resposta da escolha guiada para desfazer com Voltar.
 int senseacao_guiada_pode_voltar(void);

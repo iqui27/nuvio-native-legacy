@@ -3,6 +3,7 @@
 #include "celular.h"
 #include "text.h"
 #include "anim.h"
+#include "fusao.h"
 #include "layout.h"
 #include "ajustes.h"
 #include "idioma.h"
@@ -31,7 +32,9 @@ static int     dono, aberto;
 // HOSPEDADO (celbotao.h): o dono desenha o QR dentro da propria superficie
 // (celb_desenhar_em) e o cartao flutuante nao existe.
 static int     embutido;
-static float   animCartao;            // 0..1 (mola), entrando
+static float   animCartao;            // 0..1 (mola), entrando e saindo
+static int     saindo, saiEst;        // o cartao flutuante apaga com o que mostrava ao fechar
+static char    saiUrl[256];
 static GfxRect ancora[CELB_N];        // ultimo botao desenhado de cada dono
 static float   animBotao[CELB_N];
 static int     focoBotao[CELB_N];     // o que o ultimo desenho pediu
@@ -94,6 +97,11 @@ int celb_aberto(void) { return aberto; }
 int celb_dono(void) { return aberto ? dono : CELB_NENHUM; }
 GfxRect celb_cartao_rect(void) { return aberto ? cartao : (GfxRect){ 0, 0, 0, 0 }; }
 
+static void soltarQr(void) {
+  if (texQr) glDeleteTextures(1, &texQr);
+  texQr = 0; texQrDe[0] = 0;
+}
+
 void celb_atualizar(float dt) {
   int d;
   for (d = 1; d < CELB_N; d++) {
@@ -102,8 +110,12 @@ void celb_atualizar(float dt) {
     focoBotao[d] = 0;   // o proximo desenho repoe; botao que sumiu apaga
   }
   if (aberto && dono == CELB_LOG && !ajustes_diagnostics_qr()) celb_fechar();
-  if (!aberto) { animCartao = 0.0f; return; }
-  animCartao = ajustes_animacoes_reduzidas() ? 1.0f : anim_mola(animCartao, 1.0f, dt, NV_MOLA_TELA);
+  if (!aberto) {
+    animCartao = saindo ? fusao_rampa(animCartao, 0.0f, dt, 160.0f) : 0.0f;
+    if (saindo && animCartao <= 0.0f) { saindo = 0; soltarQr(); }
+    return;
+  }
+  animCartao = fusao_mola(animCartao, 1.0f, dt, NV_MOLA_TELA);
 }
 
 void celb_botao(int d, GfxRect r, int focado, PonteiroFn focar, int a, int b, float alpha) {
@@ -140,7 +152,7 @@ int celb_abrir(int d, const char *t) {
   snprintf(titulo, sizeof titulo, "%s", t ? t : "");
   dono = d;
   aberto = 1;
-  embutido = 0;
+  embutido = saindo = 0;
   nuvem = 0; logcloud_esquecer();
   animCartao = 0.0f;
   // Sem rede o cartao abre assim mesmo e diz por que nao ha codigo: um OK que
@@ -159,12 +171,14 @@ int celb_embutido(int d) { return aberto && embutido && dono == d; }
 
 void celb_fechar(void) {
   if (!aberto) return;
+  saindo = !embutido && dono != CELB_LOG && animCartao > 0.0f;
+  saiEst = celular_estado();
+  snprintf(saiUrl, sizeof saiUrl, "%s", celular_url());
   aberto = 0;
   embutido = 0;
   nuvem = 0; logcloud_esquecer();
   celular_fechar();
-  if (texQr) glDeleteTextures(1, &texQr);
-  texQr = 0; texQrDe[0] = 0;
+  if (!saindo) soltarQr();
   if (logSnapshot[0]) { unlink(logSnapshot); logSnapshot[0] = 0; }
 }
 void celb_fechar_dono(int d) { if (aberto && dono == d) celb_fechar(); }
@@ -290,6 +304,11 @@ static void qrDesenhar(const char *u, float x, float y, float a) {
 // lista), sem servidor nem token.
 float celb_qr_lado(void) { return CB_QR + 2 * CB_MOLDURA; }
 void  celb_qr_desenhar(const char *url, float x, float y, float a) { qrDesenhar(url, x, y, a); }
+void celb_qr_desenhar_textura(const char *url, float x, float y, float lado, float a) {
+  if (a <= 0 || !qrTextura(url)) return;
+  gfx_tex_aspect_atual = 0;
+  gfx_rect((GfxRect){ x, y, lado, lado }, texQr, GFX_SNAP, 0, 0, 0, 0, 0, 0, 0, a);
+}
 void celb_qr_desenhar_lado(const char *url, float x, float y, float lado, float a) {
   float m = lado * CB_MOLDURA / celb_qr_lado();
   if (!qrTextura(url)) return;
@@ -389,10 +408,10 @@ static void celb_desenharCorpo_(void) {
   GfxRect r;
   int est, temQr;
   const char *u, *curta;
-  if (!aberto || embutido) return;   // hospedado: quem desenha e o dono
+  if ((!aberto && !saindo) || embutido) return;   // hospedado: quem desenha e o dono
   a = anim_suave(animCartao);
-  est = celular_estado();
-  u = celular_url();
+  est = aberto ? celular_estado() : saiEst;
+  u = aberto ? celular_url() : saiUrl;
   temQr = est == CEL_ESPERANDO && u[0];
   r = ancora[dono];
   { float e = gfx_escala_ui(); r.x /= e; r.y /= e; r.w /= e; r.h /= e; }
@@ -405,13 +424,14 @@ static void celb_desenharCorpo_(void) {
   if (y < 24.0f) y = 24.0f;
   if (x < 32.0f) x = 32.0f;
   if (x + w > NV_TELA_W - 32.0f) x = NV_TELA_W - 32.0f - w;
-  if (dono == CELB_LOG) { x = (NV_TELA_W - w) * 0.5f; y = fmaxf(24.0f, (NV_TELA_H - h) * 0.5f); }
-  y += (1.0f - a) * -10.0f;
+  // Sem botao desenhado (o convite de amigos da Home, o registro): no centro.
+  if (dono == CELB_LOG || r.w <= 0.0f) { x = (NV_TELA_W - w) * 0.5f; y = fmaxf(24.0f, (NV_TELA_H - h) * 0.5f); }
+  if (!anim_politica_reduzida) y += (1.0f - a) * -10.0f;
   cartao = (GfxRect){ x, y, w, h };
 
   // CAMADA: clique fora fecha, clique no cartao vencido gera outro codigo.
-  ponteiro_camada();
-  if (ponteiro_ativo()) {
+  if (aberto) ponteiro_camada();
+  if (aberto && ponteiro_ativo()) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, fecharPonteiro, 0, 0);
     ponteiro_alvo(x, y, w, h, NULL, temQr ? NULL : regerarPonteiro, 0, 0);
   }

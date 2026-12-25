@@ -157,10 +157,16 @@ static int crescer(unsigned char **p, size_t *cap, size_t precisa) {
 }
 
 static unsigned aleatorio(void) {
+#ifdef __APPLE__
+  // A máscara de cada quadro é gerada na thread de renderização.
+  // Use o gerador nativo sem abrir e fechar /dev/urandom a cada envio.
+  return arc4random();
+#else
   unsigned n = 0;
   FILE *f = fopen("/dev/urandom", "rb");
   if (f) { if (fread(&n, sizeof n, 1, f) != 1) n = 0; fclose(f); }
   return n;
+#endif
 }
 
 static unsigned agoraWs(void) {

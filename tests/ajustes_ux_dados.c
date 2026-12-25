@@ -981,11 +981,11 @@ int main(int argc, char **argv) {
         if (!strcmp(rot, "Fontes e programação")) cntFnt++;
         else if (!strcmp(rot, "Exibição do guia")) cntExib++;
       } else if (sec == AJS_SOBRE) {
-        if (!strcmp(rot, "Farol")) cntFarol++;
+        if (!strcmp(rot, "Sense")) cntFarol++;   // 2.1 (092/093): Farol e Sense numa página só
       }
     }
-    assert(cntPainel == 11 && cntCaps == 12 && cntAb == 12); // +AJ_DORMIU em integracao/2.1
-    assert(cntFnt == 9 && cntExib == 11 && cntFarol == 6);
+    assert(cntPainel == 11 && cntCaps == 15 && cntAb == 12); // +envio, chave do TheIntroDB e ID do AniSkip; +AJ_DORMIU em integracao/2.1
+    assert(cntFnt == 9 && cntExib == 11 && cntFarol == 10);
     assert(!strcmp(uxBloco(AJ_CW_FONTE), "Continuar assistindo") && uxSecaoDe(AJ_CW_FONTE) == AJS_HOME);
     assert(!strcmp(uxBloco(AJ_CW_PROXIMO), "Continuar assistindo") && uxSecaoDe(AJ_CW_PROXIMO) == AJS_HOME);
     assert(!strcmp(uxBloco(AJ_OCULTAR_NLANC), "Fileiras") && uxSecaoDe(AJ_OCULTAR_NLANC) == AJS_HOME);

@@ -9,6 +9,9 @@
 #include "app.h"
 #include "celbotao.h"
 #include "comecar.h"
+#include "comecarregra.h"
+#include "avatar_store.h"
+#include "perfis.h"
 #include "dados.h"
 #include "gfx.h"
 #include "gl_compat.h"
@@ -98,16 +101,18 @@ static void salvar(const char *nome, const char *foco) {
   printf("estado=%s locale=en foco=\"%s\"\n", nome, foco);
 }
 
-// Um pixel do anel de foco (3 px por dentro da borda) tem a cor do acento.
-static void anel(int x, int y) {
-  unsigned char px[4];
-  const unsigned char acento[] = { GFX_TOK_BYTES(NV_C_ACCENT) };
-  glReadPixels(x, ALTURA - 1 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
-  // O traco de 3 px tem a borda suavizada: perto do acento e com o matiz dele.
-  if (abs(px[0] - acento[0]) > 32 || abs(px[1] - acento[1]) > 32 || abs(px[2] - acento[2]) > 32 ||
-      px[0] < 2 * px[1] || px[2] < 2 * px[1]) {
-    fprintf(stderr, "anel em %d,%d: %d %d %d\n", x, y, px[0], px[1], px[2]);
-    abort();
+// A superfície focada da TV usa os dois extremos do degradê do Pencil.
+// Amostras do lado esquerdo evitam ícones, cursor e texto.
+static void campoFocado(int x, int y, int h) {
+  const unsigned char topo[] = { GFX_TOK_BYTES(NV_C_FLOW00_FOCUS_A) };
+  const unsigned char base[] = { GFX_TOK_BYTES(NV_C_FLOW00_FOCUS_B) };
+  unsigned char acima[4], abaixo[4];
+  glReadPixels(x, ALTURA - 1 - (y - h / 4), 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, acima);
+  glReadPixels(x, ALTURA - 1 - (y + h / 4), 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, abaixo);
+  assert(glGetError() == GL_NO_ERROR);
+  for (int i = 0; i < 3; i++) {
+    assert(acima[i] > abaixo[i] + 12);
+    assert(acima[i] <= topo[i] + 2 && abaixo[i] + 2 >= base[i]);
   }
 }
 
@@ -129,6 +134,8 @@ static void digitar(const char *txt) {
   tecla(SDLK_RIGHT);
   tecla(SDLK_RIGHT);
   tecla(SDLK_RETURN);
+  // Pronto confirma o nome no fim do fade, nao no mesmo quadro do OK.
+  for (int ms = 0; teclado_aberto() && ms < NV_MOTION_EXIT_MS; ms += 16) quadro();
   assert(!teclado_aberto());
   quadro();
 }
@@ -250,13 +257,13 @@ static void passo1(void) {
   quadro();
   assert(comecar_foco() == F_NOME);
   salvar("comecar-1-perfil", "Name field");
-  anel(122, 434);
+  campoFocado(136, 434, 84);
 
   mover(SDLK_DOWN, 2);
   assert(comecar_foco() == F_INFANTIL);
   tecla(SDLK_RETURN);   // liga o perfil infantil (a copia do estado injetado)
   salvar("comecar-1-kids", "Kids profile");
-  anel(122, 672);
+  campoFocado(136, 672, 104);
 
   estado.infantil = 0;
   estado.infantilTravado = 1;
@@ -281,7 +288,7 @@ static void passo2(void) {
   tecla(SDLK_RETURN);
   assert(comecar_passo() == 1 && comecar_foco() == F_STREMIO);
   salvar("comecar-2-trazer", "Stremio account");
-  anel(122, 444);
+  campoFocado(136, 444, 104);
 
   mover(SDLK_DOWN, 4);
   assert(comecar_foco() == F_PRINC);
@@ -327,7 +334,7 @@ static void passo3(void) {
   mover(SDLK_UP, 2);
   assert(comecar_foco() == F_TRAKT);
   salvar("comecar-3-trakt-foco", "Tracker Trakt");
-  anel(122, 550);
+  campoFocado(136, 550, 300);
   estado.traEstado = TRA_PEDINDO;
   aplicar();
   salvar("comecar-3-trakt-codigo", "Tracker Trakt");
@@ -373,6 +380,34 @@ static void passo4(void) {
   assert(!gravado());
 }
 
+static void verificarAvatar(void) {
+  const int perfil = perfis_ativo();
+  NvLook original = avatar_kit_exemplo(7), salvo;
+  avatar_store_definir_conta_teste("fluxo00-comecar");
+  assert(avatar_store_salvar(perfil, original) == 0);
+  for (int caso = 0; caso < 4; caso++) {
+    comecar_teste_esquecer();
+    comecar_abrir();
+    comecar_teste_ir(0, 3); // terceiro rosto
+    for (int i = 0; i < COMECAR_CORES; i++) quadro();
+    tecla(SDLK_RETURN);
+    if (caso == 0) voltar();
+    else {
+      comecar_teste_ir(3, caso == 1 ? F_PULAR : F_PRINC);
+      if (caso == 2) perfis_invalidar_sessao();
+      if (caso == 3) perfis_invalidar_token(); // a mesma conta continua ativa
+      tecla(SDLK_RETURN);
+    }
+    assert(!comecar_aberto());
+    assert(avatar_store_carregar_receita(perfil, &salvo));
+    NvLook esperado = caso == 3 ? avatar_kit_exemplo(2) : original;
+    assert(salvo.skin == esperado.skin && salvo.cut == esperado.cut && salvo.hair == esperado.hair);
+    assert(salvo.gear == esperado.gear && salvo.accent == esperado.accent && salvo.face == esperado.face);
+  }
+  avatar_store_definir_conta_teste(NULL);
+  puts("avatar: Back, pular, troca de conta e conclusão com a mesma identidade ok");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   saida = argv[1];
@@ -414,6 +449,7 @@ int main(int argc, char **argv) {
   gfx_icones_dir(arte);
   logoapp_iniciar(arte);
   login_recursos(arte);
+  avatar_kit_dir(arte);
   st_teste_ligar(0);
 
   float antes[3], depois[3];
@@ -424,11 +460,18 @@ int main(int argc, char **argv) {
   passo2();
   passo3();
   passo4();
+  verificarAvatar();
   ajustes_acento(&depois[0], &depois[1], &depois[2]);
   assert(!memcmp(antes, depois, sizeof antes));
   assert(ajustes_acento_entrada(0) == 0);
   puts("fluxo00_lote3_shot: ok");
+  login_soltar();
+  tex_encerrar();
+  txt_encerrar();
+  gfx_encerrar();
   SDL_GL_DeleteContext(contexto);
   SDL_DestroyWindow(janela);
+  IMG_Quit();
+  SDL_Quit();
   return 0;
 }

@@ -27,7 +27,7 @@ static void test_oracle_exact(void) {
       F10Frame back;
       assert(a.input == (q >= (r ? 4 : 7)) && a.focus == a.input);
       assert((a.g == 1.0) == (q >= (r ? 8 : 20)));
-      assert(b.focus == (q >= (r ? 4 : 9)) && b.input == (q >= (r ? 8 : 11)));
+      assert(b.focus == (q >= (r ? 4 : 6)) && b.input == (q >= (r ? 8 : 11)));
       back = f10_close(0.0, a.g, r);
       assert(back.g == a.g && back.body == a.body);
       assert(f10_close(180.0, a.g, r).input);
@@ -115,7 +115,7 @@ static void test_q4_reversal_and_m1_m2_m15(void) {
     f10_surf_open(&s, 1000u);
     open_q4 = f10_surf_eval(&s, 1000u + q4_ms, r);
     if (!r) {
-      assert(approx(open_q4.g, 0.766, 0.01));
+      assert(approx(open_q4.g, 0.609, 0.01));   /* 1 - (1 - 67/320)^4 */
       assert(!open_q4.input);
     } else {
       assert(open_q4.input); /* reduced q4 already >= 0.5 */
@@ -125,6 +125,15 @@ static void test_q4_reversal_and_m1_m2_m15(void) {
     assert(approx(back0.body, open_q4.body, 1e-12));
     back_end = f10_surf_eval(&s, 1000u + q4_ms + 200u, r);
     assert(back_end.g == 0.0 && back_end.input == 1 && s.active == 0);
+    /* Abrir de novo no meio do fechamento continua do ponto em que estava. */
+    f10_surf_open(&s, 2000u);
+    (void)f10_surf_eval(&s, 2400u, r);
+    (void)f10_surf_close(&s, 2400u, r);
+    back0 = f10_surf_eval(&s, 2460u, r);
+    assert(back0.g > 0.1 && back0.g < 0.9);
+    f10_surf_open(&s, 2460u);
+    assert(approx(f10_surf_eval(&s, 2460u, r).g, back0.g, 0.02));
+    assert(f10_surf_eval(&s, 2460u + 320u, r).g == 1.0);
   }
 
   /* M1d: L-12 (497) -> L-13 (1001) = 497 + 504 * g */
@@ -153,7 +162,7 @@ static void test_q4_reversal_and_m1_m2_m15(void) {
     F10M15Pose d0 = f10_m15_eval(f10_open(0.0, 0), 0);
     F10M15Pose d1 = f10_m15_eval(f10_open(320.0, 0), 0);
     F10M15Pose dr = f10_m15_eval(f10_open(60.0, 1), 1);
-    assert(d0.rect.x == 1743.0 && d0.rect.y == 32.0 && d0.rect.w == 113.0 && d0.rect.h == 60.0);
+    assert(d0.rect.x == 1683.0 && d0.rect.y == 31.0 && d0.rect.w == 189.0 && d0.rect.h == 64.0);
     assert(d0.avatar_alpha == 0.0);
     assert(d1.rect.x == 1472.0 && d1.rect.y == 31.0 && d1.rect.w == 400.0 && d1.rect.h == 64.0);
     assert(d1.avatar_alpha == 1.0 && d1.content_alpha == 1.0);
@@ -200,9 +209,11 @@ static void test_m3_m4_m5_m6_m7_m9_m10_m12_m13_m14(void) {
     assert(sp.shown_id == 3 && approx(sp.alpha, 0.0, 1e-6));
     sp = f10_m4_step(&sw, 110.0, 0);
     assert(sp.shown_id == 3 && approx(sp.alpha, 1.0, 1e-6) && sp.dy == 0.0 && sp.swapping == 0);
-    /* Reduced: dry swap */
+    /* Reduzido: a mesma troca em 60 + 60 ms, sem deslocar */
     f10_m4_trigger(&sw, 4, 1);
-    sp = f10_m4_step(&sw, 0.0, 1);
+    sp = f10_m4_step(&sw, 30.0, 1);
+    assert(sp.shown_id == 3 && approx(sp.alpha, 0.5, 1e-6) && sp.dy == 0.0);
+    sp = f10_m4_step(&sw, 90.0, 1);
     assert(sp.shown_id == 4 && sp.alpha == 1.0 && sp.dy == 0.0);
   }
 
@@ -286,16 +297,31 @@ static void test_m3_m4_m5_m6_m7_m9_m10_m12_m13_m14(void) {
     p3 = f10_m10_step(&sp, 110.0, 0, 1, 0);
     assert(approx(p3.sweep_turns, 0.0, 1e-9) && approx(p3.icon_alpha, 1.0, 1e-9) && p3.done);
     /* Reduced: sinusoidal pulse 0.6..1.0 */
+    /* M10: anel parado nos três marcos da prancha (0, 550 e 1100 ms).
+     * A fase da pulsação nunca vira ângulo ao resolver em modo reduzido. */
     f10_m10_reset(&sp);
-    pr = f10_m10_step(&sp, 275.0, 0, 0, 1); /* sin(pi/2)=1 -> 1.0 */
-    assert(approx(pr.ring_alpha, 1.0, 1e-6));
-    pr = f10_m10_step(&sp, 550.0, 0, 0, 1); /* sin(3pi/2)=-1 -> 0.6 */
+    pr = f10_m10_step(&sp, 0.0, 0, 0, 1);
+    assert(approx(pr.start_turns, 0.0, 1e-9) && approx(pr.ring_alpha, 1.0, 1e-6));
+    pr = f10_m10_step(&sp, 275.0, 0, 0, 1);
+    assert(approx(pr.ring_alpha, 0.8, 1e-6));
+    pr = f10_m10_step(&sp, 275.0, 0, 0, 1);
+    assert(approx(pr.start_turns, 0.0, 1e-9) && approx(pr.ring_alpha, 0.6, 1e-6));
+    pr = f10_m10_step(&sp, 500.0, 1, 0, 1);
     assert(approx(pr.ring_alpha, 0.6, 1e-6));
+    pr = f10_m10_step(&sp, 550.0, 0, 0, 1);
+    assert(approx(pr.ring_alpha, 1.0, 1e-6));
+    (void)f10_m10_step(&sp, 275.0, 0, 0, 1);
+    pr = f10_m10_step(&sp, 60.0, 0, 1, 1);
+    assert(approx(pr.start_turns, 0.0, 1e-9) && approx(pr.icon_alpha, 0.5, 1e-6));
+    assert(approx(pr.ring_alpha, 0.5, 1e-6));
+    pr = f10_m10_step(&sp, 60.0, 0, 1, 1);
+    assert(pr.done && pr.icon_alpha == 1.0 && pr.ring_alpha == 0.0);
   }
 
   /* M12, M13, M14 */
   {
-    double g = 0.0, tlin = 0.0;
+    double g = 0.0;
+    F10ArtFade fade = f10_m14_at(0);
     F10M12Pose p12, p12r;
     g = f10_m12_step(g, 1, 0.12, 0); /* 1 - exp(-3) ~= 0.9502 */
     assert(approx(g, 0.9502, 0.002));
@@ -308,9 +334,20 @@ static void test_m3_m4_m5_m6_m7_m9_m10_m12_m13_m14(void) {
     assert(approx(f10_m13_scale(9.0, 0), 1.0 + 0.04 * (1.0 - exp(-1.0)), 1e-6));
     assert(approx(f10_m13_scale(27.0, 1), 1.0, 1e-9));
 
-    assert(approx(f10_m14_step(&tlin, 1, 160.0, 0), 0.5, 1e-9));
-    assert(approx(f10_m14_step(&tlin, 0, 160.0, 0), 0.0, 1e-9)); /* reversible mid-way */
-    assert(approx(f10_m14_step(&tlin, 1, 60.0, 1), 0.5, 1e-9));  /* reduced 120 ms */
+    /* M14: inverter no quadro 6 usa a opacidade visível como nova origem. */
+    double antes = f10_m14_step(&fade, 1, 100.0, 0);
+    assert(approx(antes, 0.23193359375, 1e-9));
+    assert(approx(f10_m14_step(&fade, 0, 0.0, 0), antes, 1e-9));
+    assert(approx(f10_m14_step(&fade, 0, 2000.0 / 60.0, 0), 0.13, 0.005));
+    assert(f10_m14_step(&fade, 0, 3000.0 / 60.0, 0) == 0.0);
+    assert(approx(f10_m14_step(&fade, 1, 160.0, 0), 0.5, 1e-9));
+    assert(approx(f10_m14_step(&fade, 0, 160.0, 0), 0.0, 1e-9)); /* reversible mid-way */
+    assert(approx(f10_m14_step(&fade, 1, 60.0, 1), 0.5, 1e-9));  /* reduced 120 ms */
+    assert(approx(f10_m14_step(&fade, 1, 0.0, 0), 0.5, 1e-9));
+    assert(approx(f10_m14_step(&fade, 1, 80.0, 0), 0.75, 1e-9));
+    assert(approx(f10_m14_step(&fade, 0, 0.0, 1), 0.75, 1e-9));
+    assert(approx(f10_m14_step(&fade, 0, 30.0, 1), 0.5, 1e-9));
+    assert(f10_m14_step(&fade, 1, 60.0, 1) == 1.0);
   }
 }
 

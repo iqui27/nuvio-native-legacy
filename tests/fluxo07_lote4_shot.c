@@ -1,5 +1,6 @@
 // Fluxo 07 · G-01 a G-13. Apenas fixtures locais, com o seletor de produção.
 #include "fluxo00_shot_common.h"
+#include "fluxo07_shot_texturas.h"
 #include "ajustes.h"
 #include "catalogo.h"
 #include "dados.h"
@@ -50,15 +51,27 @@ static void foco(int slot, int camada, int teclaPin, int digitos) {
 
 static void capturar(const char *nome, const char *chave) {
   char caminho[1024];
-  int raio = 0, prontas = 0;
+  enum { QUADROS = 44 };
+  Uint32 inicio = agora;
+  int raio = 0, prontas = 0, muralPronto = 0, completos = 0;
+  // As 36 capas não garantem os ícones de erro do PIN e de cor salva.
+  // Depois da animação, repetir só o desenho para preservar a pose.
   for (int i = 0; i < 200; i++) {
-    passo(32);
-    if (i >= 34) perfilsel_desenhar(agora);
-    prontas = perfilsel_lote4_teste_mural(&raio);
-    if (i >= 43 && prontas == 36 && raio == (vidro ? NV_BLUR_SURFACE / 2 : 0)) break;
+    if (i < QUADROS) passo(32);
+    else fluxo00_shot_quadro(shot, agora);
+    if (i >= QUADROS - 10) {
+      int antes = txt_pendentes;
+      perfilsel_desenhar(agora);
+      prontas = perfilsel_lote4_teste_mural(&raio);
+      muralPronto = i + 1 >= QUADROS && prontas == 36 && raio == (vidro ? NV_BLUR_SURFACE / 2 : 0);
+      int pendentes = fluxo07_aguardar_texturas(nome);
+      completos = !pendentes && txt_pendentes == antes ? completos + 1 : 0;
+      if (muralPronto && completos >= 2) break;
+    }
     SDL_Delay(4);
   }
-  assert(prontas == 36 && raio == (vidro ? NV_BLUR_SURFACE / 2 : 0));
+  assert(agora - inicio == QUADROS * 32u);
+  assert(muralPronto && completos >= 2);
   assert(!gfx_modal_blur_capturas && !gfx_modal_blur_passadas);
   assert(ajustes_idioma() == 1 && ajustes_vidro() == vidro);
   char *ajustes = dados_ler("ajustes.txt");
@@ -464,6 +477,9 @@ int main(int argc, char **argv) {
 #endif
   catalogo();
   lista();
+  // A primeira lista pede as 36 capas. Cada captura deve durar 44 quadros,
+  // pois o ponto aceso de G-07 depende do relógio acumulado desde G-01.
+  fluxo07_aguardar_texturas("mural");
   perfis_definir_ativo(4);
   assert(prog_gravar_local("tt0000003", 3, 4, 120, 600, 1));
   perfis_definir_ativo(1);

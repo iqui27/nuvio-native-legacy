@@ -196,9 +196,9 @@ static void testB1GeometryProgressAndWatched(void) {
   assert(fabsf(BIB_TL_MINI_H - 84.0f) < 0.5f);
   exibicao = VIS_CARTAZ;
 
-  // B1-03 progress bar rules: 6px, [0,1], omitted if unknown remaining / zero dur / no progress; row height unchanged!
+  // B1-03 progress bar rules: 6px, [0,1], omitted if unknown remaining / zero dur / no progress; the bar asks 16 px more per row
   modo = MODO_ANDAMENTO;
-  assert(fabsf(passoLinha() - 456.0f) < 0.5f); // row pitch unchanged!
+  assert(fabsf(passoLinha() - 472.0f) < 0.5f); // B1-03 (ui9vE, 22/12): 272 -> 744
 
   CatItem ci = {0};
   snprintf(ci.imdb, sizeof ci.imdb, "tt9900001");
@@ -333,6 +333,10 @@ static void testB2FocusRestoreAndModeClocks(void) {
   }
   cat_definir(items, 5);
   reconstruir();
+  // First entry lands on the first title (B1-01); a key press ends that wait.
+  step(16);
+  assert(foco.fileira == gradeIni() && celulaEmFoco() == 0);
+  focoInicialPendente = 0;
   // Focus cell 2 ("tt1000003") via D-pad / update cycle
   foco.fileira = BIB_FIL_GRADE;
   foco.coluna = 2;
@@ -350,18 +354,21 @@ static void testB2FocusRestoreAndModeClocks(void) {
   biblioteca_retomar();
   assert(celulaEmFoco() == 3);
 
-  // Mode transition separate clocks (B0-M1.1): OK on rail keeps focus on rail, entry arms at 60ms
+  // Mode transition separate clocks (B0-M1.1): OK on rail keeps focus on rail, both grids start together (fusion)
   foco.fileira = BIB_FIL_MODO;
   foco.coluna = MODO_ANDAMENTO;
   // Seed vistaAtual so remapear captures transition
   nVistaAtual = 1; vistaModo = MODO_PARAVER; vistaExibicao = VIS_CARTAZ;
   keyPress(SDLK_RETURN);
   assert(modo == MODO_ANDAMENTO && foco.fileira == BIB_FIL_MODO && foco.coluna == MODO_ANDAMENTO);
-  assert(vistaTipo == 1 && modoEntraArmado == 1);
-  step(30);
-  assert(modoEntraArmado == 1); // < 60ms
-  step(40);
-  assert(modoEntraArmado == 0); // triggered at >= 60ms!
+  assert(vistaTipo == 1);
+  // A grade nova entra por cima da que sai: em nenhum instante a area esvazia.
+  for (int q = 0; q < 20; q++) {
+    step(16);
+    float cobre = 1.0f - (1.0f - vistaVelhaA()) * (1.0f - vistaNovaA());
+    assert(cobre > 0.7f);
+  }
+  assert(vistaNovaA() > 0.999f && vistaVelhaA() < 0.001f);
 
   puts("  [ok] B2 focus restore by ID + vizinho06 fallback + B0-M1.1 separate clocks");
 }

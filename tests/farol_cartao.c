@@ -286,6 +286,7 @@ void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio, float cr, flo
 }
 void gfx_veu_css(GfxRect r, int b, float s, float c, float a) { (void)r; (void)b; (void)s; (void)c; (void)a; }
 void menu_avatar(float x, float y, float size, float alpha) { (void)x; (void)y; (void)size; (void)alpha; }
+void menu_avatar_d21(float x, float y, float size, float alpha) { (void)x; (void)y; (void)size; (void)alpha; }
 GLuint gfx_desfocado(GLuint t, const char *k) { (void)t; (void)k; return 0; }
 float gfx_tex_aspect_atual = 0.0f;
 GLuint tex_obter_larg(const char *u, float w) { (void)u; (void)w; return 0; }
@@ -390,6 +391,7 @@ int posplay_evento(const SDL_Event *e) { (void)e; return 0; }
 void posplay_fechar(void) {}
 int posplay_abrir_relacionados(int i) { (void)i; return 0; }
 int pausao_visivel(void) { return 0; }
+float pausao_anim_alfa(void) { return 0.0f; }
 void pausao_fechar(void) {}
 void pausao_dispensar(void) {}
 void pausao_activity(void) {}

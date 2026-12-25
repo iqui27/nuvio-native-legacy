@@ -115,8 +115,39 @@ print('social-scroll-vertical: PASS')
 PY
 
 # Menu: a origem fora da Home bloqueia ações/renderização específicas da Home.
-rg -q 'origemForaHome = deOutraTela;' src/ctxmenu.c
-rg -q 'menuTv\(void\).*!origemForaHome' src/ctxmenu.c
+python3 - <<'PY'
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+s = Path('src/ctxmenu.c').read_text()
+assert re.search(r'\borigemForaHome\s*=\s*deOutraTela\s*;', s)
+menu = re.search(r'static\s+int\s+menuTv\s*\(\s*void\s*\)\s*\{[^{}]*\}', s)
+assert menu, 'definição de menuTv ausente'
+with tempfile.TemporaryDirectory() as directory:
+    test = Path(directory) / 'menu-origem.c'
+    test.write_text('''
+#include <assert.h>
+static int tv, origemForaHome, doPainel, doLista, cartazFixo, doBibCartaz, doItemLista;
+static int layout_tv_ativo(void) { return tv; }
+''' + menu.group() + '''
+int main(void) {
+  tv = 1;
+  assert(menuTv());
+  origemForaHome = 1;
+  assert(!menuTv());
+  origemForaHome = 0;
+  tv = 0;
+  assert(!menuTv());
+  return 0;
+}
+''')
+    exe = Path(directory) / 'menu-origem'
+    subprocess.run(['cc', str(test), '-o', str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+print('ctxmenu-origem: PASS')
+PY
 
 # O teto da TV reserva ações + cromado das duas seções.
 python3 - <<'PY'
@@ -135,8 +166,13 @@ s = Path('src/ctxmenu.c').read_text()
 a = s.index('if (gradeMais) {')
 b = s.index('\n  if (teclaOk(k)) {', a)
 trecho = s[a:b]
-assert 'fil_previa_estilo(filChave, gradeTipo, gradeTam, 1);' in trecho
-assert 'aberto = 0;' in trecho
+assert 'if (teclaOk(k)) gradeSalvar();' in trecho
+grade = s[b:s.index('int prox = gradeFoco;', b)]
+assert 'gradeSalvar();' in grade
+c = s.index('static void gradeSalvar(')
+salvar = s[c:s.index('\n}\n', c)]
+assert 'fil_previa_estilo(filChave, gradeTipo, gradeEscala(), 1);' in salvar
+assert 'aberto = 0;' in salvar
 print('mais-estilos-salva: PASS')
 PY
 

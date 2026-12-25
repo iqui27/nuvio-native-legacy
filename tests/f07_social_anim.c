@@ -41,6 +41,8 @@ const char *i18n(const char *s) { return s; }   // identidade: as frases saem na
 
 static int stubInfantilAtivo, stubDetailAberto, stubDetailIdx, stubPlayerAberto;
 static int stubPinEsperado = 2222, ponteiroHits, recorteProf;
+static GfxRect corpoCriacao;
+static int aneisCriacao;
 static CatItem stubItens[2];
 
 SDL_mutex *SDL_CreateMutex(void) { return (SDL_mutex *)(uintptr_t)1; }
@@ -73,7 +75,12 @@ void ilha_avisar(const char *c, int t, const char *i, const char *x, unsigned m,
 const char *ilha_forte(char *d, size_t n, const char *s) { snprintf(d, n, "%s", s ? s : ""); return d; }
 
 float gfx_tex_aspect_atual;
-void gfx_cor(GfxRect r, float ra, float cr, float cg, float cb, float ca) { (void)r;(void)ra;(void)cr;(void)cg;(void)cb;(void)ca; }
+static int placasTravas, botoesTravas;
+void gfx_cor(GfxRect r, float ra, float cr, float cg, float cb, float ca) {
+  (void)ra; (void)cr; (void)cg; (void)cb;
+  if (r.h == TU_PF_CH && ca > .01f) placasTravas++;
+  if (r.h == TU_BOTAO_H && ca >= .999f) botoesTravas++;
+}
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) { (void)r;(void)n;(void)cr;(void)cg;(void)cb;(void)ca; }
 void gfx_rect(GfxRect r, GLuint t, GfxModo m, float f, float px, float py, float ra, float cr, float cg, float cb, float ca) { (void)r;(void)t;(void)m;(void)f;(void)px;(void)py;(void)ra;(void)cr;(void)cg;(void)cb;(void)ca; }
 void gfx_anel(GfxRect r, float ra, float esp, float cr, float cg, float cb, float ca) { (void)r;(void)ra;(void)esp;(void)cr;(void)cg;(void)cb;(void)ca; }
@@ -100,17 +107,26 @@ int txt_largura(TxtEstilo es, const char *s) { (void)es; return s ? (int)strlen(
 TxtLinha txt_linha(TxtEstilo es, const char *s, int r, int g, int b, int a) { (void)es;(void)r;(void)g;(void)b;(void)a; return (TxtLinha){ .w = txt_largura(es, s), .h = 22 }; }
 TxtLinha txt_linha_corta(TxtEstilo es, const char *s, int r, int g, int b, int a, float max) { (void)es;(void)s;(void)r;(void)g;(void)b;(void)a; return (TxtLinha){ .w = (int)max, .h = 22 }; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l;(void)x;(void)y;(void)a; }
+float gfx_opacidade_grupo = 1.0f;
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l;(void)x;(void)y;(void)r;(void)g;(void)b;(void)a; }
 float txt_bloco_corta(TxtEstilo es, const char *s, int r, int g, int b, float x, float y, float w, float ld, float a, int ml) { (void)es;(void)s;(void)r;(void)g;(void)b;(void)x;(void)y;(void)w;(void)ld;(void)a;(void)ml; return 28.0f; }
 
 void plrui_material(GfxRect r, float ra, int m, float a) { (void)r;(void)ra;(void)m;(void)a; }
-void plrui_linha_foco(GfxRect r, float ra, float a) { (void)r;(void)ra;(void)a; }
+void plrui_linha_foco(GfxRect r, float ra, float a) {
+  (void)r; (void)ra;
+  if (ultTela == TU_CRIAR && a >= .999f) aneisCriacao++;
+}
 float plrui_botao(float x, float y, const char *ro, const char *ic, float fo, float a) { (void)x;(void)y;(void)ro;(void)ic;(void)fo;(void)a; return 160.0f; }
 float plrui_kicker(const char *s, float x, float y, int r, int g, int b, float a) { (void)s;(void)x;(void)y;(void)r;(void)g;(void)b;(void)a; return 20.0f; }
 float plrui_dicas(const char *const *t, const char *const *r, int n, float x, float yc, int ad, float a) { (void)t;(void)r;(void)n;(void)x;(void)yc;(void)ad;(void)a; return 20.0f; }
 void plrui_anel_solto(float cx, float cy, float d, Uint32 ag, float a) { (void)cx;(void)cy;(void)d;(void)ag;(void)a; }
 int plrui_tinta(void) { return 0; }
 
-void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn fo, PonteiroFn at, int a, int b) { (void)x;(void)y;(void)w;(void)h;(void)fo;(void)at;(void)a;(void)b; ponteiroHits++; }
+void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn fo, PonteiroFn at, int a, int b) {
+  (void)b;
+  if (tela == TU_CRIAR && !fo && !at && a == -1) corpoCriacao = (GfxRect){x, y, w, h};
+  ponteiroHits++;
+}
 void ponteiro_alvo_faixa(float x, float y, float w, float h, float y0, float y1, PonteiroFn fo, PonteiroFn at, int a, int b) { (void)x;(void)y;(void)w;(void)h;(void)y0;(void)y1;(void)fo;(void)at;(void)a;(void)b; ponteiroHits++; }
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FALHOU %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
@@ -130,7 +146,8 @@ static const int FPS[3] = { 60, 120, 1000 };
 // ------------------------------------------------------------------ T-04 r3 (puro)
 static void t04_geometria_e_veu(void) {
   GfxRect o = espRect(0.0f), d = espRect(1.0f);
-  CHECK(perto(o.x, 1695.0f, .01f) && perto(o.y, 31.0f, .01f) && perto(o.w, 173.0f, .01f) && perto(o.h, 64.0f, .01f));
+  CHECK(perto(o.x, 1683.0f, .01f) && perto(o.y, 31.0f, .01f) && perto(o.w, 189.0f, .01f) && perto(o.h, 64.0f, .01f));
+  CHECK(perto(o.x + o.w, 1872.0f, .01f));  // UWhIr em JQG5w
   CHECK(perto(d.x, 540.0f, .01f) && perto(d.y, 296.0f, .01f) && perto(d.w, 840.0f, .01f) && perto(d.h, 488.0f, .01f));
   CHECK(perto(espRaio(0.0f), 32.0f, .01f) && perto(espRaio(1.0f), 36.0f, .01f));
   CHECK(NV_C_VEU_PERGUNTA_VIDRO == 0x00000073u && perto(GFX_TOK_A(NV_C_VEU_PERGUNTA_VIDRO), .45f, .005f));   // 45% Vidro
@@ -246,6 +263,60 @@ static void preparar_travas(void) {
   trava_passo("tt0001", 2, 1, 1, 0);
 }
 
+static void t1_criacao(void) {
+  stubItens[1] = stubItens[0];
+  snprintf(stubItens[1].imdb, sizeof stubItens[1].imdb, "tt0002");
+  for (int red = 0; red <= 1; red++) {
+    stubReduzido = anim_politica_reduzida = red;
+    for (int reversao = 0; reversao < 2; reversao++) {
+      CHECK(travaui_abrir(&stubItens[1], 1) && tela == TU_CRIAR && travaui_aberta());
+      CHECK(folhaCriacao.red == red && !folhaCriacao.v && focoAnim[R_PESSOAS][0] == 1.f);
+      aneisCriacao = ponteiroHits = 0;
+      travaui_desenhar(0);
+      CHECK(ponteiroHits > 2 && aneisCriacao == 1 && !recorteProf);
+      float cy = TU_Y + alturaCriacao() * .5f;
+      CHECK(perto(corpoCriacao.w, TU_W * (red ? 1.f : .96f), .001f));
+      CHECK(perto(corpoCriacao.x + corpoCriacao.w * .5f, NV_TELA_W * .5f, .001f));
+      CHECK(perto(corpoCriacao.y + corpoCriacao.h * .5f, cy, .001f));
+      anda(40);
+      CHECK(perto(anim, red ? 1.f / 3.f : f07_curva_expo(.125f), .001f));
+      travaui_desenhar(40);
+      CHECK(perto(corpoCriacao.w, TU_W * (red ? 1.f : .96f + .04f * anim), .001f));
+      CHECK(perto(corpoCriacao.y + corpoCriacao.h * .5f, cy, .001f));
+      if (reversao) {
+        float v = folhaCriacao.v;
+        tecla(SDLK_ESCAPE);
+        CHECK(!travaui_aberta() && !travaui_transicao_ativa() && folhaCriacao.v == v);
+        anda(10);
+        CHECK(folhaCriacao.v > 0.f && folhaCriacao.v < v);
+        v = folhaCriacao.v;
+        CHECK(travaui_abrir(&stubItens[1], 1) && folhaCriacao.v == v && folhaCriacao.dir == 1);
+        anda(10);
+        CHECK(folhaCriacao.v > v);
+        for (int i = 0; i < 4; ++i) anda(90);
+      } else {
+        if (!red) { anda(100); anda(100); }
+        anda(79);
+        CHECK(folhaCriacao.dir == 1);
+        anda(1.01f);
+      }
+      CHECK(folhaCriacao.v == 1.f && !folhaCriacao.dir);
+      tecla(SDLK_ESCAPE);
+      CHECK(!travaui_aberta() && !travaui_transicao_ativa() && !focoAnim[R_PESSOAS][0]);
+      aneisCriacao = ponteiroHits = 0;
+      travaui_desenhar(0);
+      CHECK(!aneisCriacao && !ponteiroHits && !recorteProf);
+      anda(red ? 60 : 90);
+      CHECK(perto(anim, red ? .5f : 1.f - f07_curva_saida(.5f), .001f));
+      anda(red ? 59 : 89);
+      CHECK(folhaCriacao.dir == -1 && anim > 0.f);
+      anda(1.01f);
+      CHECK(!folhaCriacao.v && !anim && !folhaCriacao.dir);
+    }
+  }
+  stubReduzido = anim_politica_reduzida = 0;
+}
+
 static void t04_input_e_fecho(void) {
   int guard;
   stubReduzido = 0;
@@ -315,6 +386,263 @@ static void t04_input_e_fecho(void) {
   CHECK(!travaui_aberta() && vidroFolhaChamadas == 0);
 }
 
+static long long instanteLicenca;
+static long long relogioLicenca(void) { return instanteLicenca; }
+
+static void licencaServidor(int perfil, int pin, const char *de, const char *ep,
+                            const char *criado, const char *resposta) {
+  char json[1024];
+  int n = snprintf(json, sizeof json,
+      "{\"travas\":[{\"id\":\"f07-anim-serie\",\"serie\":\"tt0001\",\"titulo\":\"Severance\","
+      "\"modo\":1,\"pin\":%d,\"membros\":["
+      "{\"pessoa\":\"nuvio:f07-anim:1\",\"estado\":1,\"t\":1,\"e\":1},"
+      "{\"pessoa\":\"nuvio:f07-anim:2\",\"estado\":1,\"t\":1,\"e\":1}],"
+      "\"licencas\":[{\"de\":\"%s\",\"ep\":\"%s\",\"criado\":%s,\"resposta\":%s}]}]}",
+      pin, de, ep, criado, resposta);
+  CHECK(n > 0 && (size_t)n < sizeof json && trava_aplicar_servidor(json, perfil));
+}
+
+static void prazoLicenca(const char *id, const char *eu, const char *outro, TravaPerfil *perfis) {
+  static const char *invalidos[] = {
+    "0", "-1", "-9223372036854775808", "1e300", "null", "1700000000.5", "1700000602"
+  };
+  trava_relogio(relogioLicenca);
+  instanteLicenca = 1700000000;
+  licencaServidor(1, 0, eu, "T1E3", "1700000000", "-1");
+  instanteLicenca += 600;
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  instanteLicenca++;
+  CHECK(!travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  CHECK(travaui_segura("tt0001", 0, 1, 4, NULL, NULL));
+  // Cache de disco e sessão anterior não são confirmação.
+  trava_carregar();
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  licencaServidor(1, 0, eu, "T1E3", "1700000000", "-1");
+  trava_definir_perfis(perfis, 3, 2);
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  trava_definir_perfis(perfis, 3, 1);
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  licencaServidor(2, 0, eu, "T1E3", "1700000000", "-1");
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  licencaServidor(1, 0, outro, "T1E3", "1700000000", "-1");
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  licencaServidor(1, 1, eu, "T1E3", "1700000000", "-1");
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  licencaServidor(1, 1, eu, "T1E3", "1700000000", "1");
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  licencaServidor(1, 0, eu, "T1E3", "1700000000", "0");
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  licencaServidor(1, 0, eu, "T1E3", "1700000000", "null");
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  for (size_t i = 0; i < sizeof invalidos / sizeof invalidos[0]; i++) {
+    licencaServidor(1, 0, eu, "T1E3", invalidos[i], "-1");
+    CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  }
+  // Uma escrita local, mesmo sobre uma pendência já confirmada, não é
+  // autorização. HTTP 4xx também retira a operação sem confirmar o pedido.
+  licencaServidor(1, 0, eu, "T1E3", "1700000000", "-1");
+  CHECK(trava_licenca_pedir(id, 1, 3));
+  instanteLicenca += 601;
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  TravaOp op;
+  CHECK(trava_fila_n() == 1 && trava_fila_ver(0, &op));
+  CHECK(trava_fila_tirar(&op));
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  CHECK(trava_licenca_pedir(id, 1, 3));
+  licencaServidor(1, 0, eu, "T1E3", "1700000000", "-1");
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  trava_fila_feita(trava_fila_n());
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  licencaServidor(1, 0, eu, "T1E3", "1700000000", "-1");
+  CHECK(!travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  trava_relogio(NULL);
+}
+
+static void pinComMembrosAusentes(const char *id, TravaPerfil *perfis) {
+  // A exigência independe da presença do perfil de quem deve dar o PIN.
+  trava_definir_perfis(perfis, 1, 1);
+  CHECK(travaui_abrir_espera_ep(0, 1, 3) && espPedeLicenca && espComPin);
+  anda(100); anda(100);
+  tecla(SDLK_DOWN); tecla(SDLK_RETURN);
+  CHECK(pinEstado == PIN_INDISPONIVEL && pinAlvo == PIN_ALVO_ASSISTIR);
+  for (int i = 0; i < 4; i++) tecla(SDLK_2);
+  CHECK(!pinPos && !travaui_pediu_reproduzir_fora(NULL, NULL, NULL));
+  tecla(SDLK_ESCAPE); tecla(SDLK_DOWN); tecla(SDLK_RETURN);
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  CHECK(confirmarSair && pinEstado == PIN_INDISPONIVEL && pinAlvo == PIN_ALVO_SAIR);
+  tecla(SDLK_ESCAPE); tecla(SDLK_ESCAPE); tecla(SDLK_ESCAPE);
+  anda(100); anda(100);
+  CHECK(!travaui_aberta() && trava_n() == 1 && !trava_fila_n());
+
+  // Política passou a exigir PIN com a mesma tela aberta. Remova o
+  // segundo membro depois de conferir e antes de consumir a resposta.
+  trava_definir_perfis(perfis, 3, 1);
+  CHECK(trava_definir_pin(id, 0));
+  CHECK(travaui_abrir_espera_ep(0, 1, 3) && !espComPin);
+  anda(100); anda(100);
+  CHECK(trava_definir_pin(id, 1));
+  trava_fila_feita(trava_fila_n());
+  tecla(SDLK_DOWN); tecla(SDLK_RETURN);
+  CHECK(pinEstado == PIN_DIGITANDO && pinAlvo == PIN_ALVO_ASSISTIR);
+  for (int i = 0; i < 4; i++) tecla(SDLK_2);
+  CHECK(pinEstado == PIN_CONFERINDO && pinResposta == 1);
+  trava_definir_perfis(perfis, 1, 1);
+  anda(16);
+  CHECK(travaui_aberta() && pinEstado == PIN_INDISPONIVEL && !pinPos);
+  CHECK(!travaui_pediu_reproduzir_fora(NULL, NULL, NULL));
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  tecla(SDLK_ESCAPE);
+  trava_definir_perfis(perfis, 3, 1);
+  tecla(SDLK_DOWN); tecla(SDLK_RETURN); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  CHECK(confirmarSair && pinAlvo == PIN_ALVO_SAIR);
+  for (int i = 0; i < 4; i++) tecla(SDLK_2);
+  CHECK(pinEstado == PIN_CONFERINDO && pinResposta == 1);
+  trava_definir_perfis(perfis, 1, 1);
+  anda(16);
+  CHECK(travaui_aberta() && pinEstado == PIN_INDISPONIVEL && confirmarSair);
+  CHECK(trava_n() == 1 && !trava_fila_n() && !pinDesbloqueado);
+  tecla(SDLK_ESCAPE); tecla(SDLK_ESCAPE); tecla(SDLK_ESCAPE);
+  anda(100); anda(100);
+  trava_definir_perfis(perfis, 3, 1);
+}
+
+// A série do teste passou a ser uma trava confirmada pelo serviço.
+// Execute os marcos de T-04 e as rotas S-32 e S-33 com o mesmo episódio.
+static void t04_espera_confirmada(void) {
+  TravaPerfil perfis[3];
+  char local[TRAVA_ID_MAX];
+  const char *remota = "f07-anim-serie";
+  for (int i = 0; i < 3; i++) perfis[i] = *trava_perfil(i);
+  perfis[1].temPin = 1;
+  trava_definir_perfis(perfis, 3, 1);
+  snprintf(local, sizeof local, "%s", trava_i(0)->id);
+  trava_confirmar(local, remota);
+  CHECK(trava_definir_pin(remota, 1));
+  trava_fila_feita(trava_fila_n());
+  for (int r = 0; r <= 1; r++) {
+    stubReduzido = r;
+    const float m = r ? 60.f : 160.f;
+    // OK pré-M cancelado por Back aos 150 ms (50 ms no reduzido).
+    CHECK(travaui_abrir_espera_ep(0, 1, 3));
+    CHECK(espPedeLicenca && espComPin && !espModoF10 && trava_fila_n() == 0);
+    if (!r) anda(100);
+    anda(43.3f); tecla(SDLK_RETURN);
+    CHECK(esp.temFila && !travaui_foco_espera());
+    anda(6.7f); tecla(SDLK_ESCAPE);
+    CHECK(!esp.temFila && esp.fechando && perto(esp.durF, r ? 120.f : 84.375f, .01f));
+    anda(80); anda(40);
+    CHECK(!esp.vivo && !licPedidaEsp && !travaui_aberta() && !trava_fila_n());
+
+    // A última direção substitui o OK. As recebidas em M e M+1 ficam
+    // atrás dela. Inverter a ordem alteraria a coluna que recebe o PIN.
+    CHECK(travaui_abrir_espera_ep(0, 1, 3));
+    if (!r) anda(100);
+    anda(43.3f); tecla(SDLK_RETURN); tecla(SDLK_DOWN);
+    CHECK(esp.temFila && esp.fila == SDLK_DOWN && !travaui_foco_espera());
+    anda(m - esp.t + .0001f);
+    CHECK(travaui_foco_espera() && esp.temFila && !coluna);
+    tecla(SDLK_LEFT); tecla(SDLK_RIGHT);
+    CHECK(esp.nAposMarco == 2 && !coluna);
+    anda(16.7f);
+    CHECK(!esp.temFila && !esp.nAposMarco && coluna == 1 && !licPedidaEsp);
+    tecla(SDLK_RETURN);
+    CHECK(travaui_pin_ativo() && !travaui_cobre_ilha() && pinTecla == 4);
+    tecla(SDLK_DOWN); tecla(SDLK_DOWN);
+    CHECK(pinTecla == 10);
+    tecla(SDLK_RETURN);
+    CHECK(pinPos == 1 && pinDigitado[0] == '0');
+    tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+    CHECK(pinTecla == 11 && !pinPos && !pinDigitado[0]);
+    tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_LEFT);
+    CHECK(pinTecla == 4);
+    for (int i = 0; i < 4; i++) tecla(SDLK_RETURN);
+    anda(16.7f);
+    CHECK(pinEstado == PIN_ERRADO && pinPos == 4 && !travaui_pediu_reproduzir_fora(NULL, NULL, NULL));
+    tecla(SDLK_ESCAPE);
+    CHECK(!travaui_pin_ativo() && coluna == 1 && travaui_cobre_ilha());
+    CHECK(!pinPos && !pinDigitado[0]);
+    // Um OK mantido não digita no teclado que acabou de abrir. O toque
+    // fora tem a mesma limpeza de dígitos de Back.
+    tecla(SDLK_RETURN);
+    SDL_Event repetida = {0};
+    repetida.type = SDL_KEYDOWN;
+    repetida.key.keysym.sym = SDLK_RETURN;
+    repetida.key.repeat = 1;
+    travaui_evento(&repetida);
+    CHECK(travaui_pin_ativo() && pinPos == 0);
+    ptrAtivarPin(4, 0);
+    CHECK(pinPos == 1 && pinDigitado[0] == '5');
+    ptrFechar(0, 0);
+    CHECK(!travaui_pin_ativo() && !pinPos && !pinDigitado[0] && coluna == 1);
+    // A saída só pode ser confirmada em S-32, com PIN quando configurado.
+    tecla(SDLK_DOWN); tecla(SDLK_RETURN);
+    CHECK(confirmarSair && !coluna && !travaui_cobre_ilha() && !travaui_pin_ativo());
+    tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+    CHECK(travaui_pin_ativo() && pinAlvo == PIN_ALVO_SAIR);
+    tecla(SDLK_ESCAPE);
+    CHECK(!travaui_pin_ativo() && confirmarSair);
+    tecla(SDLK_ESCAPE);
+    CHECK(!confirmarSair && coluna == 2 && !trava_fila_n());
+    tecla(SDLK_ESCAPE);
+    anda(90); anda(90);
+    CHECK(!esp.vivo && !travaui_aberta() && trava_n() == 1);
+
+    // OK pré-M seguido de outro OK em M. A ação tem só uma execução e
+    // o fecho começa exatamente no instante da execução em M+1.
+    CHECK(travaui_abrir_espera_ep(0, 1, 3));
+    if (!r) anda(100);
+    anda(43.3f); tecla(SDLK_RETURN); anda(m - esp.t + .0001f); tecla(SDLK_RETURN);
+    CHECK(esp.temFila && esp.nAposMarco == 1 && !licPedidaEsp);
+    anda(16.7f);
+    CHECK(licPedidaEsp && !esp.temFila && !esp.nAposMarco && esp.fantasma);
+    CHECK(perto(esp.t, m + 16.7f, .01f) && perto(esp.durF, r ? 120.f : 99.394f, .01f));
+    CHECK(esp.tf == 0 && travaui_foco_espera() && travaui_cobre_ilha());
+    anda(esp.durF / 2.f + .001f);
+    CHECK(!travaui_foco_espera() && travaui_transicao_ativa());
+    tecla(SDLK_RETURN); anda(esp.durF / 2.f);
+    CHECK(!travaui_transicao_ativa() && !travaui_cobre_ilha() && !travaui_pin_ativo());
+    CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  }
+  stubReduzido = 0;
+  pinComMembrosAusentes(remota, perfis);
+  // Uma autorização em outra identidade ou episódio não vale. Resposta
+  // ainda na fila e PIN da trava são barreiras independentes.
+  char eu[TRAVA_PESSOA_MAX], outro[TRAVA_PESSOA_MAX];
+  trava_pessoa_do_perfil(1, eu, sizeof eu);
+  trava_pessoa_do_perfil(2, outro, sizeof outro);
+  CHECK(trava_licenca_pedir(remota, 1, 3));
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  CHECK(trava_licenca_responder(remota, eu, "T1E3", 1));
+  trava_fila_feita(trava_fila_n());
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  CHECK(trava_definir_pin(remota, 0));
+  CHECK(trava_licenca_responder(remota, eu, "T1E3", 0));
+  CHECK(trava_licenca_responder(remota, outro, "T1E3", 1));
+  CHECK(trava_licenca_responder(remota, eu, "T1E4", 1));
+  trava_fila_feita(trava_fila_n());
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  CHECK(trava_licenca_responder(remota, eu, "T1E3", 1));
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  trava_fila_feita(trava_fila_n());
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  prazoLicenca(remota, eu, outro, perfis);
+  licencaServidor(1, 0, eu, "T1E3", "1700000000", "1");
+  CHECK(!travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  CHECK(travaui_segura("tt0001", 0, 1, 5, NULL, NULL));
+  stubInfantilAtivo = 1;
+  CHECK(travaui_segura("tt0001", 0, 1, 3, NULL, NULL));
+  stubInfantilAtivo = 0;
+  CHECK(travaui_abrir_espera_ep(0, 1, 5));
+  anda(100); tecla(SDLK_RETURN);
+  CHECK(esp.temFila && !esp.mFeito);
+  trava_definir_perfis(perfis, 3, 2);
+  anda(80);
+  CHECK(!travaui_aberta() && !esp.vivo && !esp.temFila && !travaui_cobre_ilha());
+  CHECK(!travaui_pediu_reproduzir_fora(NULL, NULL, NULL));
+  trava_definir_perfis(perfis, 3, 1);
+  anda(0);
+}
+
 // ------------------------------------------------------------------ rolagem mola2 (travaui)
 static float rolar_travaui(int fps, float ms, float alvo) {
   int n = (int)(ms * (float)fps / 1000.0f + .5f), i;
@@ -337,6 +665,16 @@ static void scroll_travaui(void) {
   travaui_perfil_entrar();
   travaui_perfil_desenhar(96.0f, 60.0f, 1728.0f, 972.0f, 1.0f);   // define a janela (848 px)
   CHECK(pViewH > 800.0f && perfilMaxScroll(8) > 100.0f);
+  int alvos = ponteiroHits;
+  float janela = pViewH;
+  travaui_perfil_desenhar_saida(96.f, 60.f, 1728.f, 600.f, .8f);
+  CHECK(!recorteProf && ponteiroHits == alvos && pViewH == janela);
+  stubReduzido = 1;
+  placasTravas = 0;
+  travaui_perfil_desenhar(96.f, 60.f, 1728.f, 972.f, 0.f);
+  CHECK(placasTravas == 1 && !recorteProf && ponteiroHits == alvos);
+  travaui_perfil_desenhar_saida(96.f, 60.f, 1728.f, 972.f, 1.f);
+  CHECK(placasTravas == 1 && !recorteProf && ponteiroHits == alvos);
   stubReduzido = 0; anim_politica_reduzida = 0;
   { float ref = rolar_travaui(60, 500.0f, 200.0f);
     for (f = 0; f < 3; f++) {
@@ -357,6 +695,14 @@ static void scroll_travaui(void) {
   CHECK(pScroll == 0.0f && pScrollV == 0.0f);
   trava_definir_perfis(NULL, 0, 1);
   trava_esquecer();
+  stubReduzido = 1;
+  travaui_perfil_entrar();
+  botoesTravas = 0;
+  travaui_perfil_desenhar(96.f, 60.f, 1728.f, 972.f, 0.f);
+  CHECK(pFoco == -1 && botoesTravas == 1);
+  travaui_perfil_desenhar_saida(96.f, 60.f, 1728.f, 972.f, 1.f);
+  CHECK(botoesTravas == 1);
+  stubReduzido = 0;
 }
 
 // ------------------------------------------------------------------ companionui (T8 + scroll)
@@ -452,7 +798,9 @@ int main(void) {
   t04_abrir();
   t04_fechar();
   preparar_travas();
+  t1_criacao();
   t04_input_e_fecho();
+  t04_espera_confirmada();
   scroll_travaui();
   companion_t8();
   grupo_prog();

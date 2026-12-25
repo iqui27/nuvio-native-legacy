@@ -29,6 +29,12 @@ const char *sessao_usuario(void) { return ""; }
 int sessao_logada(void) { return 0; }
 int sync_estado(void) { return 2; }
 int sync_empurrar_credencial(const char *p, const char *j) { (void)p; (void)j; return 0; }
+// This fixture has no saved titles to migrate when the room refresh succeeds.
+int ilhasalvar_remoto_reassinar_hashes(int perfil, int destino,
+                                      const char antigaHex[65], const char novaHex[65]) {
+  (void)perfil; (void)destino; (void)antigaHex; (void)novaHex;
+  return 0;
+}
 void desc_repetir(void) {}
 const char *idioma_mes_data(int m, const char *s) { (void)m; return s; }
 char *dados_ler(const char *n) {

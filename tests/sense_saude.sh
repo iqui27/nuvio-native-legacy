@@ -65,7 +65,7 @@ cc "${flags[@]}" "${link_flags[@]}" \
   tests/sense_saude_addons.c \
   src/sensesaude.c src/addonstats.c src/farolacao_addon.c \
   src/addonmodo.c src/js.c src/jsw.c src/watchstate.c src/fontefalha.c \
-  src/idcanal.c src/linguas.c src/legextras.c src/farolanel.c \
+  src/idcanal.c src/linguas.c src/legextras.c src/addonevent.c \
   -lm -o "$work/sense-saude-addons"
 NUVIO_DADOS="$work/dados" "$work/sense-saude-addons"
 

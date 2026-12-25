@@ -69,3 +69,6 @@ RUN [ "$(command -v pkg-config)" = /usr/bin/pkg-config ] \
     && rm -rf /tmp/pc-check
 
 WORKDIR /work
+
+COPY pulse-sdk.sh /tmp/nuvio-pulse-sdk.sh
+RUN sh /tmp/nuvio-pulse-sdk.sh armel

@@ -30,9 +30,12 @@ static inline double f10_unit(double x) {
 
 static inline F10Frame f10_open(double ms, int reduced) {
   double t = f10_unit(ms / (reduced ? (double)F10_FADE : (double)F10_OPEN));
-  double g = (reduced || t >= 1.0) ? t : 1.0 - exp2(-10.0 * t);
+  /* Quartica: chega cedo sem o arranque da exponencial, que cobria a tela em
+   * dois quadros. O corpo aceita tecla a partir da metade, no mesmo quadro 7. */
+  double u = 1.0 - t;
+  double g = (reduced || t >= 1.0) ? t : 1.0 - u * u * u * u;
   double a = reduced ? g : f10_unit((g - 0.6) / 0.4);
-  int ready = a >= (reduced ? 0.5 : 0.8);
+  int ready = a >= 0.5;
   return (F10Frame){ g, a, ready, ready };
 }
 
@@ -41,7 +44,8 @@ static inline F10Frame f10_close(double ms, double start, int reduced) {
   start = f10_unit(start);
   double duration = (start == 0.0) ? 0.0 : (reduced ? (double)F10_FADE : (double)F10_CLOSE * start);
   double t = (duration > 0.0) ? f10_unit(ms / duration) : 1.0;
-  double g = start * (1.0 - (reduced ? t : t * t * t));
+  /* Sai e chega macio: o cubo soltava um terco da caixa no ultimo quadro. */
+  double g = start * (1.0 - (reduced ? t : t * t * (3.0 - 2.0 * t)));
   return (F10Frame){ g, reduced ? g : f10_unit((g - 0.6) / 0.4), g <= start * 0.5, t >= 1.0 };
 }
 
@@ -126,7 +130,7 @@ typedef struct {
   double h;
 } F10Rect;
 
-static inline F10Rect f10_rect_island_rest(void)    { return (F10Rect){ 1699.0,  31.0,  173.0,   64.0 }; }
+static inline F10Rect f10_rect_island_rest(void)    { return (F10Rect){ 1683.0,  31.0,  189.0,   64.0 }; }
 static inline F10Rect f10_rect_lobby(void)          { return (F10Rect){ 1112.0,  31.0,  760.0,  497.0 }; }
 static inline F10Rect f10_rect_ajustes(void)        { return (F10Rect){ 1232.0,  31.0,  640.0,  488.0 }; }
 static inline F10Rect f10_rect_painel(void)         { return (F10Rect){ 1112.0,  31.0,  760.0,  842.0 }; }
@@ -141,7 +145,7 @@ static inline F10Rect f10_rect_regua(int infantil) {
   return infantil ? (F10Rect){ 1200.0, 31.0, 672.0, 80.0 }
                   : (F10Rect){  672.0, 31.0, 1200.0, 80.0 };
 }
-static inline F10Rect f10_rect_detalhe_capsula(void){ return (F10Rect){ 1743.0,  32.0,  113.0,   60.0 }; }
+static inline F10Rect f10_rect_detalhe_capsula(void){ return (F10Rect){ 1683.0,  31.0,  189.0,   64.0 }; }
 static inline F10Rect f10_rect_t39_aviso(void)      { return (F10Rect){ 1472.0,  31.0,  400.0,   64.0 }; }
 
 /* ---- Curvas puras compartilhadas ----------------------------------------- */
@@ -182,11 +186,12 @@ typedef struct {
   double start_g;
   uint64_t t0;
   F10Frame last;
+  int reduced;   /* politica da ultima avaliacao, para reabrir do ponto certo */
 } F10Surface;
 
 static inline void f10_surf_reset(F10Surface *s) {
   if (!s) return;
-  *s = (F10Surface){ 0, 0, 0.0, 0u, { 0.0, 0.0, 0, 1 } };
+  *s = (F10Surface){ 0, 0, 0.0, 0u, { 0.0, 0.0, 0, 1 }, 0 };
 }
 
 static inline F10Frame f10_surf_eval(F10Surface *s, uint64_t now, int reduced) {
@@ -195,6 +200,7 @@ static inline F10Frame f10_surf_eval(F10Surface *s, uint64_t now, int reduced) {
   if (!s || !s->active) {
     return (F10Frame){ 0.0, 0.0, 1, 1 };
   }
+  s->reduced = reduced;
   ms = (now >= s->t0) ? (double)(now - s->t0) : 0.0;
   if (s->open) {
     fr = f10_open(ms, reduced);
@@ -209,13 +215,19 @@ static inline F10Frame f10_surf_eval(F10Surface *s, uint64_t now, int reduced) {
   return fr;
 }
 
+/* Reabrir no meio do fechamento continua do tamanho que esta na tela. */
 static inline void f10_surf_open(F10Surface *s, uint64_t now) {
+  double g, ms = 0.0;
   if (!s) return;
+  if (s->active && !s->open) {
+    g = f10_surf_eval(s, now, s->reduced).g;
+    ms = s->reduced ? g * (double)F10_FADE : (1.0 - sqrt(sqrt(1.0 - f10_unit(g)))) * (double)F10_OPEN;
+  }
   s->active = 1;
   s->open = 1;
   s->start_g = 1.0;
-  s->t0 = now;
-  s->last = f10_open(0.0, 0);
+  s->t0 = now - (uint64_t)fmin(ms, (double)now);
+  s->last = f10_open(ms, s->reduced);
 }
 
 /* Reversao continua (ex.: Back em q4): parte exatamente de g atual sem salto. */
@@ -348,15 +360,14 @@ static inline void f10_m4_init(F10SwapAnim *s, int initial_id) {
   *s = (F10SwapAnim){ 0, 0.0, initial_id, initial_id };
 }
 
+/* Movimento reduzido: a mesma troca em 60 + 60 ms, sem deslocar a linha. */
+static inline double f10_m4_half(int reduced) {
+  return reduced ? (double)F10_FADE * 0.5 : (double)F10_M4_HALF_MS;
+}
+
 static inline void f10_m4_trigger(F10SwapAnim *s, int new_id, int reduced) {
+  const double half = f10_m4_half(reduced);
   if (!s) return;
-  if (reduced) {
-    s->phase = 0;
-    s->elapsed = 0.0;
-    s->cur_id = new_id;
-    s->next_id = new_id;
-    return;
-  }
   if (s->phase == 0) {
     if (new_id != s->cur_id) {
       s->phase = 1;
@@ -368,48 +379,43 @@ static inline void f10_m4_trigger(F10SwapAnim *s, int new_id, int reduced) {
     s->next_id = new_id;
   } else {
     if (new_id != s->cur_id) {
-      double u = f10_unit(s->elapsed / (double)F10_M4_HALF_MS);
+      double u = f10_unit(s->elapsed / half);
       s->phase = 1;
-      s->elapsed = (1.0 - u) * (double)F10_M4_HALF_MS;
+      s->elapsed = (1.0 - u) * half;
       s->next_id = new_id;
     }
   }
 }
 
 static inline F10SwapPose f10_m4_step(F10SwapAnim *s, double dt_ms, int reduced) {
+  const double half = f10_m4_half(reduced), shift = reduced ? 0.0 : F10_M4_SHIFT_DY;
   if (!s) return (F10SwapPose){ 0, 1.0, 0.0, 0 };
-  if (reduced) {
-    s->phase = 0;
-    s->elapsed = 0.0;
-    s->cur_id = s->next_id;
-    return (F10SwapPose){ s->cur_id, 1.0, 0.0, 0 };
-  }
   if (dt_ms < 0.0) dt_ms = 0.0;
   if (s->phase == 1) {
     s->elapsed += dt_ms;
-    if (s->elapsed >= (double)F10_M4_HALF_MS) {
-      s->elapsed -= (double)F10_M4_HALF_MS;
+    if (s->elapsed >= half) {
+      s->elapsed -= half;
       s->cur_id = s->next_id;
       s->phase = 2;
-      if (s->elapsed >= (double)F10_M4_HALF_MS) {
+      if (s->elapsed >= half) {
         s->elapsed = 0.0;
         s->phase = 0;
       }
     }
   } else if (s->phase == 2) {
     s->elapsed += dt_ms;
-    if (s->elapsed >= (double)F10_M4_HALF_MS) {
+    if (s->elapsed >= half) {
       s->elapsed = 0.0;
       s->phase = 0;
     }
   }
   if (s->phase == 1) {
-    double u = f10_smoothstep(s->elapsed / (double)F10_M4_HALF_MS);
-    return (F10SwapPose){ s->cur_id, 1.0 - u, -F10_M4_SHIFT_DY * u, 1 };
+    double u = f10_smoothstep(s->elapsed / half);
+    return (F10SwapPose){ s->cur_id, 1.0 - u, -shift * u, 1 };
   }
   if (s->phase == 2) {
-    double u = f10_smoothstep(s->elapsed / (double)F10_M4_HALF_MS);
-    return (F10SwapPose){ s->cur_id, u, F10_M4_SHIFT_DY * (1.0 - u), 1 };
+    double u = f10_smoothstep(s->elapsed / half);
+    return (F10SwapPose){ s->cur_id, u, shift * (1.0 - u), 1 };
   }
   return (F10SwapPose){ s->cur_id, 1.0, 0.0, 0 };
 }
@@ -615,6 +621,11 @@ static inline void f10_m10_reset(F10Spinner *sp) {
   *sp = (F10Spinner){ 0.0, 0, 0, 0.0, 0.0 };
 }
 
+/* Quem ja estava pronto quando a tela abriu nao anima a chegada do selo. */
+static inline void f10_m10_assentar(F10Spinner *sp) {
+  if (sp) *sp = (F10Spinner){ 0.0, 0, 1, (double)F10_M10_RESOLVE_MS, 0.0 };
+}
+
 static inline F10SpinnerPose f10_m10_step(F10Spinner *sp, double dt_ms,
                                           int frozen, int resolved, int reduced) {
   if (!sp) return (F10SpinnerPose){ 0.0, 0.0, 0.0, 0.0, 1 };
@@ -635,7 +646,7 @@ static inline F10SpinnerPose f10_m10_step(F10Spinner *sp, double dt_ms,
     if (reduced) {
       double u = f10_unit(sp->resolve_ms / (double)F10_FADE);
       return (F10SpinnerPose){
-        sp->resolve_start_phase, F10_M10_ARC_TURNS, 1.0 - u, u,
+        0.0, F10_M10_ARC_TURNS, 1.0 - u, u,
         sp->resolve_ms >= (double)F10_FADE
       };
     }
@@ -657,7 +668,7 @@ static inline F10SpinnerPose f10_m10_step(F10Spinner *sp, double dt_ms,
     if (sp->phase < 0.0) sp->phase += 1.0;
   }
   if (reduced) {
-    double pulse = 0.8 + 0.2 * sin(2.0 * F10_PI * sp->phase);
+    double pulse = 0.8 + 0.2 * cos(2.0 * F10_PI * sp->phase);
     return (F10SpinnerPose){ 0.0, F10_M10_ARC_TURNS, pulse, 0.0, 0 };
   }
   return (F10SpinnerPose){ sp->phase, F10_M10_ARC_TURNS, 1.0, 0.0, 0 };
@@ -696,14 +707,37 @@ static inline double f10_m13_scale(double elapsed_s, int reduced) {
 }
 
 /* ---- M14: Interruptor Arte no Solido (320 ms anim_suave, red. 120 ms) ---- */
-static inline double f10_m14_step(double *t_lin, int target_on, double dt_ms, int reduced) {
-  double dur = reduced ? (double)F10_FADE : (double)F10_M14_MS;
-  double cur = t_lin ? *t_lin : 0.0;
-  double step = (dt_ms > 0.0 && dur > 0.0) ? (dt_ms / dur) : 0.0;
-  if (target_on) cur = fmin(1.0, cur + step);
-  else cur = fmax(0.0, cur - step);
-  if (t_lin) *t_lin = cur;
-  return reduced ? cur : f10_smoothstep(cur);
+typedef struct {
+  double alpha, from, elapsed_ms;
+  int target_on, reduced;
+} F10ArtFade;
+
+static inline F10ArtFade f10_m14_at(int on) {
+  double a = on ? 1.0 : 0.0;
+  return (F10ArtFade){ a, a, 0.0, !!on, 0 };
+}
+
+static inline double f10_m14_step(F10ArtFade *fade, int target_on, double dt_ms, int reduced) {
+  double target = target_on ? 1.0 : 0.0;
+  double duration, t;
+  if (!fade) return target;
+  /* Um novo OK parte do alfa visível. Só percorre a fração que falta. */
+  if (fade->target_on != !!target_on || fade->reduced != !!reduced) {
+    fade->from = fade->alpha;
+    fade->elapsed_ms = 0.0;
+    fade->target_on = !!target_on;
+    fade->reduced = !!reduced;
+  }
+  if (fade->alpha == target) return target;
+  duration = fabs(target - fade->from) * (reduced ? F10_FADE : F10_M14_MS);
+  if (dt_ms > 0.0) fade->elapsed_ms += dt_ms;
+  if (fade->elapsed_ms >= duration) {
+    fade->alpha = target;
+  } else {
+    t = fade->elapsed_ms / duration;
+    fade->alpha = f10_lerp(fade->from, target, reduced ? t : f10_smoothstep(t));
+  }
+  return fade->alpha;
 }
 
 /* ---- M15: D-01 T39 capsula do Detalhe -> aviso Sala descartada ----------- */

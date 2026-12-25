@@ -30,6 +30,20 @@ nv_wrangler_bin() {
   return 1
 }
 
+# Juntos também tem uma instalação própria, validada com o lockfile do Worker.
+# Não usar 4.147.0 do cache global, nem substituir uma escolha explícita.
+nv_juntos_wrangler_bin() {
+  local bin="$PWD/servidor/juntos/node_modules/.bin/wrangler" versao
+  if [ -z "${NUVIO_WRANGLER:-}" ] && [ -z "${NUVIO_WRANGLER_VERSION:-}" ] && [ -x "$bin" ]; then
+    versao=$(python3 -c 'import json; print(json.load(open("servidor/juntos/package-lock.json"))["packages"]["node_modules/wrangler"]["version"])' 2>/dev/null) || versao=""
+    if [ "$versao" = 4.147.0 ] && NUVIO_WRANGLER_VERSION="$versao" nv_wrangler_ok "$bin"; then
+      printf '%s\n' "$bin"
+      return 0
+    fi
+  fi
+  nv_wrangler_bin
+}
+
 # Isolated process env for every wrangler invocation. Arg1 = scratch dir the
 # caller owns (mktemp -d). HOME/XDG/TMPDIR and every Wrangler/Miniflare cache
 # point inside it. Default network fetches are OFF: WRANGLER_HIDE_BANNER skips
@@ -104,7 +118,7 @@ nv_juntos_test_config() {
 # against someone else's server. On failure the whole owned tree is stopped
 # and dev.log goes to stderr.
 nv_dev_start() {
-  local cfg="$1" w="$2" health="$3" i
+  local cfg="$1" w="$2" health="$3" i deadline
   shift 3
   NV_DEV_PID=""
   [ -x "${NV_W:-}" ] || { echo "NV_W unset" >&2; return 1; }
@@ -118,9 +132,12 @@ nv_dev_start() {
     --port "$NV_DEV_PORT" --ip 127.0.0.1 --persist-to "$w/persist" "$@" \
     > "$w/dev.log" 2>&1 &
   NV_DEV_PID=$!
-  for i in $(seq 1 160); do
+  # O primeiro carregamento em disco externo pode levar mais de 40 s.
+  # Esse prazo cobre apenas a inicialização, antes das medições do teste.
+  deadline=$((SECONDS + 120))
+  while [ "$SECONDS" -lt "$deadline" ]; do
     kill -0 "$NV_DEV_PID" 2>/dev/null || break
-    if grep -q "Ready on http://127.0.0.1:$NV_DEV_PORT" "$w/dev.log" 2>/dev/null \
+    if grep -Fq "Ready on http://127.0.0.1:$NV_DEV_PORT" "$w/dev.log" 2>/dev/null \
        && curl -sf -m 2 "http://127.0.0.1:$NV_DEV_PORT$health" >/dev/null 2>&1; then
       kill -0 "$NV_DEV_PID" 2>/dev/null && return 0
     fi

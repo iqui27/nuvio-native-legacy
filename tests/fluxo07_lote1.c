@@ -274,10 +274,17 @@ void gfx_sem_girar(void) {}
 void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; gRecorteAtivo = 1; }
 void gfx_sem_recorte(void) { gRecorteAtivo = 0; }
 
-GLuint tex_obter_larg(const char *caminho, float largLayout) { (void)caminho; (void)largLayout; return 1u; }
+static char cartazLongo[NV_ARTE_URL_MAX];
+static int recebeuCartazInteiro;
+GLuint tex_obter_larg(const char *caminho, float largLayout) {
+  (void)largLayout;
+  if (caminho && cartazLongo[0] && !strcmp(caminho, cartazLongo)) recebeuCartazInteiro = 1;
+  return 1u;
+}
 float tex_aspecto(const char *caminho) { (void)caminho; return 0.67f; }
 
 TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return TXT_G21B; }
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return TXT_G21B; }
 TxtFamilia txt_fonte_interface(void) { return TXT_FAMILIA_INTER; }
 int txt_largura_familia(TxtEstilo estilo, const char *s, TxtFamilia familia) {
   (void)estilo; (void)familia; return s ? (int)strlen(s) * 10 : 0;
@@ -305,6 +312,9 @@ TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g, in
   (void)maxW; return txt_linha_bruta(estilo, s, r, g, b, a);
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float alpha) {
+  (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)alpha;
+}
 
 void plrui_limpar_sep(char *s) { (void)s; }
 void plrui_material_plano(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }
@@ -314,6 +324,27 @@ void plrui_material_s(GfxRect r, float raioPx, int modal, float a, int semSombra
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) {
   (void)ox; (void)oy; (void)s; (void)dx; (void)dy;
 }
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
+                        int n, const float *pos, const unsigned *cor) {
+  (void)r; (void)cx; (void)cy; (void)rx; (void)ry; (void)n; (void)pos; (void)cor;
+}
+int gfx_foco_placa(GfxRect r, float raio, float foco, float a) {
+  (void)r; (void)raio;
+  if (foco > .01f && a > 0.f) gFocoPintado++;
+  return 1;
+}
+int gfx_efeitos_minimos(void) { return 0; }
+int gfx_mini_alvo(GfxMini *m, int w, int h) { (void)m; (void)w; (void)h; return 0; }
+int gfx_mini_ativo(void) { return 0; }
+void gfx_mini_comecar(GfxMini *m, float x, float y, float e) { (void)m; (void)x; (void)y; (void)e; }
+void gfx_mini_terminar(void) {}
+void gfx_mini_liberar(GfxMini *m) { (void)m; }
+void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raio, float a) {
+  (void)m; (void)r; (void)raio; (void)a;
+}
+GLuint gfx_modal_blur_obter(void) { return 0; }
+void diarioui_t01_reter(int reter) { (void)reter; }
+void diarioui_desenhar_conteudo(float alfa) { (void)alfa; }
 void gfx_sem_transformar(void) {}
 int gfx_transformado(void) { return 0; }
 void plrui_linha_foco(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; gFocoPintado++; }
@@ -464,12 +495,18 @@ static void testeItem61T9CacheEMapa(void) {
   diario_perfil_dados_mes(0, 2026, 10, &d10, epAgora);
   snprintf(d10.destaques[0].id, sizeof d10.destaques[0].id, "tt10");
   snprintf(d10.destaques[0].titulo, sizeof d10.destaques[0].titulo, "Arrival");
+  // O destaque sem backdrop deve entregar a URL inteira do cartaz à textura.
+  memset(cartazLongo, 'a', sizeof cartazLongo - 1);
+  memcpy(cartazLongo, "https://img/", sizeof "https://img/" - 1);
+  d10.destaques[0].backdrop[0] = 0;
+  snprintf(d10.destaques[0].poster, sizeof d10.destaques[0].poster, "%s", cartazLongo);
   d10.nDestaques = 1;
   perfil_definir_dados(&d10);
   limparQuadro();
   perfil_atualizar(0.05f, 1000u);
   perfil_desenhar(1000u);
   assert(contemTexto("recomendações"));
+  assert(recebeuCartazInteiro);
 
   gRecAtivo = 0;
   limparQuadro();

@@ -25,6 +25,8 @@ float gfx_tex_aspect_atual = 0.0f;
 float gfx_hdr_ui = 1.0f;
 float gfx_card_forcar_cover_atual = 0.0f;
 int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada;
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
 
 static int s_vidro = 1;
 static int s_reduzido = 0;
@@ -245,6 +247,9 @@ void gfx_arco(GfxRect r, float esp, float ini, float frac, float cr, float cg, f
   s_lastArcoRect = r;
   s_lastArcoFrac = frac;
 }
+int layout_modo_mobile(void) { return 0; }
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) {}
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) {
   (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -285,6 +290,7 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   return txt_linha(e, s, r, g, b, a);
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; }
 int txt_largura(TxtEstilo e, const char *s) { (void)e; return s ? (int)strlen(s) * 10 : 0; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b,
                       float x, float y, float w, float entrelinha, float a, int maxLinhas) {
@@ -528,6 +534,25 @@ static void test_kids_p20_p21_and_chat_m7(void) {
   f10_player_atualizar(&ctx, &s_motor, 3000u, 0.016f);
   f10_player_desenhar(&ctx, &s_motor, 3000u);
   assert(ui_has_text("Chat desligado · perfil infantil"));
+
+  /* P-04: a mesma mensagem não deve aparecer ao mesmo tempo na Ilha e no chat. */
+  setup_room(0, 1);
+  init_ctx(&ctx);
+  f10_player_on_evento(&ctx, &s_motor, &evChat, 1000u);
+  f10_player_atualizar(&ctx, &s_motor, 1400u, 0.016f);
+  assert(ctx.ilhaAvisoAtual == F10_AVISO_MSG && ctx.chatHistN == 1);
+  ui_reset_spies();
+  f10_player_desenhar(&ctx, &s_motor, 1400u);
+  assert(ui_has_text("Rafa · Oi pessoal"));
+  for (int i = 0; i < s_nTexts; i++) assert(strcmp(s_texts[i], "Oi pessoal") != 0);
+
+  /* Ao abrir a régua, a Ilha recolhe e M7 volta a exibir a mensagem. */
+  f10_player_abrir_regua(&ctx, 1450u);
+  f10_player_atualizar(&ctx, &s_motor, 1800u, 0.016f);
+  ui_reset_spies();
+  f10_player_desenhar(&ctx, &s_motor, 1800u);
+  assert(ui_has_text("Oi pessoal") && ui_has_text("pelo celular"));
+  assert(ctx.chatHistN == 1);
 
   /* Modo adulto: M7 chat (y=131 fechada, y=147 aberta, x+24, 52px, 4a linha expulsa mais antiga) */
   setup_room(0, 1);
@@ -916,6 +941,8 @@ int legsync_offset_ms(int m) { return m; }
 double legsync_posicao(double p) { return p; }
 void legtemp_zerar(LegTemp *t) { (void)t; }
 void menu_avatar(float x, float y, float s, float a) { (void)x; (void)y; (void)s; (void)a; }
+void menu_avatar_d21(float x, float y, float s, float a) { (void)x; (void)y; (void)s; (void)a; }
+int layout_modo_mobile(void) { return 0; }
 int modal21_p5_abrir(Modal21P5 *m, int f, GfxRect o, float ro, GfxRect d, float rd, int oc, int ok, int r) {
   (void)f; (void)o; (void)ro; (void)oc; (void)ok; (void)r;
   m->estado = M21_ABERTO;
@@ -942,7 +969,8 @@ void perdifio_cancelar(void) {}
 unsigned perdifio_pedir(const char *c, char *b) { (void)c; free(b); return 0u; }
 void playinfo_open(void) {}
 void plrilha_hora_atual(char *h, size_t n) { snprintf(h, n, "21:30"); }
-int plrilha_rect(GfxRect *r) { if (r) *r = (GfxRect){ 1699.0f, 31.0f, 173.0f, 64.0f }; return 1; }
+int plrilha_rect(GfxRect *r) { if (r) *r = (GfxRect){ 1683.0f, 31.0f, 189.0f, 64.0f }; return 1; }
+void plrilha_nascer_de(GfxRect r) { (void)r; }
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int ia, int ib) { (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)ia; (void)ib; }
 void ponteiro_alvo_faixa(float x, float y, float w, float h, float y0, float y1, PonteiroFn f, PonteiroFn a, int ia, int ib) { (void)x; (void)y; (void)w; (void)h; (void)y0; (void)y1; (void)f; (void)a; (void)ia; (void)ib; }
 int ponteiro_ativo(void) { return 0; }
@@ -1013,6 +1041,8 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   return txt_linha(e, s, r, g, b, a);
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; }
+void txt_desenhar_rect(TxtLinha l, GfxRect q, float r, float g, float b, float a) { (void)l; (void)q; (void)r; (void)g; (void)b; (void)a; }
 
 int main(void) {
   int itens[OP_N];
@@ -1081,6 +1111,10 @@ int main(void) {
 /* =========================================================================
  * MODO 3: src/travaui.c hook P-23 T41 (540,276 . 840x529, 3 acoes 66px, licenca)
  * ========================================================================= */
+void plrui_folha_leitura(GfxRect r, float ra, float a) { (void)r; (void)ra; (void)a; }
+void abrecine_acordou(AbreCine *c, int carregando) { (void)c; (void)carregando; }
+void glem_aviso_curto(const char *t) { (void)t; }
+
 #elif defined(F10_TEST_TRAVA)
 
 #include "travaui.h"
@@ -1101,6 +1135,7 @@ int main(void) {
 #include "tex_cache.h"
 #include <SDL2/SDL.h>
 
+float gfx_opacidade_grupo = 1.0f;
 float gfx_tex_aspect_atual = 0.0f;
 static int t_noPlayer = 1;
 static int t_travaBloq = 1;
@@ -1216,6 +1251,7 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   return txt_linha(e, s, r, g, b, a);
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b,
                       float x, float y, float w, float el, float a, int ml) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)ml;

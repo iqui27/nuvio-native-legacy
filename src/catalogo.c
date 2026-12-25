@@ -56,12 +56,17 @@ double cat_relogio_ms(void) {
   clock_gettime(CLOCK_MONOTONIC, &ts);
   return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
 }
+// Quantos fios esperam por ela agora: quem copia o acervo por partes
+// (cwCopiar) da a vez antes de pega-la de novo.
+static int catEsperando;
 static void catTravar(void) {
   double t0, ms;
   static double ultimoLog;
   if (pthread_mutex_trylock(&pubTrava) == 0) return;
   t0 = cat_relogio_ms();
+  __atomic_add_fetch(&catEsperando, 1, __ATOMIC_RELAXED);
   pthread_mutex_lock(&pubTrava);
+  __atomic_sub_fetch(&catEsperando, 1, __ATOMIC_RELAXED);
   ms = cat_relogio_ms() - t0;
   if (ms > 8.0 && t0 - ultimoLog > 1000.0) {
     ultimoLog = t0;
@@ -88,6 +93,14 @@ extern void NV_CAT_TEST_CACHE_MEIO(void);
 #define CAT_TESTE_CACHE_MEIO() NV_CAT_TEST_CACHE_MEIO()
 #else
 #define CAT_TESTE_CACHE_MEIO() ((void)0)
+#endif
+#ifdef NV_CAT_TEST_CW_MEIO
+// Teste (tests/cwtrava.c): outro fio entra entre duas partes da copia de
+// cat_trocar_continuar. Chamado sem trava nenhuma.
+extern void NV_CAT_TEST_CW_MEIO(void);
+#define CAT_TESTE_CW_MEIO() NV_CAT_TEST_CW_MEIO()
+#else
+#define CAT_TESTE_CW_MEIO() ((void)0)
 #endif
 
 // --- QUANDO O BLOCO VELHO PODE MORRER ----------------------------------------
@@ -188,6 +201,17 @@ static int vagaExtra(const CatItem *it) {
 }
 static int nFils;
 static int nAlocado;
+// LUGAR VAGO NO FIM DO BLOCO (23/12/2026). A cada catalogo publicado a fileira
+// de amigos acrescenta os titulos do feed que faltam (cat_acrescentar_lote, no
+// fio de desenho), e o bloco exato obrigava a copiar o acervo inteiro para
+// somar meia duzia: 8 a 10 ms de um quadro de 72 ms na entrada da Home da TCL,
+// de novo a cada republicacao. 64 e o feed inteiro (SV_EVENTOS_MAX). Pagina
+// nunca escrita nao ocupa memoria; no WASM ocuparia, e la fica o bloco exato.
+#ifdef __EMSCRIPTEN__
+#define CAT_FOLGA_LOTE 0
+#else
+#define CAT_FOLGA_LOTE 64
+#endif
 // 1 enquanto o catalogo na tela veio do cache em disco, e nao da rede desta
 // sessao. Ver a nota em catalogo.h.
 static int veioDoCache;
@@ -325,6 +349,7 @@ typedef struct {
   char tipo[8];
   int conhecido;
   int visto;
+  int presumido; // 1: ms e "agora"; 2: instantaneo sem data. Os dois cedem a data real
   long long ms;
 } CatHistorico;
 
@@ -418,6 +443,7 @@ static int historico_pos(const char *imdb, const char *tipo, int criar) {
   snprintf(historico[nHistorico].tipo, sizeof historico[nHistorico].tipo, "%s", tb);
   historico[nHistorico].conhecido = 0;
   historico[nHistorico].visto = 0;
+  historico[nHistorico].presumido = 0;
   historico[nHistorico].ms = 0;
   histBalde[b] = nHistorico + 1;
   return nHistorico++;
@@ -456,13 +482,31 @@ int cat_historico_estado_tempo(const char *imdb, const char *tipo, long long *ms
   return contapend_estado ? contapend_estado(imdb, tipo, 0, 0, 0, estado) : estado;
 }
 
+// A data que uma FONTE deu (ou o instante da marca feita aqui). 0 quando a marca
+// veio de um instantaneo sem data: a tela nao inventa "hoje" no lugar dela.
+long long cat_historico_data_id(const char *imdb, const char *tipo) {
+  long long ms = 0;
+  if (!imdb || !imdb[0]) return 0;
+  pthread_mutex_lock(&histTrava);
+  int p = historico_pos(imdb, tipo ? tipo : "movie", 0);
+  if (p >= 0 && historico[p].conhecido && historico[p].presumido != 2) ms = historico[p].ms;
+  pthread_mutex_unlock(&histTrava);
+  return ms;
+}
+
 // Sob histTrava. Ausencia num snapshot Trakt nao apaga uma marca que veio
 // da conta ou de acao local: cada fonte continua acrescentando suas provas.
 static void historico_definir(const char *imdb, const char *tipo, int visto, long long ms) {
   int p = historico_pos(imdb, tipo, 1);
   if (p < 0) return;
-  if (ms > 0 && historico[p].ms > ms) return;
-  if (!ms) {
+  int presumido = 0;
+  // Um snapshot sem data grava "agora". Quando a fonte manda a data de verdade
+  // do MESMO estado, ela substitui o palpite, ainda que mais antiga.
+  int corrige = ms > 0 && historico[p].conhecido && historico[p].presumido &&
+                historico[p].visto == (visto ? 1 : 0);
+  if (ms > 0 && !corrige && historico[p].ms > ms) return;
+  if (ms <= 0) {
+    presumido = ms < 0 ? 2 : 1;
     // Snapshot repetido conserva a data; um jornal fornece a data original.
     if (historico[p].conhecido && historico[p].visto == (visto ? 1 : 0)) return;
     struct timespec ts;
@@ -471,6 +515,7 @@ static void historico_definir(const char *imdb, const char *tipo, int visto, lon
   }
   if (historico[p].conhecido && historico[p].visto == (visto ? 1 : 0) && historico[p].ms == ms) return;
   historico[p].ms = ms;
+  historico[p].presumido = presumido;
   historico[p].visto = visto ? 1 : 0;
   historico[p].conhecido = 1;
   mudou();
@@ -491,7 +536,7 @@ int cat_historico_definir_se_geracao(const char *imdb, const char *tipo,
   int atual;
   pthread_mutex_lock(&histTrava);
   atual = geracao == histGeracao;
-  if (atual) historico_definir(imdb, tipo, visto, 0);
+  if (atual) historico_definir(imdb, tipo, visto, -1); // instantaneo: sem data
   pthread_mutex_unlock(&histTrava);
   return atual;
 }
@@ -599,6 +644,9 @@ int cat_carregar(const char *dirArte) {
 
   char linha[2048];
   memset(itensSense, 0, sizeof itensSense);
+  // A folga do fim (CAT_FOLGA_LOTE) nunca foi escrita: garantirEspaco so zera
+  // o que cresce, entao ela nao conta como espaco pronto.
+  if (nAlocado > n) nAlocado = n;
   n = 0;
   while (n < CAT_MAX && garantirEspaco(n + 1) && fgets(linha, sizeof linha, f)) {
     if (linha[0] == '\n' || linha[0] == '#') continue;
@@ -682,6 +730,8 @@ int cat_carregar(const char *dirArte) {
     fclose(f);
     printf("catalogo: %d ids\n", i);
   }
+  // Os ids acima sao escritos no lugar: o indice por IMDb (idxProximo) refaz.
+  __atomic_add_fetch(&catMudancas, 1u, __ATOMIC_RELEASE);
 
   // Elenco vem num arquivo separado, uma linha por titulo, na mesma ordem:
   // "nome~papel~foto;nome~papel~foto|direcao". Separado porque tem tamanho bem
@@ -1596,8 +1646,12 @@ const CatItem *cat_item(int i) {
     CatItem *p = __atomic_load_n(&itens, __ATOMIC_ACQUIRE);
     int k = __atomic_load_n(&n, __ATOMIC_ACQUIRE);
     if (!p || k <= 0) return NULL;
-    if (__atomic_load_n(&itens, __ATOMIC_ACQUIRE) == p)
+    if (__atomic_load_n(&itens, __ATOMIC_ACQUIRE) == p) {
+      // As duas divisoes sao chamadas de funcao no ARMv7 (__udivsi3), por item
+      // varrido; o indice valido, que e quase todo mundo, nao precisa delas.
+      if (i >= 0 && i < k) return &p[i];
       return &p[((i % k) + k) % k];
+    }
   }
 }
 
@@ -1615,14 +1669,80 @@ void cat_dir_gravacao(const char *dir) {
   if (dir && *dir) snprintf(dirGravacao, sizeof dirGravacao, "%s", dir);
 }
 
-int cat_indice_por_imdb(const char *imdb) {
-  int i;
-  if (!imdb || !imdb[0]) return -1;
-  for (i = 0; i < cat_n(); i++) {
+// --- INDICE POR IMDb (23/12/2026) --------------------------------------------
+// A procura por id andava o acervo inteiro: um CatItem tem ~16 KB, entao era
+// uma falha de cache e um strcmp por titulo, e a montagem do feed de amigos a
+// fazia duas vezes por evento (ate 128 por passada, no fio de desenho; a pilha
+// dos quadros de 72 e 41 ms da TCL cai aqui). Agora fica guardado um hash de 32
+// bits por item, contiguo, e so quem casa nele paga a comparacao de verdade.
+//
+// O HASH IGNORA OS SUFIXOS ":<digitos>" do fim, todos: e o unico jeito de
+// idbase_mesmo dizer que dois ids diferentes sao o mesmo titulo, entao ids do
+// mesmo titulo tem SEMPRE o mesmo hash. O contrario nao vale ("kitsu:1" e
+// "kitsu:2" empatam) e por isso mesmoTitulo continua decidindo.
+//
+// VALIDADE: bloco, contagem e catMudancas, que sobe em toda escrita de item.
+// A mudanca e lida ANTES dos itens: escrita no meio da montagem do indice sobe
+// o contador depois, e a proxima procura refaz. Refazer custa uma varredura, o
+// mesmo que UMA procura de antes.
+static pthread_mutex_t idxTrava = PTHREAD_MUTEX_INITIALIZER; // folha: nada trava sob ela
+static uint32_t idxHash[CAT_CAP_MAX];
+static const CatItem *idxBloco;
+static int idxN = -1;
+static unsigned idxMud;
+
+static uint32_t idxHashDe(const char *s) {
+  uint32_t h = 2166136261u, base = h;
+  int sufixo = 0;               // dentro de um possivel ":<digitos>" final
+  if (!s[0]) return 0;
+  for (; *s; s++) {
+    if (*s == ':') { if (!sufixo) base = h; sufixo = 1; }
+    else if (*s < '0' || *s > '9') sufixo = 0;
+    h = (h ^ (unsigned char)*s) * 16777619u;
+  }
+  if (sufixo) h = base;
+  return h ? h : 1u;
+}
+
+// O primeiro item de indice >= `de` que e o titulo `imdb`, ou -1: a mesma
+// resposta da varredura. Trava ocupada (outro fio refazendo o indice) nao faz o
+// desenho esperar: ele varre como antes.
+static int idxProximo(const char *imdb, int de) {
+  int i, achou = -1;
+  if (pthread_mutex_trylock(&idxTrava) == 0) {
+    unsigned mud = __atomic_load_n(&catMudancas, __ATOMIC_ACQUIRE);
+    const CatItem *bloco = __atomic_load_n(&itens, __ATOMIC_ACQUIRE);
+    int m = cat_n();
+    if (m <= CAT_CAP_MAX) {
+      uint32_t h = idxHashDe(imdb);
+      if (bloco != idxBloco || m != idxN || mud != idxMud) {
+        for (i = 0; i < m; i++) {
+          const CatItem *c = cat_item(i);
+          idxHash[i] = c ? idxHashDe(c->imdb) : 0;
+        }
+        idxBloco = bloco; idxN = m; idxMud = mud;
+      }
+      for (i = de; i < m; i++) {
+        const CatItem *c;
+        if (idxHash[i] != h) continue;
+        c = cat_item(i);
+        if (c && c->imdb[0] && mesmoTitulo(c->imdb, imdb)) { achou = i; break; }
+      }
+      pthread_mutex_unlock(&idxTrava);
+      return achou;
+    }
+    pthread_mutex_unlock(&idxTrava);
+  }
+  for (i = de; i < cat_n(); i++) {
     const CatItem *c = cat_item(i);
     if (c && c->imdb[0] && mesmoTitulo(c->imdb, imdb)) return i;
   }
   return -1;
+}
+
+int cat_indice_por_imdb(const char *imdb) {
+  if (!imdb || !imdb[0]) return -1;
+  return idxProximo(imdb, 0);
 }
 
 int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo) {
@@ -1692,9 +1812,7 @@ int cat_indice_titulo(const char *imdb, int preferido) {
     if (cat_n_episodios(preferido) > 0) return preferido;
     prefOk = 1;
   }
-  for (i = 0; i < m && comEps < 0; i++) {
-    c = cat_item(i);
-    if (!c || !c->imdb[0] || !mesmoTitulo(c->imdb, imdb)) continue;
+  for (i = 0; comEps < 0 && (i = idxProximo(imdb, i)) >= 0 && i < m; i++) {
     if (primeiro < 0) primeiro = i;
     if (cat_n_episodios(i) > 0) comEps = i;
   }
@@ -3519,20 +3637,28 @@ int cat_acrescentar_lote(const CatItem *v, int qtd, int *saidaIdx) {
   if (n + qtd > CAT_MAX) qtd = CAT_MAX - n;
   if (qtd < 1) { pthread_mutex_unlock(&pubTrava); return 0; }
   novoN = n + qtd;
-  novo = malloc(sizeof(CatItem) * (size_t)novoN);
-  if (!novo) { pthread_mutex_unlock(&pubTrava); return 0; }
-  memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
-  memcpy(&novo[n], v, sizeof(CatItem) * (size_t)qtd);
+  // CABE NO LUGAR VAGO: nao copia nem aposenta nada. Leitor nenhum passa de
+  // `n`, que so sobe depois do item escrito e da faixa pronta (abaixo); os
+  // indices e os ponteiros que alguem ja tem continuam valendo.
+  novo = NULL;
+  if (!itens || novoN > nAlocado) {
+    novo = malloc(sizeof(CatItem) * (size_t)(novoN + CAT_FOLGA_LOTE));
+    if (!novo) { pthread_mutex_unlock(&pubTrava); return 0; }
+    memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
+  }
+  memcpy(&(novo ? novo : itens)[n], v, sizeof(CatItem) * (size_t)qtd);
   { int k; for (k = 0; k < qtd; k++) {
       if (v[k].poster[0])   arte_reserva_registrar(v[k].poster,   v[k].imdb, 1);
       if (v[k].backdrop[0]) arte_reserva_registrar(v[k].backdrop, v[k].imdb, 0); } }
   if (saidaIdx) for (k = 0; k < qtd; k++) saidaIdx[k] = n + k;
-  aposentar(itens);
-  __atomic_store_n(&itens, novo, __ATOMIC_RELEASE);
-  nAlocado = novoN;
+  if (novo) {
+    aposentar(itens);
+    __atomic_store_n(&itens, novo, __ATOMIC_RELEASE);
+    nAlocado = novoN + CAT_FOLGA_LOTE;
+  }
   // Faixas ANTES de `n` subir: um leitor que ve o `n` novo acha a faixa dele.
   pthread_mutex_lock(&epTrava);
-  garantirFaixas(nAlocado);
+  garantirFaixas(novoN);
   pthread_mutex_unlock(&epTrava);
   __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
   // Search appends preserve row windows. Saved items also change Home's
@@ -3902,7 +4028,7 @@ void cat_definir_tudo(const CatItem *lista, int qtd,
   // aposentar, no topo).
   {
     int novoN = qtd > CAT_MAX ? CAT_MAX : qtd;
-    CatItem *novo = malloc(sizeof(CatItem) * (size_t)(novoN > 0 ? novoN : 1));
+    CatItem *novo = malloc(sizeof(CatItem) * (size_t)((novoN > 0 ? novoN : 1) + CAT_FOLGA_LOTE));
     if (!novo) return;
     if (novoN > 0) memcpy(novo, lista, sizeof(CatItem) * (size_t)novoN);
     // Historico de ORDEM por fileira (tendencia.h), ANTES da troca e sobre os
@@ -3941,12 +4067,12 @@ void cat_definir_tudo(const CatItem *lista, int qtd,
     nFils = 0;
     aposentar(itens);
     __atomic_store_n(&itens, novo, __ATOMIC_RELEASE);
-    nAlocado = novoN;
+    nAlocado = novoN + CAT_FOLGA_LOTE;
     // Episodios do catalogo anterior nao valem para o novo: os indices mudaram.
     // Zerados com `n` em 0, ANTES de o `n` novo subir — nenhum leitor ve item
     // novo com faixa velha. Era feito depois de soltar pubTrava (#203).
     pthread_mutex_lock(&epTrava);
-    zerarFaixas(nAlocado);
+    zerarFaixas(novoN);
     pthread_mutex_unlock(&epTrava);
     memset(itensSense, 0, sizeof itensSense);
     __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
@@ -3997,41 +4123,129 @@ void cat_definir_tudo(const CatItem *lista, int qtd,
 // disjuntas, entao nenhuma outra muda de conteudo. Fileira esvaziada sai da
 // lista; fileira que nao existia entra na posicao 0, onde montar() a poria.
 //
-// Roda sob pubTrava: a descoberta pode estar trocando o catalogo neste mesmo
-// instante, e duas trocas simultaneas liberariam o mesmo bloco duas vezes.
+// A TROCA roda sob pubTrava: a descoberta pode estar trocando o catalogo neste
+// mesmo instante, e duas trocas simultaneas liberariam o mesmo bloco duas vezes.
+//
+// A COPIA DO ACERVO, NAO. Sao 3,6 MB em ~200 itens, e copiar tudo com a trava
+// tomada segurava o desenho que pedisse o catalogo: 24 a 51 ms na TCL ao sair
+// do player ("[perf] cat: espera de 17 ms ... (fio principal)"). O bloco novo e
+// montado antes, com a trava so por parte copiada, e vale se bloco, contagem e
+// catMudancas (que sobe em toda escrita de item) forem os mesmos do comeco ao
+// fim: o resultado e o de ter copiado tudo no instante da troca. Mudou no meio,
+// refaz; mudou de novo, copia tudo com a trava, como sempre foi.
+typedef struct {
+  const CatItem *bloco;
+  unsigned mud;
+  int total;                       // `n` inteiro, com a cauda manual
+  int cw, ini, n;                  // a janela velha; cw = -1 sem a fileira
+  int baseN, qtd, delta, novoN;    // o bloco novo
+} CwPlano;
+
+// Sob pubTrava. A cauda manual não participa de fileiras nem pode deslocar a
+// janela do CW. A cirurgia opera sobre o catálogo de rede (no máximo CAT_MAX);
+// a cauda é descartada junto desta revisão e o detalhe a recria pela cópia se
+// ainda estiver aberto.
+static void cwPlanejar(CwPlano *p, int qtd) {
+  int r;
+  p->bloco = itens; p->total = n;
+  p->mud = __atomic_load_n(&catMudancas, __ATOMIC_ACQUIRE);
+  p->cw = -1; p->ini = p->n = 0;
+  for (r = 0; r < nFils; r++)
+    if (!strcmp(fils[r].chave, "continue_watching")) {
+      p->cw = r; p->ini = fils[r].ini; p->n = fils[r].n; break;
+    }
+  p->baseN = n > CAT_MAX ? CAT_MAX : n;
+  p->qtd = qtd;
+  p->delta = qtd - p->n;
+  p->novoN = p->baseN + p->delta;
+  if (p->novoN > CAT_MAX) {
+    p->qtd -= p->novoN - CAT_MAX;
+    p->delta = p->qtd - p->n; p->novoN = CAT_MAX;
+  }
+}
+static int cwMesmo(const CwPlano *p) {
+  return itens == p->bloco && n == p->total &&
+         __atomic_load_n(&catMudancas, __ATOMIC_ACQUIRE) == p->mud;
+}
+static CatItem *cwAlocar(const CwPlano *p) {
+  return malloc(sizeof(CatItem) * (size_t)((p->novoN > 0 ? p->novoN : 1) + CAT_FOLGA_LOTE));
+}
+// itens[de..de+k) -> dst. Com `partes`, sem trava na entrada: pega-a a cada
+// CW_PARTE itens e devolve 0 se o catalogo mudou no meio. Sem, ela ja e de quem
+// chama.
+#define CW_PARTE 8
+static int cwCopiar(CatItem *dst, const CwPlano *p, int de, int k, int partes) {
+  if (k <= 0) return 1;
+  if (!partes) { memcpy(dst, itens + de, sizeof(CatItem) * (size_t)k); return 1; }
+  while (k > 0) {
+    int q = k < CW_PARTE ? k : CW_PARTE, vez, mesmo;
+    size_t o;
+    CAT_TESTE_CW_MEIO();
+    // Bloco recem-alocado: a primeira escrita em cada pagina e do nucleo do
+    // sistema, e custa mais que a copia. Fora da trava.
+    for (o = 0; o < sizeof(CatItem) * (size_t)q; o += 4096) ((volatile char *)dst)[o] = 0;
+    // A trava do sistema nao e justa: soltar e pegar em seguida passaria na
+    // frente de quem ja dormia nela. Com teto, para nunca virar espera sem fim.
+    for (vez = 0; vez < 20 && __atomic_load_n(&catEsperando, __ATOMIC_RELAXED) > 0; vez++)
+      usleep(100);
+    catTravar();
+    mesmo = cwMesmo(p);
+    if (mesmo) memcpy(dst, itens + de, sizeof(CatItem) * (size_t)q);
+    pthread_mutex_unlock(&pubTrava);
+    if (!mesmo) return 0;
+    dst += q; de += q; k -= q;
+  }
+  return 1;
+}
+static int cwMontar(CatItem *novo, const CwPlano *p, const CatItem *lista,
+                    const ProgRegistro *regs, int nRegs, int partes) {
+  if (!cwCopiar(novo, p, 0, p->ini, partes)) return 0;
+  if (p->qtd > 0) memcpy(novo + p->ini, lista, sizeof(CatItem) * (size_t)p->qtd);
+  if (!cwCopiar(novo + p->ini + p->qtd, p, p->ini + p->n,
+                p->baseN - p->ini - p->n, partes)) return 0;
+  // Ainda privado: ninguem mais enxerga `novo`.
+  aplicarProgressoEm(novo, p->novoN, regs, nRegs);
+  return 1;
+}
+
 void cat_trocar_continuar(const CatItem *lista, int qtd) {
   // static (40 KB): so e usado depois de pubTrava, que serializa as chamadas.
   static CatFileira novas[CAT_FIL_MAX];
-  CatItem *novo;
-  int r, cw = -1, cwIni = 0, cwN = 0, delta, novoN, nv = 0, nRegs, baseN;
-  double tTrava, tProg;
+  CatItem *novo = NULL;
+  CwPlano p;
+  int r, cw, cwIni, cwN, delta, novoN, nv = 0, nRegs, vez;
+  double tTrava, tFora = cat_relogio_ms();
   // O disco e lido ANTES da trava (#203); a aplicacao e no bloco novo, antes
-  // de ele ser publicado. Ver aplicarProgressoEm.
+  // de ele ser publicado. Ver aplicarProgressoEm. E relido a cada copia: a
+  // mudanca que a refaz pode ser o progresso que o player acabou de gravar, e o
+  // retrato velho o apagaria do item.
   ProgRegistro *regs;
   if (qtd < 0) qtd = 0;
-  regs = lerProgresso(&nRegs);
-  catTravar();
-  tTrava = cat_relogio_ms();
-  for (r = 0; r < nFils; r++)
-    if (!strcmp(fils[r].chave, "continue_watching")) {
-      cw = r; cwIni = fils[r].ini; cwN = fils[r].n; break;
+  for (vez = 0; ; vez++) {
+    regs = lerProgresso(&nRegs);
+    catTravar();
+    cwPlanejar(&p, qtd);
+    if (p.novoN < 0) { pthread_mutex_unlock(&pubTrava); free(regs); return; }
+    if (vez == 2) break;                       // segue com a trava, la embaixo
+    pthread_mutex_unlock(&pubTrava);
+    novo = cwAlocar(&p);
+    if (!novo) { free(regs); return; }
+    if (cwMontar(novo, &p, lista, regs, nRegs, 1)) {
+      catTravar();
+      if (cwMesmo(&p)) break;
+      pthread_mutex_unlock(&pubTrava);
     }
-  // A cauda manual não participa de fileiras nem pode deslocar a janela do
-  // CW. A cirurgia opera sobre o catálogo de rede (no máximo CAT_MAX); a cauda
-  // é descartada junto desta revisão e o detalhe a recria pela cópia se ainda
-  // estiver aberto.
-  baseN = n > CAT_MAX ? CAT_MAX : n;
-  delta = qtd - cwN;
-  novoN = baseN + delta;
-  if (novoN > CAT_MAX) { qtd -= novoN - CAT_MAX; delta = qtd - cwN; novoN = CAT_MAX; }
-  if (novoN < 0) { pthread_mutex_unlock(&pubTrava); free(regs); return; }
-  novo = malloc(sizeof(CatItem) * (size_t)(novoN > 0 ? novoN : 1));
-  if (!novo) { pthread_mutex_unlock(&pubTrava); free(regs); return; }
-  if (cwIni) memcpy(novo, itens, sizeof(CatItem) * (size_t)cwIni);
-  if (qtd) memcpy(novo + cwIni, lista, sizeof(CatItem) * (size_t)qtd);
-  if (baseN - cwIni - cwN > 0)
-    memcpy(novo + cwIni + qtd, itens + cwIni + cwN,
-           sizeof(CatItem) * (size_t)(baseN - cwIni - cwN));
+    free(novo); novo = NULL;
+    free(regs);
+  }
+  tTrava = cat_relogio_ms();
+  tFora = tTrava - tFora;
+  if (!novo) {
+    novo = cwAlocar(&p);
+    if (!novo) { pthread_mutex_unlock(&pubTrava); free(regs); return; }
+    cwMontar(novo, &p, lista, regs, nRegs, 0);
+  }
+  cw = p.cw; cwIni = p.ini; cwN = p.n; qtd = p.qtd; delta = p.delta; novoN = p.novoN;
   for (r = 0; r < nFils; r++) {
     CatFileira f = fils[r];
     if (r == cw) { f.n = qtd; }
@@ -4048,21 +4262,16 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
     novas[0].ini = 0; novas[0].n = qtd;
     nv++;
   }
-  // Ainda privado: ninguem mais enxerga `novo`. O custo fica dentro da trava
-  // (o bloco so pode ser montado com ela), e e medido abaixo.
-  tProg = cat_relogio_ms();
-  aplicarProgressoEm(novo, novoN, regs, nRegs);
-  tProg = cat_relogio_ms() - tProg;
   __atomic_store_n(&n, 0, __ATOMIC_RELEASE);
   nFils = 0;
   aposentar(itens);
   __atomic_store_n(&itens, novo, __ATOMIC_RELEASE);
-  nAlocado = novoN;
+  nAlocado = novoN + CAT_FOLGA_LOTE;
   // Os indices andaram: nenhuma faixa de episodio vale para o item novo.
   // Com `n` em 0 e sob pubTrava (#203) — antes era depois de solta-la, e o
   // realloc de garantirFaixas corria com o desenho lendo epQtd.
   pthread_mutex_lock(&epTrava);
-  zerarFaixas(nAlocado);
+  zerarFaixas(novoN);
   pthread_mutex_unlock(&epTrava);
   __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
   memmove(itensSense + cwIni + qtd, itensSense + cwIni + cwN,
@@ -4081,8 +4290,8 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
   pthread_mutex_unlock(&pubTrava);
   tTrava = cat_relogio_ms() - tTrava;
   free(regs);
-  printf("[cat] continuar assistindo refeita: %d item(ns), trava %.1f ms (progresso %.1f ms)\n",
-         qtd, tTrava, tProg);
+  printf("[cat] continuar assistindo refeita: %d item(ns), trava %.1f ms (fora dela %.1f ms, %d copia(s))\n",
+         qtd, tTrava, tFora, vez + 1);
   fflush(stdout);
 }
 

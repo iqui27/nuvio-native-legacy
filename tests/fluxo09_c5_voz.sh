@@ -7,9 +7,24 @@ if [[ -z ${FV_BUILD:-} ]]; then
 fi
 mkdir -p "$FV_BUILD"
 CC=${CC:-cc}
-read -r -a inc <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)"
-read -r -a libs <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)"
-flags=(-std=gnu17 -O1 -g -DNV_LINUX_DESKTOP -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 "${inc[@]}")
+flags=(-std=gnu17 -O1 -g -Isrc)
+if [[ $(uname -s) == Darwin ]]; then
+  # O render usa --wrap do linker GNU e Xvfb. O core também roda no macOS.
+  if [[ ${1:-} == render ]]; then
+    echo 'O render de voz requer Linux com GNU ld e Xvfb.' >&2
+    exit 1
+  fi
+  flags+=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+  core_link=-Wl,-dead_strip
+  libs=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL)
+else
+  cflags=$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)
+  ldflags=$(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)
+  read -r -a inc <<< "$cflags"
+  read -r -a libs <<< "$ldflags"
+  flags+=(-DNV_LINUX_DESKTOP "${inc[@]}")
+  core_link=-Wl,--gc-sections
+fi
 if [[ ${SANITIZE:-0} == 1 ]]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
   export ASAN_OPTIONS=detect_leaks=0:abort_on_error=1
@@ -17,7 +32,7 @@ if [[ ${SANITIZE:-0} == 1 ]]; then
 fi
 "$CC" "${flags[@]}" -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
   tests/fluxo09_c5_voz_core.c src/farolvozui.c src/farolbuscaparse.c src/qr.c \
-  -Wl,--gc-sections "${libs[@]}" -lm -o "$FV_BUILD/core"
+  "$core_link" "${libs[@]}" -lm -o "$FV_BUILD/core"
 "$FV_BUILD/core"
 [[ ${1:-} == render ]] || exit 0
 : "${FV_STAGE:?informe a pasta de saída}"

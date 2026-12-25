@@ -99,6 +99,7 @@
 #endif
 #include "sessao.h"
 #include "perfis.h"
+#include "perfilvaga.h"
 #include "sync.h"
 #include "traktauth.h"
 #include "simklauth.h"
@@ -1169,10 +1170,34 @@ static void nv_log_egl(void) {
 #ifdef __EMSCRIPTEN__
 static EM_BOOL cicloWgt(int tipo, const EmscriptenVisibilityChangeEvent *e, void *u) {
   (void)tipo; (void)u;
-  if (e->hidden) { SDL_Event ev = {0}; ev.type = SDL_APP_WILLENTERBACKGROUND; SDL_PushEvent(&ev); }
+  SDL_Event ev = {0};
+  ev.type = e->hidden ? SDL_APP_WILLENTERBACKGROUND : SDL_APP_DIDENTERFOREGROUND;
+  SDL_PushEvent(&ev);
   return EM_FALSE;
 }
 #endif
+
+// O TEXTO CONFORME A TELA (text.h): pouco por quadro enquanto ela anda, e com ela
+// parada adianta letras e fontes. A lista de estilos usados fica gravada para a
+// proxima abertura ja comecar com eles prontos.
+#define TXT_ESTILOS_ARQ "txt-estilos"
+#define TEXTO_ANDANDO_MS  450u
+#define TEXTO_PARADO_MS  1000u
+#define TEXTO_AQUECE_MS   2.0
+static void textoRitmo(Uint32 semGesto, int transicao) {
+  static int gravado;
+  static Uint32 gravadoEm;
+  txt_movimento(semGesto < TEXTO_ANDANDO_MS || transicao);
+  if (semGesto < TEXTO_PARADO_MS || transicao || player_aberto() || !nvPrimeiroQuadroFeito) return;
+  txt_aquecer(TEXTO_AQUECE_MS);
+  gfx_aquecer();
+  if (SDL_GetTicks() - gravadoEm > 60000u) {
+    char lista[256];
+    int rev = txt_estilos_usados(lista, sizeof lista);
+    gravadoEm = SDL_GetTicks();
+    if (rev != gravado && lista[0]) { gravado = rev; dados_gravar_leve(TXT_ESTILOS_ARQ, lista); }
+  }
+}
 
 int main(int argc, char **argv) {
   // Antes de qualquer fio: nenhum arquivo core.<pid> do tamanho do processo
@@ -1253,6 +1278,7 @@ int main(int argc, char **argv) {
 #endif
 #ifdef NV_ANDROID
   android_iniciar();   // [tv] no log + espelho no logcat (android.c)
+  android_prioridade_desenho();
 #endif
   if (!getenv("XDG_RUNTIME_DIR")) setenv("XDG_RUNTIME_DIR", "/tmp/xdg", 1);
 
@@ -1418,6 +1444,7 @@ int main(int argc, char **argv) {
 #endif
   dados_espaco_iniciar(dirArte);
   negcache_disco(dados_ler, dados_gravar_leve);   // 404 de API de metadados lembrado entre arranques
+  { char *e = dados_ler(TXT_ESTILOS_ARQ); txt_estilos_prever(e); free(e); }
   #ifdef NV_LEVE
   printf("[leve] build de diagnostico: pool de fios 12, sem canal de avisos, sem recomendacoes, sem sync periodico, sem GIF de foco\n");
 #endif
@@ -2013,6 +2040,7 @@ int main(int argc, char **argv) {
   nuvem_configurar(dirArte);
   sessao_iniciar();
   perfis_carregar_ativo();
+  perfil_vagas_arranque();   // antes de qualquer leitura de arquivo por perfil
   // Vinculos feitos NESTA TV. Vem antes de trakt_carregar (que le o arquivo do
   // pacote) para o vinculo do usuario ganhar do arquivo de quem montou — e num
   // pacote distribuivel esse arquivo nem existe.
@@ -2154,6 +2182,7 @@ int main(int argc, char **argv) {
   double pPrep=0, pGlClr=0;
   // Dentro de `des`: quanto e travessia de GL e quanto e busca no cache.
   double fFill=0, pFill=0; int fNCheio=0, pNCheio=0;
+  Uint32 ultimoGesto = 0;   // a tela anda por alguns decimos depois de cada tecla
   const char *fTela = "?", *pTela = "?", *fTrans = "-", *pTrans = "-";   // tela/transicao do quadro
   double fGfxMs=0, fTexMs=0, fOutMs=0; int fNRect=0, fNProg=0, fNBind=0, fNBusca=0, fNOut=0;
   double pGfxMs=0, pTexMs=0, pOutMs=0; int pNRect=0, pNProg=0, pNBind=0, pNBusca=0, pNOut=0;
@@ -2274,6 +2303,8 @@ int main(int argc, char **argv) {
         // o mesmo predicado decide, antes do descarte dos avisos de janela.
         if (okgesto_perdeu_foco(&e))
           app_evento(&e);
+        else
+          ilha_ciclo_evento(&e);  // Os eventos de restauração terminam neste bloco.
 #ifdef NV_ANDROID
         // A recreated Android surface has no presented buffer yet; the first
         // bare frame on it must be swapped even when its hole is unchanged.
@@ -2353,6 +2384,15 @@ int main(int argc, char **argv) {
                trailer_aberto(), trailer_pausado(), video_ativo(), video_tocando(), rssMB());
         fflush(stdout);
       }
+#ifdef NV_TPK
+      // appEsperaVez já entregou a retomada ao player e à interface.
+      // Um aviso antigo na fila SDL não pode desfazer uma pausa posterior.
+      if (e.type == SDL_APP_DIDENTERFOREGROUND) {
+        atualizacao_retomou();
+        quadroc_suspendeu(&quadroRel);
+        continue;
+      }
+#endif
       player_ciclo_evento(e.type);
       if (e.type == SDL_APP_DIDENTERFOREGROUND) {
         atualizacao_retomou();
@@ -2417,6 +2457,8 @@ int main(int argc, char **argv) {
       // UMA vez por sessao: um controle de TV repete a tecla sozinho e um log
       // por evento afogaria o resto.
       if (e.type == SDL_KEYDOWN) abertura_tecla();   // a pessoa quer entrar: a marca sai
+      if (e.type == SDL_KEYDOWN || e.type == SDL_MOUSEWHEEL || e.type == SDL_FINGERMOTION)
+        ultimoGesto = SDL_GetTicks();
       if (e.type == SDL_KEYDOWN) {
         static unsigned char visto[512];
         SDL_Scancode sc = e.key.keysym.scancode;
@@ -2461,10 +2503,6 @@ int main(int argc, char **argv) {
     // varios segundos e uma animacao daria um salto. Piso nao existe mais —
     // quadro curto tem de ser um dt curto.
     Uint64 cQuadro = SDL_GetPerformanceCounter();
-    { static Uint64 animQuadroUlt;
-      anim_dt_quadro = anim_dt_contador(cQuadro, animQuadroUlt, perFreq, 0.1f);
-      animQuadroUlt = cQuadro;
-      anim_quadro_id++; }
     double dtms = quadroc_quadro(&quadroRel, cQuadro, perFreq, agora);
     if (dtms < 0.0) dtms = 0.0;
     perfTvFrame(agora, dtms);
@@ -2511,9 +2549,18 @@ int main(int argc, char **argv) {
     // muito acima disso, e o numero que existia para revelar isso escondia.
     //
     // O teto continua onde sempre precisou estar: voltar de suspensao entrega
-    // um dt de varios segundos e a animacao daria um salto.
-    double dtAnim = dtms > 100.0 ? 100.0 : dtms;
-    float dt = (float)(dtAnim / 1000.0);
+    // um dt de varios segundos e a animacao daria um salto. 50 ms, o mesmo teto da
+    // anim_mola2: depois de um quadro perdido o movimento segue de onde estava.
+    // UM passo por quadro, este, para quem recebe `dt` e para quem le
+    // anim_dt_quadro.
+    static float restoDt;
+#if defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS)
+    float dt = anim_passo_tela((float)(dtms / 1000.0), hzUi, 0.05f, &restoDt);
+#else
+    float dt = anim_passo_tela((float)(dtms / 1000.0), 0, 0.05f, &restoDt);
+#endif
+    anim_dt_quadro = dt;
+    anim_quadro_id++;
     // Ignore startup only, not the first 21 frames of every sample: at 5 fps
     // a three-second window has only 15 frames and otherwise reports 0 ms.
     txtMsQuadro = txt_ms; txtNQuadro = txt_rasterizadas;
@@ -2537,11 +2584,11 @@ int main(int argc, char **argv) {
     // uploads e o texto rasterizado. O [quadro] de 3 s mostra UM pior por
     // janela; para achar o que causa cada tranco da navegacao e preciso ver
     // todos, na ordem, ao lado das teclas.
-    if (rastroQuadros && dtms > 25.0)
+    if (rastroQuadros && (dtms > 25.0 || rastroQuadros > 1))
       printf("[qd] %.3fms ev=%.1f bomb=%.1f(%d tex %.1fMB) upd=%.1f clr=%.1f des=%.1f aux=%.1f swap=%.1f"
-             " [prep=%.1f glclear=%.1f] txt=%.1fms/%d rects=%d fill=%.2f assados=%d gpu~=%.1f %s\n", dtms, fEv, fBomb, fUplN, fUplB / 1048576.0,
-             fUpd, fClr, fDes, fAux, fSwap, fPrep, fGlClr, txtMsQuadro, txtNQuadro, fNRect, fFill, gfx_n_assados, gputempo_ultimo(), home_rastro_foco());
-    if (rastroQuadros && dtms > 25.0) {
+             " [prep=%.1f glclear=%.1f] txt=%.1fms/%d rects=%d fill=%.2f assados=%d glifos=%d gpu~=%.1f %s\n", dtms, fEv, fBomb, fUplN, fUplB / 1048576.0,
+             fUpd, fClr, fDes, fAux, fSwap, fPrep, fGlClr, txtMsQuadro, txtNQuadro, fNRect, fFill, gfx_n_assados, txt_c3_glifo_uploads, gputempo_ultimo(), home_rastro_foco());
+    if (rastroQuadros && (dtms > 25.0 || rastroQuadros > 1)) {
       int k; printf("[qd-fill]");
       for (k = 0; k < GFX_NMODOS; k++) if (gfx_fill_modo[k] > 0.02) printf(" %d=%.2f", k, gfx_fill_modo[k]);
       printf("\n");
@@ -2654,7 +2701,7 @@ int main(int argc, char **argv) {
     t0 = NV_T0();
     gfx_novo_quadro();
     // Amostra: os desenhos grandes de UM quadro a cada 30 (meio segundo).
-    gfx_rastro_grandes = rastroQuadros && (quadros % 30) == 0;
+    gfx_rastro_grandes = rastroQuadros > 1 || (rastroQuadros && (quadros % 30) == 0);
     if (gfx_rastro_grandes) printf("[qd-rect] --- quadro\n");
     tex_novo_quadro();
     gfx_sem_recorte();
@@ -2685,6 +2732,7 @@ int main(int argc, char **argv) {
     gfx_ambiente(1.0f);
     fClr = NV_DT(t0);
     t0 = NV_T0();
+    textoRitmo(SDL_GetTicks() - ultimoGesto, strcmp(detail_transicao(), "-") != 0);
     txt_novo_quadro();
     ponteiro_quadro(agora);
     desktop_native_sidebar(0,0);
@@ -2714,7 +2762,9 @@ int main(int argc, char **argv) {
     fGfxMs = gfx_ms_rect; fTexMs = tex_ms_busca;
     fNRect = gfx_n_rect; fNProg = gfx_n_prog; fNBind = gfx_n_bind; fNBusca = tex_n_busca;
     fOutMs = gfx_ms_outros; fNOut = gfx_n_outros;
-    fFill = gfx_fill; fNCheio = gfx_n_cheio;
+    // Pelo alvo de verdade: a luz assada (320x180) e o brilho entravam como telas
+    // cheias, e a troca de tela lia 10x quando a GPU pintava 4.
+    fFill = gfx_fill_gpu; fNCheio = gfx_n_cheio_gpu;
     fTela = esmaecer_descanso() ? "descanso" : app_tela_nome();
     fTrans = detail_transicao();
     // Media e pico do preenchimento real na janela de 3 s ([gpu-modos] fill).
@@ -2757,6 +2807,7 @@ int main(int argc, char **argv) {
     if (!nvPrimeiroQuadroFeito) arranque_etapa("primeiro SwapWindow");
     NV_PASSO("swap");
 #ifdef NV_ANDROID
+    android_taxa_interface(player_ui_wants_rate(video_ativo(), player_aberto(), playerUi));
     if (player_skip_present(player_aberto(), playerUi, ultimoNu, gfx_furo_assin, ultimoFuro)) {
       quadrosPulados++;
       swapInt.ult = 0.0;   // the next swap after a skipped run is not an interval
@@ -3085,7 +3136,10 @@ int main(int argc, char **argv) {
       // Instrumento de campo (gfx.h, gfx_modos_desligados): a lista em
       // /tmp/nuvio-gfx-off desliga modos de desenho; e o preenchimento do
       // ultimo quadro por modo, para saber quem pesa sem recompilar.
-      { FILE *fq = fopen("/tmp/nuvio-quadros", "r"); rastroQuadros = fq != NULL; if (fq) fclose(fq); }
+      { FILE *fq = fopen("/tmp/nuvio-quadros", "r");
+        // "todos" escrito no arquivo: cada quadro, mesmo o rapido (a bancada tem relogio proprio)
+        rastroQuadros = fq != NULL;
+        if (fq) { if (fgetc(fq) == 't') rastroQuadros = 2; fclose(fq); } }
       { FILE *fo = fopen("/tmp/nuvio-gfx-off", "r");
         unsigned long long m = 0; int n;
         if (fo) { while (fscanf(fo, "%d", &n) == 1) if (n >= 0 && n < 64 && n < GFX_NMODOS) m |= 1ull << n; fclose(fo); }

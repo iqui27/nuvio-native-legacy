@@ -194,7 +194,7 @@ int main(int argc, char **argv) {
   printf("ok  publicacao transacional (.png versionado + receita v2) e reload bit-exato\n");
 
   // 2. Sobrescrita atomica com novo look.
-  NvLook l2 = avatar_kit_exemplo(2);
+  NvLook l2 = { 8, 4, 7, 3, 6, 2 };
   EXIGIR(avatar_store_salvar(1, l2) == 0, "sobrescrever perfil 1 falhou");
   EXIGIR(avatar_store_carregar_receita(1, &lido) == 1 && looksIguais(lido, l2),
          "receita sobrescrita nao atualizou");

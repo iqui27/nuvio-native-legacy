@@ -69,6 +69,7 @@ static int g_nXforms;
 static int g_vidroFolhaCalls;
 static int g_arcoCalls;
 static int g_qrCardArcoCalls;
+static float g_qrStart, g_qrAlpha;
 static float g_lastArcoStart;
 static int g_txtBadAlpha;
 static int g_clockCalls;
@@ -90,7 +91,7 @@ static char g_codigo[16] = "482917";
 static char g_urlCel[256] = "";
 static Uint32 g_urlCelEm = 0;
 static unsigned g_qrGen = 1u;
-static int g_compOnline = 0;
+static int g_compOnline = 0, g_compFalhou, g_compOutroPerfil;
 static char g_compNome[64] = "Henrique";
 static char g_compId[64] = "cel-1";
 static int g_nSvAmigos = 0;
@@ -120,6 +121,7 @@ static void reset_draws(void) {
   g_vidroFolhaCalls = 0;
   g_arcoCalls = 0;
   g_qrCardArcoCalls = 0;
+  g_qrStart = g_qrAlpha = 0.0f;
   g_lastArcoStart = 0.0f;
   g_txtBadAlpha = 0;
   g_clockCalls = 0;
@@ -243,11 +245,14 @@ static int has_scale_near(float sc) {
 
 /* ---- Stubs de subsistemas para src/juntosui_sala.inc --------------------- */
 int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada;
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
 float gfx_escala_ui(void) { return 1.0f; }
 const char *i18n(const char *s) { return s ? s : ""; }
 int ajustes_vidro(void) { return g_vidro; }
 int ajustes_animacoes_reduzidas_usuario(void) { return g_reduzido; }
 int stream_folha_aberta(void) { return g_folhaAberta; }
+float stream_folha_anim(void) { return g_folhaAberta ? 1.0f : 0.0f; }
 int cat_n(void) { return 0; }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
 const ContaPerfil *perfis_item_ativo(void) { return NULL; }
@@ -262,12 +267,15 @@ int companion_dispositivos(CompDispositivo *dst, int max) {
   snprintf(dst[0].celId, sizeof dst[0].celId, "%s", g_compId);
   snprintf(dst[0].nome, sizeof dst[0].nome, "%s", g_compNome);
   dst[0].online = 1;
+  dst[0].escopoCasa = !g_compOutroPerfil;
+  dst[0].perfilDono = 2;
   return 1;
 }
 int companion_chamar_celular(const char *celId, const char *alvo) {
   (void)celId; (void)alvo;
+  assert(!strcmp(alvo, COMP_MOTIVO_SALA));
   g_compChamarCalls++;
-  return 1;
+  return !g_compFalhou;
 }
 const JsMotor *juntos_motor(void) { return &g_motor; }
 int juntos_sou_anfitriao(void) { return g_souAnf; }
@@ -298,6 +306,8 @@ void juntos_pedir_celular(void) {
   g_urlCel[0] = '\0';
   g_urlCelEm = 0;
 }
+static int g_alvoPendente;
+const char *juntos_alvo_celular_nome(void) { return g_alvoPendente ? g_compNome : ""; }
 int juntos_pedir_celular_para(const char *celId, const char *celNome) {
   (void)celId; (void)celNome;
   g_pedirCelParaCalls++;
@@ -379,9 +389,14 @@ void gfx_arco(GfxRect r, float esp, float inicio, float fracao,
               float cr, float cg, float cb, float ca) {
   (void)esp; (void)fracao; (void)cr; (void)cg; (void)cb; (void)ca;
   g_arcoCalls++;
-  if (r.x >= 1232.0f && r.x <= 1500.0f && r.w >= 60.0f && r.w <= 80.0f) g_qrCardArcoCalls++;
+  if (r.x >= 1232.0f && r.x <= 1500.0f && r.w >= 60.0f && r.w <= 80.0f) {
+    g_qrCardArcoCalls++;
+    g_qrStart = inicio;
+    g_qrAlpha = ca;
+  }
   g_lastArcoStart = inicio;
 }
+int layout_modo_mobile(void) { return 0; }
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) {
   (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -495,6 +510,13 @@ void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) {
     g_nTxts++;
   }
 }
+/* A cor vem no desenho: anota a cor pedida, e nao o branco da linha. */
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
+  g_lastMeasuredRGB[0] = (int)(r * 255.0f + 0.5f);
+  g_lastMeasuredRGB[1] = (int)(g * 255.0f + 0.5f);
+  g_lastMeasuredRGB[2] = (int)(b * 255.0f + 0.5f);
+  txt_desenhar_alpha(l, x, y, a);
+}
 float txt_bloco_corta(TxtEstilo es, const char *s, int r, int g, int b,
                       float x, float y, float w, float lh, float a, int maxLinhas) {
   int lines = 1;
@@ -572,7 +594,7 @@ static void seed_lobby_2m(F10UiCtx *ctx) {
   g_reconectando = 0;
   g_conexaoCaiu = 0;
   g_reconEmVoo = 0;
-  g_compOnline = 0;
+  g_compOnline = g_compFalhou = g_compOutroPerfil = g_alvoPendente = 0;
   g_qrGen = 1u;
   snprintf(g_urlCel, sizeof g_urlCel, "https://nuvio.app/j/482917");
   g_urlCelEm = 1000u;
@@ -632,7 +654,7 @@ static void test_geometria_superficies_e_relogio(void) {
   assert(has_text("Sala privada"));
   /* Foco canonico no disco circular Convidar (P2-01/P2-07: anel externo #F2F7FC sem caixa retangular) */
   assert(!has_rect_near(1614.0f, 111.0f, 220.0f, 214.0f, NV_C_FOCUS_ROW_BG));
-  assert(has_ring_near(1668.0f, 123.0f, 112.0f, 112.0f, 3.5f, NV_C_FOCUS_ROW_BG));
+  assert(has_ring_near(1662.0f, 118.0f, 124.0f, 124.0f, 4.0f, NV_C_GLASS_FG));
   assert(has_text_tok("Convidar", NV_C_GLASS_FG));
   assert(has_text_tok("Lugar livre", NV_C_GLASS_FG_88));
 
@@ -702,7 +724,7 @@ static void test_navegacao_2d_foco_id_e_m12(void) {
   reset_draws();
   f10_sala_desenhar(&ctx, &g_motor, 1800u);
   assert(has_scale_near(1.05f));
-  assert(has_ring_near(1668.0f, 123.0f, 112.0f, 112.0f, 3.5f, NV_C_FOCUS_ROW_BG));
+  assert(has_ring_near(1662.0f, 118.0f, 124.0f, 124.0f, 4.0f, NV_C_GLASS_FG));
 
   /* Esquerda percorre fileira de lugares: Convidar (2) -> Rafa (1) -> Voce (0) */
   ev = make_key(SDLK_LEFT);
@@ -766,7 +788,7 @@ static void test_l02_l03_arte_so_em_solido(void) {
   /* Em Solido (L-03): linha Arte e focavel e alternavel, com M14 e reset de pushInSec */
   g_vidro = 0;
   f10_sala_atualizar(&ctx, &g_motor, 1900u, 0.4f);
-  assert(ctx.artFadeLin <= 0.01);
+  assert(ctx.artFade.alpha <= 0.01);
   ev = make_key(SDLK_DOWN);
   for (i = 0; i < 10; i++) f10_sala_evento(&ctx, &g_motor, &ev, 1920u + (uint64_t)i * 10u);
   assert(ctx.focoAjustes.action_id == F10_ACT_ARTE_FUNDO);
@@ -779,16 +801,16 @@ static void test_l02_l03_arte_so_em_solido(void) {
 
   /* M14 crossfade 320 ms */
   f10_sala_atualizar(&ctx, &g_motor, 2160u, 0.16f);
-  assert(ctx.artFadeLin > 0.45 && ctx.artFadeLin < 0.55);
+  assert(ctx.artFade.alpha > 0.45 && ctx.artFade.alpha < 0.55);
   f10_sala_atualizar(&ctx, &g_motor, 2400u, 0.24f);
-  assert(ctx.artFadeLin >= 0.99);
+  assert(ctx.artFade.alpha >= 0.99);
 
   /* Desliga novamente em Solido */
   ev = make_key(SDLK_LEFT);
   f10_sala_evento(&ctx, &g_motor, &ev, 2500u);
   assert(ctx.arteFundoSolido == 0);
   f10_sala_atualizar(&ctx, &g_motor, 2900u, 0.4f);
-  assert(ctx.artFadeLin <= 0.01);
+  assert(ctx.artFade.alpha <= 0.01);
   puts("PASS: test_l02_l03_arte_so_em_solido");
 }
 
@@ -843,10 +865,44 @@ static void test_l04_trocar_sala_seguranca(void) {
 }
 
 /* ---- Teste 5: L-06 / L-07 / L-08 Convidar, Companion e expiracao qrGen --- */
+static void test_l06_espera_qr(void) {
+  for (int red = 0; red <= 1; ++red) {
+    F10UiCtx ctx;
+    seed_lobby_2m(&ctx);
+    g_reduzido = red;
+    g_urlCel[0] = 0;
+    f10_sala_abrir(&ctx, 1000u);
+    settle_sala(&ctx, 1000u);
+    f10s_abrir_convite(&ctx, &g_motor, 1500u);
+    assert(g_pedirCelCalls == 1);
+    for (int i = 1; i <= 2; ++i) {
+      uint64_t now = 1500u + 550u * (unsigned)i;
+      f10_sala_atualizar(&ctx, &g_motor, now, 0.55f);
+      reset_draws();
+      f10_sala_desenhar(&ctx, &g_motor, now);
+      assert(g_qrCardArcoCalls == 1);
+      assert(fabs(g_qrStart - (!red && i == 1 ? 0.5f : 0.0f)) < 0.001);
+      assert(fabs(g_qrAlpha - (red && i == 1 ? 0.6f : 1.0f)) < 0.001);
+    }
+    assert(g_pedirCelCalls == 1);
+  }
+  puts("PASS: test_l06_espera_qr");
+}
+
 static void test_l06_l07_l08_convidar_e_qr_gen(void) {
   F10UiCtx ctx;
   SDL_Event ev;
   uint32_t oldGen, expiredGen, newGen;
+  seed_lobby_2m(&ctx);
+
+  /* As capturas L-06 e L-08 não devem disparar pedidos ou apagar o QR. */
+  snprintf(ctx.shotCelNome, sizeof ctx.shotCelNome, "Ana");
+  ctx.forcarQr = 1;
+  f10s_abrir_convite(&ctx, &g_motor, 1500u);
+  assert(f10s_conv_modo(&ctx, 1500u) == 0 && g_urlCel[0]);
+  ctx.forcarQr = 0;
+  f10s_abrir_convite(&ctx, &g_motor, 1600u);
+  assert(f10s_conv_modo(&ctx, 1600u) == 2 && !g_compChamarCalls && !g_pedirCelCalls);
   seed_lobby_2m(&ctx);
 
   /* L-08: Companion disponivel -> abre L-08 direto e chama celular */
@@ -864,6 +920,55 @@ static void test_l06_l07_l08_convidar_e_qr_gen(void) {
   assert(has_text("Enviado para o celular de Henrique"));
   assert(has_text("Usar QR"));
   assert(g_clockCalls == 1);
+
+  /* Um telefone já ativo na sala não exige outro QR nem recebe convite duplicado. */
+  seed_lobby_2m(&ctx);
+  g_compOnline = 1;
+  g_motor.sala.m[0].cel = g_motor.sala.m[0].celOn = 1;
+  f10_sala_abrir(&ctx, 1000u);
+  settle_sala(&ctx, 1000u);
+  f10s_abrir_convite(&ctx, &g_motor, 1500u);
+  assert(g_compChamarCalls == 0 && g_pedirCelParaCalls == 0);
+  f10_sala_atualizar(&ctx, &g_motor, 1900u, 0.4f);
+  reset_draws();
+  f10_sala_desenhar(&ctx, &g_motor, 1900u);
+  assert(has_text("Celular conectado") && has_text("Usar QR"));
+  g_motor.sala.m[0].celOn = 0;
+  f10_sala_atualizar(&ctx, &g_motor, 2000u, 0.1f);
+  assert(ctx.forcarQr == 1 && g_pedirCelCalls == 1);
+
+  /* Falha de envio, perfil diferente e ausência de resposta mantêm a via manual. */
+  seed_lobby_2m(&ctx);
+  g_compOnline = g_compFalhou = 1;
+  f10s_abrir_convite(&ctx, &g_motor, 1500u);
+  assert(g_compChamarCalls == 1 && g_pedirCelParaCalls == 0);
+  assert(ctx.forcarQr == 1 && g_pedirCelCalls == 1);
+  seed_lobby_2m(&ctx);
+  g_compOnline = g_compOutroPerfil = 1;
+  f10s_abrir_convite(&ctx, &g_motor, 1500u);
+  assert(g_compChamarCalls == 0 && f10s_conv_modo(&ctx, 1500u) == 0);
+  seed_lobby_2m(&ctx);
+  g_compOnline = g_alvoPendente = 1;
+  f10_sala_abrir(&ctx, 1000u);
+  settle_sala(&ctx, 1000u);
+  f10s_abrir_convite(&ctx, &g_motor, 1500u);
+  f10_sala_atualizar(&ctx, &g_motor, 1900u, 0.4f);
+  reset_draws();
+  f10_sala_desenhar(&ctx, &g_motor, 1900u);
+  assert(has_text("Esperando o celular") && !has_text("Enviado para o celular de Henrique"));
+  f10_sala_atualizar(&ctx, &g_motor, 11500u, 0.1f);
+  assert(ctx.forcarQr == 1 && g_pedirCelCalls == 1);
+
+  /* A confirmação deve acompanhar o ID do amigo mesmo se a lista mudar de ordem. */
+  seed_lobby_2m(&ctx);
+  f10s_carregar_amigos(&ctx);
+  ctx.amigos[0].marcado = 1;
+  SvAmigo primeiro = g_svAmigos[0];
+  g_svAmigos[0] = g_svAmigos[1];
+  g_svAmigos[1] = primeiro;
+  f10s_carregar_amigos(&ctx);
+  assert(!ctx.amigos[0].marcado && ctx.amigos[1].marcado);
+  assert(!strcmp(ctx.amigos[1].id, primeiro.id));
 
   /* L-06: sem Companion -> abre QR diretamente */
   seed_lobby_2m(&ctx);
@@ -980,6 +1085,11 @@ static void test_l09_l10_l11_l12_reconexao_e_fontes(void) {
   /* L-11: outro membro (Rafa) sem fonte -> identifica pelo nome */
   snprintf(g_motor.sala.m[1].st, sizeof g_motor.sala.m[1].st, "semfonte");
   f10_sala_atualizar(&ctx, &g_motor, 7200u, 0.05f);
+  reset_draws();
+  f10_sala_desenhar(&ctx, &g_motor, 7200u);
+  assert(!has_text("Rafa está sem fonte."));   /* M4: a frase de antes ainda esta saindo */
+  f10_sala_atualizar(&ctx, &g_motor, 7200u, 0.12f);
+  f10_sala_atualizar(&ctx, &g_motor, 7200u, 0.12f);
   reset_draws();
   f10_sala_desenhar(&ctx, &g_motor, 7200u);
   assert(has_text("Rafa está sem fonte."));
@@ -1387,6 +1497,7 @@ int main(void) {
   test_navegacao_2d_foco_id_e_m12();
   test_l02_l03_arte_so_em_solido();
   test_l04_trocar_sala_seguranca();
+  test_l06_espera_qr();
   test_l06_l07_l08_convidar_e_qr_gen();
   test_l09_l10_l11_l12_reconexao_e_fontes();
   test_c01_c04_contagem_m5_m6();
@@ -1435,6 +1546,7 @@ static void reset_logs(void) {
 }
 
 #include "../src/streams.c"
+#include "f10_farol_stub.h"
 #undef streamfit_agora_ms
 
 /* Implementa os weak hooks de src/streams.c para validar o caminho weak (sem stream_folha_sala_h)! */
@@ -1454,6 +1566,7 @@ void juntosui_desenhar_relogio(float rightEdge, float y, float a) {
 /* ---- Stubs minimos para streams.c headless ------------------------------- */
 float gfx_tex_aspect_atual = 0.0f;
 int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada;
 float (*stream_folha_sala_h)(void) = NULL;
 void (*stream_folha_sala_desenhar)(float x, float y, float w, float a) = NULL;
 
@@ -1667,6 +1780,18 @@ void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
 int plrilha_direita(void) { return 1; }
 void plrilha_pedir(const PlrIlhaPedido *p) { (void)p; }
 int plrilha_rect(GfxRect *r) { (void)r; return 0; }
+int plrilha_fim_atual(char *o, size_t n) { if (o && n) o[0] = 0; return 0; }
+float gfx_opacidade_grupo = 1.0f;
+float modal21_botao_largura(const char *s, const char *ic) { (void)ic; return s ? (float)strlen(s) * 8.0f + 48.0f : 56.0f; }
+float modal21_botao(GfxRect r, const char *s, const char *ic, int f, int e, float a) {
+  (void)s; (void)ic; (void)f; (void)e; (void)a; return r.w;
+}
+float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
+}
+float txt_bloco_centro_bruto(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
+  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
+}
 void plrui_anel(float cx, float cy, float d, int c, Uint32 ag, float a) { (void)cx; (void)cy; (void)d; (void)c; (void)ag; (void)a; }
 void plrui_decimal(char *s) { (void)s; }
 float plrui_kicker(const char *s, float x, float y, int r, int g, int b, float a) { (void)s; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; return 100.0f; }
@@ -1717,6 +1842,12 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   TxtLinha l = txt_linha(e, s, r, g, b, a);
   if ((float)l.w > maxW) l.w = (int)maxW;
   return l;
+}
+TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float maxW) {
+  return txt_linha_corta(e, s, r, g, b, a, maxW);
+}
+TxtLinha txt_linha_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a) {
+  return txt_linha_corta(e, s, r, g, b, a, 4096.0f);
 }
 TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return TXT_BODY; }
 float txt_tracking(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float a, float tr) {

@@ -36,11 +36,13 @@ static void abrirFonteUrl(void) {
 
 // Navega ate "Concluir" como o controle remoto (fim da grade, ultima coluna) e
 // devolve o quadro ao laco dos Ajustes, que consome o resultado da modal.
+int teclado_teste_fileira(void);
 static void concluir(void) {
   int i;
   teclado_teste_foco(0, 0);
   for (i = 0; i < 20; i++) tecla(SDLK_DOWN);
-  for (i = 0; i < 4; i++) tecla(SDLK_RIGHT);
+  if (teclado_teste_fileira() < 0) tecla(SDLK_UP);   // folha da TV: celular e voz ficam abaixo da grade
+  for (i = 0; i < 13; i++) tecla(SDLK_RIGHT);
   tecla(SDLK_RETURN);
   assert(!teclado_aberto());
   ajustes_atualizar(0.016f, SDL_GetTicks());

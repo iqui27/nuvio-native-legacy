@@ -7,7 +7,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-plataforma-ifdefs.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+# O Bash 3.2 pode chamar EXIT com status zero ao abortar por uma variável ausente.
+concluiu=0
+trap 'rm -rf "$work"; [[ $concluiu == 1 ]] || exit 1' EXIT
 ccbin=${CC:-cc}
 
 # proxyts.c nao usa SDL, mas src/tpk.h sim. O minimo abaixo e so para o
@@ -25,13 +27,13 @@ common=(-std=gnu11 -O0 -fsyntax-only -Wall -Werror=incompatible-pointer-types
   -Werror=implicit-function-declaration -Werror=int-conversion -Werror=return-type
   -I"$work" -Isrc)
 for mode in host webos tpk tpk40; do
-  flags=()
+  flags=("${common[@]}")
   case "$mode" in
     webos) flags+=(-DNV_WEBOS);;
     tpk) flags+=(-DNV_TPK -include src/tpk.h);;
     tpk40) flags+=(-DNV_TPK -DNV_TPK40 -include src/tpk.h);;
   esac
-  "$ccbin" "${common[@]}" "${flags[@]}" src/proxyts.c
+  "$ccbin" "${flags[@]}" src/proxyts.c
   echo "proxyts $mode: assinatura de cabecalhos ok"
 done
 
@@ -70,6 +72,10 @@ if [ -f "$HOME/.cache/nuvio-android/src/SDL2-2.30.9/include/SDL_events.h" ]; the
 elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists sdl2; then
   # shellcheck disable=SC2207
   sdl_flags=($(pkg-config --cflags sdl2))
+elif command -v sdl2-config >/dev/null 2>&1; then
+  read -r -a sdl_flags < <(sdl2-config --cflags)
+  # Os fontes incluem <SDL2/SDL.h> e o Homebrew só informa a subpasta SDL2.
+  sdl_flags+=(-I"$(sdl2-config --prefix)/include")
 fi
 if [ ${#sdl_flags[@]} -gt 0 ]; then
   keys=(
@@ -86,7 +92,7 @@ if [ ${#sdl_flags[@]} -gt 0 ]; then
     -D_GNU_SOURCE -Isrc "${sdl_flags[@]}" "${keys[@]}"
   )
   "$ccbin" "${cflags[@]}" -DNV_DESKTOP_RELEASE -DNV_DESKTOP_UI -DNV_TOUCH_UI src/streams.c
-  echo "streams desktop: compilacao sintatica Linux/SDL ok"
+  echo "streams desktop: compilacao sintatica $(uname -s)/SDL ok"
   if printf '#include <SDL2/SDL_image.h>\n' | "$ccbin" -fsyntax-only -x c - "${sdl_flags[@]}" >/dev/null 2>&1; then
     "$ccbin" "${cflags[@]}" src/tex_cache.c
     echo "tex_cache host: isxdigit declarado e sintaxe ok"
@@ -137,3 +143,4 @@ print('chaves NV_*: android/ios/tpk/webos cobrem as 13 chaves de tools/env.sh')
 PY
 
 echo "plataforma ifdefs: tudo ok"
+concluiu=1

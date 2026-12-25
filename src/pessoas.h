@@ -16,9 +16,16 @@
 #define NV_PESSOAS_H
 
 #include <SDL2/SDL.h>
+#include <stddef.h>
+#include "text.h"
+#include "layout.h"
+#include "nv_tokens.h"
 
 // Abre no menu "Encontrar pessoas". 1 quando abriu.
 int  pessoas_abrir(void);
+// O mesmo, ja com o teclado da busca aberto (D6-05 da Dock). `modo` = 0 para
+// digitar ou TECLADO_MODO_* (teclado.h) para falar ou usar o celular.
+int  pessoas_abrir_busca(int modo);
 // Abre direto em "Meu perfil".
 int  pessoas_abrir_perfil(void);
 
@@ -28,10 +35,35 @@ int  pessoas_abrir_perfil(void);
 int  pessoas_definir_pesquisavel(int ligado);
 
 int  pessoas_aberto(void);
+// Um único pedido com id completo suspende Pessoas. Voltar retoma a
+// página e a linha de origem somente para a mesma identidade.
+int  pessoas_pediu_amigo(char *pessoaId, size_t tam);
+int  pessoas_voltar_amigo(void);
+// Na troca de sessão, descarta também a origem, o código e o rascunho.
+void pessoas_fechar_imediato(void);
+// Antes das camadas em app_evento. Só retém outro KEYDOWN de um OK
+// iniciado aqui. KEYUP e perda de foco também seguem para o destino.
+int  pessoas_gesto(const SDL_Event *e);
 void pessoas_evento(const SDL_Event *e);
 void pessoas_atualizar(float dt, Uint32 agora);
 void pessoas_desenhar(Uint32 agora);
 // Teste do ponteiro (#99): a linha em foco; em `col` a coluna (1 = pilula).
 int  pessoas_teste_foco(int *col);
+
+// Elementos das páginas sociais S-06..14. O rótulo chega traduzido e o
+// componente devolve a mesma geometria que o ponteiro precisa registrar.
+#define NV_PESSOAS_CONTROLE_H NV_SP_FLOW00_QR_COLUMNS
+// A Inter de texto preserva as medidas das pranchas. O próprio helper faz
+// fallback para o papel padrão se uma família não fornecer aquele corte.
+#define NV_PE_FONTE(papel) (layout_tv_ativo() ? txt_papel_vod(NV_TXT_##papel##_SIZE, NV_TXT_##papel##_WEIGHT) : TXT_PAPEL_##papel)
+#define NV_PE_DISPLAY (layout_tv_ativo() ? TXT_VOD_40B : TXT_PAPEL_DISPLAY)
+#define NV_PE_HERO (layout_tv_ativo() ? TXT_VOD_52B : TXT_PAPEL_HERO)
+int pessoas_poster(GfxRect r, const char *url, float raio, float a);
+void pessoas_avatar(GfxRect r, const char *url, const char *nome, unsigned cor,
+                    TxtEstilo estilo, float a);
+float pessoas_botao_largura(const char *rotulo, const char *icone, float f);
+void pessoas_botao(GfxRect r, const char *rotulo, const char *icone, float f, float a);
+void pessoas_abas(float x, float y, float limite, const char *const *rotulos, const int *contagens,
+                  int n, float atual, float f, float a, GfxRect *alvos);
 
 #endif

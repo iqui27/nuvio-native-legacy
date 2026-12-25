@@ -239,7 +239,7 @@ namespace NuvioTpk
             // Rastro nunca derruba o arranque: sem esses eventos, o app segue.
             try
             {
-                janela.VisibilityChanged += (s, e) => { if (!e.Visibility) { OkRetido.Soltar(); try { nv_tpk_ciclo(0); } catch (EntryPointNotFoundException) { } } principalVisivel = e.Visibility; Etapa("note main-window visible=" + e.Visibility + Contagem()); Janela("principal visivel=" + e.Visibility, false); if (e.Visibility) VoltarSePendente("main-window visible"); };
+                janela.VisibilityChanged += (s, e) => { if (!e.Visibility) OcultouJanela(); principalVisivel = e.Visibility; Etapa("note main-window visible=" + e.Visibility + Contagem()); Janela("principal visivel=" + e.Visibility, false); if (e.Visibility) VoltarSePendente("main-window visible"); };
                 janela.FocusChanged += (s, e) => { Etapa("note main-window focus=" + e.FocusGained + Contagem()); if (e.FocusGained) SobeGlSePreciso("main-window focus"); };
             }
             catch (Exception e) { Etapa("note main-window events unavailable " + e.GetType().Name + ": " + e.Message); }
@@ -631,7 +631,7 @@ namespace NuvioTpk
             NuiWindow.Instance.KeyEvent += (s, e) => Tecla(e.Key, "main");
             try
             {
-                gl.VisibilityChanged += (s, e) => { if (!e.Visibility) { OkRetido.Soltar(); try { nv_tpk_ciclo(0); } catch (EntryPointNotFoundException) { } } glVisivel = e.Visibility; Etapa("note gl-window visible=" + e.Visibility + Contagem()); Janela("gl visivel=" + e.Visibility, false); if (e.Visibility) VoltarSePendente("gl-window visible"); };
+                gl.VisibilityChanged += (s, e) => { if (!e.Visibility) OcultouJanela(); glVisivel = e.Visibility; Etapa("note gl-window visible=" + e.Visibility + Contagem()); Janela("gl visivel=" + e.Visibility, false); if (e.Visibility) VoltarSePendente("gl-window visible"); };
                 gl.FocusChanged += (s, e) => Etapa("note gl-window focus=" + e.FocusGained + Contagem());
             }
             catch (Exception e) { Etapa("note gl-window events unavailable " + e.GetType().Name + ": " + e.Message); }
@@ -1082,6 +1082,7 @@ namespace NuvioTpk
             // toma o decodificador em < 1 s — logs 10/11 —, entao sempre para.)
             voltaPendente = false;
             video?.AvisarFundo();
+            cicloOculto = true;
             try { nv_tpk_ciclo(0); } catch (EntryPointNotFoundException) { }
             video?.PausarPeloSistema();
             base.OnPause();
@@ -1127,6 +1128,7 @@ namespace NuvioTpk
             // sessao que a Home parou; sem sessao parada pelo sistema e no-op.
             try { video?.RetomarDoSistema(); } catch { }
             try { nv_tpk_retomou(); } catch (EntryPointNotFoundException) { }
+            cicloOculto = false;
             base.OnResume();
             Voltar("resume");
         }
@@ -1135,14 +1137,36 @@ namespace NuvioTpk
         // janela visivel (AppControl sem OnResume e sem janela, D1 15660), a
         // volta espera o VisibilityChanged; o C ignora uma volta sem nada parado.
         bool voltaPendente;
+        bool cicloOculto;
+        void OcultouJanela()
+        {
+            OkRetido.Soltar();
+            cicloOculto = true;
+            try { nv_tpk_ciclo(0); } catch (EntryPointNotFoundException) { }
+        }
+
+        // Há firmware que envia visibilidade ou AppControl sem OnResume.
+        // Uma janela auxiliar que só se torna visível não repete a retomada.
+        void RetomarJanelaVisivel()
+        {
+            if (!cicloOculto || saindo || soltou) return;
+            if (!principalVisivel && (JanelaUnica || !glVisivel)) return;
+            cicloOculto = false;
+            try { nv_tpk_retomou(); } catch (EntryPointNotFoundException) { }
+        }
         void Voltar(string deOnde)
         {
+            RetomarJanelaVisivel();
             if (video == null) return;
             if (principalVisivel || (!JanelaUnica && glVisivel)) { voltaPendente = false; video.Voltou(deOnde); return; }
             if (!voltaPendente) Etapa("note resume waits for a visible window (" + deOnde + ")" + Contagem());
             voltaPendente = true;
         }
-        void VoltarSePendente(string deOnde) { if (voltaPendente) Voltar(deOnde); }
+        void VoltarSePendente(string deOnde)
+        {
+            if (voltaPendente) Voltar(deOnde);
+            else if (!pausado) RetomarJanelaVisivel();
+        }
 
         protected override void OnTerminate()
         {

@@ -6,13 +6,12 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-f10-lote1-core.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ccbin="${CC:-cc}"
-flags=(-std=gnu11 -O1 -g -Isrc -DNV_SHOT_HOOKS -Wall -Wextra -Werror -Wno-format-truncation -Wno-deprecated-declarations -Wno-unused-parameter)
+flags=(-std=gnu11 -O1 -g -Isrc -DNV_SHOT_HOOKS -Wall -Wextra -Werror -Wno-deprecated-declarations -Wno-unused-parameter)
 if [ "${SANITIZE:-0}" = 1 ]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
 fi
 
-read -r -a sdl_cf <<< "$(pkg-config --cflags sdl2)"
-read -r -a sdl_lf <<< "$(pkg-config --libs sdl2)"
+source tests/f10_sdl.sh
 
 # 1. UI state/focus/contracts test (juntosui.c + focus.c + qr.c)
 "$ccbin" "${flags[@]}" "${sdl_cf[@]}" \

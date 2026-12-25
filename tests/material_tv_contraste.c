@@ -2,6 +2,7 @@
 // Focused Rows (P1-13), and Video Hole Transparency.
 #include "gfx.h"
 #include "ajustes.h"
+#include "corviva.h"
 #include "dados.h"
 #include "layout.h"
 #include "tela21.h"
@@ -172,6 +173,57 @@ static int checkFocusRim(const char *dir) {
   return 0;
 }
 
+// The fill shader adds relief after the palette has chosen the text colour.
+// Read the opaque label area, away from the antialiased edge of the pill.
+// NUVIO_MATERIAL_TV_CHECK=gradient-ink FAROL_SHOT_FONTE=tests/material_tv_contraste.c bash tests/farol_shot.sh
+static int checkGradientInk(const char *dir) {
+  static const unsigned char colors[][4] = { {255, 230, 26, 255}, {255, 26, 153, 255} };
+  static const char *const keys[] = { "art/light", "art/deep" };
+  const GfxRect rect = {760, 506, 400, 68};
+  unsigned char image[64 * 64][4], pixels[24 * 240][4];
+  double worst[2] = {INFINITY, INFINITY};
+  setGlassState(dir, 0, 0, 1, 14);
+  assert(ajustes_cor_viva() == CORVIVA_GRADIENTE);
+  corviva_zerar();
+  for (int i = 0; i < 2; i++) {
+    CorvivaPaleta palette;
+    for (int j = 0; j < 64 * 64; j++) memcpy(image[j], colors[i], 4);
+    assert(corviva_extrair(image[0], 64, 64, 64 * 4, &palette));
+    corviva_anotar(keys[i], &palette);
+  }
+  for (int frame = 0; frame < 140; frame++) {
+    int deep = frame >= 20 && frame < 80;
+    corviva_definir(keys[deep], CORVIVA_HOME);
+    corviva_quadro(1.0f / 60, CORVIVA_GRADIENTE, 0, frame < 20);
+    if (frame < 19) continue;
+    assert(nv_grad_ativo);
+    float r, g, b;
+    ajustes_acento(&r, &g, &b);
+    int ink = ajustes_tinta_foco();
+    int white = ink == 255;
+    double lum = srgbToLin(ink / 255.0);
+    gfx_novo_quadro();
+    glClear(GL_COLOR_BUFFER_BIT);
+    gfx_cor(rect, 0.5f, r, g, b, 1.0f);
+    glReadPixels(840, 528, 240, 24, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    assert(glGetError() == GL_NO_ERROR);
+    for (int i = 0; i < 24 * 240; i++) {
+      assert(pixels[i][3] == 255);
+      worst[white] = fmin(worst[white], contrastRatio(lum, relLum(pixels[i])));
+    }
+    if (frame == 19 || frame == 79 || frame == 139) {
+      assert(white == deep);
+      // A flat accent would pass the ratio check without rendering the gradient.
+      int delta = 0;
+      for (int k = 0; k < 3; k++) delta += abs(pixels[0][k] - pixels[239][k]);
+      assert(delta > 5);
+    }
+  }
+  corviva_zerar();
+  printf("TV gradient minimum contrast: dark %.3f:1, white %.3f:1\n", worst[0], worst[1]);
+  return worst[0] < 4.5 || worst[1] < 4.5;
+}
+
 int main(void) {
   static char dir[] = "/tmp/nuvio-mat-ctr-XXXXXX";
   assert(mkdtemp(dir));
@@ -204,10 +256,11 @@ int main(void) {
   dados_iniciar(dir);
   const char *only = getenv("NUVIO_MATERIAL_TV_CHECK");
   if (only) {
-    int failures = !strcmp(only, "solid-seat") ? checkSolidSeat(dir, (GfxRect){200, 200, 600, 300}) :
-                   !strcmp(only, "focus-rim") ? checkFocusRim(dir) : 1;
-    if (failures && strcmp(only, "solid-seat") && strcmp(only, "focus-rim"))
-      fprintf(stderr, "FAIL unknown NUVIO_MATERIAL_TV_CHECK=%s\n", only);
+    int failures = 1;
+    if (!strcmp(only, "solid-seat")) failures = checkSolidSeat(dir, (GfxRect){200, 200, 600, 300});
+    else if (!strcmp(only, "focus-rim")) failures = checkFocusRim(dir);
+    else if (!strcmp(only, "gradient-ink")) failures = checkGradientInk(dir);
+    else fprintf(stderr, "FAIL unknown NUVIO_MATERIAL_TV_CHECK=%s\n", only);
     glDeleteFramebuffers(1, &fbo);
     glDeleteTextures(1, &tex);
     return failures;
@@ -324,7 +377,7 @@ int main(void) {
     }
   }
 
-  if (checkSolidSeat(dir, panel) || checkFocusRim(dir)) return 1;
+  if (checkSolidSeat(dir, panel) || checkFocusRim(dir) || checkGradientInk(dir)) return 1;
 
   // 3. Video hole safety: translucent over gfx_furo so video plane shows through.
   for (int tierGlass = 0; tierGlass <= 1; tierGlass++) {

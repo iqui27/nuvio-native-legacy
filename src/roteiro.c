@@ -27,6 +27,7 @@
 // Sem NUVIO_ROTEIRO nada disto roda.
 #include "roteiro.h"
 #include "gl_compat.h"
+#include "sdlcompat.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include <stdio.h>

@@ -31,6 +31,7 @@
 #include <time.h>
 #include <math.h>
 #include <sys/stat.h>
+#include "folhatv.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
@@ -58,6 +59,11 @@ static int aberto;
 static int aviso;
 static int legal; // 1: aviso curto; 2: leitura em Ajustes
 static int legalVisto;
+static Folha legalF;              // TV: a pergunta 840 das pranchas I-60..I-62
+static int legalFoco, legalSujo = 1;
+static char legalConta[96];
+static int legalAjustes;         // aberto nos Ajustes: a ilha do relogio sai e o cabecalho mostra a hora
+static Uint32 legalMs, legalQuadro;
 static int avisoDecidido;
 static SDL_Keycode soltarSym;
 static int soltarScan = -1;
@@ -798,8 +804,13 @@ void registro_aviso_primeira_vez(void) {
   aviso = 1;
 }
 
-void registro_legal_abrir(void) { legal = 2; }
+void registro_legal_abrir(void) { legal = 2; legalSujo = legalAjustes = 1; }
 int registro_legal_aberto(void) { return legal; }
+void registro_aviso_legal_conta(const char *nome) {
+  snprintf(legalConta, sizeof legalConta, "%s", nome ? nome : "");
+  registro_aviso_legal();
+  if (legal) legalAjustes = 1;
+}
 void registro_aviso_legal(void) {
   char *s;
   if (legalVisto) return;
@@ -807,7 +818,7 @@ void registro_aviso_legal(void) {
   if (s) { free(s); legalVisto = 1; return; }
   legalVisto = 1;
   dados_gravar("aviso-legal.txt", "1\n");
-  legal = 1;
+  legal = 1; legalFoco = 0; legalSujo = 1;
 }
 
 static int ehAlternar(const SDL_Event *e) {
@@ -833,6 +844,12 @@ static void trocarArea(int d) {
 
 int registro_envio_aberto(void);
 int registro_envio_evento(const SDL_Event *e);
+static int legalTv(void) {
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) return 0;
+#endif
+  return NV_TELA_W > NV_TELA_H && !layout_modo_mobile();
+}
 
 int registro_evento(const SDL_Event *e) {
 #ifdef NV_TOUCH_UI
@@ -855,6 +872,11 @@ int registro_evento(const SDL_Event *e) {
     return 1;
   }
 
+  if (legal == 1 && e->type == SDL_KEYDOWN && legalTv()) {   // Entendi | Ler o aviso completo
+    SDL_Keycode k = e->key.keysym.sym;
+    if (k == SDLK_LEFT || k == SDLK_RIGHT) { legalFoco = k == SDLK_RIGHT; legalSujo = 1; return 1; }
+    if (ehOk(k) && legalFoco && !e->key.repeat) { registro_legal_abrir(); engolirSoltura(e); return 1; }
+  }
   if (legal) {
     if (e->type == SDL_KEYDOWN && !e->key.repeat &&
         (ehOk(e->key.keysym.sym) || nv_tecla_voltar(e))) {
@@ -1078,13 +1100,45 @@ int registro_evento(const SDL_Event *e) {
 
 // S12: Aviso legal (840 px Pergunta sobre a tela).
 static void legalPonteiro(int a, int b) { (void)a; (void)b; legal = 0; }
+static const char LEGAL_TEXTO[] = "Nuvio Legacy é apenas um player. Não hospeda, armazena, indexa, envia nem distribui conteúdo.\nNão vem com fontes: tudo que toca vem de addons, listas, servidores e contas de terceiros que você escolhe.\nVocê é responsável pelo que adiciona e assiste e por ter direito de acesso onde mora.\nO projeto não controla, recomenda nem verifica addons, listas ou serviços e não fornece links para conteúdo sem licença.\nAvisos de direitos autorais devem ir a quem hospeda o conteúdo.\nNão é afiliado ao Stremio, ao Nuvio oficial, a serviços de streaming ou debrid, nem a fabricantes de TV.";
+static void legalPontFocar(int a, int b) { (void)b; if (legal == 1 && legalFoco != a) { legalFoco = a; legalSujo = 1; } }
+static void legalFolhaMontar(void) {
+  TfCena *c = tfMontar(&legalF, 1, legal, TF_PERGUNTA, i18n("Aviso legal"), 1);
+  char t[700];
+  float y = 126, w = (c->w - 96 - 12) * 0.5f;
+  if (legal == 1) {
+    if (legalConta[0]) snprintf(t, sizeof t, i18n("Antes de salvar «%s»: Nuvio Legacy é um player. Add-ons e listas são de terceiros e você é responsável pelo que adiciona."), legalConta);
+    else snprintf(t, sizeof t, "%s", i18n("Nuvio Legacy é um player. Add-ons e listas são de terceiros e você é responsável pelo que adiciona."));
+    y += 29.0f * (float)tfBloco(c, TXT_VOD_21R, t, 48, y, c->w - 96, 29, NV_C_GLASS_FG_66, 5);
+    snprintf(t, sizeof t, "%s › %s › %s.", i18n("Ajustes"), i18n("Sobre e ajuda"), i18n("Aviso legal"));
+    tfTexto(c, TXT_VOD_21R, t, 48, y, c->w - 96, NV_C_GLASS_FG_66, TF_ESQ);
+    y += 54;
+    tfBotao(c, 48, y, w, TF_BOTAO_H, i18n("Entendi"), NULL, TFF_BRANCO, !legalFoco, 1, legalPontFocar, NULL, 0, 0);
+    tfBotao(c, 60 + w, y, w, TF_BOTAO_H, i18n("Ler o aviso completo"), NULL, TFF_BRANCO, legalFoco, 1, legalPontFocar, NULL, 1, 0);
+  } else {
+    y += 29.0f * (float)(tfBloco(c, TXT_VOD_21R, i18n(LEGAL_TEXTO), 48, y, c->w - 96, 29, NV_C_GLASS_FG_66, 24) - 1) + 54;
+    tfBotao(c, 48, y, 0, TF_BOTAO_H, i18n("Entendi"), NULL, TFF_BRANCO, 1, 1, legalPontFocar, NULL, 0, 0);
+  }
+  tfPronta(&legalF, y + TF_BOTAO_H + 43);
+}
+static void legalFolha(void) {
+  Uint32 ms = SDL_GetTicks();
+  float dt = legalMs && ms - legalMs < 200 ? (float)(ms - legalMs) / 1000.0f : 0.016f;
+  legalMs = ms;
+  if (!legal) { tfFechar(&legalF); legalConta[0] = 0; if (!tfVisivel(&legalF)) legalAjustes = 0; }
+  else if (legalSujo || !legalF.montou || ++legalQuadro % 12 == 0) { legalFolhaMontar(); legalSujo = 0; }
+  legalF.semTopo = !legalAjustes && !rgMostrarRelogioLocal();
+  tfAtualizar(&legalF, dt);
+  tfDesenhar(&legalF);
+}
 static void desenhaLegal(void) {
+  if (legalTv()) { legalFolha(); return; }
   const char *titulo = legal == 1
     ? "As fontes são sua responsabilidade"
     : "Aviso legal";
   const char *texto = legal == 1
     ? "O Nuvio não hospeda nem fornece conteúdo. Você escolhe e executa as fontes que adiciona, e é responsável por usá-las legalmente."
-    : "Nuvio Legacy é apenas um player. Não hospeda, armazena, indexa, envia nem distribui conteúdo.\nNão vem com fontes: tudo que toca vem de addons, listas, servidores e contas de terceiros que você escolhe.\nVocê é responsável pelo que adiciona e assiste e por ter direito de acesso onde mora.\nO projeto não controla, recomenda nem verifica addons, listas ou serviços e não fornece links para conteúdo sem licença.\nAvisos de direitos autorais devem ir a quem hospeda o conteúdo.\nNão é afiliado ao Stremio, ao Nuvio oficial, a serviços de streaming ou debrid, nem a fabricantes de TV.";
+    : LEGAL_TEXTO;
   int relLocal = rgMostrarRelogioLocal();
   float textW = MODAL21_PERGUNTA_W - 88.0f;
   float bodyH = txt_bloco(TXT_PAPEL_BODY, texto, 0, 0, 0, 0, -4000, textW, 28.0f, 0.0f, 24);
@@ -1119,9 +1173,9 @@ static void registro_desenharCorpo_(void) {
 #ifdef NV_TOUCH_UI
   toqueRegistro.offset = toqueEtapas.offset = toqueAreas.offset = NULL;
 #endif
-  if (!aberto && !aviso && !legal) return;
+  if (!aberto && !aviso && !legal && !tfVisivel(&legalF)) return;
   gfx_sem_recorte();
-  if (legal) { desenhaLegal(); return; }
+  if (legal || tfVisivel(&legalF)) { desenhaLegal(); if (legal || !(aberto || aviso)) return; }
   if (!aberto && aviso) ponteiro_camada();
   if (aberto) { passoAoVivo(); desenhaPainel(); }
   else desenhaAviso();
@@ -1213,3 +1267,36 @@ void registro_teste_n_erros_avisos(int *outErros, int *outAvisos) {
   if (outAvisos) *outAvisos = nAvisos;
 }
 #endif
+
+static size_t rgJsonEsc(char *dst, size_t cap, const char *s, size_t max) {
+  size_t o = 0, i = 0;
+  while (s[i] && i < max && o + 8 < cap) {
+    unsigned char c = (unsigned char)s[i++];
+    if (c == '"' || c == '\\') { dst[o++] = '\\'; dst[o++] = (char)c; }
+    else dst[o++] = c < 0x20 || c == 0x7f ? ' ' : (char)c;
+  }
+  if (s[i]) while (o && ((unsigned char)s[i] & 0xC0) == 0x80) { i--; o--; }   // nao corta um caractere ao meio
+  dst[o] = 0;
+  return o;
+}
+int registro_celular(int sev, char *dst, size_t cap) {
+  size_t w = 0;
+  int i, k, q = 0;
+  if (!dst || !cap) return 0;
+  dst[0] = 0;
+  if (!registro_aberto() && (!nLin || SDL_GetTicks() - ultLeitura > 1000)) { int ar = area; fflush(stdout); carregar(); area = ar; filtrar(); }
+  if (semFonte) return -1;
+  for (i = nLin - 1; i >= 0; i--) {
+    char limpo[REG_COL + 64], m[600], ar[64], um[760];
+    if (lin[i].sev < sev) continue;
+    logexport_redact(lin[i].t + lin[i].msg, limpo, sizeof limpo);
+    rgJsonEsc(m, sizeof m, limpo, 260);
+    rgJsonEsc(ar, sizeof ar, lin[i].area, 24);
+    k = snprintf(um, sizeof um, "%s[\"%s\",\"%s\",\"%s\",%d]", w ? "," : "", lin[i].hora, ar, m, lin[i].sev);
+    if (k < 0 || k >= (int)sizeof um) continue;
+    if (w + (size_t)k >= cap) break;
+    memcpy(dst + w, um, (size_t)k + 1);
+    w += (size_t)k; q++;
+  }
+  return q;
+}

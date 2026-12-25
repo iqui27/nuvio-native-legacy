@@ -201,6 +201,18 @@ int main(void) {
     espera("embutida fmt3 none",
            ling_legenda_auto_fmt3("none", "ja", 0, 0, emb, tipos, NULL, rot, 2, 1, NULL, NULL, 0, 1, NULL), LING_AUTO_NADA);
   }
+  /* #1289: "der" do MKV e deori, nao alemao. Com preferencia alema, uma
+     legenda deori nao pode ser ligada como se fosse alema. */
+  {
+    const char *emb[] = { "der" };
+    const int tipos[] = { LING_LEG_COMUM };
+    espera("embutida deori (der) com pref de fica desligada",
+           ling_legenda_auto_fmt3("de", "en", 0, 0, emb, tipos, NULL, NULL, 1, 1, NULL, NULL, 0, 1, NULL), LING_AUTO_NADA);
+    const char *emb2[] = { "der", "ger" };
+    const int tipos2[] = { LING_LEG_COMUM, LING_LEG_COMUM };
+    espera("embutida [deori, alema] com pref de escolhe a alema",
+           ling_legenda_auto_fmt3("de", "en", 0, 0, emb2, tipos2, NULL, NULL, 2, 1, NULL, NULL, 0, 1, NULL), 1);
+  }
   if (falhas) { fprintf(stderr, "legenda_regional: %d falha(s)\n", falhas); return 1; }
   puts("legenda_regional: ok");
   return 0;

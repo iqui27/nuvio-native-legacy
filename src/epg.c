@@ -83,7 +83,8 @@ static const EpgPais PAISES[] = {
 #define EPG_MAX_FONTES 8
 static const char *PADRAO_ARQ[] = { "BR1", "BR2", "PT1", "MX1", "AR1" };
 // Arquivos ativos ("RO1"...). Escritos sob `trava`; o fio copia no comeco.
-static char fontesArq[EPG_MAX_FONTES][8];
+typedef char EpgArquivos[EPG_MAX_FONTES][8];
+static EpgArquivos fontesArq;
 static int  nFontesArq = -1;           // -1 = nunca definido: o padrao
 static char paisesAtivos[64];
 static volatile int fontesMudaram;
@@ -758,7 +759,8 @@ static int processarBuf(EpgProc *p, const char *b, long n) {
 // Ver o topo de PAISES. `codigos` = "RO,BR" (paises); "" volta ao padrao.
 // Pais desconhecido e ignorado. Devolve quantos ARQUIVOS ficaram ativos.
 int epg_paises_definir(const char *codigos) {
-  char arq[EPG_MAX_FONTES][8], ativos[64] = "";
+  EpgArquivos arq = {0};
+  char ativos[64] = "";
   int n = 0, i, mudou;
   const char *p = codigos ? codigos : "";
   while (*p && n < EPG_MAX_FONTES) {
@@ -805,7 +807,7 @@ int epg_paises_definir(const char *codigos) {
     int eraPadrao = nFontesArq < 0;
     int igualPadrao = n == 5;
     for (i = 0; igualPadrao && i < 5; i++) if (strcmp(arq[i], PADRAO_ARQ[i])) igualPadrao = 0;
-    for (i = 0; i < n; i++) snprintf(fontesArq[i], sizeof fontesArq[i], "%s", arq[i]);
+    memcpy(fontesArq, arq, sizeof arq);
     nFontesArq = n;
     if (!(eraPadrao && igualPadrao)) fontesMudaram = 1;
   }
@@ -917,7 +919,16 @@ typedef struct {
   char **nomes; int nNomes;    // normalizados, ordenados
   unsigned long hFiltro;
 } EpgExtraInt;
-static EpgExtraInt extras[EPG_MAX_EXTRAS];
+// O pedido como veio do guia, num bloco so: url, ids e nomes, um "\0" depois de
+// cada. Normalizar, ordenar e tirar repeticao fica para fioEpg: feito na chamada
+// custava ~16 ms do quadro em que a lista de canais publicava (TCL).
+typedef struct {
+  char chave[24];
+  char *url;                   // comeco do bloco
+  size_t bytes;
+  int nIds, nNomes;
+} EpgExtraCru;
+static EpgExtraCru extras[EPG_MAX_EXTRAS];
 static int nExtras;
 static volatile int extraMudou;
 static EpgFonteInfo infoPub[EPG_MAX_EXTRAS], infoW[EPG_MAX_EXTRAS];
@@ -1002,55 +1013,55 @@ falha:
   return 0;
 }
 
-// Copia profunda dos vetores ja normalizados, mantendo o hash calculado quando
-// o filtro entrou. Como em extraMontar, qualquer falha descarta a fonte inteira.
-static int extraCopiar(EpgExtraInt *e, const EpgExtraInt *fonte) {
+// Guarda o pedido cru. Sem memoria a fonte fica de fora, como em extraMontar.
+static int cruGuardar(EpgExtraCru *c, const EpgExtra *v) {
+  size_t n = strlen(v->url) + 1, k;
+  char *p;
   int i;
-  memset(e, 0, sizeof *e);
-  snprintf(e->chave, sizeof e->chave, "%.23s", fonte->chave);
-  e->url = strdup(fonte->url ? fonte->url : "");
-  if (!e->url) goto falha;
-  if (fonte->nIds > 0) {
-    if ((size_t)fonte->nIds > SIZE_MAX / sizeof(char *)) goto falha;
-    e->ids = malloc(sizeof(char *) * (size_t)fonte->nIds);
-    if (!e->ids) goto falha;
-    for (i = 0; i < fonte->nIds; i++) {
-      if (!fonte->ids[i]) goto falha;
-      e->ids[e->nIds] = strdup(fonte->ids[i]);
-      if (!e->ids[e->nIds]) goto falha;
-      e->nIds++;
-    }
-  }
-  if (fonte->nNomes > 0) {
-    if ((size_t)fonte->nNomes > SIZE_MAX / sizeof(char *)) goto falha;
-    e->nomes = malloc(sizeof(char *) * (size_t)fonte->nNomes);
-    if (!e->nomes) goto falha;
-    for (i = 0; i < fonte->nNomes; i++) {
-      if (!fonte->nomes[i]) goto falha;
-      e->nomes[e->nNomes] = strdup(fonte->nomes[i]);
-      if (!e->nomes[e->nNomes]) goto falha;
-      e->nNomes++;
-    }
-  }
-  e->hFiltro = fonte->hFiltro;
+  memset(c, 0, sizeof *c);
+  for (i = 0; i < v->nIds; i++) if (v->ids[i] && v->ids[i][0]) n += strlen(v->ids[i]) + 1;
+  for (i = 0; i < v->nNomes; i++) if (v->nomes[i] && v->nomes[i][0]) n += strlen(v->nomes[i]) + 1;
+  p = c->url = malloc(n);
+  if (!p) return 0;
+  snprintf(c->chave, sizeof c->chave, "%s", v->chave ? v->chave : "");
+  c->bytes = n;
+  k = strlen(v->url) + 1; memcpy(p, v->url, k); p += k;
+  for (i = 0; i < v->nIds; i++)
+    if (v->ids[i] && v->ids[i][0]) { k = strlen(v->ids[i]) + 1; memcpy(p, v->ids[i], k); p += k; c->nIds++; }
+  for (i = 0; i < v->nNomes; i++)
+    if (v->nomes[i] && v->nomes[i][0]) { k = strlen(v->nomes[i]) + 1; memcpy(p, v->nomes[i], k); p += k; c->nNomes++; }
   return 1;
-falha:
-  extraSoltar(e);
-  return 0;
+}
+
+static int cruCopiar(EpgExtraCru *d, const EpgExtraCru *c) {
+  *d = *c;
+  d->url = malloc(c->bytes);
+  if (d->url) memcpy(d->url, c->url, c->bytes);
+  return d->url != NULL;
+}
+
+// Do pedido cru para a copia interna (no fio do EPG).
+static int cruMontar(EpgExtraInt *e, const EpgExtraCru *c) {
+  int i, n = c->nIds + c->nNomes, ok;
+  const char *p = c->url + strlen(c->url) + 1, **v = malloc(sizeof *v * ((size_t)n + 1));
+  if (!v) { memset(e, 0, sizeof *e); return 0; }
+  for (i = 0; i < n; i++) { v[i] = p; p += strlen(p) + 1; }
+  ok = extraMontar(e, c->chave, c->url, v, c->nIds, v + c->nIds, c->nNomes);
+  free(v);
+  return ok;
 }
 
 void epg_extras_definir(const EpgExtra *v, int n) {
-  EpgExtraInt novo[EPG_MAX_EXTRAS];
+  EpgExtraCru novo[EPG_MAX_EXTRAS];
   int i, k = 0, mudou;
   if (n > EPG_MAX_EXTRAS) n = EPG_MAX_EXTRAS;
   for (i = 0; i < n; i++)
-    if (v[i].url && v[i].url[0])
-      if (extraMontar(&novo[k], v[i].chave, v[i].url, v[i].ids, v[i].nIds, v[i].nomes, v[i].nNomes)) k++;
+    if (v[i].url && v[i].url[0] && cruGuardar(&novo[k], &v[i])) k++;
   pthread_mutex_lock(&trava);
   mudou = k != nExtras;
   for (i = 0; !mudou && i < k; i++)
     if (strcmp(novo[i].chave, extras[i].chave) || strcmp(novo[i].url, extras[i].url)) mudou = 1;
-  for (i = 0; i < nExtras; i++) extraSoltar(&extras[i]);
+  for (i = 0; i < nExtras; i++) free(extras[i].url);
   for (i = 0; i < k; i++) extras[i] = novo[i];
   nExtras = k;
   if (mudou) {
@@ -1263,9 +1274,11 @@ static void carregarExtra(const EpgExtraInt *e, int fonte, EpgFonteInfo *info) {
 
 static void *fioEpg(void *u) {
   int i, ok = 0, nx = 0;
-  char arq[EPG_MAX_FONTES][8];
+  EpgArquivos arq;
   int nArq;
   static EpgExtraInt copia[EPG_MAX_EXTRAS + 1];
+  static EpgExtraCru cru[EPG_MAX_EXTRAS];
+  int nCru = 0;
   (void)u;
   pthread_mutex_lock(&trava);
   extraMudou = 0;
@@ -1274,11 +1287,18 @@ static void *fioEpg(void *u) {
     for (nArq = 0; nArq < (int)(sizeof PADRAO_ARQ / sizeof PADRAO_ARQ[0]); nArq++)
       snprintf(arq[nArq], sizeof arq[0], "%s", PADRAO_ARQ[nArq]);
   } else {
-    for (nArq = 0; nArq < nFontesArq; nArq++) snprintf(arq[nArq], sizeof arq[0], "%s", fontesArq[nArq]);
+    nArq = nFontesArq;
+    memcpy(arq, fontesArq, sizeof arq);
   }
-  // Copia profunda: o fio do guia pode trocar a lista durante a carga.
-  for (i = 0; i < nExtras && nx < EPG_MAX_EXTRAS; i++)
-    if (extraCopiar(&copia[nx], &extras[i])) nx++;
+  // Copia do pedido: o fio do guia pode trocar a lista durante a carga. A montagem
+  // roda sem a trava, que o desenho tambem toma para casar canal com grade.
+  for (i = 0; i < nExtras; i++) if (cruCopiar(&cru[nCru], &extras[i])) nCru++;
+  pthread_mutex_unlock(&trava);
+  for (i = 0; i < nCru; i++) {
+    if (cargaAtual() && cruMontar(&copia[nx], &cru[i])) nx++;
+    free(cru[i].url);
+  }
+  pthread_mutex_lock(&trava);
   if (legadoUrl[0] && nx < EPG_MAX_EXTRAS) {
     int k, tem = 0;
     for (k = 0; k < nx; k++) if (!strcmp(copia[k].chave, "xt")) tem = 1;
@@ -1422,7 +1442,7 @@ void epg_abrir_sessao(int perfil) {
   carga.cancelada = 1;
   pthread_mutex_lock(&trava);
   gradeSoltar(&P);
-  for (int i = 0; i < nExtras; i++) extraSoltar(&extras[i]);
+  for (int i = 0; i < nExtras; i++) free(extras[i].url);
   nExtras = nInfoPub = nChaveFonteP = 0;
   free(legadoIds); legadoIds = NULL; nLegadoIds = 0; legadoUrl[0] = legadoM3uUrl[0] = 0;
   paisesAtivos[0] = 0; nFontesArq = -1; extraMudou = fontesMudaram = 0;

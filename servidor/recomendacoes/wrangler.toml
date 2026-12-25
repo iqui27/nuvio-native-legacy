@@ -53,6 +53,11 @@ binding = "MUS"
 binding = "TV"
 service = "nuvio-tv"
 
+# WATCH TOGETHER: pergunta interna ao nuvio-juntos (sala.js, anfitriaoAtual).
+[[services]]
+binding = "JUNTOS"
+service = "nuvio-juntos"
+
 # CRIADORES: contas que levam o selo "Criador" ao lado do nome (amigos.js,
 # seloDe). Ids canonicos separados por virgula; cada perfil da conta
 # (`...:<n>`) conta tambem. O id nao e segredo e nunca sai nas respostas.

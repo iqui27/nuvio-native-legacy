@@ -200,7 +200,10 @@ int main(void) {
   {
     AjusteBuscaResultado res[AJ_N];
     debrid_definir_chave_local("realdebrid", "cat21-key");
-    triAbrirAcaoCurta(AJ_DEBRID_RD); assert(triSheetModo == 1 && triSheetOp == AJ_DEBRID_RD);
+    triAbrirAcaoCurta(AJ_DEBRID_RD);
+    // 22/12/2026 (I-14 a I-18): on the TV the actions live in the inspector.
+    if (triBladeLayout()) { assert(debFolhaOp == AJ_DEBRID_RD && triSheetModo == 0); debFolhaFechar(); }
+    else assert(triSheetModo == 1 && triSheetOp == AJ_DEBRID_RD);
     triSheetModo = 0; triSheetOp = -1;
     debrid_definir_chave_local("realdebrid", "");
     int n = ajustes_buscar("Testar TorBox", res, AJ_N), hasTest = 0, hasSair = 0;

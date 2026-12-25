@@ -1,5 +1,6 @@
 // Fluxo 07, secao J. D-pad e ponteiro compartilham os alvos de montar().
 #include "conquistas.h"
+#include "relogiocap.h"
 #include "spotpessoa.h"
 #include "buscanorm.h"
 #include "descoberta.h"
@@ -14,6 +15,7 @@
 #include "tex_cache.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "fusao.h"
 #include "f07_motion.h"
 #include "movimento.h"
 #include "revela.h"
@@ -25,11 +27,18 @@
 #include "trilhasdados.h"
 #define NV_TXT_TELA
 #include "tela21.h"
+#include "artechega.h"
 #include <limits.h>
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+
+// A Pergunta S-05 pode cobrir J-05. Os testes isolados nao vinculam Travas.
+__attribute__((weak)) int travaui_foco_espera(void) { return 0; }
+__attribute__((weak)) int travaui_foco_origem(void) { return 0; }
+__attribute__((weak)) int travaui_cobre_ilha(void) { return 0; }
 
 // Opcionais em binarios que linkam conquistas.c sem caca.c ou catalogo.c.
 __attribute__((weak)) int caca_n(void) {
@@ -180,15 +189,48 @@ static int aberto, view, hubSub = HUB_CONQUISTAS, hubPerfilUlt = -1, aba, ordem,
 static float entrada, detP;
 // Transicoes do Fluxo 07: T3 detalhe (500 ms B + crossfade 120-280), T2 segmentado
 // (Jornadas <-> Conquistas, 320 ms expo) e T7 Cacar pessoa (dip 0-120 / M=120 / 200 expo).
-static float detMs, detG;                 // relogio do detalhe e geometria B (0..1)
+static float detMs;
 static int detVista, detOrigem, detOrigemSub;
+static const GfxRect heroiJ = {96, 228, 1728, 420};
+static const GfxRect cristalHeroi = {152, 284, 168, 168}, cristalCabecalho = {96, 56, 128, 128};
+static const GfxRect cristalVitrine = {212, 244, 324, 324};
+static struct {
+  F07Morph movimento;
+  SDL_Keycode fila;
+  float bloqueioOK;
+  GfxRect origem;
+  int detalhe, alvo, viajando, capturar;
+  GLuint blur;
+  unsigned contexto;
+} t3;
+static F07Folha t1Nova;
+static GLuint t1Blur;
+static unsigned t1Contexto;
+static const GfxRect folhaNova = {520, 120, 880, 840};
 static F07Seg t2Seg;
-static int t2De, hubPrev = -1, viewPrev = -1;
+static int t2De, t2Descer, hubPrev = -1, viewPrev = -1;
+static float t2FadeMs, t2Idade;
+static float t2_dx(int sub);
 static F07Dip t7Dip;
-static int t7ViewDe, t7SubDe;
+typedef struct {
+  float alfa, x;
+} T7Pose;
+static T7Pose t7_pose(void);
+static T7Pose t7Inicio;
+static int t7Revertendo;
+static SDL_Keycode t7Fila;
 static float focos[MAX_FOCOS];
 
+static int jornada_sob_pergunta(void) {
+  return view == V_JDET && (travaui_foco_espera() || travaui_foco_origem());
+}
+
 static float qf(int id) {
+  if (view == V_JDET) {
+    if (travaui_foco_espera()) return 0;
+    if (travaui_foco_origem()) return (float)(foco == id);
+  }
+  if (t1Nova.dir || t2Seg.ativo || t3.movimento.dir || t7Dip.ativo) return (float)(foco == id);
   return (id >= 0 && id < MAX_FOCOS) ? focos[id] : 0.0f;
 }
 static Uint32 backUltimo;
@@ -336,9 +378,13 @@ int conquistas_pediu_titulo(char *imdb, size_t tam, CacaFilme *filmeOut) {
 
 void conquistas_teste_esquecer(void) {
   aberto = 0;
-  entrada = detP = detMs = detG = 0.0f;
+  entrada = detP = detMs = 0.0f;
+  memset(&t3, 0, sizeof t3);
+  t1Nova = (F07Folha){0};
   memset(&t2Seg, 0, sizeof t2Seg);
-  memset(&t7Dip, 0, sizeof t7Dip);
+  t7Dip = (F07Dip){0};
+  t7Fila = 0;
+  t7Revertendo = 0;
   hubPrev = viewPrev = -1;
   view = V_HUB;
   hubSub = HUB_CONQUISTAS;
@@ -632,14 +678,39 @@ static GfxRect r_card(int i) {
 }
 
 static GfxRect r_tecla(int i) {
-  if (i < ESPACO) return (GfxRect){96 + i % 7 * 90, 232 + i / 7 * 90, 78, 78};
-  if (i == ESPACO) return (GfxRect){96, 592, 250, 78};
-  return (GfxRect){358 + (i - APAGAR) * 172, 592, 160, 78};
+  // Grade local de J-06/J-18. O hit-test e o desenho compartilham a mesma malha.
+  GfxRect r = {96, 232, 78, 78};
+  const float passo = r.w + NV_SP_FLOW00_CAPTION;
+  if (i < ESPACO) {
+    r.x += i % 7 * passo;
+    r.y += i / 7 * passo;
+  } else {
+    r.y += 4 * passo;
+    r.w = 250;
+    if (i != ESPACO) {
+      r.x += r.w + NV_SP_FLOW00_CAPTION;
+      r.w = 160;
+      if (i == LIMPAR) r.x += r.w + NV_SP_FLOW00_CAPTION;
+    }
+  }
+  return r;
 }
 
 static GfxRect r_pessoa(int i) {
-  return (GfxRect){816, 196 + i * 132, 1032, 120};
+  GfxRect r = {816, 196, 1032, 120};
+  r.y += i * (r.h + NV_SP_ICON_LABEL);
+  return r;
 }
+static float t1_escala(void) {
+  return t1Nova.red ? 1 : f07_folha_escala(t1Nova.v);
+}
+
+static GfxRect t1_alvo(GfxRect r) {
+  float k = t1_escala();
+  float cx = folhaNova.x + folhaNova.w / 2, cy = folhaNova.y + folhaNova.h / 2;
+  return (GfxRect){cx + (r.x - cx) * k, cy + (r.y - cy) * k, r.w * k, r.h * k};
+}
+
 static GfxRect r_modal(int i) {
   return (GfxRect){568, 249 + i * 94, 784, 88};
 }
@@ -690,6 +761,8 @@ static float largura(TxtEstilo est, const char *s) {
   return w;
 }
 
+// J-01/T7: caixa de acao comum ao desenho e ao ponteiro em k4Ccn6 e NpXmu.
+static const GfxRect acaoCacar = {1252, 132, 223, PILULA_H};
 static const Item hubSegmento[] = {
   { .id = T_HUB_JOR, .r = {100, 136, 163, 48} },
   { .id = T_HUB_CONQ, .r = {267, 136, 258, 48} }
@@ -701,7 +774,7 @@ static int montar_hub(Item *it) {
     poe(it, &n, hubSegmento[i].id, hubSegmento[i].r);
   if (hubSub == HUB_JORNADAS) {
     int cn = caca_n();
-    poe(it, &n, B_JOR_CACAR, (GfxRect){1252, 132, 220, PILULA_H});
+    poe(it, &n, B_JOR_CACAR, acaoCacar);
     poe(it, &n, B_JOR_NOVA, (GfxRect){1484, 132, 320, PILULA_H});
     if (cn) {
       float x = 360;
@@ -956,10 +1029,14 @@ int conquistas_teste_itens(int *ids, GfxRect *rs, int max) {
   ESCALA_REAL_INI();
   Item it[MAX_ITENS];
   int n = montar(it), i;
+  float dx = t7_pose().x;
   for (i = 0; i < n && i < max; i++) {
     float k = gfx_escala();
     ids[i] = it[i].id;
-    rs[i] = (GfxRect){it[i].r.x * k, it[i].r.y * k, it[i].r.w * k, it[i].r.h * k};
+    if (modalNova) it[i].r = t1_alvo(it[i].r);
+    float x = it[i].r.x + dx;
+    if (it[i].id != T_HUB_JOR && it[i].id != T_HUB_CONQ) x += t2_dx(hubSub);
+    rs[i] = (GfxRect){x * k, it[i].r.y * k, it[i].r.w * k, it[i].r.h * k};
   }
   ESCALA_REAL_FIM();
   return i;
@@ -1006,7 +1083,66 @@ static void mover_geo(int dx, int dy) {
 
 static void ok(void);
 
+// T2. A placa e a pagina usam expo para a posicao. So o alfa cruza
+// linearmente entre 60 e 220 ms. Cada propriedade retoma do valor atual.
+static float t2_alfa(void) {
+  F07Seg fade = t2Seg;
+  fade.ms = t2FadeMs;
+  return f07_seg_u(&fade);
+}
+
+static float t2_dx(int sub) {
+  return t2Seg.red || !t2Seg.ativo ? 0 : (sub - t2Seg.atual) * NV_MOTION_ENTER_DY;
+}
+
+static void t2_ir(int destino) {
+  if (hubSub == destino) return;
+  int red = ajustes_animacoes_reduzidas();
+  float placa = t2Seg.ativo ? t2Seg.atual : (float)hubSub;
+  float alfa = 1 - t2_alfa();
+  t2De = hubSub;
+  hubSub = destino;
+  t2Descer = 0;
+  t2Idade = 0;
+  t2Seg.atual = (float)t2De;
+  f07_seg_ir(&t2Seg, (float)destino, red);
+  t2Seg.atual = red ? destino : placa;
+  t2Seg.ms = ABRIR_MS * f07_curva_expo_inv(fabsf(placa - t2De));
+  t2FadeMs = red ? F07_REDUZIDO_MS * alfa
+                 : alfa > 0 ? F07_REDUZIDO_MS / 2 + ABRIR_MS / 2 * alfa : 0;
+}
+
+static void t2_entrar(void) {
+  t2Descer = 0;
+  foco = hubSub == HUB_JORNADAS ? inicial_jornada() : inicial_conquistas();
+  garantir_visivel();
+  guardar_foco();
+}
+
+static void t2_passo(float dt) {
+  if (!t2Seg.ativo) return;
+  float ms = f07_dt(dt) * 1000;
+  t2Idade += ms;
+  t2FadeMs += ms;
+  if (t2Seg.red)
+    t2Seg.ativo = t2FadeMs < F07_REDUZIDO_MS;
+  else {
+    f07_seg_passo(&t2Seg, dt);
+    if (t2FadeMs < NV_MOTION_SETTINGS_SCENE_MS) t2Seg.ativo = 1;
+  }
+  if (foco != T_HUB_JOR && foco != T_HUB_CONQ) t2Descer = 0;
+  if (t2Descer && (!t2Seg.ativo || t2Idade >= ABRIR_MS / 2)) t2_entrar();
+}
+
 static void mover(int dx, int dy) {
+  if (t2Seg.ativo && (foco == T_HUB_JOR || foco == T_HUB_CONQ)) {
+    if (dy > 0) {
+      if (t2Idade < ABRIR_MS / 2) t2Descer = 1;
+      else t2_entrar();
+      return;
+    }
+    if (dx || dy) t2Descer = 0;
+  }
   if (view == V_BUSCA) {
     mover_busca(dx, dy);
     return;
@@ -1086,6 +1222,31 @@ static void mover(int dx, int dy) {
   garantir_visivel();
 }
 
+// T3 nasce apenas do cartao ou heroi visivel. Atalhos externos e a lista
+// de familias nao tem um elemento compartilhado para transportar.
+static GfxRect t3_cartao(GfxRect r) {
+  return (GfxRect){r.x + NV_SP_BLOCKS, r.y + NV_SP_BLOCKS, 112, 112};
+}
+
+static void t3_abrir(int detalhe) {
+  if (t3.detalhe != detalhe || t3.alvo != foco) {
+    memset(&t3, 0, sizeof t3);
+    detMs = detP = 0;
+    t3.capturar = 1;
+  }
+  t3.detalhe = detalhe;
+  t3.alvo = foco;
+  t3.origem = detalhe == V_JDET ? heroiJ : r_card(foco - C_CARD0);
+  detVista = detalhe;
+  detOrigem = V_HUB;
+  detOrigemSub = hubSub;
+  t3.fila = 0;
+  // P5: um segundo OK nao aciona o destino, mesmo se o fade reduzido
+  // terminar antes da janela de protecao de 300 ms.
+  t3.bloqueioOK = 300.0f;
+  f07_morph_abrir(&t3.movimento, ajustes_animacoes_reduzidas());
+}
+
 static void abrir_detalhe(int idx) {
   detIdx = idx;
   snprintf(chaveDetalhe, sizeof chaveDetalhe, "%s", st.e[idx].chave);
@@ -1125,7 +1286,9 @@ static void iniciar_trilha_modal(int absIdx) {
   if (!caca_trilha(absIdx, &ct)) return;
   int novo = caca_criar(ct.tipo, ct.alvo, ct.lista, ct.nome, ct.foto);
   modalNova = 0;
+  f07_folha_ir(&t1Nova, 0, ajustes_animacoes_reduzidas());
   if (novo >= 0) {
+    t1Contexto = 0; // o heroi de origem mudou
     jorIdx = novo;
     hubSub = HUB_JORNADAS;
     cqd_atualizar_local();
@@ -1138,6 +1301,61 @@ static void iniciar_trilha_modal(int absIdx) {
   }
 }
 
+// T7. Uma unica pagina viva. view, foco e os alvos continuam pertencendo
+// a origem ate M, inclusive se Back interromper a saida.
+static T7Pose t7_pose(void) {
+  if (!t7Dip.ativo) return (T7Pose){1, 0};
+  float lado = t7Dip.red ? 0 : (view == V_BUSCA ? NV_MOTION_ENTER_DY : -NV_MOTION_ENTER_DY);
+  if (t7Revertendo) {
+    float v = f07_curva_rev(f07_jan(t7Dip.ms, 0, t7Dip.fim));
+    return (T7Pose){t7Inicio.alfa + (1 - t7Inicio.alfa) * v, t7Inicio.x * (1 - v)};
+  }
+  if (!t7Dip.passou) {
+    float v = f07_dip_alfa_sai(&t7Dip);
+    return (T7Pose){t7Inicio.alfa * v, t7Inicio.x * v + lado * (1 - v)};
+  }
+  float u = f07_dip_prog_ent(&t7Dip);
+  float alfa = t7Dip.red ? u : f07_curva_B(f07_jan(t7Dip.ms - t7Dip.m, 0, NV_MOTION_FADE_REDUCED_MS));
+  return (T7Pose){alfa, lado * (1 - f07_curva_expo(u))};
+}
+
+static void t7_transferir(void) {
+  invalidar_alvos();
+  if (view == V_HUB) {
+    view = V_BUSCA;
+    escolhida.tmdb = 0;
+    foco = ultimaTecla = B_TECLA0;
+    digitar(NULL, LIMPAR);
+  } else {
+    view = V_HUB;
+    foco = B_JOR_CACAR;
+  }
+  guardar_foco();
+}
+
+static void t7_iniciar(void) {
+  // Depois de M, o tempo de saida e proporcional ao alfa ja visivel.
+  t7Inicio = t7_pose();
+  t7Fila = 0;
+  t7Revertendo = 0;
+  f07_dip_iniciar(&t7Dip, NV_MOTION_FADE_REDUCED_MS, ABRIR_MS, ajustes_animacoes_reduzidas());
+  t7Dip.fim -= t7Dip.m * (1 - t7Inicio.alfa);
+  t7Dip.m *= t7Inicio.alfa;
+  if (view == V_BUSCA) spotpessoa_pedir("", SDL_GetTicks());
+  if (f07_dip_passo(&t7Dip, 0)) t7_transferir();
+}
+
+static void t7_reverter(void) {
+  if (t7Revertendo) return;
+  t7Inicio = t7_pose();
+  t7Fila = 0;
+  t7Revertendo = 1;
+  t7Dip.fim = t7Dip.ms;
+  t7Dip.ms = 0;
+  t7Dip.ativo = t7Dip.fim > 0;
+  if (view == V_BUSCA) spotpessoa_pedir(consulta, SDL_GetTicks());
+}
+
 static void voltar(void) {
   if (view == V_BUSCA) {
     if (escolhida.tmdb) {
@@ -1148,14 +1366,13 @@ static void voltar(void) {
       cheia = 0;
       return;
     }
-    spotpessoa_pedir("", SDL_GetTicks());
-    t7ViewDe = V_BUSCA;
-    t7SubDe = hubSub;
-    f07_dip_iniciar(&t7Dip, 120.0f, 320.0f, ajustes_animacoes_reduzidas());
-    view = V_HUB;
-    viewPrev = V_HUB;
-    foco = B_JOR_CACAR;
+    t7_iniciar();
     return;
+  }
+  if (t3.detalhe && view == t3.detalhe) {
+    t3.fila = 0;
+    t3.bloqueioOK = 0;
+    f07_morph_fechar(&t3.movimento, ajustes_animacoes_reduzidas());
   }
   if (view == V_DET) {
     int i;
@@ -1184,6 +1401,7 @@ static void voltar(void) {
     foco = origemJornada == B_JOR_CACAR || !caca_n() ? B_JOR_CACAR : B_JOR_DET;
   } else if (view == V_HUB && hubSub == HUB_JORNADAS && modalNova) {
     modalNova = 0;
+    f07_folha_ir(&t1Nova, 0, ajustes_animacoes_reduzidas());
     foco = modalAntFoco ? modalAntFoco : B_JOR_NOVA;
   } else if (view == V_FAM) {
     view = V_HUB;
@@ -1202,7 +1420,16 @@ static void voltar(void) {
   }
 }
 
+static int t3_invisivel(void) {
+  return t3.movimento.dir > 0 && !t3.movimento.red && t3.movimento.s <= F07_REDUZIDO_MS;
+}
+
+static int t3_descarta_ok(void) {
+  return t3.detalhe && view == t3.detalhe && t3.bloqueioOK > 0;
+}
+
 static void ok(void) {
+  if (t3_descarta_ok()) return;
   invalidar_alvos();
   if (view == V_BUSCA) {
     if (escolhida.tmdb) {
@@ -1318,13 +1545,13 @@ static void ok(void) {
   }
 
   if (foco == T_HUB_JOR) {
-    hubSub = HUB_JORNADAS;
+    t2_ir(HUB_JORNADAS);
     famF = -1;
     if (jorIdx >= caca_n()) jorIdx = caca_n() > 0 ? caca_n() - 1 : 0;
     return;
   }
   if (foco == T_HUB_CONQ) {
-    hubSub = HUB_CONQUISTAS;
+    t2_ir(HUB_CONQUISTAS);
     filtrar();
     return;
   }
@@ -1341,14 +1568,7 @@ static void ok(void) {
       return;
     }
     if (foco == B_JOR_CACAR) {
-      t7ViewDe = V_HUB;
-      t7SubDe = hubSub;
-      f07_dip_iniciar(&t7Dip, 120.0f, 320.0f, ajustes_animacoes_reduzidas());
-      view = V_BUSCA;
-      viewPrev = V_BUSCA;
-      escolhida.tmdb = 0;
-      foco = ultimaTecla = B_TECLA0;
-      digitar(NULL, LIMPAR);
+      t7_iniciar();
       return;
     }
     if (foco == B_JOR_NOVA) {
@@ -1356,6 +1576,7 @@ static void ok(void) {
       if (!nt) return;
       modalAntFoco = B_JOR_NOVA;
       modalNova = 1;
+      f07_folha_ir(&t1Nova, 1, ajustes_animacoes_reduzidas());
       modalOff = 0;
       foco = B_MOD_ITEM0;
       return;
@@ -1376,6 +1597,7 @@ static void ok(void) {
       return;
     }
     if (foco == B_JOR_DET && cn > 0) {
+      t3_abrir(V_JDET);
       abrir_detalhe_jornada(jorIdx);
       return;
     }
@@ -1430,17 +1652,24 @@ static void ok(void) {
   }
   if (foco >= C_CARD0 && foco < C_CARD0 + CQ_MAX) {
     filtrar();
-    if (foco - C_CARD0 < nvis) abrir_detalhe(vis[foco - C_CARD0]);
+    if (foco - C_CARD0 < nvis) {
+      t3_abrir(V_DET);
+      abrir_detalhe(vis[foco - C_CARD0]);
+    }
   }
 }
 
 void conquistas_abrir(void) {
+  if (aberto && view == V_BUSCA) spotpessoa_pedir("", SDL_GetTicks());
+  t7Dip.ativo = 0;
+  t7Fila = 0;
   cqd_sincronizar_servidor();
   cqd_atualizar_local();
   carregar_emblemas();
   invalidar_alvos();
   aberto = 1;
-  detP = detMs = detG = 0;
+  detP = detMs = 0;
+  memset(&t3, 0, sizeof t3);
   hubPrev = viewPrev = -1;
   view = V_HUB;
   aba = A_TODAS;
@@ -1449,6 +1678,10 @@ void conquistas_abrir(void) {
   topo = 0;
   detIdx = 0;
   modalNova = modalOff = 0;
+  t1Nova = (F07Folha){0};
+  t1Blur = 0;
+  t2Seg = (F07Seg){.atual = (float)hubSub};
+  t2Descer = 0;
   backPressionado = backVisto = 0;
   carregar_sugestoes();
   jorRevUlt = caca_revisao();
@@ -1457,7 +1690,6 @@ void conquistas_abrir(void) {
   filtrar();
   foco = hubSub == HUB_JORNADAS ? inicial_jornada() : inicial_conquistas();
   guardar_foco();
-  if (ajustes_animacoes_reduzidas()) entrada = 1.0f;
 }
 
 void conquistas_abrir_do_perfil(void) {
@@ -1483,9 +1715,14 @@ void conquistas_abrir_jornadas(int focoCaca) {
 }
 
 void conquistas_ocultar(void) {
+  if (aberto && view == V_BUSCA) spotpessoa_pedir("", SDL_GetTicks());
+  t7Dip.ativo = 0;
+  t7Fila = 0;
+  invalidar_alvos();
   aberto = 0;
   entrada = 0;
   modalNova = 0;
+  t1Nova = (F07Folha){0};
 }
 
 void conquistas_abrir_grade(void) {
@@ -1522,6 +1759,22 @@ static void conquistas_evento_(const SDL_Event *e) {
     if (backPressionado) backPressionado = 0;
     return;
   }
+  if (f07_dip_origem_ativa(&t7Dip)) {
+    if (e->type != SDL_KEYDOWN) return;
+    SDL_Keycode k = e->key.keysym.sym;
+    if (eh_voltar(e)) {
+      if (!e->key.repeat && !backPressionado) {
+        backPressionado = backVisto = 1;
+        backUltimo = agora;
+        t7_reverter();
+      }
+    } else if (!t7Revertendo &&
+               (k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_UP || k == SDLK_DOWN ||
+                (!e->key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SELECT)))) {
+      t7Fila = k; // So a ultima direcao ou OK vai ao destino, em M+1 quadro.
+    }
+    return;
+  }
   if (conquistas_editando_pessoa() && e->type == SDL_TEXTINPUT) {
     digitar(e->text.text, -1);
     return;
@@ -1546,6 +1799,10 @@ static void conquistas_evento_(const SDL_Event *e) {
     return;
   }
   SDL_Keycode k = e->key.keysym.sym;
+  if (t3_invisivel() && (k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_UP || k == SDLK_DOWN)) {
+    t3.fila = k;
+    return;
+  }
   if (k == SDLK_LEFT)
     mover(-1, 0);
   else if (k == SDLK_RIGHT)
@@ -1567,7 +1824,8 @@ static void conquistas_evento_(const SDL_Event *e) {
 
 // Reaplica a identidade salva antes de a fila de rede substituir os dados.
 static void atualizar_dados(void) {
-  if (view == V_BUSCA && gerBusca != spotpessoa_geracao()) {
+  // Uma resposta tardia nao substitui a pessoa ainda visivel durante o Back.
+  if (view == V_BUSCA && !f07_dip_origem_ativa(&t7Dip) && gerBusca != spotpessoa_geracao()) {
     atualizar_pessoas();
     guardar_foco();
   }
@@ -1642,15 +1900,43 @@ static void atualizar_dados(void) {
 }
 
 void conquistas_evento(const SDL_Event *e) {
-  if (!aberto) return;
+  if (!aberto || jornada_sob_pergunta()) return;
   atualizar_dados();
   if (e->type == SDL_KEYDOWN) invalidar_alvos();
   conquistas_evento_(e);
   guardar_foco();
 }
 
+static void t7_passo(float dt) {
+  // No reduzido um quadro lento pode cruzar M e o fim ao mesmo tempo.
+  // Nesse caso a fila ainda pertence ao proximo quadro, mesmo em repouso.
+  if (!t7Dip.ativo && !t7Fila) return;
+  int avancou = dt > 0;
+  // Evita adiar a transferencia um quadro por arredondamento de dt em float
+  // (por exemplo, 103,3 ms + 16,7 ms pode ficar um ULP aquem de 120 ms).
+  float limite = t7Dip.passou || t7Revertendo ? t7Dip.fim : t7Dip.m;
+  float proximo = t7Dip.ms + f07_dt(dt) * 1000;
+  if (proximo < limite && limite - proximo <= 2 * FLT_EPSILON * limite) {
+    t7Dip.ms = limite;
+    dt = 0;
+  }
+  if (t7Revertendo) {
+    t7Dip.ms = fminf(t7Dip.fim, t7Dip.ms + f07_dt(dt) * 1000);
+    if (t7Dip.ms >= t7Dip.fim) t7Dip.ativo = 0;
+    return;
+  }
+  if (f07_dip_passo(&t7Dip, dt)) {
+    t7_transferir();
+  } else if (t7Dip.passou && t7Fila && avancou) {
+    SDL_Event ev = {.type = SDL_KEYDOWN};
+    ev.key.keysym.sym = t7Fila;
+    t7Fila = 0;
+    conquistas_evento(&ev);
+  }
+}
+
 static void pt_foco(int id, int revisao) {
-  if (!aberto) return;
+  if (!aberto || jornada_sob_pergunta() || t3_invisivel()) return;
   atualizar_dados();
   if (revisao != versaoAlvos) return;
   foco = id;
@@ -1658,7 +1944,7 @@ static void pt_foco(int id, int revisao) {
 }
 
 static void pt_ativar(int id, int revisao) {
-  if (!aberto) return;
+  if (!aberto || jornada_sob_pergunta() || t3_descarta_ok()) return;
   atualizar_dados();
   if (revisao != versaoAlvos) return;
   foco = id;
@@ -1674,14 +1960,22 @@ static void cor(GfxRect r, float raio, Tinta t, float a) {
   gfx_cor(r, raio / fminf(r.w, r.h), canal(t, 24), canal(t, 16), canal(t, 8), canal(t, 0) * a);
 }
 
+// A linha e branca e a cor entra no desenho: a tinta do foco anda sem rasterizar.
+static void texto_tom(TxtLinha l, float x, float y, Tinta t, float a) {
+  float escala = gfx_escala_txt();
+  l.w /= escala; l.h /= escala;
+  TXT_INI();
+  txt_desenhar_tom(l, x / escala, y / escala, canal(t, 24), canal(t, 16), canal(t, 8), a * canal(t, 0));
+  TXT_FIM();
+}
+
 static void texto(TxtEstilo est, const char *s, float x, float y, float w, Tinta t, float a) {
-  TxtLinha l = t21_texto_linha(est, s, t >> 24, (t >> 16) & 255, (t >> 8) & 255, 255, w);
-  t21_texto_desenhar(l, x, y, a * canal(t, 0));
+  texto_tom(t21_texto_linha(est, s, 255, 255, 255, 255, w), x, y, t, a);
 }
 
 static void centro(TxtEstilo est, const char *s, GfxRect r, Tinta t, float a) {
-  TxtLinha l = t21_texto_linha(est, s, t >> 24, (t >> 16) & 255, (t >> 8) & 255, 255, r.w - 12);
-  t21_texto_desenhar(l, r.x + (r.w - l.w) * .5f, r.y + (r.h - l.h) * .5f, a * canal(t, 0));
+  TxtLinha l = t21_texto_linha(est, s, 255, 255, 255, 255, r.w - 12);
+  texto_tom(l, r.x + (r.w - l.w) * .5f, r.y + (r.h - l.h) * .5f, t, a);
 }
 
 static void corpo(const char *s, float x, float y, float w, float a) {
@@ -1692,6 +1986,11 @@ static void corpo(const char *s, float x, float y, float w, float a) {
   TXT_FIM();
 }
 
+// A camada do alvo acompanha o deslocamento, mas nao o alfa da pagina.
+static float alfa_alvo(int id, float pagina) {
+  return foco == id && (t7Dip.ativo || (t3.movimento.dir && t3.movimento.red)) ? 1 : pagina;
+}
+
 static void linha_foco(GfxRect r, int id, float a) {
   float f = qf(id);
   if (f <= 0) return;
@@ -1699,14 +1998,26 @@ static void linha_foco(GfxRect r, int id, float a) {
   if (ajustes_vidro()) gfx_anel(r, 24.0f / fminf(r.w, r.h), 1.0f, 1, 1, 1, 0.14f * f * a);
 }
 
+static Tinta tinta_entre(Tinta de, Tinta ate, float f) {
+  Tinta r = 0;
+  for (int k = 0; k < 32; k += 8)
+    r |= (Tinta)(anim_mistura((float)((de >> k) & 255), (float)((ate >> k) & 255), f) + .5f) << k;
+  return r;
+}
+static Tinta tinta_foco(void) {
+  float rr, gg, bb;
+  return ajustes_acento_tinta(&rr, &gg, &bb) < .5f ? NV_C_GLASS_TINTA : NV_C_ACCENT_INK;
+}
+
 static Tinta capsula(GfxRect r, int id, int sel, float a) {
   float f = qf(id), rr, gg, bb;
   int vidro = ajustes_vidro();
   if (id >= B_SW_HOME && id <= B_SW_AMIGOS && f > 0) {
-    cor(r, r.h / 2, vidro ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a);
+    cor(r, r.h / 2, vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1 - f));
+    cor(r, r.h / 2, vidro ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a * f);
     return PRI;
   }
-  if (!sel && (id == B_FIL_FALTA || id == B_FIL_ORDEM) && f <= 0) return SEC;
+  Tinta repouso = id == B_SW_PARAR ? NV_C_STATUS_RED : !sel && (id == B_FIL_FALTA || id == B_FIL_ORDEM) ? SEC : PRI;
   if (sel && id != T_HUB_JOR && id != T_HUB_CONQ)
     cor(r, r.h / 2, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
   else if (id == B_SW_PARAR)
@@ -1717,22 +2028,24 @@ static Tinta capsula(GfxRect r, int id, int sel, float a) {
            !(id >= T_ABA0 && id < T_ABA0 + A_N)) {
     cor(r, r.h / 2, vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);   // sem contorno (regra de foco unica)
   }
-  if (f <= 0) return id == B_SW_PARAR ? NV_C_STATUS_RED : PRI;
-  float tinta = ajustes_acento_tinta(&rr, &gg, &bb);
+  if (f <= 0) return repouso;
+  ajustes_acento_tinta(&rr, &gg, &bb);
   gfx_cor(r, T21_R_PILL, rr, gg, bb, f * a);
-  return f > .5f && tinta < .5f ? NV_C_GLASS_TINTA : NV_C_ACCENT_INK;
+  return tinta_entre(repouso, tinta_foco(), f);
 }
 
 static void foto(GfxRect r, const char *url, float raio, float a) {
   GLuint t = url && *url ? tex_obter_larg(url, r.w) : 0;
+  float k = arte_chega(url, t != 0, SDL_GetTicks());
+  if (k < 1) {
+    cor(r, raio, NV_C_SOLID_INFO, a);
+    gfx_luz_canto(r, raio / fminf(r.w, r.h), r.w / 2, 0, r.h, 1, 1, 1, .12f * a);
+  }
   if (t) {
     gfx_tex_aspect_atual = tex_aspecto(url);
     GfxModo modo = raio * 2 == r.h && r.h == r.w ? GFX_AVATAR : GFX_ARTE_M6;
-    gfx_rect(r, t, modo, 0, 0, 0, raio / r.h, 1, 1, 1, a);
+    gfx_rect(r, t, modo, 0, 0, 0, raio / r.h, 1, 1, 1, a * k);
     gfx_tex_aspect_atual = 0;
-  } else {
-    cor(r, raio, NV_C_SOLID_INFO, a);
-    gfx_luz_canto(r, raio / fminf(r.w, r.h), r.w / 2, 0, r.h, 1, 1, 1, .12f * a);
   }
 }
 static char dirArteCq[256];
@@ -1750,26 +2063,10 @@ static void relogio(float direita, float y, int aviso, float a) {
   if (!ajustes_relogio_ligado()) return;
   char hora[32];
   plrilha_hora_atual(hora, sizeof hora);
+  float w = rel_largura(hora);
   if (!aviso)
-    cor((GfxRect){direita - 165, y, 165, 58}, 29, ajustes_vidro() ? NV_C_GLASS_ISLAND : NV_C_GLASS_SOLID, a);
-  centro(PAPEL(BODY_L), hora, (GfxRect){direita - 160, y, 92, 58}, PRI, a);
-  cor((GfxRect){direita - 69, y + 19, 1, 20}, 0, NV_C_GLASS_DIVIDER, a);
-  const ContaPerfil *p = perfis_item_ativo();
-  GfxRect av = {direita - 54, y + 10, 38, 38};
-  if (p && p->avatarUrl[0])
-    foto(av, p->avatarUrl, 19, a);
-  else {
-    cor(av, 19, NV_C_PROFILE_1, a);
-    if (p && p->nome[0]) {
-      char inicial[5] = {0};
-      int n = 1;
-      while (n < 4 && (p->nome[n] & 0xc0) == 0x80)
-        n++;
-      memcpy(inicial, p->nome, n);
-      centro(PAPEL(MIN), inicial, av, PRI, a);
-    } else
-      gfx_icone((GfxRect){av.x + 8, av.y + 8, 22, 22}, "aj_user", 1, 1, 1, a);
-  }
+    cor((GfxRect){direita - w, y, w, REL_H}, REL_H / 2, ajustes_vidro() ? NV_C_GLASS_ISLAND : NV_C_GLASS_SOLID, a);
+  rel_desenhar(direita - REL_PAD, y + REL_H / 2, hora, a);
 }
 
 static void regua(float x, float y, int nivel, float a) {
@@ -1821,16 +2118,16 @@ static void heroi(float a) {
   CacaFilme pf = {0};
   dados_jornada(&ci, &e);
   int prox = caca_proximo_filme(jorIdx, &pf) >= 0;
-  GfxRect r = {96, 228, 1728, 420};
-  cor(r, 24, NV_C_GLASS_SOLID, a);
+  GfxRect r = heroiJ;
+  if (!t3.viajando) cor(r, NV_R_CONTAINER, NV_C_GLASS_SOLID, a);
   CatItem arte;
   if (prox) arte_filme(&pf, &arte);
-  if (ajustes_vidro()) {
-    cor(r, 24, NV_C_GLASS_BG, a);
+  if (ajustes_vidro() && !t3.viajando) {
+    cor(r, NV_R_CONTAINER, NV_C_GLASS_BG, a);
     gfx_luz_canto(r, 24.0f / r.h, 820, -120, 1500, GFX_TOK_RGB(NV_C_GLASS_FG), .03f * a);
     gfx_anel(r, 24.0f / r.h, 1.0f, 1, 1, 1, .10f * a);
   }
-  emblema(152, 284, 168, &e, a);
+  if (!t3.viajando) emblema(cristalHeroi.x, cristalHeroi.y, cristalHeroi.w, &e, a);
   char s[256], nv[96];
   snprintf(nv, sizeof nv, i18n("nível %d de %d"), e.nivel, CQ_NIVEIS);
   if (e.nivel >= 4)
@@ -1955,8 +2252,7 @@ static void jornadas(float a) {
 
 static void nova_trilha(float a) {
   int nt = caca_n_trilhas();
-  cor((GfxRect){0, 0, Q_W, Q_H}, 0, ajustes_vidro() ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, a);
-  t21_ilha_folha((GfxRect){520, 120, 880, 840}, T21_R_MODAL, a);
+  t21_ilha_folha(folhaNova, T21_R_MODAL, a);
   texto(PAPEL(TITLE), i18n("Nova trilha ou coleção"), 568, 160, 620, PRI, a);
   char s[128];
   snprintf(s, sizeof s, i18n("%d de %d"), modalOff + MODAL_LINHAS < nt ? modalOff + MODAL_LINHAS : nt, nt);
@@ -1965,13 +2261,14 @@ static void nova_trilha(float a) {
     CacaTrilha t;
     if (!caca_trilha(i + modalOff, &t)) continue;
     GfxRect r = r_modal(i);
-    linha_foco(r, B_MOD_ITEM0 + i, a);
+    float linha = modalNova && foco == B_MOD_ITEM0 + i ? 1 : a;
+    linha_foco(r, B_MOD_ITEM0 + i, linha);
     CqEntrada e = {.nivel = 1};
     caca_chave(t.tipo, t.alvo, t.lista, e.chave, sizeof e.chave);
     const CqEntrada *progresso = cqregra_buscar(&st, e.chave);
     e.familia = progresso ? progresso->familia : fam_caca(t.tipo, e.chave);
-    emblema(r.x + 20, r.y + 15, 64, &e, a);
-    texto(PAPEL(BODY_L), i18n(t.nome), r.x + 108, r.y + 18, 670, PRI, a);
+    emblema(r.x + 20, r.y + 15, 64, &e, linha);
+    texto(PAPEL(BODY_L), i18n(t.nome), r.x + 108, r.y + 18, 670, PRI, linha);
     const CqTrilha *tr = cqd_trilha_buscar(e.chave);
     int total = progresso && progresso->total ? progresso->total
                 : tr                          ? tr->n
@@ -1989,7 +2286,7 @@ static void nova_trilha(float a) {
       snprintf(s, sizeof s, "%s · %s", tipo, qtd);
     } else
       snprintf(s, sizeof s, "%s", tipo);
-    texto(PAPEL(CAPTION), s, r.x + 108, r.y + 52, 650, SEC, a);
+    texto(PAPEL(CAPTION), s, r.x + 108, r.y + 52, 650, SEC, linha);
   }
   if (nt > MODAL_LINHAS) {
     cor((GfxRect){568, 922, 784, 4}, 2, NV_C_GLASS_SEG_ON, a);
@@ -2057,11 +2354,15 @@ static void conquistas_hub(float a) {
   for (int i = topo * colunas; i < nvis && i < (topo + linhasVis) * colunas; i++) {
     const CqEntrada *e = &st.e[vis[i]];
     GfxRect r = r_card(i);
-    linha_foco(r, C_CARD0 + i, a);
-    emblema(r.x + 24, r.y + 24, 112, e, a);
-    texto(PAPEL(BODY_L), i18n(e->nome), r.x + 24, r.y + 148, r.w - 48, e->nivel ? PRI : SEC, a);
+    float alfa = alfa_alvo(C_CARD0 + i, a);
+    if (!t3.viajando || vis[i] != detIdx) {
+      GfxRect cr = t3_cartao(r);
+      linha_foco(r, C_CARD0 + i, alfa);
+      emblema(cr.x, cr.y, cr.w, e, alfa);
+    }
+    texto(PAPEL(BODY_L), i18n(e->nome), r.x + 24, r.y + 148, r.w - 48, e->nivel ? PRI : SEC, alfa);
     descricao_nivel(e, s, sizeof s);
-    texto(PAPEL(CAPTION), s, r.x + 24, r.y + 182, r.w - 48, SEC, a);
+    texto(PAPEL(CAPTION), s, r.x + 24, r.y + 182, r.w - 48, SEC, alfa);
   }
 }
 
@@ -2154,10 +2455,7 @@ static void detalhe_emblema(float a) {
     gfx_luz_canto(vit, 36.0f / vit.w, 48.0f + 230.0f, 36.0f + 253.0f, 240.0f,
                   cr, cg, cb, (e.nivel > 0 ? 0.18f : 0.05f) * a);
   }
-  { // T3: morph 112 -> 324 no centro (374, 406) = (212, 244) quando 324x324.
-    float lado = 112.0f + 212.0f * detG;
-    emblema(374.0f - lado * 0.5f, 406.0f - lado * 0.5f, lado, &e, a);
-  }
+  if (!t3.viajando) emblema(cristalVitrine.x, cristalVitrine.y, cristalVitrine.w, &e, a);
   { // Escala optica N1-N5 em (32,536) relativo = (128,692) tela, 492x180, r=24.
     GfxRect esc = {128.0f, 692.0f, 492.0f, 180.0f};
     char escTit[64], rotNv[16];
@@ -2225,11 +2523,50 @@ static void detalhe_emblema(float a) {
   }
 }
 
+// T-04: o alvo da origem passa para cima do veu sem duplicar texto ou
+// registrar o ponteiro na camada do modal. So vale neste mesmo quadro.
+static Item focoTrava;
+static unsigned quadroTrava;
+
+static int adiar_foco_trava(Item item) {
+  if (view != V_JDET || !aberto || item.id != foco || !travaui_foco_origem()) return 0;
+  focoTrava = item;
+  quadroTrava = gfx_quadro_n;
+  return 1;
+}
+
+static void desenhar_filmes_jornada(float a, const Item *soFoco) {
+  GfxRecorteAnt rec = gfx_recorte_dentro(72, 420, RAIL_W, RAIL_CARD_H);
+  char s[256];
+  int inicio = soFoco ? soFoco->id - B_FILME0 : 0;
+  int fim = soFoco ? inicio + 1 : jdetNMap;
+  for (int i = inicio; i < fim; i++) {
+    GfxRect r = soFoco ? soFoco->r : r_filme_card(i);
+    CacaFilme f;
+    if (r.x + r.w < 72 || r.x > 72 + RAIL_W || !caca_filme(jorIdx, jdetMap[i], &f)) continue;
+    if (!soFoco && adiar_foco_trava((Item){B_FILME0 + i, r})) continue;
+    float alfa = alfa_alvo(B_FILME0 + i, a);
+    linha_foco(r, B_FILME0 + i, alfa);
+    CatItem arte;
+    if (!f.poster[0]) arte_filme(&f, &arte);
+    foto((GfxRect){r.x + 12, r.y + 12, 272, 408}, f.poster[0] ? f.poster : arte.poster, 16, alfa);
+    texto(PAPEL(BODY_L), f.titulo, r.x + 12, r.y + 436, 272, PRI, alfa);
+    const char *estado = f.visto ? i18n("Visto") : i == jdetProxMapIdx ? i18n("próximo") : "";
+    if (f.data)
+      snprintf(s, sizeof s, "%ld%s%s", f.data / 10000, estado[0] ? " · " : "", estado);
+    else
+      snprintf(s, sizeof s, "%s", estado);
+    if (f.visto) gfx_icone((GfxRect){r.x + 12, r.y + 466, 16, 16}, "aj_check", GFX_TOK_RGB(NV_C_GREEN), alfa);
+    texto(PAPEL(CAPTION), s, r.x + (f.visto ? 34 : 12), r.y + 464, 250, SEC, alfa);
+  }
+  gfx_recorte_voltar(rec);
+}
+
 static void detalhe_jornada(float a) {
   CacaInfo ci = {0};
   CqEntrada e = {0};
   dados_jornada(&ci, &e);
-  emblema(96, 56, 128, &e, a);
+  if (!t3.viajando) emblema(cristalCabecalho.x, cristalCabecalho.y, cristalCabecalho.w, &e, a);
   char s[256], nivel[96], progresso[96];
   snprintf(nivel, sizeof nivel, i18n("Nível %d · %s"), e.nivel,
            i18n(PASSOS_REGUA[e.nivel ? e.nivel - 1 : 0]));
@@ -2264,25 +2601,7 @@ static void detalhe_jornada(float a) {
     texto(PAPEL(BODY_L), i18n("Carregando filmografia…"), 128, 842, 1400, PRI, a);
     return;
   }
-  GfxRecorteAnt rec = gfx_recorte_dentro(72, 420, RAIL_W, RAIL_CARD_H);
-  for (int i = 0; i < jdetNMap; i++) {
-    GfxRect r = r_filme_card(i);
-    CacaFilme f;
-    if (r.x + r.w < 72 || r.x > 72 + RAIL_W || !caca_filme(jorIdx, jdetMap[i], &f)) continue;
-    linha_foco(r, B_FILME0 + i, a);
-    CatItem arte;
-    if (!f.poster[0]) arte_filme(&f, &arte);
-    foto((GfxRect){r.x + 12, r.y + 12, 272, 408}, f.poster[0] ? f.poster : arte.poster, 16, a);
-    texto(PAPEL(BODY_L), f.titulo, r.x + 12, r.y + 436, 272, PRI, a);
-    const char *estado = f.visto ? i18n("Visto") : i == jdetProxMapIdx ? i18n("próximo") : "";
-    if (f.data)
-      snprintf(s, sizeof s, "%ld%s%s", f.data / 10000, estado[0] ? " · " : "", estado);
-    else
-      snprintf(s, sizeof s, "%s", estado);
-    if (f.visto) gfx_icone((GfxRect){r.x + 12, r.y + 466, 16, 16}, "aj_check", GFX_TOK_RGB(NV_C_GREEN), a);
-    texto(PAPEL(CAPTION), s, r.x + (f.visto ? 34 : 12), r.y + 464, 250, SEC, a);
-  }
-  gfx_recorte_voltar(rec);
+  desenhar_filmes_jornada(a, NULL);
   CacaFilme prox;
   if (caca_proximo_filme(jorIdx, &prox) >= 0) {
     texto(PAPEL(CAPTION), i18n("Próximo a ver"), 1040, 440, 760, SEC, a);
@@ -2299,20 +2618,66 @@ static void detalhe_jornada(float a) {
   }
 }
 
+// O resultado da busca nao e uma filmografia completa. As contagens
+// pertencem a jornada ativa, a previa ja resolvida ou ao historico do perfil.
+static const char *legenda_pessoa(const SpotPessoa *p, char *destino, size_t tam) {
+  int tipo = 0, total = 0, vistos = 0, ativa = 0, n = caca_n();
+  for (int j = 0; j <= n; j++) {
+    CacaInfo ci;
+    if (!caca_info(j < n ? j : CACA_PREVIA, &ci) || ci.alvo != p->tmdb ||
+        (ci.tipo != CACA_DIRECAO && ci.tipo != CACA_ATUACAO)) continue;
+    ativa = j < n;
+    tipo = ci.tipo;
+    total = ci.total;
+    vistos = ci.vistos;
+    break;
+  }
+  if (!ativa && !total) {
+    const int papeis[] = {CACA_DIRECAO, CACA_ATUACAO};
+    for (size_t j = 0; j < sizeof papeis / sizeof papeis[0]; j++) {
+      char chave[CQ_CHAVE_MAX + 1];
+      caca_chave(papeis[j], p->tmdb, NULL, chave, sizeof chave);
+      const CqEntrada *e = cqregra_buscar(&st, chave);
+      if (!e || e->total <= 0) continue;
+      tipo = papeis[j];
+      total = e->total;
+      vistos = e->vistos;
+      break;
+    }
+  }
+  if (!tipo || total <= 0 || vistos < 0 || vistos > total)
+    return ativa ? i18n("Jornada em andamento") : p->conhecido;
+
+  const char *formato = total == 1
+      ? (vistos == 1 ? i18n("%d filme · %d visto") : i18n("%d filme · %d vistos"))
+      : (vistos == 1 ? i18n("%d filmes · %d visto") : i18n("%d filmes · %d vistos"));
+  char progresso[128];
+  snprintf(progresso, sizeof progresso, formato, total, vistos);
+  const char *papel = tipo == CACA_DIRECAO ? i18n("Diretor") : i18n("Atuação");
+  if (ativa && vistos < total)
+    snprintf(destino, tam, "%s · %s · %s", papel, progresso, i18n("jornada em andamento"));
+  else
+    snprintf(destino, tam, "%s · %s", papel, progresso);
+  return destino;
+}
+
 static void busca_pessoas(float a) {
   texto(PAPEL(DISPLAY), i18n("Caçar pessoa"), 96, 62, 1300, PRI, a);
   cor((GfxRect){96, 136, 620, 64}, 32, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-  gfx_icone((GfxRect){120, 156, 24, 24}, "aj_search", 1, 1, 1, a);
+  gfx_icone((GfxRect){120, 156, 24, 24}, "aj_search", GFX_TOK_RGB(SEC), canal(SEC, 0) * a);
   texto(PAPEL(BODY_L), consulta, 160, 154, 522, PRI, a);
   float rr, gg, bb;
   ajustes_acento_tinta(&rr, &gg, &bb);
-  gfx_cor((GfxRect){166 + fminf(520, largura(PAPEL(BODY_L), consulta)), 154, 2, 28}, 0, rr, gg, bb, a);
+  float cursor = 160 + (consulta[0] ? NV_SP_BUTTONS : -NV_BORDER_FLOW00_FIELD);
+  gfx_cor((GfxRect){cursor + fminf(520, largura(PAPEL(BODY_L), consulta)), 154, 2, 28}, 0, rr, gg, bb, a);
   for (int i = 0; i < N_TECLAS; ++i) {
     GfxRect r = r_tecla(i);
     char l[2] = {i < ESPACO ? letras[i] : 0, 0};
     const char *s = i < ESPACO ? l : i18n(i == ESPACO ? "Espaço" : i == APAGAR ? "Apagar" : "Limpar");
-    Tinta tinta = capsula(r, B_TECLA0 + i, 0, a);
-    centro(PAPEL(BODY_L), s, r, tinta, a);
+    int id = B_TECLA0 + i;
+    float alfa = alfa_alvo(id, a);
+    Tinta tinta = capsula(r, id, 0, alfa);
+    centro(foco == id ? PAPEL(BODY_L_STRONG) : PAPEL(BODY_L), s, r, tinta, alfa);
   }
   if (consulta[0]) texto(PAPEL(TITLE), i18n("Pessoas"), 840, 144, 920, PRI, a);
   if (!nPessoas && consulta[0]) {
@@ -2331,26 +2696,15 @@ static void busca_pessoas(float a) {
   }
   for (int i = 0; i < nPessoas; i++) {
     GfxRect r = r_pessoa(i);
-    linha_foco(r, B_PESSOA0 + i, a);
+    float alfa = alfa_alvo(B_PESSOA0 + i, a);
+    linha_foco(r, B_PESSOA0 + i, alfa);
     const SpotPessoa *p = &resultados[i];
-    foto((GfxRect){r.x + 24, r.y + 16, 88, 88}, p->foto, 44, a);
-    texto(PAPEL(BODY_L), p->nome, r.x + 136, r.y + 30, 848, PRI, a);
-    char andamento[192];
-    const char *sub = p->conhecido;
-    for (int j = 0; j < caca_n(); j++) {
-      CacaInfo ci;
-      if (caca_info(j, &ci) && ci.alvo == p->tmdb && (ci.tipo == CACA_DIRECAO || ci.tipo == CACA_ATUACAO)) {
-        sub = i18n("Jornada em andamento");
-        if (ci.total > 0) {
-          char progresso[96];
-          snprintf(progresso, sizeof progresso, i18n("%d de %d vistos"), ci.vistos, ci.total);
-          snprintf(andamento, sizeof andamento, "%s · %s", sub, progresso);
-          sub = andamento;
-        }
-        break;
-      }
-    }
-    texto(PAPEL(CAPTION), sub, r.x + 136, r.y + 66, 848, SEC, a);
+    foto((GfxRect){r.x + 24, r.y + 16, 88, 88}, p->foto, 44, alfa);
+    float x = r.x + NV_SP_BLOCKS + 88 + NV_SP_ITEMS;
+    texto(PAPEL(BODY_L), p->nome, x, r.y + 30 + NV_SP_ICON_LABEL, 848, PRI, alfa);
+    char andamento[320];
+    const char *sub = legenda_pessoa(p, andamento, sizeof andamento);
+    texto(PAPEL(CAPTION), sub, x, r.y + r.h * .5f + NV_SP_ICON_LABEL, 848, SEC, alfa);
   }
   if (escolhida.tmdb) {
     cor((GfxRect){0, 0, Q_W, Q_H}, 0, ajustes_vidro() ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, a);
@@ -2363,6 +2717,7 @@ static void busca_pessoas(float a) {
 static void botao(Item item, const CacaInfo *ci, float a) {
   GfxRect r = item.r;
   int id = item.id;
+  a = alfa_alvo(id, a);
   if ((id >= B_SUG0 && id < B_DET_VER) || id >= B_MOD_ITEM0) return;
   char s[256];
   const char *nome = rotulo(id, ci), *icone = NULL;
@@ -2377,8 +2732,8 @@ static void botao(Item item, const CacaInfo *ci, float a) {
     sel = (id == T_HUB_JOR) == (hubSub == HUB_JORNADAS);
     Tinta t = capsula(r, id, sel, a);
     float w = largura(PAPEL(CAPTION), cont);
-    texto(PAPEL(BODY_L), nome, r.x + 22, r.y + 10, r.w - w - 52, sel || foco == id ? t : SEC, a);
-    texto(PAPEL(CAPTION), cont, r.x + r.w - w - 22, r.y + 14, w + 2, foco == id ? t : SEC, a);
+    texto(PAPEL(BODY_L), nome, r.x + 22, r.y + 10, r.w - w - 52, sel ? t : tinta_entre(SEC, tinta_foco(), qf(id)), a);
+    texto(PAPEL(CAPTION), cont, r.x + r.w - w - 22, r.y + 14, w + 2, tinta_entre(SEC, tinta_foco(), qf(id)), a);
     return;
   }
   if (id >= T_ABA0 && id < T_ABA0 + A_N) {
@@ -2387,12 +2742,12 @@ static void botao(Item item, const CacaInfo *ci, float a) {
     sel = k == aba;
     Tinta t = capsula(r, id, sel, a);
     float w = largura(PAPEL(CAPTION), s);
-    texto(PAPEL(BODY_L), i18n(tabs[k]), r.x + 22, r.y + 14, r.w - 54 - w, sel || foco == id ? t : SEC, a);
-    texto(PAPEL(CAPTION), s, r.x + r.w - 22 - w, r.y + 18, w + 2, foco == id ? t : SEC, a);
+    texto(PAPEL(BODY_L), i18n(tabs[k]), r.x + 22, r.y + 14, r.w - 54 - w, sel ? t : tinta_entre(SEC, tinta_foco(), qf(id)), a);
+    texto(PAPEL(CAPTION), s, r.x + r.w - 22 - w, r.y + 18, w + 2, tinta_entre(SEC, tinta_foco(), qf(id)), a);
     return;
   }
   switch (id) {
-    case B_JOR_CACAR: icone = "aj_search"; break;
+    case B_JOR_CACAR: icone = "aj_user"; break;
     case B_JOR_NOVA: icone = "aj_plus"; break;
     case B_JOR_VER:
     case B_DET_VER:
@@ -2436,14 +2791,35 @@ static void botao(Item item, const CacaInfo *ci, float a) {
     r.w -= 64;
   }
   if (icone) {
-    float x = r.x + fmaxf(16, (r.w - largura(PAPEL(BODY_L), nome) - 34) / 2);
-    gfx_icone((GfxRect){x, r.y + 16, 24, 24}, icone, canal(t, 24), canal(t, 16), canal(t, 8), a);
-    texto(PAPEL(BODY_L), nome, x + 34, r.y + 14, r.x + r.w - x - 46, t, a);
+    TxtEstilo est = id == B_JOR_CACAR && foco == id ? PAPEL(BODY_L_STRONG) : PAPEL(BODY_L);
+    float x = r.x + fmaxf(16, (r.w - largura(est, nome) - 34) / 2);
+    if (id == B_JOR_CACAR) {
+      // A lupa ocupa o canto inferior direito da silhueta no mesmo bloco de 24 px.
+      x -= NV_SP_ICON_LABEL;
+      float lado = NV_SP_BLOCKS, lupa = lado * .5f;
+      float y = r.y + (r.h - lado) * .5f;
+      GfxRect pessoa = {x - NV_BORDER_FLOW00_FIELD, y, lado, lado};
+      GfxRecorteAnt rec = gfx_recorte_dentro(pessoa.x, y, lado, lupa);
+      gfx_icone(pessoa, icone, GFX_TOK_RGB(t), a);
+      gfx_recorte_voltar(rec);
+      // O ombro direito termina antes da lente.
+      rec = gfx_recorte_dentro(pessoa.x, y + lupa, lupa + NV_BORDER_FLOW00_FIELD, lupa);
+      gfx_icone(pessoa, icone, GFX_TOK_RGB(t), a);
+      gfx_recorte_voltar(rec);
+      float fio = NV_BORDER_FLOW00_HAIRLINE;
+      gfx_icone((GfxRect){x + lupa, y + lupa, lupa - fio, lupa - fio}, "aj_search", GFX_TOK_RGB(t), a);
+      // A lupa pequena mantem o traco de 2 px da silhueta.
+      float lente = lupa - 2 * NV_BORDER_FLOW00_FIELD;
+      gfx_anel((GfxRect){x + lupa + fio, y + lupa + fio, lente, lente}, .5f, NV_BORDER_FLOW00_FIELD,
+               GFX_TOK_RGB(t), a);
+    } else
+      gfx_icone((GfxRect){x, r.y + 16, 24, 24}, icone, GFX_TOK_RGB(t), a);
+    texto(est, nome, x + 34, r.y + 14, r.x + r.w - x - 46, t, a);
   } else
     centro(PAPEL(BODY_L), nome, r, t, a);
 }
 
-static void desenharCabecalhoHub(float a, int ptr) {
+static void desenharCabecalhoHub(float a, int ptr, float dx) {
   int vidro = ajustes_vidro();
   texto(PAPEL(DISPLAY), i18n(famF >= 0 ? FAM[famF].nome : "Jornadas & Conquistas"), 96, 62, 1500, PRI, a);
   cor((GfxRect){96, 132, 433, 56}, 28, vidro ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
@@ -2456,11 +2832,43 @@ static void desenharCabecalhoHub(float a, int ptr) {
     Item item = hubSegmento[i];
     GfxRect r = item.r;
     botao(item, NULL, a);
-    if (ptr && aberto && !modalNova) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, pt_ativar, item.id, versaoAlvos);
+    if (ptr && aberto && !modalNova) ponteiro_alvo(r.x + dx, r.y, r.w, r.h, pt_foco, pt_ativar, item.id, versaoAlvos);
   }
 }
 
-static void desenharCorpo(float a, int ptr) {
+// T1: a folha e o veu usam o mesmo relogio. O foco e o input pertencem
+// ao destino desde o evento, mesmo quando a abertura inverte em pleno voo.
+static void desenharNova(float a, int ptr) {
+  int vidro = ajustes_vidro();
+  // O foco devolvido ao botao no Back nao deve invalidar o fundo da folha.
+  // Enquanto aberta, o cache global detecta mudancas de arte e rolagem.
+  if (modalNova || t1Contexto != gfx_ctx_geracao()) {
+    t1Contexto = gfx_ctx_geracao();
+    t1Blur = vidro ? gfx_modal_blur_obter() : 0;
+  }
+  GLuint blur = vidro ? t1Blur : 0;
+  float alfa = a * t1Nova.v;
+  cor((GfxRect){0, 0, Q_W, Q_H}, 0, vidro ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, alfa);
+  float k = t1_escala();
+  int transformar = k != 1 && !gfx_transformado();
+  if (transformar)
+    gfx_transformar(folhaNova.x + folhaNova.w / 2, folhaNova.y + folhaNova.h / 2, k, 0, 0);
+  GLuint anterior = blur ? gfx_vidro_fonte_fixa(blur) : 0;
+  nova_trilha(alfa);
+  if (blur) gfx_vidro_fonte_fixa(anterior);
+  if (modalNova) {
+    Item itens[MAX_ITENS];
+    int n = montar(itens);
+    for (int i = 0; i < n; i++) {
+      GfxRect r = transformar ? t1_alvo(itens[i].r) : itens[i].r;
+      if (itens[i].id == B_FECHAR) botao(itens[i], NULL, foco == B_FECHAR ? a : alfa);
+      if (ptr && aberto) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, pt_ativar, itens[i].id, versaoAlvos);
+    }
+  }
+  if (transformar) gfx_sem_transformar();
+}
+
+static void desenharCorpo(float a, int ptr, float dx) {
   CacaInfo ci = {0};
   caca_info(jorIdx, &ci);
   if (view == V_BUSCA)
@@ -2478,19 +2886,17 @@ static void desenharCorpo(float a, int ptr) {
       conquistas_hub(a);
   }
   Item itens[MAX_ITENS];
-  if (modalNova) {
-    int n = montar_hub(itens);
-    for (int i = 0; i < n; i++)
-      if (itens[i].id != T_HUB_JOR && itens[i].id != T_HUB_CONQ) botao(itens[i], &ci, a);
-    nova_trilha(a);
-  }
-  int n = montar(itens);
+  int n = modalNova ? montar_hub(itens) : montar(itens);
+  if (jornada_sob_pergunta()) ptr = 0;
   for (int i = 0; i < n; i++) {
     if (itens[i].id == T_HUB_JOR || itens[i].id == T_HUB_CONQ) continue;
+    if (itens[i].id < B_FILME0 && adiar_foco_trava(itens[i])) continue;
     GfxRect r = itens[i].r;
     botao(itens[i], &ci, a);
-    if (ptr && aberto) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, pt_ativar, itens[i].id, versaoAlvos);
+    if (ptr && aberto && !modalNova)
+      ponteiro_alvo(r.x + dx, r.y, r.w, r.h, pt_foco, pt_ativar, itens[i].id, versaoAlvos);
   }
+  if ((modalNova || t1Nova.v > 0) && view == V_HUB && hubSub == HUB_JORNADAS) desenharNova(a, ptr);
 }
 
 static void desenharVista(int v, int sub, float a, float dx, int cabecalho, int ptr) {
@@ -2498,39 +2904,119 @@ static void desenharVista(int v, int sub, float a, float dx, int cabecalho, int 
   view = v;
   hubSub = sub;
   if (dx != 0.0f) gfx_transformar(0.0f, 0.0f, 1.0f, dx, 0.0f);
-  if (v == V_HUB && cabecalho) desenharCabecalhoHub(a, ptr);
-  desenharCorpo(a, ptr);
+  if (v == V_HUB && cabecalho) desenharCabecalhoHub(a, ptr, dx);
+  desenharCorpo(a, ptr, dx);
   if (dx != 0.0f) gfx_sem_transformar();
   view = v0;
   hubSub = s0;
 }
 
-void conquistas_desenhar(Uint32 agora) {
-  (void)agora;
-  float a = anim_suave(entrada);
-  if (a < .002f) return;
-  ESCALA_REAL_INI();
+static GfxRect t3_retangulo(GfxRect de, GfxRect para) {
+  return (GfxRect){de.x + detP * (para.x - de.x), de.y + detP * (para.y - de.y),
+                   de.w + detP * (para.w - de.w), de.h + detP * (para.h - de.h)};
+}
+
+static GfxRect t3_cristal(void) {
+  return t3.detalhe == V_JDET ? t3_retangulo(cristalHeroi, cristalCabecalho)
+                              : t3_retangulo(t3_cartao(t3.origem), cristalVitrine);
+}
+
+static void fundoPagina(float a) {
   GfxRect tela = {0, 0, Q_W, Q_H};
   cor(tela, 0, ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, a);
   if (ajustes_vidro())
     gfx_luz_canto(tela, 0, 154, 22, 1536, canal(NV_C_HERO_PURPLE, 24), canal(NV_C_HERO_PURPLE, 16),
                   canal(NV_C_HERO_PURPLE, 8), .33f * a);
+}
+
+static void desenharDetalhe(float a) {
+  int entrando = view == t3.detalhe, jornada = t3.detalhe == V_JDET;
+  // O conteudo passa pelo mesmo ponto da geometria tambem na volta.
+  float u = f07_morph_conteudo(&t3.movimento);
+  int vidro = ajustes_vidro();
+  t3.viajando = !t3.movimento.red && !gfx_transformado();
+  GfxRect r = t3_retangulo(t3.origem, (GfxRect){0, 0, Q_W, Q_H});
+  float raio = NV_R_CONTAINER * (1 - detP) / fminf(r.w, r.h);
+  F07Cor c = f07_morph_material(&t3.movimento, vidro,
+                               jornada ? NV_C_GLASS_SOLID : NV_C_GLASS_ROW_FOCUS, NV_C_GLASS_MODAL,
+                               jornada ? NV_C_GLASS_SOLID : NV_C_SOLID_ROW_FOCUS, NV_C_GLASS_SOLID);
+  if (t3.viajando && u < 1)
+    gfx_cor(r, raio, c.r, c.g, c.b, a * c.a * (1 - detP));
+  if (u < 1 || (t3.movimento.red && !entrando))
+    desenharVista(V_HUB, detOrigemSub, a * (1 - u), 0, 1, !entrando);
+  if (t3.capturar) {
+    t3.capturar = 0;
+    if (vidro && t3.viajando && entrando) {
+      t3.contexto = gfx_ctx_geracao();
+      t3.blur = gfx_modal_blur_obter();
+    }
+  }
+  // O material crescente fica entre os dois conteudos. A pagina entra
+  // no recorte da superficie, levando seu fundo e sem duplicar a Ilha.
+  GfxRecorteAnt rec = {0};
+  if (t3.viajando) {
+    rec = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
+    if (u < 1) {
+      float material = a * detP * (1 - u);
+      if (vidro && t3.blur && t3.contexto == gfx_ctx_geracao()) {
+        GLuint anterior = gfx_vidro_fonte_fixa(t3.blur);
+        gfx_material_tv_regional(r, raio, GFX_MAT_MODAL, material, 1);
+        gfx_vidro_fonte_fixa(anterior);
+      }
+      gfx_cor(r, raio, c.r, c.g, c.b, c.a * material);
+      if (u > 0) fundoPagina(a * u);
+    }
+  }
+  if (u > 0 || (t3.movimento.red && entrando))
+    desenharVista(t3.detalhe, detOrigemSub, a * u, 0, 1, entrando);
+  if (t3.viajando) {
+    gfx_recorte_voltar(rec);
+    // Uma textura no maior tamanho nativo (J-11 usa 324), sem trocar
+    // de raster a cada faixa de tamanho no caminho.
+    CacaInfo ci = {0};
+    CqEntrada e = {0};
+    if (jornada) dados_jornada(&ci, &e);
+    else if (detIdx >= 0 && detIdx < st.n) e = st.e[detIdx];
+    GfxRect cr = t3_cristal();
+    float lado = jornada ? cristalHeroi.w : cristalVitrine.w;
+    gfx_transformar(cr.x, cr.y, cr.w / lado, 0, 0);
+    emblema(cr.x, cr.y, lado, &e, a);
+    gfx_sem_transformar();
+    t3.viajando = 0;
+  }
+}
+
+void conquistas_desenhar_foco_trava(void) {
+  if (!aberto || view != V_JDET || !focoTrava.id || focoTrava.id != foco ||
+      quadroTrava != gfx_quadro_n || !travaui_foco_origem()) return;
+  Item item = focoTrava;
+  focoTrava.id = 0;
+  ESCALA_REAL_INI();
+  if (item.id >= B_FILME0) {
+    if (item.id - B_FILME0 < jdetNMap) desenhar_filmes_jornada(1, &item);
+  } else {
+    CacaInfo ci = {0};
+    caca_info(jorIdx, &ci);
+    botao(item, &ci, 1);
+  }
+  ESCALA_REAL_FIM();
+}
+
+void conquistas_desenhar(Uint32 agora) {
+  (void)agora;
+  focoTrava.id = 0;
+  float a = anim_suave(entrada);
+  if (a < .002f) return;
+  ESCALA_REAL_INI();
+  fundoPagina(a);
   // A troca entre a grade e as páginas internas preserva o fundo e o relógio.
   float alfaRelogio = a;
-  int red = ajustes_animacoes_reduzidas();
   if (t7Dip.ativo && !gfx_transformado()) {
-    // T7 Cacar pessoa: origem sai 0-120 ms (alfa 1->0, x 0->-24, ease-in); marco M=120 ms;
-    // destino entra x +24->0 em 200 ms expo e alfa 0->1 em 120 ms (.2,.8,.2,1).
-    float dir = view == V_BUSCA ? -1.0f : 1.0f;
-    if (f07_dip_origem_ativa(&t7Dip)) {
-      float dx = red ? 0.0f : dir * 24.0f * f07_curva_saida(f07_jan(t7Dip.ms, 0.0f, 120.0f));
-      desenharVista(t7ViewDe, t7SubDe, a * f07_dip_alfa_sai(&t7Dip), dx, 1, 0);
-    } else {
-      float ent = red ? f07_dip_alfa_ent(&t7Dip) : f07_curva_B(f07_jan(t7Dip.ms, 120.0f, 240.0f));
-      float dx = red ? 0.0f : -dir * 24.0f * (1.0f - f07_curva_expo(f07_jan(t7Dip.ms, 120.0f, 320.0f)));
-      desenharVista(view, hubSub, a * ent, dx, 1, 0);
-    }
-  } else if (view == V_FAM || view == V_DET || detP > 0.0f) {
+    T7Pose pose = t7_pose();
+    desenharVista(view, hubSub, a * pose.alfa, pose.x, 1, t7Dip.passou);
+  } else if (t3.detalhe && t3.movimento.dir) {
+    desenharDetalhe(a);
+  } else if (view == V_FAM || view == V_DET || (detP > 0.0f && !t3.detalhe)) {
     int noDetalhe = view == V_FAM || view == V_DET;
     if (detP < 1.0f)
       desenharVista(noDetalhe ? detOrigem : view, noDetalhe ? detOrigemSub : hubSub,
@@ -2540,15 +3026,14 @@ void conquistas_desenhar(Uint32 agora) {
   } else if (t2Seg.ativo && view == V_HUB && !modalNova && !gfx_transformado()) {
     // T2 Jornadas <-> Conquistas: antigo sai 24 px / alfa 1->0 e novo entra 24 px / alfa 0->1,
     // crossfade 160 ms na janela 60-220 ms, nunca fade do preto.
-    float u = f07_seg_u(&t2Seg);
-    float dir = hubSub > t2De ? -1.0f : 1.0f;
-    desenharVista(V_HUB, t2De, a * (1.0f - u), f07_seg_dx_sai(&t2Seg, dir), 0, 0);
-    desenharVista(V_HUB, hubSub, a * u, f07_seg_dx_ent(&t2Seg, dir), 0, 1);
-    desenharCabecalhoHub(a, 1);
+    float u = t2_alfa();
+    desenharVista(V_HUB, t2De, a * (1 - u), t2_dx(t2De), 0, 0);
+    desenharVista(V_HUB, hubSub, a * u, t2_dx(hubSub), 0, 1);
+    desenharCabecalhoHub(a, 1, 0);
   } else {
     desenharVista(view, hubSub, a, 0.0f, 1, 1);
   }
-  relogio(1860, 31, 0, alfaRelogio);
+  if (!travaui_cobre_ilha()) relogio(NV_TELA_W - REL_MARGEM_D, REL_TOPO, 0, alfaRelogio);
   ESCALA_REAL_FIM();
 }
 
@@ -2567,16 +3052,42 @@ void conquistas_atualizar(float dt, Uint32 agora) {
     return;
   }
   if (aberto) {
-    if (view == V_BUSCA) spotpessoa_atualizar(agora);
+    if (view == V_HUB && !modalNova && !t7Dip.ativo) t2_passo(dt);
+    f07_folha_passo(&t1Nova, dt);
+    t7_passo(dt);
+    if (view == V_BUSCA && !f07_dip_origem_ativa(&t7Dip)) spotpessoa_atualizar(agora);
     atualizar_dados();
   }
+  int imediato = red || t1Nova.dir || t2Seg.ativo || t3.movimento.dir || t7Dip.ativo;
   for (int i = 0; i < MAX_FOCOS; i++) {
     float ativo = (float)(aberto && foco == i);
-    focos[i] = red ? ativo : anim_mola(focos[i], ativo, dt, NV_MOLA_FOCO);
+    focos[i] = imediato ? ativo : anim_mola(focos[i], ativo, dt, NV_MOLA_FOCO);
   }
   jdetScrollX = anim_mola2_reduzida(&jdetScrollV, jdetScrollX, jdetScrollAlvo, dt, NV_MOLA2_SCROLL, red);
-  // T3 detalhe: 500 ms B (geometria) + crossfade 160 ms na janela 120-280 ms.
-  {
+  // T3 preserva as duas propriedades em uma reversao. A geometria segue B;
+  // o conteudo cruza linearmente na janela de 120 a 280 ms.
+  if (t3.detalhe && view != t3.detalhe &&
+      (view != V_HUB || hubSub != detOrigemSub || t3.movimento.dir >= 0 || modalNova || t7Dip.ativo)) {
+    memset(&t3, 0, sizeof t3);
+    detMs = detP = 0;
+  }
+  if (t3.detalhe) {
+    F07Morph *m = &t3.movimento;
+    int terminou = f07_morph_passo(m, dt);
+    detP = m->p;
+    if (t3.bloqueioOK > 0) {
+      t3.bloqueioOK -= f07_dt(dt) * 1000;
+      if (t3.bloqueioOK < .0001f) t3.bloqueioOK = 0;
+    }
+    if (t3.fila && !t3_invisivel() && view == t3.detalhe) {
+      SDL_Event ev = {.type = SDL_KEYDOWN};
+      ev.key.keysym.sym = t3.fila;
+      t3.fila = 0;
+      conquistas_evento(&ev);
+    }
+    if (terminou) t3.blur = 0; // o cache volta a ficar disponivel para as outras folhas
+    if (terminou && m->p == 0) memset(&t3, 0, sizeof t3);
+  } else {
     int detalhe = view == V_FAM || view == V_DET;
     float topo_ms = red ? F07_REDUZIDO_MS : F07_T01_MS;
     float passo = f07_dt(dt) * 1000.0f;
@@ -2587,29 +3098,13 @@ void conquistas_atualizar(float dt, Uint32 agora) {
     }
     detMs = detalhe ? fminf(topo_ms, detMs + passo) : fmaxf(0.0f, detMs - passo);
     detP = f07_t3_u(detMs, red);
-    detG = f07_t3_p(detMs, red);
   }
-  // T2 (segmento) e T7 (Cacar pessoa): detecta a troca de vista e roda o relogio.
-  if (!aberto) {
-    hubPrev = hubSub;
-    viewPrev = view;
-    t2Seg.ativo = 0;
+  if (!aberto || view != V_HUB || modalNova || t7Dip.ativo) {
+    t2Seg.ativo = t2Descer = 0;
     t2Seg.atual = (float)hubSub;
-    t7Dip.ativo = 0;
-  } else {
-    if (viewPrev >= 0 && viewPrev != view && (view == V_BUSCA || viewPrev == V_BUSCA) &&
-        (view == V_HUB || viewPrev == V_HUB)) {
-      t7ViewDe = viewPrev;
-      t7SubDe = hubPrev;
-      f07_dip_iniciar(&t7Dip, 120.0f, 320.0f, red);
-    } else if (entrada >= 0.6f && view == V_HUB && viewPrev == V_HUB && hubSub != hubPrev && !t7Dip.ativo) {
-      t2De = hubPrev;
-      f07_seg_ir(&t2Seg, (float)hubSub, red);
-    }
-    hubPrev = hubSub;
-    viewPrev = view;
   }
-  f07_seg_passo(&t2Seg, dt);
-  f07_dip_passo(&t7Dip, dt);
-  entrada = red ? (float)aberto : anim_rampa(entrada, (float)aberto, dt, aberto ? ABRIR_MS : FECHAR_MS);
+  if (!aberto) t7Dip.ativo = 0;
+  hubPrev = hubSub;
+  viewPrev = view;
+  entrada = fusao_rampa(entrada, (float)aberto, dt, aberto ? ABRIR_MS : FECHAR_MS);
 }

@@ -32,6 +32,7 @@ int extplayer_escolher(int anime, int modoFilme, const char *pkgFilme,
 #include "android.h"
 #include "idioma.h"
 #include "ilha.h"
+#include "layout.h"
 #include "player.h"
 #include "video.h"
 #include <SDL2/SDL.h>
@@ -123,8 +124,14 @@ int extplayer_tentar(const char *url, const char *titulo, int anime,
     m.nBotoes = 2;
     snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Interno"));
     snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Externo"));
+    if (layout_tv_ativo()) {   // I01 (a0z1Rl)
+      snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Player do Nuvio"));
+      snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Outro app"));
+      if (pendTitulo[0])
+        snprintf(m.texto, sizeof m.texto, i18n("%s abre no player do Nuvio ou em outro app desta TV."), pendTitulo);
+    }
     memset(&e, 0, sizeof e);
-    e.chave = CHAVE_PERGUNTA; e.tipo = ILHA_ACENTO; e.icone = "aj_circle-play";
+    e.chave = CHAVE_PERGUNTA; e.tipo = ILHA_ACENTO; e.icone = "aj_monitor-play";
     e.texto = i18n("Onde reproduzir?"); e.ms = 60000u; e.modal = &m; e.abrir = 1;
     ilha_avisar_ex(&e);
     perguntaAberta = 1;

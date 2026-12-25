@@ -13,6 +13,7 @@ import { deflateRawSync } from "node:zlib";
 import { assinar, conferir, assinarCompanion, conferirCompanion } from "./src/bilhete.js";
 import { TvLogica } from "./src/tvlogica.js";
 import { manifestCompanion, paginaCompanion, respostaCompanion, swCompanion } from "./src/companion.js";
+import { respostaPassagem } from "./src/passagem.js";
 
 const SEGREDO = "segredo-companion-teste-32-chars!";
 const SEGREDO_ANTIGO = "segredo-antigo-companion-teste-ok";
@@ -334,6 +335,19 @@ test("TvLogica: ponte sala_bilhete, supressao de Web Push com visivel=1, custo z
   assert.equal(pr2.enviadosWs, 1);
   assert.equal(pr2.dispararPush, 0);
 
+  // Um celular viu na tela, o outro nao: a TV recebe quem excluir do push
+  const c3 = l.conectar({ tipo: "cel", tvId: TV_ID, celId: "cel-3", conta: "nuvio:acc1", escopo: "casa", nome: "iPad", pendente: 0 });
+  l.mensagem(c3.cx, { t: "visivel", v: 0 });
+  const push3 = l.mensagem(tvCx, { t: "chamar_celular", motivo: "chamar_busca" });
+  assert.equal(enviosPara(push3, "tv", "push_resultado")[0].pushExceto, "cel-1");
+  assert.equal(pr2.pushExceto, undefined);
+  const canc = l.mensagem(tvCx, { t: "chamar_celular", motivo: "cancelado" });
+  assert.equal(enviosPara(canc, "tv", "push_resultado")[0].pushExceto, undefined);
+  // O proprio celular encerra o pareamento
+  const saiu = l.mensagem(c3.cx, { t: "desconectar" });
+  assert.equal(saiu.fechar[0].codigo, 4403);
+  assert.equal(l.serializar().celulares["cel-3"], undefined);
+
   // Simula restauracao pos-hibernacao preservando visivel do attachment
   const l2 = new TvLogica();
   l2.restaurar(JSON.parse(JSON.stringify(l.serializar())));
@@ -360,11 +374,12 @@ test("companion.js: PWA e sw.js validos em sintaxe, CSP, manifest e sem jargao t
   assert.equal(mf.name, "Nuvio Companion");
   assert.equal(mf.display, "standalone");
   assert.equal(mf.start_url, "/c");
-  assert.ok(Array.isArray(mf.icons) && mf.icons.every((i) => i.src.startsWith("data:image/svg+xml,")));
+  assert.ok(Array.isArray(mf.icons) && mf.icons.every((i) => /^\/c\/icone-.*\.png$/.test(i.src)));
 
   // Safari iOS: push sempre chama event.waitUntil(self.registration.showNotification(...))
   assert.match(sw, /addEventListener\("push"/);
-  assert.match(sw, /event\.waitUntil\(\s*self\.registration\.showNotification\(/);
+  assert.match(sw, /event\.waitUntil\(avisar\(event\)\)/);
+  assert.match(sw, /return self\.registration\.showNotification\(/);
   assert.match(sw, /addEventListener\("notificationclick"/);
 
   // Extrai o <script> inline da PWA e valida ambos via `node --check`
@@ -383,7 +398,8 @@ test("companion.js: PWA e sw.js validos em sintaxe, CSP, manifest e sem jargao t
   }
 
   // Zero jargao tecnico na UI e SW
-  const proibido = /(Durable Object|TV DO|hibern[aá]vel|gen #|RFC 8291|RFC 8292)/i;
+  const proibido = /(Durable Object|TV DO\b|hibern[aá]vel|gen #|RFC 8291|RFC 8292)/i;
+  assert.match(html, /id="fone"/);
   assert.equal(proibido.test(html), false);
   assert.equal(proibido.test(sw), false);
 
@@ -416,7 +432,7 @@ test("companion.js: PWA e sw.js validos em sintaxe, CSP, manifest e sem jargao t
   assert.doesNotMatch(rEvil.headers.get("content-security-policy"), /evil\.attacker/);
 });
 
-test("Tv DO e index.js: hibernacao, auto-response de ping, limite 4096 e roteamento", async () => {
+test("Tv DO e index.js: hibernacao, auto-response de ping, limite 8192 e roteamento", async () => {
   const cfHook = `export async function load(url, ctx, next) {
     if (url === "cloudflare:workers") {
       return {
@@ -581,8 +597,8 @@ test("Tv DO e index.js: hibernacao, auto-response de ping, limite 4096 e roteame
     assert.equal(tvWs.enviados.at(-1).suprimido, 1);
     assert.equal(celWs.enviados.at(-1).t, "chamado");
 
-    // Mensagem > 4096 bytes fecha socket com 1009
-    await tvHibernado.webSocketMessage(celWs, "x".repeat(4097));
+    // Mensagem > 8192 bytes fecha socket com 1009
+    await tvHibernado.webSocketMessage(celWs, "x".repeat(8193));
     assert.equal(celWs.fechado.codigo, 1009);
   } finally {
     globalThis.Response = origResponse;
@@ -616,6 +632,9 @@ test("TvLogica Onda 5: espelho compacto, comandos novos e ocultacao estrita em P
     resenhaSpoiler: 1,
     resenhaLinkLb: "https://letterboxd.com/henrique/film/arrival-2016/",
     diarioTotal: 42,
+    acento: "6468D9",
+    acentoTinta: "ffffff",
+    acentoMarca: "bec6fe",
   });
   const snap = enviosPara(estOut, "cel:cel-o5", "estado")[0];
   assert.equal(snap.estado.grupoCod, "619482");
@@ -628,6 +647,13 @@ test("TvLogica Onda 5: espelho compacto, comandos novos e ocultacao estrita em P
   assert.equal(snap.estado.resenhaSpoiler, 1);
   assert.equal(snap.estado.resenhaLinkLb, "https://letterboxd.com/henrique/film/arrival-2016/");
   assert.equal(snap.estado.diarioTotal, 42);
+  assert.equal(snap.estado.acento, "6468d9");
+  assert.equal(snap.estado.acentoTinta, "ffffff");
+  assert.equal(snap.estado.acentoMarca, "bec6fe");
+
+  // Cor malformada nao passa e nao apaga a que havia
+  const corRuim = l.mensagem(tvCx, { t: "estado", titulo: "Outro", acento: "red;}" });
+  assert.equal(enviosPara(corRuim, "cel:cel-o5", "estado")[0].estado.acento, "6468d9");
 
   // Link invalido nao entra no espelho
   const invLink = l.mensagem(tvCx, {
@@ -664,6 +690,7 @@ test("TvLogica Onda 5: espelho compacto, comandos novos e ocultacao estrita em P
   assert.equal(snapPin.estado.grupoCod, undefined);
   assert.equal(snapPin.estado.resenhaImdb, undefined);
   assert.equal(snapPin.estado.diarioTotal, undefined);
+  assert.equal(snapPin.estado.acento, undefined);
   const intEstado = l.serializar().estado;
   assert.equal(intEstado.grupoCod, "");
   assert.equal(intEstado.grupoVencedor, "");
@@ -696,7 +723,7 @@ function contextoCompanion(script, serviceWorker) {
     DecompressionStream: globalThis.DecompressionStream,
     Response: globalThis.Response,
     document: {
-      documentElement: { lang: "pt" },
+      documentElement: { lang: "pt", dataset: {} },
       getElementById: () => null,
       querySelector: () => null,
       querySelectorAll: () => [],
@@ -713,13 +740,264 @@ function contextoCompanion(script, serviceWorker) {
     fetch: async () => ({ ok: false, status: 500, headers: new Headers() }),
     setTimeout: () => 0,
     clearTimeout() {},
-    setInterval: () => 0,
+    intervalos: [],
+    setInterval: (fn, ms) => ctx.intervalos.push({ fn, ms }),
     CSS: { escape: (x) => x },
   };
   vm.createContext(ctx);
   vm.runInContext(script, ctx);
   return ctx;
 }
+
+test("Companion: atalhos e compartilhamento preservam a identidade e retiram dados da URL", async () => {
+  for (const base of ["/c", "/c/novo"]) {
+    const mf = JSON.parse(manifestCompanion(base));
+    assert.deepEqual(mf.shortcuts.map((x) => x.url), ["agora", "buscar", "juntos", "diario"].map((a) => base + "#atalho=" + a));
+    for (const atalho of mf.shortcuts) {
+      const icone = new URL(atalho.icons[0].src, "https://juntos.test");
+      const png = Buffer.from(await respostaCompanion(new Request(icone), icone).arrayBuffer());
+      assert.equal(png.readUInt32BE(16), 96);
+      assert.equal(png.readUInt32BE(20), 96);
+    }
+    assert.equal(mf.share_target.method, "POST");
+    assert.equal(mf.share_target.action, base + "/receber");
+    const url = new URL(mf.share_target.action, "https://juntos.test");
+    const pedido = () => new Request(url, { method: "POST", body: new URLSearchParams({ titulo: "Duna", texto: "https://imdb.com/title/tt1160419/?ref_=privado" }) });
+    const res = await respostaCompanion(pedido(), url);
+    assert.equal(res.status, 303);
+    const destino = new URL(res.headers.get("location"));
+    assert.equal(destino.pathname, base);
+    assert.equal(destino.search, "");
+    const eventos = {};
+    vm.runInNewContext(swCompanion(), { self: { location: url, addEventListener: (n, f) => { eventos[n] = f; } }, URL, URLSearchParams, Response });
+    let local;
+    eventos.fetch({ request: pedido(), respondWith: (p) => { local = p; } });
+    assert.equal((await local).headers.get("location"), destino.href);
+    const ctx = contextoCompanion(paginaCompanion({ base }).match(/<script>([\s\S]*?)<\/script>/)[1]);
+    const app = ctx.document.createElement();
+    ctx.document.getElementById = (id) => id === "app" ? app : null;
+    ctx.location = destino;
+    ctx.history = { replaceState(a, b, u) { assert.equal(u, base); destino.hash = ""; } };
+    vm.runInContext('nEntrada(); st.cred = { celId: "c" }; st.snap = { status: "ativo", geracao: 1 }; st.wsStatus = "online"; ws = {readyState:1, send: (v) => envios.push(JSON.parse(v))}', ctx);
+    assert.equal(destino.hash, "");
+    ctx.envios = [];
+    const estado = vm.runInContext("tratarMensagemWs", ctx);
+    estado({ t: "estado", status: "ativo", tvOnline: 1, perfil: 3, geracao: 9, estado: { tela: "player" } });
+    assert.match(app.innerHTML, /tt1160419/);
+    assert.doesNotMatch(app.innerHTML, /privado/);
+    assert.equal(ctx.envios.length, 0);
+    vm.runInContext("nEnviarFilme()", ctx);
+    assert.deepEqual(ctx.envios.map((x) => [x.op, x.imdb]), [["assistir", "tt1160419"]]);
+    assert.doesNotMatch(app.innerHTML, /tt1160419/);
+    destino.hash = "#atalho=juntos";
+    vm.runInContext("nEntrada()", ctx);
+    assert.match(app.innerHTML, /id="grupoForm"/);
+  }
+});
+
+test("Companion: reconhece links de filme sem abrir URLs nem confiar em dominios parecidos", () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const ler = vm.runInContext("nLerFilme", ctx);
+  assert.equal(ler("Veja https://m.imdb.com/title/tt0133093/?utm=1").imdb, "tt0133093");
+  assert.equal(ler("https://letterboxd.com/film/central-do-brasil/").titulo, "central do brasil");
+  assert.equal(ler("https://www.themoviedb.org/movie/603-the-matrix?language=pt-BR").titulo, "the matrix");
+  assert.equal(ler("https://imdb.com.evil.test/title/tt0133093/").imdb, "");
+  assert.equal(ler("https://example.com/filme?token=privado").titulo, "");
+  assert.equal(ler("https://www.imdb.com/title/tt1234567x/").imdb, "");
+  assert.equal(ler("https://example.com", "Duna (2021) - IMDb").titulo, "Duna");
+  assert.equal(ler("Duna: Parte Dois").titulo, "Duna: Parte Dois");
+  assert.equal(ler("nuvio-legacy://meta/movie/tt0133093").imdb, "tt0133093");
+});
+
+test("Companion: atalho do Diario carrega a resenha e compartilhar nunca atravessa o PIN", () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const app = ctx.document.createElement();
+  ctx.document.getElementById = (id) => id === "app" ? app : null;
+  ctx.location = new URL("https://juntos.test/c#atalho=diario");
+  ctx.history = { replaceState() { ctx.location.hash = ""; } };
+  vm.runInContext('nEntrada(); st.cred = { celId: "c" }; st.wsStatus = "online"', ctx);
+  const estado = vm.runInContext("tratarMensagemWs", ctx);
+  const filme = { t: "estado", status: "ativo", geracao: 1, perfil: 1, tvOnline: 1, estado: { tela: "player", imdb: "tt1375666", titulo: "A Origem" } };
+  estado(filme);
+  assert.equal(vm.runInContext("st.resenha.carregadoImdb", ctx), "tt1375666");
+  ctx.location.hash = "#filme=" + encodeURIComponent(JSON.stringify(["https://letterboxd.com/film/parasite-2019/"]));
+  vm.runInContext("nEntrada()", ctx);
+  assert.match(app.innerHTML, /parasite 2019/);
+  estado({ ...filme, status: "restrito", estado: { tela: "pin" } });
+  estado({ ...filme, perfil: 2, geracao: 2 });
+  assert.doesNotMatch(app.innerHTML, /parasite 2019/);
+  assert.equal(vm.runInContext("nFilme || nRecebido", ctx), null);
+});
+
+test("TvLogica: abrir busca com titulo respeita geracao e o foco de outro celular", () => {
+  const { l, tvCx } = criarTv();
+  l.mensagem(tvCx, { t: "estado", tela: "home", perfil: 1 });
+  const cel = (celId) => l.conectar({ tipo: "cel", tvId: TV_ID, celId, conta: "nuvio:acc1", escopo: "casa", nome: celId, pendente: 0 }).cx;
+  const a = cel("a"), b = cel("b");
+  const busca = (geracao) => l.mensagem(a, { t: "cmd", op: "abrir_busca", geracao, valor: "O Auto da Compadecida" });
+  assert.equal(enviosPara(busca(1), "tv", "cmd")[0].valor, "O Auto da Compadecida");
+  assert.equal(enviosPara(busca(undefined), "tv", "cmd").length, 0);
+  l.mensagem(tvCx, { t: "estado", tela: "busca", perfil: 1 });
+  l.mensagem(b, { t: "texto", q: "Outra busca", geracao: 1 });
+  assert.equal(enviosPara(busca(1), "cel:a", "recusado")[0].motivo, "sem_foco");
+});
+
+test("Companion: voz envia so o resultado final e descarta respostas depois de perder o foco ou perfil", () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const app = ctx.document.createElement();
+  ctx.document.getElementById = (id) => id === "app" ? app : null;
+  ctx.envios = [];
+  vm.runInContext('st.cred = { celId: "c" }; st.wsStatus = "online"; ws = {readyState:1, send: (v) => envios.push(JSON.parse(v))}', ctx);
+  const estado = (extra) => vm.runInContext("tratarMensagemWs", ctx)({ t: "estado", status: "ativo", tvOnline: 1, perfil: 1, geracao: 1, estado: { tela: "busca" }, ...extra });
+  estado();
+  assert.doesNotMatch(app.innerHTML, /data-n="voz"/);
+  let mic, parou = 0;
+  ctx.window.webkitSpeechRecognition = class { start() { mic = this; } abort() { parou++; } };
+  const iniciar = () => vm.runInContext("nVozIniciar()", ctx);
+  iniciar();
+  assert.equal(mic.lang, "pt-BR");
+  const falar = (isFinal) => mic.onresult({ results: [{ isFinal, 0: { transcript: "  Ainda estou aqui  " } }] });
+  falar(false);
+  assert.equal(ctx.envios.length, 0);
+  falar(true);
+  assert.deepEqual(ctx.envios, [{ t: "texto", geracao: 1, q: "Ainda estou aqui" }]);
+  iniciar();
+  estado({ focoTeclado: { celId: "outro" } });
+  falar(true);
+  estado();
+  iniciar();
+  estado({ perfil: 2, geracao: 2 });
+  falar(true);
+  assert.ok(parou >= 2);
+  assert.equal(ctx.envios.length, 1);
+});
+
+test("Companion: tela acesa so no controle e na votacao, inclusive com permissao tardia", async () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const app = ctx.document.createElement();
+  ctx.document.getElementById = (id) => id === "app" ? app : null;
+  let ativar, pedidos = 0, liberacoes = 0;
+  ctx.navigator.wakeLock = { request: (tipo) => { assert.equal(tipo, "screen"); pedidos++; return new Promise((r) => { ativar = () => r({ release: async () => liberacoes++, addEventListener() {} }); }); } };
+  const rodar = (s) => vm.runInContext(s, ctx);
+  rodar('st.cred = { celId: "c" }; st.wsStatus = "online"; st.snap = { status: "ativo", tvOnline: 1, estado: { tela: "player" } }; render(); render()');
+  assert.equal(pedidos, 1);
+  rodar('nIr("tv")');
+  ativar(); await new Promise(setImmediate);
+  assert.equal(liberacoes, 1);
+  rodar('st.grupo.wsStatus = "online"; st.grupo.snap = { fase: "votando", pilha: [{id:"a", titulo:"A"}] }; nIr("juntos")');
+  assert.equal(pedidos, 2);
+  ativar(); await new Promise(setImmediate);
+  ctx.document.visibilityState = "hidden";
+  rodar("render()");
+  assert.equal(liberacoes, 2);
+  ctx.document.visibilityState = "visible";
+  ctx.navigator.wakeLock.request = async () => { pedidos++; throw Object.assign(Error("sem permissao"), { name: "NotAllowedError" }); };
+  rodar("render()"); await new Promise(setImmediate);
+  rodar("render(); nTentarTela({ isTrusted: false })");
+  assert.equal(pedidos, 3);
+  rodar("nTentarTela({ isTrusted: true })"); await new Promise(setImmediate);
+  rodar("nTentarTela({ isTrusted: true }); render()");
+  assert.equal(pedidos, 4);
+});
+
+test("Companion: a pagina usa a cor de destaque do perfil e guarda para a proxima abertura", () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const vars = {}, salvo = [];
+  ctx.document.documentElement.style = { setProperty: (k, v) => { vars[k] = v; }, removeProperty: (k) => { delete vars[k]; } };
+  ctx.localStorage.setItem = (k, v) => salvo.push(JSON.parse(v));
+  ctx.document.getElementById = () => ctx.document.createElement();
+  const st = vm.runInContext("st", ctx);
+  st.cred = { tvId: "t", celId: "c", celSegredo: "s" };
+  const estado = (e) => vm.runInContext("tratarMensagemWs", ctx)({ t: "estado", status: "ativo", geracao: 1, tela: "home", estado: { tela: "home", ...e } });
+  estado({ acento: "6468d9", acentoTinta: "ffffff", acentoMarca: "bec6fe" });
+  assert.deepEqual(vars, { "--acento": "#6468d9", "--acento-tinta": "#ffffff", "--acento-fraco": "#6468d92e", "--focus": "#bec6fe" });
+  assert.equal(salvo.at(-1).acento, "6468d9");
+  // TV antiga, sem cor: fica como estava
+  estado({});
+  assert.equal(vars["--acento"], "#6468d9");
+  vm.runInContext("limparCredencial()", ctx);
+  assert.deepEqual(vars, {});
+});
+
+test("TvLogica: o chamado espera o celular abrir e a TV sabe quem abriu", () => {
+  let t = 1000000;
+  const l = new TvLogica({ agora: () => t });
+  const tv = l.conectar({ tipo: "tv", tvId: TV_ID, conta: "nuvio:acc1", geracao: 1, nomeTv: "Sala", perfil: 1 }).cx;
+  l.mensagem(tv, { t: "estado", tela: "home", perfil: 1 });
+  const cel = (id, extra = {}) => l.conectar({ tipo: "cel", tvId: TV_ID, celId: id, conta: "nuvio:acc1", escopo: "perfil", perfilDono: 1, nome: id, pendente: 0, ...extra }).cx;
+  const r = l.mensagem(tv, { t: "chamar_celular", motivo: "convite_sala" });
+  const id = enviosPara(r, "tv", "push_resultado")[0].id;
+  assert.ok(id > 0);
+  // Outro perfil abre e nao ve; o dono abre e recebe uma vez so
+  const outro = cel("outro", { perfilDono: 2 });
+  assert.equal(enviosPara(l.mensagem(outro, { t: "visivel", v: 1 }), "cel:outro", "chamado").length, 0);
+  const dono = cel("dono");
+  assert.equal(enviosPara(l.mensagem(dono, { t: "visivel", v: 1 }), "cel:dono", "chamado")[0].id, id);
+  l.mensagem(dono, { t: "visivel", v: 0 });
+  assert.equal(enviosPara(l.mensagem(dono, { t: "visivel", v: 1 }), "cel:dono", "chamado").length, 0);
+  assert.equal(enviosPara(l.mensagem(outro, { t: "chamado_aberto", id }), "tv", "chamado_aberto").length, 0);
+  assert.equal(enviosPara(l.mensagem(dono, { t: "chamado_aberto", id }), "tv", "chamado_aberto")[0].nome, "dono");
+  // Terminou no primeiro; vencido e cancelado tambem nao voltam
+  const b = cel("b");
+  assert.equal(enviosPara(l.mensagem(b, { t: "visivel", v: 1 }), "cel:b", "chamado").length, 0);
+  l.mensagem(b, { t: "visivel", v: 0 });
+  l.mensagem(dono, { t: "visivel", v: 0 });
+  l.mensagem(tv, { t: "chamar_celular", motivo: "chamar_busca" });
+  t += 121000;
+  assert.equal(enviosPara(l.mensagem(b, { t: "visivel", v: 1 }), "cel:b", "chamado").length, 0);
+  l.mensagem(b, { t: "visivel", v: 0 });
+  l.mensagem(tv, { t: "chamar_celular", motivo: "chamar_busca" });
+  l.mensagem(tv, { t: "chamar_celular", motivo: "cancelado" });
+  assert.equal(enviosPara(l.mensagem(b, { t: "visivel", v: 1 }), "cel:b", "chamado").length, 0);
+});
+
+test("TvLogica: quem abre no meio do filme recebe a posicao de agora", () => {
+  let t = 1000000;
+  const l = new TvLogica({ agora: () => t });
+  const tv = l.conectar({ tipo: "tv", tvId: TV_ID, conta: "nuvio:acc1", geracao: 1, nomeTv: "Sala", perfil: 1 }).cx;
+  l.mensagem(tv, { t: "estado", tela: "player", perfil: 1, tocando: 1, pos: 100, dur: 1000 });
+  t += 60000;
+  const c = l.conectar({ tipo: "cel", tvId: TV_ID, celId: "x", conta: "nuvio:acc1", escopo: "casa", nome: "x", pendente: 0 });
+  assert.equal(enviosPara(c, "cel:x", "estado")[0].estado.pos, 160);
+  assert.equal(enviosPara(l.mensagem(tv, { t: "estado", tela: "player", perfil: 1, tocando: 1, pos: 161, dur: 1000 }), "cel:x", "estado").length, 0);
+  assert.equal(enviosPara(l.mensagem(tv, { t: "estado", tela: "player", perfil: 1, tocando: 1, pos: 100, dur: 1000 }), "cel:x", "estado")[0].estado.pos, 100);
+});
+
+test("Passagem: leva o pareamento ao app instalado uma vez, cifrado", async () => {
+  const env = { SALA_SEGREDO: "s".repeat(40) };
+  const pede = (rota, corpo, h = {}, agora = 1000) => respostaPassagem(new Request("https://juntos.test" + rota, {
+    method: "POST", body: JSON.stringify(corpo), headers: { origin: "https://juntos.test", ...h } }), new URL("https://juntos.test" + rota), env, agora);
+  const cred = { tvId: "a".repeat(32), celId: "b".repeat(32), celSegredo: "segredo-do-celular", nomeTv: "Sala", nomeCel: "iPhone" };
+  const ck = (await pede("/c/passagem", { cred })).headers.get("set-cookie");
+  assert.match(ck, /HttpOnly; SameSite=Strict/);
+  assert.equal(ck.includes("segredo-do-celular"), false);
+  const par = ck.split(";")[0];
+  const abriu = await pede("/c/passagem/abrir", {}, { cookie: par });
+  assert.deepEqual((await abriu.json()).cred, cred);
+  assert.match(abriu.headers.get("set-cookie"), /Max-Age=0/);
+  assert.equal((await (await pede("/c/passagem/abrir", {}, { cookie: par }, 1000 + 8 * 86400)).json()).cred, null);
+  assert.equal((await (await pede("/c/passagem/abrir", {}, { cookie: par.slice(0, -4) + "AAAA" })).json()).cred, null);
+  assert.equal((await pede("/c/passagem/abrir", {}, { cookie: par, origin: "https://evil.test" })).status, 403);
+  assert.equal((await pede("/c/passagem", { cred: { ...cred, tvId: "x" } })).status, 400);
+});
+
+test("Companion: depois de parear, o codigo usado sai do endereco", () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const trocas = [];
+  ctx.history = { replaceState: (a, b, url) => trocas.push(url) };
+  Object.assign(ctx.location, { pathname: "/c/203563", search: "?api=x", hash: "#busca" });
+  const st = vm.runInContext("st", ctx);
+  st.codigoUrl = "203563";
+  vm.runInContext("limparCodigoDaUrl()", ctx);
+  assert.equal(st.codigoUrl, "");
+  assert.deepEqual(trocas, ["/c?api=x#busca"]);
+  ctx.location.pathname = "/c/novo/203-563/";
+  vm.runInContext("limparCodigoDaUrl()", ctx);
+  assert.equal(trocas[1], "/c/novo?api=x#busca");
+  ctx.location.pathname = "/c";
+  vm.runInContext("limparCodigoDaUrl()", ctx);
+  assert.equal(trocas.length, 2);
+});
 
 test("Companion: clicar no push de busca volta ao controle e foca o teclado", async () => {
   let receberMensagem;
@@ -770,11 +1048,31 @@ test("Companion: clicar no push de busca volta ao controle e foca o teclado", as
   st.tab = "grupo";
   await clicar("desconhecido");
   assert.equal(st.tab, "grupo");
+  await clicar("chamar_resenha", "/c#resenha");
+  assert.equal(st.tab, "resenha");
   await clicar("chamar_grupo", "/c#votacao");
   assert.match(app.innerHTML, /id="votacaoLocal"/);
   clients.matchAll = async () => [];
   await clicar("chamar_busca");
   assert.equal(janelaAberta, "/c");
+});
+
+test("sw.js: titulo e perfil so aparecem no aviso quando a opcao esta ligada", async () => {
+  for (const [ligada, esperado] of [[undefined, "TV"], [false, "TV"], [true, "TV (Ana)"]]) {
+    const eventos = {};
+    let titulo, espera;
+    const caches = ligada === undefined ? undefined : { open: async () => ({ match: async () => (ligada ? {} : undefined) }) };
+    vm.runInNewContext(swCompanion(), { URL, caches, self: {
+      addEventListener(tipo, fn) { eventos[tipo] = fn; },
+      registration: { showNotification(t) { titulo = t; } },
+    } });
+    eventos.push({
+      data: { json: () => ({ title: "TV", body: "Convite", detalhe: { title: "TV (Ana)", body: "Duna" } }) },
+      waitUntil(p) { espera = p; },
+    });
+    await espera;
+    assert.equal(titulo, esperado);
+  }
 });
 
 test("companion.js Onda 5: rotas /g/:codigo, zero jargao PT/EN/ES, parse local CSV/ZIP e validacoes", async () => {
@@ -801,7 +1099,8 @@ test("companion.js Onda 5: rotas /g/:codigo, zero jargao PT/EN/ES, parse local C
   assert.ok(match);
 
   // Zero jargao tecnico na copy visivel (TEXTOS + SW + HTML)
-  const jargaoRe = /(Durable Object|TV DO|RFC\s*4180|RFC\s*8291|RFC\s*8292|TAGS_EN|Onda\s*5|\bD1\b|hibern[aá]vel|gen #)/i;
+  // "TV donde" na traducao espanhola nao e a sigla do servidor.
+  const jargaoRe = /(Durable Object|TV DO\b|RFC\s*4180|RFC\s*8291|RFC\s*8292|TAGS_EN|Onda\s*5|\bD1\b|hibern[aá]vel|gen #)/i;
   assert.equal(jargaoRe.test(htmlG), false);
   assert.equal(/\bDO\b/.test(htmlG), false);
 
@@ -866,7 +1165,10 @@ test("companion.js Onda 5: rotas /g/:codigo, zero jargao PT/EN/ES, parse local C
     render();
   `, ctx);
   assert.match(appEl.innerHTML, /A Chegada/);
-  assert.match(appEl.innerHTML, /0\/3/);
+  assert.match(appEl.innerHTML, /0 de 3/);
+  vm.runInContext('rascunhoAtual("tt2543164").tags = 7; render()', ctx);
+  assert.match(appEl.innerHTML, /3 de 3/);
+  assert.match(appEl.innerHTML, /data-bit="3" aria-pressed="false" disabled/);
 
   // Quando TV entra em PIN restrito, PWA oculta abas/resenha e mostra guarda de PIN
   vm.runInContext(`
@@ -917,3 +1219,166 @@ function montarZipTeste(entradas) {
   eocd.writeUInt32LE(offset, 16);
   return new Uint8Array(Buffer.concat([...locais, cd, eocd]));
 }
+
+test("Companion: o relogio da TV nao sobrescreve o arraste e volta ao soltar", async () => {
+  const url = new URL("https://juntos.test/c");
+  const html = await respostaCompanion(new Request(url), url).text();
+  const ctx = contextoCompanion(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const elementos = {};
+  ctx.document.getElementById = id => elementos[id] ||= ctx.document.createElement();
+  vm.runInContext(`
+    st.cred = { tvId: "t", celId: "c" };
+    st.snap = { status: "ativo", tela: "player", estado: { tocando: 1, pos: 60, dur: 600 } };
+    st.posBaseEm = Date.now();
+    nPega = { tipo: "scrub", pos: 300 };
+    nPinta();
+  `, ctx);
+  assert.equal(elementos.progCur.textContent, "5:00");
+  const tic = () => ctx.intervalos.filter(i => i.ms === 1000).forEach(i => i.fn());
+  tic();
+  assert.equal(elementos.progCur.textContent, "5:00");
+  assert.equal(elementos.progBar.style.width, "50%");
+  vm.runInContext("nSolta()", ctx);
+  tic();
+  assert.match(elementos.progCur.textContent, /^1:0/);
+  assert.equal(elementos.nBalao.textContent, elementos.progCur.textContent);
+});
+
+test("/c e /c/novo abrem o mesmo visual e preservam os enderecos dos apps instalados", async () => {
+  const pede = (rota) => { const u = new URL("https://juntos.test" + rota); return respostaCompanion(new Request(u), u, {}); };
+  for (const base of ["/c", "/c/novo"]) {
+    const html = await pede(base + "/483-921").text();
+    assert.match(html, /const CODIGO_URL = "483921"/);
+    assert.match(html, /id="fone"/);
+    assert.ok(html.includes(`href="${base}/manifest.webmanifest"`));
+    assert.ok(html.includes(`const ENDERECO = "${base}"`));
+    assert.equal((await pede(base + "/manifest.webmanifest").json()).start_url, base);
+  }
+  const novo = await pede("/c/483921").text();
+  for (const f of ["inter", "ph", "phf"]) assert.equal(Buffer.from(await pede("/c/f/" + f + ".woff2").arrayBuffer()).toString("latin1", 0, 4), "wOF2");
+
+  const ctx = contextoCompanion(novo.match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const app = ctx.document.createElement();
+  ctx.document.getElementById = (id) => (id === "app" ? app : null);
+  ctx.enviados = [];
+  const tela = (estado, extra = {}, js = "") => {
+    ctx.snap = { t: "estado", status: "ativo", tvOnline: 1, geracao: 1, perfil: 1, perfilNome: "Ana", nomeTv: "TV", tela: estado.tela, estado, ...extra };
+    vm.runInContext(`st.cred ||= { tvId: "t", celId: "c", celSegredo: "s", nomeTv: "TV" }; st.wsStatus = "online"; st.codigoUrl = ""; st.snap = snap; enviarWs = (m) => (enviados.push(m), true); ${js}; render();`, ctx);
+    return app.innerHTML;
+  };
+  assert.match(app.innerHTML || tela({ tela: "home" }), /data-n="aba"/);
+  const player = tela({ tela: "player", titulo: "<b>Duna", imdb: "tt1160419", tocando: 1, pos: 60, dur: 9000, legendas: ["Português"], audios: ["Inglês"] });
+  assert.match(player, /id="nScrub"/);
+  assert.doesNotMatch(player, /<b>Duna/);
+  assert.match(tela({ tela: "home" }), /tt1160419|&lt;b&gt;Duna/);            // continuar de onde parou
+  assert.doesNotMatch(tela({ tela: "home" }, { perfil: 2 }), /Duna/);       // outro perfil nao ve
+  assert.match(tela({ tela: "busca", recentes: ["Severance"] }), /id="query"/);   // acompanha a TV
+  const pin = tela({ tela: "pin" }, { status: "restrito" });
+  assert.match(pin, /id="v-pin"/);
+  assert.doesNotMatch(pin, /Duna|id="query"/);
+  tela({ tela: "home" }, {}, 'nIr("agora")');
+  vm.runInContext('nIr("buscar")', ctx);
+  assert.equal(ctx.enviados.at(-1).op, "abrir_busca");
+  tela({ tela: "player", titulo: "Duna", dur: 9000 }, {}, 'enviados.length = 0; nIr("buscar")');
+  assert.equal(ctx.enviados.length, 0);                                     // nao fecha o video sozinho
+  for (const lingua of Object.values(vm.runInContext("N_TEXTOS", ctx))) assert.deepEqual(Object.keys(lingua), Object.keys(vm.runInContext("N_TEXTOS.pt", ctx)));
+});
+
+test("Companion: mudar de perfil cancela o gesto e descarta os dados da TV anterior", () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const app = ctx.document.createElement();
+  ctx.document.getElementById = id => id === "app" ? app : null;
+  vm.runInContext(`
+    st.cred = { tvId: "t", celId: "c" };
+    st.snap = { status: "ativo", perfil: 1, geracao: 1, estado: { tela: "home", chave: "a", campoId: 5 } };
+    Object.assign(nF.campo, { id: 5, texto: "privado", ver: "1" });
+    nF.fonte.senha = nF.aio.uuid = "privado";
+    nR.l = [["privado"]]; nC.l = [{id: "ch1", nome: "privado"}]; nC.edita = "ch1";
+    nPag = "canais"; nFolha = "canal"; nPega = {tipo: "canal"};
+    tratarMensagemWs({ t: "estado", status: "restrito", tela: "pin", geracao: 2 });
+  `, ctx);
+  assert.match(app.innerHTML, /id="v-pin"/);
+  assert.doesNotMatch(app.innerHTML, /privado|folha-canal/);
+  assert.equal(vm.runInContext('!!(nF.campo.texto || nF.campo.ver || nF.fonte.senha || nF.aio.uuid || nC.l || nR.l || nPega || nPag || nFolha)', ctx), false);
+});
+
+test("Companion: trocar o perfil descarta o diário e para a importação entre lotes", async () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  const resultado = await vm.runInContext(`(async () => {
+    st.cred = { tvId: 't', celId: 'c' };
+    st.snap = { status: 'ativo', perfil: 1, geracao: 1, estado: { tela: 'home' } };
+    st.salaUrl = '/j/privado';
+    rascunhoAtual('tt123').texto = 'privado';
+    st.lb.pendentes = Array(401).fill({ texto: 'privado' });
+    st.lb.ligarCofre = true;
+    st.lb.linkUrl = 'privado';
+    const perfis = [];
+    postApi = async (rota, req) => {
+      if (rota.endsWith('/importar')) perfis.push(req.perfil);
+      return { ok: true, dados: { resenha: { texto: 'antigo' }, linkLb: 'antigo', totalTitulos: 401 } };
+    };
+    const pedidos = [confirmarImportacaoLb(), carregarResenhaServidor('tt123'), carregarResumoDiario()];
+    tratarMensagemWs({ t: 'estado', status: 'ativo', perfil: 2, geracao: 2, estado: { tela: 'home' } });
+    await Promise.all(pedidos);
+    return [perfis.join(','), st.salaUrl, st.lb.totalTitulos, st.lb.linkUrl, st.lb.pendentes, rascunhoAtual('tt123').texto];
+  })()`, ctx);
+  assert.deepEqual([...resultado], ['1', '', 0, '', null, '']);
+});
+
+test("TvLogica: reiniciar a TV descarta o campo antigo e sincroniza a geracao sem revalidar comandos velhos", () => {
+  const { l, tvCx } = criarTv();
+  const cel = l.conectar({ tipo: "cel", tvId: TV_ID, conta: "nuvio:acc1", celId: "c1", escopo: "casa", pendente: 0 }).cx;
+  l.mensagem(tvCx, { t: "estado", geracao: 7, tela: "home", chave: "A".repeat(43) + "=", campoId: 5, campoTitulo: "Senha" });
+  l.desconectar(tvCx);
+  const nova = l.conectar({ tipo: "tv", tvId: TV_ID, conta: "nuvio:acc1", geracao: 1, perfil: 1 });
+  const atual = enviosPara(nova, "cel:c1", "estado")[0];
+  assert.equal(atual.estado.campoId, 0);
+  assert.equal(atual.estado.chave, "");
+  assert.ok(atual.geracao > 7);
+  assert.equal(enviosPara(nova, "tv", "presenca")[0].geracao, 1);
+  const cmd = geracao => l.mensagem(cel, { t: "cmd", op: "play", geracao });
+  assert.equal(enviosPara(cmd(7), "cel:c1", "recusado")[0].motivo, "geracao");
+  assert.equal(enviosPara(cmd(atual.geracao), "tv", "cmd")[0].geracao, 1);
+  l.mensagem(nova.cx, { t: "estado", geracao: 2, perfil: 2, tela: "busca" });
+  assert.equal(enviosPara(cmd(atual.geracao), "tv", "cmd").length, 0);
+  assert.equal(enviosPara(cmd(l.serializar().geracao), "tv", "cmd")[0].geracao, 2);
+  assert.equal(l.presencaTv().geracao, 2);
+});
+
+test("Companion: ao fechar o campo, a senha e o estado de exibicao sao descartados", () => {
+  const ctx = contextoCompanion(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1]);
+  vm.runInContext(`
+    st.cred = { tvId: "t", celId: "c" };
+    st.snap = { status: "ativo", perfil: 1, geracao: 1, estado: { tela: "home", chave: "a", campoId: 5 } };
+    Object.assign(nF.campo, { id: 5, texto: "privado", ver: "1" });
+    nOcupado = "campo";
+    tratarMensagemWs({ ...st.snap, t: "estado", estado: { tela: "home", chave: "a", campoId: 0 } });
+  `, ctx);
+  assert.equal(vm.runInContext('!!(nF.campo.texto || nF.campo.ver || nOcupado)', ctx), false);
+});
+
+test("Cofre: o servidor repassa o envelope sem ler, so para quem pode", () => {
+  const { l, tvCx } = criarTv();
+  const c = l.conectar({ tipo: "cel", tvId: TV_ID, conta: "nuvio:acc1", celId: "cel-a", nome: "iPhone", escopo: "perfil", perfilDono: 1, pendente: 0, geracao: 1, exp: 9_999_999_999 });
+  assert.ok(c.ok);
+  const k = "A".repeat(43) + "=", n = "B".repeat(32), cifra = "C".repeat(40);
+  l.mensagem(tvCx, { t: "estado", tela: "home", chave: k, campoId: 7, campoTitulo: "Senha", campoSenha: 1, campoMax: 48, valor: "segredo" });
+  const e = l.snapshotPara(l.s.celulares["cel-a"]).estado;
+  assert.deepEqual([e.chave, e.campoId, e.campoTitulo, e.campoSenha, e.campoMax], [k, 7, "Senha", 1, 48]);
+  assert.doesNotMatch(JSON.stringify(l.serializar()), /segredo/);
+  const manda = (x = {}) => l.mensagem(c.cx, { t: "cofre", geracao: l.s.geracao, k, n, c: cifra, ...x });
+  const ida = enviosPara(manda({ op: "lixo" }), "tv", "cofre");
+  assert.deepEqual(ida, [{ t: "cofre", geracao: l.s.geracao, celId: "cel-a", celNome: "iPhone", k, n, c: cifra }]);
+  assert.doesNotMatch(JSON.stringify(l.serializar()), /CCCC/);
+  assert.equal(enviosPara(manda({ k: "curta" }), "tv").length, 0);
+  assert.equal(enviosPara(manda({ geracao: 0 }), "cel:cel-a", "recusado")[0].motivo, "geracao");
+  assert.equal(enviosPara(l.mensagem(tvCx, { t: "cofre", celId: "cel-a", k, n, c: cifra }), "cel:cel-a", "cofre").length, 1);
+  assert.equal(l.mensagem(tvCx, { t: "cofre", celId: "__proto__", k, n, c: cifra }).envios.length, 0);
+  for (let i = 0; i < 6; i++) manda();
+  assert.equal(enviosPara(manda(), "cel:cel-a", "recusado")[0].motivo, "rapido");
+  l.mensagem(tvCx, { t: "estado", tela: "home", campoId: 0 });
+  assert.equal(l.s.estado.campoTitulo, "");
+  l.mensagem(tvCx, { t: "estado", tela: "pin", pinAtivo: 1 });
+  assert.equal(enviosPara(manda({ geracao: l.s.geracao }), "tv").length, 0);
+  assert.equal(enviosPara(l.mensagem(tvCx, { t: "cofre", celId: "cel-a", k, n, c: cifra }), "cel:cel-a", "cofre").length, 0);
+});

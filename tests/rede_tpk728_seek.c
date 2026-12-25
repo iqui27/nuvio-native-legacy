@@ -40,6 +40,7 @@ int video_taxa_efetiva(void) { return 100; }
 void dts_remux_set_audio_offset_ms(int ms) { (void)ms; }
 const char *i18n(const char *s) { return s; }
 const char *ling_nome(const char *c) { return c; }
+const char *ling_do_player_tizen(const char *c) { return (c && !strcmp(c, "der")) ? "de" : c; }   // #1289, igual a linguas.c
 int ling_casa(const char *c, const char *p) { return c && p && !strcmp(c, p); }
 static const char *pref = "";
 const char *ling_audio(void) { return pref; }

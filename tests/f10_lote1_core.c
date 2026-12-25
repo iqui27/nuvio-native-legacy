@@ -13,6 +13,8 @@ float gfx_tex_aspect_atual = 0.0f;
 float gfx_hdr_ui = 1.0f;
 float gfx_card_forcar_cover_atual = 0.0f;
 int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada;
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
 float (*stream_folha_sala_h)(void) = NULL;
 void (*stream_folha_sala_desenhar)(float x, float y, float w, float a) = NULL;
 
@@ -77,6 +79,7 @@ int ajustes_relogio_ligado(void) { return 1; }
 int ajustes_vidro(void) { return fakeVidro; }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.9f; *g = 0.4f; *b = 0.6f; }
 
+int layout_modo_mobile(void) { return 0; }
 float layout_vw(void) { return 1920.0f; }
 float layout_vh(void) { return 1080.0f; }
 void layout_janela_definir(int w, int h) { (void)w; (void)h; }
@@ -103,6 +106,8 @@ void gfx_arte_cover(GfxRect r, GLuint tex, float asp, float raioPx, int soTopo, 
   (void)r; (void)tex; (void)asp; (void)raioPx; (void)soTopo; (void)a;
 }
 void gfx_logo(GfxRect r, GLuint tex, float a) { (void)r; (void)tex; (void)a; }
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) {}
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) {
   (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -121,6 +126,33 @@ void gfx_veu_base(GfxRect r, float raio, float frac, float a) { (void)r; (void)r
 void gfx_veu_css(GfxRect r, int borda, float curva, float fim, float a) { (void)r; (void)borda; (void)curva; (void)fim; (void)a; }
 void gfx_sombra_sob(GfxRect s, float f, float p, float ra, float cr, float cg, float cb, float ca, GfxRect pn, float rp, float ap) {
   (void)s; (void)f; (void)p; (void)ra; (void)cr; (void)cg; (void)cb; (void)ca; (void)pn; (void)rp; (void)ap;
+}
+#ifdef __APPLE__
+// O linker Mach-O não resolve sozinho as referências weak desses módulos.
+int player_opcoes_aberta(void) { return 0; }
+int travaui_aberta(void) { return 0; }
+int travaui_abrir_espera(int idx, int t, int e) { (void)idx; (void)t; (void)e; return 0; }
+#endif
+TxtEstilo txt_papel_vod(int corpo, int peso) {
+  (void)peso;
+  if (corpo == NV_TXT_DISPLAY_SIZE) return TXT_PAPEL_DISPLAY;
+  if (corpo == NV_TXT_TITLE_SIZE) return TXT_VOD_28B;
+  if (corpo == NV_TXT_CAPTION_SIZE) return TXT_VOD_16M;
+  return TXT_VOD_21R;
+}
+float pessoas_botao_largura(const char *rotulo, const char *icone, float f) {
+  return 2 * NV_SP_FLOW00_ROW + (icone ? NV_SP_BLOCKS + NV_SP_FLOW00_CAPTION : 0) +
+         txt_largura(f > .5f ? TXT_VOD_22S : TXT_VOD_22M, rotulo);
+}
+void pessoas_botao(GfxRect r, const char *rotulo, const char *icone, float f, float a) {
+  botao_pilula(r, rotulo, icone, f, f > .5f, 0, a);
+}
+int gfx_efeitos_minimos(void) { return 0; }
+unsigned ajustes_tinta_sobre_acento(void) { return NV_C_ACCENT_INK >> 8; }
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
+                        int n, const float *pos, const unsigned *cor) {
+  (void)cx; (void)cy; (void)rx; (void)ry;
+  gfx_degrade(r, 0, 0, n, pos, cor);
 }
 void gfx_luz_canto(GfxRect r, float raio, float cx, float cy, float alc, float cr, float cg, float cb, float ca) {
   (void)r; (void)raio; (void)cx; (void)cy; (void)alc; (void)cr; (void)cg; (void)cb; (void)ca;
@@ -155,6 +187,7 @@ int txt_largura(TxtEstilo e, const char *s) {
   (void)e; return s ? (int)strlen(s) * 10 : 0;
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float lh, float a, int maxL) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)lh; (void)a; (void)maxL;
   recordText(s);
@@ -188,6 +221,11 @@ const ContaPerfil *perfis_item_ativo(void) { return fakeHasPerfil ? &fakePerfilD
 int socialvis_n_amigos(void) { return fakeNAmigos; }
 const SvAmigo *socialvis_amigo(int i) { return (i >= 0 && i < fakeNAmigos) ? &fakeAmigos[i] : NULL; }
 int central_aberta(void) { return 0; }
+#ifdef __APPLE__
+int player_opcoes_aberta(void) { return 0; }
+int travaui_aberta(void) { return 0; }
+int travaui_abrir_espera(int idx, int t, int e) { (void)idx; (void)t; (void)e; return 0; }
+#endif
 
 int companion_conectado_n(void) { return fakeCompN; }
 int companion_dispositivos(CompDispositivo *out, int max) {
@@ -239,6 +277,7 @@ const char *juntos_url_celular(void) { return fakeUrlCelular; }
 Uint32 juntos_url_celular_em(void) { return fakeUrlCelular[0] ? fakeUrlCelularEm : 0u; }
 void juntos_invalidar_qr(void) { fakeUrlCelular[0] = '\0'; fakeUrlCelularEm = 0u; fakeQrGen++; }
 unsigned juntos_qr_gen(void) { return fakeQrGen; }
+const char *juntos_alvo_celular_nome(void) { return ""; }
 int juntos_pedir_celular_para(const char *celId, const char *celNome) { (void)celId; (void)celNome; return 1; }
 int juntos_conexao_caiu(void) { return fakeCaiu; }
 int juntos_reconectando(void) { return fakeReconectando; }
@@ -326,6 +365,7 @@ int jsm_reacao(JsMotor *m, const char *k) { (void)m; (void)k; return 1; }
 int jsm_frase(JsMotor *m, const char *k) { (void)m; (void)k; return 1; }
 
 int stream_folha_aberta(void) { return 0; }
+float stream_folha_anim(void) { return 0.0f; }
 int stream_lista_do_alvo(const char *a) { (void)a; return 0; }
 const Stream *stream_item(int i) { (void)i; return NULL; }
 int stream_atual(void) { return -1; }
@@ -414,7 +454,7 @@ static void test_lobby_15_12_and_seats(void) {
 
   // Ready state switches label to "Começar juntos"
   snprintf(fakeMotor.sala.m[1].st, sizeof fakeMotor.sala.m[1].st, "pronto");
-  stepFrames(5, 16);
+  stepFrames(12, 16);
   assert(hasText("Começar juntos"));
   keyPress(SDLK_RETURN);
   assert(comecarCalls == 1);
@@ -486,6 +526,7 @@ static void test_convidar_companion_and_n04_expiry(void) {
   snprintf(fakeComps[0].celId, sizeof fakeComps[0].celId, "cel-1");
   snprintf(fakeComps[0].nome, sizeof fakeComps[0].nome, "Henrique");
   fakeComps[0].online = 1;
+  fakeComps[0].escopoCasa = 1;
 
   juntosui_abrir_folha(0, 2, 4);
   stepFrames(25, 16);
@@ -513,6 +554,19 @@ static void test_convidar_companion_and_n04_expiry(void) {
   pedirCelularCalls = 0;
   keyPress(SDLK_RETURN);
   assert(pedirCelularCalls == 1);
+  // Back dismisses the QR alone. Staying in the room restores the invite seat.
+  stepFrames(25, 16);
+  keyPress(SDLK_ESCAPE);
+  stepFrames(25, 16);
+  assert(!f10.mostrarConvite && f10.camada == F10_CAM_SALA && f10.lobbyAberto);
+  assert(f10.focoSala.action_id == F10_ACT_CONVIDAR && sairCalls == 0);
+  keyPress(SDLK_ESCAPE);
+  stepFrames(25, 16);
+  assert(f10.camada == F10_CAM_SAIR && f10.focoPergunta == 0);
+  keyPress(SDLK_RETURN);
+  stepFrames(25, 16);
+  assert(f10.camada == F10_CAM_SALA && f10.focoSala.action_id == F10_ACT_CONVIDAR);
+  assert(sairCalls == 0 && encerrarCalls == 0);
   puts("PASS: test_convidar_companion_and_n04_expiry");
 }
 

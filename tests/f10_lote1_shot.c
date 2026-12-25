@@ -14,6 +14,7 @@
 #include "idioma.h"
 #include "ilha.h"
 #include "juntosui.h"
+#include "juntosui_priv.h"
 #include "layout.h"
 #include "ondever.h"
 #include "plrilha.h"
@@ -133,7 +134,7 @@ static void setupBaseRoom(const char *heroPath, const char *logoPath, const char
   juntosui_shot_meta(logoPath, "Série · Temporada 2 · Episódio 4 · 52 min");
   juntosui_shot_arte(heroPath);
   juntosui_shot_arte_fundo(0);
-  juntosui_shot_t28(0);
+  lobbyCaiu = reconectouAviso = 0;
   juntosui_shot_t38(0);
   juntosui_shot_t39(0, 0.0f);
   juntosui_shot_contagem(0);
@@ -145,6 +146,7 @@ static void setupBaseRoom(const char *heroPath, const char *logoPath, const char
   snprintf(ci.titulo, sizeof ci.titulo, "Ruptura");
   snprintf(ci.tipo, sizeof ci.tipo, "series");
   snprintf(ci.poster, sizeof ci.poster, "%s", posterPath);
+  snprintf(ci.logo, sizeof ci.logo, "%s", logoPath);
   snprintf(ci.backdrop, sizeof ci.backdrop, "%s", heroPath);
   cat_definir(&ci, 1);
 
@@ -160,8 +162,8 @@ static void setupBaseRoom(const char *heroPath, const char *logoPath, const char
   snprintf(tituloSala, sizeof tituloSala, "Severance");
   snprintf(webBase, sizeof webBase, "https://nuvio.app/j/");
   snprintf(urlCelular, sizeof urlCelular, "https://nuvio.app/j/K7M2QX");
-  urlCelularEm = SDL_GetTicks();
-  if (!urlCelularEm) urlCelularEm = 1u;
+  // O relógio da captura avança por quadro, independentemente do custo do render.
+  urlCelularEm = fakeTick;
 
   motor.temSala = 1;
   motor.conectado = 1;
@@ -442,6 +444,7 @@ int main(int argc, char **argv) {
     setupBaseRoom(heroPath, logoPath, posterPath);
     juntosui_shot_qr_estado(0, "Ana");
     keyPress(SDLK_RETURN);
+    assert(juntosui_shot_conv_modo_atual() == 0 && juntos_url_celular()[0]);
     snprintf(fn, sizeof fn, "after-l-06-WgCgu-%s.png", suf);
     renderFramesEx(20, 0, 0);
     refreshAuto12s();
@@ -452,6 +455,7 @@ int main(int argc, char **argv) {
     setupBaseRoom(heroPath, logoPath, posterPath);
     juntosui_shot_qr_estado(1, "Ana");
     keyPress(SDLK_RETURN);
+    assert(juntosui_shot_conv_modo_atual() == 1);
     snprintf(fn, sizeof fn, "after-l-07-sLWWB-%s.png", suf);
     renderFramesEx(20, 0, 0);
     refreshAuto12s();
@@ -462,6 +466,7 @@ int main(int argc, char **argv) {
     setupBaseRoom(heroPath, logoPath, posterPath);
     juntosui_shot_qr_estado(2, "Ana");
     keyPress(SDLK_RETURN);
+    assert(juntosui_shot_conv_modo_atual() == 2);
     snprintf(fn, sizeof fn, "after-l-08-F4PKEm-%s.png", suf);
     renderFramesEx(20, 0, 0);
     refreshAuto12s();
@@ -470,20 +475,25 @@ int main(int argc, char **argv) {
 
     // L-09 xZVBu (T28a Reconnecting)
     setupBaseRoom(heroPath, logoPath, posterPath);
-    juntosui_shot_t28(1);
+    fase = JF_RECONECTANDO;
+    motor.conectado = 0;
     snprintf(fn, sizeof fn, "after-l-09-xZVBu-%s.png", suf);
     renderFramesEx(25, 0, 0);
     refreshAuto12s();
     renderFramesEx(2, 0, 0);
+    assert(juntosui_shot_ilha_aviso_tipo() == F10_AVISO_RECONECTANDO);
     captura(fn);
 
     // L-10 efTew (T28b Connection lost frozen lobby)
     setupBaseRoom(heroPath, logoPath, posterPath);
     refreshAuto12s();
-    juntosui_shot_t28(2);
+    fase = JF_RECONECTANDO;
+    motor.conectado = 0;
+    lobbyCaiu = 1;
     juntosui_shot_camada(3, 0);
     snprintf(fn, sizeof fn, "after-l-10-efTew-%s.png", suf);
     renderFramesEx(25, 0, 0);
+    assert(juntosui_shot_ilha_aviso_tipo() == F10_AVISO_CAIU);
     captura(fn);
 
     // L-11 j6ka4v (T38a Rafa sem fonte)
@@ -523,18 +533,24 @@ int main(int argc, char **argv) {
     setupBaseRoom(heroPath, logoPath, posterPath);
     juntosui_shot_meta(logoPath, NULL);
     snprintf(motor.sala.m[1].st, sizeof motor.sala.m[1].st, "pronto");
+    // A sala no estado de lobby cancela a contagem no quadro seguinte.
+    motor.sala.rel.estado = JSE_TOCANDO;
+    motor.sala.rel.t0 = jsr_servidor(&motor.rel, (double)nv_ticks64()) + 3000.0;
     juntosui_shot_contagem(3);
     renderFramesEx(10, 0, 0);
+    assert(juntosui_shot_camada_atual() == F10_CAM_CONTAGEM);
     snprintf(fn, sizeof fn, "after-c-01-HLTS7-%s.png", suf);
     captura(fn);
 
     juntosui_shot_contagem(2);
     renderFramesEx(10, 0, 0);
+    assert(juntosui_shot_camada_atual() == F10_CAM_CONTAGEM);
     snprintf(fn, sizeof fn, "after-c-02-e5W9xx-%s.png", suf);
     captura(fn);
 
     juntosui_shot_contagem(1);
     renderFramesEx(10, 0, 0);
+    assert(juntosui_shot_camada_atual() == F10_CAM_CONTAGEM);
     snprintf(fn, sizeof fn, "after-c-03-BoE8W-%s.png", suf);
     captura(fn);
     juntosui_shot_contagem(0);

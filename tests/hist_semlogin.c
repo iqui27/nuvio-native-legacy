@@ -130,6 +130,8 @@ static void escolher(int indice) {
 uint64_t perfis_sessao_geracao(void) { return geracaoSessao; }
 int perfis_sessao_atual(uint64_t g) { return g == geracaoSessao; }
 int perfis_sessao_travar(uint64_t g) { return g == geracaoSessao; }
+// Sem disputa pela trava neste teste. A tentativa ainda rejeita a sessão vencida.
+int perfis_sessao_tentar(uint64_t g) { return perfis_sessao_travar(g); }
 void perfis_sessao_destravar(void) {}
 void perfis_invalidar_sessao(void) { geracaoSessao++; }
 int perfis_puxar(void) { return 2; }

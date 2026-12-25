@@ -2,7 +2,7 @@
 #include "plrui.h"
 #include "ajustes.h"
 #include "anim.h"
-#include "f07_motion.h"
+#include "focovivo.h"
 #include "idioma.h"
 #include "idiomacod.h"
 #include "layout.h"
@@ -33,12 +33,21 @@ void plrui_material_s(GfxRect r, float raioPx, int modal, float a, int semSombra
   if (ajustes_vidro()) {
     if (!semSombra) gfx_rect((GfxRect){ r.x - 20.0f, r.y - 6.0f, r.w + 40.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
              1.0f, 0, 0, 0.5f, 0, 0, 0, 0.36f * a);
-    if (layout_tv_ativo()) gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
-    else gfx_vidro_material(r, raio, modal ? GFX_VIDRO_DENS_MODAL : GFX_VIDRO_DENS, a);
+    if (layout_tv_ativo()) {
+      gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+      // $glass-modal e neutro: sem esta camada o desfoque sai azulado.
+      if (modal) plrui_folha_leitura(r, raioPx, a);
+    } else gfx_vidro_material(r, raio, modal ? GFX_VIDRO_DENS_MODAL : GFX_VIDRO_DENS, a);
   } else {
     if (!semSombra) gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
                    0, 0, 0, 0.45f * a, r, raio * r.h, a);
-    if (layout_tv_ativo()) gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+    if (layout_tv_ativo() && modal == 2) {
+      gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), a);
+      gfx_anel(r, raio, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
+    } else if (layout_tv_ativo()) {
+      gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+      if (modal) plrui_folha_leitura(r, raioPx, a);
+    }
     else gfx_cor(r, raio, 0.082f, 0.086f, 0.102f, a);
   }
 }
@@ -61,21 +70,21 @@ static unsigned tokAlfa(unsigned c, float a) {
   return (c & ~255u) | (unsigned)(a * 255.0f + 0.5f);
 }
 
-// Linha focada das folhas (P4a/P4b/P4c/Fontes): a placa do foco SEMPRE leva o
-// contorno BRANCO de 2 px ($text-primary). Assim a linha ATIVA (so tinta/check)
-// nunca se confunde com a FOCADA (placa + aro branco). O desktop (mouse/aro
-// de acento proprio, gfx_foco_placa) segue como antes.
+// Linha focada comum: so a superficie sobe, sem aro.
 void plrui_linha_foco(GfxRect r, float raioPx, float a) {
-  float raio = raioDe(r, raioPx);
   if (a <= 0.002f) return;
-  if (gfx_foco_placa(r, raio, 1.0f, a)) {
-    if (!layout_desktop_ativo())
-      gfx_anel(r, raio, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
-    return;
-  }
-  gfx_vidro_foco(r, raio, 1.0f, a);
+  gfx_vidro_foco(r, raioDe(r, raioPx), 1.0f, a);
+}
+
+// Linha focada das folhas do player (P4a/P4b/P4c/Fontes): a placa do foco leva
+// o contorno BRANCO de 2 px ($text-primary). Assim a linha ATIVA (so
+// tinta/check) nunca se confunde com a FOCADA (placa + aro branco). O desktop
+// (mouse/aro de acento proprio, gfx_foco_placa) segue sem ele.
+void plrui_linha_foco_aro(GfxRect r, float raioPx, float a) {
+  if (a <= 0.002f) return;
+  plrui_linha_foco(r, raioPx, a);
   if (!layout_desktop_ativo())
-    gfx_anel(r, raio, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+    gfx_anel(r, raioDe(r, raioPx), 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
 }
 
 static void pilulaFoco(GfxRect r, float a, int video);
@@ -89,7 +98,7 @@ static void pilulaFoco(GfxRect r, float a, int video) {
   float ar, ag, ab;
   if (a <= 0.002f) return;
   if (!video && layout_tv_ativo()) {
-    gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
+    gfx_material_tv(r, 0.5f, GFX_MAT_FOCO_ACENTO, a);
     return;
   }
   ajustes_acento(&ar, &ag, &ab);
@@ -155,12 +164,12 @@ float plrui_botao_largura(const char *rotulo, const char *icone) {
 static float botao(float x, float y, const char *rotulo, const char *icone, float foco, float a, int video) {
   float w = plrui_botao_largura(rotulo, icone);
   GfxRect r = { x, y, w, BT_H };
-  int c = 225;
   float f = anim_clamp(foco, 0.0f, 1.0f), tx = x + BT_PAD;
+  float k = anim_mistura(225.0f, (float)plrui_tinta(), plrui_tinta_f(f)) / 255.0f;
   // O FOCO E UMA MOLA, nao um limiar: quem chama ja anima o 0..1 (ilha.c,
   // reacao.c) e os que ainda passam 0/1 cravado simplesmente param nos extremos.
-  // Repouso esvai enquanto a pilula do acento cresce; o TEXTO rasterizado nao
-  // pode trocar de cor a cada passo (cache), entao a tinta troca no ponto medio.
+  // Repouso esvai enquanto a pilula do acento cresce, e a tinta vai junto: a
+  // linha e branca e a cor entra no desenho, sem textura nova por passo.
   if (f > 0.005f) {
     if (video) plrui_pilula_foco_video(r, a * f);
     else plrui_pilula_foco(r, a * f);
@@ -169,14 +178,12 @@ static float botao(float x, float y, const char *rotulo, const char *icone, floa
     if (video) plrui_botao_repouso_video(r, a * (1.0f - f));
     else plrui_botao_repouso(r, a * (1.0f - f));
   }
-  if (f > 0.5f) c = plrui_tinta();
   if (icone) {
-    float k = c / 255.0f;
     gfx_icone((GfxRect){ tx, y + (BT_H - BT_ICONE) * 0.5f, BT_ICONE, BT_ICONE }, icone, k, k, k, a);
     tx += BT_ICONE + BT_VAO;
   }
-  { TxtLinha l = txt_linha(TXT_G21B, rotulo, c, c, c, 255);
-    txt_desenhar_alpha(l, tx, y + (BT_H - (float)l.h) * 0.5f, a); }
+  { TxtLinha l = txt_linha(TXT_G21B, rotulo, 255, 255, 255, 255);
+    txt_desenhar_tom(l, tx, y + (BT_H - (float)l.h) * 0.5f, k, k, k, a); }
   return w;
 }
 
@@ -241,60 +248,45 @@ float plrui_dicas_video(const char *const *teclas, const char *const *rotulos, i
 #define SEG_PAD  5.0f
 #define SEG_VAO  4.0f
 #define SEG_IH  44.0f
-// A PILULA DE FOCO ENTRE OS CHIPS, na posicao fracionaria `sel`: desliza de
-// chip em chip em vez de acender no lugar. Pura (sem desenho), com teste em
-// tests/animacoes205.c; `sel` < 0 = nada selecionado/focado.
-static GfxRect segPilulaRect(const float *w, int n, float sel, float x, float y) {
-  float xs[8], xx = x + SEG_PAD;
-  int i, lo, hi;
-  float t;
-  if (n <= 0 || sel < 0.0f) return (GfxRect){ 0, 0, 0, 0 };
-  if (sel > (float)(n - 1)) sel = (float)(n - 1);
-  lo = (int)floorf(sel); hi = lo + 1;
-  t = sel - (float)lo;
-  if (hi > n - 1) { hi = n - 1; lo = n - 1; t = 0.0f; }
-  for (i = 0; i < n; i++) { xs[i] = xx; xx += w[i] + SEG_VAO; }
-  { GfxRect r = { anim_mistura(xs[lo], xs[hi], t), y + SEG_PAD,
-                  anim_mistura(w[lo], w[hi], t), SEG_IH };
-    return r; }
-}
 float plrui_seg(const char *const *rotulos, const int *contagem, int n, float sel, float ed,
                 float x, float y, float a) {
   return plrui_seg_ex(rotulos, contagem, n, -1, sel, ed, x, y, a, 0);
 }
-// T2 (Fluxo 07): a PLACA ativa do segmentado desliza 320 ms expo ate o chip novo
-// (reduzido = imediato). Estado por segmento, achado pelo hash dos rotulos: as 4
-// telas que usam segTexto ganham o deslize sem estado proprio. Uma passada por quadro
-// (anim_quadro_id); sem relogio (testes) vai direto ao alvo.
-typedef struct { unsigned chave, quadro; float pos, de, ms; int para; } SegPlaca;
-static SegPlaca segPlacas[8];
+// O SEGMENTADO ACENDE NO LUGAR (docs/ui-direto/MOVIMENTO.md): cada chip tem o
+// proprio foco e a propria placa, e nada corre de um chip ao outro. Quem chama
+// ainda pode passar `sel`/`ed` fracionarios (a mola dele): so o rumo e lido, para
+// o chip de destino acender no primeiro quadro e nao na metade do caminho. O
+// estado e achado pelo hash dos rotulos, sem declarar nada na tela.
+typedef struct { unsigned chave, quadro; float sel, ed; int alvo, foco; } SegVivo;
+static SegVivo segVivos[12];
 
-static float segPlacaPos(const char *const *rotulos, int n, int ch) {
+static int segRumo(float v, float antes, int alvo) {
+  float r = floorf(v + 0.5f);
+  if (fabsf(v - r) < 0.02f) return (int)r;
+  return v > antes ? (int)ceilf(v) : v < antes ? (int)floorf(v) : alvo;
+}
+static SegVivo *segVivo(const char *const *rotulos, int n, float sel, float ed) {
   unsigned h = 2166136261u ^ (unsigned)n;
-  SegPlaca *s = NULL, *velho = &segPlacas[0];
+  SegVivo *s = NULL, *velho = &segVivos[0];
   for (int i = 0; i < n; i++)
     for (const unsigned char *p = (const unsigned char *)rotulos[i]; ; p++) {
       h ^= *p; h *= 16777619u;
       if (!*p) break;   // separa os rotulos de prefixos concatenados iguais
     }
   if (!h) h = 1;
-  for (int i = 0; i < 8; i++) {
-    if (segPlacas[i].chave == h) { s = &segPlacas[i]; break; }
-    if (segPlacas[i].quadro < velho->quadro) velho = &segPlacas[i];
+  for (int i = 0; i < (int)(sizeof segVivos / sizeof segVivos[0]) && !s; i++) {
+    if (segVivos[i].chave == h) s = &segVivos[i];
+    else if (segVivos[i].quadro < velho->quadro) velho = &segVivos[i];
   }
-  if (!s || (anim_quadro_id > 2 && s->quadro + 2 < anim_quadro_id)) {   // novo ou voltou de longe
+  if (!s || anim_quadro_id - s->quadro > FOCO_VIVO_VAO) {   // novo, ou voltou de longe
     if (!s) s = velho;
-    s->chave = h; s->pos = s->de = (float)ch; s->para = ch; s->ms = F07_REDUZIDO_MS * 4.0f;
-    s->quadro = anim_quadro_id;
-    return s->pos;
-  }
-  if (anim_quadro_id && s->quadro == anim_quadro_id) return s->pos;      // 1 passo por quadro
-  s->quadro = anim_quadro_id;
-  if (ch != s->para) { s->de = s->pos; s->para = ch; s->ms = 0.0f; }
-  if (anim_politica_reduzida || anim_dt_quadro <= 0.0f) { s->pos = (float)ch; s->de = s->pos; s->ms = 320.0f; return s->pos; }
-  s->ms += f07_dt(anim_dt_quadro) * 1000.0f;
-  s->pos = s->de + ((float)s->para - s->de) * f07_curva_expo(f07_jan(s->ms, 0.0f, 320.0f));
-  return s->pos;
+    s->chave = h; s->alvo = (int)floorf(sel + 0.5f); s->foco = ed > 0.5f;
+  } else if (!anim_quadro_id || s->quadro != anim_quadro_id) {   // 1 leitura por quadro
+    s->alvo = segRumo(sel, s->sel, s->alvo);
+    s->foco = segRumo(ed, s->ed, s->foco);
+  } else return s;
+  s->quadro = anim_quadro_id; s->sel = sel; s->ed = ed;
+  return s;
 }
 
 static float segTexto(const char *const *rotulos, const char *const *contagem, int n, int escolhido,
@@ -331,28 +323,15 @@ static float segTexto(const char *const *rotulos, const char *const *contagem, i
   float pad = leve ? 22.0f : 20.0f, gap = leve ? 10.0f : 9.0f;
   float ih = leve ? 48.0f : SEG_IH;
   TxtLinha t[8], c[8];
-  float ta[8];
   int i, vid = ajustes_vidro(), tinta = plrui_tinta();
-  // `sel` e `ed` podem ser FRACIONARIOS: quem chama anima (mola) e a pilula
-  // desliza/esmaece entre os chips em vez de saltar. Inteiros cravados
-  // continuam desenhando exatamente como antes.
-  float pos = sel, fEd = anim_clamp(ed, 0.0f, 1.0f);
-  int selI = pos < 0.0f ? -1 : (int)(pos + 0.5f);
-  // `escolhido` >= 0: the chosen item is not the focused one (Library tabs:
-  // arrows move focus, OK chooses). -1 = the same item, as the player sheets.
-  int ch = escolhido >= 0 ? escolhido : selI;
   if (n > 8) n = 8;
   for (i = 0; i < n; i++) {
-    int s = i == ch, f = i == selI && fEd > 0.5f;
-    int cor = f ? tinta : 243;
-    // Dim by draw alpha: the text cache key ignores alpha.
-    t[i] = txt_linha(leve ? TXT_AJ_SEG : TXT_ILHA_SEG, rotulos[i], cor, cor, cor, 255);
-    ta[i] = f || s ? 1.0f : 140 / 255.0f;
+    // A linha e branca e a cor entra no desenho: nenhum passo do foco cria textura.
+    t[i] = txt_linha(leve ? TXT_AJ_SEG : TXT_ILHA_SEG, rotulos[i], 255, 255, 255, 255);
     memset(&c[i], 0, sizeof c[i]);
     w[i] = (float)t[i].w + pad * 2.0f;
     if (contagem && contagem[i] && contagem[i][0]) {
-      int cc = f ? tinta : 243;
-      c[i] = txt_linha(TXT_ILHA_NUM, contagem[i], cc, cc, cc, 255);
+      c[i] = txt_linha(TXT_ILHA_NUM, contagem[i], 255, 255, 255, 255);
       w[i] += gap + (float)c[i].w;
     }
     tot += w[i] + (i ? SEG_VAO : 0.0f);
@@ -372,32 +351,26 @@ static float segTexto(const char *const *rotulos, const char *const *contagem, i
     if (vid && leve) gfx_cor(tr, 0.5f, 1, 1, 1, 0.06f * a);
     else if (vid) gfx_vidro_painel_sem_aro(tr, 0.5f, GFX_VIDRO_DENS, a);
     else gfx_cor(tr, 0.5f, 0.114f, 0.118f, 0.137f, a); }
-  // A pilula de foco desliza entre os chips (posicao fracionaria) e esmaece
-  // ao entrar/sair do segmentado; o realce de SELECAO e a placa abaixo.
-  // Placa ativa (glass-seg-on / solid-seg-on): UMA so, deslizando entre os chips.
-  if (ch >= 0 && ch < n) {
-    float placaPos = segPlacaPos(rotulos, n, ch);
-    float placaA = (ch != selI) ? 1.0f : (fEd < 0.5f ? 1.0f : (fEd < 0.995f ? 1.0f - fEd : 0.0f));
-    if (placaA > 0.002f) {
-      GfxRect ir = segPilulaRect(w, n, placaPos, x, y);
-      ir.y = y + SEG_PAD; ir.h = ih;
-      if (vid) gfx_cor(ir, 0.5f, 1, 1, 1, 0.14f * placaA * a);
-      else gfx_cor(ir, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG_ON), placaA * a);
-    }
-  }
-  // Pilula antes do texto: o acento nao pode cobrir os rotulos durante a mola.
-  if (fEd > 0.005f && selI >= 0) {
-    GfxRect pill = segPilulaRect(w, n, pos, x, y);
-    pill.h = ih;
-    plrui_pilula_foco(pill, a * fEd);
-  }
+  SegVivo *sv = segVivo(rotulos, n, sel, anim_clamp(ed, 0.0f, 1.0f));
+  // `escolhido` >= 0: the chosen item is not the focused one (Library tabs:
+  // arrows move focus, OK chooses). -1 = the same item, as the player sheets.
+  int ch = escolhido >= 0 ? escolhido : sv->alvo;
   xx = x + SEG_PAD;
   for (i = 0; i < n; i++) {
+    float f = foco_vivo(sv, i, sv->foco && i == sv->alvo), p = foco_vivo(sv, 16 + i, i == ch);
+    float cor = anim_mistura(243.0f, (float)tinta, plrui_tinta_f(f)) / 255.0f, k = fmaxf(f, p);
     float yb = y + SEG_PAD + (ih - (float)t[i].h) * 0.5f, tx = xx + (w[i] - cw[i]) * 0.5f;
-    txt_desenhar_alpha(t[i], tx, yb, a * ta[i]);
-    if (c[i].w) txt_desenhar_alpha(c[i], tx + (float)t[i].w + gap,
-                                   yb + (float)t[i].h - (float)c[i].h - 1.0f,
-                                   a * (i == selI && fEd > 0.5f ? 150 : 89) / 255.0f);
+    GfxRect ir = { xx, y + SEG_PAD, w[i], ih };
+    // Placa da escolha (glass-seg-on / solid-seg-on); a pilula do foco a cobre.
+    if (p * (1.0f - f) > 0.002f) {
+      if (vid) gfx_cor(ir, 0.5f, 1, 1, 1, 0.14f * p * (1.0f - f) * a);
+      else gfx_cor(ir, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG_ON), p * (1.0f - f) * a);
+    }
+    if (f > 0.005f) plrui_pilula_foco(ir, a * f);
+    txt_desenhar_tom(t[i], tx, yb, cor, cor, cor, a * anim_mistura(140.0f / 255.0f, 1.0f, k));
+    if (c[i].w) txt_desenhar_tom(c[i], tx + (float)t[i].w + gap,
+                                 yb + (float)t[i].h - (float)c[i].h - 1.0f, cor, cor, cor,
+                                 a * anim_mistura(89.0f, 150.0f, f) / 255.0f);
     xx += w[i] + SEG_VAO;
   }
   return tot;
@@ -459,6 +432,18 @@ void plrui_barra_marcas(float x, float y, float w, int foco, const float *marcas
     gfx_cor((GfxRect){ mx - 1.25f, yy - 3.0f, 2.5f, h + 6.0f }, 0.5f, 0.91f, 0.776f, 0.502f, 0.90f * a);
     gfx_icone((GfxRect){ mx - 6.0f, yy - 16.0f, 12.0f, 12.0f }, "pl_star-f", 0.91f, 0.776f, 0.502f, 0.92f * a);
   }
+}
+
+void plrui_folha_leitura(GfxRect r, float raioPx, float a) {
+  float raio;
+  if (a <= 0.002f || r.w <= 0.0f || r.h <= 0.0f || gfx_efeitos_leves() || gfx_efeitos_minimos()) return;
+  raio = fminf(0.5f, raioPx / r.h);
+  if (!ajustes_vidro()) {   // no Solido fica so a luz do canto (F11-03, F11-24)
+    gfx_luz_canto(r, raio, 0, 0, r.w * 0.8f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.04f * a);
+    return;
+  }
+  gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * a);
+  gfx_luz_canto(r, raio, 0, 0, r.w * 0.8f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.07f * a);
 }
 
 void plrui_trilho(GfxRect r, float frac, float cr, float cg, float cb, float a) {

@@ -42,6 +42,7 @@
 #include "avisos.h"
 #include "dados.h"
 #include "gfx.h"
+#include "focovivo.h"
 #include "idioma.h"
 #include "ajustes.h"
 #include "layout.h"
@@ -246,6 +247,23 @@ typedef struct {
 
 static Diagnostico d;
 static int focoModo;
+// O objetivo escolhido no Sense da pausa: a proxima abertura da tela nasce com
+// ele em foco. Fica guardado nesta TV; sem arquivo, o padrao segue Qualidade.
+static int objetivoTv = -1;
+int diagnostico_objetivo(void) {
+  if (objetivoTv < 0) {
+    char *s = dados_ler("diagnostico-objetivo.txt");
+    objetivoTv = s && s[0] == '1';
+    free(s);
+  }
+  return objetivoTv;
+}
+void diagnostico_definir_objetivo(int modo) {
+  int novo = modo == DIAG_DESEMPENHO;
+  if (diagnostico_objetivo() == novo) return;
+  objetivoTv = novo;
+  dados_gravar("diagnostico-objetivo.txt", novo ? "1\n" : "0\n");
+}
 // Na escolha do objetivo: 0 = os cartoes de objetivo, 1 = o botao do teste
 // de velocidade embaixo deles (cima e baixo trocam).
 static int focoLinha;
@@ -348,6 +366,28 @@ typedef struct {
 } Vazao;
 
 static Vazao vz;
+// O TESTE PEDIDO DE DENTRO DA PAUSA (o Sense aberto do Painel de Pausa): roda
+// com o player aberto e o video parado. `vazPausaQuer` guarda o pedido enquanto
+// o fio de um teste cancelado ainda termina.
+static int vazPausa, vazPausaQuer;
+// O numero AO VIVO da fonte que esta sendo baixada, escrito pelo fio da medida
+// a cada segundo inteiro (diagnostico_vazao_viva). -1 = ainda sem amostra.
+static _Atomic int vivoSeg[VAZAO_SEG_MAX], vivoN[VAZAO_SEG_MAX], vivoEspera, vivoAddon;
+static void vivoZerar(int addon) {
+  for (int k = 0; k < VAZAO_SEG_MAX; k++) { atomic_store(&vivoSeg[k], 0); atomic_store(&vivoN[k], 0); }
+  atomic_store(&vivoEspera, -1);
+  atomic_store(&vivoAddon, addon);
+}
+void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs) {
+  if (esperaMs >= 0) {
+    int antes = -1;
+    atomic_compare_exchange_strong(&vivoEspera, &antes, esperaMs);
+  }
+  if (segundo < 0 || segundo >= VAZAO_SEG_MAX || kbps < 0) return;
+  // Varias conexoes ao mesmo tempo (Android): as taxas do mesmo segundo somam.
+  atomic_fetch_add(&vivoSeg[segundo], kbps);
+  atomic_fetch_add(&vivoN[segundo], 1);
+}
 static int sairTela;
 // O ATALHO DE AJUSTES (Ajustes › Diagnóstico › Teste de velocidade). `pedido`
 // e o recado de diagnostico_abrir_velocidade para o diagnostico_iniciar que
@@ -361,6 +401,8 @@ static int introDecidido;
 static void dgPhoneReiniciar(void);
 #endif
 
+static const char *textoFalhaVazao(VazResultado r, const char **detalhe);
+static void linhaTamanho(char *dst, size_t n, const char *formatoTraduzido, int kbps);
 static const char *gargaloPrincipal(void);
 
 static int apresentacaoVista(void) {
@@ -1680,6 +1722,7 @@ static MnRes medirNucleo(const VazCand *c, int janelaS, char hosts[][96], int nH
   if (hostPub && nhp) vazao_host_publico(alvo, hostPub, nhp);
   memset(f, 0, sizeof *f);
   vz.fonteIniMs = SDL_GetTicks();
+  vivoZerar(c->addon);
   if (vz.rede) {
     StreamfitDiagControle ctl = { .rede = vz.rede, .cancelado = fitVazCancelado };
     n = streamfitdiag_medir(alvo, cab, janelaS, VAZ_INICIO_BYTE, VAZ_TETO_BYTES,
@@ -1918,13 +1961,14 @@ static int vazaoWorker(void *arg) {
 // ciclo.
 static void iniciarVazaoModo(VazCicloModo modo) {
   int i;
-  if (player_aberto() || player_mini_ativo()) return;
+  if (!vazPausa && (player_aberto() || player_mini_ativo())) return;
   if (atomic_load(&vz.estado) == 1 || atomic_load(&d.estado) == 1 || d.fioSug) return;
   if (vz.fio) { SDL_WaitThread(vz.fio, NULL); vz.fio = NULL; }
   liberarCandidatas();
   memset(&vz, 0, sizeof vz);
-  vz.aberto = 1;
+  vz.aberto = !vazPausa;
   vz.ciclo = modo;
+  vivoZerar(-1);
   vz.rede = redemarca_atual();
   vz.modo = ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR;
   // FILME do catalogo, que e o que /stream/movie/ responde; sem nenhum, um
@@ -1953,6 +1997,16 @@ static void iniciarVazao(void) { iniciarVazaoModo(VCM_RAPIDO); }
 void diagnostico_cancelar_vazao(void) {
   if (atomic_load(&vz.estado) == 1) atomic_store(&vz.cancelado, 1);
 }
+int diagnostico_vazao_na_pausa(void) { return vazPausa; }
+void diagnostico_vazao_pausa_iniciar(void) {
+  vazPausa = vazPausaQuer = 1;
+  diagnostico_cancelar_vazao();
+}
+void diagnostico_vazao_pausa_encerrar(void) {
+  if (!vazPausa) return;
+  diagnostico_cancelar_vazao();
+  vazPausa = vazPausaQuer = 0;
+}
 
 // BOTOES DO RESULTADO DO TESTE DE VELOCIDADE. O ciclo completo e o "por
 // add-on" so aparecem com MAIS DE 3 fontes de link direto (com 3 ou menos o
@@ -1979,6 +2033,55 @@ static int vazBotoes(int *lista) {
 
 static void acionarVazBotao(int b) {
   iniciarVazaoModo(b == VB_CICLO ? VCM_COMPLETO : b == VB_ADDON ? VCM_ADDON : VCM_RAPIDO);
+}
+
+// Fio de desenho, uma vez por quadro enquanto a cena do teste esta aberta.
+void diagnostico_vazao_pausa_ler(DiagVazaoPausa *o) {
+  int ve, fase, addon;
+  memset(o, 0, sizeof *o);
+  o->kbps = o->esperaMs = -1;
+  o->janela = VAZ_JANELA_S;
+  if (!vazPausa) return;
+  if (vazPausaQuer && atomic_load(&vz.estado) != 1) {
+    vazPausaQuer = 0;
+    iniciarVazaoModo(VCM_RAPIDO);
+    if (atomic_load(&vz.estado) == 0) atomic_store(&vz.estado, 3);   // outro teste do app no ar
+  }
+  ve = vazPausaQuer ? 1 : atomic_load(&vz.estado);
+  fase = vazPausaQuer ? 1 : atomic_load(&vz.fase);
+  if (ve == 1) {
+    o->estado = DIAG_VP_MEDINDO;
+    addon = atomic_load(&vivoAddon);
+    if (fase == 2 && addon >= 0) {
+      int k = VAZAO_SEG_MAX - 1, cheias = atomic_load(&vivoN[0]);
+      const char *nome = addons_nome(addon);
+      snprintf(o->fonte, sizeof o->fonte, "%s", nome ? nome : "");
+      o->segundo = (int)((SDL_GetTicks() - vz.fonteIniMs) / 1000u);
+      if (o->segundo > o->janela) o->segundo = o->janela;
+      while (k >= 0 && (atomic_load(&vivoN[k]) == 0 || atomic_load(&vivoN[k]) < cheias)) k--;
+      if (k >= 0) o->kbps = atomic_load(&vivoSeg[k]);
+      o->esperaMs = atomic_load(&vivoEspera);
+    }
+    return;
+  }
+  if (vz.resultado == VR_OK && ve == 2) {
+    const char *k1 = i18n("Ótimo: até %s GB por filme de 2 h · %s GB por episódio");
+    const char *k2 = i18n("Máximo: até %s GB por filme de 2 h · %s GB por episódio");
+    const char *c1 = strstr(k1, ": "), *c2 = strstr(k2, ": ");
+    o->estado = DIAG_VP_PRONTO;
+    o->kbps = vz.resumo.medianaKbps;
+    o->p20Kbps = vz.resumo.p20Kbps;
+    o->otimoKbps = vz.resumo.otimoKbps;
+    // O rotulo ja diz Otimo/Maximo: o valor entra sem a palavra repetida.
+    linhaTamanho(o->otimo, sizeof o->otimo, c1 ? c1 + 2 : k1, vz.resumo.otimoKbps);
+    linhaTamanho(o->maximo, sizeof o->maximo, c2 ? c2 + 2 : k2, vz.resumo.maximoKbps);
+    snprintf(o->medidas, sizeof o->medidas, i18n("%d de %d tentadas · %d segundos"),
+             atomic_load(&vz.nFonte), vz.tentadas, vz.nAmostra);
+    return;
+  }
+  o->estado = DIAG_VP_SEM_MEDIDA;
+  o->motivo = i18n(textoFalhaVazao(vz.resultado, &o->detalhe));
+  if (o->detalhe) o->detalhe = i18n(o->detalhe);
 }
 
 #define VAZ_LINHAS_RANKING 8
@@ -2033,7 +2136,7 @@ void diagnostico_iniciar(void) {
   memset(&d, 0, sizeof d);
   if (vz.fio) { SDL_WaitThread(vz.fio, NULL); vz.fio = NULL; }
   memset(&vz, 0, sizeof vz);
-  focoModo = 0;
+  focoModo = diagnostico_objetivo();
   focoLinha = 0;
   sairTela = 0;
   d.intro = !apresentacaoVista();

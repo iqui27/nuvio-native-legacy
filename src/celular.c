@@ -27,6 +27,7 @@ int  celular_pegar(char *d, size_t n) { (void)d; (void)n; return 0; }
 int  celular_segredo_disponivel(void) { return 0; }
 int  celular_abrir_segredo(const char *t) { (void)t; return 0; }
 void celular_teste_validade_s(int s) { (void)s; }
+int celular_restante_s(void) { return 0; }
 int  celular_reivindicar_regen(void) { return 0; }
 int  celular_porta(void) { return 0; }
 #else
@@ -300,6 +301,10 @@ int celular_segredo_disponivel(void) {
   return 0;
 }
 
+int celular_restante_s(void) {
+  time_t agora = time(NULL);
+  return celular_url()[0] && expira > agora ? (int)(expira - agora) : 0;
+}
 void celular_teste_validade_s(int segundos) {
   testeValidadeS = segundos > 0 ? segundos : 0;
 }

@@ -177,7 +177,15 @@ static void mensagens(void) {
   OK(jsp_ler("{\"t\":\"membro\",\"id\":\"nuvio:f\",\"st\":\"pronto\",\"on\":true}", &m, NULL) == JSM_MEMBRO
      && !strcmp(m.membro.st, "pronto"), "membro");
   OK(jsp_ler("{\"t\":\"celular\",\"codigo\":\"K7M2QXA9\",\"exp\":1}", &m, NULL) == JSM_CELULAR && !strcmp(m.k, "K7M2QXA9"), "celular");
-  jsp_celular(b, sizeof b, 0);
+  OK(jsp_ler("{\"t\":\"membro\",\"cel\":true}", &m, NULL) == JSM_MEMBRO
+     && m.membro.cel && m.membro.celOn, "presença de celular no Worker anterior");
+  OK(jsp_ler("{\"t\":\"membro\",\"cel\":true,\"celOn\":false}", &m, NULL) == JSM_MEMBRO
+     && m.membro.cel && !m.membro.celOn, "celular pareado e offline");
+  OK(jsp_ler("{\"t\":\"membro\",\"cel\":true,\"celOn\":true}", &m, NULL) == JSM_MEMBRO
+     && m.membro.cel && m.membro.celOn, "celular conectado");
+  jsp_celular(b, sizeof b, 1, 17u);
+  OK(!strcmp(b, "{\"t\":\"celular\",\"chat\":1,\"gen\":17}"), "geracao do QR: %s", b);
+  jsp_celular(b, sizeof b, 0, 0);
   OK(!strcmp(b, "{\"t\":\"celular\",\"chat\":0}"), "pedir celular: %s", b);
   OK(jsp_ler("nada", &m, NULL) == JSM_NADA && jsp_ler("{\"t\":\"zzz\"}", &m, NULL) == JSM_NADA, "lixo");
   // Montagem

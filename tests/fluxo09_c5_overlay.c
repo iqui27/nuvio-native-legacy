@@ -12,6 +12,7 @@
 #ifdef F09_OVERLAY_DEPOIS
 #include "senseoverlay.h"
 void senseui_shot_inicial(const char *inicial);
+const char *senseui_shot_titulo_cena(void);
 const char *senseui_shot_rotulo_focado(void);
 #endif
 void senseacao_shot_definir_estado(SenseEstado estado, const SenseResposta *resp);
@@ -238,6 +239,10 @@ static void b9b10(int vidro) {
   snprintf(nome, sizeof nome, "B10-lista-criada-%c", material);
   videoVivo = 1;
   capturar(nome);
+#ifdef F09_OVERLAY_DEPOIS
+  assert(r.blocos[0].acaoResumo[0] && !strcmp(r.fala, r.blocos[0].acaoResumo));
+  assert(senseui_shot_titulo_cena()[0] && strcmp(senseui_shot_titulo_cena(), r.fala));
+#endif
   if (!vidro) gravarFundoProva();
   videoVivo = 0;
   tecla(SDLK_RETURN, 0);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fluxo 05 · Onda 2 · Suíte headless autossuficiente de capturas 1920x1080 (38 PNGs).
+# Fluxo 05 · Onda 2 · Suíte headless autossuficiente de capturas 1920x1080 (51 PNGs).
 # Renderiza o codigo real dos 7 modulos via Xvfb + Mesa GLES2 com fixtures sinteticas
 # deterministicas (0 rede, 0 conta real) e grava PNGs + SHA256SUMS.txt no diretorio alvo.
 #
@@ -103,22 +103,26 @@ if [ "$(uname -s)" != Darwin ]; then
   mkdir -p "$XDG_RUNTIME_DIR"
 fi
 
-mkdir -p "$work/dados" "$work/art"
+mkdir -p "$work/dados" "$work/art" "$work/capturas"
 NUVIO_DADOS="$work/dados" \
   http_proxy=http://127.0.0.1:9 \
   https_proxy=http://127.0.0.1:9 \
   no_proxy=127.0.0.1,localhost \
-  "$work/f05_shot_all" "$out" "$work/art"
+  "$work/f05_shot_all" "$work/capturas" "$work/art"
 
 (
-  cd "$out"
+  cd "$work/capturas"
   shopt -s nullglob
   pngs=(*.png)
-  if [ "${#pngs[@]}" -eq 0 ]; then
-    echo "f05_shot_all.sh: nenhum PNG gerado em $out" >&2
+  esperado=51
+  if [[ -n ${NUVIO_SHOT_SO:-} ]]; then esperado=1; fi
+  if [[ ${#pngs[@]} -ne $esperado ]]; then
+    echo "f05_shot_all.sh: esperados $esperado PNGs, gerados ${#pngs[@]}" >&2
     exit 1
   fi
   LC_ALL=C printf '%s\n' "${pngs[@]}" | sort | xargs sha256sum > SHA256SUMS.txt
+  cp -- "${pngs[@]}" SHA256SUMS.txt "$out/"
+  cd "$out"
   sha256sum -c SHA256SUMS.txt >/dev/null
   echo "[f05-shot] SHA256SUMS.txt verificado (${#pngs[@]} PNGs)"
 )

@@ -22,6 +22,7 @@
 
 #define W 1920
 #define H 1080
+#include "f09_render_fundos.h"
 
 static unsigned char gBufA[W * H * 4];
 static unsigned char gBufB[W * H * 4];
@@ -75,16 +76,6 @@ static void quadroIni(void) {
   quadroIniMs(1000u);
 }
 
-static void desenhaFundoRico(GLuint t0, GLuint t1, GLuint t2, float tint) {
-  gfx_cor((GfxRect){ 0, 0, W, H }, 0.0f, 0.04f, 0.05f, 0.07f, 1.0f);
-  if (t0) gfx_rect((GfxRect){ 60.0f, 60.0f, 580.0f, 960.0f }, t0, GFX_TEXTURA, 0, 0, 0, 0, tint, 0.85f, 0.90f, 1.0f);
-  else gfx_cor((GfxRect){ 60.0f, 60.0f, 580.0f, 960.0f }, 0.03f, 0.16f * tint, 0.34f, 0.56f, 1.0f);
-  if (t1) gfx_rect((GfxRect){ 670.0f, 60.0f, 580.0f, 960.0f }, t1, GFX_TEXTURA, 0, 0, 0, 0, 0.95f, tint, 0.85f, 1.0f);
-  else gfx_cor((GfxRect){ 670.0f, 60.0f, 580.0f, 960.0f }, 0.03f, 0.45f, 0.22f * tint, 0.38f, 1.0f);
-  if (t2) gfx_rect((GfxRect){ 1280.0f, 60.0f, 580.0f, 960.0f }, t2, GFX_TEXTURA, 0, 0, 0, 0, 0.85f, 0.90f, tint, 1.0f);
-  else gfx_cor((GfxRect){ 1280.0f, 60.0f, 580.0f, 960.0f }, 0.03f, 0.20f, 0.48f, 0.40f * tint, 1.0f);
-}
-
 static void setMaterial(int glass) {
   ajustes_definir_vidro(glass ? 1 : 0);
   if (glass) {
@@ -112,22 +103,32 @@ static void desenhaTelaSimuladaFundo(GLuint t0, GLuint t1, GLuint t2) {
 
 static void renderCenaCom(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, int fundoTela,
                           const char *dir, const char *nomePng) {
-  /* Pump ~18 frames so async icon decoder threads upload all aj_* textures before capture. */
-  for (int i = 0; i < 18; i++) {
+  /* Espere ao menos 18 quadros e termine com todos os ícones do Registro. */
+  Uint32 inicio = SDL_GetTicks();
+  int pronta = 0;
+  for (int i = 0; i < 18 || SDL_GetTicks() - inicio < 20000u; i++) {
     quadroIni();
     if (fundoTela) desenhaTelaSimuladaFundo(t0, t1, t2);
     else desenhaFundoRico(t0, t1, t2, 1.0f);
     gfx_modal_blur_invalidar();
+    unsigned faltas = tex_n_falta;
+    int textos = txt_pendentes;
     registro_desenhar();
+    if (i >= 17 && tex_n_falta == faltas && txt_pendentes == textos) {
+      pronta = 1;
+      break;
+    }
     SDL_GL_SwapWindow(win);
     SDL_Delay(8);
   }
+  assert(pronta && "O Registro ainda tem ícones ou textos pendentes");
   assert(glGetError() == GL_NO_ERROR);
   if (ajustes_vidro()) {
     assert(gfx_modal_blur_capturas <= 1);
     assert(gfx_modal_blur_passadas <= 2);
     assert(gfx_modal_blur_w <= 480 && gfx_modal_blur_h <= 270);
   }
+  /* O teste do QR lê os mesmos pixels antes da próxima troca de buffers. */
   salvarPng(dir, nomePng);
 }
 
@@ -242,14 +243,7 @@ int main(void) {
   assert(ajustes_diagnostics_qr() == 1);
 
   GLuint t0 = 0, t1 = 0, t2 = 0;
-  for (int i = 0; i < 30 && (!t0 || !t1 || !t2); i++) {
-    tex_novo_quadro();
-    tex_bombear(12);
-    t0 = tex_obter("deploy/app/art/00.jpg");
-    t1 = tex_obter("deploy/app/art/03.jpg");
-    t2 = tex_obter("deploy/app/art/07.jpg");
-    SDL_Delay(5);
-  }
+  f09_carregar_fundos(&t0, &t1, &t2);
 
   registro_teste_relogio("21:31", "H");
   registro_teste_pausa_hora("21:31:15");
@@ -319,13 +313,20 @@ int main(void) {
   sendKey(SDLK_ESCAPE); /* close S10 */
   sendKey(SDLK_ESCAPE); /* close log panel */
 
-  /* 5. B4 Dedicated Linux platform proof (clean log without TV tags) */
+  /* 5. B4 Dedicated desktop platform proof (clean log without TV tags) */
+#ifdef __APPLE__
+  const char *b4Glass = "b4_plataforma_macos_glass";
+  const char *b4Solido = "b4_plataforma_macos_solido";
+#else
+  const char *b4Glass = "b4_plataforma_linux_glass";
+  const char *b4Solido = "b4_plataforma_linux_solido";
+#endif
   registro_teste_texto(B4_CLEAN_LOG);
   registro_abrir();
   setMaterial(1);
-  renderCena(win, t0, t1, t2, outDir, "b4_plataforma_linux_glass");
+  renderCena(win, t0, t1, t2, outDir, b4Glass);
   setMaterial(0);
-  renderCena(win, t0, t1, t2, outDir, "b4_plataforma_linux_solido");
+  renderCena(win, t0, t1, t2, outDir, b4Solido);
   sendKey(SDLK_ESCAPE);
 
   /* 6. S08 Erro de leitura */

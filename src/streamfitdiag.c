@@ -22,9 +22,14 @@
 #endif
 #endif
 #define STREAMFITDIAG_SALTO (256L * 1024L * 1024L)
+/* Live number for the screen that shows the test (diagnostico.c); absent in
+ * the isolated tests. */
+extern void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs) __attribute__((weak));
 typedef struct {
   const StreamfitDiagControle *controle;
+  uint64_t inicioMs;
   int n, invalida;
+  int trecho; /* extra connection: counts only on a real 206 */
   uint64_t bytes;
   int kbps[STREAMFIT_AMOSTRAS_MAX];
 } Medida;
@@ -41,6 +46,12 @@ static void intervalo(const RedeIntervalo *v, void *arg) {
   if (m->n >= STREAMFIT_AMOSTRAS_MAX || v->bytes > UINT64_MAX / 8) { m->invalida = 1; return; }
   taxa = v->bytes * 8 / v->ms; /* bits/ms == kbps; actual interval duration */
   if (taxa > 10000000) { m->invalida = 1; return; }
+  /* A 200 on an extra connection is the file from byte 0 again: the final
+   * result drops it, so the live number must not add it either. */
+  if (diagnostico_vazao_viva && (!m->trecho || v->status == 206)) {
+    uint64_t gasto = streamfit_agora_ms() - m->inicioMs, corpo = (uint64_t)v->inicio_ms + v->ms;
+    diagnostico_vazao_viva(m->n, (int)taxa, gasto >= corpo && gasto - corpo < 60000 ? (int)(gasto - corpo) : -1);
+  }
   m->kbps[m->n++] = (int)taxa; /* an actual zero-byte stall is evidence */
 }
 /* 0 = not a media body, 1 = loose (MIME absent or generic binary, body does not
@@ -76,7 +87,7 @@ static void *extraFio(void *a) {
   Extra *x = a;
   RedePedido p = {0}; RedeResposta r;
   const char *vet[66]; char faixa[64]; int nc = 0;
-  x->m.controle = x->ctl;
+  x->m.controle = x->ctl; x->m.trecho = 1;
   if (x->cab) for (; nc < 64 && x->cab[nc]; nc++) vet[nc] = x->cab[nc];
   snprintf(faixa, sizeof faixa, "Range: bytes=%ld-", x->inicio); vet[nc++] = faixa; vet[nc] = NULL;
   p.url = x->url; p.cabecalhos = vet; p.seguir = 1;
@@ -84,6 +95,7 @@ static void *extraFio(void *a) {
   p.janela_corpo_ms = (unsigned)x->segundos * 1000; p.max_descartado = x->maxBytes;
   p.intervalo = intervalo; p.intervalo_usuario = &x->m;
   p.parar = parar; p.parar_usuario = &x->m; p.ca_arquivo = x->ctl->ca_arquivo;
+  x->m.inicioMs = streamfit_agora_ms();
   x->ok = rede_pedir(&p, &r);
   x->status = r.status;
   rede_resposta_limpar(&r);
@@ -122,6 +134,7 @@ int streamfitdiag_medir(const char *url, const char *const *cab, int segundos,
       ex[e].maxBytes = maxBytes; ex[e].ctl = ctl;
       vivo[e] = pthread_create(&fio[e], NULL, extraFio, &ex[e]) == 0;
     }
+    m.inicioMs = streamfit_agora_ms();
     ok = rede_pedir(&p, &r);
     for (e = 0; e < STREAMFITDIAG_CONEXOES - 1; e++) {
       int j;

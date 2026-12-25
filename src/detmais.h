@@ -32,6 +32,7 @@ enum { DMAIS_FONTES = 0, DMAIS_LISTA, DMAIS_INICIO, DMAIS_REWATCH, DMAIS_REWATCH
        DMAIS_COMPARAR, DMAIS_MAIS_ASSIM, DMAIS_NAO_PARA_MIM,
        DMAIS_TRAILER, DMAIS_NOTA, DMAIS_LEMBRAR, DMAIS_JUNTOS, DMAIS_TRAVAR, DMAIS_TRILHA,
        DMAIS_RESENHA_CELULAR,
+       DMAIS_PLEX, DMAIS_JELLYFIN, DMAIS_EMBY,   // aparecem logo depois de Fontes (detmais_abrir)
        DMAIS_N };
 
 // Abre com as acoes que existem neste titulo (`disp[i]` != 0), foco na
@@ -44,6 +45,7 @@ void detmais_soltar_ok(void);
 void detmais_zerar(void);
 int  detmais_aberto(void);      // tem o teclado
 float detmais_visivel(void);    // 0..1, segue animando depois de fechar
+int   detmais_cobre(void);          // a ilha ainda ocupa o lugar do circular "…"
 int  detmais_n(void);
 int  detmais_acao(int linha);   // DMAIS_* da linha, -1 fora
 int  detmais_foco(void);
@@ -76,6 +78,8 @@ void detmais_definir_fontes(const char *rotulo);
 // Nome (chave i18n em portugues) e icone de cada acao.
 const char *detmais_rotulo(int acao);
 const char *detmais_icone(int acao);
+// O servidor (0 Plex, 1 Jellyfin, 2 Emby) de DMAIS_PLEX..DMAIS_EMBY; -1 nas outras.
+int detmais_servidor(int acao);
 
 #ifdef NV_SHOT_HOOKS
 // Capturas: para a mola da superficie em `p` (0..1) enquanto aberta; < 0 solta.

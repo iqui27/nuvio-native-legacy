@@ -8,6 +8,7 @@
 #ifndef NV_JUNTOSUI_PRIV_H
 #define NV_JUNTOSUI_PRIV_H
 
+#include "focovivo.h"
 #include "gfx.h"
 #include "juntos.h"
 #include "juntos_mov.h"
@@ -99,9 +100,18 @@ typedef struct {
                               const char *rostoUrl, const char *rostoNome,
                               const char *texto, double wAtual, float g, float bodyA);
   void (*abrir_fontes)(void *u);
+  void (*congelar_cena)(void *u);   /* antes de a sala sumir */
   void (*abrir_trava)(void *u, const char *imdb, int t, int e, const char *donoNome);
   void (*encaminhar_ok_curto)(void *u, const SDL_Event *okEv);
 } F10UiHost;
+
+/* Linha de status da ilha ja montada. A troca (M4) desenha a que saiu ate ela
+ * apagar: sem a copia, a frase nova aparecia inteira, piscava e voltava. */
+typedef struct {
+  char txt[200], prontos[96], seg[24];
+  uint32_t tok;
+  int spin, aviso, falta;
+} F10StatusLinha;
 
 /* Contexto compartilhado entre juntosui.c, juntosui_sala.inc e juntosui_player.inc. */
 typedef struct {
@@ -148,9 +158,12 @@ typedef struct {
   int escolhendoFilme;
   int mostrarConvite;
   int forcarQr;
+  int convCelAtivo;
+  uint64_t convCelDesde;
+  char convCelNome[F10_NAME_MAX];
   int conviteSobrePlayer;
   int arteFundoSolido;
-  double artFadeLin;
+  F10ArtFade artFade;
   double pushInSec;
   int retornarFocoEscolherFonte; /* L-13 -> Back devolve foco a Escolher fonte em L-12 */
   int t38SemFonteLocal;
@@ -159,8 +172,19 @@ typedef struct {
   F10SeatAnim seatAnim[F10_UI_SEATS_MAX];
   double seatFocus[F10_UI_SEATS_MAX];
   F10Spinner seatSpin[F10_UI_SEATS_MAX];
+  /* Cada lugar acompanha a PESSOA, nao o indice: quem fica desliza para o novo
+   * lugar e quem saiu apaga onde estava (seatSaiu). x relativo ao centro. */
+  float seatX[F10_UI_SEATS_MAX], seatVx[F10_UI_SEATS_MAX];
+  JsMembro seatCopia[F10_UI_SEATS_MAX];
+  JsMembro seatSaiu;
+  int seatSaiuVazio, seatVis, seatPend;
+  float seatFunde;     /* reduzido: a fileira inteira apaga e acende quando alguem entra ou sai */
+  float rotuloJuntos;  /* 0 «Comecar agora», 1 «Comecar juntos»; no meio o rotulo esta apagado */
+  float seatSaiuX, seatSaiuA;
+  F10StatusLinha statusLinha;
   F10SwapAnim statusSwap;
   int statusFrozenS;
+  int discosVoando;    /* contagem: os rostos ja sairam dos lugares */
 
   /* Contagem C-01..C-04 e Cinema M5/M6 (Trilha A) */
   F10Countdown countdown;
@@ -189,7 +213,11 @@ typedef struct {
   double ilhaLarguraAtual;
   double ilhaLarguraAlvo;
   char ilhaTexto[200];
-  char ilhaTextoAnt[200];
+  char ilhaTextoAnt[200];       /* o aviso que saiu, inteiro, ate apagar */
+  F10IlhaAvisoTipo ilhaTipoAnt;
+  char ilhaRostoUrlAnt[256];
+  char ilhaRostoNomeAnt[64];
+  char ilhaIconeAnt[32];
   char ilhaRostoUrl[256];
   char ilhaRostoNome[64];
   char ilhaIcone[32];
@@ -197,12 +225,14 @@ typedef struct {
   F10ChatLine chat[F10_UI_CHAT_MAX];
   F10ChatLine chatHist[F10_UI_CHAT_MAX];
   int chatHistN;
+  F10ChatLine chatHistSaiu;     /* a linha que a ultima chegada empurrou para fora */
   char pausaPedidaId[JSP_ID];
   char pausaPedidaNome[JSP_NOME];
   char pausaPedidaAv[256];
 
   /* Geracao QR / sessao e amigos */
   F10GenGuard genGuard;
+  F10Spinner qrSpin;
   F10AmigoItem amigos[F10_UI_FRIENDS_MAX];
   int nAmigos;
 
@@ -236,6 +266,56 @@ typedef struct {
   float inner_stroke_px;
 } F10FocusPalette;
 
+/* Foco vivo (focovivo.h): a cor do meio entre o repouso e o foco, e o rotulo
+ * nos dois pesos cedendo um ao outro no lugar. As linhas sao brancas e a cor
+ * entra no desenho: interpolar em txt_linha criaria textura por quadro. */
+static inline uint32_t f10_meio(uint32_t repouso, uint32_t foco, float f) {
+  uint32_t r = 0u;
+  int k;
+  if (f <= 0.0f) return repouso;
+  if (f >= 1.0f) return foco;
+  for (k = 0; k < 32; k += 8) {
+    float a = (float)((repouso >> k) & 255u), b = (float)((foco >> k) & 255u);
+    r |= (uint32_t)(a + (b - a) * f + 0.5f) << k;
+  }
+  return r;
+}
+
+/* Movimento reduzido: a caixa nao cresce, entra em fusao ja no tamanho final. */
+static inline float f10_caixa_alfa(F10Frame fr, int reduzido) { return reduzido ? (float)f10_unit(fr.g) : 1.0f; }
+/* Caixa que atravessa a tela (perguntas): o conteudo so aparece com ela perto
+ * do lugar, para nao vir arrastado. */
+static inline float f10_corpo_longe(F10Frame fr, int reduzido) {
+  return (float)(reduzido ? fr.body : f10_unit((fr.g - 0.78) / 0.22));
+}
+
+typedef struct { TxtLinha l[2]; float w; } F10Rotulo;   /* w ja no meio do caminho */
+
+static inline F10Rotulo f10_rotulo(TxtEstilo repouso, TxtEstilo foco, const char *s, float maxW, float f) {
+  F10Rotulo r;
+  r.l[0] = txt_linha_corta(repouso, s, 255, 255, 255, 255, maxW > 0.0f ? maxW : 4096.0f);
+  r.l[1] = txt_linha_corta(foco, s, 255, 255, 255, 255, maxW > 0.0f ? maxW : 4096.0f);
+  r.w = anim_mistura((float)r.l[0].w, (float)r.l[1].w, f);
+  return r;
+}
+
+/* cy: centro vertical da linha. */
+static inline void f10_rotulo_desenhar(const F10Rotulo *r, float x, float cy, uint32_t cor, float f, float a) {
+  int i;
+  for (i = 0; i < 2; i++) {
+    float peso = i ? f : 1.0f - f;
+    if (peso > 0.004f)
+      txt_desenhar_tom(r->l[i], x, cy - (float)r->l[i].h * 0.5f, GFX_TOK_RGB(cor), a * peso * GFX_TOK_A(cor));
+  }
+}
+
+/* Item estavel de foco para acoes nomeadas pelo icone, unico em cada superficie. */
+static inline int f10_foco_id(const char *s) {
+  uint32_t h = 2166136261u;
+  for (; s && *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+  return (int)(h & 0x7fffffffu);
+}
+
 /* Foco de linha oficial (implementacao-c.md): bg, ink, detail e aro interno branco 2 px. */
 static inline F10FocusPalette f10_ui_focus_palette(void) {
   return (F10FocusPalette){
@@ -246,51 +326,10 @@ static inline F10FocusPalette f10_ui_focus_palette(void) {
   };
 }
 
-/* Copia exatamente 1 codepoint UTF-8 valido (1..4 bytes, RFC 3629) sem truncar nem
- * corromper sequencias multibyte quando o buffer destino for curto. */
+#include "avatar_inicial.h"
+
 static inline void f10_utf8_inicial(const char *s, char *out, size_t n) {
-  unsigned char b0, b1Min = 0x80u, b1Max = 0xBFu;
-  size_t len = 1u, k;
-  if (!out || n == 0u) return;
-  if (n == 1u) { out[0] = '\0'; return; }
-  if (!s || !s[0]) { out[0] = '?'; out[1] = '\0'; return; }
-  b0 = (unsigned char)s[0];
-  if (b0 <= 0x7Fu) {
-    len = 1u;
-  } else if (b0 >= 0xC2u && b0 <= 0xDFu) {
-    len = 2u;
-  } else if (b0 >= 0xE0u && b0 <= 0xEFu) {
-    len = 3u;
-    if (b0 == 0xE0u) b1Min = 0xA0u;
-    else if (b0 == 0xEDu) b1Max = 0x9Fu;
-  } else if (b0 >= 0xF0u && b0 <= 0xF4u) {
-    len = 4u;
-    if (b0 == 0xF0u) b1Min = 0x90u;
-    else if (b0 == 0xF4u) b1Max = 0x8Fu;
-  } else {
-    out[0] = '?';
-    out[1] = '\0';
-    return;
-  }
-  for (k = 1u; k < len; k++) {
-    unsigned char bk = (unsigned char)s[k];
-    if (bk == 0u || (bk & 0xC0u) != 0x80u ||
-        (k == 1u && (bk < b1Min || bk > b1Max))) {
-      out[0] = '?';
-      out[1] = '\0';
-      return;
-    }
-  }
-  if (len + 1u > n) {
-    out[0] = '?';
-    out[1] = '\0';
-    return;
-  }
-  memcpy(out, s, len);
-  out[len] = '\0';
-  if (len == 1u && out[0] >= 'a' && out[0] <= 'z') {
-    out[0] = (char)(out[0] - 32);
-  }
+  avatar_inicial_utf8(s, out, n);
 }
 
 static inline uint32_t f10_ui_cor_perfil(const char *chave, int idx) {

@@ -178,8 +178,12 @@ int main(void) {
   socketPending = 1; socketState = DWS_CONECTANDO;
   nSocketMsgs = socketMsgPos = 0;
   const char *friend1 = "friend1";
-  juntos_convidar(&friend1, 1);
+  assert(juntos_convidar(&friend1, 1));
+  assert(juntos_convidar(&friend1, 1)); // OK repetido antes da resposta HTTP
   assert(prep.n == 1 && nFila == 0);
+  prep.enviados = 1;
+  assert(juntos_convidar(&friend1, 1) && prep.n == 1); // já incluído no POST em voo
+  prep.enviados = 0;
   char reply[] = "{\"id\":\"0123456789abcdef0123456789abcdef\",\"codigo\":\"K7M2\",\"bilhete\":\"fixture\",\"ws\":\"ws://fixture.invalid\"}";
   Resp created = { .tipo = OP_CRIAR, .status = 200, .txt = reply };
   resposta(&created);
@@ -200,11 +204,31 @@ int main(void) {
   assert(nConvitesConfirmados == 1 && !strcmp(conviteConfirmado, "friend1"));
   Resp inviteDenied = { .tipo = OP_CONVIDAR, .status = 404, .txt = inviteReply };
   int confirmadosAntes = nConvitesConfirmados;
+  int antesErroConvite = roomErrors;
   resposta(&inviteDenied);
   assert(nConvitesConfirmados == confirmadosAntes);
+  assert(roomErrors == antesErroConvite + 1 && !strcmp(lastRoomError, "convite"));
+  Resp emptyInvite = { .tipo = OP_CONVIDAR, .status = 200, .txt = "{\"convidados\":[]}" };
+  resposta(&emptyInvite);
+  assert(nConvitesConfirmados == confirmadosAntes && roomErrors == antesErroConvite + 2);
+  nFila = FILA;
+  assert(!juntos_convidar(&friend1, 1));
+  assert(roomErrors == antesErroConvite + 3);
+  // Se nem a criação couber na fila, o lobby deve permitir outra tentativa.
+  fase = JF_PREPARADO;
+  salaId[0] = 0;
+  criarSala();
+  assert(fase == JF_PREPARADO && salaFalhou && prep.enviados == 0);
+  assert(roomErrors == antesErroConvite + 4 && !strcmp(lastRoomError, "rede"));
+  nFila = 0;
   zerar();   // later Android/auth fixtures start their own independent room
 #ifdef JUNTOS_TCL
-  fase = JF_PREPARADO; abrirPedido = 0; failedVideo = 1;
+  // A sessão anterior encerrou o motor. Prepare uma sala nova antes de simular a falha local.
+  juntos_preparar("tt1", 0, 0, "Film", "", NULL, 0, 0);
+  assert(fase == JF_PREPARADO && temMotor);
+  assert(juntos_pediu_abrir(imdb, sizeof imdb, &season, &episode,
+                            title, sizeof title, poster, sizeof poster));
+  failedVideo = 1;
   juntos_passo(10004);
   assert(fase == JF_OCIOSO && !temMotor); // a failure of our own source still exits
 #endif

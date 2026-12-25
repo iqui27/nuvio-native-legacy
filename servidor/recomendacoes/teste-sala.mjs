@@ -269,3 +269,18 @@ test("reconvite após recusa não volta como confirmado; pendente vivo continua 
   assert.equal(sqlite.prepare("SELECT estado FROM convite WHERE sala = ? AND para = 'nuvio:ccc'").get(s.id).estado, 2);
   assert.equal((await api("tok-c", "GET", "/v1/sala/convites")).body.convites.length, 0);
 });
+
+test("convidar usa a ligacao direta JUNTOS quando ela existe, nunca o endereco publico", async (t) => {
+  let id = "", chamadas = 0;
+  const JUNTOS = { fetch: async (u) => { chamadas++; assert.equal(new URL(String(u)).pathname, "/interno/anfitriao");
+    return Response.json({ sala: id, anfitriao: "nuvio:aaa" }); } };
+  const { api, amigos } = cenario(t, { JUNTOS });
+  amigos("nuvio:aaa", "nuvio:ccc");
+  id = (await api("tok-a", "POST", "/v1/sala", NOVA)).body.id;
+  const antes = globalThis.fetch;
+  globalThis.fetch = async (u, o) => { assert.ok(!String(u).includes("/interno/")); return antes(u, o); };
+  const r = await api("tok-a", "POST", "/v1/sala/convidar", { id, convidados: ["nuvio:ccc"] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.convidados, ["nuvio:ccc"]);
+  assert.equal(chamadas, 1);
+});

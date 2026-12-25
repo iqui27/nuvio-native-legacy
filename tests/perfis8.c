@@ -340,6 +340,8 @@ static void test_automatic_and_reduced(void) {
     p8_enter(&s);
     p8_tick(&s, in, 1.0f / 60.0f);
     assert(nearf(s.landing, 1.0f, 1e-6f));
+    for (int c = 0; c < 3; ++c)
+        assert(nearf(s.rgb[c], tok_ch(NV_C_P8_VEIL_PAL_4, c), 1e-4f));
     assert(nearf(p8_home(&s), 1.0f, 1e-6f));
     (void)p8_logo(&s, &op);
     assert(nearf(op, 0.0f, 1e-5f));
@@ -611,6 +613,7 @@ int main(void) {
 }
 
 #elif defined(P8_TEST_VEU)
+#include <unistd.h>
 
 #include "p8_veu.h"
 #include "gfx.h"
@@ -691,6 +694,23 @@ int main(void) {
     int i;
 
     p8_init(&s, 0);
+#ifdef P8_TEST_VEU_FIO
+    /* Com fio: o desenho nunca espera o raster, a textura muda, e o raster de
+     * uma visita encerrada nao sobe na seguinte. */
+    { static unsigned char primeiro[sizeof lastPixels];
+      for (int volta = 0; volta < 4; volta++) {
+        int sub0 = subImageCount, criadas = createCount;
+        p8_veu_desenhar(&s, 0, 1.0f);
+        assert(createCount == criadas + 1 && subImageCount == sub0);
+        memcpy(primeiro, lastPixels, sizeof primeiro);
+        for (i = 0; i < 40; i++) { p8_tick(&s, in, 1.0f / 60.0f); p8_veu_desenhar(&s, 0, 1.0f); usleep(16000); }
+        assert(subImageCount - sub0 >= 10 && subImageCount - sub0 <= 22);
+        assert(memcmp(primeiro, lastPixels, sizeof primeiro));
+        p8_veu_liberar();
+      }
+      printf("p8_veu com fio: tudo ok (%d subidas)\n", subImageCount);
+      return 0; }
+#endif
 
     /* 1. Safe no-ops: NULL scene, alfa <= 0, gfx uninitialized. */
     p8_veu_desenhar(NULL, 0, 1.0f);
@@ -734,6 +754,8 @@ int main(void) {
     {
         unsigned char *mid = lastPixels + (90 * 320 + 160) * 4;
         assert(mid[2] > 60u);
+        // A máscara radial mantém a luz azul atrás da marca sem estourar o centro.
+        assert(mid[2] < 150u && mid[2] > mid[1] && mid[1] > mid[0]);
     }
 
     /* 4. Reduced mode stays static after initial render, updates on profile change. */

@@ -110,6 +110,8 @@ static void limpar_pendencias_motor(CompMotor *m) {
   m->cmdIni = 0;
   m->cmdN = 0;
   memset(m->cmds, 0, sizeof m->cmds);
+  m->cofreN = 0;
+  memset(m->cofres, 0, sizeof m->cofres);
   m->confN = 0;
   memset(m->confs, 0, sizeof m->confs);
   m->focoCelId[0] = '\0';
@@ -235,6 +237,18 @@ static void sanitizar_estado_copia(const CompEstadoTela *in, CompEstadoTela *out
     out->resenhaSpoiler = 0;
     out->resenhaLinkLb[0] = '\0';
     out->diarioTotal = 0;
+    out->acento[0] = '\0';
+    out->acentoTinta[0] = '\0';
+    out->acentoMarca[0] = '\0';
+    out->salvo = 0;
+    out->campoId = 0;
+    out->campoTitulo[0] = '\0';
+    out->campoDica[0] = '\0';
+    out->campoSenha = 0;
+    out->campoMax = 0;
+    memset(out->legendas, 0, sizeof out->legendas);
+    memset(out->audios, 0, sizeof out->audios);
+    memset(out->recentes, 0, sizeof out->recentes);
   } else {
     if (!out->tela[0]) copiar_str(out->tela, sizeof out->tela, "home");
     if (out->grupoMembros < 0) out->grupoMembros = 0;
@@ -277,7 +291,19 @@ static int estados_discretos_iguais(const CompEstadoTela *a, const CompEstadoTel
          strcmp(a->grupoFase, b->grupoFase) == 0 &&
          strcmp(a->grupoVencedor, b->grupoVencedor) == 0 &&
          strcmp(a->resenhaImdb, b->resenhaImdb) == 0 &&
-         strcmp(a->resenhaLinkLb, b->resenhaLinkLb) == 0;
+         strcmp(a->resenhaLinkLb, b->resenhaLinkLb) == 0 &&
+         strcmp(a->acento, b->acento) == 0 &&
+         strcmp(a->acentoTinta, b->acentoTinta) == 0 &&
+         strcmp(a->acentoMarca, b->acentoMarca) == 0 &&
+         a->salvo == b->salvo &&
+         a->campoId == b->campoId &&
+         a->campoSenha == b->campoSenha &&
+         a->campoMax == b->campoMax &&
+         strcmp(a->campoTitulo, b->campoTitulo) == 0 &&
+         strcmp(a->campoDica, b->campoDica) == 0 &&
+         memcmp(a->legendas, b->legendas, sizeof a->legendas) == 0 &&
+         memcmp(a->audios, b->audios, sizeof a->audios) == 0 &&
+         memcmp(a->recentes, b->recentes, sizeof a->recentes) == 0;
 }
 
 void comp_motor_iniciar(CompMotor *m, uint32_t semente) {
@@ -286,6 +312,28 @@ void comp_motor_iniciar(CompMotor *m, uint32_t semente) {
   m->geracao = 1u;
   m->backoffSemente = semente ? semente : 0x9e3779b9u;
   copiar_str(m->estado.tela, sizeof m->estado.tela, "home");
+}
+
+int comp_acento_assentar(CompAcento *a, int perfil, int modo, uint32_t rgb,
+                         int seguir, uint32_t agora) {
+  if (!a) return 0;
+  if (a->perfil != perfil || a->modo != modo) {
+    memset(a, 0, sizeof *a);
+    a->perfil = perfil;
+    a->modo = modo;
+  }
+  if (a->temValor && (!seguir || a->rgb == rgb)) { a->temCand = 0; return 0; }
+  if (!a->temCand || a->cand != rgb) {
+    a->temCand = 1;
+    a->cand = rgb;
+    a->candEm = agora;
+    return 0;
+  }
+  if (agora - a->candEm < COMP_ACENTO_ASSENTA_MS) return 0;
+  a->temCand = 0;
+  a->temValor = 1;
+  a->rgb = rgb;
+  return 1;
 }
 
 int comp_motor_publicar_estado(CompMotor *m, const CompEstadoTela *st) {
@@ -332,6 +380,12 @@ int comp_motor_publicar_estado(CompMotor *m, const CompEstadoTela *st) {
     return 1;
   }
 
+  /* Tique normal nao gera mensagem; pulo na TV gera, para a barra do celular. */
+  if (abs(san.pos - m->estado.pos) > COMP_SALTO_POS_S) {
+    m->estado.pos = san.pos;
+    m->estadoSujo = 1;
+    return 1;
+  }
   m->estado.pos = san.pos;
   return 0;
 }
@@ -353,6 +407,13 @@ void comp_motor_marcar_ws_aberto(CompMotor *m, int aberto) {
       m->disps[i].emFoco = 0;
     }
   }
+}
+
+static void jsw_lista(Jsw *w, const char *chave, const char itens[][COMP_TRACK_MAX], int cap) {
+  jsw_chave(w, chave);
+  jsw_arr_ini(w);
+  for (int i = 0; i < cap && itens[i][0]; i++) jsw_str(w, itens[i]);
+  jsw_arr_fim(w);
 }
 
 int comp_motor_gerar_estado_json(CompMotor *m, char *dst, size_t n) {
@@ -396,6 +457,23 @@ int comp_motor_gerar_estado_json(CompMotor *m, char *dst, size_t n) {
   jsw_ci(&w, "resenhaSpoiler", pub.resenhaSpoiler ? 1 : 0);
   jsw_cs(&w, "resenhaLinkLb", pub.resenhaLinkLb);
   jsw_ci(&w, "diarioTotal", pub.diarioTotal);
+  if (pub.acento[0]) {
+    jsw_cs(&w, "acento", pub.acento);
+    jsw_cs(&w, "acentoTinta", pub.acentoTinta);
+    jsw_cs(&w, "acentoMarca", pub.acentoMarca);
+  }
+  jsw_ci(&w, "salvo", pub.salvo ? 1 : 0);
+  if (m->chave[0]) jsw_cs(&w, "chave", m->chave);
+  jsw_ci(&w, "campoId", pub.campoId);
+  if (pub.campoId) {
+    jsw_cs(&w, "campoTitulo", pub.campoTitulo);
+    jsw_cs(&w, "campoDica", pub.campoDica);
+    jsw_ci(&w, "campoSenha", pub.campoSenha ? 1 : 0);
+    jsw_ci(&w, "campoMax", pub.campoMax);
+  }
+  jsw_lista(&w, "legendas", pub.legendas, COMP_LISTA_FAIXAS);
+  jsw_lista(&w, "audios", pub.audios, COMP_LISTA_FAIXAS);
+  jsw_lista(&w, "recentes", pub.recentes, COMP_LISTA_RECENTES);
   jsw_obj_fim(&w);
   txt = jsw_texto_final(&w);
   if (!txt || strlen(txt) >= n) {
@@ -707,6 +785,23 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
     return 1;
   }
 
+  if (strcmp(tipo, "cofre") == 0) {
+    CompCofre *q;
+    double g = js_num(ini, fim, "geracao", -1.0);
+    if (m->restrito || !(g >= 1.0) || g > 4294967295.0 || (uint32_t)g != m->geracao) return 0;
+    if (m->cofreN == COMP_MAX_COFRES) return 0;   /* cheio: o celular tenta de novo */
+    q = &m->cofres[m->cofreN];
+    memset(q, 0, sizeof *q);
+    js_texto_raiz_em(ini, fim, "celId", q->celId, sizeof q->celId);
+    js_texto_raiz_em(ini, fim, "celNome", q->celNome, sizeof q->celNome);
+    js_texto_raiz_em(ini, fim, "k", q->k, sizeof q->k);
+    js_texto_raiz_em(ini, fim, "n", q->n, sizeof q->n);
+    js_texto_raiz_em(ini, fim, "c", q->c, sizeof q->c);
+    if (!q->celId[0] || !q->k[0] || !q->n[0] || !q->c[0]) return 0;
+    m->cofreN++;
+    return 1;
+  }
+
   if (strcmp(tipo, "cmd") == 0) {
     double g;
     char opStr[32] = {0};
@@ -770,10 +865,26 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
     return 1;
   }
 
+  if (strcmp(tipo, "chamado_aberto") == 0) {
+    char nome[COMP_NOME_MAX] = {0}, aviso[COMP_AVISO_MAX];
+    if (m->restrito) return 0;
+    if (js_int(ini, fim, "id", 0.0) == m->chamadoId) m->chamadoId = 0;
+    js_texto_raiz_em(ini, fim, "nome", nome, sizeof nome);
+    snprintf(aviso, sizeof aviso, i18n("Aberto no celular de %s"), nome[0] ? nome : i18n("Celular"));
+    push_aviso_motor(m, aviso);
+    return 1;
+  }
+
   if (strcmp(tipo, "push_resultado") == 0) {
     int disparar = js_num(ini, fim, "dispararPush", 0.0) ? 1 : 0;
     int suprimido = js_num(ini, fim, "suprimido", 0.0) ? 1 : 0;
     int envWs = clamp_int_num(js_num(ini, fim, "enviadosWs", 0.0), 0, 1000, 0);
+    char motCh[32] = {0};
+    js_texto_raiz_em(ini, fim, "motivo", motCh, sizeof motCh);
+    /* Servidor antigo nao manda id: sem espera. Resenha e afins nao tem pressa. */
+    m->chamadoId = !strcmp(motCh, COMP_MOTIVO_RESENHA) || !strcmp(motCh, "chamar_diario") ||
+                   !strcmp(motCh, "convite_trava") ? 0 : js_int(ini, fim, "id", 0.0);
+    m->chamadoEm = 0u;
     if (disparar) {
       char cId[COMP_ID_MAX] = {0}, mot[32] = {0};
       js_texto_raiz_em(ini, fim, "celId", cId, sizeof cId);
@@ -782,7 +893,19 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
       copiar_str(m->pushPend.celId, sizeof m->pushPend.celId, cId);
       copiar_str(m->pushPend.motivo, sizeof m->pushPend.motivo,
                  motivo_seguro(mot));
+      m->pushPend.exceto[0] = '\0';
     } else if (suprimido || envWs > 0) {
+      char exceto[sizeof m->pushPend.exceto] = {0};
+      js_texto_raiz_em(ini, fim, "pushExceto", exceto, sizeof exceto);
+      if (exceto[0]) {
+        /* Um celular viu na tela; os outros ainda recebem push. */
+        m->pushPend.ativo = 1;
+        m->pushPend.celId[0] = '\0';
+        js_texto_raiz_em(ini, fim, "motivo", m->pushPend.motivo, sizeof m->pushPend.motivo);
+        copiar_str(m->pushPend.motivo, sizeof m->pushPend.motivo,
+                   motivo_seguro(m->pushPend.motivo));
+        copiar_str(m->pushPend.exceto, sizeof m->pushPend.exceto, exceto);
+      }
       push_aviso_motor(m, i18n("Aviso enviado para o celular."));
     }
     return 1;
@@ -883,6 +1006,36 @@ int comp_motor_pegar_busca(CompMotor *m, char *dst, size_t n) {
   return 1;
 }
 
+int comp_motor_pegar_cofre(CompMotor *m, CompCofre *out) {
+  if (!m || !out || m->cofreN <= 0) return 0;
+  if (m->restrito) { m->cofreN = 0; return 0; }   /* PIN, infantil ou troca de perfil no meio */
+  *out = m->cofres[0];
+  m->cofreN--;
+  memmove(&m->cofres[0], &m->cofres[1], (size_t)m->cofreN * sizeof m->cofres[0]);
+  return 1;
+}
+
+int comp_motor_gerar_cofre_json(const char *celId, const char *k, const char *n,
+                                const char *c, char *dst, size_t cap) {
+  Jsw w;
+  const char *txt;
+  int ok;
+  if (!celId || !celId[0] || !dst || cap == 0) return 0;
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_cs(&w, "t", "cofre");
+  jsw_cs(&w, "celId", celId);
+  jsw_cs(&w, "k", k);
+  jsw_cs(&w, "n", n);
+  jsw_cs(&w, "c", c);
+  jsw_obj_fim(&w);
+  txt = jsw_texto_final(&w);
+  ok = txt && strlen(txt) < cap;
+  if (ok) copiar_str(dst, cap, txt);
+  jsw_livre(&w);
+  return ok;
+}
+
 int comp_motor_pegar_cmd(CompMotor *m, CompCmd *out) {
   if (!m || !out || m->cmdN <= 0 || m->restrito) return 0;
   *out = m->cmds[m->cmdIni];
@@ -960,6 +1113,13 @@ void comp_motor_resetar_backoff(CompMotor *m) {
 
 void comp_motor_tick_pareamento(CompMotor *m, uint32_t agora) {
   if (!m) return;
+  if (m->chamadoId) {
+    if (!m->chamadoEm) m->chamadoEm = agora ? agora : 1u;
+    else if ((uint32_t)(agora - m->chamadoEm) >= COMP_CHAMADO_SEM_RESPOSTA_MS) {
+      m->chamadoId = 0;
+      push_aviso_motor(m, i18n("Sem resposta"));
+    }
+  }
   if (m->par.estado == COMP_PAR_PRONTO && m->parExpiraMs != 0u) {
     int32_t diff = (int32_t)(m->parExpiraMs - agora);
     if (diff <= 0) {
@@ -996,6 +1156,7 @@ typedef struct CompHttpReq {
   char       via[64];
   char       perfilHdr[32];
   int        isPost;
+  int        silencioso; /* sem aviso na TV: já houve um pelo WS */
   char       celId[COMP_ID_MAX];
   int        aceitar;
   int        escopoCasa;
@@ -1008,6 +1169,7 @@ typedef struct CompHttpResp {
   int        status;
   char      *corpo;
   size_t     nCorpo;
+  int        silencioso;
   char       celId[COMP_ID_MAX];
   int        aceitar;
   int        escopoCasa;
@@ -1217,6 +1379,7 @@ static void *companion_worker(void *arg) {
       int nc = 0;
       memset(&resp, 0, sizeof resp);
       resp.op = req.op;
+      resp.silencioso = req.silencioso;
       copiar_str(resp.celId, sizeof resp.celId, req.celId);
       resp.aceitar = req.aceitar;
       resp.escopoCasa = req.escopoCasa;
@@ -1525,16 +1688,21 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
       break;
 
     case COMP_HTTP_PUSH_CHAMAR:
+      if (rr->silencioso) break;
       if (rr->status >= 200 && rr->status < 300 && c) {
         int env = js_int(c, fim, "enviados", 0.0);
         int semVapid = js_num(c, fim, "semVapid", 0.0) ? 1 : 0;
+        if (env <= 0) G.motor.chamadoId = 0;   /* o motivo ja vai na tela: sem "Sem resposta" depois */
         if (env > 0)
           push_aviso_motor(&G.motor, i18n("Chamado enviado para o celular."));
         else if (semVapid)
           push_aviso_motor(&G.motor, i18n("O celular precisa estar aberto para receber avisos."));
+        else if (js_num(c, fim, "silenciados", 0.0) > 0)   /* avisos ligados, mas em silencio */
+          push_aviso_motor(&G.motor, i18n("Não foi possível chamar o celular agora."));
         else
           push_aviso_motor(&G.motor, i18n("Este celular ainda não ativou notificações."));
       } else {
+        G.motor.chamadoId = 0;
         push_aviso_motor(&G.motor, i18n("Não foi possível chamar o celular agora."));
       }
       break;
@@ -1565,6 +1733,7 @@ int companion_iniciar(void) {
   }
 
   comp_motor_iniciar(&G.motor, 0x6d2b79f5u);
+  copiar_str(G.motor.chave, sizeof G.motor.chave, compcofre_chave());
   G.iniciado = 1;
   return 1;
 }
@@ -1605,7 +1774,7 @@ int companion_disponivel(void) {
 }
 
 static void montar_corpo_push_locked(const char *celId, const char *motivo,
-                                     char *dst, size_t n) {
+                                     const char *exceto, char *dst, size_t n) {
   Jsw w;
   const char *txt;
   if (!dst || n == 0) return;
@@ -1615,6 +1784,7 @@ static void montar_corpo_push_locked(const char *celId, const char *motivo,
   jsw_cs(&w, "tvId", G.tvId);
   if (celId && celId[0]) jsw_cs(&w, "celId", celId);
   jsw_cs(&w, "motivo", motivo_seguro(motivo));
+  if (exceto && exceto[0]) jsw_cs(&w, "exceto", exceto);
   if (!G.motor.restrito) {
     const char *tit = G.motor.estado.titulo[0]
                           ? G.motor.estado.titulo
@@ -1684,7 +1854,7 @@ void companion_atualizar(uint32_t agora) {
         G.wsOutN--;
       }
       if (G.motor.estadoSujo) {
-        char json[4096];
+        char json[8192];
         if (comp_motor_gerar_estado_json(&G.motor, json, sizeof json))
           dws_enviar(G.ws, json);
       }
@@ -1718,8 +1888,9 @@ void companion_atualizar(uint32_t agora) {
           garantir_tv_id_locked();
           r.op = COMP_HTTP_PUSH_CHAMAR;
           r.isPost = 1;
+          r.silencioso = G.motor.pushPend.exceto[0] != '\0';
           snprintf(r.url, sizeof r.url, "%s/v1/companion/push/chamar", base);
-          montar_corpo_push_locked(cId, mot, r.corpo, sizeof r.corpo);
+          montar_corpo_push_locked(cId, mot, G.motor.pushPend.exceto, r.corpo, sizeof r.corpo);
           enfileirar_http_locked(&r);
         }
       }
@@ -2145,6 +2316,12 @@ int companion_chamar_celular(const char *celId, const char *motivo) {
     return 1;
   }
 
+  /* Cancelar só retira o aviso de quem está com o app aberto; nunca vira push. */
+  if (strcmp(mot, "cancelado") == 0) {
+    pthread_mutex_unlock(&G.mtx);
+    return 0;
+  }
+
   /* WS offline or unavailable: go directly to Web Push endpoint. */
   {
     CompHttpReq r;
@@ -2163,26 +2340,31 @@ int companion_chamar_celular(const char *celId, const char *motivo) {
     r.isPost = 1;
     if (celId && celId[0]) copiar_str(r.celId, sizeof r.celId, celId);
     snprintf(r.url, sizeof r.url, "%s/v1/companion/push/chamar", base);
-    montar_corpo_push_locked(celId, mot, r.corpo, sizeof r.corpo);
+    montar_corpo_push_locked(celId, mot, NULL, r.corpo, sizeof r.corpo);
     int enviado = enfileirar_http_locked(&r);
     pthread_mutex_unlock(&G.mtx);
     return enviado;
   }
 }
 
-int companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel) {
+int companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel, const char *celId) {
   char wsMsg[384];
   int ok = 0;
-  if (!G.iniciado || !salaId || !salaId[0] || !codigoCel || !codigoCel[0]) return 0;
+  if (!G.iniciado || !salaId || !salaId[0] || !codigoCel || !codigoCel[0] || !celId || !celId[0]) return 0;
+  int perfil = perfis_ativo();
+  if (perfil <= 0 || perfil_infantil_ativo() || perfis_precisa_escolher()) return 0;
 
   pthread_mutex_lock(&G.mtx);
-  if (!G.motor.restrito &&
-      comp_motor_gerar_sala_bilhete_json(salaId, codigoCel, NULL, wsMsg, sizeof wsMsg)) {
-    if (G.ws && G.motor.wsAberto) {
-      ok = (dws_enviar(G.ws, wsMsg) == 0);
-    } else if (quer_canal_locked()) {
-      enfileirar_ws_out_locked(wsMsg);
-      ok = 1;
+  // O aparelho pode ter saído ou mudado de perfil enquanto a sala gerava o
+  // bilhete. A TV pode tentar de novo enquanto o convite ainda estiver ativo.
+  if (G.ws && G.motor.wsAberto && !G.motor.restrito) {
+    for (int i = 0; i < G.motor.nDisps; i++) {
+      const CompDispositivo *d = &G.motor.disps[i];
+      if (strcmp(d->celId, celId) || !d->online || d->pendente) continue;
+      if (!d->escopoCasa && d->perfilDono != perfil) break;
+      if (comp_motor_gerar_sala_bilhete_json(salaId, codigoCel, celId, wsMsg, sizeof wsMsg))
+        ok = (dws_enviar(G.ws, wsMsg) == 0);
+      break;
     }
   }
   pthread_mutex_unlock(&G.mtx);
@@ -2226,6 +2408,28 @@ int companion_pegar_cmd(CompCmd *out) {
   if (!G.iniciado) return 0;
   pthread_mutex_lock(&G.mtx);
   ok = comp_motor_pegar_cmd(&G.motor, out);
+  pthread_mutex_unlock(&G.mtx);
+  return ok;
+}
+
+int companion_pegar_cofre(CompCofre *de, char *texto, size_t n) {
+  int ok;
+  if (!G.iniciado || !de || !texto) return 0;
+  pthread_mutex_lock(&G.mtx);
+  ok = comp_motor_pegar_cofre(&G.motor, de);
+  pthread_mutex_unlock(&G.mtx);
+  return ok && compcofre_abrir(de->k, de->n, de->c, texto, n) > 0;
+}
+
+int companion_responder_cofre(const CompCofre *de, const char *texto) {
+  static char c[COMPCOFRE_C_MAX], json[COMPCOFRE_C_MAX + 512];   /* so o fio de desenho */
+  char n[COMPCOFRE_N_MAX];
+  int ok = 0;
+  if (!G.iniciado || !de || !compcofre_fechar(de->k, texto, n, sizeof n, c, sizeof c)) return 0;
+  /* A chave que volta e a do celular: e por ela que ele sabe qual pedido foi. */
+  if (!comp_motor_gerar_cofre_json(de->celId, de->k, n, c, json, sizeof json)) return 0;
+  pthread_mutex_lock(&G.mtx);
+  if (G.ws && G.motor.wsAberto) ok = dws_enviar(G.ws, json) == 0;
   pthread_mutex_unlock(&G.mtx);
   return ok;
 }

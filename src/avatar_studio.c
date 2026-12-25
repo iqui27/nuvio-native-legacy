@@ -29,7 +29,7 @@ enum {
   ST_LIN_TOTAL
 };
 
-enum { ST_MAX_COLS = 5 };
+enum { ST_MAX_COLS = AVATAR_KIT_SKIN_N, ST_ACOES = 3 };
 
 // Geometria 1:1 do Studio em 1920x1080 (studio.css + DIAGNOSTICO §2.2).
 #define ST_LOGO_X        64.0f
@@ -65,15 +65,8 @@ enum { ST_MAX_COLS = 5 };
 #define ST_HALO_H      1160.0f
 #define ST_HALO_ALFA   (68.0f / 255.0f)
 
-static const unsigned CORES_SKIN[AVATAR_KIT_SKIN_N] = {
-  NV_C_AV_SKIN_0, NV_C_AV_SKIN_1, NV_C_AV_SKIN_2, NV_C_AV_SKIN_3, NV_C_AV_SKIN_4
-};
-static const unsigned CORES_HAIR[AVATAR_KIT_HAIR_N] = {
-  NV_C_AV_HAIR_0, NV_C_AV_HAIR_1, NV_C_AV_HAIR_2, NV_C_AV_HAIR_3, NV_C_AV_HAIR_4
-};
-static const unsigned CORES_ACCENT[AVATAR_KIT_ACCENT_N] = {
-  NV_C_AV_ACCENT_0, NV_C_AV_ACCENT_1, NV_C_AV_ACCENT_2, NV_C_AV_ACCENT_3, NV_C_AV_ACCENT_4
-};
+// Tons em ordem de luminosidade, sem renumerar as receitas v1 persistidas.
+static const int tonsPele[AVATAR_KIT_SKIN_N] = { 0, 5, 1, 6, 2, 7, 3, 8, 4 };
 
 static int aberto;
 static int perfilAlvo;
@@ -120,14 +113,17 @@ static int colunasDaLinha(int lin) {
     case ST_LIN_GEAR:   return AVATAR_KIT_GEAR_N;
     case ST_LIN_ACCENT: return AVATAR_KIT_ACCENT_N;
     case ST_LIN_FACE:   return AVATAR_KIT_FACE_N;
-    case ST_LIN_RODAPE: return 2;
+    case ST_LIN_RODAPE: return ST_ACOES;
     default:            return 0;
   }
 }
 
 static int valorDaLinha(int lin) {
   switch (lin) {
-    case ST_LIN_SKIN:   return copia.skin;
+    case ST_LIN_SKIN:
+      for (int i = 0; i < AVATAR_KIT_SKIN_N; i++)
+        if (tonsPele[i] == copia.skin) return i;
+      return 0;
     case ST_LIN_CUT:    return copia.cut;
     case ST_LIN_HAIR:   return copia.hair;
     case ST_LIN_GEAR:   return copia.gear;
@@ -142,7 +138,7 @@ static void aplicarValorLinha(int lin, int col) {
   if (col < 0 || col >= n || linhaDesabilitada(lin)) return;
   int mudou = 0;
   switch (lin) {
-    case ST_LIN_SKIN:   mudou = copia.skin != col;   copia.skin = col;   break;
+    case ST_LIN_SKIN:   mudou = copia.skin != tonsPele[col]; copia.skin = tonsPele[col]; break;
     case ST_LIN_CUT:    mudou = copia.cut != col;    copia.cut = col;    break;
     case ST_LIN_HAIR:   mudou = copia.hair != col;   copia.hair = col;   break;
     case ST_LIN_GEAR:   mudou = copia.gear != col;   copia.gear = col;   break;
@@ -159,9 +155,9 @@ static void aplicarValorLinha(int lin, int col) {
 
 static unsigned corSwatch(int lin, int col) {
   if (col < 0) col = 0;
-  if (lin == ST_LIN_SKIN)   return CORES_SKIN[col < AVATAR_KIT_SKIN_N ? col : 0];
-  if (lin == ST_LIN_HAIR)   return CORES_HAIR[col < AVATAR_KIT_HAIR_N ? col : 0];
-  if (lin == ST_LIN_ACCENT) return CORES_ACCENT[col < AVATAR_KIT_ACCENT_N ? col : 0];
+  if (lin == ST_LIN_SKIN)   return avatar_kit_cor_pele(tonsPele[col < AVATAR_KIT_SKIN_N ? col : 0]);
+  if (lin == ST_LIN_HAIR)   return avatar_kit_cor_cabelo(col);
+  if (lin == ST_LIN_ACCENT) return avatar_kit_cor_acento(col);
   return NV_C_AV_STUDIO_BTN;
 }
 
@@ -184,6 +180,7 @@ static const char *rotuloPilula(int lin, int col) {
       case 1: return i18n("Cachos");
       case 2: return i18n("Longo");
       case 3: return i18n("Touca");
+      case 4: return i18n("Nenhum");
       default: return "";
     }
   }
@@ -237,7 +234,7 @@ void avatar_studio_abrir(int perfilIndice, const char *nome, Uint32 agora) {
   erroSalvar = 0;
   aberto = 1;
   focoLin = ST_LIN_SKIN;
-  focoCol = copia.skin;
+  focoCol = valorDaLinha(focoLin);
 
   geracao++;
   if (!geracao) geracao = 1;
@@ -247,7 +244,7 @@ void avatar_studio_abrir(int perfilIndice, const char *nome, Uint32 agora) {
   animEntrada = red ? 1.0f : 0.0f;
   animHairAtivo = copia.cut == 3 ? 0.20f : 1.0f;
 
-  unsigned ac = CORES_ACCENT[copia.accent >= 0 && copia.accent < AVATAR_KIT_ACCENT_N ? copia.accent : 0];
+  unsigned ac = avatar_kit_cor_acento(copia.accent);
   haloR = GFX_TOK_R(ac);
   haloG = GFX_TOK_G(ac);
   haloB = GFX_TOK_B(ac);
@@ -293,6 +290,19 @@ static int confirmarSalvar(void) {
   return 0;
 }
 
+// So altera a copia em edicao. Voltar e Cancelar continuam descartando tudo.
+static void sortearAvatar(void) {
+  Uint32 estado = SDL_GetTicks() ^ geracao;
+  int peleAnterior = valorDaLinha(ST_LIN_SKIN);
+  for (int lin = 0; lin < ST_LIN_RODAPE; lin++) {
+    estado = estado * 1664525u + 1013904223u;
+    int n = colunasDaLinha(lin);
+    int col = (int)((estado >> 8) % (Uint32)n);
+    if (lin == ST_LIN_SKIN && col == peleAnterior) col = (col + 1) % n;
+    aplicarValorLinha(lin, col);
+  }
+}
+
 int avatar_studio_evento(const SDL_Event *e) {
   if (!aberto || !e) return 0;
   if (e->type != SDL_KEYDOWN) return 0;
@@ -328,6 +338,10 @@ int avatar_studio_evento(const SDL_Event *e) {
   if (ok) {
     if (focoLin == ST_LIN_RODAPE) {
       if (focoCol == 0) return confirmarSalvar();
+      if (focoCol == 2) {
+        sortearAvatar();
+        return 0;
+      }
       avatar_studio_fechar();
       return -1;
     }
@@ -413,7 +427,7 @@ void avatar_studio_atualizar(float dt, Uint32 agora) {
   float alvoHair = copia.cut == 3 ? 0.20f : 1.0f;
   animHairAtivo = anim_reduzida(anim_mola(animHairAtivo, alvoHair, dt, NV_MOTION_FOCUS_K), alvoHair, red);
 
-  unsigned ac = CORES_ACCENT[copia.accent >= 0 && copia.accent < AVATAR_KIT_ACCENT_N ? copia.accent : 0];
+  unsigned ac = avatar_kit_cor_acento(copia.accent);
   haloR = anim_reduzida(anim_mola(haloR, GFX_TOK_R(ac), dt, NV_MOTION_VEIL_K), GFX_TOK_R(ac), red);
   haloG = anim_reduzida(anim_mola(haloG, GFX_TOK_G(ac), dt, NV_MOTION_VEIL_K), GFX_TOK_G(ac), red);
   haloB = anim_reduzida(anim_mola(haloB, GFX_TOK_B(ac), dt, NV_MOTION_VEIL_K), GFX_TOK_B(ac), red);
@@ -684,14 +698,22 @@ static void desenharMobile(float a) {
                                         i18n("As alterações ficam salvas neste aparelho."),
                                         GFX_TOK_BYTES(NV_C_AV_STUDIO_MUTED), 255, colW);
   const float rowH = 172.0f;
-  const float swLado = fmaxf(52.0f, fminf(68.0f, (colW - 4.0f * 20.0f) / 5.0f));
-  const float swGap = fminf(30.0f, fmaxf(14.0f, (colW - 5.0f * swLado) / 4.0f));
+  int porLinha = (int)((colW + 14.0f) / (52.0f + 14.0f));
+  if (porLinha > ST_MAX_COLS) porLinha = ST_MAX_COLS;
+  const float swLado = fminf(68.0f, (colW - (porLinha - 1) * 14.0f) / porLinha);
+  const float swGap = fminf(30.0f, (colW - porLinha * swLado) / (porLinha - 1));
+  float alturas[ST_LIN_RODAPE];
   const float pilH = 64.0f;
   const float pilGap = 14.0f;
 
   float infoH = 12.0f + prevLado + 18.0f + (float)leg1.h + 8.0f + (float)leg2.h +
                 (erroSalvar ? 44.0f : 0.0f) + 28.0f;
-  float contentH = infoH + (float)ST_LIN_RODAPE * rowH + 24.0f;
+  float contentH = infoH + 24.0f;
+  for (int r = 0; r < ST_LIN_RODAPE; r++) {
+    int extra = linhaEhSwatch(r) ? (colunasDaLinha(r) - 1) / porLinha : 0;
+    alturas[r] = rowH + (float)extra * (swLado + swGap);
+    contentH += alturas[r];
+  }
 
   mobFaixaY0 = bodyY0;
   mobFaixaY1 = bodyY1;
@@ -745,11 +767,12 @@ static void desenharMobile(float a) {
 
   float yLin0 = yCur + infoH;
   for (int r = 0; r < ST_LIN_RODAPE; r++) {
-    float ry = yLin0 + (float)r * rowH;
+    float ry = yLin0;
+    yLin0 += alturas[r];
     float alfaLinha = (r == ST_LIN_HAIR) ? (a * animHairAtivo) : a;
 
     // Separador inferior da fileira.
-    gfx_cor((GfxRect){ colX, ry + rowH - 1.0f, colW, 1.0f }, 0.0f,
+    gfx_cor((GfxRect){ colX, ry + alturas[r] - 1.0f, colW, 1.0f }, 0.0f,
             GFX_TOK_RGB(NV_C_AV_STUDIO_SEP), GFX_TOK_A(NV_C_AV_STUDIO_SEP) * a);
 
     // Rotulo da fileira no topo da linha.
@@ -762,8 +785,8 @@ static void desenharMobile(float a) {
       float sy = ry + 68.0f;
       for (int c = 0; c < n; c++) {
         GfxRect sw = {
-          colX + (float)c * (swLado + swGap),
-          sy,
+          colX + (float)(c % porLinha) * (swLado + swGap),
+          sy + (float)(c / porLinha) * (swLado + swGap),
           swLado,
           swLado
         };
@@ -827,11 +850,13 @@ static void desenharMobile(float a) {
           GFX_TOK_RGB(NV_C_AV_STUDIO_SEP), GFX_TOK_A(NV_C_AV_STUDIO_SEP) * a);
   {
     const float btnGap = 18.0f;
-    float btnW = (colW - btnGap) * 0.5f;
+    float btnW = (colW - (ST_ACOES - 1) * btnGap) / ST_ACOES;
     GfxRect btnSalvar = { colX, footY, btnW, footH };
     GfxRect btnCancelar = { colX + btnW + btnGap, footY, btnW, footH };
     desenharBotaoRodape(0, btnSalvar, i18n("Usar avatar"), a, 1);
     desenharBotaoRodape(1, btnCancelar, i18n("Cancelar"), a, 1);
+    GfxRect btnSortear = { colX + 2.0f * (btnW + btnGap), footY, btnW, footH };
+    desenharBotaoRodape(2, btnSortear, i18n("Aleatório"), a, 1);
   }
 }
 
@@ -943,9 +968,10 @@ void avatar_studio_desenhar(Uint32 agora) {
     int n = colunasDaLinha(r);
     if (linhaEhSwatch(r)) {
       float sy = ry + (ST_LIN_H - ST_SWATCH_LADO) * 0.5f;
+      float gap = fminf(ST_SWATCH_GAP, (ctrlMaxW - n * ST_SWATCH_LADO) / (n - 1));
       for (int c = 0; c < n; c++) {
         GfxRect sw = {
-          ctrlX0 + (float)c * (ST_SWATCH_LADO + ST_SWATCH_GAP),
+          ctrlX0 + (float)c * (ST_SWATCH_LADO + gap),
           sy,
           ST_SWATCH_LADO,
           ST_SWATCH_LADO
@@ -980,12 +1006,17 @@ void avatar_studio_desenhar(Uint32 agora) {
 
   // Rodape (h=74): Usar avatar + Cancelar (sem Download PNG).
   float rodY = yLin0 + (float)ST_LIN_RODAPE * ST_LIN_H + ST_RODAPE_MT;
-  const char *txtSalvar = i18n("Usar avatar");
-  const char *txtCancelar = i18n("Cancelar");
-  float wSalvar = (float)txt_largura(TXT_G23B, txtSalvar) + 2.0f * ST_RODAPE_PAD;
-  float wCancelar = (float)txt_largura(TXT_G23B, txtCancelar) + 2.0f * ST_RODAPE_PAD;
-  GfxRect btnSalvar = { dirX, rodY, wSalvar, ST_RODAPE_H };
-  GfxRect btnCancelar = { dirX + wSalvar + ST_RODAPE_GAP, rodY, wCancelar, ST_RODAPE_H };
-  desenharBotaoRodape(0, btnSalvar, txtSalvar, a, 0);
-  desenharBotaoRodape(1, btnCancelar, txtCancelar, a, 0);
+  const char *acoes[ST_ACOES] = { i18n("Usar avatar"), i18n("Cancelar"), i18n("Aleatório") };
+  float larg[ST_ACOES], soma = 0.0f;
+  for (int i = 0; i < ST_ACOES; i++) {
+    larg[i] = (float)txt_largura(TXT_G23B, acoes[i]) + 2.0f * ST_RODAPE_PAD;
+    soma += larg[i];
+  }
+  float k = fminf(1.0f, (ST_DIR_W - (ST_ACOES - 1) * ST_RODAPE_GAP) / soma);
+  float x = dirX;
+  for (int i = 0; i < ST_ACOES; i++) {
+    GfxRect btn = { x, rodY, larg[i] * k, ST_RODAPE_H };
+    desenharBotaoRodape(i, btn, acoes[i], a, 0);
+    x += btn.w + ST_RODAPE_GAP;
+  }
 }

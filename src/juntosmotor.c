@@ -1,6 +1,7 @@
 // Watch Together: o motor do membro — ver juntosmotor.h.
 #include "juntosmotor.h"
 #include "juntos_regras.h"
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -497,9 +498,9 @@ int jsm_pedir_celular(JsMotor *m, int chat) {
   char b[48];
   if (!m) return -1;
   m->qrGen++;
-  if (m->qrGen == 0u) m->qrGen = 1u;
+  if (m->qrGen == 0u || m->qrGen > INT_MAX) m->qrGen = 1u;
   if (jsm_sou_infantil(m)) chat = 0;
-  return jsp_celular(b, sizeof b, chat) > 0 ? mandar(m, b) : -1;
+  return jsp_celular(b, sizeof b, chat, m->qrGen) > 0 ? mandar(m, b) : -1;
 }
 
 int jsm_moderar(JsMotor *m, const char *acao, const char *quem) {

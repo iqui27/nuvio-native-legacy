@@ -19,9 +19,10 @@
 #include "tex_cache.h"
 #include "ponteiro.h"
 #include "modal21.h"
+#include "f07_social.h"
 #include "perfis.h"
 #include "companion.h"
-#include "conviteui.h"
+#include "focovivo.h"
 
 #define SU_CARTAS      20     // cabe em celular.c (pagina de 24 KB) com folga
 #define SU_VALIDADE_S  1800   // a sala fica de pe meia hora
@@ -144,7 +145,7 @@ static int montarPagina(void) {
 static int destino;
 static long long verificarEm;
 static float transicaoMs;
-static int linhaPreparar;
+static int linhaPreparar, suManual;
 #define SU_TRANSICAO_MS 160.0f
 
 static int reduzido(void) {
@@ -190,7 +191,7 @@ static void conectar(void) {
 static void novaRodada(void) {
   Sala participantes = sala;
   char estado[2048];
-  suFoco = viaCompanion = 0;
+  suFoco = viaCompanion = suManual = 0;
   suConvite[0] = 0;
   transicaoMs = SU_TRANSICAO_MS;
   linhaPreparar = 0;
@@ -217,7 +218,7 @@ static void novaRodada(void) {
 }
 
 static int abrirTela(void) {
-  linhaPreparar = 0;
+  linhaPreparar = suManual = 0;
   return modal21_p5_abrir(&suTela, MODAL21_FORMA_TELA, modal21_p5_origem_padrao(), 0,
                           (GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, 1, 0, reduzido());
 }
@@ -282,6 +283,7 @@ static void publicarMudanca(const Sala *antes) {
     sala.fase = SALA_SEM_ACORDO;
     sala.vence = -1;
   }
+  if (suManual && !antes->nGente && sala.nGente > 0) suFoco = 0;
   if (antes->fase < SALA_DECIDIDO && sala.fase >= SALA_DECIDIDO) {
     transicaoMs = reduzido() ? SU_TRANSICAO_MS : 0.0f;
     suFoco = 0;
@@ -343,8 +345,29 @@ static int ultimoBotao(void) {
   return semRede || semBaralho || sala.fase == SALA_DECIDIDO || viaCompanion ? 2 : 1;
 }
 
+// S-29. Antes da primeira entrada, sala_comecar não pode começar uma
+// votação. O QR tem a tela para si, salvo no fluxo de convite do Companion.
+// Navegar exibe o código e os controles manuais do Fluxo 09.
+static int suEsperaCelular(void) {
+  return !suManual && !semRede && !semBaralho && !viaCompanion && !suConvite[0] &&
+         suUrl[0] && sala.fase == SALA_ENTRANDO && !sala.nGente && sala.nCartas > 0;
+}
+
+int salaui_mostra_relogio(void) {
+  return aberta && !suspensa && suEsperaCelular();
+}
+
+static void suMostrarControles(int i, int j) {
+  (void)i;
+  (void)j;
+  if (!salaui_mostra_relogio() || !modal21_p5_pode_ativar(&suTela)) return;
+  suManual = 1;
+  suFoco = ultimoBotao();
+}
+
 static int interativa(void) {
-  return aberta && !suspensa && transicaoMs >= SU_TRANSICAO_MS && modal21_p5_pode_ativar(&suTela);
+  return aberta && !suspensa && !suEsperaCelular() && transicaoMs >= SU_TRANSICAO_MS &&
+         modal21_p5_pode_ativar(&suTela);
 }
 
 static void suAtivar(int i, int unused) {
@@ -389,6 +412,12 @@ int salaui_evento(const SDL_Event *e) {
   if (modal21_p5_evento(&suTela, e, &ativar, NULL)) {
     if (suTela.estado == M21_FECHANDO || suTela.estado == M21_FECHADO) salaui_fechar();
     else if (ativar) suAtivar(suFoco, 0);
+    return 1;
+  }
+  if (suEsperaCelular() && e->type == SDL_KEYDOWN &&
+      (e->key.keysym.sym == SDLK_LEFT || e->key.keysym.sym == SDLK_RIGHT ||
+       e->key.keysym.sym == SDLK_UP || e->key.keysym.sym == SDLK_DOWN)) {
+    suMostrarControles(0, 0);
     return 1;
   }
   if (e->type != SDL_KEYDOWN) return e->type == SDL_KEYUP || e->type == SDL_TEXTINPUT || e->type == SDL_TEXTEDITING;
@@ -478,12 +507,36 @@ static void suPoster(const Carta *c, GfxRect r, float a) {
   gfx_arte_cover(r, tex, tex_aspecto(c->poster), NV_R_CARD, 0, a);
 }
 
+// A caixa ja mede o peso forte: so a placa, a tinta e o peso acompanham o foco.
+static void suBotaoVivo(GfxRect r, const char *rotulo, const char *icone, float f, float a) {
+  static const TxtEstilo pesos[] = {TXT_PAPEL_BODY_L, TXT_PAPEL_T22B};
+  unsigned tinta = ajustes_tinta_sobre_acento();
+  float cor[3], offset = icone ? MODAL21_BOTAO_ICONE + MODAL21_BOTAO_ICONE_GAP : 0;
+  TxtLinha l[2];
+  for (int i = 0; i < 3; i++)
+    cor[i] = anim_mistura((float)(NV_C_GLASS_FG >> (24 - 8 * i) & 255u), (float)(tinta >> (16 - 8 * i) & 255u), f) / 255.0f;
+  if (f > 0) {
+    float red, green, blue;
+    ajustes_acento(&red, &green, &blue);
+    gfx_cor(r, 0.5f, red, green, blue, a * f);
+  }
+  for (int i = 0; i < 2; i++)
+    l[i] = txt_linha_corta_bruta(pesos[i], rotulo, 255, 255, 255, 255, r.w - offset - 24);
+  float inicio = r.x + (r.w - anim_mistura((float)l[0].w, (float)l[1].w, f) - offset) / 2;
+  if (icone) gfx_icone((GfxRect){inicio, r.y + 17, 22, 22}, icone, cor[0], cor[1], cor[2], a);
+  for (int i = 0; i < 2; i++) {
+    float peso = i ? f : 1 - f;
+    if (peso > 0) txt_desenhar_tom(l[i], inicio + offset, r.y + (r.h - l[i].h) / 2, cor[0], cor[1], cor[2], a * peso);
+  }
+}
+
 static float suBotao(float x, float y, const char *rotulo, const char *icone, int i, float a) {
   // A medida independe da disponibilidade de texturas no quadro do crossfade.
   float largura = txt_largura(TXT_PAPEL_BODY_L_STRONG, rotulo) + 2 * MODAL21_BOTAO_PAD_X;
   if (icone) largura += MODAL21_BOTAO_ICONE + MODAL21_BOTAO_ICONE_GAP + 20;
   GfxRect r = {x, y, largura, MODAL21_BOTAO_H};
-  convite_botao(r, rotulo, icone, suFoco == i, a);
+  static const char dono;
+  suBotaoVivo(r, rotulo, icone, foco_vivo(&dono, i, suFoco == i), a);
   if (interativa()) ponteiro_alvo(x,y,r.w,r.h,suFocar,suAtivar,i,0);
   return x+largura+MODAL21_BOTAO_GAP;
 }
@@ -643,6 +696,31 @@ static void suEnviado(float y, float a) {
   snprintf(texto, sizeof texto, i18n("%s recebeu um aviso no app Companion do Nuvio. Quem mais quiser ainda pode ler o QR ou digitar %s."), suConvite, suCodigo);
   snprintf(selo, sizeof selo, i18n("Mesmo Wi-Fi · Sala %s"), suCodigo);
   suResumo(y, "aj_smartphone", NV_C_PRESSURE_OK, i18n("Convite via Companion"), titulo, texto, selo, a);
+}
+
+// xDP83 / HxByk. A placa inclui a margem branca do símbolo real de celular.c.
+static void suEntradaSemParticipantes(float a) {
+  enum { NV_SU_QR_LADO = 360, NV_SU_QR_TOPO = 200, NV_SU_SESSAO_CY = 86 };
+  const float margem = 2 * NV_SP_TV_SAFE, lado = NV_SU_QR_LADO, topo = NV_SU_QR_TOPO;
+  const float x = margem + lado + NV_SP_FLOW00_IME;
+  const float largura = NV_TELA_W - margem - x;
+  const float recuo = NV_SP_BUTTONS;
+  f07_social_fundo(a);
+  suLinha(TXT_VOD_40B, i18n("Sessão"), margem, NV_SU_SESSAO_CY, largura, NV_C_GLASS_FG, a);
+  suBox((GfxRect){margem, topo, lado, lado}, NV_R_PANEL, NV_C_QR_PAPER, a);
+  celb_qr_desenhar_placa(suUrl, margem + recuo, topo + recuo, lado - 2 * recuo, 0, a);
+  if (salaui_mostra_relogio() && modal21_p5_pode_ativar(&suTela))
+    ponteiro_alvo(margem, topo, lado, lado, NULL, suMostrarControles, 0, 0);
+  suLinha(TXT_VOD_28B, i18n("Aponte a câmera para o código"), x, topo + NV_SP_ITEMS,
+          largura, NV_C_GLASS_FG, a);
+  suLinha(TXT_VOD_21R, i18n("Celular e TV na mesma rede Wi-Fi."), x, topo + NV_MARGEM_Y,
+          largura, NV_C_GLASS_FG_66, a);
+  const float centro = topo + NV_MARGEM_Y + MODAL21_BOTAO_H;
+  const float avanco = NV_SP_BLOCKS + MODAL21_BOTAO_ICONE_GAP;
+  gfx_icone((GfxRect){x, centro - NV_SP_BLOCKS * .5f, NV_SP_BLOCKS, NV_SP_BLOCKS},
+            "aj_users", GFX_TOK_RGB(NV_C_GLASS_FG_66), a * GFX_TOK_A(NV_C_GLASS_FG_66));
+  suLinha(TXT_VOD_22M, i18n("Ninguém entrou ainda."), x + avanco, centro,
+          largura - avanco, NV_C_GLASS_FG_88, a);
 }
 
 static void suEntrada(const Sala *s, float a) {
@@ -841,7 +919,7 @@ static void suPrepararResultado(void) {
   static const struct { TxtEstilo estilo; const char *texto; unsigned cor; } linhas[] = {
     {TXT_PAPEL_T22B, "Reproduzir", 0},
     {TXT_PAPEL_T22B, "Nova rodada", 0},
-    {TXT_PAPEL_BODY_L, "Nova rodada", NV_C_GLASS_FG},
+    {TXT_PAPEL_BODY_L, "Nova rodada", 0},
     {TXT_PAPEL_MIN, "Votou", NV_C_PRESSURE_OK},
     {TXT_PAPEL_CAPTION, "Escolha de hoje", NV_C_GLASS_FG_66},
     {TXT_PAPEL_CAPTION_STRONG, "Placar final", NV_C_GLASS_FG_88},
@@ -857,7 +935,7 @@ static void suPrepararResultado(void) {
   int fixas = (int)(sizeof linhas / sizeof linhas[0]);
   int i = linhaPreparar;
   if (i < fixas) {
-    unsigned cor = linhas[i].cor ? linhas[i].cor : (ajustes_tinta_sobre_acento() << 8) | 255u;
+    unsigned cor = linhas[i].cor ? linhas[i].cor : 0xffffffffu;   // botoes: linha branca, tinta no desenho
     txt_linha_bruta(linhas[i].estilo, i18n(linhas[i].texto), GFX_TOK_BYTES(cor), 255);
   } else {
     int carta = (i - fixas) / 2;
@@ -880,18 +958,38 @@ void salaui_desenhar(void) {
   if (suTela.estado == M21_FECHADO) return;
   int linhasAntes = txt_rasterizadas;
   ponteiro_camada();
-  suFundo();
+  // A espera do celular e uma pagina inteira: ela se funde por cima da votacao, ao
+  // entrar e ao sair, e a votacao nao chega a apagar.
+  static float esperaVis;
+  int espera = suEsperaCelular();
+  float passo = anim_dt_quadro * 1000.0f / (reduzido() ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_SETTINGS_SCENE_MS);
+  if (suTela.estado != M21_ABERTO || passo <= 0) esperaVis = espera;
+  else esperaVis = anim_clamp(esperaVis + (espera ? passo : -passo), 0, 1);
+  int soEspera = esperaVis >= 1;
+  if (!soEspera || suTela.estado != M21_ABERTO) suFundo();
   float a = suTela.alfaConteudo;
   if (a <= 0) return;
   GfxRecorteAnt recorte = modal21_p5_recorte_iniciar(&suTela);
-  if (semBaralho || semRede) suIndisponivel(a);
-  else if (sala.fase < SALA_DECIDIDO) suEntrada(&sala, a);
+  // As outras trocas: a nova entra como o resultado, de 55% a 100%.
+  static int paginaAntes = -1;
+  static float paginaMs = SU_TRANSICAO_MS;
+  int pagina = espera ? paginaAntes : semBaralho || semRede ? 1 : sala.fase < SALA_DECIDIDO ? 2 : 3;
+  if (suTela.estado != M21_ABERTO || soEspera) paginaMs = SU_TRANSICAO_MS;
+  else if (pagina != paginaAntes && paginaAntes >= 0 && pagina != 3 && esperaVis <= 0) paginaMs = 0;
+  else paginaMs = fminf(SU_TRANSICAO_MS, paginaMs + anim_dt_quadro * 1000.0f);
+  if (anim_dt_quadro <= 0) paginaMs = SU_TRANSICAO_MS;
+  paginaAntes = pagina;
+  float ap = a * modal21_crossfade(paginaMs, SU_TRANSICAO_MS, reduzido());
+  if (soEspera) { }
+  else if (semBaralho || semRede) suIndisponivel(ap);
+  else if (sala.fase < SALA_DECIDIDO) suEntrada(&sala, ap);
   else {
     /* T1/T2: superficie unica, entrada linear 55% -> 100% em 160 ms (corte em RM). */
     float t = modal21_crossfade(transicaoMs, SU_TRANSICAO_MS, reduzido());
-    suResultado(a * t);
+    suResultado(ap * t);
   }
-  suRelogio(1850, 63, a);
+  if (!soEspera) suRelogio(1850, 63, ap);
+  if (esperaVis > 0) suEntradaSemParticipantes(a * anim_suave(esperaVis));
   modal21_p5_recorte_encerrar(recorte);
   if (interativa() && !semRede && !semBaralho && sala.fase < SALA_DECIDIDO &&
       txt_rasterizadas == linhasAntes) suPrepararResultado();

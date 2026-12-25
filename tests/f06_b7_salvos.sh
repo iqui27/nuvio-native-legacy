@@ -1,5 +1,5 @@
 #!/bin/bash
-# Unit & ASan/UBSan tests for F06 Onda 1A (B7 Salvos Dock D1, internal Mais menu, B0-M1.3).
+# Unit & ASan/UBSan tests for F06 Onda 1A (B7 Salvos Dock D1, OK longo D2-05, B0-M1.3).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -30,8 +30,12 @@ else
 fi
 
 if [ "$(uname -s)" = Darwin ]; then
-  flags+=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -L/opt/homebrew/lib)
-  libs=(-lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL -Wl,-dead_strip)
+  # O sdl2-compat também procura a SDL3 ao lado do executável temporário.
+  if [ -f /opt/homebrew/lib/libSDL3.dylib ]; then
+    ln -s /opt/homebrew/lib/libSDL3.dylib "$work/libSDL3.dylib"
+  fi
+  flags+=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+  libs=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL -Wl,-dead_strip)
   jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
 else
   deps=(sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)

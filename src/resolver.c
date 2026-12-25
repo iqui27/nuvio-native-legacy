@@ -33,6 +33,8 @@
 #include "farolacao_addon.h"
 #include "addons.h"
 #include "ajustes.h"
+#include "modal21.h"
+#include "plrcurva.h"
 #include "anim.h"
 #include "avisos.h"
 #include "botoes.h"
@@ -75,6 +77,7 @@
 #define Q_H        1080.0f
 #define MARGEM      120.0f
 #define ABRIR_MS    320.0f
+#define CENA_MS     240.0f   // troca de cena: a folha inteira muda, um pouco mais devagar que um miolo
 #define FECHAR_MS   180.0f
 #define MAX_ITENS    24
 #define VISIVEIS      3     // linhas de "Registros enviados" na tela
@@ -1231,8 +1234,7 @@ static int sonda_disparar(void) {
 
 static void veredito_entrar(void) {
   etapaFinal = etapa_visual((int)luzAlvo - 1);
-  transicao = soDiagnostico && fase == RESOLVER_FASE_CADEIA && resolverregra_mascara(sint) &&
-              !ajustes_animacoes_reduzidas() ? 0.0f : 1.0f;
+  transicao = fase == RESOLVER_FASE_CADEIA && resolverregra_mascara(sint) ? 0.0f : 1.0f;
   if (soDiagnostico && rede_curta()) {
     if (SENSE_TEM(sense_rede_ler)) sense_rede_ler(&serie);
     if (pPrimF == FAROL_A_FONTE_MENOR) fonteDiag.alturaAlternativa = altura_alternativa();
@@ -1749,10 +1751,36 @@ static void sondar_envio(void) {
   if (aberto && fase == RESOLVER_FASE_ENVIO) foco = foco_padrao();
 }
 
+// TROCA DE CENA (sintoma, testes, envio...): a que sai continua no ar, com o
+// estado que tinha no ultimo quadro, enquanto a nova acende por cima. Testes e
+// veredito sao a mesma cena: a passagem entre eles e o `transicao`.
+typedef struct { int fase, foco, envModo, sint, mais; } Vista;
+static Vista vista = { -1, 0, 0, 0, 0 }, velha = { -1, 0, 0, 0, 0 };
+static float cenaT = 1.0f;
+static int desenhandoVelha;
+
+static int cena_de(int f, int mais) {
+  if (f == RESOLVER_FASE_VEREDITO) f = RESOLVER_FASE_CADEIA;
+  return f * 2 + (f == RESOLVER_FASE_SINTOMA && mais);
+}
+// So as cenas desenhadas aqui: as outras fases tem estado proprio, que ja mudou.
+static int cena_repete(int f) {
+  return f == RESOLVER_FASE_SINTOMA || f == RESOLVER_FASE_CADEIA || f == RESOLVER_FASE_VEREDITO || f == RESOLVER_FASE_ENVIO;
+}
+static void cena_passo(float dt, int red) {
+  if (!aberto && entrada < 0.002f) { vista.fase = velha.fase = -1; cenaT = 1.0f; return; }
+  if (vista.fase >= 0 && cena_de(vista.fase, vista.mais) != cena_de(fase, maisOpcoes)) {
+    velha = vista;
+    cenaT = entrada > 0.5f ? 0.0f : 1.0f;
+  }
+  vista = (Vista){ fase, foco, envModo, sint, maisOpcoes };
+  cenaT = red ? passoFadeReduzido(cenaT, 1.0f, dt) : anim_rampa(cenaT, 1.0f, dt, CENA_MS);
+}
+
 void resolver_atualizar(float dt, Uint32 agora) {
   int red = ajustes_animacoes_reduzidas();
   int origemT6 = fase == RESOLVER_FASE_VEREDITO && transicao == 0.0f;
-  if (trilhaTeste.tex && (!aberto || (fase != RESOLVER_FASE_CADEIA && !origemT6)) && SENSE_TEM(gfx_mini_liberar))
+  if (trilhaTeste.tex && cenaT >= 1.0f && (!aberto || (fase != RESOLVER_FASE_CADEIA && !origemT6)) && SENSE_TEM(gfx_mini_liberar))
     gfx_mini_liberar(&trilhaTeste);
   sonda_sincronizar();
   if (aberto) farolconsentui_atualizar(dt);
@@ -1761,7 +1789,7 @@ void resolver_atualizar(float dt, Uint32 agora) {
   if (aberto) {
     atualizar_falha_recente();
     if (fase == RESOLVER_FASE_VEREDITO && transicao < 1.0f)
-      transicao = red ? 1.0f : anim_rampa(transicao, 1.0f, dt, 160.0f);
+      transicao = red ? passoFadeReduzido(transicao, 1.0f, dt) : anim_rampa(transicao, 1.0f, dt, 160.0f);
     cadeia_passo(dt > 0.0f ? dt * 1000.0f : 0.0f);
     // Segurar OK em "Desligar o HDR": a dica sobe depois do toque e a acao
     // duravel vence em NV_HOLD_MS (convencao segurar.h/ctxhold). A execucao e
@@ -1787,9 +1815,10 @@ void resolver_atualizar(float dt, Uint32 agora) {
       if (farolescolhaui_pediu_fechar()) fechar();
     }
   }
+  cena_passo(dt, red);
   if (!aberto && entrada < 0.002f) { entrada = 0.0f; return; }
-  if (red) { entrada = aberto ? 1.0f : 0.0f; return; }
-  entrada = anim_rampa(entrada, aberto ? 1.0f : 0.0f, dt, aberto ? ABRIR_MS : FECHAR_MS);
+  if (red) entrada = passoFadeReduzido(entrada, aberto ? 1.0f : 0.0f, dt);
+  else entrada = anim_rampa(entrada, aberto ? 1.0f : 0.0f, dt, aberto ? ABRIR_MS : FECHAR_MS);
 }
 
 #ifdef RESOLVER_TESTE
@@ -1805,10 +1834,38 @@ static void txt_em(TxtEstilo est, const char *s, float x, float y, float maxW, i
   txt_desenhar_alpha(l, x, y, a);
 }
 
+static float foco_item(int id) {
+  if (desenhandoVelha) return foco == id ? 1.0f : 0.0f;
+  return modal21_foco(&foco, id, foco == id);
+}
+static Tinta tinta_mista(Tinta a, Tinta b, float t) {
+  return (Tinta){ (int)anim_mistura(a.r, b.r, t), (int)anim_mistura(a.g, b.g, t), (int)anim_mistura(a.b, b.b, t) };
+}
+// Texto cuja cor anda com o foco: a linha branca e uma so, a cor vai no desenho.
+static void txt_tinta(TxtEstilo est, const char *s, float x, float y, float maxW, Tinta t, float a) {
+  TxtLinha l = txt_linha_corta(est, s, 255, 255, 255, 255, maxW);
+  txt_desenhar_tom(l, x, y, t.r / 255.0f, t.g / 255.0f, t.b / 255.0f, a);
+}
+// O mesmo com dois tokens, centrado em `cy`; a opacidade tambem anda.
+static void texto_foco(TxtEstilo est, const char *s, float x, float cy, float maxW,
+                       unsigned c0, unsigned c1, float f, float a) {
+  const float p[4] = { GFX_TOK_RGB(c0), GFX_TOK_A(c0) }, q[4] = { GFX_TOK_RGB(c1), GFX_TOK_A(c1) };
+  TxtLinha l = txt_linha_corta(est, s, 255, 255, 255, 255, maxW);
+  float t = modal21_tinta(f);
+  txt_desenhar_tom(l, x, cy - l.h * 0.5f, anim_mistura(p[0], q[0], t), anim_mistura(p[1], q[1], t),
+                   anim_mistura(p[2], q[2], t), anim_mistura(p[3], q[3], t) * a);
+}
+static void icone_foco(GfxRect r, const char *nome, unsigned c0, unsigned c1, float f, float a) {
+  const float p[4] = { GFX_TOK_RGB(c0), GFX_TOK_A(c0) }, q[4] = { GFX_TOK_RGB(c1), GFX_TOK_A(c1) };
+  float t = modal21_tinta(f);
+  gfx_icone(r, nome, anim_mistura(p[0], q[0], t), anim_mistura(p[1], q[1], t),
+            anim_mistura(p[2], q[2], t), anim_mistura(p[3], q[3], t) * a);
+}
+
 static void pt_foco(int id, int nada) { (void)nada; foco = id; }
 
 static void alvo(GfxRect r, int id) {
-  if (aberto) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, NULL, id, 0);
+  if (aberto && !desenhandoVelha) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, NULL, id, 0);
 }
 
 static void icone_t(GfxRect r, const char *nome, Tinta t, float a) {
@@ -1816,23 +1873,22 @@ static void icone_t(GfxRect r, const char *nome, Tinta t, float a) {
 }
 
 // Superficie de um cartao/linha: repouso cinza tingido, foco na cor de realce.
-static void superficie(GfxRect r, float raioPx, int focado, float a, Tinta *pri, Tinta *sec) {
-  if (focado) {
+static void superficie(GfxRect r, float raioPx, float f, float a, Tinta *pri, Tinta *sec) {
+  *pri = (Tinta){ 243, 242, 239 };
+  *sec = (Tinta){ 186, 192, 204 };
+  if (f < 0.998f) gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(NV_C_HOME21_C_24262B), 0.92f * (1.0f - f) * a);
+  if (f > 0.002f) {
     float fr, fg, fb, t = botao_cor_foco(&fr, &fg, &fb);
     int p = (int)(t * 255.0f + 0.5f);
-    botao_luz(r, 1.0f, a);
-    gfx_cor(r, raioPx / r.h, fr, fg, fb, a);
-    *pri = (Tinta){ p, p, p };
-    *sec = p > 128 ? (Tinta){ 238, 238, 238 } : (Tinta){ 60, 60, 60 };
-  } else {
-    gfx_cor(r, raioPx / r.h, 0.14f, 0.15f, 0.17f, 0.92f * a);
-    *pri = (Tinta){ 243, 242, 239 };
-    *sec = (Tinta){ 186, 192, 204 };
+    botao_luz(r, f, a);
+    gfx_cor(r, raioPx / r.h, fr, fg, fb, f * a);
+    *pri = tinta_mista(*pri, (Tinta){ p, p, p }, modal21_tinta(f));
+    *sec = tinta_mista(*sec, p > 128 ? (Tinta){ 238, 238, 238 } : (Tinta){ 60, 60, 60 }, modal21_tinta(f));
   }
 }
 
-static void bola(float x, float y, float lado, const char *icone, Tinta t, int focado, float a) {
-  gfx_cor((GfxRect){ x, y, lado, lado }, 0.31f, 1, 1, 1, (focado ? 0.16f : 0.07f) * a);
+static void bola(float x, float y, float lado, const char *icone, Tinta t, float f, float a) {
+  gfx_cor((GfxRect){ x, y, lado, lado }, 0.31f, 1, 1, 1, anim_mistura(0.07f, 0.16f, f) * a);
   icone_t((GfxRect){ x + lado * 0.28f, y + lado * 0.28f, lado * 0.44f, lado * 0.44f }, icone, t, a);
 }
 
@@ -1856,7 +1912,7 @@ static void cabecalho(const char *kick, const char *tit, const char *sub, float 
 }
 
 static void chip(Item *it, int id, const char *rot, const char *ic, float a) {
-  botao_pilula(it->r, rot, ic, foco == id ? 1.0f : 0.0f, 0, 0, a);
+  botao_pilula(it->r, rot, ic, foco_item(id), 0, 0, a);
   alvo(it->r, id);
 }
 
@@ -1883,51 +1939,51 @@ static void desenha_diagnostico(float a) {
   if (!tem_banner()) sense_texto(TXT_PAPEL_BODY, nota, ox + 264, oy + 333, 1392, NV_C_GLASS_FG_66, a);
   for (int i = 0; i < n; i++) {
     GfxRect r = it[i].r;
-    int id = it[i].id, f = id == foco;
-    float cy = r.y + r.h * 0.5f;
-    unsigned cor = f ? NV_C_GLASS_TINTA : NV_C_GLASS_FG;
+    int id = it[i].id;
+    float cy = r.y + r.h * 0.5f, f = foco_item(id);
     alvo(r, id);
     if (id == B_ACHAR_VOLTAR) {
-      if (f) gfx_anel(r, 0.5f, NV_FOCUS_RING_W, GFX_TOK_RGB(NV_C_GLASS_FG), a);
+      if (f > 0.002f) gfx_anel(r, 0.5f, NV_FOCUS_RING_W, GFX_TOK_RGB(NV_C_GLASS_FG), f * a);
       continue;
     }
     if (id == B_BANNER) {
-      if (f) sense_cor(r, 0.5f, NV_C_OSK_FOCUS_PAPER, a);
+      if (f > 0.002f) sense_cor(r, 0.5f, NV_C_OSK_FOCUS_PAPER, f * a);
       snprintf(sub, sizeof sub, "%s · %s", i18n(FT_BANNER_FALHA), falha.titulo);
-      sense_texto(TXT_PAPEL_BODY_L, sub, r.x + 24, cy, r.w - 48, cor, a);
+      texto_foco(TXT_PAPEL_BODY_L, sub, r.x + 24, cy, r.w - 48, NV_C_GLASS_FG, NV_C_GLASS_TINTA, f, a);
       continue;
     }
     if (id == B_ENVIAR || id == B_LISTA) {
       int enviar = id == B_ENVIAR;
-      if (f) sense_cor(r, 0.5f, NV_C_OSK_FOCUS_PAPER, a);
-      else if (enviar) sense_cor(r, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+      if (enviar && f < 0.998f) sense_cor(r, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, (1.0f - f) * a);
+      if (f > 0.002f) sense_cor(r, 0.5f, NV_C_OSK_FOCUS_PAPER, f * a);
       float ix = r.x + (enviar ? 28 : 14);
-      gfx_icone((GfxRect){ ix, cy - 10, 20, 20 }, enviar ? "aj_send" : "aj_file-text",
-                GFX_TOK_RGB(cor), a);
-      sense_texto(f ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L,
-                  enviar ? i18n("Enviar registro") : i18n("Ver envios"), ix + 30, cy,
-                  r.x + r.w - ix - 38, cor, a);
+      icone_foco((GfxRect){ ix, cy - 10, 20, 20 }, enviar ? "aj_send" : "aj_file-text",
+                 NV_C_GLASS_FG, NV_C_GLASS_TINTA, f, a);
+      texto_foco(f > 0.5f ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L,
+                 enviar ? i18n("Enviar registro") : i18n("Ver envios"), ix + 30, cy,
+                 r.x + r.w - ix - 38, NV_C_GLASS_FG, NV_C_GLASS_TINTA, f, a);
       continue;
     }
-    if (f) {
-      sense_sombra(r, NV_R_TILE, 12, 30, 0.25f * a);
-      sense_cor(r, NV_R_TILE / r.h, NV_C_OSK_FOCUS_PAPER, a);
+    if (f > 0.002f) {
+      sense_sombra(r, NV_R_TILE, 12, 30, 0.25f * f * a);
+      sense_cor(r, NV_R_TILE / r.h, NV_C_OSK_FOCUS_PAPER, f * a);
     }
-    if (i % 3 != 2 && !f && it[i + 1].id != foco)
-      sense_cor((GfxRect){ r.x, r.y + 103, r.w, 1 }, 0, NV_C_GLASS_DIVIDER, a);
-    gfx_icone((GfxRect){ r.x + 24, cy - 13, 26, 26 }, sintomas[i].icone,
-              GFX_TOK_RGB(cor), (f ? 1.0f : 0.66f) * a);
+    if (i % 3 != 2)
+      sense_cor((GfxRect){ r.x, r.y + 103, r.w, 1 }, 0, NV_C_GLASS_DIVIDER, (1.0f - f) * (1.0f - foco_item(it[i + 1].id)) * a);
+    icone_foco((GfxRect){ r.x + 24, cy - 13, 26, 26 }, sintomas[i].icone,
+               NV_C_GLASS_FG, NV_C_GLASS_TINTA, f, anim_mistura(0.66f, 1.0f, f) * a);
     if (id == RES_S_NAO_COMECA && SENSE_TEM(gfx_girar) && SENSE_TEM(gfx_sem_girar)) {
       gfx_girar(0.785398f, r.x + 37, cy);
-      sense_cor((GfxRect){ r.x + 22, cy - 1, 30, 2 }, 0.5f, cor, (f ? 1.0f : 0.66f) * a);
+      sense_cor((GfxRect){ r.x + 22, cy - 1, 30, 2 }, 0.5f, f > 0.5f ? NV_C_GLASS_TINTA : NV_C_GLASS_FG,
+                anim_mistura(0.66f, 1.0f, f) * a);
       gfx_sem_girar();
     }
-    sense_texto(f ? TXT_AJ_NOME : TXT_PAPEL_ROW, i18n(sintomas[i].titulo),
-                r.x + 70, cy - 12, r.w - 136, cor, a);
-    sense_texto(TXT_PAPEL_CAPTION, i18n(sintomas[i].descricao),
-                r.x + 70, cy + 17, r.w - 136, cor, (f ? 0.70f : 0.66f) * a);
-    gfx_icone((GfxRect){ r.x + r.w - 46, cy - 11, 22, 22 }, "aj_chevron-right",
-              GFX_TOK_RGB(cor), (f ? 1.0f : 0.32f) * a);
+    texto_foco(f > 0.5f ? TXT_AJ_NOME : TXT_PAPEL_ROW, i18n(sintomas[i].titulo),
+               r.x + 70, cy - 12, r.w - 136, NV_C_GLASS_FG, NV_C_GLASS_TINTA, f, a);
+    texto_foco(TXT_PAPEL_CAPTION, i18n(sintomas[i].descricao),
+               r.x + 70, cy + 17, r.w - 136, NV_C_GLASS_FG, NV_C_GLASS_TINTA, f, anim_mistura(0.66f, 0.70f, f) * a);
+    icone_foco((GfxRect){ r.x + r.w - 46, cy - 11, 22, 22 }, "aj_chevron-right",
+               NV_C_GLASS_FG, NV_C_GLASS_TINTA, f, anim_mistura(0.32f, 1.0f, f) * a);
   }
   sense_cor((GfxRect){ ox + 264, oy + 719, 1392, 1 }, 0, NV_C_GLASS_DIVIDER, a);
   TxtLinha l = txt_linha_corta(TXT_PAPEL_CAPTION, i18n("Teste local · 5 etapas · privado nesta TV"),
@@ -1947,7 +2003,8 @@ static void desenha_sintoma(float a) {
             i18n("Escolha o que mais parece. O Nuvio testa sozinho e diz o que achou."), a);
   for (i = 0; i < n; i++) {
     GfxRect r = it[i].r;
-    int id = it[i].id, f = foco == id;
+    int id = it[i].id;
+    float f = foco_item(id);
     const SintInfo *si = sint_info(id);
     if (id == B_BANNER) {
       char d[360], ha[40];
@@ -1956,15 +2013,15 @@ static void desenha_sintoma(float a) {
       else snprintf(d, sizeof d, "%s · %s", ha, falha.titulo);
       superficie(r, 28.0f, f, a, &p, &s);
       bola(r.x + 26.0f, r.y + 22.0f, 64.0f, "aj_triangle-alert", p, f, a);
-      txt_em(TXT_ILHA_NOME, i18n(FT_BANNER_FALHA), r.x + 116.0f, r.y + 18.0f, r.w - 220.0f, p.r, p.g, p.b, a);
-      txt_em(TXT_CAPTION, d, r.x + 116.0f, r.y + 58.0f, r.w - 220.0f, s.r, s.g, s.b, a);
+      txt_tinta(TXT_ILHA_NOME, i18n(FT_BANNER_FALHA), r.x + 116.0f, r.y + 18.0f, r.w - 220.0f, p, a);
+      txt_tinta(TXT_CAPTION, d, r.x + 116.0f, r.y + 58.0f, r.w - 220.0f, s, a);
       icone_t((GfxRect){ r.x + r.w - 28.0f - 26.0f, r.y + (r.h - 26.0f) * 0.5f, 26.0f, 26.0f }, "aj_chevron-right", s, a);
       alvo(r, id);
     } else if (si) {
       superficie(r, 24.0f, f, a, &p, &s);
       bola(r.x + 24.0f, r.y + (r.h - 56.0f) * 0.5f, 56.0f, si->icone, p, f, a);
-      txt_em(TXT_ILHA_NOME, i18n(si->tit), r.x + 100.0f, r.y + 20.0f, r.w - 124.0f, p.r, p.g, p.b, a);
-      txt_em(TXT_CAPTION, i18n(si->desc), r.x + 100.0f, r.y + 60.0f, r.w - 124.0f, s.r, s.g, s.b, a);
+      txt_tinta(TXT_ILHA_NOME, i18n(si->tit), r.x + 100.0f, r.y + 20.0f, r.w - 124.0f, p, a);
+      txt_tinta(TXT_CAPTION, i18n(si->desc), r.x + 100.0f, r.y + 60.0f, r.w - 124.0f, s, a);
       alvo(r, id);
     } else if (id == B_ENVIAR) chip(&it[i], id, i18n("Enviar um registro"), "aj_send", a);
     else if (id == B_LISTA) {
@@ -1983,25 +2040,23 @@ static void desenha_sintoma(float a) {
       float vw = voz_botao_largura();
       GfxRect rVoz = { r.x + r.w - 28.0f - vw, r.y + 28.0f, vw, BOTAO_H_SECUNDARIO };
       botao_pilula(rVoz, i18n(farolvozui_rotulo_botao()), farolvozui_icone_botao(),
-                   foco == B_ACHAR_VOZ ? 1.0f : 0.0f, 0, 0, a);
+                   foco_item(B_ACHAR_VOZ), 0, 0, a);
       alvo(rVoz, B_ACHAR_VOZ);
     }
     txt_em(TXT_ILHA_NOME, i18n(FT_ACHAR_O_QUE_VER), r.x + 28.0f, r.y + 104.0f, r.w - 56.0f, 243, 242, 239, a);
     for (k = 0; k < achar_n(); k++) {
       GfxRect c = { r.x + 28.0f, r.y + achar_y(k), r.w - 56.0f, 52.0f };
       int id = k < 4 ? B_ACHAR_0 + k : B_ACHAR_ESCOLHA;
-      int f = foco == id;
-      if (f) {
-        superficie(c, c.h * 0.5f, 1, a, &p, &s);
-      } else {
-        gfx_cor(c, 0.5f, 1, 1, 1, 0.06f * a);
-        p = (Tinta){ 243, 242, 239 };
-        s = (Tinta){ 186, 192, 204 };
-      }
-      txt_em(TXT_V2_26, i18n(k < 4 ? farolacha_rotulo(TIPO[k]) : FT_ESC_ABRIR), c.x + 22.0f, c.y + 10.0f,
-             c.w - 64.0f, p.r, p.g, p.b, a);
+      float f = foco_item(id), fr, fg, fb;
+      int pt = (int)(botao_cor_foco(&fr, &fg, &fb) * 255.0f + 0.5f);
+      p = tinta_mista((Tinta){ 243, 242, 239 }, (Tinta){ pt, pt, pt }, modal21_tinta(f));
+      s = tinta_mista((Tinta){ 186, 192, 204 }, (Tinta){ pt, pt, pt }, modal21_tinta(f));
+      if (f < 0.998f) gfx_cor(c, 0.5f, 1, 1, 1, 0.06f * (1.0f - f) * a);
+      if (f > 0.002f) { botao_luz(c, f, a); gfx_cor(c, 0.5f, fr, fg, fb, f * a); }
+      txt_tinta(TXT_V2_26, i18n(k < 4 ? farolacha_rotulo(TIPO[k]) : FT_ESC_ABRIR), c.x + 22.0f, c.y + 10.0f,
+                c.w - 64.0f, p, a);
       icone_t((GfxRect){ c.x + c.w - 38.0f, c.y + (c.h - 20.0f) * 0.5f, 20.0f, 20.0f },
-              "aj_chevron-right", f ? p : s, (f ? 0.95f : 0.65f) * a);
+              "aj_chevron-right", s, anim_mistura(0.65f, 0.95f, f) * a);
       alvo(c, id);
     } }
   txt_em(TXT_CAPTION, i18n("Nenhum teste muda seus Ajustes."), ox + 1800.0f - 560.0f, oy + 962.0f, 560.0f, 150, 156, 168, a);
@@ -2095,6 +2150,10 @@ static void desenha_testes(float a) {
                 ox + PAINEL_X, oy + PAINEL_Y + 48, PAINEL_W, NV_C_GLASS_FG, respiro() * a);
     return;
   }
+  // O painel do veredito acende sobre a espera, no mesmo relogio do T6.
+  if (transicao < 1.0f)
+    sense_texto(TXT_PAPEL_ROW, i18n(FT_SONDANDO), ox + PAINEL_X, oy + PAINEL_Y + 48, PAINEL_W, NV_C_GLASS_FG, (1.0f - transicao) * a);
+  a *= transicao;
   medir_painel();
   { float x = ox + PAINEL_X, y = oy + py, w = PAINEL_W, h = painel_h(), ar, ag, ab;
     GfxRect pr = { x, y, w, h };
@@ -2117,15 +2176,15 @@ static void desenha_testes(float a) {
     if (id == B_PRINC) {
       // A acao concreta: foco nasce nela (cheia no acento); sem foco, mantem
       // o anel no acento no modo solido (no vidro, botao_superficie ja poe).
-      botao_pilula(it[i].r, rotulo_acao(pPrim, pPrimF), icone_acao(pPrim, pPrimF), foco == id ? 1.0f : 0.0f, 1, 0, a);
-      if (foco != id && !ajustes_vidro()) {
+      botao_pilula(it[i].r, rotulo_acao(pPrim, pPrimF), icone_acao(pPrim, pPrimF), foco_item(id), 1, 0, a);
+      if (foco_item(id) < 0.998f && !ajustes_vidro()) {
         float ar, ag, ab;
         ajustes_acento(&ar, &ag, &ab);
-        gfx_anel(it[i].r, 0.5f, 2.0f, ar, ag, ab, a);
+        gfx_anel(it[i].r, 0.5f, 2.0f, ar, ag, ab, (1.0f - foco_item(id)) * a);
       }
       alvo(it[i].r, id);
     }
-    else if (id == B_SEC) { botao_pilula(it[i].r, rotulo_acao(pSec, pSecF), icone_acao(pSec, pSecF), foco == id ? 1.0f : 0.0f, 0, 0, a); alvo(it[i].r, id); }
+    else if (id == B_SEC) { botao_pilula(it[i].r, rotulo_acao(pSec, pSecF), icone_acao(pSec, pSecF), foco_item(id), 0, 0, a); alvo(it[i].r, id); }
     else if (id == B_ENVIAR) chip(&it[i], id, i18n("Enviar um registro"), "aj_send", a);
     else if (id == B_OUTRO) chip(&it[i], id, i18n("Testar outro problema"), NULL, a);
   }
@@ -2140,21 +2199,21 @@ static void rotulo_direita(const char *s, float x, float cy, float largura, unsi
 
 static void botao_resultado(Item item, const char *rotulo, const char *icone, int compacto, float a) {
   GfxRect r = item.r;
-  int f = item.id < 0 || item.id == foco;
+  float f = item.id < 0 ? 1.0f : foco_item(item.id);
   float cy = r.y + r.h * 0.5f, lado = compacto ? 16 : 20;
-  unsigned cor = f ? NV_C_GLASS_TINTA : compacto ? NV_C_GLASS_FG_66 : NV_C_GLASS_FG;
-  TxtEstilo estilo = compacto ? (f ? TXT_PAPEL_T16B : TXT_PAPEL_CAPTION)
-                             : (f ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L);
+  unsigned c0 = compacto ? NV_C_GLASS_FG_66 : NV_C_GLASS_FG;
+  TxtEstilo estilo = compacto ? (f > 0.5f ? TXT_PAPEL_T16B : TXT_PAPEL_CAPTION)
+                             : (f > 0.5f ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L);
   float espaco = icone ? lado + (compacto ? 7 : 10) : 0;
-  TxtLinha l = txt_linha_corta(estilo, rotulo, GFX_TOK_BYTES(cor), 255, r.w - espaco - 12);
+  TxtLinha l = txt_linha_corta(estilo, rotulo, 255, 255, 255, 255, r.w - espaco - 12);
   float x = r.x + (r.w - l.w - espaco) * 0.5f;
-  if (f) sense_cor(r, 0.5f, NV_C_OSK_FOCUS_PAPER, a);
+  if (f > 0.002f) sense_cor(r, 0.5f, NV_C_OSK_FOCUS_PAPER, f * a);
   if (icone) {
     GfxRect ic = { x, cy - lado * 0.5f, lado, lado };
-    if (!strcmp(icone, "parar")) gfx_anel((GfxRect){ x + 2, cy - 8, 16, 16 }, 0.15f, 2, GFX_TOK_RGB(cor), a);
-    else gfx_icone(ic, icone, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+    if (!strcmp(icone, "parar")) gfx_anel((GfxRect){ x + 2, cy - 8, 16, 16 }, 0.15f, 2, GFX_TOK_RGB(f > 0.5f ? NV_C_GLASS_TINTA : c0), a);
+    else icone_foco(ic, icone, c0, NV_C_GLASS_TINTA, f, a);
   }
-  txt_desenhar_alpha(l, x + espaco, cy - l.h * 0.5f, GFX_TOK_A(cor) * a);
+  texto_foco(estilo, rotulo, x + espaco, cy, r.w - espaco - 12, c0, NV_C_GLASS_TINTA, f, a);
   if (item.id >= 0) alvo(r, item.id);
 }
 
@@ -2177,7 +2236,7 @@ static void trilha_teste(GfxRect painel, float a) {
   if (!SENSE_TEM(gfx_mini_ativo) || !SENSE_TEM(gfx_mini_alvo) || !SENSE_TEM(gfx_mini_comecar) ||
       !SENSE_TEM(gfx_mini_terminar) || !SENSE_TEM(gfx_mini_desenhar) || !SENSE_TEM(gfx_mini_liberar)) return;
   if (!trilhaTeste.tex) {
-    if (!aberto || gfx_mini_ativo() || !gfx_mini_alvo(&trilhaTeste, 740, 285)) return;
+    if (desenhandoVelha || !aberto || gfx_mini_ativo() || !gfx_mini_alvo(&trilhaTeste, 740, 285)) return;
     gfx_mini_comecar(&trilhaTeste, 0, 0, 0.5f);
     for (int x = 44; x < 1444; x += 12)
       sense_cor((GfxRect){x - 2, 2, 4, 4}, 0.5f, NV_C_SENSE_BLUE, 0.60f);
@@ -2498,7 +2557,7 @@ static void desenha_envio(float a) {
     if (id == B_PRONTO || id == B_REPETIR) {
       int prim = envModo == M_FALHOU ? id == B_REPETIR : 1;
       const char *rot = id == B_REPETIR ? i18n("Tentar de novo") : (envModo == M_ENVIADO ? i18n("Pronto") : i18n("Voltar"));
-      botao_pilula(it[i].r, rot, id == B_REPETIR ? "aj_rotate-cw" : NULL, foco == id ? 1.0f : 0.0f, prim, 0, a);
+      botao_pilula(it[i].r, rot, id == B_REPETIR ? "aj_rotate-cw" : NULL, foco_item(id), prim, 0, a);
       alvo(it[i].r, id);
     }
   }
@@ -2514,18 +2573,19 @@ static void desenha_envio(float a) {
     if (envN == 0) txt_em(TXT_V2_26, i18n("Nenhum registro enviado ainda."), x + 22.0f, ly + 62.0f, 800.0f, 150, 156, 168, a);
     for (i = 0; i < n; i++) {
       GfxRect r = it[i].r;
-      int id = it[i].id, f = foco == id, k = id - B_LIN0;
+      int id = it[i].id, k = id - B_LIN0;
       Tinta p, s;
       char disp[16], ha[40], dir[96];
       if (id < B_LIN0 || k < 0 || k >= envN) continue;
-      superficie(r, 20.0f, f, a, &p, &s);
+      superficie(r, 20.0f, foco_item(id), a, &p, &s);
       if (!resolverregra_codigo_exibir(env[k].codigo, disp, sizeof disp)) snprintf(disp, sizeof disp, "%s", env[k].codigo);
       texto_ha((long)time(NULL) - env[k].quando, ha, sizeof ha);
       snprintf(dir, sizeof dir, "%s · %s", ha, i18n("apagar"));
-      txt_em(TXT_ILHA_NOME, disp, r.x + 22.0f, r.y + (r.h - 30.0f) * 0.5f, 260.0f, p.r, p.g, p.b, a);
-      txt_em(TXT_V2_26, sint_titulo(env[k].sintoma), r.x + 310.0f, r.y + (r.h - 30.0f) * 0.5f, r.w - 310.0f - 300.0f, s.r, s.g, s.b, a);
-      { TxtLinha l = txt_linha(TXT_CAPTION, dir, s.r, s.g, s.b, 255);
-        txt_desenhar_alpha(l, r.x + r.w - 22.0f - (float)l.w, r.y + (r.h - (float)l.h) * 0.5f, a); }
+      txt_tinta(TXT_ILHA_NOME, disp, r.x + 22.0f, r.y + (r.h - 30.0f) * 0.5f, 260.0f, p, a);
+      txt_tinta(TXT_V2_26, sint_titulo(env[k].sintoma), r.x + 310.0f, r.y + (r.h - 30.0f) * 0.5f, r.w - 310.0f - 300.0f, s, a);
+      { TxtLinha l = txt_linha(TXT_CAPTION, dir, 255, 255, 255, 255);
+        txt_desenhar_tom(l, r.x + r.w - 22.0f - (float)l.w, r.y + (r.h - (float)l.h) * 0.5f,
+                         s.r / 255.0f, s.g / 255.0f, s.b / 255.0f, a); }
       alvo(r, id);
     }
     if (envN > VISIVEIS) {
@@ -2542,6 +2602,25 @@ float resolver_escala(void) {
   float fit = fw < fh ? fw : fh;
   if (Q_W * ui <= NV_LAYOUT_REAL_W - 32.0f && Q_H * ui <= NV_LAYOUT_REAL_H - 32.0f) return ui;
   return fit < 1.0f ? fit : 1.0f;
+}
+
+static void desenhar_fase(float a, Uint32 agora) {
+  if (fase == RESOLVER_FASE_SINTOMA) desenha_sintoma(a);
+  else if (fase == RESOLVER_FASE_CADEIA || fase == RESOLVER_FASE_VEREDITO) {
+    if (soDiagnostico) desenha_resultado(a);
+    else desenha_testes(a);
+  }
+  else if (fase == RESOLVER_FASE_ACHAR) farolachaui_desenhar(ox, oy, a, agora);
+  else if (fase == RESOLVER_FASE_ESCOLHA) farolescolhaui_desenhar(ox, oy, a, agora);
+  else desenha_envio(a);
+}
+static void desenhar_velha(float a, Uint32 agora) {
+  Vista atual = { fase, foco, envModo, sint, maisOpcoes };
+  fase = velha.fase; foco = velha.foco; envModo = velha.envModo; sint = velha.sint; maisOpcoes = velha.mais;
+  desenhandoVelha = 1;
+  desenhar_fase(a, agora);
+  desenhandoVelha = 0;
+  fase = atual.fase; foco = atual.foco; envModo = atual.envModo; sint = atual.sint; maisOpcoes = atual.mais;
 }
 
 void resolver_desenhar(Uint32 agora) {
@@ -2562,14 +2641,12 @@ void resolver_desenhar(Uint32 agora) {
   int folhaVoz = farolvozui_ativo() && companionui_busca_folha &&
                  companionui_busca_folha() && companionui_busca_desenhar;
   if (farolvozui_ativo() && !folhaVoz) farolvozui_desenhar(ox, oy, a, agora);
-  else if (fase == RESOLVER_FASE_SINTOMA) desenha_sintoma(a);
-  else if (fase == RESOLVER_FASE_CADEIA || fase == RESOLVER_FASE_VEREDITO) {
-    if (soDiagnostico) desenha_resultado(a);
-    else desenha_testes(a);
+  else {
+    float sai = 0.0f, entra = 1.0f;
+    if (cenaT < 1.0f) modal21_troca(cenaT * MODAL21_TROCA_MS, &sai, &entra);
+    if (sai > 0.002f && cena_repete(velha.fase)) desenhar_velha(a * sai, agora);
+    desenhar_fase(a * entra, agora);
   }
-  else if (fase == RESOLVER_FASE_ACHAR) farolachaui_desenhar(ox, oy, a, agora);
-  else if (fase == RESOLVER_FASE_ESCOLHA) farolescolhaui_desenhar(ox, oy, a, agora);
-  else desenha_envio(a);
   if (folhaVoz) companionui_busca_desenhar(agora, a);
   gfx_escala_sair(escAnt);
 }

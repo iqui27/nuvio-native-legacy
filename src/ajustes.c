@@ -3,6 +3,8 @@
 // cancela. A lista mostra valor e chevron, a ficha explica alcance e padrao.
 // IDs, chaves persistidas e indices de valores continuam os legados.
 #include "ajustes.h"
+#include "relogiocap.h"
+#include "psestilos.h"
 #include "nv_tokens.h"
 #include "assperf.h"   // ass_novo_registrar: a chave do motor ASS mora aqui
 #include "assrender.h" // assrender_aplicar_invalidacao na troca do motor
@@ -45,6 +47,7 @@
 #include "iptvfontes.h"
 #include "perfisessao.h"
 #include "guia.h"
+#include "folhatv.h"
 #include "epg.h"
 #include "xtepg.h"
 #include "teclado.h"
@@ -185,6 +188,7 @@ static void navigationRange(float,float,float,float,float,float,PonteiroFn,Ponte
 #include "vertudo.h"
 #include "artereserva.h"
 #include "corviva.h"
+#include "compcofre.h"
 #include "fundo.h"
 #include "p2p.h"
 #include "curadoria.h"
@@ -1723,6 +1727,9 @@ static struct {
   char nome[96], servidor[256], usuario[96], senha[96], mac[32];
   char url[1100], epg[1100];
 } iptvForm;
+// O assistente da conta nova na folha da TV (ajustes_folha_contas.inc). `passo` 0 =
+// fechado; a pagina de tras nao muda enquanto ele esta aberto.
+static struct { int passo, foco, campo, mostra, modo, erro, errCampo; } afCt;
 static IptvConta iptvAlvo;
 static NvPerfilSessao iptvAlvoSessao;
 static int iptvTipoPagina;
@@ -1731,6 +1738,13 @@ static const char *V_IPTV_EXCLUIR[] = { "Cancelar", "Remover" };
 static const char *V_EPG_MEMORIA[] = { "Automático", "Pouca memória", "Grade completa" };
 static const char *V_GUIA_ORDEM[] = { "Categoria", "Conta" };
 static NvPerfilSessao iptvListaSessao;
+
+// Na TV todo teclado dos Ajustes nasce na folha (teclado_folha.inc), nao na modal central.
+static int triBladeLayout(void);
+static const char *afXtTitulo(int op), *afXtDica(int op);   // ajustes_folha_contas.inc
+static void ajTecladoFolha(void) { if (triBladeLayout()) teclado_apresentacao(TECLADO_FOLHA_TV); }
+#define teclado_abrir_com(...) (ajTecladoFolha(), teclado_abrir_com(__VA_ARGS__))
+static void ajPinDono(int indice);   // de quem e o PIN (ajustes_folha.inc)
 
 // Alfabetos da modal. Sao diferentes porque os campos sao diferentes: endereco
 // precisa de ponto, dois pontos e hifen; MAC so de hexadecimal e dois pontos, e
@@ -3030,6 +3044,7 @@ static void pstAtivar(int op);
 static void pstTesteRecolher(void);
 static const char *pstTexto(int op);
 static char dvrSmbTesteMsg[160];
+static int dvrSmbTesteOk;   // o ultimo teste passou
 static int ajDvrSmbInfo(char *host, size_t nhost, char *share, size_t nshare,
                         char *user, size_t nuser, int *temPass) {
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
@@ -3106,7 +3121,8 @@ static void dvrSmbAtivar(int op) {
     teclado_tipo(TECLADO_TIPO_SENHA);
     teclado_mascarar(1);
   } else if (op == AJ_DVR_SMB_TESTAR) {
-    if (!ajDvrSmbTestar(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg) && !dvrSmbTesteMsg[0])
+    dvrSmbTesteOk = ajDvrSmbTestar(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg) > 0;
+    if (!dvrSmbTesteOk && !dvrSmbTesteMsg[0])
       snprintf(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg, "%s", i18n("Falha ao testar conexão SMB"));
     uxNotificar(dvrSmbTesteMsg);
   }
@@ -3184,7 +3200,7 @@ static int valor[] = {
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
 // o valor for o aplicado. Mudado a mao depois, a ajuda diz que o Desfazer
 // tudo nao o reverte (a transacao ja recusa por conflito). Vale na sessao.
-static struct { int ativo, depois; time_t quando; } ajSenseMarca[AJ_N];
+static struct { int ativo, antes, depois; time_t quando; } ajSenseMarca[AJ_N];
 static int ajSenseMarcaValor(int op) {
   return op >= 0 && op < AJ_N && ajSenseMarca[op].ativo ? (valor[op] == ajSenseMarca[op].depois ? 1 : 2) : 0;
 }
@@ -3226,7 +3242,7 @@ static void ajIptvEspelhar(void) {
   IptvConta c;
   int existe=iptv_conta_selecionada(&c);
   valor[AJ_IPTV_CONTA]=iptv_conta_indice();
-  valor[AJ_IPTV_ATIVA]=(iptvForm.tipo && iptvForm.nova ? iptvForm.ativa : existe && c.ativa) ? 0 : 1;
+  valor[AJ_IPTV_ATIVA]=(iptvForm.tipo && iptvForm.nova && !afCt.passo ? iptvForm.ativa : existe && c.ativa) ? 0 : 1;
   if(existe) {
     if(c.tipo==IPTV_XTREAM)xtream_fonte_selecionar(c.id);
     else if(c.tipo==IPTV_M3U)m3u_fonte_selecionar(c.id);
@@ -3265,9 +3281,13 @@ static const char *ajIptvAdicionarNome(int tipo) {
   return tipo==IPTV_XTREAM?"Adicionar conta Xtream":tipo==IPTV_M3U?"Adicionar lista M3U":"Adicionar portal Stalker";
 }
 static void ajIptvNovaAbrir(int op);
+static int ajIptvAlvoAtual(void);
+static int ajIptvLinhaPropria(void);
 static void ajIptvSalvar(void);
 static void ajIptvVoltar(void);
-static void ajIptvLimparForm(void) { memset(&iptvForm,0,sizeof iptvForm); }
+static void ajIptvLimparForm(void) { memset(&iptvForm,0,sizeof iptvForm);memset(&afCt,0,sizeof afCt); }
+// O formulario que ocupa a PAGINA (o da folha da TV nao ocupa).
+static int ajIptvFormPagina(void) { return afCt.passo?0:iptvForm.tipo; }
 static int ajIptvMenu(int op) { return ajIptvGerenciador(op) || op==AJ_IPTV_ACOES || op==AJ_IPTV_EXCLUIR; }
 static int ajIptvCampoTipo(int op) {
   if(op==AJ_XTREAM_SERVIDOR || op==AJ_XTREAM_USUARIO || op==AJ_XTREAM_SENHA || op==AJ_XTREAM_CONTA)return IPTV_XTREAM;
@@ -3290,12 +3310,18 @@ static char *ajIptvRascunho(int op,size_t *n) {
   return NULL;
 }
 static int ajIptvLinhaVisivel(int op) {
-  if(ajIptvGerenciador(op))return !iptvForm.tipo;
+  if(ajIptvGerenciador(op))return !ajIptvFormPagina();
+  // A TV deitada mostra a pagina inteira das pranchas: a conta escolhida, o
+  // nome, o liga e desliga, os "Adicionar" e a remocao, alem dos gerenciadores.
+  if(triBladeLayout() && !ajIptvFormPagina()) {
+    if(op==AJ_IPTV_CONTA || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA || op==AJ_IPTV_REMOVER || op==AJ_IPTV_ACOES)return iptv_contas(NULL,0)>0;
+    if(ajIptvAdicionar(op))return 1;
+  }
   if(op==AJ_IPTV_ACOES || op==AJ_IPTV_EXCLUIR || ajIptvAdicionar(op) || op==AJ_IPTV_CONTA || op==AJ_IPTV_REMOVER)return 0;
-  if(op==AJ_IPTV_SALVAR)return iptvForm.tipo && iptvForm.nova;
-  if(op==AJ_IPTV_CANCELAR || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA)return iptvForm.tipo!=0;
+  if(op==AJ_IPTV_SALVAR)return ajIptvFormPagina() && iptvForm.nova;
+  if(op==AJ_IPTV_CANCELAR || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA)return ajIptvFormPagina()!=0;
   int tipo=ajIptvCampoTipo(op);
-  if(tipo)return iptvForm.tipo==tipo && (!iptvForm.nova || op!=AJ_XTREAM_CONTA);
+  if(tipo)return ajIptvFormPagina()==tipo && (!iptvForm.nova || op!=AJ_XTREAM_CONTA);
   /* A dock do Guia v5 fixa a prévia em tela cheia; a preferência antiga fica
    * só como valor append-only de migração e não aparece mais como atalho. */
   if(op==AJ_GUIA_PREVIA_GRANDE)return 0;
@@ -3307,7 +3333,7 @@ static int ajIptvLinhaVisivel(int op) {
      op==AJ_COR_GUIA_VERMELHA || op==AJ_COR_GUIA_VERDE || op==AJ_COR_GUIA_AMARELA || op==AJ_COR_GUIA_AZUL ||
      op==AJ_LIVETV_DIAG || op==AJ_LIVETV_RES || op==AJ_LIVETV_ESPERA ||
      op==AJ_LIVETV_FORMATO || op==AJ_LIVETV_MODO || op==AJ_LIVETV_PROXY || op==AJ_TIMESHIFT_LOCAL)
-    return !iptvForm.tipo;
+    return !ajIptvFormPagina();
   return 1;
 }
 static void previaAplicar(void);
@@ -3692,6 +3718,16 @@ static int guiaDoIndice;   // o guia foi aberto por um cartao da grade: Voltar v
 static int uxChipLinha[3];
 static int uxUltimoItem[AJ_MAX_SECOES];
 static int uxAbrirOp = -1, uxAbrirSubacao, uxPediuBusca, uxVeioBusca, uxRetornarOp = -1;
+// De que folha dos Ajustes a linha foi aberta (1 = Buscar, 2 = Diferentes): Voltar devolve a ela.
+static int uxBuscaLocal;
+static void uxVoltarBusca(void);
+static Folha ajFolha;   // a folha da TV (ajustes_folha.inc)
+static int afSujo = 1;
+static int ajFolhaAbrindo(void), afVinculoEvento(SDL_Keycode k, int erro), afBuscaTeclado(int r);
+static int triBladeLayout(void);
+static void afFilEvento(SDL_Keycode k), afAtualizar(float dt);
+static void afCtAbrir(int tipo), afCtEvento(SDL_Keycode k), afCtDigitado(void);
+static int afDepFoco;   // a dependencia: 0 = ver o ajuste, 1 = fechar
 enum { TRI_BUSCA_SUB_NADA, TRI_BUSCA_SUB_TESTE, TRI_BUSCA_SUB_SERVIDOR, TRI_BUSCA_SUB_EDITOR };
 static int triBuscaAuthOp = -1, triBuscaAuthSub = 0, triBuscaAuthFoco = 0;
 static int triSheetModo = 0, triSheetOp = -1, triSheetFoco = 0;
@@ -3749,7 +3785,7 @@ void ajustes_abrir_opcao_acao(int op, int subacao) {
   else if (op == AJ_EM_SAIR || op == AJ_EM_SERVIDOR) { if (op == AJ_EM_SAIR) subacao = 2; op = AJ_EM_ENTRAR; }
   else if (op == AJ_PX_SAIR || op == AJ_PX_SERVIDOR) { if (op == AJ_PX_SAIR) subacao = 2; op = AJ_PX_ENTRAR; }
   if (op < 0 || op >= AJ_N || !ajOpcaoDisponivel(op) || foraDestaPlataforma(op)) return;
-  uxAbrirOp = op; uxAbrirSubacao = subacao; uxVeioBusca = 1;
+  uxAbrirOp = op; uxAbrirSubacao = subacao; uxVeioBusca = 1; uxBuscaLocal = 0;
 }
 void ajustes_abrir_opcao(int op) { ajustes_abrir_opcao_acao(op, 0); }
 void ajustes_abrir_no_simkl(void) { ajustes_abrir_opcao(AJ_SIMKL); }
@@ -4380,9 +4416,9 @@ static int ajOpcaoDisponivel(int op) {
   if(op==AJ_XTREAM_SERVIDOR || op==AJ_XTREAM_USUARIO || op==AJ_XTREAM_SENHA || op==AJ_XTREAM_CONTA)tipo=IPTV_XTREAM;
   if(op==AJ_M3U_URL || op==AJ_M3U_EPG)tipo=IPTV_M3U;
   if(op==AJ_STALKER_PORTAL || op==AJ_STALKER_MAC)tipo=IPTV_STALKER;
-  if(tipo)return iptvForm.tipo && iptvForm.nova ? iptvForm.tipo==tipo : iptv_conta_selecionada(&c) && c.tipo==tipo;
+  if(tipo)return ajIptvFormPagina() && iptvForm.nova ? iptvForm.tipo==tipo : iptv_conta_selecionada(&c) && c.tipo==tipo;
   if(op==AJ_XTREAM_LIMPAR || op==AJ_M3U_LIMPAR || op==AJ_STALKER_LIMPAR)return 0;
-  if(op==AJ_IPTV_CONTA || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA || op==AJ_IPTV_REMOVER)return (iptvForm.tipo && iptvForm.nova) || iptv_contas(NULL,0)>0;
+  if(op==AJ_IPTV_CONTA || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA || op==AJ_IPTV_REMOVER)return (ajIptvFormPagina() && iptvForm.nova) || iptv_contas(NULL,0)>0;
   if(ajIptvAdicionar(op))return iptv_contas(NULL,0)<IPTV_MAX_CONTAS;
   if(ajIptvGerenciador(op))return 1;
   if(op==AJ_IPTV_ORDEM)return iptv_contas(NULL,0)>0;
@@ -6459,6 +6495,13 @@ static void debFolhaExecutar(int item) {
     celb_fechar_dono(CELB_ADDON);
     stCampo = debFolhaOp;
     teclado_contexto(debOpNome(debFolhaOp));
+    if (triBladeLayout()) {   // I-43: mascarada, e a do Real-Debrid so tem maiusculas
+      char d[300];
+      snprintf(d, sizeof d, "%s %s", i18n("A chave fica só nesta TV."), i18n(debOpUrlDica(debFolhaOp)));
+      teclado_abrir_com(debQrTitulo(debFolhaOp), d, 199, DEB_ALFA, NULL);
+      teclado_tipo(TECLADO_TIPO_SENHA);
+      if (debFolhaOp == AJ_DEBRID_RD) teclado_comecar_maiusculas();
+    } else
     teclado_abrir_com(debQrTitulo(debFolhaOp), debOpUrlDica(debFolhaOp), 199, DEB_ALFA, NULL);
     return;
   }
@@ -7094,15 +7137,8 @@ void ajustes_dir(const char *dir) {
   // todo mundo, uma vez. O dono decidiu: quem tinha Listras ou Arte do perfil
   // de antes nunca veria a tela nova. Quem trocar depois, fica. Em GPU fraca
   // perfilsel.c ainda desenha Luz no lugar.
-  { char *m = dados_ler("perfilfundo-20.txt");
-    if (m) free(m);
-    else {
-      if (valor[AJ_PS_FUNDO] != 0)
-        printf("[ajustes] fundo da escolha de perfil -> Filmes (migracao unica da 2.0)\n");
-      valor[AJ_PS_FUNDO] = 0;
-      dados_gravar("perfilfundo-20.txt", "1\n");
-      gravar();
-    } }
+  // 2.1: aposentada a migracao acima. Conservar a escolha explicita inclusive
+  // na primeira leitura do arquivo depois de instalar ou restaurar o app.
   // MIGRACAO UNICA (2.0): a aparencia de quem ja tinha o app vira a de fabrica
   // da 2.0 — Da arte (era Imersiva ate o dono trocar, 05/10), Cor da logo ligada, fundo Frost e interface de vidro
   // desligada. Decisao do dono (05/10/2026): "para novos e antigos usuarios".
@@ -9075,7 +9111,15 @@ static int foraDestaPlataforma(int op) {
 #if !defined(NV_WEBOS) || !defined(NV_DV7_CONVERSION) || !defined(NV_MP4_BD_TEST) || defined(NV_TPK) || defined(NV_ANDROID)
   if (op == AJ_MP4_BD_TEST) return 1;
 #endif
-#if defined(NV_TPK) || defined(NV_ANDROID) || defined(__EMSCRIPTEN__)
+  // Audio from another version: neither player reads the audio alone from a
+  // file, and only the LG/Samsung servers follow another cut while it plays.
+#if defined(NV_TPK) || defined(NV_ANDROID)
+  if (op == AJ_EXT_AUDIO_MODO) return 1;
+#endif
+#ifdef NV_ANDROID
+  if (op == AJ_EXT_AUDIO_SEGUIR || op == AJ_EXT_AUDIO_AVISO) return 1;
+#endif
+#ifdef __EMSCRIPTEN__
   if ((op >= AJ_EXT_AUDIO && op <= AJ_EXT_AUDIO_AUTO) || op == AJ_EXT_AUDIO_COPIAS || op == AJ_EXT_AUDIO_ORDEM) return 1;
 #endif
   // Legacy depth keys remain positional, but only switch/intensity are shown.
@@ -9174,6 +9218,19 @@ static void conferirPadroes(void) {
 }
 
 static void ajMovReiniciar(void);
+// Leva a linha `op` a vista (busca, atalhos, folhas): autorizacao, foco e a subacao pedida.
+static void ajAbrirPedido(int op, int sub) {
+  if (pfBloqueado()) { focarOpcao(op); return; }
+  if ((uxAvancada(op) && !lig(AJ_AVANCADAS)) || uxDepOculta(op)) { triAbrirBuscaAutorizacao(op, sub); return; }
+  focarOpcao(op);
+  if (sub == 1 && debIdx(op) >= 0) {
+    if (debrid_origem(DEB_SERV[debIdx(op)]) > 0) adTesteIniciar(debServicoDeOp(op));
+    else addonguia_abrir(AG_CONECTAR, 0, NULL);
+  } else if (sub == 2 && (op == AJ_JF_ENTRAR || op == AJ_EM_ENTRAR || op == AJ_PX_ENTRAR)) {
+    int con = op == AJ_JF_ENTRAR ? jellyfin_conectado() : op == AJ_EM_ENTRAR ? emby_conectado() : plex_conectado();
+    if (con) { triSheetModo = 3; triSheetOp = op; triSheetFoco = 0; }
+  }
+}
 int ajustes_iniciar(void) {
   ajEpgMemoriaAplicar();
   pediuRelogio = 0;
@@ -9254,21 +9311,7 @@ int ajustes_iniciar(void) {
   { int openOp = uxAbrirOp, openSub = uxAbrirSubacao;
     uxAbrirOp = -1; uxAbrirSubacao = 0;
     uxCancelar(); uxAviso[0] = 0; uxRetornarOp = -1;
-    if (openOp >= 0 && pfBloqueado()) focarOpcao(openOp);
-    else if (openOp >= 0) {
-      if ((uxAvancada(openOp) && !lig(AJ_AVANCADAS)) || uxDepOculta(openOp))
-        triAbrirBuscaAutorizacao(openOp, openSub);
-      else {
-        focarOpcao(openOp);
-        if (openSub == 1 && debIdx(openOp) >= 0) {
-          if (debrid_origem(DEB_SERV[debIdx(openOp)]) > 0) adTesteIniciar(debServicoDeOp(openOp));
-          else addonguia_abrir(AG_CONECTAR, 0, NULL);
-        } else if (openSub == 2 && (openOp == AJ_JF_ENTRAR || openOp == AJ_EM_ENTRAR || openOp == AJ_PX_ENTRAR)) {
-          int con = openOp == AJ_JF_ENTRAR ? jellyfin_conectado() : openOp == AJ_EM_ENTRAR ? emby_conectado() : plex_conectado();
-          if (con) { triSheetModo = 3; triSheetOp = openOp; triSheetFoco = 0; }
-        }
-      }
-    }
+    if (openOp >= 0) ajAbrirPedido(openOp, openSub);
   }
   if (uxVoltarOp >= 0) { int op = uxVoltarOp; uxAbrirSubacao = 0; uxVoltarOp = -1; focarOpcao(op); }
   filAberta = 0; filFoco = 0; filCampo = 0; filPegou = 0; filTopo = 0;
@@ -9284,6 +9327,7 @@ int ajustes_iniciar(void) {
   return 1;
 }
 static int fileirasBusca;  // network cycle owed; run once when Settings closes
+static void pgLiberar(void);
 void ajustes_encerrar(void) {
   debFolhaFechar();
 #ifndef NV_ANDROID
@@ -9298,13 +9342,16 @@ void ajustes_encerrar(void) {
   if (fileirasBusca) { fileirasBusca = 0; desc_repetir(); }
   ajSeekrAtivarDepois = 0; ajSeekrAtivarPerfil = -1;
   pediuRelogio = 0; faRetornarFolha = 0; pfSaida(); uxCancelar(); uxRetornarOp = -1; guiaFechar(); ajlog_vazar_tudo();
+  pgLiberar();
 }
 void ajustes_suspender(void){
   if(sessao_logada())sync_iniciar();
   ajIptvLimparForm();byokEditorFechar();teclado_esquecer();pfSaida();
 }
 void ajustes_retomar(void){sair=0;sairArmado=0;screenReveal=0;screenRoute=-1;pediuRelogio=0;}
-int ajustes_quer_sair(void) { return sair && screenReveal<.002f; }
+int ajustes_quer_sair(void) {
+  return sair;
+}
 int ajustes_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 
 // Valor das linhas so de leitura. O espaco em disco NAO e um numero inventado:
@@ -10237,7 +10284,8 @@ static int visivelSemMaisDep(int i, int depAlternavel) {
     if (op == AJ_BUSCA_CINEMETA && valor[op] == 0 && !cinemetaInstalado()) return 0;
     if (op == AJ_DIARIO_NUVEM && !diarionuvem_disponivel()) return 0;
     if (op == AJ_AMPLIACAO_NITIDEZ && valor[AJ_AMPLIACAO_ALGO] != 2 && valor[AJ_AMPLIACAO_ALGO] != 3) return 0;
-    if (uxDepOculta(op) && (!depAlternavel || uxDepOcultaDura(op))) return 0;
+    if (uxDepOculta(op) && !(op == AJ_VIDRO_CONTORNO && triBladeLayout()) &&   // na TV fica, indisponivel (lRxKt)
+        (!depAlternavel || uxDepOcultaDura(op))) return 0;
   }
   // A linha "Mais opcoes" some com a pilula Avancadas ligada (ja esta tudo a
   // vista): sem ela e a porta das avancadas da categoria (maisAberto).
@@ -10518,9 +10566,11 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_STALKER_PORTAL: return "Os canais do portal entram no Guia de TV, junto com os dos addons. Endereço sem http:// e sem barra no fim: meu-portal.exemplo.tv:8080";
     case AJ_STALKER_MAC: return "O MAC que o provedor cadastrou para você. É credencial: vale como senha, e só aparece nesta tela mascarado.";
     case AJ_STALKER_LIMPAR: return "Apaga o portal e o MAC deste perfil, e os canais dele somem do Guia. Sair da conta também apaga.";
+    case AJ_IPTV_LISTA_XTREAM: case AJ_IPTV_LISTA_M3U: case AJ_IPTV_LISTA_STALKER: case AJ_IPTV_ORDEM: case AJ_IPTV_ACOES:
     case AJ_IPTV_CONTA: case AJ_IPTV_ADD_XTREAM: case AJ_IPTV_ADD_M3U: case AJ_IPTV_ADD_STALKER: case AJ_IPTV_ATIVA:
       return "O Guia de TV reúne todas as contas ativadas deste perfil.";
     case AJ_IPTV_NOME: return "Nome da conta";
+    case AJ_IPTV_EXCLUIR:
     case AJ_IPTV_REMOVER: return "Apaga apenas a conta selecionada e seus canais.";
     case AJ_GUIA_FONTE: return "Fontes exibidas no Guia de TV.";
     case AJ_GUIA_RECARREGAR: return "Mantém os canais disponíveis durante a atualização.";
@@ -12731,6 +12781,7 @@ static void kidPedirPin(void) {
   teclado_abrir_com("PIN do perfil", "Digite o PIN para mudar a marca de perfil infantil.", 8, "0123456789", NULL);
   teclado_tipo(TECLADO_TIPO_SENHA);
   teclado_mascarar(1);
+  ajPinDono(kidIdx);
   stCampo = AJ_PERFIL_INFANTIL;
 }
 static int kidMudar(int ligado) {
@@ -13095,6 +13146,7 @@ static void triSrvTestarConexao(int op) {
 static void triAbrirAcaoCurta(int op) {
   int di = debIdx(op);
   if (di >= 0) {
+    if (triBladeLayout()) { pgDebAbrir(op); return; }   // TV: chave, teste e QR no inspetor
     if (debrid_origem(DEB_SERV[di]) == 0) addonguia_abrir(AG_CONECTAR, 0, NULL);
     else { triSheetModo = 1; triSheetOp = op; triSheetFoco = 0; }
     return;
@@ -13170,7 +13222,7 @@ static int triBuscaAuthEvento(SDL_Keycode k) {
   if (triBuscaAuthOp < 0) return 0;
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
     triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0;
-    uxVeioBusca = 0; uxPediuBusca = 2;
+    uxVoltarBusca();
     return 1;
   }
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
@@ -13180,7 +13232,7 @@ static int triBuscaAuthEvento(SDL_Keycode k) {
   if (k == SDLK_UP || k == SDLK_DOWN) return 1;
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
     if (triBuscaAuthFoco == 0) triBuscaAutorizarExecutar();
-    else { triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0; uxVeioBusca = 0; uxPediuBusca = 2; }
+    else { triBuscaAuthOp = -1; triBuscaAuthSub = 0; triBuscaAuthFoco = 0; uxVoltarBusca(); }
     return 1;
   }
   return 1;
@@ -13236,6 +13288,11 @@ static void eventoTela(const SDL_Event *e);
 static int ajModalAberto(void);
 void ajustes_evento(const SDL_Event *e) {
   pediuRelogio = 0;
+  if (e->type == SDL_KEYDOWN) {
+    afSujo = 1;
+    if (ajFolhaAbrindo() && uxOk(e->key.keysym.sym)) return;   // a folha ainda sai do relogio
+  }
+  if (pgTeclaReter(e)) return;   // a tela ainda entra: a tecla espera a lista
   if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER)) {
     if (triSegConsumirUp) { triSegConsumirUp = 0; return; }
     if (triSegDesde) {
@@ -13257,7 +13314,7 @@ void ajustes_evento(const SDL_Event *e) {
     if (triSegDesde && !isOk) triSegCancelar();
     if (isOk && e->key.repeat && triSegDesde) return;
     if (isOk && !e->key.repeat && !guiaAberto && !tourAberto && !apoioAberto && !teclado_aberto() &&
-        !pfTela && !riscoFolha && !hcAberta && !frAberta && !filAberta && !uxEditor &&
+        !pfTela && !afCt.passo && !riscoFolha && !hcAberta && !frAberta && !filAberta && !uxEditor &&
         !debFolhaOp &&
         !triSheetModo && triBuscaAuthOp < 0 && !triUtil && !focoIndice && triIlha == TRI_LISTA &&
         focoOp >= 0 && triSegElegivel(focoOp)) {
@@ -13321,6 +13378,12 @@ static void eventoTela(const SDL_Event *e) {
     int smkAtivo = (sa == SMK_PEDINDO || sa == SMK_AGUARDANDO || sa == SMK_ERRO);
     DisEstado da = discord_estado();
     int disAtivo = (da == DIS_PEDINDO || da == DIS_AGUARDANDO || da == DIS_ERRO);
+    if (triBladeLayout() && (traAtivo || smkAtivo || disAtivo || srvVinculoAtivo())) {
+      int erro = traAtivo ? ta == TRA_ERRO : smkAtivo ? sa == SMK_ERRO : disAtivo && da == DIS_ERRO, r = afVinculoEvento(k, erro);
+      if (r < 0) { if (traAtivo) traktauth_cancelar(); else if (smkAtivo) simklauth_cancelar(); else if (disAtivo) discord_cancelar(); else { jellyfin_cancelar_entrada(); plex_cancelar_entrada(); } }
+      else if (r > 0) { if (traAtivo) traktauth_comecar(); else if (smkAtivo) simklauth_comecar(); else discord_comecar(); }
+      return;
+    }
     if (!traAtivo && !smkAtivo && !disAtivo && srvVinculoAtivo()) {
       // Voltar cancela o login do servidor; o resto da tela espera.
       if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
@@ -13346,13 +13409,14 @@ static void eventoTela(const SDL_Event *e) {
     } }
   // A folha de aviso de memoria (mais fileiras/itens) e modal e vem antes de tudo.
   if (pfTela) { pfEvento(k); return; }
+  if (afCt.passo) { afCtEvento(k); return; }
   if (riscoFolha) { riscoFolhaEvento(k); return; }
   if (hcAberta) { hcEvento(k); return; }
   if (capFolha) { capFolhaEvento(k); return; }
   if (frAberta) { frEvento(k); return; }
-  if (debFolhaOp) { debFolhaEvento(k); return; }
+  if (debFolhaOp) { if (triBladeLayout()) pgDebEvento(k); else debFolhaEvento(k); return; }
   // A folha de fileiras e modal, como a do vinculo acima.
-  if (filAberta) { eventoFileiras(k); return; }
+  if (filAberta) { if (triBladeLayout()) afFilEvento(k); else eventoFileiras(k); return; }
   if (triBuscaAuthEvento(k)) return;
   if (triSheetEvento(k)) return;
   if (uxEvento(k)) return;
@@ -13444,7 +13508,7 @@ static void eventoTela(const SDL_Event *e) {
       frAbrir(focoOp == AJ_FONTE_PLUGINS_PERM); return;
     }
     if (focoOp == AJ_FONTE_REGEX_PADRAO) { frRegexAbrir(); return; }
-    if (focoOp == AJ_DIAGNOSTICO) { pediuDiagnostico = 1; return; }
+    if (focoOp == AJ_DIAGNOSTICO) { if (triBladeLayout()) pgDiagAbrir(); else pediuDiagnostico = 1; return; }
     if (focoOp == AJ_LEG1_RESTAURAR || focoOp == AJ_LEG2_RESTAURAR) {
       int ok;
       if (focoOp == AJ_LEG1_RESTAURAR) {
@@ -13478,6 +13542,8 @@ static void eventoTela(const SDL_Event *e) {
                         iptvForm.nova ? (!mac?iptvForm.servidor:NULL) : (!mac && stalker_configurado()) ? stalker_portal_curto() : NULL);
       return;
     }
+    // Na TV deitada a remocao confirma no editor do inspetor ("Remover a conta X?").
+    if(focoOp==AJ_IPTV_REMOVER && triBladeLayout()) { if(ajIptvAlvoAtual())uxAbrirEditor(AJ_IPTV_EXCLUIR);return; }
     // O primeiro OK so arma (ver pedeConfirmacao); o segundo age.
     if (pedeConfirmacao(focoOp) && sairArmado != focoOp) { sairArmado = focoOp; return; }
     sairArmado = 0;
@@ -13514,8 +13580,7 @@ static void eventoTela(const SDL_Event *e) {
       // Servidor e usuario voltam para o campo (corrigir uma letra nao pode
       // obrigar a redigitar tudo no D-pad); a senha nao — a modal fica na
       // tela e a tela vira foto.
-      teclado_abrir_com(srv ? "Servidor Xtream" : sen ? "Senha Xtream" : "Usuário Xtream",
-                        srv ? "Endereço e porta, sem http://" : sen ? "Como o provedor mandou" : "Como o provedor mandou",
+      teclado_abrir_com(afXtTitulo(focoOp), afXtDica(focoOp),
                         srv ? 64 : 48,
                         srv ? ST_ALFA_PORTAL : XT_ALFA_CONTA,
                         iptvForm.nova ? (srv?iptvForm.servidor:!sen?iptvForm.usuario:NULL) : srv ? (strcmp(xtream_servidor_curto(), "-") ? xtream_servidor_curto() : NULL)
@@ -13684,10 +13749,11 @@ static void eventoTela(const SDL_Event *e) {
     if (focoOp >= AJ_POSTER_INST && focoOp <= AJ_POSTER_TESTAR) { pstAtivar(focoOp); return; }
     if (focoOp >= AJ_DVR_SMB_HOST && focoOp <= AJ_DVR_SMB_TESTAR) { dvrSmbAtivar(focoOp); return; }
     if (debIdx(focoOp) >= 0) {
-      debFolhaAbrir(focoOp);
+      if (triBladeLayout()) pgDebAbrir(focoOp); else debFolhaAbrir(focoOp);
       return;
     }
     if (debTesteServico(focoOp) >= 0) { adTesteIniciar(debTesteServico(focoOp)); return; }
+    if (triBladeLayout() && (focoOp == AJ_TRAKT || focoOp == AJ_SIMKL) && pgVincConectado(focoOp)) { pgVinc = focoOp; pgVincFoco = 0; return; }
     if (focoOp == AJ_TRAKT) {
       if (traktauth_estado() == TRA_LIGADO || (traktauth_estado() == TRA_PARADO && trakt_ativo())) { traktauth_desconectar(); desc_repetir(); }
       else traktauth_comecar();
@@ -13806,12 +13872,23 @@ void ajustes_atualizar(float dt, Uint32 agora) {
   if (debFolhaOp && !nv_perfil_sessao_atual(debFolhaSessao)) debFolhaFechar();
   ajLegendaEspelhar(); ajIptvEspelhar();
   AJ_ESCALA_INI();
-  int route=tourAberto+frAberta*8+(ffCategoria+2)*128;   // 2.1: ilhas, editor e rotas animam por conta propria
+  // 2.1: ilhas, editor e rotas animam por conta propria; na TV, tambem o tour e as folhas (zerar aqui apagava a tela inteira num quadro).
+  int route=triBladeLayout()?0:tourAberto+frAberta*8+(ffCategoria+2)*128;
   if(screenRoute!=route){screenRoute=route;screenReveal=0;}
   screenReveal=ajustes_animacoes_reduzidas()?!sair:anim_mola(screenReveal,!sair,dt,NV_MOLA_TELA);
   guiaAtualizar(dt);
   tourAtualizar(dt);
   ffAtualizar(dt);
+  // P-19 (sGVST): na TV o PIN criado e dito pela pilula do relogio, sem o ponto final.
+  if (uxAviso[0] && layout_tv_ativo() && !telefoneui_ativo() && !strcmp(uxAviso, "PIN do perfil criado.")) {
+    char dito[160];
+    snprintf(dito, sizeof dito, "%s", i18n(uxAviso));
+    size_t n = strlen(dito);
+    if (n && dito[n - 1] == '.') dito[n - 1] = 0;
+    ilha_avisar_ex(&(IlhaAvisoEx){ .chave = "ajustes-pin", .tipo = ILHA_OK, .icone = "aj_check",
+                                   .texto = dito, .ms = 4500u, .comHora = 1 });
+    uxAviso[0] = 0;
+  }
   if (uxAviso[0] && SDL_TICKS_PASSED(agora, uxAvisoAte)) uxAviso[0] = 0;
   montarTela();
   valor[AJ_PERFIL_PESQ] = recomenda_pesquisavel() ? 0 : 1;   // V_LIGA: 0 = Ligado
@@ -13919,6 +13996,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       r=TECLADO_NADA;
     }
     if(ajPenPinAsk && r==TECLADO_CANCELOU)ajPenPinAsk=ajPenPinRepeat=0;
+    if (afBuscaTeclado(r)) r = TECLADO_NADA;
     if(ajPenSaveKeyboard && r!=TECLADO_NADA) {
       if(r==TECLADO_PRONTO && !pfBloqueado() && ajPenSaveProfile==perfis_ativo())uxNotificar(ajPenSavedSave(teclado_texto())?"Preset salvo.":"Não foi possível salvar. O valor anterior foi mantido.");
       ajPenSaveKeyboard=0;teclado_esquecer();r=TECLADO_NADA;
@@ -13937,7 +14015,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       if(rascunho) {
         if(nv_perfil_sessao_atual(iptvForm.sessao))snprintf(rascunho,cap,"%s",teclado_texto());
         iptvForm.entradaInicial=0;
-        teclado_esquecer();
+        teclado_esquecer();afCtDigitado();
       }
       else if(stCampo==AJ_IPTV_NOME) {
         int ok=iptv_conta_renomear(teclado_texto());ajIptvEspelhar();if(ok)guia_reordenar();
@@ -13946,10 +14024,10 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       else if (stCampo == AJ_STALKER_MAC) stalker_definir_mac(teclado_texto());
       else if (stCampo == AJ_M3U_URL || stCampo == AJ_M3U_EPG) {
         int ok = stCampo == AJ_M3U_URL ? m3u_definir_lista(teclado_texto()) : m3u_definir_epg(teclado_texto());
-        if (ok) { guia_recarregar(1); if (teclado_texto()[0]) registro_aviso_legal(); }
+        if (ok) { guia_recarregar(1); if (teclado_texto()[0]) registro_aviso_legal_conta(NULL); }
         uxNotificar(ok ? "Ajuste salvo nesta TV." : "endereço inválido");
       }
-      else if (stCampo == AJ_XTREAM_SERVIDOR) { xtream_definir_servidor(teclado_texto()); if (teclado_texto()[0]) registro_aviso_legal(); }
+      else if (stCampo == AJ_XTREAM_SERVIDOR) { xtream_definir_servidor(teclado_texto()); if (teclado_texto()[0]) registro_aviso_legal_conta(NULL); }
       else if (stCampo == AJ_XTREAM_USUARIO)  xtream_definir_usuario(teclado_texto());
       else if (stCampo == AJ_XTREAM_SENHA)    xtream_definir_senha(teclado_texto());
       else if (stCampo == AJ_PERFIL_INFANTIL) { kidDigitado(teclado_texto()); teclado_esquecer(); }
@@ -14071,7 +14149,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
         uxNotificar(ok ? "Ajuste salvo nesta TV." : "Não foi possível agora. Tente novamente.");
       }
       else if (debIdx(stCampo) >= 0)          debDefinir(stCampo, teclado_texto());
-      else if (stCampo != AJ_JF_ENTRAR && stCampo != AJ_EM_ENTRAR) { stalker_definir_portal(teclado_texto()); if (teclado_texto()[0]) registro_aviso_legal(); }
+      else if (stCampo != AJ_JF_ENTRAR && stCampo != AJ_EM_ENTRAR) { stalker_definir_portal(teclado_texto()); if (teclado_texto()[0]) registro_aviso_legal_conta(NULL); }
       if(!rascunho && (stCampo==AJ_STALKER_PORTAL || stCampo==AJ_STALKER_MAC ||
          stCampo==AJ_XTREAM_SERVIDOR || stCampo==AJ_XTREAM_USUARIO || stCampo==AJ_XTREAM_SENHA))
         guia_recarregar(1);
@@ -14156,6 +14234,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
                                   ajustes_animacoes_reduzidas());
   triAtualizar(dt);
   AJ_ESCALA_FIM();
+  pgEntregar();
 }
 
 // Leva a escolha da linha para linguas.c. "Da conta" (indice 0) manda string
@@ -14291,7 +14370,11 @@ static const char *textoValor(int op) {
     int v = valor[op];
     return v > 0 && v <= selospacote_n() ? selospacote_nome(v - 1) : "Do Nuvio";
   }
-  if (op == AJ_URL_LISTA) return urlNomeValor(valor[op]);
+  if (op == AJ_URL_LISTA) {
+    // Sem escolha feita, "Nenhuma" parecia lista apagada: mostra quantas ha.
+    if (valor[op] < 1 && urlN > 0) { snprintf(buf, sizeof buf, "%d", urlN); return buf; }
+    return urlNomeValor(valor[op]);
+  }
   if (op == AJ_VIDRO && ajVidroTvModo()) return valor[op] == 1 ? "Sólido" : "Automática";
   if (op == AJ_FUNDO && layout_tv_ativo()) {
     int v = valor[op];
@@ -14851,9 +14934,16 @@ static AjPreview familiaPreviaOpcao(int op) {
   }
 }
 
+// A folha da TV: declarada antes de quem desenha as modais (ajustes_folha.inc).
+static void ajFolhaPergunta(int alerta, const char *pergunta, const char *texto, const char *de, const char *para,
+                            const char *sim, const char *nao, int focoSim, PonteiroFn focar);
+static void ajFolhaVinculo(const char *serv, const char *cod, const char *url, const char *falha, int espera);
+static int ajFolhaVisivel(void);
+static void ajFolhaAviso(const char *t);
 #include "ajustes_ux_desenho.inc"
 #include "ajustes_ux_perfil_desenho.inc"
 #include "ajustes_tri_desenho.inc"
+#include "ajustes_folha.inc"
 
 static void byokQrLimpar(void) {
   qrVinDe[0] = 0;
@@ -14990,12 +15080,13 @@ static void byokEditorEvento(const SDL_Event *e) {
 
 static void byokEditorDesenhar(void) {
   int qrOk = (celular_segredo_disponivel && celular_segredo_disponivel()) ? 1 : 0;
-  float pad = 32.0f;
-  int retrato = ajRetrato();
+  // I09 (JbHzy): Pergunta de 840, margem de 48, acoes 40 abaixo do texto.
+  int retrato = ajRetrato(), tv = layout_tv_ativo() && !retrato;
+  float pad = tv ? MODAL21_PERGUNTA_PAD : 32.0f;
   float w = retrato ? (NV_VTELA_W - 80.0f) : MODAL21_PERGUNTA_W;
   const char *r0 = i18n(FT_SENSE_BYOK_TECLADO);
-  const char *r1 = i18n("Enviar pelo celular");
-  const char *r2 = i18n("Obter uma chave");
+  const char *r1 = tv ? i18n("Enviar do celular") : i18n("Enviar pelo celular");
+  const char *r2 = tv ? i18n("Obter chave") : i18n("Obter uma chave");
   float natW[3] = {
     modal21_botao_largura(r0, NULL),
     modal21_botao_largura(r1, NULL),
@@ -15008,6 +15099,7 @@ static void byokEditorDesenhar(void) {
                   : modoBotoes == 2 ? (MODAL21_BOTAO_H + MODAL21_BOTAO_GAP) : 0.0f;
   float h = byokEditorQrAtivo ? 488.0f : (byokEditorMsg[0] ? 284.0f : 244.0f);
   if (retrato && byokEditorQrAtivo) h = 580.0f;
+  if (tv) h = 285.0f + (byokEditorQrAtivo ? 242.0f : 0.0f) + (byokEditorMsg[0] ? 41.0f : 0.0f);
   h += extraBtnH;
   if (byokEditorFoco == 1 && !qrOk) byokEditorFoco = 0;
   GfxRect m = { (NV_VTELA_W - w) * 0.5f, (NV_VTELA_H - h) * 0.5f, w, h };
@@ -15016,19 +15108,19 @@ static void byokEditorDesenhar(void) {
 #ifdef NV_TOUCH_UI
   ajToqueCamada();
 #endif
-  modal21_desenhar_fundo((GfxRect){ 0.0f, 0.0f, NV_VTELA_W, NV_VTELA_H }, m, (float)NV_R_ISLAND_MODAL, 1.0f);
+  modal21_desenhar_fundo((GfxRect){ 0.0f, 0.0f, NV_VTELA_W, NV_VTELA_H }, m, (float)NV_R_ISLAND, 1.0f);
   ponteiro_alvo(0.0f, 0.0f, NV_VTELA_W, NV_VTELA_H, NULL, byokPontFechar, 0, 0);
   ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
 
   float x = m.x + pad;
   char cab[160];
-  snprintf(cab, sizeof cab, i18n("Chave da API — %s"), byokProvNome(byokEditorProv));
+  snprintf(cab, sizeof cab, tv ? i18n("Chave da API %s") : i18n("Chave da API — %s"), byokProvNome(byokEditorProv));
   float y = modal21_cabecalho_relogio(m, pad, m.y + pad, cab, 1.0f);
 
-  TxtLinha sub = txt_linha_corta(TXT_PAPEL_BODY_L, i18n(FT_SENSE_BYOK_SO_NESTA_TV),
+  TxtLinha sub = txt_linha_corta(TXT_PAPEL_BODY_L, tv ? i18n("A chave fica só nesta TV e nunca vai para a sua conta.") : i18n(FT_SENSE_BYOK_SO_NESTA_TV),
                                  GFX_TOK_BYTES(NV_C_GLASS_FG), 255, areaW);
-  txt_desenhar_alpha(sub, x, y, GFX_TOK_A(NV_C_GLASS_FG_66));
-  y += (float)sub.h + 22.0f;
+  txt_desenhar_alpha(sub, x, tv ? y + (MODAL21_LINHA - (float)sub.h) * 0.5f : y, GFX_TOK_A(NV_C_GLASS_FG_66));
+  y += tv ? MODAL21_LINHA + 24.0f : (float)sub.h + 22.0f;
 
   if (byokEditorQrAtivo && celular_url && celular_url()[0]) {
     float qLado = retrato ? 180.0f : 200.0f;
@@ -15115,11 +15207,13 @@ static void ajDesenharTudo(Uint32 agora) {
   if (ajQuadroPlugins) { AjPluginsVista v = { 0, ajQuadroPlugins - 1, 0, 0, "" }; ajustes_desenhar_plugins(&v); return; }
 #endif
   montarTela();
-  if (guiaAberto) { ponteiro_camada(); guiaDesenhar(); return; }
+  if (triBladeLayout() && guiaAberto && guiaVis > .99f) { ponteiro_camada(); guiaTvDesenhar(1); ajFolhaDesenhar(); return; }
+  if (guiaAberto && !triBladeLayout()) { ponteiro_camada(); guiaDesenhar(); return; }
   if (tourAberto && tourVis > .99f) { ponteiro_camada(); tourDesenhar(); return; }
   triDesenhar();
   // Tour enter/exit: the page fades and rises over v4 instead of cutting.
   if (tourVis > .01f) { if (tourAberto) ponteiro_camada(); tourDesenhar(); }
+  if (guiaVis > .01f) { if (guiaAberto) ponteiro_camada(); guiaTvDesenhar(guiaVis); }
 
   // A folha de fileiras cobre a lista; o vinculo cobre as duas, porque ele e a
   // unica coisa aqui com prazo (o codigo do dispositivo expira).
@@ -15129,22 +15223,30 @@ static void ajDesenharTudo(Uint32 agora) {
   // atropelam. Ela ja ocupa a tela toda em 100%.
   // Ponteiro (#99): a folha de fileiras tem o teclado; sem alvo proprio, o
   // clique e o OK (ponteiro.h, CAMADAS) — a rail de tras nao pode engoli-lo.
-  if (filAberta) { ponteiro_camada();
+  if (filAberta && triBladeLayout()) ajFolhaPedir(AF_FILEIRAS, 0);
+  else if (filAberta) { ponteiro_camada();
 #ifdef NV_TOUCH_UI
     ajToqueCamada();
 #endif
     ESCALA_REAL_INI(); desenhaFileiras(); ESCALA_REAL_FIM(); }
   if (riscoFolha) desenhaRiscoFolha();
-  if (pfTela) pfDesenhar();
+  if (pfTela && triBladeLayout()) afPerfilPedir();
+  else if (pfTela) pfDesenhar();
   else pfFaixaEdicao();
-  if (frAberta == 7) desenhaFolhaOrdem();
+  if (triBladeLayout()) {
+    ffFechando = 0;
+    if (frAberta) ajFolhaPedir(frAberta == 6 ? AF_FILTROS : frAberta <= 2 ? AF_PERMITIDOS : AF_ORDEM, 0);
+    if (capFolha) ajFolhaPedir(AF_PERMITIDOS, 0);
+    if (hcAberta) ajFolhaPedir(AF_HEROCAT, 0);
+    if (afCt.passo) ajFolhaPedir(AF_CONTAS, afCt.passo);
+  } else if (frAberta == 7) desenhaFolhaOrdem();
   else if (frAberta == 6 || (!frAberta && ffFechando)) desenhaFolhaFiltros();
   else if (frAberta >= 4) desenhaFolhaFalha();
   else if (frAberta == 3) desenhaFolhaOrdem();
   else if (frAberta) desenhaFolhaPermitidos();
-  if (capFolha) desenhaFolhaCapitulos();
-  if (debFolhaOp) desenhaFolhaDebrid();
-  if (hcAberta) desenhaFolhaHeroCat();
+  if (capFolha && !triBladeLayout()) desenhaFolhaCapitulos();
+  if (debFolhaOp && !triBladeLayout()) desenhaFolhaDebrid();
+  if (hcAberta && !triBladeLayout()) desenhaFolhaHeroCat();
 
   // Por cima de tudo: enquanto um vinculo esta em andamento, ele e a pergunta
   // da tela.
@@ -15167,17 +15269,20 @@ static void ajDesenharTudo(Uint32 agora) {
 
   // A modal de digitacao e a ultima: ela e sempre a pergunta mais recente da
   // tela, e tem de ficar por cima ate do cartao de vinculo.
-  if (apoioAberto) apoioDesenhar();
-  if (byokEditorAberto) byokEditorDesenhar();
-  if (teclado_aberto()) teclado_desenhar(agora);
+  if (apoioAberto) { if (triBladeLayout()) ajFolhaPedir(AF_APOIO, 0); else apoioDesenhar(); }
+  if (byokEditorAberto && !triBladeLayout()) byokEditorDesenhar();
+  if (triBladeLayout()) ajFolhaDesenhar(); else tfSumir(&ajFolha);
+  if (teclado_aberto() && !teclado_folha()) teclado_desenhar(agora);
 }
 
 float ajustes_ilha_x(void) { return aj2X0() * ajustes_tamanho_ajustes(); }
+int ajustes_tv(void) { return triBladeLayout(); }
 int ajustes_edicao_ativa(void) { return uxEditor != 0; }
 int ajustes_relogio_cabe(void) {
   TraEstado ta = traktauth_estado();
   SmkEstado sa = simklauth_estado();
-  if (teclado_aberto() || (ajModalAberto() && !filAberta)) return 0;
+  if (ajFolhaVisivel() || registro_legal_aberto() || (triBladeLayout() && (srvsetup_aberto() || addonguia_aberto()))) return 0;
+  if (teclado_aberto() || (ajModalAberto() && !filAberta && !pgAcoesNoInsp())) return 0;
   if (!traktauth_aguardando() && (ta == TRA_PEDINDO || ta == TRA_AGUARDANDO || ta == TRA_ERRO)) return 0;
   if (sa == SMK_PEDINDO || sa == SMK_AGUARDANDO || sa == SMK_ERRO) return 0;
   if (srvVinculoAtivo()) return 0;
@@ -15674,6 +15779,8 @@ static void navigationRange(float x,float y,float w,float h,float top,float bott
 static int navigationMove(SDL_Keycode key) {
   if(key!=SDLK_UP&&key!=SDLK_DOWN&&key!=SDLK_LEFT&&key!=SDLK_RIGHT)return 0;
   if(teclado_aberto()||guiaAberto||apoioAberto||byokEditorAberto||pfTela||uxEditor)return 0;
+  // Na TV a pagina continua desenhada atras de "Ordenar e ativar fileiras": as setas sao da folha.
+  if(filAberta&&triBladeLayout())return 0;
   GfxRect rects[512];int current=-1;
   for(int i=0;i<navigationCount;i++){rects[i]=navigation[i].rect;if(navigation[i].id==navigationFocus())current=i;}
   int next=focus_rect_nearest(rects,navigationCount,current,(key==SDLK_RIGHT)-(key==SDLK_LEFT),(key==SDLK_DOWN)-(key==SDLK_UP));
@@ -15871,6 +15978,7 @@ static int ajSenseTransacao(const AjSensePacote *p, int desfazer) {
   for (i = 0; i < p->n; i++) {
     int ajIdx = ajSenseOpParaAj(p->itens[i].op, NULL);
     ajSenseMarca[ajIdx].ativo = !desfazer;
+    ajSenseMarca[ajIdx].antes = p->itens[i].antes;
     ajSenseMarca[ajIdx].depois = p->itens[i].depois;
     ajSenseMarca[ajIdx].quando = time(NULL);
   }

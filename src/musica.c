@@ -79,6 +79,7 @@ int mus_interpretar(const char *json, MusAlbum *out) {
   js_texto(a, fim, "capa", out->capa, sizeof out->capa);
   js_texto(a, fim, "apple", out->apple, sizeof out->apple);
   js_texto(a, fim, "deezer", out->deezer, sizeof out->deezer);
+  js_texto(a, fim, "copyright", out->direitos, sizeof out->direitos);
   out->ano = numInt(js_num(a, fim, "ano", 0), 0);
   if (!out->titulo[0]) return 0;
   for (p = js_array(json, NULL, "faixas"); p && out->n < MUS_FAIXAS_MAX; p = js_prox(js_fim(p))) {

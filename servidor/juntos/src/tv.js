@@ -7,7 +7,7 @@ import { DurableObject } from "cloudflare:workers";
 import { conferirCompanion } from "./bilhete.js";
 import { TvLogica } from "./tvlogica.js";
 
-const MSG_MAX = 4096;   // mensagem maior fecha o socket (1009)
+const MSG_MAX = 8192;   // mensagem maior fecha o socket (1009)
 
 export class Tv extends DurableObject {
   constructor(ctx, env) {

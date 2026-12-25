@@ -29,6 +29,7 @@
 #include "video.h"
 #include "logrede.h"   // nv_tpk_log_net: logrede_limpar
 #include "player.h"
+#include "app.h"
 #include "cdnlink.h"
 #include "streams.h"
 #include "tbburn.h"
@@ -200,10 +201,13 @@ static void appEsperaVez(int entregou) {
       if (!cicloTirar(&tipo)) continue;
       pthread_mutex_unlock(&trava);
       player_ciclo_evento(tipo);
-      if (tipo == SDL_APP_DIDENTERFOREGROUND) {
-        SDL_Event ev = {0};
-        ev.type = SDL_APP_DIDENTERFOREGROUND;
-        SDL_PushEvent(&ev);
+      if (tipo == SDL_APP_WILLENTERBACKGROUND || tipo == SDL_APP_DIDENTERFOREGROUND) {
+        // A TV pode deixar de pedir quadros na pausa. Entregue o ciclo à
+        // interface neste fio, na mesma ordem do player e sem a trava de EGL.
+        SDL_Event ev = { .type = tipo };
+        app_evento(&ev);
+        // O relógio de quadros e as atualizações vivem no laço de main.c.
+        if (tipo == SDL_APP_DIDENTERFOREGROUND) SDL_PushEvent(&ev);
       }
       pthread_mutex_lock(&trava);
       pthread_cond_broadcast(&mudou);

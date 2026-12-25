@@ -60,6 +60,8 @@ int menu_desktop_foco(void);
 #endif
 // Shared active-profile avatar, in the caller's coordinate layer.
 void menu_avatar(float x, float y, float size, float alpha);
+// Cápsula do Perfil e Diário. Sem foto, preserva o degradê do seletor.
+void menu_avatar_perfil(float x, float y, float size, float alpha);
 void menu_avatar_d21(float x, float y, float size, float alpha);
 
 // Desliza a barra para dentro E entrega o foco a ela. Chamar com o menu ja
