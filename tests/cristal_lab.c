@@ -254,7 +254,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 90; i++) quadro(NULL);
   dica(0); for (int i = 0; i < 40; i++) quadro(NULL);
   for (int i = 0; i < 3; i++) { tecla(SDLK_DOWN); for (int j = 0; j < 20; j++) quadro(NULL); }
-  SDL_SetWindowTitle(jan, "Nuvio · Cards do Sense   (Enter vira · Esc volta · D troca o card · M Moderna/Dinâmica · C calibração · F tela cheia · Q sai)");
+  SDL_SetWindowTitle(jan, "Nuvio · Sense   (Enter toca · segurar Enter vira · D outro card · 6 Este ou aquele · 7 Semana · 8 Noite · 9 Sua Home · M Moderna/Dinâmica · F tela cheia · Q sai)");
   for (;;) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
