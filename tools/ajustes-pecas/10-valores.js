@@ -1,24 +1,26 @@
 // O desenho de cada VALOR das escolhas (64x40), ao lado do nome dele na lista aberta.
 // A chave e o texto em portugues; '*' vale para qualquer opcao. Tempo, tamanho, escala e
 // outras medidas nao moram aqui: tem instrumento proprio (ajustes_r2_instrumento.inc).
+// REGRA: um fundo cheio e UM simbolo branco no centro. Nunca texto ao lado de icone, nem
+// icone colorido sobre cor. So miniatura de tela, bandeira e marca fogem disso.
 const LV='#9B8CFF',VD='#218649',VG='#ED1C24',AZF='#1276CE',OU='#F5C518',LJ='#F0905A',PT_='#101116',CZ='#5C6270',RX='#9B54C8',TL='#00A88F';
 const fu=(c,o)=>R(0,0,64,40,0,c,o==null?.62:o),gi=(n,o,c)=>g(n,19,7,26,o==null?1:o,c||L);
 const iC=(n,c)=>()=>[fu(c),gi(n)],i0=(n,o)=>()=>[gi(n,o)];
 const cT=(s,z,c)=>T(2,20-z*.605,60,s,z,c||L,1,700,'center');
 const tx=(s,c,z,k)=>()=>[fu(c,.8),cT(s,z||(s.length<=3?17:s.length<=4?15:s.length<=5?13:10.500),k)];
-const ofd=()=>[gi('ban',.5)],lgd=()=>[fu(VE),C(32,20,11,VE),l2('M26.500 20.500L30.500 24.500L38 16',1,K,2.800)];
-const qm=(s,n,c)=>()=>[fu(c||AZ,.22),T(2,4,60,s,16,L,1,700,'center'),seq(4).map(i=>R(12+i*10.500,28,8.500,5,2,i<n?(c||AZ):L,i<n?1:.2))];
+const ofd=()=>[gi('ban',.5)],lgd=iC('check',VE);
+const qm=(s,n,c)=>()=>[fu(c||AZ),T(2,4.500,60,s,16,L,1,700,'center'),seq(4).map(i=>R(15+i*9,28,7,4,2,L,i<n?1:.32))];
 const scr=(d,c)=>()=>[c?fu(c,.2):[],R(9,4,46,32,4,L,.16),d];
 const fr=(x,y,w,h,c,o)=>R(x,y,w,h,2,c||L,o==null?.9:o);
 const bh=l=>()=>l.map((c,i)=>R(0,i*40/l.length,64,40/l.length+.3,0,c,.95)),bv=l=>()=>l.map((c,i)=>R(i*64/l.length,0,64/l.length+.3,40,0,c,.95));
 const BR=L;
-const rep=n=>[fu(AZ,.22),seq(3).map(i=>R(7+i*8,8+i*0,6,24,2,i<n?AZ:L,i<n?1:.2)),g('refresh-cw',36,9,22)];
+const rep=n=>[fu(AZ),seq(3).map(i=>R(19+i*9.500,9,7,22,2.500,L,i<n?1:.32))];
 const lsv=k=>[seq(3).map(i=>R(12,6+i*10,40,8,3,i==k?MAG:L,i==k?1:.25))];
-const pac=s=>[fu(LJ),g('package',9,9,22),T(36,9,18,s,18,L,1,700,'center')];
+const pac=s=>[fu(LJ),cT(s,19)];
 const borr=()=>[R(0,0,64,40,0,CZ,.3),C(16,14,16,MAG,.3),C(16,14,10,MAG,.3),C(46,24,18,AZ,.3),C(46,24,11,AZ,.3),C(34,38,12,AM,.25)];
 const asp=(w,h)=>[R(32-w/2,20-h/2,w,h,2,AZ,.75),B(12,6,40,28,3,L,2,.9)];
-const tecP=c=>({'Desligada':()=>[C(32,20,9,c,.3),l2('M22 30L42 10',.9)],'Estatísticas ao vivo':iC('chart-column',c),'Proporção de tela':iC('proportions',c),'Mini guia de canais':iC('layout-list',c),'Faixas de áudio e legenda':iC('captions',c),'Central de controle':iC('sliders-horizontal',c)});
-const tecG=c=>({'Desligada':()=>[C(32,20,9,c,.3),l2('M22 30L42 10',.9)],'Favoritar canal':iC('star',c),'Aba Esportes':iC('volleyball',c),'Multiview':iC('grid-2x2',c),'Recarregar guia':iC('refresh-cw',c),'Diagnóstico da Live TV':iC('stethoscope',c)});
+const tecP=c=>({'Desligada':ofd,'Estatísticas ao vivo':iC('chart-column',c),'Proporção de tela':iC('proportions',c),'Mini guia de canais':iC('layout-list',c),'Faixas de áudio e legenda':iC('captions',c),'Central de controle':iC('sliders-horizontal',c)});
+const tecG=c=>({'Desligada':ofd,'Favoritar canal':iC('star',c),'Aba Esportes':iC('volleyball',c),'Multiview':iC('grid-2x2',c),'Recarregar guia':iC('refresh-cw',c),'Diagnóstico da Live TV':iC('stethoscope',c)});
 const som51={'Original':iC('audio-waveform',CZ),'5.1 (Dolby Digital)':()=>[fu(AZ,.2),pt(26,15,12,8,.9),R(8,5,7,10,2,AZ),R(49,5,7,10,2,AZ),R(8,25,7,10,2,AZ,.6),R(49,25,7,10,2,AZ,.6),R(28,5,8,5,2,AZ),R(27,28,10,7,2,LJ)],'Estéreo (AAC)':()=>[fu(VE,.2),pt(26,15,12,9,.9),R(9,8,9,24,3,VE),R(46,8,9,24,3,VE)]};
 const plx={'Interno':iC('tv-minimal-play',AZ),'Externo':iC('external-link',VE),'Perguntar sempre':iC('circle-help',AM)};
 const cap=o=>[R(0,0,64,40,0,'#A6ABB2',.55),R(8,13,48,15,4,K,o),T(8,14.500,48,'Aa',11,L,1,700,'center')];
@@ -48,16 +50,16 @@ const VALEM={
   'Tailandês':tx('Thai',RX),'Tcheco':tx('Ahoj',AZF),'Čeština':tx('Ahoj',AZF),'Turco':tx('Selam',VG),'Türkçe':tx('Selam',VG),'Ucraniano':tx('Привіт',AZF),'Українська':tx('Привіт',AZF),
   'Vietnamita':tx('Chào',VG),'Tiếng Việt':tx('Chào',VG),'Finlandês':tx('Moi',AZF),'Croata':tx('Bok',VG),'Sérvio':tx('Zdravo',AZF),'Srpski':tx('Zdravo',AZF),'Bósnio':tx('Zdravo',VD),'Bosanski':tx('Zdravo',VD),
   'Slovenčina':tx('Ahoj',VG),'Slovenščina':tx('Živjo',TL),'Lietuvių':tx('Labas','#B85A09'),'Български':tx('Здрасти',VD,9.500),'Català':tx('Hola',VG)},
- FONTE_HDR:{'Preferir':()=>[fu(AM),T(3,13,32,'HDR',12.500,L,1,700,'center'),g('thumbs-up',38,9,20,1,VE)],'Indiferente':()=>[T(3,13,32,'HDR',12.500,L,.7,700,'center'),g('equal',38,10,20,.7)],'Evitar':()=>[fu(VM,.22),T(3,13,32,'HDR',12.500,L,.5,700,'center'),g('thumbs-down',38,11,20,1,VM)]},
+ FONTE_HDR:{'Preferir':iC('thumbs-up',VE),'Indiferente':iC('equal',CZ),'Evitar':iC('thumbs-down',VM)},
  FONTE_PRIORIDADE:{'Equilíbrio':iC('scale',AZ),'Qualidade máxima':iC('gem',LV),'Começar rápido':iC('zap',AM)},
  FONTE_REPOR:{'1 fonte':()=>rep(1),'2 fontes':()=>rep(2),'3 fontes':()=>rep(3)},
  FOLHA_CLASSICA:{'Nova (ilha)':scr([fr(30,7,22,26,AZ),R(33,11,14,2.400,1,K,.6),R(33,16,16,2.400,1,K,.4),R(33,21,12,2.400,1,K,.4)]),'Classica Nuvio':scr([fr(12,8,40,5),fr(12,16,40,5,L,.5),fr(12,24,40,5,L,.3)])},
  FONTE_CARGA_BRILHO:{'Padrão':iC('sun-dim',CZ),'Mais claro':iC('sun',AM)},
- FONTE_ESCOPO:{'Todas as fontes':()=>[fu(AZ),g('puzzle',9,9,22),g('plug',34,9,22)],'Só add-ons instalados':iC('puzzle',VE),'Só plugins ligados':iC('plug',LV)},
+ FONTE_ESCOPO:{'Todas as fontes':iC('layers',AZ),'Só add-ons instalados':iC('puzzle',VE),'Só plugins ligados':iC('plug',LV)},
  FONTE_ORDEM_USO:{'Para desempatar':iC('scale',AZ),'Ordem estrita':iC('list-ordered',LV)},
  FONTE_AUTO:{'Melhor fonte':iC('trophy',AM),'Primeira da lista':()=>lsv(0)},
  FONTE_REGEX:{'Exigir':iC('lock',AM),'Preferir':iC('thumbs-up',VE)},
- FONTE_REGEX_MODELO:{'Personalizado':iC('pencil-line',CZ),'Multi-áudio (MULTI)':iC('languages',AZ),'Áudio duplo (DUAL)':()=>[fu(LV),R(8,7,26,17,5,L,.95),R(30,16,26,17,5,LV,1),T(8,9,26,'A',10,K,1,700,'center'),T(30,18,26,'B',10,L,1,700,'center')],'4K e Remux':qm('4K',4,LV)},
+ FONTE_REGEX_MODELO:{'Personalizado':iC('pencil-line',CZ),'Multi-áudio (MULTI)':iC('languages',AZ),'Áudio duplo (DUAL)':iC('audio-lines',LV),'4K e Remux':qm('4K',4,LV)},
  FONTE_OCULTAR_DV:{'Ligado':iC('eye-off',VM),'Desligado':iC('eye',VE)},FONTE_OCULTAR_AUDIO:{'Ligado':iC('eye-off',VM),'Desligado':iC('eye',VE)},FONTE_OCULTAR_VIDEO:{'Ligado':iC('eye-off',VM),'Desligado':iC('eye',VE)},
  FONTE_TEXTO:{'Do Nuvio':iC('sparkles',MAG),'Logo do título':iC('clapperboard',AZ)},
  FONTE_ORDEM_ADDON:{'Por qualidade':iC('arrow-down-wide-narrow',LV)},
@@ -70,7 +72,7 @@ const VALEM={
  TELA_ABERTURA:{'Cinema':iC('popcorn',VM),'Detalhada':iC('list',AZ)},
  ABERTURA_FUNDO:{'Arte':iC('image',MAG),'Arte borrada':()=>borr()},
  ABERTURA_ESTILO:{'Centro':scr(fr(23,16,18,8,MAG)),'Canto':scr(fr(13,25,18,8,MAG))},
- SAIDA_PLAYER:{'Voltar para a home (minimizar na ilha)':()=>[fu(AZ),g('house',10,9,22),R(38,8,19,11,5.500,L,.95),F('M45.500 10.500L50.500 13.500L45.500 16.500Z',K)],'Voltar para a página do título':iC('clapperboard',MAG)},
+ SAIDA_PLAYER:{'Voltar para a home (minimizar na ilha)':iC('house',AZ),'Voltar para a página do título':iC('clapperboard',MAG)},
  PROPORCAO_PADRAO:{'Último usado':iC('rotate-ccw-clock',CZ),'Original':()=>asp(40,17),'Recortar':iC('crop',AZ),'Esticar':iC('maximize-2',LJ),'Zoom leve':()=>asp(42,24),'Zoom cinema':()=>asp(48,30),'Zoom ultra':()=>asp(56,36),'Ajustar altura':iC('unfold-vertical',AZ),'Ajustar largura':iC('unfold-horizontal',AZ)},
  TRAILER_ASPECTO:{'Original':()=>asp(40,17),'Zoom leve':()=>asp(42,24),'Zoom cinema':()=>asp(48,30),'Zoom ultra':()=>asp(56,36)},
  HDR_UI:{},
@@ -78,7 +80,7 @@ const VALEM={
  COR_GUIA_VERMELHA:tecG(VM),COR_GUIA_VERDE:tecG(VE),COR_GUIA_AMARELA:tecG(AM),COR_GUIA_AZUL:tecG(AZ),
  PREVIA_PROVEDOR:{'Seekr.tv':iC('cloud',AZ),'OpenSeek (servidor próprio)':iC('server',VE),'No aparelho (teste)':iC('tv',LV)},
  DTS_AC3:som51,DV_AUDIO:som51,
- MODO_NOITE:{'Leve':()=>[fu(AZF,.3),gi('moon',.65)],'Forte':()=>[fu(LV,.5),gi('moon',1,AM)]},
+ MODO_NOITE:{'Leve':iC('moon',CZ),'Forte':iC('moon',LV)},
  EXT_AUDIO_CACHE:{'Mostrar apagadas':iC('eye',CZ)},EXT_AUDIO_MODO:{'Arquivo inteiro':iC('file-video',AZ),'Só áudio':iC('file-audio',VE)},
  PLAYER_EXTERNO:plx,PLAYER_ANIME:plx,
  LEG_MOSTRAR:{'Só meus idiomas':iC('user-round-check',AZ),'Todas':iC('globe',VE)},
@@ -103,7 +105,7 @@ const VALEM={
  GUIA_ORDEM:{'Categoria':iC('folders',AM),'Conta':iC('circle-user',AZ)},
  GUIA_DIAS:{'Um dia':()=>cal(1),'Três dias':()=>cal(3),'7 dias':()=>cal(7)},
  TELA_INICIAL:{'Home':iC('house',AZ),'Guia ao vivo':()=>grd(2)},
- LIVETV_FORMATO:{'HLS (.m3u8)':()=>[fu(AZ,.2),T(2,5,60,'HLS',14,L,1,700,'center'),seq(5).map(i=>R(9+i*9.500,27,8,5,1.500,AZ))],'TS (.ts)':()=>[fu(VE,.2),T(2,5,60,'TS',14,L,1,700,'center'),R(9,27,46,5,2,VE)]},
+ LIVETV_FORMATO:{'HLS (.m3u8)':tx('HLS',AZF),'TS (.ts)':tx('TS',TL)},
  LIVETV_MODO:{'A (padrão)':tx('A',AZF),'B (sem seleção de faixa)':tx('B',TL),'C (payload de live)':tx('C',RX)},
  HOME_LAYOUT:{'Moderna':scr([fr(9,4,46,18,MAG,.75),car3(25)]),'Padrão':scr([car3(8),car3(18),car3(28)]),'Dinâmica':scr([fr(9,4,46,32,LV,.75),R(14,22,20,4,2,L),R(14,29,10,3.500,1.700,L,.6)])},
  FUNDO_DIN:{'Cinza':()=>[R(0,0,64,40,0,CZ,.8)],'Cor':()=>[R(0,0,64,40,0,AZF,.9)],'Imersivo':()=>[R(0,0,64,40,0,PT_),C(14,12,15,MAG,.6),C(48,10,16,AZ,.6),C(34,34,15,AM,.5)],'Cinza escuro':()=>[R(0,0,64,40,0,PT_)]},
@@ -142,7 +144,7 @@ const VALEM={
  DESCANSO_ESTILO:{'Vitrine':iC('images',MAG),'Relógio':iC('clock',AZ),'Só escurecer':iC('moon',CZ)},
  DESCANSO_FONTE:{'Catálogo':iC('library',AZ),'Minha lista e Continuar':iC('bookmark',MAG)},
  INTERFACE_MODO:{'TV':iC('tv',AZ),'Mobile':iC('smartphone',VE)},TECLADO_ANDROID:{'Do app':iC('keyboard',AZ),'Do Android':iC('bot',VE)},
- DET_TOPO:{'Versão pronta':iC('sparkles',MAG),'Pessoal':iC('user-round',AZ),'As duas':()=>[fu(LV),g('sparkles',9,9,22),g('user-round',34,9,22)]},
+ DET_TOPO:{'Versão pronta':iC('sparkles',MAG),'Pessoal':iC('user-round',AZ),'As duas':iC('layers',LV)},
  NT_EP:{'Como na linha do título':iC('equal',CZ),'IMDb':imd,'TMDB':tmd,'IMDb + TMDB':()=>[R(0,0,64,20,0,OU),R(0,20,64,20,0,'#01B4E4'),T(2,3.500,60,'IMDb',11,K,1,700,'center'),T(2,23.500,60,'TMDB',11,L,1,700,'center')]},
  HERO_FUNDO:{'Catálogo / Cinemeta':iC('library',AZ),'IMDb / Metahub':imd,'TMDB':tmd,'Trakt':trk,'Apple TV':iC('tv-minimal-play',CZ),'fanart.tv':iC('palette',TL),'Anime (Kitsu / AniList)':iC('cherry',MAG)},
  POSTER_PROV:{'SpatialPosters':iC('layers',AZ),'RPDB':iC('star',AM),'Posters+':iC('plus',VE),'Modelo próprio':iC('link',LV)},
