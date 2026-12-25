@@ -196,6 +196,21 @@ int main(int argc, char **argv) {
     return falhas ? 1 : 0;
   }
   CONF(ir_secao(CB_EPI), "secao Episodios");
+  if (getenv("CB_SO") && quer("folha")) {   // CB_MOV=1 CB_SO=folha: a folha abrindo, trocando de temporada, de pagina e fechando
+    char nm[64];
+    int col0;
+    assentar();
+    #define FILME(rot, n) for (int z = 0; z < (n); z++) { quadros(3); snprintf(nm, sizeof nm, "%s-%02d", rot, z); gravar(nm); }
+    tecla(SDLK_UP); tecla(SDLK_UP); CONF(cbEpNaTemp == 2, "↑ ↑ chega em Lista"); assentar(); ok(); CONF(cbFo == CB_FO_EPI, "OK abre a lista"); FILME("abre", 9) assentar();
+    tecla(SDLK_RIGHT); FILME("foco", 4) tecla(SDLK_LEFT); assentar();
+    col0 = cbAt;
+    for (int i = 0; i < 20 && cbFo == CB_FO_EPI; i++) { tecla(SDLK_DOWN); quadros(1); }
+    CONF(cbAt == col0 + 1 && !cbFo, "passar da ultima linha vai a pagina seguinte; sem lista, a folha recolhe"); FILME("sai", 5) assentar();
+    for (int i = 0; i < 12 && cbSecao() != CB_ELENCO; i++) { tecla(SDLK_DOWN); assentar(); }
+    CONF(cbFo == CB_FO_ELENCO, "Elenco ja abre em lista"); gravar("modo-elenco");
+    tecla(SDLK_LEFT); CONF(!cbFo && !cbModo(), "← volta aos cartoes e desliga o modo"); FILME("fecha", 5) assentar();
+    return falhas ? 1 : 0;
+  }
   if (quer("epi")) {
     CatItem *cx = (CatItem *)cat_item(0);
     cbEpTempo = 0.0f; quadros(6); gravar("CB-03_EZdGK");

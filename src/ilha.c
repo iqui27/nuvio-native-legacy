@@ -635,6 +635,9 @@ void ilha_atividade_carga(const IlhaAtvCarga *c) {
 }
 int ilha_atividade_expansivel(void) { return atvDetalhes[0] && atvVisto && SDL_GetTicks() - atvVisto < 400u; }
 
+static float relogioNu;
+static unsigned relogioNuQ;
+void ilha_relogio_nu(float k) { relogioNu = anim_clamp(k, 0.0f, 1.0f); relogioNuQ = anim_quadro_id; }
 void ilha_relogio_visivel(int visivel) {
   relogioQuer = visivel;
   if (visivel) return;
@@ -4248,6 +4251,9 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     }
     ultRect = R; ultRectOk = 1;
     repouso = modalT <= 0.0f && corpoT <= 0.0f;
+    // Dentro da folha de uma pagina so o fundo da capsula sai; a hora e o avatar ficam.
+    float camadaCheia = camadaA;
+    if (repouso && relogioNu > 0.0f && relogioNuQ == anim_quadro_id) camadaA *= 1.0f - relogioNu;
     if (coberta == ILHA_FUNDE || (!coberta && descobertaA < 1.0f)) {
       descobertaA = anim_clamp(descobertaA + (coberta ? -dt : dt) * 1000.0f / NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f);
       gfx_opacidade_grupo *= descobertaA;
@@ -4346,6 +4352,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
         if (em > 0.01f || modalT > 0.01f) gfx_anel(R, raio, 1.5f, 1.0f, 1.0f, 1.0f, aro * camadaA);
       }
     }
+    camadaA = camadaCheia;
     /* I1/I2 (IDRAT/U6h8j/x5FexH): com o Sense na pilula o corpo INTEIRO vira o
        degrade azul -> lilas -> azul do Sense com a luz correndo (fase em
        segundos, sem parar) e o fio claro — na capsula R, antes do recorte do

@@ -227,6 +227,9 @@ int  ilha_ponto_pediu(void);
 // Onde o relogio pode ficar, decidido por quadro por app.c (a home tem o topo
 // esquerdo livre; Ajustes e Explorar tem titulo ali).
 void ilha_relogio_visivel(int visivel);
+// Uma folha da pagina cresceu da Ilha e ja e o fundo da hora: `k` de 0 a 1 tira o fundo da
+// capsula em repouso, neste quadro. A hora e o avatar ficam onde estao.
+void ilha_relogio_nu(float k);
 // 0 = desenhar a pilula sob um véu sem registrar o clique dela; a camada da
 // frente recebe o toque e se fecha, em vez de o painel abrir por cima dela.
 void ilha_relogio_clicavel(int clicavel);

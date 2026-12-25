@@ -75,6 +75,7 @@ static void tecla(SDL_Keycode k) {
 }
 static void quadro(float dt) {
   Uint32 agora = SDL_GetTicks();
+  if (getenv("CB_MOV")) { anim_dt_quadro = dt; anim_quadro_id++; }   // focos e botoes em movimento, como no app
   SDL_PumpEvents(); tex_bombear(12);
   if (shServidores >= 0) servidoresDisponiveis = (unsigned char)shServidores;
   cbTrilhoT = shTrilhoAberto ? 0.5f : fmaxf(cbTrilhoT, 9.0f);   // a prancha mostra o trilho em repouso

@@ -298,6 +298,8 @@ void gfx_escala_sair(float anterior) { escAtiva = anterior; }
 // primeiro, o pe por ultimo. Vive junto da transformacao e sobrevive a
 // gfx_transformar / gfx_sem_transformar internos; desliga com amp 0.
 static struct { int on; float ox, oy, s, dx, dy; float cAmp, cT, cAtr, cDur; } gfxTr, miniTrAnt;
+static float gfxCascGrupo = -1.0f;   // uma peca de varios desenhos anda inteira
+float gfx_cascata_grupo(float y) { float ant = gfxCascGrupo; gfxCascGrupo = y; return ant; }
 static float gfxCascRef = -1.0f;   // texto: a linha inteira usa a altura do bloco
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) {
   gfxTr.on = !(s == 1.0f && dx == 0.0f && dy == 0.0f) || gfxTr.cAmp != 0.0f;
@@ -317,13 +319,33 @@ void gfx_cascata(float amp, float t, float atraso, float dur) {
 static float gfxCascDy(float y) {
   float k, u;
   if (gfxTr.cAmp == 0.0f) return 0.0f;
-  if (gfxCascRef >= 0.0f) y = gfxCascRef;
+  if (gfxCascGrupo <= -2.0f) return 0.0f;
+  if (gfxCascGrupo >= 0.0f) y = gfxCascGrupo;
+  else if (gfxCascRef >= 0.0f) y = gfxCascRef;
   k = y / 1080.0f; k = k < 0.0f ? 0.0f : k > 1.0f ? 1.0f : k;
   u = 1.0f - (gfxTr.cT - gfxTr.cAtr * k) / gfxTr.cDur;
   u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
   return gfxTr.cAmp * u * u * u;   // cubica de saida, como anim_saida
 }
 int gfx_transformado(void) { return gfxTr.on; }
+GfxTransforma gfx_transforma_ler(void) {
+  GfxTransforma t = { gfxTr.on, gfxTr.ox, gfxTr.oy, gfxTr.s, gfxTr.dx, gfxTr.dy };
+  return t;
+}
+void gfx_transforma_por(GfxTransforma t) {
+  gfxTr.on = t.on; gfxTr.ox = t.ox; gfxTr.oy = t.oy; gfxTr.s = t.s; gfxTr.dx = t.dx; gfxTr.dy = t.dy;
+}
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  // x' = tx + s*x por dentro; X = ox + (x' - ox)*S + DX por fora. Com o centro
+  // em 0, o produto cabe na mesma forma: escala S*s e deslocamento direto.
+  float tx = cx - cx * s + dx, ty = cy - cy * s + dy;
+  if (gfxTr.on) {
+    tx = gfxTr.ox + (tx - gfxTr.ox) * gfxTr.s + gfxTr.dx;
+    ty = gfxTr.oy + (ty - gfxTr.oy) * gfxTr.s + gfxTr.dy;
+    s *= gfxTr.s;
+  }
+  gfx_transformar(0.0f, 0.0f, s, tx, ty);
+}
 // GIRO DE GRUPO (gfx_girar): cos, sin e o pivo em pixels do alvo. Identidade
 // = (1, 0, 0, 0). Aplicado no vertice, depois do fator da camada.
 static float giroLayout[3];          // angulo e pivo como quem chamou pediu
@@ -2286,8 +2308,10 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "#else\n"
   "void main(){\n"
   "  float m = bordaR(vUv, (uPar.y > 0.5 && vUv.y > 0.5) ? 0.0 : uRaio, uAspect);\n"
-  "  if (m <= 0.001) discard;\n"
+  // A leitura vem antes do discard: depois dele o nivel da textura fica
+  // indefinido na borda, e saiam pontos claros no canto arredondado.
   "  vec4 t = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0));\n"
+  "  if (m <= 0.001) discard;\n"
   "  float ta = uPar.x > 0.5 ? t.a : 1.0;\n"
   "  if (ta <= 0.002) discard;\n"
   // uFoco = quanto da cor sai (Cinema B: episodio a ver e o que falta no

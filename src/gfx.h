@@ -436,10 +436,20 @@ void gfx_sem_transformar(void);
 // atraso de ate `atraso` s pela propria altura (topo primeiro). `t` e o relogio
 // da entrada, em s. amp 0 (ou t alem do fim) desliga.
 void gfx_cascata(float amp, float t, float atraso, float dur);
+// Dentro da cascata: tudo o que vier usa a altura `y` (fundo, icone e rotulo de um botao
+// andam juntos). -1 = cada desenho por si; -2 = parado (fundo de tela). Devolve o de antes.
+float gfx_cascata_grupo(float y);
 // Ha um gfx_transformar ativo? Durante uma transicao o desenho sai escalado
 // e os retangulos das funcoes nao sao os da tela: quem registra alvos de
 // ponteiro/toque espera ele voltar 0.
 int  gfx_transformado(void);
+// COMPOR com a transformacao ativa (gfx_transformar nao aninha): escala `s` em
+// torno de (cx, cy) e desloca (dx, dy) DENTRO da que ja vale. Quem chama le a
+// de antes com gfx_transforma_ler e a devolve com gfx_transforma_por.
+typedef struct { int on; float ox, oy, s, dx, dy; } GfxTransforma;
+GfxTransforma gfx_transforma_ler(void);
+void gfx_transforma_por(GfxTransforma t);
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy);
 // GIRO DE GRUPO: todo retangulo desenhado ate gfx_sem_girar sai girado `rad`
 // radianos em torno de (cx, cy), em coordenadas de layout. Existe para a parede
 // inclinada da escolha de perfil e o feixe do projetor (perfilsel.c). O recorte
