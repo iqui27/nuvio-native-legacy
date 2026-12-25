@@ -7516,7 +7516,8 @@ static void desenhaHero(Uint32 agora, float saida) {
     gfx_furo(furo);
     aArte *= (1.0f - aTrailer);
   }
-  int heroM6Unico = 0;
+  int heroM6Unico = 0, luzJunta = 0;
+  if (luzB(lay)) homeluz_alvo(arteA, agora);
   // FAIXA E TELA CHEIA NA MESMA TROCA: a faixa opaca embaixo e a tela cheia por
   // cima com o alfa da troca. Fora dela e uma camada so, como sempre. Com o
   // trailer no ar o furo e do retangulo final, e nao ha mistura.
@@ -7636,8 +7637,11 @@ static void desenhaHero(Uint32 agora, float saida) {
   }
   if (camadas) {
   } else if (tAtu && heroEntra > 0.0f) {
+    // Uma arte so na tela: a luz sai na passada dela.
+    if (luzB(lay) && !tAnt && heroSai <= 0.0f && aTrailer <= 0.0f) homeluz_juntar(aArte);
     (void)desenhaArteHero(r, modoHero, ci, arteA,
                           anim_suave(heroEntra) * aArte, 0.0f);
+    luzJunta = gfx_veu_luz_juntou();
   } else if (!tAtu && aTrailer <= 0.0f) {
     // ESPERANDO quando ha caminho de arte e ela ainda nao decodificou; ausente
     // quando o titulo nao tem arte nenhuma para pedir.
@@ -7665,10 +7669,7 @@ static void desenhaHero(Uint32 agora, float saida) {
   gfx_tex_aspect_atual = 0.0f;
   // LUZ B: lateral, vertical e radial na paleta da arte, sobre a arte (e sobre
   // o trailer, como as rampas de #290), antes de qualquer texto.
-  if (luzB(lay)) {
-    homeluz_alvo(arteA, agora);
-    homeluz_fundo(r, 0.0f, 0.0f, aArte);
-  }
+  if (luzB(lay) && !luzJunta) homeluz_fundo(r, 0.0f, 0.0f, aArte);
   heroArteRect = m6_ativo() ? m6Camada(r) : r;
   if (m6_ativo()) {
     // Os veus valem tambem sobre o trailer (sao as rampas dele, #290).

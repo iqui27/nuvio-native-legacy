@@ -412,17 +412,23 @@ static void conferirRegrasDeFabrica(int profile) {
   assert(perfil_regra(profile, PR_FILMES) == 18);
 }
 
+static int vagaRemovida, vagaOcupada;
+void perfil_vaga_removida(int indice) { vagaRemovida = indice; }
+void perfil_vaga_ocupada(int indice) { vagaOcupada = indice; }
+
 static void testarVagaReutilizada(void) {
   SDL_Event ok = { .type = SDL_KEYDOWN };
   ok.key.keysym.sym = SDLK_RETURN;
 
   // Criança que gastou 30/30 min sai; a nova criança na mesma vaga começa limpa.
   prepararVagaDeCrianca();
+  vagaOcupada = 0;
   abrirCriancaNaVaga("Teo");
   ativarNovo(PEX_NV_ADD, 0);
   aguardarEditor();
   assert(!aberto && pushTentativas == 1 && perfis_n() == 2 && perfis_item(1)->indice == 2);
   assert(!strcmp(perfis_item(1)->nome, "Teo") && perfil_infantil(2));
+  assert(vagaOcupada == 2);   // Diario e demais arquivos da pessoa anterior saem
   conferirRegrasDeFabrica(2);
   assert(perfil_regra(1, PR_TEMPO) == 90 && perfil_regra(1, PR_IDADE) == 16);
   char *arquivo = dados_ler("parental-rules.txt");
@@ -447,9 +453,11 @@ static void testarVagaReutilizada(void) {
   prepararVagaDeCrianca();
   abrirCriancaNaVaga("Teo");
   perderRespostaPush = 1;
+  vagaOcupada = 0;
   ativarNovo(PEX_NV_ADD, 0);
   aguardarEditor();
   assert(aberto && est == PEX_ERRO && pexCriacaoPendente && pushTentativas == 1 && !pullTentativas);
+  assert(!vagaOcupada);       // sem confirmacao da conta nada e apagado
   conferirRegrasDeFabrica(2);
   assert(perfil_regra_definir(2, PR_TEMPO, 45) && perfil_regra_definir(1, PR_TEMPO, 91));
   perfisedit_evento(&ok);
@@ -470,6 +478,14 @@ static void testarVagaReutilizada(void) {
   perfisedit_evento(&ok);
   aguardarEditor();
   assert(!aberto && perfis_n() == 2 && perfil_regra(2, PR_TEMPO) == 50 && perfil_regra(1, PR_TEMPO) == 90);
+
+  // Remover: a vaga so e limpa quando a conta aceitou.
+  perfisedit_abrir(0);
+  alvo = 2; est = PEX_CONFIRMA; vagaRemovida = 0;
+  salvar(NULL, NULL, 1);
+  aguardarEditor();
+  assert(est == PEX_LISTA && vagaRemovida == 2);
+  perfisedit_fechar();
 }
 
 int main(int argc, char **argv) {

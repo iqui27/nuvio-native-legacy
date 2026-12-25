@@ -1714,6 +1714,7 @@ static void iniciarAssistido(int atual, const CatItem *ci, int soMarcar) {
 }
 
 // Desfazer do mix: a ordem de antes volta com o mesmo embaralhar.
+extern __attribute__((weak)) void senseui_ilha_feito(const char *txt);
 static void desfazerEmbaralhar(const void *ctx) {
   const char *chave = ctx;
   if (sensefileira_desfazer(chave)) home_fm1_iniciar(chave);
@@ -1762,6 +1763,11 @@ static void aplicar(void) {
           a.ctxN = strlen(filChave) + 1;
           ilha_acao_prazo(10000u);   // F-02: a volta fica 10 s a mao
           ilhaacao_feita(&a);
+          // F-46/F-02: na TV o Feito mora na pilula do relogio, e Cima + OK desfaz direto.
+          if (layout_tv_ativo() && senseui_ilha_feito && ilhaacao_tem_desfazer()) {
+            ilha_retirar(ILHA_ACAO_CHAVE);
+            senseui_ilha_feito(i18n("Fileira renovada"));
+          }
         }
       } else senseAviso = "Não foi possível atualizar";
     }
@@ -4012,12 +4018,14 @@ static void desenhaPainelVertical(float a) {
       unsigned ic = perigo ? CTX_DK_PERIGO_IC : NV_C_TEXT_PRIMARY, tx = perigo ? CTX_DK_PERIGO_TX : NV_C_TEXT_PRIMARY;
       if (f > 0.004f) {
         painelSombra(r, 14.0f, 6.0f, 18.0f, 56.0f, f * a);
-        gfx_cor(r, 14.0f / r.h, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), f * a);
+        gfx_cor(r, 14.0f / r.h, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), f * a);   // a faixa clara dos outros menus
         if (ajustes_vidro_contorno()) gfx_anel(r, 14.0f / r.h, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), f * a);
       }
       if (aberto && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
+      ic = corMistura(ic, CTX_DK_TINTA_BTN, tintaVira(f)); tx = corMistura(tx, CTX_DK_TINTA_BTN, tintaVira(f));
       gfx_icone((GfxRect){ r.x + 16.0f, r.y + 16.0f, 20.0f, 20.0f }, painelIcone(i, ci), GFX_TOK_RGB(ic), a);
-      dkCtxTexto(21, 600, painelRot(i, ci, buf, sizeof buf), tx, r.x + 48.0f, r.y, r.h, 346.0f, a);
+      rotuloPesos(txt_papel_vod(21, 600), txt_papel_vod(21, 600), painelRot(i, ci, buf, sizeof buf), 346.0f,
+                  r.x + 48.0f, r.y + r.h * 0.5f, GFX_TOK_RGB(tx), GFX_TOK_A(tx) * a, f);
     }
   }
 }

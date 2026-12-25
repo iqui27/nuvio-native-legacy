@@ -45,11 +45,15 @@ extern __attribute__((weak)) int perfil_infantil_ativo(void);
 extern __attribute__((weak)) int seguro_perfil_ativo(void);
 extern __attribute__((weak)) int farolsinal_recomendar(void);
 extern __attribute__((weak)) int sensesofa_ativo(void);
+#include "senseluz.h"
 #include "sensesaude.h"
 extern __attribute__((weak)) GLuint avatar_store_textura(int indice);
 extern __attribute__((weak)) void menu_avatar_d21(float x, float y, float size, float alpha);
 extern unsigned sensesaude_prazo_ref_ms(void) __attribute__((weak));
 extern __attribute__((weak)) int senseacao_saude_linhas(SenseSaudeLinha *out, int max);
+extern __attribute__((weak)) void senseacao_saude_atualizar(void);
+extern __attribute__((weak)) int rede_saude_offline(void);
+extern __attribute__((weak)) unsigned rede_saude_seq(void);
 extern __attribute__((weak)) int farolacao_rede_hdr_desligado_ativo(void);
 extern __attribute__((weak)) int player_aberto(void);
 extern __attribute__((weak)) int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio);
@@ -82,7 +86,7 @@ extern __attribute__((weak)) void ilhasalvar_executar(const CatItem *ci, int ent
 #include "sensepausa.h"
 enum { SP_NADA = 0, SP_RESUMO, SP_OBJETIVO, SP_VELOC, SP_RELAT };
 
-static float barraTopo(void);
+static float barraRecuo(void);
 #define SUI_W          larguraSense()
 #define SUI_H_MAX       980.0f
 #define SUI_X          (1872.0f - SUI_W)
@@ -92,8 +96,9 @@ static float barraTopo(void);
 // (Retomar 144, Abrir 134, Indisponivel 160, Feito 112, Texto 172; vao 28).
 #define SUI_PAD_X      (SUI_PAD_BASE + capaColuna())
 #define SUI_CONT_W     (SUI_W - SUI_PAD_BASE * 2.0f - capaColuna())
-#define SUI_BAR_PILL_Y (SUI_Y + barraTopo())
-#define SUI_BAR_H        56.0f
+#define SUI_BAR_PILL_Y (SUI_Y + 16.0f)
+#define SUI_BAR_H        48.0f
+#define SUI_BAR_DIR    233.0f   /* do fim do campo a borda do palco: ajustes, hora e rosto */
 #define SUI_PAD_BOT      28.0f
 #define SUI_HERO_Y     (SUI_Y + 102.0f)
 #define SUI_VIEW_Y     (SUI_Y + 82.0f)
@@ -140,8 +145,6 @@ typedef enum {
   TARG_DIAL,          // O7-01: o mostrador de tempo (no fim: os ids de teste ficam)
   TARG_DIAL_OK,       // Continuar
   TARG_DIAL_NOITE,    // A noite toda
-  TARG_LISTA_CANCELAR,
-  TARG_LISTA_CRIAR,
   TARG_OVERLAY_FECHAR,
   TARG_OVERLAY_RESULTADOS
 } SuiTargTipo;
@@ -159,7 +162,6 @@ typedef struct {
 typedef enum {
   OVERLAY_NENHUM = 0,
   OVERLAY_ERRO,
-  OVERLAY_CONFIRMA,
   OVERLAY_DESFEITO
 } SuiOverlay;
 
@@ -169,10 +171,8 @@ typedef struct {
   int           daPausa;          // aberto da pausa: Voltar da resposta cai nela
   SuiOverlay    overlay;
   uint64_t      overlayGen;
-  int           overlayBloco;     // bloco da lista em S.resp.blocos
   float         overlayCorpoY;
   char          overlayDescricao[640];
-  float         overlayPostersY;
   int           ouvindo;
   int           foco;
   int           pediuCentral;
@@ -213,7 +213,6 @@ typedef struct {
   float         conteudoFim;
   GfxRect       pagLabelRect;
   int           temPagLabel;
-  float         mixBarraW;       /* palco minimo para a fileira do Mix caber */
   float         animTarg[SUI_TARG_MAX];
   SuiTarg       targs[SUI_TARG_MAX];
   int           nTargs;
@@ -324,6 +323,8 @@ static float padBaseSense(void) {
   if (S.est == SENSE_EST_PRONTO && (cenaTempo() || cenaGuiada())) return w < 1480.0f ? 32.0f : 64.0f;
   if (S.est == SENSE_EST_PRONTO && S.resp.nBlocos >= 1) {
     const SenseBloco *b = S.resp.blocos;
+    int v[30], pz[30];
+    if (b->tipo == SENSE_B_DIAG && diagChartBarras(b, v, pz) > 0) return 48.0f;   /* padeP */
     if (b->tipo == SENSE_B_ACAO && (acaoEHero(b) || b->acaoBloqueada) && !b->acaoExecutada) return 32.0f;
   }
   if (S.est == SENSE_EST_LIVRE && !S.ouvindo) return 48.0f;   /* rfEqe */
@@ -334,11 +335,7 @@ static int acaoTemPartSessao(const SenseBloco *bl);
 static int sofaSessaoCena(void);
 static float larguraSense(void) {
   if (S.pausa) return 1480;   /* D5g54z */
-  if (S.overlay) {   /* a previa da lista usa a grade de 200 da resposta; sem cartaz, 1120 */
-    int n = S.overlay == OVERLAY_CONFIRMA ? S.resp.blocos[S.overlayBloco].nTitulos : 0;
-    float w = 112.0f + (float)n * SUIP_POST_W + (float)(n - 1) * SUIP_POST_GAP;
-    return n > 0 && w > 1120.0f ? w : 1120.0f;
-  }
+  if (S.overlay) return 1120.0f;
   // O3-04..06 (QktOE): Escolha 5 em painel de 688 a direita, grade 3x2.
   if (S.est == SENSE_EST_PRONTO && senseacao_escolha5_ativo()) return 688;
   if (cenaSaude()) return 1480;   /* yBL1F: palco 1480 */
@@ -376,12 +373,7 @@ static float larguraSense(void) {
     if (b->tipo == SENSE_B_SOFA) {
       return senseacao_sofa_slot_n() > 5 ? 1480 : 944;            /* O4-01 / 02 */
     }
-    /* Ltnmh 1480 com seis; xL4PF 968 com dois (pagina 2): a largura segue a pagina */
-    if (b->tipo == SENSE_B_MIX) {
-      int n = b->nTitulos;
-      float w = n > 0 && n <= 3 ? 968.0f : n <= 4 ? 1100.0f : n == 5 ? 1290.0f : 1480.0f;
-      return S.mixBarraW > w ? (S.mixBarraW < 1480.0f ? S.mixBarraW : 1480.0f) : w;
-    }
+    if (b->tipo == SENSE_B_MIX) return 1480;   /* Ltnmh, xL4PF: a largura nao muda ao paginar */
     if (b->tipo == SENSE_B_TEXTO && cenaJanela()) return 1180;   /* B4nOkh */
     if (b->tipo == SENSE_B_TEXTO || b->tipo == SENSE_B_FICHA)
       return S.resp.nSugestoes > 0 && !b->nTitulos ? 1160 : 1120; /* O1-07 / O2-01 */
@@ -403,25 +395,19 @@ static int palcoTipo(void) {
   if (cenaJanela()) return PALCO_PACOTE;
   return PALCO_RESPOSTA;
 }
-static float palcoRaio(void) {
-  int t = palcoTipo();
-  if (t == PALCO_SAUDE) return 34.0f;
-  if (t != PALCO_RESPOSTA) return 36.0f;
-  if (S.est == SENSE_EST_PRONTO && S.resp.nBlocos > 0 &&
-      (S.resp.blocos[0].tipo == SENSE_B_ACAO || S.resp.blocos[0].tipo == SENSE_B_ESCOLHA5)) return 36.0f;
-  return 42.0f;
-}
-// O2/O3/D8: a barra a 12 do topo; O4..O7: a 24 (padding 24/32 do palco).
-static float barraTopo(void) {
-  int t = palcoTipo();
-  return t == PALCO_PACOTE || t == PALCO_GUIA ? 24.0f : 12.0f;
+static float palcoRaio(void) { return palcoTipo() == PALCO_SAUDE ? 34.0f : 36.0f; }
+// Onde o campo do pedido comeca: na coluna do conteudo de cada cena.
+static float barraRecuo(void) {
+  if (S.pausa) return 32.0f;
+  if (S.est == SENSE_EST_LIVRE && !S.overlay) return 46.0f;                        /* rfEqe */
+  if (S.est == SENSE_EST_PRONTO && !S.overlay && (cenaTempo() || cenaGuiada())) return 56.0f;   /* Ywqy5 */
+  return SUI_PAD_BASE;
 }
 
 static GfxMini lavagem;
 static int lavagemRed = -1;
 static int lavagemPasso = -1;
 static int lavagemModo = -1;
-
 
 static void liberarMinis(void) {
   gfx_mini_liberar(&lavagem);
@@ -451,7 +437,7 @@ static const char *const O77_ICO[4] = { "aj_list-plus", "aj_bell", "aj_panels-to
 static const char *const MIX_CHIP_ROTS[SENSE_MIX_N] = {
   "Comédia",
   "Anos 90",
-  "Sortear série"
+  "Séries"
 };
 
 static float normR(float px, float h) {
@@ -648,32 +634,26 @@ static float titulosPosterY(const SenseBloco *bl) {
   if (cenaGuiadaResultado()) return bl->corpo[0] ? 227.0f : 171.0f;   /* SfyXN */
   if (cenaJanela()) return 240.0f;                                    /* HIAFt */
   if (sofaSessaoCena()) return 260.0f;                                /* W9f8qA */
-  return bl->corpo[0] ? 214.0f : 171.0f;                              /* PHXXT */
+  return bl->corpo[0] ? 219.0f : 176.0f;                              /* PHXXT */
 }
 static float blocoTopo(const SenseBloco *bl) {
   switch (bl->tipo) {
     case SENSE_B_TITULOS: return titulosPosterY(bl);
-    case SENSE_B_COMPARAR: return 171.0f;
+    case SENSE_B_COMPARAR: return 173.0f;
     case SENSE_B_ACAO: return palcoTipo() == PALCO_PACOTE ? 188.0f : 173.0f;
     default: return 172.0f;
   }
 }
+static float diagCartaoH(const SenseBloco *bl) {
+  int v[30], pz[30];
+  return diagChartBarras(bl, v, pz) > 0 ? 96.0f : 208.0f;   /* padeP: icone e texto na mesma linha */
+}
 static float diagCartoesY(const SenseBloco *bl) {
   int v[30], pz[30];
-  if (diagChartBarras(bl, v, pz) > 0) return 498.0f;   /* padeP */
+  if (diagChartBarras(bl, v, pz) > 0) return 578.0f;   /* padeP */
   return diagTemPilula(bl) ? 248.0f : 322.0f;          /* V0kx8c · wQKcx */
 }
-static float e5LinhaH(const SenseBloco *bl, int linha) {
-  int duas = 0, show = bl->nTitulos > 6 ? 6 : bl->nTitulos;
-  for (int i = linha * 3; i < show && i < linha * 3 + 3; i++)
-    if ((float)txt_largura(TXT_PAPEL_BODY_L, bl->titulos[i].titulo) > 192.0f) duas = 1;
-  return duas ? 314.0f : 289.0f;                       /* QktOE · fE6E9 */
-}
-static int mixDuasLinhas(const SenseBloco *bl) {
-  for (int i = 0; i < bl->nTitulos && i < 6; i++)
-    if ((float)txt_largura(TXT_PAPEL_BODY_L, bl->titulos[i].titulo) > 182.0f) return 1;
-  return 0;
-}
+#define E5_LINHA_H 314.0f   /* QktOE, fE6E9: a grade nao anda ao paginar */
 static float blocoFim(const SenseBloco *bl) {
   if (!bl) return 172.0f;
   switch (bl->tipo) {
@@ -689,12 +669,12 @@ static float blocoFim(const SenseBloco *bl) {
       return titulosPosterY(bl) + SUIP_PH + (cenaGuiadaResultado() ? 104.0f : cenaJanela() ? 129.0f
                                              : sofaSessaoCena() ? 138.0f : 88.0f);
     case SENSE_B_COMPARAR:
-      return 171.0f + (bl->nTitulos >= 3 ? 468.0f : 436.0f) + 24.0f;
+      return 173.0f + (bl->nTitulos >= 3 ? 468.0f : 436.0f) + 24.0f;
     case SENSE_B_ACAO:
       if (!acaoEHero(bl) && bl->acaoTipo == SENSE_AC_SOFA && acaoTemPartSessao(bl)) return 260.0f;
       return acaoPilulasY(bl) + SUIP_PILL_H + (!acaoEHero(bl) && bl->corpo[0] ? 46.0f : 0.0f);
     case SENSE_B_ESCOLHA5:
-      return 160.0f + e5LinhaH(bl, 0) + (bl->nTitulos > 3 ? e5LinhaH(bl, 1) : 0.0f);
+      return 160.0f + E5_LINHA_H * (bl->nTitulos > 3 ? 2.0f : 1.0f);
     case SENSE_B_SOFA:
       return sofaPilulaY() + (senseacao_sofa_slot_n() > 8 ? 208.0f : 0.0f);
     case SENSE_B_TV: {
@@ -703,12 +683,11 @@ static float blocoFim(const SenseBloco *bl) {
       return y + 56.0f;
     }
     case SENSE_B_MIX:
-      /* xL4PF: com todos os titulos em uma linha as pilulas sobem 19 */
-      return bl->nTitulos > 0 ? 260.0f + SUI_MIX_POST_H + (mixDuasLinhas(bl) ? 116.0f : 97.0f) : 260.0f;
+      return bl->nTitulos > 0 ? 260.0f + SUI_MIX_POST_H + 116.0f : 260.0f;   /* as pilulas nao andam ao paginar */
     case SENSE_B_PERGUNTA:
       return perguntaNovidade(bl) ? 484.0f : 527.0f;
     case SENSE_B_DIAG:
-      return diagCartoesY(bl) + 208.0f + (diagTemPilula(bl) ? 31.0f + 58.0f : 0.0f);
+      return diagCartoesY(bl) + diagCartaoH(bl) + (diagTemPilula(bl) ? 24.0f + 7.0f * (diagCartaoH(bl) > 100.0f) + 58.0f : 0.0f);
   }
   return 172.0f;
 }
@@ -716,10 +695,10 @@ static float blocoFim(const SenseBloco *bl) {
 static float folgaPe(void) {
   const SenseBloco *b = S.resp.blocos;
   if (cenaGuiadaResultado()) return 37.0f;
-  if (cenaJanela()) return b->tipo == SENSE_B_TITULOS ? 6.0f : 57.0f;
+  if (cenaJanela()) return b->tipo == SENSE_B_TITULOS ? 42.0f : 57.0f;
   switch (b->tipo) {
     case SENSE_B_ACAO:
-      if (b->acaoTipo == SENSE_AC_SOFA) return acaoTemPartSessao(b) ? 10.0f : 42.0f;
+      if (b->acaoTipo == SENSE_AC_SOFA) return acaoTemPartSessao(b) ? 45.0f : 42.0f;
       return 32.0f;
     case SENSE_B_ESCOLHA5: return 32.0f;
     case SENSE_B_COMPARAR: return b->nTitulos >= 3 ? 55.0f : 39.0f;
@@ -727,7 +706,7 @@ static float folgaPe(void) {
     case SENSE_B_MIX: return 45.0f;
     case SENSE_B_PERGUNTA: return perguntaNovidade(b) ? 48.0f : 49.0f;
     case SENSE_B_DIAG: return diagTemPilula(b) ? 28.0f : 26.0f;
-    default: return 51.0f;
+    default: return 46.0f;
   }
 }
 
@@ -807,7 +786,12 @@ static void dialDefinir(int m) {
 // O7 (xenpq): a trilha de passos vem ANTES da manchete, que desce 40.
 static int cenaPergunta(void) { return S.resp.nBlocos > 0 && S.resp.blocos[0].tipo == SENSE_B_PERGUNTA; }
 // O "alto do palco" do primeiro bloco: todas as medidas de cena partem dele.
-static float conteudoInicioY(void) { return SUI_Y; }
+// Com a barra de 48 a 16 do topo (V8v4O), as cenas O4..O8 sobem 12.
+#define SUI_SOBE 12.0f
+static float conteudoInicioY(void) {
+  int t = palcoTipo();
+  return SUI_Y - (t == PALCO_PACOTE || t == PALCO_GUIA ? SUI_SOBE : 0.0f);
+}
 // Alto virtual do bloco seguinte, dado o do bloco `b`.
 static float proximoBlocoY(int b, float curY) {
   const SenseBloco *bl = &S.resp.blocos[b];
@@ -819,8 +803,7 @@ static float proximoBlocoY(int b, float curY) {
 // A pilula da frase na barra superior: largura pelo texto em todos os
 // estados; no Ouvindo ela estica ate perto do botao de microfone.
 static float larguraPilhaFrase(void) {
-  /* a barra vai de palco+32 ate 12 antes do botao de ajustes, em qualquer largura */
-  return SUI_W - 32.0f - (REL_PAD + REL_COLA + REL_VAGA + 16.0f + 48.0f) - 12.0f;
+  return SUI_W - barraRecuo() - SUI_BAR_DIR;   /* V8v4O */
 }
 
 static void pararVozSeAtiva(void);
@@ -875,6 +858,17 @@ static void verificarTrocaPerfilSessao(int fecharSeAberto) {
   }
 }
 
+static const SenseBloco *blocoLista(void);
+// Le o motor. Uma lista pedida e criada na hora, sem perguntar (23/12): Desfazer
+// a remove por 10 s. A que nao pode ser gravada vira o estado de erro.
+static void lerMotor(void) {
+  const SenseBloco *l;
+  S.est = senseacao_overlay_estado(&S.resp);
+  l = blocoLista();
+  if (!l || l->acaoExecutada || l->acaoDesfeita) return;
+  (void)senseacao_overlay_lista(S.resp.geracao, 1);
+  S.est = senseacao_overlay_estado(&S.resp);
+}
 static void construirTargets(float dt);
 static void garantirFocoValido(void);
 static void acionarTarget(int tIdx);
@@ -910,7 +904,7 @@ static void pedirGuiada(const char *estado) {
   S.ultimaGenFoco = 0;
   cenaSegura = 0.6f;
   senseacao_pedir(estado);
-  S.est = senseacao_overlay_estado(&S.resp);
+  lerMotor();
   construirTargets(0.0f);
   garantirFocoValido();
 }
@@ -927,7 +921,7 @@ static void submeterPedido(const char *txt, const char *pedido) {
   S.ultimaGenFoco = 0;
   S.overlay = OVERLAY_NENHUM;
   senseacao_pedir(S.ultimoPedido);
-  S.est = senseacao_overlay_estado(&S.resp);
+  lerMotor();
   construirTargets(0.0f);
   garantirFocoValido();
 }
@@ -974,7 +968,10 @@ static int alvoInicialCena(void) {
 /* I1-07: o Feito na ilha (estado 5) — ver postarFeitoIlha. */
 static Uint32 feitoAte;
 static char feitoTxt[48];
+static int feitoFora;   /* o Desfazer deste Feito esta em ilhaacao.c (a fileira embaralhada pela Home) */
 static int feitoVivo(void);
+extern __attribute__((weak)) int paraagora_ilha_estado(char *txt, size_t tam);
+extern __attribute__((weak)) int paraagora_ilha_desfazer(void);
 int senseui_ilha_estado(char *txt, size_t tam) {
   SenseResposta r;
   SenseEstado e;
@@ -982,6 +979,8 @@ int senseui_ilha_estado(char *txt, size_t tam) {
   // 4 = escuta compacta: a ilha nao muda (a faixa e daqui); com o relogio
   // desligado ela mostra so o glifo, na medida virtual de repouso.
   if (S.aberta && escutaCompacta() && S.alpha > 0.01f) return 4;
+  /* O Explorar fala no mesmo lugar: Buscando conexoes e o Feito dele. */
+  if (!S.aberta && paraagora_ilha_estado) { int px = paraagora_ilha_estado(txt, tam); if (px) return px; }
   /* O Feito vale por cima da resposta reabrivel (a mesma resposta ficou
      recolhida ao fechar): Pensando/Erro de outro pedido ainda ganham. */
   if (!S.aberta && feitoVivo() &&
@@ -1044,6 +1043,24 @@ int senseui_voltou_dock(void) {
 // Reabrir da pilula 480 ms; recolher o pedido na pilula 360 ms; fechar uma
 // resposta 240 ms; reduzido dissolve em 200 ms (I1/I2: 120 ms, 15/12).
 static float duracaoA = .24f;
+// ABRIR A RESPOSTA (SENSE.md 18): a superficie cresce da pilula ate o palco em
+// 480 ms, o campo entra aos 80, o conteudo aos 130 com 40 entre as pecas (320
+// cada, 14 px de subida) e um fio cruza a borda de cima de 140 a 900 ms. Fechar
+// faz a forma voltar a pilula. Trocar de sentido no meio parte de onde ela esta.
+static float formaP, formaDe, formaT, abreT = 9.0f, respT0 = 9.0f;
+static int   formaAbre;
+static uint64_t respGer;
+static float saidaCubica(float u) { u = 1.0f - anim_clamp(u, 0.0f, 1.0f); return 1.0f - u * u * u; }
+static float suaveU(float u) { u = anim_clamp(u, 0.0f, 1.0f); return u * u * (3.0f - 2.0f * u); }
+static void formaPasso(float dt, int red) {
+  if (S.aberta != formaAbre) {
+    formaAbre = S.aberta; formaDe = formaP; formaT = 0.0f;
+    if (S.aberta && formaP < 0.02f) { abreT = respT0 = 0.0f; respGer = S.resp.geracao; }
+  }
+  formaT += dt; abreT += dt; respT0 += dt;
+  if (red || daDock) { formaP = S.aberta ? 1.0f : 0.0f; if (red) abreT = respT0 = 9.0f; return; }
+  formaP = S.aberta ? formaDe + (1.0f - formaDe) * saidaCubica(formaT / 0.48f) : formaDe * (1.0f - suaveU(formaT / duracaoA));
+}
 static int abertaDaIlha;   /* I1-04: reaberto pela pilula (pedido recolhido) */
 void senseui_abrir(int iniciarOuvindo) {
   /* reaberto por dentro (limpar, tentar, outra pergunta): segue sendo da pausa */
@@ -1051,7 +1068,7 @@ void senseui_abrir(int iniciarOuvindo) {
   if (S.pausa && diagnostico_vazao_pausa_encerrar) diagnostico_vazao_pausa_encerrar();
   daDock = voltarDock = 0;
   abertaDaIlha = recolhida && !iniciarOuvindo;
-  duracaoA = recolhida ? .48f : .24f;
+  duracaoA = .48f;
   recolhida = 0;
   revelarDock = 1;
   verificarTrocaPerfilSessao(0);
@@ -1079,7 +1096,7 @@ void senseui_abrir(int iniciarOuvindo) {
     S.est = SENSE_EST_LIVRE;
     iniciarVozSeDisponivel();
   } else {
-    S.est = senseacao_overlay_estado(&S.resp);
+    lerMotor();
   }
   S.ultimaGenFoco = 0;
   construirTargets(0.0f);
@@ -1152,7 +1169,7 @@ void senseui_abrir_pedido(SensePedidoLocal pedido) {
   S.scrollAlvo = 0.0f;
   S.ultimaGenFoco = 0;
   senseacao_pedir_local(pedido);
-  S.est = senseacao_overlay_estado(&S.resp);
+  lerMotor();
   construirTargets(0.0f);
   garantirFocoValido();
 }
@@ -1180,6 +1197,13 @@ static void postarFeitoIlha(void) {
               i18n(b->acaoTipo == SENSE_AC_MIX ? "Mix sorteado" : "Fileira criada"));
   feitoAte = SDL_GetTicks() + 10000u;
   if (!feitoAte) feitoAte = 1;
+  feitoFora = 0;
+}
+void senseui_ilha_feito(const char *txt) {
+  copiarTxtUi(feitoTxt, sizeof feitoTxt, txt);
+  feitoFora = 1;
+  feitoAte = SDL_GetTicks() + 10000u;
+  if (!feitoAte) feitoAte = 1;
 }
 static int feitoVivo(void) {
   if (!feitoAte) return 0;
@@ -1187,8 +1211,10 @@ static int feitoVivo(void) {
   return 1;
 }
 int senseui_ilha_desfazer(void) {
+  if (!S.aberta && paraagora_ilha_desfazer && paraagora_ilha_desfazer()) return 1;
   if (S.aberta || !feitoVivo()) return 0;
   feitoAte = 0;
+  if (feitoFora) { feitoFora = 0; ilhaacao_botao(1); return 1; }
   senseacao_desfazer();
   /* A resposta recolhida falava da fileira que acabou de sair: o relogio
      volta neutro em vez de oferecer "fileira publicada · OK". */
@@ -1198,8 +1224,6 @@ int senseui_ilha_desfazer(void) {
 
 void senseui_fechar(void) {
   verificarTrocaPerfilSessao(1);
-  if (S.aberta && S.overlay == OVERLAY_CONFIRMA)
-    senseacao_overlay_lista(S.resp.geracao, 0);
   if (S.pausa && diagnostico_vazao_pausa_encerrar) diagnostico_vazao_pausa_encerrar();
   pararVozSeAtiva();
   if (S.aberta) postarFeitoIlha();
@@ -1306,12 +1330,8 @@ static int overlayTemResultados(const SenseBloco *lista) {
 
 static void prepararOverlayDescricao(SuiOverlay tela, const SenseBloco *lista) {
   const char *texto;
-  if (tela == OVERLAY_CONFIRMA && lista->nTitulos > 1) {
-    snprintf(S.overlayDescricao, sizeof S.overlayDescricao, i18n(SENSE_LISTA_PREVIA), lista->nTitulos);
-    return;
-  }
-  if (tela == OVERLAY_CONFIRMA) texto = i18n(lista->nTitulos ? SENSE_LISTA_PREVIA_UM : SENSE_LISTA_VAZIA);
-  else if (tela == OVERLAY_DESFEITO) texto = i18n(SENSE_LISTA_DESFEITA_CORPO);
+  (void)lista;
+  if (tela == OVERLAY_DESFEITO) texto = i18n(SENSE_LISTA_DESFEITA_CORPO);
   else if (S.resp.nBlocos > 0 && S.resp.blocos[0].corpo[0]) texto = S.resp.blocos[0].corpo;
   else texto = i18n(SENSE_OVERLAY_FALHOU);
   copiarTxtUi(S.overlayDescricao, sizeof S.overlayDescricao, texto);
@@ -1321,7 +1341,6 @@ static const char *overlayIcone(SuiTargTipo tipo) {
   switch (tipo) {
     case TARG_TENTAR: return "aj_rotate-cw";
     case TARG_VER_SAUDE: return "aj_activity";
-    case TARG_LISTA_CRIAR: return "aj_plus";
     case TARG_OVERLAY_RESULTADOS: return "aj_arrow-left";
     case TARG_OVERLAY_FECHAR: return "aj_x";
     default: return NULL;
@@ -1329,83 +1348,84 @@ static const char *overlayIcone(SuiTargTipo tipo) {
 }
 
 static void overlayAlvo(SuiTargTipo tipo, const char *id, const char *chave, float *x, float y) {
-  float w = pillLarguraTxt(chave, 1, tipo == TARG_LISTA_CRIAR, overlayIcone(tipo) != NULL, 0.0f, 0.0f);
+  float w = pillLarguraTxt(chave, 1, 0, overlayIcone(tipo) != NULL, 0.0f, 0.0f);
   addTargetId(tipo, 1, S.nTargs, (GfxRect){ *x, y, w, SUIP_PILL_H }, i18n(chave), id);
   *x += w + 12.0f;
 }
 
-/* Os tres estados que tomam o palco (o pedido falhou, a lista espera o OK, a
- * lista foi desfeita) usam o palco de pacote das outras cenas: manchete 40/600
+/* Os dois estados que tomam o palco (o pedido falhou, a lista foi desfeita) usam o palco de pacote das outras cenas: manchete 40/600
  * em y+143, apoio 21/400 a partir de y+193, cartazes de 200x300 e pilulas. */
 static void construirOverlay(SuiOverlay tela, const SenseBloco *lista) {
   float x = SUI_X + SUI_PAD_X, corpoH, acoesY;
   S.inputW = larguraPilhaFrase();
-  S.overlayCorpoY = SUI_Y + 193.0f;
+  S.overlayCorpoY = SUI_Y + 193.0f - SUI_SOBE;
   prepararOverlayDescricao(tela, lista);
   /* o bloco comeca 0,605 do corpo acima do centro da primeira linha (blocoC) */
   corpoH = txt_bloco_corta_bruto(TXT_PAPEL_BODY, S.overlayDescricao, 255, 255, 255, x, S.overlayCorpoY,
                                  SUI_CONT_W, SUI_LH_CORPO, 0.0f, 3);
   acoesY = S.overlayCorpoY + corpoH + 21.0f;
-  if (tela == OVERLAY_CONFIRMA) {
-    S.overlayPostersY = acoesY - 9.0f;
-    if (lista->nTitulos > 0) acoesY = S.overlayPostersY + SUIP_POST_H + SUIP_LABEL_H + 24.0f;
-    overlayAlvo(TARG_LISTA_CANCELAR, "cancelar-lista", "Cancelar", &x, acoesY);
-    overlayAlvo(TARG_LISTA_CRIAR, "criar-lista", "Criar lista", &x, acoesY);
-  } else {
-    if (tela == OVERLAY_ERRO) {
-      if (S.frase[0]) overlayAlvo(TARG_TENTAR, "tentar", "Tentar de novo", &x, acoesY);
-      overlayAlvo(TARG_VER_SAUDE, "saude", "Ver saúde da TV", &x, acoesY);
-    }
-    overlayAlvo(TARG_OVERLAY_FECHAR, "fechar", "Fechar", &x, acoesY);
-    if (tela == OVERLAY_DESFEITO && overlayTemResultados(lista))
-      overlayAlvo(TARG_OVERLAY_RESULTADOS, "resultados", SENSE_LISTA_RESULTADOS, &x, acoesY);
+  if (tela == OVERLAY_ERRO) {
+    if (S.frase[0]) overlayAlvo(TARG_TENTAR, "tentar", "Tentar de novo", &x, acoesY);
+    overlayAlvo(TARG_VER_SAUDE, "saude", "Ver saúde da TV", &x, acoesY);
   }
+  overlayAlvo(TARG_OVERLAY_FECHAR, "fechar", "Fechar", &x, acoesY);
+  if (tela == OVERLAY_DESFEITO && overlayTemResultados(lista))
+    overlayAlvo(TARG_OVERLAY_RESULTADOS, "resultados", SENSE_LISTA_RESULTADOS, &x, acoesY);
   S.stageH = acoesY + SUIP_PILL_H + 32.0f - SUI_Y;
 }
 
 
-/* ---- D8-09/10 · Saude no palco (yBL1F/xXvSU) ----
- * Esquerda (x+64, 640): manchete 46/600 (ate 2 linhas), apoio 19/400,
- * Diagnosticar (primaria #A4BBFF) e Avaliar TV; "O que o Sense mudou" com
- * Desfazer quando o Sense mexeu; Seu gosto embaixo. Direita (x+776, 640):
- * "Servicos agora" e seis linhas de 84 por pagina (bolinha 14, nome 21/500,
- * ms 21/500 + estado 16/500; isolado com Retomar a direita) e o paginador
- * (1a pagina so Seguinte; a ultima so Anterior). */
-#define SAU_POR_PAG 6
+/* ---- D8-09/10/19/20 · Saude no palco (yBL1F, xXvSU, g2J7x, lMHVt) ----
+ * Esquerda (x+64, 620): manchete 46/600, os servicos em tracos, as duas acoes e,
+ * quando o Sense mexeu, o cartao "O que o Sense mudou" com Desfazer. Direita
+ * (x+756, 660): um cartao por servico com problema e as tabelas da Dock, com os
+ * mesmos dados e cores. Ate oito sem paginar. */
+#define SAU_POR_PAG 8
 /* rotulos das pranchas de 22/12 (O5, O6, D8) */
 #define SENSE_ROT_PROXIMA      "Próxima"
 #define SENSE_ROT_SORTEAR      "Sortear de novo"
 #define SENSE_ROT_VERIFICAR_TV "Verificar TV"
 static SenseSaudeLinha sauLin[132];
 static int sauN, sauPagMudou;
-static int sauProbs(int *nFora, int *nLento, int *nOk, int *nTot, int *iF, int *iL) {
-  *nFora = *nLento = *nOk = *nTot = 0; *iF = *iL = -1;
-  for (int i = 0; i < sauN; i++) {
-    const SenseSaudeLinha *l = &sauLin[i];
-    if (l->estado == SENSE_SAUDE_DESLIGADO) continue;
-    (*nTot)++;
-    if (l->estado == SENSE_SAUDE_FORA || l->quarentena) { (*nFora)++; if (*iF < 0) *iF = i; }
-    else if (l->estado == SENSE_SAUDE_LENTO) { (*nLento)++; if (*iL < 0) *iL = i; }
-    else if (l->estado == SENSE_SAUDE_OK) (*nOk)++;
-  }
-  return *nFora + *nLento;
+static SenseSaudeSituacao sauSituacao(SenseSaudeConta *c) {
+  return sensesaude_situacao(sauLin, sauN, rede_saude_offline ? rede_saude_offline() : 0, c);
 }
+static int sauMudou(char *corpo, size_t cap, char *alvo, size_t alvoCap);
 static void sauManchete(char *head, size_t cap, char *sub, size_t capS) {
-  int nF, nL, nOk, nTot, iF, iL, p = sauProbs(&nF, &nL, &nOk, &nTot, &iF, &iL);
-  if (nTot == 0) snprintf(head, cap, "%s", i18n("Nenhum serviço configurado"));
-  else if (nF == 1 && nL == 1) snprintf(head, cap, i18n("%s lento e\n%s fora do ar"), sauLin[iL].nome, sauLin[iF].nome);
-  else if (p == 1) snprintf(head, cap, i18n(nF ? "%s está fora do ar" : "%s está lento"), sauLin[nF ? iF : iL].nome);
-  else if (p > 1) snprintf(head, cap, i18n("%d serviços precisam de atenção"), p);
-  else if (nOk == nTot) snprintf(head, cap, "%s", i18n("Tudo certo nesta TV"));
-  else snprintf(head, cap, "%s", i18n("Sem problemas no que foi medido"));
-  if (nTot > 0) snprintf(sub, capS, i18n("%d de %d serviços respondem bem."), nOk, nTot);
-  else sub[0] = 0;
+  SenseSaudeConta c;
+  SenseSaudeSituacao sit = sauSituacao(&c);
+  int p = c.fora + c.lento;
+  sub[0] = 0;
+  switch (sit) {
+    case SENSE_SAUDE_SIT_OFFLINE:       /* D8-19 (g2J7x) */
+      snprintf(head, cap, "%s", i18n("A TV está sem internet"));
+      snprintf(sub, capS, "%s", i18n("Não dá para medir os serviços agora. As leituras voltam junto com a conexão."));
+      return;
+    case SENSE_SAUDE_SIT_SEM_MEDIDAS:   /* D8-20 (lMHVt) */
+      snprintf(head, cap, "%s", i18n("Ainda não há medidas"));
+      snprintf(sub, capS, "%s", i18n("O tempo de resposta aparece depois da primeira busca por um filme ou episódio."));
+      return;
+    case SENSE_SAUDE_SIT_VAZIO:
+      snprintf(head, cap, "%s", i18n("Nenhum serviço configurado"));
+      return;
+    case SENSE_SAUDE_SIT_PROBLEMAS:
+      if (p == 2) snprintf(head, cap, "%s", i18n("Dois serviços precisam de atenção"));   /* yBL1F, como na Dock */
+      else if (p == 1) snprintf(head, cap, i18n(c.fora ? "%s está fora do ar" : "%s está lento"), sauLin[c.fora ? c.iFora : c.iLento].nome);
+      else snprintf(head, cap, i18n("%d serviços precisam de atenção"), p);
+      break;
+    case SENSE_SAUDE_SIT_TUDO_CERTO:    /* D8-10 (xXvSU) */
+      snprintf(head, cap, "%s", i18n("Tudo em dia"));
+      { char m[240], x[64];
+        if (!sauMudou(m, sizeof m, x, sizeof x)) snprintf(sub, capS, "%s", i18n("Os serviços respondem bem e o Sense não precisou mudar nada.")); }
+      break;
+    case SENSE_SAUDE_SIT_PARCIAL:    snprintf(head, cap, "%s", i18n("Sem problemas no que foi medido")); break;
+  }
 }
 static int sauMudou(char *corpo, size_t cap, char *alvo, size_t alvoCap) {
   corpo[0] = 0;
   if (alvo && alvoCap) alvo[0] = 0;
   for (int i = 0; i < sauN && !corpo[0]; i++)
-    if (sauLin[i].quarentena) {
+    if (sauLin[i].quarentena && sauLin[i].estado != SENSE_SAUDE_OFFLINE) {
       time_t fim = time(NULL) + (time_t)sauLin[i].restamS; struct tm tmF; char hf[16] = "";
       if (localtime_r(&fim, &tmF)) strftime(hf, sizeof hf, "%H:%M", &tmF);
       snprintf(corpo, cap, i18n("O Sense pausou %s até %s porque ele parou de responder. Desfaça para tentar de novo agora."), sauLin[i].nome, hf);
@@ -1418,72 +1438,122 @@ static int sauMudou(char *corpo, size_t cap, char *alvo, size_t alvoCap) {
   return corpo[0] != 0;
 }
 static int blocoTit(TxtEstilo est, const char *s, float x, float yc, float larg, float leading, float a, int maxL);
-static int sauHeadN(void) {
-  char head[200], sub[160];
-  sauManchete(head, sizeof head, sub, sizeof sub);
-  return blocoTit(TXT_SENSE_48, head, 0.0f, 0.0f, 640.0f, 50.0f, 0.0f, 2);
+static float tituloLarg(TxtEstilo est, const char *s);
+/* A primeira acao (a principal) muda com a situacao: so ela tem idx 0. */
+static int sauEhPrimeira(const SuiTarg *t) {
+  return t->tipo == TARG_ACAO_SEC && t->idx == 0 && !strncmp(t->id, "saude-", 6);
 }
-static float sauBotaoW(const char *rot, int principal) {
-  return 84.0f + (float)txt_largura(principal ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L, rot);
+static float sauBotaoW(const char *rot) { return 84.0f + (float)txt_largura(TXT_PAPEL_BODY_L_STRONG, rot); }
+#define SAU_L     (SUI_X + 64.0f)
+#define SAU_LW     620.0f
+#define SAU_R     (SUI_X + 756.0f)
+#define SAU_RW     660.0f
+#define SAU_TOPO  (SUI_Y + 128.0f)
+#define SAU_TIT_LH  52.0f
+#define SAU_SUB_LH  34.0f
+#define SAU_CARTAO  82.0f   /* servico com problema; 8 entre eles */
+#define SAU_CAB     52.0f   /* cabecalho da tabela */
+#define SAU_LINHA   64.0f
+enum { SAU_PROB = 0, SAU_OK, SAU_OUTRO };
+static int sauClasse(const SenseSaudeLinha *l) {
+  return sensesaude_linha_fora(l) || l->estado == SENSE_SAUDE_LENTO ? SAU_PROB : l->estado == SENSE_SAUDE_OK ? SAU_OK : SAU_OUTRO;
 }
-/* Medidas a partir do alto do palco (yBL1F, export de 22/12): manchete em
- * 134/184, apoio 52 abaixo da ultima linha, botoes 43 abaixo dele; "O que o
- * Sense mudou" 98 abaixo dos botoes; Seu gosto a 664. A direita, fileiras de 85
- * com a bolinha em 175 e o paginador 18 abaixo do ultimo fio. */
-#define SAU_ROW_Y 175.0f
-static void construirTargetsSaude(void) {
-  float L = SUI_X + 64.0f, R = SUI_X + 776.0f, y0 = SUI_Y;
-  int pag = senseacao_pagina_atual(), pagTot = senseacao_pagina_total();
-  int ini, fim, rowR = 1;
-  float yAc, leftEnd, pagY;
-  char corpo[240], alvoDesfazer[64];
-  sauN = senseacao_saude_linhas ? senseacao_saude_linhas(sauLin, 132) : 0;
-  ini = pag * SAU_POR_PAG; fim = ini + SAU_POR_PAG; if (fim > sauN) fim = sauN;
-  /* esquerda */
-  yAc = y0 + 229.0f + (float)(sauHeadN() - 1) * 50.0f;
-  { const char *d = i18n(FT_SENSE_DIAGNOSTICAR), *t = i18n(SENSE_ROT_VERIFICAR_TV);
-    float wd = sauBotaoW(d, 1), wt = sauBotaoW(t, 0);
-    addTargetId(TARG_ACAO_SEC, 1, 0, (GfxRect){ L, yAc, wd, 56.0f }, d, "saude-diag");
-    addTargetId(TARG_ACAO_SEC, 1, 1, (GfxRect){ L + wd + 16.0f, yAc, wt, 56.0f }, t, "saude-tv"); }
-  leftEnd = yAc + 56.0f;
-  if (sauMudou(corpo, sizeof corpo, alvoDesfazer, sizeof alvoDesfazer)) {
-    float yb = leftEnd + 133.0f + (float)(linhasDe(TXT_ILHA_SUB, corpo, 640.0f, 23.0f, 3) - 1) * 23.0f + 32.0f;
-    const char *u = i18n(FT_ACAO_DESFAZER);
-    addTargetId(TARG_ACAO_SEC, 2, 2, (GfxRect){ L, yb, sauBotaoW(u, 0), 56.0f }, u,
-                alvoDesfazer[0] ? alvoDesfazer : "saude-desfazer");
-    leftEnd = yb + 56.0f;
+// Onde cada linha da pagina comeca. A lista ja vem agrupada: problemas, em dia e
+// o resto (senseacao.c, saudeGravidade). `cab` recebe o alto da tabela da linha,
+// ou -1 quando ela nao abre tabela. Devolve o fim da coluna.
+static float sauLinhasY(int ini, int fim, float y[SAU_POR_PAG], float cab[SAU_POR_PAG]) {
+  float yy = SAU_TOPO;
+  for (int i = ini; i < fim; i++) {
+    int c = sauClasse(&sauLin[i]), k = i - ini, abre = c != SAU_PROB && (i == ini || sauClasse(&sauLin[i - 1]) != c);
+    cab[k] = -1.0f;
+    if (abre) { if (i > ini) yy += sauClasse(&sauLin[i - 1]) == SAU_PROB ? 8.0f : 16.0f; cab[k] = yy; yy += SAU_CAB; }
+    y[k] = yy;
+    yy += c == SAU_PROB ? SAU_CARTAO + 8.0f : SAU_LINHA;
   }
-  /* direita */
+  if (fim > ini && sauClasse(&sauLin[fim - 1]) == SAU_PROB) yy -= 8.0f;
+  return yy;
+}
+typedef struct { int nTit, nSub, tracos; float ySub, yAcoes; } SauEsq;
+// Duas linhas de tamanho parecido, em vez de uma palavra sozinha na segunda.
+static float sauTitLarg(const char *head) {
+  float w = tituloLarg(TXT_SENSE_48, head), melhor = SAU_LW;
+  char l[200];
+  if (w <= SAU_LW || strchr(head, '\n')) return SAU_LW;
+  for (const char *p = strchr(head, ' '); p; p = strchr(p + 1, ' ')) {
+    float a, b;
+    copiarTxtUi(l, sizeof l, head);
+    if ((size_t)(p - head) >= sizeof l) break;
+    l[p - head] = 0;
+    a = tituloLarg(TXT_SENSE_48, l); b = tituloLarg(TXT_SENSE_48, p + 1);
+    if (b > a) a = b;
+    if (a + 2.0f < melhor) melhor = a + 2.0f;
+  }
+  return melhor;
+}
+static SauEsq sauEsquerda(void) {
+  char head[200], sub[320];
+  SauEsq e;
+  SenseSaudeSituacao sit = sauSituacao(NULL);
+  float y;
+  sauManchete(head, sizeof head, sub, sizeof sub);
+  e.nTit = blocoTit(TXT_SENSE_48, head, 0.0f, 0.0f, sauTitLarg(head), SAU_TIT_LH, 0.0f, 2);
+  if (e.nTit < 1) e.nTit = 1;
+  e.tracos = sit == SENSE_SAUDE_SIT_PROBLEMAS || sit == SENSE_SAUDE_SIT_TUDO_CERTO || sit == SENSE_SAUDE_SIT_PARCIAL;
+  e.nSub = sub[0] ? linhasDe(TXT_V2_24, sub, SAU_LW, SAU_SUB_LH, 3) : 0;
+  y = SAU_TOPO + (float)e.nTit * SAU_TIT_LH;
+  e.ySub = y + (e.tracos ? 78.0f : 32.0f);
+  if (e.nSub) e.yAcoes = e.ySub - 17.0f + (float)e.nSub * SAU_SUB_LH + 32.0f;
+  else e.yAcoes = y + (e.tracos ? 79.0f : 32.0f);
+  return e;
+}
+static float sauMudouH(const char *corpo) { return 152.0f + 28.0f * (float)linhasDe(TXT_PAPEL_BODY, corpo, SAU_LW - 52.0f, 28.0f, 3); }
+static void construirTargetsSaude(void) {
+  int pag = senseacao_pagina_atual(), pagTot = senseacao_pagina_total(), ini, fim, rowR = 1;
+  float ys[SAU_POR_PAG], cab[SAU_POR_PAG], fimE, fimD;
+  char corpo[240], alvoDesfazer[64];
+  SauEsq e;
+  sauN = senseacao_saude_linhas ? senseacao_saude_linhas(sauLin, 132) : 0;
+  ini = pag * SAU_POR_PAG; fim = ini + SAU_POR_PAG;
+  if (fim > sauN) fim = sauN;
+  if (ini > fim) ini = fim;
+  e = sauEsquerda();
+  { SenseSaudeSituacao sit = sauSituacao(NULL);
+    int semRede = sit == SENSE_SAUDE_SIT_OFFLINE;
+    int tvAntes = sit == SENSE_SAUDE_SIT_SEM_MEDIDAS || sit == SENSE_SAUDE_SIT_TUDO_CERTO;   /* xXvSU, lMHVt */
+    const char *p = i18n(semRede ? "Tentar de novo" : tvAntes ? SENSE_ROT_VERIFICAR_TV : FT_SENSE_DIAGNOSTICAR);
+    const char *q = i18n(semRede || tvAntes ? FT_SENSE_DIAGNOSTICAR : SENSE_ROT_VERIFICAR_TV);
+    float wp = sauBotaoW(p), wq = sauBotaoW(q);
+    addTargetId(TARG_ACAO_SEC, 1, 0, (GfxRect){ SAU_L, e.yAcoes, wp, SUIP_PILL_H }, p,
+                semRede ? "saude-tentar" : tvAntes ? "saude-tv" : "saude-diag");
+    addTargetId(TARG_ACAO_SEC, 1, 1, (GfxRect){ SAU_L + wp + 14.0f, e.yAcoes, wq, SUIP_PILL_H }, q,
+                semRede || tvAntes ? "saude-diag" : "saude-tv"); }
+  fimE = e.yAcoes + SUIP_PILL_H;
+  fimD = sauLinhasY(ini, fim, ys, cab);
+  if (sauMudou(corpo, sizeof corpo, alvoDesfazer, sizeof alvoDesfazer)) {   /* encosta na base da coluna da direita */
+    float h = sauMudouH(corpo), y = fimD - 4.0f - h;
+    const char *u = i18n(FT_ACAO_DESFAZER);
+    if (y < fimE + 32.0f) y = fimE + 32.0f;
+    addTargetId(TARG_ACAO_SEC, 2, 2, (GfxRect){ SAU_L + 26.0f, y + h - 75.0f, sauBotaoW(u) - 6.0f, 50.0f }, u,
+                alvoDesfazer[0] ? alvoDesfazer : "saude-desfazer");
+    fimE = y + h;
+  }
   for (int i = ini; i < fim; i++) {
     const SenseSaudeLinha *l = &sauLin[i];
-    if (l->origem == SENSE_SAUDE_ADDON && l->quarentena && l->chave[0]) {
+    if (l->origem == SENSE_SAUDE_ADDON && l->quarentena && l->estado != SENSE_SAUDE_OFFLINE && l->chave[0]) {
       const char *rt = i18n(FT_SENSE_SAUDE_RETOMAR);
-      float w = sauBotaoW(rt, 0);
+      float w = sauBotaoW(rt) - 12.0f;
       addTargetId(TARG_RETOMAR_ADDON, 10 + rowR++, i,
-                  (GfxRect){ R + 640.0f - w, y0 + SAU_ROW_Y - 28.0f + (float)(i - ini) * 85.0f, w, 56.0f }, rt, l->chave);
+                  (GfxRect){ SAU_R + SAU_RW - 20.0f - w, ys[i - ini] + 16.0f, w, 50.0f }, rt, l->chave);
     }
   }
-  pagY = y0 + SAU_ROW_Y + 59.0f + (float)((fim > ini ? fim - ini : 1) - 1) * 85.0f;
   if (pagTot > 1) {
-    if (pag > 0) {
-      const char *an = i18n("Anterior");
-      addTarget(TARG_PAG_ANT, 30, 0, (GfxRect){ R, pagY, sauBotaoW(an, 0) - 4.0f, 56.0f }, an);
-    } else {
-      const char *pr = i18n(SENSE_ROT_PROXIMA);
-      addTarget(TARG_PAG_PROX, 30, 1, (GfxRect){ R, pagY, sauBotaoW(pr, 0) - 4.0f, 56.0f }, pr);
-    }
+    const char *r = i18n(pag > 0 ? "Anterior" : SENSE_ROT_PROXIMA);
+    addTarget(pag > 0 ? TARG_PAG_ANT : TARG_PAG_PROX, 30, pag > 0 ? 0 : 1, (GfxRect){ SAU_R, fimD + 16.0f, sauBotaoW(r), SUIP_PILL_H }, r);
+    fimD += 16.0f + SUIP_PILL_H;
   }
-  /* Seu gosto: embaixo, na linha do paginador da pagina cheia (xXvSU: a pagina
-     curta guarda a altura da cheia) */
-  { const char *g = i18n("Seu gosto");
-    float cheia = y0 + SAU_ROW_Y + 59.0f + (float)(SAU_POR_PAG - 1) * 85.0f;
-    float yg = leftEnd + 40.0f, alvo = (pagTot > 1 ? cheia : pagY - 18.0f) + 5.0f, fimR = pagTot > 1 ? cheia + 56.0f : pagY;
-    if (yg < alvo) yg = alvo;
-    addTargetId(TARG_ACAO_SEC, 3, 3, (GfxRect){ L, yg, sauBotaoW(g, 0), 56.0f }, g, "saude-gosto");
-    leftEnd = yg + 56.0f;
-    S.conteudoFim = leftEnd > fimR ? leftEnd : fimR;
-    S.stageH = (S.conteudoFim - SUI_Y) + 24.0f;
-    if (S.stageH > SUI_H_MAX) S.stageH = SUI_H_MAX; }
+  S.conteudoFim = fimE > fimD ? fimE : fimD;
+  S.stageH = (S.conteudoFim - SUI_Y) + 38.0f;
+  if (S.stageH > SUI_H_MAX) S.stageH = SUI_H_MAX;
 }
 
 // O4: com dois ou mais, combina; antes disso a pilula diz quantos faltam.
@@ -1493,26 +1563,9 @@ static void sofaRotuloCombinar(char *dst, size_t cap) {
   else if (n == 1) snprintf(dst, cap, i18n("Combinar · escolha mais %d"), 1);
   else snprintf(dst, cap, i18n("Combinar · escolha %d perfis"), 2);
 }
-// O7-04/05: pilulas sem icone, 21/600, folga de 38 (a principal) e 24.
-static float diagPilulaW(const char *rot, int principal) {
-  return (float)txt_largura(TXT_PAPEL_BODY_L_STRONG, rot) + (principal ? 76.0f : 24.0f);
-}
-// xL4PF: com poucos titulos o palco encolhe para 968 e a prancha deixa "Fixar na
-// Home" sair pela borda. O botao recebe foco, entao o palco cresce o que faltar
-// (56 de recuo a esquerda, 32 a direita), em qualquer idioma.
-static float mixBarraLargura(void) {
-  float w = 0.0f;
-  int tot = senseacao_pagina_total();
-  char pb[32];
-  if (S.resp.nBlocos < 1 || S.resp.blocos[0].nTitulos <= 0) return 0.0f;
-  if (tot > 1) {
-    snprintf(pb, sizeof pb, i18n("%d de %d"), senseacao_pagina_atual() + 1, tot);
-    w += pillLarguraTxt("Anterior", 1, 0, PILL_PAG, 120.0f, 240.0f) + pillLarguraTxt(SENSE_ROT_PROXIMA, 1, 0, PILL_PAG, 110.0f, 240.0f) +
-         24.0f + (float)txt_largura(TXT_G18M, pb) + 74.0f;
-  }
-  w += pillLarguraTxt(SENSE_ROT_SORTEAR, 1, 0, PILL_CHIP, 150.0f, 340.0f) + 12.0f +
-       pillLarguraTxt(senseacao_mix_fixado() ? FT_SENSE_OV_DESFAZER : FT_SENSE_MIX_FIXAR_HOME, 1, 0, PILL_CHIP, 130.0f, 340.0f);
-  return w + 56.0f + 32.0f;
+// O7-04/05: pilulas sem icone, 21/600, folga de 38.
+static float diagPilulaW(const char *rot) {
+  return (float)txt_largura(TXT_PAPEL_BODY_L_STRONG, rot) + 76.0f;
 }
 static void construirTargets(float dt) {
   static unsigned montagens = 1u;
@@ -1534,17 +1587,14 @@ static void construirTargets(float dt) {
 
   S.nTargs = 0;
   S.temPagLabel = 0;
-  S.mixBarraW = S.est == SENSE_EST_PRONTO && senseacao_mix_ativo() ? mixBarraLargura() : 0.0f;
 
   const SenseBloco *lista = blocoLista();
   SuiOverlay tela = OVERLAY_NENHUM;
   if (S.est == SENSE_EST_ERRO) tela = OVERLAY_ERRO;
   else if (lista && lista->acaoDesfeita) tela = OVERLAY_DESFEITO;
-  else if (lista && !lista->acaoExecutada) tela = OVERLAY_CONFIRMA;
   int mudouOverlay = tela != S.overlay || S.resp.geracao != S.overlayGen;
   S.overlay = tela;
   S.overlayGen = S.resp.geracao;
-  S.overlayBloco = lista ? (int)(lista - S.resp.blocos) : 0;
   if (tela != OVERLAY_NENHUM) {
     construirOverlay(tela, lista);
     if (mudouOverlay) S.foco = 0;
@@ -1559,7 +1609,7 @@ static void construirTargets(float dt) {
     float wIn = larguraPilhaFrase();
     S.inputW = wIn;
     addTarget(TARG_INPUT, 0, 0,
-              (GfxRect){ SUI_X + 32.0f, SUI_BAR_PILL_Y, wIn, SUI_BAR_H }, NULL);
+              (GfxRect){ SUI_X + barraRecuo(), SUI_BAR_PILL_Y, wIn, SUI_BAR_H }, NULL);
   } else {
     S.inputW = larguraPilhaFrase();
   }
@@ -1568,12 +1618,12 @@ static void construirTargets(float dt) {
     // Pensando no palco: a mesma grade da resposta (PHXXT), para a troca nao
     // deslocar nada, e "Cancelar pedido" como foco unico do estado.
     const char *rotCanc = i18n("Cancelar pedido");
-    GfxRect r = { SUI_X + SUI_PAD_X, SUI_Y + 171.0f + SUIP_PH + 32.0f,
+    GfxRect r = { SUI_X + SUI_PAD_X, SUI_Y + 176.0f + SUIP_PH + 32.0f,
                   (float)txt_largura(TXT_PAPEL_BODY_L_STRONG, rotCanc) + 48.0f, SUIP_PILL_H };
     addTarget(TARG_CANCELAR, 1, 0, r, rotCanc);
     S.foco = S.nTargs - 1;
     S.conteudoFim = r.y + r.h;
-    S.stageH = (S.conteudoFim - SUI_Y) + 51.0f;
+    S.stageH = (S.conteudoFim - SUI_Y) + 46.0f;
     for (int i = 0; i < SUI_TARG_MAX; i++)
       S.animTarg[i] = (i == S.foco) ? 1.0f : 0.0f;
     return;
@@ -1609,7 +1659,7 @@ static void construirTargets(float dt) {
           cw = (SUI_CONT_W - gap * (float)(cols - 1)) / (float)cols;
         for (int c = 0; c < cols; c++) {
           addTarget(TARG_TITULO, nextRow, (b << 4) | c,
-                    (GfxRect){ SUI_X + SUI_PAD_X + (float)c * (cw + gap), curY + 171.0f, cw, chh }, NULL);
+                    (GfxRect){ SUI_X + SUI_PAD_X + (float)c * (cw + gap), curY + 173.0f, cw, chh }, NULL);
         }
         nextRow++;
       } else if (bl->tipo == SENSE_B_ACAO) {
@@ -1672,7 +1722,7 @@ static void construirTargets(float dt) {
           int rowOff = i / 3;
           addTargetId(TARG_E5_CARD, nextRow + rowOff, (b << 4) | i,
                       (GfxRect){ bx + (float)col * (cellW + gapX),
-                                 curY + 160.0f + (rowOff ? e5LinhaH(bl, 0) : 0.0f),
+                                 curY + 160.0f + (rowOff ? E5_LINHA_H : 0.0f),
                                  cellW, 289.0f },
                       bl->titulos[i].tipo, bl->titulos[i].imdb);
         }
@@ -1814,13 +1864,13 @@ static void construirTargets(float dt) {
         float cw = comGrafico ? 435.0f : 349.0f;   /* padeP passo 455 · V0kx8c passo 369 */
         for (int nn = 0; nn < 3; nn++)
           addTargetId(TARG_ACAO_SEC, nextRow, 100 + nn,
-                      (GfxRect){ bx + (float)nn * (cw + 20.0f), cy, cw, 208.0f }, NULL, "no");
+                      (GfxRect){ bx + (float)nn * (cw + 20.0f), cy, cw, diagCartaoH(bl) }, NULL, "no");
         nextRow++;
-        { float px2 = bx, py2 = cy + 208.0f + (comGrafico ? 28.0f : 31.0f);
+        { float px2 = bx, py2 = cy + diagCartaoH(bl) + (comGrafico ? 24.0f : 31.0f);
           for (int k = 0; k < bl->nFatos; k++) {
             if (strncmp(bl->fatos[k][0], "pill:", 5)) continue;
             const char *tipo = bl->fatos[k][0] + 5;
-            float w = diagPilulaW(!strcmp(tipo, "tentar") ? i18n("Tentar de novo") : bl->fatos[k][1], strcmp(tipo, "tentar") != 0);
+            float w = diagPilulaW(!strcmp(tipo, "tentar") ? i18n("Tentar de novo") : bl->fatos[k][1]);
             if (!strcmp(tipo, "tentar"))
               addTarget(TARG_TENTAR, nextRow, 0, (GfxRect){ px2, py2, w, 58.0f }, NULL);
             else
@@ -1898,10 +1948,8 @@ static void construirTargets(float dt) {
           px += w + 12.0f;
           temBarra = 1;
         }
-        if (pagTot > 1 && senseacao_escolha5_ativo()) {
-          const char *guia = i18n("Suas marcas ficam quando você troca de página");
-          float gw = (float)txt_largura(TXT_SENSE_17M, guia);
-          S.pagLabelRect = (GfxRect){ px + 4.0f, py, gw + 24.0f, SUIP_PILL_H };
+        if (senseacao_escolha5_ativo()) {
+          S.pagLabelRect = (GfxRect){ px + (pagTot > 1 ? 2.0f : 0.0f), py, 300.0f, SUIP_PILL_H };
           S.temPagLabel = 2;
         }
         // A Escolha 5 ocupa duas fileiras: o Concluir desce para a do progresso
@@ -1917,8 +1965,7 @@ static void construirTargets(float dt) {
         if (cnt0 == 5) snprintf(finBuf, sizeof finBuf, "%s", i18n(FT_SENSE_ESCOLHA5_CONCLUIR));
         else snprintf(finBuf, sizeof finBuf, i18n("Concluir · %d de 5"), cnt0);
         float w = pillLarguraTxt(finBuf, 0, cnt0 == 5, 1, 130.0f, 340.0f);
-        px += 232.0f;   /* QktOE: barra de 208 + 24 */
-        if (cnt0 == 5) px = SUI_X + SUI_W - SUI_PAD_BASE - w;   /* lPgMf: completo, a direita */
+        px = SUI_X + SUI_W - SUI_PAD_BASE - w;   /* QktOE, lPgMf: sempre a direita */
         addTarget(TARG_E5_CONCLUIR, rowBar, 0, (GfxRect){ px, py, w, SUIP_PILL_H }, NULL);
         px += w + 12.0f;
         temBarra = 1;
@@ -1983,19 +2030,19 @@ static void construirTargets(float dt) {
       if (capa.w > 0.0f && capa.y + capa.h + S.scrollY > S.conteudoFim) S.conteudoFim = capa.y + capa.h + S.scrollY;
       if (mixStatusCorpo(b0)) { S.conteudoFim += 47.0f; pe = 46.0f; }   /* D8S0lj */
       h = S.conteudoFim + pe - SUI_Y;
-      if (b0->tipo == SENSE_B_SOFA && senseacao_sofa_slot_n() <= 8) h = 551.0f;
+      if (b0->tipo == SENSE_B_SOFA && senseacao_sofa_slot_n() <= 8) h = 539.0f;
       S.stageH = h > SUI_H_MAX ? SUI_H_MAX : h; }
   } else {
     // -------- estado de repouso (vazio / voz) --------
     if (S.est != SENSE_EST_ERRO) {
       if (S.ouvindo) {
         // Ouvindo (unHGa): apenas a ilha de 82 px.
-        S.conteudoFim = SUI_BAR_PILL_Y + SUI_BAR_H + barraTopo() - SUI_PAD_BOT;
+        S.conteudoFim = SUI_BAR_PILL_Y + SUI_BAR_H + 16.0f - SUI_PAD_BOT;
       } else {
         // O7-07 (rfEqe): "Como posso ajudar?" e a grade 2 x 2 de exemplos
         // (546 x 114, passo 561 x 129). OK copia a frase para o campo; enviar
         // e outro OK.
-        float cy = SUI_Y + 190.0f;
+        float cy = SUI_Y + 190.0f - SUI_SOBE;
         for (int i = 0; i < 4; i++)
           addTarget(TARG_SUG_IDLE, 1 + i / 2, i,
                     (GfxRect){ SUI_X + 46.0f + (float)(i % 2) * 561.0f, cy + (float)(i / 2) * 129.0f, 546.0f, 114.0f },
@@ -2016,9 +2063,9 @@ static void construirTargets(float dt) {
     S.ultimaGenFoco = S.resp.geracao;
     int picked = -1;
     if (cenaSaude()) {
-      /* D8-09: Diagnosticar; D8-10 (pagina nova): 1a acao de servico ou o paginador */
+      /* D8-09: a acao principal; D8-10 (pagina nova): 1a acao de servico ou o paginador */
       for (int i = 0; i < S.nTargs && picked < 0; i++)
-        if (sauPagMudou ? S.targs[i].tipo == TARG_RETOMAR_ADDON : !strcmp(S.targs[i].id, "saude-diag")) picked = i;
+        if (sauPagMudou ? S.targs[i].tipo == TARG_RETOMAR_ADDON : sauEhPrimeira(&S.targs[i])) picked = i;
       for (int i = 0; i < S.nTargs && picked < 0; i++)
         if (S.targs[i].tipo == TARG_PAG_ANT || S.targs[i].tipo == TARG_PAG_PROX) picked = i;
       sauPagMudou = 0;
@@ -2131,7 +2178,7 @@ static void construirTargets(float dt) {
 
 static void encerrarSofa(void) {
   if (!senseacao_sofa_encerrar()) return;
-  S.est = senseacao_overlay_estado(&S.resp);
+  lerMotor();
   S.scrollY = 0.0f;
   S.scrollAlvo = 0.0f;
   S.ultimaGenFoco = 0;
@@ -2143,16 +2190,10 @@ static void acionarTarget(int tIdx) {
   const SuiTarg *t = &S.targs[tIdx];
 
   if (S.pausa) { SuiTarg alvo = *t; psAcionar(&alvo); return; }
-  if (t->tipo == TARG_LISTA_CANCELAR || t->tipo == TARG_LISTA_CRIAR ||
-      t->tipo == TARG_OVERLAY_RESULTADOS) {
-    if (t->tipo == TARG_OVERLAY_RESULTADOS) {
-      senseacao_overlay_resultados(S.resp.geracao);
-      S.ultimaGenFoco = 0;
-    } else {
-      if (t->tipo == TARG_LISTA_CRIAR) S.ultimaGenFoco = 0;
-      senseacao_overlay_lista(S.resp.geracao, t->tipo == TARG_LISTA_CRIAR);
-    }
-    S.est = senseacao_overlay_estado(&S.resp);
+  if (t->tipo == TARG_OVERLAY_RESULTADOS) {
+    senseacao_overlay_resultados(S.resp.geracao);
+    S.ultimaGenFoco = 0;
+    lerMotor();
     construirTargets(0.0f);
     return;
   }
@@ -2167,7 +2208,7 @@ static void acionarTarget(int tIdx) {
        relogio neutro e devolve o controle a origem */
     if (abertaDaIlha) { abertaDaIlha = 0; senseui_fechar(); return; }
     if (S.daPausa) { S.frase[0] = S.parcial[0] = 0; psIr(SP_RESUMO); return; }
-    S.est = senseacao_overlay_estado(&S.resp);
+    lerMotor();
     construirTargets(0.0f);
     garantirFocoValido();
     return;
@@ -2190,7 +2231,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_DESFAZER) {
     if (senseacao_desfazer()) {
-      S.est = senseacao_overlay_estado(&S.resp);
+      lerMotor();
       construirTargets(0.0f);
       garantirFocoValido();
     }
@@ -2198,7 +2239,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_RETOMAR_ADDON) {
     if (t->id[0] && senseacao_retomar_addon(t->id)) {
-      S.est = senseacao_overlay_estado(&S.resp);
+      lerMotor();
       S.ultimaGenFoco = S.resp.geracao;
       construirTargets(0.0f);
       garantirFocoValido();
@@ -2210,13 +2251,13 @@ static void acionarTarget(int tIdx) {
     if (cenaSaude()) sauPagMudou = 1;
     if (senseacao_pagina_mover(dir)) {
       if (cenaSaude()) {   /* D8-10: a geracao nova escolhe o foco */
-        S.est = senseacao_overlay_estado(&S.resp);
+        lerMotor();
         S.scrollY = S.scrollAlvo = 0.0f;
         construirTargets(0.0f);
         garantirFocoValido();
         return;
       }
-      S.est = senseacao_overlay_estado(&S.resp);
+      lerMotor();
       S.scrollY = 0.0f;
       S.scrollAlvo = 0.0f;
       S.ultimaGenFoco = S.resp.geracao;
@@ -2263,7 +2304,7 @@ static void acionarTarget(int tIdx) {
     copiarTxtUi(savedId, sizeof savedId, t->id);
     if (senseacao_escolha5_alternar(t->frase, savedId)) {
       int depois = senseacao_escolha5_contagem();
-      S.est = senseacao_overlay_estado(&S.resp);
+      lerMotor();
       S.ultimaGenFoco = S.resp.geracao;
       construirTargets(0.0f);
       if (antes < 5 && depois == 5) {
@@ -2284,7 +2325,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_E5_CONCLUIR) {
     if (senseacao_escolha5_contagem() == 5 && senseacao_escolha5_concluir()) {
-      S.est = senseacao_overlay_estado(&S.resp);
+      lerMotor();
       S.scrollY = 0.0f;
       S.scrollAlvo = 0.0f;
       S.ultimaGenFoco = 0;
@@ -2298,7 +2339,7 @@ static void acionarTarget(int tIdx) {
     int indice = t->idx;
     if (senseacao_sofa_alternar(indice)) {
       int depois = senseacao_sofa_contagem();
-      S.est = senseacao_overlay_estado(&S.resp);
+      lerMotor();
       S.ultimaGenFoco = S.resp.geracao;
       construirTargets(0.0f);
       if (antes < 2 && depois >= 2) {
@@ -2314,7 +2355,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_SOFA_COMBINAR) {
     if (senseacao_sofa_contagem() >= 2 && senseacao_sofa_combinar()) {
-      S.est = senseacao_overlay_estado(&S.resp);
+      lerMotor();
       S.scrollY = 0.0f;
       S.scrollAlvo = 0.0f;
       S.ultimaGenFoco = 0;
@@ -2326,7 +2367,7 @@ static void acionarTarget(int tIdx) {
   if (t->tipo == TARG_SOFA_ENCERRAR) { encerrarSofa(); return; }
   if (t->tipo == TARG_TV_APLICAR) {
     senseacao_tv_aplicar();
-    S.est = senseacao_overlay_estado(&S.resp);
+    lerMotor();
     S.ultimaGenFoco = 0;
     construirTargets(0.0f);
     garantirFocoValido();
@@ -2334,7 +2375,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_TV_DESFAZER) {
     senseacao_tv_desfazer_tudo();
-    S.est = senseacao_overlay_estado(&S.resp);
+    lerMotor();
     S.ultimaGenFoco = 0;
     construirTargets(0.0f);
     garantirFocoValido();
@@ -2343,7 +2384,7 @@ static void acionarTarget(int tIdx) {
   if (t->tipo == TARG_MIX_TIPO) {
     int m = t->idx & 0xF;
     if (senseacao_mix_trocar_tipo(m)) {
-      S.est = senseacao_overlay_estado(&S.resp);
+      lerMotor();
       S.scrollY = 0.0f;
       S.scrollAlvo = 0.0f;
       S.ultimaGenFoco = S.resp.geracao;
@@ -2366,7 +2407,7 @@ static void acionarTarget(int tIdx) {
         S.temPedTitulo = 1;
         senseui_fechar();
       } else {
-        S.est = senseacao_overlay_estado(&S.resp);
+        lerMotor();
         S.ultimaGenFoco = S.resp.geracao;
         construirTargets(0.0f);
         garantirFocoValido();
@@ -2376,7 +2417,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_MIX_SORTEAR) {
     if (senseacao_mix_sortear_outro()) {
-      S.est = senseacao_overlay_estado(&S.resp);
+      lerMotor();
       S.scrollY = 0.0f;
       S.scrollAlvo = 0.0f;
       S.ultimaGenFoco = S.resp.geracao;
@@ -2387,7 +2428,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_MIX_FIXAR) {
     senseacao_mix_fixar_home();
-    S.est = senseacao_overlay_estado(&S.resp);
+    lerMotor();
     S.ultimaGenFoco = S.resp.geracao;
     construirTargets(0.0f);
     for (int i = 0; i < S.nTargs; i++) {
@@ -2398,7 +2439,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_MIX_DESFAZER) {
     senseacao_mix_desfazer_fixar();
-    S.est = senseacao_overlay_estado(&S.resp);
+    lerMotor();
     S.ultimaGenFoco = S.resp.geracao;
     construirTargets(0.0f);
     for (int i = 0; i < S.nTargs; i++) {
@@ -2454,8 +2495,7 @@ static void acionarTarget(int tIdx) {
   }
   if (t->tipo == TARG_ACAO_SEC && !strncmp(t->id, "saude-", 6)) {
     if (!strcmp(t->id, "saude-diag")) { copiarTxtUi(S.pedTela, sizeof S.pedTela, "diagnostico"); senseui_fechar(); }
-    else if (!strcmp(t->id, "saude-gosto")) { copiarTxtUi(S.pedTela, sizeof S.pedTela, "gosto"); senseui_fechar(); }
-    else if (!strcmp(t->id, "saude-desfazer") || !strncmp(t->id, "saude-df", 8))
+    else if (!strcmp(t->id, "saude-tentar") || !strcmp(t->id, "saude-desfazer") || !strncmp(t->id, "saude-df", 8))
       copiarTxtUi(S.pedTela, sizeof S.pedTela, t->id);
     else if (!strcmp(t->id, "saude-tv")) {
       int dock = daDock;
@@ -2476,7 +2516,7 @@ static void acionarTarget(int tIdx) {
       for (int b = 0; b < S.resp.nBlocos && !ancora[0]; b++)
         if (S.resp.blocos[b].nTitulos > 0) copiarTxtUi(ancora, sizeof ancora, S.resp.blocos[b].titulos[0].imdb);
       if (!senseacao_voltar_resposta()) { senseui_fechar(); return; }
-      S.est = senseacao_overlay_estado(&S.resp);
+      lerMotor();
       construirTargets(0.0f);
       S.foco = -1;
       for (int i = 0; i < S.nTargs && ancora[0]; i++)
@@ -2532,7 +2572,7 @@ static void acionarTarget(int tIdx) {
         }
         if (!strcmp(t->id, "avisar")) {
           (void)senseacao_avisar_titulo();
-          S.est = senseacao_overlay_estado(&S.resp);
+          lerMotor();
           construirTargets(0.0f);
           garantirFocoValido();
           return;
@@ -2645,7 +2685,7 @@ static void sauMover(int dx, int dy) {
   int colC = cx >= meio, best = -1;
   float bestD = 1e9f;
   if (c->tipo == TARG_INPUT) {
-    if (dy > 0) for (int i = 0; i < S.nTargs; i++) if (!strcmp(S.targs[i].id, "saude-diag")) { S.foco = i; return; }
+    if (dy > 0) for (int i = 0; i < S.nTargs; i++) if (sauEhPrimeira(&S.targs[i])) { S.foco = i; return; }
     return;
   }
   for (int i = 0; i < S.nTargs; i++) {
@@ -2782,9 +2822,7 @@ void senseui_evento(const SDL_Event *e) {
   }
 
   if (nv_tecla_voltar(e)) {
-    if (S.overlay == OVERLAY_CONFIRMA) {
-      acionarTarget(0);
-    } else if (S.daPausa && S.est != SENSE_EST_PENSANDO) {
+    if (S.daPausa && S.est != SENSE_EST_PENSANDO) {
       /* a resposta nasceu do resumo da pausa: Voltar devolve a ele */
       if (e->key.repeat) return;
       pararVozSeAtiva();
@@ -2872,18 +2910,26 @@ void senseui_atualizar(float dt, Uint32 agora) {
     if (S.aberta) { S.alpha += step; if (S.alpha > 1.0f) S.alpha = 1.0f; }
     else { S.alpha -= step; if (S.alpha < 0.0f) S.alpha = 0.0f; } }
   if (S.aberta && S.alpha > 0.999f) S.alpha = 1.0f;
+  formaPasso(dt, red);
   if (!S.aberta && S.alpha < 0.01f) {
     S.alpha = 0.0f;
     S.dotAlpha = 0.0f;
     S.palcoW = S.veu = 0.0f;
     S.cenaId = 0;
     cenaSaiA = cenaSegura = 0.0f;
+    formaP = 0.0f; formaAbre = 0;
     liberarMinis();
     return;
   }
 
   if (!red)
     S.auroraFase += dt * 1.4f;
+
+  /* A rede caiu ou voltou com a Saude aberta: a lista se refaz sozinha. */
+  { static unsigned vista;
+    unsigned seq = rede_saude_seq ? rede_saude_seq() : 0u;
+    if (seq != vista && S.aberta && cenaSaude() && senseacao_saude_atualizar) senseacao_saude_atualizar();
+    vista = seq; }
 
   // Poll de voz nativa (Android / Samsung TPK)
   if (S.ouvindo && st_ler && st_estado) {
@@ -2901,7 +2947,7 @@ void senseui_atualizar(float dt, Uint32 agora) {
   }
 
   SenseEstado prevEst = S.est;
-  S.est = senseacao_overlay_estado(&S.resp);
+  lerMotor();
   if (S.daPausa && pausao_segurar_ambiente) pausao_segurar_ambiente(agora);
   if (S.pausa) psPasso(dt, agora);
 #ifdef NV_SHOT_HOOKS
@@ -2970,7 +3016,10 @@ void senseui_atualizar(float dt, Uint32 agora) {
           cenaSaiA = u * u * (3.0f - 2.0f * u);
         }
         S.cenaT = 0.0f;
+        /* resposta nova: as pecas sobem em sequencia. Pagina e passo da guiada so trocam. */
+        if (!red && S.est == SENSE_EST_PRONTO && S.resp.geracao != respGer && !cenaGuiada()) respT0 = 0.05f;
       }
+      if (S.est == SENSE_EST_PRONTO) respGer = S.resp.geracao;
       S.cenaId = id;
     }
     { float sai = red ? NV_MOTION_FADE_REDUCED_MS * 0.5f : CENA_SAI_MS;
@@ -3025,79 +3074,33 @@ static unsigned corPx(int r, int g, int b, float a) {
   if (a > 1.0f) a = 1.0f;
   return ((unsigned)r << 24) | ((unsigned)g << 16) | ((unsigned)b << 8) | (unsigned)(a * 255.0f + 0.5f);
 }
-#define SENSE_FASE_PRANCHA 3.4f   /* fase em que as pranchas param o campo */
-static float faseSense(float base) {
-  return base + (ajustes_animacoes_reduzidas() ? 0.0f : S.auroraFase * 0.35f);
-}
+// UM SO MATERIAL (SENSE.md 3, 23/12): grafite do alto #1A1B1F a base #0F1012, o
+// veu de 300 px com a dobra colorida nos 760 px da direita e o fio de 6 %, em
+// Vidro e em Solido. Feito, desfeito e erro nao tingem o palco. O veu e assado
+// no miniquadro na largura final: a mola so estica o quad.
 static void desenharPalco(GfxRect st, float a) {
-  int tipo = palcoTipo(), vidro = ajustes_vidro(), red = ajustes_animacoes_reduzidas();
-  float raio = palcoRaio(), rn = normR(raio, st.h);
-  float op = vidro ? (tipo == PALCO_SAUDE ? 0.90f : 0.97f) : 1.0f;
-  S.washPasses = 0;
+  static const float POS[3] = { 0.0f, 0.22f, 1.0f };
+  const unsigned cor[3] = { corPx(26, 27, 31, a), corPx(19, 20, 23, a), corPx(15, 16, 18, a) };
+  const int mw = 640, mh = 360;
+  int red = ajustes_animacoes_reduzidas();
+  float raio = palcoRaio(), rn = normR(raio, st.h), faixa = st.h < 300.0f ? st.h : 300.0f, larg = SUI_W;
+  int passo = red ? 0 : (int)(S.auroraFase * 11.0f);
+  GfxRecorteAnt ant;
   gfx_sombra_caixa(st, raio, 0.0f, 20.0f, 60.0f, corPx(0, 0, 0, 0.40f * a));
-  if (!vidro) corTok(st, rn, NV_C_GLASS_SOLID, a);
-  else if (tipo == PALCO_SAUDE) gfx_vidro_material(st, rn, GFX_VIDRO_DENS_MODAL, a);
-
-  int assa = tipo != PALCO_GUIA;
-  int mw = tipo == PALCO_RESPOSTA ? 320 : 640, mh = tipo == PALCO_RESPOSTA ? 180 : 360;
-  float faixa = tipo == PALCO_SAUDE ? 238.0f : 300.0f;
-  if (faixa > st.h) faixa = st.h;
-  int pronto = 0;
-  if (assa && !gfx_mini_ativo() && gfx_mini_alvo(&lavagem, mw, mh)) {
-    int passo = red || tipo == PALCO_RESPOSTA ? 0 : (int)(S.auroraFase * 11.0f);
-    float larg = SUI_W;   /* assado na largura final: a mola so estica o quad */
-    int modo = tipo * 4096 + (tipo == PALCO_RESPOSTA ? 0 : (int)larg);
-    if (lavagemPasso != passo || lavagemModo != modo || lavagemRed != red) {
-      if (tipo == PALCO_RESPOSTA) {
-        /* 20 graus no espaco normalizado do palco = 0,2237 rad em 320x180 */
-        const float pos[4] = { 0.0f, 0.40f, 0.63f, 1.0f };
-        const unsigned cor[4] = { corPx(27, 39, 62, 1), corPx(17, 27, 42, 1), corPx(12, 18, 29, 1), corPx(27, 27, 48, 1) };
-        gfx_mini_comecar(&lavagem, 0.0f, 0.0f, 1.0f);
-        gfx_girar(0.2237f, 160.0f, 90.0f);
-        gfx_degrade((GfxRect){ -80.0f, 90.0f - 123.2f, 480.0f, 246.4f }, 0.0f, 0, 4, pos, cor);
-        gfx_sem_girar();
-      } else {
-        gfx_mini_comecar(&lavagem, 0.0f, 0.0f, (float)mw / larg);
-        gfx_sense_fluxo((GfxRect){ 0.0f, 0.0f, larg, tipo == PALCO_SAUDE ? 238.0f : 300.0f }, 0.0f,
-                        faseSense(SENSE_FASE_PRANCHA), 0, 1.0f);
-      }
+  gfx_degrade(st, raio, 0, 3, POS, cor);
+  S.washPasses = 1;
+  ant = gfx_recorte_dentro(st.x, st.y, st.w, faixa);
+  if (!gfx_mini_ativo() && gfx_mini_alvo(&lavagem, mw, mh)) {
+    if (lavagemPasso != passo || lavagemModo != (int)larg || lavagemRed != red) {
+      gfx_mini_comecar(&lavagem, 0.0f, 0.0f, (float)mw / larg);
+      gfx_sense_material((GfxRect){ 0.0f, 0.0f, larg, 300.0f }, 0.0f, GFX_SM_PAINEL, red ? 1.0f : 0.0f, larg, 0.0f, 1.0f);
       gfx_mini_terminar();
-      lavagemPasso = passo; lavagemModo = modo; lavagemRed = red;
+      lavagemPasso = passo; lavagemModo = (int)larg; lavagemRed = red;
     }
-    pronto = 1;
-  }
-  if (tipo == PALCO_RESPOSTA && pronto) {
-    gfx_mini_desenhar(&lavagem, st, raio, op * a);
-    S.washPasses = 1;
-  } else if (tipo == PALCO_SAUDE) {
-    gfx_cor(st, rn, GFX_TOK_RGB(NV_C_HOME21_C_0B0F1B), op * a);
-  } else {
-    const float pos[3] = { 0.0f, 0.35f, 1.0f };
-    const unsigned cor[3] = { corPx(23, 34, 56, op * a), corPx(17, 24, 38, op * a), corPx(16, 19, 28, op * a) };
-    gfx_degrade(st, raio, 0, 3, pos, cor);
-  }
-  if (pronto && tipo != PALCO_RESPOSTA) {
-    GfxRecorteAnt ant = gfx_recorte_dentro(st.x, st.y, st.w, faixa);
-    gfx_mini_desenhar(&lavagem, (GfxRect){ st.x, st.y, st.w, st.w * (float)mh / (float)mw }, raio,
-                      (tipo == PALCO_SAUDE ? 0.78f : 0.18f) * a);
-    gfx_recorte_voltar(ant);
-    S.washPasses = 1;
-  }
-  /* o estado (feito, erro, desfeito) so tinge de leve o alto do palco */
-  { int est = tipo == PALCO_PACOTE ? senseWashEstado() : 0;
-    if (est) {
-      const float pos[2] = { 0.0f, 1.0f };
-      int r = est == 1 ? 61 : est == 2 ? 238 : 232, g = est == 1 ? 220 : est == 2 ? 77 : 168, b = est == 1 ? 132 : est == 2 ? 77 : 75;
-      const unsigned cor[2] = { corPx(r, g, b, 0.045f * a), corPx(r, g, b, 0.0f) };
-      GfxRecorteAnt ant = gfx_recorte_dentro(st.x, st.y, st.w, faixa);
-      gfx_degrade((GfxRect){ st.x, st.y, st.w, faixa + raio }, raio, 0, 2, pos, cor);
-      gfx_recorte_voltar(ant);
-      S.washPasses++;
-    } }
-  if (vidro) {   /* O2/O3 nao desenham fio no palco */
-    if (tipo != PALCO_RESPOSTA) gfx_anel(st, rn, 1.0f, GFX_TOK_RGB(NV_C_HOME21_C_E5EDFF), (tipo == PALCO_SAUDE ? 0.20f : 0.19f) * a);
-  }
-  else anelTok(st, rn, 1.0f, NV_C_ISLAND_SOLID_STROKE, a);
+    gfx_mini_desenhar(&lavagem, (GfxRect){ st.x, st.y, st.w, st.w * (float)mh / (float)mw }, raio, a);
+  } else gfx_sense_material((GfxRect){ st.x, st.y, st.w, 300.0f }, raio, GFX_SM_PAINEL, red ? 1.0f : 0.0f, st.w, 0.0f, a);
+  gfx_recorte_voltar(ant);
+  anelTok(st, rn, 1.0f, NV_C_GLASS_SEG, a);
 }
 
 static const char *rotuloAcao(const SenseBloco *bl) {
@@ -3301,31 +3304,28 @@ static const char *iconeDoRotulo(const char *rot) {
   if (strstr(l, "try again") || strstr(l, "tentar")) return "aj_rotate-cw";
   return NULL;
 }
-// Pilula das pranchas (22/12): repouso em branco 7 % (solido: $solid-chip), com
-// fio de 1 px nas cenas de pacote; foco = papel claro com sombra e tinta
-// #101827; primaria em repouso = #A4BBFF. Icone de 20 a 24 da borda, texto a 56.
-static void pilulaFundo(GfxRect r, float fo, float a, int primaria) {
+// Pilula das pranchas (23/12): repouso em branco 6 % (solido: $solid-chip) com
+// fio de 7 %, tambem na acao primaria; foco = papel claro com sombra e tinta
+// #101827. Sem azul nem lilas em selecao e foco (SENSE.md 3).
+static void pilulaFundo(GfxRect r, float fo, float a) {
   if (fo > 0.01f) gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 10.0f, 24.0f, corPx(0, 0, 0, 0.34f * fo * a));
-  if (primaria) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), a);
-  else {
-    corTok(r, 0.5f, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_CHIP, (1.0f - fo) * a);
-    if (palcoTipo() == PALCO_PACOTE) anelTok(r, 0.5f, 1.0f, tokBorda(), 1.2f * (1.0f - fo) * a);
-  }
+  if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.063f * (1.0f - fo) * a);
+  else corTok(r, 0.5f, NV_C_SOLID_CHIP, (1.0f - fo) * a);
+  gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.07f * (1.0f - fo) * a);
   if (fo > 0.01f) {
-    if (palcoTipo() == PALCO_RESPOSTA) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F2F6FF), fo * a);
-    else gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F8FAFF), fo * a);
+    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F8FAFF), fo * a);
     if (ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.92f * fo * a);
   }
 }
+static int tintaMix(int de, int para, float f);
 static void desenharPilhaVidroIco(GfxRect r, const char *rotulo, int ehChaveI18n,
                                   float foco, float a, int primaria, int brilho,
                                   const char *icone) {
   float fo = foco > 1.0f ? 1.0f : (foco < 0.0f ? 0.0f : foco);
   int marca = brilho || (icone && !strcmp(icone, "@sense"));
   int temIco = marca || (icone && icone[0]);
-  int r0 = primaria ? 16 : 255, g0 = primaria ? 25 : 255, b0 = primaria ? 52 : 255;
-  int tr = r0 + (int)((16 - r0) * fo), tg = g0 + (int)((24 - g0) * fo), tb = b0 + (int)((39 - b0) * fo);
-  pilulaFundo(r, fo, a, primaria);
+  int tr = tintaMix(255, 16, fo), tg = tintaMix(255, 24, fo), tb = tintaMix(255, 39, fo);
+  pilulaFundo(r, fo, a);
   if (!rotulo || !rotulo[0]) return;
   { TxtEstilo est = primaria ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
     float maxW = r.w - (temIco ? 72.0f : 32.0f), k = 20.0f;
@@ -3379,12 +3379,9 @@ static void horaBarra(char *hora, size_t cap) {
 #endif
 }
 static void desenharChromeDireita(float a) {
-  /* a capsula do relogio (relogiocap.h) no canto do palco; ajustes de 48 antes dela */
+  /* a capsula do relogio (relogiocap.h) no canto do palco; ajustes antes dela */
   float cy = SUI_BAR_PILL_Y + SUI_BAR_H * 0.5f, dir = SUI_X + SUI_W;
-  { GfxRect aj = { dir - REL_PAD - REL_COLA - REL_VAGA - 16.0f - 48.0f, cy - 24.0f, 48.0f, 48.0f };
-    corTok(aj, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-    gfx_icone((GfxRect){ aj.x + 14.0f, aj.y + 14.0f, 20.0f, 20.0f }, "aj_sliders-horizontal",
-              GFX_TOK_RGB(NV_C_GLASS_FG), 0.92f * a); }
+  gfx_icone((GfxRect){ dir - 208.0f, cy - 11.0f, 22.0f, 22.0f }, "aj_sliders-horizontal", GFX_TOK_RGB(NV_C_GLASS_FG), 0.66f * a);
   { char hora[8];
     horaBarra(hora, sizeof hora);
     rel_so_hora(dir - REL_PAD - REL_COLA, cy, hora, a); }
@@ -3392,55 +3389,43 @@ static void desenharChromeDireita(float a) {
   avatarRelogio(dir - REL_PAD, cy, a);
 }
 
-// A pilula da frase com o glifo vivo, ondas de voz / seta integrada e badge no orbe.
-// A luz da barra por cena: a onda do Sense nas respostas e acoes (O2/O3), o
-// fluido nas cenas de pacote e guiadas (O4..O7), o campo cheio na Saude (D8).
-static void barraFundo(GfxRect r, float a) {
-  int tipo = palcoTipo(), vidro = ajustes_vidro();
+// O campo do pedido (V8v4O): vidro neutro com o azul leve a esquerda. A luz viva
+// so entra Ouvindo e Pensando; em foco o campo vira papel (rfEqe).
+static void barraFundo(GfxRect r, float f, float a) {
   float raio = r.h * 0.5f, stl = ajustes_animacoes_reduzidas() ? 1.0f : 0.0f;
-  if (tipo == PALCO_RESPOSTA) {
-    const float p0[4] = { 0.0f, 0.20f, 0.50f, 0.92f };
-    const unsigned c0[4] = { corPx(44, 25, 52, a), corPx(14, 30, 50, a), corPx(17, 29, 54, a), corPx(30, 44, 90, a) };
-    const float p1[4] = { 0.50f, 0.76f, 0.93f, 1.0f };
-    const unsigned c1[4] = { corPx(90, 26, 54, 0), corPx(90, 26, 54, 0.5f * a), corPx(90, 26, 54, 0), corPx(90, 26, 54, 0) };
-    gfx_degrade(r, raio, 1, 4, p0, c0);
-    gfx_degrade(r, raio, 1, 4, p1, c1);
-    if (S.est == SENSE_EST_PENSANDO) gfx_sense_material(r, raio, GFX_SM_FLUIDO, stl, 0, 0, a);
-    else if (S.ouvindo) gfx_sense_material(r, raio, GFX_SM_RIM, stl, 1.0f, 0, a);
-    else gfx_sense_fluxo(r, raio, faseSense(0.0f), 2, a);
-  } else {
-    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_091020), a);
-    if (tipo == PALCO_SAUDE) gfx_sense_fluxo(r, raio, faseSense(SENSE_FASE_PRANCHA), 1, 0.45f * a);
-    else if (S.ouvindo) gfx_sense_material(r, raio, GFX_SM_RIM, stl, 1.0f, 0, a);
-    else gfx_sense_material(r, raio, GFX_SM_FLUIDO, stl, 0, 0, 0.62f * a);
-    if (vidro) gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_HOME21_C_E5EDFF), 0.17f * a);
-    else anelTok(r, 0.5f, 1.0f, NV_C_ISLAND_SOLID_STROKE, a);
+  if (S.est == SENSE_EST_PENSANDO || S.ouvindo) {
+    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_091020), 0.55f * a);
+    if (S.ouvindo) gfx_sense_material(r, raio, GFX_SM_RIM, stl, 1.0f, 0, a);
+    else gfx_sense_material(r, raio, GFX_SM_FLUIDO, stl, 0, 0, a);
+    return;
   }
+  { static const float POS[3] = { 0.0f, 0.22f, 0.50f };
+    const unsigned cor[3] = { corPx(127, 155, 255, 0.22f * (1.0f - f) * a), corPx(160, 139, 255, 0.08f * (1.0f - f) * a), corPx(160, 139, 255, 0.0f) };
+    gfx_cor(r, 0.5f, 1, 1, 1, 0.04f * (1.0f - f) * a);
+    gfx_degrade(r, raio, 1, 3, POS, cor);
+    gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.07f * (1.0f - f) * a); }
+  if (f > 0.01f) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F8FAFF), f * a);
 }
+static int tintaMix(int de, int para, float f);
 static void desenharPilhaFrase(float a, Uint32 agora) {
-  float wIn = S.inputW > 10.0f ? S.inputW : larguraPilhaFrase();
-  float pw = S.palcoW > 1.0f ? S.palcoW : SUI_W;
-  GfxRect r = { 1872.0f - pw + 32.0f, SUI_BAR_PILL_Y, wIn + pw - SUI_W, SUI_BAR_H };
+  float pw = S.palcoW > 1.0f ? S.palcoW : SUI_W, rec = barraRecuo(), f = 0.0f;
+  GfxRect r = { 1872.0f - pw + rec, SUI_BAR_PILL_Y, pw - rec - SUI_BAR_DIR, SUI_BAR_H };
   float cy = r.y + r.h * 0.5f;
   int washEst = senseWashEstado();
   (void)agora;
-  barraFundo(r, a);
-  /* rfEqe: o campo em foco acende a propria luz do Sense (nao vira chapa
-     azul); o aro claro so com Contorno do vidro. */
-  if (!S.ouvindo && S.est != SENSE_EST_PENSANDO && ajustes_vidro_contorno())
-    for (int i = 0; i < S.nTargs; i++)
-      if (S.targs[i].tipo == TARG_INPUT) {
-        if (S.animTarg[i] > 0.01f) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.92f * fminf(1.0f, S.animTarg[i]) * a);
-        break;
-      }
+  if (!S.ouvindo && S.est != SENSE_EST_PENSANDO)
+    for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_INPUT) { f = S.animTarg[i]; break; }
+  f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+  barraFundo(r, f, a);
+  if (f > 0.01f && ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.92f * f * a);
 
-  /* marca de 32; com estado (feito, erro, desfeito) ela encolhe para 20 dentro
-     de um aro de 32 e ganha o selo de 20 no canto (G6MdXo, D8S0lj, s9twd) */
-  if (!washEst || palcoTipo() == PALCO_RESPOSTA) marcaSense((GfxRect){ r.x + 17.0f, cy - 16.0f, 32.0f, 32.0f }, a);
+  /* marca de 28; com estado (feito, erro, desfeito) ela encolhe para 20 dentro
+     de um aro de 34 e ganha o selo de 20 no canto (G6MdXo, D8S0lj, s9twd) */
+  if (!washEst || palcoTipo() == PALCO_RESPOSTA) marcaSense((GfxRect){ r.x + 10.0f, cy - 14.0f, 28.0f, 28.0f }, a);
   else {
     unsigned tok = washEst == 1 ? NV_C_GREEN : washEst == 2 ? NV_C_STATUS_RED : NV_C_AMBER;
     const char *ico = washEst == 1 ? "aj_check" : washEst == 2 ? "aj_minus" : "aj_undo-2";
-    GfxRect aro = { r.x + 17.0f, cy - 17.0f, 34.0f, 34.0f }, selo = { r.x + 35.0f, cy, 20.0f, 20.0f };
+    GfxRect aro = { r.x + 8.0f, cy - 17.0f, 34.0f, 34.0f }, selo = { r.x + 26.0f, cy, 20.0f, 20.0f };
     gfx_anel(aro, 0.5f, 2.0f, GFX_TOK_RGB(tok), 0.92f * a);
     marcaSense((GfxRect){ aro.x + 7.0f, aro.y + 7.0f, 20.0f, 20.0f }, a);
     gfx_cor((GfxRect){ selo.x - 2.0f, selo.y - 2.0f, 24.0f, 24.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_BG), a);
@@ -3449,25 +3434,16 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
   }
 
   { const char *visTexto = S.frase[0] && S.pausa <= SP_RESUMO ? S.frase : S.pausa ? psCampo() : (S.parcial[0] ? S.parcial : NULL);
-    float textX = r.x + 62.0f, textMaxW = r.w - 62.0f - 66.0f;
-    if (visTexto) txtC(TXT_PAPEL_BODY_L, visTexto, 255, 255, 255, textX, cy, textMaxW, a);
+    float textX = r.x + (washEst && palcoTipo() != PALCO_RESPOSTA ? 54.0f : 48.0f), textMaxW = r.x + r.w - 52.0f - textX;
+    if (visTexto) txtC(TXT_PAPEL_BODY_L, visTexto, tintaMix(246, 16, f), tintaMix(249, 24, f), tintaMix(255, 39, f), textX, cy, textMaxW, a);
     else txtC(TXT_PAPEL_BODY_L, S.ouvindo ? i18n(FT_SENSE_OV_OUVINDO) : i18n("Pergunte ao Sense ou peça uma ação"),
-              GFX_TOK_BYTES(NV_C_GLASS_FG), textX, cy, textMaxW, a);
-    /* enviar (36, centro a 30 da ponta); apagado com o campo vazio. Nas telas de
+              tintaMix(243, 16, f), tintaMix(242, 24, f), tintaMix(239, 39, f), textX, cy, textMaxW, a);
+    /* enviar (icone de 20, centro a 28 da ponta); apagado com o campo vazio. Nas telas de
        dentro da pausa o campo e so o nome da tela (JeojL, kUzPP). */
-    if (S.pausa <= SP_RESUMO) { GfxRect ev = { r.x + r.w - 48.0f, cy - 18.0f, 36.0f, 36.0f };
-      float k = visTexto || S.ouvindo ? 1.0f : 0.5f;
-      /* O campo em foco: o enviar vira papel, como as outras pilulas do palco. No
-         repouso (rfEqe) o campo e o foco inicial da cena e fica como na prancha. */
-      float f = 0.0f;
-      if (!S.ouvindo && (S.est != SENSE_EST_LIVRE || visTexto))
-        for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_INPUT) { f = S.animTarg[i]; break; }
-      f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
-      corTok(ev, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, 1.2f * (1.0f - f) * a);
-      if (f > 0.01f) gfx_cor(ev, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F2F6FF), f * a);
-      k = 0.78f * k * (1.0f - f) + f;
-      gfx_icone((GfxRect){ ev.x + 9.0f, ev.y + 9.0f, 18.0f, 18.0f }, S.ouvindo ? "aj_mic" : "aj_arrow-up",
-                tintaMix(243, 16, f) / 255.0f, tintaMix(242, 24, f) / 255.0f, tintaMix(239, 39, f) / 255.0f, k * a); } }
+    if (S.pausa <= SP_RESUMO)
+      gfx_icone((GfxRect){ r.x + r.w - 38.0f, cy - 10.0f, 20.0f, 20.0f }, S.ouvindo ? "aj_mic" : "aj_arrow-up",
+                tintaMix(243, 16, f) / 255.0f, tintaMix(242, 24, f) / 255.0f, tintaMix(239, 39, f) / 255.0f,
+                (S.ouvindo ? 0.88f : 0.45f) * a); }
 
   // foco de verdade no alvo
   for (int i = 0; i < S.nTargs; i++) {
@@ -3530,8 +3506,9 @@ static TxtEstilo tituloEstilo(float *yc) {
   }
   if (cenaGuiadaResultado() && !guiadaPoucos()) { *yc = 131.0f; return TXT_EX_TIT; }         /* SfyXN */
   if (tipo == PALCO_PACOTE) { *yc = 143.0f; return TXT_SENSE_40; }                           /* O4..O6 */
-  *yc = 128.0f;
-  return TXT_SENSE_TIT;
+  if (b->tipo == SENSE_B_COMPARAR) { *yc = 129.0f; return TXT_SENSE_TIT; }                  /* UWCYc 36 */
+  *yc = 131.0f;
+  return TXT_SENSE_40;                                                                       /* PHXXT 38 */
 }
 static float tituloLargMax(void) { return SUI_CONT_W - (senseacao_escolha5_ativo() || senseacao_tv_ativo() ? 130.0f : 0.0f); }
 static void desenharTituloCena(const char *titulo, float a) {
@@ -3568,9 +3545,9 @@ static void desenharPaginaAoLadoTitulo(float a) {
 
 // Foco circular de avatar (anel de acento fora, como nos trilhos).
 static void anelFocoRedondo(GfxRect r, float f, float a) {
-  // o9z2A: selecao e foco no mesmo aro ciano de 3, colado no retrato.
+  // o9z2A: aro branco de 3 so no foco; quem esta no sofa leva o fio claro e o "No sofá".
   if (f <= 0.02f) return;
-  gfx_anel_fora(r, 0.5f, -1.5f, 3.0f, 156.0f / 255.0f, 223.0f / 255.0f, 251.0f / 255.0f, f * a);
+  gfx_anel_fora(r, 0.5f, -1.5f, 3.0f, 1, 1, 1, f * a);
 }
 
 static int acaoTemPartSessao(const SenseBloco *bl) {
@@ -3752,7 +3729,8 @@ static void desenharCenaSofa(float curY, float a) {
       k += (1.0f - k) * f;
       if (f > 0.01f) gfx_sombra_caixa(av, 60.0f, 0.0f, 10.0f, 26.0f, corPx(0, 0, 0, 0.40f * f * a));
       avatarSense(t->idx, nome, av, TXT_PAPEL_T34, k * (bloq ? 0.55f + 0.45f * f : 1.0f) * a);
-      anelFocoRedondo(av, sel && !bloq ? 1.0f : f, k * a);
+      if (sel && !bloq) gfx_anel(av, 0.5f, 1.0f, 1, 1, 1, 0.22f * (1.0f - f) * k * a);
+      anelFocoRedondo(av, f, k * a);
       { float w = (float)txt_largura(TXT_PAPEL_BODY_L, nome); if (w > 160.0f) w = 160.0f;
         txtC(TXT_PAPEL_BODY_L, nome, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), cx - w * 0.5f, av.y + 142.0f, 160.0f, k * a); }
       st = est == 2 ? i18n(FT_SENSE_SOFA_PROTEGIDO) : est == 3 ? i18n("Perfil infantil") : est == 5 ? i18n("Indisponível")
@@ -3805,12 +3783,13 @@ static void desenharCenaTv(float curY, float a) {
     if (btv && btv->corpo[0]) txtC(TXT_PAPEL_BODY, btv->corpo, TINTA_APOIO, L + 24.0f, curY + tvCartaoY() + 16.0f, W - 48.0f, a);
     return;
   }
-  /* o pacote: cartao azul com fio, contagem e as mudancas uma por linha */
+  /* o pacote: cartao neutro com fio, contagem e as mudancas uma por linha */
   { GfxRect c = { L, curY + tvCartaoY(), W, tvCartaoH() };
     int st = tvStatus(btv), conflito = aplicado && st == TV_ST_CONFLITO;
     char cab[160];
-    gfx_cor(c, normR(18.0f, c.h), GFX_TOK_RGB(NV_C_HOME21_C_1D2B43), a);
-    gfx_anel(c, normR(18.0f, c.h), 1.0f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), 0.20f * a);
+    if (ajustes_vidro()) corTok(c, normR(20.0f, c.h), NV_C_GLASS_SEG, a);
+    else corTok(c, normR(20.0f, c.h), NV_C_SOLID_SEG, a);
+    gfx_anel(c, normR(20.0f, c.h), 1.0f, 1, 1, 1, 0.10f * a);
     if (conflito) snprintf(cab, sizeof cab, i18n(nProp == 1 ? "Histórico de %d ajuste anterior" : "Histórico de %d ajustes anteriores"), nProp);
     else if (st == TV_ST_DESFEITO) snprintf(cab, sizeof cab, i18n(nProp == 1 ? "Revisão concluída · %d ajuste para aplicar" : "Revisão concluída · %d ajustes para aplicar juntos"), nProp);
     else if (aplicado) snprintf(cab, sizeof cab, i18n(nProp == 1 ? "%d ajuste aplicado" : "%d ajustes aplicados"), nProp);
@@ -3842,11 +3821,11 @@ static void desenharCenaMix(const SenseBloco *bl, float curY, float a) {
       int m = t->idx & 0xF;
       float f = S.animTarg[i] > 1.0f ? 1.0f : S.animTarg[i];
       if (m == mAtivo) {
-        /* Ltnmh: o tipo ativo e o chip azul do Sense com fio claro */
+        /* Ltnmh: o tipo ativo e o chip mais claro, com fio */
         int k = (int)(255.0f - 239.0f * f), kg = (int)(255.0f - 231.0f * f), kb = (int)(255.0f - 216.0f * f);
-        gfx_cor(t->r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_304264), (1.0f - f) * a);
-        gfx_anel(t->r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), 0.75f * (1.0f - f) * a);
-        if (f > 0.01f) pilulaFundo(t->r, f, a * f, 0);
+        corTok(t->r, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, (1.0f - f) * a);
+        gfx_anel(t->r, 0.5f, 1.0f, 1, 1, 1, 0.22f * (1.0f - f) * a);
+        if (f > 0.01f) pilulaFundo(t->r, f, a * f);
         TxtLinha tm = txt_linha_corta(TXT_PAPEL_BODY_L, MIX_CHIP_ROTS[m], k, kg, kb, 255, t->r.w - 28.0f);
         txt_desenhar_alpha(tm, t->r.x + (t->r.w - tm.w) * 0.5f, t->r.y + (t->r.h - tm.h) * 0.5f, a);
       } else desenharPilhaVidroIco(t->r, MIX_CHIP_ROTS[m], 1, f, a, 0, 0, NULL);
@@ -3980,7 +3959,7 @@ static void dialPilula(GfxRect r, const char *rot, const char *tecla, float f, f
   if (f > 1.0f) f = 1.0f;
   if (f < 0.0f) f = 0.0f;
   tr = 242 + (int)(-226.0f * f); tg = 246 + (int)(-222.0f * f); tb = 255 + (int)(-216.0f * f);
-  pilulaFundo(r, f, a, 0);
+  pilulaFundo(r, f, a);
   if (tecla) w += (float)txt_largura(TXT_PAPEL_BODY_L_STRONG, tecla) + 16.0f;
   x = r.x + (r.w - w) * 0.5f;
   if (tecla) x += txtC(TXT_PAPEL_BODY_L_STRONG, tecla, tr, tg, tb, x, r.y + r.h * 0.5f, 80.0f, a) + 16.0f;
@@ -3990,7 +3969,7 @@ static void dialLarguras(float w[3]) {
   const char *r[3] = { "Continuar", "Pular", "A noite toda" };
   float minw[3] = { 202.0f, 120.0f, 138.0f };
   for (int i = 0; i < 3; i++) {
-    float t = (float)txt_largura(TXT_PAPEL_BODY_L_STRONG, i18n(r[i])) + (i == 2 ? 14.0f : 48.0f) + (i == 0 ? (float)txt_largura(TXT_PAPEL_BODY_L_STRONG, "OK") + 18.0f : 0.0f);
+    float t = (float)txt_largura(TXT_PAPEL_BODY_L_STRONG, i18n(r[i])) + 48.0f + (i == 0 ? (float)txt_largura(TXT_PAPEL_BODY_L_STRONG, "OK") + 18.0f : 0.0f);
     w[i] = t > minw[i] ? t : minw[i];
   }
 }
@@ -4020,8 +3999,8 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
     else snprintf(d, sizeof d, "%s", i18n("✓ Pergunta de tempo pulada"));
     txtC(TXT_V2_24, d, TINTA_CIANO, cx, curY + 386.0f, 450.0f, a);
   }
-  /* com o foco no mostrador, OK confirma: a pilula Continuar acende junto */
-  dialPilula(rOk, i18n(dialResp > 0 ? "Editar tempo" : "Continuar"), dialResp > 0 ? NULL : "OK", fOk > fDial ? fOk : fDial, a);
+  /* xenpq: o foco no mostrador e o aro dele; so um foco por vez */
+  dialPilula(rOk, i18n(dialResp > 0 ? "Editar tempo" : "Continuar"), dialResp > 0 ? NULL : "OK", fOk, a);
   dialPilula(rPular, i18n("Pular"), NULL, fPular, a);
   dialPilula(rNoite, i18n("A noite toda"), NULL, fNoite, a);
   if (!td) return;
@@ -4060,7 +4039,7 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
       snprintf(ab, sizeof ab, i18n("Até %s"), hm);
       txtC(TXT_SENSE_DIAL, hb, 255, 255, 255, ox - (float)txt_largura(TXT_SENSE_DIAL, hb) * .5f, oy - 17.0f, 360.0f, a);
       txtC(TXT_PAPEL_BODY_L, ab, 200, 214, 238, ox - (float)txt_largura(TXT_PAPEL_BODY_L, ab) * .5f, oy + 47.0f, 300.0f, a); }
-    if (fDial > 0.05f && ajustes_vidro_contorno()) gfx_anel_fora(ar, .5f, 4.0f, 2.0f, 1, 1, 1, .92f * fDial * a);
+    if (fDial > 0.01f) gfx_anel_fora(ar, .5f, 14.0f, 3.0f, 1, 1, 1, fDial * a);
     /* - e + de 58, com centros a 273 e 270; apagados no limite */
     { GfxRect m = { ox - 302.0f, oy - 29.0f, 58.0f, 58.0f }, p = { ox + 241.0f, oy - 29.0f, 58.0f, 58.0f };
       float am = dialMin <= 15 ? .32f : 1.0f, ap = dialMin >= 180 ? .32f : 1.0f;
@@ -4223,95 +4202,105 @@ static int diagChartBarras(const SenseBloco *bl, int vals[30], int pauses[30]) {
   return n;
 }
 
-// padeP: "Baixo"/"Bom". A chave "Baixo" da tabela e a direcao (Down), entao as
-// outras linguas leem o adjetivo da chave "Reserva baixa" (Low).
-static const char *rotuloReserva(int baixo) {
-  if (!baixo) return i18n("Bom");
-  int id = ajustes_idioma();
-  return id == IDIOMA_PT || id == IDIOMA_PTPT ? "Baixo" : i18n("Reserva baixa");
+// padeP: o nivel do buffer nos ultimos 30 s, em tres degraus. Um trecho por
+// segundo: sem leitura vira tracejado e a pausa e um disco no degrau de baixo.
+// So niveis: a TV nao informa segundos de reserva.
+enum { BUF_FOLGADO = 0, BUF_ADEQUADO, BUF_BAIXO, BUF_SEM };
+static const unsigned char BUF_COR[3][3] = { { 131, 228, 252 }, { 157, 179, 255 }, { 255, 195, 121 } };
+static int bufNivel(int v, int pausa) { return pausa ? BUF_BAIXO : v <= 0 ? BUF_SEM : v >= 80 ? BUF_FOLGADO : v >= 45 ? BUF_ADEQUADO : BUF_BAIXO; }
+static void bufPonto(float x, float y, int n, float a) {
+  const unsigned char *c = BUF_COR[n];
+  gfx_cor((GfxRect){ x - 2.5f, y - 2.5f, 5.0f, 5.0f }, 0.5f, c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f, a);
 }
-
-// padeP: historico do buffer. Capsulas de 16 (passo 32) sobre a mesma base;
-// altura e cor seguem a leitura (cheio ciano, medio azul, baixo lilas); vazio =
-// sem leitura; pausa = disco ambar de 26 com II.
+static void bufDegrau(float x, const float *Y, int de, int para, float a) {
+  const float q = 14.0f, e = 5.0f, R = q + e * 0.5f;
+  int desce = para > de, alto = desce ? de : para, baixo = desce ? para : de;
+  const unsigned char *c = BUF_COR[de], *p = BUF_COR[para];
+  const float pos[2] = { 0.0f, 1.0f };
+  const unsigned cor[2] = { corPx(BUF_COR[alto][0], BUF_COR[alto][1], BUF_COR[alto][2], a), corPx(BUF_COR[baixo][0], BUF_COR[baixo][1], BUF_COR[baixo][2], a) };
+  float y0 = Y[de] + (desce ? q : -q), y1 = Y[para] + (desce ? -q : q);
+  gfx_arco((GfxRect){ x - q - R, y0 - R, 2 * R, 2 * R }, e, desce ? 0.0f : 0.25f, 0.25f, c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f, a);
+  gfx_arco((GfxRect){ x + q - R, y1 - R, 2 * R, 2 * R }, e, desce ? 0.50f : 0.75f, 0.25f, p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f, a);
+  gfx_degrade((GfxRect){ x - e * 0.5f, (desce ? y0 : y1) - 1.0f, e, fabsf(y1 - y0) + 2.0f }, 0.0f, 0, 2, pos, cor);
+}
 static void desenharGraficoBuffer(GfxRect c, const int *vals, const int *pauses, int n, float a) {
-  float base = c.y + 208.0f, x0 = c.x + 27.0f, passo = 32.0f, bw = 16.0f;
-  float wl = (float)txt_largura(TXT_G18M, i18n("Pausa para carregar")), xl = c.x + c.w - 10.0f - wl;
-  if (n > 0 && (float)n * passo > c.w - 40.0f) { passo = (c.w - 40.0f) / (float)n; bw = passo * 0.5f; }
-  txtC(TXT_PAPEL_BODY_L_STRONG, i18n("Histórico do buffer"), TINTA_FALA, c.x + 24.0f, c.y + 38.0f, c.w * 0.5f, a);
-  gfx_cor((GfxRect){ xl - 22.0f, c.y + 34.0f, 13.0f, 13.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_FFBE73), a);
-  txtC(TXT_G18M, i18n("Pausa para carregar"), 255, 190, 115, xl, c.y + 40.0f, 400.0f, a);
-  for (int i = 0; i < n; i++) {
-    float x = x0 + (float)i * passo;
-    if (vals[i] > 0) {
-      float h = 129.0f * (float)vals[i] / 100.0f;
+  const float x0 = c.x + 176.0f, larg = c.w - 204.0f, passo = larg / 30.0f, Y[3] = { c.y + 110.0f, c.y + 170.0f, c.y + 230.0f };
+  static const char *const ROT[3] = { "Folgado", "Adequado", "Baixo" };
+  int niv[30], ult = -1, nPausa = 0, semLeitura = 0;
+  for (int i = 0; i < 30; i++) {
+    niv[i] = i < n ? bufNivel(vals[i], pauses[i]) : BUF_SEM;
+    if (niv[i] == BUF_SEM) semLeitura = 1; else ult = i;
+    if (i < n && pauses[i]) nPausa++;
+  }
+  cartaoGuia(c, 28.0f, NULL, 0.0f, a);
+  gfx_anel(c, normR(28.0f, c.h), 1.0f, 1, 1, 1, 0.06f * a);
+  txtC(TXT_SENSE_24, i18n("Buffer"), TINTA_FALA, c.x + 28.0f, c.y + 38.0f, 300.0f, a);
+  { float x = c.x + c.w - 28.0f;   /* legenda, da direita para a esquerda: so o que aparece */
+    if (semLeitura) {
+      const char *s = i18n("Sem leitura");
+      float w = (float)txt_largura(TXT_VOD_20M, s);
+      txtC(TXT_VOD_20M, s, 213, 220, 234, x - w, c.y + 36.0f, w + 4.0f, a);
+      for (int k = 0; k < 3; k++) gfx_cor((GfxRect){ x - w - 41.0f + 12.0f * (float)k, c.y + 34.5f, 7.0f, 3.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8A96AE), a);
+      x -= w + 69.0f;
+    }
+    if (nPausa) {
+      const char *s = i18n("Pausa");
+      float w = (float)txt_largura(TXT_VOD_20M, s), dx = x - w - 34.0f;
+      txtC(TXT_VOD_20M, s, 213, 220, 234, x - w, c.y + 36.0f, w + 4.0f, a);
+      gfx_cor((GfxRect){ dx, c.y + 24.0f, 24.0f, 24.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_FFC379), a);
+      for (int k = 0; k < 2; k++) gfx_cor((GfxRect){ dx + 7.5f + 6.0f * (float)k, c.y + 31.0f, 3.0f, 10.0f }, 0.15f, GFX_TOK_RGB(NV_C_HOME21_C_3A2412), a);
+    } }
+  for (int k = 0; k < 3; k++) {
+    /* a chave "Baixo" da tabela e a direcao (Down): as outras linguas usam "Reserva baixa" */
+    int id = ajustes_idioma(), pt = id == IDIOMA_PT || id == IDIOMA_PTPT;
+    const char *s = k < 2 ? i18n(ROT[k]) : pt ? "Baixo" : i18n("Reserva baixa");
+    if (k == 2) txtC(TXT_VOD_20M, s, 255, 195, 121, c.x + 28.0f, Y[k], 144.0f, a);
+    else txtC(TXT_VOD_20M, s, 180, 191, 211, c.x + 28.0f, Y[k], 144.0f, a);
+    corTok((GfxRect){ x0, Y[k], larg, 1.0f }, 0.0f, tokBorda(), a);
+  }
+  for (int i = 0; i < 30; i++)   /* a coluna de luz atras de cada pausa */
+    if (i < n && pauses[i]) {
       const float pos[2] = { 0.0f, 1.0f };
-      unsigned cor[2] = { corPx(127, 227, 250, a), corPx(69, 96, 160, a) };
-      if (vals[i] < 45) { cor[0] = corPx(192, 165, 255, a); cor[1] = corPx(110, 85, 159, a); }
-      else if (vals[i] < 80) { cor[0] = corPx(169, 184, 255, a); cor[1] = corPx(85, 96, 165, a); }
-      if (h < bw) h = bw;
-      gfx_degrade((GfxRect){ x, base - h, bw, h }, bw * 0.5f, 0, 2, pos, cor);
-    } else if (pauses[i]) {
-      GfxRect p = { x + bw * 0.5f - 13.0f, base - 26.0f, 26.0f, 26.0f };
-      gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_FFBE73), a);
-      gfx_cor((GfxRect){ p.x + 8.0f, p.y + 7.0f, 3.5f, 12.0f }, 0.14f, GFX_TOK_RGB(NV_C_HOME21_C_5A3A16), a);
-      gfx_cor((GfxRect){ p.x + 14.5f, p.y + 7.0f, 3.5f, 12.0f }, 0.14f, GFX_TOK_RGB(NV_C_HOME21_C_5A3A16), a);
+      const unsigned cor[2] = { corPx(255, 195, 121, 0.0f), corPx(255, 195, 121, 0.20f * a) };
+      gfx_degrade((GfxRect){ x0 + passo * (float)i, c.y + 80.0f, passo, 180.0f }, 10.0f, 0, 2, pos, cor);
     }
-  }
-  { const char *fim = i18n("Agora"), *meio = i18n("Lacunas indicam falta de dados");
-    float yc = c.y + 238.0f;
-    txtC(TXT_G18M, i18n("Há 30 s"), TINTA_APOIO, c.x + 24.0f, yc, 300.0f, a);
-    txtC(TXT_G18M, meio, TINTA_APOIO, c.x + (c.w - (float)txt_largura(TXT_G18M, meio)) * 0.5f, yc, 500.0f, a);
-    txtC(TXT_G18M, fim, TINTA_APOIO, c.x + c.w - 10.0f - (float)txt_largura(TXT_G18M, fim), yc, 200.0f, a); }
-}
-// padeP: medidor em tres trechos (270 graus no total), marcas por dentro e o
-// estado escrito no centro.
-static void desenharMedidorBuffer(GfxRect c, float nivel, float a) {
-  float ox = c.x + c.w * 0.5f, oy = c.y + 127.5f, R = 110.0f, esp = 14.0f, rm = R - esp * 0.5f;
-  int baixo = nivel < 0.5f;
-  float c0[3] = { 1.0f, 140.0f / 255.0f, 66.0f / 255.0f }, c1[3] = { 1.0f, 218.0f / 255.0f, 128.0f / 255.0f };
-  if (!baixo) { c0[0] = 56.0f / 255.0f; c0[1] = 176.0f / 255.0f; c0[2] = 160.0f / 255.0f; c1[0] = 127.0f / 255.0f; c1[1] = 232.0f / 255.0f; c1[2] = 200.0f / 255.0f; }
-  GfxRect ar = { ox - R, oy - R, 2 * R, 2 * R };
-  for (int s = 0; s < 3; s++) {
-    float ini = (-129.5f + 90.0f * (float)s) / 360.0f, larg = 79.0f / 360.0f;
-    float cheio = nivel * 3.0f - (float)s;
-    if (cheio > 1.0f) cheio = 1.0f;
-    gfx_arco(ar, esp, ini < 0 ? ini + 1.0f : ini, larg, 51.0f / 255.0f, 64.0f / 255.0f, 87.0f / 255.0f, a);
-    for (int p = 0; p < 2; p++) {   /* pontas redondas */
-      float an = (ini + (p ? larg : 0.0f)) * 6.2831853f;
-      gfx_cor((GfxRect){ ox + sinf(an) * rm - 7.0f, oy - cosf(an) * rm - 7.0f, 14.0f, 14.0f }, .5f, GFX_TOK_RGB(NV_C_HOME21_C_334057), a);
+  for (int i = 0; i <= ult; i++) {
+    float xa = x0 + passo * (float)i, xb = xa + passo;
+    int k = niv[i], de = i > 0 ? niv[i - 1] : BUF_SEM, para = i < ult ? niv[i + 1] : BUF_SEM, y = k;
+    if (k == BUF_SEM) {   /* o tracejado segue na altura da ultima leitura */
+      int j = i;
+      while (j >= 0 && niv[j] == BUF_SEM) j--;
+      y = j >= 0 ? niv[j] : BUF_FOLGADO;
+      for (int d = 0; d < 3; d++) gfx_cor((GfxRect){ xa + passo * 0.105f + passo * 0.316f * (float)d, Y[y] - 1.5f, 7.0f, 3.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8A96AE), a);
+      continue;
     }
-    if (cheio > 0.0f) {
-      float ab = cheio >= 1.0f || s == 0 ? 1.0f : 0.35f;
-      if (ab > 0.9f)
-        for (int g = 1; g <= 3; g++)
-          gfx_arco((GfxRect){ ar.x - 4.0f * g, ar.y - 4.0f * g, ar.w + 8.0f * g, ar.h + 8.0f * g }, esp + 8.0f * g, ini < 0 ? ini + 1.0f : ini, larg * cheio, c0[0], c0[1], c0[2], .05f * a);
-      for (int k = 12; k >= 1; k--) {
-        float u = (float)(k - 1) / 11.0f;
-        gfx_arco(ar, esp, ini < 0 ? ini + 1.0f : ini, larg * cheio * (float)k / 12.0f,
-                 c0[0] + (c1[0] - c0[0]) * u, c0[1] + (c1[1] - c0[1]) * u, c0[2] + (c1[2] - c0[2]) * u, ab >= 1.0f ? a : k == 12 ? ab * a : 0.0f);
-      }
-      if (ab >= 1.0f)
-        for (int p = 0; p < 2; p++) {
-          float an = (ini + (p ? larg * cheio : 0.0f)) * 6.2831853f;
-          const float *cc = p ? c1 : c0;
-          gfx_cor((GfxRect){ ox + sinf(an) * rm - 7.0f, oy - cosf(an) * rm - 7.0f, 14.0f, 14.0f }, .5f, cc[0], cc[1], cc[2], a);
-        }
+    if (de != BUF_SEM && de != k) { xa += 14.0f; }
+    else if (de == BUF_SEM) bufPonto(xa + 2.5f, Y[k], k, a);
+    if (para != BUF_SEM && para != k) { xb -= 14.0f; bufDegrau(xb + 14.0f, Y, k, para, a); }
+    else if (para == BUF_SEM) bufPonto(xb - 2.5f, Y[k], k, a);
+    xa += de == BUF_SEM ? 2.5f : -1.0f;
+    xb += para == BUF_SEM ? -2.5f : 1.0f;
+    gfx_cor((GfxRect){ xa, Y[k] - 2.5f, xb - xa, 5.0f }, 0.0f, BUF_COR[k][0] / 255.0f, BUF_COR[k][1] / 255.0f, BUF_COR[k][2] / 255.0f, a);
+  }
+  for (int i = 0; i < 30; i++)
+    if (i < n && pauses[i]) {
+      GfxRect p = { x0 + passo * ((float)i + 0.5f) - 17.0f, Y[2] - 17.0f, 34.0f, 34.0f };
+      gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_FFC379), a);
+      for (int k = 0; k < 2; k++) gfx_cor((GfxRect){ p.x + 11.0f + 8.0f * (float)k, p.y + 10.0f, 4.0f, 14.0f }, 0.14f, GFX_TOK_RGB(NV_C_HOME21_C_3A2412), a);
     }
+  if (ult == 29) {   /* a leitura de agora */
+    const unsigned char *k = BUF_COR[niv[29]];
+    float x = x0 + larg, y = Y[niv[29]];
+    gfx_cor((GfxRect){ x - 16.0f, y - 16.0f, 32.0f, 32.0f }, 0.5f, k[0] / 255.0f, k[1] / 255.0f, k[2] / 255.0f, 0.20f * a);
+    gfx_cor((GfxRect){ x - 8.0f, y - 8.0f, 16.0f, 16.0f }, 0.5f, (k[0] + 255) / 510.0f, (k[1] + 255) / 510.0f, (k[2] + 255) / 510.0f, a);
   }
-  for (int i = 0; i <= 36; i++) {
-    float u = (float)i / 36.0f;
-    int on = u <= nivel;
-    gfx_girar((-135.0f + 270.0f * u) * 6.2831853f / 360.0f, ox, oy);
-    if (on) gfx_cor((GfxRect){ ox - 0.9f, oy - 89.5f, 1.8f, 6.5f }, 0, c0[0] + (c1[0] - c0[0]) * u * 2.0f, c0[1] + (c1[1] - c0[1]) * u * 2.0f, c0[2] + (c1[2] - c0[2]) * u * 2.0f, 0.75f * a);
-    else gfx_cor((GfxRect){ ox - 0.9f, oy - 89.5f, 1.8f, 6.5f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_60769E), 0.85f * a);
-    gfx_sem_girar();
-  }
-  { const char *st = rotuloReserva(baixo), *rot = i18n("Nível do buffer");
-    float w = (float)txt_largura(TXT_SENSE_GUIA, st);
-    if (baixo) txtC(TXT_SENSE_GUIA, st, 255, 190, 115, ox - w * 0.5f, oy, 200.0f, a);
-    else txtC(TXT_SENSE_GUIA, st, 127, 232, 200, ox - w * 0.5f, oy, 200.0f, a);
-    txtC(TXT_PAPEL_BODY, rot, TINTA_APOIO, ox - (float)txt_largura(TXT_PAPEL_BODY, rot) * 0.5f, c.y + 243.0f, 300.0f, a); }
+  { char b[32];
+    const char *fim = i18n("Agora");
+    for (int s = 30; s > 0; s -= 10) {
+      snprintf(b, sizeof b, i18n("Há %d s"), s);
+      txtC(TXT_VOD_20M, b, 154, 166, 188, x0 + larg * (float)(30 - s) / 30.0f, c.y + 290.0f, 200.0f, a);
+    }
+    txtC(TXT_VOD_20M, fim, TINTA_FALA, x0 + larg - (float)txt_largura(TXT_VOD_20M, fim), c.y + 290.0f, 200.0f, a); }
 }
 
 static int strContemCI(const char *hay, const char *needle) {
@@ -4389,17 +4378,27 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
   int evPct = 0, temEv = diagTemEvBuffer(bl, &evPct);
   int vals[30], pauses[30], nBars = diagChartBarras(bl, vals, pauses);
   if (nBars > 0) {
-    GfxRect g = { SUI_X + 48.0f, curY + 194.0f, 324.0f, 280.0f }, c = { SUI_X + 396.0f, curY + 194.0f, 996.0f, 280.0f };
-    cartaoGuia(g, 28.0f, NULL, 0.0f, a);
-    cartaoGuia(c, 28.0f, NULL, 0.0f, a);
-    desenharMedidorBuffer(g, temEv ? (float)evPct / 100.0f : 0.36f, a);
-    desenharGraficoBuffer(c, vals, pauses, nBars, a);
+    int nP = 0, baixos = 0, e1 = 0, e2 = 0;
+    char ap[200];
+    for (int i = 0; i < nBars; i++)
+      if (pauses[i]) { nP++; baixos += i > 0 && (bufNivel(vals[i - 1], pauses[i - 1]) == BUF_BAIXO || (i > 1 && vals[i - 1] <= 0 && bufNivel(vals[i - 2], 0) == BUF_BAIXO)); }
+    (void)diagCorNo(bl, 0, &e1);
+    (void)diagCorNo(bl, 1, &e2);
+    ap[0] = 0;
+    if (e1 == 1 && e2 == 1) copiarTxtUi(ap, sizeof ap, i18n("A TV e a fonte estão respondendo."));
+    if (nP && baixos == nP) {   /* so quando a leitura mostra isso em todas */
+      size_t k = strlen(ap);
+      snprintf(ap + k, sizeof ap - k, "%s%s", k ? " " : "", i18n("O buffer ficou baixo antes de cada pausa."));
+    }
+    txtC(TXT_V2_24, ap, 201, 210, 228, SUI_X + 48.0f, curY + 187.0f, SUI_W - 96.0f, a);
+    desenharGraficoBuffer((GfxRect){ SUI_X + 48.0f, curY + 228.0f, SUI_W - 96.0f, 330.0f }, vals, pauses, nBars, a);
   } else if (diagTemPilula(bl)) {
     const char *ap = bl->nFatos > 0 && bl->fatos[0][1][0] ? bl->fatos[0][1] : bl->corpo;   /* V0kx8c */
     txtC(TXT_EX_SUB, ap, TINTA_APOIO, L, curY + 194.0f, SUI_W - 112.0f, a);
   } else {
     GfxRect q = { L, curY + 182.0f, SUI_W - 112.0f, 116.0f };                                /* wQKcx */
-    gfx_cor(q, normR(28.0f, q.h), GFX_TOK_RGB(NV_C_HOME21_C_1C2236), a);
+    gfx_cor(q, normR(26.0f, q.h), GFX_TOK_RGB(NV_C_HOME21_C_9BB8FF), 0.07f * a);
+    gfx_anel(q, normR(26.0f, q.h), 1.0f, 1, 1, 1, 0.08f * a);
     gfx_icone((GfxRect){ q.x + 24.0f, q.y + 37.0f, 42.0f, 42.0f }, "aj_monitor-play", 159.0f / 255.0f, 184.0f / 255.0f, 1.0f, a);
     txtC(TXT_SENSE_26, bl->nFatos > 0 && bl->fatos[0][0][0] ? bl->fatos[0][0] : i18n("Nenhum vídeo em reprodução"), TINTA_FALA,
          q.x + 92.0f, q.y + 42.0f, q.w - 116.0f, a);
@@ -4412,12 +4411,13 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
     if (t->tipo != TARG_ACAO_SEC || strcmp(t->id, "no")) continue;
     int n = t->idx - 100, estNo = 0;
     float f = S.animTarg[i] > 1.0f ? 1.0f : S.animTarg[i];
-    GfxRect r = t->r, d = { r.x + 22.0f, r.y + 20.0f, 58.0f, 58.0f };
+    int curto = t->r.h < 100.0f;   /* padeP: tudo em uma linha */
+    GfxRect r = t->r, d = { r.x + 22.0f, r.y + 20.0f, 56.0f, 56.0f };
     const int *cor;
     if (n < 0 || n > 2) continue;
     (void)diagCorNo(bl, n, &estNo);
     cor = estNo == 1 ? VERDE : estNo == 2 ? AMBAR : NEUTRO;
-    if (n < 2) corTok((GfxRect){ r.x + r.w, r.y + r.h * 0.5f, 20.0f, 1.0f }, 0.0f, tokBorda(), 1.4f * a);
+    if (n < 2 && !curto) corTok((GfxRect){ r.x + r.w, r.y + r.h * 0.5f, 20.0f, 1.0f }, 0.0f, tokBorda(), 1.4f * a);
     cartaoGuia(r, 28.0f, NULL, f, a);
     discoGuia(d, NO_ICONES[n], 30.0f, cor, estNo ? 0.0f : f, a);
     gfx_anel(d, 0.5f, 1.0f, (float)cor[0] / 255.0f, (float)cor[1] / 255.0f, (float)cor[2] / 255.0f, 0.28f * a);
@@ -4426,7 +4426,12 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
       gfx_cor(bg, 0.5f, (float)cor[0] / 255.0f, (float)cor[1] / 255.0f, (float)cor[2] / 255.0f, a);
       gfx_icone((GfxRect){ bg.x + 4.0f, bg.y + 4.0f, 14.0f, 14.0f }, estNo == 1 ? "aj_check" : "aj_triangle-alert", 16.0f / 255.0f, 24.0f / 255.0f, 39.0f / 255.0f, a);
     }
-    if (bl->nFatos > 1 + n) {
+    if (curto && bl->nFatos > 1 + n) {
+      const char *st = estNo == 1 && n == 0 ? i18n("Conectada") : estNo == 1 && n == 1 ? i18n("Respondeu")
+                     : n == 2 && estNo == 2 && temEv && evPct < 50 ? i18n("Buffer baixo") : bl->fatos[1 + n][1];
+      txtC(TXT_SENSE_24, bl->fatos[1 + n][0], tintaMix(248, 16, f), tintaMix(249, 24, f), tintaMix(255, 39, f), r.x + 96.0f, r.y + 34.0f, r.w - 118.0f, a);
+      txtC(TXT_PAPEL_BODY, st, tintaMix(191, 74, f), tintaMix(202, 85, f), tintaMix(222, 112, f), r.x + 96.0f, r.y + 65.0f, r.w - 118.0f, a);
+    } else if (bl->nFatos > 1 + n) {
       txtC(TXT_SENSE_24, bl->fatos[1 + n][0], tintaMix(246, 16, f), tintaMix(248, 24, f), tintaMix(255, 39, f), r.x + 22.0f, r.y + 100.0f, r.w - 44.0f, a);
       /* bloco nao tem tom: as duas tintas prontas cruzam no mesmo lugar */
       if (f < 0.99f) blocoC(TXT_PAPEL_BODY, bl->fatos[1 + n][1], 194, 206, 227, r.x + 22.0f, r.y + 137.0f, r.w - 44.0f, 25.0f, a * (1.0f - f), 2);
@@ -4443,142 +4448,160 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
     registrarAlvoRecorte(i, t->r);
   }
 }
-
-// Saude no palco (D8-09/10): acoes, undo direcionado e servicos por pagina.
-static void sauBotao(int ti, const char *ico, int primaria, int icoDepois, float a) {
-  const SuiTarg *t = &S.targs[ti];
-  GfxRect r = t->r;
-  float f = S.animTarg[ti]; if (f < 0.0f) f = 0.0f; if (f > 1.0f) f = 1.0f;
-  /* yBL1F: repouso branco 7 %; principal #A4BBFF com tinta #101934 e, em foco,
-     papel; as demais acendem no azul do Sense com a tinta branca. */
-  if (f > 0.01f) gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 10.0f, 24.0f, corPx(0, 0, 0, 0.34f * f * a));
-  if (primaria) {
-    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_A4BBFF), a);
-    if (f > 0.01f) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F2F6FF), f * a);
-  } else {
-    corTok(r, 0.5f, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_CHIP, (1.0f - f) * a);
-    if (f > 0.01f) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_3A4E7C), f * a);
-  }
-  if (f > 0.01f && ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.92f * f * a);
-  { int cr = primaria ? 16 : 255, cg = primaria ? 25 : 255, cb = primaria ? 52 : 255;
-    TxtEstilo est = primaria ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
-    float w = (float)txt_largura(est, t->frase), yc = r.y + r.h * 0.5f, k = r.w - w >= 82.0f ? 22.0f : 20.0f;
-    float ix = icoDepois ? r.x + r.w - 44.0f : r.x + (k > 20.0f ? 22.0f : 24.0f), tx = r.x + (icoDepois ? 24.0f : k > 20.0f ? 56.0f : 54.0f);
-    gfx_icone((GfxRect){ (float)(int)ix, yc - k * 0.5f, k, k }, ico, cr / 255.0f, cg / 255.0f, cb / 255.0f, a);
-    txtC(est, t->frase, cr, cg, cb, tx, yc, r.w, a); }
-  registrarAlvoRecorte(ti, r);
-}
 // "1.840 ms": milhar com o separador do idioma.
 static void sauMs(unsigned v, char *dst, size_t cap) {
-  char num[24];
-  if (v >= 1000u) snprintf(num, sizeof num, "%u%c%03u", v / 1000u, ajustes_idioma() == IDIOMA_EN ? ',' : '.', v % 1000u);
-  else snprintf(num, sizeof num, "%u", v);
-  snprintf(dst, cap, "%s ms", num);
+  if (v >= 1000u) snprintf(dst, cap, "%u%c%03u ms", v / 1000u, ajustes_idioma() == IDIOMA_EN ? ',' : '.', v % 1000u);
+  else snprintf(dst, cap, "%u ms", v);
 }
-
+static void sauCartaoNeutro(GfxRect r, float raio, float a) {
+  if (ajustes_vidro()) gfx_cor(r, normR(raio, r.h), 1, 1, 1, 0.043f * a);
+  else corTok(r, normR(raio, r.h), NV_C_SOLID_INFO, a);
+  gfx_anel(r, normR(raio, r.h), 1.0f, 1, 1, 1, 0.07f * a);
+}
+/* menta em dia, ambar lento, rosa fora (as cores da Dock, D8-05) */
+#define SAU_VERDE 120, 223, 188
+#define SAU_AMBAR 255, 209, 142
+#define SAU_ROSA  255, 170, 169
+#define SAU_F(r, g, b) (float)(r) / 255.0f, (float)(g) / 255.0f, (float)(b) / 255.0f
+#define SAU_COR3(...) SAU_F(__VA_ARGS__)
+static void sauProblema(const SenseSaudeLinha *l, float y, float dir, float a) {
+  int fora = sensesaude_linha_fora(l), cr = 255, cg = fora ? 170 : 209, cb = fora ? 169 : 142;
+  GfxRect r = { SAU_R, y, SAU_RW, SAU_CARTAO };
+  const float pos[2] = { 0.0f, 1.0f };
+  const unsigned cor[2] = { fora ? corPx(53, 35, 45, a) : corPx(48, 40, 34, a), corPx(27, 27, 30, a) };
+  char st[96];
+  gfx_degrade(r, 20.0f, 1, 2, pos, cor);
+  gfx_anel(r, normR(20.0f, r.h), 1.0f, SAU_F(cr, cg, cb), 0.14f * a);
+  gfx_cor((GfxRect){ r.x + 20.0f, r.y + 20.0f, 42.0f, 42.0f }, 0.5f, SAU_F(cr, cg, cb), 0.10f * a);
+  gfx_icone((GfxRect){ r.x + 30.0f, r.y + 30.0f, 22.0f, 22.0f }, fora ? "aj_circle-alert" : "aj_timer", SAU_F(cr, cg, cb), a);
+  if (l->quarentena && l->restamS > 0) {
+    time_t f = time(NULL) + (time_t)l->restamS; struct tm tq; char hf[16] = "";
+    if (localtime_r(&f, &tq)) strftime(hf, sizeof hf, "%H:%M", &tq);
+    snprintf(st, sizeof st, i18n("Fora do ar · Isolado até %s"), hf);
+  } else copiarTxtUi(st, sizeof st, i18n(fora ? "Fora do ar" : "Resposta lenta"));
+  if (!l->quarentena && l->respostas > 0) {
+    char ms[32];
+    float w;
+    sauMs(l->medianaMs, ms, sizeof ms);
+    w = (float)txt_largura(TXT_PAPEL_BODY_L_STRONG, ms);
+    txtC(TXT_PAPEL_BODY_L_STRONG, ms, cr, cg, cb, r.x + r.w - 20.0f - w, r.y + 41.0f, w + 4.0f, a);
+    dir = r.x + r.w - 36.0f - w;
+  }
+  txtC(TXT_PAPEL_BODY_L_STRONG, l->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), r.x + 78.0f, r.y + 27.0f, dir - r.x - 78.0f, a);
+  txtC(TXT_VOD_20M, st, cr, cg, cb, r.x + 78.0f, r.y + 56.0f, dir - r.x - 78.0f, a);
+}
+static void sauLinhaTabela(const SenseSaudeLinha *l, float y, float a) {
+  float x = SAU_R, yc = y + SAU_LINHA * 0.5f, dir = x + SAU_RW - 22.0f;
+  char v[64];
+  gfx_cor((GfxRect){ x, y, SAU_RW, 1.0f }, 0.0f, 1, 1, 1, 0.055f * a);
+  if (l->estado == SENSE_SAUDE_OK) {
+    GfxRect tr = { x + 368.0f, yc - 3.0f, 168.0f, 6.0f };   /* a barra inteira vale 1 s */
+    float fr = (float)l->medianaMs / 1000.0f;
+    gfx_icone((GfxRect){ x + 22.0f, yc - 10.0f, 20.0f, 20.0f }, "aj_check", SAU_COR3(SAU_VERDE), a);
+    txtC(TXT_PAPEL_BODY_L, l->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), x + 60.0f, yc, 290.0f, a);
+    if (l->respostas <= 0) return;
+    if (fr > 1.0f) fr = 1.0f;
+    gfx_cor(tr, 0.5f, 1, 1, 1, 0.07f * a);
+    gfx_cor((GfxRect){ tr.x, tr.y, tr.w * fr < 6.0f ? 6.0f : tr.w * fr, 6.0f }, 0.5f, SAU_F(131, 214, 198), a);
+    sauMs(l->medianaMs, v, sizeof v);
+    txtC(TXT_PAPEL_BODY_L, v, TINTA_CORPO, dir - (float)txt_largura(TXT_PAPEL_BODY_L, v), yc, 160.0f, a);
+    return;
+  }
+  gfx_cor((GfxRect){ x + 25.0f, yc - 1.0f, 14.0f, 2.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), 0.45f * a);
+  copiarTxtUi(v, sizeof v, l->estado == SENSE_SAUDE_OFFLINE ? i18n("Sem conexão") : l->estado == SENSE_SAUDE_DESLIGADO ? i18n("Desligado") : i18n("Sem medida"));
+  { float w = (float)txt_largura(TXT_VOD_20M, v);
+    txtC(TXT_PAPEL_BODY_L, l->nome, TINTA_CORPO, x + 60.0f, yc, SAU_RW - 98.0f - w, a);
+    txtC(TXT_VOD_20M, v, GFX_TOK_BYTES(NV_C_GLASS_MUT), dir - w, yc, w + 4.0f, a); }
+}
 static void desenharCenaSaude(float a) {
-  float L = SUI_X + 64.0f, R = SUI_X + 776.0f, y0 = SUI_Y;
-  int pag = senseacao_pagina_atual(), pagTot = senseacao_pagina_total();
-  int ini = pag * SAU_POR_PAG, fim = ini + SAU_POR_PAG, n;
-  char head[200], sub[160], corpo[240];
+  int pag = senseacao_pagina_atual(), pagTot = senseacao_pagina_total(), ini = pag * SAU_POR_PAG, fim = ini + SAU_POR_PAG;
+  float ys[SAU_POR_PAG], cab[SAU_POR_PAG], fimD;
+  char head[200], sub[320], corpo[240];
+  SenseSaudeConta ct;
+  SenseSaudeSituacao sit = sauSituacao(&ct);
+  SauEsq e = sauEsquerda();
   if (fim > sauN) fim = sauN;
-  /* esquerda: manchete, apoio, acoes */
+  if (ini > fim) ini = fim;
+  /* esquerda: manchete, os tracos (em dia, sem medida, lento, fora) e o apoio */
   sauManchete(head, sizeof head, sub, sizeof sub);
-  n = blocoTit(TXT_SENSE_48, head, L, y0 + 134.0f, 640.0f, 50.0f, a, 2);
-  txtC(TXT_ILHA_TEXTO, sub, TINTA_CORPO, L, y0 + 186.0f + (float)(n > 1 ? 50 : 0), 640.0f, a);
+  blocoTit(TXT_SENSE_48, head, SAU_L, SAU_TOPO + 27.0f, sauTitLarg(head), SAU_TIT_LH, a, 2);
+  if (e.tracos && ct.total > 0) {
+    float y = SAU_TOPO + (float)e.nTit * SAU_TIT_LH + 28.0f, passo = 27.0f, x = SAU_L;
+    int resto = ct.total - ct.ok - ct.lento - ct.fora;
+    char k[64];
+    if (passo * (float)ct.total > 432.0f) passo = 432.0f / (float)ct.total;
+    for (int i = 0; i < ct.total; i++, x += passo) {
+      GfxRect t = { x, y, passo > 9.0f ? passo - 5.0f : passo * 0.6f, 10.0f };
+      if (i < ct.ok) gfx_cor(t, 0.5f, SAU_COR3(SAU_VERDE), a);
+      else if (i < ct.ok + resto) gfx_cor(t, 0.5f, 1, 1, 1, 0.28f * a);
+      else if (i < ct.ok + resto + ct.lento) gfx_cor(t, 0.5f, SAU_COR3(SAU_AMBAR), a);
+      else gfx_cor(t, 0.5f, SAU_COR3(SAU_ROSA), a);
+    }
+    snprintf(k, sizeof k, i18n("%d de %d em dia"), ct.ok, ct.total);
+    txtC(TXT_PAPEL_BODY_L, k, 213, 220, 234, x + 11.0f, y + 5.0f, SAU_L + SAU_LW - x - 11.0f, a);
+  }
+  if (sub[0]) blocoC(TXT_V2_24, sub, 201, 210, 228, SAU_L, e.ySub, SAU_LW, SAU_SUB_LH, a, 3);
+  /* direita */
+  fimD = sauLinhasY(ini, fim, ys, cab);
+  for (int i = ini; i < fim; i++)
+    if (cab[i - ini] >= 0.0f) {   /* uma tabela por grupo */
+      int c = sauClasse(&sauLin[i]), n = 1, semRede = sauLin[i].estado == SENSE_SAUDE_OFFLINE;
+      float y = cab[i - ini];
+      const char *dir;
+      while (i + n < fim && sauClasse(&sauLin[i + n]) == c) n++;
+      sauCartaoNeutro((GfxRect){ SAU_R, y, SAU_RW, SAU_CAB + SAU_LINHA * (float)n }, 22.0f, a);
+      if (c == SAU_OK) {
+        gfx_icone((GfxRect){ SAU_R + 22.0f, y + 16.0f, 20.0f, 20.0f }, "aj_circle-check", SAU_COR3(SAU_VERDE), a);
+        txtC(TXT_VOD_20M, i18n("Serviços em dia"), SAU_VERDE, SAU_R + 52.0f, y + 26.0f, 320.0f, a);
+        dir = i18n("Tempo de resposta");
+        txtC(TXT_VOD_20M, dir, GFX_TOK_BYTES(NV_C_GLASS_MUT), SAU_R + SAU_RW - 22.0f - (float)txt_largura(TXT_VOD_20M, dir), y + 26.0f, 280.0f, a);
+      } else {
+        gfx_icone((GfxRect){ SAU_R + 22.0f, y + 16.0f, 20.0f, 20.0f }, semRede ? "aj_wifi-off" : "aj_timer", GFX_TOK_RGB(NV_C_GLASS_FG), 0.78f * a);
+        txtC(TXT_VOD_20M, i18n(sit == SENSE_SAUDE_SIT_OFFLINE || sit == SENSE_SAUDE_SIT_SEM_MEDIDAS ? "Serviços" : "Outros serviços"), TINTA_CORPO, SAU_R + 52.0f, y + 26.0f, 400.0f, a);
+      }
+    }
+  for (int i = ini; i < fim; i++) {
+    float dir = SAU_R + SAU_RW - 20.0f;
+    if (sauClasse(&sauLin[i]) != SAU_PROB) { sauLinhaTabela(&sauLin[i], ys[i - ini], a); continue; }
+    for (int k = 0; k < S.nTargs; k++) if (S.targs[k].tipo == TARG_RETOMAR_ADDON && S.targs[k].idx == i) dir = S.targs[k].r.x - 16.0f;
+    sauProblema(&sauLin[i], ys[i - ini], dir, a);
+  }
+  if (sauMudou(corpo, sizeof corpo, NULL, 0))
+    for (int i = 0; i < S.nTargs; i++) {
+      const SuiTarg *t = &S.targs[i];
+      if (t->tipo != TARG_ACAO_SEC || t->idx != 2) continue;
+      { float h = sauMudouH(corpo), y = t->r.y + 75.0f - h;
+        sauCartaoNeutro((GfxRect){ SAU_L, y, SAU_LW, h }, 24.0f, a);
+        txtC(TXT_SENSE_24, i18n("O que o Sense mudou"), GFX_TOK_BYTES(NV_C_GLASS_FG), SAU_L + 26.0f, y + 39.0f, SAU_LW - 52.0f, a);
+        blocoC(TXT_PAPEL_BODY, corpo, 213, 220, 234, SAU_L + 26.0f, y + 79.0f, SAU_LW - 52.0f, 28.0f, a, 3); }
+    }
   for (int i = 0; i < S.nTargs; i++) {
     const SuiTarg *t = &S.targs[i];
-    if (!strcmp(t->id, "saude-diag")) sauBotao(i, "aj_activity", 1, 0, a);
-    else if (!strcmp(t->id, "saude-tv")) sauBotao(i, "aj_monitor", 0, 0, a);
-    else if (!strcmp(t->id, "saude-gosto")) sauBotao(i, "aj_sparkles", 0, 0, a);
-    else if (!strcmp(t->id, "saude-desfazer") || !strncmp(t->id, "saude-df", 8)) {
-      if (sauMudou(corpo, sizeof corpo, NULL, 0)) {
-        float yc = t->r.y - 32.0f - (float)(linhasDe(TXT_ILHA_SUB, corpo, 640.0f, 23.0f, 3) - 1) * 23.0f;
-        marcaSense((GfxRect){ L, yc - 35.0f - 9.0f, 18.0f, 18.0f }, a);
-        txtC(TXT_PAPEL_BODY_L, i18n("O que o Sense mudou"), TINTA_CORPO, L + 28.0f, yc - 35.0f, 600.0f, a);
-        blocoC(TXT_ILHA_SUB, corpo, 255, 255, 255, L, yc, 640.0f, 23.0f, a, 3);
-      }
-      sauBotao(i, "aj_undo-2", 0, 0, a);
-    } else if (t->tipo == TARG_RETOMAR_ADDON) sauBotao(i, "aj_rotate-ccw", 0, 0, a);
-    else if (t->tipo == TARG_PAG_PROX || t->tipo == TARG_PAG_ANT) {
+    const char *ico = t->tipo == TARG_RETOMAR_ADDON ? "aj_play" : t->tipo == TARG_PAG_PROX ? "aj_chevron-right" : t->tipo == TARG_PAG_ANT ? "aj_chevron-left"
+                    : t->tipo != TARG_ACAO_SEC ? NULL : !strcmp(t->id, "saude-diag") ? "aj_scan-line" : !strcmp(t->id, "saude-tentar") ? "aj_rotate-cw"
+                    : !strcmp(t->id, "saude-tv") ? "aj_monitor" : "aj_undo-2";
+    if (!ico) continue;
+    desenharPilhaVidroIco(t->r, t->frase, 0, S.animTarg[i], a, 1, 0, ico);
+    registrarAlvoRecorte(i, t->r);
+    if (t->tipo == TARG_PAG_PROX || t->tipo == TARG_PAG_ANT) {
       char pl[32];
-      int prox = t->tipo == TARG_PAG_PROX;
-      sauBotao(i, prox ? "aj_chevron-right" : "aj_chevron-left", 0, prox, a);
       snprintf(pl, sizeof pl, i18n("%d de %d"), pag + 1, pagTot);
-      txtC(TXT_SENSE_17M, pl, TINTA_CORPO, t->r.x + t->r.w + 16.0f, t->r.y + 28.0f, 200.0f, a);
+      txtC(TXT_G18M, pl, TINTA_APOIO, t->r.x + t->r.w + 16.0f, t->r.y + 28.0f, 200.0f, a);
     }
   }
-  /* direita: Servicos agora */
-  txtC(TXT_PAPEL_BODY_L, i18n("Serviços agora"), TINTA_CORPO, R, y0 + 121.0f, 600.0f, a);
-  for (int i = ini; i < fim; i++) {
-    const SenseSaudeLinha *l = &sauLin[i];
-    float yc = y0 + SAU_ROW_Y + (float)(i - ini) * 85.0f;
-    int fora = l->estado == SENSE_SAUDE_FORA || l->quarentena, lento = l->estado == SENSE_SAUDE_LENTO;
-    GfxRect dot = { R, yc - 7.0f, 14.0f, 14.0f };
-    if (fora) gfx_cor(dot, 0.5f, GFX_TOK_RGB(NV_C_STATUS_RED), a);
-    else if (lento) gfx_cor(dot, 0.5f, GFX_TOK_RGB(NV_C_AMBER), a);
-    else if (l->estado == SENSE_SAUDE_OK) gfx_cor(dot, 0.5f, GFX_TOK_RGB(NV_C_GREEN), a);
-    else gfx_cor(dot, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_5A6476), a);
-    txtC(TXT_PAPEL_BODY_L, l->nome, 255, 255, 255, R + 30.0f, yc - (fora ? 12.0f : 14.0f), fora ? 400.0f : 600.0f, a);
-    if (fora) {
-      char st[96];
-      if (l->quarentena) {
-        time_t fimQ = time(NULL) + (time_t)l->restamS; struct tm tq; char hf[16] = "";
-        if (localtime_r(&fimQ, &tq)) strftime(hf, sizeof hf, "%H:%M", &tq);
-        snprintf(st, sizeof st, i18n("Fora do ar · Isolado até %s"), hf);
-      } else snprintf(st, sizeof st, "%s", i18n("Fora do ar"));
-      txtC(TXT_SENSE_17M, st, TINTA_CORPO, R + 30.0f, yc + 16.0f, 440.0f, a);
-    } else {
-      char ms[32] = "", stL[96];
-      /* o limite e o mesmo de sensesaude_prazo_ref_ms (SENSE.md, Saude) */
-      unsigned pz = sensesaude_prazo_ref_ms ? sensesaude_prazo_ref_ms() : 5000u;
-      const char *st;
-      float sx = R + 30.0f;
-      snprintf(stL, sizeof stL, i18n("Lento · Mais de %u s para responder"), (pz + 999u) / 1000u);
-      st = lento ? stL : l->estado == SENSE_SAUDE_OK ? "OK" : l->estado == SENSE_SAUDE_DESLIGADO ? i18n("Desligado") : i18n("Sem medida");
-      if (l->respostas > 0) {
-        sauMs(l->medianaMs, ms, sizeof ms);
-        if (lento) sx += txtC(TXT_PAPEL_BODY_L, ms, 232, 168, 75, sx, yc + 15.0f, 240.0f, a) + 13.0f;
-        else sx += txtC(TXT_PAPEL_BODY_L, ms, 255, 255, 255, sx, yc + 15.0f, 240.0f, a) + 13.0f;
-      }
-      txtC(TXT_SENSE_17M, st, TINTA_CORPO, sx, yc + 16.0f, 440.0f, a);
-    }
-    gfx_cor((GfxRect){ R, yc + 41.0f, 640.0f, 1.0f }, 0.0f, 1, 1, 1, 0.078f * a);
-  }
+  (void)fimD;
 }
 
 
 static void desenharOverlay(float a) {
-  const SenseBloco *lista = blocoLista();
-  int confirma = S.overlay == OVERLAY_CONFIRMA && lista;
   const float x = SUI_X + SUI_PAD_X, larg = SUI_CONT_W;
-  char pergunta[256];
   const char *titulo = S.overlay == OVERLAY_ERRO ? (S.resp.fala[0] ? S.resp.fala : i18n(SENSE_OVERLAY_ERRO))
                                                  : i18n(SENSE_LISTA_DESFEITA);
-  if (confirma) {
-    snprintf(pergunta, sizeof pergunta, i18n(SENSE_LISTA_PERGUNTA), lista->acaoAlvo[0] ? lista->acaoAlvo : "Sense");
-    titulo = pergunta;
-  }
-  tituloC(TXT_SENSE_40, titulo, x, SUI_Y + 143.0f, larg, a);
+  tituloC(TXT_SENSE_40, titulo, x, SUI_Y + 143.0f - SUI_SOBE, larg, a);
   blocoC(TXT_PAPEL_BODY, S.overlayDescricao, TINTA_APOIO, x, S.overlayCorpoY, larg, SUI_LH_CORPO, a, 3);
-  if (confirma && lista->nTitulos > 0 && S.nTargs > 1) {
-    const SuiTarg *fim = &S.targs[S.nTargs - 1];
-    char n[40], nota[160];
-    float nx = fim->r.x + fim->r.w + 24.0f, nl;
-    for (int i = 0; i < lista->nTitulos; i++)
-      desenharPosterGrade(&lista->titulos[i],
-                          (GfxRect){ x + (float)i * (SUIP_POST_W + SUIP_POST_GAP), S.overlayPostersY, SUIP_POST_W, SUIP_POST_H + SUIP_LABEL_H },
-                          0.0f, a, LEG_RESPOSTA);
-    if (lista->nTitulos == 1) copiarTxtUi(n, sizeof n, i18n("1 título"));
-    else snprintf(n, sizeof n, i18n("%d títulos"), lista->nTitulos);
-    snprintf(nota, sizeof nota, i18n(SENSE_LISTA_NOTA), n);
-    nl = (float)txt_largura(TXT_G18M, nota);
-    if (nl > x + larg - nx) nl = x + larg - nx;
-    txtC(TXT_G18M, nota, TINTA_APOIO, x + larg - nl, fim->r.y + SUIP_PILL_H * 0.5f, nl + 1.0f, a);
-  }
   for (int i = 0; i < S.nTargs; i++) {
     const SuiTarg *t = &S.targs[i];
-    desenharPilhaVidroIco(t->r, t->frase, 0, S.animTarg[i], a, t->tipo == TARG_LISTA_CRIAR, 0, overlayIcone(t->tipo));
+    desenharPilhaVidroIco(t->r, t->frase, 0, S.animTarg[i], a, 0, 0, overlayIcone(t->tipo));
     registrarAlvoRecorte(i, t->r);
   }
 }
@@ -4587,7 +4610,7 @@ static void desenharCenaRepouso(float a) {
   if (S.ouvindo) return;   // unHGa: ilha com veu
   // O7-07 (rfEqe): manchete e quatro cartoes, cada um aceso de leve na cor do
   // proprio icone; foco = papel claro.
-  txtC(TXT_SENSE_42, i18n("Como posso ajudar?"), TINTA_FALA, SUI_X + 46.0f, SUI_Y + 141.0f, 900.0f, a);
+  txtC(TXT_SENSE_42, i18n("Como posso ajudar?"), TINTA_FALA, SUI_X + 46.0f, SUI_Y + 141.0f - SUI_SOBE, 900.0f, a);
   for (int i = 0; i < S.nTargs; i++) {
     static const int COR[4][3] = { { 164, 199, 255 }, { 255, 206, 146 }, { 185, 172, 255 }, { 139, 223, 208 } };
     const SuiTarg *t = &S.targs[i];
@@ -4604,15 +4627,22 @@ static void desenharCenaRepouso(float a) {
 
 /* O1-01 (unHGa): sem palco. A pilula do relogio cresce para a esquerda e vira
  * a propria escuta: marca de 28, "Ouvindo…", fio, hora e avatar, sobre #0B1120
- * com a corrente do Sense na base. A luz nao reage a voz. A borda direita e a
+ * com o fio de luz na base, que sobe com a voz. A borda direita e a
  * do relogio em repouso, entao a hora e o rosto nao saem do lugar. */
+static SenseLuz escutaLuz;
+static Uint32 escutaLuzEm;
 static void desenharEscutaCompacta(float a) {
   int red = ajustes_animacoes_reduzidas(), rel = ajustes_relogio_ligado();
   GfxRect c = ilha_relogio_repouso(), r;
-  const char *rot = i18n("Ouvindo…");
+  const char *rot = S.parcial[0] ? S.parcial : i18n("Ouvindo…");
   char hora[12] = "";
-  float wt = (float)txt_largura(TXT_VOD_20M, rot), wh = 0.0f, w, x, yc, u = red ? 1.0f : a, ct;
+  static float larg; static Uint32 largEm;
+  float wr = (float)txt_largura(TXT_VOD_20M, rot), wt = fminf(wr, 176.0f), wh = 0.0f, w, x, yc, u = red ? 1.0f : a, ct;
   if (rel) { horaBarra(hora, sizeof hora); wh = rel_vaga(rel_hora_w(hora)); }
+  { Uint32 ag = SDL_GetTicks();   /* a fala entra no lugar e a pilula cresce com ela, ate 176 */
+    if (red || !largEm || ag - largEm > 500u) larg = wt;
+    else larg = anim_mola(larg, wt, (float)(ag - largEm) / 1000.0f, NV_MOTION_GLIDE_W);
+    largEm = ag ? ag : 1u; wt = larg; }
   /* 17 ate o fio, 9 ate a vaga da hora; dai em diante, a capsula em repouso */
   w = 50.0f + wt + (rel ? 26.0f + wh + REL_COLA + REL_PAD : 18.0f);
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.54f * a);
@@ -4620,9 +4650,14 @@ static void desenharEscutaCompacta(float a) {
   r.x = c.x + c.w - r.w; yc = r.y + r.h * 0.5f;
   gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 5.0f, 18.0f, corPx(0, 0, 0, 0.25f * a));
   gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_0B1120), a);
-  if (!gfx_sense_material(r, r.h * 0.5f, GFX_SM_FLUIDO, red ? 1.0f : 0.0f, 0, 0, a))
-    gfx_cor((GfxRect){ r.x + 28.0f, r.y + r.h - 9.0f, r.w - 56.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8C73FF), 0.3f * a);
-  gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.16f * a);
+  { Uint32 agora = SDL_GetTicks();   /* a altura do fio segue a voz (MTIq8) */
+    float voz = st_nivel ? anim_clamp(st_nivel(), 0.0f, 1.0f) : 0.0f;
+    if (!escutaLuzEm || agora - escutaLuzEm > 500u) { sense_luz_zera(&escutaLuz); sense_luz_estado(&escutaLuz, SL_OUVINDO, 0.0f); }
+    sense_luz_passo(&escutaLuz, escutaLuzEm ? (float)(agora - escutaLuzEm) / 1000.0f : 0.0f, voz, red);
+    escutaLuzEm = agora ? agora : 1u;
+    if (!sense_luz_desenhar(&escutaLuz, r, r.h * 0.5f, red, a))
+      gfx_cor((GfxRect){ r.x + 28.0f, r.y + r.h - 9.0f, r.w - 56.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_8C73FF), 0.3f * a); }
+  gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.10f * a);
   x = r.x + r.w - w;   /* o conteudo fica ancorado a direita enquanto ela abre */
   if (rel) {
     float xh = x + 50.0f + wt + 26.0f;
@@ -4633,8 +4668,17 @@ static void desenharEscutaCompacta(float a) {
   }
   ct = anim_clamp((u - 0.45f) / 0.55f, 0.0f, 1.0f) * a;
   if (ct < 0.01f) return;
-  marcaSense((GfxRect){ x + 14.0f, yc - 14.0f, 28.0f, 28.0f }, ct);
-  txtC(TXT_VOD_20M, rot, GFX_TOK_BYTES(NV_C_GLASS_FG), x + 50.0f, yc, wt + 4.0f, ct);
+  if (!sense_marca_desenhar(&escutaLuz, (GfxRect){ x + 14.0f, yc - 14.0f, 28.0f, 28.0f }, red, ct)) marcaSense((GfxRect){ x + 14.0f, yc - 14.0f, 28.0f, 28.0f }, ct);
+  { GfxRecorteAnt ant = gfx_recorte_dentro(x + 50.0f, r.y, wt + 2.0f, r.h);
+    TxtLinha l = txt_linha_bruta(TXT_VOD_20M, rot, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    float some = wr > wt + 2.0f ? 1.0f : 0.0f;   /* sobra: ficam as ultimas palavras, com a esquerda esmaecida */
+    if (some <= 0.0f) txt_desenhar_alpha(l, x + 50.0f, yc - (float)l.h * 0.5f, ct);
+    else for (int k = 0; k <= 8; k++) {   /* oito faixas de 5 px, da apagada a cheia */
+      GfxRecorteAnt fx = gfx_recorte_dentro(x + 50.0f + 5.0f * (float)k, r.y, k < 8 ? 5.0f : wt, r.h);
+      txt_desenhar_alpha(l, x + 50.0f + wt - (float)l.w, yc - (float)l.h * 0.5f, ct * (float)(k + 1) / 9.0f);
+      gfx_recorte_voltar(fx);
+    }
+    gfx_recorte_voltar(ant); }
   if (rel) corTok((GfxRect){ x + 67.0f + wt, yc - 10.0f, 1.0f, 20.0f }, 0.0f, NV_C_GLASS_SEG_ON, ct);
 }
 
@@ -4650,11 +4694,11 @@ static void desenharCena(float a) {
     // Titulo do pedido (a fala, quando ja veio no job), os cinco cartazes
     // vazios no lugar exato da resposta e Cancelar pedido, sem icone (nX81D).
     float L = SUI_X + SUI_PAD_X;
-    txtC(TXT_SENSE_TIT, S.resp.fala[0] ? S.resp.fala : i18n(FT_SENSE_OV_PENSANDO), TINTA_FALA, L, SUI_Y + 128.0f, SUI_CONT_W, a);
+    tituloC(TXT_SENSE_40, S.resp.fala[0] ? S.resp.fala : i18n(FT_SENSE_OV_PENSANDO), L, SUI_Y + 131.0f, SUI_CONT_W, a);
     for (int sk = 0; sk < 5; sk++) {
-      const float pos[2] = { 0.0f, 1.0f };
-      const unsigned cor[2] = { corPx(37, 52, 74, a), corPx(23, 32, 50, a) };
-      gfx_degrade((GfxRect){ L + (float)sk * (SUIP_PW + SUIP_PG), SUI_Y + 171.0f, SUIP_PW, SUIP_PH }, 18.0f, 0, 2, pos, cor);
+      GfxRect k = { L + (float)sk * (SUIP_PW + SUIP_PG), SUI_Y + 176.0f, SUIP_PW, SUIP_PH };
+      corTok(k, normR(18.0f, k.h), ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_SEG, a);
+      gfx_anel(k, normR(18.0f, k.h), 1.0f, 1, 1, 1, 0.07f * a);
     }
     for (int i = 0; i < S.nTargs; i++) {
       const SuiTarg *t = &S.targs[i];
@@ -4731,16 +4775,14 @@ static void desenharCena(float a) {
           if (t->tipo != TARG_TITULO || (t->idx >> 4) != b || c >= cols) continue;
           const SenseTitulo *st = &bl->titulos[c];
           GfxRect r = t->r, pr = tres ? (GfxRect){ r.x + 24.0f, r.y + 24.0f, 96.0f, 144.0f } : (GfxRect){ r.x + 24.0f, r.y + 26.0f, 256.0f, 384.0f };
-          float f = S.animTarg[i] > 1.0f ? 1.0f : S.animTarg[i], rn = normR(24.0f, r.h);
+          float f = S.animTarg[i] > 1.0f ? 1.0f : S.animTarg[i], rn = normR(26.0f, r.h);
           float tx = tres ? r.x + 136.0f : r.x + 304.0f, tw = r.x + r.w - 24.0f - tx;
           char meta[64];
           int duas = 0, mins = minutosDe(st);
-          /* UWCYc/nS9qV: coluna neutra; a focada acende no azul do Sense */
-          corTok(r, rn, tokInfoBg(), (1.0f - f) * a);
+          /* UWCYc/nS9qV: coluna neutra; a focada clareia */
+          if (ajustes_vidro()) gfx_cor(r, rn, 1, 1, 1, (0.04f + 0.08f * f) * a);
+          else { corTok(r, rn, NV_C_SOLID_INFO, (1.0f - f) * a); corTok(r, rn, NV_C_SOLID_SEG_ON, f * a); }
           if (f > 0.01f) {
-            const float pos[2] = { 0.0f, 1.0f };
-            const unsigned cor[2] = { corPx(46, 66, 100, f * a), corPx(36, 49, 75, f * a) };
-            gfx_degrade(r, 24.0f, 0, 2, pos, cor);
             if (ajustes_vidro_contorno()) gfx_anel_fora(r, rn, 3.0f, 2.0f, 1, 1, 1, 0.92f * f * a);
           }
           cartaz(st->poster, st->poster[0] ? texturaPosterSense(st, pr.w) : 0, pr, tres ? 12.0f : 18.0f, 4.0f, 0.0f, a);
@@ -4764,7 +4806,7 @@ static void desenharCena(float a) {
             if (tres && ff > 0 && (float)txt_largura(TXT_PAPEL_BODY_L, v) > vw) {
               yl += 12.5f;
               blocoC(TXT_PAPEL_BODY_L, v, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), vx, yv, vw, 25.0f, a, 2);
-            } else if (ff == 0) txtC(TXT_PAPEL_BODY_L_STRONG, v, TINTA_CIANO, vx, yv, vw, a);
+            } else if (ff == 0) txtC(TXT_PAPEL_BODY_L_STRONG, v, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), vx, yv, vw, a);
             else txtC(TXT_PAPEL_BODY_L, v, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), vx, yv, vw, a);
             txtC(TXT_SENSE_17M, k, TINTA_CORPO, tres ? r.x + 24.0f : tx, yl, tres ? 112.0f : tw, a);
             fila++;
@@ -4809,10 +4851,10 @@ static void desenharCena(float a) {
       } else if (t->tipo == TARG_E5_CONCLUIR) {
         int cnt5 = senseacao_escolha5_contagem();
         int pronto5 = (cnt5 == 5);
-        char finBuf[64], dica[96];
+        char finBuf[64];
         /* QktOE/lPgMf: cinco trechos de 10 de altura com a luz do Sense, um por
-           marca; completa, a barra ocupa a largura ate o Concluir. */
-        float bw = pronto5 ? t->r.x - 20.0f - (SUI_X + SUI_PAD_X) : 208.0f, sw = (bw - 4.0f * 6.0f) / 5.0f, yc = t->r.y + 28.0f;
+           marca; a barra ocupa a largura ate o Concluir. */
+        float bw = t->r.x - (pronto5 ? 21.0f : 13.0f) - (SUI_X + SUI_PAD_X), sw = (bw - 4.0f * 6.0f) / 5.0f, yc = t->r.y + 28.0f;
         if (pronto5) snprintf(finBuf, sizeof finBuf, "%s", i18n(FT_SENSE_ESCOLHA5_CONCLUIR));
         else snprintf(finBuf, sizeof finBuf, i18n("Concluir · %d de 5"), cnt5);
         desenharPilhaVidroIco(t->r, finBuf, 0, f, pronto5 || f > 0.05f ? a : a * 0.45f, pronto5, 0, "aj_check");
@@ -4826,15 +4868,7 @@ static void desenharCena(float a) {
           const unsigned cor[3] = { corPx(LUZ[sg][0][0], LUZ[sg][0][1], 255, a), corPx(LUZ[sg][1][0], LUZ[sg][1][1], 255, a),
                                     corPx(LUZ[sg][2][0], LUZ[sg][2][1], 255, a) };
           if (sg < cnt5) gfx_degrade(seg, 5.0f, 1, 3, pos, cor);
-          else gfx_cor(seg, 0.5f, 1, 1, 1, 0.16f * a);
-        }
-        if (!pronto5) {
-          float w;
-          snprintf(dica, sizeof dica, i18n("Escolha mais %d para concluir"), 5 - cnt5);
-          w = (float)txt_largura(TXT_SENSE_17M, dica);
-          { float x = SUI_X + SUI_W - 32.0f - w, mn = t->r.x + t->r.w + 14.0f;
-            if (x < mn) x = mn;
-            txtC(TXT_SENSE_17M, dica, TINTA_CORPO, x, yc, SUI_X + SUI_W - 24.0f - x, a); }
+          else gfx_cor(seg, 0.5f, 1, 1, 1, 0.14f * a);
         }
         registrarAlvoRecorte(i, t->r);
       } else if (t->tipo == TARG_SOFA_COMBINAR) {
@@ -4865,13 +4899,13 @@ static void desenharCena(float a) {
       }
     }
 
-    if (S.temPagLabel) {   /* fE6E9: logo depois das pilulas de pagina */
-      const char *t = i18n("Suas marcas ficam quando você troca de página");
-      float x = S.pagLabelRect.x;
-      float w = SUI_X + SUI_W - 24.0f - x;
-      /* com Anterior e Proxima juntas a frase nao cabe em uma linha */
-      if ((float)txt_largura(TXT_SENSE_17M, t) <= w) txtC(TXT_SENSE_17M, t, TINTA_CORPO, x, S.pagLabelRect.y + 28.0f, w, a);
-      else blocoC(TXT_SENSE_17M, t, TINTA_CORPO, x, S.pagLabelRect.y + 17.0f, w, 22.0f, a, 2);
+    if (S.temPagLabel) {   /* fE6E9: logo depois das pilulas de pagina, o que falta */
+      int falta = 5 - senseacao_escolha5_contagem();
+      char t[96];
+      if (falta <= 0) copiarTxtUi(t, sizeof t, i18n("Suas escolhas ficam salvas"));
+      else if (falta == 1) copiarTxtUi(t, sizeof t, i18n("Falta 1 para concluir"));
+      else snprintf(t, sizeof t, i18n("Faltam %d para concluir"), falta);
+      txtC(TXT_G18M, t, TINTA_APOIO, S.pagLabelRect.x, S.pagLabelRect.y + 28.0f, SUI_X + SUI_W - 24.0f - S.pagLabelRect.x, a);
     }
     { const char *st = mixStatusCorpo(&S.resp.blocos[0]);   /* D8S0lj: sob as pilulas */
       if (st)
@@ -4915,10 +4949,32 @@ void senseui_desenhar(Uint32 agora) {
   float stageH = S.palcoH > 8.0f ? S.palcoH : S.stageH > 8.0f ? S.stageH : 220.0f;
   float stageW = S.palcoW > 1.0f ? S.palcoW : SUI_W;
   GfxRect stage = { 1872.0f - stageW, SUI_Y, stageW, stageH };
+  float conteudoA = 1.0f, campoA = 1.0f;
+  if (formaP < 0.999f && !daDock) {
+    GfxRect il = ilha_relogio_repouso();
+    if (il.w > 1.0f) stage = (GfxRect){ anim_mistura(il.x, stage.x, formaP), anim_mistura(il.y, stage.y, formaP),
+                                        anim_mistura(il.w, stage.w, formaP), anim_mistura(il.h, stage.h, formaP) };
+    stageW = stage.w; stageH = stage.h;
+  }
+  if (!ajustes_animacoes_reduzidas()) {
+    if (S.aberta) { campoA = suaveU((abreT - 0.08f) / 0.16f); conteudoA = suaveU((abreT - 0.13f) / 0.26f); }
+    else if (!daDock) campoA = conteudoA = 1.0f - suaveU(formaT / 0.12f);
+  }
   S.dotDrawCalls = S.ouvindo || S.est == SENSE_EST_PENSANDO;   /* a luz viva e a da barra */
   float troca = palcoTroca, barraA = a;
   if (troca < 1.0f) desenharPalco(palcoDe, a * (1.0f - troca));
-  desenharPalco(stage, a * troca);
+  desenharPalco(stage, (daDock ? a : fminf(1.0f, a * 3.0f)) * troca);
+  if (abreT > 0.14f && abreT < 0.90f && S.aberta) {     /* o fio de luz da borda */
+    static const float FP[4] = { 0.0f, 0.35f, 0.65f, 1.0f };
+    float v = suaveU((abreT - 0.14f) / 0.76f), fa = sinf(3.14159265f * v) * a;
+    const unsigned fc[4] = { corPx(87, 224, 255, 0), corPx(97, 184, 255, fa), corPx(125, 128, 255, fa), corPx(163, 108, 255, 0) };
+    GfxRecorteAnt fr = gfx_recorte_dentro(stage.x + 30.0f, stage.y, stage.w - 60.0f, 2.0f);
+    gfx_degrade((GfxRect){ stage.x - 420.0f + v * (stage.w + 420.0f), stage.y, 420.0f, 2.0f }, 0.0f, 1, 4, FP, fc);
+    gfx_recorte_voltar(fr);
+  }
+  int crescendo = formaP < 0.999f && !daDock;   /* parado, a barra nao passa por recorte nenhum */
+  GfxRecorteAnt tudo;
+  if (crescendo) tudo = gfx_recorte_dentro(stage.x, stage.y, stage.w, stage.h);
 
   // Barra superior: pilula da frase + chrome da direita
   if (troca < 1.0f && fabsf(palcoDe.w - stageW) > 1.0f) {
@@ -4933,7 +4989,8 @@ void senseui_desenhar(Uint32 agora) {
       S = atual;
     }
   }
-  desenharPilhaFrase(barraA, agora);
+  desenharPilhaFrase(barraA * campoA, agora);
+  if (crescendo) gfx_recorte_voltar(tudo);
   // A hora da pilula do app esta 20 px acima desta: uma so aparece depois que a
   // outra some, senao as duas ficavam a meio tom, dobradas.
   desenharChromeDireita(anim_clamp(a * 2.0f - 1.0f, 0.0f, 1.0f));
@@ -4944,14 +5001,16 @@ void senseui_desenhar(Uint32 agora) {
   else
     gfx_recorte(SUI_X + 4.0f, SUI_VIEW_Y - 2.0f, 1.0f, 1.0f);
 
+  if (respT0 < 0.9f && !ajustes_animacoes_reduzidas()) gfx_cascata(14.0f, respT0 - 0.13f, 0.40f, 0.32f);
   // A que sai apaga no lugar e a nova comeca nos ultimos 40 ms dela: nem um quadro
   // de palco vazio, nem duas perguntas legiveis ao mesmo tempo.
   if (cenaSegura > 0.0f) desenharCenaVelha(&cenaAntes, cenaAntesPs, a);
   else {
     float u = anim_clamp(S.cenaT, 0.0f, 1.0f);
     if (cenaSaiA > 0.0f) desenharCenaVelha(&cenaVelha, cenaVelhaPs, a * cenaSaiA);
-    if (cenaSaiA <= 0.0f || u > 0.0f) desenharCena(a * u * u * (3.0f - 2.0f * u));
+    if (cenaSaiA <= 0.0f || u > 0.0f) desenharCena(a * conteudoA * u * u * (3.0f - 2.0f * u));
   }
+  gfx_cascata(0.0f, 0.0f, 0.0f, 1.0f);
   gfx_sem_recorte();
 }
 
@@ -4966,6 +5025,7 @@ int senseui_shot_foco_tipo(void) {
 }
 float senseui_shot_dot_alpha(void) { return S.dotAlpha; }
 float senseui_shot_alpha(void) { return S.alpha; }
+void senseui_shot_parcial(const char *t) { copiarTxtUi(S.parcial, sizeof S.parcial, t); }
 int senseui_shot_wash_passes(void) { return S.washPasses; }
 void senseui_shot_set_ouvindo(int on) { S.ouvindo = on ? 1 : 0; }
 uint64_t senseui_shot_resposta_geracao(void) { return S.resp.geracao; }

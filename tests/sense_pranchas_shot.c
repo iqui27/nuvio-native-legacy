@@ -51,7 +51,7 @@ static struct {
   int sofa, sofaN, sofaSel, sofaBloq;        /* mascara de marcados; indice impedido */
   int tv, tvPag, tvAplicado;
   int mix, mixFixado;
-  int pag, pagTot, janela, saude, avatares, real;
+  int pag, pagTot, janela, saude, saudeSit, avatares, real;
   int ilha; const char *ilhaTxt;             /* estado da pilula do relogio (I1/I2) */
 } E;
 static char ARTE[400];
@@ -138,9 +138,8 @@ GLuint __wrap_avatar_store_textura(int indice) {
 }
 int __wrap_senseacao_saude_linhas(SenseSaudeLinha *o, int max) {
   static const struct { const char *n; int e; unsigned ms; } L[8] = {
-    { "Comet", SENSE_SAUDE_LENTO, 1840 }, { "Torrentio", SENSE_SAUDE_FORA, 0 }, { "OpenSubtitles", SENSE_SAUDE_OK, 210 },
-    { "Trakt", SENSE_SAUDE_OK, 140 }, { "Cinemeta", SENSE_SAUDE_OK, 120 }, { "TMDB", SENSE_SAUDE_OK, 180 },
-    { "Real-Debrid", SENSE_SAUDE_OK, 95 }, { "AIOStreams", SENSE_SAUDE_OK, 160 } };
+    { "Torrentio", SENSE_SAUDE_FORA, 0 }, { "Comet", SENSE_SAUDE_LENTO, 840 }, { "MediaFusion", SENSE_SAUDE_OK, 210 }, { "Orion", SENSE_SAUDE_OK, 320 },
+    { "Jackettio", SENSE_SAUDE_OK, 260 }, { "TorBox", SENSE_SAUDE_OK, 180 }, { "Peerflix", SENSE_SAUDE_OK, 400 }, { "Cinemeta", SENSE_SAUDE_OK, 120 } };
   time_t t = time(NULL); struct tm tm; int falta;
   if (max < 8) return 0;
   localtime_r(&t, &tm);
@@ -151,7 +150,10 @@ int __wrap_senseacao_saude_linhas(SenseSaudeLinha *o, int max) {
     snprintf(o[i].nome, sizeof o[i].nome, "%s", L[i].n);
     snprintf(o[i].chave, sizeof o[i].chave, "k%d", i);
     o[i].origem = SENSE_SAUDE_ADDON; o[i].estado = L[i].e; o[i].medianaMs = L[i].ms; o[i].respostas = L[i].ms ? 3 : 0;
-    if (i == 1) { o[i].quarentena = 1; o[i].restamS = (unsigned)falta; }
+    if (E.saudeSit == 3) { o[i].estado = SENSE_SAUDE_OK; o[i].respostas = 3; o[i].medianaMs = i == 0 ? 340 : i == 1 ? 290 : L[i].ms; continue; }   /* D8-10 */
+    if (i == 0) { o[i].quarentena = 1; o[i].restamS = (unsigned)falta; }
+    if (E.saudeSit) o[i].estado = E.saudeSit == 1 ? SENSE_SAUDE_OFFLINE : SENSE_SAUDE_SEM_MEDIDA;   /* D8-19, D8-20 */
+    if (E.saudeSit == 2) { o[i].respostas = 0; o[i].medianaMs = 0; o[i].quarentena = 0; }
   }
   return 8;
 }
@@ -468,7 +470,7 @@ int main(int argc, char **argv) {
       FALA("O vídeo não iniciou"); fato("Sem leitura", "A fonte respondeu, mas o vídeo não começou. Ainda não há dados de buffer.");
       fato("Conexão da TV", "38 Mb/s de velocidade\n42 ms de latência"); fato("Resposta da fonte", "Respondeu em 0,4 s."); fato("Reprodução", "Parou antes do primeiro quadro.");
     } else if (v == 1) {
-      FALA("3 pausas em 30 segundos"); fato("EV_BUFFER 36", "");
+      FALA("O vídeo parou 3 vezes em 30 segundos"); fato("EV_BUFFER 36", "");
       fato("Conexão da TV", "TV conectada. Velocidade e latência indisponíveis."); fato("Resposta da fonte", "A fonte respondeu. A TV informa apenas o nível do buffer."); fato("Reprodução", "Buffer baixo. Tente outra fonte para evitar pausas.");
       fato("chart:999-962-269-962-2699662-226622", ""); fato("pauses:7,15,23", "");
     } else {
@@ -495,6 +497,8 @@ int main(int argc, char **argv) {
     nova(0); senseacao_shot_definir_estado(SENSE_EST_LIVRE, NULL); senseui_shot_limpar_frase(); senseui_shot_hora("20:14"); senseui_shot_inicial("M");
     senseui_fechar(); passo(80); perfilUm("Marina");
     senseui_abrir_dock(); senseui_shot_set_ouvindo(1); passo(100); senseui_shot_set_ouvindo(1); passo(2); salvar("O1-01");
+    { extern void senseui_shot_parcial(const char *t);
+      senseui_shot_parcial("um filme curto"); passo(10); salvar("O1-01-parcial"); senseui_shot_parcial("um filme curto para ver com a família hoje"); passo(10); salvar("O1-01-longa"); }
     senseui_shot_set_ouvindo(0); senseui_fechar(); passo(80); perfis_teste_definir(NOMES, NULL, 8, 1);
   }
   // ---- I1/I2: a pilula do relogio com o Sense
@@ -532,7 +536,7 @@ int main(int argc, char **argv) {
     R.geracao = ++GEN; senseacao_shot_definir_estado(SENSE_EST_ERRO, &R); senseui_shot_definir_frase("algo curto para hoje");
     if (!senseui_aberto()) senseui_abrir(0);
     passo(120); salvar("ESTADO-ERRO");
-    for (int v = 0; v < 3; v++) {   /* lista com seis, lista com um, lista desfeita */
+    for (int v = 2; v < 3; v++) {   /* lista desfeita (a criacao nao pergunta mais) */
       static const char *const NM[6] = { "Oppenheimer", "Interestelar", "Batman", "Noites Brutais", "Não! Não Olhe!", "The Bear" };
       static const char *const AN[6] = { "2023", "2014", "2022", "2022", "2022", "2022" };
       nova(0); B->tipo = SENSE_B_ACAO; B->acaoTipo = SENSE_AC_CRIAR_LISTA; snprintf(B->acaoAlvo, sizeof B->acaoAlvo, "Noite de cinema");
@@ -545,8 +549,15 @@ int main(int argc, char **argv) {
 
   // ---- D8
   for (int v = 0; v < 2; v++) {
-    nova(0); snprintf(R.intencao, 32, "saude"); B->tipo = SENSE_B_TEXTO; E.avatares = 1; E.pagTot = 2; E.pag = v;
-    foto(v ? "D8-10" : "D8-09", "Como está minha TV?", "21:14", v ? T_ANT : T_PROX, -1);
+    nova(0); snprintf(R.intencao, 32, "saude"); B->tipo = SENSE_B_TEXTO; E.avatares = 1; E.saudeSit = v ? 3 : 0;
+    foto(v ? "D8-10" : "D8-09", "Como está minha TV?", "21:14", 0, -1);
+    E.saudeSit = 0;
+  }
+
+  for (int v = 1; v <= 2; v++) {
+    nova(0); snprintf(R.intencao, 32, "saude"); B->tipo = SENSE_B_TEXTO; E.avatares = 1; E.saudeSit = v;
+    foto(v == 1 ? "D8-19" : "D8-20", "Como está minha TV?", "21:14", 0, -1);
+    E.saudeSit = 0;
   }
 
   // ---- movimento: o palco muda de tamanho e de conteudo entre as cenas
@@ -568,7 +579,7 @@ int main(int argc, char **argv) {
         else if (!strncmp(q, "tv", 2)) { B->tipo = SENSE_B_TV; CAB("Avaliação da TV"); E.tv = 1; E.pagTot = 2; E.tvAplicado = q[2] != 0; CORPO(q[2] ? "Concluído" : ""); }
         else if (!strcmp(q, "mix")) { B->tipo = SENSE_B_MIX; CAB("Mix de comédia · 8 títulos"); E.mix = 1; for (int i = 0; i < 6; i++) tit(B, "Ltnmh", i, "Título", "2019 · 100 min"); }
         else if (!strcmp(q, "guiada")) { B->tipo = SENSE_B_PERGUNTA; CAB("Quanto tempo você tem?"); snprintf(B->acaoValor, 64, "2,3"); snprintf(B->acaoAlvo, 64, "escolha guiada|tempo"); fato("1 h", ""); fato("2 h", ""); }
-        else if (!strcmp(q, "diag")) { B->tipo = SENSE_B_DIAG; FALA("3 pausas em 30 segundos"); CAB(R.fala); fato("EV_BUFFER 36", ""); fato("Conexão da TV", "TV conectada."); fato("Resposta da fonte", "Respondeu."); fato("Reprodução", "Buffer baixo."); fato("chart:999-962-269-962-2699662-226622", ""); fato("pauses:7,15,23", ""); }
+        else if (!strcmp(q, "diag")) { B->tipo = SENSE_B_DIAG; FALA("O vídeo parou 3 vezes em 30 segundos"); CAB(R.fala); fato("EV_BUFFER 36", ""); fato("Conexão da TV", "TV conectada."); fato("Resposta da fonte", "Respondeu."); fato("Reprodução", "Buffer baixo."); fato("chart:999-962-269-962-2699662-226622", ""); fato("pauses:7,15,23", ""); }
         else { snprintf(R.intencao, 32, "saude"); B->tipo = SENSE_B_TEXTO; E.avatares = 1; E.pagTot = 2; E.pag = q[5] != 0; }
         R.geracao = ++GEN; senseacao_shot_definir_estado(SENSE_EST_PRONTO, &R); senseui_shot_definir_frase("pedido");
       }
@@ -580,6 +591,17 @@ int main(int argc, char **argv) {
         quadro(); senseui_desenhar(REL); { char p[900]; snprintf(p, sizeof p, "%s/%s.png", SAIDA, n); fluxo00_shot_png(Q, p); }
       }
       passo(90);
+    }
+    /* a resposta nasce da pilula (480 ms) e volta a ela (240) */
+    senseui_fechar(); passo(60);
+    nova(0); B->tipo = SENSE_B_COMPARAR; FALA("A Chegada é mais cerebral."); tit(B, "UWCYc", 0, "A Chegada", "116 min"); tit(B, "UWCYc", 1, "Vidas Passadas", "106 min"); fato("Nota", "8,1"); fato("Nota", "7,8"); sug("Abrir no Comparar");
+    R.geracao = ++GEN; senseacao_shot_definir_estado(SENSE_EST_PRONTO, &R); senseui_abrir(0); senseui_shot_set_ouvindo(0); senseacao_shot_definir_estado(SENSE_EST_PRONTO, &R); senseui_shot_definir_frase("pedido");
+    for (int i = 0; i < 16; i++) {
+      char p[900];
+      if (i == 12) senseui_fechar();
+      passo(i < 12 ? 4 : 3);
+      for (int w = 0; w < 6; w++) { quadro(); senseui_desenhar(REL); tex_bombear(8); SDL_Delay(3); }
+      quadro(); senseui_desenhar(REL); snprintf(p, sizeof p, "%s/motion-30-abre-%02d.png", SAIDA, i); fluxo00_shot_png(Q, p);
     }
     /* o trilho do sofa desliza ate o oitavo perfil */
     nova(0); B->tipo = SENSE_B_SOFA; CAB("Quem está no sofá?"); E.sofa = 1; E.avatares = 1; E.sofaN = 8; E.sofaSel = 2;

@@ -855,7 +855,7 @@ static void testar_cenas_do_palco(void) {
   rodarPlayer(20, 0);
   for (int p = 0; p < 3; p++) { mockPl.vs.bufferPct = 4; rodarPlayer(1, 300); mockPl.vs.bufferPct = 36; rodarPlayer(4, 0); }
   assert(senseacao_pedir("Por que o vídeo está travando?") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
-  assert(!strcmp(r.fala, "3 pausas em 30 segundos") && !strcmp(b->fatos[0][0], "EV_BUFFER 36"));
+  assert(!strcmp(r.fala, "O vídeo parou 3 vezes em 30 segundos") && !strcmp(b->fatos[0][0], "EV_BUFFER 36"));
   { const char *g = fatoDe(b, "chart:"); int v = 0;
     assert(g && strlen(g) == 6 + 30);
     for (; *g; g++) v += *g == '-';

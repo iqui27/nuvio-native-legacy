@@ -789,9 +789,12 @@ static void assertGeometriaSenseUi(const char *ctx) {
     }
     if (i == 0) {
       /* O primeiro alvo é a entrada fixa, inteiramente acima do viewport. */
-      assert(fabsf(a->x - (sx0 + 32.0f)) < 0.5f &&
-             (fabsf(a->y - (sy0 + 12.0f)) < 0.5f || fabsf(a->y - (sy0 + 24.0f)) < 0.5f));
-      assert(fabsf(a->h - 56.0f) < 0.5f && a->y + a->h < senseTopoViewport);
+      if (!((fabsf(a->x - (sx0 + 46.0f)) < 0.5f || fabsf(a->x - (sx0 + 56.0f)) < 0.5f ||
+             fabsf(a->x - (sx0 + 32.0f)) < 0.5f) && fabsf(a->y - (sy0 + 16.0f)) < 0.5f &&
+            fabsf(a->h - 48.0f) < 0.5f && a->y + a->h < senseTopoViewport)) {
+        fprintf(stderr, "barra do pedido fora do lugar [%s]: %.1f,%.1f %.1fx%.1f\n", ctx, a->x - sx0, a->y - sy0, a->w, a->h);
+        assert(0);
+      }
       assert(g_pt.recortes[i].w == 0.0f && g_pt.recortes[i].h == 0.0f);
     } else {
       const GfxRect *r = &g_pt.recortes[i];
@@ -988,7 +991,7 @@ static void testarSenseUiFluxos(void) {
 
   /* Trocar para chip 2 (Series) clicando no chip 2 */
   int chipsMix[4], nChipsMix = 0;
-  for (int i = 0; i < g_pt.nAlvos && nChipsMix < 4; i++) {
+  for (int i = 1; i < g_pt.nAlvos && nChipsMix < 4; i++) {   /* o 0 e a barra do pedido, tambem de 48 */
     if (fabs(g_pt.alvos[i].h - 48.0f) < 1.0f)
       chipsMix[nChipsMix++] = i;
   }

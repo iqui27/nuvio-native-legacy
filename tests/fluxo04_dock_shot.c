@@ -541,7 +541,7 @@ static void simples3(int f) {
 static void palco(int fmt, int n) {
   spainel_shot_simples(0);
   abrir(SP_ABA_SENSE, 0);
-  senseChip = senseChipCol = SPSENSE_CH_AGORA;
+  senseChip = SPSENSE_CH_AGORA; senseChipCol = 1;
   senseFmt = fmt; senseCartasN = n; senseContCol = 0; foco = 3;
 }
 static void saude(int hdr) { struct tm t = { .tm_year = 126, .tm_mon = 11, .tm_mday = 16, .tm_hour = 21, .tm_min = 4 }; C.saude = hdr; senseAvN = -1; HORA = mktime(&t); }
@@ -549,7 +549,7 @@ static void c11(void) { struct tm t = { .tm_year = 126, .tm_mon = 11, .tm_mday =
 static void c12(void) { palco(SFMT_DUPLA, 2); senseCartas[0] = carta("Vidas Passadas", "1 h 46 min \xc2\xb7 Romance", "", NULL, "past-lives-poster.jpg", "Um reencontro", 106, 0, 0); senseCartas[1] = carta("Tudo em Todo o Lugar ao Mesmo Tempo", "2 h 19 min \xc2\xb7 Aventura", "", NULL, "tudo-poster.jpg", "Outra chance", 139, 0, 0); foco = 0; }
 static void c13(void) { C.jan = 2100; palco(SFMT_RETOMAR, 2); senseCartas[0] = carta("Ruptura", "T2 E4   \xc2\xb7   22 min restantes", "", "severance-hero.jpg", NULL, "", 0, 1, 71); senseCartas[1] = carta("Andor", "T2 E3   \xc2\xb7   31 min restantes", "", "andor-hero.jpg", NULL, "", 0, 1, 42); foco = 0; }
 static void c14(void) { palco(SFMT_CLIMAS, 3); senseCartas[0] = carta("Blade Runner 2049", "", "", NULL, "blade-poster.jpg", "Viajar", 0, 0, 0); senseCartas[1] = carta("Batman", "", "", NULL, "batman-poster.jpg", "Investigar", 0, 0, 0); senseCartas[2] = carta("Não! Não Olhe!", "", "", NULL, "nope-poster.jpg", "Se arrepiar", 0, 0, 0); foco = 0; }
-static void c15(void) { struct tm t = { .tm_year = 126, .tm_mon = 11, .tm_mday = 14, .tm_hour = 22, .tm_min = 26 }; palco(SFMT_DESTAQUE, 1); HORA = mktime(&t); senseChip = senseChipCol = SPSENSE_CH_CURTO; senseCartas[0] = carta("Avatar: A Lenda de Aang", "2005 \xc2\xb7 Série \xc2\xb7 24 min por episódio", "Aang precisa dominar os quatro elementos para restaurar o equilíbrio.", "avatar-hero.jpg", NULL, "", 24, 1, 0); senseContCol = 1; foco = 2; }
+static void c15(void) { struct tm t = { .tm_year = 126, .tm_mon = 11, .tm_mday = 14, .tm_hour = 22, .tm_min = 26 }; palco(SFMT_DESTAQUE, 1); HORA = mktime(&t); senseChip = SPSENSE_CH_CURTO; senseChipCol = 2; senseCartas[0] = carta("Avatar: A Lenda de Aang", "2005 \xc2\xb7 Série \xc2\xb7 24 min por episódio", "Aang precisa dominar os quatro elementos para restaurar o equilíbrio.", "avatar-hero.jpg", NULL, "", 24, 1, 0); senseContCol = 1; foco = 2; }
 // O1-02 a O1-07: a resposta entra pelo motor (o mesmo caminho da TV) e a Dock
 // decide o estado. A carta usa os dados da prancha.
 extern void senseacao_shot_definir_estado(SenseEstado estado, const SenseResposta *resp);
@@ -581,6 +581,23 @@ static SenseResposta *respLista(int desfeita) {
   r->blocos[0].acaoTipo = SENSE_AC_CRIAR_LISTA; r->blocos[0].acaoExecutada = 1; r->blocos[0].acaoDesfeita = desfeita;
   r->temUndo = 1; r->undoDisponivel = !desfeita;
   snprintf(r->blocos[0].acaoAlvo, sizeof r->blocos[0].acaoAlvo, "Para ver");
+  return r;
+}
+// O8: cinco titulos gravados numa categoria nova.
+static SenseResposta *respVarios(void) {
+  static const int K[5] = { 0, 2, 4, 5, 3 };
+  SenseResposta *r = respSint("criar_lista", SENSE_B_ACAO, 5);
+  int id;
+  r->blocos[0].acaoTipo = SENSE_AC_CRIAR_LISTA; r->blocos[0].acaoExecutada = 1;
+  r->temUndo = r->undoDisponivel = 1;
+  snprintf(r->blocos[0].acaoAlvo, sizeof r->blocos[0].acaoAlvo, "Ficção científica");
+  id = sorg_criar_categoria("Ficção científica");
+  for (int i = 0; i < 5; i++) {
+    snprintf(r->blocos[0].titulos[i].imdb, sizeof r->blocos[0].titulos[i].imdb, "%s", TIT[K[i]].id);
+    snprintf(r->blocos[0].titulos[i].titulo, sizeof r->blocos[0].titulos[i].titulo, "%s", TIT[K[i]].tit);
+    snprintf(r->blocos[0].titulos[i].poster, sizeof r->blocos[0].titulos[i].poster, "%s", posterDe(TIT[K[i]].base));
+    sorg_mover(TIT[K[i]].id, id);
+  }
   return r;
 }
 static SenseResposta *respVazia(void) {
@@ -621,7 +638,7 @@ static void cenas(int argc, char **argv) {
   CENA("zVlMY") { padrao(); C.local = 1; simples3(0); foto("zVlMY"); }
   CENA("vzlyD") { padrao(); C.cal = 1; senseCalAdiadoPerfil = -1; simples3(1); foto("vzlyD"); senseCalAdiadoPerfil = perfis_ativo(); }
   CENA("d6AEN") { padrao(); saude(1); simples3(1); foto("d6AEN"); }
-  CENA("G82tr") { padrao(); saude(2); simples3(0); senseSelecionarChip(SPSENSE_CH_SAUDE); foco = 1; senseSaudeCol = 0; foto("G82tr"); teclas(SDLK_DOWN, 4); foto("x9v8Q"); senseSelecionarChip(SPSENSE_CH_AGORA); }
+  CENA("G82tr") { padrao(); saude(2); simples3(0); senseSelecionarChip(SPSENSE_CH_SAUDE); foco = senseSaudeAcoesRow; senseSaudeCol = 0; foto("G82tr"); teclas(SDLK_DOWN, 4); foto("x9v8Q"); senseSelecionarChip(SPSENSE_CH_AGORA); }
   CENA("VkLgt") { padrao(); snprintf(senseFrase, sizeof senseFrase, "algo curto para hoje"); simples3(0); foto("VkLgt"); }
   CENA("G175v") { padrao(); snprintf(senseFrase, sizeof senseFrase, "algo curto para hoje"); simples3(0); senseFraseVoltou = 1; foto("G175v"); }
   CENA("MCmkG") { padrao(); c11(); foto("MCmkG"); material(1, 0); foto("tmgcn"); material(0, 0); tecla(SDLK_RIGHT); foto("Nfd8f"); }
@@ -635,6 +652,11 @@ static void cenas(int argc, char **argv) {
   CENA("RTtYK") { padrao(); c17(SENSE_EST_PRONTO, respSint("buscar", SENSE_B_TITULOS, 2)); assert(respEst == RESP_PRONTO); foto("RTtYK"); teclas(SDLK_RIGHT, 2); foto("x-RTtYK-outra"); teclas(SDLK_LEFT, 1); tecla(SDLK_RETURN); foto("x-RTtYK-motivo"); tecla(SDLK_ESCAPE); assert(respEst && !respWhy); tecla(SDLK_UP); foto("x-RTtYK-filtro"); }
   CENA("b4bJ5z") { padrao(); c17(SENSE_EST_PRONTO, respLista(0)); assert(respEst == RESP_FEITO); foto("b4bJ5z"); material(1, 0); foto("x-b4bJ5z-vidro"); material(0, 0); }
   CENA("ZtwJg") { padrao(); c17(SENSE_EST_PRONTO, respLista(1)); assert(respEst == RESP_DESFEITO); foto("ZtwJg"); }
+  CENA("PhI8l") { padrao(); c17(SENSE_EST_PRONTO, respVarios()); assert(respEst == RESP_LISTA); { int q = 0; assert(respListaCat(&q) > 0 && q == 5); } foto("PhI8l");
+    respT = SDL_GetTicks(); tira("mov-lista");
+    tecla(SDLK_RETURN); assert(aba == SP_ABA_SALVOS && listaNovaCat && sorg_grupo() == SORG_GRUPO_CATEGORIA && !strcmp(linhas[foco].id, TIT[0].id)); foto("DyGMm");
+    trocarAba(SP_ABA_SENSE); assert(!listaNovaCat && sorg_grupo() == SORG_GRUPO_NENHUM); }
+  CENA("D2wZd") { padrao(); c17(SENSE_EST_PRONTO, respVarios()); senseRespMudar(RESP_LISTA_FALHA); foto("D2wZd"); senseRespMudar(RESP_LISTA_DESFEITA); foto("x-lista-desfeita"); }
   CENA("xC9fh") { padrao(); c17(SENSE_EST_ERRO, respSint("prazo_servidor", SENSE_B_TEXTO, 0)); assert(respEst == RESP_ERRO); foto("xC9fh"); }
   CENA("lSR68") { padrao(); c17(SENSE_EST_PRONTO, respVazia()); assert(respEst == RESP_VAZIO); foto("lSR68"); }
   CENA("ejLNw") { padrao(); c15(); senseFrase[0] = 0; snprintf(senseCartas[0].arte, sizeof senseCartas[0].arte, "%s", arte("avatar-serie.jpg")); snprintf(senseCartas[0].sinopse, sizeof senseCartas[0].sinopse, "Aang precisa dominar os quatro elementos para restaurar o equilíbrio entre as nações."); spainel_sense_voltou_perguntas(respSint("escolha_guiada", SENSE_B_TITULOS, 1)); assert(respEst == RESP_RETORNO); respCarta = senseCartas[0]; foto("ejLNw"); teclas(SDLK_DOWN, 2); foto("x-ejLNw-assistir"); }
@@ -686,6 +708,15 @@ static void cenas(int argc, char **argv) {
   CENA("h0Mdxf") { padrao(); avisos_shot_semear(2); abrir(SP_ABA_AVISOS, 0); tecla(SDLK_RIGHT); tecla(SDLK_RETURN); tecla(SDLK_RIGHT); foto("h0Mdxf"); }
   CENA("iPrQm") { padrao(); avisos_shot_semear(2); abrir(SP_ABA_AVISOS, 4); tecla(SDLK_RETURN); foto("iPrQm"); material(1, 0); foto("x-iPrQm-vidro"); material(0, 0); tecla(SDLK_ESCAPE); }
   CENA("yesP5") { padrao(); avisos_shot_semear(3); abrir(SP_ABA_AVISOS, 0); tecla(SDLK_MENU); foto("yesP5"); tecla(SDLK_ESCAPE); assentar(60); }
+  // Aba sem linha e sem barra: o foco nas abas nao tem para onde voltar, entao Voltar fecha a Dock.
+  // Com avisos, o primeiro Voltar devolve o foco a lista e so o segundo fecha.
+  CENA("voltar-abas") {
+    padrao(); avisos_shot_semear(0); abrir(SP_ABA_AVISOS, 0); foco = SP_FOCO_ABAS; faixaExpandida = 1;
+    assert(nVisiveis() == 0 && !temBarra()); tecla(SDLK_ESCAPE); assert(!spainel_aberto()); assentar(60);
+    padrao(); avisos_shot_semear(2); abrir(SP_ABA_AVISOS, 0); foco = SP_FOCO_ABAS; faixaExpandida = 1;
+    tecla(SDLK_ESCAPE); assert(spainel_aberto() && foco == 0); tecla(SDLK_ESCAPE); assert(!spainel_aberto()); assentar(60);
+    puts("voltar-abas ok");
+  }
   // Agenda
   CENA("YLor7") { padrao(); abrir(SP_ABA_AGENDA, 0); foto("YLor7"); material(1, 0); foto("rIQOP"); material(0, 0); }
   CENA("BVFzv") { padrao(); agCena(1); abrir(SP_ABA_AGENDA, 0); foto("BVFzv"); }

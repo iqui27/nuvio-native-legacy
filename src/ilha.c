@@ -22,6 +22,7 @@
 #include "ponteiro.h"
 #include "tex_cache.h"
 #include "gfx.h"
+#include "senseluz.h"
 #include "layout.h"
 #include "nv_tokens.h"
 #include "menu.h"
@@ -1817,6 +1818,7 @@ static TxtLinha senseLin;
 #define SENSE_TXT_CAPS 44.0f
 #define SENSE_CAPS_H   36.0f
 #define SENSE_CAPS_PAD 14.0f
+static SenseLuz senseLuz;
 static TxtLinha senseCaps;     /* rotulo da capsula do estado */
 static float sensePreW;        /* largura do trecho antes da hora, medida por ultimo */
 static float senseCapsula(float x, float yc, float a) {
@@ -1833,11 +1835,18 @@ static void senseFio(float x, float yc, float a) {
                            GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
 }
 static void senseFeito(float x, float yc, float a) {
-  float pos[2] = { 0.0f, 1.0f };
+  /* o simbolo fecha em disco em 420 ms e o certo se desenha de 160 a 500 */
+  float pos[2] = { 0.0f, 1.0f }, t = ajustes_animacoes_reduzidas() ? 9.0f : senseLuz.t;
+  float k = t >= 0.42f ? 1.0f : 1.0f - expf(-9.0f * t) * cosf(14.0f * t), d = SENSE_DISCO * k, m = x + SENSE_DISCO * 0.5f;
+  float risco = anim_clamp((t - 0.16f) / 0.34f, 0.0f, 1.0f);
   unsigned al = (unsigned)(255.0f * (a > 1.0f ? 1.0f : a));
   unsigned cor[2] = { 0x12F2FF00u | al, 0x3DDC8400u | al };
-  gfx_degrade((GfxRect){ x, yc - SENSE_DISCO * 0.5f, SENSE_DISCO, SENSE_DISCO }, SENSE_DISCO * 0.5f, 1, 2, pos, cor);
-  gfx_icone((GfxRect){ x + 8.0f, yc - 12.0f, 24.0f, 24.0f }, "aj_check", GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
+  if (d > 1.0f) gfx_degrade((GfxRect){ m - d * 0.5f, yc - d * 0.5f, d, d }, d * 0.5f, 1, 2, pos, cor);
+  if (risco > 0.0f) {
+    GfxRecorteAnt ant = gfx_recorte_dentro(x + 8.0f, yc - 12.0f, 24.0f * risco, 24.0f);
+    gfx_icone((GfxRect){ x + 8.0f, yc - 12.0f, 24.0f, 24.0f }, "aj_check", GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
+    gfx_recorte_voltar(ant);
+  }
   x += SENSE_DISCO + SENSE_VAO;
   txt_desenhar_alpha(senseLin, x, yc - (float)senseLin.h * 0.5f, a);
   x += (float)senseLin.w + SENSE_TXT_CAPS;
@@ -1855,34 +1864,31 @@ static float sensePrefixoW(void) {
   senseCaps = txt_linha(TXT_PA_KBD, senseEst == 5 ? i18n("Desfazer") : "OK", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   return sensePreW = w + SENSE_TXT_CAPS + SENSE_CAPS_PAD * 2.0f + (float)senseCaps.w + fio;
 }
-// O1 relogio: o glifo entra em 240 ms a cada troca de estado e o Pronto da
-// um pulso unico de 400 ms. Reduzido: direto, sem pulso.
-static int senseEstAnt;
-static Uint32 senseEstT;
-static void senseGlifo(float x, float yc, float a) {
+// A LUZ E O SIMBOLO (senseluz.h): cada estado e um conjunto de medidas e a luz
+// caminha de um para o outro. Reduzido: parada, com troca de 120 ms.
+static Uint32 senseLuzEm;
+// Um passo por quadro desenhado: o estado do pedido vira o estado da luz.
+static void senseLuzAndar(void) {
+  static const SenseLuzEstado MAPA[6] = { SL_REPOUSO, SL_PENSANDO, SL_PRONTO, SL_ERRO, SL_OUVINDO, SL_FEITO };
   Uint32 agora = SDL_GetTicks();
-  float u, s = 1.0f;
+  SenseLuzEstado e = MAPA[senseEst >= 0 && senseEst < 6 ? senseEst : 0];
+  if (!senseLuzEm || agora - senseLuzEm > 1000u) sense_luz_zera(&senseLuz);   /* voltou a aparecer */
+  if (e != senseLuz.estado) sense_luz_estado(&senseLuz, e, 0.0f);
+  sense_luz_passo(&senseLuz, senseLuzEm ? (float)(agora - senseLuzEm) / 1000.0f : 0.0f, 0.0f, ajustes_animacoes_reduzidas());
+  senseLuzEm = agora ? agora : 1u;
+}
+static void senseGlifo(float x, float yc, float a) {
   int red = ajustes_animacoes_reduzidas();
-  if (senseEst != senseEstAnt) { senseEstAnt = senseEst; senseEstT = agora; }
-  u = red ? 1.0f : (float)(agora - senseEstT) / 240.0f;
-  if (u > 1.0f) u = 1.0f;
-  if (!red && senseEst == 2 && agora - senseEstT < 400u) {
-    float p = (float)(agora - senseEstT) / 400.0f;
-    s = 1.0f + 0.14f * sinf(p * 3.14159265f);
-  }
-  a *= u * u * (3.0f - 2.0f * u);
-  /* I1 (IDRAT/U6h8j): a marca do Sense (sense-o1-mark-v1), disco em
-     degrade azul -> gelo com a estrela de 4 pontas vazada, caixa de 32;
-     sem shader, o disco e a faisca */
-  { float d = SENSE_MARCA * s, o = (d - SENSE_MARCA) * 0.5f;
-    GfxRect m = { x - o, yc - d * 0.5f, d, d };
-    if (!gfx_sense_fluxo(m, 0.0f, 0.0f, 5, a)) {
-      gfx_cor(m, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_5C80F2), a);
-      gfx_icone((GfxRect){ x + 16.0f - 10.0f * s, yc - 10.0f * s, 20.0f * s, 20.0f * s }, "aj_sparkle", 1, 1, 1, a);
-    } }
+  float u = red ? 1.0f : fminf(1.0f, senseLuz.t / 0.24f);
+  GfxRect m = { x, yc - SENSE_MARCA * 0.5f, SENSE_MARCA, SENSE_MARCA };
+  /* o simbolo so entra uma vez; de Pensando para Pronto ele fica */
+  if (senseLuz.veio == SL_REPOUSO) a *= u * u * (3.0f - 2.0f * u);
+  if (sense_marca_desenhar(&senseLuz, m, red, a)) return;
+  gfx_cor(m, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_5C80F2), a);
+  gfx_icone((GfxRect){ x + 6.0f, yc - 10.0f, 20.0f, 20.0f }, "aj_sparkle", 1, 1, 1, a);
 }
 static void sensePrefixo(float x, float yc, float a) {
-  if (!senseEst) { senseEstAnt = 0; return; }
+  if (!senseEst) return;
   if (senseEst == 5) { senseFeito(x, yc, a); return; }
   if (senseEst == 4) { senseGlifo(x, yc, a); return; }   /* relogio desligado: so o glifo */
   if (senseEst == 3) {
@@ -2024,6 +2030,10 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
     desempenho_corpo_tam(dsMostra, &bw, &bh);
     if (bh > 0.0f) yc = r.y + pilH() * 0.5f;
     x = dsMostra == DS_GRANDE ? r.x + 28.0f : r.x + (r.w - cw - dw) * 0.5f;
+    // A direita da TV a pilula cresce so para a esquerda: a hora e o rosto ficam
+    // parados enquanto o trecho do Sense aparece ou some.
+    if (layout_tv_ativo() && dsMostra == DS_DESLIGADO && r.x + r.w > NV_TELA_W * 0.75f)
+      x = r.x + r.w - (PAD_E + PAD_D) * 0.5f - cw;
     { float pw = sensePreW;   /* o mesmo que larguraConteudo acabou de medir */
       if (!relogioQuer && senseEst) {
         if (senseEst == 4) sensePrefixo(r.x + (r.w - 32.0f) * 0.5f, yc, a);
@@ -4342,31 +4352,17 @@ static void ilha_desenharCorpo_(Uint32 agora) {
        conteudo, para nao sobrar borda escura nas laterais. */
     /* I1-07 (YrPpl): o Feito fica na ilha padrao com a luz do glifo — verde
        $green 16,5 % e azul $sense-blue 12,1 % saindo da ponta esquerda. */
-    /* Atualizacao 15/12 §2: a luz da ilha vem dos materiais compartilhados.
-       Pensando (1) = fluido, phase 0, still so no reduzido. Pronto (2),
-       Erro (3) e Feito (5) = ilha-luz variant 0, state 1/3/2, still=1. As
-       luzes feitas a mao do Feito (gfx_luz_canto) sairam. Sem shader: o
-       degrade antigo parado, discreto. */
+    /* 23/12 (MTIq8): um fio de luz para todos os estados, no lugar do fluido e
+       da ilha-luz. Sem shader: so o corpo escuro com o fio de borda. */
     if (mostra == M_RELOGIO && modalT <= 0.0f && corpoT <= 0.0f && senseEst && senseEst != 4) {
       int red = ajustes_animacoes_reduzidas();
       float aS = camadaA * conteudoA * aPil;
       float rpx = raio <= 0.5f ? raio * R.h : raio;
-      int ok;
-      /* o corpo escuro vale para os quatro estados: a luz so pinta a ponta */
+      /* o corpo escuro vale para todos os estados: a luz so pinta a base */
       gfx_cor(R, raio, GFX_TOK_RGB(NV_C_HOME21_C_0A101F), (GFX_HEXBYTE_F(0xEE)) * aS);
-      if (senseEst == 1) {
-        ok = gfx_sense_material(R, rpx, GFX_SM_FLUIDO, red ? 1.0f : 0.0f, 0, 0, aS);
-      } else {
-        float est = senseEst == 2 ? 1.0f : senseEst == 5 ? 2.0f : 3.0f;
-        ok = gfx_sense_material(R, rpx, GFX_SM_ILHA, 1.0f, est, 0, aS);
-      }
-      if (!ok) {
-        float pos[3] = { 0.0f, 0.5f, 1.0f };
-        unsigned al = (unsigned)(0xF2 * (aS > 1.0f ? 1.0f : aS));
-        unsigned cor[3] = { 0x2A3E6A00u | al, 0x3A2F5E00u | al, 0x17345800u | al };
-        gfx_degrade(R, rpx, 1, 3, pos, cor);
-      }
-      gfx_anel(R, raio, 1.0f, 1.0f, 1.0f, 1.0f, 0.16f * aS);   /* fio de 1 px da prancha */
+      senseLuzAndar();
+      sense_luz_desenhar(&senseLuz, R, rpx, red, aS);
+      gfx_anel(R, raio, 1.0f, 1.0f, 1.0f, 1.0f, 0.10f * aS);   /* fio de 1 px; o aro aceso vem da luz */
     }
     desenharFocoRelogio(R, raio, camadaA);
     if (pontoEnquete && layout_tv_ativo() && mostra == M_RELOGIO && repouso) {

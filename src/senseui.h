@@ -3,7 +3,7 @@
 // Abre direto ao segurar CH+ (ou via atalhos / IPC "sense"), mostra o palco
 // translúcido com aurora prismática, entrada por voz/teclado/chips e renderiza
 // blocos dinâmicos de Generative UI (texto, ficha, títulos e comparação).
-// Criar lista pede confirmação. A lista criada pode ser desfeita com um OK.
+// Criar lista grava na hora; Desfazer a remove por 10 s.
 // Sem armazenamento por thread; zero logs de frase, título, perfil ou token.
 #ifndef NV_SENSEUI_H
 #define NV_SENSEUI_H
@@ -30,6 +30,8 @@ void senseui_passar_dock(void);                  // a Dock assume a resposta: so
 // Desfazer por 10 s — I1-07) e o texto a mostrar.
 int senseui_ilha_estado(char *txt, size_t tam);
 // I1-07: OK na ilha focada com o Feito (estado 5) desfaz; 1 = desfez.
+// Feito de outra tela no lugar do Feito do Sense, por 10 s: Desfazer e o de ilhaacao.c.
+void senseui_ilha_feito(const char *txt);
 int senseui_ilha_desfazer(void);
 int senseui_ilha_resposta_titulos(char *titulo, size_t tam, int *idx, int max);
 void senseui_ilha_consumir(void);

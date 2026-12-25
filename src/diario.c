@@ -81,7 +81,7 @@ typedef struct {
   int dedupePend;                  // gemea lateral so pode sair depois do principal confirmar
   unsigned geracao;
   int nuvem;                       // DIARIO_NUVEM_*
-  int consentPendente;
+  int consentPendente;             // DIARIO_PEND_*
 } Loja;
 
 static int fonteBloqueada(const Loja *L, const Ent *x) {
@@ -1981,7 +1981,7 @@ static void lerNuvem(void) {
     int p, v, pend = 0;
     if (sscanf(s, "p%d=%d,%d", &p, &v, &pend) >= 2 && p >= 1 && p < NPERFIS && v >= 0 && v <= 2) {
       lojas[p].nuvem = v;
-      lojas[p].consentPendente = pend != 0;
+      lojas[p].consentPendente = pend > 0 && pend <= DIARIO_PEND_NOVA ? pend : pend != 0;
     }
     s = strchr(s, '\n'); if (s) s++;
   }
@@ -3307,11 +3307,19 @@ int diario_nuvem_estado(int perfil) {
   return v;
 }
 
+// Chamar com a trava.
+static void montarNuvem(char *buf, size_t tam) {
+  size_t k = 0;
+  buf[0] = 0;
+  for (int i = 1; i < NPERFIS; i++)
+    if (lojas[i].nuvem || lojas[i].consentPendente)
+      k += (size_t)snprintf(buf + k, tam - k, "p%d=%d,%d\n", i, lojas[i].nuvem, lojas[i].consentPendente);
+}
+
 static void nuvemDefinir(int perfil, int estado, int marcarPendente) {
   int p = perfilReal(perfil), i, limpaDel = 0;
   char buf[256], nome[64], delNome[64];
   unsigned dono;
-  size_t k = 0;
   if (estado < 0 || estado > 2) return;
   pthread_mutex_lock(&trava);
   lerNuvem();
@@ -3326,16 +3334,16 @@ static void nuvemDefinir(int perfil, int estado, int marcarPendente) {
     lojas[p].nDel = 0;
     lojas[p].delSujo = 0;
   }
-  if (!marcarPendente) lojas[p].consentPendente = 0;
+  // A exclusao da copia do perfil removido vale mais que qualquer escolha do
+  // perfil novo: so a resposta do servidor a encerra.
+  if (DIARIO_PEND_E_APAGAR(lojas[p].consentPendente)) {}
+  else if (!marcarPendente) lojas[p].consentPendente = 0;
   else if (lojas[p].nuvem != estado) lojas[p].consentPendente = 1;
   lojas[p].nuvem = estado;
   dono = donoHash;
   snprintf(nome, sizeof nome, "diario-nuvem-%08x.txt", dono);
   delNomeArquivo(p, dono, delNome, sizeof delNome);
-  buf[0] = 0;
-  for (i = 1; i < NPERFIS; i++)
-    if (lojas[i].nuvem || lojas[i].consentPendente)
-      k += (size_t)snprintf(buf + k, sizeof buf - k, "p%d=%d,%d\n", i, lojas[i].nuvem, lojas[i].consentPendente);
+  montarNuvem(buf, sizeof buf);
   pthread_mutex_unlock(&trava);
   dados_gravar(nome, buf);
   if (limpaDel) {
@@ -3360,19 +3368,64 @@ int diario_nuvem_consent_pendente(int perfil) {
 }
 
 void diario_nuvem_consent_confirmar(int perfil, int estado) {
-  int p = perfilReal(perfil), i;
+  int p = perfilReal(perfil);
   char buf[256], nome[64];
-  size_t k = 0;
   pthread_mutex_lock(&trava);
   lerNuvem();
-  if (lojas[p].nuvem == estado) lojas[p].consentPendente = 0;
+  if (DIARIO_PEND_E_APAGAR(lojas[p].consentPendente)) {
+    // O perfil novo pode ter ligado a copia enquanto a antiga esperava sair:
+    // agora sim o "sim" dele sobe, com o cofre ja vazio.
+    if (estado == DIARIO_NUVEM_NAO)
+      lojas[p].consentPendente = lojas[p].nuvem == DIARIO_NUVEM_SIM ? DIARIO_PEND_CONSENT : 0;
+  } else if (lojas[p].nuvem == estado) lojas[p].consentPendente = 0;
   snprintf(nome, sizeof nome, "diario-nuvem-%08x.txt", donoHash);
-  buf[0] = 0;
-  for (i = 1; i < NPERFIS; i++)
-    if (lojas[i].nuvem || lojas[i].consentPendente)
-      k += (size_t)snprintf(buf + k, sizeof buf - k, "p%d=%d,%d\n", i, lojas[i].nuvem, lojas[i].consentPendente);
+  montarNuvem(buf, sizeof buf);
   pthread_mutex_unlock(&trava);
   dados_gravar(nome, buf);
+}
+
+int diario_perfil_apagar(int p, int novo) {
+  char buf[256], nome[128];
+  Loja *L;
+  int i, k, ok = 1;
+  if (p < 1 || p >= NPERFIS) return 0;
+  esperarFlush();
+  pthread_mutex_lock(&delArqTrava);
+  pthread_mutex_lock(&trava);
+  if (!donoValido) { pthread_mutex_unlock(&trava); pthread_mutex_unlock(&delArqTrava); return 0; }
+  lerNuvem();
+  L = &lojas[p];
+  { unsigned g = L->geracao;
+    free(L->ent); free(L->tit); free(L->hash); free(L->del);
+    memset(L, 0, sizeof *L);
+    L->geracao = g + 1; }
+  // Importacao ou resposta da nuvem que ainda esteja no ar era do perfil
+  // removido: a geracao nova a recusa. A dos demais e pedida de novo.
+  donoGeracao++;
+  for (i = k = 0; i < nFila; i++) if (fila[i].perfil != p) fila[k++] = fila[i];
+  nFila = k;
+  recarregarPend[p] = 1;
+  pendLido[p] = pendN[p] = pendArqN[p] = pendRuim[p] = 0;
+  pendDepois[p] = 0;
+  dados_apagar(nomeArquivo(p, donoArquivoHex, nome, sizeof nome));
+  { DadosLerEstado est;
+    free(dados_ler_estado(nome, &est));
+    ok = est == DADOS_LER_AUSENTE; }
+  dados_apagar(nomeArquivoNovo(p, donoArquivoHex, nome, sizeof nome));
+  dados_apagar(pendNomeArquivo(p, donoArquivoHex, nome, sizeof nome));
+  dados_apagar(delNomeArquivo(p, donoHash, nome, sizeof nome));
+  dados_apagar(delLocNomeArquivo(p, donoHash, nome, sizeof nome));
+  snprintf(nome, sizeof nome, "diario-trakt-%08x-p%d.txt", donoHash, p); dados_apagar(nome);
+  snprintf(nome, sizeof nome, "diario-simkl-%08x-p%d.txt", donoHash, p); dados_apagar(nome);
+  snprintf(nome, sizeof nome, "diario-sync-desde-%08x-p%d.txt", donoHash, p); dados_apagar(nome);
+  // diario-rev fica: e so um contador, e voltar a zero repetiria numeros.
+  L->consentPendente = novo ? DIARIO_PEND_NOVA : DIARIO_PEND_APAGAR;
+  montarNuvem(buf, sizeof buf);
+  snprintf(nome, sizeof nome, "diario-nuvem-%08x.txt", donoHash);
+  if (!dados_gravar(nome, buf)) ok = 0;
+  pthread_mutex_unlock(&trava);
+  pthread_mutex_unlock(&delArqTrava);
+  return ok;
 }
 
 int diario_nuvem_pendentes(int perfil) {

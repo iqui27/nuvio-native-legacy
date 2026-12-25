@@ -76,7 +76,7 @@ usb monitor-x calendar-clock calendar-plus calendar-x skip-back arrow-up-right l
 library-big triangle diamond notebook-pen
 bell-off bell-plus calendar-check
 columns-3 panels-top-left users-round
-rectangle-horizontal bookmark-plus scan-line list-filter
+rectangle-horizontal bookmark-plus scan-line list-filter save-off dice-3
 headphones cable panel-bottom message-square-text expand award target corner-down-right arrow-big-up arrow-big-up-dash filter-x heart-pulse radar router
 git-compare circle-x chart-gantt rectangle-vertical
 target
@@ -99,7 +99,7 @@ LOCAIS="farol smile"
 # 22/12): Abrir no Comparar (UWCYc), Personalizar o inicio (rfEqe) e A dois
 # (JJRj8). SVG da tag 1.48.0 transcritos a mao.
 # "rectangle-horizontal bookmark-plus scan-line list-filter" e do FLUXO 04 (D3-03, D4-05, O1-07,
-# D8-05): o estilo Paisagem, o vazio dos Salvos e o Diagnosticar da Saude. SVG transcritos a mao da tag 1.48.0.
+# D8-05, O8-04): o estilo Paisagem, o vazio dos Salvos, o Diagnosticar da Saude, a gravacao que falhou e o dado do Explorar. SVG transcritos a mao da tag 1.48.0.
 # A linha "git-compare circle-x ..." e do MENU DO CARTAO e do ESTILO DA FILEIRA da Home (M9 e ufo31;
 # 22/12): Comparar com..., Tirar de Continuar assistindo, Linha do tempo e Pôster grande. SVG transcritos a mao.
 # "target" e o Objetivo do Sense aberto da pausa (fluxo 08 S-27, 22/12). SVG da

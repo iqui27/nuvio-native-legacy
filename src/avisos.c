@@ -1,3 +1,4 @@
+#include "focolinha.h"
 #include "arranque.h"
 #include "avisos.h"
 #include "queda.h"
@@ -1752,8 +1753,8 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
     vl = v * (1.0f - cx);
     if (focar) ponteiro_alvo_faixa(x, y, w, h, clipY0, clipY1, focar, NULL, i, 0);
     if (vl > 0.004f) {
-      if (!ajustes_vidro()) dkSombra(row, raio, vl * a);
-      dkF(row, raio, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, vl * a);
+      dkSombra(row, raio, vl * a);
+      focolinha_pintar(row, raio, vl * a);
       if (ajustes_vidro_contorno()) gfx_anel(row, raio / h, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), vl * a);
     }
     // O cartao acende enquanto a linha simples apaga, os dois presos a altura
@@ -1774,7 +1775,7 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
       } else dkDiscoAviso(av, x + 20.0f, y + 20.0f, a);
       dkT(26, 700, av->titulo, NV_C_GLASS_FG, x + 82.0f, y + 20.0f, w - 164.0f, a);
       if (av->texto[0])
-        ty += txt_bloco_corta_bruto(txt_papel_vod(21, 400), av->texto, GFX_TOK_BYTES(NV_C_GLASS_FG_66), x + 82.0f, ty - 1.0f, 606.0f, 25.0f, GFX_TOK_A(NV_C_GLASS_FG_66) * a, 2);
+        ty += txt_bloco_corta_bruto(txt_papel_vod(21, 400), av->texto, GFX_TOK_BYTES(NV_C_GLASS_FG_88), x + 82.0f, ty - 1.0f, 606.0f, 25.0f, GFX_TOK_A(NV_C_GLASS_FG_88) * a, 2);
       ty = y + h - 44.0f;
       switch (av->tipo) {
         case AV_REC:    acao = i18n("OK abre Salvos"); break;
@@ -1786,8 +1787,8 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
         default: break;
       }
       if (acao) { ax += dkT(20, 600, acao, NV_C_GLASS_FG, ax, ty, 0.0f, a) + 8.0f;
-                  ax += dkT(20, 500, "\xc2\xb7  ", NV_C_GLASS_FG_66, ax, ty, 0.0f, a); }
-      dkT(20, 500, i18n("Segure OK para dispensar"), NV_C_GLASS_FG_66, ax, ty, x + w - 20.0f - ax, a);
+                  ax += dkT(20, 500, "\xc2\xb7  ", NV_C_GLASS_FG_88, ax, ty, 0.0f, a); }
+      dkT(20, 500, i18n("Segure OK para dispensar"), NV_C_GLASS_FG_88, ax, ty, x + w - 20.0f - ax, a);
       if (cx > 0.01f) {   /* Direita tambem chega em Dispensar no cartao aberto */
         const char *d = i18n("Dispensar");
         float pw = 78.0f + (float)txt_largura(txt_papel_vod(21, 600), d);
@@ -1798,7 +1799,7 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
       float a = aLinha * vs, dy = (h - 48.0f) * 0.5f, larg = 540.0f - 131.0f * cx;
       dkDiscoAviso(av, x + 14.0f, y + (cx > 0.5f ? dy : 13.0f), a);
       dkT(21, 600, av->titulo, NV_C_TEXT_PRIMARY, x + 78.0f, y + 10.0f + 2.0f * cx, larg, a);
-      dkT(20, 500, av->texto, NV_C_GLASS_FG_66, x + 78.0f, y + 39.0f + 2.0f * cx, larg, a);
+      dkT(20, 500, av->texto, NV_C_GLASS_FG_66, x + 78.0f, y + 39.0f + 2.0f * cx, larg, a * (1.0f + 0.33f * vl));   // 66 % vira 88 % na linha acesa
       if (cx < 0.99f) {
         GfxRect xb = { x + w - 62.0f, y + 13.0f, 48.0f, 48.0f };
         dkF(xb, 24.0f, NV_C_GLASS_CHIP, a * (1.0f - cx));
@@ -1837,10 +1838,12 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
     if (n == 1) {   // D1-12: com um aviso so, o atalho e discreto
       r = (GfxRect){ x, y + 8.0f, 94.0f + (float)txt_largura(txt_papel_vod(20, 600), rot), 54.0f };
       dkSombra(r, 27.0f, v * a);
-      dkF(r, 27.0f, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, v * a);
+      dkF(r, 27.0f, NV_C_HOME21_C_F4F5F7FF, v * a);
       dkF((GfxRect){ r.x + 16.0f, r.y + 4.0f, 46.0f, 46.0f }, 23.0f, ajustes_vidro() ? NV_C_GLASS_CHIP : AVD_CARTAO, a);
-      dkI("aj_x", r.x + 28.5f, r.y + 16.5f, 21.0f, v > 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, a);
-      dkT(20, 600, rot, v > 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, r.x + 78.0f, r.y + 15.0f, 0.0f, a);
+      dkI("aj_x", r.x + 28.5f, r.y + 16.5f, 21.0f, NV_C_GLASS_FG_66, a * (1.0f - v));
+      if (v > 0.001f) dkI("aj_x", r.x + 28.5f, r.y + 16.5f, 21.0f, NV_C_HOME21_C_101828, a * v);
+      dkT(20, 600, rot, NV_C_GLASS_FG_66, r.x + 78.0f, r.y + 15.0f, 0.0f, a * (1.0f - v));
+      if (v > 0.001f) dkT(20, 600, rot, NV_C_HOME21_C_101828, r.x + 78.0f, r.y + 15.0f, 0.0f, a * v);
     } else {
       r = (GfxRect){ x, y + 16.0f, 0.0f, 56.0f };
       r.w = dkPilula(r, "aj_check-check", rot, v, a);

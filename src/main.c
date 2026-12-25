@@ -99,6 +99,7 @@
 #endif
 #include "sessao.h"
 #include "perfis.h"
+#include "perfilvaga.h"
 #include "sync.h"
 #include "traktauth.h"
 #include "simklauth.h"
@@ -2039,6 +2040,7 @@ int main(int argc, char **argv) {
   nuvem_configurar(dirArte);
   sessao_iniciar();
   perfis_carregar_ativo();
+  perfil_vagas_arranque();   // antes de qualquer leitura de arquivo por perfil
   // Vinculos feitos NESTA TV. Vem antes de trakt_carregar (que le o arquivo do
   // pacote) para o vinculo do usuario ganhar do arquivo de quem montou — e num
   // pacote distribuivel esse arquivo nem existe.
