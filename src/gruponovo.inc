@@ -188,7 +188,11 @@ static void gn_quem_votou(const GrupoMotor *m, float x, float y, float a) {
     int pos = mb->eu && m->cartaAtual < m->nPilha ? m->cartaAtual + 1 : mb->pos;
     char s[128];
     if (mb->pronto || (mb->eu && m->cartaAtual >= m->nPilha)) snprintf(s, sizeof s, i18n("%s: pronto"), gn_nome(mb));
-    else snprintf(s, sizeof s, i18n("%s: %d de %d"), gn_nome(mb), pos, m->nPilha);
+    else {
+      char c[48];
+      snprintf(c, sizeof c, i18n("%d de %d"), pos, m->nPilha);
+      snprintf(s, sizeof s, "%s: %s", gn_nome(mb), c);
+    }
     float w = 66 + gr_medir(TXT_VOD_22M, s);
     if (x + w > NV_TELA_W - GN_X) break;
     gn_rosto(x, y, 52, mb, i, a);

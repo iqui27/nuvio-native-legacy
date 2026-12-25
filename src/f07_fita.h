@@ -187,7 +187,7 @@ static inline void fita_risco(float x, float pe, float a) {
 
 // ---- A CENA: a arte larga do titulo ao fundo, uma cruzando com a outra, e os
 // dois veus que seguram o texto (esquerda e pe) na cor do fundo.
-typedef struct { char url[2][NV_ARTE_URL_MAX]; int vez; NvMola k; } F07Cena;
+typedef struct { char url[2][NV_ARTE_URL_MAX]; int vez; NvMola k; float espera; } F07Cena;
 
 // Cena e logotipo de um titulo. So cena de verdade: cartaz esticado nao serve.
 // Buscado uma vez por id; o chamador guarda.
@@ -225,7 +225,12 @@ static inline void f07_cena_veus(float a, float forca) {
 // `url` e a cena que se quer agora; troca quando a imagem chega. "" = sem cena.
 static inline void f07_cena_desenhar(F07Cena *c, const char *url, float forca, float dt, float a) {
   float total = 0;
-  if (strcmp(url, c->url[c->vez]) && (!url[0] || tex_obter_hero(url))) {
+  int outra = strcmp(url, c->url[c->vez]) != 0, pronta = !url[0] || tex_obter_hero(url);
+  // Imagem que demora: a cena do titulo anterior apaga em vez de mentir.
+  c->espera = outra && !pronta ? c->espera + dt : 0;
+  int apagar = outra && !pronta && c->url[c->vez][0] && (dt <= 0 || c->espera > .35f);
+  if (apagar) url = "";
+  if (outra && (pronta || apagar)) {
     c->vez = !c->vez;
     snprintf(c->url[c->vez], sizeof c->url[0], "%s", url);
     c->k = nv_mola(0, (NvCurva){6, 1});

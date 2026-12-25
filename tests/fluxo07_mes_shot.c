@@ -185,6 +185,7 @@ static void novas(void) {
       v->nota10 = R[i].nota; v->atualizado = RELOGIO_FIXO - (i + 1) * 86400;
     }
     socialvis_definir_perfil_extra("nuvio:Bruno", &b);
+    socialvis_demo_local = 1;
     amigoperfil_abrir("nuvio:Bruno"); for (int i = 0; i < 30; i++) q2();
     tecla(SDLK_RIGHT); int col; for (int i = 0; i < 6 && amigoperfil_teste_foco(&col) != 2; i++) tecla(SDLK_DOWN);
     tecla(SDLK_RETURN); foto_("resenha", 80); tecla(SDLK_DOWN); foto_("resenha-troca", 5); foto_("resenha-2", 60); }
