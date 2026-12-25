@@ -2115,7 +2115,7 @@ static void cbElTexto(int i, const CbTroca *tr, float a) {
   cbPapel(ci->elenco[i].papel, p, sizeof p);
   if (p[0]) snprintf(l3, sizeof l3, i18n("como %s"), p);
   if (ne > 0) { size_t o = strlen(l3); char e[48]; snprintf(e, sizeof e, i18n(ne == 1 ? "%d episódio" : "%d episódios"), ne); snprintf(l3 + o, sizeof l3 - o, "%s%s", o ? "  \xc2\xb7  " : "", e); }
-  cbTrio(CB_TX, cbLd(560.0f, 802.0f), l1, ci->elenco[i].nome, l3, cbLd(860.0f, 620.0f), tr, a);
+  cbTrio(CB_TX, cbLd(560.0f, 788.0f), l1, ci->elenco[i].nome, l3, cbLd(860.0f, 620.0f), tr, a);
 }
 static void cbElenco(float a) {
   const CatItem *ci = cat_item(idx);
@@ -2132,9 +2132,9 @@ static void cbElenco(float a) {
     static CbTxt v1, v2, v3;
     char sub[160] = "";
     if (cbFoElPessoa(cbFoCur, &p, sub, sizeof sub)) {
-      cbTextoVivo(&v1, TXT_CB_24M, i18n(CB_EQ_NOME[cbFoAba]), NV_C_GLASS_FG_66, CB_TX, 802.0f, 620.0f, 0, a);
-      cbTextoVivo(&v2, TXT_CB_52B, p.nome, NV_C_GLASS_FG, CB_TX, 834.0f, 620.0f, 0, a);
-      cbTextoVivo(&v3, TXT_CB_24M, sub, NV_C_GLASS_FG_88, CB_TX, 902.0f, 620.0f, 0, a);
+      cbTextoVivo(&v1, TXT_CB_24M, i18n(CB_EQ_NOME[cbFoAba]), NV_C_GLASS_FG_66, CB_TX, 788.0f, 620.0f, 0, a);
+      cbTextoVivo(&v2, TXT_CB_52B, p.nome, NV_C_GLASS_FG, CB_TX, 820.0f, 620.0f, 0, a);
+      cbTextoVivo(&v3, TXT_CB_24M, sub, NV_C_GLASS_FG_88, CB_TX, 888.0f, 620.0f, 0, a);
       if (p.id > 0) cbLadoBotao("aj_clapperboard", i18n("Ver filmografia"), a);
       cbGrande(CB_F_ELENCO.g, p.foto, 26.0f);
     }
@@ -2187,7 +2187,7 @@ static void cbRelTexto(int i, int n, const CbTroca *tr, float a) {
   const char *an = extras_relacionado_ano(i);
   snprintf(pos, sizeof pos, i18n("%d de %d"), i + 1, n);
   snprintf(l1, sizeof l1, "%s   \xc2\xb7   %s", i18n("Mais como este"), pos);
-  cbTrio(CB_TX, cbLd(560.0f, 802.0f), l1, extras_relacionado_titulo(i), an ? an : "", cbLd(860.0f, 620.0f), tr, a);
+  cbTrio(CB_TX, cbLd(560.0f, 788.0f), l1, extras_relacionado_titulo(i), an ? an : "", cbLd(860.0f, 620.0f), tr, a);
 }
 static void cbRelSecao(float a) {
   int n = cbRelN();
