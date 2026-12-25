@@ -10544,6 +10544,7 @@ void app_atualizar(float dt, Uint32 agora) {
   if (servidores_passo()) { desc_repetir_silencioso(); desc_refazer_continuar(); if (tela == TELA_BIBLIOTECA) srvsetup_ligar_biblioteca(); }
   menu_servidores(0); // Personal servers belong to Library Origins.
   simklauth_passo((unsigned)agora);
+  if (simklauth_conta_trocada()) { simkl_esquecer(); desc_repetir(); }
   if (!player_aberto()) simkl_scrobble_retentar();
 
   if (tela == TELA_ESCOLHA_PERFIL) {

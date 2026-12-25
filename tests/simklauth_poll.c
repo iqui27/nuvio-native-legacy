@@ -103,6 +103,19 @@ int main(void) {
   simklauth_cancelar(); simklauth_comecar();
   anda(teste_agora + 30000);
   assert(simklauth_estado() == SMK_ERRO);
+
+  // --- trocar de conta: cancelar mantem a antiga; a nova so entra autorizada
+  nRot = iRot = 0; roteiro[nRot].st = 200; roteiro[nRot++].corpo = "{\"result\":\"OK\",\"access_token\":\"CONTA-A\"}";
+  simklauth_cancelar(); simklauth_comecar();
+  anda(teste_agora + 30000);
+  assert(simklauth_estado() == SMK_LIGADO && !strcmp(simklauth_token(), "CONTA-A") && !simklauth_conta_trocada());
+  simklauth_comecar(); anda(teste_agora + 12000);
+  assert(simklauth_estado() == SMK_AGUARDANDO);
+  simklauth_cancelar();
+  assert(simklauth_estado() == SMK_LIGADO && !strcmp(simklauth_token(), "CONTA-A") && !simklauth_conta_trocada());
+  nRot = iRot = 0; roteiro[nRot].st = 200; roteiro[nRot++].corpo = "{\"result\":\"OK\",\"access_token\":\"CONTA-B\"}";
+  simklauth_comecar(); anda(teste_agora + 30000);
+  assert(!strcmp(simklauth_token(), "CONTA-B") && simklauth_conta_trocada() && !simklauth_conta_trocada());
   printf("simklauth_poll: tudo ok\n");
   return 0;
 }

@@ -496,7 +496,9 @@ static void popup(void) {
 static void servicos(void) {
   static const int idiomas[] = { 0, 1 + IDIOMA_DE, 1 + IDIOMA_RU };
   int salvoAv = valor[AJ_AVANCADAS], salvoId = valor[AJ_IDIOMA], salvoJf = valor[AJ_JF_LIGADO], vistas = 0;
+  int contas = 0;
   for (int rodada = 0; rodada < 6; rodada++) {
+    if (rodada == 2) assert(iptv_conta_adicionar(IPTV_XTREAM) >= 0 && iptv_contas(NULL, 0) == 1);   // the live TV accounts page only exists with an account
     valor[AJ_IDIOMA] = idiomas[rodada / 2]; valor[AJ_AVANCADAS] = rodada & 1 ? 0 : 1; valor[AJ_JF_LIGADO] = rodada & 1;
     for (int m = 0; m < AJ_N_TELA; m++) {
       PsAl al[PS_AL_N];
@@ -533,7 +535,9 @@ static void servicos(void) {
           int de = fila[a++];
           for (int k = 0; k < 4; k++) {
             int f;
-            psFocar(&al[de]); assert(psFoco(al, n) == de);
+            psFocar(&al[de]); triSincronizar(); assert(psFoco(al, n) == de);
+            if (triSubmenu != m) fprintf(stderr, "saiu da pagina: %s, item %d\n", TELA[m].titulo, de);
+            assert(triSubmenu == m);   // focusing never opens another menu
             if (!psEvento(S[k])) { assert(S[k] == SDLK_LEFT); continue; }
             f = psFoco(al, n); assert(f >= 0);
             if (!visto[f]) { visto[f] = 1; achou++; fila[b++] = f; }
@@ -547,10 +551,23 @@ static void servicos(void) {
         assert(PS_DUVIDAS[psDuv].de == psAjuda); settle();
         key(SDLK_ESCAPE); assert(!psAjuda && psAtiva());
       }
+      if (!strcmp(TELA[m].peca, "posteres")) {   // Configure on a provider that is not in use switches to it
+        static const int P[][2] = { { AJ_POSTER_CHAVE, PP_RPDB }, { AJ_POSTER_MODELO, PP_MODELO }, { AJ_POSTER_INST, PP_SPATIAL } };
+        int salvoP = valor[AJ_POSTER_PROV];
+        for (int q = 0; q < 3; q++) {
+          valor[AJ_POSTER_PROV] = q == 2 ? PP_RPDB : PP_SPATIAL;
+          n = psMontar(psQuer(), W, al, &alt);
+          for (int i = 0; i < n; i++) if (al[i].op == P[q][0]) { psFocar(&al[i]); break; }
+          assert(!psEvento(SDLK_RETURN) && valor[AJ_POSTER_PROV] == P[q][1] && focoOp == P[q][0] && !psLink);
+        }
+        valor[AJ_POSTER_PROV] = salvoP; focar(psItemDe(AJ_POSTER_PROV)); settle();
+      }
       key(SDLK_ESCAPE); settle(); assert(!psAtiva() && focoItem == m);
-      vistas++;
+      contas += !strcmp(TELA[m].peca, "contatv"); vistas++;
     }
   }
+  while (iptv_contas(NULL, 0) > 0) { iptv_conta_selecionar(0); assert(iptv_conta_remover(NULL)); }
+  assert(contas == 4);
   valor[AJ_AVANCADAS] = salvoAv; valor[AJ_IDIOMA] = salvoId; valor[AJ_JF_LIGADO] = salvoJf;
   printf("servicos: %d paginas\n", vistas); assert(vistas >= 60);
   triIniciar();

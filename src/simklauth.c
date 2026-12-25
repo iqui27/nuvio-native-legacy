@@ -45,6 +45,7 @@ static int falhasSeguidas;
 
 static pthread_t fio;
 static int fioVivo, fioPronto, tokenNovo, notaEpocaPendente;
+static int trocaPendente, contaTrocada;   // o PIN novo entrou no lugar de outra conta
 static char notaEpoca[PROV_EPOCA_TAM];
 
 // DE QUEM E O ESTADO ACIMA. Mesma costura de traktauth.c: a troca de perfil
@@ -203,6 +204,7 @@ static void zerarEstado(void) {
   credGeracao++;
   token[0] = userCode[0] = url[0] = erro[0] = 0;
   tokenNovo = notaEpocaPendente = 0;
+  trocaPendente = contaTrocada = 0;
   notaEpoca[0] = 0;
   comecouMs = 0;
   falhasSeguidas = 0;
@@ -419,6 +421,7 @@ static void *fioPoll(void *u) {
     switch (simklauth_classificar(st, r, t, sizeof t)) {
       case SMK_POLL_OK:
         credGeracao++;
+        if (token[0] && strcmp(token, t)) trocaPendente = 1;
         notaEpoca[0] = 0;
         notaEpocaPendente = 1;
         snprintf(token, sizeof token, "%s", t);
@@ -503,6 +506,7 @@ void simklauth_passo(unsigned agoraMs) {
       if (marca >= 0) dados_uuid(notaEpoca, sizeof notaEpoca);
       if (!gravarEm(p, token, notaEpoca)) notaEpoca[0] = 0;
       notaEpocaPendente = 0;
+      if (trocaPendente) { bibliotecaApagar(p); trocaPendente = 0; contaTrocada = 1; }
     }
     pthread_mutex_unlock(&trava);
   }
@@ -537,6 +541,7 @@ void simklauth_passo(unsigned agoraMs) {
   }
 }
 
+int simklauth_conta_trocada(void) { int t = contaTrocada; contaTrocada = 0; return t; }
 void simklauth_cancelar(void) {
   if (estado == SMK_PEDINDO || estado == SMK_AGUARDANDO || estado == SMK_ERRO)
     estado = token[0] ? SMK_LIGADO : SMK_PARADO;

@@ -19,7 +19,11 @@ static int psTem(int op);
 // desse tipo, comeca uma nova.
 static int psContaDoTipo(int tipo) { IptvConta c; return iptv_conta_selecionada(&c) && c.tipo == tipo; }
 static int psCampoConta(int op) { return op >= 0 && ajIptvCampoTipo(op) && psItemDe(op) >= 0 && !psTem(op); }
-static int psVirtual(int op) { return psEspera(op) || psCampoConta(op); }
+// De outro menu (a pagina das contas mostra o "Adicionar" de cada tipo): focar a linha
+// dela abriria aquele menu antes do OK (triSincronizar).
+static int psMenu(void);
+static int psDeFora(int op) { int i = psItemDe(op); return i >= 0 && triDono(i) != psMenu(); }
+static int psVirtual(int op) { return psEspera(op) || psCampoConta(op) || psDeFora(op); }
 static int psTem(int op) { int i = psItemDe(op); return i >= 0 && ajOpcaoDisponivel(op) && visivelSemMais(i); }
 static int psOpDe(const PsItem *it) { return it->op >= 0 && (psTem(it->op) || (it->t == PS_CARTAO && psEspera(it->op)) || (it->t == PS_CAMPO && psCampoConta(it->op))) ? it->op : it->op2 > 0 && psTem(it->op2) ? it->op2 : it->op < -1 ? it->op : -1; }
 static int psDoMenu(int menu) {
@@ -171,11 +175,14 @@ static int psEvento(SDL_Keycode k) {
       else op = AJ_IPTV_ADD_XTREAM + tipo - IPTV_XTREAM;
       focar(psItemDe(op)); return 0;
     }
+    if (psEspera(op) && (op == AJ_POSTER_INST || op == AJ_POSTER_CHAVE || op == AJ_POSTER_MODELO)) {   // configurar um servico passa a usa-lo
+      if (!definirValorDireto(AJ_POSTER_PROV, op == AJ_POSTER_INST ? PP_SPATIAL : op == AJ_POSTER_CHAVE ? PP_RPDB : PP_MODELO)) { uxNotificar("Não foi possível salvar. O valor anterior foi mantido."); return 1; }
+      psLink = 0; focar(psItemDe(op)); return 0;
+    }
+    if (!psEspera(op)) { psLink = 0; focar(psItemDe(op)); return 0; }   // de outro menu: vai ate ele e abre
     if (chave < 0 || !definirValorDireto(chave, 0)) { uxNotificar("Não foi possível salvar. O valor anterior foi mantido."); return 1; }
     psLink = 0; focar(psItemDe(op)); return 0;
   }
-  if (uxOk(k) && (focoOp == AJ_POSTER_INST || focoOp == AJ_POSTER_CHAVE || focoOp == AJ_POSTER_MODELO) && inativa(focoOp))
-    definirValorDireto(AJ_POSTER_PROV, focoOp == AJ_POSTER_INST ? PP_SPATIAL : focoOp == AJ_POSTER_CHAVE ? PP_RPDB : PP_MODELO);
   if (uxOk(k) && psLink <= CL_LINHA) { clGerir(CL_LINHA - psLink); return 1; }
   if (uxOk(k) && psLink) {
     psAjuda = psLink;

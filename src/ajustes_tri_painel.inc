@@ -228,9 +228,11 @@ static int pgVincEvento(SDL_Keycode k) {
     if (!pgVincFoco) { if (!desc_montando()) desc_repetir(); return 1; }
     { int troca = pgVincFoco == 2;
       pgVinc = -1;
+      // Trocar nao desconecta: o vinculo atual vale ate a conta nova autorizar, e
+      // cancelar o codigo volta para ele. O passo de cada um descarta a conta antiga.
+      if (troca) { if (op == AJ_TRAKT) traktauth_comecar(); else simklauth_comecar(); return 1; }
       if (op == AJ_TRAKT) traktauth_desconectar(); else { simklauth_desconectar(); simkl_esquecer(); }
-      desc_repetir();
-      if (troca) { if (op == AJ_TRAKT) traktauth_comecar(); else simklauth_comecar(); } }
+      desc_repetir(); }
     return 1;
   }
   if (k == SDLK_LEFT || k == SDLK_UP) pgVincFoco = 0;
