@@ -695,7 +695,8 @@ int main(void) {
     HomeItem hi;
     const CatItem *ci;
     assert(home_item_focado(&hi) == 1);
-    assert(hi.arte == NULL);
+    // Fora do catalogo a arte sai do proprio id (card do Sense, 25/12/2026).
+    assert(hi.arte && strstr(hi.arte, "tt7770002"));
     ci = cat_item(hi.indice);
     assert(ci && !strcmp(ci->imdb, "tt7770002"));
     assert(!strcmp(ci->tipo, "series"));
