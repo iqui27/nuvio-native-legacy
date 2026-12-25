@@ -313,6 +313,8 @@ int main(void) {
   }
 
 
+  if (checkSolidSeat(dir, panel) || checkGradientInk(dir)) return 1;
+
   // 3. Video hole safety: translucent over gfx_furo so video plane shows through.
   for (int tierGlass = 0; tierGlass <= 1; tierGlass++) {
     for (int ri = 0; ri < 4; ri++) {

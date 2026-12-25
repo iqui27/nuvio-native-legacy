@@ -1078,6 +1078,13 @@ IGNORAR_POR_ARQUIVO = {
     },
     # Nome da peca do inspetor (GRU/SUB, spec do Fluxo 08), nunca desenhado.
     "src/ajustes_ux_tela.inc": {"destaque"},
+    # Nome do arquivo da imagem de cada cartao do tour (art/ajustes/tour).
+    "src/ajustes_ux_tour.inc": {
+        "atmos", "avisos-salvos", "descanso", "dolby-vision", "duas-legendas", "dv-mkv",
+        "economizar", "fonte", "juntos", "layout", "legenda-sincronia", "miniatura", "modo-noite",
+        "perfil-publico", "perfis", "qualidade", "servidor", "trailer", "tv-ao-vivo", "cor",
+        "legenda-silenciar", "pausa",
+    },
     # Pecas do inspetor: nomes de exemplo, pedaco comparado com pcTem() e nomes de peca.
     "src/ajustes_pecas_dados.inc": {"BR| Três 4K", "Téo", "Sólid", "destaque", "Chào"},
     # Caminhos do Guia: cada trecho entre "›" passa por i18n() sozinho (guiaOnde, gtOnde).
