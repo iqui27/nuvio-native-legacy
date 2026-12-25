@@ -168,6 +168,7 @@ typedef struct { uint64_t k; float x, v, i, iv, idade; unsigned q; int alvo; } B
 typedef struct { GfxTransforma tr; float casc; } BtAntes;
 __attribute__((weak)) BtMola bt_tab[FOCO_VIVO_N];
 __attribute__((weak)) float bt_lado = 0, bt_ladoV = 0, bt_toque = 0, bt_toqueV = 0;
+__attribute__((weak)) float bt_idade = 9.0f;
 __attribute__((weak)) unsigned bt_q = 0, bt_setaQ = 0;
 __attribute__((weak)) int bt_setaDir = 0, bt_setaV = 0;   // bt_setaV: a seta foi ↑ ou ↓
 // A tela avisa a seta (-1, +1) e o OK; o botao em foco responde.
@@ -226,12 +227,13 @@ static inline BtAntes bt_ergue(GfxRect r, float raio, float f, float escala, flo
   const BtMola *m = bt_mola(f);
   BtAntes ant = { gfx_transforma_ler(), gfx_cascata_grupo(r.y) };
   float k = anim_clamp(f, 0.0f, 1.0f), s = anim_politica_reduzida ? 1.0f : 1.0f + (escala - 1.0f) * m->x;
+  bt_idade = m->idade;   // desenhar a imagem muda o ultimo foco_vivo: bt_fio le daqui
   if (m->alvo && !anim_politica_reduzida) s *= 1.0f - (1.0f - MOVF_TOQUE) * bt_toque;
   if (fabsf(s - 1.0f) > 0.0005f || m->alvo) bt_pose(r, m, s, k);
   if (k * a > 0.004f) { gfx_sombra_caixa(r, raio, 0, 16, 36, movfoco_cor(0, 0, 0, 0.55f * k * a)); gfx_sombra_caixa(r, raio, 0, 2, 5, movfoco_cor(0, 0, 0, 0.40f * k * a)); }
   return ant;
 }
-static inline void bt_fio(GfxRect r, float raio, float f, float a) { movfoco_fio_imagem(r, raio, bt_mola(f)->idade, anim_clamp(f, 0.0f, 1.0f) * a); }
+static inline void bt_fio(GfxRect r, float raio, float f, float a) { movfoco_fio_imagem(r, raio, bt_idade, anim_clamp(f, 0.0f, 1.0f) * a); }
 // O fundo, sem o conteudo: para as pecas que desenham o proprio (o cartao de
 // marca, "A seguir", a chave). Devolve a transformacao de antes: feche com bt_fim.
 static inline BtAntes bt_fundo(GfxRect r, float raio, float sel, float f, int modo, float a) {

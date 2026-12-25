@@ -229,12 +229,13 @@ static void cbLiTela(int i, GfxRect c, float f, float a) {
   const char *u = extras_trailer_miniatura(i), *rot;
   char s[64];
   int ano = extras_trailer_ano(i);
+  float chute = bt_mola(f)->i;   // antes de desenhar a foto
   BtAntes ant;
   ant = bt_ergue(r, 16.0f, f, MOVF_BOTAO, a);
   cbRetrato(u, r, 16.0f, a);
   if (k > 0.004f) {
     gfx_cor((GfxRect){ cx - 28.0f, cy - 28.0f, 56.0f, 56.0f }, 0.5f, 0.03f, 0.03f, 0.035f, 0.50f * k * a);
-    movfoco_icone((GfxRect){ cx - 11.0f, cy - 13.0f, 26.0f, 26.0f }, "aj_play", 1, 1, 1, k * a, bt_mola(f)->i, movfoco_giro("aj_play"));
+    movfoco_icone((GfxRect){ cx - 11.0f, cy - 13.0f, 26.0f, 26.0f }, "aj_play", 1, 1, 1, k * a, chute, movfoco_giro("aj_play"));
   }
   bt_fio(r, 16.0f, f, a);
   bt_fim(ant);

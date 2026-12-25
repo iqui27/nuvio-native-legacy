@@ -3898,7 +3898,7 @@ static void cbDetalhes(float a, float t) {
         lh = anim_mistura(hA, fminf(cbDeLogoH(lg, 0) * 1.35f * (1.0f + 0.2f * f), r.h - 40.0f), k); lw = cbDeMarcaW(lg, lh, anim_mistura(178.0f, 198.0f * (1.0f + 0.2f * f), k));
         if (lw > 0.0f) cbDeMarca(lg, r.x + (r.w - lw) * 0.5f, r.y + (r.h - lh) * 0.5f, lh, lw + 0.5f, ar);
         else { TxtLinha tl = txt_linha_corta_bruta(TXT_CB_22B, nm, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, fmaxf(r.w - 24.0f * k, 60.0f)); txt_desenhar_alpha(tl, r.x + (r.w - (float)tl.w) * 0.5f, r.y + (r.h - 27.0f) * 0.5f, ar); }
-        (void)foco_vivo(&dono, i, i == foco); bt_fio(r, 24.0f, f, ar * k);
+        bt_fio(r, 24.0f, f, ar * k);
         bt_fim(ant);
       }
       x += wR + 38.0f; xb += wB + 24.0f;
