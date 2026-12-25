@@ -209,7 +209,7 @@ static const char *uxSinonimos(int op) {
     return "legenda estilo fonte tamanho cor opacidade fundo posicao borda contorno negrito atraso subtitle style font size color opacity position outline bold delay espacamento spacing linha background";
   switch (op) {
     case AJ_FUNDO_ACENTO: return "fundo cor destaque tema acento papel de parede background accent color wallpaper";
-    case AJ_FOCO_TOM: return "foco selecao selecionado placa branco preto claro escuro grafite focus highlight light dark";
+    case AJ_FOCO_ESTILO: return "foco estilo selecao selecionado placa branco claro discreto cresce focus style highlight light subtle";
     case AJ_IDIOMA: return "idioma interface menus language portugues ingles espanhol";
     case AJ_AUD_LINGUA: return "idioma audio dublado dublagem original voz language";
     case AJ_AUD_LINGUA2: return "idioma audio segundo secundario dublado dublagem voz language second secondary";

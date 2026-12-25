@@ -342,7 +342,7 @@ static void psAjudaDesenhar(GfxRect b, float a) {
     if (PS_DUVIDAS[i].de != psAjuda) continue;
     R2Foco *fo = r2FocoDe(R2F_DUV + i, i == psDuv);
     if (fo) { r2Erguer(r, fo); r2PlacaDesenhar(r, a * r2FocoV(fo)); r2Tinta = r2TintaDe(r2FocoV(fo)); }
-    r2Rotulo(i18n(PS_DUVIDAS[i].q), i == psDuv, r.x + 22.0f, r.y + 32.0f, r.w - 40.0f, (i == psDuv ? 1.0f : 0.82f) * a);
+    r2Rotulo(i18n(PS_DUVIDAS[i].q), i == psDuv, r.x + 22.0f, r.y + 32.0f, r.w - 40.0f, (i == psDuv ? 1.0f : 0.82f) * r2Apaga(R2A_DUV, 1, fo, R2A_LINHA) * a);
     if (fo) gfx_sem_transformar();
     r2Tinta = 0;
     k++;
@@ -398,6 +398,7 @@ static void psDesenhar(GfxRect b, float viva, float a) {
       r2Erguer(r, fo);
       if (t != PS_CARTAO && t != PS_BOTAO) { r2PlacaDesenhar(r, perto); r2Tinta = r2TintaDe(perto); }
     }
+    if (psFocavel(&al[i])) la *= r2Apaga(R2A_PAG, f >= 0, fo, al[i].it && al[i].it->t == PS_CARTAO ? R2A_CARTAO : R2A_LINHA);
     psDesenharItem(&al[i], r, perto, la);
     r2Tinta = 0;
     if (fo) gfx_sem_transformar();

@@ -282,8 +282,12 @@ static inline float tfPlacaA(float x, int ganha) {
   return t * t * (3 - 2 * t);
 }
 static inline float tfLuzA(const Folha *f, int i) { return f->desliza ? tfPlacaA(f->luz[i].m.x, f->luz[i].m.alvo > 0.5f) : f->luz[i].v; }
-static inline float tfCresce(GfxRect r, float v) {   // 1,06 num botao; numa linha larga, poucos pixels de cada lado
-  return 1.0f + (r.w > 300 && r.h < 160 ? 0.02f : fminf(NV_MV_FOCO_BOTAO - 1.0f, 14.0f / fmaxf(fmaxf(r.w, r.h), 1))) * v;
+// Claro: o botao vai a 1,06, o cartao cresce 5 px de cada lado e a linha nao cresce, so acende.
+// Discreto: o item inteiro cresce ate 6%, no maximo 16 px de cada lado.
+static inline float tfCresce(GfxRect r, float v) {
+  float m = fmaxf(fmaxf(r.w, r.h), 1);
+  if (!ajustes_foco_branco()) return 1.0f + fminf(NV_MV_FOCO_BOTAO - 1.0f, 32.0f / m) * v;
+  return 1.0f + (r.w > 300 && r.h < 160 ? 0 : fminf(NV_MV_FOCO_BOTAO - 1.0f, 10.0f / m)) * v;
 }
 static inline void tfTocar(Folha *f) { if (!tfReduz()) { f->toque.x = NV_MV_TOQUE_ESC; f->toque.v = -0.6f; } f->toque.alvo = 1; }
 static inline void tfSubir(Folha *f, const TfCena *c, float dt, int red) {
@@ -391,11 +395,7 @@ static inline void tfFocoDesenhar(int tipo, GfxRect r, float raio, float a) {
       gfx_sombra_caixa_sob(r, raio, 0, 12, 28, NV_C_FLOW00_SHADOW, a);
       tfCorR(r, raio, NV_C_SOLID_ROW_FOCUS, a); break;
     case TFF_BRANCO: foco_papel(r, raio, a); break;
-    case TFF_PLACA:   // branco e foco; com o foco colorido, a placa da cor
-      if (!ajustes_foco_acento()) { foco_papel(r, raio, a); break; }
-      if (gfx_foco_placa(r, raio / r.h, 1, a)) break;
-      gfx_cor(r, raio / r.h, 1, 1, 1, 0.16f * a);
-      gfx_luz_canto(r, raio / r.h, r.w * 0.5f, -r.h * 0.4f, r.h * 1.5f, 1, 1, 1, 0.07f * a); break;
+    case TFF_PLACA: foco_papel(r, raio, a); break;
     case TFF_CARTAO: break;   // o cartao acende a propria cor e sobe
     case TFF_ACENTO: ajustes_acento(&ar, &ag, &ab); gfx_cor(r, raio / r.h, ar, ag, ab, a); break;
     case TFF_CAMPO:
@@ -424,7 +424,7 @@ static inline float tfClara(const Folha *f, float x, float y) {
   float v = 0;
   for (int i = 0; i < TF_LUZES; i++) {
     GfxRect r = f->luz[i].r;
-    if (!ajustes_foco_escuro() && (f->luz[i].tipo == TFF_BRANCO || f->luz[i].tipo == TFF_TECLA || (f->luz[i].tipo == TFF_PLACA && !ajustes_foco_acento())) && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
+    if (ajustes_foco_branco() && (f->luz[i].tipo == TFF_BRANCO || f->luz[i].tipo == TFF_TECLA || f->luz[i].tipo == TFF_PLACA) && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
       v = fmaxf(v, tfLuzA(f, i));
   }
   return v;

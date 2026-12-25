@@ -1815,21 +1815,13 @@
     "type": "color",
     "value": "#0000008C"
   },
+  "aj-foco-claro-2": {
+    "type": "color",
+    "value": "#ECEEF2"
+  },
   "aj-foco-tinta": {
     "type": "color",
-    "value": "#121216"
-  },
-  "aj-foco-esc-1": {
-    "type": "color",
-    "value": "#4A4D5A"
-  },
-  "aj-foco-esc-2": {
-    "type": "color",
-    "value": "#363943"
-  },
-  "aj-foco-esc-tinta": {
-    "type": "color",
-    "value": "#F3F2EF"
+    "value": "#0B0C0E"
   },
   "aj-peca-legenda-amarela": {
     "type": "color",

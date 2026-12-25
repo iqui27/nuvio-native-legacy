@@ -71,7 +71,7 @@ static int r2FocoAgora;   // 1 = as colunas acabaram de nascer: sem chegada
 enum { R2F_SEC = 20000, R2F_CHIP = 21000, R2F_DUV = 22000, R2F_ESC = 23000, R2F_PAG = 24000 };
 // BRANCO E FOCO, CINZA E CAMINHO (docs/motion/ajustes-movimento.html). Um branco so na tela:
 // a linha em foco vira placa clara e tudo que se escreve nela vira tinta. Quem ligou o
-// foco com cor (AJ_FOCO_ACENTO) fica com a placa de sempre.
+// foco Discreto nao tem placa: a letra fica clara.
 static float r2Tinta;   // 0 claro .. 1 tinta, ligado so enquanto a linha em foco se desenha
 static float r2TintaDe(float v) { return ajustes_foco_branco() ? pgTinta(v) : 0; }   // a virada e curta: no meio dela letra e placa teriam a mesma cor
 static void r2TxD(TxtLinha l, float x, float y, float a) {
@@ -125,7 +125,18 @@ static R2Foco *r2FocoDe(int chave, int foco) {
 // A placa e a letra viram juntas, num trecho curto da mola: a que perde apaga antes de a nova
 // acender. Se a placa seguisse a mola inteira, as duas passavam pelo mesmo cinza da letra.
 static float r2FocoV(const R2Foco *f) { return f ? tfPlacaA(f->m.x, f->foco) : 0; }
+// Discreto: com o foco na lista, os vizinhos apagam (linha a 70%, cartao a 52%). Sem o foco nela,
+// a lista fica inteira: numa tela de colunas, apagar as tres esconderia o caminho.
+enum { R2A_SEC, R2A_LISTA, R2A_ESC, R2A_PAG, R2A_DUV, R2A_CHIP, R2A_N };
+#define R2A_LINHA  0.70f
+#define R2A_CARTAO 0.52f
+static NvMola r2Ap[R2A_N];
+static float r2Apaga(int g, int on, const R2Foco *f, float piso) {
+  r2Ap[g].alvo = on && !ajustes_foco_branco();
+  return 1 - (1 - piso) * r2Ap[g].x * (1 - (f ? triClamp(f->m.x, 0, 1) : 0));
+}
 static void r2FocosPasso(float dt, int red) {
+  for (int g = 0; g < R2A_N; g++) { r2Ap[g].w = 22; r2Ap[g].z = 1; nv_mola_anda(&r2Ap[g], dt, red); }
   for (int i = 0; i < (int)(sizeof r2Focos / sizeof *r2Focos); i++) {
     R2Foco *f = &r2Focos[i];
     if (!f->visto && f->foco) { f->foco = 0; nv_mola_vai(&f->m, 0, NV_MV_DESFOCO); }
@@ -262,13 +273,7 @@ static void r2Atualizar(float dt, int red) {
   psAtualizar(dt, red, !e.nivel || (r2GeoViva() && r2GeoRaiz && r2Geo < 0.2f) || r2Chega < 0.2f);
 }
 static void r2PlacaDesenhar(GfxRect r, float a) {
-  float raio = 16.0f / r.h;
-  if (a <= 0.004f) return;
-  if (!ajustes_foco_acento()) { foco_papel(r, 16, a); return; }
-  if (ajustes_foco_acento() && gfx_foco_placa(r, raio, 1.0f, a)) return;
-  if (ajVid()) gfx_cor(r, raio, 1, 1, 1, 0.16f * a);
-  else gfx_cor(r, raio, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), a);
-  gfx_luz_canto(r, raio, r.w * 0.5f, -r.h * 0.4f, r.h * 1.5f, 1, 1, 1, 0.07f * a);
+  if (a > 0.004f && ajustes_foco_branco()) foco_papel(r, 16, a);
 }
 
 // --- TEXTO -----------------------------------------------------------------------
@@ -336,6 +341,7 @@ static void r2SecoesEm(GfxRect c, int trilho, float nomes, float larg) {
     }
     if (aberta) { ajNeutro(r, 16.0f, 0.12f, AJ_CHIP_SOL, r2CamK); ajIcone("aj_chevron-right", r.x + r.w - 40.0f, yc - 11.0f, 22.0f, 0.62f * r2CamK * nomes); }
     { R2Foco *fo = r2FocoDe(R2F_SEC + j, foco && !triUtil);
+    a *= r2Apaga(R2A_SEC, triIlha == TRI_SECOES && !triUtil, fo, R2A_LINHA);
     if (fo) { r2Erguer(r, fo); r2PlacaDesenhar(r, r2FocoV(fo)); r2Tinta = r2TintaDe(r2FocoV(fo)); foco = r2FocoV(fo) > 0.5f; }   // peso, seta, letra e placa viram no mesmo quadro
     ajIcone(ic, r.x + 20.0f, yc - 13.0f, 26.0f, a);
     r2Rotulo(i18n(nome), foco, r.x + 62.0f, yc, larg - 24.0f - 62.0f - (foco ? 48.0f : 16.0f), a * nomes);
@@ -529,6 +535,7 @@ static void r2Lista(GfxRect c, int pai, int sub, int papel, int aberto, float a)
         if ((papel == R2_CAMINHO && i == aberto) || (papel == R2_VIVA && i == focoItem && r2FocoFora())) ajNeutro(r, 16.0f, 0.12f, AJ_CHIP_SOL, papel == R2_CAMINHO ? r2CamK : 1);
         R2Foco *fo = papel == R2_VIVA ? r2FocoDe(i, i == focoItem && triIlha == TRI_LISTA && !triUtil && !r2FocoFora()) : NULL;
         int nasce = !fo && papel != R2_CAMINHO && r2Nasce(r, la);
+        if (papel == R2_VIVA) la *= r2Apaga(R2A_LISTA, triIlha == TRI_LISTA && !triUtil && !r2FocoFora() && rpOp < 0, fo, R2A_LINHA);
         if (fo) { r2Erguer(r, fo); r2PlacaDesenhar(r, la * r2FocoV(fo)); r2Tinta = r2TintaDe(r2FocoV(fo)); }
         if (papel == R2_VIVA) r2Perto = r2FocoV(fo);
         r2Linha(i, r, fo && r2FocoV(fo) > 0.5f, papel == R2_CAMINHO && i == aberto, la);
@@ -795,8 +802,7 @@ static void r2Botoes(float a) {
     if (fo) {
       float v = r2FocoV(fo) * a;
       r2Erguer(r, fo);
-      if (ajustes_foco_acento()) { ajNeutro(r, h * 0.5f, 0.16f, AJ_CHIP_SOL, v); gfx_luz_canto(r, 0.5f, r.w * 0.5f, -r.h * 0.4f, r.h * 1.5f, 1, 1, 1, 0.07f * v); }
-      else foco_papel(r, r.h * 0.5f, v);
+      foco_papel(r, r.h * 0.5f, v);
       r2Tinta = r2TintaDe(r2FocoV(fo));
     }
     if (i == TRI_C_AV && lig(AJ_AVANCADAS)) {

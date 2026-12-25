@@ -624,16 +624,19 @@ static void progressoTemporadaContrato(void) {
   assert(OPCOES[AJ_KIT_HOME_REMOVER].tipo == OP_ACAO && valorPadrao[AJ_KIT_HOME_REMOVER] == 0);
   assert(AJ_ANDROID_ESTEREO == AJ_KIT_HOME_REMOVER + 1 && !strcmp(CHAVE[AJ_ANDROID_ESTEREO], "androidStereoDownmixLocal"));
   // Fundo na cor de destaque (Desligado) e Cor do foco (Claro): locais, no fim da lista.
-  assert(AJ_FUNDO_ACENTO == AJ_BRILHO_CARTAO + 1 && AJ_FOCO_TOM == AJ_FUNDO_ACENTO + 1);
-  assert(!strcmp(CHAVE[AJ_FUNDO_ACENTO], "fundoAcentoLocal") && !strcmp(CHAVE[AJ_FOCO_TOM], "focoTomLocal"));
-  assert(somenteDesteAparelho(AJ_FUNDO_ACENTO) && somenteDesteAparelho(AJ_FOCO_TOM));
-  assert(valorPadrao[AJ_FUNDO_ACENTO] == 1 && valorPadrao[AJ_FOCO_TOM] == 0);
-  { int v0 = valor[AJ_FUNDO_ACENTO], v1 = valor[AJ_FOCO_TOM], v2 = valor[AJ_FOCO_ACENTO];
-    valor[AJ_FUNDO_ACENTO] = 1; valor[AJ_FOCO_TOM] = 0; valor[AJ_FOCO_ACENTO] = 1;
-    assert(!ajustes_fundo_acento() && !ajustes_foco_escuro() && ajustes_foco_branco());
-    valor[AJ_FUNDO_ACENTO] = 0; valor[AJ_FOCO_TOM] = 1; assert(ajustes_fundo_acento() && ajustes_foco_escuro() && !ajustes_foco_branco());
-    valor[AJ_FOCO_TOM] = 0; valor[AJ_FOCO_ACENTO] = 0; assert(!ajustes_foco_branco());
-    valor[AJ_FUNDO_ACENTO] = v0; valor[AJ_FOCO_TOM] = v1; valor[AJ_FOCO_ACENTO] = v2; }
+  assert(AJ_FUNDO_ACENTO == AJ_BRILHO_CARTAO + 1);
+  assert(!strcmp(CHAVE[AJ_FUNDO_ACENTO], "fundoAcentoLocal") && !strcmp(CHAVE[AJ_FOCO_ESTILO], "focoEstiloLocal"));
+  assert(somenteDesteAparelho(AJ_FUNDO_ACENTO) && somenteDesteAparelho(AJ_FOCO_ESTILO));
+  assert(valorPadrao[AJ_FUNDO_ACENTO] == 1 && valorPadrao[AJ_FOCO_ESTILO] == AJ_FOCO_CLARO);
+  { int v0 = valor[AJ_FUNDO_ACENTO], v1 = valor[AJ_FOCO_ESTILO];
+    valor[AJ_FUNDO_ACENTO] = 1; valor[AJ_FOCO_ESTILO] = AJ_FOCO_CLARO;
+    assert(!ajustes_fundo_acento() && ajustes_foco_estilo() == AJ_FOCO_CLARO && ajustes_foco_branco() && !ajustes_foco_acento());
+    { GfxRect linha = { 0, 0, 600, 64 }, cartao = { 0, 0, 400, 400 };
+      assert(tfCresce(linha, 1) == 1.0f && fabsf(tfCresce(cartao, 1) - 1.025f) < 0.0001f);   // a linha nao cresce, o cartao 5 px por lado
+      valor[AJ_FUNDO_ACENTO] = 0; valor[AJ_FOCO_ESTILO] = AJ_FOCO_DISCRETO;
+      assert(ajustes_fundo_acento() && !ajustes_foco_branco());
+      assert(fabsf(tfCresce(cartao, 1) - 1.06f) < 0.0001f && (tfCresce(linha, 1) - 1) * linha.w <= 32.01f && tfCresce(linha, 1) > 1.05f); }
+    valor[AJ_FUNDO_ACENTO] = v0; valor[AJ_FOCO_ESTILO] = v1; }
   assert(AJ_DET_PROG_TRILHA == AJ_ANDROID_ESTEREO + 1 && AJ_N > AJ_DET_PROG_TRILHA);
   assert(!strcmp(CHAVE[AJ_DET_PROG_TRILHA], "detalheProgressoTrilhaLocal"));
   assert(OPCOES[AJ_DET_PROG_TRILHA].n == 2 && valorPadrao[AJ_DET_PROG_TRILHA] == 0);
@@ -858,8 +861,8 @@ int main(int argc, char **argv) {
   // grupo e entre sessoes ligados (o comportamento de antes); reusar o ultimo
   // link ligado de fabrica (dono), 24 h. Uma vez cada na tela.
   assert(AJ_FONTE_GRUPO == AJ_ESCALA_TEXTO + 1 && AJ_LINK_PRAZO == AJ_FONTE_GRUPO + 3 &&
-         AJ_DET_ESPACO == AJ_LINK_PRAZO + 1 && AJ_FOCO_ACENTO == AJ_DET_ESPACO + 1 &&
-         AJ_NT_ORDEM == AJ_FOCO_ACENTO + 1 && AJ_ARTE_TOM == AJ_NT_ORDEM + 1 &&
+         AJ_DET_ESPACO == AJ_LINK_PRAZO + 1 && AJ_FOCO_ESTILO == AJ_DET_ESPACO + 1 &&
+         AJ_NT_ORDEM == AJ_FOCO_ESTILO + 1 && AJ_ARTE_TOM == AJ_NT_ORDEM + 1 &&
          AJ_NT_EP == AJ_URL_REM + 1 && AJ_LIVETV_SUGERIR == AJ_NT_EP + 1 && AJ_AUDIO_OFFSET == AJ_LIVETV_SUGERIR + 1 &&
          AJ_BIB_HOME == AJ_GUIA_CATEGORIAS + 1 && AJ_AMPLIACAO_ALGO == AJ_BIB_HOME + 1 &&
          AJ_AMPLIACAO_NITIDEZ == AJ_AMPLIACAO_ALGO + 1 && AJ_HDR_INTERFACE == AJ_AMPLIACAO_NITIDEZ + 1 &&

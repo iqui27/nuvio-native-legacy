@@ -1317,7 +1317,6 @@ static void pgLinha(const PgVista *v, int i, GfxRect ilha, float dy, float a, fl
   float yc = r.y + (pgLista() ? anim_mistura(triU(l->h) * 0.5f, triU(28.5f), ab) : r.h * 0.5f), xd = r.x + r.w - triU(20), x = r.x + triU(62), al = l->trava ? 0.55f + 0.17f * f : 1.0f, maxW;
   if (f > 0.004f) {
     if (branca) gfx_cor(r, triU(16) / r.h, PG_C(NV_C_FOCUS_ROW_BG), a * f);
-    else if (c21 && ajustes_foco_escuro() && !ajustes_foco_acento()) foco_papel(r, triU(16), a * f);
     else pgFocoNeutro(r, triU(16), a * f);
   }
   if (ab > 0.4f && pgLista()) {

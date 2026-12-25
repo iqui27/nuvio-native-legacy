@@ -144,7 +144,7 @@ const VALEM={
  ARTE_TOM:{'Vívido':()=>[C(13.500,20,8,MAG),C(32,20,8,AZ),C(50.500,20,8,AM)],'Claro':()=>[C(13.500,20,8,'#F1BDAB'),C(32,20,8,'#8FB8FF'),C(50.500,20,8,'#B8D995')]},
  FUNDO:{'Arte':iC('image',MAG),'Arte borrada':()=>borr(),'Frost':()=>[R(0,0,64,40,0,PT_),luz(10,6,46,'#8FB8FF',.9),R(13,8,38,24,6,L,.24)]},
  VIDRO:vid,VIDRO_FOSCO:vid,
- FOCO_TOM:{'Claro':()=>[R(9,11,46,18,6,L),R(16,18,24,4,2,K)],'Escuro':()=>[R(9,11,46,18,6,'#4A4D5A'),R(16,18,24,4,2,L)]},
+ FOCO_ESTILO:{'Claro':()=>[R(9,11,46,18,6,L),R(16,18,24,4,2,K)],'Discreto':()=>[R(18,6,28,4,2,L,.32),R(11,16.500,42,7,3.500,L),R(18,30,28,4,2,L,.32)]},
  SUAVIZAR_DEGRADES:{'Forte':()=>[[luz(64,20,74,AZ,1)]],'Desligado':()=>[seq(4).map(i=>R(i*16,0,16.200,40,0,AZ,.1+i*.25))]},
  VIDRO_QUALIDADE:{'Desempenho':iC('gauge',VE),'Alta':iC('gem',LV)},
  DET_ESPACO:{'Compacto':()=>esp(6),'Normal':()=>esp(9),'Confortável':()=>esp(12)},
@@ -176,4 +176,4 @@ const VALEM={
  SENSE_BYOK_PROVEDOR:{'Servidor Nuvio':iC('cloud',MAG),'Gemini':iC('sparkle',AZ),'OpenAI':iC('hexagon',VE),'Claude':iC('sun-medium',LJ),'Groq':iC('zap',VM)},
 };
 // Aqui a cor e a informacao: fica como esta.
-const COR_PROPRIA='EPG_PAIS FUNDO_DIN ARTE_TOM FUNDO VIDRO VIDRO_FOSCO FOCO_TOM SUAVIZAR_DEGRADES NT_EP HERO_FUNDO TRAILER_FONTE CW_FONTE SALVOS_DEST'.split(' ');
+const COR_PROPRIA='EPG_PAIS FUNDO_DIN ARTE_TOM FUNDO VIDRO VIDRO_FOSCO SUAVIZAR_DEGRADES NT_EP HERO_FUNDO TRAILER_FONTE CW_FONTE SALVOS_DEST'.split(' ');

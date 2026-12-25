@@ -240,9 +240,10 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
         gfx_opacidade_grupo = gc;
         continue;
       }
+      al *= r2Apaga(R2A_ESC, viva && !uxRodape, fo, R2A_LINHA);
       if (fo) {
         r2Erguer(c, fo);
-        foco_papel(c, 14, perto * al);
+        if (ajustes_foco_branco()) foco_papel(c, 14, perto * al);
       }
       if (rpOp == AJ_TEX_MB && fora && OPCOES[rpOp].valores) snprintf(b, sizeof b, "%s", i18n(OPCOES[rpOp].valores[v]));
       x = r.x + 62.0f ; xd = c.x + c.w - 16.0f;

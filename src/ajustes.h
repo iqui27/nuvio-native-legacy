@@ -318,7 +318,10 @@ int  ajustes_vidro(void);
 // "Contorno do vidro": 1 = o fio fino dos cartoes/linhas em repouso aparece.
 int  ajustes_vidro_contorno(void);
 // Accent focus is independent of glass: tinted glass or a solid tinted plate.
-int  ajustes_foco_acento(void);
+int  ajustes_foco_acento(void);          // o foco tingido saiu (AJ_FOCO_ESTILO): sempre 0, ate as telas deixarem de perguntar
+enum { AJ_FOCO_CLARO = 0, AJ_FOCO_DISCRETO };
+int  ajustes_foco_estilo(void);
+void ajustes_foco_estilo_trocar(void);   // salva como nos Ajustes
 int  ajustes_fundo_acento(void);   // 1 = o fundo e os detalhes dos Ajustes seguem a cor de destaque
 int  ajustes_foco_escuro(void);    // "Cor do foco": 1 = placa escura, letra clara
 int  ajustes_foco_branco(void);    // 1 = a placa do foco e a branca (nem escura, nem na cor)

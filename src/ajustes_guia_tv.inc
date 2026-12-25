@@ -681,12 +681,14 @@ static int ttSangra(int op) { return op == AJ_SEEKR_LIGADO || op == AJ_RELOGIO |
 // botoes com o foco. O cartao inteiro sobe; nada tem contorno.
 static void ttCartao(int i, float x, float y, float topo, float base, float a) {
   int disp = tourDisponivel(i), s = i % TT_SLOTS, k, novo = tourNovo(i);
-  float f = tourPerg ? 0 : tourFocoA[i], ix = x + triU(22), al = disp ? a : 0.42f * a;
+  float f = tourPerg ? 0 : tourFocoA[i], ix, al;
+  if (!tourPerg && !ajustes_foco_branco()) a *= anim_mistura(R2A_CARTAO, 1, triClamp(f, 0, 1));   // Discreto: o foco cresce e os outros apagam
+  ix = x + triU(22); al = disp ? a : 0.42f * a;
   GfxRect c = { x, y, triU(TT_W), triU(TT_H) }, r = { x + triU(10), y + triU(10), triU(TT_ARW), triU(TT_ARH) };
   float sai = triClamp(1 - f / 0.4f, 0, 1), entra = triClamp((f - 0.3f) / 0.7f, 0, 1), yp = y + triU(368);   // o estado e os botoes moram no mesmo lugar
-  if (!ajustes_animacoes_reduzidas()) gfx_transformar(c.x + c.w * 0.5f, c.y + c.h * 0.5f, 1 + 0.018f * f, 0, -NV_MV_FOCO_LIFT * f);
+  if (!ajustes_animacoes_reduzidas()) gfx_transformar(c.x + c.w * 0.5f, c.y + c.h * 0.5f, tfCresce(c, f), 0, -NV_MV_FOCO_LIFT * f);
   acNeutraFunda(c, triU(28) / c.h, a);
-  if (f > 0.004f) gfx_cor(c, triU(28) / c.h, 1, 1, 1, 0.16f * f * a);
+  if (f > 0.004f && ajustes_foco_branco()) gfx_cor(c, triU(28) / c.h, 1, 1, 1, 0.16f * f * a);
   if (!TOUR[i].img) gfx_degrade(r, triU(20), 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ (NV_C_AJ_PECA_FUNDO_1 & ~255u) | (unsigned)(255 * a), (NV_C_AJ_PECA_FUNDO_2 & ~255u) | (unsigned)(255 * a) });
   if (TOUR[i].img) {   // a cena gerada para a funcao, na proporcao exata da moldura
     char rel[80], cam[1100];
