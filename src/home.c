@@ -7701,7 +7701,10 @@ static void desenhaHero(Uint32 agora, float saida) {
     const char *arte = (arteA && arteA[0]) ? arteA : ci ? arteDoItem(ci, &ehPoster) : NULL;
     if (arte && arte[0] && !home_proximo_desfocar(ci, arte)) {
       homeluz_alvo(arteA, agora);
-      if (homeluz_veus()) heroLuzUnico = gfx_hero_luz(rLuz, tAtu, tex_aspecto(arte), luzSai);
+      // De 0,86 em diante a dissolucao ja levou tudo (1.45 - 1.70 * sai <= 0 no topo):
+      // desenhar seria uma tela inteira transparente por quadro (C9: 50 -> 30 fps).
+      if (luzSai >= 0.86f) heroLuzUnico = 1;
+      else if (homeluz_veus()) heroLuzUnico = gfx_hero_luz(rLuz, tAtu, tex_aspecto(arte), luzSai);
     }
   }
   if (!heroM6Unico && !heroLuzUnico) {
