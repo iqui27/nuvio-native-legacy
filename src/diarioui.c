@@ -90,7 +90,8 @@ enum {
   FOLHA_NADA = 0,
   FOLHA_NOTA,
   FOLHA_ACOES,
-  FOLHA_SYNC
+  FOLHA_SYNC,
+  FOLHA_DIAS
 };
 
 enum {
@@ -515,7 +516,7 @@ static void consultarSync(DiarioNuvemStatus *st, char *coS, size_t coN,
 
 static void abrirFolha(int qual) {
   const DiarioEntrada *e = entradaFoco();
-  if (qual != FOLHA_SYNC && !e) return;
+  if (qual != FOLHA_SYNC && qual != FOLHA_DIAS && !e) return;
   S.folha = qual;
   S.folhaVisivel = qual;
   if (e) S.folhaEnt = *e;
@@ -1107,6 +1108,7 @@ static void eventoFolha(SDL_Keycode k, int ok, int voltar) {
     return;
   }
   if (voltar) { fecharFolha(); return; }
+  if (S.folha == FOLHA_DIAS) { dfDiasEvento(k, ok); return; }
 
   if (S.folha == FOLHA_NOTA) {
     // 0 a escada da nota, 1..3 as tags, 4 os dois botoes.
@@ -1254,6 +1256,7 @@ static const char *duChave(const char *a, const char *b, const char *c) {
 }
 
 const char *diarioui_foco_chave(void) {
+  if (S.folha == FOLHA_DIAS) { snprintf(S.focoChave, sizeof S.focoChave, "dias:%d", D.dia); return S.focoChave; }
   if (S.folha == FOLHA_NOTA) {
     if (S.notaLinha == 0) snprintf(S.focoChave, sizeof S.focoChave, "nota:%d", S.notaCol);
     else if (S.notaLinha == 4) snprintf(S.focoChave, sizeof S.focoChave, S.notaCol ? "nota:coracao" : "nota:salvar");

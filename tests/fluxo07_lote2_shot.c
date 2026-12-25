@@ -460,35 +460,6 @@ static void j_tecla(SDL_Keycode tecla) {
   conquistas_evento(&ev);
 }
 
-// T7 transfere foco e input no marco, nao no quadro do KEYDOWN.
-static void j_esperar_busca(int origem, const char *chave) {
-  assert(t7Dip.ativo && !t7Dip.passou && conquistas_vista() == origem);
-  assert(!strcmp(conquistas_foco_chave(), chave));
-  for (int i = 1; i <= 20 && t7Dip.ativo; i++)
-    conquistas_atualizar(1.f / 60, (origem == V_HUB ? 600 : 2500) + i * 1000 / 60);
-  assert(!t7Dip.ativo && t7Dip.passou && conquistas_vista() != origem);
-}
-
-static void j_busca(void) {
-  foco = B_JOR_CACAR;
-  j_tecla(SDLK_RETURN);
-  j_esperar_busca(V_HUB, "acao:cacar");
-  assert(conquistas_vista() == CONQUISTAS_VISTA_BUSCA);
-  assert(!strcmp(conquistas_foco_chave(), "busca:tecla:a"));
-  if (cenaJ == 18) return;
-  SDL_Event ev = {.type = SDL_TEXTINPUT};
-  snprintf(ev.text.text, sizeof ev.text.text, "gre");
-  conquistas_evento(&ev);
-  conquistas_atualizar(1.f / 60, 1000);
-  assert(spotpessoa_n("gre") == 4);
-  // Sai na borda da primeira linha, inclusive no teclado de seis colunas.
-  for (int i = 0; i < 7; i++) {
-    const char *chave = conquistas_foco_chave();
-    if (chave && !strncmp(chave, "pessoa:", 7)) break;
-    j_tecla(SDLK_RIGHT);
-  }
-}
-
 static void j_abrir(void) {
   conquistas_teste_esquecer();
   j_preparar_cacas(cenaJ);
@@ -499,45 +470,7 @@ static void j_abrir(void) {
     assert(conquistas_aviso_aberto() && !conquistas_aberto());
     return;
   }
-  if (cenaJ >= 7 && cenaJ <= 11) {
-    conquistas_abrir();
-    if (hubSub != HUB_CONQUISTAS) {
-      foco = T_HUB_CONQ;
-      ok();
-    }
-    assert(hubSub == HUB_CONQUISTAS);
-    if (cenaJ != 9) assert(conquistas_filtradas() == 30);
-    if (cenaJ == 8) {
-      foco = T_ABA0 + A_PREMIOS;
-      ok();
-      assert(conquistas_aba() == A_PREMIOS && !conquistas_filtradas());
-    } else if (cenaJ == 9 || cenaJ == 10) {
-      foco = B_FAMS;
-      if (cenaJ == 10) {
-        ok();
-        assert(conquistas_vista() == CONQUISTAS_VISTA_FAMILIAS);
-        foco = F_CARD0 + CQ_FAM_DIRETOR;
-      }
-    } else {
-      int pos = 0;
-      while (pos < nvis && strcmp(st.e[vis[pos]].chave, "dir:137427"))
-        pos++;
-      assert(pos < nvis);
-      foco = C_CARD0 + pos;
-      garantir_visivel();
-      if (cenaJ == 7) {
-        // A grade por nivel tem uma linha acima do emblema desta prancha.
-        j_tecla(SDLK_DOWN);
-        j_tecla(SDLK_UP);
-        assert(foco == C_CARD0 + pos && pos == topo * colunas);
-      } else {
-        ok();
-        assert(conquistas_vista() == CONQUISTAS_VISTA_DETALHE);
-        foco = B_DET_TRILHA;
-      }
-    }
-    return;
-  }
+  if (cenaJ >= 7 && cenaJ <= 11) { conquistas_abrir_grade(); return; }
   if (cenaJ == 5 || (cenaJ >= 13 && cenaJ <= 15)) {
     int idx = cenaJ >= 14 ? 1 : 0;
     conquistas_abrir_jornadas(idx);
@@ -553,7 +486,6 @@ static void j_abrir(void) {
       if (getenv("NV_F07_NOTAS")) {
         // OK curto num filme com nota: o cartaz afunda e as Notas abrem.
         jorAtual = foco - B_FILME0;
-        t3.bloqueioOK = 0;
         j_tecla(SDLK_RETURN);
         for (int i = 0; i < 20; i++) conquistas_atualizar(1.f / 60, 600 + i * 16);
         assert(jorNotas && foco == B_NTVER);
@@ -577,25 +509,12 @@ static void j_abrir(void) {
     return;
   }
   conquistas_abrir_jornadas(-1);
-  assert(hubSub == HUB_JORNADAS && conquistas_vista() == CONQUISTAS_VISTA_HUB);
-  assert(nSug == (cenaJ == 3 ? 0 : 3));
-  if (cenaJ == 2) {
-    assert(!caca_n());
-    foco = B_SUG0;
-  } else if (cenaJ == 4) {
-    foco = B_JOR_NOVA;
-    ok();
-    assert(modalNova && caca_n_trilhas() == 14);
-    assert(!modalOff && foco == B_MOD_ITEM0);
-  } else if (cenaJ == 6 || cenaJ == 18) {
-    j_busca();
-  } else {
-    assert(foco == (cenaJ == 16 ? B_JOR_DET : B_JOR_VER));
-  }
 }
 
 static void j_validar_foco(void) {
   if (getenv("NV_F07_FILMES")) return;
+  // Cristais, Todas as jornadas e pessoas: tests/fluxo07_mes_shot.c.
+  if (!j_aviso() && cenaJ != 5 && !(cenaJ >= 13 && cenaJ <= 15)) return;
   const char *real = conquistas_foco_chave();
   const char *esperada = planosJ[cenaJ - 1].esperada;
   const char *id = planosJ[cenaJ - 1].id;

@@ -651,6 +651,13 @@ static void testeFita(void) {
   tecla(SDLK_RIGHT); assert(focoEm("diario:mes"));               // nao ha mes no futuro
   tecla(SDLK_LEFT); assert(focoEm("diario:mes") && diarioui_teste_fita_n() == 1);
   tecla(SDLK_RIGHT); assert(diarioui_teste_fita_n() == 3);
+  // OK no mes abre o calendario; OK num dia volta a fita parada nele.
+  tecla(SDLK_RETURN); assert(diarioui_teste_folha() == 4 && focoEm("dias:1"));
+  tecla(SDLK_UP); tecla(SDLK_LEFT); assert(focoEm("dias:1"));
+  tecla(SDLK_RIGHT); desenharQuadro(); tecla(SDLK_RETURN);
+  assert(diarioui_teste_folha() == 0 && focoEm("diario:tt1002:1:3"));
+  tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_RETURN); tecla(SDLK_LEFT); tecla(SDLK_RETURN);
+  tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_UP); assert(focoEm("diario:mes"));
   tecla(SDLK_DOWN); tecla(SDLK_DOWN); assert(focoEm("diario:tt1001"));   // para a frente, o mes comeca do dia 1
   // Repetir a seta na ponta nao troca de mes; apertar de novo troca.
   teclaRep(SDLK_LEFT); assert(focoEm("diario:tt1001"));

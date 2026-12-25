@@ -37,6 +37,7 @@ static struct {
   float dt;
   int doPerfil;                           // os cartazes partem da fita do Perfil
   int pediuBusca;
+  int dia;                                // o dia em foco no calendario
   unsigned ger;                           // geracao do Diario ja lida
 } D;
 
@@ -215,6 +216,7 @@ static void eventoDiario(SDL_Keycode k, int ok, int voltar, int menu, int solta)
   if (S.zona == Z_CAB) {
     if (dx) { if (dx > 0 && noMesAtual()) dfLimite(1); else dfMesPasso(dx); S.zona = Z_CAB; }
     else if (k == SDLK_UP) { if (ajustes_menu_topo()) S.querSair = 1; else S.pediuRelogio = 1; }
+    else if (ok && D.f.n) { D.dia = D.f.v[D.sel].dia; abrirFolha(FOLHA_DIAS); }
     else if (k == SDLK_DOWN || ok) { S.zona = D.f.n ? Z_FILTROS : Z_MURAL; S.focoIdx = 0; }
     return;
   }
@@ -463,7 +465,7 @@ static void dfFita(float a, int ptr) {
     float f = D.v[i].foco.x, c = anim_clamp(D.v[i].chega.x, 0, 1);
     if (r.x > NV_TELA_W || r.x + r.w < 0) continue;
     // O cartaz aberto viaja para a pagina: ali quem desenha e dfPagina.
-    if (i == D.sel && D.folha.x > .002f && S.folhaVisivel != FOLHA_SYNC) continue;
+    if (i == D.sel && D.folha.x > .002f && S.folhaVisivel != FOLHA_SYNC && S.folhaVisivel != FOLHA_DIAS) continue;
     fita_cartaz(r, D.f.v[i].poster, D.fora[i] ? .45f : i == D.sel ? 1 : .82f, f, a * c);
     if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ptrDfItem, 0, i);
     if (D.fora[i] || (i && D.f.v[i - 1].dia == D.f.v[i].dia && !D.fora[i - 1] && i != D.sel && r.w < 60)) continue;
@@ -686,12 +688,103 @@ static void dfSync(float v, float a, int ptr) {
   if (ptr && pode) ponteiro_alvo(b.x, b.y, b.w, b.h, NULL, off ? ptrFecharFolha : clickSyncBtn, semConta, 0);
 }
 
+// O mes em calendario (prancha rAY2o): a capa do dia em cada casa, e ao lado o
+// que foi visto no dia em foco. OK volta a fita, parada nesse dia.
+static int dfDoDia(int dia) {
+  for (int i = D.f.n - 1; i >= 0; i--) if (D.f.v[i].dia == dia) return i;
+  return -1;
+}
+static void dfDiasAbrir(int dia) {
+  int i = dfDoDia(dia);
+  D.dia = dia;
+  if (i < 0) return;
+  dfFiltrar(DF_TUDO);
+  D.sel = i;
+  dfAlinhar();
+  S.zona = Z_MURAL;
+  S.focoIdx = 0;
+  fecharFolha();
+}
+static void dfDiasEvento(SDL_Keycode k, int ok) {
+  int d = D.dia + (k == SDLK_RIGHT) - (k == SDLK_LEFT) + 7 * ((k == SDLK_DOWN) - (k == SDLK_UP));
+  if (ok) dfDiasAbrir(D.dia);
+  else if (d >= 1 && d <= D.f.dias) D.dia = d;
+}
+static void ptrDfDia(int z, int d) { (void)z; if (D.dia == d) dfDiasAbrir(d); else D.dia = d; }
+
+static void dfDias(float v, float a, int ptr) {
+  int sem, idi = ajustes_idioma(), i = dfDoDia(D.dia), qtd = 0, eps = 0, seg = 0;
+  char s[240], e[64];
+  float k = dfK(v, 0) * a, x = 1320.0f;
+  diaSemanaEpoch(S.ano, S.mes, 1, &sem);
+  escreverTokBruta(papelDisplay(), i18n("Diário"), NV_C_GLASS_FG_66, FITA_X, 58.0f, 600.0f, k);
+  snprintf(s, sizeof s, D.f.diasAtivos == 1 ? i18n("1 dia") : i18n("%d dias"), D.f.diasAtivos);
+  idioma_mes_ano(idi, i18n(MESES[S.mes - 1]), S.ano, e, sizeof e);
+  snprintf(s + strlen(s), sizeof s - strlen(s), " · %s", e);
+  escreverTokBruta(F00_TXT(HERO), s, NV_C_GLASS_FG, FITA_X, 124.0f, 1500.0f, k);
+  for (int d = 0; d < 7; d++) {
+    static const char *const CURTO[7] = { "Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb" };
+    escreverTokBruta(papelBody(), i18n(CURTO[d]), NV_C_GLASS_FG_66, FITA_X + 162.0f * (float)d, 222.0f, 140.0f, k);
+  }
+  for (int passe = 0; passe < 2; passe++)
+    for (int d = 1; d <= D.f.dias; d++) {
+      if ((d == D.dia) != passe) continue;
+      int casa = sem + d - 1, q = dfDoDia(d);
+      float f = foco_vivo(&D.dia, d, d == D.dia && S.folha == FOLHA_DIAS), kd = dfK(v, 1 + casa / 14) * a, g = 1 + .14f * f;
+      GfxRect r = { FITA_X + 162.0f * (float)(casa % 7), 262.0f + 122.0f * (float)(casa / 7), 150.0f, 112.0f };
+      r = (GfxRect){ r.x - r.w * (g - 1) * .5f, r.y - r.h * (g - 1) * .5f, r.w * g, r.h * g };
+      GLuint t = q >= 0 && D.f.v[q].poster[0] ? tex_obter_larg(D.f.v[q].poster, 170.0f) : 0;
+      if (f > .01f) gfx_sombra_caixa_sob(r, 16.0f, 0, 12, 28, NV_C_FLOW00_SHADOW, kd * f);
+      corTok(r, 16.0f / r.h, q >= 0 ? NV_C_SOLID_INFO : ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, kd);
+      if (q < 0 && f > .01f) corTok(r, 16.0f / r.h, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, kd * f);
+      if (t) {
+        gfx_tex_aspect_atual = tex_aspecto(D.f.v[q].poster);
+        gfx_rect(r, t, GFX_VITRINE, 0, .35f, 0, 16.0f / r.h, 0, 0, 0, kd * (.78f + .22f * f));
+        gfx_tex_aspect_atual = 0;
+      }
+      snprintf(s, sizeof s, "%d", d);
+      float nw = (float)txt_largura_familia(papelBodyL(), s, txt_fonte_interface());
+      GfxRect p = { r.x + 10.0f, r.y + r.h - 44.0f, nw + 24.0f, 34.0f };
+      if (f > .01f) plrui_pilula_foco(p, kd * f);
+      escreverFoco(papelBodyL(), s, q >= 0 ? NV_C_GLASS_FG : NV_C_GLASS_FG_45, f, p.x + 12.0f, p.y + 3.0f, 0, kd);
+      if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ptrDfDia, 0, d);
+    }
+  // Ao lado, o dia em foco.
+  k = dfK(v, 3) * a;
+  { struct tm m;
+    memset(&m, 0, sizeof m);
+    m.tm_year = S.ano - 1900; m.tm_mon = S.mes - 1; m.tm_mday = D.dia; m.tm_hour = 12; m.tm_isdst = -1;
+    dfData((long long)mktime(&m), s, sizeof s); }
+  escreverTokBruta(papelDisplay(), s, NV_C_GLASS_FG, x, 262.0f, 504.0f, k);
+  for (int j = 0; j < D.f.n; j++)
+    if (D.f.v[j].dia == D.dia) { qtd++; eps += D.f.v[j].e.episodio ? D.f.v[j].n : 0; seg += D.f.v[j].e.durSeg * D.f.v[j].n; }
+  if (i < 0) { escreverTokBruta(papelTitle(), i18n("Nada por aqui ainda"), NV_C_GLASS_FG_66, x, 318.0f, 504.0f, k); return; }
+  s[0] = 0;
+  if (seg >= 60) formatarDuracaoCol(seg / 60, s, sizeof s);
+  if (eps > 1) { snprintf(e, sizeof e, i18n("%d episódios"), eps); snprintf(s + strlen(s), sizeof s - strlen(s), "%s%s", s[0] ? " · " : "", e); }
+  escreverTokBruta(papelTitle(), s, NV_C_GLASS_FG_66, x, 318.0f, 504.0f, k);
+  float y = 384.0f;
+  for (int j = D.f.n - 1, n = 0; j >= 0 && n < 3; j--) {
+    if (D.f.v[j].dia != D.dia) continue;
+    char nome[160], ep[64];
+    dfTitulo(&D.f.v[j], nome, sizeof nome, ep, sizeof ep);
+    fita_cartaz((GfxRect){ x, y, 112.0f, 168.0f }, D.f.v[j].poster, 1, .4f, k);
+    escreverTokBruta(papelTitle(), nome, NV_C_GLASS_FG, x + 136.0f, y + 36.0f, 368.0f, k);
+    if (D.f.v[j].nota) snprintf(s, sizeof s, "%s%s%s: %d", ep, ep[0] ? " · " : "", i18n("Sua nota"), D.f.v[j].nota);
+    else snprintf(s, sizeof s, "%s", ep);
+    escreverTokBruta(papelBodyL(), s, NV_C_GLASS_FG_66, x + 136.0f, y + 78.0f, 368.0f, k);
+    y += 190.0f; n++;
+  }
+  (void)qtd;
+}
+
 static void dfPagina(float a) {
   float v = anim_clamp(D.folha.x, 0, 1);
   int qual = S.folha != FOLHA_NADA ? S.folha : S.folhaVisivel, ptr = S.folha != FOLHA_NADA && v > .6f;
   if (v <= .002f || qual == FOLHA_NADA) return;
   if (ptr) ponteiro_camada();
   if (qual == FOLHA_SYNC) { dfSync(v, a, ptr); return; }
+  if (qual == FOLHA_DIAS) { dfDias(v, a, ptr); return; }
   // O cartaz sai da fita e cresce ate virar a pagina.
   GfxRect r = dfTem() ? dfRect(D.sel) : (GfxRect){ FITA_X, DF_CARTAZ_Y, DF_CARTAZ_W, DF_CARTAZ_W * 1.5f };
   float u = D.folha.x;
@@ -707,7 +800,7 @@ static void dfDesenhar(float a, int ptr) {
   S.focoTravaPendente = 0;
   f07_social_fundo_hub(a);
   // Na pagina a cena continua, mais escura: o titulo e o mesmo.
-  f07_cena_desenhar(&D.cena, S.folhaVisivel == FOLHA_SYNC && v > .3f ? "" : D.cenaUrl, 1.0f + .35f * v, D.dt, a);
+  f07_cena_desenhar(&D.cena, (S.folhaVisivel == FOLHA_SYNC || S.folhaVisivel == FOLHA_DIAS) && v > .3f ? "" : D.cenaUrl, 1.0f + .35f * v, D.dt, a);
   if (resto > .002f) {
     dfTopo(resto, ptr);
     if (D.f.n) { dfTexto(resto); dfBotoes(resto, ptr); }

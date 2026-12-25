@@ -223,6 +223,7 @@ int main(int argc, char **argv) {
   tecla(SDLK_RETURN); foto_("sync", 60);
   tecla(SDLK_ESCAPE); for (int i = 0; i < 30; i++) q2();
   tecla(SDLK_UP); espera("diario:mes"); foto_("diario-mes", 20);
+  tecla(SDLK_RETURN); foto_("dias", 60); tecla(SDLK_ESCAPE); for (int i = 0; i < 40; i++) q2();
   tecla(SDLK_LEFT); foto_("diario-vazio", 60);
 
   // Cristais, todas as jornadas, pessoas e nenhuma jornada.
@@ -251,7 +252,10 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 5; i++) { tecla(SDLK_UP); }
   for (int i = 0; i < 6; i++) { char n[24]; tecla(SDLK_RIGHT); snprintf(n, sizeof n, "pessoas-aba-%d", i + 1); foto_(n, 40);
     if (!i) { tecla(SDLK_DOWN); tecla(SDLK_r); tecla(SDLK_8); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); foto_("pessoas-codigo", 40); tecla(SDLK_UP); tecla(SDLK_UP); } }
-  naOutra = 3; grupoui_abrir(); foto_("grupo", 80); tecla(SDLK_DOWN); tecla(SDLK_DOWN); foto_("grupo-foco", 40);
+  naOutra = 3; grupoui_abrir(); foto_("grupo", 80); tecla(SDLK_UP); foto_("grupo-foco", 40); tecla(SDLK_DOWN);
+  tecla(SDLK_RETURN); foto_("grupo-votar", 80);
+  for (int i = 0; i < 6; i++) { tecla(SDLK_RETURN); for (int j = 0; j < 30; j++) q2(); }
+  foto_("grupo-fim", 60);
   companion_encerrar();
   fluxo00_shot_fechar(shot);
   return 0;
