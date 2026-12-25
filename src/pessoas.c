@@ -269,8 +269,10 @@ static char  feitoPub[16];        // quem acabou de mudar (a pilula acende)
 static Uint32 feitoAte;
 static RecPessoa peAceito;
 static int peIndiceAceito = -1;
-enum { PE_DIGITOS = 6, PE_TECLA_CAMPO = -1, PE_TECLA_OK = 9, PE_TECLA_ZERO,
-       PE_TECLA_APAGAR, PE_TECLA_PROPRIO };
+// O alfabeto dos codigos no servidor (CODIGO_ABC): sem l, o, 0 e 1, que se
+// confundem na tela. Duas linhas de 16, apagar no fim da segunda.
+static const char PE_ABC[] = "abcdefghijkmnpqrstuvwxyz23456789";
+enum { PE_DIGITOS = 6, PE_LINHA_N = 16, PE_TECLA_APAGAR = 32, PE_TECLA_PROPRIO };
 static int peTecla, peVinculando;
 static char peCodigo[PE_DIGITOS + 1];
 static int   confirmando = -1;    // indice de linha esperando o segundo OK
@@ -420,7 +422,7 @@ void pessoas_fechar_imediato(void) {
   abaPos = abaFocoAnim = anim = formaV = rolagem = rolagemAlvo = rolagemV = entradaItens = 0.f;
   peAbas = (F07Seg){0};
   peDescer = peVinculando = 0;
-  peTecla = 4;
+  peTecla = 0;
   peAdiada = confirmando = voltaPara = focoVolta = peIndiceAceito = -1;
   opAtual = tecladoPara = acaoFalhou = listaOrigem = listaCarregando = listaErro = 0;
   avisoErro = rascVivo = 0;
@@ -455,7 +457,7 @@ static void abrirComum(void) {
   peSaida.vista.it = NULL;
   peDescer = 0;
   peAdiada = -1;
-  peCodigo[0] = 0; peTecla = 4; peVinculando = 0;
+  peCodigo[0] = 0; peTecla = 0; peVinculando = 0;
   ultimaBusca[0] = 0;
   listaOrigem = 0; listaCarregando = 0; listaErro = 0;
   abaAtiva = ABA_BUSCA; naBarraAbas = 0; abaPos = 0.0f; abaFocoAnim = 0.0f;
@@ -960,7 +962,7 @@ static void trocarAba(int novaAba, Uint32 agora) {
     peTroca(novaAba);
     if (opAtual == A_PESSOA) voltaPara = -1;
     peCodigo[0] = 0;
-    peTecla = 4;
+    peTecla = 0;
   }
   abaAtiva = novaAba;
   confirmando = -1;
@@ -1287,10 +1289,17 @@ static int peEmCodigo(void) {
 static void peDigitar(char c) {
   size_t n = strlen(peCodigo);
   if (peVinculando || n >= PE_DIGITOS) return;
+  if (c >= 'A' && c <= 'Z') c = (char)(c + 'a' - 'A');
+  if (!strchr(PE_ABC, c)) return;
   peCodigo[n] = c;
   peCodigo[n + 1] = 0;
   aviso[0] = 0;
-  if (n + 1 == PE_DIGITOS) peTecla = PE_TECLA_OK;
+  if (n + 1 < PE_DIGITOS) return;
+  // A sexta letra ja procura: nao ha o que confirmar.
+  if (recomenda_vincular(peCodigo)) {
+    peVinculando = 1;
+    dizer(i18n("Procurando esse código..."), SDL_GetTicks(), 0);
+  } else dizerErro(i18n("Não foi possível adicionar. Tente novamente."), SDL_GetTicks());
 }
 
 static void peFocarCodigo(int tecla, int b) {
@@ -1304,26 +1313,13 @@ static void peAtivarCodigo(int tecla, int b) {
   if (!aberto || teclado_aberto() || !peEmCodigo() || peVinculando) return;
   peFocarCodigo(tecla, b);
   size_t n = strlen(peCodigo);
-  if (tecla == PE_TECLA_CAMPO) {
-    // O serviço também usa códigos alfanuméricos. O campo abre o teclado
-    // completo da TV, conservando os números já digitados.
-    tecladoPara = A_CODIGO;
-    teclado_abrir_com("Código do amigo", "O código tem 6 letras ou números.", PE_DIGITOS,
-                      "abcdefghijklmnopqrstuvwxyz0123456789", peCodigo);
-  } else if (tecla == PE_TECLA_PROPRIO) {
+  if (tecla == PE_TECLA_PROPRIO) {
     aberto = 0;
     recenviar_abrir_amigos();
   } else if (tecla == PE_TECLA_APAGAR) {
     if (n) peCodigo[n - 1] = 0;
     aviso[0] = 0;
-  } else if (tecla == PE_TECLA_OK) {
-    Uint32 agora = SDL_GetTicks();
-    if (n != PE_DIGITOS) return;
-    if (recomenda_vincular(peCodigo)) {
-      peVinculando = 1;
-      dizer(i18n("Procurando esse código..."), agora, 0);
-    } else dizerErro(i18n("Não foi possível adicionar. Tente novamente."), agora);
-  } else peDigitar(tecla == PE_TECLA_ZERO ? '0' : (char)('1' + tecla));
+  } else if (tecla >= 0 && tecla < PE_TECLA_APAGAR) peDigitar(PE_ABC[tecla]);
 }
 
 static int peEventoCodigo(SDL_Keycode k) {
@@ -1333,21 +1329,17 @@ static int peEventoCodigo(SDL_Keycode k) {
   else if (k == SDLK_KP_0) peDigitar('0');
   else if (k >= SDLK_KP_1 && k <= SDLK_KP_9) peDigitar((char)('1' + k - SDLK_KP_1));
   else if (k == SDLK_UP) {
-    if (peTecla < 0 || peTecla == PE_TECLA_PROPRIO) naBarraAbas = 1;
-    else peTecla = peTecla < 3 ? PE_TECLA_CAMPO : peTecla - 3;
+    if (peTecla == PE_TECLA_PROPRIO) naBarraAbas = 1;
+    else if (peTecla >= PE_LINHA_N) peTecla = peTecla == PE_TECLA_APAGAR ? PE_LINHA_N - 1 : peTecla - PE_LINHA_N;
+    else if (peTecla > 9) peTecla = PE_TECLA_PROPRIO;
+    else naBarraAbas = 1;
   } else if (k == SDLK_DOWN) {
-    if (peTecla == PE_TECLA_CAMPO) peTecla = 1;
-    else if (peTecla < PE_TECLA_OK) {
-      peTecla += 3;
-      if (peTecla == PE_TECLA_OK && strlen(peCodigo) != PE_DIGITOS) peTecla = PE_TECLA_ZERO;
-    }
+    if (peTecla == PE_TECLA_PROPRIO) peTecla = 10;
+    else if (peTecla < PE_LINHA_N) peTecla += PE_LINHA_N;
   } else if (k == SDLK_LEFT) {
-    if (peTecla == PE_TECLA_PROPRIO) peTecla = PE_TECLA_CAMPO;
-    else if (peTecla > 0 && peTecla % 3 && (peTecla != PE_TECLA_ZERO || strlen(peCodigo) == PE_DIGITOS))
-      --peTecla;
+    if (peTecla != PE_TECLA_PROPRIO && peTecla != 0 && peTecla != PE_LINHA_N) --peTecla;
   } else if (k == SDLK_RIGHT) {
-    if (peTecla != PE_TECLA_PROPRIO)
-      peTecla = peTecla < 0 || peTecla % 3 == 2 ? PE_TECLA_PROPRIO : peTecla + 1;
+    if (peTecla != PE_TECLA_PROPRIO && peTecla != PE_LINHA_N - 1 && peTecla != PE_TECLA_APAGAR) ++peTecla;
   } else return 0;
   return 1;
 }
@@ -1365,7 +1357,7 @@ static void peResultadoCodigo(Uint32 agora) {
              nome[0] && !rec_nome_reserva(nome) ? nome : i18n("Seu amigo"));
     dizer(texto, agora, PE_FEITO_MS);
     peCodigo[0] = 0;
-    peTecla = 4;
+    peTecla = 0;
   } else {
     dizerErro(est == REC_VINC_EU_MESMO ? i18n("Esse código é o seu.") :
               est == REC_VINC_NAO_ACHOU ? i18n("Ninguém tem esse código. Confira as 6 letras.") :
@@ -1802,8 +1794,6 @@ static GfxRect retLinha(float x, float y, float h) {
 #define NV_PE_COD_LEGENDA_Y  250.f
 #define NV_PE_COD_Y          276.f
 #define NV_PE_COD_W           88.f
-#define NV_PE_COD_TECLAS_Y   420.f
-#define NV_PE_COD_TECLA_D     96.f
 #define NV_PE_COD_PROPRIO_X 1100.f
 
 static int coletarPosteresPrevia(const RecPessoa *p, char urls[][NV_ARTE_URL_MAX], int max);
@@ -2367,7 +2357,7 @@ static void desenhaBarraAbas(float a) {
 }
 
 static void peAlvoCodigo(GfxRect r, int tecla, float a) {
-  if (tecla != PE_TECLA_APAGAR && (tecla == PE_TECLA_CAMPO || tecla == PE_TECLA_PROPRIO)) {
+  if (tecla != PE_TECLA_APAGAR && (tecla == PE_TECLA_PROPRIO)) {
     float f = foco_vivo(&peTecla, tecla, tecla == peTecla && !naBarraAbas);
     if (f > 0) gfx_anel(r, NV_R_TILE / r.h, NV_FOCUS_RING_W, GFX_TOK_RGB(NV_C_GLASS_FG), f * a);
   }
@@ -2390,34 +2380,34 @@ static void peDesenharCodigo(const PeVista *v, float a) {
   for (int i = 0; i < PE_DIGITOS; ++i) {
     GfxRect r = {PE_SAFE_X + i * passo, NV_PE_COD_Y, NV_PE_COD_W, PE_H_PESSOA};
     pePlaca(r, NV_R_TILE / r.h, NV_C_GLASS_INFO, NV_C_SOLID_INFO, a);
-    if (i < n) peDigito(r, v->codigo[i], 1, a);
+    if (i < n) peDigito(r, v->codigo[i] >= 'a' ? (char)(v->codigo[i] - 'a' + 'A') : v->codigo[i], 1, a);
   }
-  GfxRect campo = {PE_SAFE_X, NV_PE_COD_Y, passo * PE_DIGITOS - NV_SP_BUTTONS, PE_H_PESSOA};
-  peAlvoCodigo(campo, PE_TECLA_CAMPO, a);
   float cr, cg, cb, tinta = ajustes_acento_tinta(&cr, &cg, &cb);
-  float d = NV_PE_COD_TECLA_D;
-  passo = d + NV_SP_FLOW00_HINT;
+  float d = 84.f;
+  passo = 96.f;
   for (int i = 0; i <= PE_TECLA_APAGAR; ++i) {
-    if (i == PE_TECLA_OK && n < PE_DIGITOS) continue;
     float f = foco_vivo(&peTecla, i, !naBarraAbas && v->tecla == i);
-    GfxRect r = {PE_SAFE_X + (i % 3) * passo, NV_PE_COD_TECLAS_Y + (i / 3) * passo, d, d};
+    int lin = i >= PE_LINHA_N;
+    GfxRect r = {PE_SAFE_X + (i - lin * PE_LINHA_N) * passo, 460.f + lin * 108.f, d, d};
     int cresce = f > .002f && !gfx_transformado();
     if (cresce) gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, 1 + .10f * f, 0, 0);
     if (f < 1) pePlaca(r, .5f, NV_C_GLASS_CHIP, NV_C_SOLID_CHIP, a * (1 - f * f));
     if (f > 0) gfx_cor(r, .5f, cr, cg, cb, a * f);
-    if (i == PE_TECLA_APAGAR || i == PE_TECLA_OK) {
+    if (i == PE_TECLA_APAGAR) {
       float k = 1 + (tinta - 1) * f, l = NV_TXT_TITLE_SIZE;
-      GfxRect ic = {r.x + (r.w - l) * .5f, r.y + (r.h - l) * .5f, l, l};
-      gfx_icone(ic, i == PE_TECLA_APAGAR ? "aj_delete" : "aj_check", k, k, k, a);
-    } else FOCO_PASSOS(p, f)
-      peDigito(r, i == PE_TECLA_ZERO ? '0' : (char)('1' + i), p ? tinta : 1, a * focoPassoA(p, f));
+      gfx_icone((GfxRect){r.x + (r.w - l) * .5f, r.y + (r.h - l) * .5f, l, l}, "aj_delete", k, k, k, a);
+    } else FOCO_PASSOS(p, f) {
+      char c = PE_ABC[i];
+      peDigito(r, c >= 'a' ? (char)(c - 'a' + 'A') : c, p ? tinta : 1, a * focoPassoA(p, f));
+    }
     if (cresce) gfx_sem_transformar();
     peAlvoCodigo(r, i, a);
   }
   const char *cod = recomenda_meu_codigo();
   char exibido[32];
   if (strlen(cod) == PE_DIGITOS) snprintf(exibido, sizeof exibido, "%.3s %.3s", cod, cod + 3);
-  else snprintf(exibido, sizeof exibido, "%s", cod[0] ? cod : i18n("Adicionar por código"));
+  else snprintf(exibido, sizeof exibido, "%s", cod[0] ? cod : "\xe2\x80\x94");
+  for (char *c = exibido; *c; ++c) if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 'a' + 'A');
   peRotulo(NV_PE_FONTE(CAPTION), i18n("Seu código"), NV_PE_COD_PROPRIO_X, NV_PE_COD_Y + NV_SP_FLOW00_CAPTION,
            PE_PREV_W, NV_C_GLASS_FG_66, a);
   float w = peRotulo(NV_PE_HERO, exibido, NV_PE_COD_PROPRIO_X, NV_PE_COD_Y + NV_PESSOAS_CONTROLE_H,

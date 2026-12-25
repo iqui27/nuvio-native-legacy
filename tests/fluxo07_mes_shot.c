@@ -180,7 +180,12 @@ int main(int argc, char **argv) {
   tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); espera("porta:travas"); tecla(SDLK_RETURN); foto_("travas", 80);
   tecla(SDLK_RIGHT); foto_("travas-2", 60); tecla(SDLK_UP); foto_("travas-botao", 30);
   tecla(SDLK_ESCAPE); espera("porta:travas");
-  tecla(SDLK_RIGHT); tecla(SDLK_RETURN); foto_("celulares", 60); tecla(SDLK_RIGHT); foto_("celulares-2", 40);
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  { CompDispositivo v[] = { { .celId = "cel-1", .nome = "Pixel 8", .perfilDono = 1, .escopoCasa = 1, .online = 1, .visivel = 1, .vistoEm = RELOGIO_FIXO },
+                            { .celId = "cel-2", .nome = "iPhone", .perfilDono = 1, .visivel = 1, .vistoEm = RELOGIO_FIXO - 3 * 86400 } };
+    comp_motor_aplicar_lista_rest(companion_teste_motor(), v, 2);
+    companion_teste_motor()->conectados = 1; }
+  foto_("celulares", 60); tecla(SDLK_RIGHT); foto_("celulares-2", 40);
   tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_RETURN); foto_("celulares-qr", 60);
   tecla(SDLK_ESCAPE); for (int i = 0; i < 30; i++) q2(); tecla(SDLK_ESCAPE); for (int i = 0; i < 20; i++) q2();
   espera("porta:celulares"); tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_LEFT); espera("perfil:sobre");
@@ -244,7 +249,8 @@ int main(int argc, char **argv) {
   naOutra = 1; amigoperfil_abrir("nuvio:Bruno"); foto_("amigo", 80); tecla(SDLK_DOWN); foto_("amigo-foco", 30);
   naOutra = 2; pessoas_abrir(); foto_("pessoas-add", 80);
   for (int i = 0; i < 5; i++) { tecla(SDLK_UP); }
-  for (int i = 0; i < 6; i++) { char n[24]; tecla(SDLK_RIGHT); snprintf(n, sizeof n, "pessoas-aba-%d", i + 1); foto_(n, 40); }
+  for (int i = 0; i < 6; i++) { char n[24]; tecla(SDLK_RIGHT); snprintf(n, sizeof n, "pessoas-aba-%d", i + 1); foto_(n, 40);
+    if (!i) { tecla(SDLK_DOWN); tecla(SDLK_r); tecla(SDLK_8); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); foto_("pessoas-codigo", 40); tecla(SDLK_UP); tecla(SDLK_UP); } }
   naOutra = 3; grupoui_abrir(); foto_("grupo", 80); tecla(SDLK_DOWN); tecla(SDLK_DOWN); foto_("grupo-foco", 40);
   companion_encerrar();
   fluxo00_shot_fechar(shot);

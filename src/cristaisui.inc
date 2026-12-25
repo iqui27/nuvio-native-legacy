@@ -229,7 +229,6 @@ static void ui_placa(GfxRect r, int id, float a) {
   float f = qf(id);
   cor(r, 28, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1 - f));
   if (f <= .005f) return;
-  gfx_sombra_caixa_sob(r, 28, 0, 14, 34, NV_C_FLOW00_SHADOW, a * f);
   cor(r, 28, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * f);
 }
 

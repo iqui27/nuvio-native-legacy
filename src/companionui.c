@@ -1315,8 +1315,9 @@ static void desenhar_qr(const CompPareamentoInfo *pi, float dx, float a, float t
     tok_cor(r, raio, NV_C_GLASS_CHIP, a * (1 - t8_entrada()));
   if (pi->estado == COMP_PAR_CRIANDO) {
     plrui_anel_solto(cx, cy, NV_SP_TV_SAFE, agora, a);
-    linha(TXT_VOD_22M, i18n("Preparando código..."), r.x + NV_SP_BLOCKS, cy + NV_SP_TV_SAFE,
-          r.w - 2 * NV_SP_BLOCKS, NV_C_GLASS_FG_66, a);
+    const char *prep = i18n("Preparando código...");
+    float pw = (float)txt_linha_bruta(TXT_VOD_22M, prep, 255, 255, 255, 255).w;
+    linha(TXT_VOD_22M, prep, cx - pw * .5f, cy + NV_SP_TV_SAFE, r.w, NV_C_GLASS_FG_66, a);
     return;
   }
   int recusado = pi->estado == COMP_PAR_RECUSADO;
