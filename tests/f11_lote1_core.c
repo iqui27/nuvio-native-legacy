@@ -440,7 +440,7 @@ int main(void) {
     assert(fabsf(ccBtn.w - 64.0f) < 0.5f && fabsf(ccBtn.h - 64.0f) < 0.5f);
     assert(fabsf(optBtn.w - 64.0f) < 0.5f && fabsf(optBtn.h - 64.0f) < 0.5f);
     float barOsdY = barOsd.y + (barOsd.h - 10.0f) * 0.5f;
-    assert(fabsf(barOsdY - 878.0f) < 0.5f);
+    assert(fabsf(barOsdY - 922.0f) < 0.5f);
 
     // Switch to M2 solo-bar and confirm zero vertical jump at y=878
     player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 1, 1);

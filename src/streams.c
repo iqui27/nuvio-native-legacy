@@ -5797,7 +5797,7 @@ typedef struct { float titulo, completa, fechada; } AlturasCartaoAddon;
 
 static AlturasCartaoAddon medirCartaoAddon(const char *titulo, const char *descricao, float w) {
   AlturasCartaoAddon a;
-  a.titulo = txt_addon_altura(TXT_CALLOUT, titulo, w - 340, 0);
+  a.titulo = txt_addon_altura(fonTv() ? TXT_V2_LN_B : TXT_CALLOUT, titulo, w - (fonTv() ? 190 : 340), 0);
   a.completa = txt_addon_altura(TXT_PG_FIM, descricao, w, 0);
   a.fechada = txt_addon_altura(TXT_PG_FIM, descricao, w, 2);
   return a;
@@ -5827,7 +5827,7 @@ static AlturasCartaoAddon alturasCartaoAddon(int i, float w) {
 
   const float escala = gfx_escala();
   const int piso = escala < 1 && gfx_escala_ui() < 1;
-  const int idioma = ajustes_idioma(), desktop = folhaDesktop();
+  const int idioma = ajustes_idioma(), desktop = folhaDesktop() | fonTv() << 1;
   pthread_mutex_lock(&verTrava);
   const unsigned geracao = listaGeracao;
   if (folhaAlturasAddon.geracao != geracao || folhaAlturasAddon.largura != w ||
@@ -5883,8 +5883,9 @@ static AlturasCartaoAddon alturasCartaoAddon(int i, float w) {
   return a;
 }
 
+static float fonTvAlturaAddon(int i, float abertura);
 static float alturaLinha(int i, int automatica, float abertura) {
-  if (fonTv() && !ajustes_fonte_texto_addon()) return 72.0f + 116.0f * abertura;
+  if (fonTv()) return ajustes_fonte_texto_addon() ? fonTvAlturaAddon(i, abertura) : 72.0f + 116.0f * abertura;
   int mark=temMarca(i,automatica);
   if(folhaDesktop() && i!=atual && i!=preferida && !fitPesada(i) && !lista[i].foraCache && stream_vod_falhou_ha(i)<0) mark=0;
   float h = (folhaDesktop() ? 154.0f : FOLHA_LINHA_H) + (mark ? FOLHA_MARCA_H : 0);
@@ -5971,7 +5972,7 @@ static void montarBase(int automatica) {
     memset(secN, 0, sizeof secN);
     nOrdem = needed;
     for (k = 0; k < needed; k++) {
-      ordem[k] = -2-k; linhaY[k] = y; linhaH[k] = FOLHA_LINHA_H;
+      ordem[k] = -2-k; linhaY[k] = y; linhaH[k] = fonTv() ? 76.0f : FOLHA_LINHA_H;
       y += linhaH[k] + FOLHA_LINHA_GAP;
     }
     alturaTotal = y;
@@ -8187,6 +8188,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha);
 // desenho (detAlt = o que passa da janela) e o alvo da rolagem preso nela.
 #define DET_JAN_H   440.0f
 #define DET_LD       30.0f
+#include "streams_tv.inc"
 static int detLayoutAcoes(float ix, float iw, float minAreaTop, float bottomY, float *labelW, float *labelH, float *areaTop) {
   const float ah = 38.0f, hGap = 10.0f, vGap = 8.0f;
   int rows[DET_MAX_ACOES], count = 0, nRows = 0, row = 0;
@@ -8232,24 +8234,26 @@ static void desenhaDetalhe(float x, float w, int ptr) {
   float a=detAnim;
   if(a<.01f) return;
   float ar,ag,ab; ajustes_acento(&ar,&ag,&ab);
-  float cw=w-96.0f, ch=DET_JAN_H+150.0f;
-  float cx=x+(w-cw)*.5f, cy=(NV_TELA_H-ch)*.5f+(1.0f-a)*16.0f;
-  float pad=40.0f, ix=cx+pad, iw=cw-2*pad;
+  float cw=fonTv()?w:w-96.0f, ch=fonTv()?folhaIlhaH()+FOLHA_ILHA_CAB:DET_JAN_H+150.0f;
+  float cx=x+(w-cw)*.5f, cy=fonTv()?31.0f:(NV_TELA_H-ch)*.5f+(1.0f-a)*16.0f;
+  float pad=fonTv()?36.0f:40.0f, ix=cx+pad, iw=cw-2*pad;
   // Veu so sobre a folha (a modal e dela): escurece a lista sem esconde-la.
-  gfx_cor((GfxRect){x,0,w,NV_TELA_H},0,0,0,0,.76f*a);
+  if(!fonTv()) gfx_cor((GfxRect){x,0,w,NV_TELA_H},0,0,0,0,.76f*a);
   // Dark backing under the modal glass so bright list rows do not bleed through.
-  gfx_cor((GfxRect){cx,cy,cw,ch},(FOLHA_RAIO_IL*.8f)/ch,.055f,.059f,.071f,.92f*a);
+  if (fonTv()) fonTvJanela((GfxRect){cx,cy,cw,ch},a);
+  else gfx_cor((GfxRect){cx,cy,cw,ch},(FOLHA_RAIO_IL*.8f)/ch,.055f,.059f,.071f,.92f*a);
   // The card fades WITH its contents (ajustes_ui_ilha_a). It used to stay at
   // full opacity while the veil and the text faded: on Back the list rows
   // showed through the glass under the fading text (ghosting, owner 20/10),
   // then the card popped away at the end.
-  ajustes_ui_ilha_a((GfxRect){cx,cy,cw,ch},FOLHA_RAIO_IL*.8f,1,a);
+  if (!fonTv()) ajustes_ui_ilha_a((GfxRect){cx,cy,cw,ch},FOLHA_RAIO_IL*.8f,1,a);
   if(ptr) {
     ponteiro_alvo(0,0,NV_TELA_W,NV_TELA_H,NULL,ponteiroDetalhe,0,0);
     ponteiro_alvo(cx,cy,cw,ch,NULL,NULL,0,0);
   }
   float y=cy+34.0f;
-  plrui_kicker(detTemFonte ? "Detalhes da fonte" : "Transparência de Fontes",ix,y,243,242,239,a*.45f);
+  if (fonTv()) ftv_texto(TXT_G28B,i18n(detTemFonte ? "Detalhes da fonte" : "Transparência de Fontes"),ix,y+8,iw-40,0,0,1,a);
+  else plrui_kicker(detTemFonte ? "Detalhes da fonte" : "Transparência de Fontes",ix,y,243,242,239,a*.45f);
   gfx_icone((GfxRect){ix+iw-24,y-3,24,24},"aj_info",.7f,.7f,.7f,a*.8f);
   y+=34.0f;
   if(detProv[0]) txt_desenhar_alpha(txt_linha_corta(TXT_PAINEL_ITEM,detProv,(int)(ar*255),(int)(ag*255),(int)(ab*255),255,iw),ix,y,a);
@@ -8260,7 +8264,7 @@ static void desenhaDetalhe(float x, float w, int ptr) {
   float jy=y;
   detVisiveis = detLayoutAcoes(ix, iw, jy + 136.0f, cy + ch - pad - 22.0f, labelW, labelH, &acaoAreaTop);
   if (detVisiveis > 0 && detFoco >= detVisiveis) detFoco = 0;
-  float jh = detVisiveis > 1 ? fmaxf(120.0f, acaoAreaTop - 16.0f - jy) : (DET_JAN_H - 60.0f);
+  float jh = detVisiveis > 1 ? fmaxf(120.0f, acaoAreaTop - 16.0f - jy) : fonTv() ? cy + ch - pad - 30.0f - jy : (DET_JAN_H - 60.0f);
   GfxRecorteAnt clip = gfx_recorte_dentro(ix-4,jy,iw+8,jh);
   float by=jy-detRol;
   if(detTit[0]) {
@@ -8378,11 +8382,12 @@ static void desenhaPartes(float x, float w, int ptr, Uint32 agora) {
   if (a < .01f) return;
   float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
   int ai = (int)(ar * 255.0f + .5f), agi = (int)(ag * 255), abi = (int)(ab * 255);
-  float cw = w - 96.0f, ch = PT_JAN_H + 150.0f;
-  float cx = x + (w - cw) * .5f, cy = (NV_TELA_H - ch) * .5f + (1.0f - a) * 16.0f;
-  float pad = 40.0f, ix = cx + pad, iw = cw - 2 * pad;
-  gfx_cor((GfxRect){x, 0, w, NV_TELA_H}, 0, 0, 0, 0, .55f * a);
-  ajustes_ui_ilha_a((GfxRect){cx, cy, cw, ch}, FOLHA_RAIO_IL * .8f, 1, a);   // fades with it (see desenhaDetalhe)
+  float cw = fonTv() ? w : w - 96.0f, ch = fonTv() ? folhaIlhaH() + FOLHA_ILHA_CAB : PT_JAN_H + 150.0f;
+  float cx = x + (w - cw) * .5f, cy = fonTv() ? 31.0f : (NV_TELA_H - ch) * .5f + (1.0f - a) * 16.0f;
+  float pad = fonTv() ? 36.0f : 40.0f, ix = cx + pad, iw = cw - 2 * pad;
+  if (!fonTv()) gfx_cor((GfxRect){x, 0, w, NV_TELA_H}, 0, 0, 0, 0, .55f * a);
+  if (fonTv()) fonTvJanela((GfxRect){cx, cy, cw, ch}, a);
+  else ajustes_ui_ilha_a((GfxRect){cx, cy, cw, ch}, FOLHA_RAIO_IL * .8f, 1, a);   // fades with it (see desenhaDetalhe)
   if (ptr) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroPartesFora, 0, 0);
     ponteiro_alvo(cx, cy, cw, ch, NULL, NULL, 0, 0);
@@ -8390,7 +8395,8 @@ static void desenhaPartes(float x, float w, int ptr, Uint32 agora) {
   copias = ptCopiasVisiveis();
   msg = ptMensagem();
   float y = cy + 34.0f;
-  plrui_kicker(copias ? "Escolha uma cópia" : "Arquivos desta fonte", ix, y, 243, 242, 239, a * .45f);
+  if (fonTv()) ftv_texto(TXT_G28B, i18n(copias ? "Escolha uma cópia" : "Arquivos desta fonte"), ix, y + 8, iw, 0, 0, 1, a);
+  else plrui_kicker(copias ? "Escolha uma cópia" : "Arquivos desta fonte", ix, y, 243, 242, 239, a * .45f);
   y += 34.0f;
   // A linha de baixo do titulo: o addon; com abas, as abas (← → troca).
   if (!msg && !copias && ptNAbas >= 2) {
@@ -8760,7 +8766,6 @@ static void corpoCanais(float lx,float rw,float tx,float tr,float a,Uint32 agora
   if(canaisAviso[0])txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META,canaisAviso,158,158,156,255,tr-tx),tx,folhaBase+6,a);
 }
 
-#include "streams_tv.inc"
 static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   const int nv = fonTv();
   float ar, ag, ab;
@@ -9073,10 +9078,12 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     float y=FOLHA_TOPO+linhaTopo(row)-rolagem+12*(1-entry), h=linhaAltura(row), cy, colW, txtW;
     if (y>NV_TELA_H) break;
     int i=ordem[row], sel=grupo==1&&foco==row;
-    if (nv && i >= 0 && !ajustes_fonte_texto_addon()) {
+    if (nv && i != -1) {
       float f = sel ? abreFoco : row == linhaAnt ? abreAnt : 0.0f;
       if (y + h < FOLHA_TOPO - 8) continue;
       if (ptr) { float t = y < FOLHA_TOPO ? FOLHA_TOPO : y, b = fminf(y + h, folhaBase); if (b > t) ponteiro_alvo(lx, t, rw, b - t, ponteiroFolhaLinha, NULL, row, 0); }
+      if (i <= -2) { OndeVer o; if (ondever_item(alvoPedido, -i - 2, &o)) fonTvOnde((GfxRect){ lx, y, rw, h }, &o, sel ? 1.0f : 0.0f, anim); continue; }
+      if (ajustes_fonte_texto_addon()) { fonTvAddon(i, (GfxRect){ lx, y, rw, h }, f, grupo == 1 && ajustes_player_foco == 2 ? .62f + .38f * anim_clamp(f, 0, 1) : 1.0f, anim, agora); continue; }
       fonTvLinha(i, (GfxRect){ lx, y, rw, h }, f, f, grupo == 1 && ajustes_player_foco == 2 ? .62f + .38f * anim_clamp(f, 0, 1) : 1.0f, anim, agora);
       continue;
     }
@@ -9381,7 +9388,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   if(!nf && filtro == -1) {
     const int state=ondever_status(alvoPedido);
     const char *message=state==ONDE_BUSCANDO ? "Buscando onde assistir…" : state==ONDE_FALHOU ? "Não foi possível consultar a disponibilidade." : "Nenhum serviço informado para esta região.";
-    txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,message,160,164,172,255,rw),lx,FOLHA_TOPO+36,anim);
+    if (nv) fonTvVazia(lx, FOLHA_TOPO, rw, message, state == ONDE_BUSCANDO, 0, anim);
+    else txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,message,160,164,172,255,rw),lx,FOLHA_TOPO+36,anim);
   }
   if (nf && filtro != -1 && dicaTorrentsAltura > 0) {
     char texto[1536];
@@ -9417,6 +9425,8 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
           ? i18n("Ligue o P2P em Ajustes ou conecte uma conta de debrid.")
           : i18n("Use Recarregar para tentar novamente.")); s=frase; }
     }
+    if (nv) fonTvVazia(lx, FOLHA_TOPO, rw, s, addons_estado() == ADD_BUSCANDO, addons_estado() != ADD_BUSCANDO && (fraseVazioChips() || folhaBloqueada), anim);
+    else
     // Com servicos de streaming na lista, a frase vem DEPOIS deles.
     txt_bloco(TXT_PG_FIM,s,196,199,204,tx,FOLHA_TOPO+20,rw-52,28,anim,3);
   }

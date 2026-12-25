@@ -797,6 +797,9 @@ int juntosui_pediu_fechar_player(void) { int p = pediuFecharPlayer && (!juntos_a
 int juntosui_pediu_fontes(void) { int p = pediuFontes && juntos_no_player(); pediuFontes = 0; return p; }
 int juntosui_pediu_escolher_grupo(void) { int p = pediuGrupo; pediuGrupo = 0; return p; }
 int juntosui_aberta(void) { return (!juntos_ativo() || juntos_no_player()) && (camada != CAMADA_NADA || okSegurando); }
+void juntosui_abrir_reacoes(void) {
+  if (juntos_ativo() && noPlayer() && camada == CAMADA_NADA) { camada = CAMADA_REACOES; linhaReacao = 0; foco = 0; }
+}
 int juntosui_cobre_tela(void) {
   if (juntos_ativo() && !juntos_no_player()) return 0;
   return (camadaVisual == CAMADA_SALA || camadaVisual == CAMADA_AJUSTES || camadaVisual == CAMADA_SAIR_ENTRAR) &&

@@ -141,3 +141,84 @@ static void fonTvBotao(GfxRect r, int k, const char *ic, int on, int ligado, flo
   ftv_icone(ic, r.x + 12, r.y + 24, 24, fonTvBt[k].x, ligado ? 1 : .86f, a);
   ftv_item_fim();
 }
+
+// --- texto do addon -----------------------------------------------------------------
+// Resumido: titulo e a primeira linha, e a linha em foco abre inteira. Completo: todas abertas,
+// como o addon montou (quebras, emoji e tudo).
+#define FTV_ADDON_W 660.0f
+static int fonTvAddonSelos(const Stream *s) { return selosPacoteVisiveis((Stream *)s) || s->badges || s->dolbyVision; }
+static float fonTvAlturaAddon(int i, float ab) {
+  AlturasCartaoAddon m; float cheia; char nt[80];
+  ESCALA_INI(); m = alturasCartaoAddon(i, FTV_ADDON_W); ESCALA_FIM();
+  cheia = 14.0f + (fonTvNota(i, nt, sizeof nt)[0] ? 34.0f : 0.0f) + (fonTvAddonSelos(&lista[i]) ? 38.0f : 0.0f) + fmaxf(m.titulo, 60.0f) + 6.0f + m.completa + 16.0f;
+  if (cheia < 96.0f) cheia = 96.0f;
+  return ajustes_fonte_texto_completo() ? cheia : 72.0f + (cheia - 72.0f) * ab;
+}
+// A primeira linha do texto do addon. Com emoji, o desenho colorido (cortado); sem ele, reticencias.
+static void fonTvPrimeira(TxtEstilo e, const char *s, float x, float yc, float m, int c, float a) {
+  char b[300]; size_t n = strcspn(s, "\r\n"); int emoji = 0;
+  if (n >= sizeof b) { n = sizeof b - 1; while (n && ((unsigned char)s[n] & 0xC0) == 0x80) n--; }
+  memcpy(b, s, n); b[n] = 0;
+  for (size_t i = 0; i < n; i++) if ((unsigned char)b[i] >= 0xF0 || ((unsigned char)b[i] == 0xE2 && (unsigned char)b[i + 1] >= 0x98 && (unsigned char)b[i + 1] <= 0xAD)) emoji = 1;
+  if (!emoji) { TxtLinha l = txt_linha_corta(e, b, c, c, c, 255, m); txt_desenhar_alpha(l, x, yc - l.h * .5f, a); return; }
+  { GfxRecorteAnt rec = gfx_recorte_dentro(x, fmaxf(FOLHA_TOPO - 1.0f, yc - 15), m, 30);
+    txt_addon_bloco(e, b, x, yc - 13, 1600, c, a, NULL, FOLHA_TOPO - 1.0f, folhaBase); gfx_recorte_voltar(rec); }
+}
+static void fonTvAddon(int i, GfxRect r, float f, float forca, float a, Uint32 agora) {
+  const Stream *s = &lista[i];
+  int todo = ajustes_fonte_texto_completo(), c, cd;
+  float F = anim_clamp(f, 0, 1), cur, com, tr = r.x + r.w - 22, tx = r.x + 22, fc = F > .5f ? 1.0f : 0.0f, q = a * forca, topo = FOLHA_TOPO - 1.0f;
+  char gb[24] = "", prov[180], nt[80]; const char *nota = fonTvNota(i, nt, sizeof nt);
+  if (s->naoVideo || (!canalFolha && stream_vod_falhou_ha(i) >= 0)) q *= .62f;
+  ftv_viva_luz(r, f, a);
+  if (todo) { cur = 0; com = 1; if (F < 1) gfx_cor(r, 24.0f / r.h, 1, 1, 1, .045f * a * (1 - F)); } else ftv_viva_textos(f, &cur, &com);
+  formatarGBFonte(s, gb, sizeof gb); if (gb[0]) snprintf(gb + strlen(gb), sizeof gb - strlen(gb), " GB");
+  fonTvProvedor(s, prov, sizeof prov);
+  c = fc > 0 && ajustes_player_foco != 2 ? 11 : 243; cd = c == 11 ? 62 : 186;
+  if (cur > .01f) {   // duas linhas: o que passa delas fica para o foco
+    float k = q * cur, w = ftv_texto(TXT_V2_LN_B, gb, tr, r.y + 24, 200, 1, 0, 1, k), w2 = ftv_texto(TXT_G18M, nota[0] ? nota : prov, tr, r.y + 53, 280, 1, 0, .74f, k), m = r.w - 70 - fmaxf(w, w2);
+    fonTvPrimeira(TXT_G22M, s->rotulo, tx, r.y + 24, m, 243, k); fonTvPrimeira(TXT_G18M, s->descricao, tx, r.y + 53, m, 168, k);
+  }
+  if (com > .01f) {
+    float k = q * com, y = r.y + 14, x = tx, w; int selos = fonTvAddonSelos(s), baixo = ajustes_selos_embaixo();
+    GfxRecorteAnt rec = gfx_recorte_dentro(r.x, fmaxf(topo, r.y), r.w, r.h);
+    if (nota[0]) {
+      if (i == atual) { for (int j = 0; j < 4; j++) { float hb = tocandoAlt(j, agora), t = ftv_tinta(fc) / 255.0f; gfx_cor((GfxRect){ x + j * 6, y + 21 - hb, 3.5f, hb }, 1.75f / hb, t, t, t, k); } x += 34; }
+      ftv_texto(TXT_G22M, nota, x, y + 12, r.w - 80, 0, fc, .70f, k); y += 34;
+    }
+    if (selos && !baixo) { fonTvSelos(s, tx, y + 14, 28, r.w - 230, 1, fc, k); y += 38; }
+    w = ftv_texto(TXT_V2_LN_B, gb, tr, y + 16, 200, 1, fc, 1, k); (void)w;
+    ftv_texto(TXT_G18M, prov, tr, y + 46, 180, 1, fc, .70f, k);
+    y += fmaxf(txt_addon_bloco(TXT_V2_LN_B, s->rotulo, tx, y, FTV_ADDON_W - 190, c, k, NULL, topo, folhaBase), 60.0f) + 6;
+    y += txt_addon_bloco(TXT_PG_FIM, s->descricao, tx, y, FTV_ADDON_W, cd, k, NULL, topo, folhaBase);
+    if (selos && baixo) fonTvSelos(s, tx, y + 24, 28, r.w - 44, 1, fc, k);
+    gfx_recorte_voltar(rec);
+  }
+}
+// --- onde assistir ------------------------------------------------------------------
+static void fonTvOnde(GfxRect r, const OndeVer *o, float f, float a) {
+  int st = ondever_estado(o->nome); GLuint logo = o->logo[0] ? tex_obter_larg(o->logo, 56) : 0; float x = r.x + 22;
+  const char *ac = st == ONDE_ABRIR ? "Abrir app" : st == ONDE_LOJA ? "Ver na loja" : st == ONDE_PROCURAR ? "Procurar na loja" : "Disponível neste serviço";
+  ftv_linha(r, 24, f, a);
+  if (logo) { gfx_rect((GfxRect){ r.x + 14, r.y + 10, 56, 56 }, logo, GFX_CARD, 0, 0, 0, .22f, 1, 1, 1, a); x += 66; }
+  ftv_texto(TXT_V2_LN_B, o->nome, x, r.y + 25, 360, 0, f, 1, a);
+  ftv_texto(TXT_G18M, i18n(o->gratis ? "Grátis / com anúncios" : "Na assinatura"), x, r.y + 54, 360, 0, f, .66f, a);
+  ftv_texto(TXT_G22M, i18n(ac), r.x + r.w - 22, r.y + 38, 260, 1, f, .74f, a);
+}
+// --- nada na lista: buscando (linhas que respiram) ou o motivo, no meio da folha --------
+static void fonTvVazia(float x, float y, float w, const char *frase, int busca, int filtro_, float a) {
+  if (busca) {
+    float k = ajustes_animacoes_reduzidas() ? .5f : .5f + .5f * sinf(SDL_GetTicks() / 420.0f);
+    static const float L[7] = { 300, 250, 330, 270, 310, 240, 300 };
+    for (int j = 0; j < 3; j++) { float b = ajustes_animacoes_reduzidas() ? .7f : .35f + .65f * fmaxf(0, sinf(SDL_GetTicks() / 260.0f - j * .8f)); gfx_cor((GfxRect){ x + 10 + j * 12, y + 14, 7, 7 }, .5f, 1, 1, 1, a * b); }
+    ftv_texto(TXT_G22M, i18n(frase), x + 58, y + 18, w - 66, 0, 0, .86f, a);
+    for (int i = 0; i < 7; i++) { float yy = y + 62 + i * 76, z = a * (.055f + .05f * k) * (1 - i * .11f); if (yy + 50 > folhaBase) break;
+      gfx_cor((GfxRect){ x + 22, yy, L[i], 22 }, .5f, 1, 1, 1, z); gfx_cor((GfxRect){ x + 22, yy + 32, 190, 14 }, .5f, 1, 1, 1, z * .8f); gfx_cor((GfxRect){ x + w - 102, yy + 4, 80, 22 }, .5f, 1, 1, 1, z); }
+    return;
+  }
+  ftv_icone(filtro_ ? "aj_eye-off" : "pl_layers", x + w * .5f - 24, y + 90, 48, 0, .74f, a);
+  { float g = gfx_opacidade_grupo, h, yy = y + 140, tw = 560; int lin; gfx_opacidade_grupo = 0; h = txt_bloco(TXT_AJ_ITEM, frase, 0, 0, 0, 0, 0, tw, 34, 1, 5); gfx_opacidade_grupo = g; lin = (int)(h / 34 + .5f);
+    if (lin <= 1) ftv_texto(TXT_AJ_ITEM, i18n(frase), x + w * .5f, yy + 16, tw, 2, 0, .92f, a); else txt_bloco(TXT_AJ_ITEM, frase, 232, 231, 228, x + (w - tw) * .5f, yy, tw, 34, a, 5); }
+}
+// O fundo das janelas (Detalhes, Arquivos): a propria folha, opaca, sem cartao dentro de cartao.
+static void fonTvJanela(GfxRect r, float a) { plrui_superficie(r, 36, .105f, a, .080f, a); }

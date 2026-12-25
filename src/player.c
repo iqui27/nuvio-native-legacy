@@ -44,6 +44,7 @@
 #include "travarede.h"
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
 __attribute__((weak)) void juntosui_abrir_convidar_player(void) {}
+__attribute__((weak)) void juntosui_abrir_reacoes(void) {}
 #endif
 #include "diario.h"
 #include "teclado.h"

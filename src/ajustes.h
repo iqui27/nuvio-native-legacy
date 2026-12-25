@@ -223,6 +223,7 @@ int ajustes_fonte_ordem_addon(void);
 // 0 = DV without fallback, 1 = audio, 2 = video decoder limits; device-local.
 int ajustes_fonte_ocultar(int regra);
 int ajustes_fonte_texto_addon(void);
+int ajustes_fonte_texto_completo(void);
 int ajustes_fonte_texto_logo(void);
 // "Outra fonte se falhar": quantas OUTRAS fontes o automatico tenta quando a
 // escolhida nao abre (0..3; 0 = nenhuma). Nao vale para escolha manual nem

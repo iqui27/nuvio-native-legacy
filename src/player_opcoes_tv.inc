@@ -1,7 +1,7 @@
 // FOLHA OPCOES NA TV (Fluxo 11, versao final). Incluida por player.c: as acoes,
 // a abertura e o fechamento sao os de sempre (opcoesExecutarItem, Modal21P5).
 #define OPN_W 760.0f
-enum { OPN_CENA = 100 };          // OPN_CENA + i = a i-esima cena marcada
+enum { OPN_CHAMAR = 90, OPN_REAGIR, OPN_CENA = 100 };          // OPN_CENA + i = a i-esima cena marcada
 #define OPN_MAX 20
 #ifdef NV_PLAYER_DEBUG
 #define OP_T_FOCO_ OP_T_FOCO
@@ -22,6 +22,8 @@ static int opnMontar(OpnCel *c, float *alt, float *yCenas, float *yFio) {
   float y = 76.0f;
   MarcaCena m[MARCACENA_MAX];
 #define CEL(ID, X, W, H) c[n++] = (OpnCel){ ID, lin, { X, y, W, H } }
+  int sala = juntos_ativo();   // na sala, chamar e reagir vem primeiro
+  if (sala) { CEL(OPN_CHAMAR, 28, 346, 72); CEL(OPN_REAGIR, 386, 346, 72); lin++; y += 84; }
   CEL(OP_PROPORCAO, 28, 704, 188); lin++; y += 200;
   if (opnTem(OP_PERDI)) { CEL(OP_COMECAR, 28, 346, 100); CEL(OP_PERDI, 386, 346, 100); } else CEL(OP_COMECAR, 28, 704, 100);
   lin++; y += 112;
@@ -40,7 +42,7 @@ static int opnMontar(OpnCel *c, float *alt, float *yCenas, float *yFio) {
   CEL(OP_PLAYINFO, 28, 704, 64); lin++; y += 64;
   CEL(OP_MAIS, 28, 704, 64); lin++; y += 64;
 #ifdef NV_PLAYER_DEBUG
-  CEL(OP_T_FOCO, 28, 320, 64); CEL(OP_T_BOTOES, 352, 380, 64); lin++; y += 64;   // o veu fica so na lista com rolagem
+  if (!sala) { CEL(OP_T_FOCO, 28, 320, 64); CEL(OP_T_BOTOES, 352, 380, 64); lin++; y += 64; }   // o veu fica so na lista com rolagem
 #endif
 #undef CEL
   *alt = y + 24.0f;
@@ -87,6 +89,7 @@ static int opnAspectoTecla(const SDL_Event *e) {
 }
 static void opnExecutar(int id) {
   if (id == OP_PROPORCAO) { aspIlha(1); return; }
+  if (id == OPN_CHAMAR || id == OPN_REAGIR) { modal21_p5_fechar(&opcoes.p5); if (id == OPN_CHAMAR) juntosui_abrir_convidar_player(); else juntosui_abrir_reacoes(); return; }
   if (id >= OPN_CENA) { MarcaCena m = opn.cena[id - OPN_CENA]; modal21_p5_fechar(&opcoes.p5); cenasPular(&m); return; }
   opcoesExecutarItem(id);
 }
@@ -151,7 +154,11 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
     cy = r.y + r.h * 0.5f;
     ftv_item_ini(r, f);
     if (id == OP_MARCAR || id == OP_CENAS || id >= OPN_CENA) gfx_sem_transformar();   // a foto ja cresce sozinha
-    if (id == OP_PROPORCAO) {
+    if (id == OPN_CHAMAR || id == OPN_REAGIR) {
+      ftv_cartao(r, 24, f, 5, a);
+      ftv_icone(id == OPN_CHAMAR ? "aj_user-plus" : "aj_smile", r.x + 22, cy, 28, f, 1, a);
+      ftv_texto(TXT_V2_LN_B, i18n(id == OPN_CHAMAR ? "Chamar alguém" : "Reagir"), r.x + 64, cy, r.w - 80, 0, f, 1, a);
+    } else if (id == OP_PROPORCAO) {
       ftv_cartao(r, 24, f, 5, a);
       { GfxRect p = { r.x + 14, r.y + 14, 284, 160 }; float z = aspecto == PLR_ASP_ORIGINAL ? 1.0f : 1.12f; GfxRecorteAnt rec;
         opnFoto(p, 16, cena, 0, 0, a);
