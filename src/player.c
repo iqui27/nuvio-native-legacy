@@ -289,6 +289,10 @@ extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #include "reacao.h"
 #include "bidi.h"
 #include "usbsonda.h"
+#include <errno.h>
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
 #include "dvr.h"
 #include "streamfitdur.h"
 
@@ -1249,7 +1253,7 @@ static int avTsUsado;
 // A pasta da gravacao: NUVIO_TIMESHIFT_DIR (teste no PC) ou o pendrive que o
 // cache USB ja achou (p2pmotor). 0 = sem disco gravavel.
 static int avTsPasta(char *out, size_t n) {
-#if defined(__EMSCRIPTEN__) || defined(NV_ANDROID) || defined(_WIN32)
+#if defined(__EMSCRIPTEN__) || defined(_WIN32)
   (void)out; (void)n;
   return 0;
 #else
@@ -1258,7 +1262,10 @@ static int avTsPasta(char *out, size_t n) {
   if (e && e[0]) return snprintf(out, n, "%s", e) < (int)n;
   // O pendrive vem da sonda do cache USB, mas sem exigir o P2P ligado (#820).
   if (!p2pmotor_usb_volume(vol, sizeof vol)) return 0;
-  return snprintf(out, n, "%s/nuvio-timeshift", vol) < (int)n;
+  if (snprintf(out, n, "%s/nuvio-timeshift", vol) >= (int)n) return 0;
+  // Criar aqui: a sonda de avTsArmar mede a pasta, e num pendrive novo ela so
+  // nasceria na gravacao que a sonda acabava de recusar.
+  return mkdir(out, 0755) == 0 || errno == EEXIST;
 #endif
 }
 // Estado USB de timeshift para aviso no OSD ao vivo

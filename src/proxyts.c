@@ -16,7 +16,7 @@ int proxyts_candidata(const char *url, int mp4) {
   return 1;
 }
 
-#if defined(__EMSCRIPTEN__) || defined(NV_ANDROID) || defined(_WIN32)
+#if defined(__EMSCRIPTEN__) || defined(_WIN32)
 void proxyts_definir_cabecalhos(const char *c) { (void)c; }
 int  proxyts_redirecionou(void) { return 0; }
 int  proxyts_disponivel(void) { return 0; }
@@ -1794,7 +1794,14 @@ static int pxSubir(void) {
   return 1;
 }
 
+// Android: o player da TV ja toca HLS sozinho, e o proxy so entra para gravar a
+// pausa da TV ao vivo. Desligada a pausa, a rota dos canais e a de sempre.
+#ifdef NV_ANDROID
+extern int ajustes_timeshift_local(void);
+int proxyts_disponivel(void) { return ajustes_timeshift_local(); }
+#else
 int proxyts_disponivel(void) { return 1; }
+#endif
 
 void proxyts_definir_cabecalhos(const char *cabs) {
   pthread_mutex_lock(&trava);
@@ -1953,6 +1960,10 @@ int  proxyts_dvr_estado(int slot, ProxytsDvrEstado *out) {
   (void)slot; if (out) memset(out, 0, sizeof *out); return 0;
 }
 void proxyts_dvr_parar(int slot) { (void)slot; }
+void proxyts_dvr_reserva(int slot, const char *arquivo) { (void)slot; (void)arquivo; }
+int  proxyts_dvr_parte(int slot, int i, char *out, size_t n, unsigned long long *bytes) {
+  (void)slot; (void)i; if (out && n) out[0] = 0; if (bytes) *bytes = 0; return 0;
+}
 #elif defined(_WIN32)
 int  proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch) {
   (void)url; (void)cabs; (void)arquivoSaida; (void)fimEpoch; return -1;
@@ -1962,6 +1973,10 @@ int  proxyts_dvr_estado(int slot, ProxytsDvrEstado *out) {
   (void)slot; if (out) memset(out, 0, sizeof *out); return 0;
 }
 void proxyts_dvr_parar(int slot) { (void)slot; }
+void proxyts_dvr_reserva(int slot, const char *arquivo) { (void)slot; (void)arquivo; }
+int  proxyts_dvr_parte(int slot, int i, char *out, size_t n, unsigned long long *bytes) {
+  (void)slot; (void)i; if (out && n) out[0] = 0; if (bytes) *bytes = 0; return 0;
+}
 #else
 #include "rede.h"
 #include <ctype.h>
@@ -1970,12 +1985,21 @@ void proxyts_dvr_parar(int slot) { (void)slot; }
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <fcntl.h>
 #include <strings.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
 #define DVR_CAP_SLOTS 4
 #define DVR_SEG_VISTO_CAP 128
+#define DVR_PARTES 16
+#define DVR_FILA (188u * 2800)     // ~512 KB, em pacotes TS inteiros
+// Teto de uma parte, multiplo de 188: FAT32 recusa 4 GiB, e um Android de 32
+// bits recusa 2 GiB (off_t de 32 bits).
+#ifndef DVR_PARTE_MAX
+#define DVR_PARTE_MAX ((sizeof(off_t) < 8 ? UINT64_C(1900000000) : UINT64_C(4000000000)) / 188 * 188)
+#endif
 
 typedef struct {
   int ocupado;
@@ -1990,6 +2014,16 @@ typedef struct {
   char cabs[512];
   char arquivo[512];
   char erroMsg[160];
+  char reserva[512];             // para onde ir se `arquivo` falhar; "" = nenhum
+  char base[512];                // o destino em uso: `arquivo` ou a reserva
+  char partes[DVR_PARTES][512];
+  uint64_t parteBytes[DVR_PARTES];
+  int nPartes;
+  // So o fio da captura mexe daqui ate `gravadoEm`.
+  int temParte;                  // a ultima de `partes` aceita escrita
+  char *fila;                    // ainda fora do disco: ver dvrDescarregar
+  size_t nFila;
+  time_t gravadoEm;
   pthread_t fio;
   int fioValido;
 } DvrCapSlot;
@@ -1999,7 +2033,6 @@ static DvrCapSlot dvrSlots[DVR_CAP_SLOTS];
 
 typedef struct {
   DvrCapSlot *s;
-  FILE *fp;
   int checandoHls;
   int detectouHls;
   char probeBuf[512];
@@ -2075,6 +2108,125 @@ static int dvrCapPararCb(void *u) {
   return ((DvrCapSlot *)u)->parar;
 }
 
+static void dvrNomeParte(const char *base, int n, char *out, size_t cap) {
+  size_t l = strlen(base);
+  if (n <= 1) { snprintf(out, cap, "%s", base); return; }
+  if (l > 3 && !strcmp(base + l - 3, ".ts")) l -= 3;
+  snprintf(out, cap, "%.*s.p%d.ts", (int)l, base, n);
+}
+
+// Abre a proxima parte de `base`. Retomada apos reinicio: conserva o que ja
+// existe e continua na ultima parte, se ainda couber nela.
+static int dvrAbrirParte(DvrCapSlot *s, const char *base) {
+  char nome[512];
+  struct stat st;
+  int n;
+  s->temParte = 0;
+  if (base != s->base) snprintf(s->base, sizeof s->base, "%s", base);
+  for (n = 1; s->nPartes < DVR_PARTES; n++) {
+    uint64_t tem = 0;
+    int i, ja = 0;
+    dvrNomeParte(base, n, nome, sizeof nome);
+    for (i = 0; i < s->nPartes; i++) if (!strcmp(s->partes[i], nome)) ja = 1;
+    if (ja) continue;
+    if (stat(nome, &st) == 0) tem = (uint64_t)st.st_size;
+    if (tem + 188 <= DVR_PARTE_MAX) {
+      int fd = open(nome, O_WRONLY | O_CREAT | O_APPEND, 0644);
+      if (fd < 0) return 0;
+      // Um corte no meio do pacote (queda de energia) desalinharia o resto.
+      if (tem % 188 && ftruncate(fd, (off_t)(tem / 188 * 188)) == 0) tem = tem / 188 * 188;
+      close(fd);
+      s->temParte = 1;
+    }
+    pthread_mutex_lock(&dvrCapTrava);
+    snprintf(s->partes[s->nPartes], sizeof s->partes[0], "%s", nome);
+    s->parteBytes[s->nPartes++] = tem;
+    s->bytes += tem;
+    pthread_mutex_unlock(&dvrCapTrava);
+    if (s->temParte) return 1;
+  }
+  errno = EFBIG;
+  return 0;
+}
+
+// Fecha a parte que falhou e segue na reserva, uma vez so.
+static int dvrIrParaReserva(DvrCapSlot *s) {
+  char base[512];
+  int e = errno;
+  pthread_mutex_lock(&dvrCapTrava);
+  snprintf(base, sizeof base, "%s", s->reserva);
+  s->reserva[0] = 0;
+  pthread_mutex_unlock(&dvrCapTrava);
+  if (!base[0]) { errno = e; return 0; }
+  if (!dvrAbrirParte(s, base)) return 0;
+  printf("[dvr] destino falhou (%s): a gravacao continua nesta TV\n", strerror(e));
+  fflush(stdout);
+  return 1;
+}
+
+// Leva a fila ao disco: troca de parte no teto e de destino na falha. O arquivo
+// so fica aberto durante a escrita: no Android, tirar o pendrive com um arquivo
+// aberto nele faz o sistema matar o app inteiro (vold). So saem pacotes TS
+// inteiros, para a parte seguinte comecar num pacote; o resto espera. 1 = gravado.
+static int dvrDescarregar(DvrCapSlot *s) {
+  const char *b = s->fila;
+  size_t n = s->nFila / 188 * 188, resto = s->nFila - n;
+  s->gravadoEm = time(NULL);
+  while (n) {
+    int i = s->nPartes - 1, fd, e;
+    uint64_t cabe = i >= 0 && s->parteBytes[i] < DVR_PARTE_MAX ? DVR_PARTE_MAX - s->parteBytes[i] : 0;
+    size_t k = (uint64_t)n < cabe ? n : (size_t)cabe, feito = 0;
+    if (!s->temParte || !k) {
+      if (dvrAbrirParte(s, s->base) || dvrIrParaReserva(s)) continue;
+      goto falhou;
+    }
+    // Sem O_CREAT: se a parte sumiu, o destino sumiu.
+    fd = open(s->partes[i], O_WRONLY | O_APPEND);
+    e = fd < 0 ? errno : 0;
+    while (!e && feito < k) {
+      ssize_t w = write(fd, b + feito, k - feito);
+      if (w > 0) feito += (size_t)w;
+      else if (w == 0) e = ENOSPC;
+      else if (errno != EINTR) e = errno;
+    }
+    if (fd >= 0 && close(fd) && !e) e = errno;
+    feito = feito / 188 * 188;   // pacote cortado pela falha: repete inteiro no destino novo
+    pthread_mutex_lock(&dvrCapTrava);
+    s->parteBytes[i] += feito;
+    s->bytes += feito;
+    pthread_mutex_unlock(&dvrCapTrava);
+    b += feito; n -= feito;
+    if (e) {
+      errno = e;
+      if (dvrIrParaReserva(s)) continue;
+      goto falhou;
+    }
+  }
+  memmove(s->fila, b, resto);
+  s->nFila = resto;
+  return 1;
+falhou:
+  { int e = errno;
+    pthread_mutex_lock(&dvrCapTrava);
+    s->erro = 1;
+    snprintf(s->erroMsg, sizeof s->erroMsg, i18n("Erro ao gravar no arquivo local (%s)"), strerror(e));
+    pthread_mutex_unlock(&dvrCapTrava); }
+  return 0;
+}
+
+// Toda escrita da captura passa aqui: enche a fila e grava a cada 512 KB ou 1 s.
+static int dvrEscrever(DvrCapSlot *s, const char *b, size_t n) {
+  if (s->erro) return 0;
+  while (n) {
+    size_t k = DVR_FILA - s->nFila;
+    if (k > n) k = n;
+    memcpy(s->fila + s->nFila, b, k);
+    s->nFila += k; b += k; n -= k;
+    if ((s->nFila == DVR_FILA || (s->nFila >= 188 && time(NULL) != s->gravadoEm)) && !dvrDescarregar(s)) return 0;
+  }
+  return 1;
+}
+
 static int dvrSinkCb(const char *dados, size_t n, void *u) {
   DvrSinkCtx *ctx = (DvrSinkCtx *)u;
   DvrCapSlot *s = ctx->s;
@@ -2088,44 +2240,31 @@ static int dvrSinkCb(const char *dados, size_t n, void *u) {
     ctx->probeN += copyN;
     ctx->probeBuf[ctx->probeN] = 0;
     p = ctx->probeBuf;
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
-    if (strlen(p) >= 7) {
+    while (p < ctx->probeBuf + ctx->probeN && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) p++;
+    // Pelo tamanho recebido, nunca strlen: TS comeca com 47 40 00, e o zero
+    // deixava a deteccao esperando para sempre, sem gravar nada.
+    if (ctx->probeBuf + ctx->probeN - p >= 7 || ctx->probeN >= sizeof ctx->probeBuf - 1) {
       ctx->checandoHls = 0;
       if (!strncmp(p, "#EXTM3U", 7)) {
         ctx->detectouHls = 1;
         return 0;
       }
       if (ctx->probeN > 0) {
-        if (fwrite(ctx->probeBuf, 1, ctx->probeN, ctx->fp) != ctx->probeN) return 0;
+        if (!dvrEscrever(s, ctx->probeBuf, ctx->probeN)) return 0;
         ctx->bytesLocal += ctx->probeN;
-        pthread_mutex_lock(&dvrCapTrava);
-        s->bytes += ctx->probeN;
-        pthread_mutex_unlock(&dvrCapTrava);
       }
       if (n > copyN) {
         size_t rem = n - copyN;
-        if (fwrite(dados + copyN, 1, rem, ctx->fp) != rem) return 0;
+        if (!dvrEscrever(s, dados + copyN, rem)) return 0;
         ctx->bytesLocal += rem;
-        pthread_mutex_lock(&dvrCapTrava);
-        s->bytes += rem;
-        pthread_mutex_unlock(&dvrCapTrava);
       }
       return 1;
     }
     return 1;
   }
   if (n > 0) {
-    if (fwrite(dados, 1, n, ctx->fp) != n) {
-      pthread_mutex_lock(&dvrCapTrava);
-      s->erro = 1;
-      snprintf(s->erroMsg, sizeof s->erroMsg, i18n("Erro ao gravar no arquivo local (%s)"), strerror(errno));
-      pthread_mutex_unlock(&dvrCapTrava);
-      return 0;
-    }
+    if (!dvrEscrever(s, dados, n)) return 0;
     ctx->bytesLocal += n;
-    pthread_mutex_lock(&dvrCapTrava);
-    s->bytes += n;
-    pthread_mutex_unlock(&dvrCapTrava);
   }
   return !(s->parar || (s->fimEpoch > 0 && (long long)time(NULL) >= s->fimEpoch));
 }
@@ -2185,16 +2324,16 @@ static void dvrParseM3u8(const char *txt, const char *base, DvrHlsLista *out) {
 
 static void *dvrCapFio(void *u) {
   DvrCapSlot *s = (DvrCapSlot *)u;
-  // Retomar a mesma captura apos reinicio preserva o trecho ja gravado.
-  FILE *fp = fopen(s->arquivo, "ab");
   char cabBuf[512];
   const char *cabVec[17];
   const char *const *cabs;
   char mediaUrl[1024];
   uint64_t vistos[DVR_SEG_VISTO_CAP];
   int nVistos = 0, vistoCur = 0;
-  int modoHls = 0, falhas = 0;
-  if (!fp) {
+  int modoHls = 0, falhas = 0, recebeu = 0;
+  s->fila = malloc(DVR_FILA);
+  if (!s->fila || (!dvrAbrirParte(s, s->arquivo) && !dvrIrParaReserva(s))) {
+    free(s->fila); s->fila = NULL;
     pthread_mutex_lock(&dvrCapTrava);
     s->erro = 1;
     s->ativo = 0;
@@ -2210,7 +2349,7 @@ static void *dvrCapFio(void *u) {
 
   while (!s->parar && (s->fimEpoch <= 0 || (long long)time(NULL) < s->fimEpoch)) {
     if (!modoHls) {
-      DvrSinkCtx ctx = { s, fp, s->bytes == 0, 0, {0}, 0, 0 };
+      DvrSinkCtx ctx = { s, !recebeu, 0, {0}, 0, 0 };
       int status = 0;
       long long chunk = 0;
       int segTimeout = 24 * 3600;
@@ -2220,19 +2359,14 @@ static void *dvrCapFio(void *u) {
         segTimeout = falt + 2 > 24 * 3600 ? 24 * 3600 : (int)falt + 2;
       }
       int ok = rede_baixar_fluxo(mediaUrl, segTimeout, cabs, dvrSinkCb, &ctx, 0, &status, &chunk);
-      fflush(fp);
+      if (ctx.bytesLocal) recebeu = 1;
+      if (s->erro) break;   // sem destino: guarda o que gravou
       if (ctx.detectouHls) {
         modoHls = 1;
         continue;
       }
       if (ctx.checandoHls && ctx.probeN > 0 && !s->erro) {
-        if (fwrite(ctx.probeBuf, 1, ctx.probeN, fp) == ctx.probeN) {
-          fflush(fp);
-          pthread_mutex_lock(&dvrCapTrava);
-          s->bytes += ctx.probeN;
-          pthread_mutex_unlock(&dvrCapTrava);
-          ctx.bytesLocal += ctx.probeN;
-        }
+        if (dvrEscrever(s, ctx.probeBuf, ctx.probeN)) ctx.bytesLocal += ctx.probeN;
       }
       if (s->parar || (s->fimEpoch > 0 && (long long)time(NULL) >= s->fimEpoch)) break;
       if (!ok && status == 0 && ctx.bytesLocal == 0) {
@@ -2299,24 +2433,23 @@ static void *dvrCapFio(void *u) {
           for (int j = 0; j < nVistos; j++) if (vistos[j] == hv) { ja = 1; break; }
           if (ja) continue;
           {
-            DvrSinkCtx sctx = { s, fp, 0, 0, {0}, 0, 0 };
+            DvrSinkCtx sctx = { s, 0, 0, {0}, 0, 0 };
             int segStatus = 0;
             long long segBytes = 0;
             if (rede_baixar_fluxo(lst.segs[i], 12, cabs, dvrSinkCb, &sctx, 0, &segStatus, &segBytes) || segBytes > 0) {
-              fflush(fp);
               vistos[vistoCur] = hv;
               vistoCur = (vistoCur + 1) % DVR_SEG_VISTO_CAP;
               if (nVistos < DVR_SEG_VISTO_CAP) nVistos++;
             }
           }
         }
-        if (lst.encerrada) break;
+        if (lst.encerrada || s->erro) break;
         if (!dvrDormirPasso(s, (lst.targetSeg * 1000) / 2)) break;
       }
     }
   }
-  fflush(fp);
-  fclose(fp);
+  if (!s->erro) dvrDescarregar(s);
+  free(s->fila); s->fila = NULL;
   pthread_mutex_lock(&dvrCapTrava);
   s->ativo = 0;
   s->concluiu = !s->erro;
@@ -2376,6 +2509,27 @@ int proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSa
   return idx + 1;
 }
 
+void proxyts_dvr_reserva(int slot, const char *arquivo) {
+  int i = slot - 1;
+  if (i < 0 || i >= DVR_CAP_SLOTS) return;
+  pthread_mutex_lock(&dvrCapTrava);
+  snprintf(dvrSlots[i].reserva, sizeof dvrSlots[i].reserva, "%s", arquivo ? arquivo : "");
+  pthread_mutex_unlock(&dvrCapTrava);
+}
+
+int proxyts_dvr_parte(int slot, int i, char *out, size_t n, unsigned long long *bytes) {
+  int k = slot - 1, ok;
+  if (out && n) out[0] = 0;
+  if (bytes) *bytes = 0;
+  if (k < 0 || k >= DVR_CAP_SLOTS || i < 0) return 0;
+  pthread_mutex_lock(&dvrCapTrava);
+  ok = dvrSlots[k].ocupado && i < dvrSlots[k].nPartes;
+  if (ok && out) snprintf(out, n, "%s", dvrSlots[k].partes[i]);
+  if (ok && bytes) *bytes = dvrSlots[k].parteBytes[i];
+  pthread_mutex_unlock(&dvrCapTrava);
+  return ok;
+}
+
 int proxyts_dvr_ativo(int slot) {
   int i = slot - 1, a = 0;
   if (i < 0 || i >= DVR_CAP_SLOTS) return 0;
@@ -2395,6 +2549,7 @@ int proxyts_dvr_estado(int slot, ProxytsDvrEstado *out) {
   out->concluiu = dvrSlots[i].concluiu;
   out->erro = dvrSlots[i].erro;
   out->bytes = dvrSlots[i].bytes;
+  out->nPartes = dvrSlots[i].nPartes;
   out->inicioEm = dvrSlots[i].inicioEm;
   snprintf(out->url, sizeof out->url, "%s", dvrSlots[i].url);
   snprintf(out->arquivo, sizeof out->arquivo, "%s", dvrSlots[i].arquivo);

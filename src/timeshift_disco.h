@@ -21,6 +21,16 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
+// 1 = nenhum arquivo fica aberto entre um acesso e outro. No Android, tirar o
+// pendrive com um arquivo aberto nele faz o sistema matar o app inteiro (vold).
+#ifndef TSD_SOLTA
+#ifdef NV_ANDROID
+#define TSD_SOLTA 1
+#else
+#define TSD_SOLTA 0
+#endif
+#endif
+
 typedef struct {
   pthread_mutex_t trava;
   TsrIndice ix;
@@ -108,6 +118,12 @@ static int tsd_gravar(TsDisco *d, const void *p, size_t n, int marco, int64_t ag
     pthread_mutex_unlock(&d->trava);
     if (temFora) apagar[nApagar++] = fora;
   }
+  if (d->fd < 0) {   // TSD_SOLTA: reabre o segmento em escrita
+    pthread_mutex_lock(&d->trava); i = d->ix.proxId - 1; pthread_mutex_unlock(&d->trava);
+    tsd_nome(d, i, nome, sizeof nome);
+    d->fd = open(nome, O_WRONLY | O_APPEND);
+    if (d->fd < 0) { tsd_desligar(d, errno); return 0; }
+  }
   while (n) {
     ssize_t r = write(d->fd, b, n);
     if (r < 0 && errno == EINTR) continue;
@@ -115,6 +131,7 @@ static int tsd_gravar(TsDisco *d, const void *p, size_t n, int marco, int64_t ag
     pthread_mutex_lock(&d->trava); tsr_somar(&d->ix, (uint64_t)r); pthread_mutex_unlock(&d->trava);
     b += r; n -= (size_t)r;
   }
+  if (TSD_SOLTA) { close(d->fd); d->fd = -1; }
   pthread_mutex_lock(&d->trava);
   while (nApagar < 8 && tsr_expurgar(&d->ix, &apagar[nApagar])) nApagar++;
   pthread_mutex_unlock(&d->trava);
@@ -162,6 +179,7 @@ static long tsd_ler(TsDisco *d, TsLeitor *l, uint64_t *pos, void *buf, size_t n,
     }
     if (n > resto) n = (size_t)resto;
     r = pread(l->fd, buf, n, (off_t)off);
+    if (TSD_SOLTA) { int e = errno; close(l->fd); l->fd = -1; errno = e; }
     if (r < 0 && errno == EINTR) continue;
     if (r < 0) return -1;
     if (r == 0) return 0;        // o indice andou antes do write chegar ao disco
