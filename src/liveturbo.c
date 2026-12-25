@@ -23,6 +23,7 @@ const char *liveturbo_resolver(const char *f, char *b, size_t n) { (void)b; (voi
 void liveturbo_aquecer(const char *f, const char *c) { (void)f; (void)c; }
 void liveturbo_parar(void) {}
 int  liveturbo_folga(void) { return 0; }
+int  liveturbo_pausa_pedida(void) { return 0; }
 #else
 #include "rede.h"
 #include "nv_ticks.h"
@@ -34,6 +35,10 @@ extern int ajustes_livetv_resolucao(void);
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
+// O provedor pediu pausa (429) ou cortou por excesso (458).
+static atomic_int pausaPedida;
+static void anotarPausa(int st) { if (st == 429 || st == 458) atomic_store(&pausaPedida, st); }
+int liveturbo_pausa_pedida(void) { return atomic_load(&pausaPedida); }
 #include <stdint.h>
 #include <strings.h>
 #include <sys/socket.h>
@@ -249,7 +254,7 @@ static void *fioPlaylist(void *u) {
       rede_resposta_limpar(&r); break;                // TS continuo
     }
     if (!ok) {
-      falhas++;
+      falhas++; anotarPausa(r.status);
       printf("[turbo] playlist falhou %d (HTTP %d, %u B)\n", falhas, r.status, (unsigned)r.n_corpo); fflush(stdout);
     } else falhas = 0;
     rede_resposta_limpar(&r);
@@ -298,6 +303,7 @@ static void baixar(LtSessao *s, LtSeg *g) {
     st = 0;
     ok = rede_baixar_fluxo(g->url, 60, cabVetor(copia, v), chegou, &c, LT_SEG_TETO, &st, &bytes) && c.lido > 0;
     if (ok || !VIVA(s)) break;
+    anotarPausa(st);
     pthread_mutex_lock(&s->trava);
     if (st == 403 || st == 429 || st == 458 || st == 503 || st == 509) {
       int era = s->par; s->recusas++;
@@ -491,7 +497,7 @@ int liveturbo_folga(void) {
 }
 const char *liveturbo_resolver(const char *fonte, char *buf, size_t n) {
   LtSessao *s; size_t cam;
-  liveturbo_parar();
+  liveturbo_parar(); atomic_store(&pausaPedida, 0);
   if (!fonte || (strncasecmp(fonte, "http://", 7) && strncasecmp(fonte, "https://", 8)) || strlen(fonte) >= NV_MEDIA_URL_MAX) return fonte;
   cam = strcspn(fonte, "?#");
   if (cam < 5 || strncasecmp(fonte + cam - 5, ".m3u8", 5)) return fonte;

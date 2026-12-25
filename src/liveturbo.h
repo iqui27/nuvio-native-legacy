@@ -31,6 +31,8 @@ void liveturbo_parar(void);
 // Folga de rede da sessao, em centesimos: 100 = os segmentos chegam no tempo
 // exato do video; abaixo disso vai travar. 0 = ainda sem medida.
 int  liveturbo_folga(void);
+// Ultimo "pare um pouco" do provedor nesta sessao (HTTP 429 ou 458); 0 = nenhum.
+int  liveturbo_pausa_pedida(void);
 // Regras puras (tests/liveturbo.c).
 int  liveturbo_paralelos_regra(int atual, int max, int folga, int recusas);
 int  liveturbo_esconder_regra(int segmentos, int folga);

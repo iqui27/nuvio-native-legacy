@@ -234,6 +234,24 @@ int  guia_canal_reproducoes(const char *id);
 int  guia_sugerir_fixar(const char *id);
 void guia_sugestao_fixar_dispensar(const char *id);
 int  guia_canais_recentes(int *indices, int max);
+// --- LISTA DE CANAIS DO PLAYER (canallista.c) ---------------------------------
+#define GUIA_LISTA_TODOS     (-1)
+#define GUIA_LISTA_FAVORITOS (-2)
+#define GUIA_REC_FIXOS 3
+// Ponteiros validos ate a lista mudar (guia_lista_revisao).
+typedef struct { const char *id, *nome, *base, *logo; int numero, favorito, bloqueado; } GuiaListaCanal;
+unsigned guia_lista_revisao(void);        // 0 = lista ainda nao carregada
+int  guia_lista_total(void);
+int  guia_lista_canais(int cat, int *out, int max);
+int  guia_lista_categorias(int *out, int max);
+const char *guia_lista_categoria_nome(int cat);
+int  guia_lista_canal(int i, GuiaListaCanal *o);
+int  guia_lista_item(int i, CatItem *it);
+int  guia_recente_fixo(const char *id);
+int  guia_recente_fixar(const char *id, int fixar);
+void guia_recente_tirar(const char *id);
+time_t guia_recente_quando(const char *id);
+void guia_registrar_visto(const char *id);  // 10 s no ar
 // O canal visto antes de `atual`, pelo historico do perfil. 0 = nenhum.
 int  guia_canal_anterior(const char *atual, CatItem *it);
 int  guia_fixar_id(const char *id, int fixar);

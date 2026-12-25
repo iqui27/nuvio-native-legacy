@@ -327,6 +327,12 @@ const char *player_titulo_canal(void);   // nome do canal no ar ("" sem canal)
 // remapeado por uma republicacao da descoberta em plena reproducao, e zap/foco
 // do guia nao podem depender dele. "" quando a sessao nao e de canal.
 const char *player_id_canal(void);
+// Para a lista sobre o video (canallista.h): segundos atras do ao vivo; se o
+// canal nao abriu (1) ou o provedor pediu pausa, HTTP 429/458 (2); e se a tela
+// esta so com o video.
+int  player_canal_atraso_s(void);
+int  player_canal_recusa(void);
+int  player_canal_limpo(void);
 // Original resource type, including live-event add-ons using sport/sports.
 const char *player_tipo_canal(void);
 // Marca a sessao como CANAL com o item inteiro de quem abriu — usada pelo

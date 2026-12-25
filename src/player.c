@@ -236,6 +236,7 @@ extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #include "guia.h"
 #include "livetv_regras.h"
 #include "liveturbo.h"
+#include "canallista.h"
 #include "epg.h"
 #include "xtream.h"
 #include "xtepg.h"   /* grade curta do Xtream quando a XMLTV nao casa (#158) */
@@ -6921,9 +6922,9 @@ static int avBotoes(int *ids) {
   if (avTsLocal() && f05_t9_salto_30s(atraso, jan) > atraso)
     ids[n++] = AV_B_VOLTAR30;
   if (atraso >= AV_ATRASO_BOTAO_S) ids[n++] = AV_B_AOVIVO;
+  ids[n++] = AV_B_CANAIS;
   ids[n++] = AV_B_GUIA;
-  ids[n++] = AV_B_PROX;
-  ids[n++] = AV_B_ANT;
+  ids[n++] = AV_B_RECENTES;
   if (guia_info_canal(player_id_canal(), NULL, NULL, NULL, 0)) ids[n++] = AV_B_FAV;
 #ifdef NV_SHOT_HOOKS
   else if (shotFav) ids[n++] = AV_B_FAV;
@@ -6933,14 +6934,27 @@ static int avBotoes(int *ids) {
   ids[n++] = AV_B_INFO;
   ids[n++] = AV_B_RECARREGAR;
   ids[n++] = AV_B_FONTE;
-  ids[n++] = AV_B_ULTIMO;
   ids[n++] = AV_B_ASPECTO;   // no fim, como no mockup do Glass UI
   return n;
 }
 
 // CH+/CH-, PgUp/PgDn e os botoes "Canal -/+": nenhum troca na hora, todos
 // somam ao debounce (aovivo.h).
-static void avZap(int dir) { aovivo_zap_apertar(&zapEst, dir, SDL_GetTicks()); }
+static void avZap(int dir) {
+  if (!erroFonte && canallista_zap(dir)) { esconderControles(); return; }
+  aovivo_zap_apertar(&zapEst, dir, SDL_GetTicks());
+}
+static void avAbrirLista(int recentes) {
+  if (recentes ? canallista_recentes() : canallista_abrir()) esconderControles();
+  else { guia_carregar(); acordar(); }   // lista ainda chegando: ao menos os controles
+}
+int player_canal_atraso_s(void) { return ehCanal() ? avAtrasoS(SDL_GetTicks()) : 0; }
+int player_canal_recusa(void) {
+  const char *err = video_erro_texto();
+  if (!ehCanal()) return 0;
+  if (liveturbo_pausa_pedida() || (err && (strstr(err, "429") || strstr(err, "458")))) return 2;
+  return erroFonte ? 1 : 0;
+}
 
 static void avAtivar(int b) {
   switch (b) {
@@ -6966,6 +6980,8 @@ static void avAtivar(int b) {
     case AV_B_INFO: infoAV = !infoAV; break;
     case AV_B_RECARREGAR: pedRecarregar = 1; break;
     case AV_B_ULTIMO: pedUltimo = 1; break;
+    case AV_B_CANAIS: avAbrirLista(0); break;
+    case AV_B_RECENTES: avAbrirLista(1); break;
     case AV_B_FONTE: pedFontes = 1; break;
   }
 }
@@ -7083,6 +7099,7 @@ static int avVideoLimpo(void) {
   return aberto && !saindo && !mini && ehCanal() && !visivel && !erroFonte &&
          !faixas_aberta() && !episodios_aberto() && !stream_folha_aberta();
 }
+int player_canal_limpo(void) { return avVideoLimpo() && !player_carregando(); }
 static void avGestoAgir(int tecla, int gesto) {
   if (gesto == AV_G_NADA || !avVideoLimpo()) return;
   if (gesto == AV_G_SEGURO) {
@@ -7090,7 +7107,7 @@ static void avGestoAgir(int tecla, int gesto) {
            : tecla == AV_T_CIMA ? "CIMA: canal anterior" : "BAIXO: proximo canal");
     fflush(stdout);
     if (tecla == AV_T_OK) pedUltimo = 1;
-    else pedZap = tecla == AV_T_CIMA ? -1 : 1;
+    else if (!canallista_zap(tecla == AV_T_CIMA ? -1 : 1)) pedZap = tecla == AV_T_CIMA ? -1 : 1;
     return;
   }
   if (tecla == AV_T_BAIXO) { pedGuia = 1; return; }
@@ -8229,6 +8246,10 @@ void player_evento(const SDL_Event *e) {
     if (k == SDLK_F10 || k == SDLK_MENU) { pedGuiaCheio = 1; return; }
     if (k == SDLK_DOWN || k == SDLK_s || sc == NV_SCANCODE_BLUE) {
       pedGuia = 1; return;
+    }
+    if ((k == SDLK_LEFT || k == SDLK_RIGHT) && avVideoLimpo()) {
+      if (!e->key.repeat) avAbrirLista(k == SDLK_RIGHT);
+      return;
     }
     avTecla(k);
     return;
@@ -9454,7 +9475,7 @@ void player_atualizar(float dt, Uint32 agora) {
   // legendas") fazia a barra comecar a entrar e sumir no mesmo instante — o
   // player "piscava" (video do dono, 24/11). Agora ela fica o prazo inteiro,
   // como ao fechar logo.
-  if (faixas_aberta() || stream_folha_aberta() || episodios_aberto()) ultimoInput = agora;
+  if (faixas_aberta() || stream_folha_aberta() || episodios_aberto() || canallista_aberta()) ultimoInput = agora;
 
   // Pausado, os controles ficam. Sumir com eles deixaria o usuario diante de um
   // quadro parado sem nenhuma pista de que foi ele quem pausou.
@@ -11978,7 +11999,7 @@ void player_desenhar(Uint32 agora) {
     pd.texto = i18n("Retomando…");
     pd.semFim = 1; pd.aberta = 1;
     plrilha_pedir(&pd);
-  } else if (player_carregando() && ehCanal()) {
+  } else if (player_carregando() && ehCanal() && !(erroFonte && canallista_aberta())) {
     // CANAL SINTONIZANDO: a versao COMPACTA, uma linha na propria ilha do
     // relogio (dono, 03/10: "no player do live tv vamos usar a versao compacta
     // do opening source, sendo na mesma linha do relogio, uma linha"). O ponto
@@ -12015,7 +12036,7 @@ void player_desenhar(Uint32 agora) {
     plrui_anel_rebuffer(NV_VTELA_W * 0.5f, NV_VTELA_H * 0.5f, agora, entrada * rebufAnim);
     ESCALA_FIM();
   }
-  if (erroFonte && ehCanal()) {
+  if (erroFonte && ehCanal() && !canallista_aberta()) {
 #ifdef NV_TOUCH_UI
     avToquePreparar(1);
 #endif
@@ -12369,6 +12390,11 @@ void player_desenhar(Uint32 agora) {
       }
     }
     aovivo_troca_fechar(entrada);
+    if (canallista_aberta()) {   // a lista no lugar do OSD; a hora fica
+      desenharLegendaExterna();
+      plrilha_relogio(1.0f, -1.0);
+      return;
+    }
     if (a > 0.005f && !erroFonte) {
       // static: a ilha chama o corpo das Informacoes em plrilha_desenhar,
       // depois desta funcao, e enquanto encolhe (aovivo.h).

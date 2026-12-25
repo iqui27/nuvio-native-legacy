@@ -236,6 +236,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "p2pmotor.h"
 #include "perdifio.h"
 #include "player.h"
+#include "canallista.h"
 #include "farolacao_rede.h"
 #include "farolanel.h"
 #include "farolconserto.h"
@@ -5389,6 +5390,11 @@ static void tentarProximaFonteVOD(void) {
 // em toda troca de canal; o "0" e o botao do OSD voltam a ele (e trocam de lugar).
 static char ultCanalId[80], ultCanalNome[140], ultCanalBase[600];
 static char atualCanalBase[600];
+static void ultimoCanalDefinir(const char *id, const char *nome, const char *base) {
+  snprintf(ultCanalId, sizeof ultCanalId, "%s", id);
+  snprintf(ultCanalNome, sizeof ultCanalNome, "%s", nome);
+  snprintf(ultCanalBase, sizeof ultCanalBase, "%s", base);
+}
 static void tocarCanal(const CatItem *it) {
   int ni;
   if (!appLiveTvPermitida()) {
@@ -5397,9 +5403,7 @@ static void tocarCanal(const CatItem *it) {
   }
   if (!it || !it->imdb[0] || !g5ui_check_channel(it)) return;
   if (player_aberto() && player_id_canal()[0] && strcmp(player_id_canal(), it->imdb)) {
-    snprintf(ultCanalId, sizeof ultCanalId, "%s", player_id_canal());
-    snprintf(ultCanalNome, sizeof ultCanalNome, "%s", player_titulo_canal());
-    snprintf(ultCanalBase, sizeof ultCanalBase, "%s", atualCanalBase);
+    ultimoCanalDefinir(player_id_canal(), player_titulo_canal(), atualCanalBase);
   }
   snprintf(atualCanalBase, sizeof atualCanalBase, "%s", guia_canal_origem());
   ni = cat_indice_por_imdb(it->imdb);
@@ -7773,6 +7777,7 @@ void app_evento(const SDL_Event *e) {
   if (spotAtalho(e) && spotPode()) { spotAbrir(e->key.keysym.sym == SPOT_TECLA_VOZ); return; }
   if (player_visivel() && mnEvento(e)) return;
   if (player_visivel() && appTratarTeclaCor(e, AJ_COR_CTX_PLAYER)) return;
+  if (player_visivel() && canallista_evento(e)) return;
   if (player_visivel()) { player_evento(e); return; }
   if (srvsetup_aberto()) { srvsetup_evento(e); return; }
   // A BARRA LATERAL POR CIMA DA PAGINA DO TITULO (dono, 03/10: "pode abrir por
@@ -12835,6 +12840,25 @@ void app_atualizar(float dt, Uint32 agora) {
     } }
   mnAtualizar(agora);
 
+  // A LISTA SOBRE O VIDEO (canallista.h). Espiar e voltar nao contam como troca:
+  // o "ultimo canal" so muda quando a pessoa escolhe.
+  { CanalListaPedido p;
+    if (player_aberto() && aguardandoFonte != 2 && canallista_pediu(&p)) {
+      char id[80], nome[140], base[600];
+      int igual = !strcmp(guia_canal_grupo_id(player_id_canal()), guia_canal_grupo_id(p.item.imdb));
+      snprintf(id, sizeof id, "%s", ultCanalId); snprintf(nome, sizeof nome, "%s", ultCanalNome);
+      snprintf(base, sizeof base, "%s", ultCanalBase);
+      if (!igual) tocarCanal(&p.item);
+      if (p.tipo != CL_P_FICAR) ultimoCanalDefinir(id, nome, base);
+      else {
+        if (strcmp(guia_canal_grupo_id(p.origemId), guia_canal_grupo_id(p.item.imdb))) {
+          ultimoCanalDefinir(p.origemId, p.origemNome, p.origemBase);
+          zapMarcar(p.origemId, p.item.imdb);
+        }
+        if (p.comOk) guia_registrar_visto(p.item.imdb);
+      }
+    } }
+
   // ULTIMO CANAL: "0", OK segurado ou o botao do OSD na Live TV. Na primeira
   // vez da sessao, o canal anterior vem do historico.
   if (player_pediu_ultimo() && player_aberto() && aguardandoFonte != 2) {
@@ -13046,6 +13070,7 @@ void app_atualizar(float dt, Uint32 agora) {
   APP_TEMPO("faixas-e-folha");
   NV_PASSO("app: player_atualizar");
   player_atualizar(dt, agora);
+  canallista_passo(dt, agora);
   NV_PASSO("app: depois do player");
 #ifdef NV_TPK
   tpkborda_quadro();   // premult do GLView so enquanto o libass desenha (tpkborda.c)
@@ -13605,6 +13630,7 @@ static void desenharTelas(Uint32 agora) {
   if (player_visivel()) gfx_hdr_ui = player_ui_hdr();
   CAMADA_SE(player_visivel());
   if (!juntosui_cobre_tela()) player_desenhar(agora);
+  if (player_visivel() && !guia_overlay_aberta()) canallista_desenhar(agora);
   mnDesenhar(agora);
   // O overlay do guia vai POR CIMA do player — o video continua atras do fundo
   // a 94%, que e o que diz "a TV nao parou" enquanto se troca de canal.

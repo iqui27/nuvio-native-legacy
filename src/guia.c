@@ -8915,7 +8915,7 @@ const char *guia_nome_tela(const char *raw, char *out, size_t cap) {
 }
 
 #define G_MAX_HIST 64
-typedef struct { char chave[LTV_CHAVE]; char id[80]; int hits; int disp; } GCanalHist;
+typedef struct { char chave[LTV_CHAVE]; char id[80]; int hits; int disp; long long quando; } GCanalHist;
 static GCanalHist gHist[G_MAX_HIST];
 static int nHist, histLido, histPerfil = -999;
 
@@ -8947,11 +8947,13 @@ static void histLer(void) {
           char *t3 = strchr(t2 + 1, '\t');
           int hits = atoi(t2 + 1);
           int disp = t3 ? atoi(t3 + 1) : 0;
+          char *t4 = t3 ? strchr(t3 + 1, '\t') : NULL;   // quando: ausente nos arquivos antigos
           if (t1[1] && hits > 0) {
             snprintf(gHist[nHist].chave, sizeof gHist[nHist].chave, "%s", linha);
             snprintf(gHist[nHist].id, sizeof gHist[nHist].id, "%s", t1 + 1);
             gHist[nHist].hits = hits;
             gHist[nHist].disp = disp ? 1 : 0;
+            gHist[nHist].quando = t4 ? atoll(t4 + 1) : 0;
             nHist++;
           }
         }
@@ -8963,11 +8965,11 @@ static void histLer(void) {
 }
 
 static void histGravar(void) {
-  char buf[G_MAX_HIST * 140];
+  char buf[G_MAX_HIST * 180];
   size_t n = 0;
-  for (int i = 0; i < nHist && n + 140 < sizeof buf; i++)
-    n += (size_t)snprintf(buf + n, sizeof buf - n, "%s\t%s\t%d\t%d\n",
-                          gHist[i].chave, gHist[i].id, gHist[i].hits, gHist[i].disp);
+  for (int i = 0; i < nHist && n + 180 < sizeof buf; i++)
+    n += (size_t)snprintf(buf + n, sizeof buf - n, "%s\t%s\t%d\t%d\t%lld\n",
+                          gHist[i].chave, gHist[i].id, gHist[i].hits, gHist[i].disp, gHist[i].quando);
   buf[n] = 0;
   char nome[48];
   arquivoPerfil("hist", nome, sizeof nome);
@@ -8994,6 +8996,7 @@ void guia_registrar_reproducao(const char *id) {
   if (idx >= 0) {
     item = gHist[idx];
     item.hits++;
+    item.quando = (long long)time(NULL);
     if (ch[0] && !item.chave[0]) snprintf(item.chave, sizeof item.chave, "%s", ch);
     if (idx > 0) memmove(&gHist[1], &gHist[0], (size_t)idx * sizeof gHist[0]);
     gHist[0] = item;
@@ -9002,6 +9005,7 @@ void guia_registrar_reproducao(const char *id) {
     snprintf(item.chave, sizeof item.chave, "%s", ch);
     snprintf(item.id, sizeof item.id, "%s", effId);
     item.hits = 1;
+    item.quando = (long long)time(NULL);
     if (nHist == G_MAX_HIST) nHist--;
     if (nHist > 0) memmove(&gHist[1], &gHist[0], (size_t)nHist * sizeof gHist[0]);
     gHist[0] = item;
@@ -9151,3 +9155,5 @@ void guia_epg_manual_definir(const char *id, const char *gf, const char *gid) {
     if (varianteRaiz(i) == r || !strcmp(canais[i].id, id)) canais[i].epg = -1;
   epgCoberturaZerar();
 }
+
+#include "guialista.inc"

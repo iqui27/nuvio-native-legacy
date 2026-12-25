@@ -2793,6 +2793,9 @@ int main(int argc, char **argv) {
       playerUi = player_ui_frame(1, gfx_n_rect, gfx_n_outros);
 #endif
     int playerClockUi = playerUi;
+#ifdef NV_DESKTOP_MPV
+    playerClockUi = 0;   // GPU de PC: a interface sobre o video segue o monitor
+#endif
 #ifndef NV_SEM_WEBOS
     playerClockUi = player_source_ui_unpaced(playerUi, stream_folha_aberta(), player_carregando(),
                                             player_tem_video() || player_retido());

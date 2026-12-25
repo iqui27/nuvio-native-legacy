@@ -409,6 +409,7 @@ typedef enum {
   TXT_VOD_19R,
   TXT_VOD_27B,  // titulo da celula em foco da grade (Fluxo 05, G-01)
   TXT_VOD_25B,  // nome do canal nos cartoes (Fluxo 05, G-13)
+  TXT_VOD_200B, // numero do canal ao percorrer a lista (Fluxo 05, O-16)
   TXT_VOD_29B,  // jogo na troca automatica de canal (Fluxo 05, E-04)
   TXT_VOD_112S, // numero da contagem do Assistir Juntos (Fluxo 10, C-01 a C-03)
   TXT_NFONTES
