@@ -18,7 +18,7 @@ for (let i = 0; i < 240; i++) { try { if ((await fetch(base + "/saude")).ok) bre
 const ip = Object.values(networkInterfaces()).flat().find((x) => x.family === "IPv4" && !x.internal && /^(192|10|172)\./.test(x.address))?.address || "127.0.0.1";
 const AV = "https://api.nuvio.tv/storage/v1/object/public/avatars/";
 const sala = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-const cfg = { ep: "tt11280740:2:4", titulo: "Severance", poster: "https://image.tmdb.org/t/p/w500/pPHpeI2X1qEd1CS1SeyrdhZ4qnT.jpg", imp: {}, controle: "todos", espera: 20, pos: filme ? 2460 : 0, codigo: "K7M2QX" };
+const cfg = { ep: "tt11280740:2:4", titulo: "Severance", poster: "https://image.tmdb.org/t/p/w500/pPHpeI2X1qEd1CS1SeyrdhZ4qnT.jpg", imp: {}, controle: "todos", espera: 20, pos: filme ? Number(process.env.DEMO_POS) || 2460 : 0, codigo: "K7M2QX" };
 const novo = (w) => w.send(JSON.stringify({ t: "celular", chat: 1 }));
 async function tv(id, nome, av, papel, ao) {
   const b = await assinar(SEG, { sala, pessoa: id, nome, av, papel, exp: Math.floor(Date.now() / 1000) + 60, n: id + Date.now(), ...(papel === "anfitriao" ? { cfg } : {}) });

@@ -141,6 +141,10 @@ test("durante o filme: pausar e pular; com a trava, so Pedir pausa", () => {
   p.socket().receber(snap("tocando", { controle: "anfitriao" }));
   assert.equal(p.$("tocar").hidden, true); assert.equal(p.$("pedir").hidden, false);
   p.$("pedir").onclick(); assert.deepEqual(p.mandados().at(-1), { t: "pedir", k: "pausa" });
+  p.socket().receber(snap("esperando", { controle: "anfitriao" }));
+  assert.equal(p.$("pedir").hidden, false, "esperando alguem carregar tambem da para pedir");
+  p.socket().receber(snap("pausado", { controle: "anfitriao" }));
+  assert.equal(p.$("pedir").hidden, true);
 });
 
 test("escrever manda so o sinal, sem o texto; vazio nao manda nada", () => {
@@ -153,4 +157,12 @@ test("escrever manda so o sinal, sem o texto; vazio nao manda nada", () => {
   assert.equal(p.mandados().length, n);
   p.$("txt").value = " oi "; p.$("form").onsubmit({ preventDefault() {} });
   assert.deepEqual(p.mandados().at(-1), { t: "chat", txt: "oi" });
+});
+
+test("trocar para um titulo sem poster tira a arte do anterior", () => {
+  const p = pagina();
+  p.socket().receber(sessao); p.socket().receber(snap("lobby", { cfg: { titulo: "A", poster: "https://x.test/a.jpg" } }));
+  p.$("arte").className = "on"; p.$("poster").style.backgroundImage = "url(a)";
+  p.socket().receber(snap("lobby", { cfg: { titulo: "B", poster: "" } }));
+  assert.equal(p.$("arte").className, ""); assert.equal(p.$("poster").style.backgroundImage, "");
 });

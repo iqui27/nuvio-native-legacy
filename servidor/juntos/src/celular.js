@@ -185,7 +185,7 @@ box-shadow:0 2px 5px rgba(0,0,0,.35),0 14px 32px rgba(0,0,0,.4);transition:trans
 /* doca */
 #doca{flex:none;padding:6px 0 max(14px,env(safe-area-inset-bottom));position:relative}
 .reac{display:flex;justify-content:space-between;padding:0 calc(var(--md) - 8px) 0 calc(var(--me) - 8px);max-width:520px;width:100%;margin:0 auto}
-.reac button{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;transition:transform .3s var(--mola)}.reac img{width:33px;height:33px;pointer-events:none}
+.reac button{flex:1 1 0;min-width:0;max-width:64px;height:54px;border-radius:50%;display:grid;place-items:center;transition:transform .3s var(--mola)}.reac img{width:33px;height:33px;pointer-events:none}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:6px var(--md) 12px var(--me);scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
 .chip{flex:none;height:40px;padding:0 16px;border-radius:20px;background:var(--vidro);font-size:15px;font-weight:570;white-space:nowrap;transition:transform .28s var(--mola)}
 #form{display:flex;gap:0;margin:0 calc(var(--md) - 4px) 0 calc(var(--me) - 4px);height:50px;border-radius:25px;background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px var(--fio);align-items:center;padding:0 5px 0 20px;transition:background .2s}#form:focus-within{background:rgba(255,255,255,.14)}
@@ -207,7 +207,7 @@ box-shadow:0 2px 5px rgba(0,0,0,.35),0 14px 32px rgba(0,0,0,.4);transition:trans
 /* largo e deitado: o Duo aberto (951 x 669), telefone deitado, tablet. Duas
    metades exatas, com a dobra no meio e nada para tocar em cima dela: a
    esquerda, o filme e quem esta; a direita, a conversa. */
-@media (min-width:700px) and (orientation:landscape){
+@media (min-width:700px) and (orientation:landscape),(min-width:500px) and (max-height:420px) and (orientation:landscape){
 #app{display:grid;grid-template-columns:50% 50%;grid-template-rows:auto 1fr auto auto;padding:0;--dobra:30px}
 #app:before{content:"";grid-area:1/2/5/3;background:linear-gradient(90deg,rgba(8,8,9,0),rgba(8,8,9,.42) 34%)}
 header{grid-area:1/1/2/2;padding:max(26px,env(safe-area-inset-top)) var(--dobra) 0 max(30px,env(safe-area-inset-left));gap:20px;align-items:flex-end}
@@ -224,11 +224,15 @@ header{grid-area:1/1/2/2;padding:max(26px,env(safe-area-inset-top)) var(--dobra)
 #aviso{left:25%;top:22px}#vazio{left:var(--dobra);right:26px;bottom:26px}
 .escrevendo #painel{display:block}.escrevendo .chips{display:flex}.escrevendo #poster{width:104px;height:154px}.escrevendo #nome{-webkit-line-clamp:3}}
 /* deitado e baixo: telefone comum deitado, ou o Duo aberto com o teclado */
-@media (min-width:700px) and (orientation:landscape) and (max-height:540px){
+@media (min-width:700px) and (orientation:landscape) and (max-height:540px),(min-width:500px) and (max-height:420px) and (orientation:landscape){
 #poster{width:56px;height:83px}.escrevendo #poster{width:56px;height:83px}header{padding-top:max(16px,env(safe-area-inset-top));align-items:center;gap:16px}#nome,.escrevendo #nome{font-size:22px;line-height:27px;-webkit-line-clamp:2}#com{font-size:15px;line-height:20px;margin-top:2px}
 #painel{padding-top:10px;padding-bottom:8px}.p{--l:44px}.ro{width:44px}.p small{font-size:12px;line-height:15px}#gente{margin-bottom:12px}.cheio{height:48px;font-size:17px}#toca{flex-wrap:nowrap}#tempo{flex:1}#pos{font-size:32px;line-height:36px;letter-spacing:-.6px}#est{font-size:14px;margin:0}.circ{width:48px;height:48px}.circ b{top:19px}.circ.g{width:60px;height:60px}
 .reac{padding-bottom:max(12px,env(safe-area-inset-bottom))}.reac button{width:50px;height:46px}.reac img{width:31px;height:31px}#form,#chatOff{margin-bottom:max(12px,env(safe-area-inset-bottom))}#form{height:46px}.chips{padding-bottom:9px}}
-@media (min-width:700px) and (orientation:landscape) and (max-height:350px){.escrevendo #painel,.chips,.escrevendo .chips{display:none}}
+@media (min-width:500px) and (orientation:landscape) and (max-height:350px){#poster,.escrevendo #poster{width:36px;height:53px}header{padding-top:max(10px,env(safe-area-inset-top));gap:12px}#nome,.escrevendo #nome{font-size:19px;line-height:23px;-webkit-line-clamp:1}.p{--l:38px}.ro{width:38px}.p b{font-size:14px;line-height:18px}.selo{width:16px;height:16px}#gente{margin-bottom:8px}#painel{padding-top:6px;padding-bottom:4px}.cheio{height:44px}#app{--dobra:18px}.reac button{height:42px}.escrevendo #painel,.escrevendo .chips{display:none}}
+@media (min-width:500px) and (orientation:landscape) and (max-height:305px){.p small,.p b{display:none}}
+/* pouca largura: "1:41:05" ao lado dos tres botoes */
+@media (max-width:699px) and (orientation:landscape) and (max-height:420px){#pilha{display:none}#toca{gap:8px}#pos{font-size:22px;line-height:28px;letter-spacing:-.4px}#est{font-size:13px}.circ{width:40px;height:40px}.circ svg{width:26px;height:26px}.circ b{top:15px;font-size:9px}.circ.g{width:48px;height:48px}#pedir{height:42px;padding:0 16px;font-size:15px}}
+@media (max-width:350px){#toca{gap:8px}#pos{font-size:23px;line-height:29px;letter-spacing:-.4px}}
 /* o Duo aberto em pe (669 x 951) e tablets em pe: uma coluna, com folego */
 @media (min-width:600px) and (min-height:761px) and (orientation:portrait){:root{--me:max(40px,env(safe-area-inset-left));--md:max(40px,env(safe-area-inset-right))}#poster{width:84px;height:124px;border-radius:13px}#nome{font-size:29px;line-height:34px;letter-spacing:-.5px}#com{font-size:17px;line-height:23px}#pilha{--l:46px}
 .p{--l:80px;max-width:136px}.ro{width:80px}.p b{font-size:17px}.p small{font-size:14px;line-height:18px}.cheio{height:62px;border-radius:31px;font-size:19px;max-width:none}#pos{font-size:48px;line-height:52px;letter-spacing:-1.2px}#est{font-size:17px;line-height:23px}.circ{width:62px;height:62px}.circ b{top:25px;font-size:11px}.circ.g{width:78px;height:78px}
@@ -347,11 +351,15 @@ function pintar(img) {
 }
 let posterDe = "";
 function poster(u) {
-  if (!u || u === posterDe || !/^https:\\/\\//.test(u)) return;
+  if (!/^https:\\/\\//.test(u || "")) u = "";
+  if (u === posterDe) return;
   posterDe = u;
+  // Outro titulo: a cor volta ao branco ate a arte nova dizer a dela.
+  for (const v of ["--cima", "--baixo", "--tinta"]) if (document.documentElement.style.removeProperty) document.documentElement.style.removeProperty(v);
+  if (!u) { $("poster").style.backgroundImage = ""; $("arte").className = ""; return; }
   const usa = (cors) => {
     const img = new Image(); if (cors) img.crossOrigin = "anonymous"; img.referrerPolicy = "no-referrer";
-    img.onload = () => { const v = "url(" + JSON.stringify(u) + ")"; $("poster").style.backgroundImage = v; $("arte").style.backgroundImage = v; $("arte").className = "on"; if (cors) pintar(img); };
+    img.onload = () => { if (u !== posterDe) return; const v = "url(" + JSON.stringify(u) + ")"; $("poster").style.backgroundImage = v; $("arte").style.backgroundImage = v; $("arte").className = "on"; if (cors) pintar(img); };
     img.onerror = () => { if (cors) usa(false); };
     img.src = u;
   };
@@ -564,7 +572,7 @@ function desenhar() {
   const tc = r.estado === "tocando" ? "pausa" : "play";
   if (tc !== tocarDe) { tocarDe = tc; $("tocar").innerHTML = ICONE[tc]; $("tocar").setAttribute("aria-label", T[tc]); }
   for (const id of ["tocar", "menos", "mais"]) $(id).hidden = travado;
-  $("pedir").hidden = !travado || r.estado !== "tocando";
+  $("pedir").hidden = !travado || (r.estado !== "tocando" && r.estado !== "esperando");
   $("pos").textContent = relogio(posAlvo());
 }
 setInterval(() => { if (sala) $("pos").textContent = relogio(posAlvo()); }, 250);
