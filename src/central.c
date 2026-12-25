@@ -256,7 +256,7 @@ static void ativarBotao(int i) {
   }
   if (op[i] == CC_OP_PLAYINFO) {
     central_fechar();
-    playinfo_open();
+    playinfo_abrir_de(central_abrir);
     return;
   }
   if (op[i] == CC_OP_ESTAT) {

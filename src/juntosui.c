@@ -31,6 +31,7 @@
 #include "ponteiro.h"
 #include "teclavoltar.h"
 #include "focus.h"
+#include "folhatv.h"
 #ifdef NV_SHOT_HOOKS
 #include <assert.h>
 #endif
@@ -721,6 +722,9 @@ static void carregarAmigos(void) {
   if (n == 0 && shotAmigosLock) return;
 #endif
   nAmigos = 0;
+#ifdef NV_PLAYER_DEBUG
+  if (getenv("NUVIO_TESTE_SALA") && getenv("NUVIO_TESTE_SALA")[0]) { static const char *const N[4] = { "Lia", "Teo", "Bia", "Caio" }; for (i = 0; i < 4; i++) { snprintf(amigoId[i], 96, "nuvio:%d", i ? i + 8 : 4); snprintf(amigoNome[i], 64, "%s", N[i]); amigoAv[i][0] = 0; marcado[i] = i == 1; } nAmigos = 4; return; }
+#endif
   for (i = 0; i < n && nAmigos < FOLHA_AMIGOS; i++) {
     const SvAmigo *a = socialvis_amigo(i);
     if (!a || !a->id[0]) continue;
@@ -1066,6 +1070,8 @@ static void confirmarSairEntrar(const JsMotor *m) {
   camada = CAMADA_CODIGO;
 }
 
+static int jtvLigada(void);
+static int jtvReacaoTecla(SDL_Keycode k);
 int juntosui_evento_sdl(const SDL_Event *e) {
   const JsMotor *m = juntos_motor();
   if (juntos_ativo() && !juntos_no_player()) return 0;
@@ -1366,6 +1372,7 @@ int juntosui_evento_sdl(const SDL_Event *e) {
     case CAMADA_REACOES: {
       int n = linhaReacao == 0 ? 6 : 4;
       if (nv_tecla_voltar(e)) camada = CAMADA_NADA;
+      else if (jtvLigada() && jtvReacaoTecla(k)) return 1;
       else if (k == SDLK_LEFT && foco > 0) foco--;
       else if (k == SDLK_RIGHT && foco < n - 1) foco++;
       else if (k == SDLK_DOWN && linhaReacao == 0) { linhaReacao = 1; if (foco > 3) foco = 3; }
@@ -2342,8 +2349,11 @@ static int salaFolhaN(void) {
   if (!juntos_no_player() || !m) return 0;
   return m->sala.n < 5 ? m->sala.n : 5;
 }
+static int jtvLigada(void);
+static void jtvSala(float x, float y, float w, float a);
 static float salaFolhaH(void) {
   int n = salaFolhaN();
+  if (n && jtvLigada()) return 132.0f;
   return n ? (44.0f + 12.0f + n * 60.0f + 16.0f) : 0.0f;
 }
 static void salaFolhaDesenhar(float x, float y, float w, float a) {
@@ -2351,6 +2361,7 @@ static void salaFolhaDesenhar(float x, float y, float w, float a) {
   int n = salaFolhaN();
   int vid = ajustes_vidro();
   char linha[160];
+  if (jtvLigada()) { jtvSala(x, y, w, a); return; }
   if (!m || !n) return;
 
   textoTok(TXT_PAPEL_BODY_L, juntos_sou_anfitriao() ? i18n("Escolha uma fonte para começar")
@@ -2414,6 +2425,7 @@ static void salaFolhaDesenhar(float x, float y, float w, float a) {
   }
 }
 
+#include "juntosui_tv.inc"
 // --- L-02/L-03: Folha Ajustes da sala (1232, 31, 640x488) ------------------------------------
 static void desenharAjustesFolha(float a) {
   const JsMotor *m = juntos_motor();
@@ -2775,6 +2787,7 @@ static void desenharSala(void) {
 
   if (cinema) { desenharCinema(tela, L, 1080.0f, anim_suave(cinemaAnim)); custoCamada(4); return; }
   if (conviteSobrePlayer) {
+    if (jtvLigada()) return;   // nasce da Ilha (juntosui_tv.inc)
     if (camada == CAMADA_SALA) ponteiro_camada();
     desenharConvite(1.0f);
     custoCamada(3);
@@ -3350,6 +3363,7 @@ static void corpoPainel(GfxRect A, float a, void *u) {
 
 static void pedirCorpo(void) {
   if (juntos_ativo() && !juntos_no_player()) return;
+  if (jtvLigada()) { jtvPedir(); if (jtv.vis || camada == CAMADA_REACOES) return; }
   if (camadaCorpo(camada)) {
     switch (camada) {
       case CAMADA_FOLHA: {

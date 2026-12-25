@@ -42,12 +42,6 @@ static int ctvMover(SDL_Keycode k) {
   if (alvo >= 0) foco = c[alvo].i;
   return 1;
 }
-// Interruptor: o botao anda junto com a mola do valor.
-static void ctvChave(float x, float yc, float lig, float f, float a) {
-  float t = ftv_tinta(f) / 255.0f, L = anim_clamp(lig, 0, 1), v = ftv_tinta(f) > 128 ? .08f : .97f;
-  gfx_cor((GfxRect){ x, yc - 16, 58, 32 }, .5f, t, t, t, a * (.20f + .74f * L));
-  gfx_cor((GfxRect){ x + 4 + 26 * lig, yc - 12, 24, 24 }, .5f, t + (v - t) * L, t + (v - t) * L, t + (v - t) * L, a);
-}
 static void ctvEdicao(GfxRect c, float X, float a) {
   int it[64], m = ofertas(it), vis = m < 13 ? m : 13; float jan = 60.0f * vis, alvo = ctvRol, topo = c.y + 12;
   if (focoEd * 60.0f - 60 < alvo) alvo = focoEd * 60.0f - 60;
@@ -128,7 +122,7 @@ static void corpoCentralTv(GfxRect c, float a, void *u) {
         ftv_texto(TXT_G22M, no, r.x + 22, r.y + 33, tw, 0, f, .70f, a);
         ftv_texto((float)txt_largura(TXT_V2_LN_B, vl) <= tw ? TXT_V2_LN_B : TXT_G22M, vl, r.x + 22, r.y + 69, tw, 0, f, 1, a);
         if (op[i] == AJ_RAPIDO_COR) { float R, G, B; ajustes_acento_marca(&R, &G, &B); gfx_cor((GfxRect){ dir - 48, cy - 24, 48, 48 }, .5f, R, G, B, a); }
-        else if (lig >= 0) ctvChave(dir - 58, cy, animLig[i], f, a);
+        else if (lig >= 0) ftv_chave(dir - 58, cy, animLig[i], f, a);
         else ftv_icone(ct->icone, dir - 44, cy, 40, f, .86f, a);
       } else {
         const char *ic = "pl_pencil", *no = "Editar atalhos", *val = "";

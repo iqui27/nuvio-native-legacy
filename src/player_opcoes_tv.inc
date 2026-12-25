@@ -1,7 +1,7 @@
 // FOLHA OPCOES NA TV (Fluxo 11, versao final). Incluida por player.c: as acoes,
 // a abertura e o fechamento sao os de sempre (opcoesExecutarItem, Modal21P5).
 #define OPN_W 760.0f
-enum { OPN_CHAMAR = 90, OPN_REAGIR, OPN_CENA = 100 };          // OPN_CENA + i = a i-esima cena marcada
+enum { OPN_CHAMAR = 90, OPN_REAGIR, OPN_SEM, OPN_CENA = 100 };          // OPN_CENA + i = a i-esima cena marcada
 #define OPN_MAX 20
 #ifdef NV_PLAYER_DEBUG
 #define OP_T_FOCO_ OP_T_FOCO
@@ -23,7 +23,8 @@ static int opnMontar(OpnCel *c, float *alt, float *yCenas, float *yFio) {
   MarcaCena m[MARCACENA_MAX];
 #define CEL(ID, X, W, H) c[n++] = (OpnCel){ ID, lin, { X, y, W, H } }
   int sala = juntos_ativo();   // na sala, chamar e reagir vem primeiro
-  if (sala) { CEL(OPN_CHAMAR, 28, 346, 72); CEL(OPN_REAGIR, 386, 346, 72); lin++; y += 84; }
+  if (sala && juntosui_segurando()) { CEL(OPN_SEM, 28, 346, 72); CEL(OPN_CHAMAR, 386, 346, 72); lin++; y += 84; }   // alguem caiu e a sala espera
+  else if (sala) { CEL(OPN_CHAMAR, 28, 346, 72); CEL(OPN_REAGIR, 386, 346, 72); lin++; y += 84; }
   CEL(OP_PROPORCAO, 28, 704, 188); lin++; y += 200;
   if (opnTem(OP_PERDI)) { CEL(OP_COMECAR, 28, 346, 100); CEL(OP_PERDI, 386, 346, 100); } else CEL(OP_COMECAR, 28, 704, 100);
   lin++; y += 112;
@@ -89,6 +90,7 @@ static int opnAspectoTecla(const SDL_Event *e) {
 }
 static void opnExecutar(int id) {
   if (id == OP_PROPORCAO) { aspIlha(1); return; }
+  if (id == OPN_SEM) { modal21_p5_fechar(&opcoes.p5); juntos_ao_alternar(0); return; }
   if (id == OPN_CHAMAR || id == OPN_REAGIR) { modal21_p5_fechar(&opcoes.p5); if (id == OPN_CHAMAR) juntosui_abrir_convidar_player(); else juntosui_abrir_reacoes(); return; }
   if (id >= OPN_CENA) { MarcaCena m = opn.cena[id - OPN_CENA]; modal21_p5_fechar(&opcoes.p5); cenasPular(&m); return; }
   opcoesExecutarItem(id);
@@ -139,7 +141,8 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
   opn.valA = playerAnimReduzida() ? 1.0f : anim_mola(opn.valA, 1.0f, dt, 16.0f);
   for (int i = 0; i < n; i++) { FtvMola *q = opnMola(c[i].id); ftv_foco(q, i == sel, dt); if ((c[i].id == OP_MARCAR || c[i].id == OP_CENAS || c[i].id >= OPN_CENA) && q->x > grupo) grupo = q->x; }
   grupo = anim_clamp(grupo, 0, 1);
-  if (linhaEp[0]) ftv_texto(TXT_AJ_ITEM, linhaEp, X + 36.0f + (float)txt_largura(TXT_G28B, i18n("Opções")) + 14.0f, Y + 32.0f, 360, 0, 0, 0.66f, ac);
+  { char sl[120] = ""; const char *q = juntosui_segurando(); if (q) snprintf(sl, sizeof sl, i18n("%s caiu"), q); else if (linhaEp[0]) snprintf(sl, sizeof sl, "%s", linhaEp);
+  if (sl[0]) ftv_texto(TXT_AJ_ITEM, sl, X + 36.0f + (float)txt_largura(TXT_G28B, i18n("Opções")) + 14.0f, Y + 32.0f, 360, 0, 0, 0.66f, ac); }
   if (yC > 0) { char b[12]; float w = ftv_texto(TXT_ILHA_ITEM, i18n("Cenas marcadas"), X + 36, Y + yC, 400, 0, 0, 0.88f, ac);
     snprintf(b, sizeof b, "%d", cenasDoTituloAtual(NULL, 0)); ftv_texto(TXT_G22M, b, X + 50 + w, Y + yC, 80, 0, 0, 0.66f, ac); }
   if (yC > 0 && cenasDoTituloAtual(NULL, 0) == 0) ftv_texto(TXT_G22M, i18n("Nenhuma cena marcada ainda"), X + 214, Y + yC + 78, 480, 0, 0, 0.66f, ac);
@@ -154,7 +157,11 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
     cy = r.y + r.h * 0.5f;
     ftv_item_ini(r, f);
     if (id == OP_MARCAR || id == OP_CENAS || id >= OPN_CENA) gfx_sem_transformar();   // a foto ja cresce sozinha
-    if (id == OPN_CHAMAR || id == OPN_REAGIR) {
+    if (id == OPN_SEM) {
+      const char *q = juntosui_segurando(); snprintf(b, sizeof b, i18n("Começar sem %s"), q ? q : "");
+      ftv_cartao(r, 24, f, 5, a); ftv_icone("pl_play-f", r.x + 22, cy, 28, f, 1, a);
+      ftv_texto((float)txt_largura(TXT_V2_LN_B, b) <= r.w - 80 ? TXT_V2_LN_B : TXT_G22M, b, r.x + 64, cy, r.w - 80, 0, f, 1, a);
+    } else if (id == OPN_CHAMAR || id == OPN_REAGIR) {
       ftv_cartao(r, 24, f, 5, a);
       ftv_icone(id == OPN_CHAMAR ? "aj_user-plus" : "aj_smile", r.x + 22, cy, 28, f, 1, a);
       ftv_texto(TXT_V2_LN_B, i18n(id == OPN_CHAMAR ? "Chamar alguém" : "Reagir"), r.x + 64, cy, r.w - 80, 0, f, 1, a);

@@ -53,6 +53,11 @@ void ftv_icone(const char *ic, float x, float yc, float tam, float f, float forc
   float t = ftv_tinta(f) / 255.0f;
   gfx_icone((GfxRect){ x, yc - tam * 0.5f, tam, tam }, ic, t, t, t, a * (f > 0.5f && forca < 0.82f ? fmaxf(forca, discreto() ? 0.82f : 0.74f) : forca));
 }
+void ftv_chave(float x, float yc, float lig, float f, float a) {
+  float t = ftv_tinta(f) / 255.0f, L = anim_clamp(lig, 0, 1), v = ftv_tinta(f) > 128 ? .08f : .97f;
+  gfx_cor((GfxRect){ x, yc - 16, 58, 32 }, .5f, t, t, t, a * (.20f + .74f * L));
+  gfx_cor((GfxRect){ x + 4 + 26 * lig, yc - 12, 24, 24 }, .5f, t + (v - t) * L, t + (v - t) * L, t + (v - t) * L, a);
+}
 
 // --- a linha que cresce ----------------------------------------------------------
 float ftv_viva_altura(const FtvViva *l, int n) { return n > 0 ? n * l->fechada + (n - 1) * l->vao + (l->aberta - l->fechada) : 0.0f; }

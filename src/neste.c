@@ -36,6 +36,7 @@ static int lerLista(const char *json, const char *campo, NestePessoa *v, int max
     char foto[96] = "";
     if (!f) break;
     memset(&v[n], 0, sizeof v[n]);
+    v[n].tmdb = (long)js_num(p, f, "id", 0);
     js_texto(p, f, "name", v[n].nome, sizeof v[n].nome);
     js_texto(p, f, "character", v[n].personagem, sizeof v[n].personagem);
     js_texto(p, f, "profile_path", foto, sizeof foto);

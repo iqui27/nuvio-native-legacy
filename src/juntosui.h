@@ -39,7 +39,8 @@ void juntosui_acao(const char *chave, int botao);
 void juntosui_abrir_folha(int indiceCatalogo, int temporada, int episodio);
 void juntosui_abrir_folha_amigos(int idxCat, int t, int e, const char (*amigos)[96], int nAmigos);
 void juntosui_abrir_convidar_player(void);
-void juntosui_abrir_reacoes(void);            // o mesmo que segurar OK no player
+void juntosui_abrir_reacoes(void);
+const char *juntosui_segurando(void);   // o nome de quem faz a sala esperar; NULL = ninguem            // o mesmo que segurar OK no player
 // Entrada direta sem titulo (ex.: MENU_JUNTOS): abre apenas a entrada por codigo de 6 digitos.
 void juntosui_abrir_codigo(void);
 int  juntosui_evento_sdl(const SDL_Event *e);   // 1 = consumiu

@@ -16,6 +16,9 @@ void playinfo_open(void);
 void playinfo_close(void);
 int playinfo_event(const SDL_Event *e);
 void playinfo_draw(Uint32 now);
+// TV (Fluxo 11): a folha nasce da Ilha, entao o pedido vem antes de plrilha_desenhar.
+void playinfo_ilha(Uint32 now);
+void playinfo_abrir_de(void (*volta)(void));   // Voltar chama `volta` (a folha de onde se veio)
 #ifdef NV_SHOT_HOOKS
 const PlayInfo *playinfo_sample(void);
 float playinfo_alpha(void);

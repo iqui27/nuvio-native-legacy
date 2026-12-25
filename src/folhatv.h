@@ -22,6 +22,8 @@ int  ftv_tinta(float f);                       // 243 em repouso, 11 com foco
 // Texto centrado em yc. al: 0 esquerda, 1 direita, 2 centro. `forca` e a opacidade em repouso.
 float ftv_texto(TxtEstilo e, const char *s, float x, float yc, float max, int al, float f, float forca, float a);
 void ftv_icone(const char *ic, float x, float yc, float tam, float f, float forca, float a);
+// Interruptor: o botao anda junto com a mola do valor (0..1).
+void ftv_chave(float x, float yc, float lig, float f, float a);
 
 // A LINHA QUE CRESCE E CONTA MAIS (Episodios, Cenas, O que eu perdi, Fontes). A linha em foco
 // vai de `fechada` a `aberta` px; a anterior fecha ao mesmo tempo, entao a folha nao muda de

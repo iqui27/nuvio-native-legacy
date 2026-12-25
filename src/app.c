@@ -9186,6 +9186,7 @@ static void testeLocalPlayer(void) {
   if (player_aberto()) {
     static int audio;   // captura: a folha de Audio nao tem botao proprio no OSD novo
     fora = 0;
+    { static int sala; const char *q = getenv("NUVIO_TESTE_SALA"); if (q && q[0] && !sala && SDL_GetTicks() > 9000) { sala = 1; if (atoi(q) >= 0) juntos_teste_sala(atoi(q)); } }
     if (!audio && getenv("NUVIO_TESTE_AUDIO") && SDL_GetTicks() > 15000) { audio = 1; faixas_abrir_em(0); }
     if (!audio && getenv("NUVIO_TESTE_NOTA") && SDL_GetTicks() > 24000) { audio = 1; reacao_player_avaliar(cat_item(player_indice()), 1, 4, SDL_GetTicks()); }
     return;
@@ -9198,7 +9199,7 @@ static void testeLocalPlayer(void) {
   snprintf(c.sinopse, sizeof c.sinopse, "Mark descobre mais sobre Petey. A rebeldia de Helly cresce, e uma sess\xc3\xa3o de bem-estar abala Irving.");
   snprintf(c.backdrop, sizeof c.backdrop, "%s/severance-hero.jpg", A); snprintf(c.logo, sizeof c.logo, "%s/severance-logo.png", A);
   snprintf(c.nomeEpisodio, sizeof c.nomeEpisodio, "%s", N[3]); c.temporada = 1; c.episodio = 4;
-  for (int i = 0; i < 5; i++) { snprintf(c.elenco[i].nome, 64, "%s", P[i][0]); snprintf(c.elenco[i].papel, 64, "%s", P[i][1]); snprintf(c.elenco[i].foto, 512, "%s/elenco-%s.jpg", A, P[i][2]); }
+  for (int i = 0; i < 5; i++) { snprintf(c.elenco[i].nome, 64, "%s", P[i][0]); snprintf(c.elenco[i].papel, 64, "%s", P[i][1]); { static const long T[5] = { 36801, 1016168, 1241, 1470777, 4687 }; c.elenco[i].tmdb = T[i]; } snprintf(c.elenco[i].foto, 512, "%s/elenco-%s.jpg", A, P[i][2]); }
   c.nElenco = 5;
   cat_definir(&c, 1);
   for (int i = 0; i < 9; i++) { e[i].temporada = 1; e[i].episodio = i + 1; snprintf(e[i].nome, sizeof e[i].nome, "%s", N[i]); snprintf(e[i].thumb, sizeof e[i].thumb, "%s/s1e0%d-w300.jpg", A, i + 1); e[i].notaImdb = 80 + i; e[i].nota = 78 + i; }
@@ -9219,6 +9220,7 @@ static void testeLocalPlayer(void) {
       snprintf(f[i].descricao, sizeof f[i].descricao, "\xf0\x9f\x8e\xac Severance S01E04 \xc2\xb7 The You You Are\n\xf0\x9f\x8e\xa5 %s \xc2\xb7 43 Mbps\n\xf0\x9f\x94\x8a DD+ 5.1 \xc2\xb7 English\n\xf0\x9f\x92\xbe %.1f GB \xc2\xb7 %s", X[i].r + 17, X[i].mb / 1024.0, X[i].p);
       snprintf(f[i].url, sizeof f[i].url, "%s", v); snprintf(f[i].audioIdiomas, sizeof f[i].audioIdiomas, "en");
       f[i].altura = X[i].alt; f[i].dolbyVision = X[i].dv; f[i].dolbyAtmos = X[i].at; f[i].tamanhoMB = X[i].mb; f[i].badges = badges_detectar(X[i].r);
+      f[i].emCache = i == 0 || i == 4; f[i].mp4 = i == 0 || i == 5;   // para ver os filtros escondendo parte da lista
     }
     stream_definir_alvo("tt11280740:1:4"); stream_definir_lista(f, 6); stream_definir_atual(0); }
   trocarTela(TELA_PLAYER);
@@ -11832,6 +11834,12 @@ void app_atualizar(float dt, Uint32 agora) {
         abrirProximoEpisodio(t,e,1);
     }
   }
+  { long id; const char *no, *fo;   // "Abrir perfil completo", de Neste episodio
+    if (player_pediu_pessoa(&id, &no, &fo)) {
+      SpotPedido sp; memset(&sp, 0, sizeof sp);
+      sp.indice = player_indice(); sp.tmdb = id; snprintf(sp.nome, sizeof sp.nome, "%s", no); snprintf(sp.arte, sizeof sp.arte, "%s", fo);
+      player_encerrar(); abrirPessoa(&sp);
+    } }
   { int i = posplay_pediu_titulo();
     if (i >= 0) {
       const CatItem *ci = cat_item(i);
@@ -12230,6 +12238,8 @@ static void desenharTelas(Uint32 agora) {
 #endif
     central_desenhar(agora);
     if (!registro_aberto() && addonguia_aberto()) { ponteiro_camada(); addonguia_desenhar(); }
+    playinfo_ilha(agora);
+    if (!registro_aberto()) recenviar_ilha();
     plrilha_desenhar(agora);
     playinfo_draw(agora);
     if (episodios_aberto() && sinopse_aberta()) sinopse_desenhar();

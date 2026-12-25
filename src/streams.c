@@ -285,6 +285,7 @@ static int excedeDecoder(const Stream *s);
 static int incompatRegra(const Stream *s);
 static int incompatOculta(const Stream *s);
 static _Atomic int incompatRevelada;
+static _Atomic int incompatLiberadas;   // bit por regra (1 DV, 2 audio, 3 video): solta so nesta sessao
 static _Atomic int audioCap[5] = {-1,-1,-1,-1,-1}; // TrueHD, DTS core, DTS-HD, EAC3, AC3
 #if defined(__EMSCRIPTEN__) && !defined(NV_VIDAA)
 #include <emscripten.h>
@@ -500,7 +501,7 @@ static int fitLinhas(int i) {
   return r.razao == SF_BITRATE_ESTIMADO ? 2 : 1;
 }
 void stream_definir_alvo(const char *id) {
-  if (strcmp(alvoPedido, id ? id : "")) { incompatRevelada = 0; atomic_fetch_add(&folhaRevisao, 1); }
+  if (strcmp(alvoPedido, id ? id : "")) { incompatRevelada = incompatLiberadas = 0; atomic_fetch_add(&folhaRevisao, 1); }
   scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
   snprintf(alvoPedido, sizeof alvoPedido, "%s", id ? id : "");
   audioext_alvo(alvoPedido);
@@ -778,7 +779,7 @@ static float alturaSalaAtual(void) {
   return stream_folha_sala_h ? stream_folha_sala_h() : 0.0f;
 }
 static int modoSalaF10(void) {
-  return alturaSalaAtual() > 0.0f && !folhaDesktop() && !folhaFone() && !canaisFolha && !folhaRelogio;
+  return alturaSalaAtual() > 0.0f && !(player_aberto() && player_osd_novo()) && !folhaDesktop() && !folhaFone() && !canaisFolha && !folhaRelogio;
 }
 static int modoPlayerF11(void) {
   return !canaisFolha && !folhaRelogio && !folhaDesktop() && !folhaFone() &&
@@ -1542,7 +1543,8 @@ static int incompatContar(void) {
   return result;
 }
 static int incompatOculta(const Stream *s) {
-  if (incompatRevelada || !incompatRegra(s)) return 0;
+  int regra;
+  if (incompatRevelada || !(regra = incompatRegra(s)) || (incompatLiberadas >> regra & 1)) return 0;
   if (n > 0 && incompatContar() < n) {
     return 1;
   }
@@ -4548,7 +4550,10 @@ static int chipsOcultos(char *nomes, size_t nn) {
   return k;
 }
 // A linha de aviso dos filtros (grupo 2) e o OK nela: limpa chips/incompat ou abre transparencia.
+static void fonTvOcultasAbrir(void);
+static int fonTvOcultasN(void);
 static void limparChips(void) {
+  if (fonTv() && nOrdem > 0) { fonTvOcultasAbrir(); return; }
   int tinhaChip = soMp4 || soCache || soDub;
   int tinhaIncompat = incompatContar() > 0 && !incompatRevelada;
   if (tinhaIncompat || tinhaChip) {
@@ -6192,7 +6197,7 @@ static void folhaDados(void) {
     ajustes_fonte_regex_modo(), ajustes_fonte_usar_outros(), ajustes_fonte_ordem_uso(),
     ajustes_dolby_vision(), ajustes_dv_mkv(), ajustes_dolby_atmos(),
     ajustes_tamanho_min_gb(), ajustes_tamanho_max_gb(), ajustes_idioma(),
-    ondever_n(alvoPedido), fitN, filtroServidor, incompatRevelada,
+    ondever_n(alvoPedido), fitN, filtroServidor, incompatRevelada | incompatLiberadas << 1,
     ajustes_fonte_ocultar(0), ajustes_fonte_ocultar(1), ajustes_fonte_ocultar(2),
     farolAtivo, qAddons};
   memcpy(key.valores, v, sizeof v);
@@ -6350,7 +6355,7 @@ static void folhaGeometria(void) {
   if (fonTv()) {
     folhaDica = 0;
     folhaOY = 235.0f - (FOLHA_ABAS_Y + FOLHA_ABAS_H + 24.0f + folhaSala);
-    folhaBase = NV_TELA_H - FOLHA_ILHA_BASE - 60.0f;
+    folhaBase = NV_TELA_H - FOLHA_ILHA_BASE - 60.0f - folhaSala;
     return;
   }
   if (modoPlayerF11()) {
@@ -6925,6 +6930,7 @@ static void ponteiroDetalhe(int a, int b) { (void)a; (void)b; detAberto = 0; }
 // modal fica por cima da folha, como a de detalhes. Escolher um arquivo fecha
 // as duas e deixa o pedido para app.c (stream_partes_escolheu).
 static CtxHold folhaHold;
+static int subCopias, subDireto;   // na TV: abrir direto nas copias, e Voltar sair por elas
 static int   ptAberto, ptFonte = -1, ptFoco, ptFocoPosto;
 static Uint32 ptDesde;
 static float ptAnim, ptRol, ptRolAlvo;
@@ -6957,6 +6963,7 @@ static int linhaAceitaPartes(int i) {
          (!strncmp(lista[i].url, "http", 4) || lista[i].infoHash[0]);
 }
 static void partesAbrirPainel(int i) {
+  subCopias = subDireto = 0;
   ptAberto = 1; ptFonte = i; ptFoco = 0; ptFocoPosto = 0; ptRol = ptRolAlvo = 0; ptDesde = SDL_GetTicks();
   ptAba = 0; ptCopias = 0; ptSemCopias = 0; ptNLinhas = 0;
   ptAirMsg[0] = 0;
@@ -7013,6 +7020,8 @@ static void ptAbas(void) {
   for (int t = 0; t < 3; t++) if (tem[t]) ptAbaTipos[ptNAbas++] = t;
   if (ptAba >= ptNAbas) ptAba = ptNAbas > 0 ? ptNAbas - 1 : 0;
 }
+static float ptAlt(int tipo) { return fonTv() ? tipo == PR_COPIA ? 80.0f : 60.0f : PT_LINHA_H; }
+static float ptJanela(void);
 // Monta as linhas do que a modal mostra agora.
 static void ptMontar(void) {
   float y = 0;
@@ -7025,14 +7034,16 @@ static void ptMontar(void) {
   }
   if (ptCopiasVisiveis()) {
     for (int c = 0; c < ptL.nCopias; c++) {
-      ptLinhas[ptNLinhas] = (PtLinha){PR_COPIA, c, y, PT_LINHA_H}; y += PT_LINHA_H; ptNLinhas++;
+      ptLinhas[ptNLinhas] = (PtLinha){PR_COPIA, c, y, ptAlt(PR_COPIA)}; y += ptAlt(PR_COPIA); ptNLinhas++;
     }
     return;
   }
   if (ptL.estado != PARTES_PRONTO || ptL.n <= 0) return;
   ptAbas();
+  if (fonTv()) goto arquivos;
   if (ptAirlockVisivel()) { ptLinhas[ptNLinhas++] = (PtLinha){PR_AIRLOCK, 0, y, 88.0f}; y += 88.0f; }
   if (!ptL.exato) { ptLinhas[ptNLinhas++] = (PtLinha){PR_ESCOLHER, 0, y, 64.0f}; y += 64.0f; }
+arquivos:
   { int tipo = ptNAbas ? ptAbaTipos[ptAba] : PARTE_EP, temps = 0, ult = -1, ultT = -999;
     // Separador de temporada so com duas ou mais temporadas nos episodios.
     if (tipo == PARTE_EP)
@@ -7044,8 +7055,12 @@ static void ptMontar(void) {
         ultT = ptL.arq[i].temporada;
         ptLinhas[ptNLinhas++] = (PtLinha){PR_TEMPORADA, ultT, y, 46.0f}; y += 46.0f;
       }
-      ptLinhas[ptNLinhas++] = (PtLinha){PR_ARQ, i, y, PT_LINHA_H}; y += PT_LINHA_H;
+      ptLinhas[ptNLinhas++] = (PtLinha){PR_ARQ, i, y, ptAlt(PR_ARQ)}; y += ptAlt(PR_ARQ);
     }
+  }
+  if (fonTv()) {
+    if (!ptL.exato) { ptLinhas[ptNLinhas++] = (PtLinha){PR_ESCOLHER, 0, y + 12, 64.0f}; y += 76.0f; }
+    if (ptAirlockVisivel()) { ptLinhas[ptNLinhas++] = (PtLinha){PR_AIRLOCK, 0, y + (ptL.exato ? 12 : 0), 64.0f}; }
   }
 }
 static int ptLinhaDoArquivo(int k) {
@@ -7130,6 +7145,10 @@ static int partesEvento(const SDL_Event *e) {
   return 1;
 }
 static void ponteiroPartesLinha(int row, int b) { (void)b; ptFoco = row; }
+static float ptJanela(void) {   // quanto das linhas cabe na folha
+  float tot = ptNLinhas ? ptLinhas[ptNLinhas - 1].y + ptLinhas[ptNLinhas - 1].h : 0;
+  return fonTv() ? fminf(tot, 806.0f) : PT_JAN_H - 60.0f;
+}
 static void ponteiroPartesFora(int a, int b) {
   (void)a; (void)b;
   if (ptAberto) partes_cancelar();
@@ -7172,8 +7191,8 @@ int stream_escolher_indice(int indice) {
 // does) and, where TorBox lists the files, "Files of this version". With the
 // setting off, or on a source the converter cannot read, the hold opens the
 // files list exactly as before.
-enum { FM_AUDIOEXT = 0, FM_FAIXAS, FM_ARQUIVOS, FM_SYNC };
-static int fmAberto, fmN, fmFoco, fmAcoes[4], fmMarcada, fmPrimeiro;   // labels frozen at open (they fade out unchanged)
+enum { FM_AUDIOEXT = 0, FM_FAIXAS, FM_ARQUIVOS, FM_SYNC, FM_TOCAR, FM_COPIAS, FM_PORQUE };
+static int fmAberto, fmN, fmFoco, fmAcoes[8], fmMarcada, fmPrimeiro;   // labels frozen at open (they fade out unchanged)
 static int fmIndice = -1;   // the source the menu is for
 // "Choose audio track…": the version's header is read on a thread
 // (audioext_sondar); its tracks become the menu's rows.
@@ -7204,7 +7223,7 @@ static int fonteTocando(int indice) {
 static int fonteMenuAudio(int indice) {
   return fonteAceitaAudio(indice) && (!fonteTocando(indice) || audioext_marcada(lista[indice].url));
 }
-static int fonteSegurarAceita(int i) { return linhaAceitaPartes(i) || fonteMenuAudio(i); }
+static int fonteSegurarAceita(int i) { return (fonTv() && i >= 0 && i < n) || linhaAceitaPartes(i) || fonteMenuAudio(i); }
 
 // Mark (or unmark) source `i` as the audio source. While a video of this title
 // plays, the choice applies at once (same as picking it in the audio menu) and
@@ -7251,6 +7270,8 @@ static void fonteMarcarAudio(int i) {
     player_toast(i18n("Usar como áudio"), 2600);
 }
 
+// Na TV as folhas abertas a partir do menu da fonte voltam para ele.
+static int subVolta, subVoltaFonte, subVoltaFoco;
 static void fonteMenuAbrir(int i) {
   fmAberto = 1; fmFoco = 0; fmN = 0; fmAnim = 0;
   snprintf(fmUrl, sizeof fmUrl, "%s", lista[i].url);
@@ -7258,17 +7279,22 @@ static void fonteMenuAbrir(int i) {
   fmIndice = i;
   audioext_idioma_principal_definir(ling_audio());
   fmModoFaixas = 0; fmSondaN = -2;
-  if (linhaAceitaPartes(i)) fmAcoes[fmN++] = FM_ARQUIVOS;
-  fmAcoes[fmN++] = FM_AUDIOEXT;
-  if (!fonteTocando(i) && audioext_sonda_disponivel()) fmAcoes[fmN++] = FM_FAIXAS;
+  if (fonTv()) fmAcoes[fmN++] = FM_TOCAR;
+  else if (linhaAceitaPartes(i)) fmAcoes[fmN++] = FM_ARQUIVOS;
+  if (fonteMenuAudio(i)) fmAcoes[fmN++] = FM_AUDIOEXT;
+  if (fonteMenuAudio(i) && !fonteTocando(i) && audioext_sonda_disponivel()) fmAcoes[fmN++] = FM_FAIXAS;
   if (audioext_tocando()) fmAcoes[fmN++] = FM_SYNC;
+  if (fonTv()) {
+    if (linhaAceitaPartes(i)) { fmAcoes[fmN++] = FM_ARQUIVOS; fmAcoes[fmN++] = FM_COPIAS; }
+    fmAcoes[fmN++] = FM_PORQUE;
+  }
   printf("[ext-audio] hold OK on source #%d (%s): source menu, %d option%s\n", i,
          lista[i].provedor[0] ? lista[i].provedor : "-", fmN, fmN == 1 ? "" : "s");
   fflush(stdout);
 }
 // The hold crossed its threshold on source `i`.
 static void fonteSegurou(int i) {
-  if (fonteMenuAudio(i)) fonteMenuAbrir(i);
+  if ((fonTv() && i >= 0 && i < n) || fonteMenuAudio(i)) { subVolta = 0; fonteMenuAbrir(i); }
   else if (linhaAceitaPartes(i)) partesAbrirPainel(i);
 }
 static int fonteMenuIndice(void) {
@@ -7352,6 +7378,10 @@ static void fonteMenuEscolher(void) {
   fmAberto = 0;
   if (acao == FM_SYNC) { audioext_dopasuj_pedir(); return; }
   if (i < 0) return;
+  if (fonTv() && (acao == FM_ARQUIVOS || acao == FM_COPIAS || acao == FM_PORQUE)) { subVolta = 1; subVoltaFonte = i; subVoltaFoco = fmFoco; }
+  if (acao == FM_TOCAR) { stream_escolher_indice(i); return; }
+  if (acao == FM_PORQUE) { detalheAbrir(&lista[i]); return; }
+  if (acao == FM_COPIAS && linhaAceitaPartes(i)) { partesAbrirPainel(i); subCopias = subDireto = 1; return; }
   if (acao == FM_AUDIOEXT) fonteMarcarAudio(i);
   else if (acao == FM_ARQUIVOS && linhaAceitaPartes(i)) partesAbrirPainel(i);
 }
@@ -7362,6 +7392,9 @@ static const char *fonteMenuRotulo(int r, const char **icone) {
     if (fmSondaN <= 0) { *icone = "aj_triangle-alert"; return i18n("Nenhuma faixa disponível nesta fonte."); }
     return fmRotFaixa[r];
   }
+  if (fmAcoes[r] == FM_TOCAR) { *icone = "pl_play-f"; return i18n("Tocar esta fonte"); }
+  if (fmAcoes[r] == FM_COPIAS) { *icone = "aj_copy"; return i18n("Escolher outra cópia"); }
+  if (fmAcoes[r] == FM_PORQUE) { *icone = "aj_info"; return i18n("Por que esta fonte?"); }
   if (fmAcoes[r] == FM_SYNC) { *icone = "pl_audio-lines"; return i18n("Sincronizar áudio automaticamente"); }
   if (fmAcoes[r] == FM_FAIXAS) { *icone = "aj_list-video"; return i18n("Áudio"); }
   if (fmAcoes[r] == FM_ARQUIVOS) { *icone = "aj_folders"; return i18n("Arquivos desta fonte"); }
@@ -7418,6 +7451,8 @@ static void ponteiroFonteMenuFoco(int r, int b) { (void)b; if (fmAberto) fmFoco 
 static void ponteiroFonteMenuFora(int a, int b) { (void)a; (void)b; fmAberto = 0; }
 
 // O toque curto (ou o OK de sempre) numa linha da lista: a mesma acao de antes.
+static int fonTvSubEvento(const SDL_Event *e);
+static void fonTvVertical(int baixo);
 static void okNaLinha(void) {
   int i = filtrado(foco);
   if (i >= 0)stream_escolher_indice(i);
@@ -7440,6 +7475,7 @@ void stream_folha_evento(const SDL_Event *e) {
     }
     return;
   }
+  if(aberta && fonTvSubEvento(e)) return;
   if(aberta && detalheEvento(e)) return;
   if(aberta && partesEvento(e)) return;
   if(aberta && fonteMenuEvento(e)) return;
@@ -7503,6 +7539,7 @@ void stream_folha_evento(const SDL_Event *e) {
   // Left/Right switches providers even when a header target lies to the side.
   int dicaVertical = !fontesTV() && fraseDicaChips() && (grupo==2 ||
       (grupo==1 && foco==0 && k==SDLK_UP) || (grupo==0 && k==SDLK_DOWN));
+  if ((k==SDLK_UP || k==SDLK_DOWN) && fonTv()) { fonTvVertical(k==SDLK_DOWN); return; }
   if(k!=SDLK_LEFT && k!=SDLK_RIGHT && !dicaVertical && navigationMove(k))return;
   // ORDEM DO FOCO, de cima: fileira de botoes (grupo -1) -> abas de addon
   // (grupo 0) -> lista (grupo 1). CIMA na primeira linha vai as abas; CIMA
@@ -7656,9 +7693,10 @@ void stream_folha_atualizar(float dt, Uint32 agora) {
       ptFoco = f >= 0 ? ptLinhaDoArquivo(f) : -1;
       if (ptFoco < 0) { ptFoco = ptPrimeira(); for (int r = 0; r < ptNLinhas; r++) if (ptLinhas[r].tipo == PR_ARQ) { ptFoco = r; break; } }
       ptFocoPosto = 1;
+      if (subCopias) { subCopias = 0; if (ptL.nCopias > 0) { ptCopias = 1; ptMontar(); ptFoco = 0; ptRolAlvo = 0; for (int c = 0; c < ptL.nCopias; c++) if (ptL.copias[c].item == ptL.item) ptFoco = c; } else ptSemCopias = 1; }
     } else if (e == PARTES_ESCOLHER && !ptFocoPosto) { ptFoco = 0; ptFocoPosto = 1; }
     if (ptFoco >= ptNLinhas) ptFoco = ptNLinhas > 0 ? ptNLinhas - 1 : 0;
-    { float alvo = ptRolAlvo, jan = PT_JAN_H - 60.0f;
+    { float alvo = ptRolAlvo, jan = ptJanela();
       float topo = ptNLinhas ? ptLinhas[ptFoco].y : 0, lh = ptNLinhas ? ptLinhas[ptFoco].h : PT_LINHA_H;
       // O separador logo acima da linha focada aparece junto.
       if (ptFoco > 0 && ptLinhas[ptFoco - 1].tipo == PR_TEMPORADA) topo = ptLinhas[ptFoco - 1].y;
@@ -7705,7 +7743,7 @@ void stream_folha_atualizar(float dt, Uint32 agora) {
     } }
   montar(automaticaDaFolha());
   nf=nOrdem;
-  if(grupo==2 && !fraseDicaChips()) grupo=0;
+  if(grupo==2 && !fonTv() && !fraseDicaChips()) grupo=0;
   if(grupo==1 && foco>=nf) foco=nf>0?nf-1:0;
   {
     int linha = grupo==1 ? foco : -1;
@@ -8189,6 +8227,9 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha);
 #define DET_JAN_H   440.0f
 #define DET_LD       30.0f
 #include "streams_tv.inc"
+static void fonTvMostrarTodas(float lx, float rw, int ptr, float a);
+static float fonTvPilula(float lx, float rw, float yc, int ptr, float a);
+static void fonTvFiltroNome(float x, float dir, float yc, float a);
 static int detLayoutAcoes(float ix, float iw, float minAreaTop, float bottomY, float *labelW, float *labelH, float *areaTop) {
   const float ah = 38.0f, hGap = 10.0f, vGap = 8.0f;
   int rows[DET_MAX_ACOES], count = 0, nRows = 0, row = 0;
@@ -8541,6 +8582,7 @@ void stream_folha_desenhar(Uint32 agora) {
   gfx_escala_sair(anterior);
 }
 static Uint32 folhaAgora;
+#include "streams_sub_tv.inc"
 // O corpo dentro da ilha (plrilha.h): `a` ja traz a entrada e a saida da
 // forma, e a ilha segue chamando o ultimo corpo enquanto encolhe.
 static void corpoIlhaFolha(GfxRect c, float a, void *u) {
@@ -8589,6 +8631,7 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
       }
       p.semSombra = 1;
       p.corpo = corpoIlhaFolha;
+      if (fonTv()) fonTvSubPedido(&p);
       plrilha_pedir(&p); }
     return;
   }
@@ -9002,6 +9045,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       else chipFolha(r, NULL, 0.0f, ic, grupo == -1 && foco == i, botaoLigado(b), habilitado ? anim : anim * 0.35f);
       if (!direita) bx += nv ? 56.0f : 48.0f;
     }
+    if (nv) fonTvFiltroNome(bx + 8.0f, lx + rw - 130.0f, 199.0f, anim);
   } else {
     const char *dica = canaisFolha?NULL:fraseDicaChips();
     if (dica) {
@@ -9425,7 +9469,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
           ? i18n("Ligue o P2P em Ajustes ou conecte uma conta de debrid.")
           : i18n("Use Recarregar para tentar novamente.")); s=frase; }
     }
-    if (nv) fonTvVazia(lx, FOLHA_TOPO, rw, s, addons_estado() == ADD_BUSCANDO, addons_estado() != ADD_BUSCANDO && (fraseVazioChips() || folhaBloqueada), anim);
+    if (nv) fonTvVazia(lx, FOLHA_TOPO, rw, s, addons_estado() == ADD_BUSCANDO, addons_estado() != ADD_BUSCANDO && (fraseVazioChips() || folhaBloqueada), anim), fonTvMostrarTodas(lx, rw, ptr, anim);
     else
     // Com servicos de streaming na lista, a frase vem DEPOIS deles.
     txt_bloco(TXT_PG_FIM,s,196,199,204,tx,FOLHA_TOPO+20,rw-52,28,anim,3);
@@ -9444,13 +9488,12 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
       streamsCorTok((GfxRect){ bx, thumbY, 4.0f, thumbH }, 2.0f / thumbH, NV_C_GLASS_FG_38, anim);
     }
     if (folhaSala > 0.0f && stream_folha_sala_desenhar)
-      stream_folha_sala_desenhar(lx, folhaBase + 14.0f, 696.0f, anim);
+      stream_folha_sala_desenhar(lx, folhaBase + (nv ? 10.0f : 14.0f), nv ? 704.0f : 696.0f, anim);
     float footerY = f11 ? folhaBase + 14 : 31.0f + 1001.0f - 78.0f;
     if (nv) {
-      int hid = incompatContar(); float yc = folhaBase + 31.0f, wh = 0;
-      if (hid > 0) { char hb[64]; snprintf(hb, sizeof hb, i18n(hid == 1 ? "%d oculta para esta TV" : "%d ocultas para esta TV"), hid);
-        wh = ftv_texto(TXT_G20M, hb, lx + rw - 8, yc, 320, 1, 0, .66f, anim); ftv_icone("aj_eye-off", lx + rw - wh - 38, yc, 22, 0, .66f, anim); wh += 60; }
-      ftv_texto(TXT_G20M, i18n(ajudaNv ? ajudaNv : fonteAceitaAudio(grupo == 1 ? filtrado(foco) : -1) ? "Segure OK: opções da fonte" : "Segure OK: todos os arquivos"), lx + 8, yc, rw - 16 - wh, 0, 0, ajudaNv ? .92f : .62f, anim);
+      float yc = folhaBase + folhaSala + 31.0f, wh = fonTvPilula(lx, rw, yc, ptr, anim);
+      if (ajudaNv && txt_largura(TXT_G20M, i18n(ajudaNv)) > rw - 16 - wh) txt_bloco(TXT_G18M, ajudaNv, 224, 223, 220, lx + 8, yc - 23, rw - 16 - wh, 24, anim, 2);
+      else ftv_texto(TXT_G20M, i18n(ajudaNv ? ajudaNv : "Segure OK: opções da fonte"), lx + 8, yc, rw - 16 - wh, 0, 0, ajudaNv ? .92f : .62f, anim);
     } else {
     streamsCorTok((GfxRect){ lx, footerY, 696.0f, 1.0f }, 0.0f, NV_C_GLASS_DIVIDER, anim);
     {
@@ -9479,6 +9522,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     txt_desenhar_alpha(txt_linha_corta(TXT_PG_FIM,i18n("A cópia do seu servidor aparece primeiro quando disponível."),
                        150,153,162,255,tr-tx),tx,folhaBase+20,anim);
   }
+  if (nv) return;   // as folhas que saem dela tem corpo proprio (streams_sub_tv.inc)
   if (detAnim > .01f) {
     desenhaDetalhe(x,w,ptr);
     if (ilha) gfx_recorte(ilhaR.x,ilhaR.y,ilhaR.w,ilhaR.h);

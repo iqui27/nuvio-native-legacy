@@ -217,6 +217,7 @@ extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #include "player_dts_notice.h"
 #include "miniatura_android.h"
 #include "neste.h"
+#include "pessoa.h"
 #include "perdi.h"
 #include "perdifio.h"
 #include "cacheboost.h"
@@ -10974,7 +10975,7 @@ void player_desenhar(Uint32 agora) {
     pd.w = 640.0f;
     pd.h = (nst == NESTE_PRONTO && nel.n > 0) ? (36.0f + 34.0f * (float)nel.n) : 76.0f;
     pd.corpo = corpoNeste;
-    if (mtvLigado()) mtvPedido(&pd, mtvTitulo("Neste episódio", linhaEp), nesteTvAltura(), corpoNesteTv);
+    if (mtvLigado()) { if (pes1.on) mtvPedido(&pd, pes1.p.personagem[0] ? pes1.p.personagem : pes1.p.nome, pes1Altura(), corpoPessoaTv); else mtvPedido(&pd, mtvTitulo("Neste episódio", linhaEp), nesteTvAltura(), corpoNesteTv); }
     plrilha_pedir(&pd);
   }
   perdiColher();
@@ -11710,6 +11711,7 @@ static void opcoesAbrir(int viaOk, int focoItem) {
   memcpy(opcoes.ultimoItens, itens, sizeof itens);
 }
 
+static void voltarDaInfo(void) { if (aberto && !saindo) { visivel = 1; opcoesAbrir(0, OP_PLAYINFO); } }
 static void opcoesReabrirDeCentral(void) {
   int itens[OP_N], n = opcoesItensVisiveis(itens);
   GfxRect dest = opcoesDestinoRect(itens, n);
@@ -11766,6 +11768,7 @@ static void opcoesExecutarItem(int id) {
       }
       break;
     case OP_PLAYINFO:
+      if (osdNovo()) { modal21_p5_fechar(&opcoes.p5); visivel = 0; playinfo_abrir_de(voltarDaInfo); break; }
       opcoesFecharAgora();
       playinfo_open();
       break;

@@ -240,7 +240,7 @@ static int nesteTvLista(NestePessoa *v, int max) {
   for (int i = 0; i < el.nf && n < max; i++) v[n++] = el.f[i];
   if (!el.nf && c) for (int i = 0; i < c->nElenco && n < max; i++) if (c->elenco[i].nome[0]) {
     snprintf(v[n].nome, sizeof v[n].nome, "%s", c->elenco[i].nome); snprintf(v[n].personagem, sizeof v[n].personagem, "%s", c->elenco[i].papel);
-    snprintf(v[n].foto, sizeof v[n].foto, "%s", strlen(c->elenco[i].foto) < sizeof v[n].foto ? c->elenco[i].foto : ""); n++; }
+    snprintf(v[n].foto, sizeof v[n].foto, "%s", strlen(c->elenco[i].foto) < sizeof v[n].foto ? c->elenco[i].foto : ""); v[n].tmdb = c->elenco[i].tmdb; n++; }
   for (int i = 0; i < el.n && n < max; i++) {
     int ja = 0; for (int k = 0; k < n; k++) if (!strcmp(v[k].nome, el.p[i].nome)) ja = 1;
     if (!ja) v[n++] = el.p[i];
@@ -249,7 +249,9 @@ static int nesteTvLista(NestePessoa *v, int max) {
 }
 #define NTV_MAX (NESTE_FIXO_MAX + NESTE_MAX)
 static float nesteTvAltura(void) { NestePessoa v[NTV_MAX]; int n = nesteTvLista(v, NTV_MAX); return n > 4 ? 588.0f : n ? 310.0f : 120.0f; }
+#include "pessoa_tv.inc"
 static void nesteTvFocar(int i, int b) { (void)b; mtv.pes_ = i; }
+static void nesteTvAtivar(int i, int b) { NestePessoa v[NTV_MAX]; int n = nesteTvLista(v, NTV_MAX); (void)b; if (i < n) { mtv.pes_ = i; pes1Abrir(&v[i]); } }
 static void corpoNesteTv(GfxRect c, float a, void *u) {
   NestePessoa v[NTV_MAX]; int n = nesteTvLista(v, NTV_MAX), lin, pt = ponteiroNoPlayer() && a > .5f; float X = c.x + c.w - MTV_W, grupo = 0, alvo;
   (void)u; mtvPasso();
@@ -279,7 +281,7 @@ static void corpoNesteTv(GfxRect c, float a, void *u) {
         ini[k] = 0; ftv_texto(TXT_ILHA_TITULO, ini, p.x + p.w * .5f, p.y + p.h * .5f, 100, 2, 0, .72f, q); }
       ftv_texto(F > .5f ? TXT_G23B : TXT_G22M, no, x + 85, y + 218 + 3 * f, 170, 2, 0, 1, q);
       if (v[i].personagem[0]) ftv_texto(TXT_G18M, v[i].nome, x + 85, y + 248 + 2 * f, 174, 2, 0, .66f, q);
-      if (pt) ponteiro_alvo(x, y, 170, 262, nesteTvFocar, NULL, i, 0);
+      if (pt) ponteiro_alvo(x, y, 170, 262, nesteTvFocar, nesteTvAtivar, i, 0);
     }
     gfx_recorte_voltar(rec); }
 }
@@ -289,19 +291,21 @@ static const char *mtvTitulo(const char *nome, const char *sub) {
   static char b[160]; snprintf(b, sizeof b, "%s%s%s", i18n(nome), sub && sub[0] ? "  \xc2\xb7  " : "", sub ? sub : ""); return b;
 }
 static void mtvPedido(PlrIlhaPedido *p, const char *tit, float h, PlrIlhaCorpo corpo) { p->icone = p->texto = NULL; p->direita = tit; p->cabFontes = 1; p->semFim = 1; p->w = MTV_W; p->h = h; p->corpo = corpo; }
-static void mtvAbriu(void) { if (osdNovo()) { visivel = 0; mtv.origem = 0; } mtv.marca = -1.0f; mtv.sel = mtv.pes_ = 0; mtv.rol = mtv.vrol = 0.0f; mtv.doId = 0; mtv.l.t = 0; memset(mtv.pes, 0, sizeof mtv.pes); memset(mtv.ac, 0, sizeof mtv.ac); mtv.luz = mtv.fim = (FtvMola){ 0, 0 }; }
+static void mtvAbriu(void) { if (osdNovo()) { visivel = 0; mtv.origem = 0; } pes1.on = 0; mtv.marca = -1.0f; mtv.sel = mtv.pes_ = 0; mtv.rol = mtv.vrol = 0.0f; mtv.doId = 0; mtv.l.t = 0; memset(mtv.pes, 0, sizeof mtv.pes); memset(mtv.ac, 0, sizeof mtv.ac); mtv.luz = mtv.fim = (FtvMola){ 0, 0 }; }
 // Voltar devolve a Opcoes quando foi de la que a folha saiu.
 static void mtvVoltar(void) { int o = mtv.origem; mtv.origem = 0; if (o) { visivel = 1; opcoesAbrir(0, o - 1); } }
 static int mtvTecla(const SDL_Event *e) {
   int k = e->key.keysym.sym, ok = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE, volta = k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE;
   if (!mtvLigado() || (!nesteAberto && !perdiAberto && !cenasAberto)) return 0;
-  if (volta) { if (e->key.repeat) return 1; if (perdiAberto) { perdiFechar(); mtv.origem = 0; } else { nesteAberto = cenasAberto = 0; mtvVoltar(); } return 1; }
+  if (volta) { if (e->key.repeat) return 1; if (perdiAberto) { perdiFechar(); mtv.origem = 0; } else if (nesteAberto && pes1.on) pes1.on = 0; else { nesteAberto = cenasAberto = 0; mtvVoltar(); } return 1; }
+  if (nesteAberto && pes1.on) return pes1Tecla(k, ok, e->key.repeat);
   if (nesteAberto) {
     NestePessoa v[NTV_MAX]; int n = nesteTvLista(v, NTV_MAX), c = mtv.pes_ % 4;
     if (k == SDLK_LEFT && c > 0) mtv.pes_--;
     else if (k == SDLK_RIGHT && c < 3 && mtv.pes_ + 1 < n) mtv.pes_++;
     else if (k == SDLK_UP && mtv.pes_ >= 4) mtv.pes_ -= 4;
     else if (k == SDLK_DOWN && mtv.pes_ / 4 < (n - 1) / 4) mtv.pes_ = mtv.pes_ + 4 < n ? mtv.pes_ + 4 : n - 1;
+    else if (ok && !e->key.repeat && n > 0) nesteTvAtivar(mtv.pes_, 0);
     return 1;
   }
   if (perdiAberto) {
