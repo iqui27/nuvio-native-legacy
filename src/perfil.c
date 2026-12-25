@@ -2261,6 +2261,8 @@ static FocoZ1 primeiraPortaOuTentar(void) {
   return errosBloqueantesEstado(estado) ? Z1_TENTAR : Z1_PORTA_DIARIO;
 }
 
+#include "perfilkids.inc"
+
 static void eventoVisaoGeral(SDL_Keycode k, int ok, int voltar) {
   int nD = nCards();
   int temComp = (!mesInfantilVazio() && !errosBloqueantesEstado(estado) &&
@@ -2561,6 +2563,7 @@ static void t01AoReabrir(void) {
 
 void perfil_abrir(void) {
   aberto = 1;
+  pkFoco = 0;
   sair = pediuRelogio = emTravas = companionAberto = 0;
   mapaAberto = emMapaSeg = 0;
   pagAtual = 0;
@@ -2877,6 +2880,7 @@ static const char *chavePref3(const char *a, const char *b, const char *c, const
 }
 
 const char *perfil_foco_chave(void) {
+  if (perfil_infantil_ativo()) return pkChave();
   if (pagAtual == 1) {
     if (mapaAberto) {
       if (emMapaSeg) {
@@ -2994,6 +2998,7 @@ void perfil_evento(const SDL_Event *e) {
       t9.tecla = ok ? SDLK_RETURN : k;
     return;
   }
+  if (perfil_infantil_ativo()) { pkEvento(k, ok, voltar); return; }
   if (pagAtual == 0) eventoVisaoGeral(k, ok, voltar);
   else eventoSobreVoce(k, ok, voltar);
   t01ConferirVolta();
@@ -3024,6 +3029,7 @@ static void desenharVista(int v, Uint32 ms, float a) {
 // Corpo do hub (sem fundo). T2: a vista antiga sai 24 px e a nova entra 24 px,
 // crossfade de 160 ms (janela 60-220), nunca fade do preto; cabecalho parado.
 static void desenharHubCorpo(Uint32 ms, float a) {
+  if (perfil_infantil_ativo()) { desenharPerfilKids(ms, a); return; }
   int comMapa = vistaT.ativo && (vistaDe == 2 || vistaPara == 2);
   if (!comMapa && !(!vistaT.ativo && vistaAtual() == 2)) {
     desenharCabecalhoPerfil(ms, a);

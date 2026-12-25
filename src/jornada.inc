@@ -240,15 +240,10 @@ static void jor_cor(int familia, float *r, float *g, float *b) {
   *r = ((c >> 16) & 255) / 255.f; *g = ((c >> 8) & 255) / 255.f; *b = (c & 255) / 255.f;
 }
 
-// Nivel alcancado com `vistos`, pela regra das cacadas (conquista.c).
-static int jor_nivel_com(int vistos, int total) {
-  return conq_indice(conq_maior(conq_degraus(vistos, total, 0))) + 1;
-}
-
-// Quantos filmes faltam para o proximo nivel; 0 = nao ha proximo.
+// Quantos filmes faltam para passar do nivel que ela ja tem; 0 = nada a subir.
 static int jor_falta(const CacaInfo *ci, int nivel, int *proximo) {
   for (int k = 1; ci->vistos + k <= ci->total; k++) {
-    int v = jor_nivel_com(ci->vistos + k, ci->total);
+    int v = f07_jor_nivel(ci->vistos + k, ci->total);
     if (v > nivel) { *proximo = v; return k; }
   }
   return 0;
@@ -256,7 +251,7 @@ static int jor_falta(const CacaInfo *ci, int nivel, int *proximo) {
 
 // O que este filme faz pela jornada, em palavras.
 static void jor_premio(const CacaInfo *ci, int nivel, const CacaFilme *f, char *s, size_t tam) {
-  int v = jor_nivel_com(ci->vistos + 1, ci->total);
+  int v = f07_jor_nivel(ci->vistos + 1, ci->total);
   if (f->visto) snprintf(s, tam, "%s", i18n("Visto"));
   else if (ci->vistos + 1 >= ci->total) snprintf(s, tam, "%s", i18n("Conclui a jornada"));
   else if (v > nivel) snprintf(s, tam, i18n("Libera %s"), i18n(PASSOS_REGUA[v - 1]));

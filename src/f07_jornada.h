@@ -25,6 +25,22 @@ static inline int f07_jor_colunas(int n) {
 // Quanto o vizinho a `d` posicoes do foco abre na fileira.
 static inline float f07_jor_peso(int d) { return d == 1 || d == -1 ? 1.35f : d == 2 || d == -2 ? 1.12f : 1.0f; }
 
+// O nivel de uma jornada pela contagem, a MESMA conta de conq_degraus
+// (conquista.c): 1 comecou, 2 metade, 3 quase la, 4 completa.
+static inline int f07_jor_nivel(int vistos, int total) {
+  if (total <= 0 || vistos <= 0) return 0;
+  if (vistos >= total) return 4;
+  if (total - vistos <= 1 || (total > 10 && vistos * 5 >= total * 4)) return 3;
+  return vistos * 2 >= total ? 2 : 1;
+}
+// Quantos filmes faltam para subir de nivel; 0 = nada a subir.
+static inline int f07_jor_falta(int vistos, int total, int *proximo) {
+  int nivel = f07_jor_nivel(vistos, total);
+  for (int k = 1; vistos + k <= total; k++)
+    if (f07_jor_nivel(vistos + k, total) > nivel) { *proximo = f07_jor_nivel(vistos + k, total); return k; }
+  return 0;
+}
+
 // Retangulo do filme `i` com o foco em `foco`. O(n) so na fileira (n <= 14).
 static inline F07JorRect f07_jor_rect(int n, int i, int foco) {
   F07JorRect r = { F07_JOR_X, 0, 0, 0 };

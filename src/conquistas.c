@@ -2455,6 +2455,10 @@ static int adiar_foco_trava(Item item) {
 
 #include "jornada.inc"
 
+void conquistas_desenhar_cristal(float x, float y, float lado, int fam, int nivel, float a) {
+  cristal_desenhar(x, y, lado, fam, nivel, CR_METAL_NIVEL, a);
+}
+
 // O resultado da busca nao e uma filmografia completa. As contagens
 // pertencem a jornada ativa, a previa ja resolvida ou ao historico do perfil.
 static const char *legenda_pessoa(const SpotPessoa *p, char *destino, size_t tam) {

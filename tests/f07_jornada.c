@@ -1,5 +1,6 @@
 // A jornada aparece inteira de 1 a 260 filmes, com qualquer um em foco.
 #include "f07_jornada.h"
+#include "conquista.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -45,6 +46,14 @@ int main(void) {
       for (int k = 0; k < c && ultima; k++) assert(f07_jor_mover(n, (ultima - 1) * c + k, 0, 1) >= ultima * c);
     }
   }
+  // A conta da tela e a do servico de conquistas nunca divergem.
+  for (int total = 1; total <= 260; total++)
+    for (int v = 0; v <= total; v++) {
+      int p = 0, k = f07_jor_falta(v, total, &p);
+      assert(f07_jor_nivel(v, total) == conq_indice(conq_maior(conq_degraus(v, total, 0))) + 1);
+      assert(!k == (v == total));
+      if (k) assert(f07_jor_nivel(v + k, total) == p && f07_jor_nivel(v + k - 1, total) < p);
+    }
   printf("f07_jornada: ok\n");
   return 0;
 }
