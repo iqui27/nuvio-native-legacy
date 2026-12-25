@@ -8,6 +8,7 @@
 #define TV_GRANDE TXT_G30B                                                 // 40/700
 #define TV_DET  TXT_G18M                                                   // 24/500
 
+#define TV_PREV_MAIS SP_R(88)
 static int tvMesmaFaixa(int tipo) { return tipo == L_RECENTE || tipo == L_LIMPAR || tipo == L_CARTAZ || tipo == L_PESSOA; }
 // A coluna da esquerda existe: teclado aberto (ou saindo) ou a previa do foco.
 static int tvColuna(void) { return kbAberto || kbAnim > 0.05f || temResultados(); }
@@ -23,7 +24,8 @@ static void tvPosicionar(void) {
   const float k = anim_suave(kbAnim), pad = SP_R(12);
   float y = 0.0f, x = 0.0f, W;
   int i;
-  listaX = tvColuna() ? SP_LISTA_X1 : SP_LISTA_X0;
+  // A previa e mais larga que o teclado: a lista cede o lado enquanto ele sai.
+  listaX = tvColuna() ? SP_LISTA_X1 + (temResultados() ? TV_PREV_MAIS * (1.0f - k) : 0.0f) : SP_LISTA_X0;
   W = listaW = SP_LISTA_XF - listaX;
   for (i = 0; i < nLin; i++) {
     Linha *l = &lin[i];
@@ -31,23 +33,24 @@ static void tvPosicionar(void) {
     int grupo = l->tipo == L_LIMPAR ? L_RECENTE : l->tipo;
     tvEspacos(l->t2); tvEspacos(l->genero);
     int segue = tvMesmaFaixa(l->tipo) && (ant == L_LIMPAR ? L_RECENTE : ant) == grupo;
-    if (!segue) x = l->tipo == L_PESSOA || !tvMesmaFaixa(l->tipo) ? 0.0f : pad;
+    const int cartao = l->tipo == L_PESSOA || grupo == L_RECENTE;   // com placa propria: vai de borda a borda
+    if (!segue) x = cartao || !tvMesmaFaixa(l->tipo) ? 0.0f : pad;
     switch (l->tipo) {
       case L_CAB:
-        if (ant >= 0 && tvMesmaFaixa(ant) && ant != L_PESSOA) y += SP_R(16);
+        if (ant == L_CARTAZ) y += SP_R(16);
         l->w = W; l->h = SP_R(45); break;
       case L_AVISO: l->w = W; l->h = l->ref ? SP_R(l->t2[0] ? 98 : 59) : l->t2[0] ? SP_R(104) : SP_R(64); break;
       case L_RECENTE: case L_LIMPAR:
-        l->w = fminf((float)txt_linha(TV_CHIP, l->t1, SP_TINTA, 255).w + SP_R(56), W - 2.0f * pad);
-        l->h = SP_R(56); break;
-      case L_CARTAZ: l->w = (W - 2.0f * pad - 3.0f * SP_R(16)) / 4.0f; l->h = l->w * 1.5f + SP_R(38); break;
+        l->w = tvColuna() ? (W - pad) * 0.5f : (W - 2.0f * pad) / 3.0f;
+        l->h = SP_R(72); break;
+      case L_CARTAZ: l->w = (W - 2.0f * pad - 4.0f * SP_R(16)) / 5.0f; l->h = l->w * 1.5f + SP_R(38); break;
       case L_PESSOA: l->w = (W - pad) * 0.5f; l->h = SP_R(112); break;
       case L_TOPO: l->w = W; l->h = anim_mistura(SP_R(80), SP_R(168), k); break;
       default: l->w = W; l->h = SP_R(80); break;
     }
     if (segue && x + l->w > W + 0.5f) {   // nao coube: proxima faixa
-      x = l->tipo == L_PESSOA ? 0.0f : pad;
-      y += l->h + SP_R(l->tipo == L_PESSOA ? 8 : 12);
+      x = cartao ? 0.0f : pad;
+      y += l->h + SP_R(cartao ? 8 : 12);
     }
     l->x = x; l->y = y;
     if (tvMesmaFaixa(l->tipo)) {
@@ -61,12 +64,12 @@ static void tvPosicionar(void) {
 // CAMPO VAZIO: as pesquisas em chips e, com o teclado aberto (a ilha ja esta la,
 // inteira), quatro populares da primeira fileira que serve, como na Busca.
 static void tvPopulares(void) {
-  int r, i, ids[4], n = 0;
-  for (r = 0; r < cat_n_fileiras() && n < 4; r++) {
+  int r, i, ids[5], n = 0;
+  for (r = 0; r < cat_n_fileiras() && n < 5; r++) {
     const CatFileira *cf = cat_fileira(r);
     if (!cf || !cf->titulo[0] || !strcmp(cf->tipo, "channel") || !strcmp(cf->tipo, "channels") ||
         !strcmp(cf->tipo, "tv") || !strcmp(cf->tipo, "live") || !strcmp(cf->tipo, "iptv")) continue;
-    for (n = 0, i = 0; i < cf->n && n < 4; i++) {
+    for (n = 0, i = 0; i < cf->n && n < 5; i++) {
       const CatItem *ci = cat_item(cf->ini + i);
       if (!ci || !ci->titulo[0] || !ci->poster[0] || !strcmp(ci->tipo, "channel") ||
           !perfil_regra_busca(ci->classificacao)) continue;
@@ -173,8 +176,34 @@ static void tvLadrilho(GfxRect r, float raio, const char *icone, float lado, flo
                        icone[0] ? icone : "aj_rotate-ccw-clock", .953f, .949f, .937f, .9f * a);
 }
 // A arte da linha dentro de `r`, para a miniatura e para a previa.
+// A pesquisa com a cara do que ela trouxe: a capa guardada; senao, o titulo de mesmo
+// nome que ja esta no catalogo; senao, so o termo com o relogio.
+static void tvVestir(Linha *l) {
+  const BuscaCapa *c = buscasrec_capa(l->ref);
+  char alvo[160], nome[200];
+  if (c) {
+    snprintf(l->arte, sizeof l->arte, "%s", c->arte); snprintf(l->t2, sizeof l->t2, "%s", c->sub);
+    l->ref2 = c->redonda;
+    return;
+  }
+  busca_normalizar(l->t1, alvo, sizeof alvo);
+  for (int i = 0; i < cat_n(); i++) {
+    const CatItem *ci = cat_item(i);
+    if (!ci || !ci->poster[0] || !perfil_regra_busca(ci->classificacao)) continue;
+    busca_normalizar(ci->titulo, nome, sizeof nome);
+    if (strcmp(nome, alvo)) continue;
+    snprintf(l->arte, sizeof l->arte, "%s", ci->poster);
+    if (strspn(ci->meta, "0123456789") == 4) snprintf(l->t2, sizeof l->t2, "%.4s", ci->meta);
+    return;
+  }
+}
 static void tvArte(const Linha *l, GfxRect r, float raio, float a) {
   switch (l->tipo) {
+    case L_RECENTE: case L_LIMPAR:
+      if (l->ref2 == 1 && l->arte[0] && !tex_falhou(l->arte)) { arte((GfxRect){ r.x, r.y + (r.h - r.w) * .5f, r.w, r.w }, l->arte, .5f, 1, a); break; }
+      if (l->arte[0] && !tex_falhou(l->arte)) { arte(r, l->arte, raio / r.h, 0, a); break; }
+      tvLadrilho(r, raio, l->tipo == L_LIMPAR ? "aj_trash-2" : "aj_rotate-ccw-clock", SP_R(24), a);
+      break;
     case L_PESSOA:
       if (l->arte[0] && !tex_falhou(l->arte)) arte(r, l->arte, .5f, 1, a);
       else tvLadrilho(r, r.h * .5f, "aj_user-round", r.h * .5f, a);
@@ -261,23 +290,6 @@ static void tvLinhaCorpo(int i, float x, float y, float a) {
     return;
   }
   if (ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, focarLinha, NULL, i, 0);
-  if (l->tipo == L_RECENTE || l->tipo == L_LIMPAR) {   // o chip da Busca
-    float tom = anim_mistura(243.0f, (float)ajustes_tinta_foco(), f) / 255.0f;
-    TxtLinha t = txt_linha_corta(TV_CHIP, l->t1, 255, 255, 255, 255, r.w - SP_R(40));
-    tvLadrilho(r, r.h * .5f, NULL, 0, a * (1.0f - f));
-    if (f > .01f) {
-      mot_brilho_s = painel == P_LISTA && i == focoL ? motLin.idade : -1.0f;
-      mot_pilula(r, r.h * .5f, f * a);
-      mot_brilho_s = -1.0f;
-    }
-    txt_desenhar_tom(t, r.x + (r.w - t.w) * .5f, r.y + (r.h - t.h) * .5f, tom, tom, tom, a);
-    if (painel == P_LISTA && i == focoL && okPress && !okLongo) {   // solte antes de encher e nao apaga
-      float p = anim_clamp((SDL_GetTicks() - okDesde) / (float)NV_HOLD_MS, 0.0f, 1.0f);
-      if (p > .02f) gfx_cor((GfxRect){ r.x + SP_R(28), r.y + r.h - SP_R(10), (r.w - SP_R(56)) * p, SP_R(4) },
-                            .5f, tom, tom, tom, .9f * a);
-    }
-    return;
-  }
   if (l->tipo == L_CARTAZ) {
     float h = r.w * 1.5f, e = 1.0f + .06f * f;
     GfxRect p = { r.x - r.w * (e - 1) * .5f, r.y - h * (e - 1) * .5f, r.w * e, h * e };
@@ -292,12 +304,16 @@ static void tvLinhaCorpo(int i, float x, float y, float a) {
     else if (ajustes_vidro()) gfx_cor(r, rr, 1, 1, 1, .12f * f * a);
     else gfx_cor(r, rr, .17f, .176f, .204f, f * a);
   }
+  if (painel == P_LISTA && i == focoL && okPress && !okLongo && (l->tipo == L_RECENTE || l->tipo == L_LIMPAR)) {
+    float p = anim_clamp((SDL_GetTicks() - okDesde) / (float)NV_HOLD_MS, 0.0f, 1.0f);   // solte antes de encher e nao apaga
+    if (p > .02f) gfx_cor((GfxRect){ r.x + SP_R(20), r.y + r.h - SP_R(8), (r.w - SP_R(40)) * p, SP_R(4) }, .5f, .953f, .949f, .937f, .9f * a);
+  }
   { // Miniatura e dois textos. O melhor resultado cresce com o teclado aberto.
     float k = l->tipo == L_TOPO ? anim_suave(kbAnim) : 0.0f, h = r.h - 2.0f * pad, w, tx, tw, ty, bloco;
     TxtLinha t, m, g = { 0, 0, 0 };
     switch (l->tipo) {
       case L_TOPO: w = anim_mistura(SP_R(40), l->paisagem ? SP_R(256) : SP_R(96), k); break;
-      case L_TITULO: w = SP_R(40); break;
+      case L_TITULO: case L_RECENTE: case L_LIMPAR: w = SP_R(40); break;
       case L_COLECAO: case L_CANAL: w = SP_R(100); break;
       default: w = h; break;
     }
@@ -330,8 +346,8 @@ static void tvLinhaCorpo(int i, float x, float y, float a) {
 static void tvLinha(int i, float x, float y, float a) {
   const Linha *l = &lin[i];
   const int foc = painel == P_LISTA && i == focoL;
-  const float e = l->tipo == L_RECENTE || l->tipo == L_LIMPAR ? NV_MV_FOCO_BOTAO : l->tipo == L_CARTAZ ? 1.0f
-                : l->tipo == L_PESSOA ? 1.03f : 1.012f;
+  const float e = l->tipo == L_CARTAZ ? 1.0f
+                : l->tipo == L_PESSOA || l->tipo == L_RECENTE || l->tipo == L_LIMPAR ? 1.03f : 1.012f;
   int mot = l->tipo == L_CAB || l->tipo == L_AVISO ? 0 : mot_ini((GfxRect){ x, y, l->w, l->h }, &movLin[i], foc ? &motLin : NULL, e, 0.0f);
   tvLinhaCorpo(i, x, y, a);
   mot_fim(mot);
@@ -376,23 +392,24 @@ static void tvSinopse(const CatItem *ci, float x, float y, float w, float base, 
   char gente[220] = "", linha[260] = "";
   const float lh = SP_R(28);
   int i, n;
-  for (i = 0; i < ci->nElenco && i < 3; i++) {
+  for (i = 0; i < ci->nElenco && i < 5; i++) {
     size_t k = strlen(gente);
     if (ci->elenco[i].nome[0]) snprintf(gente + k, sizeof gente - k, "%s%s", k ? ", " : "", ci->elenco[i].nome);
   }
   if (gente[0]) snprintf(linha, sizeof linha, "%s: %s", i18n("Elenco"), gente);
   else if (ci->direcao[0]) snprintf(linha, sizeof linha, i18n("Direção de %s"), ci->direcao);
-  n = (int)((base - y - (linha[0] ? SP_R(36) : 0.0f)) / lh);
-  if (n > 6) n = 6;
+  n = (int)((base - y - (linha[0] ? SP_R(66) : 0.0f)) / lh);
+  if (n > 9) n = 9;
   if (ci->sinopse[0] && n > 0)
     y += txt_bloco_corta(TXT_ILHA_APOIO, ci->sinopse, SP_TINTA, x, y, w, lh, SP_A_META * a, n) + SP_R(10);
-  if (linha[0] && y + lh <= base + 1.0f) tvTexto(TXT_ILHA_APOIO, linha, x, y, w, SP_A_APOIO * a);
+  if (linha[0] && y + lh <= base + 1.0f)
+    txt_bloco_corta(TXT_ILHA_APOIO, linha, SP_TINTA, x, y, w, lh, SP_A_APOIO * a, y + 2.0f * lh <= base + 1.0f ? 2 : 1);
 }
 
 // PREVIA DE TITULO, sem vao: a imagem deitada ocupa a largura toda; sem ela, o
 // cartaz fica a esquerda e os fatos preenchem o lado.
 static void tvPreviaTitulo(const Linha *l, const CatItem *ci, float x, float y, float w, float a) {
-  const float pad = SP_R(12), base = y + spTeclasH();
+  const float pad = SP_R(12), base = y + tvAlto() - SP_CPAD_T - SP_CPAD_B;
   char fatos[240] = "", nota[24] = "", est[120];
   const char *fundo = l->fundoCerto ? l->fundo : ci->backdrop;
   const int larga = fundo[0] && strcmp(fundo, ci->poster) && !tex_falhou(fundo);
@@ -494,8 +511,8 @@ static void tvPreviaPessoa(const Linha *l, float x, float y, float w, float a) {
 
 static void tvDesenhaPrevia(float dy, float a) {
   const Linha *l = &prevL;
-  float x = SP_KB_X, y = SP_KB_Y + dy, w = SP_KB_W, tx = x + SP_R(12), tw = w - SP_R(24), h;
-  GfxRect r = { x, y, w, SP_R(266) };
+  float x = SP_KB_X, y = SP_KB_Y + dy, w = SP_KB_W + TV_PREV_MAIS, tx = x + SP_R(12), tw = w - SP_R(24), h;
+  GfxRect r = { x, y, w, w * 9.0f / 16.0f };
   a *= anim_suave(prevA);
   if (a < .01f || corpoH < SP_R(300)) return;
   { const CatItem *ci = tvItem(l, NULL);

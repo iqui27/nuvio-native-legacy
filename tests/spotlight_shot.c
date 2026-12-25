@@ -288,12 +288,18 @@ int main(int argc, char **argv) {
   assert(spot_n_linhas() == 0 && spot_altura_corpo() < 1.0f);
   fechar();
 
-  { static const char *termos[] = { "duna", "breaking bad", "interestelar", "the office" };
-    int i; for (i = 0; i < 4; i++) buscasrec_registrar(termos[i]); }
+  { static const char *termos[] = { "duna", "the martian", "fallout", "the prestige", "the office" };
+    int i; for (i = 0; i < 5; i++) buscasrec_registrar(termos[i]); }
 
   spot_abrir(0);
   capturaQuadros(saida, "entrada", 5);
   captura(saida, "vazio");
+  if (getenv("NUVIO_SHOT_RECENTES")) {   // so as recentes, com foco e com o teclado
+    ajustes_definir_vidro(1); captura(saida, "rec-vidro");
+    tecla(SDLK_DOWN); tecla(SDLK_RIGHT); captura(saida, "rec-foco");
+    tecla(SDLK_ESCAPE); tecla(SDLK_RETURN); captura(saida, "rec-teclado"); fechar(); spot_abrir(0); captura(saida, "vazio");
+    ajustes_definir_vidro(0);
+  }
   assert(achar(T_RECENTE, "the office") >= 0);
 
   { float h0 = spot_altura_corpo(), h1;

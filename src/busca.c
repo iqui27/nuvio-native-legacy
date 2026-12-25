@@ -1219,7 +1219,19 @@ static float buCartazW(void);
 static void registrarConsulta(void) {
   // Em UTF-8 uma letra arabe/cirilica ja ocupa 2 bytes; contar bytes salvaria
   // um caractere isolado, que nunca chega a pesquisar (so mostra sugestoes).
-  if (busca_codepoints(consulta) >= 2 && !sugestao && nFil > 0) buscasrec_registrar(consulta);
+  if (busca_codepoints(consulta) >= 2 && !sugestao && nFil > 0) {
+    buscasrec_registrar(consulta);
+    if (layout_tv_ativo() && fil[0].melhor) {   // a capa que o Spotlight mostra ao lado do termo
+      const CatItem *ci = cat_item(fil[0].itens[0]);
+      char a[320], b[BU_MAX_CONSULTA * 2], sub[200] = "", ano[8] = "";
+      if (!ci) return;
+      if (strspn(ci->meta, "0123456789") >= 4) snprintf(ano, sizeof ano, "%.4s", ci->meta);
+      normalizar(ci->titulo, a, sizeof a); normalizar(consulta, b, sizeof b);
+      if (strcmp(a, b)) snprintf(sub, sizeof sub, "%s%s%s", ci->titulo, ano[0] ? " \xc2\xb7 " : "", ano);
+      else snprintf(sub, sizeof sub, "%s", ano);
+      buscasrec_vestir(consulta, buPoster(fil[0].itens[0], ci), sub, 0, 0);
+    }
+  }
 }
 
 static int recentesVisiveis(void) { return (nConsulta == 0 || nada) && buscasrec_n() > 0; }

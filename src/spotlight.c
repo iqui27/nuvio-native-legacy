@@ -884,17 +884,21 @@ static void montarCatalogos(const char *alvo) {
 // frase de ajuda abrindo o corpo antes de a pessoa digitar.
 static int montadaKb;   // o campo vazio com o teclado aberto mostra tambem os populares
 static void tvPopulares(void);
+static void tvVestir(Linha *l);
 static void montarVazio(void) {
   int i, n = buscasrec_n();
   if (n <= 0) { if (layout_tv_ativo() && kbAberto) tvPopulares(); return; }
   cabecalho(i18n("Pesquisas recentes"));
-  for (i = 0; i < n && i < SP_MAX_RECENTES; i++) {
+  // TV: cartoes em tres colunas (duas com o teclado); com o Limpar fecham duas fileiras.
+  const int teto = !layout_tv_ativo() ? SP_MAX_RECENTES : kbAberto ? 3 : 5;
+  for (i = 0; i < n && i < teto; i++) {
     Linha *l = nova(L_RECENTE);
     if (!l) return;
     l->ref = i;
     snprintf(l->t1, sizeof l->t1, "%s", buscasrec_termo(i));
     snprintf(l->icone, sizeof l->icone, "aj_rotate-ccw-clock");
     snprintf(l->chave, sizeof l->chave, "r|%s", l->t1);
+    if (layout_tv_ativo()) tvVestir(l);
   }
   { Linha *l = nova(L_LIMPAR);
     if (l) { snprintf(l->t1, sizeof l->t1, "%s", i18n(layout_tv_ativo() ? "Limpar" : "Limpar pesquisas recentes"));
@@ -1227,9 +1231,26 @@ static int temResultados(void) {
 // QUANDO A BUSCA CONTA COMO FEITA: a mesma regra da tela de Busca (busca.c,
 // registrarConsulta) — abriu um resultado, fechou com resultado na tela, ou
 // o ditado trouxe o texto. Nunca por letra.
+// A capa da pesquisa na lista de recentes: o cartaz (ou a foto) da linha `l`, com o
+// titulo se ele nao for o proprio termo, e o ano. Sem palavra que dependa do idioma.
+static void vestirPesquisa(const Linha *l, int trocar) {
+  char sub[200] = "", ano[8] = "", a[160], b[160];
+  const char *p;
+  if (l->tipo != L_TOPO && l->tipo != L_TITULO && l->tipo != L_PESSOA) return;
+  for (p = l->t2; l->tipo != L_PESSOA && *p && !ano[0]; p++)
+    if (strspn(p, "0123456789") == 4 && (p == l->t2 || p[-1] < '0' || p[-1] > '9')) snprintf(ano, sizeof ano, "%.4s", p);
+  busca_normalizar(l->t1, a, sizeof a); busca_normalizar(consulta, b, sizeof b);
+  if (strcmp(a, b)) snprintf(sub, sizeof sub, "%s%s%s", l->t1, ano[0] ? " \xc2\xb7 " : "", ano);
+  else snprintf(sub, sizeof sub, "%s", ano);
+  buscasrec_vestir(consulta, l->tipo == L_TOPO && l->base[0] ? l->base : l->arte, sub, l->tipo == L_PESSOA, trocar);
+}
 static void registrar(void) {
+  int i;
   if (modoAjustes || modoTV) return;
-  if (nConsulta >= 2 && temResultados()) buscasrec_registrar(consulta);
+  if (nConsulta < 2 || !temResultados()) return;
+  buscasrec_registrar(consulta);
+  if (!layout_tv_ativo() || strcmp(montada, consulta)) return;
+  for (i = 0; i < nLin; i++) if (lin[i].tipo == L_TOPO || lin[i].tipo == L_TITULO || lin[i].tipo == L_PESSOA) { vestirPesquisa(&lin[i], 0); break; }
 }
 
 // --- Campo -------------------------------------------------------------------------
@@ -1530,6 +1551,7 @@ static void acionar(int i) {
     retornoAjustesValido = 1;
   }
   if (!modoAjustes) registrar();
+  if (layout_tv_ativo() && !modoAjustes && nConsulta >= 2) vestirPesquisa(l, 1);   // o que foi aberto e a cara da pesquisa
   temPedido = 1;
   spot_fechar();
 }
@@ -1789,10 +1811,13 @@ static float alturaTeclado(void) {
   return (kbFil + 1) * SP_KB_PASSO - SP_TECLA_GAP + 52.0f;
 }
 static int tvColuna(void);
+static float tvAlto(void) { return fmaxf(SP_CORPO_MAX, NV_TELA_H - SP_CORPO_Y - SP_R(120)); }
 static float corpoAlvo(void) {
   if (layout_tv_ativo()) {   // com coluna a esquerda, a altura e a do teclado, sempre
+    // Sem o teclado os resultados descem ate as dicas; com ele, a altura e a da grade.
+    if (temResultados() && !kbAberto) return tvAlto();
     if (tvColuna()) return SP_CORPO_MAX;
-    return nLin ? fminf(SP_CORPO_MAX, alturaLista() + SP_CPAD_T + SP_CPAD_B) : 0.0f;
+    return nLin ? fminf(tvAlto(), alturaLista() + SP_CPAD_T + SP_CPAD_B) : 0.0f;
   }
   float h = alturaLista(), teto = SP_CORPO_MAX - SP_CPAD_T - SP_CPAD_B - SP_RODAPE_H;
   // LISTA MAIOR QUE A ILHA: a ilha desce ate a margem e a janela mostra o
@@ -1940,8 +1965,11 @@ void spot_atualizar(float dt, Uint32 agora) {
     // OK ja aciona o foco: nao espere a mola para faze-lo caber no recorte real.
     // A rolagem direta continua livre; a navegacao por teclas retoma o foco.
     if (painel == P_LISTA && focoL >= 0 && focoL < nLin) {
-      float vis = corpoH - SP_CPAD_T - SP_CPAD_B - SP_RODAPE_H - spListaDesloc();
-      float topo = lin[focoL].y + (1.0f - entraLin[focoL]) * 10.0f;
+      // Na TV vale onde a linha e a ilha VAO parar: com a ilha crescendo ou a linha
+      // chegando, a lista rolava uns pixels a toa e o cabecalho apagava.
+      const int tv = layout_tv_ativo();
+      float vis = tv ? listaVisivel() : corpoH - SP_CPAD_T - SP_CPAD_B - SP_RODAPE_H - spListaDesloc();
+      float topo = lin[focoL].y + (tv ? 0.0f : (1.0f - entraLin[focoL]) * 10.0f);
       if (vis >= lin[focoL].h) {
         float y = anim_clamp(scrollY, topo + lin[focoL].h - vis, topo);
         if (y != scrollY) { scrollY = y; velY = 0.0f; }

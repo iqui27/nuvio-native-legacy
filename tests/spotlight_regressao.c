@@ -133,6 +133,7 @@ void teste_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float 
   artes++;
   if (r.y + r.h > fimRecorte + 0.1f) cortadas++;
 }
+void perfilCarregadoTeste(void);
 static void check(int ok, const char *msg) {
   printf("%s %s\n", ok ? "PASS" : "FAIL", msg);
   if (!ok) falhas++;
@@ -167,7 +168,7 @@ static void focoImediato(int tipo, const char *msg) {
   strcpy(lin[ultimo].t1, "Alvo do foco");
   nomeFoco = lin[ultimo].t1; focoDesenhado = 0;
   // A lista da TV mostra mais linhas desde o lote 2: a ultima vai para fora da janela.
-  lin[ultimo].y = fmaxf(lin[ultimo].y, SP_CORPO_MAX + 10.0f);
+  lin[ultimo].y = fmaxf(lin[ultimo].y, tvAlto() + 10.0f);
   assert(lin[ultimo].y + lin[ultimo].h - scrollY > listaVisivel());
   SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_DOWN;
   spot_evento(&e);
@@ -526,7 +527,17 @@ int main(void) {
       entrarLista();
       for (int q = 0; q < 90; q++) { spot_atualizar(1.0f / 60, 400u + (unsigned)q); junto |= prevA > .3f && kbAnim > .3f; }
       check(!kbAberto && prevA == 1 && !strcmp(prevL.chave, lin[focoL].chave), "o resultado em foco vira a previa");
-      check(!junto && fabsf(corpoH - alto) < 1.0f, "teclado e previa nao se sobrepoem e a ilha nao muda de altura");
+      check(!junto && corpoH > alto + SP_R(100) && fabsf(corpoH - tvAlto()) < 1.0f, "teclado e previa nao se sobrepoem e os resultados descem ate as dicas");
+      check(SP_CORPO_Y + tvAlto() < NV_TELA_H - SP_R(71) - 14.0f - SP_R(8), "a ilha alta nao encosta nas dicas");
+      { int nr = buscasrec_n(); const BuscaCapa *c;   // a capa segue o termo, sobrevive ao disco e sai com ele
+        buscasrec_registrar("teste capa"); buscasrec_vestir("teste capa", "https://x/a.jpg", "Titulo", 0, 1);
+        buscasrec_vestir("Teste Capa", "https://x/b.jpg", "Outro", 1, 0); c = buscasrec_capa(0);
+        check(c && !strcmp(c->arte, "https://x/a.jpg") && !c->redonda, "capa: a primeira fica");
+        perfilCarregadoTeste(); c = buscasrec_capa(0);
+        check(c && !strcmp(c->sub, "Titulo"), "capa: relida do disco");
+        buscasrec_vestir("nunca buscado", "https://x/c.jpg", "", 0, 1); buscasrec_remover(0);
+        check(buscasrec_n() == nr || nr == BUSCASREC_MAX, "capa: remover o termo");
+        buscasrec_registrar("teste capa"); check(!buscasrec_capa(0), "capa: saiu com o termo"); buscasrec_remover(0); }
       check(fabsf(lin[focoL].h - SP_R(80)) < .1f, "linha de 80 na tela");
       check(fichas == 1 && fichaIdx == lin[focoL].ref, "parar num titulo pede a ficha dele uma vez");
       { int f0 = fichas;   // correndo pela lista ninguem para: nenhum pedido
