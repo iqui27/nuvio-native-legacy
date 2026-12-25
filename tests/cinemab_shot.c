@@ -196,19 +196,25 @@ int main(int argc, char **argv) {
     return falhas ? 1 : 0;
   }
   CONF(ir_secao(CB_EPI), "secao Episodios");
+  if (getenv("CB_SO") && quer("anda")) {   // CB_MOV=1 CB_SO=anda: ↓ na lista, quadro a quadro
+    char nm[64];
+    assentar(); tecla(SDLK_UP); ok(); assentar(); assentar();
+    for (int v = 0; v < 2; v++) { tecla(v ? SDLK_UP : SDLK_DOWN); for (int z = 0; z < 16; z++) { quadro(1.f / 60); snprintf(nm, sizeof nm, "anda%d-%02d", v, z); if (z % 2 == 0) gravar(nm); } assentar(); }
+    return falhas ? 1 : 0;
+  }
   if (getenv("CB_SO") && quer("folha")) {   // CB_MOV=1 CB_SO=folha: a folha abrindo, trocando de temporada, de pagina e fechando
     char nm[64];
     int col0;
     assentar();
     #define FILME(rot, n) for (int z = 0; z < (n); z++) { quadros(3); snprintf(nm, sizeof nm, "%s-%02d", rot, z); gravar(nm); }
-    tecla(SDLK_UP); tecla(SDLK_UP); CONF(cbEpNaTemp == 2, "↑ ↑ chega em Lista"); assentar(); ok(); CONF(cbFo == CB_FO_EPI, "OK abre a lista"); FILME("abre", 9) assentar();
-    tecla(SDLK_RIGHT); FILME("foco", 4) tecla(SDLK_LEFT); assentar();
+    tecla(SDLK_UP); CONF(cbEpNaTemp == 2, "↑ chega em Ver todos"); assentar(); ok(); CONF(cbFo == CB_FO_EPI, "OK abre a lista"); FILME("abre", 9) assentar();
+    tecla(SDLK_LEFT); CONF(cbFoZona == FO_LADO, "← vai as acoes do episodio"); FILME("foco", 4) tecla(SDLK_DOWN); CONF(cbFoZona == FO_LINHAS && cbEpCol == 4, "↓ volta a lista e anda"); assentar();
     col0 = cbAt;
     for (int i = 0; i < 20 && cbFo == CB_FO_EPI; i++) { tecla(SDLK_DOWN); quadros(1); }
     CONF(cbAt == col0 + 1 && !cbFo, "passar da ultima linha vai a pagina seguinte; sem lista, a folha recolhe"); FILME("sai", 5) assentar();
     for (int i = 0; i < 12 && cbSecao() != CB_ELENCO; i++) { tecla(SDLK_DOWN); assentar(); }
     CONF(cbFo == CB_FO_ELENCO, "Elenco ja abre em lista"); gravar("modo-elenco");
-    tecla(SDLK_LEFT); CONF(!cbFo && !cbModo(), "← volta aos cartoes e desliga o modo"); FILME("fecha", 5) assentar();
+    tecla(SDLK_ESCAPE); CONF(!cbFo && !cbModo(), "Voltar volta aos cartoes e desliga o modo"); FILME("fecha", 5) assentar();
     return falhas ? 1 : 0;
   }
   if (quer("epi")) {
@@ -220,7 +226,8 @@ int main(int argc, char **argv) {
     tecla(SDLK_LEFT); assentar(); assentar(); gravar("CB-26_OmTiT");
     for (int i = 1; i <= 9; i++) vistoep_definir(ID, 1, i, 1);
     tecla(SDLK_RIGHT); assentar();
-    tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); assentar(); gravar("CB-02_foco-lista"); CONF(temporadaEm(temporada) == 2, "chegar a Lista nao troca de temporada"); ok(); assentar(); assentar(); gravar("CB-27_lista");
+    for (int i = 0; i < 4 && cbEpNaTemp == 1; i++) { tecla(SDLK_LEFT); assentar(); }
+    CONF(cbEpNaTemp == 2, "antes da primeira temporada fica Ver todos"); for (int i = 0; i < 2 && temporadaEm(temporada) != 2; i++) { tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); assentar(); } cbEpNaTemp = 2; assentar(); gravar("CB-02_foco-lista"); ok(); assentar(); assentar(); gravar("CB-27_lista");
     tecla(SDLK_DOWN); assentar(); gravar("CB-27_foco-5"); tecla(SDLK_ESCAPE); assentar();
     // CB-02: o mesmo episodio, concluido.
     for (int q = 0; q < 20 && cbEpCol > 3; q++) { tecla(SDLK_LEFT); assentar(); }
