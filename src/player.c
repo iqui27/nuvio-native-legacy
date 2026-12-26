@@ -6886,9 +6886,21 @@ static int avBotoes(int *ids) {
   return n;
 }
 
-// CH+/CH-, PgUp/PgDn e os botoes "Canal -/+": nenhum troca na hora, todos
-// somam ao debounce (aovivo.h).
-static void avZap(int dir) { aovivo_zap_apertar(&zapEst, dir, SDL_GetTicks()); }
+// CONTA DE UMA CONEXAO (issue 205): abrir o canal seguinte na hora e o escolhido
+// logo depois pede duas conexoes, e o provedor recusa a que ficaria. Vale o canal
+// no ar OU o alvo: a ordem do guia mistura Xtream com as outras fontes.
+static int avZapUmaConexao(void) {
+  CatItem alvo;
+  if (!xtream_conexoes_limitadas()) return 0;
+  return xtream_e_id(player_id_canal()) ||
+         (guia_zap_ver(player_id_canal(), zapEst.pend, &alvo) && xtream_e_id(alvo.imdb));
+}
+// CH+/CH-, PgUp/PgDn e os botoes "Canal -/+": o toque sozinho troca na hora, os
+// seguidos somam ao debounce (aovivo.h). Com uma conexao so, todos esperam.
+static void avZap(int dir) {
+  aovivo_zap_apertar(&zapEst, dir, SDL_GetTicks());
+  if (zapEst.sozinho && avZapUmaConexao()) zapEst.sozinho = 0;
+}
 
 static void avAtivar(int b) {
   switch (b) {

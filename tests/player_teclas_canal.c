@@ -43,6 +43,20 @@ int main(void) {
   assert(pedZap == -1 && !visivel);
   zerar(); tecla(SDL_KEYDOWN, SDLK_DOWN, 0); tecla(SDL_KEYDOWN, SDLK_DOWN, 1); passar(500);
   assert(pedZap == 1 && !pedGuia); tecla(SDL_KEYUP, SDLK_DOWN, 0); assert(!pedGuia);
+  // A lone CH+ is immediate, except on a one-connection account: there the first
+  // press waits too, so a quick sequence opens only the final channel (issue 205).
+  { int off = 0; zerar(); avZap(1);
+    assert(aovivo_zap_pronto(&zapEst, zapEst.ultimo, &off) && off == 1);
+    snprintf(itemCanal.imdb, sizeof itemCanal.imdb, "%s", "xtream:1");
+    assert(xtream_e_id(player_id_canal()));
+    xtream_definir_conexoes_modo(2); zerar(); avZap(1);
+    assert(aovivo_zap_pronto(&zapEst, zapEst.ultimo, &off) && off == 1);
+    xtream_definir_conexoes_modo(1); zerar(); avZap(1);
+    assert(!aovivo_zap_pronto(&zapEst, zapEst.ultimo + 50u, &off)); avZap(1);
+    assert(!aovivo_zap_pronto(&zapEst, zapEst.ultimo + AV_ZAP_MS - 1u, &off));
+    assert(aovivo_zap_pronto(&zapEst, zapEst.ultimo + AV_ZAP_MS, &off) && off == 2);
+    xtream_definir_conexoes_modo(0);
+    snprintf(itemCanal.imdb, sizeof itemCanal.imdb, "%s", "m3u:t:1"); }
   // A key held since another screen does nothing here.
   zerar(); tecla(SDL_KEYDOWN, SDLK_RETURN, 1); tecla(SDL_KEYUP, SDLK_RETURN, 0); assert(!visivel && !pedUltimo);
   // The error card keeps its keys.
