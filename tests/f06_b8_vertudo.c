@@ -301,9 +301,13 @@ void desc_pedir_titulo_tmdb(long tmdbId, const char *tipo) {
 }
 int desc_vertudo_carregando(void) { return stub_desc_carregando; }
 int desc_vertudo_erro(void) { return stub_desc_erro; }
+static int stub_filtros;            /* pedidos de catalogo e o genero do ultimo */
+static char stub_filtro_genero[128];
 void desc_vertudo_filtro_desde(const char *base, const char *tipo, const char *catId,
                                const char *genre, int pagina) {
-  (void)base; (void)tipo; (void)catId; (void)genre; (void)pagina;
+  (void)base; (void)tipo; (void)catId; (void)pagina;
+  stub_filtros++;
+  snprintf(stub_filtro_genero, sizeof stub_filtro_genero, "%s", genre ? genre : "");
 }
 int desc_vertudo_fim(void) { return stub_desc_fim; }
 void desc_vertudo_fonte_desde(const ColSource *s, int pagina) { (void)s; (void)pagina; }
@@ -447,7 +451,8 @@ int imdbnota_obter(const char *identity, int catalogRating, int series) {
   (void)identity; (void)series; return catalogRating;
 }
 const char *marca_stream_logo(const MarcaStream *m) { (void)m; return ""; }
-const char *nuvem_trakt_cliente(void) { return ""; }
+static const char *stub_trakt = "";
+const char *nuvem_trakt_cliente(void) { return stub_trakt; }
 
 void ponteiro_alvo(float x, float y, float w, float h,
                    PonteiroFn focar, PonteiroFn ativar, int a, int b) {
@@ -557,7 +562,7 @@ void tex_orcamento_info(int *mb, long *memTotal, int *fixo, int *slots) {
 }
 
 static TxtLinha txt_medir(const char *s, float maxW) {
-  TxtLinha l = { 0, 0, 26, 0, 26 };
+  TxtLinha l = { .h = 26, .ph = 26 };
   int len = s ? (int)strlen(s) : 0;
   int w = len * 11;
   if (maxW > 0.0f && (float)w > maxW) w = (int)maxW;
@@ -1091,14 +1096,13 @@ static void teste_acoes_rotulos_e_retorno(void) {
   listaNuvio.nSources = 2;
 
   vertudo_colecao(&listaNuvio);
-  assert(vtB8Ativo());
+  assert(cpAtivo() && !vtB8Ativo());   /* na TV a colecao tem a pagina dela (colecaopag.inc) */
   assert(tabFocus == 0 && foco == 0);
   assert(!strcmp(vtOrigemRotulo(), "Lista do Nuvio"));
   assert(strcmp(rotuloGrupo(), "COLEÇÃO") != 0);
   spy_limpar();
   vertudo_atualizar(0.016f, 1200u);
   vertudo_desenhar(1200u);
-  assert(spy_texto_contem("Lista do Nuvio · 7 títulos"));
   assert(!spy_texto_contem("COLEÇÃO"));
 
   /* Lista Trakt e Colecao real. */
@@ -1320,6 +1324,30 @@ static void teste_reproduzir_tmdb_intencao(void) {
   vertudo_fechar_seco();
 }
 
+/* --- O que a pagina da colecao (colecaopag.inc) pede a mais --- */
+int gfx_modal_blur_w = 0, gfx_modal_blur_h = 0;
+int ajustes_nota_titulo(int fonte) { (void)fonte; return 0; }
+int ajustes_relogio_12h(void) { return 0; }
+const char *extras_caminho_marca(int fonte) { (void)fonte; return ""; }
+int extras_hero_trailer_ficha(const char *imdb, char *direcao, unsigned cap) {
+  (void)imdb; if (direcao && cap) direcao[0] = 0; return -1;
+}
+void extras_hero_trailer_pedir(const char *imdb, int serie, long tmdbId) { (void)imdb; (void)serie; (void)tmdbId; }
+void extras_resumo_pedir(const char *imdb, int serie, int semSinopse) { (void)imdb; (void)serie; (void)semSinopse; }
+int extras_resumo_obter(const char *imdb, ExResumo *saida) { (void)imdb; memset(saida, 0, sizeof *saida); return 0; }
+void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a) { (void)m; (void)r; (void)raioPx; (void)a; }
+GLuint gfx_modal_blur_obter(void) { return 0; }
+int gfx_modal_blur_possivel(void) { return 0; }
+GLuint gfx_modal_blur_manter(void) { return 0; }
+void gfx_virar(float rad, float cx, float cy, float dist) { (void)rad; (void)cx; (void)cy; (void)dist; }
+void gfx_sem_virar(void) {}
+int ondever_n(const char *imdb) { (void)imdb; return 0; }
+int ondever_item(const char *imdb, int i, OndeVer *dst) { (void)imdb; (void)i; (void)dst; return 0; }
+void ondever_pedir(const char *imdb, int serie, long tmdbId) { (void)imdb; (void)serie; (void)tmdbId; }
+int perfis_ativo(void) { return 1; }
+int prog_ler(ProgRegistro *saida, int max) { (void)saida; (void)max; return 0; }
+unsigned prog_revisao(void) { return 1u; }
+
 /* 5. Colecao de diretor sem fonte nesta TV: a lista da tela anterior nao pode
  * virar "A seguir" nem cartaz da colecao aberta. */
 static void teste_diretor_sem_fonte(void) {
@@ -1340,13 +1368,13 @@ static void teste_diretor_sem_fonte(void) {
   pasta.nSources = 1;
   vertudo_colecao(&pasta);
   anim = 1.0f;
-  assert(semFonte && vtDirAtivo());
+  assert(semFonte && cpAtivo() && listaDePessoa());
   assert(atualizarGrade() == 0);
   assert(dirSeguinte < 0);
   spy_limpar();
   vertudo_desenhar(1200u);
   assert(!spy_texto_contem("A seguir"));
-  dirCur = DIR_SEGUIR; vtDirOk();
+  tabFocus = 1; cp.topo = CP_SEGUIR; enviar_tecla(SDLK_RETURN);
   enviar_tecla(SDLK_DOWN); enviar_tecla(SDLK_RETURN);
   assert(vertudo_pediu_reproduzir() == -1 && vertudo_pediu_abrir() == -1);
   /* Nem pede a pagina seguinte do catalogo anterior, por quadro ou por tecla. */
@@ -1360,8 +1388,173 @@ static void teste_diretor_sem_fonte(void) {
   snprintf(fonte.base, sizeof fonte.base, "https://nuvio.example");
   vertudo_colecao(&pasta);
   assert(!semFonte && atualizarGrade() == 7 && dirSeguinte == 0);
-  vtDirOk();
+  tabFocus = 1; cp.topo = CP_SEGUIR; enviar_tecla(SDLK_RETURN);
   assert(vertudo_pediu_reproduzir() >= 0);
+  vertudo_fechar_seco();
+}
+
+/* 6. A pagina da colecao (colecaopag.inc). */
+static ColSource pagFontes[2];
+static ColFolder pagPasta;
+static void pagina_abrir(int nFontes) {
+  memset(&pagPasta, 0, sizeof pagPasta);
+  snprintf(pagPasta.title, sizeof pagPasta.title, "Pasta");
+  snprintf(pagPasta.group, sizeof pagPasta.group, "Lists");
+  pagPasta.sources = pagFontes;
+  pagPasta.nSources = nFontes;
+  vertudo_colecao(&pagPasta);
+  anim = 1.0f;
+  assert(cpAtivo());
+}
+static void pagina_fontes(void) {
+  memset(pagFontes, 0, sizeof pagFontes);
+  for (int i = 0; i < 2; i++) {
+    snprintf(pagFontes[i].base, sizeof pagFontes[i].base, "https://nuvio.example");
+    snprintf(pagFontes[i].type, sizeof pagFontes[i].type, "movie");
+    snprintf(pagFontes[i].catId, sizeof pagFontes[i].catId, "lista%d", i);
+    snprintf(pagFontes[i].title, sizeof pagFontes[i].title, "Lista %d", i);
+  }
+}
+static void pagina_primeiro(const char *id) {
+  CatItem it;
+  atualizarGrade();
+  assert(viewItem(0, &it) && !strcmp(it.imdb, id));
+}
+
+/* O Ranking conserva a ordem do dono de uma lista do Trakt ou do MDBList; a
+ * nota so ordena o que nao vem classificado. As notas dos dubles crescem com o
+ * indice: por nota, o ultimo viria primeiro. */
+static void teste_pagina_ranking(void) {
+  resetar_fixtures();
+  montar_itens_teste(5, "movie");
+  stub_colecao_exibicao = VT_LAY_RANKING;
+  stub_trakt = "cliente";
+  pagina_fontes();
+  snprintf(pagFontes[0].prov, sizeof pagFontes[0].prov, "trakt");
+  snprintf(pagFontes[0].ordenar, sizeof pagFontes[0].ordenar, "rank");
+  for (int i = 0; i < 5; i++) stub_desc_itens[i].ranking = i * 2 + 41;   /* 41, 43... */
+  pagina_abrir(1);
+  assert(lay == VT_LAY_RANKING && !ranked);
+  pagina_primeiro("tt0000001");
+  vertudo_atualizar(0.016f, 1200u);
+  vertudo_desenhar(1200u);   /* a onda da entrada comeca no primeiro desenho */
+  spy_limpar();
+  vertudo_desenhar(6000u);
+  assert(spy_texto_contem("41") && spy_texto_contem("43"));   /* a posicao do dono, com o buraco */
+
+  pagFontes[0].ordenar[0] = 0;   /* sem ordem pedida o Trakt devolve rank */
+  pagina_abrir(1);
+  pagina_primeiro("tt0000001");
+  snprintf(pagFontes[0].ordenar, sizeof pagFontes[0].ordenar, "added");
+  pagina_abrir(1);
+  pagina_primeiro("tt0000005");
+  pagina_fontes();               /* catalogo de addon que nao e um top */
+  pagina_abrir(1);
+  pagina_primeiro("tt0000005");
+  stub_trakt = "";
+  vertudo_fechar_seco();
+}
+
+/* Trailer de um titulo "tmdb:<n>": espera a resolucao e pede o trailer, nao a
+ * pagina nem o titulo. */
+static void teste_pagina_trailer_tmdb(void) {
+  resetar_fixtures();
+  montar_itens_teste(3, "movie");
+  snprintf(stub_desc_itens[0].imdb, sizeof stub_desc_itens[0].imdb, "tmdb:550");
+  pagina_fontes();
+  pagina_abrir(1);
+  atualizarGrade();
+  foco = 0; tabFocus = 0; panAcaoFoco = 1; panAcao = CP_TRAILER;
+  (void)vertudo_pediu_trailer();
+  stub_tmdb_pedidos = 0;
+  enviar_tecla(SDLK_RETURN);
+  assert(stub_tmdb_pedidos == 1 && stub_tmdb_ultimo_id == 550);
+  assert(vertudo_pediu_trailer() == -1);
+
+  CatItem r = {0};
+  snprintf(r.tipo, sizeof r.tipo, "movie");
+  snprintf(r.imdb, sizeof r.imdb, "tt0000999"); r.tmdb = 999;
+  assert(vertudo_tomar_titulo_tmdb(cat_acrescentar(&r)) == 0);
+  snprintf(r.imdb, sizeof r.imdb, "tt0137523"); r.tmdb = 550;
+  int idx = cat_acrescentar(&r);
+  assert(vertudo_tomar_titulo_tmdb(idx) == 1);
+  assert(vertudo_pediu_trailer() == idx && vertudo_pediu_trailer() == -1);
+  assert(vertudo_pediu_reproduzir() == -1 && vertudo_pediu_abrir() == -1);
+
+  /* Play no mesmo titulo continua sendo Play; o perfil trocado descarta. */
+  panAcao = CP_PLAY; enviar_tecla(SDLK_RETURN);
+  assert(vertudo_tomar_titulo_tmdb(idx) == 1);
+  assert(vertudo_pediu_reproduzir() == idx && vertudo_pediu_trailer() == -1);
+  panAcao = CP_TRAILER; enviar_tecla(SDLK_RETURN);
+  stub_sessao++;
+  assert(vertudo_tomar_titulo_tmdb(idx) == 0 && vertudo_pediu_trailer() == -1);
+  vertudo_fechar_seco();
+}
+
+/* Cover Flow: aberto direto nele, o ponteiro escolhe o cartaz. */
+static void teste_pagina_fluxo_ponteiro(void) {
+  int focou = 0;
+  resetar_fixtures();
+  montar_itens_teste(7, "movie");
+  stub_colecao_exibicao = VT_LAY_FLUXO;
+  pagina_fontes();
+  pagina_abrir(1);
+  assert(lay == VT_LAY_FLUXO);
+  vertudo_atualizar(0.016f, 1200u);
+  vertudo_desenhar(1200u);   /* a onda da entrada comeca no primeiro desenho */
+  spy_limpar();
+  vertudo_desenhar(6000u);
+  assert(foco == 0);
+  for (int i = 0; i < spy_alvos_n && !focou; i++)
+    if (spy_alvos[i].focar == ponteiroCartaz && spy_alvos[i].a == 2) {
+      spy_alvos[i].focar(spy_alvos[i].a, spy_alvos[i].b);
+      focou = 1;
+    }
+  assert(focou && foco == 2);
+  vertudo_fechar_seco();
+}
+
+/* Lateral de listas: ver outra e desistir devolve o genero que a pessoa tinha. */
+static void teste_pagina_lateral_genero(void) {
+  resetar_fixtures();
+  montar_itens_teste(5, "movie");
+  stub_gen_n = 2;
+  snprintf(stub_gen_ops[0], 128, "Action");
+  snprintf(stub_gen_ops[1], 128, "Comedy");
+  pagina_fontes();
+  snprintf(pagFontes[0].genre, sizeof pagFontes[0].genre, "Action");
+  pagina_abrir(2);
+  assert(!strcmp(stub_filtro_genero, "Action"));
+  genAplicar(1);
+  assert(!strcmp(stub_filtro_genero, "Comedy"));
+
+  cpLatAbrir(CP_LAT_LISTAS);
+  cpLatMostrar(1);
+  assert(source == 1 && !stub_filtro_genero[0]);   /* a outra lista abre com o padrao dela */
+  stub_filtros = 0;
+  cpLatFechar(0);
+  assert(source == 0 && genSel == 1 && !strcmp(stub_filtro_genero, "Comedy"));
+  assert(stub_filtros == 1);                       /* um pedido so, ja com o genero */
+
+  /* "Todos" tambem e escolha: nao vira o genero da definicao da lista. */
+  genAplicar(-1);
+  cpLatAbrir(CP_LAT_LISTAS);
+  cpLatMostrar(1);
+  cpLatFechar(0);
+  assert(source == 0 && genSel == -1 && !stub_filtro_genero[0]);
+
+  /* Voltar a lista de partida ainda na lateral, e so entao fechar. */
+  genAplicar(1);
+  cpLatAbrir(CP_LAT_LISTAS);
+  cpLatMostrar(1); cpLatMostrar(0);
+  cpLatFechar(0);
+  assert(genSel == 1 && !strcmp(stub_filtro_genero, "Comedy"));
+
+  /* Escolher a outra lista fica com o padrao dela. */
+  cpLatAbrir(CP_LAT_LISTAS);
+  cp.latFoco = 1;
+  cpLatFechar(1);
+  assert(source == 1 && genSel == -1 && !stub_filtro_genero[0]);
   vertudo_fechar_seco();
 }
 
@@ -1371,6 +1564,10 @@ int main(void) {
   teste_acoes_rotulos_e_retorno();
   teste_reproduzir_tmdb_intencao();
   teste_diretor_sem_fonte();
-  puts("f06_b8_vertudo: PASS (geometria 5x, clamp parcial, B8-M1, descarte download, acoes, rotulos, retorno, tmdb play, diretor sem fonte)");
+  teste_pagina_ranking();
+  teste_pagina_trailer_tmdb();
+  teste_pagina_fluxo_ponteiro();
+  teste_pagina_lateral_genero();
+  puts("f06_b8_vertudo: PASS (geometria 5x, clamp parcial, B8-M1, descarte download, acoes, rotulos, retorno, tmdb play, diretor sem fonte, pagina da colecao)");
   return 0;
 }
