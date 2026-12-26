@@ -449,11 +449,13 @@ void posplay_aguardar_busca(int a) { (void)a; }
 void posplay_atualizar(float dt, Uint32 ag, double p, double d, int toc, int t, int e) {
   (void)dt; (void)ag; (void)p; (void)d; (void)toc; (void)t; (void)e;
 }
+void posplay_suspender(Uint32 agora, int pausa) { (void)agora; (void)pausa; }
 void posplay_fechar(void) {}
 void posplay_recuar(void) {}
 int posplay_sobre_video(void) { return 0; }
 int posplay_visivel(void) { return 0; }
 
+int reacao_player_aberta(void) { return 0; }
 void reacao_fechar(void) {}
 void reacao_player_atualizar(float dt, Uint32 ag, const CatItem *ci, int t, double e, double p, double d, int cr, int toc) {
   (void)dt; (void)ag; (void)ci; (void)t; (void)e; (void)p; (void)d; (void)cr; (void)toc;

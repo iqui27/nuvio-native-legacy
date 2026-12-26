@@ -46,6 +46,16 @@ void  legendasui_reiniciar(void);
 // como" slot (0 primary, 1 second) and the chosen AutoSync action.
 int   legendasui_teste_foco(int *alvo, int *syncAcao);
 
+// --- a folha Legendas da TV (faixas_folha_tv.inc) ------------------------------
+// Abre "Todas as legendas" ja no modo Segunda.
+void legendasui_abrir_segunda(void);
+void legendasui_abrir_todas(void);
+void legendasui_abrir_busca(void);        // procura nos add-ons e mostra por idioma
+const char *legendasui_tv_titulo(void);   // NULL = a lista antiga
+const char *legendasui_segunda_texto(void);   // o idioma, o estado ou "Desligada"
+const char *legendasui_sync_texto(void);      // o estado da sincronia da principal; "" = nao oferecer
+void legendasui_sync_agir(void);              // a primeira acao que ela oferece agora
+
 // --- second subtitle on screen, called by player.c -----------------------------
 // Geometry is passed explicitly by the player (real 1920x1080 coordinates).
 typedef struct {

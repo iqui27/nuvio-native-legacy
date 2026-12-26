@@ -8,6 +8,9 @@
 #include "linguas.h"
 #include "../src/legauto.c"
 #include <assert.h>
+// A folha nova da TV (legendasui_tv.inc) fica fora: aqui vale o seletor de sempre.
+int player_osd_novo(void) { return 0; }
+int layout_modo_mobile(void) { return 0; }
 
 // --- the world around the selector ------------------------------------------------
 static VideoFaixa emb[8];
@@ -35,6 +38,7 @@ const char *player_id_canal(void) { return ""; }
 // place, so the stub version is a fingerprint of what a copy would return
 // (plus addVersao, bumped where the tests edit add[]).
 static int copias;
+int addons_legendas_busca_manual(int pedir) { (void)pedir; return 0; }
 uint64_t addons_legendas_versao(void) {
   const unsigned char *b = (const unsigned char *)add;
   size_t k, n = (size_t)(nAdd > 0 ? nAdd : 0) * sizeof *add;

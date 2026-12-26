@@ -800,7 +800,7 @@ typedef enum {
   AJ_FONTE_GRUPO, AJ_FONTE_GRUPO_SESSOES,
   AJ_LINK_REUSAR, AJ_LINK_PRAZO,
   AJ_DET_ESPACO,       // title page row spacing (detail.h): 0 Compacto, 1 Normal (default), 2 Confortavel; local, append-only
-  AJ_FOCO_ACENTO,      // focus plate in the accent colour instead of gray; default off; local, append-only
+  AJ_FOCO_ESTILO,      // focus style of the TV player: 0 Claro (default), 1 Discreto; local, append-only
   AJ_NT_ORDEM,         // local rating-source reorder sheet; append-only
   AJ_ARTE_TOM,         // Device-local, append-only: 0 Vivid (unchanged), 1 Light.
   AJ_PALCO_FUNDO,      // Device-local, append-only: PALCO_* (ajustes.h).
@@ -1118,6 +1118,7 @@ static const char *V_EXT_CACHE[] = { "Mostrar apagadas", "Ocultar" };
 static const char *V_EXT_PASSO[] = { "10 ms", "50 ms", "100 ms" };
 static const char *V_EXT_MODO[] = { "Arquivo inteiro", "Só áudio" };
 static const char *V_LIGA[]      = { "Ligado", "Desligado" };
+static const char *V_FOCO_ESTILO[] = { "Claro", "Discreto" };
 /* "Legenda ASS com estilo" so existe onde o libass desenha E o assperf nao
  * responde: webOS e .wgt. Sem libass (Android, builds de mesa) nao ha o que
  * pesar; no .tpk/.tpk40 (e nos testes NV_ASS_NOVO) o Estilo da faixa ASS ja
@@ -1328,7 +1329,7 @@ static const char *V_FONTE_REPOR[] = { "Desligado", "1 fonte", "2 fontes", "3 fo
 // Nuvio (nome do conteudo em cima, logos de qualidade embaixo, tamanho); 1 =
 // o nome e a descricao como o addon formatou — quem monta o proprio formato no
 // AIOStreams quer ver o dele.
-static const char *V_FONTE_TEXTO[] = { "Do Nuvio", "Do addon", "Logo do título" };
+static const char *V_FONTE_TEXTO[] = { "Do Nuvio", "Do addon", "Logo do título", "Do addon completo" };
 // #90: o fundo de arte da tela de escolha de perfil (psfundo.c). "Automático"
 // e o comportamento atual (perfil primeiro, catalogo como reserva, com
 // rotacao); "Desligado" volta a tela ao que era antes da issue — psfundo nao
@@ -1810,7 +1811,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Escolher a fonte ao reproduzir", V_LIGA, 2), // local: ver ajustes_fonte_manual
   ESC("Fonte automática",           V_FONTE_AUTO, 2),  // local: ver fonteauto.h
   ESC("Outra fonte se falhar",      V_FONTE_REPOR, 4), // local: ver ajustes_fonte_repor
-  ESC("Texto das fontes",           V_FONTE_TEXTO, 3), // local: ver ajustes_fonte_texto_addon
+  ESC("Texto das fontes",           V_FONTE_TEXTO, 4), // local: ver ajustes_fonte_texto_addon
 
   ESC("Pôsteres horizontais",       V_LIGA, 2),   // modernLandscapePostersEnabled
   ESC("Fundo em tela cheia",        V_LIGA, 2),   // modernHeroFullScreenBackdropEnabled
@@ -2251,7 +2252,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Reusar o último link", V_LIGA, 2),                     // local: linkReusarLocal
   ESC("Validade do último link", V_LINK_PRAZO, 9),            // local: linkPrazoLocal
   ESC("Espaçamento das fileiras", V_DET_ESPACO, 3),          // local: detEspacoLocal
-  ESC("Foco na cor de destaque", V_LIGA, 2),   // local: focoAcentoLocal
+  ESC("Estilo do foco", V_FOCO_ESTILO, 2),   // local: focoEstiloLocal
   ACAO("Ordem das notas na linha do título"),   // local: notaTituloOrdem
   ESC("Tom da arte", V_ARTE_TOM, 2),                       // local: artToneLocal
   ESC("Fundo do Palco", V_PALCO_FUNDO, 7),
@@ -2746,7 +2747,7 @@ static const char *CHAVE[] = {
   "fonteGrupoLocal", "fonteGrupoSessoesLocal",
   "linkReusarLocal", "linkPrazoLocal",
   "detEspacoLocal",
-  "focoAcentoLocal",
+  "focoEstiloLocal",   // chave nova: o antigo focoAcentoLocal (tingido) e ignorado
   "notaTituloOrdem",
   "artToneLocal",
   "palcoFundoLocal",
@@ -3436,7 +3437,7 @@ static int ajLegendaValor(int op) {
   switch (op) {
     case AJ_LEG1_TAMANHO: return e->tamanho;
     case AJ_LEG1_FONTE: return ajFonteAtual(op);
-    case AJ_LEG1_COR: return e->cor;
+    case AJ_LEG1_COR: return video_leg_cor_indice(e->cor, 0);
     case AJ_LEG1_OPACIDADE: return leg_opacidade_indice(e->opacidade);
     case AJ_LEG1_FUNDO: return e->fundo ? 1 : 0;
     case AJ_LEG1_FUNDO_OPAC: return video_leg_fundo_opacidade(e);
@@ -3445,7 +3446,7 @@ static int ajLegendaValor(int op) {
     case AJ_LEG1_BORDA: return e->borda;
     case AJ_LEG1_ATRASO: return e->atrasoMs;
     case AJ_LEG1_NEGRITO: return !e->negrito;
-    default: return e->corBorda < 0 ? 0 : e->corBorda;
+    default: return e->corBorda < 0 ? 0 : video_leg_cor_indice(e->corBorda, 1);
   }
 }
 static void ajLegendaEspelhar(void) {
@@ -3460,7 +3461,8 @@ static int ajLegendaDefinir(int op, int v) {
   switch (op) {
     case AJ_LEG1_TAMANHO: e.tamanho = v; break;
     case AJ_LEG1_FONTE: e.familia = v; break;
-    case AJ_LEG1_COR: if (e.cor != v) tocou = PLR_LEG_COR; e.cor = v; break;
+    // Cor livre: gravar de novo o indice vizinho (espelho, sincronia) nao a apaga.
+    case AJ_LEG1_COR: if (video_leg_cor_indice(e.cor, 0) != v) { tocou = PLR_LEG_COR; e.cor = v; } break;
     case AJ_LEG1_OPACIDADE: e.opacidade = leg_opacidade_do_indice(v); break;
     case AJ_LEG1_FUNDO: e.fundo = v ? 1 : 0; tocou = PLR_LEG_FUNDO; break;
     case AJ_LEG1_FUNDO_OPAC: e.fundoOpacidade = v; tocou = PLR_LEG_FUNDO; break;
@@ -3469,7 +3471,7 @@ static int ajLegendaDefinir(int op, int v) {
     case AJ_LEG1_BORDA: e.borda = v; break;
     case AJ_LEG1_ATRASO: e.atrasoMs = v; break;
     case AJ_LEG1_NEGRITO: e.negrito = !v; break;
-    case AJ_LEG1_COR_BORDA: e.corBorda = v; break;
+    case AJ_LEG1_COR_BORDA: if (e.corBorda < VIDEO_LEG_COR_LIVRE || video_leg_cor_indice(e.corBorda, 1) != v) e.corBorda = v; break;
     default: return 0;
   }
   int ok = player_leg_estilo_definir(&e, tocou);
@@ -4077,7 +4079,9 @@ int ajustes_fonte_ocultar(int regra) {
   int v = valor[AJ_FONTE_OCULTAR_DV + regra];
   return v == 2 ? stream_incompat_padrao(regra) : v == 0;
 }
-int ajustes_fonte_texto_addon(void)   { return valor[AJ_FONTE_TEXTO] == 1; }
+int ajustes_fonte_texto_addon(void)   { return valor[AJ_FONTE_TEXTO] == 1 || valor[AJ_FONTE_TEXTO] == 3; }
+// 3: o texto do addon aberto em toda linha, como quem monta o proprio modelo no AIOStreams espera.
+int ajustes_fonte_texto_completo(void) { return valor[AJ_FONTE_TEXTO] == 3; }
 // "Logo do titulo" (dono, 03/10, em teste): o layout do Nuvio com a logo do
 // conteudo no lugar do nome escrito em cada linha. Indice 2: o 0 e o 1 ja
 // estavam gravados em fonteTextoLocal.
@@ -4272,7 +4276,9 @@ static void ajustes_heranca_restaurar_base(void) {
   memset(herdado, 0, sizeof herdado);
   memset(herdadoBase, 0, sizeof herdadoBase);
 }
-int ajustes_foco_acento(void) { return lig(AJ_FOCO_ACENTO); }
+void ajustes_foco_estilo_trocar(void) { ajustes_op_definir(AJ_FOCO_ESTILO, !ajustes_foco_estilo()); }
+int ajustes_foco_estilo(void) { return valor[AJ_FOCO_ESTILO] == AJ_FOCO_DISCRETO ? AJ_FOCO_DISCRETO : AJ_FOCO_CLARO; }
+int ajustes_foco_acento(void) { return 0; }   // o foco tingido saiu (Fluxo 11): so Claro e Discreto
 // CALIBRACAO (calibra.h). A prova vale na hora sem tocar no disco; so gravar escreve.
 static int calLuz = -1, calTexto = -1;
 static int nivel4(int v, int fabrica) { return v >= 0 && v <= 3 ? v : fabrica; }
@@ -4489,6 +4495,15 @@ static void ajPenFeaturesApply(void) {
   debrid_habilitar(lig(AJ_DEBRID_LIGADO));addons_habilitar(lig(AJ_ADDONS_LIGADO));
 }
 int ajustes_audio_offset_ms(void) { return audsync_offset_ms(valor[AJ_AUDIO_OFFSET]); }
+#ifdef NV_TPK
+void ajustes_audio_offset_definir(int ms) {
+  int n = audsync_offset_ms(ms);
+  if (valor[AJ_AUDIO_OFFSET] != n) {
+    valor[AJ_AUDIO_OFFSET] = n;
+    AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+  }
+}
+#endif
 int ajustes_legenda_sync_auto(void) { return lig(AJ_LEG_SYNC_AUTO); }
 int ajustes_tb_pro(void) { return debrid_tb_plano() == 2; }
 int ajustes_leg_queimar(void) {
@@ -4954,7 +4969,9 @@ static unsigned tintaAcentoFixo(int tema) {
   return cache[tema].rgb;
 }
 
+int ajustes_player_foco;
 unsigned ajustes_tinta_sobre_acento(void) {
+  if (ajustes_player_foco) return ajustes_player_foco == 2 ? 0xFFFFFFu : 0x0B0C0Eu;
   static float ultimo[3] = { -1, -1, -1 };
   static unsigned tinta;
   static int excecaoAnterior = -1;
@@ -4995,10 +5012,10 @@ float ajustes_acento_tinta(float *r, float *g, float *b) {
   if (i >= 0) return TEMA_ACENTO[i].fam == 'c' ? AJ_TINTA_ESCURA : 1.0f;
   return tokensVivos()->tintaBranca ? 1.0f : AJ_TINTA_ESCURA;
 }
-int ajustes_tinta_foco(void)  { return ajustes_acento_tinta(NULL, NULL, NULL) > 0.5f ? 255 : 18; }
+int ajustes_tinta_foco(void)  { if (ajustes_player_foco) return ajustes_player_foco == 2 ? 255 : 11; return ajustes_acento_tinta(NULL, NULL, NULL) > 0.5f ? 255 : 18; }
 // Secundario sobre realce colorido: 238, nao 225 — a 3 m, sobre rosa, 225
 // ja lia como cinza (dono, 21/09/2026).
-int ajustes_tinta_foco2(void) { return ajustes_acento_tinta(NULL, NULL, NULL) > 0.5f ? 238 : 60; }
+int ajustes_tinta_foco2(void) { if (ajustes_player_foco) return ajustes_player_foco == 2 ? 222 : 60; return ajustes_acento_tinta(NULL, NULL, NULL) > 0.5f ? 238 : 60; }
 void ajustes_acento_marca(float *r, float *g, float *b) {
   int i = temaFixoAtual();
   if (i >= 0) { corDeHex(TEMA_ACENTO[i].marca, r, g, b); return; }
@@ -8312,7 +8329,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_NT_ORDEM:       /* the web has no title rating line */
     case AJ_NT_EP:          /* nor episode cards with rating sources */
     case AJ_ARTE_TOM:       /* Art tone belongs to this device. */
-    case AJ_FOCO_ACENTO:    /* local appearance */
+    case AJ_FOCO_ESTILO:    /* local appearance */
     case AJ_CARTAO_ACAB:  /* idem */
     case AJ_CALIBRAR: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:   /* deste painel */
     case AJ_LAYOUT_AJUSTES: /* #339: o arranjo dos Ajustes e desta TV */
@@ -10873,7 +10890,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_TAMANHO_AJUSTES: return i18n("Muda só o tamanho dos Ajustes nesta TV. O padrão é 100%.");
     case AJ_NT_ORDEM: return "Esquerda e direita escolhem subir ou descer; OK move.";
     case AJ_DET_ESPACO: return i18n("Margem lateral e vãos entre as fileiras e os cartões da página do título. Normal é o de sempre; Confortável dá folga em TVs com overscan. Vale só nesta TV.");
-    case AJ_FOCO_ACENTO: return "O item em foco ganha um vidro tingido com a cor de destaque, em vez da barra cinza. O texto e os ícones continuam legíveis em qualquer cor.";
+    case AJ_FOCO_ESTILO: return "Como o item em foco aparece. Claro: branco, visível em qualquer sala. Discreto: não muda de cor, só cresce.";
     case AJ_ESCALA_TEXTO: return i18n("Muda o tamanho dos textos, botões e componentes da home, do título e da biblioteca. Os pôsteres mantêm o tamanho escolhido nas fileiras. O padrão é 85%.");
     case AJ_LAYOUT_AJUSTES: return "Painel mostra uma prévia ao lado das opções. Lista põe as categorias e as opções uma embaixo da outra, com a explicação logo abaixo da linha em foco.";
     case AJ_TEMA: return "Cor do botão em foco e das marcas de estado. Os claros levam texto escuro, os profundos texto branco — sempre a 4,5:1 ou mais.";
@@ -11254,7 +11271,7 @@ static const char *ajudaOpcao(int op) {
     return b;
   }
   if (gpun_efeitos_automaticos() &&
-      (op == AJ_VIDRO || op == AJ_VIDRO_CONTORNO || op == AJ_FOCO_ACENTO || op == AJ_VIDRO_OPAC ||
+      (op == AJ_VIDRO || op == AJ_VIDRO_CONTORNO || op == AJ_FOCO_ESTILO || op == AJ_VIDRO_OPAC ||
        op == AJ_VIDRO_FOSCO || op == AJ_VIDRO_QUALIDADE || (op >= AJ_PROF && op <= AJ_PROF_TRAILERS))) {
     const char *aviso = gpun_nivel() >= 2
       ? "Efeitos visuais está em mínimos nesta TV; a opção tem pouco efeito. Ajuste em Esta TV › Efeitos visuais."
@@ -14915,7 +14932,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_LARGURA_DP: case AJ_RAIO_DP:
       return AJPV_CARTAZ;
     case AJ_IDIOMA: case AJ_ANIM: case AJ_TEMA: case AJ_ARTE_TOM:
-    case AJ_COR_LOGO: case AJ_FONTE_UI: case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_FOCO_ACENTO:
+    case AJ_COR_LOGO: case AJ_FONTE_UI: case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_FOCO_ESTILO:
     case AJ_RELOGIO: case AJ_RELOGIO_POS: case AJ_SAIDA_PLAYER: case AJ_RELOGIO_12H:
     case AJ_TAMANHO_UI: case AJ_ESCALA_TEXTO: case AJ_DET_ESPACO: case AJ_TAMANHO_AJUSTES: case AJ_LAYOUT_AJUSTES: case AJ_INTERFACE_MODO: case AJ_TECLADO_ANDROID: case AJ_FUNDO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE:
     case AJ_AVANCADAS: case AJ_LOGO_APP: case AJ_ABERTURA:

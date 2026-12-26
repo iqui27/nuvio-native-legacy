@@ -327,6 +327,20 @@ float plrui_botao_video(float x, float y, const char *rot, const char *ic, float
   }
   return w;
 }
+float modal21_botao_largura(const char *rot, const char *ic) {
+  return plrui_botao_largura(rot, ic);
+}
+float modal21_botao(GfxRect r, const char *rot, const char *ic, int foco, int estilo, float a) {
+  (void)estilo;
+  int i = c_nBotoes;
+  plrui_botao_video(r.x, r.y, rot, ic, foco, a);
+  if (i < c_nBotoes) c_botoes[i].w = r.w;
+  return r.w;
+}
+void senseui_abrir(int ouvir) { (void)ouvir; }
+void reacao_player_avaliar(const CatItem *ci, int t, int e, Uint32 agora) {
+  (void)ci; (void)t; (void)e; (void)agora;
+}
 void plrui_pilula_foco_video(GfxRect r, float a) { (void)r; (void)a; }
 void plrui_botao_repouso_video(GfxRect r, float a) { (void)r; (void)a; }
 void plrui_barra_marcas(float x, float y, float w, int f, const float *m, int n, float a) { (void)x; (void)y; (void)w; (void)f; (void)m; (void)n; (void)a; }

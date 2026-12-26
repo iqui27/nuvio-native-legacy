@@ -51,6 +51,21 @@ static inline float anim_mola(float atual, float alvo, float dt, float rigidez) 
 static inline float anim_clamp(float v, float lo, float hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
+// MOLA EXATA (docs/motion): posicao e velocidade resolvidas no instante, sem
+// depender do tamanho do quadro. w em rad/s; z = 1 nao passa do ponto.
+static inline void anim_mola_exata(float *x, float *v, float alvo, float dt, float w, float z) {
+  float d = *x - alvo, v0 = *v;
+  if (anim_politica_reduzida) { *x = alvo; *v = 0.0f; return; }
+  if (z >= 0.999f) {
+    float e = expf(-w * dt), b = v0 + w * d, p = d + b * dt;
+    *x = alvo + p * e; *v = (b - w * p) * e;
+  } else {
+    float a = z * w, q = w * sqrtf(1.0f - z * z), e = expf(-a * dt), c = cosf(q * dt), s = sinf(q * dt), b = (v0 + a * d) / q;
+    *x = alvo + e * (d * c + b * s);
+    *v = e * (-a * (d * c + b * s) + q * (b * c - d * s));
+  }
+  if (fabsf(*x - alvo) < 0.0005f && fabsf(*v) < 0.002f) { *x = alvo; *v = 0.0f; }
+}
 static inline float anim_mistura(float a, float b, float t) { return a + (b - a) * t; }
 
 // MOLA DE SEGUNDA ORDEM, CRITICAMENTE AMORTECIDA (posicao + velocidade).

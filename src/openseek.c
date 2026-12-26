@@ -1659,7 +1659,7 @@ static void pTentar(void) {
 }
 static void pDesligar(void) { sessaoEncerrar(); }
 
-static char *dup(const char *s) {
+static char *dupTexto(const char *s) {
   size_t n = s ? strlen(s) : 0;
   char *d = malloc(n + 1);
   if (d) { if (n) memcpy(d, s, n); d[n] = 0; }
@@ -1680,7 +1680,7 @@ static void pPedir(const SeekrFonte *f) {
   if (s && !mesma) { pthread_mutex_unlock(&trava); sessaoEncerrar(); pthread_mutex_lock(&trava); s = NULL; }
   if (!s) {
     s = calloc(1, sizeof *s);
-    if (!s || !(s->url = dup(conv ? "" : f->url)) || !(s->cabs = dup(conv && 1 ? "" : (f->cabecalhos ? f->cabecalhos : "")))) {
+    if (!s || !(s->url = dupTexto(conv ? "" : f->url)) || !(s->cabs = dupTexto(conv && 1 ? "" : (f->cabecalhos ? f->cabecalhos : "")))) {
       if (s) { free(s->url); free(s); }
       pthread_mutex_unlock(&trava); return;
     }
@@ -1710,7 +1710,7 @@ static void pPedir(const SeekrFonte *f) {
   s->ultimoPlay = f->playheadMs;
   s->playheadMs = f->playheadMs;
   if (s->convidado && s->querUrl && s->url && !s->url[0] && f->url && !strncmp(f->url, "https://", 8)) {   // so a contribuinte autorizado, so depois da procura
-    char *u = dup(f->url), *c = dup(f->cabecalhos ? f->cabecalhos : "");
+    char *u = dupTexto(f->url), *c = dupTexto(f->cabecalhos ? f->cabecalhos : "");
     if (u && c) { free(s->url); free(s->cabs); s->url = u; s->cabs = c; } else { free(u); free(c); }
   }
   if (!s->iniciar && (f->scrubbing || s->jogadoMs >= OS_INICIO_MS)) { s->iniciar = 1; pthread_cond_broadcast(&sinal); }

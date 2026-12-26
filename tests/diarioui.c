@@ -277,7 +277,6 @@ int ajustes_idioma(void) { return 0; }
 int ajustes_menu_topo(void) { return gMenuTopo; }
 int ajustes_vidro(void) { return gVidro; }
 float ajustes_vidro_opacidade(void) { return 0.78f; }
-int ajustes_foco_acento(void) { return 0; }
 void ajustes_area_conteudo(float padEsq, float padDir, float *x, float *w) {
   if (x) *x = padEsq;
   if (w) *w = 1920.0f - padEsq - padDir;

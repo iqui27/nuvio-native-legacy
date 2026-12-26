@@ -2474,7 +2474,8 @@ static void linhaCtxTinta(GfxRect r, const char *rot, const char *icone, float f
     if (k > 0.01f) gfx_cor(r, 0.5f, tinta, tinta, tinta, .12f * k * a);
   } else if (k > 0.01f) {
     if (listaTv) {
-      if (ajustes_vidro())
+      if (ajustes_player_foco) gfx_foco_pintar(r, T21_R_ROW / r.h, k, a);
+      else if (ajustes_vidro())
         gfx_cor(r, T21_R_ROW / r.h, 1, 1, 1, k * a * (NV_C_GLASS_ROW_FOCUS & 255u) / 255.0f);
       else
         gfx_cor(r, T21_R_ROW / r.h,

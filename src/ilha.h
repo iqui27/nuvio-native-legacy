@@ -110,6 +110,10 @@ typedef struct {
   // Fluxo 09 C2: foco inicial (0..ILHA_MODAL_BOTOES-1) e estilo MODAL21_BTN_*.
   int  focoInicial;
   int  botaoEstilo[ILHA_MODAL_BOTOES];
+  // RESUMO (Fluxo 11, TV): `titulo` no topo; a cena 192x108 com o fio de `progresso`
+  // (0..1) e, ao lado, `linha`, `texto` e `estado`. Botoes na largura toda.
+  int  resumo;
+  float progresso;
   // I02 (opXol): os `opcoes` primeiros botoes viram linhas de uma Folha de 640
   // no topo direito (icone, nome e `opcaoNota`); o ultimo botao fica embaixo.
   // So na TV; nas outras telas os botoes seguem lado a lado.
@@ -399,4 +403,8 @@ float ilha_corpo_t(void);
 // Chamar logo depois de ilha_corpo: este corpo (e a saida dele) sem sombra caida.
 void  ilha_corpo_sem_sombra(void);
 
+#ifdef NV_PLAYER_DEBUG
+void ilha_modal_abrir_teste(void);              // capturas: abre o modal do aviso que esta na fila
+void ilha_cartao_teste(const IlhaCartao *c);   // e o da sessao minimizada
+#endif
 #endif

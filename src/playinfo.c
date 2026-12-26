@@ -15,6 +15,13 @@
 #include "plrui.h"
 #include "ponteiro.h"
 #include "teclavoltar.h"
+#include "estatvivo.h"
+#include "estatvivoui.h"
+#include "folhaplr.h"
+#include "audioinfo.h"
+#include "linguas.h"
+#include "layout.h"
+#include "plrilha.h"
 #else
 #define i18n(s) (s)
 #endif
@@ -113,20 +120,22 @@ static PlayInfo model;
 const PlayInfo *playinfo_sample(void) { return &model; }
 float playinfo_alpha(void) { return alpha; }
 #endif
+static int ptvLigada(void);
+static int ptvTecla(const SDL_Event *e);
 void playinfo_open(void) { opened = 1; sampled = 0; }
 void playinfo_close(void) { opened = 0; }
 int playinfo_event(const SDL_Event *e) {
   if (e->type != SDL_KEYDOWN) return 0;
-  if (e->key.keysym.sym == SDLK_i && player_aberto()) {
+  if (e->key.keysym.sym == SDLK_i && player_aberto() && (opened || !plrilha_centro_visivel())) {
     if (!e->key.repeat) { if (opened) playinfo_close(); else playinfo_open(); }
     return 1;
   }
+  if (opened && ptvLigada()) return ptvTecla(e);
   if (opened && nv_tecla_voltar(e)) { playinfo_close(); return 1; }
   return 0;
 }
 static void closeClick(int x, int y) { (void)x; (void)y; playinfo_close(); }
-void playinfo_draw(Uint32 now) {
-  if (!player_aberto()) opened = 0;
+static void coletar(Uint32 now) {
   if (opened && (!sampled || now - lastSample >= 1000u)) {
     VideoStats stats; VideoInfo info; P2pmEstado p;
     video_estatisticas(&stats); video_informacoes(&info); p2pmotor_estado(&p);
@@ -141,6 +150,12 @@ void playinfo_draw(Uint32 now) {
       snprintf(model.value[PI_SUBTITLE], sizeof model.value[PI_SUBTITLE], "%s", i18n("Desligada"));
     lastSample = now; sampled = 1;
   }
+}
+#include "playinfo_tv.inc"
+void playinfo_draw(Uint32 now) {
+  if (!player_aberto()) opened = 0;
+  if (ptvLigada()) { alpha = 0; return; }
+  coletar(now);
   float dt = lastFrame ? fminf((now - lastFrame) / 1000.0f, .05f) : 1.0f / 60;
   lastFrame = now;
   alpha = anim_mola(alpha, opened ? 1 : 0, dt, opened ? 11 : 14);

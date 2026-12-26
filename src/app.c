@@ -7547,7 +7547,11 @@ void app_evento(const SDL_Event *e) {
   // Android Guide/Menu and Tizen TV Guide also map to F10. During playback,
   // the live player or mini guide handles it below, preserving modal priority.
   if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_F10 &&
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+      (uiPreview || (login_concluido() && perfilsel_concluido())) && !player_aberto()) {
+#else
       login_concluido() && perfilsel_concluido() && !player_aberto()) {
+#endif
     menu_fechar();
     if (!appLiveTvPermitida()) {
       glem_aviso_curto(appLiveTvMotivo());
@@ -10296,8 +10300,79 @@ static int passoVez(int grupo) {
   if (espalha_aberta(&passos) && !passosPodemEsperar()) espalha_fechar(&passos);
   return espalha_vez(&passos, grupo);
 }
+#if defined(NV_PLAYER_DEBUG) && (defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE))
+// PLAYER LOCAL: NUVIO_TESTE_VIDEO=<arquivo> abre direto no player, com uma serie de
+// exemplo (artes em NUVIO_TESTE_ARTES), sem conta nem addon. So no build de teste.
+// NUVIO_TESTE_TELA=ajustes|biblioteca|busca|explorar|agenda|perfil: abre a tela direto (capturas).
+static void testeTela(void) {
+  static int feito; const char *q = getenv("NUVIO_TESTE_TELA");
+  static const struct { const char *n; int t; } T[] = { { "ajustes", TELA_AJUSTES }, { "biblioteca", TELA_BIBLIOTECA }, { "busca", TELA_BUSCA }, { "explorar", TELA_EXPLORAR }, { "agenda", TELA_AGENDA }, { "social", TELA_SOCIAL }, { "esportes", TELA_ESPORTES } };
+  if (feito || !q || SDL_GetTicks() < 7000) return;
+  feito = 1;
+  for (size_t i = 0; i < sizeof T / sizeof *T; i++) if (!strcmp(q, T[i].n)) { trocarTela(T[i].t); if (T[i].t == TELA_AJUSTES) ajustes_iniciar(); }
+  if (!strcmp(q, "titulo")) abrirPorIndice(0);
+  if (!strcmp(q, "menu")) menu_abrir();
+  { const CatItem *c = cat_item(0); const char *A = getenv("NUVIO_TESTE_ARTES"); char arte[400]; snprintf(arte, sizeof arte, "%s/s1e04-w300.jpg", A ? A : "");
+    if (c && !strcmp(q, "sono")) { DiarioEntrada e = { 0 }; snprintf(e.id, sizeof e.id, "tt11280740"); e.temporada = 1; e.episodio = 4; e.dormiuSeg = 1834; e.durSeg = 3430; dormiu_perguntar("Severance", arte, arte, &e); ilha_modal_abrir_teste(); }
+    if (!strcmp(q, "minimizado")) { IlhaCartao k = { 0 }; snprintf(k.chave, sizeof k.chave, "teste"); snprintf(k.imdb, sizeof k.imdb, "tt11280740"); k.serie = 1; k.t = 1; k.e = 4; snprintf(k.titulo, sizeof k.titulo, "Severance"); snprintf(k.epNome, sizeof k.epNome, "The You You Are"); snprintf(k.arte, sizeof k.arte, "%s", arte); k.progresso = .33f; k.restanteMin = 38; ilha_cartao_teste(&k); } }
+}
+static void testeLocalPlayer(void) {
+  static int feito;
+  const char *v = getenv("NUVIO_TESTE_VIDEO"), *A = getenv("NUVIO_TESTE_ARTES");
+  static CatItem c; static CatEp e[9];
+  static const char *N[9] = { "Good News About Hell", "Half Loop", "In Perpetuity", "The You You Are", "The Grim Barbarity of Optics and Design", "Hide and Seek", "Defiant Jazz", "What's for Dinner?", "The We We Are" };
+  static const char *P[5][3] = { { "Adam Scott", "Mark", "adam-scott" }, { "Britt Lower", "Helly", "britt-lower" }, { "John Turturro", "Irving", "john-turturro" }, { "Zach Cherry", "Dylan", "zach-cherry" }, { "Patricia Arquette", "Cobel", "patricia-arquette" } };
+  static Uint32 fora;
+  if (!v || !A || SDL_GetTicks() < 3500) return;
+  if (player_aberto()) {
+    static int audio;   // captura: a folha de Audio nao tem botao proprio no OSD novo
+    fora = 0;
+    { static int sala; const char *q = getenv("NUVIO_TESTE_SALA"); if (q && q[0] && !sala && SDL_GetTicks() > 9000) { sala = 1; if (atoi(q) >= 0) juntos_teste_sala(atoi(q)); } }
+    if (!audio && getenv("NUVIO_TESTE_AUDIO") && SDL_GetTicks() > 15000) { audio = 1; faixas_abrir_em(0); }
+    { static int ed; const char *q = getenv("NUVIO_TESTE_AUDIO"); if (!ed && q && atoi(q) >= 2 && SDL_GetTicks() > 21000) { ed = 1; faixas_teste_lista(atoi(q)); } }
+    if (!audio && getenv("NUVIO_TESTE_NOTA") && SDL_GetTicks() > 24000) { audio = 1; reacao_player_avaliar(cat_item(player_indice()), 1, 4, SDL_GetTicks()); }
+    return;
+  }
+  if (!fora) fora = SDL_GetTicks();
+  if (feito && SDL_GetTicks() - fora < 1500) return;   // saiu do player: volta sozinho
+  feito = 1; fora = 0;
+  snprintf(c.tipo, sizeof c.tipo, "series"); snprintf(c.titulo, sizeof c.titulo, "Severance"); snprintf(c.imdb, sizeof c.imdb, "tt11280740");
+  snprintf(c.meta, sizeof c.meta, "2022 \xc2\xb7 57 min \xc2\xb7 Drama");
+  snprintf(c.sinopse, sizeof c.sinopse, "Mark descobre mais sobre Petey. A rebeldia de Helly cresce, e uma sess\xc3\xa3o de bem-estar abala Irving.");
+  snprintf(c.backdrop, sizeof c.backdrop, "%s/severance-hero.jpg", A); snprintf(c.logo, sizeof c.logo, "%s/severance-logo.png", A);
+  snprintf(c.nomeEpisodio, sizeof c.nomeEpisodio, "%s", N[3]); c.temporada = 1; c.episodio = 4;
+  for (int i = 0; i < 5; i++) { snprintf(c.elenco[i].nome, 64, "%s", P[i][0]); snprintf(c.elenco[i].papel, 64, "%s", P[i][1]); { static const long T[5] = { 36801, 1016168, 1241, 1470777, 4687 }; c.elenco[i].tmdb = T[i]; } snprintf(c.elenco[i].foto, 512, "%s/elenco-%s.jpg", A, P[i][2]); }
+  c.nElenco = 5;
+  cat_definir(&c, 1);
+  for (int i = 0; i < 9; i++) { e[i].temporada = 1; e[i].episodio = i + 1; snprintf(e[i].nome, sizeof e[i].nome, "%s", N[i]); snprintf(e[i].thumb, sizeof e[i].thumb, "%s/s1e0%d-w300.jpg", A, i + 1); e[i].notaImdb = 80 + i; e[i].nota = 78 + i; }
+  cat_definir_episodios(0, e, 9);
+  player_abrir(0, v);
+  player_definir_episodio(1, 4);
+  { static Stream f[6];   // fontes de exemplo: todas apontam para o mesmo video
+    static const struct { const char *r, *p; int alt, dv, at; long mb; } X[6] = {
+      { "Severance.S01E04.2160p.ATVP.WEB-DL.DV.HDR10.DDP5.1.Atmos", "Torrentio", 2160, 1, 1, 18842 },
+      { "Severance.S01E04.2160p.BluRay.REMUX.HDR10.TrueHD.7.1.Atmos", "Comet", 2160, 0, 1, 55400 },
+      { "Severance.S01E04.2160p.WEB-DL.HDR10.DDP5.1.HEVC", "Torrentio", 2160, 0, 0, 15260 },
+      { "Severance.S01E04.1080p.BluRay.REMUX.DTS-HD.MA.5.1", "Comet", 1080, 0, 0, 11470 },
+      { "Severance.S01E04.1080p.ATVP.WEB-DL.DDP5.1.H.264", "Torrentio", 1080, 0, 0, 4710 },
+      { "Severance.S01E04.720p.WEB.x265.AAC", "Comet", 720, 0, 0, 840 } };
+    memset(f, 0, sizeof f);
+    for (int i = 0; i < 6; i++) {
+      snprintf(f[i].rotulo, sizeof f[i].rotulo, "%s", X[i].r); snprintf(f[i].provedor, sizeof f[i].provedor, "%s", X[i].p);
+      snprintf(f[i].descricao, sizeof f[i].descricao, "\xf0\x9f\x8e\xac Severance S01E04 \xc2\xb7 The You You Are\n\xf0\x9f\x8e\xa5 %s \xc2\xb7 43 Mbps\n\xf0\x9f\x94\x8a DD+ 5.1 \xc2\xb7 English\n\xf0\x9f\x92\xbe %.1f GB \xc2\xb7 %s", X[i].r + 17, X[i].mb / 1024.0, X[i].p);
+      snprintf(f[i].url, sizeof f[i].url, i && getenv("NUVIO_TESTE_AUDIO") ? "%s?%d" : "%s", v, i); snprintf(f[i].audioIdiomas, sizeof f[i].audioIdiomas, "en");
+      f[i].altura = X[i].alt; f[i].dolbyVision = X[i].dv; f[i].dolbyAtmos = X[i].at; f[i].tamanhoMB = X[i].mb; f[i].badges = badges_detectar(X[i].r);
+      f[i].emCache = i == 0 || i == 4; f[i].mp4 = i == 0 || i == 5;   // para ver os filtros escondendo parte da lista
+    }
+    stream_definir_alvo("tt11280740:1:4"); stream_definir_lista(f, getenv("NUVIO_TESTE_P2P") ? 0 : 6); stream_definir_atual(0); }
+  trocarTela(TELA_PLAYER);
+}
+#endif
 
 void app_atualizar(float dt, Uint32 agora) {
+#if defined(NV_PLAYER_DEBUG) && (defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE))
+  testeLocalPlayer(); testeTela();
+#endif
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   Uint32 marcaUi = SDL_GetTicks();
 #endif
@@ -13110,6 +13185,12 @@ void app_atualizar(float dt, Uint32 agora) {
         abrirProximoEpisodio(t,e,1);
     }
   }
+  { long id; const char *no, *fo;   // "Abrir perfil completo", de Neste episodio
+    if (player_pediu_pessoa(&id, &no, &fo)) {
+      SpotPedido sp; memset(&sp, 0, sizeof sp);
+      sp.indice = player_indice(); sp.tmdb = id; snprintf(sp.nome, sizeof sp.nome, "%s", no); snprintf(sp.arte, sizeof sp.arte, "%s", fo);
+      player_encerrar(); abrirPessoa(&sp);
+    } }
   { int i = posplay_pediu_titulo();
     if (i >= 0) {
       const CatItem *ci = cat_item(i);
@@ -13641,6 +13722,8 @@ static void desenharTelas(Uint32 agora) {
   // UI EM HDR (esmaecer.h): branco a 80% e veus mais densos com o video em
   // HDR/DV, legenda e tela do DV inclusive. Volta a 1 depois da tela do DV.
   if (player_visivel()) gfx_hdr_ui = player_ui_hdr();
+  { int foraDoPlayer = ajustes_player_foco;
+  ajustes_player_foco = player_visivel() && layout_tv_ativo() ? 1 + ajustes_foco_estilo() : 0;
   CAMADA_SE(player_visivel());
   if (!juntosui_cobre_tela()) player_desenhar(agora);
   mnDesenhar(agora);
@@ -13673,6 +13756,8 @@ static void desenharTelas(Uint32 agora) {
 #endif
     central_desenhar(agora);
     if (!registro_aberto() && addonguia_aberto()) { ponteiro_camada(); addonguia_desenhar(); }
+    playinfo_ilha(agora);
+    if (!registro_aberto()) recenviar_ilha();
     if (conquistas_aviso_aberto() && !celebracaoCoberta())
       plrilha_ceder_relogio();
     plrilha_desenhar(agora);
@@ -13685,6 +13770,7 @@ static void desenharTelas(Uint32 agora) {
   // filme. Sem o brilho do OSD (e tela, nao controle).
   if (player_aberto()) dvtela_desenhar(agora);
   gfx_hdr_ui = 1.0f;
+  ajustes_player_foco = foraDoPlayer; }
 }
 
 // ONDE O RELOGIO DA ILHA CABE (ilha.h). Em toda tela de menu (Home, Explorar,
@@ -13829,6 +13915,9 @@ void app_desenhar(Uint32 agora) {
     gfx_sem_recorte(); ponteiro_camada(); calibra_desenhar();
     return;
   }
+  // O estilo do foco vale no app inteiro, na TV. A TV ao vivo segue com o foco dela.
+  gfx_foco_area_limpar();
+  ajustes_player_foco = layout_tv_ativo() && tela != TELA_GUIA && !guia_overlay_aberta() && !player_id_canal()[0] ? 1 + ajustes_foco_estilo() : 0;
   if (aioui_opaco() && !registro_aberto() && !player_aberto()) {
     // Opaque dashboard: avoid rendering Settings, title and sources underneath.
     gfx_sem_recorte(); ponteiro_camada(); aioui_desenhar(agora); celb_desenhar(); pecatv_desenhar();

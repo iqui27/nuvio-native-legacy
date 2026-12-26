@@ -56,6 +56,15 @@ char *perdi_trecho(const LegendaCue *v, int n, double posSeg, int atrasoMs,
 // tag da interface (pt-BR, en...). malloc; o chamador libera.
 char *perdi_pedido(const char *titulo, const char *episodio, double posSeg,
                    const char *idioma, const char *trecho);
+// O mesmo pedido, mas em momentos: "[0:02:15] Titulo | frase", para a folha da TV, que
+// leva a cada um deles. perdi_momentos le a resposta ja limpa por perdi_resposta.
+char *perdi_pedido_momentos(const char *titulo, const char *episodio, double posSeg,
+                            const char *idioma, const char *trecho);
+#define PERDI_MOMENTOS_MAX 5
+typedef struct { int seg; char nome[72], frase[220]; } PerdiMomento;
+// Em ordem de tempo; o que passa de `posSeg` fica de fora (seria spoiler). 0 = a resposta
+// veio em texto corrido e e mostrada como texto.
+int perdi_momentos(const char *txt, double posSeg, PerdiMomento *v, int max);
 
 // Le a resposta. PERDI_OK poe o resumo limpo (sem markdown) em dst.
 PerdiResultado perdi_resposta(int http, const char *corpo, char *dst, size_t tam);

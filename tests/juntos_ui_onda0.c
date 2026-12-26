@@ -233,6 +233,7 @@ void ilha_corpo(float w, float h, IlhaCorpo fn, void *u) {
 static PlrIlhaPedido pedPlr = {0};
 static int hasPedPlr = 0;
 void plrilha_pedir(const PlrIlhaPedido *p) { pedPlr = *p; hasPedPlr = 1; }
+void plrilha_sala(float w, PlrIlhaSala fn) { if (fn) fn(1380, 63, w, 1); }
 void plrilha_esconder(void) {}
 int plrilha_direita(void) { return 1; }
 int plrilha_rect(GfxRect *r) {

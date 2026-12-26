@@ -59,6 +59,15 @@ static void saveAttributes(void) {
     getAttributePointer(i,GL_VERTEX_ATTRIB_ARRAY_POINTER,&a->pointer);
   }
 }
+// O mpv espera o OpenGL no estado inicial. Os ponteiros de vertice do app ligados
+// (e o alinhamento de pixel dele) faziam a imagem sair preta em parte das aberturas.
+static void mpvEstadoLimpo(void) {
+  bindBuffer(GL_ARRAY_BUFFER, 0); bindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  for (int i=0; i<16; ++i) disableAttribute(i);
+  useProgram(0);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 4); glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+  glPixelStorei(GL_UNPACK_SKIP_ROWS, 0); glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+}
 static void restoreAttributes(void) {
   for (int i=0; i<16; ++i) {
     Attribute *a=&attributes[i];
@@ -183,13 +192,22 @@ int video_iniciar(void) {
   if (!player) return check(MPV_ERROR_NOMEM);
   mpv_set_option_string(player, "config", "no");
   mpv_set_option_string(player, "vo", "libmpv");
-  mpv_set_option_string(player, "hwdec", "auto-safe");
+#ifdef NV_LINUX_DESKTOP
+  mpv_set_option_string(player, "hwdec", "no");   // janela local no WSL: o interop da GPU as vezes entrega quadro preto
+#else
+  mpv_set_option_string(player, "hwdec", getenv("NUVIO_HWDEC") ? getenv("NUVIO_HWDEC") : "auto-safe");
+#endif
+  if (getenv("NUVIO_SEM_SOM")) mpv_set_option_string(player, "ao", "null");   // o PulseAudio do WSL pode segurar a abertura por 15 s
+  if (getenv("NUVIO_MPV_LOG")) mpv_set_option_string(player, "log-file", getenv("NUVIO_MPV_LOG"));
+  mpv_set_option_string(player, "gpu-dumb-mode", "yes");
   mpv_set_option_string(player, "idle", "yes");
   mpv_set_option_string(player, "terminal", "no");
   mpv_set_option_string(player, "input-default-bindings", "no");
   mpv_set_option_string(player, "sub-auto", "no");
   mpv_set_option_string(player, "keepaspect", "no");
   mpv_set_option_string(player, "cache", "yes");
+  mpv_set_option_string(player, "cache-pause-initial", "yes");   // nao comeca para travar logo em seguida
+  mpv_set_option_string(player, "cache-pause-wait", "3");
   mpv_set_option_string(player, "demuxer-max-bytes", "64MiB");
   // Test-only audio sink; production always uses mpv's native device selection.
 #ifdef NV_MPV_TEST
@@ -334,6 +352,7 @@ int video_desktop_render(int drawableW, int drawableH) {
       {MPV_RENDER_PARAM_INVALID, NULL}};
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    mpvEstadoLimpo();
     mpv_render_context_update(renderer);
     ok = check(mpv_render_context_render(renderer, params));
   }
@@ -368,6 +387,16 @@ int video_desktop_render(int drawableW, int drawableH) {
   useProgram((GLuint)oldProgram); activeTexture((GLenum)oldActive);
   return ok;
 }
+// A janela sai opaca. O alfa que sobra da interface (e do recorte do video) e lido
+// pelo compositor do Windows, que mistura o fundo e deixa pontos e riscos na imagem.
+void video_desktop_opaca(void) {
+  GLfloat cor[4]; GLboolean m[4], tes = glIsEnabled(GL_SCISSOR_TEST);
+  glGetFloatv(GL_COLOR_CLEAR_VALUE, cor); glGetBooleanv(GL_COLOR_WRITEMASK, m);
+  if (tes) glDisable(GL_SCISSOR_TEST);
+  glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+  glColorMask(m[0], m[1], m[2], m[3]); glClearColor(cor[0], cor[1], cor[2], cor[3]);
+  if (tes) glEnable(GL_SCISSOR_TEST);
+}
 void video_desktop_swap(void) { if (renderer) mpv_render_context_report_swap(renderer); }
 void video_encerrar(void) {
   if (renderer) mpv_render_context_free(renderer);
@@ -380,6 +409,17 @@ void video_encerrar(void) {
   ready = active = 0;
   for (int i=0; i<7; ++i) mpv_free_node_contents(&cached[i]);
   memset(cached,0,sizeof cached);
+}
+// O mpv desenha a legenda no proprio quadro: ela sai enquanto o painel de pausa cobre a tela.
+// Com os controles na tela a legenda sobe, somada a posicao que a pessoa escolheu.
+static int legSobe;
+static void legPosicao(void) { setNumber("sub-pos", 100 - (haveSubtitleStyle ? subtitleStyle.posicao * 3 : 0) - (legSobe ? 32 : 0)); }
+void video_desktop_legenda_sobe(int sobe) {
+  if (legSobe != sobe) { legSobe = sobe; legPosicao(); }
+}
+void video_desktop_legenda(int visivel) {
+  static int era = -1;
+  if (era != visivel) { era = visivel; set("sub-visibility", visivel ? "yes" : "no"); }
 }
 void video_pausar(int p) { set("pause", p ? "yes" : "no"); }
 void video_volume(int pct) { volume = pct < 0 ? 0 : pct > 100 ? 100 : pct; setNumber("volume", volume); }
@@ -412,6 +452,7 @@ int video_pausa_confirmada(void) { return active && ready && paused; }
 int video_pronto(void) { return ready; }
 int video_ativo(void) { return active; }
 int video_falhou(void) { return failed; }
+__attribute__((weak)) int video_tv_dts(void) { return 0; }
 const char *video_erro_texto(void) { return errorText; }
 int video_decoder_anunciou(void) { return width > 0 && height > 0; }
 int video_iniciando(void) { return active && !ready; }
@@ -444,8 +485,7 @@ void video_legenda_estilo(const VideoLegendaEstilo *e) {
   subtitleStyle=*e; haveSubtitleStyle=1;
   setNumber("sub-font-size", 32.0 * (e->tamanho >= 50 && e->tamanho <= 200 ? e->tamanho : 120) / 120.0);
   setNumber("sub-delay", e->atrasoMs / 1000.0);
-  set("sub-color", VIDEO_LEG_CORES[e->cor >= 0 && e->cor < VIDEO_LEG_NCORES ? e->cor : 0]);
-  setNumber("sub-pos", 100 - e->posicao * 3);
+  legPosicao();
   setNumber("sub-border-size", e->borda == 1 ? 2 : 0);
   setNumber("sub-shadow-offset", e->borda == 2 ? 2 : 0);
   set("sub-bold", e->negrito ? "yes" : "no");
@@ -454,10 +494,11 @@ void video_legenda_estilo(const VideoLegendaEstilo *e) {
   snprintf(color,sizeof color,"#%06X",rgb); set("sub-border-color",color);
   int opacity=leg_opacidade_byte(e->opacidade);
   static const unsigned colors[]={0xffffff,0xffff00,0x00ff00,0x0000ff,0xff0000,0};
-  rgb=colors[e->cor>=0 && e->cor<6 ? e->cor : 0];
-  snprintf(color,sizeof color,"#%06X%02X",rgb,opacity); set("sub-color",color);
+  rgb=e->cor>=VIDEO_LEG_COR_LIVRE ? video_leg_cor_rgb(e->cor) : colors[e->cor>=0 && e->cor<6 ? e->cor : 0];
+  snprintf(color,sizeof color,"#%02X%06X",opacity,rgb);   // o mpv le #AARRGGBB
+  set("sub-color",color);
   int background=e->fundo>=1 && e->fundo<=4 ? 255*e->fundo/4 : 0;
-  snprintf(color,sizeof color,"#000000%02X",background); set("sub-back-color",color);
+  snprintf(color,sizeof color,"#%02X000000",background); set("sub-back-color",color);
 }
 void video_definir_cabecalhos(const char *value) { snprintf(headers, sizeof headers, "%s", value ? value : ""); }
 const char *video_cabecalhos(void) { return headers; }
@@ -520,5 +561,4 @@ int video_luna(const char *u,const char *p,void (*cb)(const char *,void *),void 
 int video_luna_app(const char *uri, const char *carga, void (*cb)(const char *, void *), void *ctx) {
   (void)uri; (void)carga; (void)cb; (void)ctx; return 0;
 }
-int video_tv_dts(void) { return 0; }   /* so o webOS pergunta a TV sobre DTS */
 #endif

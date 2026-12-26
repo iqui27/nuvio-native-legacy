@@ -35,6 +35,7 @@ typedef unsigned int GLuint;
 #define NV_VIDEO_AUDIO_ATRASO_STUB_EXTERN
 void ajustes_modo_noite_definir(int nivel);
 #include "../src/faixas.c"
+#include "faixas_tv_stubs.h"
 
 #if defined(NV_WEBOS) || defined(NV_TPK)
 #define TV_AUDIO 1

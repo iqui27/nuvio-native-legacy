@@ -8,7 +8,10 @@
 
 typedef enum { NESTE_NADA = 0, NESTE_CARREGANDO, NESTE_PRONTO, NESTE_VAZIO, NESTE_ERRO } NesteEstado;
 
-typedef struct { int n; struct { char nome[64], personagem[64]; } p[NESTE_MAX]; } NesteElenco;
+typedef struct { char nome[64], personagem[64], foto[128]; long tmdb; } NestePessoa;
+// p = convidados; f = o elenco da temporada, que o mesmo pedido ja traz.
+#define NESTE_FIXO_MAX 12
+typedef struct { int n; NestePessoa p[NESTE_MAX]; int nf; NestePessoa f[NESTE_FIXO_MAX]; } NesteElenco;
 
 // Pede (idempotente) o elenco de imdb T`temp`E`ep`.
 void        neste_pedir(const char *imdb, int temp, int ep);

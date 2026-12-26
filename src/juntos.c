@@ -195,6 +195,19 @@ static char travaImdb[24], travaDonoNome[64];
 static Uint32 entrouEm;   // primeiro "conectado" desta sala (para o feed)
 static int juntoMandado, maxMembros;
 
+#ifdef NV_PLAYER_DEBUG
+// Sala de mentira para as capturas: nada vai para a rede. `estado` = JSE_*.
+static int testeSala;
+void juntos_teste_sala(int estado) {
+  testeSala = 1;
+  static const char *const N[4] = { "Ana", "Bruno", "Rafa", "Lia" }, *const S[4] = { "tocando", "pronto", "carregando", "procurando" };
+  memset(&motor, 0, sizeof motor); temMotor = 1; fase = JF_DENTRO; foraDoPlayer = 0;
+  snprintf(motor.eu, sizeof motor.eu, "nuvio:1"); snprintf(codigo, sizeof codigo, "K7M2QX");
+  motor.temSala = 1; motor.sala.rel.estado = estado; motor.sala.n = 4; motor.sala.espera = 20;
+  for (int i = 0; i < 4; i++) { JsMembro *m = &motor.sala.m[i]; snprintf(m->id, sizeof m->id, "nuvio:%d", i + 1); snprintf(m->nome, sizeof m->nome, "%s", N[i]); snprintf(m->st, sizeof m->st, "%s", S[i]); m->on = 1; m->anf = !i; m->altura = i == 1 ? 1080 : 0; m->pct = i == 2 ? 40 : 0; }
+  if (estado == JSE_ESPERANDO) { motor.sala.nEsperando = 1; snprintf(motor.sala.esperando[0], JSP_ID, "nuvio:3"); motor.sala.m[2].on = 0; }
+}
+#endif
 int juntos_disponivel(void) { return nv_rec_url_ativo() && recomenda_ativo() && recomenda_meu_id()[0]; }
 int juntos_ativo(void) { return fase != JF_OCIOSO; }
 int juntos_no_player(void) { return juntos_ativo() && !foraDoPlayer; }
@@ -1141,6 +1154,9 @@ static void websocket(Uint32 agora) {
 }
 
 void juntos_passo(Uint32 agora) {
+#ifdef NV_PLAYER_DEBUG
+  if (testeSala) return;
+#endif
   if (!nv_rec_url_ativo()) return;
   agoraPasso = agora;
   if (!iniciouEm) iniciouEm = agora ? agora : 1;

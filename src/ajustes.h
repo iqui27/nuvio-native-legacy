@@ -225,6 +225,7 @@ int ajustes_fonte_ordem_addon(void);
 // 0 = DV without fallback, 1 = audio, 2 = video decoder limits; device-local.
 int ajustes_fonte_ocultar(int regra);
 int ajustes_fonte_texto_addon(void);
+int ajustes_fonte_texto_completo(void);
 int ajustes_fonte_texto_logo(void);
 // "Outra fonte se falhar": quantas OUTRAS fontes o automatico tenta quando a
 // escolhida nao abre (0..3; 0 = nenhuma). Nao vale para escolha manual nem
@@ -317,6 +318,12 @@ int  ajustes_vidro(void);
 // "Contorno do vidro": 1 = o fio fino dos cartoes/linhas em repouso aparece.
 int  ajustes_vidro_contorno(void);
 // Accent focus is independent of glass: tinted glass or a solid tinted plate.
+// ESTILO DO FOCO (Fluxo 11): so dois. Vale no player da TV.
+enum { AJ_FOCO_CLARO = 0, AJ_FOCO_DISCRETO };
+int  ajustes_foco_estilo(void);
+void ajustes_foco_estilo_trocar(void);   // salva como nos Ajustes
+// 1 enquanto o player da TV desenha: botao em foco e branco com texto escuro, e nao a cor de destaque.
+extern int ajustes_player_foco;   // 0 = fora do player da TV, 1 = Claro, 2 = Discreto
 int  ajustes_foco_acento(void);
 // Calibracao da interface (calibra.h). `_k` = o fator do nivel; provar(-1,-1) desfaz.
 int   ajustes_luz_fundo(void);
@@ -771,6 +778,9 @@ int   ajustes_legenda_sync_auto(void);       // local, ligada por padrão
 int   ajustes_audio_original(void);
 int   ajustes_audio_normalizar(void);
 int   ajustes_legenda_estilo_ligado(void);
+#ifdef NV_TPK
+void  ajustes_audio_offset_definir(int ms);
+#endif
 int   ajustes_audio_offset_ms(void);        // Converted audio presentation, -500..500 ms; default 0.
 int   ajustes_legenda_sync_audio(void);      // 1 = offer "Por audio" in subtitle AutoSync (F06; local, default off)
 int   ajustes_legenda_sync_audio_movel(void); // 1 = it may sample the film on mobile data (local, default off)

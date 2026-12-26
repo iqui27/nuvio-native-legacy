@@ -124,6 +124,7 @@ int player_engasgos(int *minutos);
 // FAROL (#21): acao do botao primario do cartao de erro delegada ao app
 // (debrid, enviar registro, tentar de novo). Devolve FAROL_A_* ou 0 e zera.
 int player_pediu_farol_acao(void);
+int player_pediu_pessoa(long *tmdb, const char **nome, const char **foto);   // abrir o perfil de alguem do elenco; zera ao ler
 int player_pediu_marcar_cena(void);   // tecla de marcar cena (cenas.h); zera ao ler
 // Troca pelo caminho VOD existente: 1 = OK no aviso, 2 = salto automatico.
 int player_pediu_proxima_fonte(void);
@@ -132,6 +133,7 @@ int player_pediu_proxima_fonte(void);
 // Fontes e addons > Escolha da fonte; o app.c consome com este.
 void player_definir_motivo_inicio(const char *texto);
 int  player_pediu_ajustes_fonte(void);
+void player_pedir_ajustes_fonte(void);   // a folha de Fontes so com P2P: o botao Abrir Ajustes
 // Ha quantos ms o player abriu (o Play); 0 fechado. Para o log do inicio (#202).
 Uint32 player_aberto_ha_ms(void);
 int player_pediu_proximo(int *temporada, int *episodio);
@@ -511,6 +513,7 @@ const VideoLegendaEstilo *player_leg_estilo_padrao(void);
 #define PLR_LEG_FUNDO 16
 #define PLR_LEG_POSICAO 32
 #define PLR_LEG_NEGRITO 64
+int  player_osd_novo(void);   // 1 = o OSD novo da TV esta no ar (Fluxo 11)
 void player_leg_estilo_tocou(int campos);  // PLR_LEG_NADA zera
 int  player_leg_estilo_tocado(int campo);
 // Diretorio de DADOS (nao de arte) onde art/player.txt e gravado. Chamada por

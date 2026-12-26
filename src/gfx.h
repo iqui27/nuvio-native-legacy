@@ -4,6 +4,7 @@
 // que mais custa nesta GPU.
 #ifndef NV_GFX_H
 #define NV_GFX_H
+#include <math.h>
 #include "gl_compat.h"
 extern int gfx_hdr_output; // 0 SDR, 1 PQ, 2 linear scRGB, 3 HLG, 4 linear BT.2020, 5 limited PQ.
 
@@ -754,6 +755,29 @@ void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca);
 extern float gfx_osd_mult;
 // UI em HDR (esmaecer.h): HDR_UI_BRILHO enquanto o video do player esta em
 // HDR/DV, 1 fora. Vale para texto, cor e logos; quem muda restaura.
+// SOBRE O FOCO (0 nao, 1 Claro, 2 Discreto). SOBRE O FOCO CLARO (plrui.h, PLRUI_SOBRE_FOCO): a linha foi desenhada para fundo escuro.
+// Enquanto ligado, tinta clara neutra vira escura, cinza vira escura mais fraca, chapa escura
+// vira um cinza leve e cor viva escurece. No Discreto o cinza vira branco a 82% e a cor clareia. Texto (text.c), icone, marca e chapa; foto nao muda.
+extern int gfx_sobre_claro;
+// O FOCO NO APP INTEIRO (26/12/2026). Pinta a superficie de foco no estilo escolhido (Claro ou
+// Discreto) e guarda a AREA dela: ate o proximo foco, tudo o que for desenhado com o centro ali
+// dentro (texto, icone, chapa) troca de tinta sozinho, e o contorno que viria na borda nao sai.
+// Assim uma tela feita para fundo escuro nao precisa ser reescrita linha a linha. So age com
+// ajustes_player_foco ligado; nas folhas novas do player quem manda e o PLRUI_SOBRE_FOCO.
+void gfx_foco_pintar(GfxRect r, float raio, float f, float a);
+int  gfx_foco_dentro(GfxRect r);   // 0 fora, 1 sobre o Claro, 2 sobre o Discreto
+void gfx_foco_area_limpar(void);
+static inline void gfx_tinta_sobre_claro(int chapa, float *r, float *g, float *b, float *a) {
+  float mx = fmaxf(*r, fmaxf(*g, *b)), mn = fminf(*r, fminf(*g, *b));
+  if (gfx_sobre_claro == 2) {
+    if (mx - mn > 0.12f) { if (mx > 0.45f) { *r += (1 - *r) * 0.48f; *g += (1 - *g) * 0.48f; *b += (1 - *b) * 0.48f; } }
+    else if (!chapa && mx > 0.35f) { if (mx < 0.86f) *a *= 0.82f; *r = *g = *b = 1.0f; }
+    return;
+  }
+  if (mx - mn > 0.12f) { if (mx > 0.45f) { *r *= 0.58f; *g *= 0.58f; *b *= 0.58f; } return; }
+  if (mx > 0.35f) { if (mx < 0.78f) *a *= 0.72f; *r = 0.043f; *g = 0.047f; *b = 0.055f; }
+  else if (chapa && mx > 0.08f) { *r = *g = *b = 0.0f; *a *= 0.09f; }
+}
 extern float gfx_hdr_ui;
 // A mancha GFX_SOMBRA em `s` sem o miolo `furo`, que um painel OPACO pintado em
 // seguida cobre inteiro (mesmo pixel, menos preenchimento). Ver gfx.c.
@@ -989,7 +1013,6 @@ void gfx_vidro_cartao(GfxRect r, float raio, float foco, float a);
 // Returns 0 without drawing when disabled; the caller keeps its legacy gray.
 int gfx_foco_placa(GfxRect r, float raio, float foco, float a);
 // Alpha of the accent tint in that plate (lower for light accents, for text contrast).
-float gfx_foco_placa_alfa(float cr, float cg, float cb);
 // FOCO de botao de acao e item de menu: a pilula vira BRANCA cheia (a mola
 // interpola a opacidade), e o texto passa a escuro em foco >= 0,5 — quem chama
 // escolhe a tinta com gfx_vidro_tinta.

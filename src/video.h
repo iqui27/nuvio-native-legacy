@@ -29,6 +29,7 @@ int  video_iniciar(void);
 int video_desktop_render(int drawableW, int drawableH);
 // Immediately after SDL_GL_SwapWindow(). Destroy video BEFORE deleting GL context.
 void video_desktop_swap(void);
+void video_desktop_opaca(void);   // alfa 1 na janela inteira, depois do video
 #endif
 // O MESMO, para quem se oferece sozinho (o trailer do detalhe): segue o recuo
 // de lsregistro.h e desiste depois de poucas recusas, em vez de chamar
@@ -604,7 +605,35 @@ static inline unsigned video_legenda_borda_rgb(int indice) {
   static const unsigned cores[VIDEO_LEG_NCORES] = {
     0x000000u, 0xffffffu, 0xffde30u, 0x40e070u, 0x4e9cffu, 0xff5050u
   };
+  if (indice >= 0x1000000) return (unsigned)indice & 0xFFFFFFu;   // VIDEO_LEG_COR_LIVRE
   return cores[indice >= 0 && indice < VIDEO_LEG_NCORES ? indice : 0];
+}
+// COR LIVRE (grade de 72 tons, 25/12/2026): `cor` e `corBorda` guardam o indice de
+// sempre (0..5) ou VIDEO_LEG_COR_LIVRE | 0xRRGGBB. Quem ja tinha cor continua com ela.
+#define VIDEO_LEG_COR_LIVRE (1 << 24)
+static inline int video_leg_cor_ok(int c) {
+  return (c >= 0 && c < VIDEO_LEG_NCORES) || (c >= VIDEO_LEG_COR_LIVRE && c <= (VIDEO_LEG_COR_LIVRE | 0xFFFFFF));
+}
+static inline unsigned video_leg_cor_rgb(int c) {
+  static const unsigned char cores[VIDEO_LEG_NCORES][3] = {
+    {255,255,255},{255,222,48},{64,224,112},{78,156,255},{255,80,80},{18,18,18}};
+  if (c >= VIDEO_LEG_COR_LIVRE) return (unsigned)c & 0xFFFFFFu;
+  if (c < 0 || c >= VIDEO_LEG_NCORES) c = 0;
+  return (unsigned)cores[c][0] << 16 | (unsigned)cores[c][1] << 8 | cores[c][2];
+}
+static inline int video_leg_cor_dist(unsigned a, unsigned b) {
+  int r = (int)((a >> 16) & 255) - (int)((b >> 16) & 255), g = (int)((a >> 8) & 255) - (int)((b >> 8) & 255), z = (int)(a & 255) - (int)(b & 255);
+  return 2 * r * r + 4 * g * g + 3 * z * z;
+}
+// O indice pronto mais proximo: o player nativo e a lista dos Ajustes so conhecem as 6.
+static inline int video_leg_cor_indice(int c, int borda) {
+  int i, m = 0, d = 1 << 30;
+  if (c < VIDEO_LEG_COR_LIVRE) return c >= 0 && c < VIDEO_LEG_NCORES ? c : 0;
+  for (i = 0; i < VIDEO_LEG_NCORES; i++) {
+    int k = video_leg_cor_dist(borda ? video_legenda_borda_rgb(i) : video_leg_cor_rgb(i), (unsigned)c & 0xFFFFFFu);
+    if (k < d) { d = k; m = i; }
+  }
+  return m;
 }
 // Nomes que o uMS aceita em charColor. Expostos porque a folha desenha os
 // rotulos e precisa da mesma ordem.

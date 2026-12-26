@@ -1343,6 +1343,10 @@ int main(int argc, char **argv) {
 #endif
   NV_ETAPA("SDL_Init");
   arranque_etapa("SDL_Init");
+#ifdef _WIN32
+  // Sem isto o Windows desenha a janela em 96 dpi e a amplia: 4K a 150% saia borrado.
+  SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+#endif
   if (SDL_Init(SDL_INIT_VIDEO) != 0) { printf("SDL_Init: %s\n", SDL_GetError()); return 1; }
 #ifdef NV_DESKTOP_RELEASE
   SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);
@@ -1356,7 +1360,7 @@ int main(int argc, char **argv) {
   // Antes de qualquer fio: ver nv_blindar_formatos em sdlcompat.h (issue #65).
   nv_blindar_formatos();
 
-#if (defined(__APPLE__) && !defined(NV_IOS)) || defined(_WIN32)
+#if (defined(__APPLE__) && !defined(NV_IOS)) || defined(_WIN32) || (defined(NV_LINUX_DESKTOP) && defined(NV_DESKTOP_MPV))
   // Perfil de compatibilidade: e o unico do macOS que ainda aceita GLSL 1.20 e
   // as funcoes fixas que o GLES2 tem como core.
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
@@ -1560,6 +1564,10 @@ int main(int argc, char **argv) {
     SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 2);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
   }
+#endif
+#if defined(_WIN32) && !defined(NV_DESKTOP_UI)
+  // Tela de TV no PC: tela cheia na resolucao do monitor. NUVIO_JANELA=1 abre em janela.
+  if (getenv("NUVIO_JANELA")) flags |= SDL_WINDOW_RESIZABLE; else flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 #endif
 #ifdef NV_DESKTOP_UI
   pedeW = NV_DESKTOP_WINDOW_W; pedeH = NV_DESKTOP_WINDOW_H;
@@ -2760,6 +2768,7 @@ int main(int argc, char **argv) {
     gpun_quadro_fim();
 #ifdef NV_DESKTOP_MPV
     video_desktop_render(dw, dh);
+    video_desktop_opaca();
 #endif
     fDes = NV_DT(t0);
     fGfxMs = gfx_ms_rect; fTexMs = tex_ms_busca;

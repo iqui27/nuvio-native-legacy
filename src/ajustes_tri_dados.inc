@@ -603,7 +603,7 @@ static const struct { short op; unsigned char pg; const char *ic; } PG_OP[] = {
   { AJ_COR_LOGO, 65, "aj_palette" },
   { AJ_VIDRO, 65, "aj_palette" },
   { AJ_VIDRO_CONTORNO, 65, "aj_palette" },
-  { AJ_FOCO_ACENTO, 65, "aj_palette" },
+  { AJ_FOCO_ESTILO, 65, "aj_palette" },
   { AJ_SUAVIZAR_DEGRADES, 65, "aj_sliders-horizontal" },
   { AJ_VIDRO_OPAC, 66, "aj_palette" },
   { AJ_VIDRO_FOSCO, 66, "aj_palette" },

@@ -169,7 +169,46 @@ float marca_formato(FormatoMarca f, float x, float y, float altura,
     txt_desenhar_alpha(l, x, y + (altura - (float)l.h) * 0.5f, a);
     return (float)l.w; }
 }
+static const struct { const char *id; float w; } LINHA_W[] = {
+#include "marcas_formato.inc"
+};
+static char dirMarcas[600];
+#define LINHA_ALT 72.0f   // altura da imagem
+#define LINHA_CAP 34.0f   // altura das maiusculas dentro dela, centradas
+float marca_linha_largura(FormatoMarca f, float cap) {
+  if ((int)f < 0 || f >= FMT_N) return 0.0f;
+  for (size_t i = 0; i < sizeof LINHA_W / sizeof *LINHA_W; i++)
+    if (!strcmp(LINHA_W[i].id, FORMATOS[f].id)) return LINHA_W[i].w * cap / LINHA_CAP;
+  return 0.0f;
+}
+static float marcaLinha(FormatoMarca f, float x, float yc, float cap, float r, float g, float b, float a, int sombra) {
+  float w = marca_linha_largura(f, cap), h = LINHA_ALT * cap / LINHA_CAP;
+  char p[700];
+  GLuint t;
+  if (w <= 0.0f || a < 0.004f) return w;
+  snprintf(p, sizeof p, "%s/marcas/formato/%s.png", dirMarcas, FORMATOS[f].id);
+  t = tex_obter_larg(p, w * 2.0f);
+  if (!t) return w;
+  x = floorf(x + 0.5f);
+  { float y = floorf(yc - h * 0.5f + 0.5f);
+    if (sombra) gfx_rect((GfxRect){ x, y + 1.5f, w, h }, t, GFX_MARCA, 0, 0, 0, 0, 0, 0, 0, a * 0.45f);
+    gfx_rect((GfxRect){ x, y, w, h }, t, GFX_MARCA, 0, 0, 0, 0, r, g, b, a); }
+  return w;
+}
+float marca_linha(FormatoMarca f, float x, float yc, float cap, float a) {
+  return marcaLinha(f, x, yc, cap, 0.953f, 0.949f, 0.937f, a, 1);
+}
+float marca_linha_tinta(FormatoMarca f, float x, float yc, float cap, float tinta, float a) {
+  return marcaLinha(f, x, yc, cap, tinta, tinta, tinta, a, 0);
+}
+int marca_som(const char *c) {
+  static const struct { const char *n; int m; } T[] = { { "E-AC-3", FMT_DDP }, { "AC-3", FMT_DD }, { "TrueHD", FMT_TRUEHD },
+    { "DTS-HD MA", FMT_DTSHD }, { "DTS-HD", FMT_DTSHD }, { "DTS:X", FMT_DTSX }, { "DTS", FMT_DTS } };
+  for (size_t i = 0; c && i < sizeof T / sizeof *T; i++) if (!strcmp(c, T[i].n)) return T[i].m;
+  return -1;
+}
 void badges_carregar(const char *dir) {
+  snprintf(dirMarcas, sizeof dirMarcas, "%s", dir);
   char path[700];snprintf(path,sizeof path,"%s/badges/index.json",dir);FILE *f=fopen(path,"rb");if(!f)return;
   char body[24000];size_t n=fread(body,1,sizeof body-1,f);body[n]=0;fclose(f);
   for(const char *p=js_array(body,NULL,"badges");p;p=js_prox(js_fim(p))){char id[48],name[64],file[128];const char *e=js_fim(p);

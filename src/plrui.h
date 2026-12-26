@@ -28,6 +28,30 @@ void plrui_cartao(GfxRect r, float raioPx, float a);
 // Superficie de FOCO de uma linha/celula: vidro branco 12%, solido #2B2D34
 // (com o filete claro de cima e a sombra do mockup).
 void plrui_linha_foco(GfxRect r, float raioPx, float a);
+// Superficie clara de cima para baixo, ja no fator de HDR (gfx_degrade nao passa por ele).
+void plrui_superficie(GfxRect r, float raioPx, float c0, float a0, float c1, float a1);
+// FOCO NA TV, sem contorno (24/12/2026). Claro: branco suave, texto escuro (PLRUI_TINTA_CLARO).
+// Cinza: neutro e opaco, texto claro; nada do item parado aparece por baixo.
+#define PLRUI_TINTA_CLARO 11
+// Amostra de cor: sai com a cor exata, sem o esmaecer das pecas do OSD.
+void plrui_amostra(GfxRect r, float raioPx, unsigned rgb, float a);
+void plrui_foco_claro(GfxRect r, float raioPx, float a);
+void plrui_foco_cinza(GfxRect r, float raioPx, float a);
+// O foco de LISTA no estilo escolhido. Quem usa abre PLRUI_SOBRE_FOCO(sel) antes de montar o
+// texto da linha e chama plrui_foco_lista antes de desenha-la; vale ate o fim do bloco.
+// Claro: a linha acende e tudo o que vem depois troca de tinta.
+// Discreto: nada muda de cor. A linha inteira cresce (texto, icone e foto juntos), o texto fica
+// branco e as outras linhas apagam um pouco.
+void plrui_foco_lista(GfxRect r, float raioPx, float a);
+void plrui_foco_lista_f(GfxRect r, float raioPx, float a, float f);   // com a mola de quem chama
+// O mesmo crescimento para um cartao. f = 0..1; devolve ao normal com gfx_sem_transformar().
+void plrui_cresce(GfxRect r, float f);
+#define PLRUI_APAGADO 0.70f   // as linhas sem foco, no Discreto
+typedef struct { int tinta; float opac; } PlruiSobre;
+PlruiSobre plrui_sobre_ini(int on);
+void plrui_sobre_fim(PlruiSobre *ant);
+#define PLRUI_SOBRE_FOCO(on) PlruiSobre plruiSobre_ __attribute__((cleanup(plrui_sobre_fim), unused)) = plrui_sobre_ini(on)
+int  plrui_tinta_video(void);   // a tinta do botao em foco direto sobre o video: sempre Claro
 // A mesma linha com o aro branco de 2 px das folhas do player.
 void plrui_linha_foco_aro(GfxRect r, float raioPx, float a);
 // FOCO DE BOTAO: pilula cheia no acento com a luz colorida por baixo (o

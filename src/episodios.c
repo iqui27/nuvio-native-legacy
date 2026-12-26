@@ -43,6 +43,10 @@ extern int  diariofontes_ano(const char *meta) NV_PERFIL_OPCIONAL;
 #include "travaui.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
+#include "folhaplr.h"
+#include "player.h"
+#include "tex_cache.h"
+#include "ajustes.h"
 
 // OS EPISODIOS NO PLAYER NASCEM DA ILHA DO RELOGIO (pedido do dono, 03/10),
 // como Audio e Legendas (faixas.c, plrilha.h): a pilula da hora cresce ate a
@@ -1169,6 +1173,7 @@ static void menuEvento(const SDL_Event *ev) {
   if (vmSo && !vmModoTemp) extras_comentarios_ep_cancelar(); // Back cancels pending pages.
 }
 
+static int epTv(void);
 void episodios_evento(const SDL_Event *ev) {
 #ifdef NV_TOUCH_UI
   if (toquerol_navegacao(ev)) { toquerol_limpar(&toqueEp); toquerol_limpar(&toqueEpTemporadas); }
@@ -1257,6 +1262,7 @@ void episodios_evento(const SDL_Event *ev) {
   if (k == SDLK_UP) { if (grupo == 1 && foco > 0) foco--; else grupo--; }
   if (k == SDLK_DOWN) { if (grupo < 1) grupo++; else if (foco < n - 1) foco++; }
   if (grupo < -1) grupo = -1;
+  if (grupo < 0 && epTv()) grupo = 0;   // a folha nova nao tem o disco de fechar
   // ESQUERDA/DIREITA TROCAM DE TEMPORADA TAMBEM COM O FOCO NUM EPISODIO (dono,
   // 03/10): a lista e vertical, entao os lados nao tem outro uso ali. O foco
   // continua na lista (no primeiro episodio da temporada nova); nas pontas
@@ -1387,6 +1393,8 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
   const CatEp *ep = epLinha(i);
   // A linha em foco acende e a anterior apaga, cada uma no seu lugar.
   float selF = foco_vivo(&epTroca, ep ? ep->temporada * 1000 + ep->episodio : -1, aberto && grupo == 1 && i == foco);
+  int sel = selF > 0.5f;
+  PLRUI_SOBRE_FOCO(sel);
   int vid = ajustes_vidro();
   GfxRect row = { lx, y, lw, EP_ROW - 4.0f };
   // A LISTA SOME NA BASE (mask-image do mockup): as linhas que entram no
@@ -1398,7 +1406,7 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
     float b = y + row.h > base ? base : y + row.h;
     if (b > t) ponteiro_alvo(row.x, t, row.w, b - t, ponteiroEpLinha, NULL, i, 0);
   }
-  if (selF > 0.005f) plrui_linha_foco(row, 22.0f, ra * selF);
+  if (selF > 0.005f) plrui_foco_lista_f(row, 22.0f, ra * selF, selF);
   const char *arte = ep->thumb[0] ? ep->thumb : (ci ? ci->backdrop : "");
   GLuint tex = tex_obter_larg(arte, 240);
   // Still que nao existe (nem metahub nem TMDB): o fundo da serie.
@@ -1452,7 +1460,7 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
   { float tx = tr.x + tr.w + 20.0f, w = row.x + row.w - 16.0f - tx, ty = y + 14.0f;
     char num[48], estado[96], dur[32];
     snprintf(num, sizeof num, i18n("Episódio %d"), ep->episodio);
-    plrui_kicker(num, tx, ty, 243, 242, 239, ra * 0.42f);
+    plrui_kicker(num, tx, ty, 243, 242, 239, ra * (gfx_sobre_claro ? 0.74f : 0.42f));
     ty += 22.0f;
     if (travado) {
       travaui_esperando(travQuem, travN, estado, sizeof estado);
@@ -1470,11 +1478,11 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
       } else {
         if (visto == 1) snprintf(estado, sizeof estado, "%s%s%s", i18n("Assistido"), dur[0] ? " \xc2\xb7 " : "", dur);
         else snprintf(estado, sizeof estado, "%s%s%s", ep->data, ep->data[0] && dur[0] ? " \xc2\xb7 " : "", dur);
-        txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_APOIO, estado, 243, 242, 239, 128, w), tx, ty, ra);
+        txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_APOIO, estado, 243, 242, 239, gfx_sobre_claro ? 200 : 128, w), tx, ty, ra);
       }
       ty += 20.0f + 8.0f;
       if (selF > 0.02f && ep->sinopse[0])
-        sinopse_bloco_corta(TXT_ILHA_APOIO, ep->sinopse, 243, 242, 239, tx, ty, w, 23.0f, ra * 0.5f * selF, 2);
+        sinopse_bloco_corta(TXT_ILHA_APOIO, ep->sinopse, 243, 242, 239, tx, ty, w, 23.0f, ra * (gfx_sobre_claro ? 0.78f : 0.5f) * selF, 2);
     }
   }
 }
@@ -1636,6 +1644,8 @@ static void corpoIlha(GfxRect c, float a, void *u) {
   if (!vmSo) menuDesenhar(ilha, a);
 }
 
+#include "episodios_tv.inc"
+
 static void episodios_desenharCorpo_(void);
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 void episodios_desenhar(void) {
@@ -1654,6 +1664,11 @@ static void episodios_desenharCorpo_(void) {
     p.w = EP_W;
     p.h = alturaCorpo();
     p.corpo = corpoIlha;
+    if (epTv()) {
+      static char tit[200]; const CatItem *ci = cat_item(titulo);
+      snprintf(tit, sizeof tit, "%s%s%s", i18n("Episódios"), ci && ci->titulo[0] ? "  \xc2\xb7  " : "", ci ? ci->titulo : "");
+      p.w = EPT_W; p.h = epTvAltura(); p.corpo = epTvCorpo; p.direita = tit; p.cabFontes = 1; p.semFim = 1;
+    }
     p.modal = vmAberto && !vmSo;
     plrilha_pedir(&p); }
 }

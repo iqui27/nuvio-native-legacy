@@ -11,6 +11,7 @@
 #include "botoes.h"
 #include "corviva.h"
 #include "gfx.h"
+#include "modal21.h"
 #include "idioma.h"
 #include "layout.h"
 #include "nv_tokens.h"

@@ -1,3 +1,6 @@
+#include "folhaplr.h"
+#include "plrilha.h"
+#include "player.h"
 #include "arteurl.h"
 // Ver reacao.h.
 #include "reacao.h"
@@ -344,6 +347,7 @@ static void fecharP5c(void) {
   c.p5cSalvoAte = 0;
 }
 
+static void rtvZerar(void);
 static void abrir(const char *imdb, const char *midia, const char *titulo,
                   const char *poster, int detalhe, Uint32 agora) {
   memset(&c, 0, sizeof c);
@@ -363,6 +367,7 @@ static void abrir(const char *imdb, const char *midia, const char *titulo,
   c.envia = atividade_envia();
   c.desde = agora;
   c.cx = -1.0f;
+  rtvZerar();
 }
 
 // A RESPOSTA A QUEM MANDOU e direta (POST /v1/rec/resposta, recresp.h): ela
@@ -552,6 +557,20 @@ static void responder(const char *imdb, int v, int nota) {
   fflush(stdout);
 }
 
+int reacao_player_aberta(void) { return c.aberto && !c.modoDetalhe; }
+
+// Cima no cartao de creditos: a avaliacao pertence ao episodio em reproducao.
+void reacao_player_avaliar(const CatItem *ci, int t, int e, Uint32 agora) {
+  char id[24], alvo[40];
+  if (!ci || t < 0 || e <= 0 || c.aberto) return;
+  atividade_id_puro(id, sizeof id, ci->imdb);
+  if (strncmp(id, "tt", 2)) return;
+  snprintf(alvo, sizeof alvo, "%s:%d:%d", id, t, e);
+  snprintf(oferecido, sizeof oferecido, "%s", id);
+  ultimoAgora = agora;
+  abrir(alvo, "series", ci->titulo, ci->poster, 0, agora);
+}
+
 void reacao_player_atualizar(float dt, Uint32 agora, const CatItem *ci, int ehSerie,
                              double pos, double dur, double cred, int temProximo,
                              int proxOutraTemporada) {
@@ -641,6 +660,8 @@ static void escolherMensagem(void) {
   } else { recresp_pular(c.rec); c.aberto = 0; }
 }
 
+static int rtvLigada(void);
+static int rtvTecla(SDL_Keycode k, int ok);
 int reacao_evento(const SDL_Event *e, int controlesVisiveis) {
   SDL_Keycode k;
   // O TECLADO DO PASSO 2 E DONO DE TODA TECLA, com ou sem a barra do player.
@@ -738,6 +759,7 @@ int reacao_evento(const SDL_Event *e, int controlesVisiveis) {
     c.aberto = 0;               // pula; a pendencia fica
     return 1;
   }
+  if (rtvLigada() && rtvTecla(k, k == SDLK_RETURN || k == SDLK_KP_ENTER)) return 1;
   if (c.passo == 2) {
     c.desde = ultimoAgora;
     if (!strchr(c.alvo, ':')) {
@@ -1039,6 +1061,10 @@ static void ilhaNotaDesenhar(float baseY, float a) {
   h = c.alt;
   modal21_troca(c.cenaMs, &sai, &entra);
   float x = NV_TELA_W - 48 - w, y = baseY - h + cartaoDy(a);
+  if (!c.modoDetalhe && !c.modoPainel && ep) {   // na TV nasce no alto, como as outras folhas
+    y = 31 - (1 - a) * 12;
+    if (c.aberto) ponteiro_camada();
+  }
   float tx = x + 34, ty = y + 30, ar, ag, ab;
   corNota(&ar, &ag, &ab);
   if (c.modoPainel) {
@@ -1318,10 +1344,12 @@ static void p5cDesenharCorpo(GfxRect corpo, float a, void *u) {
       ponteiro_alvo(btn.x, btn.y, btn.w, btn.h, ponteiroP5cItem, NULL, 4, 0); }
 }
 
+#include "reacao_tv.inc"
 static void reacao_desenharCorpo_(Uint32 agora, float baseY);
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 void reacao_desenhar(Uint32 agora, float baseY) {
-  { ESCALA_INI();
+  if (rtvLigada()) rtvPedir();
+  else { ESCALA_INI();
     reacao_desenharCorpo_(agora, baseY);
     ESCALA_FIM(); }
   // O teclado do passo 2 por cima do cartao (ele cuida da propria escala).

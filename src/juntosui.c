@@ -46,6 +46,8 @@ extern __attribute__((weak)) int travaui_abrir_espera(int idxCat, int t, int e);
 extern __attribute__((weak)) int player_opcoes_aberta(void);
 #else
 #include "travaui.h"
+void app_cena_congelar(void);
+int  player_opcoes_aberta(void);
 #endif
 #include <math.h>
 #include <stdio.h>
@@ -1879,4 +1881,13 @@ void juntosui_desenhar(Uint32 agora) {
     gfx_opacidade_grupo = grupo;
     gfx_escala_sair(esc);
   }
+}
+
+// Quem esta segurando a sala agora (Opcoes do player: "Comecar sem ..."). NULL = ninguem.
+const char *juntosui_segurando(void) {
+  static char nome[64];
+  uint64_t falta = 0;
+  char id[JSP_ID];
+  if (!juntos_no_player() || !juntos_n05_estado(nv_ticks64(), &falta, id, sizeof id, nome, sizeof nome)) return NULL;
+  return nome[0] ? nome : "?";
 }

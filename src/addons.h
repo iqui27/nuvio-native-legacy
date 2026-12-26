@@ -302,6 +302,9 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
 //
 // Sem titulo carregado nao faz nada.
 void addons_legendas_reiniciar(void);
+// Consulta ou repete a busca atual sem retirar resultados ja selecionados.
+// 0 = sem alvo, 1 = disponivel, 2 = em andamento.
+int addons_legendas_busca_manual(int pedir);
 
 int  addons_n_legendas(void);
 // 1 quando a busca do titulo pedido TERMINOU (a lista nao cresce mais). 0

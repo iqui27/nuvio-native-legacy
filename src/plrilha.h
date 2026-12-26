@@ -53,6 +53,7 @@ typedef struct {
   float insetEsq;           // recuo esquerdo do cabecalho do corpo (o titulo); 0 = 28
   int semSombra;            // 1 = material sem a sombra caida (Fontes)
   int tituloLeve;           // 1 = titulo delicado (PLR_TIT_*): Medium um degrau abaixo, cinza polido
+  int cabFontes;            // F11: title at left, clock and profile at right
   float topoPersonalizado;  // topo da folha em px, 0 usa o padrao
   int semDivisor;           // corpo com separadores proprios
   int tituloP5c;            // pergunta de saida com avaliacao

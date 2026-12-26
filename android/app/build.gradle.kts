@@ -11,6 +11,7 @@ plugins {
 
 // Tudo que vem de fora do projeto entra por propriedade (-P) que o
 // tools/android.sh passa; os padroes servem para abrir no Android Studio.
+val playerTeste = (findProperty("nuvio.playerTeste") as String?) == "1"
 val lite = (findProperty("nuvio.apkLite") as String?) == "1"
 if (lite) layout.buildDirectory.set(file("build-lite"))
 val raiz = rootProject.projectDir.parentFile                         // raiz do repo
@@ -48,11 +49,13 @@ android {
         targetSdk = 35
         versionCode = vx * 10000 + vy * 100 + vz
         versionName = versao
-        ndk { if (!lite) abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        manifestPlaceholders["rotulo"] = "@string/app_name"
+        ndk { if (!lite) abiFilters += if (playerTeste) listOf("armeabi-v7a") else listOf("arm64-v8a", "armeabi-v7a") }
         externalNativeBuild {
             cmake {
                 arguments += listOf(
                     "-DNV_APK_LITE=${if (lite) "ON" else "OFF"}",
+                    "-DNV_PLAYER_DEBUG=${if (playerTeste) "ON" else "OFF"}",
                     "-DANDROID_STL=c++_static",  // hidapi do SDL (hid.cpp) e C++
                     "-DNUVIO_RAIZ=$raiz",
                     "-DNUVIO_SDL_SRC=$sdlSrc",
@@ -102,8 +105,10 @@ android {
     buildTypes {
         debug {
             // Nunca substituir a instalacao de producao durante diagnosticos.
-            applicationIdSuffix = ".strictdebug"
-            versionNameSuffix = "-strictdebug"
+            // -Pnuvio.playerTeste=1: outro id, para comparar o player novo lado a lado sem tocar em nenhum app instalado.
+            applicationIdSuffix = if (playerTeste) ".playerteste" else ".strictdebug"
+            versionNameSuffix = if (playerTeste) "-playerteste" else "-strictdebug"
+            if (playerTeste) manifestPlaceholders["rotulo"] = "Nuvio Player teste"
         }
         release {
             isMinifyEnabled = false
