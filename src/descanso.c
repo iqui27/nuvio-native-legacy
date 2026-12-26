@@ -17,7 +17,9 @@
 #include "ajustes.h"
 #include "idioma.h"
 #include "app.h"
+#include "sensecard.h"
 #include "sensedesc.h"
+#include "sensepag.h"
 #endif
 
 int descanso_item_serve(int temFundo, int temTitulo, int naLista, int progresso,
@@ -134,8 +136,10 @@ int descanso_indice_em_tela(void) {
   if (itemT < 0.6f || itemT > DESC_ITEM_S - DESC_SAI_S) return -1;
   return atual;
 }
+// Com uma pagina ou um card do Sense aberto por baixo, o pedido ficaria guardado ate ela fechar.
+static int senseOkVale(void) { return app_na_home() && !sensepag_aberta() && !sensecard_aberta(); }
 void descanso_pedir_abrir(void) {
-  if (ativoAnt && sensedesc_ativo()) { if (app_na_home()) sensedesc_ok(); return; }
+  if (ativoAnt && sensedesc_ativo()) { if (senseOkVale()) sensedesc_ok(); return; }
   pedidoAbrir = descanso_indice_em_tela();
 }
 int descanso_tecla(int dir, int desceu) {
@@ -402,7 +406,7 @@ void descanso_desenhar(unsigned agora) {
   // O descanso aparece devagar sobre o preto, nunca de uma vez.
   float a = suave(tempoAtivo / 1.2f);
   if (a <= 0.0f) return;
-  if (sensedesc_ativo()) sensedesc_desenhar(a, app_na_home());
+  if (sensedesc_ativo()) sensedesc_desenhar(a, senseOkVale());
   else if (estiloAt == ESM_ESTILO_VITRINE) desenharVitrine(agora, a);
   else desenharRelogio(agora, a);
 }

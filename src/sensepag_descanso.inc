@@ -178,6 +178,7 @@ static void dsIr(int d) {
 int sensedesc_entrar(unsigned sem) {
   const int pf = perfil(); Ds.ativo = 0; Ds.sem = sem ^ 0x9e3779b9u; Ds.n = 0;
   if (!farolsinal_recomendar() || seguro_perfil_ativo()) return 0;
+  if (NV_TELA_W < 1919 || NV_TELA_H < 1079) return 0;   // a composicao e de TV; celular fica com a vitrine comum
   { const Uint32 t0 = SDL_GetTicks(); dsMontarCenas(pf); printf("[descanso] sense: %d cenas em %u ms, tipos", Ds.n, SDL_GetTicks() - t0); } for (int i = 0; i < Ds.n; i++) printf(" %d", Ds.c[i].tipo); printf("\n"); fflush(stdout);
   if (!Ds.n) return 0;
   Ds.ativo = 1; dsOrdenar(); dsIr(0);
@@ -194,6 +195,8 @@ void sensedesc_tecla(int d) {
 }
 void sensedesc_ok(void) {
   const DsCena *c; int id; if (!Ds.ativo) return;
+  // So vale o que a pessoa esta vendo: no escuro, na abertura e no fecho o OK apenas acorda.
+  if (Ds.ord[Ds.pos] < 0 ? Ds.t < 1.6f || Ds.t < DS_CEU * .9f * Dq.em[Ds.f] + .3f || Ds.t > dsFim() : Ds.t < DS_LUZ - .15f + DS_ABRE * .62f + 3 * .34f + .4f || Ds.t > dsFim() - .5f) return;
   id = Ds.ord[Ds.pos] < 0 ? Ds.cinco[Ds.f] : Ds.ord[Ds.pos]; c = &Ds.c[id];
   pedir(c->t.imdb, c->t.tipo, c->t.nome, c->t.poster, c->T, c->E, c->tocar); P.fechando = 0;
   printf("[descanso] sense ok %s tocar=%d\n", c->t.imdb, c->tocar); fflush(stdout);
