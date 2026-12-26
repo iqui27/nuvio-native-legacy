@@ -84,7 +84,13 @@ int main(int argc,char **argv) {
   { char a0[80],a1[80];CatItem it;snprintf(a0,sizeof a0,"%s",canais[0].id);snprintf(a1,sizeof a1,"%s",canais[1].id);
     assert(!guia_canal_anterior(a0,&it));
     guia_registrar_reproducao(a0);assert(!guia_canal_anterior(a0,&it));
-    guia_registrar_reproducao(a1);
+    guia_confirmar_reproducao(a0);
+    assert(guia_canal_reproducoes(a0)==1);
+    estado = G_PRONTO;
+    assert(guia_zap(a0,1,&it));
+    snprintf(a1,sizeof a1,"%s",it.imdb);
+    guia_confirmar_reproducao(it.imdb);
+    guia_rec_sessao_zerar_interno_();
     assert(guia_canal_anterior(a1,&it)&&!strcmp(it.imdb,a0));
     assert(guia_canal_anterior(a0,&it)&&!strcmp(it.imdb,a1)); }
   contasTeste[0].ativa=0;empacotar();assert(nCanais==2 && nLinhas()==2);contasTeste[0].ativa=1;

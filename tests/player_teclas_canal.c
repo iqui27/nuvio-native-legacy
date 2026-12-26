@@ -54,6 +54,15 @@ int main(void) {
   assert(pedZap == -1 && !visivel);
   zerar(); tecla(SDL_KEYDOWN, SDLK_DOWN, 0); tecla(SDL_KEYDOWN, SDLK_DOWN, 1); passar(500);
   assert(pedZap == 1 && !pedGuia); tecla(SDL_KEYUP, SDLK_DOWN, 0); assert(!pedGuia);
+  // A primeira repeticao pode chegar aos 600 ms, depois do limiar de hold.
+  zerar(); tecla(SDL_KEYDOWN, SDLK_DOWN, 0); passar(500);
+  assert(!pedZap && !pedGuia && !avGesto.feito);
+  tecla(SDL_KEYDOWN, SDLK_DOWN, 1); passar(600);
+  assert(pedZap == 1 && !pedGuia);
+  // Controle sem repeticao e sem KEYUP: fallback apos a janela da primeira repeticao.
+  zerar(); tecla(SDL_KEYDOWN, SDLK_DOWN, 0); passar(AV_GESTO_SEM_KEYUP_MS - 1);
+  assert(!pedZap && !pedGuia);
+  passar(AV_GESTO_SEM_KEYUP_MS); assert(pedGuia && !pedZap);
   // A lone CH+ is immediate, except on a one-connection account: there the first
   // press waits too, so a quick sequence opens only the final channel (issue 205).
   { int off = 0; zerar(); avZap(1);
@@ -66,6 +75,15 @@ int main(void) {
     assert(!aovivo_zap_pronto(&zapEst, zapEst.ultimo + 50u, &off)); avZap(1);
     assert(!aovivo_zap_pronto(&zapEst, zapEst.ultimo + AV_ZAP_MS - 1u, &off));
     assert(aovivo_zap_pronto(&zapEst, zapEst.ultimo + AV_ZAP_MS, &off) && off == 2);
+    xtream_fonte_selecionar(11);
+    xtream_definir_conexoes_modo(2);
+    assert(!xtream_conexoes_limitadas());
+    assert(xtream_canal_limitado("xtream:1"));
+    assert(!xtream_canal_limitado("xtream:@0000000b:1"));
+    zerar(); avZap(1);
+    assert(!aovivo_zap_pronto(&zapEst, zapEst.ultimo + 50u, &off));
+    assert(!xtream_conexoes_limitadas());
+    xtream_fonte_selecionar(0);
     xtream_definir_conexoes_modo(0);
     snprintf(itemCanal.imdb, sizeof itemCanal.imdb, "%s", "m3u:t:1"); }
   // Asking for the last channel replaces a zap app.c has not read yet.

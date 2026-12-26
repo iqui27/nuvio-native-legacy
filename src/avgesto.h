@@ -13,6 +13,7 @@
 #define AV_SEGURA_MS 500u
 #define AV_GESTO_SILENCIO_MS 400u   // KEYUP perdido: sem repeticao por isto, soltou
 #define AV_GESTO_PRIMEIRA_MS 600u   // a primeira repeticao demora mais que as outras
+#define AV_GESTO_SEM_KEYUP_MS (AV_GESTO_PRIMEIRA_MS + AV_GESTO_SILENCIO_MS)
 enum { AV_T_NADA, AV_T_OK, AV_T_CIMA, AV_T_BAIXO };
 enum { AV_G_NADA, AV_G_TOQUE, AV_G_SEGURO };
 typedef struct { int tecla, repetiu, feito; Uint32 desde, ultimo; } AoVivoGesto;
@@ -42,6 +43,10 @@ static inline int aovivo_gesto_soltar(AoVivoGesto *g, int tecla) {
 // Por quadro. `lido` e o instante da ultima leitura de eventos (ver segurar.h).
 static inline int aovivo_gesto_passo(AoVivoGesto *g, Uint32 lido) {
   if (!g->tecla || g->feito || (Sint32)(lido - g->desde) < (Sint32)AV_SEGURA_MS) return AV_G_NADA;
+  // A primeira repeticao de algumas TVs chega depois do limiar de segurar.
+  // Aguarda essa janela antes de concluir que uma seta sem KEYUP foi toque.
+  if (g->tecla != AV_T_OK && !g->repetiu &&
+      (Sint32)(lido - g->desde) < (Sint32)AV_GESTO_SEM_KEYUP_MS) return AV_G_NADA;
   g->feito = 1; g->ultimo = lido;
   return g->tecla == AV_T_OK || g->repetiu ? AV_G_SEGURO : AV_G_TOQUE;
 }

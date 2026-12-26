@@ -49,6 +49,7 @@ const char *xtream_senha_mascarada(void);
 int xtream_conexoes_modo(void);
 void xtream_definir_conexoes_modo(int modo);
 int xtream_conexoes_limitadas(void);
+int xtream_canal_limitado(const char *id);
 int xtream_url_limitada(const char *url);
 /* Draft setup requests reuse the same proxy and serialized transport without
  * persisting credentials before confirmation. Never log returned bodies/URLs. */

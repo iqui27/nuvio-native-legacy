@@ -18,8 +18,7 @@ static Uint32 ticks(void) { return relogio; }
 #define SDL_GetTicks ticks
 static float anim_mola(float v, float alvo, float dt, int m) { (void)v; (void)dt; (void)m; return alvo; }
 static const char *player_id_canal(void) { static char s[80]; snprintf(s, sizeof s, "%d", canal); return s; }
-static int xtream_conexoes_limitadas(void) { return limitada; }
-static int xtream_e_id(const char *id) { return atoi(id) == xtream; }
+static int xtream_canal_limitado(const char *id) { return limitada && atoi(id) == xtream; }
 #include "zap.h"
 static int guia_zap_ver(const char *id, int dir, CatItem *it) {
   memset(it, 0, sizeof *it);

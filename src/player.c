@@ -6895,9 +6895,8 @@ static int avBotoes(int *ids) {
 // no ar OU o alvo: a ordem do guia mistura Xtream com as outras fontes.
 static int avZapUmaConexao(void) {
   CatItem alvo;
-  if (!xtream_conexoes_limitadas()) return 0;
-  return xtream_e_id(player_id_canal()) ||
-         (guia_zap_ver(player_id_canal(), avZapSalto(), &alvo) && xtream_e_id(alvo.imdb));
+  return xtream_canal_limitado(player_id_canal()) ||
+         (guia_zap_ver(player_id_canal(), avZapSalto(), &alvo) && xtream_canal_limitado(alvo.imdb));
 }
 // CH+/CH-, PgUp/PgDn e os botoes "Canal -/+": o toque sozinho troca na hora, os
 // seguidos somam ao debounce (aovivo.h). Com uma conexao so, todos esperam.

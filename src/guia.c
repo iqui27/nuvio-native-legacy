@@ -8982,7 +8982,7 @@ static int histAcharIdx(const char *id, const char *chave) {
   return -1;
 }
 
-void guia_registrar_reproducao(const char *id) {
+static void registrarReproducao(const char *id, int confirmar) {
   if (!id || !id[0]) return;
   histLer();
   GCanal *c = canalPorId(id);
@@ -8990,6 +8990,8 @@ void guia_registrar_reproducao(const char *id) {
   const char *effId = c ? canais[varianteRaiz((int)(c - canais))].id : id;
   int idx = histAcharIdx(effId, ch);
   if (idx < 0 && strcmp(effId, id)) idx = histAcharIdx(id, ch);
+  // O guia ja registrou a selecao. Reconectar a fonte tambem nao conta de novo.
+  if (confirmar && idx == 0) return;
   GCanalHist item;
   if (idx >= 0) {
     item = gHist[idx];
@@ -9009,6 +9011,9 @@ void guia_registrar_reproducao(const char *id) {
   }
   histGravar();
 }
+
+void guia_registrar_reproducao(const char *id) { registrarReproducao(id, 0); }
+void guia_confirmar_reproducao(const char *id) { registrarReproducao(id, 1); }
 
 int guia_canal_reproducoes(const char *id) {
   if (!id || !id[0]) return 0;

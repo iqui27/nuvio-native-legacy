@@ -12413,6 +12413,7 @@ void app_atualizar(float dt, Uint32 agora) {
       if (!video_pronto()) tocouUrl[0] = 0; }
     if (video_pronto() && !canalMemorizado) {
       const Stream *atual = stream_item(canalFonteIdx);
+      if (!player_mini_no_guia_ativo()) guia_confirmar_reproducao(player_id_canal());
       if (atual) rotahost_funcionou(atual->url, canalViaProxy, player_modo_canal_usado());
       canalMemorizado = 1;
     }

@@ -230,6 +230,7 @@ int guia_busca_programas(int indice, time_t de, time_t ate, int pular, EpgProg *
 const char *guia_nome_limpo(const char *raw, char *out, size_t cap);
 const char *guia_nome_tela(const char *raw, char *out, size_t cap);
 void guia_registrar_reproducao(const char *id);
+void guia_confirmar_reproducao(const char *id);
 int  guia_canal_reproducoes(const char *id);
 int  guia_sugerir_fixar(const char *id);
 void guia_sugestao_fixar_dispensar(const char *id);

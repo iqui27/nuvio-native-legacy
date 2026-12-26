@@ -116,7 +116,8 @@ static void gesto(void) {
   assert(aovivo_gesto_soltar(&g, AV_T_BAIXO) == AV_G_TOQUE);
   // seta sem KEYUP e sem repeticao e toque, nunca troca de canal
   aovivo_gesto_baixar(&g, AV_T_CIMA, 11000);
-  assert(aovivo_gesto_passo(&g, 11500) == AV_G_TOQUE);
+  assert(aovivo_gesto_passo(&g, 11500) == AV_G_NADA);
+  assert(aovivo_gesto_passo(&g, 11000 + AV_GESTO_SEM_KEYUP_MS) == AV_G_TOQUE);
   // outra tecla no meio: vale a ultima
   memset(&g, 0, sizeof g);
   aovivo_gesto_baixar(&g, AV_T_CIMA, 12000); aovivo_gesto_baixar(&g, AV_T_OK, 12100);
