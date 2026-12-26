@@ -4,6 +4,7 @@
 #include "anim.h"
 #include "avgesto.h"
 #include "dados.h"
+#include "esportes.h"
 #include "gfx.h"
 #include "guia.h"
 #include "guiav5ui.h"
@@ -27,7 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { M_NADA, M_LISTA, M_RECENTES, M_OPCOES, M_ATALHOS, M_PIN };
+enum { M_NADA, M_LISTA, M_RECENTES, M_OPCOES, M_ATALHOS, M_PIN, M_JOGO };
 enum { PZ_NADA, PZ_ESPIAR, PZ_SAIR };
 #define CL_FECHA_MS   1800u   // CH+/-: a lista sai sozinha
 #define CL_VISTO_MS   10000u  // no ar por isto, entra nos recentes
@@ -405,16 +406,26 @@ static void opcEscolher(void) {
     canallista_recentes();
     for (i = 0; i < nRec; i++) if (guia_lista_canal(rec[i], &c) && !strcmp(c.id, id)) focoRec = i; }
 }
+static void jgOk(void);
 static void okToque(void) {
   if (modo == M_LISTA) { if (categorias) catEntrar(); else ficar(1); }
   else if (modo == M_RECENTES) recEscolher();
   else if (modo == M_OPCOES) opcEscolher();
   else if (modo == M_PIN) pinAtivar(pinFoco);
+  else if (modo == M_JOGO) jgOk();
 }
 static void okSegurado(void) {
   if (modo == M_LISTA && !categorias) favoritar();
   else if (modo == M_RECENTES && nRec) { focoOpc = 0; modo = M_OPCOES; }
 }
+#define COR(t) GFX_TOK_RGB(t), GFX_TOK_A(t)
+static float tinta(void);
+static float tx(TxtEstilo e, const char *s, unsigned tok, float x, float y, float max, float a);
+static float txFoco(TxtEstilo e, const char *s, float f, float forca, float x, float y, float max, float a);
+static void folha(GfxRect r, float a);
+static void fundoLinha(GfxRect r, float raio, float repouso, float f, float a);
+static void cabecalhoDir(const char *titulo, float a);
+#include "canaljogo.inc"
 int canallista_evento(const SDL_Event *e) {
   SDL_Keycode k;
   int sc;
@@ -445,7 +456,8 @@ int canallista_evento(const SDL_Event *e) {
     else if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT) pinMover(k);
     return 1;
   }
-  if (modo == M_LISTA) {
+  if (modo == M_JOGO) { if (jgTecla(k, e->key.repeat)) return 1; }
+  else if (modo == M_LISTA) {
     if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT || ehVoltar(k)) { listaTecla(k); return 1; }
   } else if (modo == M_RECENTES) {
     if (k == SDLK_UP) { if (focoRec > 0) focoRec--; return 1; }
@@ -539,6 +551,7 @@ void canallista_passo(float dt, Uint32 agora) {
     return;
   }
   vistoPasso(agora);
+  jgPasso(agora);
   faixaPasso(dt, agora);
   // Entra em 280 ms e sai em 200 (T22).
   vis = red ? (modo ? 1.0f : 0.0f) : anim_rampa(vis, modo ? 1.0f : 0.0f, dt, modo ? 280.0f : 200.0f);
@@ -550,6 +563,7 @@ void canallista_passo(float dt, Uint32 agora) {
     pinPasso();
     return;
   }
+  if (modo == M_JOGO) { jgPassoAberta(agora); return; }
   if (modo != M_LISTA) return;
   focoT = red ? 1.0f : anim_rampa(focoT, 1.0f, dt, 240.0f);
   catT = red ? (float)categorias : anim_mola(catT, (float)categorias, dt, NV_MOLA_FOCO);
@@ -576,7 +590,6 @@ void canallista_passo(float dt, Uint32 agora) {
 }
 
 // --- desenho ----------------------------------------------------------------------------
-#define COR(t) GFX_TOK_RGB(t), GFX_TOK_A(t)
 // O foco e o papel claro com tinta escura das pranchas, ou o acento da pessoa
 // (a regra da fileira do OSD, focoBotaoAv).
 static float tinta(void) { return ajustes_foco_acento() ? (float)plrui_tinta() / 255.0f : 0.045f; }
@@ -972,6 +985,7 @@ void canallista_desenhar(Uint32 agora) {
   if (m == M_PIN) { ponteiro_camada(); plrilha_suprimir_quadro(); pinDesenhar(fminf(pinA, vis)); }
   if (m == M_LISTA || m == M_PIN) { ESCALA_FIM(); return; }
   if (m == M_ATALHOS) { plrilha_suprimir_quadro(); atalhosDesenhar(vis); }
+  else if (m == M_JOGO) { plrilha_suprimir_quadro(); jogoDesenhar(vis); }
   else { plrilha_suprimir_quadro(); direitaDesenhar(m, vis); }
   ESCALA_FIM();
 }

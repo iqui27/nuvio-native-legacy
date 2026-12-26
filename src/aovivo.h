@@ -65,6 +65,7 @@ enum { AV_B_PAUSA, AV_B_GUIA, AV_B_ANT, AV_B_PROX, AV_B_FAV, AV_B_AUDIO,
        AV_B_CANAIS,   // lista de canais sobre o video (canallista.h)
        AV_B_RECENTES,
        AV_B_VOLTAR30, // timeshift local: 30 s para tras na gravacao do pendrive
+       AV_B_JOGO,     // o jogo que o canal esta passando (canaljogo.inc)
        AV_B_N };
 
 #define AV_INFO_LINHAS 7

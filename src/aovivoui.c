@@ -105,6 +105,7 @@ static const char *icone(int b) {
     case AV_B_ULTIMO: return "pl_chevron-left";
     case AV_B_CANAIS: return "aj_list";
     case AV_B_RECENTES: return "aj_history";
+    case AV_B_JOGO: return "aj_trophy";
     default: return NULL;
   }
 }
@@ -127,6 +128,7 @@ const char *aovivo_rotulo(int b) {
     case AV_B_ULTIMO: return "Último canal";
     case AV_B_CANAIS: return "Canais";
     case AV_B_RECENTES: return "Recentes";
+    case AV_B_JOGO: return "Jogo";
     default: return "";
   }
 }
@@ -271,7 +273,7 @@ static void erroTic(void) {
 // ficam em disco compacto e abrem em pilula no foco (tests/animacoes205.c).
 static int comNome(const AoVivoOsd *o, int b) {
   return !iconeDe(o, b) || b == AV_B_PAUSA || b == AV_B_VOLTAR30 ||
-         b == AV_B_AOVIVO || b == AV_B_GUIA || b == AV_B_CANAIS || b == AV_B_RECENTES;
+         b == AV_B_AOVIVO || b == AV_B_GUIA || b == AV_B_CANAIS || b == AV_B_RECENTES || b == AV_B_JOGO;
 }
 static float larguraBotaoAv(const AoVivoOsd *o, int b, float foco) {
   const char *ic = iconeDe(o, b);

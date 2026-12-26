@@ -27,6 +27,7 @@ typedef struct {
   EspParticipante *times;
   EspClassif *classif;
   EspEstatistica *stats;
+  EspLance *lances; int nLances;
   char url[500], arquivo[160], time[100], idioma[8];
 } EspJob;
 static EspLiga *ligas;
@@ -44,6 +45,8 @@ static unsigned classifGeracao;
 static EspJob *classifJob(void);
 static EspEstatistica stats[ESP_MAX_STATS];
 static int nStats, statsPedido, statsModalidade = -1, statsIdioma = -1;
+static EspLance lances[ESP_MAX_LANCES];
+static int nLances;
 static char statsLiga[80], statsEventoId[100];
 static time_t statsDesde;
 static unsigned statsGeracao;
@@ -97,7 +100,7 @@ static unsigned hash(const char *s) {
 static void soltar(EspJob *j) {
   if (!j) return;
   free(j->ligas); free(j->eventos); free(j->noticias); free(j->times);
-  free(j->classif); free(j->stats); free(j);
+  free(j->classif); free(j->stats); free(j->lances); free(j);
 }
 void esportes_cancelar(void) {
   geracao++;soltar(fila);fila=NULL;
@@ -271,7 +274,7 @@ static void *buscar(void *arg) {
     long long t = strtoll(cache, NULL, 10), idade = (long long)time(NULL) - t;
     unsigned chave = 0; char *espaco = strchr(cache, ' ');
     if (espaco) chave = (unsigned)strtoul(espaco + 1, NULL, 16);
-    if (nl && chave == hash(j->url) && idade >= 0 && idade < ((j->tipo == 1 || j->tipo == 5) ? 86400 : (j->tipo == 10 ? 300 : 60))) corpo = nl + 1;
+    if (nl && chave == hash(j->url) && idade >= 0 && idade < ((j->tipo == 1 || j->tipo == 5) ? 86400 : (j->tipo == 10 ? 300 : j->tipo == 11 ? 25 : 60))) corpo = nl + 1;
   }
   struct timespec fetched={0};
   if(corpo){
@@ -293,7 +296,9 @@ static void *buscar(void *arg) {
     if(j->tipo==11) {
       j->stats=calloc(ESP_MAX_STATS,sizeof *j->stats);
       if(j->stats)j->n=esportes_estatisticas_ler(corpo,j->stats,ESP_MAX_STATS);
-      j->erro=!j->stats;
+      j->lances=calloc(ESP_MAX_LANCES,sizeof *j->lances);
+      if(j->lances)j->nLances=esportes_lances_ler(corpo,j->lances,ESP_MAX_LANCES);
+      j->erro=!j->stats || !j->lances;
     } else if(j->tipo==10) {
       j->classif=calloc(ESP_MAX_CLASSIF,sizeof *j->classif);
       if(j->classif)j->n=esportes_classificacao_ler(corpo,j->classif,ESP_MAX_CLASSIF);
@@ -395,7 +400,7 @@ void esportes_passo(void) {
     atomic_store_explicit(&pronto, 0, memory_order_release); ocupado = 0; ocupadoTipo = 0;
     if(j && j->tipo==11) {
       if(j->geracao==statsGeracao && j->perfil==perfil && nv_perfil_sessao_atual(perfil)) {
-        if(!j->erro){nStats=j->n;if(nStats>0)memcpy(stats,j->stats,(size_t)nStats*sizeof *stats);statsDesde=time(NULL);}
+        if(!j->erro){nStats=j->n;if(nStats>0)memcpy(stats,j->stats,(size_t)nStats*sizeof *stats);nLances=j->nLances;if(nLances>0)memcpy(lances,j->lances,(size_t)nLances*sizeof *lances);statsDesde=time(NULL);}
         revisao++;
       }
     } else if(j && j->tipo==10) {
@@ -531,9 +536,9 @@ void esportes_pedir_estatisticas(int modalidade, const EspLiga *liga, const char
   char *sep = strchr(evClean, ':');
   if (sep && sep > evClean) *sep = 0;
   if (modalidade == statsModalidade && idioma == statsIdioma && !strcmp(liga->id, statsLiga) &&
-      !strcmp(evClean, statsEventoId) && statsDesde && time(NULL) - statsDesde < 60) return;
+      !strcmp(evClean, statsEventoId) && statsDesde && time(NULL) - statsDesde < 25) return;
   if (modalidade != statsModalidade || idioma != statsIdioma || strcmp(liga->id, statsLiga) || strcmp(evClean, statsEventoId)) {
-    nStats = 0; statsDesde = 0; statsGeracao++;
+    nStats = nLances = 0; statsDesde = 0; statsGeracao++;
   }
   statsModalidade = modalidade; statsIdioma = idioma;
   snprintf(statsLiga, sizeof statsLiga, "%s", liga->id);
@@ -543,6 +548,8 @@ void esportes_pedir_estatisticas(int modalidade, const EspLiga *liga, const char
 
 int esportes_estatisticas_carregando(void) { return statsPedido || (ocupado && ocupadoTipo == 11); }
 int esportes_estatisticas_n(void) { return nStats; }
+int esportes_lances_n(void) { return nLances; }
+const EspLance *esportes_lance(int i) { return i >= 0 && i < nLances ? &lances[i] : NULL; }
 const EspEstatistica *esportes_estatistica_item(int i) { return i >= 0 && i < nStats ? &stats[i] : NULL; }
 int esportes_erro(void) { return erro; }
 unsigned esportes_revisao(void) { return revisao; }

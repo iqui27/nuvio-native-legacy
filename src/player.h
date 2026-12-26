@@ -273,6 +273,9 @@ float player_posicao_seg(void);
 // partes gravam este, nao o segundo do arquivo que toca.
 double player_posicao_filme_seg(void);
 int   player_pausado(void);
+// Rever um trecho do canal, `atrasS` segundos atras, no que a TV guardou; 0 = ao vivo.
+// Devolve 0 quando nao ha gravacao que chegue la.
+int   player_canal_rever(int atrasS);
 int   player_pausa_pessoa(void);   // so a pausa pedida pela pessoa (#302)
 // Fator de cor do OSD do player (Ajustes > Brilho da interface no player + degrau
 // automatico com a barra parada). 1 = sem efeito. Ver esmaecer.h.

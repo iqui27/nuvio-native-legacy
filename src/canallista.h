@@ -23,6 +23,9 @@ int  canallista_abrir(void);              // 0 = guia ainda sem lista
 int  canallista_zap(int dir);             // CH+/CH- e segurar CIMA/BAIXO; 0 = use o zap antigo
 int  canallista_recentes(void);
 int  canallista_abrir_em(const char *id); // vindo do guia rapido, na linha dele
+// O jogo que passa no canal do ar (canaljogo.inc): o botao Jogo e a folha dele.
+int  canallista_tem_jogo(void);
+int  canallista_jogo(void);
 int  canallista_aberta(void);
 // O-24: 1 = CIMA e BAIXO trocam de canal; 0 = guia e controles.
 int  canallista_setas_canal(void);

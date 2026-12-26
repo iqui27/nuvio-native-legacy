@@ -32,10 +32,19 @@ typedef struct {
   int pos, jogos, vitorias, empates, derrotas, pontos, saldo;
 } EspClassif;
 
-#define ESP_MAX_STATS 12
+#define ESP_MAX_STATS 32
 typedef struct {
-  char rotulo[64], casa[24], fora[24];
+  char rotulo[64], casa[24], fora[24], nome[40]; /* nome: a chave da ESPN */
 } EspEstatistica;
+
+/* Lances com hora, do resumo do jogo: gols, cartoes, trocas e intervalos no futebol;
+ * so os pontos nos esportes que listam jogada por jogada. Do mais antigo ao mais novo. */
+#define ESP_MAX_LANCES 80
+typedef struct {
+  char tempo[16], titulo[80], texto[180], tipo[32];
+  time_t hora; /* 0 quando a fonte nao diz */
+  int gol;
+} EspLance;
 
 int esportes_modalidades_n(void);
 const EspModalidade *esportes_modalidade(int i);
@@ -112,6 +121,7 @@ const EspEvento *esportes_evento(int i);
 /* League standings and optional match boxscore stats (pure JSON parsers + cached fetchers). */
 int esportes_classificacao_ler(const char *json, EspClassif *out, int cap);
 int esportes_estatisticas_ler(const char *json, EspEstatistica *out, int cap);
+int esportes_lances_ler(const char *json, EspLance *out, int cap);
 void esportes_pedir_classificacao(int modalidade, const EspLiga *liga);
 int esportes_classificacao_carregando(void);
 int esportes_classificacao_erro(void);
@@ -120,5 +130,7 @@ const EspClassif *esportes_classificacao_item(int i);
 void esportes_pedir_estatisticas(int modalidade, const EspLiga *liga, const char *eventoId);
 int esportes_estatisticas_carregando(void);
 int esportes_estatisticas_n(void);
+int esportes_lances_n(void); /* chegam com as estatisticas do mesmo jogo */
+const EspLance *esportes_lance(int i);
 const EspEstatistica *esportes_estatistica_item(int i);
 #endif

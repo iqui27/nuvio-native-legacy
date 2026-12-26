@@ -310,6 +310,8 @@ extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #pragma weak guia_zap_ver
 #pragma weak xtream_url
 #pragma weak guia_variante_tocou
+#pragma weak canallista_tem_jogo
+#pragma weak canallista_jogo
 #endif
 
 static int modoCanalTentativa = -1, modoCanalUsado;
@@ -6964,6 +6966,7 @@ static int avBotoes(int *ids) {
   ids[n++] = AV_B_CANAIS;
   ids[n++] = AV_B_GUIA;
   ids[n++] = AV_B_RECENTES;
+  { int (*jogo)(void) = canallista_tem_jogo; if (jogo && jogo()) ids[n++] = AV_B_JOGO; }
   if (guia_info_canal(player_id_canal(), NULL, NULL, NULL, 0)) ids[n++] = AV_B_FAV;
 #ifdef NV_SHOT_HOOKS
   else if (shotFav) ids[n++] = AV_B_FAV;
@@ -6986,6 +6989,12 @@ static void avZap(int dir) {
 static void avAbrirLista(int recentes) {
   if (recentes ? canallista_recentes() : canallista_abrir()) esconderControles();
   else { guia_carregar(); acordar(); }   // lista ainda chegando: ao menos os controles
+}
+int player_canal_rever(int atrasS) {
+  if (!ehCanal() || !avTsLocal() || atrasS > proxyts_timeshift_janela_s()) return 0;
+  if (avTsAbrir(atrasS < 0 ? 0 : atrasS)) return 1;
+  avRecuperarSemUsb(1);
+  return 0;
 }
 int player_canal_atraso_s(void) { return ehCanal() ? avAtrasoS(SDL_GetTicks()) : 0; }
 int player_canal_recusa(void) {
@@ -7021,6 +7030,7 @@ static void avAtivar(int b) {
     case AV_B_ULTIMO: pedUltimo = 1; break;
     case AV_B_CANAIS: avAbrirLista(0); break;
     case AV_B_RECENTES: avAbrirLista(1); break;
+    case AV_B_JOGO: { int (*abre)(void) = canallista_jogo; if (abre && abre()) esconderControles(); } break;
     case AV_B_FONTE: pedFontes = 1; break;
   }
 }
