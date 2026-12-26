@@ -103,6 +103,14 @@ int main(void) {
   memcpy(v, valor, sizeof v);
   { static const char *const f[] = { "liga o perfil infantil", "desliga o perfil infantil", "torna meu perfil público", "liga o p2p", "desliga a sincronização", "troca o idioma do app para inglês", "ativa o envio automático de registros" };
     for (int i = 0; i < (int)(sizeof f / sizeof *f); i++) { seEntender(f[i]); if (seR.feito == 1 || memcmp(v, valor, sizeof v)) diz(f[i]); } }
+  { static const char *const f[] = { "liga a personalização igual ao perfil principal", "desliga a personalização igual ao perfil principal", "liga os add-ons do perfil principal", "desliga os add-ons do perfil principal",
+      "liga lembrar último perfil", "desliga lembrar último perfil" };
+    for (int i = 0; i < (int)(sizeof f / sizeof *f); i++) { seEntender(f[i]); if (seR.feito == 1 || memcmp(v, valor, sizeof v)) diz(f[i]); } }
+  // Cada opcao protegida, nos dois sentidos, sem depender do casamento da frase nem de estar ativa agora.
+  { static const int ops[] = { AJ_REMEMBER_PROFILE, AJ_AJUSTES_DO_PRINCIPAL, AJ_ADDONS_PRINCIPAL, AJ_VAITOCAR, AJ_ENVIO_AUTO, AJ_CASA_USAR, AJ_CASA_AJUDAR, AJ_P2P_LIGADO, AJ_P2P_LIMITE, AJ_P2P_DESTINO, AJ_P2P_PRAZO_META, AJ_PERFIL_INFANTIL, AJ_PERFIL_PESQ, AJ_SYNC, AJ_IDIOMA, AJ_RESOLUCAO };
+    for (int i = 0; i < (int)(sizeof ops / sizeof *ops); i++) for (int k = 0; k < 2; k++) {
+      memset(&seR, 0, sizeof seR); seR.tipo = SE_AJUSTE; seR.op = ops[i]; seAgir(ops[i], uxValorAtual(ops[i]) + (k ? 1 : -1));
+      if (seR.feito != 3 || memcmp(v, valor, sizeof v)) diz(rotuloOpcao(ops[i])); } }
   // Perfil travado: responde, nao muda.
   edPerfil = 1; valor[AJ_MODO_NOITE] = 0; seEntender("liga o modo noite"); assert(seR.op == AJ_MODO_NOITE && seR.feito == 3 && valor[AJ_MODO_NOITE] == 0); edPerfil = 0;
   if (ruins) { printf("%d frases erradas\n", ruins); return 1; }
