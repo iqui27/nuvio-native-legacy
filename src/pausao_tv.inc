@@ -209,7 +209,7 @@ static void ptvDesenhar(Uint32 agora, const PausaoCena *cena) {
         f = ptv.el[k].x; F = anim_clamp(f, 0, 1); x = PTV_DIR + 168.0f * k; s = 112.0f * (1.0f + 0.1f * f); b = a * (1.0f - 0.35f * grupo * (1.0f - F));
         { GfxRect r = { x + 56.0f - s * 0.5f, y + 112.0f - s, s, s };
           if (F > 0.01f) gfx_sombra_caixa(r, 16, 0, 16, 34, (unsigned)(0.60f * F * a * 255));
-          gfx_cor(r, 16.0f / s, .13f, .135f, .15f, b);
+          gfx_cor(r, 16.0f / s, GFX_TOK_RGB(NV_C_SOLID_KEY), b);
           t = foto[0] ? tex_obter_larg(foto, 124) : 0;
           if (t) { gfx_tex_aspect_atual = tex_aspecto(foto); gfx_rect(r, t, GFX_ARTE_M6, 0, 0, 0, 16.0f / s, 1, 1, 1, b); gfx_tex_aspect_atual = 0.0f; }
           else { char ini[9]; pausao_iniciais(c->elenco[i].nome, ini, sizeof ini); ptvTexto(TXT_ILHA_ITEM, ini, r.x + s * 0.5f, r.y + s * 0.5f, 100, 2, 230, b); }

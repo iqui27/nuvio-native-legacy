@@ -131,7 +131,7 @@ static void corpoCenasTv(GfxRect c, float a, void *u) {
           for (int k = 0; k < 3; k++) {   // a acao em foco abre o nome; as outras ficam no icone
             float g = anim_clamp(mtv.ac[k].x, 0, 1), lw = 72.0f + (float)txt_largura(TXT_G23B, i18n(NM[k])), w = 48.0f + (lw - 48.0f) * g, on = g * L, t;
             GfxRect p = { x, yb, w, 48 };
-            if (escuro) { gfx_cor(p, .5f, .043f, .043f, .043f, q * com * (.10f + .90f * on)); t = on > .5f ? .95f : .06f; }
+            if (escuro) { gfx_cor(p, .5f, GFX_TOK_RGB(NV_C_GLASS_BG), q * com * (.10f + .90f * on)); t = on > .5f ? .95f : .06f; }
             else { gfx_cor(p, .5f, 1, 1, 1, q * com * (.12f + .84f * on)); t = on > .5f ? .05f : .95f; }
             gfx_icone((GfxRect){ x + 12, yb + 12, 24, 24 }, IC[k], t, t, t, q * com);
             if (g > .4f) { int v = (int)(t * 255); TxtLinha l = txt_linha(TXT_G23B, i18n(NM[k]), v, v, v, 255); txt_desenhar_alpha(l, x + 46, yb + 24 - l.h * .5f, q * com * anim_clamp((g - .4f) / .6f, 0, 1)); }
@@ -276,7 +276,7 @@ static void corpoNesteTv(GfxRect c, float a, void *u) {
       if ((i == mtv.pes_) != pass || y > c.y + c.h || y + 262 < c.y) continue;
       if (F > .01f) gfx_sombra_caixa(p, 18, 0, 16, 34, (unsigned)(.60f * F * a * 255));
       if (v[i].foto[0] && !tex_falhou(v[i].foto)) ftv_foto(p, 18, v[i].foto, q);
-      else { char ini[8] = ""; int k = 0; const char *z = v[i].nome; gfx_cor(p, 18 / p.h, .16f, .17f, .19f, q);
+      else { char ini[8] = ""; int k = 0; const char *z = v[i].nome; gfx_cor(p, 18 / p.h, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), q);
         do ini[k++] = *z++; while (k < 6 && ((unsigned char)*z & 0xC0) == 0x80);
         ini[k] = 0; ftv_texto(TXT_ILHA_TITULO, ini, p.x + p.w * .5f, p.y + p.h * .5f, 100, 2, 0, .72f, q); }
       ftv_texto(F > .5f ? TXT_G23B : TXT_G22M, no, x + 85, y + 218 + 3 * f, 170, 2, 0, 1, q);

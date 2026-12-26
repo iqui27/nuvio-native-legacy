@@ -221,7 +221,7 @@ static void hubAtivarPt(int id, int b) { (void)b; if (aberta && hub.pag && !hub.
 // A sala: uma caixa por canal que a faixa tem.
 static void hubSala(GfxRect p, int canais, float a) {
   static const struct { float x, y; int min; } S[] = { { 38, 32, 2 }, { 246, 32, 2 }, { 142, 30, 3 }, { 24, 88, 5 }, { 260, 88, 5 }, { 78, 136, 6 }, { 206, 136, 7 } };
-  gfx_cor(p, 16.0f / p.h, .090f, .094f, .110f, a);
+  gfx_cor(p, 16.0f / p.h, GFX_TOK_RGB(NV_C_GLASS_SOLID), a);
   gfx_cor((GfxRect){ p.x + 92, p.y + 12, 100, 5 }, .5f, 1, 1, 1, .80f * a);
   gfx_cor((GfxRect){ p.x + 102, p.y + 82, 80, 34 }, .35f, 1, 1, 1, .34f * a);
   for (int i = 0; i < 7; i++) {
@@ -239,7 +239,7 @@ static void hubIlustra(int id, float xr, float cy, float f, float a) {
     etvBarra(xr - 101 + 36 * i, cy + 12, 25, 10, t, a);
   } else if (id == HI_SEG) {
     int on = legenda2_estado() == LEG2_ATIVA; GfxRect q = { xr - 100, cy - 28, 100, 56 };
-    gfx_cor(q, 12.0f / q.h, .30f, .37f, .45f, a);
+    gfx_cor(q, 12.0f / q.h, GFX_TOK_RGB(NV_C_FLOW00_PHOTO_FIXTURE_LIGHT), a);
     etvBarra(q.x + 25, q.y + 12, 50, 5, 1, a * (on ? 1.0f : .28f)); etvBarra(q.x + 20, q.y + 41, 60, 5, 1, a);
   } else if (id == HI_VEL) {
     int at = 0; for (int i = 0; i < VEL_N; i++) if (VEL_LISTA[i] == video_velocidade_atual()) at = i;
@@ -252,12 +252,12 @@ static void hubIlustra(int id, float xr, float cy, float f, float a) {
     for (int i = 0; i < 9; i++) { float h = H[i] + (22.0f - H[i]) * n; etvBarra(xr - 98 + 12 * i, cy - h * .5f, 5, h, t, a); }
   } else if (id == HI_OUTRA) {
     GfxRect q = { xr - 62, cy - 26, 62, 38 }; int on = audioOutraVersao();
-    gfx_cor(q, 9.0f / q.h, .30f, .37f, .45f, a);
+    gfx_cor(q, 9.0f / q.h, GFX_TOK_RGB(NV_C_FLOW00_PHOTO_FIXTURE_LIGHT), a);
     for (int i = 0; i < 5; i++) { static const float H[] = { 10, 22, 30, 18, 10 }; etvBarra(xr - 108 + 8 * i, cy + 8 - H[i] * .5f, 4, H[i], t, a * (on ? 1.0f : .45f)); }
     etvBarra(xr - 48, cy + 18, 34, 5, t, a * (on ? 1.0f : .26f));
   } else if (id == HI_AATRASO) {
     float d = anim_clamp((float)ajustes_audio_offset_ms() / 500.0f, -1, 1) * 22.0f;
-    for (int i = 0; i < 3; i++) gfx_cor((GfxRect){ xr - 96 + 30 * i, cy - 26, 26, 22 }, .2f, .30f, .37f, .45f, a);
+    for (int i = 0; i < 3; i++) gfx_cor((GfxRect){ xr - 96 + 30 * i, cy - 26, 26, 22 }, .2f, GFX_TOK_RGB(NV_C_FLOW00_PHOTO_FIXTURE_LIGHT), a);
     for (int i = 0; i < 9; i++) { static const float H[] = { 8, 18, 12, 22, 14, 20, 10, 16, 8 }; etvBarra(xr - 92 + d + 9 * i, cy + 16 - H[i] * .5f, 4, H[i], t, a); }
   }
 }
@@ -309,7 +309,7 @@ static void hubCartaoGrande(int id, GfxRect r, float f, float a) {
   if (id == HI_FAIXA) hubSala(p, canais, a);
   else {
     const CatItem *ct = cat_item(player_indice()); GLuint t = ct && ct->backdrop[0] ? tex_obter_larg_qualquer(ct->backdrop, 480) : 0;
-    gfx_cor(p, 16.0f / p.h, .10f, .11f, .13f, a);
+    gfx_cor(p, 16.0f / p.h, GFX_TOK_RGB(NV_C_SOLID_INFO), a);
     if (t) { gfx_tex_aspect_atual = tex_aspecto(ct->backdrop); gfx_rect(p, t, GFX_ARTE_M6, 0, 0, 0, 16.0f / p.h, 1, 1, 1, a); gfx_tex_aspect_atual = 0; }
     if (at) { unsigned c = video_leg_cor_rgb(player_leg_estilo()->cor); TxtLinha s, l;
       const char *fala = i18n("Assim a legenda vai aparecer");

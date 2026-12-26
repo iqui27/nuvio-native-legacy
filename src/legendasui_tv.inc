@@ -128,7 +128,7 @@ static void ltvLinhaDes(int i, GfxRect r, float f, float a) {
       if (nomeado && arq[0] && !strncmp(nm, arq, 12)) { int cc = ftv_tinta(fc); GfxRecorteAnt rc = gfx_recorte_dentro(r.x, r.y, r.w, r.h); txt_addon_bloco(TXT_V2_LN_B, arq, r.x + 22, y + 48, r.w - 44, cc, k, NULL, y + 40, r.y + r.h - 4); gfx_recorte_voltar(rc); arqJa = 1; }   // o nome inteiro, em ate duas linhas
       else ftv_texto(TXT_G28B, nm, r.x + 22, y + 64, r.w - 44, 0, fc, 1, k);
       if (at) { if (s) { LegendaCue q2[1]; if (legenda2_cues(player_posicao_filme_seg(), q2, 1) > 0) snprintf(fala, sizeof fala, "%.390s", q2[0].texto); } else if (!legenda_texto(player_posicao_filme_seg(), player_leg_estilo()->atrasoMs, fala, sizeof fala)) fala[0] = 0; for (char *p = fala; *p; p++) if (*p == '\n') *p = ' '; }
-      if (fala[0] && !arqJa) { GfxRect z = { r.x + 22, y + 92, r.w - 44, 40 }; gfx_cor(z, .3f, .05f, .052f, .06f, k * .92f); ftv_texto(TXT_G22M, fala, z.x + z.w * .5f, z.y + 20, z.w - 28, 2, 0, 1, k); }
+      if (fala[0] && !arqJa) { GfxRect z = { r.x + 22, y + 92, r.w - 44, 40 }; gfx_cor(z, .3f, GFX_TOK_RGB(NV_C_GLASS_BG), k * .92f); ftv_texto(TXT_G22M, fala, z.x + z.w * .5f, z.y + 20, z.w - 28, 2, 0, 1, k); }
       else if (!arqJa || nao) ftv_texto(TXT_G20M, nao ? i18n(c->embutida ? "Embutida como secundária: indisponível" : "ASS como secundária: indisponível") : arq[0] ? arq : "", r.x + 22, y + 112, r.w - 44, 0, fc, .66f, k); } }
 }
 static void ltvCorpo(GfxRect c, float a) {
@@ -160,6 +160,6 @@ static void ltvCorpo(GfxRect c, float a) {
         ltvLinhaDes(i, r, ltv.f[i], ajustes_player_foco == 2 && ltv.l[i].tipo == LT_CAND ? a * (.64f + .36f * anim_clamp(ltv.f[i], 0, 1)) : a); } }
     gfx_recorte_voltar(rec); }
   if (tot > jan + 1) { float th = fmaxf(40, jan * jan / tot); gfx_cor((GfxRect){ X + 742, y, 4, jan }, 2 / jan, 1, 1, 1, .08f * a); gfx_cor((GfxRect){ X + 742, y + (jan - th) * anim_clamp(ltv.rol / (tot - jan), 0, 1), 4, th }, 2 / th, 1, 1, 1, .38f * a); }
-  if (aviso[0] && (Sint32)(avisoAte - t) > 0) { float w = fminf((float)txt_largura(TXT_G22M, aviso), 620) + 44; GfxRect z = { X + 380 - w * .5f, c.y + c.h - 72, w, 52 }; gfx_cor(z, .5f, .93f, .93f, .94f, a); ftv_texto(TXT_G22M, aviso, X + 380, z.y + 26, 620, 2, ajustes_player_foco == 2 ? 0 : 1, 1, a); }
+  if (aviso[0] && (Sint32)(avisoAte - t) > 0) { float w = fminf((float)txt_largura(TXT_G22M, aviso), 620) + 44; GfxRect z = { X + 380 - w * .5f, c.y + c.h - 72, w, 52 }; gfx_cor(z, .5f, GFX_TOK_RGB(NV_C_GLASS_FG), a); ftv_texto(TXT_G22M, aviso, X + 380, z.y + 26, 620, 2, ajustes_player_foco == 2 ? 0 : 1, 1, a); }
   else if (busca) for (int j = 0; j < 3; j++) { float k = red ? .7f : .35f + .65f * fmaxf(0, sinf(t / 260.0f - j * .8f)); gfx_cor((GfxRect){ X + 364 + j * 13, c.y + c.h - 16, 7, 7 }, .5f, 1, 1, 1, a * k); }
 }

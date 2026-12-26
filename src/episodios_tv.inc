@@ -34,7 +34,7 @@ static void epTvLinha(int i, const CatItem *ci, GfxRect r, float f, float topo, 
     int borra = travado || (ajustes_desfocar_nao_assistidos() && !atual && !visto);
     float raio = 10.0f + 6.0f * F, q = a * forca * (visto && !atual ? 0.55f + 0.45f * F : 1.0f);
     if (borra) { GLuint t = tex_obter_larg_qualquer(arte, 480); if (t) t = gfx_desfocado(t, arte);
-      gfx_cor(p, raio / p.h, .10f, .11f, .13f, q);
+      gfx_cor(p, raio / p.h, GFX_TOK_RGB(NV_C_SOLID_INFO), q);
       if (t) { gfx_tex_aspect_atual = tex_aspecto(arte); gfx_rect(p, t, GFX_ARTE_M6, 0, 0, 0, raio / p.h, 1, 1, 1, q); gfx_tex_aspect_atual = 0; } }
     else ftv_foto(p, raio, arte, q);
     if (travado) gfx_icone((GfxRect){ p.x + p.w * .5f - 10, p.y + p.h * .5f - 10, 20, 20 }, "aj_lock", 1, 1, 1, .92f * a);

@@ -610,14 +610,16 @@ static inline unsigned video_legenda_borda_rgb(int indice) {
 }
 // COR LIVRE (grade de 72 tons, 25/12/2026): `cor` e `corBorda` guardam o indice de
 // sempre (0..5) ou VIDEO_LEG_COR_LIVRE | 0xRRGGBB. Quem ja tinha cor continua com ela.
-#define VIDEO_LEG_COR_LIVRE 0x1000000
+#define VIDEO_LEG_COR_LIVRE (1 << 24)
 static inline int video_leg_cor_ok(int c) {
   return (c >= 0 && c < VIDEO_LEG_NCORES) || (c >= VIDEO_LEG_COR_LIVRE && c <= (VIDEO_LEG_COR_LIVRE | 0xFFFFFF));
 }
 static inline unsigned video_leg_cor_rgb(int c) {
-  static const unsigned cores[VIDEO_LEG_NCORES] = { 0xffffffu, 0xffde30u, 0x40e070u, 0x4e9cffu, 0xff5050u, 0x121212u };
+  static const unsigned char cores[VIDEO_LEG_NCORES][3] = {
+    {255,255,255},{255,222,48},{64,224,112},{78,156,255},{255,80,80},{18,18,18}};
   if (c >= VIDEO_LEG_COR_LIVRE) return (unsigned)c & 0xFFFFFFu;
-  return cores[c >= 0 && c < VIDEO_LEG_NCORES ? c : 0];
+  if (c < 0 || c >= VIDEO_LEG_NCORES) c = 0;
+  return (unsigned)cores[c][0] << 16 | (unsigned)cores[c][1] << 8 | cores[c][2];
 }
 static inline int video_leg_cor_dist(unsigned a, unsigned b) {
   int r = (int)((a >> 16) & 255) - (int)((b >> 16) & 255), g = (int)((a >> 8) & 255) - (int)((b >> 8) & 255), z = (int)(a & 255) - (int)(b & 255);

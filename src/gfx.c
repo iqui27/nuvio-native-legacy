@@ -4329,7 +4329,7 @@ void gfx_foco_pintar(GfxRect r, float raio, float f, float a) {
   focoArea.on = 0; focoPintando++;
   if (ajustes_player_foco == 1) {
     gfx_sombra_caixa(r, raio * r.h, 0, 12, 30, (unsigned)(0.42f * k * 255.0f));
-    gfx_cor(r, raio, 0.957f, 0.961f, 0.969f, k);
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_AC_GRAFITE), k);
   } else gfx_cor((GfxRect){ r.x - 4.0f * F, r.y - 4.0f * F, r.w + 8.0f * F, r.h + 8.0f * F }, raio, 1, 1, 1, 0.17f * k);
   focoPintando--;
   if (k > 0.5f) { focoTela(&r); focoArea.x = r.x; focoArea.y = r.y; focoArea.w = r.w; focoArea.h = r.h; focoArea.on = ajustes_player_foco; }

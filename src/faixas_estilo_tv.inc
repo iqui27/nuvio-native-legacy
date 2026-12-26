@@ -158,13 +158,13 @@ static void etvIlustra(int i, float xr, float cy, float f, float a) {
     unsigned b = ajustes_leg_borda_rgb(e->corBorda); int r = (b >> 16) & 255, g = (b >> 8) & 255, z = b & 255;
     TxtLinha m = txt_linha(TXT_ILHA_TITULO, "A", 255, 255, 255, 255), n = txt_linha(TXT_ILHA_TITULO, "A", r, g, z, 255);
     float lx = q.x + (q.w - (float)m.w) * .5f, ly = cy - (float)m.h * .5f;
-    gfx_cor(q, 14.0f / q.h, .47f, .50f, .55f, a);
+    gfx_cor(q, 14.0f / q.h, GFX_TOK_RGB(NV_C_ADDON_SLATE), a);
     if (e->borda == 1) for (int k = 0; k < 8; k++) txt_desenhar_alpha(n, lx + 2.5f * cosf(k * .7854f), ly + 2.5f * sinf(k * .7854f), a);
     else if (e->borda == 2) txt_desenhar_alpha(n, lx + 3, ly + 3, a);
     txt_desenhar_alpha(m, lx, ly, a);
   } else if (i == 4 || i == 5) {
     float pf = i == 5 ? (float)e->posicao : 3.0f, by = q.y + q.h - 9.0f - 5.0f * fmaxf(pf - 1.0f, 0.0f);
-    gfx_cor(q, 12.0f / q.h, .30f, .37f, .45f, a);
+    gfx_cor(q, 12.0f / q.h, GFX_TOK_RGB(NV_C_FLOW00_PHOTO_FIXTURE_LIGHT), a);
     if (i == 4 && e->fundo) gfx_cor((GfxRect){ q.x + 14, by - 21, 72, 26 }, .2f, 0, 0, 0, a * fmaxf(.35f, video_leg_fundo_opacidade(e) / 100.0f));
     etvBarra(q.x + 20, by - 15, 60, 5, 1, a); etvBarra(q.x + 30, by - 6, 40, 5, 1, a);
   } else if (i == 7 || i == EST2_ATRASO) {
@@ -284,7 +284,7 @@ static void etvCores(GfxRect c, float a, float dt, int vivo) {
   for (int i = 0; i < VIDEO_LEG_NCORES; i++) {
     unsigned rgb = ctlVis == EST_COR_BORDA ? video_legenda_borda_rgb(i) : video_leg_cor_rgb(i);
     float cx = x + cw * (2 * i + 1), d = 54.0f + (etv.lin < 0 && etv.col == i ? 18.0f * k : 0.0f);
-    if (rgb == 0) rgb = 0x050506;
+    if (rgb == 0) rgb = NV_C_SENSE_VEU >> 8;
     gfx_cor((GfxRect){ cx - d * .5f - 1, c.y + 50 - d * .5f - 1, d + 2, d + 2 }, .5f, 1, 1, 1, .13f * a);
     etvDisco(cx, c.y + 50, d, rgb, a);
     if (vivo) ponteiro_alvo(cx - cw, c.y + 10, cw * 2, 80, NULL, etvCorPt, -1, i);

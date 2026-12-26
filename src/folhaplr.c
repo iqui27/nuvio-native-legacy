@@ -21,7 +21,7 @@ void ftv_cartao(GfxRect r, float raioPx, float f, float g, float a) {
   }
   if (F < 0.99f) {
     if (ajustes_vidro()) plrui_superficie(r, raioPx, 1.0f, 0.080f * a * (1 - F), 1.0f, 0.050f * a * (1 - F));
-    else gfx_cor(r, raioPx / r.h, 0.160f, 0.166f, 0.192f, a * (1 - F));
+    else gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), a * (1 - F));
   }
   if (discreto()) return;
   g *= f;
@@ -97,18 +97,18 @@ void ftv_viva_textos(float f, float *c, float *g) { float F = anim_clamp(f, 0, 1
 GfxRect ftv_mistura(GfxRect p, GfxRect g, float f) { return (GfxRect){ p.x + (g.x - p.x) * f, p.y + (g.y - p.y) * f, p.w + (g.w - p.w) * f, p.h + (g.h - p.h) * f }; }
 void ftv_foto(GfxRect r, float raio, const char *url, float a) {
   GLuint t = url && url[0] ? tex_obter_larg_qualquer(url, 480) : 0;
-  gfx_cor(r, raio / r.h, .10f, .11f, .13f, a);
+  gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_SOLID_INFO), a);
   if (t) { gfx_tex_aspect_atual = tex_aspecto(url); gfx_rect(r, t, GFX_ARTE_M6, 0, 0, 0, raio / r.h, 1, 1, 1, a); gfx_tex_aspect_atual = 0.0f; }
 }
 void ftv_abas(GfxRect r, const char *const *rot, int n, int sel, FtvMola *foco, int on, float dt, float a) {
   float w = n > 0 ? (r.w - 4.0f - 2.0f * (n - 1)) / n : 0.0f, F;
   ftv_foco(foco, on, dt); F = anim_clamp(foco->x, 0, 1);
-  if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.09f * a); else gfx_cor(r, 0.5f, .114f, .118f, .137f, a);
+  if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.09f * a); else gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG), a);
   for (int i = 0; i < n; i++) {
     GfxRect p = { r.x + 2.0f + i * (w + 2.0f), r.y + 2.0f, w, r.h - 4.0f };
     int s = i == sel; float f = s ? F : 0.0f;
     if (s) {
-      if (ajustes_vidro()) gfx_cor(p, 0.5f, 1, 1, 1, 0.15f * a * (discreto() ? 1.0f : 1.0f - F)); else gfx_cor(p, 0.5f, .204f, .212f, .243f, a * (discreto() ? 1.0f : 1.0f - F));
+      if (ajustes_vidro()) gfx_cor(p, 0.5f, 1, 1, 1, 0.15f * a * (discreto() ? 1.0f : 1.0f - F)); else gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG_ON), a * (discreto() ? 1.0f : 1.0f - F));
       if (!discreto()) ftv_linha(p, p.h * 0.5f, f, a);
       else plrui_cresce(p, f);
     }

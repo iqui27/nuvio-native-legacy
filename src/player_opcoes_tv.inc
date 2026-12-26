@@ -123,10 +123,10 @@ static void opnFoto(GfxRect r, float raio, const char *url, float f, float escur
   float s = 1.0f + 0.10f * f; GLuint t;
   GfxRect q = { r.x + r.w * 0.5f - r.w * s * 0.5f, r.y + r.h - r.h * s, r.w * s, r.h * s };
   if (f > 0.01f) gfx_sombra_caixa(q, raio, 0, 16, 34, (unsigned)(0.60f * anim_clamp(f, 0, 1) * a * 255));
-  gfx_cor(q, raio / q.h, .10f, .11f, .13f, a);
+  gfx_cor(q, raio / q.h, GFX_TOK_RGB(NV_C_SOLID_INFO), a);
   t = url && url[0] ? tex_obter_larg_qualquer(url, 480) : 0;
   if (t) { gfx_tex_aspect_atual = tex_aspecto(url); gfx_rect(q, t, GFX_ARTE_M6, 0, 0, 0, raio / q.h, 1, 1, 1, a); gfx_tex_aspect_atual = 0.0f; }
-  if (escuro > 0.0f) gfx_cor(q, raio / q.h, .043f, .047f, .055f, escuro * a);
+  if (escuro > 0.0f) gfx_cor(q, raio / q.h, GFX_TOK_RGB(NV_C_GLASS_BG), escuro * a);
 }
 
 static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {

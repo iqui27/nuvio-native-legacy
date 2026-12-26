@@ -114,7 +114,7 @@ static void osdnBarra(float x, float w, float frac, float buf, float atual, int 
     if (x1 - x0 < 2.0f) continue;
     gfx_cor((GfxRect){ x0, y, x1 - x0, h }, 0.25f, 1, 1, 1, 0.24f * a);
     if (bf > x0 + 1.0f && bf > fim) gfx_cor((GfxRect){ x0, y, bf - x0, h }, 0.25f, 1, 1, 1, 0.20f * a);
-    if (fim > x0 + 1.0f) gfx_cor((GfxRect){ x0, y, fim - x0, h }, 0.25f, 0.97f, 0.97f, 0.98f, a);
+    if (fim > x0 + 1.0f) gfx_cor((GfxRect){ x0, y, fim - x0, h }, 0.25f, GFX_TOK_RGB(NV_C_HOME21_C_F6F6FA), a);
   }
   for (i = 0; i < nm; i++)
     if (marcas[i] > 0.002f && marcas[i] < 0.998f)
@@ -349,7 +349,7 @@ static void osdnBotoes(Uint32 agora, float dt, float a) {
       float ix = r.x + (aberto_ ? 20.0f * z : (H - ic) * 0.5f), t = 0.953f + (0.043f - 0.953f) * fc;
       if (nome) {
         if (ajustes_vidro()) plrui_superficie(r, H * 0.5f, 1.0f, 0.18f * al * (1 - fc), 1.0f, 0.08f * al * (1 - fc));
-        else gfx_cor(r, 0.5f, 0.114f, 0.118f, 0.137f, al * (1 - fc));
+        else gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG), al * (1 - fc));
       }
       if (fc > 0.01f) {
         gfx_sombra_caixa(r, H * 0.5f, 0, 6, 20, (unsigned)(0.35f * al * fc * 255.0f));
