@@ -5,7 +5,6 @@
 #include "ajustes_r2_servicos_dados.inc"
 #include "ajustes_cena.h"
 #include "ajustes_r2_celular.inc"
-#include "ajustes_r2_lugares.inc"
 #define PS_AL_N 40
 typedef struct { const PsItem *it; int op; float x, y, w, h; int passo; } PsAl;
 static int psPag;                      // a pagina mostrada (1..), fica ate sair de cena
@@ -16,6 +15,7 @@ static int psItemDe(int op) { int i; for (i = 0; op >= 0 && i < AJ_N_TELA; i++) 
 // Escondida so porque a chave do cabecalho esta desligada: aparece, e OK liga as duas.
 static int psEspera(int op) { int i = psItemDe(op); return i >= 0 && ajOpcaoDisponivel(op) && !visivelSemMais(i) && visivelSemMaisDep(i, 1); }
 static int psTem(int op);
+static int adVazio(void);   // ajustes_r2_lugares.inc: a conta nao tem add-ons
 // Os dados da conta de TV: sempre na pagina. OK edita a conta escolhida ou, sem conta
 // desse tipo, comeca uma nova.
 static int psContaDoTipo(int tipo) { IptvConta c; return iptv_conta_selecionada(&c) && c.tipo == tipo; }
@@ -30,16 +30,18 @@ static int psOpDe(const PsItem *it) { return it->op >= 0 && (psTem(it->op) || (i
 static int psDoMenu(int menu) {
   int k;
   if (menu < 0 || TELA[menu].tipo != IT_ROT || !TELA[menu].peca || (iptvForm.tipo && strcmp(TELA[menu].peca, iptvForm.tipo == IPTV_XTREAM ? "xtream" : iptvForm.tipo == IPTV_M3U ? "m3u" : "stalker"))) return 0;
+  if (!strcmp(TELA[menu].peca, "addons") && !adVazio()) return 0;   // com add-ons, a lista de sempre
   for (k = 0; k < (int)(sizeof PS_PAGINAS / sizeof *PS_PAGINAS); k++) if (!strcmp(PS_PAGINAS[k].peca, TELA[menu].peca)) return k + 1;
   return 0;
 }
+#include "ajustes_r2_lugares.inc"
 static Uint32 psVista;                        // a pagina estava na tela neste instante
 static float psHosp, psHospV, psEtA, psEtV;   // a cena de segundo nivel; as etapas na coluna
 static int psCenaTipo(void);
 static const char *psTrilha(void);
 static void psCenaAtualizar(float dt, int red);
 static int psMenu(void) { return triSubmenu >= 0 ? triSubmenu : focoItem; }
-static int psNaPagina(void) { int m = psMenu(), k; if (r2Nivel() != 3 || m < 0 || !TELA[m].peca) return 0; for (k = 0; k < (int)(sizeof PS_PAGINAS / sizeof *PS_PAGINAS); k++) if (!strcmp(PS_PAGINAS[k].peca, TELA[m].peca)) return k + 1; return 0; }
+static int psNaPagina(void) { int m = psMenu(), k; if (r2Nivel() != 3 || m < 0 || !TELA[m].peca || (!strcmp(TELA[m].peca, "addons") && !adVazio())) return 0; for (k = 0; k < (int)(sizeof PS_PAGINAS / sizeof *PS_PAGINAS); k++) if (!strcmp(PS_PAGINAS[k].peca, TELA[m].peca)) return k + 1; return 0; }
 static int psQuer(void) { int n = r2Nivel(); if (n && !triUtil && psCenaTipo()) return psNaPagina() ? psNaPagina() : psPag ? psPag : 1; return n && !triUtil && !r2FocoFora() ? psDoMenu(psMenu()) : 0; }
 static int psAtiva(void) { return r2Nivel() == 3 && psQuer() > 0; }
 // Conectado ou preenchido: pergunta a quem sabe; no resto, le o que a linha escreve.
@@ -83,17 +85,17 @@ static int psMontarH(int pag, float W, PsAl *al, float *alt, float cartH) {
   const PsPagina *p = psPg(pag);
   float y = 158.0f, Wi = W - 80.0f, wl = Wi, x;
   int n = 0, i, j, k, dir = 0, menu = psMenu();
-  for (i = 0; i < 20 && p->it[i].t; i++) if (p->it[i].t == PS_DICA || p->it[i].t == PS_EX || p->it[i].t == PS_VIT) dir = 1;
+  for (i = 0; i < PS_IT_N && p->it[i].t; i++) if (p->it[i].t == PS_DICA || p->it[i].t == PS_EX || p->it[i].t == PS_VIT) dir = 1;
   if (dir) wl = (Wi - 28.0f) * 0.5f;
   if (p->chave >= 0 && psTem(p->chave)) al[n++] = (PsAl){ NULL, p->chave, W - 40.0f - 430.0f, 36.0f, 430.0f, 60.0f, 0 };
-  for (i = 0; i < 20 && p->it[i].t; i = j) {
-    int t = p->it[i].t, q[20], nq = 0;
+  for (i = 0; i < PS_IT_N && p->it[i].t; i = j) {
+    int t = p->it[i].t, q[PS_IT_N], nq = 0;
     float g = t == PS_CARTAO ? 18.0f : t == PS_PASSO ? 28.0f : 12.0f, h = t == PS_CARTAO ? cartH : t == PS_CAMPO ? 84.0f : t == PS_LINHA ? (lgEh(pag) ? 70.0f : 80.0f) : t == PS_FUNC ? 62.0f : t == PS_BOTAO ? 58.0f : t == PS_SUB ? 34.0f : t == PS_PASSO ? 92.0f : 34.0f;
-    for (j = i; j < 20 && p->it[j].t == t; j++) if (t == PS_SUB || t == PS_PASSO || t == PS_NOTA || psOpDe(&p->it[j]) != -1) q[nq++] = j;
+    for (j = i; j < PS_IT_N && p->it[j].t == t; j++) if (t == PS_SUB || t == PS_PASSO || t == PS_NOTA || psOpDe(&p->it[j]) != -1) q[nq++] = j;
     if (t == PS_DICA || t == PS_EX || t == PS_VIT || !nq) continue;
     if (t == PS_SUB) {   // titulo de um grupo que esta TV nao tem
       int m, tem = 0;
-      for (m = j; m < 20 && p->it[m].t == p->it[j].t; m++) if (psOpDe(&p->it[m]) != -1 || p->it[m].t == PS_NOTA) tem = 1;
+      for (m = j; m < PS_IT_N && p->it[m].t == p->it[j].t; m++) if (psOpDe(&p->it[m]) != -1 || p->it[m].t == PS_NOTA || p->it[m].t == PS_PASSO) tem = 1;
       if (!tem) continue;
     }
     x = 40.0f;
@@ -184,7 +186,7 @@ static int psEvento(SDL_Keycode k) {
     if (chave < 0 || !definirValorDireto(chave, 0)) { uxNotificar("Não foi possível salvar. O valor anterior foi mantido."); return 1; }
     psLink = 0; focar(psItemDe(op)); return 0;
   }
-  if (lgEh(psQuer())) { int r = lgEvento(k); if (r) return 1; }
+  if (lgEvento(k)) return 1;
   if (uxOk(k) && psLink <= CL_LINHA) { clGerir(CL_LINHA - psLink); return 1; }
   if (uxOk(k) && psLink) {
     psAjuda = psLink;
@@ -419,7 +421,7 @@ static void psDesenhar(GfxRect b, float viva, float a) {
   r2CascE = 1; r2CascDy = 0;
   { int k, dic = 0, ex = 0;   // a ajuda ao lado do formulario
     float x = b.x + 40.0f + (b.w - 80.0f + 28.0f) * 0.5f, w = (b.w - 108.0f) * 0.5f, y = dy + 158.0f, y0 = y;
-    for (k = 0; k < 20 && p->it[k].t; k++) { if (p->it[k].t == PS_EX) ex++; if (p->it[k].t == PS_DICA) dic++; }
+    for (k = 0; k < PS_IT_N && p->it[k].t; k++) { if (p->it[k].t == PS_EX) ex++; if (p->it[k].t == PS_DICA) dic++; }
     if (ex || dic) {
       float altura = b.h - 198.0f;
       TxtLinha l = ajTxt(TXT_G23B, "Onde encontro isso?");
@@ -433,7 +435,7 @@ static void psDesenhar(GfxRect b, float viva, float a) {
         gfx_cor(q, 20.0f / q.h, 1, 1, 1, 0.045f);
         l = ajTxt(TXT_AJ_18, "Mensagem do provedor"); txt_desenhar_alpha(l, q.x + 24.0f, y + 30.0f - l.h * 0.5f, 0.62f);
         y += 52.0f;
-        for (k = 0; k < 20 && p->it[k].t; k++) if (p->it[k].t == PS_EX) {
+        for (k = 0; k < PS_IT_N && p->it[k].t; k++) if (p->it[k].t == PS_EX) {
           TxtLinha u = ajTxt(TXT_AJ_SUB, p->it[k].a), v = txt_linha_bruta(AJ_TEXTO(TXT_G21B), p->it[k].b, AJ_TX);
           txt_desenhar_alpha(u, q.x + 24.0f, y + 20.0f - u.h * 0.5f, 0.66f);
           gfx_cor((GfxRect){ q.x + 36.0f + u.w, y + 2.0f, v.w + 22.0f, 36.0f }, 0.28f, 1, 1, 1, 0.10f);
@@ -442,12 +444,12 @@ static void psDesenhar(GfxRect b, float viva, float a) {
         }
         y += 34.0f;
       }
-      for (k = 0; k < 20 && p->it[k].t; k++) if (p->it[k].t == PS_DICA && y < y0 + altura - 40.0f) {
+      for (k = 0; k < PS_IT_N && p->it[k].t; k++) if (p->it[k].t == PS_DICA && y < y0 + altura - 40.0f) {
         ajIcone(p->it[k].ic, x + 30.0f, y + 2.0f, 24.0f, 0.7f);
         y += psTexto(TXT_AJ_SUB, i18n(p->it[k].a), x + 68.0f, y, w - 98.0f, 28.0f, 0.82f, 3) + 20.0f;
       }
     } }
-  if (lgEh(psPag)) lgVitrine((GfxRect){ b.x + 40.0f + (b.w - 80.0f + 28.0f) * 0.5f, b.y + 158.0f, (b.w - 108.0f) * 0.5f, b.h - 198.0f });
+  if (lgVit(psPag)) lgVitrine((GfxRect){ b.x + 40.0f + (b.w - 80.0f + 28.0f) * 0.5f, b.y + 158.0f, (b.w - 108.0f) * 0.5f, b.h - 198.0f });
   gfx_recorte_voltar(ra);
   gfx_opacidade_grupo = gt;
 }

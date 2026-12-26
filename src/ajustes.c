@@ -197,6 +197,7 @@ static void navigationRange(float,float,float,float,float,float,PonteiroFn,Ponte
 #include "nvbackend.h"
 #include "p2pmotor.h"
 #include "lugares.h"
+#include "dvr.h"
 #include "pessoas.h"
 #include "recenviar.h"
 #include "recomenda.h"
@@ -1062,6 +1063,8 @@ typedef enum {
   AJ_CEL_CONECTAR,
   // Armazenamento em Esta TV (dono, 25/12/2026): quanto espaco ha e o que o ocupa. Acao; append-only.
   AJ_ARMAZENAMENTO,
+  // O que vai para onde (dono, 25/12/2026). LOCAL, append-only.
+  AJ_GRAV_LUGAR, AJ_CACHE_AUTO, AJ_COPIA_AJUSTES, AJ_COPIA_TRAZER,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1070,6 +1073,8 @@ _Static_assert(DEBRID_RD == 0 && DEBRID_TB == 1 && DEBRID_PM == 2 && DEBRID_AD =
 
 // "Pacote de selos": so o TAMANHO importa aqui (3 pacotes + "Do Nuvio"); o texto
 // de cada valor vem de selospacote_nome (textoValor / uxValorTexto).
+static const char *V_GRAV_LUGAR[] = { "Pendrive, se houver", "Esta TV" };
+static const char *V_COPIA_AJ[] = { "No pendrive", "Não copiar" };
 static const char *V_PROVEDORES_ESCOPO[] = { "Compartilhada neste aparelho", "Separada para este perfil" };
 static const char *V_HDR_UI[] = { "Automático", "Desligado" };
 static const char *V_LEG_MOSTRAR[] = { "Só meus idiomas", "Todas" };
@@ -2413,12 +2418,12 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Tecla Verde no guia", V_COR_GUIA, 6),          // local: corGuiaVerdeLocal
   ESC("Tecla Amarela no guia", V_COR_GUIA, 6),        // local: corGuiaAmarelaLocal
   ESC("Tecla Azul no guia", V_COR_GUIA, 6),           // local: corGuiaAzulLocal
-  ESC("Espelhamento DVR em rede (SMB)", V_LIGA, 2),   // local: dvrSmbAtivoLocal
-  ACAO("Servidor SMB (host/IP)"),                     // local: dvrSmbHostLocal
-  ACAO("Compartilhamento SMB"),                       // local: dvrSmbShareLocal
-  ACAO("Usuário SMB"),                                // local: dvrSmbUserLocal
-  ACAO("Senha SMB"),                                  // local: dvrSmbCredLocal
-  ACAO("Testar conexão SMB"),                         // local: dvrSmbTestarLocal
+  ESC("Copiar para a rede", V_LIGA, 2),   // local: dvrSmbAtivoLocal
+  ACAO("Servidor na rede"),                     // local: dvrSmbHostLocal
+  ACAO("Pasta na rede"),                       // local: dvrSmbShareLocal
+  ACAO("Usuário na rede"),                                // local: dvrSmbUserLocal
+  ACAO("Senha na rede"),                                  // local: dvrSmbCredLocal
+  ACAO("Testar a pasta na rede"),                         // local: dvrSmbTestarLocal
   NUM("Opacidade do fundo", 0, 100, 5, "%"),           // player.txt: leg_fundo_opac
   NUM("Espaçamento", VIDEO_LEG_ESPACO_MIN, VIDEO_LEG_ESPACO_MAX, 1, " px"), // player.txt: leg_espaco
   ESC(FT_AJ_SENSE_SEGURAR, V_SEGURAR_ILHA, 2),         // local: senseSegurarIlhaLocal
@@ -2442,6 +2447,10 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Fundo na cor de destaque", V_LIGA, 2),           // local: fundoAcentoLocal
   ACAO("Conectar celular"),
   ACAO("Espaço nesta TV"),
+  ESC("Guardar gravações", V_GRAV_LUGAR, 2),            // local: gravLugarLocal
+  ESC("Apagar cache sozinho", V_LIGA, 2),               // local: cacheAutoLocal
+  ESC("Copiar os ajustes", V_COPIA_AJ, 2),              // local: copiaAjustesLocal
+  ACAO("Trazer a cópia"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2904,6 +2913,10 @@ static const char *CHAVE[] = {
   "fundoAcentoLocal",
   "-celulares",
   "-armazenamento",
+  "gravLugarLocal",
+  "cacheAutoLocal",
+  "copiaAjustesLocal",
+  "-copiaTrazer",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3114,6 +3127,8 @@ static void uxNotificar(const char *s);
 static int clAberta(void);                 // ajustes_r2_celular.inc
 static void clConectar(void), clFechar(void), clEvento(SDL_Keycode k);
 static const char *clResumo(void);
+static void lgTrazer(void);
+static const char *lgCopiaData(void);
 static const char *lgResumo(void);         // ajustes_r2_lugares.inc
 static const char *dvrSmbTexto(int op) {
   static char buf[160];
@@ -3138,6 +3153,23 @@ static const char *dvrSmbTexto(int op) {
     return temPass ? "••••" : i18n("Não configurado");
   return dvrSmbTesteMsg[0] ? dvrSmbTesteMsg : i18n("Testar");
 }
+static atomic_int dvrTesteFio;   // 1 testando, 2 terminou e falta avisar
+static char dvrTesteRes[160];
+static int dvrTesteDeu;
+static void *dvrTesteRodar(void *u) {
+  (void)u;
+  dvrTesteRes[0] = 0;
+  dvrTesteDeu = ajDvrSmbTestar(dvrTesteRes, sizeof dvrTesteRes) > 0;
+  atomic_store(&dvrTesteFio, 2);
+  return NULL;
+}
+static void dvrTesteRecolher(void) {
+  if (atomic_load(&dvrTesteFio) != 2) return;
+  dvrSmbTesteOk = dvrTesteDeu;
+  snprintf(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg, "%s", dvrTesteRes[0] ? dvrTesteRes : i18n("Falha ao testar conexão SMB"));
+  atomic_store(&dvrTesteFio, 0);
+  uxNotificar(dvrSmbTesteMsg);
+}
 static void dvrSmbAtivar(int op) {
   static const char *DVR_ALFA_SMB =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:-/_ ";
@@ -3147,27 +3179,28 @@ static void dvrSmbAtivar(int op) {
   ajDvrSmbInfo(host, sizeof host, share, sizeof share, user, sizeof user, &temPass);
   if (op == AJ_DVR_SMB_HOST) {
     stCampo = op;
-    teclado_abrir_com("Servidor SMB (host/IP)", "Ex.: 192.168.1.10 ou nas.local", 120,
+    teclado_abrir_com("Servidor na rede", "Ex.: https://192.168.1.10:5006 (WebDAV) ou 192.168.1.10 (SMB)", 120,
                       DVR_ALFA_SMB, host[0] ? host : NULL);
   } else if (op == AJ_DVR_SMB_SHARE) {
     stCampo = op;
-    teclado_abrir_com("Compartilhamento SMB", "Ex.: Gravacoes/Nuvio", 120,
+    teclado_abrir_com("Pasta na rede", "Ex.: Gravacoes/Nuvio", 120,
                       DVR_ALFA_SMB, share[0] ? share : NULL);
   } else if (op == AJ_DVR_SMB_USER) {
     stCampo = op;
-    teclado_abrir_com("Usuário SMB", "Vazio usa acesso convidado.", 95,
+    teclado_abrir_com("Usuário na rede", "Vazio usa acesso convidado.", 95,
                       JF_ALFA_SENHA, user[0] ? user : NULL);
   } else if (op == AJ_DVR_SMB_PASS) {
     stCampo = op;
-    teclado_abrir_com("Senha SMB", "Vazio remove a senha salva.", 120,
+    teclado_abrir_com("Senha na rede", "Vazio remove a senha salva.", 120,
                       JF_ALFA_SENHA, NULL);
     teclado_tipo(TECLADO_TIPO_SENHA);
     teclado_mascarar(1);
   } else if (op == AJ_DVR_SMB_TESTAR) {
-    dvrSmbTesteOk = ajDvrSmbTestar(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg) > 0;
-    if (!dvrSmbTesteOk && !dvrSmbTesteMsg[0])
-      snprintf(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg, "%s", i18n("Falha ao testar conexão SMB"));
-    uxNotificar(dvrSmbTesteMsg);
+    pthread_t t;   // o teste grava e le pela rede: nunca no fio que desenha
+    if (atomic_load(&dvrTesteFio)) return;
+    snprintf(dvrSmbTesteMsg, sizeof dvrSmbTesteMsg, "%s", i18n("Testando…"));
+    atomic_store(&dvrTesteFio, 1);
+    if (pthread_create(&t, NULL, dvrTesteRodar, NULL)) atomic_store(&dvrTesteFio, 0); else pthread_detach(t);
   }
 }
 static void uxNotificar(const char *s);
@@ -3241,6 +3274,10 @@ static int valor[] = {
   1, /* fundoAcentoLocal: Desligado */
   0, /* celulares: acao */
   0, /* armazenamento: acao */
+  0, /* gravLugarLocal: Pendrive, se houver */
+  0, /* cacheAutoLocal: Ligado */
+  1, /* copiaAjustesLocal: Nao copiar */
+  0, /* trazer a copia: acao */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3265,6 +3302,10 @@ static const int valorPadrao[] = {
   1, /* fundoAcentoLocal: Desligado */
   0, /* celulares: acao */
   0, /* armazenamento: acao */
+  0, /* gravLugarLocal: Pendrive, se houver */
+  0, /* cacheAutoLocal: Ligado */
+  1, /* copiaAjustesLocal: Nao copiar */
+  0, /* trazer a copia: acao */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -4463,9 +4504,10 @@ static int ajOpcaoDisponivel(int op) {
 #endif
   if (op == AJ_SESSAO_SALA || op == AJ_CEL_CONECTAR) return !edPerfil;
 #ifdef __EMSCRIPTEN__
-  if (op == AJ_ARMAZENAMENTO) return 0;   // no .wgt nao ha disco do app para medir
+  if (op == AJ_ARMAZENAMENTO || (op >= AJ_GRAV_LUGAR && op <= AJ_COPIA_TRAZER)) return 0;   // no .wgt nao ha disco do app para medir
 #else
-  if (op == AJ_ARMAZENAMENTO) return !edPerfil;
+  if (op == AJ_ARMAZENAMENTO || op == AJ_CACHE_AUTO || op == AJ_COPIA_AJUSTES || op == AJ_COPIA_TRAZER) return !edPerfil;
+  if (op == AJ_GRAV_LUGAR) return !edPerfil && dvrSmbSuportado();
 #endif
   if (op == AJ_MENU_ESPORTES && !layout_modo_mobile() && !layout_desktop_ativo()) return 0;
   if ((op == AJ_PECA || op == AJ_PECA_PAREAR) && !pecatv_disponivel()) return 0;
@@ -8286,6 +8328,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_SENSE_BYOK_PROVEDOR:
     case AJ_SENSE_BYOK_CHAVE:
     case AJ_SENSE_BYOK_APAGAR:
+    case AJ_GRAV_LUGAR: case AJ_CACHE_AUTO: case AJ_COPIA_AJUSTES:
     case AJ_P2P_LIMITE:     /* #334: o disco e desta TV */
     case AJ_P2P_DESTINO:    /* #205: pendrive USB desta TV */
     case AJ_JF_LIGADO:
@@ -8441,6 +8484,7 @@ static int soNaTv(int op) {
     case AJ_DVR_SMB_HOST: case AJ_DVR_SMB_SHARE: case AJ_DVR_SMB_USER:
     case AJ_DVR_SMB_PASS: case AJ_DVR_SMB_TESTAR:
     case AJ_P2P_LIGADO: case AJ_JF_LIGADO: case AJ_POSTER_PROV: case AJ_EPG_PAIS:
+    case AJ_GRAV_LUGAR: case AJ_CACHE_AUTO: case AJ_COPIA_AJUSTES: case AJ_COPIA_TRAZER:
     case AJ_P2P_LIMITE: case AJ_P2P_DESTINO: case AJ_RELOGIO_12H:
     case AJ_AUDIO_OFFSET: case AJ_DTS_AC3: case AJ_ANDROID_ESTEREO: case AJ_DV_MKV: case AJ_DV7: case AJ_DV7_MAPPING: case AJ_DV_AUDIO: case AJ_MP4_BD_TEST: case AJ_HDR10P_STRIP:
     case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM:
@@ -10579,7 +10623,7 @@ static const char *ajudaOpcaoTv(int op) {
         return "Espelhamento de DVR em rede indisponível nesta TV.";
 #endif
       }
-      return "Ative \"Espelhamento DVR em rede (SMB)\" para configurar o destino SMB.";
+      return "Ligue primeiro a cópia para a rede.";
     }
     if (op == AJ_PERFIL_LIVETV)
       return perfil_infantil_ativo()
@@ -10823,7 +10867,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_COR_GUIA_VERMELHA: case AJ_COR_GUIA_VERDE: case AJ_COR_GUIA_AMARELA: case AJ_COR_GUIA_AZUL:
       return "Atalho da tecla colorida correspondente (ou F1–F4 no teclado) dentro do Guia de TV e do mini guia.";
     case AJ_DVR_SMB_ATIVO: return "Espelha gravações agendadas do DVR para uma pasta SMB na rede local. Disponível no Android TV e no Desktop; indisponível no LG webOS e no Samsung Tizen.";
-    case AJ_DVR_SMB_HOST: return "Endereço IP ou nome na rede do servidor SMB (NAS ou PC) que receberá as gravações espelhadas.";
+    case AJ_DVR_SMB_HOST: return "O NAS ou computador que recebe as cópias. Em NAS de hoje, use o endereço WebDAV, com https://. Só o endereço, sem https://, usa o SMB antigo, que muitos NAS desligam. Com o app do Tailscale na TV, vale também o endereço 100.x ou .ts.net.";
     case AJ_DVR_SMB_SHARE: return "Nome da pasta compartilhada no servidor SMB onde os arquivos gravados serão salvos.";
     case AJ_DVR_SMB_USER: return "Usuário de acesso à pasta SMB. Deixe vazio para usar acesso convidado.";
     case AJ_DVR_SMB_PASS: return "Senha da conta SMB, guardada ofuscada nesta TV. Vazio remove a senha salva.";
@@ -11199,6 +11243,10 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_SENSE_BYOK_APAGAR:
       return FT_SENSE_BYOK_SO_NESTA_TV;
     case AJ_DICASCONTROLE: return "Dicas do controle";
+    case AJ_GRAV_LUGAR: return "Onde ficam as próximas gravações da TV ao vivo. O que já foi gravado fica onde está. Se o pendrive sair ou encher, a gravação continua nesta TV.";
+    case AJ_CACHE_AUTO: return "Quando restar menos de 10% livre, apaga o cache de filmes. Gravações e arquivos seus nunca saem.";
+    case AJ_COPIA_AJUSTES: return "Guarda no pendrive uma cópia por semana dos ajustes desta TV, com as quatro últimas. Senhas, chaves e contas não entram.";
+    case AJ_COPIA_TRAZER: return "Aplica nesta TV a cópia mais nova do pendrive. Serve para quem trocou de TV.";
     case AJ_ARMAZENAMENTO: return "Mostra quanto espaço livre há nesta TV e no pendrive, e o que o Nuvio guarda em cada um. OK mede de novo.";
     case AJ_CEL_CONECTAR: return "Conecte o celular para digitar, buscar e controlar esta TV. A página do Nuvio abre no navegador, sem instalar nada, e você permite com o controle.";
     case AJ_SESSAO_SALA: return "A TV mostra um código. Cada pessoa entra pelo celular, sem instalar nada, e diz sim ou não aos mesmos títulos. A TV abre o primeiro em que todos disseram sim.";
@@ -13682,6 +13730,7 @@ static void eventoTela(const SDL_Event *e) {
     if (focoOp == AJ_SESSAO_SALA) { pediuSessaoSala = 1; return; }
     if (focoOp == AJ_CEL_CONECTAR) { clConectar(); return; }
     if (focoOp == AJ_ARMAZENAMENTO) { lugares_medir(1); return; }
+    if (focoOp == AJ_COPIA_TRAZER) { lgTrazer(); return; }
     if (focoOp == AJ_NOVIDADES20) { pediuNovidades20 = 1; return; }
     if (focoOp == AJ_APOIAR) { apoioAbrir(); return; }
     if (focoOp == AJ_ADDONS) { pediuAddons = 1; return; }
@@ -15068,7 +15117,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_PERFIL_ATIVO: case AJ_REMEMBER_PROFILE: case AJ_AJUSTES_DO_PRINCIPAL: case AJ_SYNC: case AJ_SAIR: case AJ_LOGIN_CODIGO:
     case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_ADDONS_LIGADO: case AJ_DEBRID_LIGADO: case AJ_ADDONS_PRINCIPAL: case AJ_PROVEDORES_ESCOPO: case AJ_ENQUETES:
     case AJ_AMIGOS_PERFIS:
-    case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: case AJ_SESSAO_SALA: case AJ_CEL_CONECTAR: case AJ_ARMAZENAMENTO:
+    case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: case AJ_SESSAO_SALA: case AJ_CEL_CONECTAR: case AJ_ARMAZENAMENTO: case AJ_GRAV_LUGAR: case AJ_CACHE_AUTO: case AJ_COPIA_AJUSTES: case AJ_COPIA_TRAZER:
       return AJPV_CONTA;
     case AJ_SALVOS_DEST: case AJ_TRAKT: case AJ_SIMKL: case AJ_DISCORD: case AJ_HIST_CONTA: case AJ_SOCIAL: case AJ_DIARIO_NUVEM:
       return AJPV_RASTREIO;

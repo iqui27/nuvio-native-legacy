@@ -233,6 +233,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "fontefalha.h"
 #include "p2p.h"
 #include "p2pmotor.h"
+#include "lugares.h"
 #include "perdifio.h"
 #include "player.h"
 #include "farolacao_rede.h"
@@ -9444,6 +9445,35 @@ static void companionSincronizarContexto(void) {
   }
 }
 
+// Pendrive que entra ou sai (Armazenamento). O convite leva a escolher os usos; nada muda
+// sozinho. Na LG o pendrive so aparece se ja estava na TV ao ligar, entao nao ha aviso la.
+static void pendrivePasso(Uint32 agora) {
+  int ev = ajustes_lugares_passo(agora, player_aberto());
+  static char tam[40];
+  Lugar l[LUGAR_N];
+  if (ev > 0) {
+    IlhaModal m;
+    IlhaAvisoEx a;
+    memset(&m, 0, sizeof m); memset(&a, 0, sizeof a);
+    lugares_ler(l);
+    snprintf(tam, sizeof tam, "%u GB", (unsigned)((l[LUGAR_USB].total + (512u << 20)) >> 30));
+    snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Pendrive novo"));
+    snprintf(m.linha, sizeof m.linha, "%s", tam);
+    snprintf(m.texto, sizeof m.texto, "%s", i18n("Pode guardar o cache de filmes, a pausa da TV ao vivo e uma cópia dos ajustes. Nada do que está nele muda."));
+    snprintf(m.icone, sizeof m.icone, "aj_usb");
+    m.nBotoes = 2;
+    snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Escolher usos"));
+    snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Agora não"));
+    a.chave = "pendrive"; a.tipo = ILHA_INFO; a.icone = "aj_usb"; a.texto = i18n("Pendrive novo"); a.meta = tam; a.ms = 9000u; a.modal = &m;
+    ilha_avisar_ex(&a);
+  } else if (ev < 0) {
+    int k, n = dvr_listar_agendados(NULL, 0), gravando = 0;
+    DvrAgendamento *g = n > 0 ? malloc((size_t)n * sizeof *g) : NULL;
+    if (g) { n = dvr_listar_agendados(g, n); for (k = 0; k < n; k++) gravando |= g[k].estado == DVR_AG_GRAVANDO; free(g); }
+    ilha_retirar("pendrive");
+    if (gravando) ilha_avisar("pendrive-saiu", ILHA_INFO, "aj_usb", i18n("O pendrive saiu. A gravação continua nesta TV."), 7000u, 0);
+  }
+}
 static void companionPasso(float dt, Uint32 agora) {
   if ((companionui_aberta() || companionui_folha_fechando()) && !celularesPermitidos())
     companionui_fechar_imediato();
@@ -11025,6 +11055,12 @@ void app_atualizar(float dt, Uint32 agora) {
     if (ilhasinais_pediu_trakt() && !player_aberto()) {
       if (detail_aberto()) detail_fechar_seco();
       ajustes_abrir_no_trakt();
+      trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
+    }
+    pendrivePasso(agora);
+    if (ilhasinais_pediu_pendrive() && !player_aberto()) {
+      if (detail_aberto()) detail_fechar_seco();
+      ajustes_abrir_no_armazenamento();
       trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
     }
     // O aviso do Farol (issue 20): AZUL/CH+ abre o Farol ja no veredito.

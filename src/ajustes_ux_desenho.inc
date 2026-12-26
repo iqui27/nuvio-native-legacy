@@ -1155,6 +1155,7 @@ static const char *ajEstadoAcao(int op) {
   static char b[64];
   if (op == AJ_CEL_CONECTAR) return clResumo();
   if (op == AJ_ARMAZENAMENTO) return lgResumo();
+  if (op == AJ_COPIA_TRAZER) return lgCopiaData();
   if (op == AJ_FIL_ORDEM) {
     int home = fil_n_na_home(), fila = fil_n_fila();
     if (fila) snprintf(b, sizeof b, i18n("%d na Home · %d na fila"), home, fila);

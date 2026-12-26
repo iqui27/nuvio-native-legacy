@@ -10,14 +10,14 @@ int main(void) {
   char dir[] = "/tmp/nuvio-aj-lug.XXXXXX";
   assert(mkdtemp(dir)); assert(setenv("NUVIO_DADOS", dir, 1) == 0); unsetenv("NUVIO_LUG");
   dados_iniciar(dir); player_dir(dir); ajustes_dir(dir); layout_modo_definir(0); ajustes_iniciar(); montarTela();
-  assert(!strcmp(CHAVE[AJ_ARMAZENAMENTO], "-armazenamento") && AJ_ARMAZENAMENTO == AJ_CEL_CONECTAR + 1 && psItemDe(AJ_ARMAZENAMENTO) >= 0);
-  assert(!strcmp(TELA[triDono(psItemDe(AJ_P2P_DESTINO))].peca, "armazenamento"));   // mudaram de casa com a mesma chave
+  assert(!strcmp(CHAVE[AJ_ARMAZENAMENTO], "-armazenamento") && AJ_ARMAZENAMENTO == AJ_CEL_CONECTAR + 1 && AJ_COPIA_TRAZER == AJ_ARMAZENAMENTO + 4 && psItemDe(AJ_ARMAZENAMENTO) >= 0);
+  assert(!strcmp(TELA[triDono(psItemDe(AJ_P2P_DESTINO))].peca, "armusos"));   // mudaram de casa com a mesma chave
   valor[AJ_IDIOMA] = 0;
-  LK.modo = 0; p = lgPagina();                       // ainda medindo: nada para apagar
+  LK.modo = 0; lgLer(); p = lgLiberar();                       // ainda medindo: nada para apagar
   assert(!LG.viu && !strcmp(lgResumo(), i18n("Medindo…")) && !strcmp(p->it[item(p, LG_FILMES)].b, "Medindo…"));
   psLink = LG_FILMES; assert(lgEvento(SDLK_RETURN) && lgEvento(SDLK_RETURN) && !LK.apagou);
-  LK.modo = -1; p = lgPagina();
-  assert(LG.viu && item(p, AJ_ARMAZENAMENTO) >= 0 && item(p, LG_USB) >= 0);
+  LK.modo = -1; lgLer(); p = lgLiberar();
+  assert(LG.viu && item(lgLugares(), AJ_ARMAZENAMENTO) >= 0 && item(lgLugares(), LG_USB) >= 0);
   assert(!strcmp(lgTam(8ull << 30, b, sizeof b), "8 GB") && strstr(lgTam((1ull << 30) + (103ull << 20), b, sizeof b), "1") && !strcmp(lgTam(620ull << 20, b, sizeof b), "620 MB"));
   assert(!strcmp(lgTam((10ull << 30) - 1, b, sizeof b), "10 GB") && !strcmp(lgTam(2ull << 40, b, sizeof b), "2 TB"));
   psLink = LG_FILMES; assert(lgLugar() == LUGAR_USB);                    // la esta o cache
@@ -35,6 +35,20 @@ int main(void) {
   lgEvento(SDLK_RETURN); assert(!LG.armado);                             // vazio: nada a confirmar
   psLink = 0; focoOp = AJ_ARMAZENAMENTO; assert(!lgEvento(SDLK_RETURN) && lgLugar() == LUGAR_TV);
   { uint64_t s = 0; for (int i = 0; i < 4; i++) s += lgParte(&LG.l[LUGAR_USB], i); assert(s == LG.l[LUGAR_USB].total - LG.l[LUGAR_USB].livre); }
+  // Gravacoes: cancelar e apagar so no segundo OK, e so do mesmo item.
+  setenv("NUVIO_LUG_GRAV", "1", 1); SDL_Delay(1050); p = lgGravacoes();
+  assert(lgAgN == 2 && lgGrN == 3 && !strcmp(lgGr[0].titulo, "Severance") && item(p, LG_AGENDA) >= 0 && item(p, LG_SALVA - 2) >= 0);
+  psLink = LG_AGENDA; lgEvento(SDLK_RETURN); assert(LG.armado == LG_AGENDA && !lgCancelou);
+  snprintf(lgAg[0].canalId, sizeof lgAg[0].canalId, "outro"); lgEvento(SDLK_RETURN); assert(!lgCancelou);   // a lista andou: pergunta de novo
+  lgEvento(SDLK_RETURN); assert(lgCancelou == 1);
+  psLink = LG_SALVA; lgEvento(SDLK_RETURN); assert(!lgEvento(SDLK_DOWN) && !lgApagou); lgEvento(SDLK_RETURN); lgEvento(SDLK_RETURN); assert(lgApagou == 1);
+  // A copia: ida e volta, sem senha nem chave, e lixo nao muda nada.
+  { char *t = lgCopiaTexto();
+    int op = AJ_QUALIDADE, v = valor[op];
+    assert(t && ajustePortavel(op) && strstr(t, CHAVE[op]) && !strstr(t, "debrid") && !strstr(t, "Cred") && !strstr(t, "token"));
+    valor[op] = !v; assert(lgCopiaAplicar(t) == 1 && valor[op] == v); free(t); }
+  { char x[] = "outra coisa\n"; assert(lgCopiaAplicar(x) == -1); }
+  { char x[200]; int v = valor[AJ_QUALIDADE]; snprintf(x, sizeof x, "NUVIO-AJUSTES 1\n%s 9999\nnaoExiste 1\nlinha torta\n", CHAVE[AJ_QUALIDADE]); assert(!lgCopiaAplicar(x) && valor[AJ_QUALIDADE] == v); }
   puts("ajustes_lugares: PASS");
   return 0;
 }

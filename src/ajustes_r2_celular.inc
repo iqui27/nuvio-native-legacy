@@ -91,10 +91,10 @@ static const PsPagina *clPagina(void) {
 #undef CL_IT
   return &p;
 }
-static const PsPagina *lgPagina(void);   // ajustes_r2_lugares.inc
+static const PsPagina *psViva(const char *peca);   // ajustes_r2_lugares.inc
 static const PsPagina *psPg(int pag) {
-  const PsPagina *p = &PS_PAGINAS[pag - 1];
-  return !strcmp(p->peca, "celulares") ? clPagina() : !strcmp(p->peca, "armazenamento") ? lgPagina() : p;
+  const PsPagina *p = &PS_PAGINAS[pag - 1], *v = !strcmp(p->peca, "celulares") ? clPagina() : psViva(p->peca);
+  return v ? v : p;
 }
 
 // --- CONECTAR E GERENCIAR -----------------------------------------------------------------

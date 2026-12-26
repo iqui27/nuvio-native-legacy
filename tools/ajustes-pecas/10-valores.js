@@ -169,6 +169,8 @@ const VALEM={
  AMPLIAR_UI:{'Pela TV':iC('tv',AZ),'Pelo app (4K)':iC('scaling',LV)},
  AMPLIACAO_ALGO:{'SGSR':iC('zoom-in',AZ),'SGSR nítido':iC('sparkle',AZ),'FSR 1 (EASU+RCAS)':iC('cpu',VM),'Lanczos':iC('waves',TL),'Bilinear':iC('grid-2x2',CZ)},
  QUALIDADE_IMG:{'Baixa':()=>pix(4),'Padrão':()=>pix(8),'Alta':()=>pix(16)},
+ GRAV_LUGAR:{'Pendrive, se houver':iC('usb',VE),'Esta TV':iC('tv',AZ)},
+ COPIA_AJUSTES:{'No pendrive':iC('usb',VE),'Não copiar':iC('ban',L)},
  P2P_DESTINO:{'Interno':iC('hard-drive',AZ),'Pendrive USB':iC('usb',VE)},
  MEDIDOR:{'Mínimo':scr(fr(40,7,12,5,VE)),'Menor':scr(fr(33,7,19,10,VE)),'Grande':scr(fr(26,7,26,18,VE))},
  FAROL_AVISOS:{'Só quando eu abrir':iC('bell-off',CZ),'Ligado':iC('bell-ring',AM)},

@@ -52,6 +52,20 @@ int main(void) {
   assert(!tem(usb, "wa/123456") && !tem(usb, "wa/9-1.part"));
   assert(tem(usb, "wa/777") && tem(usb, "wa/foto.jpg") && tem(usb, "nuvio-timeshift/ts-1.ts") && tem(usb, "Nuvio/Gravacoes/jogo.ts") && tem(usb, "Fotos/ferias.jpg") && tem(tv, "dvr/novela.ts"));
   assert(lugares_limpar(LUGAR_IMAGENS)); espera(o); assert(imgs == 1 && !o[LUGAR_TV].imagens && parou == 1);
+  // velocidade: mede e nao deixa rastro
+  { int g, l, i; assert(!lugares_velocidade(&g, &l) && lugares_testar());
+    for (i = 0; i < 2000 && lugares_velocidade(&g, &l) == 1; i++) SDL_Delay(10);
+    assert(lugares_velocidade(&g, &l) == 2 && g > 0 && l > 0 && !tem(usb, ".nuvio-teste.tmp")); }
+  // copia: uma por semana, as quatro mais novas; arquivo de outro nome fica
+  { char d[16], *t;
+    cria(usb, "Nuvio/Copias", "ajustes-2026-01-01.txt", 1); cria(usb, "Nuvio/Copias", "ajustes-2026-01-08.txt", 1); cria(usb, "Nuvio/Copias", "ajustes-2026-01-15.txt", 1);
+    cria(usb, "Nuvio/Copias", "ajustes-2026-01-22.txt", 1); cria(usb, "Nuvio/Copias", "minhas-notas.txt", 1);
+    assert(!lugares_copia_data(d, sizeof d));
+    lugares_copiar("ola\n", 0); espera(o);
+    t = lugares_copia_ler(d, sizeof d); assert(t && !strcmp(t, "ola\n") && strcmp(d, "2026-01-22") > 0); free(t);
+    assert(lugares_copia_data(d, sizeof d) && !tem(usb, "Nuvio/Copias/ajustes-2026-01-01.txt") && tem(usb, "Nuvio/Copias/ajustes-2026-01-08.txt") && tem(usb, "Nuvio/Copias/minhas-notas.txt"));
+    lugares_copiar("de novo\n", 0); espera(o); t = lugares_copia_ler(d, sizeof d); assert(!strcmp(t, "ola\n")); free(t);   // ainda nao fez uma semana
+    lugares_copiar("ja\n", 1); espera(o); t = lugares_copia_ler(d, sizeof d); assert(!strcmp(t, "ja\n")); free(t); }
   temUsb = 0; lugares_medir(1); espera(o); assert(!o[LUGAR_USB].existe && !o[LUGAR_USB].filmes);   // tirou o pendrive
   snprintf(c, sizeof c, "rm -rf '%s'", base); assert(!system(c));
   puts("lugares: PASS");
