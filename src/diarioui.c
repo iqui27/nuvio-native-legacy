@@ -4,6 +4,7 @@
 #include "diarioperfil.h"
 #include "diarionuvem.h"
 #include "dormiu.h"
+#include "padrao_nuvio.h"
 #include "ajustes.h"
 #include "anim.h"
 #include "focovivo.h"
@@ -235,10 +236,11 @@ static void tokRgbInt(uint32_t tok, int *r, int *g, int *b, int *a) {
 // As pranchas do Fluxo 07 usam a Inter de texto, como Comunidade, Trava e
 // Assistir Juntos ja usam; a Display estreitava as frases e mudava as quebras.
 static TxtEstilo papelDisplay(void) { return F00_TXT(DISPLAY); }
-static TxtEstilo papelTitle(void)   { return F00_TXT(TITLE); }
-static TxtEstilo papelBodyL(void)   { return F00_TXT(BODY_L); }
-static TxtEstilo papelBody(void)    { return F00_TXT(BODY); }
-static TxtEstilo papelCap(void)     { return F00_TXT(CAPTION); }
+static TxtEstilo papelTitle(void)   { return PN_TXT(TITLE); }
+static TxtEstilo papelBodyL(void)   { return PN_TXT(BODY_L); }
+static TxtEstilo papelRotulo(void)  { return PN_TXT(LABEL); }
+static TxtEstilo papelBody(void)    { return PN_TXT(BODY); }
+static TxtEstilo papelCap(void)     { return PN_TXT(CAPTION); }
 
 static float escreverTokBruta(TxtEstilo e, const char *s, uint32_t tok,
                               float x, float y, float maxW, float alpha) {
@@ -251,7 +253,6 @@ static float escreverTokBruta(TxtEstilo e, const char *s, uint32_t tok,
   return (float)l.w;
 }
 
-static void acento(float *r, float *g, float *b) { ajustes_acento(r, g, b); }
 
 // --- Tempo, datas e filtros ------------------------------------------------
 static long long agoraParede(void) {
@@ -352,7 +353,7 @@ static int paginaCoberta(void) {
 
 // A zona fica guardada para o retorno. As acoes sem mola tambem cedem o foco.
 static int focoNaZona(int zona) {
-  return S.zona == zona && !paginaCoberta();
+  return S.zona == zona && !pn_fora && !paginaCoberta();
 }
 
 static int mesmoRegistro(const DiarioEntrada *a, const DiarioEntrada *b) {
@@ -721,31 +722,25 @@ static void apagarEntradaDiario(void) {
 
 // --- Superficie Vidro / Solido e Botoes ------------------------------------
 // Superficie de repouso que cede ao acento, e a mesma linha nas duas tintas.
-static void fundoFoco(GfxRect r, unsigned repouso, float f, float a) {
-  if (f < 0.995f) corTok(r, 0.5f, repouso, a * (1.0f - f));
-  if (f > 0.005f) plrui_pilula_foco(r, a * f);
-}
-static uint32_t tintaSobreFoco(void) { return ajustes_tinta_foco() < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK; }
+static uint32_t tintaSobreFoco(void) { return pn_tinta_foco(); }
 static void escreverFoco(TxtEstilo e, const char *s, uint32_t repouso, float f, float x, float y, float w, float a) {
   if (f < 0.995f) escreverTokBruta(e, s, repouso, x, y, w, a * (1.0f - f));
-  if (f > 0.005f) escreverTokBruta(e, s, tintaSobreFoco(), x, y, w, a * f);
+  if (f > 0.005f) escreverTokBruta(e, s, repouso == NV_C_GLASS_FG_66 ? pn_tinta2_foco() : pn_tinta_foco(), x, y, w, a * f);
 }
 static void desenharChip(GfxRect r, const char *rot, const char *ico,
                          float f, float ajuste, float af) {
-  fundoFoco(r, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, f, af);
-  float ink = anim_mistura(243.0f, f > 0.0f ? (float)ajustes_tinta_foco() : 243.0f, f) / 255.0f;
-  float cx = r.x + DU_CHIP_PAD + ajuste;
+  unsigned sinal = pn_sinal(NV_C_GLASS_FG, f);
+  pn_placa(pn_maior(r, 4, 2, f), r.h, 0, f, af);
+  float cx = r.x + 26.0f + ajuste;
   if (ico && ico[0]) {
-    gfx_icone((GfxRect){ cx, r.y + (r.h - DU_CHIP_ICON) * .5f, DU_CHIP_ICON, DU_CHIP_ICON }, ico, ink, ink, ink, af);
-    cx += DU_CHIP_ICON + DU_CHIP_GAP;
+    gfx_icone((GfxRect){ cx, r.y + (r.h - 22.0f) * .5f, 22.0f, 22.0f }, ico, GFX_TOK_RGB(sinal), af);
+    cx += 32.0f;
   }
-  escreverFoco(papelBodyL(), rot, NV_C_GLASS_FG, f, cx, r.y + (r.h - NV_R_PANEL) * .5f, r.w - (cx - r.x) - 16.0f, af);
+  escreverFoco(papelRotulo(), rot, NV_C_GLASS_FG, f, cx, r.y + (r.h - 28.0f) * .5f, r.w - (cx - r.x) - 16.0f, af);
 }
 
 static float largChip(const char *rot, const char *ico) {
-  float w = DU_CHIP_PAD + NV_R_PANEL_LG + (float)txt_largura_familia(papelBodyL(), rot, txt_fonte_interface());
-  if (ico && ico[0]) w += DU_CHIP_ICON + DU_CHIP_GAP;
-  return w < 110.0f ? 110.0f : w;
+  return 52.0f + (ico && ico[0] ? 32.0f : 0) + (float)txt_largura_familia(papelRotulo(), rot, txt_fonte_interface());
 }
 
 // --- Desenho: Principal (D-01, D-02, D-04, D-05, D-06, D-07) ----------------

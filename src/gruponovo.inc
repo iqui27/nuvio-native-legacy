@@ -21,7 +21,7 @@ static void desenhar_wash(const GrupoMotor *m, GrupoFase fase, float a) {
 static void gn_topo(const char *pagina, const char *frase, const char *apoio, float a) {
   gr_linha(TXT_VOD_40B, pagina, GN_X, 86, 1400, NV_C_GLASS_FG_66, a, 0);
   gr_linha(TXT_VOD_52B, frase, GN_X, 156, 1400, NV_C_GLASS_FG, a, 0);
-  gr_linha(TXT_VOD_28M, apoio, GN_X, 216, 1400, NV_C_GLASS_FG_66, a, 0);
+  gr_linha(TXT_VOD_26M, apoio, GN_X, 216, 1400, NV_C_GLASS_FG_66, a, 0);
 }
 
 static const char *gn_nome(const GrupoMembro *mb) {
@@ -56,18 +56,18 @@ static void gn_convite(const GrupoMotor *m, float a) {
     float tx = G.qrTex ? 1570 : x, tw = 1800 - tx;
     gr_linha(TXT_VOD_22M, i18n("Entrar pelo celular"), tx, 374, tw, NV_C_GLASS_FG_66, a, 0);
     gr_linha(TXT_VOD_40B, cod, tx, 424, tw, NV_C_GLASS_FG, a, 0);
-    txt_bloco_corta_bruto(TXT_VOD_16M, i18n("Votos secretos, junto com a TV."), GFX_TOK_BYTES(NV_C_GLASS_FG),
+    txt_bloco_corta_bruto(TXT_VOD_18M, i18n("Votos secretos, junto com a TV."), GFX_TOK_BYTES(NV_C_GLASS_FG),
                           tx, 462, tw, 22, a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
   } else {
     gr_linha(TXT_VOD_22M, i18n("Modo local nesta TV"), x, 348, w, NV_C_GLASS_FG, a, 0);
-    gr_linha(TXT_VOD_16M, i18n("Sem sala ao vivo. Os votos são dados aqui, um de cada vez."), x, 380, w, NV_C_GLASS_FG_66, a, 0);
+    gr_linha(TXT_VOD_18M, i18n("Sem sala ao vivo. Os votos são dados aqui, um de cada vez."), x, 380, w, NV_C_GLASS_FG_66, a, 0);
   }
   for (int i = 0; i < m->nMembros && y < 960; i++, y += passo) {
     const GrupoMembro *mb = &m->membros[i];
     int aqui = mb->eu || mb->online;
     gn_rosto(x, y, 60, mb, i, a);
-    gr_linha(TXT_VOD_22B, mb->nome[0] ? mb->nome : i18n("Colega"), x + 80, y + 18, w - 130, NV_C_GLASS_FG, a, 0);
-    gr_linha(TXT_VOD_16M, i18n(mb->eu ? "Na TV" : aqui ? "Já entrou" : "Ainda não chegou"), x + 80, y + 46, w - 130, NV_C_GLASS_FG_66, a, 0);
+    gr_linha(TXT_VOD_22S, mb->nome[0] ? mb->nome : i18n("Colega"), x + 80, y + 18, w - 130, NV_C_GLASS_FG, a, 0);
+    gr_linha(TXT_VOD_18M, i18n(mb->eu ? "Na TV" : aqui ? "Já entrou" : "Ainda não chegou"), x + 80, y + 46, w - 130, NV_C_GLASS_FG_66, a, 0);
     gr_tok((GfxRect){x + w - 24, y + 23, 14, 14}, .5f, aqui ? NV_C_STATUS_GREEN : NV_C_GLASS_FG_45, a);
   }
 }
@@ -115,8 +115,8 @@ static void desenhar_montando(const GrupoMotor *m, float a) {
       GfxRect r = {GN_X + pos * passo, topo, cw, cw * 1.5f};
       registrar_foco_mouse(r, Z_MONT_PILHA, item);
       desenhar_poster((GfxRect){r.x - r.w * (k - 1) * .5f, r.y - r.h * (k - 1) * .5f, r.w * k, r.h * k}, c, 14, ia);
-      gr_linha(TXT_VOD_22B, c->titulo, r.x, 658 + 8 * f, cw, NV_C_GLASS_FG, ia, 0);
-      gr_linha(TXT_VOD_16M, c->extra ? i18n("Sugestão da noite") : c->durLabel, r.x, 690 + 8 * f, cw, NV_C_GLASS_FG_66, ia, 0);
+      gr_linha(TXT_VOD_22S, c->titulo, r.x, 658 + 8 * f, cw, NV_C_GLASS_FG, ia, 0);
+      gr_linha(TXT_VOD_18M, c->extra ? i18n("Sugestão da noite") : c->durLabel, r.x, 690 + 8 * f, cw, NV_C_GLASS_FG_66, ia, 0);
     }
   }
   const GrAcao b[] = {
@@ -151,20 +151,15 @@ static void desenhar_modal_sugerir(const GrupoMotor *m, float pagina) {
     float ia = a * borda * (fora ? GFX_TOK_A(NV_C_GLASS_FG_45) : 1);
     GfxRect r = {GN_X, 222 + pos * passo, larg, 124};
     if (!fora) registrar_foco_mouse(r, Z_MODAL_SUG, i);
-    if (!gfx_transformado()) gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, 1 + .02f * f, 0, 0);
-    gr_tok(r, 28.0f / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, ia * (1 - f));
-    float cr, cg, cb;
-    ajustes_acento(&cr, &cg, &cb);
-    if (f > 0) gfx_cor(r, 28.0f / r.h, cr, cg, cb, ia * f);
-    unsigned tinta = gr_meio(NV_C_GLASS_FG, (ajustes_tinta_sobre_acento() << 8) | 255u, f);
+    pn_placa(pn_maior(r, 5, 5, f), PN_CARTAO_R, 0, f, ia);
+    unsigned tinta = pn_tinta(NV_C_GLASS_FG, f);
     desenhar_poster((GfxRect){r.x + 20, r.y + 14, 64, 96}, s, 8, ia);
     char meta[128];
     if (fora) snprintf(meta, sizeof meta, "%s", i18n("Já está na mesa"));
     else if (s->ano > 0) snprintf(meta, sizeof meta, "%d%s%s", s->ano, s->durLabel[0] ? " · " : "", s->durLabel);
     else snprintf(meta, sizeof meta, "%s", s->durLabel);
-    gr_linha(TXT_VOD_28B, s->titulo, r.x + 108, r.y + 46, larg - 140, tinta, ia, 0);
-    gr_linha(TXT_VOD_22M, meta, r.x + 108, r.y + 84, larg - 140, tinta, ia * .8f, 0);
-    gfx_sem_transformar();
+    gr_linha(TXT_VOD_26B, s->titulo, r.x + 108, r.y + 46, larg - 140, tinta, ia, 0);
+    gr_linha(TXT_VOD_22M, meta, r.x + 108, r.y + 84, larg - 140, pn_tinta2(NV_C_GLASS_FG_66, f), ia, 0);
   }
   // O cartaz grande e o do item em foco, trocando no lugar.
   for (int i = 0; i < total; i++) {
@@ -175,10 +170,10 @@ static void desenhar_modal_sugerir(const GrupoMotor *m, float pagina) {
   }
   { const float f = foco_vivo(&dono, 99, G.modalSugerir && G.modalIdx == total);
     const char *rot = i18n("Fechar");
-    GfxRect r = {GN_X, 222 + passo * (float)n + 14, gr_medir(TXT_VOD_22B, rot) + 64, MODAL21_BOTAO_H};
+    GfxRect r = {GN_X, 222 + passo * (float)n + 14, gr_medir(TXT_VOD_22S, rot) + 64, MODAL21_BOTAO_H};
     registrar_foco_mouse(r, Z_MODAL_SUG, total);
     unsigned tinta = gr_pilula(r, f, NV_C_GLASS_FG, 0, a);
-    gr_linha(TXT_VOD_22B, rot, r.x, r.y + r.h * .5f, r.w, tinta, a, 1); }
+    gr_linha(TXT_VOD_22S, rot, r.x, r.y + r.h * .5f, r.w, tinta, a, 1); }
 }
 
 // ------------------------------------------------------------------- votar
@@ -214,7 +209,7 @@ static float gn_carta(const GrupoMotor *m, int i, float a) {
     size_t n = strlen(meta);
     if (*campos[k]) snprintf(meta + n, sizeof meta - n, "%s%s", n ? " · " : "", campos[k]);
   }
-  gr_linha(TXT_VOD_25M, meta, x, 344, w, NV_C_GLASS_FG_88, a, 0);
+  gr_linha(TXT_VOD_26M, meta, x, 344, w, NV_C_GLASS_FG_88, a, 0);
   return txt_bloco_corta_bruto(TXT_VOD_26M, c->pitch, GFX_TOK_BYTES(NV_C_GLASS_FG), x, 380, 760, 38, a, 3);
 }
 
@@ -282,7 +277,7 @@ static void desenhar_match(const GrupoMotor *m, float a) {
     gn_rosto(x, 300, 72, &m->membros[i], i, a);
     x += 84;
   }
-  gr_linha(TXT_VOD_28B, i18n(m->unanime ? "Todo mundo quer este" : "O mais votado"), GN_X, 418, 1400, NV_C_GLASS_FG, a, 0);
+  gr_linha(TXT_VOD_26B, i18n(m->unanime ? "Todo mundo quer este" : "O mais votado"), GN_X, 418, 1400, NV_C_GLASS_FG, a, 0);
   gr_linha(gr_medir(TXT_VOD_88B, c->titulo) <= 1400 ? TXT_VOD_88B : TXT_VOD_52B, c->titulo, GN_X, 514, 1500, NV_C_GLASS_FG, a, 0);
   char meta[160] = "";
   if (c->durMin > 0 && c->tipo == GR_TIPO_FILMES) {
@@ -298,7 +293,7 @@ static void desenhar_match(const GrupoMotor *m, float a) {
     snprintf(fim, sizeof fim, i18n("Termina às %s"), hora);
     snprintf(meta, sizeof meta, "%s%s%s", c->durLabel, c->durLabel[0] ? " · " : "", fim);
   } else snprintf(meta, sizeof meta, "%s", c->durLabel);
-  gr_linha(TXT_VOD_28M, meta, GN_X, 604, 1400, NV_C_GLASS_FG_88, a, 0);
+  gr_linha(TXT_VOD_26M, meta, GN_X, 604, 1400, NV_C_GLASS_FG_88, a, 0);
   const GrAcao b[] = {
     {i18n("Assistir agora"), "aj_play", Z_MATCH_ACOES, 0, 0, 0},
     {i18n("Votar de novo"), "aj_rotate-ccw", Z_MATCH_ACOES, 1, 0, 0}
@@ -316,7 +311,7 @@ static void desenhar_match(const GrupoMotor *m, float a) {
     if (rev > 0) {
       GrAcao p = {i18n("Ficar com este"), "aj_check", Z_MATCH_RUNNERS, i, 0, 1 - rev};
       float px = GN_X + 118.0f * (float)m->nRunners + 24;
-      gr_linha(TXT_VOD_28B, m->pilha[k].titulo, px, 876, 900, NV_C_GLASS_FG, a * rev, 0);
+      gr_linha(TXT_VOD_26B, m->pilha[k].titulo, px, 876, 900, NV_C_GLASS_FG, a * rev, 0);
       gr_acoes(&p, 1, px, 912, 900, a);
     }
   }
@@ -347,7 +342,7 @@ static void desenhar_desempate(const GrupoMotor *m, float a) {
     snprintf(p, sizeof p, i18n(pts == 1 ? "%d ponto" : "%d pontos"), pts);
     snprintf(s, sizeof s, "%s%s%s", p, querem ? " · " : "", querem ? i18n("tem gente que quer muito") : "");
     gr_linha(TXT_VOD_60B, c->titulo, x0 + 96, 730, r.w - 160, NV_C_GLASS_FG, a, 0);
-    gr_linha(TXT_VOD_25M, s, x0 + 96, 788, r.w - 160, NV_C_GLASS_FG_88, a, 0);
+    gr_linha(TXT_VOD_26M, s, x0 + 96, 788, r.w - 160, NV_C_GLASS_FG_88, a, 0);
     snprintf(rot, sizeof rot, i18n("Assistir %s"), c->titulo);
     GrAcao b = {rot, "aj_play", Z_DES_CONT, i, G.sorteando, 0};
     gr_acoes(&b, 1, x0 + 96, 830, r.w - 160, a);

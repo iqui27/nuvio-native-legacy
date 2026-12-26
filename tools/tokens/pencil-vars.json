@@ -2590,5 +2590,21 @@
   "sense-sem-foto": {
     "type": "color",
     "value": "#1B1E2B"
+  },
+  "pn-foco-pe": {
+    "type": "color",
+    "value": "#ECEEF2"
+  },
+  "pn-tinta-2": {
+    "type": "color",
+    "value": "#0B0C0EB8"
+  },
+  "pn-sombra-larga": {
+    "type": "color",
+    "value": "#0000006B"
+  },
+  "pn-sombra-justa": {
+    "type": "color",
+    "value": "#0000004D"
   }
 }

@@ -28,8 +28,8 @@ static void arUma(int i, float dy, float a) {
   apPoster((GfxRect){96, 220 + dy, 420, 630}, &it, 20, 0, a);
   pessoas_avatar((GfxRect){x, 226 + dy, 56, 56}, perf.a.avatar, perf.a.nome, apCorAmigo(socialvis_amigo_indice(pessoa)), NV_PE_FONTE(BODY_L), a);
   snprintf(linha, sizeof linha, "%s%s%s", perf.a.nome, meta[0] ? " · " : "", meta);
-  apTexto(TXT_VOD_25M, linha, NV_C_GLASS_FG, x + 74, 254 + dy, w - 74, a);
-  apTexto(TXT_VOD_28B, tit, NV_C_GLASS_FG_66, x, 326 + dy, w, a);
+  apTexto(TXT_VOD_26M, linha, NV_C_GLASS_FG, x + 74, 254 + dy, w - 74, a);
+  apTexto(TXT_VOD_26B, tit, NV_C_GLASS_FG_66, x, 326 + dy, w, a);
 
   const char *t = arFrase(i, &spoiler);
   float y = 362 + dy, h;
@@ -39,7 +39,7 @@ static void arUma(int i, float dy, float a) {
   } else if (t[0]) {
     snprintf(frase, sizeof frase, "“%s”", t);
     size_t n = strlen(frase);        // curta em corpo grande; longa em corpo de leitura
-    TxtEstilo est = n < 150 ? TXT_VOD_52B : n < 420 ? TXT_VOD_32M : TXT_VOD_25M;
+    TxtEstilo est = n < 150 ? TXT_VOD_52B : n < 420 ? TXT_VOD_32M : TXT_VOD_26M;
     float lh = n < 150 ? 66 : n < 420 ? 44 : 35;
     h = txt_bloco_bruto(est, frase, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, lh, a, n < 150 ? 4 : n < 420 ? 6 : 8);
   } else {
@@ -55,7 +55,7 @@ static void arUma(int i, float dy, float a) {
   diario_percorrer(0, &q, arMinhaNota, &minha);
   if (minha) {
     snprintf(linha, sizeof linha, i18n("Sua nota foi %d"), minha);
-    apTexto(TXT_VOD_25M, linha, NV_C_GLASS_FG_88, x, y + 14, w, a);
+    apTexto(TXT_VOD_26M, linha, NV_C_GLASS_FG_88, x, y + 14, w, a);
   }
   y += 52;
 

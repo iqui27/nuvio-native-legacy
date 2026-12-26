@@ -228,6 +228,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "socialvis.h"
 #include "amigoperfil.h"
 #include "amigosfil.h"
+#include "padrao_nuvio.h"
 #include "ajustes.h"
 #include "ajustes_ux.h"
 #include "anim.h"
@@ -13314,6 +13315,7 @@ static void desenharCtxDoPainel(Uint32 agora) {
 }
 
 static void desenharCena(Uint32 agora) {
+  pn_fora = ilha_relogio_focado() || senseui_aberto() || central_aberta();
   // "Ver tudo" cobre a tela de tras por completo (fundo opaco), entao a home
   // nao precisa ser desenhada por baixo — a mesma conta do detail_cobre_tela.
   if (!detail_cobre_tela() && !vertudo_cobre_tela()) {

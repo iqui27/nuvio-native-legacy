@@ -16,6 +16,7 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "travaui.h"
 __attribute__((weak)) int travaui_aberta(void) { return 0; }
 #include "svdesenho.h"
+#include "padrao_nuvio.h"
 #include "ajustes.h"
 #include "anim.h"
 #include "fusao.h"
@@ -44,6 +45,9 @@ __attribute__((weak)) int travaui_aberta(void) { return 0; }
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+// As telas do Perfil usam a escala do padrao; Juntos e Salvos ficam com a do cabecalho.
+#undef NV_PE_FONTE
+#define NV_PE_FONTE(papel) PN_TXT(papel)
 
 #define AP_PRAT_MAX   13
 #define AP_REV_MAX    6

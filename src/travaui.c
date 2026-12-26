@@ -30,6 +30,7 @@
 #include "focovivo.h"
 #include "f07_motion.h"
 #include "layout.h"
+#include "padrao_nuvio.h"
 #include "ajustes.h"
 #include "idioma.h"
 #include "tex_cache.h"
@@ -178,13 +179,13 @@ enum { PIN_ALVO_NADA = 0, PIN_ALVO_ASSISTIR, PIN_ALVO_GERENCIAR, PIN_ALVO_DESFAZ
 #define TU_TV 1
 #endif
 // A TV usa os pesos Inter do desenho. Os outros formatos resolvem o papel local.
-#define TU_TXT_TITLE   (TU_TV ? TXT_VOD_28B : TXT_PAPEL_TITLE)
+#define TU_TXT_TITLE   (TU_TV ? TXT_VOD_26B : TXT_PAPEL_TITLE)
 #define TU_TXT_BODY_L  (TU_TV ? TXT_VOD_22M : TXT_PAPEL_BODY_L)
-#define TU_TXT_BODY    (TU_TV ? TXT_VOD_21R : TXT_PAPEL_BODY)
-#define TU_TXT_CAPTION (TU_TV ? TXT_VOD_16M : TXT_PAPEL_CAPTION)
-#define TU_TXT_T22B    (TU_TV ? TXT_VOD_22B : TXT_PAPEL_T22B)
+#define TU_TXT_BODY    (TU_TV ? TXT_VOD_22R : TXT_PAPEL_BODY)
+#define TU_TXT_CAPTION (TU_TV ? TXT_VOD_18M : TXT_PAPEL_CAPTION)
+#define TU_TXT_T22B    (TU_TV ? TXT_VOD_22S : TXT_PAPEL_T22B)
 #define TU_TXT_DISPLAY (TU_TV ? TXT_VOD_40B : TXT_PAPEL_DISPLAY)
-#define TU_TXT_14B     (TU_TV ? TXT_VOD_14B : TXT_G14B)
+#define TU_TXT_14B     (TU_TV ? TXT_VOD_18B : TXT_G14B)
 
 #define TU_CRIAR_AV  ((float)NV_SP_FLOW00_QR_COLUMNS)
 #define TU_PAD        ((float)NV_SP_TV_SAFE)
@@ -202,7 +203,7 @@ static float espAltura(void);
 #define TU_DES_X     ((NV_TELA_W - TU_DES_W) * .5f)
 #define TU_DES_Y     270.0f
 #define TU_DES_H     470.0f
-#define TU_BOTAO_H   ((float)NV_SP_FLOW00_QR_COLUMNS)
+#define TU_BOTAO_H   PN_ACAO_H
 #define TU_PIN_TELA_W 640.0f
 #define TU_PIN_TELA_Y 100.0f
 #define TU_PIN_TELA_H 635.0f
@@ -1967,35 +1968,17 @@ static void arteTrava(GfxRect r, const char *url, float raio, float a) {
   gfx_tex_aspect_atual = 0.f;
 }
 
-// Rotulo de botao: engorda no foco, mas a caixa cresce com a mola. A linha e
-// branca e a tinta entra no desenho.
-static TxtLinha rotuloFoco(const char *rot, float f, float limite, float *w) {
-  TxtLinha l = txt_linha_corta(TU_TXT_BODY_L, rot, 255, 255, 255, 255, limite);
-  TxtLinha n = txt_linha_corta(TU_TXT_T22B, rot, 255, 255, 255, 255, limite);
-  *w = anim_mistura(l.w, n.w, f);
-  return f > .5f ? n : l;
-}
-
 static float acaoTrava(float x, float y, float limite, const char *rot, const char *icone,
                        int perigo, float f, float a) {
-  float pad = NV_SP_FLOW00_ROW, d = NV_SP_BLOCKS, lw;
-  float extra = icone ? d + NV_SP_FLOW00_CAPTION : 0.f, v = plrui_tinta_f(f);
-  unsigned tinta = perigo ? NV_C_STATUS_RED : NV_C_GLASS_FG;
-  unsigned texto = perigo ? tuMisturaTok(tinta, NV_C_GLASS_FG, GFX_TOK_A(NV_C_GLASS_FG_32)) : tinta;
-  unsigned sobre = plrui_tinta() > 127 ? NV_C_GLASS_FG : NV_C_GLASS_TINTA;
-  tinta = tuMisturaTok(tinta, sobre, v);
-  texto = tuMisturaTok(texto, sobre, v);
-  TxtLinha l = rotuloFoco(rot, f, limite - 2 * pad - extra, &lw);
-  GfxRect r = { x, y, lw + 2 * pad + extra, TU_BOTAO_H };
-  if (f < 1.f) tuCorTok(r, .5f, perigo ? NV_C_STATUS_RED_TINT :
-                       ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, (1.f - f) * a);
-  if (f > 0.f) {
-    float red, green, blue;
-    acentoRGB(&red, &green, &blue);
-    gfx_cor(r, .5f, red, green, blue, a * f);
-  }
-  if (icone) gfx_icone((GfxRect){ x + pad, y + (r.h - d) * .5f, d, d }, icone, GFX_TOK_RGB(tinta), a);
-  txt_desenhar_tom(l, x + pad + extra, y + (r.h - l.h) * .5f, GFX_TOK_RGB(texto), a);
+  float extra = icone ? 32.f : 0.f;
+  TxtLinha l = txt_linha_corta(TU_TXT_T22B, rot, 255, 255, 255, 255, limite - 52.f - extra);
+  GfxRect r = { x, y, l.w + 52.f + extra, TU_BOTAO_H };
+  unsigned base = perigo ? NV_C_STATUS_RED : NV_C_GLASS_FG;
+  unsigned tinta = pn_tinta(base, f), sinal = perigo ? tinta : pn_sinal(base, f);
+  y -= 2.5f * f;
+  pn_placa(pn_maior((GfxRect){ r.x, y, r.w, r.h }, 4, 2, f), r.h, 0, f, a);
+  if (icone) gfx_icone((GfxRect){ x + 26, y + (r.h - 22) * .5f, 22, 22 }, icone, GFX_TOK_RGB(sinal), a);
+  txt_desenhar_tom(l, x + 26 + extra, y + (r.h - l.h) * .5f, GFX_TOK_RGB(tinta), a);
   return r.w;
 }
 
@@ -2290,12 +2273,8 @@ static void desenhaTecladoPin(float a, Uint32 agora) {
     if (ptr) ponteiro_alvo(tecla.x, tecla.y, tecla.w, tecla.h, ptrTeclaPin, ptrAtivarPin, i, 0);
     float f = foco_vivo(&foco, i, i == pinTecla);
     if (f < .995f) tuCorTok(tecla, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_KEY, a * (1.f - f));
-    if (f > .005f) {
-      float red, green, blue;
-      acentoRGB(&red, &green, &blue);
-      gfx_cor(tecla, .5f, red, green, blue, a * f);
-      if (plrui_tinta() <= 127) tinta = tuMisturaTok(NV_C_GLASS_FG, NV_C_GLASS_TINTA, plrui_tinta_f(f));
-    }
+    pn_foco(tecla, tecla.h, a * f);
+    tinta = pn_tinta(NV_C_GLASS_FG, f);
     if (i == 11) {
       float gap = (tecla.w - NV_SP_BLOCKS) * .5f;
       gfx_icone((GfxRect){tecla.x + gap, tecla.y + gap, NV_SP_BLOCKS, NV_SP_BLOCKS}, "aj_delete", GFX_TOK_RGB(tinta), a);

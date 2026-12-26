@@ -10,17 +10,7 @@ static void alvoTrava(GfxRect r, int l, int c, int ptr) {
   if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, ptrModalAlvo, NULL, l, c);
 }
 
-static void tnPlaca(GfxRect r, float raio, float f, int marcado, float a) {
-  unsigned cor = ajustes_vidro() ? marcado ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP : marcado ? NV_C_SOLID_SEG_ON : NV_C_SOLID_CHIP;
-  float red, green, blue;
-  if (f < 1.f) tuCorTok(r, raio / r.h, cor, (1.f - f) * a);
-  if (f <= 0.f) return;
-  acentoRGB(&red, &green, &blue);
-  gfx_cor(r, raio / r.h, red, green, blue, a * f);
-}
-static unsigned tnTinta(float f) {
-  return tuMisturaTok(NV_C_GLASS_FG, plrui_tinta() > 127 ? NV_C_GLASS_FG : NV_C_GLASS_TINTA, plrui_tinta_f(f));
-}
+static unsigned tnTinta(float f) { return pn_tinta(NV_C_GLASS_FG, f); }
 
 static void tnGente(float y, float a, int ptr) {
   static float rol, vel;
@@ -40,7 +30,7 @@ static void tnGente(float y, float a, int ptr) {
     float on = foco_vivo(&donoSel[amigo], c, amigo ? selAmigos[c] : sel[c]), f = focoAnim[l][c < 16 ? c : 15];
     float x = TN_X + TN_PASSO * (float)g - rol, borda = tuClamp01((TN_X + TN_W + 20.f - x - TN_D) / 60.f) * tuClamp01((x - TN_X + 60.f) / 60.f);
     if (borda <= 0.f || (!amigo && !p)) continue;
-    float ia = a * borda, k = 1.f + .12f * f, d = TN_D * k;
+    float ia = a * borda, k = 1.f + .16f * f, d = TN_D * k;
     GfxRect av = { x + (TN_D - d) * .5f, y + (TN_D - d) * .5f, d, d };
     if (f > .01f) gfx_sombra_caixa_sob(av, d * .5f, 0, 14, 30, NV_C_FLOW00_SHADOW, ia * f);
     tuCorTok(av, .5f, NV_C_GLASS_SOLID, ia);      // a cena nao vaza pelo rosto apagado
@@ -48,8 +38,10 @@ static void tnGente(float y, float a, int ptr) {
     if (amigo) rec_avatar_estilo(av, am->avatar, am->nome, am->id, ra, -1);
     else rostoPerfil(av, p->indice, ra);
     const char *nome = amigo ? am->nome : p->nome;
-    TxtLinha nl = txt_linha_corta(f > .5f ? TU_TXT_T22B : TU_TXT_BODY_L, nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, TN_PASSO - 8.f);
-    txt_desenhar_alpha(nl, x + (TN_D - nl.w) * .5f, y + TN_D + 22.f - nl.h * .5f + 6.f * f, ia);
+    TxtLinha nl = txt_linha_corta(TU_TXT_T22B, nome, 255, 255, 255, 255, TN_PASSO - 26.f);
+    unsigned tn = pn_tinta(NV_C_GLASS_FG, f);
+    pn_foco((GfxRect){ x + (TN_D - nl.w) * .5f - 16, y + TN_D + 7.f, nl.w + 32, 40 }, 20, ia * f);
+    txt_desenhar_tom(nl, x + (TN_D - nl.w) * .5f, y + TN_D + 27.f - nl.h * .5f, GFX_TOK_RGB(tn), ia);
     char sub[96];
     int t, e;
     if (amigo) { t = am->t; e = am->e; } else posicaoConhecida(p->indice, &t, &e);
@@ -57,7 +49,7 @@ static void tnGente(float y, float a, int ptr) {
     else if (t && e) snprintf(sub, sizeof sub, i18n("T%d · E%d"), t, e);
     else snprintf(sub, sizeof sub, "%s", amigo ? i18n("outra casa") : i18n("não começou"));
     TxtLinha sl = txt_linha_corta(TU_TXT_CAPTION, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, TN_PASSO - 8.f);
-    txt_desenhar_alpha(sl, x + (TN_D - sl.w) * .5f, y + TN_D + 50.f - sl.h * .5f, GFX_TOK_A(NV_C_GLASS_FG_66) * ia);
+    txt_desenhar_alpha(sl, x + (TN_D - sl.w) * .5f, y + TN_D + 60.f - sl.h * .5f, GFX_TOK_A(NV_C_GLASS_FG_66) * ia);
     // O marcado tem um certo verde no pe do rosto; os outros, um circulo vazio.
     GfxRect ck = { av.x + av.w - 34.f, av.y + av.h - 34.f, 36, 36 };
     if (on < 1.f) { gfx_cor(ck, .5f, 0, 0, 0, .45f * ia * (1 - on)); gfx_anel(ck, .5f, 2, 1, 1, 1, .5f * ia * (1 - on)); }
@@ -77,36 +69,33 @@ static void tnModos(float y, float a, int ptr) {
   for (int i = 0; i < 2; i++) {
     GfxRect r = { TN_X + 456.f * (float)i, y, 440, 112 };
     int marcado = fora ? i == 1 : (i == 0) == (escModo == TRAVA_JUNTOS);
-    float f = focoAnim[R_MODO][i], on = foco_vivo(&dono, i, marcado), ia = a * (fora && !i ? .38f : 1.f), k = 1.f + .03f * f;
-    int cresce = f > .002f && !gfx_transformado();
-    if (cresce) gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, k, 0, 0);
-    tnPlaca(r, 24, f, marcado, ia);
+    float f = focoAnim[R_MODO][i], on = foco_vivo(&dono, i, marcado), ia = a * (fora && !i ? .38f : 1.f);
+    pn_placa(pn_maior(r, 5, 5, f), PN_CARTAO_R, marcado, f, ia);
     unsigned tinta = tnTinta(f);
     linhaTrava(TU_TXT_T22B, i18n(TIT[i]), r.x + 26, r.y + 40, r.w - 90, tinta, ia);
-    linhaTrava(TU_TXT_BODY, i18n(SUB[i]), r.x + 26, r.y + 74, r.w - 52, tinta, ia * .8f);
+    linhaTrava(TU_TXT_BODY, i18n(SUB[i]), r.x + 26, r.y + 74, r.w - 52, pn_tinta2(NV_C_GLASS_FG_66, f), ia);
     if (on > .005f) gfx_icone((GfxRect){ r.x + r.w - 52, r.y + 28, 24, 24 }, "aj_check", GFX_TOK_RGB(tinta), ia * on);
-    if (cresce) gfx_sem_transformar();
     if (!(fora && !i)) alvoTrava(r, R_MODO, i, ptr);
   }
 }
 
 static void tnPin(float y, float a, int ptr) {
   static const char vis, chave;
-  float v = foco_vivo(&vis, 0, pinVisivel()), on = foco_vivo(&chave, 0, escPin), f = focoAnim[R_PIN][0], red, green, blue;
+  float v = foco_vivo(&vis, 0, pinVisivel()), on = foco_vivo(&chave, 0, escPin), f = focoAnim[R_PIN][0];
   if (v <= .01f) return;
   a *= v;
   const char *rot = i18n("Pedir PIN para passar na frente");
   float tw = txt_largura(TU_TXT_BODY_L, rot);
-  GfxRect r = { TN_X - 20, y, tw + 180, 64 }, pista = { TN_X + tw + 60, y + 16, 58, 32 };
-  tnPlaca(r, 32, f, 0, a * f);
+  GfxRect r = { TN_X - 20, y, tw + 180, 64 }, pista = { TN_X + tw + 60, y + 14, 64, 36 };
+  pn_foco(r, PN_CARTAO_R, a * f);
   unsigned tinta = tnTinta(f);
   gfx_icone((GfxRect){ TN_X + 4, y + 20, 24, 24 }, "aj_key-round", GFX_TOK_RGB(tinta), a);
   linhaTrava(TU_TXT_BODY_L, rot, TN_X + 42, y + 32, tw + 8, tinta, a);
-  acentoRGB(&red, &green, &blue);
-  tuCorTok(pista, .5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_ROW_FOCUS, a * (1.f - on));
-  if (f > .01f) gfx_cor(pista, .5f, 0, 0, 0, .35f * f * a);
-  gfx_cor(pista, .5f, red, green, blue, a * on * (1.f - f));
-  tuCorTok((GfxRect){ anim_mistura(pista.x + 4, pista.x + pista.w - 28, on), pista.y + 4, 24, 24 }, .5f, NV_C_GLASS_FG, a);
+  // Ligada, a chave enche na tinta do texto e o botao inverte.
+  tuCorTok(pista, .5f, f > .5f ? (tinta & ~255u) | 0x33 : NV_C_GLASS_SEG_ON, a * (1.f - on));
+  tuCorTok(pista, .5f, tinta, a * on);
+  tuCorTok((GfxRect){ anim_mistura(pista.x + 4, pista.x + pista.w - 32, on), pista.y + 4, 28, 28 }, .5f,
+           pn_mistura(tinta, pn_mistura(NV_C_GLASS_BG, NV_C_QR_PAPER, f), on), a);
   if (pinVisivel()) alvoTrava(r, R_PIN, 0, ptr);
 }
 
@@ -126,9 +115,9 @@ static void desenhaTravaPagina(float a, int ptr) {
   linhaTrava(TXT_VOD_52B, cab, TN_X, 172 + dy, TN_W, NV_C_GLASS_FG, a);
   if (genteN()) tnGente(232 + dy, a, ptr);
   else linhaTrava(TU_TXT_BODY, i18n("Escolha com quem travar."), TN_X, 290 + dy, TN_W, NV_C_GLASS_FG_66, a);
-  linhaTrava(TU_TXT_TITLE, i18n("Como?"), TN_X, 468 + dy, TN_W, NV_C_GLASS_FG, a);
-  tnModos(502 + dy, a, ptr);
-  tnPin(640 + dy, a, ptr);
+  linhaTrava(TU_TXT_TITLE, i18n("Como?"), TN_X, 474 + dy, TN_W, NV_C_GLASS_FG, a);
+  tnModos(506 + dy, a, ptr);
+  tnPin(642 + dy, a, ptr);
 
   if (aviso[0]) snprintf(nota, sizeof nota, "%s", aviso);
   else {

@@ -12,6 +12,7 @@
 #include "svdesenho.h"
 #include "tex_cache.h"
 #include "text.h"
+#include "padrao_nuvio.h"
 #include "ajustes.h"
 #include "idioma.h"
 #include "ponteiro.h"
@@ -236,27 +237,9 @@ static float gr_foco(int zona, int i) {
   return foco_vivo(&G.zona, zona * 256 + i, gr_focado(zona, i));
 }
 
-static unsigned gr_meio(unsigned repouso, unsigned foco, float f) {
-  unsigned r = 0;
-  for (int k = 0; k < 32; k += 8)
-    r |= (unsigned)(anim_mistura((float)((repouso >> k) & 255u), (float)((foco >> k) & 255u), f) + .5f) << k;
-  return r;
-}
-
-static void gr_tom(TxtLinha branca, float x, float y, unsigned cor, float a) {
-  txt_desenhar_tom(branca, x, y, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
-}
-
 static unsigned gr_pilula(GfxRect r, float f, unsigned repouso, int selecionado, float a) {
-  if (f < 1)
-    gr_tok(r, .5f, selecionado ? ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON
-                               : ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-  if (f > 0) {
-    float rr, gg, bb;
-    ajustes_acento(&rr, &gg, &bb);
-    gfx_cor(r, .5f, rr, gg, bb, a * f);
-  }
-  return gr_meio(repouso, (ajustes_tinta_sobre_acento() << 8) | 255u, f);
+  pn_placa(pn_maior(r, 4, 2, f), r.h, selecionado, f, a);
+  return pn_tinta(repouso, f);
 }
 
 // O que so existe com foco e divide o lugar com o do vizinho: o antigo sai na
@@ -278,9 +261,7 @@ static float gr_acao_f(GrAcao b) {
 }
 
 static float gr_botao_w(GrAcao b) {
-  return 2 * MODAL21_BOTAO_PAD_X +
-         anim_mistura(gr_medir(TXT_VOD_22M, b.nome), gr_medir(TXT_VOD_22B, b.nome), gr_acao_f(b)) +
-         (b.icone ? NV_SP_BLOCKS + MODAL21_BOTAO_ICONE_GAP : 0);
+  return pn_botao_w(b.nome, b.icone);
 }
 
 static void gr_botao(GrAcao b, GfxRect r, float a) {
@@ -288,19 +269,7 @@ static void gr_botao(GrAcao b, GfxRect r, float a) {
   if (b.inativo) a *= GFX_TOK_A(NV_C_GLASS_FG_38);
   else if (!b.some || gr_acao_foco(b)) registrar_foco_mouse(r, b.zona, b.idx);
   a *= 1 - b.some;
-  int cresce = f > .002f && !gfx_transformado();
-  if (cresce) gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, 1 + .06f * f, 0, 0);
-  unsigned cor = gr_pilula(r, f, NV_C_GLASS_FG, 0, a);
-  float dw = b.icone ? NV_SP_BLOCKS + MODAL21_BOTAO_ICONE_GAP : 0;
-  const float max = r.w - dw - 2 * NV_SP_ITEMS;
-  TxtLinha m = txt_linha_corta_bruta(TXT_VOD_22M, b.nome, 255, 255, 255, 255, max);
-  TxtLinha n = txt_linha_corta_bruta(TXT_VOD_22B, b.nome, 255, 255, 255, 255, max);
-  float x = r.x + (r.w - dw - anim_mistura(m.w, n.w, f)) * .5f;
-  if (b.icone) gr_icone(b.icone, x, r.y + r.h * .5f, NV_SP_BLOCKS, cor, a);
-  // Os dois pesos cedem um ao outro no lugar.
-  if (f < 1) gr_tom(m, x + dw, r.y + (r.h - m.h) * .5f, cor, a * (1 - f));
-  if (f > 0) gr_tom(n, x + dw, r.y + (r.h - n.h) * .5f, cor, a * f);
-  if (cresce) gfx_sem_transformar();
+  pn_botao(r, b.nome, b.icone, f, a);
 }
 
 // Ajusta somente os botões que excedem a coluna, inclusive em idiomas longos.
@@ -329,7 +298,7 @@ static void desenhar_poster(GfxRect r, const GrupoCarta *c, float raio, float a)
     float ic = fminf(NV_SP_COLUMNS, r.w * .5f);
     gr_icone("aj_film", r.x + (r.w - ic) * .5f, r.y + r.h * .4f, ic, NV_C_GLASS_FG_66, a);
     if (r.w >= NV_GR_ALTERNATIVA_W)
-      txt_bloco_centro_bruto(TXT_VOD_16M, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG),
+      txt_bloco_centro_bruto(TXT_VOD_18M, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG),
                              r.x + NV_SP_IN_BADGE, r.y + r.h * .55f, r.w - 2 * NV_SP_IN_BADGE,
                              NV_SP_BLOCKS, a, 2);
   }
@@ -354,7 +323,7 @@ static void gr_avatar(GfxRect r, const GrupoMembro *mb, int i, float a) {
   while (n < sizeof ini - 1 && ((unsigned char)mb->nome[n] & 0xc0) == 0x80) ++n;
   memcpy(ini, mb->nome, n);
   if (ini[0] >= 'a' && ini[0] <= 'z') ini[0] -= 'a' - 'A';
-  gr_linha(TXT_VOD_22B, ini, r.x, r.y + r.h * .5f, r.w, NV_C_GLASS_FG, a, 1);
+  gr_linha(TXT_VOD_22S, ini, r.x, r.y + r.h * .5f, r.w, NV_C_GLASS_FG, a, 1);
 }
 
 static int gr_clima(unsigned c) {

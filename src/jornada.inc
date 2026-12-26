@@ -8,8 +8,8 @@
 #include "motion_nuvio.h"
 #include "notasfilmes.h"
 
-#define JOR_PE_Y     922.0f
-#define JOR_PE_H     64.0f
+#define JOR_PE_Y     926.0f
+#define JOR_PE_H     56.0f
 #define JOR_LINHA_H  84.0f
 #define JOR_MURAL_ESC 1.0f
 static const GfxRect jorFolha = {560, 150, 800, 780};
@@ -177,8 +177,8 @@ static float jor_pilula_w(int k, char *qtd, size_t tam) {
   caca_info(k, &ci);
   jor_vistos(&ci, qtd, tam);
   if (caca_n() > 3 && k != jorIdx) return JOR_PE_H;
-  float nome = fminf(330, largura(PAPEL(BODY_L), i18n(ci.nome)));
-  return 76 + nome + (qtd[0] ? 12 + largura(PAPEL(CAPTION), qtd) : 0) + 24;
+  float nome = fminf(caca_n() > 1 ? 330 : 520, largura(PAPEL(LABEL), i18n(ci.nome)));
+  return 72 + nome + (qtd[0] ? 12 + largura(PAPEL(BODY_L), qtd) : 0) + 24;
 }
 
 static int jor_opcoes_ids(const CacaInfo *ci, int *ids) {
@@ -215,7 +215,7 @@ static int jor_montar(Item *it) {
   float x = F07_JOR_X;
   char s[160];
   if (jor_sem_filmes(&ci)) {
-    float w = 74 + largura(PAPEL(BODY_L), i18n("Tentar de novo"));
+    float w = 78 + largura(PAPEL(LABEL), i18n("Tentar de novo"));
     poe(it, &n, B_JTENTAR, (GfxRect){x, JOR_PE_Y, w, JOR_PE_H});
     x += w + 14;
   }
@@ -226,13 +226,13 @@ static int jor_montar(Item *it) {
   }
   float w;
   if (jor_proxima(&ci, s, sizeof s)) {
-    w = fminf(520, 74 + largura(PAPEL(BODY_L), s));
+    w = fminf(520, 78 + largura(PAPEL(LABEL), s));
     poe(it, &n, B_JPROX, (GfxRect){x, JOR_PE_Y, w, JOR_PE_H});
     x += w + 14;
   }
-  w = 74 + largura(PAPEL(BODY_L), i18n("Nova trilha"));
+  w = 78 + largura(PAPEL(LABEL), i18n("Nova trilha"));
   poe(it, &n, B_JNOVA, (GfxRect){x, JOR_PE_Y, w, JOR_PE_H});
-  poe(it, &n, B_JOPC, (GfxRect){x + w + 14, JOR_PE_Y, 74 + largura(PAPEL(BODY_L), i18n("Opções")), JOR_PE_H});
+  poe(it, &n, B_JOPC, (GfxRect){x + w + 14, JOR_PE_Y, 78 + largura(PAPEL(LABEL), i18n("Opções")), JOR_PE_H});
   return n;
 }
 
@@ -519,8 +519,9 @@ static void jor_item(Item it, float a) {
     char s[160];
     snprintf(s, sizeof s, "%s", i18n(NOME[it.id - B_JNOVA]));
     if (it.id == B_JPROX) { caca_info(jorIdx, &ci); jor_proxima(&ci, s, sizeof s); }
-    gfx_icone((GfxRect){r.x + 22, r.y + 20, 24, 24}, ICONE[it.id - B_JNOVA], GFX_TOK_RGB(t), a);
-    texto(PAPEL(BODY_L), s, r.x + 54, r.y + 18, r.w - 66, t, a);
+    unsigned sinal = pn_sinal(PRI, qf(it.id));
+    gfx_icone((GfxRect){r.x + 22, r.y + 17, 22, 22}, ICONE[it.id - B_JNOVA], GFX_TOK_RGB(sinal), a);
+    texto(PAPEL(LABEL), s, r.x + 54, r.y + 14, r.w - 66, t, a);
     return;
   }
   if (!caca_info(k, &ci)) return;
@@ -530,11 +531,11 @@ static void jor_item(Item it, float a) {
   e.familia = fam_caca(ci.tipo, e.chave);
   jor_vistos(&ci, qtd, sizeof qtd);
   int so = r.w <= JOR_PE_H + 1;
-  jor_pedra(&ci, e.familia, r.x + (so ? 11 : 20), r.y + 11, 42, (float)e.nivel, e.nivel, a);
+  jor_pedra(&ci, e.familia, r.x + (so ? 8 : 18), r.y + 8, 40, (float)e.nivel, e.nivel, a);
   if (so) return;
-  float w = largura(PAPEL(CAPTION), qtd);
-  texto(PAPEL(BODY_L), i18n(ci.nome), r.x + 76, r.y + 18, r.w - 100 - (qtd[0] ? w + 12 : 0), t, a);
-  texto(PAPEL(CAPTION), qtd, r.x + r.w - 24 - w, r.y + 23, w + 2, tinta_entre(SEC, tinta_foco(), qf(it.id)), a);
+  float w = largura(PAPEL(BODY_L), qtd);
+  texto(PAPEL(LABEL), i18n(ci.nome), r.x + 72, r.y + 14, r.w - 94 - (qtd[0] ? w + 12 : 0), t, a);
+  texto(PAPEL(BODY_L), qtd, r.x + r.w - 24 - w, r.y + 14, w + 2, pn_tinta2(SEC, qf(it.id)), a);
 }
 
 static const char *jor_opcao_ajuda(int id) {
@@ -558,11 +559,7 @@ static void jor_opcao(Item it, const CacaInfo *ci, float a) {
   const char *icone = it.id == B_SW_HOME ? "aj_pin" : it.id == B_SW_COL ? "aj_library" : it.id == B_SW_AMIGOS ? "aj_users"
                       : it.id == B_SW_DOC ? "aj_film" : it.id == B_SW_CURTA ? "aj_clapperboard"
                       : it.id == B_FIL_FALTA ? "aj_eye-off" : "aj_square";
-  if (f > 0) {
-    float rr, gg, bb;
-    ajustes_acento_tinta(&rr, &gg, &bb);
-    gfx_cor(r, 22 / r.h, rr, gg, bb, f * a);
-  }
+  pn_foco(r, PN_CARTAO_R, f * a);
   Tinta t = tinta_entre(it.id == B_SW_PARAR ? NV_C_STATUS_RED : PRI, tinta_foco(), f);
   gfx_icone((GfxRect){r.x + 26, r.y + 29, 26, 26}, icone, GFX_TOK_RGB(t), a);
   if (it.id == B_SW_PARAR) { texto(PAPEL(BODY_L_STRONG), i18n("Parar"), r.x + 76, r.y + 28, 520, t, a); return; }
@@ -570,20 +567,17 @@ static void jor_opcao(Item it, const CacaInfo *ci, float a) {
   const char *nome = it.id == B_SW_COL ? i18n("Criar coleção") : it.id == B_SW_AMIGOS ? i18n("Amigos veem") : i18n(it.id == B_SW_HOME ? "Fixar na Home" : it.id == B_SW_DOC ? "+ Documentários"
                                  : it.id == B_SW_CURTA ? "+ Curtas" : "Só o que falta");
   texto(PAPEL(BODY_L_STRONG), nome, r.x + 76, r.y + 14, 540, t, a);
-  texto(PAPEL(LABEL_S), jor_opcao_ajuda(it.id), r.x + 76, r.y + 45, 560, tinta_entre(SEC, tinta_foco(), f), a);
-  GfxRect trilho = {r.x + r.w - 78, r.y + 26, 54, 32};
+  texto(PAPEL(LABEL_S), jor_opcao_ajuda(it.id), r.x + 76, r.y + 45, 560, pn_tinta2(SEC, f), a);
+  GfxRect trilho = {r.x + r.w - 88, r.y + (r.h - 36) / 2, 64, 36};
   if (ligado) {
-    // O botao dentro da chave e da cor do fundo dela: escuro em repouso, a do foco sob o foco.
-    float rr, gg, bb;
-    ajustes_acento_tinta(&rr, &gg, &bb);
-    cor(trilho, 16, t, a);
-    cor((GfxRect){trilho.x + 26, trilho.y + 4, 24, 24}, 12, NV_C_GLASS_TINTA, a * (1 - f));
-    gfx_cor((GfxRect){trilho.x + 26, trilho.y + 4, 24, 24}, .5f, rr, gg, bb, a * f);
+    // Ligada: a chave cheia na tinta do texto, e o botao na cor contraria.
+    cor(trilho, 18, t, a);
+    cor((GfxRect){trilho.x + 32, trilho.y + 4, 28, 28}, 14, pn_mistura(NV_C_GLASS_BG, NV_C_QR_PAPER, f), a);
     return;
   }
-  if (f > .5f) cor(trilho, 16, (t & ~255u) | 0x40, a);
-  else cor(trilho, 16, NV_C_GLASS_SEG_ON, a);
-  cor((GfxRect){trilho.x + 4, trilho.y + 4, 24, 24}, 12, PRI, a);
+  if (f > .5f) cor(trilho, 18, (t & ~255u) | 0x33, a);
+  else cor(trilho, 18, NV_C_GLASS_SEG_ON, a);
+  cor((GfxRect){trilho.x + 4, trilho.y + 4, 28, 28}, 14, t, a);
 }
 
 static void jor_folha(float a) {

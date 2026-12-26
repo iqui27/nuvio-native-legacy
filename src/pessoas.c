@@ -13,6 +13,7 @@
 #include "text.h"
 #include "anim.h"
 #include "layout.h"
+#include "padrao_nuvio.h"
 #include "ajustes.h"
 #include "idioma.h"
 #include "tex_cache.h"
@@ -30,6 +31,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+// As telas do Perfil usam a escala do padrao; Juntos e Salvos ficam com a do cabecalho.
+#undef NV_PE_FONTE
+#define NV_PE_FONTE(papel) PN_TXT(papel)
 
 #define PE_W         1096.0f   // mantido para testes; coluna de resultados = 1000 em x 72
 #define PE_PAD         48.0f
@@ -108,43 +112,13 @@ static unsigned peCor(const char *id) {
   return paleta[h % (sizeof paleta / sizeof paleta[0])];
 }
 
-static TxtEstilo pePapelBotao(float f) {
-  return f > .5f ? NV_PE_FONTE(BODY_L_STRONG) : NV_PE_FONTE(BODY_L);
-}
-
-#define NV_PE_BOTAO_ICONE (NV_SP_BLOCKS + NV_SP_FLOW00_CAPTION)
-
 float pessoas_botao_largura(const char *rotulo, const char *icone, float f) {
-  float w = f < 1.f ? (float)txt_largura(pePapelBotao(0), rotulo) : 0;
-  if (f > 0.f) w += ((float)txt_largura(pePapelBotao(1), rotulo) - w) * fminf(f, 1.f);
-  return NV_SP_FLOW00_ROW * 2 + (icone ? NV_PE_BOTAO_ICONE : 0) + w;
+  (void)f;
+  return pn_botao_w(rotulo, icone);
 }
 
 void pessoas_botao(GfxRect r, const char *rotulo, const char *icone, float f, float a) {
-  float cr, cg, cb;
-  float tinta = ajustes_acento_tinta(&cr, &cg, &cb);
-  int ink = (int)(tinta * 255.f + .5f);
-  unsigned tok = peMaterial(NV_C_GLASS_CHIP, NV_C_SOLID_CHIP);
-  float ic = icone ? NV_PE_BOTAO_ICONE : 0;
-  float cy = r.y + r.h * .5f;
-  float ax = a;
-  int cresce = f > .002f && !gfx_transformado();
-  if (cresce) gfx_transformar(r.x + r.w * .5f, cy, 1.f + .06f * f, 0, 0);
-  if (f < 1.f) gfx_cor(r, .5f, GFX_TOK_RGB(tok), GFX_TOK_A(tok) * (1.f - f) * a);
-  if (f > 0.f) gfx_cor(r, .5f, cr, cg, cb, f * a);
-  // As duas tintas (e os dois pesos) ja prontas cruzam; nada troca no meio.
-  FOCO_PASSOS(p, f) {
-    TxtLinha t = txt_linha_corta_bruta(pePapelBotao((float)p), rotulo,
-                 p ? ink : (int)(GFX_TOK_R(NV_C_GLASS_FG) * 255.f),
-                 p ? ink : (int)(GFX_TOK_G(NV_C_GLASS_FG) * 255.f),
-                 p ? ink : (int)(GFX_TOK_B(NV_C_GLASS_FG) * 255.f), 255,
-                 r.w - ic - NV_SP_ITEMS * 2);
-    float x = r.x + (r.w - ic - t.w) * .5f, k = p ? tinta : 1.f;
-    a = ax * focoPassoA(p, f);
-    if (icone) gfx_icone((GfxRect){x, cy - NV_SP_BLOCKS * .5f, NV_SP_BLOCKS, NV_SP_BLOCKS}, icone, k, k, k, a);
-    txt_desenhar_alpha(t, x + ic, cy - t.h * .5f, a);
-  }
-  if (cresce) gfx_sem_transformar();
+  pn_botao(r, rotulo, icone, f, a);
 }
 
 void pessoas_abas(float x, float y, float limite, const char *const *rotulos, const int *contagens,
@@ -183,11 +157,8 @@ void pessoas_abas(float x, float y, float limite, const char *const *rotulos, co
     float k = fmaxf(0.f, 1.f - fabsf(i - atual)), tintaAba = 1.f;
     if (k > .001f) {
       gfx_cor(alvos[i], .5f, GFX_TOK_RGB(ativa), GFX_TOK_A(ativa) * k * a);
-      if (f > .001f) {
-        float cr, cg, cb;
-        tintaAba = ajustes_acento_tinta(&cr, &cg, &cb);
-        gfx_cor(alvos[i], .5f, cr, cg, cb, f * k * a);
-      }
+      pn_foco(alvos[i], alvos[i].h, f * k * a);
+      tintaAba = (float)pn_tinta255() / 255.f;
     }
     int tom = (int)(243.f + (tintaAba * 255.f - 243.f) * f * k + .5f);
     TxtLinha t = txt_linha_corta_bruta(texto, rotulos[i], tom, tom, tom, 255,
@@ -1631,7 +1602,7 @@ void pessoas_atualizar(float dt, Uint32 agora) {
   entradaItens += dt;
   teclado_atualizar(dt, agora);
   for (i = 0; i < PE_MAXL; i++) {
-    float alvo = aberto && !naBarraAbas && foco == i ? 1.0f : 0.0f;
+    float alvo = aberto && !pn_fora && !naBarraAbas && foco == i ? 1.0f : 0.0f;
     float alvoC = alvo > 0.5f && coluna == 1 && temColunaAcao(i) ? 1.0f : 0.0f;
     focoAnim[i] = ajustes_animacoes_reduzidas() ? alvo : anim_mola(focoAnim[i], alvo, dt, NV_MOLA_FOCO);
     colAnim[i] = ajustes_animacoes_reduzidas() ? alvoC : anim_mola(colAnim[i], alvoC, dt, NV_MOLA_FOCO);
@@ -1649,8 +1620,8 @@ void pessoas_atualizar(float dt, Uint32 agora) {
   }
   abaPos = peAbas.atual;
   abaFocoAnim = ajustes_animacoes_reduzidas()
-                  ? (aberto && naBarraAbas ? 1.0f : 0.0f)
-                  : anim_mola(abaFocoAnim, aberto && naBarraAbas ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
+                  ? (aberto && !pn_fora && naBarraAbas ? 1.0f : 0.0f)
+                  : anim_mola(abaFocoAnim, aberto && !pn_fora && naBarraAbas ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
   if (!aberto) return;
 
   // O TECLADO: o resultado e CONSUMIDO NA LEITURA, entao isto roda uma vez por
@@ -1752,12 +1723,13 @@ void pessoas_atualizar(float dt, Uint32 agora) {
 // O INTERRUPTOR no acento quando ligado (o "chip ligado" da folha de Fontes),
 // trilho branco a 18 % desligado. A bola ligada vai na TINTA do acento: no
 // acento claro (o branco do padrao) uma bola branca sumia no trilho.
-static void desenhaInterruptor(float x, float y, int lig, float a) {
+static void desenhaInterruptor(float x, float y, int lig, float f, float a) {
   GfxRect t = { x, y, PE_SW_W, PE_SW_H };
-  float bola = PE_SW_H - 8.0f, bx = lig ? x + PE_SW_W - bola - 4.0f : x + 4.0f, ar, ag, ab, k = 0.97f;
-  if (lig) { k = ajustes_acento_tinta(&ar, &ag, &ab); gfx_cor(t, 0.5f, ar, ag, ab, a); }
-  else gfx_cor(t, 0.5f, 1, 1, 1, 0.18f * a);
-  gfx_rect((GfxRect){ bx, y + 4.0f, bola, bola }, 0, GFX_DISCO, 0, 0, 0, 0, k, k, k, a);
+  // f: a linha em foco e clara, entao a chave inverte junto com o texto.
+  float bola = PE_SW_H - 8.0f, bx = lig ? x + PE_SW_W - bola - 4.0f : x + 4.0f;
+  unsigned tinta = pn_tinta(NV_C_GLASS_FG, f), dentro = pn_mistura(NV_C_GLASS_BG, NV_C_QR_PAPER, f), b = lig ? dentro : tinta;
+  gfx_cor(t, 0.5f, GFX_TOK_RGB(tinta), a * (lig ? 1.0f : 0.18f + 0.02f * f));
+  gfx_rect((GfxRect){ bx, y + 4.0f, bola, bola }, 0, GFX_DISCO, 0, 0, 0, 0, GFX_TOK_RGB(b), a);
 }
 
 // Linha de texto da ilha (#f3f2ef); a hierarquia vem do alfa de quem desenha.
@@ -1805,16 +1777,11 @@ static void peFundoLinha(float x, float y, float h, float f, float a) {
   GfxRect r = retLinha(x, y, h);
   pePlaca(r, NV_R_TILE / h, NV_C_GLASS_CHIP, NV_C_SOLID_CHIP, a * (1 - f));
   if (f <= .001f) return;
-  float cr, cg, cb;
-  ajustes_acento_tinta(&cr, &cg, &cb);
-  gfx_sombra_caixa_sob(r, NV_R_TILE, 0, 12, 28, NV_C_FLOW00_SHADOW, a * f);
-  gfx_cor(r, NV_R_TILE / h, cr, cg, cb, a * f);
+  pn_foco(r, NV_R_TILE, a * f);
 }
 // A tinta do texto sobre a linha: a de repouso, ou a do foco.
 static unsigned peTinta(unsigned tok, float f) {
-  float cr, cg, cb;
-  if (f < .5f) return tok;
-  return ajustes_acento_tinta(&cr, &cg, &cb) < .5f ? NV_C_GLASS_TINTA : NV_C_ACCENT_INK;
+  return f < .5f ? tok : tok == NV_C_GLASS_FG_66 ? pn_tinta2_foco() : pn_tinta_foco();
 }
 
 int pessoas_poster(GfxRect r, const char *url, float raio, float a) {
@@ -1964,7 +1931,7 @@ static void desenhaNav(const PeVista *v, float x, float y, int i, float a) {
     tx += NV_PE_ICON_TX;
   }
   if (l->sw >= 0) {
-    desenhaInterruptor(fim - PE_SW_W, cy - PE_SW_H * .5f, l->sw, a);
+    desenhaInterruptor(fim - PE_SW_W, cy - PE_SW_H * .5f, l->sw, f, a);
     fim -= PE_SW_W + NV_SP_ITEMS;
   } else if (l->acao == A_P_APELIDO || l->acao == A_P_GEN) {
     char texto[72];
@@ -2302,7 +2269,7 @@ static void peDigito(GfxRect r, char c, float tinta, float a) {
 
 static void peDesenharCodigo(const PeVista *v, float a) {
   int n = (int)strlen(v->codigo);
-  float cr, cg, cb, tinta = ajustes_acento_tinta(&cr, &cg, &cb), x = PE_SAFE_X;
+  float tinta = (float)pn_tinta255() / 255.f, x = PE_SAFE_X;
   const char *cod = recomenda_meu_codigo();
   char exibido[32];
   if (strlen(cod) == PE_DIGITOS) snprintf(exibido, sizeof exibido, "%.3s %.3s", cod, cod + 3);
@@ -2339,7 +2306,7 @@ static void peDesenharCodigo(const PeVista *v, float a) {
     int cresce = f > .002f && !gfx_transformado();
     if (cresce) gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, 1 + .10f * f, 0, 0);
     if (f < 1) pePlaca(r, .5f, NV_C_GLASS_CHIP, NV_C_SOLID_CHIP, a * (1 - f * f));
-    if (f > 0) gfx_cor(r, .5f, cr, cg, cb, a * f);
+    pn_foco(r, r.h, a * f);
     if (i == PE_TECLA_APAGAR) {
       float k = 1 + (tinta - 1) * f, l = NV_TXT_TITLE_SIZE;
       gfx_icone((GfxRect){r.x + (r.w - l) * .5f, r.y + (r.h - l) * .5f, l, l}, "aj_delete", k, k, k, a);

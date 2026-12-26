@@ -15,6 +15,8 @@
 #include "artemetahub.h"
 #include "catalogo.h"
 #include "tex_cache.h"
+#include "padrao_nuvio.h"
+#include "focovivo.h"
 #include "ajustes.h"
 #include "anim.h"
 #include "fusao.h"
@@ -276,7 +278,7 @@ static const FamInfo FAM[CQ_FAM_N] = {
 
 static const char *const PASSOS_REGUA[CQ_NIVEIS] = {"1º passo", "Metade", "Quase lá", "Concluída", "Em ordem"};
 
-#define PAPEL(p) txt_papel(NV_TXT_##p##_SIZE, NV_TXT_##p##_WEIGHT)
+#define PAPEL(p) PN_TXT(p)
 #define PRI NV_C_GLASS_FG
 #define SEC NV_C_GLASS_FG_66
 
@@ -627,22 +629,16 @@ static Tinta tinta_entre(Tinta de, Tinta ate, float f) {
   return r;
 }
 static Tinta tinta_foco(void) {
-  float rr, gg, bb;
-  return ajustes_acento_tinta(&rr, &gg, &bb) < .5f ? NV_C_GLASS_TINTA : NV_C_ACCENT_INK;
+  return pn_tinta_foco();
 }
 
+// Botao (sel 0) ou aba (T_ABA0..): a placa do padrao. Devolve a tinta do texto.
 static Tinta capsula(GfxRect r, int id, int sel, float a) {
-  float f = qf(id), rr, gg, bb;
-  int vidro = ajustes_vidro();
+  float f = qf(id);
   Tinta repouso = id == B_SW_PARAR ? NV_C_STATUS_RED : !sel && id == B_FIL_FALTA ? SEC : PRI;
-  if (sel) cor(r, r.h / 2, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
-  else if (id == B_SW_PARAR) cor(r, r.h / 2, NV_C_STATUS_RED_TINT, a);
-  else if (id != B_FIL_FALTA && !(id >= T_ABA0 && id < T_ABA0 + 8))
-    cor(r, r.h / 2, vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);   // sem contorno (regra de foco unica)
-  if (f <= 0) return repouso;
-  ajustes_acento_tinta(&rr, &gg, &bb);
-  gfx_cor(r, T21_R_PILL, rr, gg, bb, f * a);
-  return tinta_entre(repouso, tinta_foco(), f);
+  if (id >= T_ABA0 && id < T_ABA0 + 8) pn_aba(pn_maior(r, 3, 2, f), sel, f, a);
+  else pn_placa(pn_maior(r, 4, 2, f), r.h, sel, f, a);
+  return pn_tinta(repouso, f);
 }
 
 static void foto(GfxRect r, const char *url, float raio, float a) {
@@ -1067,7 +1063,7 @@ void conquistas_atualizar(float dt, Uint32 agora) {
     atualizar_dados();
   }
   for (int i = 0; i < MAX_FOCOS; i++) {
-    float ativo = (float)(aberto && foco == i);
+    float ativo = (float)(aberto && !pn_fora && foco == i);
     focos[i] = red ? ativo : anim_mola(focos[i], ativo, dt, ativo > 0 ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
   if (view == V_JDET) jor_passo(dt, red);

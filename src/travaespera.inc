@@ -7,18 +7,13 @@ static float espAltura(void) {
   return 236.f + 74.f * (float)n;
 }
 
-static float botaoPergunta(GfxRect r, const char *rot, const char *ico, float f, float a) {
-  float k = 1.f + .02f * f, red, green, blue;
-  int cresce = f > .002f && !gfx_transformado();
-  if (cresce) gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, k, 0, 0);
-  if (f < 1.f) tuCorTok(r, 22 / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.f - f));
-  if (f > .005f) { acentoRGB(&red, &green, &blue); gfx_cor(r, 22 / r.h, red, green, blue, fmaxf(a, f) * f); }
-  unsigned tinta = tuMisturaTok(NV_C_GLASS_FG, plrui_tinta() > 127 ? NV_C_GLASS_FG : NV_C_GLASS_TINTA, plrui_tinta_f(f));
-  a = fmaxf(a, f);
-  if (ico) gfx_icone((GfxRect){ r.x + 26, r.y + 20, 24, 24 }, ico, GFX_TOK_RGB(tinta), a);
-  linhaTrava(f > .5f ? TU_TXT_T22B : TU_TXT_BODY_L, rot, r.x + 66, r.y + r.h * .5f, r.w - 92, tinta, a);
-  if (cresce) gfx_sem_transformar();
-  return r.w;
+static void botaoPergunta(GfxRect r, const char *rot, const char *ico, float f, float a) {
+  unsigned tinta = pn_tinta(NV_C_GLASS_FG, f), sinal = pn_sinal(NV_C_GLASS_FG, f);
+  if (f < 1.f) tuCorTok(r, PN_CARTAO_R / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.f - f));
+  a = fmaxf(a, f);                        // no marco a resposta em foco ja nasce opaca
+  pn_foco(r, PN_CARTAO_R, a * f);
+  if (ico) gfx_icone((GfxRect){ r.x + 26, r.y + 21, 22, 22 }, ico, GFX_TOK_RGB(sinal), a);
+  linhaTrava(TU_TXT_T22B, rot, r.x + 66, r.y + r.h * .5f, r.w - 92, tinta, a);
 }
 
 static void espFrases(char *cab, size_t tc, char *sub, size_t ts) {

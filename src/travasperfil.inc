@@ -174,17 +174,7 @@ static void tpMeta(const Trava *t, char *meta, size_t tam) {
 }
 
 static float tpBotao(float x, float y, const char *rot, const char *ico, float f, float a) {
-  float w = 88.0f + txt_largura(TU_TXT_BODY_L, rot), r, g, b;
-  GfxRect c = { x, y, w, 64.0f };
-  gfx_transformar(x + w * .5f, y + 32.0f, 1 + (NV_MV_FOCO_BOTAO - 1) * f, 0, 0);
-  if (f < .995f) tuCorTok(c, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1 - f));
-  if (f > .005f) { acentoRGB(&r, &g, &b); gfx_cor(c, .5f, r, g, b, a * f); }
-  float t = anim_mistura(243.0f, (float)ajustes_tinta_foco(), f) / 255.0f;
-  TxtLinha l = txt_linha_corta(TU_TXT_BODY_L, rot, 255, 255, 255, 255, 700);
-  gfx_icone((GfxRect){ x + 26, y + 20, 24, 24 }, ico, t, t, t, a);
-  txt_desenhar_tom(l, x + 62, y + 32 - l.h * .5f, t, t, t, a);
-  gfx_sem_transformar();
-  return w;
+  return acaoTrava(x, y, 760, rot, ico, 0, f, a);
 }
 
 static float tpK(int ordem, float *dy) {
@@ -228,18 +218,12 @@ static void tpTrilho(const Trava *t, float y, float a) {
 
 static void tpCartao(GfxRect r, const Trava *t, float f, float a) {
   char meta[256], frase[384];
-  float k = 1 + .025f * f, rr, gg, bb, tom = (float)ajustes_tinta_foco() / 255.0f;
   int idx = cat_indice_por_imdb(t->serie), tipo;
   const CatItem *ci = idx >= 0 ? cat_item(idx) : NULL;
   const char *arte = ci && ci->backdrop[0] ? ci->backdrop : t->poster[0] ? t->poster : ci ? ci->poster : "";
-  unsigned tinta = f > .5f ? (tom < .5f ? NV_C_GLASS_TINTA : NV_C_ACCENT_INK) : NV_C_GLASS_FG, tinta2 = f > .5f ? tinta : NV_C_GLASS_FG_66;
-  gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, k, 0, 0);
-  tuCorTok(r, 28.0f / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1 - f));
-  if (f > .005f) {
-    acentoRGB(&rr, &gg, &bb);
-    gfx_sombra_caixa_sob(r, 28.0f, 0, 14, 34, NV_C_FLOW00_SHADOW, a * f);
-    gfx_cor(r, 28.0f / r.h, rr, gg, bb, a * f);
-  }
+  unsigned tinta = f > .5f ? pn_tinta_foco() : NV_C_GLASS_FG, tinta2 = f > .5f ? pn_tinta2_foco() : NV_C_GLASS_FG_66;
+  gfx_transformar(0, 0, 1, 0, -NV_MV_FOCO_LIFT * f);
+  pn_placa(pn_maior(r, 5, 5, f), PN_CARTAO_R, 0, f, a);
   arteTrava((GfxRect){ r.x + 20, r.y + 27, 220, 150 }, arte, 18, a);
   float x = r.x + 264, w = r.w - 288;
   tpMeta(t, meta, sizeof meta);
@@ -274,8 +258,8 @@ void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
                                            : i18n("Adicione um amigo ou use outro perfil desta TV."),
                     GFX_TOK_BYTES(NV_C_GLASS_FG), x, 206 + dy, 1200, 38, GFX_TOK_A(NV_C_GLASS_FG_66) * a * u, 2);
     u = tpK(2, &dy);
-    float bw = tpBotao(x, 330 + dy, podeNova ? i18n("Nova trava") : i18n("Adicionar pessoas"), podeNova ? "aj_plus" : "aj_user-plus", foco_vivo(&dono, 90, foco), a * u);
-    if (ptr) ponteiro_alvo(x, 330, bw, 64, ptrTpCartao, ptrTpAgir, -1, 0);
+    float bw = tpBotao(x, 330 + dy, podeNova ? i18n("Nova trava") : i18n("Adicionar pessoas"), podeNova ? "aj_plus" : "aj_user-plus", foco_vivo(&dono, 90, foco && !pn_fora), a * u);
+    if (ptr) ponteiro_alvo(x, 330, bw, TU_BOTAO_H, ptrTpCartao, ptrTpAgir, -1, 0);
     return;
   }
   const Trava *t = trava_i(ix[pVis < n ? pVis : n - 1]);
@@ -292,27 +276,25 @@ void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
   { float bx = x;
     static const char *const R[2] = { "Assistir", "Opções" }, *const I[2] = { "aj_play", "aj_ellipsis" };
     for (int i = 0; i < 2; i++) {
-      float bw = tpBotao(bx, TP_BTN_Y + dy, i18n(R[i]), I[i], foco_vivo(&dono, 80 + i, foco && pLinha && pBtn == i), a * u);
-      if (ptr) ponteiro_alvo(bx, TP_BTN_Y, bw, 64, NULL, ptrTpBotao, i, 0);
+      float bw = tpBotao(bx, TP_BTN_Y + dy, i18n(R[i]), I[i], foco_vivo(&dono, 80 + i, foco && !pn_fora && pLinha && pBtn == i), a * u);
+      if (ptr) ponteiro_alvo(bx, TP_BTN_Y, bw, TU_BOTAO_H, NULL, ptrTpBotao, i, 0);
       bx += bw + 14;
     } }
   u = tpK(3, &dy);
   for (int i = 0; i < tpTotal(n); i++) {
     GfxRect r = { x + TP_PASSO * (float)i - pRol.x, TP_CARTAO_Y + dy, TP_CARTAO_W, TP_CARTAO_H };
-    float f = foco_vivo(&dono, i, foco && !pLinha && pFoco == i);
+    float f = foco_vivo(&dono, i, foco && !pn_fora && !pLinha && pFoco == i);
     if (r.x > NV_TELA_W || r.x + r.w < 0) continue;
     if (i < n) tpCartao(r, trava_i(ix[i]), f, a * u);
     else {
       GfxRect c = { r.x, r.y, 300, r.h };
-      float rr, gg, bb, tom = anim_mistura(243.0f, (float)ajustes_tinta_foco(), f) / 255.0f;
-      gfx_transformar(c.x + 150, c.y + c.h * .5f, 1 + .025f * f, 0, 0);
-      tuCorTok(c, 28.0f / c.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * u * (1 - f));
-      acentoRGB(&rr, &gg, &bb);
-      if (f > .005f) gfx_cor(c, 28.0f / c.h, rr, gg, bb, a * u * f);
-      TxtLinha l = txt_linha_corta(TU_TXT_TITLE, i18n("Nova trava"), 255, 255, 255, 255, 220);
-      float tx = c.x + (c.w - (float)l.w - 40) * .5f;
-      gfx_icone((GfxRect){ tx, c.y + c.h * .5f - 14, 28, 28 }, "aj_plus", tom, tom, tom, a * u);
-      txt_desenhar_tom(l, tx + 40, c.y + (c.h - l.h) * .5f, tom, tom, tom, a * u);
+      unsigned tinta = pn_tinta(NV_C_GLASS_FG, f), sinal = pn_sinal(NV_C_GLASS_FG, f);
+      gfx_transformar(0, 0, 1, 0, -NV_MV_FOCO_LIFT * f);
+      pn_placa(pn_maior(c, 5, 5, f), PN_CARTAO_R, 0, f, a * u);
+      TxtLinha l = txt_linha_corta(TU_TXT_T22B, i18n("Nova trava"), 255, 255, 255, 255, 220);
+      float tx = c.x + (c.w - (float)l.w - 36) * .5f;
+      gfx_icone((GfxRect){ tx, c.y + c.h * .5f - 12, 24, 24 }, "aj_plus", GFX_TOK_RGB(sinal), a * u);
+      txt_desenhar_tom(l, tx + 36, c.y + (c.h - l.h) * .5f, GFX_TOK_RGB(tinta), a * u);
       gfx_sem_transformar();
       r = c;
     }

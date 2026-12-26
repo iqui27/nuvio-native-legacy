@@ -18,7 +18,7 @@ __attribute__((weak)) const char *nota_decada(int ano) { (void)ano; return 0; }
 #define PM_TOPO_N     4
 #define PM_CARTAO_Y 734.0f
 #define PM_CARTAO_H 235.0f
-#define PM_BTN_H     64.0f
+#define PM_BTN_H     PN_ACAO_H
 
 static struct {
   Fita f;
@@ -77,18 +77,18 @@ static void pmDados(void) {
 
 // ------------------------------------------------------------------- controles
 static void pmBotao(GfxRect r, const char *rot, const char *ico, const char *num, float f, float a) {
-  float x = r.x + 26.0f, t = anim_mistura(243.0f, (float)ajustes_tinta_foco(), f) / 255.0f;
-  gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, 1.0f + (NV_MV_FOCO_BOTAO - 1.0f) * f, 0, 0);
-  if (f < .995f) corTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1 - f));
-  if (f > .005f) plrui_pilula_foco(r, a * f);
-  if (ico) { gfx_icone((GfxRect){ x, r.y + (r.h - 24.0f) * .5f, 24.0f, 24.0f }, ico, t, t, t, a); x += 36.0f; }
-  escreverFoco(papelBodyL(), rot, NV_C_GLASS_FG, f, x, r.y + (r.h - 28.0f) * .5f, 0, a);
-  if (num && num[0]) escreverFoco(papelCap(), num, NV_C_GLASS_FG_66, f, x + 12.0f + (float)txt_largura_familia(papelBodyL(), rot, txt_fonte_interface()), r.y + (r.h - 22.0f) * .5f, 0, a);
+  float x = r.x + 26.0f;
+  unsigned sinal = pn_sinal(NV_C_GLASS_FG, f);
+  gfx_transformar(0, 0, 1, 0, -NV_MV_FOCO_LIFT * f);
+  pn_placa(pn_maior(r, 4, 2, f), r.h, 0, f, a);
+  if (ico) { gfx_icone((GfxRect){ x, r.y + (r.h - 22.0f) * .5f, 22.0f, 22.0f }, ico, GFX_TOK_RGB(sinal), a); x += 32.0f; }
+  escreverFoco(papelRotulo(), rot, NV_C_GLASS_FG, f, x, r.y + (r.h - 28.0f) * .5f, 0, a);
+  if (num && num[0]) escreverFoco(papelBodyL(), num, NV_C_GLASS_FG_66, f, x + 8.0f + (float)txt_largura_familia(papelRotulo(), rot, txt_fonte_interface()), r.y + (r.h - 28.0f) * .5f, 0, a);
   gfx_sem_transformar();
 }
 static float pmBotaoW(const char *rot, const char *ico, const char *num) {
-  return 52.0f + (ico ? 36.0f : 0) + (float)txt_largura_familia(papelBodyL(), rot, txt_fonte_interface()) +
-         (num && num[0] ? 12.0f + (float)txt_largura_familia(papelCap(), num, txt_fonte_interface()) : 0);
+  return 52.0f + (ico ? 32.0f : 0) + (float)txt_largura_familia(papelRotulo(), rot, txt_fonte_interface()) +
+         (num && num[0] ? 8.0f + (float)txt_largura_familia(papelBodyL(), num, txt_fonte_interface()) : 0);
 }
 
 static void pmTopoRotulo(int i, const char **rot, const char **ico, char *num, size_t tam) {
@@ -223,7 +223,7 @@ static void pmCabecalho(float a) {
   for (int i = 0; i < PM_TOPO_N; i++) {
     const char *rot, *ico;
     pmTopoRotulo(i, &rot, &ico, num, sizeof num);
-    GfxRect r = { x, 60.0f, pmBotaoW(rot, ico, num), PM_BTN_H };
+    GfxRect r = { x, 64.0f, pmBotaoW(rot, ico, num), PM_BTN_H };
     pmBotao(r, rot, ico, num, foco_vivo(&topoIdx, i, focoZ1 == Z1_TOPO && topoIdx == i && hubComFoco()), a);
     alvoHub(r.x, r.y, r.w, r.h, NULL, ptrPmTopo, i, 0);
     x += r.w + 12.0f;
@@ -240,9 +240,8 @@ static void pmMes(Uint32 agora, float a) {
   if (f > .005f) {
     // O mes em foco e um seletor: a placa abre em volta dele e as setas aparecem.
     GfxRect r = { x - 26.0f, 178.0f + dy, w + 148.0f, 112.0f };
-    float ar, ag, ab, t = (float)ajustes_tinta_foco() / 255.0f;
-    acento(&ar, &ag, &ab);
-    gfx_cor(r, 34.0f / r.h, ar, ag, ab, a * f);
+    float t = (float)pn_tinta255() / 255.0f;
+    pn_foco(r, PN_CARTAO_R, a * f);
     gfx_icone((GfxRect){ r.x + r.w - 106.0f, r.y + 38.0f, 36.0f, 36.0f }, "pl_chevron-left", t, t, t, a * f);
     gfx_icone((GfxRect){ r.x + r.w - 56.0f, r.y + 38.0f, 36.0f, 36.0f }, "pl_chevron-right", t, t, t, a * f * (mesNoLimite(mesSelAno, mesSelMes) ? .3f : 1));
   }
@@ -262,7 +261,7 @@ static void pmMes(Uint32 agora, float a) {
     gfx_icone((GfxRect){ x, 312.0f + dy, 28.0f, 28.0f }, "aj_cloud-off", GFX_TOK_RGB(NV_C_STATUS_YELLOW), a * u);
     x += 44.0f + escreverTokBruta(papelTitle(), s, NV_C_GLASS_FG_88, x + 44.0f, 308.0f + dy, 1000.0f, a * u) + 24.0f;
     const char *rot = i18n("Tentar de novo");
-    GfxRect r = { x, 294.0f + dy, pmBotaoW(rot, NULL, NULL), PM_BTN_H };
+    GfxRect r = { x, 298.0f + dy, pmBotaoW(rot, NULL, NULL), PM_BTN_H };
     pmBotao(r, rot, NULL, NULL, foco_vivo(&mesSelMes, 1, focoZ1 == Z1_TENTAR && hubComFoco()), a * u);
     alvoHub(r.x, r.y, r.w, r.h, NULL, clickTentar, 0, 0);
     return;
@@ -345,12 +344,7 @@ static const char *pmPoster(const CacaFilme *f, char *b, size_t tam) {
 }
 
 static void pmPlaca(GfxRect r, float f, float a) {
-  corTok(r, 28.0f / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1 - f));
-  if (f <= .005f) return;
-  float ar, ag, ab;
-  acento(&ar, &ag, &ab);
-  gfx_sombra_caixa_sob(r, 28.0f, 0, 14, 34, NV_C_FLOW00_SHADOW, a * f);
-  gfx_cor(r, 28.0f / r.h, ar, ag, ab, a * f);
+  pn_placa(pn_maior(r, 5, 5, f), PN_CARTAO_R, 0, f, a);
 }
 
 static void pmFace(GfxRect r, const char *url, float a) {
@@ -369,13 +363,13 @@ static void pmCartoes(float a) {
   int vazio = pmVazio();
   char s[256], tit[128];
   for (int i = 0; i < 3; i++) {
-    float dy, u = pmChega(3 + i, &dy), f = foco_vivo(&cartaoIdx, i, focoZ1 == Z1_CARTAO && cartaoIdx == i && hubComFoco()), esc = 1 + .025f * f;
+    float dy, u = pmChega(3 + i, &dy), f = foco_vivo(&cartaoIdx, i, focoZ1 == Z1_CARTAO && cartaoIdx == i && hubComFoco());
     GfxRect r = { vazio ? XV[i] : X[i], (vazio ? 850.0f : PM_CARTAO_Y) + dy, vazio ? 556.0f : W[i], vazio ? 150.0f : PM_CARTAO_H };
     float ka = a * u, bx = r.x + 32.0f, by = r.y + r.h - 90.0f;
     CacaInfo ci = {0};
     int tem = i == 0 && PM.jor >= 0 && caca_info(PM.jor, &ci);
     alvoHub(r.x, r.y, r.w, r.h, NULL, ptrPmCartao, i, 0);
-    gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, esc, 0, -NV_MV_FOCO_LIFT * f);
+    gfx_transformar(0, 0, 1, 0, -NV_MV_FOCO_LIFT * f);
     pmPlaca(r, f, ka);
     s[0] = 0;
     if (i == 0) {
@@ -422,14 +416,14 @@ static void pmCartoes(float a) {
         px += 90.0f; q++;
       }
       if (!q) {
-        float t = anim_mistura(243.0f, (float)ajustes_tinta_foco(), f) / 255.0f;
+        float t = anim_mistura(243.0f, (float)pn_tinta255(), f) / 255.0f;
         gfx_icone((GfxRect){ px, r.y + 40.0f, 56.0f, 56.0f }, "aj_search", t, t, t, ka * .8f);
       }
     }
     float tw = r.w - 64.0f - (i == 0 && tem && !vazio ? 372.0f : 0);
     if (vazio) {                         // no vazio o cristal apagado mostra o que se ganha
       if (i < 2) conquistas_desenhar_cristal(r.x + 32.0f, r.y + 33.0f, 84.0f, i ? CQ_FAM_PREMIO : CQ_FAM_TRILHA, 0, ka);
-      else { float t = anim_mistura(243.0f, (float)ajustes_tinta_foco(), f) / 255.0f; gfx_icone((GfxRect){ r.x + 50.0f, r.y + 51.0f, 48.0f, 48.0f }, "aj_users", t, t, t, ka); }
+      else { float t = anim_mistura(243.0f, (float)pn_tinta255(), f) / 255.0f; gfx_icone((GfxRect){ r.x + 50.0f, r.y + 51.0f, 48.0f, 48.0f }, "aj_users", t, t, t, ka); }
       bx = r.x + 144.0f; by = r.y + 42.0f; tw = r.w - 176.0f;
     }
     escreverFoco(papelTitle(), tit, NV_C_GLASS_FG, f, bx, by, tw, ka);
@@ -499,10 +493,9 @@ static void pmHoras(GfxRect r, float a) {
   int maxV = horaMaxV[horaModo], pico = horaPicoDia[horaModo];
   float ar, ag, ab, f = foco_vivo(&segIdx, 4, focoZ2 == Z2_HORA && hubComFoco()), gx = r.x + 104.0f, gy = r.y + 26.0f, x = r.x;
   acento(&ar, &ag, &ab);
-  corTok(r, 28.0f / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1 - f));
+  corTok(r, PN_CARTAO_R / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1 - f));
   if (f > .005f) {
-    gfx_sombra_caixa_sob(r, 28.0f, 0, 14, 34, NV_C_FLOW00_SHADOW, a * f);
-    corTok(r, 28.0f / r.h, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * f);
+    corTok(r, PN_CARTAO_R / r.h, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * f);
   }
   for (int d = 0; d < 7; d++) {
     escreverTokBruta(papelCap(), i18n(DIAS[d]), d == pico && maxV ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, r.x + 28.0f, gy + 5.0f + 42.0f * (float)d, 70.0f, a);
@@ -526,11 +519,14 @@ static void pmHoras(GfxRect r, float a) {
   // Tudo, filmes ou series: ← → com a grade em foco.
   for (int m = 2, k = 0; m >= 0; m--, k++) {
     const char *s = i18n(MODOS[m]);
-    float w = (float)txt_largura_familia(papelBody(), s, txt_fonte_interface()) + 36.0f;
+    float on = foco_vivo(&horaModo, m, m == horaModo), fa = f * on;
+    float w = (float)txt_largura_familia(papelRotulo(), s, txt_fonte_interface()) + 36.0f + 28.0f * on;
+    unsigned tinta = pn_tinta(NV_C_GLASS_FG, fa);
     x = k ? x - w - 8.0f : r.x + r.w - w;
-    GfxRect c = { x, r.y - 60.0f, w, 46.0f };
-    if (m == horaModo) corTok(c, .5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
-    escreverTokBruta(papelBody(), s, m == horaModo ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, x + 18.0f, c.y + 11.0f, 0, a);
+    GfxRect c = { x, r.y - 14.0f - PN_FINO_H, w, PN_FINO_H };
+    pn_aba(pn_maior(c, 3, 2, fa), m == horaModo, fa, a);   // e ela que anda com ← →
+    if (on > .01f) gfx_icone((GfxRect){ x + 18.0f, c.y + 12.0f, 20.0f, 20.0f }, "aj_check", GFX_TOK_RGB(tinta), a * on);
+    escreverFoco(papelRotulo(), s, m == horaModo ? NV_C_GLASS_FG : NV_C_GLASS_FG_88, fa, x + 18.0f + 28.0f * on, c.y + 8.0f, 0, a);
     alvoHub(c.x, c.y, c.w, c.h, NULL, ptrPmModo, m, 0);
   }
 }
@@ -763,9 +759,9 @@ static void pmAmigosTela(float a) {
     }
     if (p && p->agora) gfx_cor((GfxRect){ r.x + d * .80f, r.y + d * .80f, 26.0f, 26.0f }, .5f, GFX_TOK_RGB(NV_C_STATUS_GREEN), a * u);
     float w = fminf((float)txt_largura_familia(papelTitle(), nome, txt_fonte_interface()), passo - 30.0f);
-    GfxRect pl = { cx - w * .5f - 20.0f, 566.0f + dy, w + 40.0f, 50.0f };
-    if (f > .005f) plrui_pilula_foco(pl, a * u * f);
-    escreverFoco(papelTitle(), nome, NV_C_GLASS_FG, f, pl.x + 20.0f, pl.y + 8.0f, w + 4.0f, a * u);
+    GfxRect pl = { cx - w * .5f - 20.0f, 570.0f + dy, w + 40.0f, 44.0f };
+    pn_foco(pl, pl.h, a * u * f);
+    escreverFoco(papelTitle(), nome, NV_C_GLASS_FG, f, pl.x + 20.0f, pl.y + 6.0f, w + 4.0f, a * u);
     if (p && p->nTit > 0) snprintf(st, sizeof st, "%s", p->tit[0].titulo);
     w = fminf((float)txt_largura_familia(papelBody(), st, txt_fonte_interface()), passo - 24.0f);
     escreverTokBruta(papelBody(), st, NV_C_GLASS_FG_66, cx - w * .5f, 628.0f + dy, passo - 20.0f, a * u);
