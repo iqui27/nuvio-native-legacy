@@ -47,6 +47,7 @@ const bol=r=>[C(32-r*2.150,20,r,L,.45),C(32,20,r,L),C(32+r*2.150,20,r,L,.45)];
 const vid={'Ligado':()=>[R(0,0,64,40,0,PT_),luz(14,10,34,MAG,1),luz(50,30,34,AZ,1),R(12,9,40,22,6,L,.3)],'Desligado':()=>[R(12,9,40,22,6,CZ)]};
 const esp=d=>seq(3).map(i=>R(12,18-d+i*d,40,3.600,1.800,L,i==1?1:.6));
 const pix=n=>seq(n/2>4?4:n/2>2?3:2).map(j=>seq(n>8?7:n>4?5:3).map(i=>R(8+i*48/(n>8?7:n>4?5:3),4+j*32/(n>8?4:n>4?3:2),48/(n>8?7:n>4?5:3)-1.500,32/(n>8?4:n>4?3:2)-1.500,1,L,[.25,.5,.85,.4][(i*3+j)%4])));
+const luzF=o=>[R(0,0,64,40,0,PT_),luz(44,10,40,MAG,o),R(10,22,20,4,2,L),R(10,29,12,3,1.500,L,.5)],txtB=o=>[T(2,8.500,60,'Aa',19,L,o,700,'center')];
 const VALEM={
  '*':{'Automático':iC('wand-sparkles',LV),'Automática':iC('wand-sparkles',LV),'Desligado':ofd,'Desligada':ofd,'Não':ofd,'Nenhum':ofd,'Nenhuma':ofd,'Ocultar':iC('eye-off',CZ),'Mostrar':iC('eye',VE),'Ligado':lgd,
   'Igual à principal':iC('equal',CZ),'Da conta':iC('circle-user',AZ),'Todas':iC('globe',AZ),'Da interface':iC('tv',AZ),'Original':iC('film',CZ),'Original do título':iC('film',CZ),'Do add-on':iC('puzzle',VE),
@@ -120,7 +121,7 @@ const VALEM={
  LIVETV_FORMATO:{'HLS (.m3u8)':le('HLS',AZF),'TS (.ts)':le('TS',TL)},
  LIVETV_MODO:{'A (padrão)':le('A',AZF),'B (sem seleção de faixa)':le('B',TL),'C (payload de live)':le('C',RX)},
  HOME_LAYOUT:{'Moderna':scr([fr(9,4,46,18,MAG,.75),car3(25)]),'Padrão':scr(seq(3).map(j=>seq(4).map(i=>R(12.500+i*10,7+j*9.300,8.500,7.500,1.500,L,.5)))),'Dinâmica':scr([fr(9,4,46,32,LV,.75),R(14,22,20,4,2,L),R(14,29,10,3.500,1.700,L,.6)])},
- FUNDO_DIN:{'Cinza':tel(CZ,PT_),'Cor':tel(AZF),'Imersivo':()=>[borr(),R(13,21,20,4,2,L),R(13,28,12,3,1.500,L,.5)],'Cinza escuro':tel('#26272E')},
+ FUNDO_DIN:{'Cinza':tel(CZ,PT_),'Cor':tel(AZF),'Imersivo':()=>[borr(),R(13,21,20,4,2,L),R(13,28,12,3,1.500,L,.5)],'Cinza escuro':tel('#26272E'),'Brilho':()=>[R(0,0,64,40,0,PT_),luz(42,34,32,MAG,.8),R(13,21,20,4,2,L),R(13,28,12,3,1.500,L,.5)]},
  HERO_TAMANHO:{'Normal':()=>her(13),'Grande':()=>her(20),'Muito grande':()=>her(28)},
  HERO_SINOPSE_TAM:{'Normal':()=>[cT('Aa',14)],'Grande':()=>[cT('Aa',24)]},
  HERO_TRANSICAO:{'Deslizar':()=>[fr(4,8,18,24,L,.3),fr(42,8,18,24,L,.95),l2('M26 20H38M34 16L38 20L34 24',1,L,2.200)],'Esmaecer':()=>[fr(12,8,26,24,L,.35),fr(26,8,26,24,L,.6)]},
@@ -155,7 +156,7 @@ const VALEM={
  DET_PROG_TRILHA:{'Barras':()=>[seq(3).map(i=>[R(10,9+i*9,44,4,2,L,.25),R(10,9+i*9,[44,30,12][i],4,2,MAG)])],'Trilha':()=>[l2('M8 20H56',.35),seq(5).map(i=>C(10+i*11,20,3.800,i<3?MAG:L,i<3?1:.4))]},
  ABERTURA:{'Padrão':iC('sparkles',MAG),'Só esmaece':iC('blend',AZ),'Direto':iC('zap',AM)},
  DESCANSO_ESTILO:{'Vitrine':iC('images',MAG),'Relógio':iC('clock',AZ),'Só escurecer':iC('moon',CZ)},
- DESCANSO_FONTE:{'Catálogo':iC('library',AZ),'Minha lista e Continuar':iC('bookmark',MAG)},
+ DESCANSO_FONTE:{'Escolhas do Sense':iC('sparkles',MAG),'Catálogo':iC('library',AZ),'Minha lista e Continuar':iC('bookmark',MAG)},
  INTERFACE_MODO:{'TV':iC('tv',AZ),'Mobile':iC('smartphone',VE)},TECLADO_ANDROID:{'Do app':iC('keyboard',AZ),'Do Android':iC('bot',VE)},
  DET_TOPO:{'Versão pronta':iC('sparkles',MAG),'Pessoal':iC('user-round',AZ),'As duas':iC('layers',LV)},
  NT_EP:{'Como na linha do título':iC('equal',CZ),'IMDb':imd,'TMDB':tmd,'IMDb + TMDB':()=>[R(0,0,64,20,0,OU),R(0,20,64,20,0,'#01B4E4'),T(2,3.500,60,'IMDb',11,K,1,700,'center'),T(2,23.500,60,'TMDB',11,L,1,700,'center')]},
@@ -165,6 +166,9 @@ const VALEM={
  TRAILER_QUAL:{'Máxima':qm('4K+',4,LV)},
  TRAILER_FONTE:{'Apple TV':iC('tv-minimal-play',CZ),'IMDb':imd,'Trailerio':iC('clapperboard',MAG)},
  SALVOS_DEST:{'Lista do Nuvio':iC('bookmark',MAG),'Watchlist do Trakt':trk,'Plan to Watch do Simkl':smk},
+ CARTAO_ACAB:{'Padrão':()=>[fr(21,5,22,30,L,.6)],'Cristal':()=>[fr(21,5,22,30,L,.3),B(21,5,22,30,3,L,2)],'Projeção':()=>[fr(12,31,40,6,MAG),fr(21,3,22,27,L,.3),B(21,3,22,27,3,L,2)]},
+ LUZ_FUNDO:{'Mínimo':()=>luzF(.18),'Mais suave':()=>luzF(.42),'Normal':()=>luzF(.7),'Forte':()=>luzF(1)},
+ TEXTO_BRILHO:{'Mais suave':()=>txtB(.4),'Normal':()=>txtB(.62),'Mais claro':()=>txtB(.82),'Máximo':()=>txtB(1)},
  GPU_EFEITOS:{'Completos':iC('sparkles',MAG),'Leves':iC('feather',AZ),'Mínimos':iC('gauge',VE)},
  AMPLIAR_UI:{'Pela TV':iC('tv',AZ),'Pelo app (4K)':iC('scaling',LV)},
  AMPLIACAO_ALGO:{'SGSR':iC('zoom-in',AZ),'SGSR nítido':iC('sparkle',AZ),'FSR 1 (EASU+RCAS)':iC('cpu',VM),'Lanczos':iC('waves',TL),'Bilinear':iC('grid-2x2',CZ)},

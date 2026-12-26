@@ -510,9 +510,11 @@ static void afPontFocar(int i, int b) {
 static int ajPisoMeu;
 static unsigned ajPisoRev(void) {
   unsigned h = 2166136261u;
-  const int extra[] = { triUtil, focoItem, triSubmenu, tourAberto, seOn, tourFoco, (int)ajFolha.p5.curRect.x, (int)ajFolha.p5.curRect.y, (int)ajFolha.p5.curRect.w, (int)ajFolha.p5.curRect.h, (int)NV_TELA_W, (int)NV_TELA_H, psCenaTipo() };
+  const int extra[] = { triUtil, focoItem, triSubmenu, tourAberto, seOn, tourFoco, (int)ajFolha.p5.curRect.x, (int)ajFolha.p5.curRect.y, (int)ajFolha.p5.curRect.w, (int)ajFolha.p5.curRect.h, (int)NV_TELA_W, (int)NV_TELA_H, psCenaTipo(), (int)(triAvisoA * 255.0f) };
   for (int i = 0; i < AJ_N; i++) h = (h ^ (unsigned)valor[i]) * 16777619u;
   for (int i = 0; i < (int)(sizeof extra / sizeof *extra); i++) h = (h ^ (unsigned)extra[i]) * 16777619u;
+  // O aviso do rodape mora na pagina de tras: aparecer, mudar e apagar pedem outra copia.
+  for (const char *s = triRodapeAviso() ? uxAviso : ""; *s; s++) h = (h ^ (unsigned char)*s) * 16777619u;
   return h;
 }
 // 1 = a copia vale: a pagina de tras nao precisa ser desenhada neste quadro.

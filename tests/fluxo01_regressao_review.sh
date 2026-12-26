@@ -159,21 +159,18 @@ assert len(defs) >= 2 and all(int(x) >= 20 for x in defs[:2]), defs
 print('ctxmenu-capacidade: PASS')
 PY
 
-# OK em Mais estilos grava pelo mesmo caminho da grade.
+# OK no trilho de estilos grava, venha da forma ou do tamanho, e fecha.
 python3 - <<'PY'
 from pathlib import Path
 s = Path('src/ctxmenu.c').read_text()
-a = s.index('if (gradeMais) {')
-b = s.index('\n  if (teclaOk(k)) {', a)
-trecho = s[a:b]
-assert 'if (teclaOk(k)) gradeSalvar();' in trecho
-grade = s[b:s.index('int prox = gradeFoco;', b)]
-assert 'gradeSalvar();' in grade
+a = s.index('static void gradeTecla(')
+tecla = s[a:s.index('\n}\n', a)]
+assert tecla.index('if (teclaOk(k)) { gradeSalvar(); return; }') < tecla.index('if (trNoTam) {')
 c = s.index('static void gradeSalvar(')
 salvar = s[c:s.index('\n}\n', c)]
-assert 'fil_previa_estilo(filChave, gradeTipo, gradeEscala(), 1);' in salvar
+assert 'fil_previa_estilo(filChave, trTipo' in salvar
 assert 'aberto = 0;' in salvar
-print('mais-estilos-salva: PASS')
+print('trilho-estilos-salva: PASS')
 PY
 
 # Trending social: contagem de identidades separada dos oito rostos exibidos.

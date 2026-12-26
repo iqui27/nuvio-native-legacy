@@ -88,7 +88,7 @@ int tourNovoJanela(long inicio, long agora) {
 static int tourNovo(int i) { return TOUR[i].novo && tourNovoJanela(tourInicio, (long)time(NULL)); }
 static void tourSair(void);
 static void tourIr(int i, int editar) {
-  if (!tourDisponivel(i)) return;
+  if (!tourDisponivel(i) || pfBloqueado()) return;
   if (TOUR[i].op < 0) { pediuTela = GT_BIBLIOTECA; tourSair(); return; }
   uxAbrirOp = TOUR[i].op; uxAbrirEdicao = editar;
   tourAberto = 0; tourPend = 1;
@@ -97,6 +97,7 @@ void tourLigar(int i) { tourIr(i, 1); }
 void tourOnde(int i) { tourIr(i, 0); }
 
 static int seTourEvento(const SDL_Event *e);
+static void seEsquecer(void);
 static void tourAbrir(void) {
   char *s = dados_ler("tour-visto.txt");
   tourInicio = s ? atol(s) : 0;
@@ -116,6 +117,13 @@ static void tourAbrir(void) {
   seReset(0);
 }
 static void tourSair(void) { tourAberto = 0; focoIndice = 1; triUtil = TRI_U_NADA; triIlha = TRI_CHIPS; triChip = TRI_C_TOUR; }
+
+// Fecha sem animar e esquece a resposta: a pagina e de uma visita e de um perfil so.
+static void tourDescartar(void) {
+  tourAberto = tourPend = uxAbrirEdicao = 0;
+  tourVis = tourVisV = 0;
+  seEsquecer();
+}
 
 static float pgMola(float *v, float x, float alvo, float dt, float w);
 static float pgRampa(float v, float alvo, float dt, float ms);

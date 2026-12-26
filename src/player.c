@@ -114,6 +114,7 @@ static inline int juntosui_suprime_plrilha_player(void) { return 0; }
 #include "ialegtrad.h"
 #include "gfx.h"
 extern __attribute__((weak)) void farolsinal_uso_tocada(const CatItem *ci);
+extern __attribute__((weak)) void usofil_tocou(const char *imdb);
 #include "text.h"
 #include "tex_cache.h"
 #include "anim.h"
@@ -3609,7 +3610,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
     stream_folha_canal(canalSessao);
     if (canalSessao) itemCanal = *ci;
     else if (ci && !ficaMini && !miniGuia && !abrindoPassivo && farolsinal_uso_tocada)
-      farolsinal_uso_tocada(ci);
+      { farolsinal_uso_tocada(ci); if (usofil_tocou) usofil_tocou(ci->imdb); }
     // So o CH+/- feito dentro do PiP (player_manter_mini) mantem a miniatura
     // na troca — o stream velho segue no ar ate a fonte nova chegar pelo
     // fluxo de sempre. Qualquer outra abertura (OK no guia, filme, serie)

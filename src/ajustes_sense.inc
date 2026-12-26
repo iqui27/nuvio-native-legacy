@@ -67,7 +67,7 @@ static void seVoltarAqui(void) { tourAbrir(); tourVis = 1; seOn = 1; seA = 1; se
 static void seIr(int op) { tourAberto = 0; afIrPara(op, 0, 4); }
 static void seMexer(int op, int v) {
   int antes = uxValorAtual(op);
-  if (v == antes) return;
+  if (v == antes || pfBloqueado()) return;
   if (inativa(op) || uxRiscoFinal(op, v) || !definirValorDireto(op, v)) { seIr(op); return; }   // pede algo antes: resolve na tela dele
   if (op == seR.op) seR.feito = 0;
   seSujo = 1;
@@ -343,6 +343,13 @@ static void seEvento(SDL_Keycode k) {
 
 static void sePontBarra(int i, int b) { (void)i; (void)b; tourPerg = 1; }
 static void seReset(int naBarra) { seOn = 0; seA = 0; seT = 0; sePensa = 0; tourPerg = naBarra; sense_luz_zera(&seLuz); seBarraM = nv_mola(naBarra, NV_MV_FOCO); }
+static void seEsquecer(void) {   // nada da pergunta passa para outra visita, nem o teclado dela
+  if (seDigita) { teclado_fechar_imediato(); teclado_resultado(); teclado_esquecer(); }
+  if (uxBuscaLocal == 4) uxVeioBusca = uxBuscaLocal = 0;   // o Voltar de um ajuste nao reabre a resposta
+  seDigita = 0; seFT = -1; seFrase[0] = sePedido[0] = 0;
+  memset(&seR, 0, sizeof seR); seR.op = -1;
+  seReset(0);
+}
 // As teclas do tour que sao do Sense; 0 = segue para a grade.
 static int seTourEvento(const SDL_Event *e) {
   SDL_Keycode k;

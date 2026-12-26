@@ -685,7 +685,7 @@ int main(void) {
   despacharAppHome();
   assert(espDetailAbrir == 1);
   assert(espDescartarRetido == 1);
-  assert(espDetailItem.arte == NULL);
+  assert(espDetailItem.arte && strstr(espDetailItem.arte, "/tt"));
   {
     const CatItem *ci = cat_item(espDetailItem.indice);
     assert(ci && !strcmp(ci->imdb, "tt7770010"));
@@ -718,7 +718,7 @@ int main(void) {
   teclaOk();
   despacharAppHome();
   assert(espDetailAbrir == 1);
-  assert(espDetailItem.arte == NULL);
+  assert(espDetailItem.arte && strstr(espDetailItem.arte, "/tt"));
   assert(cwTocarT == 3 && cwTocarE == 7);
   assert(cwEspera == 2 && espDescEpisodios == 1);
   {
@@ -754,7 +754,7 @@ int main(void) {
   teclaOk();
   despacharAppHome();
   assert(espDetailAbrir == 1);
-  assert(espDetailItem.arte == NULL);
+  assert(espDetailItem.arte && strstr(espDetailItem.arte, "/tt"));
   assert(espDetailReproduzir == 1);
 
   // 4) Serie fora do catalogo SEM episodio (Diario T0E0, sem arte) -> tocar
@@ -783,7 +783,7 @@ int main(void) {
   teclaOk();
   despacharAppHome();
   assert(espDetailAbrir == 1);
-  assert(espDetailItem.arte == NULL);
+  assert(espDetailItem.arte && strstr(espDetailItem.arte, "/tt"));
   assert(espDetailReproduzir == 0);
   {
     const CatItem *ci = cat_item(espDetailItem.indice);
@@ -851,7 +851,7 @@ int main(void) {
   teclaOk();
   despacharAppHome();
   assert(espDetailAbrir == 1);
-  assert(espDetailItem.arte == NULL);
+  assert(espDetailItem.arte && strstr(espDetailItem.arte, "/tt"));
   assert(cwTocarT == 4 && cwTocarE == 6);
   assert(cwEspera == 2 && espDescEpisodios == 1);
   assert(cwEsperaItem.temporada == 4 && cwEsperaItem.episodio == 6);

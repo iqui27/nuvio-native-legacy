@@ -624,7 +624,7 @@ static void progressoTemporadaContrato(void) {
   assert(OPCOES[AJ_KIT_HOME_REMOVER].tipo == OP_ACAO && valorPadrao[AJ_KIT_HOME_REMOVER] == 0);
   assert(AJ_ANDROID_ESTEREO == AJ_KIT_HOME_REMOVER + 1 && !strcmp(CHAVE[AJ_ANDROID_ESTEREO], "androidStereoDownmixLocal"));
   // Fundo na cor de destaque (Desligado) e Cor do foco (Claro): locais, no fim da lista.
-  assert(AJ_FUNDO_ACENTO == AJ_BRILHO_CARTAO + 1);
+  assert(AJ_FUNDO_ACENTO == AJ_TEXTO_BRILHO + 1);
   assert(!strcmp(CHAVE[AJ_FUNDO_ACENTO], "fundoAcentoLocal") && !strcmp(CHAVE[AJ_FOCO_ESTILO], "focoEstiloLocal"));
   assert(somenteDesteAparelho(AJ_FUNDO_ACENTO) && somenteDesteAparelho(AJ_FOCO_ESTILO));
   assert(valorPadrao[AJ_FUNDO_ACENTO] == 1 && valorPadrao[AJ_FOCO_ESTILO] == AJ_FOCO_CLARO);
@@ -932,7 +932,7 @@ int main(int argc, char **argv) {
   assert(somenteDesteAparelho(AJ_TAM_MAX) && somenteDesteAparelho(AJ_TAM_MIN));
   assert(ajustes_tamanho_max_gb() == 0 && ajustes_tamanho_min_gb() == 0);
   assert(!strcmp(CHAVE[AJ_DESCANSO_ESTILO], "descansoEstiloLocal") && !strcmp(CHAVE[AJ_DESCANSO_FONTE], "descansoFonteLocal"));
-  assert(valorPadrao[AJ_DESCANSO_ESTILO] == 0 && valorPadrao[AJ_DESCANSO_FONTE] == 0);
+  assert(valorPadrao[AJ_DESCANSO_ESTILO] == 0 && valorPadrao[AJ_DESCANSO_FONTE] == 2);
   assert(somenteDesteAparelho(AJ_DESCANSO_ESTILO) && somenteDesteAparelho(AJ_DESCANSO_FONTE));
   assert(!strcmp(CHAVE[AJ_MANTER_VIDEO], "manterVideoLocal") && OPCOES[AJ_MANTER_VIDEO].n == 2);
   assert(valorPadrao[AJ_MANTER_VIDEO] == 1 && !ajustes_manter_video());
