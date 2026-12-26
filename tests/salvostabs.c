@@ -69,7 +69,7 @@ int main(int argc, char **argv) {
   memset(linhas, 0, sizeof(*linhas) * 64);
   for (k = 0; k < 64; k++) snprintf(linhas[k].titulo, sizeof linhas[k].titulo, "Saved title %d", k + 1);
   entrada = entradaP = trocaT = 1; aberto = 1;
-  for (s = 0; s < 3; s++) for (g = 0; g < 2; g++) for (c = 0; c < 2; c++) for (l = 0; l < 3; l++) {
+  for (s = 0; s < 3; s++) for (g = 0; g < 2; g++) for (c = 0; c < 1; c++) for (l = 0; l < 3; l++) {   // c: o foco tingido, que saiu
     char path[1024]; FILE *settings;
     float scale = scales[s] / 100.0f;
     int width = (int)ceilf(776 * scale), height = (int)ceilf(225 * scale);
@@ -77,10 +77,10 @@ int main(int argc, char **argv) {
     assert(sheet);
     snprintf(path, sizeof path, "%s/ajustes.txt", dir); settings = fopen(path, "w"); assert(settings);
     fprintf(settings, "performanceAutoVersaoLocal 1\nidioma %d\nidiomaAutoLocal 0\nselected_theme 1\nfonteInterface 3\nvidroLocal %d\nfocoAcentoLocal %d\nescalaTextoLocal %d\n",
-            langs[l], !g, !c, s == 0 ? 0 : s == 1 ? 2 : 5);
+            langs[l], !g, 0, s == 0 ? 0 : s == 1 ? 2 : 5);
     fclose(settings); ajustes_dir(dir); ajustes_dir(dir);
     gfx_escala_ui_definir(1); gfx_escala_txt_definir(scale);
-    check(ajustes_foco_acento() == c, "accent focus independent of glass", scales[s], g, c, l, -1);
+    check(ajustes_foco_acento() == c, "old tinted focus key is ignored", scales[s], g, c, l, -1);
     for (t = 0; t < 6; t++) {
       float previous = gfx_escala_entrar();
       int x0 = (int)roundf(SP_X * scale), y0 = (int)roundf(SP_Y * scale), y;

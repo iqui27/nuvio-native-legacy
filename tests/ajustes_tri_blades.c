@@ -1,8 +1,7 @@
-// Palco blade stack contract (2.1, mockup claude-c): depth is read from state,
-// every block opens as its own blade, Back restores the opener row, values
-// change only on OK, and the three islands sit where the boards put them,
-// measured in physical pixels across factory default, 100%x100%, 3x6 scale
-// matrix, and fixed external rail. Isolated storage, no window, no network.
+// Palco columns contract (Fluxo 08, round 2): four fixed columns, depth read
+// from state, Back restores the opener row, values change only on OK. Measured
+// in physical pixels across factory default, 3x6 scale matrix, and fixed
+// external rail. Isolated storage, no window, no network.
 #include "../src/ajustes.c"
 #include "nvtmp.h"
 #include <assert.h>
@@ -16,51 +15,153 @@ static void settle(void) { for (int i = 0; i < 240; i++) ajustes_atualizar(1.0f 
 static int near(float a, float b) { return fabsf(a - b) < 1.5f; }
 static int block(int sec, const char *title) {
   for (int i = secIni[sec] + 1; i < secFim(sec); i++)
-    if (TELA[i].tipo == IT_ROT && !strcmp(TELA[i].titulo, title)) return i;
+    if (triTopico(i) && !strcmp(TELA[i].titulo, title)) return i;
   return -1;
 }
-// Páginas de Ajustes (pranchas 2.1 e atlas, 22/12/2026): menu 400 na raiz e 104
-// nas páginas; UMA ilha de lista (176, 760) com o conteúdo trocado por nível; e
-// o inspetor (960, 912) até a borda útil. Tudo entre y 120 e 1000.
-static float paginaX(void) { return ajustes_rail_largura_fixa() > 0.0f ? fmaxf(48.0f, ajustes_conteudo_x()) - 48.0f : 0.0f; }
-static void ilha(GfxRect r, float x, float w) {
-  float s = ajustes_tamanho_ajustes(), G = ajEscalaBase();
-  assert(near(r.x * s, x) && near(r.w * s, w));
-  assert(near(r.y * s, 120.0f * G) && near(r.h * s, 880.0f * G));
+// Columns touch neither each other nor the margins, and the inspector keeps
+// room for the preview. With room to spare the widths are the spec's.
+static void columns(int nivel, float expectX0) {
+  static const float W[2][3] = { { 400, 0, 640 }, { 88, 372, 604 } };
+  float s = ajustes_tamanho_ajustes(), g = ajEscalaBase(), vao = 24.0f, x = expectX0;
+  GfxRect c[4];
+  int justo;
+  r2Colunas(nivel, c);
+  justo = c[3].w * s > 480.0f + 1.5f;   // the middle columns only yield to keep 480
+  assert(c[3].w * s > 480.0f - 1.5f);
+  for (int i = 0; i < 4; i++) {
+    if (!nivel && i == 1) continue;
+    assert(near(c[i].x * s, x));
+    if (i < 3 && justo) assert(near(c[i].w * s, W[!!nivel][i] * g));
+    assert(near(c[i].y * s, c[0].y * s) && near(c[i].h * s, c[0].h * s));
+    x += c[i].w * s + vao;
+  }
+  assert(near((c[3].x + c[3].w) * s, NV_LAYOUT_REAL_W - 48.0f));
+  assert((c[0].y + c[0].h) * s < 1080.0f);
 }
-static void pagina(void) {
-  float G = ajEscalaBase(), d = paginaX();
-  ilha(triSecR(), d + 48.0f * G, 104.0f * G);
-  ilha(triIlha2R(), d + 176.0f * G, 760.0f * G);
-  ilha(triInspR(), d + 960.0f * G, fminf(912.0f * G, NV_LAYOUT_REAL_W - 48.0f - d - 960.0f * G));
-}
-
-// Check full physical-pixel geometry across depths 0..3 for the active settings/text scale.
-static void verifyDepthsPhysical(float expectX0) {
-  float s = ajustes_tamanho_ajustes(), G = ajEscalaBase();
-  assert(triBladeLayout());
-  assert(near(triX0() * s, expectX0) && near(triXFim() * s, NV_LAYOUT_REAL_W - 48.0f));
-
-  // Depth 0: the labelled menu, no list island focused.
+static void verifyDepths(float expectX0) {
+  assert(triBladeLayout() && near(triX0() * ajustes_tamanho_ajustes(), expectX0));
   triIrSecoes(); settle();
-  assert(triProfundidade() == 0);
-  ilha(triSecR(), paginaX() + 48.0f * G, 400.0f * G);
-
-  // Depths 1, 2 and 3 share the same islands: only the content changes.
-  triEntrar(AJS_APARENCIA); settle();
-  assert(triProfundidade() == 1); pagina();
-  int cores = block(AJS_APARENCIA, "Cores e vidro");
-  assert(cores >= 0);
-  focar(cores); key(SDLK_RIGHT); settle();
-  assert(triProfundidade() == 2); pagina();
-  focarOpcao(AJ_TEMA); key(SDLK_RETURN); settle();
-  assert(triProfundidade() == 3 && uxEditor == 1 && triEditorBlade()); pagina();
-  uxCancelar();
+  assert(triProfundidade() == 0 && r2Nivel() == 0); columns(0, expectX0);
+  triEntrar(AJS_REPRODUCAO); settle();
+  assert(r2Nivel() == 1); columns(1, expectX0);
+  int fonte = block(AJS_REPRODUCAO, "Escolha da fonte"), regras = block(AJS_REPRODUCAO, "Regras principais");
+  assert(fonte >= 0 && regras > fonte && TELA[fonte].tipo == IT_SUB);
+  focar(fonte); key(SDLK_RIGHT); settle();
+  assert(triPai == fonte && r2Nivel() == 2 && focoItem == regras); columns(2, expectX0);
+  key(SDLK_RIGHT); settle();
+  assert(triSubmenu == regras && r2Nivel() == 3); columns(3, expectX0);
+  key(SDLK_ESCAPE); assert(r2Nivel() == 2 && focoItem == regras);
+  key(SDLK_ESCAPE); assert(r2Nivel() == 1 && focoItem == fonte);
   triIrSecoes(); settle();
 }
+// The focus (docs/motion): the item itself rises where it is, a little past its size, and the
+// old one settles without bounce; it arrives 9 px from the side the arrow came from. The same
+// at 30, 60 and 120 Hz; reduced motion goes straight there.
+static void placa(void) {
+  int anim = valor[AJ_ANIM];
+  float em200[3];
+  int q = 0;
+  valor[AJ_ANIM] = 0;
+  for (int hz = 30; hz <= 120; hz *= 2, q++) {
+    float dt = 1.0f / hz, pico = 0;
+    R2Foco *f;
+    memset(r2Focos, 0, sizeof r2Focos); r2FDx = 0; r2FDy = 1; r2FocoAgora = 0;
+    f = r2FocoDe(7, 1);
+    assert(f && f->vy.x == -7.0f && f->m.x < 0.01f);
+    for (int i = 0; i < hz; i++) {
+      r2FocosPasso(dt, 0); r2FocoDe(7, 1);
+      if (f->m.x > pico) pico = f->m.x;
+      if (i + 1 == hz / 5) em200[q] = f->m.x;
+    }
+    assert(pico > 1.02f && pico < 1.08f && fabsf(f->m.x - 1) < 0.005f && f->vy.x == 0);
+    r2FocoDe(7, 0);
+    for (int i = 0; i < hz; i++) { float a = f->m.x; r2FocosPasso(dt, 0); assert(f->m.x <= a && f->m.x >= 0); }
+    assert(f->m.x == 0 && !r2FocoDe(7, 0));
+  }
+  assert(fabsf(em200[0] - em200[1]) < 0.002f && fabsf(em200[1] - em200[2]) < 0.002f);
+  valor[AJ_ANIM] = 1; memset(r2Focos, 0, sizeof r2Focos);
+  assert(r2FocoDe(9, 1)->m.x == 1 && r2FocoDe(9, 1)->vy.x == 0);
+  r2Bater(1); assert(r2Borda.x == 0 && r2Borda.v == 0);
+  valor[AJ_ANIM] = anim; memset(r2Focos, 0, sizeof r2Focos);
+}
 
+// Pages that replaced the sheets: they take the panel, the keys walk them and Back returns.
+static void paginas(void) {
+  FonteFiltroConfig antes, g;
+  int m = -1, i;
+  valor[AJ_AVANCADAS] = 1;
+  for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == AJ_FILTROS_FONTES) m = i;
+  assert(m >= 0);
+  fontefalha_filtro(&antes); g = antes; memset(&g, 0, sizeof g); fontefalha_filtro_definir(&g);
+  triIrSecoes(); focarOpcao(AJ_FILTROS_FONTES); triIlha = TRI_LISTA; triSubmenu = triDono(m); settle();
+  assert(r2Nivel() == 3);
+  ffAbrir(); settle();
+  assert(psCenaTipo() == PC_FIL && psHosp == 1 && !tfVisivel(&ajFolha));
+  key(SDLK_DOWN); key(SDLK_DOWN); assert(ffFoco == 2 && !fiDir);
+  key(SDLK_RIGHT); assert(fiDir && ffValorFoco == 0);
+  key(SDLK_RIGHT); key(SDLK_DOWN); assert(ffValorFoco == 4);
+  key(SDLK_RETURN); fontefalha_filtro(&g); assert(g.excluir[FONTEFILTRO_QUALIDADE] == fontefiltro_bit(FONTEFILTRO_QUALIDADE, 4));
+  key(SDLK_RETURN); fontefalha_filtro(&g); assert(!g.excluir[FONTEFILTRO_QUALIDADE]);
+  key(SDLK_LEFT); key(SDLK_LEFT); assert(!fiDir);
+  key(SDLK_DOWN); key(SDLK_RETURN); key(SDLK_RIGHT); key(SDLK_RETURN); fontefalha_filtro(&g); assert(g.maxGB == 5);
+  key(SDLK_ESCAPE); assert(!fiDir && frAberta == 6); key(SDLK_ESCAPE); settle();
+  assert(!frAberta && psHosp == 0 && psL == 0);
+  for (i = 0; i < FF_LINHAS; i++) { ffFoco = i; for (int k = 0; k < fiN(); k++) { char b[200]; fiValorTexto(k, b, sizeof b); assert(b[0] && fiValorDiz(k)[0]); } }
+  ffFoco = 0; fontefalha_filtro_definir(&antes);
+  // The Debrid page: connect without a key, manage with one.
+  for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == AJ_DEBRID_RD) m = i;
+  focarOpcao(AJ_DEBRID_RD); triIlha = TRI_LISTA; triSubmenu = triDono(m); settle();
+  pgDebAbrir(AJ_DEBRID_RD); settle();
+  assert(psCenaTipo() == PC_DEB && psAtiva() && psHosp == 1);
+  key(SDLK_ESCAPE); settle(); assert(!debFolhaOp && psHosp == 0);
+  triIrSecoes(); settle();
+}
+
+// The trip between levels: one spring, no overshoot, reversible from where it is,
+// and the new column always fills exactly the gap (columns never overlap).
+static void viagem(void) {
+  int anim = valor[AJ_ANIM];
+  valor[AJ_ANIM] = 0;
+  for (int hz = 30; hz <= 120; hz *= 2) {
+    float dt = 1.0f / hz, ant;
+    focarSecao(0); triIrSecoes(); settle();
+    assert(!r2GeoViva() && r2Nivel() == 0);
+    key(SDLK_RIGHT); ajustes_atualizar(dt, 0);
+    assert(r2Nivel() == 1 && r2GeoViva() && r2GeoRaiz && r2Geo < 0.3f);
+    ant = r2Geo;
+    for (int i = 0; i < hz / 12; i++) { ajustes_atualizar(dt, 0); assert(r2Geo >= ant && r2Geo <= 1); ant = r2Geo; }
+    assert(ant > 0.05f && ant < 0.95f);
+    key(SDLK_ESCAPE); ajustes_atualizar(dt, 0);   // back halfway: no jump
+    assert(r2Nivel() == 0 && r2GeoAlvo == 0 && fabsf(r2Geo - ant) < 12.0f * dt);
+    for (int i = 0; i < hz && r2GeoViva(); i++) { float p = r2Geo; ajustes_atualizar(dt, 0); assert(r2Geo <= p && r2Geo >= 0); }
+    assert(!r2GeoViva() && r2Geo == 0);
+    // Up and down: the neighbour column restarts its cascade; the geometry stays.
+    // The column waits 140 ms after the last arrow (docs/motion/ajustes-movimento.html).
+    { int era = r2VSec, passos = 0;
+      key(SDLK_DOWN); ajustes_atualizar(dt, 0);
+      assert(r2Casc == 1 && r2Esp > 0 && r2VSec == era && triSecFoco == era + 1);
+      for (int i = 0; i < hz / 10; i++) ajustes_atualizar(dt, 0);
+      key(SDLK_DOWN);                                          // held: the wait starts over, nothing in between is built
+      for (int i = 0; i < hz / 10; i++) { ajustes_atualizar(dt, 0); assert(r2VSec == era); }
+      while (r2VSec == era && passos < hz) { ajustes_atualizar(dt, 0); passos++; }
+      assert(r2VSec == era + 2 && r2SSec == era && r2Casc < 0.5f && r2SaiMs < 40 && !r2GeoViva() && r2CascDir == 1);
+      assert((float)passos * dt < 0.08f); }
+    settle(); assert(r2Casc == 1 && r2Esp <= 0);
+    // Entering flushes the wait.
+    key(SDLK_UP); ajustes_atualizar(dt, 0); assert(r2Esp > 0);
+    key(SDLK_RIGHT); ajustes_atualizar(dt, 0); assert(r2Esp <= 0 && r2VSec == triSecFoco && r2VIt == focoItem);
+    key(SDLK_ESCAPE); settle();
+  }
+  valor[AJ_ANIM] = 1;
+  triIrSecoes(); settle(); key(SDLK_RIGHT); ajustes_atualizar(1.0f / 60, 0);
+  assert(r2Nivel() == 1 && !r2GeoViva() && r2Casc == 1);    // reduced: first frame
+  valor[AJ_ANIM] = anim; triIrSecoes(); settle();
+}
+
+// The page skeleton of the "Lista" layout (ajustes_tri_pagina.inc); placa() covers the columns.
 static void movimento(void) {
-  int anim = valor[AJ_ANIM], atmos = valor[AJ_ATMOS];
+  int anim = valor[AJ_ANIM], atmos = valor[AJ_ATMOS], layout = valor[AJ_LAYOUT_AJUSTES];
+  valor[AJ_LAYOUT_AJUSTES] = 1; assert(triBladeLayout() && !r2Ativo());
   valor[AJ_ANIM] = 0;
   for (int hz = 30; hz <= 120; hz *= 2) {
     float dt = 1.0f / hz, antes, t;
@@ -132,7 +233,7 @@ static void movimento(void) {
       for (int i = 0; i < 2 * hz; ++i) pgAtualizar(dt);
       antesN = pgV.n;
       key(SDLK_RETURN); pgSujo = 1; pgAtualizar(dt);
-      assert(pgV.n != antesN && pgInT < 1 && pgTroca == 1);
+      assert(pgV.n != antesN && (pgLista() || pgInT < 1) && pgTroca == 1);
       if (pgV.n > antesN) { for (int i = 0; i < hz; ++i) pgAtualizar(dt); antesN = pgV.n; key(SDLK_RETURN); pgSujo = 1; pgAtualizar(dt); }
       assert(pgV.n < antesN && pgSaem.n == antesN - pgV.n && pgSaemT < 1);
       for (int i = 0; i < hz; ++i) pgAtualizar(dt);
@@ -218,7 +319,7 @@ static void movimento(void) {
     }
     valor[AJ_TEMA] = temaSalvo;
   }
-  valor[AJ_ANIM] = anim; valor[AJ_ATMOS] = atmos;
+  valor[AJ_ANIM] = anim; valor[AJ_ATMOS] = atmos; valor[AJ_LAYOUT_AJUSTES] = layout;
   triIniciar();
 }
 
@@ -309,6 +410,169 @@ static void folhaBotoesDaLinha(void) {
   afSujo = 1;
 }
 
+// Popup (rodada 2): every choice opens from its row, whole on the screen, in the
+// default language, German and Russian. Moving only previews; Back keeps the value.
+static void popup(void) {
+  static const int idiomas[] = { 0, 1 + IDIOMA_DE, 1 + IDIOMA_RU };
+  int salvoAv = valor[AJ_AVANCADAS], salvoId = valor[AJ_IDIOMA];
+  valor[AJ_AVANCADAS] = 0;
+  for (int l = 0; l < 3; l++) {
+    int abertas = 0;
+    valor[AJ_IDIOMA] = idiomas[l];
+    for (int i = 0; i < AJ_N_TELA; i++) {
+      int op = TELA[i].op, antes;
+      RpForma f;
+      GfxRect col[4];
+      if (TELA[i].tipo != IT_OPC || !visivel(i) || !ajOpcaoDisponivel(op) || inativa(op) || soLeitura(op)) continue;
+      focarOpcao(op);
+      if (focoOp != op || !r2PopupServe(op)) continue;
+      settle();
+      antes = valor[op];
+      uxAbrirEditor(op);
+      if (!r2PopupAberto()) fprintf(stderr, "nao abriu: %s ed %d\n", rotuloOpcao(op), uxEditor);
+      assert(r2PopupAberto()); settle();
+      assert(rpOp == op && rpM == 1.0f);
+      rpForma(op, &f);
+      // The row grows in place: the open block always fits the column, and the
+      // list moves up just enough to show it whole.
+      r2Colunas(3, col);
+      { float vista = col[2].h - R2_LN_INI - 12.0f, y = yDoItem(focoItem) - scrollY - r2EscolhaSobe(vista);
+        if (y < -0.5f || y + R2_LN_H + r2EscolhaAltura() > vista + 0.5f) fprintf(stderr, "nao cabe: %s n %d y %.0f h %.0f\n", rotuloOpcao(op), f.n, y, f.h);
+        assert(y >= -0.5f && y + R2_LN_H + r2EscolhaAltura() <= vista + 0.5f); }
+      assert(f.vis <= f.tot && f.cw > 60.0f);
+      // A choice is visual: a drawing for each value, or the live instrument of a measure.
+      if (f.tipo == RP_LISTA && !rpEhFonte(op) && op != AJ_ICONE_APP && op != AJ_LOGO_APP && l == 0)
+        for (int k = 0; k < f.n; k++) { char b[160]; const char *cru = rpCru(op, rpValor(op, k), b, sizeof b);
+          if (!rpEmblema(op, k) && op != AJ_SELOS_PACOTE && op != AJ_IPTV_CONTA) { fprintf(stderr, "sem desenho: %s: %s\n", rotuloOpcao(op), cru); assert(0); } }
+      if (f.ins) assert(insOp == op && fabsf(insK.x - insAlvo(op, uxPendente)) < 0.01f);
+      if (f.tipo == RP_PASSO) {   // a number: left and right step it, down reaches the default, Back drops it
+        const Opcao *o = &OPCOES[op];
+        int v0 = uxPendente, lado = v0 + o->passo <= o->max ? 1 : -1;
+        float k0 = insK.alvo;
+        key(lado > 0 ? SDLK_RIGHT : SDLK_LEFT); assert(uxPendente == limita(op, v0 + lado * o->passo) && valor[op] == antes);
+        for (int t = 0; t < 90; t++) r2PopupAtualizar(1.0f / 60, 0);
+        if (insTipo(op) != INS_ICONE) assert((insK.alvo - k0) * (float)lado > 0);
+        if (uxTemPadrao(op)) { key(SDLK_DOWN); assert(uxRodape == 1); key(SDLK_RETURN); assert(!uxRodape && uxPendente == uxValorPadrao(op) && valor[op] == antes); }
+        key(SDLK_ESCAPE); assert(!uxEditor && valor[op] == antes && focoOp == op); settle(); assert(rpOp < 0); abertas++;
+        continue;
+      }
+      for (int k = 0; k < f.n + 2; k++) {
+        GfxRect cel;
+        key(SDLK_DOWN); assert(r2PopupAberto() && valor[op] == antes);
+        for (int t = 0; t < 60; t++) r2PopupAtualizar(1.0f / 60, 0);
+        cel = rpCelula(&f, rpIndice(op, uxPendente));   // the focused choice is always inside the window
+        assert(cel.y - rpRol > -0.5f && cel.y + cel.h - rpRol < f.vis + 0.5f);
+      }
+      for (int k = 0; k < f.col; k++) if (f.col > 1) { key(SDLK_RIGHT); assert(r2PopupAberto() && valor[op] == antes); }
+      key(SDLK_ESCAPE);
+      assert(!uxEditor && valor[op] == antes && focoOp == op); settle();
+      assert(rpOp < 0);
+      abertas++;
+    }
+    printf("popup: %d escolhas, idioma %d\n", abertas, idiomas[l]);
+    assert(abertas > 60);
+  }
+  valor[AJ_AVANCADAS] = salvoAv; valor[AJ_IDIOMA] = salvoId;
+  // OK applies and closes; Left in a single column closes without changing.
+  focarOpcao(AJ_QUALIDADE); settle();
+  { int v = valor[AJ_QUALIDADE];
+    key(SDLK_RETURN); assert(r2PopupAberto());
+    key(v == 0 ? SDLK_DOWN : SDLK_UP); key(SDLK_LEFT); assert(!uxEditor && valor[AJ_QUALIDADE] == v);
+    key(SDLK_RETURN); key(v == 0 ? SDLK_DOWN : SDLK_UP); key(SDLK_RETURN);
+    assert(!uxEditor && valor[AJ_QUALIDADE] != v);
+    valor[AJ_QUALIDADE] = v; }
+  // Closing halfway starts from where it is, and never overshoots.
+  key(SDLK_RETURN);
+  { float ant = 0, m;
+    for (int i = 0; i < 5; i++) { r2PopupAtualizar(1.0f / 60, 0); assert(rpM >= ant && rpM <= 1.0f); ant = rpM; }
+    key(SDLK_ESCAPE); m = rpM; r2PopupAtualizar(0, 0); assert(fabsf(rpM - m) < 0.001f);
+    for (int i = 0; i < 30; i++) { r2PopupAtualizar(1.0f / 60, 0); assert(rpM <= m + 0.001f); }
+    assert(rpOp < 0); }
+  triIniciar();
+}
+
+// Service pages: every option of the menu is on the page, nothing overlaps or leaves
+// it, every item is reachable with the arrows, and Left/Back go back to the menus.
+static void servicos(void) {
+  static const int idiomas[] = { 0, 1 + IDIOMA_DE, 1 + IDIOMA_RU };
+  int salvoAv = valor[AJ_AVANCADAS], salvoId = valor[AJ_IDIOMA], salvoJf = valor[AJ_JF_LIGADO], vistas = 0;
+  int contas = 0;
+  for (int rodada = 0; rodada < 6; rodada++) {
+    if (rodada == 2) assert(iptv_conta_adicionar(IPTV_XTREAM) >= 0 && iptv_contas(NULL, 0) == 1);   // the live TV accounts page only exists with an account
+    valor[AJ_IDIOMA] = idiomas[rodada / 2]; valor[AJ_AVANCADAS] = rodada & 1 ? 0 : 1; valor[AJ_JF_LIGADO] = rodada & 1;
+    for (int m = 0; m < AJ_N_TELA; m++) {
+      PsAl al[PS_AL_N];
+      unsigned char visto[PS_AL_N] = { 0 };
+      float alt, W;
+      int n, total = 0, achou = 0;
+      if (TELA[m].tipo != IT_ROT || !visivel(m) || !psDoMenu(m)) continue;
+      focarSecao(secDoItem[m]); triIlha = TRI_LISTA; triUtil = 0; triSubmenu = -1; triPai = paiDoItem[m]; focar(m); settle();
+      assert(psQuer() && !psAtiva());
+      key(SDLK_RIGHT); settle();
+      if (!psAtiva()) fprintf(stderr, "nao entrou: %s\n", TELA[m].titulo);
+      assert(psAtiva() && psL == 1);
+      W = psLarg(); n = psMontar(psQuer(), W, al, &alt);
+      assert(n > 0 && n < PS_AL_N && psFoco(al, n) >= 0);
+      for (int i = 0; i < n; i++) {
+        if (al[i].x < 39 || al[i].x + al[i].w > W - 39) fprintf(stderr, "fora: %s item %d\n", TELA[m].titulo, i);
+        assert(al[i].x >= 39 && al[i].x + al[i].w <= W - 39 && al[i].w > 60);
+        for (int j = 0; j < i; j++)
+          if (al[i].x < al[j].x + al[j].w && al[j].x < al[i].x + al[i].w && al[i].y < al[j].y + al[j].h && al[j].y < al[i].y + al[i].h) {
+            fprintf(stderr, "sobrepostos: %s %d %d\n", TELA[m].titulo, i, j); assert(0); }
+        total += psFocavel(&al[i]);
+      }
+      for (int i = m + 1; i < AJ_N_TELA && TELA[i].tipo == IT_OPC; i++) {
+        int tem = 0;
+        if (!visivelSemMais(i)) continue;
+        for (int j = 0; j < n; j++) tem |= al[j].op == TELA[i].op;
+        if (!tem) fprintf(stderr, "sumiu: %s em %s\n", rotuloOpcao(TELA[i].op), TELA[m].titulo);
+        assert(tem);
+      }
+      { int fila[PS_AL_N], a = 0, b = 0;   // walk the whole graph
+        fila[b++] = psFoco(al, n); visto[fila[0]] = 1; achou = 1;
+        while (a < b) {
+          static const SDL_Keycode S[] = { SDLK_UP, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT };
+          int de = fila[a++];
+          for (int k = 0; k < 4; k++) {
+            int f;
+            psFocar(&al[de]); triSincronizar(); assert(psFoco(al, n) == de);
+            if (triSubmenu != m) fprintf(stderr, "saiu da pagina: %s, item %d\n", TELA[m].titulo, de);
+            assert(triSubmenu == m);   // focusing never opens another menu
+            if (!psEvento(S[k])) { assert(S[k] == SDLK_LEFT); continue; }
+            f = psFoco(al, n); assert(f >= 0);
+            if (!visto[f]) { visto[f] = 1; achou++; fila[b++] = f; }
+          }
+        } }
+      if (achou != total) fprintf(stderr, "sem alcance: %s %d de %d\n", TELA[m].titulo, achou, total);
+      assert(achou == total);
+      for (int i = 0; i < n; i++) if (al[i].op < -1) {   // the answers open, move and close
+        psFocar(&al[i]); key(SDLK_RETURN); assert(psAjuda == al[i].op);
+        for (int k = 0; k < 8; k++) key(SDLK_DOWN);
+        assert(PS_DUVIDAS[psDuv].de == psAjuda); settle();
+        key(SDLK_ESCAPE); assert(!psAjuda && psAtiva());
+      }
+      if (!strcmp(TELA[m].peca, "posteres")) {   // Configure on a provider that is not in use switches to it
+        static const int P[][2] = { { AJ_POSTER_CHAVE, PP_RPDB }, { AJ_POSTER_MODELO, PP_MODELO }, { AJ_POSTER_INST, PP_SPATIAL } };
+        int salvoP = valor[AJ_POSTER_PROV];
+        for (int q = 0; q < 3; q++) {
+          valor[AJ_POSTER_PROV] = q == 2 ? PP_RPDB : PP_SPATIAL;
+          n = psMontar(psQuer(), W, al, &alt);
+          for (int i = 0; i < n; i++) if (al[i].op == P[q][0]) { psFocar(&al[i]); break; }
+          assert(!psEvento(SDLK_RETURN) && valor[AJ_POSTER_PROV] == P[q][1] && focoOp == P[q][0] && !psLink);
+        }
+        valor[AJ_POSTER_PROV] = salvoP; focar(psItemDe(AJ_POSTER_PROV)); settle();
+      }
+      key(SDLK_ESCAPE); settle(); assert(!psAtiva() && focoItem == m);
+      contas += !strcmp(TELA[m].peca, "contatv"); vistas++;
+    }
+  }
+  while (iptv_contas(NULL, 0) > 0) { iptv_conta_selecionar(0); assert(iptv_conta_remover(NULL)); }
+  assert(contas == 4);
+  valor[AJ_AVANCADAS] = salvoAv; valor[AJ_IDIOMA] = salvoId; valor[AJ_JF_LIGADO] = salvoJf;
+  printf("servicos: %d paginas\n", vistas); assert(vistas >= 60);
+  triIniciar();
+}
+
 int main(void) {
   char dir[1024];
   snprintf(dir, sizeof dir, "%s/nuvio-ajustes-blades-XXXXXX", nvt_dir());
@@ -317,6 +581,10 @@ int main(void) {
   dados_iniciar(dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); player_dir(dir); fontefalha_dir(dir);
   ajustes_iniciar(); assert(gravar());
   movimento();
+  placa(); viagem();
+  popup();
+  servicos();
+  paginas();
   gfx_escala_txt_definir(ajustes_escala_texto());
   diagnosticoPonteiro();
   diagnosticoArabe();
@@ -324,12 +592,12 @@ int main(void) {
   assert(triBladeLayout());
   float s = ajustes_tamanho_ajustes();
   float x0 = triX0() * s, xf = triXFim() * s;
-  assert(near(x0, 45.0f) && near(xf, NV_LAYOUT_REAL_W - 48.0f));
+  assert(near(x0, 48.0f) && near(xf, NV_LAYOUT_REAL_W - 48.0f));
 
   // Factory default: AJ_TAMANHO_AJUSTES=2 (100%) x AJ_ESCALA_TEXTO=2 (100%) -> s = 1.0, G = 1.0
   assert(valor[AJ_TAMANHO_AJUSTES] == 2 && valor[AJ_ESCALA_TEXTO] == 2);
   assert(fabsf(s - 1.0f) < 1e-4f && fabsf(ajEscalaBase() - 1.0f) < 1e-4f);
-  verifyDepthsPhysical(45.0f);
+  verifyDepths(48.0f);
 
   // Full 3x6 scale matrix (AJ_TAMANHO_AJUSTES 0..2 x AJ_ESCALA_TEXTO 0..5), incl. 100%x100%.
   {
@@ -338,7 +606,7 @@ int main(void) {
       for (int e = 0; e < 6; e++) {
         valor[AJ_TAMANHO_AJUSTES] = t; valor[AJ_ESCALA_TEXTO] = e;
         gfx_escala_txt_definir(ajustes_escala_texto());
-        verifyDepthsPhysical(45.0f);
+        verifyDepths(48.0f);
       }
     }
     // Fixed external rail geometry across Padrão & Moderna homes (100%x100%).
@@ -347,18 +615,14 @@ int main(void) {
     gfx_escala_txt_definir(ajustes_escala_texto());
     valor[AJ_HOME_LAYOUT] = HOME_LAYOUT_PADRAO; valor[AJ_MENU_TOPO] = 0; valor[AJ_RAIL] = 1; valor[AJ_RAIL_MODERNA] = 1;
     assert(ajustes_rail_largura_fixa() > 0.0f);
-    verifyDepthsPhysical(fmaxf(45.0f, ajustes_conteudo_x()));
+    verifyDepths(fmaxf(48.0f, ajustes_conteudo_x()));
     valor[AJ_HOME_LAYOUT] = HOME_LAYOUT_MODERNA; valor[AJ_MENU_TOPO] = 0; valor[AJ_RAIL_MODERNA] = 0;
     assert(ajustes_rail_largura_fixa() > 0.0f);
-    verifyDepthsPhysical(fmaxf(45.0f, ajustes_conteudo_x()));
+    verifyDepths(fmaxf(48.0f, ajustes_conteudo_x()));
     valor[AJ_HOME_LAYOUT] = antesHome; valor[AJ_RAIL] = antesRail; valor[AJ_RAIL_MODERNA] = antesMod; valor[AJ_MENU_TOPO] = antesTopo;
     valor[AJ_TAMANHO_AJUSTES] = antesT; valor[AJ_ESCALA_TEXTO] = antesE;
     gfx_escala_txt_definir(ajustes_escala_texto());
   }
-
-  // Index: the menu with labels.
-  triIrSecoes(); settle();
-  assert(triProfundidade() == 0 && near(triSecR().w * s, 400.0f));
 
   // Section (depth 1): every block is a drill row, even the two-option ones.
   triEntrar(AJS_APARENCIA); settle();
@@ -366,9 +630,9 @@ int main(void) {
   int cores = block(AJS_APARENCIA, "Cores e vidro"), fileiras = block(AJS_HOME, "Fileiras");
   assert(cores >= 0 && fileiras >= 0 && triTopico(cores) && triTopico(fileiras));
 
-  // Open: Right on the block opens its blade (depth 2); the menu condenses to 104.
+  // Open: Right on the block opens its functions (depth 2).
   focar(cores); key(SDLK_RIGHT); settle();
-  assert(triSubmenu == cores && triProfundidade() == 2 && near(triSecR().w * s, 104.0f));
+  assert(triSubmenu == cores && triProfundidade() == 2);
 
   // Depth 3: OK on the accent opens the palette blade. Moving inside it only
   // previews; Back cancels and lands on the opener row.

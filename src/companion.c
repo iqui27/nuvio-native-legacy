@@ -870,6 +870,8 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
     if (m->restrito) return 0;
     if (js_int(ini, fim, "id", 0.0) == m->chamadoId) m->chamadoId = 0;
     js_texto_raiz_em(ini, fim, "nome", nome, sizeof nome);
+    m->chamadosAbertos++;
+    copiar_str(m->chamadoNome, sizeof m->chamadoNome, nome);
     snprintf(aviso, sizeof aviso, i18n("Aberto no celular de %s"), nome[0] ? nome : i18n("Celular"));
     push_aviso_motor(m, aviso);
     return 1;
@@ -2296,6 +2298,17 @@ int companion_convidar_perfil(const char *motivo, char *nome, size_t capacidade)
   if (melhor < 0 || !companion_chamar_celular(pares[melhor].celId, motivo)) return 0;
   copiar_str(nome, capacidade, pares[melhor].nome);
   return 1;
+}
+
+unsigned companion_chamados_abertos(char *nome, size_t n) {
+  unsigned q;
+  if (nome && n) nome[0] = 0;
+  if (!G.iniciado) return 0;
+  pthread_mutex_lock(&G.mtx);
+  q = G.motor.chamadosAbertos;
+  if (nome && n) copiar_str(nome, n, G.motor.chamadoNome);
+  pthread_mutex_unlock(&G.mtx);
+  return q;
 }
 
 int companion_chamar_celular(const char *celId, const char *motivo) {

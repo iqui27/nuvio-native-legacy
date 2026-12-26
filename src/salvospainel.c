@@ -7500,6 +7500,7 @@ static void foraRecorte(const GfxRect *m, int k) {
   else             gfx_recorte(m->x + m->w, m->y, NV_TELA_W - m->x - m->w, m->h);
 }
 static void foraFim(const GfxRect *m) { if (m->w > 0.0f) gfx_sem_recorte(); }
+static unsigned pisoGerMeu;
 static int pisoPronto, pisoNaTela, pisoUsado, fundoParado, pisosCopiados, pisoDesligado;
 int  spainel_n_pisos(void) { return pisosCopiados; }
 int  spainel_no_piso(void) { return pisoUsado; }
@@ -7566,14 +7567,15 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
   pisoNaTela = 0; fundoVazado = 0;
   fundoParado = parado;
   if (!parado) pisoPronto = 0;
-  if (!aberto && entrada < 0.002f) gfx_piso_liberar();
+  // So a propria copia: a folha dos Ajustes usa a mesma textura (ajustes_folha.inc).
+  if (!aberto && entrada < 0.002f && pisoGerMeu) { if (gfx_piso_geracao() == pisoGerMeu) gfx_piso_liberar(); pisoGerMeu = 0; }
   // No modo Vidro com desfoque o snap guarda o fundo limpo (sem veu assado): o blur do miolo
   // sai dele e o veu entra em desenharPainel, igual com podeParar=0/1.
   veuNoFundo = parado && assado;
   if (parado && pronto) {
     home_fileiras_vistas(SDL_GetTicks());
     // Com outra altura a copia nao serve: nem chega a ser pintada.
-    if (pisoPronto && gfx_piso_ok() && fabsf(pisoChave.caixa[3] - spAltura()) < 0.01f &&
+    if (pisoPronto && gfx_piso_ok() && gfx_piso_geracao() == pisoGerMeu && fabsf(pisoChave.caixa[3] - spAltura()) < 0.01f &&
         pisoChave.geracao == gfx_snap_geracao() &&
         pisoChave.contexto == gfx_ctx_geracao()) {
       gfx_piso_desenhar();
@@ -8903,8 +8905,9 @@ static void pisoGuardar(const SpPiso *k) {
   int igual = !memcmp(k, &pisoAnterior, sizeof *k);
   pisoAnterior = *k;
   if (pisoDesligado || pisoSemCopia || !fundoParado || !igual || morfOn || trocaT < 1.0f || trocaX != 0.0f) return;
-  if (pisoPronto && !memcmp(k, &pisoChave, sizeof *k)) return;
+  if (pisoPronto && gfx_piso_geracao() == pisoGerMeu && !memcmp(k, &pisoChave, sizeof *k)) return;
   if (!gfx_piso_copiar()) return;
+  pisoGerMeu = gfx_piso_geracao();
   pisoChave = *k; pisoPronto = 1; pisosCopiados++;
 }
 // SOMBRA DO PAINEL, da prancha: #00000066, y20, blur60. Ela alcanca 90 px (3 sigma) para cada

@@ -348,6 +348,7 @@ static void ajFundo(void) {
     return;
   }
 #endif
+  if (r2Ativo()) { fundo_ajustes(); return; }
   fundo_desenhar_modo(FUNDO_FROST, (GfxRect){ 0, 0, NV_VTELA_W, NV_VTELA_H }, 0.0f, ajFundoArte(), 1.0f);
 }
 static void ajFundoPagina(void) {
@@ -926,6 +927,7 @@ static int ajAvisoLinhas(int i) {
 static float ajLinhaH(int i) {
   int op = TELA[i].op;
   float h = AJ2_LN_H, baixo = 0;
+  if (r2Ativo()) return h;   // colunas fixas: a ajuda mora no inspetor
   // 2.0.3: a linha dependente diz na propria linha o que falta ("Precisa ligar
   // X — OK liga as duas"), no lugar da modal.
   if (op == AJ_GUIA) h = AJ2_LN_SUB;
@@ -990,7 +992,7 @@ static void ajDesenharIndice(void) {
     y += 62.0f;
   }
   if (indRecorte) gfx_sem_recorte();
-  // Rodape: quem esta usando (as preferencias "Conta/perfil" sao dele).
+  // Rodape: quem esta usando (as preferencias "Este perfil, em todas as TVs" sao dele).
   { const ContaPerfil *p = perfis_item_ativo();
     const char *nome = p && p->nome[0] ? p->nome : NULL;
     char ini[8], nb[80];
@@ -1016,7 +1018,7 @@ static void ajDesenharIndice(void) {
     l = txt_linha(TXT_ILHA_INICIAL, ini, 255, 255, 255, 255);
     txt_desenhar(l, ax + (40 - l.w) * 0.5f, cy - l.h * 0.5f);
     n = txt_linha_corta(TXT_AJ_SEG, nb, AJ_TX, ilha.w - 110.0f);
-    s = ajTxt(TXT_ILHA_APOIO, "Conta/perfil");
+    s = ajTxt(TXT_ILHA_APOIO, "Este perfil, em todas as TVs");
     { float ty = cy - (n.h + 2 + s.h) * 0.5f;
       txt_desenhar(n, ax + 54.0f, ty);
       txt_desenhar_alpha(s, ax + 54.0f, ty + n.h + 2, 0.45f); } }
@@ -1151,6 +1153,7 @@ static int ajEstadoLigado(int op) {
 }
 static const char *ajEstadoAcao(int op) {
   static char b[64];
+  if (op == AJ_CEL_CONECTAR) return clResumo();
   if (op == AJ_FIL_ORDEM) {
     int home = fil_n_na_home(), fila = fil_n_fila();
     if (fila) snprintf(b, sizeof b, i18n("%d na Home · %d na fila"), home, fila);
@@ -1625,9 +1628,9 @@ static void ajDesenharGrupo(int item, float y, float a) {
       char b[200];
       snprintf(b, sizeof b, i18n("Mais opções · %s"), i18n(TELA[item].titulo));
       t = ajTxtC(TXT_W20_24B, b, w - 44.0f);
-    } else t = ajTxt(TXT_W20_24B, TELA[item].titulo); }
+    } else { char b[240]; t = ajTxtC(TXT_W20_24B, triMenuNome(item, b, sizeof b), w - 44.0f); } }
   txt_desenhar_alpha(t, x + 22, yc - t.h * 0.5f, a);
-  if (TELA[item].sub && TELA[item].sub[0]) {
+  if (TELA[item].sub && TELA[item].sub[0] && !TELA[item].peca) {
     TxtLinha c = ajTxtC(TXT_V2_24, TELA[item].sub, w - 44.0f - t.w - 24.0f);
     txt_desenhar_alpha(c, x + w - 22 - c.w, yc - c.h * 0.5f + 1.0f, 0.60f * a);
   }

@@ -30,6 +30,7 @@
 #include "js.h"
 #include "iptvfontes.h"
 #include "companionui.h"
+#include "tecladocel.h"
 #include "grupo.h"
 #include "grupoui.h"
 #include "reacao.h"
@@ -6413,6 +6414,7 @@ int app_iniciar(const char *dirArte) {
   farolsinal_iniciar();  // os sinais da tabela 2.2 passam a alimentar o gosto
   farolsinal_busca(mapa_detalhe_json);  // a fila de fichas usa o transporte do mapa (FAROL38B)
   travarede_iniciar();   // trava de serie: arquivo da conta, fila e ouvinte do visto
+  tecladocel_ligar();
   companion_iniciar();   // Nuvio Companion (pareamento celular + WebSocket + Web Push)
   grupo_iniciar();       // Escolher em grupo (/v1/grupo + /grupo/ws)
   // O envio da atividade segue o nivel de privacidade (alcance) do Social: a
@@ -6881,6 +6883,7 @@ static int ilhaAvisoAtende(void) {
   return ilha_ok_aviso() && ilhaPilulaLivre() &&
       !(tela == TELA_AGENDA && agendaui_menu_aberto());
 }
+int app_relogio_em_foco(void) { return relogioFoco.ativo; }
 static void relogioFocoLimpar(void) {
   relogioFoco.ativo = 0;
   relogioFoco.azulArmado = 0;
@@ -9468,8 +9471,8 @@ static void companionPasso(float dt, Uint32 agora) {
   if (!compRestritoAtual() && sessao_logada()) {
     CompConfirmacao conf;
     CompCmd cmd;
-    if (!companionui_aberta() && !central_aberta() && !registro_aberto() &&
-        companion_pegar_confirmacao(&conf)) {
+    if (!companionui_aberta() && !central_aberta() && !registro_aberto() && !tecladocel_aberta() &&
+        !ajustes_celular_pareando() && companion_pegar_confirmacao(&conf)) {
       companionui_abrir_confirmacao(&conf);
     }
     while (companion_pegar_cmd(&cmd))
@@ -9480,6 +9483,7 @@ static void companionPasso(float dt, Uint32 agora) {
   if (!companionui_aberta()) {
     char av[COMP_AVISO_MAX];
     while (companion_pegar_aviso(av, sizeof av)) {
+      if (tecladocel_aberta()) continue;   // a folha ja conta o que aconteceu
       if (sessao_logada() && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
         if (central_aberta())
           central_avisar(av);
@@ -10552,6 +10556,7 @@ void app_atualizar(float dt, Uint32 agora) {
   if (servidores_passo()) { desc_repetir_silencioso(); desc_refazer_continuar(); if (tela == TELA_BIBLIOTECA) srvsetup_ligar_biblioteca(); }
   menu_servidores(0); // Personal servers belong to Library Origins.
   simklauth_passo((unsigned)agora);
+  if (simklauth_conta_trocada()) { simkl_esquecer(); desc_repetir(); }
   if (!player_aberto()) simkl_scrobble_retentar();
 
   if (tela == TELA_ESCOLHA_PERFIL) {
@@ -11429,7 +11434,9 @@ void app_atualizar(float dt, Uint32 agora) {
   // comeco; ao fechar, Ajustes continua onde estava.
   if (tela == TELA_AJUSTES && ajustes_pediu_novidades20()) novidades20_abrir(0);
   if (tela == TELA_AJUSTES && ajustes_pediu_dicascontrole()) dicascontrole_abrir();
+  if (tela == TELA_AJUSTES) { char frase[140]; if (ajustes_pediu_sense(frase, sizeof frase)) senseui_abrir_frase(frase); }
   if (tela == TELA_AJUSTES && ajustes_pediu_sessao_sala()) salaui_abrir();
+  if (tela == TELA_AJUSTES && ajustes_pediu_celulares() && celularesPermitidos()) companionui_abrir_gerenciar();
   // Sessao (salaui.h): o titulo em que a sala fechou abre pelo mesmo caminho
   // de uma recomendacao.
   { char tt[64]; if (salaui_pediu_titulo(tt, sizeof tt)) app_abrir_titulo(tt); }

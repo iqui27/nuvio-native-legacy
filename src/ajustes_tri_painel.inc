@@ -3,6 +3,7 @@
 // Sense) troca o inspetor: titulo, explicacao, o QR quando ha, os botoes e os
 // fatos. Nada abre por cima da tela. O estado continua em quem ja o tinha
 // (debFolha*, byokEditor*, triSheet*); aqui so a vista, montada por mudanca.
+enum { PC_NADA = 0, PC_DEB, PC_VINC, PC_COD, PC_CTA, PC_FIL, PC_LISTA, PC_CEL };   // as cenas da pagina de servico
 enum { PN_NADA = 0, PN_DEB, PN_BYOK, PN_SRV, PN_VINC, PN_HIST };
 typedef struct {
   int tipo, op, nDesc, pilha, nb, foco, nf, qr, cena, sense;
@@ -17,6 +18,7 @@ static PgPainel pgPn;            // o que esta na tela (fica ate a saida acabar)
 static int pgPnOn;               // aberto agora
 static int pgVinc = -1, pgVincFoco;   // Trakt/Simkl conectado, com as acoes abertas
 
+static int psCenaTipo(void);   // ajustes_r2_conta.inc
 static void byokPontBotao(int btn, int b);
 static void byokPontAtivar(int btn, int b);
 static void pgHistPainel(PgPainel *q);
@@ -64,6 +66,11 @@ static void pgPnFato(PgPainel *q, const char *r, const char *v) {
 // linha da I-18. `dbAcao` traduz a posicao na tela para a acao de debFolhaExecutar.
 static int pgDebAcoes(int *ac) {
   int n = 0, qr = celb_embutido(CELB_ADDON);
+  if (psCenaTipo()) {   // na pagina: testar, trocar a chave, remover; ou digitar e cancelar
+    if (qr || debrid_origem(DEB_SERV[debIdx(debFolhaOp)]) <= 0) { ac[n++] = 1; if (qr || celb_disponivel()) ac[n++] = 9; return n; }
+    ac[n++] = 2; ac[n++] = celb_disponivel() ? 0 : 1; if (debTemLocal(debFolhaOp)) ac[n++] = 3;
+    return n;
+  }
   ac[n++] = 1;
   if (!qr && debrid_origem(DEB_SERV[debIdx(debFolhaOp)]) > 0) { ac[n++] = 2; if (debTemLocal(debFolhaOp)) ac[n++] = 3; }
   ac[n++] = qr ? 9 : 0;   // 9 = Cancelar o QR
@@ -175,7 +182,7 @@ static void pgPnMontar(void) {
 // --- teclas e ponteiro ---
 static void pgDebAbrir(int op) {
   debFolhaAbrir(op);
-  debFolhaFoco = 1;
+  debFolhaFoco = r2Ativo() && debrid_origem(DEB_SERV[debIdx(op)]) > 0 ? 2 : 1;
   if (!debrid_origem(DEB_SERV[debIdx(op)]) && celb_disponivel()) debFolhaExecutar(0);   // I-18: sem chave, o QR ja aberto
   pgSujo = 1;
 }
@@ -212,6 +219,22 @@ static int pgVincEvento(SDL_Keycode k) {
   pgSujo = 1;
   k = pgPnSeta(k);
   if (!pgVincConectado(op) || uxVoltar(k) || (k == SDLK_LEFT && !pgVincFoco)) { pgVinc = -1; return 1; }
+  if (psCenaTipo() == PC_VINC) {   // a pagina: quatro linhas (y7GHP)
+    if (k == SDLK_LEFT) { pgVinc = -1; return 1; }
+    if (k == SDLK_UP) { if (pgVincFoco > 0) pgVincFoco--; return 1; }
+    if (k == SDLK_DOWN) { if (pgVincFoco < 3) pgVincFoco++; return 1; }
+    if (!uxOk(k)) return 1;
+    if (pgVincFoco == 1) { pgVinc = -1; focarOpcao(AJ_SALVOS_DEST); return 1; }
+    if (!pgVincFoco) { if (!desc_montando()) desc_repetir(); return 1; }
+    { int troca = pgVincFoco == 2;
+      pgVinc = -1;
+      // Trocar nao desconecta: o vinculo atual vale ate a conta nova autorizar, e
+      // cancelar o codigo volta para ele. O passo de cada um descarta a conta antiga.
+      if (troca) { if (op == AJ_TRAKT) traktauth_comecar(); else simklauth_comecar(); return 1; }
+      if (op == AJ_TRAKT) traktauth_desconectar(); else { simklauth_desconectar(); simkl_esquecer(); }
+      desc_repetir(); }
+    return 1;
+  }
   if (k == SDLK_LEFT || k == SDLK_UP) pgVincFoco = 0;
   else if (k == SDLK_RIGHT || k == SDLK_DOWN) pgVincFoco = 1;
   else if (uxOk(k)) {
@@ -247,7 +270,7 @@ static void pgPnDesenhar(GfxRect m, float g0, float a) {
   gfx_opacidade_grupo = g0 * a;
   // No Diagnostico o painel segue a linha em foco: a lista ao lado continua clicavel.
   if (viva && q->tipo != PN_HIST) pgCamada();
-  if (q->H > 0) y = m.y + triU(q->H + 23.0f);   // o quadro da previa e de pgPreviaDes
+  if (q->H > 0) y = m.y + triU(q->H * pgPvEsc() + 23.0f);   // o quadro da previa e de pgPreviaDes
   if (q->sense) pgSenseIc(x + 15, y + triU(44), 30, 1);
   pgTx(TXT_VOD_28B, q->tit, x + (q->sense ? 41 : 0), y + triU(45), PG_FG, w, 1);
   for (i = 0; i < q->nDesc; i++) pgTx(TXT_VOD_21R, q->desc[i], x, y + triU((q->sense ? 100 : 87) + 29.4f * i), PG_FG, 0, 0.88f);

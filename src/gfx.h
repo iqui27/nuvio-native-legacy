@@ -567,6 +567,8 @@ int  gfx_piso_copiar(void);
 int  gfx_piso_ok(void);
 void gfx_piso_desenhar(void);
 void gfx_piso_liberar(void);
+// Cresce a cada copia: ha uma textura so, e quem copiou sabe se outro passou por cima.
+unsigned gfx_piso_geracao(void);
 // Conta `r` como vidro ja pintado (ele veio na copia do piso).
 void gfx_vidro_registrar(GfxRect r);
 

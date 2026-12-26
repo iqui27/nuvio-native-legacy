@@ -74,10 +74,13 @@ static float ajcSeloVivo(const char *t, float x, float y, float px, float ativo,
 // O bloco (titulo ROT) da opcao na TELA: as faixas do enum nao seguem os
 // blocos, entao "esta no bloco X" e por nome.
 static int ajcNoBloco(int op, const char *rot) {
-  int i, r = -1;
+  int i, r = -1, s = -1;   // o menu da opcao e, com grupos, o submenu dele
   for (i = 0; i < AJ_N_TELA; i++) {
     if (TELA[i].tipo == IT_ROT || TELA[i].tipo == IT_SEC) r = i;
-    if (TELA[i].tipo == IT_OPC && TELA[i].op == op) return r >= 0 && TELA[r].tipo == IT_ROT && !strcmp(TELA[r].titulo, rot);
+    if (TELA[i].tipo == IT_SUB || TELA[i].tipo == IT_SEC || (TELA[i].tipo == IT_ROT && !TELA[i].grupo)) s = i;
+    if (TELA[i].tipo == IT_OPC && TELA[i].op == op)
+      return (r >= 0 && TELA[r].tipo == IT_ROT && !strcmp(TELA[r].titulo, rot)) ||
+             (s >= 0 && TELA[s].tipo == IT_SUB && !strcmp(TELA[s].titulo, rot));
   }
   return 0;
 }
@@ -458,22 +461,14 @@ static void ajcCenaVidro(int op) {
 }
 // Foco na cor de destaque: tres linhas, a do meio em foco; o cinza de sempre
 // cede ao vidro tingido com o realce.
-static void ajcCenaFocoAcento(int op) {
-  float k = op == AJ_VIDRO ? ajcVidro() : ajcLig(op), v = ajcVidro();
-  int i;
+static void ajcCenaFocoEstilo(int op) {
+  int d = op != AJ_VIDRO && ajustes_foco_estilo() == AJ_FOCO_DISCRETO, i;
   ajc_ret(120, 70, 400, 220, 22, 0.08f, 0.085f, 0.10f, 0.9f);
   for (i = 0; i < 3; i++) {
-    float y = 92 + i * 62;
-    if (i == 1) {
-      ajc_ret(136, y, 368, 50, 25, 1, 1, 1, 0.12f * (1 - k));
-      { float tint = ajustes_tinta_foco() == 18 ? .22f : .38f;
-        ajc_ret(136, y, 368, 50, 25, .055f + C.ar * tint, .055f + C.ag * tint, .055f + C.ab * tint, k * (1 - v)); }
-      ajc_ret(136, y, 368, 50, 25, 1, 1, 1, 0.05f * k * v);
-      ajc_ret(136, y, 368, 50, 25, C.ar, C.ag, C.ab, gfx_foco_placa_alfa(C.ar, C.ag, C.ab) * k * v);
-      gfx_anel(ajc_r(136, y, 368, 50), 25.0f / 50.0f, ajc_px(1.5f), C.ar, C.ag, C.ab, 0.62f * k * v * C.a);
-    }
-    ajc_ret(158, y + 13, 24, 24, 12, 1, 1, 1, 0.55f);
-    ajc_barra(196, y + 16, i == 1 ? 190 : 140, i == 1 ? 0.9f : 0.5f);
+    float y = 92 + i * 62, m = i == 1, k = m && !d ? .05f : 1.0f, z = m && d ? 1.16f : 1.0f, a = d && !m ? 0.45f : 1.0f;
+    if (m && !d) { ajc_ret(131, y + 3, 378, 60, 30, 0, 0, 0, 0.35f); ajc_ret(131, y - 5, 378, 60, 30, .965f, .969f, .976f, 1); }
+    ajc_ret(170 - 12 * z, y + 25 - 12 * z, 24 * z, 24 * z, 12 * z, k, k, k, 0.75f * a);
+    ajc_ret(196 + 4 * (z - 1) * 10, y + 25 - 5 * z, (m ? 190 : 140) * z, 10 * z, 5 * z, k, k, k, (m ? 0.9f : 0.5f) * a);
   }
 }
 // Logo, abertura e icone do app.
@@ -1349,10 +1344,10 @@ static void ajcCenaOpcao(int sec, int op) {
   switch (op) {
     case AJ_HOME_LAYOUT: ajcCenaLayouts(); return;
     case AJ_PS_FUNDO: case AJ_PS_CONTINUAR: ajcCenaPerfis(op); return;
-    case AJ_TEMA: case AJ_COR_LOGO: ajcCenaCor(op); return;
+    case AJ_TEMA: case AJ_COR_LOGO: case AJ_FUNDO_ACENTO: ajcCenaCor(op); return;
     case AJ_FUNDO: ajcCenaFundo(); return;
     case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE: ajcCenaVidro(op); return;
-    case AJ_FOCO_ACENTO: ajcCenaFocoAcento(op); return;
+    case AJ_FOCO_ESTILO: ajcCenaFocoEstilo(op); return;
     case AJ_LOGO_APP: case AJ_ABERTURA: case AJ_ICONE_APP: ajcCenaMarca(op); return;
     case AJ_FONTE_UI: case AJ_TAMANHO_UI: case AJ_TAMANHO_AJUSTES: ajcCenaTexto(op); return;
     case AJ_LAYOUT_AJUSTES: ajcCenaLayoutAjustes(op); return;

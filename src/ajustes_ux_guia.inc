@@ -61,11 +61,11 @@ static const char *const GUIA_CAP_TXT[GUIA_NCAPS] = {
   "Legendas, áudio e o idioma do app e do conteúdo.",
   "A pílula do canto da tela, os avisos que saem dela e a central onde eles ficam.",
   "O que você guarda, as listas da conta e dos serviços, a agenda das séries e o Explorar.",
-  "Amigos no Nuvio, quem pode te encontrar, Trakt e Simkl, perfis e addons.",
-  "O Guia de TV, os canais dos addons e do seu provedor, e o que fazer quando um canal não abre.",
+  "Amigos no Nuvio, quem pode te encontrar, Trakt e Simkl, perfis e add-ons.",
+  "O Guia de TV, os canais dos add-ons e do seu provedor, e o que fazer quando um canal não abre.",
   "Vidro ou sólido, a cor de destaque, a fonte e os cartazes.",
   "Medir esta TV e deixar o app mais leve ou mais bonito, conforme ela aguenta.",
-  "Sem internet, addon fora do ar, Trakt desconectado, canal que não abre e vídeo que trava.",
+  "Sem internet, add-on fora do ar, Trakt desconectado, canal que não abre e vídeo que trava.",
 };
 
 // --- ESTADO ----------------------------------------------------------------------
@@ -464,7 +464,7 @@ static void guiaCenaIlha(void) {
   gfx_cor((GfxRect){ 0, 0, 1920, 1080 }, 0, 0, 0, 0, 0.30f);
   guiaPilulaIlha(36, "aj_wifi-off", 0.910f, 0.722f, 0.290f, i18n("Sem internet. Mostrando o que já estava salvo."), NULL, NULL, 0);
   // "O addon %s nao respondeu": o nome em Bold, como ilha_forte.
-  snprintf(b, sizeof b, "%s", i18n("O addon %s não respondeu"));
+  snprintf(b, sizeof b, "%s", i18n("O add-on %s não respondeu"));
   p = strstr(b, "%s");
   if (p) { *p = 0; guiaPilulaIlha(116, "aj_puzzle", 0.910f, 0.722f, 0.290f, b, "Torrentio", p + 2, 0); }
   ajIlha(c, 36, 1, 0);

@@ -10,9 +10,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-char *dados_ler(const char *n) { (void)n; return NULL; }
-int dados_gravar(const char *n, const char *c) { (void)n; (void)c; return 1; }
-int dados_apagar(const char *n) { (void)n; return 0; }
+static const char *noDisco;
+char *dados_ler(const char *n) { return noDisco && !strcmp(n, "simkl-p1.txt") ? strdup(noDisco) : NULL; }
+static int semDisco, apagouConta;
+int dados_gravar(const char *n, const char *c) { (void)n; (void)c; return !semDisco; }
+int dados_apagar(const char *n) { apagouConta += !strcmp(n, "simkl-p1.txt"); return 0; }
 const char *nuvem_simkl_cliente(void) { return "cliente-teste"; }
 const char *nuvem_simkl_app(void)     { return "nuvio"; }
 void nuvem_url_escapar(const char *v, char *d, unsigned t) { snprintf(d, t, "%s", v); }
@@ -103,6 +105,28 @@ int main(void) {
   simklauth_cancelar(); simklauth_comecar();
   anda(teste_agora + 30000);
   assert(simklauth_estado() == SMK_ERRO);
+
+  // --- trocar de conta: cancelar mantem a antiga; a nova so entra autorizada
+  nRot = iRot = 0; roteiro[nRot].st = 200; roteiro[nRot++].corpo = "{\"result\":\"OK\",\"access_token\":\"CONTA-A\"}";
+  simklauth_cancelar(); simklauth_comecar();
+  anda(teste_agora + 30000);
+  assert(simklauth_estado() == SMK_LIGADO && !strcmp(simklauth_token(), "CONTA-A") && !simklauth_conta_trocada());
+  simklauth_comecar(); anda(teste_agora + 12000);
+  assert(simklauth_estado() == SMK_AGUARDANDO);
+  simklauth_cancelar();
+  assert(simklauth_estado() == SMK_LIGADO && !strcmp(simklauth_token(), "CONTA-A") && !simklauth_conta_trocada());
+  nRot = iRot = 0; roteiro[nRot].st = 200; roteiro[nRot++].corpo = "{\"result\":\"OK\",\"access_token\":\"CONTA-B\"}";
+  simklauth_comecar(); anda(teste_agora + 30000);
+  assert(!strcmp(simklauth_token(), "CONTA-B") && simklauth_conta_trocada() && !simklauth_conta_trocada());
+  assert(!apagouConta);
+  // disco cheio: a conta antiga nao pode voltar no proximo arranque
+  semDisco = 1; noDisco = "CONTA-B\tx\n"; nRot = iRot = 0; roteiro[nRot].st = 200; roteiro[nRot++].corpo = "{\"result\":\"OK\",\"access_token\":\"CONTA-C\"}";
+  simklauth_comecar(); anda(teste_agora + 30000);
+  assert(!strcmp(simklauth_token(), "CONTA-C") && apagouConta == 1);
+  // a falha veio depois da troca do arquivo: a conta nova, ja gravada, fica
+  noDisco = "CONTA-D\tx\n"; nRot = iRot = 0; roteiro[nRot].st = 200; roteiro[nRot++].corpo = "{\"result\":\"OK\",\"access_token\":\"CONTA-D\"}";
+  simklauth_comecar(); anda(teste_agora + 30000);
+  assert(!strcmp(simklauth_token(), "CONTA-D") && apagouConta == 1);
   printf("simklauth_poll: tudo ok\n");
   return 0;
 }

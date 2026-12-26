@@ -289,6 +289,7 @@ static void pfVigiar(void) {
     ajustes_edicao_encerrar();
     uxCancelar();
     if (guiaAberto) guiaFechar();
+    tourDescartar();
     triBuscaAuthOp = -1; triBuscaAuthSub = 0; triSheetModo = 0;
     pfFechar();
     pfTela = PF_BLOQUEIO;
@@ -301,7 +302,7 @@ static void pfEntrada(void) {
   pfParentalTarget=0;
   pfAdminOk = 0; pfDesbloq = 0; pfPend = PA_NADA;
   memset(pfMarca, 0, sizeof pfMarca);
-  if (pfTravado()) { pfTela = PF_BLOQUEIO; }
+  if (pfTravado()) { tourDescartar(); pfTela = PF_BLOQUEIO; }
 }
 // A saida dos Ajustes encerra a edicao de outro perfil e o PIN.
 static void pfSaida(void) {

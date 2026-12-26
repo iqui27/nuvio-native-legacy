@@ -17,6 +17,7 @@
 #define PV_W      840.0f
 #define PV_H21    408.0f
 #define PV_HN1    460.0f
+#define PV_HP     525.0f    // a peca da rodada 2: 320 x 200
 
 typedef struct {
   int pg;                 // prancha 2.1 (1 a 103), 0 = nivel 1 do atlas
@@ -25,11 +26,14 @@ typedef struct {
   int liga;               // -1 nao e interruptor; 0 desligado; 1 ligado
   char val[96], rot[128];
   float H;
+  short peca, menu, opFoco;   // rodada 2: indice da peca + 1 (0 = nao e peca), o menu dela e a funcao contornada
 } PvEst;
 
 // O que se move por cima da miniatura (anotado durante a pintura).
 enum { PV_VIVO_MAX = 14 };
 typedef struct { GfxRect r; unsigned char cor[3]; } PvLinhaViva;
+enum { PV_CONT_MAX = 6 };
+typedef struct { GfxRect r; float raio; } PvContorno;
 typedef struct {
   GfxMini mini;
   unsigned chave;
@@ -37,6 +41,8 @@ typedef struct {
   float idade;            // segundos desde a ultima pintura com arte faltando
   float oy, H;
   PvLinhaViva lin[PV_VIVO_MAX];
+  int nCont, peca;        // o contorno da funcao em foco, por cima da miniatura
+  PvContorno cont[PV_CONT_MAX];
 } PvCena;
 static PvCena pvCena[2];
 static PvCena *pvAlvo;      // a cena em pintura
@@ -78,10 +84,18 @@ static void pvD3(TxtEstilo e, const char *s, int r, int g, int b, float xd, floa
 static void pvIc(const char *nome, float x, float y, float lado, int r, int g, int b, float a) {
   char n[64];
   snprintf(n, sizeof n, "aj_%s", nome);
-  { char rel[80], cam[1100];   // o icone que ainda decodifica conta como arte faltando
+  if (strcmp(n, "aj_smartphone")) {   // o icone que ainda decodifica conta como arte faltando
+    char rel[80], cam[1100];
+    GLuint t;
     snprintf(rel, sizeof rel, "icones/%s.png", n);
     gfx_arte_caminho(rel, cam, sizeof cam);
-    if (strcmp(n, "aj_smartphone") && !tex_obter_larg(cam, lado) && !tex_falhou(cam)) ajCenaFaltas++; }
+    t = tex_obter_larg(cam, lado);
+    if (!t) { if (!tex_falhou(cam)) ajCenaFaltas++; return; }
+    // Direto, sem o acendimento de gfx_icone: a cena e assada uma vez e guardaria o meio dele.
+    gfx_tex_aspect_atual = 0;
+    gfx_rect((GfxRect){ x, y, lado, lado }, t, GFX_MARCA, 0, 0, 0, 0, r / 255.0f, g / 255.0f, b / 255.0f, a);
+    return;
+  }
   gfx_icone((GfxRect){ x, y, lado, lado }, n, r / 255.0f, g / 255.0f, b / 255.0f, a);
 }
 #define pvIcone(n, x, y, l, c, a) pvIc((n), (x), (y), (l), c, (a))
@@ -904,9 +918,12 @@ static void pvIcSense(float x, float y, float lado, float a) {
 }
 
 // --- A MINIATURA -------------------------------------------------------------------------
+static void pcPintar(const PvEst *e);          // ajustes_pecas.inc
+static unsigned pcChave(const PvEst *e);
 static void pvPintar(const PvEst *e) {
   const PgPagina *p = &PG_PAGINA[e->pg > 0 && e->pg < PG_N_PAGINAS ? e->pg : 0];
   pvE = e;
+  if (e->peca) { pcPintar(e); return; }
   // O miolo de 408 fica no centro de 460. Na previa curta do editor (300) o alto
   // manda: a lista e cortada embaixo, o fluxo e a remocao se apertam (pvCurto).
   pvOy = e->tipo >= PV_N21 ? 0 : e->H > PV_H21 ? (e->H - PV_H21) * 0.5f : !pvCurto() ? 0 : e->tipo == PV_FLUXO ? -43 : e->tipo == PV_REMOVER ? -40 : e->tipo == PV_LISTA ? -12 : (e->H - PV_H21) * 0.5f;
@@ -960,10 +977,11 @@ static unsigned pvChaveDe(const PvEst *e) {
   char b[160];
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
-  snprintf(b, sizeof b, "%d.%d.%d.%d.%d.%.0f.%d.%d.%u.%d%d%d", e->pg, e->tipo, e->op, e->fora, e->liga, e->H, (int)ajustes_idioma(),
+  snprintf(b, sizeof b, "%d.%d.%d.%d.%d.%d.%.0f.%d.%d.%u.%d%d%d", ajustes_fundo_acento(), e->pg, e->tipo, e->op, e->fora, e->liga, e->H, (int)ajustes_idioma(),
            ajVid(), gfx_ctx_geracao(), (int)(ar * 255), (int)(ag * 255), (int)(ab * 255));
   { unsigned h = pvMistura(pvMistura(pvMistura(2166136261u, b), e->val), e->rot);
     int i;
+    if (e->peca) { snprintf(b, sizeof b, "%d.%d.%d", e->peca, e->menu, e->opFoco); return pvMistura(h, b) ^ pcChave(e); }
     if (e->tipo == PV_A_ADDONS) for (i = 0; i < addons_n() && i < 4; i++) h = pvMistura(h, addons_nome(i));
     if (e->tipo == PV_A_PERFIS) for (i = 0; i < perfis_n() && i < 4; i++) { const ContaPerfil *p = perfis_item(i); if (p) h = pvMistura(h, p->nome) + (p->indice == perfis_ativo()); }
     return h; }
@@ -977,13 +995,13 @@ static int pvPrepararEsc(PvCena *c, const PvEst *e, unsigned chave, float reduz)
   { int f0 = ajCenaFaltas, tp = txt_pendentes;
     float g0 = gfx_opacidade_grupo;
     ajCenaFaltas = 0; gfx_opacidade_grupo = 1;
-    c->nLin = c->onda = c->zoom = 0;
+    c->nLin = c->onda = c->zoom = c->nCont = 0; c->peca = e->peca;
     pvAlvo = c;
-    gfx_mini_comecar(&c->mini, 0, pvTopoN1(e), esc);
+    gfx_mini_comecar(&c->mini, 0, e->peca ? 0 : pvTopoN1(e), esc);
     pvPintar(e);
     gfx_mini_terminar();
     pvAlvo = NULL;
-    c->oy = pvOy; c->H = e->H; c->tipo = e->tipo;
+    c->oy = pvOy; c->H = e->H; c->tipo = e->peca ? 1000 + e->peca : e->tipo;
     c->faltas = ajCenaFaltas + (txt_pendentes - tp); c->idade = 0; c->chave = chave; c->pronta = 1;
     ajCenaFaltas = f0; gfx_opacidade_grupo = g0; }
   return 1;
@@ -1002,6 +1020,13 @@ static void pvMostrar(const PvCena *c, float x, float y, float H, float raio, fl
     float f = red ? 0 : 2.0f * (fase - 0.08f) * 1.08f, k = red ? 0 : 1 - pvSuave(6.4f / 7, 1, fase);
     pvCor3(r, r.h * 0.5f, l->cor[0], l->cor[1], l->cor[2], 0.52f * a);
     if (f > 0.01f && k > 0) { r.w *= fminf(1, f); pvCor3(r, r.h * 0.5f, l->cor[0], l->cor[1], l->cor[2], a * k); }
+  }
+  if (c->nCont) {   // pulsa 50% a 100% em 2,4 s
+    float p = red ? 1 : 0.75f + 0.25f * sinf(fmodf(pvRelogio, 2.4f) / 2.4f * 6.2831853f);
+    for (i = 0; i < c->nCont; i++) {
+      GfxRect r = { x + c->cont[i].r.x * s, y + c->cont[i].r.y * s, c->cont[i].r.w * s, c->cont[i].r.h * s };
+      gfx_cor(r, fminf(c->cont[i].raio * s, fminf(r.w, r.h) * 0.5f) / r.h, GFX_TOK_RGB(NV_C_ACCENT), 0.18f * p * a);   // o trecho aceso, sem contorno
+    }
   }
   if (c->onda && !red) gfx_cor((GfxRect){ x + 56 * s, y + (c->onda + c->oy) * s, 738 * s, 48 * s }, 0, GFX_TOK_RGB(NV_C_HOME21_C_121926FF), a * 0.18f * (1 - cosf(1.5f * pvRelogio)));
   if (c->zoom) {

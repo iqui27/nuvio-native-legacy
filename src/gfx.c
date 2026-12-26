@@ -1382,10 +1382,12 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "}\n",
 
   // GFX_ARTE — a textura intacta, recortada pelos cantos. Ver a nota em gfx.h.
+  // A leitura vem ANTES do discard: depois dele a derivada do vizinho descartado
+  // e indefinida e a GPU cai no menor mipmap, um ponto da cor media em cada canto.
   "void main(){\n"
+  "  vec4 t = texture2D(uTex, vUv, NV_NIT);\n"
   "  float m = bordaR(vUv, uRaio, uAspect);\n"
   "  if (m <= 0.001) discard;\n"
-  "  vec4 t = texture2D(uTex, vUv, NV_NIT);\n"
   // uFoco > 0 = ARTE DE TELA CHEIA COM O VEU DOS AJUSTES NA MESMA PASSADA (so
   // com arte opaca e alfa 1, ver gfx_arte_veu): preto de alfa V(x), V = uFoco
   // no meio, subindo ate uFoco + (1-uFoco)*uPar.x na borda esquerda e
@@ -8643,6 +8645,8 @@ void gfx_snap_desenhar(void) {
 // tambem entra, o que um alvo a parte (GfxMini) nao permite.
 static GLuint pisoTex;
 static int pisoW, pisoH;
+static unsigned pisoGer;
+unsigned gfx_piso_geracao(void) { return pisoGer; }
 void gfx_piso_liberar(void) {
   if (pisoTex) { gfx_tex_esquecer(pisoTex); glDeleteTextures(1, &pisoTex); }
   pisoTex = 0; pisoW = pisoH = 0;
@@ -8668,6 +8672,7 @@ int gfx_piso_copiar(void) {
     pisoW = telaW; pisoH = telaH;
   } else glBindTexture(GL_TEXTURE_2D, pisoTex);
   glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, telaW, telaH);
+  pisoGer++;
   gfx_tex_esquecer(0);
   // O nome da textura fica, o conteudo mudou: nenhum vidro reaproveita captura.
   gfx_vidro_sujar();

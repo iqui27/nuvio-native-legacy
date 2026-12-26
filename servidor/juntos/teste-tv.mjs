@@ -951,6 +951,24 @@ test("TvLogica: o chamado espera o celular abrir e a TV sabe quem abriu", () => 
   assert.equal(enviosPara(l.mensagem(b, { t: "visivel", v: 1 }), "cel:b", "chamado").length, 0);
 });
 
+test("TvLogica: chamado de texto vale 5 min e volta com o nome de quem abriu", () => {
+  let t = 1000000;
+  const l = new TvLogica({ agora: () => t });
+  const tv = l.conectar({ tipo: "tv", tvId: TV_ID, conta: "nuvio:acc1", geracao: 1, nomeTv: "Sala", perfil: 1 }).cx;
+  l.mensagem(tv, { t: "estado", tela: "ajustes", perfil: 1, campoId: 7, campoTitulo: "Servidor" });
+  const r = l.mensagem(tv, { t: "chamar_celular", motivo: "chamar_texto" });
+  const p = enviosPara(r, "tv", "push_resultado")[0];
+  assert.equal(p.motivo, "chamar_texto");
+  assert.equal(p.dispararPush, 1);
+  t += 290000;
+  const c = l.conectar({ tipo: "cel", tvId: TV_ID, celId: "x", conta: "nuvio:acc1", escopo: "casa", nome: "Pixel", pendente: 0 });
+  const v = l.mensagem(c.cx, { t: "visivel", v: 1 });
+  const ch = [...enviosPara(c, "cel:x", "chamado"), ...enviosPara(v, "cel:x", "chamado")];
+  assert.equal(ch.length, 1);
+  assert.equal(ch[0].motivo, "chamar_texto");
+  assert.equal(enviosPara(l.mensagem(c.cx, { t: "chamado_aberto", id: ch[0].id }), "tv", "chamado_aberto")[0].nome, "Pixel");
+});
+
 test("TvLogica: quem abre no meio do filme recebe a posicao de agora", () => {
   let t = 1000000;
   const l = new TvLogica({ agora: () => t });

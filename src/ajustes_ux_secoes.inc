@@ -222,7 +222,7 @@ static int ajCenaSecao(int op) {
     case AJ_HERO_TRAILER_SOM: case AJ_DET_TRAILER_SOM: case AJ_TRAILER_FONTE: case AJ_HERO_TRAILER_ESPERA:
     case AJ_TRAILER_QUAL: case AJ_TRAILER_ASPECTO: case AJ_TRAILER_ZOOM_TPK: case AJ_LOGO_TRAILER:  case AJ_TRAILER_AUDIO:
       return AJC_TRL_SOM;
-    case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_FOCO_ACENTO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE: return AJC_APA_VIDRO;
+    case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_FOCO_ESTILO: case AJ_FUNDO_ACENTO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE: return AJC_APA_VIDRO;
     case AJ_ANIM: case AJ_RELOGIO: case AJ_RELOGIO_12H: return AJC_APA_MOVIMENTO;
     case AJ_FONTE_MANUAL: case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_FONTE_PRIORIDADE: case AJ_FONTE_TOCAR_CONFERINDO: case AJ_FONTE_AQUECER: case AJ_FONTE_CONFERIR_VARIAS: case AJ_FONTE_PREPARAR: case AJ_FONTE_PRECARREGAR:
     case AJ_FONTE_GRUPO: case AJ_FONTE_GRUPO_SESSOES:
@@ -711,7 +711,7 @@ static void ajcCarOrigem(int A) {
   if (f) gfx_anel_fora(CR(352, 36, 118, 177), 12.0f / 177, 3 * ajc.s, 2.5f * ajc.s, ajc.ar, ajc.ag, ajc.ab, 1);
   CVID(490, 36, 114, 70, 14);
   ajLogo(ajArte(AJA_LOGO, A), CX(502), CY(48), 90 * ajc.s, 46 * ajc.s, 1);
-  ajcTxt(lig(AJ_ADDON_LOGO) ? "Addon" : "TMDB", 13, 1, 490, 116, 114, 1);
+  ajcTxt(lig(AJ_ADDON_LOGO) ? "Add-on" : "TMDB", 13, 1, 490, 116, 114, 1);
   ajcFoco(AJ_ADDON_LOGO, 490, 36, 114, 70, 14);
   for (k = 2; k >= 0; k--) CIMG(ajArte(AJA_POSTER, AJ_POS[(A + k) % 14]), 500 + k * 14, 186 - k * 6, 64, 96, 8, lig(AJ_COL_ARTE_CONTA) ? 1.0f - k * 0.2f : 0.35f);
   ajcFoco(AJ_COL_ARTE_CONTA, 500, 174, 92, 108, 8);

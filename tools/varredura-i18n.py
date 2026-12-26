@@ -1076,6 +1076,23 @@ IGNORAR_POR_ARQUIVO = {
         # "*" vira o nome da plataforma e "conversão" e traduzida a parte (ajustes_tri_pagina.inc).
         "* · conversão",
     },
+    # Nome da peca do inspetor (GRU/SUB, spec do Fluxo 08), nunca desenhado.
+    "src/ajustes_ux_tela.inc": {"destaque"},
+    # Nome do arquivo da imagem de cada cartao do tour (art/ajustes/tour).
+    "src/ajustes_ux_tour.inc": {
+        "atmos", "avisos-salvos", "descanso", "dolby-vision", "duas-legendas", "dv-mkv",
+        "economizar", "fonte", "juntos", "layout", "legenda-sincronia", "miniatura", "modo-noite",
+        "perfil-publico", "perfis", "qualidade", "servidor", "trailer", "tv-ao-vivo", "cor",
+        "legenda-silenciar", "pausa",
+    },
+    # Pecas do inspetor: nomes de exemplo, pedaco comparado com pcTem() e nomes de peca.
+    "src/ajustes_pecas_dados.inc": {"BR| Três 4K", "Téo", "Sólid", "destaque", "Chào"},
+    # Caminhos do Guia: cada trecho entre "›" passa por i18n() sozinho (guiaOnde, gtOnde).
+    "src/ajustes_ux_guia_dados.inc": {
+        "Ajustes › Fontes e add-ons › Add-ons", "Ajustes › Fontes e add-ons › Debrid",
+        "Ajustes › Fontes e add-ons › Servidores pessoais", "Guia de TV › Add-ons",
+        "Página do título › Segurar OK em Reproduzir | Ajustes › Fontes e add-ons › Escolher a fonte ao reproduzir",
+    },
     # Caminhos das artes no pacote.
     "src/ajustes_tri_previa.inc": {"icones/%s.png", "guia20/%s.jpg"},
     # Preferências de fileiras do Sense, no disco (global e por perfil).
@@ -1400,6 +1417,9 @@ def varrer():
                     and s in ("buscar ", "quero ver ", "quero assistir ")):
                 continue
             if not direto and s in IGNORAR_POR_ARQUIVO.get(rel, ()):
+                continue
+            # Padroes que o Sense procura na frase da pessoa ("deslig* desativ*"); nunca tela.
+            if not direto and rel == "src/ajustes_sense_motor.inc" and "*" in s:
                 continue
             if not direto and not PT.search(s):
                 continue

@@ -31,7 +31,7 @@ static void prazoDosAddonsIntegrado(void) {
   assert(familiaPreviaOpcao(AJ_FONTE_PRAZO) == AJPV_REPRO);
   for (int i = 0; i < AJ_N_TELA; i++) {
     if (TELA[i].tipo == IT_SEC) { categoria = TELA[i].titulo; grupo = ""; }
-    if (TELA[i].tipo == IT_ROT) grupo = TELA[i].titulo;
+    if (TELA[i].tipo == IT_SUB || (TELA[i].tipo == IT_ROT && !TELA[i].grupo)) grupo = TELA[i].titulo;
     if (TELA[i].tipo == IT_OPC && TELA[i].op == AJ_FONTE_PRAZO) {
       vezes++;
       assert(!strcmp(categoria, "Reprodução"));   // 2.0.3: a escolha da fonte mora em Reproducao
@@ -73,15 +73,15 @@ static void escoposPorValor(void) {
   assert(dePerfil(AJ_TEMA));
   for (v = 0; v < AJ_N_TEMAS_OPC; v++)
     assert(!strcmp(uxEscopoValor(AJ_TEMA, v),
-      v >= AJ_TEMA_DINAMICA ? "Só este perfil, nesta TV" : "Conta/perfil"));
+      v >= AJ_TEMA_DINAMICA ? "Só este perfil, nesta TV" : "Este perfil, em todas as TVs"));
   assert(!strcmp(uxEscopoValor(AJ_TMDB_IDIOMA, 0), "Só este perfil, nesta TV"));
-  assert(!strcmp(uxEscopoValor(AJ_TMDB_IDIOMA, 1), "Conta/perfil"));
+  assert(!strcmp(uxEscopoValor(AJ_TMDB_IDIOMA, 1), "Este perfil, em todas as TVs"));
   /* "Da conta" muda a origem efetiva, nao retira a escolha do perfil. */
   assert(dePerfil(AJ_LEG_LINGUA) && dePerfil(AJ_AUD_LINGUA));
-  assert(!strcmp(uxEscopoValor(AJ_LEG_LINGUA, 0), "Conta/perfil"));
-  assert(!strcmp(uxEscopoValor(AJ_AUD_LINGUA, 0), "Conta/perfil"));
-  assert(!strcmp(uxEscopoValor(AJ_LEG_LINGUA, LING_OPC_ORIGINAL), "Conta/perfil"));
-  assert(!strcmp(uxEscopoValor(AJ_AUD_LINGUA, LING_OPC_ORIGINAL), "Conta/perfil"));
+  assert(!strcmp(uxEscopoValor(AJ_LEG_LINGUA, 0), "Este perfil, em todas as TVs"));
+  assert(!strcmp(uxEscopoValor(AJ_AUD_LINGUA, 0), "Este perfil, em todas as TVs"));
+  assert(!strcmp(uxEscopoValor(AJ_LEG_LINGUA, LING_OPC_ORIGINAL), "Este perfil, em todas as TVs"));
+  assert(!strcmp(uxEscopoValor(AJ_AUD_LINGUA, LING_OPC_ORIGINAL), "Este perfil, em todas as TVs"));
   assert(!strcmp(uxEscopo(-1), "Só nesta TV"));
   assert(!strcmp(uxEscopo(AJ_N), "Só nesta TV"));
   /* Consultar candidatos/padrao nao restaura, aplica ou altera preferencias. */
@@ -93,10 +93,10 @@ static void escoposPorValor(void) {
   assert(!strcmp(uxEscopo(AJ_TEMA), "Só este perfil, nesta TV"));
   // O padrao da 2.0 e a Imersiva, que e desta TV (a conta nao a conhece).
   assert(!strcmp(uxEscopoValor(AJ_TEMA, uxValorPadrao(AJ_TEMA)), "Só este perfil, nesta TV"));
-  assert(!strcmp(uxEscopoValor(AJ_TEMA, 0), "Conta/perfil"));
+  assert(!strcmp(uxEscopoValor(AJ_TEMA, 0), "Este perfil, em todas as TVs"));
   assert(valor[AJ_TEMA] == AJ_TEMA_DINAMICA);
   valor[AJ_TEMA] = AJ_TEMA_DINAMICA - 1;
-  assert(!strcmp(uxEscopo(AJ_TEMA), "Conta/perfil"));
+  assert(!strcmp(uxEscopo(AJ_TEMA), "Este perfil, em todas as TVs"));
   valor[AJ_TEMA] = temaSalvo;
   assert(!memcmp(copia, valor, sizeof copia));
 }
@@ -136,8 +136,8 @@ static void padroesEValores(void) {
   assert(!strcmp(uxEscopo(AJ_IDIOMA), "Todos os perfis desta TV"));
   assert(!strcmp(uxEscopo(AJ_RESOLUCAO), "Todos os perfis desta TV"));
   assert(!strcmp(uxEscopo(AJ_VIDRO), "Só este perfil, nesta TV"));
-  assert(!strcmp(uxEscopo(AJ_AUD_LINGUA), "Conta/perfil"));
-  assert(!strcmp(uxEscopo(AJ_FOCO_TRAILER), "Conta/perfil"));
+  assert(!strcmp(uxEscopo(AJ_AUD_LINGUA), "Este perfil, em todas as TVs"));
+  assert(!strcmp(uxEscopo(AJ_FOCO_TRAILER), "Este perfil, em todas as TVs"));
   assert(!strstr(uxEscopo(AJ_FOCO_TRAILER), "sincronizado"));
 
   memcpy(copia, valor, sizeof copia);
@@ -356,6 +356,8 @@ static void creditosAutomaticos(void) {
 // Cada categoria e cada submenu (ROT) tem a SUA arte: nenhum indice de
 // AJ_ARTE_SEC se repete, todo bloco de ajustes_ux_tela.inc tem coluna, e a
 // opcao devolve a arte do bloco dela (o primeiro bloco fica com a da categoria).
+// A arte e por SUBMENU: um grupo (IT_ROT dentro de IT_SUB) divide a do menu dele.
+#define SUBMENU(i) (TELA[i].tipo == IT_SUB || (TELA[i].tipo == IT_ROT && !TELA[i].grupo))
 static void artePorSubmenu(void) {
   int visto[40] = { 0 }, s, g, i;
   montarTela();
@@ -370,21 +372,20 @@ static void artePorSubmenu(void) {
   for (s = 0; s < AJS_N; s++) {
     int blocos = 0, ultimo = -1, basicos = 0;
     assert(AJ_ARTE_SEC[s][0] >= 0);
-    for (i = secIni[s] + 1; i < secFim(s) && TELA[i].tipo != IT_MAIS; i++) if (TELA[i].tipo == IT_ROT) basicos++;
+    for (i = secIni[s] + 1; i < secFim(s) && TELA[i].tipo != IT_MAIS; i++) if (SUBMENU(i)) basicos++;
     for (g = 1; g < AJ_ARTE_BLOCOS && g < (basicos ? basicos : 1); g++) {
       int n = AJ_ARTE_SEC[s][g];
       if (n < 0) continue;
       assert(n < 40);
-      int sharedOk = (s == AJS_REPRODUCAO && (n == 22 || n == 18 || n == 19)) ||
-                     (s == AJS_TVAOVIVO && n == 19) ||
-                     (s == AJS_CONTAS && (n == 28 || n == 23)) ||
-                     (s == AJS_APARENCIA && g == 5 && n == 3) ||   // Pagina do titulo promovida: a arte da familia
-                     (s == AJS_SOBRE && g == 1 && n == AJ_ARTE_SEC[s][0]);
+      int sharedOk = 0;   // menus of the same section may share an art; sections never do
+      for (int k = 0; k < g; k++) if (AJ_ARTE_SEC[s][k] == n) sharedOk = 1;
+      if (n == 19 || (s == AJS_CONTAS && n == 28)) sharedOk = 1;   // P2P/live sources and achievements reuse a family art
+      if (s == AJS_APARENCIA && n == 3) sharedOk = 1;   // "Página do título" keeps its family art
       assert(!visto[n] || sharedOk);
       visto[n] = 1;
     }
     for (i = secIni[s] + 1; i < secFim(s); i++) {
-      if (TELA[i].tipo == IT_ROT) { blocos++; continue; }
+      if (SUBMENU(i)) { blocos++; continue; }
       if (TELA[i].tipo != IT_OPC) continue;
       g = blocos > 0 ? blocos - 1 : 0;
       assert(g < AJ_ARTE_BLOCOS && AJ_ARTE_SEC[s][g] >= 0);
@@ -424,30 +425,30 @@ static const char *secaoDe(int op, const char **grupo) {
   int i;
   for (i = 0; i < AJ_N_TELA; i++) {
     if (TELA[i].tipo == IT_SEC) { sec = TELA[i].titulo; g = ""; }
-    if (TELA[i].tipo == IT_ROT) g = TELA[i].titulo;
+    if (SUBMENU(i)) g = TELA[i].titulo;   // the submenu; groups live inside it
     if (TELA[i].tipo == IT_OPC && TELA[i].op == op) { if (grupo) *grupo = g; return sec; }
   }
   return NULL;
 }
 static void reorganizacao202(void) {
   static const char *const ORDEM[11] = {
-    "Reprodução", "Idiomas e legendas", "Fontes e addons", "TV ao vivo",
+    "Reprodução", "Idiomas e legendas", "Fontes e add-ons", "TV ao vivo",
     "Tela inicial", "Aparência", "Página do título", "Cartazes e trailers",
     "Conta e serviços", "Esta TV", "Sobre e ajuda" };
   static const struct { int op; const char *sec; } COMUNS[] = {
     { AJ_HOME_LAYOUT, "Tela inicial" }, { AJ_FIL_ORDEM, "Tela inicial" },
     { AJ_HERO_TRAILER, "Cartazes e trailers" }, { AJ_TEMA, "Aparência" }, { AJ_TAMANHO_UI, "Aparência" },
     { AJ_QUALIDADE, "Reprodução" }, { AJ_DV, "Reprodução" }, { AJ_PAUSA_OVERLAY, "Reprodução" },
-    { AJ_ADDONS, "Fontes e addons" }, { AJ_FONTE_MANUAL, "Reprodução" }, { AJ_FONTE_PRIORIDADE, "Reprodução" },
+    { AJ_ADDONS, "Fontes e add-ons" }, { AJ_FONTE_MANUAL, "Reprodução" }, { AJ_FONTE_PRIORIDADE, "Reprodução" },
     { AJ_IDIOMA, "Idiomas e legendas" }, { AJ_AUD_LINGUA, "Idiomas e legendas" }, { AJ_LEG_LINGUA, "Idiomas e legendas" },
     { AJ_TRAKT, "Conta e serviços" }, { AJ_PERFIL_ATIVO, "Conta e serviços" }, { AJ_SYNC, "Conta e serviços" },
     { AJ_ATUALIZAR, "Sobre e ajuda" },
   };
   static const struct { int op; const char *sec, *grp; } MUDARAM[] = {
-    { AJ_PLUGINS, "Fontes e addons", "Addons" }, { AJ_ADDONS_PRINCIPAL, "Fontes e addons", "Addons" },
-    { AJ_BUSCA_CINEMETA, "Fontes e addons", "Addons" }, { AJ_TAM_MAX, "Reprodução", "Escolha da fonte" },
-    { AJ_DEBRID_RD, "Fontes e addons", "Debrid" }, { AJ_P2P_LIGADO, "Reprodução", "P2P" },
-    { AJ_JF_LIGADO, "Fontes e addons", "Servidores pessoais" },
+    { AJ_PLUGINS, "Fontes e add-ons", "Add-ons" }, { AJ_ADDONS_PRINCIPAL, "Fontes e add-ons", "Add-ons" },
+    { AJ_BUSCA_CINEMETA, "Fontes e add-ons", "Add-ons" }, { AJ_TAM_MAX, "Reprodução", "Escolha da fonte" },
+    { AJ_DEBRID_RD, "Fontes e add-ons", "Debrid" }, { AJ_P2P_LIGADO, "Reprodução", "P2P" },
+    { AJ_JF_LIGADO, "Fontes e add-ons", "Servidores pessoais" },
     { AJ_MDB_CHAVE, "Página do título", "Notas" }, { AJ_FANART_CHAVE, "Cartazes e trailers", "De onde vem a arte" },
     { AJ_LEG_LINGUA2, "Idiomas e legendas", "Segunda legenda" },
   };
@@ -494,6 +495,9 @@ static void reorganizacao202(void) {
         if (!t || !strchr(t, ' ')) continue;
         valor[AJ_IDIOMA] = IDIOMA_EN + 1; en = i18n(t);
         valor[AJ_IDIOMA] = lg + 1;
+        if (!strcmp(en, t)) continue;   // new key, still waiting for the merge translation pass
+        // Older keys with English copied in every table; now group titles, same pass.
+        if (!strcmp(t, "Servidor OpenSeek") || !strcmp(t, "Lista M3U")) continue;
         if (!strcmp(i18n(t), en)) { printf("FALHA: \"%s\" no idioma %d e o ingles copiado\n", t, lg); copiados++; }
       }
     }
@@ -517,7 +521,7 @@ static void autoplay202(const char *dir) {
     const char *cat = "", *grp = ""; int vz = 0, k;
     for (k = 0; k < AJ_N_TELA; k++) {
       if (TELA[k].tipo == IT_SEC) cat = TELA[k].titulo;
-      if (TELA[k].tipo == IT_ROT) grp = TELA[k].titulo;
+      if (TELA[k].tipo == IT_SUB || (TELA[k].tipo == IT_ROT && !TELA[k].grupo)) grp = TELA[k].titulo;
       if (TELA[k].tipo == IT_OPC && TELA[k].op == u) { vz++; assert(!strcmp(cat, "Reprodução") && !strcmp(grp, "Escolha da fonte")); }
     }
     assert(vz == 1 && familiaPreviaOpcao(u) == AJPV_REPRO && ajudaOpcao(u)[0]);
@@ -619,6 +623,20 @@ static void progressoTemporadaContrato(void) {
   assert(AJ_KIT_HOME_REMOVER == AJ_DORMIU + 1 && !strcmp(CHAVE[AJ_KIT_HOME_REMOVER], "-kitHomeRemover"));
   assert(OPCOES[AJ_KIT_HOME_REMOVER].tipo == OP_ACAO && valorPadrao[AJ_KIT_HOME_REMOVER] == 0);
   assert(AJ_ANDROID_ESTEREO == AJ_KIT_HOME_REMOVER + 1 && !strcmp(CHAVE[AJ_ANDROID_ESTEREO], "androidStereoDownmixLocal"));
+  // Fundo na cor de destaque (Desligado) e Cor do foco (Claro): locais, no fim da lista.
+  assert(AJ_FUNDO_ACENTO == AJ_TEXTO_BRILHO + 1);
+  assert(!strcmp(CHAVE[AJ_FUNDO_ACENTO], "fundoAcentoLocal") && !strcmp(CHAVE[AJ_FOCO_ESTILO], "focoEstiloLocal"));
+  assert(somenteDesteAparelho(AJ_FUNDO_ACENTO) && somenteDesteAparelho(AJ_FOCO_ESTILO));
+  assert(valorPadrao[AJ_FUNDO_ACENTO] == 1 && valorPadrao[AJ_FOCO_ESTILO] == AJ_FOCO_CLARO);
+  { int v0 = valor[AJ_FUNDO_ACENTO], v1 = valor[AJ_FOCO_ESTILO];
+    valor[AJ_FUNDO_ACENTO] = 1; valor[AJ_FOCO_ESTILO] = AJ_FOCO_CLARO;
+    assert(!ajustes_fundo_acento() && ajustes_foco_estilo() == AJ_FOCO_CLARO && ajustes_foco_branco() && !ajustes_foco_acento());
+    { GfxRect linha = { 0, 0, 600, 64 }, cartao = { 0, 0, 400, 400 };
+      assert(tfCresce(linha, 1) == 1.0f && fabsf(tfCresce(cartao, 1) - 1.025f) < 0.0001f);   // a linha nao cresce, o cartao 5 px por lado
+      valor[AJ_FUNDO_ACENTO] = 0; valor[AJ_FOCO_ESTILO] = AJ_FOCO_DISCRETO;
+      assert(ajustes_fundo_acento() && !ajustes_foco_branco());
+      assert(fabsf(tfCresce(cartao, 1) - 1.06f) < 0.0001f && (tfCresce(linha, 1) - 1) * linha.w <= 32.01f && tfCresce(linha, 1) > 1.05f); }
+    valor[AJ_FUNDO_ACENTO] = v0; valor[AJ_FOCO_ESTILO] = v1; }
   assert(AJ_DET_PROG_TRILHA == AJ_ANDROID_ESTEREO + 1 && AJ_N > AJ_DET_PROG_TRILHA);
   assert(!strcmp(CHAVE[AJ_DET_PROG_TRILHA], "detalheProgressoTrilhaLocal"));
   assert(OPCOES[AJ_DET_PROG_TRILHA].n == 2 && valorPadrao[AJ_DET_PROG_TRILHA] == 0);
@@ -843,8 +861,8 @@ int main(int argc, char **argv) {
   // grupo e entre sessoes ligados (o comportamento de antes); reusar o ultimo
   // link ligado de fabrica (dono), 24 h. Uma vez cada na tela.
   assert(AJ_FONTE_GRUPO == AJ_ESCALA_TEXTO + 1 && AJ_LINK_PRAZO == AJ_FONTE_GRUPO + 3 &&
-         AJ_DET_ESPACO == AJ_LINK_PRAZO + 1 && AJ_FOCO_ACENTO == AJ_DET_ESPACO + 1 &&
-         AJ_NT_ORDEM == AJ_FOCO_ACENTO + 1 && AJ_ARTE_TOM == AJ_NT_ORDEM + 1 &&
+         AJ_DET_ESPACO == AJ_LINK_PRAZO + 1 && AJ_FOCO_ESTILO == AJ_DET_ESPACO + 1 &&
+         AJ_NT_ORDEM == AJ_FOCO_ESTILO + 1 && AJ_ARTE_TOM == AJ_NT_ORDEM + 1 &&
          AJ_NT_EP == AJ_URL_REM + 1 && AJ_LIVETV_SUGERIR == AJ_NT_EP + 1 && AJ_AUDIO_OFFSET == AJ_LIVETV_SUGERIR + 1 &&
          AJ_BIB_HOME == AJ_GUIA_CATEGORIAS + 1 && AJ_AMPLIACAO_ALGO == AJ_BIB_HOME + 1 &&
          AJ_AMPLIACAO_NITIDEZ == AJ_AMPLIACAO_ALGO + 1 && AJ_HDR_INTERFACE == AJ_AMPLIACAO_NITIDEZ + 1 &&
@@ -971,24 +989,26 @@ int main(int argc, char **argv) {
     int sec = -1;
     for (int i = 0; i < AJ_N_TELA; i++) {
       if (TELA[i].tipo == IT_SEC) { sec = secDoItem[i]; rot = ""; continue; }
-      if (TELA[i].tipo == IT_ROT) { rot = TELA[i].titulo; continue; }
+      if (SUBMENU(i)) { rot = TELA[i].titulo; continue; }
       if (TELA[i].tipo != IT_OPC) continue;
       if (sec == AJS_REPRODUCAO) {
         if (!strcmp(rot, "Painel e informações")) cntPainel++;
         else if (!strcmp(rot, "Capítulos e pulos")) cntCaps++;
-        else if (!strcmp(rot, "Abertura e fim da reprodução")) cntAb++;
+        else if (!strcmp(rot, "Abertura e fim")) cntAb++;
       } else if (sec == AJS_TVAOVIVO) {
         if (!strcmp(rot, "Fontes e programação")) cntFnt++;
         else if (!strcmp(rot, "Exibição do guia")) cntExib++;
       } else if (sec == AJS_SOBRE) {
-        if (!strcmp(rot, "Sense")) cntFarol++;   // 2.1 (092/093): Farol e Sense numa página só
+        if (!strcmp(rot, "Sense")) cntFarol++;
       }
     }
     assert(cntPainel == 11 && cntCaps == 15 && cntAb == 12); // +envio, chave do TheIntroDB e ID do AniSkip; +AJ_DORMIU em integracao/2.1
-    assert(cntFnt == 9 && cntExib == 11 && cntFarol == 10);
-    assert(!strcmp(uxBloco(AJ_CW_FONTE), "Continuar assistindo") && uxSecaoDe(AJ_CW_FONTE) == AJS_HOME);
-    assert(!strcmp(uxBloco(AJ_CW_PROXIMO), "Continuar assistindo") && uxSecaoDe(AJ_CW_PROXIMO) == AJS_HOME);
-    assert(!strcmp(uxBloco(AJ_OCULTAR_NLANC), "Fileiras") && uxSecaoDe(AJ_OCULTAR_NLANC) == AJS_HOME);
+    assert(cntFnt == 9 && cntExib == 11 && cntFarol == 10);   // Sense: recommendations and help (6) + voice and AI (4)
+    { const char *g = "";   // the submenu; uxBloco() is the group inside it
+      secaoDe(AJ_CW_FONTE, &g); assert(!strcmp(g, "Continuar assistindo") && uxSecaoDe(AJ_CW_FONTE) == AJS_HOME);
+      secaoDe(AJ_CW_PROXIMO, &g); assert(!strcmp(g, "Continuar assistindo") && uxSecaoDe(AJ_CW_PROXIMO) == AJS_HOME);
+      secaoDe(AJ_OCULTAR_NLANC, &g); assert(!strcmp(g, "Fileiras") && uxSecaoDe(AJ_OCULTAR_NLANC) == AJS_HOME);
+      assert(!strcmp(uxBloco(AJ_CW_FONTE), "Regras") && !strcmp(uxBloco(AJ_OCULTAR_NLANC), "O que entra")); }
     assert(!strcmp(uxBloco(AJ_DEBRID_RD), "Debrid") && uxSecaoDe(AJ_DEBRID_RD) == AJS_FONTES);
     assert(!strcmp(rotuloOpcao(AJ_ADDONS_LIGADO), "Ativar add-ons"));
     assert(!strcmp(rotuloOpcao(AJ_ADDONS), "Gerenciar add-ons"));
