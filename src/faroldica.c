@@ -264,10 +264,12 @@ static void cotaRegistrar(int perfil, int dia, const char *id) {
     if (!cotas[i].usado && slot < 0) slot = i;
   }
   if (slot < 0) slot = FD_PERFIS_MAX - 1;
+  // A mesma dica reposta no mesmo dia da cota guarda a data da primeira vez.
+  if (!(cotas[slot].usado && cotas[slot].perfil == perfil && cotas[slot].dia == dia && cotas[slot].local && id && !strcmp(cotas[slot].id, id)))
+    cotas[slot].local = loc;
   cotas[slot].usado = 1;
   cotas[slot].perfil = perfil;
   cotas[slot].dia = dia;
-  cotas[slot].local = loc;
   snprintf(cotas[slot].id, sizeof cotas[slot].id, "%s", id ? id : "");
   memcpy(snap, cotas, sizeof snap);
   pthread_mutex_unlock(&travaDica);

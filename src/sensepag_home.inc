@@ -28,7 +28,8 @@ static void desLer(int pf) {
   char a[48], *s, *l; int v = 0;
   if (Des.pf == pf) return;
   memset(&Des, 0, sizeof Des); Des.pf = pf; desArq(a, sizeof a, pf); if (!(s = dados_ler(a))) return;
-  if (sscanf(s, "%d %lld %d %d %d", &v, &Des.quando, &Des.tipo, &Des.temHero, &Des.local) == 5 && v == 1) {
+  Des.local = 1;
+  if (sscanf(s, "%d %lld %d %d %d", &v, &Des.quando, &Des.tipo, &Des.temHero, &Des.local) >= 4 && v == 1) {
     for (l = strchr(s, '\n'); l; l = strchr(l + 1, '\n')) {
       char c = l[1], *f = NULL, *fim; char t[FIL_CHAVE]; if (!c || l[2] != ' ') { if (!c) break; continue; }
       fim = strchr(l + 3, '\n'); snprintf(t, sizeof t, "%.*s", fim ? (int)(fim - l - 3) : (int)strlen(l + 3), l + 3);
