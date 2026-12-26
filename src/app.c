@@ -11227,7 +11227,7 @@ void app_atualizar(float dt, Uint32 agora) {
       abrirTelaFilha(TELA_SOCIAL);
       socialDoPerfil = 1;
     }
-    if (tela == TELA_SOCIAL && amigoperfil_pediu_juntos(pid, sizeof pid)) {
+    if ((tela == TELA_SOCIAL && amigoperfil_pediu_juntos(pid, sizeof pid)) || spainel_pediu_juntos(pid, sizeof pid)) {
       int jt = 0, je = 0;
       int idxCat = acharTituloAmigo(pid, 0, &jt, &je);
       ponteiro_ocultar();
@@ -11293,6 +11293,7 @@ void app_atualizar(float dt, Uint32 agora) {
     if (spainel_aberto()) spainel_fechar();
     trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
   }
+  { int sv; if (spainel_pediu_salvar(&sv)) salvarAlternarIndice(sv); }
   if (spainel_pediu_simkl()) {
     if (spainel_aberto()) spainel_fechar();
     ajustes_abrir_no_simkl();

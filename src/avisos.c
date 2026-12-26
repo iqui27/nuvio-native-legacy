@@ -1,4 +1,4 @@
-#include "focolinha.h"
+#include "dockpapel.h"
 #include "arranque.h"
 #include "avisos.h"
 #include "queda.h"
@@ -1598,12 +1598,10 @@ static int dockEstilo, dockCol, dockConf;
 static const float *dockFocos;
 static int dockFocosN;
 static float dockColT, dockMenuT;
-static char dockDispensado[200];   // D5-06: "Aviso de Andor dispensado."
 void avisos_lista_estilo_dock(int on, int colX) { dockEstilo = on; dockCol = colX; }
 void avisos_lista_animar(const float *focos, int nf, float col, float menu) {
   dockFocos = focos; dockFocosN = nf; dockColT = col; dockMenuT = menu;
 }
-void avisos_lista_esquecer_dispensado(void) { dockDispensado[0] = 0; }
 // D5-07: confirmacao de "Dispensar todos" no lugar da pilula (0 = fechada,
 // 1 = foco em Cancelar, 2 = foco em Dispensar todos).
 void avisos_lista_confirmar(int estado) { dockConf = estado; }
@@ -1613,6 +1611,12 @@ void avisos_lista_confirmar(int estado) { dockConf = estado; }
 static int dockCartao(const Aviso *av) {
   return av->tipo == AV_CRASH || (av->texto[0] && txt_largura(txt_papel_vod(20, 500), av->texto) > 540);
 }
+// DISPENSAR COM VOLTA (D5-09/D5-10): o aviso fica na lista por 5 s com "Desfazer" e so
+// entao e dispensado de verdade (avisos_dispensar). `pendSai` 0..1 e a linha saindo.
+#define AVD_VOLTA_MS 5000.0f
+static char  pendId[72];
+static float pendMs, pendSai;
+static int pendente(int i) { return pendId[0] && i >= 0 && i < n && !strcmp(itens[i].id, pendId); }
 static float focoDock(int i, int focado) {
   return dockConf ? 0.0f : dockFocos && i < dockFocosN ? anim_clamp(dockFocos[i], 0.0f, 1.0f) : (float)focado;
 }
@@ -1624,13 +1628,14 @@ static float alturaCartaoDock(const Aviso *av) {
 static float alturaDockF(int i, int focado) {
   const Aviso *av = &itens[i];
   float pop = focado ? AVD_POP * dockMenuT : 0.0f, f = focoDock(i, focado);
+  if (pendente(i)) return (AVD_LINHA + AVD_VAO) * (1.0f - anim_suave(anim_clamp((pendSai - 0.35f) / 0.65f, 0, 1)));
   if (f <= 0.002f) return AVD_LINHA + AVD_VAO + pop;
-  float cheia = dockCartao(av) ? alturaCartaoDock(av) : focado && dockCol ? 76.0f : AVD_LINHA;
+  float cheia = dockCartao(av) ? alturaCartaoDock(av) : AVD_LINHA;
   return anim_mistura(AVD_LINHA, cheia, f) + AVD_VAO + pop;
 }
 static float alturaDockFim(void) {
   if (dockConf) return 198.0f;
-  return (n == 1 ? 62.0f : 72.0f) + (dockDispensado[0] ? 49.0f : 0.0f);
+  return (n == 1 ? 62.0f : 72.0f);
 }
 // "DISPENSAR TODOS": a ultima linha da lista, so quando ha o que dispensar.
 #define AVL_TODOS_H 84.0f
@@ -1688,19 +1693,21 @@ static float dkT(int corpo, int peso, const char *s, unsigned cor, float x, floa
   TxtEstilo e = txt_papel_vod(corpo, peso);
   TxtLinha t;
   if (!s || !s[0]) return 0.0f;
+  if (dkPapel > 0.5f) cor = dp_tinta(cor);
   t = maxW > 0.0f ? txt_linha_corta_bruta(e, s, GFX_TOK_BYTES(cor), 255, maxW) : txt_linha_bruta(e, s, GFX_TOK_BYTES(cor), 255);
   txt_desenhar_alpha(t, x, y - 1.0f, GFX_TOK_A(cor) * a);
   return (float)t.w;
 }
-static void dkF(GfxRect r, float raio, unsigned cor, float a) { gfx_cor(r, raio / r.h, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a); }
+static void dkF(GfxRect r, float raio, unsigned cor, float a) { if (dkPapel > 0.5f) cor = dp_fundo(cor); gfx_cor(r, raio / r.h, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a); }
 static void dkI(const char *ic, float x, float y, float tam, unsigned cor, float a) {
+  if (dkPapel > 0.5f) cor = dp_tinta(cor);
   gfx_icone((GfxRect){ x, y, tam, tam }, ic, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
 }
 // As cores que as pranchas D1-12 e D5-07 escrevem em hex, sem variavel no guia.
 #define AVD_COR(r, g, b) (((unsigned)(r) << 24) | ((unsigned)(g) << 16) | ((unsigned)(b) << 8) | 255u)
 #define AVD_TINTA   AVD_COR(0x10, 0x18, 0x28)
 #define AVD_CARTAO  AVD_COR(0x28, 0x28, 0x2B)
-#define AVD_ALERTA  AVD_COR(0xFF, 0xD0, 0x9C)
+#define AVD_ALERTA  NV_C_SENSE_ATENCAO
 #define AVD_ALERTA_F AVD_COR(0x42, 0x36, 0x2D)
 static void dkSombra(GfxRect r, float raio, float v) {
   unsigned al = (unsigned)(56.0f * anim_clamp(v, 0.0f, 1.0f) + 0.5f);
@@ -1729,8 +1736,10 @@ static void dkDiscoAviso(const Aviso *av, float x, float y, float a) {
   else if (av->tipo == AV_PEDIDO) { RecPessoa p; if (recomenda_pedido(0, &p)) snprintf(url, sizeof url, "%s", p.avatar); }
   if (url[0]) t = tex_obter_larg(url, 42.0f);
   if (t) {
-    dkF((GfxRect){ x, y, 48.0f, 48.0f }, 24.0f, NV_C_SOLID_ROW_FOCUS, a);
-    gfx_arte_cover((GfxRect){ x + 3.0f, y + 3.0f, 42.0f, 42.0f }, t, tex_aspecto(url), 21.0f, 0, a);
+    float asp = tex_aspecto(url);
+    // O rosto do Nuvio (quadrado, recortado) vai solto; foto continua no circulo.
+    if (asp > 0.98f && asp < 1.02f) gfx_rect((GfxRect){ x + 1.0f, y + 1.0f, 46.0f, 46.0f }, t, GFX_ARTE, 0, 0, 0, 0.5f, 1, 1, 1, a);
+    else gfx_arte_cover((GfxRect){ x, y, 48.0f, 48.0f }, t, asp, 24.0f, 0, a);
     return;
   }
   dkF((GfxRect){ x, y, 48.0f, 48.0f }, 24.0f, NV_C_GLASS_CHIP, a);
@@ -1743,19 +1752,28 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
   if (n == 0) { dkT(21, 400, i18n("Nada por enquanto."), NV_C_GLASS_FG_66, x, y, w, a); return; }
   for (i = 0; i < n; i++) {
     const Aviso *av = &itens[i];
-    int f = i == focoLinha && !dockConf, cartao = focoDock(i, f) > 0.002f && dockCartao(av);
-    float passo = alturaDockF(i, f), h = passo - AVD_VAO - (f ? AVD_POP * dockMenuT : 0.0f), a = aLista;
+    int pend = pendente(i), f = i == focoLinha && !dockConf, cartao = !pend && focoDock(i, f) > 0.002f && dockCartao(av);
+    float passo = alturaDockF(i, f), h = (pend ? AVD_LINHA + AVD_VAO : passo) - AVD_VAO - (f ? AVD_POP * dockMenuT : 0.0f), a = aLista;
     float v = focoDock(i, f), raio = cartao ? anim_mistura((float)NV_R_TILE, 18.0f, v) : (float)NV_R_TILE;
     float cx = f ? dockColT : 0.0f, vl;
     GfxRect row = { x, y, w, h };
+    GfxTransforma tr = gfx_transforma_ler();
+    dkPapel = 0.0f;
+    if (!ajustes_animacoes_reduzidas()) {
+      float viz = dockConf ? 0.0f : 3.0f * ((i > 0 ? focoDock(i - 1, i - 1 == focoLinha) : 0.0f) - (i + 1 < n ? focoDock(i + 1, i + 1 == focoLinha) : 0.0f));
+      gfx_transformar_sobre(0, 0, 1.0f, pend ? 150.0f * pendSai * pendSai : 0.0f, viz - 3.0f * v);
+    }
+    if (pend) a *= anim_clamp(1.0f - 1.5f * pendSai, 0, 1);
     if (y > clipY1 + 200.0f && clipY1 > 0.0f) break;
     if (dockMenuT > 0.5f && f) v = 1.0f;
     vl = v * (1.0f - cx);
     if (focar) ponteiro_alvo_faixa(x, y, w, h, clipY0, clipY1, focar, NULL, i, 0);
+    if (v * cx > 0.004f) gfx_cor(row, raio / h, 1, 1, 1, 0.13f * v * cx * a);
     if (vl > 0.004f) {
       dkSombra(row, raio, vl * a);
-      focolinha_pintar(row, raio, vl * a);
+      foco_papel(row, raio, vl * a);
       if (ajustes_vidro_contorno()) gfx_anel(row, raio / h, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), vl * a);
+      if (ajustes_foco_branco()) dkPapel = vl;
     }
     // O cartao acende enquanto a linha simples apaga, os dois presos a altura
     // que cresce: nada atravessa a linha de baixo.
@@ -1775,7 +1793,8 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
       } else dkDiscoAviso(av, x + 20.0f, y + 20.0f, a);
       dkT(26, 700, av->titulo, NV_C_GLASS_FG, x + 82.0f, y + 20.0f, w - 164.0f, a);
       if (av->texto[0])
-        ty += txt_bloco_corta_bruto(txt_papel_vod(21, 400), av->texto, GFX_TOK_BYTES(NV_C_GLASS_FG_88), x + 82.0f, ty - 1.0f, 606.0f, 25.0f, GFX_TOK_A(NV_C_GLASS_FG_88) * a, 2);
+        { unsigned cor = dkPapel > 0.5f ? dp_tinta(NV_C_GLASS_FG_88) : NV_C_GLASS_FG_88;
+          ty += txt_bloco_corta_bruto(txt_papel_vod(21, 400), av->texto, GFX_TOK_BYTES(cor), x + 82.0f, ty - 1.0f, 606.0f, 25.0f, GFX_TOK_A(cor) * a, 2); }
       ty = y + h - 44.0f;
       switch (av->tipo) {
         case AV_REC:    acao = i18n("OK abre Salvos"); break;
@@ -1790,28 +1809,19 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
                   ax += dkT(20, 500, "\xc2\xb7  ", NV_C_GLASS_FG_88, ax, ty, 0.0f, a); }
       dkT(20, 500, i18n("Segure OK para dispensar"), NV_C_GLASS_FG_88, ax, ty, x + w - 20.0f - ax, a);
       if (cx > 0.01f) {   /* Direita tambem chega em Dispensar no cartao aberto */
-        const char *d = i18n("Dispensar");
-        float pw = 78.0f + (float)txt_largura(txt_papel_vod(21, 600), d);
-        dkPilula((GfxRect){ x + w - 14.0f - pw, y + 14.0f, pw, 56.0f }, "aj_x", d, 1.0f, a * cx);
+        dp_acao(x + w - 14.0f, y + 44.0f, "aj_x", i18n("Dispensar"), cx, 0.0f, 0.0f, a * anim_clamp(cx * 2.0f, 0, 1));
       }
     }
     if (vs > 0.002f) {
-      float a = aLinha * vs, dy = (h - 48.0f) * 0.5f, larg = 540.0f - 131.0f * cx;
-      dkDiscoAviso(av, x + 14.0f, y + (cx > 0.5f ? dy : 13.0f), a);
-      dkT(21, 600, av->titulo, NV_C_TEXT_PRIMARY, x + 78.0f, y + 10.0f + 2.0f * cx, larg, a);
-      dkT(20, 500, av->texto, NV_C_GLASS_FG_66, x + 78.0f, y + 39.0f + 2.0f * cx, larg, a * (1.0f + 0.33f * vl));   // 66 % vira 88 % na linha acesa
-      if (cx < 0.99f) {
-        GfxRect xb = { x + w - 62.0f, y + 13.0f, 48.0f, 48.0f };
-        dkF(xb, 24.0f, NV_C_GLASS_CHIP, a * (1.0f - cx));
-        dkI("aj_x", xb.x + 14.0f, xb.y + 14.0f, 20.0f, NV_C_TEXT_PRIMARY, a * (1.0f - cx));
-      }
-      if (cx > 0.01f) {
-        const char *d = i18n("Dispensar");
-        float pw = 78.0f + (float)txt_largura(txt_papel_vod(21, 600), d);
-        dkPilula((GfxRect){ x + w - 14.0f - pw + (1.0f - cx) * 24.0f, y + 10.0f, pw, 56.0f }, "aj_x", d, 1.0f, a * cx);
-      }
+      float a = aLinha * vs, dy = (h - 48.0f) * 0.5f, larg = 540.0f - 131.0f * anim_clamp(cx, 0, 1);
+      dkDiscoAviso(av, x + 14.0f, y + dy, a);
+      dkT(21, 600, pend ? i18n("Aviso dispensado") : av->titulo, NV_C_TEXT_PRIMARY, x + 78.0f, y + 10.0f, larg, a);
+      dkT(20, 500, pend ? i18n("Saindo da lista") : av->texto, NV_C_GLASS_FG_66, x + 78.0f, y + 39.0f, larg, a);
+      dp_acao(x + w - 14.0f, y + h * 0.5f, pend ? "aj_undo-2" : "aj_x", i18n(pend ? "Desfazer" : "Dispensar"), cx,
+              pend && pendMs > 0.0f ? pendMs / AVD_VOLTA_MS : 0.0f, 0.0f, a);
     }
     if (preso) gfx_recorte_voltar(fora);
+    gfx_transforma_por(tr); dkPapel = 0.0f;
     y += passo;
   }
   if (dockConf) {   // D5-07 (iPrQm)
@@ -1849,7 +1859,7 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
       r.w = dkPilula(r, "aj_check-check", rot, v, a);
     }
     if (focar) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, clipY0, clipY1, focar, NULL, n, 0);
-    if (dockDispensado[0]) dkT(21, 400, dockDispensado, NV_C_GLASS_FG_66, x, r.y + r.h + 24.0f, w, a); }
+  }
 }
 void avisos_lista_desenhar_ptr(float x, float y0, float w, float a, int focoLinha,
                                void (*focar)(int, int), float clipY0, float clipY1) {
@@ -2071,21 +2081,52 @@ void avisos_dispensar_todos(void) {
   ilha_retirar(AV_ILHA_CHAVE);
 }
 
+static void pendFechar(void) {   // dispensa de verdade o que esperava
+  char id[72];
+  snprintf(id, sizeof id, "%s", pendId);
+  pendId[0] = 0; pendMs = pendSai = 0.0f;
+  if (id[0]) avisos_dispensar(id);
+}
 int avisos_lista_dispensar(int linha) {
   char id[72] = "";
   pthread_mutex_lock(&trava);
-  if (linha >= 0 && linha < n) {
-    const Aviso *av = &itens[linha];
-    const AgItem *ag = av->tipo == AV_AGENDA && av->alvo[0] ? agenda_registro(av->alvo) : NULL;
-    snprintf(id, sizeof id, "%s", av->id);
-    if (ag && ag->titulo[0]) {
-      snprintf(dockDispensado, sizeof dockDispensado, i18n("Aviso de %s dispensado."), ag->titulo);
-    } else snprintf(dockDispensado, sizeof dockDispensado, "%s", i18n("Aviso dispensado."));
-  }
+  if (linha >= 0 && linha < n) snprintf(id, sizeof id, "%s", itens[linha].id);
   pthread_mutex_unlock(&trava);
   if (!id[0]) return 0;
   avisos_dispensar(id);
   return 1;
+}
+int avisos_lista_dispensar_com_volta(int linha) {
+  char id[72] = "";
+  pthread_mutex_lock(&trava);
+  if (linha >= 0 && linha < n) snprintf(id, sizeof id, "%s", itens[linha].id);
+  pthread_mutex_unlock(&trava);
+  if (!id[0]) return 0;
+  if (pendId[0] && strcmp(pendId, id)) pendFechar();   // um de cada vez: o anterior sai agora
+  snprintf(pendId, sizeof pendId, "%s", id);
+  pendMs = AVD_VOLTA_MS; pendSai = 0.0f;
+  return 1;
+}
+int avisos_lista_pendente(void) {
+  int i, k = -1;
+  pthread_mutex_lock(&trava);
+  if (pendMs > 0.0f) for (i = 0; i < n; i++) if (pendente(i)) k = i;
+  pthread_mutex_unlock(&trava);
+  return k;
+}
+void avisos_lista_desfazer(void) { pendId[0] = 0; pendMs = pendSai = 0.0f; }
+int avisos_lista_passo(float dt, int visivel) {
+  int i, k = -1;
+  if (!pendId[0]) return -1;
+  if (!visivel) { pendFechar(); return -1; }
+  if (pendMs > 0.0f) { pendMs -= dt * 1000.0f; if (pendMs > 0.0f) return -1; pendMs = 0.0f; }
+  pendSai = ajustes_animacoes_reduzidas() ? 1.0f : pendSai + dt / 0.34f;
+  if (pendSai < 1.0f) return -1;
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < n; i++) if (pendente(i)) k = i;
+  pthread_mutex_unlock(&trava);
+  pendFechar();
+  return k;
 }
 
 int avisos_lista_item(int linha, char *id, size_t tamId, char *titulo, size_t tamTit,

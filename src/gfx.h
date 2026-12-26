@@ -459,6 +459,13 @@ void gfx_cascata(float amp, float t, float atraso, float dur);
 // e os retangulos das funcoes nao sao os da tela: quem registra alvos de
 // ponteiro/toque espera ele voltar 0.
 int  gfx_transformado(void);
+// COMPOR com a transformacao ativa (gfx_transformar nao aninha): escala `s` em
+// torno de (cx, cy) e desloca (dx, dy) DENTRO da que ja vale. Quem chama le a
+// de antes com gfx_transforma_ler e a devolve com gfx_transforma_por.
+typedef struct { int on; float ox, oy, s, dx, dy; } GfxTransforma;
+GfxTransforma gfx_transforma_ler(void);
+void gfx_transforma_por(GfxTransforma t);
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy);
 // GIRO DE GRUPO: todo retangulo desenhado ate gfx_sem_girar sai girado `rad`
 // radianos em torno de (cx, cy), em coordenadas de layout. Existe para a parede
 // inclinada da escolha de perfil e o feixe do projetor (perfilsel.c). O recorte
@@ -1078,8 +1085,16 @@ void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
 // de 300 px; p1 = largura em px logicos; a dobra fica nos 760 px da direita).
 // `still` 1 = parado (reduzido). Relogio comum: gfx_sense_relogio. 0 = sem
 // shader (use fundo solido e luz estatica).
-enum { GFX_SM_SEDA, GFX_SM_FLUIDO, GFX_SM_RIM, GFX_SM_ILHA, GFX_SM_VEU, GFX_SM_PAINEL };
+enum { GFX_SM_SEDA, GFX_SM_FLUIDO, GFX_SM_RIM, GFX_SM_ILHA, GFX_SM_VEU, GFX_SM_PAINEL, GFX_SM_PANO };
 int   gfx_sense_material(GfxRect r, float raioPx, int mat, float still, float p1, float p2, float a);
+// A SEDA do Sense (Fluxo 04, 26/12): uma dobra azul que nasce do icone na faixa. `entra` 0..1
+// abre a cor, `ativo` 0..1 cresce ao ouvir e pensar, `fio` e a linha clara (0 quando cruza
+// texto) e `fundo` o azul por baixo (0,62 sobre vidro).
+// `alt`: onde a luz ja se apagou (a base do painel, 640 no maximo).
+typedef struct { float larg, alt, fase, entra, ativo, fundo, fio; } GfxPano;
+typedef struct { GfxMini m; GfxPano p; int tem; unsigned ctx; } GfxPanoCache;
+int   gfx_sense_pano(GfxRect r, float raioPx, const GfxPano *p, float a);
+void  gfx_sense_pano_assado(GfxPanoCache *c, GfxRect r, float raioPx, const GfxPano *p, float a);
 float gfx_sense_relogio(void);
 // A LUZ DA ILHA (senseluz.h, prancha MTIq8): um fio na base cujo desenho sai das
 // medidas do estado. `a` base, altura, abertura, brilho; `b` centro, alcance,

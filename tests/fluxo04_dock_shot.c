@@ -657,7 +657,7 @@ static void cenas(int argc, char **argv) {
     tecla(SDLK_RETURN); assert(aba == SP_ABA_SALVOS && listaNovaCat && sorg_grupo() == SORG_GRUPO_CATEGORIA && !strcmp(linhas[foco].id, TIT[0].id)); foto("DyGMm");
     trocarAba(SP_ABA_SENSE); assert(!listaNovaCat && sorg_grupo() == SORG_GRUPO_NENHUM); }
   CENA("D2wZd") { padrao(); c17(SENSE_EST_PRONTO, respVarios()); senseRespMudar(RESP_LISTA_FALHA); foto("D2wZd"); senseRespMudar(RESP_LISTA_DESFEITA); foto("x-lista-desfeita"); }
-  CENA("xC9fh") { padrao(); c17(SENSE_EST_ERRO, respSint("prazo_servidor", SENSE_B_TEXTO, 0)); assert(respEst == RESP_ERRO); foto("xC9fh"); }
+  CENA("xC9fh") { padrao(); nCat = 0; c17(SENSE_EST_ERRO, respSint("prazo_servidor", SENSE_B_TEXTO, 0)); assert(respEst == RESP_ERRO); foto("xC9fh"); }
   CENA("lSR68") { padrao(); c17(SENSE_EST_PRONTO, respVazia()); assert(respEst == RESP_VAZIO); foto("lSR68"); }
   CENA("ejLNw") { padrao(); c15(); senseFrase[0] = 0; snprintf(senseCartas[0].arte, sizeof senseCartas[0].arte, "%s", arte("avatar-serie.jpg")); snprintf(senseCartas[0].sinopse, sizeof senseCartas[0].sinopse, "Aang precisa dominar os quatro elementos para restaurar o equilíbrio entre as nações."); spainel_sense_voltou_perguntas(respSint("escolha_guiada", SENSE_B_TITULOS, 1)); assert(respEst == RESP_RETORNO); respCarta = senseCartas[0]; foto("ejLNw"); teclas(SDLK_DOWN, 2); foto("x-ejLNw-assistir"); }
   // Grade, paisagem, categorias
@@ -724,6 +724,41 @@ static void cenas(int argc, char **argv) {
   CENA("WTHCY") { padrao(); C.ag = 0; abrir(SP_ABA_AGENDA, 0); foto("WTHCY"); }
   CENA("pUOy5") { padrao(); C.ag = 0; C.agCarrega = 1; abrir(SP_ABA_AGENDA, SP_FOCO_ABAS); foto("x-pUOy5-agenda"); padrao(); nCat = 0; C.svCarrega = 1; abrir(SP_ABA_SALVOS, SP_FOCO_ABAS); focoTitulo = 0; faixaExpandida = 1; foto("pUOy5"); }
   CENA("VGgyD") { padrao(); C.ag = 0; C.offline = 1; abrir(SP_ABA_AGENDA, 0); foto("VGgyD"); }
+  // Movimento Nuvio (26/12): as acoes na propria linha, o Desfazer e Achar em Salvos.
+  CENA("tKqKh") { padrao(); d9(); abrir(SP_ABA_SALVOS, 0); teclas(SDLK_UP, 1); assert(foco == SP_FOCO_BARRA && barraFoco == SPB_ORDEM); tecla(SDLK_LEFT); assert(barraFoco == SPB_ACHAR); foto("x-lupa");
+    tecla(SDLK_RETURN); assert(acharOn && tecladoPara == TK_ACHAR); foto("x-achar-teclado"); teclado_fechar_imediato(); tecladoPara = TK_NADA; acharFiltrar("a"); foco = SP_FOCO_BARRA; barraFoco = ACH_CAMPO;
+    assert(nLinhas > 0 && nLinhas < nSalvosTodos); foto("tKqKh"); acharFiltrar("zzz"); assert(filtroVazio()); foto("x-achar-nada"); acharFiltrar("CHEGADA"); assert(nLinhas == 1);
+    tecla(SDLK_DOWN); assert(foco == 0); tecla(SDLK_ESCAPE); assert(!acharOn && nLinhas == nSalvosTodos && spainel_aberto()); }
+  CENA("Y8JRL") { padrao(); d9(); sorg_definir_grupo(SORG_GRUPO_PROGRESSO); abrir(SP_ABA_SALVOS, 0); okDesde = SDL_GetTicks() - 480; umQuadro(); fotoJa("Y8JRL"); okDesde = 0; }
+  CENA("hIbWn") { padrao(); agCena(1); abrir(SP_ABA_AGENDA, 0); tecla(SDLK_RIGHT); assert(acaoCol == 1 && foco == 0); foto("hIbWn"); tecla(SDLK_LEFT); assert(!acaoCol && aba == SP_ABA_AGENDA); foto("x-hIbWn-linha"); }
+  CENA("FxAWV") { padrao(); avisos_shot_semear(2); abrir(SP_ABA_AVISOS, 0); int n0 = avisos_lista_n(); foto("x-avisos-linha"); tecla(SDLK_RIGHT); foto("FxAWV"); tecla(SDLK_RETURN); assert(avisos_lista_n() == n0 && avisos_lista_pendente() == 0); foto("nJsAc");
+    tecla(SDLK_RETURN); assert(avisos_lista_pendente() == -1 && avisos_lista_n() == n0); tecla(SDLK_RETURN); assert(avisos_lista_pendente() == 0);
+    for (int q = 0; q < 400 && avisos_lista_n() == n0; q++) umQuadro(); assert(avisos_lista_n() == n0 - 1 && foco == 0); foto("x-avisos-saiu"); }
+  CENA("t4jYi1") { padrao(); C.recs = 0; abrir(SP_ABA_SOCIAL, 0); for (int i = 0; i < nSocial; i++) if (social[i].tipo == SPS_AMIGO) { foco = i; break; } assentar(30); foto("x-amigo-linha"); tecla(SDLK_RIGHT); assert(acaoCol == 1); foto("t4jYi1");
+    { char id[96]; tecla(SDLK_RETURN); assert(spainel_pediu_juntos(id, sizeof id) && id[0] && !spainel_aberto()); } }
+  // Sense: pedidos recentes, a espera longa, a resposta com os Salvos e a recusa com volta.
+  CENA("vsgEI") { padrao(); c11(); { long long t = (long long)HORA; sensememo_esquecer(); sensememo_pedido(perfis_ativo(), "O que a Ana quer ver", t - 13 * 86400); sensememo_pedido(perfis_ativo(), "Parecido com A Chegada", t - 5 * 86400); sensememo_pedido(perfis_ativo(), "Algo curto para hoje", t - 86400); }
+    foco = 0; assentar(20); foto("x-recentes-campo"); tecla(SDLK_RIGHT); assert(senseCampoCol == 1); foto("x-recentes-botao"); tecla(SDLK_RETURN); assert(senseRecModo() && foco == 1); tecla(SDLK_DOWN); foto("vsgEI");
+    tecla(SDLK_ESCAPE); assert(!senseRec && foco == 0 && spainel_aberto()); }
+  CENA("H5xfhG") { padrao(); c17(SENSE_EST_PENSANDO, NULL); respT = SDL_GetTicks() - 3300; foto("H5xfhG"); }
+  CENA("DcvpF") { padrao(); snprintf(CAT[0].meta, sizeof CAT[0].meta, "2016 \xc2\xb7 116 min"); snprintf(CAT[2].meta, sizeof CAT[2].meta, "2023 \xc2\xb7 106 min"); snprintf(CAT[5].meta, sizeof CAT[5].meta, "2022 \xc2\xb7 130 min"); for (int i = 0; i < N_TIT; i++) { CAT[i].naLista = i == 0 || i == 2 || i == 5; CAT[i].progresso = 0; }
+    c17(SENSE_EST_ERRO, respSint("prazo_servidor", SENSE_B_TEXTO, 0)); assert(respEst == RESP_ERRO && respSalvosN == 3); foto("DcvpF"); tecla(SDLK_RIGHT); tecla(SDLK_DOWN); assert(respCol == 3); foto("x-DcvpF-tentar"); tecla(SDLK_UP); assert(respCol == 0 && foco == 2);
+    tecla(SDLK_RETURN); { const char *q = spainel_pediu_abrir(); assert(q && q[0]); } }
+  CENA("gyecf") { padrao(); c11(); snprintf(senseCartas[0].imdb, sizeof senseCartas[0].imdb, "tt10954984"); snprintf(senseCartas[0].titulo, sizeof senseCartas[0].titulo, "Não! Não Olhe!"); snprintf(senseCartas[0].genero, sizeof senseCartas[0].genero, "Terror"); foco = senseRowCont();
+    teclas(SDLK_RIGHT, 3); assert(senseContCol == 3); foto("x-outra"); tecla(SDLK_RETURN); assert(senseRecusa && senseContCol == 1); foto("gyecf"); tecla(SDLK_ESCAPE); assert(!senseRecusa && senseContCol == 3 && spainel_aberto()); tecla(SDLK_RETURN);
+    { SenseCarta era = senseCartas[0]; tecla(SDLK_RETURN); assert(sensememo_recusado(perfis_ativo(), era.imdb, "", (long long)HORA) && !senseRecusa); if (senseCartasN < 1) { senseNotaMs = 9000; senseFmt = SFMT_DESTAQUE; senseCartasN = 1; senseCartas[0] = carta("Vidas Passadas", "2023 \xc2\xb7 1 h 46 min \xc2\xb7 Romance", "Dois amigos de infância se reencontram.", "past-lives-hero.jpg", NULL, "", 106, 0, 0); foco = senseRowCont(); }
+      assert(senseNotaVale()); foto("rAEyB"); tecla(SDLK_UP); assert(foco == senseRowNota()); foto("x-nota-foco"); tecla(SDLK_RETURN); assert(!senseNotaVale() && !strcmp(senseCartas[0].imdb, era.imdb) && !sensememo_recusado(perfis_ativo(), era.imdb, "Terror", (long long)HORA)); } }
+  // O fio do "Por que este?": dois titulos vistos e quem liga; um so; e sem prova nenhuma.
+  CENA("LiwgR") { padrao(); c11(); snprintf(senseCartas[0].poster, sizeof senseCartas[0].poster, "%s", arte("arrival-poster.jpg")); foco = senseRowCont(); senseContCol = 1; assentar(20);
+    tecla(SDLK_RETURN); assert(senseWhy && !senseFioModo()); foto("x-porque-simples"); tecla(SDLK_ESCAPE); assert(!senseWhy && senseContCol == 1);
+    memset(&senseFio, 0, sizeof senseFio); senseFio.nEv = 2; senseFio.liga = FFIO_PESSOA; snprintf(senseFio.quem, sizeof senseFio.quem, "Denis Villeneuve"); if (getenv("FOTO")) snprintf(senseFio.foto, sizeof senseFio.foto, "%s", getenv("FOTO"));
+    snprintf(senseFio.ev[0].titulo, 160, "Duna: Parte 2"); snprintf(senseFio.ev[0].poster, 512, "%s", arte("dune-part-two-poster.jpg")); senseFio.ev[0].nota10 = 10;
+    snprintf(senseFio.ev[1].titulo, 160, "Blade Runner 2049"); snprintf(senseFio.ev[1].poster, 512, "%s", arte("blade-poster.jpg")); senseFio.ev[1].nota10 = 9;
+    senseWhy = 1; senseContCol = 0; senseWhyT = SDL_GetTicks(); assert(senseFioModo()); umQuadro(); while (SDL_GetTicks() - senseWhyT < 520) umQuadro(); fotoJa("x-fio-meio");
+    while (SDL_GetTicks() - senseWhyT < 2300) umQuadro(); foto("LiwgR"); tecla(SDLK_DOWN); assert(foco == senseRowCont()); tecla(SDLK_RIGHT); assert(senseContCol == 1); foto("x-fio-voltar");
+    senseFio.nEv = 1; senseFio.ev[0] = senseFio.ev[1]; senseFio.ev[0].nota10 = 0; senseFio.ev[0].terminou = 1; senseFio.liga = FFIO_GENERO; senseFio.foto[0] = 0; snprintf(senseFio.quem, sizeof senseFio.quem, "Ficção científica"); foto("x-fio-um");
+    tecla(SDLK_RETURN); assert(!senseWhy && spainel_aberto() && foco == senseRowCont()); foto("x-fio-fechou"); }
+  CENA("mov-foco") { padrao(); d9(); abrir(SP_ABA_SALVOS, 0); assentar(40); { SDL_Event e = { .type = SDL_KEYDOWN }; e.key.keysym.sym = SDLK_DOWN; spainel_evento(&e); } tira("mov-foco"); }
   // Movimento: troca de aba, agenda completa, entrada do painel e o reduzido.
   CENA("mov") {
     padrao(); d1(); abrir(SP_ABA_SALVOS, 0); assentar(60);

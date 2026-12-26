@@ -32,6 +32,7 @@
 #include "sensemix.h"
 #include "sensepolitica.h"
 #include "senseluz.h"
+#include "movimento.h"
 #include <math.h>
 #include <time.h>
 #include <stdio.h>
@@ -122,8 +123,32 @@ static void focar(void);
 static int reduzido(void) { return ajustes_animacoes_reduzidas(); }
 
 enum { PF_BARRA = 0, PF_ABA = 10, PF_TIPO = 20, PF_ACAO = 30, PF_CLIMA = 60, PF_CAPA = 100 };
-static float pf(int item, int on) { static char dono; return foco_vivo(&dono, item, on); }
-
+// O FOCO DO EXPLORAR, na mola das outras telas (motion_nuvio.h): entra com repique curto e sai
+// sem ele. `pf` e 0..1, para cor; `pfCresce` deixa passar do ponto, so para o tamanho.
+#define PF_MOLAS 1024
+static float pfX[PF_MOLAS], pfV[PF_MOLAS]; static unsigned pfQ[PF_MOLAS];
+static float pfCresce(int item) { return pfX[item & (PF_MOLAS - 1)]; }
+static float pf(int item, int on) {
+  int k = item & (PF_MOLAS - 1);
+  unsigned q = anim_quadro_id + 1u;   // 0 = nunca desenhado
+  if (!pfQ[k] || q - pfQ[k] > 12u || anim_dt_quadro <= 0.0f || reduzido()) { pfX[k] = (float)on; pfV[k] = 0.0f; }   /* a lista acabou de chegar: nasce assentada */
+  else if (pfQ[k] != q) pfX[k] = mov_mola_assenta(&pfV[k], pfX[k], (float)on, anim_dt_quadro, 22.0f, on ? 0.72f : 1.0f);
+  pfQ[k] = q;
+  return anim_clamp(pfX[k], 0, 1);
+}
+// Quanto alguma capa ou clima do quadro tem o foco: as vizinhas escurecem com um veu na
+// propria imagem (transparencia deixava o cenario vazar por elas).
+static float capaSoma, capaSomaQ;
+static void veuVizinha(GfxRect r, float raioPx, float f, float a) {
+  float k = (1.0f - f) * capaSoma;
+  if (f > capaSomaQ) capaSomaQ = f;
+  if (k > 0.004f) gfx_cor(r, raioPx / fminf(r.w, r.h), GFX_TOK_RGB(NV_C_DOCK_VEU), 0.40f * k * a);
+}
+static GfxRect cresce(GfxRect r, float e) {
+  if (reduzido()) return r;
+  e *= fminf(0.06f, 26.0f / fmaxf(r.w, r.h));
+  return (GfxRect){ r.x - r.w * e * 0.5f, r.y - r.h * e * 0.5f, r.w * (1.0f + e), r.h * (1.0f + e) };
+}
 // --- dados ------------------------------------------------------------------
 
 static int confere(const CatItem *c, const MapaObra *o) {
@@ -1094,6 +1119,20 @@ static void pontos(TxtEstilo e, char p[][64], int n, float x, float cy, unsigned
   }
 }
 
+// O branco do foco: degrade minimo, o mesmo da Dock.
+static void folha(GfxRect r, float raioPx, float a) {
+  static const float pos[2] = { 0.0f, 1.0f };
+  const unsigned c[2] = { corA(NV_C_DOCK_FOLHA_1, a), corA(NV_C_DOCK_FOLHA_2, a) };
+  gfx_degrade(r, raioPx, 0, 2, pos, c);
+}
+static void vidro(GfxRect r, float a) {
+  GfxRecorteAnt q;
+  if (a <= 0.004f) return;
+  cor(r, 0.5f, NV_C_DOCK_VIDRO, a);
+  q = gfx_recorte_dentro(r.x - 1.0f, r.y - 1.0f, r.w + 2.0f, r.h * 0.5f + 1.0f);
+  gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.13f * a);
+  gfx_recorte_voltar(q);
+}
 // Botao em pilula de 58; `pad` 24 na coluna, 26 na ficha. Chips de tipo: 48.
 static float botaoLarg(const char *ic, const char *rot, float f, float pad, TxtEstilo e0, TxtEstilo e1) {
   return pad * 2.0f + (ic ? 38.0f : 0.0f) + anim_mistura(larg(e0, rot), larg(e1, rot), f);
@@ -1103,12 +1142,12 @@ static GfxRect botao(float x, float y, float h, const char *ic, const char *rot,
   GfxRect r = { x, y, botaoLarg(ic, rot, f, pad, e0, e1), h };
   float cx = x + pad, cy = y + h * 0.5f;
   if (f < 0.995f) {
-    cor(r, 0.5f, corMix(NV_C_HOME21_C_FFFFFF16, NV_C_EO_GLASS_STROKE, aceso), a * (1.0f - f));
-    if (aceso > 0.01f) gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.22f * a * aceso * (1.0f - f));
+    vidro(r, a * (1.0f - f));
+    if (aceso > 0.01f) cor(r, 0.5f, NV_C_DOCK_ATIVO, a * aceso * (1.0f - f));
   }
   if (f > 0.005f) {
     gfx_sombra_caixa(r, h * 0.5f, 0, 10.0f, 28.0f, corMix(0u, NV_C_HOME21_C_00000066, f * a));
-    cor(r, 0.5f, NV_C_HOME21_C_F4F5F7FF, a * f);
+    folha(r, h * 0.5f, a * f);
   }
   if (ic) { icone(ic, cx, cy, 26.0f, corMix(NV_C_GLASS_FG, NV_C_HOME21_C_101828, f), a); cx += 38.0f; }
   if (f < 0.995f) linha(e0, rot, cx, cy, NV_C_GLASS_FG, a * (1.0f - f));
@@ -1138,17 +1177,17 @@ static void legenda(XpItem *it, char *dst, size_t cap) {
 }
 static void anelCapa(GfxRect r, float raioPx, float f, float a) {
   if (f <= 0.005f) return;
-  gfx_sombra_caixa(r, raioPx, 0, 10.0f, 36.0f, corMix(0u, NV_C_HOME21_C_00000077, f * a));
-  GfxRect n = { r.x - 4.0f, r.y - 4.0f, r.w + 8.0f, r.h + 8.0f };
-  cor(n, (raioPx + 4.0f) / n.w, NV_C_HOME21_C_FFFFFFFF, a * f);
+  gfx_sombra_caixa(r, raioPx, 0, 18.0f, 40.0f, corMix(0u, NV_C_HOME21_C_00000077, f * a));   /* sem aro: so a sombra neutra */
 }
-static void capa(XpItem *it, GfxRect r, float f, float a, int semImagem) {
+static void capa(XpItem *it, GfxRect r, float f, float e, float a, int semImagem) {
   char leg[64];
   float y = r.y + r.h + 9.0f;
-  GfxRect i = r; i.y -= 4.0f * (reduzido() ? 0 : f);
+  GfxRect i = cresce(r, e);
+  y += (i.h - r.h) * 0.5f;   /* o nome desce com a base da capa */
   if (!semImagem) {
     anelCapa(i, 16.0f, f, a);
     imagem(capaUrl(it), i, 16.0f, a, 220.0f);
+    veuVizinha(i, 16.0f, f, a);
     if (it->novo) {
       const char *nv = i18n("Novo");
       GfxRect b = { i.x + 10.0f, i.y + 10.0f, 20.0f + larg(TXT_PA_NOVO, nv), 28.0f };
@@ -1260,7 +1299,7 @@ static void cabecalho(void) {
     GfxRect b = { x, 37.0f, w[i], 52.0f };
     float f = pf(PF_BARRA + i, est.reg == R_BARRA && est.pos == i), on = pf(PF_ABA + i, est.aba == i);
     cor(b, 0.5f, NV_C_HOME21_C_FFFFFF21, on * (1.0f - f));
-    cor(b, 0.5f, NV_C_HOME21_C_F4F5F7FF, f);
+    if (f > 0.005f) folha(b, 26.0f, f);
     float ix = b.x + anim_mistura(16.0f, 22.0f, (w[i] - 56.0f) / 60.0f > 1.0f ? 1.0f : (w[i] - 56.0f) / 60.0f);
     icone(IC[i], ix, 63.0f, 24.0f, corMix(corMix(NV_C_HOME21_C_D2D4DA, NV_C_HOME21_C_FFFFFFFF, on), NV_C_HOME21_C_101216, f), 1.0f);
     if (barRot[i] > 0.01f) {
@@ -1299,19 +1338,16 @@ static void climasDesenhar(float dy, float a, int vivo) {
     float f = vivo ? pf(PF_CLIMA + i, est.reg == R_GRADE && est.pos == i) : 0, raio = 20.0f / r.h;
     const char *url = climaArte(i); char leg[96];
     if (vivo) alvo(r, R_GRADE, i);
-    if (!reduzido()) r.y -= 3.0f * f;
-    if (f > 0.005f) {
-      GfxRect n = { r.x - 4, r.y - 4, r.w + 8, r.h + 8 };
-      gfx_sombra_caixa(r, 20.0f, 0, 10.0f, 36.0f, corMix(0u, NV_C_HOME21_C_00000077, f * a));
-      cor(n, 24.0f / n.h, NV_C_HOME21_C_FFFFFFFF, a * f);
-    }
+    if (vivo) r = cresce(r, pfCresce(PF_CLIMA + i));
+    raio = 20.0f / r.h;
+    if (f > 0.005f) gfx_sombra_caixa(r, 20.0f, 0, 18.0f, 40.0f, corMix(0u, NV_C_HOME21_C_00000077, f * a));
     cor(r, raio, NV_C_HOME21_C_080B12, a);
     { GLuint t = url[0] ? tex_obter_larg(url, 480.0f) : 0; float u = url[0] ? chegada(url, t != 0) : 0;
       if (t) gfx_arte_cover(r, t, tex_aspecto(url), 20.0f, 0, a * u);
       else cor(r, raio, NV_C_GLASS_CHIP, a); }
     { float pos[3] = { 0, 0.15f, 1 }; unsigned g[3] = { corA(NV_C_HOME21_C_070A1130, a), corA(NV_C_HOME21_C_070A1130, a), corA(NV_C_HOME21_C_070A11F2, a) };
       gfx_degrade(r, 20.0f, 0, 3, pos, g); }
-    if (f < 0.995f) gfx_anel(r, raio, 1.0f, 1, 1, 1, 0.11f * a * (1.0f - f));
+    veuVizinha(r, 20.0f, f, a);
     linhaCorta(TXT_PA_GEN, i18n(mapa_clima_nome(m->id)), r.x + 23.0f, r.y + 101.0f, r.w - 46.0f, NV_C_HOME21_C_F8FAFF, a);
     if (!m->total) snprintf(leg, sizeof leg, "%s", i18n("Sem t\xc3\xadtulos no cat\xc3\xa1logo"));
     else { char t1[48], t2[48];
@@ -1332,7 +1368,8 @@ static void gradeDesenhar(const XpEstado *s, float dy, float a, int vivo, int so
     // Quem sobe por baixo da barra some antes de chegar nela.
     float v = anim_clamp((r.y - dy - (topo - 180.0f)) / 160.0f, 0, 1);
     if (r.y > 1080.0f || v <= 0) continue;
-    capa(&grade[i], r, vivo ? pf(PF_CAPA + i, est.reg == R_GRADE && est.pos == i) : (float)(s->reg == R_GRADE && s->pos == i && some != i), a * v, some == i);
+    { float f = vivo ? pf(PF_CAPA + i, est.reg == R_GRADE && est.pos == i) : (float)(s->reg == R_GRADE && s->pos == i && some != i);
+      capa(&grade[i], r, f, vivo ? pfCresce(PF_CAPA + i) : f, a * v, some == i); }
     if (vivo) alvo((GfxRect){ r.x, r.y, r.w, r.h + 60.0f }, R_GRADE, i);
   }
 }
@@ -1426,7 +1463,8 @@ static void agoraDesenhar(XpEstado *s, float dy, float a, int vivo, int some) {
   for (int i = 0; i < nGrade; i++) {
     GfxRect r = itemRect(i); r.y += dy;
     if (r.x > 1920.0f || r.x + r.w < 0) continue;
-    capa(&grade[i], r, vivo ? pf(PF_CAPA + i, est.reg == R_GRADE && est.pos == i) : (float)(s->reg == R_GRADE && s->pos == i && some != i), a, some == i);
+    { float f = vivo ? pf(PF_CAPA + i, est.reg == R_GRADE && est.pos == i) : (float)(s->reg == R_GRADE && s->pos == i && some != i);
+      capa(&grade[i], r, f, vivo ? pfCresce(PF_CAPA + i) : f, a, some == i); }
     if (vivo) alvo((GfxRect){ r.x, r.y, r.w, r.h + 60.0f }, R_GRADE, i);
   }
 }
@@ -1538,6 +1576,7 @@ static GfxRect vooRect(float *anel, float *raio) {
 void paraagora_desenhar(Uint32 agora) {
   (void)agora;
   if (!ativo) return;
+  capaSoma = capaSomaQ; capaSomaQ = 0.0f;
   if (voo.vivo && (reduzido() || relMs() - voo.t0 >= (voo.abre ? 480u : 360u))) voo.vivo = 0;
   if (est.pag == P_FICHA) fichaVista = est;
   fundo();

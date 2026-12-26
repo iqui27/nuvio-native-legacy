@@ -2838,5 +2838,105 @@
   "sense-sem-foto": {
     "type": "color",
     "value": "#1B1E2B"
+  },
+  "dock-tinta": {
+    "type": "color",
+    "value": "#101828FF"
+  },
+  "dock-folha-1": {
+    "type": "color",
+    "value": "#FFFFFFFF"
+  },
+  "dock-folha-2": {
+    "type": "color",
+    "value": "#ECEDF0FF"
+  },
+  "dock-vidro": {
+    "type": "color",
+    "value": "#FFFFFF1C"
+  },
+  "dock-escolhido": {
+    "type": "color",
+    "value": "#FFFFFF40"
+  },
+  "dock-ativo": {
+    "type": "color",
+    "value": "#FFFFFF24"
+  },
+  "dock-trilho": {
+    "type": "color",
+    "value": "#FFFFFF0F"
+  },
+  "dock-nota": {
+    "type": "color",
+    "value": "#FFFFFF12"
+  },
+  "dock-veu": {
+    "type": "color",
+    "value": "#080B14FF"
+  },
+  "dock-segurar": {
+    "type": "color",
+    "value": "#D5D8DEFF"
+  },
+  "dock-campo-1": {
+    "type": "color",
+    "value": "#FFFFFF42"
+  },
+  "dock-campo-2": {
+    "type": "color",
+    "value": "#FFFFFF2B"
+  },
+  "sense-campo-fundo": {
+    "type": "color",
+    "value": "#0B1120FF"
+  },
+  "sense-campo-1": {
+    "type": "color",
+    "value": "#2B5CB8FF"
+  },
+  "sense-campo-2": {
+    "type": "color",
+    "value": "#244491FF"
+  },
+  "sense-campo-3": {
+    "type": "color",
+    "value": "#1D2C62FF"
+  },
+  "sense-campo-4": {
+    "type": "color",
+    "value": "#1B2350FF"
+  },
+  "sense-campo-luz": {
+    "type": "color",
+    "value": "#FFFFFF17"
+  },
+  "sense-botao": {
+    "type": "color",
+    "value": "#FFFFFF1F"
+  },
+  "sense-botao-seta": {
+    "type": "color",
+    "value": "#FFFFFFA6"
+  },
+  "sense-botao-icone": {
+    "type": "color",
+    "value": "#FFFFFFD0"
+  },
+  "sense-porta": {
+    "type": "color",
+    "value": "#17191FFF"
+  },
+  "sense-atencao": {
+    "type": "color",
+    "value": "#F0B05EFF"
+  },
+  "sense-anotado": {
+    "type": "color",
+    "value": "#B6C5FFFF"
+  },
+  "dock-assistindo": {
+    "type": "color",
+    "value": "#4CC38AFF"
   }
 }

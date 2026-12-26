@@ -326,6 +326,24 @@ static float gfxCascDy(float y) {
   u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
   return gfxTr.cAmp * u * u * u;   // cubica de saida, como anim_saida
 }
+GfxTransforma gfx_transforma_ler(void) {
+  GfxTransforma t = { gfxTr.on, gfxTr.ox, gfxTr.oy, gfxTr.s, gfxTr.dx, gfxTr.dy };
+  return t;
+}
+void gfx_transforma_por(GfxTransforma t) {
+  gfxTr.on = t.on; gfxTr.ox = t.ox; gfxTr.oy = t.oy; gfxTr.s = t.s; gfxTr.dx = t.dx; gfxTr.dy = t.dy;
+}
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  // x' = tx + s*x por dentro; X = ox + (x' - ox)*S + DX por fora. Com o centro
+  // em 0, o produto cabe na mesma forma: escala S*s e deslocamento direto.
+  float tx = cx - cx * s + dx, ty = cy - cy * s + dy;
+  if (gfxTr.on) {
+    tx = gfxTr.ox + (tx - gfxTr.ox) * gfxTr.s + gfxTr.dx;
+    ty = gfxTr.oy + (ty - gfxTr.oy) * gfxTr.s + gfxTr.dy;
+    s *= gfxTr.s;
+  }
+  gfx_transformar(0.0f, 0.0f, s, tx, ty);
+}
 int gfx_transformado(void) { return gfxTr.on; }
 // GIRO DE GRUPO (gfx_girar): cos, sin e o pivo em pixels do alvo. Identidade
 // = (1, 0, 0, 0). Aplicado no vertice, depois do fator da camada.
@@ -5342,7 +5360,7 @@ static int smatFalhou;
 static const char *SMAT_FS =
   NV_GLSL_PREFIXO
   "#ifdef GL_ES\nprecision highp float;\n#endif\n"
-  "varying vec2 vUv;\nuniform vec2 res;\nuniform float clockTime,still,uP1,uP2,uMat,uRaio,uAlfa;\n"
+  "varying vec2 vUv;\nuniform vec2 res;\nuniform float clockTime,still,uP1,uP2,uMat,uRaio,uAlfa;\nuniform vec4 uQ;\nuniform float uAlt;\n"
   "float smM;\n"
   "#define SM_SAIDA(c,a) vec4((c)/max((a),1e-4),clamp((a),0.0,1.0)*smM*uAlfa)\n"
   "float soft_seda(float d,float width){float v=d/width;return exp(-v*v);}\n"
@@ -5474,10 +5492,50 @@ static const char *SMAT_FS =
   " float alpha=(.18*soft_painel(y-.18,.46)+drape*smoothstep(.34,.86,x))*(1.-smoothstep(.62,.98,y));\n"
   " gl_FragColor=SM_SAIDA(color*alpha,alpha);\n"
   "}\n"
+  // A SEDA (shaders/painel-sense-material-v1.glsl, estilo 0): medidas em px do painel, uP1 =
+  // largura, uP2 = fundo azul, uQ = fase, entrada, ativo e linha da dobra. A dobra vive nos
+  // 760 px da direita. `entrada` abre a cor a partir do icone do Sense na faixa.
+  "vec3 tom_pano(float u){\n"
+  " vec3 c=mix(vec3(.30,.80,.98),vec3(.23,.44,.98),smoothstep(0.,.45,u));\n"
+  " return mix(c,vec3(.50,.36,.96),smoothstep(.42,1.,u));\n"
+  "}\n"
+  "void m_pano(){\n"
+  " float s=uP1/res.x,fas=uQ.x,ent=uQ.y,atv=uQ.z,fio=uQ.w;\n"
+  " float px=vUv.x*uP1,y=vUv.y*res.y*s;\n"
+  " float x=1.-(uP1-px)/760.;\n"
+  " float noite=.92*(1.-smoothstep(120.,470.,y));\n"
+  " float lado=smoothstep(.10,.98,x);\n"
+  " vec3 luz=vec3(0.);\n"
+  " for(int i=0;i<2;i++){\n"
+  "  float k=float(i);\n"
+  "  float c=mix(196.,92.,smoothstep(0.,1.,x))+k*58.-15.*sin(3.4*x+fas*.8+k*1.2)-6.*sin(6.8*x-fas*.55+k*2.1)-atv*13.*sin(5.2*x-fas*2.2+k);\n"
+  "  float d=y-c;\n"
+  "  float corpo=d>0.?exp(-d/(92.+k*50.)):exp(d/(9.+k*20.+34.*(1.-fio)));\n"
+  "  float crista=exp(-d*d/3.0)*(1.-k)*fio;\n"
+  "  float forca=(.40-.16*k)*(1.+.5*atv);\n"
+  "  float bri=.70+.30*sin(4.0*x+1.7*k-fas*.6);\n"
+  "  vec3 cor=tom_pano(clamp(1.02-x+.20*k+.08*sin(fas*.4+3.*x),0.,1.));\n"
+  "  luz+=cor*(corpo*forca*bri+crista*.30*bri)*lado;\n"
+  " }\n"
+  " float r=length(vec2(px-(uP1-336.),y-66.)),R=ent*1180.;\n"
+  " float porta=ent>.999?1.:1.-smoothstep(R-300.,R,r);\n"
+  " float fr=(r-R+150.)/90.;\n"
+  " float frente=ent>.999?0.:exp(-fr*fr)*.16*sin(3.1416*ent);\n"
+  " luz=luz*porta+tom_pano(clamp(x,0.,1.))*frente;\n"
+  " noite*=porta*uP2;\n"
+  " vec3 azul=mix(vec3(.036,.054,.122),vec3(.044,.056,.104),smoothstep(0.,420.,y));\n"
+  " vec3 l=1.-exp(-1.35*luz);\n"
+  " l*=1.-smoothstep(uAlt-130.,uAlt,y); noite*=1.-smoothstep(uAlt-130.,uAlt,y);\n"
+  " float al=max(l.r,max(l.g,l.b));\n"
+  " float a=al+noite*(1.-al);\n"
+  " vec3 c=l+azul*noite*(1.-al);\n"
+  " float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;\n"
+  " gl_FragColor=SM_SAIDA(max(c+vec3(n/200.)*step(.004,a),0.),a);\n"
+  "}\n"
   "void main(){\n"
   "vec2 p=vUv*res; vec2 q=abs(p-res*0.5)-(res*0.5-vec2(uRaio));\n"
   "float sd=length(max(q,0.0))+min(max(q.x,q.y),0.0)-uRaio; smM=clamp(0.5-sd,0.0,1.0);\n"
-  "if(uMat<0.5)m_seda(); else if(uMat<1.5)m_fluido(); else if(uMat<2.5)m_rim(); else if(uMat<3.5)m_ilha(); else if(uMat<4.5)m_veu(); else m_painel();\n"
+  "if(uMat<0.5)m_seda(); else if(uMat<1.5)m_fluido(); else if(uMat<2.5)m_rim(); else if(uMat<3.5)m_ilha(); else if(uMat<4.5)m_veu(); else if(uMat<5.5)m_painel(); else m_pano();\n"
   "}\n";
 
 float gfx_sense_relogio(void) {
@@ -5485,6 +5543,8 @@ float gfx_sense_relogio(void) {
   // para o float do shader nao perder precisao.
   return (float)(SDL_GetTicks() & 0x3FFFFFu) / 1000.0f;
 }
+static GLint smatQ, smatAlt;
+static float smatAltV = 640.0f;
 static int smatMontar(void) {
   if (smatProg) return 1;
   if (smatFalhou) return 0;
@@ -5515,11 +5575,14 @@ static int smatMontar(void) {
     smatP2 = glGetUniformLocation(p, "uP2");
     smatMat = glGetUniformLocation(p, "uMat");
     smatAlfa = glGetUniformLocation(p, "uAlfa");
+    smatQ = glGetUniformLocation(p, "uQ");
+    smatAlt = glGetUniformLocation(p, "uAlt");
     progAtual = -1;
     if (!fluxoVbo) glGenBuffers(1, &fluxoVbo);
   }
   return smatProg != 0;
 }
+static float smatPano[4] = { 1.7f, 1.0f, 0.0f, 1.0f };
 int gfx_sense_material(GfxRect r, float raioPx, int mat, float still, float p1, float p2, float a) {
   float raio = raioPx;
   if (a <= 0.001f || gfx_opacidade_grupo <= 0.0f || r.w < 1.0f || r.h < 1.0f) return 1;
@@ -5541,6 +5604,8 @@ int gfx_sense_material(GfxRect r, float raioPx, int mat, float still, float p1, 
   glUniform1f(smatP2, p2);
   glUniform1f(smatMat, (float)mat);
   glUniform1f(smatAlfa, a * gfx_opacidade_grupo);
+  glUniform1f(smatAlt, smatAltV);
+  glUniform4f(smatQ, smatPano[0], smatPano[1], smatPano[2], smatPano[3]);
   glBindBuffer(GL_ARRAY_BUFFER, fluxoVbo);
   glEnableVertexAttribArray(1);
   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)0);
@@ -5555,6 +5620,27 @@ int gfx_sense_material(GfxRect r, float raioPx, int mat, float still, float p1, 
   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
   ambIntacta = 0;
   return 1;
+}
+
+int gfx_sense_pano(GfxRect r, float raioPx, const GfxPano *p, float a) {
+  smatPano[0] = p->fase; smatPano[1] = p->entra; smatPano[2] = p->ativo; smatPano[3] = p->fio; smatAltV = p->alt;
+  return gfx_sense_material(r, raioPx, GFX_SM_PANO, 1.0f, p->larg, p->fundo, a);
+}
+// ASSADA: a cor e larga e lisa, entao a Seda sai em meia resolucao e so e refeita quando
+// algum valor muda. Parada, custa uma textura.
+void gfx_sense_pano_assado(GfxPanoCache *c, GfxRect r, float raioPx, const GfxPano *p, float a) {
+  int w = (int)(p->larg * 0.5f), h = 320;
+  if (a <= 0.001f || r.w < 1.0f) return;
+  if (gfx_mini_ativo() || !gfx_mini_alvo(&c->m, w, h)) { gfx_sense_pano((GfxRect){ r.x, r.y, r.w, fminf(r.h, 640.0f) }, raioPx, p, a); return; }
+  if (!c->tem || c->ctx != gfx_ctx_geracao() || memcmp(&c->p, p, sizeof *p)) {
+    gfx_mini_comecar(&c->m, 0.0f, 0.0f, 0.5f);
+    gfx_sense_pano((GfxRect){ 0.0f, 0.0f, p->larg, 640.0f }, 0.0f, p, 1.0f);
+    gfx_mini_terminar();
+    c->p = *p; c->tem = 1; c->ctx = gfx_ctx_geracao();
+  }
+  { GfxRecorteAnt q = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
+    gfx_mini_desenhar(&c->m, (GfxRect){ r.x, r.y, r.w, 640.0f * r.w / p->larg }, raioPx, a);
+    gfx_recorte_voltar(q); }
 }
 
 static const char *LUZ_FS =

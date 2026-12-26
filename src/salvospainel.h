@@ -81,12 +81,18 @@ int spainel_pediu_retomar(int *t, int *e);
 // OK na linha de um amigo (aba Amigos): o id da pessoa, uma vez, para app.c
 // abrir o perfil (amigoperfil.h). O painel ja fechou.
 int spainel_pediu_perfil(char *id, size_t tam);
+// 1 (uma vez) quando a pessoa pediu "Assistir junto" na linha de um amigo que assiste
+// agora: o id dele. app.c abre a folha do Assistir juntos com o titulo que ele esta vendo.
+int spainel_pediu_juntos(char *id, size_t tam);
 // Reencontra o contato por id após uma mudança de ordem na lista de amigos.
 void spainel_voltar_amigo(const char *id);
 // 1 uma vez quando a pessoa pediu a tela Agenda completa pela aba Agenda.
 int spainel_pediu_agenda(void);
 // 1 (uma vez) quando o vazio de Salvos pediu "Abrir o Explorar" (D4-05).
 int spainel_pediu_explorar(void);
+// 1 (uma vez) quando "Salvar" foi pedido na sugestao do Sense: o indice no catalogo. A Dock
+// continua aberta.
+int spainel_pediu_salvar(int *idx);
 // 1 uma vez quando a pessoa pediu "Escolher em grupo" pela aba Amigos.
 int spainel_pediu_grupo(void);
 // Juntos consulta as duas permissões antes de montar Grupo. Retorna 1 se
