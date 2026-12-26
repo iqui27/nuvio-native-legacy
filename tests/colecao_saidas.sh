@@ -14,6 +14,7 @@ app = Path('src/app.c').read_text()
 def trecho(ini, fim):
     a = app.index(ini)
     return app[a:app.index(fim, a)] + '\n'
+Path(sys.argv[1], 'tecla.inc').write_text(trecho('static Uint32 maoEm;', 'static int maoParada('))
 Path(sys.argv[1], 'armar.inc').write_text(trecho('static int homeAcaoDet = -1;', 'static int cwRewatch'))
 Path(sys.argv[1], 'sair.inc').write_text(trecho('static void colecaoSairPara(void) {', 'static void voltarTela('))
 Path(sys.argv[1], 'espera.inc').write_text(trecho('  if (homeAcaoDet >= 0) {', '  if (menu_escolheu()) {'))

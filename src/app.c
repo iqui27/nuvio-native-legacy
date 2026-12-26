@@ -7130,6 +7130,17 @@ static int celebracaoCoberta(void) {
 #define MAO_PARADA_MS 600u
 #define MAO_TETO_MS  5000u
 static Uint32 maoEm;
+// A ultima tecla apertada de novo: segurar repete o KEYDOWN, e ha controle que
+// nao marca a repeticao.
+static Uint32 teclaNovaEm;
+static SDL_Keycode teclaPresa;
+static void teclaNotar(const SDL_Event *e) {
+  if (e->type == SDL_KEYUP) teclaPresa = 0;
+  if (e->type != SDL_KEYDOWN) return;
+  maoEm = SDL_GetTicks();
+  if (!e->key.repeat && e->key.keysym.sym != teclaPresa) teclaNovaEm = maoEm;
+  teclaPresa = e->key.keysym.sym;
+}
 static int maoParada(Uint32 *ultimo, Uint32 agora) {
   // (Sint32): `agora` e o do inicio do quadro e a tecla pode ser mais nova.
   if (maoEm && (Sint32)(agora - maoEm) < (Sint32)MAO_PARADA_MS && agora - *ultimo < MAO_TETO_MS) return 0;
@@ -7138,7 +7149,7 @@ static int maoParada(Uint32 *ultimo, Uint32 agora) {
 }
 
 void app_evento(const SDL_Event *e) {
-  if (e->type == SDL_KEYDOWN) maoEm = SDL_GetTicks();
+  teclaNotar(e);
   ilha_ciclo_evento(e);
   // A janela pode parar de receber quadros antes da próxima atualização.
   if (ilha_janela_suspensa()) conquistas_aviso_suspender(1);
@@ -11607,7 +11618,7 @@ void app_atualizar(float dt, Uint32 agora) {
     // e outra, se a pessoa seguiu com o controle ou se algo ja toca.
     if (!detail_aberto()) { if (t >= 1000) homeAcaoDet = -1; }
     else if (t >= 450 && trailer && (detail_ciclo() != homeAcaoDetCiclo || player_aberto() ||
-                                     (Sint32)(maoEm - homeAcaoDetEm) >= 900)) homeAcaoDet = -1;
+                                     (Sint32)(teclaNovaEm - homeAcaoDetEm) > 0)) homeAcaoDet = -1;
     else if (t >= 450 && !(trailer && t < ACAO_DET_TRAILER_MS && detail_trailer_a_caminho())) {
       detail_acao_barra(homeAcaoDet); homeAcaoDet = -1;
     }

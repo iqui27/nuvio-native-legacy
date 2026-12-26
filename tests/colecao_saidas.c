@@ -6,11 +6,15 @@
 
 typedef uint32_t Uint32;
 typedef int32_t Sint32;
+typedef int SDL_Keycode;
+enum { SDL_KEYDOWN = 1, SDL_KEYUP };
+enum { OK = 13, BAIXO = 14 };
+typedef struct { int type; struct { int repeat; struct { SDL_Keycode sym; } keysym; } key; } SDL_Event;
 typedef enum { TELA_HOME, TELA_ADDONS, TELA_AJUSTES } Tela;
 enum { MENU_AJUSTES = 9 };
 enum { DETAIL_BARRA_FONTES, DETAIL_BARRA_TRAILER, DETAIL_BARRA_VISTO, DETAIL_BARRA_LISTA };
 
-static Uint32 relogio, maoEm;
+static Uint32 relogio;
 static Tela tela;
 static int colecao, detalhe, player, buscando, acao, copia, trailer, addons, ajustes, servico;
 static unsigned ciclo;
@@ -33,14 +37,20 @@ static void abrirTelaFilha(Tela t) { tela = t; }
 static void ajustes_abrir_no_servico(int s) { servico = s; }
 static void menu_definir_destino(int d) { assert(d == MENU_AJUSTES); }
 
+#include "tecla.inc"
 #include "armar.inc"
 #include "sair.inc"
 static void quadro(void) {
 #include "espera.inc"
 #include "pedidos.inc"
 }
+static void tecla(int tipo, int sym) {
+  SDL_Event e = { .type = tipo };
+  e.key.keysym.sym = sym;
+  teclaNotar(&e);
+}
 static void zerar(void) {
-  relogio += 100000; maoEm = relogio;   // a tecla que abriu a pagina
+  relogio += 100000; tecla(SDL_KEYUP, OK); tecla(SDL_KEYDOWN, OK);   // a tecla que abriu a pagina
   tela = TELA_HOME; colecao = 1; detalhe = player = buscando = copia = addons = ajustes = servico = 0;
   trailer = acao = homeAcaoDet = -1;
 }
@@ -73,13 +83,20 @@ int main(void) {
   andar(8000); assert(acao == DETAIL_BARRA_TRAILER);
   // Desiste: tecla durante a espera, outra pagina, algo tocando, pagina fechada.
   zerar(); trailer = 7; quadro(); buscando = 1;
-  andar(1500); maoEm = relogio; andar(16); buscando = 0; andar(16); assert(acao == -1 && homeAcaoDet == -1);
+  andar(1500); tecla(SDL_KEYDOWN, BAIXO); andar(16); buscando = 0; andar(16); assert(acao == -1 && homeAcaoDet == -1);
   zerar(); trailer = 7; quadro(); buscando = 1;
   andar(1500); ciclo++; buscando = 0; andar(16); assert(acao == -1 && homeAcaoDet == -1);
   zerar(); trailer = 7; quadro(); buscando = 1;
   andar(600); player = 1; buscando = 0; andar(16); assert(acao == -1 && homeAcaoDet == -1);
   zerar(); trailer = 7; quadro();
   andar(100); detalhe = 0; andar(1000); assert(acao == -1 && homeAcaoDet == -1);
+  // Uma seta logo depois do OK tambem desiste; o OK ainda preso, repetindo, nao.
+  zerar(); trailer = 7; quadro(); buscando = 1;
+  andar(300); tecla(SDL_KEYUP, OK); tecla(SDL_KEYDOWN, BAIXO); andar(200);
+  assert(acao == -1 && homeAcaoDet == -1);
+  zerar(); trailer = 7; quadro(); buscando = 1;
+  andar(600); tecla(SDL_KEYDOWN, OK); andar(16); tecla(SDL_KEYUP, OK); andar(16); buscando = 0; andar(16);
+  assert(acao == DETAIL_BARRA_TRAILER);
   // As outras acoes da barra nao esperam trailer nenhum.
   zerar(); abrirPorIndice(7); acaoDetArmar(DETAIL_BARRA_FONTES); buscando = 1;
   andar(460); assert(acao == DETAIL_BARRA_FONTES);
