@@ -29,8 +29,10 @@ int fil_tipo(const char *c) { (void)c; return FIL_TIPO_AUTO; }
 int homefil_indice(const char *c) { (void)c; return -1; }
 int fil_tem_ordem(void) { return 0; }
 int fil_copiar_chaves(char (*d)[FIL_CHAVE], int n) { (void)d; (void)n; return 0; }
-void fil_registrar(const char *a, const char *b, const char *c, const char *d, int n) { (void)a; (void)b; (void)c; (void)d; (void)n; }
-int fil_mover_apos(const char *a, const char *b) { (void)a; (void)b; return 1; }
+static char registrada[FIL_CHAVE];
+void fil_registrar(const char *a, const char *b, const char *c, const char *d, int n) { (void)b; (void)c; (void)d; (void)n; snprintf(registrada, sizeof registrada, "%s", a); }
+// So se move o que a tabela ja conhece: registrar depois deixaria a fileira nova no fim da Home.
+int fil_mover_apos(const char *a, const char *b) { assert(strncmp(a, "sense_usr_", 10) || !strcmp(a, registrada)); (void)b; return 1; }
 char *dados_ler(const char *n) { (void)n; return NULL; }
 int dados_gravar(const char *n, const char *s) { (void)n; (void)s; return 1; }
 // Seis noites curtas de semana, cada uma com um drama terminado.
