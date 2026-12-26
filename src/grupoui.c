@@ -199,28 +199,7 @@ static void gr_linha(TxtEstilo estilo, const char *s, float x, float cy, float w
 }
 
 // QFEWc. Dois dados no mesmo quadrado de 24 px dos ícones de ação.
-#define NV_GR_ICONE_DADOS "grupo_dados"
-static void gr_dados(float x, float cy, unsigned cor, float a) {
-  const float lado = NV_SP_BUTTONS, traco = NV_SP_FLOW00_HAIRLINE;
-  const float y = cy - lado, cx = x + lado * 1.25f, yc = cy - lado * .25f;
-  const GfxRect fundo = {cx - lado * .5f, yc - lado * .5f, lado, lado};
-  // As duas tesouras preservam o espaço entre o dado inclinado e o da frente.
-  for (int i = 0; i < 2; i++) {
-    GfxRecorteAnt recorte = i ? gfx_recorte_dentro(x + NV_SP_ITEMS, cy - NV_SP_FLOW00_MODE, NV_SP_IN_BADGE, lado)
-                              : gfx_recorte_dentro(x, y, NV_SP_BLOCKS, lado - NV_SP_FLOW00_MODE);
-    gfx_girar(.78539816f, cx, yc);
-    gfx_anel(fundo, .25f, traco, GFX_TOK_RGB(cor), a);
-    gfx_sem_girar();
-    gfx_recorte_voltar(recorte);
-  }
-  gfx_anel((GfxRect){x + 1, yc, lado + traco, lado + traco}, .2f, traco, GFX_TOK_RGB(cor), a);
-  const int marcas[][2] = {{6,18}, {10,14}, {15,6}, {18,9}};
-  for (int i = 0; i < 4; ++i)
-    gr_tok((GfxRect){x + marcas[i][0] - 1, y + marcas[i][1] - 1, traco, traco}, .5f, cor, a);
-}
-
 static void gr_icone(const char *icone, float x, float cy, float d, unsigned cor, float a) {
-  if (!strcmp(icone, NV_GR_ICONE_DADOS)) { gr_dados(x, cy, cor, a); return; }
   gfx_icone((GfxRect){x, cy - d * .5f, d, d}, icone, GFX_TOK_RGB(cor), a * GFX_TOK_A(cor));
 }
 

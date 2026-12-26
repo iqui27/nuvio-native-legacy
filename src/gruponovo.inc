@@ -350,7 +350,7 @@ static void desenhar_desempate(const GrupoMotor *m, float a) {
   gr_linha(TXT_VOD_60B, i18n("Deu empate"), GN_X, 96, 900, NV_C_GLASS_FG, a, 0);
   const float vis = foco_vivo(&visita, 0, G.zona == Z_DES_ACOES || ponteiro_mouse());
   const GrAcao b[] = {
-    {G.sorteando ? i18n("Sorteando com justiça...") : i18n("Deixar a sorte decidir"), NV_GR_ICONE_DADOS, Z_DES_ACOES, 0, G.sorteando, 0},
+    {G.sorteando ? i18n("Sorteando com justiça...") : i18n("Deixar a sorte decidir"), "aj_dices", Z_DES_ACOES, 0, G.sorteando, 0},
     {i18n("Votar de novo"), "aj_rotate-ccw", Z_DES_ACOES, 1, G.sorteando, 1 - vis}
   };
   float w0 = gr_botao_w(b[0]);

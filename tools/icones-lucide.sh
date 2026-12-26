@@ -70,7 +70,7 @@ mail mail-warning qr-code server-off timer-off circle-alert loader-circle
 smile list-plus check-check layout-template thumbs-down
 list-music copy-plus circle-user
 cake map-pin id-card drama
-image-off file-pen
+image-off file-pen dices
 search-x clock-3 calendar-range list-checks
 usb monitor-x calendar-clock calendar-plus calendar-x skip-back arrow-up-right layout-panel-left
 library-big triangle diamond notebook-pen
