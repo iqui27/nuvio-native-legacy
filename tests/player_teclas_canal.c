@@ -70,6 +70,16 @@ int main(void) {
     assert(!aovivo_zap_pronto(&zapEst, zapEst.ultimo + 50u, &off)); avZap(1);
     assert(!aovivo_zap_pronto(&zapEst, zapEst.ultimo + AV_ZAP_MS - 1u, &off));
     assert(aovivo_zap_pronto(&zapEst, zapEst.ultimo + AV_ZAP_MS, &off) && off == 2);
+    // The channel's own account decides, not the one picked in Settings.
+    xtream_fonte_selecionar(11);
+    xtream_definir_conexoes_modo(2);
+    assert(!xtream_conexoes_limitadas());
+    assert(xtream_canal_limitado("xtream:1"));
+    assert(!xtream_canal_limitado("xtream:@0000000b:1"));
+    zerar(); avZap(1);
+    assert(!aovivo_zap_pronto(&zapEst, zapEst.ultimo + 50u, &off));
+    assert(!xtream_conexoes_limitadas());
+    xtream_fonte_selecionar(0);
     xtream_definir_conexoes_modo(0);
     snprintf(itemCanal.imdb, sizeof itemCanal.imdb, "%s", "m3u:t:1"); }
   // Asking for the last channel replaces a zap app.c has not read yet.
