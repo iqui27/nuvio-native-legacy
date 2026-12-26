@@ -16,6 +16,7 @@
 #include <string.h>
 #include <pthread.h>
 #include "credfio.h"
+extern __attribute__((weak)) void simklprox_esquecer(void);   // the tests link without it
 
 // O VINCULO E POR PERFIL (simkl-p<N>.txt), pelo mesmo motivo e com a mesma
 // migracao do Trakt (ver o topo de traktauth.c): o simkl.txt antigo e do
@@ -263,6 +264,7 @@ void simklauth_esquecer(void) {
   dados_apagar(SMK_ARQ_LEGADO);
   perfil = 1;
   pthread_mutex_unlock(&trava);
+  if (simklprox_esquecer) simklprox_esquecer();
 }
 
 // O Simkl respondeu 401 a um pedido que saiu com a credencial de geracao `cred`

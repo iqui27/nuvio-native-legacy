@@ -91,6 +91,7 @@ static int lerStill(const char *url, char *id, size_t tId, int *temp, int *ep) {
 // ---------------------------------------------------------------------------
 static int arfLer(const char *chave, char *valor, size_t n);
 static void arfGravar(const char *chave, const char *valor);
+static void arfEsquecerNegativa(const char *chave);
 
 // Dias desde 1970-01-01 de "AAAA-MM-DD..." (algoritmo civil, sem fuso: e so
 // para comparar datas entre si). 0 = sem data.
@@ -171,6 +172,76 @@ static int aepLer(const char *id, int temp, int ep, int *absoluto, long *dia) {
     if (ok) aep[i].uso = ++aepUso;
   }
   pthread_mutex_unlock(&aepTrava);
+  return ok;
+}
+
+// One episode at a time (arte_reserva_still). As many as simklprox.c saves; the
+// oldest goes first. ~70 KB.
+#define DICA_N 200
+typedef struct { char imdb[16], foto[300]; int temp, ep, absoluto; long dia; } Dica;
+static Dica dicas[DICA_N];
+static int dicaProx;
+static pthread_mutex_t dicaTrava = PTHREAD_MUTEX_INITIALIZER;
+
+static Dica *dicaAchar(const char *id, int temp, int ep) {
+  for (int i = 0; i < DICA_N; i++)
+    if (dicas[i].temp == temp && dicas[i].ep == ep && !strcmp(dicas[i].imdb, id)) return &dicas[i];
+  return NULL;
+}
+
+void arte_reserva_still(const char *imdb, int temp, int ep, const char *foto, int absoluto, const char *data) {
+  Dica d = {0}, *v;
+  char mem[ARF_CHAVE];
+  const char *w;
+  int nova;
+  if (!imdb || strncmp(imdb, "tt", 2) || strcspn(imdb, ":") >= sizeof d.imdb || temp < 1 || ep < 1) return;
+  snprintf(d.imdb, sizeof d.imdb, "%.*s", (int)strcspn(imdb, ":"), imdb);
+  d.temp = temp; d.ep = ep; d.absoluto = absoluto; d.dia = diaCivil(data);
+  if (foto && !strncmp(foto, "http", 4) && !strstr(foto, "metahub.space/") && strlen(foto) + 2 < sizeof d.foto) {
+    // Nuvio's list has TMDB pictures at 500 px, too small for the hero.
+    w = strstr(foto, "image.tmdb.org/t/p/w500/");
+    if (w) snprintf(d.foto, sizeof d.foto, "%.*sw1280%s", (int)(w - foto) + 19, foto, w + 23);
+    else snprintf(d.foto, sizeof d.foto, "%s", foto);
+  }
+  pthread_mutex_lock(&dicaTrava);
+  v = dicaAchar(d.imdb, temp, ep);
+  nova = !v || v->absoluto != d.absoluto || v->dia != d.dia;
+  if (!v) { v = &dicas[dicaProx]; dicaProx = (dicaProx + 1) % DICA_N; }
+  *v = d;
+  pthread_mutex_unlock(&dicaTrava);
+  // "TMDB has none" was answered without this.
+  snprintf(mem, sizeof mem, "still/%s/%d/%d", d.imdb, temp, ep);
+  if (nova) arfEsquecerNegativa(mem);
+}
+
+void arte_reserva_stills_esquecer(void) {
+  pthread_mutex_lock(&dicaTrava);
+  memset(dicas, 0, sizeof dicas);
+  dicaProx = 0;
+  pthread_mutex_unlock(&dicaTrava);
+}
+
+static int dicaLer(const char *id, int temp, int ep, Dica *d) {
+  const Dica *v;
+  pthread_mutex_lock(&dicaTrava);
+  if ((v = dicaAchar(id, temp, ep))) *d = *v;
+  pthread_mutex_unlock(&dicaTrava);
+  return v != NULL;
+}
+
+int arte_reserva_foto(const char *imdb, int temp, int ep, char *foto, size_t tam) {
+  char id[16];
+  const Dica *v;
+  int ok = 0;
+  size_t n = imdb ? strcspn(imdb, ":") : 0;
+  if (!n || n >= sizeof id || temp < 1 || ep < 1) return 0;
+  memcpy(id, imdb, n); id[n] = 0;
+  pthread_mutex_lock(&dicaTrava);
+  if ((v = dicaAchar(id, temp, ep)) && v->foto[0] && strlen(v->foto) < tam) {
+    snprintf(foto, tam, "%s", v->foto);
+    ok = 1;
+  }
+  pthread_mutex_unlock(&dicaTrava);
   return ok;
 }
 
@@ -350,6 +421,10 @@ static int reservaStill(const char *chave, const char *id, int temp, int ep,
       arfGravar(chaveId, tid);
     }
     temInfo = aepLer(id, temp, ep, &absoluto, &dia);
+    if (!temInfo) {
+      Dica d;
+      if (dicaLer(id, temp, ep, &d) && d.absoluto > 0) { temInfo = 1; absoluto = d.absoluto; dia = d.dia; }
+    }
     snprintf(api, sizeof api,
              "https://api.themoviedb.org/3/tv/%ld/season/%d/episode/%d?api_key=%s", idTv, temp, ep, chave);
     // Com o codigo HTTP: 404 e "o TMDB nao tem este numero" (vale casar e
@@ -613,6 +688,13 @@ static unsigned long long relogioMonotonico(void) {
   return (unsigned long long)t.tv_sec * 1000ull + (unsigned long long)(t.tv_nsec / 1000000);
 }
 static unsigned long long (*arfRelogio)(void) = relogioMonotonico;
+
+static void arfEsquecerNegativa(const char *chave) {
+  pthread_mutex_lock(&arfTrava);
+  for (unsigned i = 0; i < ARF_N; i++)
+    if (arfMem[i].uso && !arfMem[i].valor[0] && !strcmp(arfMem[i].chave, chave)) memset(&arfMem[i], 0, sizeof arfMem[i]);
+  pthread_mutex_unlock(&arfTrava);
+}
 
 void arte_fonte_cache_limpar(void) {
   pthread_mutex_lock(&arfTrava);

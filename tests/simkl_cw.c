@@ -43,6 +43,25 @@ _Static_assert(AJ_SALVOS_LOCAL == 0 && AJ_SALVOS_TRAKT == 1 && AJ_SALVOS_SIMKL =
 #ifndef SIMKL_ANIME_FIXTURE
 const char *metaprov_idioma(void) { return "en"; }
 char *fichameta_ler(const char *key, long ttl) { (void)key; (void)ttl; return NULL; }
+// simklprox.c, fake: a page whose list is numbered as TVDB.
+#include "../src/simklprox.h"
+int simklprox_salvo(const char *imdb, long long simkl, int numero, unsigned visto, SimklProx *r) {
+  (void)visto;
+  (void)imdb; (void)simkl; (void)numero; memset(r, 0, sizeof *r); return 0;
+}
+int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
+  memset(r, 0, sizeof *r);
+  if (p->ultimo < 0 || p->eps[p->ultimo].tvdb.e <= 0) return 0;
+  r->t = p->eps[p->ultimo].tvdb.t; r->e = p->eps[p->ultimo].tvdb.e + 1;
+  return 1;
+}
+// Optional in simkl.c, but macOS does not link a weak symbol nobody defines.
+#include "../src/artereserva.h"
+void arte_reserva_still(const char *imdb, int temp, int ep, const char *foto, int absoluto, const char *data) {
+  (void)imdb; (void)temp; (void)ep; (void)foto; (void)absoluto; (void)data;
+}
+void desc_refazer_continuar(void) {}
+void cwo_marcar_estreia(const char *id, long long ms) { (void)id; (void)ms; }
 #endif
 
 // One file kept for real: the saved library (simklbib.c). The rest of the
@@ -469,6 +488,7 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
     const char *d = strstr(url, "date_from=");
     size_t k;
     assert(strstr(url, "extended=full_anime_seasons") && strstr(url, "episode_watched_at=yes") &&
+           strstr(url, "next_watch_info=yes") &&
            strstr(url, "episode_tvdb_id=yes") && strstr(url, "language=en") &&
            strstr(url, "include_all_episodes=yes") &&
            !strstr(url, "page=") && !strstr(url, "limit="));
@@ -495,6 +515,7 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
                     !strcmp(tipo, "movies"))) ||
         (grandeTipo && !strcmp(tipo, grandeTipo))) {
       assert(strstr(url, "extended=full_anime_seasons") && strstr(url, "episode_watched_at=yes") &&
+           strstr(url, "next_watch_info=yes") &&
              strstr(url, "episode_tvdb_id=yes") && strstr(url, "language=en") &&
              !strstr(url, "page=") && !strstr(url, "limit="));
       assert(strstr(url, "include_all_episodes=yes") ||
@@ -1014,9 +1035,25 @@ static void retomadaTemporadas(void) {
     n = refazerRetomada(v, 16);
     assert(temCartao(v, n, "tt90:0:1", 45)); assert(temCartao(v, n, "tt90:1:11", 45));
   }
+  // Both seasons in watching and nothing watched in the second: the card stays
+  // with the first, whichever Simkl lists first.
+#define S2_NADA "{\"status\":\"watching\",\"mapped_tvdb_seasons\":[2],\"next_to_watch\":\"E1\",\"last_watched_at\":null," \
+  "\"show\":{\"title\":\"K Season 2\",\"ids\":{\"simkl\":91,\"imdb\":\"tt90\"}}}"
+  PLAYBACK = "[]";
+  for (int i = 0; i < 2; i++) {
+    WATCHING_ANIME = i ? "{\"anime\":[" S2_NADA "," S1 "]}" : "{\"anime\":[" S1 "," S2_NADA "]}";
+    int n = refazerRetomada(v, 16);
+    int nela = 0;
+    for (int j = 0; j < n; j++) if (!strncmp(v[j].imdb, "tt90", 4)) { nela++; assert(!strcmp(v[j].titulo, "K")); }
+    assert(nela == 1); assert(temCartao(v, n, "tt90:1:10", 0));
+  }
+  // No IMDb id: no list to ask, so TVDB's number.
+  WATCHING_ANIME = "{\"anime\":[{\"status\":\"watching\",\"mapped_tvdb_seasons\":[2],\"next_to_watch\":\"E2\",\"last_watched_at\":\"" NOVO "\","
+    "\"show\":{\"title\":\"K\",\"ids\":{\"simkl\":95,\"tmdb\":777}},\"seasons\":[" TEMP("1", EP("1", "2", "13", NOVO)) "]}]}";
+  { int n = refazerRetomada(v, 16); assert(temCartao(v, n, "tmdb:777:2:14", 0)); }
   WATCHING = a; WATCHING_ANIME = b; FEITO_SERIES = c; FEITO_ANIME = d; HOLD = h; DROPPED = x; PLAYBACK = p;
   simkl_esquecer(); free(bibTexto); bibTexto = NULL;
-  OK("one entry per season: a pause goes for a later season, and its next is TVDB's");
+  OK("one entry per season: a pause goes for a later season, and the one watched last has the card");
 }
 
 static void maisMenos(void) {

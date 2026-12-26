@@ -13,6 +13,7 @@
 #include <stddef.h>
 #include "catalogo.h"
 #include "colecoes.h"
+#include "simklprox.h"
 #include "perfisessao.h"
 
 // Solta a cache de corpos de manifesto entre ciclos e zera o estado da
@@ -242,6 +243,8 @@ int  desc_busca_base_oculta(const char *base);
 // lista vazia. `f` devolve 0 (nao espere: sem conta), 1 (espere: perfil ainda
 // nao escolhido) ou 2 (espere ate 10 s). Sem gancho, nao ha espera.
 void desc_espera_addons_definir(int (*f)(void));
+// The lists simklprox.c looks the next anime episode up in (main.c hands them over).
+void desc_simkl_listas(SimklProxListas *l);
 // Troca de perfil: a proxima volta espera de novo o ciclo da conta antes de ler a lista.
 void desc_esperar_conta(void);
 void desc_alvo_busca(const char *base, const char *tipo, const char *id,

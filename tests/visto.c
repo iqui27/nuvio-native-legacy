@@ -171,6 +171,17 @@ int farolsinal_importacao_marcar(int p, uint64_t sessao, FarolNotaOrigem origem,
   (void)p; (void)sessao; (void)origem; (void)conta; (void)cursor; (void)completo; return 1;
 }
 void farol_gosto_atualizado_fundo(void) {}
+// Optional in simkl.c, but macOS does not link a weak symbol nobody defines.
+#include "../src/simklprox.h"
+int simklprox_salvo(const char *imdb, long long simkl, int numero, unsigned visto, SimklProx *r) {
+  (void)visto;
+  (void)imdb; (void)simkl; (void)numero; memset(r, 0, sizeof *r); return 0;
+}
+int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) { (void)p; memset(r, 0, sizeof *r); return 0; }
+void arte_reserva_still(const char *imdb, int temp, int ep, const char *foto, int absoluto, const char *data) {
+  (void)imdb; (void)temp; (void)ep; (void)foto; (void)absoluto; (void)data;
+}
+void desc_refazer_continuar(void) {}
 #ifndef NV_SIMKLVISTO_H   // simkl_desmarcar.c liga o modulo de verdade
 void simklvisto_refazer(void) {}
 void simklvisto_esquecer(void) {}

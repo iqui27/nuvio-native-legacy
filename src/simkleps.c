@@ -36,14 +36,15 @@ static int dias(const char *s, long *out) {
 }
 
 // Lower-case ASCII letters and digits only, without the word "part" or a "(1)"
-// marker: the catalogs disagree on how they write two-part episodes.
-static int normalizar(const char *s, char *d) {
+// marker: the catalogs disagree on how they write two-part episodes. `partes`
+// keeps the marker's number, so "(1)" is "Part 1".
+static int normalizar(const char *s, char *d, int partes) {
   int n = 0;
   char antes = 0;
   if (!s) s = "";
   while (*s && n < NOME_MAX) {
     unsigned char c = (unsigned char)*s;
-    if (c == '(' && isdigit((unsigned char)s[1]) && s[2] == ')') { antes = ')'; s += 3; continue; }
+    if (c == '(' && isdigit((unsigned char)s[1]) && s[2] == ')') { if (partes) d[n++] = s[1]; antes = ')'; s += 3; continue; }
     if (!isalnum((unsigned char)antes) && !(antes & 0x80) &&
         tolower(c) == 'p' && tolower((unsigned char)s[1]) == 'a' &&
         tolower((unsigned char)s[2]) == 'r' && tolower((unsigned char)s[3]) == 't' &&
@@ -91,10 +92,16 @@ int simkleps_mesmo(const char *dataA, const char *nomeA, const char *dataB, cons
   // One day apart is the same broadcast in two time zones.
   if (dif >= 0 && dif <= 1) return 1;
   char a[NOME_MAX + 1], b[NOME_MAX + 1];
-  int na = normalizar(nomeA, a), nb = normalizar(nomeB, b);
+  int na = normalizar(nomeA, a, 0), nb = normalizar(nomeB, b, 0);
   if (!generico(a) && !generico(b))
     return emComum(a, na, b, nb) * 200 > 55 * (na + nb) ? 1 : -1;
   return dif > 8 ? -1 : 0;
+}
+
+int simkleps_titulo_igual(const char *a, const char *b) {
+  char x[NOME_MAX + 1], y[NOME_MAX + 1];
+  normalizar(a, x, 1); normalizar(b, y, 1);
+  return !generico(x) && !strcmp(x, y);
 }
 
 // ---- lists ---------------------------------------------------------------
