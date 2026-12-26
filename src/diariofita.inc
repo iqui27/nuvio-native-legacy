@@ -50,9 +50,38 @@ static int dfCasa(const FitaItem *t, int f) {
   return filtroCasa(&e, f);
 }
 
-// A folha e as acoes trabalham com a vez escolhida: a mais recente do cartaz.
+// As vezes do mesmo titulo no mesmo dia moram num cartaz so. `qual` conta em
+// ordem: 1 = a primeira do dia. S.itens vem da mais nova para a mais velha.
+static int dfVezes(const DiarioEntrada *e, int *qual) {
+  int n = 0, dia = fita_dia(e->quando), depois = -1;
+  for (int i = 0; i < S.nItens; i++) {
+    if (strcmp(S.itens[i].id, e->id) || fita_dia(S.itens[i].quando) != dia) continue;
+    if (mesmoRegistro(&S.itens[i], e)) depois = n;
+    n++;
+  }
+  if (qual) *qual = depois < 0 ? n : n - depois;
+  return n;
+}
+
+// As acoes passam para outra vez do mesmo cartaz: d > 0 = a seguinte no dia.
+static void dfVezTrocar(int d, int volta) {
+  int q, n = dfVezes(&S.folhaEnt, &q), alvo = q + d, k = 0, dia = fita_dia(S.folhaEnt.quando);
+  if (volta) alvo = (alvo + n - 1) % (n ? n : 1) + 1;
+  if (alvo < 1 || alvo > n) return;
+  for (int i = S.nItens - 1; i >= 0; i--) {
+    if (strcmp(S.itens[i].id, S.folhaEnt.id) || fita_dia(S.itens[i].quando) != dia || ++k != alvo) continue;
+    S.muralSel = i;
+    S.folhaEnt = S.itens[i];
+    return;
+  }
+}
+
+// A folha e as acoes trabalham com a vez escolhida; sem folha, a mais recente do cartaz.
 static void dfAlinhar(void) {
   if (!dfTem()) return;
+  if (S.folha == FOLHA_NOTA || S.folha == FOLHA_ACOES)
+    for (int i = 0; i < S.nItens; i++)
+      if (mesmoRegistro(&S.itens[i], &S.folhaEnt)) { S.muralSel = i; return; }
   for (int i = 0; i < S.nItens; i++)
     if (mesmoRegistro(&S.itens[i], &D.f.v[D.sel].e)) { S.muralSel = i; return; }
 }
@@ -579,6 +608,7 @@ static void dfAcoes(float v, float a, int ptr) {
   char nome[160], ep[64], s[240], m[24];
   FitaItem t = { .e = S.folhaEnt, .n = 1, .epDe = S.folhaEnt.episodio, .epAte = S.folhaEnt.episodio };
   float x = DF_NOTA_X, y = 380.0f, k = dfK(v, 0) * a;
+  int qual, vezes = dfVezes(&S.folhaEnt, &qual);
   montarAcoesFolha(&S.folhaEnt, &la);
   dfTitulo(&t, nome, sizeof nome, ep, sizeof ep);
   escreverTokBruta(F00_TXT(HERO), nome, NV_C_GLASS_FG, x, 228.0f, 1290.0f, k);
@@ -596,10 +626,19 @@ static void dfAcoes(float v, float a, int ptr) {
     int id = la.ids[i], apagar = id == ACT_APAGAR;
     const char *ico = "aj_calendar", *rot = "", *desc = "";
     char dsc[160] = "";
-    float passo = la.n > 7 ? 76.0f : 88.0f;
+    float passo = la.n > 8 ? 70.0f : la.n > 7 ? 76.0f : 88.0f;
     GfxRect r = { x - 20.0f, y + passo * (float)i, 780.0f, passo - 4.0f };
     float f = foco_vivo(&S.acaoLinha, 100 + id, i == S.acaoLinha), ks = dfK(v, 1 + i / 2) * a;
-    if (id == ACT_RETOMAR) {
+    if (id == ACT_EPISODIO) {               // filme visto duas vezes no dia: so a hora separa
+      if (S.folhaEnt.episodio) snprintf(dsc, sizeof dsc, "S%d · E%d · ", S.folhaEnt.temporada, S.folhaEnt.episodio);
+      else if (!(S.folhaEnt.flags & DIARIO_F_DATA_APROX)) {
+        char hora[16];
+        hora_tela_t(hora, sizeof hora, (time_t)S.folhaEnt.quando);
+        snprintf(dsc, sizeof dsc, "%s · ", hora);
+      }
+      snprintf(dsc + strlen(dsc), sizeof dsc - strlen(dsc), i18n("%d de %d"), qual, vezes);
+      ico = S.folhaEnt.episodio ? "aj_list-video" : "aj_film"; rot = i18n(S.folhaEnt.episodio ? "Episódio" : "Sessão"); desc = dsc;
+    } else if (id == ACT_RETOMAR) {
       dormiu_rotulo(S.folhaEnt.dormiuSeg, m, sizeof m);
       snprintf(dsc, sizeof dsc, i18n("de %s"), m);
       ico = "aj_play"; rot = i18n("Retomar de onde dormiu"); desc = dsc;
@@ -617,16 +656,17 @@ static void dfAcoes(float v, float a, int ptr) {
       else { float ar, ag, ab; acento(&ar, &ag, &ab); gfx_cor(r, 20.0f / r.h, ar, ag, ab, ks * f); }
     }
     uint32_t tc = apagar ? NV_C_STATUS_RED : NV_C_GLASS_FG;
-    float ir, ig, ib, ia, t2 = (float)ajustes_tinta_foco() / 255.0f, tx = r.x + 76.0f, ty = desc[0] ? r.y + 14.0f : r.y + (r.h - 28.0f) * .5f;
+    float ir, ig, ib, ia, t2 = (float)ajustes_tinta_foco() / 255.0f, tx = r.x + 76.0f, ty = desc[0] ? r.y + (la.n > 8 ? 8.0f : 14.0f) : r.y + (r.h - 28.0f) * .5f;
     tokRgba(tc, &ir, &ig, &ib, &ia);
     gfx_icone((GfxRect){ r.x + 24.0f, r.y + (r.h - 28.0f) * .5f, 28.0f, 28.0f }, ico,
               anim_mistura(ir, t2, f), anim_mistura(ig, t2, f), anim_mistura(ib, t2, f), ia * ks);
     escreverFoco(papelBodyL(), rot, tc, f, tx, ty, 560.0f, ks);
     if (desc[0]) escreverFoco(papelCap(), desc, NV_C_GLASS_FG_66, f, tx, ty + 32.0f, 560.0f, ks);
-    if (id == ACT_DATA && f > .005f) {      // ← → andam um dia: as setas so aparecem quando valem
-      gfx_icone((GfxRect){ r.x + r.w - 92.0f, r.y + r.h * .5f - 13.0f, 26.0f, 26.0f }, "pl_chevron-left", t2, t2, t2, ks * f);
+    if ((id == ACT_DATA || id == ACT_EPISODIO) && f > .005f) {   // ← → andam um dia, ou uma vez do dia: as setas so aparecem quando valem
+      int antes = id == ACT_DATA || qual > 1, depois = id == ACT_DATA ? podeMudarDataMais(&S.folhaEnt) : qual < vezes;
+      gfx_icone((GfxRect){ r.x + r.w - 92.0f, r.y + r.h * .5f - 13.0f, 26.0f, 26.0f }, "pl_chevron-left", t2, t2, t2, ks * f * (antes ? 1 : .3f));
       gfx_icone((GfxRect){ r.x + r.w - 52.0f, r.y + r.h * .5f - 13.0f, 26.0f, 26.0f }, "pl_chevron-right", t2, t2, t2,
-                ks * f * (podeMudarDataMais(&S.folhaEnt) ? 1 : .3f));
+                ks * f * (depois ? 1 : .3f));
     }
     if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, clickAcaoItem, id, 0);
   }
