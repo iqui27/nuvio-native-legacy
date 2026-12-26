@@ -6892,12 +6892,12 @@ static int avBotoes(int *ids) {
 
 // CONTA DE UMA CONEXAO (issue 205): abrir o canal seguinte na hora e o escolhido
 // logo depois pede duas conexoes, e o provedor recusa a que ficaria. Vale o canal
-// no ar OU o alvo: a ordem do guia mistura Xtream com as outras fontes.
+// no ar OU o alvo, cada um pela conta dele: a ordem do guia mistura contas Xtream
+// e as outras fontes.
 static int avZapUmaConexao(void) {
   CatItem alvo;
-  if (!xtream_conexoes_limitadas()) return 0;
-  return xtream_e_id(player_id_canal()) ||
-         (guia_zap_ver(player_id_canal(), avZapSalto(), &alvo) && xtream_e_id(alvo.imdb));
+  return xtream_canal_limitado(player_id_canal()) ||
+         (guia_zap_ver(player_id_canal(), avZapSalto(), &alvo) && xtream_canal_limitado(alvo.imdb));
 }
 // CH+/CH-, PgUp/PgDn e os botoes "Canal -/+": o toque sozinho troca na hora, os
 // seguidos somam ao debounce (aovivo.h). Com uma conexao so, todos esperam.
