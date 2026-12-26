@@ -1728,7 +1728,7 @@ static char amigoDoPainel[96];
 static int amigoDePessoas, pessoasSobrePainel;
 static NvPerfilSessao sessaoDoPainel;
 
-typedef enum { GRUPO_SEM_ORIGEM, GRUPO_SALVOS, GRUPO_JUNTOS } OrigemGrupo;
+typedef enum { GRUPO_SEM_ORIGEM, GRUPO_SALVOS, GRUPO_JUNTOS, GRUPO_PERFIL } OrigemGrupo;
 static struct { OrigemGrupo origem; Tela tela; NvPerfilSessao sessao; int consentindo; } voltaGrupo;
 
 static int compRestritoAtual(void) {
@@ -7381,10 +7381,6 @@ void app_evento(const SDL_Event *e) {
   if (trilhas_aberta()) { trilhas_evento(e); return; }
   // A TELA DE CONQUISTAS (2.1), aberta pelo Perfil: tela inteira, come o teclado.
   if (conquistas_aberto() && conquistasEmPrimeiroPlano()) {
-    // T-01: OK nos primeiros 300 ms da ida da porta Jornadas e descartado.
-    if (e->type == SDL_KEYDOWN && perfil_t01_descarta_ok() &&
-        (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER ||
-         e->key.keysym.sym == SDLK_SPACE)) return;
     conquistas_evento(e); return;
   }
   // O GUIA DA 2.0 (novidades20.h) e tela inteira e come o teclado todo,
@@ -7875,10 +7871,6 @@ void app_evento(const SDL_Event *e) {
     case TELA_ESPORTES:   esportesui_evento(e); break;
     case TELA_PERFIL:     perfil_evento(e);     break;
     case TELA_DIARIO:
-      // T-01: OK nos primeiros 300 ms da ida e descartado (nao dispara a 1a acao da pagina).
-      if (e->type == SDL_KEYDOWN && perfil_t01_descarta_ok() &&
-          (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER ||
-           e->key.keysym.sym == SDLK_SPACE)) break;
       diarioui_evento(e);
       break;
     case TELA_SOCIAL:     amigoperfil_evento(e); break;
@@ -7997,6 +7989,33 @@ static void retomarSonoTitulo(const char *id, int t, int e, int seg, int dur) {
   else desc_pedir_titulo(base);
 }
 
+// ASSISTIR vindo do Perfil e do Diario: abre a pagina e ja toca. Fora do
+// catalogo, espera o titulo chegar; se demorar, fica so a pagina.
+static struct { char id[64]; int t, e, inicio; Uint32 desde; } tocarQuando;
+static int tocarInicio;                  // o pedido desta pagina comeca do zero
+
+static void tocarPagina(int t, int e, int inicio) {
+  if (t >= 0 && e > 0) { cwTocarT = t; cwTocarE = e; }
+  cwEspera = 0; cwRewatch = -1;
+  tocarInicio = inicio;
+  detail_pedir_reproduzir();
+}
+
+static void tocarPorId(const char *id, int t, int e, int inicio) {
+  char base[DIARIO_ID_MAX];
+  int idx;
+  if (!id || !id[0]) return;
+  diario_separar_id(id, base, sizeof base, NULL, NULL);
+  if (!base[0]) snprintf(base, sizeof base, "%s", id);
+  tocarQuando.id[0] = 0;
+  idx = cat_indice_por_imdb(base);
+  if (idx >= 0) { if (abrirPorIndice(idx)) tocarPagina(t, e, inicio); return; }
+  snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", base);
+  tocarQuando.t = t; tocarQuando.e = e; tocarQuando.inicio = inicio;
+  tocarQuando.desde = SDL_GetTicks();
+  desc_pedir_titulo(base);
+}
+
 static void trocaDeTituloSeSolicitada(void) {
   int alvo = detail_pediu_abrir();
   if (alvo >= 0) {
@@ -8022,6 +8041,10 @@ static void trocaDeTituloSeSolicitada(void) {
         if (player_aberto() || player_retido()) player_encerrar();
         detail_volta_notar(novo);
         abrirItemPorIndice(novo, c);
+        if (tocarQuando.id[0] && detail_aberto() && !strcmp(c->imdb, tocarQuando.id) &&
+            SDL_GetTicks() - tocarQuando.desde < 15000u)
+          tocarPagina(tocarQuando.t, tocarQuando.e, tocarQuando.inicio);
+        tocarQuando.id[0] = 0;
 #ifdef NV_ANDROID
         if (tvHomePending.tipo == DL_TOCAR && detail_aberto() &&
             tvHomePending.tvProfile == perfis_ativo() && ajustes_tv_home() && !perfil_infantil_ativo() &&
@@ -9570,6 +9593,8 @@ static void rotearDetalhe(void) {
     int doInicio = detail_pediu_do_inicio();
     int pedidoUsuario = detail_pedido_usuario_pendente();
     int querTocar = detail_pediu_reproduzir() || doInicio;
+    if (pedidoUsuario) tocarInicio = 0;
+    if (querTocar && tocarInicio) { doInicio = 1; tocarInicio = 0; }
     if (pedidoUsuario) {
       // Pedido da propria ficha (Reproduzir/do inicio): uma folha de espera
       // dispensada nao deixa resquicio — o episodio gravado em cwTocar* (ou o
@@ -10946,10 +10971,23 @@ void app_atualizar(float dt, Uint32 agora) {
   // Um Back depois de M já deve chegar à página de destino.
   perfil_atualizar(dt, agora);
   if (tela == TELA_PERFIL && perfil_pediu_atualizar()) pedirPerfil();
-  if (tela == TELA_PERFIL && (perfil_pediu_conquistas() || perfil_pediu_caca())) {
-    ponteiro_ocultar();
-    conquistas_abrir_do_perfil();
+  if (tela == TELA_PERFIL) {
+    int jor = perfil_pediu_jornada(), conq = perfil_pediu_conquistas();
+    char classico[24] = "";
+    int jaToca = 0;
+    if (jor >= 0) { ponteiro_ocultar(); conquistas_abrir_jornadas(jor); }
+    else if (conq) { ponteiro_ocultar(); conquistas_abrir_grade(); }
+    else if (perfil_pediu_caca()) { ponteiro_ocultar(); conquistas_abrir_do_perfil(); }
+    else if (perfil_pediu_pessoa()) { ponteiro_ocultar(); conquistas_abrir_pessoas(); }
+    else if (perfil_pediu_grupo()) abrirGrupoDe(GRUPO_PERFIL);
+    else if (perfil_pediu_trakt()) { ajustes_abrir_no_trakt(); trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
+    else if (perfil_pediu_titulo(classico, sizeof classico, &jaToca) && jaToca) tocarPorId(classico, 0, 0, 0);
+    else if (classico[0]) {
+      int ic = cat_indice_por_imdb(classico);
+      if (ic >= 0) abrirPorIndice(ic); else desc_pedir_titulo(classico);
+    }
   }
+  if (tela == TELA_DIARIO && diarioui_pediu_busca()) { trocarTela(TELA_BUSCA); menu_definir_destino(MENU_BUSCAR); }
   { char chave[96];
     if (trilhas_pediu_conquistas(chave, sizeof chave)) {
       emblemaDaTrilha = 1;
@@ -11190,16 +11228,7 @@ void app_atualizar(float dt, Uint32 agora) {
       if (pAno > 0 && pMes >= 1 && pMes <= 12) diarioui_abrir_mes(pAno, pMes);
       else diarioui_abrir();
       trocarTela(TELA_DIARIO);
-      if (perfil_t01_ativo()) diarioui_entrada_pronta();   // o morph ja fez o fade de entrada
-    }
-    // S-21: porta bloqueada no perfil infantil nunca fecha calada: aviso visivel na Ilha.
-    if (tela == TELA_PERFIL) {
-      int bloq = perfil_pediu_bloqueio();
-      if (bloq == 4 && podeVerBloqueioCelular())
-        companionui_abrir_bloqueio();
-      else if (bloq)
-        ilha_avisar("grupo:inf", ILHA_INFO, bloq == 4 ? "aj_smartphone" : "aj_lock",
-                    i18n("Disponível apenas em perfis adultos."), 3500u, 0);
+      diarioui_do_perfil();                 // os cartazes viajam da fita do Perfil
     }
     if ((tela == TELA_PERFIL && perfil_pediu_login()) ||
         (tela == TELA_DIARIO && diarioui_pediu_login())) {
@@ -11530,7 +11559,6 @@ void app_atualizar(float dt, Uint32 agora) {
         if (tela == TELA_BIBLIOTECA) biblioteca_retomar();
         menu_abrir();
       } else if (tela == TELA_DIARIO) {
-        perfil_t01_voltar();               // T-01: a volta recolhe a pagina (1 - B(s/500))
         trocarTela(TELA_PERFIL);
         menu_definir_destino(MENU_PERFIL);
         perfil_focar_chave("porta:diario");
@@ -11559,7 +11587,6 @@ void app_atualizar(float dt, Uint32 agora) {
           perfil_focar_chave(perfilFocoRetorno);
           perfilFocoRetorno[0] = 0;
         }
-        perfil_voltar_ao_duelo();
       } else {
         voltarTela();
       }
@@ -11862,6 +11889,8 @@ void app_atualizar(float dt, Uint32 agora) {
         (void)stipo;
         idx = cat_indice_por_imdb(si);
         if (idx >= 0) abrirPorIndice(idx); else desc_pedir_titulo(si);
+      } else if (diarioui_pediu_tocar(sid, sizeof sid, &st, &se)) {
+        tocarPorId(sid, st, se, 1);
       } else if (diarioui_pediu_retomar(sid, sizeof sid, &st, &se, &sseg, &sdur) && sid[0]) {
         retomarSonoTitulo(sid, st, se, sseg, sdur);
       }
@@ -13190,8 +13219,6 @@ void app_atualizar(float dt, Uint32 agora) {
   novidades20_atualizar(dt, agora);
   comecar_atualizar(dt, agora);
   celebracaoNoPlayer();
-  { SDL_Event fe;                                   // T-01: fila de 1 do D-pad (primeiros 120 ms)
-    if (perfil_t01_fila_tomar(tela == TELA_DIARIO || conquistas_aberto(), &fe)) app_evento(&fe); }
   int coberta = celebracaoCoberta();
   celebracaoNoDestino(coberta);
   conquistas_aviso_suspender(coberta);
@@ -13302,10 +13329,7 @@ static void desenharCena(Uint32 agora) {
       case TELA_ESPORTES:   esportesui_desenhar(agora); break;
       case TELA_PERFIL:     perfil_desenhar(agora);     break;
       case TELA_DIARIO:
-        // T-01: com o morph porta -> pagina em curso o hub desenha a cena e a
-        // pagina entra so como conteudo (crossfade 120-280 ms). Depois, o normal.
-        if (perfil_t01_ativo()) perfil_t01_desenhar(agora, diarioui_desenhar_conteudo);
-        else diarioui_desenhar(agora);
+        diarioui_desenhar(agora);
         break;
       case TELA_SOCIAL:     amigoperfil_desenhar(agora);     break;
       case TELA_CACA:       cacaui_desenhar(agora);     break;
@@ -13385,7 +13409,7 @@ static void trocaCongelarTudo(void) { trocaCongelarCom(1); }
 static void trocaDesenhar(void) {
   troca.viva = 1;
   if (!troca.ativa) return;
-  if (player_visivel() || perfil_t01_ativo()) { trocaSoltar(); return; }
+  if (player_visivel()) { trocaSoltar(); return; }
   if (!troca.inteira && troca.quadro != anim_quadro_id) {
     float dt = anim_dt_quadro > 0.034f ? 0.034f : anim_dt_quadro;
     troca.t += dt * 1000.0f / (anim_politica_reduzida ? TROCA_REDUZIDA_MS : TROCA_MS);
@@ -13395,7 +13419,7 @@ static void trocaDesenhar(void) {
   trocaPintar();
 }
 static int trocaSoCopia(void) {
-  if (!troca.inteira || player_visivel() || perfil_t01_ativo()) return 0;
+  if (!troca.inteira || player_visivel()) return 0;
   trocaDesenhar();
   troca.inteira = 0;
   return 1;

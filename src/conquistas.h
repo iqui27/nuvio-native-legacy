@@ -14,7 +14,12 @@ void conquistas_abrir_grade(void); // Destino explicito Conquistas.
 void conquistas_abrir_jornadas(int focoCaca);
 void conquistas_abrir_emblema(const char *chave);
 int  conquistas_segmento(void);    // 0 = Jornadas, 1 = Conquistas (para testes).
+// Os 18 cristais: quantos ja foram ganhos e os tres mais altos (familia e nivel; 0 = sem).
+int  conquistas_cristais(int fam[3], int nivel[3]);
+void conquistas_abrir_pessoas(void);      // Perfil: "Encontrar uma pessoa".
 void conquistas_ocultar(void);
+// O cristal de uma familia (CQ_FAM_*) num nivel, para outras telas.
+void conquistas_desenhar_cristal(float x, float y, float lado, int fam, int nivel, float a);
 int  conquistas_aberto(void);
 int  conquistas_editando_pessoa(void);
 void conquistas_evento(const SDL_Event *e);
@@ -70,9 +75,6 @@ enum {
 int  conquistas_vista(void);
 int  conquistas_foco(void);
 const char *conquistas_foco_chave(void);
-int  conquistas_aba(void);
-int  conquistas_topo(void);
-int  conquistas_filtradas(void);
 // Os alvos focaveis do quadro atual (coordenadas de tela). Devolve quantos.
 int  conquistas_teste_itens(int *ids, GfxRect *rs, int max);
 void conquistas_teste_esquecer(void);

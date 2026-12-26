@@ -16,22 +16,20 @@ void diarioui_desenhar_foco_trava(void);
 int  diarioui_quer_sair(void);
 int  diarioui_pediu_relogio(void);
 int  diarioui_pediu_titulo(char *id, size_t tam, char *tipo);
+int  diarioui_pediu_tocar(char *id, size_t tam, int *t, int *e);   // Assistir de novo, do comeco
 int  diarioui_pediu_retomar(char *id, size_t tam, int *t, int *e, int *seg, int *dur);
 int  diarioui_pediu_sync(void);
 void diarioui_abrir_mes(int ano, int mes);
-// T-01 (Fluxo 07): o hub desenha o morph porta -> pagina e pede aqui SO o conteudo
-// da pagina (sem fundo/moldura), com alfa; `entrada_pronta` pula o fade proprio.
-void diarioui_desenhar_conteudo(float alfa);
-void diarioui_entrada_pronta(void);
-// Retém a página, sem input, da chamada de Voltar ao término do T-01.
-void diarioui_t01_reter(int reter);
+// Chamar logo depois de abrir, vindo do Perfil: os cartazes viajam da fita de la.
+void diarioui_do_perfil(void);
+// "Adicionar algo que ja vi": o roteador abre a Busca.
+int  diarioui_pediu_busca(void);
 int  diarioui_pediu_login(void);
 const char *diarioui_foco_chave(void);
 int  diarioui_teste_sync_foco(void);
 int  diarioui_teste_sync_disponivel(void);
 
 #ifdef NV_DIARIOUI_TEST
-void diarioui_teste_abrir_dias(void);
 void diarioui_teste_abrir_nota(void);
 void diarioui_teste_abrir_acoes(void);
 void diarioui_teste_abrir_sync(void);
@@ -44,7 +42,8 @@ void diarioui_teste_sync_sim_ex(int temOverride, int disponivel, int ligado,
                                 const char *simklMsg, int simklAtivo, int simklErr, int simklSync,
                                 int cofreErr, int cofreSync, int pend);
 float diarioui_teste_folha_anim(void);
-int diarioui_teste_pagina_visivel(float *grade, float *editorial);
+int diarioui_teste_fita_n(void);
+int diarioui_teste_fita_sel(void);
 int diarioui_teste_n(void);
 int diarioui_teste_zona(int *foco);
 int diarioui_teste_filtro_contagem(int filtro);

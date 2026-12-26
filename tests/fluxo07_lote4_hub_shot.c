@@ -120,7 +120,7 @@ static void diarioAna(void) {
   registrar(obras[2].id, 26, 19, 7);
   registrar(obras[1].id, 27, 19, 0);
   registrar(obras[0].id, 28, 18, 16);
-  assert(diario_n(0) == 41 && diario_n(4) == 0);
+  assert(diario_n(0) == 41 && diario_n(4) == 3);
 }
 
 static void socialAna(void) {
@@ -223,7 +223,7 @@ static void capturar(const char *nome, const char *esperado, int ativo) {
   assert(perfil_aberto() && sessao_logada() && perfis_ativo() == ativo);
   assert(perfil_infantil_ativo() == (ativo == 4));
   assert(menu_aberto() == (ativo == 1));
-  assert(!strcmp(perfil_foco_chave(), "porta:diario"));
+  assert(!strcmp(perfil_foco_chave(), ativo == 4 ? "infantil:proximo" : "porta:diario"));
   const char *chave = menu_aberto() ? focoMenu() : perfil_foco_chave();
   assert(!strcmp(chave, esperado));
   assert(ajustes_idioma_ingles() && ajustes_vidro() == vidro);
@@ -244,6 +244,38 @@ static void capturar(const char *nome, const char *esperado, int ativo) {
          gfx_modal_blur_w, gfx_modal_blur_h, perfis_item_ativo()->nome, diario_n(0));
 }
 
+static void perfil_teste_tecla(SDL_Keycode k) {
+  SDL_Event e = { .type = SDL_KEYDOWN };
+  e.key.keysym.sym = k;
+  perfil_evento(&e);
+}
+
+static void kidsFilmes(void) {
+  static const struct { const char *id, *titulo, *arte; } f[] = {
+    { "tt0120737", "The Fellowship of the Ring", "lotr-fellowship" },
+    { "tt0816692", "Interstellar", "interstellar" }, { "tt2543164", "Arrival", "arrival" } };
+  const char *dir = getenv("NV_F07_ARTE");
+  static CatItem cat[3];
+  for (int i = 0; i < 3; i++) {
+    snprintf(cat[i].imdb, sizeof cat[i].imdb, "%s", f[i].id);
+    snprintf(cat[i].tipo, sizeof cat[i].tipo, "movie");
+    snprintf(cat[i].titulo, sizeof cat[i].titulo, "%s", f[i].titulo);
+    snprintf(cat[i].poster, sizeof cat[i].poster, "%s/%s-poster.jpg", dir, f[i].arte);
+    snprintf(cat[i].backdrop, sizeof cat[i].backdrop, "%s/%s-hero.jpg", dir, i ? f[i].arte : "arrival");
+    diario_nome_definir(f[i].id, f[i].titulo, 2014, cat[i].poster);
+  }
+  cat_definir_tudo(cat, 3, NULL, 0);
+  for (int i = 0; i < 3; i++) registrar(f[i].id, 10 + 6 * i, 17, 0);
+  assert(dados_gravar("caca-l-trilha_kids.txt",
+    "v1 1795896840\n120\ttt0120737\t20011219\t0\t-\tThe Fellowship of the Ring\n"
+    "121\ttt0167261\t20021218\t0\t-\tThe Two Towers\n122\ttt0167260\t20031217\t0\t-\tThe Return of the King\n"));
+  caca_iniciar();
+  assert(caca_criar(CACA_TRILHA, 0, "kids", "The Lord of the Rings", "") == 0);
+  CacaInfo info = {0};
+  for (int i = 0; i < 200 && info.estado != CACA_PRONTA; i++) { caca_passo(agora + i, 0); caca_info(0, &info); SDL_Delay(5); }
+  assert(info.vistos == 1 && info.total == 3);
+}
+
 static void g17(void) {
   PerfilDados d;
   assert(perfil_infantil_ativo() && !strcmp(perfis_item_ativo()->nome, "Kids"));
@@ -255,7 +287,25 @@ static void g17(void) {
   perfil_abrir();
   perfil_definir_dados(&d);
   assert(perfil_estado() == PERFIL_ESTADO_PRONTO);
-  capturar("17-i3TEGs", "porta:diario", 4);
+  capturar("17-i3TEGs", "infantil:proximo", 4);
+  // Os tres botoes, so com o D-pad; Direita para no ultimo.
+  perfil_teste_tecla(SDLK_RIGHT); assert(!strcmp(perfil_foco_chave(), "infantil:cristais"));
+  perfil_teste_tecla(SDLK_RIGHT); perfil_teste_tecla(SDLK_RIGHT);
+  assert(!strcmp(perfil_foco_chave(), "infantil:diario"));
+  perfil_teste_tecla(SDLK_RETURN); assert(perfil_pediu_diario());
+  perfil_teste_tecla(SDLK_LEFT); perfil_teste_tecla(SDLK_RETURN);
+  assert(perfil_pediu_conquistas() && !perfil_pediu_diario());
+  perfil_fechar();
+  // Com tres filmes no mes e uma jornada a um passo do proximo cristal.
+  kidsFilmes();
+  assert(diario_perfil_dados_mes(0, 2026, 11, &d, RELOGIO_FIXO) && d.filmes == 3);
+  perfil_abrir();
+  perfil_definir_dados(&d);
+  CatItem cena;
+  assert(cat_copiar_por_id(d.destaques[0].id, NULL, &cena) && cena.backdrop[0]);
+  for (int i = 0; i < 300 && !tex_obter_hero(cena.backdrop); i++) { quadro(); SDL_Delay(4); }
+  for (int i = 0; i < 30; i++) quadro();
+  capturar("17-kids", "infantil:proximo", 4);
   perfil_fechar();
   perfil_encerrar();
 }

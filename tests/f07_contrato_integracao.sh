@@ -27,7 +27,7 @@ run_modo() {
 
   # Parte 1: Testes #1 e #2 (perfil.c)
   "$CC" -std=gnu11 -Isrc "${SDLF[@]}" -DF07_INTEG_PARTE=1 -ffunction-sections -fdata-sections \
-    -Wall -Wextra -Werror -Wno-unused-function "${extra[@]}" \
+    -Wall -Wextra -Werror -Wno-unused-function -Wno-format-truncation "${extra[@]}" \
     tests/f07_contrato_integracao.c "${GC[@]}" -pthread -lm -o "$TMP/p1_$modo"
   "$TMP/p1_$modo"
 
@@ -41,24 +41,24 @@ run_modo() {
 
   # Parte 3: Testes #4 e #8 (conquistas.c + cristal.inc + celebracao.inc)
   "$CC" -std=gnu11 -Isrc "${SDLF[@]}" -DF07_INTEG_PARTE=30 -ffunction-sections -fdata-sections \
-    -Wall -Wextra -Werror -Wno-unused-function "${extra[@]}" \
+    -Wall -Wextra -Werror -Wno-unused-function -Wno-format-truncation "${extra[@]}" \
     -c tests/f07_contrato_integracao.c -o "$TMP/p3_hooks_$modo.o"
   "$CC" -std=gnu11 -Isrc "${SDLF[@]}" -DF07_INTEG_PARTE=3 -ffunction-sections -fdata-sections \
-    -Wall -Wextra -Werror -Wno-unused-function "${extra[@]}" \
-    tests/f07_contrato_integracao.c "$TMP/p3_hooks_$modo.o" src/conquistasregra.c \
+    -Wall -Wextra -Werror -Wno-unused-function -Wno-format-truncation "${extra[@]}" \
+    tests/f07_contrato_integracao.c "$TMP/p3_hooks_$modo.o" src/conquistasregra.c src/conquista.c src/notasfilmes.c \
     "${GC[@]}" -pthread -lm -o "$TMP/p3_$modo"
   "$TMP/p3_$modo"
 
   # Parte 4: Teste #5 (travaui.c + trava.c)
   "$CC" -std=gnu11 -Isrc "${SDLF[@]}" -DF07_INTEG_PARTE=4 -ffunction-sections -fdata-sections \
-    -Wall -Wextra -Werror -Wno-unused-function "${extra[@]}" \
+    -Wall -Wextra -Werror -Wno-unused-function -Wno-format-truncation "${extra[@]}" \
     tests/f07_contrato_integracao.c src/trava.c src/dados.c src/js.c \
     "${GC[@]}" -pthread -lm -o "$TMP/p4_$modo"
   "$TMP/p4_$modo"
 
   # Parte 5: Teste #6 (companion.c COMP_MOTOR_PURO)
   "$CC" -std=gnu11 -Isrc -DCOMP_MOTOR_PURO -DF07_INTEG_PARTE=5 -ffunction-sections -fdata-sections \
-    -Wall -Wextra -Werror -Wno-unused-function "${extra[@]}" \
+    -Wall -Wextra -Werror -Wno-unused-function -Wno-format-truncation "${extra[@]}" \
     tests/f07_contrato_integracao.c src/companion.c src/js.c src/jsw.c \
     "${GC[@]}" -lm -o "$TMP/p5_$modo"
   "$TMP/p5_$modo"

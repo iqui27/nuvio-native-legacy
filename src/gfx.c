@@ -2332,6 +2332,97 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  gl_FragColor = vec4(c, uCor.a * m * ta);\n"
   "}\n"
   "#endif\n",
+  // O CRISTAL DE VIDRO do Fluxo 07 (shaders/f07-cristal-v1.glsl, aprovado na
+  // prancha). uFoco = nivel 0..5, com fracao; uPar = forma (CQ_FAM_*) e lado em
+  // px; uCor = cor da familia. Caro: so cristal.inc o chama, para dentro de um
+  // alvo que ele guarda, uma vez por cristal e nivel.
+  [GFX_CRISTAL_F07] =
+  "#ifdef GL_ES\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#endif\n#endif\n"
+  "float smax(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return max(a,b)+h*h*k*.25;}\n"
+  "float gD;vec2 gN;float gBest;float gSec;\n"
+  "void pl(vec2 p,vec2 n,float r,float k){\n"
+  "  float v=dot(p,n)-r;\n"
+  "  if(v>gBest){gSec=gBest;gBest=v;gN=n;}else if(v>gSec){gSec=v;}\n"
+  "  gD=smax(gD,v,k);\n"
+  "}\n"
+  "void poly(vec2 p,float n,float off,float r,float k){\n"
+  "  for(int i=0;i<16;i++){if(float(i)>=n)break;float a=off+float(i)*6.2831853/n;pl(p,vec2(cos(a),sin(a)),r,k);}\n"
+  "}\n"
+  "void field(vec2 p){\n"
+  "  gD=-9.;gBest=-9.;gSec=-9.;gN=vec2(0.,1.);\n"
+  "  if(uPar.x<.5)poly(p,6.,0.,.60,.10);\n"
+  "  else if(uPar.x<1.5)poly(p,4.,0.,.57,.62);\n"
+  "  else if(uPar.x<2.5)poly(p,4.,.7853982,.52,.16);\n"
+  "  else if(uPar.x<3.5){pl(p,vec2(0.,1.),.54,.14);pl(p,vec2(1.,0.),.54,.14);pl(p,vec2(-1.,0.),.54,.14);pl(p,vec2(.72,-.694),.47,.14);pl(p,vec2(-.72,-.694),.47,.14);}\n"
+  "  else if(uPar.x<4.5){poly(p,16.,0.,.62,.05);gD=length(p)-.63;}\n"
+  "  else poly(p,8.,.3926991,.61,.08);\n"
+  "}\n"
+  "float hash(float n){return fract(sin(n*91.7)*4375.5);}\n"
+  "vec3 env(vec3 r,vec3 c){\n"
+  "  float soft=smoothstep(.12,.45,r.y)*smoothstep(1.02,.72,r.y);\n"
+  "  float strip=exp(-pow((r.x*.82+r.y*.57-.62)*7.,2.));\n"
+  "  float left=exp(-pow((r.x+.72)*6.,2.))*.55;\n"
+  "  float under=smoothstep(-.25,-.85,r.y);\n"
+  "  return vec3(1.,.99,.97)*(soft*.75+strip*1.1+left)+c*under*1.1;\n"
+  "}\n"
+  "float core(vec2 q,float lv){\n"
+  "  vec2 c=q-vec2(0.,-.26);\n"
+  "  float g=exp(-dot(c*vec2(1.,1.1),c*vec2(1.,1.1))*mix(11.,4.2,lv));\n"
+  "  float n=uFoco<1.5?8.:uFoco<2.5?10.:uFoco<3.5?12.:14.;\n"
+  "  float a=atan(c.x,c.y)/6.2831853*n;\n"
+  "  float id=floor(a);\n"
+  "  float tw=.62+.55*hash(id+n)+.16*sin(0.*.7+id*2.4);\n"
+  "  float near=smoothstep(.02,.30,length(c));\n"
+  "  float split=step(.5,fract(a))*.16-.08;\n"
+  "  return g*mix(1.05,tw+split,near);\n"
+  "}\n"
+  "void main(){\n"
+  "  vec2 p=(vUv*2.-1.)*vec2(1.,-1.);\n"
+  "  float px=2.5/uPar.y;\n"
+  "  p*=1.+.05*dot(p,vec2(0.));\n"
+  "  field(p);\n"
+  "  float d=gD,ins=-gD;vec2 nb=gN;float seam=gBest-gSec;\n"
+  "  float a=smoothstep(-px,px,ins);\n"
+  "  float lv=clamp(uFoco/5.,0.,1.);\n"
+  "  vec3 c=uCor.rgb;\n"
+  "  float gold=smoothstep(3.,4.,uFoco)*(1.-smoothstep(4.,5.,uFoco));\n"
+  "  float plat=smoothstep(4.,5.,uFoco);\n"
+  "  c=mix(c,vec3(1.,.70,.20),gold*.94);\n"
+  "  c=mix(c,vec3(.90,.95,1.),plat*.62);\n"
+  "  float b1=.075,b2=.185,b3=.30;\n"
+  "  float s1=1.-smoothstep(b1-px,b1+px,ins);\n"
+  "  float s2=(1.-smoothstep(b2-px,b2+px,ins))*(1.-s1);\n"
+  "  float cut=smoothstep(1.5,2.,uFoco);\n"
+  "  float s3=(1.-smoothstep(b3-px,b3+px,ins))*(1.-s1)*(1.-s2)*cut;\n"
+  "  float slope=s1*1.35+s2*.62+s3*.20;\n"
+  "  vec3 N=normalize(vec3(nb*slope+vec2(0.)*.30,1.));\n"
+  "  vec3 R=vec3(2.*N.z*N.xy,2.*N.z*N.z-1.);\n"
+  "  float fr=.05+.95*pow(1.-N.z,1.6);\n"
+  "  vec2 rf=N.xy*.40;\n"
+  "  float lum=.10+lv*1.75;\n"
+  "  vec3 inner=vec3(core(p-rf*.95,lv),core(p-rf,lv),core(p-rf*1.05,lv));\n"
+  "  vec3 deep=c*c*1.25;\n"
+  "  vec3 col=vec3(.020,.022,.030)+c*.018;\n"
+  "  col+=mix(deep,c,smoothstep(.25,1.,inner.g))*inner*lum;\n"
+  "  col+=mix(c,vec3(1.),.55)*pow(clamp(inner.g,0.,1.2),4.)*lv*.55;\n"
+  "  col+=env(R,c*(.25+lv))*fr*(.38+.62*smoothstep(-.5,.5,uFoco));\n"
+  "  float table=(1.-s1)*(1.-s2)*(1.-s3);\n"
+  "  float sheen=smoothstep(.42,.0,abs(p.x*.55+p.y*.84-.40-0.*.5))*table;\n"
+  "  col+=vec3(1.)*sheen*.055;\n"
+  "  float up=.30+.70*smoothstep(-.4,1.,nb.y);\n"
+  "  col+=vec3(1.)*exp(-abs(ins-.006)*150.)*.62*up;\n"
+  "  col+=mix(vec3(1.),c,.35)*exp(-abs(ins-b1)*210.)*.34*up;\n"
+  "  col+=mix(vec3(1.),c,.45)*exp(-abs(ins-b2)*230.)*.26*up;\n"
+  "  col+=c*exp(-abs(ins-b3)*240.)*.22*cut;\n"
+  "  col+=vec3(1.)*exp(-seam*95.)*(s1+s2*.7)*.16;\n"
+  "  vec3 iri=.5+.5*cos(6.2831853*(vec3(0.,.33,.67)+R.x*.9+R.y*.7+0.*.04));\n"
+  "  col+=iri*(s1+s2*.6)*plat*.26;\n"
+  "  col*=mix(.55,1.,smoothstep(0.,1.,uFoco));\n"
+  "  float edge=smoothstep(1.,.66,length(p));\n"
+  "  vec3 glow=c*exp(-max(d,0.)*5.2)*lv*.22*edge;\n"
+  "  float L=dot(col,vec3(.299,.587,.114));col*=1./(1.+L*.42);col=max(mix(vec3(dot(col,vec3(.333))),col,1.22),0.);col=min(col,1.);\n"
+  "  vec3 P=col*a+glow*(1.-a);float A=max(a*.94,max(P.r,max(P.g,P.b))*(1.-a));gl_FragColor=vec4(P/max(A,.004),A*uCor.a);\n"
+  "}\n",
   [GFX_AREA_GRAFICO] =
   "void main(){\n"
   "  if (vUv.y < mix(uPar.x, uPar.y, vUv.x)) discard;\n"
@@ -2764,7 +2855,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,0},   /* GFX_VEU_ASSA */
   {0,0},   /* GFX_FUNDO_FINO */
   {0,1},   /* GFX_BANNER */
-  {0,1}    /* GFX_HERO_DUO */
+  {0,1},   /* GFX_HERO_DUO */
+  {0,0}    /* GFX_CRISTAL_F07 — forma propria, sem textura */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -2799,7 +2891,7 @@ static int linkOcorreu;
 int gfx_link_ocorreu(void) { int r = linkOcorreu; linkOcorreu = 0; return r; }
 static int progMontarDef(Programa *dst, int m, int usarBayer, const char *defs) {
   GLuint vs = vsProg;
-  char fonte[14000];
+  char fonte[20000];
   const char *cabSemPref = FS_CABECA + (sizeof(NV_GLSL_PREFIXO) - 1);
   snprintf(fonte, sizeof fonte, "%s%s%s%s%s%s%s%s%s",
            NV_GLSL_PREFIXO, defs,
@@ -4352,7 +4444,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   if (modo >= GFX_COPIA_EASU && !progs[modo].prog) {
     // Opt-in upscaler: link on first use; a failed link falls back to the bilinear copy.
     static int falhou[GFX_NMODOS];
-    if (falhou[modo] || !progMontar(modo)) { falhou[modo] = 1; modo = GFX_COPIA; parx = 0.0f; pary = 1.0f; }
+    if (falhou[modo] || !progMontar(modo)) { falhou[modo] = 1; if (modo == GFX_CRISTAL_F07) return; modo = GFX_COPIA; parx = 0.0f; pary = 1.0f; }
     progAtual = -1;
   }
   if (modo == GFX_CARD && gfx_card_heroi_veu_atual[3] > 0.0f) modo = GFX_CARD_HERO;
@@ -10353,6 +10445,7 @@ int gfx_mini_alvo(GfxMini *m, int w, int h) {
   return 1;
 }
 int gfx_mini_ativo(void) { return miniAtiva; }
+static int miniManter;
 void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc) {
   if (!m->fbo || miniAtiva || esc <= 0.0f) return;
   // O fundo pendente (luz, Frost adiado, fundo da Dinamica) e da TELA: sai
@@ -10366,7 +10459,7 @@ void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc) {
   glDisable(GL_SCISSOR_TEST);
   recorteAtivo = 0;
   glClearColor(0, 0, 0, 0);
-  glClear(GL_COLOR_BUFFER_BIT);
+  if (!miniManter) glClear(GL_COLOR_BUFFER_BIT);
   // A miniatura e uma tela REAL de 1920x1080 reduzida: dentro dela nao ha
   // camada ampliada (escala.h), venha de onde vier quem a desenha.
   miniEscAnt = escAtiva; escAtiva = 1.0f;
@@ -10377,6 +10470,11 @@ void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc) {
   uTelaH = y0 + (float)m->h / esc;
   glViewport((GLint)(-x0 * esc), 0, (GLsizei)(uTelaW * esc + 0.5f), (GLsizei)(uTelaH * esc + 0.5f));
   GFX_OUTRO_FIM();
+}
+void gfx_mini_retomar(GfxMini *m, float x0, float y0, float esc) {
+  miniManter = 1;
+  gfx_mini_comecar(m, x0, y0, esc);
+  miniManter = 0;
 }
 void gfx_mini_terminar(void) {
   if (!miniAtiva) return;

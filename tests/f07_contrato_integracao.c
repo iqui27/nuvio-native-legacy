@@ -29,8 +29,6 @@
 #define NV_PERFIL_TEST
 #include "../src/perfil.c"
 
-static int gDiarioRetido;
-void diarioui_t01_reter(int reter) { gDiarioRetido = reter; }
 void gfx_mini_liberar(GfxMini *m) { *m = (GfxMini){0}; }
 
 static int gPerfilAtivo = 1, gSessao = 1, gTrakt = 1, gSimkl = 0, gInfantil = 0;
@@ -144,6 +142,19 @@ TxtFamilia txt_fonte_interface(void) { return (TxtFamilia)0; }
 int txt_largura_familia(TxtEstilo e, const char *s, TxtFamilia f) {
   (void)e; (void)f; return s ? (int)strlen(s) * 9 : 0;
 }
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return (TxtEstilo)0; }
+static const char *gLinha;
+static int gLinhas;                        // quantas vezes gLinha foi escrita na tela
+static TxtLinha linhaTela(const char *s) {
+  if (gLinha && s && !strcmp(s, gLinha)) gLinhas++;
+  return (TxtLinha){ .w = 100, .h = 24 };
+}
+TxtLinha txt_linha_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a) {
+  (void)e; (void)r; (void)g; (void)b; (void)a; return linhaTela(s);
+}
+TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float max) {
+  (void)e; (void)r; (void)g; (void)b; (void)a; (void)max; return linhaTela(s);
+}
 TxtLinha txt_linha_familia_corta(TxtEstilo e, const char *s, int r, int g, int b, int a, float max, TxtFamilia f) {
   (void)e; (void)s; (void)r; (void)g; (void)b; (void)a; (void)f;
   return (TxtLinha){ .w = (int)max, .h = 24 };
@@ -169,6 +180,11 @@ void plrilha_hora_atual(char *d, size_t n) { snprintf(d, n, "20:14"); }
 int ajustes_relogio_ligado(void) { return 1; }
 int ajustes_conquistas(void) { return 1; }
 
+int diario_percorrer(int p, const DiarioFiltro *q, DiarioVisita v, void *c) { (void)p; (void)q; (void)v; (void)c; return 0; }
+int cat_copiar_por_id(const char *id, const char *tipo, CatItem *d) { (void)id; (void)tipo; (void)d; return 0; }
+int diario_n_titulos(int p) { (void)p; return 0; }
+int diario_titulo_i(int p, int i, DiarioTitulo *t) { (void)p; (void)i; (void)t; return 0; }
+int diario_perfil_sobre(int p, PerfilSobre *o, long long q) { (void)p; (void)o; (void)q; return 0; }
 static PerfilDados mkDados(int ano, int mes, int filmes, int min) {
   PerfilDados d;
   memset(&d, 0, sizeof d);
@@ -184,13 +200,7 @@ int main(void) {
   CHECK(f07_t9_esqueleto(201, 1, 0));
 
   perfil_teste_definir_agora_ms(1000u, 1765000000LL); // dez/2025
-  // Voltou à raiz antes do fim do morph. O trecho do Diário e sua
-  // textura temporária precisam ser liberados no reinício do Perfil.
-  t01Porta = 0;
-  t01Foto.fbo = 1;
-  gDiarioRetido = 1;
   perfil_abrir();
-  CHECK(!gDiarioRetido && !t01Foto.fbo);
   int serv = perfil_servico_atual();
   // Seleciona outubro (mes 10/2025) e dispara carga
   carregarMesSelecionado(2025, 10, 1);
@@ -234,6 +244,18 @@ int main(void) {
   CHECK(perfil_estado() == PERFIL_ESTADO_PRONTO);
   CHECK(!strcmp(perfil_foco_chave(), "porta:travas"));
   CHECK(dados.filmes == 16);
+
+  // Sem Diario nesta TV e com numeros da conta o mes nao esta vazio; sem numero nenhum, esta.
+  perfil_atualizar(.016f, 1000);
+  CHECK(!PM.f.n && pmSoNumeros() && !pmVazio());
+  focoZ1 = Z1_VAZIO; perfil_atualizar(.016f, 1000);
+  CHECK(focoZ1 == Z1_CARTAO);
+  eventoVisaoGeral(SDLK_UP, 0, 0); CHECK(focoZ1 == Z1_MES);
+  gLinha = "16 filmes · 5 dias"; gLinhas = 0; pmMes(1000, 1); CHECK(gLinhas > 0);
+  dNov2.filmes = 0;
+  perfil_definir_dados_pedido(&dNov2, gPerfilAtivo, serv, 2025, 11, gNov);
+  CHECK(pmVazio());
+  gLinha = "O primeiro filme acende o mês."; gLinhas = 0; pmMes(1000, 1); CHECK(gLinhas > 0);
 
   puts("[PASS] Testes #1 e #2 (T9 5 campos + H-15->H-16->H-01 foco Travas)");
   return 0;
@@ -350,77 +372,57 @@ int main(void) {
   addEnt("tt0000202", DIARIO_FILME, 0, 0, 1796817600LL);
   addEnt("tt0000203", DIARIO_SERIE, 1, 1, 1797076800LL);
 
+  // A fita abre no mais novo e anda para tras com Esquerda.
   diarioui_abrir_mes(2026, 12);
-  CHECK(diarioui_teste_n() == 3);
+  CHECK(diarioui_teste_fita_n() == 3 && diarioui_teste_fita_sel() == 2);
   CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000203:1:1"));
-
-  // Move para a ULTIMA entrada do mes (indice 2)
-  key(SDLK_RIGHT);
-  key(SDLK_RIGHT);
-  CHECK(diarioui_teste_mural_sel() == 2);
-
-  // T10 reduzido. O mural já aponta para o alvo novo. O OK dado
-  // durante o dip aguarda o primeiro quadro depois de M (60 ms).
+  key(SDLK_LEFT);
+  key(SDLK_LEFT);
   CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000201"));
-  diarioui_atualizar(.030f, 30);
+  // Segurar a seta na ponta nao troca de mes; apertar de novo troca, e volta.
+  { SDL_Event ev; memset(&ev, 0, sizeof ev);
+    ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_LEFT; ev.key.repeat = 1;
+    diarioui_evento(&ev); }
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000201"));
+  key(SDLK_LEFT);
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000100"));
+  key(SDLK_RIGHT);
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000201"));
+  // OK leva aos botoes; Opcoes abre a pagina com a vez certa, e Apagar e a ultima linha.
   key(SDLK_RETURN);
-  diarioui_atualizar(.029f, 59);
-  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000201"));
-  diarioui_atualizar(.001f, 60);
-  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000201"));
-  diarioui_atualizar(.017f, 77);
-  CHECK(!strcmp(diarioui_foco_chave(), "diario:acao:nota"));
-  CHECK(diarioui_teste_mural_sel() == 2);
-
-  // Volta de Detalhes ao mesmo slot. Fora do dip o OK é imediato.
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:acao:ver"));
   for (int i = 0; i < 3; i++) key(SDLK_RIGHT);
-  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000201"));
-  diarioui_atualizar(.043f, 120);
-  // Entra nas Acoes -> abre Folha Acoes (D-09) -> escolhe Apagar
-  key(SDLK_RETURN);          // Z_ACOES, foco 0 (Nota)
-  CHECK(!strcmp(diarioui_foco_chave(), "diario:acao:nota"));
-  key(SDLK_RIGHT);           // foco 1 (Mais acoes / D-09)
   CHECK(!strcmp(diarioui_foco_chave(), "diario:acao:acoes"));
-  key(SDLK_RETURN);          // abre FOLHA_ACOES
+  key(SDLK_RETURN);
   CHECK(diarioui_teste_folha() == FOLHA_ACOES);
   CHECK(!strcmp(S.folhaEnt.id, "tt0000201") && S.folhaEnt.tipo == DIARIO_FILME);
   int acts[8], na = diarioui_teste_acoes_folha(acts, 8);
   CHECK(na >= 2 && acts[na - 1] == ACT_APAGAR);
   for (int i = 0; i < na - 1; i++) key(SDLK_DOWN);
-  key(SDLK_RETURN);          // executa ACT_APAGAR -> apagarEntradaDiario()
-  // Excluir a ultima (idx 2) DEVE focar a vizinha a esquerda (idx 1), NAO 0!
-  CHECK(diarioui_teste_n() == 2);
-  CHECK(diarioui_teste_mural_sel() == 1);
-  int zFoco = -1;
-  CHECK(diarioui_teste_zona(&zFoco) == Z_MURAL && zFoco == 1);
-
-  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000202"));
-  // Agora filtra so Series (1 entrada) -> exclui -> D-06 (filtro vazio, CTA "Ver tudo")
-  selecionarFiltro(DF_SERIES);
-  CHECK(diarioui_teste_n() == 1);
-  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000203:1:1"));
-  CHECK(S.itens[0].tipo == DIARIO_SERIE && S.itens[0].temporada == 1 && S.itens[0].episodio == 1);
-  S.folhaEnt = S.itens[0];
-  apagarEntradaDiario();
-  CHECK(diarioui_teste_n() == 0);
-  CHECK(diarioui_teste_zona(&zFoco) == Z_MURAL && zFoco == 0);
-  // OK no CTA do D-06 volta para DF_TUDO (1 filme restante em dez/2026)
   key(SDLK_RETURN);
-  CHECK(diarioui_teste_filtro() == DF_TUDO && diarioui_teste_n() == 1);
-
-  // Exclui o ultimo filme de dez/2026 -> D-07 (mes vazio com historico em nov/2026)
-  S.folhaEnt = S.itens[0];
+  // Apagada: a vizinha da direita assume o lugar.
+  CHECK(diarioui_teste_fita_n() == 2 && diarioui_teste_fita_sel() == 0);
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:tt0000202"));
+  // O foco no filtro ja filtra; o cartaz fora do filtro encolhe, mas fica.
+  dfFiltrar(DF_SERIES);
+  CHECK(diarioui_teste_fita_n() == 2 && !strcmp(diarioui_foco_chave(), "diario:tt0000203:1:1"));
+  S.folhaEnt = D.f.v[D.sel].e;
   apagarEntradaDiario();
-  CHECK(diarioui_teste_n() == 0);
-  CHECK(diarioui_teste_zona(&zFoco) == Z_MURAL && zFoco == 0);
-  // OK no CTA do D-07 navega para o mes anterior (nov/2026)
+  dfRecarregar(1);
+  // O filtro que ficou vazio volta sozinho para Tudo.
+  CHECK(diarioui_teste_filtro() == DF_TUDO && diarioui_teste_fita_n() == 1);
+  S.folhaEnt = D.f.v[D.sel].e;
+  apagarEntradaDiario();
+  dfRecarregar(1);
+  CHECK(diarioui_teste_fita_n() == 0);
+  CHECK(!strcmp(diarioui_foco_chave(), "diario:vazio:mes-anterior"));
   key(SDLK_RETURN);
   int a = 0, m = 0;
   diarioui_teste_mes(&a, &m);
-  CHECK(a == 2026 && m == 11 && diarioui_teste_n() == 1);
+  CHECK(a == 2026 && m == 11 && diarioui_teste_fita_n() == 1);
 
   for (int i = 0; i < fsN; i++) free(fsArqs[i].dados);
-  puts("[PASS] Teste #3 (Diario excluir vizinha esq. + vazio D-06/D-07)");
+  puts("[PASS] Teste #3 (fita do Diario, filtros, apagar e mes vazio)");
   return 0;
 }
 
@@ -457,6 +459,16 @@ int perfis_sessao_tentar(uint64_t g) { return perfis_sessao_atual(g) ? gTravaCq 
 void perfis_sessao_destravar(void) { CHECK(gTravaCq == 1); }
 int caca_aviso_recente(const char *chave, unsigned janelaMs) {
   return gCacaChave && gCacaIdade <= janelaMs && (!chave || !strcmp(chave, gCacaChave));
+}
+int caca_n_filmes(int i) { (void)i; return 3; }
+int caca_filme(int i, int j, CacaFilme *f) {
+  (void)i;
+  if (j < 0 || j > 2) return 0;
+  memset(f, 0, sizeof *f);
+  f->tmdb = 120 + j;
+  f->visto = !j;
+  snprintf(f->imdb, sizeof f->imdb, "tt000012%d", j);
+  return 1;
 }
 int caca_n(void) { return 1; }
 int caca_info(int i, CacaInfo *s) {
@@ -513,6 +525,9 @@ int perfis_ativo(void) { return gPerfilAtivo; }
 const ContaPerfil *perfis_item_ativo(void) { return NULL; }
 int ajustes_conquistas(void) { return 1; }
 int ajustes_conquistas_aviso(void) { return 1; }
+int ajustes_idioma(void) { return 0; }
+unsigned diario_geracao(int p) { (void)p; return 1; }
+void caca_previa(int t, long a, const char *n, const char *f) { (void)t; (void)a; (void)n; (void)f; }
 static int gT7Reduzido;
 int ajustes_animacoes_reduzidas(void) { return gT7Reduzido; }
 int ajustes_vidro(void) { return 1; }
@@ -523,11 +538,25 @@ const char *i18n(const char *s) { return s ? s : ""; }
 Uint32 SDL_GetTicks(void) { return gTicks; }
 unsigned cat_revisao_itens(void) { return 0u; }
 int cat_n(void) { return 0; }
-void spotpessoa_pedir(const char *q, Uint32 ag) { (void)q; (void)ag; }
+// Como spotpessoa.c: sem rede a falha fica presa ao termo, e so outro termo a solta.
+static int gPesRede = 1, gPesPedidos, gPesFalhou;
+static char gPesTermo[96];
+void spotpessoa_pedir(const char *q, Uint32 ag) {
+  (void)ag;
+  if (!strcmp(q, gPesTermo)) return;
+  snprintf(gPesTermo, sizeof gPesTermo, "%s", q);
+  gPesFalhou = q[0] && !gPesRede;
+  gPesPedidos += q[0] != 0;
+}
 void spotpessoa_atualizar(Uint32 ag) { (void)ag; }
 unsigned spotpessoa_geracao(void) { return 0u; }
-int spotpessoa_n(const char *t) { (void)t; return 0; }
-int spotpessoa_item(const char *t, int i, SpotPessoa *o) { (void)t; (void)i; (void)o; return 0; }
+int spotpessoa_n(const char *t) { return !t[0] ? 0 : strcmp(t, gPesTermo) ? -1 : gPesFalhou ? SPP_FALHOU : 1; }
+int spotpessoa_item(const char *t, int i, SpotPessoa *o) {
+  if (i) return 0;
+  memset(o, 0, sizeof *o);
+  o->tmdb = 525; snprintf(o->nome, sizeof o->nome, "%s", t);
+  return 1;
+}
 void busca_normalizar(const char *in, char *out, size_t n) { snprintf(out, n, "%s", in ? in : ""); }
 int busca_codepoints(const char *s) { return (int)strlen(s ? s : ""); }
 size_t busca_apagar_ultimo(char *s, size_t n) { (void)n; size_t l = strlen(s); if (l) s[--l] = 0; return l; }
@@ -607,90 +636,66 @@ int main(void) {
 
   // ---- Teste #4: J-07 -> J-11 -> Back -> sair Perfil -> reabrir preservando Conquistas
   conquistas_teste_esquecer();
+  // Com jornada, o Perfil cai direto nela, no proximo filme.
   conquistas_abrir_do_perfil();
-  CHECK(conquistas_aberto());
-  CHECK(conquistas_segmento() == HUB_JORNADAS);
-  CHECK(conquistas_foco() == B_JOR_VER);           // 1a abertura: Jornadas foco "Assistir ..."
-  // Troca para Conquistas
-  key(SDLK_TAB);
-  CHECK(conquistas_segmento() == HUB_CONQUISTAS);
-  // Seleciona o 2o emblema e abre J-11 (V_DET)
-  key(SDLK_RIGHT);
-  int focoAntes = conquistas_foco();
-  key(SDLK_RETURN);
-  CHECK(conquistas_vista() == V_DET);
-  // Back de J-11 restaura o mesmo emblema em J-07
-  gTicks += 400u;
-  key(SDLK_ESCAPE);
-  CHECK(conquistas_vista() == V_HUB && conquistas_segmento() == HUB_CONQUISTAS);
-  CHECK(conquistas_foco() == focoAntes);
-  // Back fecha para o Perfil
+  CHECK(conquistas_aberto() && conquistas_vista() == V_JDET && conquistas_foco() >= B_FILME0);
   gTicks += 400u;
   key(SDLK_ESCAPE);
   CHECK(!conquistas_aberto());
-  // Reabrir pelo Perfil DEVE preservar Conquistas!
-  conquistas_abrir_do_perfil();
-  CHECK(conquistas_aberto() && conquistas_segmento() == HUB_CONQUISTAS);
-  // T7 arma o dip no OK. Antes de M a origem retem foco e input.
-  key(SDLK_TAB);
-  foco = B_JOR_CACAR;
-  key(SDLK_RETURN);
-  CHECK(t7Dip.ativo && view == V_HUB && foco == B_JOR_CACAR);
-  conquistas_atualizar(.060f, gTicks += 60);
-  T7Pose meio = t7_pose();
-  CHECK(meio.alfa > .67f && meio.alfa < .68f && meio.x < -7 && meio.x > -9);
-  key(SDLK_RIGHT);
+  // Cristais: abre no mais alto que ja tem (Volta ao mundo, platina).
+  conquistas_abrir_grade();
+  CHECK(conquistas_vista() == V_HUB && conquistas_segmento() == HUB_CONQUISTAS);
+  CHECK(!strcmp(conquistas_foco_chave(), "cristal:explorador:1"));
+  { int fam[3], niv[3];
+    CHECK(conquistas_cristais(fam, niv) == 2 && fam[0] == CQ_FAM_EXPLORADOR && niv[0] == 5);
+    CHECK(fam[1] == CQ_FAM_DIRETOR && niv[1] == 2 && !niv[2]); }
+  key(SDLK_LEFT);
+  CHECK(!strcmp(conquistas_foco_chave(), "cristal:explorador:0"));
+  for (int i = 0; i < 20; i++) key(SDLK_LEFT);
+  CHECK(!strcmp(conquistas_foco_chave(), "cristal:trilhas:0"));     // para na ponta
+  gTicks += 400u;
   key(SDLK_ESCAPE);
-  CHECK(t7_pose().x == meio.x && t7_pose().alfa == meio.alfa);
-  conquistas_atualizar(.060f, gTicks += 60);
-  CHECK(!t7Dip.ativo && !t7Fila && view == V_HUB && foco == B_JOR_CACAR);
+  CHECK(!conquistas_aberto());
+  // O emblema da celebracao abre no cristal dele.
+  conquistas_abrir_emblema("trilha:mundo");
+  CHECK(!strcmp(conquistas_foco_chave(), "cristal:explorador:1"));
+  // Buscar pessoas: digita, apaga e volta fechando.
+  conquistas_abrir_pessoas();
+  CHECK(view == V_BUSCA && conquistas_editando_pessoa());
+  foco = B_TECLA0;
   key(SDLK_RETURN);
-  key(SDLK_DOWN);
-  key(SDLK_RIGHT); // a ultima tecla vence, apenas em M+1
-  conquistas_atualizar(.100f, gTicks += 100);
-  conquistas_atualizar(.019f, gTicks += 19);
-  CHECK(view == V_HUB && !conquistas_editando_pessoa() && qf(B_JOR_CACAR) == 1);
-  conquistas_atualizar(.001f, gTicks += 1);
-  CHECK(view == V_BUSCA && t7Dip.ativo);
-  CHECK(conquistas_editando_pessoa() && foco == B_TECLA0 && t7_pose().alfa == 0);
-  CHECK(qf(B_TECLA0) == 1 && qf(B_JOR_CACAR) == 0);
-  conquistas_atualizar(.017f, gTicks += 17);
-  CHECK(foco == B_TECLA0 + 1 && !t7Fila);
-  conquistas_atualizar(.063f, gTicks += 63);
-  T7Pose entradaBusca = t7_pose();
-  key(SDLK_ESCAPE); // Back depois de M parte do alfa e x atuais
-  CHECK(t7_pose().alfa == entradaBusca.alfa && t7_pose().x == entradaBusca.x);
-  CHECK(t7Dip.m > 117 && t7Dip.m < 118);
-  conquistas_atualizar(.100f, gTicks += 100);
-  CHECK(view == V_BUSCA && foco == B_TECLA0 + 1);
-  conquistas_atualizar(.018f, gTicks += 18);
-  CHECK(view == V_HUB && foco == B_JOR_CACAR && t7Dip.passou);
-  conquistas_atualizar(.100f, gTicks += 100);
-  conquistas_atualizar(.100f, gTicks += 100);
-  CHECK(!t7Dip.ativo && !strcmp(conquistas_foco_chave(), "acao:cacar"));
-  // Um quadro lento atravessa M e o fim. O OK guardado so chega em M+1.
-  gT7Reduzido = 1;
-  key(SDLK_RETURN);
-  conquistas_atualizar(.050f, gTicks += 50);
-  key(SDLK_RETURN);
-  CHECK(t7Fila == SDLK_RETURN && view == V_HUB);
-  conquistas_atualizar(.100f, gTicks += 100);
-  CHECK(!t7Dip.ativo && view == V_BUSCA && foco == B_TECLA0 && !consulta[0]);
-  conquistas_atualizar(0, gTicks);
-  CHECK(t7Fila == SDLK_RETURN && !consulta[0]);
-  conquistas_atualizar(.017f, gTicks += 17);
-  CHECK(!t7Fila && !strcmp(consulta, "a"));
-  conquistas_atualizar(.017f, gTicks += 17);
   CHECK(!strcmp(consulta, "a"));
-  gT7Reduzido = 0;
+  for (int i = 0; i < 40; i++) key(SDLK_RIGHT);
+  CHECK(foco == B_TECLA0 + 27);
+  key(SDLK_RETURN);
+  CHECK(!consulta[0]);
+  // Sem rede a sugestao nao morre: nao fica pronta, tenta de novo sozinha e, com OK, na hora.
+  memset(pesSug, 0, sizeof pesSug);
+  pesN = 2; pesPedida = -1; pesDono = perfis_ativo(); pesGer = diario_geracao(0);
+  snprintf(pesSug[0].nome, sizeof pesSug[0].nome, "Christopher Nolan");
+  snprintf(pesSug[1].nome, sizeof pesSug[1].nome, "Hans Zimmer");
+  gPesRede = 0; gPesPedidos = 0;
+  for (int i = 0; i < 100; i++) pessoas_passo(.016f, gTicks += 16);
+  CHECK(gPesPedidos == 1 && !pesSug[0].pronto && !pesSug[1].pronto && pesFalhou);
+  for (int i = 0; i < 300; i++) pessoas_passo(.016f, gTicks += 16);
+  CHECK(gPesPedidos == 2 && !pesSug[0].pronto);
+  gPesRede = 1; foco = B_PESSOA0; pesAtual = 0;
+  key(SDLK_RETURN);
+  CHECK(conquistas_aberto() && view == V_BUSCA);
+  for (int i = 0; i < 4; i++) pessoas_passo(.016f, gTicks += 16);
+  CHECK(pesSug[0].pronto && pesSug[0].p.tmdb == 525 && pesSug[1].p.tmdb == 525 && !pesFalhou);
+  pesN = 0;
+  gTicks += 400u;
+  key(SDLK_ESCAPE);
+  CHECK(!conquistas_aberto());
   conquistas_ocultar();
 
   // T-04 na Jornada: a chave sobrevive aos dois marcos. Mesmo enquanto
   // opaco, o alvo de origem nao recebe OK nem eventos antigos do ponteiro.
   conquistas_abrir_jornadas(0);
   int revisao = versaoAlvos;
-  pt_foco(B_DET_VER, revisao);
-  CHECK(view == V_JDET && foco == B_DET_VER && !pediuTitulo);
+  pt_foco(B_FILME0 + 1, revisao);
+  CHECK(view == V_JDET && foco == B_FILME0 + 1 && !pediuTitulo);
   Item itens[MAX_ITENS], alvo = {0};
   int nItens = montar(itens);
   for (int i = 0; i < nItens; i++) if (itens[i].id == foco) alvo = itens[i];
@@ -700,17 +705,57 @@ int main(void) {
     gfx_quadro_n++;
     CHECK(adiar_foco_trava(alvo) == (etapa != 1));
     CHECK((quadroTrava == gfx_quadro_n) == (etapa != 1));
-    CHECK(qf(B_DET_VER) == (etapa != 1) && qf(B_SW_HOME) == 0);
-    pt_foco(B_FIL_ORDEM, revisao);
-    pt_ativar(B_DET_VER, revisao);
+    CHECK(qf(B_FILME0 + 1) == (etapa != 1) && qf(B_SW_HOME) == 0);
+    pt_foco(B_JOPC, revisao);
+    pt_ativar(B_FILME0 + 1, revisao);
     key(SDLK_RETURN);
     key(SDLK_ESCAPE);
     CHECK(view == V_JDET && !pediuTitulo && versaoAlvos == revisao);
-    CHECK(!strcmp(conquistas_foco_chave(), "jornada:saga:119/proximo"));
+    CHECK(!strcmp(conquistas_foco_chave(), "jornada:saga:119/filme:121"));
   }
   gT4Pergunta = 0;
+  // OK: o cartaz afunda, e a pagina abre ao soltar, nunca antes de 130 ms.
+  SDL_Event solta = {.type = SDL_KEYUP};
+  solta.key.keysym.sym = SDLK_RETURN;
   key(SDLK_RETURN);
+  conquistas_evento(&solta);
+  conquistas_atualizar(.060f, gTicks += 60);
+  CHECK(!pediuTitulo);
+  conquistas_atualizar(.080f, gTicks += 80);
   CHECK(conquistas_pediu_titulo(NULL, 0, NULL) && !pediuTitulo);
+  // Segurar abre as Opcoes e nao abre o filme; soltar depois nao faz nada.
+  key(SDLK_RETURN);
+  for (int i = 0; i < 6; i++) conquistas_atualizar(.090f, gTicks += 90);
+  CHECK(jorOpcoes && foco == B_SW_HOME && !pediuTitulo);
+  conquistas_evento(&solta);
+  conquistas_atualizar(.200f, gTicks += 200);
+  CHECK(jorOpcoes && !pediuTitulo);
+  gTicks += 1000;
+  key(SDLK_ESCAPE);
+  CHECK(!jorOpcoes && foco == B_FILME0 + 1);
+  // Mudar de filme com o OK preso desiste do toque.
+  key(SDLK_RETURN); key(SDLK_RIGHT); key(SDLK_LEFT);
+  key(SDLK_RIGHT); conquistas_atualizar(.050f, gTicks += 50); key(SDLK_LEFT);
+  conquistas_evento(&solta);
+  conquistas_atualizar(.200f, gTicks += 200);
+  CHECK(!pediuTitulo && foco == B_FILME0 + 1);
+
+  // A jornada inteira na tela: filmes, pe e Opcoes, so com o D-pad.
+  CHECK(foco == B_FILME0 + 1);
+  key(SDLK_RIGHT); CHECK(foco == B_FILME0 + 2);
+  key(SDLK_RIGHT); CHECK(foco == B_FILME0 + 2);                 // acabou: nao pula para o cristal
+  key(SDLK_UP);    CHECK(foco == B_FILME0 + 2);
+  key(SDLK_DOWN);  CHECK(foco == B_JPIL0);
+  key(SDLK_UP);    CHECK(foco == B_FILME0 + 2);                 // volta ao mesmo filme
+  key(SDLK_DOWN); key(SDLK_RIGHT); CHECK(foco == B_JNOVA);
+  key(SDLK_RIGHT); CHECK(foco == B_JOPC);
+  key(SDLK_RIGHT); CHECK(foco == B_JOPC);
+  key(SDLK_RETURN); CHECK(jorOpcoes && foco == B_SW_HOME);
+  key(SDLK_UP); CHECK(foco == B_SW_HOME);
+  for (int i = 0; i < 9; i++) key(SDLK_DOWN);
+  CHECK(foco == B_SW_PARAR);
+  gTicks += 1000;
+  key(SDLK_ESCAPE); CHECK(!jorOpcoes && view == V_JDET && foco == B_JOPC);
   conquistas_ocultar();
 
   // ---- Teste #8: A-04 Platina (apice, recuperacao pre-apice, 2x Back 300/950ms, duck=0, sem duplicar)
@@ -1072,7 +1117,7 @@ int main(void) {
   CHECK(fq.n == 6);
   CHECK(fq.q[cel_fila_proximo(&fq)].nivel == CEL_PLATINA);
 
-  puts("[PASS] Testes #4 e #8 (Conquistas segmento + Celebracao Platina + apice + duck)");
+  puts("[PASS] Testes #4 e #8 (Cristais + Jornada + Celebracao Platina + apice + duck)");
   return 0;
 }
 

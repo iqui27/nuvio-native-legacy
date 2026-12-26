@@ -358,7 +358,9 @@ typedef enum {
   GFX_FUNDO_FINO = 76,  // poe o fundo da sala na tela: decodifica e pontilha com ruido azul
   GFX_BANNER = 77,      // arte da colecao atras do cabecalho: alisa os degraus e se dissolve no fundo
   GFX_HERO_DUO = 78,    // troca do destaque: as duas artes e o veu numa passada opaca
-  GFX_NMODOS = 79
+  // O cristal do Fluxo 07: nivel em `foco`, forma em `parx`, lado em px em `pary`.
+  GFX_CRISTAL_F07 = 79,
+  GFX_NMODOS = 80
 } GfxModo;
 
 
@@ -582,6 +584,8 @@ float gfx_px_por_unidade(void);   // pixels do alvo da tela por unidade de layou
 typedef struct { GLuint fbo, tex; int w, h; } GfxMini;
 int  gfx_mini_alvo(GfxMini *m, int w, int h);   // cria ou recria; 0 = sem FBO
 void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc);
+// Como comecar, sem limpar: acrescenta ao que o alvo ja tem.
+void gfx_mini_retomar(GfxMini *m, float x0, float y0, float esc);
 void gfx_mini_terminar(void);
 int  gfx_mini_ativo(void);
 void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a);
