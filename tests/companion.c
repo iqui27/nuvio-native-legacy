@@ -1467,7 +1467,7 @@ void gfx_sombra_caixa(GfxRect card, float raio, float dx, float dy, float blur, 
 }
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco, float px, float py, float raio,
               float cr, float cg, float cb, float ca) {
-  assert(tex == 7 && modo == GFX_TELA_ARTE && px == gfx_tex_aspect_atual);
+  if (tex) assert(tex == 7 && modo == GFX_TELA_ARTE && px == gfx_tex_aspect_atual);
   (void)r; (void)foco; (void)py; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca;
 }
 void gfx_brilho_topo(GfxRect r, float raio, float alcance, float cr, float cg, float cb, float ca) {
@@ -1846,7 +1846,7 @@ int main(void) {
   companionui_atualizar(1.0f, 600u);
   assert(!companionui_mostra_relogio());
   companionui_desenhar(600u);
-  assert(uiScrimAlpha > 0.25f && uiScrimAlpha <= 0.31f); /* veu de folha 30% (Vidro) */
+  assert(uiScrimAlpha == 1.0f); /* o pedido ocupa a tela inteira */
   assert(uiClockOverlap == 0);
   ev.key.keysym.sym = SDLK_RIGHT;
   assert(companionui_evento(&ev) == 1);
@@ -1869,7 +1869,8 @@ int main(void) {
   assert(companionui_evento(&ev) == 1);
   ui_soltar(ev);
   assert(strcmp(uiUltMotivo, COMP_MOTIVO_CENTRAL) == 0);
-  ev.key.keysym.sym = SDLK_RIGHT;  /* Move to Revogar */
+  ev.key.keysym.sym = SDLK_DOWN;   /* Quem usa, Desconectar */
+  assert(companionui_evento(&ev) == 1);
   assert(companionui_evento(&ev) == 1);
   ev.key.keysym.sym = SDLK_RETURN; /* Revogar */
   assert(companionui_evento(&ev) == 1);
