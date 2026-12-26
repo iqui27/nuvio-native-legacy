@@ -244,6 +244,11 @@ int main(int argc, char **argv) {
       else if (!strncmp(p, "pag:", 4)) printf("[lab] pagina %s = %d\n", p + 4, sensepag_abrir(atoi(p + 4)));
       else if (!strncmp(p, "desc:", 5)) {   // desc:N = tela de descanso do Sense, no desenho N (1..9)
         dicaFatos(); if (!sensedesc_ativo()) printf("[lab] descanso %d cenas\n", sensedesc_entrar(7)); for (int q = 0; q < 400 && sensedesc_tipo() != atoi(p + 5); q++) sensedesc_tecla(1); printf("[lab] desenho %d\n", sensedesc_tipo()); }
+      else if (!strcmp(p, "descok")) {   // OK no descanso: o alvo sobrevive aos quadros da Home e nao vira o cartao em foco
+        HomeItem it; HomeFarolAlvo fa; int toca, abre = 0; for (int q = 0; q < 360; q++) quadro(NULL);
+        sensedesc_ok(); sensedesc_sair(); quadro(NULL); quadro(NULL); quadro(NULL);
+        toca = home_pediu_tocar(); if (!toca) abre = home_pediu_abrir(); assert(toca || abre); assert(home_item_focado(&it));
+        printf("[lab] descok toca=%d abre=%d alvo=%d %s (%s)\n", toca, abre, toca ? home_farol_alvo(&it, &fa) : 0, cat_item(it.indice)->imdb, cat_item(it.indice)->titulo); }
       else if (!strncmp(p, "segura:", 7)) {   // segura:quadros[:foto a cada n]
         SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; home_evento(&e); int n = atoi(p + 7); filmando = 1; while (n--) quadro(NULL); filmando = 0;
         e.type = SDL_KEYUP; if (sensecard_aberta()) sensecard_evento(&e); else home_evento(&e); }

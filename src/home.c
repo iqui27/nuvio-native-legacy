@@ -635,6 +635,19 @@ static void farolAlvoDefinir(const FarolDica *d, const FarolDicaExec *ex) {
   snprintf(farolAlvoPend.imdb, sizeof farolAlvoPend.imdb, "%s", ex->imdb);
   snprintf(farolAlvoPend.tipo, sizeof farolAlvoPend.tipo, "%s", ex->alvoTipo);
 }
+// O ALVO DE UM PEDIDO QUE NAO E O CARTAO EM FOCO (paginas do Sense e a tela de descanso). O
+// pedido nasce em home_atualizar e app.c so o atende no quadro seguinte; no meio, o desenho do
+// cartao em foco publica o item DELE por cima, e o OK do descanso abria o titulo que estava
+// embaixo. O alvo fica guardado aqui e volta no instante em que o pedido e consumido.
+static struct { int ativo, pagina; HomeItem item; uint64_t sessao; unsigned catRev; __typeof__(farolAlvoPend) alvo; } itemPreso;
+// 1 = devolveu o de um card; 2 = o de uma pagina ou do descanso (nao saiu da fileira em foco).
+static int itemPresoDevolver(void) {
+  if (!itemPreso.ativo) return 0;
+  itemPreso.ativo = 0;
+  itemFoco = itemPreso.item; itemFocoSessao = itemPreso.sessao; itemFocoCatalogo = itemPreso.catRev;
+  farolAlvoPend = itemPreso.alvo; temItemFoco = 1;
+  return itemPreso.pagina ? 2 : 1;
+}
 static void publicarItemFoco(void) {
   farolAlvoLimpar();
   itemFocoSessao = perfis_sessao_geracao();
@@ -5265,7 +5278,7 @@ static void dicaIr(FarolDica d, SenseCardAcao a) {
   const CatItem *ci = ex.catIdx >= 0 ? cat_item_exato(ex.catIdx) : NULL;
   if (ci) farolsinal_origem(ci, FS_ORIGEM_FAROL);
   itemFoco.indice = ex.catIdx;
-  itemFoco.rect   = temAncoraFoco ? ancoraFoco : (GfxRect){ 0, 0, 0, 0 };
+  itemFoco.rect   = temAncoraFoco && strcmp(d.id, "pagina") ? ancoraFoco : (GfxRect){ 0, 0, 0, 0 };
   itemFoco.arte   = ex.catIdx >= 0 ? arte_por_identidade(ex.catIdx, 0) : NULL;
   itemFoco.titulo = ci ? ci->titulo : d.alvoTitulo[0] ? d.alvoTitulo : dicaCache.alvoTitulo;
   itemFoco.genero = ci ? ci->genero : NULL;
@@ -5273,6 +5286,7 @@ static void dicaIr(FarolDica d, SenseCardAcao a) {
   publicarItemFoco();
   if (ex.tipo == FD_EXEC_TOCAR) { farolAlvoDefinir(&d, &ex); pedidoTocar = 1; }
   else pedidoAbrir = 1;
+  itemPreso.ativo = 1; itemPreso.pagina = !strcmp(d.id, "pagina"); itemPreso.item = itemFoco; itemPreso.sessao = itemFocoSessao; itemPreso.catRev = itemFocoCatalogo; itemPreso.alvo = farolAlvoPend;
 }
 
 // O FIO segue o foco na fileira do Sense: acende com 0,60 s parado e, aceso, acompanha.
@@ -12495,13 +12509,13 @@ static void usoAbriu(void) {
 int home_pediu_abrir(void) {
   int v = pedidoAbrir;
   pedidoAbrir = 0;
-  if (v) { farolAlvoLimpar(); usoAbriu(); }
+  if (v) { const int preso = itemPresoDevolver(); farolAlvoLimpar(); if (preso < 2) usoAbriu(); }
   return v;
 }
 // "Ver detalhes" do menu do cartao de retomada (#350): OK ali toca, e a pagina
 // do titulo ficava sem porta. O foco nao mudou, entao e o mesmo pedido que o OK
 // faria com "OK no card = abre a pagina": app.c o atende por abrirTitulo.
-void home_pedir_abrir(void) { farolAlvoLimpar(); pedidoAbrir = 1; }
+void home_pedir_abrir(void) { farolAlvoLimpar(); itemPreso.ativo = 0; pedidoAbrir = 1; }
 // O card focado e de retomada e o OK nele TOCA (Ajustes > Continuar)?
 int home_foco_retomada(void) {
   const Fileira *s;
@@ -12511,7 +12525,7 @@ int home_foco_retomada(void) {
          (s->tipo == FILEIRA_CONTINUE || s->tipo == FILEIRA_RETORNO ||
           !strcmp(s->chave, "continue_watching"));
 }
-int home_pediu_tocar(void) { int v = pedidoTocar; pedidoTocar = 0; if (v) usoAbriu(); return v; }
+int home_pediu_tocar(void) { int v = pedidoTocar; pedidoTocar = 0; if (v && itemPresoDevolver() < 2) usoAbriu(); return v; }
 
 // Consome o pedido de abrir o menu lateral: quem le, zera.
 int home_pediu_menu(void) { int v = pedidoMenu; pedidoMenu = 0; return v; }
@@ -12578,7 +12592,7 @@ void home_abrir_sessao(void) {
   // So estado derivado/transitorio. A arte cacheada pode ser reutilizada;
   // escolhas e dados persistidos continuam sendo do perfil que os carregou.
   temItemFoco = temCartaoFoco = 0;
-  farolAlvoLimpar();
+  farolAlvoLimpar(); itemPreso.ativo = 0;
   memset(&itemFoco, 0, sizeof itemFoco);
   memset(&cartaoFoco, 0, sizeof cartaoFoco);
   gfx_mini_liberar(&fichaCopy); memset(&fichaCopyKey, 0, sizeof fichaCopyKey);
