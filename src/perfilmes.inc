@@ -220,11 +220,14 @@ static void pmCabecalho(float a) {
   char num[64];
   desenharAvatarDisco((GfxRect){ PF_PAGE_X, 56.0f, 72.0f, 72.0f }, perfis_ativo(), cp && cp->avatarUrl[0] ? cp->avatarUrl : dados.avatar, nm, 1, a);
   x += escreverTokBruta(papelDisplay(), nm, NV_C_GLASS_FG, x, 69.0f, 420.0f, a) + 44.0f;
+  int topo = focoZ1 == Z1_TOPO && hubComFoco() ? topoIdx : -1;
   for (int i = 0; i < PM_TOPO_N; i++) {
     const char *rot, *ico;
     pmTopoRotulo(i, &rot, &ico, num, sizeof num);
     GfxRect r = { x, 64.0f, pmBotaoW(rot, ico, num), PM_BTN_H };
-    pmBotao(r, rot, ico, num, foco_vivo(&topoIdx, i, focoZ1 == Z1_TOPO && topoIdx == i && hubComFoco()), a);
+    r.x += pn_lado(&topoIdx, 0, PM_TOPO_N, i, topo);
+    pmBotao(r, rot, ico, num, foco_vivo(&topoIdx, i, topo == i), a);
+    r.x = x;
     alvoHub(r.x, r.y, r.w, r.h, NULL, ptrPmTopo, i, 0);
     x += r.w + 12.0f;
   }
@@ -362,9 +365,10 @@ static void pmCartoes(float a) {
   static const float XV[3] = { 96, 682, 1268 };
   int vazio = pmVazio();
   char s[256], tit[128];
+  int cart = focoZ1 == Z1_CARTAO && hubComFoco() ? cartaoIdx : -1;
   for (int i = 0; i < 3; i++) {
-    float dy, u = pmChega(3 + i, &dy), f = foco_vivo(&cartaoIdx, i, focoZ1 == Z1_CARTAO && cartaoIdx == i && hubComFoco());
-    GfxRect r = { vazio ? XV[i] : X[i], (vazio ? 850.0f : PM_CARTAO_Y) + dy, vazio ? 556.0f : W[i], vazio ? 150.0f : PM_CARTAO_H };
+    float dy, u = pmChega(3 + i, &dy), f = foco_vivo(&cartaoIdx, i, cart == i);
+    GfxRect r = { (vazio ? XV[i] : X[i]) + pn_lado(&cartaoIdx, 0, 3, i, cart), (vazio ? 850.0f : PM_CARTAO_Y) + dy, vazio ? 556.0f : W[i], vazio ? 150.0f : PM_CARTAO_H };
     float ka = a * u, bx = r.x + 32.0f, by = r.y + r.h - 90.0f;
     CacaInfo ci = {0};
     int tem = i == 0 && PM.jor >= 0 && caca_info(PM.jor, &ci);
@@ -771,10 +775,13 @@ static void pmAmigosTela(float a) {
   static const char *const I[3] = { "aj_users", "aj_user-plus", "aj_eye" };
   float x = PF_PAGE_X;
   u = pmChega(4, &dy);
+  int bot = pmAmigoLinha == 1 && hubComFoco() ? pmAmigoBtn : -1;
   for (int i = 0; i < 3; i++) {
     const char *rot = i18n(R[i]);
     GfxRect r = { x, 760.0f + dy, pmBotaoW(rot, I[i], NULL), PM_BTN_H };
-    pmBotao(r, rot, I[i], NULL, foco_vivo(&pmAmigoBtn, i, pmAmigoLinha == 1 && pmAmigoBtn == i && hubComFoco()), a * u);
+    r.x += pn_lado(&pmAmigoBtn, 0, 3, i, bot);
+    pmBotao(r, rot, I[i], NULL, foco_vivo(&pmAmigoBtn, i, bot == i), a * u);
+    r.x = x;
     alvoHub(r.x, r.y, r.w, r.h, NULL, ptrPmAmigoBtn, i, 0);
     x += r.w + 14.0f;
   }

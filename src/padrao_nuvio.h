@@ -11,13 +11,25 @@
 #include "acetinado.h"
 #include "ajustes.h"
 #include "fluxo00_ui.h"
+#include "focovivo.h"
 #include "gfx.h"
+#include "motion_nuvio.h"
+#include "movimento.h"
 #include "nv_tokens.h"
 #include "text.h"
 
 // 1 com o foco fora da pagina (relogio da Ilha, Sense, Ajustes rapidos): a pagina
 // larga o branco, para nunca haver dois itens acesos. Quem escreve e o app.c.
 __attribute__((weak)) int pn_fora = 0;
+// OK apertado: a placa em foco afunda e escurece, e volta com repique. A acao
+// nao espera por isso. 0 solta, 1 no fundo; quem anda e pn_toque_passo (app.c).
+__attribute__((weak)) float pn_toque = 0;
+static inline void pn_toque_passo(int apertado, float dt, int reduzida) {
+  static float v;
+  if (reduzida) { pn_toque = v = 0; return; }
+  if (!apertado && pn_toque == 0) return;
+  pn_toque = mov_mola_assenta(&v, pn_toque, apertado ? 1.0f : 0.0f, dt, apertado ? 38.0f : 26.0f, apertado ? 1.0f : .5f);
+}
 
 #define PN_ACAO_H   56.0f      // botao da pagina, da folha e da pergunta
 #define PN_FINO_H   44.0f      // aba e filtro
@@ -85,17 +97,40 @@ static inline GfxRect pn_maior(GfxRect r, float dx, float dy, float f) {
   return (GfxRect){ r.x - dx * f, r.y - dy * f, r.w + 2 * dx * f, r.h + 2 * dy * f };
 }
 
+// Os outros da linha abrem 5 px para quem tem o foco, e ele chega do lado de
+// onde veio a seta. `x[]`: quanto cada um esta aceso agora; soma no x do item.
+static inline float pn_vizinhos(const float *x, int n, int i, int foco) {
+  float vem = 0, abre = 0;
+  for (int j = 0; j < n; j++) {
+    if (j == i) continue;
+    vem += x[j] * (j < i ? -NV_MV_FOCO_VEM : NV_MV_FOCO_VEM);
+    if (j == i - 1 || j == i + 1) abre += x[j] * (j < i ? NV_MV_VIZINHO_PX : -NV_MV_VIZINHO_PX);
+  }
+  return i == foco ? abre + (vem - abre) * x[i] : abre;
+}
+#define PN_LINHA_MAX 8
+static inline float pn_lado(const void *dono, int base, int n, int i, int foco) {
+  float x[PN_LINHA_MAX];
+  if (n > PN_LINHA_MAX) n = PN_LINHA_MAX;
+  for (int j = 0; j < n; j++) x[j] = foco_vivo(dono, base + j, j == foco);
+  return pn_vizinhos(x, n, i, foco);
+}
+
 static inline void pn_foco(GfxRect r, float raio, float a) {
   static const float pos[2] = { 0, 1 };
   unsigned c[2] = { NV_C_QR_PAPER, NV_C_PN_FOCO_PE };
   if (a <= .004f) return;
+  if (pn_toque != 0) r = pn_maior(r, -4, -4, pn_toque);
   if (raio > r.h * .5f) raio = r.h * .5f;
   if (ajustes_foco_acento()) { c[0] = pn_rgb(pn_cor()->placa.cima, 255); c[1] = pn_rgb(pn_cor()->placa.baixo, 255); }
   if (!gfx_efeitos_minimos()) {
     gfx_sombra_caixa_sob(r, raio, 0, 12, 30, NV_C_PN_SOMBRA_LARGA, a);
     gfx_sombra_caixa_sob(r, raio, 0, 2, 5, NV_C_PN_SOMBRA_JUSTA, a);
   }
-  for (int i = 0; i < 2; i++) c[i] = fluxo00_alfa(c[i], a);
+  for (int i = 0; i < 2; i++) {
+    if (pn_toque > 0) c[i] = pn_mistura(c[i], ajustes_foco_acento() ? pn_rgb(pn_cor()->placa.baixo, 255) : NV_C_PN_FOCO_APERTO, pn_toque);
+    c[i] = fluxo00_alfa(c[i], a);
+  }
   gfx_degrade(r, raio, 0, 2, pos, c);
 }
 // Repouso e foco da mesma placa. `ligado`: escolhida, ou o caminho.

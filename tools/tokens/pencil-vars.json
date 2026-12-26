@@ -2606,5 +2606,9 @@
   "pn-sombra-justa": {
     "type": "color",
     "value": "#0000004D"
+  },
+  "pn-foco-aperto": {
+    "type": "color",
+    "value": "#DDE0E6"
   }
 }

@@ -565,6 +565,7 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_P8_VEIL_PAL_4              0xEBB05FFFu  // $p8-veil-pal-4
 #define NV_C_P8_VEIL_SKY                0x5A6BAFFFu  // $p8-veil-sky
 #define NV_C_PANEL                      0x141415FFu  // $panel
+#define NV_C_PN_FOCO_APERTO             0xDDE0E6FFu  // $pn-foco-aperto
 #define NV_C_PN_FOCO_PE                 0xECEEF2FFu  // $pn-foco-pe
 #define NV_C_PN_SOMBRA_JUSTA            0x0000004Du  // $pn-sombra-justa
 #define NV_C_PN_SOMBRA_LARGA            0x0000006Bu  // $pn-sombra-larga

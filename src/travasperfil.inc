@@ -276,7 +276,8 @@ void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
   { float bx = x;
     static const char *const R[2] = { "Assistir", "Opções" }, *const I[2] = { "aj_play", "aj_ellipsis" };
     for (int i = 0; i < 2; i++) {
-      float bw = tpBotao(bx, TP_BTN_Y + dy, i18n(R[i]), I[i], foco_vivo(&dono, 80 + i, foco && !pn_fora && pLinha && pBtn == i), a * u);
+      int bot = foco && !pn_fora && pLinha ? pBtn : -1;
+      float bw = tpBotao(bx + pn_lado(&dono, 80, 2, i, bot), TP_BTN_Y + dy, i18n(R[i]), I[i], foco_vivo(&dono, 80 + i, bot == i), a * u);
       if (ptr) ponteiro_alvo(bx, TP_BTN_Y, bw, TU_BOTAO_H, NULL, ptrTpBotao, i, 0);
       bx += bw + 14;
     } }

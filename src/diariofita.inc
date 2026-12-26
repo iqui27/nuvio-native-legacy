@@ -470,8 +470,9 @@ static void dfBotoes(float a, int ptr) {
       S.focoTravaQuadro = gfx_quadro_n;
       S.focoTravaRect = r;
     } else {
-      float f = foco_vivo(&D.sel, i, focoNaZona(Z_ACOES) && S.focoIdx == i);
-      gfx_transformar(0, 0, 1, 0, -NV_MV_FOCO_LIFT * f);
+      int foco = focoNaZona(Z_ACOES) ? S.focoIdx : -1;
+      float f = foco_vivo(&D.sel, i, foco == i);
+      gfx_transformar(0, 0, 1, pn_lado(&D.sel, 0, DF_BTN_N, i, foco), -NV_MV_FOCO_LIFT * f);
       desenharChip(r, rot, ico, f, 0, a);
       gfx_sem_transformar();
     }

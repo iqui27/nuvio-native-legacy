@@ -688,8 +688,14 @@ static void detalhe_jornada(float a) {
   jorOpcoes = 0;
   n = jor_montar(it);
   jorOpcoes = antes;
-  for (int i = 0; i < n; i++)
-    if (it[i].id < B_FILME0 && !adiar_foco_trava(it[i])) jor_item(it[i], a);
+  // O pe e uma linha so: os botoes abrem espaco para o que tem o foco.
+  float ax[MAX_ITENS];
+  int pe = 0, em = -1;
+  for (int i = 0; i < n; i++) if (it[i].id < B_FILME0) { it[pe] = it[i]; ax[pe] = qf(it[i].id); if (!pn_fora && foco == it[i].id) em = pe; pe++; }
+  for (int i = 0; i < pe; i++) {
+    it[i].r.x += pn_vizinhos(ax, pe, i, em);
+    if (!adiar_foco_trava(it[i])) jor_item(it[i], a);
+  }
   jor_folha(jorOpcoesV * a);
   notas_desenhar(v, inteiro);
 }

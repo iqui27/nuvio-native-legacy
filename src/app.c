@@ -7117,6 +7117,7 @@ static int celebracaoCoberta(void) {
 #define MAO_PARADA_MS 600u
 #define MAO_TETO_MS  5000u
 static Uint32 maoEm;
+static Uint32 pnOkEm;   // o ultimo OK: a placa em foco afunda (padrao_nuvio.h)
 static int maoParada(Uint32 *ultimo, Uint32 agora) {
   // (Sint32): `agora` e o do inicio do quadro e a tecla pode ser mais nova.
   if (maoEm && (Sint32)(agora - maoEm) < (Sint32)MAO_PARADA_MS && agora - *ultimo < MAO_TETO_MS) return 0;
@@ -7126,6 +7127,8 @@ static int maoParada(Uint32 *ultimo, Uint32 agora) {
 
 void app_evento(const SDL_Event *e) {
   if (e->type == SDL_KEYDOWN) maoEm = SDL_GetTicks();
+  if (e->type == SDL_KEYDOWN && !e->key.repeat &&
+      (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SELECT)) pnOkEm = maoEm;
   ilha_ciclo_evento(e);
   // A janela pode parar de receber quadros antes da próxima atualização.
   if (ilha_janela_suspensa()) conquistas_aviso_suspender(1);
@@ -10294,6 +10297,7 @@ static int passoVez(int grupo) {
 }
 
 void app_atualizar(float dt, Uint32 agora) {
+  pn_toque_passo(pnOkEm && agora - pnOkEm < NV_MV_TOQUE_MS, dt, ajustes_animacoes_reduzidas());
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   Uint32 marcaUi = SDL_GetTicks();
 #endif
