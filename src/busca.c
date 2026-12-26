@@ -2236,7 +2236,9 @@ static void busca_atualizar_(float dt, Uint32 agora) {
       aparado[w] = 0;
       if (strcmp(aparado, consulta) != 0) {
         st_fechar(ST_BUSCA);
-        busca_definir_consulta(aparado);
+        campoDefinir(aparado, 1);
+        refiltrar();   // chega letra a letra: com a pausa da digitacao
+        campoFoco = 0;
       }
     }
     r = st_ler(ST_BUSCA, t, sizeof t);

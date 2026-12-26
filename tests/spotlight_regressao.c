@@ -29,6 +29,8 @@ static void teste_sp_free(void *ptr);
 #define txt_linha_corta teste_linha_corta
 #define txt_desenhar_alpha teste_texto
 #define txt_tracking teste_tracking
+#define companion_pegar_busca teste_companion
+#define celb_pegar teste_celb
 #ifndef SPOTLIGHT_SOURCE
 #define SPOTLIGHT_SOURCE "../src/spotlight.c"
 #endif
@@ -46,6 +48,8 @@ static char generoDesenhado[160];
 static CatItem publicacao;
 static CatFileira fileiraPublicacao;
 static int publicarNaMontagem, focoDesenhado;
+static int pedidosRede;                       // termos diferentes pedidos aos addons
+static const char *doCompanion, *doQR;        // o que o celular mandou
 static const char *nomeFoco;
 // Intercept only Spotlight's new temporary buffer, not catalogue allocations.
 static int bufferFalhar, bufferPedidos, bufferLiberacoes, bufferVivos;
@@ -70,7 +74,17 @@ static void bufferZerar(void) {
   bufferFalhar = bufferPedidos = bufferLiberacoes = 0;
   ultimoItemLido = -1;
 }
-void teste_buscar(const char *t) { montagens++; snprintf(termo, sizeof termo, "%s", t); }
+void teste_buscar(const char *t) {
+  montagens++; pedidosRede += strcmp(t, termo) != 0;
+  snprintf(termo, sizeof termo, "%s", t);
+}
+static int entregarTexto(const char **de, char *dst, size_t n) {
+  if (!*de) return 0;
+  snprintf(dst, n, "%s", *de); *de = NULL;
+  return 1;
+}
+int teste_companion(char *dst, size_t n) { return entregarTexto(&doCompanion, dst, n); }
+int teste_celb(int dono, char *dst, size_t n) { return dono == CELB_SPOT && entregarTexto(&doQR, dst, n); }
 int teste_alvos(void) { return nAlvosTeste; }
 int teste_n(int a, const char *t) { return !strcmp(t, termo) ? quant[a] : 0; }
 int teste_item(int a, int i, CatItem *it) {
@@ -482,6 +496,38 @@ int main(void) {
   check(spot_aberto() && painel == P_CAMPO && st_estado() == ST_DIGITANDO,
         "Back from native results restores focused field and IME");
   spot_fechar(); st_teste_ligar(0);
+
+  // TEXTO DE FORA DO TECLADO DO APP: letra a letra (celular pareado, teclado do
+  // sistema) respeita a pausa; o texto pronto (Concluir, envio do QR) busca na hora.
+  { static const char *const letras[] = { "si", "sil", "silo" }, *const sis[] = { "Tsi", "Tsil", "Tsilo" };
+    nAlvosTeste = 1; quant[0] = 1; quant[1] = 0; rem[0][0] = item("ttPausa", "series", "2023", 81);
+    for (int modo = 0; modo < 2; modo++) {   // 0 = celular pareado, 1 = teclado do sistema
+      Uint32 t = 100000u + (Uint32)modo * 10000u;
+      termo[0] = 0; aberto = 0; spot_abrir(0); spot_atualizar(1.0f / 60, t); pedidosRede = 0;
+      if (modo) { st_teste_ligar(1); abrirTecladoSis(); }
+      for (int i = 0; i < 3; i++) {
+        if (modo) st_teste_evento(sis[i]); else doCompanion = letras[i];
+        spot_atualizar(1.0f / 60, t += 100u);
+      }
+      check(!strcmp(consulta, "silo") && !pedidosRede, modo ? "teclado do sistema: sem pedido entre as letras" : "celular: sem pedido entre as letras");
+      if (modo) {
+        st_teste_evento("Dsilo"); spot_atualizar(1.0f / 60, t += 16u);
+        check(pedidosRede == 1 && !strcmp(termo, "silo"), "Concluir dentro da pausa busca na hora");
+        st_teste_ligar(0);
+      } else {
+        spot_atualizar(1.0f / 60, t += SP_PAUSA_MS);
+        check(pedidosRede == 1 && !strcmp(termo, "silo"), "celular: um pedido com o texto parado");
+      }
+      for (int q = 0; q < 100; q++) spot_atualizar(1.0f / 60, t += 16u);
+      check(pedidosRede == 1 && painel == P_LISTA && !strcmp(montada, "silo"), "o foco vai para os resultados");
+    }
+    termo[0] = 0; aberto = 0; spot_abrir(0); spot_atualizar(1.0f / 60, 130000u); pedidosRede = 0;
+    quant[0] = 0; doQR = "zzqr"; spot_atualizar(1.0f / 60, 130016u);   // nada parecido no catalogo local
+    check(pedidosRede == 1 && painel == P_CAMPO, "envio do QR busca na hora");
+    quant[0] = 1;
+    for (int q = 0; q < 100; q++) spot_atualizar(1.0f / 60, 130032u + (Uint32)q * 16u);
+    check(painel == P_LISTA, "resposta que chega depois do envio leva o foco");
+    nAlvosTeste = 2; spot_fechar(); }
 
   // TECLADO COMUM COM A BUSCA (lote 2): o campo nao anda, a ilha do teclado tem a
   // mesma altura em qualquer alfabeto e nenhuma tecla sai dela.

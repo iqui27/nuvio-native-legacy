@@ -1267,10 +1267,23 @@ static int cabeEspaco(void) {
   return b > 0 && consulta[b - 1] != ' ';
 }
 
+static void textoMudou(void);
+// O texto chegou inteiro (Concluir, fim da fala, envio pelo celular): busca ja, mesmo
+// que a ultima letra ainda esteja na pausa da digitacao.
+static void textoPronto(void) {
+  if (!spEsperando() && !strcmp(consulta, montada)) return;
+  if (spGate() && busca_codepoints(consulta) >= 2) {
+    snprintf(pendTermo, sizeof pendTermo, "%s", consulta);
+    pendDesde = relogio; pendPediu = 1;
+  }
+  remontar();
+}
+
 // O campo inteiro de uma vez (ditado, teclado do sistema, testes). `aparar` tira
 // os espacos das pontas — o reconhecedor as vezes devolve; o IME NAO apara: o
 // espaco que a pessoa acabou de digitar tem de aparecer antes da proxima letra.
-static void campoDefinir(const char *t, int aparar) {
+// `pronto` = 0 quando chega letra a letra: vale a mesma pausa do teclado do app.
+static void campoDefinir(const char *t, int aparar, int pronto) {
   size_t i, w = 0;
   if (!t) return;
   if (aparar) while (*t == ' ' || *t == '\n') t++;
@@ -1290,12 +1303,20 @@ static void campoDefinir(const char *t, int aparar) {
   consulta[w] = 0;
   nConsulta = (int)w;
   cursorApp = -1;
-  if (strcmp(consulta, montada)) remontar();
+  if (pronto) textoPronto();
+  else if (strcmp(consulta, montada)) textoMudou();
 }
-void spot_texto_externo(const char *t) { campoDefinir(t, 1); }
+void spot_texto_externo(const char *t) { campoDefinir(t, 1, 1); }
 
 
 static void entrarLista(void);
+// Terminou de escrever: o proximo passo provavel e escolher. Se a resposta ainda nao
+// chegou, o foco vai para ela quando chegar.
+static void escolherResultado(void) {
+  if (temResultados()) { entrarLista(); return; }
+  painel = P_CAMPO;
+  querLista = spGate() && nConsulta > 0;
+}
 
 // --- Teclado e voz do sistema (sistexto.h) ----------------------------------------
 static void abrirTecladoSis(void) {
@@ -1328,30 +1349,29 @@ static void lerSistema(void) {
   // e o foco vai para os resultados quando eles vierem.
   if (companion_pegar_busca(t, sizeof t)) {
     st_fechar(ST_SPOT);
-    campoDefinir(t, 1);
+    campoDefinir(t, 1, 0);
     memset(t, 0, sizeof t);
     if (!nConsulta) painel = P_CAMPO; else if (spGate()) querLista = 1;
     return;
   }
   if (celb_pegar(CELB_SPOT, t, sizeof t)) {
     st_fechar(ST_SPOT);
-    campoDefinir(t, 1);
+    campoDefinir(t, 1, 1);
     memset(t, 0, sizeof t);
     registrar();
-    if (temResultados()) entrarLista(); else painel = P_CAMPO;
+    escolherResultado();
     return;
   }
   int r = st_ler(ST_SPOT, t, sizeof t);
   int voz = ouvindo();
   if (r == ST_NADA) return;
   if (r == ST_PEDE_TECLADO) { painel = P_CAMPO; abrirTecladoSis(); return; }
-  if (r == ST_TEXTO || r == ST_FIM) campoDefinir(t, voz || r == ST_FIM);
+  if (r == ST_TEXTO || r == ST_FIM) campoDefinir(t, voz || r == ST_FIM, r == ST_FIM);
   if (r == ST_FIM) {
     st_fechar(ST_SPOT);
     kbAberto = 0;
     registrar();
-    // Fim da fala ou "Concluir": o proximo passo provavel e escolher.
-    if (temResultados()) entrarLista(); else painel = P_CAMPO;
+    escolherResultado();   // fim da fala ou "Concluir"
   }
   // Nao entendeu: o foco fica no microfone, onde OK tenta de novo.
   if (r == ST_CANCELOU && layout_tv_ativo() && painel == P_MIC && strstr(st_aviso(), "Tente de novo.")) return;
@@ -1899,6 +1919,7 @@ static int tvJunta200(Uint32 agora) {
 }
 void spot_atualizar(float dt, Uint32 agora) {
   int i, f, c;
+  relogio = agora;   // antes de ler o texto: a pausa conta a partir daqui
   entrada = anim_mola(entrada, aberto ? 1.0f : 0.0f, dt, aberto ? 16.0f : 22.0f);
   if (!aberto) {
     if (entrada < 0.004f) {
@@ -1915,7 +1936,6 @@ void spot_atualizar(float dt, Uint32 agora) {
   // corrente muda ou quando a busca termina (o aviso "Buscando..." sai).
   if (!modoTV && !modoAjustes) spotpessoa_atualizar(agora);
   int tvMudou = modoTV && tvPasso();
-  relogio = agora;
   if (spGate() && busca_codepoints(consulta) >= 2 && strcmp(pendTermo, consulta)) {
     snprintf(pendTermo, sizeof pendTermo, "%s", consulta);
     pendDesde = agora; pendPediu = !strcmp(montada, consulta);
