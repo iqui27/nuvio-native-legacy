@@ -22,6 +22,32 @@ static void ajuste(const char *f, int op, int antes, int depois) {   // antes -1
 static void receita(const char *f, int k) { int v[AJ_N]; memcpy(v, valor, sizeof v); seEntender(f); if (seR.tipo != SE_LISTA || seR.receita != k + 1 || !seR.n || memcmp(v, valor, sizeof v)) diz(f); }
 static void tv(const char *f, int cap) { seEntender(f); if (seR.tipo != SE_TV || seR.cap != cap) diz(f); }
 static void nada(const char *f) { int v[AJ_N]; memcpy(v, valor, sizeof v); seEntender(f); if (seR.tipo != SE_NADA || memcmp(v, valor, sizeof v)) diz(f); }
+// A trava do perfil: a pagina do Sense nao aparece nem obedece, venha de onde vier.
+static void travar(int sim) { assert(perfil_infantil_definir(perfis_ativo(), sim) && perfil_ajustes_travar(perfis_ativo(), sim)); }
+static void abreResposta(void) {   // deixa "Desfazer" em foco: um OK mudaria o ajuste
+  travar(0); ajustes_iniciar(); tourAbrir(); tourVis = 1; valor[AJ_MODO_NOITE] = 0;
+  sePerguntar("liga o modo noite"); anda(1);
+  assert(tourAberto && seOn && seFT == SI_DESFAZER && valor[AJ_MODO_NOITE] == 1);
+}
+static void fechada(void) {
+  assert(!tourAberto && !tourPend && tourVis == 0 && !seOn && !seDigita && !seFrase[0] && !seR.feito);
+  assert(pfTela == PF_BLOQUEIO && valor[AJ_MODO_NOITE] == 1);
+}
+static void trava(void) {
+  abreResposta(); travar(1); key(SDLK_RETURN); fechada();                             // a tecla antes do quadro
+  abreResposta(); travar(1); ajustes_atualizar(1.0f / 60.0f, 0); fechada();           // a pagina ja aberta
+  abreResposta(); ajustes_encerrar(); travar(1); ajustes_iniciar(); fechada();        // outra visita, outro perfil
+  abreResposta(); travar(1); ajustes_abrir_no_gosto(); ajustes_iniciar(); fechada();  // um atalho por cima da pagina
+  abreResposta(); travar(1); pfDesbloq = perfis_ativo(); assert(!pfBloqueado());      // aberto com o PIN, o PIN acaba na ida ao titulo
+  ajustes_suspender(); ajustes_retomar(); key(SDLK_RETURN); fechada();
+  abreResposta(); seDigitar(); assert(teclado_aberto()); travar(1); ajustes_atualizar(1.0f / 60.0f, 0); assert(!teclado_aberto()); fechada();
+  abreResposta(); travar(1);                                                          // os controles, sem passar pela tecla
+  seMexer(AJ_MODO_NOITE, 0); assert(!seDesfazer() && valor[AJ_MODO_NOITE] == 1);
+  tourLigar(0); assert(!tourPend);
+  pfVigiar(); pfDesbloq = perfis_ativo(); pfVigiar(); assert(!pfTela);                 // com o PIN volta a valer
+  tourAbrir(); memset(&seR, 0, sizeof seR); seR.op = AJ_MODO_NOITE; seMexer(AJ_MODO_NOITE, 0); assert(valor[AJ_MODO_NOITE] == 0);
+  travar(0); ajustes_iniciar(); tourAberto = 0; tourVis = 0; seReset(0);
+}
 int main(void) {
   char dir[] = "/tmp/nuvio-sense-aj.XXXXXX";
   int v[AJ_N];
@@ -109,6 +135,7 @@ int main(void) {
   { char b[140]; seReset(1); tourAberto = 1; sePerguntar("quem dirigiu duna"); anda(1);
     for (int i = 0; i < seN; i++) if (seIt[i].t == SI_IR) { seFT = SI_IR; seFP = 0; seFoco = i; }
     key(SDLK_RETURN); assert(ajustes_pediu_sense(b, sizeof b) && !strcmp(b, "quem dirigiu duna") && !ajustes_pediu_sense(b, sizeof b)); }
+  trava();
   puts("ajustes_sense_pergunta: PASS");
   return 0;
 }

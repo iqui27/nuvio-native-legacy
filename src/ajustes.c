@@ -3618,6 +3618,7 @@ static int tourAberto, tourPend;
 static void tourAbrir(void);
 static void tourEvento(const SDL_Event *e);
 static void seReset(int naBarra);
+static void tourDescartar(void);
 static int tourSeta(SDL_Keycode k);
 static void tourDesenhar(void);
 static void tourAtualizar(float dt);
@@ -13456,6 +13457,8 @@ void ajustes_evento(const SDL_Event *e) {
 }
 static void ajustes_evento_ja(const SDL_Event *e) {
   pediuRelogio = 0;
+  // A trava pode chegar entre dois quadros: a pagina do Sense nao fica com esta tecla.
+  if (tourAberto && pfTravado()) { pfVigiar(); return; }
   if (e->type == SDL_KEYDOWN) {
     afSujo = 1;
     if (ajFolhaAbrindo() && uxOk(e->key.keysym.sym)) return;   // a folha ainda sai do relogio

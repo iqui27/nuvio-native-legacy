@@ -251,7 +251,7 @@ static void seAgir(int op, int novo) {   // o pedido claro
   seR.feito = 1; seR.depois = uxValorAtual(op); ajSensePediu[op] = seR.depois + 1; ajSenseGen++;
 }
 static int seDesfazer(void) {
-  if (seR.feito != 1 || uxValorAtual(seR.op) != seR.depois || !definirValorDireto(seR.op, seR.antes)) return 0;
+  if (pfBloqueado() || seR.feito != 1 || uxValorAtual(seR.op) != seR.depois || !definirValorDireto(seR.op, seR.antes)) return 0;
   ajSensePediu[seR.op] = 0; seR.feito = 0; ajSenseGen++;
   return 1;
 }
