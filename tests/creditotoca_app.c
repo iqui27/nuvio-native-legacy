@@ -9,7 +9,7 @@
 static CatItem cat[2];
 static CreditoToca pedido;
 static int pedAbrir = -1, pronto = -1, buscando, aberta = -1, tocou, menu;
-static int epT, epE, finais, usuario, pediuEps, player, escolhendo;
+static int epT, epE, epR = 2, finais, cortada, resid, buscandoEps, pediuTemp, usuario, pediuEps, player, escolhendo;
 static unsigned ciclo;
 const CatItem *cat_item(int i) { return i >= 0 && i < 2 ? &cat[i] : NULL; }
 static int detail_pediu_abrir(void) { int v = pedAbrir; pedAbrir = -1; return v; }
@@ -20,10 +20,12 @@ static int abrirItemPorIndice(int i, const CatItem *c) { (void)c; aberta = i; ci
 static int detail_aberto(void) { return aberta >= 0; }
 static unsigned detail_ciclo(void) { return aberta >= 0 ? ciclo : 0; }
 static int detail_indice(void) { return aberta; }
-static int detail_credito_episodio(int *t, int *e) { if (aberta < 0) return -1; *t = epT; *e = epE; return epE > 0; }
+static int detail_credito_episodio(int *t, int *e) { if (aberta < 0) return -1; *t = epT; *e = epE; return epE > 0 ? epR : 0; }
 int cat_episodios_finais(int i, const char *id) { return finais && i == aberta && !strcmp(cat[i].imdb, id); }
+int cat_episodio_na_cortada(int i, const char *id, int t, int e) { assert(i == aberta && !strcmp(cat[i].imdb, id) && t == epT && e == epE); return cortada ? 1 + resid : 0; }
+int desc_episodios_carregando(int i) { assert(i == aberta); return buscandoEps; }
 static int detail_pedido_usuario_pendente(void) { return usuario; }
-static void desc_episodios(int i, int t) { (void)t; assert(i == aberta); pediuEps++; }
+static void desc_episodios(int i, int t) { assert(i == aberta); pediuEps++; pediuTemp = t; }
 static void farolPendCancelar(void) {}
 static int cwEspera, cwTocarT, cwTocarE, cwRewatch;
 static CatItem cwEsperaItem;
@@ -68,6 +70,15 @@ static void serie(void) {
   pedirSerie(); epT = 3; epE = 5; finais = player = escolhendo = 1; passo();
   assert(tocou && cwTocarT == 3 && cwTocarE == 5);    // titulo da sala: o player segue atras da pagina
   escolhendo = 0;
+  // Mais episodios que o teto: a lista nunca fica inteira (cat_episodios_finais = 0).
+  pedirSerie(); epT = 3; epE = 5; resid = 1; passo(); assert(!tocou && cwEspera);      // ainda provisoria
+  cortada = 1; epR = 1; passo(); assert(!tocou && cwEspera);                           // so o primeiro da lista: nao
+  epR = 2; passo(); assert(tocou && cwTocarT == 3 && cwTocarE == 5 && !cwEspera);      // concluida, com o episodio
+  pedirSerie(); epT = 40; epE = 7; resid = 0; buscandoEps = 1; pediuEps = 0; passo();
+  assert(!tocou && !pediuEps);                        // a busca em voo republicaria a lista
+  buscandoEps = 0; passo(); passo(); assert(!tocou && pediuEps == 1 && pediuTemp == 40);   // pede a temporada, uma vez
+  resid = 1; passo(); assert(tocou && cwTocarT == 40 && cwTocarE == 7);
+  cortada = resid = 0;
   strcpy(cat[1].tipo, "anime"); pedirSerie();          // tipo ainda por resolver: vale o do credito
   strcpy(cat[1].tipo, "series");
 }

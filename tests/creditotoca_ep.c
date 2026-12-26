@@ -50,24 +50,25 @@ int main(void) {
   marcaT = 1; marcaE = 2;
   assert(!detail_credito_episodio(&t, &e));                         // marcas desta TV: so parte do historico
   carregando = 0;
-  assert(detail_credito_episodio(&t, &e) == 1 && t == 1 && e == 2); // o Trakt falhou: vale o que ha
+  assert(detail_credito_episodio(&t, &e) == 2 && t == 1 && e == 2); // o Trakt falhou: vale o que ha
   carregando = 1;
   histPronto = 1; proxT = 3; proxE = 5;
-  assert(detail_credito_episodio(&t, &e) == 1 && t == 3 && e == 5);
+  assert(detail_credito_episodio(&t, &e) == 2 && t == 3 && e == 5);
   marcaE = 0;
   proxE = 0;
   assert(detail_credito_episodio(&t, &e) == 1 && t == 1 && e == 1); // tudo visto: Rever do primeiro
   assert(rewatch_iniciar("tt123", RW_ORIGEM_TITULO));
+  assert(detail_credito_episodio(&t, &e) == 1 && t == 1 && e == 1); // nada revisto ainda: e so o primeiro da lista
   rewatch_registrar("tt123", 1, 1);
   histPronto = 0;
-  assert(detail_credito_episodio(&t, &e) == 1 && t == 1 && e == 2); // reassistida nao espera o Trakt
+  assert(detail_credito_episodio(&t, &e) == 2 && t == 1 && e == 2); // reassistida nao espera o Trakt
   histPronto = 1;
   it.temporada = 3; it.episodio = 5; it.progresso = 40;
-  assert(detail_credito_episodio(&t, &e) == 1 && t == 1 && e == 2); // a reassistida manda
+  assert(detail_credito_episodio(&t, &e) == 2 && t == 1 && e == 2); // a reassistida manda
   rewatch_registrar("tt123", 1, 2); rewatch_registrar("tt123", 3, 5);
   assert(!detail_credito_episodio(&t, &e));                         // reassistida completa
   rewatch_encerrar("tt123");
-  assert(detail_credito_episodio(&t, &e) == 1 && t == 3 && e == 5); // parado no meio
+  assert(detail_credito_episodio(&t, &e) == 2 && t == 3 && e == 5); // parado no meio
   pessoaAberta = 1; assert(detail_credito_episodio(&t, &e) == -1);
   pessoaAberta = 0; saindo = 1; assert(detail_credito_episodio(&t, &e) == -1);
   puts("creditotoca (episodio): ok");

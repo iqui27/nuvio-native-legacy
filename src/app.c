@@ -7998,6 +7998,7 @@ static void retomarSonoTitulo(const char *id, int t, int e, int seg, int dur) {
 // como T1E1. O pedido espera na mesma vaga do card (cwEspera 3), entao qualquer
 // outro pedido de tocar o derruba; Voltar ou outra pagina trocam o ciclo.
 static unsigned cwEsperaCiclo;
+static int cwEsperaPediuTemp;   // a temporada fora do teto ja foi pedida
 static void creditoTocar(const CatItem *c, int serie) {
   if (!detail_aberto()) return;
   if (!serie) { detail_pedir_reproduzir(); return; }
@@ -8006,11 +8007,12 @@ static void creditoTocar(const CatItem *c, int serie) {
   cwEsperaItem = *c;
   cwEsperaDesde = SDL_GetTicks();
   cwEsperaCiclo = detail_ciclo();
+  cwEsperaPediuTemp = 0;
   cwEspera = 3;
   desc_episodios(detail_indice(), 0);   // a espera segura a busca de fontes, que os pediria
 }
 static void creditoEsperar(void) {
-  int t = 0, e = 0, r = detail_credito_episodio(&t, &e);
+  int t = 0, e = 0, r = detail_credito_episodio(&t, &e), toca = 0;
   // player_visivel, nao player_aberto: ao escolher o titulo da sala do Assistir
   // Juntos o player segue aberto atras da pagina, e o pedido e para a sala.
   if (r < 0 || detail_ciclo() != cwEsperaCiclo || player_visivel() || detail_pedido_usuario_pendente()) {
@@ -8019,6 +8021,19 @@ static void creditoEsperar(void) {
     printf("[pessoa] %s: sem episodio a tempo; fica so a pagina\n", cwEsperaItem.imdb);
     cwEspera = 0;
   } else if (r && cat_episodios_finais(detail_indice(), cwEsperaItem.imdb)) {
+    toca = 1;
+  } else if (r == 2) {
+    // Acima de CAT_EP_MAX a lista nunca fica inteira: concluida a selecao, vale o
+    // episodio que o historico nomeou. Se o teto o deixou de fora, pede a
+    // temporada dele, como a aba da pagina faz (#787).
+    int na = cat_episodio_na_cortada(detail_indice(), cwEsperaItem.imdb, t, e);
+    toca = na == 2;
+    if (na == 1 && !cwEsperaPediuTemp && !desc_episodios_carregando(detail_indice())) {
+      cwEsperaPediuTemp = 1;
+      desc_episodios(detail_indice(), t);
+    }
+  }
+  if (toca) {
     cwEspera = 0;
     cwTocarT = t; cwTocarE = e;
     detail_pedir_reproduzir();
