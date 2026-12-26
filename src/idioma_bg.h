@@ -6130,6 +6130,7 @@
   T("Forçada", "Принудителни"),
   T("Forçar efeito pesado", "Силен ефект"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "Кръгла снимка с името отдолу, за редове с хора."),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "Снимки на актьорите и имена на героите от TMDB."),
   T("Fotos e papéis de quem joga", "Снимки и роли на играещите"),
   T("Francês", "Френски"),

@@ -6130,6 +6130,7 @@
   T("Forçada", "Geforceerd"),
   T("Forçar efeito pesado", "Forceer zwaar effect"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "Ronde foto met de naam eronder, voor rijen met mensen."),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "Castfoto's en personagenamen, van TMDB."),
   T("Fotos e papéis de quem joga", "Foto's en rollen van degenen die spelen"),
   T("Francês", "Frans"),

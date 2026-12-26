@@ -6130,6 +6130,7 @@
   T("Forçada", "Forțată"),
   T("Forçar efeito pesado", "Efect puternic de forță"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "Fotografie circulară cu numele dedesubt, pentru rânduri de persoane."),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "Fotografiile distribuției și numele rolurilor, de la TMDB."),
   T("Fotos e papéis de quem joga", "Fotografii și roluri ale celor care joacă"),
   T("Francês", "Franceză"),

@@ -6130,6 +6130,7 @@
   T("Forçada", "Tvungen"),
   T("Forçar efeito pesado", "Tving tung effekt"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "Rundt bilde med navnet under, for rader med personer."),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "Bilder av skuespillerne og rollenavn, fra TMDB."),
   T("Fotos e papéis de quem joga", "Bilder og roller av de som spiller"),
   T("Francês", "Fransk"),

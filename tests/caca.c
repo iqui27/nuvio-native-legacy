@@ -68,6 +68,29 @@ static void creditos(void) {
   // Atuacao: o "Himself" do making of fica fora; o cameo entra.
   n = caca_ler_creditos(CREDITOS, CACA_ATUACAO, 20261006, v, 16);
   assert(n == 1 && v[0].tmdb == 901);
+  // Musica: so os cargos de compositor; o documentario e o consultor ficam fora.
+  // Entram os CACA_ESSENCIAIS mais votados, devolvidos em ordem de lancamento.
+  {
+    static char g[8192];
+    CacaFilme m[CACA_FILMES_MAX];
+    int k, o = snprintf(g, sizeof g, "{\"cast\":[],\"crew\":[");
+    for (k = 1; k <= CACA_ESSENCIAIS + 5; k++)
+      o += snprintf(g + o, sizeof g - (size_t)o,
+        "{\"id\":%d,\"title\":\"M%d\",\"job\":\"%s\",\"release_date\":\"20%02d-01-01\",\"genre_ids\":[18],\"vote_count\":%d},",
+        k, k, k % 2 ? "Original Music Composer" : "Music", k, k * 10);
+    snprintf(g + o, sizeof g - (size_t)o,
+      "{\"id\":90,\"title\":\"Doc\",\"job\":\"Music\",\"release_date\":\"2020-01-01\",\"genre_ids\":[99],\"vote_count\":9999},"
+      "{\"id\":91,\"title\":\"Foto\",\"job\":\"Director of Photography\",\"release_date\":\"2019-01-01\",\"genre_ids\":[18],\"vote_count\":1},"
+      "{\"id\":92,\"title\":\"Consultor\",\"job\":\"Music Consultant\",\"release_date\":\"2019-01-01\",\"genre_ids\":[18],\"vote_count\":9999}]}");
+    n = caca_ler_creditos(g, CACA_MUSICA, 20301231, m, CACA_FILMES_MAX);
+    assert(n == CACA_ESSENCIAIS && m[0].tmdb == 6 && m[n - 1].tmdb == CACA_ESSENCIAIS + 5);
+    n = caca_ler_creditos(g, CACA_FOTOGRAFIA, 20301231, m, CACA_FILMES_MAX);
+    assert(n == 1 && m[0].tmdb == 91);
+    assert(!strcmp(caca_papel(CACA_MUSICA), "mus") && !strcmp(caca_papel(CACA_FOTOGRAFIA), "fot"));
+    assert(!strcmp(caca_papel(CACA_DIRECAO), "dir") && !strcmp(caca_papel(CACA_ATUACAO), "ator"));
+    // Numeros gravados em disco: nao podem mudar.
+    assert(CACA_TRILHA == 6 && CACA_MUSICA == 7 && CACA_FOTOGRAFIA == 8);
+  }
   // Teto respeitado.
   assert(caca_ler_creditos(CREDITOS, CACA_DIRECAO, 20261006, v, 2) == 2);
   assert(caca_ler_creditos(NULL, CACA_DIRECAO, 0, v, 16) == 0);

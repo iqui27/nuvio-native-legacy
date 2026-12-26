@@ -6130,6 +6130,7 @@
   T("Forçada", "Paksa"),
   T("Forçar efeito pesado", "Memaksa efek yang berat"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "Foto bulat dengan nama di bawahnya, untuk baris orang."),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "Foto pemeran dan nama karakter, dari TMDB."),
   T("Fotos e papéis de quem joga", "Foto dan peran mereka yang bermain"),
   T("Francês", "Prancis"),

@@ -172,6 +172,8 @@ enum {
   B_FIL_FALTA = 63,
   B_PAPEL_DIR = 65,
   B_PAPEL_ATOR,
+  B_PAPEL_MUS,
+  B_PAPEL_FOT,
   B_MOD_ITEM0 = 70, // 70..76 (MODAL_LINHAS linhas)
   C_CARD0 = 100,    // 100..(100+CQ_MAX-1)
   B_TECLA0 = 250,
@@ -511,7 +513,9 @@ static int alvo_nivel(const CqEntrada *e, int n) {
 static const char *tipo_jornada_txt(int tipo) {
   switch (tipo) {
     case CACA_DIRECAO:
-    case CACA_ATUACAO: return i18n("Pessoa");
+    case CACA_ATUACAO:
+    case CACA_MUSICA:
+    case CACA_FOTOGRAFIA: return i18n("Pessoa");
     case CACA_SAGA: return i18n("Saga");
     case CACA_TOP_TMDB: return i18n("Coleção");
     case CACA_LISTA_TRAKT: return i18n("Lista");
@@ -532,7 +536,7 @@ static int nivel_caca(const CacaInfo *ci) {
 
 static int fam_caca(int tipo, const char *chave) {
   if (tipo == CACA_TOP_TMDB) return CQ_FAM_PREMIO;
-  if (tipo == CACA_DIRECAO || tipo == CACA_ATUACAO) return CQ_FAM_DIRETOR;
+  if (caca_tipo_pessoa(tipo)) return CQ_FAM_DIRETOR;
   if (tipo == CACA_TRILHA && chave &&
       (strstr(chave, "oscar") || strstr(chave, "premio") || strstr(chave, "award")))
     return CQ_FAM_PREMIO;
@@ -738,6 +742,8 @@ static const char *rotulo(int id, const CacaInfo *ci) {
     case B_DET_TRILHA: return i18n("Ir para a jornada");
     case B_PAPEL_DIR: return i18n("Diretor");
     case B_PAPEL_ATOR: return i18n("Atuação");
+    case B_PAPEL_MUS: return i18n("Música");
+    case B_PAPEL_FOT: return i18n("Fotografia");
     case B_RETOMAR: {
       int c = cand_retomar();
       return i18n(c >= 0 && st.e[c].vistos ? "Continuar" : "Começar");
@@ -825,6 +831,8 @@ static int montar(Item *it) {
     if (escolhida.tmdb) {
       poe(it, &n, B_PAPEL_DIR, (GfxRect){668, 532, 280, PILULA_H});
       poe(it, &n, B_PAPEL_ATOR, (GfxRect){972, 532, 280, PILULA_H});
+      poe(it, &n, B_PAPEL_MUS, (GfxRect){668, 600, 280, PILULA_H});
+      poe(it, &n, B_PAPEL_FOT, (GfxRect){972, 600, 280, PILULA_H});
       return n;
     }
     for (int i = 0; i < N_TECLAS; i++)
@@ -843,7 +851,7 @@ static int montar(Item *it) {
     return n;
   }
   if (view == V_JDET) {
-    int pessoa = ci.tipo == CACA_DIRECAO || ci.tipo == CACA_ATUACAO;
+    int pessoa = caca_tipo_pessoa(ci.tipo) && !caca_tipo_selecao(ci.tipo);
     int ids[] = {B_SW_HOME, B_SW_COL, B_SW_AMIGOS, B_SW_DOC, B_SW_CURTA, B_SW_PARAR};
     float x = 96;
     for (int i = 0; i < 6; i++) {
@@ -898,7 +906,8 @@ static void chave_item(int id, char *s, size_t tam) {
       [T_HUB_JOR] = "hub:jornadas",      [T_HUB_CONQ] = "hub:conquistas", [B_JOR_CACAR] = "acao:cacar",
       [B_JOR_NOVA] = "acao:nova-trilha", [B_FECHAR] = "conq:sair",        [B_ORDEM] = "conq:ordem",
       [B_FAMS] = "conq:familias",        [B_RETOMAR] = "conq:retomar",    [B_PAPEL_DIR] = "papel:direcao",
-      [B_PAPEL_ATOR] = "papel:atuacao"};
+      [B_PAPEL_ATOR] = "papel:atuacao", [B_PAPEL_MUS] = "papel:musica",
+      [B_PAPEL_FOT] = "papel:fotografia"};
   static const char *const controles[] = {[B_JOR_VER] = "proximo",
                                           [B_JOR_HOME] = "fixar",
                                           [B_JOR_DET] = "detalhes",
@@ -914,7 +923,7 @@ static void chave_item(int id, char *s, size_t tam) {
                                           [B_FIL_ORDEM] = "ordem",
                                           [B_FIL_FALTA] = "falta"};
   s[0] = 0;
-  if (id > 0 && id <= B_PAPEL_ATOR && fixos[id])
+  if (id > 0 && id <= B_PAPEL_FOT && fixos[id])
     snprintf(s, tam, "%s", fixos[id]);
   else if (id > 0 && id <= B_FIL_FALTA && controles[id])
     snprintf(s, tam, "jornada:%s/%s", chaveJornada, controles[id]);
@@ -997,7 +1006,11 @@ static void digitar(const char *texto, int tecla) {
 
 static void mover_busca(int dx, int dy) {
   if (escolhida.tmdb) {
-    if (dx) foco = dx > 0 ? B_PAPEL_ATOR : B_PAPEL_DIR;
+    // Grade 2 x 2, sem dar a volta.
+    int i = foco - B_PAPEL_DIR;
+    if (dx) i = (i & ~1) | (dx > 0);
+    if (dy) i = (i & 1) | (dy > 0 ? 2 : 0);
+    foco = B_PAPEL_DIR + i;
     return;
   }
   if (foco >= B_PESSOA0) {
@@ -1433,7 +1446,8 @@ static void ok(void) {
   invalidar_alvos();
   if (view == V_BUSCA) {
     if (escolhida.tmdb) {
-      int tipo = foco == B_PAPEL_DIR ? CACA_DIRECAO : CACA_ATUACAO;
+      static const int papeis[] = {CACA_DIRECAO, CACA_ATUACAO, CACA_MUSICA, CACA_FOTOGRAFIA};
+      int tipo = papeis[foco >= B_PAPEL_DIR && foco <= B_PAPEL_FOT ? foco - B_PAPEL_DIR : 0];
       int novo = caca_criar(tipo, escolhida.tmdb, "", escolhida.nome, escolhida.foto);
       if (novo < 0) {
         cheia = 1;
@@ -2625,7 +2639,7 @@ static const char *legenda_pessoa(const SpotPessoa *p, char *destino, size_t tam
   for (int j = 0; j <= n; j++) {
     CacaInfo ci;
     if (!caca_info(j < n ? j : CACA_PREVIA, &ci) || ci.alvo != p->tmdb ||
-        (ci.tipo != CACA_DIRECAO && ci.tipo != CACA_ATUACAO)) continue;
+        !caca_tipo_pessoa(ci.tipo)) continue;
     ativa = j < n;
     tipo = ci.tipo;
     total = ci.total;
@@ -2633,7 +2647,7 @@ static const char *legenda_pessoa(const SpotPessoa *p, char *destino, size_t tam
     break;
   }
   if (!ativa && !total) {
-    const int papeis[] = {CACA_DIRECAO, CACA_ATUACAO};
+    const int papeis[] = {CACA_DIRECAO, CACA_ATUACAO, CACA_MUSICA, CACA_FOTOGRAFIA};
     for (size_t j = 0; j < sizeof papeis / sizeof papeis[0]; j++) {
       char chave[CQ_CHAVE_MAX + 1];
       caca_chave(papeis[j], p->tmdb, NULL, chave, sizeof chave);
@@ -2653,7 +2667,9 @@ static const char *legenda_pessoa(const SpotPessoa *p, char *destino, size_t tam
       : (vistos == 1 ? i18n("%d filmes · %d visto") : i18n("%d filmes · %d vistos"));
   char progresso[128];
   snprintf(progresso, sizeof progresso, formato, total, vistos);
-  const char *papel = tipo == CACA_DIRECAO ? i18n("Diretor") : i18n("Atuação");
+  const char *papel = tipo == CACA_DIRECAO  ? i18n("Diretor")
+                      : tipo == CACA_MUSICA ? i18n("Música")
+                      : tipo == CACA_FOTOGRAFIA ? i18n("Fotografia") : i18n("Atuação");
   if (ativa && vistos < total)
     snprintf(destino, tam, "%s · %s · %s", papel, progresso, i18n("jornada em andamento"));
   else
@@ -2708,9 +2724,9 @@ static void busca_pessoas(float a) {
   }
   if (escolhida.tmdb) {
     cor((GfxRect){0, 0, Q_W, Q_H}, 0, ajustes_vidro() ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, a);
-    t21_ilha_folha((GfxRect){620, 420, 680, 248}, 32, a);
+    t21_ilha_folha((GfxRect){620, 420, 680, 316}, 32, a);
     centro(PAPEL(TITLE), escolhida.nome, (GfxRect){650, 450, 620, 58}, PRI, a);
-    if (cheia) centro(PAPEL(BODY), i18n("Limite de jornadas atingido"), (GfxRect){650, 600, 620, 44}, PRI, a);
+    if (cheia) centro(PAPEL(BODY), i18n("Limite de jornadas atingido"), (GfxRect){650, 668, 620, 44}, PRI, a);
   }
 }
 

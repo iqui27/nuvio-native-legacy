@@ -6130,6 +6130,7 @@
   T("Forçada", "Αναγκαστικοί"),
   T("Forçar efeito pesado", "Βαρύ αποτέλεσμα δύναμης"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "Κυκλική φωτογραφία με το όνομα από κάτω, για σειρές με πρόσωπα."),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "Φωτογραφίες ηθοποιών και ονόματα χαρακτήρων, από το TMDB."),
   T("Fotos e papéis de quem joga", "Φωτογραφίες και ρόλοι όσων παίζουν"),
   T("Francês", "Γαλλικά"),

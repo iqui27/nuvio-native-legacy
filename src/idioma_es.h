@@ -6130,6 +6130,7 @@
   T("Forçada", "Forzados"),
   T("Forçar efeito pesado", "Fuerza efecto pesado"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "Foto circular con el nombre debajo, para filas de personas."),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "Fotos del reparto y nombres de los papeles, de TMDB."),
   T("Fotos e papéis de quem joga", "Fotos y roles de quienes interpretan."),
   T("Francês", "Francés"),

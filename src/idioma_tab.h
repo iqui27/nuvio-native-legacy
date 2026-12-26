@@ -6130,6 +6130,7 @@
   { "Forçada", "Forced" },
   { "Forçar efeito pesado", "Force heavy effect" },
   { "Foto circular com o nome embaixo, para fileiras de pessoas.", "Circular photo with the name below, for people rows." },
+  { "Fotografia", "Fotografia" },
   { "Fotos do elenco e nomes dos papéis, vindos do TMDB.", "Cast photos and character names, from TMDB." },
   { "Fotos e papéis de quem joga", "Photos and roles of those who play" },
   { "Francês", "French" },

@@ -6130,6 +6130,7 @@
   T("Forçada", "Zorunlu"),
   T("Forçar efeito pesado", "Ağır etkiyi zorla"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "Altında adı olan yuvarlak fotoğraf, kişi sıraları için."),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "Oyuncu fotoğrafları ve karakter adları, TMDB'den."),
   T("Fotos e papéis de quem joga", "Oynayanların fotoğrafları ve rolleri"),
   T("Francês", "Fransızca"),

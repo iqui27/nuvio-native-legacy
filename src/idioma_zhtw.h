@@ -6130,6 +6130,7 @@
   T("Forçada", "強制"),
   T("Forçar efeito pesado", "力重效果"),
   T("Foto circular com o nome embaixo, para fileiras de pessoas.", "圓形照片，名稱顯示在下方，適用於人物列。"),
+  T("Fotografia", "Fotografia"),
   T("Fotos do elenco e nomes dos papéis, vindos do TMDB.", "演員照片和角色名，來自 TMDB。"),
   T("Fotos e papéis de quem joga", "扮演者的照片和角色"),
   T("Francês", "法語"),
