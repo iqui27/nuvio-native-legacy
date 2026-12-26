@@ -60,6 +60,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_PS_CONTINUAR: case AJ_PS_TAMANHO: return "aj_users";
     case AJ_EXPANDIR: return "aj_maximize-2";
     case AJ_EXPANDIR_ATRASO: return "aj_clock";
+    case AJ_CARTAO_ACAB: return "aj_sparkles";
     case AJ_BORDA_FOCO: return "aj_maximize-2";
     case AJ_GRAD_CLASSICO: return "aj_maximize-2";
     case AJ_LARGURA_DP: return "aj_images";
@@ -200,7 +201,6 @@ static const char *ajVisualIcone(int op) {
     case AJ_ANIMESKIP_ID: return "aj_key-round";
     case AJ_INTRODB_CHAVE: case AJ_ANISKIP_CONTRIB_ID: return "aj_key-round";
     case AJ_INTRO_ENVIO: return "aj_send";
-    case AJ_BRILHO_CARTAO: return "aj_sparkles";
     case AJ_PERDI: return "aj_sparkles";
     case AJ_PERDI_CHAVE: return "aj_key-round";
     case AJ_CAPITULOS:

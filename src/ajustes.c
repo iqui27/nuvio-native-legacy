@@ -1050,9 +1050,10 @@ typedef enum {
   AJ_INTRO_ENVIO,
   AJ_INTRODB_CHAVE,
   AJ_ANISKIP_CONTRIB_ID,
-  // Brilho da arte atras do cartao em foco nas fileiras da Home (dono,
-  // 17/12/2026: toggle geral). LOCAL, Ligado de fabrica, append-only.
-  AJ_BRILHO_CARTAO,
+  // Acabamento dos cartoes da Home (dono, 24/12/2026): Padrao, Cristal ou
+  // Projecao. Tomou o lugar do "Brilho dos cartoes" (o halo saiu de vez), com
+  // chave nova no disco. LOCAL, Padrao de fabrica.
+  AJ_CARTAO_ACAB,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1090,6 +1091,7 @@ static const char *V_TITULO_FIL[] = { "Clássico", "Ilha", "Editorial", "Acento"
 static const char *V_DEGRADES[] = { "Automático", "Forte", "Desligado" };
 static const char *V_AFR[] = { "Desligado", "Automático" };
 static const char *V_VIDRO_QUALIDADE[] = { "Automática", "Desempenho", "Alta" };
+static const char *V_CARTAO_ACAB[] = { "Padrão", "Cristal", "Projeção" };
 static const char *V_FUNDO_DIN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro", "Brilho" };
 // A cor do fundo "Cor" sai da paleta do acento (TEMA_ACENTO), em ordem de
 // matiz. Sem o Branco (o fundo e escuro) e sem os dinamicos. Os nomes sao os
@@ -2428,7 +2430,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Enviar marcadores de pulo", V_LIGA, 2),          // local: introEnvioLocal (#494)
   ACAO("Chave do TheIntroDB"),
   ACAO("ID de contribuinte do AniSkip"),
-  ESC("Brilho dos cartões", V_LIGA, 2),                 // local: brilhoCartaoLocal (17/12/2026)
+  ESC("Acabamento dos cartões", V_CARTAO_ACAB, 3),      // local: acabamentoCartaoLocal (24/12/2026)
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2887,7 +2889,7 @@ static const char *CHAVE[] = {
   "introEnvioLocal",
   "-introdbChave",
   "-aniskipContribId",
-  "brilhoCartaoLocal",
+  "acabamentoCartaoLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3192,7 +3194,7 @@ static int valor[] = {
   1, /* introEnvioLocal: Desligado — envio de marcadores e opt-in (#494) */
   0, /* chave do TheIntroDB: acao (introdb.txt) */
   0, /* ID de contribuinte do AniSkip: acao (aniskip-contrib.txt) */
-  0, /* brilhoCartaoLocal: Ligado (17/12/2026) */
+  0, /* acabamentoCartaoLocal: Padrao (24/12/2026) */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3212,7 +3214,7 @@ static const int valorPadrao[] = {
   1, /* introEnvioLocal: Desligado — envio de marcadores e opt-in (#494) */
   0, /* chave do TheIntroDB: acao (introdb.txt) */
   0, /* ID de contribuinte do AniSkip: acao (aniskip-contrib.txt) */
-  0, /* brilhoCartaoLocal: Ligado (17/12/2026) */
+  0, /* acabamentoCartaoLocal: Padrao (24/12/2026) */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -4252,7 +4254,7 @@ static void ajustes_heranca_restaurar_base(void) {
   memset(herdadoBase, 0, sizeof herdadoBase);
 }
 int ajustes_foco_acento(void) { return lig(AJ_FOCO_ACENTO); }
-int ajustes_brilho_cartao(void) { return lig(AJ_BRILHO_CARTAO); }
+int ajustes_cartao_acab(void) { int v = valor[AJ_CARTAO_ACAB]; return v >= 0 && v <= 2 ? v : 0; }
 float ajustes_vidro_opacidade(void) {
   static const float F[] = { 0.60f, 0.70f, 0.78f, 0.86f, 0.92f };
   int v = valor[AJ_VIDRO_OPAC];
@@ -4688,7 +4690,7 @@ const char *ajustes_palco_fundo_rotulo(int modo) {
 int ajustes_titulo_fil(void) { int v = valor[AJ_TITULO_FIL]; return v >= 0 && v <= 3 ? v : 0; }
 int ajustes_abertura_estilo(void) { return valor[AJ_ABERTURA_ESTILO] == 1; }   // 0 Centro (A3), 1 Canto (B3)
 int ajustes_menu_cartaz_simples(void) { return valor[AJ_MENU_CARTAZ] == 1; }
-int ajustes_fundo_din(void) { int v = valor[AJ_FUNDO_DIN]; return v >= 0 && v <= 4 ? v : 0; }
+int ajustes_fundo_din(void) { int v = valor[AJ_FUNDO_DIN]; return v >= 0 && v <= 4 ? v : 4; }
 void ajustes_fundo_din_cor(float rgb[3]) {
   int v = valor[AJ_FUNDO_DIN_COR];
   if (v < 0 || v >= FUNDO_DIN_N_COR) v = FUNDO_DIN_COR_PADRAO;   // arquivo de outra versao
@@ -8270,7 +8272,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_NT_EP:          /* nor episode cards with rating sources */
     case AJ_ARTE_TOM:       /* Art tone belongs to this device. */
     case AJ_FOCO_ACENTO:    /* local appearance */
-    case AJ_BRILHO_CARTAO:  /* idem */
+    case AJ_CARTAO_ACAB:  /* idem */
     case AJ_LAYOUT_AJUSTES: /* #339: o arranjo dos Ajustes e desta TV */
     case AJ_INTERFACE_MODO: /* TV/Mobile follows this device, never the account */
     case AJ_MENU_TOPO:      /* #461: o web nao tem; por perfil (perfilLocal) */
@@ -10796,7 +10798,7 @@ static const char *ajudaOpcaoTv(int op) {
 #endif
 
     // --- Posteres e cards
-    case AJ_BRILHO_CARTAO: return "A arte do cartão em foco acende um brilho suave atrás dele nas fileiras da Home. O Continue Watching não tem brilho. Vale só nesta TV.";
+    case AJ_CARTAO_ACAB: return "Padrão: arte com sombra no foco. Cristal: vidro com luz na borda e texto sobre a arte desfocada. Projeção: o Cristal com a luz do cartão em foco caindo embaixo dele.";
     case AJ_EXPANDIR: return "O cartaz em foco cresce e abre a arte deitada atrás dele depois de um instante parado.";
     case AJ_EXPANDIR_ATRASO: return "Quanto tempo o foco precisa ficar parado antes de o cartaz expandir.";
     case AJ_FOCO_TRAILER: return "Com o foco parado num cartaz, o trailer toca no destaque depois da espera da expansão. Tela cheia: no lugar da arte do destaque, com a Home no lugar. No card: dentro do cartaz; pôster em pé só com Expandir pôster ao focar.";
@@ -10974,7 +10976,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_ABERTURA_ADDON: return "Desligado (padrão): a tela Cinema mostra só a arte, o logo e a barra. Ligado: o nome do add-on aparece sob a barra. Vale só nesta TV.";
     case AJ_TELA_ABERTURA: return "Cinema (padrão): a arte e o logo do título ficam na tela até o vídeo entrar. Detalhada: a fonte, o add-on e cada passo da abertura. Na Cinema, Para cima ou Para baixo mostra os detalhes. Vale só nesta TV.";
     case AJ_TITULO_FIL: return "Como o título de cada fileira da Home aparece. Clássico (padrão): só o texto. Ilha: numa pílula de vidro. Editorial: com uma linha de categoria acima. Acento: com um ponto de destaque. Vale só nesta TV.";
-    case AJ_FUNDO_DIN: return "O fundo do layout Dinâmica. Cinza (padrão): o cinza escuro da Apple TV, sempre o mesmo. Cor: uma cor sua, fixa. Imersivo: acompanha a arte do título, em tons suaves e com troca lenta. Vale só nesta TV. Cinza escuro: degradê grafite quase preto, fixo. Brilho: quase preto com um brilho da cor da arte atrás das fileiras.";
+    case AJ_FUNDO_DIN: return "O fundo do layout Dinâmica. Cinza: o cinza escuro da Apple TV, sempre o mesmo. Cor: uma cor sua, fixa. Imersivo: acompanha a arte do título, em tons suaves e com troca lenta. Vale só nesta TV. Cinza escuro: degradê grafite quase preto, fixo. Brilho: quase preto com um brilho da cor da arte atrás das fileiras.";
     case AJ_PALCO_FUNDO: return "Palco na Moderna e na Dinâmica (Apple TV), com artes de fundo, nunca o cartaz. Cortina (padrão): arte à direita com o logo; Aura: arte desfocada; Tríptico: três artes; Monumento: arte no tom do app; Preto: só cartazes e ficha; Como está: destaque completo; Só arte: sem texto no topo. Sem arte de fundo, usa Preto. Só neste aparelho.";
     case AJ_FUNDO_DIN_COR: return "A cor do fundo da Dinâmica, escurecida para o texto continuar legível. Vale só nesta TV.";
     case AJ_ABERTURA_ESTILO: return "Como a tela de abertura se organiza. Centro (padrão): o logo no meio e o anel de progresso embaixo dele. Canto: o logo no canto inferior esquerdo, com o anel pequeno embaixo dele. Vale só nesta TV.";
@@ -14856,7 +14858,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_TRAILER_AUDIO:
       return AJPV_DETALHE;
     case AJ_EXPANDIR: case AJ_EXPANDIR_ATRASO: case AJ_NAV_RAPIDA:
-    case AJ_BORDA_FOCO: case AJ_BRILHO_CARTAO:
+    case AJ_BORDA_FOCO: case AJ_CARTAO_ACAB:
       return AJPV_FOCO;
     case AJ_PROF: case AJ_PROF_BORDA: case AJ_PROF_BRILHO:
     case AJ_PROF_COBERTURA: case AJ_PROF_POSTERS: case AJ_PROF_CW:
