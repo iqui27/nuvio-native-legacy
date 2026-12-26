@@ -2864,7 +2864,7 @@ static void trMini(int tipo, float x, float y, const char *const *cart, int nC, 
   #define DEIT(k, X, Y, W, H) ARTE(deit, nD, k, X, Y, W, H, R)
   #define LINHA(X, Y, W, H, A) trCor((GfxRect){ x + (X), y + (Y), (W), (H) }, (H) * 0.5f, claro, (A), a)
   #define PE(X, Y, W, H) do { static const float p_[4] = { 0.0f, 0.35f, 0.85f, 1.0f }; \
-    const unsigned c_[4] = { 0u, 0u, corEscalaAlfa(0x000000E6u, a), corEscalaAlfa(0x000000E6u, a) }; \
+    const unsigned c_[4] = { 0u, 0u, corEscalaAlfa(NV_C_TRILHO_VEU_LATERAL, a), corEscalaAlfa(NV_C_TRILHO_VEU_LATERAL, a) }; \
     gfx_degrade((GfxRect){ x + (X), y + (Y), (W), (H) }, R, 0, 4, p_, c_); } while (0)
   #define LETRA(X, Y, W, H, A) corHomeCtx((GfxRect){ x + (X), y + (Y), (W), (H) }, (H) * 0.5f, NV_C_GLASS_FG, (A) * a)
   switch (tipo) {
@@ -3026,7 +3026,7 @@ static void desenhaGrade(float a) {
       const float borda = anim_clamp((r.x + r.w * 0.5f - x) / 150.0f, 0.0f, 1.0f) * anim_clamp((x + TR_W - r.x - r.w * 0.5f) / 150.0f, 0.0f, 1.0f);
       const float ca = fa * (ativa ? 1.0f : .30f) * borda;
       if (k > 0.01f) {
-        gfx_sombra_caixa_sob(r, NV_R_TILE, 0.0f, 10.0f, 26.0f, corEscalaAlfa(0x00000073u, k * fa), k * fa);
+        gfx_sombra_caixa_sob(r, NV_R_TILE, 0.0f, 10.0f, 26.0f, corEscalaAlfa(NV_C_TRILHO_OPCAO_SOMBRA, k * fa), k * fa);
         corHomeCtx(r, NV_R_TILE, NV_C_GLASS_FG, k * fa);
       }
       trMini(estLin[i].tipos[0], r.x + 12.0f, r.y + 14.0f, cart, nC, deit, nD, claro, ca * (.86f + .14f * k));
