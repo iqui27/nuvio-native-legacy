@@ -26,7 +26,8 @@ static const int localOnly[] = {
   AJ_SHOW_SKIP_RECAP, AJ_SHOW_SKIP_CREDITS, AJ_SOURCE_BADGE_POSITION,
   AJ_DV7_MAPPING, AJ_DV_AUDIO, AJ_MP4_BD_TEST,
   AJ_EXT_AUDIO, AJ_EXT_AUDIO_CACHE, AJ_EXT_AUDIO_PASSO, AJ_EXT_AUDIO_GRANDE, AJ_EXT_AUDIO_MODO,
-  AJ_EXT_AUDIO_SERIE, AJ_EXT_AUDIO_SEGUIR, AJ_EXT_AUDIO_AVISO, AJ_EXT_AUDIO_AUTO
+  AJ_EXT_AUDIO_SERIE, AJ_EXT_AUDIO_SEGUIR, AJ_EXT_AUDIO_AVISO, AJ_EXT_AUDIO_AUTO,
+  AJ_EXT_AUDIO_COPIAS, AJ_EXT_AUDIO_ORDEM
 };
 #define N_LOCAL_ONLY ((int)(sizeof localOnly / sizeof *localOnly))
 // Integrated prefix stays put: B's group right after E's badge position, D's
@@ -74,6 +75,49 @@ static void injectLegacyLocalOnly(int camel, int defaults) {
   char *updated = ajJsonMerge(cloud, cloud + strlen(cloud), patch, patch + strlen(patch));
   assert(updated); jsw_livre(&w); free(cloud); cloud = updated;
 }
+// Every file that can hold a key, a password or a list URL, with its slot.
+// Named here, never derived from ajusteDeviceSecreto, so a slip there fails.
+static const struct { int slot; const char *file, *text; } secretFiles[] = {
+  {2, "fanart.txt", "0123456789abcdef"}, {3, "seekr.txt", "own-seekr-key"},
+  {4, "posteres.txt", "prov=1\ninst=\ntoken=SECRET-04\nextra=\nchave=\nmodelo=\n"},
+  {7, "debrid.txt", "realdebrid=SECRET-07\n"},
+  {10, "ltv-urls-p1.txt", "configured-streams SECRET-10\n"},
+  {11, "stalker-p1.txt", "portal\thttp://test.invalid\nmac\tSECRET-11\n"},
+  {12, "xtream-p1.txt", "portal=test.invalid\nusuario=alice\nsenha=secret\n"},
+  {13, "jellyfin-p1.txt", "SECRET-13\n"}, {14, "emby-p1.txt", "SECRET-14\n"},
+  {15, "plex-p1.txt", "SECRET-15\n"}, {16, "discord-p1.txt", "SECRET-16\trefresh\t0\n"}
+};
+#define N_SECRET ((int)(sizeof secretFiles / sizeof *secretFiles))
+static void checkNoSecret(const char *what) {
+  for (int i = 0; i < N_SECRET; i++) {
+    char key[24], name[160];
+    snprintf(name, sizeof name, "%s: %s", what, secretFiles[i].file);
+    snprintf(key, sizeof key, "\"file%d\"", secretFiles[i].slot);
+    check(!strstr(cloud, key), name);
+    Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w); ajusteHex(&w, "k", secretFiles[i].text); jsw_obj_fim(&w);
+    char *hex = strdup(jsw_texto_final(&w)); jsw_livre(&w); assert(hex);
+    char *v = strstr(hex, ":\"") + 2; v[strcspn(v, "\"")] = 0;
+    check(!strstr(cloud, v), name); free(hex);
+  }
+  check(!strstr(cloud, "\"file21\""), what);
+}
+// What an older version left in the account for one TV: every credential slot
+// plus one ordinary slot that has to survive.
+static void injectOldSecrets(const char *device) {
+  Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w);
+  jsw_chave(&w, "c_devices_v1"); jsw_obj_ini(&w);
+  jsw_chave(&w, device); jsw_obj_ini(&w); jsw_chave(&w, "files"); jsw_obj_ini(&w);
+  ajusteHex(&w, "file0", "keep-this-style\n");
+  for (int i = 0; i < N_SECRET; i++) {
+    char key[24]; snprintf(key, sizeof key, "file%d", secretFiles[i].slot);
+    ajusteHex(&w, key, secretFiles[i].text);
+  }
+  ajusteHex(&w, "file21", "realdebrid=SECRET-21\n");
+  jsw_obj_fim(&w); jsw_obj_fim(&w); jsw_obj_fim(&w); jsw_obj_fim(&w);
+  const char *patch = jsw_texto_final(&w); assert(patch);
+  char *updated = ajJsonMerge(cloud, cloud + strlen(cloud), patch, patch + strlen(patch));
+  assert(updated); jsw_livre(&w); free(cloud); cloud = updated;
+}
 static int recoveryStage(const char *dir, const char *stage) {
   char path[1024]; int expected[AJ_N];
   setenv("NUVIO_DEVICE_ID", !strcmp(stage, "device-other") ? "tv-B" : "tv-A", 1);
@@ -107,6 +151,15 @@ static int recoveryStage(const char *dir, const char *stage) {
   if (!strcmp(stage, "device-save")) {
     cloud = strdup("{\"future_web\":{\"keep\":42},\"c_settings_v1\":{\"future_ext\":42,\"values\":{\"c_future\":42}}}");
     cycle();
+    // Copies from older versions leave the account with no local edit at all,
+    // also for a TV that is off for good; its ordinary settings stay.
+    injectOldSecrets("tv-OLD"); pushes = 0;
+    cycle();
+    check(pushes == 1, "old credential copies trigger exactly one upload");
+    checkNoSecret("old copies removed");
+    check(strstr(cloud, "\"tv-OLD\"") && strstr(cloud, "\"file0\""), "other settings of the old TV kept");
+    cycle();
+    check(pushes == 1, "clean account is not uploaded again");
     for (int i = 0; i < AJ_N; i++) {
       if (!CHAVE[i] || CHAVE[i][0] == '-' ||
           (OPCOES[i].tipo != OP_ESCOLHA && OPCOES[i].tipo != OP_NUMERO)) continue;
@@ -114,7 +167,7 @@ static int recoveryStage(const char *dir, const char *stage) {
               (valor[i] == OPCOES[i].min ? OPCOES[i].max : OPCOES[i].min);
       valor[i] = limita(i, v);
     }
-    valor[AJ_RESOLUCAO] = RES_4K; valor[AJ_VIDRO] = 0;
+    valor[AJ_RESOLUCAO] = RES_4K; valor[AJ_VIDRO] = 1; // 0 is migrated to 2 on a TV layout.
     valor[AJ_GPU_EFEITOS] = 1; valor[AJ_TEMA] = AJ_TEMA_DINAMICA;
     valor[AJ_IDIOMA] = 4; valor[AJ_PROVEDORES_ESCOPO] = 1;
     valor[AJ_DET_TRAILER_SOM] = 1; // Retired setting; only unified trailer sound is configurable.
@@ -130,12 +183,9 @@ static int recoveryStage(const char *dir, const char *stage) {
       expected[op] = valorPadrao[op];
     }
     snprintf(path, sizeof path, "%s/../expected.bin", dir); fileWrite(path, expected, sizeof expected);
-    dados_gravar("fanart.txt", "0123456789abcdef");
-    dados_gravar("seekr.txt", "own-seekr-key");
+    for (int i = 0; i < N_SECRET; i++) dados_gravar(secretFiles[i].file, secretFiles[i].text);
     dados_gravar("curadoria.txt", "https://curated.invalid/feed");
     dados_gravar("player-externo.txt", "test.player\ntest.anime\n");
-    dados_gravar("ltv-urls-p1.txt", "configured-streams\n");
-    dados_gravar("xtream-p1.txt", "portal=test.invalid\nusuario=alice\nsenha=secret\n");
     dados_gravar("sessao-private.txt", "DO-NOT-UPLOAD");
     // Issue 43: o modelo do gosto entra no backup por aparelho como file33 —
     // o cache de fichas e a marca das notas ficam de fora (reconstruiveis).
@@ -173,6 +223,7 @@ static int recoveryStage(const char *dir, const char *stage) {
     check(dados_ler("farol-sinal-p1.txt") != NULL, "device snapshot drains farol signal state");
     check(pushes > 0, "external/device edits uploaded without dirty notification");
     check(strstr(cloud, "future_web") && strstr(cloud, "future_ext") && strstr(cloud, "c_future"), "unknown web and C fields preserved");
+    checkNoSecret("credential never uploaded");
     check(!strstr(cloud, "DO-NOT-UPLOAD") && !strstr(cloud, "444f2d4e4f542d55504c4f4144"), "session files excluded");
     for (int k = 0; k < N_LOCAL_ONLY; k++) {
       int op = localOnly[k]; char quoted[112], snake[96];
@@ -265,7 +316,19 @@ static int recoveryStage(const char *dir, const char *stage) {
       valor[AJ_RESOLUCAO] = 0; sync_proteger_ajustes_locais(); cycle();
       snprintf(path, sizeof path, "%s/../cloud.json", dir); fileWrite(path, cloud, strlen(cloud));
     } else {
-      checkFile("fanart.txt", "0123456789abcdef"); checkFile("seekr.txt", "own-seekr-key");
+      for (int i = 0; i < N_SECRET; i++) {
+        char *s = dados_ler(secretFiles[i].file);
+        check(!s || !strstr(s, "SECRET"), "reinstall brings no credential back"); free(s);
+      }
+      // A login typed on this TV survives an account that still holds an old
+      // copy, or a null one, written by an older version of the app.
+      dados_gravar("xtream-p1.txt", "servidor\thttp://new.invalid\nusuario\tbob\nsenha\tnew\n");
+      injectOldSecrets("tv-A"); ajustes_aplicar_blob(cloud);
+      checkFile("xtream-p1.txt", "servidor\thttp://new.invalid\nusuario\tbob\nsenha\tnew\n");
+      ajustes_aplicar_blob("{\"c_devices_v1\":{\"tv-A\":{\"files\":{\"file12\":null}}}}");
+      checkFile("xtream-p1.txt", "servidor\thttp://new.invalid\nusuario\tbob\nsenha\tnew\n");
+      { char *clean = NULL; check(ajustes_limpar_segredos(cloud, &clean) > 0 && clean, "old copies found");
+        free(cloud); cloud = clean; checkNoSecret("cleaned blob"); }
       {
         // O instantaneo regravou o modelo da RAM: o arquivo restaurado vem
         // na forma canonica do escritor (com as linhas de faixa), mas o
@@ -282,11 +345,6 @@ static int recoveryStage(const char *dir, const char *stage) {
         check(farolsinal_modelo(&g) && g.titulos == 1,
               "farol RAM volta ao modelo restaurado (recarregar)");
       }
-      checkFile("ltv-urls-p1.txt", "configured-streams\n");
-      checkFile("xtream-p1.txt", "portal=test.invalid\nusuario=alice\nsenha=secret\n");
-      char protectedPath[1024]; struct stat mode;
-      snprintf(protectedPath, sizeof protectedPath, "%s/xtream-p1.txt", dir);
-      check(!stat(protectedPath, &mode) && !(mode.st_mode & 077), "restored credentials retain owner-only permissions");
       check(!strcmp(curadoria_url(), "https://curated.invalid/feed"), "curation applied in memory");
       check(fil_limite_gravado() == 3, "same TV row quota restored");
       check(!strcmp(fil_chave(0), "org.test_series_new"), "A receives B's newer shared home row order");

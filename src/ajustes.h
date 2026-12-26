@@ -1043,6 +1043,9 @@ void ajustes_padroes_infantis(int perfil);
 // live under c_settings_v1. Device/display/decoder budgets, local endpoints
 // and credentials are excluded; see ajustePortavel in ajustes_sync.inc.
 int ajustes_mesclar_blob(const char *base, char **saida);
+// Removes the credential copies that older versions left in the device backup,
+// for every TV in the blob. Returns how many were removed; 0 leaves *saida NULL.
+int ajustes_limpar_segredos(const char *base, char **saida);
 // Main-thread local edit detector; avoids building the account JSON snapshot.
 unsigned long long ajustes_sync_hash(void);
 // #187: uma linha "[tmdb] idioma dos metadados: ..." com o que a TV pede ao
