@@ -20,6 +20,8 @@
 #include "botoes.h"
 #include "corviva.h"
 #include "gfx.h"
+#include "folhatv.h"
+#include "modal21.h"
 #include "idioma.h"
 #include "layout.h"
 #include "plrui.h"
@@ -322,6 +324,40 @@ static void cartao(const DvtelaEstado *e, const Molas *m, Uint32 agora, float a,
     plrui_dicas(k, r, 1, b.x + b.w + 28.0f, b.y + b.h * 0.5f, 0, a * 0.85f); }
 
   ilustracao(e, m, cx0 + C_W - C_PAD - IL_W, cy0 + C_PAD, IL_W, C_H - 2.0f * C_PAD - 70.0f, agora, a);
+}
+
+// AS ETAPAS NA TV (Fluxo 11, dmozz): selo, titulo e anel no alto; as etapas com sinal real; o
+// fio que anda por etapa; e a unica saida, assistir em HDR10.
+float dvtela_cartao_tv(GfxRect r, float a) {
+  const DvtelaEstado *e = dvtela_estado(); Linha L[DVT_PASSOS]; Uint32 agora = SDL_GetTicks();
+  float pad = 40.0f, x = r.x + pad, w = DVT_CARTAO_TV_W - 2.0f * pad, y = r.y + 28.0f; int n = 0, f = 0, red = ajustes_animacoes_reduzidas();
+  static float barra;
+  montarLinhas(e, L);
+  if (a > 0) {
+    TxtLinha s = txt_linha(TXT_G20B, "Dolby Vision", 243, 242, 239, 255); GfxRect p = { x, y, s.w + 28.0f, 40 }, an = { x + w - 34, y + 3, 34, 34 };
+    gfx_cor(p, .5f, 1, 1, 1, .12f * a); txt_desenhar_alpha(s, x + 14, y + 20 - s.h * .5f, .9f * a);
+    ftv_texto(TXT_ILHA_NOME, i18n("Preparando a reprodu\xc3\xa7\xc3\xa3o"), x + p.w + 16, y + 20, w - p.w - 70, 0, 0, 1, a);
+    gfx_anel(an, .5f, 3, 1, 1, 1, .16f * a); gfx_arco(an, 3, red ? 0 : fmodf(agora / 1200.0f, 1), .27f, 1, 1, 1, .95f * a);
+  }
+  y += 40 + 24;
+  for (int i = 0; i < DVT_PASSOS; i++) {
+    float vis = i == DVT_PASSO_AUDIO ? (a > 0 ? molas.linhaAudio : L[i].visivel) : 1, yc = y + 16, m = molas.feito[i];
+    if (L[i].visivel) { n++; f += L[i].feito; }
+    if (vis < .01f) continue;
+    if (a > 0) {
+      if (L[i].atual) { float p = red ? 1 : .55f + .45f * (.5f + .5f * sinf(agora / 380.0f)); gfx_cor((GfxRect){ x + 5, yc - 6, 12, 12 }, .5f, 1, 1, 1, p * a); }
+      else if (L[i].feito) ftv_icone("pl_check", x, yc, 22 * (.6f + .4f * anim_clamp(m, 0, 1)), 0, .74f, a * vis);
+      else gfx_cor((GfxRect){ x + 6, yc - 5, 10, 10 }, .5f, 1, 1, 1, .32f * a * vis);
+      ftv_texto(L[i].atual ? TXT_V2_LN_B : TXT_V2_LN, L[i].rot, x + 38, yc, w - 38, 0, 0, L[i].atual ? 1 : L[i].feito ? .70f : .42f, a * vis);
+    }
+    y += 44 * vis;
+  }
+  y += 8;
+  { float al = n ? (f + .5f) / n : 0; if (al > 1) al = 1; if (a > 0) { barra = red || al < barra - .3f ? al : barra + (al - barra) * .08f; gfx_cor((GfxRect){ x, y, w, 4 }, .5f, 1, 1, 1, .16f * a); gfx_cor((GfxRect){ x, y, fmaxf(4, w * barra), 4 }, .5f, 1, 1, 1, a); } }
+  y += 4 + 22;
+  if (e->dica) y += txt_bloco_corta(TXT_G20M, i18n("A fonte est\xc3\xa1 lenta. D\xc3\xa1 para esperar ou assistir em HDR10."), 255, 196, 90, x, y, w, 28, a, 2) + 16;
+  if (a > 0) { modal21_botao((GfxRect){ x, y, w, 60 }, i18n("Assistir agora em HDR10"), "aj_tv-minimal-play", 1, MODAL21_BTN_NORMAL, a); if (a > .99f) ponteiro_alvo(x, y, w, 60, ponteiroBotao, NULL, 0, 0); }
+  return y + 60 + 32 - r.y;
 }
 
 // A CARA CINEMA (#205) E A DA ABERTURA NORMAL: desenharCinema (player.c) desenha

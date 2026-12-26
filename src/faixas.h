@@ -86,4 +86,7 @@ const char *faixas_legenda_marca(int i);
 // Notes the playing file's own audio language (audioext_idioma_principal),
 // not while another version plays.
 void faixas_idioma_principal_atualizar(void);
+#ifdef NV_PLAYER_DEBUG
+void faixas_teste_lista(int qual);   // capturas: 2 = faixas de audio, 3 = sincronia fina
+#endif
 #endif

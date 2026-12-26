@@ -133,4 +133,8 @@ void dvtela_shot_relogio(Uint32 ms);   // capturas: o brilho do passo parado num
 
 // Testes do ponteiro (#99): 1 com o anteparo e o botao registrados.
 int dvtela_teste_ponteiro(void);
+// O cartao das etapas na TV (Fluxo 11, prancha dmozz), dentro da ilha do player. a = 0 so mede.
+#define DVT_CARTAO_TV_W 720.0f
+#include "gfx.h"
+float dvtela_cartao_tv(GfxRect r, float a);
 #endif

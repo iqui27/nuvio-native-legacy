@@ -9174,6 +9174,9 @@ static void testeTela(void) {
   for (size_t i = 0; i < sizeof T / sizeof *T; i++) if (!strcmp(q, T[i].n)) { trocarTela(T[i].t); if (T[i].t == TELA_AJUSTES) ajustes_iniciar(); }
   if (!strcmp(q, "titulo")) abrirPorIndice(0);
   if (!strcmp(q, "menu")) menu_abrir();
+  { const CatItem *c = cat_item(0); const char *A = getenv("NUVIO_TESTE_ARTES"); char arte[400]; snprintf(arte, sizeof arte, "%s/s1e04-w300.jpg", A ? A : "");
+    if (c && !strcmp(q, "sono")) { DiarioEntrada e = { 0 }; snprintf(e.id, sizeof e.id, "tt11280740"); e.temporada = 1; e.episodio = 4; e.dormiuSeg = 1834; e.durSeg = 3430; dormiu_perguntar("Severance", arte, arte, &e); ilha_modal_abrir_teste(); }
+    if (!strcmp(q, "minimizado")) { IlhaCartao k = { 0 }; snprintf(k.chave, sizeof k.chave, "teste"); snprintf(k.imdb, sizeof k.imdb, "tt11280740"); k.serie = 1; k.t = 1; k.e = 4; snprintf(k.titulo, sizeof k.titulo, "Severance"); snprintf(k.epNome, sizeof k.epNome, "The You You Are"); snprintf(k.arte, sizeof k.arte, "%s", arte); k.progresso = .33f; k.restanteMin = 38; ilha_cartao_teste(&k); } }
 }
 static void testeLocalPlayer(void) {
   static int feito;
@@ -9188,6 +9191,7 @@ static void testeLocalPlayer(void) {
     fora = 0;
     { static int sala; const char *q = getenv("NUVIO_TESTE_SALA"); if (q && q[0] && !sala && SDL_GetTicks() > 9000) { sala = 1; if (atoi(q) >= 0) juntos_teste_sala(atoi(q)); } }
     if (!audio && getenv("NUVIO_TESTE_AUDIO") && SDL_GetTicks() > 15000) { audio = 1; faixas_abrir_em(0); }
+    { static int ed; const char *q = getenv("NUVIO_TESTE_AUDIO"); if (!ed && q && atoi(q) >= 2 && SDL_GetTicks() > 21000) { ed = 1; faixas_teste_lista(atoi(q)); } }
     if (!audio && getenv("NUVIO_TESTE_NOTA") && SDL_GetTicks() > 24000) { audio = 1; reacao_player_avaliar(cat_item(player_indice()), 1, 4, SDL_GetTicks()); }
     return;
   }
@@ -9222,7 +9226,7 @@ static void testeLocalPlayer(void) {
       f[i].altura = X[i].alt; f[i].dolbyVision = X[i].dv; f[i].dolbyAtmos = X[i].at; f[i].tamanhoMB = X[i].mb; f[i].badges = badges_detectar(X[i].r);
       f[i].emCache = i == 0 || i == 4; f[i].mp4 = i == 0 || i == 5;   // para ver os filtros escondendo parte da lista
     }
-    stream_definir_alvo("tt11280740:1:4"); stream_definir_lista(f, 6); stream_definir_atual(0); }
+    stream_definir_alvo("tt11280740:1:4"); stream_definir_lista(f, getenv("NUVIO_TESTE_P2P") ? 0 : 6); stream_definir_atual(0); }
   trocarTela(TELA_PLAYER);
 }
 #endif

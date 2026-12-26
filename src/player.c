@@ -1360,6 +1360,7 @@ static int pedAjFonte;
 void player_definir_motivo_inicio(const char *texto) {
   snprintf(motivoInicio, sizeof motivoInicio, "%s", texto ? texto : "");
 }
+void player_pedir_ajustes_fonte(void) { pedAjFonte = 1; }
 int player_pediu_ajustes_fonte(void) { int v = pedAjFonte; pedAjFonte = 0; return v; }
 Uint32 player_aberto_ha_ms(void) { return aberto && abertoEm ? SDL_GetTicks() - abertoEm : 0; }
 int player_pediu_fontes(void) { int p = pedFontes; pedFontes = 0; return p; }
@@ -1554,6 +1555,8 @@ static int (*avVarResolverTeste)(const char *id, char *url, size_t n);
 // abrindoExp e o pedido (BAIXO liga, CIMA desliga); abrindoT (0..1) e a mola
 // que faz o conteudo cruzar junto com o crescimento do cartao.
 static int abrindoExp;
+static int  abrTvLigada(void);
+static void abrTvPonteiro(int a, int b);
 static float abrindoT;
 static Uint32 abrindoDesde, abrindoAgora, abrindoUlt;
 static int abrindoViva;   // o quadro anterior estava abrindo
@@ -3910,6 +3913,9 @@ static void dvTelaAtualizar(float dt, Uint32 agora) {
   VideoDvFase f;
   DvtelaSinais s;
   int saiu;
+#ifdef NV_PLAYER_DEBUG
+  { static int posto; if (getenv("NUVIO_TESTE_DV") && !posto && player_carregando()) { posto = 1; dvtela_entrar(agora); } }   // captura
+#endif
   if (!dvtela_visivel()) return;
   // The key that turned the normal opening into the card (abrecine_tecla) holds for the DV screen.
   if (dvtela_ativa())
@@ -3927,6 +3933,9 @@ static void dvTelaAtualizar(float dt, Uint32 agora) {
     // de erro de sempre e quem oferece Abrir fontes / Voltar.
     s.falhou = f.falhou || erroFonte;
   }
+#ifdef NV_PLAYER_DEBUG
+  if (getenv("NUVIO_TESTE_DV")) { s.sessao = 1; s.sondado = 1; s.perfil = 8; s.audioTrocado = 1; snprintf(s.audioDe, sizeof s.audioDe, "A_TRUEHD"); snprintf(s.audioPara, sizeof s.audioPara, "A_EAC3"); s.caminho = 1; s.recusa = 0; s.falhou = 0; }   // captura
+#endif
   saiu = dvtela_atualizar(&s, dt, agora);
   if (!saiu) return;
   video_dv_tela(0);
@@ -6084,6 +6093,13 @@ static int capitulosLigadosAqui(void) {
 }
 static int capitulosDoArquivo(MkvCap *c, int max) {
   int n, i, j, k = 0;
+#ifdef NV_PLAYER_DEBUG
+  if (getenv("NUVIO_TESTE_CAPS")) {   // captura
+    static const struct { double t; const char *n; } T[6] = { { 0, "Cold Open" }, { 480, "The Elevator" }, { 1000, "Macrodata Refinement" }, { 1700, "Wellness" }, { 2200, "The Break Room" }, { 2800, "Credits" } };
+    for (i = 0; i < 6 && i < max; i++) { memset(&c[i], 0, sizeof c[i]); c[i].inicio = T[i].t; snprintf(c[i].nome, sizeof c[i].nome, "%s", T[i].n); }
+    return i;
+  }
+#endif
   if (!capitulosLigadosAqui() || ehCanal() || max <= 0) return 0;
   n = capmkv_lista(c, max);
   for (i = 1; i < n; i++)
@@ -7358,6 +7374,10 @@ void player_evento(const SDL_Event *e) {
   if (player_carregando() && !ehCanal() && !stream_folha_aberta()) {
     // Na CINEMA, Para cima/Para baixo primeiro mostra a detalhada (#205).
     if (abrecine_tecla(&cine, k)) return;
+    if (abrTvLigada() && !abrecine_cinema(&cine)) {   // um botao so: OK abre Fontes (ou Ajustes, com o motivo)
+      if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat && SDL_GetTicks() - abrindoDesde > 700u) abrTvPonteiro(0, 0);
+      if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE || k == SDLK_DOWN || k == SDLK_UP) return;
+    }
     if (k == SDLK_DOWN) { abrindoExp = 1; return; }
     if (k == SDLK_UP && abrindoExp) { abrindoExp = 0; return; }
     if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !abrecine_cinema(&cine)) {
@@ -9132,7 +9152,11 @@ static void desenharFileiraCap(Uint32 agora, float bx, float bw, float frac, flo
     { float dentro = (fminf(x + w * 0.5f, NV_VTELA_W) - fmaxf(x - w * 0.5f, 0.0f)) / w;
       ca *= anim_clamp(dentro, 0.0f, 1.0f); na *= anim_clamp(dentro * 1.5f - 0.5f, 0.0f, 1.0f); }
     { GfxRect q = { x - w * 0.5f, y - h * 0.5f, w, h };
-      capCartao(q, t, a * ca * up);
+      if (osdNovo()) {   // opaco: a legenda do filme nao aparece atraves; quem esta longe so escurece
+        capCartao(q, t, a * up);
+        if (!t) { char nb[8]; snprintf(nb, sizeof nb, "%d", i + 1); ftv_texto(TXT_PAPEL_DISPLAY, nb, x, y, w, 2, 0, .30f, a * up); }
+        if (ca < .99f) gfx_cor(q, 17.0f / q.h, 0, 0, 0, (1 - ca) * a * up);
+      } else capCartao(q, t, a * ca * up);
       if (i == capHeldCap && capHeld > 0.01f) {
         GLuint ht = capQuadroEm(capHeldT, NULL);
         if (ht) capCartao(q, ht, a * ca * up * capHeld);
@@ -9942,6 +9966,67 @@ static float alturaExpandido(void) {
 static float alturaCarregando(void) {
   return (abrindoExp ? alturaExpandido() : ABR_COMPACTO_H) + (motivoInicio[0] ? ABR_MOTIVO_H : 0.0f);
 }
+// NA TV (Fluxo 11, prancha hvTOM): um cartao so, com tudo o que se sabe da fonte e o botao de
+// Fontes. Com o caminho do Dolby Vision em curso, o cartao conta as etapas dele (dmozz).
+static int  abrTvLigada(void) { return osdNovo() && !telefoneui_ativo(); }
+static int  abrTvDv(void) { return dvtela_visivel() && dvtela_variante() == DVT_VAR_DETALHADA; }
+static int  abrTvAjustes(void) { return motivoInicio[0] && !(stream_n() > 0 && addons_busca_parcial()); }
+static void abrTvPonteiro(int a, int b) { (void)a; (void)b; if (abrTvAjustes()) pedAjFonte = 1; else pedFontes = 1; }
+static float abrTvCorpo(GfxRect r, float a) {   // a = 0 so mede
+  const Stream *st = stream_item(stream_atual()); const CatItem *ci = item();
+  float pad = 36.0f, x = r.x + pad, w = 680.0f - 2.0f * pad, y = r.y + pad, col = (w - 24.0f) * .5f; Uint32 agora = SDL_GetTicks(); char b[96]; AbrLinha L[ABR_MAX]; int nL = 0;
+  int red = ajustes_animacoes_reduzidas();
+  if (abrTvDv()) return dvtela_cartao_tv(r, a);
+  { const char *u = ci ? logotitulo_url(ci, CAR_LOGO_W) : NULL; GLuint t = u ? tex_obter_larg_qualquer(u, CAR_LOGO_W) : 0; float asp = t ? tex_aspecto(u) : 0;
+    if (a > 0) { if (t && asp > .01f) logotitulo_desenhar(ci, "", TXT_G30B, x, y, 300, 52, 0, a); else if (ci) ftv_texto(TXT_G30B, ci->titulo, x, y + 26, w - 170, 0, 0, 1, a); }
+    y += 52 + 14; }
+  if (linhaEp[0]) { if (a > 0) ftv_texto(TXT_G22M, linhaEp, x, y + 14, w, 0, 0, .86f, a); y += 28 + 20; }
+  if (a > 0) {
+    float p = red ? 1.0f : .45f + .55f * (.5f + .5f * sinf(agora / 380.0f));
+    gfx_cor((GfxRect){ x, y + 14, 12, 12 }, .5f, .30f, .82f, .47f, a * p);
+    ftv_texto(TXT_ILHA_NOME, i18n("Abrindo fonte"), x + 24, y + 20, 380, 0, 0, 1, a);
+    if (tentativaM > 1 && tentativaN > 0) { snprintf(b, sizeof b, i18n("Fonte %d de %d"), tentativaN, tentativaM); ftv_texto(TXT_G22M, b, x + w, y + 20, 200, 1, 0, .66f, a); }
+  }
+  y += 40 + 20;
+  if (st) { float u = a > 0 ? stream_marcas_fileira(st, x, y + 14, 21.0f, w, 1, 0, a) : 1; if (u < 1 && a > 0) ftv_texto(TXT_G22M, st->rotulo, x, y + 14, w, 0, 0, .86f, a); y += 28 + 20; }
+  if (a > 0) gfx_cor((GfxRect){ x, y, w, 1 }, 0, 1, 1, 1, .10f * a);
+  y += 1 + 20;
+  // Provedor, Tamanho, Rede e ha quanto tempo: so o que o app sabe, em duas colunas.
+  { AbrLinha T[ABR_MAX]; int n = linhasAbrindo(st, T);
+    for (int i = 0; i < n && nL < 5; i++) if (T[i].rot[0] && strcmp(T[i].rot, "Fonte")) L[nL++] = T[i];
+    if (nL < ABR_MAX) { snprintf(L[nL].rot, sizeof L[nL].rot, "Tempo"); snprintf(L[nL].val, sizeof L[nL].val, i18n("Abrindo h\xc3\xa1 %u s"), abrindoDesde ? (unsigned)((abrindoAgora - abrindoDesde) / 1000u) : 0u); nL++; } }
+  for (int i = 0; i < nL; i++) { float cx = x + (i & 1) * (col + 24), cy = y + (i / 2) * 72;
+    if (a > 0) { ftv_texto(TXT_G18M, i18n(L[i].rot), cx, cy + 11, col, 0, 0, .62f, a); ftv_texto(TXT_G22M, L[i].val, cx, cy + 40, col, 0, 0, 1, a); } }
+  y += ((nL + 1) / 2) * 72;
+  if (a > 0) {   // a TV nao diz a porcentagem: o brilho passa, nao enche
+    float t = (float)(agora % 1600u) / 1600.0f, x0 = x + w * 1.3f * t - w * .3f, x1 = x0 + w * .3f;
+    gfx_cor((GfxRect){ x, y, w, 4 }, .5f, 1, 1, 1, .16f * a);
+    if (x0 < x) x0 = x;
+    if (x1 > x + w) x1 = x + w;
+    if (red) gfx_cor((GfxRect){ x, y, w, 4 }, .5f, 1, 1, 1, .30f * a); else if (x1 - x0 > 4) gfx_cor((GfxRect){ x0, y, x1 - x0, 4 }, .5f, 1, 1, 1, a);
+  }
+  y += 4 + 20;
+  if (motivoInicio[0]) y += txt_bloco_corta(TXT_G20M, motivoInicio, 255, 196, 90, x, y, w, 28, a, 2) + 18;
+  if (a > 0) { int aj = abrTvAjustes(); GfxRect bt = { x, y, w, 60 };
+    modal21_botao(bt, i18n(aj ? "Abrir Ajustes" : "Abrir Fontes"), aj ? "aj_settings" : "pl_layers", 1, MODAL21_BTN_NORMAL, a);
+    if (a > .99f && player_carregando() && !addonguia_aberto()) ponteiro_alvo(bt.x, bt.y, bt.w, bt.h, NULL, abrTvPonteiro, 0, 0); }
+  return y + 60 + pad - r.y;
+}
+// A cena do titulo atras do cartao (nitida, borrada ou nenhuma, como em Ajustes), entrando macia.
+static void abrTvArte(Uint32 agora, GfxRect tela, float a) {
+  static float k; static Uint32 t0; int nf = ajustes_abertura_fundo(); const char *u = nf ? cinemaArteObter(item()) : NULL; GLuint t = !u ? 0 : nf == 2 ? tex_obter_larg(u, 480) : tex_obter_hero(u);
+  if (agora - t0 > 300) k = 0;
+  k = !t ? 0 : ajustes_animacoes_reduzidas() ? 1 : anim_mola(k, 1, agora - t0 > 100 ? .016f : (agora - t0) / 1000.0f, 7); t0 = agora;
+  if (!t) return;
+  if (nf == 2) { t = gfx_desfocado(t, u); if (t) gfx_rect(tela, t, GFX_SNAP, .20f, 2, 0, 0, 0, 0, 0, a * k); return; }
+  gfx_tex_aspect_atual = tex_aspecto(u); gfx_rect(tela, t, GFX_CARD, 0, 0, 0, 0, 0, 0, 0, a * k); gfx_tex_aspect_atual = 0;
+}
+// O logo e o episodio acima do cartao do Dolby Vision (o da fonte traz os seus).
+static void abrTvTitulo(float topo, float a) {
+  if (!abrTvDv() || a < .01f) return;
+  arteCarregando(NV_VTELA_W * .5f - 340, topo - 66 - CAR_LOGO_H, 680, a);
+  if (linhaEp[0]) ftv_texto(TXT_V2_LN, linhaEp, NV_VTELA_W * .5f, topo - 38, 900, 2, 0, .88f, a);
+}
 // A mola que cruza o compacto e o expandido (chamada por quadro, fora do corpo).
 static void abrindoAtualizar(Uint32 agora) {
   float dt = abrindoUlt ? (float)(agora - abrindoUlt) / 1000.0f : 1.0f / 60.0f;
@@ -9973,6 +10058,7 @@ static void motivoDesenhar(GfxRect r, float a) {
   plrui_dicas_video(k, rt, nk, x + w - 6.0f, yc + 4.0f, 1, a * 0.85f);
 }
 static void corpoCarregando(GfxRect r, float a, void *u) {
+  if (abrTvLigada()) { if (a > .005f) abrTvCorpo(r, a); return; }
   float x = r.x + 18.0f, w = r.w - 36.0f, y = r.y + 22.0f;
   Uint32 agora = SDL_GetTicks();
   const Stream *st = stream_item(stream_atual());
@@ -10956,7 +11042,7 @@ void player_desenhar(Uint32 agora) {
              // DV mostrava "Abrindo fonte" DUAS vezes (a TV e depois o demux).
              (!dvtela_visivel() || dvtela_variante() == DVT_VAR_DETALHADA) &&
              // A CINEMA (#205) esta no lugar do cartao.
-             !abrecine_cinema(&cine)) {
+             (!abrecine_cinema(&cine) || abrTvDv())) {
     // COM A FOLHA DE FONTES NA TELA o cartao fica de fora: ela e a escolha que
     // o player espera, e o cartao no meio tapava a esquerda das primeiras
     // linhas (foto do dono, 04/10). Escolhida a fonte, a folha sai e o cartao
@@ -10968,6 +11054,13 @@ void player_desenhar(Uint32 agora) {
       pd.centro = 1;   // cartao no meio da tela, sem relogio (dono, 03/10)
       pd.ancoraTopo = 1;   // o conteudo acompanha o topo ao crescer/encolher
       pd.w = 680.0f; pd.h = alturaCarregando();
+      if (abrTvLigada()) {
+        if (abrTvDv()) pd.w = DVT_CARTAO_TV_W;
+        pd.h = abrTvCorpo((GfxRect){ 0 }, 0.0f);
+        abrTvArte(agora, tela, entrada);
+        gfx_cor(tela, 0, 0, 0, 0, (ajustes_vidro() ? 0.50f : 0.60f) * entrada);
+        ESCALA_INI(); abrTvTitulo((NV_VTELA_H - pd.h) * .5f, entrada); ESCALA_FIM();
+      }
       pd.corpo = corpoCarregando;
       plrilha_pedir(&pd); }
   }

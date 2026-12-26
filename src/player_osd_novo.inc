@@ -452,7 +452,9 @@ static void osdNovoDesenhar(Uint32 agora, float a, float ac, const CatItem *c) {
   nc = g.nc; filme = g.filme; x0 = g.x0; x1 = g.x1; frac = g.frac; off = g.off; tot = g.tot;
 
   // Titulo no alto: logo, filete e episodio. Com a Ilha a esquerda, comeca depois dela.
-  if (ac > 0.005f) {
+  // Na busca e nos capitulos ele fica (oIJVR, EzpDq): quem procura um ponto quer saber em que.
+  float alto = a;
+  if (alto > 0.005f) {
     const char *marca = c ? artehero_logo_sessao(c) : NULL;
     GLuint logo = marca ? tex_obter_larg_qualquer(marca, 480) : 0;
     float x = PLR_MARGEM, cy = 63.0f;
@@ -463,17 +465,17 @@ static void osdNovoDesenhar(Uint32 agora, float a, float ac, const CatItem *c) {
       // Logo quase quadrado ganha altura; o muito comprido para em 300 px.
       if (w < 120.0f) { h = 64.0f; w = ar > 0.0f ? h * ar : w; }
       if (w > 300.0f) { w = 300.0f; h = w / ar; }
-      gfx_rect((GfxRect){ x, cy - h * 0.5f, w, h }, logo, tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0, .95f, .95f, .97f, ac);
+      gfx_rect((GfxRect){ x, cy - h * 0.5f, w, h }, logo, tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0, .95f, .95f, .97f, alto);
       x += w;
     } else if (c && c->titulo[0]) {
-      osdnTexto(TXT_G30B, c->titulo, x, cy, 620, 0, ac);
+      osdnTexto(TXT_G30B, c->titulo, x, cy, 620, 0, alto);
       x += fminf((float)txt_largura(TXT_G30B, c->titulo), 620.0f);
     }
     { char ep[300]; const char *pr = partesRotulo();
       snprintf(ep, sizeof ep, "%s", linhaEp[0] ? linhaEp : pr);
       if (ep[0]) {
-        gfx_cor((GfxRect){ x + 24.0f, cy - 15.0f, 1, 30 }, 0, 1, 1, 1, 0.24f * ac);
-        osdnTexto(TXT_TV_ROTULO, ep, x + 49.0f, cy, 700, 0, ac);
+        gfx_cor((GfxRect){ x + 24.0f, cy - 15.0f, 1, 30 }, 0, 1, 1, 1, 0.24f * alto);
+        osdnTexto(TXT_TV_ROTULO, ep, x + 49.0f, cy, 700, 0, alto);
       } }
   }
   // Capitulo que toca, a esquerda; a direita, o que o botao em foco faz.
@@ -501,6 +503,6 @@ static void osdNovoDesenhar(Uint32 agora, float a, float ac, const CatItem *c) {
   seekrMiniatura(x0, x1 - x0, frac, OSDN_BARRA_Y, a);
   desenharFileiraCap(agora, x0, x1 - x0, frac, OSDN_BARRA_Y, a);
   if (ac > 0.01f) osdnBotoes(agora, dt, ac);
-  plrilha_relogio(a * fmaxf(cheio, abre),
+  plrilha_relogio(a,
                   vel_tempo_real((filme ? tot - off : (double)duracaoSeg) - (scrubbing ? scrubInicio : (double)posSeg), velMed.efetiva));
 }

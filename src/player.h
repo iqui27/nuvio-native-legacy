@@ -116,6 +116,7 @@ int player_pediu_proxima_fonte(void);
 // Fontes e addons > Escolha da fonte; o app.c consome com este.
 void player_definir_motivo_inicio(const char *texto);
 int  player_pediu_ajustes_fonte(void);
+void player_pedir_ajustes_fonte(void);   // a folha de Fontes so com P2P: o botao Abrir Ajustes
 // Ha quantos ms o player abriu (o Play); 0 fechado. Para o log do inicio (#202).
 Uint32 player_aberto_ha_ms(void);
 int player_pediu_proximo(int *temporada, int *episodio);

@@ -2478,6 +2478,9 @@ int stream_qtd_torrents(void) {
 // .wgt: o P2P fica oculto nos Ajustes e ajustes_p2p_ligado() e sempre 0
 // (a8e7685d) — "ligue o P2P" seria uma dica impossivel de seguir.
 int stream_torrents_para_p2p(void) {
+#ifdef NV_PLAYER_DEBUG
+  if (getenv("NUVIO_TESTE_P2P")) return 7;   // captura
+#endif
   int p2p = descartadosP2P;
   if (!debrid_ativo()) p2p += descartadosSemDebrid - descartadosP2P;
   if (p2p <= 0 || p2p_ativo()) return 0;
@@ -4552,6 +4555,8 @@ static int chipsOcultos(char *nomes, size_t nn) {
 // A linha de aviso dos filtros (grupo 2) e o OK nela: limpa chips/incompat ou abre transparencia.
 static void fonTvOcultasAbrir(void);
 static int fonTvOcultasN(void);
+static int fonTvP2pSai(void);
+static void fonTvP2pAbrir(void);
 static void limparChips(void) {
   if (fonTv() && nOrdem > 0) { fonTvOcultasAbrir(); return; }
   int tinhaChip = soMp4 || soCache || soDub;
@@ -7590,6 +7595,7 @@ void stream_folha_evento(const SDL_Event *e) {
     if(foco<0) foco=0;
     if(foco>=nBotoes()) foco=nBotoes()-1;
   }
+  if ((k==SDLK_RETURN || k==SDLK_KP_ENTER) && grupo > 0 && fonTvP2pSai()) { fonTvP2pAbrir(); return; }
   if(k==SDLK_RETURN || k==SDLK_KP_ENTER) {
     if(grupo==-1) {
       switch(botaoDe(foco)) {
@@ -9498,7 +9504,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     if (nv) {
       float yc = folhaBase + folhaSala + 31.0f, wh = fonTvPilula(lx, rw, yc, ptr, anim);
       if (ajudaNv && txt_largura(TXT_G20M, i18n(ajudaNv)) > rw - 16 - wh) txt_bloco(TXT_G18M, ajudaNv, 224, 223, 220, lx + 8, yc - 23, rw - 16 - wh, 24, anim, 2);
-      else ftv_texto(TXT_G20M, i18n(ajudaNv ? ajudaNv : "Segure OK: opções da fonte"), lx + 8, yc, rw - 16 - wh, 0, 0, ajudaNv ? .92f : .62f, anim);
+      else if (ajudaNv || nFiltrados()) ftv_texto(TXT_G20M, i18n(ajudaNv ? ajudaNv : "Segure OK: opções da fonte"), lx + 8, yc, rw - 16 - wh, 0, 0, ajudaNv ? .92f : .62f, anim);
     } else {
     streamsCorTok((GfxRect){ lx, footerY, 696.0f, 1.0f }, 0.0f, NV_C_GLASS_DIVIDER, anim);
     {

@@ -11,8 +11,11 @@ static float auvTopo(void) { return 0; }
 static float auvTopo(void) { return (exPag == EXP_LISTA && exEpVisivel() ? 112.0f : 0) + (exPag == EXP_LISTA && exBalN > 1 ? 72.0f : 0); }
 #endif
 static float auvExtH(void) { float h; if (exPag == EXP_FAIXAS) { int n = exFxN > 0 ? exFxN : 1; h = (n < 12 ? n : 12) * 64.0f; } else if (!exLinN) h = 150; else h = ftv_viva_altura(&auv.l, exLinN < FTV_LV_MAX ? exLinN : FTV_LV_MAX); { float m = 824 - auvTopo(); return h < m ? h : m; } }
+// SINCRONIA FINA: o valor grande com uma regua que corre embaixo, e as outras acoes em linhas.
+#define AUV_SINC_ALTO 196.0f
+static float auvSincH(void) { int t[SED_MAXL], g[SED_MAXL], n = sincLinhas(t, g); return AUV_SINC_ALTO + (n - 1) * 68.0f; }
 static float auvAltura(void) {
-  if (sincEd) return alturaSinc() - IL_PAD_Y - IL_TIT_H - 14 - IL_PE_H + 12;
+  if (sincEd) return 12 + auvSincH() + 24;
   return 12 + (exPagAtiva() ? auvTopo() + auvExtH() : auvListaH()) + 24;
 }
 static const char *auvTitulo(void) {
@@ -21,6 +24,102 @@ static const char *auvTitulo(void) {
   if (exPag == EXP_FAIXAS) { snprintf(b, sizeof b, "%s  \xc2\xb7  %s", i18n("Faixas de áudio"), extNomeIdioma(exFxCand.idioma)); return b; }
   if (exPagAtiva()) { int on = 0, tot = 0; if (audioext_addons_resumo(&on, &tot)) { snprintf(b, sizeof b, "%s  \xc2\xb7  Add-ons %d/%d", i18n("Áudio de outra versão"), on, tot); return b; } return i18n("Áudio de outra versão"); }
   return i18n("Faixas de áudio");
+}
+// Uma faixa do arquivo, um idioma ou uma acao: icone, nome, detalhe e, na ponta, o valor.
+static FtvMola auvF[128];
+static void auvFaixa(int i, GfxRect r, float dt, float a) {
+  char nome[112] = "", sub[224] = "", val[40] = ""; const char *ic = "pl_audio-lines"; int k = 0, ativo = 0, seta = 0, chave = 0, tipo = linhaTba(i) || (tbaVis() && i >= video_n_audio()) ? -1 : tipoLinha(i, &k);
+  int on = i == foco[0] && coluna == 0 && !(volFoco || velFoco || noiteFoco || atrasoFoco); FtvMola *m = &auvF[i & 127]; float f, yc = r.y + r.h * .5f, dir = r.x + r.w - 22, tx = r.x + 70;
+  if (tipo == -1) {
+#ifdef NV_TB_QUEIMA
+    video_tpk_tba_rotulo(i - video_n_audio(), nome, sizeof nome, sub, sizeof sub);
+#endif
+  } else if (tipo == FXA_FAIXA) {
+    const VideoFaixa *v = video_audio(i); partirRotulo(v ? v->rotulo : "", nome, sizeof nome, sub, sizeof sub); ativo = i < video_n_audio() && i == video_audio_atual();
+  } else if (tipo == FXA_ORIGINAL || (tipo == FXA_ENTRADA && !audioOutraVersao())) {
+    chave = 1; ic = "aj_layers"; snprintf(nome, sizeof nome, "%s", i18n("\xc3\x81udio de outra vers\xc3\xa3o"));
+    snprintf(sub, sizeof sub, "%s", i18n(audioext_carregando() ? "Carregando\xe2\x80\xa6" : "Usa a faixa de \xc3\xa1udio de outra fonte junto com o v\xc3\xad" "deo atual."));
+  } else if (tipo == FXA_ENTRADA) {
+    int t = extIndiceTocando(); char d[192] = ""; seta = 1; snprintf(nome, sizeof nome, "%s", i18n("Fonte")); snprintf(sub, sizeof sub, "%s", extNomeIdioma(audioext_idioma()));
+    if (t >= 0) extDetalhes(t, audioext_idioma(), d, sizeof d, NULL);
+    extJuntar(sub, sizeof sub, d[0] ? d : audioext_nome());
+  } else if (tipo == FXA_SINC) {
+    int o = audioext_offset_ms(); seta = 1; ic = "aj_move-horizontal"; snprintf(nome, sizeof nome, "%s", i18n("Audio sync")); snprintf(sub, sizeof sub, "%s", i18n(o > 0 ? "Audio later" : o < 0 ? "Audio earlier" : "In sync with the file"));
+    audioext_formatar_offset(o, val, sizeof val, i18n("%c%u.%03u s"), i18n("%c%u min %u.%03u s"));
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  } else if (tipo == FXA_IDIOMA && k >= 0 && k < auGN) {
+    const AuGrupo *g = &auG[k]; const VideoFaixa *fa = video_audio(video_audio_atual()); char q[96]; seta = 1; ic = "aj_languages"; snprintf(nome, sizeof nome, "%s", extNomeIdioma(g->cod));
+    if (fa && auMesmo(fa->idioma, g->cod)) { char n2[64], s2[96]; partirRotulo(fa->rotulo, n2, sizeof n2, s2, sizeof s2); snprintf(sub, sizeof sub, i18n("Now: %s"), n2[0] ? n2 : fa->rotulo); ativo = 1; }
+    else { if (g->nF) { snprintf(q, sizeof q, i18n("%d in this file"), g->nF); extJuntar(sub, sizeof sub, q); } if (g->nV) { snprintf(q, sizeof q, i18n("%d versions"), g->nV); extJuntar(sub, sizeof sub, q); } }
+    snprintf(val, sizeof val, "%d", g->nF + g->nV);
+  } else { seta = 1; ic = "aj_layers"; snprintf(nome, sizeof nome, "%s", i18n("All languages")); snprintf(sub, sizeof sub, i18n("%d languages, with the other sources' versions"), auGN);
+#else
+  } else if (tipo == FXA_DOPASUJ) { ic = "aj_zap"; snprintf(nome, sizeof nome, "%s", i18n(audioext_dopasuj_ativo() ? "Matching automatically\xe2\x80\xa6" : "Match automatically")); snprintf(sub, sizeof sub, "%s", i18n("Compares both audios, in the same language when it can (about 40 s)"));
+#endif
+  }
+  if (sub[0] && strlen(sub) <= 5) for (char *c = sub; *c; c++) if (*c >= 'a' && *c <= 'z') *c -= 32;   // so a sigla: "aac"
+  ftv_foco(m, on, dt); f = m->x;
+  ftv_item_ini(r, f); ftv_linha(r, 24, f, a);
+  ftv_icone(ic, r.x + 22, yc, 28, f, ativo ? 1 : .74f, a);
+  if (chave) { ftv_chave(dir - 56, yc, chaveAudio, f, a); dir -= 76; }
+  if (seta) { ftv_icone("pl_chevron-right", dir - 24, yc, 24, f, .6f, a); dir -= 38; }
+  if (ativo) { ftv_icone("pl_check", dir - 26, yc, 26, f, 1, a); dir -= 42; }
+  if (val[0]) dir -= ftv_texto(TXT_G22M, val, dir, yc, 220, 1, f, .86f, a) + 20;
+  if (chave && txt_largura(TXT_G20M, sub) > dir - tx) {   // a explicacao cabe em duas linhas
+    int k = ftv_tinta(f);
+    ftv_texto(TXT_V2_LN, nome, tx, r.y + 20, dir - tx, 0, f, 1, a); txt_bloco_corta_bruto(TXT_G18M, sub, k, k, k, tx, r.y + 36, dir - tx, 22, .66f * a, 2); ftv_item_fim(); return;
+  }
+  ftv_texto(TXT_V2_LN, nome, tx, sub[0] ? yc - 15 : yc, dir - tx, 0, f, 1, a);
+  if (sub[0]) ftv_texto(TXT_G20M, sub, tx, yc + 17, dir - tx, 0, f, .66f, a);
+  ftv_item_fim();
+}
+static void auvSinc(GfxRect c, float a) {
+  static FtvMola m[SED_MAXL]; static float pos; static int posPasso = -1; float X = c.x + c.w - HB_W + 28, y = c.y + 12, dt = auvDt(); int tipo[SED_MAXL], arg[SED_MAXL], n, o = audioext_offset_ms(), km[3], kp[3], passo; char v[48]; GfxRect scan = { 0 };
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  sincSeguirAuto();
+#endif
+  n = sincLinhas(tipo, arg); passo = SED_PASSOS[sincPasso]; audioext_kandydatos(km, kp, 3);
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  if (scanPag) sincFoco = n - 2;
+#endif
+  if (sincFoco >= n) sincFoco = n - 1;
+  { float al = (float)o / passo; if (posPasso != sincPasso || fabsf(al - pos) > 40 || ajustes_animacoes_reduzidas()) pos = al; else pos += (al - pos) * (1 - expf(-14 * dt)); posPasso = sincPasso; }
+  for (int i = 0; i < n; i++) {
+    int on = i == sincFoco; GfxRect r = { X, y, 704, i ? 64 : AUV_SINC_ALTO - 4 }; float f, yc = r.y + 32, dir = r.x + 682; char nome[96] = "", val[64] = ""; const char *ic = NULL; int marca = 0, seta = 0, lados = 0;
+    ftv_foco(&m[i], on, dt); f = m[i].x; y += r.h + 4; ftv_item_ini(r, f);
+    if (!i) {   // o valor
+      float cx = r.x + 352, yr = r.y + 142; int t0 = (int)floorf(pos) - 12;
+      ftv_cartao(r, 28, f, 4, a); sincFmt(o, v, sizeof v); ftv_texto(TXT_PAPEL_DISPLAY, v, cx, r.y + 56, 460, 2, f, 1, a);
+      ftv_icone("pl_chevron-left", r.x + 26, r.y + 56, 32, f, .74f, a); ftv_icone("pl_chevron-right", r.x + 646, r.y + 56, 32, f, .74f, a);
+      for (int t = t0; t < t0 + 26; t++) { float d = (t - pos) * 27, q = 1 - anim_clamp((fabsf(d) - 190) / 120, 0, 1), h = t % 5 ? 12 : 22, k = ftv_tinta(f) / 255.0f; if (q > 0) gfx_cor((GfxRect){ cx + d - 1.5f, yr - h * .5f, 3, h }, 1.5f / h, k, k, k, a * q * (t == 0 ? 1 : .36f)); }
+      { float k = ftv_tinta(f) / 255.0f; gfx_cor((GfxRect){ cx - 2.5f, yr - 22, 5, 44 }, 2.5f / 44, k, k, k, a); }
+      ftv_item_fim(); continue;
+    }
+    switch (tipo[i]) {
+      case SED_PASSO: snprintf(nome, sizeof nome, "%s", i18n("Step")); lados = 1; ic = "aj_move-horizontal"; if (passo < 1000) snprintf(val, sizeof val, "%d ms", passo); else if (passo < 60000) snprintf(val, sizeof val, "%d s", passo / 1000); else snprintf(val, sizeof val, "%d min", passo / 60000); break;
+      case SED_KAND: sincFmt(km[arg[i]], v, sizeof v); snprintf(nome, sizeof nome, i18n("Candidate %d"), arg[i] + 1); snprintf(val, sizeof val, i18n("%s \xc2\xb7 %d%% sure"), v, kp[arg[i]]); ic = "aj_sparkles"; marca = km[arg[i]] == o; break;
+      case SED_DICA: sincFmt(audioext_dica_ms(), val, sizeof val); snprintf(nome, sizeof nome, "%s", i18n("From the lengths")); ic = "aj_wand"; marca = audioext_dica_ms() == o; break;
+      case SED_AQUI: snprintf(nome, sizeof nome, "%s", i18n("Match here")); ic = "aj_zap"; break;
+#if defined(NV_TPK) || defined(NV_WEBOS)
+      case SED_SCAN: { char l[16], cd[24]; int ch = 0; snprintf(nome, sizeof nome, "%s", i18n("Scan again")); ic = "aj_rotate-cw"; seta = !audioext_dopasuj_ativo(); scan = r;
+        if (audioext_dopasuj_ativo()) snprintf(val, sizeof val, "%s", i18n("Escaneando\xe2\x80\xa6 OK para parar")); else if (audioext_match_faixa(l, sizeof l, cd, sizeof cd, &ch)) snprintf(val, sizeof val, i18n("Against: %s"), i18n(ling_nome(l))); else snprintf(val, sizeof val, "%s", i18n("Subtitles + audio")); break; }
+#endif
+      default: { int z = sincZerarAlvo(); snprintf(nome, sizeof nome, "%s", i18n("Reset")); if (z) sincFmt(z, val, sizeof val); ic = "pl_rotate-ccw"; marca = o == z; }
+    }
+    ftv_linha(r, 24, f, a); if (ic) ftv_icone(ic, r.x + 22, yc, 26, f, .74f, a);
+    if (marca) { ftv_icone("pl_check", dir - 24, yc, 24, f, 1, a); dir -= 38; }
+    if (seta) { ftv_icone("pl_chevron-right", dir - 24, yc, 24, f, .6f, a); dir -= 38; }
+    if (lados) { ftv_icone("pl_chevron-right", dir - 24, yc, 24, f, .6f, a); dir -= 34; }
+    if (val[0]) dir -= ftv_texto(TXT_G22M, val, dir, yc, 330, 1, f, .86f, a) + 10;
+    if (lados) { ftv_icone("pl_chevron-left", dir - 24, yc, 24, f, .6f, a); dir -= 34; }
+    ftv_texto(TXT_V2_LN, nome, r.x + 70, yc, dir - r.x - 80, 0, f, 1, a);
+    ftv_item_fim();
+  }
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  if (scanPag && scan.w > 0) overlayScan(c, scan, a);
+#else
+  (void)scan;
+#endif
 }
 static void auvLista(GfxRect c, float a) {
   float X = c.x + c.w - HB_W + 28, y = c.y + 12, dt = auvDt(), jan = auvListaH(), alvo; int n = nLinhas(0); GfxRecorteAnt rec;
@@ -31,7 +130,7 @@ static void auvLista(GfxRect c, float a) {
   if (alvo < 0) alvo = 0;
   anim_mola_exata(&auv.rol, &auv.vrol, alvo, dt, 11.5f, 1.0f);
   rec = gfx_recorte_dentro(c.x, y - 6, c.w, jan + 12);
-  for (int p = 0; p < 2; p++) for (int i = 0; i < n; i++) { float ry = y + i * 92.0f - auv.rol; if ((i == foco[0]) != p || ry + 88 < y - 8 || ry > y + jan + 8) continue; if (a > .99f) ponteiro_alvo_faixa(X, ry, 704, 88, y, y + jan, ponteiroFaixa, NULL, i, 0); linhaLista(0, i, X, ry, 704, a); }
+  for (int p = 0; p < 2; p++) for (int i = 0; i < n; i++) { float ry = y + i * 92.0f - auv.rol; if ((i == foco[0]) != p || ry + 88 < y - 8 || ry > y + jan + 8) continue; if (a > .99f) ponteiro_alvo_faixa(X, ry, 704, 88, y, y + jan, ponteiroFaixa, NULL, i, 0); auvFaixa(i, (GfxRect){ X, ry, 704, 88 }, dt, a); }
   gfx_recorte_voltar(rec);
 }
 static void auvVersao(int i, GfxRect r, float f, float a) {
@@ -88,7 +187,10 @@ static void auvExt(GfxRect c, float a) {
 // 1 = desenhou.
 static int auvCorpo(GfxRect c, float a) {
   if (!auvLigada()) return 0;
-  if (sincEd) { corpoSinc((GfxRect){ c.x + c.w - HB_W + 10, c.y - IL_PAD_Y - IL_TIT_H - 14 + 12, HB_W - 20, c.h + IL_PAD_Y + IL_TIT_H + 14 + IL_PE_H }, a); return 1; }
+  if (sincEd) { auvSinc(c, a); return 1; }
   if (exPagAtiva()) auvExt(c, a); else auvLista(c, a);
   return 1;
 }
+#ifdef NV_PLAYER_DEBUG
+void faixas_teste_lista(int qual) { if (!aberta || hub.pag != HB_AUDIO) return; hubSair(); hub.foco = HI_TFAIXAS; if (qual == 3) sincAbrir(); }
+#endif

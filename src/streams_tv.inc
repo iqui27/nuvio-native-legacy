@@ -206,7 +206,22 @@ static void fonTvOnde(GfxRect r, const OndeVer *o, float f, float a) {
   ftv_texto(TXT_G22M, i18n(ac), r.x + r.w - 22, r.y + 38, 260, 1, f, .74f, a);
 }
 // --- nada na lista: buscando (linhas que respiram) ou o motivo, no meio da folha --------
+// So P2P (prancha HM6vg): diz por que nao toca e leva aos Ajustes.
+extern int player_aberto(void) __attribute__((weak));
+extern void player_pedir_ajustes_fonte(void) __attribute__((weak));
+static int fonTvSoP2p(void) { return fonTv() && n == 0 && !canalFolha && addons_estado() != ADD_BUSCANDO && filtro != -1 && stream_torrents_para_p2p() > 0; }
+static int fonTvP2pSai(void) { return fonTvSoP2p() && player_aberto && player_pedir_ajustes_fonte && player_aberto(); }
+static void fonTvP2pAbrir(void) { if (fonTvP2pSai()) { aberta = 0; player_pedir_ajustes_fonte(); } }
+static void fonTvP2pPt(int i, int b) { (void)i; (void)b; fonTvP2pAbrir(); }
 static void fonTvVazia(float x, float y, float w, const char *frase, int busca, int filtro_, float a) {
+  if (!busca && fonTvSoP2p()) {
+    ftv_icone("aj_share-2", x + w * .5f - 24, y + 40, 48, 0, .74f, a);
+    ftv_texto(TXT_AJ_ITEM, i18n("Estas fontes s\xc3\xa3o P2P"), x + w * .5f, y + 102, w - 60, 2, 0, 1, a);
+    txt_bloco(TXT_G22M, "Ligue o P2P em Ajustes ou conecte uma conta de debrid.", 190, 189, 186, x + w * .5f - 280, y + 126, 560, 30, a, 3);
+    if (fonTvP2pSai()) { const char *t = i18n("Abrir Ajustes"); static FtvMola m; float bw = txt_largura(TXT_V2_LN_B, t) + 72; GfxRect b = { x + (w - bw) * .5f, y + 204, bw, 64 }; int on = grupo == 1 || grupo == 2;
+      ftv_foco(&m, on, .016f); if (a > .99f) ponteiro_alvo(b.x, b.y, b.w, b.h, NULL, fonTvP2pPt, 0, 0); ftv_item_ini(b, m.x); ftv_cartao(b, 32, m.x, 4, a); ftv_texto(TXT_V2_LN_B, t, b.x + bw * .5f, b.y + 32, bw, 2, m.x, 1, a); ftv_item_fim(); }
+    return;
+  }
   if (busca) {
     float k = ajustes_animacoes_reduzidas() ? .5f : .5f + .5f * sinf(SDL_GetTicks() / 420.0f);
     static const float L[7] = { 300, 250, 330, 270, 310, 240, 300 };
