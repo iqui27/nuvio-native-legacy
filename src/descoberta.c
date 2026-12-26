@@ -8228,6 +8228,18 @@ static int ldMudou(void) {
   return r;
 }
 
+// O que o cache tem para o item, em *p; 0 = nada a mudar.
+static int ldPronto(CatLocalizado *p, const CatItem *e, int indice) {
+  char tit[160], sin[900], logo[512];
+  if (!ldValores(e, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo)) return 0;
+  p->indice = indice;
+  snprintf(p->imdb, sizeof p->imdb, "%s", e->imdb);
+  snprintf(p->titulo, sizeof p->titulo, "%s", tit);
+  snprintf(p->sinopse, sizeof p->sinopse, "%s", sin);
+  snprintf(p->logo, sizeof p->logo, "%s", logo);
+  return 1;
+}
+
 static void *fioLocalizarDestaque(void *u) {
   static CatLocalizado prontos[LD_LOTE];   // um fio por vez (ldVivo)
   int novos = 0;
@@ -8241,6 +8253,18 @@ static void *fioLocalizarDestaque(void *u) {
     ldDeNovo = 0;
     pthread_mutex_unlock(&ldTrava);
     if (!descSessaoVincular(sessao)) { n = 0; novos = 0; }
+    // O texto que o cache ja tem nao espera a rede pelo logo que falta: sai
+    // antes, tambem numa revisao so.
+    for (k = 0; k < n; k++) {
+      CatItem *e = malloc(sizeof *e);
+      int rede = 0;
+      if (e && cat_copiar_item(lista[k], e) && ldFalta(e, &rede) && rede)
+        nProntos += ldPronto(&prontos[nProntos], e, lista[k]);
+      free(e);
+    }
+    for (k = 0; k < nProntos; k++) prontos[k].logo[0] = 0;
+    descCatLocalizadoLote(prontos, nProntos);
+    nProntos = 0;
     for (k = 0; k < n && !ldMudou(); k++) {
       CatItem *e = malloc(sizeof *e);
       char tit[160], sin[900], logo[512];
@@ -8251,9 +8275,6 @@ static void *fioLocalizarDestaque(void *u) {
       if (rede) {
         char id[24], chave[64], neg[24];
         const char *tipo;
-        // O texto que o cache ja tem nao espera a rede: so o logo falta.
-        if (ldValores(e, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo))
-          descCatLocalizado(lista[k], e->imdb, tit, sin, "", "");
         SDL_Delay(HSIN_PAUSA_MS);          // quem so passa pelo card nao gera pedido
         if (ldMudou()) { free(e); break; }
         locChaveDoItem(e, id, sizeof id, &tipo);
@@ -8270,14 +8291,7 @@ static void *fioLocalizarDestaque(void *u) {
           novos++;
         }
       }
-      if (ldValores(e, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo)) {
-        CatLocalizado *p = &prontos[nProntos++];
-        p->indice = lista[k];
-        snprintf(p->imdb, sizeof p->imdb, "%s", e->imdb);
-        snprintf(p->titulo, sizeof p->titulo, "%s", tit);
-        snprintf(p->sinopse, sizeof p->sinopse, "%s", sin);
-        snprintf(p->logo, sizeof p->logo, "%s", logo);
-      }
+      nProntos += ldPronto(&prontos[nProntos], e, lista[k]);
       free(e);
     }
     // O lote inteiro numa revisao so; com o foco ja em outro titulo, sai o que
