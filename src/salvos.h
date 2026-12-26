@@ -83,6 +83,10 @@ const SalvoItem *salvos_item(int i);        // NULL fora da faixa
 // pela biblioteca da conta: para "este titulo esta salvo?" na interface, o
 // certo continua sendo `CatItem.naLista`, que funde as tres fontes.
 int  salvos_tem(const char *imdb);
+// Tipo ("movie" | "series") da linha LOCAL do mesmo titulo de `imdb`, ou NULL
+// quando nao esta salvo. Salvos guarda uma linha por id base: o filme e a serie
+// de mesmo id disputam a mesma linha, e quem confirma uma nao pode mexer na outra.
+const char *salvos_tipo_de(const char *imdb);
 
 // Poe ou tira o titulo da lista local e GRAVA. Idempotente nos dois sentidos.
 // Devolve 1 se a lista mudou.

@@ -3,9 +3,9 @@
 
 ESTRUTURA. idioma_tab.h e a tabela mestra: { chave em portugues, ingles },
 ORDENADA por strcmp dos BYTES DECODIFICADOS (aspas = 0x22, \\n = 0x0A — nao o
-texto literal com a barra). As 28 irmas (idioma_ro.h, uk, ru, fr, de, es, it,
+texto literal com a barra). As 30 irmas (idioma_ro.h, uk, ru, fr, de, es, it,
 nl, pl, tr, ptpt, sv, da, no, cs, sk, sl, hu, lt, bs, sr, bg, el, id, vi, ja,
-zhcn, zhtw) tem UMA linha por entrada da mestra, na MESMA ordem:
+zhcn, zhtw, ar, ca) tem UMA linha por entrada da mestra, na MESMA ordem:
 T("chave pt", "traducao").
 O compilador descarta a chave (macro T); ela existe para o revisor humano ler
 a linha inteira e para este script conferir que o alinhamento nao escorregou.
@@ -15,9 +15,10 @@ O QUE CONFERE (sai com codigo 1 no primeiro defeito de qualquer idioma):
   2. a mestra esta em ordem estrita de strcmp (fora de ordem = idioma.c
      DESLIGA a traducao inteira, em silencio);
   3. a chave de cada linha das irmas e IDENTICA a da mestra, na mesma posicao;
-  4. mesmos marcadores printf (%s %d %.1f %% ...) NA MESMA ORDEM que a chave —
-     o codigo passa os argumentos na ordem do portugues;
-  5. nenhum valor vazio;
+  4. mesmos marcadores printf que consomem argumento (%s %d %lld %.*s ...)
+     NA MESMA ORDEM que a chave — o codigo passa os argumentos na ordem do
+     portugues —, mesma contagem de %% e nenhum % solto numa linha de formato;
+  5. nenhum valor vazio no arabe (nas outras linguas o vazio cai no ingles);
   6. mesmo numero de \\n que a chave (quebra de linha e layout);
   7. o valor e UTF-8 valido e nao tem barra solta / aspa sem escape;
   8. mesmos espacos na borda que a chave (" carregados" e uma chave de
@@ -29,7 +30,7 @@ O QUE CONFERE (sai com codigo 1 no primeiro defeito de qualquer idioma):
  10. as linguas latinas NAO podem ter cirilico, e TODA lingua so pode usar
      caracteres que o app consegue desenhar. Cobertura medida no cmap dos TTF
      embarcados (deploy/app/fonts, lido aqui mesmo, sem dependencia externa):
-       - a InterDisplay (Regular, Medium e Bold) e a fonte de ULTIMO RECURSO de
+       - a InterDisplay (Light, Regular, Medium, SemiBold e Bold) e a fonte de ULTIMO RECURSO de
          text.c em qualquer plataforma: latim estendido, vietnamita, grego e
          cirilico TEM de estar nela;
        - ja e zh: o que a Inter nao tem tem de estar na fonte CJK embarcada
@@ -53,7 +54,7 @@ SRC = RAIZ / "src"
 # Na ordem de IDIOMA_* (idiomacod.h). O nome do arquivo e idioma_<cod>.h.
 IDIOMAS = ("ro", "uk", "ru", "fr", "de", "es", "it", "nl", "pl", "tr", "ptpt", "sv",
            "da", "no", "cs", "sk", "sl", "hu", "lt", "bs", "sr", "bg", "el", "id",
-           "vi", "ja", "zhcn", "zhtw", "ar")
+           "vi", "ja", "zhcn", "zhtw", "ar", "ca")
 CIRILICOS = ("uk", "ru", "bg")
 NAO_LATINOS = CIRILICOS + ("el", "ja", "zhcn", "zhtw", "ar")
 CJK = ("ja", "zhcn", "zhtw")
@@ -106,10 +107,60 @@ def decodificar(s):
             raise ValueError("escape desconhecido \\" + c)
     return bytes(out)
 
-# A percent sign after a number is literal UI text, not a format.
-MARCADOR = re.compile(rb"(?<![0-9])%[-+ #0]*[0-9]*(?:\.[0-9]+)?(?:hh|h|ll|l|z|j|t)?[diouxXeEfgGcsp%]")
+# Lexer de printf suficiente para as tabelas: largura/precisao podem ser `*`
+# (um argumento int a mais, como em "%.*s"), e o tamanho tem de ficar colado na
+# conversao ("lld" != "d"). `%n` fica fora de proposito: uma traducao nunca pode
+# ganhar uma conversao que escreve em memoria.
+PRINTF_TOKEN = re.compile(
+    rb"%([-+ #0']*)(?:\*|[0-9]+)?(?:\.(?:\*|[0-9]+))?"
+    rb"(hh|ll|[hlzjtL])?([diouxXeEfgGaAcsp%])")
+
+def printf_scan(b):
+    """(ativa, marcadores, escapes %%, invalidos) de uma string de formato.
+
+    Uma linha sem marcador forte e prosa com porcentagem literal ("80% dos"),
+    nao formato. Quando ja existe um marcador forte, `%` seguido de espaco e
+    conversao ("% d") e tratado como erro: em printf aquilo consome argumento;
+    o literal correto seria `%%`.
+    """
+    achados = []
+    invalidos = []
+    escapes = 0
+    i = 0
+    while i < len(b):
+        j = b.find(b"%", i)
+        if j < 0:
+            break
+        if j + 1 < len(b) and b[j + 1] == 0x25:
+            escapes += 1
+            i = j + 2
+            continue
+        m = PRINTF_TOKEN.match(b, j)
+        if not m:
+            invalidos.append(b[j:j + 12])
+            i = j + 1
+            continue
+        token = m.group(0)
+        if m.group(3) == b"%":
+            # O escape literal e somente "%%" pelado. "%5%" ou "%-%" nao
+            # imprimem porcentagem na libc: sao formato indefinido.
+            if token == b"%%":
+                escapes += 1
+            else:
+                invalidos.append(token)
+        else:
+            achados.append((token, b" " in m.group(1)))
+        i = m.end()
+    forte = [token for token, espaco in achados if not espaco]
+    ativa = bool(forte)
+    marcas = [token for token, _espaco in achados] if ativa else []
+    if ativa:
+        invalidos += [token for token, espaco in achados if espaco]
+    return ativa, marcas, escapes, invalidos
+
 def marcadores(b):
-    return [m for m in MARCADOR.findall(b) if m != b"%%"]
+    """Conversoes printf que consomem argumento, na ordem."""
+    return printf_scan(b)[1]
 
 def cmap_ttf(caminho):
     """Codepoints com glifo no cmap (formatos 4 e 12) de um TTF."""
@@ -188,11 +239,23 @@ def conferir():
         if ant is not None and ant >= b:
             erro("idioma_tab.h:%d: fora de ordem (ou duplicada): %r" % (n, pt))
         ant = b
-    # mestra: en com os mesmos marcadores e \n da chave
+    # mestra: en com os mesmos marcadores e \n da chave. A assinatura e a
+    # ordem exata das conversoes que consomem argumento; `%%` entra pela
+    # contagem, nao pela posicao, porque a ortografia do percentual muda de
+    # lingua para lingua ("50%", "%50", "50 %") sem mudar os argumentos.
+    printf_mestra = {}
     for n, pt, en in mestra:
         if not en: erro("idioma_tab.h:%d: ingles vazio" % n)
-        if marcadores(decodificar(pt)) != marcadores(decodificar(en)):
+        info = printf_scan(decodificar(pt))
+        printf_mestra[n] = info
+        if not info[0]:
+            continue
+        ein = printf_scan(decodificar(en))
+        if info[1] != ein[1] or info[2] != ein[2]:
             erro("idioma_tab.h:%d: marcadores do ingles diferem: %r -> %r" % (n, pt, en))
+        if info[3] or ein[3]:
+            erro("idioma_tab.h:%d: percentual printf invalido: %r -> %r (%r/%r)" %
+                 (n, pt, en, info[3], ein[3]))
     for cod in IDIOMAS:
         irma = ler_irma(cod)
         arq = "idioma_%s.h" % cod
@@ -213,9 +276,16 @@ def conferir():
             if not bv.strip():
                 if cod == "ar": erro("%s:%d: traducao arabe vazia" % (arq, m))
                 bv = decodificar(en); val = en
-            # 4. marcadores, na ordem
-            if marcadores(bk) != marcadores(bv):
-                erro("%s:%d: marcadores diferem: %r -> %r" % (arq, m, pt, val))
+            # 4. marcadores, na ordem; %% conta como literal de percentual,
+            # mas pode mudar de lugar conforme a ortografia da lingua.
+            info = printf_mestra.get(n, (0, [], 0, []))
+            if info[0]:
+                vin = printf_scan(bv)
+                if info[1] != vin[1] or info[2] != vin[2]:
+                    erro("%s:%d: marcadores diferem: %r -> %r" % (arq, m, pt, val))
+                if vin[3]:
+                    erro("%s:%d: percentual printf invalido: %r -> %r (%r)" %
+                         (arq, m, pt, val, vin[3]))
             # 8. espacos da borda
             if (len(val) - len(val.lstrip()), len(val) - len(val.rstrip())) != \
                (len(pt) - len(pt.lstrip()), len(pt) - len(pt.rstrip())):
@@ -227,13 +297,13 @@ def conferir():
             # 6. quebras de linha
             if bk.count(b"\n") != bv.count(b"\n"):
                 erro("%s:%d: numero de \\n difere: %r -> %r" % (arq, m, pt, val))
-    # 10. cobertura de fonte: a Inter (3 pesos) e o ultimo recurso; ja/zh cai na CJK.
+    # 10. cobertura de fonte: a Inter (5 pesos) e o ultimo recurso; ja/zh cai na CJK.
     fontes = {f.name: cmap_ttf(f) for f in sorted(FONTES.glob("*.ttf"))}
     inter = [fontes[n] for n in sorted(fontes) if n.startswith("InterDisplay-")]
     cjk = fontes.get(FONTE_CJK)
     arabe = fontes.get(FONTE_ARABE)
     if arabe is None: erro("fonts: falta %s (fonte arabe embarcada)" % FONTE_ARABE)
-    if len(inter) != 3: erro("fonts: esperava os 3 pesos da InterDisplay, achei %d" % len(inter))
+    if len(inter) != 5: erro("fonts: esperava os 5 pesos da InterDisplay, achei %d" % len(inter))
     if cjk is None: erro("fonts: falta %s (fonte CJK embarcada, unica no WASM da Samsung)" % FONTE_CJK)
     for cod in IDIOMAS:
         usados = {}

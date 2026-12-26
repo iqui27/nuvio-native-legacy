@@ -4,42 +4,37 @@
 #undef main
 
 // Compile production UI boundaries, counting every draw and sidebar opening.
-#include "gfx.h"
-static int camada, camadaVisual, okSegurando, escolhendoFilme, lobbyAberto;
-static int origemX, origemY, navigationCount, draws;
-static Uint32 okDesceEm;
-static SDL_Event okEvento;
-static float entrada = 1;
-enum { CAMADA_NADA, CAMADA_SALA, CAMADA_PAINEL, CAMADA_FONTES, CAMADA_REACOES };
-#define SEGURAR_OK_MS 500
-#define T21_SHEET_SCALE .96f
+#include "juntosui_priv.h"
 #define NV_VTELA_W 1920
 #define NV_VTELA_H 1080
-float gfx_opacidade_grupo = 1;
-static int noPlayer(void) { return player_aberto(); }
+static F10UiCtx f10;
+static int draws, relogioIniciado;
+static uint64_t f10RelogioMs;
+static float origemX, origemY;
+static void f10GarantirInit(void) {}
+static void f10SincronizarMetaCtx(void) {}
+static int noPlayer(void) { return juntos_no_player() && player_aberto(); }
+static int travaAbertaSegura(void) { return 0; }
+static int playerOpcoesAbertaSegura(void) { return 0; }
 int stream_folha_aberta(void) { return 0; }
-int player_controles_visiveis(void) { return 0; }
-void player_evento(const SDL_Event *e) { (void)e; }
-static int ehOk(SDL_Keycode k) { return k == SDLK_RETURN || k == SDLK_SPACE; }
-static int uiCanal(const SDL_Event *e, int mais) { (void)mais; return e->key.keysym.sym == SDLK_PAGEUP; }
-static void abrirPainel(void) { camada = CAMADA_PAINEL; }
-static void custoInicio(void) {}
-static void custoFim(void) {}
-static void custoCamada(int n) { (void)n; }
+int central_aberta(void) { return 0; }
+void f10_player_cancelar_pressao_foco(F10UiCtx *ctx) { ctx->okPress.active = 0; }
+void juntosui_cancelar_pressao_foco(void) { f10_player_cancelar_pressao_foco(&f10); }
 float gfx_escala_entrar(void) { draws++; return 1; }
 void gfx_escala_sair(float e) { (void)e; }
 void gfx_transformar(float x, float y, float s, float dx, float dy) { (void)x; (void)y; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
-float anim_suave(float t) { return t; }
-static void desenharBolhas(Uint32 t) { (void)t; draws++; }
-static void desenharSala(void) { draws++; }
-static void desenharContagem(int n) { (void)n; draws++; }
-static int contagemRestante(void) { return 3; }
-static void corpoPainel(GfxRect r, float a, void *u) { (void)r; (void)a; (void)u; }
-void spainel_lateral(float a, const char *t, const char *s, void (*c)(GfxRect, float, void *), void *u) { (void)a; (void)t; (void)s; (void)c; (void)u; draws++; }
-#define ehCanal uiCanal
+void ponteiro_camada(void) { draws++; }
+static void pontSemAcao(int a, int b) { (void)a; (void)b; }
+void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn focar, PonteiroFn ativar, int a, int b) { draws++; }
+void f10_player_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t ms) { draws++; }
+void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t ms) { draws++; }
+void f10_sala_desenhar_t39(F10UiCtx *ctx, uint64_t ms) { draws++; }
+static int hostVidro(void *u) { return 0; }
+static void corTok(GfxRect r, float raio, uint32_t token, float alfa) { draws++; }
+static void f10s_desenhar_superficie(GfxRect r, float raio, int vid, uint32_t tok, float alfa, int sombra) { draws++; }
+static void desenharPedido(void) { draws++; }
 #include "juntos_ui_boundary.h"
-#undef ehCanal
 
 static void remoteTitle(int seq, const char *ep, const char *title) {
   char json[1024];
@@ -139,17 +134,21 @@ static void isolationMatrix(void) {
       }
       case CLOSE: zerar(); break;
       case KEY_OK: case KEY_CHANNEL: case KEY_STALE: case POINTER: {
-        camada = cases[i].path == KEY_STALE ? CAMADA_PAINEL : CAMADA_NADA;
-        okSegurando = 0;
+        memset(&f10, 0, sizeof f10);
+        f10.camada = cases[i].path == KEY_STALE ? F10_CAM_PAINEL : F10_CAM_NADA;
         SDL_Event e = {0};
         e.type = cases[i].path == POINTER ? SDL_MOUSEBUTTONDOWN : SDL_KEYDOWN;
         e.key.keysym.sym = cases[i].path == KEY_CHANNEL ? SDLK_PAGEUP : SDLK_RETURN;
-        ok = !juntosui_evento_sdl(&e) && !okSegurando;
+        ok = !juntosui_evento_sdl(&e) && !f10.okPress.active;
         break;
       }
       case OVERLAY: case COUNTDOWN: case SIDEBAR:
-        camadaVisual = cases[i].path == SIDEBAR ? CAMADA_PAINEL : CAMADA_SALA;
-        lobbyAberto = 0; draws = 0;
+        memset(&f10, 0, sizeof f10);
+        f10.camada = f10.camadaVisual = cases[i].path == SIDEBAR ? F10_CAM_PAINEL : F10_CAM_SALA;
+        f10.surfPainel.active = cases[i].path == SIDEBAR;
+        f10.countdown.active = cases[i].path == COUNTDOWN;
+        f10.surfSala.active = cases[i].path == OVERLAY;
+        draws = 0;
         juntosui_desenhar((Uint32)now);
         ok = draws == 0;
         break;
@@ -168,6 +167,16 @@ static void isolationMatrix(void) {
 static int erroFonte, pedFontes, saindo, pediuSair;
 static int ehCanal(void) { return 0; }
 void player_voltar_a_esperar(void) { erroFonte = 0; prepared = 0; }
+static int juntosDiarioFeito;
+static void legTempZerar(void) {}
+static void directcache_encerrar(void) {}
+static void perdiResetarSessao(void) {}
+static void opcoesFecharAgora(void) {}
+static int central_consumir_retorno_opcoes(void) { return 0; }
+#ifdef NV_TPK
+static void tbburn_sessao_nova(void) {}
+static void queda_conferir(const char *motivo) { (void)motivo; }
+#endif
 #include "player_close.h"
 static void platformBack(void) {
 #include "player_back.h"

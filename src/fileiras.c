@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include "perfisessao.h"
 
 extern unsigned addons_versao(void) NV_PERFIL_OPCIONAL;
@@ -104,6 +105,14 @@ static const char *arquivoDoPerfil(void) {
 }
 static int   ordemLocal;      // 1 = a pessoa MOVEU algo; ver fil_tem_ordem
 static int   carregado;
+// 1 = arquivo lido e NENHUMA fileira tem ordem propria: fil_ordem responde sem a
+// trava. So vira 1 em publicarOrdem, com a trava na mao; ver fil_ordem.
+static atomic_int semOrdem;
+static void publicarOrdem(void) {
+  int sem = carregado;
+  for (int i = 0; i < nLinhas && sem; i++) if (linhas[i].ordem > 0) sem = 0;
+  atomic_store(&semOrdem, sem);
+}
 // LIMPEZA DO #197 JA FEITA NESTE ARQUIVO (linha "migracao 197"). Arquivo que
 // nasce nesta versao ja nasce limpo; so o que veio de antes passa por ela, e
 // uma vez so. Ver fil_migrar_197.
@@ -131,7 +140,9 @@ static struct {
 static struct { char id[FIL_CHAVE], base[NV_ADDON_URL_MAX]; } addonsConta[FIL_ADDONS_MAX];
 static int nAddonsConta = -1, addonsContaCompleta, addonsContaVinculada;
 static unsigned addonsContaVersao;
+static unsigned addonsContaSerie;   // sobe quando o retrato muda; ver fil_assinatura
 static void esquecerAddonsConta(void) {
+  addonsContaSerie++;
   memset(addonsConta, 0, sizeof addonsConta); nAddonsConta = -1; addonsContaCompleta = 0;
   addonsContaVinculada = 0; addonsContaVersao = 0;
 }
@@ -257,8 +268,15 @@ const char *fil_origem_ajuda(int o) {
 // GRUPO DE COLECAO ESCOLHE FORMA desde o menu do cartaz: o web deixa cada pasta
 // ser paisagem, quadrado ou pôster (tileShape), e a TV passou a desenhar as tres.
 // So as fileiras do app ficam de fora.
+// AS DO SENSE ACEITAM FORMA (25/12/2026): sao titulos de catalogo escolhidos pelo gosto, e o
+// verso do card delas oferece "Estilo da fileira". So os rankings ficam de fora: a ordem
+// ali nao e uma posicao.
+static int doSense(const char *c) {
+  return c && (!strncmp(c, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1) ||
+               !strncmp(c, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1));
+}
 static int formaFixa(const char *chave) {
-  return fil_origem_de(chave) == FIL_ORIGEM_APP;
+  return fil_origem_de(chave) == FIL_ORIGEM_APP && !doSense(chave);
 }
 
 // AS FORMAS QUE CADA ORIGEM ACEITA, na ordem em que o menu do cartaz e a tela
@@ -311,6 +329,7 @@ static const FilEstiloLinha LINHAS_CAT[] = {
 static int tipoValido(const char *chave, int t) {
   int o = fil_origem_de(chave);
   if (t == FIL_TIPO_AUTO) return 1;
+  if (doSense(chave)) return t > 0 && t < FIL_TIPO_N && t != FIL_TIPO_RANKING && t != FIL_TIPO_TOP10;
   return (o == FIL_ORIGEM_CATALOGO || o == FIL_ORIGEM_COLECAO || o == FIL_ORIGEM_SERVIDOR) && t > 0 && t < FIL_TIPO_N;
 }
 
@@ -414,6 +433,7 @@ static void carregar(void) {
   char buf[900];
   DadosLerEstado estado;
   carregado = 0;
+  atomic_store(&semOrdem, 0);
   donoAuto[0] = 0;
   migrado197 = 0;
   // ZERA A FONTE DO DESTAQUE ANTES DE LER, e nao so ao achar a linha.
@@ -545,7 +565,7 @@ static void carregar(void) {
 }
 
 static int garantir(void) {
-  if (!carregado) carregar();
+  if (!carregado) { carregar(); publicarOrdem(); }
   return carregado;
 }
 
@@ -883,6 +903,7 @@ static void restaurarEstado(const FilSnapshot *antes) {
   memcpy(heroFonte, antes->heroFonte, sizeof heroFonte);
   memcpy(donoAuto, antes->donoAuto, sizeof donoAuto);
   memcpy(linhas, antes->linhas, (size_t)nLinhas * sizeof *linhas);
+  publicarOrdem();
 }
 
 static int fileiraDeKit(const char *chave) {
@@ -944,6 +965,7 @@ static int recarregarMesclando(const FilSnapshot *antes, int preservarKit) {
       nova->semDecl = antiga->semDecl;
     } else if (!antiga->gravada && nLinhas < FIL_MAX) linhas[nLinhas++] = *antiga;
   }
+  publicarOrdem();
   return 1;
 }
 
@@ -1057,6 +1079,38 @@ int fil_perfil_trancado(int p) {
 }
 
 static int temEscolha(const Linha *l);
+
+// Procura por hash para quem consulta a tabela inteira com a trava na mao. As
+// chaves de um addon dividem um prefixo longo, e achar() por item (fileiras x
+// fileiras de strcmp) era o topo das amostras da entrada da Home na TCL.
+static uint32_t somarChave(const char *s) {
+  uint32_t h = 2166136261u;
+  while (*s) h = (h ^ (unsigned char)*s++) * 16777619u;
+  return h;
+}
+void fil_indice_montar(FilIndice *x, const char *base, size_t passo, int n) {
+  memset(x->cab, 0xff, sizeof x->cab);
+  // Do fim para o comeco: a primeira da corrente e a de menor posicao, a mesma
+  // que a varredura linear encontraria.
+  for (int i = n - 1; i >= 0; i--) {
+    uint32_t h = somarChave(base + (size_t)i * passo) % FIL_IDX_BALDES;
+    x->prox[i] = x->cab[h];
+    x->cab[h] = (uint16_t)i;
+  }
+}
+int fil_indice_achar(const FilIndice *x, const char *base, size_t passo,
+                     const char *chave, int ant) {
+  unsigned i = ant < 0 ? x->cab[somarChave(chave) % FIL_IDX_BALDES] : x->prox[ant];
+  while (i != 0xffff && strcmp(base + (size_t)i * passo, chave)) i = x->prox[i];
+  return i == 0xffff ? -1 : (int)i;
+}
+static void indexarLinhas(FilIndice *x) {
+  fil_indice_montar(x, linhas[0].chave, sizeof *linhas, nLinhas);
+}
+static int proximaIdx(const FilIndice *x, const char *chave, int ant) {
+  return fil_indice_achar(x, linhas[0].chave, sizeof *linhas, chave, ant);
+}
+static int acharIdx(const FilIndice *x, const char *chave) { return proximaIdx(x, chave, -1); }
 
 static int renomearUmaChave(const char *antes, const char *depois) {
   if (!strcmp(antes, depois) || strlen(depois) >= FIL_CHAVE) return 0;
@@ -1215,10 +1269,15 @@ int fil_renomear_chaves(const char *const *antes, const char *const *depois, int
 //      tambem as escolhas das suas fileiras (#365/#504), mesmo ja vistas.
 // A chave de catalogo comeca por <id do manifesto>_ ou, sem id, <base>_.
 static int doAddon(const char *chave, const char *id, const char *base) {
-  char instance[32];
-  nv_addon_chave(base, instance, sizeof instance);
-  size_t len = strlen(instance);
-  if (len && !strncmp(chave, instance, len) && chave[len] == '_') return 1;
+  // So a chave de instancia comeca por "~nv" (addonurl.h). Normalizar e somar a URL
+  // inteira para cada par fileira x addon, com a trava na mao, custava 1,2 ms por
+  // volta da descoberta na bancada (458 fileiras x 12 addons); agora 0,1.
+  if (!strncmp(chave, "~nv", 3)) {
+    char instance[32];
+    nv_addon_chave(base, instance, sizeof instance);
+    size_t len = strlen(instance);
+    if (len && !strncmp(chave, instance, len) && chave[len] == '_') return 1;
+  }
   size_t li = id ? strlen(id) : 0, lb = base ? strlen(base) : 0;
   if (li && !strncmp(chave, id, li) && chave[li] == '_') return 1;
   if (lb && !strncmp(chave, base, lb) && chave[lb] == '_') return 1;
@@ -1270,15 +1329,33 @@ static int temEscolha(const Linha *l) {
 // #327: o catalogo que a pessoa ADICIONOU a Home nesta TV (visPessoal, ligado)
 // nao e engolido por colecao: a escolha local vence a regra automatica, do mesmo
 // jeito que ela ja vence a ordem da conta.
+static int adicionadaNaTv(const Linha *l) { return l->visPessoal && !l->oculta; }
 int fil_adicionada_na_tv(const char *chave) {
   int i, r = 0;
   if (!chave || !chave[0]) return 0;
   pthread_mutex_lock(&trava);
   garantir();
   i = achar(chave);
-  if (i >= 0) r = linhas[i].visPessoal && !linhas[i].oculta;
+  if (i >= 0) r = adicionadaNaTv(&linhas[i]);
   pthread_mutex_unlock(&trava);
   return r;
+}
+
+void fil_adicionadas_na_tv(const char *const *chaves, int n, char *saida) {
+  int algum = 0;
+  memset(saida, 0, (size_t)n);
+  pthread_mutex_lock(&trava);
+  garantir();
+  for (int i = 0; i < nLinhas && !algum; i++) algum = adicionadaNaTv(&linhas[i]);
+  if (algum) {
+    FilIndice x;
+    indexarLinhas(&x);
+    for (int k = 0; k < n; k++) {
+      int i = acharIdx(&x, chaves[k]);
+      if (i >= 0) saida[k] = (char)adicionadaNaTv(&linhas[i]);
+    }
+  }
+  pthread_mutex_unlock(&trava);
 }
 
 // ESCOLHA EXPLICITA DA PESSOA (#204), a unica que protege do despejo uma linha
@@ -1326,17 +1403,20 @@ static void logarOrfas(void) {   // com a trava
 // (mesmas travas da poda). Devolve quantas linhas sairam.
 int fil_marcar_declaradas(const char *const *chaves, int n, int perfilDaLista) {
   int i, k, lixo = 0, fora = 0, w = 0;
+  char achou[FIL_MAX] = {0};
+  FilIndice x;
   if (n <= 0 || !chaves) return 0;
   pthread_mutex_lock(&trava);
   if (!garantir()) { pthread_mutex_unlock(&trava); return 0; }
   if (perfilDaLista <= 0 || perfilDaLista != perfil) { pthread_mutex_unlock(&trava); return 0; }
-  for (i = 0; i < nLinhas; i++) {
-    int achou = 0;
-    if (fil_origem_de(linhas[i].chave) != FIL_ORIGEM_CATALOGO) { linhas[i].semDecl = 0; continue; }
-    for (k = 0; k < n && !achou; k++)
-      if (chaves[k] && !strcmp(chaves[k], linhas[i].chave)) achou = 1;
-    linhas[i].semDecl = !achou;
-  }
+  // Era fileiras x declarados de strcmp (um addon sozinho declara 605) com a trava
+  // na mao: 1,4 ms na bancada, e quem desenha espera por ela. Agora 0,13.
+  indexarLinhas(&x);
+  for (k = 0; k < n; k++)
+    if (chaves[k])
+      for (i = acharIdx(&x, chaves[k]); i >= 0; i = proximaIdx(&x, chaves[k], i)) achou[i] = 1;
+  for (i = 0; i < nLinhas; i++)
+    linhas[i].semDecl = fil_origem_de(linhas[i].chave) == FIL_ORIGEM_CATALOGO && !achou[i];
   for (i = 0; i < nLinhas; i++) if (orfaDespejavel(&linhas[i])) lixo++;
   if (lixo > FIL_MAX / 4) {
     for (i = 0; i < nLinhas; i++) {
@@ -1384,6 +1464,7 @@ static int podarCatalogos(const char *const *ids, const char *const *bases, int 
     snprintf(addonsConta[i].base, sizeof addonsConta[i].base, "%s", base);
   }
   for (i = n; i < FIL_ADDONS_MAX; i++) memset(&addonsConta[i], 0, sizeof addonsConta[i]);
+  if (mudouLista || addonsContaVersao != versao || addonsContaVinculada != vinculada) addonsContaSerie++;
   nAddonsConta = n; addonsContaCompleta = completa;
   addonsContaVersao = versao; addonsContaVinculada = vinculada;
   for (i = 0; i < nLinhas; i++) {
@@ -1560,6 +1641,7 @@ void fil_definir_perfil(int p) {
     nLinhas = 0; ordemLocal = 0; limite = FIL_LIMITE_PADRAO; limiteOrigem = 0;
     memset(linhas, 0, sizeof linhas);
     carregado = 0;
+    atomic_store(&semOrdem, 0);
     migrado197 = 0;
     revisao++;
   }
@@ -1833,13 +1915,22 @@ void fil_colecao_catalogo_removido(const char *chave) {
   pthread_mutex_unlock(&trava);
 }
 
-void fil_colecao_catalogo_restaurado(const char *chave) {
+void fil_colecao_catalogos_restaurados(const char *const *chaves, int n) {
+  int algum = 0;
   pthread_mutex_lock(&trava);
   garantir();
-  int i = achar(chave);
-  if (i >= 0 && linhas[i].oculta == OC_COLECAO) {
-    linhas[i].oculta = 0;
-    registroSujo = 1;
+  // Quase sempre nao ha nada a devolver: uma varredura de inteiros responde.
+  for (int i = 0; i < nLinhas && !algum; i++) algum = linhas[i].oculta == OC_COLECAO;
+  if (algum) {
+    FilIndice x;
+    indexarLinhas(&x);
+    for (int k = 0; k < n; k++) {
+      int i = acharIdx(&x, chaves[k]);
+      if (i >= 0 && linhas[i].oculta == OC_COLECAO) {
+        linhas[i].oculta = 0;
+        registroSujo = 1;
+      }
+    }
   }
   pthread_mutex_unlock(&trava);
 }
@@ -1930,19 +2021,26 @@ int fil_copiar_chaves(char (*saida)[FIL_CHAVE], int max) {
 void fil_conta_reconciliar(const char *const *chaves, const int *ocultas,
                            const int *emColecao, int n) {
   static Linha novo[FIL_MAX];
-  int slots[FIL_MAX], m = 0, k = 0;
+  int slots[FIL_MAX], dela[FIL_MAX], m = 0, k = 0;
   char usados[FIL_MAX] = {0};
+  FilIndice x;
   if (n < 0 || n > FIL_MAX || (n && !chaves)) return;
   pthread_mutex_lock(&trava);
   if (!garantir()) { pthread_mutex_unlock(&trava); return; }
+  indexarLinhas(&x);
+  // dela[i] = a primeira posicao de `chaves` igual a fileira i (de tras para a
+  // frente, a menor fica por ultimo).
+  for (int i = 0; i < nLinhas; i++) dela[i] = -1;
+  for (int j = n - 1; j >= 0; j--)
+    if (chaves[j])
+      for (int i = acharIdx(&x, chaves[j]); i >= 0; i = proximaIdx(&x, chaves[j], i)) dela[i] = j;
   for (int i = 0; i < nLinhas; i++) {
-    int o = 0, c = 0;
-    for (int j = 0; j < n; j++)
-      if (chaves[j] && !strcmp(chaves[j], linhas[i].chave)) {
-        o = ocultas && ocultas[j] && !(linhas[i].visPessoal && !linhas[i].oculta &&
-                                       linhas[i].addVenceConta);
-        c = emColecao && emColecao[j]; break;
-      }
+    int o = 0, c = 0, j = dela[i];
+    if (j >= 0) {
+      o = ocultas && ocultas[j] && !(linhas[i].visPessoal && !linhas[i].oculta &&
+                                     linhas[i].addVenceConta);
+      c = emColecao && emColecao[j];
+    }
     if (linhas[i].ocultaConta != o) { linhas[i].ocultaConta = o; revisao++; }
     if (linhas[i].emColecao != c) { linhas[i].emColecao = c; revisao++; }
     if (fil_origem_de(linhas[i].chave) != FIL_ORIGEM_APP) slots[m++] = i;
@@ -1950,7 +2048,7 @@ void fil_conta_reconciliar(const char *const *chaves, const int *ocultas,
   if (!ordemLocal && m) {
     memcpy(novo, linhas, sizeof(Linha) * (size_t)nLinhas);
     for (int j = 0; j < n; j++) {
-      int i = chaves[j] ? achar(chaves[j]) : -1;
+      int i = chaves[j] ? acharIdx(&x, chaves[j]) : -1;
       if (i >= 0 && !usados[i] && fil_origem_de(linhas[i].chave) != FIL_ORIGEM_APP) {
         usados[i] = 1; novo[slots[k++]] = linhas[i];
       }
@@ -1965,6 +2063,46 @@ void fil_conta_reconciliar(const char *const *chaves, const int *ocultas,
   }
   pthread_mutex_unlock(&trava);
   fil_gravar_registro();
+}
+
+// A HOME CHAMA colfileiras_sincronizar A CADA MUDANCA DE REVISAO, e na entrada sao
+// pelo menos quatro. As revisoes nao servem de chave: varias mudancas daqui nao as
+// sobem (fil_registrar, fil_espelhar_ordem), e outras sobem sem mudar nada do que
+// a reconciliacao le. Entao a chave e o proprio conteudo: chave, titulo, as marcas
+// de visibilidade e a ordem do vetor. FORA DELA, de proposito: contagem, addon,
+// naHome, semAddon e semDecl, que ela nao le — a nao ser com a tabela cheia, que
+// e quando registrar() olha tudo para escolher quem despejar.
+static uint64_t somarPalavras(uint64_t h, const void *p, size_t tam) {
+  const unsigned char *b = p;
+  for (; tam >= 4; b += 4, tam -= 4) {
+    uint32_t w;
+    memcpy(&w, b, 4);
+    h = (h ^ w) * UINT64_C(1099511628211);
+    h ^= h >> 29;
+  }
+  return h;
+}
+uint64_t fil_assinatura(void) {
+  uint64_t h = UINT64_C(14695981039346656037);
+  pthread_mutex_lock(&trava);
+  if (!garantir()) { pthread_mutex_unlock(&trava); return 0; }
+  int cheia = nLinhas >= FIL_MAX;
+  for (int i = 0; i < nLinhas; i++) {
+    const Linha *l = &linhas[i];
+    if (cheia) { h = somarPalavras(h, l, sizeof *l); continue; }
+    int marcas[] = { l->oculta, l->fila, l->vista, l->ocultaConta, l->emColecao,
+                     l->visPessoal, l->addVenceConta };
+    h = somarPalavras(h, l->chave, sizeof l->chave);
+    h = somarPalavras(h, l->titulo, sizeof l->titulo);
+    h = somarPalavras(h, marcas, sizeof marcas);
+  }
+  int resto[] = { nLinhas, limite, ordemLocal, perfil, registroSujo, (int)orfasLiberadas,
+                  autoridadeAtual(), (int)addonsContaSerie, (int)perfilGeracao };
+  h = somarPalavras(h, resto, sizeof resto);
+  h = somarPalavras(h, heroFonte, sizeof heroFonte);
+  h = somarPalavras(h, donoAuto, sizeof donoAuto);
+  pthread_mutex_unlock(&trava);
+  return h ? h : 1;
 }
 
 int fil_n(void) { int v; pthread_mutex_lock(&trava); garantir(); v = nLinhas; pthread_mutex_unlock(&trava); return v; }
@@ -2028,7 +2166,9 @@ void fil_alternar(int i) {
 void fil_ciclar_tipo(int i) {
   pthread_mutex_lock(&trava);
   if (i >= 0 && i < nLinhas && !formaFixa(linhas[i].chave)) {
-    linhas[i].tipo = (linhas[i].tipo + 1) % FIL_TIPO_N;
+    int t = linhas[i].tipo;
+    do t = (t + 1) % FIL_TIPO_N; while (t != FIL_TIPO_AUTO && t != linhas[i].tipo && !tipoValido(linhas[i].chave, t));
+    linhas[i].tipo = t;
     gravar();
   }
   pthread_mutex_unlock(&trava);
@@ -2036,8 +2176,13 @@ void fil_ciclar_tipo(int i) {
 
 int fil_estilo_linhas(const char *chave, FilEstiloLinha *l, int max) {
   int o = fil_origem_de(chave), n = 0, k;
-  if (o == FIL_ORIGEM_CATALOGO || o == FIL_ORIGEM_COLECAO)
-    for (k = 0; k < N_LINHAS_CAT && n < max; k++, n++) if (l) l[n] = LINHAS_CAT[k];
+  const int sense = doSense(chave);
+  if (o == FIL_ORIGEM_CATALOGO || o == FIL_ORIGEM_COLECAO || sense)
+    for (k = 0; k < N_LINHAS_CAT && n < max; k++) {
+      if (sense && !tipoValido(chave, LINHAS_CAT[k].tipos[0])) continue;
+      if (l) l[n] = LINHAS_CAT[k];
+      n++;
+    }
   return n;
 }
 
@@ -2145,6 +2290,10 @@ const char *fil_ordem_rotulo(int o) {
 int fil_ordem(const char *chave) {
   int i, v = FIL_ORD_LISTA;
   if (!chave || !chave[0]) return v;
+  // A montagem da Home pergunta uma vez por colecao, e a descoberta segura a trava
+  // enquanto registra, poda e grava o arquivo: na TCL o fio de desenho dormiu ~8 ms
+  // nesta linha. Sem nenhuma ordem escolhida a resposta e sempre a mesma.
+  if (atomic_load(&semOrdem)) return v;
   pthread_mutex_lock(&trava);
   garantir();
   i = achar(chave);
@@ -2165,7 +2314,7 @@ int fil_definir_ordem(const char *chave, int o) {
   if (i >= 0) {
     ok = 1;
     // Mesma ordem: nao reescreve o arquivo nem remonta a home por nada.
-    if (linhas[i].ordem != o) { linhas[i].ordem = o; gravar(); }
+    if (linhas[i].ordem != o) { linhas[i].ordem = o; publicarOrdem(); gravar(); }
   }
   pthread_mutex_unlock(&trava);
   return ok;
@@ -2409,6 +2558,41 @@ void fil_espelhar_ordem(const char *const *chaves,
   pthread_mutex_unlock(&trava);
 }
 
+int fil_mover_apos(const char *chave, const char *depois) {
+  int de = -1, para = 0, mudou = 0;
+  pthread_mutex_lock(&trava);
+  for (int i = 0; i < nLinhas; i++) if (!strcmp(linhas[i].chave, chave)) { de = i; break; }
+  if (de >= 0) {
+    Linha *t = malloc(sizeof *t);
+    if (t) {
+      *t = linhas[de];
+      memmove(&linhas[de], &linhas[de + 1], (size_t)(nLinhas - de - 1) * sizeof linhas[0]);
+      for (int i = 0; depois && i < nLinhas - 1; i++) if (!strcmp(linhas[i].chave, depois)) { para = i + 1; break; }
+      memmove(&linhas[para + 1], &linhas[para], (size_t)(nLinhas - 1 - para) * sizeof linhas[0]);
+      linhas[para] = *t; free(t);
+      if (para != de) { ordemLocal = 1; gravar(); mudou = 1; }
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  return mudou;
+}
+int fil_repor_ordem(const char (*chaves)[FIL_CHAVE], int n, int local) {
+  int p = 0, mudou = 0;
+  Linha *t = malloc(sizeof *t);
+  if (!t) return 0;
+  pthread_mutex_lock(&trava);
+  for (int k = 0; k < n; k++) {
+    int i = p;
+    while (i < nLinhas && strcmp(linhas[i].chave, chaves[k])) i++;
+    if (i >= nLinhas) continue;
+    if (i != p) { *t = linhas[i]; memmove(&linhas[p + 1], &linhas[p], (size_t)(i - p) * sizeof linhas[0]); linhas[p] = *t; mudou = 1; }
+    p++;
+  }
+  if (mudou || ordemLocal != local) { ordemLocal = local; gravar(); mudou = 1; }
+  pthread_mutex_unlock(&trava);
+  free(t);
+  return mudou;
+}
 int fil_mover(int i, int direcao) {
   int j, ret = i;
   pthread_mutex_lock(&trava);
@@ -2643,7 +2827,7 @@ void fil_recarregar(void) {
   nLinhas = 0; ordemLocal = 0; limiteOrigem = 0;
   memset(linhas, 0, sizeof linhas);
   registroSujo = 0;
-  carregar(); revisao++;
+  carregar(); publicarOrdem(); revisao++;
   pthread_mutex_unlock(&trava);
 }
 
@@ -2659,6 +2843,7 @@ void fil_esquecer(void) {
   carregado = 1;   // nao reler o arquivo de quem saiu
   migrado197 = 1;  // lista vazia: nada a limpar
   memset(linhas, 0, sizeof linhas);
+  publicarOrdem();
   gravar();
   registroSujo = 0;  // just written; nothing pending for a later switch to flush
   pthread_mutex_unlock(&trava);
@@ -2668,7 +2853,7 @@ void fil_esquecer(void) {
 // Costura de teste: esquecer() NAO pode reler o arquivo (apagou o de quem
 // saiu), mas o teste da tabela cheia precisa de linhas "mortas" de verdade —
 // carregadas do disco, com vista=0, que e o que o resgate procura.
-void fil_teste_recarregar(void) { carregado = 0; }
+void fil_teste_recarregar(void) { carregado = 0; atomic_store(&semOrdem, 0); }
 // Zera a marca de "vista nesta sessao" de UMA linha. O despejo da tabela cheia
 // so pode tirar quem nao foi vista, e num teste todas acabam de ser
 // registradas — sem esta costura nao da para exercitar o caminho que o defeito

@@ -90,8 +90,8 @@ static int opnAspectoTecla(const SDL_Event *e) {
 }
 static void opnExecutar(int id) {
   if (id == OP_PROPORCAO) { aspIlha(1); return; }
-  if (id == OPN_SEM) { modal21_p5_fechar(&opcoes.p5); juntos_ao_alternar(0); return; }
-  if (id == OPN_CHAMAR || id == OPN_REAGIR) { modal21_p5_fechar(&opcoes.p5); if (id == OPN_CHAMAR) juntosui_abrir_convidar_player(); else juntosui_abrir_reacoes(); return; }
+  if (id == OPN_SEM) { modal21_p5_fechar(&opcoes.p5); (void)juntos_comecar_sem_esperar(); return; }
+  if (id == OPN_CHAMAR || id == OPN_REAGIR) { modal21_p5_fechar(&opcoes.p5); if (id == OPN_CHAMAR) juntosui_abrir_convidar_player(); else (void)juntosui_abrir_regua_player(); return; }
   if (id >= OPN_CENA) { MarcaCena m = opn.cena[id - OPN_CENA]; modal21_p5_fechar(&opcoes.p5); cenasPular(&m); return; }
   opcoesExecutarItem(id);
 }

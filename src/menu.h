@@ -9,8 +9,8 @@
 //     devolve o foco ao conteudo, e quem decide sair continua sendo a home.
 //
 // O ciclo no aparelho: o foco esta na primeira coluna de uma fileira, o usuario
-// aperta ESQUERDA, a barra desliza da borda e ganha o foco. DIREITA ou OK
-// escolhe o destino e devolve o foco ao conteudo.
+// aperta ESQUERDA, a barra desliza da borda e ganha o foco. DIREITA devolve
+// o foco ao conteudo sem escolher; OK confirma o destino destacado (#750).
 #ifndef NV_MENU_H
 #define NV_MENU_H
 #include <SDL2/SDL.h>
@@ -60,6 +60,9 @@ int menu_desktop_foco(void);
 #endif
 // Shared active-profile avatar, in the caller's coordinate layer.
 void menu_avatar(float x, float y, float size, float alpha);
+// Cápsula do Perfil e Diário. Sem foto, preserva o degradê do seletor.
+void menu_avatar_perfil(float x, float y, float size, float alpha);
+void menu_avatar_d21(float x, float y, float size, float alpha);
 
 // Desliza a barra para dentro E entrega o foco a ela. Chamar com o menu ja
 // aberto nao faz nada, entao e seguro ligar direto no ESQUERDA da home.

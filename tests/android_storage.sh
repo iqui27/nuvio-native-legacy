@@ -8,6 +8,9 @@ cc -O1 -g -Wall -Wextra -DNV_ANDROID -Isrc -I/opt/homebrew/include -I/opt/homebr
   -Wno-deprecated-declarations -Wno-macro-redefined src/p2pmotor.c src/p2pmotor_motor.c \
   src/p2p.c src/js.c tests/p2pmotor_teto.c -pthread -o "$work/p2p"
 rc=0
+cc -std=c11 -Wall -Wextra -Werror tests/android_cache_async.c -pthread -o "$work/async"
+mkdir "$work/isolated"
+"$work/async" "$work/isolated" || rc=1
 python3 tests/android_apk_cleanup.py || rc=1
 for regression in durable apk; do
   mkdir "$work/$regression"

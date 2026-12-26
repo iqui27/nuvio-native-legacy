@@ -2,7 +2,7 @@
 export TMPDIR="${TMPDIR:-/tmp}"
 TMPDIR="${TMPDIR%/}"
 # Matriz YCbCr do script e fonte entregue depois nas legendas ASS
-# (src/assrender.c, caminho novo do .tpk). Ver tests/ass_matriz.c. Precisa do
+# (src/assrender.c src/fontefamilias.c, caminho novo do .tpk). Ver tests/ass_matriz.c. Precisa do
 # libass (pkg-config); sem ele, pula.
 set -eu
 cd "$(dirname "$0")/.."

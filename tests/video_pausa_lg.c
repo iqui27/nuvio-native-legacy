@@ -37,14 +37,27 @@ static double seekPosition;
 
 static Filtro screensaverCallback;
 static void *screensaverCtx;
-static NvHCtx *appAssinatura;
-static int assinaturasApp;
+typedef struct TstHCtx {
+  int (*cb)(void *sh, void *msg, struct TstHCtx *ctx);
+  void *u;
+  void *reservado;
+  int multiple;
+  int pub;
+  unsigned long token;
+} TstHCtx;
+static TstHCtx *appAssinatura;
+static int assinaturasApp, cancelamentosApp;
 
-static int fakeAppCall(const char *uri, const char *carga, NvHCtx *ctx) {
+static int fakeAppCall(const char *uri, const char *carga, TstHCtx *ctx) {
   assert(strstr(uri, "registerScreenSaverRequest") && strstr(carga, "\"subscribe\":true"));
   assert(ctx->pub == 1 && ctx->multiple == 1);
   assinaturasApp++;
   appAssinatura = ctx;
+  return 0;
+}
+static int fakeAppUnreg(TstHCtx *ctx) {
+  assert(ctx == appAssinatura);
+  cancelamentosApp++;
   return 0;
 }
 
@@ -86,8 +99,7 @@ static void testarFallbackAssinaturaApp(int falhasAnteriores) {
   __atomic_store_n(&encerrando, 0, __ATOMIC_RELEASE);
   bus = (LSHandle *)(uintptr_t)1;
   ligado = 1;
-  hCall = fakeAppCall;
-  hMsg = fakeAppPayload;
+  nv_lunaapp_testar((void *)fakeAppCall, (void *)fakeAppPayload, (void *)fakeAppUnreg);
   for (int tentativa = 0; tentativa < falhasAnteriores; tentativa++)
     lsreg_falhou(&protetorReg, LSR_EAGAIN, SDL_GetTicks());
   protetorReg.proximaMs = SDL_GetTicks() - 1;
@@ -103,19 +115,40 @@ static void testarFallbackAssinaturaApp(int falhasAnteriores) {
   assert(assinaturasApp == antesApp + 1 && assinaturas == antesLS2);
 
   protetorReg.proximaMs = SDL_GetTicks() - 1;
+  int cancelamentosAntesFallback = cancelamentosApp;
   video_bombear();
+  assert(cancelamentosApp > cancelamentosAntesFallback);   // a tentativa recusada nao fica no servico
   assert(assinaturasApp == antesApp + 1 && assinaturas == antesLS2 + 1);
   assert(protetorPendente && !protetorLigado);
   screensaverCallback(NULL,
       (LSMessage *)"{\"returnValue\":true,\"subscribed\":true}", screensaverCtx);
   assert(!protetorPendente && protetorLigado && protetorReg.falhas == 0);
 
-  free(appAssinatura->u);
-  free(appAssinatura);
-  appAssinatura = NULL;
   assert(pthread_create(&fio, NULL, fakeLoop, NULL) == 0);
   video_encerrar();
-  hCall = NULL;
+  nv_lunaapp_testar(NULL, NULL, NULL);
+}
+
+static void testarCancelamentoAssinaturaApp(void) {
+  pthread_t callback;
+
+  __atomic_store_n(&encerrando, 0, __ATOMIC_RELEASE);
+  bus = (LSHandle *)(uintptr_t)1;
+  ligado = 1;
+  nv_lunaapp_testar((void *)fakeAppCall, (void *)fakeAppPayload, (void *)fakeAppUnreg);
+  protetorReg.proximaMs = SDL_GetTicks() - 1;
+  video_bombear();
+  assert(appAssinatura && protetorPendente);
+  assert(pthread_create(&callback, NULL, fakeAppReply,
+                        "{\"returnValue\":true,\"subscribed\":true}") == 0);
+  assert(pthread_join(callback, NULL) == 0);
+  assert(protetorLigado && !protetorPendente);
+
+  int antes = cancelamentosApp;
+  assert(pthread_create(&fio, NULL, fakeLoop, NULL) == 0);
+  video_encerrar();
+  assert(cancelamentosApp == antes + 1);   // o unregister acontece no teardown
+  nv_lunaapp_testar(NULL, NULL, NULL);
 }
 
 static int windowCalls;
@@ -215,8 +248,7 @@ int main(void) {
   }
 
   // Registro no caminho real de um load valido, nunca no caminho de erro LS2.
-  helperPronto();
-  hCall = NULL;
+  nv_lunaapp_testar(NULL, NULL, NULL);
   aceita = 1; sessao = 17; bus = (LSHandle *)(uintptr_t)1;
   midia[0] = 0; tocando = pausaPedida = terminou = falhou = 0;
   aoCarregar(NULL, (LSMessage *)"{\"mediaId\":\"fixture-load\"}",
@@ -308,9 +340,9 @@ int main(void) {
   assert(respostas == antes);
   puts("video_screensaver_lg: load, assinatura, timestamp, pausas, fim, erro e ciclo ok");
 
-  assert(appResposta(NULL, NULL, NULL) == 1);
   testarFallbackAssinaturaApp(0);
   testarFallbackAssinaturaApp(4);
+  testarCancelamentoAssinaturaApp();
   puts("video_screensaver_lg: recusa assíncrona do app -> fallback LS2 no pump");
 
   // A reload seek refused by firmware must retry the reload position, even

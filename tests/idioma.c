@@ -14,6 +14,7 @@
 #include "idioma.h"
 #include "idiomacod.h"
 #include "comentordem.h"
+#include "fluxo09_c5_idioma_casos.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -55,12 +56,17 @@ static void marcadores(const char *s, char *out, size_t cap) {
     if (*s != '%' || (s > inicio && s[-1] >= '0' && s[-1] <= '9')) { s++; continue; }
     if (s[1] == '%') { s += 2; continue; }
     // flags, largura, precisao e tamanho; so conta se terminar numa conversao
-    // (um "50%" solto no fim de "Escuro 50%" nao e marcador).
+    // (um "50%" solto no fim de "Escuro 50%" nao e marcador). Largura e
+    // precisao podem ser `*` — "%.*s" consome um int a mais antes do char *.
     p = s + 1;
-    while (*p && strchr("-+ #0", *p)) p++;
-    while (*p >= '0' && *p <= '9') p++;
-    if (*p == '.') { p++; while (*p >= '0' && *p <= '9') p++; }
-    while (*p && strchr("hlzjt", *p)) p++;
+    while (*p && strchr("-+ #0'", *p)) p++;
+    if (*p == '*') p++; else while (*p >= '0' && *p <= '9') p++;
+    if (*p == '.') {
+      p++;
+      if (*p == '*') p++; else while (*p >= '0' && *p <= '9') p++;
+    }
+    if ((p[0] == 'h' && p[1] == 'h') || (p[0] == 'l' && p[1] == 'l')) p += 2;
+    else if (*p && strchr("hlzjtL", *p)) p++;
     if (*p && strchr("diouxXeEfgGcsp", *p) && o + (size_t)(p - s) + 3 < cap) {
       memcpy(out + o, s, (size_t)(p - s) + 1); o += (size_t)(p - s) + 1; out[o++] = ';';
       s = p + 1;
@@ -74,18 +80,32 @@ static void varredura(void) {
   size_t i, k, n = sizeof CHAVES / sizeof *CHAVES;
   // Todos menos o portugues (que devolve a propria chave): o ingles e os 28 de tabela.
   for (k = 1; k < IDIOMA_N; k++) {
+    size_t aliases = 0;
     lg = (int)k;
     for (i = 0; i < n; i++) {
       const char *r = i18n(CHAVES[i].pt);
       char mk[128], mr[128];
       if (!r) { printf("FALHOU: idioma %d sem traducao de \"%s\"\n", lg, CHAVES[i].pt); falhas++; continue; }
       if (!*r) r = CHAVES[i].en;   // untranslated table rows use English
-      if (lg == IDIOMA_EN && strcmp(r, CHAVES[i].en) != 0) {
-        printf("FALHOU: en de \"%s\" -> \"%s\"\n", CHAVES[i].pt, r); falhas++; }
+      const char *esperado = lg == IDIOMA_EN ? CHAVES[i].en : NULL;
+      if (strstr(CHAVES[i].pt, "Farol")) {
+        for (size_t j = 0; j < sizeof casos / sizeof *casos; j++) {
+          if (strcmp(CHAVES[i].pt, casos[j].legado)) continue;
+          aliases++;
+          esperado = i18n(casos[j].pt);
+          break;
+        }
+      }
+      if (esperado && strcmp(r, esperado) != 0) {
+        printf("FALHOU: idioma %d de \"%s\" -> \"%s\"\n", lg, CHAVES[i].pt, r); falhas++; }
       marcadores(CHAVES[i].pt, mk, sizeof mk); marcadores(r, mr, sizeof mr);
       if (strcmp(mk, mr) != 0 || quebras(CHAVES[i].pt) != quebras(r)) {
         printf("FALHOU: marcadores/quebras de \"%s\" no idioma %d: \"%s\"\n", CHAVES[i].pt, lg, r); falhas++; }
       if (falhas > 30) return;
+    }
+    if (aliases != 22) {
+      printf("FALHOU: %zu aliases no idioma %d\n", aliases, lg);
+      falhas++;
     }
   }
 }
@@ -131,6 +151,12 @@ int main(void) {
   // Sem chave: devolve o proprio texto. E o caso de todo titulo de filme.
   confere("Blade Runner 2049", "Blade Runner 2049");
   confere("", "");
+  // Titulo que tambem e chave (as previas dos Ajustes): a busca passa o nome do
+  // catalogo por aqui, e trocar "Batman" por "The Batman" era trocar de filme.
+  { static const char *const OBRA[] = { "Batman", "Blade Runner 2049", "Fallout" };
+    for (lg = 0; lg < IDIOMA_N; lg++)
+      for (size_t i = 0; i < sizeof OBRA / sizeof *OBRA; i++) confere(OBRA[i], OBRA[i]);
+    lg = IDIOMA_EN; }
 
   // Em portugues NADA e traduzido, nem o que esta na tabela.
   lg = IDIOMA_PT;
@@ -384,7 +410,7 @@ int main(void) {
   // Codigo ISO do idioma da interface (compara com o `language` do Trakt).
   { static const char *ISO[] = { "pt", "en", "ro", "uk", "ru", "fr", "de", "es",
       "it", "nl", "pl", "tr", "pt", "sv", "da", "no", "cs", "sk", "sl", "hu", "lt",
-      "bs", "sr", "bg", "el", "id", "vi", "ja", "zh", "zh", "ar" };
+      "bs", "sr", "bg", "el", "id", "vi", "ja", "zh", "zh", "ar", "ca" };
     _Static_assert(sizeof ISO / sizeof *ISO == IDIOMA_N, "um ISO por IDIOMA_*");
     int i;
     for (i = 0; i < IDIOMA_N; i++)
@@ -407,6 +433,14 @@ int main(void) {
     if (k != 1 || strcmp(v[0].u, "u2")) { printf("FALHOU: coment_ordenar ru\n"); falhas++; }
     if (!coment_mesmo_idioma("pt-br", "pt") || coment_mesmo_idioma("en", "pt")) {
       printf("FALHOU: coment_mesmo_idioma\n"); falhas++; } }
+
+  // O proprio extrator entende precisao dinamica e tamanho longo: %.*s e
+  // %lld nao podem passar como "sem marcador" nem virar %s/%d comum.
+  { char m[64];
+    marcadores("%.*s/…", m, sizeof m);
+    if (strcmp(m, "%.*s;")) { printf("FALHOU: marcador dinamico %%.*s -> %s\n", m); falhas++; }
+    marcadores("%lld", m, sizeof m);
+    if (strcmp(m, "%lld;")) { printf("FALHOU: marcador %%lld -> %s\n", m); falhas++; } }
 
   // A tabela inteira, em cada idioma.
   varredura();

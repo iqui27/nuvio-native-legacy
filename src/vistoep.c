@@ -33,21 +33,110 @@ static unsigned revisao;
 // enquanto o fio de extras crescia o mapa). Toda funcao publica trava; as
 // estaticas (achar, definir) supoem a trava tomada.
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
+// Fila de entrada da trava: quem espera nela segura esta segunda mutex ate
+// conseguir a primeira, entao um leitor em laco nao pode passar na frente de
+// um escritor ja enfileirado quando a procura indexada ficou muito curta.
+static pthread_mutex_t filaTrava = PTHREAD_MUTEX_INITIALIZER;
+static void veTravar(void) {
+  pthread_mutex_lock(&filaTrava);
+  pthread_mutex_lock(&trava);
+  pthread_mutex_unlock(&filaTrava);
+}
+static void veDestravar(void) { pthread_mutex_unlock(&trava); }
 
 // So o id do titulo. "tt123:2:8" e "tt123" tem de casar: o primeiro e o formato
 // que CatItem.imdb carrega num item de "Continuar assistindo", e quem chama
-// daqui nem sempre sabe qual dos dois tem na mao.
+// daqui nem sempre sabe qual dos dois tem na mao. O corte vale so para o
+// sufixo numerico de episodio: "tmdb:123" e "kitsu:12" sao ids inteiros de
+// titulo, nao temporadas/episodios — cortar no primeiro ':' fundiria series
+// diferentes do mesmo provedor.
 static void base(const char *origem, char *dst, size_t tam) {
-  size_t k = 0;
+  size_t k;
+  const char *ult, *sep, *p;
   if (!dst || !tam) return;
   dst[0] = 0;
   if (!origem) return;
-  while (origem[k] && origem[k] != ':' && k + 1 < tam) { dst[k] = origem[k]; k++; }
+  k = strlen(origem);
+  ult = strrchr(origem, ':');
+  if (ult && ult[1] >= '0' && ult[1] <= '9') {
+    for (p = ult + 1; *p >= '0' && *p <= '9'; p++) {}
+    if (!*p) {
+      sep = ult;
+      while (sep > origem && sep[-1] >= '0' && sep[-1] <= '9') sep--;
+      if (sep > origem && sep[-1] == ':' && sep < ult) {
+        size_t tituloN = (size_t)(sep - 1 - origem);
+        if (!strncmp(origem, "tt", 2) || memchr(origem, ':', tituloN))
+          k = tituloN;
+      }
+    }
+  }
+  if (k >= tam) k = tam - 1;
+  memcpy(dst, origem, k);
   dst[k] = 0;
+}
+
+// Indice aberto por (id, temporada, episodio): a importacao de um historico
+// cheio fazia uma varredura linear por episodio novo. O vetor guarda posicoes,
+// nao ponteiros, entao o realloc do mapa nao o invalida; nao ha remocao de
+// episodio fora esquecer(), que descarta o indice inteiro.
+static int *idx;
+static int idxCap, idxInutil;
+
+static unsigned idxHash(const char *id, int t, int e) {
+  unsigned h = 2166136261u;
+  while (*id) { h ^= (unsigned char)*id++; h *= 16777619u; }
+  h ^= (unsigned)t; h *= 16777619u;
+  h ^= (unsigned)e; h *= 16777619u;
+  return h;
+}
+
+static int idxMesmo(int pos, const char *id, int t, int e) {
+  return mapa[pos].temp == t && mapa[pos].ep == e && !strcmp(mapa[pos].id, id);
+}
+
+static void idxPorEm(int *v, int cap, int pos) {
+  size_t h = idxHash(mapa[pos].id, mapa[pos].temp, mapa[pos].ep) & (size_t)(cap - 1);
+  while (v[h] >= 0) h = (h + 1) & (size_t)(cap - 1);
+  v[h] = pos;
+}
+
+static void idxSoltar(void) {
+  free(idx);
+  idx = NULL;
+  idxCap = 0;
+}
+
+static int idxPreparar(int precisa) {
+  int quer = 512, *nv, i;
+  if (idxInutil) return 0;
+  while (quer < precisa * 2) quer *= 2;
+  if (idx && idxCap >= quer) return 1;
+  nv = (int *)malloc((size_t)quer * sizeof *nv);
+  if (!nv) {
+    idxSoltar();
+    idxInutil = 1;
+    return 0;
+  }
+  for (i = 0; i < quer; i++) nv[i] = -1;
+  for (i = 0; i < n; i++) idxPorEm(nv, quer, i);
+  idxSoltar();
+  idx = nv;
+  idxCap = quer;
+  return 1;
 }
 
 static int achar(const char *id, int t, int e) {
   int i;
+  if (n >= 32 && idxPreparar(n + 1)) {
+    size_t h = idxHash(id, t, e) & (size_t)(idxCap - 1);
+    for (;;) {
+      int pos = idx[h];
+      if (pos < 0) return -1;
+      if (idxMesmo(pos, id, t, e)) return pos;
+      h = (h + 1) & (size_t)(idxCap - 1);
+    }
+  }
+  // Sem memoria para o indice: o percurso de contingencia original.
   for (i = 0; i < n; i++)
     if (mapa[i].temp == t && mapa[i].ep == e && !strcmp(mapa[i].id, id)) return i;
   return -1;
@@ -87,6 +176,7 @@ static int definir(const char *imdb, int temporada, int episodio, int visto) {
   mapa[n].ep = (short)episodio;
   mapa[n].visto = visto ? 1 : 0;
   n++;
+  if (idx) idxPorEm(idx, idxCap, n - 1);
   revisao++;
   return 1;
 }
@@ -106,9 +196,9 @@ void vistoep_lapides(int (*barra)(const char *, int, int, long long),
 }
 
 void vistoep_definir(const char *imdb, int temporada, int episodio, int visto) {
-  pthread_mutex_lock(&trava);
+  veTravar();
   definir(imdb, temporada, episodio, visto);
-  pthread_mutex_unlock(&trava);
+  veDestravar();
   // MARCAR AQUI E A PESSOA (o player ao concluir o episodio): assistir de novo
   // desfaz a desmarcacao. O 0 daqui nao cria uma — quem desmarca e o gesto da
   // tela (vistoep_aplicar / vistoep_marcar_lote), e leitor de rede nao passa
@@ -132,9 +222,9 @@ static int estado(const char *imdb, int temporada, int episodio) {
 }
 int vistoep_estado(const char *imdb, int temporada, int episodio) {
   int r;
-  pthread_mutex_lock(&trava);
+  veTravar();
   r = estado(imdb, temporada, episodio);
-  pthread_mutex_unlock(&trava);
+  veDestravar();
   return r;
 }
 
@@ -148,9 +238,9 @@ int vistoep_fonte(const char *imdb, int temporada, int episodio, int visto,
     visto = contapend_estado(imdb, "series", temporada, episodio, remotoMs, visto);
   if (visto && lapBarra) juiz = lapBarra(imdb, temporada, episodio, remotoMs);
   if (juiz > 0) visto = 0;
-  pthread_mutex_lock(&trava);
+  veTravar();
   ok = definir(imdb, temporada, episodio, visto);
-  pthread_mutex_unlock(&trava);
+  veDestravar();
   if (!c) return ok;
   if (juiz > 0) {
     if (c->bloqueados < VE_FONTE_PARES) {
@@ -199,9 +289,9 @@ int vistoep_contar(const char *imdb) {
   int i, k = 0;
   base(imdb, id, sizeof id);
   if (!id[0]) return 0;
-  pthread_mutex_lock(&trava);
+  veTravar();
   for (i = 0; i < n; i++) if (mapa[i].visto && !strcmp(mapa[i].id, id)) k++;
-  pthread_mutex_unlock(&trava);
+  veDestravar();
   return k;
 }
 
@@ -210,9 +300,9 @@ int vistoep_total(const char *imdb) {
   int i, k = 0;
   base(imdb, id, sizeof id);
   if (!id[0]) return 0;
-  pthread_mutex_lock(&trava);
+  veTravar();
   for (i = 0; i < n; i++) if (!strcmp(mapa[i].id, id)) k++;
-  pthread_mutex_unlock(&trava);
+  veDestravar();
   return k;
 }
 
@@ -221,23 +311,23 @@ int vistoep_conhecido(const char *imdb) {
   int i;
   base(imdb, id, sizeof id);
   if (!id[0]) return 0;
-  pthread_mutex_lock(&trava);
+  veTravar();
   for (i = 0; i < n; i++) if (!strcmp(mapa[i].id, id)) break;
   i = i < n;
-  pthread_mutex_unlock(&trava);
+  veDestravar();
   return i;
 }
 
 int vistoep_marcar_lote(const char *imdb, const VistoPar *pares, int qtd, int visto) {
   int i, mudou = 0;
   if (!pares) return 0;
-  pthread_mutex_lock(&trava);
+  veTravar();
   for (i = 0; i < qtd; i++) {
     if (estado(imdb, pares[i].temporada, pares[i].episodio) == (visto ? 1 : 0))
       continue;
     mudou += definir(imdb, pares[i].temporada, pares[i].episodio, visto);
   }
-  pthread_mutex_unlock(&trava);
+  veDestravar();
   // O LOTE INTEIRO, e nao so o que mudou de estado: o gesto fala de todos
   // (ver vistoep_aplicar).
   if (lapGesto && qtd > 0) lapGesto(imdb, pares, qtd, visto);
@@ -255,14 +345,14 @@ int vistoep_primeiro_nao_visto(const char *imdb, int *temporada, int *episodio) 
   int i, bt = 0, be = 0;
   base(imdb, id, sizeof id);
   if (!id[0]) return 0;
-  pthread_mutex_lock(&trava);
+  veTravar();
   for (i = 0; i < n; i++) {
     if (mapa[i].visto || mapa[i].temp < 1 || strcmp(mapa[i].id, id)) continue;
     if (!bt || mapa[i].temp < bt || (mapa[i].temp == bt && mapa[i].ep < be)) {
       bt = mapa[i].temp; be = mapa[i].ep;
     }
   }
-  pthread_mutex_unlock(&trava);
+  veDestravar();
   if (!bt) return 0;
   if (temporada) *temporada = bt;
   if (episodio) *episodio = be;
@@ -274,7 +364,7 @@ int vistoep_aplicar(const char *imdb, const VistoPar *lote, int n, int visto,
   int i, k = 0;
   if (ja) *ja = 0;
   if (!lote || !envio || n < 1) return 0;
-  pthread_mutex_lock(&trava);
+  veTravar();
   for (i = 0; i < n; i++) {
     if (estado(imdb, lote[i].temporada, lote[i].episodio) == (visto ? 1 : 0)) {
       if (ja) (*ja)++;
@@ -282,7 +372,7 @@ int vistoep_aplicar(const char *imdb, const VistoPar *lote, int n, int visto,
     }
     if (definir(imdb, lote[i].temporada, lote[i].episodio, visto)) envio[k++] = lote[i];
   }
-  pthread_mutex_unlock(&trava);
+  veDestravar();
   // O GESTO VAI PARA O JUIZ COM O LOTE INTEIRO, e nao so com `envio`. Um
   // episodio que ja estava 0 aqui (o Trakt nao o tem) pode estar "visto" em
   // outra fonte que este mapa nao leu; "desmarcar a temporada" fala de todos.
@@ -305,7 +395,7 @@ void vistoep_titulo_gesto(const char *imdb, int visto) {
   base(imdb, id, sizeof id);
   if (!id[0]) return;
   if (visto) { lapGesto(id, NULL, 0, 1); return; }
-  pthread_mutex_lock(&trava);
+  veTravar();
   for (i = 0; i < n; i++) if (mapa[i].visto && !strcmp(mapa[i].id, id)) k++;
   pares = k ? (VistoPar *)malloc(sizeof *pares * (size_t)k) : NULL;
   k = 0;
@@ -316,7 +406,7 @@ void vistoep_titulo_gesto(const char *imdb, int visto) {
         pares[k].episodio = mapa[i].ep;
         k++;
       }
-  pthread_mutex_unlock(&trava);
+  veDestravar();
   if (pares && k) lapGesto(id, pares, k, 0);
   free(pares);
 }
@@ -340,7 +430,7 @@ static int intervalo(const char *imdb, int temporada, int episodio, int frente,
   // NUMERO antes de decidir se cabe pedir a acao ("Ate aqui (7 episodios)"), e
   // sem isto ela teria de alocar um vetor so para descobrir o tamanho — ou,
   // pior, passar max=0 e receber 0 sempre, que foi o primeiro erro aqui.
-  pthread_mutex_lock(&trava);
+  veTravar();
   for (i = 0; i < n; i++) {
     if (strcmp(mapa[i].id, id)) continue;
     int t = mapa[i].temp, e = mapa[i].ep;
@@ -354,7 +444,7 @@ static int intervalo(const char *imdb, int temporada, int episodio, int frente,
     }
     k++;
   }
-  pthread_mutex_unlock(&trava);
+  veDestravar();
   return k;
 }
 
@@ -368,7 +458,7 @@ int vistoep_temporada(const char *imdb, int temporada, VistoPar *saida, int max)
   int i, k = 0;
   base(imdb, id, sizeof id);
   if (!id[0]) return 0;
-  pthread_mutex_lock(&trava);
+  veTravar();
   for (i = 0; i < n; i++) {                 // saida nula = contagem, ver acima
     if (mapa[i].temp != temporada || strcmp(mapa[i].id, id)) continue;
     if (saida) {
@@ -378,7 +468,7 @@ int vistoep_temporada(const char *imdb, int temporada, VistoPar *saida, int max)
     }
     k++;
   }
-  pthread_mutex_unlock(&trava);
+  veDestravar();
   return k;
 }
 
@@ -417,20 +507,22 @@ int vistoep_lote(const char *imdb, int modo, int temporada, int episodio,
 
 int vistoep_n(void) {
   int r;
-  pthread_mutex_lock(&trava); r = n; pthread_mutex_unlock(&trava);
+  veTravar(); r = n; veDestravar();
   return r;
 }
 unsigned vistoep_revisao(void) {
   unsigned r;
-  pthread_mutex_lock(&trava); r = revisao; pthread_mutex_unlock(&trava);
+  veTravar(); r = revisao; veDestravar();
   return r;
 }
 
 void vistoep_esquecer(void) {
-  pthread_mutex_lock(&trava);
+  veTravar();
   free(mapa); mapa = NULL; n = 0; cap = 0; avisouTeto = 0;
+  idxSoltar();
+  idxInutil = 0;
   revisao++;
-  pthread_mutex_unlock(&trava);
+  veDestravar();
 }
 
 // ------------------------------------------------------------------- Trakt

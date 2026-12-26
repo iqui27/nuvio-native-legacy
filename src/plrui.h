@@ -52,6 +52,8 @@ PlruiSobre plrui_sobre_ini(int on);
 void plrui_sobre_fim(PlruiSobre *ant);
 #define PLRUI_SOBRE_FOCO(on) PlruiSobre plruiSobre_ __attribute__((cleanup(plrui_sobre_fim), unused)) = plrui_sobre_ini(on)
 int  plrui_tinta_video(void);   // a tinta do botao em foco direto sobre o video: sempre Claro
+// A mesma linha com o aro branco de 2 px das folhas do player.
+void plrui_linha_foco_aro(GfxRect r, float raioPx, float a);
 // FOCO DE BOTAO: pilula cheia no acento com a luz colorida por baixo (o
 // box-shadow 0 8 28 acento 35% do mockup), nos dois materiais.
 void plrui_pilula_foco(GfxRect r, float a);
@@ -116,6 +118,10 @@ void plrui_barra_marcas(float x, float y, float w, int foco, const float *marcas
 void plrui_barra(float x, float y, float w, float frac, float buf, int foco,
                  const float *caps, int nCaps, float a);
 
+// A camada de leitura das folhas do player no Vidro (DxJ6l): $glass-island a 58 %
+// e a luz do canto, por cima do desfoque. No Solido e nos efeitos leves, nada.
+void plrui_folha_leitura(GfxRect r, float raioPx, float a);
+
 // TRILHO FINO (4 px, .trilho): carregando, Seekr carregando, lembrete.
 // `cr/cg/cb` < 0 = acento.
 void plrui_trilho(GfxRect r, float frac, float cr, float cg, float cb, float a);
@@ -123,10 +129,13 @@ void plrui_trilho(GfxRect r, float frac, float cr, float cg, float cb, float a);
 // Anel de 12 pontos do carregamento, centrado em (cx, cy), diametro `d`.
 // `cinza` = 1 pinta em branco 70% (o Seekr esperando), senao no acento.
 void plrui_anel_solto(float cx, float cy, float d, Uint32 agora, float a);
+// M11b: anel continuo de 56 px do rebuffer (arco branco, sombra 8 px a 35 %).
+void plrui_anel_rebuffer(float cx, float cy, Uint32 agora, float a);
 void plrui_anel(float cx, float cy, float d, int cinza, Uint32 agora, float a);
 
 // O ponto que respira (atividade): 10 px no acento com o halo de 6 a 22%.
 void plrui_respira(float cx, float cy, float d, Uint32 agora, float a);
+void plrui_respira_cor(float cx, float cy, float d, Uint32 agora, float a, unsigned tok);
 
 // Separador vertical da pilula (1 x 22, branco 18%).
 void plrui_sep(float x, float yc, float a);
@@ -145,5 +154,10 @@ void plrui_limpar_sep(char *s);
 
 // Tinta do texto sobre a pilula de foco (0..255).
 int plrui_tinta(void);
+// A tinta vira enquanto a placa ainda esta a meio tom: com os dois no mesmo
+// passo, texto e placa cruzam no mesmo cinza e a palavra some por dois quadros.
+static inline float plrui_tinta_f(float f) {
+  return f <= 0.38f ? 0.0f : f >= 0.58f ? 1.0f : (f - 0.38f) * 5.0f;
+}
 
 #endif

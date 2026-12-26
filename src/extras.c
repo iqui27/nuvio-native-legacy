@@ -201,6 +201,7 @@ typedef struct {
   char user[40], lingua[4], data[40];
   char *texto;
   int curtidas, nota, spoiler, respostas;
+  long long id;
 } ExComentario;
 static ExComentario coment[EX_COMENT_MAX];
 
@@ -214,6 +215,7 @@ static void comentarioPublicar(ExComentario *dst, ComentAchado *src) {
   snprintf(dst->lingua, sizeof dst->lingua, "%s", src->l);
   snprintf(dst->data, sizeof dst->data, "%s", src->data);
   dst->spoiler = src->spoiler; dst->respostas = src->respostas;
+  dst->id = src->id;
 }
 static int comentarioLer(ComentAchado *a, const char *p, const char *f) {
   char cru[8] = "";
@@ -228,9 +230,11 @@ static int comentarioLer(ComentAchado *a, const char *p, const char *f) {
   js_texto(p, f, "created_at", a->data, sizeof a->data);
   js_bruto(p, f, "spoiler", cru, sizeof cru);
   a->spoiler = !strcmp(cru, "true");
-  a->respostas = (int)js_num(p, f, "replies", 0);
-  a->c = (int)js_num(p, f, "likes", 0);
-  a->nota = (int)js_num(p, f, "user_rating", 0);
+  a->respostas = js_int(p, f, "replies", 0);
+  a->c = js_int(p, f, "likes", 0);
+  a->nota = js_int(p, f, "user_rating", 0);
+  { const char *v = js_valor_raiz_em(p, f, "id");
+    a->id = v && *v >= '0' && *v <= '9' ? strtoll(v, NULL, 10) : 0; }
   char lg[12] = ""; js_texto(p, f, "language", lg, sizeof lg);
   if (lg[0] && lg[1]) { a->l[0] = lg[0] | 32; a->l[1] = lg[1] | 32; }
   if (!a->t[0]) { free(a->t); a->t = NULL; return 0; }
@@ -328,6 +332,28 @@ static int livroTrabalho(const char *job) {
 static char colCapa[160], colFundo[160], colSinopse[600];
 // Ficha tecnica e trailers: mesma viagem /movie/<id> da colecao.
 static char fichaStatus[32], fichaPaises[160], fichaCert[12], fichaLanc[16], fichaDigital[16];
+static char fichaCertPais[4];   // "BR", "US" ou "" (de onde veio a classificacao)
+static char fichaCertTv[12];    // classificacao da serie (content_ratings)
+// production_countries e um array de objetos; junta os nomes com virgula,
+// como a referencia mostra ("United States of America, Canada"). Para de
+// acrescentar quando o campo enche, em vez de cortar um nome pela metade.
+static void fichaPaisesLer(const char *corpo, const char *fimC) {
+  const char *p2 = js_array(corpo, fimC, "production_countries");
+  fichaPaises[0] = 0;
+  while (p2) {
+    char pn[80] = "";
+    const char *pf = js_fim(p2);
+    js_texto(p2, pf, "name", pn, sizeof pn);
+    if (pn[0]) {
+      size_t usado = strlen(fichaPaises);
+      size_t cabe  = sizeof fichaPaises - usado;
+      size_t quer  = strlen(pn) + (usado ? 2 : 0) + 1;
+      if (quer > cabe) break;
+      snprintf(fichaPaises + usado, cabe, "%s%s", usado ? ", " : "", pn);
+    }
+    p2 = js_prox(pf);
+  }
+}
 static char fichaCriadores[192], fichaPeriodo[24];
 // IDIOMA ORIGINAL do titulo, do `original_language` do TMDB. Vem no MESMO
 // corpo de /movie/<id> e /tv/<id> que este arquivo ja baixa — nenhuma viagem a
@@ -340,13 +366,27 @@ static char fichaCriadores[192], fichaPeriodo[24];
 // deducao nao existe aqui.
 static char fichaIdiomaOrig[8], fichaTituloOrig[160];
 static int  fichaDur;
+// Cinema B (CF-04, CF-19): a frase do titulo (tagline), roteiro e musica dos
+// creditos, orcamento e bilheteria. Mesmo corpo /movie/<id> (credits ja vem
+// junto); a serie so le a frase.
+static char fichaFrase[200], fichaRoteiro[160], fichaMusica[160], fichaDirecao[160];
+static double fichaOrcamento, fichaBilheteria;
+// Junta nomes distintos ("A, B, C") ate `max`.
+static void fichaJuntarNome(char *dst, size_t cap, const char *nm, int max) {
+  int n = 0;
+  const char *q;
+  if (!nm[0] || strstr(dst, nm)) return;
+  for (q = dst; *q; q++) if (*q == ',') n++;
+  if (dst[0] && n + 1 >= max) return;
+  snprintf(dst + strlen(dst), cap - strlen(dst), "%s%s", dst[0] ? ", " : "", nm);
+}
 // AGENDA DA SERIE — proximo episodio e situacao, do MESMO corpo /tv/<id>.
 // Ver agenda.h para o porque de nao ser o Trakt. Os campos sempre estiveram
 // neste corpo; o parse antigo os jogava fora, como jogava fora status e
 // runtime do filme antes da ficha tecnica existir.
 static char agStatus[32], agDataProx[16], agDataUlt[16], agNomeEp[120];
 static int  agTemp, agEp;
-static struct { char yt[16], nome[80], mini[256]; int idiomaPreferido, tipo, oficial, temporada; } trailer[EX_TRAILER_MAX];
+static struct { char yt[16], nome[80], mini[256]; int idiomaPreferido, tipo, oficial, temporada, ano; } trailer[EX_TRAILER_MAX];
 static int  nTrailer;
 // O hero precisa de um trailer antes de a pessoa abrir a pagina de detalhe,
 // mas carregar `extras_pedir` inteiro nesse ponto faria creditos, ficha,
@@ -372,8 +412,8 @@ static pthread_mutex_t heroTrailerTrava = PTHREAD_MUTEX_INITIALIZER;
 // A mesma obra pode tentar de novo depois deste intervalo; resultado valido
 // continua sendo idempotente e nao repete a viagem.
 #define HERO_TRAILER_RETRY_S 30
-static struct { char titulo[120], ano[8], poster[160], sinopse[420]; long tmdb;
-                int nota; } col[EX_COL_MAX];
+static struct { char titulo[120], ano[8], poster[160], sinopse[420], frase[160]; long tmdb;
+                int nota; int min; } col[EX_COL_MAX];   // min: duracao (Cinema B CF-12), 0 = nao se sabe
 static int  nCol;
 // PRODUTORAS E REDES, para a fileira de logos da pagina de detalhe. No web sao
 // duas secoes ("Production", "Network"); aqui viram uma so lista — a rede vem
@@ -386,6 +426,7 @@ static int  nEstudio;
 static long tmdbEmCurso;
 
 static char idPedido[24], idEmCurso[24], audioPedido[16];
+static int datasPedido;
 static NvPerfilSessao sessaoPedido;
 static pthread_key_t sessaoDoFio;
 static pthread_once_t sessaoDoFioUma = PTHREAD_ONCE_INIT;
@@ -563,7 +604,7 @@ static void urlFicha(char *dst, size_t cap, int serie, long idT,
                      const char *chave, const char *idioma,
                      int datas, int trailers, int mais, const char *original) {
   char append[80] = "", langs[24] = "", extra[48] = "";
-  if (!serie && datas) snprintf(append, sizeof append, "release_dates");
+  if (datas) snprintf(append, sizeof append, "%s", serie ? "content_ratings" : "release_dates");
   if (trailers) {
     snprintf(append + strlen(append), sizeof append - strlen(append), "%svideos", append[0] ? "," : "");
     idiomasDeVideo(idioma, original, langs, sizeof langs);
@@ -573,11 +614,55 @@ static void urlFicha(char *dst, size_t cap, int serie, long idT,
   // keywords junto da ficha: o sinal de cena pos-creditos vem no MESMO corpo
   // (TMDB 179430/179431), sem viagem nova.
   // credits: the book author (crew Novel/Book/Author) for Detail 2.1.
-  if (!serie) snprintf(append + strlen(append), sizeof append - strlen(append), "%skeywords,credits", append[0] ? "," : "");
+  // Serie: credits traz a trilha e a direcao da linha "Sobre" (Cinema B, CB-06).
+  snprintf(append + strlen(append), sizeof append - strlen(append), "%s%s", append[0] ? "," : "",
+           serie ? "credits" : "keywords,credits");
   snprintf(dst, cap, "%s/%s/%ld?api_key=%s&language=%s%s%s%s",
            "https://api.themoviedb.org/3", serie ? "tv" : "movie", idT,
            chave, idioma, append[0] ? "&append_to_response=" : "", append, extra);
 }
+
+// Classificacao etaria do append da ficha. Filme usa
+// release_dates.results[].release_dates[].certification; serie usa
+// content_ratings.results[].rating. Preferimos BR, depois US, depois a
+// primeira classificacao nao vazia — o mesmo criterio que o filme ja tinha.
+static void certTmdb(const char *corpo, int serie, char *dst, size_t cap) {
+  const char *sec, *res;
+  char br[12] = "", us[12] = "", qq[12] = "";
+  if (dst && cap) dst[0] = 0;
+  if (!corpo || !dst || !cap) return;
+  sec = strstr(corpo, serie ? "\"content_ratings\"" : "\"release_dates\"");
+  sec = sec ? strchr(sec, '{') : NULL;
+  if (!sec) return;
+  res = js_array(sec, js_fim(sec), "results");
+  while (res) {
+    const char *rf = js_fim(res);
+    char pais[8] = "", c[12] = "";
+    js_texto(res, rf, "iso_3166_1", pais, sizeof pais);
+    if (serie) js_texto(res, rf, "rating", c, sizeof c);
+    else {
+      const char *d = js_array(res, rf, "release_dates");
+      while (d && !c[0]) {
+        const char *df = js_fim(d);
+        js_texto(d, df, "certification", c, sizeof c);
+        d = js_prox(df);
+      }
+    }
+    if (c[0]) {
+      if      (!strcmp(pais, "BR")) snprintf(br, sizeof br, "%s", c);
+      else if (!strcmp(pais, "US")) snprintf(us, sizeof us, "%s", c);
+      else if (!qq[0])              snprintf(qq, sizeof qq, "%s", c);
+    }
+    res = js_prox(rf);
+  }
+  snprintf(dst, cap, "%s", br[0] ? br : us[0] ? us : qq);
+}
+
+#ifdef NUVIO_TRAILER_TEST
+void extras_teste_certificacao_tmdb(const char *corpo, int serie, char *dst, size_t cap) {
+  certTmdb(corpo, serie, dst, cap);
+}
+#endif
 
 // /videos solto: o do hero (temporada 0 = da obra) e o recuo da ficha para a
 // temporada mais recente (/tv/<id>/season/<n>/videos).
@@ -704,6 +789,19 @@ static void publicarCreditosSerie(const char *corpo, const char *fimC) {
     if (!nome[0] || strlen(nome)+(usados ? 2 : 0)>=sizeof fichaCriadores-usados) continue;
     usados += (size_t)snprintf(fichaCriadores+usados,sizeof fichaCriadores-usados,"%s%s",usados ? ", " : "",nome);
   }
+  // Direcao e Musica (CB-06): os creditos do MESMO corpo (credits.crew).
+  fichaDirecao[0] = fichaMusica[0] = 0;
+  { const char *b = ajustes_tmdb_ficha() ? strstr(corpo,"\"credits\"") : NULL;
+    b = b ? strchr(b,'{') : NULL;
+    for (const char *c = b ? js_array(b,js_fim(b),"crew") : NULL; c; c = js_prox(js_fim(c))) {
+      char job[40] = "", nm[64] = "";
+      js_texto(c,js_fim(c),"job",job,sizeof job);
+      int dir = !strcmp(job,"Director") || !strcmp(job,"Series Director");
+      if (!dir && strcmp(job,"Original Music Composer") && strcmp(job,"Music")) continue;
+      js_texto(c,js_fim(c),"name",nm,sizeof nm);
+      if (dir) fichaJuntarNome(fichaDirecao,sizeof fichaDirecao,nm,3);
+      else fichaJuntarNome(fichaMusica,sizeof fichaMusica,nm,3);
+    } }
 }
 
 // Copia para a fileira da pagina (chamar com `trava`).
@@ -714,6 +812,7 @@ static void publicarTrailers(const VideoTmdb *vt, int nv, int temporada) {
     trailer[k].tipo = vt[k].tipo;
     trailer[k].oficial = vt[k].oficial;
     trailer[k].temporada = temporada;
+    trailer[k].ano = atoi(vt[k].pub);   // "2022-02-03T..." -> 2022 (0 sem data)
     snprintf(trailer[k].yt,   sizeof trailer[k].yt,   "%s", vt[k].yt);
     snprintf(trailer[k].nome, sizeof trailer[k].nome, "%s", vt[k].nome);
     snprintf(trailer[k].mini, sizeof trailer[k].mini,
@@ -847,6 +946,7 @@ static void *buscar(void *arg) {
   pthread_mutex_unlock(&trava);
   definirSessaoDoFio(perfilSessao);
   if (!id[0] || !nv_perfil_sessao_atual(perfilSessao)) return NULL;
+  const int soTmdb = !strncmp(id, "tmdb:", 5);
 
   // O Trakt E OPCIONAL. Os blocos que dependem dele (vistos, nota Trakt,
   // comentarios, notas por episodio, related de sobra) rodam so quando ha
@@ -875,7 +975,7 @@ static void *buscar(void *arg) {
   // ("Retomar"/"Próximo"), entao era exatamente o ultimo a chegar e o primeiro
   // que o dono nota faltando.
   // --- episodios ja assistidos (so serie) ---
-  if (parte != 1 && serie && temTrakt) {
+  if (parte != 1 && serie && temTrakt && !soTmdb) {
     snprintf(url, sizeof url,
              "https://api.trakt.tv/shows/%s/progress/watched", id);
     printf("[vistoep] %s: consulta trakt progress/watched\n", id);
@@ -891,13 +991,13 @@ static void *buscar(void *arg) {
       int exib = 0, vist = 0;
       { const char *cab = strstr(corpo, "\"seasons\"");
         const char *fimCab = cab ? cab : corpo + strlen(corpo);
-        exib = (int)js_num(corpo, fimCab, "aired", 0.0);
-        vist = (int)js_num(corpo, fimCab, "completed", 0.0); }
+        exib = js_int(corpo, fimCab, "aired", 0.0);
+        vist = js_int(corpo, fimCab, "completed", 0.0); }
       memset(novo, 0, sizeof novo);
       memset(&fonte, 0, sizeof fonte);
       while (p) {
         const char *f = js_fim(p);
-        int t = (int)js_num(p, f, "number", -1.0);
+        int t = js_int(p, f, "number", -1.0);
         // O TETO DA MATRIZ NAO PODE PODAR O MAPA. Este `if` era
         // `t >= 0 && t < EX_VIS_T` e envolvia o laco inteiro: uma serie com
         // 21 temporadas perdia a 21 em silencio. A matriz [20][40] continua
@@ -907,7 +1007,7 @@ static void *buscar(void *arg) {
           const char *q = js_array(p, f, "episodes");
           while (q) {
             const char *qf = js_fim(q);
-            int en = (int)js_num(q, qf, "number", -1.0);
+            int en = js_int(q, qf, "number", -1.0);
             // "completed" e booleano; js_num nao le true/false, entao a leitura
             // e pelo texto — foi assim que a primeira versao marcou tudo como
             // nao visto sem erro nenhum.
@@ -982,8 +1082,8 @@ static void *buscar(void *arg) {
         while (*prox == ' ' || *prox == '\n' || *prox == '\r' || *prox == '\t') prox++;
         if (*prox == '{') {
           const char *fim = js_fim(prox);
-          pt = (int)js_num(prox, fim, "season", 0);
-          pe = (int)js_num(prox, fim, "number", 0);
+          pt = js_int(prox, fim, "season", 0);
+          pe = js_int(prox, fim, "number", 0);
         }
       }
       // O "PROXIMO" DO TRAKT e o seguinte ao ultimo que ELE tem como visto. Com
@@ -1012,7 +1112,7 @@ static void *buscar(void *arg) {
   }
   // PERSONAL SERVER (#617): watched flags and resume positions for episodes,
   // same thread as Trakt — no extra round trip when the index is already warm.
-  if (parte != 1 && serie && ajustes_jellyfin_ligado()) {
+  if (parte != 1 && serie && !soTmdb && ajustes_jellyfin_ligado()) {
     SrvEp *srv = calloc(512, sizeof *srv);
     int k = srv ? servidores_episodios(id, srv, 512) : 0;
     if (k > 0) {
@@ -1079,7 +1179,7 @@ static void *buscar(void *arg) {
   if (!pedidoAindaAtual(id)) return NULL;
 
   // --- nota ---
-  if (parte != 1 && temTrakt) {
+  if (parte != 1 && temTrakt && !soTmdb) {
   snprintf(url, sizeof url, "https://api.trakt.tv/%s/%s/ratings", tipo, id);
   corpo = rede_baixar_com(url, 12, cab);
   // Diagnostico: "notas=0/11" nao dizia se o Trakt nao respondeu ou respondeu
@@ -1089,7 +1189,7 @@ static void *buscar(void *arg) {
     printf("[extras] %s: ratings trakt respondeu sem nota\n", id);
   if (corpo) {
     int n = para100(js_num(corpo, NULL, "rating", 0.0));
-    int v = (int)js_num(corpo, NULL, "votes", 0.0);
+    int v = js_int(corpo, NULL, "votes", 0.0);
     free(corpo);
     pthread_mutex_lock(&trava);
     if (!strcmp(id, idPedido) && sessaoDoFioAtual()) {
@@ -1108,7 +1208,7 @@ static void *buscar(void *arg) {
   }
 
   // --- status da serie (Trakt; o TMDB ja trouxe o seu na ficha) ---
-  if (parte != 1 && serie && temTrakt && pedidoAindaAtual(id)) {
+  if (parte != 1 && serie && temTrakt && !soTmdb && pedidoAindaAtual(id)) {
     snprintf(url,sizeof url,"https://api.trakt.tv/shows/%s?extended=full",id);
     corpo=rede_baixar_com(url,8,cab);
     if(corpo) {
@@ -1130,7 +1230,7 @@ static void *buscar(void *arg) {
   {
     char chaveMdb[sizeof mdbChave];
     int temMdbChave = extras_mdblist_chave(chaveMdb, sizeof chaveMdb);
-    if (parte != 0 && temMdbChave && ajustes_mdblist_ligado()) {
+    if (parte != 0 && temMdbChave && ajustes_mdblist_ligado() && !soTmdb) {
       char u[300];
       int status = 0, pedidas = 0, comNota = 0;
       snprintf(u, sizeof u, "https://api.mdblist.com/imdb/%s/%s?apikey=%s",
@@ -1160,14 +1260,14 @@ static void *buscar(void *arg) {
       if (parte != 0) {
         // Ate aqui um "notas=0/11" parecia igual com ou sem chave configurada.
         printf("[extras] %s: mdblist nao consultado (%s)\n", id,
-               !temMdbChave ? "sem chave" : "ajuste desligado");
+               !temMdbChave ? "sem chave" : soTmdb ? "id sem imdb" : "ajuste desligado");
       }
     }
   }
 
   // --- comentarios, os mais curtidos primeiro ---
   // Public like the episode reviews: the comments row must not need a linked account.
-  if (parte != 1 && (temTrakt || temChave)) {
+  if (parte != 1 && (temTrakt || temChave) && !soTmdb) {
   snprintf(url, sizeof url,
            "https://api.trakt.tv/%s/%s/comments/likes?limit=%d", tipo, id,
            EX_COMENT_MAX);
@@ -1193,7 +1293,7 @@ static void *buscar(void *arg) {
   // basta para esta chamada, entao a condicao e "ha alguma credencial", e nao
   // "ha token". Com token o cabecalho continua sendo o completo — nao ha
   // motivo para pedir anonimamente quem esta logado.
-  if (parte != 1 && serie && (temTrakt || temChave)) {
+  if (parte != 1 && serie && (temTrakt || temChave) && !soTmdb) {
     snprintf(url, sizeof url,
              "https://api.trakt.tv/shows/%s/seasons?extended=episodes,full", id);
     corpo = rede_baixar_com(url, 20, temTrakt ? cab : cabPub);
@@ -1203,14 +1303,14 @@ static void *buscar(void *arg) {
       p = p ? p + 1 : NULL;
       while (p && nt < EX_TEMP_MAX) {
         const char *f = js_fim(p);
-        int num = (int)js_num(p, f, "number", -1.0);
+        int num = js_int(p, f, "number", -1.0);
         // Temporada 0 e "especiais"; o web filtra `value > 0`.
         if (num > 0) {
           const char *q = js_array(p, f, "episodes");
           int ne = 0;
           while (q && ne < EX_EP_MAX) {
             const char *qf = js_fim(q);
-            int en = (int)js_num(q, qf, "number", -1.0);
+            int en = js_int(q, qf, "number", -1.0);
             double r = js_num(q, qf, "rating", 0.0);
             if (en > 0) {
               temps[nt].eps[ne].ep = en;
@@ -1235,8 +1335,8 @@ static void *buscar(void *arg) {
   // Antes so o filme entrava aqui — a serie ficava sem os logos de rede, sem
   // "Mais como este" do TMDB e sem nada do append. O que muda por tipo: o
   // endpoint (movie x tv), o /find (movie_results x tv_results) e os extras
-  // do append (release_dates so existe em filme; em serie a classificacao e
-  // content_ratings, e ainda nao ha onde mostra-la — o Detalhes e so de filme).
+  // do append (release_dates no filme; content_ratings na serie — a linha de
+  // meta do Detalhe mostra a classificacao dos dois).
   if (parte != 0) {
     const char *chave = desc_chave_tmdb();
     long idCol = 0, idT = tmdbId, idLivro = 0;
@@ -1246,7 +1346,7 @@ static void *buscar(void *arg) {
     // O id do TMDB so fica no catalogo DEPOIS do enriquecimento do elenco; na
     // PRIMEIRA abertura de um titulo ele ainda e 0, e a aba nao apareceria
     // justamente na visita em que o dono esta olhando. /find resolve na hora.
-    if (chave[0] && idT <= 0) {
+    if (chave[0] && idT <= 0 && !soTmdb) {
       snprintf(url, sizeof url,
                "https://api.themoviedb.org/3/find/%s?api_key=%s"
                "&external_source=imdb_id", id, chave);
@@ -1347,8 +1447,8 @@ static void *buscar(void *arg) {
             const char *nulo = strstr(b, "null");
             if (o && (!nulo || nulo > o)) {
               const char *of = js_fim(o);
-              agTemp = (int)js_num(o, of, "season_number", 0.0);
-              agEp   = (int)js_num(o, of, "episode_number", 0.0);
+              agTemp = js_int(o, of, "season_number", 0.0);
+              agEp   = js_int(o, of, "episode_number", 0.0);
               js_texto(o, of, "air_date", agDataProx, sizeof agDataProx);
               js_texto(o, of, "name", agNomeEp, sizeof agNomeEp);
             }
@@ -1397,7 +1497,7 @@ static void *buscar(void *arg) {
           const char *res = rd ? js_array(rd, js_fim(rd), "results") : NULL;
           for (; res; res = js_prox(js_fim(res))) {
             const char *d = js_array(res, js_fim(res), "release_dates");
-            for (; d; d = js_prox(js_fim(d))) if ((int)js_num(d, js_fim(d), "type", 0) == 4) {
+            for (; d; d = js_prox(js_fim(d))) if (js_int(d, js_fim(d), "type", 0) == 4) {
               char dia[40] = "";
               js_texto(d, js_fim(d), "release_date", dia, sizeof dia);
               if (strlen(dia) >= 10 && (!fichaDigital[0] || strncmp(dia, fichaDigital, 10) < 0))
@@ -1406,64 +1506,42 @@ static void *buscar(void *arg) {
           }
         }
 
-        // --- ficha tecnica (so filme: a serie nao tem secao de Detalhes) ---
+        // --- ficha tecnica. A serie le so os paises (Cinema B · Detalhes,
+        // CB-16): status, estreia e duracao dela vem da agenda e do Cinemeta.
+        if (ajustes_tmdb_ficha()) js_texto_raiz_em(corpo, fimC, "tagline", fichaFrase, sizeof fichaFrase);
+        if (serie && ajustes_tmdb_ficha()) fichaPaisesLer(corpo, fimC);
         if (!serie && ajustes_tmdb_ficha()) {
+        fichaOrcamento = js_num(corpo, fimC, "budget", 0.0);
+        fichaBilheteria = js_num(corpo, fimC, "revenue", 0.0);
+        { const char *b = strstr(corpo, "\"credits\"");
+          b = b ? strchr(b, '{') : NULL;
+          for (const char *c = b ? js_array(b, js_fim(b), "crew") : NULL; c; c = js_prox(js_fim(c))) {
+            char job[40] = "", nm[64] = "";
+            js_texto(c, js_fim(c), "job", job, sizeof job);
+            if (strcmp(job, "Screenplay") && strcmp(job, "Writer") && strcmp(job, "Original Music Composer") && strcmp(job, "Music"))
+              continue;
+            js_texto(c, js_fim(c), "name", nm, sizeof nm);
+            if (job[0] == 'S' || job[0] == 'W') fichaJuntarNome(fichaRoteiro, sizeof fichaRoteiro, nm, 3);
+            else fichaJuntarNome(fichaMusica, sizeof fichaMusica, nm, 3);
+          } }
         js_texto(corpo, fimC, "status", fichaStatus, sizeof fichaStatus);
         js_texto(corpo, fimC, "release_date", fichaLanc, sizeof fichaLanc);
-        fichaDur = (int)js_num(corpo, fimC, "runtime", 0.0);
+        fichaDur = js_int(corpo, fimC, "runtime", 0.0);
         // StreamFit (F03): TMDB's movie runtime for THIS id (still under the
         // trava and the idPedido check above). The movie's stream target is
         // its imdb id, the same string. Zero/absent says nothing.
         if (fichaDur > 0 && fichaDur < 1440) stream_fit_duracao(id, fichaDur * 60.0, SF_DUR_METADATA);
 
-        // production_countries e um array de objetos; junta os nomes com
-        // virgula, como a referencia mostra ("United States of America,
-        // Canada"). Para de acrescentar quando o campo enche, em vez de cortar
-        // um nome pela metade.
-        { const char *p2 = js_array(corpo, fimC, "production_countries");
-          fichaPaises[0] = 0;
-          while (p2) {
-            char pn[80] = "";
-            const char *pf = js_fim(p2);
-            js_texto(p2, pf, "name", pn, sizeof pn);
-            if (pn[0]) {
-              size_t usado = strlen(fichaPaises);
-              size_t cabe  = sizeof fichaPaises - usado;
-              size_t quer  = strlen(pn) + (usado ? 2 : 0) + 1;
-              if (quer > cabe) break;
-              snprintf(fichaPaises + usado, cabe, "%s%s", usado ? ", " : "", pn);
-            }
-            p2 = js_prox(pf);
-          } }
+        fichaPaisesLer(corpo, fimC);
         }
 
-        // Classificacao etaria: release_dates.results[] tem um bloco por pais,
-        // e cada bloco tem release_dates[] com `certification`. Preferimos BR;
-        // na falta, US; na falta das duas, a primeira nao-vazia que aparecer.
-        // Muitos paises trazem a chave com string VAZIA, e aceitar a primeira
-        // ocorrencia sem olhar o conteudo enchia o selo de nada.
-        if (!serie && ajustes_tmdb_datas())
-        { const char *res = js_array(corpo, fimC, "results");
-          char br[12] = "", us[12] = "", qq[12] = "";
-          while (res) {
-            const char *rf = js_fim(res);
-            char pais[8] = "", c[12] = "";
-            js_texto(res, rf, "iso_3166_1", pais, sizeof pais);
-            { const char *d = js_array(res, rf, "release_dates");
-              while (d && !c[0]) {
-                const char *df = js_fim(d);
-                js_texto(d, df, "certification", c, sizeof c);
-                d = js_prox(df);
-              } }
-            if (c[0]) {
-              if      (!strcmp(pais, "BR")) snprintf(br, sizeof br, "%s", c);
-              else if (!strcmp(pais, "US")) snprintf(us, sizeof us, "%s", c);
-              else if (!qq[0])              snprintf(qq, sizeof qq, "%s", c);
-            }
-            res = js_prox(rf);
-          }
-          snprintf(fichaCert, sizeof fichaCert, "%s",
-                   br[0] ? br : us[0] ? us : qq); }
+        // Classificacao etaria: o filme usa release_dates e a serie usa
+        // content_ratings, ambos no MESMO corpo da ficha. Muitos paises trazem
+        // a chave vazia; o parser so aceita texto de verdade.
+        if (ajustes_tmdb_datas())
+          certTmdb(corpo, serie, fichaCert, sizeof fichaCert);
+        // Cinema B · Detalhes le a da serie neste buffer.
+        if (serie) snprintf(fichaCertTv, sizeof fichaCertTv, "%s", fichaCert);
 
         // Trailers: videos.results[] (trailersDaFicha).
         if (ajustes_tmdb_trailers())
@@ -1477,7 +1555,7 @@ static void *buscar(void *arg) {
             const char *p2 = js_array(corpo, fimC, "seasons");
             while (p2) {
               const char *pf = js_fim(p2);
-              int sn = (int)js_num(p2, pf, "season_number", -1.0);
+              int sn = js_int(p2, pf, "season_number", -1.0);
               if (sn > ultTemp) ultTemp = sn;
               p2 = js_prox(pf);
             }
@@ -1566,7 +1644,7 @@ static void *buscar(void *arg) {
         { const char *p2 = js_array(corpo, fimC, "seasons");
           while (p2 && nTNum < EX_TEMP_MAX) {
             const char *pf = js_fim(p2);
-            int sn = (int)js_num(p2, pf, "season_number", -1.0);
+            int sn = js_int(p2, pf, "season_number", -1.0);
             if (sn > 0) tNums[nTNum++] = sn;
             p2 = js_prox(pf);
           } }
@@ -1641,7 +1719,7 @@ static void *buscar(void *arg) {
           const char *p2 = js_array(corpo, NULL, "episodes");
           while (p2 && ne < EX_EP_MAX) {
             const char *pf = js_fim(p2);
-            int en = (int)js_num(p2, pf, "episode_number", -1.0);
+            int en = js_int(p2, pf, "episode_number", -1.0);
             double r = js_num(p2, pf, "vote_average", 0.0);
             if (en > 0 && r > 0.0) {
               eps[ne].ep = en;
@@ -1695,7 +1773,7 @@ static void *buscar(void *arg) {
       else break;
       corpo = rede_baixar(url, 15);
       if (corpo) {
-        struct ColAch { char t[120], a[8], d[16], po[160], sin[420]; long id; int nota; }
+        struct ColAch { char t[120], a[8], d[16], po[160], sin[420], fr[160]; long id; int nota, min; }
             ach[EX_COL_MAX];
         char capa[160] = "", fundo[160] = "", sinC[600] = "", cam[96];
         int nc = 0;
@@ -1716,12 +1794,13 @@ static void *buscar(void *arg) {
             if (!livroTrabalho(job) || k < nc) { p = js_prox(f); continue; }
           }
           ach[nc].t[0] = ach[nc].a[0] = ach[nc].d[0] = 0;
-          ach[nc].po[0] = ach[nc].sin[0] = 0;
+          ach[nc].po[0] = ach[nc].sin[0] = ach[nc].fr[0] = 0;
           js_texto(p, f, "title", ach[nc].t, sizeof ach[nc].t);
           js_texto(p, f, "release_date", ach[nc].d, sizeof ach[nc].d);
           if (strlen(ach[nc].d) >= 4) { memcpy(ach[nc].a, ach[nc].d, 4); ach[nc].a[4] = 0; }
           ach[nc].id = (long)js_num(p, f, "id", 0.0);
           ach[nc].nota = (int)(js_num(p, f, "vote_average", 0.0) * 10.0 + 0.5);
+          ach[nc].min = 0;
           cam[0] = 0;
           js_texto(p, f, "poster_path", cam, sizeof cam);
           if (cam[0] == '/')
@@ -1746,6 +1825,26 @@ static void *buscar(void *arg) {
             }
             ach[j2] = v;
           } }
+        // Duracao de cada parte (Cinema B CF-12: "1982  Blade Runner  1 h 57 min").
+        // /collection nao traz runtime: uma /movie/<id> curta por parte, so as
+        // 8 primeiras; a deste titulo ja veio na ficha.
+        if (!doAutor) {
+          int k;
+          for (k = 0; k < nc && k < 8; k++) {
+            char *cb;
+            if (ach[k].id == idT && fichaDur > 0) {
+              ach[k].min = fichaDur; snprintf(ach[k].fr, sizeof ach[k].fr, "%s", fichaFrase); continue;
+            }
+            // No idioma da ficha: a frase do cartaz (CF-13) vem no mesmo corpo.
+            snprintf(url, sizeof url, "%s/movie/%ld?api_key=%s&language=%s", "https://api.themoviedb.org/3", ach[k].id, chave, desc_tmdb_idioma());
+            cb = rede_baixar(url, 10);
+            if (cb) {
+              ach[k].min = (int)js_num(cb, NULL, "runtime", 0.0);
+              js_texto_raiz(cb, "tagline", ach[k].fr, sizeof ach[k].fr);
+              free(cb);
+            }
+          }
+        }
         pthread_mutex_lock(&trava);
         if (!strcmp(id, idPedido) && sessaoDoFioAtual()) {
           int k;
@@ -1759,8 +1858,10 @@ static void *buscar(void *arg) {
             snprintf(col[k].ano, sizeof col[k].ano, "%s", ach[k].a);
             snprintf(col[k].poster, sizeof col[k].poster, "%s", ach[k].po);
             snprintf(col[k].sinopse, sizeof col[k].sinopse, "%s", ach[k].sin);
+            snprintf(col[k].frase, sizeof col[k].frase, "%s", ach[k].fr);
             col[k].tmdb = ach[k].id;
             col[k].nota = ach[k].nota;
+            col[k].min = ach[k].min;
           }
           nCol = nc;
         }
@@ -1772,7 +1873,7 @@ static void *buscar(void *arg) {
 
   marco(parte == 0 ? "extras: parte trakt pronta" : parte == 1 ? "extras: parte tmdb pronta" : "extras: partes prontas");
   // As duas partes em serie (sem fio): os relacionados vem aqui mesmo.
-  if (parte == 2) relacionadosEPublicar(id, serie, temTrakt);
+  if (parte == 2) relacionadosEPublicar(id, serie, temTrakt && !soTmdb);
   return NULL;
 }
 
@@ -1898,7 +1999,7 @@ static void *lacoParte(void *arg) {
       pthread_mutex_unlock(&trava);
       { const char *cab[4]; char aut[200], chave[140];
         temTrakt = trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave); }
-      relacionadosEPublicar(id, serie, temTrakt);
+      relacionadosEPublicar(id, serie, temTrakt && strncmp(id, "tmdb:", 5) != 0);
       pthread_mutex_lock(&trava);
       if (g == gerPedida) fioVivo = 0;
     }
@@ -1915,8 +2016,10 @@ static void zerarPublicado(void) {
   colDoAutor = 0;
   nTrailer = fichaDur = nEstudio = 0;
   fichaCriadores[0] = fichaPeriodo[0] = 0;
-  fichaStatus[0] = fichaPaises[0] = fichaCert[0] = fichaLanc[0] = fichaDigital[0] = 0;
+  fichaStatus[0] = fichaPaises[0] = fichaCert[0] = fichaLanc[0] = fichaDigital[0] = fichaCertPais[0] = fichaCertTv[0] = 0;
   fichaIdiomaOrig[0] = fichaTituloOrig[0] = 0;
+  fichaFrase[0] = fichaRoteiro[0] = fichaMusica[0] = fichaDirecao[0] = 0;
+  fichaOrcamento = fichaBilheteria = 0.0;
   agStatus[0] = agDataProx[0] = agDataUlt[0] = agNomeEp[0] = 0;
   agTemp = agEp = 0;
   memset(vistos, 0, sizeof vistos);
@@ -1946,6 +2049,21 @@ static void exrId(const char *imdb, char *dst, size_t cap) {
   memcpy(dst, imdb, n); dst[n] = 0;
 }
 
+static long tmdbIdNumerico(const char *imdb, long tmdbId) {
+  const char *p;
+  long v = 0;
+  int dig = 0;
+  if (tmdbId > 0) return tmdbId;
+  if (!imdb || strncmp(imdb, "tmdb:", 5)) return 0;
+  p = imdb + 5;
+  while (*p >= '0' && *p <= '9') {
+    if (v < 1000000000L) v = v * 10 + (*p - '0');
+    dig = 1;
+    p++;
+  }
+  return dig ? v : 0;
+}
+
 static void esquecerPedido(void) {
   pthread_mutex_lock(&trava);
   idPedido[0] = 0;
@@ -1957,7 +2075,15 @@ static void esquecerPedido(void) {
 void extras_pedir(const char *imdb, int serie, long tmdbId) {
   char id[24], audio[16];
   const char *dp;
-  if (!imdb || imdb[0] != 't' || !strncmp(imdb, "tmdb:", 5)) { esquecerPedido(); return; }
+  int soTmdb, datas;
+  long tmdbNumerico;
+  // Nem todo catalogo tem imdb: itens proprios e de alguns addons chegam com
+  // id vazio, "kitsu:"/"xperience:" ou "tmdb:<id>". Quando o catalogo ja sabe
+  // o id numerico do TMDB, ele basta para a ficha — Trakt/MDBList, que falam
+  // imdb, ficam fora deste pedido.
+  soTmdb = !imdb || imdb[0] != 't' || !strncmp(imdb, "tmdb:", 5);
+  tmdbNumerico = soTmdb ? tmdbIdNumerico(imdb, tmdbId) : tmdbId;
+  if (soTmdb && (tmdbNumerico <= 0 || !desc_chave_tmdb()[0])) { esquecerPedido(); return; }
   // Sem nenhuma fonte online nao ha o que buscar: o Trakt alimenta vistos,
   // nota, comentarios e related de sobra; a chave TMDB alimenta ficha,
   // produtoras e "Mais como este"; o MDBList alimenta as notas por fonte.
@@ -1968,33 +2094,39 @@ void extras_pedir(const char *imdb, int serie, long tmdbId) {
   // O campo do catalogo pode vir com episodio ("tt9737326:2:1"), que e o
   // formato que os addons de fonte usam. O Trakt so conhece o id do TITULO —
   // com o sufixo ele responde 404 e as tres abas ficavam vazias em toda serie.
-  dp = strchr(imdb, ':');
-  if (dp) { size_t n = (size_t)(dp - imdb);
-            if (n >= sizeof id) n = sizeof id - 1;
-            memcpy(id, imdb, n); id[n] = 0; }
-  else snprintf(id, sizeof id, "%s", imdb);
+  if (soTmdb) snprintf(id, sizeof id, "tmdb:%ld", tmdbNumerico);
+  else {
+    dp = strchr(imdb, ':');
+    if (dp) { size_t n = (size_t)(dp - imdb);
+              if (n >= sizeof id) n = sizeof id - 1;
+              memcpy(id, imdb, n); id[n] = 0; }
+    else snprintf(id, sizeof id, "%s", imdb);
+  }
   imdb = id;
   extras_trailer_audio_idioma(audio, sizeof audio);
+  datas = ajustes_tmdb_datas();
   pthread_mutex_lock(&trava);
   // Mesmo id com OUTRO tipo e outro pedido: um titulo de tipo incerto
   // ("anime") abre como filme e o /meta o resolve como serie — ai os extras
   // tem de ser refeitos por /tv e /shows (detail.c repede).
   if (!strcmp(idPedido, imdb) && seriePedido == serie &&
-      !strcmp(audioPedido, audio) && nv_perfil_sessao_atual(sessaoPedido)) {
+      !strcmp(audioPedido, audio) && datasPedido == datas &&
+      nv_perfil_sessao_atual(sessaoPedido)) {
     printf("[vistoep] %s: extras reutilizados; fio=%d pronto=%d; sem nova consulta\n",
            imdb, fioVivo, progressoPronto);
     fflush(stdout);
     pthread_mutex_unlock(&trava); return; }
   snprintf(idPedido, sizeof idPedido, "%s", imdb);
   snprintf(audioPedido, sizeof audioPedido, "%s", audio);
+  datasPedido = datas;
   sessaoPedido = nv_perfil_sessao_ler();
   seriePedido = serie;
-  tmdbPedido = tmdbId;
+  tmdbPedido = tmdbNumerico;
   zerarPublicado();
   nEpProg = 0;
   snprintf(idEmCurso, sizeof idEmCurso, "%s", imdb);
   serieEmCurso = serie;
-  tmdbEmCurso = tmdbId;
+  tmdbEmCurso = tmdbNumerico;
   if (!fiosProntos) {
     pthread_t t;
     int k, ok = 1;
@@ -2049,6 +2181,9 @@ const char *extras_comentario_texto(int i) { return comentarioTexto(0, i); }
 int extras_comentario_curtidas(int i) {
   return (i >= 0 && i < nComent) ? coment[i].curtidas : 0;
 }
+long long extras_comentario_id(int i) {
+  return (i >= 0 && i < nComent) ? coment[i].id : 0;
+}
 
 // --- comentarios do EPISODIO --------------------------------------------------
 
@@ -2096,10 +2231,10 @@ static void *buscarEpComent(void *arg) {
     if (corpo) {
       const char *dist = strstr(corpo, "\"distribution\"");
       notas.nota = (int)(js_num(corpo, NULL, "rating", 0) * 10 + .5);
-      notas.votos = (int)js_num(corpo, NULL, "votes", 0);
+      notas.votos = js_int(corpo, NULL, "votes", 0);
       for (int k=1; dist && k<=10; k++) {
         char key[4]; snprintf(key, sizeof key, "%d", k);
-        notas.distribuicao[k] = (int)js_num(dist, NULL, key, 0);
+        notas.distribuicao[k] = js_int(dist, NULL, key, 0);
       }
       free(corpo); corpo = NULL;
     }
@@ -2121,7 +2256,7 @@ static void *buscarEpComent(void *arg) {
       snprintf(url, sizeof url, "https://api.themoviedb.org/3/%s/%ld/reviews?api_key=%s&page=%d",
         p->serie ? "tv" : "movie", p->idTmdb, p->chaveTmdb, p->pagina);
       corpo = epBaixar(p, url, NULL);
-      total = corpo ? (int)js_num(corpo, NULL, "total_pages", 0) : 0;
+      total = corpo ? js_int(corpo, NULL, "total_pages", 0) : 0;
       const char *v = corpo ? js_array(corpo, NULL, "results") : NULL;
       raw = 0;
       while (v && *v == '{') {
@@ -2133,7 +2268,7 @@ static void *buscarEpComent(void *arg) {
           js_texto_linhas(v,end,"content",a.t,(size_t)(end-v)+1);
           js_texto(v,end,"author",a.u,sizeof a.u);
           js_texto(v,end,"created_at",a.data,sizeof a.data);
-          a.nota = (int)js_num(v,end,"rating",0);
+          a.nota = js_int(v,end,"rating",0);
           if (n < 20 && a.t[0]) achado[n++] = a;
           else free(a.t);
         }
@@ -2168,6 +2303,83 @@ static void *buscarEpComent(void *arg) {
   for (int k=0;k<n;k++) free(achado[k].t);
   rede_job_soltar(p->job); free(p);
   return NULL;
+}
+// EPISODIOS DE CADA PESSOA DO ELENCO (Cinema B CB-07, "19 episódios"). Os
+// creditos da ficha nao trazem a contagem; ela so vem de aggregate_credits, um
+// corpo grande nas series longas. Por isso e um pedido a parte, num fio
+// proprio, uma vez por serie e so quando a pagina entra nas secoes: a ficha
+// nunca espera por ele e, sem resposta, a linha apenas nao aparece.
+#define EL_EPS_MAX 160
+static struct { long id; int eps; char nome[48]; } elEps[EL_EPS_MAX];
+static int  elEpsN;
+static char elEpsId[24];
+static unsigned elEpsGer;
+typedef struct { unsigned ger; long tmdb; char chave[96]; } ElEpsPedido;
+// Chamar com `trava`.
+static void elEpsLer(const char *corpo) {
+  elEpsN = 0;
+  for (const char *p = js_array(corpo, NULL, "cast"); p && elEpsN < EL_EPS_MAX; p = js_prox(js_fim(p))) {
+    const char *f = js_fim(p);
+    int e;
+    if (!f) break;
+    e = js_int(p, f, "total_episode_count", 0);
+    if (e <= 0) continue;
+    elEps[elEpsN].id = (long)js_num(p, f, "id", 0.0);
+    elEps[elEpsN].eps = e;
+    js_texto(p, f, "name", elEps[elEpsN].nome, sizeof elEps[elEpsN].nome);
+    elEpsN++;
+  }
+}
+static void *buscarElEps(void *arg) {
+  ElEpsPedido p = *(ElEpsPedido *)arg;
+  char url[224], *corpo;
+  free(arg);
+  snprintf(url, sizeof url, "https://api.themoviedb.org/3/tv/%ld/aggregate_credits?api_key=%s", p.tmdb, p.chave);
+  corpo = rede_baixar(url, 20);
+  pthread_mutex_lock(&trava);
+  if (corpo && p.ger == elEpsGer) elEpsLer(corpo);
+  pthread_mutex_unlock(&trava);
+  free(corpo);
+  return NULL;
+}
+void extras_elenco_eps_pedir(const char *imdb, long tmdbId) {
+  char id[24];
+  const char *dp;
+  ElEpsPedido *p;
+  pthread_t f;
+  if (!imdb || !imdb[0]) return;
+  snprintf(id, sizeof id, "%s", imdb);
+  if (strncmp(id, "tmdb:", 5) && (dp = strchr(id, ':')) != NULL) id[dp - id] = 0;
+  pthread_mutex_lock(&trava);
+  if (!strcmp(id, elEpsId)) { pthread_mutex_unlock(&trava); return; }
+  if (elEpsId[0]) { elEpsId[0] = 0; elEpsN = 0; elEpsGer++; }
+  if (tmdbId <= 0 && !strcmp(id, idPedido)) tmdbId = tmdbPedido;
+  // Sem o numero do TMDB ainda (a ficha o resolve): tenta no proximo quadro.
+  if (tmdbId <= 0 || !desc_chave_tmdb()[0] || !ajustes_tmdb_elenco()) { pthread_mutex_unlock(&trava); return; }
+  snprintf(elEpsId, sizeof elEpsId, "%s", id);
+  elEpsGer++;
+  p = calloc(1, sizeof *p);
+  if (p) {
+    p->ger = elEpsGer; p->tmdb = tmdbId;
+    snprintf(p->chave, sizeof p->chave, "%s", desc_chave_tmdb());
+    if (pthread_create(&f, NULL, buscarElEps, p) == 0) pthread_detach(f);
+    else free(p);
+  }
+  pthread_mutex_unlock(&trava);
+}
+int extras_elenco_eps_tem(void) {
+  int n;
+  pthread_mutex_lock(&trava); n = elEpsN; pthread_mutex_unlock(&trava);
+  return n > 0;
+}
+int extras_elenco_eps(long pessoa, const char *nome) {
+  int i, r = 0;
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < elEpsN && !r; i++)
+    if ((pessoa > 0 && elEps[i].id == pessoa) || (pessoa <= 0 && nome && nome[0] && !strcmp(elEps[i].nome, nome)))
+      r = elEps[i].eps;
+  pthread_mutex_unlock(&trava);
+  return r;
 }
 static void epIniciar(void) {
   EpPedido *p=calloc(1,sizeof *p); pthread_t f;
@@ -2328,6 +2540,13 @@ void extras_ficha_creditos(const char *imdb, char *criador, size_t nc, char *per
   pthread_mutex_unlock(&trava);
 }
 
+int extras_trailer_ano(int i) {
+  int a;
+  pthread_mutex_lock(&trava);
+  a = (i >= 0 && i < nTrailer) ? trailer[i].ano : 0;
+  pthread_mutex_unlock(&trava);
+  return a;
+}
 int extras_trailer_metadados(int i, int *oficial, int *temporada) {
   pthread_mutex_lock(&trava);
   int tem = i>=0 && i<nTrailer;
@@ -2347,9 +2566,17 @@ int         extras_agenda_temporada(void)    { return agTemp; }
 int         extras_agenda_episodio(void)     { return agEp; }
 int         extras_ficha_duracao(void)       { return fichaDur; }
 const char *extras_ficha_paises(void)        { return fichaPaises; }
+const char *extras_ficha_classificacao_pais(void) { return fichaCertPais; }
+const char *extras_ficha_classificacao_serie(void) { return fichaCertTv; }
 const char *extras_ficha_classificacao(void) { return fichaCert; }
 const char *extras_ficha_lancamento(void)    { return fichaLanc; }
 const char *extras_ficha_digital(void)       { return fichaDigital; }
+const char *extras_ficha_frase(void)         { return fichaFrase; }
+const char *extras_ficha_roteiro(void)       { return fichaRoteiro; }
+const char *extras_ficha_musica(void)        { return fichaMusica; }
+const char *extras_ficha_direcao(void)       { return fichaDirecao; }
+double      extras_ficha_orcamento(void)     { return fichaOrcamento; }
+double      extras_ficha_bilheteria(void)    { return fichaBilheteria; }
 
 int extras_n_trailers(void) {
   pthread_mutex_lock(&trava);
@@ -2598,40 +2825,36 @@ static void (*tpkYoutube)(const char *url);
 __attribute__((visibility("default")))
 void nv_tpk_youtube_registrar(void (*f)(const char *url)) { tpkYoutube = f; }
 #endif
-void extras_trailer_abrir(int i) {
-  const char *yt = extras_trailer_yt(i);
-  if (!yt[0]) return;
-  char url[128];
-  snprintf(url, sizeof url, "https://www.youtube.com/watch?v=%s", yt);
+int extras_youtube_abrir_url(const char *url) {
+  if (!url || !*url) return 0;
 #ifdef NV_VIDAA
   printf("[extras] youtube externo indisponivel no VIDAA\n");
   fflush(stdout);
+  return 0;
 #elif defined(NV_TPK)
-  // SAMSUNG .tpk: o trailer no idioma da pessoa (TMDB) e um id do YouTube,
-  // que o plano de video nao toca. Em vez de cair no ingles ou ficar sem
-  // trailer, entrega ao app do YouTube da TV pela ponte do host
-  // (nv_tpk_youtube_registrar -> Apps.cs, AppControl VIEW). Sem a ponte
-  // (host antigo) fica o registro, como antes.
-  if (tpkYoutube) tpkYoutube(url);
-  else {
-    printf("[trailer] extras_trailer_abrir sem lancador de YouTube neste host (%s)\n", url);
-    fflush(stdout);
-  }
+  // SAMSUNG .tpk: o plano de video nao toca a pagina do YouTube. O host .NET
+  // entrega o watch ao app do YouTube da TV por AppControl VIEW; sem a ponte
+  // (host antigo) fica o registro e o chamador pode cair no erro de sempre.
+  if (tpkYoutube) { tpkYoutube(url); return 1; }
+  printf("[extras] youtube externo sem lancador neste host (%s)\n", url);
+  fflush(stdout);
+  return 0;
 #elif defined(__EMSCRIPTEN__) || defined(NV_ANDROID)
   // SAMSUNG .wgt (e Android, por ora; TODO Intent ACTION_VIEW): NAO abre
   // nada fora (#136). No wgt o window.open trocava a propria pagina do app
   // pelo youtube.com/watch — o video tocava, mas o Voltar nao tinha mais o
-  // Nuvio para onde voltar. O trailer da Samsung toca dentro do app
-  // (detail.c, SEC_TRAILERS); chegar aqui e defeito de quem chamou, e fica
-  // no registro.
-  printf("[trailer] extras_trailer_abrir na Samsung ignorado (%s)\n", url);
+  // Nuvio para onde voltar.
+  printf("[extras] youtube externo ignorado nesta plataforma (%s)\n", url);
   fflush(stdout);
+  return 0;
 #elif defined(NV_LINUX_DESKTOP) || defined(NV_IOS) || defined(_WIN32)
   SDL_OpenURL(url);
+  return 1;
 #elif defined(__APPLE__)
   char cmd[160];
   snprintf(cmd, sizeof cmd, "open '%s'", url);
   system(cmd);
+  return 1;
 #else
   // webOS: luna-send lanca o navegador com a URL. O app roda como root e
   // /usr/bin/luna-send e acessivel dentro do jail.
@@ -2641,7 +2864,16 @@ void extras_trailer_abrir(int i) {
     "'{\"id\":\"com.webos.app.browser\",\"params\":{\"target\":\"%s\"}}'",
     url);
   system(cmd);
+  return 1;
 #endif
+}
+
+void extras_trailer_abrir(int i) {
+  const char *yt = extras_trailer_yt(i);
+  if (!yt[0]) return;
+  char url[128];
+  snprintf(url, sizeof url, "https://www.youtube.com/watch?v=%s", yt);
+  (void)extras_youtube_abrir_url(url);
 }
 
 const char *extras_colecao_nome(void) { return colNome; }
@@ -2664,7 +2896,12 @@ const char *extras_colecao_poster(int i) {
 const char *extras_colecao_sinopse_parte(int i) {
   return (i >= 0 && i < nCol) ? col[i].sinopse : "";
 }
+// A frase do cartaz (tagline) da parte, ou "" (CF-13).
+const char *extras_colecao_frase_parte(int i) {
+  return (i >= 0 && i < nCol) ? col[i].frase : "";
+}
 int extras_colecao_nota(int i) { return (i >= 0 && i < nCol) ? col[i].nota : 0; }
+int extras_colecao_min(int i) { return (i >= 0 && i < nCol) ? col[i].min : 0; }
 
 // PRODUTORAS/REDES — ver a declaracao de `estudio` la em cima.
 int extras_n_estudios(void) { return nEstudio; }
@@ -2806,6 +3043,11 @@ void extras_shot_titulo(const char *id, const int *numTemps, int nTemp, const ch
   }
   pthread_mutex_unlock(&trava);
 }
+void extras_shot_elenco_eps(const char *id, const char *corpo) {
+  pthread_mutex_lock(&trava);
+  snprintf(elEpsId, sizeof elEpsId, "%s", id); elEpsGer++; elEpsLer(corpo);
+  pthread_mutex_unlock(&trava);
+}
 void extras_shot_ficha(const char *id, const char *ficha) {
   pthread_mutex_lock(&trava);
   if (!strcmp(id,idPedido)) {
@@ -2816,7 +3058,10 @@ void extras_shot_ficha(const char *id, const char *ficha) {
     for (int i=0;i<n;i++) for (int j=0;j<nTrailer;j++) if (!strcmp(metadados[i].nome,trailer[j].nome)) {
       trailer[j].tipo=metadados[i].tipo;
       trailer[j].oficial=metadados[i].oficial;
+      trailer[j].ano=atoi(metadados[i].pub);
     }
+    js_texto(ficha, fim, "last_air_date", agDataUlt, sizeof agDataUlt);
+    js_texto(ficha, fim, "status", agStatus, sizeof agStatus);
   }
   pthread_mutex_unlock(&trava);
 }
@@ -2900,6 +3145,46 @@ void extras_shot_relacionados_ids(const char *const *titulo, const char *const *
 }
 #endif
 
+#ifdef NV_SHOT_HOOKS
+void extras_shot_filme(const char *id, const ExShotFilme *f) {
+  int i;
+  pthread_mutex_lock(&trava);
+  if (!strcmp(id, idPedido)) {
+#define EXS_CP(dst, src) snprintf(dst, sizeof dst, "%s", (src) ? (src) : "")
+    EXS_CP(fichaPaises, f->paises); EXS_CP(fichaCert, f->cert); EXS_CP(fichaCertTv, f->cert); EXS_CP(fichaCertPais, f->certPais);
+    EXS_CP(fichaLanc, f->lanc); EXS_CP(fichaIdiomaOrig, f->idiomaOrig); EXS_CP(fichaFrase, f->frase);
+    EXS_CP(fichaRoteiro, f->roteiro); EXS_CP(fichaMusica, f->musica);
+    EXS_CP(colNome, f->colNome); EXS_CP(colCapa, f->colCapa); EXS_CP(colFundo, f->colFundo);
+    EXS_CP(colSinopse, f->colSinopse);
+    fichaOrcamento = f->orcamento; fichaBilheteria = f->bilheteria; fichaDur = f->dur;
+    colDoAutor = 0;
+    nCol = f->nCol < EX_COL_MAX ? f->nCol : EX_COL_MAX;
+    for (i = 0; i < nCol; i++) {
+      memset(&col[i], 0, sizeof col[i]);
+      EXS_CP(col[i].titulo, f->colTitulo[i]); EXS_CP(col[i].ano, f->colAno[i]);
+      EXS_CP(col[i].poster, f->colPoster[i]);
+      if (f->colSinopseParte) EXS_CP(col[i].sinopse, f->colSinopseParte[i]);
+      if (f->colFraseParte) EXS_CP(col[i].frase, f->colFraseParte[i]);
+      col[i].tmdb = f->colTmdb ? f->colTmdb[i] : 0;
+      col[i].nota = f->colNota ? f->colNota[i] : 0;
+      col[i].min = f->colMin ? f->colMin[i] : 0;
+    }
+    nEstudio = f->nEst < EX_EST_MAX ? f->nEst : EX_EST_MAX;
+    for (i = 0; i < nEstudio; i++) {
+      memset(&estudio[i], 0, sizeof estudio[i]);
+      EXS_CP(estudio[i].nome, f->estNome[i]);
+      if (f->estLogo) EXS_CP(estudio[i].logo, f->estLogo[i]);
+      estudio[i].tmdb = f->estTmdb ? f->estTmdb[i] : 0;
+      estudio[i].rede = f->estRede ? f->estRede[i] : 0;
+    }
+#undef EXS_CP
+    for (i = 0; i < f->nNotas; i++)
+      if (f->notaFonte[i] >= 0 && f->notaFonte[i] < EX_NFONTES) notas[f->notaFonte[i]] = f->notaValor[i];
+  }
+  pthread_mutex_unlock(&trava);
+}
+#endif
+
 // --- RESUMO PARA O MENU DO CARTAZ ---------------------------------------------
 //
 // A extensao de informacoes do menu (ctxinfo.c) quer as notas de um titulo QUE
@@ -2967,7 +3252,7 @@ static void *lacoResumo(void *ignorado) {
         ExResumo t;
         memset(&t, 0, sizeof t);
         t.cru[EX_TRAKT] = para100(js_num(corpo, NULL, "rating", 0.0)) * 10;
-        t.duracao = (int)js_num(corpo, NULL, "runtime", 0.0);
+        t.duracao = js_int(corpo, NULL, "runtime", 0.0);
         js_texto_raiz(corpo, "certification", t.cert, sizeof t.cert);
         js_texto_raiz(corpo, "overview", t.sinopseEn, sizeof t.sinopseEn);
         js_texto_raiz(corpo, "status", t.status, sizeof t.status);

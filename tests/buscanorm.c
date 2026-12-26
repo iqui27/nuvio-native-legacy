@@ -43,6 +43,7 @@ int main(void) {
 
   // Outras escritas passam como vieram; byte invalido vira espaco.
   igual("\xe6\x97\xa5\xe6\x9c\xac", "\xe6\x97\xa5\xe6\x9c\xac");
+  igual("\xd8\xa7\xd8\xa8", "\xd8\xa7\xd8\xa8");                    /* اب (#1288) */
   igual("a\xff" "b", "a b");
   igual("", "");
   puts("ok  outras escritas passam; byte invalido vira espaco");

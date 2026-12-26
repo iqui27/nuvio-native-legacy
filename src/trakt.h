@@ -9,6 +9,7 @@
 // CREDENCIAIS ficam em art/trakt.txt ("token<TAB>clientId"), arquivo do dono:
 // tratar como segredo, nao versionar. Sem o arquivo o modulo simplesmente nao
 // faz nada e a fileira cai no que veio no pacote.
+#include "jsw.h"
 #include "vistoep.h"
 #ifndef NV_TRAKT_H
 #define NV_TRAKT_H
@@ -147,6 +148,10 @@ int trakt_e_a_seguir(const char *id);
 // Historico lido confirmou o mesmo episodio depois do progresso informado.
 int trakt_cw_concluiu(const char *id, long long progressoMs);
 int trakt_cw_concluiu_tvdb(const char *id, int tvdbEp, long long progressoMs);
+#ifdef NV_TEST_TRAKT_HOOKS
+void trakt_teste_registrar_visto(const char *id, int t, int e, long long ms);
+void trakt_teste_registrar_visto_tvdb(const char *id, int t, int e, long long ms, int tvdbEp);
+#endif
 // Oculta/reexibe a serie no progresso do Trakt (POST /users/hidden/progress_watched).
 // Sincrono, para fio de trabalho. 0 sem Trakt ou sem IMDb.
 int trakt_progresso_ocultar(const char *imdb, int ocultar);
@@ -183,7 +188,8 @@ int  trakt_lista(const char *qual, CatItem *saida, int max);
 // com free). Evita reservar TRAKT_LISTA_MAX * sizeof(CatItem) (16 KB cada) de
 // antemao. Pagina a watchlist; para no teto. Falhas HTTP ou de transporte
 // retornam um valor negativo.
-enum { TRAKT_LISTA_FALHA_REDE = -1, TRAKT_LISTA_FALHA_HTTP = -2 };
+enum { TRAKT_LISTA_FALHA_REDE = -1, TRAKT_LISTA_FALHA_HTTP = -2,
+       TRAKT_LISTA_DESATUALIZADA = -3 };
 int  trakt_lista_cresc(const char *qual, CatItem **saida, int max);
 // Teto de itens POR LISTA (watchlist, colecao), filmes + series.
 #define TRAKT_LISTA_MAX 400
@@ -226,4 +232,17 @@ int trakt_nota_vinculo(int perfil, char *out);
 int trakt_nota_conta(int perfil, const char *vinculo, char *out, size_t tam);
 // Pure payload builder: title or series IMDb:season:episode; zero removes.
 int trakt_nota_corpo(char *dst, size_t tam, const char *imdb, const char *tipo, int nota);
+// RESENHAS (Cinema B, CB-14b/CB-14c). Publicar manda um comentario PUBLICO em
+// POST /comments (o Trakt pede ao menos 5 palavras); curtir usa
+// POST/DELETE /comments/<id>/like. Nao bloqueiam: um pedido por vez, o
+// resultado em trakt_resenha_estado. 0 sem Trakt, sem IMDb ou com outro pedido
+// em curso. A nota da resenha vai a parte, por trakt_avaliar.
+#define TRAKT_RESENHA_MIN_PALAVRAS 5
+enum { TK_RESENHA_NADA = 0, TK_RESENHA_ENVIANDO, TK_RESENHA_OK, TK_RESENHA_FALHA };
+int trakt_resenha_palavras(const char *texto);
+void trakt_resenha_corpo(Jsw *w, const char *imdb, const char *tipo, const char *texto, int spoiler);
+int trakt_resenha_publicar(const char *imdb, const char *tipo, const char *texto, int spoiler);
+int trakt_resenha_curtir(long long comentario, int curtir);
+int trakt_resenha_estado(void);
+void trakt_resenha_estado_limpar(void);
 #endif

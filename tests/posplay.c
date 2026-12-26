@@ -153,6 +153,23 @@ int main(void) {
   assert(!posplay_visivel());
   puts("ok  Voltar dispensa sem pedir episodio");
 
+  // 3b. F11-27 (P5b): 2 botoes focaveis (<-/->), "Ficar nos creditos" dispensa,
+  //     Play/Pause segue ao player (nao consumido) e P5c pausa contagem regressiva.
+  posplay_fechar();
+  abrirPainel();
+  assert(posplay_teste_foco() == 0);
+  assert(posplay_quer_play_pause() == 1);
+  assert(tecla(SDLK_SPACE) == 0);
+  assert(tecla(SDLK_AUDIOPLAY) == 0);
+  assert(tecla(SDLK_PAUSE) == 0);
+  assert(posplay_visivel());
+  assert(tecla(SDLK_RIGHT) == 1 && posplay_teste_foco() == 1);
+  assert(tecla(SDLK_LEFT) == 1 && posplay_teste_foco() == 0);
+  assert(tecla(SDLK_RIGHT) == 1 && posplay_teste_foco() == 1);
+  assert(tecla(SDLK_RETURN) == 1);
+  assert(!posplay_visivel() && !posplay_pediu_episodio(&t, &e));
+  puts("ok  P5b: 2 botoes (Proximo/Ficar nos creditos) e Play/Pause segue ao player");
+
   // 4. BAIXO devolve os controles (2) e tambem nao pede nada.
   posplay_fechar();
   abrirPainel();
@@ -214,6 +231,27 @@ int main(void) {
   assert(posplay_pediu_episodio(&t, &e) && t == 5 && e == 4);
   assert(!posplay_aguarda_escolha(100)); // router owns delivered intent
   puts("ok  a contagem final toca o proximo sozinha");
+
+  // P5c: Salvo e Desfazer mantem a mesma pausa mesmo depois do prazo original.
+  posplay_fechar();
+  aquecer(3600.0, 1);
+  posplay_atualizar(0.016f, 1000, 3597.0, 3600.0, 1, 0, 1);
+  assert(fecharEm == 4000);
+  posplay_pausar_por_avaliacao(1);
+  for (Uint32 ms = 5000; ms <= 9000; ms += 4000) {
+    posplay_atualizar(0.016f, ms, 3600.0, 3600.0, 1, 0, 1);
+    posplay_pausar_por_avaliacao(1);
+    assert(posplay_visivel() && fecharEm - ms == 3000 && !posplay_pediu_episodio(&t, &e));
+  }
+  posplay_pausar_por_avaliacao(0);
+  posplay_atualizar(0.016f, 11999, 3600.0, 3600.0, 1, 0, 1);
+  assert(posplay_visivel() && !posplay_pediu_episodio(&t, &e));
+  posplay_atualizar(0.016f, 12000, 3600.0, 3600.0, 1, 0, 1);
+  assert(posplay_pediu_episodio(&t, &e) && t == 5 && e == 4);
+  posplay_pausar_por_avaliacao(1);
+  posplay_fechar();
+  assert(!posplay_pausado_por_avaliacao() && !fecharRestaMs);
+  puts("ok  P5c conserva o tempo e libera a contagem ao fechar");
 
   // Recuar durante a contagem cancela sem tirar o cartao manual. Mesmo um
   // recuo que continua na janela final nao pode rearmar o relogio antigo.
@@ -410,13 +448,13 @@ int main(void) {
     posplay_atualizar(.016f, 2000, 7150, 7200, 0, 0, 0);
     assert(!posplay_visivel());
     posplay_atualizar(.016f, 3000, 7200, 7200, 0, 0, 0);
-    assert(posplay_visivel() && posplay_sobre_video());
+    assert(posplay_visivel() && posplay_sobre_video()); // M9 overlay-only (10/12)
     assert(tecla(SDLK_RETURN) == 1 && posplay_pediu_titulo() == 0);
     filme.posCreditos = 0;
     cat_definir(&filme, 1);
     posplay_fechar(); aquecer(7200, 0);
     posplay_atualizar(.016f, 1000, 7100, 7200, 0, 0, 0);
-    assert(posplay_visivel() && posplay_sobre_video());
+    assert(posplay_visivel() && posplay_sobre_video()); // M9 overlay-only (10/12)
     assert(tecla(SDLK_RETURN) == 1 && posplay_pediu_titulo() == 0);
     extras_shot_relacionados(titulos, anos, posters, 0);
     cat_definir(&c, 1); cat_definir_episodios(0, eps, 10);

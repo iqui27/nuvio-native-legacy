@@ -129,6 +129,7 @@ typedef struct {
   int      nOpc;
   int      de;                      // total previsto agora (<= 3)
   int8_t   falta;                   // pergunta sugerida pelo #54 ou -1
+  int      limiteMin;               // O7-01: minutos exatos do mostrador; 0 = sem
 } FarolEsc;
 
 // ------------------------------------------------------------ banco
@@ -165,6 +166,12 @@ int  farolescolha_priorizar(FarolEsc *e, int perg);
 // Responde a pergunta atual com a opcao oferecida de indice `i` (0..nOpc-1).
 // 1 = aceita; 0 = terminado ou `i` fora.
 int  farolescolha_responder(FarolEsc *e, int i);
+// O7-01 (SENSE.md 12): responde a pergunta de TEMPO com minutos exatos do
+// mostrador (limite inclusivo; duracao desconhecida nao conta como zero e
+// fica). minutos <= 0 = "A noite toda" (resposta explicita, sem limite).
+int  farolescolha_responder_minutos(FarolEsc *e, int minutos);
+// Pula a pergunta atual: sem resposta e sem filtro, mas nao volta a vir.
+int  farolescolha_pular(FarolEsc *e);
 // Desfaz a ultima resposta da pessoa. 1 = desfez; 0 = nada a desfazer (sair).
 int  farolescolha_voltar(FarolEsc *e);
 

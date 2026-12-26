@@ -10,38 +10,56 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import http from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { setTimeout as dorme } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { assinar } from "./src/bilhete.js";
 
-const PORTA = 8700 + Math.floor(Math.random() * 90);
-const BASE = `http://127.0.0.1:${PORTA}`;
 const SEGREDO = "segredo-de-teste";
-let dev, estado, devLog = "";
-import * as fsMod from "node:fs";
-const require_fs = () => fsMod;
+let dev, estado, PORTA, BASE, devLog = "";
 
 before(async () => {
   estado = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "juntos-"));
-  dev = spawn(new URL("./node_modules/.bin/wrangler", import.meta.url).pathname,
-    ["dev", "--port", String(PORTA), "--ip", "127.0.0.1", "--var", `SALA_SEGREDO:${SEGREDO}`,
-     "--var", "SALA_MAX:3", "--var", "JUNTOS_DEPURAR:1", "--persist-to", estado],
-    { cwd: new URL(".", import.meta.url).pathname, env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
+  const envFile = join(estado, "teste.env");
+  writeFileSync(envFile, "");
+  dev = spawn(fileURLToPath(new URL("./node_modules/.bin/wrangler", import.meta.url)),
+    ["dev", "--local", "--port", "0", "--ip", "127.0.0.1", "--env-file", envFile,
+     "--var", `SALA_SEGREDO:${SEGREDO}`, "--var", "SALA_MAX:3", "--var", "JUNTOS_DEPURAR:1",
+     "--inspector-port", "0", "--persist-to", estado],
+    { cwd: new URL(".", import.meta.url), env: { ...process.env, WRANGLER_SEND_METRICS: "false",
+        WRANGLER_HIDE_BANNER: "true", CLOUDFLARE_CF_FETCH_ENABLED: "false",
+        WRANGLER_LOG_PATH: join(estado, "wrangler.log"), WRANGLER_LOG: "info" },
       stdio: ["ignore", "pipe", "pipe"] });
-  let log = "";
-  dev.stdout.on("data", (d) => { log += d; devLog += d; });
-  dev.stderr.on("data", (d) => { log += d; devLog += d; });
-  for (let i = 0; i < 120; i++) {
-    try { if ((await fetch(BASE + "/saude")).ok) return; } catch {}
+  let erro;
+  dev.once("error", (e) => { erro = e; });
+  dev.stdout.on("data", (d) => { devLog += d; });
+  dev.stderr.on("data", (d) => { devLog += d; });
+  // O sistema escolhe as portas. Só aceitar o serviço deste processo após /saude.
+  const limite = Date.now() + 120_000;
+  while (Date.now() < limite && dev.exitCode === null && dev.signalCode === null) {
+    if (erro) throw erro;
+    const pronto = devLog.match(/Ready on http:\/\/127\.0\.0\.1:(\d+)(?:\s|\x1b)/);
+    if (pronto) {
+      PORTA = Number(pronto[1]);
+      BASE = `http://127.0.0.1:${PORTA}`;
+      try {
+        const resposta = await fetch(BASE + "/saude", { signal: AbortSignal.timeout(2000) });
+        if (resposta.ok && dev.exitCode === null && dev.signalCode === null) return;
+      } catch { /* o Worker ainda está iniciando */ }
+    }
     await dorme(250);
   }
-  throw new Error("wrangler dev nao subiu:\n" + log.slice(-2000));
+  throw erro || new Error("wrangler dev nao subiu:\n" + devLog.slice(-2000));
 });
-after(() => { if (process.env.JUNTOS_LOG) require_fs().writeFileSync(process.env.JUNTOS_LOG, devLog); dev?.kill("SIGINT"); try { rmSync(estado, { recursive: true, force: true }); } catch {} });
+after(() => {
+  if (process.env.JUNTOS_LOG) writeFileSync(process.env.JUNTOS_LOG, devLog);
+  dev?.kill("SIGINT");
+  if (estado) rmSync(estado, { recursive: true, force: true, maxRetries: 3 });
+});
 
-const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
 const novaSala = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 let nn = 0;
 const bilhete = (sala, pessoa, papel, extra = {}) => assinar(SEGREDO,
@@ -65,7 +83,7 @@ class Par {
     this.ws.addEventListener("message", (e) => {
       const quando = Math.max(Date.now() + this.atrasoUm(), this.ultVolta);
       this.ultVolta = quando;
-      setTimeout(() => this.chegou(JSON.parse(e.data)), quando - Date.now());
+      setTimeout(() => this.chegou(JSON.parse(e.data)), Math.max(0, quando - Date.now()));
     });
     this.ws.addEventListener("close", (e) => { this.fechou = e.code; });
     await new Promise((ok, erro) => {
@@ -88,7 +106,7 @@ class Par {
     const quando = Math.max(Date.now() + this.atrasoUm(), this.ultIda);
     this.ultIda = quando;
     const txt = JSON.stringify(m);
-    setTimeout(() => { if (this.ws.readyState === 1) this.ws.send(txt); }, quando - Date.now());
+    setTimeout(() => { if (this.ws.readyState === 1) this.ws.send(txt); }, Math.max(0, quando - Date.now()));
   }
   esperar(f, ms = 8000) {
     const ja = this.caixa.find(f);
@@ -172,7 +190,7 @@ test("tres TVs com rede ruim e relogios errados: depois do play agendado, todas 
   // O t0 tem de estar no futuro para quem tem a pior rede tambem.
   assert.ok(r.sala.rel.t0 > Date.now() - 50, "t0 do play agendado ja passou");
   // O lobby agenda três segundos de contagem. Amostra depois do t0 da sala.
-  await dorme(Math.max(0, h.sala.rel.t0 - (h.agora() + h.offset)) + 650);
+  await dorme(Math.max(500, r.sala.rel.t0 - Date.now() + 700));
   const pos = [h, r, f].map((p) => p.posAlvo());
   const spread = (Math.max(...pos) - Math.min(...pos)) * 1000;
   // Erro do relogio <= rtt/2 da melhor amostra: com 150-300 ms de ida, ~150 ms.
@@ -211,8 +229,8 @@ test("tres TVs com rede ruim e relogios errados: depois do play agendado, todas 
 
   // Celular de h: primeiro uso pelo bilhete, depois pela chave de sessao.
   // O QR leva so a sala e um codigo de 8 caracteres que a TV pede a sala.
-  h.mandar({ t: "celular", chat: 1 });
-  const cod = (await h.esperar((m) => m.t === "celular")).codigo;
+  h.mandar({ t: "celular", chat: 1, gen: 7 });
+  const cod = (await h.esperar((m) => m.t === "celular" && m.gen === 7)).codigo;
   assert.equal(await statusUpgrade(`s=${sala}&c=ZZZZ`), 401);
   const pag = await fetch(`${BASE}/j/${sala}${cod}`);
   assert.equal(pag.status, 200);
@@ -224,11 +242,15 @@ test("tres TVs com rede ruim e relogios errados: depois do play agendado, todas 
   const chat = await f.esperar((m) => m.t === "chat");
   assert.equal(chat.txt, "pipoca pronta");
   assert.equal(chat.de, "h");
+  const pareado = (m) => m.t === "membro" && m.id === "h" && m.cel === true;
+  await h.esperar((m) => pareado(m) && m.celOn === true);
+  h.limpar();
   c.fechar();
-  await dorme(200);
+  await h.esperar((m) => pareado(m) && m.celOn === false);
   const reuso = await new Par("cel-reuso", { atraso: [0, 0], jitter: 0 }).abrir(`s=${sala}&c=${cod}`);
   assert.equal(await reuso.esperarFechar(), 4401, "codigo do QR e de uso unico");
   const c2 = await new Par("cel2", { atraso: [0, 0], jitter: 0 }).abrir(`s=${sala}&k=${ses.k}`);
+  await h.esperar((m) => pareado(m) && m.celOn === true);
   const hist = await c2.esperar((m) => m.t === "historico");
   assert.equal(hist.itens[0].txt, "pipoca pronta");
 
@@ -242,4 +264,32 @@ test("tres TVs com rede ruim e relogios errados: depois do play agendado, todas 
   const zumbi = await new Par("z", { atraso: [0, 0], jitter: 0 }).abrir("b=" + await bilhete(sala, "h", "anfitriao", { cfg: { ep: "tt1" } }));
   await zumbi.esperar((m) => m.t === "erro" && m.k === "fim");
   for (const p of [h, r2, c2, d, zumbi]) p.fechar();
+});
+
+test("consulta interna devolve o anfitrião atual após passar o controle", async () => {
+  const sala = novaSala();
+  const interno = async () => assinar(SEGREDO, { sala, pessoa: "nuvio-recomendacoes", papel: "anfitriao",
+    tipo: "anfitriao_atual", exp: Math.floor(Date.now() / 1000) + 30, n: "int" + ++nn });
+  const consultar = async (b) => fetch(`${BASE}/interno/anfitriao?s=${sala}&b=${encodeURIComponent(b)}`);
+
+  const h = await new Par("h-int", { atraso: [0, 0], jitter: 0 }).abrir("b=" + await bilhete(sala, "h", "anfitriao",
+    { cfg: { ep: "tt1160419", titulo: "Duna" } }));
+  await h.esperar((m) => m.t === "sala");
+  const r = await new Par("r-int", { atraso: [0, 0], jitter: 0 }).abrir("b=" + await bilhete(sala, "r", "convidado"));
+  await r.esperar((m) => m.t === "sala");
+
+  let res = await consultar(await interno());
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { sala, anfitriao: "h" });
+
+  // Bilhete comum de TV, sem o tipo interno, não abre a consulta.
+  res = await consultar(await bilhete(sala, "h", "anfitriao"));
+  assert.equal(res.status, 401);
+
+  h.mandar({ t: "moderar", acao: "anfitriao", quem: "r" });
+  await h.esperar((m) => m.t === "aviso" && m.k === "anfitriao" && m.quem === "r");
+  res = await consultar(await interno());
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { sala, anfitriao: "r" });
+  h.fechar(); r.fechar();
 });

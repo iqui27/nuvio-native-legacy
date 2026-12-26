@@ -78,7 +78,7 @@ int nv_test_clock_gettime(clockid_t id, struct timespec *ts) {
 
 // Pipeline falso: pos e dur sob controle total do teste.
 static double dur, pos, creditos;
-static int ativo, pausado, buffer, terminou, nBuscas, nAberturas;
+static int ativo, pausado, buffer, terminou, nBuscas, nAberturas, seekRecusado, seekDesistiu;
 static char urlAtual[4096];
 int video_tocar(const char *url) {
   nAberturas++;
@@ -87,7 +87,8 @@ int video_tocar(const char *url) {
 }
 void video_parar(void) { ativo = 0; }
 void video_pausar(int p) { pausado = p; }
-void video_buscar(double p) { nBuscas++; pos = p; }
+void video_buscar(double p) { nBuscas++; if (!seekRecusado) pos = p; }
+int video_seek_desistiu(void) { return seekDesistiu; }
 int video_pausa_confirmada(void) { return pausado; }
 int video_tocando(void) { return ativo && !pausado; }
 unsigned video_bufferando_ms(void) { return (unsigned)buffer; }
@@ -103,6 +104,14 @@ static const char *const fonte = "https://example.invalid/teste.mp4";
 int video_iniciar_auto(void) { return 1; }
 double video_creditos(void) { return creditos; }
 double video_creditos_nomeado(void) { return creditos; }
+
+// A sonda HTTP real fica fora do teste; o cenario controla a resposta como o
+// backend falso controla o seek.
+static int probeSemRange;
+void seekprobe_iniciar(const char *url, const char *headers) { (void)url; (void)headers; }
+int seekprobe_resultado(const char *url) {
+  return url ? probeSemRange : -1;
+}
 
 // OS DESTINOS, virados contadores pelo renome do .sh. A marcacao de vistos
 // parte daqui (fecharSessao) para o Trakt (scrobble stop) e para o
@@ -141,7 +150,14 @@ int visto_episodios(const char *imdb, const char *tipo, const VistoPar *pares,
 // Mantem os headers do SDK macOS; seleciona so a implementacao nativa real.
 #undef __APPLE__
 #include "../src/trailer.c"
-static void quadro(void) { player_atualizar(.016f, SDL_GetTicks()); }
+// Os outros testes que incluem esta fixture usam o relogio real da SDL.
+enum { QUADRO_MS = 16 };
+static Uint32 ticks;
+Uint32 nv_test_ticks(void) { return ticks ? ticks : SDL_GetTicks(); }
+static void quadro(void) {
+  if (ticks) ticks += QUADRO_MS;
+  player_atualizar(QUADRO_MS / 1000.0f, nv_test_ticks());
+}
 
 // Abre, assiste `p` segundos de reproducao real com o pipeline informando `d`
 // de duracao (a do trailer, quando e o veneno), e sai — o momento em que
@@ -172,6 +188,17 @@ static void abrir(int filme, const char *imdb, const char *meta,
   player_encerrar();
 }
 
+// F11-25/P8: progresso salvo abre a pergunta "Retomar"/"Do inicio" em vez
+// de pular direto. Os cenarios que medem reproducao retomada escolhem
+// explicitamente "Retomar"; a pergunta em si e coberta por player_android_p8.c.
+static int responderRetomar(void) {
+  for (int i = 0; i < 8 && !player_retomar_pergunta_aberta(); i++) quadro();
+  if (!player_retomar_pergunta_aberta()) return 0;
+  player_retomar_pergunta_responder(1);
+  quadro();
+  return 1;
+}
+
 // Filme sem minutagem (so a prova de reproducao decide), ja com a fonte aberta
 // e o ponto salvo (`progresso`, em %) retomado.
 static void sessao(const char *imdb, int progresso, double d) {
@@ -179,6 +206,7 @@ static void sessao(const char *imdb, int progresso, double d) {
   strcpy(c.imdb, imdb); strcpy(c.tipo, "movie"); c.progresso = progresso;
   cat_definir(&c, 1); nTrakt = nVisto = 0; dur = d; creditos = 0;
   player_abrir(0, fonte); quadro(); quadro();
+  responderRetomar();
 }
 // `seg` segundos de relogio tocando a `vel` vezes a velocidade normal.
 static void tocar(int seg, double vel) {
@@ -199,9 +227,17 @@ static void testarRestartReload(void) {
       actionKey(SDL_KEYUP, SDLK_PAUSE, 0);
     }
     assert(pausado == pause);
-    // The first transport action after movie Play is Restart, reached normally.
-    actionKey(SDL_KEYDOWN, SDLK_RIGHT, 0);
-    actionKey(SDL_KEYUP, SDLK_RIGHT, 0);
+    // Play -> Legendas -> Fontes -> Opcoes -> Assistir do comeco.
+    player_shot_estado(nv_test_ticks(), pos, dur, !pause, 0, 0, 0);
+    for (int i = 0; i < 3; i++) {
+      actionKey(SDL_KEYDOWN, SDLK_RIGHT, 0);
+      actionKey(SDL_KEYUP, SDLK_RIGHT, 0);
+    }
+    actionKey(SDL_KEYDOWN, SDLK_RETURN, 0);
+    actionKey(SDL_KEYUP, SDLK_RETURN, 0);
+    for (int i = 0; i < 30; i++) quadro();
+    actionKey(SDL_KEYDOWN, SDLK_DOWN, 0);
+    actionKey(SDL_KEYUP, SDLK_DOWN, 0);
     int seeks = nBuscas, opens = nAberturas;
     actionKey(SDL_KEYDOWN, SDLK_RETURN, 0);
     assert(nBuscas == seeks + 1 && pos == 0);
@@ -232,6 +268,7 @@ static void testarRestartReload(void) {
 }
 int main(void) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0); dados_iniciar(""); ling_local_legenda("none");
+  ticks = 1;
 
   // Feed real: historico e progresso locais, sem cqregra_registrar no teste.
   cat_historico_definir_id("tt0018578", "movie", 1);
@@ -524,7 +561,10 @@ int main(void) {
   // fim (1250 s de 1300, 96%): paridade com o oficial, concluido pela posicao.
   sessao("tt90000025", 0, 1300); tocar(600, 1); player_encerrar();
   assert(prog_tocou("tt90000025") == 1 && cat_item(0)->progresso == 46);
-  sessao("tt90000025", 46, 1300); assert(pos == 598);
+  // O registro local exato (600/1300) vale mais que o percentual inteiro do
+  // catalogo (46% => 598): player_regra_retomada_inicial aceita a pequena
+  // discrepancia de arredondamento e retoma no ponto real.
+  sessao("tt90000025", 46, 1300); assert(pos == 600);
   manter = 1;
   for (int k = 0; k < 2; k++) {
     tocar(170, 1);
@@ -596,17 +636,23 @@ int main(void) {
 
   puts("PASS: trailer, seek, pausa e buffer nao marcam; reproducao real grava progresso e visto");
   // CONTINUAR ASSISTINDO DURANTE A SESSAO (o relato: ~16% assistidos, seek
-  // ate ~94%). Antes o ponto so ia para o registro na SAIDA; agora vai ~0,7 s
-  // depois de soltar o seek (scheduleProgressSyncAfterSeek do oficial) e ao
-  // pausar — sem esperar o Voltar.
+  // ate ~94%). A gravacao espera 3 s desde a ultima tecla e o fim do buffer.
   sessao("tt90000030", 0, 1449);
   tocar(232, 1);
   { ProgRegistro r;
+    Uint32 ultimoScrub = ticks;
     player_shot_buscando(1); quadro();
     pos = 1364; player_shot_buscando(0);
+    SDL_Delay(3001);   // a gravacao real espera 3 s sem nova tecla depois do seek
     for (int i = 0; i < 20; i++) quadro();   // 0,32 s: debounce ainda armado
     assert(!prog_por_chave("tt90000030", &r) || r.posSeg < 1300);
-    for (int i = 0; i < 40; i++) quadro();   // passou dos 0,7 s
+    while (ticks - ultimoScrub + QUADRO_MS < 3000) quadro();
+    assert(!prog_por_chave("tt90000030", &r) || r.posSeg < 1300);
+    buffer = 1;
+    for (int i = 0; i < 10; i++) quadro();   // passou de 3 s, ainda em buffer
+    assert(!prog_por_chave("tt90000030", &r) || r.posSeg < 1300);
+    buffer = 0;
+    for (int i = 0; i < 10; i++) quadro();   // inclui a proxima tentativa (0,1 s)
     assert(prog_por_chave("tt90000030", &r) && fabs(r.posSeg - 1364) < 1.0);
     // Pausa grava o ponto (>= 5 s depois do ultimo).
     tocar(10, 1);
@@ -647,6 +693,69 @@ int main(void) {
   player_encerrar();
 
   testarRestartReload();
+
+  // #713/LAT-ADD: o backend recusa a retomada numa fonte sem Range e o video
+  // segue do zero. Sem a guarda, sair aos 100 s substitui o ponto valido de
+  // 40%; com ela o ponto antigo so cede depois de ultrapassado de verdade.
+  assert(prog_gravar_local("tt90000713", 0, 0, 240, 600, 1));
+  { CatItem c = {0};
+    strcpy(c.imdb, "tt90000713"); strcpy(c.tipo, "movie"); c.progresso = 40;
+    cat_definir(&c, 1); nTrakt = nVisto = 0; dur = 600; creditos = 0;
+    pos = 0; seekRecusado = 1; seekDesistiu = 0;
+    int buscas0 = nBuscas;
+    player_abrir(0, fonte); quadro(); quadro();
+    assert(responderRetomar());
+    assert(nBuscas > buscas0 && pos == 0);
+    seekDesistiu = 1; quadro();
+    tocar(100, 1); player_encerrar();
+    ProgRegistro r;
+    assert(prog_por_chave("tt90000713", &r) && fabs(r.posSeg - 240) < 1.0);
+
+    pos = 0; seekDesistiu = 0;
+    player_abrir(0, fonte); quadro();
+    assert(responderRetomar());
+    seekDesistiu = 1; quadro();
+    tocar(250, 1); player_encerrar();
+    assert(prog_por_chave("tt90000713", &r) && fabs(r.posSeg - 250) < 1.0);
+    seekRecusado = seekDesistiu = 0;
+  }
+
+  // A sonda pode avisar primeiro; isso nao pode impedir a protecao quando o
+  // salto se mostra impossivel na mesma sessao.
+  assert(prog_gravar_local("tt90000714", 0, 0, 240, 600, 1));
+  { CatItem c = {0};
+    strcpy(c.imdb, "tt90000714"); strcpy(c.tipo, "movie"); c.progresso = 40;
+    cat_definir(&c, 1); nTrakt = nVisto = 0; dur = 600; creditos = 0;
+    pos = 0; seekRecusado = 1; seekDesistiu = 0; probeSemRange = 0;
+    player_abrir(0, fonte); quadro(); quadro();
+    assert(responderRetomar());
+    probeSemRange = 1; quadro();
+    seekDesistiu = 1; quadro();
+    tocar(100, 1); player_encerrar();
+    ProgRegistro r;
+    assert(prog_por_chave("tt90000714", &r) && fabs(r.posSeg - 240) < 1.0);
+    seekRecusado = probeSemRange = 0;
+  }
+
+  // A sonda sozinha nao prova recusa: num host que ainda nao informa a falha,
+  // um salto para dentro do buffer pode dar certo. Nesse caso a posicao real
+  // continua valendo; a guarda so entra quando o backend confirma a recusa.
+  assert(prog_gravar_local("tt90000715", 0, 0, 500, 600, 1));
+  { CatItem c = {0};
+    strcpy(c.imdb, "tt90000715"); strcpy(c.tipo, "movie"); c.progresso = 83;
+    cat_definir(&c, 1); nTrakt = nVisto = 0; dur = 600; creditos = 0;
+    pos = 0; seekRecusado = 1; seekDesistiu = 0; probeSemRange = 1;
+    player_abrir(0, fonte); quadro(); quadro();
+    assert(responderRetomar());
+    seekRecusado = 0;
+    tocar(100, 1);
+    video_buscar(50); quadro();
+    assert(pos == 50);
+    player_encerrar();
+    ProgRegistro r;
+    assert(prog_por_chave("tt90000715", &r) && fabs(r.posSeg - 50) < 1.0);
+    probeSemRange = 0;
+  }
 
   puts("PASS: trailer, pausa, buffer e seek sem reproducao nao marcam; >= 90% pela posicao conclui (oficial)");
   return 0;

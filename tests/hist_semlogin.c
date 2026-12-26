@@ -100,6 +100,7 @@ static int ativo = 1, escolhido;
 static uint64_t geracaoSessao = 1;
 int  perfis_ativo(void)          { return ativo; }
 int  perfis_ativo_addons(void)   { return ativo; }
+int  perfis_principal(void)      { return 1; }
 int  perfis_n(void)              { return 2; }
 int  perfis_precisa_escolher(void) { return !escolhido; }
 const char *perfis_dono(void)    { return ""; }
@@ -129,6 +130,8 @@ static void escolher(int indice) {
 uint64_t perfis_sessao_geracao(void) { return geracaoSessao; }
 int perfis_sessao_atual(uint64_t g) { return g == geracaoSessao; }
 int perfis_sessao_travar(uint64_t g) { return g == geracaoSessao; }
+// Sem disputa pela trava neste teste. A tentativa ainda rejeita a sessão vencida.
+int perfis_sessao_tentar(uint64_t g) { return perfis_sessao_travar(g); }
 void perfis_sessao_destravar(void) {}
 void perfis_invalidar_sessao(void) { geracaoSessao++; }
 int perfis_puxar(void) { return 2; }
@@ -167,6 +170,11 @@ void desc_repetir_silencioso(void) {}
 void desc_repetir(void) {}
 void desc_repetir_addons(void) {}
 void desc_refazer_continuar(void) {}
+static int nDescEsquecerCatalogo;
+void desc_esquecer_catalogo_perfil(void) {
+  nDescEsquecerCatalogo++;
+  cat_definir_tudo(NULL, 0, NULL, 0);
+}
 void desc_loc_apagar(void) {}
 void desc_esquecer(void) {}
 void desc_tmdb_definir(const char *c) { (void)c; }
@@ -174,7 +182,10 @@ void desc_abrir_sessao(void) {}
 void desc_sessao_passo(void) {}
 int  desc_sessao_preparada(void) { return 1; }
 const char *desc_genero_pt(const char *s) { return s; }
-#include "plugins.h"
+// Retrato minimo de plugins.h, sem puxar streams.h/SDL para um harness de sync.
+#define TEST_PLUG_REPOS_MAX 24
+typedef struct { char url[600]; char nome[96]; int ativo; char tipo[24]; } PlugRepo;
+typedef struct { PlugRepo lista[TEST_PLUG_REPOS_MAX]; int n; unsigned rev, geracao; int pendente; } PlugRetrato;
 void plugins_retrato(PlugRetrato *r) { memset(r, 0, sizeof *r); }
 int  plugins_confirmar(unsigned rev, unsigned geracao) { (void)rev; (void)geracao; return 0; }
 int  plugins_definir_da_conta(const PlugRepo *l, int n, unsigned g) { (void)l; (void)n; (void)g; return 0; }
@@ -208,6 +219,8 @@ int  col_resposta_valida(const char *j) { return j && *j; }
 void colfileiras_sincronizar(void) {}
 int  colfileiras_receber(const char *j) { return col_definir_json(j); }
 int colfileiras_receber_cache(const char *j) { return col_definir_json(j); }
+int colfileiras_receber_semente(const char *j) { return col_definir_json(j); }
+int colfileiras_perfil_vazio(void) { return 1; }
 void colfileiras_contexto(void) {}
 void senseregras_esquecer(void) {}
 void sensebyok_esquecer_tudo(void) {}
@@ -215,6 +228,7 @@ int  contalib_aplicar_catalogo(void) { return 0; }
 int  contalib_aplicar_vistos(void) { return 0; }
 void contalib_esquecer(void) {}
 int  contalib_n(void) { return 0; }
+int  contalib_mantidos_contar(const char *json) { (void)json; return 0; }
 const void *contalib_item(int i) { (void)i; return NULL; }
 int  contalib_ler_biblioteca(const char *j) { (void)j; return 0; }
 int  contalib_ler_vistos(const char *j) { (void)j; return 0; }
@@ -298,6 +312,9 @@ void rewatch_esquecer(void) {}
 void segfontes_animeskip_id_conta(const char *id) { (void)id; }
 void psparede_esquecer(void) {}
 __attribute__((weak)) int addons_perfil_da_lista(void) { return 0; }
+// Teto de "concluido" do continuar-assistindo com o padrao da grade (90):
+// a prova e de persistencia sem login, nao da leitura dos ajustes.
+int ajustes_cw_concluido(void) { return 90; }
 
 // Salvos sem migracao pendente (o modulo tem teste proprio).
 struct SalvoItem;
@@ -309,6 +326,8 @@ int  salvos_perfil_atual(void) { return 1; }
 void cf_esquecer(void) {}
 void ov_esquecer(void) {}
 void visto_iniciar(void) {}
+void introcontrib_definir_introdb_conta(const char *txt) { (void)txt; }
+void mdbponte_iniciar(void) {}
 
 // ------------------------------------------------------------ roteiro
 
@@ -316,6 +335,23 @@ static int falhas;
 static void confere(const char *d, int ok) {
   printf("  %-66s %s\n", d, ok ? "ok" : "FALHOU");
   if (!ok) falhas++;
+}
+
+static void semearCatalogo(const char *id, const char *dono) {
+  CatItem *it = calloc(1, sizeof *it);
+  CatFileira fil;
+  if (!it) return;
+  snprintf(it->imdb, sizeof it->imdb, "%s", id);
+  snprintf(it->titulo, sizeof it->titulo, "Titulo do perfil %s", dono);
+  snprintf(it->tipo, sizeof it->tipo, "movie");
+  memset(&fil, 0, sizeof fil);
+  snprintf(fil.chave, sizeof fil.chave, "addon_%s", dono);
+  snprintf(fil.titulo, sizeof fil.titulo, "Fileira do perfil %s", dono);
+  snprintf(fil.tipo, sizeof fil.tipo, "movie");
+  fil.ini = 0;
+  fil.n = 1;
+  cat_definir_tudo(it, 1, &fil, 1);
+  free(it);
 }
 
 #define ID "tt7654321"
@@ -352,16 +388,25 @@ int main(void) {
 
   // VOLTA AO PERFIL 1 pelo caminho que o app.c passa a chamar:
   // perfilAbrirSessao -> sync_abrir_sessao -> sync_iniciar. A reabertura
-  // reposiciona o contexto e o jornal re-marca o que e do 1.
+  // reposiciona o contexto e o jornal re-marca o que e do 1. Antes dela o
+  // catalogo em memoria e o do 2: sem o descarte ele vazaria para a home do 1
+  // ate a proxima descoberta/cache valida.
+  semearCatalogo("tt9000002", "2");
   escolher(1);
   sync_abrir_sessao(2);
+  confere("catalogo do perfil 2 sai na abertura do perfil 1",
+          cat_n() == 0 && cat_n_fileiras() == 0 && nDescEsquecerCatalogo == 1);
   sync_iniciar();
   confere("o assistido do perfil 1 volta pelo jornal",
           cat_historico_estado_id(ID, "movie") == 1);
 
-  // O 2, que nunca marcou nada, continua vazio — nada mistura.
+  // O 2, que nunca marcou nada, continua vazio — nada mistura. Na volta o
+  // catalogo em memoria e o do 1: o mesmo descarte impede o vazamento inverso.
+  semearCatalogo("tt9000001", "1");
   escolher(2);
   sync_abrir_sessao(1);
+  confere("catalogo do perfil 1 sai na abertura do perfil 2",
+          cat_n() == 0 && cat_n_fileiras() == 0 && nDescEsquecerCatalogo == 2);
   sync_iniciar();
   confere("perfil 2 continua sem o assistido do 1",
           cat_historico_estado_id(ID, "movie") == -1);

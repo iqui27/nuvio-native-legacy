@@ -60,4 +60,33 @@ for cod in idiomas.IDIOMAS:
         assert re.search(idiomas.ESCRITA[cod], val), "%s: no script in %r" % (cod, val)
 print("i18n: Desfazer o ajuste presente")
 PY
+# The remote guide picks its title from two arrays through a ternary, so no scan
+# sees the strings next to i18n(). Every one of them needs a key in all tables.
+python3 - <<'PY'
+import re, sys
+sys.path.insert(0, "tools")
+import idiomas
+src = open("src/dicascontrole.c", encoding="utf-8").read()
+corpo = src[src.index("static const char *acaoTV("):]
+corpo = corpo[:corpo.index("\n}")]
+chaves = sorted(set(re.findall(r'"([^"]+)"', corpo)))
+assert len(chaves) >= 7, chaves
+mestra = {pt: en for _, pt, en in idiomas.ler_mestra()}
+falta = ["en: " + c for c in chaves if not mestra.get(c, "").strip()]
+for cod in idiomas.IDIOMAS:
+    irma = {pt: v for _, pt, v in idiomas.ler_irma(cod)}
+    falta += ["%s: %s" % (cod, c) for c in chaves
+              if not irma.get(c, "").strip() or irma[c] == c]
+# Where each key leads: same screen, also read from an array. A name such as
+# Spotlight stays the same in every language, so only the key is required.
+corpo = src[src.index("DESTINO[4] = {"):]
+destinos = re.findall(r'"([^"]+)"', corpo[:corpo.index("}")])
+assert len(destinos) == 4, destinos
+falta += ["en: " + c for c in destinos if not mestra.get(c, "").strip()]
+for cod in idiomas.IDIOMAS:
+    irma = {pt: v for _, pt, v in idiomas.ler_irma(cod)}
+    falta += ["%s: %s" % (cod, c) for c in destinos if not irma.get(c, "").strip()]
+assert not falta, "remote guide without translation: %s" % falta[:8]
+print("i18n: guia do controle presente (%d frases)" % (len(chaves) + len(destinos)))
+PY
 echo "i18n: tudo ok"

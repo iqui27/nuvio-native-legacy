@@ -1,20 +1,18 @@
-// PERFIL DO AMIGO, tela cheia (tela C do desenho aprovado em 02/10/2026).
-//
-// A esquerda: o rosto grande, o nome, "Amigos ha 2 meses · pelo codigo" (com a
-// FONTE pequena — e o unico lugar do social em que ela aparece), o "gosto
-// parecido" e os quatro numeros do mes. A direita: tres fileiras de cartazes —
-// Assistindo, Gostou recentemente e Voce mandou (com o estado de cada um).
-//
-// Abre pela fileira de amigos da home (OK no rosto) e pela linha do amigo na
-// aba Amigos do painel. OK num cartaz abre o titulo; Voltar fecha. Os dados
-// vem so de socialvis.h (socialvis_perfil); o que o servidor ainda nao da sai
-// como "—" ou como fileira vazia, nunca como numero inventado.
+// Perfil de amigo em tela cheia (Fluxo 07, S-13 e S-14).
+// A barra troca de amigo. O cabeçalho mostra identidade e afinidade. Perfil
+// reúne as ações e as fileiras de títulos. Resenhas inclui recomendações e
+// exige confirmação para revelar spoilers. O feed de socialvis só alimenta
+// fileiras de atividade autorizada. Um título em comum também exige que o
+// perfil ativo tenha concluído o mesmo título.
 #ifndef NV_AMIGOPERFIL_H
 #define NV_AMIGOPERFIL_H
 #include <SDL2/SDL.h>
 #include <stddef.h>
 
 void amigoperfil_abrir(const char *pessoaId);
+// Antes das camadas em app_evento. Só retém outro KEYDOWN de um OK
+// iniciado aqui. KEYUP e perda de foco também seguem para o destino.
+int  amigoperfil_gesto(const SDL_Event *e);
 void amigoperfil_evento(const SDL_Event *e);
 void amigoperfil_atualizar(float dt, Uint32 agora);
 void amigoperfil_desenhar(Uint32 agora);

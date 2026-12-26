@@ -17,7 +17,9 @@
 #include <time.h>
 #include <pthread.h>
 struct DtsEngine;
-/* #605: strip HDR10+ dynamic SEI from HEVC (play as HDR10). Default off. */
+/* #605: manual HDR10+ dynamic-SEI strip. #645 also strips it whenever this
+ * engine outputs Dolby Vision: HDR10+ has no use there and can win the TV's
+ * hybrid DV+HDR10+ mode selection. */
 static volatile int g_hdr10p_strip;
 void dts_engine_set_hdr10p_strip(int on) { g_hdr10p_strip = on ? 1 : 0; }
 #include "hdr10plus.h"
@@ -63,6 +65,7 @@ struct DtsEngine { DtsMediaInfo info; };
 void dts_engine_buffer_info(DtsEngine *e,DtsBufferInfo *b) { (void)e; if(b) memset(b,0,sizeof *b); }
 DtsEngine *dts_engine_source_create(const char *u,const char *h,int m) { (void)u;(void)h;(void)m;return NULL; }
 int dts_engine_source_read(DtsEngine *e,int64_t o,unsigned char *d,int n,int fd) { (void)e;(void)o;(void)d;(void)n;(void)fd;return -1; }
+void dts_engine_source_reset_stream(DtsEngine *e) { (void)e; }
 int64_t dts_engine_source_total(DtsEngine *e) { (void)e;return -1; }
 DtsEngine *dts_engine_create(void) { return calloc(1, sizeof(DtsEngine)); }
 int dts_engine_available(void) { return 0; }
@@ -305,7 +308,7 @@ struct DtsEngine {
   int allow_mp4, mp4_p8_compat_verified, hdr10_base;
   NvMp4Pair *mp4;
 #endif
-  int hdr10p_strip;            /* #605: HEVC HDR10+ SEI removal snapshot at open */
+  int hdr10p_strip;            /* manual #605 snapshot at open; DV output strips regardless (#645) */
   uint8_t *hdr10p_buffer;
   unsigned hdr10p_capacity;
   AVFrame *decoded, *encoded;
@@ -1607,13 +1610,16 @@ static int64_t seek_fluxo(void *opaque,int64_t offset,int whence) {
   pthread_mutex_unlock(&e->range_lock);
   return e->pos;
 }
-static void fx_close(DtsEngine *e) {
+static void fx_stop_stream(DtsEngine *e) {
   pthread_mutex_lock(&e->range_lock);
   e->fx_stop=1; pthread_cond_broadcast(&e->range_wake);
   if(fx_abortable(e))__atomic_store_n(&e->source_cancel,1,__ATOMIC_RELAXED);
   pthread_mutex_unlock(&e->range_lock);
   if(e->fx_thread_ok) pthread_join(e->fx_thread,NULL);
   e->fx_thread_ok=0; e->fx_stop=0; e->fx_req=-1; e->fx_eof=e->fx_err=0; e->fx_lo=e->fx_hi=0;
+}
+static void fx_close(DtsEngine *e) {
+  fx_stop_stream(e);
   if(e->fx_buf) rings_add(-e->fx_cap);
   free(e->fx_buf); e->fx_buf=NULL;
 }
@@ -2058,6 +2064,9 @@ int dts_engine_source_read(DtsEngine *e,int64_t offset,unsigned char *data,int n
     char *probe=rede_baixar_trecho64_final(e->url,e->headers,0,255,
       &got,&total,&status,&e->cancelled,fin,&cross);
     if(!probe || total<=0) { free(probe); return -1; }
+    /* Range lanes can reuse the bounded probe directly. The sequential reader
+     * still validates its streaming lane once; moviebuffer then resets that
+     * validation stream before the player chooses the first playback offset. */
     int probe_n=e->source_range && offset==0 ? (n<got?n:(int)got) : 0;
     if(probe_n) memcpy(data,probe,(size_t)probe_n);
     free(probe);
@@ -2079,6 +2088,12 @@ int dts_engine_source_read(DtsEngine *e,int64_t offset,unsigned char *data,int n
   }
   if(seek_fluxo(e,offset,SEEK_SET)<0) return -1;
   return read_fluxo_pending(e,data,n,pending_fd);
+}
+void dts_engine_source_reset_stream(DtsEngine *e) {
+  /* Startup probing validates the sequential lane. Do not leave that lane
+   * prefetching byte zero behind the player's back: the first real client
+   * read decides whether the cache starts at zero or directly at resume. */
+  if(e && e->source_stream) fx_stop_stream(e);   /* keep the ring allocation for the real first read */
 }
 int64_t dts_engine_source_total(DtsEngine *e) {
   if(!e)return -1;
@@ -5612,7 +5627,7 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
     if(result==1 && (f->kind==DTS_AUDIO || f->kind==DTS_VIDEO))
       __atomic_store_n(&e->range_live,1,__ATOMIC_RELAXED);
     if(result!=1 || f->kind!=DTS_VIDEO) break;
-    if(e->hdr10p_strip && !strcmp(e->info.video_codec,"hevc")) {
+    if((e->hdr10p_strip || (e->dv && e->info.dovi_profile)) && !strcmp(e->info.video_codec,"hevc")) {
       size_t size=0;
       /* Fail-soft like the Samsung remux: a packet the filter cannot rewrite
        * reaches the TV as it is, never a session error. */

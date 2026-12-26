@@ -210,7 +210,9 @@ typedef enum {
   //   uPar.y  = 1 dissolve a base em alfa (o fundo atras aparece);
   //             0 deixa a arte inteira
   //   uCor.r  = inicio do veu inferior em 0..1; 0 usa o padrao 0,38
-  //   uCor.a  = alfa da arte; uCor.g/b nao sao usados
+  //   uCor.a  = alfa da arte; uCor.g/b nao sao usados nos dois casos acima
+  //   uPar.y < 0 (Cinema do Fluxo00) dissolve o topo ate a fracao -uPar.y.
+  //   Nesse caso uCor.rgb traz as opacidades dos veus esquerdo, direito e inferior.
   //   uFoco   = forca do veu de leitura, 0 a 1 (0 = arte pura, sobre o trailer)
   //   uRaio   = canto, como no GFX_CARD (fracao da altura)
   //   uTexAsp = w/h da textura (gfx_tex_aspect_atual)
@@ -327,8 +329,40 @@ typedef enum {
   // GFX_HERO_M6 — A3: arte do hero M6 em cover + veus lateral e base numa
   // passada opaca (sem blend e sem discard, libera Forward Pixel Kill).
   GFX_HERO_M6 = 62,
-  GFX_NMODOS = 63
+  // Fundo da Dinamica + primeira arte de luz em cover, sem tela intermediaria.
+  GFX_LUZ_DIN = 63,
+  // Compostos opcionais: o diagnostico de 64 bits usa os modos originais.
+  GFX_ARTE_CB = 64,
+  GFX_VEUS_CB = 65,
+  // Um fundo de tela cheia adiado (gfx_luz_canal_adiar) com o GFX_VEU_CSS que veio
+  // por cima. So gfx_rect escolhe este modo.
+  GFX_FUNDO_VEU = 66,
+  // O par de degrades cruzados de gfx_degrade_par numa passada.
+  GFX_DEGRADE_PAR = 67,
+  // Os veus de leitura da pausa numa passada. Nao se pede direto: gfx_veu_leitura.
+  GFX_VEU_LEITURA = 68,
+  // Os veus e a luz ambiente da Home, sozinhos e na passada da arte. So gfx_veu_luz e
+  // gfx_veu_luz_juntar.
+  GFX_VEU_LUZ = 69,
+  GFX_LUZ_DIN_VEU = 70,
+  // ESTUDO HOME CRISTAL: a arte do cartao com fosco progressivo sob o texto,
+  // bisel e luz em dois cantos; e a luz da sala / projetada atras dos cartoes.
+  GFX_CRISTAL = 71,
+  GFX_SALA = 72,
+  // O mesmo cartao SEM foco: so arte, fosco e fio. O completo custa caro na
+  // Mali-G52 da TCL e so o cartao em foco precisa dele.
+  GFX_CRISTAL_R = 73,
+  // DESTAQUE DA DINAMICA NUMA PASSADA OPACA: arte em cover (uTex) + os tres veus
+  // da luz ambiente ja somados num alvo pequeno (uTexB, pre-multiplicado).
+  GFX_HERO_LUZ = 74,
+  GFX_VEU_ASSA = 75,    // assa os tres veus da luz ambiente, calculados em float
+  GFX_FUNDO_FINO = 76,  // poe o fundo da sala na tela: decodifica e pontilha com ruido azul
+  GFX_BANNER = 77,      // arte da colecao atras do cabecalho: alisa os degraus e se dissolve no fundo
+  GFX_HERO_DUO = 78,    // troca do destaque: as duas artes e o veu numa passada opaca
+  GFX_NMODOS = 79
 } GfxModo;
+
+
 
 // Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.
 #define GFX_TOK_R(c) ((float)(((c) >> 24) & 255u) / 255.0f)
@@ -338,6 +372,7 @@ typedef enum {
 #define GFX_TOK_RGB(c) GFX_TOK_R(c), GFX_TOK_G(c), GFX_TOK_B(c)
 #define GFX_TOK_RGBA(c) GFX_TOK_R(c), GFX_TOK_G(c), GFX_TOK_B(c), GFX_TOK_A(c)
 #define GFX_TOK_BYTES(c) (int)(((c) >> 24) & 255u), (int)(((c) >> 16) & 255u), (int)(((c) >> 8) & 255u)
+#define GFX_HEXBYTE_F(v) ((float)(v) / 255.0f)
 
 typedef struct {
   float x, y, w, h;
@@ -359,6 +394,9 @@ void gfx_vidro_miolo(GfxRect r, float raio, float cr, float cg, float cb, float 
 
 // Proporcao (w/h) da textura a desenhar. 0 = mapeia direto (texto, veu).
 // Definir ANTES de gfx_rect para que a arte seja recortada, nunca esticada.
+// Cor em que as rampas do destaque se dissolvem; [0] < 0 = a de tema.h (NV_COR_FUNDO).
+// Tem de ser a cor PINTADA atras, senao a borda da arte aparece como uma linha.
+extern float gfx_fundo_rampa[3];
 extern float gfx_tex_aspect_atual;
 // 1 = a textura do proximo GFX_ARTE tem alfa 255 em todo pixel (tex_opaca).
 // Com ela, um GFX_ARTE de tela cheia, canto vivo e alfa 1 esconde tudo o que
@@ -414,6 +452,10 @@ extern int gfx_cortar_invisiveis;
 // Nao aninha. Miniaturas e passadas internas ficam de fora.
 void gfx_transformar(float ox, float oy, float s, float dx, float dy);
 void gfx_sem_transformar(void);
+// Cascata: `amp` px a mais na vertical, que cada desenho perde em `dur` s com
+// atraso de ate `atraso` s pela propria altura (topo primeiro). `t` e o relogio
+// da entrada, em s. amp 0 (ou t alem do fim) desliga.
+void gfx_cascata(float amp, float t, float atraso, float dur);
 // Ha um gfx_transformar ativo? Durante uma transicao o desenho sai escalado
 // e os retangulos das funcoes nao sao os da tela: quem registra alvos de
 // ponteiro/toque espera ele voltar 0.
@@ -514,6 +556,20 @@ int  gfx_snap_ativo(void);     // 1 enquanto o desenho vai para o snapshot
 // Cresce a cada gfx_snap_comecar: quem guardou algo no FBO sabe se outro
 // desenho passou por cima desde entao (explorar.c, o ceu assado).
 unsigned gfx_snap_geracao(void);
+// Reusa o snapshot apenas para arte opaca + veus estaticos na grade nativa.
+// Retorna 0 quando o chamador precisa desenhar direto (video, transicao, etc.).
+int gfx_fundo_fixo(GLuint tex, float aspecto, int variante,
+                   void (*pintar)(GLuint, float, int));
+// O PISO: copia da tela como esta, para nao repintar camadas paradas a cada
+// quadro. copiar devolve 0 se o quadro nao serve (giro, snapshot, brilho do
+// OSD); ok = a copia existe no tamanho do alvo atual. Quem usa decide quando
+// ela caduca e a libera ao sair.
+int  gfx_piso_copiar(void);
+int  gfx_piso_ok(void);
+void gfx_piso_desenhar(void);
+void gfx_piso_liberar(void);
+// Conta `r` como vidro ja pintado (ele veio na copia do piso).
+void gfx_vidro_registrar(GfxRect r);
 
 void gfx_tamanho_alvo(int w, int h);
 void gfx_tamanho_tela(int *w, int *h);   // current drawable, excluding internal render passes
@@ -584,6 +640,9 @@ void gfx_encerrar(void);
 // repetidos. Quem binda ou destroi textura POR FORA dele precisa avisar:
 // passe o nome destruido, ou 0 para "esqueca tudo" (apos um upload).
 void gfx_tex_esquecer(GLuint tex);
+GLuint gfx_tex_rgba_criar(int w, int h, const unsigned char *rgba);
+void   gfx_tex_rgba_destruir(GLuint tex);
+unsigned gfx_ctx_geracao(void);
 
 // Desenha um retangulo. `foco` 0..1 controla especular/sombra; `parx/pary`
 // so deslocam a luz; a arte nunca e cortada nem deslocada (#176); `raio` em fracao do menor lado.
@@ -626,6 +685,7 @@ extern double gfx_fill_vis;
 extern double gfx_fill_gpu, gfx_fill_gpu_mist;
 extern double gfx_fill_gpu_ult, gfx_fill_gpu_mist_ult;
 extern int    gfx_n_cheio;   // desenhos cobrindo >= 50% da tela
+extern int    gfx_n_cheio_gpu;   // o mesmo, pela area que a GPU pinta (gfx_fill_gpu)
 extern int    gfx_n_cheio_mistura;   // desses, com mistura (so -DNV_FLUIDEZ_PERF)
 // O mesmo gfx_fill repartido por modo (programa): diz QUAL shader cobre a
 // tela, que e a pergunta de uma GPU presa em preenchimento (gpunivel.h).
@@ -729,6 +789,22 @@ void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio, float cr, flo
                     float ca, GfxRect painel, float raioPx, float alfaPainel);
 // Destaque em camadas numa passada so (o crossfade): devolve 0 sem desenhar
 // se nao puder garantir o mesmo pixel do caminho em duas passadas.
+// Cinema B: os mesmos alfas e recortes do caminho em camadas. Retorno 0
+// solicita o caminho original (por exemplo para HDR ou shader indisponivel).
+int gfx_arte_cb(GLuint atual, float asp, float alfa, GLuint anterior, float aspAnt, float base);
+// `horizontal` do segundo veu: 0 = de baixo para cima, 1 = da esquerda,
+// GFX_VEU_RADIAL = eliptico com centro (0, cy) e semi-eixos rx/ry em fracao
+// da tela (o "R c=0,cy s=2rx x 2ry" do Pencil).
+typedef struct { int n; float p[8]; unsigned c[8]; float rx, ry, cy; } GfxVeuCb;
+#define GFX_VEU_RADIAL 2
+int gfx_veus_cb(const GfxVeuCb *vertical, const GfxVeuCb *segundo, int horizontal, float alfa);
+// O mesmo para o destaque da Dinamica (GFX_VITRINE), junto com o fundo pendente.
+int gfx_vitrine_duas(GfxRect r, GLuint texA, float aspA, float alfaA, GLuint texB, float aspB, float alfaB,
+                     float veu, float ancora, float dissolve, float raio, float veuIni);
+// A troca que empurra: a arte A entra em `dA` e a B sai em `dB` (fracao da largura,
+// dA - dB = +-1), as duas com alfa 1. 0 = nao coube, desenhe as duas em separado.
+int gfx_vitrine_desliza(GfxRect r, GLuint texA, float aspA, float dA, GLuint texB, float aspB, float dB,
+                        float veu, float ancora, float dissolve, float veuIni);
 int gfx_hero_camadas(GfxRect r, GfxModo modo, GLuint texA, float aspA, float alfaA,
                      GLuint texB, float aspB, float alfaB);
 // A luz ambiente do tema "Dinâmica imersiva", tela cheia, com `alfa` a mais
@@ -750,8 +826,15 @@ enum {
   GFX_MAT_CHROME = 2,
   GFX_MAT_CONTROLE = 3,
   GFX_MAT_CONTROLE_ANINHADO = 4,
-  GFX_MAT_FOCO = 5
+  // Foco de botao de modal e de ilha: segue "Foco na cor de destaque"
+  // (desligado = $glass-fg sem brilho; ligado = acento com o brilho dele).
+  GFX_MAT_FOCO = 5,
+  // Foco no acento por escolha da prancha (Assistir, chips do Guia e do
+  // Diario): nao depende do ajuste.
+  GFX_MAT_FOCO_ACENTO = 6
 };
+// Tinta (token RGBA) do texto e do icone sobre GFX_MAT_FOCO.
+unsigned gfx_mat_foco_tinta(void);
 void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a);
 void gfx_material_tv(GfxRect r, float raio, int papel, float a);
 void gfx_material_tv_regional(GfxRect r, float raio, int papel, float a, int semCaptura);
@@ -789,6 +872,8 @@ void gfx_vidro_fundo_passo(int passo);
 extern int gfx_vidro_capturas, gfx_vidro_passadas;
 // Cache de blur 480x270 (<= 2 passadas) para abertura/morph de Pergunta/Folha (P5).
 GLuint gfx_modal_blur_obter(void);
+int gfx_modal_blur_possivel(void);
+GLuint gfx_modal_blur_manter(void);   // a captura que ja existe, sem conferir o quadro (fundo congelado)
 void   gfx_modal_blur_invalidar(void);
 extern int gfx_modal_blur_capturas, gfx_modal_blur_passadas, gfx_modal_blur_w, gfx_modal_blur_h;
 // Blur writes and framebuffer copy area, in drawable screens per frame.
@@ -966,6 +1051,17 @@ void gfx_furo_raio(GfxRect r, float raio);
 // quando o alvo ou o estado corrente exige as passadas de sempre.
 int gfx_furo_veu_guia(float baixo);
 #endif
+// A CENA PARADA: `fundo` e `desenhar` sao os primeiros desenhos da tela; depois de
+// tres quadros iguais o pedaco que `desenhar` tocou sai de uma copia numa passada
+// opaca, com os mesmos pixels. `fundo` (opcional) e pintado todo quadro: so para o que
+// nao custa fragmento (cor chapada de tela cheia, que e um glClear); sem ele, `desenhar`
+// tem de cobrir tudo o que aparece por baixo dele. `desenhar` roda todo quadro (e as
+// vezes duas vezes): so desenho pelo gfx.h, sem texto e sem passo de animacao. `i` e a
+// copia: GFX_CENA_*.
+enum { GFX_CENA_FUNDO, GFX_CENA_DOCA, GFX_CENAS };
+extern int gfx_cena_ligada;   // so no Android; 0 = sempre as passadas
+extern int gfx_cena_usos, gfx_cena_copias;
+void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), void *ctx);
 // Furo parcial: cor e alfa do retangulo vezes 1 - a (a >= 0,995 e o gfx_furo).
 void gfx_furo_alfa(GfxRect r, float a);
 // Furo com cantos + veu so-veu do GFX_JANELA (cor 0) numa passada: ver gfx.c.
@@ -983,8 +1079,88 @@ void gfx_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float ca
 // 0 = de cima para baixo (rotation 180 do Pencil), 1 = da esquerda para a
 // direita (rotation 270). `raioPx` em pixels de layout (0 = canto vivo). Antes
 // da primeira parada vale a cor dela; depois da ultima, a da ultima.
+// Fluxo 04 D8-11..14: o fluxo de luz do Sense (sense-personal-stream-v1).
+// `fase` = seed + segundos*(1-still)*0.58; field 0 = cabecalho, 1 = campo
+// opaco, 2 = luz translucida (sem base), 3 = faixa de 12 px da escuta na pilula,
+// 4 = pigmento do botao do Explorar (sense-explore-button-v4; fase = 1,48 x s),
+// 5 = marca do Sense (sense-o1-mark-v1, estrela de 4 pontas em degrade),
+// 6 = ondas de pontos da ilha pensando (sense-island-wave-v1; ret 526 x 16). Canto em pixels. 0 = o shader nao montou (use o fundo estatico).
+int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a);
+// Fluxo 01 luz ambiente: degrade radial eliptico (ate 3 paradas 0xRRGGBBAA);
+// centro e semi-eixos em fracao do retangulo, y para baixo.
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
+                        int n, const float *pos, const unsigned *cor);
+// ATUALIZACAO 15/12 (fluxo04/atualizacao-15-12): os cinco materiais do Sense,
+// porte literal dos .glsl. mat: GFX_SM_SEDA (veu; p1 = field), GFX_SM_FLUIDO
+// (campo e Pensando; p1 = phase, periodo 5,6 s), GFX_SM_RIM (entrada de voz;
+// p1 = mode 0/1/2), GFX_SM_ILHA (luz da ilha; p1 = state 1 Pronto, 2 Feito,
+// 3 Erro; p2 = variant), GFX_SM_VEU (palco da abertura I1-03; p1 = state).
+// GFX_SM_PAINEL (o veu dos paineis do Sense, shaders/sense-painel-v1.glsl: faixa
+// de 300 px; p1 = largura em px logicos; a dobra fica nos 760 px da direita).
+// `still` 1 = parado (reduzido). Relogio comum: gfx_sense_relogio. 0 = sem
+// shader (use fundo solido e luz estatica).
+enum { GFX_SM_SEDA, GFX_SM_FLUIDO, GFX_SM_RIM, GFX_SM_ILHA, GFX_SM_VEU, GFX_SM_PAINEL };
+int   gfx_sense_material(GfxRect r, float raioPx, int mat, float still, float p1, float p2, float a);
+float gfx_sense_relogio(void);
+// A LUZ DA ILHA (senseluz.h, prancha MTIq8): um fio na base cujo desenho sai das
+// medidas do estado. `a` base, altura, abertura, brilho; `b` centro, alcance,
+// quebra, halo; `c` cor e mistura; `d` lugar e forca do brilho que percorre o fio,
+// vago e aro. A MARCA (v2): as quatro petalas com `giro` em quartos de volta,
+// `abre` 0..0,12 e `pulso` 0..1. 0 = sem shader, quem chama desenha outra coisa.
+int gfx_sense_luz(GfxRect r, float raioPx, float fase, const float a[4], const float b[4], const float c[4], const float d[4], float op);
+int gfx_sense_marca(GfxRect r, float giro, float abre, float pulso, float op);
+// OS CARDS DO SENSE (sensecard.c): o contorno em degrade ciano > azul > violeta, pintado so
+// nas bordas (o miolo do card nao paga preenchimento), e o card no meio do giro: `ang` em
+// radianos em volta do eixo vertical, arte na fracao `arteFrac` do alto e painel no resto.
+void gfx_sense_aro(GfxRect r, float raioPx, float esp, float a);
+int  gfx_sense_virada(GfxRect r, float raioPx, float ang, GLuint tex, float asp, float arteFrac, float a);
+// O FIO DE LUZ do Sense (sensefio.c, senseui de Sua Home e A semana): a fita que segue a
+// polilinha `xy` (n pontos, de 2 a GFX_FIO_MAX), do lavanda ao gelo, com `w0`..`w1` px de
+// espessura e o halo na mesma passada. `ate` 0..1 = quanto ja se acendeu; `luz` 0..1 = onde
+// passa o ponto claro, com `forca` (0 = nenhum). Uma chamada de desenho por fio.
+#define GFX_FIO_MAX 180
+void gfx_sense_fio(const float *xy, int n, float w0, float w1, float ate, float luz, float forca, float a);
+// ESTE OU AQUELE: duas artes de tela cheia (1920x1080 de layout) separadas pela costura
+// inclinada em `x` (meia inclinacao `k`), com o veu de leitura e o brilho da linha, numa
+// passada opaca. `esc*` escurece cada lado, `luz` a linha, `comp` 0..1 = quanto dela existe.
+// `_em`: a mesma cena num card de canto `raio`; `x` conta da borda esquerda dele.
+void gfx_sense_costura_em(GfxRect r, float raio, GLuint ta, float pa, GLuint tb, float pb, float x, float k, float escA, float escB, float luz, float comp, float a);
+void gfx_sense_costura(GLuint ta, float pa, GLuint tb, float pb, float x, float k, float escA, float escB, float luz, float comp, float a);
+// A CENA DO DESCANSO (sensedesc.h): arte de tela cheia vista por uma abertura redonda de raio `r`
+// em (cx, cy), com o veu de leitura no canto do texto (0 baixo-esquerda, 1 baixo-direita, 2
+// alto-esquerda), a borda acesa (`brilho`) e o grao contra faixas. Uma passada opaca sobre o preto,
+// so no quadrado que a abertura ocupa.
+void gfx_sense_cena(GLuint t, float asp, float cx, float cy, float r, int canto, float brilho, float a);
+GLuint gfx_snap_tex(void);
+// O snapshot na tela toda, indo do nitido (p 0) ao desfocado sob o veu (p 1).
+void gfx_snap_fundo(float raioPx, float p, float veu, float cr, float cg, float cb);
 void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
                  const float *pos, const unsigned *cor);
+// O degrade horizontal e, por cima dele, o vertical do MESMO rect: a mesma
+// imagem das duas chamadas de gfx_degrade, sem pintar duas vezes onde se cruzam.
+void gfx_degrade_par(GfxRect r, float raioPx, int nx, const float *px, const unsigned *cx,
+                     int ny, const float *py, const unsigned *cy);
+// Um veu PRETO de tela cheia (w x h, na escala de quem chama) em rampa vertical (`pos` crescentes em fracao da tela,
+// `cor` 0x000000AA) e, por cima, duas manchas elipticas inscritas em `el[i].r`, com as
+// paradas `corEl` (pontas da mesma tinta, meio preto, fim transparente) vezes
+// `forca[i]`: a imagem de gfx_degrade + 2x gfx_degrade_radial, numa passada. 0 = nao
+// desenhou nada, use as tres.
+typedef struct { GfxRect r; float pos[3]; } GfxVeuElipse;
+int gfx_veu_leitura(float w, float h, const float pos[3], const unsigned cor[3], const GfxVeuElipse el[2],
+                    const unsigned corEl[3], const float forca[2]);
+// Veu lateral (`px`/`ax`: paradas em fracao da largura e alfa) e vertical (`py`/`ay`) na
+// tinta `base` e, por cima, a luz radial: centro e semi-eixos em fracao de `r`, cor `luz`
+// com alfa `aCentro` no centro, `sombra` com `aMeio` em `meio`, `base` com 0 na borda.
+// `a` multiplica os tres alfas. A mesma imagem de gfx_degrade_par + gfx_degrade_radial.
+// 0 = nao desenhou nada, use os dois.
+typedef struct { float px[4], ax[4], py[4], ay[4], cx, cy, rx, ry, meio, aCentro, aMeio; } GfxVeuLuz;
+int  gfx_veu_luz(GfxRect r, const GfxVeuLuz *d, const float base[3], const float luz[3], const float sombra[3], float a);
+// Pede a luz NA MESMA PASSADA do proximo desenho, se ele for a arte de tela cheia sobre o
+// fundo pendente. Depois dele, gfx_veu_luz_juntou diz se saiu; 0 = desenhe com gfx_veu_luz.
+void gfx_veu_luz_juntar(const GfxVeuLuz *d, const float base[3], const float luz[3], const float sombra[3], float a);
+int  gfx_veu_luz_juntou(void);
+// Com a tela parada: monta um dos programas que so apareceriam no meio de um movimento.
+void gfx_aquecer(void);
 // box-shadow: `card` e o retangulo da peca, `dx`/`dy` o offset e `blur` o
 // raio do Pencil/CSS (sigma = blur / 2). `raioPx` e o canto da peca.
 void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur,
@@ -999,11 +1175,49 @@ void gfx_sombra_caixa_sob(GfxRect card, float raioPx, float dx, float dy, float 
 // chamador segue sem brilho). `desenhar` pinta a vaga em `box`, alfa `a`.
 int  gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blur);
 void gfx_brilho_desenhar(int vaga, GfxRect box, float blur, float a);
+// O mesmo, pulando `furo`: o miolo que um cartao OPACO pinta em seguida.
+void gfx_brilho_desenhar_fora(int vaga, GfxRect box, float blur, float a, GfxRect furo);
 void gfx_brilho_encerrar(void);
 extern int gfx_brilho_geracoes, gfx_brilho_fbo_trocas;
 // Arte em cover puro com cantos de `raioPx` (so os de cima com `soTopo`).
 void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a);
+// O mesmo, com `pb` de 0 (cor) a 1 (preto e branco).
+int  gfx_programas_enxutos(void);
+// O cartao do titulo (GFX_JANELA, janela em gfx_janela_atual) com as duas rampas de
+// tres paradas da mesma tinta, em x e em y (fracao de r), numa passada. `pg`/`e` =
+// uPar do GFX_JANELA. Devolve 0 sem desenhar nada quando nao da para juntar.
+int gfx_janela_veus(GfxRect r, GLuint tex, float texAsp, float raioPx, float pg, float e, float a,
+                    const float *px, const unsigned *cx, const float *py, const unsigned *cy);
+void gfx_arte_cover_veu(GfxRect r, GLuint tex, float texAsp, float raioPx, float a,
+                        float y0, float h, int n, const float *pos, const unsigned *cor);
+void gfx_arte_cover_pb(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float pb, float a);
 // Logo com a cor e o alfa da propria imagem (r ja no aspecto dela).
+// Acabamento dos cartoes (ajustes_cartao_acab + 1): 1 Padrao, 2 Cristal, 3 Projecao.
+extern int gfx_home_estilo;
+// `base`/`lado`: onde o fosco comeca embaixo e onde acaba a esquerda (0 = sem;
+// lado >= 2 = tudo fosco). `raio` em fracao da altura, como o GFX_CARD.
+void gfx_cristal(GfxRect r, GLuint tex, float asp, float raio, float f, float base,
+                 float lado, float ancY, float varre, float a);
+// VEUS DA LUZ AMBIENTE ASSADOS (homeluz.c): lateral, vertical e radial na paleta
+// da arte, somados num alvo pequeno antes do clear do proximo quadro, quando a cor
+// muda. 1 = prontos (o assado desta cor, ou o da anterior, a 1 quadro).
+int  gfx_veu_assado(const float base[3], const float sombra[3], const float luz[3]);
+// arte + veus numa passada; 0 = nao deu. `sai` 0 = parada e opaca; ate 1 a arte
+// se dissolve de baixo para cima no que ja esta pintado (as fileiras subindo).
+int  gfx_hero_luz(GfxRect r, GLuint tex, float asp, float sai);
+// A troca: `antes` -> `tex`. `mistura` 0..1 = quanto da nova; `anda` 0..1 = percurso
+// da deriva; `dir` +1/-1 = lado de onde a nova vem (0 = so aproxima). 0 = nao deu.
+int  gfx_hero_duo(GfxRect r, GLuint tex, float asp, GLuint antes, float aspAntes, float mistura, float anda, float dir);
+void gfx_veu_assado_desenhar(GfxRect r, float a);        // so os veus, uma mistura
+// A luz que cai do cartao em foco (acabamento Projecao); `tex` ja desfocada.
+void gfx_projecao(GfxRect r, GLuint tex, float a);
+// FUNDO DA SALA: o degrade da Dinamica (topo, queda) com a luz de ate duas artes
+// ja desfocadas (anterior e atual) em torno de (cx,cy) 0..1. Assado em 240x135 so
+// quando algo muda e posto na tela numa passada opaca, no lugar do fundo.
+void gfx_sala_fundo(const float topo[3], float queda, const GLuint tex[2], const float asp[2],
+                    const float a[2], float cx, float cy);
+// Arte da colecao; `desf` = a copia desfocada dela. 0 = nao deu (use GFX_VITRINE).
+int  gfx_banner(GfxRect r, GLuint tex, GLuint desf, float asp, float a);
 void gfx_logo(GfxRect r, GLuint tex, float a);
 // Chave runtime da otimizacao A3 (padrao 1; 0 se NUVIO_OPT_OFF ou
 // /tmp/nuvio-opt-off contiver o token `a3` ou `all`).

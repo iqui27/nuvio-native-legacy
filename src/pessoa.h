@@ -22,6 +22,8 @@ typedef struct {
 } PessoaBioResumo;
 void pessoa_bio_resumo(long id, PessoaBioResumo *resumo);
 const char *pessoa_area(void);
+// gender do TMDB: 1 mulher, 2 homem, 0 ou 3 sem dado.
+int pessoa_genero(void);
 const char *pessoa_nascimento(void);
 const char *pessoa_morte(void);
 const char *pessoa_lugar(void);

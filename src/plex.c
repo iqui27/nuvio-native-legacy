@@ -372,21 +372,29 @@ static unsigned char melhorHdr(unsigned char a, unsigned char b) {
   return rb > ra ? b : a;
 }
 
+// strcasestr is a GNU extension the webOS toolchain does not declare.
+static int contemSemCaixa(const char *h, const char *n) {
+  if (!h || !n) return 0;
+  size_t ln = strlen(n);
+  for (; *h; h++) if (!strncasecmp(h, n, ln)) return 1;
+  return 0;
+}
+
 static unsigned char hdrDeStreamPlex(const char *w, const char *f) {
   char trc[32] = "", title[96] = "";
   if (boolRaiz(w, f, "DOVIPresent", 0)) return SRVIDX_HDR_DV;
   txtRaiz(w, f, "colorTrc", trc, sizeof trc);
   if (!strcasecmp(trc, "smpte2084")) {
     txtRaiz(w, f, "displayTitle", title, sizeof title);
-    if (strcasestr(title, "HDR10+") || strcasestr(title, "HDR10Plus")) return SRVIDX_HDR_HDR10P;
+    if (contemSemCaixa(title, "HDR10+") || contemSemCaixa(title, "HDR10Plus")) return SRVIDX_HDR_HDR10P;
     return SRVIDX_HDR_HDR10;
   }
   if (!strcasecmp(trc, "arib-std-b67")) return SRVIDX_HDR_HLG;
   txtRaiz(w, f, "displayTitle", title, sizeof title);
-  if (strcasestr(title, "Dolby") || strcasestr(title, "DoVi")) return SRVIDX_HDR_DV;
-  if (strcasestr(title, "HDR10+") || strcasestr(title, "HDR10Plus")) return SRVIDX_HDR_HDR10P;
-  if (strcasestr(title, "HLG")) return SRVIDX_HDR_HLG;
-  if (strcasestr(title, "HDR")) return SRVIDX_HDR_HDR10;
+  if (contemSemCaixa(title, "Dolby") || contemSemCaixa(title, "DoVi")) return SRVIDX_HDR_DV;
+  if (contemSemCaixa(title, "HDR10+") || contemSemCaixa(title, "HDR10Plus")) return SRVIDX_HDR_HDR10P;
+  if (contemSemCaixa(title, "HLG")) return SRVIDX_HDR_HLG;
+  if (contemSemCaixa(title, "HDR")) return SRVIDX_HDR_HDR10;
   return SRVIDX_HDR_SDR;
 }
 

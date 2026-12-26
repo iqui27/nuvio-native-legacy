@@ -22,6 +22,9 @@
 #include "senseacao.h"
 #include "sensesofa.h"
 #include "senseui.h"
+#include "sensesaude.h"
+#include "ilha.h"
+#include "salvospainel.h"
 #include "tex_cache.h"
 #include "video.h"
 #include "fluxo00_shot_common.h"
@@ -82,6 +85,7 @@ enum {
   SHOT_TARG_IDLE_PAG_PROX, SHOT_TARG_SUG_IDLE, SHOT_TARG_SUG_RESP
 };
 
+static int fotoComIlha = 0;
 static void desenharCenaBase(void) {
   gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG), 1.0f);
   gfx_luz_canto((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f,
@@ -159,6 +163,10 @@ static const struct { const char *code, *frase; } FRASES_SPEC[] = {
   { "O7-04", "Why won't the video open?" },
   { "O7-05", "Why is the video stuttering?" },
   { "O7-06", "How's playback on this TV?" },
+  { "O7-08", "Me ajuda a escolher?" },
+  { "O7-07", "" },
+  { "F-27", "Me ajuda a escolher?" },
+  { "F-28", "Me ajuda a escolher?" },
 };
 
 // A FOTO: o arquivo leva o nome do spec, "O1-01-unHGa.png" — 1 para 1 com o
@@ -177,6 +185,18 @@ static void fotoOverlay(const char *code, const char *specId) {
   fluxo00_shot_quadro(QUADRO, RELOGIO);
   desenharCenaBase();
   senseui_desenhar(RELOGIO);
+  if (fotoComIlha) {   /* unHGa: a escuta compacta mora na pilula do relogio */
+    for (int q = 0; q < 60; q++) {   /* a mola da ilha assenta antes da foto */
+      RELOGIO += 20;
+      senseui_atualizar(0.02f, RELOGIO);
+      fluxo00_shot_quadro(QUADRO, RELOGIO);
+      desenharCenaBase();
+      ilha_relogio_visivel(1);
+      ilha_posicionar(0);
+      ilha_desenhar(RELOGIO);
+      senseui_desenhar(RELOGIO);   /* como no app: a faixa de luz por cima da pilula */
+    }
+  }
   fluxo00_shot_png(QUADRO, png);
   printf("[shot] %s\n", png);
 }
@@ -255,7 +275,13 @@ static void seedCatalogo(void) {
     snprintf(c->imdb, sizeof c->imdb, "%s", o->imdb);
     snprintf(c->tipo, sizeof c->tipo, "%s", o->tipo);
     snprintf(c->titulo, sizeof c->titulo, "%s", o->titulo);
-    snprintf(c->genero, sizeof c->genero, "%s", o->genero);
+    /* o catalogo real separa os generos com " · " (mapa.c conta os climas assim) */
+    { const char *g = o->genero; size_t k = 0;
+      for (; *g && k + 4 < sizeof c->genero; g++) {
+        if (g[0] == ',' && g[1] == ' ') { memcpy(c->genero + k, " \xc2\xb7 ", 4); k += 4; g++; }
+        else c->genero[k++] = *g;
+      }
+      c->genero[k] = 0; }
     snprintf(c->poster, sizeof c->poster, "deploy/app/art/poster/%02d.jpg", o->arte);
     snprintf(c->backdrop, sizeof c->backdrop, "deploy/app/art/%02d.jpg", o->arte);
     snprintf(c->logo, sizeof c->logo, "deploy/app/art/logo/%02d.png", o->arte);
@@ -516,7 +542,7 @@ static void fabricarTitulos5(const char *fala, const char *cab, const int *idx,
 // O1-04 feito (b4bJ5z): acao executada com Desfazer disponivel.
 static void fabricarFeitoSalvos(void) {
   SenseResposta r = {0};
-  snprintf(r.fala, sizeof r.fala, "I saved Arrival to your list");
+  snprintf(r.fala, sizeof r.fala, "Arrival is in your list");   /* b4bJ5z */
   r.nBlocos = 1;
   SenseBloco *ba = &r.blocos[0];
   ba->tipo = SENSE_B_ACAO;
@@ -524,7 +550,8 @@ static void fabricarFeitoSalvos(void) {
   ba->acaoExecutada = 1;
   snprintf(ba->cabecalho, sizeof ba->cabecalho, "%s", r.fala);
   snprintf(ba->acaoResumo, sizeof ba->acaoResumo,
-           "It's in Saved, in the To watch category. It also shows on your other devices.");
+           "Find it in Saved under To watch on any of your devices.");
+  ba->nTitulos = 1; stitle(&ba->titulos[0], 21, "");  /* capa (SENSE.md 7/8) */
   fato(ba, "pill:desfazer", "Undo");
   fato(ba, "pill:nav", "Open Saved");
   r.temUndo = 1;
@@ -607,6 +634,7 @@ static void fabricarTexto(void) {
            "You rated Arrival and Past Lives highly, and they share the same pace.");
   sugestao(&r, "Where did I stop?");
   sugestao(&r, "Something similar but shorter");
+  (&r.blocos[0])->nTitulos = 1; stitle(&(&r.blocos[0])->titulos[0], 2, "");  /* capa (SENSE.md 7/8) */
   publicar(&r, NULL);
 }
 
@@ -643,7 +671,7 @@ static void fabricarComparar(int nCols) {
         fato(bc, ROT[linha], VAL[col][linha]);
   }
   sugestao(&r, "Open in Compare");
-  sugestao(&r, "Which fits before 23:00?");
+  if (nCols < 3) sugestao(&r, "Which fits before 23:00?");   /* nS9qV: so Comparar */
   publicar(&r, NULL);
 }
 
@@ -661,6 +689,7 @@ static void fabricarRetomarEpisodio(void) {
   fato(ba, "progresso", "62");
   fato(ba, "pill:retomar", "Resume S2 E4");
   fato(ba, "pill:inicio", "From the start of the episode");
+  ba->nTitulos = 1; stitle(&ba->titulos[0], 2, "");  /* capa (SENSE.md 7/8) */
   publicar(&r, NULL);
 }
 
@@ -678,6 +707,7 @@ static void fabricarAcaoAbrir(void) {
   fato(ba, "hero", "");
   fato(ba, "pill:nav", "Open");
   fato(ba, "pill:sec", "Save");
+  ba->nTitulos = 1; stitle(&ba->titulos[0], 5, "");  /* capa (SENSE.md 7/8) */
   publicar(&r, NULL);
 }
 
@@ -697,6 +727,7 @@ static void fabricarAcaoIndisponivel(void) {
   fato(ba, "pill:sec", "Open");
   fato(ba, "pill:sec", "Alert me when there's a source");
   fato(ba, "pill:sec", "See similar");
+  ba->nTitulos = 1; stitle(&ba->titulos[0], 22, "");  /* capa (SENSE.md 7/8) */
   publicar(&r, NULL);
 }
 
@@ -713,6 +744,8 @@ static void fabricarPergunta(int passo, int aposPular) {
   bp->tipo = SENSE_B_PERGUNTA;
   snprintf(bp->cabecalho, sizeof bp->cabecalho, "%s", r.fala);
   snprintf(bp->acaoValor, sizeof bp->acaoValor, "%d,3", passo);
+  /* O7 ligado ao motor: a pergunta carrega a marca da escolha guiada */
+  snprintf(bp->acaoAlvo, sizeof bp->acaoAlvo, "%s", aposPular ? "escolha guiada|" : "escolha guiada|tempo");
   if (!aposPular) {
     fato(bp, "Under 1 h", "Episode or short");
     fato(bp, "Up to 2 h", "A movie");
@@ -730,11 +763,72 @@ static void fabricarPergunta(int passo, int aposPular) {
   publicar(&r, NULL);
 }
 
+// O7-08 novidade (Ywqy5): passo 1 de 3, duas opcoes e Tanto faz largo.
+static void fabricarNovidade(void) {
+  SenseResposta r = {0};
+  snprintf(r.fala, sizeof r.fala, "Algo novo ou já conhecido?");
+  snprintf(r.intencao, sizeof r.intencao, "escolha_guiada");
+  r.nBlocos = 1;
+  SenseBloco *bp = &r.blocos[0];
+  bp->tipo = SENSE_B_PERGUNTA;
+  snprintf(bp->cabecalho, sizeof bp->cabecalho, "%s", r.fala);
+  snprintf(bp->acaoValor, sizeof bp->acaoValor, "1,3");
+  snprintf(bp->acaoAlvo, sizeof bp->acaoAlvo, "escolha guiada|novidade");
+  snprintf(bp->corpo, sizeof bp->corpo, "Os títulos que você já começou também entram em “Já conheço”.");
+  fato(bp, "Algo novo", "255 títulos");
+  fato(bp, "Já conheço", "119 títulos");
+  fato(bp, "Tanto faz", "Pode misturar os dois");
+  publicar(&r, NULL);
+}
+
+// F-27/F-28 (lsUsf/Fc5Pp): resultado guiado com dois titulos ou vazio.
+static void fabricarGuiadaResultado(int n) {
+  static const int IDX[2] = { 13, 12 };
+  SenseResposta r = {0};
+  snprintf(r.intencao, sizeof r.intencao, "escolha_guiada");
+  snprintf(r.fala, sizeof r.fala, n ? "Para os seus 90 minutos" : "Para os seus 30 minutos");
+  r.nBlocos = 1;
+  SenseBloco *bt = &r.blocos[0];
+  bt->tipo = SENSE_B_TITULOS;
+  snprintf(bt->cabecalho, sizeof bt->cabecalho, "%s", r.fala);
+  snprintf(bt->corpo, sizeof bt->corpo, "%s", n ? "Comédia · Filmes" : "Nada no seu catálogo cabe. Tente mais tempo ou outro clima.");
+  bt->nTitulos = n;
+  for (int i = 0; i < n; i++) stitle(&bt->titulos[i], IDX[i], NULL);
+  sugestao(&r, "Me ajuda a escolher de novo");
+  publicar(&r, NULL);
+}
+
+// I1/I2 (ilha): o pedido recolhido na pilula do relogio. Abre o overlay com
+// a frase, poe o estado, Voltar recolhe e a foto e da ilha sobre a cena.
+static void fotoIlha(const char *nome, SenseEstado est, const SenseResposta *r, const char *frase) {
+  char png[1024];
+  abrirLimpo();
+  senseui_shot_definir_frase(frase);
+  senseacao_shot_definir_estado(est, r);
+  bombearOverlay(8);
+  { SDL_Event ev; SDL_zero(ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_ESCAPE; senseui_evento(&ev); }
+  for (int q = 0; q < 60; q++) {
+    RELOGIO += 20;
+    senseui_atualizar(0.02f, RELOGIO);
+    fluxo00_shot_quadro(QUADRO, RELOGIO);
+    desenharCenaBase();
+    ilha_relogio_visivel(1);
+    ilha_posicionar(0);
+    ilha_desenhar(RELOGIO);
+    senseui_desenhar(RELOGIO);
+    tex_novo_quadro(); tex_bombear(8);
+  }
+  snprintf(png, sizeof png, "%s/%s.png", APPDIR, nome);
+  fluxo00_shot_png(QUADRO, png);
+  printf("[shot] %s\n", png);
+}
+
 // O7-03 fallback (SfyXN): a pergunta falhou e caiu numa resposta de titulos.
 static void fabricarPerguntaFallback(void) {
   static const int IDX[4] = { 9, 14, 18, 19 };   // The Thing, Fight Club, Django, Departed
   SenseResposta r = {0};
   snprintf(r.fala, sizeof r.fala, "I couldn't narrow it down — here are 4 solid picks");
+  snprintf(r.intencao, sizeof r.intencao, "escolha_guiada");
   r.nBlocos = 1;
   SenseBloco *bt = &r.blocos[0];
   bt->tipo = SENSE_B_TITULOS;
@@ -845,7 +939,7 @@ static void fabricarSofaSessao(int modo) {
   };
   SenseResposta r = {0};
   if (modo == 1) snprintf(r.fala, sizeof r.fala, "Couch session ended");
-  else if (modo == 2) snprintf(r.fala, sizeof r.fala, "Undone: the session continues with You, Ana and Bruno");
+  else if (modo == 2) snprintf(r.fala, sizeof r.fala, "You, Ana and Bruno are back together");   /* s9twd */
   else snprintf(r.fala, sizeof r.fala, "4 titles all three will like");
   r.nBlocos = 1;
   SenseBloco *ba = &r.blocos[0];
@@ -979,6 +1073,11 @@ int main(int argc, char **argv) {
   // O1-01 ouvindo (unHGa) · foco no campo (microfone ativo)
   {
     abrirLimpo();
+    /* unHGa: Ask Sense pela Dock = escuta compacta (sem painel), so a luz na
+     * pilula do relogio da ilha. */
+    senseui_fechar();
+    bombearOverlay(30);
+    senseui_abrir_dock();
     senseacao_shot_definir_estado(SENSE_EST_LIVRE, NULL);
     senseui_shot_limpar_frase();
     senseui_shot_set_ouvindo(1);
@@ -987,7 +1086,9 @@ int main(int argc, char **argv) {
       RELOGIO += 30;
       senseui_atualizar(0.03f, RELOGIO);
     }
+    fotoComIlha = 1;
     fotoOverlay("O1-01", "unHGa");
+    fotoComIlha = 0;
     senseui_shot_set_ouvindo(0);
     senseui_shot_set_parcial("");
   }
@@ -1335,6 +1436,39 @@ int main(int argc, char **argv) {
     senseacao_tv_descartar();
   }
 
+  // D8-09/10 Saude no painel (yBL1F pagina 1, xXvSU pagina 2): servicos
+  // ficticios injetados para mostrar lento, fora em quarentena, Retomar,
+  // "O que o Sense mudou" e a paginacao que o Mac real nao tem.
+  {
+    static SenseSaudeLinha L[8];
+    static const char *NOM[8] = { "Comet", "Torrentio", "OpenSubtitles", "Trakt",
+                                  "Cinemeta", "TMDB", "Real-Debrid", "AIOStreams" };
+    memset(L, 0, sizeof L);
+    for (int i = 0; i < 8; i++) {
+      snprintf(L[i].nome, sizeof L[i].nome, "%s", NOM[i]);
+      snprintf(L[i].chave, sizeof L[i].chave, "shot-%d", i);
+      L[i].estado = SENSE_SAUDE_OK; L[i].medianaMs = 180u + (unsigned)i * 37u;
+      L[i].amostras = 12; L[i].respostas = 12;
+    }
+    L[0].estado = SENSE_SAUDE_LENTO; L[0].medianaMs = 6240u;   /* lento = acima do prazo de 5 s */
+    L[1].estado = SENSE_SAUDE_FORA; L[1].quarentena = 1; L[1].restamS = 1800u; L[1].respostas = 0;
+    L[6].origem = SENSE_SAUDE_DEBRID; L[6].servicoDebrid = 1;
+    sensesaude_shot_linhas(L, 8);
+    abrirLimpo();
+    senseui_fechar();
+    senseui_shot_definir_frase("como está minha TV?");
+    senseui_abrir_pedido((SensePedidoLocal){ .tipo = SENSE_PED_SAUDE });
+    bombearOverlay(10);
+    senseui_shot_definir_foco(SHOT_TARG_PAG_PROX, -1);   /* yBL1F: foco no Seguinte */
+    bombearOverlay(4);
+    fotoOverlay("D8-09", "yBL1F");
+    senseui_shot_acionar(SHOT_TARG_PAG_PROX, -1);
+    bombearOverlay(10);
+    fotoOverlay("D8-10", "xXvSU");
+    sensesaude_shot_linhas(NULL, -1);
+    senseui_fechar();
+  }
+
   // ============================ O6 · mix e cabe na noite ===================
 
   // O6-01 mix-pagina-1-de-2 (Ltnmh) · foco no 1o poster
@@ -1384,6 +1518,7 @@ int main(int argc, char **argv) {
 
   // O6-05 cabe-na-sua-noite (HIAFt) · foco no 1o titulo
   {
+    senseacao_janela_definir(110 * 60);   /* "tenho 1 h 50" */
     fabricarCabeNoite(1);
     senseui_shot_definir_foco(SHOT_TARG_TITULO, -1);
     bombearOverlay(4);
@@ -1392,10 +1527,12 @@ int main(int argc, char **argv) {
 
   // O6-06 cabe-na-sua-noite-sem-titulos (B4nOkh) · foco na 1a sugestao
   {
+    senseacao_janela_definir(20 * 60);
     fabricarCabeNoite(0);
     senseui_shot_definir_foco(SHOT_TARG_SUG_RESP, -1);
     bombearOverlay(4);
     fotoOverlay("O6-06", "B4nOkh");
+    senseacao_janela_definir(0);
   }
   // ============================ O7 · pergunta e diagnostico ================
 
@@ -1413,6 +1550,53 @@ int main(int argc, char **argv) {
     senseui_shot_definir_foco(SHOT_TARG_PERGUNTA, -1);
     bombearOverlay(4);
     fotoOverlay("O7-02", "JJRj8");
+  }
+
+  // F-27 resultado guiado (lsUsf) · foco no 1o titulo; F-28 vazio (Fc5Pp) · foco na sugestao
+  {
+    fabricarGuiadaResultado(2);
+    senseui_shot_definir_foco(SHOT_TARG_TITULO, -1);
+    bombearOverlay(4);
+    fotoOverlay("F-27", "lsUsf");
+    fabricarGuiadaResultado(0);
+    bombearOverlay(4);
+    fotoOverlay("F-28", "Fc5Pp");
+  }
+
+  // I1-01 / I1-02 / I2-01 (IDRAT / U6h8j / x5FexH): a pilula da ilha
+  {
+    SenseResposta rp = {0}, rr = {0};
+    snprintf(rp.fala, sizeof rp.fala, "Something short, no horror");
+    rp.geracao = ++GEN;
+    fotoIlha("I1-01-IDRAT", SENSE_EST_PENSANDO, &rp, "Something short, no horror");
+    snprintf(rr.fala, sizeof rr.fala, "3 short titles, no horror");
+    rr.nBlocos = 1; rr.blocos[0].tipo = SENSE_B_TITULOS; rr.blocos[0].nTitulos = 3;
+    for (int i = 0; i < 3; i++) stitle(&rr.blocos[0].titulos[i], 11 + i, NULL);
+    rr.geracao = ++GEN;
+    fotoIlha("I1-02-U6h8j", SENSE_EST_PRONTO, &rr, "Something short, no horror");
+    rp.geracao = ++GEN;
+    fotoIlha("I2-01-x5FexH", SENSE_EST_ERRO, &rp, "Something short, no horror");
+    senseacao_shot_definir_estado(SENSE_EST_LIVRE, NULL);
+    senseui_fechar();
+    bombearOverlay(30);
+  }
+
+  // O7-07 perguntar ao Sense (rfEqe) · campo vazio em foco
+  {
+    abrirLimpo();
+    senseacao_shot_definir_estado(SENSE_EST_LIVRE, NULL);
+    senseui_shot_limpar_frase();
+    senseui_shot_set_ouvindo(0);
+    bombearOverlay(8);
+    fotoOverlay("O7-07", "rfEqe");
+  }
+
+  // O7-08 novidade (Ywqy5) · foco em Algo novo
+  {
+    fabricarNovidade();
+    senseui_shot_definir_foco(SHOT_TARG_PERGUNTA, -1);
+    bombearOverlay(4);
+    fotoOverlay("O7-08", "Ywqy5");
   }
 
   // O7-03 fallback (SfyXN) · foco no 1o titulo
@@ -1544,11 +1728,13 @@ int main(int argc, char **argv) {
     // faixa 226-320 cobre o vao entre o fim da capsula e o fim do pontilhado)
     // + os centros fora da faixa util contados pelo proprio desenho.
     overNormal = senseui_shot_dot_overflow();
-    assert(senseui_shot_dot_draw_calls() >= 1 && senseui_shot_dot_draw_calls() <= 24);
+    // O pontilhado elV7Z saiu (patch ask-sense): a luz do Sense e um unico
+    // passe do shader, 0 quando a faixa nao se aplica a este estado.
+    assert(senseui_shot_dot_draw_calls() >= 0 && senseui_shot_dot_draw_calls() <= 24);
     leakNormal = medirVazamentoPontilhado(226, 320);
     fluxo00_shot_png(QUADRO, png);
     washNormal = senseui_shot_wash_passes();
-    assert(washNormal >= 1 && washNormal <= 2);
+    assert(washNormal >= 0 && washNormal <= 2);   /* VdQGs: sem aurora no topo */
     assert(overNormal == 0);
     assert(leakNormal == 0);
     senseui_shot_set_ouvindo(0);
@@ -1568,7 +1754,7 @@ int main(int argc, char **argv) {
     leakRed = medirVazamentoPontilhado(226, 320);
     fluxo00_shot_png(QUADRO, png);
     washRed = senseui_shot_wash_passes();
-    assert(washRed >= 1 && washRed <= 2);
+    assert(washRed >= 0 && washRed <= 2);
     assert(overRed == 0);
     assert(leakRed == 0);
     senseui_shot_set_ouvindo(0);
@@ -1587,8 +1773,8 @@ int main(int argc, char **argv) {
               washNormal, leakNormal, overNormal);
       fprintf(mf, "reduced\twash=320x180_static\tpasses=%d\tfade=%dms\telV7Z=static\tleak_px=%d\toverflow=%d\n",
               washRed, NV_MOTION_FADE_REDUCED_MS, leakRed, overRed);
-      if (washNormal < 1 || washNormal > 2) fail++;
-      if (washRed < 1 || washRed > 2) fail++;
+      if (washNormal > 2) fail++;
+      if (washRed > 2) fail++;
       if (NV_MOTION_FADE_REDUCED_MS != 120) fail++;
       if (leakNormal != 0 || leakRed != 0 || overNormal != 0 || overRed != 0) fail++;
       fprintf(mf, "RESULTADO_MOTION: %s — FAIL=%d\n", fail ? "FAIL" : "PASS", fail);
@@ -1617,55 +1803,126 @@ int main(int argc, char **argv) {
     ajustes_dir(dados);
     assert(ajustes_vidro());
 
-    explorar_iniciar();
-    explorar_abrir_sense(EX_SENSE_ACHAR, 1);
-    explorar_shot_focar_dock(3);
-    for (int i = 0; i < 40; i++) {
-      int pend = 0;
-      RELOGIO += 20;
-      explorar_atualizar(0.02f, RELOGIO);
+    /* D8 · aba Sense da Dock: a abertura (campo em foco) e Descer ate o conteudo */
+    { char dpng[1024];
+      extern void spainel_shot_simples(int v);
+      spainel_abrir_sense();
+      spainel_shot_simples(1);
+      for (int i = 0; i < 60; i++) {
+        int pend = 0;
+        RELOGIO += 20;
+        spainel_atualizar(0.02f, RELOGIO);
+        fluxo00_shot_quadro(QUADRO, RELOGIO);
+        desenharCenaBase();
+        spainel_desenhar(RELOGIO);
+        tex_novo_quadro(); tex_bombear(8); SDL_Delay(4);
+        tex_estatisticas(NULL, &pend, NULL, NULL, NULL);
+        if (!pend && i >= 30) break;
+      }
+      snprintf(dpng, sizeof dpng, "%s/dock-d8-01-spq0P.png", APPDIR);
+      fluxo00_shot_png(QUADRO, dpng);
+      { extern void spainel_shot_aviso_saude(int v);
+        spainel_shot_aviso_saude(1);
+        for (int i = 0; i < 20; i++) { RELOGIO += 20; spainel_atualizar(0.02f, RELOGIO); }
+        fluxo00_shot_quadro(QUADRO, RELOGIO); desenharCenaBase(); spainel_desenhar(RELOGIO);
+        snprintf(dpng, sizeof dpng, "%s/dock-d8-04-d6AEN.png", APPDIR);
+        fluxo00_shot_png(QUADRO, dpng);
+        spainel_shot_aviso_saude(-1); }
+      for (int d = 0; d < 2; d++) {
+        SDL_Event ev; SDL_zero(ev);
+        ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_DOWN;
+        spainel_evento(&ev);
+        for (int i = 0; i < 20; i++) { RELOGIO += 20; spainel_atualizar(0.02f, RELOGIO); }
+      }
       fluxo00_shot_quadro(QUADRO, RELOGIO);
       desenharCenaBase();
-      explorar_desenhar(RELOGIO);
-      tex_novo_quadro();
-      tex_bombear(8);
-      SDL_Delay(8);
-      tex_estatisticas(NULL, &pend, NULL, NULL, NULL);
-      if (!pend && i >= 10) break;
-    }
-    {
-      char epng[1024];
-      snprintf(epng, sizeof epng, "%s/explorar-f04-zmqSv.png", APPDIR);
+      spainel_desenhar(RELOGIO);
+      snprintf(dpng, sizeof dpng, "%s/dock-d8-conteudo.png", APPDIR);
+      fluxo00_shot_png(QUADRO, dpng);
+      /* D8-11: com sinal de gosto, o Destaque */
+      spainel_shot_simples(0);
+      for (int u = 0; u < 3; u++) { SDL_Event ev; SDL_zero(ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_UP; spainel_evento(&ev); }
+      for (int i = 0; i < 30; i++) { RELOGIO += 20; spainel_atualizar(0.02f, RELOGIO); }
       fluxo00_shot_quadro(QUADRO, RELOGIO);
       desenharCenaBase();
-      explorar_desenhar(RELOGIO);
-      fluxo00_shot_png(QUADRO, epng);
-      printf("[shot] %s\n", epng);
-    }
+      spainel_desenhar(RELOGIO);
+      snprintf(dpng, sizeof dpng, "%s/dock-d8-11-MCmkG.png", APPDIR);
+      fluxo00_shot_png(QUADRO, dpng);
+      /* D8-15/16 (s2Onom/HBHMU): Destaque em Curtos para hoje e os motivos */
+      { extern int spainel_shot_destaque(int why);
+        static const char *const NOMES[2] = { "dock-d8-15-s2Onom", "dock-d8-16-HBHMU" };
+        for (int w = 0; w < 2; w++) {
+          if (!spainel_shot_destaque(w)) { printf("[dock] sem Destaque com arte\n"); break; }
+          for (int i = 0; i < 40; i++) {
+            int pend = 0;
+            RELOGIO += 20;
+            spainel_atualizar(0.02f, RELOGIO);
+            fluxo00_shot_quadro(QUADRO, RELOGIO);
+            desenharCenaBase();
+            spainel_desenhar(RELOGIO);
+            tex_novo_quadro(); tex_bombear(8); SDL_Delay(4);
+            tex_estatisticas(NULL, &pend, NULL, NULL, NULL);
+            if (!pend && i >= 20) break;
+          }
+          fluxo00_shot_quadro(QUADRO, RELOGIO);
+          desenharCenaBase();
+          spainel_desenhar(RELOGIO);
+          snprintf(dpng, sizeof dpng, "%s/%s.png", APPDIR, NOMES[w]);
+          fluxo00_shot_png(QUADRO, dpng);
+        } }
+      spainel_shot_simples(-1);
+      spainel_fechar();
+      for (int i = 0; i < 40; i++) { RELOGIO += 20; spainel_atualizar(0.02f, RELOGIO); } }
 
-    explorar_abrir_sense(EX_SENSE_MIXES, 0);
-    explorar_shot_focar_dock(5);
-    for (int i = 0; i < 40; i++) {
-      int pend = 0;
-      RELOGIO += 20;
-      explorar_atualizar(0.02f, RELOGIO);
-      fluxo00_shot_quadro(QUADRO, RELOGIO);
-      desenharCenaBase();
-      explorar_desenhar(RELOGIO);
-      tex_novo_quadro();
-      tex_bombear(8);
-      SDL_Delay(8);
-      tex_estatisticas(NULL, &pend, NULL, NULL, NULL);
-      if (!pend && i >= 10) break;
-    }
-    {
-      char epng[1024];
-      snprintf(epng, sizeof epng, "%s/explorar-f05-dTDdm.png", APPDIR);
-      fluxo00_shot_quadro(QUADRO, RELOGIO);
-      desenharCenaBase();
-      explorar_desenhar(RELOGIO);
-      fluxo00_shot_png(QUADRO, epng);
-      printf("[shot] %s\n", epng);
+    explorar_iniciar();
+    { extern void explorar_shot_inline_foco(int foco);
+      extern void explorar_shot_embaralhar(void);
+      extern void explorar_shot_fixar(void);
+      /* F-04..F-21 (L5BhqP): cada pose com o proprio PNG */
+      #define EXFOTO(nome) do { \
+        for (int i_ = 0; i_ < 40; i_++) { int pend_ = 0; RELOGIO += 20; explorar_atualizar(0.02f, RELOGIO); \
+          fluxo00_shot_quadro(QUADRO, RELOGIO); desenharCenaBase(); explorar_desenhar(RELOGIO); \
+          tex_novo_quadro(); tex_bombear(8); SDL_Delay(8); tex_estatisticas(NULL, &pend_, NULL, NULL, NULL); \
+          if (!pend_ && i_ >= 10) break; } \
+        char epng_[1024]; snprintf(epng_, sizeof epng_, "%s/%s.png", APPDIR, nome); \
+        fluxo00_shot_quadro(QUADRO, RELOGIO); desenharCenaBase(); explorar_desenhar(RELOGIO); \
+        fluxo00_shot_png(QUADRO, epng_); printf("[shot] %s\n", epng_); } while (0)
+      /* F-04M (v3vtqv): a resposta da ilha vira resultado; meio da expansao e fim */
+      { static const int RI[5] = { 4, 11, 12, 13, 18 };
+        char mpng[1024];
+        explorar_abrir_resposta("5 títulos com menos de 2 h que você não viu", RI, 5, (GfxRect){ 1700.0f, 30.0f, 172.0f, 56.0f });
+        for (int q = 0; q < 10; q++) { RELOGIO += 20; explorar_atualizar(0.02f, RELOGIO); }
+        fluxo00_shot_quadro(QUADRO, RELOGIO); desenharCenaBase(); explorar_desenhar(RELOGIO);
+        snprintf(mpng, sizeof mpng, "%s/explorar-f04m-200ms.png", APPDIR);
+        fluxo00_shot_png(QUADRO, mpng);
+        EXFOTO("explorar-f04m-fim"); }
+      explorar_abrir_sense(EX_SENSE_ACHAR, 1); explorar_shot_focar_dock(3); EXFOTO("explorar-f04-zmqSv");
+      explorar_abrir_sense(EX_SENSE_MIXES, 0); explorar_shot_focar_dock(5); EXFOTO("explorar-f05-dTDdm");
+      explorar_abrir_sense(EX_SENSE_ACHAR, 0); explorar_shot_focar_dock(2); EXFOTO("explorar-f14-x7TvvP");
+      explorar_abrir_sense(EX_SENSE_ACHAR, 3); explorar_shot_focar_dock(4); EXFOTO("explorar-f15-U39EHE");
+      explorar_abrir_sense(EX_SENSE_ACHAR, 1); explorar_shot_inline_foco(10 + 8); EXFOTO("explorar-f16-p6vR4");
+      explorar_abrir_sense(EX_SENSE_MIXES, 0); explorar_shot_inline_foco(5); EXFOTO("explorar-f18-jKMWG");
+      explorar_shot_embaralhar(); explorar_shot_inline_foco(5); EXFOTO("explorar-f19-C5BN4U");
+      explorar_shot_fixar(); explorar_shot_inline_foco(6); EXFOTO("explorar-f20-d4Ulz");
+      explorar_shot_inline_foco(10 + 4); EXFOTO("explorar-f21-xZsOS");
+      explorar_shot_fixar();
+      { extern void explorar_shot_climas(void);
+        extern void explorar_shot_tecla(int k);
+        explorar_shot_climas(); EXFOTO("explorar-f06-ZHSb4");
+        explorar_shot_tecla(SDLK_RIGHT); explorar_shot_tecla(SDLK_RIGHT);
+        explorar_shot_tecla(SDLK_RETURN); EXFOTO("explorar-f08-W0MO5");
+        explorar_shot_tecla(SDLK_RETURN); EXFOTO("explorar-f10-i1D18S");
+        explorar_shot_tecla(SDLK_RIGHT); explorar_shot_tecla(SDLK_RETURN); EXFOTO("explorar-f11-zQVU5"); }
+      { extern void farolconsentui_abrir(void);
+        extern void farolconsentui_fechar(void);
+        extern void farolconsentui_atualizar(float dt);
+        explorar_shot_climas();
+        farolconsentui_abrir();
+        for (int q = 0; q < 30; q++) farolconsentui_atualizar(0.03f);
+        EXFOTO("explorar-f23-pGpXo");
+        farolconsentui_fechar();
+        for (int q = 0; q < 30; q++) farolconsentui_atualizar(0.03f); }
+      #undef EXFOTO
     }
     explorar_encerrar();
   }

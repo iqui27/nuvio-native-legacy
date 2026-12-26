@@ -83,6 +83,8 @@ const char *simkl_aviso_sem_vinculo(int querSimkl);
 // playback (o que o DELETE pede), na mesma posicao do item; pode ser NULL.
 // Item sem ids.imdb nao entra: sem imdb nao ha arte, fonte nem retomada.
 int simkl_ler_playback(const char *json, CatItem *dst, long long *ids, int max);
+int simkl_ler_playback_ids(const char *json, CatItem *dst, long long *ids,
+                           long long *simklIds, int max);
 
 // GET /sync/all-items/<shows|anime>/watching -> o PROXIMO episodio de cada
 // serie ou anime (next_to_watch "S02E05"), com progresso 0 e o last_watched_at

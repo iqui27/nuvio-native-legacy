@@ -62,7 +62,7 @@ typedef struct {
 } FontevoltaAudio;
 // Poe (a->tem) ou tira (NULL ou !a->tem) o audio da entrada deste alvo/conta/
 // perfil, so se ela guarda o video `urlVideo`. fontevolta_guardar comeca sem
-// audio. 1 = a entrada mudou.
+// audio. 1 = a entrada mudou ou ja era essa (igual nao grava de novo).
 int  fontevolta_guardar_audio(const char *alvo, const char *conta, int perfil,
                               const char *urlVideo, const FontevoltaAudio *a);
 // O audio guardado da entrada deste alvo/conta/perfil (chamar depois de um

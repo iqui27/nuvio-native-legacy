@@ -7,6 +7,7 @@
 
 #include "../src/diretor.c"
 
+int ajustes_idioma(void) { return 0; }  // stub forte: diretor.c declara fraco e o linker macOS nao zera
 const char *desc_chave_tmdb(void) { return "test-key"; }
 const char *desc_tmdb_idioma(void) { return "pt-BR"; }
 const char *i18n(const char *s) { return s; }

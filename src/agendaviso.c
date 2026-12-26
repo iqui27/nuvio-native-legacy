@@ -107,7 +107,10 @@ int agendaviso_aberto(void) { return aberto; }
 // avisado e o cartao volta — uma vez, para o episodio novo.
 static void fechar(void) {
   int i;
-  for (i = 0; i < n; i++) agenda_marcar_avisado(itens[i].imdb);
+  for (i = 0; i < n; i++) {
+    if (filme) agenda_filme_aberto(itens[i].imdb);
+    else agenda_marcar_avisado(itens[i].imdb);
+  }
   aberto = 0;
 }
 

@@ -45,6 +45,9 @@ int         sessao_convidado(void);       // 1 so com sessao convidado D65 ativa
 const char *sessao_codigo(void);          // codigo a exibir; "" fora do fluxo
 const char *sessao_url_login(void);       // URL a exibir
 const char *sessao_erro(void);            // ultima falha, para a tela mostrar
+// os tres numeros da ultima sonda TLS do login (#737): bundle, sistema, semca
+// (a ordem de rede_sonda_tls). 0 quando ainda nao ha resultado nesta falha.
+int         sessao_sonda_tls(int r3[3]);
 const char *sessao_usuario(void);         // `sub` do JWT; "" quando deslogado
 
 // TOKEN DE ACESSO CRU, para quem precisa se autenticar em um servidor que NAO

@@ -45,7 +45,11 @@ int main(void) {
   // Down/Up move the section and the list follows; Right enters, Left/Back leave.
   triSecFoco = 0; focarSecao(0);
   key(SDLK_DOWN); assert(triSecFoco == 1 && secAtual == 1 && focoIndice);
-  key(SDLK_RIGHT); assert(triIlha == TRI_LISTA && !focoIndice && secAtual == 1 && focavel(focoItem));
+  // Prancha n1XhA4: na raiz, Right alcança os atalhos do painel; Left volta ao menu.
+  assert(pgTemAtalhos());
+  key(SDLK_RIGHT); assert(triIlha == TRI_ATALHOS && focoIndice && triSecFoco == 1);
+  key(SDLK_LEFT); assert(triIlha == TRI_SECOES && focoIndice && triSecFoco == 1);
+  key(SDLK_RETURN); assert(triIlha == TRI_LISTA && !focoIndice && secAtual == 1 && focavel(focoItem));
   key(SDLK_LEFT); assert(triIlha == TRI_SECOES && focoIndice && triSecFoco == 1);
   key(SDLK_RETURN); assert(triIlha == TRI_LISTA);
   key(SDLK_ESCAPE); assert(triIlha == TRI_SECOES && triSecFoco == 1 && !sair);
@@ -168,14 +172,16 @@ int main(void) {
   // and cancellation on focus/profile/modal change) + safe default focus in disconnect confirm.
   {
     focarOpcao(AJ_DEBRID_RD); assert(triSegElegivel(AJ_DEBRID_RD));
-    // Repeat while unarmed does not arm; short release at 699 ms opens mini-sheet modo 1.
+    for (int i = 0; i < 120; i++) ajustes_atualizar(1.0f / 60.0f, 0);   // a página assenta: na entrada a tecla fica na fila
+    // Repeat while unarmed does not arm; short release at 699 ms opens the key actions in the inspector (I-20).
     keyT(SDLK_RETURN, SDL_KEYDOWN, 1000, 1); assert(!triSegDesde);
     keyT(SDLK_RETURN, SDL_KEYDOWN, 1000, 0); assert(triSegDesde == 1000 && triSegOp == AJ_DEBRID_RD);
     ajustes_atualizar(1.0f / 60.0f, 1699);   // 699 ms: NOT expired
     assert(!triSegDisparou && triSegDesde == 1000);
     keyT(SDLK_RETURN, SDL_KEYUP, 1699, 0);
-    assert(triSheetModo == 1 && triSheetOp == AJ_DEBRID_RD && triSheetFoco == 0);
-    key(SDLK_ESCAPE); assert(!triSheetModo);
+    assert(!triSheetModo && debFolhaOp == AJ_DEBRID_RD && pgAcoesNoInsp() && debFolhaFoco == 1);
+    key(SDLK_ESCAPE); assert(!debFolhaOp && focoOp == AJ_DEBRID_RD);
+    for (int i = 0; i < 120; i++) ajustes_atualizar(1.0f / 60.0f, 0);
 
     // Repeat while armed keeps waiting without re-arming; >= 700 ms fires Hold-OK and consumes KEYUP.
     keyT(SDLK_RETURN, SDL_KEYDOWN, 2000, 0);
@@ -217,7 +223,7 @@ int main(void) {
   // "Restaurar tudo" goes through the batch review before anything changes.
   memcpy(valor, before, sizeof before); valor[AJ_QUALIDADE] = 3; valor[AJ_GPU_EFEITOS] = 1; assert(gravar());
   triIniciar(); triIlha = TRI_CHIPS; triChip = TRI_C_DIF; key(SDLK_RETURN);
-  assert(triUtil == TRI_U_DIF && uxNDifs >= 2 && uxIndice == 1 && triProfundidade() == 1);
+  assert(triUtil == TRI_U_DIF && uxNDifs >= 2 && uxIndice == 1 && triProfundidade() == 0);
   { int n = uxNDifs; key(SDLK_DOWN); for (int i = 1; i < n; i++) key(SDLK_DOWN); assert(triAcao == 1); }
   { int q = valor[AJ_QUALIDADE]; key(SDLK_RETURN); assert(triUtil == TRI_U_REVISAO && rvN == uxNDifs && valor[AJ_QUALIDADE] == q); }
   key(SDLK_RIGHT); assert(triAcao == 2); key(SDLK_RETURN); assert(triUtil == TRI_U_DIF && valor[AJ_QUALIDADE] == 3);
@@ -230,8 +236,8 @@ int main(void) {
   key(SDLK_ESCAPE); assert(!triUtil && triIlha == TRI_CHIPS && triChip == TRI_C_DIF && uxIndice >= 2);
   // Presets: OK previews, Manter keeps, Aplicar applies; a saved preset round-trips.
   triChip = TRI_C_PRESETS; key(SDLK_RETURN); assert(triUtil == TRI_U_PRESETS && triLinha == 0);
-  // Utility route is 1 level deep even after visiting a deeper section.
-  assert(triProfundidade() == 1);
+  // A folha da TV mora sobre a raiz (pranchas SFXpL e kRhfo): a pilha fica no nivel 0, mesmo depois de uma secao funda.
+  assert(triProfundidade() == 0);
   valor[AJ_DET_BLUR_NAO_VISTOS] = 1; valor[AJ_PAUSA_ELENCO] = 1; valor[AJ_HERO_TRAILER] = 1;
   key(SDLK_DOWN); key(SDLK_DOWN); assert(triLinha == 2);
   key(SDLK_RETURN); assert(triUtil == TRI_U_REVISAO && rvN == 3 && triUtilVolta == TRI_U_PRESETS);
@@ -251,15 +257,21 @@ int main(void) {
   triIniciar();
   assert(!admin_perfil_pin_definido(perfis_ativo()) && !triParentalVisivel(TRI_P_REMOVER_PIN));
   triSecFoco = nSecoes; key(SDLK_RETURN);
-  assert(triUtil == TRI_U_PARENTAL && triIlha == TRI_LISTA && triLinha == TRI_P_INFANTIL);
+  // Pranchas do Controle parental (22/12/2026): duas entradas, cada uma com a página dela.
+  assert(triUtil == TRI_U_PARENTAL && triIlha == TRI_LISTA && pgParGrupo == -1);
+  key(SDLK_DOWN); key(SDLK_RETURN); assert(pgParGrupo == 1 && triLinha == TRI_P_PERFIL);
+  key(SDLK_DOWN); assert(triLinha == TRI_P_TEMPO);
+  for (int i = 0; i < TRI_P_N + 2; i++) key(SDLK_DOWN); assert(triLinha == TRI_P_N - 1);
+  key(SDLK_ESCAPE); assert(triUtil == TRI_U_PARENTAL && pgParGrupo == -1);
+  key(SDLK_UP); key(SDLK_RETURN); assert(pgParGrupo == 0 && triLinha == TRI_P_INFANTIL);
   key(SDLK_DOWN); assert(triLinha == TRI_P_TRAVAR);
   key(SDLK_DOWN); assert(triLinha == TRI_P_PIN);
-  key(SDLK_DOWN); assert(triLinha == TRI_P_TEMPO);   // TRI_P_REMOVER_PIN skipped!
-  for (int i = 0; i < TRI_P_N + 2; i++) key(SDLK_DOWN); assert(triLinha == TRI_P_N - 1);
+  key(SDLK_DOWN); assert(triLinha == TRI_P_PIN);   // TRI_P_REMOVER_PIN skipped!
   assert(admin_perfil_pin_definir(perfis_ativo(), "4826"));
   assert(triParentalVisivel(TRI_P_REMOVER_PIN));
   triLinha = TRI_P_PIN; key(SDLK_DOWN); assert(triLinha == TRI_P_REMOVER_PIN);
   admin_perfil_pin_remover(perfis_ativo());
+  key(SDLK_ESCAPE); assert(triUtil == TRI_U_PARENTAL && pgParGrupo == -1);
   key(SDLK_ESCAPE); assert(!triUtil && triIlha == TRI_SECOES && triSecFoco == nSecoes);
   // Server master switch disables server actions and AJ_*_SAIR uses 2-OK confirm.
   assert(valor[AJ_JF_LIGADO] != 0 && inativa(AJ_JF_SAIR) && inativa(AJ_PX_SERVIDOR));
@@ -274,21 +286,24 @@ int main(void) {
   definirValorDireto(AJ_DEBRID_LIGADO, 0);
   debDefinir(AJ_DEBRID_RD, "rd-local-1234");
   assert(debrid_origem("realdebrid") == 2 && debTemLocal(AJ_DEBRID_RD));
-  // Com chave gravada o OK curto abre a mini-folha (triSheet modo 1); a folha
-  // completa (debFolha) continua para a linha sem chave. Remover pede 2 OK.
+  // Prancha I-20 (22/12/2026): as ações ficam no inspetor, na ordem Substituir,
+  // Testar, Remover e QR. Remover pede 2 OK.
   focarOpcao(AJ_DEBRID_RD); keyT(SDLK_RETURN, SDL_KEYDOWN, 100, 0);
   assert(triSegDesde && triSegOp == AJ_DEBRID_RD);
   keyT(SDLK_RETURN, SDL_KEYUP, 300, 0);
-  assert(triSheetModo == 1 && triSheetOp == AJ_DEBRID_RD && triSheetFoco == 0);
-  key(SDLK_DOWN); assert(triSheetFoco == 1);
-  key(SDLK_DOWN); assert(triSheetFoco == 2);
+  assert(!triSheetModo && debFolhaOp == AJ_DEBRID_RD && pgAcoesNoInsp() && debFolhaFoco == 1);
+  key(SDLK_DOWN); assert(debFolhaFoco == 2);
+  key(SDLK_DOWN); assert(debFolhaFoco == 3);
   debTesteSlot[DEBRID_TB].ok = 1;
   snprintf(debTesteSlot[DEBRID_TB].msg, sizeof debTesteSlot[DEBRID_TB].msg, "%s", "tb-only");
   atomic_store(&debTesteSlot[DEBRID_TB].est, 2);
   assert(strcmp(adTesteTexto(DEBRID_RD), adTesteTexto(DEBRID_TB)) != 0);
-  key(SDLK_DOWN); assert(triSheetFoco == 2);
+  key(SDLK_DOWN); assert(debFolhaFoco == 0);
+  key(SDLK_DOWN); assert(debFolhaFoco == 0);
+  key(SDLK_UP); assert(debFolhaFoco == 3);
   key(SDLK_RETURN); assert(debRemoverArmado == AJ_DEBRID_RD && debTemLocal(AJ_DEBRID_RD));
   key(SDLK_RETURN); assert(!debRemoverArmado && !debTemLocal(AJ_DEBRID_RD) && debrid_origem("realdebrid") == 0 && !triSheetModo);
+  while (debFolhaOp) key(SDLK_ESCAPE);
   assert(focoOp == AJ_DEBRID_RD);
   // Dedicated 2-column sub-page geometry (Add-ons & Plugins) keeps header above both columns and wide left list.
   { GfxRect cab, lista, insp;

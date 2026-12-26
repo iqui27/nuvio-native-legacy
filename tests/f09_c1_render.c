@@ -16,6 +16,7 @@
 
 #define W 1920
 #define H 1080
+#include "f09_render_fundos.h"
 
 static void px(int x, int y, unsigned char *rgb) {
   unsigned char rgba[4] = { 0, 0, 0, 0 };
@@ -50,16 +51,6 @@ static void quadroIni(void) {
   gfx_novo_quadro();
   glClearColor(0.055f, 0.058f, 0.070f, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT);
-}
-
-static void desenhaFundoRico(GLuint t0, GLuint t1, GLuint t2, float tint) {
-  gfx_cor((GfxRect){ 0, 0, W, H }, 0.0f, 0.04f, 0.05f, 0.07f, 1.0f);
-  if (t0) gfx_rect((GfxRect){ 60.0f, 60.0f, 580.0f, 960.0f }, t0, GFX_TEXTURA, 0, 0, 0, 0, tint, 0.85f, 0.90f, 1.0f);
-  else gfx_cor((GfxRect){ 60.0f, 60.0f, 580.0f, 960.0f }, 0.03f, 0.16f * tint, 0.34f, 0.56f, 1.0f);
-  if (t1) gfx_rect((GfxRect){ 670.0f, 60.0f, 580.0f, 960.0f }, t1, GFX_TEXTURA, 0, 0, 0, 0, 0.95f, tint, 0.85f, 1.0f);
-  else gfx_cor((GfxRect){ 670.0f, 60.0f, 580.0f, 960.0f }, 0.03f, 0.45f, 0.22f * tint, 0.38f, 1.0f);
-  if (t2) gfx_rect((GfxRect){ 1280.0f, 60.0f, 580.0f, 960.0f }, t2, GFX_TEXTURA, 0, 0, 0, 0, 0.85f, 0.90f, tint, 1.0f);
-  else gfx_cor((GfxRect){ 1280.0f, 60.0f, 580.0f, 960.0f }, 0.03f, 0.20f, 0.48f, 0.40f * tint, 1.0f);
 }
 
 static void desenhaCapsulaRelogioMock(GfxRect orig, float a) {
@@ -398,14 +389,39 @@ static void testarP5Blur(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const
   printf("P5 480x270 <=2-pass blur cache OK\n");
 }
 
-static void testarD31Pin(SDL_Window *win, const char *dir) {
+/* G-03/G-06 do seletor usam foco no acento. A folha de PIN F01/F02
+ * usa outra geometria e não é comprovada por esta captura. */
+static void conferirTeclaPin(int teclaEsperada, int cx, int cy) {
+  int slot, camada, tecla, previa, digitos;
+  perfilsel_lote4_teste_foco(&slot, &camada, &tecla, &previa, &digitos);
+  assert(camada == 2 && tecla == teclaEsperada);
+  unsigned char fundo[3], glifo[31 * 31 * 4];
+  unsigned tema = TEMA_ACENTO[valor[AJ_TEMA]].fill;
+  unsigned tinta = (valor[AJ_TEMA] == 0 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK) >> 8;
+  px(cx - 30, cy, fundo);
+  for (int i = 0; i < 3; i++)
+    assert(abs((int)fundo[i] - (int)((tema >> (16 - i * 8)) & 255u)) <= 8);
+
+  glReadPixels(cx - 15, H - cy - 16, 31, 31, GL_RGBA, GL_UNSIGNED_BYTE, glifo);
+  assert(glGetError() == GL_NO_ERROR);
+  int preenchidos = 0;
+  for (int i = 0; i < 31 * 31; i++) {
+    unsigned char *c = &glifo[i * 4];
+    if (abs((int)c[0] - (int)((tinta >> 16) & 255u)) <= 24 &&
+        abs((int)c[1] - (int)((tinta >> 8) & 255u)) <= 24 &&
+        abs((int)c[2] - (int)(tinta & 255u)) <= 24) preenchidos++;
+  }
+  assert(preenchidos >= 8);
+}
+
+static void testarPinSeletor(SDL_Window *win, const char *dir) {
   perfis_esquecer();
   dados_iniciar(NULL);
   assert(dados_gravar("perfis.txt", "1\t1\t1\t0\t#E91E63\tHenrique\t\tdeploy/app/art/03.jpg\n"));
   assert(dados_gravar("perfil.txt", "1\n"));
   perfis_carregar_ativo();
 
-  valor[AJ_TEMA] = 1; /* Pink accent intentionally vivid to catch any forbidden halo */
+  valor[AJ_TEMA] = AJ_TEMA_RESERVA; /* Rosa, para detectar halo externo. */
   valor[AJ_VIDRO] = 0;
   valor[AJ_ANIM] = 0;
   perfilsel_iniciar();
@@ -428,40 +444,24 @@ static void testarD31Pin(SDL_Window *win, const char *dir) {
       perfilsel_atualizar(1.0f / 60.0f, 2000u + (Uint32)(i * 16));
       perfilsel_desenhar(2000u + (Uint32)(i * 16));
       if (i == 44) {
-        /* Focused key "5" in C2 640px top-right Folha: x=[1504..1600], y=[311..391] */
-        unsigned char paper[3], minGlyph[3] = { 255, 255, 255 }, focOut[3], restOut[3];
-        px(1516, 326, paper);
-        int expR = (int)((NV_C_OSK_FOCUS_PAPER >> 24) & 255u);
-        int expG = (int)((NV_C_OSK_FOCUS_PAPER >> 16) & 255u);
-        int expB = (int)((NV_C_OSK_FOCUS_PAPER >> 8) & 255u);
-        assert(abs((int)paper[0] - expR) <= 8 &&
-               abs((int)paper[1] - expG) <= 8 &&
-               abs((int)paper[2] - expB) <= 8);
-
-        for (int gy = 336; gy <= 366; gy++) {
-          for (int gx = 1542; gx <= 1564; gx++) {
-            unsigned char c[3];
-            px(gx, gy, c);
-            if ((int)c[0] + (int)c[1] + (int)c[2] <
-                (int)minGlyph[0] + (int)minGlyph[1] + (int)minGlyph[2]) {
-              memcpy(minGlyph, c, 3);
-            }
-          }
-        }
-        assert(minGlyph[0] < 95 && minGlyph[1] < 95 && minGlyph[2] < 95);
+        /* G-03/G-06: circular 96 px keys, 114 px pitch. Focused "5" centered at (960, 702). */
+        unsigned char focOut[3], restOut[3];
+        conferirTeclaPin(4, 960, 702);
 
         /* Zero external glow/halo 6 px above key "5" vs symmetric spot above rest key "4" */
-        px(1552, 305, focOut);
-        px(1444, 305, restOut);
+        px(960, 648, focOut);
+        px(846, 648, restOut);
         assert(abs((int)focOut[0] - (int)restOut[0]) <= 5 &&
                abs((int)focOut[1] - (int)restOut[1]) <= 5 &&
                abs((int)focOut[2] - (int)restOut[2]) <= 5);
-        salvarPng(dir, modo == 0 ? "c1_d31_pin_glass" : "c1_d31_pin_solido");
+        salvarPng(dir, modo == 0 ? "c1_seletor_pin_glass" : "c1_seletor_pin_solido");
       }
       SDL_GL_SwapWindow(win);
     }
   }
-  /* Focus aj_delete (index 11: right -> down -> down from "5"): x=[1612..1708], y=[495..575] */
+  /* No tema claro a tecla Apagar precisa continuar legível com tinta escura. */
+  valor[AJ_TEMA] = 0;
+  /* G-03/G-06: aj_delete centered at (1074, 930), index 11 (right -> down -> down from "5"). */
   valor[AJ_VIDRO] = 0;
   SDL_Keycode nav[3] = { SDLK_RIGHT, SDLK_DOWN, SDLK_DOWN };
   for (int n = 0; n < 3; n++) {
@@ -476,30 +476,12 @@ static void testarD31Pin(SDL_Window *win, const char *dir) {
     perfilsel_atualizar(1.0f / 60.0f, 3000u + (Uint32)(i * 16));
     perfilsel_desenhar(3000u + (Uint32)(i * 16));
     if (i == 44) {
-      unsigned char paper[3], minDel[3] = { 255, 255, 255 };
-      px(1622, 507, paper);
-      int expR = (int)((NV_C_OSK_FOCUS_PAPER >> 24) & 255u);
-      int expG = (int)((NV_C_OSK_FOCUS_PAPER >> 16) & 255u);
-      int expB = (int)((NV_C_OSK_FOCUS_PAPER >> 8) & 255u);
-      assert(abs((int)paper[0] - expR) <= 8 &&
-             abs((int)paper[1] - expG) <= 8 &&
-             abs((int)paper[2] - expB) <= 8);
-      for (int gy = 513; gy <= 557; gy++) {
-        for (int gx = 1638; gx <= 1682; gx++) {
-          unsigned char c[3];
-          px(gx, gy, c);
-          if ((int)c[0] + (int)c[1] + (int)c[2] <
-              (int)minDel[0] + (int)minDel[1] + (int)minDel[2]) {
-            memcpy(minDel, c, 3);
-          }
-        }
-      }
-      assert(minDel[0] < 95 && minDel[1] < 95 && minDel[2] < 95);
-      salvarPng(dir, "c1_d31_pin_del_glass");
+      conferirTeclaPin(11, 1074, 930);
+      salvarPng(dir, "c1_seletor_pin_del_glass");
     }
     SDL_GL_SwapWindow(win);
   }
-  printf("D31 P-06 PIN Glass + Solido OK\n");
+  printf("PIN do seletor G-03/G-06 Glass + Solido OK\n");
 }
 
 int main(void) {
@@ -543,19 +525,12 @@ int main(void) {
   valor[AJ_VIDRO_QUALIDADE] = 2;
 
   GLuint t0 = 0, t1 = 0, t2 = 0;
-  for (int i = 0; i < 30 && (!t0 || !t1 || !t2); i++) {
-    tex_novo_quadro();
-    tex_bombear(12);
-    t0 = tex_obter("deploy/app/art/00.jpg");
-    t1 = tex_obter("deploy/app/art/03.jpg");
-    t2 = tex_obter("deploy/app/art/07.jpg");
-    SDL_Delay(5);
-  }
+  f09_carregar_fundos(&t0, &t1, &t2);
 
   testarB13(win, outDir);
   testarD25Comp1P6(win, t0, t1, t2, outDir);
   testarP5Blur(win, t0, t1, t2, outDir);
-  testarD31Pin(win, outDir);
+  testarPinSeletor(win, outDir);
 
   printf("f09_c1_render: tudo ok\n");
   return 0;

@@ -1,0 +1,34 @@
+#ifndef NV_FAROLVOZESTILO_H
+#define NV_FAROLVOZESTILO_H
+
+// Folha 640 do Fluxo 09 (80D–E).
+#define NV_FV_FOLHA_PAD_DIR 22.0f
+#define NV_FV_FOLHA_PAD_TOPO 12.0f
+#define NV_FV_SUBTITULO_Y 76.0f
+#define NV_FV_FOLHA_LARGURA_PRIMARIA 282.0f
+// E01, E05 e E06 compartilham a posição da transcrição durante T5a e T5b.
+#define NV_FV_ESTADO_H 32.0f
+#define NV_FV_TRANSCRICAO_Y 132.0f
+#define NV_FV_APOS_TRANSCRICAO 40.0f
+#define NV_FV_DIGITANDO_ICONE_X 20.0f
+#define NV_FV_DIGITANDO_ICONE_Y 96.0f
+#define NV_FV_DIGITANDO_ROTULO_X 92.0f
+#define NV_FV_DIGITANDO_ROTULO_Y 99.0f
+#define NV_FV_DIGITANDO_FRASE_Y 151.0f
+#define NV_FV_DIGITANDO_ACOES_Y 188.0f
+#define NV_FV_QR_LADO 198.0f
+#define NV_FV_QR_Y 129.0f
+#define NV_FV_QR_RECUO 2.0f
+#define NV_FV_QR_PENDENTE_X 230.0f
+#define NV_FV_QR_PENDENTE_Y 214.0f
+#define NV_FV_QR_ENDERECO_Y 354.0f
+#define NV_FV_QR_ACOES_Y 367.0f
+#define NV_FV_QR_AJUDA_ACOES_Y 418.0f
+#define NV_FV_AVISO_ACOES_Y 116.0f
+#define NV_FV_PONTO_VOZ 12.0f
+#define NV_FV_PONTO 10.0f
+#define NV_FV_FRASE_ENTRELINHA 35.0f
+#define NV_FV_FRASE_MAX_LINHAS 3
+#define NV_FV_LUZ_SOLIDA_MULT 0.55f
+
+#endif

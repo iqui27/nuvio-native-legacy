@@ -17,7 +17,7 @@ else
 fi
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 renomes=()
-for nome in tocar parar pausar buscar pausa_confirmada tocando pronto ativo falhou conflito_recurso pos duracao url_atual bufferando_ms iniciar_auto terminou creditos creditos_nomeado; do
+for nome in tocar parar pausar buscar pausa_confirmada tocando pronto ativo falhou conflito_recurso pos duracao url_atual bufferando_ms iniciar_auto terminou creditos creditos_nomeado seek_desistiu; do
   renomes+=("-Dvideo_$nome=nv_base_video_$nome")
 done
 cc "${flags[@]}" "${renomes[@]}" -c src/video.c -o "$dir/video.o"
@@ -36,11 +36,12 @@ for nome in episodios episodios_garantir episodios_carregando episodios_pendente
 done
 cc "${flags[@]}" "${renomes[@]}" -c src/descoberta.c -o "$dir/descoberta.o"
 # Relogio controlado so no player: nao intercepta libc/SDL/sanitizadores.
-cc "${flags[@]}" -DNV_SHOT_HOOKS -Dclock_gettime=nv_test_clock_gettime -c src/player.c -o "$dir/player.o"
+cc "${flags[@]}" -DNV_SHOT_HOOKS -Dclock_gettime=nv_test_clock_gettime \
+  -DSDL_GetTicks=nv_test_ticks -c src/player.c -o "$dir/player.o"
 cc "${flags[@]}" -Drede_pedir=nv_base_rede_pedir -c src/rede.c -o "$dir/rede.o"
 sources=()
 for source in src/*.c src/dts/*.c; do
-  case "$source" in src/main.c|src/video.c|src/trakt.c|src/visto.c|src/ajustes.c|src/trailer.c|src/player.c|src/descoberta.c|src/rede.c) continue;; esac
+  case "$source" in src/main.c|src/video.c|src/trakt.c|src/visto.c|src/ajustes.c|src/trailer.c|src/player.c|src/descoberta.c|src/rede.c|src/seekprobe.c) continue;; esac
   sources+=("$source")
 done
 cc "${flags[@]}" -DNV_SHOT_HOOKS "${sources[@]}" "${1:-tests/player_visto_trailer.c}" "$dir/video.o" "$dir/trakt.o" "$dir/visto.o" "$dir/ajustes.o" "$dir/descoberta.o" "$dir/player.o" "$dir/rede.o" \

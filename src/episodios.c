@@ -12,6 +12,7 @@
 #include "sinopse.h"
 #include "layout.h"
 #include "anim.h"
+#include "detail_troca.inc"
 #include "vistoep.h"
 #include "rewatch.h"
 #include "sync.h"
@@ -42,7 +43,7 @@ extern int  diariofontes_ano(const char *meta) NV_PERFIL_OPCIONAL;
 #include "travaui.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
-#include "folhatv.h"
+#include "folhaplr.h"
 #include "player.h"
 #include "tex_cache.h"
 #include "ajustes.h"
@@ -75,26 +76,11 @@ static int pedidoT, pedidoE;
 static float anim, scroll;
 // Velocidade da rolagem de 2a ordem (anim_mola2): partida macia, como na home.
 static float velScroll;
-// O REALCE DA LINHA E O FOCO DOS CHIPS DE TEMPORADA em mola: o dono diz que
-// salta e "duro". A linha que ganha foco acende em ~120 ms (NV_MOLA_FOCO) e a
-// que perde deixa um pos-brilho curto; a pilula do segmentado esmaece ao
-// entrar/sair da fileira de chips em vez de acender num quadro. So DOIS
-// floats (linha atual + anterior): o custo por quadro nao depende do tamanho
-// da lista — TV, nao workstation.
-static float focoLin, focoLinAnt, segFoc;
-static int focoLinIdx = -1, focoLinAntIdx = -1;
-static void focoLinhaPasso(float dt) {
-  int alvo = (grupo == 1 && aberto) ? foco : -1, red = ajustes_animacoes_reduzidas();
-  if (alvo != focoLinIdx) { focoLinAntIdx = focoLinIdx; focoLinAnt = focoLin; focoLinIdx = alvo; focoLin = 0.0f; }
-  focoLin = red ? (alvo >= 0 ? 1.0f : 0.0f)
-                : anim_mola(focoLin, alvo >= 0 ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
-  if (focoLinAntIdx >= 0) {
-    focoLinAnt = red ? 0.0f : anim_mola(focoLinAnt, 0.0f, dt, NV_MOLA_DESFOCO);
-    if (focoLinAnt < 0.005f) focoLinAntIdx = -1;
-  }
-  segFoc = red ? (grupo == 0 ? 1.0f : 0.0f)
-               : anim_mola(segFoc, grupo == 0 ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
-}
+// TROCAR DE TEMPORADA: a lista antiga sai e a nova entra no lugar (detail_troca.inc).
+static CbTroca epTroca = CB_TROCA_PRONTA;
+static int epAntes;          // a temporada que sai
+static float epAntesScroll;
+static float segFoc;         // o foco na fileira de temporadas
 #ifdef NV_TOUCH_UI
 static ToqueRolagem toqueEp, toqueEpTemporadas;
 static float toqueEpTemporadasOffset;
@@ -482,6 +468,10 @@ static const CatEp *epLinha(int linha) {
   }
   return NULL;
 }
+static void epTrocaPara(int nova) {
+  if (nova != temporada && cbTrocaVai(&epTroca)) { epAntes = temporada; epAntesScroll = scroll; }
+  temporada = nova;
+}
 static int nLinhas(void) {
   int n = 0;
   for (int i=0;i<cat_n_episodios(titulo);i++) {
@@ -672,8 +662,8 @@ void episodios_abrir(int idx, int t, int e) {
 #endif
   titulo = idx; atualT = t; atualE = e; aberto = 1;
   guardarId(idTitulo, sizeof idTitulo, idx);
-  temporada = foco = 0; grupo = 1; pedidoE = 0; scroll = 0;
-  focoLinIdx = focoLinAntIdx = -1; focoLin = focoLinAnt = 0.0f; segFoc = 0.0f;
+  temporada = foco = 0; grupo = 1; pedidoE = 0; scroll = 0; epTroca = (CbTroca)CB_TROCA_PRONTA;
+  segFoc = 0.0f;
   vmAberto = 0; vmSegurando = 0; vmConsumir = 0;
   localizarAtual = 1; alvoE = e; semMolaScroll = 1;
   for (int i = 0; i < nTemporadas(); i++) if (numTemporada(i) == t) temporada = i;
@@ -883,16 +873,15 @@ static void menuTvDesenhar(GfxRect area, float a) {
       // apagada em vidro.
       float f = vmFocoAnim[i], cr, cg, cb;
       ajustes_acento(&cr, &cg, &cb);
-      if (f > 0.01f) gfx_sombra_caixa(r, r.h / 2.0f, 0, 12, NV_BLUR_SURFACE, NV_C_ACCENT_GLOW);
-      if (f > 0.5f) {
+      unsigned tinta = tintafoco(NV_C_GLASS_FG);
+      brilhofoco(r, r.h / 2.0f, 12, NV_BLUR_SURFACE, f * a);
+      if (f < 1.0f) ctx_menu_linha(r, vmLin[i].rot, vmLin[i].icone, 0.0f, focoPassoA(0, f) * a, -1.0f);
+      if (f > 0.0f) {
         gfx_cor(r, 0.5f, cr, cg, cb, f * a);
         gfx_icone((GfxRect){ r.x + 18.0f, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f },
-                  vmLin[i].icone, GFX_TOK_RGB(NV_C_GLASS_FG), f * a);
-        TxtLinha t = txt_linha_corta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT),
-                                     vmLin[i].rot, 243, 242, 239, 255, r.w - 70.0f);
-        txt_desenhar_alpha(t, r.x + 18.0f + 22.0f + 14.0f, r.y + (r.h - t.h) * 0.5f, f * a);
-      } else {
-        ctx_menu_linha(r, vmLin[i].rot, vmLin[i].icone, f, a, -1.0f);
+                  vmLin[i].icone, GFX_TOK_RGB(tinta), f * a);
+        TxtLinha t = linhaTinta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT), i18n(vmLin[i].rot), tinta, r.w - 70.0f);
+        linhaPintar(t, tinta, r.x + 18.0f + 22.0f + 14.0f, r.y + (r.h - t.h) * 0.5f, f * a);
       }
     } else {
       ctx_menu_linha(r, vmLin[i].rot, vmLin[i].icone, vmFocoAnim[i], a, -1.0f);
@@ -1258,7 +1247,7 @@ void episodios_evento(const SDL_Event *ev) {
   if (grupo >= 0 && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
     int nova = temporada + (k == SDLK_RIGHT ? 1 : -1);
     if (nova >= 0 && nova < nt) {
-      temporada = nova; foco = 0; scroll = 0;
+      epTrocaPara(nova); foco = 0; scroll = 0;
       // TROCAR DE ABA E UM PEDIDO EXPLICITO de recomecar a lista: aqui o topo
       // e o lugar certo, e o alvo passa a ser o primeiro episodio da temporada
       // nova (o sincronizador em episodios_atualizar o escreve no proximo
@@ -1328,7 +1317,8 @@ void episodios_atualizar(float dt) {
   if (semMolaScroll) { scroll = alvo; velScroll = 0.0f; }
   else scroll = anim_mola2(&velScroll, scroll, alvo, dt, NV_MOLA2_SCROLL);
   semMolaScroll = 0;
-  focoLinhaPasso(dt);
+  segFoc = anim_politica_reduzida ? (grupo == 0 ? 1.0f : 0.0f) : anim_mola(segFoc, grupo == 0 ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
+  cbTrocaPasso(&epTroca, dt);
 }
 // PONTEIRO (#99) na folha: linha e "Fechar" focam como as setas; a aba de
 // temporada troca so no CLIQUE (trocar ao passar por cima recarregaria a lista
@@ -1341,7 +1331,7 @@ static void ponteiroEpTemporada(int i, int b) {
   if (i < 0 || i >= nTemporadas()) return;
   grupo = 0;
   if (i == temporada) return;
-  temporada = i; foco = 0; scroll = 0;
+  epTrocaPara(i); foco = 0; scroll = 0;
 #ifdef NV_TOUCH_UI
   toquerol_limpar(&toqueEp);
 #endif
@@ -1378,9 +1368,8 @@ static float alturaCorpo(void) {
 static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float topo, float base,
                     int ptr, float a) {
   const CatEp *ep = epLinha(i);
-  // REALCE EM MOLA: a linha em foco acende, a anterior apaga (pos-brilho);
-  // cores de texto trocam no ponto medio (rasterizado nao recolore por quadro).
-  float selF = (i == focoLinIdx) ? focoLin : (i == focoLinAntIdx ? focoLinAnt : 0.0f);
+  // A linha em foco acende e a anterior apaga, cada uma no seu lugar.
+  float selF = foco_vivo(&epTroca, ep ? ep->temporada * 1000 + ep->episodio : -1, aberto && grupo == 1 && i == foco);
   int sel = selF > 0.5f;
   PLRUI_SOBRE_FOCO(sel);
   int vid = ajustes_vidro();
@@ -1452,11 +1441,11 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
     ty += 22.0f;
     if (travado) {
       travaui_esperando(travQuem, travN, estado, sizeof estado);
-      { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, estado[0] ? estado : num, 243, 242, 239, sel ? 255 : 224, w);
-        txt_desenhar_alpha(l, tx, ty, ra); }
+      { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, estado[0] ? estado : num, 243, 242, 239, 255, w);
+        txt_desenhar_alpha(l, tx, ty, ra * (.88f + .12f * selF)); }
     } else {
-      { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, ep->nome[0] ? ep->nome : num, 243, 242, 239, sel ? 255 : 224, w);
-        txt_desenhar_alpha(l, tx, ty, ra); ty += (float)l.h + 6.0f; }
+      { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, ep->nome[0] ? ep->nome : num, 243, 242, 239, 255, w);
+        txt_desenhar_alpha(l, tx, ty, ra * (.88f + .12f * selF)); ty += (float)l.h + 6.0f; }
       desc_duracao_txt(ep->duracao, dur, sizeof dur);   // "45 min" -> forma do idioma da UI
       if (atual) {
         float ar, ag, ab;
@@ -1593,10 +1582,20 @@ static void corpoIlha(GfxRect c, float a, void *u) {
   if (ptr && telefoneui_ativo()) ponteiro_rolagem(toqueEpRolar);
   #endif
   gfx_recorte(c.x, topo - 4.0f, c.w, base - topo + 4.0f);
+  if (epTroca.sai > 0.0f) {
+    int t = temporada, fo = foco;
+    temporada = epAntes; foco = -1;
+    for (i = 0; i < nLinhas(); i++) {
+      float yl = topo + i * EP_ROW - epAntesScroll;
+      if (yl + EP_ROW < topo || yl > base) continue;
+      linhaEp(i, ci, x0, w, yl, topo, base, 0, a * epTroca.sai);
+    }
+    temporada = t; foco = fo;
+  }
   for (i = 0; i < n; i++) {
     float yl = topo + i * EP_ROW - scroll;
     if (yl + EP_ROW < topo || yl > base) continue;
-    linhaEp(i, ci, x0, w, yl, topo, base, ptr, a);
+    linhaEp(i, ci, x0, w, yl, topo, base, ptr, a * anim_suave(epTroca.ent));
   }
   if (!n) txt_bloco(TXT_ILHA_TEXTO, desc_episodios_carregando(titulo) ?
     "Carregando episódios…" : "Episódios indisponíveis. Selecione a temporada e pressione OK para tentar novamente.",

@@ -155,6 +155,7 @@ static void pedidoIntervalo(PedidoCtx *c, uint64_t agora, int final) {
   v.bytes = c->fio >= c->baseFio ? c->fio - c->baseFio : 0;
   v.ms = pedidoMs(tempo); v.inicio_ms = pedidoMs(c->janela - c->primeiro);
   v.completa = tempo >= 1000;
+  v.status = c->status;
   if (v.completa) c->r->intervalos_completos++;
   if (c->p->intervalo) c->p->intervalo(&v, c->p->intervalo_usuario);
   c->janela = agora; c->baseFio = c->fio;
@@ -312,14 +313,13 @@ static void pedidoAioCapturarSetCookie(const char *escopo, const char *url,
 static int pedidoHostParar(void *context) { return pedidoParar((PedidoCtx *)context); }
 static int pedidoHost(PedidoCtx *c, RedeResposta *r) {
   const RedePedido *p = c->p;
-  char erro[200], *cabs = NULL, *corpo = NULL, escopo[96], cookieCab[600];
+  char erro[200], *cabs = NULL, escopo[96], cookieCab[600];
   size_t n = 1;
   unsigned k;
   int st = 0, retry = 0, temEscopo, temCookie = 0;
   long bytes = 0;
   if (p->receber_corpo || p->janela_corpo_ms || p->intervalo || (p->sonda && !p->seguir) ||
-      p->mesmo_host || p->tls_pessoal || p->ca_arquivo ||
-      (p->n_corpo && strnlen((const char *)p->corpo, p->n_corpo) != p->n_corpo)) {
+      p->mesmo_host || p->tls_pessoal || p->ca_arquivo) {
     r->erro = REDE_INDISPONIVEL; return 0;
   }
   temEscopo = pedidoAioExtrairEscopo(p->cabecalhos, escopo, sizeof escopo, &temCookie);
@@ -338,14 +338,11 @@ static int pedidoHost(PedidoCtx *c, RedeResposta *r) {
     strcat(cabs, p->cabecalhos[k]); strcat(cabs, "\n");
   }
   if (cookieCab[0]) { strcat(cabs, cookieCab); strcat(cabs, "\n"); memset(cookieCab, 0, sizeof cookieCab); }
-  if (p->n_corpo && !(corpo = strndup((const char *)p->corpo, p->n_corpo))) {
-    free(cabs); r->erro = REDE_MEMORIA; return 0;
-  }
-  if (pedidoParar(c)) { memset(cabs, 0, n); free(cabs); free(corpo); return 0; }
-  r->corpo = nv_host_http_limit_cancel(p->metodo ? p->metodo : "GET", p->url, cabs, corpo,
-                          (int)(c->prazo - pedidoAgoraMs()), c->tetoCorpo,
+  if (pedidoParar(c)) { memset(cabs, 0, n); free(cabs); return 0; }
+  r->corpo = nv_host_http_limit_cancel_bin(p->metodo ? p->metodo : "GET", p->url, cabs,
+                          p->corpo, p->n_corpo, (int)(c->prazo - pedidoAgoraMs()), c->tetoCorpo,
                           pedidoHostParar, c, &st, &retry, &bytes, erro, sizeof erro);
-  memset(cabs, 0, n); free(cabs); free(corpo);
+  memset(cabs, 0, n); free(cabs);
   r->status = st; r->retry_after_s = retry;
   if (pedidoParar(c)) { free(r->corpo); r->corpo = NULL; return 0; }
   if (!r->corpo) { r->erro = bytes == -1 ? REDE_LIMITE_CORPO : REDE_TRANSPORTE; return 0; }
@@ -433,6 +430,20 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
     PEDIDO_OPT(OPT_TIMEOUT_MS, (long)(c.prazo - agora));
     PEDIDO_OPT(OPT_CONNECTTIMEOUT_MS, (long)(c.prazo - agora));
     PEDIDO_OPT(OPT_NOSIGNAL, 1L);
+#if defined(NV_TPK) || defined(NV_WEBOS)
+    /* #1087: este caminho (rede_pedir, usado pelos scrapers) nao passa por
+     * opcoesComuns e nunca herdou o cache de DNS compartilhado. Na webOS 11
+     * cada host novo custava 2-5 s de resolver e os curl 6/7 derrubavam o
+     * scan (medido na LG B4: ~30 falhas por scan sem isto, ~4 com). IPv4
+     * direto evita a tentativa v6 morta da TV; o cache de 10 min cobre os
+     * hosts repetidos dos proprios plugins. */
+    { void *sh = __atomic_load_n(&dnsShare, __ATOMIC_ACQUIRE);
+      if (sh) curl_setopt(curl, 10100 /* CURLOPT_SHARE */, sh); }
+    PEDIDO_OPT(92 /* CURLOPT_DNS_CACHE_TIMEOUT */, 600L);
+#endif
+#ifdef NV_WEBOS
+    PEDIDO_OPT(OPT_IPRESOLVE, 1L);
+#endif
     { /* #290: servidor pessoal so na propria origem (ver tls_pessoal em rede.h). */
       char aqui[300];
       int tlsAqui = 0, pessoal = p->tls_pessoal &&

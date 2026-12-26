@@ -5,6 +5,7 @@
 #include <assert.h>
 
 static char disco[1 << 20];
+static int gravou;
 static int temArquivo, apagou;
 static char *ler(const char *n) {
   (void)n;
@@ -12,7 +13,7 @@ static char *ler(const char *n) {
 }
 static int gravar(const char *n, const char *c) {
   (void)n;
-  snprintf(disco, sizeof disco, "%s", c);
+  snprintf(disco, sizeof disco, "%s", c); gravou++;
   temArquivo = 1;
   return 1;
 }
@@ -90,6 +91,12 @@ int main(void) {
     assert(!fontevolta_audio("tt9:1:1", "conta-a", 1, &lido));
     assert(!fontevolta_guardar_audio("tt9:1:1", "conta-a", 1, b.url, &au));   // outro video: nada
     assert(fontevolta_guardar_audio("tt9:1:1", "conta-a", 1, a.url, &au));
+    { int antes = gravou;   // the checkpoints repeat it: same choice, no write
+      assert(fontevolta_guardar_audio("tt9:1:1", "conta-a", 1, a.url, &au) && gravou == antes);
+      au.offsetMs = -1249;
+      assert(fontevolta_guardar_audio("tt9:1:1", "conta-a", 1, a.url, &au) && gravou == antes + 1);
+      au.offsetMs = -1250;
+      assert(fontevolta_guardar_audio("tt9:1:1", "conta-a", 1, a.url, &au)); }
     { int linhas = 0; const char *c; for (c = disco; *c; c++) linhas += *c == '\n';
       assert(linhas == 3); }
     arranqueFrio();

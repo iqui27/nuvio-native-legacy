@@ -19,9 +19,12 @@ int xtream_url_limitada(const char *u) { (void)u; return 0; }
 int xtream_conexoes_limitadas(void) { return 0; }
 static int canalTeste;
 int player_eh_canal(void) { return canalTeste; }
-int video_taxa_efetiva(void) { return 100; }
 int xtream_conta_ler(XtreamConta *c) { memset(c, 0, sizeof *c); return 0; }
 int stream_kbps_atual(void) { return 0; }
+// Session-source edges of video_tocar_retomada (player.c/streams.c are not
+// linked): a plain VOD with no saved source, as in the cacheboost fixture.
+const Stream *stream_fonte_reproducao(const char *u, const char *c) { (void)u; (void)c; return NULL; }
+int stream_kbps(const Stream *st) { (void)st; return 0; }
 static int cap4k[4];
 void stream_definir_decoder4k(int h, int a, int v, int av) {
   cap4k[0] = h; cap4k[1] = a; cap4k[2] = v; cap4k[3] = av;
@@ -42,7 +45,21 @@ void *SDL_AndroidGetJNIEnv(void) { return &env; }
 void *SDL_AndroidGetActivity(void) { return NULL; }
 Uint32 SDL_GetTicks(void) { return relogio; }
 Uint64 SDL_GetTicks64(void) { return relogio; }
-SDL_mutex *SDL_CreateMutex(void) { return (SDL_mutex *)(uintptr_t)1; }
+// Mutexes reais (pthread) como no fixture cacheboost: video_parar limpa
+// legTexto sob travaLeg e o JNI de legenda/posicao pode correr em paralelo
+// no replay — dublê noop esvaziaria a prova de exclusão.
+SDL_mutex *SDL_CreateMutex(void) {
+  pthread_mutex_t *m = malloc(sizeof *m);
+  if (m) pthread_mutex_init(m, NULL);
+  return (SDL_mutex *)m;
+}
+int SDL_LockMutex(SDL_mutex *m) { return m ? pthread_mutex_lock((pthread_mutex_t *)m) : -1; }
+int SDL_UnlockMutex(SDL_mutex *m) { return m ? pthread_mutex_unlock((pthread_mutex_t *)m) : -1; }
+void SDL_DestroyMutex(SDL_mutex *m) {
+  if (!m) return;
+  pthread_mutex_destroy((pthread_mutex_t *)m);
+  free(m);
+}
 const char *ling_audio(void) { return ""; }
 const char *ling_audio_preferido(void) { return ""; }
 int ajustes_audio_normalizar(void) { return 0; }
@@ -162,13 +179,16 @@ int main(int argc, char **argv) {
   Java_space_nuvio_nativelegacy_NvPlayer_nativeRetomada(&env, NULL, atual, 1);
   assert(video_retomada_inicial_estado() == -1);
   puts("ok JNI posicao imutavel, ack da geracao e cancelamento");
+  // O piso da retomada que o Kotlin aplica ao percentual e o do player.c.
+  assert(Java_space_nuvio_nativelegacy_NvPlayer_nativeRetomarMinMs(&env, NULL) == 120000);
+  assert(PLAYER_RETOMAR_MIN_SEG * 1000 == 120000);
 
   lancar = 1;
   int normais = chamadasNormais;
   assert(video_tocar_posicao("https://example.invalid/fallback.mp4", 50));
   assert(chamadasNormais == normais + 1 && video_retomada_inicial_estado() == -1 && !excecao);
   lancar = 0; ausente = 1;
-  assert(resolverMetodos(&env)); mParar = (jmethodID)(uintptr_t)4;
+  assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3)); mParar = (jmethodID)(uintptr_t)4;
   normais = chamadasNormais;
   assert(video_tocar_posicao("https://example.invalid/legado.mp4", 50));
   assert(chamadasNormais == normais + 1 && video_retomada_inicial_estado() == -1);
@@ -182,7 +202,7 @@ int main(int argc, char **argv) {
   assert(chamadasPosicao == posicoes);
   // StreamFit (F03): with the current shell, a start at 0 also goes through
   // abrirPosicao so Kotlin learns the generation; resume state stays -1.
-  ausente = 0; assert(resolverMetodos(&env)); mParar = (jmethodID)(uintptr_t)4;
+  ausente = 0; assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3)); mParar = (jmethodID)(uintptr_t)4;
   normais = chamadasNormais;
   assert(video_tocar("https://example.invalid/zero.mp4"));
   assert(chamadasPosicao == posicoes + 1 && chamadasNormais == normais && recebidoMs == 0);
@@ -215,12 +235,12 @@ int main(int argc, char **argv) {
   assert(chamadasNormais == normais + 1 && video_retomada_inicial_estado() == -1 && !excecao);
   lancar = 0;
   // Casca sem abrirRetomada: abrirPosicao em 0, estado -1, seek tardio.
-  ausenteFracao = 1; assert(resolverMetodos(&env)); mParar = (jmethodID)(uintptr_t)4;
+  ausenteFracao = 1; assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3)); mParar = (jmethodID)(uintptr_t)4;
   fracoes = chamadasFracao; posicoes = chamadasPosicao;
   assert(video_tocar_retomada("https://example.invalid/casca.mkv", 0, 34));
   assert(chamadasFracao == fracoes && chamadasPosicao == posicoes + 1 && recebidoMs == 0);
   assert(video_retomada_inicial_estado() == -1);
-  ausenteFracao = 0; assert(resolverMetodos(&env)); mParar = (jmethodID)(uintptr_t)4;
+  ausenteFracao = 0; assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3)); mParar = (jmethodID)(uintptr_t)4;
   puts("ok percentual na abertura, segundos vencem, invalido e casca antiga recuam");
   // #409 R2: mesmos codigos Media3 em audio/video/desconhecido. So video
   // pode alimentar o bloqueio por codec nos dois caminhos do automatico.

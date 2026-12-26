@@ -81,10 +81,17 @@ typedef struct {
 #define AIO_PRESET_CHOICES_MAX 32
 #define AIO_PRESET_SERVICES_MAX 24
 #define AIO_PRESET_RESOURCES_MAX 8
+#define AIO_PRESET_TYPES_MAX 8
 #define AIO_STATUS_SERVICES_MAX 48
 #define AIO_SERVICE_CREDENTIALS_MAX 8
 #define AIO_REMOTE_CAT_MAX 128
 #define AIO_HEALTH_MAX 48
+
+enum {
+  AIO_MTYPE_MOVIE  = 1u << 0,
+  AIO_MTYPE_SERIES = 1u << 1,
+  AIO_MTYPE_ANIME  = 1u << 2
+};
 
 typedef struct {
   char id[64], name[64], description[144], type[20], defaultVal[64];
@@ -94,6 +101,7 @@ typedef struct {
   double minVal, maxVal;
   int nChoices;
   char choices[AIO_PRESET_CHOICES_MAX][40];
+  char choiceLabels[AIO_PRESET_CHOICES_MAX][48];
 } AioPresetOption;
 
 typedef struct {
@@ -102,9 +110,15 @@ typedef struct {
   int nServices;
   char supportedResources[AIO_PRESET_RESOURCES_MAX][24];
   int nResources;
+  int hasSupportedResources;
+  char supportedTypes[AIO_PRESET_TYPES_MAX][24];
+  int nTypes;
+  int hasSupportedTypes;
+  unsigned supportedTypesMask;
   AioPresetOption options[AIO_PRESET_OPT_MAX];
   int nOptions;
   int builtin, disabled;
+  char disabledReason[160];
 } AioMarketplacePreset;
 
 enum {

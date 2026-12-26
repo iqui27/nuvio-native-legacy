@@ -133,7 +133,7 @@ static int c_ilhaAvisosN;
 static char c_ilhaChave[64], c_ilhaTexto[256];
 
 // Espias de app.c
-enum { TELA_HOME = 0, TELA_AJUSTES = 1 };
+enum { TELA_HOME = 0, TELA_AJUSTES = 1, TELA_DIAGNOSTICO = 2 };
 enum { MENU_AJUSTES = 5 };
 static int tela = TELA_AJUSTES;
 static uint64_t guiaTorrentRepetir;
@@ -262,6 +262,18 @@ int addons_fornece(int i, int rec) {
   if (i < 0 || i >= c_addons) return 0;
   if (rec == ADD_STREAM) return c_addon[i].forneceStream;
   return !c_addon[i].forneceStream;
+}
+// A busca de fontes publicada (addons.c): id, tipo e motivo do MESMO resultado.
+// Vazia = sem busca publicada (ou com outra no ar): o Resolver cai em
+// player_ultimo_titulo. c_motivo sozinho ja conta como publicada (testes antigos).
+static char c_alvoId[64], c_alvoTipo[16];
+int addons_alvo_atual(char *id, unsigned nId, char *tipo, unsigned nTipo,
+                      char *motivo, unsigned nMotivo) {
+  if (c_ocupado || (!c_alvoId[0] && !c_motivo[0]) || !id || !nId) return 0;
+  snprintf(id, nId, "%s", c_alvoId);
+  if (tipo && nTipo) snprintf(tipo, nTipo, "%s", c_alvoTipo);
+  if (motivo && nMotivo) snprintf(motivo, nMotivo, "%s", c_motivo);
+  return 1;
 }
 int addons_motivo_vazio(char *d, unsigned n) {
   if (!c_motivo[0]) return 0;
@@ -482,7 +494,18 @@ int recomenda_pessoa_canonica(const char *id, char *dst, size_t tam) {
 }
 int cat_indice_por_imdb(const char *imdb) { (void)imdb; return -1; }
 int cat_copiar_item(int idx, CatItem *dst) { (void)idx; (void)dst; return 0; }
-int cat_copiar_por_id(const char *id, const char *tipo, CatItem *dst) { (void)id; (void)tipo; (void)dst; return 0; }
+// Pela identidade (id base + tipo) sobre o cat_item() do teste que inclui este arquivo.
+int cat_copiar_por_id(const char *id, const char *tipo, CatItem *dst) {
+  CatItem sonda;
+  memset(&sonda, 0, sizeof sonda);
+  snprintf(sonda.imdb, sizeof sonda.imdb, "%s", id ? id : "");
+  snprintf(sonda.tipo, sizeof sonda.tipo, "%s", tipo ? tipo : "");
+  for (int i = 0; dst && i < cat_n(); i++) {
+    const CatItem *ci = cat_item(i);
+    if (ci && farolacha_mesma_obra(ci, &sonda)) { *dst = *ci; return 1; }
+  }
+  return 0;
+}
 int cat_fileira_imdb(const char *chave, char (*out)[64], int max, int stride) {
   (void)chave; (void)out; (void)max; (void)stride; return 0;
 }
@@ -587,7 +610,10 @@ static void menu_fechar(void) { c_menuFechouN++; }
 static void menu_definir_destino(int d) { (void)d; }
 static void trocarTela(int nova) { tela = nova; }
 static void nomeParaFolha(void) {}
-static int pedirProximaFonteVOD(int atual) { (void)atual; return 0; }
+static int diagDaHome;
+static void diagnostico_abrir_velocidade(void) {}
+static void cenaPainelAssociarFicha(const CatItem *ci) { (void)ci; }
+static int pedirProximaFonteVOD(int atual, int motivo) { (void)atual; (void)motivo; return 0; }
 static void pedirTorrentEscolhido(int idx) { (void)idx; }
 static void buscarParaPlayerModo(int renovar) { c_buscarModoN++; c_buscarModoRenovar = renovar; }
 static void diagnostico_cancelar_vazao(void) {}
@@ -660,6 +686,7 @@ static void zerar(void) {
   c_offline = 0; c_addons = 3; c_ocupado = 0; c_semPlano = 0; c_recusa = 0;
   c_debrid = 1; c_tvNegou = 0; c_kb = 0;
   c_streamAtual = -1; c_mem = -1; c_motivo[0] = 0; c_recusaTxt[0] = 0;
+  c_alvoId[0] = 0; c_alvoTipo[0] = 0;
   c_envioChamadas = 0;
   c_envio.disponivel = 0;
   aberto = saindo = pediuSair = 0;
@@ -748,6 +775,12 @@ static void apertar_ok(void) {
 static void apertar_ok_app(void) {
   SDL_Event evento = { .type = SDL_KEYDOWN };
   evento.key.keysym.sym = SDLK_RETURN;
+  app_resolver_despachar(&evento);
+}
+
+static void tecla_resolver_app(SDL_Keycode k) {
+  SDL_Event evento = { .type = SDL_KEYDOWN };
+  evento.key.keysym.sym = k;
   app_resolver_despachar(&evento);
 }
 
@@ -1641,6 +1674,40 @@ int main(void) {
   assert(resolver_pedido_acao() == FAROL_A_DESLIGAR_HDR);
   assert(resolver_pedido_persistir() == 1);
   assert(!resolver_aberto());
+
+  // ----------------------------------------------------------- cenario 29
+  // Devin r4905933822 (SN04): no veredito sem fonte, "Buscar outra opção"
+  // (Pencil: Find something else) abre o Achar o que ver no proprio Resolver
+  // pelo despacho real do app; nunca Ajustes > tempo de espera das fontes.
+  // Voltar devolve ao veredito com o foco no mesmo botao.
+  {
+    ResolverFatos semSaida;
+    zerar();
+    memset(&semSaida, 0, sizeof semSaida);
+    semSaida.addonsQtd = 3;
+    snprintf(semSaida.addonsMotivo, sizeof semSaida.addonsMotivo, "%s", "Falha");
+    resolver_teste_fatos(&semSaida);
+    memset(&fx, 0, sizeof fx);
+    farolregra_fatos_iniciar(&fx);
+    fx.addonsQtd = 3;
+    fx.addonsMotivo = 1;
+    fx.addonsMudos = 0;
+    fx.vazaoMbps = 38;
+    resolver_teste_fatos_farol(&fx);
+    resolver_abrir_diagnostico();
+    resolver_teste_testar(RES_S_NAO_COMECA);
+    assert(resolver_fase() == RESOLVER_FASE_VEREDITO);
+    tecla_resolver_app(SDLK_RIGHT);
+    assert(resolver_foco() == RESOLVER_B_SEC);
+    apertar_ok_app();
+    assert(resolver_aberto() && resolver_fase() == RESOLVER_FASE_ACHAR);
+    assert(c_ajustesFontesN == 0 && c_menuFechouN == 0 && tela == TELA_AJUSTES);
+    assert(resolver_pedido() == RESOLVER_PEDIU_NADA);
+    tecla_resolver_app(SDLK_ESCAPE);
+    assert(resolver_aberto() && resolver_fase() == RESOLVER_FASE_VEREDITO);
+    assert(resolver_foco() == RESOLVER_B_SEC && c_ajustesFontesN == 0);
+    resolver_fechar();
+  }
 
   puts("farol_resolver: producao ok");
   return 0;

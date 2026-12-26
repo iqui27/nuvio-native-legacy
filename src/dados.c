@@ -324,13 +324,28 @@ static void nvTravaTeste(void) {
 #else
 #define NV_FS_TRAVAR()   ((void)0)
 #define NV_FS_LIBERAR()  ((void)0)
-static pthread_mutex_t avulsoTrava = PTHREAD_MUTEX_INITIALIZER;
-#define NV_AVULSO_TRAVAR()  pthread_mutex_lock(&avulsoTrava)
-#define NV_AVULSO_LIBERAR() pthread_mutex_unlock(&avulsoTrava)
+// Uma trava por ARQUIVO (pelo nome), e nao uma para todos: o fio de desenho le e
+// grava preferencia pequena, e com a trava unica esperava o fsync de qualquer
+// gravacao grande do sync ou da descoberta.
+#define AVULSO_N 32
+#define MTX4 PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER
+static pthread_mutex_t avulsoTravas[AVULSO_N] = { MTX4, MTX4, MTX4, MTX4, MTX4, MTX4, MTX4, MTX4 };
+#undef MTX4
+static pthread_mutex_t *avulsoDe(const char *nome) {
+  unsigned h = 2166136261u;
+  for (const char *p = nome; p && *p; p++) h = (h ^ (unsigned char)(*p | 0x20)) * 16777619u;
+  return &avulsoTravas[(h ^ (h >> 16)) % AVULSO_N];
+}
+#define NV_AVULSO_TRAVAR(nome)  pthread_mutex_lock(avulsoDe(nome))
+#define NV_AVULSO_LIBERAR(nome) pthread_mutex_unlock(avulsoDe(nome))
+#define NV_AVULSO_TRAVAR_TODAS()  do { for (int i_ = 0; i_ < AVULSO_N; i_++) pthread_mutex_lock(&avulsoTravas[i_]); } while (0)
+#define NV_AVULSO_LIBERAR_TODAS() do { for (int i_ = AVULSO_N; i_-- > 0;) pthread_mutex_unlock(&avulsoTravas[i_]); } while (0)
 #endif
 #ifndef NV_AVULSO_TRAVAR
-#define NV_AVULSO_TRAVAR()  NV_FS_TRAVAR()
-#define NV_AVULSO_LIBERAR() NV_FS_LIBERAR()
+#define NV_AVULSO_TRAVAR(nome)    do { (void)(nome); NV_FS_TRAVAR(); } while (0)
+#define NV_AVULSO_LIBERAR(nome)   do { (void)(nome); NV_FS_LIBERAR(); } while (0)
+#define NV_AVULSO_TRAVAR_TODAS()  NV_FS_TRAVAR()
+#define NV_AVULSO_LIBERAR_TODAS() NV_FS_LIBERAR()
 #endif
 
 // Fora do #ifdef: main.c imprime estes numeros em todo alvo, e no webOS e no
@@ -505,19 +520,19 @@ int dados_lote_executar(int (*fn)(void *), void *contexto) {
   return ok;
 }
 
-static int travarArquivo(int lote) {
+static int travarArquivo(const char *nome, int lote) {
   if (lote) {
     if (!loteEntrar()) return 0;
     NV_FS_TRAVAR();
-  } else NV_AVULSO_TRAVAR();
+  } else NV_AVULSO_TRAVAR(nome);
   return 1;
 }
 
-static void destravarArquivo(int lote) {
+static void destravarArquivo(const char *nome, int lote) {
   if (lote) {
     NV_FS_LIBERAR();
     loteSair();
-  } else NV_AVULSO_LIBERAR();
+  } else NV_AVULSO_LIBERAR(nome);
 }
 
 static int loteNomeTrava(const char *nome) {
@@ -565,7 +580,7 @@ static int temporarioAvulso(const char *entrada, const char *nome) {
   return digitos && !contador[digitos];
 }
 
-// avulsoTrava impede que a varredura solte uma trava deste processo por close().
+// A trava do arquivo (avulsoDe) impede que a varredura solte uma trava deste processo por close().
 // Para outros processos, a trava do inode cobre da escrita ate o rename.
 static void limparTemporarios(const char *pasta, const char *nome) {
   DIR *d = opendir(pasta);
@@ -590,12 +605,12 @@ static void abrirDiretorio(const char *caminho) {
   char tmp[600];
   LoteTrava trava;
   pthread_mutex_lock(&loteMutex);
-  NV_AVULSO_TRAVAR();
+  NV_AVULSO_TRAVAR_TODAS();
   snprintf(dir, sizeof dir, "%s", caminho);
 #ifdef NV_LOTE_FCNTL
   limparTemporarios(dir, NULL);
 #endif
-  NV_AVULSO_LIBERAR();
+  NV_AVULSO_LIBERAR_TODAS();
   if (loteTravarProcesso(&trava, 0)) {
     NV_FS_TRAVAR();
     if (dados_caminho(tmp, sizeof tmp, LOTE_TMP)) unlink(tmp);
@@ -625,8 +640,12 @@ static int serve(const char *candidato) {
   return 1;
 }
 
+#ifndef NV_DADOS_TEMP_DIR
+#define NV_DADOS_TEMP_DIR "/media/developer/temp"
+#endif
+
 void dados_iniciar(const char *dirArte) {
-  char lar[512], envLar[512], arteLar[512];
+  char lar[512], envLar[512], arteLar[512], tempLar[512];
   int isolado = strcmp(NV_APP_ID, NV_APP_ID_PRODUCTION) != 0;
   const char *env = getenv("NUVIO_DADOS");
   const char *home = getenv("HOME");
@@ -695,8 +714,16 @@ void dados_iniciar(const char *dirArte) {
     int size = snprintf(lar, sizeof lar, isolado ? "%s/.%s" : "%s/.nuvio", home, NV_APP_ID);
     if (size > 0 && size < (int)sizeof lar) candidatos[n++] = lar;
   }
-  // The debug package never probes or reads the production developer folder.
-  candidatos[n++] = isolado ? "/media/developer/temp/" NV_APP_ID : "/media/developer/temp/nuvio";
+  // A pasta do PROPRIO APP antes do temp de desenvolvedor (#1183): no webOS
+  // o diretorio da instalacao e o armazenamento persistente canonico do app
+  // jailed, enquanto /media/developer/temp e — como o nome diz — area de
+  // rascunho de modo desenvolvedor, sem garantia de sobreviver ao ciclo de
+  // desligar/ligar. Preferir o temp fazia a sessao morrer a cada arranque na
+  // TV — e so ela aparecia no relato, porque perfis, ajustes e progresso
+  // ressincronizam da conta depois do login e ninguem nota a perda local.
+  // Onde o pacote e so-leitura de verdade (Tizen MEMFS/.wgt), a sonda serve()
+  // reprova o dirArte e o temp segue como reserva: a ordem nova so muda quem
+  // tem os dois gravaveis, que e exatamente o caso do webOS.
   if (dirArte && *dirArte) {
     if (!isolado) candidatos[n++] = dirArte;
     else {
@@ -704,6 +731,10 @@ void dados_iniciar(const char *dirArte) {
       if (size > 0 && size < (int)sizeof arteLar) candidatos[n++] = arteLar;
     }
   }
+  // The debug package never probes or reads the production developer folder.
+  { int size = snprintf(tempLar, sizeof tempLar, isolado ? NV_DADOS_TEMP_DIR "/" NV_APP_ID
+                                                         : NV_DADOS_TEMP_DIR "/nuvio");
+    if (size > 0 && size < (int)sizeof tempLar) candidatos[n++] = tempLar; }
 
   for (i = 0; i < n; i++) {
     if (serve(candidatos[i])) {
@@ -786,7 +817,30 @@ void dados_sincronizar(void) {
 }
 
 char *dados_caminho(char *dst, unsigned tam, const char *nome) {
-  if (!dir[0] || !nome || !*nome) return NULL;
+  // CONFINAMENTO (TASK-238): nome e um NOME DE ARQUIVO, nunca um caminho.
+  // A validacao existia so no diario de lote (loteCaminhos) — o caminho
+  // avulso montava "%s/%s" direto, e dados_gravar("../x") escrevia FORA do
+  // diretorio de dados (reproduzido em probe com HOME controlado). Hoje
+  // nenhum chamador passa separadores — os nomes sao literais, inteiros ou
+  // hex — entao a rejeicao aqui nao quebra nada legitimo e impede que um
+  // chamador futuro (ou um fluxo de dados externo que escape da validacao
+  // a montante) transforme isso em path traversal.
+  if (!dir[0] || !nome || !*nome || nome[0] == '/') return NULL;
+  // Subdiretorios de primeiro nivel sao legitimos (atualizacao/, tendencia/):
+  // a validacao e por COMPONENTE — nenhum pode ser vazio, "." ou "..", e
+  // barra invertida/controles nunca valem (Windows trata \ como separador).
+  { const char *p = nome, *comp = nome;
+    for (;; p++) {
+      if (*p != '/' && *p) continue;
+      { size_t n = (size_t)(p - comp);
+        if (!n || (n == 1 && comp[0] == '.') ||
+            (n == 2 && comp[0] == '.' && comp[1] == '.')) return NULL; }
+      if (!*p) break;
+      comp = p + 1;
+    }
+    for (p = nome; *p; p++)
+      if ((unsigned char)*p < 32 || (unsigned char)*p == 127 || *p == '\\') return NULL;
+  }
   const char *base = dir;
 #ifdef NV_ANDROID
   if (nv_android_cache_name(nome)) base = nv_android_cache_dir();
@@ -1018,13 +1072,17 @@ static int gravarAvulso(char *caminho, const char *conteudo, int duravel) {
 static int gravarInterno(const char *nome, const char *conteudo, int leve) {
   char caminho[600];
   int lote = arquivoDeLote(nome);
-  if (loteNomeTrava(nome) || !travarArquivo(lote)) return 0;
+  if (loteNomeTrava(nome) || !travarArquivo(nome, lote)) return 0;
   int ok = 0;
   if (dados_caminho(caminho, sizeof caminho, nome)) {
     // Progress must survive power loss, including the directory entry rename.
     if (lote) ok = recuperarLote() != LOTE_BLOQUEADO && gravarArquivoDeLote(caminho, conteudo);
     else {
       int duravel = !strcmp(nome, "progresso.txt") ||
+                    !strncmp(nome, "edremoto-", sizeof "edremoto-" - 1) ||
+                    !strcmp(nome, "dvr-agenda.txt") ||
+                    !strcmp(nome, "dvr-gravacoes.txt") ||
+                    !strncmp(nome, "avatar-v1-", sizeof "avatar-v1-" - 1) ||
                     !strncmp(nome, "diario-u", sizeof "diario-u" - 1) ||
                     !strncmp(nome, "diario-pend-u", sizeof "diario-pend-u" - 1) ||
                     !strncmp(nome, "diario-del-", sizeof "diario-del-" - 1) ||
@@ -1039,7 +1097,7 @@ static int gravarInterno(const char *nome, const char *conteudo, int leve) {
     }
     if (ok) dados_marcar_sujo(leve);
   }
-  destravarArquivo(lote);
+  destravarArquivo(nome, lote);
   return ok;
 }
 
@@ -1143,7 +1201,7 @@ char *dados_ler_bytes_ate(const char *nome, size_t max, size_t *tam, DadosLerEst
   if (tam) *tam = 0;
   if (estado) *estado = DADOS_LER_ERRO;
   int lote = arquivoDeLote(nome);
-  if (loteNomeTrava(nome) || !travarArquivo(lote)) return NULL;
+  if (loteNomeTrava(nome) || !travarArquivo(nome, lote)) return NULL;
   if (!dados_caminho(caminho, sizeof caminho, nome)) goto fim;
   if (lote && recuperarLote() == LOTE_BLOQUEADO) goto fim;
   FILE *f = fopen(caminho, "rb");
@@ -1173,7 +1231,7 @@ char *dados_ler_bytes_ate(const char *nome, size_t max, size_t *tam, DadosLerEst
   }
   fclose(f);
 fim:
-  destravarArquivo(lote);
+  destravarArquivo(nome, lote);
   return buf;
 }
 
@@ -1192,11 +1250,11 @@ char *dados_ler(const char *nome) {
 int dados_apagar(const char *nome) {
   char caminho[600];
   int lote = arquivoDeLote(nome);
-  if (loteNomeTrava(nome) || !travarArquivo(lote)) return 0;
+  if (loteNomeTrava(nome) || !travarArquivo(nome, lote)) return 0;
   int ok = dados_caminho(caminho, sizeof caminho, nome) &&
            (!lote || recuperarLote() != LOTE_BLOQUEADO) && remove(caminho) == 0;
   if (ok) dados_marcar_sujo(0);
-  destravarArquivo(lote);
+  destravarArquivo(nome, lote);
   return ok;
 }
 

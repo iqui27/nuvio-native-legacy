@@ -89,4 +89,15 @@ static void fluxo00_shot_fechar(Fluxo00Shot s) {
   SDL_DestroyWindow(s.janela);
 }
 
+// Para o teste que e dono do SDL. Os decodificadores ainda aguardam nas
+// condicoes do SDL e devem terminar antes de perder o contexto GL.
+static inline void fluxo00_shot_encerrar(Fluxo00Shot s) {
+  tex_encerrar();
+  txt_encerrar();
+  gfx_encerrar();
+  fluxo00_shot_fechar(s);
+  IMG_Quit();
+  SDL_Quit();
+}
+
 #endif

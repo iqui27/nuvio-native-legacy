@@ -8,7 +8,8 @@ flags=(-std=gnu11 -D_GNU_SOURCE -O1 -g -Isrc -Itests -pthread
   -I/opt/homebrew/include -I/opt/homebrew/include/SDL2
   -ffunction-sections -fdata-sections)
 gc=(-Wl,--gc-sections)
-scenarios=(concurrent stale thread-failure empty failed warm backoff)
+scenarios=(concurrent stale thread-failure empty failed warm backoff perfis-retry perfis-chegaram)
+if [ -n "${SYNC_PRIORIDADE_CENARIOS:-}" ]; then read -r -a scenarios <<< "$SYNC_PRIORIDADE_CENARIOS"; fi
 if [ "${WEBOS_SHUTDOWN:-0}" = 1 ]; then
   # The sync fixture links no graphics code. Provide its transitive declarations.
   mkdir -p "$work/include/SDL2" "$work/include/GLES2"

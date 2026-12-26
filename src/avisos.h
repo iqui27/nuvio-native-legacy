@@ -81,6 +81,7 @@ const char *avisos_pediu_abrir(void);
 // aba Amigos, onde cada pedido tem Aceitar e Recusar).
 enum { AVISOS_NADA = 0, AVISOS_ABRIR_SALVOS, AVISOS_ABRIR_ATUALIZACAO, AVISOS_ABRIR_AMIGOS };
 int  avisos_pediu(void);
+int  avisos_pediu_espiar(void);   // le a intencao sem consumir
 
 // ENVIO MANUAL DO REGISTRO DESTA SESSAO, pela linha "Enviar registro" dos
 // Ajustes. Mesmo destino e mesmo teto (200 KB) do cartao de crash; o estado
@@ -131,6 +132,11 @@ void avisos_teste_queda(const char *texto);
 #include <stddef.h>
 #define AVISOS_LINHA_H 164.0f
 int   avisos_lista_n(void);
+// Fluxo 04: a aba Avisos da Dock pede o desenho da prancha; colX = foco no X.
+void  avisos_lista_estilo_dock(int on, int colX);
+void  avisos_lista_confirmar(int estado);   // D5-07: 0 fechada, 1 Cancelar, 2 Dispensar todos
+void  avisos_lista_animar(const float *focos, int nf, float col, float menu);   // foco por linha, X e menu aberto, 0..1
+void  avisos_lista_esquecer_dispensado(void);
 float avisos_lista_altura(void);
 float avisos_lista_altura_linha(int linha, int focoLinha);
 float avisos_lista_y(int linha, int focoLinha);

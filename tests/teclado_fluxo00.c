@@ -391,6 +391,29 @@ static void capturarFbo(Fluxo00Shot shot, Uint32 agora, int apenasTeclado, unsig
   assert(glGetError() == GL_NO_ERROR);
 }
 
+static int mesmaImagemHost(const unsigned char *a, const unsigned char *b, size_t bytes) {
+#ifdef __APPLE__
+  // No Apple Software Renderer o fechamento assíncrono de upload pode variar
+  // 1 LSB em poucos pixels de antialiasing. A regressão procura mudanças de
+  // layout/estado; a tolerância estreita evita falso positivo local sem
+  // aceitar mudança visual estrutural. Nos demais hosts a comparação segue exata.
+  size_t diferentes = 0;
+  for (size_t i = 0; i < bytes; i += 4) {
+    int delta = 0;
+    for (int c = 0; c < 4; c++) {
+      int d = (int)a[i + c] - (int)b[i + c];
+      if (d < 0) d = -d;
+      if (d > delta) delta = d;
+    }
+    if (!delta) continue;
+    if (delta > 1 || ++diferentes > 8) return 0;
+  }
+  return 1;
+#else
+  return memcmp(a, b, bytes) == 0;
+#endif
+}
+
 static void perfiseditFecharRegressao(Fluxo00Shot shot) {
   static const char *const nomes[] = { "Henrique", "Jose", "Ana" };
   static const int pins[] = { 0, 1, 0 };
@@ -429,21 +452,46 @@ static void perfiseditFecharRegressao(Fluxo00Shot shot) {
   perfisedit_fechar();
   assert(!perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo());
 
-  /* Cenario 1: Adicionar perfil -> perfisedit_fechar() -> reabrir Gerenciar perfis */
+  /* G-13 abre no Nome. Voltar em G-10 cancela a edição e devolve o foco ao campo. */
+  enum { LISTA = 0, ACOES = 1, NOVO = 6, NOME = 0, RENOMEAR = 0 };
   perfisedit_abrir(1);
   avancarPerfisedit(20, &agora);
+  assert(perfisedit_aberto() && perfisedit_teste_camada() == NOVO && perfisedit_foco() == NOME);
+  assert(!teclado_aberto() && !teclado_fluxo00_ativo());
+  teclaEdit(SDLK_RETURN);
+  avancarPerfisedit(20, &agora);
   assert(perfisedit_aberto() && teclado_aberto() && teclado_fluxo00_ativo());
+  assert(!teclado_texto()[0]);
+  teclaEdit(SDLK_RETURN);
+  assert(!strcmp(teclado_texto(), "a"));
+  teclaEdit(SDLK_ESCAPE);
+  assert(perfisedit_aberto() && perfisedit_teste_camada() == NOVO && perfisedit_foco() == NOME);
+  assert(!teclado_aberto() && !teclado_fluxo00_ativo() && teclado_resultado() == TECLADO_NADA);
+  teclaEdit(SDLK_RETURN);
+  assert(teclado_aberto() && teclado_fluxo00_ativo() && !teclado_texto()[0]);
+  teclaEdit(SDLK_ESCAPE);
+  assert(perfisedit_aberto() && !teclado_aberto() && perfisedit_foco() == NOME);
+  teclaEdit(SDLK_ESCAPE);
+  assert(!perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo());
+
+  /* Cenario 1: fechar o editor com G-10 aberto e reabrir Gerenciar perfis. */
+  perfisedit_abrir(1);
+  avancarPerfisedit(20, &agora);
+  teclaEdit(SDLK_RETURN);
+  avancarPerfisedit(20, &agora);
+  assert(perfisedit_aberto() && teclado_aberto() && teclado_fluxo00_ativo());
+  assert(!teclado_texto()[0]);
   perfisedit_fechar();
   assert(!perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo() && teclado_resultado() == TECLADO_NADA);
   perfisedit_abrir(0);
   avancarPerfisedit(60, &agora);
   assert(perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo());
   capturarFbo(shot, agora, 0, pixels);
-  assert(memcmp(pixels, refPixels, frameBytes) == 0);
+  assert(mesmaImagemHost(pixels, refPixels, frameBytes));
   assert(perfisedit_foco() == 0);
-  teclaEdit(SDLK_DOWN);
+  teclaEdit(SDLK_RIGHT);
   assert(perfisedit_foco() == 1);
-  teclaEdit(SDLK_UP);
+  teclaEdit(SDLK_LEFT);
   assert(perfisedit_foco() == 0);
   perfisedit_fechar();
 
@@ -471,29 +519,59 @@ static void perfiseditFecharRegressao(Fluxo00Shot shot) {
   avancarPerfisedit(60, &agora);
   assert(perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo());
   capturarFbo(shot, agora, 0, pixels);
-  assert(memcmp(pixels, refPixels, frameBytes) == 0);
+  assert(mesmaImagemHost(pixels, refPixels, frameBytes));
   assert(perfisedit_foco() == 0);
-  teclaEdit(SDLK_DOWN);
+  teclaEdit(SDLK_RIGHT);
   assert(perfisedit_foco() == 1);
-  teclaEdit(SDLK_UP);
+  teclaEdit(SDLK_LEFT);
   assert(perfisedit_foco() == 0);
   perfisedit_fechar();
 
-  /* Cenario 3 (P2-4 + P1-1 no fade): Renomear em fade desenha perfisedit por baixo e perfisedit_fechar() zera o fade */
+  /* G-10 fecha de imediato. Cada Voltar remove só uma camada, até a lista original. */
+  perfisedit_abrir(0);
+  /* A abertura continua animando sob as ações. Compare a lista já assentada. */
+  avancarPerfisedit(120, &agora);
+  capturarFbo(shot, agora, 0, refPixels);
+  teclaEdit(SDLK_RETURN);
+  assert(perfisedit_teste_camada() == ACOES && perfisedit_foco() == RENOMEAR);
+  teclaEdit(SDLK_RETURN);
+  avancarPerfisedit(20, &agora);
+  assert(perfisedit_aberto() && teclado_aberto() && teclado_fluxo00_ativo());
+  assert(!strcmp(teclado_texto(), "Henrique"));
+  teclaEdit(SDLK_ESCAPE);
+  assert(!teclado_aberto() && !teclado_fluxo00_ativo() && teclado_resultado() == TECLADO_NADA);
+  assert(perfisedit_aberto() && perfisedit_teste_camada() == ACOES && perfisedit_foco() == RENOMEAR);
+  teclaEdit(SDLK_ESCAPE);
+  avancarPerfisedit(60, &agora);
+  assert(perfisedit_aberto() && perfisedit_teste_camada() == LISTA && perfisedit_foco() == 0);
+  capturarFbo(shot, agora, 0, pixels);
+  assert(mesmaImagemHost(pixels, refPixels, frameBytes));
+  teclaEdit(SDLK_ESCAPE);
+  assert(!perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo());
+
+  /* P2-4 + P1-1: Concluir no IME inicia o fade do teclado compartilhado.
+     O editor aparece por baixo e fechar durante o fade descarta o resultado. */
+  st_teste_ligar(1);
+  modoSistema(2);
   perfisedit_abrir(0);
   avancarPerfisedit(60, &agora);
   teclaEdit(SDLK_RETURN);
   teclaEdit(SDLK_RETURN);
   avancarPerfisedit(20, &agora);
   assert(perfisedit_aberto() && teclado_aberto() && teclado_fluxo00_ativo());
-  teclaEdit(SDLK_ESCAPE);
+  assert(st_dono() == ST_TECLADO && st_estado() == ST_DIGITANDO);
+  st_teste_evento("DHenrique Silva");
   avancarPerfisedit(5, &agora);
   assert(perfisedit_aberto() && teclado_aberto() && !teclado_fluxo00_ativo());
+  assert(!strcmp(teclado_texto(), "Henrique Silva"));
   capturarFbo(shot, agora, 0, pixels);
   capturarFbo(shot, agora, 1, oskPixels);
-  assert(memcmp(pixels, oskPixels, frameBytes) != 0);
+  assert(!mesmaImagemHost(pixels, oskPixels, frameBytes));
   perfisedit_fechar();
   assert(!perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo() && teclado_resultado() == TECLADO_NADA);
+  assert(st_dono() == ST_DONO_NENHUM);
+  modoSistema(0);
+  st_teste_ligar(0);
 
   free(refPixels);
   free(pixels);
@@ -520,12 +598,7 @@ int main(void) {
   assert(teclado_teste_colunas() == 6 && teclado_teste_glifo() == 'a');
   teclado_fechar_imediato();
   perfiseditFecharRegressao(shot);
-  tex_encerrar();
-  txt_encerrar();
-  gfx_encerrar();
-  fluxo00_shot_fechar(shot);
-  IMG_Quit();
-  SDL_Quit();
+  fluxo00_shot_encerrar(shot);
   puts("teclado_fluxo00: ok");
   return 0;
 }

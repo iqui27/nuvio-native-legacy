@@ -11,6 +11,8 @@
 //      cartoes seguem fora do alcance.
 //   3. DESFAZER DE SALVOS: Voltar so recolhe o modal; a pilula reabre enquanto
 //      o aviso vale. Um botao responde de vez e o Undo continua uma vez so.
+//   4. RELOGIO SOB O VEU DE UM MENU: ele se desenha, mas o clique em cima dele
+//      chega ao fundo do menu, que o fecha; sem menu, abre Salvos.
 //
 //   bash tests/fluxo01_ilha_regras.sh
 #include "fluxo00_shot_common.h"
@@ -26,6 +28,7 @@
 #include "ilhasinais.h"
 #include "layout.h"
 #include "perfis.h"
+#include "ponteiro.h"
 #include "salvos.h"
 #include <time.h>
 
@@ -689,6 +692,41 @@ static void fechamentoSuaveOutroAviso(void) {
   puts("regra 3: fechamento suave de outros avisos ate o quadro seguinte e contraste aberto");
 }
 
+static int menuFechou;
+static void fundoDoMenu(int a, int b) { (void)a; (void)b; menuFechou++; }
+static void cliqueNoRelogio(int sobVeu) {
+  float x, y, w, h;
+  const PonteiroAlvo *v;
+  int n, i;
+  // O quadro de app_desenhar: o menu registra o fundo dele e a ilha vem depois.
+  agora += 16;
+  fluxo00_shot_quadro(shot, agora);
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, 1920, 1080, NULL, fundoDoMenu, 0, 0);
+  ilha_relogio_visivel(ajustes_relogio_ligado());
+  ilha_posicionar(1);
+  ilha_relogio_clicavel(!sobVeu);
+  ilha_desenhar(agora);
+  ilha_relogio_clicavel(1);
+  ponteiro_desenhar();
+  assert(ilha_rect(&x, &y, &w, &h));
+  n = ponteiro_teste_lista(&v);
+  i = ponteiro_achar(v, n, x + w * 0.5f, y + h * 0.5f);
+  assert(i >= 0 && v[i].ativar);
+  v[i].ativar(v[i].a, v[i].b);
+}
+static void relogioSobMenu(void) {
+  cena(1);
+  ponteiro_iniciar();
+  ponteiro_teste_toque(1);
+  (void)ilha_pediu(NULL, NULL);
+  cliqueNoRelogio(1);
+  assert(menuFechou == 1 && ilha_pediu(NULL, NULL) == 0);
+  cliqueNoRelogio(0);
+  assert(menuFechou == 1 && ilha_pediu(NULL, NULL) == ILHA_PEDIU_SALVOS);
+  puts("regra 4: sob o veu de um menu o clique no relogio e do menu");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   (void)argv;
@@ -727,6 +765,7 @@ int main(int argc, char **argv) {
   acaoVoltarReabreDesfazer();
   acaoVoltarOkConsome();
   acaoVoltarExpira();
+  relogioSobMenu();
   fluxo00_shot_fechar(shot);
   puts("fluxo01_ilha_regras: ok");
   return 0;

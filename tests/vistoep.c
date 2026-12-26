@@ -179,6 +179,23 @@ int main(void) {
   assert(vistoep_conhecido("tt14688458:9:9"));
   puts("ok  id composto e id simples sao a mesma chave");
 
+  // IDs de provedor tem ':' proprio. "tmdb:123" nao e episodio de uma serie
+  // chamada "tmdb"; so o sufixo numerico duplo de episodio sai da chave.
+  vistoep_esquecer();
+  vistoep_definir("tmdb:123", 1, 1, 1);
+  vistoep_definir("tmdb:456", 1, 1, 0);
+  vistoep_definir("kitsu:12", 1, 1, 1);
+  assert(vistoep_estado("tmdb:123", 1, 1) == 1);
+  assert(vistoep_estado("tmdb:456", 1, 1) == 0);
+  assert(vistoep_estado("tmdb", 1, 1) == -1);
+  assert(vistoep_estado("tmdb:123:1:1", 1, 1) == 1);
+  assert(vistoep_estado("kitsu:12", 1, 1) == 1);
+  assert(vistoep_estado("kitsu", 1, 1) == -1);
+  assert(vistoep_estado("kitsu:12:1:1", 1, 1) == 1);
+  puts("ok  ids de provedor nao colidem e sufixo de episodio ainda sai");
+
+  vistoep_esquecer();
+  vistoep_ler_progresso("tt14688458", PROG);
   assert(vistoep_contar("tt14688458") == 4);
   assert(vistoep_contar("tt99999999") == 0);
   puts("ok  a contagem por titulo conta so os vistos");

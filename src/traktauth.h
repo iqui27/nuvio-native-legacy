@@ -41,6 +41,7 @@ void traktauth_passo(unsigned agoraMs);
 TraEstado   traktauth_estado(void);
 const char *traktauth_codigo(void);    // user_code, para exibir
 const char *traktauth_url(void);       // verification_url
+int traktauth_restante_s(int *total);      // segundos ate o codigo vencer (-1 sem codigo); `total` = validade
 const char *traktauth_erro(void);
 int traktauth_aguardando(void);
 

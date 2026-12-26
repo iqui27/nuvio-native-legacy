@@ -48,8 +48,14 @@ char *nv_host_http_limit(const char *verbo, const char *url, const char *cabs,
                          const char *corpo, int prazoMs, size_t maxBytes,
                          int *status, int *retryAfter, long *n, char *erro, size_t nErro);
 // Bounded receipt with caller cancellation checked during an active transfer.
+// The `_bin` form carries an exact-length binary body; the plain form keeps
+// the historical NUL-terminated string contract.
 char *nv_host_http_limit_cancel(const char *verbo, const char *url, const char *cabs,
                          const char *corpo, int prazoMs, size_t maxBytes,
+                         int (*parar)(void *), void *context,
+                         int *status, int *retryAfter, long *n, char *erro, size_t nErro);
+char *nv_host_http_limit_cancel_bin(const char *verbo, const char *url, const char *cabs,
+                         const void *corpo, size_t n_corpo, int prazoMs, size_t maxBytes,
                          int (*parar)(void *), void *context,
                          int *status, int *retryAfter, long *n, char *erro, size_t nErro);
 // rede.c keeps the Android name for the host path; on iOS it resolves here.

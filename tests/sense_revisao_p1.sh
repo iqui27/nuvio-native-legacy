@@ -68,12 +68,18 @@ for trel in ("tests/fluxo04_dock_contract.c", "tests/fluxo04_overlay_shot.c"):
         if sym not in tsrc:
             sys.exit(f"ERRO {trel} sem assercao {sym} (R2-P1-01)")
 
-# R2-P2-04: desenharGraficoBuffer usa tokBorda() em vez de NV_C_GLASS_DIVIDER
+# R2-P2-04: o historico do buffer nao pode usar divisor de vidro no Solido. A
+# prancha padeP (22/12) nao tem linhas de grade; se alguma voltar, o fio de 1 px
+# tem de sair de tokBorda().
 m_buf = re.search(r"static void desenharGraficoBuffer\(.*?\n\}", senseui, re.S)
 if not m_buf:
     sys.exit("ERRO src/senseui.c sem desenharGraficoBuffer")
-if "NV_C_GLASS_DIVIDER" in m_buf.group(0) or "tokBorda()" not in m_buf.group(0):
-    sys.exit("ERRO R2-P2-04: desenharGraficoBuffer deve usar tokBorda() e nao NV_C_GLASS_DIVIDER")
+corpo_buf = m_buf.group(0)
+if "NV_C_GLASS_DIVIDER" in corpo_buf:
+    sys.exit("ERRO R2-P2-04: desenharGraficoBuffer nao pode usar NV_C_GLASS_DIVIDER")
+for fio in re.findall(r"\w+\(\(GfxRect\)\{[^}]*,\s*1\.0f\s*\}[^;]*;", corpo_buf):
+    if "tokBorda()" not in fio:
+        sys.exit(f"ERRO R2-P2-04: fio de 1 px do historico sem tokBorda(): {fio!r}")
 
 # R2-P2-01: nenhuma das 36 chaves novas da PR #1036 permanece em stub T(k, k) nos 28 idiomas nao-PT
 chaves_r2 = (

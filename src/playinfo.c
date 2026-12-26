@@ -17,7 +17,7 @@
 #include "teclavoltar.h"
 #include "estatvivo.h"
 #include "estatvivoui.h"
-#include "folhatv.h"
+#include "folhaplr.h"
 #include "audioinfo.h"
 #include "linguas.h"
 #include "layout.h"

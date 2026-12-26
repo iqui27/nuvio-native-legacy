@@ -18,9 +18,12 @@ social = source('src/social.c')
 app = source('src/app.c')
 checks = {
     'P1 composition: top tabs and localized selected destination title':
-        'i18n(rotuloAba(aba))' in panel and 'i18n(rotuloAba(i))' in panel
-        and '#define SP_ABAS_Y      (SP_Y + 40.0f)' in panel
-        and '#define SP_TIT_Y       (SP_Y + 138.0f)' in panel,
+        # Dock de 22/12 (D1): o titulo sai de tituloAgora(), a lista de Editar
+        # abas de rotuloAba(id), e as duas linhas nascem do mesmo cabecalho.
+        'i18n(rotuloAba(aba))' in panel and 'i18n(rotuloAba(id))' in panel
+        and 'dkTitulo(40, 700, tituloAgora()' in panel
+        and '#define SP_ABAS_Y      (SP_CAB_Y + 3.0f)' in panel
+        and '#define SP_TIT_Y       (SP_CAB_Y + 4.0f)' in panel,
     'P1 material: friend activity reuses shared sheet glass':
         'gfx_vidro_folha(il,SO_RAIO/il.h,1)' in social,
     'P1 production: blue panel and friend profiles retain their live owners':

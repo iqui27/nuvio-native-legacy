@@ -45,6 +45,7 @@ typedef union SDL_Event {
   Uint32 type;
   SDL_KeyboardEvent key;
   SDL_ControllerButtonEvent cbutton;
+  struct { Uint32 type; Uint8 event; } window;
   Uint8 pad[64];
 } SDL_Event;
 typedef struct { int x, y, w, h; } SDL_Rect;
@@ -54,6 +55,13 @@ typedef struct SDL_Renderer SDL_Renderer;
 typedef struct SDL_Window SDL_Window;
 typedef void *SDL_GLContext;
 enum {
+  SDL_SCANCODE_UNKNOWN = 0,
+  SDL_APP_WILLENTERBACKGROUND = 0x103,
+  SDL_APP_DIDENTERBACKGROUND,
+  SDL_WINDOWEVENT = 0x200,
+  SDL_WINDOWEVENT_HIDDEN = 2,
+  SDL_WINDOWEVENT_MINIMIZED = 7,
+  SDL_WINDOWEVENT_FOCUS_LOST = 13,
   SDL_KEYDOWN = 0x300,
   SDL_KEYUP = 0x301,
   SDL_CONTROLLERBUTTONDOWN = 0x651,
@@ -142,10 +150,12 @@ echo "[1/6] Pure CompMotor unit tests (no SDL, no network)"
 echo "[2/6] Compile check src/companion.c WITHOUT NV_REC_URL"
 "$CC" "${CFLAGS[@]}" -Isrc -I"$TMP" -c src/companion.c -o "$TMP/comp_no_url.o"
 
+"$CC" -std=gnu11 -O2 -Isrc -c src/tweetnacl.c -o "$TMP/nacl.o"   # deslocamentos de proposito: sem -Werror nem UBSan
+
 echo "[3/6] Async client integration tests WITH NV_REC_URL"
 "$CC" "${CFLAGS[@]}" -DNV_TESTE -DTESTE_CLIENTE -DNV_REC_URL='"https://rec.nuvio.example"' \
   -Isrc -I"$TMP" \
-  src/companion.c src/js.c src/jsw.c tests/companion.c \
+  src/companion.c src/compcofre.c "$TMP/nacl.o" src/js.c src/jsw.c tests/companion.c \
   -pthread -o "$TMP/test_cliente"
 "$TMP/test_cliente"
 
@@ -162,5 +172,12 @@ echo "[6/6] Nuvio 2.1 Companion UI compile & D-pad smoke tests"
 "$CC" "${CFLAGS[@]}" -DTESTE_UI -Isrc -I"$TMP" \
   src/companionui.c tests/companion.c -lm -o "$TMP/test_ui"
 "$TMP/test_ui"
+
+# Compile the real search sheet without linking the renderer.
+link_gc=-Wl,--gc-sections
+if [[ $(uname -s) == Darwin ]]; then link_gc=-Wl,-dead_strip; fi
+"$CC" "${CFLAGS[@]}" -DTESTE_BUSCA -Isrc -I"$TMP" -ffunction-sections -fdata-sections \
+  tests/companion.c "$link_gc" -lm -o "$TMP/test_busca"
+"$TMP/test_busca"
 
 echo "ALL_COMPANION_TESTS_PASSED"

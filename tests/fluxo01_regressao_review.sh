@@ -115,8 +115,39 @@ print('social-scroll-vertical: PASS')
 PY
 
 # Menu: a origem fora da Home bloqueia ações/renderização específicas da Home.
-rg -q 'origemForaHome = deOutraTela;' src/ctxmenu.c
-rg -q 'menuTv\(void\).*!origemForaHome' src/ctxmenu.c
+python3 - <<'PY'
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+s = Path('src/ctxmenu.c').read_text()
+assert re.search(r'\borigemForaHome\s*=\s*deOutraTela\s*;', s)
+menu = re.search(r'static\s+int\s+menuTv\s*\(\s*void\s*\)\s*\{[^{}]*\}', s)
+assert menu, 'definição de menuTv ausente'
+with tempfile.TemporaryDirectory() as directory:
+    test = Path(directory) / 'menu-origem.c'
+    test.write_text('''
+#include <assert.h>
+static int tv, origemForaHome, doPainel, doLista, cartazFixo, doBibCartaz, doItemLista;
+static int layout_tv_ativo(void) { return tv; }
+''' + menu.group() + '''
+int main(void) {
+  tv = 1;
+  assert(menuTv());
+  origemForaHome = 1;
+  assert(!menuTv());
+  origemForaHome = 0;
+  tv = 0;
+  assert(!menuTv());
+  return 0;
+}
+''')
+    exe = Path(directory) / 'menu-origem'
+    subprocess.run(['cc', str(test), '-o', str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+print('ctxmenu-origem: PASS')
+PY
 
 # O teto da TV reserva ações + cromado das duas seções.
 python3 - <<'PY'
@@ -128,16 +159,18 @@ assert len(defs) >= 2 and all(int(x) >= 20 for x in defs[:2]), defs
 print('ctxmenu-capacidade: PASS')
 PY
 
-# OK em Mais estilos grava pelo mesmo caminho da grade.
+# OK no trilho de estilos grava, venha da forma ou do tamanho, e fecha.
 python3 - <<'PY'
 from pathlib import Path
 s = Path('src/ctxmenu.c').read_text()
-a = s.index('if (gradeMais) {')
-b = s.index('\n  if (teclaOk(k)) {', a)
-trecho = s[a:b]
-assert 'fil_previa_estilo(filChave, gradeTipo, gradeTam, 1);' in trecho
-assert 'aberto = 0;' in trecho
-print('mais-estilos-salva: PASS')
+a = s.index('static void gradeTecla(')
+tecla = s[a:s.index('\n}\n', a)]
+assert tecla.index('if (teclaOk(k)) { gradeSalvar(); return; }') < tecla.index('if (trNoTam) {')
+c = s.index('static void gradeSalvar(')
+salvar = s[c:s.index('\n}\n', c)]
+assert 'fil_previa_estilo(filChave, trTipo' in salvar
+assert 'aberto = 0;' in salvar
+print('trilho-estilos-salva: PASS')
 PY
 
 # Trending social: contagem de identidades separada dos oito rostos exibidos.

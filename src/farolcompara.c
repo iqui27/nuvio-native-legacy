@@ -25,7 +25,9 @@
 #include "catalogo.h"
 #include "escala.h"
 #include "farolficha.h"
+#include "farolcolecao.h"
 #include "faroltexto.h"
+#include "farolsinal.h"
 #include "fonteantecipa.h"
 #include "fontecache.h"
 #include "gfx.h"
@@ -39,6 +41,7 @@
 #include "player.h"
 #include "plrui.h"
 #include "ponteiro.h"
+#include "resolver.h"
 #include "streams.h"
 #include "tela21.h"
 #include "teclavoltar.h"
@@ -47,14 +50,9 @@
 
 #define FCMP_EIXOS     FAROL_EIXO_MAX
 #define FCMP_MEM_MAX   16
-#define FCMP_GAP       32.0f
-#define FCMP_PAD       24.0f
-#define FCMP_POSTER_W  100.0f
-#define FCMP_POSTER_H  150.0f
-#define FCMP_LINHA_H   52.0f
-#define FCMP_TOPO_COL  248.0f
 
 enum { FCMP_PED_NADA, FCMP_PED_ABRIR, FCMP_PED_TOCAR };
+enum { FCMP_FOCO_COLUNA, FCMP_FOCO_QUALIDADE, FCMP_FOCO_DOIS, FCMP_FOCO_VOLTAR };
 
 static const char *const FCMP_ROTULO[FCMP_EIXOS] = {
   FT_CMP_DURACAO, FT_CMP_NOTA, FT_CMP_CLIMA, FT_CMP_PORQUE,
@@ -63,8 +61,8 @@ static const char *const FCMP_ROTULO[FCMP_EIXOS] = {
 
 // ------------------------------------------------------------ estado da tela
 static struct {
-  int     aberto;
-  float   entrada, animFoco[FCMP_COL_MAX], animBotao;
+  int     aberto, sobreAchados;
+  float   entrada;
   int     n;
   FarolCompItem it[FCMP_COL_MAX];
   uint8_t eixos[FCMP_EIXOS];    // os da cena, na ordem
@@ -72,7 +70,7 @@ static struct {
   uint8_t vis[FCMP_EIXOS];      // os que sobem (algum dado)
   int     nVis;
   char    cel[FCMP_COL_MAX][FCMP_EIXOS][FCMP_CEL_TAM];
-  int     escolha, foco, focoBotao, armado;
+  int     escolha, foco, focoBotao, armado, omitida, focoAntesDois;
   char    veredito[256];
   int     pedido, pedCat;
   char    pedRef[FAROL_REF_TAM];
@@ -386,7 +384,7 @@ static int fcmp_tem_eixo_cena(int eixo) {
 int farolcompara_botao_visivel(void) {
   int c;
   if (!S.aberto || fcmp_player() || !fcmp_tem_eixo_cena(FP_EIXO_QUALIDADE)) return 0;
-  for (c = 0; c < S.n; c++) if (S.it[c].nFontes < 0) return 1;
+  for (c = 0; c < S.n; c++) if (c != S.omitida && S.it[c].nFontes < 0) return 1;
   return 0;
 }
 
@@ -458,7 +456,7 @@ static void fcmp_consultar(void) {
   if (!j) return;
   for (c = 0; c < S.n; c++) {
     const FarolCompItem *it = &S.it[c];
-    if (it->nFontes >= 0) continue;
+    if (c == S.omitida || it->nFontes >= 0) continue;
     j->col[j->nCols] = c;
     fcmp_copia(j->id[j->nCols], sizeof j->id[0], fcmp_id_fontes(it));
     fcmp_copia(j->tipo[j->nCols], sizeof j->tipo[0], it->tipo[0] ? it->tipo : "movie");
@@ -510,13 +508,12 @@ static void fcmp_colher(void) {
 // ------------------------------------------------------------ abertura
 static void fcmp_estado_limpo(void) {
   fcmp_cancelar();
-  S.aberto = 0;
+  S.aberto = S.sobreAchados = 0;
+  S.omitida = -1;
   S.n = S.nEixos = S.nVis = 0;
   S.escolha = -1;
   S.foco = S.focoBotao = S.armado = 0;
   S.veredito[0] = 0;
-  S.animBotao = 0;
-  memset(S.animFoco, 0, sizeof S.animFoco);
 }
 
 static const FarolCompItem *fcmp_resolver(const FarolRef *r, const FarolCompItem *itens, int n) {
@@ -550,10 +547,10 @@ static void fcmp_veredito(const FarolTexto *t, const FarolCompItem *itens, int n
     S.veredito[0] = 0;
 }
 
-int farolcompara_abrir_cena(const char *json, const FarolCompItem *itens, int nItens) {
+static int fcmp_abrir_cena(const char *json, const FarolCompItem *itens, int nItens, int sobreAchados) {
   const FarolPeca *p = NULL;
   int i, j;
-  if (!json || !itens || nItens < 2 || fcmp_player()) return 0;
+  if (!json || !itens || nItens < 2 || (!sobreAchados && fcmp_player())) return 0;
   if (farolpeca_ler(&fcCena, json, nItens) <= 0 || strcmp(fcCena.tela, "comparar")) return 0;
   for (i = 0; i < fcCena.nPecas && !p; i++)
     if (fcCena.pecas[i].tipo == FP_COMPARAR) p = &fcCena.pecas[i];
@@ -578,20 +575,25 @@ int farolcompara_abrir_cena(const char *json, const FarolCompItem *itens, int nI
   for (i = 0; i < S.n; i++) fcmp_fontes_da_memoria(&S.it[i]);
   fcmp_celulas();
   S.foco = S.escolha >= 0 ? S.escolha : 0;
+  S.omitida = -1;
   S.pedido = FCMP_PED_NADA;
+  S.sobreAchados = sobreAchados;
   S.aberto = 1;
   S.entrada = fcmp_reduzida() ? 1 : 0;
-  for (i = 0; i < S.n; i++) S.animFoco[i] = (fcmp_reduzida() && i == S.foco) ? 1 : 0;
   return 1;
 }
 
-int farolcompara_abrir(const FarolCompItem *itens, int n, int tempoMin) {
+int farolcompara_abrir_cena(const char *json, const FarolCompItem *itens, int nItens) {
+  return fcmp_abrir_cena(json, itens, nItens, 0);
+}
+
+static int fcmp_abrir(const FarolCompItem *itens, int n, int tempoMin, int sobreAchados) {
   static FarolCompItem uniq[FCMP_COL_MAX];
   static const char *const REFS[FCMP_COL_MAX] = { "c0", "c1", "c2" };
   FarolCenaCtx ctx;
   FarolCenaCmp cmp;
   int i, j, k = 0;
-  if (!itens || n < 2 || fcmp_player()) return 0;
+  if (!itens || n < 2 || (!sobreAchados && fcmp_player())) return 0;
   for (i = 0; i < n && k < FCMP_COL_MAX; i++) {
     int rep = !itens[i].ref[0];
     for (j = 0; j < k && !rep; j++) if (!strcmp(uniq[j].ref, itens[i].ref)) rep = 1;
@@ -612,7 +614,11 @@ int farolcompara_abrir(const FarolCompItem *itens, int n, int tempoMin) {
   for (i = 0; i < FCMP_EIXOS; i++) cmp.eixos[i] = (uint8_t)i;
   cmp.nEixos = FCMP_EIXOS;
   if (farolcena_comparar(fcJson, sizeof fcJson, &ctx, &cmp) < 0) return 0;
-  return farolcompara_abrir_cena(fcJson, uniq, k);
+  return fcmp_abrir_cena(fcJson, uniq, k, sobreAchados);
+}
+
+int farolcompara_abrir(const FarolCompItem *itens, int n, int tempoMin) {
+  return fcmp_abrir(itens, n, tempoMin, 0);
 }
 
 // Primeiro genero da ficha que nao e o tipo ("Programa de TV · Drama").
@@ -688,10 +694,14 @@ static void fcmp_fontes_conhecidas(FarolCompItem *it) {
   free(l);
 }
 
-int farolcompara_abrir_titulos(const int *catIndices, int n, const int32_t *pontos, int tempoMin) {
+static int fcmp_abrir_titulos(const int *catIndices, int n, const int32_t *pontos,
+                             int tempoMin, int sobreAchados) {
   static FarolCompItem it[FCMP_COL_MAX];
   int i, j, k = 0;
   if (!catIndices || n < 2) return 0;
+  FarolGosto gosto;
+  int temGosto = farolsinal_modelo(&gosto);
+  uint16_t dia = temGosto ? farolsinal_dia_atual() : 0;
   // Deduplicar ANTES de cortar em 3: [A A B C] tem de abrir A, B e C.
   for (i = 0; i < n && k < FCMP_COL_MAX; i++) {
     const CatItem *c = cat_item(catIndices[i]);
@@ -715,10 +725,15 @@ int farolcompara_abrir_titulos(const int *catIndices, int n, const int32_t *pont
     x->catIndice = catIndices[i];
     fcmp_copia(x->titulo, sizeof x->titulo, c->titulo);
     fcmp_copia(x->poster, sizeof x->poster, c->poster);
+    fcmp_copia(x->backdrop, sizeof x->backdrop, c->backdrop);
     fcmp_copia(x->meta, sizeof x->meta, c->meta);
-    if (farolficha_ler_item(c, &ff)) { x->minutos = ff.minutos; x->notaPct = ff.nota; }
+    if (farolficha_ler_item(c, &ff)) {
+      x->minutos = ff.minutos;
+      x->notaPct = ff.nota;
+      if (temGosto) x->afinidadePct = colecao_afinidade(&gosto, &ff, dia);
+    }
     if (c->nota > 0) x->notaPct = c->nota;
-    x->pontos = pontos ? pontos[i] : (int32_t)x->notaPct * 327;
+    x->pontos = pontos ? pontos[i] : (int32_t)(x->afinidadePct ? x->afinidadePct : x->notaPct) * 327;
     fcmp_clima(c->genero, x->clima, sizeof x->clima);
     memset(&ov, 0, sizeof ov);
     if (ondever_item(c->imdb, 0, &ov)) fcmp_copia(x->onde, sizeof x->onde, ov.nome);
@@ -727,7 +742,15 @@ int farolcompara_abrir_titulos(const int *catIndices, int n, const int32_t *pont
     fcmp_fontes_conhecidas(x);
     k++;
   }
-  return farolcompara_abrir(it, k, tempoMin);
+  return fcmp_abrir(it, k, tempoMin, sobreAchados);
+}
+
+int farolcompara_abrir_titulos(const int *catIndices, int n, const int32_t *pontos, int tempoMin) {
+  return fcmp_abrir_titulos(catIndices, n, pontos, tempoMin, 0);
+}
+
+int farolcompara_abrir_achados(const int *catIndices, int n) {
+  return fcmp_abrir_titulos(catIndices, n, NULL, 0, 1);
 }
 
 void farolcompara_fechar(void) {
@@ -744,11 +767,30 @@ static void fcmp_pedir(int tipo) {
   S.pedCat = it->catIndice;
   fcmp_copia(S.pedRef, sizeof S.pedRef, it->ref);
   farolcompara_fechar();
+  if (S.sobreAchados) resolver_fechar();
+}
+
+static void fcmp_voltar(void) {
+  if (S.consultando) fcmp_cancelar();
+  else if (S.omitida >= 0) {
+    S.omitida = -1;
+    S.foco = S.focoAntesDois;
+    S.focoBotao = FCMP_FOCO_DOIS;
+  } else farolcompara_fechar();
 }
 
 static void fcmp_ok(void) {
-  if (S.focoBotao) fcmp_consultar();
-  else fcmp_pedir(FCMP_PED_ABRIR);
+  if (S.focoBotao == FCMP_FOCO_QUALIDADE) fcmp_consultar();
+  else if (S.focoBotao == FCMP_FOCO_VOLTAR) fcmp_voltar();
+  else if (S.focoBotao == FCMP_FOCO_DOIS && S.n == 3 && S.omitida < 0) {
+    int pior = S.escolha == 2 ? 1 : 2;
+    for (int i = pior - 1; i >= 0; i--)
+      if (i != S.escolha && S.it[i].pontos < S.it[pior].pontos) pior = i;
+    S.focoAntesDois = S.foco;
+    S.omitida = pior;
+    S.foco = S.escolha >= 0 ? S.escolha : (pior == 0 ? 1 : 0);
+    S.focoBotao = FCMP_FOCO_COLUNA;
+  } else fcmp_pedir(FCMP_PED_ABRIR);
 }
 
 static int fcmp_tecla_play(const SDL_Event *e) {
@@ -769,36 +811,41 @@ void farolcompara_evento(const SDL_Event *e) {
   k = e->key.keysym.sym;
   if (nv_tecla_voltar(e)) {
     S.armado = 0;
-    if (S.consultando) fcmp_cancelar();
-    else farolcompara_fechar();
+    fcmp_voltar();
     return;
   }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) { if (!e->key.repeat) S.armado = 1; return; }
   S.armado = 0;
   if (fcmp_tecla_play(e)) { if (!e->key.repeat) fcmp_pedir(FCMP_PED_TOCAR); return; }
+  int acoes[3], nAcoes = 0;
+  if (S.n == 3 && S.omitida < 0) acoes[nAcoes++] = FCMP_FOCO_DOIS;
+  acoes[nAcoes++] = FCMP_FOCO_VOLTAR;
+  if (farolcompara_botao_visivel() || S.consultando) acoes[nAcoes++] = FCMP_FOCO_QUALIDADE;
   if (S.focoBotao) {
-    if (k == SDLK_UP) S.focoBotao = 0;
+    if (k == SDLK_UP) S.focoBotao = FCMP_FOCO_COLUNA;
+    for (int i = 0; i < nAcoes; i++) if (S.focoBotao == acoes[i]) {
+      if (k == SDLK_LEFT && i > 0) S.focoBotao = acoes[i - 1];
+      if (k == SDLK_RIGHT && i + 1 < nAcoes) S.focoBotao = acoes[i + 1];
+      break;
+    }
     return;
   }
-  if (k == SDLK_LEFT && S.foco > 0) S.foco--;
-  else if (k == SDLK_RIGHT && S.foco + 1 < S.n) S.foco++;
-  else if (k == SDLK_DOWN && farolcompara_botao_visivel()) S.focoBotao = 1;
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    int dir = k == SDLK_LEFT ? -1 : 1, alvo = S.foco + dir;
+    if (alvo == S.omitida) alvo += dir;
+    if (alvo >= 0 && alvo < S.n) S.foco = alvo;
+  } else if (k == SDLK_DOWN) {
+    S.focoBotao = farolcompara_botao_visivel() ? FCMP_FOCO_QUALIDADE : acoes[0];
+  }
 }
 
 void farolcompara_atualizar(float dt, Uint32 agora) {
-  int i;
   (void)agora;
   if (S.consultando || atomic_load(&fcVivos) > 0) fcmp_colher();
   if (!S.aberto) { S.entrada = t21_entrada(S.entrada, dt, 0); return; }
-  if (fcmp_player() || fcmp_sessao() != S.sessao) { farolcompara_fechar(); return; }
-  if (S.focoBotao && !farolcompara_botao_visivel() && !S.consultando) S.focoBotao = 0;
+  if ((!S.sobreAchados && fcmp_player()) || fcmp_sessao() != S.sessao) { farolcompara_fechar(); return; }
+  if (S.focoBotao == FCMP_FOCO_QUALIDADE && !farolcompara_botao_visivel() && !S.consultando) S.focoBotao = 0;
   S.entrada = t21_entrada(S.entrada, dt, 1);
-  for (i = 0; i < S.n; i++) {
-    float alvo = !S.focoBotao && S.foco == i ? 1.0f : 0.0f;
-    S.animFoco[i] = fcmp_reduzida() ? alvo : anim_mola(S.animFoco[i], alvo, dt, NV_MOLA_FOCO);
-  }
-  S.animBotao = fcmp_reduzida() ? (float)S.focoBotao
-                                : anim_mola(S.animBotao, (float)S.focoBotao, dt, NV_MOLA_FOCO);
 }
 
 // ------------------------------------------------------------ desenho
@@ -812,105 +859,161 @@ static void fcmp_ativar_col(int a, int b) {
   (void)b;
   if (a >= 0 && a < S.n) { S.foco = a; S.focoBotao = 0; fcmp_pedir(FCMP_PED_ABRIR); }
 }
-static void fcmp_focar_botao(int a, int b) { (void)a; (void)b; S.focoBotao = 1; }
-static void fcmp_ativar_botao(int a, int b) { (void)a; (void)b; S.focoBotao = 1; fcmp_consultar(); }
-
-static void fcmp_ponto(float x, float y, float a) {
-  float r, g, b;
-  ajustes_acento(&r, &g, &b);
-  gfx_cor((GfxRect){x, y, 10, 10}, .5f, r, g, b, a);
-}
+static void fcmp_focar_botao(int id, int b) { (void)b; S.focoBotao = id; }
+static void fcmp_ativar_botao(int id, int b) { (void)b; S.focoBotao = id; fcmp_ok(); }
 
 static void fcmp_coluna(int c, GfxRect card, float a) {
   const FarolCompItem *it = &S.it[c];
-  float f = S.animFoco[c];
-  float tx = card.x + FCMP_PAD + FCMP_POSTER_W + 20;
-  float tw = card.x + card.w - FCMP_PAD - tx;
-  GfxRect poster = {card.x + FCMP_PAD, card.y + FCMP_PAD, FCMP_POSTER_W, FCMP_POSTER_H};
-  GLuint tex = it->poster[0] ? tex_obter_larg(it->poster, FCMP_POSTER_W) : 0;
-  float y, ty = card.y + FCMP_PAD;
-  int e;
-  t21_ilha_solida(card, T21_R_CARD, a);
-  if (f > .01f) gfx_cor(card, T21_R_CARD / fminf(card.w, card.h), 1, 1, 1, .05f * f * a);
-  foco_anel(card, T21_R_CARD / fminf(card.w, card.h), f, a);
-  if (tex) {
-    gfx_tex_aspect_atual = tex_aspecto(it->poster);
-    gfx_rect(poster, tex, GFX_CARD, 0, 0, 0, 12.0f / FCMP_POSTER_W, 0, 0, 0, a);
-    gfx_tex_aspect_atual = 0;
-  } else gfx_cor(poster, 12.0f / FCMP_POSTER_W, 1, 1, 1, .06f * a);
-  if (c == S.escolha) { fcmp_ponto(tx, ty + 14, a); }
-  {
-    float dx = c == S.escolha ? 22 : 0;
-    TxtLinha l = txt_linha_corta_bruta(T21_ROW_TITLE, it->titulo, T21_TEXT_R, T21_TEXT_G,
-                                 T21_TEXT_B, 255, tw - dx);
-    txt_desenhar_alpha(l, tx + dx, ty, a);
-    ty += (float)l.h + 8;
-  }
-  if (it->meta[0]) {
-    TxtLinha l = txt_linha_corta_bruta(T21_META, it->meta, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                                 255, tw);
-    txt_desenhar_alpha(l, tx, ty, a * T21_TEXT_SECONDARY);
-  }
-  y = card.y + FCMP_PAD + FCMP_POSTER_H + FCMP_PAD;
-  for (e = 0; e < S.nVis; e++, y += FCMP_LINHA_H) {
-    const char *v = S.cel[c][S.vis[e]];
-    TxtLinha lr = txt_linha_corta_bruta(T21_SUPPORT, i18n(FCMP_ROTULO[S.vis[e]]), T21_TEXT_R,
-                                  T21_TEXT_G, T21_TEXT_B, 255, card.w - 2 * FCMP_PAD);
-    gfx_cor((GfxRect){card.x + FCMP_PAD, y, card.w - 2 * FCMP_PAD, 1}, 0, 1, 1, 1, .06f * a);
-    txt_desenhar_alpha(lr, card.x + FCMP_PAD, y + 6, a * T21_TEXT_SUPPORT);
-    if (v[0]) {
-      TxtLinha lv = txt_linha_corta_bruta(T21_META, v, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255,
-                                    card.w - 2 * FCMP_PAD);
-      txt_desenhar_alpha(lv, card.x + FCMP_PAD, y + 6 + (float)lr.h + 2, a);
+  int f = !S.focoBotao && S.foco == c;
+  float x = card.x, y = card.y, w = card.w;
+  colecao_arte((GfxRect){x, y, w, 194}, it->backdrop[0] ? it->backdrop : it->poster, 0, a);
+  y += 209;
+  char pct[24] = "";
+  if (it->afinidadePct > 0 && it->afinidadePct <= 100) snprintf(pct, sizeof pct, "%d%%", it->afinidadePct);
+  colecao_texto(TXT_AJ_NOME, it->titulo, x, y, w - (pct[0] ? 80 : 0), NV_C_GLASS_FG, a);
+  if (pct[0]) colecao_direita(f ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L, pct, x + w, y + 3, 72, NV_C_GLASS_FG_88, a);
+  if (it->meta[0]) colecao_texto(TXT_PAPEL_CAPTION, it->meta, x, y + 37, w, NV_C_GLASS_FG_66, a);
+  y += 73;
+  float limite = card.y + card.h - MODAL21_BOTAO_H;
+  const float leading = 22, margemTexto = 11, margemBotao = 28;
+  const int ordem[] = {FP_EIXO_CLIMA, FP_EIXO_TERMINA, FP_EIXO_QUALIDADE, FP_EIXO_ONDE,
+                       FP_EIXO_PORQUE, FP_EIXO_AMIGOS, FP_EIXO_DURACAO, FP_EIXO_NOTA};
+  for (size_t e = 0; e < sizeof ordem / sizeof ordem[0] &&
+       y + margemTexto + leading + margemBotao <= limite; e++) {
+    int eixo = ordem[e];
+    if (!fcmp_tem_eixo_cena(eixo)) continue;
+    if ((eixo == FP_EIXO_DURACAO && it->meta[0]) || (eixo == FP_EIXO_NOTA && pct[0])) continue;
+    const char *v = S.cel[c][eixo];
+    char linha[FCMP_CEL_TAM + 56];
+    if (!v[0]) continue;
+    if (eixo == FP_EIXO_TERMINA || eixo == FP_EIXO_DURACAO || eixo == FP_EIXO_NOTA || eixo == FP_EIXO_ONDE) {
+      const char *suf = "";
+      if (eixo == FP_EIXO_TERMINA && it->minutos > 0) {
+        int menor = 1;
+        for (int j = 0; j < S.n; j++) if (j != c && j != S.omitida)
+          menor &= S.it[j].minutos > it->minutos;
+        if (menor) suf = i18n(" · mais curto");
+      }
+      const char *prefixo = eixo == FP_EIXO_ONDE ? i18n("Via") : i18n(FCMP_ROTULO[eixo]);
+      snprintf(linha, sizeof linha, "%s %s%s", prefixo, v, suf);
+      v = linha;
     }
+    unsigned cor = eixo == FP_EIXO_PORQUE ? NV_C_GLASS_FG_66 : NV_C_GLASS_FG_88;
+    if (eixo == FP_EIXO_QUALIDADE) {
+      for (int i = 0; i < it->nFontes; i++) if (it->fontes[i].toca == 1) {
+        v = i18n("Pronto nesta TV");
+        cor = NV_C_PRESSURE_OK;
+        break;
+      }
+    }
+    colecao_fio(x, y, w, 1, a);
+    if (eixo == FP_EIXO_PORQUE) {
+      int linhas = y + margemTexto + 2 * leading + margemBotao <= limite ? 2 : 1;
+      float texto = txt_bloco_bruto(TXT_G18R, v, GFX_TOK_BYTES(cor), x, y + margemTexto,
+                                    w - NV_SP_ITEMS, leading, a * GFX_TOK_A(cor), linhas);
+      y += margemTexto + texto;
+    } else {
+      colecao_texto(TXT_G18M, v, x, y + margemTexto, w, cor, a);
+      y += 45;
+    }
+  }
+  char abrir[192];
+  snprintf(abrir, sizeof abrir, i18n("Abrir %s"), it->titulo);
+  unsigned repouso = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
+  float fb = foco_vivo(&S.focoBotao, c, f);
+  for (int p = fb >= 1.0f; p <= (fb > 0.0f); p++) {
+    const char *rot = p ? abrir : i18n("Abrir");
+    GfxRect btn = {x, fminf(limite, y + margemBotao),
+                   fminf(w, colecao_botao_largura(rot, "aj_play")), MODAL21_BOTAO_H};
+    colecao_botao_pintar(btn, rot, "aj_play", p, repouso, 0, a * (p ? fb : farol_repouso(fb)));
   }
   if (S.aberto && a > .5f)
     ponteiro_alvo(card.x, card.y, card.w, card.h, fcmp_focar_col, fcmp_ativar_col, c, 0);
 }
 
-void farolcompara_desenhar(Uint32 agora) {
-  float x, w, a, colW, total, x0, y, cardH;
-  int c;
-  (void)agora;
-  if (!S.aberto && S.entrada < .005f) return;
-  if (S.n < 2) return;
-  a = anim_suave(S.entrada);
-  TXT_INI();
-  t21_inicio(&x, &w);
-  gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, .035f, .037f, .043f, .94f * a);
+static void fcmp_desenhar(float alpha) {
+  if ((!S.aberto && S.entrada < .005f) || S.n < 2) return;
+  float a = alpha * anim_suave(S.entrada);
+  float sw = NV_LAYOUT_REAL_W, sh = NV_LAYOUT_REAL_H;
+  float escala = fminf(sw / NV_TELA_BASE_W, sh / NV_TELA_BASE_H);
+  float anterior = gfx_escala();
+  gfx_escala_sair(escala);
+  GfxRect palco = {(sw / escala - NV_COLECAO_PALCO_W) / 2,
+                   (sh / escala - NV_TELA_BASE_H) / 2 + 76, NV_COLECAO_PALCO_W, 936};
+  float x = palco.x + NV_COLECAO_PAD, y = palco.y + NV_COLECAO_CORPO_Y, w = NV_COLECAO_CORPO_W;
+  int cols[FCMP_COL_MAX], n = 0;
+  for (int c = 0; c < S.n; c++) if (c != S.omitida) cols[n++] = c;
+  if (!S.sobreAchados) colecao_veu(a);
   if (S.aberto && a > .5f) {
     ponteiro_camada();
-    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
+    ponteiro_alvo(0, 0, sw / escala, sh / escala, NULL, NULL, 0, 0);
   }
-  y = T21_SAFE_T;
-  fcmp_ponto(x, y + 5, a);
-  plrui_kicker(i18n(FT_NOME), x + 22, y, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, .55f * a);
-  y += 40;
-  {
-    TxtLinha l = txt_linha_bruta(T21_TITLE, i18n(FT_CMP_TITULO), T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-    txt_desenhar_alpha(l, x, y, a);
-    y += (float)l.h + 12;
+  char pergunta[560], sub[192], titulo[256];
+  if (n == 3) snprintf(pergunta, sizeof pergunta, i18n("Compare %s, %s e %s"), S.it[cols[0]].titulo,
+                        S.it[cols[1]].titulo, S.it[cols[2]].titulo);
+  else snprintf(pergunta, sizeof pergunta, i18n("Compare %s e %s"), S.it[cols[0]].titulo, S.it[cols[1]].titulo);
+  sense_palco(palco, pergunta, NULL, NULL, a);
+  const FarolCompItem *primeiro = &S.it[S.escolha >= 0 ? S.escolha : cols[0]];
+  colecao_atmosfera(palco, primeiro->backdrop[0] ? primeiro->backdrop : primeiro->poster, a);
+  if (SENSE_TEM(gfx_degrade)) {
+    const float pos[] = {0, .40f, .73f, 1};
+    unsigned base = (NV_C_GLASS_BG & ~255u) | (ajustes_vidro() ? 70u : 100u);
+    const unsigned cores[] = {base & ~255u, base & ~255u, base, base};
+    float opacidade = gfx_opacidade_grupo;
+    gfx_opacidade_grupo *= a;
+    gfx_degrade(palco, NV_R_ISLAND, 0, 4, pos, cores);
+    gfx_opacidade_grupo = opacidade;
   }
-  if (S.veredito[0]) {
-    TxtLinha l = txt_linha_corta_bruta(T21_BODY, S.veredito, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                                 255, w);
-    txt_desenhar_alpha(l, x, y, a * T21_TEXT_SECONDARY);
+  int melhor = S.escolha;
+  if (melhor < 0) melhor = cols[0];
+  int menor = S.it[melhor].minutos > 0, maiorAfinidade = S.it[melhor].afinidadePct > 0;
+  int todasAfinidades = maiorAfinidade;
+  for (int i = 0; i < n; i++) if (cols[i] != melhor) {
+    const FarolCompItem *outro = &S.it[cols[i]];
+    menor &= outro->minutos > S.it[melhor].minutos;
+    maiorAfinidade &= outro->afinidadePct > 0 && outro->afinidadePct < S.it[melhor].afinidadePct;
+    todasAfinidades &= outro->afinidadePct > 0;
   }
-  colW = fminf(560.0f, (w - (S.n - 1) * FCMP_GAP) / S.n);
-  total = S.n * colW + (S.n - 1) * FCMP_GAP;
-  x0 = x + (w - total) / 2;
-  cardH = FCMP_PAD + FCMP_POSTER_H + FCMP_PAD + S.nVis * FCMP_LINHA_H + (S.nVis ? 8 : 0);
-  for (c = 0; c < S.n; c++)
-    fcmp_coluna(c, (GfxRect){x0 + c * (colW + FCMP_GAP), FCMP_TOPO_COL, colW, cardH}, a);
-  if (farolcompara_botao_visivel() || S.consultando) {
-    const char *rot = i18n(FT_CMP_VER_QUALIDADE);
-    float bw = (float)txt_largura(T21_CHIP, rot) + 2 * 40;
-    GfxRect b = {x0, FCMP_TOPO_COL + cardH + 32, fmaxf(bw, 280), T21_CTRL_H};
-    botao_pilula(b, rot, NULL, S.animBotao, 0, 0, a * (S.consultando ? .6f : 1.0f));
+  if (menor && maiorAfinidade)
+    snprintf(titulo, sizeof titulo, i18n("%s tem mais afinidade e é o mais curto"), S.it[melhor].titulo);
+  else snprintf(titulo, sizeof titulo, "%s", S.veredito[0] ? S.veredito : i18n(FT_CMP_TITULO));
+  snprintf(sub, sizeof sub, i18n("%d títulos comparados"), n);
+  colecao_titulos(x, y, w, titulo, sub, a);
+  float gap = 57, cw = (w - (n - 1) * gap) / n;
+  for (int i = 0; i < n; i++) {
+    float cx = x + i * (cw + gap);
+    if (i) colecao_fio(cx - gap / 2, y + 114, 1, 520, a);
+    fcmp_coluna(cols[i], (GfxRect){cx, y + 114, cw, 557}, a);
+  }
+  float by = palco.y + palco.h - 99;
+  colecao_fio(x, by - 24, w, 1, a);
+  int ids[] = {FCMP_FOCO_DOIS, FCMP_FOCO_VOLTAR, FCMP_FOCO_QUALIDADE};
+  int vis[] = {n == 3, 1, farolcompara_botao_visivel() || S.consultando};
+  const char *rots[] = {i18n("Comparar os 2"), i18n(FT_ACAO_VOLTAR), i18n(FT_CMP_VER_QUALIDADE)};
+  const char *ics[] = {"aj_panel-left", "aj_arrow-left", NULL};
+  float bx = x;
+  for (int i = 0; i < 3; i++) if (vis[i]) {
+    GfxRect b = {bx, by, fminf(w / 4, colecao_botao_largura(rots[i], ics[i])), MODAL21_BOTAO_H};
+    colecao_botao(b, rots[i], ics[i], S.focoBotao == ids[i], i != 1, a);
     if (S.aberto && a > .5f)
-      ponteiro_alvo(b.x, b.y, b.w, b.h, fcmp_focar_botao, fcmp_ativar_botao, 0, 0);
+      ponteiro_alvo(b.x, b.y, b.w, b.h, fcmp_focar_botao, fcmp_ativar_botao, ids[i], 0);
+    bx += b.w + NV_SP_BUTTONS;
   }
-  TXT_FIM();
+  if (todasAfinidades)
+    colecao_direita(TXT_PAPEL_CAPTION, i18n("Afinidade calculada neste perfil"),
+                    x + w, by + 18, x + w - bx, NV_C_GLASS_FG_45, a);
+  gfx_escala_sair(anterior);
+}
+
+void farolcompara_desenhar(Uint32 agora) {
+  (void)agora;
+  if (!S.sobreAchados) fcmp_desenhar(1);
+}
+
+int farolcompara_desenhar_achados(float a) {
+  if (!S.sobreAchados || !S.aberto) return 0;
+  fcmp_desenhar(a);
+  return 1;
 }
 
 // ------------------------------------------------------------ casca e inspecao
@@ -930,9 +1033,16 @@ int farolcompara_pediu_tocar(int *catIndice, char *ref, size_t cap) {
   return fcmp_pedido(FCMP_PED_TOCAR, catIndice, ref, cap);
 }
 
-int farolcompara_n_colunas(void) { return S.aberto ? S.n : 0; }
+int farolcompara_pronto_nesta_tv(const char *ref) {
+  int pos = fcmp_mem_achar(ref);
+  if (pos < 0) return 0;
+  for (int i = 0; i < fcMem[pos].n; i++) if (fcMem[pos].f[i].toca == 1) return 1;
+  return 0;
+}
+
+int farolcompara_n_colunas(void) { return S.aberto ? S.n - (S.omitida >= 0) : 0; }
 int farolcompara_foco(void) { return S.foco; }
-int farolcompara_foco_botao(void) { return S.focoBotao; }
+int farolcompara_foco_botao(void) { return S.focoBotao == FCMP_FOCO_QUALIDADE; }
 int farolcompara_escolha(void) { return S.escolha; }
 int farolcompara_veredito(char *dst, size_t cap) {
   if (dst && cap) fcmp_copia(dst, cap, S.veredito);

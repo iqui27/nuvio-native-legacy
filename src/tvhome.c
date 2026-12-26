@@ -6,12 +6,20 @@
 
 int tvhome_select(const ProgRegistro *records, int count, const CatItem *cards, int cardCount,
                   int profile, int minimum, int completed, TvHomeItem *out, int capacity) {
-  int n = 0;
+  int n = 0, comId = cardCount < TVHOME_MAX ? cardCount : TVHOME_MAX;
+  char ids[TVHOME_MAX][sizeof records->contentId];
   if (!out || capacity <= 0 || profile != perfis_ativo()) return 0;
+  /* One id per card, not one per card and record. */
+  for (int j = 0; j < comId; j++) prog_content_id(ids[j], sizeof ids[j], cards[j].imdb, NULL, NULL);
   for (int i = 0; i < count; i++) {
     const ProgRegistro *r = &records[i];
     int newer = 0;
+    const CatItem *c = NULL;
     if (r->perfil != profile || !r->tocou || !isfinite(r->durSeg) || !isfinite(r->posSeg) || r->durSeg < 60) continue;
+    /* Few records have a card: look for it before the searches over all records. */
+    for (int j = 0; j < comId; j++)
+      if (!strcmp(ids[j], r->contentId) && !strcmp(cards[j].tipo, r->tipo)) { c = &cards[j]; break; }
+    if (!c || c->rewatch || !c->titulo[0]) continue;
     /* A finished newer episode must suppress an older unfinished episode. */
     for (int j = 0; j < count; j++)
       if (j != i && records[j].perfil == profile && !strcmp(records[j].contentId, r->contentId) &&
@@ -19,13 +27,6 @@ int tvhome_select(const ProgRegistro *records, int count, const CatItem *cards, 
            (records[j].lastWatchedMs == r->lastWatchedMs && strcmp(records[j].chave, r->chave) < 0))) newer = 1;
     if (newer || prog_removido_vence(r->contentId, r->lastWatchedMs) ||
         prog_oculto_vence(r->contentId, r->lastWatchedMs)) continue;
-    const CatItem *c = NULL;
-    for (int j = 0; j < cardCount; j++) {
-      char id[sizeof r->contentId];
-      prog_content_id(id, sizeof id, cards[j].imdb, NULL, NULL);
-      if (!strcmp(id, r->contentId) && !strcmp(cards[j].tipo, r->tipo)) { c = &cards[j]; break; }
-    }
-    if (!c || c->rewatch || !c->titulo[0]) continue;
     int next = r->posSeg * 100.0 >= r->durSeg * completed;
     if (next) {
       /* Home already resolved the next episode, including season boundaries. */

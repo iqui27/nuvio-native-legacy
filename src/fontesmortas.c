@@ -147,6 +147,13 @@ unsigned fontesmortas_versao(void) {
   return v;
 }
 long fontesmortas_idade(const Stream *s) {
+  // Tabela vazia (o caso comum): nem calcula o hash da URL, que a folha de
+  // Fontes pedia varias vezes por linha e por quadro.
+  pthread_mutex_lock(&trava);
+  garantirSemTrava();
+  int vazia = !n;
+  pthread_mutex_unlock(&trava);
+  if (vazia) return -1;
   uint64_t chave = identidade(s);
   long idade = -1;
   time_t agora = time(NULL);

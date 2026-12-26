@@ -30,6 +30,11 @@ void fontefam_liberar(FonteFamilias *s);
 // de uma colecao). Devolve quantos nomes leu; 0 = nao deu para ler.
 int fontefam_nomes(const unsigned char *d, size_t n, void (*cb)(const char *nome, void *u), void *u);
 
+// The same, but only the faces whose 'cmap' maps the letter `cp` (formats 4
+// and 12): a font that is loaded but has no Arabic is as good as missing.
+int fontefam_nomes_com(const unsigned char *d, size_t n, unsigned long cp,
+                       void (*cb)(const char *nome, void *u), void *u);
+
 // 1 = a fonte casa com alguma familia de `s`, ou os nomes dela nao se leem.
 int fontefam_quer(const FonteFamilias *s, const unsigned char *d, size_t n);
 

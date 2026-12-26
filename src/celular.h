@@ -52,6 +52,8 @@
 enum { CEL_PARADO = 0, CEL_ESPERANDO, CEL_RECEBIDO, CEL_EXPIROU, CEL_FALHOU };
 
 int  celular_disponivel(void);
+// Quantos segundos o endereco aberto ainda vale (0 = nenhum).
+int  celular_restante_s(void);
 // Sobe o servidor com um token novo. `titulo` (ja traduzido ou nao: passa por
 // i18n aqui) vai para o cabecalho da pagina. 1 = no ar; 0 = sem rede/sem IP.
 // Thread do app (usa i18n).
@@ -80,6 +82,15 @@ int  celular_abrir_sessao(const char *titulo, const char *html);
  * https:; Referrer-Policy stays same-origin, so the image host never sees the
  * token). Every other opening keeps default-src 'none'. */
 void celular_sessao_opcoes(int validade_s, int imagens);
+// Sala: a pagina usa este atributo no <html> e envia ?r=N no POST e no
+// GET /s. A primeira rodada e 0. Rodadas antigas recebem HTTP 410.
+#define CEL_SESSAO_RODADA "data-rodada=\"0000000000\""
+// Thread do app. Troca pagina e estado juntos, descartando o pedido pendente.
+// Preserva URL e validade. 0 se inativa ou se algum texto faltar/nao couber.
+int celular_sessao_renovar(const char *pagina, const char *estado);
+// 1 se a sessao continua ativa no mesmo IPv4 anunciado no QR.
+int celular_sessao_rede(void);
+int celular_sessao_ip_mudou(void);
 void celular_status(const char *s);
 void celular_fechar(void);
 int  celular_estado(void);

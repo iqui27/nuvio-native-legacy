@@ -32,6 +32,9 @@ void notasui_modo_icone(int ligado);
 float notasui_desenhar_linha_vao(const NotasPlano *p, float x, float yc, float vao, float a);
 // Largura do plano com esse vao.
 float notasui_plano_largura(const NotasPlano *p, float vao);
+// Os LADRILHOS D39 do painel de pausa (F11/Nota · ladrilho): marca num
+// ladrilho de 34 e o valor ao lado. `desenha` 0 so mede; devolve a largura.
+float notasui_ladrilhos(const NotasPlano *p, float x, float yc, float vao, int desenha, float a);
 
 // --- secao "Notas" -------------------------------------------------------------
 typedef struct {

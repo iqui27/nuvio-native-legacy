@@ -48,6 +48,14 @@ void farol_home_fileiras(CatItem *lote, int *n, int cap,
 const char *farol_motivo(const char *chaveFil, int coluna,
                          const char *imdb);
 
+// POR QUE ESTES (verso do card do Sense): os motivos da fileira, contados. Mesmo motivo
+// com o mesmo texto soma; o que vem de fonte (salvos, amigos, hora) soma por fonte.
+typedef struct { char rotulo[200]; const char *icone; int n; } FarolMotivoConta;
+int farol_motivos(const char *chaveFil, FarolMotivoConta *out, int max);
+// "Trocar títulos": estes saem do sorteio desta sessao e a fileira se remonta ja, com a
+// Home a vista (foi a pessoa que pediu). 1 = pedido feito.
+int farol_trocar_titulos(const char *chaveFil);
+
 // A geracao da cena adotada: sobe a cada adocao e a cada invalidacao. A
 // Home cacheia o motivo por ela e nao toma trava por quadro.
 unsigned farol_cena_geracao(void);
@@ -135,6 +143,15 @@ int  farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
                                          const FarolUsrItem *itens, int n,
                                          char *chaveOut, size_t chaveCap,
                                          int *jaExistiaOut);
+int  farol_fileira_usuario_gravar_tag(const char *titulo, const char *mixTag,
+                                      const FarolUsrItem *itens, int n,
+                                      char *chaveOut, size_t chaveCap);
+int  farol_fileira_usuario_tag_confere_imdb(const char *mixTag,
+                                            const char ids[][64], int n);
+int  farol_fileira_usuario_remover_tag(const char *mixTag);
+typedef int (*FarolSorteio)(const char *tag, FarolUsrItem *itens, int n);
+int farol_fileira_auto(const char *chave, int alternarDia);
+int farol_fileira_renovar(const char *chave, int dia, FarolSorteio sortear);
 int  farol_fileira_usuario_remover(const char *chave);
 int  farol_fileira_usuario_n(void);
 void farol_fileiras_usuario_esquecer(void);

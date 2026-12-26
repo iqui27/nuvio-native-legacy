@@ -115,6 +115,25 @@ int contalib_ler_biblioteca(const char *json);
 // Idem para `sync_pull_watched_items`, com a mesma recusa de lista vazia.
 int contalib_ler_vistos(const char *json);
 
+// AS MESMAS LEITURAS EM DOIS TEMPOS. `preparar` so interpreta o corpo e roda em
+// qualquer fio (o do sync, que acabou de baixa-lo); `adotar` roda no fio
+// principal, decide com o estado daquele instante e consome o preparado. Ler
+// e preparar + adotar. preparar devolve NULL so sem memoria; adotar(NULL) e -1,
+// a mesma recusa de antes. `json` e o corpo que gerou o preparado.
+typedef struct ContaBibPronta ContaBibPronta;
+typedef struct ContaVistosPronta ContaVistosPronta;
+ContaBibPronta *contalib_preparar_biblioteca(const char *json);
+int contalib_adotar_biblioteca(ContaBibPronta *b, const char *json);
+void contalib_soltar_biblioteca(ContaBibPronta *b);
+ContaVistosPronta *contalib_preparar_vistos(const char *json);
+int contalib_adotar_vistos(ContaVistosPronta *v);
+void contalib_soltar_vistos(ContaVistosPronta *v);
+
+// Quantos itens guardados continuam presentes no snapshot cru da biblioteca.
+// So contagem para o registro de sync; nao altera estado nem aceita/responde
+// nada sobre a lista.
+int contalib_mantidos_contar(const char *json);
+int contalib_mantidos_prontos(const ContaBibPronta *b, const char *json);
 int contalib_n(void);
 const ContaLibItem *contalib_item(int i);   // NULL fora da faixa
 int contalib_n_vistos(void);

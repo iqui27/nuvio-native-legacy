@@ -1,17 +1,4 @@
-// FAROL — telas 4, 5 e 6 + estados §3.3 do envio do registro (issue 22).
-//
-// Modulo de UI do fluxo de envio ligado a farolenvio.h:
-//   - Tela 4 ("Vai junto / Nunca vai"): espelho de farolvai.h + toggle opt-in
-//     "Incluir o registro de texto" (sempre nasce 0 e volta para 0 ao reabrir)
-//     + Mandar / Agora nao.
-//   - Enviando: FT_ENVIANDO em fio proprio, cancelavel com Voltar.
-//   - Tela 5 ("Enviado"): codigo NV-XXXX-XX em corpo grande + QR a direita
-//     apontando para <BASE_URL>/v1/farol/r/<codigo> + Pronto.
-//   - Tela 6 ("Ja corrigido"): quando GET /v1/farol/conhecido devolve
-//     corrigido, nada e enviado; exibe versao corrigida + Atualizar agora / Fechar.
-//   - Estados §3.3: Sem internet/Pendente (farol-pendente.json 24 h),
-//     Servidor recusou (Tentar de novo / Fechar), Limite 429 (ultimo codigo
-//     valido), Sem conta (abre Contas via RESOLVER_PEDIU_CONTAS).
+// FAROL: prévia com anexo opcional, envio e estados do relatório (F09 R01–R08).
 #ifndef NV_FAROLENVIOUI_H
 #define NV_FAROLENVIOUI_H
 
@@ -32,7 +19,8 @@ typedef enum {
   FEUI_PENDENTE,
   FEUI_FALHOU_RECUSOU,
   FEUI_FALHOU_429,
-  FEUI_FALHOU_SEM_CONTA
+  FEUI_FALHOU_SEM_CONTA,
+  FEUI_LISTA_ENVIADOS
 } FarolEnvioUiTela;
 
 enum {
@@ -44,7 +32,10 @@ enum {
   FEUI_B_ATUALIZAR,
   FEUI_B_FECHAR,
   FEUI_B_TENTAR,
-  FEUI_B_CONTAS
+  FEUI_B_CONTAS,
+  FEUI_B_CANCELAR,
+  FEUI_B_LISTA,
+  FEUI_B_ENVIADO_0 /* Primeiro ID de linha. Os próximos seguem o índice do registro. */
 };
 
 int  farolenvioui_presente(void);
@@ -52,6 +43,7 @@ int  farolenvioui_ativo(void);
 void farolenvioui_abrir(int sintoma, int voltaFase, int doFarol,
                         const FarolVeredito *vered, const FarolFatos *ff,
                         const int *estados, const char *ultCodigo);
+void farolenvioui_abrir_lista(int voltaFase);
 void farolenvioui_fechar(void);
 void farolenvioui_esquecer(void);
 void farolenvioui_evento(const SDL_Event *e);
@@ -70,6 +62,8 @@ const char      *farolenvioui_qr_url(void);
 int              farolenvioui_qr_ativo(void);
 const char      *farolenvioui_codigo_exibir(void);
 void             farolenvioui_definir_url(const char *baseUrl);
+/* Gera QR apenas quando o teste fornece explicitamente a base codificada. */
+void             farolenvioui_definir_url_qr(const char *baseUrl);
 
 #ifdef __cplusplus
 }

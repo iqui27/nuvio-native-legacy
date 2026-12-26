@@ -79,7 +79,9 @@ int main(void) {
     detail_desenhar(before);
     cat_quadro();
     assert(addons_estado() == ADD_BUSCANDO);
-    assert(SDL_GetTicks() - before < 100);
+    // The first frame opens the fonts the app warms while idle; a blocked add-on
+    // would hold it for seconds.
+    assert(SDL_GetTicks() - before < (frame ? 100u : 400u));
     SDL_Delay(5);
   }
   assert(atomic_load(&movieParsed));

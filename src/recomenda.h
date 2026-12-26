@@ -172,6 +172,7 @@ void recomenda_envio_limpar(void);
 
 // Copia ate `max` contatos. Devolve quantos copiou.
 int  recomenda_contatos(RecContato *saida, int max);
+int  recomenda_e_contato(const char *id);   // id inteiro nos contatos atuais
 
 // --- APARECER PARA OUTRAS PESSOAS -------------------------------------------
 //
@@ -456,6 +457,8 @@ int  recomenda_achado(int i, RecPessoa *saida);
 // para o titulo da lista.
 int  recomenda_achados_origem(void);
 int  recomenda_cartao(RecPessoa *saida);         // o ultimo perfil aberto
+// Só se o servidor confirmou a amizade e o id consta nos contatos atuais.
+int  recomenda_cartao_amigo(const char *pub, char *id, size_t tam);
 // Titulos "vistos recentemente" do cartao aberto (so vem se a pessoa ligou).
 int  recomenda_cartao_n_recentes(void);
 int  recomenda_cartao_recente(int i, char *titulo, size_t tam);
@@ -463,6 +466,8 @@ int  recomenda_n_pedidos(void);                  // pedidos RECEBIDOS pendentes
 int  recomenda_pedido(int i, RecPessoa *saida);
 int  recomenda_n_bloqueados(void);
 int  recomenda_bloqueado(int i, char *pub, size_t tp, char *nome, size_t tn);
+// Mesmo snapshot, com o instante em segundos Unix. Zero em servidor antigo.
+int  recomenda_bloqueado_data(int i, char *pub, size_t tp, char *nome, size_t tn, long long *criado);
 
 // --- ATIVIDADE ---------------------------------------------------------------
 //

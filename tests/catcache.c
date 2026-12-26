@@ -17,6 +17,7 @@
 // depende de SDL, de rede nem da descoberta, e linkar o app inteiro aqui
 // tornaria o teste lento e fragil (mesma razao de tests/catordem.sh).
 #include <assert.h>
+int ajustes_cw_concluido(void) { return 80; }
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

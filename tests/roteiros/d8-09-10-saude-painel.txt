@@ -1,0 +1,19 @@
+espera 8000
+tecla OK
+espera 13000
+tecla CIMA
+espera 800
+tecla OK
+espera 1600
+texto como está minha TV?
+espera 400
+tecla OK
+espera 5000
+foto d809-resposta
+tecla DIR
+espera 400
+foto d809-dir
+tecla BAIXO
+espera 400
+foto d809-baixo
+sair

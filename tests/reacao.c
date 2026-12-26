@@ -7,6 +7,7 @@
 // fila e compilada com ATIV_SEM_FIO — os eventos ficam na fila para o teste
 // ler, e nenhum POST sai.
 #include "reacao.h"
+#include "posplay.h"
 #include "atividade.h"
 #include "recomenda.h"
 #include "dados.h"
@@ -401,6 +402,47 @@ static void fila(void) {
   CHECA(atividade_fila_n() == 0, "desligar apaga tambem o arquivo");
 }
 
+static void p5c(void) {
+  CatItem s = item("tt11280740", "series", "Severance");
+  SDL_Event e;
+  Uint32 agora = 50000;
+  reacao_fechar();
+  CHECA(reacao_p5c_altura_corpo() == 403.0f, "P5c corpo mede 403 px para a folha de 467 px");
+  // F11-28 (P5c): Folha 640 px nascendo da Ilha com foco inicial em Gostei (0) e dim 55% em P5b.
+  CHECA(reacao_p5c_abrir(&s, 1, 1, 4) == 1, "P5c abre no contexto player");
+  CHECA(reacao_p5c_ativa() == 1 && posplay_pausado_por_avaliacao() == 1, "P5c ativa pausa/escurece P5b");
+  CHECA(reacao_teste_foco() == 0, "P5c foco inicial em Gostei");
+  // Play/Pause passa ao player
+  e = tecla(SDLK_SPACE); CHECA(reacao_evento(&e, 0) == 0, "P5c nao consome Play/Pause");
+  // Navegacao vertical 0..4: Gostei -> Mais ou menos -> Nao gostei -> Avaliar com estrelas -> Agora nao
+  e = tecla(SDLK_DOWN); CHECA(reacao_evento(&e, 0) == 1 && reacao_teste_foco() == 1, "P5c baixo -> Mais ou menos");
+  e = tecla(SDLK_DOWN); CHECA(reacao_evento(&e, 0) == 1 && reacao_teste_foco() == 2, "P5c baixo -> Nao gostei");
+  e = tecla(SDLK_DOWN); CHECA(reacao_evento(&e, 0) == 1 && reacao_teste_foco() == 3, "P5c baixo -> Estrelas");
+  e = tecla(SDLK_DOWN); CHECA(reacao_evento(&e, 0) == 1 && reacao_teste_foco() == 4, "P5c baixo -> Agora nao");
+  e = tecla(SDLK_RETURN); CHECA(reacao_evento(&e, 0) == 1, "P5c Agora nao fecha");
+  CHECA(!reacao_p5c_ativa() && !posplay_pausado_por_avaliacao(), "P5c fechada libera P5b");
+
+  // Votar em Gostei -> entra em Salvo + Desfazer por 4 s; OK desfaz e fecha.
+  reacao_player_atualizar(0.016f, agora, &s, 1, 2000, 2400, 0, 1, 0);
+  CHECA(reacao_p5c_abrir(&s, 1, 1, 4) == 1, "P5c reabre");
+  e = tecla(SDLK_RETURN); CHECA(reacao_evento(&e, 0) == 1, "P5c OK em Gostei salva");
+  CHECA(reacao_p5c_salvo_ativo() == 1 && reacao_nota("tt11280740:1:4") == 8, "P5c entra em Salvo+Desfazer com nota 8");
+  reacao_player_atualizar(0.016f, agora + 2000, &s, 1, 2002, 2400, 0, 1, 0);
+  CHECA(reacao_p5c_salvo_ativo() == 1, "P5c Salvo permanece ativo antes dos 4 s");
+  e = tecla(SDLK_RETURN); CHECA(reacao_evento(&e, 0) == 1, "P5c OK em Desfazer");
+  CHECA(!reacao_p5c_ativa() && !posplay_pausado_por_avaliacao(), "P5c Desfazer fecha e libera P5b");
+  CHECA(reacao_nota("tt11280740:1:4") == 0, "P5c Desfazer removeu nota salva");
+
+  // Expira automaticamente apos 4 s.
+  reacao_player_atualizar(0.016f, agora + 3000, &s, 1, 2003, 2400, 0, 1, 0);
+  CHECA(reacao_p5c_abrir(&s, 1, 1, 4) == 1, "P5c abre p/ timeout 4s");
+  e = tecla(SDLK_RETURN); reacao_evento(&e, 0);
+  CHECA(reacao_p5c_salvo_ativo() == 1, "P5c Salvo ativo");
+  reacao_player_atualizar(0.016f, agora + 3000 + REACAO_P5C_SALVO_MS + 50, &s, 1, 2007, 2400, 0, 1, 0);
+  CHECA(!reacao_p5c_ativa() && !posplay_pausado_por_avaliacao(), "P5c Salvo fecha apos 4 s e libera P5b");
+  reacao_fechar();
+}
+
 int main(void) {
   const char *dir = getenv("NUVIO_DADOS");
   if (!dir || !*dir) { puts("reacao: NUVIO_DADOS ausente; recusando rodar"); return 1; }
@@ -409,6 +451,7 @@ int main(void) {
   regra();
   cartao();
   nota();
+  p5c();
   fila();
   if (falhas) { printf("reacao: %d falha(s)\n", falhas); return 1; }
   printf("reacao: tudo ok (%s)\n", recomenda_ativo() ? "com servico" : "sem servico");

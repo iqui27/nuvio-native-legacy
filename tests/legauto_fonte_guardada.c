@@ -57,6 +57,21 @@ void audioext_alvo(const char *a) { (void)a; assert(0); }
 void audioext_retomar(const char *u, const char *c, const char *n, const char *i, int f, int o, int v) {
   (void)u; (void)c; (void)n; (void)i; (void)f; (void)o; (void)v; assert(0);
 }
+// Dependencias de app.c fora do escopo do retomar: folha manual desligada,
+// link guardado permitido, fonte viva e fora de servidores, sem filtro.
+int ajustes_fonte_manual(void) { return 0; }
+int ajustes_fonte_prioridade(void) { return 0; }
+int ajustes_link_reusar(void) { return 0; }
+void audioesc_fonte_binge(const char *b) { (void)b; }
+void fontefalha_sessao_liberar(FonteFalhaSessao *s) { (void)s; }
+long fontesmortas_idade(const Stream *s) { (void)s; return -1; }
+void fontevolta_esquecer_alvo(const char *a, const char *c, int p, const char *pq) { (void)a; (void)c; (void)p; (void)pq; }
+int fontevolta_toca_guardada(int m, int canal, int aberto) { (void)m; (void)canal; (void)aberto; return 1; }
+void player_erro_fonte(void) { assert(0); }
+int servidores_eh_fonte(const Stream *s) { (void)s; return 0; }
+int servidores_tem(const char *id, const char *tipo) { (void)id; (void)tipo; return 0; }
+int stream_filtro_permite(const Stream *s) { (void)s; return 1; }
+void tbabrir_procurar_cedo(const Stream *s, const char *pq) { (void)s; (void)pq; }
 
 int main(void) {
   snprintf(titulo.imdb, sizeof titulo.imdb, "tt205");

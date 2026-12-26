@@ -89,4 +89,6 @@ void faixas_idioma_principal_atualizar(void);
 #ifdef NV_PLAYER_DEBUG
 void faixas_teste_lista(int qual);   // capturas: 2 = faixas de audio, 3 = sincronia fina
 #endif
+// Short label of the active audio track for the Subtitles sheet ("Mais -> Audio >").
+const char *faixas_audio_resumo(void);
 #endif

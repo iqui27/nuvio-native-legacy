@@ -16,7 +16,7 @@ if ! command -v pkg-config >/dev/null 2>&1 || ! pkg-config --exists libass; then
   echo "assmotor_pausa: libass ausente (teste ignorado)"; exit 0
 fi
 cc -DNV_ASS_LIBASS -DNV_ASS_NOVO -include tests/ass_pisca_gl.h -Isrc -Itests \
-  tests/assmotor_pausa.c src/assperf.c src/assfios.c tests/ass_render_stub.c \
+  tests/assmotor_pausa.c src/assperf.c src/assfios.c tests/ass_render_stub.c src/fontefamilias.c \
   -o ${TMPDIR:-/tmp}/nuvio-assmotor-pausa-test \
   $(pkg-config --cflags --libs libass) -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -L/opt/homebrew/lib -lSDL2 -lGLESv2 -framework OpenGL -lpthread -lm \

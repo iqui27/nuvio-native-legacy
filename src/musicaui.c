@@ -1,5 +1,6 @@
 #include "musicaui.h"
 #include "anim.h"
+#include "focovivo.h"
 #include "video.h"
 #include "player.h"
 #include "trailer.h"
@@ -11,6 +12,9 @@
 #include "idioma.h"
 #include "ajustes.h"
 #include "teclavoltar.h"
+#include "nv_tokens.h"
+#include "extras.h"
+#include "detail_troca.inc"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,10 +29,17 @@ static struct {
   unsigned previaPedido;
   int atualizada, retentou, indisponivel[MUS_FAIXAS_MAX];
   GLuint qr;
-  float focoLinha[MUS_POR_PAGINA];
+  int rolo;             // primeira faixa a vista
+  float rolY, rolYV;    // onde a lista esta (em faixas): corre, nao troca de pagina
+  // Cinema B: pausa da previa embutida, QR no lugar da capa, foco do modal.
+  int pausado, qrMostra, cbAcao;
+  Uint32 pausadoEm;
+  float qrT;
 } ui;
 
 static void parar(void);
+static int roloAlvo(int r);
+static int estiloCb;   // Cinema B: modal CB-12/13 (quem abre liga depois de musicaui_abrir)
 static GfxRect origem;
 static float abertura, aberturaVel;
 static Uint32 aberturaTick;
@@ -60,7 +71,7 @@ static int suporta(void) {
 static int ocupado(void) { return player_aberto() || player_retido() || player_mini_ativo(); }
 static void parar(void) {
   if (ui.p.ativa && !ui.pendente && !ocupado()) { video_parar(); video_volume(ui.som ? 100 : 0); }
-  mus_previa_parar(&ui.p); ui.pendente = 0; ui.previaPedido = 0;
+  mus_previa_parar(&ui.p); ui.pendente = 0; ui.previaPedido = 0; ui.pausado = 0;
   if (ui.foco == 4) ui.foco = ui.suporta ? 1 : 3;
 }
 void musicaui_fechar(void) {
@@ -69,7 +80,16 @@ void musicaui_fechar(void) {
 }
 int musicaui_aberta(void) { return ui.aberta; }
 void musicaui_abrir(const MusAlbum *a, const char *imdb, const char *titulo, int ano, int temp) {
-  musicaui_fechar(); memset(&ui, 0, sizeof ui);
+  // CB-12: a previa que toca na secao Musica continua no modal, na mesma faixa.
+  int segue = ui.embutida && ui.p.ativa && ui.temp == temp && !strcmp(ui.imdb, imdb);
+  if (segue) {
+    static __typeof__(ui) antes;
+    antes = ui;
+    memset(&ui, 0, sizeof ui);
+    ui.p = antes.p; ui.pendente = antes.pendente; ui.previaPedido = antes.previaPedido;
+    ui.pausado = antes.pausado; ui.pausadoEm = antes.pausadoEm; ui.volumePronto = antes.volumePronto;
+    abertura = aberturaVel = 0; estiloCb = 0;
+  } else { musicaui_fechar(); memset(&ui, 0, sizeof ui); estiloCb = 0; }
   ui.a = *a; ui.aberta = 1; ui.ano = ano; ui.temp = temp;
   trailer_bloquear_musica(1);
   snprintf(ui.imdb, sizeof ui.imdb, "%s", imdb);
@@ -79,6 +99,7 @@ void musicaui_abrir(const MusAlbum *a, const char *imdb, const char *titulo, int
   for (int i = 0; i < a->n; i++) tem |= a->faixa[i].previa[0] != 0;
   ui.suporta &= tem; ui.foco = ui.suporta ? 1 : 3;
   ui.entrada = ui.mudou = SDL_GetTicks(); aberturaTick=ui.entrada;
+  ui.rolY = (float)(ui.rolo = roloAlvo(0));
   ui.som = trailer_aberto() ? trailer_com_som() : 1;
   // Retained main playback owns the backend; closing a trailer is safe only otherwise.
   if (!ocupado()) trailer_fechar();
@@ -90,10 +111,15 @@ void musicaui_abrir(const MusAlbum *a, const char *imdb, const char *titulo, int
 }
 static void tocar(int faixa, int shuffle) {
   if (!ui.suporta) return;
-  if (ocupado() || (!trailer_aberto() && video_ativo())) { ui.erro = 1; ui.toast = SDL_GetTicks(); return; }
+  if (faixa < -1 || faixa >= ui.a.n || (faixa >= 0 && !ui.a.faixa[faixa].previa[0])) return;
+  // A previa em curso ja e nossa: parar o backend aqui libera a troca de
+  // faixa; ui.pendente espera a parada assincrona antes de abrir a proxima URL.
+  int propria = ui.p.ativa;
+  if (propria) { video_parar(); video_volume(ui.som ? 100 : 0); }
+  else if (ocupado() || (!trailer_aberto() && video_ativo())) { ui.erro = 1; ui.toast = SDL_GetTicks(); return; }
   if (trailer_aberto()) { ui.som = trailer_com_som(); trailer_fechar(); }
   int k = mus_previa_iniciar(&ui.p, &ui.a, faixa, shuffle, SDL_GetTicks(), SDL_GetTicks(), 0);
-  if (k >= 0) { ui.atualizada = ui.retentou = 0; ui.indisponivel[k] = 0; ui.pendente = 1; ui.mudou = SDL_GetTicks(); ui.foco = 5 + k; }
+  if (k >= 0) { ui.atualizada = ui.retentou = 0; ui.indisponivel[k] = 0; ui.pendente = 1; ui.pausado = 0; ui.mudou = SDL_GetTicks(); ui.foco = 5 + k; }
 }
 int musicaui_previa_faixa(const MusAlbum *a, const char *imdb, int temp, int faixa) {
   if (faixa<0 || faixa>=a->n || !a->faixa[faixa].previa[0]) return 0;
@@ -118,8 +144,166 @@ int musicaui_previa_em_curso(const char *imdb, int temp, int faixa) {
          !strcmp(ui.imdb,imdb) && video_tocando();
 }
 
+// ---- Cinema B (CB-11 a CB-13) ----------------------------------------------
+// Na secao Musica a previa embutida segue pelo album a partir de `faixa`
+// (A seguir), e Pausar segura a faixa em vez de parar.
+void musicaui_estilo_cb(int sim) {
+  estiloCb = sim;
+  if (sim && ui.qrUrl[0]) {   // CB-13: a placa do QR em $glass-fg
+    Qr q;
+    if (qr_gerar(&q, ui.qrUrl)) qr_textura_q_cor(&ui.qr, &q, 0, NV_C_GLASS_FG >> 8);
+  }
+}
+int musicaui_previa_album(const MusAlbum *a, const char *imdb, int temp, int faixa) {
+  int i;
+  if (faixa < 0 || faixa >= a->n || !suporta()) return 0;
+  musicaui_fechar(); memset(&ui, 0, sizeof ui);
+  ui.a = *a; ui.temp = temp; ui.suporta = 1; ui.som = 1;
+  snprintf(ui.imdb, sizeof ui.imdb, "%s", imdb);
+  tocar(-1, 0);
+  if (!ui.p.ativa) return 0;
+  for (i = 0; i < ui.p.n && ui.p.ordem[i] < faixa; i++) {}
+  if (i >= ui.p.n) { parar(); return 0; }
+  ui.p.pos = i; ui.p.faixa = ui.p.ordem[i];
+  ui.embutida = 1;
+  trailer_bloquear_musica(1);
+  return 1;
+}
+int musicaui_previa_atual(void) { return ui.embutida && ui.p.ativa ? ui.p.faixa : -1; }
+int musicaui_previa_pausada(void) { return ui.embutida && ui.p.ativa && ui.pausado; }
+double musicaui_previa_pos(void) { return ui.p.ativa && !ui.pendente ? video_pos() : 0.0; }
+void musicaui_previa_pausar(int sim) {
+  if (!ui.p.ativa || ui.pendente || sim == ui.pausado) return;
+  video_pausar(sim);
+  if (sim) ui.pausadoEm = SDL_GetTicks();
+  else ui.p.desde += SDL_GetTicks() - ui.pausadoEm;
+  ui.pausado = sim;
+}
+// Abre o modal ja com o QR do album no lugar da capa (Ouca no Apple Music
+// sem app da TV: CB-13).
+void musicaui_mostrar_qr(void) { if (ui.aberta) { ui.qrMostra = 1; ui.cbAcao = 3; ui.foco = 3; } }
+
+// Campo de cor da capa desfocada, ja composto sobre `base` (opaco): a camada
+// "capa do album desfocada" do Pencil (rect com blur) feita numa textura de
+// baixa resolucao — o filtro linear da o desfoque, e os cantos arredondados
+// de quem desenha nao vazam. `campo` e a area coberta (px); `brilho` o rect
+// da capa (px, no mesmo sistema), `sigma` a borda gaussiana, `alfa` a
+// opacidade da camada. `veuModal` aplica os dois veus do modal (CB-12).
+static float erfAprox(float x) {
+  float t = 1.0f / (1.0f + 0.3275911f * fabsf(x));
+  float y = 1.0f - (((((1.061405429f * t - 1.453152027f) * t) + 1.421413741f) * t - 0.284496736f) * t + 0.254829592f) * t * expf(-x * x);
+  return x < 0 ? -y : y;
+}
+static float bordaGauss(float p, float a, float b, float sigma) {
+  float k = 1.0f / (sigma * 1.41421356f);
+  return 0.5f * (erfAprox((p - a) * k) - erfAprox((p - b) * k));
+}
+GLuint musicaui_campo(int vaga, const char *capa, GfxRect campo, GfxRect brilho, float sigma, float alfa,
+                      unsigned base, int veuModal) {
+  enum { CW = 96, CH = 54 };
+  static char chave[2][600];
+  static GLuint tex[2];
+  char k[600];
+  unsigned char px[16 * 16 * 4];
+  static unsigned char out[CW * CH * 4];
+  int x, y, c;
+  if (vaga < 0 || vaga > 1 || !capa || !capa[0]) return 0;
+  snprintf(k, sizeof k, "%s|%.0f,%.0f,%.0f,%.0f|%.0f,%.0f,%.0f,%.0f|%d", capa, campo.x, campo.y, campo.w, campo.h,
+           brilho.x, brilho.y, brilho.w, brilho.h, veuModal);
+  if (tex[vaga] && !strcmp(k, chave[vaga])) return tex[vaga];
+  if (!tex_cores(capa, px)) return tex[vaga] && !strcmp(k, chave[vaga]) ? tex[vaga] : 0;
+  // O desfoque de 70 da prancha sobre a capa de 1200 da ~0,93 celula da grade:
+  // sem ele as celulas apareciam como manchas.
+  { static const float g[5] = { 0.043f, 0.241f, 0.432f, 0.241f, 0.043f };
+    float t[16 * 16 * 3];
+    int i, j, d;
+    for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) for (c = 0; c < 3; c++) {
+      float s = 0;
+      for (d = -2; d <= 2; d++) { int q = i + d < 0 ? 0 : i + d > 15 ? 15 : i + d; s += g[d + 2] * px[(j * 16 + q) * 4 + c]; }
+      t[(j * 16 + i) * 3 + c] = s;
+    }
+    for (j = 0; j < 16; j++) for (i = 0; i < 16; i++) for (c = 0; c < 3; c++) {
+      float s = 0;
+      for (d = -2; d <= 2; d++) { int q = j + d < 0 ? 0 : j + d > 15 ? 15 : j + d; s += g[d + 2] * t[(q * 16 + i) * 3 + c]; }
+      px[(j * 16 + i) * 4 + c] = (unsigned char)(s + 0.5f);
+    } }
+  for (y = 0; y < CH; y++) for (x = 0; x < CW; x++) {
+    float sx = campo.x + (x + 0.5f) * campo.w / CW, sy = campo.y + (y + 0.5f) * campo.h / CH;
+    float w = alfa * bordaGauss(sx, brilho.x, brilho.x + brilho.w, sigma) * bordaGauss(sy, brilho.y, brilho.y + brilho.h, sigma);
+    // A capa amostrada (bilinear nos 16 x 16) no ponto, presa a borda.
+    float u = (sx - brilho.x) / brilho.w * 16.0f - 0.5f, v = (sy - brilho.y) / brilho.h * 16.0f - 0.5f;
+    int u0, v0, u1, v1; float fu, fv;
+    if (u < 0) u = 0; if (u > 15) u = 15; if (v < 0) v = 0; if (v > 15) v = 15;
+    u0 = (int)u; v0 = (int)v; u1 = u0 < 15 ? u0 + 1 : 15; v1 = v0 < 15 ? v0 + 1 : 15; fu = u - u0; fv = v - v0;
+    for (c = 0; c < 3; c++) {
+      float a00 = px[(v0 * 16 + u0) * 4 + c], a01 = px[(v0 * 16 + u1) * 4 + c];
+      float a10 = px[(v1 * 16 + u0) * 4 + c], a11 = px[(v1 * 16 + u1) * 4 + c];
+      float cor = (a00 * (1 - fu) + a01 * fu) * (1 - fv) + (a10 * (1 - fu) + a11 * fu) * fv;
+      float b = (float)((base >> (24 - 8 * c)) & 0xFF);
+      float r = b + (cor - b) * w;
+      if (veuModal) {
+        // grad270: aberto em 0, glass-bg de 0,58 a 1; grad180: aberto ate 0,4, glass-bg de 0,96.
+        float hx = (x + 0.5f) / CW, hy = (y + 0.5f) / CH;
+        float a1 = hx >= 0.58f ? 1.0f : hx / 0.58f;
+        float a2 = hy <= 0.4f ? 0.0f : hy >= 0.96f ? 1.0f : (hy - 0.4f) / 0.56f;
+        r = r + (b - r) * a1; r = r + (b - r) * a2;
+      }
+      out[(y * CW + x) * 4 + c] = (unsigned char)(r < 0 ? 0 : r > 255 ? 255 : r);
+    }
+    out[(y * CW + x) * 4 + 3] = 255;
+  }
+  if (!tex[vaga]) glGenTextures(1, &tex[vaga]);
+  glBindTexture(GL_TEXTURE_2D, tex[vaga]);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, CW, CH, 0, GL_RGBA, GL_UNSIGNED_BYTE, out);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  gfx_tex_esquecer(tex[vaga]);
+  snprintf(chave[vaga], sizeof chave[vaga], "%s", k);
+  return tex[vaga];
+}
+
+// Teclas do modal Cinema B: acoes 1 Tocar previas, 2 Aleatorio, 3 Salvar no
+// Apple Music (troca a capa pelo QR); faixas 5.. ; Voltar tira o QR e, de
+// novo, fecha (o foco volta a Ver faixas: quem abriu sabe).
+static void tocarDesde(int k) {
+  if (k < 0 || k >= ui.a.n || !ui.a.faixa[k].previa[0]) return;
+  tocar(-1, 0);
+  if (ui.p.ativa) {
+    int i;
+    for (i = 0; i < ui.p.n && ui.p.ordem[i] != k; i++) {}
+    if (i < ui.p.n) { ui.p.pos = i; ui.p.faixa = k; ui.foco = 5 + k; }
+  }
+}
+static void eventoCb(const SDL_Event *e) {
+  SDL_Keycode k = e->key.keysym.sym;
+  int f = ui.foco;
+  if (nv_tecla_voltar(e)) { if (ui.qrMostra) ui.qrMostra = 0; else voltar(); return; }
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
+    if (e->key.repeat) return;
+    if (f == 3) { ui.qrMostra = !ui.qrMostra; return; }
+    // A previa veio pausada da secao Musica (CB-12): OK nela continua de onde
+    // parou, em vez de encerrar.
+    if (ui.p.ativa && ui.pausado && (f == 1 || f - 5 == ui.p.faixa)) { musicaui_previa_pausar(0); return; }
+    if (f == 1 || f == 2) { if (ui.p.ativa) parar(); else tocar(-1, f == 2); ui.foco = f; return; }
+    if (f >= 5) { if (ui.p.ativa && ui.p.faixa == f - 5) parar(); else tocarDesde(f - 5); ui.foco = f; }
+    return;
+  }
+  if (f >= 1 && f <= 3) {
+    if (k == SDLK_LEFT && f > (ui.suporta ? 1 : 3)) ui.foco--;
+    if (k == SDLK_RIGHT && f < 3) ui.foco++;
+    if (k == SDLK_DOWN && ui.a.n > 0) { ui.cbAcao = f; ui.foco = 5; }
+  } else if (f >= 5) {
+    if (k == SDLK_UP) ui.foco = f == 5 ? (ui.cbAcao >= 1 ? ui.cbAcao : (ui.suporta ? 1 : 3)) : f - 1;
+    if (k == SDLK_DOWN && f < ui.a.n + 4) ui.foco++;
+  } else ui.foco = ui.suporta ? 1 : 3;
+  if (f != ui.foco) ui.mudou = SDL_GetTicks();
+}
+
 void musicaui_evento(const SDL_Event *e) {
   if (!ui.aberta || e->type != SDL_KEYDOWN) return;
+  if (estiloCb) { eventoCb(e); return; }
   SDL_Keycode k = e->key.keysym.sym;
   if (nv_tecla_voltar(e)) {
     if (ui.p.ativa) parar(); else voltar(); return;
@@ -155,17 +339,29 @@ static int pagina(void) {
   return ui.foco >= 5 ? (ui.foco - 5) / MUS_POR_PAGINA :
          ui.p.ativa ? ui.p.faixa / MUS_POR_PAGINA : 0;
 }
+// A janela de sete segue o foco (ou a faixa que toca) uma faixa por vez.
+static int roloAlvo(int r) {
+  int f = ui.foco >= 5 ? ui.foco - 5 : ui.p.ativa ? ui.p.faixa : r, max = ui.a.n - MUS_POR_PAGINA;
+  if (f < r) r = f;
+  if (f > r + MUS_POR_PAGINA - 1) r = f - MUS_POR_PAGINA + 1;
+  return r > max ? (max > 0 ? max : 0) : r < 0 ? 0 : r;
+}
 void musicaui_atualizar(Uint32 agora) {
+  static Uint32 passoAnt;
+  float passo = passoAnt ? fminf((agora - passoAnt) * .001f, .1f) : 0;
+  passoAnt = agora;
   if (!ui.embutida) {
     if (!musicaui_visivel()) return;
     float dt=aberturaTick ? (agora-aberturaTick)*.001f : 0;
     aberturaTick=agora;
-    abertura=anim_mola2_reduzida(&aberturaVel,abertura,ui.aberta ? 1 : 0,dt,18,ajustes_animacoes_reduzidas());
+    if (ajustes_animacoes_reduzidas()) { if (dt > 0) abertura=cbRampa(abertura,ui.aberta ? 1 : 0,fminf(dt,.05f),1); aberturaVel=0; }
+    else abertura=anim_mola2(&aberturaVel,abertura,ui.aberta ? 1 : 0,dt,ui.aberta ? 18 : 24);
     if (!ui.aberta && abertura<.001f) { musicaui_fechar(); return; }
   }
   ui.agora = agora;
   if (ui.p.ativa) {
     if (ocupado() || trailer_aberto()) { parar(); return; }
+    if (ui.pausado) return;   // Cinema B: Pausar segura a faixa (e o relogio de 30 s)
     if (ui.pendente) {
       // Wait for asynchronous trailer release; never overlap native sessions.
       if (video_ativo()) {
@@ -209,7 +405,9 @@ void musicaui_atualizar(Uint32 agora) {
                                   video_falhou() ? MUS_PREV_ERRO : video_terminou() ? MUS_PREV_FIM : MUS_PREV_CONTINUA);
       if (next != old) {
         video_parar(); video_volume(ui.som ? 100 : 0);
-        if (next >= 0) { ui.atualizada = ui.retentou = 0; ui.pendente = 1; ui.foco = 5 + next; ui.mudou = agora; }
+        if (next >= 0) { ui.atualizada = ui.retentou = 0; ui.pendente = 1; ui.mudou = agora;
+          // Cinema B: a troca automatica so leva o foco que estava na faixa.
+          if (!estiloCb || ui.foco == 5 + old) ui.foco = 5 + next; }
         else if (ui.foco == 4) ui.foco = ui.suporta ? 1 : 3;
       }
     }
@@ -218,12 +416,38 @@ void musicaui_atualizar(Uint32 agora) {
     if (!ui.p.ativa) musicaui_fechar();
     return;
   }
-  for (int i = 0; i < MUS_POR_PAGINA; i++) {
-    float alvo = ui.foco == 5 + pagina() * MUS_POR_PAGINA + i ? 1 : 0;
-    float step = ajustes_animacoes_reduzidas() ? 1 : 1.0f / 10.8f;
-    float d = alvo - ui.focoLinha[i];
-    ui.focoLinha[i] += d > step ? step : d < -step ? -step : d;
+  ui.rolo = roloAlvo(ui.rolo);
+  if (ajustes_animacoes_reduzidas()) { ui.rolY = (float)ui.rolo; ui.rolYV = 0.0f; }
+  else ui.rolY = anim_mola2(&ui.rolYV, ui.rolY, (float)ui.rolo, passo, NV_MOLA2_SCROLL);
+}
+static const char focoUi;   // dono dos focos vivos do modal: item 1..3 botoes, 5+ faixas
+static float focoDe(int item) { return foco_vivo(&focoUi, item, ui.foco == item); }
+// As faixas em cena enquanto a lista corre (a que sai e a que entra) e o quanto
+// cada uma ainda aparece na borda da janela de sete.
+static void faixasVisiveis(int *ini, int *fim) {
+  *ini = (int)ui.rolY;
+  *fim = (int)ceilf(ui.rolY - 0.001f) + MUS_POR_PAGINA - 1;
+  if (*ini < 0) *ini = 0;
+  if (*fim > ui.a.n - 1) *fim = ui.a.n - 1;
+}
+static float faixaBorda(float k) {
+  return 1.0f - anim_clamp(fmaxf(-k, k - (float)(MUS_POR_PAGINA - 1)) * 1.4f, 0.0f, 1.0f);
+}
+// Com a tecla segurada o foco corre na frente da lista. A placa dele espera na
+// ponta da janela (*vaga) e as faixas passam por baixo, em vez de sumir com ele.
+static float focoPreso(float *vaga) {
+  int alvo = ui.foco - 5, k = (int)ui.rolY, fim = (int)ceilf(ui.rolY) + MUS_POR_PAGINA - 1;
+  float v = 0.0f;
+  *vaga = 0.0f;
+  if (alvo >= 0 && alvo < k) k = alvo;
+  if (alvo > fim) fim = alvo;
+  for (; k <= fim && k < ui.a.n; k++) {
+    float lin = (float)k - ui.rolY, f;
+    if (lin >= 0.0f && lin <= (float)(MUS_POR_PAGINA - 1)) continue;
+    f = focoDe(5 + k);
+    if (f > v) { v = f; *vaga = lin < 0.0f ? 0.0f : (float)(MUS_POR_PAGINA - 1); }
   }
+  return v;
 }
 static float ease(float t) { if (t < 0) return 0; if (t > 1) return 1; return 1 - powf(1 - t, 5); }
 static void texto(TxtEstilo estilo, const char *s, float x, float y, float w, float alpha) {
@@ -235,12 +459,13 @@ static void icone(const char *nome, float x, float y, float size, float tinta) {
 }
 static void botao(int foco, const char *label, const char *icon, float x, float y, float w) {
   float r,g,b; ajustes_acento(&r,&g,&b);
-  int ativo = ui.foco == foco;
-  gfx_cor((GfxRect){x,y,w,60}, .5f, ativo ? r : 1, ativo ? g : 1, ativo ? b : 1, ativo ? 1 : .08f);
-  int tinta = ativo ? ajustes_tinta_foco() : 243;
+  float f = focoDe(foco), tinta = anim_mistura(243, ajustes_tinta_foco(), f);
+  if (f < 1) gfx_cor((GfxRect){x,y,w,60}, .5f, 1, 1, 1, .08f*(1-f));
+  if (f > 0) gfx_cor((GfxRect){x,y,w,60}, .5f, r, g, b, f);
   icone(icon, x+26,y+17,25,tinta/255.0f);
-  TxtLinha l = txt_linha(TXT_G22M, label, tinta,tinta,tinta,255);
-  txt_desenhar_alpha(l,x+63,y+(60-l.h)*.5f,1);
+  TxtLinha l = txt_linha(TXT_G22M, label, 255,255,255,255);
+  tinta /= 255.0f;
+  txt_desenhar_tom(l,x+63,y+(60-l.h)*.5f,tinta,tinta,tinta,1);
 }
 // One cached cover gradient shared by the Detail card and album page.
 GLuint musicaui_ambiente(const char *capa) {
@@ -286,14 +511,192 @@ static GfxRect misturar(GfxRect a, GfxRect b, float k) {
   return (GfxRect){a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k,a.w+(b.w-a.w)*k,a.h+(b.h-a.h)*k};
 }
 GfxRect musicaui_painel(void) {
+  if (ajustes_animacoes_reduzidas()) return MODAL;   // so a opacidade anda
   return misturar(origem.w>0 ? origem : (GfxRect){280,158,1360,765},MODAL,abertura);
 }
 static void rotulo(TxtEstilo e, const char *s, float x, float y, float w, float tom, float a, int direita) {
   TxtLinha l = txt_linha_corta(e,s,243,242,239,255,w);
   txt_desenhar_tom(l,direita ? x-l.w : x,y,tom,tom,tom,a);
 }
+// ---- Cinema B · modal de faixas (CB-12 OdDCo) e QR do album (CB-13 mNrxH) ---
+// M-07: o veu escurece, a capa viaja da secao para o modal e o painel nasce do
+// retangulo dela (canto de $r-card a $r-island); o conteudo entra da direita
+// depois de 45 % da abertura e as faixas descem em cascata. Salvar troca a
+// capa pelo QR ($motion-exit-ms, QR de $motion-sheet-scale a 1).
+static const GfxRect CB_MODAL = { 160, 110, 1600, 860 };
+static const GfxRect CB_CAPA  = { 224, 174, 440, 440 };
+static void corTok(GfxRect r, float raio, unsigned c, float a) {
+  if (a > 0.002f && r.w > 0) gfx_cor(r, raio, GFX_TOK_RGB(c), GFX_TOK_A(c) * a);
+}
+static float txtTok(TxtEstilo e, const char *s, unsigned c, float x, float y, float w, float a, int direita) {
+  TxtLinha l;
+  if (!s || !s[0]) return 0;
+  l = txt_linha_corta_bruta(e, s, GFX_TOK_BYTES(c), 255, w);
+  if (a > 0.002f) txt_desenhar_alpha(l, direita ? x - l.w : x, y, a * GFX_TOK_A(c));
+  return (float)l.w;
+}
+static void icoTok(const char *n, float x, float y, float t, unsigned c, float a) {
+  if (!strcmp(n, "aj_play")) { x += t * 0.13f; y += t * 0.13f; t *= 0.74f; }   // como no cbIcone
+  if (a > 0.002f) gfx_icone((GfxRect){ x, y, t, t }, n, GFX_TOK_RGB(c), GFX_TOK_A(c) * a);
+}
+static void durTxt(int seg, char *dst, size_t n) {
+  if (seg > 0) snprintf(dst, n, "%d:%02d", seg / 60, seg % 60); else dst[0] = 0;
+}
+// Equalizador da faixa tocando: quatro barras (5 px) que respiram.
+static void equalizador(float x, float y, int vivo, float a) {
+  static const float H[4] = { 14, 26, 10, 20 };
+  int i;
+  for (i = 0; i < 4; i++) {
+    float h = H[i];
+    if (vivo && !ajustes_animacoes_reduzidas())
+      h = 8.0f + (H[i] + 4.0f) * 0.5f * (1.0f + sinf((float)ui.agora * 0.009f + (float)i * 1.7f));
+    if (h > 30) h = 30;
+    corTok((GfxRect){ x + 3 + 9 * i, y + 16 - h * 0.5f, 5, h }, 0.5f, NV_C_GLASS_FG, a);
+  }
+}
+static float acaoCb(int foco, const char *ico, const char *rot, float x, float y, float a) {
+  float w = 62.0f + (float)txt_largura(TXT_CB_24B, rot) + 28.0f;
+  GfxRect r = { x, y, w, 64 };
+  if (ajustes_vidro()) gfx_vidro_chip(r, 0.5f, 0.0f, a);
+  corTok(r, 0.5f, NV_C_GLASS_SEG, a * (1.0f - focoDe(foco)));
+  corTok(r, 0.5f, NV_C_GLASS_SEG_ON, a * focoDe(foco));
+  icoTok(ico, x + 20, y + 16, 32, NV_C_GLASS_FG, a);
+  txtTok(TXT_CB_24B, rot, NV_C_GLASS_FG, x + 62, y + 15, 600, a, 0);
+  return w;
+}
+static void desenharCb(Uint32 agora) {
+  static Uint32 antes;
+  float dt = antes ? (agora - antes) * 0.001f : 0.0f, k = abertura, red = ajustes_animacoes_reduzidas();
+  float c, dx, raio, previousScale = gfx_escala();
+  GfxRect p, capaR, ini = origem.w > 0 ? origem : CB_CAPA;
+  GLuint capa, campo, marca;
+  char buf[256];
+  int i, total = 0;
+  const char *mPath;
+  if (dt > 0.1f) dt = 0.1f;
+  antes = agora;
+  gfx_escala_sair(1);
+  gfx_sem_recorte();
+  // Veu da pagina e o painel que nasce da capa.
+  corTok((GfxRect){ 0, 0, 1920, 1080 }, 0, NV_C_FLOW00_HERO_SCRIM_65, 0.85f * k);
+  p = red ? CB_MODAL : misturar(ini, CB_MODAL, k);
+  raio = (float)NV_R_CARD + ((float)NV_R_ISLAND - (float)NV_R_CARD) * (red ? 1.0f : k);
+  {
+    float pa = anim_clamp(k * (red ? 2.0f : 3.0f), 0.0f, 1.0f);
+    gfx_sombra_caixa(p, raio, 0, 24, 64, (NV_C_FLOW00_SHADOW & 0xFFFFFF00u) | (unsigned)(GFX_TOK_A(NV_C_FLOW00_SHADOW) * 255.0f * pa));
+    campo = musicaui_campo(1, ui.a.capa, CB_MODAL, (GfxRect){ -156, -206, 1200, 1200 }, 70.0f, 0.55f, NV_C_GLASS_BG, 1);
+    if (campo) gfx_arte_cover(p, campo, CB_MODAL.w / CB_MODAL.h, raio, 0, pa);
+    else corTok(p, raio / p.h, NV_C_GLASS_BG, pa);
+  }
+  c = red ? cbMeia(k) : anim_clamp((k - 0.45f) / 0.55f, 0.0f, 1.0f);
+  dx = red ? 0.0f : (1.0f - c) * 48.0f;
+  // Capa (ou o QR) — a capa viaja; o QR nasce no lugar dela.
+  ui.qrT = cbRampa(ui.qrT, ui.qrMostra ? 1.0f : 0.0f, dt, (float)NV_MOTION_EXIT_MS * 2.2f);
+  capaR = red ? CB_CAPA : misturar(ini, CB_CAPA, k);
+  capa = tex_obter_larg(ui.a.capa, 600);
+  if (ui.qrT < 0.999f) {
+    gfx_sombra_caixa(capaR, (float)NV_R_CARD, 0, 16, 40,
+                     (NV_C_FLOW00_SHADOW & 0xFFFFFF00u) | (unsigned)((NV_C_FLOW00_SHADOW & 255u) * (red ? k : 1.0f) * (1.0f - ui.qrT)));
+    if (capa) gfx_arte_cover(capaR, capa, 1.0f, (float)NV_R_CARD, 0, (red ? k : 1.0f) * (1.0f - ui.qrT));
+  }
+  if (ui.qrT > 0.001f && ui.qr) {
+    float e = (float)NV_MOTION_SHEET_SCALE + (1.0f - (float)NV_MOTION_SHEET_SCALE) * ui.qrT;
+    GfxRect q = { CB_CAPA.x + CB_CAPA.w * (1 - e) * 0.5f, CB_CAPA.y + CB_CAPA.h * (1 - e) * 0.5f, CB_CAPA.w * e, CB_CAPA.h * e };
+    // CB-13: modulos em 354 de 440. A textura ja traz a margem de silencio.
+    gfx_arte_cover(q, ui.qr, 1.0f, (float)NV_R_CARD, 0, ui.qrT * c);
+  }
+  // Coluna da capa: selo e legenda.
+  mPath = extras_caminho_marca_nome("apple-music-ouca");
+  marca = mPath[0] ? tex_obter(mPath) : 0;
+  if (marca) {
+    float asp = tex_aspecto(mPath);
+    gfx_tex_aspect_atual = 0.0f;
+    gfx_rect((GfxRect){ 224, 642, 44 * (asp > 0 ? asp : 4.64f), 44 }, marca, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, c);
+  }
+  // A legenda acompanha a troca: a velha some antes, a nova entra depois.
+  if (ui.qrT > 0.5f)
+    txt_bloco_corta_bruto(TXT_CB_22R, i18n("Aponte a câmera do celular para abrir e salvar o álbum"),
+                          GFX_TOK_BYTES(NV_C_GLASS_FG_66), 224, 704, 440, 29, c * (ui.qrT * 2.0f - 1.0f) * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+  else txtTok(TXT_CB_22R, i18n("Faixa inteira com a sua conta"), NV_C_GLASS_FG_66, 224, 704, 440, c * (1.0f - ui.qrT * 2.0f), 0);
+  txtTok(TXT_CB_22R, ui.a.direitos, NV_C_GLASS_FG_66, 224, 899, 440, c, 0);   // CB-12: "℗ 2022 …"
+  // Coluna das faixas (entra da direita).
+  {
+    float x = 728 + dx, y;
+    if (ui.temp > 0) snprintf(buf, sizeof buf, i18n("Trilha sonora original   ·   Temporada %d"), ui.temp);
+    else snprintf(buf, sizeof buf, "%s", i18n("Trilha sonora original"));
+    icoTok("aj_circle-dot", x, 175, 32, NV_C_GLASS_FG_88, c);
+    txtTok(TXT_CB_24B, buf, NV_C_GLASS_FG_88, x + 42, 174, 900, c, 0);
+    // 52/700 sem aperto (a Display do estilo ja vem apertada); o titulo que
+    // nao cabe corta como antes.
+    if (txt_largura(TXT_G52B, ui.a.titulo) < 880) txt_tracking(TXT_G52B, ui.a.titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), x, 216, c, 0.9f);
+    else txtTok(TXT_G52B, ui.a.titulo, NV_C_GLASS_FG, x, 216, 968, c, 0);
+    for (i = 0; i < ui.a.n; i++) total += ui.a.faixa[i].dur;
+    {
+      char ano[16] = "", nf[32], min[32] = "";
+      if (ui.a.ano > 0) snprintf(ano, sizeof ano, "   ·   %d", ui.a.ano);
+      snprintf(nf, sizeof nf, i18n("%d faixas"), ui.a.n);
+      if (total > 0) snprintf(min, sizeof min, i18n("   ·   %d min"), (total + 30) / 60);
+      // Ordem da prancha: artista · ano · faixas · minutos.
+      snprintf(buf, sizeof buf, "%s%s%s%s%s%s", ui.a.artista, ui.a.artista[0] ? "   ·   " : "",
+               ano[0] ? ano + 8 : "", ano[0] ? "   ·   " : "", nf, min);
+      txtTok(TXT_CB_24R, buf, NV_C_GLASS_FG_88, x, 288, 968, c, 0);
+    }
+    {
+      float ax = x;
+      if (ui.suporta) {
+        ax += acaoCb(1, "aj_play", i18n("Tocar prévias"), ax, 346, c) + 16;
+        ax += acaoCb(2, "aj_shuffle", i18n("Aleatório"), ax, 346, c) + 16;
+      }
+      acaoCb(3, "aj_copy-plus", i18n("Salvar no Apple Music"), ax, 346, c);
+    }
+    // Faixas: sete a vista, a lista corre sob o foco, cada linha acende no
+    // lugar; a que toca com o equalizador.
+    {
+      int f, ini7, fim7;
+      static const char tocaVivo;
+      float vaga, preso = focoPreso(&vaga);
+      faixasVisiveis(&ini7, &fim7);
+      corTok((GfxRect){ x, 438.0f + 64.0f * vaga, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG_ON, c * preso);
+      for (f = ini7; f <= fim7; f++) {
+        int toca = ui.p.ativa && ui.p.faixa == f;
+        float lin = (float)f - ui.rolY, fo = focoDe(5 + f), tv = foco_vivo(&tocaVivo, f, toca);
+        float fAnt = f > 0 ? focoDe(4 + f) : 0.0f, tAnt = f > 0 ? foco_vivo(&tocaVivo, f - 1, ui.p.ativa && ui.p.faixa == f - 1) : 0.0f;
+        float e = red ? c : anim_atraso((float)(agora - ui.entrada) / 1000.0f - 0.34f, (int)lin, (float)NV_MOTION_STAGGER_MS, 400.0f) * c;
+        float ry, forte = fmaxf(fo, tv), ta;
+        char num[8], d[16];
+        e *= faixaBorda(lin);
+        if (e <= 0.002f) continue;
+        y = 438.0f + 64.0f * lin;
+        ry = y + (1.0f - e) * (lin >= 0.0f && lin <= MUS_POR_PAGINA - 1 ? (float)NV_MOTION_ENTER_DY : 0.0f);
+        corTok((GfxRect){ x, ry, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG, e * tv * (1.0f - fo));
+        if (lin >= 0.0f && lin <= MUS_POR_PAGINA - 1) corTok((GfxRect){ x, ry, 968, 64 }, 20.0f / 64.0f, NV_C_GLASS_SEG_ON, e * fo);
+        if (lin > 0.5f)
+          corTok((GfxRect){ x + 20, ry, 928, 1 }, 0, NV_C_GLASS_SEG, e * (1.0f - forte) * (1.0f - fmaxf(fAnt, tAnt)));
+        if (tv > 0.002f) equalizador(x + 20, ry + 16, !ui.pendente && !ui.pausado, e * tv);
+        if (tv < 0.998f) { snprintf(num, sizeof num, "%d", f + 1); txtTok(TXT_CB_24R, num, NV_C_GLASS_FG_62, x + 40 - txt_largura(TXT_CB_24R, num) * 0.5f, ry + 15, 40, e * (1.0f - tv), 0); }
+        durTxt(ui.a.faixa[f].dur, d, sizeof d);
+        // Mesma tinta nos dois estados: so a opacidade anda.
+        txtTok(TXT_CB_24R, d, NV_C_GLASS_FG, x + 948, ry + 15, 120,
+               e * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_62), GFX_TOK_A(NV_C_GLASS_FG_88), forte), 1);
+        ta = e * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_88), 1.0f, forte) * (ui.indisponivel[f] ? 0.5f : 1.0f);
+        txtTok(TXT_CB_24M, ui.a.faixa[f].titulo, NV_C_GLASS_FG, x + 76, ry + 15, 948 - 76 - 120, ta * (1.0f - tv), 0);
+        if (tv > 0.002f) txtTok(TXT_CB_24B, ui.a.faixa[f].titulo, NV_C_GLASS_FG, x + 76, ry + 15, 948 - 76 - 120, ta * tv, 0);
+      }
+    }
+    {
+      int resto = ui.a.n - (int)(ui.rolY + 0.5f) - MUS_POR_PAGINA;
+      if (resto > 0) {
+        snprintf(buf, sizeof buf, i18n("Mais %d faixas"), resto);
+        icoTok("aj_chevron-down", x, 900, 30, NV_C_GLASS_FG_62, c);
+        txtTok(TXT_CB_22R, buf, NV_C_GLASS_FG_62, x + 40, 900, 600, c, 0);
+      }
+    }
+  }
+  gfx_escala_sair(previousScale);
+}
 void musicaui_desenhar(Uint32 agora) {
   if (!musicaui_visivel()) return;
+  if (estiloCb) { desenharCb(agora); return; }
   float previousScale=gfx_escala();
   gfx_escala_sair(1);
   float previousAlpha=gfx_opacidade_grupo;
@@ -304,11 +707,12 @@ void musicaui_desenhar(Uint32 agora) {
   gfx_cor((GfxRect){0,0,1920,1080},0,0,0,0,(ajustes_vidro() ? .30f : .42f)*k);
   gfx_rect((GfxRect){p.x-p.w*.03f,p.y+p.h*.02f,p.w*1.06f,p.h*1.08f},0,GFX_SOMBRA,.36f,0,0,36/p.w,0,0,0,k);
   // Same material as the card, so the morph reads as one surface.
-  gfx_cor(p,raio,.04f,.05f,.07f,1);
+  float pa=ajustes_animacoes_reduzidas() ? k : 1;
+  gfx_cor(p,raio,GFX_TOK_RGB(NV_C_HOME21_C_0A0D12),pa);
   GLuint capa = tex_obter_larg(ui.a.capa, 600);
   GLuint ambiente=musicaui_ambiente(ui.a.capa);
-  if (ambiente) gfx_rect(p,ambiente,GFX_ARTE,0,0,0,raio,0,0,0,ajustes_vidro() ? .9f : 1);
-  gfx_anel(p,raio,1,1,1,1,.09f);
+  if (ambiente) gfx_rect(p,ambiente,GFX_ARTE,0,0,0,raio,0,0,0,pa*(ajustes_vidro() ? .9f : 1));
+  gfx_anel(p,raio,1,1,1,1,.09f*pa);
   GfxRecorteAnt corte=gfx_recorte_dentro(p.x,p.y,p.w,p.h);
   gfx_transformar(0,0,s,p.x,p.y);
   gfx_opacidade_grupo=previousAlpha*(ajustes_animacoes_reduzidas() ? k : ease((k-.4f)/.6f));
@@ -363,12 +767,17 @@ void musicaui_desenhar(Uint32 agora) {
   TxtLinha cols = txt_linha(TXT_MUS_16,buf,243,242,239,255);
   txt_desenhar_alpha(cols,R-20-cols.w,314,.78f);
   gfx_cor((GfxRect){R-20-cols.w-138,306,120,34},8.0f/34,.055f,.059f,.071f,.72f); texto(TXT_MUS_16,"Apple Music",R-20-cols.w-125,314,106,1);
-  int page = pagina(), first = page*MUS_POR_PAGINA;
+  int page = pagina(), first = ui.rolo, ini1, fim1;
   float ar,ag,ab; ajustes_acento(&ar,&ag,&ab);
   float tinta = ajustes_tinta_foco()/243.0f;
-  for (int j = 0; j < MUS_POR_PAGINA && first+j < ui.a.n; j++) {
-    int k = first+j, playing = ui.p.ativa && ui.p.faixa == k;
-    float y = 344+j*58+hy, f = ui.focoLinha[j], tom = 1+(tinta-1)*f;
+  faixasVisiveis(&ini1, &fim1);
+  float grupo = gfx_opacidade_grupo, vaga, preso = focoPreso(&vaga);
+  if (preso > 0) gfx_cor((GfxRect){x,344+vaga*58+hy,w,58},20.0f/58,ar,ag,ab,preso);
+  for (int k = ini1; k <= fim1; k++) {
+    int playing = ui.p.ativa && ui.p.faixa == k;
+    float j = k-ui.rolY, y = 344+j*58+hy, dentro = j >= 0 && j <= MUS_POR_PAGINA-1, f = dentro ? focoDe(5+k) : 0;
+    float tom = 1+(tinta-1)*fmaxf(f, preso*anim_clamp(1-fabsf(j-vaga),0,1));
+    gfx_opacidade_grupo = grupo*faixaBorda(j);
     // Focused row takes the accent fill like the buttons, text flips to the focus ink.
     if (f > 0) gfx_cor((GfxRect){x,y,w,58},20.0f/58,ar,ag,ab,f);
     if (f < 1) gfx_cor((GfxRect){x+82,y+57,w-102,1},0,1,1,1,.12f*(1-f));
@@ -387,6 +796,7 @@ void musicaui_desenhar(Uint32 agora) {
     snprintf(buf,sizeof buf,"%d:%02d",ui.a.faixa[k].dur/60,ui.a.faixa[k].dur%60);
     rotulo(TXT_G20M,buf,R-20,y+18,80,tom,.9f,1);
   }
+  gfx_opacidade_grupo = grupo;
   int pages = (ui.a.n+6)/7;
   float dx = x+w*.5f-(pages*16+14)*.5f;
   for (int j=0;j<pages;j++) { gfx_cor((GfxRect){dx,766,j==page?20:6,6},.5f,j==page?ar:1,j==page?ag:1,j==page?ab:1,j==page?1:.27f); dx+=j==page?30:16; }

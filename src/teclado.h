@@ -31,6 +31,7 @@
 #define NV_TECLADO_H
 #include <SDL2/SDL.h>
 #include "arteurl.h"
+#include "gfx.h"
 
 // Os 36 caracteres da grade, em ordem de leitura (6 fileiras de 6).
 const char *teclado_alfabeto(void);
@@ -74,6 +75,11 @@ void teclado_abrir_com(const char *titulo, const char *dica, int max,
 // Opt-in after opening an optional field: Concluir may submit empty text to
 // clear its saved value. Every new keyboard resets this to disabled.
 void teclado_permitir_vazio(int permitir);
+// Depois de abrir: ja mostra o QR do "Digitar pelo celular" (a linha da busca).
+void teclado_celular_abrir(void);
+void teclado_comecar_maiusculas(void);   // depois de abrir: maiusculas travadas (chaves so em caixa alta)
+int  teclado_voz_disponivel(void);   // a TV tem ditado e o teclado pode usa-lo
+void teclado_voz_abrir(void);         // com o teclado aberto: comeca a ouvir, como o botao "Falar"
 // Depois de teclado_abrir_com: que campo e este. SENHA mostra um ponto por
 // caractere; EMAIL e SENHA pedem o teclado certo ao sistema (Android). A
 // proxima abertura volta a TEXTO.
@@ -85,7 +91,19 @@ enum { TECLADO_TIPO_TEXTO = 0, TECLADO_TIPO_EMAIL, TECLADO_TIPO_SENHA };
 void teclado_tipo(int tipo);
 void teclado_abrir_fluxo00(int tipo, const char *titulo, const char *dica, int max,
                           const char *alfabeto, const char *inicial);
+// Fluxo 06 (B5): teclado opaco largo (1200x605, campo 1200x84, acentos 60 px,
+// foco inicial na tecla 'd', 220/160/120 ms) com limite por codepoints UTF-8
+// (ate TECLADO_F06_CHARS_MAX = 500 codepoints e teto fisico TECLADO_LONGO = 2047 bytes).
+#define TECLADO_F06_CHARS_MAX 500
+void teclado_abrir_f06(const char *titulo, const char *dica, int maxChars,
+                       const char *alfabeto, const char *inicial);
+// Opt-in apos abrir: impoe teto em codepoints UTF-8 (0 = modo legado em bytes),
+// respeitando sempre o teto fisico de TECLADO_LONGO (2047 bytes).
+void teclado_limite_caracteres(int maxChars);
+int  teclado_f06_ativo(void);
 void teclado_perfis_abrir(const char *nome, int max, int criando);
+// O véu que o editor de perfis já tinha na tela e se o fundo pode desfocar.
+void teclado_perfis_veu(float presenca, int desfoque);
 int teclado_credencial_ime(void);
 int teclado_fluxo00_ativo(void);
 // Senha: pontos (1) ou texto (0). Quem abre pode comecar mostrando; quem
@@ -112,6 +130,18 @@ void teclado_fechar_imediato(void);
 // fixa na direita, com o campo e a grade na MESMA ilha (o teclado embutido do
 // mock de servidores). O modo volta a 0 depois de abrir.
 void teclado_apresentacao(int modo);
+// O teclado da folha da TV (teclado_folha.inc): quem abre monta e desenha a folha
+// com teclado_folha_montar (folhatv.h) enquanto teclado_folha() for 1.
+enum { TECLADO_FOLHA_TV = 2 };
+int  teclado_folha(void);
+// PIN (alfabeto so de digitos e tipo SENHA): de quem e. Depois de abrir.
+void teclado_folha_dono(const char *nome, void (*avatar)(GfxRect r, int p, float a), int p);
+// Os botoes de fora que ja dizem COMO escrever (Dock, D3-05: "Falar" e "Pelo
+// celular"): teclado_modo_existe diz se o aparelho tem o modo, e
+// teclado_iniciar_modo, chamado depois de abrir, entra nele direto.
+enum { TECLADO_MODO_FALAR = 1, TECLADO_MODO_CELULAR };
+int  teclado_modo_existe(int modo);
+void teclado_iniciar_modo(int modo);
 // Para testes: foco na coluna da esquerda (0 na grade; 1 campo, 2 Falar,
 // 3 Digitar pelo celular, 4 o segmento Teclado da TV).
 int  teclado_foco_campo(void);
@@ -142,6 +172,13 @@ int  teclado_painel_furo(float *x, float *y, float *w, float *h);
 // segunda, e nao age duas vezes sobre o mesmo OK.
 enum { TECLADO_NADA = 0, TECLADO_PRONTO, TECLADO_CANCELOU };
 int  teclado_resultado(void);
+// O CAMPO PELO COMPANION (celular ja pareado). _id: numero desta abertura, 0 sem
+// teclado, em campo que nao aceita celular (teclado_segredo) ou em PIN, que so
+// entra pelo controle da TV. _receber: o texto inteiro do campo; `pronto` conclui
+// como o OK. 0 = o campo ja nao e aquele, ou `pronto` com valor que ele nao aceita.
+int  teclado_campo_id(void);
+void teclado_campo_info(char *titulo, size_t nT, char *dica, size_t nD, int *senha, int *max);
+int  teclado_campo_receber(int id, const char *t, int pronto);
 // O que foi digitado. Continua valido depois de teclado_resultado(); so a
 // proxima abertura o zera.
 const char *teclado_texto(void);

@@ -13,6 +13,7 @@ static void key(SDL_Keycode code){
 }
 
 int main(void){
+  epg_so_provedores(1);
   assert(SDL_Init(SDL_INIT_TIMER)==0);dados_iniciar(getenv("NUVIO_DADOS"));context();
   stagingZerar();sTeto=30000;
   for(int i=0;i<2;i++){
@@ -28,16 +29,19 @@ int main(void){
   }
   favLido=1;adotarStaging();estado=G_PRONTO;aberta=1;
   g5ui_open("grade");gv_snap_force=1;gv_snapshot();gv_npins=1;gv_lin=0;gv_zone=0;
-  CHECK(gv_vis(GV_BASE)>=4,"1080p Grade retains at least four complete channel rows");
-  CHECK(GV_SOURCE_Y>=gv_rows_y(GV_BASE)+3*(GV_ROW_H+GV_ROW_GAP)+GV_ROW_H,
-        "source footer uses bottom margin below four complete rows");
+  gd_doca_alta=0;gd_doca_p=0;
+  GfxRect dock=gd_doca();
+  int vis=gd_vis(dock);
+  CHECK(vis>=4,"1080p Grade retains at least four complete channel rows");
+  CHECK(GD_FUNDO>=gd_lin_y(dock)+GV_ROW_H_FOC+3*(GV_ROW_H+GD_LIN_VAO),
+        "dock bottom margin accommodates four complete rows");
   /* D-pad traverses every channel; only list endpoints leave the grid. */
   gv_top=5;gv_lin=5;gv_rol=5;gv_rol_v=0;gv_dt=1.0f/60;
   key(SDLK_UP);CHECK(gv_zone==0&&gv_lin==4,"visible grid top Up reaches previous channel");
-  gv_grid(GV_BASE);
-  CHECK(gv_top==4&&gv_rol>4&&gv_rol<5,"Up scrolls smoothly above visible window");
+  gd_grade(gd_doca());
+  CHECK(gv_top==3&&gv_rol>3&&gv_rol<5,"Up scrolls smoothly and keeps the previous channel in view");
   for(int row=3;row>=0;row--){
-    key(SDLK_UP);CHECK(gv_zone==0&&gv_lin==row,"Up reaches every earlier channel");gv_grid(GV_BASE);
+    key(SDLK_UP);CHECK(gv_zone==0&&gv_lin==row,"Up reaches every earlier channel");gd_grade(gd_doca());
   }
   key(SDLK_UP);CHECK(gv_zone==1&&gv_lin==0,"channel one Up reaches pinned row");
   key(SDLK_UP);CHECK(gv_zone==5&&focus==1104,"pinned Up reaches button row");
@@ -45,18 +49,15 @@ int main(void){
   key(SDLK_DOWN);CHECK(gv_zone==5&&focus==1104,"top tabs Down reaches button row");
   key(SDLK_DOWN);CHECK(gv_zone==1,"button row Down reaches pinned row");
   key(SDLK_DOWN);CHECK(gv_zone==0&&gv_lin==0,"pinned Down reaches channel one");
-  gv_top=0;gv_lin=gv_vis(GV_BASE)-1;gv_rol=0;gv_rol_v=0;
-  key(SDLK_DOWN);CHECK(gv_zone==0&&gv_lin==gv_vis(GV_BASE),"visible grid bottom Down reaches next channel");
-  gv_grid(GV_BASE);
-  CHECK(gv_top==1&&gv_rol>0&&gv_rol<1,"Down scrolls smoothly beyond visible window");
+  gv_top=0;gv_lin=vis-1;gv_rol=0;gv_rol_v=0;
+  key(SDLK_DOWN);CHECK(gv_zone==0&&gv_lin==vis,"visible grid bottom Down reaches next channel");
+  gd_grade(gd_doca());
+  CHECK(gv_top==2&&gv_rol>0&&gv_rol<2,"Down scrolls smoothly and keeps the next channel in view");
   for(int row=gv_lin+1;row<gv_match;row++){
-    key(SDLK_DOWN);CHECK(gv_zone==0&&gv_lin==row,"Down reaches every later channel");gv_grid(GV_BASE);
+    key(SDLK_DOWN);CHECK(gv_zone==0&&gv_lin==row,"Down reaches every later channel");gd_grade(gd_doca());
   }
-  key(SDLK_DOWN);CHECK(gv_zone==4,"only last channel Down reaches source footer");
-  key(SDLK_UP);CHECK(gv_zone==0&&gv_lin==gv_match-1,"footer Up reaches last channel");
-  gv_lin=5;point_focus(1200,0);key(SDLK_UP);
-  CHECK(gv_zone==0&&gv_lin==gv_top+gv_vis(GV_BASE)-1,"footer Up reaches visible grid last row after pointer focus");
-  for(int action=1104;action<=1106;action++){
+  key(SDLK_DOWN);CHECK(gv_zone==0&&gv_lin==gv_match-1,"last channel Down stops at list end");
+  for(int action=1104;action<=1107;action++){
     gv_zone=5;focus=action;
     key(SDLK_UP);CHECK(gv_zone==5&&focus==1100,"each action Up reaches tabs");
     key(SDLK_DOWN);CHECK(gv_zone==5&&focus==1104,"tabs Down stays in button row");
@@ -68,36 +69,58 @@ int main(void){
   key(SDLK_DOWN);CHECK(gv_zone==5&&focus==1104,"tabs Down reaches Search");
   key(SDLK_RIGHT);CHECK(focus==1105,"actions Right reaches Options");
   key(SDLK_RIGHT);CHECK(focus==1106,"actions Right reaches Multiview");
-  key(SDLK_RIGHT);CHECK(focus==1106,"action row does not wrap into tabs");
+  key(SDLK_RIGHT);CHECK(focus==1107,"actions Right reaches My night");
+  key(SDLK_RIGHT);CHECK(focus==1107,"action row does not wrap into tabs");
   key(SDLK_DOWN);CHECK(gv_zone==1,"actions Down reaches pins");
   key(SDLK_DOWN);CHECK(gv_zone==0&&gv_lin==0,"pins Down reaches grid");
-  gv_top=gv_match-gv_vis(GV_BASE);gv_lin=gv_match-1;key(SDLK_DOWN);CHECK(gv_zone==4,"last channel Down reaches source footer");
-  key(SDLK_UP);CHECK(gv_zone==0&&gv_lin==gv_match-1,"footer Up restores last channel");
-  key(SDLK_DOWN);key(SDLK_ESCAPE);CHECK(gv_zone==0&&gv_lin==gv_match-1,"footer Back restores grid");
   gv_zone=5;focus=1100;
   key(SDLK_ESCAPE);CHECK(gv_zone==5&&focus==1104,"tabs Back retraces actions");
   key(SDLK_ESCAPE);CHECK(gv_zone==1,"actions Back retraces pins");
   key(SDLK_ESCAPE);CHECK(gv_zone==0,"pins Back retraces grid");
-  gv_npins=0;gv_lin=0;key(SDLK_UP);CHECK(gv_zone==5&&focus==1104,"Up skips absent pins");
-  key(SDLK_DOWN);CHECK(gv_zone==0,"Down skips absent pins");
-  CHECK(!gv_chip_tem(1),"duplicate Sports chip absent");
-  point_focus(1202,0);point_activate(1202,0);
-  CHECK(gv_zone==4&&gv_match==11&&!strcmp(gv_focus()->id,"a"),"first source filters channels and retains footer focus");
-  key(SDLK_RIGHT);CHECK(gv_chipi==6,"footer reaches second source");gv_activate();
-  CHECK(gv_match==1&&!strcmp(gv_focus()->id,"b"),"second source filters by stable key");
-  key(SDLK_LEFT);key(SDLK_LEFT);gv_activate();
+  /* Header candidate vs active page (1100..1103): arrows move candidate only, Down cancels, OK confirms. */
+  gv_zone=5;focus=1100;
+  key(SDLK_RIGHT);CHECK(!strcmp(screen,"grade")&&focus==1101&&gd_cab_pagina_ativa()==0&&gd_cab_candidato()==1,
+        "header Right moves candidate without changing active page");
+  key(SDLK_RIGHT);key(SDLK_RIGHT);key(SDLK_RIGHT);
+  CHECK(focus==1103&&gd_cab_candidato()==3&&!strcmp(screen,"grade"),"header tabs clamp at 1103");
+  key(SDLK_DOWN);CHECK(!strcmp(screen,"grade")&&focus==1104&&gd_cab_candidato()==-1,
+        "header Down cancels candidacy and enters current page");
+  /* Dock height toggle (T4): low dock (451, >=4 rows) <-> high dock (147, >=7 rows) + 65 ms curve & row clamp. */
+  gv_zone=0;gv_top=0;gv_lin=0;gd_doca_alta=0;gd_doca_p=0;
+  f05_rampa_iniciar(&gd_doca_rampa,0.0,0,F05_DUR_MORF_MS);
+  key(SDLK_t);gd_doca_passo(0.065f);
+  CHECK(gd_doca_alta==1&&fabsf(gd_doca().y-299.0674f)<0.05f,"T4 65 ms ramp matches f05_t4_dock_y(B(p))");
+  gd_doca_p=1.0f;
+  CHECK(gd_doca_alta==1&&gd_doca().y==GD_TOPO_ALTA&&gd_vis(gd_doca())>=7,"high dock geometry expands grid");
+  gv_lin=6;key(SDLK_t);gd_doca_p=0.0f;
+  CHECK(gd_doca_alta==0&&gd_doca().y==GD_TOPO_BAIXA&&gv_lin==3,"low dock geometry restores and clamps row outside clip");
+  gv_lin=0;
+  /* Source filtering and EPG health via Options sheet. */
+  gv_zone=5;focus=1105;gv_activate();
+  CHECK(!strcmp(screen,"opcoes")&&focus==5100,"Options pill opens Options sheet");
+  focus=GD_OP_FONTE_ID+0;gv_activate();
+  CHECK(!strcmp(screen,"grade")&&gv_match==11&&!strcmp(gv_focus()->id,"a"),"first source filters channels");
+  gv_zone=5;focus=1105;gv_activate();
+  focus=GD_OP_FONTE_ID+1;gv_activate();
+  CHECK(!strcmp(screen,"grade")&&gv_match==1&&!strcmp(gv_focus()->id,"b"),"second source filters by stable key");
+  gv_zone=5;focus=1105;gv_activate();
+  focus=5100;gv_activate();
   CHECK(!gv_fonte[0]&&gv_match==12,"All live restores both sources");
-  gv_chipi=3;key(SDLK_LEFT);CHECK(gv_chipi==6,"Rewatch Left returns to last source");
-  gv_chipi=5;gv_activate();CHECK(!strcmp(screen,"epg-saude"),"footer EPG opens health sheet");
-  gv_voltar();CHECK(gv_zone==4&&gv_chipi==5,"Back from EPG restores footer");
+  gv_zone=5;focus=1105;gv_activate();
+  focus=5130;gv_activate();CHECK(!strcmp(screen,"epg-saude"),"Options EPG row opens health sheet");
+  gv_voltar();CHECK(!strcmp(screen,"opcoes"),"Back from EPG restores Options sheet");
+  gv_voltar();CHECK(!strcmp(screen,"grade"),"Back from Options restores Grade");
   GfxRect pv=gv_preview_rect();
-  CHECK(pv.x==GV_MX+GV_MW*.51f&&pv.y==96&&pv.w==GV_MW*.49f,"preview matches marked frame origin and width");
-  CHECK(pv.y+pv.h==GV_BASE+gv_hh+40,"preview stops before pinned controls");
-  snprintf(gv_pagina,sizeof gv_pagina,"cartoes");point_focus(1601,0);
-  CHECK(gv_zone==6&&gv_card==1,"Cards pointer IDs remain distinct from grid IDs");
+  CHECK(pv.x==0&&pv.y==0&&pv.w==NV_TELA_W&&pv.h==NV_TELA_H,"dock preview covers full 1080p frame");
+  snprintf(gv_pagina,sizeof gv_pagina,"cartoes");
+  point_focus(GD_ID_TILE+1,0);
+  CHECK(gv_zone==6&&!gd_cart_lado&&gv_card==1,"Cards tile pointer IDs remain distinct from grid IDs");
+  point_focus(GD_ID_CARTAO+1,0);
+  CHECK(gv_zone==6&&gd_cart_lado&&gd_cart_lin==1,"Cards channel pointer IDs remain distinct from tile/grid IDs");
   snprintf(gv_pagina,sizeof gv_pagina,"grade");
   CHECK(failures==0,"layout contract complete");
-  gv_fonte[0]=0;gv_grupo[0]=0;gv_source_off=0;
+  gv_fonte[0]=0;gv_grupo[0]=0;gd_doca_alta=0;gd_doca_p=0;
+  gv_edge_x=0;gv_edge_y=0;gv_top=0;gv_lin=0;gv_rol=0;gv_rol_v=0;gd_foco_grade.w=0;
   failures+=guiav5_existing_main();
   return failures?1:0;
 }

@@ -72,6 +72,8 @@ void registro_abrir(void);
 // Mesma ilha de leitura; aviso informativo apos adicionar fonte, uma vez por TV.
 void registro_legal_abrir(void);
 void registro_aviso_legal(void);
+// O mesmo aviso com o nome da conta que se acabou de salvar.
+void registro_aviso_legal_conta(const char *nome);
 int registro_legal_aberto(void);
 // 1 depois que o painel foi aberto por Ajustes uma vez (o "NOVO" da linha).
 int  registro_ja_aberto(void);
@@ -117,4 +119,10 @@ int  registro_teste_etapas_builds(void);
 void registro_teste_resetar_etapas_builds(void);
 void registro_teste_n_erros_avisos(int *outErros, int *outAvisos);
 #endif
+// PELO COMPANION: o fim do log como ["HH:MM:SS","area","texto",sev],..., da linha
+// mais nova para a mais velha, ate encher `cap`. `sev` = o minimo (0 tudo, 1
+// avisos, 2 erros). Passa pelo mesmo corte do painel e por logexport_redact.
+// Devolve quantas linhas, -1 sem fonte nesta plataforma.
+int  registro_celular(int sev, char *dst, size_t cap);
+
 #endif

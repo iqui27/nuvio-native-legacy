@@ -1807,12 +1807,12 @@ void video_informacoes(VideoInfo *s) {
   if (avChamar("playinfo", NULL, selected, 0, 0, 0, buf, sizeof buf) < 1) return;
   if (audioAtual >= 0 && audioAtual < nAudio) {
     js_texto(buf, NULL, "audio", faixaAudio[audioAtual].codec, sizeof faixaAudio[audioAtual].codec);
-    int channels = (int)js_num(buf, NULL, "channels", 0);
+    int channels = js_int(buf, NULL, "channels", 0);
     if (channels > 0) faixaAudio[audioAtual].canais = channels;
   }
   js_texto(buf, NULL, "codec", s->codec, sizeof s->codec);
   s->fps = js_num(buf, NULL, "fps", 0);
-  s->kbps = (int)js_num(buf, NULL, "kbps", 0);
+  s->kbps = js_int(buf, NULL, "kbps", 0);
 }
 void video_estatisticas(VideoStats *s) {
   video_stats_vazio(s);

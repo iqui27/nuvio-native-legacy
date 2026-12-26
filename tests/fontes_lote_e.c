@@ -227,18 +227,46 @@ int main(int argc, char **argv) {
       "{\"name\":\"AIO 1080p\xF0\x9F\x87\xB9\xF0\x9F\x87\xB7\",\"title\":\"Movie.2024.1080p\",\"url\":\"https://example.invalid/a.mkv\"},"
       "{\"name\":\"AIO\",\"title\":\"Movie T\u00fcrk\u00e7e Dublaj 1080p\",\"url\":\"https://example.invalid/b.mkv\"},"
       "{\"name\":\"AIO\",\"title\":\"Movie 1080p ENG/TR SUBS\",\"url\":\"https://example.invalid/c.mkv\"},"
-      "{\"name\":\"AIO\",\"title\":\"Movie 1080p\\n\xF0\x9F\x87\xA9\xF0\x9F\x87\xAA Subs / \xF0\x9F\x87\xAB\xF0\x9F\x87\xB7\",\"url\":\"https://example.invalid/d.mkv\"}"
+      "{\"name\":\"AIO\",\"title\":\"Movie 1080p\\n\xF0\x9F\x87\xA9\xF0\x9F\x87\xAA Subs / \xF0\x9F\x87\xAB\xF0\x9F\x87\xB7\",\"url\":\"https://example.invalid/d.mkv\"},"
+      "{\"name\":\"AIO\",\"title\":\"Movie 1080p\\nSes: \xF0\x9F\x87\xB9\xF0\x9F\x87\xB7 / \xF0\x9F\x87\xAC\xF0\x9F\x87\xA7 \xE2\x80\xA2 Altyaz\xC4\xB1: \xF0\x9F\x87\xB9\xF0\x9F\x87\xB7\",\"url\":\"https://example.invalid/e.mkv\"},"
+      "{\"name\":\"AIO\",\"title\":\"Movie 1080p\\nSes: \xF0\x9F\x87\xB9\xF0\x9F\x87\xB7 \xE2\x80\xA2 Altyaz\xC4\xB1: \xF0\x9F\x87\xAC\xF0\x9F\x87\xA7\",\"url\":\"https://example.invalid/f.mkv\"}"
       "]}";
     Stream *out = NULL;
     int k = stream_extrair(json, "AIO", &out);
-    assert(k == 4 && out);
+    assert(k == 6 && out);
     for (int i = 0; i < k; i++) printf("labels[%d]=\"%s\"\n", i, out[i].audioRotulos);
     assert(evidenciaAudio(&out[0], "tr") == 1 && "flag glued to 1080p must be a word boundary");
     assert(evidenciaAudio(&out[1], "tr") == 1 && "Dublaj alias");
     assert(evidenciaAudio(&out[2], "tr") != 1 && "ENG/TR SUBS are subtitles, not audio");
     assert(evidenciaAudio(&out[3], "de") == 1 && evidenciaAudio(&out[3], "fr") != 1 &&
            "Torrentio \"Subs /\" section must not count as audio");
+    // #1087: Turkish "Ses:" opens the audio section (both flags count) and
+    // "Altyazı:" the subtitle one (its flag must not count as audio).
+    assert(evidenciaAudio(&out[4], "tr") == 1 && "Ses: section counts the Turkish flag as audio");
+    assert(evidenciaAudio(&out[4], "en") == 1 && "Ses: section counts the British flag as audio");
+    assert(evidenciaAudio(&out[5], "tr") == 1 && "Ses: alone still counts Turkish");
+    assert(evidenciaAudio(&out[5], "en") != 1 && "the Altyazı: section flag is not audio");
     free(out); }
-  printf("PASS: pacing table; UTF-8 wrap; [Cloud] dedupe; partial culling; badge rows\n");
+
+  // 8. VOD list: a row that does not fit whole is not drawn, so the empty strip
+  fprintf(stderr, "step 8\n");
+  //    at the edge must not be clickable. Every drawn row stays clickable.
+  stream_folha_vod(1, "");
+  setList(src, 24);
+  for (int i = 0; i < 60; i++) frame();
+  assert(modoVodCompacto());
+  { int drawn = 0, hidden = 0;
+    for (int row = 0; row < nOrdem; row++) {
+      float y = FOLHA_TOPO + linhaTopo(row) - rolagem, target = 0;
+      if (y + linhaAltura(row) <= FOLHA_TOPO || y >= folhaBase) continue;
+      for (int i = 0; i < navigationCount; i++)
+        if (navigation[i].group == 1 && navigation[i].id == row) target = navigation[i].rect.h;
+      if (vodLinhaPresenca(row) > .5f) { drawn++; assert(target > 0 && "drawn row must be clickable"); }
+      else { hidden++; assert(target == 0 && "empty strip selects a row nobody sees"); }
+    }
+    printf("vod rows: %d drawn, %d cut at the edge\n", drawn, hidden);
+    assert(drawn > 0 && hidden > 0); }
+  stream_folha_vod(0, NULL);
+  printf("PASS: pacing table; UTF-8 wrap; [Cloud] dedupe; partial culling; badge rows; VOD edge clicks\n");
   return 0;
 }

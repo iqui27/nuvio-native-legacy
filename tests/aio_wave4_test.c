@@ -26,6 +26,8 @@ void aiopair_close(void) { }
 int aiopair_state(char *s, size_t n) { if (n) s[0] = 0; return AIOPAIR_UNAVAILABLE; }
 int aiopair_expected_origin(char *o, size_t n) { snprintf(o, n, "%s", host); return o[0] != 0; }
 int aiopair_take(char *a, size_t n, char *o, size_t no) { (void)a; (void)n; (void)o; (void)no; return 0; }
+uint32_t aiopair_generation(void) { return 1u; }
+int aiopair_remaining_s(uint32_t agora) { (void)agora; return 270; }
 void ajustes_acento(float *r, float *g, float *b) { *r = *g = *b = .9f; }
 float ajustes_acento_tinta(float *r, float *g, float *b) { ajustes_acento(r, g, b); return .071f; }
 void plrui_material(GfxRect r, float radius, int modal, float a) { (void)r; (void)radius; (void)modal; (void)a; }
@@ -73,6 +75,7 @@ TxtEstilo txt_papel(int corpo, int peso) { (void)peso; return corpo >= 28 ? TXT_
 TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) { (void)e; (void)r; (void)g; (void)b; (void)a; captureText(s); return (TxtLinha){0}; }
 TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) { (void)e; (void)r; (void)g; (void)b; (void)a; (void)w; captureText(s); return (TxtLinha){0}; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float alpha) { (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)alpha; }
 float plrui_dicas(const char *const *teclas, const char *const *rotulos, int n, float x, float yc, int alinhaDir, float a) { (void)x; (void)yc; (void)alinhaDir; (void)a; for (int i = 0; i < n; i++) { if (teclas) captureText(teclas[i]); if (rotulos) captureText(rotulos[i]); } return 0; }
 void plrui_anel(float cx, float cy, float d, int cinza, Uint32 agora, float a) { (void)cx; (void)cy; (void)d; (void)cinza; (void)agora; (void)a; }
 void gfx_textura(GfxRect r, GLuint t) { (void)r; (void)t; }
@@ -140,6 +143,8 @@ void teclado_abrir_com(const char *t, const char *d, int m, const char *a, const
 }
 void teclado_mascarar(int v) { keyboardMasked = v; }
 void teclado_tipo(int tipo) { keyboardType = tipo; }
+void teclado_permitir_vazio(int permitir) { (void)permitir; }
+void teclado_segredo(int liga) { (void)liga; }
 int teclado_aberto(void) { return 0; }
 void teclado_evento(const SDL_Event *e) { (void)e; }
 void teclado_atualizar(float d, Uint32 a) { (void)d; (void)a; }
@@ -162,6 +167,16 @@ int celb_pegar(int d, char *dst, size_t n) { (void)d; (void)dst; (void)n; return
 void celb_fechar_dono(int d) { (void)d; mockPhoneOpen = 0; }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) { }
+float gfx_px_por_unidade(void) { return 1.0f; }
+int gfx_snap_ativo(void) { return 0; }
+int gfx_mini_ativo(void) { return 0; }
+int gfx_mini_alvo(GfxMini *m, int w, int h) { (void)m; (void)w; (void)h; return 0; }
+void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc) { (void)m; (void)x0; (void)y0; (void)esc; }
+void gfx_mini_terminar(void) {}
+void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a) { (void)m; (void)r; (void)raioPx; (void)a; }
+void gfx_mini_liberar(GfxMini *m) { (void)m; }
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; }
+void gfx_sem_girar(void) { }
 int ajustes_fonte_prioridade(void) { return 0; }
 int ajustes_p2p_ligado(void) { return p2p; }
 int ajustes_animacoes_reduzidas_usuario(void) { return 0; }
@@ -269,6 +284,22 @@ static void waitWorker(void) {
     SDL_Delay(1);
   }
   aioui_atualizar(0.01f, SDL_GetTicks());
+}
+// HUB-4 interpos modais de confirmacao no commit do REVISAR; os helpers
+// dirigem o modal como o controle da TV faria (mesma correcao de
+// tests/aiostreams_ui.c — o fluxo de PUT/conflict/undo do produto e o mesmo,
+// so a navegacao mudou no rework HUB-4 do dono).
+static void confirmaModalPerg(void) {
+  SDL_Event ev; memset(&ev,0,sizeof ev);
+  ev.type=SDL_KEYDOWN; ev.key.keysym.sym=SDLK_RETURN;
+  aioui_evento(&ev);
+}
+static void navegaModalPerg(int n) {
+  for(int i=0;i<n;i++) {
+    SDL_Event ev; memset(&ev,0,sizeof ev);
+    ev.type=SDL_KEYDOWN; ev.key.keysym.sym=SDLK_DOWN;
+    aioui_evento(&ev);
+  }
 }
 
 static void assertNoSecretsInText(const char *haystack) {
@@ -418,9 +449,15 @@ int main(void) {
   capturedText[0] = 0; secoes(); assert(strstr(capturedText, "[custom] 2160p"));
   aioui_evento(&esc);
 
-  // 5. SAUDE card: POST /api/v1/health-checks/test + TITULO multi-point paging (> 6 points)!
+  // 5. SAUDE card: HF-05 no auto-fire on open, then OK runs POST /api/v1/health-checks/test + TITULO multi-point paging (> 6 points)!
   mudar(SAUDE);
-  foco = 1; acao(); waitWorker();
+  foco = 1; acao();
+  assert(subModo == SUB_SAUDE_TESTE && reqHealth == 0);
+  {
+    SDL_Event ok = {0}; ok.type = SDL_KEYDOWN; ok.key.keysym.sym = SDLK_RETURN;
+    aioui_evento(&ok);
+  }
+  waitWorker();
   assert(subModo == SUB_SAUDE_TESTE && reqHealth == 1 && editState.healthResult && editState.healthResult->count == 2);
   capturedText[0] = 0; secoes();
   assert(strstr(capturedText, "Torrentio") && strstr(capturedText, "DeadAddon"));
@@ -452,7 +489,8 @@ int main(void) {
     assertNoSecretsInText(editState.cachedDiffs[i].after);
     assert(!strstr(editState.cachedDiffs[i].after, "ADDON_OPT_SECRET"));
   }
-  foco = 0; acao(); waitWorker();
+  foco = 0; acao(); // abre o modal HUB-4 "Aplicar mudancas?"
+  confirmaModalPerg(); waitWorker();
   assert(mockServerUserPut == 1 && !editState.hasConflict && editPendingCount() == 0);
   assert(strstr(mockServerRaw, "9007199254740993"));
   assert(strstr(mockServerRaw, "\"posterService\":\"rpdb\""));

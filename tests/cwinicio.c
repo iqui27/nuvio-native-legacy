@@ -80,6 +80,46 @@ int main(void) {
   remoto(2, 4, 40, cat_item(1)->retomadoMs - 1);
   assert(cat_item(0)->progresso == 70 && cat_item(1)->progresso == 70);
   assert(cat_item(2)->progresso == 0);
+
+  // Addon/Guia: a copia catalogada pode estar no progresso de E4 enquanto o
+  // perfil abre E3. Sem percentual exato no catalogo, o player usa o registro
+  // local de E3 em vez de comecar do zero.
+  player_abrir(1, NULL); player_definir_episodio(2, 3);
+  assert(retomarPct == 33);
+  player_encerrar();
+
+  // Um card A seguir mais novo (E4 a 0%) sozinho nao prova que E3 terminou:
+  // quem pulou para E4 sem concluir E3 continua podendo retomar E3 pelo Guia.
+  ProgRegistro local;
+  assert(prog_por_chave(SERIE "_s2e3", &local));
+  CatItem seguinte = *cat_item(1);
+  seguinte.temporada = 2; seguinte.episodio = 4; seguinte.progresso = 0;
+  seguinte.retomadoMs = local.lastWatchedMs + 1000;
+  cat_atualizar_item_sem_abas(1, &seguinte);
+  player_abrir(1, NULL); player_definir_episodio(2, 3);
+  assert(retomarPct == 33);
+  player_encerrar();
+
+  // Numeracao igual nao basta quando a identidade TVDB conhecida diverge:
+  // a conclusao do E3 456 do Trakt nao apaga a pausa do E3 123 do catalogo.
+  CatEp eps2[2] = {0};
+  eps2[0].temporada = 2; eps2[0].episodio = 3; eps2[0].tvdbEp = 123;
+  eps2[1].temporada = 2; eps2[1].episodio = 4; eps2[1].tvdbEp = 124;
+  cat_definir_episodios(1, eps2, 2);
+  trakt_teste_registrar_visto_tvdb(SERIE, 2, 3, local.lastWatchedMs + 1000, 456);
+  assert(!trakt_cw_concluiu(SERIE ":2:3", local.lastWatchedMs));
+  player_abrir(1, NULL); player_definir_episodio(2, 3);
+  assert(retomarPct == 33);
+  player_encerrar();
+
+  // Mas quando o historico confirma o E3 exato depois da pausa local — mesmo
+  // com E4 concluido depois dele — o registro antigo nao ressuscita.
+  trakt_teste_registrar_visto_tvdb(SERIE, 2, 3, local.lastWatchedMs + 1500, 123);
+  trakt_teste_registrar_visto_tvdb(SERIE, 2, 4, local.lastWatchedMs + 2000, 124);
+  assert(trakt_cw_concluiu(SERIE ":2:3", local.lastWatchedMs));
+  player_abrir(1, NULL); player_definir_episodio(2, 3);
+  assert(retomarPct == 0);
+  player_encerrar();
   SDL_Quit();
   puts("cwinicio: PASS (remote-only episode, manual source, newest copy wins)");
 }

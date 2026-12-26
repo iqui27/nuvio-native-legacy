@@ -7,6 +7,6 @@ flags=(-Isrc -O1 -g -Wall -Wextra -pthread)
 if [ "${SANITIZE:-1}" = 1 ]; then
   flags+=(-fsanitize=address -fno-omit-frame-pointer)
 fi
-cc "${flags[@]}" tests/plugins_descarte691.c src/rede.c -o "$D/t"
+cc "${flags[@]}" tests/plugins_descarte691.c src/rede.c src/redeurl.c -o "$D/t"
 "$D/t"
 echo "PASS: plugins descarte #691 (rede job)"

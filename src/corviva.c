@@ -137,6 +137,46 @@ static void claro(float h, float c, float out[3]) {
   lchParaSrgb(L, c, h, out);
   while (corviva_contraste(out, TINTA_ESC) < 4.5f && L < 0.97f) { L += 0.004f; lchParaSrgb(L, c, h, out); }
 }
+
+// Uma transicao em OKLab pode cruzar a faixa em que nem branco nem tinta
+// escura chegam a 4,5:1, mesmo quando os dois acentos de origem sao seguros.
+// Mantem matiz, tenta manter croma e move apenas L para a borda segura mais proxima.
+static void contrasteSeguroTinta(float rgb[3], int tintaBranca) {
+  const float *tinta = tintaBranca ? BRANCO_A : TINTA_ESC;
+  const float alvo = tintaBranca ? 4.6f : 4.5f;
+  float L, C, h, lo, hi, mid, seguro[3];
+  int i;
+  if (corviva_contraste(rgb, tinta) >= alvo) return;
+  lchDe(rgb, &L, &C, &h);
+
+  if (tintaBranca) {
+    lo = 0.0f; hi = L;
+    for (i = 0; i < 24; i++) {
+      mid = (lo + hi) * 0.5f;
+      lchParaSrgb(mid, C, h, seguro);
+      if (corviva_contraste(seguro, tinta) >= alvo) lo = mid;
+      else hi = mid;
+    }
+    lchParaSrgb(lo, C, h, rgb);
+  } else {
+    lo = L; hi = 1.0f;
+    for (i = 0; i < 24; i++) {
+      mid = (lo + hi) * 0.5f;
+      lchParaSrgb(mid, C, h, seguro);
+      if (corviva_contraste(seguro, tinta) >= alvo) hi = mid;
+      else lo = mid;
+    }
+    lchParaSrgb(hi, C, h, rgb);
+  }
+}
+
+static void contrasteSeguro(float rgb[3]) {
+  float cw = corviva_contraste(rgb, BRANCO_A);
+  float cd = corviva_contraste(rgb, TINTA_ESC);
+  if (cw >= 4.6f || cd >= 4.5f) return;
+  // Escolhe familia mais proxima do limite. Gradiente usa mesma familia.
+  contrasteSeguroTinta(rgb, cw > cd);
+}
 static float grausDe(float h) { float g = h / CV_GRAU; return g < 0.0f ? g + 360.0f : g; }
 void corviva_da_arte(const float bruto[3], float out[3]) {
   float L, C, h, c, g;
@@ -749,8 +789,8 @@ void corviva_quadro(float dt, int modo, int usarLogo, int reduzido) {
     }
     deForca = nv_ambiente_forca; paraForca = forca; alvoForca = forca;
     deReserva = nv_acento_reserva; paraReserva = fonteOk ? 0.0f : 1.0f;
-    // Primeiro quadro (cor do arranque) e animacoes reduzidas: sem transicao.
-    t = (!iniciado || reduzido) ? 1.0f : 0.0f;
+    // Primeiro quadro (cor do arranque): sem transicao.
+    t = iniciado ? 0.0f : 1.0f;
     if (iniciado) retargets++;
     iniciado = 1;
     if (t >= 1.0f) {
@@ -765,10 +805,10 @@ void corviva_quadro(float dt, int modo, int usarLogo, int reduzido) {
   alvoGrad = grad;
   if (t < 1.0f) {
     float e, u;
-    t += dt / CV_DURACAO_S;
-    if (reduzido || t > 1.0f) t = 1.0f;
+    t += dt / (reduzido ? 0.120f : CV_DURACAO_S);
+    if (t > 1.0f) t = 1.0f;
     u = 1.0f - t;
-    e = 1.0f - u * u * u;
+    e = reduzido ? t : 1.0f - u * u * u;
     for (k = 0; k < CV_NCOR; k++) {
       if (t >= 1.0f) { memcpy(corAtual(k), alvo[k], sizeof alvo[k]); continue; }
       { float l[3] = { deL[k][0] + (paraL[k][0] - deL[k][0]) * e,
@@ -779,6 +819,14 @@ void corviva_quadro(float dt, int modo, int usarLogo, int reduzido) {
     nv_ambiente_forca = deForca + (paraForca - deForca) * e;
     nv_acento_reserva = deReserva + (paraReserva - deReserva) * e;
   }
+  // O caminho entre duas paletas tambem e uma superficie de foco. Sem esta
+  // trava, um amarelo claro e um magenta profundo criam alguns quadros em que
+  // as duas tintas ficam abaixo de 4,5:1. A cor sai pela borda segura mais
+  // proxima, sem tocar o matiz nem o croma aprovados nos extremos.
+  contrasteSeguro(nv_acento_viva);
+  { CorvivaTokens tk;
+    corviva_tokens(nv_acento_viva, &tk);
+    for (k = 0; k < 3; k++) contrasteSeguroTinta(nv_grad_viva[k], tk.tintaBranca); }
   if (t >= 1.0f) nv_grad_ativo = alvoGrad;
   { static float ultimo[4] = { -1, -1, -1, -1 };
     if (memcmp(ultimo, nv_acento_viva, 3 * sizeof(float)) || ultimo[3] != nv_acento_reserva) {

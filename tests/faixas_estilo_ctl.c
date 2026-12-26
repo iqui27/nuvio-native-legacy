@@ -14,6 +14,8 @@ int video_n_audio(void) { return 1; }
 int mkvass_varredura(void) { return 0; }
 int addons_n_legendas(void) { return 0; }
 const Legenda *addons_legenda(int i) { (void)i; return NULL; }
+int audioext_tocando(void) { return 0; }
+int audioext_carregando(void) { return 0; }
 const char *player_id_canal(void) { return ""; }
 const char *i18n(const char *s) { return s; }
 static VideoLegendaEstilo estilo;
@@ -39,6 +41,35 @@ int player_leg_fonte_local_definir(int indice) { if (indice < 0 || indice >= leg
 static int ass;
 int assrender_ativo(void) { return ass; }
 int assrender_texto_simples(void) { return 0; }
+#if ASS_NOVO
+static int mockAssNovo = 0;
+static int mockLibass = 1;
+int ass_novo_ligado(void) { return mockAssNovo; }
+int assperf_get(int op) { return op == AP_LIBASS ? mockLibass : 0; }
+void assperf_set(int op, int v) { if (op == AP_LIBASS) mockLibass = v; }
+void assperf_definir(int id, int v) { if (id == AP_LIBASS) mockLibass = v; }
+void assperf_restaurar(void) { mockLibass = 1; }
+void assperf_rotulo(int op, char *dst, size_t n) { (void)op; snprintf(dst, n, "ok"); }
+void legimagem_valores(int *a, int *b, int *c) { if (a) *a = 0; if (b) *b = 0; if (c) *c = 0; }
+void legimagem_definir(int a, int b) { (void)a; (void)b; }
+void legimagem_ajustar(int deltaMs, int pesada) { (void)deltaMs; (void)pesada; }
+void legimagem_restaurar(void) {}
+void assrender_motor_invalidar(void) {}
+int legenda_ass_ativa(void) { return 0; }
+void legenda_desligar(void) {}
+void mkvass_parar(void) {}
+void video_escolher_legenda(int i) { (void)i; }
+void legsync_primaria_outra(int embutida) { (void)embutida; }
+int faixasmkv_overlay(const char *codecId, int textoSimples) { (void)codecId; (void)textoSimples; return 0; }
+int video_mkv_sondado(void) { return 0; }
+const char *video_url_atual(void) { return ""; }
+int video_legenda_ordinal_mkv(int i) { (void)i; return -1; }
+int xtream_url_limitada(const char *url) { (void)url; return 0; }
+void mkvass_iniciar_ordinal(const char *url, int ordinalFaixa) { (void)url; (void)ordinalFaixa; }
+void video_sondar_mkv_agora(void) {}
+Uint32 SDL_GetTicks(void) { return 0; }
+#endif
+const char *audioext_url(void) { return ""; }
 // "Edit: Main / Second" (owner 12/11): no second subtitle here, so the tab
 // edits the main one, as before the switch existed.
 Leg2Estado legenda2_estado(void) { return LEG2_NENHUMA; }
@@ -172,6 +203,40 @@ int main(void) {
   irPara(0); tecla(SDLK_RETURN, 0); assert(ctl == 0);                 // size stays a slider
   ctl = -1; ass = 0;
 
+  // M6 & chaveNegrito / chaveLibass spring animation (normal and reduced motion).
+  aberta = 1; modo = 1; coluna = FX_COL_ESTILO;
+  estilo.negrito = 0; chaveNegrito = 0.0f;
+  estilo.negrito = 1;
+  moverChaves(0.016f);
+  assert(chaveNegrito > 0.0f && chaveNegrito < 1.0f);
+  anim_politica_reduzida = 1;
+  moverChaves(0.016f);
+  assert(chaveNegrito == 1.0f);
+  anim_politica_reduzida = 0;
+#if ASS_NOVO
+  mockAssNovo = 1;
+  mockLibass = 0; chaveLibass = 0.0f;
+  mockLibass = 1;
+  moverChaves(0.016f);
+  assert(chaveLibass > 0.0f && chaveLibass < 1.0f);
+  anim_politica_reduzida = 1;
+  moverChaves(0.016f);
+  assert(chaveLibass == 1.0f);
+  mockLibass = 0;
+  moverChaves(0.016f);
+  assert(chaveLibass == 0.0f);
+  anim_politica_reduzida = 0;
+  mockAssNovo = 0;
+#endif
+  // M6 grid <-> control spring uses NV_MOLA_TELA (normal smooth, reduced instant).
+  ctl = 0; ctlAnim = 0.0f;
+  ctlAnim = anim_mola(ctlAnim, 1.0f, 0.016f, NV_MOLA_TELA);
+  assert(ctlAnim > 0.0f && ctlAnim < 1.0f);
+  anim_politica_reduzida = 1;
+  ctlAnim = anim_mola(ctlAnim, 1.0f, 0.016f, NV_MOLA_TELA);
+  assert(ctlAnim == 1.0f);
+  anim_politica_reduzida = 0;
+  ctl = -1;
   // TV, new OSD: Back gives the value back, OK keeps it, Position uses Up/Down,
   // Edge is a list and the colour grid stores a free RGB.
   osdNovoTeste = 1;

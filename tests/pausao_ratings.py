@@ -79,7 +79,8 @@ with tempfile.TemporaryDirectory(prefix='pausao-ratings-') as directory:
     c = Path(directory) / 'test.c'
     binary = Path(directory) / 'test'
     c.write_text(harness)
-    subprocess.run([os.environ.get('CC', 'cc'), str(c), '-Isrc', '-o', str(binary)], check=True)
+    flags = os.environ.get('CFLAGS', '').split()
+    subprocess.run([os.environ.get('CC', 'cc'), *flags, str(c), '-Isrc', '-o', str(binary)], check=True)
     failed = False
     for case in ('specials', 'sources', 'synopsis'):
         result = subprocess.run([str(binary), case], capture_output=True)

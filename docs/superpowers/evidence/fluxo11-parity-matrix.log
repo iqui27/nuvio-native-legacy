@@ -1,0 +1,5 @@
+$ tests/f11_parity_matrix.sh
+Fluxo 11 parity matrix: PASS (32 states, 32 Vidro + 32 Sólido refs)
+
+$ TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base a7c80129d
+SUMMARY: PASS=27 WARN=1 SKIP=0 FAIL=0

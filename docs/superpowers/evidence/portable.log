@@ -1,0 +1,7 @@
+$ wsl TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1
+[PASS] tokens-check
+[PASS] idiomas
+[PASS] varredura-i18n [0 new findings in touched files]
+[WARN] diff-hex-audit [2107 raw hex literals in existing diff]
+[PASS] all portable checks
+SUMMARY: PASS=26 WARN=1 SKIP=0 FAIL=0

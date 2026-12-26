@@ -186,11 +186,11 @@ static void test_offset_grid_focus(GfxRect dock, time_t start) {
   gv_ch[0].p[0] = (EpgProg){.ini=start+40*60, .fim=start+118*60, .titulo="Match", .desc=""};
   gv_ch[1].p[0] = (EpgProg){.ini=start, .fim=next, .titulo="News", .desc=""};
   gv_ch[1].p[1] = (EpgProg){.ini=next, .fim=next+3600, .titulo="Economy", .desc=""};
-  gv_gfoco.ok = 0;
+  gd_foco_grade.w = 0;
   gd_grade(dock);
   float left = gd_cel_rect(dock, &gv_ch[1].p[0], 0, GV_ROW_H).x;
   float right = gd_px(dock, next) - 10;
-  CHECK(gv_gfoco.x > left && gv_gfoco.x + gv_gfoco.w > right, "upper slot starts and ends later");
+  CHECK(gd_foco_grade.x > left && gd_foco_grade.x + gd_foco_grade.w > right, "upper slot starts and ends later");
   gv_event(SDLK_DOWN, 0);
   CHECK(gv_lin == 1 && gv_tfoc == start + 42*60 && gv_prog(gv_focus()) == &gv_ch[1].p[0],
         "Down selects the 00-45 slot at minute 42");
@@ -198,25 +198,23 @@ static void test_offset_grid_focus(GfxRect dock, time_t start) {
   for (int frame = 1; frame <= 45; frame++) {
     gv_dt = 1.f/60;
     gd_grade(dock);
-    int inside = gv_gfoco.w > 8 && fabsf(gv_gfoco.x - left) < .01f &&
-                 gv_gfoco.x + gv_gfoco.w <= right + .01f;
+    int inside = gd_foco_grade.w > 8 && fabsf(gd_foco_grade.x - left) < .01f &&
+                 gd_foco_grade.x + gd_foco_grade.w <= right + .01f;
     contained &= inside;
     if (frame == 9) CHECK(inside, "offset channel focus clears both titles at 150 ms");
   }
-  CHECK(contained && fabsf(gv_gfoco.x + gv_gfoco.w - right) < .01f,
+  CHECK(contained && fabsf(gd_foco_grade.x + gd_foco_grade.w - right) < .01f,
         "offset channel focus stays inside the slot until rest");
   gv_event(SDLK_RIGHT, 0);
   gd_grade(dock);
   float target = gd_px(dock, next);
-  CHECK(gv_lin == 1 && gv_tfoc == next && (anim_politica_reduzida ? gv_gfoco.x == target :
-        gv_gfoco.x > left && gv_gfoco.x < target), "Right follows the horizontal motion policy");
-  for (int frame = 1; frame < 45; frame++) gd_grade(dock);
-  float before = gv_gfoco.x;
+  CHECK(gv_lin == 1 && gv_tfoc == next && fabsf(gd_foco_grade.x - target) < .01f && target > left,
+        "Right lights the next cell in place, nothing travels");
   gv_event(SDLK_LEFT, 0);
   gd_grade(dock);
   target = gd_cel_rect(dock, &gv_ch[1].p[0], 0, GV_ROW_H).x;
-  CHECK(gv_lin == 1 && gv_tfoc == start && (anim_politica_reduzida ? gv_gfoco.x == target :
-        gv_gfoco.x > target && gv_gfoco.x < before), "Left follows the horizontal motion policy");
+  CHECK(gv_lin == 1 && gv_tfoc == start && fabsf(gd_foco_grade.x - target) < .01f,
+        "Left lights the previous cell in place, nothing travels");
   gv_tmin = gv_tdesl = 0;
   gv_tmin_v = 0;
   gv_lin = 0;
@@ -243,9 +241,9 @@ static void test_grid_focus(void) {
       gv_ch[1].p[1] = (EpgProg){.ini=end, .fim=end+3600, .titulo="Economy", .desc=""};
       float boundary = gd_px(dock, end);
       gv_lin = 0;
-      gv_gfoco.ok = 0;
+      gd_foco_grade.w = 0;
       gd_grade(dock);
-      CHECK(gv_gfoco.x + gv_gfoco.w > boundary, "source focus spans a longer programme");
+      CHECK(gd_foco_grade.x + gd_foco_grade.w > boundary, "source focus spans a longer programme");
       gv_event(SDLK_DOWN, 0);
       CHECK(gv_lin == 1 && gv_prog(gv_focus()) == &gv_ch[1].p[0], "Down keeps the selected time");
       /* Down on frame 22 at 60 Hz puts frame 33 at 200 ms. */
@@ -253,12 +251,12 @@ static void test_grid_focus(void) {
       for (int frame = 22; frame <= 66; frame++) {
         gv_dt = ((frame*1000+30)/60 - ((frame-1)*1000+30)/60) / 1000.f;
         gd_grade(dock);
-        int inside = gv_gfoco.ok && gv_gfoco.w > 8 && gv_gfoco.x + gv_gfoco.w <= boundary - 9.99f;
+        int inside = gd_foco_grade.w > 8 && gd_foco_grade.x + gd_foco_grade.w <= boundary - 9.99f;
         contained &= inside;
         if (frame == 33) CHECK(inside, "short focus stays inside the slot at frame 33");
       }
       CHECK(contained, "focus stays within the slot throughout the transition");
-      CHECK(gv_gfoco.ok && fabsf(gv_gfoco.x + gv_gfoco.w - boundary + 10) < .01f,
+      CHECK(fabsf(gd_foco_grade.x + gd_foco_grade.w - boundary + 10) < .01f,
             "grid focus settles at the programme edge with the original gap");
       CHECK(gd_px(dock, end) == boundary && gv_tdesl == 0 && gv_tmin == 0, "Down preserves the timeline");
       gv_event(SDLK_UP, 0);
@@ -273,7 +271,7 @@ static void test_grid_focus(void) {
   gv_ch[1] = saved[1];
   gv_tfoc = 0;
   gv_dt = dt;
-  gv_gfoco.ok = 0;
+  gd_foco_grade.w = 0;
   anim_politica_reduzida = reduced;
 }
 
@@ -291,6 +289,7 @@ int main(void) {
   CGLDestroyPixelFormat(format);
   assert(CGLSetCurrentContext(contextGL) == kCGLNoError);
 #endif
+  epg_so_provedores(1);
   dados_iniciar(getenv("NUVIO_DADOS"));
   context();
   stagingZerar(); sTeto = 30000;
@@ -355,6 +354,7 @@ int main(void) {
   test_grid_focus();
   /* Fluxo 05 (atlas JVCsq, camada «Focused broadcast», G-03): the hero over the
    * video describes the focused cell, not the stream behind the dock. */
+  gv_dt=0;   /* pose assentada: com relogio andando o texto novo espera o velho sair */
   saw_channel_a=saw_channel_b=0;gd_heroi(1);
   CHECK(saw_channel_a&&!saw_channel_b,"hero describes the focused row while another channel plays");
   float px,py,pw,ph;guia_preview_rect(&px,&py,&pw,&ph);
@@ -384,11 +384,13 @@ int main(void) {
   gv_grupo[0]=0;gv_go("opcoes");focus=5100;gv_activate();
   CHECK(!gv_grupo[0],"Options Live filter clears the filter");
   gv_snap_force=1;gv_snapshot();
-  /* Codex #983: Back mid-opening reverses from the island's current shape. */
-  gv_go("opcoes");gv_folha_t=.3f;gd_ilha_passo(gv_folha_t,1);{float k0=gd_ilha_k;
-   gv_voltar();gd_ilha_passo(gv_sai_t,0);
-   CHECK(fabsf(gd_ilha_k-k0)<.01f&&gv_sai_t<1,"Back mid-opening keeps the island shape");}
-  gv_sai_t=0;gv_sai[0]=0;
+  /* T5 / F05Ilha: Back mid-opening reverses from the island's current shape proportionally. */
+  gv_go("opcoes");gv_folha_t=.3f;gd_ilha_est.t_ms=0.3*gd_ilha_est.dur_ms;gd_ilha_sync_est();
+  {float k0=gd_ilha_k;
+   gv_voltar();
+   CHECK(fabsf(gd_ilha_k-k0)<.01f&&gv_sai_t<1&&fabs(gd_ilha_est.dur_ms-180.0*0.3)<0.5,
+         "Back mid-opening keeps the island shape");}
+  gv_sai_t=0;gv_sai[0]=0;memset(&gd_ilha_est,0,sizeof gd_ilha_est);
   /* Codex #983: Cards columns fit the dock width in portrait and on TV. */
   CHECK(gd_cart_cols((GfxRect){48,574,1824,458})==3,"TV dock keeps three category columns");
   CHECK(gd_cart_cols((GfxRect){48,574,984,458})<3,"narrow dock drops category columns");
@@ -414,11 +416,11 @@ int main(void) {
   {CatItem none;CHECK(!strcmp(screen,"grade")&&guia_pediu_preview(&none),"remote OK on a row ignores a stale top-bar focus");
    while(guia_pediu_preview(&none));}
   if(strcmp(screen,"grade"))gv_go("grade");gv_zone=0;gv_top=0;gv_lin=0;
-  /* The favourites row stays reachable without pins: «All N» opens the library. */
+  /* Without pins the favourites row has only «Todas N», in the tab row (G-01). */
   gv_npins=0;gv_zone=0;gv_event(SDLK_UP,0);
-  CHECK(gv_zone==1&&gv_pin==0,"Up reaches the favourites row even without pins");
+  CHECK(gv_zone==8&&focus==GD_ID_FILTRO+gd_filtro_ativo(),"Up reaches the active category even without pins");
   gv_event(SDLK_UP,0);
-  CHECK(gv_zone==5&&focus==1104,"Up from favourites reaches Search");
+  CHECK(gv_zone==5&&focus==1104,"Up from the category row reaches Search");
   gv_zone=0;gv_npins=1;
   for(int i=0;i<3;i++)gv_event(SDLK_UP,0);
   for(int i=0;i<3;i++){gv_event(SDLK_ESCAPE,0);CHECK(gv_zone==down[i],"Back retraces the vertical focus chain");}
@@ -555,41 +557,50 @@ int main(void) {
   gv_fonte[0]=0;snprintf(gv_pagina,sizeof gv_pagina,"cartoes");snprintf(screen,sizeof screen,"cartoes");
   gv_off=gv_lin=gd_cart_lin=0;gd_cart_lado=1;gv_zone=6;gv_snap_force=1;gv_snapshot();
   for(int i=0;i<4;i++)gv_event(SDLK_DOWN,0);
-  CHECK(gd_cart_lin==4&&gv_off==1,"Cards Down reveals the fifth channel");
+  CHECK(gd_cart_lin==4&&gv_off==2,"Cards Down reveals the fifth channel with the next one already in view");
   gv_event(SDLK_PAGEDOWN,0);
-  CHECK(gd_cart_lin==8&&gv_off==5,"Cards PageDown advances through the channel list");
+  CHECK(gd_cart_lin==8&&gv_off==6,"Cards PageDown advances through the channel list");
   gv_event(SDLK_PAGEUP,0);
-  CHECK(gd_cart_lin==4&&gv_off==4,"Cards PageUp returns through the channel list");
+  CHECK(gd_cart_lin==4&&gv_off==3,"Cards PageUp returns through the channel list");
   {GfxRect d=gd_doca();int nc=gd_cart_cols(d);
    float lx=d.x+GD_PAD,lw=d.w-2*GD_PAD-24-(nc*277.0f-12);
    gd_cart_wheel=0;
    PonteiroRolagem roll={PONT_ROL_INICIO,1,0,0,lx+10,d.y+160};
    int aceita=gd_cart_rolar(&roll);
-   roll.fase=PONT_ROL_MOVER;roll.delta=-69.0f;gd_cart_rolar(&roll);
-   CHECK(aceita&&gd_cart_lin==5&&gv_off==4,"Cards wheel scrolls the channel list");}
+   roll.fase=PONT_ROL_MOVER;roll.delta=-GD_CART_PASSO;gd_cart_rolar(&roll);
+   CHECK(aceita&&gd_cart_lin==5&&gv_off==3,"Cards wheel scrolls the channel list");}
   snprintf(gv_numero,sizeof gv_numero,"35");gv_numero_confirmar();
   {GVCh *f=gv_focus();CHECK(gd_cart_lin==34&&gv_off>0&&gd_cart_lin>=gv_off&&gd_cart_lin<gv_off+4&&f&&!strcmp(f->id,"many-34"),
     "numeric shortcut reveals its channel inside Cards");}
-  /* Compact G-14 preview: the four remaining actions form one uninterrupted
-   * D-pad path and Back returns to the originating channel row. */
+  /* G-14 full 7-action channel sheet: all 7 actions form one uninterrupted
+   * D-pad path and Back returns to the originating channel row consuming long-OK KEYUP. */
   gv_off=gv_lin=gd_cart_lin=2;gd_cart_lado=1;gv_zone=6;gv_snap_force=1;gv_snapshot();
-  gv_ok_segurado();
-  CHECK(!strcmp(screen,"canal-opcoes")&&focus==1923,"compact channel menu opens on EPG action");
+  gv_ok_pressionado=1;gv_ok_longo=1;gv_ok_segurado();
+  CHECK(!strcmp(screen,"canal-opcoes")&&focus==1923,"G-14 channel menu opens on EPG action");
   num_focus=0;gv_folha_t=1;gv_screen();
   gv_event(SDLK_UP,0);
-  CHECK(focus==1920,"compact channel menu reaches favorite action");
+  CHECK(focus==1921,"G-14 channel menu reaches rename action");
+  gv_event(SDLK_UP,0);
+  CHECK(focus==1920,"G-14 channel menu reaches favorite action");
+  gv_event(SDLK_DOWN,0);gv_event(SDLK_DOWN,0);
+  CHECK(focus==1923,"G-14 channel menu returns to EPG action");
   gv_event(SDLK_DOWN,0);
-  CHECK(focus==1923,"compact channel menu returns to EPG action");
+  CHECK(focus==1924,"G-14 channel menu reaches logo action");
   gv_event(SDLK_DOWN,0);
-  CHECK(focus==1926,"compact channel menu reaches reminder action");
+  CHECK(focus==1925,"G-14 channel menu reaches folder action");
   gv_event(SDLK_DOWN,0);
-  CHECK(focus==1916,"compact channel menu reaches recording action");
+  CHECK(focus==1926,"G-14 channel menu reaches reminder action");
   gv_event(SDLK_DOWN,0);
-  CHECK(focus==1916,"compact channel menu stops after the fourth action");
+  CHECK(focus==1916,"G-14 channel menu reaches recording action");
+  gv_event(SDLK_DOWN,0);
+  CHECK(focus==1916,"G-14 channel menu stops after the seventh action");
   gv_event(SDLK_ESCAPE,0);
+  CHECK(gv_ok_solta_consumir==1,"Back from G-14 arms long-OK KEYUP consumption");
+  gv_tecla_solta(SDLK_RETURN);gv_ok_pressionado=0;
+  CHECK(gv_ok_solta_consumir==0,"long-OK KEYUP after closing G-14 is consumed");
   {GVCh *f=gv_canal_focado();
    CHECK(!strcmp(screen,"cartoes")&&gv_zone==6&&gd_cart_lado==1&&gd_cart_lin==2&&f&&!strcmp(f->id,"many-2"),
-    "Back from compact channel menu returns to the originating channel");}
+    "Back from G-14 channel menu returns to the originating channel");}
   query[0]=0;
   /* Review #983: a folha Opcoes nao pode parar na terceira fonte. */
   stagingZerar();sTeto=30000;char chave_d[LTV_CHAVE]="";
@@ -649,6 +660,7 @@ int main(void) {
      "<programme start=\"%s\" stop=\"%s\" channel=\"xml-mixed\"><title>Mixed past two</title></programme>"
      "<programme start=\"%s\" stop=\"%s\" channel=\"xml-mixed\"><title>Mixed future</title></programme></tv>",
      ini,fim,curi,curf,nxi,nxf,fari,farf,p1i,p1f,p2i,p2f,mxi,mxf);
+   {Uint32 w0=SDL_GetTicks();while(epg_estado()==EPG_BAIXANDO&&SDL_GetTicks()-w0<5000){epg_passo();SDL_Delay(1);}}
    assert(epg_xml_processar(xml)==7);
    guia_epg_manual_definir("gap-late","","xml-late");
    guia_epg_manual_definir("gap-after","","xml-full");
@@ -679,24 +691,42 @@ int main(void) {
   player_restaurar();player_minimizar_para_guia(0,0,NV_TELA_W,NV_TELA_H);guia_adotar_canal("gap-late");
   {GVCh *f=gv_focus();CHECK(!strcmp(screen,"grade")&&gv_zone==0&&gv_lin==1&&f&&!strcmp(f->id,"gap-late"),
     "returning from the player keeps the delayed-schedule grid row");}
+  /* Zapping through the mini guide changes the channel without the grid: Back
+   * must land on the channel on air, dropping the filter that hides it. */
+  gv_zone=5;focus=1104;gv_tfoc=time(NULL)+3600;
+  {CatItem tv2={.tipo="channel",.imdb="gap-far",.titulo="gap-far"};
+   cat_definir(&tv2,1);player_abrir(0,NULL);player_marcar_canal(&tv2);}
+  player_restaurar();player_minimizar_para_guia(0,0,NV_TELA_W,NV_TELA_H);guia_adotar_canal("gap-far");
+  {GVCh *f=gv_canal_focado();CHECK(gv_zone==0&&focus==-1&&!gv_tfoc&&f&&!strcmp(f->id,"gap-far"),
+    "Back after a mini guide zap focuses the channel on air");}
+  snprintf(gv_grupo,sizeof gv_grupo,"%s",GV_FAV);gv_lin=0;gv_snap_force=1;gv_snapshot();
+  guia_adotar_canal("gap-late");
+  {GVCh *f=gv_canal_focado();CHECK(!gv_grupo[0]&&f&&!strcmp(f->id,"gap-late"),
+    "a filter without the channel on air yields to it");}
+  snprintf(screen,sizeof screen,"cartoes");snprintf(gv_pagina,sizeof gv_pagina,"cartoes");
+  gv_zone=6;gd_cart_lado=0;gv_card=0;gv_lin=gd_cart_lin=0;gv_off=0;gv_snap_force=1;gv_snapshot();
+  guia_adotar_canal("gap-far");
+  {GVCh *f=gv_canal_focado();CHECK(gv_zone==6&&gd_cart_lado&&f&&!strcmp(f->id,"gap-far"),
+    "Cards also focus the channel on air");}
+  gd_cart_lado=0;gd_cart_lin=0;
+  snprintf(screen,sizeof screen,"grade");snprintf(gv_pagina,sizeof gv_pagina,"grade");
   player_encerrar();
   {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
   /* Controle na grade atrasada: DIREITA primeiro foca o primeiro programa
-   * futuro; ESQUERDA devolve o agora antes de abrir a lateral. */
+   * futuro; ESQUERDA devolve o agora antes de subir para as categorias. */
   gv_lin=1;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_snap_force=1;gv_snapshot();
-  gv_gfoco.ok=0;gd_grade(gd_doca());
-  float foco_agora_w=gv_gfoco.w;
-  CHECK(gv_gfoco.ok&&foco_agora_w>1000,"delayed grid row starts with full-row now focus");
+  gd_foco_grade.w=0;gd_grade(gd_doca());
+  float foco_agora_w=gd_foco_grade.w;
+  CHECK(foco_agora_w>1000,"delayed grid row starts with full-row now focus");
   {time_t futuro=gv_ch[1].p[0].ini;
    gv_event(SDLK_RIGHT,0);
    CHECK(gv_tfoc==futuro,"remote Right first focuses the delayed channel's first future programme");
-   gv_tmin=(float)gv_tdesl;gv_gfoco.ok=0;gd_grade(gd_doca());
-   CHECK(gv_gfoco.ok&&gv_gfoco.w<foco_agora_w*.75f,"remote Right narrows focus from the row to the first future cell");
+   gv_tmin=(float)gv_tdesl;gd_foco_grade.w=0;gd_grade(gd_doca());
+   CHECK(gd_foco_grade.w<foco_agora_w*.75f,"remote Right narrows focus from the row to the first future cell");
    gv_event(SDLK_LEFT,0);
-   CHECK(gv_tfoc==0&&gv_zone==0&&!gv_side_open,"remote Left returns from future focus to now before opening the sidebar");
+   CHECK(gv_tfoc==0&&gv_zone==0&&!gv_side_open,"remote Left returns from future focus to now before the category row");
    gv_event(SDLK_LEFT,0);
-   CHECK(gv_side_open&&gv_zone==3,"remote Left at now opens the sidebar");
-   gv_side_leave();}
+   CHECK(!gv_side_open&&gv_zone==8&&focus==GD_ID_FILTRO+gd_filtro_ativo(),"remote Left at now reaches the active category");}
   /* Lacuna com passado e futuro: ao voltar do futuro, ESQUERDA atravessa a
    * lacuna para o agora; nao pode parar num programa que ja terminou. */
   gv_lin=4;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_snap_force=1;gv_snapshot();
@@ -706,24 +736,24 @@ int main(void) {
   CHECK(gv_tfoc==gv_ch[4].p[2].ini,"remote Right focuses the programme after a schedule gap");
   gv_event(SDLK_LEFT,0);
   CHECK(gv_tfoc==0&&gv_zone==0&&!gv_side_open,"remote Left across a schedule gap returns to now");
-  /* Rever: no programa mais antigo carregado, ESQUERDA abre a biblioteca em
+  /* Rever: no programa mais antigo carregado, ESQUERDA sobe para a categoria ativa em
    * vez de voltar ao programa mais recente e prender a navegacao em ciclo. */
   snprintf(screen,sizeof screen,"catchup");
   gv_lin=4;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_side_open=0;gv_snap_force=1;gv_snapshot();
   gv_event(SDLK_LEFT,0);
   CHECK(gv_tfoc==gv_ch[4].p[0].ini&&!gv_side_open,"Catch-up Left reaches the oldest loaded programme");
   gv_event(SDLK_LEFT,0);
-  CHECK(gv_side_open&&gv_zone==3,"Catch-up Left at the oldest loaded programme opens the library");
-  gv_side_leave();snprintf(screen,sizeof screen,"grade");
+  CHECK(!gv_side_open&&gv_zone==8,"Catch-up Left at the oldest loaded programme reaches the active category");
+  snprintf(screen,sizeof screen,"grade");
   /* Quando a programacao so comeca fora da janela visivel, a linha ainda
    * precisa manter um foco visivel; o foco nao pode sumir com a celula. */
-  gv_lin=3;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_tmin=0;gv_gfoco.ok=0;gv_snap_force=1;gv_snapshot();
+  gv_lin=3;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_tmin=0;gd_foco_grade.w=0;gv_snap_force=1;gv_snapshot();
   gd_grade(gd_doca());
-  CHECK(gv_gfoco.ok&&gv_gfoco.w>100,"Grid keeps visible row focus when the only programme starts beyond the visible window");
+  CHECK(gd_foco_grade.w>100,"Grid keeps visible row focus when the only programme starts beyond the visible window");
   gv_event(SDLK_RIGHT,0);
   CHECK(gv_tfoc==gv_ch[3].p[0].ini&&gv_tdesl>0,"remote Right scrolls a far future programme into the grid window");
-  gv_tmin=(float)gv_tdesl;gv_gfoco.ok=0;gd_grade(gd_doca());
-  CHECK(gv_gfoco.ok&&gv_gfoco.w>100,"explicit far future focus remains visible after horizontal scrolling");
+  gv_tmin=(float)gv_tdesl;gd_foco_grade.w=0;gd_grade(gd_doca());
+  CHECK(gd_foco_grade.w>100,"explicit far future focus remains visible after horizontal scrolling");
   /* Com grade normal, navegar explicitamente para um programa futuro mantem o
    * comportamento de lembrete; a correcao vale apenas para o OK no agora. */
   gv_lin=2;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_tmin=0;gv_snap_force=1;gv_snapshot();
@@ -748,11 +778,24 @@ int main(void) {
   { EpgProg curto={0};curto.ini=gd_t_base()+3600;curto.fim=curto.ini+900;curto.titulo="Portrait short";curto.desc="";
     GVCh estreito={0};snprintf(estreito.id,sizeof estreito.id,"portrait-short");snprintf(estreito.nome,sizeof estreito.nome,"Portrait");
     estreito.np=1;estreito.p[0]=curto;saw_short_program=0;
-    gd_celulas((GfxRect){0,0,900,458},0,GV_ROW_H,&estreito,0,NULL,0);
+    gd_celulas((GfxRect){0,0,900,458},0,GV_ROW_H,&estreito,&(GDLinhaFoco){0},0);
     CHECK(saw_short_program,"portrait short programme keeps a compact visible title"); }
   /* Cartoes e uma leitura do agora: ao voltar da navegacao temporal para essa
    * pagina, OK na linha sintoniza o canal em vez de virar lembrete. */
-  gv_go("cartoes");
+  {/* Grade <-> Cartoes: uma dock so. Ela desce quadro a quadro, inverte da pose
+    * em que esta e as contas de linha valem a dock assentada desde o 1o quadro. */
+    char ult0[48];snprintf(ult0,sizeof ult0,"%s",gv_pag_ult);
+    gv_pag_ult[0]=0;gd_cart_passo(0);snprintf(gv_pag_ult,sizeof gv_pag_ult,"grade");
+    float ini=gd_doca().y,ant=ini,maior=0,meio;int sobe=1,vis_ok=1,k=0;
+    gv_go("cartoes");
+    int rows=gd_cart_rows(gd_doca_em(1));
+    for(;k<8;k++){gd_cart_passo(1/60.0f);float y=gd_doca().y;sobe&=y>ant;maior=fmaxf(maior,y-ant);ant=y;vis_ok&=gd_cart_rows(gd_doca())==rows;}
+    meio=ant;gv_go("grade");gd_cart_passo(1/60.0f);
+    CHECK(sobe&&vis_ok&&meio<GD_TOPO_CARTOES&&maior<(GD_TOPO_CARTOES-ini)*.25f,"Grade to Cards moves one dock from the first frame, without a jump");
+    CHECK(gd_doca().y<meio&&meio-gd_doca().y<maior*1.5f,"going back midway starts from the current dock pose");
+    gv_go("cartoes");for(k=0;k<60;k++)gd_cart_passo(1/60.0f);
+    CHECK(gd_doca().y==GD_TOPO_CARTOES,"Cards dock settles at its board height");
+    snprintf(gv_pag_ult,sizeof gv_pag_ult,"%s",ult0);}
   gd_cart_lado=1;gd_cart_lin=gv_lin=2;gv_zone=6;focus=-1;
   CHECK(gv_tfoc==0,"entering Cards clears explicit future time focus");
   gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);

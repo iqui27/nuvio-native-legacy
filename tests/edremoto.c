@@ -9,6 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef __APPLE__
+#include <unistd.h>  /* mkdtemp */
+#endif
 
 static time_t gAgora = 1700000000;
 static time_t mockAgora(void) { return gAgora; }
@@ -141,6 +144,20 @@ int main(void) {
     assert(edremoto_obter_edicao("ch2", &ed) == 1 && ed.oculto == 0);
     assert(edremoto_obter_edicao("ch3", &ed) == 1 && !strcmp(ed.nome, "TNT Brasil"));
     puts("ok   Auto-commit mode persists across restart and encerrar() locks code");
+  }
+
+  // 6. Renomear ou ocultar nao tira o canal do lugar; so a ordem explicita conta
+  {
+    char ids[8][96];
+    assert(edremoto_aplicar_lote("{\"edits\":[{\"id\":\"solto\",\"nome\":\"Solto\"}]}", 1) == 0);   // sem sessao
+    char cod[16]; time_t exp = 0;
+    assert(edremoto_gerar_codigo(cod, sizeof cod, &exp) == 1);
+    assert(edremoto_aplicar_lote("{\"edits\":[{\"id\":\"solto\",\"nome\":\"Solto\"}]}", 1) == 1);
+    assert(edremoto_ordem(ids, 8) == 3);
+    assert(edremoto_aplicar_lote("{\"ordem\":[\"solto\"]}", 1) == 1);
+    assert(edremoto_ordem(ids, 8) == 4 && !strcmp(ids[0], "solto") && !strcmp(ids[1], "ch3"));
+    edremoto_encerrar();
+    puts("ok   Rename and hide keep the channel in place");
   }
 
   printf("edremoto: PASS\n");

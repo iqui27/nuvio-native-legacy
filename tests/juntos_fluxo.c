@@ -5,6 +5,9 @@
 
 static int playing, prepared, pauses, starts, lobby, failedVideo, roomErrors;
 static int selectedStream = 0, socketPending;
+static int socketState = DWS_CONECTANDO;
+static const char *socketMsgs[4];
+static int nSocketMsgs, socketMsgPos;
 #ifdef JUNTOS_AUTH
 static int authAvailable, authCalls;
 #endif
@@ -14,9 +17,12 @@ static int personalSpeed = 100;
 int video_velocidade_atual(void) { return personalSpeed; }
 void video_velocidade(int v) { personalSpeed = v; }
 void video_estatisticas(VideoStats *s) { memset(s, 0, sizeof *s); }
-int dws_estado(DiscordWs *w) { (void)w; return DWS_CONECTANDO; }
+int dws_estado(DiscordWs *w) { (void)w; return socketState; }
 int dws_codigo_fechamento(DiscordWs *w) { (void)w; return 0; }
-char *dws_receber(DiscordWs *w) { (void)w; return NULL; }
+char *dws_receber(DiscordWs *w) {
+  (void)w;
+  return socketMsgPos < nSocketMsgs ? strdup(socketMsgs[socketMsgPos++]) : NULL;
+}
 void juntosui_evento(const JsEvento *e) { (void)e; }
 void juntosui_fonte_diferente(int v, int pal) { (void)v; (void)pal; }
 static Stream testStream;
@@ -56,6 +62,10 @@ void juntosui_sala_fechou(void) {}
 static char lastRoomError[32];
 void juntosui_erro(const char *k) { snprintf(lastRoomError, sizeof lastRoomError, "%s", k); roomErrors++; }
 void juntosui_convite(const JuntosConvite *c) { (void)c; }
+static int convitesLimpos, nConvitesConfirmados;
+static char conviteConfirmado[96];
+void juntosui_convites_limpar(void) { convitesLimpos++; nConvitesConfirmados = 0; conviteConfirmado[0] = 0; }
+void juntosui_convite_confirmado(const char *id) { nConvitesConfirmados++; snprintf(conviteConfirmado, sizeof conviteConfirmado, "%s", id ? id : ""); }
 void atividade_junto(const char *a, const char *b, const char *c, const char *d, int t, int e, int s) { (void)a; (void)b; (void)c; (void)d; (void)t; (void)e; (void)s; }
 DiscordWs *dws_abrir(const char *u) { (void)u; return socketPending ? (DiscordWs *)&socketPending : NULL; }
 void dws_fechar(DiscordWs *w) { (void)w; }
@@ -159,18 +169,66 @@ int main(void) {
   for (int i = 0; i < 3; i++) jsm_passo(i ? &guests[i - 1] : &motor, now);
   assert(starts == 3 && playing);
   assert(!juntos_precarregando());
-  // Invite while POST /v1/sala is in flight: queued, then sent once the room id arrives.
+  // Invite while POST /v1/sala is in flight: the HTTP answer alone is not
+  // enough. The Durable Object is authoritative, so the batch leaves only
+  // after the first websocket snapshot confirms this TV as host.
   assert(!fioVivo); fioVivo = 1;   // keep requests in the queue, no worker thread
-  fase = JF_CRIANDO; salaId[0] = 0; prep.n = 0;
+  fase = JF_CRIANDO; salaId[0] = 0; prep.n = 0; prep.enviados = 0;
+  motor.temSala = 0; motor.conectado = 0;
+  socketPending = 1; socketState = DWS_CONECTANDO;
+  nSocketMsgs = socketMsgPos = 0;
   const char *friend1 = "friend1";
-  juntos_convidar(&friend1, 1);
+  assert(juntos_convidar(&friend1, 1));
+  assert(juntos_convidar(&friend1, 1)); // OK repetido antes da resposta HTTP
   assert(prep.n == 1 && nFila == 0);
-  char reply[] = "{\"id\":\"0123456789abcdef0123456789abcdef\",\"codigo\":\"K7M2\"}";
+  prep.enviados = 1;
+  assert(juntos_convidar(&friend1, 1) && prep.n == 1); // já incluído no POST em voo
+  prep.enviados = 0;
+  char reply[] = "{\"id\":\"0123456789abcdef0123456789abcdef\",\"codigo\":\"K7M2\",\"bilhete\":\"fixture\",\"ws\":\"ws://fixture.invalid\"}";
   Resp created = { .tipo = OP_CRIAR, .status = 200, .txt = reply };
   resposta(&created);
+  assert(ws && fase == JF_CONECTANDO);
+  assert(nFila == 0 && convitesAguardamRetrato);
+  socketState = DWS_ABERTO;
+  socketMsgs[0] = "{\"t\":\"sala\",\"seq\":1,\"s\":10000,\"rel\":{\"estado\":\"lobby\",\"pos0\":0,\"t0\":10000},\"membros\":[{\"id\":\"host\",\"nome\":\"Host\",\"anf\":true,\"on\":true,\"st\":\"carregando\"}]}";
+  nSocketMsgs = 1;
+  websocket((Uint32)now);
+  assert(motor.temSala && !convitesAguardamRetrato);
   assert(nFila == 1 && fila[0].tipo == OP_CONVIDAR && strstr(fila[0].corpo, "\"friend1\""));
+  free(fila[0].corpo); nFila = 0;
+  socketState = DWS_CONECTANDO;
+  nSocketMsgs = socketMsgPos = 0;
+  char inviteReply[] = "{\"convidados\":[\"friend1\"]}";
+  Resp invited = { .tipo = OP_CONVIDAR, .status = 200, .txt = inviteReply };
+  resposta(&invited);
+  assert(nConvitesConfirmados == 1 && !strcmp(conviteConfirmado, "friend1"));
+  Resp inviteDenied = { .tipo = OP_CONVIDAR, .status = 404, .txt = inviteReply };
+  int confirmadosAntes = nConvitesConfirmados;
+  int antesErroConvite = roomErrors;
+  resposta(&inviteDenied);
+  assert(nConvitesConfirmados == confirmadosAntes);
+  assert(roomErrors == antesErroConvite + 1 && !strcmp(lastRoomError, "convite"));
+  Resp emptyInvite = { .tipo = OP_CONVIDAR, .status = 200, .txt = "{\"convidados\":[]}" };
+  resposta(&emptyInvite);
+  assert(nConvitesConfirmados == confirmadosAntes && roomErrors == antesErroConvite + 2);
+  nFila = FILA;
+  assert(!juntos_convidar(&friend1, 1));
+  assert(roomErrors == antesErroConvite + 3);
+  // Se nem a criação couber na fila, o lobby deve permitir outra tentativa.
+  fase = JF_PREPARADO;
+  salaId[0] = 0;
+  criarSala();
+  assert(fase == JF_PREPARADO && salaFalhou && prep.enviados == 0);
+  assert(roomErrors == antesErroConvite + 4 && !strcmp(lastRoomError, "rede"));
+  nFila = 0;
+  zerar();   // later Android/auth fixtures start their own independent room
 #ifdef JUNTOS_TCL
-  fase = JF_PREPARADO; abrirPedido = 0; failedVideo = 1;
+  // A sessão anterior encerrou o motor. Prepare uma sala nova antes de simular a falha local.
+  juntos_preparar("tt1", 0, 0, "Film", "", NULL, 0, 0);
+  assert(fase == JF_PREPARADO && temMotor);
+  assert(juntos_pediu_abrir(imdb, sizeof imdb, &season, &episode,
+                            title, sizeof title, poster, sizeof poster));
+  failedVideo = 1;
   juntos_passo(10004);
   assert(fase == JF_OCIOSO && !temMotor); // a failure of our own source still exits
 #endif

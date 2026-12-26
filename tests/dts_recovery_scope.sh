@@ -37,7 +37,7 @@ elif [[ $os_name == Darwin ]]; then
 else
   prefix=/tmp/nuvio-dts-host
 fi
-flags=(-std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-misleading-indentation -ffunction-sections -fdata-sections)
+flags=(-std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-deprecated-declarations -Wno-misleading-indentation -ffunction-sections -fdata-sections)
 cc "${flags[@]}" -I"$prefix/include" tests/dts_recovery_scope.c "$gc_flag" \
  -L"$prefix/lib" $AV_LIBS \
  -lm -lpthread -ldl -o "$task_tmp/timestamp"

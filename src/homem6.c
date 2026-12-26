@@ -5,6 +5,7 @@
 // a capa do Rico vai de 256 a 276, o logo nao cresce), entao o desenho
 // interpola entre as duas pela mola do foco em vez de escalar o repouso.
 #include "homem6.h"
+#include "botoes.h"
 #include "ajustes.h"
 #include "idioma.h"
 #include "layout.h"
@@ -13,6 +14,7 @@
 #include "text.h"
 #include "anos.h"
 #include <math.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #ifdef NV_TOUCH_UI
@@ -77,8 +79,24 @@ static void veu2(GfxRect r, float raioPx, float p0, unsigned c0, float p1, unsig
   gfx_degrade(r, raioPx, 0, 2, pos, cor);
 }
 
+// O mesmo veu no cartao inteiro, junto da arte quando ha arte.
+static void arteVeu2(const M6Cartao *k, GfxRect r, float raio, float a, float p0, unsigned c0, float p1, unsigned c1) {
+  const float pos[2] = { p0, p1 };
+  const unsigned cor[2] = { c0, c1 };
+  if (k->arte) gfx_arte_cover_veu(r, k->arte, k->arteAsp, raio, a, 0.0f, r.h, 2, pos, cor);
+  else gfx_degrade(r, raio, 0, 2, pos, cor);
+}
+
 // --- quando o M6 vale --------------------------------------------------------
 int m6_ativo(void) {
+  // EXPERIMENTO (dono, 14/12/2026): Home volta a abrir como na 2.0.8 (hero
+  // grande, fileiras empurram a hero). A M6 fica desligada enquanto
+  // comparamos ao vivo.
+  // Uma leitura so: varias chamadas por cartao e por quadro, e o getenv do
+  // Android varre o ambiente (7 de 46 amostras dos quadros lentos na TCL).
+  static int m6 = -1;
+  if (m6 < 0) m6 = getenv("NUVIO_M6") != NULL;
+  if (!m6) return 0;
   // Desktop e telefone tem as proprias composicoes; o M6 e da TV (10 pes).
   if (layout_desktop_ativo()) return 0;
 #ifdef NV_TOUCH_UI
@@ -285,12 +303,15 @@ GfxRect m6_caixa_brilho(GfxRect c) {
 }
 
 void m6_brilho_estavel(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa) {
+  m6_brilho_fora(capa, capaFoco, tex, texAsp, alfa, (GfxRect){ 0, 0, 0, 0 });
+}
+void m6_brilho_fora(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa, GfxRect furo) {
   if (!tex || alfa <= 0.003f) return;
   GfxRect b = m6_caixa_brilho(capa);
   GfxRect bf = m6_caixa_brilho(capaFoco.w > 1.0f && capaFoco.h > 1.0f ? capaFoco : capa);
   float gw = floorf(bf.w + 0.5f), gh = floorf(bf.h + 0.5f);
   int vaga = gfx_brilho_gerar(tex, texAsp, gw, gh, M6_BRILHO_BLUR);
-  if (vaga) gfx_brilho_desenhar(vaga, b, M6_BRILHO_BLUR, M6_BRILHO_ALFA * alfa);
+  if (vaga) gfx_brilho_desenhar_fora(vaga, b, M6_BRILHO_BLUR, M6_BRILHO_ALFA * alfa, furo);
 }
 
 void m6_brilho(GfxRect capa, GLuint tex, float texAsp, float alfa) {
@@ -544,9 +565,7 @@ static void paisagem(const M6Cartao *k) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CARD;
   float x = r.x + 18.0f, tw = r.w - 36.0f;
-  if (k->arte) {
-    gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
-  } else {
+  if (!k->arte) {
     corTok(r, raio, NV_C_GLASS_SOLID, a);
     if (k->estilo != M6_PROXIMOS) {
       float s = r.h / 236.0f;
@@ -556,7 +575,7 @@ static void paisagem(const M6Cartao *k) {
       txtEm(pu, r.x + (r.w - (float)pu.w) * 0.5f, iy + 32.0f + (float)NV_SP_IN_BADGE, a);
     }
   }
-  veu2(r, raio, 0.34f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  arteVeu2(k, r, raio, a, 0.34f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
   const CatItem *ci = k->item;
   if (ci) {
     if (k->estilo == M6_PROXIMOS) {
@@ -692,9 +711,8 @@ static void pasta(const M6Cartao *k, int redonda) {
 static void paisLogo(const M6Cartao *k, int medio) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CARD, s = escalaDe(k);
-  gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
   if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
-  veu2(r, raio, 0.35f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  arteVeu2(k, r, raio, a, 0.35f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
   const CatItem *ci = k->item;
   float x = r.x + (medio ? lerp(24.0f, 25.0f, f) : lerp(18.0f, 19.0f, f)) * s;
   float tw = r.w - (x - r.x) * 2.0f;
@@ -758,9 +776,8 @@ static void q43(const M6Cartao *k) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CONTAINER, s = escalaDe(k);
   float x = r.x + lerp(32.0f, 34.0f, f) * s, tw = r.w - (x - r.x) * 2.0f;
-  gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
   if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
-  veu2(r, raio, 0.30f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  arteVeu2(k, r, raio, a, 0.30f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
   const CatItem *ci = k->item;
   if (k->estilo == M6_PAIS_L) {
     if (k->logo)
@@ -799,7 +816,6 @@ static void pgp(const M6Cartao *k) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CONTAINER, s = escalaDe(k);
   float x = r.x + lerp(19.0f, 21.0f, f) * s, tw = r.w - (x - r.x) * 2.0f;
-  gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
   if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
   // A ficha mora na BASE do cartao, proporcional a altura — medidas fixas em
   // px punham o texto por cima do logo da arte nos tamanhos M e G (Jlrpo/
@@ -808,7 +824,8 @@ static void pgp(const M6Cartao *k) {
   { float y0 = r.h - 236.0f * s;
     const float pos[3] = { 0.0f, 0.45f, 1.0f };
     const unsigned cor[3] = { NV_C_FLOW00_VIGNETTE_OPEN, NV_C_GLASS_TINTA, NV_C_GLASS_TINTA };
-    gfx_degrade((GfxRect){ r.x, r.y + y0, r.w, 236.0f * s }, raio, 0, 3, pos, cor); }
+    if (k->arte) gfx_arte_cover_veu(r, k->arte, k->arteAsp, raio, a, y0, 236.0f * s, 3, pos, cor);
+    else gfx_degrade((GfxRect){ r.x, r.y + y0, r.w, 236.0f * s }, raio, 0, 3, pos, cor); }
   const CatItem *ci = k->item;
   if (ci) {
     // saEGY: "Movie · Sci-fi · 2024" — genero e ano, a meta em uma linha; a
@@ -911,14 +928,17 @@ void m6_dividido_painel(GfxRect p, const CatItem *ci, GLuint arte, float arteAsp
                         GLuint logo, float logoAsp, int logoEscuro, float alfa) {
   if (alfa <= 0.003f || p.w <= 0.0f) return;
   float raio = NV_R_CONTAINER, a = alfa;
-  gfx_arte_cover(p, arte, arteAsp, raio, 0, a);
   if (!arte) corTok(p, raio, NV_C_GLASS_TINTA, a);
+  if (gfx_home_estilo >= 2) gfx_cristal(p, arte, arteAsp, raio / p.h, 1.0f, 0.42f, 0.0f, 0.3f, 0.0f, a);
+  else {
+  gfx_arte_cover(p, arte, arteAsp, raio, 0, a);
   { const float pos[3] = { 0.0f, 0.45f, 1.0f };
     const unsigned cor[3] = { NV_C_FLOW00_HERO_SCRIM_95, NV_C_FLOW00_HERO_SCRIM_65,
                               NV_C_FLOW00_VIGNETTE_OPEN };
     gfx_degrade((GfxRect){ p.x, p.y, p.w * 0.80f, p.h }, raio, 1, 3, pos, cor); }
   veu2((GfxRect){ p.x, p.y + p.h * 0.5f, p.w, p.h * 0.5f }, raio, 0.0f,
        NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  }
   if (!ci) { contorno(p, raio, 1.0f, a); return; }
   float pad = 40.0f, x = p.x + pad;
   float tw = p.w - pad * 2.0f;
@@ -1052,6 +1072,7 @@ void m6_aviso_fim(float yTopo, const char *linha1, const char *linha2, float alf
   gfx_icone((GfxRect){ x, yTopo + 1.5f, 22.0f, 22.0f }, "aj_layout-list",
             canal(NV_C_GLASS_FG_55, 24), canal(NV_C_GLASS_FG_55, 16), canal(NV_C_GLASS_FG_55, 8),
             canal(NV_C_GLASS_FG_55, 0) * alfa);
+  alfa *= canal(NV_C_GLASS_FG_55, 0);   // a textura do texto sai opaca: o alfa do token entra aqui
   txtEm(l, x + 34.0f, yTopo + (25.0f - (float)l.h) * 0.5f, alfa);
   if (linha2) txtEm(c, (NV_TELA_W - (float)c.w) * 0.5f, yTopo + 36.0f, alfa);
 }
@@ -1097,7 +1118,7 @@ void m6_hero_coluna(const M6Hero *h) {
   // Reserva as duas linhas mesmo durante a chegada da sinopse. A troca
   // de item, logo ou foco nao desloca nenhuma das linhas da coluna.
   const float gap = 16.0f, logoH = 120.0f, metaH = 27.0f, notaH = 23.0f;
-  const float botaoH = 56.0f, sinH = 56.0f;
+  const float botaoH = NV_HERO_BOTAO_COMPACTO_H, sinH = 56.0f;
   const float yBotao = h->base - botaoH;
   const float ySin = (h->semBotao ? h->base : yBotao - gap) - sinH;
   float y = ySin - notaH - metaH - logoH - 3.0f * gap;
@@ -1129,25 +1150,20 @@ void m6_hero_coluna(const M6Hero *h) {
     txt_bloco(TXT_M6_CORPO, h->sinopse, canalI(NV_C_GLASS_FG_88, 24), canalI(NV_C_GLASS_FG_88, 16),
               canalI(NV_C_GLASS_FG_88, 8), x, ySin, 700.0f, NV_TXT_BODY_SIZE * NV_LEADING_FLOW00_NORMAL, a, 2);
   if (h->semBotao) return;
-  // View title: pilula 269x56 $glass-chip em repouso; em foco (ORRNq) $accent + $accent-ink + $accent-glow.
-  GfxRect bt = { x, yBotao, 269.0f, botaoH };
+  // View title como na 2.0.8: a MESMA pilula primaria do resto do app
+  // (botao_superficie + TXT_DET_BOTAO), largura pelo rotulo + 38 px de cada
+  // lado e altura NV_HERO_BOTAO_COMPACTO_H. Nada de tamanho fixo copiado da
+  // prancha (dono, 14/12/2026).
+  const char *rot = i18n("Ver título");
+  TxtLinha lb = txt_linha(TXT_DET_BOTAO, rot, 245, 245, 245, 255);
+  GfxRect bt = { x, yBotao, (float)lb.w + 38.0f * 2, botaoH };
   if (h->focoBotao) {
-    float ar, ag, ab;
-    ajustes_acento(&ar, &ag, &ab);
-    unsigned glowA = (unsigned)((float)(NV_C_ACCENT_GLOW & 255u) * a + 0.5f);
-    unsigned glow = ((unsigned)(ar * 255.0f + 0.5f) << 24) |
-                    ((unsigned)(ag * 255.0f + 0.5f) << 16) |
-                    ((unsigned)(ab * 255.0f + 0.5f) << 8) | glowA;
-    gfx_sombra_caixa(bt, NV_R_PILL, 0.0f, (float)NV_SP_BUTTONS, (float)NV_SP_COLUMNS, glow);
-    gfx_cor(bt, 0.5f, ar, ag, ab, a);
-    unsigned ink = (ajustes_tinta_sobre_acento() << 8) | 255u;
-    TxtLinha lt = txtTok(TXT_M6_LABEL, i18n("Ver título"), ink);
-    txtEm(lt, bt.x + (bt.w - (float)lt.w) * 0.5f, bt.y + (bt.h - (float)lt.h) * 0.5f, a);
+    int tb = botao_superficie(bt, 1.0f, a);
+    lb = txt_linha(TXT_DET_BOTAO, rot, tb, tb, tb, 255);
   } else {
-    corTok(bt, NV_R_PILL, NV_C_GLASS_CHIP, a);
-    TxtLinha lt = txtTok(TXT_M6_LABEL, i18n("Ver título"), NV_C_GLASS_FG_88);
-    txtEm(lt, bt.x + (bt.w - (float)lt.w) * 0.5f, bt.y + (bt.h - (float)lt.h) * 0.5f, a);
+    gfx_vidro_folha(bt, 0.5f, a);
   }
+  txt_desenhar_alpha(lb, bt.x + (bt.w - (float)lb.w) * 0.5f, bt.y + (bt.h - (float)lb.h) * 0.5f, a);
 }
 
 static M6SocialPonte m6Social;

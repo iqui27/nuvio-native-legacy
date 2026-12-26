@@ -78,6 +78,12 @@ static float ajCenaTroca(int quadro, int sec, int op, float x, float y, float w,
     e->mostra = ped; e->trocando = 0; e->pedida = ped.chave; e->desde = AJ_TROCA_RAPIDO;
   }
   e->quadro = ajTrocaQuadro; e->w = w;
+  if (ajustes_animacoes_reduzidas()) {
+    e->mostra = ped; e->pedida = ped.chave;
+    e->trocando = e->rapido = e->memoPronta = 0;
+    e->desde = AJ_TROCA_RAPIDO;
+    return e->h = ajCenaTrocaDesenhar(quadro, ped, x, y, w, corte);
+  }
   if (novoQuadro) e->desde += ajTrocaDt;
   if (ped.chave != e->pedida) {
     e->rapido = e->desde < AJ_TROCA_RAPIDO;
@@ -123,7 +129,6 @@ static float ajCenaTroca(int quadro, int sec, int op, float x, float y, float w,
     if (novoQuadro) e->espera += ajTrocaDt;
     if (faltas > 0 && e->espera < AJ_TROCA_ESPERA) return h;
     if (e->rapido && e->desde < AJ_TROCA_ASSENTA) return h;
-    if (ajustes_animacoes_reduzidas()) { e->mostra = e->alvo; e->trocando = 0; return h; }
     e->t = 0.0001f;   // pronta: comeca a entrar no proximo quadro
     return h;
   }

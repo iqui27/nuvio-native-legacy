@@ -12,14 +12,17 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-juntose2e.XXXXXX")
 NV_DEV_PID=""
 trap 'nv_dev_stop "$NV_DEV_PID"; rm -rf "$work"' EXIT
-NV_W="$(nv_wrangler_bin)" || { echo "FALHOU: sem wrangler 4.149.0 instalado (NUVIO_WRANGLER)"; exit 1; }
+NV_W="$(nv_juntos_wrangler_bin)" || {
+  echo "FALHOU: Wrangler indisponível. Confira o lockfile de servidor/juntos ou NUVIO_WRANGLER e NUVIO_WRANGLER_VERSION." >&2
+  exit 1
+}
 nv_isolate_env "$work"
 nv_juntos_test_config "$work/wrangler.toml"
 SEG=segredo-e2e
 cc -std=gnu11 -O1 -g -Wall -Wextra -Werror -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   src/juntosmotor.c src/juntossync.c src/juntosproto.c src/js.c src/discordws.c src/rede.c src/redeurl.c \
   tests/juntos_e2e.c -L/opt/homebrew/lib -lSDL2 -lz -lm -o "$work/t" 2>"$work/cc.log" || { cat "$work/cc.log"; exit 1; }
-nv_dev_start "$work/wrangler.toml" "$work" /saude --var "SALA_SEGREDO:$SEG" \
+nv_dev_start "$work/wrangler.toml" "$work" /saude --inspector-port 0 --var "SALA_SEGREDO:$SEG" \
   || { echo "FALHOU: servidor juntos nao subiu"; exit 1; }
 PORTA=$NV_DEV_PORT
 read -r BA BC < <(node --input-type=module -e "

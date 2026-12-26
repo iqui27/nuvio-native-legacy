@@ -402,16 +402,16 @@ int main(void) {
          !strcmp(OPCOES[AJ_TITULO_FIL].valores[3], "Acento"));
   assert(!strcmp(i18n(OPCOES[AJ_TITULO_FIL].rotulo), "Row titles"));
   // #205: fundo da Dinamica: Cinza por padrao, depois Cor e Imersivo; a cor e local.
-  assert(valor[AJ_FUNDO_DIN] == 0 && ajustes_fundo_din() == 0);
+  assert(valor[AJ_FUNDO_DIN] == 4 && ajustes_fundo_din() == 4);   // Brilho de fabrica (dono, 24/12/2026)
   assert(!strcmp(CHAVE[AJ_FUNDO_DIN], "fundoDinamicaLocal") && somenteDesteAparelho(AJ_FUNDO_DIN) && (dePerfil(AJ_FUNDO_DIN) == (escopoDe(AJ_FUNDO_DIN) == ESC_PERFIL_CONTA || escopoDe(AJ_FUNDO_DIN) == ESC_PERFIL_LOCAL)));
   assert(!strcmp(CHAVE[AJ_FUNDO_DIN_COR], "fundoDinamicaCorLocal") && somenteDesteAparelho(AJ_FUNDO_DIN_COR) && (dePerfil(AJ_FUNDO_DIN_COR) == (escopoDe(AJ_FUNDO_DIN_COR) == ESC_PERFIL_CONTA || escopoDe(AJ_FUNDO_DIN_COR) == ESC_PERFIL_LOCAL)));
   valor[AJ_FUNDO_DIN] = 2; assert(ajustes_fundo_din() == 2);
   valor[AJ_FUNDO_DIN] = 3; assert(ajustes_fundo_din() == 3);
-  valor[AJ_FUNDO_DIN] = 9; assert(ajustes_fundo_din() == 0);   // arquivo de outra versao
+  valor[AJ_FUNDO_DIN] = 9; assert(ajustes_fundo_din() == 4);   // arquivo de outra versao
   valor[AJ_FUNDO_DIN] = 0;
-  assert(OPCOES[AJ_FUNDO_DIN].n == 4 && !strcmp(OPCOES[AJ_FUNDO_DIN].valores[0], "Cinza") &&
+  assert(OPCOES[AJ_FUNDO_DIN].n == 5 && !strcmp(OPCOES[AJ_FUNDO_DIN].valores[0], "Cinza") &&
          !strcmp(OPCOES[AJ_FUNDO_DIN].valores[1], "Cor") && !strcmp(OPCOES[AJ_FUNDO_DIN].valores[2], "Imersivo") &&
-         !strcmp(OPCOES[AJ_FUNDO_DIN].valores[3], "Cinza escuro"));
+         !strcmp(OPCOES[AJ_FUNDO_DIN].valores[3], "Cinza escuro") && !strcmp(OPCOES[AJ_FUNDO_DIN].valores[4], "Brilho"));
   assert(!strcmp(i18n(OPCOES[AJ_FUNDO_DIN].rotulo), "Dynamic layout background"));
   assert(!strcmp(i18n(OPCOES[AJ_FUNDO_DIN].valores[0]), "Gray") && !strcmp(i18n(OPCOES[AJ_FUNDO_DIN].valores[2]), "Immersive"));
   assert(OPCOES[AJ_FUNDO_DIN_COR].n == 17 && !strcmp(OPCOES[AJ_FUNDO_DIN_COR].valores[valor[AJ_FUNDO_DIN_COR]], "Oceano"));

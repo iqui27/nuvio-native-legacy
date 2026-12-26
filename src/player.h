@@ -86,8 +86,21 @@ void player_definir_resolvedor_variante(int (*fn)(const char *id, char *url, siz
 // Posicao confiavel para preparar o Android: registro com duracao conhecida,
 // coerente com o percentual escolhido. Zero mantem a retomada normal depois
 // da duracao real; metadados/reservas nao servem para converter percentual.
+#define PLAYER_RETOMAR_MIN_SEG 120.0
 double player_regra_retomada_inicial(double posSalva, double durSalva,
                                      int percentual, int concluido);
+// F11-25 (P8): exibe Pergunta W1WJJ ("Retomar" / "Do inicio") somente quando
+// assistido > 2:00 (> 120 s) e antes de "concluido", respeitando reassistida,
+// Minha Noite, partes e Assistir Juntos. <= 120 s inicia direto do comeco.
+int player_regra_perguntar_retomar(double posSalva, double durSalva,
+                                   int percentual, int concluido,
+                                   int semRetomada, int passiva,
+                                   int partes, int juntos);
+int  player_retomar_pergunta_aberta(void);
+// A proxima abertura deste titulo retoma sem perguntar: a pessoa ja escolheu
+// "Retomar" (cartao da ilha). Vale para uma abertura; "" ou NULL desfaz.
+void player_retomar_decidido(const char *imdb);
+void player_retomar_pergunta_responder(int retomar);
 #ifdef NV_ANDROID
 // Prepara a mesma retomada do Play sem abrir sessao nem gravar progresso.
 int player_precarregar_fonte(int indiceCatalogo, int temporada, int episodio,
@@ -100,10 +113,14 @@ void player_precarregar_cancelar(unsigned token);
 void player_precarregar_adotar(unsigned token);
 #endif
 void player_episodio_atual(int *temporada, int *episodio);
+unsigned player_reproducao_seq(void);
 void player_aprender_creditos(void);
 int player_indice(void);
 const char *player_linha_episodio(void);
 int player_pediu_fontes(void);
+int player_pediu_sense(void);
+// Os engasgos que a linha do Sense no painel de pausa conta, e a janela deles.
+int player_engasgos(int *minutos);
 // FAROL (#21): acao do botao primario do cartao de erro delegada ao app
 // (debrid, enviar registro, tentar de novo). Devolve FAROL_A_* ou 0 e zera.
 int player_pediu_farol_acao(void);
@@ -237,6 +254,7 @@ int  player_pediu_faixas(void);   // CIMA no player abre audio/legendas
 int  player_carregando(void);
 // Exposto para regressao de D-pad: BAIXO na fileira deve fechar a barra.
 int  player_controles_visiveis(void);
+int  player_opcoes_aberta(void);
 int  player_overlay_ativo(void);
 // Idem, para #121: foco na barra de tempo e a posicao que ela mostra.
 int   player_foco_na_barra(void);
@@ -331,6 +349,20 @@ int  player_quer_sair(void);  // 1 assim que o Back foi apertado
 void player_encerrar(void);
 // 1 uma vez se a ultima saida marcou o titulo como visto (aviso das Conquistas).
 int player_saiu_visto(void);
+// Aviso de conquista sobre o video: creditos (ou 95% sem marcador)
+// e cobertura do trecho assistido conforme player_regra_visto.
+int player_regra_celebracao(double base, double tocado, double pos, double dur, double cred);
+int player_concluiu_assistido(void);
+// Duck de audio (-12 dB -> 0 dB) da celebracao Platina (Decisao #6).
+void player_duck_conquista(float db);
+// A-13. Saída de interface independente da faixa do vídeo.
+// 1 se a abertura foi aceita, 0 enquanto fecha a saída anterior, -1 em erro.
+int  player_som_platina_preparar(void);
+int  player_som_platina_pronto(void);
+void player_som_platina(void);
+void player_som_platina_parar(int fadeMs);
+void player_som_platina_liberar(void);
+void player_som_platina_encerrar(void);
 // Manual source replacement saves resume position without marking watched.
 void player_encerrar_fonte(void);
 // VOD na ilha: pausa antecipada durante a saida, conserva somente com ack,
@@ -393,6 +425,12 @@ void player_mini_guia_preencher(int on);
 int  player_mini_no_guia_ativo(void);
 void player_minimizar_para_guia(float x, float y, float w, float h);
 int  player_janela_animando(float *x, float *y, float *w, float *h);
+// 1 nos 120 ms da abertura com movimento reduzido (M10a), quando a pagina de
+// onde se abriu ainda precisa ser desenhada por baixo do crossfade.
+int  player_abertura_cruzando(void);
+// Depois de player_retomar_retido: o video cresce deste retangulo (a mini capa
+// do cartao da Ilha) ate a tela cheia, 320 ms expo-out; reduzido, cruza em 120.
+void player_crescer_de(float x, float y, float w, float h);
 
 // --- MODOS DE PROPORCAO -----------------------------------------------------
 // Os OITO modos do app web, na mesma ordem e com os mesmos fatores
@@ -494,10 +532,13 @@ void player_shot_estado(Uint32 agora, float pos, float dur, int tocando, int bot
 void player_shot_foco(int botao, int barra);
 void player_shot_toast(Uint32 agora, const char *texto, const char *icone, int ambar, int modo);
 void player_shot_esconder(void);
+void player_shot_retomar(Uint32 agora, double pos, double dur, int foco);
 const char *player_shot_toast_texto(Uint32 agora);
 void player_shot_carregando(int sim);
 void player_shot_buscando(int sim);
 void player_shot_video(int sim);
+void player_shot_engasgos(Uint32 agora, int n);   // n engasgos nos ultimos 2 min
+void player_shot_quadro_cru(int sim);   // o quadro parado sem o escurecido do GFX_CARD
 void player_shot_furo_real(void);
 // Canal: a grade, o numero, quanto atras do ao vivo, o botao em foco e o
 // painel de Informacoes.

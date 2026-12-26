@@ -119,12 +119,11 @@ static void caracterizar_identidade_cartaz(const CasoIdentidade *casos, int n) {
   }
 }
 
-// Controlled base/suffix pairs (#708): full input id + explicit tmdb go to
-// posterprov; idbase truncation is not applied at the public boundary.
+// Controlled base/suffix pairs (#708): the episode input reaches the public
+// boundary, but the provider URL and failure memory belong to the base title.
 static void par_positivo_controlado(PosterProvCfg cfg, const char *orig,
                                     const char *base, const char *suf,
-                                    long nb, long ns, const char *exp_base,
-                                    int suf_prov, const char *exp_suf) {
+                                    long nb, long ns, const char *exp_base) {
   int nant, ndep;
   PosterProvStat st;
   const char *u;
@@ -148,17 +147,10 @@ static void par_positivo_controlado(PosterProvCfg cfg, const char *orig,
   nConsultas = 0;
   nant = nConsultas;
   u = posterprov_card_formato(NULL, suf, ns, "series", orig, 0);
-  if (suf_prov) {
-    IGUAL(u, exp_suf);
-    assert(posterprov_e_provedor(u));
-    ndep = nConsultas - nant;
-    assert(ndep == 1);
-  } else {
-    IGUAL(u, orig);
-    assert(!posterprov_e_provedor(u));
-    ndep = nConsultas - nant;
-    assert(ndep == 0);
-  }
+  IGUAL(u, exp_base);
+  assert(posterprov_e_provedor(u));
+  ndep = nConsultas - nant;
+  assert(ndep == 1);
   posterprov_stat(&st);
   assert(st.falhas == 0);
   assert(st.seguidas == 0);
@@ -182,10 +174,10 @@ static void par_memoria_falha_1399(PosterProvCfg cfg, const char *orig,
   IGUAL(posterprov_card_formato(NULL, primeiro, n1, "series", orig, 0), orig);
   assert(nConsultas == 1);
   IGUAL(posterprov_card_formato(NULL, segundo, n2, "series", orig, 0), orig);
-  assert(nConsultas == 2);
+  assert(nConsultas == 1);
   posterprov_stat(&meio);
-  assert(meio.falhas == antes.falhas + 2);
-  assert(meio.seguidas == 2);
+  assert(meio.falhas == antes.falhas + 1);
+  assert(meio.seguidas == 1);
   assert(!meio.disjuntor_aberto);
   nc = nConsultas;
   IGUAL(posterprov_card_formato(NULL, primeiro, n1, "series", orig, 0), orig);
@@ -295,24 +287,24 @@ int main(void) {
     assert(u[0] == 0); }
   ok("SpatialPosters: URL por tipo/id, token, estavel, recusa o que nao entende");
 
-  // ---------------------------------------------------------- identidade id/sufixo (comportamento atual #708)
+  // ---------------------------------------------------------- identidade id/sufixo (#708)
   // Provider ON, preferencia do addon OFF, formato retrato (landscape=0). URLs sinteticas locais.
-  // idbase_* descreve a fronteira do titulo base, mas o posterprov usa o id cheio em hash_item().
-  // Pares controlados: mesmo numeric dentro do par; entrada cheia vs URL escolhida (ident/montar).
+  // Um episodio usa o id do titulo na entrada publica do posterprov; por isso
+  // base e sufixo montam a mesma URL e dividem a mesma memoria de falha.
   { const char *orig = "https://origem-local/708/portrait.jpg";
     const char *u1399 = "https://70708-char.local/api/poster/series/1399?fmt=jpeg&config=TOK708";
     const char *u_tt = "https://70708-char.local/api/poster/series/tt0944947?fmt=jpeg&config=TOK708";
     PosterProvCfg c708 = spatial("https://70708-char.local", "TOK708");
     CasoIdentidade casos[] = {
       { "imdb base", "tt0944947", 0, "series", 1, u_tt },
-      { "imdb sufixo S01E05", "tt0944947:1:5", 0, "series", 0, NULL },
-      { "imdb sufixo S02E10", "tt0944947:2:10", 0, "series", 0, NULL },
+      { "imdb sufixo S01E05", "tt0944947:1:5", 0, "series", 1, u_tt },
+      { "imdb sufixo S02E10", "tt0944947:2:10", 0, "series", 1, u_tt },
       { "tmdb:t base", "tmdb:t1399", 0, "series", 1, u1399 },
-      { "tmdb:t sufixo zero explicito", "tmdb:t1399:0:5", 0, "series", 0, NULL },
-      { "tmdb:t sufixo S02E03 numeric0", "tmdb:t1399:2:3", 0, "series", 0, NULL },
+      { "tmdb:t sufixo zero explicito", "tmdb:t1399:0:5", 0, "series", 1, u1399 },
+      { "tmdb:t sufixo S02E03 numeric0", "tmdb:t1399:2:3", 0, "series", 1, u1399 },
       { "tmdb:t sufixo S02E03 + tmdb positivo", "tmdb:t1399:2:3", 1399, "series", 1, u1399 },
       { "imdb base + tmdb positivo", "tt0944947", 1399, "series", 1, u_tt },
-      { "imdb sufixo + tmdb positivo", "tt0944947:1:5", 1399, "series", 1, u1399 }
+      { "imdb sufixo + tmdb positivo", "tt0944947:1:5", 1399, "series", 1, u_tt }
     };
     PosterProvStat st;
     int nant, ndep;
@@ -323,7 +315,7 @@ int main(void) {
 
     cartaz_reativar_cenario(c708, 0);
     posterprov_stat(&st);
-    IGUAL(posterprov_card_formato(NULL, "tt0944947:1:5", 0, "series", orig, 0), orig);
+    IGUAL(posterprov_card_formato(NULL, "tt0944947:1:5", 0, "series", orig, 0), u_tt);
     { PosterProvStat dep;
       posterprov_stat(&dep);
       assert(dep.falhas == st.falhas);
@@ -360,14 +352,10 @@ int main(void) {
     IGUAL(posterprov_card_formato(NULL, "tt0628856", 0, "series", orig, 0), orig);
     assert(nConsultas == 0);
 
-    par_positivo_controlado(c708, orig, "tt0944947", "tt0944947:1:5", 0, 0,
-                            u_tt, 0, NULL);
-    par_positivo_controlado(c708, orig, "tt0944947", "tt0944947:1:5", 1399, 1399,
-                            u_tt, 1, u1399);
-    par_positivo_controlado(c708, orig, "tmdb:t1399", "tmdb:t1399:2:3", 0, 0,
-                            u1399, 0, NULL);
-    par_positivo_controlado(c708, orig, "tmdb:t1399", "tmdb:t1399:2:3", 1399, 1399,
-                            u1399, 1, u1399);
+    par_positivo_controlado(c708, orig, "tt0944947", "tt0944947:1:5", 0, 0, u_tt);
+    par_positivo_controlado(c708, orig, "tt0944947", "tt0944947:1:5", 1399, 1399, u_tt);
+    par_positivo_controlado(c708, orig, "tmdb:t1399", "tmdb:t1399:2:3", 0, 0, u1399);
+    par_positivo_controlado(c708, orig, "tmdb:t1399", "tmdb:t1399:2:3", 1399, 1399, u1399);
 
     par_memoria_falha_1399(c708, orig, "tmdb:t1399", "tmdb:t1399:2:3", 1399, 1399, 0);
     par_memoria_falha_1399(c708, orig, "tmdb:t1399", "tmdb:t1399:2:3", 1399, 1399, 1);
@@ -378,17 +366,17 @@ int main(void) {
     estadoFalso = -1;
     nConsultas = 0;
     nant = nConsultas;
-    // F4 historico: falha base / sucesso sufixo com MESMA URL pedida; id E tmdb mudam
-    // entre as chaves — nao isola sufixo sozinho como causa da separacao.
+    // Falha do titulo base / episodio com o MESMO URL canonico: a memoria e da
+    // URL final, entao o sufixo nao tenta de novo mesmo quando o tmdb chega depois.
     IGUAL(posterprov_card_formato(NULL, "tmdb:t1399", 0, "series", orig, 0), orig);
     ndep = nConsultas - nant;
     assert(ndep == 1);
     estadoFalso = 1;
     nConsultas = 0;
     nant = nConsultas;
-    IGUAL(posterprov_card_formato(NULL, "tmdb:t1399:2:3", 1399, "series", orig, 0), u1399);
+    IGUAL(posterprov_card_formato(NULL, "tmdb:t1399:2:3", 1399, "series", orig, 0), orig);
     ndep = nConsultas - nant;
-    assert(ndep == 1);
+    assert(ndep == 0);
     nConsultas = 0;
     nant = nConsultas;
     IGUAL(posterprov_card_formato(NULL, "tmdb:t1399", 0, "series", orig, 0), orig);
@@ -400,7 +388,7 @@ int main(void) {
     assert(ndep == 0);
 
     cartaz_reativar_cenario(c708, 0); }
-  ok("identidade cartaz: base vs sufixo imdb/tmdb, falha lembrada por chave cheia");
+  ok("identidade cartaz: episodio usa titulo; falha lembrada pela URL canonica");
 
   // ---------------------------------------------------------- RPDB
   memset(&c, 0, sizeof c);

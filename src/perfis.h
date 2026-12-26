@@ -76,6 +76,8 @@ uint64_t perfis_identidade_geracao(void);
 int perfis_identidade_atual(uint64_t geracao);
 int perfis_sessao_atual(uint64_t geracao);
 int perfis_sessao_travar(uint64_t geracao);
+// Para o fio da UI: 1 = travou, 0 = sessao vencida, -1 = tentar no proximo quadro.
+int perfis_sessao_tentar(uint64_t geracao);
 void perfis_sessao_destravar(void);
 // Called on the UI thread before changing the active identity. Playback can
 // finish and save progress under the profile that is leaving.
@@ -129,6 +131,15 @@ int  perfis_sem_escolha(void);
 // unlocked saved profile at startup. Never confirms a PIN or suppresses an
 // explicit Switch profile request.
 void perfis_lembrar_ultimo_configurar(int ligado);
+// 1 apenas enquanto a abertura automática do arranque é elegível: nenhuma
+// escolha foi feita nesta sessão, o opt-in está ligado e o perfil gravado
+// existe e está destravado no snapshot de PIN confirmado. O "trocar de perfil"
+// explícito nunca satisfaz isto.
+int perfis_arranque_automatico_pronto(void);
+// Marca a dispensa automática já confirmada sem transformá-la em escolha
+// explícita: ela atravessa apenas a janela de revalidação do sync e volta a
+// exigir escolha se a lista confirmada remover ou proteger o perfil lembrado.
+void perfis_arranque_automatico_manter(void);
 
 // 1 quando o Voltar pode dispensar a tela sem escolha explicita: ha um perfil
 // gravado da sessao anterior E ele nao esta atras de um PIN. Sem esta segunda
@@ -229,6 +240,9 @@ int  perfis_remover(int indice);
 int perfis_editar_sessao(uint64_t identidade, const char *usuario, const char *jwt,
                          const PerfisPush *l, int n, int apagar, const atomic_uint *geracao,
                          unsigned esperada, pthread_mutex_t *trava);
+// Repete apenas a leitura de uma edição aceita, com a mesma guarda de publicação.
+int perfis_reler_edicao(uint64_t sessao, const char *usuario, const char *jwt,
+                        const atomic_uint *geracao, unsigned esperada, pthread_mutex_t *trava);
 #endif
 
 // Esquece os perfis, o dono e a escolha gravada. Chamado ao SAIR: manter a

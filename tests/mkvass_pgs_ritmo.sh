@@ -23,7 +23,7 @@ fixture = fixture.replace(block, block.replace("128*1024))", "700*1024))*2"))
 exec(compile(fixture, "fixture-pgs-drop", "exec"))
 PY
 # Constantes de producao do ritmo: sem MKVASS_PGS_SCAN_MS reduzido.
-cc ${flags[@]+"${flags[@]}"} -Isrc -O1 -g -Wall -Wextra \
+cc ${flags[@]+"${flags[@]}"} -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -O1 -g -Wall -Wextra \
   tests/mkvass_pgs_ritmo.c src/{mkvass,pgs_mkv_restore,imgsub,pgs,legenda,assrender,assperf,assfios,dados,asspeso,asssinais,fontefamilias}.c \
   tests/mkvass_i18n.c -lz -lm -o "$DIR/test"
 mkdir "$DIR/dados"

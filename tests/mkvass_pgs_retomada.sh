@@ -25,7 +25,7 @@ fixture = fixture.replace('u(0x9b,2000)', 'u(0x9b,400)')
 exec(compile(fixture, 'fixture-pgs-retomada', 'exec'))
 PY
 # Constantes de producao do ritmo: sem MKVASS_PGS_SCAN_MS reduzido.
-cc ${flags[@]+"${flags[@]}"} -Isrc -O1 -g -Wall -Wextra \
+cc ${flags[@]+"${flags[@]}"} -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -O1 -g -Wall -Wextra \
   tests/mkvass_pgs_retomada.c src/{mkvass,pgs_mkv_restore,imgsub,pgs,legenda,assrender,assperf,assfios,dados,asspeso,asssinais,fontefamilias}.c \
   tests/mkvass_i18n.c -lz -lm -o "$DIR/test"
 mkdir "$DIR/dados"

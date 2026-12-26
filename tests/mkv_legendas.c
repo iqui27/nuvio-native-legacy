@@ -5,6 +5,8 @@
 // A LG lista essas legendas com trackNum 0, 1, 2 (MEDIDO na C9 num Erai-raws
 // de 8 legendas: 0..7 contra TrackNumber 3..10).
 #include "../src/mkv.h"
+// stub de bancada: traducao experimental (#1115) — fora do escopo deste harness
+void ialegtrad_alimentar(const char *c, const char *i, double d) { (void)c; (void)i; (void)d; }
 #include "../src/mkvass.h"
 #include "../src/legenda.h"
 #include "../src/rede.h"

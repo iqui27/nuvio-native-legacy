@@ -205,7 +205,7 @@ static void hubTecla(const SDL_Event *e) {
     int d = k == SDLK_RIGHT ? 1 : -1;
     if (hubGrande(c[i].id)) hubTrocar(d);
 #ifdef NV_TPK
-    else if (c[i].id == HI_AATRASO && c[i].r.w > 600.0f) passoAtraso(d);
+    else if (c[i].id == HI_AATRASO && c[i].r.w > 600.0f) passoAtrasoAudio(d);
 #endif
     else if (i + d >= 0 && i + d < n && c[i + d].lin == c[i].lin) hub.foco = c[i + d].id;
   } else if (k == SDLK_UP || k == SDLK_DOWN) {
@@ -272,7 +272,7 @@ static void hubTextos(int id, char *rot, char *val, char *sub, size_t n) {
       snprintf(rot, n, "%s", i18n("Modo noite")); snprintf(val, n, "%s", i18n(!v ? "Desligado" : proc ? (v > 1 ? "Forte" : "Leve") : "Ligado")); break; }
     case HI_VOL: snprintf(rot, n, "%s", i18n("Volume")); snprintf(val, n, "%d%%", cacheboost_volume()); snprintf(sub, n, "%s", i18n("Só neste vídeo")); break;
     case HI_OUTRA: snprintf(rot, n, "%s", i18n("Áudio de outra versão")); snprintf(val, n, "%s", i18n(audioOutraVersao() ? "Ligado" : "Desligado")); break;
-    case HI_AATRASO: snprintf(rot, n, "%s", i18n("Atraso")); snprintf(val, n, "%+d ms", ajustes_audio_offset_ms()); break;
+    case HI_AATRASO: snprintf(rot, n, "%s", i18n("Atraso")); snprintf(val, n, "%+d ms", atrasoMs()); break;
     default: break;
   }
 }

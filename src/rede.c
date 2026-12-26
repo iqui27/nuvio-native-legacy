@@ -1,4 +1,9 @@
 #include "rede.h"
+// O numero ao vivo do teste (diagnostico.c); os testes de rede.c sozinho nao o
+// tem. Um aviso por segundo inteiro do corpo, e o tempo ate o primeiro byte.
+extern void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs) __attribute__((weak));
+
+
 #ifdef NV_ANDROID
 #include "android.h"
 #endif
@@ -162,6 +167,7 @@ typedef struct {
   int lateral;
   char erroTxt[200];
   char erroBuf[256];
+  unsigned long transporteFio;   // #676: transferencias reais neste fio
 } RedeFio;
 static pthread_key_t fioChave;
 static pthread_once_t fioUma = PTHREAD_ONCE_INIT;
@@ -200,6 +206,7 @@ long *rede_teto_ptr(void) { return &redeFio()->teto; }
 #define usoHost           (redeFio()->usoHost)
 #define redeRestoRecusado (redeFio()->restoRecusado)
 #define redeLateral       (redeFio()->lateral)
+#define redeTransporteFio (redeFio()->transporteFio)
 #else
 /* Controle local da requisicao corrente. O estado nunca e compartilhado
  * entre sondagens: cada fio recebe seu teto e seu cancel token. */
@@ -212,7 +219,10 @@ static _Thread_local int redeCancelouLocal;
 static _Thread_local long redeBytesLocal;
 // 1 = este fio e leitura lateral ao video (rede_lateral, #385).
 static _Thread_local int redeLateral;
+// Contador de transferencias reais iniciadas neste fio (#676).
+static _Thread_local unsigned long redeTransporteFio;
 #endif
+unsigned long rede_transporte_fio(void) { return redeTransporteFio; }
 RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) {
 #if defined(NV_TPK40) || defined(NV_UM_FIO)
   RedeFio *f = redeFio();
@@ -267,7 +277,12 @@ static int vigiarParadaFio(void *u, long long dlTotal, long long dlAgora,
 #else
 #define pararFio() 0
 #endif
-static int redeParou(void){return (redeCancelLocal&&*redeCancelLocal)||(redeParar&&redeParar(redePararUsuario))||pararFio();}
+// A bandeira de cancelamento mora no chamador (PxConexao do proxyts, sonda
+// do audioext, medida do diagnostico) e e escrita por OUTRO fio com
+// __atomic_store_n. Le-la crua aqui era data race de verdade — o TSan aponta o
+// par em vigiar/redeParou x proxyts_url_t no harness do proxyts.
+static int redeCancelLer(volatile int *p) { return p && __atomic_load_n(p, __ATOMIC_ACQUIRE); }
+static int redeParou(void){return redeCancelLer(redeCancelLocal)||(redeParar&&redeParar(redePararUsuario))||pararFio();}
 static unsigned long redeAgoraMs(void);
 
 static long redeLimiteAtual(void) {
@@ -1026,6 +1041,8 @@ static char *pedir2(const char *metodo, const char *url, int segundos, const cha
   if (retryAfter) *retryAfter = 0;
   if (!url || !*url) return NULL;
   if (!status && (!metodo || !strcmp(metodo, "GET")) && negcache_barra(url, (long)time(NULL))) return NULL;
+  // #676: mesma contagem do funil nativo — ver a declaracao na raiz do arquivo.
+  redeTransporteFio++;
 #ifdef NV_VIDAA
   // http:// NUNCA SAI DIRETO: a pagina da TV e https, e o navegador bloqueia
   // conteudo misto antes mesmo de tentar a conexao. HOST JA CONHECIDO como
@@ -1113,7 +1130,7 @@ static char *pedir2(const char *metodo, const char *url, int segundos, const cha
     printf("[rede] falhou em %s\n", rede_url_publica(url, seg, sizeof seg));
     return NULL; }
 
-  if (redeCancelLocal && *redeCancelLocal) {
+  if (redeCancelLer(redeCancelLocal)) {
     redeCancelouLocal = 1;
     free(corpoResp);
     return NULL;
@@ -1220,17 +1237,23 @@ char *rede_baixar_st_retry(const char *url, int segundos, const char *const *cab
 // UM pedido de Range (o laco em pedacos e rede_baixar_trecho_st, no fim do
 // arquivo). XHR nao entrega corpo cortado: uma conexao que fecha antes do
 // Content-Length e erro de rede e o corpo some — aqui nunca ha "parcial".
-static char *trechoUmaVez(const char *url, int segundos, long long ini, long long fim,
+static char *trechoUmaVez(const char *url, int segundos, const char *const *extras,
+                          long long ini, long long fim,
                           long *tam, int *status, int *erro,
                           char *final, unsigned tamFinal) {
   char faixa[80];
-  const char *cab[2];
+  const char *cab[12];
   char *r;
-  int st = 0;
+  int st = 0, nc = 0, i;
   if (erro) *erro = 0;
   if (final && tamFinal) final[0] = 0;
   snprintf(faixa, sizeof faixa, "Range: bytes=%lld-%lld", ini, fim);
-  cab[0] = faixa; cab[1] = NULL;
+  // Cabecalhos da fonte (#910), a mesma regra da versao nativa: o Range e daqui.
+  if (extras) for (i = 0; extras[i] && nc < 10; i++) {
+    if (!strncasecmp(extras[i], "Range:", 6)) continue;
+    cab[nc++] = extras[i];
+  }
+  cab[nc++] = faixa; cab[nc] = NULL;
   rede_teto = (long)(fim - ini + 1);
   redeFinalDst = final; redeFinalTam = final ? tamFinal : 0;
   r = pedir("GET", url, segundos, cab, NULL, NULL, tam, &st);
@@ -1452,7 +1475,7 @@ int rede_medir_vazao(const char *url, const char *const *cab, int segundos,
     unsigned long a = redeAgoraMs(), dt;
     int st = 0, n, k, reps;
     char fin[NV_MEDIA_URL_MAX];
-    if (cancelado && *cancelado) { if (res) res->cancelado = 1; break; }
+    if (redeCancelLer(cancelado)) { if (res) res->cancelado = 1; break; }
     fin[0] = 0;
     n = nv_http_contar(atual, cabs, (double)pos, (double)(pos + pedaco - 1), &st,
                        fin, (int)sizeof fin, (int)(janela - gasto));
@@ -1471,6 +1494,8 @@ int rede_medir_vazao(const char *url, const char *const *cab, int segundos,
     gasto = redeAgoraMs() - t0;
     reps = (int)(dt / 1000UL);
     if (reps < 1) reps = 1;
+    if (diagnostico_vazao_viva)
+      diagnostico_vazao_viva(nSeg, (int)((long long)n * 8 / (long long)(dt > 0 ? dt : 1)), res ? (int)res->esperaMs : -1);
     for (k = 0; k < reps && kbps && nSeg < nMax; k++)
       kbps[nSeg++] = (int)((long long)n * 8 / (long long)(dt > 0 ? dt : 1));
     if (st == 200) break;              // Range ignored: bounded sample only
@@ -1481,7 +1506,7 @@ int rede_medir_vazao(const char *url, const char *const *cab, int segundos,
   if (res) {
     res->bytes = total;
     res->ms = gasto;
-    if (cancelado && *cancelado) res->cancelado = 1;
+    if (redeCancelLer(cancelado)) res->cancelado = 1;
   }
   if (res && res->cancelado) return 0;
   return nSeg;
@@ -1704,8 +1729,14 @@ static void cancelVigiaSoltar(CancelVigia *v, int ligado, void *c);
 // performV4 logo depois de hostDaUrl. v->multi NULL cai no easy perform.
 static int performV4(void *c, const char *url, CancelVigia *v);
 
-#ifdef NV_TPK
+// #1087: o cache de DNS compartilhado tambem vale na webOS, onde cada host
+// novo custava 2-5 s de resolver na TV; o caminho de plugins (rede_pedir)
+// nem passava por aqui (ver rede_pedido.inc).
+#if defined(NV_TPK) || defined(NV_WEBOS)
 static void *dnsShare;
+static void *(*dnsShareInit)(void);
+static int (*dnsShareOpt)(void *, int, ...);
+static int (*dnsShareCleanup)(void *);
 static pthread_mutex_t dnsTrava = PTHREAD_MUTEX_INITIALIZER;
 static void dnsLock(void *c, int data, int access, void *arg) {
   (void)c; (void)data; (void)access; (void)arg;
@@ -1730,13 +1761,31 @@ static void prepararDns(void *h, const char *ares) {
   *(void **)(&option) = dlsym(h, "curl_share_setopt");
   *(void **)(&cleanup) = dlsym(h, "curl_share_cleanup");
   if (!init || !option || !cleanup || !(s = init())) return;
+  dnsShareInit = init; dnsShareOpt = option; dnsShareCleanup = cleanup;
   /* CURLSHOPT_LOCKFUNC/UNLOCKFUNC/SHARE; CURL_LOCK_DATA_DNS only.
      Process-lifetime cache survives failed handles and worker exits.
      Connections and TLS sessions remain private to each worker. */
   if (option(s, 3, dnsLock) || option(s, 4, dnsUnlock) || option(s, 1, 3)) {
     cleanup(s); return;
   }
-  dnsShare = s;
+  __atomic_store_n(&dnsShare, s, __ATOMIC_RELEASE);
+}
+// FAROL (#1087): o share de DNS e process-lifetime, entao a geracao do pool
+// nao o alcancava — depois de "Reconectar a rede" os plugins seguiam com o
+// IP velho. A libcurl nao esvazia um share: a invalidacao e trocar por um
+// objeto novo. O velho pode estar preso a uma transferencia em curso e nao
+// ha como saber quando solta; o Farol e raro, entao ele fica retido ate o
+// fim do processo em vez de arriscar destruir memoria em uso.
+static void dnsZerar(void) {
+  void *s;
+  if (!dnsShareInit || !dnsShareOpt || !dnsShareCleanup ||
+      !__atomic_load_n(&dnsShare, __ATOMIC_ACQUIRE)) return;
+  if (!(s = dnsShareInit()) ||
+      dnsShareOpt(s, 3, dnsLock) || dnsShareOpt(s, 4, dnsUnlock) || dnsShareOpt(s, 1, 3)) {
+    if (s) dnsShareCleanup(s);
+    return;
+  }
+  __atomic_store_n(&dnsShare, s, __ATOMIC_RELEASE);
 }
 #endif
 
@@ -2090,8 +2139,18 @@ static void v4VigiaPegar(void *c, CancelVigia *v) {
 // performTmdb/performTmdbCv. A marca e do host DO URL DO PEDIDO: um
 // redirecionamento que a libcurl segue internamente herda a familia desta
 // tentativa, como sempre.
+extern int roteiro_sem_rede(void) __attribute__((weak));
+#if defined(__APPLE__)
+// Mach-O nao liga extern fraco indefinido (o ELF sim): um stub fraco que vale
+// "sem roteiro offline" deixa as bancadas linkarem rede.c sozinho no macOS;
+// nos alvos do app a definicao forte (ilhasinais.c/app.c) vence na ligacao.
+int roteiro_sem_rede(void) __attribute__((weak));
+int roteiro_sem_rede(void) { return 0; }
+#endif
+#define RT_SEM_REDE() (roteiro_sem_rede && roteiro_sem_rede())
 static int performV4Interno(void *c, const char *url, CancelVigia *v) {
   CancelVigia local;
+  if (RT_SEM_REDE()) return 7; /* CURLE_COULDNT_CONNECT: roteiro "semrede" */
   unsigned long t0 = redeAgoraMs();
   unsigned long agora, prazoMs = redePrazoAtualMs;
   int r, marcado = v4Marcado(url, t0);
@@ -2213,6 +2272,13 @@ static void *estacTomar(const char *url, void **multi, unsigned *ger) {
 // daquele fio. Seguro de qualquer fio; barato (nao toca em rede).
 void rede_zerar_cache(void) {
   int i;
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  // ANTES de subir a geracao: um pedido nascido na janela contraria usaria o
+  // share velho (IP anterior) com carimbo da geracao nova e a conexao velha
+  // sobreviveria a reconexao. Assim, quem usa o share velho nasce na geracao
+  // velha e morre no proximo pegarHandle.
+  dnsZerar();
+#endif
   __atomic_add_fetch(&redeGerCache, 1u, __ATOMIC_ACQ_REL);
   pthread_mutex_lock(&estacTrava);
   for (i = 0; i < REDE_ESTAC_MAX; i++) {
@@ -2511,8 +2577,9 @@ static int destinoAnexoOk(const char *url) {
 }
 static void opcoesComuns(void *c, unsigned long prazoMs) {
   redePrazoAtualMs = prazoMs;
-#ifdef NV_TPK
-  if (dnsShare) curl_setopt(c, 10100 /* CURLOPT_SHARE */, dnsShare);
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  { void *sh = __atomic_load_n(&dnsShare, __ATOMIC_ACQUIRE);
+    if (sh) curl_setopt(c, 10100 /* CURLOPT_SHARE */, sh); }
 #endif
   curl_setopt(c, OPT_TIMEOUT_MS, (long)prazoMs);
   curl_setopt(c, OPT_CONNECTTIMEOUT_MS, (long)conexaoMs(prazoMs));
@@ -2525,6 +2592,12 @@ static void opcoesComuns(void *c, unsigned long prazoMs) {
   // O app roda com fios; sem NOSIGNAL a libcurl usa alarmes para o timeout de
   // DNS e pode derrubar o processo inteiro a partir de um fio secundario.
   curl_setopt(c, OPT_NOSIGNAL, (long)1);
+  // Esquema da URL INICIAL restrito a HTTP(S) em todo pedido (o redirect ja
+  // era, por OPT_REDIR_PROTOCOLS nos caminhos que seguem 3xx). Sem isto um
+  // file:// vindo de fonte hostil (logo de canal IPTV, url de addon) lia
+  // arquivos locais do aparelho — rede_pedido.inc ja fazia o mesmo no
+  // caminho dos scrapers ("never file/ftp/etc").
+  curl_setopt(c, OPT_PROTOCOLS, (long)3 /* CURLPROTO_HTTP | CURLPROTO_HTTPS */);
   curl_setopt(c, OPT_TCP_KEEPALIVE, (long)1);
   curl_setopt(c, OPT_TCP_KEEPIDLE, (long)15);
   curl_setopt(c, OPT_TCP_KEEPINTVL, (long)5);
@@ -3137,7 +3210,7 @@ static int abrirReal(void) {
                   (v->features & (1 << 7)) ? "threaded" : "no (synchronous)",
                   v->age >= 1 && v->ares ? v->ares : "");
     else printf("[rede] curl_version_info indisponivel\n");
-#ifdef NV_TPK
+#if defined(NV_TPK) || defined(NV_WEBOS)
     prepararDns(h, v && v->age >= 1 ? v->ares : NULL);
 #endif
     fflush(stdout);
@@ -3584,16 +3657,21 @@ char *rede_baixar(const char *url, int segundos) {
 // CORPO CORTADO FICA (#92): um 206 que fecha antes do Content-Length (curl 18,
 // ou 56 no meio do corpo) devolve o que veio, com o codigo em *erro. So quem
 // sabe pedir o resto (o laco) liga isto; o resto do modulo segue igual.
-static char *trechoUmaVez(const char *url, int segundos, long long ini, long long fim,
+static char *trechoUmaVez(const char *url, int segundos, const char *const *extras,
+                          long long ini, long long fim,
                           long *tam, int *status, int *erro,
                           char *final, unsigned tamFinal) {
   char faixa[80];
-  const char *cab[2];
+  const char *cab[12];
   char *r;
-  int st = 0;
+  int st = 0, nc = 0, i;
   if (final && tamFinal) final[0] = 0;
   snprintf(faixa, sizeof faixa, "Range: bytes=%lld-%lld", ini, fim);
-  cab[0] = faixa; cab[1] = NULL;
+  if (extras) for (i = 0; extras[i] && nc < 10; i++) {
+    if (!strncasecmp(extras[i], "Range:", 6)) continue;
+    cab[nc++] = extras[i];
+  }
+  cab[nc++] = faixa; cab[nc] = NULL;
   redeCurlLocal = 0;
   rede_teto = (long)(fim - ini + 1);
   redeFinalDst = final; redeFinalTam = final ? tamFinal : 0;
@@ -3709,6 +3787,10 @@ static char *rede_baixar_interno3(const char *url, int segundos, long *tam,
   // Endereco de API de metadados que ja respondeu "nao existe" (ou host em
   // recuo por timeout): nao pede de novo — ver negcache.h.
   if (!status && negcache_barra(url, (long)time(NULL))) return NULL;
+  // #676: uma transferencia real vai sair daqui para a frente. O cache de arte
+  // usa a contagem para saber que a falha do item NAO foi de bloqueio puro —
+  // vale para os metadados da reserva/resolucao, que passam por este funil.
+  redeTransporteFio++;
 #ifdef NV_HTTP_HOST
   // libcurl nunca ficou pronta: GET simples (catalogo, imagem) pelo Android.
   if (!abrir()) {
@@ -3927,7 +4009,7 @@ static size_t receberSonda(void *dados, size_t tam, size_t qtd, void *u) {
   size_t bytes;
   (void)dados;
   if (tam && qtd > SIZE_MAX / tam) return 0;
-  if (redeCancelLocal && *redeCancelLocal) { redeCancelouLocal = 1; return 0; }
+  if (redeCancelLer(redeCancelLocal)) { redeCancelouLocal = 1; return 0; }
   bytes = tam * qtd;
   if (bytes > 64 - s->n) { s->n = 64; s->limitado = 1; return 0; }
   s->n += bytes;
@@ -4150,15 +4232,22 @@ char *rede_apagar(const char *url, int segundos, const char *const *cab,
 typedef struct {
   int (*cb)(const char *, size_t, void *);
   void *u;
+  void *curl;
   long long n, max;
   int cortou, limitou;
 } Fluxo;
 static size_t receberFluxo(void *dados, size_t tam, size_t qtd, void *u) {
   Fluxo *f = u;
   size_t bytes;
+  long http = 0;
+  if (curl_getinfo && f->curl) curl_getinfo(f->curl, INFO_RESPONSE_CODE, &http);
+  // Never publish redirects or HTTP error bodies as media. A followed redirect
+  // reaches the final 2xx response; a 3xx without Location must not reset the
+  // live-stream retry clock with HTML bytes.
+  if (http >= 300) return 0;
   if (tam && qtd > SIZE_MAX / tam) return 0;
   bytes = tam * qtd;
-  if (redeCancelLocal && *redeCancelLocal) { redeCancelouLocal = 1; return 0; }
+  if (redeCancelLer(redeCancelLocal)) { redeCancelouLocal = 1; return 0; }
   if (f->max > 0 && f->n + (long long)bytes > f->max) { f->limitou = 1; return 0; }
   f->n += (long long)bytes;
   if (bytes && !f->cb((const char *)dados, bytes, f->u)) { f->cortou = 1; return 0; }
@@ -4180,7 +4269,7 @@ int rede_baixar_fluxo(const char *url, int segundos, const char *const *cab,
   redeCancelouLocal = 0;
   memset(&f, 0, sizeof f);
   f.cb = cb; f.u = u; f.max = maxBytes;
-  c = pegarHandle(url);
+  f.curl = c = pegarHandle(url);
   if (!c) return 0;
   curl_setopt(c, OPT_URL, url);
   curl_setopt(c, OPT_WRITEFUNCTION, receberFluxo);
@@ -4188,6 +4277,12 @@ int rede_baixar_fluxo(const char *url, int segundos, const char *const *cab,
   curl_setopt(c, OPT_FOLLOWLOCATION, (long)1);
   prazoMs = (unsigned long)(segundos > 0 ? segundos : 60) * 1000UL;
   opcoesComuns(c, prazoMs);
+  // An idle live-TV reconnect must not remain open for the full stream limit.
+  curl_setopt(c, 19 /* CURLOPT_LOW_SPEED_LIMIT */, 1L);
+  curl_setopt(c, 20 /* CURLOPT_LOW_SPEED_TIME */, 40L);
+  // HTTP errors never deliver a body: an error page must not reach a media
+  // consumer as stream bytes, and redirects still pass through untouched.
+  curl_setopt(c, 45 /* CURLOPT_FAILONERROR */, 1L);
   ligarVigia(c, &vigia, prazoMs);
   cvOn = cancelVigiaLigar(c, &cv);
   curl_setopt(c, OPT_ACCEPT_ENCODING, "");
@@ -4374,9 +4469,14 @@ typedef struct {
   unsigned long pedido, t0, janelaMs, espera, ultimo;
   long long bytes, maxBytes;
   long long balde[VAZ_SEG_BALDES];
-  int status, porJanela, porTeto, cancelou, porEspera;
+  int status, porJanela, porTeto, cancelou, porEspera, vivo;
   volatile int *cancel;
 } Contador;
+static void contadorVivo(Contador *c, unsigned long el) {
+  if (!diagnostico_vazao_viva) return;
+  for (; c->vivo < (int)(el / 1000UL) && c->vivo < VAZ_SEG_BALDES; c->vivo++)
+    diagnostico_vazao_viva(c->vivo, (int)(c->balde[c->vivo] * 8 / 1000), (int)(c->t0 - c->pedido));
+}
 
 // Linha de status de CADA resposta ("HTTP/1.1 302", depois "HTTP/1.1 206"):
 // a ultima vale. Corpo de 4xx/5xx nao e medida de nada.
@@ -4397,9 +4497,10 @@ static size_t contadorCorpo(void *dados, size_t tam, size_t qtd, void *u) {
   unsigned long agora = redeAgoraMs(), el;
   (void)dados;
   if (c->status >= 400) return 0;
-  if (c->cancel && *c->cancel) { c->cancelou = 1; return 0; }
+  if (redeCancelLer(c->cancel)) { c->cancelou = 1; return 0; }
   if (!c->t0) c->t0 = agora;
   el = agora - c->t0;
+  contadorVivo(c, el);
   if (el >= c->janelaMs) { c->porJanela = 1; return 0; }
   if (el / 1000UL < VAZ_SEG_BALDES) c->balde[el / 1000UL] += (long long)b;
   c->bytes += (long long)b;
@@ -4412,7 +4513,8 @@ static size_t contadorCorpo(void *dados, size_t tam, size_t qtd, void *u) {
 static int contadorVigia(void *u, long long dt, long long dn, long long ut, long long un) {
   Contador *c = (Contador *)u;
   (void)dt; (void)dn; (void)ut; (void)un;
-  if (c->cancel && *c->cancel) { c->cancelou = 1; return 1; }
+  if (redeCancelLer(c->cancel)) { c->cancelou = 1; return 1; }
+  if (c->t0) contadorVivo(c, redeAgoraMs() - c->t0);
   if (c->t0 && redeAgoraMs() - c->t0 >= c->janelaMs) { c->porJanela = 1; return 1; }
   // Nenhum byte de corpo dentro do prazo: fonte parada, desiste.
   if (!c->t0 && c->espera && redeAgoraMs() - c->pedido >= c->espera) { c->porEspera = 1; return 1; }
@@ -4635,7 +4737,7 @@ RedeTls *rede_tls_abrir(const char *url, int segundos) {
   /* CONNECT_ONLY nao passa pelo multi/vigia: performTmdb removeria a easy
      antes do CURLINFO_LASTSOCKET, e o curl_easy_send/recv do websocket
      precisam dela associada a conexao que o CONNECT_ONLY abriu. */
-  r = tmdbFallback(c, curl_perform(c), url, NULL);
+  r = tmdbFallback(c, RT_SEM_REDE() ? 7 : curl_perform(c), url, NULL);
 #ifdef _WIN32
   if (r == 0 && curl_getinfo) {
     if (curl_getinfo(c, INFO_ACTIVESOCKET, &sock) != 0) sock = INVALID_SOCKET;
@@ -4734,7 +4836,7 @@ void rede_tls_fechar(RedeTls *t) {
 // .ipk nao trouxe o PEM" de "o PEM nao cobre a cadeia do servidor".
 // Nao vai a tela nem muda comportamento: e so o log, para o relato que chega
 // sem in-app. Uma so chamada por tentativa de login com TLS; quem chama regula.
-int rede_sonda_tls(const char *url) {
+int rede_sonda_tls(const char *url, int r3[3]) {
   static const int N = 3;
   const char *rotulo[3] = { "bundle", "sistema", "semca" };
   int r[3], i, base;
@@ -4759,7 +4861,7 @@ int rede_sonda_tls(const char *url) {
       curl_setopt(c, OPT_SSL_VERIFYHOST, (long)2);
       if (i == 0 && discordCa[0]) curl_setopt(c, OPT_CAINFO, discordCa);
     }
-    r[i] = curl_perform(c);
+    r[i] = RT_SEM_REDE() ? 7 : curl_perform(c);
     curl_cleanup(c);
   }
   { char seg[120];
@@ -4767,6 +4869,7 @@ int rede_sonda_tls(const char *url) {
            rede_url_publica(url, seg, sizeof seg),
            rotulo[0], r[0], rotulo[1], r[1], rotulo[2], r[2]);
     fflush(stdout); }
+  if (r3) { r3[0] = r[0]; r3[1] = r[1]; r3[2] = r[2]; }
   // Resumo: 0 = o aperto de mao em si falhou nas duas (cifra/SNI/rede);
   // 1 = fecha sem verificar mas nao com CA (cadeia/certificado);
   // 2 = fecha verificando (o problema do login e outro ou transitorio).
@@ -5093,7 +5196,7 @@ static int debridEntrar(const char *url, volatile int *cancel, unsigned long pra
   t0 = redeAgoraMs();
   while (pthread_mutex_trylock(&debridTrava)) {
     struct timespec d = { 0, 50L * 1000000L };
-    if ((cancel && __atomic_load_n(cancel, __ATOMIC_RELAXED)) || (redeCancelLocal && *redeCancelLocal)) return -1;
+    if ((cancel && __atomic_load_n(cancel, __ATOMIC_RELAXED)) || (redeCancelLer(redeCancelLocal))) return -1;
     if (redeAgoraMs() - t0 >= prazoMs) return -2;
     nanosleep(&d, NULL);
   }
@@ -5500,6 +5603,13 @@ char *rede_postar_repetindo(const char *url, int segundos, const char *const *ca
 }
 
 #ifdef __EMSCRIPTEN__
+// O portao de debrid (uma conexao por usuario) existe so no Android; aqui, como
+// na LG e no .tpk, estes tres nao fazem nada.
+static void aprenderVia(const char *pedido, const char *final) { (void)pedido; (void)final; }
+static int debridEntrar(const char *url, volatile int *cancel, unsigned long prazoMs) {
+  (void)url; (void)cancel; (void)prazoMs; return 0;
+}
+static void debridSair(int dentro) { (void)dentro; }
 char *rede_baixar_trecho64_tls(const char *u, const char *h, int64_t s, int64_t e, long *n, int64_t *t, int *st,
                                volatile int *c, char *f, int *x) {
   return rede_baixar_trecho64_final(u, h, s, e, n, t, st, c, f, x);
@@ -5518,7 +5628,7 @@ int rede_fluxo64_tls(const char *u, const char *h, int64_t s, int (*sk)(void *, 
                      int64_t *t, int *st, volatile int *c, char *f, int *x, long ms, int64_t *b) {
   return rede_fluxo64(u,h,s,sk,o,t,st,c,f,x,ms,b);
 }
-int rede_sonda_tls(const char *url) { (void)url; return -1; }
+int rede_sonda_tls(const char *url, int r3[3]) { (void)url; if (r3) r3[0] = r3[1] = r3[2] = -1; return -1; }
 char *rede_baixar_trecho64_vigiado(const char *u,const char *h,int64_t s,int64_t e,
  long *n,int64_t *t,int *st,volatile int *c,char *f,int *x,volatile int *urgent,unsigned idle,int *stalled) {
  (void)urgent;(void)idle;if(stalled)*stalled=0;
@@ -5745,14 +5855,21 @@ static void corteAprender(const char *url, long veio) {
   }
 }
 
-static char *trechoStBruto(const char *url, int segundos, long long ini, long long fim,
+static char *trechoStBruto(const char *url, int segundos, const char *const *cabecalhos,
+                            long long ini, long long fim,
                             long *tam, int *status, int *erro,
                             char *final, unsigned tamFinal, int *dentro);
 char *rede_baixar_trecho_st(const char *url, int segundos, long long ini, long long fim,
                             long *tam, int *status, int *erro,
                             char *final, unsigned tamFinal) {
+  return rede_baixar_trecho_st_cab(url, segundos, NULL, ini, fim, tam, status, erro, final, tamFinal);
+}
+char *rede_baixar_trecho_st_cab(const char *url, int segundos, const char *const *cabecalhos,
+                                long long ini, long long fim,
+                                long *tam, int *status, int *erro,
+                                char *final, unsigned tamFinal) {
   int dentro = 0;
-  char *b = trechoStBruto(url, segundos, ini, fim, tam, status, erro, final, tamFinal, &dentro);
+  char *b = trechoStBruto(url, segundos, cabecalhos, ini, fim, tam, status, erro, final, tamFinal, &dentro);
   debridSair(dentro);
   return b;
 }
@@ -5768,7 +5885,8 @@ static int stPortao(const char *u, unsigned long t0, unsigned long prazo, int *d
   *dentro = d;
   return 0;
 }
-static char *trechoStBruto(const char *url, int segundos, long long ini, long long fim,
+static char *trechoStBruto(const char *url, int segundos, const char *const *cabecalhos,
+                            long long ini, long long fim,
                             long *tam, int *status, int *erro,
                             char *final, unsigned tamFinal, int *dentro) {
   unsigned long t0 = redeAgoraMs(),
@@ -5802,7 +5920,7 @@ static char *trechoStBruto(const char *url, int segundos, long long ini, long lo
     }
   }
   if (url && (e = stPortao(url, t0, prazo, dentro)) != 0) { if (erro) *erro = e; return NULL; }
-  if (!url || pedido <= 0) return trechoUmaVez(url, segundos, ini, fim, tam, status, erro, final, tamFinal);
+  if (!url || pedido <= 0) return trechoUmaVez(url, segundos, cabecalhos, ini, fim, tam, status, erro, final, tamFinal);
   snprintf(atual, sizeof atual, "%s", url);
   for (;;) {
     long long a = ini + veio, b = fim; long n = 0, teto = rede_corte_host(atual);
@@ -5816,7 +5934,7 @@ static char *trechoStBruto(const char *url, int segundos, long long ini, long lo
       seg = (int)((prazo - gasto + 999UL) / 1000UL);
     }
     if ((e = stPortao(atual, t0, prazo, dentro)) != 0) goto falhou;
-    r = trechoUmaVez(atual, seg, a, b, &n, &st, &e, fin, sizeof fin);
+    r = trechoUmaVez(atual, seg, cabecalhos, a, b, &n, &st, &e, fin, sizeof fin);
     pedacos++;
     aprenderVia(atual, fin);
     if (pedacos == 1 && final && tamFinal) snprintf(final, tamFinal, "%s", fin);

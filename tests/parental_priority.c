@@ -1,7 +1,12 @@
 // Offline temporal regression for the opening content guide, not PIN/lock UI.
 // Include the real state machines to assert selection and deadlines directly.
 #include "../src/player.c"
+// Both files carry the same weak fallbacks for the Together module.
+#define juntosui_suprime_plrilha_player plrilha_juntosui_suprime
+#define juntosui_anel_carga_player plrilha_juntosui_anel
 #include "../src/plrilha.c"
+#undef juntosui_suprime_plrilha_player
+#undef juntosui_anel_carga_player
 #include <SDL2/SDL_image.h>
 #include <assert.h>
 
@@ -61,6 +66,12 @@ int main(void) {
   video.duracao = 7200; video.pos = 30;
   video_simular(&video);
 
+  // Pure F11-17/18 guide contract: 520 px width, 6 s window, <= 45 s admission.
+  assert(PLRGUIA_LARG_PX == 520.0f);
+  assert(PLRGUIA_JANELA_MS == 6000u && PLRGUIA_ADMISSAO_MS == 45000u);
+  assert(plrguia_admitir(45000u, 4) && !plrguia_admitir(45001u, 4) && !plrguia_admitir(0u, 0));
+  assert(plrguia_ativa(5999u) && !plrguia_ativa(6000u));
+
   // Ordinary requests cannot replace the guide in either submission order.
   opening();
   PlrIlhaPedido ordinary = {0}; ordinary.texto = "Ordinary"; ordinary.aberta = 1;
@@ -108,7 +119,7 @@ int main(void) {
   temPed = 0;
   erroFonte = 1;
   now += 20; player_desenhar(now);
-  assert(temPed && ped.corpo == corpoErro && !ped.baixa);
+  assert((temCen && cen.corpo == corpoErro && !temPed) || (temPed && ped.corpo == corpoErro && !ped.baixa));
   plrilha_desenhar(now); assert(!plrilha_baixa_visivel());
 
   // A covering layer also pauses the guide, even before its first visible frame.
@@ -132,6 +143,15 @@ int main(void) {
   frame(); assert(!plrilha_baixa_visivel() && toastAte > now);
   opening(); frame(); notice(0, 4000); player_sair();
   frame(); assert(saindo && !plrilha_baixa_visivel());
+
+  // The guide belongs to one title. A live channel opened after that film never
+  // shows it, and a session without an IMDb id drops the previous rows.
+  opening(); canalSessao = 1;
+  frame(); assert(!pgDesde && !plrilha_baixa_visivel());
+  assert(!skipDisponivel());
+  canalSessao = 0;
+  parental_shot(labels, severity, 4); parental_pedir("tmdb:42"); assert(parental_n() == 0);
+  parental_shot(labels, severity, 4); parental_pedir(NULL); assert(parental_n() == 0);
 
   parental_shot(NULL, NULL, 0);
   SDL_GL_DeleteContext(context); SDL_DestroyWindow(window); SDL_Quit();

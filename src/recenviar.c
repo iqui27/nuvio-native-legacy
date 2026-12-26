@@ -49,7 +49,7 @@
 #include "escala.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
-#include "folhatv.h"
+#include "folhaplr.h"
 #include "plrilha.h"
 #include "socialvis.h"
 #include <math.h>

@@ -845,16 +845,26 @@ static void ajcT_paginaEstiloMini(int estilo, float alfa) {
 
 static void ajcT_paginaEstilo(void) {
   static int deOnde = -1, paraOnde = -1;
-  static float tTroca = -10.0f;
-  int v = valor[AJ_PAGINA_ESTILO];
-  float f;
-  if (v < 0) v = 0;
-  if (v > 3) v = 3;
-  if (paraOnde < 0) { deOnde = paraOnde = v; }
-  if (v != paraOnde) { deOnde = paraOnde; paraOnde = v; tTroca = ajc_t(); }
-  // O crossfade de 180 ms do contrato PwtBX: com movimento reduzido a troca e
-  // instantanea — o relogio das cenas para, e o instante vale completo.
-  f = ajc_reduzido() ? 1.0f : anim_clamp((ajc_t() - tTroca) / 0.18f, 0.0f, 1.0f);
+  static float inicio;
+  float agora = ajc_t();
+  // O valor e o indice da lista Vitrine/Orbita; a mini desenha PAGINA_ESTILO_*.
+  int v = uxEditor == 1 && uxOp == AJ_PAGINA_ESTILO ? uxPendente : valor[AJ_PAGINA_ESTILO];
+  v = v == 1 ? PAGINA_ESTILO_ORBITA : PAGINA_ESTILO_VITRINE;
+  float dt = agora - inicio;
+  if (dt < 0) dt += 3600; // relogio do kit volta a zero a cada hora
+  float t = anim_clamp(dt / .18f, 0, 1);
+  if (paraOnde < 0 || ajc_reduzido()) {
+    deOnde = paraOnde = v;
+    t = 1;
+  } else if (v != paraOnde) {
+    int volta = v == deOnde && deOnde != paraOnde;
+    if (volta || t >= .5f) deOnde = paraOnde;
+    paraOnde = v;
+    t = volta ? 1 - t : 0;
+    inicio = agora - t * .18f;
+  }
+  if (t >= 1) deOnde = paraOnde;
+  float f = anim_suave(t);
   if (f < 0.999f && deOnde != paraOnde) ajcT_paginaEstiloMini(deOnde, 1.0f - f);
   ajcT_paginaEstiloMini(paraOnde, f < 0.999f && deOnde != paraOnde ? f : 1.0f);
   // P-01 (Kfdu2): sem o rótulo do estilo dentro da prévia — ele colidia com o

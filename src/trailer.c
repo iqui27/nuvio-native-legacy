@@ -1,4 +1,5 @@
 #include "trailer.h"
+#include "tick32.h"
 #include "plrui.h"
 #include "text.h"
 #include "layout.h"
@@ -7,6 +8,7 @@
 #include "trailerfonte.h"
 #include "extras.h"
 #include "linguas.h"
+#include "focovivo.h"
 #include "video.h"      // trailer_osd_desenhar reads video_pos/duracao on every target
 #ifdef NV_WEBOS
 #include "escala.h"
@@ -68,6 +70,20 @@ static double buscaPendente(void) {
 // fonte que o fallback tenta.
 static int tocaFonte = -1, tocaK = -1;
 static char tocaNome[96];
+#ifndef __EMSCRIPTEN__
+static const TrailerYtLocal *ytLocal;
+static int ytPendAtivo, ytPendK;
+static int ytLocalAtivo(void) {
+  return ytLocal && ytLocal->disponivel && ytLocal->disponivel();
+}
+#endif
+void trailer_definir_yt_local(const TrailerYtLocal *yt) {
+#ifdef __EMSCRIPTEN__
+  (void)yt;
+#else
+  ytLocal = yt;
+#endif
+}
 void trailer_definir_fonte(int fonte, const char *nome, int k) {
   tocaFonte = fonte; tocaK = k;
   snprintf(tocaNome, sizeof tocaNome, "%s", nome ? nome : "");
@@ -82,13 +98,21 @@ enum { TIO_INATIVO, TIO_PRIMARIOS, TIO_CONSULTANDO, TIO_ABRINDO, TIO_TOCANDO };
 static int tioEstado, tioFonte, tioProximoProvedor;
 static char tioId[32], tioTipo[8];
 static TrailerioLista *tioLista;
-// Full-screen order of the two primaries, as trailerfonte_ordem_cheia: on the
+// Full-screen order of the primaries, as trailerfonte_ordem_cheia: on the
 // .tpk the Trailer button (with sound) tries IMDb before Apple TV, whose
-// variant there is video only. Trailerio is always last.
-static int tioImdbPrimeiro;
+// variant there is video only. With a local YouTube resolver active, a
+// preferred-language (dubbed) YouTube trailer goes first; otherwise YouTube is
+// tried after IMDb and Apple TV. Trailerio is always last.
+static int tioImdbPrimeiro, tioYtTentado, tioYtDublado;
+static char tioYtUrl[1024];
 static int tioDepois(int provedor) {
   const int primeiro = tioImdbPrimeiro ? TRF_IMDB : TRF_APPLE;
-  if (provedor == primeiro) return tioImdbPrimeiro ? TRF_APPLE : TRF_IMDB;
+  const int segundo  = tioImdbPrimeiro ? TRF_APPLE : TRF_IMDB;
+  if (provedor == TRF_YOUTUBE)
+    return tioYtDublado ? primeiro : TRF_TRAILERIO;
+  if (provedor == primeiro) return segundo;
+  if (provedor == segundo)
+    return (ytLocalAtivo() && !tioYtTentado) ? TRF_YOUTUBE : TRF_TRAILERIO;
   return TRF_TRAILERIO;
 }
 #endif
@@ -350,6 +374,23 @@ static int tocouFonte;
 // desta TV prende o plano em mais de um ponto depois do load (bind do ACB,
 // `playing`), e um recorte pedido cedo demais pode ser engolido por um deles.
 static Uint32 reaplicarAte, reaplicarEm, tocandoDesde;
+// O respiro entre `tocando` e o recorte e uma exigencia do plano da LG (ver
+// nativoAplicar). No Android o recorte e a janela da propria superficie: vale
+// assim que o tamanho do video e conhecido.
+#ifdef NV_ANDROID
+#define NV_TRAILER_RECORTE_MS 0
+// O DESTAQUE SO MOSTRA O VIDEO COM A JANELA ASSENTADA. Na TCL a janela nova
+// recria a superficie, e ligar o plano de video segura a tela por ~200 ms
+// (medido em 23/12/2026). Com o trailer ja a vista isso era um pisca preto e
+// um congelamento um segundo depois da entrada; atras da arte parada, ninguem
+// ve. Passado o prazo, mostra como estiver.
+#define NV_TRAILER_ASSENTA_MS 300
+#define NV_TRAILER_JANELA_PRAZO_MS 2500
+static Uint32 janelaProntaDesde;
+static int    janelaVista;   // pegajoso por fonte: uma mudanca depois nao esconde
+#else
+#define NV_TRAILER_RECORTE_MS 800
+#endif
 static int quadroInteiroEnviado;
 #ifdef NV_TPK
 // O PLANO ESCONDIDO ATE O RECORTE ASSENTAR (#178, trailer_mostra_video).
@@ -399,6 +440,40 @@ int trailer_suportado(void) {
   return sabe;
 #endif
 }
+#ifdef NV_ANDROID
+// O QUADRO QUE VEM, antes de o player abrir. A fonte da Apple e a lista de uma
+// variante so que trailerapple.c gravou, com a RESOLUTION dela; MP4 do IMDb e
+// YouTube chegam em 16:9 com a tarja dentro da imagem.
+static int previstoW = 1280, previstoH = 720;
+static void preverQuadro(const char *fonte) {
+  previstoW = 1280; previstoH = 720;
+  if (strncmp(fonte, "file://", 7)) return;
+  FILE *f = fopen(fonte + 7, "r");
+  char linha[2048];
+  if (!f) return;
+  while (fgets(linha, sizeof linha, f)) {
+    const char *p = strncmp(linha, "#EXT-X-STREAM-INF:", 18) ? NULL : strstr(linha, "RESOLUTION=");
+    int w, h;
+    if (!p) continue;
+    if (sscanf(p + 11, "%dx%d", &w, &h) == 2 && w > 1 && h > 1) { previstoW = w; previstoH = h; }
+    break;
+  }
+  fclose(f);
+}
+#endif
+// A janela de quem abre ou move o trailer. No Android ela ja sai com o recorte
+// do zoom; nos outros o recorte so pega depois de tocar (nativoAplicar).
+static void janelaDoTrailer(GfxRect r) {
+#ifdef NV_ANDROID
+  int vw = video_largura() > 0 ? video_largura() : previstoW;
+  int vh = video_altura() > 0 ? video_altura() : previstoH;
+  int sx, sy, sw, sh;
+  trailer_recorte(vw, vh, ajustes_trailer_zoom(), r.w, r.h, &sx, &sy, &sw, &sh);
+  video_janela_prevista(vw, vh, sx, sy, sw, sh, (int)r.x, (int)r.y, (int)r.w, (int)r.h);
+#else
+  video_janela((int)r.x, (int)r.y, (int)r.w, (int)r.h);
+#endif
+}
 static void nativoAplicar(void) {
   if (!aberto) return;
 #ifdef NV_TPK
@@ -431,15 +506,17 @@ static void nativoAplicar(void) {
   // ao plano no videoInfo como quadro INTEIRO e o zoom de verdade so e pedido
   // pela pessoa com o filme ja tocando. Pedido antes de tocar, o recorte era
   // aceito (-> 1) e ignorado (20/09/2026, meia noite de tentativas).
+#ifndef NV_ANDROID   /* la a janela ja nasceu recortada (janelaDoTrailer) */
   if (recortePendente && video_pronto() && video_largura() > 0 && video_altura() > 0 &&
       !video_tocando() && !quadroInteiroEnviado) {
     video_janela_fonte(0, 0, video_largura(), video_altura(),
                        (int)rect.x, (int)rect.y, (int)rect.w, (int)rect.h);
     quadroInteiroEnviado = 1;
   }
+#endif
   if (recortePendente && video_tocando() && !tocandoDesde) tocandoDesde = SDL_GetTicks();
   if (recortePendente && video_pronto() && video_largura() > 0 && video_altura() > 0 &&
-      tocandoDesde && SDL_GetTicks() - tocandoDesde >= 800) {
+      tocandoDesde && SDL_GetTicks() - tocandoDesde >= NV_TRAILER_RECORTE_MS) {
     int sw, sh, sx, sy;
 #ifdef NV_TPK
     // O cartao e cover puro (zoom 1): video_tpk.c recorta a fonte onde ha
@@ -460,9 +537,12 @@ static void nativoAplicar(void) {
 #endif
     if (!reaplicarAte) { reaplicarAte = SDL_GetTicks() + 6000; reaplicarEm = SDL_GetTicks() + 1500; }
   }
-  if (reaplicarAte && SDL_GetTicks() >= reaplicarEm) {
-    if (SDL_GetTicks() >= reaplicarAte) reaplicarAte = 0;
-    else { reaplicarEm = SDL_GetTicks() + 1500; video_recorte_reaplicar(); }
+  if (reaplicarAte) {
+    Uint32 agoraTick = SDL_GetTicks();
+    if (nv_tick32_venceu(agoraTick, reaplicarEm)) {
+      if (nv_tick32_venceu(agoraTick, reaplicarAte)) reaplicarAte = 0;
+      else { reaplicarEm = agoraTick + 1500; video_recorte_reaplicar(); }
+    }
   }
 }
 #endif
@@ -496,6 +576,9 @@ static void nativoResetar(void) {
   tocouFonte = 0;
   volumePendente = 1; recortePendente = 1; pausado = 0; reaplicarAte = 0;
   tocandoDesde = 0; quadroInteiroEnviado = 0;
+#ifdef NV_ANDROID
+  janelaProntaDesde = 0; janelaVista = 0;
+#endif
 #ifdef NV_TPK
   recorteEnviadoEm = 0; mostraLogado = 0; imagemVista = 0; tocandoVisto = 0;
   volumeTocandoEnviado = 0;
@@ -515,21 +598,29 @@ int trailer_abrir_trailerio(const char *id, const char *tipo, GfxRect r, int som
   if (aberto && !cheia) {
     const char *a = automatico ? trailerapple_url(id) : NULL;
     const char *m = automatico ? trailerimdb_url(id, NULL) : NULL;
+    const char *y = NULL, *yNome = NULL;
+    if (automatico && ytLocalAtivo() && ytLocal->yt_id && ytLocal->url) {
+      const char *ytId = ytLocal->yt_id(0, NULL, &yNome, NULL);
+      if (ytId && ytId[0]) y = ytLocal->url(ytId, NULL);
+    }
     if (som && trailerfonte_imdb_primeiro_cheia() && m && *m) a = NULL;
     int mesmo = tioEstado != TIO_INATIVO ? !strcmp(tioId, id)
-              : fonteAtual[0] && ((a && !strcmp(fonteAtual, a)) || (m && !strcmp(fonteAtual, m)));
+              : fonteAtual[0] && ((a && !strcmp(fonteAtual, a)) ||
+                                  (m && !strcmp(fonteAtual, m)) ||
+                                  (y && !strcmp(fonteAtual, y)));
     if (mesmo) {
       // PROMOVIDO o video que ja toca (autoplay): a moldura precisa saber qual
       // e. Pelo Trailerio a fonte ja foi publicada quando abriu; pelo caminho
       // direto (autoplay de detail.c) publica-se aqui pela URL que toca.
       if (tioEstado == TIO_INATIVO) {
         const char *nm = NULL;
-        if (m && !strcmp(fonteAtual, m)) { (void)trailerimdb_url(id, &nm); trailer_definir_fonte(TRF_IMDB, nm, -1); }
+        if (y && !strcmp(fonteAtual, y)) trailer_definir_fonte(TRF_YOUTUBE, yNome, 0);
+        else if (m && !strcmp(fonteAtual, m)) { (void)trailerimdb_url(id, &nm); trailer_definir_fonte(TRF_IMDB, nm, -1); }
         else if (a && !strcmp(fonteAtual, a)) trailer_definir_fonte(TRF_APPLE, NULL, -1);
       }
       if (comSom != som) volumePendente = 1;
       rect = naTela(r); cheia = 1; comSom = som;
-      video_janela((int)rect.x, (int)rect.y, (int)rect.w, (int)rect.h);
+      janelaDoTrailer(rect);
       recortePendente = 1;
       nativoAplicar();
       return 1;
@@ -541,7 +632,18 @@ int trailer_abrir_trailerio(const char *id, const char *tipo, GfxRect r, int som
   snprintf(tioTipo, sizeof tioTipo, "%s", tipo);
   tioEstado = automatico ? TIO_PRIMARIOS : TIO_CONSULTANDO;
   tioImdbPrimeiro = som && trailerfonte_imdb_primeiro_cheia();
+  tioYtTentado = 0;
+  tioYtDublado = 0;
+  tioYtUrl[0] = 0;
   tioProximoProvedor = automatico ? (tioImdbPrimeiro ? TRF_IMDB : TRF_APPLE) : 0;
+  if (automatico && ytLocalAtivo() && ytLocal->yt_id) {
+    int pref = 0;
+    (void)ytLocal->yt_id(0, &pref, NULL, NULL);
+    if (pref != 0) {
+      tioYtDublado = 1;
+      tioProximoProvedor = TRF_YOUTUBE;
+    }
+  }
   tioFonte = 0;
   falhouUltima = pausado = 0;
   semFonte = 0;
@@ -553,18 +655,68 @@ int trailer_abrir_trailerio(const char *id, const char *tipo, GfxRect r, int som
   return 1;
 }
 
-static void tioFonteAberta(void) {
+static void tioFonteAberta(const char *url) {
   tioEstado = TIO_ABRINDO;
 #ifdef NV_TPK
   video_tpk_trailer_marcar(1);   // as trailer_abrir: no reconnect, ROI or audio donor
 #endif
   nativoResetar();
   abertoEm = SDL_GetTicks();
-  video_janela((int)rect.x, (int)rect.y, (int)rect.w, (int)rect.h);
+#ifdef NV_ANDROID
+  preverQuadro(url);
+#else
+  (void)url;
+#endif
+  janelaDoTrailer(rect);
 }
 
 static void tioConsultarPrimarios(void) {
-  while (tioProximoProvedor == TRF_APPLE || tioProximoProvedor == TRF_IMDB) {
+  while (tioProximoProvedor == TRF_APPLE || tioProximoProvedor == TRF_IMDB ||
+         tioProximoProvedor == TRF_YOUTUBE) {
+    if (tioProximoProvedor == TRF_YOUTUBE) {
+      int pref = 0, carr = 0, ehMp4 = 0;
+      const char *ytNome = NULL, *ytId, *url;
+      if (!ytLocalAtivo() || !ytLocal->yt_id || !ytLocal->pedir ||
+          !ytLocal->url || !ytLocal->respondeu) {
+        tioYtTentado = 1;
+        tioProximoProvedor = tioDepois(TRF_YOUTUBE);
+        continue;
+      }
+      ytId = ytLocal->yt_id(0, &pref, &ytNome, &carr);
+      if (tioYtDublado && pref < 0 && carr) return;
+      if (tioYtDublado && pref <= 0) {
+        tioYtDublado = 0;
+        tioProximoProvedor = tioImdbPrimeiro ? TRF_IMDB : TRF_APPLE;
+        continue;
+      }
+      if (!ytId || !*ytId) {
+        if (carr) return;
+        tioYtTentado = 1;
+        tioProximoProvedor = tioDepois(TRF_YOUTUBE);
+        continue;
+      }
+      ytLocal->pedir(ytId);
+      if (!ytLocal->respondeu(ytId)) return;
+      tioYtTentado = 1;
+      url = ytLocal->url(ytId, &ehMp4);
+      tioProximoProvedor = tioDepois(TRF_YOUTUBE);
+      if (url && *url) {
+        snprintf(tioYtUrl, sizeof tioYtUrl, "%s", url);
+        video_definir_cabecalhos(NULL);
+        video_definir_dv(0);
+        video_definir_mp4(ehMp4);
+        if (video_tocar(url)) {
+          trailer_definir_fonte(TRF_YOUTUBE, ytNome, 0);
+          tioFonteAberta(url);
+          return;
+        }
+        if (ytLocal->falhou_url) ytLocal->falhou_url(url);
+        tioYtUrl[0] = 0;
+        video_parar();
+        video_definir_mp4(0);
+      }
+      continue;
+    }
     const int apple = tioProximoProvedor == TRF_APPLE;
     const int respondeu = apple ? trailerapple_respondeu(tioId) : trailerimdb_respondeu(tioId);
     const char *url = apple ? trailerapple_url(tioId) : trailerimdb_url(tioId, NULL);
@@ -578,7 +730,7 @@ static void tioConsultarPrimarios(void) {
         const char *nm = NULL;
         if (!apple) (void)trailerimdb_url(tioId, &nm);
         trailer_definir_fonte(apple ? TRF_APPLE : TRF_IMDB, nm, -1);
-        tioFonteAberta();
+        tioFonteAberta(url);
         return;
       }
       video_parar();
@@ -601,7 +753,7 @@ static void trailerioProximaFonte(void) {
     tioEstado = TIO_ABRINDO;
     if (video_tocar_trailerio(fonte->url, fonte->hls)) {
       trailer_definir_fonte(TRF_TRAILERIO, NULL, -1);
-      tioFonteAberta();
+      tioFonteAberta(fonte->url);
       return;
     }
   }
@@ -611,11 +763,64 @@ static void trailerioProximaFonte(void) {
 }
 #endif
 
+int trailer_abrir_yt_local(int k, GfxRect r, int som) {
+#ifdef __EMSCRIPTEN__
+  (void)k; (void)r; (void)som;
+  return 0;
+#else
+  const char *ytId, *ytNome = NULL, *url;
+  int carr = 0, ehMp4 = 0;
+  if (bloqueadoMusica || !trailer_suportado() || !ytLocalAtivo() ||
+      !ytLocal->yt_id || !ytLocal->pedir || !ytLocal->url || !ytLocal->respondeu)
+    return 0;
+  ytId = ytLocal->yt_id(k, NULL, &ytNome, &carr);
+  if ((!ytId || !*ytId) && !carr) return 0;
+  if (aberto) trailer_fechar();
+  if (ytId && *ytId) {
+    ytLocal->pedir(ytId);
+    if (ytLocal->respondeu(ytId)) {
+      url = ytLocal->url(ytId, &ehMp4);
+      if (!url || !*url) return 0;
+#ifdef NV_TRAILERIO
+      video_definir_cabecalhos(NULL);
+      video_definir_dv(0);
+      video_definir_mp4(ehMp4);
+#else
+      (void)ehMp4;
+#endif
+      trailer_abrir(url, r, som, 1);
+      if (!aberto) {
+        if (ytLocal->falhou_url) ytLocal->falhou_url(url);
+#ifdef NV_TRAILERIO
+        video_definir_mp4(0);
+#endif
+        return 0;
+      }
+      trailer_definir_fonte(TRF_YOUTUBE, ytNome, k);
+      return 1;
+    }
+  }
+  ytPendAtivo = 1;
+  ytPendK = k;
+  falhouUltima = pausado = 0;
+  semFonte = 0;
+  abertoEm = SDL_GetTicks();
+  geracao++;
+  rect = naTela(r);
+  aberto = cheia = 1;
+  comSom = som;
+  return 1;
+#endif
+}
+
 void trailer_abrir(const char *fonte, GfxRect r, int som, int modoCheia) {
   int nova;
   __atomic_store_n(&previewHome, 0, __ATOMIC_RELEASE);
   if (bloqueadoMusica) return;
   if (!trailer_suportado() || !fonte || !fonte[0]) return;
+#ifndef __EMSCRIPTEN__
+  if (ytPendAtivo) trailer_fechar();
+#endif
 #ifdef NV_TRAILERIO
   if (tioEstado != TIO_INATIVO) trailer_fechar();
 #endif
@@ -651,12 +856,15 @@ void trailer_abrir(const char *fonte, GfxRect r, int som, int modoCheia) {
 #else
   if (nova) {
     if (!falso && !video_tocar(fonte)) return;
+#ifdef NV_ANDROID
+    preverQuadro(fonte);
+#endif
 #ifdef NV_TPK
     video_tpk_trailer_marcar(1);
 #endif
     nativoResetar();
   } else if (comSom != som) volumePendente = 1;
-  video_janela((int)r.x, (int)r.y, (int)r.w, (int)r.h);
+  janelaDoTrailer(r);
   if (!nova) recortePendente = 1;
 #endif
   if (nova) {
@@ -685,7 +893,7 @@ void trailer_rect(GfxRect r) {
 #ifdef NV_TRAILERIO
   if (tioEstado == TIO_PRIMARIOS || tioEstado == TIO_CONSULTANDO) return;
 #endif
-  video_janela((int)r.x, (int)r.y, (int)r.w, (int)r.h);
+  janelaDoTrailer(r);
   recortePendente = 1;
   nativoAplicar();
 #endif
@@ -693,29 +901,47 @@ void trailer_rect(GfxRect r) {
 
 void trailer_no_cartao(int sim) { noCartao = sim ? 1 : 0; }
 
+#ifdef NV_ANDROID
+void video_android_soltar_depois(int sim);   // video_android.c
+#endif
 void trailer_fechar(void) {
   noCartao = 0;
   if (!aberto) return;
+#ifdef NV_ANDROID
+  video_android_soltar_depois(1);
+#endif
 #ifdef __EMSCRIPTEN__
   trailer_js_fechar();
 #else
+  if (ytPendAtivo) {
+    ytPendAtivo = 0;
+    ytPendK = -1;
+  } else
 #ifdef NV_TRAILERIO
-  if (tioEstado == TIO_CONSULTANDO) {
-    trailerio_cancelar();
-  } else if (tioEstado != TIO_PRIMARIOS) {
-    video_parar();
-    if (tioEstado != TIO_INATIVO) video_definir_mp4(0);
-  }
-  if (tioEstado != TIO_INATIVO) {
-    free(tioLista);
-    tioLista = NULL;
-    tioEstado = TIO_INATIVO;
-    tioProximoProvedor = 0;
-    osdAte = 0;
+  {
+    if (tioEstado == TIO_CONSULTANDO) {
+      trailerio_cancelar();
+    } else if (tioEstado != TIO_PRIMARIOS) {
+      video_parar();
+      if (tioEstado != TIO_INATIVO) video_definir_mp4(0);
+    }
+    if (tioEstado != TIO_INATIVO) {
+      free(tioLista);
+      tioLista = NULL;
+      tioEstado = TIO_INATIVO;
+      tioProximoProvedor = 0;
+      tioYtTentado = 0;
+      tioYtDublado = 0;
+      tioYtUrl[0] = 0;
+      osdAte = 0;
+    }
   }
 #else
-  video_parar();
+    video_parar();
 #endif
+#endif
+#ifdef NV_ANDROID
+  video_android_soltar_depois(0);   // nada a soltar: nao vale para o proximo video
 #endif
   aberto = 0; cheia = 0; osdAte = 0; buscaAlvo = -1.0;
   trailer_definir_fonte(-1, NULL, -1);
@@ -762,17 +988,29 @@ int trailer_tocando(void) {
   return e == 1 || e == 3;
 #else
   if (falso) return aberto && falso == 2;
+  if (ytPendAtivo) return 0;
   if(!aberto||!video_pronto()||video_falhou()||video_terminou()||video_conflito_recurso())return 0;
   if(video_tocando())tocouFonte=1;
   return tocouFonte;
 #endif
 }
 int trailer_mostra_video(void) {
+#ifndef __EMSCRIPTEN__
+  if (ytPendAtivo) return 0;
+#endif
 #ifdef NV_TRAILERIO
   if (tioEstado != TIO_INATIVO && tioEstado != TIO_TOCANDO) return 0;
 #endif
 #ifdef NV_ANDROID
-  if (noCartao && !video_janela_pronta()) return 0;
+  if (noCartao) return video_janela_pronta();
+  if (aberto && !janelaVista) {
+    Uint32 t = SDL_GetTicks();
+    if (recortePendente || !video_janela_pronta()) janelaProntaDesde = 0;
+    else if (!janelaProntaDesde) janelaProntaDesde = t | 1;
+    janelaVista = (janelaProntaDesde && (Sint32)(t - janelaProntaDesde) >= NV_TRAILER_ASSENTA_MS) ||
+                  (tocandoDesde && (Sint32)(t - tocandoDesde) >= NV_TRAILER_JANELA_PRAZO_MS);
+    if (!janelaVista) return 0;
+  }
 #endif
 #if defined(NV_TPK) && !defined(__EMSCRIPTEN__)
   Uint32 t = SDL_GetTicks();
@@ -832,6 +1070,7 @@ int trailer_evento(const SDL_Event *e) {
       e->key.keysym.scancode == NV_SCANCODE_BACK) { trailer_fechar(); return 1; }
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
 #ifndef __EMSCRIPTEN__
+    if (ytPendAtivo) return 1;
 #ifdef NV_TRAILERIO
     if (tioEstado != TIO_INATIVO && tioEstado != TIO_TOCANDO) return 1;
 #endif
@@ -852,6 +1091,7 @@ int trailer_evento(const SDL_Event *e) {
 #ifdef __EMSCRIPTEN__
     trailer_js_cmd(trailer_js_pausado() ? "playVideo" : "pauseVideo");
 #else
+    if (ytPendAtivo) return 1;
 #ifdef NV_TRAILERIO
     if (tioEstado != TIO_INATIVO && tioEstado != TIO_TOCANDO) return 1;
 #endif
@@ -889,6 +1129,58 @@ void trailer_atualizar(Uint32 agora) {
     trailer_fechar();
   } else if (aberto && trailer_js_estado() == 0) trailer_fechar();
 #else
+  if (ytPendAtivo) {
+    const char *ytId = NULL, *ytNome = NULL, *url = NULL;
+    int carr = 0, ehMp4 = 0;
+    if (!ytLocalAtivo() || !ytLocal->yt_id || !ytLocal->pedir ||
+        !ytLocal->url || !ytLocal->respondeu ||
+        (Sint32)(agora - abertoEm) >= 12000) {
+      falhouUltima = 1;
+      semFonte = 1;
+      trailer_fechar();
+      return;
+    }
+    ytId = ytLocal->yt_id(ytPendK, NULL, &ytNome, &carr);
+    if (!ytId || !*ytId) {
+      if (carr) return;
+      falhouUltima = 1;
+      semFonte = 1;
+      trailer_fechar();
+      return;
+    }
+    ytLocal->pedir(ytId);
+    if (!ytLocal->respondeu(ytId)) return;
+    url = ytLocal->url(ytId, &ehMp4);
+    if (url && *url) {
+      int cardK = ytPendK;
+      GfxRect r = trailer_retangulo();
+      int som = comSom;
+      ytPendAtivo = 0;
+      ytPendK = -1;
+      aberto = 0;
+      cheia = 0;
+#ifdef NV_TRAILERIO
+      video_definir_cabecalhos(NULL);
+      video_definir_dv(0);
+      video_definir_mp4(ehMp4);
+#else
+      (void)ehMp4;
+#endif
+      trailer_abrir(url, r, som, 1);
+      if (aberto) {
+        trailer_definir_fonte(TRF_YOUTUBE, ytNome, cardK);
+        return;
+      }
+      if (ytLocal->falhou_url) ytLocal->falhou_url(url);
+#ifdef NV_TRAILERIO
+      video_definir_mp4(0);
+#endif
+    }
+    falhouUltima = 1;
+    semFonte = 1;
+    trailer_fechar();
+    return;
+  }
 #ifdef NV_TRAILERIO
   if (tioEstado == TIO_PRIMARIOS) {
     tioConsultarPrimarios();
@@ -907,7 +1199,12 @@ void trailer_atualizar(Uint32 agora) {
   const int conflito = video_conflito_recurso();
 #ifdef NV_TRAILERIO
   if (tioEstado >= TIO_ABRINDO && !conflito) {
-    if (tioProximoProvedor && (falhou || (tioEstado == TIO_ABRINDO && terminou))) {
+    if (tioProximoProvedor &&
+        (falhou || (tioEstado == TIO_ABRINDO &&
+                    (terminou || (tioYtUrl[0] && (Sint32)(agora - abertoEm) >= 8000))))) {
+      if (tioYtUrl[0] && ytLocal && ytLocal->falhou_url)
+        ytLocal->falhou_url(tioYtUrl);
+      tioYtUrl[0] = 0;
       video_parar();
       video_definir_mp4(0);
       pausado = 0;
@@ -924,6 +1221,9 @@ void trailer_atualizar(Uint32 agora) {
       tioLista = NULL;
     } else if (tioEstado == TIO_ABRINDO && !tioProximoProvedor &&
                (falhou || terminou || (Sint32)(agora - abertoEm) >= 8000)) {
+      if (tioYtUrl[0] && ytLocal && ytLocal->falhou_url)
+        ytLocal->falhou_url(tioYtUrl);
+      tioYtUrl[0] = 0;
       trailerioProximaFonte();
       return;
     }
@@ -932,6 +1232,8 @@ void trailer_atualizar(Uint32 agora) {
   // Acabou ou a fonte falhou: fecha e a pagina volta a arte.
   // conflito: outro app (YouTube) tomou o plano de video — fecha, fica a arte.
   if (terminou || falhou || conflito) {
+    if (falhou && fonteAtual[0] && ytLocal && ytLocal->falhou_url)
+      ytLocal->falhou_url(fonteAtual);
     falhouUltima = falhou || conflito;
     trailer_fechar();
   }
@@ -976,8 +1278,12 @@ int trailer_osd_visivel(void) {
   return osdAte != 0;
 }
 void trailer_osd_desenhar(const char *titulo, float a) {
-  const int emPausa = trailer_pausado();
-  if (!trailer_osd_visivel() || a < 0.01f) return;
+  // Entra e sai por opacidade; saindo, conserva o arranjo com que estava.
+  static int emPausa;
+  const int visivel = trailer_osd_visivel();
+  a *= foco_vivo_k(&osdAte, 0, visivel, 16.0f);
+  if (visivel) emPausa = trailer_pausado();
+  if (a < 0.01f) return;
   double pos = video_pos(), dur = video_duracao();
 #ifdef NV_WEBOS
   ESCALA_INI();

@@ -10,12 +10,18 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
 extern const char *dados_dir(void) __attribute__((weak_import));
+extern int dados_gravar(const char *, const char *) __attribute__((weak_import));
 extern void guia_reordenar(void) __attribute__((weak_import));
 #elif (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
 extern const char *dados_dir(void) __attribute__((weak));
+extern int dados_gravar(const char *, const char *) __attribute__((weak));
 extern void guia_reordenar(void) __attribute__((weak));
 #else
 extern const char *dados_dir(void);
@@ -23,6 +29,8 @@ extern void guia_reordenar(void);
 #endif
 
 #define ED_MAX_CANAIS 512
+// Canal so renomeado ou oculto: fica onde estava no Guia, fora da ordem escolhida.
+#define ED_SEM_ORDEM (1 << 20)
 #define ED_ARQ_CANAIS "edremoto-canais.txt"
 #define ED_ARQ_SES "edremoto-sessao.txt"
 
@@ -101,35 +109,62 @@ static void arqCaminho(const char *nome, char *out, size_t n) {
   snprintf(out, n, "%s/%s", edDadosDir(), nome);
 }
 
+// Gravação local de emergência para os testes que propositalmente não ligam
+// dados.c. No app real dados_gravar faz o mesmo commit por temporário + rename,
+// com a trava e a descarga da plataforma.
+static int gravarLocalAtomico(const char *nome, const char *texto) {
+  char path[640], tmp[656];
+  arqCaminho(nome, path, sizeof path);
+  snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  FILE *f = fopen(tmp, "w");
+  if (!f) return 0;
+  size_t n = strlen(texto);
+  int ok = fwrite(texto, 1, n, f) == n && fflush(f) == 0;
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+  if (ok) ok = fsync(fileno(f)) == 0;
+#endif
+  if (fclose(f) != 0) ok = 0;
+  if (ok && rename(tmp, path) != 0) ok = 0;
+  if (!ok) remove(tmp);
+  return ok;
+}
+
+static int gravarEstadoTexto(const char *nome, const char *texto) {
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+  int (*fn)(const char *, const char *) = dados_gravar;
+  if (fn && fn(nome, texto)) return 1;
+#endif
+  return gravarLocalAtomico(nome, texto);
+}
+
 static void salvarSessao(void) {
-  char path[640];
-  FILE *f;
+  char path[640], texto[160];
   arqCaminho(ED_ARQ_SES, path, sizeof path);
   criarPasta(edDadosDir());
   if (!sesAtual.ativo && !sesAtual.codigo[0]) {
     remove(path);
     return;
   }
-  f = fopen(path, "w");
-  if (!f) return;
-  fprintf(f, "%s\t%lld\t%d\t%d\n", sesAtual.codigo, (long long)sesAtual.expiraEm,
-          sesAtual.usado, sesAtual.ativo);
-  fclose(f);
+  snprintf(texto, sizeof texto, "%s\t%lld\t%d\t%d\n", sesAtual.codigo,
+           (long long)sesAtual.expiraEm, sesAtual.usado, sesAtual.ativo);
+  gravarEstadoTexto(ED_ARQ_SES, texto);
 }
 
 static void salvarCanais(void) {
-  char path[640];
-  FILE *f;
-  arqCaminho(ED_ARQ_CANAIS, path, sizeof path);
+  size_t cap = (size_t)ED_MAX_CANAIS * (sizeof(EdremotoCanalEdicao) + 64) + 1, usada = 0;
+  char *texto = malloc(cap);
+  if (!texto) return;
+  texto[0] = 0;
   criarPasta(edDadosDir());
-  f = fopen(path, "w");
-  if (!f) return;
   for (int i = 0; i < commN; i++) {
     const EdremotoCanalEdicao *e = &commLista[i];
-    fprintf(f, "%s\t%s\t%s\t%d\t%d\t%d\n",
-            e->id, e->nome, e->logo, e->ordem, e->oculto, e->modificado);
+    int escrito = snprintf(texto + usada, cap - usada, "%s\t%s\t%s\t%d\t%d\t%d\n",
+                           e->id, e->nome, e->logo, e->ordem, e->oculto, e->modificado);
+    if (escrito < 0 || (size_t)escrito >= cap - usada) { usada = cap; break; }
+    usada += (size_t)escrito;
   }
-  fclose(f);
+  if (usada < cap) gravarEstadoTexto(ED_ARQ_CANAIS, texto);
+  free(texto);
 }
 
 static int dividirCampos(char *linha, char **out, int max) {
@@ -405,7 +440,7 @@ static EdremotoCanalEdicao *stageAcharOuCriar(const char *id) {
     EdremotoCanalEdicao *e = &stageLista[stageN++];
     memset(e, 0, sizeof *e);
     limparTab(e->id, sizeof e->id, id);
-    e->ordem = stageN - 1;
+    e->ordem = ED_SEM_ORDEM;
     return e;
   }
 }
@@ -617,7 +652,7 @@ int edremoto_aplicar_lote(const char *json, int autoCommit) {
 
   if (mudancas <= 0) return 0;
   qsort(stageLista, (size_t)stageN, sizeof stageLista[0], cmpOrdemEd);
-  for (int i = 0; i < stageN; i++) stageLista[i].ordem = i;
+  for (int i = 0; i < stageN; i++) stageLista[i].ordem = stageLista[i].ordem < ED_SEM_ORDEM ? i : ED_SEM_ORDEM;
   stageAlteracoes += mudancas;
 
   if (autoCommit) return edremoto_commit();
@@ -699,7 +734,9 @@ int edremoto_listar_edicoes(EdremotoCanalEdicao *out, int max) {
 
 int edremoto_ordem(char ids[][96], int max) {
   carregarEstado();
-  int k = commN < max ? commN : max;
+  int n = 0, k;
+  while (n < commN && commLista[n].ordem < ED_SEM_ORDEM) n++;   // commLista vem ordenada
+  k = n < max ? n : max;
   if (ids && max > 0) {
     for (int i = 0; i < k; i++) {
       memcpy(ids[i], commLista[i].id, 95);

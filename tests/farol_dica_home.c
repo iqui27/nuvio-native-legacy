@@ -227,6 +227,9 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   (void)e; (void)s; (void)r; (void)g; (void)b; (void)a; (void)w;
   TxtLinha l = { 0, 40, 20, 0, 0 }; return l;
 }
+void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
+  (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a;
+}
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b,
                       float x, float y, float w, float ld, float a, int ml) {
@@ -692,7 +695,8 @@ int main(void) {
     HomeItem hi;
     const CatItem *ci;
     assert(home_item_focado(&hi) == 1);
-    assert(hi.arte == NULL);
+    // Fora do catalogo a arte sai do proprio id (card do Sense, 25/12/2026).
+    assert(hi.arte && strstr(hi.arte, "tt7770002"));
     ci = cat_item(hi.indice);
     assert(ci && !strcmp(ci->imdb, "tt7770002"));
     assert(!strcmp(ci->tipo, "series"));

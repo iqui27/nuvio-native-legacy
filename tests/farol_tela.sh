@@ -17,7 +17,11 @@ if grep -n "NV_DTS_FFMPEG" src/*.h; then
   echo "farol_tela: NV_DTS_FFMPEG nao pode aparecer em headers" >&2; exit 1
 fi
 # A tela fala pelo i18n: o nome e as entradas do Farol saem de faroltexto.h.
-for k in FT_NOME FT_AJUDA_KICKER FT_BANNER_FALHA FT_SINTOMA_CORES FT_ACHAR_O_QUE_VER \
+if grep -n 'FT_AJUDA_KICKER\|Ajustes › Ajuda' src/resolver.c ||
+   ! grep -qF 'cabecalho(i18n(FT_NOME), i18n("Diagnóstico")' src/resolver.c; then
+  echo "farol_tela: o diagnóstico deve identificar a origem Sense" >&2; exit 1
+fi
+for k in FT_NOME FT_BANNER_FALHA FT_SINTOMA_CORES FT_ACHAR_O_QUE_VER \
          FT_REGISTROS_ENVIADOS FT_TESTANDO FT_NAO_TESTADO FT_A_CAUSA_ENCONTRADA; do
   if ! grep -q "$k" src/resolver.c; then
     echo "farol_tela: src/resolver.c nao usa $k" >&2; exit 1
@@ -44,12 +48,19 @@ trap 'rm -rf "$work"' EXIT
 
 python3 tests/farol_resolver_ponte.py "$work"
 
+source tests/fluxo09_c5_regressao_modal.sh
+compilar_modal_isolado "$work/modal21.o" modal21_botao_largura -- \
+  "${flags[@]}" -DRESOLVER_TESTE -DNV_ANDROID -DNV_SHOT_HOOKS \
+  -Wall -Wextra -Wno-unused-function -O1 -g \
+  -Isrc $(pkg-config --cflags sdl2 2>/dev/null || echo -I/usr/include/SDL2)
+
 "$ccbin" ${flags[@]+"${flags[@]}"} -DRESOLVER_TESTE -DNV_ANDROID -DNV_SHOT_HOOKS \
   -Wall -Wextra -Wno-unused-function -O1 -g \
   tests/farol_tela.c src/resolver.c src/farolachaui.c src/farolacha.c \
   src/resolverregra.c src/farolregra.c src/farol.c \
   src/farolerro.c src/farolanel.c src/fontesonda.c src/extplayer.c \
   src/addonguia.c src/addonmodo.c src/farolacao_addon.c src/addonstats.c \
+  src/aiojson.c tests/fluxo09_c5_regressao_stubs.c "$work/modal21.o" \
   -I"$work" -Isrc -Itests $(pkg-config --cflags sdl2 2>/dev/null || echo -I/usr/include/SDL2) \
   $(pkg-config --libs sdl2 2>/dev/null || echo -lSDL2) -lm -lpthread \
   -Wl,--wrap=SDL_GetTicks \
@@ -61,6 +72,7 @@ python3 tests/farol_resolver_ponte.py "$work"
   src/resolverregra.c src/farolregra.c src/farol.c \
   src/farolerro.c src/farolanel.c src/farolsonda.c src/fontesonda.c src/extplayer.c \
   src/addonguia.c src/addonmodo.c src/farolacao_addon.c src/addonstats.c \
+  src/aiojson.c tests/fluxo09_c5_regressao_stubs.c "$work/modal21.o" \
   -I"$work" -Isrc -Itests $(pkg-config --cflags sdl2 2>/dev/null || echo -I/usr/include/SDL2) \
   $(pkg-config --libs sdl2 2>/dev/null || echo -lSDL2) -lm -lpthread \
   -Wl,--wrap=SDL_GetTicks \

@@ -110,6 +110,8 @@ typedef enum {
   TXT_G30B,   // "T1 E3" do OSD                   30 / 600
   TXT_G30M,   // "· The Head" do OSD              30 / 500
   TXT_G52B,   // programa no OSD do canal         52 / 700
+  TXT_G21BB,  // titulo do poster em foco (D2-02) 21 / 700
+  TXT_G21S,   // titulo do poster em repouso       21 / 600
   // REGISTRO DO APP NO GLASS UI (logs-mockup.html, 03/10). TXT_MONO* sao a
   // JetBrains Mono embarcada (fonts/JetBrainsMonoNL-*.ttf, a variante SEM ligaduras: o "->" do log tem de sair como dois caracteres): SO as linhas do log
   // e o que a pessoa digita/le como codigo usam. Sem o arquivo, caem na fonte
@@ -236,6 +238,179 @@ typedef enum {
   TXT_PAPEL_T28M,   // titulo de cartao rico da vitrine                    28/500
   TXT_PAPEL_T22B,   // titulo forte de cartao rico                         22/700
   TXT_PAPEL_T16B,   // selo/meta forte minusculo                           16/700
+  TXT_SENSE_DIAL,   // hora do mostrador de tempo do Sense (O7-01)       80/500
+  TXT_SENSE_TIT,    // manchete das respostas do Sense (O1..O7)          34/500
+  TXT_SENSE_HEROI,  // titulo de obra/diagnostico do Sense (O3, O7-04)   46/500
+  TXT_SENSE_GUIA,   // pergunta da escolha guiada (O7-01/02)             50/500
+  TXT_EX_TIT,       // titulo dos resultados do Explorar (F-04/05)        44/600
+  TXT_EX_SUB,       // complemento do titulo do Explorar                  23/400
+  TXT_EX_META,      // metadado sob o cartaz do Explorar                  18/400
+  // EXPLORAR DA TV (explorar-c.md, Explorar-viagem.css)
+  TXT_PA_MARCA,     // "Explorar" no topo                                       36/600
+  TXT_PA_KICK,      // motivo da conexao, trilha de origem                      22/500
+  TXT_PA_KICK2,     // obras ligadas, na ficha                                  22/400
+  TXT_PA_SIN,       // frase da coluna, metadados e sinopse do destaque         25/400
+  TXT_PA_BOT,       // rotulo de acao                                           22/500
+  TXT_PA_BOTF,      // rotulo de acao em foco                                   22/700
+  TXT_PA_H2,        // titulo de grupo e de fileira                             26/600
+  TXT_PA_CONT,      // tipo do Mix                                              21/500
+  TXT_PA_DICA,      // ano das obras ligadas                                    20/400
+  TXT_PA_KBD,       // capsula da ilha                                          18/600
+  TXT_PA_TIT,       // titulo da pagina ou da obra sem logo                     64/600
+  TXT_PA_FSIN,      // sinopse da ficha                                         28/400
+  TXT_PA_RAZF,      // nome da aba, tipo do Mix em foco                         21/600
+  TXT_PA_TRILHA,    // metadados da ficha                                       24/400
+  TXT_PA_PAR,       // nome sob a capa                                          20/600
+  TXT_PA_FIO,       // o que duas obras tem em comum                            34/600
+  TXT_PA_ESC,       // direcao e grupo, na ficha                                24/600
+  TXT_PA_CAP,       // obras da conexao; pedido na ilha                         22/600
+  TXT_PA_RUN,       // duracao sob a capa                                       18/400
+  TXT_PA_NOVO,      // selo "Novo" do Mix                                       17/600
+  TXT_PA_GEN,       // nome do clima                                            27/600
+  TXT_PA_LIM,       // contagem do clima                                        19/400
+  TXT_LUZ_BTN,      // "Ver título" da Dinamica (luz ambiente F01)       25/700
+  // Escala para TV grande (20/12/2026): cada par desceu um degrau em relacao
+  // a escala de origem (26>22, 28>24, 34>28, 40>32, 60>48, 68>52, 80>64,
+  // 144>112). O nome do estilo diz o corpo real.
+  // CINEMA B (Fluxo 02, cinema-b.md): os pares das pranchas CB/CF/CS. O 600
+  // sai no SemiBold e o 200/300 no Light da Inter (desde 17/12/2026).
+  TXT_CB_22R,       // sinopse do hero, valores                           22/400
+  TXT_CB_22M,       // meta, tempo restante, legendas                     22/500
+  TXT_CB_22B,       // menu de secoes, rotulos, acoes                     22/600
+  TXT_CB_22X,       // primario do hero ("Continuar T2:E4")               22/700
+  TXT_CB_24M,       // linhas de contexto ("10 episodios")                24/500
+  TXT_CB_24B,       // rotulos, acoes, abas, capsulas ($txt-label-weight) 24/600
+  TXT_CB_24R,       // corpo L (album, duracoes da Musica)                24/400
+  TXT_CB_28R,       // sinopse inteira em Sobre (300 -> Regular)           28/400
+  TXT_CB_32L,       // sinopse do episodio, trechos (200 -> Regular)      32/400
+  TXT_CB_32B,       // nota de cada fonte em Avaliacoes                   32/700
+  TXT_CB_48B,       // frase do filme em Sobre (CF-04)                    48/700
+  TXT_CB_52B,       // titulo do episodio em foco                         52/700
+  TXT_CB_52M,       // fala do filme em Citacoes, sem serifa (CF-18)      52/500
+  TXT_CB_52S,       // fala do filme em serifa (Newsreader 500, CF-18)    52/500
+  TXT_CB_64B,       // unidade dos numeros grandes ("%", "h")             64/700
+  TXT_CB_64M,       // fala em destaque em Citacoes (CB-15)               64/500
+  TXT_CB_64S,       // a mesma fala em serifa (Newsreader 500, CB-15)       64/500
+  TXT_CB_112B,      // numero grande do Progresso ("5h51")                112/700
+  TXT_CB_112F,      // percentual do Progresso ("65"), numeral fino       112/100
+  TXT_CB_24S,       // Seguir e Cacar no cabecalho da pessoa              24/600
+  TXT_CB_24X,       // linha do episodio, faixa atual ($txt-title-weight) 24/700
+  TXT_CB_32S,       // "/10" da nota na leitura da resenha (CB-14b)         32/600
+  TXT_CB_18S,       // selo "Concluído" do episódio visto (CB-02)           18/600
+  TXT_CB_14B,       // "VISTO" e "TÍTULOS" nas Conquistas (CF-11, CS-06)    14/700
+  TXT_CB_24L,       // sinopse do filme em Sobre (CF-04)                    24/300
+  TXT_CB_28B,       // linhas do menu "..." (CB-22)                         28/600
+  TXT_CB_40S,       // fala longa em serifa (Newsreader 500, CB-15/CF-18)   40/500
+  // FLUXO 05 LOTE 6 (VOD palco aberto, V-01..V-21). As pranchas do VOD
+  // desenham em Inter de TEXTO ($font-ui = "Inter"), nao na Inter Display
+  // do resto do app: a Display e 3-9% mais estreita no mesmo corpo e a
+  // sinopse quebrava em outro lugar. Estes papeis, so por txt_papel_vod,
+  // abrem fonts/Inter-*.ttf (com o SemiBold real do 600); o resto do app
+  // segue na Display. A capsula do relogio D21 (lib inTkf), que o VOD
+  // divide com a Grade, tambem desenha neles. No FIM do enum, pela mesma regra.
+  TXT_VOD_60B,
+  TXT_VOD_58B,
+  TXT_VOD_28B,
+  TXT_VOD_26B,
+  TXT_VOD_22B,
+  TXT_VOD_22S,
+  TXT_VOD_22M,
+  TXT_VOD_21R,
+  TXT_VOD_20R,
+  TXT_VOD_19S,
+  TXT_VOD_19M,
+  TXT_VOD_18B,
+  TXT_VOD_18S,
+  TXT_VOD_18M,
+  TXT_VOD_17M,
+  TXT_VOD_16B,
+  TXT_VOD_16S,
+  TXT_VOD_16M,
+  TXT_VOD_16R,
+  TXT_VOD_15S,
+  TXT_VOD_15M,
+  TXT_VOD_14B,
+  TXT_VOD_14S,
+  TXT_VOD_14M,
+  TXT_VOD_13B,
+  TXT_VOD_13M,
+  TXT_VOD_12B,
+  TXT_VOD_24B,
+  TXT_VOD_32B,
+  TXT_VOD_20S,
+  TXT_VOD_20M,
+  TXT_VOD_21M,
+  TXT_VOD_15B,
+  TXT_VOD_18R,
+  TXT_VOD_21S,
+  TXT_VOD_21B,
+  TXT_VOD_22R,
+  TXT_VOD_40B,  // Inter 700 de texto, solicitado diretamente pelas páginas sociais
+  TXT_VOD_52B,
+  // Ajustes em ilhas (Fluxo 08, pranchas 2.1 · 001 a 103): titulos das previas
+  // e do inspetor, no mesmo corte de texto da Inter.
+  TXT_VOD_68B,
+  TXT_VOD_57B,
+  TXT_VOD_50B,
+  TXT_VOD_46B,
+  TXT_VOD_44B,
+  TXT_VOD_42B,
+  TXT_VOD_31B,
+  TXT_VOD_23S,
+  // FLUXO 00 (pranchas de 22/12): login, Comecar, seletor, PIN e gerenciar
+  // perfis tambem desenham na Inter de TEXTO. So os pares que faltavam na
+  // lista do VOD; quem desenha pede por fluxo00_txt (fluxo00_ui.h).
+  TXT_VOD_66S,  // "Quem está assistindo?" no seletor
+  TXT_VOD_32S,  // tecla do teclado em foco
+  TXT_VOD_32M,  // tecla do teclado em repouso
+  TXT_VOD_30S,  // nome do perfil em foco na fila
+  TXT_VOD_30M,  // nome do perfil em repouso na fila
+  TXT_VOD_26S,  // digitos do PIN e nome em foco com 8 perfis
+  TXT_VOD_26M,  // nome em repouso com 8 perfis
+  TXT_VOD_25S,  // titulo de linha em foco no Comecar
+  TXT_VOD_25M,  // linhas de Gerenciar perfis e do Comecar
+  TXT_VOD_23M,  // subtitulo do seletor
+  TXT_VOD_17B,  // linha pequena acima do titulo do seletor
+  TXT_VOD_88B,  // tempo registrado no hub do Perfil
+  TXT_VOD_28M,
+  TXT_VOD_24S,
+  // AGENDA (Fluxo 02, AG-01..AG-11): Inter de texto, como o VOD. So os pares que
+  // faltavam; 52, 40, 32, 28 e 26 em 700 sao os TXT_VOD_*B.
+  TXT_VOD_28S,   // numero do dia, acoes, episodios
+  TXT_VOD_56B, TXT_VOD_48B, TXT_VOD_36B, TXT_VOD_34B, TXT_VOD_30B,
+  TXT_VOD_28R, TXT_VOD_26R,
+  // Pranchas V-01..V-18 e D-01..D-07 (22/12): pares que caiam em Body 21/400.
+  TXT_VOD_19B,
+  TXT_VOD_20B,
+  TXT_VOD_34S,
+  TXT_VOD_66B,
+  TXT_VOD_17S,
+  // Sense · Fluxo 04 (corpos que as pranchas O4..O7 pedem e nao existiam)
+  TXT_SENSE_40,     // manchete de Sofa, TV e Mix (O4..O6)                 40/600
+  TXT_SENSE_42,     // "Como posso ajudar?" (O7-07)                        42/600
+  TXT_SENSE_48,     // titulo de obra na acao (O3) e manchete da Saude     48/600
+  TXT_SENSE_56,     // pergunta da escolha guiada (O7-01/02/08)            56/600
+  TXT_SENSE_28,     // titulo do cartao no comparar e da Escolha 5         28/600
+  TXT_SENSE_26,     // titulo dos cartoes de pergunta e de repouso (O7)     26/600
+  TXT_SENSE_26M,    // duracao da janela sob o relogio (O6-05)             26/500
+  TXT_SENSE_17M,    // meta dos cartazes e legenda da pagina (O2, O3)      17/500
+  TXT_SENSE_24,     // valores do comparar (os TXT_CB_* sao Inter de texto) 24/600
+  // DOCK (Fluxo 04, pranchas D1-D8 de 22/12): os títulos e rótulos da Dock são
+  // Inter de texto 600 nestes corpos; 38/700 é o título de "Editar abas".
+  TXT_VOD_51S,
+  TXT_VOD_46S,
+  TXT_VOD_42S,
+  TXT_VOD_40S,
+  TXT_VOD_38S,
+  TXT_VOD_27S,
+  TXT_VOD_38B,
+  // Resposta do Sense na Dock (O1-02 a O1-07)
+  TXT_VOD_36S,
+  TXT_VOD_19R,
+  TXT_VOD_27B,  // titulo da celula em foco da grade (Fluxo 05, G-01)
+  TXT_VOD_25B,  // nome do canal nos cartoes (Fluxo 05, G-13)
+  TXT_VOD_29B,  // jogo na troca automatica de canal (Fluxo 05, E-04)
+  TXT_VOD_112S, // numero da contagem do Assistir Juntos (Fluxo 10, C-01 a C-03)
   TXT_NFONTES
 } TxtEstilo;
 
@@ -248,7 +423,12 @@ typedef enum {
 // w/h em unidades de layout. pw/ph = tamanho da textura em pixels, preenchido
 // so para linhas da camada ampliada (gfx_escala); 0 no caminho normal.
 // tex indica uma linha valida; o atlas pode devolver um identificador interno.
-typedef struct { GLuint tex; int w, h; int pw, ph; } TxtLinha;
+// Linha pedida e ainda sem textura (orcamento do quadro): tex 0 com w/h ja certos.
+// corR..corB: a cor pedida, aplicada ao desenhar quando `tinta` (a textura e branca).
+typedef struct {
+  GLuint tex; int w, h; int pw, ph;
+  unsigned char tinta, corR, corG, corB;
+} TxtLinha;
 
 // A selecao de interface e legenda usa IDs compartilhados, mas preferencias
 // independentes. Preserve os IDs legados: ficam gravados em dados existentes.
@@ -281,6 +461,9 @@ void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso);
 // O estilo de um papel do Pencil pelo corpo e peso do token (NV_TXT_*_SIZE,
 // NV_TXT_*_WEIGHT). Par que nao e papel: TXT_PAPEL_BODY.
 TxtEstilo txt_papel(int corpo, int peso);
+// O papel do VOD palco aberto (Fluxo 05 Lote 6) no corte de texto da Inter.
+// Par que o VOD nao usa: o txt_papel do resto do app.
+TxtEstilo txt_papel_vod(int corpo, int peso);
 // Que fonte desenharia a linha `s` no estilo dado, em texto ("principal",
 // "inter", "reserva:CJK:/caminho"). Para teste e diagnostico; NULL = nenhuma.
 // Linha de legenda ja quebrada -> ordem visual, arabe moldado so se a fonte tem
@@ -312,6 +495,8 @@ extern int    txt_pendentes;
 // gastar orcamento. Para medir/quebrar texto; nao desenha nada.
 int  txt_largura(TxtEstilo estilo, const char *s);
 int  txt_largura_familia(TxtEstilo estilo, const char *s, TxtFamilia familia);
+// Medida de uma string ja em ordem visual (nao reaplica bidi), para cursor RTL.
+int  txt_largura_visual_bruta(TxtEstilo estilo, const char *s);
 
 // `dirRecursos` e a pasta que contem fonts/. No aparelho e a pasta do app; no
 // Mac, a pasta do pacote — sem esse parametro a fonte so era procurada ao lado
@@ -326,6 +511,16 @@ void txt_encerrar(void);
 // Zera o orcamento de rasterizacao do quadro. Chamar uma vez por quadro, antes
 // de desenhar; sem isso o orcamento se esgota e o texto some.
 void txt_novo_quadro(void);
+// Diz se a tela esta andando neste quadro: o texto novo gasta menos por quadro.
+void txt_movimento(int andando);
+// Adianta trabalho com a tela parada, por ate `ms`: poe no atlas as letras comuns
+// dos estilos em uso, para a proxima fileira nao rasterizar durante a rolagem.
+void txt_aquecer(double ms);
+// Os estilos que ja apareceram na tela, em texto: quem grava (main.c) devolve na
+// proxima abertura, e txt_aquecer os abre com a tela parada em vez de no meio de
+// uma animacao. O retorno muda quando a lista muda.
+int txt_estilos_usados(char *out, size_t cap);
+void txt_estilos_prever(const char *lista);
 
 TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a);
 // Verbatim add-on block with color emoji, unlimited wrapping and measured height.
@@ -374,6 +569,10 @@ TxtLinha txt_linha_corta_enfase(TxtEstilo estilo, const char *s, int r, int g,
 void txt_teste_italico_proprio(int ligado);
 #endif
 // Clip provider content verbatim, without treating it as a translation key.
+// Desenha `s` inteira, encolhida ate caber em maxW (no minimo kMin do corpo;
+// abaixo, corta com reticencias). Devolve a largura desenhada.
+float txt_cabe_bruta(TxtEstilo estilo, const char *s, int r, int g, int b, float x, float y,
+                     float maxW, float kMin, float alpha);
 TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g,
                                int b, int a, float maxW);
 
@@ -427,6 +626,9 @@ float txt_glifos_largura(TxtEstilo estilo, const char *s);
 size_t txt_token_tam(const char *s);
 
 // Com alpha = 0, os blocos so medem: mesma quebra, sem rasterizacao nem GL.
+// Brilho do texto desta TV (calibra.h): multiplica a tinta CLARA; a escura, sobre placa,
+// nao muda. 1 = como o app sempre foi.
+void txt_brilho(float k);
 float txt_bloco(TxtEstilo estilo, const char *s, int r, int g, int b,
                 float x, float y, float larg, float leading, float alpha, int maxLinhas);
 // Wrap provider content without translating the text or individual lines.
@@ -458,7 +660,8 @@ float txt_bloco_dir(TxtEstilo estilo, const char *s, int r, int g, int b,
 int txt_c3_ativo(void);
 extern int txt_c3_atlas_linhas;
 extern int txt_c3_fallback_linhas;
-extern int txt_c3_glifo_uploads;
+extern int txt_c3_glifo_uploads;   // glifos novos no atlas
+extern int txt_c3_atlas_envios;    // glTexSubImage2D que os levaram
 extern int txt_c3_tex_criadas;
 extern int txt_c3_atlas_resets;
 

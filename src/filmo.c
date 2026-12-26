@@ -7,6 +7,7 @@
 #include "focoprof.h"
 #include "idioma.h"
 #include "layout.h"
+#include "relogiocap.h"
 #define NV_TXT_TELA
 #include "tela21.h"
 #include "conquistas.h"
@@ -30,11 +31,13 @@ static int navigationMove(SDL_Keycode);
 #include "descoberta.h"
 #include "idiomacod.h"
 #include "badges.h"
+#include "extras.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
 #include <time.h>
+#include "detail_troca.inc"
 // Approved prototype: header, four tabs, chapters/year rail, nine-column grid.
 static int aba,zona,col,cap,ano,ruido,topo,camada,op,selecionado=-1,pedido=-1,bioPagina;
 static int indices[FM_MAX],ni,anos[FM_MAX],na;
@@ -75,7 +78,7 @@ static float chipX[8], chipW[8];
 static int atualizar(float dt) {
   preparar();
   int red = ajustes_animacoes_reduzidas();
-  entrada = red ? !saindo : anim_mola(entrada, !saindo, dt, NV_MOLA_TELA);
+  entrada = cbFunde(entrada, !saindo, dt, NV_MOLA_TELA);
   if (camada) folhaAnterior = camada;
   if (ultimaAba != aba) {
     tempo = 0; ultimaAba = aba;
@@ -107,8 +110,10 @@ static int atualizar(float dt) {
   if(saindo && entrada < .002f) { folhaAtiva=0; return 1; }
   return 0;
 }
+int detail_cinema_b(void);   // detail.c: a pagina do titulo esta no Cinema B (Vitrine)
+static void fcAtualizar(float dt);
 int filmo_atualizar(float dt) {
-  TXT_INI(); int saiu = atualizar(dt); TXT_FIM(); return saiu;
+  TXT_INI(); int saiu = atualizar(dt); if (detail_cinema_b()) fcAtualizar(dt); TXT_FIM(); return saiu;
 }
 static float paginaX(void) { float x; t21_inicio(&x, NULL); return aba==0 && !layout_desktop_ativo()?ANC(120)-72.0f:x-72.0f; }
 // Reflow authored columns and row anchors; text keeps the selected scale.
@@ -168,6 +173,7 @@ static float sobe(float t,int k){return ajustes_animacoes_reduzidas()?1:revela_e
 static void preparar(void){fd_atualizar();const FdFicha *d=fd_ficha();na=0;for(int i=0;i<d->n;i++){const FmCredito *c=d->c+i;if((!ruido&&c->ruido)||!c->ano)continue;int j=0;while(j<na&&anos[j]!=c->ano)j++;if(j==na)anos[na++]=c->ano;}for(int i=1;i<na;i++){int a=anos[i],j=i;while(j&&anos[j-1]>a){anos[j]=anos[j-1];j--;}anos[j]=a;}if(na&&(!ano||ano<anos[0]))ano=anos[0];
   int all[FM_MAX];int n=fm_filtrar(d->c,d->st,d->n,&filtro,all,FM_MAX);ni=0;for(int i=0;i<n;i++){int k=all[i];if(!ruido&&d->c[k].ruido)continue;if(aba==0&&d->c[k].ano!=ano)continue;indices[ni++]=k;}if(zona==4&&col>=ni)col=ni?ni-1:0;
 }
+static void fcAbrirFicha(void);
 void filmo_abrir(void) {
   if (pessoaLembrada != pessoa_id()) {
     aba=col=cap=ano=ruido=topo=bioPagina=0; zona=0;
@@ -179,6 +185,7 @@ void filmo_abrir(void) {
   memset(focoBtns,0,sizeof focoBtns); memset(focoCred,0,sizeof focoCred);
   compactoT=aba==1&&zona==4;
   desktopFree=0; scroll=topo*gradePasso(); scrollV=anoV=0; fd_abrir(); fd_sobre();
+  fcAbrirFicha();
 }
 int filmo_titulo(void){int p=pedido;pedido=-1;return p;}
 int filmo_foco(void){return zona*1000+col;}
@@ -214,8 +221,9 @@ static int evento(const SDL_Event *e){if(e->type!=SDL_KEYDOWN||e->key.repeat)ret
   if(ok){if(zona==0){if(col==1)fd_seguir();else if(col==2){int dir=!strcmp(pessoa_area(),"Direção"),i;caca_previa(dir?CACA_DIRECAO:CACA_ATUACAO,d->pessoa,pessoa_nome(),pessoa_foto());i=caca_previa_cacar();if(i>=0){CacaInfo c;if(caca_info(i,&c)){IlhaAcao ac;char frase[160];snprintf(frase,sizeof frase,i18n("Caçando %s"),c.nome);memset(&ac,0,sizeof ac);ac.icone="aj_crosshair";ac.frase=frase;ac.titulo=c.nome;ac.onde=i18n("Perfil · Caça");ac.thumb=c.foto;ac.voar=c.foto[0]!=0;ac.tipo=ILHA_ACENTO;ilhaacao_feita(&ac);}}}else{FmConquista cq[4];int reason,level,n=fm_conquistas(d->pessoa,pessoa_nome(),d->c,d->st,d->n,cq);int nx=fm_proximo(d->c,d->st,d->n,FM_ATUA,cq,n,&reason,&level);if(nx<0){aba=1;zona=4;col=topo=0;}else folha(nx);}}else if(zona==4&&ni){if(aba==0&&col>=5){aba=1;filtro.ano=ano;zona=2;col=0;}else folha(indices[col]);}else if(zona==2){if(aba==1){if(col<4)fm_girar(&filtro,col);else ruido=!ruido;topo=0;}else if(aba==0){FmCap caps[6];int nc=capitulos(d,caps);if(col<nc){cap=col;ano=caps[cap].de;zona=3;}else ruido=!ruido;}else if(aba==2){camada=5;bioPagina=0;}}}
   return 0;
 }
+static int fcEvento(const SDL_Event *e);
 int filmo_evento(const SDL_Event *e) {
-  TXT_INI(); int saiu = evento(e); TXT_FIM(); return saiu;
+  TXT_INI(); int saiu = detail_cinema_b() && !camada ? fcEvento(e) : evento(e); TXT_FIM(); return saiu;
 }
 static void cartaz(int idx,float x,float y,float w,float h,int foco) {
   (void)foco;
@@ -449,6 +457,7 @@ static void overlay(const FdFicha *d){drawZona=5;drawItem=0;float x=1130,w=690;c
 // The clock island owns the sheet's material, shape, veil and retained closing body.
 // Content is laid out in the island's own layer and pinned to its right edge: it keeps its final place while the island grows.
 static void toqueFoco(int z,int c);
+#include "filmocb.inc"
 static int toqueRolar(const PonteiroRolagem *e);
 static void alvoFolha(float x,float y,float w,float h,int z,int c,float dx,float dy){GfxRect r=area((GfxRect){x,y,w,h});r.h=BOTAO_H_PRIMARIO;(void)h;ponteiro_alvo(r.x+dx,r.y+dy,r.w,r.h,toqueFoco,NULL,z,c);}
 static void alvosFolha(int c,float dx,float dy){
@@ -461,13 +470,15 @@ static void corpoFilmo(GfxRect r,float a,void *u) {
   if(folhaAnterior!=5&&(selecionado<0||selecionado>=fd_ficha()->n))return;
   GfxRect fim=area((GfxRect){1090,50,770,980}),g=ilha_corpo_rect();
   float dx=r.x+r.w-(fim.x+fim.w),dy=r.y-fim.y;
-  /* content appears only once the growing island holds it whole */
-  float cob=fminf(g.w/fim.w,g.h/fim.h),rev=fminf(1,fmaxf(0,(cob-.96f)/.04f));
+  // O conteudo entra nos ultimos 40% da ilha, recortado por ela, no lugar final.
+  float cob=fminf(g.w/fim.w,g.h/fim.h),rev=anim_suave((cob-.6f)/.36f);
   int atual=camada; float pa=alpha;
   camada=folhaAnterior; alpha=a*entrada*rev;
+  GfxRecorteAnt corte=gfx_recorte_dentro(g.x,g.y,g.w,g.h);
   gfx_transformar(0,0,1,dx,dy);
   overlay(fd_ficha());
   gfx_sem_transformar();
+  gfx_recorte_voltar(corte);
   if(atual&&rev>.5f)alvosFolha(atual,dx,dy);
   camada=atual; alpha=pa;
 }
@@ -517,4 +528,7 @@ static int toqueRolar(const PonteiroRolagem *e){
   if(camada==5){if(e->fase==PONT_ROL_MOVER&&e->delta){bioPagina+=e->delta<0?1:-1;if(bioPagina<0)bioPagina=0;}return 1;}if(camada||!(aba==0||aba==1))return 0;if(e->fase==PONT_ROL_INICIO){gesto=0;return e->eixoY==(aba==1)&&e->y>=550;}if(e->fase==PONT_ROL_MOVER||e->fase==PONT_ROL_INERCIA){gesto-=e->delta;float stride=aba==1?350:-81;int step=(int)(gesto/stride);if(step){gesto-=step*stride;if(aba==1){int max=(ni+gradeCols()-1)/gradeCols()-gradeLinhas();if(max<0)max=0;topo+=step;if(topo<0)topo=0;if(topo>max)topo=max;zona=4;col=topo*gradeCols();}else{int j=0;while(j<na&&anos[j]!=ano)j++;j+=step;if(j<0)j=0;if(j>=na)j=na-1;if(j>=0)ano=anos[j];}}return 1;}return 1;}
 static void alvoToque(float x,float y,float w,float h,int z,int c){GfxRect r=area((GfxRect){x,y,w,h});if(h==60)r.h=60;ponteiro_alvo(r.x+paginaX(),r.y,r.w,r.h,toqueFoco,layout_desktop_ativo()&&aba==1&&z==4?toqueAbrir:NULL,z,c);}
 static void registrarToque(void){if(camada){ponteiro_camada();return;}float c=compactoT;if(c<.5f)for(int i=0;i<3;i++)ponteiro_alvo(acoesR[i].x+paginaX(),acoesR[i].y,acoesR[i].w,acoesR[i].h,toqueFoco,NULL,0,i);float tabX=72;for(int i=0;i<4;i++){float tw=txt_largura(TXT_ILHA_SEG,i18n(abas[i]))+40;if(contTxt[i][0])tw+=9+txt_largura(TXT_ILHA_NUM,contTxt[i]);alvoToque(tabX,compacta(HERO_ABAS,130),tw/colunaK(),54/linhaK(),1,i);tabX+=(tw+4)/colunaK();}if(aba==0){FmMarco m[10];FmCap caps[6];const FdFicha *d=fd_ficha();int nm=fm_marcos(d->c,d->n,m,10),nc=fm_capitulos(d->c,d->n,m,nm,caps,6)+(ruidoN(d)>0);for(int i=0;i<nc;i++)alvoToque(chipX[i],CONTEUDO_Y,chipW[i],60,2,i);int start=(int)(anoScroll/anoPasso()+.5f);for(int i=start;i<na&&i<start+21;i++)alvoToque(170+i*anoPasso()-anoScroll-38,500,76,80,3,anos[i]);for(int i=0;i<ni&&i<5;i++)alvoToque(676+i*(HIST_POSTER_W+24)*gfx_escala_txt(),622,HIST_POSTER_W/colunaK(),HIST_POSTER_H/linhaK(),4,i);if(ni>5)alvoToque(1640,970,botao_largura(i18n("Ver todos"),NULL,0)/colunaK(),60,4,5);ponteiro_rolagem(toqueRolar);}else if(aba==1){float y=compacta(CONTEUDO_Y,230);for(int i=0;i<5;i++)alvoToque(72+i*345,y,325,60,2,i);for(int i=layout_desktop_ativo()?fmaxf(0,floorf(scroll/gradePasso()))*gradeCols():topo*gradeCols();i<ni&&i<(layout_desktop_ativo()?ceilf((scroll+ANC(T21_SAFE_B)-desktopClipTop)/gradePasso()):(topo+gradeLinhas()))*gradeCols();i++)alvoToque(72+(i%gradeCols())*(220*gfx_poster_k()+24)/colunaK(),60+(py(y)+100+(i/gradeCols())*gradePasso()-scroll-60)/linhaK(),220*gfx_poster_k()/colunaK(),330*gfx_poster_k()/linhaK(),4,i);ponteiro_rolagem(toqueRolar);}else if(aba==2)alvoToque(100,775,580,60,2,0);}
-void filmo_desenhar(float a){navigationCount=0;TXT_INI();alpha=a*entrada;preparar();const FdFicha *d=fd_ficha();gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,.043f,.047f,.055f,alpha);heroi(alpha);gfx_transformar(0,0,1,paginaX(),0);header(d);if(!d->pronto)t21_estado(area((GfxRect){72,465,1750,430}),d->erro?T21_ERROR:T21_LOADING,"aj_user",i18n(d->erro?"Serviço indisponível":"Carregando…"),NULL,NULL,tempo,alpha);else if(aba==0)historia(d);else if(aba==1)grade(d);else if(aba==2)sobre(d);else conquistas(d);if(camada){ESCALA_INI();GfxRect sheet=area((GfxRect){1090,50,770,980});ESCALA_FIM();ilha_corpo(sheet.w,sheet.h,corpoFilmo,NULL);}gfx_sem_transformar();registrarToque();TXT_FIM();conquistas_aviso_desenhar();}
+static void fcDesenhar(float a);
+void filmo_desenhar(float a){navigationCount=0;TXT_INI();
+  if(detail_cinema_b()){alpha=a*entrada;preparar();fcDesenhar(alpha);gfx_transformar(0,0,1,paginaX(),0);if(camada){ESCALA_INI();GfxRect sheet=area((GfxRect){1090,50,770,980});ESCALA_FIM();ilha_corpo(sheet.w,sheet.h,corpoFilmo,NULL);}gfx_sem_transformar();if(camada)ponteiro_camada();TXT_FIM();return;}
+  alpha=a*entrada;preparar();const FdFicha *d=fd_ficha();gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,GFX_TOK_RGB(NV_C_GLASS_BG),alpha);heroi(alpha);gfx_transformar(0,0,1,paginaX(),0);header(d);if(!d->pronto)t21_estado(area((GfxRect){72,465,1750,430}),pessoa_falhou()?T21_ERROR:T21_LOADING,"aj_user",i18n(pessoa_falhou()?"Serviço indisponível":"Carregando…"),NULL,NULL,tempo,alpha);else if(aba==0)historia(d);else if(aba==1)grade(d);else if(aba==2)sobre(d);else conquistas(d);if(camada){ESCALA_INI();GfxRect sheet=area((GfxRect){1090,50,770,980});ESCALA_FIM();ilha_corpo(sheet.w,sheet.h,corpoFilmo,NULL);}gfx_sem_transformar();registrarToque();TXT_FIM();}

@@ -16,6 +16,12 @@ import androidx.media3.decoder.ffmpeg.AudioSyncFfmpegDecoder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** Takes the decoded mono audio, in presentation order. */
+internal interface AnalisadorPcm {
+    fun reset()
+    fun accept(samples: FloatArray, count: Int, sampleRate: Int, timeUs: Long)
+}
+
 /**
  * Decodes the copied compressed audio on its own low-priority thread with a private [MediaCodec]
  * and feeds mono PCM to [analyzer]. The same thread also analyses the player's own decoded audio
@@ -27,8 +33,8 @@ import java.nio.ByteOrder
  * queues are bounded; if analysis falls behind, input is dropped and the gap is left unknown.
  */
 internal class AudioSyncDecoder(
-    private val analyzer: SpeechAnalyzer,
-    private val liveAnalyzer: SpeechAnalyzer,
+    private val analyzer: AnalisadorPcm,
+    private val liveAnalyzer: AnalisadorPcm,
     /**
      * Whether a vendor decoder that allows several instances may be used. Off for extra decoders
      * next to the look-ahead one, which keep to platform software decoders and FFmpeg.
@@ -113,6 +119,18 @@ internal class AudioSyncDecoder(
         }
     }
 
+    /** Waits up to [timeoutMs] until at most [maxItems] are queued: a reader that must not run ahead. */
+    fun awaitBacklog(maxItems: Int, timeoutMs: Long) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        synchronized(lock) {
+            while (queue.size > maxItems && !released) {
+                val left = deadline - System.currentTimeMillis()
+                if (left <= 0) return
+                lock.wait(left)
+            }
+        }
+    }
+
     fun discontinuity() {
         synchronized(lock) {
             if (released) return
@@ -139,6 +157,9 @@ internal class AudioSyncDecoder(
         if (thread != null) return
         thread = Thread({ runLoop() }, "NuvioAudioSync").apply {
             isDaemon = true
+            // A new thread takes its native priority from the Java one it inherits, not from its
+            // creator's: Media3's FFmpeg thread, born in this one, ran level with the interface.
+            priority = JAVA_BACKGROUND
             start()
         }
     }
@@ -207,11 +228,14 @@ internal class AudioSyncDecoder(
 
     private fun decodeWithFfmpeg(decoder: AudioSyncFfmpegDecoder, sample: Item.Sample) {
         try {
-            var attempts = 0
+            var pause = 2L
+            var waited = 0L
             while (!decoder.queue(sample.data, sample.timeUs)) {
                 drainFfmpeg(decoder)
-                if (++attempts > MAX_INPUT_ATTEMPTS) return
-                Thread.sleep(2)
+                if (waited > MAX_FFMPEG_WAIT_MS) return
+                Thread.sleep(pause)
+                waited += pause
+                pause = minOf(pause * 2, 16L)
             }
             drainFfmpeg(decoder)
         } catch (error: InterruptedException) {
@@ -334,6 +358,7 @@ internal class AudioSyncDecoder(
             val name = findDecoder(candidate) ?: continue
             val mediaFormat = MediaFormatUtil.createMediaFormatFromFormat(format)
             mediaFormat.setString(MediaFormat.KEY_MIME, candidate)
+            mediaFormat.setInteger(MediaFormat.KEY_PRIORITY, 1)   // best effort: the player's is the realtime one
             val codec = MediaCodec.createByCodecName(name)
             try {
                 codec.configure(mediaFormat, null, null, 0)
@@ -423,5 +448,8 @@ internal class AudioSyncDecoder(
         private const val MAX_QUEUED_BYTES = 8 * 1024 * 1024
         private const val INPUT_TIMEOUT_US = 5_000L
         private const val MAX_INPUT_ATTEMPTS = 40
+        private const val MAX_FFMPEG_WAIT_MS = 500L
+        /** Java priority 4 is nice 10 on Android, THREAD_PRIORITY_BACKGROUND. */
+        private const val JAVA_BACKGROUND = 4
     }
 }

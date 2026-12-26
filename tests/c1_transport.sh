@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 task_tmp=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-c1.XXXXXX")
 trap 'rm -rf "$task_tmp"' EXIT
 prefix=${NUVIO_DTS_ROOT:-/opt/homebrew}
-flags=(-std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-misleading-indentation -Wno-implicit-const-int-float-conversion)
+flags=(-std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-deprecated-declarations -Wno-misleading-indentation -Wno-implicit-const-int-float-conversion)
 engine_flags=()
 if [[ ${1:-} == --baseline ]]; then
   # Isolated source snapshot, no checkout/stash or changes to this worktree.

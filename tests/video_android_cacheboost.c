@@ -47,7 +47,22 @@ void *SDL_AndroidGetActivity(void) { return NULL; }
 Uint32 SDL_GetTicks(void) { return relogio; }
 Uint64 SDL_GetTicks64(void) { return relogio; }
 static uint64_t nv_ticks64(void) { return relogio; }
-SDL_mutex *SDL_CreateMutex(void) { return (SDL_mutex *)(uintptr_t)1; }
+// Mutexes reais (pthread) em vez de ponteiro falso: video_parar passou a
+// limpar legTexto sob travaLeg, entao o fixture precisa de Lock/Unlock de
+// verdade para o que o produto exercita (JNI de legenda/posicao pode correr
+// em paralelo com o fio principal no replay do harness).
+SDL_mutex *SDL_CreateMutex(void) {
+  pthread_mutex_t *m = malloc(sizeof *m);
+  if (m) pthread_mutex_init(m, NULL);
+  return (SDL_mutex *)m;
+}
+int SDL_LockMutex(SDL_mutex *m) { return m ? pthread_mutex_lock((pthread_mutex_t *)m) : -1; }
+int SDL_UnlockMutex(SDL_mutex *m) { return m ? pthread_mutex_unlock((pthread_mutex_t *)m) : -1; }
+void SDL_DestroyMutex(SDL_mutex *m) {
+  if (!m) return;
+  pthread_mutex_destroy((pthread_mutex_t *)m);
+  free(m);
+}
 void marco(const char *s) { (void)s; }
 const char *ling_audio(void) { return ""; }
 const char *ling_audio_preferido(void) { return ""; }
@@ -118,7 +133,7 @@ int main(void) {
   ligarReservaAudio();
   assert(!backendTeste);
   assert(!Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSyncDisponivel(&env, NULL));
-  assert(resolverMetodos(&env));
+  assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3));
 #else
   assert(!Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSyncDisponivel(&env, NULL));
 #endif
@@ -310,7 +325,7 @@ int main(void) {
   }
   // An older Kotlin shell without cache()/ganho()/buffer(): open still works.
   semCache = 1;
-  assert(resolverMetodos(&env));
+  assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3));
   registro[0] = 0;
   cacheboost_backend_cache(256);
   assert(video_tocar_posicao("https://example.invalid/legado.mkv", 0));

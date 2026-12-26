@@ -71,6 +71,48 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.send_response(200); self.send_header('Content-Type', 'application/vnd.apple.mpegurl'); self.end_headers()
                 self.wfile.write(corpo); return
             if p.startswith('/addon/v/seg'): return mandar(self, os.path.join(DIR, 'hls', p[len('/addon/v/'):]), 'video/mp2t')
+            if p == '/addon/ts.ts': return mandar(self, os.path.join(DIR, 'h264.ts'), 'video/mp2t')
+        # VOD (#1087): playlists COM ENDLIST. /vod.m3u8 em claro, /vodc.m3u8
+        # com AES-128 (os segmentos de hls/ nao sao cifrados — os cifrados
+        # ficam em hlsc/), /vodsep/master.m3u8 com o audio em playlist
+        # separada (EXT-X-MEDIA). Tudo servido do disco, em vazao de provedor.
+        if p == '/vod.m3u8':
+            corpo = open(os.path.join(DIR, 'hls/media.m3u8'), 'rb').read().replace(b'seg', b'/hls/seg')
+            self.send_response(200); self.send_header('Content-Type', 'application/vnd.apple.mpegurl'); self.end_headers()
+            self.wfile.write(corpo); return
+        if p == '/vodc.m3u8':
+            corpo = open(os.path.join(DIR, 'hlsc/media.m3u8'), 'rb').read().replace(b'seg', b'/hlsc/seg').replace(b'URI="k.bin"', b'URI="/hlsc/k.bin"')
+            self.send_response(200); self.send_header('Content-Type', 'application/vnd.apple.mpegurl'); self.end_headers()
+            self.wfile.write(corpo); return
+        if p.startswith('/hlsc/'):
+            rel = p.lstrip('/')
+            arq = os.path.normpath(os.path.join(DIR, rel))
+            if not arq.startswith(os.path.abspath(DIR) + os.sep) or not os.path.exists(arq):
+                self.send_response(404); self.end_headers(); return
+            return mandar(self, arq, 'video/mp2t' if p.endswith('.ts') else 'application/octet-stream')
+        if p.startswith('/vodsep/'):
+            rel = p[len('/vodsep/'):].lstrip('/')
+            arq = os.path.normpath(os.path.join(DIR, 'hlss', rel))
+            base = os.path.normpath(os.path.join(DIR, 'hlss'))
+            if not arq.startswith(base + os.sep) or not os.path.exists(arq):
+                self.send_response(404); self.end_headers(); return
+            if rel.endswith('.m3u8'):
+                # Toda referencia relativa (variantes no master, URI de
+                # EXT-X-MEDIA, segmentos) vira caminho absoluto do servidor.
+                base = ('/vodsep/' + os.path.dirname(rel)).rstrip('/')
+                out = []
+                for linha in open(arq, 'r').read().split('\n'):
+                    if linha.startswith('#EXT-X-MEDIA') and 'URI="' in linha:
+                        uri = linha.split('URI="')[1].split('"')[0]
+                        if not uri.startswith('/') and '://' not in uri:
+                            linha = linha.replace('URI="%s"' % uri, 'URI="%s/%s"' % (base, uri))
+                    elif linha and not linha.startswith('#') and not linha.startswith('/') and '://' not in linha:
+                        linha = '%s/%s' % (base, linha)
+                    out.append(linha)
+                corpo = '\n'.join(out).encode()
+                self.send_response(200); self.send_header('Content-Type', 'application/vnd.apple.mpegurl'); self.end_headers()
+                self.wfile.write(corpo); return
+            return mandar(self, arq, 'video/mp2t')
         self.send_response(404); self.end_headers(); self.wfile.write(b'not found')
 class S(socketserver.ThreadingMixIn, http.server.HTTPServer): daemon_threads = True
 S(('127.0.0.1', int(sys.argv[1]) if len(sys.argv) > 1 else 8765), H).serve_forever()

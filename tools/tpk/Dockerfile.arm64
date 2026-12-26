@@ -43,3 +43,6 @@ RUN printf '%s\n' '#include <zlib.h>' '#include <pthread.h>' \
     readelf -h /tmp/probe | grep -q 'Machine:.*ARM' && \
     readelf -A /tmp/probe | grep -q 'Tag_CPU_arch: v7' && \
     qemu-arm -L / /tmp/probe && rm /tmp/probe.c /tmp/probe
+
+COPY pulse-sdk.sh /tmp/nuvio-pulse-sdk.sh
+RUN sh /tmp/nuvio-pulse-sdk.sh armel

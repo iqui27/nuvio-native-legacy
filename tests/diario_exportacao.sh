@@ -8,6 +8,10 @@ flags=()
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 "${CC:-cc}" -std=gnu11 -Wall -Wextra -Werror -O1 -g -pthread ${flags[@]+"${flags[@]}"} \
   -Isrc src/diario.c src/jsw.c tests/diario_exportacao.c tests/dados_ler_estado_stub.c -o "$work/diario_exportacao"
+# No macOS o link com -g emite diario_exportacao.dSYM ao lado do binario, e a
+# validacao confere o conjunto exato de arquivos do diretorio (padrao dos
+# demais harnesses: recresp.sh, reacao.sh).
+rm -rf "$work/diario_exportacao.dSYM"
 cd "$work"
 TZ=UTC "$work/diario_exportacao"
 python3 - <<'PY'

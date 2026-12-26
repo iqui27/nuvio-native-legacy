@@ -7,6 +7,7 @@
 #include "revela.h"
 #include "teclavoltar.h"
 #include "celbotao.h"
+#include "celular.h"
 #include "debrid.h"
 #include "dados.h"
 #include "gfx.h"
@@ -49,6 +50,7 @@ static float listaScroll, listaVel, deslocamento;
 #ifdef NV_SHOT_HOOKS
 static int tempoManual;
 #endif
+static void agAbriu(int avulso),agPassou(float dt);
 static void movimento(float dt) {
   if(ultimaTela==-2) { ultimaTela=tela; telaVisivel=tela; paginaAlpha=0; entradaTempo=0; }
   abertura=t21_entrada(abertura,dt,!saindo);
@@ -57,7 +59,7 @@ static void movimento(float dt) {
     telaVisivel=tela; ultimaTela=tela; entradaTempo=0;
     memset(focoAnim,0,sizeof focoAnim);
   }
-  folhaTempo+=dt;
+  folhaTempo+=dt; agPassou(dt);
   entradaTempo+=dt;
   for(int i=0;i<256;i++) {
     float target=!saindo && foco==i;
@@ -211,19 +213,21 @@ static void rotas(float x,float y,float w) {
   }
 }
 /* Public configurator only: never put installation credentials in a QR. */
-static int configUrl(char *out,size_t n) {
-  if(indice<0||indice>=addons_n())return 0;
-  const char *base=addons_base(indice), *p=strstr(base,"://");
+int addonguia_config_url(int addon,char *out,size_t n) {
+  if(addon<0||addon>=addons_n())return 0;
+  const char *base=addons_base(addon), *p=strstr(base,"://");
   if(!p || strncmp(base,"https://",8))return 0;
   const char *end=p+3+strcspn(p+3,"/?#");
   if(memchr(p+3,'@',(size_t)(end-p-3)))return 0;
   return snprintf(out,n,"%.*s/configure",(int)(end-base),base)<(int)n;
 }
+static int configUrl(char *out,size_t n) { return addonguia_config_url(indice,out,n); }
 void addonguia_abrir(int t,int addon,const char *tit) {
   abertura=0; saindo=0; ultimaTela=-2; ultimoTick=SDL_GetTicks();
   tela=t; telaVisivel=t; paginaAlpha=0; entradaTempo=0;
   indice=addon; foco=0;detalhes=0;anterior=AG_MODO;acessoConfig=0;semCel=0;
   repetirAposDebrid=syncDebridPedido=0;
+  agAbriu(t==AG_CONECTAR);
   if(addon>=0 && addon<addons_n()) {
     identidade=addonmodo_id(addons_base(addon));
     modoSelecionado=addonmodo_get(identidade);
@@ -259,7 +263,10 @@ static int escolher(int modo) {
   if(modo==AM_P2P)ajustes_definir_p2p_ligado(1);
   return 1;
 }
-static void conectar(void) {anterior=tela;previousFocus=foco;tela=AG_CONECTAR;foco=0;}
+static void conectar(void) {anterior=tela;previousFocus=foco;tela=AG_CONECTAR;foco=0;agAbriu(0);}
+#include "addonguia_folha.inc"
+static void agAbriu(int avulso) {agAvulso=avulso;agRecebido=0;agSujo=1;agUrl[0]=0;}
+static void agPassou(float dt) {tfAtualizar(&agF,dt);}
 static void ativar(void) {
   if(foco==20){detalhes=!detalhes;return;}
   if(foco>=10 && foco<=12){tela=AG_MODO;modoSelecionado=foco-9;foco-=10;return;}
@@ -304,6 +311,7 @@ void addonguia_evento(const SDL_Event *e) {
     if(nv_tecla_voltar(e) && !pedido) saindo=0;
     return;
   }
+  if(agFolha()){agEvento(e);return;}
   SDL_Keycode k=e->key.keysym.sym;
   if(nv_tecla_voltar(e)){
     if(tela==AG_CONECTAR&&repetirAposDebrid)sair();
@@ -329,15 +337,16 @@ void addonguia_atualizar(int permitir) {
   if(saindo)return;
   addonmodo_preparar(perfis_dono()[0]?perfis_dono():sessao_usuario(),perfis_ativo_addons());
   if(tela==AG_CONECTAR) {
-    if(!celb_disponivel()&&debrid_ativo()&&
+    // Outro servico ativo nao e a conta pedida: so a chave de `serv` confirma.
+    if(!celb_disponivel()&&debrid_ativo()&&debrid_origem(CHAVES[serv])&&(!agFolha()||!agAvulso||(syncDebridPedido&&!sync_manual_addons_rodando()))&&
        (!repetirAposDebrid||(syncDebridPedido&&!sync_manual_addons_rodando())))
-      debrid_conectado();
+      agFolha()?agChegou():debrid_conectado();
     char chave[256];
     if(celb_pegar(CELB_ADDON,chave,sizeof chave)) {
       /* Same local credential store as Settings; input comes only from phone. */
       int ok=ajustes_debrid_celular(CHAVES[serv],chave);
       memset(chave,0,sizeof chave);
-      if(ok && (!identidade || addonmodo_set(identidade,AM_DEBRID)))debrid_conectado();
+      if(ok && (!identidade || addonmodo_set(identidade,AM_DEBRID)))agFolha()?agChegou():debrid_conectado();
     }
   }
   if(tela>=0||!permitir||guiaMostrado)return;
@@ -750,6 +759,8 @@ static void desenhar_(void) {
   float alpha=gfx_opacidade_grupo;
   float entry=anim_suave(abertura);
   int visivel=telaVisivel<0?tela:telaVisivel;
+  if(visivel==AG_CONECTAR && ajustes_tv()) {agDesenhar();return;}
+  tfSumir(&agF);
   if(visivel!=AG_MODO && visivel!=AG_LISTA) {
     gfx_cor((GfxRect){0,0,1920,1080},0,0,0,0,T21_VEIL*entry);
     folhaRect=folhaDestino(visivel);

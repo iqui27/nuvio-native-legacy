@@ -13,6 +13,7 @@
 #include "tests/autoplay_alvo.c"
 #undef main
 #include "dados.h"
+#include <errno.h>
 #include "farolanel.h"
 
 static atomic_int aberturasCliente;   // fios que viram cliente.txt ausente
@@ -26,8 +27,13 @@ static FILE *portao(FILE *f, const char *path, const char *mode) {
   if (getenv("FAROL_TESTE_BARREIRA") && !f && !strcmp(mode, "rb") &&
       strstr(path, "/cliente.txt") &&
       atomic_fetch_add(&aberturasCliente, 1) == 0) {
+    // usleep/strstr/dlsym podem clobberar errno na primeira resolucao de
+    // simbolo do processo; o contrato de fopen exige errno intacto (ENOENT
+    // distingue ausente de erro em dados_ler_bytes_ate).
+    int erro = errno;
     for (int k = 0; k < 3000 && atomic_load(&aberturasCliente) < 2; k++)
       usleep(1000);
+    errno = erro;
   }
   return f;
 }

@@ -137,6 +137,9 @@ int main(int argc, char **argv) {
       /* e nenhuma delas devolve linha vazia ou de largura zero */
       assert(largura(TXT_DET_SIN, gr) > 0 && largura(TXT_DET_SIN, vi) > 0 && largura(TXT_DET_SIN, ja) > 0);
     }
+    /* quebra de linha no meio de uma linha so (nome de add-on) e um espaco, nao a caixa do .notdef */
+    assert(largura(TXT_DET_SIN, "1080P\n Bluray") == largura(TXT_DET_SIN, "1080P Bluray"));
+    assert(largura(TXT_DET_SIN, "1080P\t\xe2\x9a\xa1\nBluray\n") == largura(TXT_DET_SIN, "1080P Bluray"));
     /* decorativo que a Inter nao tem NAO derruba a linha para a reserva */
     r = txt_fonte_da_linha(TXT_FAMILIA_INTER, TXT_DET_SIN, "\xe2\x9a\xa1 1080p"); assert(r && !strcmp(r, "principal"));
   }
@@ -159,7 +162,12 @@ int main(int argc, char **argv) {
     assert(r && strstr(r, "NotoSansArabic-Regular-Subset.ttf") && !strncmp(r, "reserva:arabe", 13));
     r = txt_fonte_da_linha(TXT_FAMILIA_INTER, TXT_DET_SIN, "\xef\xbb\xa3\xef\xba\xae\xef\xba\xa3\xef\xba\x92\xef\xba\x8e");
     assert(r && strstr(r, "NotoSansArabic-Regular-Subset.ttf"));
-    assert(largura(TXT_DET_SIN, "\xef\xbb\xa3\xef\xba\xae\xef\xba\xa3\xef\xba\x92\xef\xba\x8e") > 0); }
+    assert(largura(TXT_DET_SIN, "\xef\xbb\xa3\xef\xba\xae\xef\xba\xa3\xef\xba\x92\xef\xba\x8e") > 0);
+    // Hebraico (#793): a Noto Sans Hebrew embarcada, nao a arabe (que nao tem
+    // as letras e virava caixas no Android).
+    r = txt_fonte_da_linha(TXT_FAMILIA_INTER, TXT_DET_SIN, "\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d");
+    assert(r && strstr(r, "NotoSansHebrew-Regular.ttf") && !strncmp(r, "reserva:hebraico", 16));
+    assert(largura(TXT_DET_SIN, "\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d") > 0); }
   txt_encerrar();
   unsetenv("NUVIO_SEM_RESERVA_DE_SISTEMA");
   assert(txt_iniciar("deploy/app", 1));

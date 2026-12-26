@@ -72,14 +72,14 @@ static void quadro(void) {
 }
 static void quadros(int n) { while (n-- > 0) { quadro(); SDL_Delay(2); } }
 
-static void salvar(const char *estado, const char *esperado) {
+static void salvarEm(int espera, const char *estado, const char *esperado) {
   unsigned char *pix = malloc(1920 * 1080 * 4);
   char nome[900];
   SDL_Surface *s;
   int y;
   const char *foco;
   assert(pix);
-  quadros(45);
+  quadros(espera);
   foco = login_teste_foco();
   printf("estado=%s locale=%s foco=\"%s\"\n", estado, ajustes_idioma() == 1 ? "en" : "?", foco);
   CONF(ajustes_idioma() == 1 && !strcmp(i18n("Sair"), "Exit"), "locale en");
@@ -95,6 +95,8 @@ static void salvar(const char *estado, const char *esperado) {
   free(pix);
   printf("captura: %s\n", nome);
 }
+
+static void salvar(const char *estado, const char *esperado) { salvarEm(45, estado, esperado); }
 
 static LoginTeste base(SesEstado st) {
   LoginTeste t;
@@ -125,6 +127,9 @@ static void qrEstados(void) {
   comecar(base(SES_PEDINDO));
   salvar("login-qr-pedindo", "Sign in with email and password");
 
+  comecar(base(SES_AGUARDANDO));
+  salvar("login-qr-aguardando", "Sign in with email and password");
+
   // FcGTH: DIREITA ate o New code e OK; o servidor ainda nao mandou os numeros.
   comecar(base(SES_AGUARDANDO));
   tecla(SDLK_RIGHT);
@@ -153,8 +158,12 @@ static void qrEstados(void) {
   tecla(SDLK_DOWN); tecla(SDLK_RETURN);
   salvar("login-qr-trocando", "");
 
-  comecar(base(SES_LOGADO));
-  salvar("login-qr-pronto", "");
+  // O cartao ja assentado troca para "Pronto." e fica 360 ms antes de sair.
+  comecar(base(SES_TROCANDO));
+  quadros(60);
+  t = base(SES_LOGADO);
+  login_teste_estado(&t);
+  salvarEm(20, "login-qr-pronto", "");
 
   // TGcJ5: sem espaco para a coluna remota, o cartao estreito.
   t = base(SES_AGUARDANDO); t.semColuna = 1;
@@ -196,6 +205,16 @@ static void respostaEmail(const char *estado, int st, const char *corpo, const c
 }
 
 static void emailEstados(void) {
+  comecar(base(SES_AGUARDANDO));
+  tecla(SDLK_RETURN);
+  salvar("login-email-formulario", "Email");
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN);
+  tecla(SDLK_RETURN);
+  salvar("login-email-vazios", "Email");
+  comecar(base(SES_AGUARDANDO));
+  login_teste_campos(EMAIL_EXEMPLO, "");
+  tecla(SDLK_RETURN);
+  salvar("login-email-inicial", "Password");
   respostaEmail("login-email-erro-credencial", 400,
                 "{\"code\":400,\"error_code\":\"invalid_credentials\",\"msg\":\"Invalid login credentials\"}",
                 "Password");
@@ -313,7 +332,13 @@ int main(int argc, char **argv) {
   fallbackCartao();
   login_teste_estado(NULL);
   printf("fluxo00_lote1_shot: %s\n", falhas ? "FALHOU" : "ok");
+  login_soltar();
+  tex_encerrar();
+  txt_encerrar();
+  gfx_encerrar();
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(w);
+  IMG_Quit();
+  SDL_Quit();
   return falhas ? 1 : 0;
 }

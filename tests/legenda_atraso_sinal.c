@@ -6,6 +6,9 @@
 //
 //   bash tests/legenda_atraso_sinal.sh
 #include "legenda2.h"
+void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
+  (void)corpo; (void)idiomaFaixa; (void)duracaoSeg;
+}
 #include "legenda.h"
 #include "rede.h"
 #include <assert.h>

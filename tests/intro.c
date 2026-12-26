@@ -30,6 +30,7 @@
 #include "../src/rede.h"
 #include "nvtmp.h"
 static char dadosTeste[NVT_MAX];
+double video_creditos(void) { return 0.0; }  // stub forte: capmkv declara fraco e o linker macOS nao zera
 const char *dados_dir(void){return dadosTeste;}
 char *dados_caminho(char *dst,unsigned cap,const char *nome) {
   if(!dadosTeste[0] || !nome || !nome[0])return NULL;
@@ -38,6 +39,36 @@ char *dados_caminho(char *dst,unsigned cap,const char *nome) {
 void dados_fs_travar(void){}
 void dados_fs_liberar(void){}
 void dados_marcar_sujo(int leve){(void)leve;}
+int dados_gravar(const char *nome, const char *conteudo) {
+  char path[NVT_MAX]; FILE *f;
+  if (!dados_caminho(path, sizeof path, nome)) return 0;
+  f = fopen(path, "w");
+  if (!f) return 0;
+  fputs(conteudo ? conteudo : "", f);
+  fclose(f);
+  return 1;
+}
+char *dados_ler(const char *nome) {
+  char path[NVT_MAX]; FILE *f; long n; char *buf;
+  if (!dados_caminho(path, sizeof path, nome)) return NULL;
+  f = fopen(path, "rb");
+  if (!f) return NULL;
+  fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
+  buf = malloc((size_t)n + 1);
+  assert(buf);
+  assert(fread(buf, 1, (size_t)n, f) == (size_t)n);
+  buf[n] = 0;
+  fclose(f);
+  return buf;
+}
+int dados_apagar(const char *nome) {
+  char path[NVT_MAX];
+  if (!dados_caminho(path, sizeof path, nome)) return 0;
+  return remove(path) == 0;
+}
+void dados_uuid(char *dst, unsigned n) {
+  snprintf(dst, n, "123e4567-e89b-42d3-a456-426614174000");
+}
 static int fakeBuscar(const char *,char **,int *);
 // Simkl desligado (client_id vazio) em todo o teste, menos no caso que o liga.
 #include "../src/segfontes.h"
@@ -235,8 +266,14 @@ static void testarBackup(void){
   double fim;int tipo;
   assert(intro_auto_ativo(2910,&fim,&tipo)&&tipo==INTRO_CREDITOS&&fim==2960);
   assert(intro_auto_pular(tipo,fim,3000,0,0,1));
+  { double iniAtivo=0.0; int tipoAtivo=0, arqAtivo=-1;
+    assert(intro_ativo_inicio(25.0,&iniAtivo,NULL,&tipoAtivo,&arqAtivo,NULL,NULL));
+    assert(tipoAtivo==INTRO_ABERTURA&&iniAtivo==20.0&&arqAtivo==0); }
   IntroTrecho cap={30,90,INTRO_ABERTURA,0};intro_definir_capitulos(&cap,1);
   n=intro_trechos(v,8);assert(achar(v,n,INTRO_ABERTURA)->inicio==30);
+  { double iniAtivo=0.0; int tipoAtivo=0, arqAtivo=-1;
+    assert(intro_ativo_inicio(35.0,&iniAtivo,NULL,&tipoAtivo,&arqAtivo,NULL,NULL));
+    assert(tipoAtivo==INTRO_ABERTURA&&iniAtivo==30.0&&arqAtivo==1); }
 
   intro_pedir_ids("tt9900002",0,1,2,0,0);assert(esperar(3)==3);
   n=intro_trechos(v,8);assert(achar(v,n,INTRO_ABERTURA)->inicio==20);
@@ -782,6 +819,20 @@ int main(int argc,char **argv) {
       intro_shot_definir(t, 2); intro_definir_duracao(1440.0, 0);
       assert(intro_cena_pos(1440.0, &a0, &b0, &ex) && mesmoSeg(a0, 1380.0) && mesmoSeg(b0, 1410.0) && !ex);
       assert(intro_botao(1310.0, 9100.0, 0, 0, &fim, &tipo) && tipo == INTRO_CREDITOS && mesmoSeg(fim, 1380.0)); }
+    { IntroTrecho t[2] = {{1300.0, 0.0, INTRO_CREDITOS, 0}, {1410.0, 0.0, INTRO_PREVIA, 0}};
+      double ini0 = 0, fim0 = 0; int tp0 = 0, arq0 = -1;
+      intro_shot_definir(t, 2); intro_definir_duracao(1440.0, 0);
+      assert(intro_ativo_inicio(1310.0, &ini0, &fim0, &tp0, &arq0, NULL, NULL));
+      assert(tp0 == INTRO_CREDITOS && mesmoSeg(ini0, 1300.0) && mesmoSeg(fim0, 1410.0)); }
+    { static const double pm[] = {0.0, 1410.0};
+      IntroTrecho t[2] = {{1300.0, 0.0, INTRO_CREDITOS, 0}, {1412.0, 0.0, INTRO_PREVIA, 0}};
+      double ini0 = 0, fim0 = 0, cru0 = -1.0; int tp0 = 0, arq0 = -1, fimArq0 = -1;
+      intro_definir_capitulos_marcas(pm, 2);
+      intro_shot_rede(t, 2, NULL, 0); intro_definir_duracao(1440.0, 0);
+      assert(intro_ativo_inicio(1310.0, &ini0, &fim0, &tp0, &arq0, &fimArq0, &cru0));
+      assert(tp0 == INTRO_CREDITOS && mesmoSeg(ini0, 1300.0) && mesmoSeg(fim0, 1410.0));
+      assert(arq0 == 0 && fimArq0 == 1 && cru0 == 0.0);
+      intro_definir_capitulos_marcas(NULL, 0); }
     // Sobra sem nada dizendo o que e (AniSkip, 42 s): na duvida e cena (gag de
     // 30 s existe). So nome ou fonte faz dela uma previa.
     { IntroTrecho t[1] = {{1320.0, 1410.0, INTRO_CREDITOS, 1}};

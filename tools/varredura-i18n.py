@@ -190,6 +190,11 @@ def chamada_aberta(ctx):
     return pilha[-1][:3] if pilha else None
 
 
+def dentro_de_txtloc(ctx):
+    """O literal está em qualquer argumento de txtLoc, inclusive após um ternário."""
+    return any(nome == "txtLoc" for nome, _abertura, _virgulas, _agrupamento in pilha_parenteses(ctx))
+
+
 def dentro_de_chamada_formato(ctx):
     return any(indice_formato(nome) is not None
                for nome, _abertura, _virgulas, _agrupamento in pilha_parenteses(ctx))
@@ -629,8 +634,14 @@ def dentro_chamada_busca_ux(ctx):
 # virar teste ela nao impede a proxima regressao.
 IGNORAR = {
     "real-debrid.com", "alldebrid.com",
+    # stream_parse.c: hostnames comparados ao analisar externalUrl; nunca rotulos.
+    "youtube.com", "youtube-nocookie.com",
     # rede.c hostLimitaPorUsuario: hosts de debrid que limitam conexoes por usuario (2.0.9).
     "debrid-link.com", "easydebrid.com", "offcloud.com",
+    # senseacao.c: id da pilula Fechar do sofa (G6MdXo), lido por senseui.c; o rotulo vai a parte.
+    "pill:fechar",
+    # Endereco e marca, iguais em todo idioma (importar do Stremio e fonte da noticia na Agenda).
+    "stremio.com", "GOOGLE NEWS",
     # perdi.c: instrucao ao modelo (Gemini), em ingles; nunca e desenhada.
     "You are the recap feature of a TV media player. The viewer stepped away and asks what they missed. "
     "You receive the subtitle text of the title from its beginning up to the current playback position, "
@@ -658,9 +669,12 @@ IGNORAR = {
     "confirmada pelo relogio do pipeline", "enviado ao ExoPlayer",
     # mapa.c canonical genre aliases and legauto.c filename stopwords.
     "acción", "ação", "ciencia ficción", "com", "comédia", "fantasía",
-    # farolficha.c: rotulos de tipo que encabecam `genero` do CatItem —
-    # vocabulario de casamento (hash do nome), nunca texto desenhado.
-    "Película", "Seriál", "Émission de TV",
+    # farolficha.c/farolacha.c: rotulos de tipo que encabecam `genero` do
+    # CatItem — vocabulario de casamento (hash do nome), nunca texto desenhado.
+    "Película", "Pel·lícula", "Programa de televisió", "Seriál", "Sèrie", "Émission de TV",
+    # ajustes.c: nomes de idiomas ficam na propria lingua na lista de escolha,
+    # como "Français" e "Deutsch"; nao passam pela tabela de traducao.
+    "Català",
     # farolperfil.c: chaves do protocolo "[tv] k=v" do log TPK e enum JSON
     # (cliente.addons.tipos) — vocabulario de parser/schema, nunca tela.
     " tela=", "tela=", "catalogo",
@@ -679,6 +693,12 @@ IGNORAR = {
     "event=momentum source=os state=handoff",
     # PR #567: motivos so de log ([fonte] lembrada / auto / link guardado).
     "lancamento sem grupo", "todos os add-ons permitidos responderam", "relogio para tras",
+    # fonteia.c: chaves do JSON e o caminho do endpoint do worker de IA —
+    # vocabulario de protocolo entre cliente e API, nunca texto de tela.
+    ',"temporada":%d,"episodio":%d', "%s/v1/ia/fontes",
+    # chave "titulo" do JSON de protocolo (fonteia/farolcompor): nome exigido
+    # pelo contrato da API, nunca rotulo desenhado.
+    ',"titulo":',
     # video_tpk.c: motivos de cartaoModo()/cartaoEncaixar(), so no log "[video] tpk cartao".
     "cover maior que o painel", "cover sem prova nesta familia", "recorte de fonte",
     # video_tpk.c: motivos de convIniciar/convSondar/convDesistir/convReabrir e o
@@ -704,6 +724,9 @@ IGNORAR = {
     '"POSTER"', "conta-pend-%s.txt", "escolha-perfil", "com",
     "acción", "ação", "comédia", "fantasía", "ciencia ficción",
     "%s/v1/diario?desde=%lld&limite=500",
+    # ialegenda.c: endpoints do worker montados sobre a base URL, mesma razao
+    # do diario acima — caminho de API, nunca texto de tela.
+    "%s/v1/ia/legenda", "%s/v1/ia/traduzir",
     "%d addons · %d progressos · %d vistos · %d na lista · %d coleções%s%s",
     "ação", "acción", "comédia", "fantasía", "ciencia ficción", "com", "das",
     '"POSTER"', "conta-pend-%s.txt", "escolha-perfil",
@@ -1042,13 +1065,30 @@ IGNORAR = {
 # Exceções por arquivo, conferidas no consumidor de cada literal. Palavras
 # comuns do parser podem ser texto de UI em outros pontos do app.
 IGNORAR_POR_ARQUIVO = {
+    # Palavras que nomeLimpo() tira do nome da saga vindo do TMDB; nunca aparecem.
+    "src/sagas.c": {" - Coleção", " (Coleção)", " - Colección", " Coleção", "Coleção ", "Colección "},
+    # Estado de prova das telas de servidor: nomes de pessoa e de aparelho.
+    "src/srvsetup_teste.inc": {"marina@exemplo.com", "Escritório"},
+    # Previas dos Ajustes: estilo da pagina (strcmp), sigla de legenda, duracao e elenco.
+    "src/ajustes_tri_dados.inc": {
+        "orbita", "abas", "palco", "vitrine", "barras", "trilha",
+        "ASS", "2 h 46 min", "Timothée Chalamet", "Zendaya",
+        # "*" vira o nome da plataforma e "conversão" e traduzida a parte (ajustes_tri_pagina.inc).
+        "* · conversão",
+    },
+    # Caminhos das artes no pacote.
+    "src/ajustes_tri_previa.inc": {"icones/%s.png", "guia20/%s.jpg"},
     # Preferências de fileiras do Sense, no disco (global e por perfil).
     "src/farol.c": {"sense-fileiras.txt", "sense-fileiras-p%d.txt"},
+    # noticias.c: termo de busca enviado ao Google News em catala, nunca rotulo.
+    "src/noticias.c": {"pel·lícula"},
     # Marca do cache de fontes do MKV no disco (MARCA_FONTES), nunca tela.
     "src/mkvass.c": {"NVASS-FONTES-2\n"},
     # Local do pc no relatorio de queda (log e arquivo do crash), nunca tela.
     "src/queda.c": {"0x%lx (fora de qualquer modulo)"},
     "src/senseacao.c": {
+        # Consulta interna do buscador do catalogo ("sem terror"); nunca aparece.
+        "sem %s ",
         # Stopwords e palavras-chave de busca da base local do Nuvio Sense.
         "uma", "dos", "para", "sem", "que", "assistir", "fileira", "sobre", "entre",
         # Caudas removidas ao extrair nomes e prefixos das ações de voz/texto.
@@ -1066,6 +1106,12 @@ IGNORAR_POR_ARQUIVO = {
         "colecao", "nao abre", "nao toca", "sem som", "tela preta", "ir para",
         "voltar para", "o que e", "o que faz", "para que serve", "central de controle",
         "fala sobre", "fale sobre", "conta sobre", "nota de", "sobre o filme", "sobre a serie",
+        # Aliases normalizados da entrada e campos JSON internos: nunca são rótulo desenhado.
+        "titulo", "documentário", "ficção", "saude da tv", "how do i",
+        # Prefixos e caudas de "continuar X", "abrir X", "parecidos com X" e do tempo livre.
+        "continuar a ver ", "continuar assistindo ", "abrir ", " de onde parei",
+        "parecidos com ", "parecido com ", "parecidas com ", "parecida com ",
+        "ate as ", "antes das ", "da tempo", "nao iniciou",
     },
     "src/sensebyok.c": {
         # Contrato do prompt interno e chaves JSON enviados ao provedor BYOK.
@@ -1086,6 +1132,8 @@ IGNORAR_POR_ARQUIVO = {
         "SR 1\nperfil %d\nflags %u\nlivre %u %u %u %u %u %u %u\n",
         "sem", "assistir", "dos", "menos", "uma", "para", "que",
     },
+    # Nomes de bloco do medidor de tempo da UI (APP_TEMPO -> log [ritmo-ui]), nunca tela.
+    "src/app.c": {"troca-titulo", "perfil-e-rotas"},
 }
 
 
@@ -1236,6 +1284,19 @@ def sem_corpo_uxsinonimos(txt):
     return "".join(saida)
 
 
+def nome_de_arte(s):
+    """Nome de icone ou de foto que existe no pacote ("tv|server", "dune-part-two-hero")."""
+    art = RAIZ / "deploy/app/art"
+    return all(re.fullmatch(r"[a-z0-9-]+", p) is not None
+               and ((art / "icones" / f"aj_{p}.png").exists() or (art / "guia20" / f"{p}.jpg").exists())
+               for p in s.split("|"))
+
+
+def pedacos_da_previa(s):
+    """As previas dos Ajustes unem pedacos com "|" e "^"; pvTexto traduz um por um."""
+    return [p for p in re.split(r"[|^]", s) if eh_frase(p)]
+
+
 def varrer():
     chaves = chaves_da_tabela()
     faltando_tabela, faltando_i18n = {}, {}
@@ -1243,7 +1304,8 @@ def varrer():
     src = RAIZ / "src"
     arquivos = sorted(src.glob("*.c")) + sorted(src.rglob("*.inc"))
     for arq in sorted(arquivos):
-        if arq.name == "idioma.c":
+        # audioext_pt.inc: a coluna em portugues de chaves inglesas, lida so por idioma.c.
+        if arq.name in ("idioma.c", "audioext_pt.inc"):
             continue
         rel = arq.relative_to(RAIZ).as_posix()
         txt = arq.read_text(encoding="utf-8")
@@ -1320,7 +1382,17 @@ def varrer():
             pencil = arq.name.startswith(("ajustes_tri", "ajustes_presets", "ajustes_parental"))
             if pencil and (s.startswith(("aj_", "pl_")) or s.endswith((".inc", ".txt", ".h")) or s in ("%s", "%ld MB", "%dx%d", "%s → %s", "−", "+") or s.startswith(("name=", "%95[", "%s%d"))):
                 continue
-            sense_loc = rel == "src/senseacao.c" and RE_SENSE_LOC.search(ctx) is not None
+            if arq.name in ("ajustes_tri_dados.inc", "ajustes_tri_previa.inc"):
+                if nome_de_arte(s):
+                    continue
+                if "|" in s or "^" in s:
+                    for p in pedacos_da_previa(s):
+                        if p not in chaves and p not in IGNORAR and p not in IGNORAR_POR_ARQUIVO.get(rel, ()):
+                            faltando_tabela.setdefault(p, []).append(f"{rel}:{linha_de(ini)}")
+                    continue
+                if s in IGNORAR_POR_ARQUIVO.get(rel, ()):
+                    continue
+            sense_loc = rel == "src/senseacao.c" and dentro_de_txtloc(ctx)
             direto = (pencil or RE_DESENHO.search(ctx) is not None
                       or RE_I18N.search(ctx) is not None or sense_loc)
             if (not direto and comandos_sense

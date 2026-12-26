@@ -37,7 +37,15 @@ const LIMITES_TV = {
   cmdJanelaMs: 1000,
   cmdPorS: 15,
   textoPorS: 25,
+  cofrePorS: 6,
   posTickFolgaS: 5,
+};
+
+// Por quantos segundos um chamado da TV espera o celular abrir. Mesmos prazos do
+// ttl de PUSH_POR_MOTIVO (servidor/recomendacoes/src/companion.js).
+const CHAMADO_TTL_S = {
+  chamar_busca: 120, chamar_central: 120, chamar_editor: 300, chamar_grupo: 300, convite_sala: 600,
+  convite_trava: 3600, chamar_resenha: 43200, chamar_diario: 43200,
 };
 
 const txt = (v, n) =>
@@ -77,6 +85,20 @@ function listaPopulares(arr) {
 
 function limparPoster(v) {
   return typeof v === "string" && /^https:\/\/[^\s"'()<>\\]+$/.test(v) ? v.slice(0, 512) : "";
+}
+
+function limparCor(v) {
+  return typeof v === "string" && /^[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : "";
+}
+
+// Envelope cifrado entre celular e TV (src/compcofre.h): aqui so se confere a forma.
+const limparChave = (v) => (typeof v === "string" && /^[A-Za-z0-9+/]{43}=$/.test(v) ? v : "");
+
+function limparEnvelope(m) {
+  const k = limparChave(m.k);
+  if (!k || typeof m.n !== "string" || !/^[A-Za-z0-9+/]{32}$/.test(m.n)) return null;
+  if (typeof m.c !== "string" || m.c.length > 7600 || !/^[A-Za-z0-9+/]{24,}={0,2}$/.test(m.c)) return null;
+  return { k, n: m.n, c: m.c };
 }
 
 function limparLinkLb(v) {
@@ -134,6 +156,15 @@ function estadoVazio() {
     resenhaSpoiler: 0,
     resenhaLinkLb: "",
     diarioTotal: 0,
+    acento: "",
+    acentoTinta: "",
+    acentoMarca: "",
+    chave: "",
+    campoId: 0,
+    campoTitulo: "",
+    campoDica: "",
+    campoSenha: 0,
+    campoMax: 0,
     legendas: [],
     audios: [],
     recentes: [],
@@ -212,6 +243,14 @@ export class TvLogica {
     return mesmoPerfil(this.s.perfil, cel.perfilDono);
   }
 
+  // A TV nao manda tiques: a posicao de agora sai da ultima recebida mais o relogio.
+  posAgora() {
+    const { estado: e, posEm } = this.s;
+    if (!e.tocando || !posEm) return e.pos;
+    const p = e.pos + Math.max(0, this.agora() - posEm) / 1000;
+    return Math.floor(e.dur > 0 ? Math.min(e.dur, p) : p);
+  }
+
   // ---- visoes / snapshots --------------------------------------------------
   snapshotPara(cel) {
     const s = this.s;
@@ -279,6 +318,7 @@ export class TvLogica {
       temFoco: !!(s.focoTeclado && s.focoTeclado.celId === cel.celId),
       estado: {
         ...s.estado,
+        pos: this.posAgora(),
         legendas: s.estado.legendas.slice(),
         audios: s.estado.audios.slice(),
         recentes: s.estado.recentes.slice(),
@@ -307,7 +347,7 @@ export class TvLogica {
     }
     return {
       t: "presenca",
-      geracao: s.geracao,
+      geracao: s.geracaoTv ?? s.geracao,
       conectados,
       focoCelId: s.focoTeclado ? s.focoTeclado.celId : "",
       focoNome: s.focoTeclado ? s.focoTeclado.nome : "",
@@ -349,6 +389,7 @@ export class TvLogica {
     if (!b || (b.tipo !== "tv" && b.tipo !== "cel")) {
       return { ok: false, codigo: 4401, motivo: "bilhete", ...out };
     }
+    const reconectou = !!this.s;
     if (!this.s) this.inicializarBase(b);
     const s = this.s;
     if (b.tvId !== s.tvId || b.conta !== s.conta) {
@@ -359,7 +400,14 @@ export class TvLogica {
       if (this.vivos.tv) out.fechar.push({ para: "tv", codigo: 4001, motivo: "substituido" });
       this.vivos.tv = true;
       if (typeof b.nomeTv === "string" && b.nomeTv) s.nomeTv = txt(b.nomeTv, 64);
-      if (Number.isInteger(b.geracao) && b.geracao > s.geracao) s.geracao = b.geracao;
+      // A TV volta a 1 ao reiniciar. O celular precisa de uma geracao nova
+      // para que pedidos da conexao anterior continuem invalidos.
+      s.geracaoTv = Number.isInteger(b.geracao) && b.geracao > 0 ? b.geracao : 1;
+      s.geracao = Math.max(s.geracao + (reconectou ? 1 : 0), s.geracaoTv);
+      if (reconectou) {
+        s.focoTeclado = null;
+        s.estado = limparContexto(s.estado.rev + 1);
+      }
       if (b.perfil !== undefined || b.perfilNome !== undefined || b.inf !== undefined) {
         const nextPerfil = b.perfil !== undefined ? normPerfil(b.perfil) : s.perfil;
         const nextInf = b.inf !== undefined ? bit(b.inf) : s.inf;
@@ -494,6 +542,9 @@ export class TvLogica {
         case "chamar_celular":
           this.chamarCelular(m, out);
           break;
+        case "cofre":
+          this.cofreTv(m, out);
+          break;
         default:
           break;
       }
@@ -508,15 +559,27 @@ export class TvLogica {
         const v = m.v === 1 || m.v === true ? 1 : 0;
         const atual = this.celVivo(cx.celId);
         this.vivos.cels[cx.celId] = { on: atual.on, visivel: v };
+        if (v && !atual.visivel) this.reenviarChamados(cel, out);
         if (this.vivos.tv) out.envios.push({ para: "tv", msg: this.presencaTv() });
         return out;
       }
 
-      if (m.t === "assumir_foco" || m.t === "texto" || m.t === "cmd") {
+      if (m.t === "desconectar") {
+        this.revogarCel(cx.celId, out);
+        return out;
+      }
+
+      if (m.t === "chamado_aberto") {
+        this.abrirChamado(cel, m, out);
+        return out;
+      }
+
+      if (m.t === "assumir_foco" || m.t === "texto" || m.t === "cmd" || m.t === "cofre") {
         if (!this.verificarPermissaoCel(cel, m, out)) return out;
         if (m.t === "assumir_foco") this.assumirFoco(cel, m, out);
         else if (m.t === "texto") this.textoCel(cel, m, out, t);
         else if (m.t === "cmd") this.cmdCel(cel, m, out, t);
+        else if (m.t === "cofre") this.cofreCel(cel, m, out, t);
       }
     }
     return out;
@@ -542,7 +605,8 @@ export class TvLogica {
       out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
       return false;
     }
-    if (m.t === "texto" && m.geracao !== s.geracao) {
+    const buscaComTexto = m.t === "cmd" && m.op === "abrir_busca" && m.valor;
+    if ((m.t === "texto" || m.t === "cofre" || buscaComTexto) && m.geracao !== s.geracao) {
       out.envios.push({ para: "cel:" + cel.celId, msg: { t: "recusado", motivo: "geracao", geracao: s.geracao } });
       out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
       return false;
@@ -586,12 +650,12 @@ export class TvLogica {
       nextEscolha !== prevEscolha || nextPin !== prevPin || nextInf !== prevInf || (nextRestrito && !prevRestrito);
     const perfilMudou = !mesmoPerfil(nextPerfil, prevPerfil);
 
-    let nextGeracao = s.geracao;
-    if (Number.isInteger(src.geracao) && src.geracao > nextGeracao) {
-      nextGeracao = src.geracao;
-    } else if (restritoMudou || perfilMudou) {
-      nextGeracao += 1;
-    }
+    const anteriorTv = s.geracaoTv ?? s.geracao;
+    const trocou = restritoMudou || perfilMudou;
+    const atualTv = Number.isInteger(src.geracao) && src.geracao > 0
+      ? src.geracao : anteriorTv + (trocou ? 1 : 0);
+    const nextGeracao = s.geracao + Math.max(trocou ? 1 : 0, atualTv - anteriorTv);
+    s.geracaoTv = atualTv;
 
     if (restritoMudou || perfilMudou) {
       s.focoTeclado = null;
@@ -663,6 +727,21 @@ export class TvLogica {
       src.resenhaLinkLb !== undefined ? limparLinkLb(src.resenhaLinkLb) : prevEstado.resenhaLinkLb;
     const nextDiarioTotal =
       src.diarioTotal !== undefined ? int(src.diarioTotal, 0, 1000000, prevEstado.diarioTotal) : prevEstado.diarioTotal;
+    // Cor de destaque do perfil. TV antiga nao manda: fica a que havia, menos
+    // quando o perfil muda, porque a cor era da outra pessoa.
+    const cor = (c) => limparCor(src[c]) || (perfilMudou ? "" : prevEstado[c] || "");
+    const nextAcento = cor("acento");
+    const nextAcentoTinta = cor("acentoTinta");
+    const nextAcentoMarca = cor("acentoMarca");
+    // Chave publica da TV e o campo de texto aberto nela. Nunca o valor do campo.
+    const nextChave = src.chave !== undefined ? limparChave(src.chave) : prevEstado.chave || "";
+    const nextCampoId = src.campoId !== undefined ? int(src.campoId, 0, 2147483647, 0) : prevEstado.campoId || 0;
+    const doCampo = (c, limpa, vazio) =>
+      !nextCampoId ? vazio : src[c] !== undefined ? limpa(src[c]) : prevEstado[c] || vazio;
+    const nextCampoTitulo = doCampo("campoTitulo", (v) => txt(v, 96), "");
+    const nextCampoDica = doCampo("campoDica", (v) => txt(v, 160), "");
+    const nextCampoSenha = doCampo("campoSenha", bit, 0);
+    const nextCampoMax = doCampo("campoMax", (v) => int(v, 0, 4096, 0), 0);
     const nextLegendas =
       src.legendas !== undefined ? listaTextos(src.legendas, 20, 48) : prevEstado.legendas;
     const nextAudios = src.audios !== undefined ? listaTextos(src.audios, 20, 48) : prevEstado.audios;
@@ -703,6 +782,15 @@ export class TvLogica {
       nextResenhaSpoiler !== prevEstado.resenhaSpoiler ||
       nextResenhaLinkLb !== prevEstado.resenhaLinkLb ||
       nextDiarioTotal !== prevEstado.diarioTotal ||
+      nextAcento !== (prevEstado.acento || "") ||
+      nextAcentoTinta !== (prevEstado.acentoTinta || "") ||
+      nextAcentoMarca !== (prevEstado.acentoMarca || "") ||
+      nextChave !== (prevEstado.chave || "") ||
+      nextCampoId !== (prevEstado.campoId || 0) ||
+      nextCampoTitulo !== (prevEstado.campoTitulo || "") ||
+      nextCampoDica !== (prevEstado.campoDica || "") ||
+      nextCampoSenha !== (prevEstado.campoSenha || 0) ||
+      nextCampoMax !== (prevEstado.campoMax || 0) ||
       JSON.stringify(nextLegendas) !== JSON.stringify(prevEstado.legendas) ||
       JSON.stringify(nextAudios) !== JSON.stringify(prevEstado.audios) ||
       JSON.stringify(nextRecentes) !== JSON.stringify(prevEstado.recentes) ||
@@ -711,8 +799,8 @@ export class TvLogica {
     const posTick =
       nextTocando === 1 &&
       prevEstado.tocando === 1 &&
-      Math.abs(nextPos - prevEstado.pos) <= LIMITES_TV.posTickFolgaS;
-    const posMudouRelevante = nextPos !== prevEstado.pos && !posTick;
+      Math.abs(nextPos - this.posAgora()) <= LIMITES_TV.posTickFolgaS;
+    const posMudouRelevante = !posTick && nextPos !== this.posAgora();
     const revSubiu = Number.isInteger(src.rev) && src.rev > prevEstado.rev;
 
     // Custo zero de ticks: mudanca pequena de `pos` enquanto tocando nao grava nem emite.
@@ -725,6 +813,7 @@ export class TvLogica {
     s.inf = nextInf;
     s.pinAtivo = nextPin;
     s.emEscolha = nextEscolha;
+    s.posEm = this.agora();
     const nextRev = revSubiu ? src.rev : prevEstado.rev + 1;
     s.estado = {
       tela: nextTela,
@@ -755,6 +844,15 @@ export class TvLogica {
       resenhaSpoiler: nextResenhaSpoiler,
       resenhaLinkLb: nextResenhaLinkLb,
       diarioTotal: nextDiarioTotal,
+      acento: nextAcento,
+      acentoTinta: nextAcentoTinta,
+      acentoMarca: nextAcentoMarca,
+      chave: nextChave,
+      campoId: nextCampoId,
+      campoTitulo: nextCampoTitulo,
+      campoDica: nextCampoDica,
+      campoSenha: nextCampoSenha,
+      campoMax: nextCampoMax,
       legendas: nextLegendas,
       audios: nextAudios,
       recentes: nextRecentes,
@@ -864,7 +962,7 @@ export class TvLogica {
     if (this.vivos.tv) {
       out.envios.push({
         para: "tv",
-        msg: { t: "busca_texto", geracao: s.geracao, celId: cel.celId, celNome: cel.nome, q },
+        msg: { t: "busca_texto", geracao: s.geracaoTv ?? s.geracao, celId: cel.celId, celNome: cel.nome, q },
       });
       if (atribuiu) out.envios.push({ para: "tv", msg: this.presencaTv() });
     }
@@ -880,7 +978,7 @@ export class TvLogica {
     }
     const cmd = {
       t: "cmd",
-      geracao: s.geracao,
+      geracao: s.geracaoTv ?? s.geracao,
       celId: cel.celId,
       celNome: cel.nome,
       op: m.op,
@@ -891,6 +989,14 @@ export class TvLogica {
     } else if (m.op === "seek") {
       if (!Number.isFinite(m.pos)) return;
       cmd.pos = num(m.pos, 0, 86400, 0);
+    } else if (m.op === "abrir_busca" && m.valor) {
+      if (s.focoTeclado && s.focoTeclado.celId !== cel.celId) {
+        out.envios.push({ para: "cel:" + cel.celId, msg: { t: "recusado", motivo: "sem_foco", geracao: s.geracao, focoTeclado: s.focoTeclado } });
+        out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
+        return;
+      }
+      cmd.valor = txt(m.valor, 120).trim();
+      if (!cmd.valor) return;
     } else if (m.op === "legenda" || m.op === "audio") {
       cmd.valor = txt(m.valor, 48);
     } else if (m.op === "assistir" || m.op === "salvar") {
@@ -929,6 +1035,28 @@ export class TvLogica {
     if (this.vivos.tv) out.envios.push({ para: "tv", msg: cmd });
   }
 
+  // Cifrado de ponta a ponta: o servidor confere quem manda e repassa, sem ler nem guardar.
+  cofreCel(cel, m, out, t) {
+    const env = limparEnvelope(m);
+    if (!env) return;
+    if (!this.vivos.tv || !this.podeTaxa(cel.celId, "cofre", LIMITES_TV.cofrePorS, t)) {
+      const motivo = this.vivos.tv ? "rapido" : "tv_off";
+      out.envios.push({ para: "cel:" + cel.celId, msg: { t: "recusado", motivo, geracao: this.s.geracao } });
+      return;
+    }
+    out.envios.push({
+      para: "tv",
+      msg: { t: "cofre", geracao: this.s.geracaoTv ?? this.s.geracao, celId: cel.celId, celNome: cel.nome, ...env },
+    });
+  }
+
+  cofreTv(m, out) {
+    const env = limparEnvelope(m);
+    const cel = typeof m.celId === "string" && Object.hasOwn(this.s.celulares, m.celId) ? this.s.celulares[m.celId] : null;
+    if (!env || !cel || !this.celVivo(cel.celId).on || !this.celElegivel(cel)) return;
+    out.envios.push({ para: "cel:" + cel.celId, msg: { t: "cofre", ...env } });
+  }
+
   enviarBilheteSala(m, out) {
     const salaId = typeof m.salaId === "string" ? m.salaId : "";
     const codigoCel = typeof m.codigoCel === "string" ? m.codigoCel : "";
@@ -942,21 +1070,66 @@ export class TvLogica {
     }
   }
 
+  chamadosVivos() {
+    const t = this.agora();
+    if (!this.s.chamados?.length) return [];   // nada a gravar
+    this.s.chamados = this.s.chamados.filter((c) => c.vence > t);
+    return this.s.chamados;
+  }
+
+  // O celular que abriu agora (pelo aviso ou sozinho) recebe o que ainda vale.
+  reenviarChamados(cel, out) {
+    if (!this.celElegivel(cel)) return;
+    const s = this.s;
+    for (const c of this.chamadosVivos()) {
+      if ((c.alvo && c.alvo !== cel.celId) || c.perfil !== s.perfil || c.vistos.includes(cel.celId)) continue;
+      c.vistos.push(cel.celId);
+      out.envios.push({
+        para: "cel:" + cel.celId,
+        msg: { t: "chamado", id: c.id, motivo: c.motivo, tela: s.estado.tela, geracao: s.geracao, tvId: s.tvId, nomeTv: s.nomeTv },
+      });
+    }
+  }
+
+  abrirChamado(cel, m, out) {
+    const c = this.chamadosVivos().find((x) => x.id === m.id && (!x.alvo || x.alvo === cel.celId));
+    if (!c || !this.celElegivel(cel)) return;
+    // A votacao espera varias pessoas; os outros chamados terminam no primeiro que abrir.
+    if (c.motivo !== "chamar_grupo") this.s.chamados = this.s.chamados.filter((x) => x !== c);
+    if (this.vivos.tv)
+      out.envios.push({ para: "tv", msg: { t: "chamado_aberto", id: c.id, motivo: c.motivo, celId: cel.celId, nome: cel.nome } });
+  }
+
   chamarCelular(m, out) {
     const s = this.s;
     const alvo = typeof m.celId === "string" && m.celId ? m.celId : "";
     const motivo = typeof m.motivo === "string" && /^[a-z0-9_]{1,32}$/.test(m.motivo)
       ? m.motivo
       : "chamar_busca";
+    const cancelado = motivo === "cancelado";   // so retira o aviso de quem esta com o app aberto
+    let id = 0;
+    if (cancelado) {
+      if (s.chamados) s.chamados = this.chamadosVivos().filter((c) => alvo && c.alvo && c.alvo !== alvo);
+    } else {
+      id = s.chamadoSeq = (s.chamadoSeq || 0) + 1;
+      const ttl = Object.hasOwn(CHAMADO_TTL_S, motivo) ? CHAMADO_TTL_S[motivo] : 120;
+      s.chamados = this.chamadosVivos().filter((c) => c.motivo !== motivo);
+      s.chamados.push({ id, motivo, alvo, perfil: s.perfil, vence: this.agora() + ttl * 1000, vistos: [] });
+    }
     let enviadosWs = 0;
+    let fora = 0;
+    const vistos = [];
     for (const c of Object.values(s.celulares)) {
       if (alvo && c.celId !== alvo) continue;
       const v = this.celVivo(c.celId);
-      if (!v.on || v.visivel !== 1 || !this.celElegivel(c)) continue;
+      if (!this.celElegivel(c)) continue;
+      if (!v.on || v.visivel !== 1) { fora += 1; continue; }
+      vistos.push(c.celId);
       out.envios.push({
         para: "cel:" + c.celId,
         msg: {
           t: "chamado",
+          ...(id ? { id } : {}),
           motivo,
           tela: s.estado.tela,
           geracao: s.geracao,
@@ -966,12 +1139,17 @@ export class TvLogica {
       });
       enviadosWs += 1;
     }
+    if (id) s.chamados[s.chamados.length - 1].vistos = vistos.slice();
     if (this.vivos.tv) {
       out.envios.push({
         para: "tv",
         msg: enviadosWs > 0
-          ? { t: "push_resultado", suprimido: 1, enviadosWs, dispararPush: 0, celId: alvo, motivo }
-          : { t: "push_resultado", suprimido: 0, enviadosWs: 0, dispararPush: 1, celId: alvo, motivo },
+          ? {
+              t: "push_resultado", id, suprimido: 1, enviadosWs, dispararPush: 0, celId: alvo, motivo,
+              // Os outros celulares ainda precisam do push. TV antiga ignora o campo.
+              ...(fora > 0 && !cancelado ? { pushExceto: vistos.join(",") } : {}),
+            }
+          : { t: "push_resultado", id, suprimido: 0, enviadosWs: 0, dispararPush: cancelado ? 0 : 1, celId: alvo, motivo },
       });
     }
   }

@@ -75,10 +75,11 @@ int main(void) {
   assert((strstr(erroTitulo, "TorBox 403") != NULL || strstr(erroDica, "TorBox 403") != NULL) &&
          "debrid refusal must surface in unified error modal");
   assert(erroTemProxima() == 1);
-  assert(!strcmp(erroBotaoChave(0), "Tentar próxima fonte"));
+  assert(!strcmp(erroBotaoChave(0), "Próxima fonte"));
+  assert(!strcmp(erroBotaoChave(erroBotoesN() - 2), "Fontes") && erroBotaoIcone(erroBotoesN() - 2) != NULL);
+  assert(!strcmp(erroBotaoChave(erroBotoesN() - 1), "Nuvio Sense") && erroBotaoIcone(erroBotoesN() - 1) != NULL);
+  assert(erroLargura() == 840.0f);
   assert(addonguia_aberto() == 0);
-  addonguia_falha();
-  assert(addonguia_aberto() == 0 && "addonguia_falha must not stack second modal on playback error");
 
   // 2. player_erro_fonte_motivo preserves erroFarolAcao
   wrap_debrid[0] = 0;
@@ -102,16 +103,34 @@ int main(void) {
   assert(strstr(erroTitulo, "502") != NULL || strstr(erroTitulo, "recus") != NULL || strstr(erroTitulo, "refused") != NULL);
   assert(strstr(erroTitulo, "secret-debrid") == NULL && strstr(erroDica, "secret-debrid") == NULL);
 
-  // 4. "Voltar" button exits cleanly even on Android (-DNV_ANDROID)
+  // 4. Canonical P6a trio: Proxima fonte / Fontes / Nuvio Sense + M11a alpha > 50% OK gate + Back exit
   wrap_erro[0] = 0;
   wrap_debrid[0] = 0;
-  wrap_proxima = -1;
+  wrap_proxima = 1;
   player_abrir(0, NULL);
   player_erro_fonte();
-  assert(erroBotoesN() == 2);
-  tecla(SDLK_RIGHT); // focus "Voltar" (slot 1 of 2)
+  erroFarolAcao = FAROL_A_NENHUMA;
+  assert(erroBotoesN() == 3);
+  assert(!strcmp(erroBotaoChave(0), "Próxima fonte") && !strcmp(erroBotaoIcone(0), "pl_skip-forward"));
+  assert(!strcmp(erroBotaoChave(1), "Fontes") && !strcmp(erroBotaoIcone(1), "pl_layers"));
+  assert(!strcmp(erroBotaoChave(2), "Nuvio Sense") && !strcmp(erroBotaoIcone(2), "aj_sparkles"));
+  // M11a: OK bloqueado enquanto alpha <= 50%
+  erroAnimAtivo = 1;
+  erroAnim = 0.25f;
+  tecla(SDLK_RIGHT); // foca "Fontes"
+  tecla(SDLK_RIGHT); // foca "Nuvio Sense"
   tecla(SDLK_RETURN);
-  assert(player_quer_sair() == 1 && !player_pediu_fontes() && "Voltar button must exit even on Android");
+  assert(player_pediu_sense() == 0 && "OK must be blocked while M11a alpha <= 50%");
+  // M11a: OK liberado quando alpha > 50%
+  erroAnim = 0.85f;
+  tecla(SDLK_RETURN);
+  assert(player_pediu_sense() == 1 && "Nuvio Sense button must trigger Palco Sense (M6b)");
+  tecla(SDLK_ESCAPE);
+#ifdef NV_ANDROID
+  assert(player_pediu_fontes() == 1);
+#else
+  assert(player_quer_sair() == 1);
+#endif
   player_encerrar();
 
   char cmd[512];

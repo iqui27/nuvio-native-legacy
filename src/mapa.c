@@ -112,7 +112,7 @@ static void lerObraLista(const char *p, const char *f, MapaObra *o, long *gen, i
     js_texto(p, f, "overview", sin, sizeof sin);
     copiaLimpa(o->sinopse, sizeof o->sinopse, sin); }
   o->nota = (int)(js_num(p, f, "vote_average", 0.0) * 10.0 + 0.5);
-  o->votos = (int)js_num(p, f, "vote_count", 0.0);
+  o->votos = js_int(p, f, "vote_count", 0.0);
   if (gen && nGen) {
     // js_array so entrega elementos objeto/texto; genre_ids e de numeros.
     const char *g = valorRaiz(p, f, "genre_ids");
@@ -457,6 +457,18 @@ unsigned mapa_hash_titulo(const char *t) {
 long mapa_hash_nome(const char *s) { return -(long)(mapa_hash_titulo(s) & 0x3fffffff) - 1; }
 
 // "Filme  ·  Ação  ·  Drama": o primeiro pedaco e o tipo, o resto sao generos.
+// O ponto medio so separa quando tem espaco dos dois lados; em catala ele e
+// letra interna de "Pel·lícula".
+static char *sepGeneroLocal(char *p) {
+  char *ini = p;
+  for (; p && *p; p++)
+    if ((unsigned char)p[0] == 0xc2 && (unsigned char)p[1] == 0xb7 &&
+        p != ini && p[2] && (p[-1] == ' ' || p[-1] == '\t') &&
+        (p[2] == ' ' || p[2] == '\t'))
+      return p;
+  return NULL;
+}
+
 // Como o catalogo nao tem os ids do TMDB, cada um vira mapa_hash_nome — a
 // mesma convencao de id negativo do MapaFio na reserva local.
 void mapa_generos_locais(const char *g, MapaEtiqueta *gen, int *nGen, int max) {
@@ -467,7 +479,7 @@ void mapa_generos_locais(const char *g, MapaEtiqueta *gen, int *nGen, int max) {
   p = buf;
   *nGen = 0;
   while (p && *p && *nGen < max) {
-    char *sep = strstr(p, "\xc2\xb7");
+    char *sep = sepGeneroLocal(p);
     if (sep) *sep = 0;
     tok = p;
     while (*tok == ' ') tok++;
@@ -2395,6 +2407,7 @@ static void vizPublicar(MapaVizinhos *v, unsigned seq, int carregando, long pess
   pthread_mutex_lock(&travaViz);
   if (seq == vizSeq) {
     v->carregando = carregando;
+    v->falhou = 0;
     v->revisao = ++vizRevPub;
     vizPub = *v;
     vizHashPub = vizChave(&v->foco);
@@ -2404,10 +2417,11 @@ static void vizPublicar(MapaVizinhos *v, unsigned seq, int carregando, long pess
   pthread_mutex_unlock(&travaViz);
 }
 
-static void vizConcluirLocal(unsigned seq) {
+static void vizConcluirLocal(unsigned seq, int falhou) {
   pthread_mutex_lock(&travaViz);
   if (seq == vizSeq) {
     vizPub.carregando = 0;
+    vizPub.falhou = falhou;
     vizPub.revisao = ++vizRevPub;
   }
   pthread_mutex_unlock(&travaViz);
@@ -2599,7 +2613,7 @@ static void *vizTrabalhar(void *arg) {
                              novo.g[MAPA_VIZ_TEMA].n))
         vizPublicar(&novo, seq, 0, pessoaPref, temaPref, temaGenero, temaGenId, trabCatRev);
       else
-        vizConcluirLocal(seq);
+        vizConcluirLocal(seq, 0);
       if (mudou) {
         // O titulo de agora primeiro; o corte leva o mais antigo.
         for (k = 0; k < ca.n; k++)
@@ -2616,7 +2630,7 @@ static void *vizTrabalhar(void *arg) {
     } else {
       // Sem rede (ou o TMDB nao conhece o titulo): fica o retrato local, sem o
       // "cruzando" eterno.
-      vizConcluirLocal(seq);
+      vizConcluirLocal(seq, 1);
     }
     free(ca.s); free(ca.c); free(ca.cq); free(ca.t);
   }
@@ -2649,6 +2663,12 @@ static int vizIndiceDaObra(const MapaObra *o) {
     if (ci && mapa_hash_titulo(ci->titulo) == ht && vizMesmoItem(ci, o)) return i;
   }
   return -1;
+}
+
+void mapa_vizinhos_repetir(void) {
+  pthread_mutex_lock(&travaViz);
+  vizPub.foco.titulo[0] = 0;
+  pthread_mutex_unlock(&travaViz);
 }
 
 void mapa_vizinhos_pedir_genero(const MapaObra *obra, long pessoaPref,
@@ -3110,7 +3130,7 @@ void mapa_climas_pedir(void) {
     if (visto) { vistosTotal++; if (nVistos < VIZ_VISTOS) vistos[nVistos++] = h; }
     snprintf(buf, sizeof buf, "%s", ci->genero);
     for (p = buf; p && *p; ) {
-      char *sep = strstr(p, "\xc2\xb7");
+      char *sep = sepGeneroLocal(p);
       if (sep) *sep = 0;
       gen |= generoMascLocal(p);
       p = sep ? sep + 2 : NULL;

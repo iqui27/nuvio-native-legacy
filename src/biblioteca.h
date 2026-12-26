@@ -22,6 +22,10 @@ int  biblioteca_quer_sair(void);   // 1 quando o Back deve fechar a tela
 int  biblioteca_pediu_relogio(void);
 // OK em "Connect Trakt" no vazio de Colecoes: o app abre Ajustes no Trakt.
 int  biblioteca_pediu_trakt(void);
+// OK em "Connect MDBList" no vazio de Listas (B3-03): o app abre Ajustes no MDBList.
+int  biblioteca_pediu_mdblist(void);
+// OK em "Explorar títulos" na lista vazia (B4-02): o app abre a tela Explorar.
+int  biblioteca_pediu_explorar(void);
 void biblioteca_encerrar(void);
 // Headless navigation checks: actual row/column and selected action.
 void biblioteca_teste_foco(int *fileira, int *coluna, int *acao);
@@ -36,6 +40,15 @@ void biblioteca_servidores_contem(int (*contains)(const CatItem *, int));
 // list availability column. Optional: without it the list asks servidores_info.
 void biblioteca_servidores_qualidade(int (*info)(const CatItem *, int *altura, int *hdr));
 void biblioteca_servidor_filtrar(int provider);
+// Sagas da aba Coleções (B1-06). Quem sabe de qual saga um filme faz parte e
+// sagas.c; sem ele a aba mostra um mosaico por titulo. Tudo no fio principal.
+typedef struct {
+  int (*de)(const CatItem *ci, long *id, char *nome, size_t n);   // 1 saga, 0 nenhuma, -1 nao se sabe
+  void (*pedir)(const CatItem *ci);
+  unsigned (*revisao)(void);
+  void (*abrir)(long id, const char *nome);
+} BibSagas;
+void biblioteca_sagas(const BibSagas *fonte);
 
 // OK pressionado sobre um poster: consome o pedido e devolve 1, escrevendo em
 // *indiceCatalogo o indice do item NO CATALOGO (nao a posicao na grade — a
@@ -50,6 +63,11 @@ int  biblioteca_pediu_torbox_play(int *usenet, int *item, int *arquivo, const ch
 int  biblioteca_na_lista(int indiceCatalogo);
 void biblioteca_alternar_lista(int indiceCatalogo);
 int  biblioteca_comprado(int indiceCatalogo);
+
+// Alfa do veu desenhado neste quadro (painel de fontes, opcoes, compartilhar,
+// excluir): app.c desenha o relogio por cima e o apaga na mesma medida.
+float biblioteca_veu(void);
+// Poe o relogio na linha do cabecalho destas telas (depois de ilha_posicionar).
 
 // Estado da lista aberta para os testes de tela: modo de edicao (0 nada, 1 ordem,
 // 2 notas), chip em foco, posicao do titulo pego (-1 solto), QR na tela, fileira.

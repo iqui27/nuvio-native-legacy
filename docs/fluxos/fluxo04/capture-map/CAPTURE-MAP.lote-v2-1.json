@@ -1,0 +1,46 @@
+{
+  "fluxo": "fluxo04",
+  "lote": "v2-1",
+  "entradas": [
+    {
+      "state": "dock-salvos-lista-solido",
+      "specId": "DXgyV",
+      "refFile": "refs/DXgyV.png",
+      "locale": "pt-BR",
+      "expectedFocus": "primeira linha da lista (A Chegada)",
+      "captureSlot": "teste",
+      "expectedAppFile": "after-dock-salvos-lista-solido.png",
+      "focusSource": "prancha"
+    },
+    {
+      "state": "dock-salvos-lista-vidro",
+      "specId": "dL87H",
+      "refFile": "refs/dL87H.png",
+      "locale": "pt-BR",
+      "expectedFocus": "primeira linha da lista (A Chegada)",
+      "captureSlot": "teste",
+      "expectedAppFile": "after-dock-salvos-lista-vidro.png",
+      "focusSource": "prancha"
+    },
+    {
+      "state": "dock-sense-hero-solido",
+      "specId": "UuMC9",
+      "refFile": "refs/UuMC9.png",
+      "locale": "pt-BR",
+      "expectedFocus": "Assistir (botao primario do destaque)",
+      "captureSlot": "teste",
+      "expectedAppFile": "after-dock-sense-hero-solido.png",
+      "focusSource": "prancha"
+    },
+    {
+      "state": "dock-sense-hero-vidro",
+      "specId": "gfPpk",
+      "refFile": "refs/gfPpk.png",
+      "locale": "pt-BR",
+      "expectedFocus": "Assistir (botao primario do destaque)",
+      "captureSlot": "teste",
+      "expectedAppFile": "after-dock-sense-hero-vidro.png",
+      "focusSource": "prancha"
+    }
+  ]
+}

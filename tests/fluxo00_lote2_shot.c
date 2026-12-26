@@ -1,5 +1,6 @@
 #include "ajustes.h"
 #include "comecar.h"
+#include "avatar_kit.h"
 #include "dados.h"
 #include "entrada_texto.h"
 #include "gfx.h"
@@ -189,6 +190,12 @@ static void sistema(int senha) {
          !strcmp(login_teste_foco(), senha ? "Password" : "Email"));
 }
 
+// O teclado conserva o foco ate o ultimo quadro do fade de saida (T11).
+static void aguardarSaida(void) {
+  for (int ms = 0; teclado_aberto() && ms < NV_MOTION_EXIT_MS; ms += 16) quadro();
+  assert(!teclado_aberto());
+}
+
 static void escalaGrade(float escala, int largura, int altura) {
   alvoW = largura;
   alvoH = altura;
@@ -207,6 +214,7 @@ static void escalaGrade(float escala, int largura, int altura) {
   tecla(SDLK_RETURN);
   assert(!strcmp(teclado_texto(), "1"));
   tecla(SDLK_ESCAPE);
+  aguardarSaida();
   alvoW = LARGURA;
   alvoH = ALTURA;
   gfx_tamanho_alvo(alvoW, alvoH);
@@ -255,6 +263,7 @@ int main(int argc, char **argv) {
   gfx_icones_dir(arte);
   logoapp_iniciar(arte);
   login_recursos(arte);
+  avatar_kit_dir(arte);
   st_teste_ligar(0);
   st_teste_ime_senha(1);
   grades();
@@ -281,16 +290,17 @@ int main(int argc, char **argv) {
   quadro();
   tecla(SDLK_RETURN);
   assert(st_dono() == ST_DONO_NENHUM && !texto_sistema_aberto());
-  capturarGrade("osk-nome", '0', 10, 0, 0, 0, "tecla 0 (teclado de 492 px)");
+  capturarGrade("osk-nome", '0', 10, 0, 0, 0, "tecla 0 (coluna de 480 px)");
   unsigned char direita[4], depois[4];
-  glReadPixels(717, ALTURA - 1 - 425, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, direita);
-  glReadPixels(726, ALTURA - 1 - 425, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, depois);
+  glReadPixels(711, ALTURA - 1 - 425, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, direita);
+  glReadPixels(720, ALTURA - 1 - 425, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, depois);
   assert(direita[0] > depois[0] + 8);
-  unsigned char aro[4], caret[3][4];
+  unsigned char papel[4], caret[3][4];
   const unsigned char acento[] = { GFX_TOK_BYTES(NV_C_ACCENT) };
-  glReadPixels(761, ALTURA - 1 - 300, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, aro);
-  glReadPixels(254, ALTURA - 1 - 425, 3, 1, GL_RGBA, GL_UNSIGNED_BYTE, caret);
-  assert(!memcmp(aro, acento, sizeof acento));
+  glReadPixels(777, ALTURA - 1 - 300, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, papel);
+  glReadPixels(260, ALTURA - 1 - 425, 3, 1, GL_RGBA, GL_UNSIGNED_BYTE, caret);
+  const unsigned char claro[] = { GFX_TOK_BYTES(NV_C_P8_MANAGE_FOCUS_B) };
+  for (int i = 0; i < 3; i++) assert(papel[i] >= claro[i] - 1);
   assert(!memcmp(caret[1], acento, sizeof acento));
   assert(caret[0][0] > acento[0] * 0.85f && caret[2][0] > acento[0] * 0.85f);
   ajustes_acento(&acentoDepois[0], &acentoDepois[1], &acentoDepois[2]);
@@ -303,9 +313,16 @@ int main(int argc, char **argv) {
   quadro();
   eventoTecla(SDLK_ESCAPE, SDL_KEYDOWN, 1);
   eventoTecla(SDLK_ESCAPE, SDL_KEYUP, 0);
+  aguardarSaida();
   assert(comecar_aberto() && !teclado_aberto());
   puts("fluxo00_lote2_shot: ok");
+  login_soltar();
+  tex_encerrar();
+  txt_encerrar();
+  gfx_encerrar();
   SDL_GL_DeleteContext(contexto);
   SDL_DestroyWindow(janela);
+  IMG_Quit();
+  SDL_Quit();
   return 0;
 }

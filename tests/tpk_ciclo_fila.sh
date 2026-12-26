@@ -50,7 +50,13 @@ static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  mudou = PTHREAD_COND_INITIALIZER;
 static int vez = VEZ_APP, pendente, appEsperando;
 static Uint32 eventos[16]; static int nEventos;
-static int foregroundFila;
+static int foregroundFila, nInterface, suspensa, okAntigo;
+static Uint32 interface[16];
+static void app_evento(const SDL_Event *ev) {
+  if (nInterface < 16) interface[nInterface++] = ev->type;
+  if (ev->type == SDL_APP_WILLENTERBACKGROUND) { suspensa = 1; okAntigo = 0; }
+  if (ev->type == SDL_APP_DIDENTERFOREGROUND) suspensa = 0;
+}
 static void player_ciclo_evento(Uint32 t) { if (nEventos < 16) eventos[nEventos++] = t; }
 static int SDL_PushEvent(SDL_Event *e) { if (e->type == SDL_APP_DIDENTERFOREGROUND) foregroundFila++; return 0; }
 '''
@@ -61,9 +67,16 @@ main = r'''
 static int falhas;
 static void ok(int c, const char *o) { printf("%s %s\n", c?"ok   ":"FALHA", o); if(!c) falhas++; }
 static void drenar(void) { Uint32 t; while (cicloTirar(&t)) { } }
-static void reset(void) { drenar(); nEventos=0; foregroundFila=0; vez=VEZ_APP; }
+static void reset(void) { drenar(); nEventos=0; foregroundFila=0; nInterface=suspensa=0; okAntigo=1; vez=VEZ_APP; }
 static void consumir(void) { appEsperaVez(0); }
 int main(void) {
+  // Sem outro quadro ou mensagem de janela, a pausa já chega à interface.
+  reset(); nv_tpk_ciclo(0); consumir();
+  ok(nInterface==1 && suspensa && !okAntigo && foregroundFila==0,
+     "pausa sem render cancela o OK, congela D-12 e suspende A-13");
+  nv_tpk_retomou(); consumir();
+  ok(nInterface==2 && !suspensa && !okAntigo && foregroundFila==1,
+     "retomada sem repetir OK nem rearmar o áudio anterior");
   // resume isolado
   reset(); nv_tpk_retomou(); consumir();
   ok(nEventos==1 && eventos[0]==SDL_APP_DIDENTERFOREGROUND && foregroundFila==1,
@@ -78,6 +91,8 @@ int main(void) {
   ok(nEventos==2 && eventos[0]==SDL_APP_LOWMEMORY &&
      eventos[1]==SDL_APP_DIDENTERFOREGROUND && foregroundFila==1,
      "pouca memoria+resume: lowmemory NAO perdido (#799)");
+  ok(nInterface==1 && interface[0]==SDL_APP_DIDENTERFOREGROUND && okAntigo,
+     "pouca memoria nao equivale a perder o foco");
   // resume -> pouca memoria: foreground nao pode sumir
   reset(); nv_tpk_retomou(); nv_tpk_ciclo(1); consumir();
   ok(nEventos==2 && foregroundFila==1 &&
@@ -92,12 +107,16 @@ int main(void) {
   ok(nEventos==2 && eventos[0]==SDL_APP_DIDENTERFOREGROUND &&
      eventos[1]==SDL_APP_WILLENTERBACKGROUND,
      "retomada->pausa antes da vez: ordem de chegada (FIFO), nao prioridade (#799)");
+  ok(nInterface==2 && interface[0]==SDL_APP_DIDENTERFOREGROUND && suspensa,
+     "a retomada anterior nao anula uma pausa mais nova");
   // Dois ciclos completos antes da vez: quatro avisos, dois foreground.
   reset(); nv_tpk_ciclo(0); nv_tpk_retomou(); nv_tpk_ciclo(0); nv_tpk_retomou(); consumir();
   ok(nEventos==4 && foregroundFila==2 &&
      eventos[0]==SDL_APP_WILLENTERBACKGROUND && eventos[1]==SDL_APP_DIDENTERFOREGROUND &&
      eventos[2]==SDL_APP_WILLENTERBACKGROUND && eventos[3]==SDL_APP_DIDENTERFOREGROUND,
      "pausa->retomada->pausa->retomada: nenhum ciclo perdido (#799)");
+  ok(nInterface==4 && !memcmp(interface,eventos,sizeof(Uint32)*4) && !suspensa,
+     "interface e player recebem cada ciclo uma vez e na mesma ordem");
   printf("\n%s\n", falhas?"FALHOU":"tpk_ciclo_fila: ok");
   return falhas!=0;
 }

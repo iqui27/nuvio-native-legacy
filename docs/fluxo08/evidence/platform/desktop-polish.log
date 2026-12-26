@@ -1,0 +1,7 @@
+PASS: desktop/narrow/Retina resize, persistent navigation, streaming, profile, search, keyboard
+PASS: real desktop Home artwork, row rest position, content bounds, continue cards
+In file included from tests/desktop.c:2:
+tests/../src/desktop.h:4:10: fatal error: 'SDL2/SDL.h' file not found
+    4 | #include <SDL2/SDL.h>
+      |          ^~~~~~~~~~~~
+1 error generated.

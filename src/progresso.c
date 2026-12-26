@@ -1,5 +1,6 @@
 #include "progresso.h"
 #include "idbase.h"
+#include "idcanal.h"
 #include "jfid.h"
 #include "dados.h"
 #include "perfis.h"
@@ -37,6 +38,23 @@ void prog_ao_retirar(void (*fn)(const char *imdb)) { aoRetirar = fn; }
 static ProgRegistro regs[PROG_MAX];
 static int nRegs;
 static int carregado;
+
+// O DISCO FORA DA TRAVA. progresso.txt e gravado com fsync do arquivo e da pasta
+// (dados.c). Com a gravacao dentro da `tranca`, quem so queria ler esperava o
+// cartao: na TCL (23/12/2026) o fio de desenho perdia 17 a 44 ms a cada ponto do
+// player. Agora o texto e montado com a tranca e gravado sem ela. `fotoSeq` da a
+// ordem: uma foto mais velha nunca passa por cima de uma mais nova.
+// Ordem das travas: tranca -> disco. Quem esta com `disco` nunca pede a tranca.
+static pthread_mutex_t disco = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t ocioso = PTHREAD_COND_INITIALIZER;
+static unsigned fotoSeq;      // tranca
+static unsigned discoSeq;     // disco
+static char *adiado;          // tranca: a foto que o fio ainda nao pegou
+static unsigned adiadoSeq;
+static int fioVivo, adiar;    // tranca
+static unsigned revisao;      // atomico: sobe a cada mudanca que prog_ler enxerga
+static void subirRevisao(void) { __atomic_add_fetch(&revisao, 1, __ATOMIC_ACQ_REL); }
+unsigned prog_revisao(void) { return __atomic_load_n(&revisao, __ATOMIC_ACQUIRE); }
 static long long (*relogio)(void);
 
 static long long relogioPadrao(void) {
@@ -47,7 +65,10 @@ static long long relogioPadrao(void) {
 
 long long prog_agora_ms(void) { return relogio ? relogio() : relogioPadrao(); }
 void prog_definir_relogio(long long (*r)(void)) { relogio = r; }
-void prog_invalidar(void) { TRANCAR(); carregado = 0; nRegs = 0; DESTRANCAR(); }
+// Com a tranca. Espera o fio do disco terminar; volta com a tranca tomada.
+static void esperarFio(void) { while (fioVivo) pthread_cond_wait(&ocioso, &tranca); }
+void prog_invalidar(void) { TRANCAR(); esperarFio(); carregado = 0; nRegs = 0; subirRevisao(); DESTRANCAR(); }
+void prog_disco_adiado(int ligar) { TRANCAR(); adiar = ligar; DESTRANCAR(); }
 
 // ------------------------------------------------------------ identidade (sem estado)
 
@@ -141,7 +162,8 @@ static int lerLinhaNova(const char *linha, ProgRegistro *r, int versao) {
   return 1;
 }
 
-static int gravar(void);
+static char *fotografar(unsigned *seq);
+static int escrever(char *foto, unsigned seq);
 
 static void carregar(void) {
   char *buf, *linha, *ctx;
@@ -183,15 +205,18 @@ static void carregar(void) {
   }
   free(buf);
   if (!novo && nRegs) printf("[progresso] %d linhas migradas do formato antigo\n", nRegs);
-  if (reparados) gravar();
+  if (reparados) { unsigned seq; char *foto = fotografar(&seq); escrever(foto, seq); }
 }
 
-static int gravar(void) {
+// O arquivo inteiro como texto, com a tranca. NULL sem memoria.
+static char *fotografar(unsigned *seq) {
   // 320 bytes cobrem todos os campos no limite, inclusive o videoId.
   size_t tam = (size_t)nRegs * 320 + 64;
   char *buf = malloc(tam), *p;
-  int i, ok, escrito;
-  if (!buf) return 0;
+  int i, escrito;
+  subirRevisao();
+  *seq = ++fotoSeq;
+  if (!buf) return NULL;
   p = buf;
   p += snprintf(p, tam, "%s\n", CABECALHO);
   for (i = 0; i < nRegs; i++) {
@@ -202,12 +227,61 @@ static int gravar(void) {
                  r->temporada, r->episodio, r->posSeg, r->durSeg,
                  r->lastWatchedMs, r->pendente ? 1 : 0, r->tocou,
                  r->videoId[0] ? r->videoId : "-", r->videoIdPendente ? 1 : 0);
-    if (escrito < 0 || (size_t)escrito >= livre) { free(buf); return 0; }
+    if (escrito < 0 || (size_t)escrito >= livre) { free(buf); return NULL; }
     p += escrito;
   }
-  ok = dados_gravar(ARQ, buf);
-  free(buf);
+  return buf;
+}
+
+// Grava a foto e a libera. Se uma mais nova ja esta no disco, esta ja foi junto.
+static int escrever(char *foto, unsigned seq) {
+  int ok = 0;
+  if (!foto) return 0;
+  pthread_mutex_lock(&disco);
+  if ((int)(seq - discoSeq) <= 0) ok = 1;
+  else if (dados_gravar(ARQ, foto)) { discoSeq = seq; ok = 1; }
+  pthread_mutex_unlock(&disco);
+  free(foto);
   return ok;
+}
+
+static void *fioDisco(void *u) {
+  (void)u;
+  TRANCAR();
+  while (adiado) {
+    char *foto = adiado;
+    unsigned seq = adiadoSeq;
+    adiado = NULL;
+    DESTRANCAR();
+    if (!escrever(foto, seq)) { printf("[progresso] ponto nao gravado no disco\n"); fflush(stdout); }
+    TRANCAR();
+  }
+  fioVivo = 0;
+  pthread_cond_broadcast(&ocioso);
+  DESTRANCAR();
+  return NULL;
+}
+
+// Com a tranca, que sai solta: grava a foto de agora, ja ou no fio do disco.
+static int gravarSoltando(int podeAdiar) {
+  unsigned seq;
+  char *foto = fotografar(&seq);
+#ifndef __EMSCRIPTEN__
+  if (foto && podeAdiar && adiar) {
+    pthread_t t;
+    free(adiado);
+    adiado = foto; adiadoSeq = seq;
+    if (fioVivo) { DESTRANCAR(); return 1; }
+    if (!pthread_create(&t, NULL, fioDisco, NULL)) {
+      fioVivo = 1; pthread_detach(t); DESTRANCAR(); return 1;
+    }
+    adiado = NULL;   // sem fio: grava aqui mesmo
+  }
+#else
+  (void)podeAdiar;
+#endif
+  DESTRANCAR();
+  return escrever(foto, seq);
 }
 
 // Quando o arquivo esta cheio, sai a linha NAO pendente mais antiga. Pendente
@@ -313,6 +387,17 @@ int prog_pendentes(ProgRegistro *saida, int max) {
 
 // ------------------------------------------------------------ escrita
 
+// videoId vai para a CONTA e precisa ser o id externo publicado. O apelido
+// interno de idcanal.c so existe na sessao; persisti-lo quebraria o sync e a
+// retomada depois do processo morrer. Ele cabe em 64 bytes justamente porque
+// o id externo nao cabe — entao aqui vale menos que o par serie+temporada+
+// episodio ja gravado na chave.
+static int videoIdExternoValido(const char *videoId, size_t cap) {
+  return videoId && *videoId &&
+         strncmp(videoId, IDCANAL_PREFIXO, sizeof IDCANAL_PREFIXO - 1) &&
+         strnlen(videoId, cap) < cap && !strpbrk(videoId, "\t\r\n");
+}
+
 static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
                                 double posSeg, double durSeg, int tocou,
                                 const char *videoId) {
@@ -328,9 +413,7 @@ static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
   r.perfil = perfis_ativo();
   r.temporada = episodio > 0 ? temporada : 0;
   r.episodio  = episodio > 0 ? episodio : 0;
-  if (r.episodio > 0 && videoId && *videoId &&
-      strnlen(videoId, sizeof r.videoId) < sizeof r.videoId &&
-      !strpbrk(videoId, "\t\r\n"))
+  if (r.episodio > 0 && videoIdExternoValido(videoId, sizeof r.videoId))
     snprintf(r.videoId, sizeof r.videoId, "%s", videoId);
   snprintf(r.tipo, sizeof r.tipo, "%s", episodio > 0 ? "series" : "movie");
   prog_chave(r.chave, sizeof r.chave, r.contentId, r.temporada, r.episodio);
@@ -343,7 +426,7 @@ static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
   carregar();
   i = achar(r.perfil, r.chave);
   if (i >= 0) {
-    if (!r.videoId[0] && regs[i].videoId[0])
+    if (!r.videoId[0] && videoIdExternoValido(regs[i].videoId, sizeof r.videoId))
       snprintf(r.videoId, sizeof r.videoId, "%s", regs[i].videoId);
     r.videoIdPendente = regs[i].videoIdPendente;
   } else {
@@ -352,8 +435,7 @@ static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
   }
   if (i < 0) { DESTRANCAR(); return 0; }
   regs[i] = r;
-  ok = gravar();
-  DESTRANCAR();
+  ok = gravarSoltando(1);
   return ok;
 }
 
@@ -409,8 +491,7 @@ int prog_aplicar_remoto(const ProgRegistro *rem) {
     if (i == nRegs) nRegs++;
   }
   regs[i] = r;
-  gravar();
-  DESTRANCAR();
+  gravarSoltando(0);
   return 1;
 }
 
@@ -442,8 +523,7 @@ void prog_confirmar_empurrados(const ProgRegistro *enviados, int n) {
       mudou = 1;
     }
   }
-  if (mudou) gravar();
-  DESTRANCAR();
+  if (mudou) gravarSoltando(0); else DESTRANCAR();
 }
 
 // Compatibilidade para confirmacoes imediatas por chave. Um pedido de rede
@@ -462,8 +542,7 @@ void prog_marcar_empurrados(const char *const *chaves, int n) {
       mudou = 1;
     }
   }
-  if (mudou) gravar();
-  DESTRANCAR();
+  if (mudou) gravarSoltando(0); else DESTRANCAR();
 }
 
 void prog_remover(const char *chave) {
@@ -472,8 +551,8 @@ void prog_remover(const char *chave) {
   TRANCAR();
   carregar();
   i = achar(perfis_ativo(), chave);
-  if (i >= 0) { regs[i] = regs[--nRegs]; gravar(); }
-  DESTRANCAR();
+  if (i >= 0) { regs[i] = regs[--nRegs]; gravarSoltando(0); }
+  else DESTRANCAR();
 }
 
 // --- REMOCOES DE "CONTINUAR ASSISTINDO" ---------------------------------------
@@ -509,6 +588,7 @@ void prog_marcar_removido(const char *imdb) {
   removidos[alvo].perfil = perfil;
   snprintf(removidos[alvo].obra, sizeof removidos[alvo].obra, "%s", obra);
   removidos[alvo].ms = agora;
+  subirRevisao();
   DESTRANCAR();
   if (aoRetirar) aoRetirar(imdb);
 }
@@ -618,6 +698,7 @@ void prog_ocultar_continuar(const char *imdb) {
   ocultos[i].perfil = perfil;
   snprintf(ocultos[i].obra, sizeof ocultos[i].obra, "%s", obra);
   ocultos[i].ms = agora;
+  subirRevisao();
   ocultosGravar();
   DESTRANCAR();
   if (aoRetirar) aoRetirar(imdb);
@@ -657,6 +738,7 @@ int prog_oculto_soltar(const char *imdb, long long instanteMs) {
   i = ocultoIndice(perfil, obra);
   if (i >= 0 && !ocultoVence(perfil, obra, instanteMs)) {
     ocultos[i] = ocultos[--nOcultos];
+    subirRevisao();
     ocultosGravar();
     r = 1;
   }
@@ -666,7 +748,13 @@ int prog_oculto_soltar(const char *imdb, long long instanteMs) {
 
 void prog_esquecer_tudo(void) {
   TRANCAR();
+  esperarFio();
+  // Uma gravacao ja fotografada por outro fio nao pode trazer o arquivo de volta.
+  pthread_mutex_lock(&disco);
   dados_apagar(ARQ);
+  discoSeq = ++fotoSeq;
+  pthread_mutex_unlock(&disco);
+  subirRevisao();
   dados_apagar(ARQ_OCULTO);
   carregado = 0;
   nRegs = 0;

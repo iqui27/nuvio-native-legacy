@@ -18,12 +18,18 @@ trap 'rm -rf "$work"' EXIT
 
 python3 tests/farol_resolver_ponte.py "$work"
 
+source tests/fluxo09_c5_regressao_modal.sh
+compilar_modal_isolado "$work/modal21.o" modal21_botao_largura -- \
+  "${flags[@]}" -DRESOLVER_TESTE -DNV_ANDROID -DNV_SHOT_HOOKS -Wall -Wextra -O1 -g \
+  -Isrc $(pkg-config --cflags sdl2 2>/dev/null || echo -I/usr/include/SDL2)
+
 "$ccbin" ${flags[@]+"${flags[@]}"} -DRESOLVER_TESTE -DNV_ANDROID -DNV_SHOT_HOOKS \
   -Wall -Wextra -O1 -g \
   tests/farol_resolver.c src/resolver.c src/farolachaui.c src/farolacha.c \
   src/resolverregra.c src/farolregra.c src/farol.c \
   src/farolerro.c src/farolanel.c src/fontesonda.c src/extplayer.c \
   src/addonguia.c src/addonmodo.c src/farolacao_addon.c src/addonstats.c \
+  src/aiojson.c tests/fluxo09_c5_regressao_stubs.c "$work/modal21.o" \
   -I"$work" -Isrc $(pkg-config --cflags sdl2 2>/dev/null || echo -I/usr/include/SDL2) \
   $(pkg-config --libs sdl2 2>/dev/null || echo -lSDL2) -lm -lpthread \
   -Wl,--wrap=SDL_GetTicks \

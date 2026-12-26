@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <unistd.h>
 void teclado_teste_texto(const char *t);
-void teclado_teste_foco(int f, int c);
+void teclado_teste_concluir(void);
 
 static void key(SDL_Keycode k) {
   SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = k;
@@ -31,12 +31,9 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[2], "primeira")) assert(!dados_ler("aviso-legal.txt")); // leitura nao marca aviso
   // Gravar Xtream via teclado: a operacao termina antes do aviso informativo.
   ajIptvNovaAbrir(AJ_IPTV_ADD_XTREAM);
-  assert(teclado_aberto()); teclado_teste_texto("https://tv.example");
-  teclado_teste_foco(0, 0);
-  { SDL_Event e = {0}; e.type = SDL_KEYDOWN;
-    e.key.keysym.sym = SDLK_DOWN; for (i = 0; i < 20; i++) teclado_evento(&e);
-    e.key.keysym.sym = SDLK_RIGHT; teclado_evento(&e); teclado_evento(&e);
-    e.key.keysym.sym = SDLK_RETURN; teclado_evento(&e); }
+  // Na TV a conta nova nasce na folha (VWbHA), com o foco no servidor; OK abre o teclado.
+  if (triBladeLayout()) { assert(!teclado_aberto() && afCt.passo == CT_DADOS && afCt.foco == 1); key(SDLK_RETURN); }
+  assert(teclado_aberto()); teclado_teste_texto("https://tv.example"); teclado_teste_concluir();
   assert(!teclado_aberto());
   ajustes_atualizar(0.016f, SDL_GetTicks());
   assert(iptvForm.nova && !strcmp(iptvForm.servidor, "https://tv.example"));

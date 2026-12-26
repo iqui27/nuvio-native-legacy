@@ -212,7 +212,7 @@ static void ptvDesenhar(Uint32 agora, const PausaoCena *cena) {
           gfx_cor(r, 16.0f / s, .13f, .135f, .15f, b);
           t = foto[0] ? tex_obter_larg(foto, 124) : 0;
           if (t) { gfx_tex_aspect_atual = tex_aspecto(foto); gfx_rect(r, t, GFX_ARTE_M6, 0, 0, 0, 16.0f / s, 1, 1, 1, b); gfx_tex_aspect_atual = 0.0f; }
-          else { char ini[9]; iniciaisElenco(c->elenco[i].nome, ini); ptvTexto(TXT_ILHA_ITEM, ini, r.x + s * 0.5f, r.y + s * 0.5f, 100, 2, 230, b); }
+          else { char ini[9]; pausao_iniciais(c->elenco[i].nome, ini, sizeof ini); ptvTexto(TXT_ILHA_ITEM, ini, r.x + s * 0.5f, r.y + s * 0.5f, 100, 2, 230, b); }
           ptvTexto(TXT_LOG_19B, c->elenco[i].nome, x + 56.0f, y + 133.0f + 2 * F, 166, 2, 243, b);
           ptvTexto(TXT_G18M, c->elenco[i].papel, x + 56.0f, y + 156.0f + 2 * F, 166, 2, 243, b * 0.66f);
           if (visivel) ponteiro_alvo(r.x, r.y, s, 166, ptvElFocar, ptvElAtivar, k, 0); }

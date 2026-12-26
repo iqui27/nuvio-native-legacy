@@ -174,6 +174,7 @@ typedef struct {
   unsigned revisao;
   int  carregando;      // 1 enquanto o fio do TMDB trabalha
   int  remoto;          // 1 = os grupos vieram do TMDB (0 = so o catalogo)
+  int  falhou;          // 1 = a consulta ao TMDB nao respondeu
   MapaObra foco;        // o titulo pedido, com o que o TMDB completou
   char generos[120];    // "Drama · Mistério", para a linha de meta
   int  focoVisto;
@@ -194,6 +195,8 @@ void mapa_vizinhos_pedir(const MapaObra *foco, long pessoaPref, const char *tema
 void mapa_vizinhos_pedir_genero(const MapaObra *foco, long pessoaPref,
                                 const char *temaPref, int temaEhGenero,
                                 long generoId);
+// Esquece o retrato publicado: o proximo pedido do mesmo titulo consulta de novo.
+void mapa_vizinhos_repetir(void);
 int  mapa_vizinhos_copiar(MapaVizinhos *dst, unsigned *revisao);
 // O titulo `indice` do catalogo como MapaObra (entrada pelo Detalhe). 1 = ok.
 int  mapa_obra_do_catalogo(int indice, MapaObra *o);

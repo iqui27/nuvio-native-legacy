@@ -104,6 +104,17 @@ int main(void) {
   assert(col_definir_json("{\"collections\":[]}") == 0 && col_n() == 0 && col_revisao() != rev);
   rev = col_revisao();
   assert(col_definir_json("{\"collections\":[]}") == 0 && col_revisao() == rev);
+  // Republicar o MESMO grupo extra nao muda a revisao (as cacadas fazem isso a
+  // cada sync); mudar uma fonte ou esvaziar muda.
+  { static ColFolder p; static ColSource f;
+    snprintf(p.id, sizeof p.id, "x"); snprintf(p.title, sizeof p.title, "X"); p.sources = &f; p.nSources = 1;
+    snprintf(f.catId, sizeof f.catId, "a");
+    col_extra_definir_grupo("g1", &p, 1); rev = col_revisao();
+    col_extra_definir_grupo("g2", NULL, 0); assert(col_revisao() == rev);
+    col_extra_definir_grupo("g1", &p, 1); assert(col_revisao() == rev && col_n() == 1);
+    snprintf(f.catId, sizeof f.catId, "b");
+    col_extra_definir_grupo("g1", &p, 1); assert(col_revisao() != rev && col_n() == 1); rev = col_revisao();
+    col_extra_definir_grupo("g1", NULL, 0); assert(col_revisao() != rev && col_n() == 0); rev = col_revisao(); }
   puts("ok  explicit empty clears; missing/null/truncated retain; unchanged revision is stable");
   // fonte so com addonId (como a conta manda): entra, e a base resolve no acesso
   assert(col_definir_json("{\"collections\":[{\"id\":\"c\",\"title\":\"T\",\"folders\":[{\"id\":\"g\",\"title\":\"G\",\"sources\":[{\"provider\":\"addon\",\"addonId\":\"org.x\",\"type\":\"movie\",\"catalogId\":\"k\"}]}]}]}") == 1);
@@ -291,6 +302,139 @@ int main(void) {
     snprintf(s.title, sizeof s.title, "mdblist.13914"); snprintf(s.catId, sizeof s.catId, "mdblist.13914");
     col_nome_fonte(&s, "Top 2024", n, sizeof n); assert(!strcmp(n, "Top 2024"));
     puts("ok  nome da aba: titulo da conta, senao manifesto, nunca id cru"); }
+
+  { int i; // #661: a pasta nao tem teto de fontes — 52 catalogos entram inteiros.
+    static char buf52[52 * 260 + 4096];
+    char *w = buf52;
+    w += sprintf(w, "{\"collections\":[{\"id\":\"c52\",\"title\":\"C\",\"folders\":[{\"id\":\"big\",\"title\":\"Vitrine\",\"sources\":[");
+    for (i = 0; i < 52; i++)
+      w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a%d/manifest.json\",\"type\":\"movie\",\"catalogId\":\"cat%d\",\"title\":\"Catalog %d\",\"genre\":\"Genero %d\"}", i ? "," : "", i, i, i, i);
+    w += sprintf(w, "]}]}]}");
+    assert(col_definir_json(buf52) == 1);
+    f = col_folder(0);
+    assert(f && f->nSources == 52);
+    for (i = 0; i < 52; i++) {
+      char esperado[16]; snprintf(esperado, sizeof esperado, "cat%d", i);
+      assert(!strcmp(f->sources[i].catId, esperado));
+    }
+    { const ColFolder *copia = col_por_catalogo("https://a51", "movie", "cat51");
+      assert(copia && copia->nSources == 52);
+      assert(!strcmp(copia->sources[51].catId, "cat51"));
+      assert(!strcmp(copia->sources[51].genre, "Genero 51")); }
+    puts("ok  #661: 52 catalogos de uma pasta entram inteiros, sem teto"); }
+
+  { int i; // #661, pacote: collections.json com 52 fontes entra inteiro.
+    char dir[NVT_MAX]; nvt_set(dir, sizeof dir, "/nuvio-col52-XXXXXX");
+    static char caminho[300], pacote[52 * 200 + 2048];
+    assert(mkdtemp(dir));
+    char *w = pacote;
+    w += sprintf(w, "{\"groups\":[{\"id\":\"g\",\"title\":\"G\",\"folders\":[{\"id\":\"big\",\"title\":\"Vitrine\",\"sources\":[");
+    for (i = 0; i < 52; i++)
+      w += sprintf(w, "%s{\"title\":\"Catalog %d\",\"base\":\"https://a%d\",\"type\":\"movie\",\"catId\":\"cat%d\"}", i ? "," : "", i, i, i);
+    w += sprintf(w, "]}]}]}");
+    snprintf(caminho, sizeof caminho, "%s/collections.json", dir);
+    FILE *f52 = fopen(caminho, "w"); assert(f52);
+    fputs(pacote, f52); fclose(f52);
+    assert(col_carregar(dir) == 1);
+    const ColFolder *fp = col_folder(0);
+    assert(fp && fp->nSources == 52);
+    for (i = 0; i < 52; i++) {
+      char esperado[16]; snprintf(esperado, sizeof esperado, "cat%d", i);
+      assert(!strcmp(fp->sources[i].catId, esperado));
+      // campos nao escritos ficam zerados (o zeramento por entrada, nao so 32)
+      assert(!fp->sources[i].addonId[0] && !fp->sources[i].genre[0] && !fp->sources[i].prov[0]);
+    }
+    char limpeza[400]; snprintf(limpeza, sizeof limpeza, "%s/collections.json", dir);
+    unlink(limpeza); rmdir(dir);
+    puts("ok  #661 pacote: 52 fontes entram inteiras, campos vazios zerados"); }
+
+  { int i, k = 0; // #661, sync: duas pastas seguidas (40 + 20 do mesmo tipo), ordem intacta.
+    static char multi[60 * 230 + 2048];
+    char *w = multi;
+    w += sprintf(w, "{\"collections\":[{\"id\":\"cm\",\"title\":\"M\",\"folders\":[");
+    for (int p = 0; p < 2; p++) {
+      int total = p ? 20 : 40;
+      w += sprintf(w, "%s{\"id\":\"p%d\",\"title\":\"Pasta%d\",\"sources\":[", p ? "," : "", p, p);
+      for (i = 0; i < total; i++)
+        w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"p%dcat%d\",\"title\":\"T\"}", i ? "," : "", p, i);
+      w += sprintf(w, "]}");
+    }
+    w += sprintf(w, "]}]}");
+    assert(col_definir_json(multi) == 2);
+    for (int p = 0; p < 2; p++) {
+      int total = p ? 20 : 40;
+      const ColFolder *fp = col_folder(p);
+      assert(fp && fp->nSources == total);
+      for (i = 0; i < total; i++, k++) {
+        char esperado[20]; snprintf(esperado, sizeof esperado, "p%dcat%d", p, i);
+        assert(!strcmp(fp->sources[i].catId, esperado));
+      }
+    }
+    puts("ok  #661 sync: 40+20 fontes do mesmo tipo em duas pastas, ordem intacta"); }
+
+  { int p, i; // teto global exato: 128 pastas x 32 fontes = COL_FONTES_MAX e entra.
+    size_t cap = (size_t)128 * 32 * 130 + 8192;
+    char *big = malloc(cap), *w = big;
+    assert(big);
+    w += sprintf(w, "{\"collections\":[{\"id\":\"full\",\"title\":\"Full\",\"folders\":[");
+    for (p = 0; p < 128; p++) {
+      w += sprintf(w, "%s{\"id\":\"f%d\",\"title\":\"P%d\",\"sources\":[", p ? "," : "", p, p);
+      for (i = 0; i < 32; i++)
+        w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"f%dc%d\",\"title\":\"T\"}", i ? "," : "", p, i);
+      w += sprintf(w, "]}");
+    }
+    w += sprintf(w, "]}]}");
+    assert((size_t)(w - big) < cap);
+    assert(col_definir_json(big) == 128);
+    int fontes = 0;
+    for (p = 0; p < 128; p++) fontes += col_folder(p)->nSources;
+    assert(fontes == COL_FONTES_MAX);
+    assert(col_folder(127)->nSources == 32);
+    assert(!strcmp(col_folder(127)->sources[31].catId, "f127c31"));
+    free(big);
+    puts("ok  #661 teto: exatamente COL_FONTES_MAX fontes entra, com a folga final"); }
+
+  { int i; // teto global: entradas invalidas nao gastam a vaga das validas.
+    size_t cap = (size_t)4094 * 125 + 8192;
+    char *big = malloc(cap), *w = big;
+    assert(big);
+    w += sprintf(w, "{\"collections\":[{\"id\":\"quase\",\"title\":\"Quase\",\"folders\":[");
+    w += sprintf(w, "{\"id\":\"cheia\",\"title\":\"Cheia\",\"sources\":[");
+    for (i = 0; i < 4094; i++)
+      w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"c%d\",\"title\":\"T\"}", i ? "," : "", i);
+    w += sprintf(w, "]},");
+    w += sprintf(w, "{\"id\":\"resto\",\"title\":\"Resto\",\"sources\":[");
+    w += sprintf(w, "{\"provider\":\"desconhecido\",\"catalogId\":\"lixo1\"},");
+    w += sprintf(w, "{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"livre1\",\"title\":\"T\"},");
+    w += sprintf(w, "{\"provider\":\"desconhecido\",\"catalogId\":\"lixo2\"},");
+    w += sprintf(w, "{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"livre2\",\"title\":\"T\"}");
+    w += sprintf(w, "]}]}]}");
+    assert((size_t)(w - big) < cap);
+    assert(col_definir_json(big) == 2);
+    assert(col_folder(0)->nSources == 4094 && col_folder(1)->nSources == 2);
+    assert(!strcmp(col_folder(1)->sources[0].catId, "livre1"));
+    assert(!strcmp(col_folder(1)->sources[1].catId, "livre2"));
+    free(big);
+    puts("ok  #661 teto: fontes invalidas nao expulsam validas que cabem"); }
+
+  { int i; // teto global estourado por fonte VALIDA: a colecao sai inteira.
+    size_t cap = (size_t)4095 * 125 + 8192;
+    char *big = malloc(cap), *w = big;
+    assert(big);
+    w += sprintf(w, "{\"collections\":[{\"id\":\"estouro\",\"title\":\"Estouro\",\"folders\":[");
+    w += sprintf(w, "{\"id\":\"cheia\",\"title\":\"Cheia\",\"sources\":[");
+    for (i = 0; i < 4095; i++)
+      w += sprintf(w, "%s{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"c%d\",\"title\":\"T\"}", i ? "," : "", i);
+    w += sprintf(w, "]},");
+    w += sprintf(w, "{\"id\":\"resto\",\"title\":\"Resto\",\"sources\":[");
+    w += sprintf(w, "{\"provider\":\"desconhecido\",\"catalogId\":\"lixo\"},");
+    w += sprintf(w, "{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"cabe\",\"title\":\"T\"},");
+    w += sprintf(w, "{\"provider\":\"addon\",\"addonBaseUrl\":\"https://a\",\"type\":\"movie\",\"catalogId\":\"sobra\",\"title\":\"T\"}");
+    w += sprintf(w, "]}]}]}");
+    assert((size_t)(w - big) < cap);
+    assert(col_definir_json(big) == 0);
+    free(big);
+    puts("ok  #661 teto: fonte valida alem do limite derruba a colecao inteira"); }
 
   puts("colecoes: tudo ok");
   return 0;

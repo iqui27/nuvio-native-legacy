@@ -100,8 +100,8 @@ int main(void) {
 
   abrir("fixture-filme", "movie", 34, 0, 0); fonteAbrir();
   pronto = 1; ack = -1; quadro(); quadro();
-  assert(buscas == 1 && fabs(posicao - 612) < .01); player_encerrar();
-  puts("ok preparacao recusada recua a um seek normal");
+  assert(buscas == 1 && fabs(posicao - 612.345) < .0001); player_encerrar();
+  puts("ok preparacao recusada recua a um seek exato em segundos");
 
   n = buscas;
   // O fio de "Continuar assistindo" (catalogo.c) refaz a fileira sozinho depois
@@ -179,7 +179,7 @@ int main(void) {
   player_definir_fonte("https://example.invalid/seek-back-zero.mp4");
   assert(inicio == 0 && inicioPct == 0); // o antigo percentual nao reaparece
   pronto = 1; ack = -1; quadro(); quadro();
-  assert(buscas == n + 1 && posicao == 0);
+  assert(buscas == n && posicao == 0); // ja aberta em 0: um seek carregaria duas vezes
   player_encerrar();
   puts("ok failover preserva inicio valido sem reintroduzir percentual antigo");
 

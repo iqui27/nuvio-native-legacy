@@ -74,15 +74,23 @@ static void testeAovivo(void) {
         erroFocoA[0], erroFocoA[2]);
 }
 
-// --- 2. plrui_seg: a pilula de foco DESLIZA entre os chips -------------------
+// --- 2. plrui_seg: o chip acende e apaga NO LUGAR ----------------------------
+// (era uma pilula unica que corria entre os chips)
 static void testeSeg(void) {
-  float w[3] = { 100.0f, 200.0f, 100.0f };
-  GfxRect a = segPilulaRect(w, 3, 0.0f, 0.0f, 0.0f);
-  GfxRect b = segPilulaRect(w, 3, 1.0f, 0.0f, 0.0f);
-  GfxRect m = segPilulaRect(w, 3, 0.5f, 0.0f, 0.0f);
-  CHECK(fabsf(m.x - (a.x + b.x) * 0.5f) < 0.01f, "seg: x interpolado (%.1f)", m.x);
-  CHECK(fabsf(m.w - (a.w + b.w) * 0.5f) < 0.01f, "seg: largura interpolada (%.1f)", m.w);
-  CHECK(a.x == 5.0f && fabsf(a.w - 100.0f) < 0.01f, "seg: chip 0 no lugar (%.1f)", a.x);
+  static const char *const R[3] = { "Um", "Dois", "Tres" };
+  anim_dt_quadro = DT;
+  anim_quadro_id += 100;
+  SegVivo *s = segVivo(R, 3, 0.0f, 1.0f);
+  float a = foco_vivo(s, 0, s->foco && s->alvo == 0), b = foco_vivo(s, 1, s->foco && s->alvo == 1);
+  CHECK(a == 1.0f && b == 0.0f, "seg: nasce assentado (%.3f/%.3f)", a, b);
+  anim_quadro_id++;
+  s = segVivo(R, 3, 0.2f, 1.0f);   // a tela anima o indice: so o rumo vale
+  a = foco_vivo(s, 0, s->foco && s->alvo == 0); b = foco_vivo(s, 1, s->foco && s->alvo == 1);
+  CHECK(s->alvo == 1, "seg: destino no primeiro quadro (%d)", s->alvo);
+  CHECK(MEIO(a) && MEIO(b), "seg: um apaga enquanto o outro acende (%.3f/%.3f)", a, b);
+  anim_quadro_id++;
+  s = segVivo(R, 3, 0.1f, 1.0f);   // inverteu no meio
+  CHECK(s->alvo == 0 && MEIO(foco_vivo(s, 1, 0)), "seg: inverte da pose atual (%d)", s->alvo);
 }
 
 // --- 3. Episodios: o realce da linha e o foco dos chips em mola --------------

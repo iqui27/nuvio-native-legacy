@@ -270,6 +270,7 @@ typedef struct {
   char arquivo[96];  // subtitleFileName / movieReleaseName as sent; "" = not sent
   char id[256];      // identidade enviada pelo addon; "" = nao enviada
   int addonIndice;   // origem para dedup por id+addon
+  int comExtras;     // resposta ao pedido com dados do arquivo, sem recuo
 } Legenda;
 
 // Optional server resolver (worker thread) and active-session URL predicate (lightweight, mutex-only).
@@ -282,9 +283,9 @@ void addons_buscar_legendas(const char *imdb, const char *tipo);
 // `videoSize` e `videoHash`. `hash` e o behaviorHints.videoHash quando o addon
 // de fonte manda; vazio, ele e medido aqui por dois Range de 64 KiB em
 // `urlVideo` (so link remoto, sem cabecalho exigido e com `tamanho` exato).
-// Soma a lista nova a atual sem mover indices, ate LEG_MAX; erro/vazio mantem
-// o que ja existe. Duplicatas por URL ou id+addon ficam fora. Mesmo id e mesmos
-// extras de antes: nao faz nada.
+// As respostas com extras vem antes das genericas. Preserva as demais como
+// reserva ate LEG_MAX, sem duplicar URL ou id+addon. A escolha ativa segue
+// a identidade, nao o indice. Mesmo id e mesmos extras: nao faz nada.
 void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arquivo,
                            unsigned long long tamanho, const char *hash,
                            const char *urlVideo, int exigeCabecalhos);
@@ -311,6 +312,11 @@ int  addons_n_legendas(void);
 // memoria pode ser de outro titulo. Quem liga legenda sozinho (faixas.c, #129)
 // precisa dessa distincao; a folha nao, ela so mostra o que ha.
 int  addons_legendas_prontas(void);
+// Na segunda busca a automatica espera os dados do arquivo ate o prazo.
+int  addons_legendas_para_auto(int prazo, int *prontas);
+// Reserva a URL exata escolhida a mao, mesmo se o addon reutilizar o id.
+// NULL desfaz a reserva ao desligar ou escolher uma faixa embutida.
+void addons_legendas_manual(const Legenda *l);
 // Thread-local copy, valid until this thread calls addons_legenda() again.
 const Legenda *addons_legenda(int i);
 // ATOMIC SNAPSHOT of the subtitle list: copies up to `max` entries while the
@@ -365,6 +371,10 @@ int  addons_aceita_id(int i, const char *tipo, const char *id);
 // Copia a declaracao para `out` e devolve 1; 0 = nao participa. Os
 // consumidores decidem push (ws_decl_aceita) ou pull (ws_decl_aceita_pull).
 int  addons_watchstate(int i, WsDecl *out);
+// O addon ligado aceita eventos do resource Stremio `player` ou `library`
+// para este tipo/id, respeitando types/idPrefixes do manifesto. Chamador
+// segura addons_lista_travar().
+int  addons_evento_aceita(int i, const char *resource, const char *tipo, const char *id);
 // Protege snapshots de base/identidade/declaracao com a mesma trava dos
 // escritores da lista e do manifesto. Soltar antes de rede ou wsenvio_podar.
 void addons_lista_travar(void);
@@ -423,6 +433,15 @@ int addons_catalogos_canal(int i, AddCatCanal *saida, int max);
 // addon trouxe fonte). Chamar do fio da UI, depois de addons_estado() sair de
 // ADD_BUSCANDO.
 int addons_motivo_vazio(char *dst, unsigned n);
+// A BUSCA PUBLICADA, LIDA DE UMA VEZ: id + tipo do alvo de addons_buscar (pagina
+// de detalhe ou player) e, em `motivo`, o que addons_motivo_vazio diz DELA
+// (vazio quando nao ha causa conhecida). O trio sai do mesmo resultado: nunca
+// o motivo de uma busca com o id de outra. Devolve 0 sem resultado publicado,
+// ou com outra busca no ar (a publicada foi substituida). `motivo` pode ser
+// NULL. Chamar do fio da UI: publica o fio que terminou (addons_estado) antes
+// de ler.
+int addons_alvo_atual(char *id, unsigned nId, char *tipo, unsigned nTipo,
+                      char *motivo, unsigned nMotivo);
 // ADDON FORA DO AR (ilha do relogio, 02/10): sobe 1 cada vez que um addon NAO
 // RESPONDEU a uma busca de fontes de verdade (nem na segunda chance), e so na
 // primeira consulta seguida que falha — responder de novo rearma. Copia o nome

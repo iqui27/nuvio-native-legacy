@@ -1,0 +1,23 @@
+src/avatar_store.c:51:35: warning: macro 'ATOMIC_VAR_INIT' has been marked as deprecated [-Wdeprecated-pragma]
+   51 | static atomic_uint cacheGeracao = ATOMIC_VAR_INIT(1);
+      |                                   ^
+/Library/Developer/CommandLineTools/usr/lib/clang/21/include/stdatomic.h:62:41: note: macro marked 'deprecated' here
+   62 | #pragma clang deprecated(ATOMIC_VAR_INIT)
+      |                                         ^
+1 warning generated.
+src/ctxmenu.c:2976:3: warning: label followed by a declaration is a C23 extension [-Wc23-extensions]
+ 2976 |   const float yRod = y + h - 66.0f;   /* rodape: divisoria + S/M/L + More styles */
+      |   ^
+1 warning generated.
+src/senseregras.c:47:35: warning: macro 'ATOMIC_VAR_INIT' has been marked as deprecated [-Wdeprecated-pragma]
+   47 | static atomic_uint     srTmpSeq = ATOMIC_VAR_INIT(0);
+      |                                   ^
+/Library/Developer/CommandLineTools/usr/lib/clang/21/include/stdatomic.h:62:41: note: macro marked 'deprecated' here
+   62 | #pragma clang deprecated(ATOMIC_VAR_INIT)
+      |                                         ^
+1 warning generated.
+[dados] gravando em /var/folders/kv/tqtbz5jx56s23887x7pnnjj40000gn/T/nuvio-escala100-S1KEGG
+Assertion failed: (nearf(ajustes_escala_texto(), sc[i])), function main, file ajustes_escala_padrao_100.c, line 522.
+[ajustes] aparencia -> Da arte + Cor da logo + Frost, sem vidro (migracao unica da 2.0)
+[ajustes] profundidade -> reflexo do foco ligado, 100% (migracao unica da 2.0.5)
+tests/ajustes_escala_padrao_100.sh: line 38: 64871 Abort trap: 6           "$work/test"

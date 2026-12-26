@@ -73,8 +73,11 @@ int main(int argc,char **argv){
   /* The informational hero must register no remote or pointer actions. */
   for(int i=0;i<num_focus;i++){
     assert(next_focus[i]!=807&&next_focus[i]!=808&&next_focus[i]!=809);
-    assert(focus_rect[i].y<178||focus_rect[i].y>=488);
+    assert(focus_rect[i].y<138||focus_rect[i].y>=461);
   }
+  /* Geometria de V-01 e esqueleto de V-13 (prancha eVFHV). */
+  assert(V21_HEROI_Y==138.0f&&V21_HORIZ_Y==461.0f&&V21_HORIZ_H==56.0f);
+  assert(V21_ESQ_POSTER_W==186.0f&&V21_ESQ_POSTER_H==270.0f&&V21_ESQ_PASSO==220.0f);
   assert(!strcmp(vod_category("FILMES: Adventure"),"Adventure"));
   assert(!strcmp(vod_category("SERIES:"),i18n("Outros")));
   assert(!strcmp(vod_category("  FILMES: Adventure"),"Adventure"));
@@ -108,7 +111,7 @@ int main(int argc,char **argv){
   go("vod-filmes");focus=VOD_ITEM+2;frame(window);
   int initial=focus;key(SDLK_RIGHT);assert(focus==initial+1);frame(window);
   assert(poster_focus(focus)>0);key(SDLK_DOWN);assert(focus==VOD_ITEM+15);frame(window);assert(vod_row_at(vod_position())==1);
-  key(SDLK_UP);assert(focus==VOD_ITEM+3);key(SDLK_UP);assert(nav==3);
+  key(SDLK_UP);assert(focus==VOD_ITEM+3);key(SDLK_UP);assert(focus==811&&nav<0);key(SDLK_UP);assert(nav==3);
   shot(window,argv[1],"top-tabs");
   key(SDLK_DOWN);assert(nav<0&&focus==VOD_ITEM+3);
   key(SDLK_ESCAPE);assert(nav==3&&!strcmp(screen,"vod-filmes"));key(SDLK_DOWN);assert(focus==VOD_ITEM+3);
@@ -117,14 +120,29 @@ int main(int argc,char **argv){
   frame(window);focus=VOD_ITEM;key(SDLK_LEFT);assert(vod_sidebar&&focus==800);
   key(SDLK_DOWN);assert(focus==801);key(SDLK_RETURN);frame(window);
   assert(!vod_sidebar&&!strcmp(screen,"vod-series")&&vod_rows==3&&vod_size==36);
-  key(SDLK_UP);assert(nav==3);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);
+  key(SDLK_UP);assert(focus==812&&nav<0);key(SDLK_UP);assert(nav==3);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);
   key(SDLK_RETURN);assert(!strcmp(screen,"vod-serie-temporadas")&&inventory[selected].kind==G5_SERIES);
   key(SDLK_ESCAPE);assert(!strcmp(screen,"vod-series")&&focus==VOD_ITEM);
   frame(window);key(SDLK_LEFT);assert(vod_sidebar&&focus==800);key(SDLK_RETURN);frame(window);
   assert(!strcmp(screen,"vod-filmes")&&vod_size==72&&!vod_sidebar);
-  vod_failed=1;frame(window);focus=810;key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);vod_failed=0;
+  /* V-16 (dHvSJ): ↑ do poster vai a «Tentar novamente»; ↓ ou Voltar volta ao poster. */
+  vod_failed=1;frame(window);focus=VOD_ITEM;key(SDLK_UP);assert(focus==810&&nav<0);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);
+  /* R4 + Decisao D: do aviso 810 o D-pad chega a capsula e a «Fontes» (803);
+   * ← no inicio da capsula (811) abre a lateral e → restaura o poster. */
+  key(SDLK_UP);assert(focus==810);key(SDLK_RIGHT);assert(focus==811&&nav<0);
+  key(SDLK_LEFT);assert(vod_sidebar&&focus==800);key(SDLK_RIGHT);assert(!vod_sidebar&&focus==VOD_ITEM);
+  key(SDLK_UP);assert(focus==810);key(SDLK_LEFT);assert(focus==811);
+  for(int i=0;i<4;i++)key(SDLK_RIGHT);assert(focus==803);key(SDLK_UP);assert(focus==810);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);
+  key(SDLK_UP);assert(focus==810);key(SDLK_ESCAPE);assert(focus==VOD_ITEM&&nav<0);vod_failed=0;
+  /* V-17: campo de busca 804, sem resultado (815 «Limpar busca»), ↑ -> 804, OK limpa sem abrir OSK. */
   go("vod-busca");focus=VOD_ITEM;frame(window);key(SDLK_UP);assert(focus==804&&nav<0);
   key(SDLK_DOWN);assert(focus==VOD_ITEM);
+  snprintf(query,sizeof query,"nao-existe-xyz");frame(window);
+  assert(focus==V21_ID_LIMPAR&&nav<0);
+  key(SDLK_UP);assert(focus==804&&nav<0);
+  key(SDLK_DOWN);assert(focus==V21_ID_LIMPAR&&nav<0);
+  edit=-1;key(SDLK_RETURN);assert(!query[0]&&focus==804&&edit<0);
+  frame(window);assert(focus==804);
   go("vod-filmes");focus=VOD_ITEM;frame(window);key(SDLK_RETURN);
   assert(!strcmp(screen,"vod-titulo")&&selected==0);focus=0;key(SDLK_RETURN);assert(playing);playing=0;
   go("vod-filmes");focus=VOD_ITEM;frame(window);

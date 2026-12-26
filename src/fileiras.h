@@ -22,6 +22,8 @@
 #ifndef NV_FILEIRAS_H
 #define NV_FILEIRAS_H
 #include "dados.h"
+#include <stddef.h>
+#include <stdint.h>
 
 // 64 como o PREF_MAX de descoberta.c e o CATORD_MAX de catordem.c. O Xperience
 // sozinho declara 605 catalogos: a tela de Ajustes lista os 64 PRIMEIROS na
@@ -239,16 +241,31 @@ void fil_colecoes_reconciliar(const char *const *chaves,
                               const char *const *titulos,
                               const int *ocultas, int n, int autoritativo);
 int fil_copiar_chaves(char (*saida)[FIL_CHAVE], int max);
+// INDICE POR HASH de uma tabela com ate FIL_MAX chaves (a primeira em `base`, as
+// outras a cada `passo` bytes). A igualdade continua sendo strcmp: a tabela so
+// escolhe candidatos. Vale enquanto a tabela nao mudar.
+#define FIL_IDX_BALDES 2048
+typedef struct { uint16_t cab[FIL_IDX_BALDES], prox[FIL_MAX]; } FilIndice;
+void fil_indice_montar(FilIndice *x, const char *base, size_t passo, int n);
+// Menor posicao com a chave (ant = -1) ou a proxima igual depois de `ant`; -1 fim.
+int fil_indice_achar(const FilIndice *x, const char *base, size_t passo,
+                     const char *chave, int ant);
+// Impressao digital de tudo o que colfileiras_sincronizar le ou muda aqui
+// (fileiras, dono, perfil e lista de addons da conta). 0 = nao da para confiar
+// (arquivo ainda nao lido).
+uint64_t fil_assinatura(void);
 // Complete known-row projection of account order/visibility. Personal local
 // order and preferences survive; remote flags are kept only in memory.
 void fil_conta_reconciliar(const char *const *chaves, const int *ocultas,
                            const int *emColecao, int n);
 void fil_colecao_catalogo_removido(const char *chave);
-void fil_colecao_catalogo_restaurado(const char *chave);
+// A volta de varias de uma vez: uma trava e um indice para a lista inteira.
+void fil_colecao_catalogos_restaurados(const char *const *chaves, int n);
 // Scope only account-derived automatic flags; does not clear personal settings.
 int fil_conta_dono(const char *usuario);
 int  fil_linha_sem_addon(int i); // #327: nenhum addon ligado declara mais este catalogo
 int  fil_adicionada_na_tv(const char *chave); // #327: adicionada a mao, vence a colecao
+void fil_adicionadas_na_tv(const char *const *chaves, int n, char *saida); // a mesma, em lista
 int  fil_estado_chave(const char *chave);   // -1 = desconhecida
 int  fil_n_na_home(void);
 int  fil_n_fila(void);
@@ -501,6 +518,12 @@ void fil_ciclar_tam(int i);
 void fil_espelhar_ordem(const char *const *chaves,
                         const char *const *titulos, int n);
 int  fil_mover(int i, int direcao);
+// SUA HOME DO SEU JEITO: leva a linha `chave` para logo depois de `depois` (ou para o topo, se
+// `depois` nao existe), numa gravacao so. E repoe uma ordem inteira guardada por
+// fil_copiar_chaves; quem nao esta nela fica no fim. 1 = mudou.
+int  fil_mover_apos(const char *chave, const char *depois);
+// `local` 0 = volta a seguir a ordem da conta, como antes.
+int  fil_repor_ordem(const char (*chaves)[FIL_CHAVE], int n, int local);
 // Move o BLOCO inteiro de um addon para cima ou para baixo, trocando com o
 // bloco vizinho inteiro. Devolve o novo indice da linha `i`, ou `i` se nao
 // deu para mover.

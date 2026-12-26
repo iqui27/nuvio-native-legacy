@@ -279,13 +279,34 @@ int faixasmkv_tem_imagem(const MkvFaixa *fx, int n) {
   return 0;
 }
 
+int faixasmkv_tem_texto(const MkvFaixa *fx, int n) {
+  int j;
+  for (j = 0; fx && j < n; j++) if (fx[j].tipo == MKV_LEG && faixasmkv_overlay(fx[j].codec, 1)) return 1;
+  return 0;
+}
+
 static int acrescentarOverlay(VideoFaixa *leg, int nLeg, int max, const MkvFaixa *fx, int n, int texto) {
   int j, k, ord = 0;
   for (j = 0; fx && j < n && nLeg < max; j++) {
     if (fx[j].tipo != MKV_LEG) continue;
     ord++;
     if (!(texto ? faixasmkv_overlay(fx[j].codec, 1) : faixasmkv_imagem_overlay(fx[j].codec))) continue;
-    for (k = 0; k < nLeg; k++) if (leg[k].ordinalMkv == ord - 1 && !strcmp(leg[k].codec, fx[j].codec)) break;
+    // A faixa ja esta na lista quando o ordinal bate e o codec confirma — ou
+    // quando a linha do player ficou sem par no casamento (#1178: codec
+    // vazio) e o ordinal e a unica identidade que ela tem. Sem a codec
+    // vazia valendo como a mesma faixa, toda linha nao casada duplicava no
+    // menu: uma pela TV, uma pelo arquivo.
+    for (k = 0; k < nLeg; k++) {
+      if (leg[k].ordinalMkv != ord - 1) continue;
+      if (leg[k].codec[0]) { if (!strcmp(leg[k].codec, fx[j].codec)) break; continue; }
+      // Linha do player sem par no casamento: o ordinal e a unica identidade,
+      // e so vale como a mesma faixa quando o idioma nao contradiz — a TV
+      // omitindo uma faixa no meio desloca os ordinais dela, e sem a guarda a
+      // faixa omitida era descartada como duplicada da errada.
+      if (!leg[k].idioma[0] || !strcmp(leg[k].idioma, "und") ||
+          !fx[j].idioma[0] || !strcmp(fx[j].idioma, "und") ||
+          ling_casa(leg[k].idioma, fx[j].idioma)) break;
+    }
     if (k < nLeg) continue;
     memset(&leg[nLeg], 0, sizeof leg[nLeg]);
     // Unique negative identities keep recovered tracks distinct in the selector.

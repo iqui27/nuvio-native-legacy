@@ -17,7 +17,7 @@ import kotlin.math.sin
 internal class SpeechAnalyzer(
     private val vad: SileroVad,
     private val timeline: SpeechTimeline,
-) {
+) : AnalisadorPcm {
     private var sourceRate = 0
     private var kernel: ResampleKernel? = null
 
@@ -40,7 +40,7 @@ internal class SpeechAnalyzer(
     private var warmupChunks = 0
     private var running = false
 
-    fun reset() {
+    override fun reset() {
         running = false
         chunkFill = 0
         historyLength = 0
@@ -48,7 +48,7 @@ internal class SpeechAnalyzer(
     }
 
     /** Feeds [count] mono samples starting at media time [timeUs]. */
-    fun accept(samples: FloatArray, count: Int, sampleRate: Int, timeUs: Long) {
+    override fun accept(samples: FloatArray, count: Int, sampleRate: Int, timeUs: Long) {
         if (count <= 0 || sampleRate <= 0) return
         if (!running || sampleRate != sourceRate || abs(timeUs - expectedNextTimeUs()) > CONTINUITY_TOLERANCE_US) {
             start(sampleRate, timeUs)

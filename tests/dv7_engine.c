@@ -33,7 +33,9 @@ char *rede_baixar_trecho64_vigiado_retry(const char *u,const char *h,int64_t s,i
 }
 char *rede_baixar_trecho64_final(const char *u,const char *h,int64_t s,int64_t e,long *n,
                                int64_t *t,int *status,volatile int *c,char *final,int *cross) {
-  if(final)*final=0; if(cross)*cross=0; return rede_baixar_trecho64_cab(u,h,s,e,n,t,status,c);
+  if(final)*final=0;
+  if(cross)*cross=0;
+  return rede_baixar_trecho64_cab(u,h,s,e,n,t,status,c);
 }
 /* 2.0.6 also links the Samsung streaming reader; the webOS DV fixture
  * must continue to use authenticated ranges, never the Samsung ring path. */
@@ -64,8 +66,29 @@ static DtsEngine *mapping_engine_create(void) {
   dts_engine_p7_mapping(e,getenv("NV_TEST_P7_MAPPING")!=NULL);
   return e;
 }
+static int hdr10p_t35_payload(const uint8_t *p,size_t n) {
+  size_t i=0;
+  if(n<4 || p[i++]!=0xB5) return 0;
+  if(p[i]==0xFF) {
+    if(n<6) return 0;
+    i+=2;
+  }
+  return i+1<n && p[i]==0x00 && p[i+1]==0x3C;
+}
+static int sei_has_hdr10p(const uint8_t *p,size_t n) {
+  size_t at=2;
+  while(at<n) {
+    unsigned type=0,size=0,b;
+    do { if(at>=n) return 0; b=p[at++]; type+=b; } while(b==255);
+    do { if(at>=n) return 0; b=p[at++]; size+=b; } while(b==255);
+    if(size>n-at) return 0;
+    if(type==4 && hdr10p_t35_payload(p+at,size)) return 1;
+    at+=size;
+  }
+  return 0;
+}
 static int drain(DtsEngine *e) {
-  DtsFrame f; int r,video=0,audio=0,rpu=0;
+  DtsFrame f; int r,video=0,audio=0,rpu=0,hdr10p=0;
   int64_t last=INT64_MIN;
   while ((r=dts_engine_next(e,&f))>0) {
     if (f.kind==DTS_AUDIO) { audio++; assert(f.size>0); continue; }
@@ -77,6 +100,7 @@ static int drain(DtsEngine *e) {
       assert(end-begin>=2);
       int type=(f.data[begin]>>1)&63;
       assert(type!=63 && !(f.data[begin]&1) && !(f.data[begin+1]>>3));
+      if ((type==39 || type==40) && sei_has_hdr10p(f.data+begin,end-begin)) hdr10p++;
       if (type==62) {
         rpu++;
         if(mapping_expected_size)assert(end-begin==mapping_expected_size && !memcmp(f.data+begin,mapping_expected,mapping_expected_size));
@@ -86,10 +110,11 @@ static int drain(DtsEngine *e) {
   }
   check(e,r);
   assert(video && audio && rpu==video);
+  assert(!hdr10p);   /* #645: a converted hybrid P7 keeps DV, not HDR10+ */
   return video;
 }
 int main(int argc,char **argv) {
-  assert(argc==3);
+  assert(argc==4);
   mapping_expected_load();
   DtsEngine *e=mapping_engine_create();
   dts_engine_allow_p7(e,1); dts_engine_dv(e,1); check(e,dts_engine_open(e,argv[1],"",-1,0,0));
@@ -101,6 +126,16 @@ int main(int argc,char **argv) {
   check(e,dts_engine_seek(e,.4)); assert(drain(e)>0);
   check(e,dts_engine_seek(e,0)); assert(drain(e)==20);
   dts_engine_destroy(e);
+  /* #645 exact hybrid smoke: single-layer P8 with HDR10+ SEI needs no P7
+   * conversion; the DV output path itself strips only the HDR10+ message. */
+  e=mapping_engine_create(); dts_engine_dv(e,1);
+  check(e,dts_engine_open(e,argv[3],"",-1,0,0));
+  m=dts_engine_info(e);
+  assert(m->dovi_profile==8 && m->dovi_rpu_present && m->dovi_bl_present);
+  assert(drain(e)==20);
+  dts_engine_destroy(e);
+  puts("[dv7-hybrid] P7/P8 output: RPU retained, HDR10+ SEI absent");
+  if(getenv("NV_DV7_HYBRID_ONLY")) return 0;
   e=mapping_engine_create(); dts_engine_allow_p7(e,1); dts_engine_dv(e,1);
   check(e,dts_engine_open(e,argv[2],"",-1,0,0));
   DtsFrame f; int r;

@@ -1,6 +1,7 @@
 /* #777: preferencia es-419 vs es-ES e pt-BR vs pt-PT na escolha automatica. */
 #include "audioescolha.h"
 #include "linguas.h"
+#include "video_faixa_rotulo.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -104,6 +105,144 @@ int main(void) {
     const char *embLa[] = { "es-ES", "es-419" };
     espera("legenda embutida es-419 [es-ES,es-419]",
            ling_legenda_auto_tipo2("es-419", "ja", 0, 1, embLa, tipos, 2, 1, NULL, 0, 1), 1);
+  }
+  /* #777 — regiao so no NOME da faixa, etiqueta generica "spa": o nome
+   * desempata acima da familia sem pista e abaixo da etiqueta exata. Os
+   * exemplos sao os literais da issue. */
+  { AudioCand nm[2];
+    memset(nm, 0, sizeof nm);
+    nm[0] = (AudioCand){ "spa", "eac3", "Espanhol [Castellano]", 6, 0, 1, 0 };
+    nm[1] = (AudioCand){ "spa", "eac3", "Espanhol [Latinoamerica]", 6, 0, 1, 1 };
+    espera("nome es-419 [Castellano,Latinoamerica]",
+           audioesc_escolher_com(nm, 2, NULL, "es-419", NULL, NULL, NULL), 1);
+    espera("nome es-es [Castellano,Latinoamerica]",
+           audioesc_escolher_com(nm, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+    /* Ordem invertida nao muda o resultado. */
+    AudioCand inv[2];
+    inv[0] = nm[1]; inv[0].numero = 0; inv[1] = nm[0]; inv[1].numero = 1;
+    espera("nome invertido es-419", audioesc_escolher_com(inv, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("nome invertido es-es", audioesc_escolher_com(inv, 2, NULL, "es-es", NULL, NULL, NULL), 1);
+  }
+  { /* Grafia real com til: a faixa "España" esta DEPOIS de uma neutra —
+     * se o reconhecimento falhar, a neutra anterior ganha por ordem e o
+     * teste acusa. Idem ESPAÑA em caixa alta. */
+    AudioCand es[3];
+    memset(es, 0, sizeof es);
+    es[0] = (AudioCand){ "spa", "eac3", "Espanol 5.1", 6, 0, 1, 0 };
+    es[1] = (AudioCand){ "spa", "eac3", "España 5.1", 6, 0, 1, 1 };
+    es[2] = (AudioCand){ "spa", "eac3", "Español [Latinoamérica]", 6, 0, 1, 2 };
+    espera("Espana vence neutra anterior es-es", audioesc_escolher_com(es, 3, NULL, "es-es", NULL, NULL, NULL), 1);
+    espera("Latinoamerica vence neutra anterior es-419", audioesc_escolher_com(es, 3, NULL, "es-419", NULL, NULL, NULL), 2);
+    es[1] = (AudioCand){ "spa", "eac3", "ESPAÑA 5.1", 6, 0, 1, 1 };
+    espera("ESPAÑA caixa alta vence neutra es-es", audioesc_escolher_com(es, 3, NULL, "es-es", NULL, NULL, NULL), 1);
+  }
+  { /* Conflito no MESMO nome e neutro, nas duas ordens — nunca a ordem em
+     * que as palavras sao testadas no codigo. */
+    AudioCand cf[2];
+    memset(cf, 0, sizeof cf);
+    cf[0] = (AudioCand){ "spa", "eac3", "Espanol 5.1", 6, 0, 1, 0 };
+    cf[1] = (AudioCand){ "spa", "eac3", "Latino / Castellano", 6, 0, 1, 1 };
+    espera("conflito latino+castellano es-419 ordem", audioesc_escolher_com(cf, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("conflito latino+castellano es-es ordem", audioesc_escolher_com(cf, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+    cf[1] = (AudioCand){ "spa", "eac3", "Castellano y latino", 6, 0, 1, 1 };
+    espera("conflito invertido es-419 ordem", audioesc_escolher_com(cf, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("conflito invertido es-es ordem", audioesc_escolher_com(cf, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+  }
+  { /* Pista de OUTRA familia ("Brasil" em faixa spa) e neutra, nao
+     * contradicao — nas duas ordens. */
+    AudioCand of[2];
+    memset(of, 0, sizeof of);
+    of[0] = (AudioCand){ "spa", "eac3", "Dublado Brasil", 6, 0, 1, 0 };
+    of[1] = (AudioCand){ "spa", "eac3", "Espanol 5.1", 6, 0, 1, 1 };
+    espera("familia alheia es-419 ordem", audioesc_escolher_com(of, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("familia alheia es-es ordem", audioesc_escolher_com(of, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+    AudioCand of2[2];
+    of2[0] = of[1]; of2[0].numero = 0; of2[1] = of[0]; of2[1].numero = 1;
+    espera("familia alheia invertida es-419 ordem", audioesc_escolher_com(of2, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("familia alheia invertida es-es ordem", audioesc_escolher_com(of2, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+  }
+  { /* Pistas ambiguas ou inexistentes ficam NEUTRAS: vale a ordem do arquivo. */
+    AudioCand ne[2];
+    memset(ne, 0, sizeof ne);
+    ne[0] = (AudioCand){ "spa", "eac3", "Espanol 5.1", 6, 0, 1, 0 };
+    ne[1] = (AudioCand){ "spa", "eac3", "Latin Orchestra commentary", 6, 0, 1, 1 };
+    espera("nome neutro es-419 ordem", audioesc_escolher_com(ne, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("nome neutro es-es ordem", audioesc_escolher_com(ne, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+  }
+  { /* Nome contraditorio perde para quem nao diz nada; etiqueta exata vence
+     * qualquer nome; nome vence etiqueta da regiao errada. */
+    AudioCand ct[3];
+    memset(ct, 0, sizeof ct);
+    ct[0] = (AudioCand){ "spa", "eac3", "Espanol Castellano", 6, 0, 1, 0 };
+    ct[1] = (AudioCand){ "spa", "eac3", "Espanol 5.1", 6, 0, 1, 1 };
+    ct[2] = (AudioCand){ "spa", "eac3", "Espanol Latino", 6, 0, 1, 2 };
+    espera("nome contraditorio es-419", audioesc_escolher_com(ct, 3, NULL, "es-419", NULL, NULL, NULL), 2);
+    espera("nome contraditorio es-es", audioesc_escolher_com(ct, 3, NULL, "es-es", NULL, NULL, NULL), 0);
+  }
+  { AudioCand tg[2];
+    memset(tg, 0, sizeof tg);
+    tg[0] = (AudioCand){ "spa", "eac3", "Espanol Latino", 6, 0, 1, 0 };
+    tg[1] = (AudioCand){ "es-ES", "eac3", "Espanol 5.1", 6, 0, 1, 1 };
+    espera("etiqueta exata vence nome es-es", audioesc_escolher_com(tg, 2, NULL, "es-es", NULL, NULL, NULL), 1);
+    espera("nome vence etiqueta errada es-419", audioesc_escolher_com(tg, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    /* Preferencia generica nao e tocada pelo nome. */
+    espera("pref es generica nome ordem", audioesc_escolher_com(tg, 2, NULL, "es", NULL, NULL, NULL), 0);
+  }
+  { /* Codigos regionais literais vistos em releases: es-MX conta como a
+     * variante latino-americana; es-ES nao. A preferencia generica continua
+     * neutra entre as duas. */
+    AudioCand mx[2];
+    memset(mx, 0, sizeof mx);
+    mx[0] = (AudioCand){ "es-ES", "eac3", "Espanol 5.1", 6, 0, 1, 0 };
+    mx[1] = (AudioCand){ "es-MX", "eac3", "Espanol 5.1", 6, 0, 1, 1 };
+    espera("etiqueta es-MX vence es-419", audioesc_escolher_com(mx, 2, NULL, "es-419", NULL, NULL, NULL), 1);
+    espera("etiqueta es-ES vence es-es", audioesc_escolher_com(mx, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+    espera("etiquetas regionais es generica ordem", audioesc_escolher_com(mx, 2, NULL, "es", NULL, NULL, NULL), 0);
+  }
+  { /* Portugues: mesmas regras nas duas ordens. Conflito "Brasil / Portugal"
+     * e neutro; a pista certa vence neutra anterior. */
+    AudioCand pt[3];
+    memset(pt, 0, sizeof pt);
+    pt[0] = (AudioCand){ "por", "eac3", "Portugues 5.1", 6, 0, 1, 0 };
+    pt[1] = (AudioCand){ "por", "eac3", "Dublado Brasil", 6, 0, 1, 1 };
+    pt[2] = (AudioCand){ "por", "eac3", "Portugal 5.1", 6, 0, 1, 2 };
+    espera("Brasil vence neutra anterior pt-br", audioesc_escolher_com(pt, 3, NULL, "pt-br", NULL, NULL, NULL), 1);
+    espera("Portugal vence neutra anterior pt-pt", audioesc_escolher_com(pt, 3, NULL, "pt-pt", NULL, NULL, NULL), 2);
+    AudioCand cpt[2];
+    memset(cpt, 0, sizeof cpt);
+    cpt[0] = (AudioCand){ "por", "eac3", "Portugues 5.1", 6, 0, 1, 0 };
+    cpt[1] = (AudioCand){ "por", "eac3", "Brasil / Portugal", 6, 0, 1, 1 };
+    espera("conflito br/pt pt-br ordem", audioesc_escolher_com(cpt, 2, NULL, "pt-br", NULL, NULL, NULL), 0);
+    espera("conflito br/pt pt-pt ordem", audioesc_escolher_com(cpt, 2, NULL, "pt-pt", NULL, NULL, NULL), 0);
+    cpt[1] = (AudioCand){ "por", "eac3", "Portugal / Brasil", 6, 0, 1, 1 };
+    espera("conflito invertido pt-br ordem", audioesc_escolher_com(cpt, 2, NULL, "pt-br", NULL, NULL, NULL), 0);
+    espera("conflito invertido pt-pt ordem", audioesc_escolher_com(cpt, 2, NULL, "pt-pt", NULL, NULL, NULL), 0);
+    /* Pistas misturadas de familias diferentes: cada familia ve a sua —
+     * "Latino / Portugal" e portuguesa para pt-PT mesmo com "Latino" junto. */
+    AudioCand mx[2];
+    memset(mx, 0, sizeof mx);
+    mx[0] = (AudioCand){ "por", "eac3", "Portugues 5.1", 6, 0, 1, 0 };
+    mx[1] = (AudioCand){ "por", "eac3", "Latino / Portugal", 6, 0, 1, 1 };
+    espera("mista latino+portugal pt-pt", audioesc_escolher_com(mx, 2, NULL, "pt-pt", NULL, NULL, NULL), 1);
+    espera("mista latino+portugal pt-br neutra", audioesc_escolher_com(mx, 2, NULL, "pt-br", NULL, NULL, NULL), 0);
+    AudioCand mx2[2];
+    mx2[0] = mx[1]; mx2[0].numero = 0; mx2[1] = mx[0]; mx2[1].numero = 1;
+    espera("mista invertida pt-pt", audioesc_escolher_com(mx2, 2, NULL, "pt-pt", NULL, NULL, NULL), 0);
+    espera("mista invertida pt-br neutra", audioesc_escolher_com(mx2, 2, NULL, "pt-br", NULL, NULL, NULL), 1);
+  }
+  { /* CAMINHO DE PRODUTO: o rotulo e montado por nv_rotulo_faixa a partir do
+     * nome da faixa do arquivo — o que o MKV entrega — e e esse texto que o
+     * seletor recebe em AudioCand.rotulo (faixas.c/video.c copiam f->rotulo).
+     * Aqui a mesma montagem alimenta a mesma escolha. */
+    char rot0[112], rot1[112];
+    nv_rotulo_faixa(rot0, sizeof rot0, "Español [Latinoamérica]", "Espanhol", "E-AC-3 5.1");
+    nv_rotulo_faixa(rot1, sizeof rot1, "Español [Castellano]", "Espanhol", "E-AC-3 5.1");
+    AudioCand pr[2];
+    memset(pr, 0, sizeof pr);
+    pr[0] = (AudioCand){ "spa", "eac3", rot0, 6, 0, 1, 0 };
+    pr[1] = (AudioCand){ "spa", "eac3", rot1, 6, 0, 1, 1 };
+    espera("produto rotulo es-419", audioesc_escolher_com(pr, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("produto rotulo es-es", audioesc_escolher_com(pr, 2, NULL, "es-es", NULL, NULL, NULL), 1);
   }
   if (falhas) return 1;
   printf("audio_regional: es-419/es-es/pt e legendas embutidas ok\n");

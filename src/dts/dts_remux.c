@@ -220,8 +220,9 @@ struct DtsRemux {
   DtsEngine *probe;                 /* reader of dts_remux_open, handed to the 1st generator */
 #endif
   int vs, as, mov, stereo;
+  int dv7;
 #ifdef NV_WEBOS_HLS_TEST
-  int webos, ts, dv7, preserveMapping, allowDts, videoMib, audioMib;
+  int webos, ts, preserveMapping, allowDts, videoMib, audioMib;
   int64_t donorBase48, donorStart48;
   double donorRatio;
 #endif
@@ -437,6 +438,22 @@ static int dts_remux_hdr10p_annexb(const uint8_t *d, int n, uint8_t **out) {
   uint8_t *buf = av_malloc((size_t)n + AV_INPUT_BUFFER_PADDING_SIZE);
   if (!buf) return -1;
   if (nv_hdr10plus_annexb(d, (size_t)n, buf, (size_t)n, &w) < 0) { av_free(buf); return -1; }
+  if (!w || w == (size_t)n) { av_free(buf); return 0; }
+  memset(buf + w, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+  *out = buf;
+  return (int)w;
+}
+
+/* Length-prefixed counterpart for fMP4 HLS. Returns the size written, 0 when
+ * the packet parses cleanly but has no HDR10+ change, -1 when it is not valid
+ * length-prefixed HEVC (the caller may still try the Annex-B path). */
+static int dts_remux_hdr10p_lengths(const uint8_t *d, int n, int len_size, uint8_t **out) {
+  size_t w = 0;
+  *out = NULL;
+  if (n <= 0) return 0;
+  uint8_t *buf = av_malloc((size_t)n + AV_INPUT_BUFFER_PADDING_SIZE);
+  if (!buf) return -1;
+  if (nv_hdr10plus_lengths(d, (size_t)n, len_size, buf, (size_t)n, &w) < 0) { av_free(buf); return -1; }
   if (!w || w == (size_t)n) { av_free(buf); return 0; }
   memset(buf + w, 0, AV_INPUT_BUFFER_PADDING_SIZE);
   *out = buf;
@@ -1998,13 +2015,17 @@ static int emitVideo(DtsRemuxGen *g, int target, DtsRemuxStats *st, char *err, s
       }
       /* nn <= 0: left as is; the muxer's own filter converts it, as before */
     }
-    /* #605: HDR10+ dynamic SEI out of the HEVC the TV decodes. Annex-B only
-     * (dts_remux_hevc_annexb above or the Matroska source itself); a packet
-     * the filters could not rewrite is left untouched, like hevcFix. */
-    if (atomic_load(&gHdr10pStrip) && g->src->vpar->codec_id == AV_CODEC_ID_HEVC &&
-        p->size >= 4 && !p->data[0] && !p->data[1] && (p->data[2] == 1 || (!p->data[2] && p->data[3] == 1))) {
+    /* #605/#645: HDR10+ dynamic SEI out of the HEVC the TV decodes, manually
+     * or whenever this remux converts P7 to Dolby Vision 8.1. Both the
+     * length-prefixed framing used by fMP4 HLS and Annex-B MPEG-TS are
+     * handled; a packet the filters cannot rewrite is left untouched. */
+    if ((atomic_load(&gHdr10pStrip) || g->src->dv7) && g->src->vpar->codec_id == AV_CODEC_ID_HEVC) {
       uint8_t *nb = NULL;
-      int nn = dts_remux_hdr10p_annexb(p->data, p->size, &nb);
+      int len_size = g->src->dv7 ? 4 : g->src->hvccLen;
+      int nn = dts_remux_hdr10p_lengths(p->data, p->size, len_size, &nb);
+      if (nn < 0 && p->size >= 4 && !p->data[0] && !p->data[1] &&
+          (p->data[2] == 1 || (!p->data[2] && p->data[3] == 1)))
+        nn = dts_remux_hdr10p_annexb(p->data, p->size, &nb);
       if (nn > 0) {
         AVBufferRef *b = av_buffer_create(nb, (size_t)nn + AV_INPUT_BUFFER_PADDING_SIZE, av_buffer_default_free, NULL, 0);
         if (!b) { av_free(nb); av_packet_free(&p); fail(err, errn, "Out of memory", 0); return -1; }

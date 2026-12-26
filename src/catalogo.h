@@ -117,6 +117,7 @@ typedef struct {
   // in their provider's numbering; this field is only a proven bridge.
   int  tvdbEp;
   int  restanteMin;
+  int  restanteSeg;      // exato (D8-13 compara a janela do Sense em segundos)
   char nomeEpisodio[120]; // titulo do episodio em andamento, nunca nome do arquivo
   // Temporadas que a serie tem, na ordem. Sai do campo `videos` do Cinemeta,
   // buscado quando o titulo abre. 0 = ainda nao se sabe (ou e filme), e as
@@ -148,7 +149,10 @@ typedef struct {
   // O cache em disco carrega sizeof(CatItem) no cabecalho e se invalida
   // sozinho com esta mudanca.
   char imdb[64];
-  char tipo[8];
+  // Tipo do item como o addon o publicou. 16 e nao 8: tipos de catalogo
+  // personalizados ("channels", "recommendr") tambem enderecam o /meta do
+  // proprio addon, e corta-los fazia o detalhe perguntar outro tipo.
+  char tipo[16];
   // Autoria do feed social, separada dos metadados do filme.
   char socialNome[96], socialSlug[128], socialAvatar[768], socialAcao[64];
   // Id do titulo no TMDB, quando a busca por imdb_id ja o resolveu (ver
@@ -213,10 +217,11 @@ typedef struct {
   // episodios.txt e texto, campo a campo — ambos leem o que sabem ler.
   int  nota;
   int  notaImdb;       // Episode IMDb rating x10; 0 = unknown, separate from TMDB.
-  // O ID DO VIDEO como o /meta o publicou ("kitsu:41370:5", "tt123:1:2"). E com
-  // ele que se pede fonte (/stream/series/<id>.json): o addon de anime tem id
-  // proprio por episodio, e montar "<titulo>:<T>:<E>" na mao so acerta no IMDb.
-  // Vazio = o meta nao trouxe; ver cat_id_stream.
+  // O ID DO VIDEO como o /meta o publicou quando cabe ("kitsu:41370:5",
+  // "tt123:1:2"); acima de 63 bytes vira o apelido estavel de idcanal.c. E com
+  // ele que se pede fonte (/stream/series/<id>.json): addons.c expande o
+  // apelido de volta ao id publicado antes de montar a URL. Vazio = o meta
+  // nao trouxe; ver cat_id_stream.
   char vid[64];
   // O MESMO EPISODIO NO TMDB (2.0.3): id da serie e o par temporada/episodio
   // que casou em /tv/<id>/season/<n> (desc_tmdb_notas_temporada_ex). 0 = o
@@ -232,6 +237,18 @@ typedef struct {
   int  tvdbEp; // exact episode identity published by metadata; 0 = unproven
   CatServidorUserData servidorUserData;
   unsigned char filler, recap;
+  // O MESMO par (temporada, episodio) veio publicado mais de uma vez no /meta
+  // com ids DIFERENTES — o addon se contradiz e nenhum formato pode ser
+  // inferido a partir dai. So anotacao: o id explicito escolhido (o primeiro)
+  // e a deduplicacao nao mudam. Duplicata identica nao marca.
+  unsigned char vidFormatoConflito;
+  // O id original do /meta era MAIOR que vid[] — medido no parser com o
+  // valor decodificado ainda inteiro, nao adivinhado pelo buffer cheio. A
+  // copia visivel NAO e o id publicado: normalmente e o apelido estavel de
+  // idcanal.c, que addons.c expande no /stream/ (so vira corte legado se a
+  // tabela falhar). Id completo de exatamente 63 bytes NAO marca: cabe
+  // inteiro e e evidencia normal.
+  unsigned char vidClipado;
 } CatEp;
 // Called after a server response arrives; the caller owns the returned array.
 typedef CatEp *(*CatEpPreparar)(void *ctx, int capacidade);
@@ -358,6 +375,10 @@ int  cat_blocos_aposentados(void);
 void cat_dir_gravacao(const char *dir);
 
 int cat_indice_por_imdb(const char *imdb);
+// Lote equivalente a chamar cat_indice_por_imdb para cada id, na mesma ordem.
+// Devolve quantos foram encontrados e preenche `saida` com indice ou -1.
+int cat_indices_por_imdb_lote(const char *const *ids, int qtd, int *saida);
+int cat_completar_ficha(int i, const CatItem *c);
 // Copia independente por id base + tipo, sob a trava dos publicadores.
 // Para fios que precisam reaproveitar metadados sem guardar cat_item().
 // Prefere a copia com poster; 0 quando o titulo ainda nao esta no catalogo.
@@ -421,9 +442,14 @@ int cat_mesclar_listas(const CatItem *v, int qtd);
 // Update effective-source membership on every copy of the indexed title.
 // Keep unrelated remote sources; items without an ID update only this index.
 void cat_definir_na_lista(int i, int naLista);
+// Lote equivalente a cat_indice_por_imdb + cat_definir_na_lista por id, sob
+// uma so trava de publicacao. `primeiros` (opcional) recebe o indice ou -1.
+int  cat_definir_na_lista_lote(const char *const *ids, int qtd, int naLista, int *primeiros);
 void cat_remover_conta(const char *imdb);
 // naLista=1 e acende o bit `fonte` (CAT_FONTE_*) do item i.
 void cat_marcar_fonte(int i, int fonte);
+// Lote equivalente a cat_indice_por_imdb + cat_marcar_fonte por id.
+int  cat_marcar_fonte_lote(const char *const *ids, int qtd, int fonte, int *primeiros);
 // Idem em todas as copias do titulo; devolve quantas mudaram.
 int  cat_marcar_fonte_imdb(const char *imdb, int fonte);
 // Por TITULO, em todas as copias do catalogo (ver catalogo.c).
@@ -466,6 +492,8 @@ int cat_historico_estado_id(const char *imdb, const char *tipo);
 // observacao; fontes com data (jornal) devem fornecer o instante original.
 int cat_historico_estado_tempo(const char *imdb, const char *tipo, long long *ms);
 void cat_historico_definir_tempo(const char *imdb, const char *tipo, int visto, long long ms);
+// Data dada por uma fonte (ou o instante da marca local); 0 = sem data conhecida.
+long long cat_historico_data_id(const char *imdb, const char *tipo);
 int cat_historico_estado_item(int indice);
 void cat_historico_definir_id(const char *imdb, const char *tipo, int visto);
 // Worker captura geracao ANTES da rede. A resposta so pertence ao mapa se a
@@ -486,7 +514,16 @@ int cat_salvar_progresso_ep(int indice, double posSeg, double durSeg, int tempor
 // So a MEMORIA do item (barra, minutos restantes, episodio em andamento), sem
 // tocar em arquivo. E o que o sync usa para o que veio da conta — a decisao de
 // gravar ou nao ja foi tomada em progresso.c.
+typedef struct {
+  const char *imdb, *tipo;
+  double posSeg, durSeg;
+  int temporada, episodio;
+} CatProgressoAplicacao;
 void cat_aplicar_progresso(int indice, double posSeg, double durSeg, int temporada, int episodio);
+// Resolve id+tipo e aplica cada evento na ordem do lote, sob uma trava atomica.
+// Devolve quantos ids foram encontrados no catalogo (mesmo com duracao invalida,
+// como na contagem antiga de syncprog).
+int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd);
 
 // O item passa a apontar para outro episodio, sem mexer em progresso. Pos-play
 // usa ao pular para o proximo: e dele que sai o rotulo do player.
@@ -650,6 +687,9 @@ int cat_elenco_tmdb(int indice, const char *imdb, const char *tipo,
 
 // Substitui UM item, preservando o resto. Usado quando o detalhe abre e traz
 // elenco, direcao e temporadas que o catalogo da fileira nao tinha.
+// Atualiza retomadoMs/progresso de `indice` somente se ele ainda for o titulo
+// `imdb` e a retomada recebida for mais nova. 1 = escreveu.
+int cat_propagar_retomada(int indice, const char *imdb, long long retomadoMs, int progresso);
 void cat_atualizar_item(int indice, const CatItem *novo);
 // O mesmo, mas as abas de temporada (temporadas/nTemporadas) ficam as que o item
 // JA tem, lidas sob a trava. Para a cauda de enriquecimento (elenco, arte) do

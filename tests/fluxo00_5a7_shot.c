@@ -725,7 +725,7 @@ static void capturarL5Perfis(void) {
   teclaEdit(SDLK_DOWN); /* Jose (nao admin -> pode remover) */
   teclaEdit(SDLK_RETURN); /* ACAO */
   for (int i = 0; i < 30; i++) passoPerfil(1.0f / 60.0f);
-  teclaEdit(SDLK_DOWN); teclaEdit(SDLK_DOWN); /* Remover */
+  teclaEdit(SDLK_DOWN); teclaEdit(SDLK_DOWN); teclaEdit(SDLK_DOWN); /* Remover */
   teclaEdit(SDLK_RETURN); /* CONFIRMA */
   for (int i = 0; i < 44; i++) passoPerfil(1.0f / 60.0f);
   quadroPerfil(1.0f / 60.0f);
@@ -914,8 +914,7 @@ int main(int argc, char **argv) {
 
   if (fMotion) fclose(fMotion);
   login_soltar();
-  fluxo00_shot_fechar(shot);
-  SDL_Quit();
+  fluxo00_shot_encerrar(shot);
   if (falhas) {
     fprintf(stderr, "fluxo00_5a7_shot: %d FALHA(s)\n", falhas);
     return 1;

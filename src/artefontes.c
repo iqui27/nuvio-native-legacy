@@ -236,7 +236,7 @@ int af_anilist_banner(const char *corpo, int ano, char *url, size_t n) {
   if (!m) return 0;
   if (!js_texto(m, NULL, "bannerImage", u, sizeof u) || strncmp(u, "http", 4)) return 0;
   if (ano > 0 && (sd = strstr(m, "\"startDate\"")) != NULL) {
-    int a = (int)js_num(sd, NULL, "year", 0.0);
+    int a = js_int(sd, NULL, "year", 0.0);
     if (a > 0 && abs(a - ano) > 1) return 0;
   }
   snprintf(url, n, "%s", u);

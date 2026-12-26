@@ -2,6 +2,7 @@
 // pixels de layout 1920x1080.
 #include "estatvivoui.h"
 #include "ajustes.h"
+#include "plrcurva.h"
 #include "audioinfo.h"
 #include "badges.h"
 #include "linguas.h"
@@ -29,6 +30,7 @@
 
 
 #include "anim.h"
+#include "focovivo.h"
 
 // Match the clock's top and screen inset. Fixed sizes keep live samples from
 // moving the panel; reserve an internal footer at every size.
@@ -51,7 +53,6 @@
 #define EVU_W_RET      15.0f
 #define EVU_K_ENTRA    11.0f
 #define EVU_K_SAI      14.0f
-#define EVU_K_CONT     18.0f
 #define EVU_K_NUM      9.0f
 
 typedef struct {
@@ -152,9 +153,10 @@ static EvEstado vis;    // o que se DESENHA: os numeros andam ate ela na mola
 static EvTela tela;
 // Animacao: retangulo do painel (x y w h) com a velocidade de cada, alfa geral,
 // alfa de cada tamanho e os numeros suavizados (-1 = ainda sem valor).
-static float ret[4], retV[4], alvoRet[4], entraA, contA[EV_TAM_N];
+static float palcoA = 1.0f;
+static float ret[4], retV[4], alvoRet[4], entraA, contA[EV_TAM_N + 1], dicaA;   // o ultimo e a edicao
 static float sm[5], dtq = 1.0f / 60.0f;
-static float larg[EV_TAM_N * 8], larguraI, escP = 1;
+static float larg[EV_TAM_N * 8], larguraI, escP = 1, escT[EV_TAM_N + 1];
 static int larguraBase;
 #ifdef ESTATVIVO_TESTE
 static int teste;
@@ -375,7 +377,7 @@ void estatvivo_atualizar(Uint32 agora) {
   EvEntrada in;
   const Stream *s;
   time_t t;
-  struct tm *lt;
+  struct tm ltm; struct tm *lt;
   unsigned long hu;
 #ifdef ESTATVIVO_TESTE
   if (teste) return;
@@ -404,7 +406,7 @@ void estatvivo_atualizar(Uint32 agora) {
   s = stream_item(stream_atual());
   in.taxaKbps = s ? ev_taxa_arquivo(s->tamanhoBytes, s->tamanhoMB, video_duracao()) : 0;
   t = time(NULL);
-  lt = localtime(&t);
+  lt = localtime_r(&t, &ltm);
   ev_amostra(&est, agora, &in, lt ? lt->tm_hour : 0, lt ? lt->tm_min : 0);
   if (aberto || fixado) montarTela(in.taxaKbps);
 }
@@ -1067,9 +1069,10 @@ static void desenhaEdicao(GfxRect p, float a) {
   for (int row = 0; row < 6; row++) {
     int id = ofertaTile(row), tem = row < nTiles[tamanho];
     GfxRect r = { x, p.y + 64 + row * 50, w, 46 };
-    if (row == focoEd) {
-      if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.17f * a);
-      else gfx_cor(r, 0.5f, 0.195f, 0.20f, 0.223f, a);
+    float f = foco_vivo(&focoEd, row, row == focoEd);
+    if (f > 0.002f) {
+      if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.17f * a * f);
+      else gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_323339), a * f);
     }
     gfx_icone((GfxRect){r.x + 14, r.y + 12, 22, 22}, tileIcone[id], 0.953f, 0.949f, 0.937f, a);
     TxtLinha label = txt_linha_corta(TXT_ILHA_SUB, i18n(tileNome[id]), EVU_TX, w - 110);
@@ -1077,7 +1080,7 @@ static void desenhaEdicao(GfxRect p, float a) {
     float cr = 0.953f, cg = 0.949f, cb = 0.937f;
     if (tem) ajustes_acento_marca(&cr, &cg, &cb);
     gfx_icone((GfxRect){r.x + w - 36, r.y + 12, 22, 22}, tem ? "aj_circle-check" : "aj_plus", cr, cg, cb, a);
-    if (ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, ptEdFoco, ptEdOk, row, 0);
+    if (editando && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, ptEdFoco, ptEdOk, row, 0);
   }
   const char *keys[] = { "Ok", "← →", "Voltar" };
   const char *labels[] = { "Pôr ou tirar", "Mover", "Pronto" };
@@ -1087,7 +1090,7 @@ static void desenhaEdicao(GfxRect p, float a) {
     TxtLinha label = txt_linha(TXT_ILHA_SUB, i18n(labels[i]), EVU_TX);
     txt_desenhar_alpha(key, x, yy, a);
     txt_desenhar_alpha(label, x + 86, yy, a);
-    if (ponteiro_ativo()) {
+    if (editando && ponteiro_ativo()) {
       if (i == 1) {
         ponteiro_alvo(x, yy, w / 2, 30, NULL, ptEdOk, focoEd, -1);
         ponteiro_alvo(x + w / 2, yy, w / 2, 30, NULL, ptEdOk, focoEd, 1);
@@ -1097,8 +1100,8 @@ static void desenhaEdicao(GfxRect p, float a) {
 }
 
 static void desenharVirtual(Uint32 agora) {
-  int i, quer = aberto || fixado, desenho = tamanho;
-  int inicial = entraA == 0;
+  int i, quer = aberto || fixado, desenho = tamanho, atual = editando ? EV_TAM_N : desenho;
+  int inicial = entraA == 0, red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
   float fase, o;
   GfxRect p;
 #ifndef ESTATVIVO_TESTE
@@ -1110,7 +1113,8 @@ static void desenharVirtual(Uint32 agora) {
   dtq = quadroEm ? anim_clamp((float)(Sint32)(agora - quadroEm) / 1000.0f, 0.0f, 0.05f) : 1.0f / 60.0f;
 #endif
   quadroEm = agora;
-  entraA = anim_mola(entraA, quer ? 1.0f : 0.0f, dtq, quer ? EVU_K_ENTRA : EVU_K_SAI);
+  entraA = red ? passoFadeReduzido(entraA, quer ? 1.0f : 0.0f, dtq)
+               : anim_mola(entraA, quer ? 1.0f : 0.0f, dtq, quer ? EVU_K_ENTRA : EVU_K_SAI);
   if (!quer && entraA < 0.01f) { entraA = 0; zerarAnim(); return; }
   o = entraA;
   if (!tela.titulo[0] && !tela.addon[0] && temSessao) montarTela(0);
@@ -1126,7 +1130,13 @@ static void desenharVirtual(Uint32 agora) {
     estatvivo_retangulo_atual(alvoRet);
     alvo = fminf(s, fminf(dw / (px * (alvoRet[2] + 2 * EVU_MARG)),
                          dh / (px * (alvoRet[3] + 2 * EVU_TOPO))));
-    escP = inicial ? alvo : anim_mola(escP, alvo, dtq, EVU_K_CONT);
+    // A escala vai direto: na mola ela mudava o corpo de TODOS os textos a cada
+    // quadro (46 texturas novas por quadro ao abrir). O painel converte o ponto
+    // em que esta, entao nada salta na tela.
+    if (!inicial && fabsf(alvo - escP) > 0.001f)
+      for (i = 0; i < 4; i++) { ret[i] *= escP / alvo; retV[i] *= escP / alvo; }
+    if (inicial || fabsf(alvo - escP) > 0.001f) escP = alvo;
+    escT[atual] = escP;
     gfx_escala_sair(escP);
   }
   estatvivo_retangulo_atual(alvoRet);
@@ -1137,10 +1147,38 @@ static void desenharVirtual(Uint32 agora) {
     plrilha_rect(&clock);
     ret[0] = clock.x * k; ret[1] = clock.y * k; ret[2] = clock.w * k; ret[3] = clock.h * k;
     for (i = 0; i < 4; i++) retV[i] = 0;
-    for (i = 0; i < EV_TAM_N; i++) contA[i] = i == desenho ? 1.0f : 0.0f;
+    for (i = 0; i <= EV_TAM_N; i++) contA[i] = red && i == atual ? 1.0f : 0.0f;
+    dicaA = 0.0f;
   }
-  for (i = 0; i < 4; i++) ret[i] = anim_mola2(&retV[i], ret[i], alvoRet[i], dtq, EVU_W_RET);
-  for (i = 0; i < EV_TAM_N; i++) contA[i] = anim_mola(contA[i], i == desenho ? 1.0f : 0.0f, dtq, EVU_K_CONT);
+  // Reduzido: trocar de tamanho ou de lado apaga o painel onde esta e acende no
+  // lugar novo; a caixa saltava com o miolo velho cortado dentro dela.
+  int segura = 0;
+  if (red && !inicial) {
+    float longe = 0;
+    for (i = 0; i < 4; i++) longe = fmaxf(longe, fabsf(alvoRet[i] - ret[i]));
+    if (longe > 24.0f && palcoA > 0.0f) {
+      palcoA = fmaxf(0.0f, palcoA - dtq * 1000.0f / (NV_MOTION_FADE_REDUCED_MS * 0.4f));
+      segura = palcoA > 0.0f;
+      if (!segura) { for (i = 0; i <= EV_TAM_N; i++) contA[i] = i == atual ? 1.0f : 0.0f; dicaA = aberto && !editando ? 1.0f : 0.0f;
+                     palcoA = dtq * 1000.0f / (NV_MOTION_FADE_REDUCED_MS * 0.6f); }   // ja acende neste quadro
+    } else palcoA = fminf(1.0f, palcoA + dtq * 1000.0f / (NV_MOTION_FADE_REDUCED_MS * 0.6f));
+  } else palcoA = 1.0f;
+  o *= palcoA;
+  if (!segura) for (i = 0; i < 4; i++) ret[i] = anim_mola2_reduzida(&retV[i], ret[i], alvoRet[i], dtq, EVU_W_RET, red);
+  // O miolo que sai apaga em 80 ms; o que chega, e o rodape, acendem quando
+  // a caixa ja os comporta: um nunca passa por cima do outro.
+  if (!segura) {
+    float fw = ret[2] / alvoRet[2], fh = ret[3] / alvoRet[3];
+    int cabe = fw > 0.6f && fh > 0.6f, chegou = fabsf(fw - 1.0f) < 0.12f && fabsf(fh - 1.0f) < 0.12f;
+    for (i = 0; i <= EV_TAM_N; i++) if (i != atual && contA[i] > 0.35f) cabe = 0;
+    for (i = 0; i <= EV_TAM_N; i++) {
+      int entra = i == atual && (cabe || contA[i] > 0.0f);
+      contA[i] = red ? passoFadeReduzido(contA[i], entra ? 1.0f : 0.0f, dtq)
+                     : anim_rampa(contA[i], entra ? 1.0f : 0.0f, dtq, entra ? 160.0f : 80.0f);
+    }
+    chegou = chegou && aberto && !editando;
+    dicaA = red ? passoFadeReduzido(dicaA, chegou ? 1.0f : 0.0f, dtq)
+                : anim_rampa(dicaA, chegou ? 1.0f : 0.0f, dtq, chegou ? 160.0f : 80.0f); }
   p = (GfxRect){ ret[0], ret[1], ret[2], ret[3] };
   // So o painel de pe ocupa o canto da ilha. Fechado (lado padrao e a
   // direita) a pilula do relogio e as folhas (Audio, Legendas, Fontes)
@@ -1163,16 +1201,23 @@ static void desenharVirtual(Uint32 agora) {
 #endif
   plrui_material(p, fminf(EVU_RAIO, p.h * 0.5f), 0, o);
   gfx_recorte(p.x, p.y, p.w, p.h);
-  if (editando) desenhaEdicao(p, o);
-  for (i = 0; !editando && i < EV_TAM_N; i++) {
+  for (i = 0; i <= EV_TAM_N; i++) {
     float a = o * contA[i];
-    if (a < 0.01f) continue;
-    larguraBase = i * 8; larguraI = 0;
-    if (i == EV_TAM_COMPLETO) conteudoCompleto(ancora(&p, EVU_W), p.y, fase, a);
-    else if (i == EV_TAM_COMPACTO) conteudoCompacto(ancora(&p, EVU_CW), p.y, a);
-    else conteudoMinimo(ancora(&p, EVU_MW), p.y, fase, a);
+    if (a < 0.01f && (i != atual || i == EV_TAM_N)) continue;   // o que vai entrar ja se mede
+    larguraBase = i < EV_TAM_N ? i * 8 : 0; larguraI = 0;
+    // Cada tamanho sai na escala em que estava.
+    float k = escT[i] > 0.0f ? escP / escT[i] : 1.0f;
+    GfxRect c = { p.x * k, p.y * k, p.w * k, p.h * k };
+    gfx_escala_sair(escP / k);
+    gfx_recorte(c.x, c.y, c.w, c.h);
+    if (i == EV_TAM_N) desenhaEdicao(c, a);
+    else if (i == EV_TAM_COMPLETO) conteudoCompleto(ancora(&c, EVU_W), c.y, fase, a);
+    else if (i == EV_TAM_COMPACTO) conteudoCompacto(ancora(&c, EVU_CW), c.y, a);
+    else conteudoMinimo(ancora(&c, EVU_MW), c.y, fase, a);
   }
-  if (aberto && !editando) dicas(p, o);
+  gfx_escala_sair(escP);
+  gfx_recorte(p.x, p.y, p.w, p.h);
+  if (dicaA > 0.0f) dicas(p, o * dicaA);
   gfx_sem_recorte();
 }
 

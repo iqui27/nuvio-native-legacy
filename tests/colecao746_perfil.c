@@ -9,6 +9,7 @@
 //
 //   bash tests/colecao746_perfil.sh
 #include "../src/colecoes.h"
+int perfis_ativo(void) { return 1; }
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

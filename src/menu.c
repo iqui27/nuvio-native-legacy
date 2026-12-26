@@ -13,7 +13,21 @@
 // Icones derivados dos SVGs originais do sidebar, com alpha e recortes reais.
 #include "horafmt.h"
 #include "menu.h"
+#include "fusao.h"
+#include "avatar_inicial.h"
 #include "layout.h"
+#include "relogiocap.h"
+#include "avatar_store.h"
+
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern GLuint avatar_store_textura(int indice) __attribute__((weak_import));
+#define MENU_TEM_AVATAR_STORE (avatar_store_textura != NULL)
+#elif defined(__GNUC__) || defined(__clang__)
+extern GLuint avatar_store_textura(int indice) __attribute__((weak));
+#define MENU_TEM_AVATAR_STORE (avatar_store_textura != NULL)
+#else
+#define MENU_TEM_AVATAR_STORE 1
+#endif
 #include "desktop_native.h"
 #include "busca.h"
 #ifdef NV_DESKTOP_UI
@@ -52,6 +66,7 @@ static void desktopRestaurar(void) {
 #include "text.h"
 #include "idioma.h"
 #include "anim.h"
+#include "focovivo.h"
 #include "layout.h"
 #include "segurar.h"
 #include "ajustes.h"
@@ -59,6 +74,8 @@ static void desktopRestaurar(void) {
 #include "ponteiro.h"
 #include "home.h"
 #include "colecoes.h"
+#include "sessao.h"
+#include "nv_tokens.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 #include <math.h>
@@ -151,7 +168,9 @@ static float menuEscala(void) {
 // TEMPO DO VEU, com relogio proprio (rampa reta, medida na folha de contexto
 // da referencia: fechar ~150 ms, abrir ~230 ms). A FORMA do painel nao usa
 // esta rampa: ela anda na mola da ilha do relogio (NV_MENU_MOLA_*).
-#define NV_MOLA_MENU_DESFOCO 60.0f
+// "Sua conta" troca de lugar com o corpo do menu numa fusao (menu_desenhar).
+#define NV_MOLA_CONTA_ABRE  14.0f
+#define NV_MOLA_CONTA_FECHA 17.0f
 #define NV_MENU_ABRIR_MS  230.0f
 #define NV_MENU_FECHAR_MS 150.0f
 // A MOLA DA ILHA (ilha.c, ILHA_MOLA_W / ILHA_MOLA_Z): subamortecida, passa um
@@ -159,6 +178,7 @@ static float menuEscala(void) {
 // Padrao ele e uma gaveta presa na borda e anda na mesma frequencia, criticamente
 // amortecido (sem repique contra a borda).
 #define NV_MENU_MOLA_W    10.0f
+#define NV_MENU_MOLA_SAI  16.0f   // fechar e mais curto que abrir, e sem repique
 #define NV_MENU_MOLA_Z     0.72f
 
 // "Inicio" sem acento era erro de portugues NA TELA. E "Busca", nao "Buscar":
@@ -236,6 +256,10 @@ static int   sobre   = 0, semRail = 0, escolheu = 0;
 // do painel (rail -> aberto), na mola da ilha; passa de 1 no repique.
 static float desliza = 0.0f;
 static float expande = 0.0f, expandeV = 0.0f;
+static int railFixa(void);
+// A tinta vira rapido no meio do caminho: na mesma reta da capsula clara, texto
+// e fundo ficavam do mesmo tom por dois quadros e o rotulo sumia no passo.
+static float tintaVira(float f) { return anim_clamp((f - 0.38f) / 0.24f, 0.0f, 1.0f); }
 static float animFoco[NV_MENU_FOCOS_TV];
 static int   pediuColecao = -1;   // col_folder da pasta escolhida na barra
 // SEGURAR OK EM "BUSCAR" abre o Spotlight (spotlight.h). E o caminho da LG,
@@ -245,6 +269,15 @@ static int   pediuColecao = -1;   // col_folder da pasta escolhida na barra
 // botao (menu_atualizar), como o menu do cartaz.
 static int    buscaOk, buscaLongo, pediuSpot;
 static Uint32 buscaDesde;
+// SUA CONTA (Fluxo 07 G-18, Q48C6): OK no rodape abre um painel pequeno por
+// cima da tela, ancorado no canto do perfil, com Trocar de perfil (foco
+// inicial), Perfil e Stats e Ajustes. Back volta ao rodape da barra.
+enum { CONTA_TROCAR, CONTA_PERFIL, CONTA_AJUSTES, CONTA_N };
+static int   conta = 0, contaLinha = 0, contaSoltarOk = 0;
+static float contaAbre = 0.0f;
+// Escolheu em Sua conta: a barra fecha escondida, em vez de reacender por baixo.
+static int   contaEscolheu;
+static float corpoA = 1.0f;
 static void icone(int d, float cx, float cy, float s, float r, float g, float b, float a);
 static void corAvatar(const char *hex, float *r, float *g, float *b);
 static int  tvAtivo(void);
@@ -255,6 +288,7 @@ static void tvToqueLimpar(void);
 static void tvAtualizar(float dt);
 static void tvDesenhar(void);
 static void iconeTraco(int d, float cx, float cy, float s, float r, float g, float b, float a);
+static void iconesProntos(Uint32 agora);
 static void topoAtualizar(float dt);
 static void topoDesenhar(void);
 static void topoMover(int dir);
@@ -407,21 +441,23 @@ static void desenhaMaterial(const MenuGeo *g, float a) {
 static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, float aTexto);
 
 // O PAINEL nas duas larguras. `e` vai de 0 (rail: so icones) a 1 (aberto, com
-// rotulos; passa um pouco no repique); `a` e a opacidade do painel todo;
+// rotulos; passa um pouco no repique); `a` e a opacidade do material e `ai` a do
+// conteudo;
 // `focos` diz se as molas de foco valem (a rail parada nao tem foco: a
 // primeira tecla abre o painel); `entrada` e o deslize da Padrao recolhida.
-static void desenhaBarra(float e, float a, int focos, float entrada) {
+static void desenhaBarra(float e, float a, float ai, int focos, float entrada) {
   float ar, ag, ab;
   float ec = limita01(e);
   MenuGeo g = geoEm(e, entrada);
   // O rotulo entra com a largura, nao antes dela: `e` ao quadrado segura a
   // palavra ate o painel ter espaco de verdade, senao ela nasce espremida
   // contra o icone.
-  float aRot = ec * ec * a;
+  float aRot = ec * ec * ai;
   float icx = g.x + anim_mistura(NV_MENU_ICONE_RAIL, NV_MENU_ICONE_ABRE, ec);
   int k = 0;
   ajustes_acento(&ar, &ag, &ab);
   desenhaMaterial(&g, a);
+  a = ai;   // daqui para baixo e o conteudo
 
   // Tudo daqui para baixo fica preso ao painel. Sem o recorte, o rotulo — que
   // e desenhado no x fixo do texto — vaza para o conteudo enquanto o painel
@@ -504,8 +540,9 @@ void menu_abrir(void) {
   pediuRelogio = 0;
   buscaOk = buscaLongo = 0;
   sobre = semRail = 0;   // abertura comum; menu_abrir_sobre liga depois
+  conta = 0;
 }
-void menu_fechar(void) { menuEntradaEm = SDL_GetTicks(); aberto = 0; linha = destino; }
+void menu_fechar(void) { menuEntradaEm = SDL_GetTicks(); aberto = 0; conta = 0; linha = destino; }
 void menu_abrir_sobre(int semRailFixa) {
   if (aberto) return;
   menu_abrir();
@@ -532,9 +569,9 @@ const char *menu_rotulo(int d) {
   return (d >= 0 && d < MENU_N) ? ROTULOS[d] : "";
 }
 
-// Confirma o destaque e recolhe. DIREITA tambem passa por aqui: no aparelho a
-// barra nao "cancela" ao sair pela direita — o item destacado e o que o usuario
-// esta olhando, e desfazer a escolha no caminho de volta seria surpresa.
+// Confirma o destaque e recolhe. Na TV, DIREITA nao passa por aqui (#750):
+// e o caminho de volta ao conteudo, inclusive quando o controle magico deixou
+// outra linha em destaque por acidente.
 static int tvPastaDoFoco(int foco);
 static int tvPastasTotal(const int **v);
 static int desktopStreaming;
@@ -551,7 +588,14 @@ static void escolher(void) {
     return;
   }
   if (linha == MENU_RODAPE) {
-    // O rodape nao troca de destino: ele pede a tela de escolha de perfil.
+    // Sua conta (G-18) pertence à barra lateral da TV.
+    if (!topo() && layout_tv_ativo()) {
+      escolheu = 0;
+      conta = 1;
+      contaLinha = CONTA_TROCAR;
+      contaSoltarOk = 0;
+      return;
+    }
     pediuTrocar = 1;
     aberto = 0;
     linha = destino;
@@ -583,8 +627,42 @@ int menu_pediu_relogio(void) { int p = pediuRelogio; pediuRelogio = 0; return p;
 int menu_pediu_colecao(void) { int c = pediuColecao; pediuColecao = -1; return c; }
 int menu_pediu_spotlight(void) { int p = pediuSpot; pediuSpot = 0; return p; }
 
+static int contaMostra(int i) { return i != CONTA_PERFIL || mostra(MENU_PERFIL); }
+static void contaAtivar(void) {
+  conta = 0;
+  contaEscolheu = 1;
+  if (contaLinha == CONTA_TROCAR) {
+    escolheu = 1;
+    pediuTrocar = 1;
+    aberto = 0;
+    linha = destino;
+    return;
+  }
+  linha = contaLinha == CONTA_PERFIL ? MENU_PERFIL : MENU_AJUSTES;
+  escolher();
+}
+static void contaEvento(SDL_Keycode k) {
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+      k == SDLK_DELETE || k == SDLK_LEFT) {
+    conta = 0;
+    linha = MENU_RODAPE;
+    return;
+  }
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (!contaSoltarOk) contaAtivar();
+    return;
+  }
+  if (k == SDLK_DOWN || k == SDLK_UP) {
+    int j = contaLinha + (k == SDLK_DOWN ? 1 : -1);
+    while (j >= 0 && j < CONTA_N && !contaMostra(j)) j += k == SDLK_DOWN ? 1 : -1;
+    if (j >= 0 && j < CONTA_N) contaLinha = j;
+  }
+}
+
 void menu_evento(const SDL_Event *e) {
   if (!aberto) return;
+  if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER))
+    contaSoltarOk = 0;
   if (e->type == SDL_KEYUP && buscaOk &&
       (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER)) {
     int longo = buscaLongo;
@@ -600,6 +678,7 @@ void menu_evento(const SDL_Event *e) {
 #endif
   SDL_Keycode k = e->key.keysym.sym;
   menuEntradaEm = SDL_GetTicks();
+  if (conta) { contaEvento(k); return; }
   // OK em Buscar so arma; a repeticao do firmware (OK segurado manda KEYDOWNs
   // separados) nao rearma.
   if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && linha == MENU_BUSCAR) {
@@ -622,10 +701,17 @@ void menu_evento(const SDL_Event *e) {
     return;
   }
 
-  // Por cima da pagina do titulo, DIREITA e o caminho de volta para ela (dono,
-  // 03/10): escolher ali fecharia a pagina so por sair da barra.
-  if (k == SDLK_RIGHT && sobre) { menu_fechar(); return; }
-  if (k == SDLK_RIGHT || k == SDLK_RETURN || k == SDLK_KP_ENTER) { escolher(); return; }
+  // DIREITA devolve o foco ao conteudo sem escolher (#750). Por cima da
+  // pagina do titulo ja era assim; agora vale na barra comum da TV tambem.
+  // Apenas OK confirma a linha destacada. No desktop a seta mantem o atalho
+  // antigo de confirmar na barra comum, porque a navegacao principal ali e
+  // pointer-first.
+  if (k == SDLK_RIGHT && (sobre || !layout_desktop_ativo())) { menu_fechar(); return; }
+  if (k == SDLK_RIGHT || k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    escolher();
+    if (conta && k != SDLK_RIGHT) contaSoltarOk = 1;
+    return;
+  }
   if (tvAtivo() || layout_desktop_ativo()) {
     // Ordem da barra da Apple TV: cabecalho (perfil), Buscar, Inicio, ...
     int lista[NV_MENU_FOCOS_TV], n = tvOrdem(lista), p = 0, i;
@@ -650,6 +736,10 @@ void menu_evento(const SDL_Event *e) {
 }
 
 void menu_atualizar(float dt, Uint32 agora) {
+  if (!aberto) conta = 0;
+  contaAbre = fusao_mola(contaAbre, conta ? 1.0f : 0.0f, dt, conta ? NV_MOLA_CONTA_ABRE : NV_MOLA_CONTA_FECHA);
+  if (contaEscolheu && (aberto || (contaAbre < 0.01f && expande < 0.01f))) contaEscolheu = 0;
+  corpoA = contaEscolheu ? 0.0f : fusao_rampa(corpoA, 1.0f, dt, 160.0f);
   if (buscaOk && !buscaLongo && aberto && segurar_venceu(agora, buscaDesde ? buscaDesde : 1, "menu busca")) {
     buscaLongo = 1;
     pediuSpot = 1;   // o Spotlight abre por cima de tudo: nao fecha a camada
@@ -678,12 +768,18 @@ void menu_atualizar(float dt, Uint32 agora) {
   }
   float alvo = aberto ? 1.0f : 0.0f;
   float ms   = aberto ? NV_MENU_ABRIR_MS : NV_MENU_FECHAR_MS;
-  desliza = anim_rampa(desliza, alvo, dt, ms);
-  // A MOLA DA ILHA (ilha.c, molaIlhaWZ): quatro subpassos, dt no maximo 50 ms.
-  // Com Animacoes reduzidas vai direto ao alvo.
-  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { expande = alvo; expandeV = 0.0f; }
-  else {
-    float z = padrao() ? 1.0f : NV_MENU_MOLA_Z, w = NV_MENU_MOLA_W, h;
+  // Com Animacoes reduzidas a forma ja nasce pronta e a barra funde em 120 ms no
+  // mesmo lugar (anim_rampa salta na politica reduzida); fechando, ela guarda a
+  // largura ate apagar.
+  if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
+    float passo = dt * 1000.0f / NV_MOTION_FADE_REDUCED_MS;
+    desliza = aberto ? fminf(1.0f, desliza + passo) : fmaxf(0.0f, desliza - passo);
+    expande = aberto || (desliza > 0.0f && !railFixa()) ? 1.0f : 0.0f; expandeV = 0.0f;
+  } else {
+    // A MOLA DA ILHA (ilha.c, molaIlhaWZ): quatro subpassos, dt no maximo 50 ms.
+    desliza = anim_rampa(desliza, alvo, dt, ms);
+    float z = padrao() || !aberto ? 1.0f : NV_MENU_MOLA_Z, h;
+    float w = aberto ? NV_MENU_MOLA_W : NV_MENU_MOLA_SAI;
     int k;
     if (dt > 0.05f) dt = 0.05f;
     h = dt * 0.25f;
@@ -696,15 +792,13 @@ void menu_atualizar(float dt, Uint32 agora) {
     // seria um defeito, nao um repique).
     if (!aberto && expande < 0.0f) { expande = 0.0f; if (expandeV < 0.0f) expandeV = 0.0f; }
   }
+  // Reduzidas: a mola salta, e a linha acesa sumia antes do painel que apaga.
+  if (!aberto && !railFixa() && (anim_politica_reduzida || ajustes_animacoes_reduzidas())) return;
   for (int i = 0; i < NV_MENU_FOCOS; i++) {
     float a = (aberto && i == linha) ? 1.0f : 0.0f;
-    // O ITEM QUE SAI APAGA EM ~50 ms, e nao nos 120 ms do NV_MOLA_DESFOCO.
-    // A pilula aqui e SOLIDA na cor de realce, com luz em volta: descendo o
-    // menu com o controle, os 120 ms deixavam duas ou tres pilulas acesas
-    // atras do foco — o "rastro" que o dono viu (25/09, C9), com o FPS em 60.
-    // Mesmo valor do painel de Salvos (SP_MOLA_DESFOCO).
-    animFoco[i] = anim_mola(animFoco[i], a, dt,
-                            a > animFoco[i] ? NV_MOLA_FOCO : NV_MOLA_MENU_DESFOCO);
+    // Quem sai apaga na MESMA mola de quem entra (MOVIMENTO.md, regra 1): com
+    // 60 rad/s ele perdia 63% num quadro e o passo lia como salto.
+    animFoco[i] = anim_mola(animFoco[i], a, dt, NV_MOLA_FOCO);
   }
 }
 
@@ -749,10 +843,7 @@ static void corAvatar(const char *hex, float *r, float *g, float *b) {
 // A INICIAL do nome, respeitando UTF-8: um nome comecado por acento tem dois
 // bytes, e cortar no primeiro desenha lixo.
 static void inicialDe(const char *nome, char *dst, size_t tam) {
-  if (tam < 3) { if (tam) dst[0] = 0; return; }
-  dst[0] = (nome && nome[0]) ? nome[0] : '?';
-  dst[1] = 0;
-  if (nome && (unsigned char)nome[0] >= 0xC0 && nome[1]) { dst[1] = nome[1]; dst[2] = 0; }
+  avatar_inicial_utf8(nome, dst, tam);
 }
 
 // Rodape: quem esta usando, e a porta para trocar. Desenha nas DUAS larguras —
@@ -769,7 +860,7 @@ static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, fl
   float cx = g->x + anim_mistura(NV_MENU_ICONE_RAIL, NV_MENU_PAD + MK(20.0f) + NV_MENU_AVATAR * 0.5f, ec);
   float tx = g->x + NV_MENU_PAD + MK(20.0f) + NV_MENU_AVATAR + MK(18.0f);
   float txMax = NV_MENU_W_ABERTO - (NV_MENU_PAD + MK(20.0f) + NV_MENU_AVATAR + MK(18.0f)) - NV_MENU_PAD - MK(20.0f);
-  char ini[4];
+  char ini[5];
   GfxRect av;
 
   if (alpha <= 0.01f) return;
@@ -786,8 +877,13 @@ static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, fl
   // A foto e pedida pela largura com que desenha (tex_obter_larg): o teto
   // unico de 640 decodificava ate 1,6 MB de avatar para um circulo de 44.
   // Ver tests/artemenor.c.
-  { GLuint tex = (p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0;
-    if (tex) {
+  { GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
+    GLuint tex = avLocal ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
+    if (avLocal) {
+      gfx_tex_aspect_atual = 0.0f;
+      gfx_rect(av, avLocal, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
+               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha);
+    } else if (tex) {
       // Aspecto real da foto (#388): com 1.0 uma foto retangular era esticada
       // no quadrado; GFX_AVATAR recorta em cover sem cair em contain.
       gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
@@ -812,14 +908,12 @@ static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, fl
     // 22/500 do mockup) em --fg cheio; a acao em cinza a 45 %. O mockup pede
     // 16 px para a acao; TXT_CAPTION2 (21) a 90 % da 19 na tela, o mais perto
     // dele que o piso de leitura do app a 3 m ainda aceita para uma frase.
-    int emFoco = foco > 0.5f;
-    int c = emFoco ? 255 : 243;
-    TxtLinha nome = txt_linha_corta_bruta(TXT_BODY, p ? p->nome : i18n("Sua conta"), c, c - (emFoco ? 0 : 1),
-                                          c - (emFoco ? 0 : 4), 255, txMax);
+    TxtLinha nome = txt_linha_corta_bruta(TXT_BODY, p ? p->nome : i18n("Sua conta"), 255, 255, 255, 255, txMax);
     TxtLinha acao = txt_linha_corta(TXT_CAPTION2, "Trocar de perfil", 243, 242, 239, 255, txMax);
     float alto = nome.h + MK(2.0f) + acao.h, y0 = cy - alto * 0.5f;
-    txt_desenhar_alpha(nome, tx, y0, aTexto);
-    txt_desenhar_alpha(acao, tx, y0 + nome.h + MK(2.0f), aTexto * (emFoco ? .62f : .45f));
+    txt_desenhar_tom(nome, tx, y0, anim_mistura(NV_MENU_FG_R, 1.0f, foco), anim_mistura(NV_MENU_FG_G, 1.0f, foco),
+                     anim_mistura(NV_MENU_FG_B, 1.0f, foco), aTexto);
+    txt_desenhar_alpha(acao, tx, y0 + nome.h + MK(2.0f), aTexto * anim_mistura(.45f, .62f, foco));
   }
 }
 
@@ -846,20 +940,150 @@ float menu_barra_borda(void) {
 static void menu_desenharCorpo_(Uint32 agora);
 // Camada ampliada no fator fixo do menu (NV_MENU_ESCALA): o corpo desenha na
 // tela virtual dele.
+static void contaTok(uint32_t c, float *r, float *g, float *b, float *a) {
+  *r = (float)((c >> 24) & 255u) / 255.0f;
+  *g = (float)((c >> 16) & 255u) / 255.0f;
+  *b = (float)((c >> 8) & 255u) / 255.0f;
+  *a = (float)(c & 255u) / 255.0f;
+}
+static void contaClique(int i, int b) {
+  (void)b;
+  if (!conta || i < 0 || i >= CONTA_N || !contaMostra(i)) return;
+  contaLinha = i;
+  contaSoltarOk = 0;
+  contaAtivar();
+}
+static void contaFora(int i, int b) {
+  (void)i; (void)b;
+  if (!conta) return;
+  conta = 0;
+  linha = MENU_RODAPE;
+}
+static void contaFocoLinha(GfxRect r, float a) {
+  float raio = (float)NV_R_CARD / r.h;
+  if (gfx_foco_placa(r, raio, 1.0f, a)) return;
+  if (ajustes_vidro()) { gfx_cor(r, raio, 1, 1, 1, .14f * a); return; }
+  gfx_cor(r, raio, NV_COR_FOCO_RGB, a);
+}
+// SUA CONTA (G-18): medidas da prancha Q48C6 em px da tela do conteudo.
+// Painel 400x354 em (48, 120), cabecalho com avatar 56, tres linhas de 72 com
+// passo 78. O veu de fundo cobre a tela inteira: o foco da tela de tras some
+// sob ele enquanto o painel tem o input.
+static void contaDesenhar(float a) {
+  const ContaPerfil *p = perfis_item_ativo();
+  const char *rot[CONTA_N] = { i18n("Trocar de perfil"), i18n("Perfil e Stats"), i18n("Ajustes") };
+  static const char *const ICO[CONTA_N] = { "aj_users", "aj_chart-column", "aj_settings" };
+  float tw = NV_LAYOUT_REAL_W / gfx_escala(), th = NV_LAYOUT_REAL_H / gfx_escala();
+  float vr, vg, vb, va, y = 120.0f + 8.0f * (1.0f - a);
+  int vidro = ajustes_vidro(), k = 0;
+  float pa = anim_clamp(a * 1.8f, 0.0f, 1.0f);   // a placa cobre a da barra antes de ela sair
+  GfxRect painel = { 48.0f, y, 400.0f, 354.0f };
+  GfxRect av = { 76.0f, y + 28.0f, 56.0f, 56.0f };
+  float raio = (float)NV_R_PANEL_LG / painel.h;
+
+  contaTok(vidro ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO, &vr, &vg, &vb, &va);
+  gfx_cor((GfxRect){ 0, 0, tw, th }, 0.0f, vr, vg, vb, va * a);
+  gfx_luz_canto((GfxRect){ 0, 0, tw, th }, 0.0f, -600.0f, th * 0.5f, tw, 0, 0, 0, NV_MENU_VEU * a);
+  if (conta) {
+    ponteiro_alvo(0, 0, tw, th, NULL, contaFora, 0, 0);
+    ponteiro_alvo(painel.x, painel.y, painel.w, painel.h, NULL, NULL, 0, 0);
+  }
+
+  { float b = 40.0f, dy = 14.0f;
+    GfxRect s = { painel.x - b, painel.y + dy - b, painel.w + 2.0f * b, painel.h + 2.0f * b };
+    gfx_sombra_sob(s, 1.0f, b * 1.41f * gfx_escala(), ((float)NV_R_PANEL_LG + b) / s.h,
+                   0, 0, 0, (vidro ? 0.36f : 0.45f) * pa, painel, (float)NV_R_PANEL_LG, vidro ? 0.0f : pa); }
+  if (vidro) {
+    gfx_vidro_camada = 1;
+    gfx_vidro_material(painel, raio, .86f, pa);
+    gfx_vidro_camada = 0;
+  } else {
+    float sr, sg, sb, sa;
+    contaTok(NV_C_SOLID_INFO, &sr, &sg, &sb, &sa);
+    gfx_cor(painel, raio, sr, sg, sb, sa * pa);
+  }
+  a = anim_suave(anim_clamp((a - 0.35f) / 0.65f, 0.0f, 1.0f));   // o conteudo, depois da placa
+
+  { GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
+    GLuint tex = avLocal ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
+    if (avLocal) {
+      gfx_tex_aspect_atual = 0.0f;
+      gfx_rect(av, avLocal, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
+               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+    } else if (tex) {
+      gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
+      gfx_rect(av, tex, GFX_AVATAR, 0, 0, 0, 0.5f, 0, 0, 0, a);
+      gfx_tex_aspect_atual = 0.0f;
+    } else if (!p || !p->nome[0]) {
+      gfx_cor(av, 0.5f, 1, 1, 1, a * 0.10f);
+      gfx_icone((GfxRect){ av.x + av.w * 0.25f, av.y + av.h * 0.25f, av.w * 0.5f, av.h * 0.5f },
+                "mt_perfil", 0.85f, 0.85f, 0.87f, a);
+    } else {
+      float cr, cg, cb;
+      char ini[5];
+      corAvatar(p->corHex, &cr, &cg, &cb);
+      gfx_cor(av, 0.5f, cr, cg, cb, a);
+      inicialDe(p->nome, ini, sizeof ini);
+      { TxtLinha l = txt_linha(TXT_BODY, ini, 255, 255, 255, 255);
+        txt_desenhar_alpha(l, av.x + (av.w - l.w) * 0.5f, av.y + (av.h - l.h) * 0.5f, a); }
+    } }
+  { TxtLinha nome = txt_linha_corta_bruta(TXT_BODY, p && p->nome[0] ? p->nome : i18n("Sua conta"),
+                                          243, 242, 239, 255, 280.0f);
+    TxtLinha sub = txt_linha_corta_bruta(TXT_CAPTION2, sessao_logada() ? i18n("Conta Nuvio") : i18n("Sua conta"),
+                                         243, 242, 239, 255, 280.0f);
+    float alto = nome.h + 2.0f + sub.h, y0 = av.y + (av.h - alto) * 0.5f;
+    txt_desenhar_alpha(nome, 146.0f, y0, a);
+    txt_desenhar_alpha(sub, 146.0f, y0 + nome.h + 2.0f, a * 0.62f); }
+
+  for (int i = 0; i < CONTA_N; i++) {
+    GfxRect r;
+    float cy;
+    if (!contaMostra(i)) continue;
+    r = (GfxRect){ 68.0f, y + 106.0f + (float)k++ * 78.0f, 360.0f, 72.0f };
+    cy = r.y + r.h * 0.5f;
+    { static char dono;
+      float f = foco_vivo(&dono, i, i == contaLinha);
+      if (f > 0.01f) contaFocoLinha(r, a * f); }
+    gfx_icone((GfxRect){ 93.0f, cy - 12.0f, 24.0f, 24.0f }, ICO[i],
+              NV_MENU_FG_R, NV_MENU_FG_G, NV_MENU_FG_B, a);
+    { TxtLinha l = txt_linha_corta_bruta(TXT_BODY, rot[i], 255, 255, 255, 255, r.w - 86.0f);
+      txt_desenhar_tom(l, 134.0f, cy - l.h * 0.5f, NV_MENU_FG_R, NV_MENU_FG_G, NV_MENU_FG_B, a); }
+    if (conta) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, contaClique, i, 0);
+  }
+}
+
+#ifdef NV_SHOT_HOOKS
+const char *menu_teste_foco_chave(void) {
+  static const char *const CH[CONTA_N] = { "menu:switch-profile", "menu:profile", "menu:settings" };
+  if (aberto && conta) return CH[contaLinha];
+  if (aberto && linha == MENU_RODAPE) return "menu:account";
+  return aberto ? "menu:row" : "";
+}
+#endif
+
 void menu_desenhar(Uint32 agora) {
   /* Settings owns the Pencil rail; the expanded menu keeps its normal shell. */
   if(!layout_desktop_ativo() && destino==MENU_AJUSTES && !aberto && desliza<.002f && expande<=.004f)return;
   float ant = gfx_escala();
-  gfx_escala_sair(NV_MENU_ESCALA);   // fator FIXO, nao o do Tamanho da interface
-  menu_desenharCorpo_(agora);
-  gfx_escala_sair(ant);
+  // O corpo do menu e "Sua conta" se fundem: nenhum dos dois some num quadro.
+  // As linhas ocupam o mesmo lugar: as da barra saem antes de as da conta acenderem.
+  float corpo = corpoA * (1.0f - anim_suave(anim_clamp(contaAbre / 0.6f, 0.0f, 1.0f)));
+  if (corpo > 0.002f) {
+    const float og = gfx_opacidade_grupo;
+    gfx_opacidade_grupo = og * corpo;
+    gfx_escala_sair(NV_MENU_ESCALA);   // fator FIXO, nao o do Tamanho da interface
+    menu_desenharCorpo_(agora);
+    gfx_escala_sair(ant);
+    gfx_opacidade_grupo = og;
+  }
+  if (contaAbre > 0.01f) contaDesenhar(contaAbre > 1.0f ? 1.0f : contaAbre);
 }
 static void menu_desenharCorpo_(Uint32 agora) {
 #ifdef NV_TOUCH_UI
   if (layout_modo_mobile() && !aberto && !ponteiro_borda_registrada()) return;
 #endif
-  (void)agora;
   if (layout_desktop_ativo()) { desktopDesenhar(); return; }
+  iconesProntos(agora);
   if (tvAtivo()) { tvDesenhar(); return; }
   if (topo()) { topoDesenhar(); return; }
   // Rail fixa sempre presente, como no shell legacy: a pilula estreita, so
@@ -869,7 +1093,7 @@ static void menu_desenharCorpo_(Uint32 agora) {
   if (!aberto && desliza < 0.002f && expande <= 0.004f) {
     if (fixa) {
       MenuGeo g = geoEm(0.0f, 1.0f);
-      desenhaBarra(0.0f, 1.0f, 0, 1.0f);
+      desenhaBarra(0.0f, 1.0f, 1.0f, 0, 1.0f);
       alvosDasLinhas(&g, g.x, g.w);
     } else {
       // Recolhida, a rail nao existe na tela; uma faixa na borda faz o papel
@@ -892,15 +1116,27 @@ static void menu_desenharCorpo_(Uint32 agora) {
   // Com a rail fixa o painel ja esta na tela e so cresce; recolhida, na
   // Moderna ele nasce (e some) pela opacidade no mesmo lugar, na Padrao
   // desliza de fora da tela pela esquerda.
-  { float a = fixa ? 1.0f : (padrao() ? 1.0f : entrada);
-    float ent = (fixa || !padrao()) ? 1.0f : entrada;
+  { int entraDeFora = !fixa && padrao() && !anim_politica_reduzida && !ajustes_animacoes_reduzidas();
+    float a = fixa || entraDeFora ? 1.0f : entrada;
+    float ent = entraDeFora ? entrada : 1.0f, ai = a;
     MenuGeo g = geoEm(e, ent);
+    // Nascendo no lugar, o painel cobre a Home em ~90 ms e so entao os rotulos
+    // acendem: na mesma rampa, eles se escreviam sobre a sinopse e os titulos.
+    if (!fixa && !entraDeFora) {
+      if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) {
+        a = limita01(desliza * 1.5f);          // a mesma ordem dentro dos 120 ms
+        ai = limita01((desliza - 0.4f) / 0.6f);
+      } else {
+        a = anim_suave(limita01(desliza * 2.4f));
+        ai = anim_suave(limita01((desliza - 0.3f) / 0.6f));
+      }
+    }
     if (aberto) {
       ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroFora, 0, 0);
       ponteiro_alvo(g.x, g.y, g.w, g.h, NULL, NULL, 0, 0);
       alvosDasLinhas(&g, g.x, g.w);
     }
-    desenhaBarra(e, a, 1, ent); }
+    desenhaBarra(e, a, ai, 1, ent); }
 }
 
 // ===========================================================================
@@ -1188,8 +1424,7 @@ static void tvAtualizar(float dt) {
     } }
   for (i = 0; i < NV_MENU_FOCOS_TV; i++) {
     float a = (aberto && i == linha) ? 1.0f : 0.0f;
-    animFoco[i] = anim_mola(animFoco[i], a, dt,
-                            a > animFoco[i] ? NV_MOLA_FOCO : NV_MOLA_MENU_DESFOCO);
+    animFoco[i] = anim_mola(animFoco[i], a, dt, NV_MOLA_FOCO);
   }
 }
 
@@ -1241,12 +1476,21 @@ static void tvChip(float cx, float cy, float foco, float alfa) {
   gfx_cor((GfxRect){ cx - TV_CHIP * 0.5f, cy - TV_CHIP * 0.5f, TV_CHIP, TV_CHIP },
           0.5f, c, c, c, a * alfa);
 }
+// Os icones sobem um por quadro: pedidos so na abertura, pingavam na lista ja
+// aberta. Fechado, um por vez fora da tela os mantem prontos.
+static void iconesProntos(Uint32 agora) {
+  static Uint32 em; static int k;
+  if (aberto || agora - em < 120u) return;
+  em = agora; k = (k + 1) % MENU_N;
+  if (tvAtivo()) icone(k, -100.0f, -100.0f, TV_ICONE, 1, 1, 1, 1);
+  else iconeTraco(k, -100.0f, -100.0f, NV_MENU_ICONE, 1, 1, 1, 1);
+}
 
 // Icone de linha, sem bolha atras: branco a 85% em repouso, a tinta escura
 // sobre a pilula branca do foco.
 static void tvIcone(int d, float cx, float cy, float foco, float alfa) {
-  float lum = foco > 0.5f ? 0.08f : 1.0f;
-  icone(d, cx, cy, TV_ICONE, lum, lum, lum, alfa * (foco > 0.5f ? 1.0f : 0.85f));
+  float f = limita01(foco), lum = anim_mistura(1.0f, 0.08f, f);
+  icone(d, cx, cy, TV_ICONE, lum, lum, lum, alfa * anim_mistura(0.85f, 1.0f, f));
 }
 
 // Circulo da PASTA de Streaming: a capa dela recortada em circulo (cover).
@@ -1274,11 +1518,16 @@ static void tvCirculoPasta(const ColFolder *pf, float cx, float cy, float alfa) 
   }
 }
 
-static void tvAvatar(GfxRect av, float alfa) {
+static void tvAvatarEstilo(GfxRect av, float alfa, int perfil) {
   const ContaPerfil *p = perfis_item_ativo();
+  GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
   // Como o avatar do menu: pela largura com que desenha (tex_obter_larg).
-  GLuint tex = (p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0;
-  if (tex) {
+  GLuint tex = avLocal ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);
+  if (avLocal) {
+    gfx_tex_aspect_atual = 0.0f;
+    gfx_rect(av, avLocal, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
+             GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alfa);
+  } else if (tex) {
     gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
     gfx_rect(av, tex, GFX_AVATAR, 0, 0, 0, 0.5f, 0, 0, 0, alfa);
     gfx_tex_aspect_atual = 0.0f;
@@ -1286,15 +1535,54 @@ static void tvAvatar(GfxRect av, float alfa) {
     float cr, cg, cb;
     char ini[16];
     corAvatar(p ? p->corHex : NULL, &cr, &cg, &cb);
-    gfx_cor(av, 0.5f, cr, cg, cb, alfa);
-    tvIniciais(p ? p->nome : NULL, ini, sizeof ini);
-    { TxtLinha l = txt_linha(TXT_CAPTION2, ini, 255, 255, 255, 255);
+    if (perfil) {
+      // A cápsula e a pergunta do Diário compartilham o disco do Perfil.
+      // Fotos locais ou remotas continuam nos mesmos caminhos acima.
+      unsigned cor = (unsigned)(255 * cr) << 24 | (unsigned)(255 * cg) << 16 | (unsigned)(255 * cb) << 8;
+      const float pos[] = {0, 1};
+      const unsigned cores[] = {cor | (unsigned)(242 * alfa), cor | (unsigned)(140 * alfa)};
+      gfx_degrade(av, av.h * .5f, 0, 2, pos, cores);
+      gfx_anel(av, .5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGBA(NV_C_STROKE_SOFT) * alfa);
+      inicialDe(p ? p->nome : NULL, ini, sizeof ini);
+    } else {
+      gfx_cor(av, 0.5f, cr, cg, cb, alfa);
+      tvIniciais(p ? p->nome : NULL, ini, sizeof ini);
+    }
+    { TxtLinha l = txt_linha(perfil ? TXT_VOD_14B : TXT_PAPEL_CAPTION_STRONG, ini, 255, 255, 255, 255);
       txt_desenhar_alpha(l, av.x + (av.w - l.w) * 0.5f, av.y + (av.h - l.h) * 0.5f, alfa); }
   }
 }
 
+static void tvAvatar(GfxRect av, float alfa) {
+  tvAvatarEstilo(av, alfa, 0);
+}
+
+void menu_avatar_perfil(float x, float y, float size, float alpha) {
+  tvAvatarEstilo((GfxRect){x, y, size, size}, alpha, 1);
+}
+
 void menu_avatar(float x, float y, float size, float alpha) {
   tvAvatar((GfxRect){x, y, size, size}, alpha);
+}
+
+// Avatar da capsula do relogio do Guia (lib Wgw4Y, «disco tingido»): a cor do
+// perfil sob $glass-island a 58%, a luz de 1 px no alto e a inicial em
+// $glass-fg, Caption. Com foto, a foto como no menu.
+void menu_avatar_d21(float x, float y, float size, float alpha) {
+  GfxRect av = {x, y, size, size};
+  const ContaPerfil *p = perfis_item_ativo();
+  if (p && p->avatarUrl[0] && tex_obter_larg(p->avatarUrl, av.w)) { tvAvatar(av, alpha); return; }
+  { float cr, cg, cb;
+    corAvatar(p ? p->corHex : NULL, &cr, &cg, &cb);
+    gfx_cor(av, 0.5f, cr, cg, cb, alpha); }
+  gfx_cor(av, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * alpha);
+  { GfxRecorteAnt ant = gfx_recorte_dentro(av.x, av.y, av.w, 1.5f);   /* sombra interna branca a 18%, y +1 */
+    gfx_anel(av, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), 2.25f * GFX_TOK_A(NV_C_GLASS_DIVIDER) * alpha);
+    gfx_recorte_voltar(ant); }
+  { char ini[16];
+    tvIniciais(p ? p->nome : NULL, ini, sizeof ini);
+    TxtLinha l = txt_linha(txt_papel_vod(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), ini, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    txt_desenhar_alpha(l, av.x + (av.w - l.w) * 0.5f, av.y + (av.h - l.h) * 0.5f, alpha * GFX_TOK_A(NV_C_GLASS_FG)); }
 }
 
 // Desktop keeps the same destinations and confirmation path as the TV menu.
@@ -1434,10 +1722,16 @@ static void desktopDesenhar(void) {
 // vez e pelo shader mais barato (GFX_COR). MEDIDO na C9 (01/10): com uma
 // sombra radial (GFX_LUZ, 1000x1080) + aro no painel a barra aberta ficava em
 // 47-49 fps contra 60 fechada.
-static void tvSombra(float a) {
+// `R` = o painel. Solido (Vidro desligado, a 98%), o veu embaixo dele nao se ve:
+// so as faixas em volta sao pintadas.
+static void tvSombra(float a, GfxRect R, float raioPx) {
   if (a <= 0.01f) return;
-  float edge = TV_PAINEL_X + TV_PAINEL_W + 12.0f;
-  gfx_cor((GfxRect){ 0, 0, edge, NV_TELA_H }, 0.0f, 0, 0, 0, 0.22f * a);
+  float edge = TV_PAINEL_X + TV_PAINEL_W + 12.0f, m = raioPx * 0.3f + 2.0f;
+  float x0 = ceilf(R.x + m), y0 = ceilf(R.y + m), x1 = floorf(R.x + R.w - m), y1 = floorf(R.y + R.h - m);
+  if (!ajustes_vidro() && a * gfx_opacidade_grupo >= 0.999f && x1 > x0 && y1 > y0 && x0 >= 0.0f && y0 >= 0.0f && x1 <= edge && y1 <= NV_TELA_H) {
+    const GfxRect miolo = { x0, y0, x1 - x0, y1 - y0 };
+    gfx_rect_furos((GfxRect){ 0, 0, edge, NV_TELA_H }, 0, GFX_COR, 0, 0, 0, 0.0f, 0, 0, 0, 0.22f * a, &miolo, 1);
+  } else gfx_cor((GfxRect){ 0, 0, edge, NV_TELA_H }, 0.0f, 0, 0, 0, 0.22f * a);
   gfx_rect((GfxRect){ edge, 0, 300.0f, NV_TELA_H }, 0, GFX_VEU_CSS, 1.0f, 2.0f, 1.0f, 0.0f, 0, 0, 0, 0.22f * a);
 }
 
@@ -1493,8 +1787,6 @@ static void tvDesenhar(void) {
     if (pa <= 0.01f) return;
   }
 
-  tvSombra(s);
-
   // O painel NASCE da pilula: o retangulo e o raio vao de um ao outro na mola.
   R.x = anim_mistura(P.x, Q.x, s);
   R.y = anim_mistura(P.y, Q.y, s);
@@ -1502,6 +1794,7 @@ static void tvDesenhar(void) {
   R.h = anim_mistura(P.h, qh, s);
   raioPx = anim_mistura(P.h * 0.5f, TV_RAIO, s);
   A = pa + (1.0f - pa) * (s * 3.0f > 1.0f ? 1.0f : s * 3.0f);
+  tvSombra(s, R, raioPx);
 
   if (aberto) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroFora, 0, 0);
@@ -1566,7 +1859,7 @@ static void tvDesenhar(void) {
     // Cabecalho: avatar 44, nome 26 Medium, relogio 23 Regular cinza claro.
     // Focavel: e o "trocar de usuario".
     { float cyCab = topo + 50.0f;
-      int emFoco, c, cRel;
+      float c, cRel;
       const ContaPerfil *p = perfis_item_ativo();
       char hora[12];
       GfxRect av = { Q.x + TV_PAD_X + TV_COL_CX - TV_AVATAR * 0.5f, cyCab - TV_AVATAR * 0.5f,
@@ -1577,16 +1870,15 @@ static void tvDesenhar(void) {
         GfxRect pill = { Q.x + TV_PAD_X, cyCab - TV_PILULA_H * 0.5f, Q.w - TV_PAD_X * 2.0f, TV_PILULA_H };
         gfx_cor(tvPillFoco(pill, f), 0.5f, FR, FG, FB, f * ac);
       }
-      emFoco = f > 0.5f;
-      c = emFoco ? TINTA_FOCO : 240;
-      cRel = emFoco ? 70 : 200;
+      c = anim_mistura(240.0f, TINTA_FOCO, limita01(f)) / 255.0f;
+      cRel = anim_mistura(200.0f, 70.0f, limita01(f)) / 255.0f;
       tvAvatar(av, ac);
       tvRelogio(hora, sizeof hora);
-      rel = txt_linha(TXT_DET_META2, hora, cRel, cRel, cRel, 255);
-      nome = txt_linha_corta_bruta(TXT_PG_RELOGIO, p ? p->nome : i18n("Sua conta"), c, c, c, 255,
+      rel = txt_linha(TXT_DET_META2, hora, 255, 255, 255, 255);
+      nome = txt_linha_corta_bruta(TXT_PG_RELOGIO, p ? p->nome : i18n("Sua conta"), 255, 255, 255, 255,
                                    Q.x + Q.w - 24.0f - rel.w - 16.0f - (Q.x + TV_PAD_X + TV_ROT_X));
-      txt_desenhar_alpha(nome, Q.x + TV_PAD_X + TV_ROT_X, cyCab - nome.h * 0.5f, ac);
-      txt_desenhar_alpha(rel, Q.x + Q.w - 24.0f - rel.w, cyCab - rel.h * 0.5f, ac);
+      txt_desenhar_tom(nome, Q.x + TV_PAD_X + TV_ROT_X, cyCab - nome.h * 0.5f, c, c, c, ac);
+      txt_desenhar_tom(rel, Q.x + Q.w - 24.0f - rel.w, cyCab - rel.h * 0.5f, cRel, cRel, cRel, ac);
       if (aberto && ponteiro_ativo() && cyCab - TV_PILULA_H * 0.5f >= Q.y - 1.0f)
         ponteiro_alvo(Q.x, cyCab - TV_PILULA_H * 0.5f, Q.w, TV_PILULA_H, ponteiroLinha, NULL, MENU_RODAPE, 0); }
 
@@ -1639,7 +1931,7 @@ static void tvDesenhar(void) {
         }
         { TxtLinha l = txt_linha_corta_bruta(TXT_TV_ROTULO, rot, 255, 255, 255, 255,
                                              pill.w - TV_ROT_X - 16.0f);
-          float ink = anim_mistura(235.0f, TINTA_FOCO, limita01(f)) / 255.0f;
+          float ink = anim_mistura(235.0f, TINTA_FOCO, tintaVira(f)) / 255.0f;
           txt_desenhar_tom(l, pill.x + TV_ROT_X, cy - l.h * 0.5f, ink, ink, ink, ac); } }
       ac = ac0;
       if (aberto && ponteiro_ativo() && y >= Q.y - 1.0f && y + TV_LINHA_H <= Q.y + Q.h + 1.0f)
@@ -1669,7 +1961,7 @@ static void tvDesenhar(void) {
 // A27: the track, the avatar chip and the clock island are one 60 px line
 // (NV_CHROME_*), the tab capsules 48 inside a 6 px inset, pad 22, gap 2.
 #define TOPO_X         TK(NV_CHROME_EDGE)
-#define TOPO_CY        TK(NV_CHROME_TOP + NV_CHROME_H * 0.5f)   // linha de centro da ilha
+#define TOPO_CY        TK(layout_tv_ativo() ? REL_YC : NV_CHROME_TOP + NV_CHROME_H * 0.5f)   // linha de centro da ilha
 #define TOPO_PILULA_H  TK(NV_CHROME_H - 2.0f * NV_CHROME_INSET)
 #define TOPO_PAD       TK(22.0f)    // de cada lado do rotulo
 #define TOPO_VAO       TK(2.0f)     // entre duas pilulas
@@ -1684,18 +1976,10 @@ static void tvDesenhar(void) {
 #define TOPO_TXT       TXT_BODY     // o corpo dos rotulos da rail
 #define TOPO_RELOGIO   ((NV_ILHA_MARGEM_D * gfx_escala_ui_base() + ilha_relogio_largura() + 16.0f) / NV_MENU_ESCALA)
 
-// AS CAPSULAS VIAJAM entre as pilulas (Capsule::step deles): mola criticamente
-// amortecida na borda esquerda E na largura (uma pilula larga vira estreita
-// sem saltar) e outra no alfa, que e como ela entra e sai da fileira. A de
-// SELECAO marca a pagina (destino), a de FOCO segue o controle. Rigidez 240
-// (K_TAB_CAP = K_TAB_SCROLL) e 300 (K_APPEAR); a mola deles e w = sqrt(k).
-// Abaixo de CAP_LAND_A ela nao esta na tela, entao POUSA na pilula nova em vez
-// de atravessar a fileira. Animacoes reduzidas: sempre pousa.
-#define TOPO_K_CAP     15.4919f     // sqrt(240)
-#define TOPO_K_CAP_A   17.3205f     // sqrt(300)
-#define TOPO_POUSA_A   0.02f
-typedef struct { float x, vx, w, vw, a, va; int em; } TopoCapsula;
-static TopoCapsula topoSel = { .em = -1 }, topoFoc = { .em = -1 };
+// AS CAPSULAS ACENDEM NO LUGAR (MOVIMENTO.md, regra 1): cada pilula tem a
+// propria opacidade de selecao (a pagina, `destino`) e de foco (o controle), na
+// mola de foco do app. Antes uma capsula unica corria pela fileira.
+static float topoSelA[NV_MENU_FOCOS], topoFocA[NV_MENU_FOCOS];
 
 // Itens da pilula, da esquerda para a direita: os destinos na ordem do enum e a
 // Busca por ultimo. O perfil nao entra: e o circulo avulso.
@@ -1785,43 +2069,14 @@ static float topoPilulaX(const TopoTira *t, int k) {
   return x;
 }
 
-static void topoCapsulaPasso(TopoCapsula *c, const TopoTira *t, int k, int pousa, float dt) {
-  if (k >= 0) {
-    float x = topoPilulaX(t, k), w = t->ws[k];
-    if (pousa || c->em < 0 || c->a < TOPO_POUSA_A) { c->x = x; c->w = w; c->vx = c->vw = 0.0f; }
-    c->em = k;
-    c->x = anim_mola2(&c->vx, c->x, x, dt, TOPO_K_CAP);
-    c->w = anim_mola2(&c->vw, c->w, w, dt, TOPO_K_CAP);
-    c->a = anim_mola2(&c->va, c->a, 1.0f, dt, TOPO_K_CAP_A);
-  } else {
-    // Nada a marcar: SEGURA a posicao e apaga, para sair e voltar a mesma
-    // pilula ser um esmaecer e nao uma ida e volta.
-    c->em = -1;
-    c->a = anim_mola2(&c->va, c->a, 0.0f, dt, TOPO_K_CAP_A);
-  }
-}
-
-// Quanto da pilula (x, w) a capsula cobre, 0..1 (cap_cover deles): a UNICA
-// regra de onde sai a tinta do rotulo, entao ela nunca discorda do fundo que
-// desliza por baixo.
-static float topoCobre(float px, float pw, const TopoCapsula *c) {
-  float lo, hi;
-  if (pw <= 0.0f) return 0.0f;
-  lo = fmaxf(px, c->x);
-  hi = fminf(px + pw, c->x + c->w);
-  return limita01((hi - lo) / pw);
-}
-
 static void topoAtualizar(float dt) {
-  TopoTira t;
-  int pousa = anim_politica_reduzida || ajustes_animacoes_reduzidas();
+  int direto = anim_politica_reduzida || ajustes_animacoes_reduzidas();
   tvPilAlfa = anim_mola(tvPilAlfa, tvPilAlvo, dt, TV_MOLA_PILULA);
-  float previousScale = gfx_escala();
-  gfx_escala_sair(NV_MENU_ESCALA);
-  topoMedir(&t);
-  gfx_escala_sair(previousScale);
-  topoCapsulaPasso(&topoSel, &t, topoIndice(t.ordem, t.n, destino), pousa, dt);
-  topoCapsulaPasso(&topoFoc, &t, aberto ? topoIndice(t.ordem, t.n, linha) : -1, pousa, dt);
+  for (int i = 0; i < NV_MENU_FOCOS; i++) {
+    float s = i == destino ? 1.0f : 0.0f, f = aberto && i == linha ? 1.0f : 0.0f;
+    topoSelA[i] = direto ? s : anim_mola(topoSelA[i], s, dt, NV_MOLA_FOCO);
+    topoFocA[i] = direto ? f : anim_mola(topoFocA[i], f, dt, NV_MOLA_FOCO);
+  }
 }
 
 void menu_topo_geo(MenuTopoGeo *o) {
@@ -1839,22 +2094,24 @@ void menu_topo_geo(MenuTopoGeo *o) {
   for (k = 0; k < t.n && k < MENU_TOPO_MAX; k++) {
     o->x[k] = (x0 + topoPilulaX(&t, k)) * e; o->w[k] = t.ws[k] * e;
     o->busca[k] = t.ordem[k] == MENU_BUSCAR;
-    o->foco[k] = topoFoc.a * topoCobre(topoPilulaX(&t, k), t.ws[k], &topoFoc);
+    o->foco[k] = topoFocA[t.ordem[k]];
   }
   o->trilha[0] = (x0 - TOPO_TRILHA) * e; o->trilha[1] = TOPO_Y * e;
   o->trilha[2] = (t.larg + 2.0f * TOPO_TRILHA) * e; o->trilha[3] = TOPO_H * e;
   o->avatar[0] = TOPO_X * e; o->avatar[1] = TOPO_Y * e; o->avatar[2] = o->avatar[3] = TOPO_H * e;
-  o->sel[0] = (x0 + topoSel.x) * e; o->sel[1] = topoSel.w * e; o->sel[2] = limita01(topoSel.a);
-  o->foc[0] = (x0 + topoFoc.x) * e; o->foc[1] = topoFoc.w * e; o->foc[2] = limita01(topoFoc.a);
+  if ((k = topoIndice(t.ordem, t.n, destino)) >= 0) {
+    o->sel[0] = o->x[k]; o->sel[1] = o->w[k]; o->sel[2] = topoSelA[destino];
+  }
+  if ((k = topoIndice(t.ordem, t.n, linha)) >= 0) {
+    o->foc[0] = o->x[k]; o->foc[1] = o->w[k]; o->foc[2] = topoFocA[linha];
+  }
 }
 
 // Uma capsula (A27): a de selecao e so um preenchimento #F3F2EF a 18 %, sem
 // aro, blur nem sombra; a de foco, #F3F2EF opaco, a excecao ao material.
-static void topoCapsula(const TopoCapsula *c, float x0, float y, int foco, float a) {
-  GfxRect r = { x0 + c->x, y, c->w, TOPO_PILULA_H };
-  float ca = limita01(c->a) * a;
-  if (ca <= 0.004f || c->w <= 0.5f) return;
-  gfx_cor(r, 0.5f, 0xf3 / 255.0f, 0xf2 / 255.0f, 0xef / 255.0f, (foco ? 1.0f : .18f) * ca);
+static void topoCapsula(GfxRect r, int foco, float a) {
+  if (a <= 0.004f) return;
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), (foco ? 1.0f : .18f) * a);
 }
 
 static void topoDesenhar(void) {
@@ -1893,20 +2150,20 @@ static void topoDesenhar(void) {
   if (fAv > 0.01f) gfx_vidro_borda((GfxRect){ gAv.x, gAv.y, gAv.w, gAv.h }, 0.5f, .75f * fAv * a);
   if (ponteiro_ativo() && a > 0.5f) ponteiro_alvo(gAv.x, gAv.y, gAv.w, gAv.h, ponteiroLinha, NULL, MENU_RODAPE, 0);
   gfx_recorte(g.x, g.y, g.w, g.h);
-  // As capsulas por BAIXO dos rotulos: selecao, e o foco por cima dela.
-  topoCapsula(&topoSel, x0, y, 0, a);
-  if (focos) topoCapsula(&topoFoc, x0, y, 1, a);
   for (k = 0; k < t.n; k++) {
     GfxRect r = { x0 + topoPilulaX(&t, k), y, t.ws[k], TOPO_PILULA_H };
     int i = t.ordem[k];
-    float px = topoPilulaX(&t, k), fm, sm, tr, tg, tb, ta;
+    float fm, sm, tr, tg, tb, ta;
     // A27 ink: #F3F2EF at .74 idle (.80 on the opaque fallback) -> 1.0 as the
     // selection arrives, then #121316 as the focus capsule covers the pill.
-    fm = focos ? limita01(topoFoc.a) * topoCobre(px, t.ws[k], &topoFoc) : 0.0f;
-    sm = limita01(topoSel.a) * topoCobre(px, t.ws[k], &topoSel);
-    tr = anim_mistura(0xf3, 0x12, fm) / 255.0f;
-    tg = anim_mistura(0xf2, 0x13, fm) / 255.0f;
-    tb = anim_mistura(0xef, 0x16, fm) / 255.0f;
+    fm = focos ? topoFocA[i] : 0.0f;
+    sm = topoSelA[i];
+    // As capsulas por BAIXO do rotulo: selecao, e o foco por cima dela.
+    topoCapsula(r, 0, sm * a);
+    topoCapsula(r, 1, fm * a);
+    tr = anim_mistura(0xf3, 0x12, tintaVira(fm)) / 255.0f;
+    tg = anim_mistura(0xf2, 0x13, tintaVira(fm)) / 255.0f;
+    tb = anim_mistura(0xef, 0x16, tintaVira(fm)) / 255.0f;
     ta = a * anim_mistura(ajustes_vidro() && !gfx_efeitos_minimos() ? .74f : .80f, 1.0f, fmaxf(sm, fm));
     if (ponteiro_ativo() && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroLinha, NULL, i, 0);
     if (i == MENU_BUSCAR) iconeTraco(i, r.x + r.w * 0.5f, y + TOPO_PILULA_H * 0.5f, TOPO_ICONE, tr, tg, tb, ta);

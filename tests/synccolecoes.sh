@@ -7,7 +7,7 @@ bin="$(mktemp "${TMPDIR:-/tmp}/nuvio-synccolecoes.XXXXXXXX")"
 dir="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-synccolecoes-dir.XXXXXXXX")"
 trap 'rm -rf "$dir" "$bin"' EXIT
 cc "${flags[@]}" src/sync.c tests/stub_contapend.c src/colecoes.c src/colfileiras.c src/fileiras.c tests/dados_ler_estado_stub.c src/redeurl.c src/catordem.c src/catordemcache.c src/contacache.c src/js.c src/jsw.c tests/synccolecoes.c -o "$bin"
-for case in network copy fallback isolated no-copy; do
+for case in network copy fallback isolated seed-primary seed-network-primary seed-named-primary seed-pinned-extra seed-replace-own seed-copy-once empty-no-seed recupera979 no-copy; do
   export NV_T_DIR="$dir/$case"; mkdir "$NV_T_DIR"
   "$bin" "$case"
 done

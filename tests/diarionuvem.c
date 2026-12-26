@@ -3,6 +3,7 @@
 // Rede, sessao, perfil e ilha sao dubles: nada sai daqui.
 #include "diarionuvem.h"
 #include "ilha.h"
+#include "modal21.h"
 #include "perfis.h"
 #include <assert.h>
 #include <stdio.h>
@@ -77,7 +78,11 @@ void ilha_avisar_ex(const IlhaAvisoEx *a) {
   snprintf(ultChave, sizeof ultChave, "%s", a && a->chave ? a->chave : "");
   if (a && a->modal) ultModal = *a->modal;
 }
-void ilha_avisar(const char *c, int t, const char *i, const char *x, unsigned ms, int k) { (void)c; (void)t; (void)i; (void)x; (void)ms; (void)k; }
+static int avisosCofreDesligado;
+void ilha_avisar(const char *c, int t, const char *i, const char *x, unsigned ms, int k) {
+    (void)t; (void)i; (void)x; (void)ms; (void)k;
+    if (c && !strcmp(c, "diario-cofre-off")) avisosCofreDesligado++;
+}
 int ilha_tem(const char *c) { (void)c; return 0; }
 
 static char *paginaJson(int nItens, int nDel, long long primeiroAtualizado, int mais, long long ate) {
@@ -231,10 +236,26 @@ int main(void) {
     diarionuvem_definir(0);
     assert(diario_nuvem_consent_pendente(1));
     j.dono = diario_dono_geracao(); j.tipo = J_COFRE; j.ligado = 0;
+    avisosCofreDesligado = 0;
     j.status = 503; tratar(&j);
-    assert(diario_nuvem_consent_pendente(1));
+    assert(diario_nuvem_consent_pendente(1) && !avisosCofreDesligado);
     j.status = 200; tratar(&j);
-    assert(!diario_nuvem_consent_pendente(1));
+    assert(!diario_nuvem_consent_pendente(1) && avisosCofreDesligado == 1);
+    tratar(&j);
+    assert(avisosCofreDesligado == 1);
+    // A pergunta da conta A não pode apagar o Diário da conta B nem o de outro perfil.
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diarionuvem_pedir_desligar();
+    diario_dono("account-b");
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diarionuvem_acao_desligar(2);
+    assert(diarionuvem_ligado());
+    diarionuvem_pedir_desligar();
+    active = 2;
+    diario_nuvem_definir(2, DIARIO_NUVEM_SIM);
+    diarionuvem_acao_desligar(2);
+    assert(diarionuvem_ligado() && diario_nuvem_estado(1) == DIARIO_NUVEM_SIM);
+    active = 1;
     atomic_store(&ocupado, 0);
   }
   // A queued deletion must dispatch for its original profile after switching.
@@ -436,16 +457,24 @@ int main(void) {
     jobLivre(pPull);
     atomic_store(&ocupado, 0);
 
-    // Modal de desligar: apenas botao 1 desliga o cofre.
+    // G07: o OK inicial mantém o diário. Só a segunda ação pode desligar o cofre.
     nAvisosEx = 0;
     diarionuvem_pedir_desligar();
     assert(nAvisosEx == 1 && !strcmp(ultChave, "diario-cofre-desligar"));
-    assert(ultModal.nBotoes == 2 && !strcmp(ultModal.botao[0], "Apagar da nuvem") && !strcmp(ultModal.botao[1], "Manter ligado"));
-    diarionuvem_acao_desligar(2);
+    assert(ultModal.nBotoes == 2 && ultModal.focoInicial == 0);
+    assert(!strcmp(ultModal.botao[0], "Manter") && !strcmp(ultModal.botao[1], "Apagar da conta"));
+    assert(ultModal.cabecalho == 1 && ultModal.botaoEstilo[0] == MODAL21_BTN_NORMAL);
+    assert(ultModal.botaoEstilo[1] == MODAL21_BTN_PERIGO);
+    diarionuvem_acao_desligar(ultModal.focoInicial + 1);
     assert(diarionuvem_ligado() == 1);
     atomic_store(&ocupado, 1);
-    diarionuvem_acao_desligar(1);
-    assert(diarionuvem_ligado() == 0 && diario_nuvem_consent_pendente(1));
+    avisosCofreDesligado = 0;
+    // Um retorno repetido depois de Manter não é uma nova confirmação.
+    diarionuvem_acao_desligar(2);
+    assert(diarionuvem_ligado() && !avisosCofreDesligado);
+    diarionuvem_pedir_desligar();
+    diarionuvem_acao_desligar(2);
+    assert(!diarionuvem_ligado() && diario_nuvem_consent_pendente(1) && !avisosCofreDesligado);
     diarionuvem_status(&st);
     assert(st.revisao == 0 && st.ultimaSync == 0);
     atomic_store(&ocupado, 0);
@@ -752,6 +781,74 @@ int main(void) {
     assert(pullPend[1] == 0 && syncDesde[1] == 699 && erroSync[1] == 1);   // idem: fome de uploads evitada
     assert(diario_apagar_nuvem(1, "ttdelbloq", 0, 0, 1790004100, diario_dono_geracao()) == -1);
     corromperDiarioPrincipal = 0;
+  }
+  // PERFIL REMOVIDO: a vaga 3 nao esta mais na lista, e mesmo assim a copia
+  // dela sai do servidor antes de qualquer envio do perfil novo.
+  {
+    DiarioEntrada e = {0};
+    Job *k;
+    diario_dono("vaga-owner");
+    active = 1; logged = 1;
+    snprintf(e.id, sizeof e.id, "tt0903747"); e.tipo = DIARIO_FILME; e.origem = DIARIO_ORIG_PLAYER;
+    e.quando = 1790005000; e.hora = -1;
+    assert(diario_adicionar(3, &e) == 1 && diario_adicionar(1, &e) == 1);
+    diario_nuvem_definir(3, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(3, DIARIO_NUVEM_SIM);
+    diario_gravar_agora();
+    unsigned dono = diario_dono_geracao();
+    assert(diario_perfil_apagar(3, 0) == 1);
+    assert(diario_n(3) == 0 && diario_n(1) == 1);
+    assert(diario_adicionar_lote_se_dono(3, &e, 1, dono) <= 0 && diario_n(3) == 0);  // importacao velha
+    assert(diario_nuvem_estado(3) == DIARIO_NUVEM_NAO_PERGUNTADO);
+    // O pedido sobrevive ao reinicio.
+    diario_esquecer();
+    assert(diario_nuvem_consent_pendente(3) == DIARIO_PEND_APAGAR);
+    // O perfil novo liga a copia antes de a antiga sair.
+    diario_nuvem_definir(3, DIARIO_NUVEM_SIM);
+    assert(diario_nuvem_consent_pendente(3) == DIARIO_PEND_APAGAR);
+    {
+      esperarAte = 0; ultimoPasso = 0; atomic_store(&ocupado, 0);
+      diarionuvem_passo();
+      for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
+      k = atomic_exchange(&pronto, NULL);
+      assert(k && k->tipo == J_APAGAR && k->perfil == 3 && !k->ligado);
+      assert(!strcmp(k->pf, "X-Nuvio-Perfil: 3") && strstr(k->url, "/v1/pessoa/apagar"));
+      // Worker que ainda nao tem a rota: sai ao menos a copia do Diario.
+      k->status = 404; tratar(k);
+      assert(diario_nuvem_consent_pendente(3) == DIARIO_PEND_APAGAR);
+      jobLivre(k); atomic_store(&ocupado, 0);
+      pedirCofre(3, 1);
+      for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
+      k = atomic_exchange(&pronto, NULL);
+      assert(k && k->tipo == J_COFRE && !k->ligado && strstr(k->url, "/v1/diario/cofre"));
+      assert(!strcmp(k->pf, "X-Nuvio-Perfil: 3") && strstr(k->corpo, "\"ligado\":0"));
+      semRotaApagar = 0;
+      k->status = 503; tratar(k);                       // falhou: continua pedido
+      assert(diario_nuvem_consent_pendente(3) == DIARIO_PEND_APAGAR);
+      k->status = 200; k->resp = strdup("{\"ligado\":0}"); tratar(k); jobLivre(k);
+      atomic_store(&ocupado, 0);
+    }
+    assert(diario_nuvem_consent_pendente(3) == DIARIO_PEND_CONSENT);
+    assert(diario_nuvem_estado(3) == DIARIO_NUVEM_SIM);
+    // Outro aparelho ja reocupou a vaga 2: o pedido velho nao pode sair.
+    diario_perfil_apagar(2, 0);
+    pedirCofre(2, 0);
+    assert(!atomic_load(&ocupado) && !diario_nuvem_consent_pendente(2));
+    // Reocupada nesta TV, o que ha no servidor e de quem saiu: sai.
+    diario_perfil_apagar(2, 1);
+    pedirCofre(2, 0);
+    for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
+    k = atomic_exchange(&pronto, NULL);
+    assert(k && k->tipo == J_APAGAR && k->perfil == 2);
+    k->status = 200; k->resp = strdup("{\"ok\":1}"); tratar(k); jobLivre(k);
+    atomic_store(&ocupado, 0);
+    assert(!diario_nuvem_consent_pendente(2));
+    // Antigo principal com outro no lugar: a copia ja e do outro, nada sai.
+    diario_perfil_apagar(1, 0);
+    profiles[0].indice = 4; active = 2;
+    pedirCofre(1, 0);
+    assert(!atomic_load(&ocupado) && !diario_nuvem_consent_pendente(1));
+    profiles[0].indice = 1; active = 1;
   }
   printf("diarionuvem: ok\n");
   return 0;

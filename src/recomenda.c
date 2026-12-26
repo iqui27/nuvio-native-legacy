@@ -329,13 +329,14 @@ static RecPessoa achados[REC_COMUNIDADE_MAX];   // busca/gosto usam so REC_BUSCA
 static int       nAchados, achadosOrigem;
 static int       comMais, comPagina, comFechada;
 static RecPessoa cartaoP;
+static char cartaoContato[96];
 static int       temCartao;
 static char      cartaoRec[6][72];
 static int       nCartaoRec;
 static RecPessoa pedidosRec[REC_PEDIDOS_MAX];
 static int       nPedidos;
 static unsigned  pedidosVersao;
-static struct { char pub[16]; char nome[64]; } bloq[REC_BLOQ_MAX];
+static struct { char pub[16]; char nome[64]; long long criado; } bloq[REC_BLOQ_MAX];
 static int       nBloq;
 
 // Atividade a enviar. Quatro bastam: o player gera um evento por titulo, e a
@@ -616,6 +617,21 @@ int recomenda_contatos(RecContato *saida, int max) {
   for (i = 0; i < n; i++) saida[i] = contatos[i];
   SDL_UnlockMutex(mtx);
   return n;
+}
+
+static int contatoAtual(const char *id) {
+  if (!id || !*id) return 0;
+  for (int i = 0; i < nContatos; ++i)
+    if (!strcmp(contatos[i].id, id)) return 1;
+  return 0;
+}
+
+int recomenda_e_contato(const char *id) {
+  if (!recomenda_ativo() || !mtx) return 0;
+  SDL_LockMutex(mtx);
+  int ok = contatoAtual(id);
+  SDL_UnlockMutex(mtx);
+  return ok;
 }
 
 // Fim de uma string JSON que comeca na aspa `p` (logo depois da aspa final).
@@ -1272,6 +1288,18 @@ int recomenda_cartao(RecPessoa *saida) {
   SDL_UnlockMutex(mtx);
   return ok;
 }
+int recomenda_cartao_amigo(const char *pub, char *id, size_t tam) {
+  int ok = 0;
+  if (!recomenda_ativo() || !mtx || !pub || !id || !tam) return 0;
+  SDL_LockMutex(mtx);
+  if (temCartao && !strcmp(cartaoP.pub, pub) && !strcmp(cartaoP.relacao, "amigo") &&
+      strlen(cartaoContato) < tam && contatoAtual(cartaoContato)) {
+    snprintf(id, tam, "%s", cartaoContato);
+    ok = 1;
+  }
+  SDL_UnlockMutex(mtx);
+  return ok;
+}
 int recomenda_cartao_n_recentes(void) { return nCartaoRec; }
 int recomenda_cartao_recente(int i, char *titulo, size_t tam) {
   int ok = 0;
@@ -1302,12 +1330,17 @@ int recomenda_n_bloqueados(void) {
   return n;
 }
 int recomenda_bloqueado(int i, char *pub, size_t tp, char *nome, size_t tn) {
+  return recomenda_bloqueado_data(i, pub, tp, nome, tn, NULL);
+}
+int recomenda_bloqueado_data(int i, char *pub, size_t tp, char *nome, size_t tn, long long *criado) {
   int ok = 0;
+  if (criado) *criado = 0;
   if (!recomenda_ativo() || !mtx) return 0;
   SDL_LockMutex(mtx);
   if (i >= 0 && i < nBloq) {
     if (pub && tp) snprintf(pub, tp, "%s", bloq[i].pub);
     if (nome && tn) snprintf(nome, tn, "%s", bloq[i].nome);
+    if (criado) *criado = bloq[i].criado;
     ok = 1;
   }
   SDL_UnlockMutex(mtx);
@@ -1443,7 +1476,7 @@ static void limparEstado(int apagar) {
   perfilTocado = 0; perfilVersao++;
   perfilPendente = 0; ativPendente = -1; apagarPendente = 0;
   socOp = 0; socArg[0] = 0; socEstado = REC_SOC_NADA; socVersao++;
-  nAchados = 0; achadosOrigem = 0; temCartao = 0; nCartaoRec = 0;
+  nAchados = 0; achadosOrigem = 0; temCartao = 0; cartaoContato[0] = 0; nCartaoRec = 0;
   comMais = comPagina = comFechada = 0;
   nPedidos = 0; nBloq = 0; pedidosVersao++; contatosForcar = 0;
   nAtivFila = 0; ativUltimo[0] = 0; ativUltimoAgora = 0;
@@ -1645,12 +1678,12 @@ static int registrar(const char **cab) {
   r = recPostar(fioUrl, REC_TEMPO_REDE, cab, corpoEu, &st);
   recMarcarRede(st);
   if (r && st >= 200 && st < 300) {
-    alc = (int)js_num(r, r + strlen(r), "alcance", -1.0);
+    alc = js_int(r, r + strlen(r), "alcance", -1.0);
     js_texto_raiz(r, "nome", nome, sizeof nome);
     js_texto_raiz(r, "exibicao", exib, sizeof exib);
     // O QUE O SERVIDOR GUARDOU SOBRE APARECER. Ele e a autoridade por
     // IDENTIDADE, e este aparelho pode ser o segundo da mesma pessoa.
-    desc = (int)js_num(r, r + strlen(r), "descobrivel", 0.0) ? 1 : 0;
+    desc = js_int(r, r + strlen(r), "descobrivel", 0.0) ? 1 : 0;
     js_texto_raiz(r, "id", id, sizeof id);
     // O CODIGO SEMPRE VEM NESTA RESPOSTA e o cliente o ignorava. Era o unico
     // ponto onde ele existe: nao ha rota para perguntar "qual e o meu codigo?"
@@ -1821,7 +1854,7 @@ static int vincularTrakt(const char **cab) {
     // tela: "2 seguidos oferecidos" e trabalho do cliente, "0 vinculados" e o
     // que a pessoa precisa ler para entender por que a lista continua vazia.
     if (r && st >= 200 && st < 300)
-      vinculados = (int)js_num(r, r + strlen(r), "vinculados", 0.0);
+      vinculados = js_int(r, r + strlen(r), "vinculados", 0.0);
     printf("[recomenda] %d seguidos do Trakt oferecidos, %d vinculados (HTTP %d)\n",
            n, vinculados, st);
     fflush(stdout);
@@ -2006,9 +2039,9 @@ static void lerItem(const char *p, const char *f, RecItem *r) {
   memset(r, 0, sizeof *r);
   r->id     = (long long)js_num(p, f, "id", 0.0);
   r->criado = (long long)js_num(p, f, "criado", 0.0);
-  r->modelo = (int)js_num(p, f, "modelo", 0.0);
-  r->nota   = (int)js_num(p, f, "nota", 0.0);
-  r->visto  = (int)js_num(p, f, "visto", 0.0);
+  r->modelo = js_int(p, f, "modelo", 0.0);
+  r->nota   = js_int(p, f, "nota", 0.0);
+  r->visto  = js_int(p, f, "visto", 0.0);
   // FORA DA FAIXA VIRA 0 e nao um selo com "25,5": o servidor ja recusa, mas o
   // cache em disco pode ter vindo de uma versao futura, e desenhar lixo e pior
   // que nao desenhar.
@@ -2037,8 +2070,8 @@ static void lerItem(const char *p, const char *f, RecItem *r) {
 // Servidor antigo nao manda nada disto e nada acontece.
 static void fundirRespostaDoServidor(const char *p, const char *f, unsigned ger) {
   long long id = (long long)js_num(p, f, "id", 0.0);
-  int terminou = (int)js_num(p, f, "terminou", 0.0) > 0;
-  int reacao = (int)js_num(p, f, "reacao", (double)RECRESP_SEM_REACAO);
+  int terminou = js_int(p, f, "terminou", 0.0) > 0;
+  int reacao = js_int(p, f, "reacao", (double)RECRESP_SEM_REACAO);
   long long resp = (long long)js_num(p, f, "respondido", 0.0);
   char texto[RECRESP_TEXTO_MAX + 4] = "";
   if (id <= 0) return;
@@ -2364,7 +2397,7 @@ static int lerPessoa(const char *p, const char *f, RecPessoa *x) {
   js_texto(p, f, "nome",    x->nome,    sizeof x->nome);
   js_texto(p, f, "selo",    x->selo,    sizeof x->selo);
   semTab(x->vendo); semTab(x->nome);
-  x->emComum = (int)js_num(p, f, "emComum", 0.0);
+  x->emComum = js_int(p, f, "emComum", 0.0);
   x->generos = mascaraGeneros(p, f);
   {
     const char *m = strstr(p, "\"motivo\"");
@@ -2380,6 +2413,20 @@ static int lerPessoa(const char *p, const char *f, RecPessoa *x) {
   semTab(x->apelido); semTab(x->bio); semTab(x->avatar);
   // Handle malformado ou sem nome: nao ha o que mostrar nem como agir.
   return x->pub[0] && (x->apelido[0] || x->nome[0]);
+}
+
+// Só /perfis/ver fornece o vínculo. Nunca o deduzir do nome, apelido
+// ou handle de uma busca. Um id truncado não é um vínculo válido.
+static int lerCartaoPessoa(const char *p, const char *f) {
+  cartaoContato[0] = 0;
+  if (!lerPessoa(p, f, &cartaoP)) return 0;
+  if (!strcmp(cartaoP.relacao, "amigo")) {
+    char id[sizeof cartaoContato + 1] = "";
+    js_texto(p, f, "contatoId", id, sizeof id);
+    size_t n = strlen(id);
+    if (n && n < sizeof cartaoContato) memcpy(cartaoContato, id, n + 1);
+  }
+  return 1;
 }
 
 // POST /v1/perfil, /despublicar, /apagar e /atividade — o que o aparelho decidiu
@@ -2453,16 +2500,16 @@ static void conciliarPerfil(const char **cab) {
   url("/v1/perfil");
   r = recBaixar(fioUrl, REC_TEMPO_REDE, cab, &st);
   if (r && st >= 200 && st < 300) {
-    int pub = (int)js_num(r, r + strlen(r), "publicado", 0.0) ? 1 : 0;
+    int pub = js_int(r, r + strlen(r), "publicado", 0.0) ? 1 : 0;
     RecPerfil s;
     memset(&s, 0, sizeof s);
     s.publicado = pub;
     js_texto(r, r + strlen(r), "apelido", s.apelido, sizeof s.apelido);
     js_texto(r, r + strlen(r), "bio", s.bio, sizeof s.bio);
     s.generos = mascaraGeneros(r, r + strlen(r));
-    s.foto = (int)js_num(r, r + strlen(r), "avatar", 0.0) ? 1 : 0;
-    s.recentes = (int)js_num(r, r + strlen(r), "recentes", 0.0) ? 1 : 0;
-    s.ativ = (int)js_num(r, r + strlen(r), "ativ", 0.0);
+    s.foto = js_int(r, r + strlen(r), "avatar", 0.0) ? 1 : 0;
+    s.recentes = js_int(r, r + strlen(r), "recentes", 0.0) ? 1 : 0;
+    s.ativ = js_int(r, r + strlen(r), "ativ", 0.0);
     if (s.ativ < 0 || s.ativ > 2) s.ativ = 0;
     if (!recTravarFio()) { free(r); return; }
     if (!perfilTocado) {
@@ -2901,10 +2948,10 @@ static void tratarSocial(const char **cab) {
       nAchados = n;
       achadosOrigem = 3;
       comPagina = pag;
-      comFechada = (int)js_num(r, fim, "fechado", 0.0) ? 1 : 0;
-      comMais = (int)js_num(r, fim, "mais", 0.0) && n < REC_COMUNIDADE_MAX ? 1 : 0;
+      comFechada = js_int(r, fim, "fechado", 0.0) ? 1 : 0;
+      comMais = js_int(r, fim, "mais", 0.0) && n < REC_COMUNIDADE_MAX ? 1 : 0;
     } else if (op == SOC_VER) {
-      if (lerPessoa(r, fim, &cartaoP)) {
+      if (lerCartaoPessoa(r, fim)) {
         const char *p = js_array(r, NULL, "recentes");
         temCartao = 1; nCartaoRec = 0;
         while (p && *p == '{' && nCartaoRec < 6) {
@@ -2923,6 +2970,8 @@ static void tratarSocial(const char **cab) {
         js_texto(p, f, "pub", bloq[n].pub, sizeof bloq[n].pub);
         js_texto(p, f, "nome", bloq[n].nome, sizeof bloq[n].nome);
         semTab(bloq[n].nome);
+        double criado = js_num(p, f, "criado", 0.0);
+        bloq[n].criado = criado > 0 && criado < 253402300800.0 ? (long long)criado : 0;
         if (bloq[n].pub[0]) n++;
         p = js_prox(f);
       }
@@ -3011,9 +3060,9 @@ static int lerFeedCorpo(const char *r, CatItem *saida, int max) {
     js_texto(p, f, "de",     id,        sizeof id);
     js_texto(p, f, "deNome", nome,      sizeof nome);
     js_texto(p, f, "deAvatar", d->socialAvatar, sizeof d->socialAvatar);
-    d->nota = (int)js_num(p, f, "nota", 0.0);
+    d->nota = js_int(p, f, "nota", 0.0);
     if (d->nota < 0 || d->nota > 100) d->nota = 0;
-    agora = (int)js_num(p, f, "agora", 0.0);
+    agora = js_int(p, f, "agora", 0.0);
     criado = (long long)js_num(p, f, "criado", 0.0);
     semTab(d->titulo); semTab(nome);
     if (!d->imdb[0] || strncmp(d->imdb, "tt", 2) || !id[0]) { p = js_prox(f); continue; }
@@ -3221,11 +3270,11 @@ static int lerEvento(const char *p, const char *f, RecEvento *e) {
   js_texto(p, f, "midia", e->midia, sizeof e->midia);
   js_texto(p, f, "titulo", e->titulo, sizeof e->titulo);
   js_texto(p, f, "poster", e->poster, sizeof e->poster);
-  e->grau = (int)js_num(p, f, "grau", 1.0);
-  e->temporada = (int)js_num(p, f, "temporada", 0.0);
-  e->episodio = (int)js_num(p, f, "episodio", 0.0);
-  e->pct = (int)js_num(p, f, "pct", 0.0);
-  e->reacao = (int)js_num(p, f, "reacao", 0.0);
+  e->grau = js_int(p, f, "grau", 1.0);
+  e->temporada = js_int(p, f, "temporada", 0.0);
+  e->episodio = js_int(p, f, "episodio", 0.0);
+  e->pct = js_int(p, f, "pct", 0.0);
+  e->reacao = js_int(p, f, "reacao", 0.0);
   e->quando = (long long)js_num(p, f, "criado", 0.0);
   // "com" do Watch Together: [{"de","nome"}...], ja filtrado pelo alcance.
   { const char *c = js_array(p, f, "com");
@@ -3239,9 +3288,9 @@ static int lerEvento(const char *p, const char *f, RecEvento *e) {
     } }
   // O servidor agrupado (06/10/2026): episodios contados e a reacao junto do
   // "terminou". Servidor antigo nao manda: 0 e "nenhuma".
-  e->eps = (int)js_num(p, f, "eps", 0.0);
+  e->eps = js_int(p, f, "eps", 0.0);
   if (e->eps < 0 || e->eps > 9999) e->eps = 0;
-  e->reacFim = (int)js_num(p, f, "reac", -2.0);
+  e->reacFim = js_int(p, f, "reac", -2.0);
   e->temReacFim = e->reacFim >= -1 && e->reacFim <= 1;
   if (!e->temReacFim) e->reacFim = 0;
   semTab(nome); semTab(e->titulo); semTab(e->via); semTab(e->com);
@@ -3315,9 +3364,9 @@ static int lerResenhaObj(const char *p, const char *f, RecResenha *rv,
   js_texto(p, f, "imdb", rv->imdb, sizeof rv->imdb);
   js_texto(p, f, "midia", rv->midia, sizeof rv->midia);
   js_texto(p, f, "texto", rv->texto, sizeof rv->texto);
-  rv->nota10 = (int)js_num(p, f, "nota10", 0.0);
-  rv->tags = (int)js_num(p, f, "tags", 0.0);
-  rv->spoiler = (int)js_num(p, f, "spoiler", 0.0) ? 1 : 0;
+  rv->nota10 = js_int(p, f, "nota10", 0.0);
+  rv->tags = js_int(p, f, "tags", 0.0);
+  rv->spoiler = js_int(p, f, "spoiler", 0.0) ? 1 : 0;
   rv->atualizado = (long long)js_num(p, f, "atualizado", 0.0);
   if (!rv->pessoaId[0] && defPessoaId && defPessoaId[0])
     snprintf(rv->pessoaId, sizeof rv->pessoaId, "%s", defPessoaId);
@@ -3363,15 +3412,15 @@ static int amigoParse(const char *r, RecAmigo *a) {
   js_texto_raiz(r, "origem", a->origem, sizeof a->origem);
   semTab(nome); semTab(a->via);
   rec_nome_exibicao(a->nome, sizeof a->nome, nome, a->id);
-  a->grau = (int)js_num(r, NULL, "grau", 1.0) == 2 ? 2 : 1;
+  a->grau = js_int(r, NULL, "grau", 1.0) == 2 ? 2 : 1;
   a->desde = (long long)js_num(r, NULL, "desde", 0.0);
-  a->compartilha = (int)js_num(r, NULL, "compartilha", 0.0) ? 1 : 0;
+  a->compartilha = js_int(r, NULL, "compartilha", 0.0) ? 1 : 0;
   if ((o = objeto(r, "mes", &of))) {
     a->temMes = 1;
     js_texto(o, of, "mes", a->mes, sizeof a->mes);
     a->seg = (long long)js_num(o, of, "seg", 0.0);
-    a->filmes = (int)js_num(o, of, "filmes", 0.0);
-    a->series = (int)js_num(o, of, "series", 0.0);
+    a->filmes = js_int(o, of, "filmes", 0.0);
+    a->series = js_int(o, of, "series", 0.0);
   }
   if ((o = objeto(r, "agora", &of))) {
     RecEvento *e = &a->agora;
@@ -3383,9 +3432,9 @@ static int amigoParse(const char *r, RecAmigo *a) {
     js_texto(o, of, "midia", e->midia, sizeof e->midia);
     js_texto(o, of, "titulo", e->titulo, sizeof e->titulo);
     js_texto(o, of, "poster", e->poster, sizeof e->poster);
-    e->temporada = (int)js_num(o, of, "temporada", 0.0);
-    e->episodio = (int)js_num(o, of, "episodio", 0.0);
-    e->pct = (int)js_num(o, of, "pct", 0.0);
+    e->temporada = js_int(o, of, "temporada", 0.0);
+    e->episodio = js_int(o, of, "episodio", 0.0);
+    e->pct = js_int(o, of, "pct", 0.0);
     e->quando = (long long)js_num(o, of, "atualizado", 0.0);
     semTab(e->titulo);
   }
@@ -3400,8 +3449,8 @@ static int amigoParse(const char *r, RecAmigo *a) {
     js_texto(p, f, "midia", e->midia, sizeof e->midia);
     js_texto(p, f, "titulo", e->titulo, sizeof e->titulo);
     js_texto(p, f, "poster", e->poster, sizeof e->poster);
-    e->temporada = (int)js_num(p, f, "temporada", 0.0);
-    e->episodio = (int)js_num(p, f, "episodio", 0.0);
+    e->temporada = js_int(p, f, "temporada", 0.0);
+    e->episodio = js_int(p, f, "episodio", 0.0);
     e->quando = (long long)js_num(p, f, "criado", 0.0);
     semTab(e->titulo);
     if (!strncmp(e->imdb, "tt", 2)) a->nGostou++;
@@ -3420,7 +3469,7 @@ static int amigoParse(const char *r, RecAmigo *a) {
     js_texto(p, f, "estado", est, sizeof est);
     semTab(a->recs[a->nRecs].titulo);
     a->recs[a->nRecs].estado = estadoRecDe(est);
-    a->recs[a->nRecs].terminou = (int)js_num(p, f, "terminou", 0.0) > 0 ||
+    a->recs[a->nRecs].terminou = js_int(p, f, "terminou", 0.0) > 0 ||
                                 a->recs[a->nRecs].estado == REC_REC_TERMINOU;
     // A resposta direta de quem recebeu (migracao 007): so texto limpo e o
     // instante. Servidor sem ela: campos ausentes = sem resposta.
@@ -3429,35 +3478,35 @@ static int amigoParse(const char *r, RecAmigo *a) {
     a->recs[a->nRecs].respondido = (long long)js_num(p, f, "respondido", 0.0);
     if (a->recs[a->nRecs].estado == REC_REC_REAGIU) {
       a->recs[a->nRecs].temReacao = 1;
-      a->recs[a->nRecs].reacao = (int)js_num(p, f, "reacao", 0.0);
+      a->recs[a->nRecs].reacao = js_int(p, f, "reacao", 0.0);
     }
     if (a->recs[a->nRecs].id > 0) a->nRecs++;
     p = js_prox(f);
   }
   if ((o = objeto(r, "gosto", &of))) {
-    a->gostoTotal = (int)js_num(o, of, "total", 0.0);
-    a->gostoIguais = (int)js_num(o, of, "iguais", 0.0);
-    a->gostoPct = (int)js_num(o, of, "pct", 0.0);
+    a->gostoTotal = js_int(o, of, "total", 0.0);
+    a->gostoIguais = js_int(o, of, "iguais", 0.0);
+    a->gostoPct = js_int(o, of, "pct", 0.0);
     a->temGosto = a->compartilha && a->gostoTotal > 0 && a->gostoPct >= 0 && a->gostoPct <= 100;
     // F08: o detalhe por midia, o em comum e a cobertura, so DENTRO de "gosto"
     // (o "mes" tambem tem "filmes", e um numero ali nao e este objeto).
     { const char *so, *sf;
       if ((so = objetoEm(o, of, "filmes", &sf))) {
         a->temCmp = 1;
-        a->filmesTotal = (int)js_num(so, sf, "total", 0.0);
-        a->filmesIguais = (int)js_num(so, sf, "iguais", 0.0);
+        a->filmesTotal = js_int(so, sf, "total", 0.0);
+        a->filmesIguais = js_int(so, sf, "iguais", 0.0);
       }
       if ((so = objetoEm(o, of, "series", &sf))) {
-        a->seriesTotal = (int)js_num(so, sf, "total", 0.0);
-        a->seriesIguais = (int)js_num(so, sf, "iguais", 0.0);
+        a->seriesTotal = js_int(so, sf, "total", 0.0);
+        a->seriesIguais = js_int(so, sf, "iguais", 0.0);
       }
       if ((so = objetoEm(o, of, "comum", &sf))) {
-        a->comumFilmes = (int)js_num(so, sf, "filmes", 0.0);
-        a->comumSeries = (int)js_num(so, sf, "series", 0.0);
+        a->comumFilmes = js_int(so, sf, "filmes", 0.0);
+        a->comumSeries = js_int(so, sf, "series", 0.0);
       }
       if ((so = objetoEm(o, of, "cobertura", &sf))) {
-        a->cobEu = (int)js_num(so, sf, "eu", 0.0);
-        a->cobEle = (int)js_num(so, sf, "ele", 0.0);
+        a->cobEu = js_int(so, sf, "eu", 0.0);
+        a->cobEle = js_int(so, sf, "ele", 0.0);
       } }
     p = js_array(o, of, "generos");
     while (p && (!of || p < of) && *p == '"' && a->nGeneros < 2) {
@@ -3477,9 +3526,9 @@ static int amigoParse(const char *r, RecAmigo *a) {
     js_texto(p, f, "nome", a->conquistas[a->nConquistas].nome,
              sizeof a->conquistas[0].nome);
     semTab(a->conquistas[a->nConquistas].nome);
-    a->conquistas[a->nConquistas].nivel = (int)js_num(p, f, "nivel", 0.0);
-    a->conquistas[a->nConquistas].vistos = (int)js_num(p, f, "vistos", 0.0);
-    a->conquistas[a->nConquistas].total = (int)js_num(p, f, "total", 0.0);
+    a->conquistas[a->nConquistas].nivel = js_int(p, f, "nivel", 0.0);
+    a->conquistas[a->nConquistas].vistos = js_int(p, f, "vistos", 0.0);
+    a->conquistas[a->nConquistas].total = js_int(p, f, "total", 0.0);
     a->conquistas[a->nConquistas].quando = (long long)js_num(p, f, "quando", 0.0);
     if (a->conquistas[a->nConquistas].chave[0]) a->nConquistas++;
     p = js_prox(f);

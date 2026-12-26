@@ -934,7 +934,7 @@
 #define FT_AJ_SENSE_SEGURAR_SENSE   "Nuvio Sense (falar)"
 #define FT_AJ_SENSE_SEGURAR_CENTRAL "Central de controle"      // ja existe
 #define FT_SENSE_OV_OUVINDO         "Ouvindo… fale ou digite"
-#define FT_SENSE_OV_PRONTO          "Pergunte ou peça uma ação"
+#define FT_SENSE_OV_PRONTO          "Pergunte ao Sense ou peça uma ação"   /* rfEqe */
 #define FT_SENSE_OV_PENSANDO        "Pensando…"                // ja existe
 #define FT_SENSE_OV_CENTRAL         "Central de controle"      // ja existe
 #define FT_SENSE_OV_FALAR           "Falar"                    // ja existe
