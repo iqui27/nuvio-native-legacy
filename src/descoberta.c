@@ -8215,6 +8215,11 @@ static int ldFalta(const CatItem *c, int *rede) {
   return 1;
 }
 
+// artehero.c avisa a Home, que ja escolheu o logo; as bancadas ligam sem ele.
+__attribute__((weak)) void artehero_logo_sessao_localizado(const char *imdb, const char *logo) {
+  (void)imdb; (void)logo;
+}
+
 static int ldMudou(void) {
   int r;
   pthread_mutex_lock(&ldTrava); r = ldDeNovo; pthread_mutex_unlock(&ldTrava);
@@ -8273,6 +8278,8 @@ static void *fioLocalizarDestaque(void *u) {
     // O lote inteiro numa revisao so; com o foco ja em outro titulo, sai o que
     // ficou pronto (ninguem voltaria a pedir estes indices).
     descCatLocalizadoLote(prontos, nProntos);
+    for (k = 0; k < nProntos; k++)
+      artehero_logo_sessao_localizado(prontos[k].imdb, prontos[k].logo);
     if (ldMudou()) continue;
     if (novos && descSessaoAtual()) locSalvarDisco();
     novos = 0;

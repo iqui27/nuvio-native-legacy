@@ -12,9 +12,10 @@
 //      pronto sai mesmo quando o foco muda no meio do lote;
 //   7. a gravacao do arquivo nao segura a trava que o fio de desenho pega;
 //   8. em ingles, ou com texto e arte do TMDB desligados, nada acontece;
-//   9. o logo do addon guardado pelo Continuar nao dispensa o pedido ao TMDB, e
+//   9. o logo que a Home ja escolheu e trocado pelo traduzido, so o do titulo;
+//  10. o logo do addon guardado pelo Continuar nao dispensa o pedido ao TMDB, e
 //      o Continuar nao desfaz depois o logo que veio;
-//  10. com "Logo do addon", o logo do addon tambem sobrevive ao arranque.
+//  11. com "Logo do addon", o logo do addon tambem sobrevive ao arranque.
 //
 //   bash tests/localizar_destaque.sh
 #include <errno.h>
@@ -31,6 +32,7 @@ static int fputcVigiado(int c, FILE *f) {
   return putc(c, f);
 }
 #define fputc fputcVigiado
+#include "artehero.h"
 #define main detalheanime_main
 #include "detalheanime.c"
 #undef main
@@ -59,6 +61,7 @@ static void igualIngles(const CatItem *c) {
 }
 
 #define LOGO_PT "https://image.tmdb.org/t/p/w500/pt.png"
+#define LOGO_PT_HERO "https://image.tmdb.org/t/p/w1280/pt.png"
 #define LOGO_ADDON "https://a.test/en.png"
 
 // Uma abertura nova: a memoria do cache some, o arquivo fica.
@@ -166,7 +169,23 @@ int main(void) {
   assert(nPedidos == antes);
   igualIngles(cat_item(0));
   puts("ok  ingles ou TMDB desligado: nada muda");
-  fakeTmdbBasico = fakeTmdbArte = 1;
+  { static CatItem w[2];
+    const char *novo;
+    fakeTmdbBasico = fakeTmdbArte = 1;
+    item(&w[0], "tt0000231"); item(&w[1], "tt0000232");
+    cat_definir_tudo(w, 2, NULL, 0);
+    assert(!strcmp(artehero_logo_sessao_observar(cat_item(0)), LOGO_ADDON));
+    assert(!artehero_logo_sessao_troca(cat_item(0)));
+    { int dois[2] = { 0, 1 }; desc_localizar_destaque(dois, 2); esperar(); }
+    assert(!strcmp(artehero_logo_sessao_observar(cat_item(0)), LOGO_ADDON));   // ate a textura chegar
+    novo = artehero_logo_sessao_troca(cat_item(0));
+    assert(novo && !strcmp(novo, LOGO_PT_HERO));
+    assert(!artehero_logo_sessao_troca(cat_item(1)));                          // nao e o da tela
+    artehero_logo_sessao_trocar(cat_item(0), novo);
+    assert(!strcmp(artehero_logo_sessao_observar(cat_item(0)), LOGO_PT_HERO));
+    assert(!artehero_logo_sessao_troca(cat_item(0)));
+    puts("ok  o logo que a Home ja mostrava da lugar ao traduzido"); }
+
   { char dir[] = "/tmp/nuvio-loc-XXXXXX";
     CatItem cw;
     fakeDados = mkdtemp(dir); assert(fakeDados);
