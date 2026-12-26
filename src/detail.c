@@ -34,6 +34,8 @@
 #include "biblioteca.h"
 #include "detail_acoes.h"
 #include "filmo.h"
+#include "creditotoca.h"
+#include "teclavoltar.h"
 #include "focoprof.h"
 #include "posterprov.h"
 #include "episodios.h"
@@ -385,6 +387,7 @@ static int  pessoaFoco;
 // linhas na tela; sem isto o resto dos creditos era cortado sem aviso.
 static int  pessoaLinha;
 static int  pedAbrir = -1;
+static CreditoToca tocaCredito;   // Continuar ou Rever na ficha da pessoa
 // DE ONDE SE VEIO, quando um titulo e aberto de dentro de outro (Recomendacoes,
 // filmografia, colecao). Sem isto o Voltar fechava a pagina e caia na Home em
 // vez de voltar ao titulo anterior (dono, 05/10/2026). Zerada quando a pagina
@@ -2202,7 +2205,7 @@ static void abrirInterno(const HomeItem *it) {
   toqueSecAtiva = -1; toquePessoaOffset = 0;
 #endif
   relFoco = 0; colListaAberta = 0; colListaFoco = 0;
-  colListaScroll = colListaVel = 0.0f; pedAbrir = -1; ratTemp = 0; ratSinc = 0;
+  colListaScroll = colListaVel = 0.0f; pedAbrir = -1; creditotoca_limpar(&tocaCredito); ratTemp = 0; ratSinc = 0;
   trailerDesde = 0; trailerTentado = 0;
 #ifndef __EMSCRIPTEN__
   trailerYtFalhou = 0; trailerAutoQual = 0;
@@ -2375,7 +2378,7 @@ void detail_fechar(void) {
   heroSpecFecharOverlays();
   if (!aberto || saindo) return;
   faroldetalhe_fechar();
-  pessoaAberta = 0;
+  pessoaAberta = 0; creditotoca_limpar(&tocaCredito);
   nivel = 0;
   saindo = 1;
   pedReproduzir = 0; pedDoInicio = 0; pedReproduzirExterno = 0;
@@ -2393,7 +2396,7 @@ void detail_fechar_seco(void) {
   heroSpecFecharOverlays();
   if (!aberto) return;
   faroldetalhe_fechar();
-  pessoaAberta = 0;
+  pessoaAberta = 0; creditotoca_limpar(&tocaCredito);
   nivel = 0;
   saindo = 1;
   pedReproduzir = 0; pedDoInicio = 0; pedReproduzirExterno = 0;
@@ -3960,6 +3963,7 @@ static void abrirCredito(void) {
   // Keep the person page visible until the router opens the title.
   const char *id = pessoa_credito_imdb(pessoaFoco);
   int alvo = id[0] ? cat_indice_por_imdb(id) : -1;
+  creditotoca_limpar(&tocaCredito);   // outro pedido: a intencao do anterior cai
   if (alvo >= 0) { pedAbrir = alvo; }
   // Nao esta no catalogo: busca o meta e abre quando chegar. Quem
   // termina o trabalho e o roteador, que ja acompanha o resultado.
@@ -4728,6 +4732,7 @@ static void detail_evento_(const SDL_Event *e) {
   // (vcR3S) comem o teclado enquanto abertas.
   if (dethero_nota_aberta()) { dethero_nota_evento(e); return; }
   if (rewatchui_confirmar_aberta()) { rewatchui_confirmar_evento(e); return; }
+  if (pessoaAberta && nv_tecla_voltar(e)) creditotoca_limpar(&tocaCredito);   // desistiu: se o titulo ainda abrir, nao toca
   if (pessoaAberta) { filmo_evento(e); return; }
 #ifdef NV_TOUCH_UI
   toqueDetalheSincronizarModo();
@@ -6057,8 +6062,11 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   if (!aberto) { blocoAnt[0] = blocoAnt[1] = blocoAnt[2] = -1.0f; return; }
   if (pessoaAberta) {
     if (filmo_atualizar(dt)) pessoaAberta = 0;
-    int credit = filmo_titulo();
-    if (credit >= 0) { pessoaFoco = credit; abrirCredito(); }
+    int toca = filmo_tocar(), credit = filmo_titulo();
+    if (credit >= 0) {
+      pessoaFoco = credit; abrirCredito();
+      if (toca) creditotoca_armar(&tocaCredito, pessoa_credito_imdb(credit), pessoa_credito_tmdb(credit), pessoa_credito_tipo(credit));
+    }
   }
   if (pessoaAberta && pessoa_falhou()) {
     pessoaAberta = 0;
@@ -12399,6 +12407,9 @@ int detail_pediu_abrir(void) {
   pedAbrir = -1;
   if (v >= 0 && farolsinal_uso_limpar_alvo) farolsinal_uso_limpar_alvo(NULL);
   return v;
+}
+int detail_credito_toca(const CatItem *c) {
+  return creditotoca_tomar(&tocaCredito, c ? c->imdb : NULL, c ? c->tmdb : 0, c ? c->tipo : NULL);
 }
 void detail_trilha_notar(void) { trilhaPendente = 1; }
 void detail_volta_notar(int novo) {

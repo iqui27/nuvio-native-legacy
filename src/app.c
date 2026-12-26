@@ -147,7 +147,6 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "homeestado.h"
 #include "trailer.h"
 #include "detail.h"
-#include "filmo.h"
 #include "musicaui.h"
 #include "menu.h"
 #include "ios.h"
@@ -7995,8 +7994,8 @@ static void trocaDeTituloSeSolicitada(void) {
   int alvo = detail_pediu_abrir();
   if (alvo >= 0) {
     const CatItem *c = cat_item(alvo);
+    int toca = detail_credito_toca(c);   // Continuar ou Rever na ficha da pessoa
     if (podeAbrirPorIndice(c)) {
-      int toca = filmo_tocar();   // Continuar ou Rever na ficha da pessoa
       detail_volta_notar(alvo); abrirItemPorIndice(alvo, c);
       if (toca && detail_aberto()) detail_pedir_reproduzir();
     }
@@ -8005,7 +8004,8 @@ static void trocaDeTituloSeSolicitada(void) {
   // Titulo que veio de FORA do catalogo: a descoberta buscou o meta num fio e
   // avisa aqui quando ele entrou. Abrir no fio da rede seria mexer na tela de
   // outro fio; este e o unico lugar que abre titulo.
-  { int novo = desc_titulo_pronto();
+  // `buscando` e lido ANTES: o fio publica o indice e so depois baixa a bandeira.
+  { int buscando = desc_titulo_buscando(), novo = desc_titulo_pronto();
     // Pedido de dentro do PLAYER (relacionado que nao esta no catalogo): o
     // detalhe abria por baixo do video e ninguem via — "clico e nao faz nada".
     // O caminho do titulo que JA esta no catalogo (posplay_pediu_titulo)
@@ -8014,12 +8014,15 @@ static void trocaDeTituloSeSolicitada(void) {
     if (novo >= 0 && ctxlista_tomar(novo)) novo = -1;
     // Pedido de "Reproduzir" em item tmdb: do Ver tudo (B8): preserva intencao.
     if (novo >= 0 && vertudo_tomar_titulo_tmdb(novo)) novo = -1;
+    if (novo < 0 && !buscando) detail_credito_toca(NULL);   // falhou ou foi para outro dono
     if (novo >= 0) {
       const CatItem *c = cat_item(novo);
+      int toca = detail_credito_toca(c);
       if (podeAbrirPorIndice(c)) {
         if (player_aberto() || player_retido()) player_encerrar();
         detail_volta_notar(novo);
         abrirItemPorIndice(novo, c);
+        if (toca && detail_aberto()) detail_pedir_reproduzir();
 #ifdef NV_ANDROID
         if (tvHomePending.tipo == DL_TOCAR && detail_aberto() &&
             tvHomePending.tvProfile == perfis_ativo() && ajustes_tv_home() && !perfil_infantil_ativo() &&
