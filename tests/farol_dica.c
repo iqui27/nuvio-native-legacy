@@ -666,6 +666,11 @@ int main(void) {
   testeTresDiasECota(dir);
   testeTodasAcoes();
   testePrepararEPortoes();
+  // Logout: o que o Sense guardou desta conta sai do disco com ela.
+  { static const char *const N[] = { "sense-fatos-p2.txt", "uso-home-p1.txt", "sense-home-p1.txt", "sense-home-undo-p1.txt" }; char *t;
+    for (int i = 0; i < 4; i++) assert(dados_gravar(N[i], "1 da conta que saiu\n"));
+    faroldica_esquecer_disco();
+    for (int i = 0; i < 4; i++) { t = dados_ler(N[i]); assert(!t); free(t); } }
 
   // P2 formado com Diario T4E6 preserva T/E em faroldica_executar mesmo apos
   // republicacao no catalogo com T0E0 ou outro episodio (T1E2), sem mutar o

@@ -1108,6 +1108,11 @@ void gfx_sense_fio(const float *xy, int n, float w0, float w1, float ate, float 
 // `_em`: a mesma cena num card de canto `raio`; `x` conta da borda esquerda dele.
 void gfx_sense_costura_em(GfxRect r, float raio, GLuint ta, float pa, GLuint tb, float pb, float x, float k, float escA, float escB, float luz, float comp, float a);
 void gfx_sense_costura(GLuint ta, float pa, GLuint tb, float pb, float x, float k, float escA, float escB, float luz, float comp, float a);
+// A CENA DO DESCANSO (sensedesc.h): arte de tela cheia vista por uma abertura redonda de raio `r`
+// em (cx, cy), com o veu de leitura no canto do texto (0 baixo-esquerda, 1 baixo-direita, 2
+// alto-esquerda), a borda acesa (`brilho`) e o grao contra faixas. Uma passada opaca sobre o preto,
+// so no quadrado que a abertura ocupa.
+void gfx_sense_cena(GLuint t, float asp, float cx, float cy, float r, int canto, float brilho, float a);
 GLuint gfx_snap_tex(void);
 // O snapshot na tela toda, indo do nitido (p 0) ao desfocado sob o veu (p 1).
 void gfx_snap_fundo(float raioPx, float p, float veu, float cr, float cg, float cb);

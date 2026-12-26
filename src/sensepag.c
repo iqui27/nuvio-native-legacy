@@ -21,6 +21,7 @@
 #include "ponteiro.h"
 #include "progresso.h"
 #include "salvos.h"
+#include "seguro.h"
 #include "sensefatos.h"
 #include "tex_cache.h"
 #include "text.h"
@@ -108,6 +109,7 @@ static void deId(Tit *t, const char *id, int serie) {
 #include "sensepag_semana.inc"
 #include "sensepag_noite.inc"
 #include "sensepag_home.inc"
+#include "sensepag_descanso.inc"
 
 int sensepag_abrir(int q) {
   int ok = 0;
@@ -119,7 +121,7 @@ int sensepag_abrir(int q) {
   return 1;
 }
 int  sensepag_aberta(void) { return P.qual; }
-void sensepag_esquecer(void) { memset(&P, 0, sizeof P); memset(&Ho, 0, sizeof Ho); memset(&Des, 0, sizeof Des); memset(&E7, 0, sizeof E7); memset(&Nt, 0, sizeof Nt); duN = 0; }
+void sensepag_esquecer(void) { memset(&P, 0, sizeof P); memset(&Ho, 0, sizeof Ho); memset(&Des, 0, sizeof Des); memset(&E7, 0, sizeof E7); memset(&Nt, 0, sizeof Nt); memset(&Ds, 0, sizeof Ds); duN = 0; }
 void sensepag_fechar(void) { P.qual = 0; }
 int  sensepag_pediu(FarolDica *d, int *tocar) { if (!P.pedido || P.qual) return 0; P.pedido = 0; *d = P.alvo; *tocar = P.tocar; return 1; }
 void sensepag_evento(const SDL_Event *e) {
