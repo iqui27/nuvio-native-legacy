@@ -1547,7 +1547,10 @@ static void gradeSalvar(void) {
 }
 
 // Passo de 208 px; a forma em foco fica no meio, menos nas pontas da faixa.
-#define TR_W   1824.0f
+// A faixa ocupa a tela menos 48 px de cada lado. Com a interface ampliada a tela virtual
+// encolhe, e a faixa com ela: em 120% a ultima forma ficava fora do alcance.
+static float trLarg(void) { return 1920.0f / fmaxf(gfx_escala_ui(), 1.0f) - 96.0f; }
+#define TR_W   trLarg()
 #define TR_PAD 28.0f
 #define TR_CEL 196.0f
 #define TR_PASSO 208.0f
