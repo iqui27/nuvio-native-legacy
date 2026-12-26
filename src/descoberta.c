@@ -7907,6 +7907,11 @@ static NvPerfilSessao locSessao;
 static volatile int locVivo, locDeNovo;
 static pthread_mutex_t locFilaTrava = PTHREAD_MUTEX_INITIALIZER;
 
+// artehero.c avisa a Home, que ja escolheu o logo; as bancadas ligam sem ele.
+__attribute__((weak)) void artehero_logo_sessao_localizado(const char *imdb, const char *logo) {
+  (void)imdb; (void)logo;
+}
+
 static void *fioLocalizar(void *u) {
   int novos = 0;
   (void)u;
@@ -7937,8 +7942,10 @@ static void *fioLocalizar(void *u) {
       // so titulo, sinopse, logo e fundo entram, e so se o indice ainda e este
       // titulo. Nada mais do item e reescrito.
       if (locValoresDoItem(e, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo,
-                           fundo, sizeof fundo))
+                           fundo, sizeof fundo)) {
         descCatLocalizado(lista[k], imdb, tit, sin, logo, fundo);
+        if (logo[0] && strcmp(logo, e->logo)) artehero_logo_sessao_localizado(imdb, logo);
+      }
       free(e);
     }
     pthread_mutex_lock(&locFilaTrava);
@@ -8215,11 +8222,6 @@ static int ldFalta(const CatItem *c, int *rede) {
   return 1;
 }
 
-// artehero.c avisa a Home, que ja escolheu o logo; as bancadas ligam sem ele.
-__attribute__((weak)) void artehero_logo_sessao_localizado(const char *imdb, const char *logo) {
-  (void)imdb; (void)logo;
-}
-
 static int ldMudou(void) {
   int r;
   pthread_mutex_lock(&ldTrava); r = ldDeNovo; pthread_mutex_unlock(&ldTrava);
@@ -8249,6 +8251,9 @@ static void *fioLocalizarDestaque(void *u) {
       if (rede) {
         char id[24], chave[64], neg[24];
         const char *tipo;
+        // O texto que o cache ja tem nao espera a rede: so o logo falta.
+        if (ldValores(e, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo))
+          descCatLocalizado(lista[k], e->imdb, tit, sin, "", "");
         SDL_Delay(HSIN_PAUSA_MS);          // quem so passa pelo card nao gera pedido
         if (ldMudou()) { free(e); break; }
         locChaveDoItem(e, id, sizeof id, &tipo);

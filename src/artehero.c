@@ -825,9 +825,10 @@ const char *artehero_logo_sessao_observar(const CatItem *item) {
   return url;
 }
 
-// Um lote do destaque tem o titulo em foco e os vizinhos, e qualquer deles pode
-// ser o da sessao quando o aviso chega: ficam os ultimos.
-#define LOGO_LOC_N 8
+// Um lote do destaque (8) ou do Continuar assistindo (32) tem o titulo em foco e
+// outros, e qualquer deles pode ser o da sessao quando o aviso chega: ficam os
+// ultimos.
+#define LOGO_LOC_N 40
 static struct { char imdb[sizeof(((CatItem *)0)->imdb)]; char logo[sizeof(((CatItem *)0)->logo)]; }
   logoLoc[LOGO_LOC_N];
 static int logoLocProx, logoLocHa;

@@ -67,6 +67,11 @@ static void igualIngles(const CatItem *c) {
 // Uma abertura nova: a memoria do cache some, o arquivo fica.
 static void reabrir(void) { memset(locCache, 0, sizeof locCache); locDiscoLido = 0; }
 
+static char sinopseNaRede[900];
+static void verNaRede(const char *u) {
+  if (strstr(u, "themoviedb")) snprintf(sinopseNaRede, sizeof sinopseNaRede, "%s", cat_item(0)->sinopse);
+}
+
 static void pedir(void) { int um[1] = { 0 }; desc_localizar_destaque(um, 1); esperar(); }
 
 int main(void) {
@@ -203,6 +208,30 @@ int main(void) {
     pedir();
     assert(nPedidos == antes);
     puts("ok  logo do addon no cache nao dispensa o do idioma");
+
+    // O texto que o Continuar guardou aparece antes de a rede responder pelo logo.
+    item(&v[0], "tt0000243"); cat_definir_tudo(v, 1, NULL, 0);
+    desc_localizar_indices((int[]){ 0 }, 1);
+    while (locVivo) usleep(2000);
+    item(&v[0], "tt0000243"); cat_definir_tudo(v, 1, NULL, 0);
+    sinopseNaRede[0] = 0; pedidoMetaHook = verNaRede;
+    pedir();
+    pedidoMetaHook = NULL;
+    assert(!strcmp(sinopseNaRede, "Sinopse em portugues.") && !strcmp(cat_item(0)->logo, LOGO_PT));
+    puts("ok  o texto do cache nao espera o logo");
+
+    // O logo que o Continuar trouxe tambem chega ao destaque que a Home mostra.
+    addonResp = "{\"meta\":{\"id\":\"tt0000244\",\"type\":\"movie\",\"name\":\"Addon\",\"logo\":\"https://a.test/novo.png\"}}";
+    item(&v[0], "tt0000244"); cat_definir_tudo(v, 1, NULL, 0);
+    snprintf(v[0].logo, sizeof v[0].logo, "https://images.metahub.space/logo/medium/tt0000244/img");
+    cat_definir_tudo(v, 1, NULL, 0);
+    assert(artehero_logo_sessao_observar(cat_item(0)));
+    desc_localizar_indices((int[]){ 0 }, 1);
+    while (locVivo) usleep(2000);
+    assert(!strcmp(cat_item(0)->logo, "https://a.test/novo.png") && artehero_logo_sessao_troca(cat_item(0)));
+    puts("ok  o Continuar tambem avisa a Home do logo novo");
+    item(&v[0], "tt0000241"); snprintf(v[0].logo, sizeof v[0].logo, "%s", LOGO_PT);
+    addonResp = "{\"meta\":{\"id\":\"tt0000241\",\"type\":\"movie\",\"name\":\"Addon\",\"logo\":\"" LOGO_ADDON "\"}}";
 
     reabrir();
     cw = v[0];
