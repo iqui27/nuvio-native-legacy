@@ -7395,9 +7395,9 @@ static int arteDoAddon(const char *tipo, const char *id, char *logo, size_t nl,
 // 192 e nao 64: as fileiras de addon tambem entram (desc_localizar_destaque), e
 // passear por elas nao pode expulsar o texto do Continuar assistindo.
 #define LOC_N 192
-static struct { char chave[64]; char titulo[160]; char sinopse[900];
-                char logo[512]; char fundo[512]; int ok, doDisco; long quando; }
-  locCache[LOC_N];
+typedef struct { char chave[64]; char titulo[160]; char sinopse[900];
+                 char logo[512]; char fundo[512]; int ok, doDisco; long quando; } LocEntrada;
+static LocEntrada locCache[LOC_N];
 static int locProx;
 static pthread_mutex_t locTrava = PTHREAD_MUTEX_INITIALIZER;
 
@@ -7524,6 +7524,8 @@ static void locGuardar(const char *chave, const char *tit, const char *sin,
 #endif
 const char *dados_dir(void);
 static int locDiscoLido;
+// Quem escreve ou apaga o ARQUIVO. Sempre antes de locTrava, nunca dentro dela.
+static pthread_mutex_t locArqTrava = PTHREAD_MUTEX_INITIALIZER;
 
 static int locCaminho(char *dst, size_t n) {
   if (!dados_caminho(dst, (unsigned)n, "loc-texto.txt")) return 0;
@@ -7557,30 +7559,38 @@ static void locIdentidade(char *dst, size_t n) {
   snprintf(dst, n, "loc1 %s %d", u ? u : "", perfis_ativo());
 }
 
+// O fio de desenho le locCache a cada foco (ldFalta): a gravacao parte de uma
+// copia, para ele nunca esperar o armazenamento da TV.
 static void locSalvarDisco(void) {
   char caminho[600], tmp[620], ident[128];
+  LocEntrada *copia;
   FILE *f;
   int i, n = 0;
   if (!locCaminho(caminho, sizeof caminho)) return;
   snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
   locIdentidade(ident, sizeof ident);
+  copia = malloc(sizeof *copia * LOC_N);
+  if (!copia) return;
+  pthread_mutex_lock(&locArqTrava);
+  pthread_mutex_lock(&locTrava);
+  for (i = 0; i < LOC_N; i++)
+    if (locCache[i].chave[0] && locCache[i].ok) copia[n++] = locCache[i];
+  pthread_mutex_unlock(&locTrava);
   LOC_FS_TRAVAR();
   f = fopen(tmp, "w");
-  if (!f) { LOC_FS_LIBERAR(); return; }
+  if (!f) { LOC_FS_LIBERAR(); pthread_mutex_unlock(&locArqTrava); free(copia); return; }
   fprintf(f, "%s\n", ident);
-  pthread_mutex_lock(&locTrava);
-  for (i = 0; i < LOC_N; i++) {
-    if (!locCache[i].chave[0] || !locCache[i].ok) continue;
-    locEscapar(f, locCache[i].chave);   fputc('\t', f);
-    locEscapar(f, locCache[i].titulo);  fputc('\t', f);
-    locEscapar(f, locCache[i].sinopse); fputc('\t', f);
-    locEscapar(f, locCache[i].logo);    fputc('\t', f);
-    locEscapar(f, locCache[i].fundo);   fputc('\n', f);
-    n++;
+  for (i = 0; i < n; i++) {
+    locEscapar(f, copia[i].chave);   fputc('\t', f);
+    locEscapar(f, copia[i].titulo);  fputc('\t', f);
+    locEscapar(f, copia[i].sinopse); fputc('\t', f);
+    locEscapar(f, copia[i].logo);    fputc('\t', f);
+    locEscapar(f, copia[i].fundo);   fputc('\n', f);
   }
-  pthread_mutex_unlock(&locTrava);
   if (fclose(f) != 0 || rename(tmp, caminho) != 0) remove(tmp);
   LOC_FS_LIBERAR();
+  pthread_mutex_unlock(&locArqTrava);
+  free(copia);
   LOC_MARCAR_SUJO();
   printf("[desc] texto localizado gravado: %d titulo(s)\n", n);
   fflush(stdout);
@@ -7635,14 +7645,19 @@ static void locLerDisco(void) {
 
 void desc_loc_apagar(void) {
   char caminho[600];
+  // Uma gravacao em curso termina antes: senao o rename dela traria de volta o
+  // texto apagado.
+  pthread_mutex_lock(&locArqTrava);
   pthread_mutex_lock(&locTrava);
   memset(locCache, 0, sizeof locCache);
   locProx = 0;
   pthread_mutex_unlock(&locTrava);
-  if (!locCaminho(caminho, sizeof caminho)) return;
-  LOC_FS_TRAVAR();
-  if (remove(caminho) == 0) LOC_MARCAR_SUJO();
-  LOC_FS_LIBERAR();
+  if (locCaminho(caminho, sizeof caminho)) {
+    LOC_FS_TRAVAR();
+    if (remove(caminho) == 0) LOC_MARCAR_SUJO();
+    LOC_FS_LIBERAR();
+  }
+  pthread_mutex_unlock(&locArqTrava);
 }
 
 // Id do titulo ("tt123" de "tt123:1:2") e tipo do meta ("movie"/"series") de um

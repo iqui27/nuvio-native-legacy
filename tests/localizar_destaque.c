@@ -10,9 +10,24 @@
 //   5. falha nao repete o pedido;
 //   6. foco e vizinhos saem com UMA revisao do catalogo, e o que ja estava
 //      pronto sai mesmo quando o foco muda no meio do lote;
-//   7. em ingles, ou com texto e arte do TMDB desligados, nada acontece.
+//   7. a gravacao do arquivo nao segura a trava que o fio de desenho pega;
+//   8. em ingles, ou com texto e arte do TMDB desligados, nada acontece.
 //
 //   bash tests/localizar_destaque.sh
+#include <errno.h>
+#include <pthread.h>
+#include <stdio.h>
+static pthread_mutex_t *travaVista;   // locTrava, so quando o caso 7 liga
+static int escritos, escritosComTrava;
+static int fputcVigiado(int c, FILE *f) {
+  if (travaVista) {
+    escritos++;
+    if (pthread_mutex_trylock(travaVista) == EBUSY) escritosComTrava++;
+    else pthread_mutex_unlock(travaVista);
+  }
+  return putc(c, f);
+}
+#define fputc fputcVigiado
 #define main detalheanime_main
 #include "detalheanime.c"
 #undef main
@@ -118,6 +133,22 @@ int main(void) {
     assert(!strcmp(cat_item(3)->titulo, "Titulo em portugues"));
     puts("ok  foco que muda no meio do lote nao perde o texto pronto");
     antes = nPedidos; }
+
+  { char dir[] = "/tmp/nuvio-loc-XXXXXX", arq[200], linha[2400];
+    FILE *f;
+    int linhas = 0;
+    fakeDados = mkdtemp(dir); assert(fakeDados);
+    travaVista = &locTrava; locSalvarDisco(); travaVista = NULL;
+    assert(escritos > 0 && escritosComTrava == 0);
+    snprintf(arq, sizeof arq, "%s/loc-texto.txt", dir);
+    f = fopen(arq, "r"); assert(f);
+    while (fgets(linha, sizeof linha, f)) linhas++;
+    fclose(f);
+    assert(linhas > 4);                       // identidade e os titulos traduzidos
+    desc_loc_apagar();
+    assert(access(arq, F_OK) != 0 && rmdir(dir) == 0);
+    fakeDados = "";
+    puts("ok  gravacao do arquivo fora da trava do cache"); }
 
   item(&v[0], "tt0000204");
   cat_definir_tudo(v, 1, NULL, 0);
