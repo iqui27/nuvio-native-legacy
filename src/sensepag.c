@@ -21,6 +21,7 @@
 #include "ponteiro.h"
 #include "progresso.h"
 #include "salvos.h"
+#include "seguro.h"
 #include "sensefatos.h"
 #include "tex_cache.h"
 #include "text.h"
