@@ -15,7 +15,7 @@
 
 typedef struct {
   char termo[SPP_TERMO];   // normalizado
-  int  n;                  // -1 = falhou (nao fica no cache como resposta)
+  int  n;                  // -1 = pessoas ainda nao vieram (so os titulos): pendente ou falhou
   SpotPessoa p[SPP_MAX];
   int nt;                  // titulos: -1 = ainda nao
   SpotTitulo t[SPT_MAX];
@@ -211,6 +211,9 @@ static Resp *vaga(void) {
   return &cache[v];
 }
 
+// Os titulos chegam antes e ja criam a entrada: sozinhos nao sao a resposta.
+static int respondido(const Resp *r) { return r && r->n >= 0; }
+
 static void codificar(const char *s, char *dst, size_t cap) {
   size_t z = 0;
   const unsigned char *c;
@@ -303,7 +306,7 @@ void spotpessoa_atualizar(unsigned agora) {
   pthread_t t;
   pthread_mutex_lock(&trava);
   if (fioVivo || falhou || busca_codepoints(querido) < SPP_MIN_CP || agora - queridoDesde < SPP_ESPERA_MS ||
-      achar(querido) || (!desc_chave_tmdb()[0] && !baixarTeste)) {
+      respondido(achar(querido)) || (!desc_chave_tmdb()[0] && !baixarTeste)) {
     pthread_mutex_unlock(&trava);
     return;
   }
@@ -327,7 +330,7 @@ int spotpessoa_n(const char *termo) {
   pthread_mutex_lock(&trava);
   r = achar(t);
   n = r ? r->n : -1;
-  if (!r && falhou && !strcmp(t, querido)) n = SPP_FALHOU;
+  if (!respondido(r) && falhou && !strcmp(t, querido)) n = SPP_FALHOU;
   if (r) r->uso = ++relogioUso;
   pthread_mutex_unlock(&trava);
   return n;
