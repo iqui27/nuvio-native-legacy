@@ -3281,6 +3281,8 @@
   T("Canais sem categoria ganham uma sugestão de grupo pelo nome.", "Kanály bez kategórie dostanú návrh skupiny podľa názvu."),
   T("Canais testados", "Otestované kanály"),
   T("Canais · %d", "Kanály · %d"),
+  T("Canais · %d–%d de %d", "Canais · %d–%d de %d"),
+  T("Canais · %s–%s de %s", "Canais · %s–%s de %s"),
   T("Canais, EPG e gravações", "Kanály, EPG a nahrávky"),
   T("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "Kanály, časy a náhľad na jednej obrazovke. Prehliadajte a nestraťte z očí, čo práve beží."),
   T("Canal", "Kanál"),

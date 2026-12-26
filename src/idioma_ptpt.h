@@ -3281,6 +3281,8 @@
   T("Canais sem categoria ganham uma sugestão de grupo pelo nome.", "Canais sem categoria recebem uma sugestão de grupo pelo nome."),
   T("Canais testados", "Canais testados"),
   T("Canais · %d", "Canais · %d"),
+  T("Canais · %d–%d de %d", "Canais · %d–%d de %d"),
+  T("Canais · %s–%s de %s", "Canais · %s–%s de %s"),
   T("Canais, EPG e gravações", "Canais, EPG e gravações"),
   T("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "Canais, horários e pré-visualização no mesmo ecrã. Navegue sem perder o que está a dar."),
   T("Canal", "Canal"),

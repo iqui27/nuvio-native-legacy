@@ -3281,6 +3281,8 @@
   T("Canais sem categoria ganham uma sugestão de grupo pelo nome.", "Kanalen zonder categorie krijgen een groepssuggestie op basis van de naam."),
   T("Canais testados", "Geteste kanalen"),
   T("Canais · %d", "Kanalen · %d"),
+  T("Canais · %d–%d de %d", "Canais · %d–%d de %d"),
+  T("Canais · %s–%s de %s", "Canais · %s–%s de %s"),
   T("Canais, EPG e gravações", "Kanalen, EPG en opnames"),
   T("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "Zenders, tijden en voorbeeld op hetzelfde scherm. Blader zonder te missen wat er bezig is."),
   T("Canal", "Kanaal"),

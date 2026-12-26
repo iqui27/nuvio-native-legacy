@@ -3281,6 +3281,8 @@
   T("Canais sem categoria ganham uma sugestão de grupo pelo nome.", "Els canals sense categoria reben un suggeriment de grup basat en el seu nom."),
   T("Canais testados", "Canals provats"),
   T("Canais · %d", "Canals · %d"),
+  T("Canais · %d–%d de %d", "Canais · %d–%d de %d"),
+  T("Canais · %s–%s de %s", "Canais · %s–%s de %s"),
   T("Canais, EPG e gravações", "Canals, EPG i enregistraments"),
   T("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "Canals, horaris i vista prèvia a la mateixa pantalla. Navega sense perdre't el que fan."),
   T("Canal", "Canal"),

@@ -3281,6 +3281,8 @@
   T("Canais sem categoria ganham uma sugestão de grupo pelo nome.", "未分類的頻道會依名稱獲得群組建議。"),
   T("Canais testados", "已測試的頻道"),
   T("Canais · %d", "頻道 · %d"),
+  T("Canais · %d–%d de %d", "Canais · %d–%d de %d"),
+  T("Canais · %s–%s de %s", "Canais · %s–%s de %s"),
   T("Canais, EPG e gravações", "頻道、EPG 和錄音"),
   T("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "頻道、時間和預覽在同一畫面顯示。隨意瀏覽，不錯過正在播的內容。"),
   T("Canal", "頻道"),

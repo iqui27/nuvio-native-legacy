@@ -3281,6 +3281,8 @@
   T("Canais sem categoria ganham uma sugestão de grupo pelo nome.", "Canalele fără categorie primesc o sugestie de grup după nume."),
   T("Canais testados", "Canale testate"),
   T("Canais · %d", "Canale · %d"),
+  T("Canais · %d–%d de %d", "Canais · %d–%d de %d"),
+  T("Canais · %s–%s de %s", "Canais · %s–%s de %s"),
   T("Canais, EPG e gravações", "Canale, EPG și înregistrări"),
   T("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "Canale, ore și previzualizare pe același ecran. Navighează fără să pierzi ce se difuzează."),
   T("Canal", "Canal"),

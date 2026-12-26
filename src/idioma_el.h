@@ -3281,6 +3281,8 @@
   T("Canais sem categoria ganham uma sugestão de grupo pelo nome.", "Τα κανάλια χωρίς κατηγορία παίρνουν πρόταση ομάδας από το όνομα."),
   T("Canais testados", "Κανάλια που δοκιμάστηκαν"),
   T("Canais · %d", "Κανάλια · %d"),
+  T("Canais · %d–%d de %d", "Canais · %d–%d de %d"),
+  T("Canais · %s–%s de %s", "Canais · %s–%s de %s"),
   T("Canais, EPG e gravações", "Κανάλια, EPG και ηχογραφήσεις"),
   T("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "Κανάλια, ώρες και προεπισκόπηση στην ίδια οθόνη. Περιηγηθείτε χωρίς να χάνετε ό,τι παίζει."),
   T("Canal", "Κανάλι"),

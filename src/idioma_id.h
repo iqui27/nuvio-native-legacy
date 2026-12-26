@@ -3281,6 +3281,8 @@
   T("Canais sem categoria ganham uma sugestão de grupo pelo nome.", "Saluran tanpa kategori mendapat saran grup berdasarkan nama."),
   T("Canais testados", "Kanal yang diuji"),
   T("Canais · %d", "Kanal · %d"),
+  T("Canais · %d–%d de %d", "Canais · %d–%d de %d"),
+  T("Canais · %s–%s de %s", "Canais · %s–%s de %s"),
   T("Canais, EPG e gravações", "Saluran, EPG dan rekaman"),
   T("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "Saluran, jadwal, dan pratinjau di layar yang sama. Jelajahi tanpa ketinggalan yang sedang tayang."),
   T("Canal", "Kanal"),

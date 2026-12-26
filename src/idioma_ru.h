@@ -3281,6 +3281,8 @@
   T("Canais sem categoria ganham uma sugestão de grupo pelo nome.", "Каналам без категории группа предлагается по названию."),
   T("Canais testados", "Проверенные каналы"),
   T("Canais · %d", "Каналы · %d"),
+  T("Canais · %d–%d de %d", "Canais · %d–%d de %d"),
+  T("Canais · %s–%s de %s", "Canais · %s–%s de %s"),
   T("Canais, EPG e gravações", "Каналы, EPG и записи"),
   T("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "Каналы, время и предпросмотр на одном экране. Листайте, не теряя того, что идёт."),
   T("Canal", "Канал"),

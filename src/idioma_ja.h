@@ -3281,6 +3281,8 @@
   T("Canais sem categoria ganham uma sugestão de grupo pelo nome.", "カテゴリのないチャンネルには、名前からグループが提案されます。"),
   T("Canais testados", "テストしたチャンネル"),
   T("Canais · %d", "チャンネル · %d"),
+  T("Canais · %d–%d de %d", "Canais · %d–%d de %d"),
+  T("Canais · %s–%s de %s", "Canais · %s–%s de %s"),
   T("Canais, EPG e gravações", "チャンネル、EPG、録画"),
   T("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "チャンネル、放送時間、プレビューを同じ画面に。今の番組を見逃さずに探せます。"),
   T("Canal", "チャンネル"),

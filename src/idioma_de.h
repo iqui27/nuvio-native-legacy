@@ -3281,6 +3281,8 @@
   T("Canais sem categoria ganham uma sugestão de grupo pelo nome.", "Kanäle ohne Kategorie erhalten einen Gruppenvorschlag anhand des Namens."),
   T("Canais testados", "Getestete Sender"),
   T("Canais · %d", "Sender · %d"),
+  T("Canais · %d–%d de %d", "Canais · %d–%d de %d"),
+  T("Canais · %s–%s de %s", "Canais · %s–%s de %s"),
   T("Canais, EPG e gravações", "Kanäle, EPG und Aufnahmen"),
   T("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "Sender, Sendezeiten und Vorschau auf einem Bildschirm. Stöbere, ohne die laufende Sendung zu verpassen."),
   T("Canal", "Sender"),

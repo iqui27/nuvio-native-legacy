@@ -3281,6 +3281,8 @@
   T("Canais sem categoria ganham uma sugestão de grupo pelo nome.", "Kanali bez kategorije dobijaju prijedlog grupe prema nazivu."),
   T("Canais testados", "Testirani kanali"),
   T("Canais · %d", "Kanali · %d"),
+  T("Canais · %d–%d de %d", "Canais · %d–%d de %d"),
+  T("Canais · %s–%s de %s", "Canais · %s–%s de %s"),
   T("Canais, EPG e gravações", "Kanali, EPG i snimci"),
   T("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "Kanali, termini i pregled na istom ekranu. Listajte bez propuštanja onoga što je u toku."),
   T("Canal", "Kanal"),

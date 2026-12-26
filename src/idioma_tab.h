@@ -3281,6 +3281,8 @@
   { "Canais sem categoria ganham uma sugestão de grupo pelo nome.", "Uncategorized channels get a group suggestion based on their name." },
   { "Canais testados", "Channels tested" },
   { "Canais · %d", "Channels · %d" },
+  { "Canais · %d–%d de %d", "Canais · %d–%d de %d" },
+  { "Canais · %s–%s de %s", "Canais · %s–%s de %s" },
   { "Canais, EPG e gravações", "Channels, EPG and recordings" },
   { "Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "Channels, times and preview on the same screen. Browse without missing what's on." },
   { "Canal", "Channel" },

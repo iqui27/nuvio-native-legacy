@@ -3281,6 +3281,8 @@
   T("Canais sem categoria ganham uma sugestão de grupo pelo nome.", "A kategória nélküli csatornák név alapján csoportjavaslatot kapnak."),
   T("Canais testados", "Tesztelt csatornák"),
   T("Canais · %d", "Csatornák · %d"),
+  T("Canais · %d–%d de %d", "Canais · %d–%d de %d"),
+  T("Canais · %s–%s de %s", "Canais · %s–%s de %s"),
   T("Canais, EPG e gravações", "Csatornák, EPG és felvételek"),
   T("Canais, horários e prévia na mesma tela. Navegue sem perder o que está passando.", "Csatornák, időpontok és előnézet egy képernyőn. Böngéssz úgy, hogy közben nem maradsz le az adásról."),
   T("Canal", "Csatorna"),
