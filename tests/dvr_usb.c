@@ -14,6 +14,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 const char *i18n(const char *s) { return s; }
@@ -22,6 +23,14 @@ int ajustes_livetv_resolucao(void) { return 0; }
 int ajustes_timeshift_local(void) { return 1; }
 static char usb[512];
 static int temUsb = 1;
+static int poucoEspaco;
+int __real_statvfs(const char *, struct statvfs *);
+int __wrap_statvfs(const char *path, struct statvfs *st) {
+  int ok = __real_statvfs(path, st);
+  if (!ok && poucoEspaco && !strncmp(path, usb, strlen(usb)) && path[strlen(usb)] == '/')
+    st->f_bavail = 1;
+  return ok;
+}
 int p2pmotor_usb_volume(char *out, size_t n) {
   if (!temUsb) { out[0] = 0; return 0; }
   return snprintf(out, n, "%s", usb) < (int)n;
@@ -304,6 +313,20 @@ int main(int argc, char **argv) {
     assert(estado("c14") == DVR_AG_ERRO && dvr_listar_gravacoes(g, 64) == 0);
     pendrive(1); porta = viva;
     puts("ok   gravacao que nunca escreveu nada continua em erro"); }
+
+  // 14. Pendrive continua gravavel, mas nao tem mais espaco suficiente para
+  // uma nova captura. Depois do reinicio segue na TV e guarda a parte USB.
+  rel = 33000;
+  assert(dvr_agendar("c15", "Canal", "Jogo", rel, rel + 1000, 0));
+  dvr_passo(); esperarPartes(2);
+  reiniciar(); poucoEspaco = 1;
+  dvr_passo(); esperarPartes(1);
+  { char q[512]; assert(proxyts_dvr_parte(vaga(), 0, q, sizeof q, NULL) && strstr(q, "/c15_33000.r.ts")); }
+  usleep(100000); rel = 34001; dvr_passo(); poucoEspaco = 0;
+  n = contar(g, interna, &noUsb, &naTv);
+  assert(noUsb >= 2 && naTv >= 1);
+  for (int i = 0; i < n; i++) assert(dvr_apagar_gravacao(g[i].id));
+  puts("ok   pendrive com pouco espaco: reinicio continua na TV e preserva partes USB");
   dvr_reiniciar_estado();
   puts("dvr_usb: PASS");
   return 0;

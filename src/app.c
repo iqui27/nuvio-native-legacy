@@ -12185,6 +12185,9 @@ void app_atualizar(float dt, Uint32 agora) {
       // e escolha: lembrado, tiraria a pausa deste host quando o pendrive chegasse.
       if (!proxyts_disponivel()) atual = NULL;
 #endif
+      // TS continuo e outras fontes que nao podem usar o proxy nao devem
+      // ensinar uma rota direta para outros canais do mesmo host.
+      if (atual && (atual->tsContinuo || !proxyts_candidata(atual->url, atual->mp4))) atual = NULL;
       if (atual) rotahost_funcionou(atual->url, canalViaProxy, player_modo_canal_usado());
       canalMemorizado = 1;
     }

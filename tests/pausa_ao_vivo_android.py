@@ -66,8 +66,41 @@ teste = ("#include <assert.h>\nstatic int pausa, proxy;\n"
 rodar(teste, "-DANDROID=1", "-DNV_ANDROID")
 rodar(teste, "-DANDROID=0")
 assert "int px = ajusteRotaCanal()" in app
-assert re.search(r"#ifdef NV_ANDROID\n(?: *//[^\n]*\n)* *if \(!proxyts_disponivel\(\)\) atual = NULL;\n#endif\n"
-                 r" *if \(atual\) rotahost_funcionou\(", app)
+assert re.search(r"#ifdef NV_ANDROID\n(?: *//[^\n]*\n)* *if \(!proxyts_disponivel\(\)\) atual = NULL;\n#endif", app)
+
+# Um TS continuo nao precisa do proxy, mas a rota direta dele nao deve tirar
+# o timeshift de um canal HLS no mesmo host.
+inicio = app.index("    if (video_pronto() && !canalMemorizado) {")
+fim = app.index("    if (morta) {", inicio)
+trecho = app[inicio:fim]
+teste = ("""#include <assert.h>
+#include <stddef.h>
+typedef struct { const char *url; int tsContinuo, mp4; } Stream;
+static Stream fonte = { "https://host/live.ts", 1, 0 };
+static int canalFonteIdx, canalMemorizado, canalViaProxy, chamadas, proxy = 1;
+static const Stream *stream_item(int i) { (void)i; return &fonte; }
+static int video_pronto(void) { return 1; }
+static int proxyts_disponivel(void) { return proxy; }
+static int proxyts_candidata(const char *url, int mp4) { (void)url; return !mp4; }
+static int player_modo_canal_usado(void) { return 0; }
+static void rotahost_funcionou(const char *url, int viaProxy, int modo) {
+  (void)url; (void)viaProxy; (void)modo; chamadas++;
+}
+static void atualizar(void) {
+""" + trecho + """
+}
+int main(void) {
+  assert(proxyts_disponivel());
+  atualizar(); assert(!chamadas);
+  fonte.tsContinuo = 0; canalMemorizado = 0;
+  atualizar(); assert(chamadas == 1);
+  fonte.mp4 = 1; canalMemorizado = 0;
+  atualizar(); assert(chamadas == 1);
+  return 0;
+}
+""")
+rodar(teste, "-DNV_ANDROID")
+rodar(teste)
 
 # 4. Com o pendrive pronto, o canal comeca sem janela gravada. Isso nao e falta
 # de pendrive: o aviso so entra se a gravacao existia e parou.

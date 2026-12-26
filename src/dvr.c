@@ -1628,7 +1628,17 @@ void dvr_passo(void) {
       // guarda o destino pedido, para o trecho que ficou la entrar na lista.
       if (antes[0]) {
         if (access(res, W_OK) == 0 || destinoFora(antes)) naReserva = 1;
-        else if (access(antes, W_OK) == 0) snprintf(arq, sizeof arq, "%s", antes);
+        else if (access(antes, W_OK) == 0) {
+          char vol[384] = "";
+          int (*usb)(char *, size_t) = p2pmotor_usb_volume;
+          // Um pendrive gravavel pode ter ficado abaixo do espaco minimo.
+          // Nessa situacao continua na reserva, preservando as partes antigas.
+          if (!noUsb && usb && usb(vol, sizeof vol) && vol[0] &&
+              !strncmp(antes, vol, strlen(vol)) && antes[strlen(vol)] == '/')
+            naReserva = 1;
+          else
+            snprintf(arq, sizeof arq, "%s", antes);
+        }
       }
 #endif
       {
