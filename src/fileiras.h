@@ -522,7 +522,8 @@ int  fil_mover(int i, int direcao);
 // `depois` nao existe), numa gravacao so. E repoe uma ordem inteira guardada por
 // fil_copiar_chaves; quem nao esta nela fica no fim. 1 = mudou.
 int  fil_mover_apos(const char *chave, const char *depois);
-int  fil_repor_ordem(const char (*chaves)[FIL_CHAVE], int n);
+// `local` 0 = volta a seguir a ordem da conta, como antes.
+int  fil_repor_ordem(const char (*chaves)[FIL_CHAVE], int n, int local);
 // Move o BLOCO inteiro de um addon para cima ou para baixo, trocando com o
 // bloco vizinho inteiro. Devolve o novo indice da linha `i`, ou `i` se nao
 // deu para mover.

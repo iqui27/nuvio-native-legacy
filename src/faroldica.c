@@ -55,9 +55,9 @@ __attribute__((weak)) int sensefatos_pronto(int perfil, int dia) { (void)perfil;
 __attribute__((weak)) int sensefatos_ler(int perfil, SenseFato *out, int max) { (void)perfil; (void)out; (void)max; return 0; }
 __attribute__((weak)) int sensefatos_de(int perfil, const char *imdb, SenseFato *out) { (void)perfil; (void)imdb; (void)out; return 0; }
 __attribute__((weak)) void sensefatos_esquecer(void) {}
-extern __attribute__((weak)) void usofil_esquecer(void);
-extern __attribute__((weak)) void sensepag_esquecer(void);
-extern __attribute__((weak)) int sensepag_proposta(int perfil, int dia, FarolDica *d);
+__attribute__((weak)) void usofil_esquecer(void) {}
+__attribute__((weak)) void sensepag_esquecer(void) {}
+__attribute__((weak)) int sensepag_proposta(int perfil, int dia, FarolDica *d) { (void)perfil; (void)dia; (void)d; return 0; }
 
 #define FD_DIA_EPOCA    1767225600LL  // 1/1/2026 UTC (mesma epoca de farol.c/farolsinal.c)
 #define FD_PERFIS_MAX   16
@@ -71,6 +71,7 @@ typedef struct {
   int  perfil;
   int  dia;
   char id[FAROL_ID_TAM];
+  int  local;            // o dia LOCAL da adocao (a cota vira a meia-noite UTC); 0 = arquivo antigo
 } FdCota;
 
 static pthread_mutex_t travaDica = PTHREAD_MUTEX_INITIALIZER;
@@ -106,6 +107,11 @@ static int diaDe(long long quando) {
   return (int)d;
 }
 
+static int diaLocal(void) {
+  time_t t = (time_t)agoraS(); struct tm tm;
+  localtime_r(&t, &tm);
+  return (tm.tm_year + 1900) * 1000 + tm.tm_yday + 1;
+}
 static int perfilAtivo(void) {
   int p = perfis_ativo();
   return p > 0 ? p : 1;
@@ -169,16 +175,17 @@ static void cotasGarantirLidas(void) {
     char *l = s;
     while (*l && nTmp < FD_PERFIS_MAX) {
       char *fim = strchr(l, '\n');
-      int pf = 0, dia = -1;
+      int pf = 0, dia = -1, loc = 0;
       char id[FAROL_ID_TAM] = "";
       if (fim) *fim = 0;
-      if (sscanf(l, "%d %d %31s", &pf, &dia, id) == 3 && pf > 0 && dia >= 0) {
+      if (sscanf(l, "%d %d %31s %d", &pf, &dia, id, &loc) >= 3 && pf > 0 && dia >= 0) {
         int i, achou = -1;
         for (i = 0; i < nTmp; i++) if (tmp[i].perfil == pf) { achou = i; break; }
         if (achou < 0) achou = nTmp++;
         tmp[achou].usado = 1;
         tmp[achou].perfil = pf;
         tmp[achou].dia = dia;
+        tmp[achou].local = loc;
         snprintf(tmp[achou].id, sizeof tmp[achou].id, "%s", id);
       }
       if (!fim) break;
@@ -195,14 +202,14 @@ static void cotasGarantirLidas(void) {
 }
 
 static void cotasGravarSnapshot(const FdCota snap[FD_PERFIS_MAX]) {
-  char buf[FD_PERFIS_MAX * (FAROL_ID_TAM + 28)];
+  char buf[FD_PERFIS_MAX * (FAROL_ID_TAM + 40)];
   char *w = buf;
   int i;
   buf[0] = 0;
   for (i = 0; i < FD_PERFIS_MAX; i++) {
     if (!snap[i].usado) continue;
-    w += snprintf(w, sizeof buf - (size_t)(w - buf), "%d %d %s\n",
-                  snap[i].perfil, snap[i].dia, snap[i].id);
+    w += snprintf(w, sizeof buf - (size_t)(w - buf), "%d %d %s %d\n",
+                  snap[i].perfil, snap[i].dia, snap[i].id, snap[i].local);
   }
   dados_gravar(FAROLDICA_ARQ, buf);
 }
@@ -226,6 +233,15 @@ static int cotaDoDia(int perfil, int dia, char *idOut, size_t cap) {
   return r;
 }
 
+// 1 = a cota de hoje foi gasta num dia local anterior (a noite de ontem, depois da meia-noite UTC).
+static int cotaDeOntem(int perfil) {
+  int r = 0; const int hoje = diaLocal();
+  pthread_mutex_lock(&travaDica);
+  for (int i = 0; i < FD_PERFIS_MAX; i++) if (cotas[i].usado && cotas[i].perfil == perfil) r = cotas[i].local > 0 && cotas[i].local < hoje;
+  pthread_mutex_unlock(&travaDica);
+  return r;
+}
+
 // A dica de ONTEM (ou da ultima vez) deste perfil: havendo outra, ela nao se repete.
 static int ultimaDica(int perfil, int dia, char *id, size_t cap) {
   int i, r = 0;
@@ -240,6 +256,7 @@ static int ultimaDica(int perfil, int dia, char *id, size_t cap) {
 static void cotaRegistrar(int perfil, int dia, const char *id) {
   FdCota snap[FD_PERFIS_MAX];
   int i, slot = -1;
+  const int loc = diaLocal();
   cotasGarantirLidas();
   pthread_mutex_lock(&travaDica);
   for (i = 0; i < FD_PERFIS_MAX; i++) {
@@ -250,6 +267,7 @@ static void cotaRegistrar(int perfil, int dia, const char *id) {
   cotas[slot].usado = 1;
   cotas[slot].perfil = perfil;
   cotas[slot].dia = dia;
+  cotas[slot].local = loc;
   snprintf(cotas[slot].id, sizeof cotas[slot].id, "%s", id ? id : "");
   memcpy(snap, cotas, sizeof snap);
   pthread_mutex_unlock(&travaDica);
@@ -900,12 +918,12 @@ int faroldica_preparar(void) {
   if (!sensefatos_pronto(perfil, dia)) return 0;
 
   // 0) Uma pagina do Sense e o assunto do dia? A cota e a mesma: um card por dia.
-  if (sensepag_proposta) {
+  {
     static FarolDica pg; char idCota[FAROL_ID_TAM] = ""; const int temCota = cotaDoDia(perfil, dia, idCota, sizeof idCota);
-    const int cotaPag = temCota && (!strncmp(idCota, "d_home", 6) || !strncmp(idCota, "d_semana", 8) || !strncmp(idCota, "d_noite", 7) || !strcmp(idCota, "adiada"));
-    // A cota vira a meia-noite UTC e a pagina segue o dia da semana LOCAL: uma dica comum
-    // adotada na vespera nao tira a vez dela. Uma pagina por dia continua valendo.
-    if (sensepag_proposta(perfil, dia, &pg) && (!cotaPag || !strcmp(idCota, pg.id)) && !faroldica_dispensada(pg.id)) {
+    // A cota vira a meia-noite UTC e a pagina segue o dia da semana LOCAL: so uma dica adotada
+    // num dia local anterior cede a vez. No mesmo dia continua valendo um card so.
+    if ((!temCota || cotaDeOntem(perfil) || !strncmp(idCota, "d_home", 6) || !strncmp(idCota, "d_semana", 8) || !strncmp(idCota, "d_noite", 7)) &&
+        sensepag_proposta(perfil, dia, &pg) && (!temCota || cotaDeOntem(perfil) || !strcmp(idCota, pg.id)) && !faroldica_dispensada(pg.id)) {
       pg.ativa = pg.focavel = 1;
       cotaRegistrar(perfil, dia, pg.id);
       pthread_mutex_lock(&travaDica); dicaAtiva = pg; prepPerfil = perfil; prepDia = dia; pthread_mutex_unlock(&travaDica);
@@ -1359,7 +1377,7 @@ void faroldica_salvar_alternar(const FarolDica *d) {
 // --------------------------------------------------------- ciclo de vida ---
 void faroldica_esquecer(void) {
   sensefatos_esquecer();
-  if (usofil_esquecer) usofil_esquecer();
+  usofil_esquecer();
   pthread_mutex_lock(&travaDica);
   memset(&dicaAtiva, 0, sizeof dicaAtiva);
   prepPerfil = -1;
@@ -1385,8 +1403,8 @@ void faroldica_esquecer_disco(void) {
   dados_gravar(FAROLDICA_ARQ, "");
   for (int p = 1; p <= FD_PERFIS_MAX; p++) { char a[48]; snprintf(a, sizeof a, "sense-fatos-p%d.txt", p); dados_apagar(a); }
   // O uso da Home, a proposta do mes e o desfazer sao da conta que saiu.
-  if (sensepag_esquecer) sensepag_esquecer();
-  if (usofil_esquecer) usofil_esquecer();
+  sensepag_esquecer();
+  usofil_esquecer();
   for (int p = 0; p <= FD_PERFIS_MAX; p++) {
     static const char *const N[3] = { "uso-home-p%d.txt", "sense-home-p%d.txt", "sense-home-undo-p%d.txt" }; char a[48];
     for (int i = 0; i < 3; i++) { snprintf(a, sizeof a, N[i], p); dados_apagar(a); }

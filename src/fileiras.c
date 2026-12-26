@@ -2576,7 +2576,7 @@ int fil_mover_apos(const char *chave, const char *depois) {
   pthread_mutex_unlock(&trava);
   return mudou;
 }
-int fil_repor_ordem(const char (*chaves)[FIL_CHAVE], int n) {
+int fil_repor_ordem(const char (*chaves)[FIL_CHAVE], int n, int local) {
   int p = 0, mudou = 0;
   Linha *t = malloc(sizeof *t);
   if (!t) return 0;
@@ -2588,7 +2588,7 @@ int fil_repor_ordem(const char (*chaves)[FIL_CHAVE], int n) {
     if (i != p) { *t = linhas[i]; memmove(&linhas[p + 1], &linhas[p], (size_t)(i - p) * sizeof linhas[0]); linhas[p] = *t; mudou = 1; }
     p++;
   }
-  if (mudou) { ordemLocal = 1; gravar(); }
+  if (mudou || ordemLocal != local) { ordemLocal = local; gravar(); mudou = 1; }
   pthread_mutex_unlock(&trava);
   free(t);
   return mudou;

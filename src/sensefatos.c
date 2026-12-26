@@ -160,7 +160,9 @@ int sensefatos_ler(int perfil, SenseFato *out, int max) {
 }
 int sensefatos_de(int perfil, const char *imdb, SenseFato *out) {
   SenseFato f[SF_MAX]; const int n = sensefatos_ler(perfil, f, SF_MAX);
-  for (int i = 0; i < n; i++) if (imdb && !strcmp(f[i].imdb, imdb)) { *out = f[i]; return 1; }
+  for (int i = 0; i < n; i++) if (imdb && !strcmp(f[i].imdb, imdb)) {
+      if (vistoep_estado(imdb, f[i].temporada, f[i].episodio) == 1) return 0;   // visto depois da resposta de hoje
+      *out = f[i]; return 1; }
   return 0;
 }
 void sensefatos_esquecer(void) {

@@ -12,9 +12,9 @@ static void noCaber(void) {
   if (soma + Nt.b[k][Nt.op[k]].min > Nt.resta) { int o = -1; for (int j = 0; j < Nt.nOp[k] && o < 0; j++) if (soma + Nt.b[k][j].min <= Nt.resta) o = j; if (o >= 0) Nt.op[k] = o; Nt.n = o >= 0 ? k + 1 : k; }
   else Nt.n = k + 1;
 }
-static int noMontar(int pf) {
+static int noMontarAte(int pf, int limite) {
   static ProgRegistro pr[64]; const int np = prog_ler(pr, 64); int soma = 0; const long long ag = (long long)time(NULL); struct tm tm; time_t t = (time_t)ag; int resta; (void)pf;
-  localtime_r(&t, &tm); resta = (tm.tm_hour < 5 ? 5 * 60 : 24 * 60 + 60) - (tm.tm_hour * 60 + tm.tm_min); if (resta > 300) resta = 300;
+  localtime_r(&t, &tm); resta = (tm.tm_hour < 5 ? 5 * 60 : 24 * 60 + 60) - (tm.tm_hour * 60 + tm.tm_min); if (resta > 300) resta = 300; if (resta < limite) resta = limite;
   memset(&Nt, 0, sizeof Nt); Nt.resta = resta; Nt.filme = -1;
   // Terminar o que ficou aberto; depois, um filme que caiba.
   for (int i = 0; i < np && (Nt.nOp[0] < 3 || Nt.nOp[1] < 3); i++) {
@@ -34,7 +34,9 @@ static int noMontar(int pf) {
     if (Nt.nOp[k]) { Nt.filme = k; Nt.n++; } }
   return Nt.n;
 }
-static int noAbrir(void) { if (noMontar(perfil()) < 1) return 0; Nt.f = 0; for (int i = 0; i < NB; i++) { Nt.x[i].x = 120; Nt.troca[i] = 1; } return 1; }
+static int noMontar(int pf) { return noMontarAte(pf, 0); }
+// O card pode ter sido oferecido horas antes: tarde demais para caber algo, vale o que ha.
+static int noAbrir(void) { if (noMontar(perfil()) < 1 && noMontarAte(perfil(), 200) < 1) return 0; Nt.f = 0; for (int i = 0; i < NB; i++) { Nt.x[i].x = 120; Nt.troca[i] = 1; } return 1; }
 static void noFoco(int l, int c) { (void)l; if (c >= 0 && c < Nt.n) Nt.f = c; }
 static void noAtiva(int l, int c) { const Bloco *b; noFoco(l, c); b = &Nt.b[Nt.f][Nt.op[Nt.f]]; pedir(b->t.imdb, b->t.tipo, b->t.nome, b->t.poster, b->T, b->E, 1); }
 static void noTecla(int t) { const int f = Nt.f; if (t == 'o') noAtiva(0, f); else if (t == 'e') noFoco(0, f - 1); else if (t == 'd') noFoco(0, f + 1); else if (Nt.nOp[f] > 1) { const int anda = t == 'c' ? 1 : Nt.nOp[f] - 1; int soma = 0; for (int i = 0; i < Nt.filme && f == Nt.filme; i++) soma += Nt.b[i][Nt.op[i]].min;

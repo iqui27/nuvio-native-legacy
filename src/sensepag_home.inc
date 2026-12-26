@@ -10,13 +10,13 @@ typedef struct { int tipo, off; char t[120], s[96]; int nP; char p[3][512]; floa
 typedef struct { char chave[FIL_CHAVE], tit[96], desc[140], tag[48]; int mot, novo, largo, vira, guarda, hoje, n; char arte[5][512], cena[5][512]; Mola y, h, o, r, l; } Item8;
 typedef struct { char titulo[96]; FarolUsrItem it[FAROL_USR_FIL_ITENS]; int n; } NovaFil;
 static struct { Motivo m[HM_MAX]; int nM; Item8 i[HI_MAX]; int nI, f, feito, vai; char sobe[FIL_CHAVE], cena[FIL_CHAVE], guarda[HG_MAX][FIL_CHAVE]; int nG, passos; NovaFil gosto, tempo; float tF; Mola mx[HM_MAX]; int pf; } Ho;
-static struct { int vale, pf, n; long long quando; char ordem[HO_ORDEM][FIL_CHAVE]; char escondeu[HG_MAX][FIL_CHAVE], nova[2][FIL_CHAVE], estilo[FIL_CHAVE], hero[FIL_CHAVE]; int nE, nN, tipo, temHero; } Des;
+static struct { int vale, pf, n; long long quando; char ordem[HO_ORDEM][FIL_CHAVE]; char escondeu[HG_MAX][FIL_CHAVE], nova[2][FIL_CHAVE], estilo[FIL_CHAVE], hero[FIL_CHAVE]; int nE, nN, tipo, temHero, local; } Des;
 
 // O desfazer vale entre uma abertura e outra do app: um arquivo por perfil.
 static void desArq(char *b, size_t n, int pf) { snprintf(b, n, "sense-home-undo-p%d.txt", pf); }
 static void desGravar(void) {
   char a[48]; const size_t cap = (size_t)(Des.n + 16) * (FIL_CHAVE + 4) + 256; char *b = malloc(cap); size_t k; if (!b) return;
-  k = (size_t)snprintf(b, cap, "1 %lld %d %d\n", Des.quando, Des.tipo, Des.temHero);
+  k = (size_t)snprintf(b, cap, "1 %lld %d %d %d\n", Des.quando, Des.tipo, Des.temHero, Des.local);
   if (Des.temHero) k += (size_t)snprintf(b + k, cap - k, "H %s\n", Des.hero);
   if (Des.estilo[0]) k += (size_t)snprintf(b + k, cap - k, "S %s\n", Des.estilo);
   for (int i = 0; i < Des.nE; i++) k += (size_t)snprintf(b + k, cap - k, "E %s\n", Des.escondeu[i]);
@@ -28,7 +28,7 @@ static void desLer(int pf) {
   char a[48], *s, *l; int v = 0;
   if (Des.pf == pf) return;
   memset(&Des, 0, sizeof Des); Des.pf = pf; desArq(a, sizeof a, pf); if (!(s = dados_ler(a))) return;
-  if (sscanf(s, "%d %lld %d %d", &v, &Des.quando, &Des.tipo, &Des.temHero) == 4 && v == 1) {
+  if (sscanf(s, "%d %lld %d %d %d", &v, &Des.quando, &Des.tipo, &Des.temHero, &Des.local) == 5 && v == 1) {
     for (l = strchr(s, '\n'); l; l = strchr(l + 1, '\n')) {
       char c = l[1], *f = NULL, *fim; char t[FIL_CHAVE]; if (!c || l[2] != ' ') { if (!c) break; continue; }
       fim = strchr(l + 3, '\n'); snprintf(t, sizeof t, "%.*s", fim ? (int)(fim - l - 3) : (int)strlen(l + 3), l + 3);
@@ -124,7 +124,7 @@ static int hoAbrir(void) {
   return 1;
 }
 static void hoAplicar(void) {
-  memset(&Des, 0, sizeof Des); Des.n = fil_copiar_chaves(Des.ordem, HO_ORDEM);
+  memset(&Des, 0, sizeof Des); Des.local = fil_tem_ordem(); Des.n = fil_copiar_chaves(Des.ordem, HO_ORDEM);
   // De baixo para cima: cada uma entra logo depois de Continuar assistindo.
   { const int m = indiceMot(MO_CENA); if (m >= 0 && !Ho.m[m].off) { snprintf(Des.estilo, sizeof Des.estilo, "%s", Ho.cena); Des.tipo = fil_tipo(Ho.cena); fil_definir_tipo(Ho.cena, FIL_TIPO_LARGA); } }
   for (int q = 0; q < 2; q++) { if (q) { const int o = indiceMot(MO_ORDEM); if (o >= 0 && !Ho.m[o].off) fil_mover_apos(Ho.sobe, "continue_watching"); } const NovaFil *v = q ? &Ho.tempo : &Ho.gosto; const int m = indiceMot(q ? MO_TEMPO : MO_GOSTO); char ch[FIL_CHAVE] = ""; if (m < 0 || Ho.m[m].off || !v->n) continue; if (farol_fileira_usuario_criar(v->titulo, v->it, v->n, ch, sizeof ch) > 0 && ch[0]) { snprintf(Des.nova[Des.nN++], FIL_CHAVE, "%s", ch); if (homefil_indice(ch) < 0) fil_registrar(ch, v->titulo, "", "", v->n); fil_mover_apos(ch, "continue_watching"); } }
@@ -138,7 +138,7 @@ int sensepag_desfazer(void) {
   if (!Des.vale || Des.pf != perfil()) return 0;
   for (int i = 0; i < Des.nN; i++) farol_fileira_usuario_remover(Des.nova[i]);
   for (int i = 0; i < Des.nE; i++) fil_mostrar(Des.escondeu[i]);
-  fil_repor_ordem((const char (*)[FIL_CHAVE])Des.ordem, Des.n); if (Des.estilo[0]) fil_definir_tipo(Des.estilo, Des.tipo);
+  fil_repor_ordem((const char (*)[FIL_CHAVE])Des.ordem, Des.n, Des.local); if (Des.estilo[0]) fil_definir_tipo(Des.estilo, Des.tipo);
   if (Des.temHero) fil_definir_hero_fonte(Des.hero);
   { char a[48]; const int pf = Des.pf; desArq(a, sizeof a, pf); dados_apagar(a); memset(&Des, 0, sizeof Des); Des.pf = pf; }
   Ho.feito = 0; printf("[sense] Sua Home desfeita\n"); fflush(stdout); return 1;

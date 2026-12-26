@@ -5250,7 +5250,7 @@ static void dicaExecutar(SenseCardAcao a) {
   if (sensepag_abrir && a == SC_PRINCIPAL && !dicaCache.alvo[0]) {   // o card e a porta de uma pagina do Sense
     const int t = dicaCache.tipo;
     if (sensepag_abrir(t == FD_TIPO_HOME ? SPG_HOME : t == FD_TIPO_SEMANA ? SPG_SEMANA : t == FD_TIPO_NOITE ? SPG_NOITE : SPG_DUELO)) return;
-    if (t >= FD_TIPO_HOME) return;
+    if (t >= FD_TIPO_HOME) { sensepag_abrir(SPG_DUELO); return; }   // a pagina ficou sem assunto: o OK nunca fica mudo
   }
   dicaIr(dicaCache, a);
 }
