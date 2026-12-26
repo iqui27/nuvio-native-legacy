@@ -244,6 +244,10 @@ int main(int argc, char **argv) {
       else if (!strncmp(p, "pag:", 4)) printf("[lab] pagina %s = %d\n", p + 4, sensepag_abrir(atoi(p + 4)));
       else if (!strncmp(p, "desc:", 5)) {   // desc:N = tela de descanso do Sense, no desenho N (1..9)
         dicaFatos(); if (!sensedesc_ativo()) printf("[lab] descanso %d cenas\n", sensedesc_entrar(7)); for (int q = 0; q < 400 && sensedesc_tipo() != atoi(p + 5); q++) sensedesc_tecla(1); printf("[lab] desenho %d\n", sensedesc_tipo()); }
+      else if (!strcmp(p, "emenda")) {   // A noite: toca o bloco em foco, "termina", e a pagina volta no seguinte
+        HomeItem it; tecla(SDLK_RETURN); for (int q = 0; q < 40; q++) quadro(NULL); assert(home_pediu_tocar() && home_item_focado(&it));
+        const char *id = cat_item(it.indice)->imdb; printf("[lab] tocou %s, na vez=%d\n", id, sensepag_noite_tocando(id));
+        printf("[lab] seguiu=%d aberta=%d\n", sensepag_noite_saiu(id, 1, 5), sensepag_aberta()); }
       else if (!strcmp(p, "descok")) {   // OK no descanso: o alvo sobrevive aos quadros da Home e nao vira o cartao em foco
         HomeItem it; HomeFarolAlvo fa; int toca, abre = 0; for (int q = 0; q < 360; q++) quadro(NULL);
         sensedesc_ok(); sensedesc_sair(); quadro(NULL); quadro(NULL); quadro(NULL);
