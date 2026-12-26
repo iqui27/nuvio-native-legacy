@@ -24,6 +24,7 @@
 #include "sensefatos.h"
 #include "sensecard.h"
 #include "sensepag.h"
+#include "sensedesc.h"
 #include "usofil.h"
 #include "progresso.h"
 #include "text.h"
@@ -117,6 +118,15 @@ static void dica(int n) {
   printf("[lab] dica %d adotou=%d\n", n, faroldica_adotar_cena_json(j, 0, NULL, NULL, NULL));
 }
 void lab_nada(void) {}
+// O que o descanso precisa: temporada nova, reta final, lista com notas, estreia e um ano atras.
+static void dicaFatos(void) {
+  extern int perfis_ativo(void); const int pf = perfis_ativo() > 0 ? perfis_ativo() : 1; static int ja; if (ja) return; ja = 1;
+  const int hj = faroldica_dia_atual(); char f[200]; snprintf(f, sizeof f, "%d\n2 tt9000009 3 8 2 10\n1 tt9000018 2 1 0 0\n", hj); { char a[40]; snprintf(a, sizeof a, "sense-fatos-p%d.txt", pf); dados_gravar(a, f); } sensefatos_esquecer(); for (int i = 0; i < 400 && !sensefatos_pronto(pf, hj); i++) SDL_Delay(20);
+  agenda_montar(); for (int i = 0; i < agenda_n(); i++) { AgItem *a = (AgItem *)agenda_lista(i); time_t t = time(NULL) + 86400 * 5; struct tm tm; localtime_r(&t, &tm); strftime(a->dataProx, sizeof a->dataProx, "%Y-%m-%d", &tm); a->temporada = a->episodio = 0; for (int j = 0; j < cat_n(); j++) if (!strcmp(cat_item(j)->titulo, "The Batman")) { snprintf(a->imdb, sizeof a->imdb, "%s", cat_item(j)->imdb); snprintf(a->titulo, sizeof a->titulo, "The Batman"); break; } printf("[lab] estreia %s %s\n", a->imdb, a->titulo); break; }
+  for (int i = 1; i <= 12; i++) { DiarioEntrada e; memset(&e, 0, sizeof e); snprintf(e.id, sizeof e.id, "tt9000018"); e.tipo = DIARIO_SERIE; e.temporada = 1; e.episodio = i; e.origem = DIARIO_ORIG_PLAYER; e.quando = time(NULL) - 86400LL * (200 - i); e.seg = e.durSeg = 2400; diario_adicionar(pf, &e); }
+  { DiarioEntrada e; memset(&e, 0, sizeof e); const CatItem *c = cat_item(8); snprintf(e.id, sizeof e.id, "%s", c->imdb); e.tipo = DIARIO_FILME; e.origem = DIARIO_ORIG_PLAYER; e.quando = time(NULL) - 86400LL * 365; e.seg = e.durSeg = 7000; e.nota10 = 9; diario_adicionar(pf, &e); }
+  { static const int N[] = { 68, 74, 79, 74, 78, 69, 87 }; for (int i = 0, k = 0; i < cat_n() && k < 7; i++) { const CatItem *c = cat_item(i); int rep = 0; if (i < 19 || strcmp(c->tipo, "movie") || cat_visto(c)) continue; for (int j = 19; j < i; j++) rep |= !strcmp(cat_item(j)->titulo, c->titulo); if (rep) continue; ((CatItem *)c)->naLista = 1; ((CatItem *)c)->nota = N[k++]; } }
+}
 static double pior; static int filmando;
 static void quadro(const char *shot) {
   static Uint32 ant, folga; Uint32 agora = SDL_GetTicks() + folga; if (filmando && ant) { folga += ant + 17 - agora; agora = ant + 17; }   // o filme anda a 60 fps, sem contar a gravacao
@@ -137,6 +147,7 @@ static void quadro(const char *shot) {
     gfx_snap_comecar(); gfx_sem_recorte(); glClearColor(0.02f, 0.02f, 0.025f, 1); glClear(GL_COLOR_BUFFER_BIT); gfx_ambiente(1.0f); home_desenhar(agora); gfx_sem_recorte(); gfx_snap_terminar();
     sensecard_desenhar(1); }
   if (sensepag_aberta()) sensepag_desenhar();
+  if (sensedesc_ativo()) { sensedesc_quadro(dt); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); sensedesc_desenhar(1, 1); }
   if (shot) { gravar(shot); printf("[lab] %s fill57=%.2f 60=%.2f 63=%.2f 69=%.2f 25=%.2f\n", shot, gfx_fill_modo[57], gfx_fill_modo[60], gfx_fill_modo[63], gfx_fill_modo[69], gfx_fill_modo[25]); }
   glFinish(); { double ms = SDL_GetTicks() - agora; if (ms > pior) pior = ms; }
   SDL_GL_SwapWindow(jan);
@@ -231,6 +242,8 @@ int main(int argc, char **argv) {
       else if (!strcmp(p, "calibra")) calibra_abrir();
       else if (!strncmp(p, "dica:", 5)) dica(atoi(p + 5));
       else if (!strncmp(p, "pag:", 4)) printf("[lab] pagina %s = %d\n", p + 4, sensepag_abrir(atoi(p + 4)));
+      else if (!strncmp(p, "desc:", 5)) {   // desc:N = tela de descanso do Sense, no desenho N (1..9)
+        dicaFatos(); if (!sensedesc_ativo()) printf("[lab] descanso %d cenas\n", sensedesc_entrar(7)); for (int q = 0; q < 400 && sensedesc_tipo() != atoi(p + 5); q++) sensedesc_tecla(1); printf("[lab] desenho %d\n", sensedesc_tipo()); }
       else if (!strncmp(p, "segura:", 7)) {   // segura:quadros[:foto a cada n]
         SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; home_evento(&e); int n = atoi(p + 7); filmando = 1; while (n--) quadro(NULL); filmando = 0;
         e.type = SDL_KEYUP; if (sensecard_aberta()) sensecard_evento(&e); else home_evento(&e); }
@@ -268,6 +281,8 @@ int main(int argc, char **argv) {
         if (k == SDLK_d && !e.key.repeat && !sensecard_aberta()) { static int n = 3; dica(n = (n + 1) % 10); continue; }
         if (k == SDLK_m && !e.key.repeat) { leiaute = leiaute == 2 ? 0 : 2; ajusta(acab); continue; }
         if (k >= SDLK_6 && k <= SDLK_9 && !e.key.repeat) { sensepag_fechar(); sensepag_abrir(k - SDLK_6 + 1); continue; }
+        if (k == SDLK_0 && !e.key.repeat) { dicaFatos(); if (sensedesc_ativo()) sensedesc_sair(); else sensedesc_entrar(SDL_GetTicks()); continue; }
+        if (sensedesc_ativo()) { if (k == SDLK_LEFT || k == SDLK_RIGHT) sensedesc_tecla(k == SDLK_LEFT ? -1 : 1); else sensedesc_sair(); continue; }
         if (k == SDLK_c && !e.key.repeat) { calibra_abrir(); continue; }
         if (k == SDLK_f) SDL_SetWindowFullscreen(jan, SDL_GetWindowFlags(jan) & SDL_WINDOW_FULLSCREEN_DESKTOP ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
         if (k == SDLK_b) ajusta((fundo = (fundo + 1) % 5, acab));
