@@ -224,19 +224,18 @@ static void tpCartao(GfxRect r, const Trava *t, float f, float a) {
   unsigned tinta = f > .5f ? pn_tinta_foco() : NV_C_GLASS_FG, tinta2 = f > .5f ? pn_tinta2_foco() : NV_C_GLASS_FG_66;
   gfx_transformar(0, 0, 1, 0, -NV_MV_FOCO_LIFT * f);
   pn_placa(pn_maior(r, 5, 5, f), PN_CARTAO_R, 0, f, a);
-  arteTrava((GfxRect){ r.x + 20, r.y + 27, 220, 150 }, arte, 18, a);
-  float x = r.x + 264, w = r.w - 288;
+  arteTrava((GfxRect){ r.x + 20, r.y + 27, 190, 150 }, arte, 18, a);
+  float x = r.x + 232, w = r.w - 252;
   tpMeta(t, meta, sizeof meta);
   tipo = tpFrase(t, frase, sizeof frase);
   linhaTrava(TU_TXT_TITLE, t->titulo[0] ? t->titulo : t->serie, x, r.y + 48, w, tinta, a);
   linhaTrava(TU_TXT_CAPTION, meta, x, r.y + 86, w, tinta2, a);
   for (int i = 0, j = 0; i < t->n && j < 3; i++) {
     if (t->m[i].estado == TRAVA_SAIU) continue;
-    rostoMembroTrava((GfxRect){ x + 44.0f * (float)j++, r.y + 128, 38, 38 }, &t->m[i], a);
-    if (j == 3 || i == t->n - 1) x += 44.0f * (float)j + 10;
+    rostoMembroTrava((GfxRect){ r.x + 32 + 44.0f * (float)j++, r.y + 127, 38, 38 }, &t->m[i], a);   // sobre a cena: a frase fica com a linha toda
   }
   int espera = tipo == TRAVA_FRASE_ATRAS || tipo == TRAVA_FRASE_ESPERA_UM || tipo == TRAVA_FRASE_ESPERA_VARIOS;
-  linhaTrava(TU_TXT_CAPTION, frase, x, r.y + 147, r.x + r.w - 20 - x, f > .5f ? tinta : espera ? NV_C_STATUS_YELLOW : NV_C_GLASS_FG_88, a);
+  linhaTrava(TU_TXT_CAPTION, frase, x, r.y + 147, w, f > .5f ? tinta : espera ? NV_C_STATUS_YELLOW : NV_C_GLASS_FG_88, a);
   gfx_sem_transformar();
 }
 
