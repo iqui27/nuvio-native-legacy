@@ -928,14 +928,17 @@ void m6_dividido_painel(GfxRect p, const CatItem *ci, GLuint arte, float arteAsp
                         GLuint logo, float logoAsp, int logoEscuro, float alfa) {
   if (alfa <= 0.003f || p.w <= 0.0f) return;
   float raio = NV_R_CONTAINER, a = alfa;
-  gfx_arte_cover(p, arte, arteAsp, raio, 0, a);
   if (!arte) corTok(p, raio, NV_C_GLASS_TINTA, a);
+  if (gfx_home_estilo >= 2) gfx_cristal(p, arte, arteAsp, raio / p.h, 1.0f, 0.42f, 0.0f, 0.3f, 0.0f, a);
+  else {
+  gfx_arte_cover(p, arte, arteAsp, raio, 0, a);
   { const float pos[3] = { 0.0f, 0.45f, 1.0f };
     const unsigned cor[3] = { NV_C_FLOW00_HERO_SCRIM_95, NV_C_FLOW00_HERO_SCRIM_65,
                               NV_C_FLOW00_VIGNETTE_OPEN };
     gfx_degrade((GfxRect){ p.x, p.y, p.w * 0.80f, p.h }, raio, 1, 3, pos, cor); }
   veu2((GfxRect){ p.x, p.y + p.h * 0.5f, p.w, p.h * 0.5f }, raio, 0.0f,
        NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  }
   if (!ci) { contorno(p, raio, 1.0f, a); return; }
   float pad = 40.0f, x = p.x + pad;
   float tw = p.w - pad * 2.0f;

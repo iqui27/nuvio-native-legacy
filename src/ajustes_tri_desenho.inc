@@ -1145,6 +1145,7 @@ static void triPaletaBlade(GfxRect m) {
 // Palco: o rodape so mostra o aviso ("✓ Ajuste salvo nesta TV.") alinhado a
 // direita; quem desenha dicas nessa faixa de baixo cede a vez a ele.
 static int triRodapeAviso(void) { return triBladeLayout() && uxAviso[0] && !uxEditor; }
+static float triAvisoA;   // quanto o aviso esta aceso; a copia da pagina parada espera ele assentar (ajPisoRev)
 // A folha alta (130%, listas cheias) chega ao rodape: o aviso para antes dela.
 static float triAvisoFim(float xd, float yc) {
   const TfCena *c = tfCena(&ajFolha);
@@ -1176,15 +1177,14 @@ static void triRodape(void) {
     // Palco: SEM barra de dicas (o mockup claude-c nao tem; as teclas moram no
     // proprio controle). So o aviso "Ajuste salvo..." quando existe.
     static char dito[sizeof uxAviso];
-    static float a;
     int ha = triRodapeAviso();
     if (ha) snprintf(dito, sizeof dito, "%s", uxAviso);
-    a = anim_dt_quadro > 0 ? triClamp(a + (ha ? 1 : -1) * anim_dt_quadro * 1000.0f / (ajustes_animacoes_reduzidas() ? (float)NV_MOTION_FADE_REDUCED_MS : 160.0f), 0, 1) : (float)ha;
-    if (a > 0.004f) {
+    triAvisoA = anim_dt_quadro > 0 ? triClamp(triAvisoA + (ha ? 1 : -1) * anim_dt_quadro * 1000.0f / (ajustes_animacoes_reduzidas() ? (float)NV_MOTION_FADE_REDUCED_MS : 160.0f), 0, 1) : (float)ha;
+    if (triAvisoA > 0.004f) {
       TxtLinha t = ajTxtC(TXT_V2_24, dito, 700.0f);
       xd = triAvisoFim(xd, yc);
-      ajIcone("aj_check", xd - t.w - 34.0f, yc - 11.0f, 22.0f, 0.7f * a);
-      txt_desenhar_alpha(t, xd - t.w, yc - t.h * 0.5f, 0.75f * a);
+      ajIcone("aj_check", xd - t.w - 34.0f, yc - 11.0f, 22.0f, 0.7f * triAvisoA);
+      txt_desenhar_alpha(t, xd - t.w, yc - t.h * 0.5f, 0.75f * triAvisoA);
     }
     return;
   }

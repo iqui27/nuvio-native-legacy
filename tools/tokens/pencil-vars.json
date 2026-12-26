@@ -2699,6 +2699,146 @@
     "type": "color",
     "value": "#0000004D"
   },
+  "calibra-lavado": {
+    "type": "color",
+    "value": "#141517"
+  },
+  "calibra-painel-sombra": {
+    "type": "color",
+    "value": "#000000A6"
+  },
+  "calibra-opcao-sombra": {
+    "type": "color",
+    "value": "#0000008C"
+  },
+  "trilho-veu-lateral": {
+    "type": "color",
+    "value": "#000000E6"
+  },
+  "trilho-opcao-sombra": {
+    "type": "color",
+    "value": "#00000073"
+  },
+  "sense-card-sombra": {
+    "type": "color",
+    "value": "#000000B3"
+  },
+  "sense-noite-00": {
+    "type": "color",
+    "value": "#07080B00"
+  },
+  "sense-noite-04": {
+    "type": "color",
+    "value": "#07080B0A"
+  },
+  "sense-noite-19": {
+    "type": "color",
+    "value": "#07080B30"
+  },
+  "sense-noite-38": {
+    "type": "color",
+    "value": "#07080B60"
+  },
+  "sense-noite-66": {
+    "type": "color",
+    "value": "#07080BA8"
+  },
+  "sense-noite-92": {
+    "type": "color",
+    "value": "#07080BEB"
+  },
+  "sense-noite": {
+    "type": "color",
+    "value": "#07080B"
+  },
+  "sense-pagina": {
+    "type": "color",
+    "value": "#08090C"
+  },
+  "sense-selo": {
+    "type": "color",
+    "value": "#0B0D16"
+  },
+  "sense-faixa": {
+    "type": "color",
+    "value": "#0D0F16D9"
+  },
+  "sense-linha": {
+    "type": "color",
+    "value": "#14161B"
+  },
+  "sense-bloco": {
+    "type": "color",
+    "value": "#15171D"
+  },
+  "sense-motivo": {
+    "type": "color",
+    "value": "#17191F"
+  },
+  "sense-linha-foco": {
+    "type": "color",
+    "value": "#1E212F"
+  },
+  "sense-motivo-foco": {
+    "type": "color",
+    "value": "#22263A"
+  },
+  "sense-episodio": {
+    "type": "color",
+    "value": "#232842F2"
+  },
+  "sense-duracao": {
+    "type": "color",
+    "value": "#AEBBF08C"
+  },
+  "sense-gelo": {
+    "type": "color",
+    "value": "#CFDCFF"
+  },
+  "sense-branco-08": {
+    "type": "color",
+    "value": "#FFFFFF14"
+  },
+  "sense-branco-11": {
+    "type": "color",
+    "value": "#FFFFFF1C"
+  },
+  "sense-branco-12": {
+    "type": "color",
+    "value": "#FFFFFF1F"
+  },
+  "sense-branco-14": {
+    "type": "color",
+    "value": "#FFFFFF24"
+  },
+  "sense-branco-17": {
+    "type": "color",
+    "value": "#FFFFFF2B"
+  },
+  "sense-branco-18": {
+    "type": "color",
+    "value": "#FFFFFF2E"
+  },
+  "sense-branco-20": {
+    "type": "color",
+    "value": "#FFFFFF33"
+  },
+  "sense-branco-24": {
+    "type": "color",
+    "value": "#FFFFFF3D"
+  },
+  "sense-branco-25": {
+    "type": "color",
+    "value": "#FFFFFF40"
+  },
+  "sense-veu": {
+    "type": "color",
+    "value": "#050608"
+  },
+  "sense-sem-foto": {
+    "type": "color",
+    "value": "#1B1E2B"
+  },
   "dock-tinta": {
     "type": "color",
     "value": "#101828FF"

@@ -1051,9 +1051,15 @@ typedef enum {
   AJ_INTRO_ENVIO,
   AJ_INTRODB_CHAVE,
   AJ_ANISKIP_CONTRIB_ID,
-  // Brilho da arte atras do cartao em foco nas fileiras da Home (dono,
-  // 17/12/2026: toggle geral). LOCAL, Ligado de fabrica, append-only.
-  AJ_BRILHO_CARTAO,
+  // Acabamento dos cartoes da Home (dono, 24/12/2026): Padrao, Cristal ou
+  // Projecao. Tomou o lugar do "Brilho dos cartoes" (o halo saiu de vez), com
+  // chave nova no disco. LOCAL, Padrao de fabrica.
+  AJ_CARTAO_ACAB,
+  // Calibrar a interface (calibra.h; dono, 25/12/2026): a acao e os dois niveis que ela
+  // acerta. LOCAIS: sao deste painel. Normal de fabrica nos dois.
+  AJ_CALIBRAR,
+  AJ_LUZ_FUNDO,
+  AJ_TEXTO_BRILHO,
   // Personalizacao dos Ajustes (dono, 25/12/2026): o fundo na cor de destaque
   // (Desligado de fabrica). LOCAL, append-only.
   AJ_FUNDO_ACENTO,
@@ -1097,6 +1103,9 @@ static const char *V_TITULO_FIL[] = { "Clássico", "Ilha", "Editorial", "Acento"
 static const char *V_DEGRADES[] = { "Automático", "Forte", "Desligado" };
 static const char *V_AFR[] = { "Desligado", "Automático" };
 static const char *V_VIDRO_QUALIDADE[] = { "Automática", "Desempenho", "Alta" };
+static const char *V_CARTAO_ACAB[] = { "Padrão", "Cristal", "Projeção" };
+static const char *V_LUZ_FUNDO[] = { "Mínimo", "Mais suave", "Normal", "Forte" };
+static const char *V_TEXTO_BRILHO[] = { "Mais suave", "Normal", "Mais claro", "Máximo" };
 static const char *V_FUNDO_DIN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro", "Brilho" };
 // A cor do fundo "Cor" sai da paleta do acento (TEMA_ACENTO), em ordem de
 // matiz. Sem o Branco (o fundo e escuro) e sem os dinamicos. Os nomes sao os
@@ -1171,7 +1180,7 @@ static const char *V_TAMANHO_GB[] = { "Sem limite", "1 GB", "2 GB", "4 GB", "8 G
 static const int   TAMANHO_GB[]   = { 0, 1, 2, 4, 8, 15, 30 };
 static const char *V_RELOGIO_12H[] = { "24 horas", "12 horas (AM/PM)" };
 static const char *V_LAYOUT_AJUSTES[] = { "Painel", "Lista" };   // #339
-static const char *V_DESCANSO_FONTE[]  = { "Catálogo", "Minha lista e Continuar" };
+static const char *V_DESCANSO_FONTE[]  = { "Catálogo", "Minha lista e Continuar", "Escolhas do Sense" };
 static const char *V_BRILHO_PLAYER[] = { "100%", "80%", "65%", "50%" };
 // #202: 0 = o ultimo modo usado (comportamento de sempre); 1..8 = PlrAspecto + 1.
 // LG: como o DTS convertido sai. .tpk: a mesma linha liga a conversao de
@@ -2112,7 +2121,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Novidades 2.0"),
   ESC("Manter o vídeo pronto ao sair",   V_LIGA, 2),             // local: manterVideoLocal
   ESC("Estilo do descanso",              V_DESCANSO_ESTILO, 3),  // local: descansoEstiloLocal
-  ESC("Títulos da vitrine",              V_DESCANSO_FONTE, 2),   // local: descansoFonteLocal
+  ESC("Títulos da vitrine",              V_DESCANSO_FONTE, 3),   // local: descansoFonteLocal
   ESC("Formato do relógio",              V_RELOGIO_12H, 2),      // local: relogio12hLocal
   ESC("Tamanho máximo",                  V_TAMANHO_GB, 7),       // local: tamanhoMaxLocal
   ESC("Tamanho mínimo",                  V_TAMANHO_GB, 7),       // local: tamanhoMinLocal
@@ -2435,7 +2444,10 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Enviar marcadores de pulo", V_LIGA, 2),          // local: introEnvioLocal (#494)
   ACAO("Chave do TheIntroDB"),
   ACAO("ID de contribuinte do AniSkip"),
-  ESC("Brilho dos cartões", V_LIGA, 2),                 // local: brilhoCartaoLocal (17/12/2026)
+  ESC("Acabamento dos cartões", V_CARTAO_ACAB, 3),      // local: acabamentoCartaoLocal (24/12/2026)
+  ACAO("Calibrar a interface"),
+  ESC("Luz do fundo", V_LUZ_FUNDO, 4),                  // local: luzFundoLocal (25/12/2026)
+  ESC("Brilho do texto", V_TEXTO_BRILHO, 4),            // local: textoBrilhoLocal (25/12/2026)
   ESC("Fundo na cor de destaque", V_LIGA, 2),           // local: fundoAcentoLocal
   ACAO("Conectar celular"),
 };
@@ -2896,7 +2908,10 @@ static const char *CHAVE[] = {
   "introEnvioLocal",
   "-introdbChave",
   "-aniskipContribId",
-  "brilhoCartaoLocal",
+  "acabamentoCartaoLocal",
+  "calibrarInterfaceLocal",
+  "luzFundoLocal",
+  "textoBrilhoLocal",
   "fundoAcentoLocal",
   "-celulares",
 };
@@ -3231,7 +3246,10 @@ static int valor[] = {
   1, /* introEnvioLocal: Desligado — envio de marcadores e opt-in (#494) */
   0, /* chave do TheIntroDB: acao (introdb.txt) */
   0, /* ID de contribuinte do AniSkip: acao (aniskip-contrib.txt) */
-  0, /* brilhoCartaoLocal: Ligado (17/12/2026) */
+  0, /* acabamentoCartaoLocal: Padrao (24/12/2026) */
+  0, /* calibrarInterfaceLocal: acao */
+  2, /* luzFundoLocal: Normal (25/12/2026) */
+  1, /* textoBrilhoLocal: Normal (25/12/2026) */
   1, /* fundoAcentoLocal: Desligado */
   0, /* celulares: acao */
 };
@@ -3254,7 +3272,10 @@ static const int valorPadrao[] = {
   1, /* introEnvioLocal: Desligado — envio de marcadores e opt-in (#494) */
   0, /* chave do TheIntroDB: acao (introdb.txt) */
   0, /* ID de contribuinte do AniSkip: acao (aniskip-contrib.txt) */
-  0, /* brilhoCartaoLocal: Ligado (17/12/2026) */
+  0, /* acabamentoCartaoLocal: Padrao (24/12/2026) */
+  0, /* calibrarInterfaceLocal: acao */
+  2, /* luzFundoLocal: Normal (25/12/2026) */
+  1, /* textoBrilhoLocal: Normal (25/12/2026) */
   1, /* fundoAcentoLocal: Desligado */
   0, /* celulares: acao */
 };
@@ -3618,6 +3639,7 @@ static int tourAberto, tourPend;
 static void tourAbrir(void);
 static void tourEvento(const SDL_Event *e);
 static void seReset(int naBarra);
+static void tourDescartar(void);
 static int tourSeta(SDL_Keycode k);
 static void tourDesenhar(void);
 static void tourAtualizar(float dt);
@@ -4056,7 +4078,7 @@ int ajustes_esmaecer(void) {
   int v = valor[AJ_ESMAECER]; return v < 0 || v > 5 ? 3 : v;
 }
 int ajustes_descanso_estilo(void)  { int v = valor[AJ_DESCANSO_ESTILO]; return v < 0 || v > 2 ? 0 : v; }
-int ajustes_descanso_fonte(void)   { int v = valor[AJ_DESCANSO_FONTE]; return v < 0 || v > 1 ? 0 : v; }
+int ajustes_descanso_fonte(void)   { int v = valor[AJ_DESCANSO_FONTE]; return v < 0 || v > 2 ? 0 : v; }
 // #202: -1 = ultimo modo usado; 0..7 = PlrAspecto a aplicar ao abrir o video.
 int ajustes_proporcao_padrao(void) { int v = valor[AJ_PROPORCAO_PADRAO]; return v < 1 || v > 8 ? -1 : v - 1; }
 // Experimental HDR menus left the menu: off everywhere, even if saved as on.
@@ -4302,7 +4324,23 @@ int ajustes_fundo_acento(void) { return lig(AJ_FUNDO_ACENTO); }
 void ajustes_foco_estilo_trocar(void) { ajustes_op_definir(AJ_FOCO_ESTILO, !ajustes_foco_estilo()); }
 int ajustes_foco_estilo(void) { return valor[AJ_FOCO_ESTILO] == AJ_FOCO_DISCRETO ? AJ_FOCO_DISCRETO : AJ_FOCO_CLARO; }
 int ajustes_foco_branco(void) { return ajustes_foco_estilo() == AJ_FOCO_CLARO; }
-int ajustes_brilho_cartao(void) { return lig(AJ_BRILHO_CARTAO); }
+// CALIBRACAO (calibra.h). A prova vale na hora sem tocar no disco; so gravar escreve.
+static int calLuz = -1, calTexto = -1;
+static int nivel4(int v, int fabrica) { return v >= 0 && v <= 3 ? v : fabrica; }
+int ajustes_luz_fundo(void) { return nivel4(calLuz >= 0 ? calLuz : valor[AJ_LUZ_FUNDO], 2); }
+int ajustes_texto_brilho(void) { return nivel4(calTexto >= 0 ? calTexto : valor[AJ_TEXTO_BRILHO], 1); }
+float ajustes_luz_fundo_k(int n) { static const float K[4] = { 0.25f, 0.52f, 0.86f, 1.0f }; return K[nivel4(n, 2)]; }
+float ajustes_texto_brilho_k(int n) { static const float K[4] = { 0.94f, 1.0f, 1.11f, 1.22f }; return K[nivel4(n, 1)]; }
+void ajustes_calibra_provar(int luz, int texto) { calLuz = luz; calTexto = texto; }
+void ajustes_calibra_gravar(int luz, int texto) {
+  calLuz = calTexto = -1;
+  valor[AJ_LUZ_FUNDO] = nivel4(luz, 2); valor[AJ_TEXTO_BRILHO] = nivel4(texto, 1);
+  sync_proteger_ajustes_locais();
+  AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+}
+static int pediuCalibrar;
+int ajustes_pediu_calibrar(void) { int v = pediuCalibrar; pediuCalibrar = 0; return v; }
+int ajustes_cartao_acab(void) { int v = valor[AJ_CARTAO_ACAB]; return v >= 0 && v <= 2 ? v : 0; }
 float ajustes_vidro_opacidade(void) {
   static const float F[] = { 0.60f, 0.70f, 0.78f, 0.86f, 0.92f };
   int v = valor[AJ_VIDRO_OPAC];
@@ -4738,7 +4776,7 @@ const char *ajustes_palco_fundo_rotulo(int modo) {
 int ajustes_titulo_fil(void) { int v = valor[AJ_TITULO_FIL]; return v >= 0 && v <= 3 ? v : 0; }
 int ajustes_abertura_estilo(void) { return valor[AJ_ABERTURA_ESTILO] == 1; }   // 0 Centro (A3), 1 Canto (B3)
 int ajustes_menu_cartaz_simples(void) { return valor[AJ_MENU_CARTAZ] == 1; }
-int ajustes_fundo_din(void) { int v = valor[AJ_FUNDO_DIN]; return v >= 0 && v <= 4 ? v : 0; }
+int ajustes_fundo_din(void) { int v = valor[AJ_FUNDO_DIN]; return v >= 0 && v <= 4 ? v : 4; }
 void ajustes_fundo_din_cor(float rgb[3]) {
   int v = valor[AJ_FUNDO_DIN_COR];
   if (v < 0 || v >= FUNDO_DIN_N_COR) v = FUNDO_DIN_COR_PADRAO;   // arquivo de outra versao
@@ -6888,7 +6926,7 @@ void ajustes_dir(const char *dir) {
     int leg2OpacidadeAntiga = -1, viuLeg2Opacidade = 0;
     int paginaEstiloAntigo = -1, viuPaginaEstilo = 0;
     int capAntigo = -1, viuCapTipos = 0;
-    int amigosEstiloVersao = 0, amigosEstiloCru = -1;
+    int amigosEstiloVersao = 0, amigosEstiloCru = -1, descansoFonteVersao = 0;
     amigosEstiloPrevia = -1;
   while (fgets(linha, sizeof linha, f)) {
     char chave[64]; int v, i, inicio = 0;
@@ -6943,6 +6981,7 @@ void ajustes_dir(const char *dir) {
     if (!strcmp(chave, "texturasEscolhaLocal")) { memoriaEscolhida = v == 1; continue; }
     if (!strcmp(chave, "escalaTextoVersaoLocal")) { escalaVersao = v; continue; }
     if (!strcmp(chave, "friendsRowStyleVersaoLocal")) { amigosEstiloVersao = v; continue; }
+    if (!strcmp(chave, "descansoFonteVersaoLocal")) { descansoFonteVersao = v; continue; }
     if (!strcmp(chave, "vidroOpacVersaoLocal")) { vidroOpacVersao = v; continue; }
     if (!strcmp(chave, "performanceAutoVersaoLocal")) { performanceAutoVersao = v; continue; }
     // "resolucao_ui" (ate a 2.0.1) virou "resolucaoUi" com Automatica na
@@ -7017,6 +7056,10 @@ void ajustes_dir(const char *dir) {
   // (90/110/120/130%) are preserved.
   if (escalaVersao < ESCALA_TEXTO_VERSAO && valor[AJ_ESCALA_TEXTO] == 0)
     valor[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
+  // Tela de descanso: "Escolhas do Sense" virou o padrao (26/12, dono). Uma vez, quem estava no
+  // padrao antigo (Catalogo) passa para ele; "Minha lista e Continuar" foi escolha e fica. Quem
+  // voltar ao Catalogo depois disto grava a versao 1 e nao e mexido.
+  if (descansoFonteVersao < 1 && valor[AJ_DESCANSO_FONTE] == 0) valor[AJ_DESCANSO_FONTE] = valorPadrao[AJ_DESCANSO_FONTE];
   if (amigosEstiloVersao < 1 && amigosEstiloCru >= 0)
     valor[AJ_AMIGOS_ESTILO] = amigosEstiloMigrar(amigosEstiloCru);
   if (!viuSinopse) {
@@ -7338,6 +7381,7 @@ static int gravarArquivoVetor(const int *vv) {
   fprintf(f, "\n");
   fprintf(f, "escalaTextoVersaoLocal %d\n", ESCALA_TEXTO_VERSAO);
   fprintf(f, "friendsRowStyleVersaoLocal 1\n");
+  fprintf(f, "descansoFonteVersaoLocal 1\n");
   fprintf(f, "vidroOpacVersaoLocal %d\n", vidroOpacVersao);
   fprintf(f, "performanceAutoVersaoLocal %d\n", performanceAutoVersao);
   if (memoriaEscolhida) fprintf(f, "texturasEscolhaLocal 1\n");
@@ -8320,8 +8364,9 @@ static int somenteDesteAparelho(int op) {
     case AJ_NT_EP:          /* nor episode cards with rating sources */
     case AJ_ARTE_TOM:       /* Art tone belongs to this device. */
     case AJ_FOCO_ESTILO:    /* local appearance */
-    case AJ_BRILHO_CARTAO:  /* idem */
     case AJ_FUNDO_ACENTO:   /* idem */
+    case AJ_CARTAO_ACAB:  /* idem */
+    case AJ_CALIBRAR: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:   /* deste painel */
     case AJ_LAYOUT_AJUSTES: /* #339: o arranjo dos Ajustes e desta TV */
     case AJ_INTERFACE_MODO: /* TV/Mobile follows this device, never the account */
     case AJ_MENU_TOPO:      /* #461: o web nao tem; por perfil (perfilLocal) */
@@ -8448,6 +8493,8 @@ static int soNaTv(int op) {
     case AJ_SENSE_BYOK_PROVEDOR:
     case AJ_SENSE_BYOK_CHAVE:
     case AJ_SENSE_BYOK_APAGAR:
+    // A calibracao e do painel, nao da pessoa: vale para todos os perfis desta TV.
+    case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:
       return 1;
     default:
       return 0;
@@ -9288,6 +9335,7 @@ int ajustes_iniciar(void) {
 #endif
   ppReconciliar();
   pfEntrada();
+  tourDescartar();   // o Sense completo reabre os Ajustes por baixo: a pagina antiga cobriria o destino
   ajMovReiniciar();screenReveal=0;screenRoute=-1;navigationBackFocus=0;
   faRetornarFolha = 0; faAddonEditar[0] = 0; ajFalhaEspelhar(); ajLegendaEspelhar(); ajIptvEspelhar();
   farolGostoEspelhar();
@@ -10940,7 +10988,10 @@ static const char *ajudaOpcaoTv(int op) {
 
     // --- Posteres e cards
     case AJ_FUNDO_ACENTO: return "O fundo dos Ajustes sai da sua cor de destaque, com as mesmas luzes. Os detalhes rosa dos desenhos seguem a cor também.";
-    case AJ_BRILHO_CARTAO: return "A arte do cartão em foco acende um brilho suave atrás dele nas fileiras da Home. O Continue Watching não tem brilho. Vale só nesta TV.";
+    case AJ_CALIBRAR: return "Duas perguntas rápidas para acertar a luz do fundo e o brilho do texto nesta TV.";
+    case AJ_LUZ_FUNDO: return "Quanto da cor da arte aparece no fundo da Home Dinâmica.";
+    case AJ_TEXTO_BRILHO: return "Deixa os textos do app mais suaves ou mais claros nesta TV.";
+    case AJ_CARTAO_ACAB: return "Padrão: arte com sombra no foco. Cristal: vidro com luz na borda e texto sobre a arte desfocada. Projeção: o Cristal com a luz do cartão em foco caindo embaixo dele.";
     case AJ_EXPANDIR: return "O cartaz em foco cresce e abre a arte deitada atrás dele depois de um instante parado.";
     case AJ_EXPANDIR_ATRASO: return "Quanto tempo o foco precisa ficar parado antes de o cartaz expandir.";
     case AJ_FOCO_TRAILER: return "Com o foco parado num cartaz, o trailer toca no destaque depois da espera da expansão. Tela cheia: no lugar da arte do destaque, com a Home no lugar. No card: dentro do cartaz; pôster em pé só com Expandir pôster ao focar.";
@@ -11058,7 +11109,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_MANTER_PRAZO: return "Sem limite não vence pelo relógio. Outro vídeo, perfil, pouca memória, suspensão ou saída do app liberam o player.";
     case AJ_ESMAECER: return "Quanto tempo sem apertar nada até a tela escurecer e entrar o descanso. Qualquer tecla acorda (a primeira só acorda, não faz nada). Nunca com o filme tocando; com ele pausado, a tela só escurece.";
     case AJ_DESCANSO_ESTILO: return "Vitrine mostra títulos do catálogo em tela cheia, um de cada vez; OK abre o que está na tela. Relógio mostra a hora grande e a próxima estreia da Agenda. Só escurecer apaga a tela quase toda, com um relógio pequeno. Nos três nada fica parado no mesmo lugar.";
-    case AJ_DESCANSO_FONTE: return "De onde a vitrine tira os títulos: o catálogo inteiro, ou só o que está na sua lista e em Continuar assistindo.";
+    case AJ_DESCANSO_FONTE: return "De onde a vitrine tira os títulos: o catálogo inteiro, só o que está na sua lista e em Continuar assistindo, ou as escolhas do Sense, cada uma com o motivo desenhado. Nas do Sense, Esquerda e Direita passam sem acordar a TV e OK toca.";
     case AJ_PROPORCAO_PADRAO: return "Como a imagem do filme ocupa a tela quando o vídeo começa. Último usado mantém o que você escolheu por último no player. Os outros modos valem em todo vídeo, e você ainda pode trocar durante a reprodução com a tecla 0 ou o botão Proporção. Em TVs que não recortam a imagem, os modos de zoom caem para Original.";
     case AJ_HDR_UI: return "Com HDR ou Dolby Vision, a interface fica esbranquiçada. Automático reduz o branco em um quinto e adensa os vidros, só com HDR ativo. Onde o player não informa o HDR, não muda nada.";
     case AJ_BRILHO_PLAYER: return "Escurece os controles, o título e a barra do player (as legendas não mudam). Com o filme tocando e a barra parada, ela ainda baixa um degrau até você apertar uma tecla.";
@@ -11118,7 +11169,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_ABERTURA_ADDON: return "Desligado (padrão): a tela Cinema mostra só a arte, o logo e a barra. Ligado: o nome do add-on aparece sob a barra. Vale só nesta TV.";
     case AJ_TELA_ABERTURA: return "Cinema (padrão): a arte e o logo do título ficam na tela até o vídeo entrar. Detalhada: a fonte, o add-on e cada passo da abertura. Na Cinema, Para cima ou Para baixo mostra os detalhes. Vale só nesta TV.";
     case AJ_TITULO_FIL: return "Como o título de cada fileira da Home aparece. Clássico (padrão): só o texto. Ilha: numa pílula de vidro. Editorial: com uma linha de categoria acima. Acento: com um ponto de destaque. Vale só nesta TV.";
-    case AJ_FUNDO_DIN: return "O fundo do layout Dinâmica. Cinza (padrão): o cinza escuro da Apple TV, sempre o mesmo. Cor: uma cor sua, fixa. Imersivo: acompanha a arte do título, em tons suaves e com troca lenta. Vale só nesta TV. Cinza escuro: degradê grafite quase preto, fixo. Brilho: quase preto com um brilho da cor da arte atrás das fileiras.";
+    case AJ_FUNDO_DIN: return "O fundo do layout Dinâmica. Cinza: o cinza escuro da Apple TV, sempre o mesmo. Cor: uma cor sua, fixa. Imersivo: acompanha a arte do título, em tons suaves e com troca lenta. Vale só nesta TV. Cinza escuro: degradê grafite quase preto, fixo. Brilho: quase preto com um brilho da cor da arte atrás das fileiras.";
     case AJ_PALCO_FUNDO: return "Palco na Moderna e na Dinâmica (Apple TV), com artes de fundo, nunca o cartaz. Cortina (padrão): arte à direita com o logo; Aura: arte desfocada; Tríptico: três artes; Monumento: arte no tom do app; Preto: só cartazes e ficha; Como está: destaque completo; Só arte: sem texto no topo. Sem arte de fundo, usa Preto. Só neste aparelho.";
     case AJ_FUNDO_DIN_COR: return "A cor do fundo da Dinâmica, escurecida para o texto continuar legível. Vale só nesta TV.";
     case AJ_ABERTURA_ESTILO: return "Como a tela de abertura se organiza. Centro (padrão): o logo no meio e o anel de progresso embaixo dele. Canto: o logo no canto inferior esquerdo, com o anel pequeno embaixo dele. Vale só nesta TV.";
@@ -11521,7 +11572,7 @@ static const char *beneficioProprio(int op) {
     case AJ_CW_RETIDO_TAMBEM: return "O título na ilha também aparece em Continuar assistindo.";
     case AJ_RELOGIO_12H: return "A hora em 24 horas (18:30) ou em 12 horas (6:30 PM).";
     case AJ_DESCANSO_ESTILO: return "O que a tela de descanso mostra: títulos, um relógio ou quase nada.";
-    case AJ_DESCANSO_FONTE: return "De onde a vitrine tira os títulos: o catálogo ou a sua lista.";
+    case AJ_DESCANSO_FONTE: return "De onde a vitrine tira os títulos: o catálogo, a sua lista ou o Sense.";
     case AJ_MENU_CARTAZ: return "O menu do cartaz mostra a arte grande, as notas e a sinopse.";
     case AJ_POSTER_PROV: return "Cartazes prontos de um serviço externo, com notas e selos.";
     case AJ_DET_TRAILER_AUTO: return "Na página do título, o trailer toca no lugar da arte de fundo.";
@@ -13456,6 +13507,8 @@ void ajustes_evento(const SDL_Event *e) {
 }
 static void ajustes_evento_ja(const SDL_Event *e) {
   pediuRelogio = 0;
+  // A trava pode chegar entre dois quadros: a pagina do Sense nao fica com esta tecla.
+  if (tourAberto && pfTravado()) { pfVigiar(); return; }
   if (e->type == SDL_KEYDOWN) {
     afSujo = 1;
     if (ajFolhaAbrindo() && uxOk(e->key.keysym.sym)) return;   // a folha ainda sai do relogio
@@ -13696,6 +13749,7 @@ static void eventoTela(const SDL_Event *e) {
     }
     if (focoOp == AJ_HERO_CATALOGOS) { if (!inativa(focoOp)) hcAbrir(); return; }
     if (focoOp == AJ_VELOCIDADE) { pediuVelocidade = 1; return; }
+    if (focoOp == AJ_CALIBRAR) { pediuCalibrar = 1; return; }
     if (focoOp == AJ_LIVETV_DIAG) { pediuLivetvDiag = 1; return; }
     if (focoOp == AJ_STALKER_PORTAL || focoOp == AJ_STALKER_MAC) {
       int mac = focoOp == AJ_STALKER_MAC;
@@ -14061,10 +14115,18 @@ void ajustes_atualizar(float dt, Uint32 agora) {
                                    .texto = dito, .ms = 4500u, .comHora = 1 });
     uxAviso[0] = 0;
   }
-  if (uxAviso[0] && r2Ativo() && !strcmp(uxAviso, "Ajuste salvo nesta TV.")) {   // a Ilha abre, diz e fecha; mudar de novo so renova o tempo
-    ilha_avisar_ex(&(IlhaAvisoEx){ .chave = "ajustes-salvo", .tipo = ILHA_OK, .icone = "aj_check", .texto = i18n("Ajuste salvo"), .ms = 1800u, .comHora = 1 });
-    uxAviso[0] = 0;
-  }
+  { // A folha nasce da Ilha e ocupa o canto dela: com a folha na tela o aviso fica no rodape,
+    // que para antes dela (triAvisoFim). O que o rodape ja disse a Ilha nao repete.
+    static Uint32 noRodape;
+    int folha = r2Ativo() && ajFolhaVisivel();
+    if (folha && ilha_tem("ajustes-salvo")) { ilha_retirar("ajustes-salvo"); if (!uxAviso[0]) uxNotificar("Ajuste salvo nesta TV."); }
+    if (uxAviso[0] && r2Ativo() && !strcmp(uxAviso, "Ajuste salvo nesta TV.")) {   // a Ilha abre, diz e fecha; mudar de novo so renova o tempo
+      if (folha) noRodape = uxAvisoAte;
+      else if (uxAvisoAte != noRodape) {
+        ilha_avisar_ex(&(IlhaAvisoEx){ .chave = "ajustes-salvo", .tipo = ILHA_OK, .icone = "aj_check", .texto = i18n("Ajuste salvo"), .ms = 1800u, .comHora = 1 });
+        uxAviso[0] = 0;
+      }
+    } }
   if (uxAviso[0] && SDL_TICKS_PASSED(agora, uxAvisoAte)) uxAviso[0] = 0;
   montarTela();
   valor[AJ_PERFIL_PESQ] = recomenda_pesquisavel() ? 0 : 1;   // V_LIGA: 0 = Ligado
@@ -15034,7 +15096,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_TRAILER_AUDIO:
       return AJPV_DETALHE;
     case AJ_EXPANDIR: case AJ_EXPANDIR_ATRASO: case AJ_NAV_RAPIDA:
-    case AJ_BORDA_FOCO: case AJ_BRILHO_CARTAO:
+    case AJ_BORDA_FOCO: case AJ_CARTAO_ACAB: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:
       return AJPV_FOCO;
     case AJ_PROF: case AJ_PROF_BORDA: case AJ_PROF_BRILHO:
     case AJ_PROF_COBERTURA: case AJ_PROF_POSTERS: case AJ_PROF_CW:
@@ -15094,7 +15156,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_SELOS_PACOTE_ADD: case AJ_SELOS_PACOTE_REM:
     case AJ_URL_LISTA: case AJ_URL_M3U_ADD: case AJ_URL_XMLTV_ADD: case AJ_URL_REM:
     case AJ_XTREAM_CONEXOES: case AJ_XTREAM_CONTA: case AJ_GUIA_RECARREGAR: case AJ_M3U_URL: case AJ_M3U_EPG: case AJ_M3U_LIMPAR:
-    case AJ_DIAGNOSTICO: case AJ_VELOCIDADE: case AJ_LIVETV_DIAG:
+    case AJ_DIAGNOSTICO: case AJ_VELOCIDADE: case AJ_LIVETV_DIAG: case AJ_CALIBRAR:
     case AJ_P2P_URL: case AJ_P2P_TESTAR:
     case AJ_JF_SERVIDOR: case AJ_JF_ENTRAR: case AJ_JF_SAIR:
     case AJ_EM_SERVIDOR: case AJ_EM_ENTRAR: case AJ_EM_SAIR:

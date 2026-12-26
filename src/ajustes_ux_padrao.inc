@@ -227,7 +227,7 @@
   0, /* 2.0 guide (Sobre e ajuda › Novidades 2.0): action */
   1, /* keep the video ready on exit: Desligado (V_LIGA: 1); retention costs memory */
   0, /* rest screen style: Vitrine */
-  0, /* showcase titles: Catalogo */
+  2, /* showcase titles: Escolhas do Sense (sem motivo, cai no catalogo) */
   0, /* clock format: 24 horas */
   0, 0, /* automatic source size range: max and min, Sem limite */
   0, /* support the project (Sobre e ajuda): action */
@@ -319,7 +319,7 @@
   0, /* poster menu: Full, device-local */
   0, /* row title style (#205): Classic */
   0, /* glass quality: Automatica */
-  0, /* Dynamic layout background (#205): Gray */
+  4, /* Dynamic layout background (#205): Glow of the focused art (dono, 24/12/2026; era Gray) */
   12, /* Dynamic layout background colour (#205): Ocean */
   ESCALA_TEXTO_PADRAO, /* text and component scale: 100% */
   0, 0, /* prefer binge group (the hand pick for the whole show + the auto memory) Ligado, across sessions Ligado */
