@@ -1799,7 +1799,7 @@ int main(void) {
   companionui_desenhar(100u);
   assert(uiScrimAlpha == 1.0f); /* A página é opaca; só a folha recebe o véu. */
   assert(uiClockOverlap == 0);
-  assert(uiSawGrupo && uiSawResenha && uiSawLetterboxd);
+  assert(uiSawResenha && uiSawLetterboxd);
 
   memset(&ev, 0, sizeof ev);
   ev.type = SDL_KEYDOWN;

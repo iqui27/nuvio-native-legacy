@@ -791,6 +791,8 @@ void grupoui_atualizar(float dt, Uint32 agora) {
     if (G.modalSugerir) gr_fechar_sugestao(m->nPilha ? 0 : 2);
     if (G.zona == Z_MONT_ACOES && G.idx == 1) G.idx = m->nPilha ? 0 : 2;
   }
+  // Limpar filtros some quando nao ha o que limpar: o foco vai para a votacao.
+  if (G.aberta && m->fase == GR_MONTANDO && G.zona == Z_MONT_ACOES && G.idx == 2 && m->nPilha && !gr_tem_filtro(m)) G.idx = 0;
 }
 
 void grupoui_desenhar(Uint32 agora) {
