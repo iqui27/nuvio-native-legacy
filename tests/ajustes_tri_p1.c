@@ -707,9 +707,9 @@ static void r2RolagemDoPai(void) {
   for (int i = bloco + 1; i < secFim(AJS_REPRODUCAO) && outro < 0; i++)
     if (i != focoItem && triDono(i) == bloco && focavel(i)) outro = i;
   if (outro < 0) { confere(0, "r2: o topico tem uma segunda linha focavel"); key(SDLK_ESCAPE); return; }
-  triRolPai = 120.0f;
+  triRolSalva[0] = 120.0f;
   ajPonteiroItem(outro, 0);
-  confere(triSubmenu == bloco && focoItem == outro && triRolPai == 120.0f,
+  confere(triSubmenu == bloco && focoItem == outro && triRolSalva[0] == 120.0f,
           "r2: ponteiro dentro do topico aberto preserva a rolagem salva do pai");
   triSubVoltar();
   confere(triSubmenu < 0 && fabsf(scrollY - 120.0f) < 0.01f, "r2: Voltar restaura a rolagem salva do pai");
