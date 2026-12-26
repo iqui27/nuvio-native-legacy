@@ -319,7 +319,15 @@ int  ajustes_vidro(void);
 int  ajustes_vidro_contorno(void);
 // Accent focus is independent of glass: tinted glass or a solid tinted plate.
 int  ajustes_foco_acento(void);
-int  ajustes_brilho_cartao(void);   // brilho atras do cartao em foco na Home (local, Ligado)
+// Calibracao da interface (calibra.h). `_k` = o fator do nivel; provar(-1,-1) desfaz.
+int   ajustes_luz_fundo(void);
+int   ajustes_texto_brilho(void);
+float ajustes_luz_fundo_k(int nivel);
+float ajustes_texto_brilho_k(int nivel);
+void  ajustes_calibra_provar(int luz, int texto);
+void  ajustes_calibra_gravar(int luz, int texto);
+int   ajustes_pediu_calibrar(void);
+int  ajustes_cartao_acab(void);     // acabamento dos cartoes da Home: 0 Padrao, 1 Cristal, 2 Projecao (local)
 // Ajustes > Conta, "Usar os addons do perfil principal" (padrao ligado): o
 // perfil que nao e o principal le os addons do principal. Ver perfis_ativo_addons.
 int  ajustes_addons_do_principal(void);

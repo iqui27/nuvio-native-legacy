@@ -35,7 +35,7 @@
 #define FOLGA_S 10
 #define PULL_PERIODO_S (15 * 60)
 
-enum { J_NADA, J_COFRE, J_LOTE, J_RESTAURAR };
+enum { J_NADA, J_COFRE, J_LOTE, J_RESTAURAR, J_APAGAR };
 
 typedef struct {
   int tipo, perfil, ligado;
@@ -54,6 +54,7 @@ static _Atomic(Job *) pronto;      // resultado esperando o laco principal
 static long long esperarAte;
 static long long ultimoPasso;
 static int forcarAgora;
+static int semRotaApagar;           // Worker sem /v1/pessoa/apagar: cai no cofre
 static unsigned cursorDono;
 static int cursorCarregado[CONTA_PERFIL_MAX + 1];
 static int pullPend[CONTA_PERFIL_MAX + 1];
@@ -693,21 +694,38 @@ static void jobLivre(Job *j) {
 
 static void pedirCofre(int perfil, int ligado) {
   Job *j = calloc(1, sizeof *j);
+  int apagar;
   if (!j) return;
   if (!cabecalhos(j)) { free(j); return; }
-  if (j->perfil != perfil) {
-    const ContaPerfil *p = NULL;
+  { const ContaPerfil *p = NULL;
+    int pend = diario_nuvem_consent_pendente(perfil), temPrimario = 0;
+    apagar = DIARIO_PEND_E_APAGAR(pend);
+    if (apagar) ligado = 0;
     for (int i = 0; i < perfis_n(); i++) {
       const ContaPerfil *candidate = perfis_item(i);
-      if (candidate && candidate->indice == perfil) { p = candidate; break; }
+      if (candidate && candidate->primario) temPrimario = 1;
+      if (candidate && candidate->indice == perfil) p = candidate;
     }
-    if (!p) { free(j); return; }
+    // Perfil removido nao esta na lista, mas os dados dele ainda tem de sair.
+    // Se a vaga ja aparece com dono e ele nao foi criado aqui, foi outro
+    // aparelho: o pedido ficou velho e apagaria os dados de quem chegou.
+    // O antigo principal (vaga 1) nao leva sufixo: com outro no lugar, o
+    // endereco dele ja e desse outro.
+    if ((p && pend == DIARIO_PEND_APAGAR) ||
+        (!p && (ligado || (perfil == 1 && temPrimario)))) {
+      diario_nuvem_consent_confirmar(perfil, DIARIO_NUVEM_NAO);
+      free(j);
+      return;
+    }
     j->perfil = perfil;
     j->pf[0] = 0;
-    if (!p->primario) snprintf(j->pf, sizeof j->pf, "X-Nuvio-Perfil: %d", p->indice);
+    if (p ? !p->primario : perfil != 1) snprintf(j->pf, sizeof j->pf, "X-Nuvio-Perfil: %d", perfil);
   }
-  j->tipo = J_COFRE; j->ligado = ligado;
-  snprintf(j->url, sizeof j->url, "%s/v1/diario/cofre", NV_REC_URL);
+  // Tudo da pessoa (amigos, resenhas, conquistas, Diario...). O principal e a
+  // propria conta e so perde a copia do Diario; Worker antigo, idem.
+  apagar = apagar && j->pf[0] && !semRotaApagar;
+  j->tipo = apagar ? J_APAGAR : J_COFRE; j->ligado = ligado;
+  snprintf(j->url, sizeof j->url, apagar ? "%s/v1/pessoa/apagar" : "%s/v1/diario/cofre", NV_REC_URL);
   j->corpo = malloc(24);
   if (j->corpo) snprintf(j->corpo, 24, "{\"ligado\":%d}", ligado ? 1 : 0);
   if (!disparar(j)) { jobLivre(j); esperarAte = 0; }
@@ -752,7 +770,7 @@ static void tratar(Job *j) {
   int ok = j->status >= 200 && j->status < 300 && j->resp;
   int p = perfilValido(j->perfil);
   if (j->dono != diario_dono_geracao()) return;
-  if (j->tipo != J_COFRE && diario_nuvem_estado(j->perfil) != DIARIO_NUVEM_SIM) return;
+  if (j->tipo != J_COFRE && j->tipo != J_APAGAR && diario_nuvem_estado(j->perfil) != DIARIO_NUVEM_SIM) return;
   conferirDonoCursor();
   if (j->status == 409 && j->resp && strstr(j->resp, "cofre")) {
     // O servidor nao tem o consentimento: nada mais sobe ate a pessoa ligar.
@@ -760,15 +778,18 @@ static void tratar(Job *j) {
     zerarCursor(p);
     forcarAgora = 0;
     printf("[diarionuvem] cofre desligado no servidor\n");
+  } else if (j->tipo == J_APAGAR && (j->status == 404 || j->status == 405)) {
+    semRotaApagar = 1;               // no proximo passo sai pelo cofre
+    esperarAte = 0;
   } else if (!ok) {
     erroSync[p] = 1;
     forcarAgora = 0;
     esperarAte = agora + ESPERA_FALHA_S;
     printf("[diarionuvem] falhou (%d), tenta em %d s\n", j->status, ESPERA_FALHA_S);
-  } else if (j->tipo == J_COFRE) {
+  } else if (j->tipo == J_COFRE || j->tipo == J_APAGAR) {
     int avisarExclusao = !j->ligado && j->perfil == perfis_ativo() &&
                          diario_nuvem_estado(j->perfil) == DIARIO_NUVEM_NAO &&
-                         diario_nuvem_consent_pendente(j->perfil);
+                         diario_nuvem_consent_pendente(j->perfil) == DIARIO_PEND_CONSENT;
     diario_nuvem_consent_confirmar(j->perfil, j->ligado ? DIARIO_NUVEM_SIM : DIARIO_NUVEM_NAO);
     printf("[diarionuvem] cofre %s\n", j->ligado ? "ligado" : "desligado (apagado no servidor)");
     erroSync[p] = 0;

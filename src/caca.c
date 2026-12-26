@@ -52,6 +52,7 @@ __attribute__((weak)) const CqTrilha *cqd_trilha_buscar(const char *chave) {
 #define TMDB_IMG "https://image.tmdb.org/t/p/w185"
 #define TTL_PESSOA   (14LL * 86400LL)   // filmografia: 14 dias (plano 4.4)
 #define TTL_LISTA    (7LL * 86400LL)    // top 250, listas e trilhas: 7 dias
+#define TOP_VOTOS_MIN 3000              // top 250: 3000 ainda deixa entrar Os Sete Samurais
 #define META_MAX     4096               // tmdb -> imdb/duracao/data/poster
 #define FILA_MAX     16
 #define RECALC_MS    2000u              // debounce do recalculo (plano 8.6)
@@ -452,8 +453,13 @@ static int baixarLista(const Job *j, CacaFilme *v, int max, char *nome, size_t t
     if (!k || !k[0]) return -1;
     n = 0;
     for (pg = 1; pg <= 13 && n < 250; pg++) {
-      snprintf(url, sizeof url, "%s/movie/top_rated?api_key=%s&language=%s&page=%d", TMDB, k,
-               desc_tmdb_idioma(), pg);
+      // /movie/top_rated aceita titulo com ~300 votos: curtas, shows e estreias
+      // entravam na frente dos classicos. Minimo de votos, sem documentario (99)
+      // nem filme de TV (10770).
+      snprintf(url, sizeof url,
+               "%s/discover/movie?api_key=%s&language=%s&sort_by=vote_average.desc"
+               "&vote_count.gte=%d&without_genres=99,10770&page=%d",
+               TMDB, k, desc_tmdb_idioma(), TOP_VOTOS_MIN, pg);
       c = rede_baixar(url, PRAZO_S);
       if (!c) break;
       n = lerResultados(c, "results", v, n, max < 250 ? max : 250, 99999999L);

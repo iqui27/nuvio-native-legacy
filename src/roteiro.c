@@ -33,6 +33,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "sdlcompat.h"
 
 #define RT_MAX 400
 typedef struct { char cmd[12]; char arg[200]; int n, ms; } RtPasso;
