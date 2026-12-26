@@ -116,7 +116,19 @@ static void gesto(void) {
   assert(aovivo_gesto_soltar(&g, AV_T_BAIXO) == AV_G_TOQUE);
   // seta sem KEYUP e sem repeticao e toque, nunca troca de canal
   aovivo_gesto_baixar(&g, AV_T_CIMA, 11000);
-  assert(aovivo_gesto_passo(&g, 11500) == AV_G_TOQUE);
+  assert(aovivo_gesto_passo(&g, 11500) == AV_G_NADA);        // a primeira repeticao ainda pode vir
+  assert(aovivo_gesto_passo(&g, 11000 + AV_GESTO_PRIMEIRA_MS) == AV_G_TOQUE);
+  // a primeira repeticao chega depois dos 500 ms: e segurar, uma vez, e nao toque
+  memset(&g, 0, sizeof g);
+  aovivo_gesto_baixar(&g, AV_T_BAIXO, 30000);
+  assert(aovivo_gesto_passo(&g, 30500) == AV_G_NADA && aovivo_gesto_passo(&g, 30590) == AV_G_NADA);
+  aovivo_gesto_baixar(&g, AV_T_BAIXO, 30600);
+  assert(aovivo_gesto_passo(&g, 30600) == AV_G_SEGURO);
+  assert(aovivo_gesto_morta(&g, AV_T_BAIXO, 30730) && aovivo_gesto_passo(&g, 30730) == AV_G_NADA);
+  assert(aovivo_gesto_soltar(&g, AV_T_BAIXO) == AV_G_NADA);
+  // soltar entre os 500 ms e esse prazo age na hora
+  aovivo_gesto_baixar(&g, AV_T_BAIXO, 32000);
+  assert(aovivo_gesto_passo(&g, 32550) == AV_G_NADA && aovivo_gesto_soltar(&g, AV_T_BAIXO) == AV_G_TOQUE);
   // outra tecla no meio: vale a ultima
   memset(&g, 0, sizeof g);
   aovivo_gesto_baixar(&g, AV_T_CIMA, 12000); aovivo_gesto_baixar(&g, AV_T_OK, 12100);

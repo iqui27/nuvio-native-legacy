@@ -54,6 +54,10 @@ int main(void) {
   assert(pedZap == -1 && !visivel);
   zerar(); tecla(SDL_KEYDOWN, SDLK_DOWN, 0); tecla(SDL_KEYDOWN, SDLK_DOWN, 1); passar(500);
   assert(pedZap == 1 && !pedGuia); tecla(SDL_KEYUP, SDLK_DOWN, 0); assert(!pedGuia);
+  // A first repeat later than the hold threshold is still a hold, not a tap.
+  zerar(); tecla(SDL_KEYDOWN, SDLK_DOWN, 0); passar(520); assert(!pedGuia && !pedZap);
+  tecla(SDL_KEYDOWN, SDLK_DOWN, 1); passar(600); assert(pedZap == 1 && !pedGuia);
+  tecla(SDL_KEYUP, SDLK_DOWN, 0); assert(!pedGuia);
   // A lone CH+ is immediate, except on a one-connection account: there the first
   // press waits too, so a quick sequence opens only the final channel (issue 205).
   { int off = 0; zerar(); avZap(1);

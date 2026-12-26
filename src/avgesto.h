@@ -7,12 +7,14 @@
 // Com o video limpo, OK, CIMA e BAIXO tem duas acoes: a do toque, que sai ao
 // SOLTAR, e a de segurar, que sai aos AV_SEGURA_MS com o dedo ainda na tecla.
 // O KEYUP das setas nao e garantido em todo aparelho: sem ele e sem nenhuma
-// repeticao, a seta vale como toque (trocar de canal por engano e pior).
+// repeticao, a seta vale como toque (trocar de canal por engano e pior). Isso so
+// se decide passado o prazo da primeira repeticao, que pode vir depois dos
+// AV_SEGURA_MS; quem solta antes nao espera nada.
 // Depois de segurar, a tecla fica morta ate soltar: as repeticoes caem no canal
 // que acabou de abrir e apertariam o Pausar dele.
 #define AV_SEGURA_MS 500u
 #define AV_GESTO_SILENCIO_MS 400u   // KEYUP perdido: sem repeticao por isto, soltou
-#define AV_GESTO_PRIMEIRA_MS 600u   // a primeira repeticao demora mais que as outras
+#define AV_GESTO_PRIMEIRA_MS 700u   // a primeira repeticao demora mais que as outras (ate ~600)
 enum { AV_T_NADA, AV_T_OK, AV_T_CIMA, AV_T_BAIXO };
 enum { AV_G_NADA, AV_G_TOQUE, AV_G_SEGURO };
 typedef struct { int tecla, repetiu, feito; Uint32 desde, ultimo; } AoVivoGesto;
@@ -41,8 +43,10 @@ static inline int aovivo_gesto_soltar(AoVivoGesto *g, int tecla) {
 }
 // Por quadro. `lido` e o instante da ultima leitura de eventos (ver segurar.h).
 static inline int aovivo_gesto_passo(AoVivoGesto *g, Uint32 lido) {
-  if (!g->tecla || g->feito || (Sint32)(lido - g->desde) < (Sint32)AV_SEGURA_MS) return AV_G_NADA;
+  int seguro = g->tecla == AV_T_OK || g->repetiu;
+  if (!g->tecla || g->feito ||
+      (Sint32)(lido - g->desde) < (Sint32)(seguro ? AV_SEGURA_MS : AV_GESTO_PRIMEIRA_MS)) return AV_G_NADA;
   g->feito = 1; g->ultimo = lido;
-  return g->tecla == AV_T_OK || g->repetiu ? AV_G_SEGURO : AV_G_TOQUE;
+  return seguro ? AV_G_SEGURO : AV_G_TOQUE;
 }
 #endif
