@@ -118,6 +118,16 @@ static int objetoRaiz(const char *ini, const char *fim, const char *chave,
   return valorRaiz(ini, fim, chave, oi, of) && **oi == '{';
 }
 
+// First object of the array `chave` at the entry's own level. js_array takes
+// the first "seasons" anywhere, and the "show" block can carry one of its own
+// ("ext_ids": {..., "seasons": [0]}) before the entry's.
+static const char *arrayRaiz(const char *p, const char *f, const char *chave) {
+  const char *v, *vf;
+  if (!valorRaiz(p, f, chave, &v, &vf) || *v != '[') return NULL;
+  for (v++; v < vf && (unsigned char)*v <= ' '; v++) ;
+  return v < vf && *v == '{' ? v : NULL;
+}
+
 // Titulo, ano e ids.imdb de um objeto de obra (show/movie/anime). 0 sem imdb.
 static int lerObra(const char *oi, const char *of, CatItem *d, char *imdb,
                    size_t nImdb) {
@@ -2415,16 +2425,6 @@ static SimklepsPar epPar(const char *p, const char *f, const char *chave) {
     r.e = js_int(o, of, "episode", 0);
   }
   return r;
-}
-
-// First object of the array `chave` at the entry's own level. js_array takes
-// the first "seasons" anywhere, and the "show" block can carry one of its own
-// ("ext_ids": {..., "seasons": [0]}) before the entry's.
-static const char *arrayRaiz(const char *p, const char *f, const char *chave) {
-  const char *v, *vf;
-  if (!valorRaiz(p, f, chave, &v, &vf) || *v != '[') return NULL;
-  for (v++; v < vf && (unsigned char)*v <= ' '; v++) ;
-  return v < vf && *v == '{' ? v : NULL;
 }
 
 static int numRaiz(const char *p, const char *f, const char *chave) {
