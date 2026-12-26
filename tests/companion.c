@@ -1388,6 +1388,13 @@ int companion_revogar(const char *celId) {
   }
   return 0;
 }
+static int uiEscopos;
+int companion_definir_escopo(const char *celId, int casa) {
+  (void)casa;
+  uiEscopos++;
+  snprintf(uiAparelho, sizeof uiAparelho, "%s", celId);
+  return 1;
+}
 int companion_chamar_celular(const char *celId, const char *motivo) {
   uiChamadas++;
   snprintf(uiAparelho, sizeof uiAparelho, "%s", celId);
@@ -1559,6 +1566,10 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, f
   (void)r; (void)g; (void)b;
   txt_desenhar_alpha(l, x, y, alpha);
 }
+void gfx_sombra_caixa_sob(GfxRect r, float raio, float dx, float dy, float blur, unsigned rgba, float a) {
+  (void)r; (void)raio; (void)dx; (void)dy; (void)blur; (void)rgba; (void)a;
+}
+int txt_largura(TxtEstilo e, const char *s) { (void)e; return s ? (int)strlen(s) * 10 : 0; }
 float txt_bloco_bruto(TxtEstilo e, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading, float alpha, int maxLinhas) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)larg; (void)leading; (void)alpha; (void)maxLinhas;
@@ -1605,17 +1616,16 @@ static void ui_pedido(void) {
   strcpy(uiPar.celNome, "Pixel");
   companionui_atualizar(0, 11000u);
   companionui_desenhar(11000u);
-  /* Primeiro quadro de T1. O botão já é opaco e clicável no cartão a .96. */
+  /* Primeiro quadro de T1. O botão já é opaco e clicável. */
   assert(uiFocos == 1 && uiAlfaFoco == 1 && uiCliques >= 3);
-  assert(uiClique[2].ativar && uiClique[2].r.x > 641 && uiClique[2].r.x < 642);
-  assert(uiClique[2].r.y > 516 && uiClique[2].r.y < 518);
+  assert(uiClique[2].ativar && uiClique[2].r.x == 800.0f);
 }
 
 static void ui_conectar(void) {
   ui_lista("A");
   companionui_abrir_gerenciar();
   ui_repouso();
-  ui_tecla(SDLK_DOWN);
+  for (int i = 0; i < 3; i++) ui_tecla(SDLK_DOWN); /* Tocar, Quem usa, Desconectar, Conectar */
   ui_tecla(SDLK_RETURN);
   ui_repouso();
   assert(uiPar.estado == COMP_PAR_PRONTO);
@@ -1731,10 +1741,13 @@ static void ui_testar_lista(void) {
   ui_lista("ABC");
   companionui_abrir_gerenciar();
   ui_repouso();
+  ui_tecla(SDLK_RIGHT);
   ui_tecla(SDLK_DOWN);
-  ui_tecla(SDLK_RIGHT); /* B/Revogar */
+  ui_tecla(SDLK_RETURN); /* B/Quem usa */
+  assert(uiEscopos == 1 && !strcmp(uiAparelho, "B") && uiRevogacoes == revogacoes);
+  ui_tecla(SDLK_DOWN); /* B/Desconectar */
   companionui_desenhar(12000u);
-  UiAlvo antigo = uiClique[4];
+  UiAlvo antigo = uiClique[6];
   assert(antigo.ativar && antigo.foco);
   ui_lista("BC");
   ui_repouso();
@@ -1747,13 +1760,14 @@ static void ui_testar_lista(void) {
   ui_lista("AB");
   companionui_abrir_gerenciar();
   ui_repouso();
-  ui_tecla(SDLK_DOWN); /* B/Chamar */
+  ui_tecla(SDLK_RIGHT); /* B/Chamar */
   ui_lista("CAB");
   ui_repouso();
   ui_lista("BAC"); /* Reordenação entre o último desenho e o OK. */
   ui_tecla(SDLK_RETURN);
   assert(uiChamadas == chamadas + 1 && !strcmp(uiAparelho, "B"));
-  ui_tecla(SDLK_RIGHT);
+  ui_tecla(SDLK_DOWN);
+  ui_tecla(SDLK_DOWN);
   ui_lista("AC"); /* B sumiu. Nada de revogar A ou C, nem abrir QR. */
   ui_tecla(SDLK_RETURN);
   assert(uiRevogacoes == revogacoes + 1 && uiPedidos == pedidos);
@@ -1768,7 +1782,7 @@ static void ui_testar_lista(void) {
   companionui_abrir_gerenciar();
   ui_repouso();
   companionui_desenhar(12200u);
-  antigo = uiClique[2]; /* A/Revogar */
+  antigo = uiClique[3]; /* A/Desconectar */
   ui_lista("CB");
   antigo.ativar(antigo.a, antigo.b); /* Nem um ciclo de render entre os dois. */
   assert(uiRevogacoes == revogacoes + 1 && uiChamadas == chamadas + 1);
