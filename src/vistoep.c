@@ -150,6 +150,7 @@ static int achar(const char *id, int t, int e) {
 }
 
 // The row of an episode, made when it is not there yet; -1 = invalid or full.
+// The caller raises the revision: once for the row and its mark together.
 static int linhaDe(const char *id, int temporada, int episodio) {
   int i;
   if (!id[0] || temporada < 0 || temporada > SHRT_MAX ||
@@ -179,7 +180,6 @@ static int linhaDe(const char *id, int temporada, int episodio) {
   mapa[n].smk = SMK_SO;
   n++;
   if (idx) idxPorEm(idx, idxCap, n - 1);
-  revisao++;
   return n - 1;
 }
 
@@ -187,14 +187,14 @@ static int linhaDe(const char *id, int temporada, int episodio) {
 // Simkl's mark as well; a source speaks only for itself.
 static int definir(const char *imdb, int temporada, int episodio, int visto, int pessoa) {
   char id[16];
-  int i, antes;
+  int i, antes, linhas = n;
   base(imdb, id, sizeof id);
   if ((i = linhaDe(id, temporada, episodio)) < 0) return 0;
   antes = marcado(&mapa[i]);
   mapa[i].visto = visto ? 1 : 0;
   mapa[i].smk &= (unsigned char)~SMK_SO;
   if (pessoa && !visto) mapa[i].smk = 0;
-  if (marcado(&mapa[i]) != antes) revisao++;
+  if (n != linhas || marcado(&mapa[i]) != antes) revisao++;
   return 1;
 }
 
