@@ -105,7 +105,7 @@ void sensefio_desenhar(GfxRect alvo, float queda) {
   // Quase tudo e uma cor lisa (barata); so a barra de baixo e rampa. Na TCL o veu inteiro em
   // rampa, com a sombra dos cartazes, custava 20 quadros por segundo.
   { const float y0 = by - 40.0f, pos[2] = { 0, 1 }; const unsigned c[2] = { 0x07080BE6u, NV_C_SENSE_NOITE_00 }; const float og = gfx_opacidade_grupo;
-    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, y0 }, 0, GFX_TOK_RGB(NV_C_SENSE_NOITE), 0xE6 / 255.0f * S.op);
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, y0 }, 0, GFX_TOK_RGB(NV_C_SENSE_NOITE), 0.902f * S.op);
     gfx_opacidade_grupo = og * S.op; gfx_degrade((GfxRect){ 0, y0, NV_TELA_W, queda }, 0, 0, 2, pos, c); gfx_opacidade_grupo = og; }
   const int n = caminho(o, S.cx, S.d, S.tem1, bx, by); const float p = suave(S.t / T_LINHA), q = suave(S.luz / T_LUZ); const int indo = p < 1.0f;
   gfx_sense_fio(o, n, 1.6f, 4.2f, p, indo ? p : q, indo ? 0.95f : q < 1.0f ? 0.95f * sinf(3.14159f * lim(q * 1.05f)) : 0.0f, S.op);

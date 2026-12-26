@@ -41,7 +41,7 @@ int usofil_de_texto(UsoHome *u, const char *s) {
   }
   return 1;
 }
-static void nome(char *d, size_t n, int perfil) { snprintf(d, n, "uso-fileiras-p%d.txt", perfil); }
+static void nome(char *d, size_t n, int perfil) { snprintf(d, n, "uso-home-p%d.txt", perfil); }
 static void gravar(void) {
   static char b[USO_FIL_MAX * 280 + 400]; char arq[48];
   if (lido < 1 || !sujo) return;

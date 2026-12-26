@@ -13,7 +13,7 @@ static struct { Motivo m[HM_MAX]; int nM; Item8 i[HI_MAX]; int nI, f, feito, vai
 static struct { int vale, pf, n; long long quando; char ordem[HO_ORDEM][FIL_CHAVE]; char escondeu[HG_MAX][FIL_CHAVE], nova[2][FIL_CHAVE], estilo[FIL_CHAVE], hero[FIL_CHAVE]; int nE, nN, tipo, temHero; } Des;
 
 // O desfazer vale entre uma abertura e outra do app: um arquivo por perfil.
-static void desArq(char *b, size_t n, int pf) { snprintf(b, n, "sense-home-antes-p%d.txt", pf); }
+static void desArq(char *b, size_t n, int pf) { snprintf(b, n, "sense-home-undo-p%d.txt", pf); }
 static void desGravar(void) {
   char a[48]; const size_t cap = (size_t)(Des.n + 16) * (FIL_CHAVE + 4) + 256; char *b = malloc(cap); size_t k; if (!b) return;
   k = (size_t)snprintf(b, cap, "1 %lld %d %d\n", Des.quando, Des.tipo, Des.temHero);

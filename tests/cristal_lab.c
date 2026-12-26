@@ -201,7 +201,7 @@ int main(int argc, char **argv) {
       e.origem = DIARIO_ORIG_PLAYER; e.quando = ag - 86400LL * (i % 7) - 3600 * i / 7; e.seg = 5400; e.durSeg = 6000; e.nota10 = (unsigned char)NOTA[i]; { struct tm tm; time_t ini2 = (time_t)e.quando - 5400; localtime_r(&ini2, &tm); e.hora = (short)(tm.tm_wday * 24 + tm.tm_hour); }
       diario_adicionar(pf, &e); }
     { FILE *u; char c2[900]; const int hj = (int)((ag + 0 - 5 * 3600) / 86400);   // 30 dias de uso fabricado
-      snprintf(c2, sizeof c2, "%s/uso-fileiras-p%d.txt", dirLab, pf); u = fopen(c2, "w");
+      snprintf(c2, sizeof c2, "%s/uso-home-p%d.txt", dirLab, pf); u = fopen(c2, "w");
       fprintf(u, "1 26 %d %d %d 26 0 900 120 100 100\n9 6 %d 1 0 1 0 5 6 2 l_larga\n6 1 %d 1 1 1 1 1 1 0 l_grande\n14 9 %d 2 2 2 2 2 2 2 continue_watching\n4 1 %d 0 1 0 1 1 1 0 farol_gosto1\n1 0 %d 0 0 0 1 0 0 0 l_cartaz\n", hj - 29, hj, hj - 5, hj, hj, hj, hj, hj); fclose(u); usofil_esquecer(); }
     prog_gravar_local("tt9000011", 2, 4, 1600, 2560, 1); prog_gravar_local(it[fl[3].ini].imdb, 1, 3, 1700, 2600, 1); prog_gravar_local(it[fl[2].ini + 1].imdb, 2, 1, 900, 2500, 1);
     printf("[lab] diario %d entradas, perfil %d\n", diario_n(pf), pf); }
