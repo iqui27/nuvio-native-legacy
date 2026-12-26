@@ -1218,7 +1218,7 @@ static void fcFolha(const FdFicha *d, float a) {
   static const float YL[4] = { 119, 227, 335, 443 };
   static float sai;
   float k = anim_politica_reduzida ? 1.0f : fcPaE, H = fcPaUlt == 2 ? 500.0f : 744.0f, ai;
-  GfxRect r = { anim_mistura(1711.0f, FC_PA_X, k), FC_PA_Y, anim_mistura(161.0f, FC_PA_W, k), anim_mistura(64.0f, H, anim_politica_reduzida ? 1.0f : fcPaA) };
+  GfxRect r = { anim_mistura(NV_TELA_W - REL_MARGEM_D - REL_W, FC_PA_X, k), anim_mistura(REL_TOPO, FC_PA_Y, k), anim_mistura(REL_W, FC_PA_W, k), anim_mistura(REL_H, H, anim_politica_reduzida ? 1.0f : fcPaA) };
   GfxRecorteAnt cr;
   char b[96];
   if (fcPaE <= 0.0f) { fcPaT = sai = 0.0f; return; }
@@ -1226,8 +1226,8 @@ static void fcFolha(const FdFicha *d, float a) {
   if (fcPaE > 0.45f) fcPaT += fcDt;
   a *= anim_politica_reduzida ? fcPaE : anim_clamp(fcPaE * 6.0f, 0, 1);
   // Atras ha cartazes e texto: a folha fecha mais que as da pagina do titulo.
-  gfx_cor(r, anim_mistura(32.0f, 36.0f, k) / r.h, 0.045f, 0.052f, 0.064f, a * 0.72f);
-  plrui_material(r, anim_mistura(32.0f, 36.0f, k), 1, a);
+  gfx_cor(r, anim_mistura(REL_H * 0.5f, 36.0f, k) / r.h, 0.045f, 0.052f, 0.064f, a * 0.72f);
+  plrui_material(r, anim_mistura(REL_H * 0.5f, 36.0f, k), 1, a);
   ilha_relogio_nu(a);
   ai = a * sai * anim_clamp(fcPaT / 0.10f, 0, 1);
   if (ai <= 0.002f) return;

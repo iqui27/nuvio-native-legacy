@@ -13,7 +13,7 @@
 //   5. CADA TECLA TEM UM PAPEL. ↑ ↓ (e ← → nas grades) a lista; OK a acao acesa a esquerda;
 //      ← na ponta, as outras acoes; Voltar fecha.
 //
-// A folha cresce da Ilha; so a fila de cartoes da lugar a ela, e o resto da pagina fica.
+// A folha cresce da Ilha (as medidas da capsula sao as REL_* de relogiocap.h); so a fila de cartoes da lugar a ela, e o resto da pagina fica.
 #define CB_FO_X   1132.0f
 #define CB_FO_Y   31.0f
 #define CB_FO_W   740.0f
@@ -514,9 +514,9 @@ static void cbFoDesenhar(int s, float a) {
   H = cbFoAltura(q);
   { static float hv, h0; h0 = cbFoE < 0.05f || anim_politica_reduzida ? H : anim_mola2(&hv, h0, H, cbDt, 15.0f); H = h0; }
   k = anim_politica_reduzida ? 1.0f : cbFoE;
-  r = (GfxRect){ anim_mistura(1711.0f, CB_FO_X, k), CB_FO_Y, anim_mistura(161.0f, CB_FO_W, k), anim_mistura(64.0f, H, anim_politica_reduzida ? 1.0f : cbFoA) };
+  r = (GfxRect){ anim_mistura(NV_TELA_W - REL_MARGEM_D - REL_W, CB_FO_X, k), anim_mistura(REL_TOPO, CB_FO_Y, k), anim_mistura(REL_W, CB_FO_W, k), anim_mistura(REL_H, H, anim_politica_reduzida ? 1.0f : cbFoA) };
   a *= anim_politica_reduzida ? cbFoE : anim_clamp(cbFoE * 6.0f, 0, 1);
-  plrui_material(r, anim_mistura(32.0f, 36.0f, k), 1, a);
+  plrui_material(r, anim_mistura(REL_H * 0.5f, 36.0f, k), 1, a);
   ilha_relogio_nu(a);
   ai = a * cbFoSai * anim_clamp(cbFoT / 0.10f, 0, 1);
   if (ai <= 0.002f) return;
