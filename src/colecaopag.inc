@@ -1158,8 +1158,8 @@ static void cpExibicao(int n, float a, Uint32 agora) {
   GfxRect pr[24];
   CatItem it;
   if (lay == VT_LAY_FLUXO) { cpFluxo(n, x0, a, agora); return; }
+  gradePonteiroRevisao = gradeRevisao; gradePonteiroValido = 1;   // antes do Fluxo: os alvos dele sao os mesmos
   if (lay != VT_LAY_VITRINE) gfx_recorte(0.0f, corteTopo, corteW, corte - corteTopo);
-  gradePonteiroRevisao = gradeRevisao; gradePonteiroValido = 1;
   if (lay == VT_LAY_LINHA && nv > 0) {   // a linha do tempo por baixo dos anos
     const float y0 = topo + celY[0] - scrollY, y1 = topo + celY[nv - 1] + celH[nv - 1] - scrollY;
     gfx_cor((GfxRect){ x0 + U(19.0f), fmaxf(y0, -U(40.0f)), U(2.0f), fminf(y1, corte) - fmaxf(y0, -U(40.0f)) }, 0.0f, 1, 1, 1, 0.2f * a);
