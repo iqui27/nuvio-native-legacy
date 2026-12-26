@@ -517,6 +517,7 @@ static void load_saved_credentials(void){
   if(draft.type==0)xtream_dados_copiar(draft.server,sizeof draft.server,draft.user,sizeof draft.user,draft.password,sizeof draft.password);
 }
 static void want_pin(int settings);
+static int fn_pagina(void);
 static int modal_tela(const char *s);
 static int sem_foco;      /* page under a modal or a closing modal: no focus, no D-pad */
 static int gv_zone;       /* guide focus zone (defined with the guide below) */
@@ -587,6 +588,7 @@ static void go(const char *name){
   if(!strcmp(name,"setup-credenciais"))credential_field=credential_caixa=0;
   snprintf(screen,sizeof screen,"%s",name);focus=volta?vfoco:!strcmp(name,"multiview-escolher")?899:!strcmp(name,"multiview-limite")?810:modal_tela(name)?-1:!strncmp(name,"vod-",4)&&strcmp(name,"vod-titulo")&&strcmp(name,"vod-serie-temporadas")?VOD_ITEM:!strcmp(name,"vod-serie-temporadas")?V21_ID_TEMPORADA:0;nav=-1;message[0]=0;
   if(!volta&&en_digitando())en_entrar();
+  if(!volta&&fn_pagina()==1){GuiaFonteSaude f;if(guia_fonte_saude(0,&f)){sources_offset=0;focus=100;}}
 }
 static void gv_voltar(void);
 static void pg_voltar(void){if(pg_n)go(pg_pilha[pg_n-1].nome);else gv_voltar();}
@@ -599,6 +601,7 @@ static void pg_tras(void){
   else if(!strcmp(screen,"parental-desbloqueio")||!strcmp(screen,"parental-lista"))go("parental-ajustes");
   /* O Guia sem canais ja e a escolha do tipo (G-09): sem historico, volta a ele. */
   else if(layout_tv_ativo()&&!gv_total_n&&(!strcmp(screen,"setup-credenciais")||!strcmp(screen,"setup-celular-tv")||!strcmp(screen,"setup-arquivo")))gv_voltar();
+  else if(!strcmp(screen,"fontes-categorias")||!strcmp(screen,"fontes-xmltv"))go("fontes-gerenciar");
   else if(!strncmp(screen,"setup-",6)&&strcmp(screen,"setup-tipo"))go("setup-tipo");
   else gv_voltar();
 }
@@ -1107,9 +1110,11 @@ static int en_pode_testar(void);
 #define EN_TECLA_INI 110   /* a primeira letra */
 static int pr_pagina(void),pr_sem_abas(void),pr_ativar(int id),pr_seta(SDL_Keycode k);
 static void pr_tela(void),pr_tempo(void);
+static int fn_pagina(void),fn_ativar(int id),fn_seta(SDL_Keycode k);
+static void fn_tela(void),fn_xmltv_verificar(void);
 static void gd_hora(time_t t,char *d,size_t n);
 static void top(void){
-  if(en_ativo()||pr_sem_abas())return;   /* a folha traz o relogio; sem abas no meio da configuracao */
+  if(en_ativo()||pr_sem_abas()||fn_pagina())return;   /* a folha traz o relogio; sem abas no meio da configuracao */
   if(!strcmp(screen,"vod-kids"))v21k_topo();
   else{v21k_ativo=0;if(!strncmp(screen,"vod-",4))v21_topo();
   else if(!strcmp(screen,"parental-pin")||(!strcmp(screen,"parental-canal-bloqueado")&&locked_item.kind!=G5_LIVE))gd_cabecalho();
@@ -1708,6 +1713,7 @@ static void gs_tick(void);
 static void page_draw(void){
   if(en_ativo())en_tela();
   else if(pr_pagina())pr_tela();
+  else if(fn_pagina())fn_tela();
   else if(!strcmp(screen,"setup-celular-tv")||(!strcmp(screen,"setup-pronto")&&phone_stage==3))phone_screen();
   else if(!strncmp(screen,"setup-",6))wizard();
   else if(!strcmp(screen,"fontes-gerenciar"))sources_screen();
@@ -1773,6 +1779,11 @@ int g5ui_draw(void){
   modal_t=t21_entrada(modal_t,dt,1);page_t=g5_passo(page_t,dt);modal_sai_t=t21_entrada(modal_sai_t,dt,0);
   v21_vm5_passo();
   {int guia_ilha_ativa=gv_is(screen)&&(gv_overlay()||(gv_sai_t>0&&gv_sai[0]&&gv_ilha_nome(gv_sai)));
+   /* O PIN fechou sobre uma folha do Guia, que reabre a mesma ilha: ela nao
+    * termina de recolher, e o PIN ficava pintado por cima para sempre. */
+   if(guia_ilha_ativa&&strcmp(screen,"parental-pin")&&!strcmp(modal_sai,"parental-pin")){modal_sai[0]=0;modal_sai_t=0;}
+   /* Da folha para uma pagina comum ninguem recolhe a ilha: sem isto o relogio nao volta. */
+   if(!gv_is(screen)&&!modal_tela(screen)&&strcmp(modal_sai,"parental-pin")&&gd_ilha_est.ativa){gd_ilha_est.ativa=0;gd_ilha_est.abrindo=0;gd_ilha_sync_est();}
    if(!strcmp(screen,"parental-pin")||(!strcmp(modal_sai,"parental-pin")&&gd_ilha_est.ativa&&!guia_ilha_ativa)){
      if(!strcmp(screen,"parental-pin")&&!gd_ilha_est.ativa)f05_ilha_iniciar_abrir(&gd_ilha_est,gv_reduzir_movimento());
      f05_ilha_avancar(&gd_ilha_est,(double)dt*1000.0);
@@ -1848,6 +1859,7 @@ static void activate(int id){
     gv_voltar();if(n>=4)gv_go(n==4?"busca":"ajustes");else{gv_zone=5;focus=id;}return;}
   if(gv_is(screen)){focus=id;gv_activate();return;}
   if(!strcmp(screen,"vod-kids")){v21k_ativar(id);return;}
+  if(fn_ativar(id))return;
   if(!strcmp(screen,"fontes-gerenciar")&&sources_activate(id))return;
   if(atomic_load(&busy)){snprintf(message,sizeof message,"%s",i18n("Aguarde…"));return;}
   if(!strcmp(screen,"setup-tipo")){
@@ -1983,6 +1995,7 @@ static int g5ui_event_inner(const SDL_Event *e){
   }
   if(mv_event_keydown(k,rep))return 1;
   if(gv_is(screen)||(gv_side_open&&!modal_tela(screen)))return gv_event(k,rep);
+  if(gv_arrow(k)&&fn_seta(k))return 1;
   if(!strcmp(screen,"fontes-gerenciar")&&gv_arrow(k)&&nav<0){
     if(focus>=100&&focus<116&&(k==SDLK_UP||k==SDLK_DOWN)){
       int row=(focus-100)/4,col=(focus-100)%4,d=k==SDLK_DOWN?1:-1;GuiaFonteSaude source;
@@ -1997,11 +2010,12 @@ static int g5ui_event_inner(const SDL_Event *e){
     if(rep)return 1;
     gv_consumir_keyup=k;if(gv_ok_pressionado)gv_ok_solta_consumir=1;
     if(!strcmp(screen,"setup-celular-tv"))celular_fechar();
+    if(fn_pagina()==1&&sources_remove>=0){sources_remove=-1;return 1;}   /* S-16: Voltar so desfaz a pergunta */
     /* modals and detail pages close to the page under them, like their buttons */
     pg_tras();return 1;
   }
   int md=modal_tela(screen);   /* a modal keeps the D-pad inside it */
-  if(k==SDLK_TAB){if(!rep&&!md&&!en_ativo()&&!pr_sem_abas())nav=nav<0?0:-1;return 1;}
+  if(k==SDLK_TAB){if(!rep&&!md&&!en_ativo()&&!pr_sem_abas()&&!fn_pagina())nav=nav<0?0:-1;return 1;}
   if(nav>=0){
     /* Cabecalho 1100..1103: setas movem apenas candidato; OK confirma; Baixo cancela. */
     if(k==SDLK_LEFT&&nav>0)nav--;
@@ -2199,6 +2213,7 @@ void g5ui_update(void){
         if(!*t||g5_http_url(t)){
           snprintf(draft.xmltv,sizeof draft.xmltv,"%s",t);
           if(strcmp(screen,"setup-epg")){draft.epg=1;g5ui_save_source(draft.playlist,draft.xmltv,draft.type,draft.live,draft.movies,draft.series,draft.epg);epg_recarregar();guia_recarregar(0);}
+          if(!strncmp(screen,"fontes-",7)&&g5p_ativo())fn_xmltv_verificar();
         }else glem_aviso_curto(i18n("Endereço inválido"));
       }
       else if(field==5&&gs_picker_busca(t));
@@ -3434,6 +3449,7 @@ static void g5p_botao(int id,const char *text,const char *icon,GfxRect r,int row
 }
 #include "guiav5_entrada.inc"
 #include "guiav5_parental.inc"
+#include "guiav5_fontes.inc"
 static void gv_draw_sheet(int err){
   if(gd_folha_ilha(screen)||!strcmp(screen,"numero"))gd_ilha_desenhar(screen);
   else if(!strcmp(screen,"dvr-lista"))gv_dvr_sheet();

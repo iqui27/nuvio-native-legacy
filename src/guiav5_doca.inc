@@ -2255,7 +2255,9 @@ static void gd_ilha_passo(float t,int abrindo){
     gd_ilha_a=gd_ilha_k;
   }
 }
+static void gv_dvr_sheet(void);
 static void gd_ilha_desenhar(const char *s){
+  if(!strcmp(s,"dvr-lista")){gv_dvr_sheet();return;}
   if(!strcmp(s,"numero"))gd_ircanal();
   else if(!strcmp(s,"opcoes"))gd_opcoes_folha();
   else if(!strcmp(s,"canal-opcoes"))gd_canal_folha();

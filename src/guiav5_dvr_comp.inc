@@ -485,32 +485,17 @@ static void gv_dvr_sheet(void){
     return;
   }
 
-  /* Confirmacao explicita em etapa separada antes de apagar (decisao de
-   * produto), na mesma composicao de D-02 / D-03. */
-  if(dvr_conf_ativo){
-    if(gv_reg&&focus!=GV_DVR_ID_CONF_CANCEL&&focus!=GV_DVR_ID_CONF_APAGAR)focus=GV_DVR_ID_CONF_CANCEL;
-    char det[220];
-    if(dvr_conf_dur_s>=3600){
-      int h=(int)(dvr_conf_dur_s/3600),m=(int)((dvr_conf_dur_s%3600)/60);
-      char dm[32];snprintf(dm,sizeof dm,i18n("%dh %02dm"),h,m);
-      snprintf(det,sizeof det,"%s · %s",dvr_conf_titulo,dm);
-    }else if(dvr_conf_dur_s>=60){
-      char dm[32];snprintf(dm,sizeof dm,i18n("%d min"),(int)((dvr_conf_dur_s+30)/60));
-      snprintf(det,sizeof det,"%s · %s",dvr_conf_titulo,dm);
-    }else snprintf(det,sizeof det,"%s",dvr_conf_titulo);
-    const char *tit=i18n("Apagar esta gravação?");
-    float by,fh=dvr_estado("aj_triangle-alert",NV_C_STATUS_RED,tit,det,0,GV_DVR_D2_W-2.0f*GD_PAD,0,&by);
-    GfxRect box=gd_folha_corpo_w(GV_DVR_D2_W,(int)(fh+.5f),i18n("Gravações"));
-    float bx=box.x+GD_PAD;
-    dvr_estado("aj_triangle-alert",NV_C_STATUS_RED,tit,det,bx,GV_DVR_D2_W-2.0f*GD_PAD,1,&by);
-    bx+=gd_pilula(GV_DVR_ID_CONF_CANCEL,"aj_x",i18n("Cancelar"),bx,by,56.0f,0)+12.0f;
-    dvr_pilula_perigo(GV_DVR_ID_CONF_APAGAR,"aj_trash-2",i18n("Apagar"),bx,by);
-    gd_folha_fim();gd_texto_inter=0;
-    return;
-  }
-
   DvrAgendamento ag[GV_DVR_MAX_AG];int nag=dvr_listar_agendados(ag,GV_DVR_MAX_AG);
   DvrGravacao grav[GV_DVR_MAX_GR];int ng=dvr_listar_gravacoes(grav,GV_DVR_MAX_GR);
+  /* Apagar pergunta na propria lista (ueanR): so as salvas, com as duas acoes sob
+   * a escolhida e o espaco que volta na vitrine. */
+  int conf=-1;
+  if(dvr_conf_ativo){
+    for(int i=0;i<ng;i++)if(!strcmp(grav[i].id,dvr_conf_id))conf=i;
+    if(conf<0&&gv_reg)dvr_conf_cancelar();   /* sumiu por fora enquanto se perguntava */
+    else if(gv_reg&&focus!=GV_DVR_ID_CONF_CANCEL&&focus!=GV_DVR_ID_CONF_APAGAR)focus=GV_DVR_ID_CONF_CANCEL;
+    if(conf>=0)nag=0;
+  }
   if(gv_reg&&(!dvr_aberto||!dvr_foco_valido(focus,ag,nag,ng))){
     dvr_aberto=1;
     focus=dvr_foco_chegada(ag,nag,ng);
@@ -542,17 +527,17 @@ static void gv_dvr_sheet(void){
   for(int g=0;g<2;g++){
     int n=g?ng:nag;if(n)h+=27;
     for(int i=0;i<n;i++){
-      int on=g?focus==2910+i||focus==2920+i:focus==2900+i;
+      int on=conf>=0?g&&i==conf:g?focus==2910+i||focus==2920+i:focus==2900+i;
       if(gv_reg)abre[g][i]=novo?(float)on:gv_ramp_ms(abre[g][i],gv_dt,on,160);
       h+=72+74*anim_suave(abre[g][i]);
     }
   }
-  h+=72-8+28;
+  h+=(conf>=0?0:72)-8+28;
   GfxRect box=gd_folha_corpo_w(640,(int)(h+.5f)-(int)GD_ILHA_Y,i18n("Gravações"));
   float x=box.x+GD_PAD,w=box.w-2.0f*GD_PAD,top=100,bot=fminf(h,GD_FUNDO);
   {
     float alvo=dvr_scroll,limite=fmaxf(0,h-GD_FUNDO);
-    int si=dvr_idx_scroll(focus);
+    int si=conf>=0?8+conf:dvr_idx_scroll(focus);
     if(si>=0&&dvr_item_h[si]>0){
       float fy=dvr_item_y[si],fh=dvr_item_h[si];
       if(fy+fh-alvo>bot-28)alvo=fy+fh-(bot-28);
@@ -591,21 +576,23 @@ static void gv_dvr_sheet(void){
       float a=anim_suave(abre[g][i]);
       dvr_marca_scroll((g?8:0)+i,y,64+74*a);
       if(!eleg)gfx_opacidade_grupo=og*.55f;
-      gf_linha(eleg?id:0,ic,tit,sub,i18n(val),eleg&&a<.5f?GF_SETA:0,x,y,w);
+      gf_linha(eleg&&conf<0?id:0,ic,tit,sub,conf==i?NULL:i18n(val),eleg&&a<.5f?GF_SETA:0,x,y,w);
       gfx_opacidade_grupo=og;
       if(a>.01f){
         int reg=gv_reg;if(a<.9f)gv_reg=0;
         gfx_opacidade_grupo=og*a;
         float bx=x+12;
         /* A primeira pilula repete o OK da linha: o clique nela vale o mesmo. */
-        bx=dvr_acao(id,g?"aj_play":"aj_x",i18n(g?"Assistir":"Cancelar gravação"),bx,y+74);
-        if(g)gf_pilula(2920+i,"aj_trash-2",i18n("Apagar"),bx,y+74);
+        if(conf>=0){
+          if(i==conf){bx+=gf_pilula(GV_DVR_ID_CONF_CANCEL,"aj_x",i18n("Cancelar"),bx,y+74)-2;gf_pilula(GV_DVR_ID_CONF_APAGAR,"aj_trash-2",i18n("Apagar gravação"),bx,y+74);}
+        }else bx=dvr_acao(id,g?"aj_play":"aj_x",i18n(g?"Assistir":"Cancelar gravação"),bx,y+74);
+        if(g&&conf<0)gf_pilula(2920+i,"aj_trash-2",i18n("Apagar"),bx,y+74);
         gfx_opacidade_grupo=og;gv_reg=reg;
       }
       y+=72+74*a;
     }
   }
-  {
+  if(conf<0){
     char d[220];
     if(rede)snprintf(d,sizeof d,share[0]?"%s/%s":"%s",host,share);
     else if(disco)dvr_fmt_espaco_par(livre,total_d,d,sizeof d);
@@ -625,9 +612,10 @@ static void gv_vit_dvr(char *tit,size_t nt,char *exp,size_t ne){
   DvrAgendamento ag[GV_DVR_MAX_AG];int nag=dvr_listar_agendados(ag,GV_DVR_MAX_AG);
   DvrGravacao gr[GV_DVR_MAX_GR];int ng=dvr_listar_gravacoes(gr,GV_DVR_MAX_GR);
   GfxRect q=GV_VIT;char dia[48],h[16],t[220],b[32];
-  int ig=focus>=2920?focus-2920:focus-2910,ia=focus-2900;
+  int ig=focus>=2920?focus-2920:focus-2910,ia=focus-2900,conf=0;
+  if(dvr_conf_ativo)for(int i=0;i<ng;i++)if(!strcmp(gr[i].id,dvr_conf_id)){ig=i;ia=99;conf=1;}
   const char *cid=NULL,*nome=NULL;unsigned long long bytes=0;
-  if(focus>=2900&&ia<nag&&ia<10){
+  if(!conf&&focus>=2900&&ia<nag&&ia<10){
     cid=ag[ia].canalId;nome=ag[ia].canalNome;
     snprintf(tit,nt,"%s",ag[ia].titulo[0]?ag[ia].titulo:nome);
     dvr_dia(ag[ia].ini,dia,sizeof dia);gv_hora(ag[ia].estado==DVR_AG_GRAVANDO?ag[ia].fim:ag[ia].ini,h,sizeof h);
@@ -641,18 +629,24 @@ static void gv_vit_dvr(char *tit,size_t nt,char *exp,size_t ne){
     snprintf(exp,ne,"%s %s",t,i18n(gr[ig].smbEstado==DVR_SMB_ENVIADO?"Uma cópia já foi enviada para a rede.":
       gr[ig].smbEstado==DVR_SMB_PENDENTE?"A cópia para a rede está na fila.":gr[ig].smbEstado==DVR_SMB_ERRO?"A cópia para a rede falhou.":"O arquivo está só nesta TV."));
   }
+  if(conf){
+    snprintf(t,sizeof t,"%s",tit);snprintf(tit,nt,i18n("Apagar %s?"),t);
+    dvr_fmt_bytes(bytes,b,sizeof b);snprintf(exp,ne,i18n("Libera %s. Não dá para desfazer."),b);
+  }
   gv_cartao(q);
   if(cid){char logo[512]="";guia_canal_logo_url(cid,logo,sizeof logo);guia_logo_placa(logo,nome,(GfxRect){q.x+q.w*.5f-190,q.y+60,380,300},40,.8f,2,1);}
   unsigned long long livre=0,total=0;
   if(!dvr_espaco_disco(&livre,&total)||!total)return;
-  dvr_fmt_espaco_par(livre,total,t,sizeof t);
+  if(conf){char de[32],para[32];dvr_fmt_bytes(livre,de,sizeof de);dvr_fmt_bytes(livre+bytes,para,sizeof para);snprintf(t,sizeof t,i18n("de %s para %s livres"),de,para);}
+  else dvr_fmt_espaco_par(livre,total,t,sizeof t);
   gd_tx(GD_PAPEL(24,700),i18n("Armazenamento interno"),NV_C_TEXT_PRIMARY,128,570,560);
   gd_tx(GD_PAPEL(20,500),t,NV_C_TEXT_PRIMARY,1104-gd_larg(GD_PAPEL(20,500),t),573,420);
   gd_cor((GfxRect){128,613,976,10},5,NV_C_GLASS_SEG_ON,1);
   float us=976*(float)f05_sat(1.0-(double)livre/(double)total),it=fminf(us,fmaxf(bytes?10:0,976*(float)((double)bytes/(double)total)));
   gd_cor((GfxRect){128,613,fmaxf(10,us),10},5,NV_C_GLASS_FG,.55f);
-  if(it>0)gd_cor((GfxRect){128+us-it,613,it,10},5,NV_C_TEXT_PRIMARY,1);
-  if(bytes){dvr_fmt_bytes(bytes,b,sizeof b);snprintf(t,sizeof t,i18n("Esta gravação ocupa %s"),b);gd_tx(GD_PAPEL(18,500),t,NV_C_GLASS_FG_88,128,637,900);}
+  if(it>0)gd_cor((GfxRect){128+us-it,613,it,10},5,conf?NV_C_STATUS_RED:NV_C_TEXT_PRIMARY,1);
+  if(conf)gd_tx(GD_PAPEL(18,500),i18n("Em vermelho, o espaço que será liberado"),NV_C_GLASS_FG_88,128,637,900);
+  else if(bytes){dvr_fmt_bytes(bytes,b,sizeof b);snprintf(t,sizeof t,i18n("Esta gravação ocupa %s"),b);gd_tx(GD_PAPEL(18,500),t,NV_C_GLASS_FG_88,128,637,900);}
 }
 
 /* D-04a..d e D-08@DEMJa · Editar canais pelo celular (VM12). Folha 640 em (1232,31):

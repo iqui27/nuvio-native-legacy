@@ -138,7 +138,7 @@ static void pr_ajustes(void){
   float y=232;
   gd_tx(GD_PAPEL(16,600),i18n("Regras deste perfil"),NV_C_GLASS_FG_66,PR_X,y,PR_W);y+=27;
 #define L(id,ic,r,a,val,fim) do{gf_linha(id,ic,i18n(r),a,val,fim,PR_X,y,PR_W);y+=72;}while(0)
-  L(0,"aj_eye-off","Ocultar conteúdo adulto",NULL,NULL,rules.hide_adult?GF_LIGA:GF_DESLIGA);
+  L(GF_ZERO,"aj_eye-off","Ocultar conteúdo adulto",NULL,NULL,rules.hide_adult?GF_LIGA:GF_DESLIGA);
   if(nc==1)snprintf(v,sizeof v,"%s",i18n("1 canal"));else if(nc)snprintf(v,sizeof v,i18n("%d canais"),nc);else snprintf(v,sizeof v,"%s",i18n("Nenhum"));
   L(1,"aj_tv","Canais bloqueados",NULL,v,GF_SETA);
   if(ng==1)snprintf(v,sizeof v,"%s",i18n("1 categoria"));else if(ng)snprintf(v,sizeof v,i18n("%d categorias"),ng);else snprintf(v,sizeof v,"%s",i18n("Nenhuma"));

@@ -1613,6 +1613,13 @@ int main(int argc, char **argv) {
     dvr_conf_reset();
     dvr_aberto = 0;
   }
+  /* PIN aberto a partir de uma folha do Guia: Voltar tira o PIN da tela. */
+  if (quer("PIN-volta")) {
+    base_guia("grade"); abre_folha("ajustes", 1930); captura_guia(w, dir, "PIN-antes", 30);
+    want_pin(1); captura_guia(w, dir, "PIN-aberto", 40);
+    pg_tras(); captura_guia(w, dir, "PIN-volta", 40);
+    assert(!strcmp(screen, "ajustes") && !modal_sai[0]);
+  }
   if (quer("D-02")) {
     semear_dvr(0);
     dvr_conf_reset();
@@ -1766,6 +1773,13 @@ int main(int argc, char **argv) {
       if (i == sizeof FP / sizeof *FP - 1) rules.max_age = 18;   /* as fichas do VOD, adiante, abrem sem PIN */
       captura_guia(w, dir, FP[i].nome, 40);
       if (!strcmp(FP[i].tela, "parental-lista")) { rules_mode = 0; pr_listar(); focus = PR_LINHA; pr_ativar(PR_LINHA); captura_guia(w, dir, "FP-categorias-pin", 40); pr_ativar(PR_LINHA); }
+      if (!i) {
+        focus = 103; sources_remove = 0; captura_guia(w, dir, "FP-fontes-remover", 40); sources_remove = -1;
+        focus = 205; fn_ativar(205); fn_seta(SDLK_DOWN); captura_guia(w, dir, "FP-fontes-categorias", 45); go("fontes-gerenciar");
+        snprintf(draft.xmltv, sizeof draft.xmltv, "https://exemplo.net/guia.xml");
+        go("fontes-xmltv"); fx.estado = 2; fx.com0 = 1392; focus = 50; captura_guia(w, dir, "FP-xmltv-ok", 40);
+        fx.estado = 3; captura_guia(w, dir, "FP-xmltv-falha", 40); fx.estado = 0; draft.xmltv[0] = 0; go("fontes-gerenciar");
+      }
       if (!i) { focus = 202; captura_guia(w, dir, "FP-fontes-grade", 30); nav = 2; captura_guia(w, dir, "FP-fontes-abas", 30); nav = -1; }
     }
     base_guia("grade");

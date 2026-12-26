@@ -4,6 +4,7 @@
 #define GF_X (GD_FOLHA_X+GD_PAD)
 #define GF_W (GD_FOLHA_W-2*GD_PAD)
 enum{GF_NADA,GF_SETA,GF_MARCA,GF_LIGA,GF_DESLIGA};
+#define GF_ZERO -7        /* id 0 em gf_linha e «sem acao»; esta e a linha cujo id e mesmo 0 */
 
 /* Interruptor 60 x 34: claro quando ligado; sobre o foco claro, inverte. */
 static void gf_interruptor(int id,int on,float x,float y,float f){
@@ -16,7 +17,8 @@ static void gf_interruptor(int id,int on,float x,float y,float f){
 }
 static void gf_linha(int id,const char *icone,const char *rot,const char *apoio,const char *valor,int fim,float x,float y,float w){
   const float h=64;
-  float f=id?gv_ff(id):0,v=gv_ff_tinta(f),ax=x,ay=y;
+  int viva=id!=0;if(id==GF_ZERO)id=0;
+  float f=viva?gv_ff(id):0,v=gv_ff_tinta(f),ax=x,ay=y;
   GfxRect r=gv_ff_ceder((GfxRect){x,y,w,h},f);x=r.x;y=r.y;
   gd_papel_foco(r,16,f);
   unsigned ink=gd_mistura(NV_C_GLASS_FG,NV_C_HOME21_C_0B0D10,v),sub=gd_mistura(NV_C_GLASS_FG_66,NV_C_HOME21_C_393D47,v);
@@ -38,7 +40,7 @@ static void gf_linha(int id,const char *icone,const char *rot,const char *apoio,
   TxtEstilo er=GD_PAPEL(22,v>.5f?600:500);
   if(apoio&&apoio[0]){gd_tx(er,rot,ink,tx,y+8,tw);gd_tx(GD_PAPEL(16,500),apoio,sub,tx,y+37,tw);}
   else gd_tx(er,rot,ink,tx,y+18.5f,tw);
-  if(id)gd_alvo(id,ax,ay,w,h);
+  if(viva)gd_alvo(id,ax,ay,w,h);
 }
 /* --- fluxo da folha: quem chama so conta grupos e linhas --------------------- */
 static float gf_y;

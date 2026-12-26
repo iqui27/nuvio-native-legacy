@@ -1184,7 +1184,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  if (uPar.y < 0.0) {\n"
   "    vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);\n"
   "    float ta = fract(atan(q.x, -q.y) / 6.2831853 - uDesliza);\n"
-  "    m *= smoothstep(0.0, 0.01, ta) * smoothstep(-uPar.y, -uPar.y - 0.01, ta);\n"
+  "    m *= smoothstep(0.0, 0.003, ta) * smoothstep(-uPar.y, -uPar.y - 0.003, ta);\n"
   "    if (m <= 0.002) discard;\n"
   "  }\n"
   "  gl_FragColor = vec4(uCor.rgb, uCor.a * m);\n"
@@ -1541,7 +1541,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  }\n"
   "  if (uPar.y < 0.0) {\n"   // o arco do GFX_ANEL
   "    float ta = fract(atan(p.x, -p.y) / 6.2831853 - uDesliza);\n"
-  "    m *= smoothstep(0.0, 0.01, ta) * smoothstep(-uPar.y, -uPar.y - 0.01, ta);\n"
+  "    m *= smoothstep(0.0, 0.003, ta) * smoothstep(-uPar.y, -uPar.y - 0.003, ta);\n"
   "    if (m <= 0.002) discard;\n"
   "  }\n"
   "  float g = 0.5 + 0.5 * cos(atan(p.y, p.x) - uTempo * 0.9);\n"
