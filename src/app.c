@@ -12801,9 +12801,11 @@ void app_atualizar(float dt, Uint32 agora) {
   // CH+/- COM CANAL NO AR: zap na ordem do guia (`dir` e o deslocamento que o
   // debounce do player somou, nao so +1/-1). A lista pode ainda nao ter
   // sido carregada (guia nunca aberto nesta sessao): a primeira tecla dispara
-  // a carga e nao troca nada, a seguinte ja zapeia.
-  { int dir = player_pediu_zap();
-    if (dir && player_aberto() && aguardandoFonte != 2) {
+  // a carga e nao troca nada, a seguinte ja zapeia. Enquanto o canal atual
+  // escolhe a fonte (ate 4 s por variante) o pedido FICA no player, que soma os
+  // toques seguintes: le-lo aqui o apagaria.
+  { int dir = aguardandoFonte != 2 ? player_pediu_zap() : 0;
+    if (dir && player_aberto()) {
       const char *id = player_id_canal();
       CatItem it;
       // Na ponta da lista entra a Minha noite (minhanoite.h), se tiver grade.
@@ -12818,8 +12820,8 @@ void app_atualizar(float dt, Uint32 agora) {
   mnAtualizar(agora);
 
   // ULTIMO CANAL: "0", OK segurado ou o botao do OSD na Live TV. Na primeira
-  // vez da sessao, o canal anterior vem do historico.
-  if (player_pediu_ultimo() && player_aberto() && aguardandoFonte != 2) {
+  // vez da sessao, o canal anterior vem do historico. Espera como o zap.
+  if (aguardandoFonte != 2 && player_pediu_ultimo() && player_aberto()) {
     CatItem it;
     if (ultCanalId[0] ? guia_item_do_canal(ultCanalId, ultCanalNome, ultCanalBase, &it)
                       : guia_canal_anterior(player_id_canal(), &it)) {

@@ -68,6 +68,9 @@ int main(void) {
     assert(aovivo_zap_pronto(&zapEst, zapEst.ultimo + AV_ZAP_MS, &off) && off == 2);
     xtream_definir_conexoes_modo(0);
     snprintf(itemCanal.imdb, sizeof itemCanal.imdb, "%s", "m3u:t:1"); }
+  // Asking for the last channel replaces a zap app.c has not read yet.
+  zerar(); pedZap = 1; avZap(1); tecla(SDL_KEYDOWN, SDLK_0, 0);
+  assert(!player_pediu_zap() && !zapEst.pend && player_pediu_ultimo());
   // A key held since another screen does nothing here.
   zerar(); tecla(SDL_KEYDOWN, SDLK_RETURN, 1); tecla(SDL_KEYUP, SDLK_RETURN, 0); assert(!visivel && !pedUltimo);
   // The error card keeps its keys.

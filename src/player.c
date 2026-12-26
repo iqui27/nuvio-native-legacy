@@ -6902,6 +6902,9 @@ static void avZap(int dir) {
   if (zapEst.sozinho && avZapUmaConexao()) zapEst.sozinho = 0;
 }
 
+// O ultimo pedido vence: um zap ainda na fila levaria para outro canal.
+static void avPedirUltimo(void) { pedUltimo = 1; pedZap = 0; zapEst.pend = 0; }
+
 static void avAtivar(int b) {
   switch (b) {
     case AV_B_PAUSA: alternarTocando(); break;
@@ -6925,7 +6928,7 @@ static void avAtivar(int b) {
     case AV_B_LEGENDA: pedFaixas = 2; break;
     case AV_B_INFO: infoAV = !infoAV; break;
     case AV_B_RECARREGAR: pedRecarregar = 1; break;
-    case AV_B_ULTIMO: pedUltimo = 1; break;
+    case AV_B_ULTIMO: avPedirUltimo(); break;
     case AV_B_FONTE: pedFontes = 1; break;
   }
 }
@@ -7049,8 +7052,8 @@ static void avGestoAgir(int tecla, int gesto) {
     printf("[livetv] segurou %s\n", tecla == AV_T_OK ? "OK: ultimo canal"
            : tecla == AV_T_CIMA ? "CIMA: canal anterior" : "BAIXO: proximo canal");
     fflush(stdout);
-    if (tecla == AV_T_OK) pedUltimo = 1;
-    else pedZap = tecla == AV_T_CIMA ? -1 : 1;
+    if (tecla == AV_T_OK) avPedirUltimo();
+    else pedZap += tecla == AV_T_CIMA ? -1 : 1;
     return;
   }
   if (tecla == AV_T_BAIXO) { pedGuia = 1; return; }
@@ -8163,7 +8166,7 @@ void player_evento(const SDL_Event *e) {
   // NA LIVE TV o "0" e o ULTIMO CANAL (decisao 5 do dono, plano do guia M7): e
   // o atalho mais usado de TV paga. A proporcao do canal fica no botao do OSD.
   // No filme continua a proporcao.
-  if ((k == SDLK_0 || k == SDLK_KP_0) && ehCanal()) { pedUltimo = 1; return; }
+  if ((k == SDLK_0 || k == SDLK_KP_0) && ehCanal()) { avPedirUltimo(); return; }
   if (k == SDLK_0 || k == SDLK_KP_0) { player_aspecto_ciclar(); return; }
   // MARCAR CENA (cenas.h): amarela no controle (F5 no Android e na Samsung), M no teclado. So em filme/episodio.
   if (!ehCanal() && (k == SDLK_m || k == SDLK_F5 || e->key.keysym.scancode == NV_SCANCODE_YELLOW) &&
@@ -8693,7 +8696,7 @@ void player_atualizar(float dt, Uint32 agora) {
   if (ehCanal()) {
     int off = 0;
     bannerAV = anim_mola(bannerAV, zapEst.pend ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
-    if (aovivo_zap_pronto(&zapEst, agora, &off)) pedZap = off;
+    if (aovivo_zap_pronto(&zapEst, agora, &off)) pedZap += off;   // app.c pode ainda nao ter lido o anterior
     avGestoPasso(agora);
     { int n; if (ltv_dig_pronto(&digitosCanal, agora, &n)) pedNumero = n; }
     avRelogioAoVivo(agora);

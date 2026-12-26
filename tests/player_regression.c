@@ -404,6 +404,11 @@ static void testar(void) {
     { SDL_Event e={0};e.type=SDL_KEYDOWN;e.key.keysym.scancode=481; /* CH_DOWN */
       player_evento(&e);player_evento(&e);
       player_atualizar(0.016f,SDL_GetTicks()+900);assert(player_pediu_zap()==-2); }
+    // Pedido que o app ainda nao leu (o canal escolhe a fonte): os toques somam.
+    { SDL_Event e={0};e.type=SDL_KEYDOWN;e.key.keysym.scancode=480;
+      player_evento(&e);player_evento(&e);player_atualizar(0.016f,SDL_GetTicks()+900);
+      player_evento(&e);player_atualizar(0.016f,SDL_GetTicks()+900);
+      assert(player_pediu_zap()==3 && !player_pediu_zap()); }
     // CH+ e CH- que se cancelam nao trocam nada.
     { SDL_Event e={0};e.type=SDL_KEYDOWN;e.key.keysym.scancode=480;
       player_evento(&e);e.key.keysym.scancode=481;player_evento(&e);
