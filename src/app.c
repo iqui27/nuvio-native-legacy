@@ -2010,6 +2010,14 @@ static void abrirTelaFilha(Tela nova) {
   // Suspended pages retain their own focus and scroll until Back resumes them.
   routeOpening=1;trocarTela(nova);routeOpening=0;
 }
+// Um aviso da colecao leva a outra tela. A colecao (e o detalhe, quando ela
+// abriu de um estudio dele) fica por cima da tela da vez e come o controle: os
+// dois fecham, como num destino do menu. A copia sai antes, com ela na tela.
+static void colecaoSairPara(void) {
+  trocaCongelar();
+  if (detail_aberto()) detail_fechar_seco();
+  vertudo_fechar_seco();
+}
 static void voltarTela(void) {
   if(routeCount && routeHistory[routeCount-1].profile==perfis_ativo()){
     trocaCongelar();
@@ -13135,9 +13143,9 @@ void app_atualizar(float dt, Uint32 agora) {
   // Pagina da colecao: o botao Trailer do card e as saidas dos avisos.
   { int idx = vertudo_pediu_trailer();
     if (idx >= 0 && abrirPorIndice(idx)) { homeAcaoDet = DETAIL_BARRA_TRAILER; homeAcaoDetEm = agora; } }
-  if (vertudo_pediu_addons()) { addonsui_abrir(); trocarTela(TELA_ADDONS); }
+  if (vertudo_pediu_addons()) { colecaoSairPara(); addonsui_abrir(); trocarTela(TELA_ADDONS); }
   { int servico = vertudo_pediu_ajustes();
-    if (servico) { ajustes_abrir_no_servico(servico); abrirTelaFilha(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); } }
+    if (servico) { colecaoSairPara(); ajustes_abrir_no_servico(servico); abrirTelaFilha(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); } }
   srvsetup_atualizar(agora);
   if (tela == TELA_BIBLIOTECA) srvsetup_ligar_biblioteca();
   APP_TEMPO("menu-e-pos-play");
