@@ -12,6 +12,7 @@ void  sensefio_apagar(void);
 int   sensefio_aceso(void);
 float sensefio_op(void);            // 0..1: quanto a cena de cima ja deu lugar a ele
 void  sensefio_passo(float dt);
-void  sensefio_desenhar(GfxRect alvo);   // `alvo` = o cartaz em foco
+// `alvo` = o cartaz em foco; `queda` = em quantos px o escurecido se dissolve abaixo dele.
+void  sensefio_desenhar(GfxRect alvo, float queda);
 float sensefio_chegou(void);        // 0..1, some: o cartaz se acendendo
 #endif

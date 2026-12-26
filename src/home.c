@@ -51,7 +51,7 @@ extern __attribute__((weak)) void  sensefio_apagar(void);
 extern __attribute__((weak)) int   sensefio_aceso(void);
 extern __attribute__((weak)) float sensefio_op(void);
 extern __attribute__((weak)) void  sensefio_passo(float dt);
-extern __attribute__((weak)) void  sensefio_desenhar(GfxRect alvo);
+extern __attribute__((weak)) void  sensefio_desenhar(GfxRect alvo, float queda);
 extern __attribute__((weak)) float sensefio_chegou(void);
 extern __attribute__((weak)) int   farolfio_de(int perfil, const CatItem *ci, FarolFio *out);
 // Weak: os testes que ligam so a Home seguem com o cartao de faroldica.c e o OK direto.
@@ -11318,7 +11318,7 @@ static void home_desenhar_(Uint32 agora) {
   float varreFoco = revela_varre(&revVarre,
                                  focoHero ? -1 : foco.fileira * 64 + foco.coluna, agora);
   if (!fileirasOcultas && !vazioQr) brilhosPintar(y);
-  if (sensefio_op && sensefio_op() > 0.004f && fioAncora.w > 1.0f) { gfx_recorte(0.0f, 0.0f, NV_TELA_W, NV_TELA_H); sensefio_desenhar(fioAncora); gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte); }
+  if (sensefio_op && sensefio_op() > 0.004f && fioAncora.w > 1.0f) { gfx_recorte(0.0f, 0.0f, NV_TELA_W, NV_TELA_H); sensefio_desenhar(fioAncora, ajustes_home_layout() == HOME_LAYOUT_DINAMICA ? 110.0f : 420.0f); gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte); }
   for (int r = 0; r < (fileirasOcultas || vazioQr ? 0 : nFileiras); r++) {
     TipoFileira tipo = fileiras[r].tipo;
     const float yProx = y + HOME_CAB_H + alturaTotalFil(r) + fileiraGap();
