@@ -10,7 +10,8 @@ import sys
 s = Path('src/app.c').read_text()
 start = s.index('  // CH+/- COM CANAL NO AR')
 end = s.index('  // NUMERO DIGITADO (M7)', start)
-Path(sys.argv[1], 'pedidos.h').write_text('static void pedidos(Uint32 agora) {\n' + s[start:end] + '}\n')
+ar = s.index('static void canalNoAr(void) {')
+Path(sys.argv[1], 'pedidos.h').write_text(s[ar:s.index('\n}\n', ar) + 3] + 'static void pedidos(Uint32 agora) {\n' + s[start:end] + '}\n')
 PY
 cc -std=gnu11 -Wall -Wno-deprecated-declarations -I"$work" -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   tests/livetv_pedido_espera.c -o "$work/teste"

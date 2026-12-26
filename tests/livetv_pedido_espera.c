@@ -23,6 +23,11 @@ static int guia_item_do_canal(const char *id, const char *n, const char *b, CatI
   (void)n; (void)b; snprintf(it->imdb, sizeof it->imdb, "%s", id); return 1; }
 static int guia_canal_anterior(const char *id, CatItem *it) { (void)id; (void)it; return 0; }
 static void zapMarcar(const char *de, const char *para) { (void)de; (void)para; }
+static int mini, pronto = 1, carregando, notado = -1;
+static int player_mini_ativo(void) { return mini; }
+static int video_pronto(void) { return pronto; }
+static int player_carregando(void) { return carregando; }
+static void guia_notar_no_ar(const char *id) { notado = atoi(id); }
 static void guia_carregar(void) {}
 static void mnAtualizar(Uint32 agora) { (void)agora; }
 static void tocarCanal(const CatItem *it) { canal = tocou = atoi(it->imdb); }
@@ -36,6 +41,11 @@ int main(void) {
   tocou = -1; pedidos(0); assert(tocou == -1);              // e vale uma vez
   aguardandoFonte = 2; ultimo = 1; pedidos(0); assert(tocou == -1 && ultimo);
   aguardandoFonte = 0; pedidos(0); assert(canal == 7 && !ultimo);
+  // O canal do CH+ entra no "ultimo canal" guardado quando tem imagem em tela cheia.
+  notado = -1; pronto = 0; zap = 1; pedidos(0); assert(canal == 8 && notado == -1);
+  pronto = carregando = 1; pedidos(0); assert(notado == -1);
+  carregando = 0; mini = 1; pedidos(0); assert(notado == -1);   // previa do guia nao conta
+  mini = 0; pedidos(0); assert(notado == 8);
   // Player fechado: pedido velho e descartado, nao guardado para a proxima sessao.
   aberto = 0; tocou = -1; zap = ultimo = 1; pedidos(0); assert(tocou == -1 && !zap && !ultimo);
   puts("livetv_pedido_espera: ok");

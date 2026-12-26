@@ -5489,6 +5489,13 @@ static void zapMedir(void) {
   fflush(stdout);
 }
 
+// O CH+/-, o numero e o "ultimo canal" abrem sem passar pelo guia: o que esta em
+// tela cheia com imagem e o que o "ultimo canal" acha depois de reabrir o app.
+static void canalNoAr(void) {
+  if (player_aberto() && player_id_canal()[0] && !player_mini_ativo() &&
+      video_pronto() && !player_carregando()) guia_notar_no_ar(player_id_canal());
+}
+
 static long mnFuso(void) {
   time_t t = time(NULL);
   struct tm l = *localtime(&t), g = *gmtime(&t);
@@ -12818,9 +12825,10 @@ void app_atualizar(float dt, Uint32 agora) {
       else guia_carregar();
     } }
   mnAtualizar(agora);
+  canalNoAr();
 
   // ULTIMO CANAL: "0", OK segurado ou o botao do OSD na Live TV. Na primeira
-  // vez da sessao, o canal anterior vem do historico. Espera como o zap.
+  // vez da sessao, o canal anterior vem do que o perfil guardou. Espera como o zap.
   if (aguardandoFonte != 2 && player_pediu_ultimo() && player_aberto()) {
     CatItem it;
     if (ultCanalId[0] ? guia_item_do_canal(ultCanalId, ultCanalNome, ultCanalBase, &it)

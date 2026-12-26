@@ -86,7 +86,19 @@ int main(int argc,char **argv) {
     guia_registrar_reproducao(a0);assert(!guia_canal_anterior(a0,&it));
     guia_registrar_reproducao(a1);
     assert(guia_canal_anterior(a1,&it)&&!strcmp(it.imdb,a0));
-    assert(guia_canal_anterior(a0,&it)&&!strcmp(it.imdb,a1)); }
+    assert(guia_canal_anterior(a0,&it)&&!strcmp(it.imdb,a1));
+    // CH+ tunes without the guide: a1 picked, a2 zapped to, app restarted, a3 picked.
+    char a2[80],a3[80];snprintf(a2,sizeof a2,"%s",canais[2].id);snprintf(a3,sizeof a3,"%s",canais[3].id);
+    int hits=guia_canal_reproducoes(a2),rec[8],nrec=guia_canais_recentes(rec,8);
+    for(int i=0;i<3;i++)guia_notar_no_ar(a2);
+    assert(guia_canal_reproducoes(a2)==hits&&guia_canais_recentes(rec,8)==nrec);   // not a guide pick
+    guia_rec_sessao_zerar_interno_();
+    guia_registrar_reproducao(a3);assert(guia_canal_anterior(a3,&it)&&!strcmp(it.imdb,a2));
+    guia_notar_no_ar(a3);assert(guia_canal_anterior(a3,&it)&&!strcmp(it.imdb,a2));
+    // Another profile has its own; without the record, the history still answers.
+    perfilTeste=2;assert(!guia_canal_anterior(a3,&it));perfilTeste=1;
+    assert(dados_gravar("guia-visto-p1.txt",""));guia_rec_sessao_zerar_interno_();
+    assert(guia_canal_anterior(a3,&it)&&!strcmp(it.imdb,a1)); }
   contasTeste[0].ativa=0;empacotar();assert(nCanais==2 && nLinhas()==2);contasTeste[0].ativa=1;
   // Old per-profile favorites and guide presentation migrate without account leakage.
   assert(dados_gravar("guia-fav-p1.txt", "xtream:@0000000b:1\n"));
