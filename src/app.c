@@ -7289,6 +7289,9 @@ void app_evento(const SDL_Event *e) {
   // O painel de envio do registro (Ajustes > Enviar registro, ou o "Enviar
   // agora" do painel): modal, come o teclado enquanto aberto.
   if (registro_envio_evento(e)) return;
+  // A CALIBRACAO recebe as teclas quando e ela que esta na tela, na mesma regra
+  // de app_desenhar: antes das camadas que ela cobre, e nunca sob o player.
+  if (calibra_aberta() && !player_aberto()) { calibra_evento(e); return; }
   if (companionui_aberta()) {
     if (!celularesPermitidos()) companionui_fechar_imediato();
     else if (tela == TELA_PERFIL && perfil_celulares_abertos()) perfil_evento(e);
@@ -7396,7 +7399,6 @@ void app_evento(const SDL_Event *e) {
   // O CARTAO DA VERSAO ATUAL (novidades_cartao.h, 2.0.3 em diante) tambem.
   // O COMECAR da 2.1 (comecar.h): primeiro uso guiado, tela inteira, come o
   // teclado todo. O tour do fim e o guia da 2.0 reaberto pelo pedido.
-  if (calibra_aberta()) { calibra_evento(e); return; }
   if (sensecard_aberta()) { sensecard_evento(e); return; }
   if (sensepag_aberta()) { sensepag_evento(e); return; }
   if (comecar_aberto()) {

@@ -29,11 +29,19 @@ static const char *tecla(void) {
 int main(void) {
   // Home livre: o CH+ segurado abre a Central.
   assert(app_central_pode() && !calibraDesenha() && !strcmp(tecla(), "resto"));
-  // Calibracao na tela: nada abre atras dela.
+  // Calibracao na tela: nada abre atras dela e as teclas sao dela.
   calibra = 1;
   assert(calibraDesenha() && !app_central_pode() && !strcmp(tecla(), "calibra"));
-  // O player cobriu a calibracao: a Central volta a abrir sobre o video.
-  player = 1; assert(!calibraDesenha() && app_central_pode());
+  // Camada que abriu por fora (o celular): so aparece depois, e nao rouba o controle.
+  central = 1; assert(!strcmp(tecla(), "calibra")); central = 0;
+  sense = 1; assert(!strcmp(tecla(), "calibra")); sense = 0;
+  // O player cobriu a calibracao: teclas e Central voltam a ser do player.
+  player = 1;
+  assert(!calibraDesenha() && app_central_pode() && !strcmp(tecla(), "resto"));
+  central = 1; assert(!strcmp(tecla(), "central")); central = 0;
+  // O video acabou: ela volta de onde estava.
+  player = 0;
+  assert(calibraDesenha() && !strcmp(tecla(), "calibra"));
   puts("calibra_rota: ok");
   return 0;
 }
