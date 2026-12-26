@@ -90,6 +90,9 @@ void spainel_voltar_amigo(const char *id);
 int spainel_pediu_agenda(void);
 // 1 (uma vez) quando o vazio de Salvos pediu "Abrir o Explorar" (D4-05).
 int spainel_pediu_explorar(void);
+// 1 (uma vez) quando "Salvar" foi pedido na sugestao do Sense: o indice no catalogo. A Dock
+// continua aberta.
+int spainel_pediu_salvar(int *idx);
 // 1 uma vez quando a pessoa pediu "Escolher em grupo" pela aba Amigos.
 int spainel_pediu_grupo(void);
 // Juntos consulta as duas permissões antes de montar Grupo. Retorna 1 se
