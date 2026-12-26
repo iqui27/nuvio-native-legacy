@@ -235,10 +235,12 @@ static int teColsMaxTela(void) {
 }
 static int teFileirasMax(void) { return teRetrato() ? TE_FILEIRAS_MAX : TE_FILEIRAS_TV_MAX; }
 static int colsTelaMontada;
+static float ladoVao;   // > 0: a modal mora nos primeiros `ladoVao` px (teclado_ao_lado)
+static float teTetoW(void) { return ladoVao > 0.0f ? ladoVao - 48.0f : NV_TELA_W - 80.0f; }
 static float teEsqW0(void) {
   if (teRetrato()) return NV_TELA_W - 80.0f - 2 * TE_ILHA_PX;
   float w = 1340.0f - 2 * TE_ILHA_PX - TE_COL_GAP - gradeW();
-  float teto = NV_TELA_W - 80.0f - 2 * TE_ILHA_PX - TE_COL_GAP - gradeW();
+  float teto = teTetoW() - 2 * TE_ILHA_PX - TE_COL_GAP - gradeW();
   if (w > teto) w = teto;
   if (w < fminf(420.0f, teto)) w = fminf(420.0f, teto);
   return w;
@@ -275,7 +277,10 @@ static float teW(void) {
   if (semGrade()) return 2 * TE_ILHA_PX + teEsqW();
   return 2 * TE_ILHA_PX + teEsqW() + TE_COL_GAP + gradeW();
 }
-static float teX(void) { return folhaDireita ? NV_TELA_W - 24.0f - teW() : (NV_TELA_W - teW()) * 0.5f; }
+// AO LADO de um painel da direita (Achar em Salvos): a modal fica no vao da esquerda e o veu
+// quase some, para a lista que esta filtrando continuar a vista.
+void teclado_ao_lado(float vao) { ladoVao = vao; }
+static float teX(void) { if (ladoVao > 0.0f) return fmaxf(24.0f, (ladoVao - teW()) * 0.5f); return folhaDireita ? NV_TELA_W - 24.0f - teW() : (NV_TELA_W - teW()) * 0.5f; }
 static float teGradeX(void) {
   if (teRetrato()) return teX() + (teW() - gradeW()) * 0.5f;
   return teX() + TE_ILHA_PX + teEsqW() + TE_COL_GAP;
@@ -728,7 +733,7 @@ static void abrirCom(const char *titulo, const char *dica, int max,
   imeCredencial = imeIndisponivel = 0;
   eixoGrade = -1.0f;
   // Uma abertura consome o modo pedido: a proxima volta a modal central.
-  folhaDireita = folhaDireitaPend == 1; folhaTv = folhaDireitaPend == TECLADO_FOLHA_TV; folhaDireitaPend = 0;
+  ladoVao = 0.0f; folhaDireita = folhaDireitaPend == 1; folhaTv = folhaDireitaPend == TECLADO_FOLHA_TV; folhaDireitaPend = 0;
   teMontar(0);
   aberto = 1;
   if (++aberturas <= 0) aberturas = 1;
@@ -2000,7 +2005,7 @@ static void teMedir(void) {
 #endif
   const char *rot[4];
   int col[4], k = teModos(rot, col), i;
-  float base = teEsqW0(), teto = NV_TELA_W - 80.0f - 2 * TE_ILHA_PX - TE_COL_GAP - gradeW();
+  float base = teEsqW0(), teto = teTetoW() - 2 * TE_ILHA_PX - TE_COL_GAP - gradeW();
   if (teRetrato()) teto = NV_TELA_W - 80.0f - 2 * TE_ILHA_PX;
   float ew, segNeed = k ? teChipsLarg(TXT_AJ_SEG, TE_SEG_PAD, rot, 0, k) : 0.0f;
   float wA[3], wB[3], dicaMax = 0, h;
@@ -3060,7 +3065,7 @@ static void teDesenhar(Uint32 agora) {
                           (p.w - 2.0f * margemFuro) * escLocal, (p.h - 2.0f * margemFuro) * escLocal };
     int comFuroLocal = opacoA4 && furoLocal.w >= 64.0f && furoLocal.h >= 64.0f;
     if (comFuroLocal) gfx_furo_definir(&furoLocal);
-    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, (folhaDireita ? 0.18f : 0.84f) * anim);
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, (folhaDireita || ladoVao > 0.0f ? 0.18f : 0.84f) * anim);
     gfx_rect((GfxRect){ p.x - 20, p.y - 6, p.w + 40, p.h + 46 }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.40f * a);
     if (comFuroLocal) gfx_furo_limpar();
     if (ajustes_vidro()) {

@@ -724,6 +724,19 @@ static void cenas(int argc, char **argv) {
   CENA("WTHCY") { padrao(); C.ag = 0; abrir(SP_ABA_AGENDA, 0); foto("WTHCY"); }
   CENA("pUOy5") { padrao(); C.ag = 0; C.agCarrega = 1; abrir(SP_ABA_AGENDA, SP_FOCO_ABAS); foto("x-pUOy5-agenda"); padrao(); nCat = 0; C.svCarrega = 1; abrir(SP_ABA_SALVOS, SP_FOCO_ABAS); focoTitulo = 0; faixaExpandida = 1; foto("pUOy5"); }
   CENA("VGgyD") { padrao(); C.ag = 0; C.offline = 1; abrir(SP_ABA_AGENDA, 0); foto("VGgyD"); }
+  // Movimento Nuvio (26/12): as acoes na propria linha, o Desfazer e Achar em Salvos.
+  CENA("tKqKh") { padrao(); d9(); abrir(SP_ABA_SALVOS, 0); teclas(SDLK_UP, 1); assert(foco == SP_FOCO_BARRA && barraFoco == SPB_ORDEM); tecla(SDLK_LEFT); assert(barraFoco == SPB_ACHAR); foto("x-lupa");
+    tecla(SDLK_RETURN); assert(acharOn && tecladoPara == TK_ACHAR); foto("x-achar-teclado"); teclado_fechar_imediato(); tecladoPara = TK_NADA; acharFiltrar("a"); foco = SP_FOCO_BARRA; barraFoco = ACH_CAMPO;
+    assert(nLinhas > 0 && nLinhas < nSalvosTodos); foto("tKqKh"); acharFiltrar("zzz"); assert(filtroVazio()); foto("x-achar-nada"); acharFiltrar("CHEGADA"); assert(nLinhas == 1);
+    tecla(SDLK_DOWN); assert(foco == 0); tecla(SDLK_ESCAPE); assert(!acharOn && nLinhas == nSalvosTodos && spainel_aberto()); }
+  CENA("Y8JRL") { padrao(); d9(); sorg_definir_grupo(SORG_GRUPO_PROGRESSO); abrir(SP_ABA_SALVOS, 0); okDesde = SDL_GetTicks() - 480; umQuadro(); fotoJa("Y8JRL"); okDesde = 0; }
+  CENA("hIbWn") { padrao(); agCena(1); abrir(SP_ABA_AGENDA, 0); tecla(SDLK_RIGHT); assert(acaoCol == 1 && foco == 0); foto("hIbWn"); tecla(SDLK_LEFT); assert(!acaoCol && aba == SP_ABA_AGENDA); foto("x-hIbWn-linha"); }
+  CENA("FxAWV") { padrao(); avisos_shot_semear(2); abrir(SP_ABA_AVISOS, 0); int n0 = avisos_lista_n(); foto("x-avisos-linha"); tecla(SDLK_RIGHT); foto("FxAWV"); tecla(SDLK_RETURN); assert(avisos_lista_n() == n0 && avisos_lista_pendente() == 0); foto("nJsAc");
+    tecla(SDLK_RETURN); assert(avisos_lista_pendente() == -1 && avisos_lista_n() == n0); tecla(SDLK_RETURN); assert(avisos_lista_pendente() == 0);
+    for (int q = 0; q < 400 && avisos_lista_n() == n0; q++) umQuadro(); assert(avisos_lista_n() == n0 - 1 && foco == 0); foto("x-avisos-saiu"); }
+  CENA("t4jYi1") { padrao(); C.recs = 0; abrir(SP_ABA_SOCIAL, 0); for (int i = 0; i < nSocial; i++) if (social[i].tipo == SPS_AMIGO) { foco = i; break; } assentar(30); foto("x-amigo-linha"); tecla(SDLK_RIGHT); assert(acaoCol == 1); foto("t4jYi1");
+    { char id[96]; tecla(SDLK_RETURN); assert(spainel_pediu_juntos(id, sizeof id) && id[0] && !spainel_aberto()); } }
+  CENA("mov-foco") { padrao(); d9(); abrir(SP_ABA_SALVOS, 0); assentar(40); { SDL_Event e = { .type = SDL_KEYDOWN }; e.key.keysym.sym = SDLK_DOWN; spainel_evento(&e); } tira("mov-foco"); }
   // Movimento: troca de aba, agenda completa, entrada do painel e o reduzido.
   CENA("mov") {
     padrao(); d1(); abrir(SP_ABA_SALVOS, 0); assentar(60);

@@ -11212,7 +11212,7 @@ void app_atualizar(float dt, Uint32 agora) {
       abrirTelaFilha(TELA_SOCIAL);
       socialDoPerfil = 1;
     }
-    if (tela == TELA_SOCIAL && amigoperfil_pediu_juntos(pid, sizeof pid)) {
+    if ((tela == TELA_SOCIAL && amigoperfil_pediu_juntos(pid, sizeof pid)) || spainel_pediu_juntos(pid, sizeof pid)) {
       int jt = 0, je = 0;
       int idxCat = acharTituloAmigo(pid, 0, &jt, &je);
       ponteiro_ocultar();
