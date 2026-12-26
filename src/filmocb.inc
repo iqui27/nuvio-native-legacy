@@ -356,6 +356,7 @@ static void fcAtualizar(float dt) {
   fcDt = dt; fcPasso += dt; fcAbaT += dt; fcFilaT += dt; fcGrT += dt; fcCqT += dt;
   cbTrocaPasso(&fcTxt, dt);
   if (d->pronto && (fcAtual < 0 || fcAtual >= d->n)) fcEntrar(d);
+  if (d->pronto && aba == 2) parceria_pedir(d->pessoa, d->c, d->n);   // de graca; so vai a rede se o pedido ficou sem resposta
   p = fcPosDe(fcAtual);
   if (anim_politica_reduzida) { fcPos = (float)(p < 0 ? 0 : p); fcPosV = 0.0f; }
   else if (p >= 0) fcPos = anim_mola2(&fcPosV, fcPos, (float)p, dt, NV_MOTION_GLIDE_W);

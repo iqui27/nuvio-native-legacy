@@ -255,7 +255,9 @@ int cbartes_buscando(void) {
 #define CBE_FIOS  2
 #define CBE_LARG  1280.0
 enum { CBE_VAZIO = 0, CBE_BUSCA, CBE_TEM, CBE_NADA };
-typedef struct { char imdb[32]; long tmdb; int t, e, estado; unsigned uso; char url[160]; } CbeVaga;
+#define CBE_DENOVO_MS 30000u
+// `denovoEm`: CBE_NADA por falta de resposta, quando pode pedir outra vez (0 = respondeu).
+typedef struct { char imdb[32]; long tmdb; int t, e, estado; unsigned uso; Uint32 denovoEm; char url[160]; } CbeVaga;
 typedef struct { char imdb[32]; long tmdb; int t, e; char cartao[512]; } CbePedido;
 static CbeVaga ept[CBE_MAX];
 static int epNoAr;
@@ -267,6 +269,7 @@ static void ttDe(const CatItem *item, char *tt, size_t n) {
     while (item->imdb[i] && item->imdb[i] != ':' && i + 1 < n) { tt[i] = item->imdb[i]; i++; }
   tt[i] = 0;
 }
+static Uint32 cbeDenovo(void) { Uint32 t = SDL_GetTicks() + CBE_DENOVO_MS; return t ? t : 1; }
 // Com a trava na mao.
 static CbeVaga *epVaga(const char *tt, long tmdb, int t, int e) {
   int i;
@@ -342,7 +345,7 @@ static void *fioEp(void *arg) {
   }
   pthread_mutex_lock(&trava);
   { CbeVaga *v = epVaga(q->imdb, q->tmdb, q->t, q->e);
-    if (v) { v->estado = u[0] ? CBE_TEM : CBE_NADA; snprintf(v->url, sizeof v->url, "%s", u); } }
+    if (v) { v->estado = u[0] ? CBE_TEM : CBE_NADA; snprintf(v->url, sizeof v->url, "%s", u); v->denovoEm = respondeu ? 0 : cbeDenovo(); } }
   epNoAr--;
   pthread_mutex_unlock(&trava);
   printf("[cbartes] episodio T%dE%d: %s\n", q->t, q->e, u[0] ? "outra foto" : respondeu ? "sem outra foto" : "sem resposta");
@@ -358,11 +361,12 @@ void cbartes_ep_pedir(const CatItem *item, int temporada, int episodio, const ch
   ttDe(item, tt, sizeof tt);
   if (!tt[0] && item->tmdb <= 0) return;
   pthread_mutex_lock(&trava);
-  if (epVaga(tt, item->tmdb, temporada, episodio) || epNoAr >= CBE_FIOS || !(q = (CbePedido *)calloc(1, sizeof *q))) {
+  v = epVaga(tt, item->tmdb, temporada, episodio);
+  if ((v && !(v->denovoEm && (Sint32)(SDL_GetTicks() - v->denovoEm) >= 0)) || epNoAr >= CBE_FIOS || !(q = (CbePedido *)calloc(1, sizeof *q))) {
     pthread_mutex_unlock(&trava);
     return;
   }
-  for (v = NULL, i = 0; i < CBE_MAX; i++)
+  if (!v) for (i = 0; i < CBE_MAX; i++)
     if (ept[i].estado != CBE_BUSCA && (!v || ept[i].uso < v->uso)) v = &ept[i];
   if (!v) { pthread_mutex_unlock(&trava); free(q); return; }
   memset(v, 0, sizeof *v);
@@ -374,7 +378,7 @@ void cbartes_ep_pedir(const CatItem *item, int temporada, int episodio, const ch
   epNoAr++;
   { pthread_t f;
     if (pthread_create(&f, NULL, fioEp, q) == 0) pthread_detach(f);
-    else { epNoAr--; v->estado = CBE_NADA; free(q); } }
+    else { epNoAr--; v->estado = CBE_NADA; v->denovoEm = cbeDenovo(); free(q); } }
   pthread_mutex_unlock(&trava);
 }
 int cbartes_ep(const CatItem *item, int temporada, int episodio, char *dst, size_t n) {

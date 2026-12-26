@@ -7,7 +7,7 @@
 #define PAR_MAX  12
 #define PAR_TITS 24
 typedef struct { long id; int n; char nome[80], foto[160]; long tmdb[PAR_TITS]; unsigned char tv[PAR_TITS]; } Parceiro;
-void parceria_pedir(long pessoa, const FmCredito *c, int n);   // nao bloqueia; repetir e de graca
+void parceria_pedir(long pessoa, const FmCredito *c, int n);   // nao bloqueia; repetir e de graca, e refaz o que ficou sem resposta
 int  parceria_n(void);
 int  parceria_ler(int i, Parceiro *out);
 #ifdef NV_SHOT_HOOKS

@@ -38,7 +38,7 @@ int cbartes_buscando(void);
 // So le: nada e pedido aqui.
 int cbartes_ep(const CatItem *item, int temporada, int episodio, char *dst, size_t n);
 // Pede (nao bloqueia; no maximo duas buscas no ar). `cartao` = a foto que o
-// cartao mostra. Repetir e de graca.
+// cartao mostra. Repetir e de graca, e refaz o que ficou sem resposta.
 void cbartes_ep_pedir(const CatItem *item, int temporada, int episodio, const char *cartao);
 #ifdef NV_SHOT_HOOKS
 void cbartes_ep_shot(const CatItem *item, int temporada, int episodio, const char *url);

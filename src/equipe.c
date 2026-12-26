@@ -3,16 +3,19 @@
 #include "descoberta.h"
 #include "js.h"
 #include "rede.h"
+#include <SDL2/SDL.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#define EQ_DENOVO_MS 30000u
 typedef struct { char imdb[32]; long tmdb; int serie, ger; } EqPedido;
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static EquipePessoa lista[EQ_N][EQ_MAX];
 static int quantos[EQ_N], geracao;
 static char chaveAtual[64];
+static Uint32 denovoEm;   // sem resposta: quando o mesmo titulo pode pedir outra vez (0 = nao precisa)
 
 static int grupoDe(const char *dep, const char *job) {
   if (!strcmp(dep, "Directing")) return !strcmp(job, "Director") ? EQ_DIRECAO : -1;
@@ -69,26 +72,34 @@ static void publicar(const char *resp, int ger) {
   printf("[equipe] direcao %d, roteiro %d, producao %d, musica %d\n", n[0], n[1], n[2], n[3]);
   free(v);
 }
+static void marcarFalha(int ger) {
+  pthread_mutex_lock(&trava);
+  if (ger == geracao && !(denovoEm = SDL_GetTicks() + EQ_DENOVO_MS)) denovoEm = 1;
+  pthread_mutex_unlock(&trava);
+}
 static void *fio(void *arg) {
   EqPedido *q = (EqPedido *)arg;
   const char *k = desc_chave_tmdb_reserva();
   char api[256], *resp;
   long id = q->tmdb;
+  int falhou = 1;
   if (k && k[0]) {
     if (id <= 0) {
       snprintf(api, sizeof api, "https://api.themoviedb.org/3/find/%s?api_key=%s&external_source=imdb_id", q->imdb, k);
       if ((resp = rede_baixar(api, 8)) != NULL) {
         const char *v = js_array(resp, NULL, q->serie ? "tv_results" : "movie_results");
         if (v) id = (long)js_num(v, js_fim(v), "id", 0.0);
+        if (id <= 0) falhou = 0;   // o TMDB respondeu: nao conhece o titulo
         free(resp);
       }
     }
     if (id > 0) {
       snprintf(api, sizeof api, "https://api.themoviedb.org/3/%s/%ld/%s?api_key=%s", q->serie ? "tv" : "movie", id,
                q->serie ? "aggregate_credits" : "credits", k);
-      if ((resp = rede_baixar(api, 8)) != NULL) { publicar(resp, q->ger); free(resp); }
+      if ((resp = rede_baixar(api, 8)) != NULL) { publicar(resp, q->ger); free(resp); falhou = 0; }
     }
   }
+  if (falhou) marcarFalha(q->ger);
   free(q);
   return NULL;
 }
@@ -106,7 +117,8 @@ void equipe_pedir(const CatItem *item) {
   if (!item || (strncmp(item->imdb, "tt", 2) && item->tmdb <= 0)) return;
   chaveDe(item, chave, sizeof chave);
   pthread_mutex_lock(&trava);
-  if (strcmp(chave, chaveAtual)) {
+  if (strcmp(chave, chaveAtual) || (denovoEm && (Sint32)(SDL_GetTicks() - denovoEm) >= 0)) {
+    denovoEm = 0;
     snprintf(chaveAtual, sizeof chaveAtual, "%s", chave);
     memset(quantos, 0, sizeof quantos);
     geracao++;
@@ -116,7 +128,7 @@ void equipe_pedir(const CatItem *item) {
     }
   }
   pthread_mutex_unlock(&trava);
-  if (q) { pthread_t f; if (pthread_create(&f, NULL, fio, q) == 0) pthread_detach(f); else free(q); }
+  if (q) { pthread_t f; if (pthread_create(&f, NULL, fio, q) == 0) pthread_detach(f); else { marcarFalha(q->ger); free(q); } }
 }
 int equipe_n(int g) {
   int n;
@@ -136,7 +148,7 @@ int equipe_pessoa(int g, int i, EquipePessoa *out) {
 #ifdef NV_SHOT_HOOKS
 void equipe_shot(const CatItem *item, const char *json) {
   chaveDe(item, chaveAtual, sizeof chaveAtual);
-  geracao++;
+  geracao++; denovoEm = 0;
   publicar(json, geracao);
 }
 #endif

@@ -7,7 +7,7 @@
 enum { EQ_DIRECAO = 0, EQ_ROTEIRO, EQ_PRODUCAO, EQ_MUSICA, EQ_N };
 #define EQ_MAX 40
 typedef struct { long id; int eps; char nome[80], foto[160], funcao[48]; } EquipePessoa;
-void equipe_pedir(const CatItem *item);           // nao bloqueia; repetir e de graca
+void equipe_pedir(const CatItem *item);           // nao bloqueia; repetir e de graca, e refaz o que ficou sem resposta
 int  equipe_n(int grupo);
 int  equipe_pessoa(int grupo, int i, EquipePessoa *out);
 #ifdef NV_SHOT_HOOKS
