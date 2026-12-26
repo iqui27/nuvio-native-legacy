@@ -10,6 +10,7 @@
 #include "simkl_cw.c"
 #undef atividades
 #undef main
+#include <stdatomic.h>
 
 #define VINCULO_NOTA_TESTE "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
 unsigned long long simklauth_nota_copiar(int p, const char *cliente, char *vinculo,
@@ -25,11 +26,11 @@ unsigned long long simklauth_nota_copiar(int p, const char *cliente, char *vincu
 static _Atomic int notaSimklConcluida, notaSimklLiberada;
 void diario_provedor_concluir(int destino, int perfil, unsigned long long rev, const char *hexDono) {
   (void)destino; (void)perfil; (void)rev; (void)hexDono;
-  __atomic_add_fetch(&notaSimklConcluida, 1, __ATOMIC_RELEASE);
+  atomic_fetch_add_explicit(&notaSimklConcluida, 1, memory_order_release);
 }
 void diario_provedor_liberar(int destino, int perfil, unsigned long long rev, const char *hexDono) {
   (void)destino; (void)perfil; (void)rev; (void)hexDono;
-  __atomic_add_fetch(&notaSimklLiberada, 1, __ATOMIC_RELEASE);
+  atomic_fetch_add_explicit(&notaSimklLiberada, 1, memory_order_release);
 }
 int diario_provedor_envio_atual(int destino, int perfil, unsigned long long rev,
                                 const char *hexDono, const char *vinculo) {
@@ -38,7 +39,7 @@ int diario_provedor_envio_atual(int destino, int perfil, unsigned long long rev,
 }
 static int esperarNotaSimkl(_Atomic int *contador) {
   for (int i = 0; i < 2000; i++) {
-    if (__atomic_load_n(contador, __ATOMIC_ACQUIRE)) return 1;
+    if (atomic_load_explicit(contador, memory_order_acquire)) return 1;
     usleep(1000);
   }
   return 0;
@@ -483,13 +484,13 @@ int main(void) {
     ratingPostStatus = 500;
     assert(simkl_avaliar_rev("tt1234567", "movie", 8, 2, 88, "dono", vinculo, 0));
     assert(esperarNotaSimkl(&notaSimklLiberada));
-    assert(__atomic_load_n(&notaSimklConcluida, __ATOMIC_ACQUIRE) == 0 &&
-           __atomic_load_n(&notaSimklLiberada, __ATOMIC_ACQUIRE) == 1);
+    assert(atomic_load_explicit(&notaSimklConcluida, memory_order_acquire) == 0 &&
+           atomic_load_explicit(&notaSimklLiberada, memory_order_acquire) == 1);
     ratingPostStatus = 200;
     assert(simkl_avaliar_rev("tt1234567", "movie", 8, 2, 89, "dono", vinculo, 0));
     assert(esperarNotaSimkl(&notaSimklConcluida));
-    assert(__atomic_load_n(&notaSimklConcluida, __ATOMIC_ACQUIRE) == 1 &&
-           __atomic_load_n(&notaSimklLiberada, __ATOMIC_ACQUIRE) == 1);
+    assert(atomic_load_explicit(&notaSimklConcluida, memory_order_acquire) == 1 &&
+           atomic_load_explicit(&notaSimklLiberada, memory_order_acquire) == 1);
     ratingPostStatus = 0; }
   printf("ok  failed automatic rating POST is released, successful POST concludes\n");
 
