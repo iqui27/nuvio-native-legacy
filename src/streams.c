@@ -7009,6 +7009,12 @@ static void folhaGeometria(void) {
     folhaBase = modoVodGuia() ? 245.0f + 698.0f : footerY - 14.0f - roomH - 14.0f;
     return;
   }
+  if (fonTv()) {
+    folhaDica = 0;
+    folhaOY = 235.0f - (FOLHA_ABAS_Y + FOLHA_ABAS_H + 24.0f + folhaSala);
+    folhaBase = NV_TELA_H - FOLHA_ILHA_BASE - 60.0f - folhaSala;
+    return;
+  }
   if (modoFolhaVod()) {
     int vazio = vazioF11() != FV_NAO;
     float footerY = vazio ? FONTES_F11_Y + FONTES_F11_VAZIO_H - 18.0f
@@ -7017,12 +7023,6 @@ static void folhaGeometria(void) {
     folhaDica = 0.0f;
     folhaOY = 245.0f - (FOLHA_ABAS_Y + FOLHA_ABAS_H + 24.0f + folhaSala);
     folhaBase = footerY - 14.0f - notaH;
-    return;
-  }
-  if (fonTv()) {
-    folhaDica = 0;
-    folhaOY = 235.0f - (FOLHA_ABAS_Y + FOLHA_ABAS_H + 24.0f + folhaSala);
-    folhaBase = NV_TELA_H - FOLHA_ILHA_BASE - 60.0f - folhaSala;
     return;
   }
   if (modoPlayerF11()) {
@@ -10953,7 +10953,10 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     }
     if (nv) {
       float yc = folhaBase + folhaSala + 31.0f, wh = fonTvPilula(lx, rw, yc, ptr, anim);
-      if (folhaSala > 0.0f && stream_folha_sala_desenhar) stream_folha_sala_desenhar(lx, folhaBase + 10.0f, 704.0f, anim);
+      if (folhaSala > 0.0f) {
+        if (stream_folha_sala_desenhar) stream_folha_sala_desenhar(lx, folhaBase + 10.0f, 704.0f, anim);
+        else if (f10_streams_sala_bloco_desenhar) f10_streams_sala_bloco_desenhar(lx, folhaBase + 10.0f, 704.0f, anim);
+      }
       if (ajudaNv && txt_largura(TXT_G20M, i18n(ajudaNv)) > rw - 16 - wh) txt_bloco(TXT_G18M, ajudaNv, 224, 223, 220, lx + 8, yc - 23, rw - 16 - wh, 24, anim, 2);
       else if (ajudaNv || nFiltrados()) ftv_texto(TXT_G20M, i18n(ajudaNv ? ajudaNv : "Segure OK: opções da fonte"), lx + 8, yc, rw - 16 - wh, 0, 0, ajudaNv ? .92f : .62f, anim);
     } else {
