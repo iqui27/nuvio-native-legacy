@@ -181,7 +181,7 @@ void calibra_desenhar(void) {
     if (d) gfx_sala_fundo(base, 0.45f, t, asp, al, fim ? 0.5f : 0.17f, 0.30f);
     if (d && fim && fabsf(A - B) > 0.01f) {
       const float fraco = fminf(A, B);
-      gfx_cor((GfxRect){ A < B ? 0 : NV_TELA_W * 0.5f, 0, NV_TELA_W * 0.5f, NV_TELA_H }, 0, 0.080f, 0.083f, 0.090f, 1.0f - fraco / forte);
+      gfx_cor((GfxRect){ A < B ? 0 : NV_TELA_W * 0.5f, 0, NV_TELA_W * 0.5f, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_CALIBRA_LAVADO), 1.0f - fraco / forte);
     }
   }
   if (fim) {
@@ -199,7 +199,7 @@ void calibra_desenhar(void) {
   // --- o painel de baixo ---
   const float h = fim ? 172 : 288, y = NV_TELA_H - 48 - h + (red ? 0 : (1 - a) * NV_MOTION_ENTER_DY);
   const GfxRect p = { 48, y, NV_TELA_W - 96, h };
-  gfx_sombra_caixa_sob(p, NV_R_PANEL, 0, 20, 60, 0x000000A6u, a);
+  gfx_sombra_caixa_sob(p, NV_R_PANEL, 0, 20, 60, NV_C_CALIBRA_PAINEL_SOMBRA, a);
   cor(p, NV_R_PANEL, NV_C_GLASS_SOLID, a);
   if (fim) {
     texto(TXT_PAPEL_TITLE, i18n("Pronto para esta TV"), p.x + 36, y + 66, 900, NV_C_GLASS_FG, a);
@@ -232,7 +232,7 @@ void calibra_desenhar(void) {
   const float alvo = x0 + (float)nivel[passo] * passoX;
   placaX = placaX < 0 || red ? alvo : anim_mola(placaX, alvo, dt, 20.0f);
   { GfxRect r = { placaX, ty, cw, 226 };
-    gfx_sombra_caixa_sob(r, NV_R_TILE, 0, 10, 26, 0x0000008Cu, a);
+    gfx_sombra_caixa_sob(r, NV_R_TILE, 0, 10, 26, NV_C_CALIBRA_OPCAO_SOMBRA, a);
     cor(r, NV_R_TILE, NV_C_GLASS_FG, a); }
   for (int i = 0; i < 4; i++) {
     const float x = x0 + (float)i * passoX, k = anim_clamp(1.0f - fabsf(placaX - x) / passoX, 0, 1);
