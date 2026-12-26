@@ -9289,6 +9289,7 @@ int ajustes_iniciar(void) {
 #endif
   ppReconciliar();
   pfEntrada();
+  tourDescartar();   // o Sense completo reabre os Ajustes por baixo: a pagina antiga cobriria o destino
   ajMovReiniciar();screenReveal=0;screenRoute=-1;navigationBackFocus=0;
   faRetornarFolha = 0; faAddonEditar[0] = 0; ajFalhaEspelhar(); ajLegendaEspelhar(); ajIptvEspelhar();
   farolGostoEspelhar();

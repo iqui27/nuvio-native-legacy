@@ -48,6 +48,16 @@ static void trava(void) {
   tourAbrir(); memset(&seR, 0, sizeof seR); seR.op = AJ_MODO_NOITE; seMexer(AJ_MODO_NOITE, 0); assert(valor[AJ_MODO_NOITE] == 0);
   travar(0); ajustes_iniciar(); tourAberto = 0; tourVis = 0; seReset(0);
 }
+// O Sense completo, aberto daqui, manda para os Ajustes: a pagina sai da frente do destino.
+static void reabre(void) {
+  abreResposta(); ajustes_iniciar();
+  assert(!tourAberto && tourVis == 0 && !seOn && !seR.feito && !pfTela);
+  abreResposta(); ajustes_abrir_no_gosto(); ajustes_iniciar();
+  assert(!tourAberto && tourVis == 0 && focoOp == AJ_FAROL_RECOMENDAR && !pfTela);
+  abreResposta(); seDigitar(); ajustes_iniciar(); assert(!seDigita && !teclado_aberto());   // o proximo texto (um PIN) nao e uma pergunta
+  tourAbrir(); seR.tipo = SE_AJUSTE; seR.op = AJ_MODO_NOITE; seOn = 1; seIr(AJ_MODO_NOITE); assert(uxBuscaLocal == 4);
+  ajustes_iniciar(); assert(!uxVeioBusca && !uxBuscaLocal);
+}
 int main(void) {
   char dir[] = "/tmp/nuvio-sense-aj.XXXXXX";
   int v[AJ_N];
@@ -135,7 +145,7 @@ int main(void) {
   { char b[140]; seReset(1); tourAberto = 1; sePerguntar("quem dirigiu duna"); anda(1);
     for (int i = 0; i < seN; i++) if (seIt[i].t == SI_IR) { seFT = SI_IR; seFP = 0; seFoco = i; }
     key(SDLK_RETURN); assert(ajustes_pediu_sense(b, sizeof b) && !strcmp(b, "quem dirigiu duna") && !ajustes_pediu_sense(b, sizeof b)); }
-  trava();
+  trava(); reabre();
   puts("ajustes_sense_pergunta: PASS");
   return 0;
 }
