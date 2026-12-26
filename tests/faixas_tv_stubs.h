@@ -15,7 +15,9 @@ void ftv_linha(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (
 float ftv_texto(TxtEstilo e, const char *s, float x, float y, float m, int al, float f, float k, float a) { (void)e; (void)s; (void)x; (void)y; (void)m; (void)al; (void)f; (void)k; (void)a; return 0; }
 int ftv_tinta(float f) { (void)f; return 243; }
 void gfx_sombra_caixa(GfxRect r, float raio, float dx, float dy, float b, unsigned c) { (void)r; (void)raio; (void)dx; (void)dy; (void)b; (void)c; }
+#ifndef NV_TOUCH_UI   // na de toque o teste tem os seus
 int layout_modo_mobile(void) { return 0; }
+#endif
 void legendasui_abrir_segunda(void) {}
 const char *legendasui_segunda_texto(void) { return ""; }
 const char *legendasui_sync_texto(void) { return ""; }
@@ -44,7 +46,9 @@ FRACO void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (
 FRACO void legendasui_abrir_busca(void) {}
 FRACO void legendasui_abrir_todas(void) {}
 FRACO const char *legendasui_tv_titulo(void) { return NULL; }
+#ifndef NV_TOUCH_UI   // na de toque o teste tem os seus
 FRACO void ponteiro_alvo_faixa(float x, float y, float w, float h, float a, float b, PonteiroFn f, PonteiroFn g, int i, int j) { (void)x; (void)y; (void)w; (void)h; (void)a; (void)b; (void)f; (void)g; (void)i; (void)j; }
+#endif
 FRACO float stream_marcas_fileira(const Stream *s, float x, float y, float c, float m, int r, float f, float a) { (void)s; (void)x; (void)y; (void)c; (void)m; (void)r; (void)f; (void)a; return 0; }
 FRACO void stream_qualidade_texto(const Stream *s, char *b, size_t n) { (void)s; if (n) b[0] = 0; }
 FRACO float txt_bloco_corta_bruto(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) { (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)l; (void)a; (void)n; return 0; }
