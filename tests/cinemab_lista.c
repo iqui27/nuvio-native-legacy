@@ -43,6 +43,24 @@ static void segurar(void) {
   assert(!pedReproduzir && cbEpCol == 1);           // andar com o OK descido cancela
   cbFoFechar();
 }
+// Voltar de um titulo aberto na lista devolve a lista, no item de onde se saiu.
+static void voltar(void) {
+  na(CB_REL); assert(cbModo());
+  cbRelFoco = 16;
+  detail_volta_notar(1); idx = 1; cbConferirTitulo();      // abre o outro titulo
+  assert(nVolta == 1 && cbAt == 0 && !cbFo && cbRelFoco == 0);
+  nVolta = 0; idx = 0; relTotal = 0;                       // Voltar: os relacionados ainda nao chegaram
+  cbPrepararVolta(voltaEstado[0].cbSec, voltaEstado[0].cbItem); cbConferirTitulo();
+  assert(cbSecao() != CB_REL && !cbFo);
+  relTotal = 20; cbMontar();
+  assert(cbSecao() == CB_REL && cbFo == CB_FO_REL && cbRelFoco == 16);
+  // Fora do modo lista, a fila de cartoes tambem volta no item.
+  cbFoFechar(); assert(!cbModo());
+  detail_volta_notar(1); idx = 1; cbConferirTitulo();
+  nVolta = 0; idx = 0;
+  cbPrepararVolta(voltaEstado[0].cbSec, voltaEstado[0].cbItem); cbConferirTitulo();
+  assert(cbSecao() == CB_REL && !cbFo && cbRelFoco == 16);
+}
 int main(void) {
   static CatItem t[2];
   static CatEp ep[3];
@@ -63,6 +81,7 @@ int main(void) {
   cat_definir_episodios(0, ep, 3);
   assert(cbAtivo());
   segurar();
+  voltar();
   puts("cinemab_lista: ok");
   SDL_Quit();
   return 0;

@@ -393,8 +393,8 @@ static CreditoToca tocaCredito;   // Continuar ou Rever na ficha da pessoa
 // vez de voltar ao titulo anterior (dono, 05/10/2026). Zerada quando a pagina
 // nasce de fora; app.c avisa cada troca por detail_volta_notar.
 static int  voltaPilha[8], nVolta, voltando;
-static void cbPrepararVolta(int sec);
-static struct { int fileira,coluna,nivel,botao,temporada,aba,cbSec; float y; int colunas[N_SECOES]; } voltaEstado[8];
+static void cbPrepararVolta(int sec, int item);
+static struct { int fileira,coluna,nivel,botao,temporada,aba,cbSec,cbItem; float y; int colunas[N_SECOES]; } voltaEstado[8];
 static int restaurarVolta;
 static int trilhaPendente, trilhaVolta = -1;
 // Foco DENTRO da aba "Mais como este", que e uma lista vertical propria e nao
@@ -2364,7 +2364,7 @@ static void abrirInterno(const HomeItem *it) {
     memcpy(foco.colunaLembrada,voltaEstado[k].colunas,sizeof voltaEstado[k].colunas);
     temporada=voltaEstado[k].temporada; abaInfo=voltaEstado[k].aba;
     scrollY=voltaEstado[k].y; pg=nivel ? 1 : 0; restaurarVolta=0;
-    cbPrepararVolta(voltaEstado[k].cbSec);
+    cbPrepararVolta(voltaEstado[k].cbSec, voltaEstado[k].cbItem);
   }
 }
 
@@ -12427,6 +12427,7 @@ void detail_volta_notar(int novo) {
   voltaEstado[nVolta].nivel=nivel; voltaEstado[nVolta].botao=botao;
   voltaEstado[nVolta].temporada=temporada; voltaEstado[nVolta].aba=abaInfo;
   voltaEstado[nVolta].cbSec = cbAtivo() ? cbSecao() : -1;
+  voltaEstado[nVolta].cbItem = cbItemSecao();
   voltaEstado[nVolta].y=scrollY;
   memcpy(voltaEstado[nVolta].colunas,foco.colunaLembrada,sizeof voltaEstado[nVolta].colunas);
   voltaPilha[nVolta++] = idx;

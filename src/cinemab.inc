@@ -166,7 +166,16 @@ static int cbTem(int s) {
   }
   return 0;
 }
-static int cbVoltaSecPendente = -2;
+static int cbVoltaSecPendente = -2, cbVoltaItem;
+static int cbRelFoco, cbElFoco, cbColFoco;   // as secoes de onde se abre outro titulo
+static float cbRelPos, cbElPos, cbColPos;
+static int cbModo(void);
+static int cbFoTem(int s);
+static void cbEpSincronizar(void);
+static int cbItemSecao(void) {
+  int s = cbSecao();
+  return s == CB_REL ? cbRelFoco : s == CB_ELENCO ? cbElFoco : s == CB_COL ? cbColFoco : 0;
+}
 static int cbPosSecao(int sec) {
   int pos;
   for (pos = 1; pos <= cbN; pos++) if (cbLista[pos] == sec) return pos;
@@ -190,11 +199,17 @@ static void cbMontar(void) {
     if (pos) {
       cbAt = pos; cbDe = -1; cbSaida = 0.0f; cbRelogio = 0.0f;
       cbVoltaSecPendente = -2;
+      // O item de onde a pessoa saiu, e a lista se era nela que estava (cbIrPara).
+      if (cbSecao() == CB_REL) cbRelPos = (float)(cbRelFoco = cbVoltaItem);
+      else if (cbSecao() == CB_ELENCO) cbElPos = (float)(cbElFoco = cbVoltaItem);
+      else if (cbSecao() == CB_COL) cbColPos = (float)(cbColFoco = cbVoltaItem);
+      else if (cbSecao() == CB_EPI) cbEpSincronizar();
+      if (cbModo() && cbFoTem(cbSecao())) cbFoAbrir(cbSecao());
     }
   }
   if (cbAt > cbN) cbAt = cbN;
 }
-static void cbPrepararVolta(int sec) { cbVoltaSecPendente = sec; }
+static void cbPrepararVolta(int sec, int item) { cbVoltaSecPendente = sec; cbVoltaItem = item; }
 static void cbReiniciar(void) {
   const CatItem *ci = cat_item(idx);
   int voltaSec = cbVoltaSecPendente;
