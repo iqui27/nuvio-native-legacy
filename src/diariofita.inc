@@ -385,13 +385,12 @@ static void dfTexto(float a) {
   a *= k;
   if (a <= .002f) return;
   dfTitulo(t, nome, sizeof nome, ep, sizeof ep);
-  GLuint lt = D.logo[0] && !strcmp(D.cenaId, t->e.id) ? tex_obter_larg(D.logo, 520.0f) : 0;
+  GLuint lt = D.logo[0] && !strcmp(D.cenaId, t->e.id) ? tex_obter_logo_larg_qualquer(D.logo, 520.0f) : 0;
   float asp = lt ? tex_aspecto(D.logo) : 0;
   if (asp > .05f) {
     float h = fminf(130.0f, 520.0f / asp);
-    gfx_tex_aspect_atual = asp;
-    gfx_rect((GfxRect){ x, 412.0f - h, h * asp, h }, lt, GFX_ARTE_M6, 0, 0, 0, 0, 1, 1, 1, a);
-    gfx_tex_aspect_atual = 0;
+    gfx_tex_aspect_atual = 0;              // logotipo tem transparencia; o escuro vira branco
+    gfx_rect((GfxRect){ x, 412.0f - h, h * asp, h }, lt, tex_marca_escura(D.logo) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, a);
   } else escreverTokBruta(F00_TXT(HERO), nome, NV_C_GLASS_FG, x, 346.0f, 1100.0f, a);
 
   dfData(t->e.quando, s, sizeof s);

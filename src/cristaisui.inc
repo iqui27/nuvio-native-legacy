@@ -516,7 +516,12 @@ static GfxRect r_rosto(int i) {
   float f = qf(B_PESSOA0 + i), w = 200 * (1 + .15f * f), h = w * 1.3f;
   return (GfxRect){96 + 250 * (float)(i - pesTopo) + 100 - w / 2 + uiLimite.x * (foco >= B_PESSOA0), 592 - h - 6 * f, w, h};
 }
-static GfxRect r_papel(int i) { return (GfxRect){1068 + 192 * (float)i, 712, 180, 56}; }
+static const char *papel_nome(int tipo);
+static GfxRect r_papel(int i) {           // encostados na margem direita, cada um do tamanho do nome
+  float x = 1824, w = 0;
+  for (int k = 3; k >= i; k--) { w = fmaxf(130, largura(PAPEL(BODY_L), papel_nome(PES_TIPO[k])) + 56); x -= w + (k < 3 ? 12 : 0); }
+  return (GfxRect){x, 712, w, 56};
+}
 
 static const char *papel_nome(int tipo) {
   return i18n(tipo == CACA_DIRECAO ? "Diretor" : tipo == CACA_ATUACAO ? "Atuação" : tipo == CACA_MUSICA ? "Música" : "Fotografia");
@@ -571,6 +576,7 @@ static void pagina_pessoas(float a) {
       if (f > .01f) jor_sombra(r, 22, f, a * u);
       if (p->foto[0]) foto(r, p->foto, 22, a * u * (i == pesAtual ? 1 : .82f));
       else {
+        if (f > .01f) cor(r, 22, ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, a * u * f);   // a sombra pede chao opaco
         cor(r, 22, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * u);
         gfx_icone((GfxRect){r.x + r.w / 2 - 30, r.y + r.h / 2 - 30, 60, 60}, "aj_user", GFX_TOK_RGB(PRI), a * u * .5f);
       }
@@ -617,6 +623,7 @@ static void pagina_pessoas(float a) {
 
 static void busca_abrir(int volta) {
   pesVolta = volta;
+  pesNotas = 0;
   view = V_BUSCA;
   pesTopo = pesAtual = cheia = 0;
   pesAssenta = 0; pesPrevia = 0; pesPedida = -1;
@@ -788,7 +795,12 @@ static void ui_ok(void) {
 static void ui_voltar(void) {
   if (view == V_BUSCA) {
     spotpessoa_pedir("", SDL_GetTicks());
-    if (pesVolta < 0) aberto = 0; else ir_raiz();
+    if (pesVolta < 0) aberto = 0;
+    else {
+      int de = pesNotas, filme = pesNotasFilme;
+      ir_raiz();
+      if (de && view == V_JDET) { jorAtual = filme; notas_abrir(); foco = de; }
+    }
   } else if (view == V_CAT) {
     if (catVolta < 0) aberto = 0; else ir_raiz();
   } else aberto = 0;

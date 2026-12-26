@@ -2301,7 +2301,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // px; uCor = cor da familia. Caro: so cristal.inc o chama, para dentro de um
   // alvo que ele guarda, uma vez por cristal e nivel.
   [GFX_CRISTAL] =
-  "#ifdef NV_TEM_HIGHP\nprecision highp float;\n#endif\n"
+  "#if defined(GL_ES) && defined(NV_TEM_HIGHP)\nprecision highp float;\n#endif\n"
   "float smax(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return max(a,b)+h*h*k*.25;}\n"
   "float gD;vec2 gN;float gBest;float gSec;\n"
   "void pl(vec2 p,vec2 n,float r,float k){\n"

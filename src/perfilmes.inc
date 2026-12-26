@@ -306,7 +306,7 @@ static void pmFita(Uint32 agora, float a) {
   }
   w = fita_hub(&PM.f, p, riscos, &nr);
   pe = FITA_HUB_Y + FITA_HUB_PW * 1.5f;
-  if (hubComFoco() && f > .005f) {   // a luz atras da fita: ela inteira e um botao
+  if (hubComFoco() && f > .005f && !PM.cenaUrl[0]) {   // a luz atras da fita: ela inteira e um botao
     float ar, ag, ab;
     acento(&ar, &ag, &ab);
     gfx_luz_canto((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, NV_TELA_W * .5f, pe - 70.0f, 900.0f, ar, ag, ab, .16f * f * a);

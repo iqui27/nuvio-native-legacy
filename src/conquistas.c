@@ -464,6 +464,7 @@ static void jor_opcoes_abrir(void);
 static void jor_opcoes_fechar(void);
 static void jor_toque_iniciar(void);
 static void notas_fechar(void);
+static int pesNotas, pesNotasFilme;       // a busca veio de um nome das Notas: o Voltar devolve
 static void notas_ok(void);
 static float jorToqueMs;
 static int jorToqueSolto;

@@ -37,8 +37,11 @@ static void notas_mover(int dx, int dy) {
 
 // O nome leva a busca de pessoas ja preenchida, para abrir a jornada dela.
 static void notas_pessoa(const char *nome, int papel) {
+  int de = foco;
   jorNotas = 0;
   busca_abrir(V_JDET);
+  pesNotas = de;
+  pesNotasFilme = jorAtual;
   for (int i = 0; i < 12; i++) pesPapel[i] = papel;
   foco = ultimaTecla = B_TECLA0;
   digitar(nome, -1);
