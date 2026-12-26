@@ -6692,7 +6692,7 @@ int app_no_login(void) { return tela == TELA_LOGIN; }
 int app_na_home(void) {
   return tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() &&
          !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() &&
-         !novcartao_aberto() && !resolver_aberto() && !comecar_aberto() && !dicascontrole_ocupado();
+         !novcartao_aberto() && !resolver_aberto() && !comecar_aberto() && !calibra_aberta() && !dicascontrole_ocupado();
 }
 
 // ONDE A AZUL/CH+ ABRE O PAINEL DE SALVOS/AVISOS (dono, 04/10: "tem que dar
@@ -14219,7 +14219,8 @@ int app_central_pode(void) {
          !teclado_aberto() && !diagnostico_intro_aberto() && !novidades20_aberto() &&
          !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() &&
          !resolver_aberto() && !comecar_aberto() && !conquistas_aberto() && !trilhas_aberta() &&
-         !dicascontrole_ocupado() && !companionui_aberta() && !grupoui_aberta();
+         !dicascontrole_ocupado() && !companionui_aberta() && !grupoui_aberta() &&
+         (!calibra_aberta() || player_aberto());   // sob o video ela nem aparece
 }
 
 void app_encerrar(void) {
