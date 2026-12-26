@@ -110,6 +110,12 @@ int farolsinal_importacao_marcar(int perfil, uint64_t sessao,
   return 1;
 }
 void farol_gosto_atualizado_fundo(void) {}
+// Sem pagina de serie aqui (simklvisto.c). Fraca nao basta no macOS, que exige
+// a definicao para ligar; simkl_anime_cw.c traz a sua simklvisto_esquecer.
+void simklvisto_refazer(void) {}
+#ifndef SIMKL_ANIME_FIXTURE
+void simklvisto_esquecer(void) {}
+#endif
 static const char *tokenAtual = "";
 const char *simklauth_token(void) { return tokenAtual; }
 int simklauth_token_perfil(int perfil, char *dst, size_t tam) {

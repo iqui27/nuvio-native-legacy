@@ -82,6 +82,7 @@ void vistoep_fonte_log(const char *i, const char *f, const VistoFonte *c) {
 int  vistoep_estado(const char *i, int t, int e)  { (void)i; (void)t; (void)e; return -1; }
 int  vistoep_total(const char *i)                 { (void)i; return 0; }
 int  vistoep_contar(const char *i)                { (void)i; return 0; }
+int  vistoep_contar_sem_simkl(const char *i)      { (void)i; return 0; }
 unsigned vistoep_revisao(void)                  { return 0; }
 int  vistoep_primeiro_nao_visto(const char *i, int *t, int *e) {
   (void)i; (void)t; (void)e; return 0;
