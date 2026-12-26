@@ -8,6 +8,9 @@
 #include "linguas.h"
 #include "../src/legauto.c"
 #include <assert.h>
+// A folha nova da TV (legendasui_tv.inc) fica fora: aqui vale o seletor de sempre.
+int player_osd_novo(void) { return 0; }
+int layout_modo_mobile(void) { return 0; }
 
 // --- the world around the selector ------------------------------------------------
 static VideoFaixa emb[8];
