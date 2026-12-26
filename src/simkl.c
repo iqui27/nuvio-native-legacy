@@ -310,7 +310,10 @@ static int proximoAbsoluto(const char *p, const char *f, char *prox, size_t cap)
   return fim == ini || *fim || n <= 0 || n > INT_MAX ? 0 : (int)n;
 }
 
-static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComHistorico) {
+static int animeProximoTvdb(const char *lib, const char *p, const char *f, int numero, int *t, int *e);
+
+// `lib`: the library `json` was taken from, for the episodes its lists leave out.
+static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComHistorico, const char *lib) {
   // O Simkl guarda anime num terceiro tipo: /sync/all-items/anime/<estado>
   // devolve a raiz "anime" e o objeto interno tambem se chama "anime".
   static const char *vetores[] = { "shows", "anime" };
@@ -366,7 +369,7 @@ static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComH
           idNumOk(js_num(ii, ifim, "tmdb", 0), &tid))
         d->tmdb = tid;
     }
-    if (absoluto) animeAbsoluto(imdb, absoluto, &t, &e);
+    if (absoluto && !animeProximoTvdb(lib, p, f, absoluto, &t, &e)) animeAbsoluto(imdb, absoluto, &t, &e);
     d->temporada = t;
     d->episodio = e;
     d->progresso = 0;
@@ -403,7 +406,7 @@ watchingDropped:
 }
 
 int simkl_ler_assistindo(const char *json, CatItem *dst, int max) {
-  return lerAssistindoImpl(json, dst, max, 0);
+  return lerAssistindoImpl(json, dst, max, 0, NULL);
 }
 
 static int contarListaGerada(const char *json, const char *lista) {
@@ -2483,6 +2486,30 @@ static void bibAchar(const char *lib, const long long *ids, int n, BibOnde *o) {
     }
 }
 
+// The next episode of an entry for one season after the first, in TVDB's numbers.
+// Its own count starts again at 1, and not always with the season (a second
+// part), so it goes by the nearest episode of the entry. 0: not such an entry,
+// and `numero` counts across the show. No such episode: t = e = 0, the title only.
+static int animeProximoTvdb(const char *lib, const char *p, const char *f, int numero, int *t, int *e) {
+  long long id = itemSimkl(p, f);
+  int unica = animeTemporadaUnica(p, f), perto = 0;
+  const char *o, *of;
+  BibOnde b;
+  if (!unica) return 0;
+  *t = *e = 0;
+  bibAchar(lib, &id, 1, &b);
+  for (const char *s = b.p ? arrayRaiz(b.p, b.f, "seasons") : NULL, *sf; s; s = js_prox(sf)) {
+    if (js_int(s, sf = js_fim(s), "number", 0) <= 0) continue;
+    for (const char *x = arrayRaiz(s, sf, "episodes"), *xf; x; x = js_prox(xf)) {
+      int n = js_int(x, xf = js_fim(x), "number", 0);
+      if (n <= perto || n > numero || !objetoRaiz(x, xf, "tvdb", &o, &of) || js_int(o, of, "season", 0) != unica) continue;
+      int ep = js_int(o, of, "episode", 0);
+      if (ep > 0) { perto = n; *t = unica; *e = ep + numero - n; }
+    }
+  }
+  return 1;
+}
+
 // A paused episode as the library counts it: an anime's by the numbers of
 // Simkl's own entry. e = 0: not known. A special is one for Simkl or for TVDB.
 typedef struct { int t, e, especial; } PausaEp;
@@ -2672,7 +2699,7 @@ int simkl_continuar(CatItem *saida, int max) {
   if (!prox || !ajustes_cw_proximo())
     printf("[simkl] anime watching: skipped (%s)\n", prox ? "next-up disabled" : "allocation failed");
   if (prox && ajustes_cw_proximo()) {
-    nA = simkl_ler_assistindo(cAnime, prox + nP, SMK_PLAY_MAX);
+    nA = lerAssistindoImpl(cAnime, prox + nP, SMK_PLAY_MAX, 0, lib);
     for (k = nP; k < nP + nA; k++) {
       int j, ja = 0;
       for (j = 0; j < nP && !ja; j++) ja = mesmaSerie(prox[j].imdb, prox[k].imdb);
@@ -2694,8 +2721,8 @@ int simkl_continuar(CatItem *saida, int max) {
       // teto, e uma fatia nao pode deixar a outra de fora.
       CatItem *ptwS = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
       CatItem *ptwA = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
-      int nS = ptwS && cPtwS ? lerAssistindoImpl(cPtwS, ptwS, SMK_PLAY_MAX, 1) : 0;
-      int nA2 = ptwA && cPtwA ? lerAssistindoImpl(cPtwA, ptwA, SMK_PLAY_MAX, 1) : 0;
+      int nS = ptwS && cPtwS ? lerAssistindoImpl(cPtwS, ptwS, SMK_PLAY_MAX, 1, lib) : 0;
+      int nA2 = ptwA && cPtwA ? lerAssistindoImpl(cPtwA, ptwA, SMK_PLAY_MAX, 1, lib) : 0;
       int fatia, total = nS + nA2;
       for (fatia = 0; fatia < 2 && nP < SMK_PROX_MAX; fatia++) {
         CatItem *ptw = fatia ? ptwA : ptwS;
@@ -2725,6 +2752,11 @@ int simkl_continuar(CatItem *saida, int max) {
     for (i = 0; i < n && !ja; i++) {
       ja = mesmaSerie(saida[i].imdb, prox[k].imdb);
       if (!ja && simklCand > 0 && i < nPausados && simklPausados[i] == simklCand) ja = 1;
+    }
+    // Two seasons of an anime, each with its next episode: the one just watched.
+    if (ja && i > nPausados && prox[k].retomadoMs > saida[i - 1].retomadoMs) {
+      saida[i - 1] = prox[k];
+      continue;
     }
     if (ja) {
       printf("[simkl] watching id=%s: dropped (already in resume row)\n", prox[k].imdb);

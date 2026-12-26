@@ -977,17 +977,17 @@ static void retomadaTemporadas(void) {
 #define S1 TEMPORADA("90", "1", "\"E10\"", VELHO, TEMP("1", EP("9", "1", "9", VELHO)))
   const char *a = WATCHING, *b = WATCHING_ANIME, *c = FEITO_SERIES, *d = FEITO_ANIME, *h = HOLD, *x = DROPPED, *p = PLAYBACK;
   static CatItem v[16];
-  static const struct { const char *nome, *anime; int pausa; } casos[] = {
-    { "season 2 watched since", S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "1", NOVO))), 0 },
-    { "season 2 comes first",   TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "1", NOVO))) "," S1, 0 },
+  static const struct { const char *nome, *anime; int pausa; const char *entra; } casos[] = {
+    { "season 2 watched since", S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "1", NOVO))), 0, "tt90:2:2" },
+    { "season 2 comes first",   TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "1", NOVO))) "," S1, 0, "tt90:2:2" },
     // The season's second part counts from 1 again.
-    { "season 2, part 2",       S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "13", NOVO))), 0 },
-    { "the first's part 2",     S1 "," TEMPORADA("91", "1", "null", NOVO, TEMP("1", EP("1", "1", "13", NOVO))), 0 },
-    { "season 2 before it",     S1 "," TEMPORADA("91", "2", "\"E2\"", VELHO, TEMP("1", EP("1", "2", "1", VELHO))), 1 },
-    { "an earlier episode",     S1 "," TEMPORADA("91", "1", "\"E2\"", NOVO, TEMP("1", EP("1", "1", "3", NOVO))), 1 },
-    { "a special, by TVDB",     S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "0", "3", NOVO))), 1 },
-    { "a special, by Simkl",    S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("0", EP("1", "2", "3", NOVO))), 1 },
-    { "without TVDB's numbers", S1 "," TEMPORADA("91", "2", "\"E12\"", NOVO, TEMP("1", VIU("11"))), 1 } };
+    { "season 2, part 2",       S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "13", NOVO))), 0, "tt90:2:14" },
+    { "the first's part 2",     S1 "," TEMPORADA("91", "1", "null", NOVO, TEMP("1", EP("1", "1", "13", NOVO))), 0, 0 },
+    { "season 2 before it",     S1 "," TEMPORADA("91", "2", "\"E2\"", VELHO, TEMP("1", EP("1", "2", "1", VELHO))), 1, 0 },
+    { "an earlier episode",     S1 "," TEMPORADA("91", "1", "\"E2\"", NOVO, TEMP("1", EP("1", "1", "3", NOVO))), 1, 0 },
+    { "a special, by TVDB",     S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "0", "3", NOVO))), 1, 0 },
+    { "a special, by Simkl",    S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("0", EP("1", "2", "3", NOVO))), 1, 0 },
+    { "without TVDB's numbers", S1 "," TEMPORADA("91", "2", "\"E12\"", NOVO, TEMP("1", VIU("11"))), 1, 0 } };
   FEITO_SERIES = FEITO_ANIME = HOLD = DROPPED = WATCHING = NADA; atividadesInteiras = NULL;
   for (size_t i = 0; i < sizeof casos / sizeof *casos; i++) {
     char lib[2000];
@@ -996,7 +996,8 @@ static void retomadaTemporadas(void) {
     PLAYBACK = "[" PAUSA("81", "anime", "90", "10", "1", "10") "]";
     int n = refazerRetomada(v, 16), nela = 0;
     for (int j = 0; j < n; j++) nela += !strncmp(v[j].imdb, "tt90", 4);
-    if (temCartao(v, n, "tt90:1:10", 45) != casos[i].pausa || nela != 1) {
+    if (temCartao(v, n, "tt90:1:10", 45) != casos[i].pausa || nela != 1 ||
+        (casos[i].entra && !(temCartao(v, n, casos[i].entra, 0) && simkl_e_a_seguir(casos[i].entra)))) {
       fprintf(stderr, "seasons apart: %s\n", casos[i].nome);
       assert(0);
     }
@@ -1007,7 +1008,7 @@ static void retomadaTemporadas(void) {
   }
   WATCHING = a; WATCHING_ANIME = b; FEITO_SERIES = c; FEITO_ANIME = d; HOLD = h; DROPPED = x; PLAYBACK = p;
   simkl_esquecer(); free(bibTexto); bibTexto = NULL;
-  OK("one entry per season: a pause goes for a later season");
+  OK("one entry per season: a pause goes for a later season, and its next is TVDB's");
 }
 
 static void maisMenos(void) {
