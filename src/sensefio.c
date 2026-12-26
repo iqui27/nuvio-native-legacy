@@ -89,7 +89,7 @@ static void peca(int i, const Peca *p, float x, float k, float a) {
   const float w = (i < 2 ? 112.0f : 108.0f) * k, h = (i < 2 ? 168.0f : 108.0f) * k; const GfxRect r = { x - w * 0.5f, FY - h * 0.5f, w, h }; const float raio = i < 2 ? 14.0f : w * 0.5f;
   GLuint t = p->arte[0] ? tex_obter_larg(p->arte, 224) : 0; const float asp = t ? tex_aspecto(p->arte) : 0;
   if (t && asp > 0) gfx_arte_cover(r, t, asp, raio, 0, a);
-  else { gfx_cor(r, raio / r.h, 0.106f, 0.118f, 0.169f, a); if (p->icone) { const float z = 48.0f * k; gfx_icone((GfxRect){ x - z * 0.5f, FY - z * 0.5f, z, z }, p->icone, 0.86f, 0.92f, 1.0f, a); } }
+  else { gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_SENSE_SEM_FOTO), a); if (p->icone) { const float z = 48.0f * k; gfx_icone((GfxRect){ x - z * 0.5f, FY - z * 0.5f, z, z }, p->icone, 0.86f, 0.92f, 1.0f, a); } }
   if (i > 1) return;
   { TxtLinha l = txt_linha_corta_bruta(TXT_G20B, p->nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 230), s = txt_linha_corta_bruta(TXT_G18M, p->sub, 215, 214, 211, 255, 230);
     txt_desenhar_alpha(l, x - (float)l.w * 0.5f, FY + 98.0f, a); txt_desenhar_alpha(s, x - (float)s.w * 0.5f, FY + 126.0f, a * 0.86f); }
@@ -104,8 +104,8 @@ void sensefio_desenhar(GfxRect alvo, float queda) {
   // A cena de cima da lugar: um veu do topo ate a fileira.
   // Quase tudo e uma cor lisa (barata); so a barra de baixo e rampa. Na TCL o veu inteiro em
   // rampa, com a sombra dos cartazes, custava 20 quadros por segundo.
-  { const float y0 = by - 40.0f, pos[2] = { 0, 1 }; const unsigned c[2] = { 0x07080BE6u, 0x07080B00u }; const float og = gfx_opacidade_grupo;
-    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, y0 }, 0, 7 / 255.0f, 8 / 255.0f, 11 / 255.0f, 0xE6 / 255.0f * S.op);
+  { const float y0 = by - 40.0f, pos[2] = { 0, 1 }; const unsigned c[2] = { 0x07080BE6u, NV_C_SENSE_NOITE_00 }; const float og = gfx_opacidade_grupo;
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, y0 }, 0, GFX_TOK_RGB(NV_C_SENSE_NOITE), 0xE6 / 255.0f * S.op);
     gfx_opacidade_grupo = og * S.op; gfx_degrade((GfxRect){ 0, y0, NV_TELA_W, queda }, 0, 0, 2, pos, c); gfx_opacidade_grupo = og; }
   const int n = caminho(o, S.cx, S.d, S.tem1, bx, by); const float p = suave(S.t / T_LINHA), q = suave(S.luz / T_LUZ); const int indo = p < 1.0f;
   gfx_sense_fio(o, n, 1.6f, 4.2f, p, indo ? p : q, indo ? 0.95f : q < 1.0f ? 0.95f * sinf(3.14159f * lim(q * 1.05f)) : 0.0f, S.op);

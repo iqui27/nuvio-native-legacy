@@ -66,9 +66,9 @@ static void duLado(int i, float x, float o, float a) {
   if (D.eixo < 3 && k->r[D.eixo] >= 0) tx(TXT_VOD_46B, i18n(EX_R[D.eixo][(int)k->r[D.eixo]]), x, y + 26 + (1 - suave(D.tResp[i] / 0.32f)) * 12, EM_ESQ, 620, 0xC6D2FFFFu, al * suave(D.tResp[i] / 0.32f));
   titulo(k->t.logo, k->t.nome, x, y + 168, 330, 92, al);
   if (k->t.sinopse[0]) txt_bloco_corta_bruto(TXT_G21S, k->t.sinopse, 243, 242, 239, x, y + 190, 600, 30, al, 2);
-  y += 276; if (k->t.min) { duracao(du1, sizeof du1, k->t.min); hora(h, sizeof h, (long long)time(NULL) + k->t.min * 60); snprintf(b, sizeof b, "%s · ", du1); { const size_t L = strlen(b); snprintf(b + L, sizeof b - L, i18n("termina às %s"), h); } gfx_icone((GfxRect){ x, y - 12, 24, 24 }, "aj_clock", .81f, .86f, 1, det); tx(TXT_G21S, b, x + 38, y, EM_ESQ, 560, NV_C_GLASS_FG_88, det); y += 40; }
-  if (k->gosto[0]) { gfx_icone((GfxRect){ x, y - 12, 24, 24 }, "aj_heart", .81f, .86f, 1, det); tx(TXT_G21S, k->gosto, x + 38, y, EM_ESQ, 560, NV_C_GLASS_FG_88, det); y += 40; }
-  if (k->salvo && y < 900) { gfx_icone((GfxRect){ x, y - 12, 24, 24 }, "aj_bookmark", .81f, .86f, 1, det); tx(TXT_G21S, i18n("Na sua lista"), x + 38, y, EM_ESQ, 560, NV_C_GLASS_FG_88, det); }
+  y += 276; if (k->t.min) { duracao(du1, sizeof du1, k->t.min); hora(h, sizeof h, (long long)time(NULL) + k->t.min * 60); snprintf(b, sizeof b, "%s · ", du1); { const size_t L = strlen(b); snprintf(b + L, sizeof b - L, i18n("termina às %s"), h); } gfx_icone((GfxRect){ x, y - 12, 24, 24 }, "aj_clock", GFX_TOK_RGB(NV_C_SENSE_GELO), det); tx(TXT_G21S, b, x + 38, y, EM_ESQ, 560, NV_C_GLASS_FG_88, det); y += 40; }
+  if (k->gosto[0]) { gfx_icone((GfxRect){ x, y - 12, 24, 24 }, "aj_heart", GFX_TOK_RGB(NV_C_SENSE_GELO), det); tx(TXT_G21S, k->gosto, x + 38, y, EM_ESQ, 560, NV_C_GLASS_FG_88, det); y += 40; }
+  if (k->salvo && y < 900) { gfx_icone((GfxRect){ x, y - 12, 24, 24 }, "aj_bookmark", GFX_TOK_RGB(NV_C_SENSE_GELO), det); tx(TXT_G21S, i18n("Na sua lista"), x + 38, y, EM_ESQ, 560, NV_C_GLASS_FG_88, det); }
 }
 static void duDesenhar(float a) {
   const int fim = D.fim >= 0; GLuint ta, tb; float pa, pb; const float dt = P.dt; char b[260];
@@ -92,10 +92,10 @@ static void duDesenhar(float a) {
   if (ui > 0.004f) {
     const float q = suave(D.tPerg / 0.26f), c = lim(lz * 1.4f - 0.3f) * 92.0f;
     tx(TXT_VOD_46B, i18n(EX_P[D.eixo]), 120, 118 + (1 - q) * 14, EM_ESQ, 1400, NV_C_GLASS_FG, ui * q);
-    for (int i = 0; i < 4; i++) { const GfxRect r = { 120 + (float)i * 62, 172, 52, 7 }; cor(r, 4, 0xFFFFFF40u, ui); luz(r, 4, 1, ui * (i < D.n ? 1.0f : i == D.n ? q : 0)); }
-    if (c > 4) { cor((GfxRect){ x - c * .5f, 540 - c * .5f, c, c }, c, 0x0B0D16FFu, ui); gfx_anel((GfxRect){ x - c * .5f, 540 - c * .5f, c, c }, .5f, 2, .81f, .86f, 1, .8f * ui); marca(x - 25, 515, 50, gi, ui); }
+    for (int i = 0; i < 4; i++) { const GfxRect r = { 120 + (float)i * 62, 172, 52, 7 }; cor(r, 4, NV_C_SENSE_BRANCO_25, ui); luz(r, 4, 1, ui * (i < D.n ? 1.0f : i == D.n ? q : 0)); }
+    if (c > 4) { cor((GfxRect){ x - c * .5f, 540 - c * .5f, c, c }, c, NV_C_SENSE_SELO, ui); gfx_anel((GfxRect){ x - c * .5f, 540 - c * .5f, c, c }, .5f, 2, GFX_TOK_RGB(NV_C_SENSE_GELO), .8f * ui); marca(x - 25, 515, 50, gi, ui); }
     // O que ja se sabe.
-    { const GfxRect r = { 120, 932, 1680, 76 }; float px = 176; cor(r, 38, 0x0D0F16D9u, ui); gfx_anel(r, .5f, 1, .81f, .86f, 1, .2f * ui); marca(144, 955, 30, 0, ui); px += tx(TXT_G21S, i18n("Hoje você quer"), px, 970, EM_ESQ, 500, NV_C_GLASS_FG_66, ui) + 16;
+    { const GfxRect r = { 120, 932, 1680, 76 }; float px = 176; cor(r, 38, NV_C_SENSE_FAIXA, ui); gfx_anel(r, .5f, 1, GFX_TOK_RGB(NV_C_SENSE_GELO), .2f * ui); marca(144, 955, 30, 0, ui); px += tx(TXT_G21S, i18n("Hoje você quer"), px, 970, EM_ESQ, 500, NV_C_GLASS_FG_66, ui) + 16;
       for (int i = 0; i < D.nSab; i++) { TxtLinha l = txt_linha_corta_bruta(TXT_G20B, D.sab[i], 17, 19, 27, 255, 360); const float w = (float)l.w + 40, v = i == D.nSab - 1 && !red() ? suave(D.tSab / 0.62f) : 1, ox = D.ganhou ? D.x.x + 96 : 120, bx = anim_mistura(ox, px, v), by = anim_mistura(546, 947, v);
         luz((GfxRect){ bx, by, w, 46 }, 23, 0, ui * lim(v * 4 + .2f)); txt_desenhar_alpha(l, bx + 20, by + (46 - (float)l.h) * .5f, ui); px += w + 12; } }
   }

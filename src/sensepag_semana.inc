@@ -54,13 +54,13 @@ static void seDesenhar(float a) {
   { const char *v[3]; char t0[24], t1[8], t2[40], s0[60]; const int m = (E7.total - E7.antes); const Noite *mb = E7.melhor >= 0 ? &E7.d[E7.melhor] : NULL; duracao(t0, sizeof t0, E7.total); snprintf(t1, sizeof t1, "%02d:%02d", E7.pico / 60 % 24, E7.pico % 60); snprintf(t2, sizeof t2, "%s", i18n(DS[(tm.tm_wday + 1 + (mb ? E7.melhor : 0)) % 7]));
     (void)m; duracao(b, sizeof b, E7.antes); if (E7.antes > 0) snprintf(s0, sizeof s0, i18n("%s na semana anterior"), b); else snprintf(s0, sizeof s0, "%s", i18n("Esta semana")); v[0] = t0; v[1] = t1; v[2] = t2; const char *q[3] = { s0, i18n("quando você começa"), i18n("a noite mais longa") };
     for (int i = 0; i < 3; i++) { const float dx = 1800 - (float)(2 - i) * 270; tx(TXT_CB_32B, v[i], dx, 172, EM_DIR, 250, NV_C_GLASS_FG, a); tx(TXT_G18M, q[i], dx, 206, EM_DIR, 262, NV_C_GLASS_FG_66, a); } }
-  for (int i = 0; i < 3; i++) { const int q = E7.base + i * 120; const float y = seY(q); snprintf(b, sizeof b, "%02d:00", q / 60 % 24); tx(TXT_G16B, b, 120, y, EM_ESQ, 60, NV_C_GLASS_FG_66, a); cor((GfxRect){ 180, y, 1620, 1 }, 0, 0xFFFFFF24u, a); }
+  for (int i = 0; i < 3; i++) { const int q = E7.base + i * 120; const float y = seY(q); snprintf(b, sizeof b, "%02d:00", q / 60 % 24); tx(TXT_G16B, b, 120, y, EM_ESQ, 60, NV_C_GLASS_FG_66, a); cor((GfxRect){ 180, y, 1620, 1 }, 0, NV_C_SENSE_BRANCO_14, a); }
   for (int i = 0; i < 7; i++) vaz += !E7.d[i].tem;
   const float r = (1680.0f - 72.0f - 620.0f - 56.0f * (float)vaz) / (float)(6 - vaz > 0 ? 6 - vaz : 1);
   for (int i = 0; i < 7; i++) {
     const Noite *d = &E7.d[i]; const int f = i == E7.f, on = P.t > (float)i * 0.055f || red(); const float w = ate(&E7.w[i], !d->tem ? 56.0f : f ? 620.0f : r, W0), y = 404 + ate(&E7.y[i], on ? 0.0f : 90.0f, 9), o = a * ate(&E7.o[i], on ? 1.0f : 0.0f, 9), ab = ate(&E7.ab[i], f ? 1.0f : 0.0f, 13), ap = ate(&E7.ap[i], f ? 0.0f : 0.42f, 13); const GfxRect q = { x, y, w, 500 }; GLuint t; float p; px[i] = x + w * .5f;
     if (o > 0.004f) {
-      if (d->tem && arte(d->t.fundo, 890, &t, &p)) { const float pos[3] = { 0, .34f, .92f }; const unsigned c[3] = { 0x07080B30u, 0x07080B0Au, 0x07080BEBu }; gfx_arte_cover_veu(q, t, p, 26, o, 0, 500, 3, pos, c); if (ap > .01f) cor(q, 26, 0x07080BFFu, o * ap); } else cor(q, 26, 0x15171DFFu, o);
+      if (d->tem && arte(d->t.fundo, 890, &t, &p)) { const float pos[3] = { 0, .34f, .92f }; const unsigned c[3] = { NV_C_SENSE_NOITE_19, NV_C_SENSE_NOITE_04, NV_C_SENSE_NOITE_92 }; gfx_arte_cover_veu(q, t, p, 26, o, 0, 500, 3, pos, c); if (ap > .01f) cor(q, 26, NV_C_SENSE_NOITE, o * ap); } else cor(q, 26, NV_C_SENSE_BLOCO, o);
       if (!d->tem) gfx_icone((GfxRect){ x + w * .5f - 14, y + 236, 28, 28 }, "aj_moon", .8f, .8f, .8f, .6f * o);
       else { duracao(b, sizeof b, d->min); if (ab < .34f) tx(TXT_G18M, b, x + w * .5f, y + 464, EM_MEIO, w, NV_C_GLASS_FG_88, o * (1 - ab * 3));
         if (ab > .6f) { const float k = o * (ab - .6f) / .4f, s = (1 - ab) * 18; titulo(d->t.logo, d->t.nome, x + 34, y + 356 + s, 260, 64, k); tx(TXT_G23B, d->frase, x + 34, y + 384 + s, EM_ESQ, 550, NV_C_GLASS_FG, k); botao(d->ic, i18n(d->bt), x + 34, y + 412 + s, 58, 1, k, 0, i, seFoco, seAtiva); } }
@@ -71,7 +71,7 @@ static void seDesenhar(float a) {
   }
   // O ritmo: um fio so, ligando os comecos. Anda junto com as colunas.
   { static float o[GFX_FIO_MAX * 2]; int n = 0, ant = -1, nT = 7 - vaz, k = 0; const float p = red() ? 1 : suave((P.t - .35f) / 1.0f); const int q = nT > 1 ? (GFX_FIO_MAX - 2) / (nT - 1) : 1;
-    for (int i = 0; i < 7; i++) { const Noite *d = &E7.d[i]; if (!d->tem) continue; const int f = i == E7.f; const float y = seY(d->ini), z = lim((p * (float)(nT - 1) - (float)k + .35f) / .35f), h = fmaxf((seY(d->ini + d->min) - y) * z, 2), w = f ? 16 : 11; k++; if (z <= 0) continue; if (f) luz((GfxRect){ px[i] - w * .5f, y, w, h }, w * .5f, 0, a); else cor((GfxRect){ px[i] - w * .5f, y, w, h }, w * .5f, 0xAEBBF08Cu, a); }
+    for (int i = 0; i < 7; i++) { const Noite *d = &E7.d[i]; if (!d->tem) continue; const int f = i == E7.f; const float y = seY(d->ini), z = lim((p * (float)(nT - 1) - (float)k + .35f) / .35f), h = fmaxf((seY(d->ini + d->min) - y) * z, 2), w = f ? 16 : 11; k++; if (z <= 0) continue; if (f) luz((GfxRect){ px[i] - w * .5f, y, w, h }, w * .5f, 0, a); else cor((GfxRect){ px[i] - w * .5f, y, w, h }, w * .5f, NV_C_SENSE_DURACAO, a); }
     for (int i = 0; i < 7; i++) if (E7.d[i].tem) { if (ant >= 0) { const float m = (px[ant] + px[i]) * .5f; cub(o, &n, px[ant], seY(E7.d[ant].ini), m, seY(E7.d[ant].ini), m, seY(E7.d[i].ini), px[i], seY(E7.d[i].ini), q > 28 ? 28 : q); } ant = i; }
     if (n > 1) gfx_sense_fio(o, n, 2.6f, 2.8f, p, p, p < 1 ? .9f : 0, a);
     k = 0; for (int i = 0; i < 7; i++) if (E7.d[i].tem) { const float z = i == E7.f ? 7 : 4.5f, y = seY(E7.d[i].ini); if (p * (float)(nT - 1) >= (float)k - .02f) cor((GfxRect){ px[i] - z, y - z, z * 2, z * 2 }, z, 0xFFFFFFFFu, a); k++; } }

@@ -52,7 +52,7 @@ static float tx(TxtEstilo e, const char *s, float x, float cy, int em, float lar
   return (float)l.w;
 }
 static int arte(const char *u, float larg, GLuint *t, float *asp) { *t = u && u[0] ? tex_obter_larg(u, larg) : 0; *asp = *t ? tex_aspecto(u) : 0; return *t && *asp > 0; }
-static void capa(const char *u, GfxRect r, float raio, float a) { GLuint t; float p; if (a <= 0.004f) return; if (arte(u, r.w < 160 ? 160 : r.w, &t, &p)) gfx_arte_cover(r, t, p, raio, 0, a); else cor(r, raio, 0xFFFFFF14u, a); }
+static void capa(const char *u, GfxRect r, float raio, float a) { GLuint t; float p; if (a <= 0.004f) return; if (arte(u, r.w < 160 ? 160 : r.w, &t, &p)) gfx_arte_cover(r, t, p, raio, 0, a); else cor(r, raio, NV_C_SENSE_BRANCO_08, a); }
 static int logoEm(const char *u, float x, float base, float lw, float lh, float a) {
   GLuint t = u && u[0] ? tex_obter_logo_larg(u, lw) : 0; const float p = t ? tex_aspecto(u) : 0; float w = lw, h;
   if (p <= 0) return 0;
@@ -64,13 +64,13 @@ static void titulo(const char *logo, const char *nome, float x, float base, floa
 static void marca(float x, float y, float k, float giro, float a) { gfx_sense_marca((GfxRect){ x, y, k, k }, giro, 0, 0, a); }
 static void cabecalho(const char *t, const char *sub, float a) { marca(120, 100, 40, 1.0f - suave(P.t / 0.62f), a); tx(TXT_VOD_46B, t, 176, 120, EM_ESQ, 1300, NV_C_GLASS_FG, a); tx(TXT_V3_SUB, sub, 120, 176, EM_ESQ, 1500, NV_C_GLASS_FG_88, a); }
 static void fundo(const char *u, float a) {   // a sala: escura, com a cor da arte em foco
-  cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0x08090CFFu, a); (void)u;
+  cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, NV_C_SENSE_PAGINA, a); (void)u;
 }
 static void hora(char *b, size_t n, long long epoch) { time_t t = (time_t)epoch; struct tm tm; localtime_r(&t, &tm); snprintf(b, n, "%02d:%02d", tm.tm_hour, tm.tm_min); }
 static void duracao(char *b, size_t n, int min) { if (min < 60) snprintf(b, n, i18n("%d min"), min); else snprintf(b, n, "%d h %02d", min / 60, min % 60); }
 static float botao(const char *ic, const char *s, float x, float y, float h, float foco, float a, int l, int c, void (*fo)(int, int), void (*at)(int, int)) {
   const TxtEstilo e = h > 60 ? TXT_G23B : TXT_G21B; TxtLinha t = txt_linha_corta_bruta(e, s, 255, 255, 255, 255, 500); const float ki = ic ? 24.0f + 12.0f : 0, w = (float)t.w + ki + 60.0f, k = 1.0f + 0.03f * foco, q = anim_mistura(0.95f, 0.05f, modal21_tinta(foco)); GfxRect r = { x - w * (k - 1) * .5f, y - h * (k - 1) * .5f, w * k, h * k };
-  cor(r, h, 0xFFFFFF1Cu, a * (1 - foco)); cor(r, h, NV_C_GLASS_FG, a * foco);
+  cor(r, h, NV_C_SENSE_BRANCO_11, a * (1 - foco)); cor(r, h, NV_C_GLASS_FG, a * foco);
   if (ic) gfx_icone((GfxRect){ x + 30, y + (h - 24) * .5f, 24, 24 }, ic, q, q, q, a);
   txt_desenhar_tom(t, x + 30 + ki, y + (h - (float)t.h) * .5f, q, q, q, a);
   if (fo) ponteiro_alvo(x, y, w, h, fo, at, l, c);
