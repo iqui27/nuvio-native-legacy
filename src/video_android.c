@@ -1999,9 +1999,9 @@ int  video_velocidade_bloqueada(void) { return 0; }
 // delay API; the video renderer reads this value and shifts only its frame
 // release comparison. Playback position/progress and audio samples/bitstream
 // are not rewritten. Positive values present video earlier, which sounds like
-// delaying audio; zero is the exact original comparison. The experiment is
-// compiled inert by default and is available only after a normal PCM
-// AudioTrack is confirmed. Unknown output, bitstream, offload and tunneling
+// delaying audio; zero is the exact original comparison. The Android build
+// turns it on by default (nuvio.audioDelayExperiment=0 compiles it inert) and
+// it is available only after a normal PCM AudioTrack is confirmed. Unknown output, bitstream, offload and tunneling
 // clear the value because those paths are outside the validated path.
 #ifndef NV_ANDROID_AUDIO_DELAY_EXPERIMENT
 #define NV_ANDROID_AUDIO_DELAY_EXPERIMENT 0
