@@ -214,6 +214,13 @@ void arte_reserva_still(const char *imdb, int temp, int ep, const char *foto, in
   if (nova) arfEsquecerNegativa(mem);
 }
 
+void arte_reserva_stills_esquecer(void) {
+  pthread_mutex_lock(&dicaTrava);
+  memset(dicas, 0, sizeof dicas);
+  dicaProx = 0;
+  pthread_mutex_unlock(&dicaTrava);
+}
+
 static int dicaLer(const char *id, int temp, int ep, Dica *d) {
   const Dica *v;
   pthread_mutex_lock(&dicaTrava);

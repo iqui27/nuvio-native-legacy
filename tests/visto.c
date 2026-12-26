@@ -173,7 +173,8 @@ int farolsinal_importacao_marcar(int p, uint64_t sessao, FarolNotaOrigem origem,
 void farol_gosto_atualizado_fundo(void) {}
 // Optional in simkl.c, but macOS does not link a weak symbol nobody defines.
 #include "../src/simklprox.h"
-int simklprox_salvo(const char *imdb, long long simkl, int numero, SimklProx *r) {
+int simklprox_salvo(const char *imdb, long long simkl, int numero, unsigned visto, SimklProx *r) {
+  (void)visto;
   (void)imdb; (void)simkl; (void)numero; memset(r, 0, sizeof *r); return 0;
 }
 int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) { (void)p; memset(r, 0, sizeof *r); return 0; }

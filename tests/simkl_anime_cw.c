@@ -72,14 +72,16 @@ static int soVencido;                  // the other show's holds: only One Piece
 void desc_refazer_continuar(void) { pthread_mutex_lock(&pm); refeitas++; pthread_mutex_unlock(&pm); }
 #define SOB(...) { pthread_mutex_lock(&pm); __VA_ARGS__ pthread_mutex_unlock(&pm); }
 static int lerSob(int *v) { pthread_mutex_lock(&pm); int x = *v; pthread_mutex_unlock(&pm); return x; }
-static struct { char imdb[24], titulo[122], data[40]; long long simkl; int numero, n, ultimo; SimklepsPar tvdb; } pergunta[16];
+static struct { char imdb[24], titulo[122], data[40]; long long simkl; int numero, n, ultimo; unsigned visto; SimklepsPar tvdb; } pergunta[16];
+static unsigned vistoSalvo;   // of tt950, when its saved answer was asked for
 static const char *listaData = "";
 static int fotos; static char fotoDe[400];
 void arte_reserva_still(const char *imdb, int t, int e, const char *foto, int absoluto, const char *data) {
   fotos++;
   snprintf(fotoDe, sizeof fotoDe, "%s %d %d %s %d %s", imdb, t, e, foto, absoluto, data);
 }
-int simklprox_salvo(const char *imdb, long long simkl, int numero, SimklProx *r) {
+int simklprox_salvo(const char *imdb, long long simkl, int numero, unsigned visto, SimklProx *r) {
+  SOB(if (!strcmp(imdb, "tt950")) vistoSalvo = visto;)
   memset(r, 0, sizeof *r);
   if (!lerSob(&temSalvo)) {
     if (lerSob(&soVencido) && strcmp(imdb, "tt0388629")) return 1;
@@ -102,6 +104,7 @@ int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
   snprintf(pergunta[perguntas].data, 40, "%s", p->data);
   pergunta[perguntas].simkl = p->simkl;
   pergunta[perguntas].numero = p->numero;
+  pergunta[perguntas].visto = p->visto;
   pergunta[perguntas].n = p->n;
   pergunta[perguntas].ultimo = p->ultimo;
   pergunta[perguntas].tvdb = p->ultimo >= 0 ? p->eps[p->ultimo].tvdb : (SimklepsPar){0, 0};
@@ -328,6 +331,54 @@ int main(void) {
     // A full row keeps it.
     n = simkl_continuar(v, 2);
     assert(n == 2 && (!strncmp(v[0].imdb, "tt4508902", 9) || !strncmp(v[1].imdb, "tt4508902", 9)));
+    FEITO_ANIME = feito; WATCHING_ANIME = vendo;
+    simkl_esquecer(); free(bibTexto); bibTexto = NULL; }
+
+  // The same for a show with only a TMDB id, and with ids on the entry itself.
+  // A film with that TMDB number is another title, and so is another entry.
+  { const char *feito = FEITO_ANIME, *vendo = WATCHING_ANIME;
+    FEITO_ANIME = "{\"anime\":["
+      "{\"last_watched_at\":\"2026-11-19T21:02:49Z\",\"show\":{\"title\":\"T one\",\"ids\":{\"simkl\":71,\"tmdb\":900}}},"
+      "{\"last_watched_at\":\"2026-11-18T21:02:49Z\",\"title\":\"R one\",\"ids\":{\"simkl\":73,\"imdb\":\"tt900\"}},"
+      "{\"last_watched_at\":\"2026-12-01T21:02:49Z\",\"anime_type\":\"movie\",\"show\":{\"title\":\"Film\",\"ids\":{\"simkl\":75,\"tmdb\":901}}},"
+      "{\"last_watched_at\":\"2026-11-17T21:02:49Z\",\"show\":{\"title\":\"M one\",\"ids\":{\"simkl\":78,\"tmdb\":902}}}]}";
+    WATCHING_ANIME = "{\"anime\":["
+      "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"Not the film\",\"ids\":{\"simkl\":76,\"tmdb\":901}}},"
+      "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"M two\",\"ids\":{\"simkl\":79,\"imdb\":\"tt902\",\"tmdb\":902}}},"
+      "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"Only Simkl\",\"ids\":{\"simkl\":77}}},"
+      "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"T two\",\"ids\":{\"simkl\":72,\"tmdb\":900}}},"
+      "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"title\":\"R two\",\"ids\":{\"simkl\":74,\"imdb\":\"tt900\"}}]}";
+    simkl_esquecer(); free(bibTexto); bibTexto = NULL;
+    n = simkl_continuar(v, 16);
+    int achados = 0;
+    for (int i = 0; i < n; i++) {
+      if (!strcmp(v[i].imdb, "tmdb:900")) { achados++; assert(v[i].retomadoMs == js_ms_iso("2026-11-19T21:02:49Z")); }
+      if (!strcmp(v[i].imdb, "tt900")) { achados++; assert(v[i].retomadoMs == js_ms_iso("2026-11-18T21:02:49Z")); }
+      if (!strcmp(v[i].imdb, "tt902")) { achados++; assert(v[i].retomadoMs == js_ms_iso("2026-11-17T21:02:49Z")); }
+      if (!strcmp(v[i].imdb, "tmdb:901") || !strcmp(v[i].imdb, "simkl:77")) { achados++; assert(!v[i].retomadoMs); }
+    }
+    assert(achados == 5);
+    FEITO_ANIME = feito; WATCHING_ANIME = vendo;
+    simkl_esquecer(); free(bibTexto); bibTexto = NULL; }
+
+  // WHAT WAS WATCHED goes with the question: a saved answer is for that alone.
+  { const char *feito = FEITO_ANIME, *vendo = WATCHING_ANIME;
+    unsigned antes, uma;
+    WATCHING_ANIME = "{\"anime\":[{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"watched_episodes_count\":0," SHOW("Two", "tt950", "82") "}]}";
+#define UMA(n) "{\"anime\":[{\"last_watched_at\":\"2026-01-01T10:00:00Z\",\"last_watched\":\"E" n "\",\"watched_episodes_count\":" n "," SHOW("One", "tt950", "81") "}]}"
+    static const char *const c[] = { "{\"anime\":[]}", UMA("11"), UMA("12"), UMA("12") };
+    antes = uma = 0;
+    for (int i = 0; i < 4; i++) {
+      FEITO_ANIME = c[i];
+      simkl_esquecer(); free(bibTexto); bibTexto = NULL;
+      perguntas = 0;
+      simkl_continuar(v, 16);
+      int q = 0;
+      while (q < perguntas && strcmp(pergunta[q].imdb, "tt950")) q++;
+      assert(q < perguntas && pergunta[q].visto == vistoSalvo);
+      assert(i == 0 ? !vistoSalvo : i == 3 ? vistoSalvo == uma : vistoSalvo && vistoSalvo != antes);
+      antes = uma = vistoSalvo;
+    }
     FEITO_ANIME = feito; WATCHING_ANIME = vendo;
     simkl_esquecer(); free(bibTexto); bibTexto = NULL; }
 

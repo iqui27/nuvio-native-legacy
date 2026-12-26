@@ -6,7 +6,7 @@
 extern __attribute__((weak)) void simklvisto_refazer(void);
 extern __attribute__((weak)) void simklvisto_esquecer(void);
 #include "simklprox.h"   // weak too: without it a next anime episode has no number
-extern __attribute__((weak)) int simklprox_salvo(const char *imdb, long long simkl, int numero, SimklProx *r);
+extern __attribute__((weak)) int simklprox_salvo(const char *imdb, long long simkl, int numero, unsigned visto, SimklProx *r);
 extern __attribute__((weak)) int simklprox_resolver(const SimklProxPedido *p, SimklProx *r);
 #include "artereserva.h"
 extern __attribute__((weak)) void arte_reserva_still(const char *imdb, int temp, int ep, const char *foto, int absoluto, const char *data);
@@ -2627,6 +2627,7 @@ typedef struct {
   char imdb[24], titulo[122], data[40];   // Simkl's title and date of the next episode
   long long simkl;
   int numero, feito;
+  unsigned visto;
   SimklProx r;
 } AnimeProx;
 
@@ -2705,6 +2706,28 @@ static int animeDoCard(const char *lista, AnimeProx *a) {
   return melhor >= 0;
 }
 
+// What was watched of each show, in all its entries: the answer comes from that,
+// so a saved one is for these episodes and no others (another profile's, or
+// before an earlier season was marked). One walk for all.
+static void animesVistos(AnimeProx *a, int n, const char *lib) {
+  if (n <= 0) return;
+  for (const char *p = js_array(lib, NULL, "anime"), *f; p && *p == '{'; p = js_prox(f)) {
+    const char *o, *of, *i, *ifim;
+    char id[24] = "", s[80];
+    unsigned h = 2166136261u;
+    int vistos;
+    f = js_fim(p);
+    if ((vistos = js_int(p, f, "watched_episodes_count", 0.0)) <= 0) continue;
+    if (!obraDeAssistindo(p, f, 1, "anime", &o, &of) || !objetoRaiz(o, of, "ids", &i, &ifim)) continue;
+    js_texto(i, ifim, "imdb", id, sizeof id);
+    if (!id[0]) continue;
+    int k = snprintf(s, sizeof s, "%ld %d ", itemSimkl(p, f), vistos);
+    js_texto_raiz_em(p, f, "last_watched", s + k, sizeof s - (size_t)k);
+    for (const char *c = s; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+    for (int j = 0; j < n; j++) if (!strcmp(a[j].imdb, id)) a[j].visto += h;   // a sum: in any order
+  }
+}
+
 // Does the new answer change the card that shows the old one?
 static int animeMudou(const SimklProx *a, const SimklProx *b) {
   return a->t != b->t || a->e != b->e || a->absoluto != b->absoluto || strcmp(a->data, b->data) ||
@@ -2736,11 +2759,11 @@ static void *animeFio(void *arg) {
       long long *ms = NULL;
       int ultimo, n = epsDoCorpo(q->lib, r.imdb, &eps, &ms, r.simkl, r.numero - 1, &ultimo);
       if (n >= 0) {
-        SimklProxPedido p = { r.imdb, r.simkl, r.numero, eps, n, ultimo, r.titulo, r.data };
+        SimklProxPedido p = { r.imdb, r.simkl, r.numero, r.visto, eps, n, ultimo, r.titulo, r.data };
         simklprox_resolver(&p, &r.r);
         // Only a saved answer is worth another build: it will not ask again. And
         // only one that differs from what the card shows, "no number" included.
-        nova = simklprox_salvo(r.imdb, r.simkl, r.numero, &salva) &&
+        nova = simklprox_salvo(r.imdb, r.simkl, r.numero, r.visto, &salva) &&
                (velha.e > 0 ? animeMudou(&velha, &salva) : salva.e > 0);
       }
       free(eps); free(ms);
@@ -2829,9 +2852,11 @@ static AnimeProx *animesNumerar(CatItem *saida, int n, const char *lib, const ch
     a->card = &saida[i];
     snprintf(a->imdb, sizeof a->imdb, "%s", saida[i].imdb);
     if (!animeDoCard(assistindo, a) && !animeDoCard(planejados, a)) continue;
-    if (!(a->feito = simklprox_salvo(a->imdb, a->simkl, a->numero, &a->r))) faltam++;
     nLista++;
   }
+  animesVistos(lista, nLista, lib);
+  for (int i = 0; i < nLista; i++)
+    if (!(lista[i].feito = simklprox_salvo(lista[i].imdb, lista[i].simkl, lista[i].numero, lista[i].visto, &lista[i].r))) faltam++;
   if (faltam) animesProcurar(lista, nLista, lib, pedido);
   for (int i = 0; i < nLista; i++) {
     AnimeProx *a = &lista[i];
@@ -3052,19 +3077,19 @@ static Pausas *lerPausas(const char *play, const char *lib, int *n) {
 // The last time any season of this show was watched, or 0. When a season ends
 // Simkl moves the next one to watching: nothing watched in it, so no date, and
 // its card would sort last and be the first cut from a full row.
-static long long animeVistoNaSerie(const char *lib, const char *imdb) {
-  char base[24];
+static long long animeVistoNaSerie(const char *lib, const CatItem *card) {
+  char base[24], tmdb[24];
   long long maior = 0;
-  if (!lib || !baseImdb(imdb, base, sizeof base)) return 0;
+  snprintf(base, sizeof base, "%.*s", (int)idbase_len(card->imdb), card->imdb);
+  snprintf(tmdb, sizeof tmdb, "tmdb:%ld", (long)card->tmdb);
+  if (!strncmp(base, "simkl:", 6)) base[0] = 0;   // one season's id, not the show's
   for (const char *p = js_array(lib, NULL, "anime"); p && *p == '{'; p = js_prox(js_fim(p))) {
     const char *f = js_fim(p), *oi, *of, *ii, *ifim;
-    char id[24] = "", quando[40] = "";
+    char quando[40] = "";
     long long ms;
-    if (!objetoRaiz(p, f, "show", &oi, &of) && !objetoRaiz(p, f, "anime", &oi, &of)) continue;
-    if (!objetoRaiz(oi, of, "ids", &ii, &ifim)) continue;
-    if (!js_texto_raiz_em(ii, ifim, "imdb", id, sizeof id) || strcmp(id, base)) continue;
-    if (!js_texto_raiz_em(p, f, "last_watched_at", quando, sizeof quando)) continue;
-    if ((ms = js_ms_iso(quando)) > maior) maior = ms;
+    if (!js_texto_raiz_em(p, f, "last_watched_at", quando, sizeof quando) || (ms = js_ms_iso(quando)) <= maior) continue;
+    if (!obraDeAssistindo(p, f, 1, "anime", &oi, &of) || !objetoRaiz(oi, of, "ids", &ii, &ifim)) continue;
+    if ((base[0] && entradaE(p, f, 1, ii, ifim, base)) || (card->tmdb > 0 && entradaE(p, f, 1, ii, ifim, tmdb))) maior = ms;
   }
   return maior;
 }
@@ -3151,7 +3176,7 @@ int simkl_continuar(CatItem *saida, int max) {
       }
     }
     for (k = nP; k < nP + nA; k++)
-      if (prox[k].retomadoMs <= 0) prox[k].retomadoMs = animeVistoNaSerie(lib, prox[k].imdb);
+      if (prox[k].retomadoMs <= 0) prox[k].retomadoMs = animeVistoNaSerie(lib, &prox[k]);
     nP += nA;
     // Plan to Watch semeado por historico: entra so com last_watched_at no
     // proprio titulo (retomadoMs > 0 — a prova de que a pessoa ja viu algo

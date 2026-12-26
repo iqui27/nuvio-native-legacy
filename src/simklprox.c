@@ -3,7 +3,6 @@
 #include "simkllista.h"
 #include "dados.h"
 #include "artereserva.h"
-extern __attribute__((weak)) void arte_reserva_still(const char *imdb, int temp, int ep, const char *foto, int absoluto, const char *data);
 
 #include <pthread.h>
 #include <stdio.h>
@@ -13,11 +12,19 @@ extern __attribute__((weak)) void arte_reserva_still(const char *imdb, int temp,
 
 // ---- the rule -------------------------------------------------------------
 
-// Does another row fit Simkl's title and date, when this one does not?
+// Does another row fit Simkl's title and date better than this one? Any that
+// fits, when this one does not. When it does, one of the same day with Simkl's
+// very title: two episodes aired together may be the other way round here.
 static int eOutra(const SimklProxPedido *p, const SimklepsLista *l, int linha) {
-  if (simkleps_mesmo(p->data, p->titulo, l->l[linha].data, l->l[linha].nome) != -1) return 0;
-  for (int i = 0; i < l->n; i++)
-    if (i != linha && l->l[i].t > 0 && simkleps_mesmo(p->data, p->titulo, l->l[i].data, l->l[i].nome) == 1) return 1;
+  const SimklepsLinha *a = &l->l[linha];
+  int nao = simkleps_mesmo(p->data, p->titulo, a->data, a->nome) == -1;
+  if (simkleps_titulo_igual(p->titulo, a->nome)) return 0;
+  for (int i = 0; i < l->n; i++) {
+    const SimklepsLinha *b = &l->l[i];
+    if (i == linha || b->t <= 0) continue;
+    if (nao ? simkleps_mesmo(p->data, p->titulo, b->data, b->nome) == 1
+            : simkleps_titulo_igual(p->titulo, b->nome) && simkleps_mesmo(p->data, "", b->data, "") == 1) return 1;
+  }
   return 0;
 }
 
@@ -44,6 +51,7 @@ int simklprox_escolher(const SimklProxPedido *p, SimklepsFonte fonte, const Simk
     if (p->n) prox = simkleps_proximo(lista, fim);
     else for (int i = 0; i < lista->n && prox < 0; i++) if (lista->l[i].t == 1 && lista->l[i].e == 1) prox = i;
     if (prox >= 0 && simkleps_mesmo(p->data, p->titulo, lista->l[prox].data, lista->l[prox].nome) != 1) prox = -1;
+    if (prox >= 0 && eOutra(p, lista, prox)) prox = -1;
   }
   free(linha);
   if (prox < 0) return 0;
@@ -56,10 +64,11 @@ int simklprox_escolher(const SimklProxPedido *p, SimklepsFonte fonte, const Simk
 
 // ---- the saved answers -----------------------------------------------------
 
-// One line per answer: when it runs out, signature, Simkl id, number, season,
+// The first line ends with the signature last in use. Then one line per answer:
+// when it runs out, signature, Simkl id, number, what was watched, season,
 // episode, place in the list, IMDb id, date, picture, title.
 #define ARQ "simkl-proximos.txt"
-#define CAB "nuvio-simkl-proximos 2\n"
+#define CAB "nuvio-simkl-proximos 3 "
 #define MAX 200            // ~60 KB; the first to run out go first
 #define DIA 86400L
 #define VALE_COM  (7 * DIA)   // a list can be renumbered, but rarely
@@ -79,6 +88,7 @@ typedef struct {
   unsigned assinatura;
   long long simkl;
   int numero;
+  unsigned visto;
   char imdb[24];
   SimklProx r;
 } Salvo;
@@ -86,6 +96,7 @@ typedef struct {
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static Salvo *salvos;
 static int nSalvos, carregado;
+static unsigned usada;   // signature of the last answer given: its pictures are the ones in use
 static unsigned epoca;   // goes up when they are forgotten: a lookup on its way saves nothing
 static SimklProxListas listas;
 
@@ -102,13 +113,13 @@ static void carregar(void) {
   if (!(salvos = calloc(MAX, sizeof *salvos))) return;
   carregado = 1;
   if (!(buf = dados_ler(ARQ))) return;
-  if (!strncmp(buf, CAB, strlen(CAB)))
-    for (p = buf + strlen(CAB); *p && nSalvos < MAX && (fim = strchr(p, '\n')); p = fim + 1) {
+  if (sscanf(buf, CAB "%x", &usada) == 1 && (p = strchr(buf, '\n')))
+    for (p++; *p && nSalvos < MAX && (fim = strchr(p, '\n')); p = fim + 1) {
       Salvo s = {0};
       int k = 0;
       *fim = 0;
-      if (sscanf(p, "%lld %x %lld %d %d %d %d %23s %25s %299s %n", &s.vence, &s.assinatura, &s.simkl, &s.numero,
-                 &s.r.t, &s.r.e, &s.r.absoluto, s.imdb, s.r.data, s.r.foto, &k) != 10 || !k) continue;
+      if (sscanf(p, "%lld %x %lld %d %x %d %d %d %23s %25s %299s %n", &s.vence, &s.assinatura, &s.simkl, &s.numero, &s.visto,
+                 &s.r.t, &s.r.e, &s.r.absoluto, s.imdb, s.r.data, s.r.foto, &k) != 11 || !k) continue;
       if (!strcmp(s.r.foto, "-")) s.r.foto[0] = 0;
       if (!strcmp(s.r.data, "-")) s.r.data[0] = 0;
       snprintf(s.r.titulo, sizeof s.r.titulo, "%s", p + k);
@@ -118,13 +129,13 @@ static void carregar(void) {
 }
 
 static void escrever(void) {
-  size_t cap = strlen(CAB) + (size_t)nSalvos * 590 + 1, k = 0;
+  size_t cap = strlen(CAB) + 10 + (size_t)nSalvos * 600, k = 0;
   char *buf = malloc(cap);
   if (!buf) return;
-  k += (size_t)snprintf(buf, cap, "%s", CAB);
+  k += (size_t)snprintf(buf, cap, CAB "%x\n", usada);
   for (int i = 0; i < nSalvos; i++) {
     const Salvo *s = &salvos[i];
-    k += (size_t)snprintf(buf + k, cap - k, "%lld %x %lld %d %d %d %d %s %s %s %s\n", s->vence, s->assinatura, s->simkl, s->numero,
+    k += (size_t)snprintf(buf + k, cap - k, "%lld %x %lld %d %x %d %d %d %s %s %s %s\n", s->vence, s->assinatura, s->simkl, s->numero, s->visto,
                           s->r.t, s->r.e, s->r.absoluto, s->imdb, s->r.data[0] ? s->r.data : "-",
                           s->r.foto[0] ? s->r.foto : "-", s->r.titulo);
   }
@@ -132,10 +143,19 @@ static void escrever(void) {
   free(buf);
 }
 
-static Salvo *acharSalvo(const char *imdb, long long simkl, int numero, unsigned assinatura) {
+static Salvo *acharSalvo(const char *imdb, long long simkl, int numero, unsigned visto, unsigned assinatura) {
   for (int i = 0; i < nSalvos; i++)
-    if (salvos[i].simkl == simkl && salvos[i].numero == numero && salvos[i].assinatura == assinatura && !strcmp(salvos[i].imdb, imdb)) return &salvos[i];
+    if (salvos[i].simkl == simkl && salvos[i].numero == numero && salvos[i].visto == visto && salvos[i].assinatura == assinatura && !strcmp(salvos[i].imdb, imdb)) return &salvos[i];
   return NULL;
+}
+
+// Lock held. Another add-on list or language: the pictures handed over are the
+// other list's, and the same number may be another episode there. 1 = changed.
+static int usar(unsigned assinatura) {
+  if (usada == assinatura) return 0;
+  usada = assinatura;
+  arte_reserva_stills_esquecer();
+  return 1;
 }
 
 static void guardar(const SimklProxPedido *p, unsigned assinatura, const SimklProx *r, long vale, unsigned daEpoca) {
@@ -143,13 +163,15 @@ static void guardar(const SimklProxPedido *p, unsigned assinatura, const SimklPr
   pthread_mutex_lock(&trava);
   carregar();
   if (salvos && daEpoca == epoca) {
-    s = acharSalvo(p->imdb, p->simkl, p->numero, assinatura);
+    usar(assinatura);
+    s = acharSalvo(p->imdb, p->simkl, p->numero, p->visto, assinatura);
     if (!s && nSalvos < MAX) s = &salvos[nSalvos++];
     if (!s) { s = salvos; for (int i = 1; i < nSalvos; i++) if (salvos[i].vence < s->vence) s = &salvos[i]; }
     s->vence = (long long)time(NULL) + vale;
     s->assinatura = assinatura;
     s->simkl = p->simkl;
     s->numero = p->numero;
+    s->visto = p->visto;
     snprintf(s->imdb, sizeof s->imdb, "%s", p->imdb);
     s->r = *r;
     for (char *c = s->r.titulo; *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
@@ -165,7 +187,9 @@ void simklprox_esquecer(void) {
   pthread_mutex_lock(&trava);
   epoca++;
   nSalvos = 0;
+  usada = 0;
   dados_apagar(ARQ);
+  arte_reserva_stills_esquecer();
   pthread_mutex_unlock(&trava);
 }
 
@@ -185,35 +209,35 @@ static SimklProxListas asListas(void) {
 }
 
 // 0 = none, 1 = ran out, 2 = holds.
-static int lerSalvo(const char *imdb, long long simkl, int numero, unsigned assinatura, SimklProx *r) {
+static int lerSalvo(const char *imdb, long long simkl, int numero, unsigned visto, unsigned assinatura, SimklProx *r) {
   Salvo *s;
   int estado = 0;
   pthread_mutex_lock(&trava);
   carregar();
-  if (salvos && (s = acharSalvo(imdb, simkl, numero, assinatura))) {
+  if (salvos && (s = acharSalvo(imdb, simkl, numero, visto, assinatura))) {
     long long resta = s->vence - (long long)time(NULL);
     *r = s->r;
     estado = resta > 0 && resta <= VALE_COM ? 2 : 1;   // more than that: the clock went back
+    if (estado == 2 && usar(assinatura)) escrever();
   }
   pthread_mutex_unlock(&trava);
   return estado;
 }
 
 void simklprox_fotos(void) {
-  if (!arte_reserva_still) return;
   pthread_mutex_lock(&trava);
   carregar();
   for (int i = 0; salvos && i < nSalvos; i++)
-    if (salvos[i].r.e > 0)
+    if (salvos[i].r.e > 0 && salvos[i].assinatura == usada)
       arte_reserva_still(salvos[i].imdb, salvos[i].r.t, salvos[i].r.e, salvos[i].r.foto, salvos[i].r.absoluto, salvos[i].r.data);
   pthread_mutex_unlock(&trava);
 }
 
-int simklprox_salvo(const char *imdb, long long simkl, int numero, SimklProx *r) {
+int simklprox_salvo(const char *imdb, long long simkl, int numero, unsigned visto, SimklProx *r) {
   SimklProxListas de = asListas();
   memset(r, 0, sizeof *r);
   if (!de.pagina || !idServe(imdb)) return 0;
-  return lerSalvo(imdb, simkl, numero, de.assinatura ? de.assinatura() : 0, r) == 2;
+  return lerSalvo(imdb, simkl, numero, visto, de.assinatura ? de.assinatura() : 0, r) == 2;
 }
 
 int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
@@ -236,7 +260,7 @@ int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
     return 0;
   }
   assinatura = de.assinatura ? de.assinatura() : 0;
-  temVelho = lerSalvo(p->imdb, p->simkl, p->numero, assinatura, &velho);
+  temVelho = lerSalvo(p->imdb, p->simkl, p->numero, p->visto, assinatura, &velho);
   if (temVelho == 2) { *r = velho; return r->e > 0; }   // saved under the add-ons now known
 
   daPagina = de.pagina(p->imdb, &fonte, &firme);

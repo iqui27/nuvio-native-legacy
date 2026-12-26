@@ -78,7 +78,7 @@ static int escolher(const Serie *s, int alvo, int f, int info, SimklProx *r) {
   const Ep *a = &s->eps[alvo];
   unsigned falta;
   for (int i = 0; i < alvo; i++) e[i] = s->eps[i].ep;
-  SimklProxPedido p = { s->id, a->entrada, a->numero, e, alvo, a->numero > 1 ? epDe(s, a->entrada, a->numero - 1) : -1,
+  SimklProxPedido p = { s->id, a->entrada, a->numero, 0, e, alvo, a->numero > 1 ? epDe(s, a->entrada, a->numero - 1) : -1,
                         info ? a->nome : "", info ? a->data : "" };
   return simklprox_escolher(&p, fontes[f], &l, &n, &c, r, &falta);
 }
@@ -155,7 +155,7 @@ static void regra(void) {
   SimklepsLinha l[] = { {1, 1, "2020-01-01", "One"}, {1, 2, "2020-01-08", "Two"}, {1, 3, "2020-01-15", "Three"}, {3, 1, "2022-01-01", "Later"} };
   SimklepsEp e[] = { {{1, 1}, {1, 1}}, {{1, 2}, {1, 2}}, {{1, 3}, {1, 3}} };
   SimklepsLista lista = { l, 4 }, nada = { NULL, 0 };
-  SimklProxPedido p = { "tt9", 1, 3, e, 2, 1, "", "" };
+  SimklProxPedido p = { "tt9", 1, 3, 0, e, 2, 1, "", "" };
   SimklProx r;
   unsigned falta;
 #define ESC() simklprox_escolher(&p, SIMKLEPS_CINEMETA, &lista, NULL, NULL, &r, &falta)
@@ -170,13 +170,13 @@ static void regra(void) {
   p.titulo = "One"; p.data = "2020-01-01";
   OK(ESC() == 0 && r.t == 0 && r.e == 0 && !r.titulo[0], "another row fits");
   // The last one of the season, and the next season on the list is not season 2.
-  p = (SimklProxPedido){ "tt9", 1, 4, e, 3, 2, "", "" };
+  p = (SimklProxPedido){ "tt9", 1, 4, 0, e, 3, 2, "", "" };
   OK(ESC() == 0, "a hole in the list");
   // Episode number - 1 is not among the watched ones.
-  p = (SimklProxPedido){ "tt9", 1, 3, e, 1, -1, "Three", "2020-01-15" };
+  p = (SimklProxPedido){ "tt9", 1, 3, 0, e, 1, -1, "Three", "2020-01-15" };
   OK(ESC() == 0, "last watched one unknown");
   // Nothing watched yet: only the first episode, and only when it is that one.
-  p = (SimklProxPedido){ "tt9", 1, 1, NULL, 0, -1, "One", "2020-01-01" };
+  p = (SimklProxPedido){ "tt9", 1, 1, 0, NULL, 0, -1, "One", "2020-01-01" };
   OK(ESC() == 1 && r.t == 1 && r.e == 1, "never started");
   p.titulo = "Spin-off"; p.data = "2021-05-05";
   OK(ESC() == 0, "a spin-off's first episode");
@@ -184,14 +184,39 @@ static void regra(void) {
   OK(ESC() == 0, "never started, no title");
   // A new entry whose first episode is not on the list yet (its title is only
   // "Episode 1"), after three watched ones.
-  p = (SimklProxPedido){ "tt9", 2, 1, e, 3, -1, "Episode 1", "2027-01-09" };
+  p = (SimklProxPedido){ "tt9", 2, 1, 0, e, 3, -1, "Episode 1", "2027-01-09" };
   OK(ESC() == 0, "new season not listed");
   // A second part TVDB keeps in season 1 (Spy x Family): its E2 follows S1E3,
   // it is not S1E2.
   SimklepsLinha l2[] = { {1, 1, "2020-01-01", "One"}, {1, 2, "2020-01-08", "Two"}, {1, 3, "2020-07-01", "Three"}, {1, 4, "2020-07-08", "Four"} };
   lista = (SimklepsLista){ l2, 4 };
-  p = (SimklProxPedido){ "tt9", 2, 2, e, 3, 2, "Four", "2020-07-08" };
+  p = (SimklProxPedido){ "tt9", 2, 2, 0, e, 3, 2, "Four", "2020-07-08" };
   OK(ESC() == 1 && r.t == 1 && r.e == 4, "second part of season 1");
+  // Two episodes of one day, the other way round on this list: the date alone
+  // proves nothing when the title is on the other row.
+  SimklepsLinha l3[] = { {1, 1, "2020-01-01", "One"}, {1, 2, "2020-01-08", "The Escape"}, {1, 3, "2020-01-08", "The Trial"}, {1, 4, "2020-01-15", "The Escape Again"} };
+  lista = (SimklepsLista){ l3, 4 };
+  p = (SimklProxPedido){ "tt9", 1, 2, 0, e, 1, 0, "The Trial", "2020-01-08" };
+  OK(ESC() == 0, "same day, other order: S%dE%d", r.t, r.e);
+  p.titulo = "The Escape";
+  OK(ESC() == 1 && r.e == 2, "same day, same order");
+  p.titulo = "O Julgamento";
+  OK(ESC() == 1 && r.e == 2, "same day, title in another language");
+  p.titulo = "Episode 2";
+  OK(ESC() == 1 && r.e == 2, "same day, no title yet");
+  // Two halves with one title, aired together: the count says which.
+  l3[1].nome = "The Trial (1)"; l3[2].nome = "The Trial (2)"; p.titulo = "The Trial (1)";
+  OK(ESC() == 1 && r.e == 2, "two parts in one day");
+  l3[1].nome = "The Escape"; l3[2].nome = "The Trial";
+  // The title of an episode of another day is no reason to doubt the date.
+  p.titulo = "One";
+  OK(ESC() == 1 && r.e == 2, "a title used twice");
+  // The same for the first episode of an entry.
+  l3[0] = (SimklepsLinha){1, 1, "2020-01-08", "The Beginning"};
+  p = (SimklProxPedido){ "tt9", 1, 1, 0, NULL, 0, -1, "The Trial", "2020-01-08" };
+  OK(ESC() == 0, "first episode, same day, other order");
+  p.titulo = "The Beginning";
+  OK(ESC() == 1 && r.e == 1, "first episode, same day");
   lista = nada;
   OK(ESC() == 0, "no list");
   lista = (SimklepsLista){ l, 4 };
@@ -245,14 +270,17 @@ void arte_reserva_still(const char *imdb, int t, int e, const char *foto, int ab
   if (e == 2 && t == 1) snprintf(fotoUma, sizeof fotoUma, "%s %d %d %s %d %s", imdb, t, e, foto, absoluto, data);
 }
 
+static int limpas;   // times the pictures handed over were forgotten
+void arte_reserva_stills_esquecer(void) { limpas++; }
+
 static void *concorrente(void *u) {
   static const SimklepsEp e[] = { {{1, 1}, {1, 1}} };
   char id[24];
   SimklProx r;
   for (int i = 0; i < 40; i++) {
     snprintf(id, sizeof id, "tt%d", 500 + i % 20);
-    SimklProxPedido p = { id, (long long)(size_t)u, 2, e, 1, 0, "", "" };
-    if (!simklprox_salvo(id, p.simkl, 2, &r)) simklprox_resolver(&p, &r);
+    SimklProxPedido p = { id, (long long)(size_t)u, 2, 0, e, 1, 0, "", "" };
+    if (!simklprox_salvo(id, p.simkl, 2, 0, &r)) simklprox_resolver(&p, &r);
     if (r.t != 1 || r.e != 2) { pthread_mutex_lock(&gm); falhas++; pthread_mutex_unlock(&gm); }
   }
   return NULL;
@@ -260,45 +288,45 @@ static void *concorrente(void *u) {
 
 static void salvas(void) {
   SimklepsEp a[] = { {{1, 1}, {1, 1}} }, b[] = { {{1, 1}, {1, 1}}, {{2, 1}, {2, 1}} };
-  SimklProxPedido s1 = { "tt1", 10, 2, a, 1, 0, "", "" }, s2 = { "tt1", 20, 2, b, 2, 1, "", "" };
+  SimklProxPedido s1 = { "tt1", 10, 2, 0, a, 1, 0, "", "" }, s2 = { "tt1", 20, 2, 0, b, 2, 1, "", "" };
   SimklProxListas l = { esperar, pagina, referencia, assinatura };
   SimklProx r;
   OK(!simklprox_resolver(&s1, &r) && !r.e, "no lists connected");
-  OK(!simklprox_salvo("tt1", 10, 2, &r), "no lists connected, saved");
+  OK(!simklprox_salvo("tt1", 10, 2, 0, &r), "no lists connected, saved");
   simklprox_listas(&l);
 
-  OK(!simklprox_salvo("tt1", 10, 2, &r), "nothing saved yet");
+  OK(!simklprox_salvo("tt1", 10, 2, 0, &r), "nothing saved yet");
   OK(simklprox_resolver(&s1, &r) && r.t == 1 && r.e == 2 && paginas == 1 && gravacoes == 1, "first time");
   OK(!strcmp(r.foto, "https://a.example/s1e2.jpg?x=1&y=%20") && r.absoluto == 2, "picture %s, place %d", r.foto, r.absoluto);
   // Two seasons of one show, both at episode 2: Simkl's id tells them apart.
-  OK(!simklprox_salvo("tt1", 20, 2, &r), "the other season's answer was used");
+  OK(!simklprox_salvo("tt1", 20, 2, 0, &r), "the other season's answer was used");
   OK(simklprox_resolver(&s2, &r) && r.t == 2 && r.e == 2, "second season S%dE%d", r.t, r.e);
   for (int volta = 0; volta < 2; volta++, reabrir()) {
-    OK(simklprox_salvo("tt1", 10, 2, &r) && r.t == 1 && r.e == 2 && !strcmp(r.data, "2020-01-08T15:00:00.000Z"), "saved: S%dE%d %s", r.t, r.e, r.data);
+    OK(simklprox_salvo("tt1", 10, 2, 0, &r) && r.t == 1 && r.e == 2 && !strcmp(r.data, "2020-01-08T15:00:00.000Z"), "saved: S%dE%d %s", r.t, r.e, r.data);
     OK(!strncmp(r.titulo, "A \"2\"", 5) && !strchr(r.titulo, '\n'), "title with quotes and a line break: %s", r.titulo);
     OK(!strcmp(r.foto, "https://a.example/s1e2.jpg?x=1&y=%20") && r.absoluto == 2, "saved picture %s, place %d", r.foto, r.absoluto);
-    OK(simklprox_salvo("tt1", 20, 2, &r) && r.t == 2, "saved, second season");
+    OK(simklprox_salvo("tt1", 20, 2, 0, &r) && r.t == 2, "saved, second season");
     OK(!r.foto[0] && r.absoluto == 4 && !strcmp(r.titulo, "B 2"), "an address with a space is not kept: %s, %d, %s", r.foto, r.absoluto, r.titulo);
   }
   // At launch, before anything is asked.
   reabrir();
   simklprox_fotos();
   OK(fotos == 2 && !strcmp(fotoUma, "tt1 1 2 https://a.example/s1e2.jpg?x=1&y=%20 2 2020-01-08T15:00:00.000Z"), "%d pictures at launch, %s", fotos, fotoUma);
-  OK(!simklprox_salvo("tt1", 10, 3, &r), "another episode");
+  OK(!simklprox_salvo("tt1", 10, 3, 0, &r), "another episode");
   assin = 8;
-  OK(!simklprox_salvo("tt1", 10, 2, &r), "another list is in use");
+  OK(!simklprox_salvo("tt1", 10, 2, 0, &r), "another list is in use");
   assin = 7;
 
   agora += 7 * 86400 - 5;
-  OK(simklprox_salvo("tt1", 10, 2, &r), "holds for a week");
+  OK(simklprox_salvo("tt1", 10, 2, 0, &r), "holds for a week");
   agora += 10;
-  OK(!simklprox_salvo("tt1", 10, 2, &r) && r.t == 1 && r.e == 2, "not longer: only a guess");
+  OK(!simklprox_salvo("tt1", 10, 2, 0, &r) && r.t == 1 && r.e == 2, "not longer: only a guess");
   assin = 8;
-  OK(!simklprox_salvo("tt1", 10, 2, &r) && !r.e, "no guess from another list");
+  OK(!simklprox_salvo("tt1", 10, 2, 0, &r) && !r.e, "no guess from another list");
   assin = 7;
   semLista = 1;
   OK(simklprox_resolver(&s1, &r) && r.e == 2, "no list now: the old answer");
-  OK(!simklprox_salvo("tt1", 10, 2, &r), "and it stays run out");
+  OK(!simklprox_salvo("tt1", 10, 2, 0, &r), "and it stays run out");
   semLista = 0;
   // Add-ons not known yet: not the final list. Nothing is saved.
   firmeza = 0;
@@ -309,30 +337,39 @@ static void salvas(void) {
   firmeza = 1;
   OK(simklprox_resolver(&s1, &r) && gravacoes == g + 1, "saved");
   agora += 3590;
-  OK(simklprox_salvo("tt1", 10, 2, &r), "an hour");
+  OK(simklprox_salvo("tt1", 10, 2, 0, &r), "an hour");
   agora += 20;
-  OK(!simklprox_salvo("tt1", 10, 2, &r), "not longer than an hour");
+  OK(!simklprox_salvo("tt1", 10, 2, 0, &r), "not longer than an hour");
   firmeza = 2;
   // Without a number: a day.
-  { SimklProxPedido n = { "tt3", 30, 9, a, 1, -1, "", "" };
+  { SimklProxPedido n = { "tt3", 30, 9, 0, a, 1, -1, "", "" };
     OK(!simklprox_resolver(&n, &r) && !r.e, "no number");
-    OK(simklprox_salvo("tt3", 30, 9, &r) && !r.e, "saved without a number");
+    OK(simklprox_salvo("tt3", 30, 9, 0, &r) && !r.e, "saved without a number");
     agora += 86410;
-    OK(!simklprox_salvo("tt3", 30, 9, &r), "a day"); }
+    OK(!simklprox_salvo("tt3", 30, 9, 0, &r), "a day"); }
+  // Two profiles with the same entry at episode 1. One never watched season 1:
+  // no number. The other finished it, and must not get that answer.
+  { SimklepsEp t1[] = { {{1, 1}, {1, 1}}, {{1, 2}, {1, 2}} };
+    SimklProxPedido sem = { "tt5", 50, 1, 0, NULL, 0, -1, "B 1", "2021-01-01" }, com = { "tt5", 50, 1, 77, t1, 2, -1, "B 1", "2021-01-01" };
+    OK(!simklprox_resolver(&sem, &r) && simklprox_salvo("tt5", 50, 1, 0, &r) && !r.e, "season 1 not watched");
+    OK(!simklprox_salvo("tt5", 50, 1, 77, &r), "the other profile's answer was used");
+    OK(simklprox_resolver(&com, &r) && r.t == 2 && r.e == 1, "season 1 watched: S%dE%d", r.t, r.e);
+    reabrir();
+    OK(simklprox_salvo("tt5", 50, 1, 77, &r) && r.t == 2 && simklprox_salvo("tt5", 50, 1, 0, &r) && !r.e, "each its own, saved"); }
   // The clock was wrong when it was saved.
   OK(simklprox_resolver(&s1, &r), "again");
   agora -= 400LL * 86400;
-  OK(!simklprox_salvo("tt1", 10, 2, &r), "saved in the future");
+  OK(!simklprox_salvo("tt1", 10, 2, 0, &r), "saved in the future");
   agora += 400LL * 86400;
 
   // An add-on's list with numbers that differ needs another to compare with.
   { SimklepsEp d[] = { {{1, 1}, {2, 1}} };
-    SimklProxPedido n = { "tt4", 40, 2, d, 1, 0, "", "" };
+    SimklProxPedido n = { "tt4", 40, 2, 0, d, 1, 0, "", "" };
     daFonte = SIMKLEPS_ADDON; semReferencia = 1; referencias = 0;
     simklprox_resolver(&n, &r);
     OK(referencias == 1 || referencias == 2, "%d reference lists", referencias);
     agora += 3700;
-    OK(!simklprox_salvo("tt4", 40, 2, &r), "a missing reference list: an hour");
+    OK(!simklprox_salvo("tt4", 40, 2, 0, &r), "a missing reference list: an hour");
     daFonte = SIMKLEPS_CINEMETA; semReferencia = 0; }
 
   // Ids that are not IMDb's, or would break the file.
@@ -340,21 +377,39 @@ static void salvas(void) {
     for (int i = 0; i < 4; i++) { SimklProxPedido n = s1; n.imdb = ruins[i]; g = gravacoes; OK(!simklprox_resolver(&n, &r) && gravacoes == g, "\"%s\"", ruins[i]); } }
 
   // A damaged file, a file of another version.
-  { const char *ruins[] = { "", "nuvio-simkl-proximos 2\n", "nuvio-simkl-proximos 2\nxx\n1 2\n\n9 9 9 9 9 9 9 tt1", "nuvio-simkl-proximos 9\n1 1 1 1 1 1 1 tt1 - - x\n",
-      "nuvio-simkl-proximos 1\n1800700000 7 10 2 1 2 tt1 - A 2\n" };
-    for (int i = 0; i < 5; i++) { reabrir(); free(disco); disco = strdup(ruins[i]); OK(!simklprox_salvo("tt1", 10, 2, &r), "damaged file %d", i); } }
+  { const char *ruins[] = { "", "nuvio-simkl-proximos 3 7\n", "nuvio-simkl-proximos 3", "nuvio-simkl-proximos 3 7\nxx\n1 2\n\n9 9 9 9 0 9 9 9 tt1", "nuvio-simkl-proximos 9\n1 1 1 1 1 1 1 tt1 - - x\n",
+      "nuvio-simkl-proximos 2\n1800700000 7 10 2 1 2 2 tt1 - - A 2\n" };
+    for (int i = 0; i < 6; i++) { reabrir(); free(disco); disco = strdup(ruins[i]); OK(!simklprox_salvo("tt1", 10, 2, 0, &r), "damaged file %d", i); } }
   // The add-ons change while the lists are on their way: not saved.
   reabrir(); free(disco); disco = NULL;
   { g = gravacoes; trocaNoMeio = 1;
     OK(!simklprox_resolver(&s1, &r) && !r.e && gravacoes == g, "a number after the add-ons changed");
     trocaNoMeio = 0; assin = 7; }
+  // Another list in use: its pictures only, now and at the next launch.
+  { SimklProxPedido n = s1;
+    int f0, l0 = limpas;
+    assin = 7; simklprox_resolver(&n, &r);
+    OK(limpas == l0, "same list, pictures forgotten");
+    assin = 8; n.imdb = "tt6"; simklprox_resolver(&n, &r);
+    OK(limpas == l0 + 1, "another list, pictures kept");
+    reabrir(); f0 = fotos; simklprox_fotos();
+    OK(fotos == f0 + 1 && !strncmp(fotoUma, "tt6 ", 4), "%d pictures at launch, %s", fotos - f0, fotoUma);
+    // A list of no saved answer (the add-ons still coming in) changes nothing.
+    assin = 5; g = gravacoes; l0 = limpas;
+    OK(!simklprox_salvo("tt1", 10, 2, 0, &r) && limpas == l0 && gravacoes == g, "an unknown list");
+    // Back to the first: known from its saved answer, without a lookup.
+    assin = 7;
+    OK(simklprox_salvo("tt1", 10, 2, 0, &r) && limpas == l0 + 1 && gravacoes == g + 1, "back to the first list");
+    OK(simklprox_salvo("tt1", 10, 2, 0, &r) && limpas == l0 + 1 && gravacoes == g + 1, "written once");
+    reabrir(); f0 = fotos; simklprox_fotos();
+    OK(fotos == f0 + 1 && !strncmp(fotoUma, "tt1 ", 4), "%d pictures at launch, %s", fotos - f0, fotoUma); }
   // The account signs out: nothing is left, and a lookup on its way saves nothing.
-  OK(simklprox_resolver(&s1, &r) && disco && simklprox_salvo("tt1", 10, 2, &r), "before signing out");
+  OK(simklprox_resolver(&s1, &r) && disco && simklprox_salvo("tt1", 10, 2, 0, &r), "before signing out");
   simklprox_esquecer();
-  OK(!disco && !simklprox_salvo("tt1", 10, 2, &r) && !r.e, "saved after signing out");
+  OK(!disco && !simklprox_salvo("tt1", 10, 2, 0, &r) && !r.e, "saved after signing out");
   { g = gravacoes; saiNoMeio = 1;
     simklprox_resolver(&s1, &r);
-    OK(!disco && gravacoes == g && !simklprox_salvo("tt1", 10, 2, &r), "saved while signing out");
+    OK(!disco && gravacoes == g && !simklprox_salvo("tt1", 10, 2, 0, &r), "saved while signing out");
     saiNoMeio = 0; }
   // Another profile opens during the wait: nothing is read or saved.
   { int lidas = paginas; g = gravacoes; outroPerfil = 1;
@@ -363,16 +418,16 @@ static void salvas(void) {
   // At launch the add-ons come during the wait: saved under theirs, and the
   // next launch does not read the list again.
   { assin = 5; aoEsperar = 7; g = gravacoes;
-    OK(simklprox_resolver(&s1, &r) && r.e == 2 && gravacoes == g + 1 && simklprox_salvo("tt1", 10, 2, &r), "launch");
+    OK(simklprox_resolver(&s1, &r) && r.e == 2 && gravacoes == g + 1 && simklprox_salvo("tt1", 10, 2, 0, &r), "launch");
     reabrir(); assin = 5; int lidas = paginas;
-    OK(!simklprox_salvo("tt1", 10, 2, &r) && simklprox_resolver(&s1, &r) && r.e == 2 && paginas == lidas, "the list was read again");
+    OK(!simklprox_salvo("tt1", 10, 2, 0, &r) && simklprox_resolver(&s1, &r) && r.e == 2 && paginas == lidas, "the list was read again");
     aoEsperar = 0; reabrir(); free(disco); disco = NULL; }
   // An episode still to air: its list is read again the next day.
   { long long antes = agora;
     agora = 1577800000;   // 2019-12-31
     OK(simklprox_resolver(&s1, &r) && r.e == 2, "to air");
-    agora += 86400 - 5; OK(simklprox_salvo("tt1", 10, 2, &r), "a day");
-    agora += 10; OK(!simklprox_salvo("tt1", 10, 2, &r), "not longer than a day");
+    agora += 86400 - 5; OK(simklprox_salvo("tt1", 10, 2, 0, &r), "a day");
+    agora += 10; OK(!simklprox_salvo("tt1", 10, 2, 0, &r), "not longer than a day");
     agora = antes; }
   // More shows than fit.
   reabrir(); free(disco); disco = NULL;
@@ -384,7 +439,7 @@ static void salvas(void) {
     simklprox_resolver(&n, &r);
   }
   reabrir();
-  OK(simklprox_salvo("tt1229", 10, 2, &r) && !simklprox_salvo("tt1000", 10, 2, &r) && nSalvos == MAX, "%d saved", nSalvos);
+  OK(simklprox_salvo("tt1229", 10, 2, 0, &r) && !simklprox_salvo("tt1000", 10, 2, 0, &r) && nSalvos == MAX, "%d saved", nSalvos);
 
   pthread_t f[4];
   for (size_t i = 0; i < 4; i++) pthread_create(&f[i], NULL, concorrente, (void *)(i + 1));

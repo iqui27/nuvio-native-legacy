@@ -97,6 +97,12 @@ int simkleps_mesmo(const char *dataA, const char *nomeA, const char *dataB, cons
   return dif > 8 ? -1 : 0;
 }
 
+int simkleps_titulo_igual(const char *a, const char *b) {
+  char x[NOME_MAX + 1], y[NOME_MAX + 1];
+  normalizar(a, x); normalizar(b, y);
+  return !generico(x) && !strcmp(x, y);
+}
+
 // ---- lists ---------------------------------------------------------------
 
 static int vazia(const SimklepsLista *l) { return !l || !l->l || l->n <= 0; }

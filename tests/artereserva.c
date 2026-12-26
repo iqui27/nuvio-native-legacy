@@ -515,6 +515,8 @@ int main(void) {
       for (int i = 1; i <= 210; i++) arte_reserva_still("tt77", 1, i, tvdb, i, "");
       OK(arte_reserva_foto("tt77", 1, 210, s, sizeof s) == 1 && arte_reserva_foto("tt77", 1, 1, s, sizeof s) == 0, "the oldest goes first");
       arte_reserva_still(NULL, 1, 1, tvdb, 1, ""); arte_reserva_still("tt78", 1, 1, NULL, 0, NULL);
+      arte_reserva_stills_esquecer();
+      OK(arte_reserva_foto("tt77", 1, 210, s, sizeof s) == 0 && arte_reserva_foto("tt0388629", 22, 1123, s, sizeof s) == 0, "all forgotten");
       // The same answer as with the whole list registered.
       arte_fonte_cache_limpar();
       arte_reserva_episodios("tt0388629", cine);

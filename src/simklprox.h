@@ -21,6 +21,7 @@ typedef struct {
   const char *imdb;        // "tt0388629"
   long long simkl;         // the entry's own id: two seasons can share `imdb` and `numero`
   int numero;              // the 1123 of "E1123"
+  unsigned visto;          // changes with what was watched of the show, any season
   const SimklepsEp *eps;   // the show's watched episodes, all its Simkl entries
   int n;
   int ultimo;              // which of them is number - 1 of this entry; -1 = none
@@ -62,14 +63,14 @@ typedef struct {
 } SimklProxListas;
 void simklprox_listas(const SimklProxListas *l);
 
-// Gives the saved answers' pictures to arte_reserva_still. Once, at launch: the
-// saved Home is drawn before Continue watching is built.
+// Gives arte_reserva_still the pictures of the saved answers last in use. Once,
+// at launch: the saved Home is drawn before Continue watching is built.
 void simklprox_fotos(void);
 
 // The saved answer alone, without network or the watched episodes: 1 = there is
 // one and it still holds (r->e == 0: the card has no number). 0 = ask for it; one
 // that ran out is still in `r`, the best guess until then.
-int simklprox_salvo(const char *imdb, long long simkl, int numero, SimklProx *r);
+int simklprox_salvo(const char *imdb, long long simkl, int numero, unsigned visto, SimklProx *r);
 
 // Forgets every saved answer, the file too: the account signed out.
 void simklprox_esquecer(void);

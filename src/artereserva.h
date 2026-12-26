@@ -40,6 +40,8 @@ int arte_reserva_episodios(const char *imdb, const char *corpo);
 // none, or metahub's. If metahub fails too, `absoluto` (the row's place in the
 // list, from 1) and `data` find the episode on TMDB, as above. Copies.
 void arte_reserva_still(const char *imdb, int temp, int ep, const char *foto, int absoluto, const char *data);
+// Forgets them all: another list of episodes is in use.
+void arte_reserva_stills_esquecer(void);
 // The picture given above. 1 = there is one and it fits.
 int arte_reserva_foto(const char *imdb, int temp, int ep, char *foto, size_t tam);
 

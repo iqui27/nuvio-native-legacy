@@ -45,7 +45,8 @@ const char *metaprov_idioma(void) { return "en"; }
 char *fichameta_ler(const char *key, long ttl) { (void)key; (void)ttl; return NULL; }
 // simklprox.c, fake: a page whose list is numbered as TVDB.
 #include "../src/simklprox.h"
-int simklprox_salvo(const char *imdb, long long simkl, int numero, SimklProx *r) {
+int simklprox_salvo(const char *imdb, long long simkl, int numero, unsigned visto, SimklProx *r) {
+  (void)visto;
   (void)imdb; (void)simkl; (void)numero; memset(r, 0, sizeof *r); return 0;
 }
 int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
