@@ -6875,7 +6875,7 @@ void ajustes_dir(const char *dir) {
     int leg2OpacidadeAntiga = -1, viuLeg2Opacidade = 0;
     int paginaEstiloAntigo = -1, viuPaginaEstilo = 0;
     int capAntigo = -1, viuCapTipos = 0;
-    int amigosEstiloVersao = 0, amigosEstiloCru = -1;
+    int amigosEstiloVersao = 0, amigosEstiloCru = -1, descansoFonteVersao = 0;
     amigosEstiloPrevia = -1;
   while (fgets(linha, sizeof linha, f)) {
     char chave[64]; int v, i, inicio = 0;
@@ -6930,6 +6930,7 @@ void ajustes_dir(const char *dir) {
     if (!strcmp(chave, "texturasEscolhaLocal")) { memoriaEscolhida = v == 1; continue; }
     if (!strcmp(chave, "escalaTextoVersaoLocal")) { escalaVersao = v; continue; }
     if (!strcmp(chave, "friendsRowStyleVersaoLocal")) { amigosEstiloVersao = v; continue; }
+    if (!strcmp(chave, "descansoFonteVersaoLocal")) { descansoFonteVersao = v; continue; }
     if (!strcmp(chave, "vidroOpacVersaoLocal")) { vidroOpacVersao = v; continue; }
     if (!strcmp(chave, "performanceAutoVersaoLocal")) { performanceAutoVersao = v; continue; }
     // "resolucao_ui" (ate a 2.0.1) virou "resolucaoUi" com Automatica na
@@ -7004,6 +7005,10 @@ void ajustes_dir(const char *dir) {
   // (90/110/120/130%) are preserved.
   if (escalaVersao < ESCALA_TEXTO_VERSAO && valor[AJ_ESCALA_TEXTO] == 0)
     valor[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
+  // Tela de descanso: "Escolhas do Sense" virou o padrao (26/12, dono). Uma vez, quem estava no
+  // padrao antigo (Catalogo) passa para ele; "Minha lista e Continuar" foi escolha e fica. Quem
+  // voltar ao Catalogo depois disto grava a versao 1 e nao e mexido.
+  if (descansoFonteVersao < 1 && valor[AJ_DESCANSO_FONTE] == 0) valor[AJ_DESCANSO_FONTE] = valorPadrao[AJ_DESCANSO_FONTE];
   if (amigosEstiloVersao < 1 && amigosEstiloCru >= 0)
     valor[AJ_AMIGOS_ESTILO] = amigosEstiloMigrar(amigosEstiloCru);
   if (!viuSinopse) {
@@ -7325,6 +7330,7 @@ static int gravarArquivoVetor(const int *vv) {
   fprintf(f, "\n");
   fprintf(f, "escalaTextoVersaoLocal %d\n", ESCALA_TEXTO_VERSAO);
   fprintf(f, "friendsRowStyleVersaoLocal 1\n");
+  fprintf(f, "descansoFonteVersaoLocal 1\n");
   fprintf(f, "vidroOpacVersaoLocal %d\n", vidroOpacVersao);
   fprintf(f, "performanceAutoVersaoLocal %d\n", performanceAutoVersao);
   if (memoriaEscolhida) fprintf(f, "texturasEscolhaLocal 1\n");
