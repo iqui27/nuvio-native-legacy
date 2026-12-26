@@ -59,9 +59,11 @@ static float valor(const UsoHome *u, const char *c) { for (int i = 0; i < u->n; 
 
 static void itemNovo(const char *tit, const NovaFil *v, int mot, const char *desc) { Item8 *k; if (Ho.nI >= HI_MAX) return; k = &Ho.i[Ho.nI++]; memset(k, 0, sizeof *k); k->mot = mot; k->novo = 1; k->hoje = -1; snprintf(k->tit, sizeof k->tit, "%s", tit); snprintf(k->desc, sizeof k->desc, "%s", desc); snprintf(k->tag, sizeof k->tag, "%s", i18n("Fileira nova")); for (int i = 0; i < v->n && i < 5; i++) { snprintf(k->arte[i], 512, "%s", v->it[i].poster); k->n = i + 1; } }
 static int indiceMot(int tipo) { for (int i = 0; i < Ho.nM; i++) if (Ho.m[i].tipo == tipo) return i; return -1; }
+// Vagas para fileira nova: as do Sense tem teto e as da Home tambem. Cheia, a proposta nao promete.
+static int hoVagas(void) { const int u = FAROL_USR_FIL_MAX - farol_fileira_usuario_n(), h = CAT_FIL_MAX - cat_n_fileiras(); return seguro_perfil_ativo() ? 0 : u < h ? u : h; }
 static int hoMotivos(int pf) {
   static UsoHome u; static DiarioEntrada e[200]; static char vis[80][FIL_CHAVE]; int nV = 0; Motivo *m; const long long ag = (long long)time(NULL); const int nd = diario_por_periodo(pf, ag - 30 * 86400LL, ag + 1, e, 200);
-  memset(&Ho, 0, sizeof Ho); Ho.pf = pf; usofil_ler(&u);
+  int vagas = hoVagas(); memset(&Ho, 0, sizeof Ho); Ho.pf = pf; usofil_ler(&u);
   for (int i = 0; i < fil_n() && nV < 80; i++) if (!fil_linha_oculta(i) && fil_linha_na_home(i) && fil_chave(i)) snprintf(vis[nV++], FIL_CHAVE, "%s", fil_chave(i));
   // 1. A fileira que a pessoa mais abre, longe do comeco.
   { int r = -1; float mv = 4; for (int i = 0; i < nV; i++) { const float v = valor(&u, vis[i]); int pior = 0; if (!strcmp(vis[i], "continue_watching") || v < mv) continue; for (int j = 0; j < i; j++) pior += strcmp(vis[j], "continue_watching") && valor(&u, vis[j]) < v * .5f; if (pior >= 2) { r = i; mv = v; Ho.passos = pior; } }
@@ -70,17 +72,17 @@ static int hoMotivos(int pf) {
   { static struct { char g[48]; int n; char cap[3][512]; int nP; } T[24]; int nT = 0; extern const char *farol_genero_nome(long id);
     for (int i = nd - 1; i >= 0; i--) { const int k = cat_indice_por_imdb(e[i].id); const CatItem *c = k >= 0 ? cat_item(k) : NULL; FarolFicha f; int rep = 0; if (!c || (e[i].flags & DIARIO_F_PARCIAL) || (e[i].nota10 && e[i].nota10 < 7)) continue; for (int j = i + 1; j < nd; j++) rep |= !strcmp(e[j].id, e[i].id); if (rep || !farolficha_ler_item(c, &f)) continue;
       for (int q = 0; q < f.nGenero; q++) { const char *g = farol_genero_nome(f.genero[q]); int t = 0; if (!g || !g[0]) continue; while (t < nT && strcmp(T[t].g, g)) t++; if (t == nT) { if (nT >= 24) continue; memset(&T[nT], 0, sizeof T[0]); snprintf(T[nT++].g, 48, "%s", g); } T[t].n++; if (T[t].nP < 3 && c->poster[0]) snprintf(T[t].cap[T[t].nP++], 512, "%.511s", c->poster); } }
-    for (int volta = 0; volta < 3 && indiceMot(MO_GOSTO) < 0; volta++) {
+    for (int volta = 0; vagas > 0 && volta < 3 && indiceMot(MO_GOSTO) < 0; volta++) {
       int t = -1; NovaFil *v = &Ho.gosto; for (int q = 0; q < nT; q++) if (T[q].n >= 3 && T[q].nP >= 2 && (t < 0 || T[q].n > T[t].n)) t = q;
       if (t < 0) break;
       memset(v, 0, sizeof *v); for (int i = 0; i < cat_n() && v->n < FAROL_USR_FIL_ITENS; i++) { const CatItem *c = cat_item(i); if (c && temGenero(c, T[t].g)) usrDe(v, c); }
-      if (v->n >= 6 && (m = motivo(MO_GOSTO))) { snprintf(v->titulo, sizeof v->titulo, i18n("%s para você"), T[t].g); snprintf(m->t, sizeof m->t, i18n("Você gosta de %s."), T[t].g); semPonto2(m->t); snprintf(m->s, sizeof m->s, i18n("Você terminou %d em 30 dias"), T[t].n); m->nP = T[t].nP; memcpy(m->p, T[t].cap, sizeof m->p); } else { v->n = 0; T[t].n = 0; }
+      if (v->n >= 6 && (m = motivo(MO_GOSTO))) { snprintf(v->titulo, sizeof v->titulo, i18n("%s para você"), T[t].g); snprintf(m->t, sizeof m->t, i18n("Você gosta de %s."), T[t].g); semPonto2(m->t); snprintf(m->s, sizeof m->s, i18n("Você terminou %d em 30 dias"), T[t].n); m->nP = T[t].nP; memcpy(m->p, T[t].cap, sizeof m->p); vagas--; } else { v->n = 0; T[t].n = 0; }
     } }
   // 3. As noites de semana.
   { int min[7] = { 0 }, noites[7] = { 0 }, ult = -1, soma = 0, k = 0;
     for (int i = 0; i < nd; i++) { struct tm tm; time_t t = (time_t)(e[i].quando - 5 * 3600); int d, dia; if ((e[i].flags & (DIARIO_F_IMPORTADO | DIARIO_F_DATA_APROX)) || e[i].seg <= 0) continue; localtime_r(&t, &tm); d = (tm.tm_wday + 6) % 7; dia = tm.tm_yday; min[d] += e[i].seg / 60; if (dia != ult) noites[d]++; ult = dia; }
     for (int d = 0; d < 4; d++) if (noites[d]) { soma += min[d]; k += noites[d]; }
-    if (k >= 5 && soma / k <= 100) { NovaFil *v = &Ho.tempo; for (int i = 0; i < cat_n() && v->n < FAROL_USR_FIL_ITENS; i++) { const CatItem *c = cat_item(i); const int q = c && !strcmp(c->tipo, "movie") ? farolacha_minutos_meta(c->meta) : 0; if (q >= 60 && q <= 100) usrDe(v, c); }
+    if (vagas > 0 && k >= 5 && soma / k <= 100) { NovaFil *v = &Ho.tempo; for (int i = 0; i < cat_n() && v->n < FAROL_USR_FIL_ITENS; i++) { const CatItem *c = cat_item(i); const int q = c && !strcmp(c->tipo, "movie") ? farolacha_minutos_meta(c->meta) : 0; if (q >= 60 && q <= 100) usrDe(v, c); }
       if (v->n >= 6 && (m = motivo(MO_TEMPO))) { snprintf(v->titulo, sizeof v->titulo, i18n("Filmes de até %d min"), 100); snprintf(m->t, sizeof m->t, "%s", i18n("Suas noites de semana são curtas")); snprintf(m->s, sizeof m->s, i18n("Cerca de %d min"), soma / k); for (int d = 0; d < 7; d++) m->dia[d] = noites[d] ? (float)min[d] / (float)noites[d] : 0; } else v->n = 0; } }
   // 4. Cenas ou posteres.
   if (u.nCena >= 10 && u.nPoster >= 10 && u.segPoster > 0 && u.segCena / (float)u.nCena >= 2 * u.segPoster / (float)u.nPoster) {
@@ -124,11 +126,11 @@ static int hoAbrir(void) {
   for (int i = 0; i < HM_MAX; i++) { Ho.mx[i].x = -60; Ho.mx[i].v = 0; }
   return 1;
 }
-static void hoAplicar(void) {
+static void hoAplicar(void) {   // a criacao e a estrita: sem vaga, nada da pessoa sai para a nova entrar
   memset(&Des, 0, sizeof Des); Des.local = fil_tem_ordem(); Des.n = fil_copiar_chaves(Des.ordem, HO_ORDEM);
   // De baixo para cima: cada uma entra logo depois de Continuar assistindo.
   { const int m = indiceMot(MO_CENA); if (m >= 0 && !Ho.m[m].off) { snprintf(Des.estilo, sizeof Des.estilo, "%s", Ho.cena); Des.tipo = fil_tipo(Ho.cena); fil_definir_tipo(Ho.cena, FIL_TIPO_LARGA); } }
-  for (int q = 0; q < 2; q++) { if (q) { const int o = indiceMot(MO_ORDEM); if (o >= 0 && !Ho.m[o].off) fil_mover_apos(Ho.sobe, "continue_watching"); } const NovaFil *v = q ? &Ho.tempo : &Ho.gosto; const int m = indiceMot(q ? MO_TEMPO : MO_GOSTO); char ch[FIL_CHAVE] = ""; if (m < 0 || Ho.m[m].off || !v->n) continue; if (farol_fileira_usuario_criar(v->titulo, v->it, v->n, ch, sizeof ch) > 0 && ch[0]) { snprintf(Des.nova[Des.nN++], FIL_CHAVE, "%s", ch); if (homefil_indice(ch) < 0) fil_registrar(ch, v->titulo, "", "", v->n); fil_mover_apos(ch, "continue_watching"); } }
+  for (int q = 0; q < 2; q++) { if (q) { const int o = indiceMot(MO_ORDEM); if (o >= 0 && !Ho.m[o].off) fil_mover_apos(Ho.sobe, "continue_watching"); } const NovaFil *v = q ? &Ho.tempo : &Ho.gosto; const int m = indiceMot(q ? MO_TEMPO : MO_GOSTO); char ch[FIL_CHAVE] = ""; if (m < 0 || Ho.m[m].off || !v->n) continue; if (farol_fileira_usuario_criar_estrito(v->titulo, NULL, v->it, v->n, ch, sizeof ch, NULL) == FAROL_USR_OK && ch[0]) { snprintf(Des.nova[Des.nN++], FIL_CHAVE, "%s", ch); if (homefil_indice(ch) < 0) fil_registrar(ch, v->titulo, "", "", v->n); fil_mover_apos(ch, "continue_watching"); } }
   { const int m = indiceMot(MO_GUARDAR); if (m >= 0 && !Ho.m[m].off) for (int g = 0; g < Ho.nG; g++) if (homefil_ocultar(Ho.guarda[g])) snprintf(Des.escondeu[Des.nE++], FIL_CHAVE, "%s", Ho.guarda[g]); }
   { const int m = indiceMot(MO_DESTAQUE); if (m >= 0 && !Ho.m[m].off) { Des.temHero = 1; snprintf(Des.hero, sizeof Des.hero, "%s", fil_hero_fonte()); fil_definir_hero_fonte("farol_gosto1"); } }
   Des.vale = 1; Des.pf = Ho.pf; Des.quando = (long long)time(NULL); hoMarcar(Ho.pf); desGravar();
