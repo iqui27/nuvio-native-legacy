@@ -183,6 +183,7 @@ int xtream_e_id(const char *id) { (void)id; return 0; }
 int xtream_url(const char *id, char *u, unsigned n) { (void)id; (void)u; (void)n; return 0; }
 int xtream_url_limitada(const char *u) { (void)u; return 0; }
 int xtream_conexoes_limitadas(void) { return 0; }
+int xtream_canal_limitado(const char *id) { (void)id; return 0; }
 
 // Video backend mocks
 int video_abrir(const char *url) {

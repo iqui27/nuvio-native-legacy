@@ -4,7 +4,8 @@
 // Not Founded"), enquanto um .ts CONTINUO do mesmo provedor toca em 3,4 s.
 //
 // O proxy e um servidor HTTP em 127.0.0.1 (porta livre) dentro do app. O uMS
-// pede http://127.0.0.1:P/live.ts?s=N; o proxy olha a fonte de verdade:
+// pede http://127.0.0.1:P/live.ts?s=N&k=CHAVE (chave nova por sessao; sem ela,
+// 404); o proxy olha a fonte de verdade:
 //   - se ela ja e TS continuo (comeca com 0x47), responde 302 para ela — o
 //     caminho que ja tocava continua igual, sem o app no meio;
 //   - se e playlist HLS (o .m3u8, ou o .ts que o painel responde com
@@ -20,11 +21,14 @@
 #ifndef NV_PROXYTS_H
 #define NV_PROXYTS_H
 #include <stddef.h>
+#include <stdio.h>
+#include <string.h>
 
-// 1 nesta plataforma (webOS, .tpk e Mac; nao no navegador nem no Android).
+// 1 nesta plataforma (webOS, .tpk e Mac; nao no navegador). No Android, so com
+// a pausa da TV ao vivo ligada e um pendrive na TV.
 int  proxyts_disponivel(void);
-// Abre uma sessao para `fonte` e escreve em `saida` a URL local que o player
-// deve tocar. 0 = o proxy nao subiu (use a fonte direto).
+// Abre uma sessao para `fonte` e escreve em `saida` (80 bytes ou mais) a URL
+// local que o player deve tocar. 0 = o proxy nao subiu (use a fonte direto).
 int  proxyts_url(const char *fonte, char *saida, size_t n);
 // Encerra a sessao em curso (troca de canal, saida do player).
 void proxyts_parar(void);
@@ -88,10 +92,28 @@ typedef struct {
   char url[1024];
   char arquivo[512];
   char erroMsg[160];
+  int nPartes;        // arquivos com dados: ver proxyts_dvr_parte
 } ProxytsDvrEstado;
 
 // Captura em segundo plano para DVR agendado (Android TV e Desktop; bloqueada em webOS/Tizen/WASM).
 int  proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch);
+// Onde continuar se o destino falhar (pendrive retirado ou cheio): o caminho
+// completo do arquivo de reserva. Chamar logo depois de iniciar.
+void proxyts_dvr_reserva(int slot, const char *arquivo);
+// A gravacao e dividida em partes que cabem em FAT32 (< 4 GiB), cortadas entre
+// pacotes TS. Parte 0 = o arquivo pedido; as outras, "<nome>.p2.ts", ".p3.ts"...
+// 1 = existe; `bytes` = tamanho dela. O teto e o tamanho da lista de gravacoes
+// de dvr.c: passar dele apagaria as primeiras partes para listar as ultimas.
+#define PROXYTS_DVR_PARTES 128
+int  proxyts_dvr_parte(int slot, int i, char *out, size_t n, unsigned long long *bytes);
+// O nome da parte `n` (1 = a propria `base`). dvr.c o usa para achar no disco,
+// depois de um reinicio, as partes que a vaga nova nao abriu.
+static inline void proxyts_dvr_nome_parte(const char *base, int n, char *out, size_t cap) {
+  size_t l = strlen(base);
+  if (n <= 1) { snprintf(out, cap, "%s", base); return; }
+  if (l > 3 && !strcmp(base + l - 3, ".ts")) l -= 3;
+  snprintf(out, cap, "%.*s.p%d.ts", (int)l, base, n);
+}
 int  proxyts_dvr_ativo(int slot);
 int  proxyts_dvr_estado(int slot, ProxytsDvrEstado *out);
 void proxyts_dvr_parar(int slot);

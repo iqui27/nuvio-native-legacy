@@ -20,7 +20,14 @@
 // continua valendo, porque meio mapa e melhor que nenhum.
 #define VE_LOTE VE_LOTE_MAX
 
-typedef struct { char id[16]; short temp, ep; unsigned char visto; } Marca;
+// Two answers per episode. `visto`: the person and every source but Simkl.
+// `smk`: Simkl's, which always arrives as the show's whole set
+// (vistoep_simkl), so what Simkl drops goes without touching what another
+// source said, whichever of them wrote first. Watched = either.
+typedef struct { char id[16]; short temp, ep; unsigned char visto, smk; VistoOrigem origem; } Marca;
+enum { SMK_VISTO = 1, SMK_SO = 2 /* nobody but Simkl knows this row */, SMK_NOVO = 4,
+       SMK_TEM = 8 /* Simkl has it, though the person's "not watched" wins */ };
+static int marcado(const Marca *m) { return m->visto || (m->smk & SMK_VISTO); }
 static Marca *mapa;
 static int n, cap, avisouTeto;
 // Sobe a cada mudanca de estado no mapa (vistoep_revisao).
@@ -77,8 +84,8 @@ static void base(const char *origem, char *dst, size_t tam) {
 
 // Indice aberto por (id, temporada, episodio): a importacao de um historico
 // cheio fazia uma varredura linear por episodio novo. O vetor guarda posicoes,
-// nao ponteiros, entao o realloc do mapa nao o invalida; nao ha remocao de
-// episodio fora esquecer(), que descarta o indice inteiro.
+// nao ponteiros, entao o realloc do mapa nao o invalida; so esquecer() e
+// vistoep_simkl() removem episodio, e os dois descartam o indice inteiro.
 static int *idx;
 static int idxCap, idxInutil;
 
@@ -142,42 +149,52 @@ static int achar(const char *id, int t, int e) {
   return -1;
 }
 
-static int definir(const char *imdb, int temporada, int episodio, int visto) {
-  char id[16];
+// The row of an episode, made when it is not there yet; -1 = invalid or full.
+static int linhaDe(const char *id, int temporada, int episodio) {
   int i;
-  base(imdb, id, sizeof id);
   if (!id[0] || temporada < 0 || temporada > SHRT_MAX ||
-      episodio < 1 || episodio > SHRT_MAX) return 0;
+      episodio < 1 || episodio > SHRT_MAX) return -1;
   i = achar(id, temporada, episodio);
-  if (i >= 0) {
-    if (mapa[i].visto != (visto ? 1 : 0)) revisao++;
-    mapa[i].visto = visto ? 1 : 0;
-    return 1;
-  }
+  if (i >= 0) return i;
   if (n >= VE_MAX) {
     if (!avisouTeto) {
       avisouTeto = 1;
       printf("[vistoep] teto de %d episodios; o mapa para de crescer\n", VE_MAX);
       fflush(stdout);
     }
-    return 0;
+    return -1;
   }
   if (n == cap) {
     int novo = cap ? cap * 2 : 256;
     Marca *m;
     if (novo > VE_MAX) novo = VE_MAX;
     m = (Marca *)realloc(mapa, (size_t)novo * sizeof *m);
-    if (!m) return 0;
+    if (!m) return -1;
     mapa = m; cap = novo;
   }
   memset(&mapa[n], 0, sizeof mapa[n]);
   snprintf(mapa[n].id, sizeof mapa[n].id, "%s", id);
   mapa[n].temp = (short)temporada;
   mapa[n].ep = (short)episodio;
-  mapa[n].visto = visto ? 1 : 0;
+  mapa[n].smk = SMK_SO;
   n++;
   if (idx) idxPorEm(idx, idxCap, n - 1);
   revisao++;
+  return n - 1;
+}
+
+// `pessoa`: a gesture. It answers for every source, so its "not watched" drops
+// Simkl's mark as well; a source speaks only for itself.
+static int definir(const char *imdb, int temporada, int episodio, int visto, int pessoa) {
+  char id[16];
+  int i, antes;
+  base(imdb, id, sizeof id);
+  if ((i = linhaDe(id, temporada, episodio)) < 0) return 0;
+  antes = marcado(&mapa[i]);
+  mapa[i].visto = visto ? 1 : 0;
+  mapa[i].smk &= (unsigned char)~SMK_SO;
+  if (pessoa && !visto) mapa[i].smk = 0;
+  if (marcado(&mapa[i]) != antes) revisao++;
   return 1;
 }
 
@@ -197,7 +214,7 @@ void vistoep_lapides(int (*barra)(const char *, int, int, long long),
 
 void vistoep_definir(const char *imdb, int temporada, int episodio, int visto) {
   veTravar();
-  definir(imdb, temporada, episodio, visto);
+  definir(imdb, temporada, episodio, visto, 1);
   veDestravar();
   // MARCAR AQUI E A PESSOA (o player ao concluir o episodio): assistir de novo
   // desfaz a desmarcacao. O 0 daqui nao cria uma — quem desmarca e o gesto da
@@ -218,7 +235,7 @@ static int estado(const char *imdb, int temporada, int episodio) {
   base(imdb, id, sizeof id);
   if (!id[0]) return -1;
   i = achar(id, temporada, episodio);
-  return i < 0 ? -1 : (int)mapa[i].visto;
+  return i < 0 ? -1 : marcado(&mapa[i]);
 }
 int vistoep_estado(const char *imdb, int temporada, int episodio) {
   int r;
@@ -228,31 +245,128 @@ int vistoep_estado(const char *imdb, int temporada, int episodio) {
   return r;
 }
 
+int vistoep_so_simkl(const char *imdb, int temporada, int episodio) {
+  char id[16];
+  int i, r;
+  base(imdb, id, sizeof id);
+  if (!id[0]) return 0;
+  veTravar();
+  i = achar(id, temporada, episodio);
+  r = i >= 0 && marcado(&mapa[i]) && !mapa[i].visto;
+  veDestravar();
+  return r;
+}
+
+int vistoep_origem(const char *imdb, int temporada, int episodio, VistoOrigem *o) {
+  char id[16];
+  int i;
+  *o = (VistoOrigem){0};
+  base(imdb, id, sizeof id);
+  if (!id[0]) return 0;
+  veTravar();
+  i = achar(id, temporada, episodio);
+  if (i >= 0) *o = mapa[i].origem;
+  veDestravar();
+  return o->entrada > 0;
+}
+
 // ------------------------------------------------------------------ fontes
 
-int vistoep_fonte(const char *imdb, int temporada, int episodio, int visto,
-                  long long remotoMs, VistoFonte *c) {
-  int ok, juiz = 0;
-  // Both remote states must respect persisted gestures, including restored marks.
-  if (contapend_estado)
-    visto = contapend_estado(imdb, "series", temporada, episodio, remotoMs, visto);
-  if (visto && lapBarra) juiz = lapBarra(imdb, temporada, episodio, remotoMs);
-  if (juiz > 0) visto = 0;
-  veTravar();
-  ok = definir(imdb, temporada, episodio, visto);
-  veDestravar();
-  if (!c) return ok;
+static void contarFonte(VistoFonte *c, int temporada, int episodio, int entrou, int juiz) {
   if (juiz > 0) {
     if (c->bloqueados < VE_FONTE_PARES) {
       c->par[c->bloqueados].temporada = (short)temporada;
       c->par[c->bloqueados].episodio = (short)episodio;
     }
     c->bloqueados++;
-  } else if (ok && visto) {
+  } else if (entrou) {
     c->vistos++;
     if (juiz < 0) c->venceu++;
   }
+}
+
+// What a source says, after the person's own gestures. `*juiz` as in lapBarra.
+static int julgar(const char *imdb, int temporada, int episodio, int visto,
+                  long long remotoMs, int *juiz) {
+  *juiz = 0;
+  // Both remote states must respect persisted gestures, including restored marks.
+  if (contapend_estado)
+    visto = contapend_estado(imdb, "series", temporada, episodio, remotoMs, visto);
+  if (visto && lapBarra) *juiz = lapBarra(imdb, temporada, episodio, remotoMs);
+  return *juiz > 0 ? 0 : visto;
+}
+
+int vistoep_fonte(const char *imdb, int temporada, int episodio, int visto,
+                  long long remotoMs, VistoFonte *c) {
+  int ok, juiz;
+  visto = julgar(imdb, temporada, episodio, visto, remotoMs, &juiz);
+  veTravar();
+  ok = definir(imdb, temporada, episodio, visto, 0);
+  veDestravar();
+  if (c) contarFonte(c, temporada, episodio, ok && visto, juiz);
   return ok;
+}
+
+int vistoep_simkl(const char *imdb, const VistoPar *pares, const VistoOrigem *origens,
+                  const long long *ms, int np, VistoFonte *c, uint64_t sessao) {
+  char id[16];
+  unsigned char *sim;
+  int i, w, k = 0;
+  base(imdb, id, sizeof id);
+  if (!id[0] || np < 0) return -1;
+  sim = calloc((size_t)np + 1, 1);
+  if (!sim) return -1;
+  // The judges first, one at a time: they may write to disk (see lapBarra).
+  for (i = 0; i < np; i++) {
+    int juiz;
+    if (!nv_perfil_sessao_travar(sessao)) { free(sim); return -1; }
+    sim[i] = julgar(imdb, pares[i].temporada, pares[i].episodio, 1, ms ? ms[i] : 0, &juiz) != 0;
+    if (c) contarFonte(c, pares[i].temporada, pares[i].episodio, sim[i], juiz);
+    nv_perfil_sessao_destravar();
+  }
+  if (!nv_perfil_sessao_travar(sessao)) { free(sim); return -1; }
+  veTravar();
+  for (i = 0; i < np; i++) {
+    int p = sim[i] ? linhaDe(id, pares[i].temporada, pares[i].episodio)
+                   : achar(id, pares[i].temporada, pares[i].episodio);
+    if (p < 0) continue;
+    mapa[p].smk |= sim[i] ? SMK_NOVO : SMK_TEM;
+    mapa[p].origem = origens ? origens[i] : (VistoOrigem){0};
+  }
+  // The set is replaced. A row that was only Simkl's leaves the map: it may be
+  // a number of another list of the show, which "mark the season" must not see.
+  for (i = w = 0; i < n; i++) {
+    if (!strcmp(mapa[i].id, id)) {
+      int antes = marcado(&mapa[i]), novo = mapa[i].smk & SMK_NOVO;
+      if (!(mapa[i].smk & (SMK_NOVO | SMK_TEM))) mapa[i].origem = (VistoOrigem){0};
+      mapa[i].smk = (unsigned char)((mapa[i].smk & SMK_SO) | (novo ? SMK_VISTO : 0));
+      if (marcado(&mapa[i]) != antes) revisao++;
+      if (mapa[i].smk == SMK_SO) continue;
+      k += novo != 0;
+    }
+    if (w != i) mapa[w] = mapa[i];
+    w++;
+  }
+  if (w != n) { n = w; idxSoltar(); }
+  veDestravar();
+  nv_perfil_sessao_destravar();
+  free(sim);
+  return k;
+}
+
+void vistoep_simkl_esquecer(void) {
+  int i, w;
+  veTravar();
+  for (i = w = 0; i < n; i++) {
+    if (marcado(&mapa[i]) && !mapa[i].visto) revisao++;
+    if (mapa[i].smk & SMK_SO) continue;
+    mapa[i].smk = 0;
+    mapa[i].origem = (VistoOrigem){0};
+    if (w != i) mapa[w] = mapa[i];
+    w++;
+  }
+  if (w != n) { n = w; idxSoltar(); }
+  veDestravar();
 }
 
 int vistoep_fonte_se_sessao(const char *imdb, int temporada, int episodio,
@@ -285,6 +399,17 @@ void vistoep_fonte_log(const char *imdb, const char *fonte, const VistoFonte *c)
 }
 
 int vistoep_contar(const char *imdb) {
+  char id[16];
+  int i, k = 0;
+  base(imdb, id, sizeof id);
+  if (!id[0]) return 0;
+  veTravar();
+  for (i = 0; i < n; i++) if (marcado(&mapa[i]) && !strcmp(mapa[i].id, id)) k++;
+  veDestravar();
+  return k;
+}
+
+int vistoep_contar_sem_simkl(const char *imdb) {
   char id[16];
   int i, k = 0;
   base(imdb, id, sizeof id);
@@ -323,9 +448,12 @@ int vistoep_marcar_lote(const char *imdb, const VistoPar *pares, int qtd, int vi
   if (!pares) return 0;
   veTravar();
   for (i = 0; i < qtd; i++) {
-    if (estado(imdb, pares[i].temporada, pares[i].episodio) == (visto ? 1 : 0))
+    if (estado(imdb, pares[i].temporada, pares[i].episodio) == (visto ? 1 : 0)) {
+      // Already watched, perhaps only by Simkl: now the person says so too.
+      if (visto) definir(imdb, pares[i].temporada, pares[i].episodio, 1, 1);
       continue;
-    mudou += definir(imdb, pares[i].temporada, pares[i].episodio, visto);
+    }
+    mudou += definir(imdb, pares[i].temporada, pares[i].episodio, visto, 1);
   }
   veDestravar();
   // O LOTE INTEIRO, e nao so o que mudou de estado: o gesto fala de todos
@@ -347,7 +475,7 @@ int vistoep_primeiro_nao_visto(const char *imdb, int *temporada, int *episodio) 
   if (!id[0]) return 0;
   veTravar();
   for (i = 0; i < n; i++) {
-    if (mapa[i].visto || mapa[i].temp < 1 || strcmp(mapa[i].id, id)) continue;
+    if (marcado(&mapa[i]) || mapa[i].temp < 1 || strcmp(mapa[i].id, id)) continue;
     if (!bt || mapa[i].temp < bt || (mapa[i].temp == bt && mapa[i].ep < be)) {
       bt = mapa[i].temp; be = mapa[i].ep;
     }
@@ -368,9 +496,10 @@ int vistoep_aplicar(const char *imdb, const VistoPar *lote, int n, int visto,
   for (i = 0; i < n; i++) {
     if (estado(imdb, lote[i].temporada, lote[i].episodio) == (visto ? 1 : 0)) {
       if (ja) (*ja)++;
+      if (visto) definir(imdb, lote[i].temporada, lote[i].episodio, 1, 1);
       continue;
     }
-    if (definir(imdb, lote[i].temporada, lote[i].episodio, visto)) envio[k++] = lote[i];
+    if (definir(imdb, lote[i].temporada, lote[i].episodio, visto, 1)) envio[k++] = lote[i];
   }
   veDestravar();
   // O GESTO VAI PARA O JUIZ COM O LOTE INTEIRO, e nao so com `envio`. Um
@@ -396,12 +525,12 @@ void vistoep_titulo_gesto(const char *imdb, int visto) {
   if (!id[0]) return;
   if (visto) { lapGesto(id, NULL, 0, 1); return; }
   veTravar();
-  for (i = 0; i < n; i++) if (mapa[i].visto && !strcmp(mapa[i].id, id)) k++;
+  for (i = 0; i < n; i++) if (marcado(&mapa[i]) && !strcmp(mapa[i].id, id)) k++;
   pares = k ? (VistoPar *)malloc(sizeof *pares * (size_t)k) : NULL;
   k = 0;
   if (pares)
     for (i = 0; i < n; i++)
-      if (mapa[i].visto && !strcmp(mapa[i].id, id)) {
+      if (marcado(&mapa[i]) && !strcmp(mapa[i].id, id)) {
         pares[k].temporada = mapa[i].temp;
         pares[k].episodio = mapa[i].ep;
         k++;

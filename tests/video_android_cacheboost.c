@@ -5,6 +5,7 @@
 // after each Kotlin open (source change / reconnection), the gain is not
 // re-sent when unchanged, and the Kotlin reports land in cacheboost.
 #define NV_ANDROID 1
+#define NV_ANDROID_AUDIO_DELAY_EXPERIMENT 1   // as in the APK (tools/android.sh)
 #include <SDL2/SDL.h>
 void *SDL_AndroidGetJNIEnv(void);
 void *SDL_AndroidGetActivity(void);
@@ -67,6 +68,8 @@ void marco(const char *s) { (void)s; }
 const char *ling_audio(void) { return ""; }
 const char *ling_audio_preferido(void) { return ""; }
 int ajustes_audio_normalizar(void) { return 0; }
+static int tunneling;
+int ajustes_tunneling(void) { return tunneling; }
 static int pressao = -1;   // last tex_pressao_reproducao() value
 void tex_pressao_reproducao(int l) { pressao = l; }
 
@@ -119,6 +122,16 @@ static void JNICALL chamar(JNIEnv *e, jclass c, jmethodID m, ...) {
   }
   va_end(ap);
 }
+
+// What Kotlin does around each open: liberar() starts a new session, then the
+// new AudioTrack reports its output.
+static void audioSessao(int geracao) {
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidaReset(&env, NULL, geracao);
+}
+static void audioPcm(int geracao) {
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidaModo(&env, NULL, geracao, JNI_TRUE, JNI_FALSE, JNI_FALSE);
+}
+static int audioQuadro(void) { return Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioAtrasoMs(&env, NULL); }
 
 int main(void) {
   jni.NewGlobalRef = global; jni.GetStaticMethodID = metodo;
@@ -323,6 +336,37 @@ int main(void) {
     video_estatisticas(&st);
     assert(st.bytes == -1 && st.bufferSeg < 0);
   }
+  // AUDIO DELAY: the value the frame release reads follows the title through a
+  // reconnection and a reopening, and never reaches a trailer.
+  cacheboost_backend_cache(256);
+  assert(video_tocar_posicao("https://example.invalid/filme.mkv", 0));
+  audioSessao(1); audioPcm(1);
+  assert(video_audio_atraso_suportado() && audioQuadro() == 0);
+  video_audio_atraso_definir(200);
+  assert(video_audio_atraso_obter() == 200 && audioQuadro() == 200);
+  assert(abrirSessao(0, 0));                  // reconnection / decoder fallback
+  audioSessao(2);
+  assert(!video_audio_atraso_suportado() && audioQuadro() == 0);
+  audioPcm(1);                                // late callback of the old player
+  assert(audioQuadro() == 0);
+  audioPcm(2);
+  assert(video_audio_atraso_obter() == 200 && audioQuadro() == 200);
+  tunneling = 1;
+  assert(!video_audio_atraso_suportado() && audioQuadro() == 0);
+  tunneling = 0;
+  assert(video_tocar("https://example.invalid/trailer.mp4"));
+  audioSessao(3); audioPcm(3);
+  assert(!video_audio_atraso_suportado() && audioQuadro() == 0);
+  cacheboost_backend_cache(256);              // the same title again
+  assert(video_tocar_posicao("https://example.invalid/filme.mkv", 120));
+  audioSessao(4); audioPcm(4);
+  assert(audioQuadro() == 200);
+  video_audio_atraso_definir(0);              // new title (faixas_reiniciar), before its session
+  cacheboost_backend_cache(256);
+  assert(video_tocar_posicao("https://example.invalid/outro.mkv", 0));
+  audioSessao(5); audioPcm(5);
+  assert(video_audio_atraso_suportado() && audioQuadro() == 0);
+
   // An older Kotlin shell without cache()/ganho()/buffer(): open still works.
   semCache = 1;
   assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3));

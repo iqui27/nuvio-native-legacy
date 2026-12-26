@@ -2292,6 +2292,27 @@ static const char *urlCanalRota(const Stream *s, char *buf, size_t n) {
   return s->url;
 }
 
+// A rota que vale para os outros canais do host. "Direto" so conta quando o proxy
+// tambem servia a esta fonte: TS continuo e canal fixado em direto iriam assim de
+// todo jeito, e lembrar isso tiraria o proxy (e a pausa) dos canais HLS vizinhos.
+static int rotaAprendida(const Stream *s) {
+  const char *origem = s->url;
+  if (canalViaProxy) return 1;
+  if (!strncmp(origem, PROXYTS_PREFIXO, strlen(PROXYTS_PREFIXO))) origem += strlen(PROXYTS_PREFIXO);
+  return s->tsContinuo || !proxyts_disponivel() || !proxyts_candidata(origem, s->mp4) ||
+         xtream_url_limitada(origem) || !guia_proxy_do_canal(player_id_canal(), -1) ? -1 : 0;
+}
+
+// O que Ajustes diz da rota dos canais. Quando muda, o que se lembrava de cada
+// host foi aprendido com outra rota. No Android o proxy so existe para a pausa.
+static int ajusteRotaCanal(void) {
+#ifdef NV_ANDROID
+  return ajustes_livetv_proxy() && ajustes_timeshift_local();
+#else
+  return ajustes_livetv_proxy();
+#endif
+}
+
 static const char *urlCanal(const Stream *s, char *buf, size_t n) {
   const char *url = urlCanalRota(s, buf, n);
   const char *id = player_id_canal();
@@ -5492,6 +5513,13 @@ static void zapMedir(void) {
     zapT0 = 0;
   } else return;
   fflush(stdout);
+}
+
+// O CH+/-, o numero e o "ultimo canal" abrem sem passar pelo guia: o que esta em
+// tela cheia com imagem e o que o "ultimo canal" acha depois de reabrir o app.
+static void canalNoAr(void) {
+  if (player_aberto() && player_id_canal()[0] && !player_mini_ativo() &&
+      video_pronto() && !player_carregando()) guia_notar_no_ar(player_id_canal());
 }
 
 static long mnFuso(void) {
@@ -11542,7 +11570,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // DIAGNOSTICO DA LIVE TV: de Ajustes (Conteudo > Live TV) ou do VERDE no
   // guia. O Voltar devolve a quem abriu.
   { static int ultProxyAjuste = -1, ultResAjuste = -1;
-    int px = ajustes_livetv_proxy(), rs = ajustes_livetv_resolucao();
+    int px = ajusteRotaCanal(), rs = ajustes_livetv_resolucao();
     if (ultProxyAjuste >= 0 && px != ultProxyAjuste) rotahost_limpar();
     ultProxyAjuste = px;
     if (rs != ultResAjuste) { ultResAjuste = rs; guia_definir_res_preferida(rs); }
@@ -12508,7 +12536,12 @@ void app_atualizar(float dt, Uint32 agora) {
       if (!video_pronto()) tocouUrl[0] = 0; }
     if (video_pronto() && !canalMemorizado) {
       const Stream *atual = stream_item(canalFonteIdx);
-      if (atual) rotahost_funcionou(atual->url, canalViaProxy, player_modo_canal_usado());
+#ifdef NV_ANDROID
+      // Sem o proxy para comparar (pausa desligada ou sem pendrive), "direto" nao
+      // e escolha: lembrado, tiraria a pausa deste host quando o pendrive chegasse.
+      if (!proxyts_disponivel()) atual = NULL;
+#endif
+      if (atual) rotahost_funcionou(atual->url, rotaAprendida(atual), player_modo_canal_usado());
       canalMemorizado = 1;
     }
     if (morta) {
@@ -12896,9 +12929,11 @@ void app_atualizar(float dt, Uint32 agora) {
   // CH+/- COM CANAL NO AR: zap na ordem do guia (`dir` e o deslocamento que o
   // debounce do player somou, nao so +1/-1). A lista pode ainda nao ter
   // sido carregada (guia nunca aberto nesta sessao): a primeira tecla dispara
-  // a carga e nao troca nada, a seguinte ja zapeia.
-  { int dir = player_pediu_zap();
-    if (dir && player_aberto() && aguardandoFonte != 2) {
+  // a carga e nao troca nada, a seguinte ja zapeia. Enquanto o canal atual
+  // escolhe a fonte (ate 4 s por variante) o pedido FICA no player, que soma os
+  // toques seguintes: le-lo aqui o apagaria.
+  { int dir = aguardandoFonte != 2 ? player_pediu_zap() : 0;
+    if (dir && player_aberto()) {
       const char *id = player_id_canal();
       CatItem it;
       // Na ponta da lista entra a Minha noite (minhanoite.h), se tiver grade.
@@ -12911,11 +12946,14 @@ void app_atualizar(float dt, Uint32 agora) {
       else guia_carregar();
     } }
   mnAtualizar(agora);
+  canalNoAr();
 
-  // ULTIMO CANAL: "0" ou o botao do OSD na Live TV.
-  if (player_pediu_ultimo() && player_aberto() && aguardandoFonte != 2) {
+  // ULTIMO CANAL: "0", OK segurado ou o botao do OSD na Live TV. Na primeira
+  // vez da sessao, o canal anterior vem do que o perfil guardou. Espera como o zap.
+  if (aguardandoFonte != 2 && player_pediu_ultimo() && player_aberto()) {
     CatItem it;
-    if (ultCanalId[0] && guia_item_do_canal(ultCanalId, ultCanalNome, ultCanalBase, &it)) {
+    if (ultCanalId[0] ? guia_item_do_canal(ultCanalId, ultCanalNome, ultCanalBase, &it)
+                      : guia_canal_anterior(player_id_canal(), &it)) {
       printf("[livetv] ultimo canal\n"); fflush(stdout);
       tocarCanal(&it);
     }

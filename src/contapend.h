@@ -68,6 +68,9 @@ long long contapend_gesto(const char *id, const char *tipo, const VistoPar *pare
 long long contapend_gesto_alvos(const char *id, const char *tipo,
                           const VistoPar *pares, const int *tvdbEps, int n,
                           int visto, int destinos, const int *temporadas, int nt);
+// The Simkl episode behind a "not watched" gesture on an episode, kept with it
+// for a retry after a restart, when the page's marks are gone. 0 = not known.
+int contapend_origem(const char *id, int t, int e, VistoOrigem *o);
 // Check queued intent after acquiring the profile write gate.
 int contapend_gesto_atual(const char *id, int t, int e, long long ms);
 void contapend_confirmar_gesto(const char *id, const VistoPar *pares, int n,

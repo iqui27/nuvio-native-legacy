@@ -110,6 +110,12 @@ int farolsinal_importacao_marcar(int perfil, uint64_t sessao,
   return 1;
 }
 void farol_gosto_atualizado_fundo(void) {}
+// Sem pagina de serie aqui (simklvisto.c). Fraca nao basta no macOS, que exige
+// a definicao para ligar; simkl_anime_cw.c traz a sua simklvisto_esquecer.
+void simklvisto_refazer(void) {}
+#ifndef SIMKL_ANIME_FIXTURE
+void simklvisto_esquecer(void) {}
+#endif
 static const char *tokenAtual = "";
 const char *simklauth_token(void) { return tokenAtual; }
 int simklauth_token_perfil(int perfil, char *dst, size_t tam) {
@@ -739,7 +745,8 @@ static void retomadaDupAlias(void) {
   // traz imdb E simkl; o plantowatch traz SO o mesmo simkl — e o mesmo anime.
   // Nao pode entrar duplicado: so o episodio pausado, com o progresso dele.
   static const char *ptwAlias =
-    "{\"anime\":[{\"status\":\"plantowatch\",\"last_watched_at\":\"2026-10-14T20:00:00Z\","
+    // Watched before the pause (2024-01-14): a later one would make it stale.
+    "{\"anime\":[{\"status\":\"plantowatch\",\"last_watched_at\":\"2024-01-13T20:00:00Z\","
     "\"next_to_watch\":\"S02E04\",\"anime\":{\"title\":\"Attack on Titan\","
     "\"ids\":{\"simkl\":98765}}},"
     // Controle: obra DISTINTA so com simkl tem de continuar entrando.
@@ -793,6 +800,223 @@ static void retomadaCheia(void) {
   }
   assert(profundo == 1); // o titulo com historico no fundo da fatia entra
   assert(nunca == 0);    // e nenhum nunca-iniciado vem junto
+}
+
+// A new library: the lists of the fixtures as they are now.
+static int refazerRetomada(CatItem *v, int max) {
+  simkl_esquecer(); free(bibTexto); bibTexto = NULL;
+  return simkl_continuar(v, max);
+}
+static int temCartao(const CatItem *v, int n, const char *id, int progresso) {
+  for (int i = 0; i < n; i++) if (!strcmp(v[i].imdb, id) && v[i].progresso == progresso) return 1;
+  return 0;
+}
+
+// More shows being watched than are read at once, the last one watched at the
+// end as a merged library has it: the newest stay, an anime has its place, and
+// every card is known as a next episode (the page drops one at 0% that is not).
+static void retomadaListaLonga(void) {
+  const char *antes = WATCHING, *antesA = WATCHING_ANIME, *antesP = PLAYBACK, *antesF = FEITO_ANIME;
+  static const int vendo[] = { 64, 70, 300 };
+  static char muitas[50000];
+  static CatItem v[40];
+  PLAYBACK = "[]";
+  FEITO_ANIME = "{\"anime\":[]}";
+  WATCHING_ANIME = "{\"anime\":[{\"next_to_watch\":\"S01E05\",\"last_watched_at\":\"2026-01-01T00:00:00Z\","
+    "\"show\":{\"title\":\"A\",\"ids\":{\"simkl\":7001,\"imdb\":\"tt7001\"}}}]}";
+  for (int c = 0; c < 3; c++) {
+    size_t k = (size_t)snprintf(muitas, sizeof muitas, "{\"shows\":[");
+    int n, w = 0;
+    for (int i = 0; i < vendo[c]; i++)
+      k += (size_t)snprintf(muitas + k, sizeof muitas - k, "%s{\"next_to_watch\":\"S01E05\",\"last_watched_at\":\"2025-%02d-%02dT00:00:00Z\","
+        "\"show\":{\"title\":\"W\",\"ids\":{\"imdb\":\"tt8%03d\"}}}", i ? "," : "", 1 + i / 28, 1 + i % 28, i);
+    snprintf(muitas + k, sizeof muitas - k, "]}");
+    WATCHING = muitas;
+    n = refazerRetomada(v, 40);
+    assert(n == 40 && temCartao(v, n, "tt7001:1:5", 0));
+    for (int i = 0; i < n; i++) { w += !strncmp(v[i].imdb, "tt8", 3); assert(simkl_e_a_seguir(v[i].imdb)); }
+    assert(w >= 30);
+    for (int i = vendo[c] - w; i < vendo[c]; i++) {
+      char id[24];
+      snprintf(id, sizeof id, "tt8%03d:1:5", i);
+      assert(temCartao(v, n, id, 0));
+    }
+  }
+  WATCHING = antes; WATCHING_ANIME = antesA; PLAYBACK = antesP; FEITO_ANIME = antesF;
+  simkl_esquecer(); free(bibTexto); bibTexto = NULL;
+  OK("long list: the shows just watched stay, and every card is a next episode");
+}
+
+// A pause left behind goes, and what follows takes its place; one newer than
+// that is someone watching, and stays.
+static void retomadaPausaVelha(void) {
+#define PAUSA(id, tipo, simkl, n, t, e) "{\"id\":" id ",\"progress\":45,\"paused_at\":\"2026-11-10T10:00:00Z\",\"type\":\"episode\"," \
+  "\"episode\":{\"season\":1,\"number\":" n ",\"tvdb_season\":" t ",\"tvdb_number\":" e "},\"" tipo "\":{\"title\":\"P\",\"ids\":{\"simkl\":" simkl ",\"imdb\":\"tt" simkl "\"}}}"
+#define ESPECIAL(id, simkl, s, n, t, e) "{\"id\":" id ",\"progress\":45,\"paused_at\":\"2026-11-10T10:00:00Z\",\"type\":\"episode\"," \
+  "\"episode\":{\"season\":" s ",\"number\":" n ",\"tvdb_season\":" t ",\"tvdb_number\":" e "},\"anime\":{\"title\":\"P\",\"ids\":{\"simkl\":" simkl ",\"imdb\":\"tt" simkl "\"}}}"
+// E3 and the special S0E9 watched `antes`, E7 watched `depois`.
+#define VISTOS(antes, depois) "\"seasons\":[{\"number\":0,\"episodes\":[{\"number\":9,\"watched_at\":\"" antes "\"}]}," \
+  "{\"number\":1,\"episodes\":[{\"number\":3,\"watched_at\":\"" antes "\"},{\"number\":7,\"watched_at\":\"" depois "\"}]}]"
+#define UM3(prox, quando, id, eps) "{\"next_to_watch\":" prox ",\"last_watched_at\":\"" quando "\"," eps ",\"show\":{\"title\":\"P\",\"ids\":{\"simkl\":" id ",\"imdb\":\"tt" id "\"}}}"
+#define UM(prox, quando, id) UM3(prox, quando, id, VISTOS("2026-11-08T10:00:00Z", quando))
+#define SERIE(prox, quando) "{\"shows\":[" UM(prox, quando, "70") "]}"
+#define ANIME(prox, quando) "{\"anime\":[" UM(prox, quando, "71") "]}"
+#define VELHO "2026-11-09T10:00:00Z"
+#define NOVO "2026-11-20T10:00:00Z"
+#define SERIE_ANTES(prox) "{\"shows\":[" UM3(prox, NOVO, "70", VISTOS(NOVO, VELHO)) "]}"
+#define ANIME_ANTES(prox) "{\"anime\":[" UM3(prox, NOVO, "71", VISTOS(NOVO, VELHO)) "]}"
+// As Simkl sends some titles: the show's block first, with a "seasons" of its own.
+#define UM_EXT(prox, id) "{\"show\":{\"title\":\"P\",\"ids\":{\"simkl\":" id ",\"imdb\":\"tt" id "\"},\"ext_ids\":{\"x\":{\"seasons\":[0],\"episodes\":[1]}}}," \
+  "\"next_to_watch\":" prox ",\"last_watched_at\":\"" NOVO "\"," VISTOS(VELHO, NOVO) "}"
+#define NADA "{\"shows\":[],\"anime\":[]}"
+  const char *a = WATCHING, *b = WATCHING_ANIME, *c = FEITO_SERIES, *d = FEITO_ANIME, *h = HOLD, *x = DROPPED, *p = PLAYBACK;
+  static CatItem v[16];
+  int n;
+  static const struct { const char *nome, *assiste, *anime, *feito, *feitoA, *hold, *drop, *ativ; int serie, anim; const char *entra; } casos[] = {
+    { "nothing since",       SERIE("\"S01E05\"", "2026-11-09T10:00:00Z"), ANIME("\"E5\"", "2026-11-09T10:00:00Z"), 0, 0, 0, 0, 0, 1, 1, 0 },
+    // Watched already, with an episode before it or a special watched since.
+    { "earlier one watched", SERIE_ANTES("\"S01E08\""), ANIME_ANTES("\"E8\""), 0, 0, 0, 0, 0, 1, 1, 0 },
+    { "earlier, all done",   0, 0, SERIE_ANTES("null"), ANIME_ANTES("null"), 0, 0, 0, 1, 1, 0 },
+    { "watched past it",     SERIE("\"S01E08\"", "2026-11-20T10:00:00Z"), ANIME("\"E8\"", "2026-11-20T10:00:00Z"), 0, 0, 0, 0, 0, 0, 0, "tt70:1:8" },
+    { "past, ext_ids first", "{\"shows\":[" UM_EXT("\"S01E08\"", "70") "]}", "{\"anime\":[" UM_EXT("\"E8\"", "71") "]}", 0, 0, 0, 0, 0, 0, 0, "tt70:1:8" },
+    { "past, then paused",   SERIE("\"S01E08\"", "2026-11-09T10:00:00Z"), ANIME("\"E8\"", "2026-11-09T10:00:00Z"), 0, 0, 0, 0, 0, 1, 1, 0 },
+    { "finished",            0, 0, SERIE("null", "2026-11-20T10:00:00Z"), ANIME("null", "2026-11-20T10:00:00Z"), 0, 0, 0, 0, 0, 0 },
+    { "watched again",       0, 0, SERIE("null", "2026-11-09T10:00:00Z"), ANIME("null", "2026-11-09T10:00:00Z"), 0, 0, 0, 1, 1, 0 },
+    { "on hold",             0, 0, 0, 0, SERIE("\"S01E05\"", "2026-11-09T10:00:00Z"), 0, "{\"all\":\"a\",\"tv_shows\":{\"hold\":\"2026-11-15T10:00:00Z\"}}", 0, 1, 0 },
+    { "hold, then paused",   0, 0, 0, 0, SERIE("\"S01E05\"", "2026-11-09T10:00:00Z"), 0, "{\"all\":\"a\",\"tv_shows\":{\"hold\":\"2026-11-09T10:00:00Z\"}}", 1, 1, 0 },
+    { "hold, no date",       0, 0, 0, 0, SERIE("\"S01E05\"", "2026-11-09T10:00:00Z"), 0, 0, 0, 1, 0 },
+    { "dropped",             0, 0, 0, 0, 0, ANIME("\"E5\"", "2026-11-09T10:00:00Z"), 0, 1, 0, 0 } };
+  // The anime's fifth episode is S2E17 on TVDB: its next, "E8", is not before it.
+  PLAYBACK = "[" PAUSA("81", "show", "70", "5", "1", "5") "," PAUSA("82", "anime", "71", "5", "2", "17") "]";
+  for (size_t i = 0; i < sizeof casos / sizeof *casos; i++) {
+    WATCHING = casos[i].assiste ? casos[i].assiste : NADA; WATCHING_ANIME = casos[i].anime ? casos[i].anime : NADA;
+    FEITO_SERIES = casos[i].feito ? casos[i].feito : NADA; FEITO_ANIME = casos[i].feitoA ? casos[i].feitoA : NADA;
+    HOLD = casos[i].hold ? casos[i].hold : NADA; DROPPED = casos[i].drop ? casos[i].drop : NADA;
+    atividadesInteiras = casos[i].ativ;
+    n = refazerRetomada(v, 16);
+    if (temCartao(v, n, "tt70:1:5", 45) != casos[i].serie || temCartao(v, n, "tt71:2:17", 45) != casos[i].anim ||
+        (casos[i].entra && !(temCartao(v, n, casos[i].entra, 0) && simkl_e_a_seguir(casos[i].entra)))) {
+      fprintf(stderr, "stale pause: %s\n", casos[i].nome);
+      assert(0);
+    }
+  }
+  // A paused special stays whatever regular episode is watched: Simkl has it in
+  // season 0 (tt71) or, with only TVDB calling it one, among the others (tt73).
+  // tt76 is a special for Simkl alone. On hold they go like the rest.
+  PLAYBACK = "[" ESPECIAL("83", "71", "0", "1", "0", "1") "," ESPECIAL("84", "73", "1", "5", "0", "2") ","
+    ESPECIAL("85", "76", "0", "1", "2", "1") "]";
+  FEITO_SERIES = FEITO_ANIME = HOLD = DROPPED = WATCHING = NADA; atividadesInteiras = NULL;
+  WATCHING_ANIME = "{\"anime\":[" UM("\"E8\"", NOVO, "71") "," UM("\"E8\"", NOVO, "73") "," UM("\"E8\"", NOVO, "76") "]}";
+  n = refazerRetomada(v, 16);
+  assert(temCartao(v, n, "tt71:0:1", 45)); assert(temCartao(v, n, "tt73:0:2", 45)); assert(temCartao(v, n, "tt76:2:1", 45));
+  HOLD = WATCHING_ANIME; WATCHING_ANIME = NADA;
+  n = refazerRetomada(v, 16);
+  assert(!temCartao(v, n, "tt71:0:1", 45) && !temCartao(v, n, "tt73:0:2", 45) && !temCartao(v, n, "tt76:2:1", 45));
+  // A special goes once that same one is watched after the pause (tt71 by
+  // Simkl's season 0, tt73 by TVDB's, tt70 a regular show's), and not for
+  // another one (tt76) or for a regular episode with its number (tt77, tt80). Seen
+  // before the pause, it is being watched again (tt78). A special watched, even
+  // numbered among the others, ends no regular pause (tt79).
+#define EP(n, t, e, quando) "{\"number\":" n ",\"watched_at\":\"" quando "\",\"tvdb\":{\"season\":" t ",\"episode\":" e "}}"
+#define VIU(n) "{\"number\":" n ",\"watched_at\":\"" NOVO "\"}"
+#define TEMP(t, eps) "{\"number\":" t ",\"episodes\":[" eps "]}"
+#define COM(id, temps) UM3("\"E8\"", NOVO, id, "\"seasons\":[" temps "]")
+  PLAYBACK = "[" ESPECIAL("83", "71", "0", "1", "0", "1") "," ESPECIAL("84", "73", "1", "5", "0", "2") ","
+    PAUSA("85", "show", "70", "3", "0", "3") "," ESPECIAL("86", "76", "0", "1", "0", "1") ","
+    ESPECIAL("87", "77", "1", "5", "0", "2") "," ESPECIAL("88", "78", "0", "1", "0", "1") "," PAUSA("89", "anime", "79", "5", "2", "17") ","
+    PAUSA("90", "show", "80", "3", "0", "3") "]";
+  HOLD = NADA;
+  WATCHING = "{\"shows\":[" UM3("\"S01E08\"", NOVO, "70", "\"seasons\":[" TEMP("0", VIU("3")) "]") ","
+    UM3("\"S01E08\"", NOVO, "80", "\"seasons\":[" TEMP("1", VIU("3") "," VIU("4")) "]") "]}";
+  WATCHING_ANIME = "{\"anime\":[" COM("71", TEMP("0", EP("1", "0", "1", NOVO))) "," COM("73", TEMP("1", EP("5", "0", "2", NOVO))) ","
+    COM("76", TEMP("0", EP("2", "0", "2", NOVO)) "," TEMP("1", EP("1", "2", "1", NOVO))) "," COM("77", TEMP("1", EP("5", "2", "5", NOVO))) ","
+    COM("78", TEMP("0", EP("1", "0", "1", VELHO))) "," COM("79", TEMP("0", EP("9", "0", "9", NOVO)) "," TEMP("1", EP("7", "0", "4", NOVO))) "]}";
+  n = refazerRetomada(v, 16);
+  assert(!temCartao(v, n, "tt71:0:1", 45)); assert(!temCartao(v, n, "tt73:0:2", 45)); assert(!temCartao(v, n, "tt70:0:3", 45));
+  assert(temCartao(v, n, "tt76:0:1", 45)); assert(temCartao(v, n, "tt77:0:2", 45)); assert(temCartao(v, n, "tt78:0:1", 45));
+  assert(temCartao(v, n, "tt79:2:17", 45)); assert(temCartao(v, n, "tt80:0:3", 45));
+  // Many at once, in another order than the library: each has its own answer.
+  // tt75 is not in the library, and tt74 was dropped.
+  PLAYBACK = "[" PAUSA("91", "show", "75", "5", "1", "5") "," PAUSA("92", "anime", "73", "5", "2", "17") ","
+    PAUSA("93", "show", "70", "5", "1", "5") "," PAUSA("94", "show", "72", "5", "1", "5") ","
+    PAUSA("95", "show", "74", "5", "1", "5") "," PAUSA("96", "anime", "71", "5", "2", "17") ","
+    PAUSA("97", "show", "77", "5", "1", "5") "]";
+  WATCHING = "{\"shows\":[" UM("\"S01E05\"", "2026-11-09T10:00:00Z", "77") "," UM("\"S01E05\"", "2026-11-09T10:00:00Z", "72") "," UM("\"S01E08\"", "2026-11-20T10:00:00Z", "70") "]}";
+  WATCHING_ANIME = "{\"anime\":[" UM("\"E8\"", "2026-11-20T10:00:00Z", "71") "," UM("\"E5\"", "2026-11-09T10:00:00Z", "73") "]}";
+  FEITO_SERIES = FEITO_ANIME = HOLD = NADA; DROPPED = "{\"shows\":[" UM("\"S01E05\"", "2026-11-09T10:00:00Z", "74") "]}";
+  atividadesInteiras = NULL;
+  n = refazerRetomada(v, 16);
+  { int pausados = 0;
+    for (int i = 0; i < n; i++) pausados += v[i].progresso == 45;
+    assert(pausados == 4 && temCartao(v, n, "tt70:1:8", 0) && temCartao(v, n, "tt75:1:5", 45) &&
+           temCartao(v, n, "tt73:2:17", 45) && temCartao(v, n, "tt72:1:5", 45) && temCartao(v, n, "tt77:1:5", 45)); }
+  // A row's worth of dropped shows first: the paused ones behind them come in,
+  // up to the row's size, in the answer's order.
+  { static char play[20000], largados[20000];
+    size_t k = (size_t)snprintf(play, sizeof play, "["), q = (size_t)snprintf(largados, sizeof largados, "{\"shows\":[");
+    for (int i = 0; i < 60; i++) {
+      k += (size_t)snprintf(play + k, sizeof play - k, "%s{\"id\":%d,\"progress\":45,\"paused_at\":\"2026-11-10T10:00:00Z\",\"type\":\"episode\","
+        "\"episode\":{\"season\":1,\"number\":5},\"show\":{\"title\":\"P\",\"ids\":{\"simkl\":%d,\"imdb\":\"tt6%03d\"}}}", i ? "," : "", 600 + i, 6000 + i, i);
+      if (i < 40) q += (size_t)snprintf(largados + q, sizeof largados - q, "%s{\"next_to_watch\":\"S01E05\",\"last_watched_at\":\"" VELHO "\","
+        "\"show\":{\"title\":\"P\",\"ids\":{\"simkl\":%d,\"imdb\":\"tt6%03d\"}}}", i ? "," : "", 6000 + i, i);
+    }
+    snprintf(play + k, sizeof play - k, "]"); snprintf(largados + q, sizeof largados - q, "]}");
+    PLAYBACK = play; DROPPED = largados; WATCHING = WATCHING_ANIME = NADA;
+    n = refazerRetomada(v, 16);
+    assert(n == 16);
+    for (int i = 40; i < 56; i++) {
+      char id[24];
+      snprintf(id, sizeof id, "tt6%03d:1:5", i);
+      assert(temCartao(v, n, id, 45));
+    }
+  }
+  WATCHING = a; WATCHING_ANIME = b; FEITO_SERIES = c; FEITO_ANIME = d; HOLD = h; DROPPED = x; PLAYBACK = p;
+  simkl_esquecer(); free(bibTexto); bibTexto = NULL;
+  OK("a pause left behind goes; one newer than the library stays");
+}
+
+// One show, one Simkl entry per season, one IMDb ID: Kaiju No. 8. A pause in the
+// first (S1E10) goes once a later episode is watched in another entry.
+static void retomadaTemporadas(void) {
+#define TEMPORADA(simkl, mapa, prox, quando, eps) "{\"status\":\"watching\",\"mapped_tvdb_seasons\":[" mapa "],\"next_to_watch\":" prox \
+  ",\"last_watched_at\":\"" quando "\",\"show\":{\"title\":\"K\",\"ids\":{\"simkl\":" simkl ",\"imdb\":\"tt90\"}},\"seasons\":[" eps "]}"
+#define S1 TEMPORADA("90", "1", "\"E10\"", VELHO, TEMP("1", EP("9", "1", "9", VELHO)))
+  const char *a = WATCHING, *b = WATCHING_ANIME, *c = FEITO_SERIES, *d = FEITO_ANIME, *h = HOLD, *x = DROPPED, *p = PLAYBACK;
+  static CatItem v[16];
+  static const struct { const char *nome, *anime; int pausa; const char *entra; } casos[] = {
+    { "season 2 watched since", S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "1", NOVO))), 0, "tt90:2:2" },
+    { "season 2 comes first",   TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "1", NOVO))) "," S1, 0, "tt90:2:2" },
+    // The season's second part counts from 1 again.
+    { "season 2, part 2",       S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "13", NOVO))), 0, "tt90:2:14" },
+    { "seasons 2 and 3",        S1 "," TEMPORADA("91", "2", "\"E13\"", VELHO, TEMP("1", EP("12", "2", "12", VELHO))) ","
+      TEMPORADA("92", "3", "\"E2\"", NOVO, TEMP("1", EP("1", "3", "1", NOVO))), 0, "tt90:3:2" },
+    { "the first's part 2",     S1 "," TEMPORADA("91", "1", "null", NOVO, TEMP("1", EP("1", "1", "13", NOVO))), 0, 0 },
+    { "season 2 before it",     S1 "," TEMPORADA("91", "2", "\"E2\"", VELHO, TEMP("1", EP("1", "2", "1", VELHO))), 1, 0 },
+    { "an earlier episode",     S1 "," TEMPORADA("91", "1", "\"E2\"", NOVO, TEMP("1", EP("1", "1", "3", NOVO))), 1, 0 },
+    { "a special, by TVDB",     S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "0", "3", NOVO))), 1, 0 },
+    { "a special, by Simkl",    S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("0", EP("1", "2", "3", NOVO))), 1, 0 },
+    { "without TVDB's numbers", S1 "," TEMPORADA("91", "2", "\"E12\"", NOVO, TEMP("1", VIU("11"))), 1, 0 } };
+  FEITO_SERIES = FEITO_ANIME = HOLD = DROPPED = WATCHING = NADA; atividadesInteiras = NULL;
+  for (size_t i = 0; i < sizeof casos / sizeof *casos; i++) {
+    char lib[2000];
+    snprintf(lib, sizeof lib, "{\"anime\":[%s]}", casos[i].anime);
+    WATCHING_ANIME = lib;
+    PLAYBACK = "[" PAUSA("81", "anime", "90", "10", "1", "10") "]";
+    int n = refazerRetomada(v, 16), nela = 0;
+    for (int j = 0; j < n; j++) nela += !strncmp(v[j].imdb, "tt90", 4);
+    if (temCartao(v, n, "tt90:1:10", 45) != casos[i].pausa || nela != 1 ||
+        (casos[i].entra && !(temCartao(v, n, casos[i].entra, 0) && simkl_e_a_seguir(casos[i].entra)))) {
+      fprintf(stderr, "seasons apart: %s\n", casos[i].nome);
+      assert(0);
+    }
+    // A paused special asks for itself only.
+    PLAYBACK = "[" ESPECIAL("82", "90", "0", "1", "0", "1") "," ESPECIAL("83", "90", "0", "2", "1", "11") "]";
+    n = refazerRetomada(v, 16);
+    assert(temCartao(v, n, "tt90:0:1", 45)); assert(temCartao(v, n, "tt90:1:11", 45));
+  }
+  WATCHING = a; WATCHING_ANIME = b; FEITO_SERIES = c; FEITO_ANIME = d; HOLD = h; DROPPED = x; PLAYBACK = p;
+  simkl_esquecer(); free(bibTexto); bibTexto = NULL;
+  OK("one entry per season: a pause goes for a later season, and its next is TVDB's");
 }
 
 static void maisMenos(void) {
@@ -1368,6 +1592,9 @@ int main(int argc, char **argv) {
   retomadaDupAlias();
   retomadaCheia();
   OK("retomadaCheia: 64 nunca-iniciados nao bloqueiam quem tem historico");
+  retomadaListaLonga();
+  retomadaPausaVelha();
+  retomadaTemporadas();
   printf("simkl_cw: tudo ok\n");
   return 0;
 }

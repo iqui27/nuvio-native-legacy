@@ -26,6 +26,9 @@ void contapend_reenviar_com(int (*f)(const char *, const char *, const VistoPar 
 }
 #include <time.h>
 
+// Optional for the tests that link this file without the map.
+extern int vistoep_origem(const char *, int, int, VistoOrigem *) NV_PERFIL_OPCIONAL;
+
 // Mesmo prototipo que contalib.c e app.c usam; mora em catalogo.c.
 extern void cat_historico_definir_tempo(const char *imdb, const char *tipo, int visto, long long ms);
 
@@ -47,6 +50,7 @@ typedef struct {
   char tipo[8];
   int  temp, ep;       // 0/0 = titulo inteiro (season/episode nulos)
   int  tvdbEp;         // exact Trakt episode target; 0 = use numeric pair
+  VistoOrigem origem;  // exact Simkl episode of a '-'; 0 = use numeric pair
   long long ms;        // quando a pessoa fez o gesto
   long long confMs;
   char nome[160];
@@ -131,7 +135,7 @@ static void gravar(void) {
   char arq[128], *buf, *p;
   size_t tam = 64;
   int i;
-  for (i = 0; i < nEnt; i++) tam += sizeof(Ent) + 64;   // linha <= campos + TABs
+  for (i = 0; i < nEnt; i++) tam += sizeof(Ent) + 96;   // linha <= campos + TABs
   buf = (char *)malloc(tam);
   if (!buf) return;
   p = buf;
@@ -139,10 +143,10 @@ static void gravar(void) {
   for (i = 0; i < nEnt; i++) {
     const Ent *e = &ents[i];
     int k = snprintf(p, tam - (size_t)(p - buf),
-                     "%c\t%c\t%d\t%d\t%s\t%s\t%d\t%d\t%lld\t%lld\t%s\t%s\t%d\t%d\n",
+                     "%c\t%c\t%d\t%d\t%s\t%s\t%d\t%d\t%lld\t%lld\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n",
                      e->sup, e->op, e->conf, e->perfil, e->id, e->tipo,
                      e->temp, e->ep, e->ms, e->confMs, e->nome, e->poster,
-                     e->destinos, e->tvdbEp);
+                     e->destinos, e->tvdbEp, e->origem.entrada, e->origem.temp, e->origem.ep);
     if (k < 0 || (size_t)k >= tam - (size_t)(p - buf)) break;
     p += k;
   }
@@ -173,12 +177,12 @@ static void lerArquivo(void) {
   b = dados_ler(arq);
   if (!b) return;
   for (linha = b; linha && *linha;) {
-    char *fim = strchr(linha, '\n'), *c[14];
+    char *fim = strchr(linha, '\n'), *c[17];
     int k = 0;
     if (fim) *fim = 0;
     c[k++] = linha;
     { char *q;
-      for (q = linha; *q && k < 14; q++) if (*q == '\t') { *q = 0; c[k++] = q + 1; } }
+      for (q = linha; *q && k < 17; q++) if (*q == '\t') { *q = 0; c[k++] = q + 1; } }
     if (k >= 10 && (c[0][0] == 'V' || c[0][0] == 'L') &&
         (c[1][0] == '+' || c[1][0] == '-') && c[4][0] && caber(nEnt + 1)) {
       Ent *e = &ents[nEnt];
@@ -198,6 +202,7 @@ static void lerArquivo(void) {
       e->destinos = k > 12 ? atoi(c[12]) : (e->conf ? 0 : VISTO_CONTA);
       e->tvdbEp = k > 13 ? atoi(c[13]) : 0;
       if (e->tvdbEp < 0) e->tvdbEp = 0;
+      if (k > 16) e->origem = (VistoOrigem){ atoi(c[14]), (short)atoi(c[15]), (short)atoi(c[16]) };
       if (e->perfil > 0) nEnt++;
     }
     linha = fim ? fim + 1 : NULL;
@@ -306,6 +311,7 @@ static int registrar(char sup, int perfil, const char *id, const char *tipo,
   x->confMs = 0;
   x->ms = ms;
   x->tvdbEp = 0;
+  x->origem = (VistoOrigem){0};
   limpo(x->tipo, sizeof x->tipo, tipo && tipo[0] ? tipo : (sup == 'V' && e > 0 ? "series" : "movie"));
   if (strcmp(x->tipo, "series") && strcmp(x->tipo, "movie"))
     snprintf(x->tipo, sizeof x->tipo, "%s",
@@ -407,6 +413,8 @@ long long contapend_gesto_alvos(const char *imdb, const char *tipo,
       ents[p].destinos = destinos & (VISTO_TRAKT | VISTO_SIMKL | VISTO_CONTA);
       ents[p].conf = !ents[p].destinos;
       ents[p].tvdbEp = tvdbEps && tvdbEps[i] > 0 ? tvdbEps[i] : 0;
+      if (n && !visto && (destinos & VISTO_SIMKL) && vistoep_origem)
+        vistoep_origem(imdb, t, e, &ents[p].origem);
     }
   }
   if (k) gravar();
@@ -487,6 +495,18 @@ static void confirmar(const char *usu, const Ent *env, int n, int destino) {
     gravar();
   }
   pthread_mutex_unlock(&trava);
+}
+
+int contapend_origem(const char *imdb, int t, int e, VistoOrigem *o) {
+  char id[24];
+  *o = (VistoOrigem){0};
+  idVisto(imdb, id, sizeof id);
+  pthread_mutex_lock(&trava);
+  garantir();
+  int k = achar('V', perfis_ativo(), id, t, e);
+  if (k >= 0 && ents[k].op == '-') *o = ents[k].origem;
+  pthread_mutex_unlock(&trava);
+  return o->entrada > 0;
 }
 
 int contapend_gesto_atual(const char *imdb, int t, int e, long long ms) {

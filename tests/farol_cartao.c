@@ -188,6 +188,7 @@ void mkvass_preparo_cancelar(MkvassPreparo **p) { if (p) *p = NULL; }
 // Xtream / Rede / Debrid / Addons / Farol Home stubs
 int xtream_url_limitada(const char *u) { (void)u; return c_xtreamLimitada; }
 int xtream_conexoes_limitadas(void) { return 0; }
+int xtream_canal_limitado(const char *id) { (void)id; return 0; }
 int rede_saude_offline(void) { return c_offline; }
 int addons_n(void) { return c_addonsN; }
 int addons_ocupado(void) { return 0; }
