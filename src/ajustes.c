@@ -8435,6 +8435,8 @@ static int soNaTv(int op) {
     case AJ_SENSE_BYOK_PROVEDOR:
     case AJ_SENSE_BYOK_CHAVE:
     case AJ_SENSE_BYOK_APAGAR:
+    // A calibracao e do painel, nao da pessoa: vale para todos os perfis desta TV.
+    case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:
       return 1;
     default:
       return 0;

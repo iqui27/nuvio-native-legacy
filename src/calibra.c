@@ -7,6 +7,7 @@
 #include "idioma.h"
 #include "layout.h"
 #include "nv_tokens.h"
+#include "ponteiro.h"
 #include "tex_cache.h"
 #include "text.h"
 #include <math.h>
@@ -42,6 +43,7 @@ static int estaOled(void) {
 int calibra_aberta(void) { return aberta; }
 static int jaFeita(void) { char *s = dados_ler(CAL_ARQ); int v = s && s[0]; free(s); return v; }
 
+static void confirmar(void);
 static void provar(void) { ajustes_calibra_provar(nivel[P_LUZ], nivel[P_TEXTO]); }
 
 void calibra_abrir(void) {
@@ -52,6 +54,8 @@ void calibra_abrir(void) {
   const int feita = jaFeita();
   for (int i = 0; i < 2; i++) nivel[i] = feita ? antes[i] : sugere[i];
   temLuz = ajustes_home_layout() == HOME_LAYOUT_DINAMICA && ajustes_fundo_din() == 4;
+  // Sem a pergunta da luz, a escolha dela fica como a pessoa deixou nos Ajustes.
+  if (!temLuz) nivel[P_LUZ] = antes[P_LUZ];
   passo = temLuz ? P_LUZ : P_TEXTO;
   botao = 0; entra = 0.0f; placaX = -1.0f; mexeu = SDL_GetTicks();
   aberta = 1;
@@ -99,16 +103,27 @@ void calibra_evento(const SDL_Event *e) {
   if (passo == P_FIM) {
     if (k == SDLK_LEFT && botao > 0) botao--;
     else if (k == SDLK_RIGHT && botao < 1) botao++;
-    else if (ok && botao == 0) fechar(1);
-    else if (ok) { passo = temLuz ? P_LUZ : P_TEXTO; botao = 0; placaX = -1.0f; }
+    else if (ok) confirmar();
     return;
   }
   if (k == SDLK_LEFT && nivel[passo] > 0) nivel[passo]--;
   else if (k == SDLK_RIGHT && nivel[passo] < 3) nivel[passo]++;
-  else if (ok) { passo++; placaX = -1.0f; return; }
+  else if (ok) { confirmar(); return; }
   else return;
   provar();
 }
+
+// O DEDO E O CURSOR: cada nivel e cada botao e um alvo, com a mesma acao das teclas.
+static void focarP(int l, int c) {
+  if (l == 1) { botao = c; return; }
+  if (passo < P_FIM && nivel[passo] != c) { nivel[passo] = c; provar(); }
+}
+static void confirmar(void) {
+  if (passo != P_FIM) { passo++; placaX = -1.0f; }
+  else if (botao == 0) fechar(1);
+  else { passo = temLuz ? P_LUZ : P_TEXTO; botao = 0; placaX = -1.0f; }
+}
+static void ativarP(int l, int c) { focarP(l, c); confirmar(); }
 
 static void cor(GfxRect r, float raio, unsigned c, float a) {
   gfx_cor(r, raio > 0 ? fminf(raio / r.h, 0.5f) : 0.0f, GFX_TOK_RGB(c), GFX_TOK_A(c) * a);
@@ -171,6 +186,7 @@ void calibra_desenhar(void) {
     if (m) { const char *t = deit[0]; deit[0] = deit[m]; deit[m] = t; } }
   const int fim = passo == P_FIM;
   gfx_opacidade_grupo = 1.0f;
+  ponteiro_camada();
   cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, NV_C_BG_NEUTRAL, 1);
   if (temLuz && nD) {
     // No resultado a luz do lado mais fraco e a do forte coberta pela base: uma sala so.
@@ -215,6 +231,7 @@ void calibra_desenhar(void) {
     for (int i = 0; i < 2; i++) {
       GfxRect r = { x, y + (h - 64) * 0.5f, larg[i], 64 };
       const int on = botao == i; const float c = on ? 0.05f : 0.95f;
+      ponteiro_alvo(r.x, r.y, r.w, r.h, focarP, ativarP, 1, i);
       cor(r, NV_R_CARD, on ? NV_C_GLASS_FG : NV_C_GLASS_CHIP, a);
       txt_desenhar_tom(l[i], r.x + 28, r.y + (r.h - (float)l[i].h) * 0.5f, c, c, c, a);
       x += larg[i] + 12;
@@ -237,6 +254,7 @@ void calibra_desenhar(void) {
   for (int i = 0; i < 4; i++) {
     const float x = x0 + (float)i * passoX, k = anim_clamp(1.0f - fabsf(placaX - x) / passoX, 0, 1);
     const float c = k > 0.5f ? 0.05f : 0.95f;
+    ponteiro_alvo(x, ty, cw, 226, focarP, ativarP, 0, i);
     GfxRect m = { x + 10, ty + 10, cw - 20, 124 };
     cor(m, 12, NV_C_BG_NEUTRAL, a);
     if (passo == P_LUZ) {
