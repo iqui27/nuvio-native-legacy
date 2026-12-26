@@ -12,8 +12,9 @@ static char ultChave[USO_CHAVE], ultImdb[64]; static Uint32 ultEm;
 
 static int hojeDia(int *semana) {
   time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); if (semana) *semana = (tm.tm_wday + 6) % 7;
-  // O dia vira as 5h: a noite que passa da meia-noite e uma so.
-  return (int)((t + tm.tm_gmtoff - 5 * 3600) / 86400);
+  // O dia vira as 5h: a noite que passa da meia-noite e uma so. timegm sobre a hora local da o
+  // instante ja com o fuso (o struct tm do Windows nao tem tm_gmtoff).
+  return (int)((timegm(&tm) - 5 * 3600) / 86400);
 }
 void usofil_envelhecer(UsoHome *u, int hoje) {
   if (!u->meiaVida) u->meiaVida = hoje;
