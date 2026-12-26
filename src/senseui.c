@@ -3070,6 +3070,7 @@ static unsigned corPx(int r, int g, int b, float a) {
   if (a > 1.0f) a = 1.0f;
   return ((unsigned)r << 24) | ((unsigned)g << 16) | ((unsigned)b << 8) | (unsigned)(a * 255.0f + 0.5f);
 }
+static unsigned corPxTok(unsigned tok, float a) { return corPx((int)(tok >> 24), (int)((tok >> 16) & 255u), (int)((tok >> 8) & 255u), GFX_TOK_A(tok) * a); }
 // UM SO MATERIAL (SENSE.md 3, 23/12): grafite do alto #1A1B1F a base #0F1012, o
 // veu de 300 px com a dobra colorida nos 760 px da direita e o fio de 6 %, em
 // Vidro e em Solido. Feito, desfeito e erro nao tingem o palco. O veu e assado
@@ -3254,7 +3255,7 @@ static void cartaz(const char *poster, GLuint tex, GfxRect r, float raio, float 
   if (tex) gfx_rect(r, tex, GFX_ARTE_M6, 0.0f, 0.0f, 0.0f, rn, 1.0f, 1, 1, a);
   else corTok(r, rn, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_INFO, a);
   { float k = (1.0f - f) * cartazSoma;
-    if (k > 0.004f) gfx_cor(r, rn, 0x08 / 255.0f, 0x0B / 255.0f, 0x14 / 255.0f, 0.40f * k * a); }
+    if (k > 0.004f) gfx_cor(r, rn, GFX_TOK_RGB(NV_C_DOCK_VEU), 0.40f * k * a); }
 }
 enum { LEG_RESPOSTA = 0, LEG_SOFA, LEG_MIX, LEG_JANELA, LEG_GUIADA };
 static void desenharPosterGrade(const SenseTitulo *st, GfxRect r, float foco, float a, int leg) {
@@ -3318,7 +3319,7 @@ static void pilulaFundo(GfxRect r, float fo, float a) {
     gfx_recorte_voltar(q); }
   if (fo > 0.01f) {
     static const float P[2] = { 0.0f, 1.0f };
-    const unsigned c[2] = { corPx(255, 255, 255, fo * a), corPx(236, 237, 240, fo * a) };
+    const unsigned c[2] = { corPxTok(NV_C_DOCK_FOLHA_1, fo * a), corPxTok(NV_C_DOCK_FOLHA_2, fo * a) };
     gfx_degrade(r, r.h * 0.5f, 0, 2, P, c);
     if (ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.92f * fo * a);
   }
@@ -3407,11 +3408,11 @@ static void barraFundo(GfxRect r, float f, float a) {
   if (e != barraLuz.estado) sense_luz_estado(&barraLuz, e, 0.0f);
   if (agora != em) sense_luz_passo(&barraLuz, em ? (float)(agora - em) / 1000.0f : 0.0f, 0.0f, red);
   em = agora;
-  gfx_cor(r, 0.5f, 0x0B / 255.0f, 0x11 / 255.0f, 0x20 / 255.0f, (1.0f - f) * a);
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SENSE_CAMPO_FUNDO), (1.0f - f) * a);
   gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.12f * (1.0f - f) * a);
   if (f > 0.01f) {
     static const float P[4] = { 0.0f, 0.36f, 0.75f, 1.0f }, Q[2] = { 0.0f, 0.5f };
-    const unsigned c[4] = { corPx(0x2B, 0x5C, 0xB8, f * a), corPx(0x24, 0x44, 0x91, f * a), corPx(0x1D, 0x2C, 0x62, f * a), corPx(0x1B, 0x23, 0x50, f * a) };
+    const unsigned c[4] = { corPxTok(NV_C_SENSE_CAMPO_1, f * a), corPxTok(NV_C_SENSE_CAMPO_2, f * a), corPxTok(NV_C_SENSE_CAMPO_3, f * a), corPxTok(NV_C_SENSE_CAMPO_4, f * a) };
     const unsigned l[2] = { corPx(255, 255, 255, 0.09f * f * a), corPx(255, 255, 255, 0.0f) };
     gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 8.0f, 22.0f, corPx(0, 0, 0, 0.35f * f * a));
     gfx_degrade(r, r.h * 0.5f, 1, 4, P, c);
@@ -3698,7 +3699,7 @@ static int sofaSlot(int idx, char *nome, size_t cap, int *est, int *sel) {
 }
 static void pilulaFocoNome(GfxRect r, float a) {
   static const float P[2] = { 0.0f, 1.0f };
-  const unsigned c[2] = { corPx(255, 255, 255, a), corPx(236, 237, 240, a) };
+  const unsigned c[2] = { corPxTok(NV_C_DOCK_FOLHA_1, a), corPxTok(NV_C_DOCK_FOLHA_2, a) };
   gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 6.0f, 18.0f, corPx(0, 0, 0, 0.22f * a));
   gfx_degrade(r, r.h * 0.5f, 0, 2, P, c);
 }

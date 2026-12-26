@@ -142,7 +142,7 @@ static float capaSoma, capaSomaQ;
 static void veuVizinha(GfxRect r, float raioPx, float f, float a) {
   float k = (1.0f - f) * capaSoma;
   if (f > capaSomaQ) capaSomaQ = f;
-  if (k > 0.004f) gfx_cor(r, raioPx / fminf(r.w, r.h), 0x08 / 255.0f, 0x0B / 255.0f, 0x14 / 255.0f, 0.40f * k * a);
+  if (k > 0.004f) gfx_cor(r, raioPx / fminf(r.w, r.h), GFX_TOK_RGB(NV_C_DOCK_VEU), 0.40f * k * a);
 }
 static GfxRect cresce(GfxRect r, float e) {
   if (reduzido()) return r;
@@ -1122,13 +1122,13 @@ static void pontos(TxtEstilo e, char p[][64], int n, float x, float cy, unsigned
 // O branco do foco: degrade minimo, o mesmo da Dock.
 static void folha(GfxRect r, float raioPx, float a) {
   static const float pos[2] = { 0.0f, 1.0f };
-  const unsigned c[2] = { corA(0xFFFFFFFFu, a), corA(0xECEDF0FFu, a) };
+  const unsigned c[2] = { corA(NV_C_DOCK_FOLHA_1, a), corA(NV_C_DOCK_FOLHA_2, a) };
   gfx_degrade(r, raioPx, 0, 2, pos, c);
 }
 static void vidro(GfxRect r, float a) {
   GfxRecorteAnt q;
   if (a <= 0.004f) return;
-  cor(r, 0.5f, 0xFFFFFF1Cu, a);
+  cor(r, 0.5f, NV_C_DOCK_VIDRO, a);
   q = gfx_recorte_dentro(r.x - 1.0f, r.y - 1.0f, r.w + 2.0f, r.h * 0.5f + 1.0f);
   gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.13f * a);
   gfx_recorte_voltar(q);
@@ -1143,7 +1143,7 @@ static GfxRect botao(float x, float y, float h, const char *ic, const char *rot,
   float cx = x + pad, cy = y + h * 0.5f;
   if (f < 0.995f) {
     vidro(r, a * (1.0f - f));
-    if (aceso > 0.01f) cor(r, 0.5f, 0xFFFFFF24u, a * aceso * (1.0f - f));
+    if (aceso > 0.01f) cor(r, 0.5f, NV_C_DOCK_ATIVO, a * aceso * (1.0f - f));
   }
   if (f > 0.005f) {
     gfx_sombra_caixa(r, h * 0.5f, 0, 10.0f, 28.0f, corMix(0u, NV_C_HOME21_C_00000066, f * a));

@@ -1707,7 +1707,7 @@ static void dkI(const char *ic, float x, float y, float tam, unsigned cor, float
 #define AVD_COR(r, g, b) (((unsigned)(r) << 24) | ((unsigned)(g) << 16) | ((unsigned)(b) << 8) | 255u)
 #define AVD_TINTA   AVD_COR(0x10, 0x18, 0x28)
 #define AVD_CARTAO  AVD_COR(0x28, 0x28, 0x2B)
-#define AVD_ALERTA  AVD_COR(0xF0, 0xB0, 0x5E)
+#define AVD_ALERTA  NV_C_SENSE_ATENCAO
 #define AVD_ALERTA_F AVD_COR(0x42, 0x36, 0x2D)
 static void dkSombra(GfxRect r, float raio, float v) {
   unsigned al = (unsigned)(56.0f * anim_clamp(v, 0.0f, 1.0f) + 0.5f);

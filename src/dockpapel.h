@@ -15,7 +15,8 @@
 // 0..1: quanto do que se desenha agora esta sobre o papel branco. Zerar ao fim da linha.
 static float dkPapel;
 
-#define DP_TINTA(al) (0x10182800u | (unsigned)(al))
+#define DP_ALFA(tok, al) (((tok) & ~255u) | (unsigned)(al))
+#define DP_TINTA(al) DP_ALFA(NV_C_DOCK_TINTA, al)
 // A tinta escura de um neutro claro; cor que informa (verde, ambar, azul) nao muda.
 static inline unsigned dp_tinta(unsigned cor) {
   unsigned r = cor >> 24, g = (cor >> 16) & 255u, b = (cor >> 8) & 255u, a = cor & 255u;
@@ -47,7 +48,7 @@ static inline float dp_acao(float dir, float cy, const char *ic, const char *rot
   if (q > 0.001f) {
     const float pos[2] = { 0.0f, 1.0f };
     unsigned al = (unsigned)(255.0f * q * a + 0.5f);
-    const unsigned cor[2] = { 0xFFFFFF00u | al, 0xECEDF000u | al };
+    const unsigned cor[2] = { DP_ALFA(NV_C_DOCK_FOLHA_1, al), DP_ALFA(NV_C_DOCK_FOLHA_2, al) };
     unsigned som = (unsigned)(56.0f * q * a + 0.5f);
     if (som) gfx_sombra_caixa(r, 24.0f, 0.0f, 6.0f, 18.0f, som);
     gfx_degrade(r, 24.0f, 0, 2, pos, cor);

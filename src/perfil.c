@@ -1626,7 +1626,7 @@ static void desenharDestaques(Uint32 agora, float a) {
         if (ajustes_vidro()) gfx_anel(ar, NV_R_TILE / ar.h, 1.f, GFX_TOK_RGB(NV_C_GLASS_HIGHLIGHT),
                                      GFX_TOK_A(NV_C_GLASS_HIGHLIGHT) * a * k);
       }
-      if (destVeu > 0.004f) gfx_cor(ar, NV_R_TILE / ar.h, 0x08 / 255.0f, 0x0B / 255.0f, 0x14 / 255.0f, 0.40f * destVeu * a);
+      if (destVeu > 0.004f) gfx_cor(ar, NV_R_TILE / ar.h, GFX_TOK_RGB(NV_C_DOCK_VEU), 0.40f * destVeu * a);
     }
     escreverTokBruta(papelBodyL(), dc->tit, NV_C_GLASS_FG,
                      cx + 4.f, PF_DEST_Y + PF_CARD_ART_H + NV_R_COMPACT + destDy, PF_CARD_W - 8.f, a);
