@@ -20,6 +20,8 @@
 #ifndef NV_PROXYTS_H
 #define NV_PROXYTS_H
 #include <stddef.h>
+#include <stdio.h>
+#include <string.h>
 
 // 1 nesta plataforma (webOS, .tpk e Mac; nao no navegador nem no Android).
 int  proxyts_disponivel(void);
@@ -100,6 +102,14 @@ void proxyts_dvr_reserva(int slot, const char *arquivo);
 // pacotes TS. Parte 0 = o arquivo pedido; as outras, "<nome>.p2.ts", ".p3.ts"...
 // 1 = existe; `bytes` = tamanho dela.
 int  proxyts_dvr_parte(int slot, int i, char *out, size_t n, unsigned long long *bytes);
+// O nome da parte `n` (1 = a propria `base`). dvr.c o usa para achar no disco,
+// depois de um reinicio, as partes que a vaga nova nao abriu.
+static inline void proxyts_dvr_nome_parte(const char *base, int n, char *out, size_t cap) {
+  size_t l = strlen(base);
+  if (n <= 1) { snprintf(out, cap, "%s", base); return; }
+  if (l > 3 && !strcmp(base + l - 3, ".ts")) l -= 3;
+  snprintf(out, cap, "%.*s.p%d.ts", (int)l, base, n);
+}
 int  proxyts_dvr_ativo(int slot);
 int  proxyts_dvr_estado(int slot, ProxytsDvrEstado *out);
 void proxyts_dvr_parar(int slot);

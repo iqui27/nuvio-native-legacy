@@ -2108,13 +2108,6 @@ static int dvrCapPararCb(void *u) {
   return ((DvrCapSlot *)u)->parar;
 }
 
-static void dvrNomeParte(const char *base, int n, char *out, size_t cap) {
-  size_t l = strlen(base);
-  if (n <= 1) { snprintf(out, cap, "%s", base); return; }
-  if (l > 3 && !strcmp(base + l - 3, ".ts")) l -= 3;
-  snprintf(out, cap, "%.*s.p%d.ts", (int)l, base, n);
-}
-
 // Abre a proxima parte de `base`. Retomada apos reinicio: conserva o que ja
 // existe e continua na ultima parte, se ainda couber nela.
 static int dvrAbrirParte(DvrCapSlot *s, const char *base) {
@@ -2126,7 +2119,7 @@ static int dvrAbrirParte(DvrCapSlot *s, const char *base) {
   for (n = 1; s->nPartes < DVR_PARTES; n++) {
     uint64_t tem = 0;
     int i, ja = 0;
-    dvrNomeParte(base, n, nome, sizeof nome);
+    proxyts_dvr_nome_parte(base, n, nome, sizeof nome);
     for (i = 0; i < s->nPartes; i++) if (!strcmp(s->partes[i], nome)) ja = 1;
     if (ja) continue;
     if (stat(nome, &st) == 0) tem = (uint64_t)st.st_size;

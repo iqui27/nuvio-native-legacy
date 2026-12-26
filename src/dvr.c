@@ -1191,11 +1191,28 @@ static void *smbEnvioFio(void *p) {
 }
 #endif
 
-// Apaga todas as partes de uma captura parada; sem slot, so o arquivo base.
-static void apagarPartes(int slot, const char *arq) {
-  char p[512];
+static void limparNomeArq(const char *src, char *dst, size_t n);
+// Onde a gravacao continua nesta TV quando o pendrive falha. O nome sai so do
+// canal e do horario: um reinicio o reencontra sem nada a mais na agenda.
+static void caminhoReserva(const char *canalId, time_t ini, char *out, size_t n) {
+  char idSafe[64];
+  limparNomeArq(canalId, idSafe, sizeof idSafe);
+  snprintf(out, n, "%.360s/dvr/%s_%lld.r.ts", baseDados(), idSafe, (long long)ini);
+}
+
+// Apaga todas as partes de uma captura parada: as da vaga e as que ficaram no
+// disco de antes de um reinicio, no destino e na reserva.
+static void apagarPartes(int slot, const DvrAgendamento *a) {
+  char p[512], res[512];
   for (int i = 0; slot > 0 && proxyts_dvr_parte(slot, i, p, sizeof p, NULL); i++) remove(p);
-  if (arq && arq[0]) remove(arq);
+  if (!a->arquivo[0]) return;
+  if (a->estado == DVR_AG_CONCLUIDO) { remove(a->arquivo); return; }   // as partes ja sao gravacoes da lista
+  caminhoReserva(a->canalId, a->ini, res, sizeof res);
+  for (int k = 0; k < 2; k++)
+    for (int i = 1; ; i++) {
+      proxyts_dvr_nome_parte(k ? res : a->arquivo, i, p, sizeof p);
+      if (remove(p) != 0) break;
+    }
 }
 
 static int apagarGravacaoIndiceTrava(int idx) {
@@ -1275,14 +1292,13 @@ int dvr_cancelar(const char *canalId, time_t ini) {
     if (!strcmp(agLista[i].canalId, canalId) && agLista[i].ini == ini &&
         agLista[i].estado != DVR_AG_CANCELADO) {
       int slot = agLista[i].slotId;
-      char arq[512];
-      snprintf(arq, sizeof arq, "%s", agLista[i].arquivo);
+      DvrAgendamento copia = agLista[i];
       agLista[i].estado = DVR_AG_CANCELADO;
       agLista[i].slotId = 0;
       salvarAgenda();
       DVR_DESTRAVA();
       if (slot > 0) proxyts_dvr_parar(slot);
-      apagarPartes(slot, arq);
+      apagarPartes(slot, &copia);
       return 1;
     }
   }
@@ -1411,25 +1427,106 @@ static void registrarGravacaoTrava(const DvrAgendamento *a, unsigned long long b
   salvarGravacoes();
 }
 
-// Uma linha por parte com dados: cada uma toca, espelha e apaga sozinha.
-static void registrarPartesTrava(const DvrAgendamento *a, int slot, unsigned long long bytes) {
-  DvrAgendamento p = *a;
+#define DVR_MAX_PARTES 48
+typedef struct {
+  char arquivo[512];
+  unsigned long long bytes;
+  int fora;   // esta num pendrive que nao esta na TV: tamanho desconhecido
+} DvrParte;
+
+static int juntarParte(DvrParte *v, int n, const char *arq, unsigned long long bytes, int fora) {
+  for (int i = 0; i < n; i++) if (!strcmp(v[i].arquivo, arq)) return n;
+  if (n >= DVR_MAX_PARTES) return n;
+  snprintf(v[n].arquivo, sizeof v[n].arquivo, "%s", arq);
+  v[n].bytes = bytes;
+  v[n].fora = fora;
+  return n + 1;
+}
+
+static int juntarDoDisco(DvrParte *v, int n, const char *base) {
+#if !defined(_WIN32)
+  struct stat st;
+  char p[512];
+  for (int i = 1; ; i++) {
+    int listada = 0;
+    proxyts_dvr_nome_parte(base, i, p, sizeof p);
+    if (stat(p, &st) != 0) break;
+    for (int j = 0; j < gravTotal; j++) if (!strcmp(gravLista[j].arquivoLocal, p)) listada = 1;
+    if (!listada) n = juntarParte(v, n, p, (unsigned long long)st.st_size, 0);
+  }
+#else
+  (void)v; (void)base;
+#endif
+  return n;
+}
+
+// 1 = nao so o arquivo falta: a pasta dele tambem. O pendrive esta fora da TV.
+static int destinoFora(const char *arq) {
+#if !defined(_WIN32)
+  char d[512], *b;
+  if (!arq[0] || access(arq, W_OK) == 0) return 0;
+  snprintf(d, sizeof d, "%s", arq);
+  b = strrchr(d, '/');
+  if (!b || b == d) return 0;
+  *b = 0;
+  return access(d, W_OK) != 0;
+#else
+  (void)arq;
+  return 0;
+#endif
+}
+
+// Tudo o que a gravacao deixou, na ordem em que foi gravado: o destino, depois
+// a reserva. A vaga so conhece o que ela mesma abriu; o que ficou de antes de
+// um reinicio vem do disco.
+static int listarPartesTrava(const DvrAgendamento *a, int slot, DvrParte *v) {
+  char p[512], res[512];
   unsigned long long b;
-  int n = 0, k = 0;
-  for (int i = 0; proxyts_dvr_parte(slot, i, p.arquivo, sizeof p.arquivo, &b); i++) if (b) n++;
-  if (n < 2) {
-    p = *a;
-    for (int i = 0; proxyts_dvr_parte(slot, i, p.arquivo, sizeof p.arquivo, &b); i++)
-      if (b) { registrarGravacaoTrava(&p, b); return; }
-    p = *a;
-    registrarGravacaoTrava(&p, bytes);
-    return;
+  int n = 0, naVaga = 0;
+  for (int i = 0; slot > 0 && proxyts_dvr_parte(slot, i, p, sizeof p, NULL); i++)
+    if (!strcmp(p, a->arquivo)) naVaga = 1;
+  if (a->arquivo[0]) n = juntarDoDisco(v, n, a->arquivo);
+  if (!n && !naVaga && destinoFora(a->arquivo)) n = juntarParte(v, n, a->arquivo, 0, 1);
+  for (int i = 0; slot > 0 && proxyts_dvr_parte(slot, i, p, sizeof p, &b); i++) n = juntarParte(v, n, p, b, 0);
+  if (a->arquivo[0]) {
+    caminhoReserva(a->canalId, a->ini, res, sizeof res);
+    n = juntarDoDisco(v, n, res);
   }
-  for (int i = 0; proxyts_dvr_parte(slot, i, p.arquivo, sizeof p.arquivo, &b); i++) {
-    if (!b) { remove(p.arquivo); continue; }
-    snprintf(p.titulo, sizeof p.titulo, "%.140s · %d/%d", a->titulo[0] ? a->titulo : a->canalNome, ++k, n);
-    registrarGravacaoTrava(&p, b);
+  return n;
+}
+
+// Uma linha por parte com dados: cada uma toca, espelha e apaga sozinha.
+static void registrarPartesTrava(const DvrAgendamento *ag, int slot, unsigned long long bytes) {
+  DvrAgendamento a = *ag, p = a;   // registrar solta a trava: `ag` pode mudar de lugar
+  DvrParte *v = malloc(DVR_MAX_PARTES * sizeof *v);
+  int total = v ? listarPartesTrava(&a, slot, v) : 0, n = 0, k = 0;
+  for (int i = 0; i < total; i++) {
+    if (v[i].bytes || v[i].fora) n++;
+    else remove(v[i].arquivo);
   }
+  if (!n) registrarGravacaoTrava(&a, bytes);
+  for (int i = 0; i < total; i++) {
+    if (!v[i].bytes && !v[i].fora) continue;
+    snprintf(p.arquivo, sizeof p.arquivo, "%s", v[i].arquivo);
+    if (n > 1) snprintf(p.titulo, sizeof p.titulo, "%.140s · %d/%d", a.titulo[0] ? a.titulo : a.canalNome, ++k, n);
+    registrarGravacaoTrava(&p, v[i].bytes);
+  }
+  free(v);
+}
+
+// Uma gravacao interrompida por um reinicio que nao vai poder continuar: o que
+// ja estava gravado vira gravacao. 1 = havia algo.
+static int guardarRestoTrava(DvrAgendamento *a) {
+  DvrParte *v;
+  int n, tem = 0;
+  if (!a->arquivo[0] || !(v = malloc(DVR_MAX_PARTES * sizeof *v))) return 0;
+  n = listarPartesTrava(a, 0, v);
+  for (int i = 0; i < n; i++) if (v[i].bytes) tem = 1;
+  free(v);
+  if (!tem) return 0;
+  a->estado = DVR_AG_CONCLUIDO;
+  registrarPartesTrava(a, 0, 0);
+  return 1;
 }
 
 void dvr_passo(void) {
@@ -1465,7 +1562,7 @@ void dvr_passo(void) {
           if (tem && st.erro && bytes == 0) {
             agLista[j].estado = DVR_AG_ERRO;
             snprintf(agLista[j].erroMsg, sizeof agLista[j].erroMsg, "%s", st.erroMsg);
-            apagarPartes(slot, agLista[j].arquivo);
+            apagarPartes(slot, &agLista[j]);
           } else {
             agLista[j].estado = DVR_AG_CONCLUIDO;
             registrarPartesTrava(&agLista[j], slot, bytes);
@@ -1481,9 +1578,11 @@ void dvr_passo(void) {
   for (int i = 0; i < agTotal; i++) {
     if (agLista[i].estado != DVR_AG_PENDENTE) continue;
     if (agora >= agLista[i].fim) {
-      agLista[i].estado = DVR_AG_ERRO;
-      snprintf(agLista[i].erroMsg, sizeof agLista[i].erroMsg, "%s",
-               i18n("Horário do agendamento expirou antes da captura"));
+      if (!guardarRestoTrava(&agLista[i])) {
+        agLista[i].estado = DVR_AG_ERRO;
+        snprintf(agLista[i].erroMsg, sizeof agLista[i].erroMsg, "%s",
+                 i18n("Horário do agendamento expirou antes da captura"));
+      }
       salvarAgenda();
       continue;
     }
@@ -1500,9 +1599,11 @@ void dvr_passo(void) {
         for (int j = 0; j < agTotal; j++) {
           if (!strcmp(agLista[j].canalId, canalId) && agLista[j].ini == ini &&
               agLista[j].estado == DVR_AG_PENDENTE) {
-            agLista[j].estado = DVR_AG_ERRO;
-            snprintf(agLista[j].erroMsg, sizeof agLista[j].erroMsg, "%s",
-                     i18n("Canal indisponível para iniciar gravação DVR"));
+            if (!guardarRestoTrava(&agLista[j])) {
+              agLista[j].estado = DVR_AG_ERRO;
+              snprintf(agLista[j].erroMsg, sizeof agLista[j].erroMsg, "%s",
+                       i18n("Canal indisponível para iniciar gravação DVR"));
+            }
             salvarAgenda();
             break;
           }
@@ -1513,20 +1614,27 @@ void dvr_passo(void) {
       criarPastaRec(dir);
       limparNomeArq(canalId, idSafe, sizeof idSafe);
       snprintf(arq, sizeof arq, "%s/%s_%lld.ts", dir, idSafe, (long long)ini);
+      char res[512];
+      int naReserva = 0;
+      caminhoReserva(canalId, ini, res, sizeof res);
 #if !defined(_WIN32)
-      // Retomada: continua no arquivo que ja existe, mesmo que o lugar tenha mudado.
-      if (antes[0] && access(antes, W_OK) == 0) snprintf(arq, sizeof arq, "%s", antes);
+      // Retomada: continua onde a gravacao parou, mesmo que o lugar tenha
+      // mudado. Ja na reserva, ou com o pendrive fora, segue nela; a agenda
+      // guarda o destino pedido, para o trecho que ficou la entrar na lista.
+      if (antes[0]) {
+        if (access(res, W_OK) == 0 || destinoFora(antes)) naReserva = 1;
+        else if (access(antes, W_OK) == 0) snprintf(arq, sizeof arq, "%s", antes);
+      }
 #endif
       {
         long long wallFim = (long long)time(NULL) + (long long)(fim > agora ? (fim - agora) : 1);
-        int slot = proxyts_dvr_iniciar(url, cabs[0] ? cabs : NULL, arq, wallFim);
-        if (slot > 0 && noUsb) {
-          char res[512];
-          snprintf(res, sizeof res, "%.360s/dvr", baseDados());
-          criarPastaRec(res);
-          snprintf(res, sizeof res, "%.360s/dvr/%s_%lld.r.ts", baseDados(), idSafe, (long long)ini);
-          proxyts_dvr_reserva(slot, res);
+        if (noUsb || naReserva) {
+          char interna[384];
+          snprintf(interna, sizeof interna, "%.360s/dvr", baseDados());
+          criarPastaRec(interna);
         }
+        int slot = proxyts_dvr_iniciar(url, cabs[0] ? cabs : NULL, naReserva ? res : arq, wallFim);
+        if (slot > 0 && noUsb && !naReserva) proxyts_dvr_reserva(slot, res);
       DVR_TRAVA();
       for (int j = 0; j < agTotal; j++) {
         if (!strcmp(agLista[j].canalId, canalId) && agLista[j].ini == ini &&
@@ -1534,8 +1642,8 @@ void dvr_passo(void) {
           if (slot > 0) {
             agLista[j].estado = DVR_AG_GRAVANDO;
             agLista[j].slotId = slot;
-            snprintf(agLista[j].arquivo, sizeof agLista[j].arquivo, "%s", arq);
-          } else {
+            snprintf(agLista[j].arquivo, sizeof agLista[j].arquivo, "%s", naReserva ? antes : arq);
+          } else if (!guardarRestoTrava(&agLista[j])) {
             agLista[j].estado = DVR_AG_ERRO;
             snprintf(agLista[j].erroMsg, sizeof agLista[j].erroMsg, "%s",
                      i18n("Falha ao iniciar captura do DVR"));
