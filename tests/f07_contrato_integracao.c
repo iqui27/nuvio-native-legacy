@@ -142,6 +142,19 @@ TxtFamilia txt_fonte_interface(void) { return (TxtFamilia)0; }
 int txt_largura_familia(TxtEstilo e, const char *s, TxtFamilia f) {
   (void)e; (void)f; return s ? (int)strlen(s) * 9 : 0;
 }
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return (TxtEstilo)0; }
+static const char *gLinha;
+static int gLinhas;                        // quantas vezes gLinha foi escrita na tela
+static TxtLinha linhaTela(const char *s) {
+  if (gLinha && s && !strcmp(s, gLinha)) gLinhas++;
+  return (TxtLinha){ .w = 100, .h = 24 };
+}
+TxtLinha txt_linha_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a) {
+  (void)e; (void)r; (void)g; (void)b; (void)a; return linhaTela(s);
+}
+TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float max) {
+  (void)e; (void)r; (void)g; (void)b; (void)a; (void)max; return linhaTela(s);
+}
 TxtLinha txt_linha_familia_corta(TxtEstilo e, const char *s, int r, int g, int b, int a, float max, TxtFamilia f) {
   (void)e; (void)s; (void)r; (void)g; (void)b; (void)a; (void)f;
   return (TxtLinha){ .w = (int)max, .h = 24 };
@@ -231,6 +244,18 @@ int main(void) {
   CHECK(perfil_estado() == PERFIL_ESTADO_PRONTO);
   CHECK(!strcmp(perfil_foco_chave(), "porta:travas"));
   CHECK(dados.filmes == 16);
+
+  // Sem Diario nesta TV e com numeros da conta o mes nao esta vazio; sem numero nenhum, esta.
+  perfil_atualizar(.016f, 1000);
+  CHECK(!PM.f.n && pmSoNumeros() && !pmVazio());
+  focoZ1 = Z1_VAZIO; perfil_atualizar(.016f, 1000);
+  CHECK(focoZ1 == Z1_CARTAO);
+  eventoVisaoGeral(SDLK_UP, 0, 0); CHECK(focoZ1 == Z1_MES);
+  gLinha = "16 filmes · 5 dias"; gLinhas = 0; pmMes(1000, 1); CHECK(gLinhas > 0);
+  dNov2.filmes = 0;
+  perfil_definir_dados_pedido(&dNov2, gPerfilAtivo, serv, 2025, 11, gNov);
+  CHECK(pmVazio());
+  gLinha = "O primeiro filme acende o mês."; gLinhas = 0; pmMes(1000, 1); CHECK(gLinhas > 0);
 
   puts("[PASS] Testes #1 e #2 (T9 5 campos + H-15->H-16->H-01 foco Travas)");
   return 0;
@@ -513,11 +538,25 @@ const char *i18n(const char *s) { return s ? s : ""; }
 Uint32 SDL_GetTicks(void) { return gTicks; }
 unsigned cat_revisao_itens(void) { return 0u; }
 int cat_n(void) { return 0; }
-void spotpessoa_pedir(const char *q, Uint32 ag) { (void)q; (void)ag; }
+// Como spotpessoa.c: sem rede a falha fica presa ao termo, e so outro termo a solta.
+static int gPesRede = 1, gPesPedidos, gPesFalhou;
+static char gPesTermo[96];
+void spotpessoa_pedir(const char *q, Uint32 ag) {
+  (void)ag;
+  if (!strcmp(q, gPesTermo)) return;
+  snprintf(gPesTermo, sizeof gPesTermo, "%s", q);
+  gPesFalhou = q[0] && !gPesRede;
+  gPesPedidos += q[0] != 0;
+}
 void spotpessoa_atualizar(Uint32 ag) { (void)ag; }
 unsigned spotpessoa_geracao(void) { return 0u; }
-int spotpessoa_n(const char *t) { (void)t; return 0; }
-int spotpessoa_item(const char *t, int i, SpotPessoa *o) { (void)t; (void)i; (void)o; return 0; }
+int spotpessoa_n(const char *t) { return !t[0] ? 0 : strcmp(t, gPesTermo) ? -1 : gPesFalhou ? SPP_FALHOU : 1; }
+int spotpessoa_item(const char *t, int i, SpotPessoa *o) {
+  if (i) return 0;
+  memset(o, 0, sizeof *o);
+  o->tmdb = 525; snprintf(o->nome, sizeof o->nome, "%s", t);
+  return 1;
+}
 void busca_normalizar(const char *in, char *out, size_t n) { snprintf(out, n, "%s", in ? in : ""); }
 int busca_codepoints(const char *s) { return (int)strlen(s ? s : ""); }
 size_t busca_apagar_ultimo(char *s, size_t n) { (void)n; size_t l = strlen(s); if (l) s[--l] = 0; return l; }
@@ -630,6 +669,22 @@ int main(void) {
   CHECK(foco == B_TECLA0 + 27);
   key(SDLK_RETURN);
   CHECK(!consulta[0]);
+  // Sem rede a sugestao nao morre: nao fica pronta, tenta de novo sozinha e, com OK, na hora.
+  memset(pesSug, 0, sizeof pesSug);
+  pesN = 2; pesPedida = -1; pesDono = perfis_ativo(); pesGer = diario_geracao(0);
+  snprintf(pesSug[0].nome, sizeof pesSug[0].nome, "Christopher Nolan");
+  snprintf(pesSug[1].nome, sizeof pesSug[1].nome, "Hans Zimmer");
+  gPesRede = 0; gPesPedidos = 0;
+  for (int i = 0; i < 100; i++) pessoas_passo(.016f, gTicks += 16);
+  CHECK(gPesPedidos == 1 && !pesSug[0].pronto && !pesSug[1].pronto && pesFalhou);
+  for (int i = 0; i < 300; i++) pessoas_passo(.016f, gTicks += 16);
+  CHECK(gPesPedidos == 2 && !pesSug[0].pronto);
+  gPesRede = 1; foco = B_PESSOA0; pesAtual = 0;
+  key(SDLK_RETURN);
+  CHECK(conquistas_aberto() && view == V_BUSCA);
+  for (int i = 0; i < 4; i++) pessoas_passo(.016f, gTicks += 16);
+  CHECK(pesSug[0].pronto && pesSug[0].p.tmdb == 525 && pesSug[1].p.tmdb == 525 && !pesFalhou);
+  pesN = 0;
   gTicks += 400u;
   key(SDLK_ESCAPE);
   CHECK(!conquistas_aberto());

@@ -103,6 +103,7 @@ enum {
   ACT_ENVIAR_SIMKL,
   ACT_NOTA,
   ACT_DETALHES,
+  ACT_EPISODIO,   // o cartaz junta as vezes do dia; aqui se escolhe qual delas
   ACT_MAX
 };
 
@@ -480,9 +481,13 @@ static int folhaEnvioAtual(void) {
          nv_perfil_sessao_atual(S.folhaSessao);
 }
 
+static int dfVezes(const DiarioEntrada *e, int *qual);
+static void dfVezTrocar(int d, int volta);
+
 static void montarAcoesFolha(const DiarioEntrada *e, ListaAcoes *out) {
   out->n = 0;
   if (!e) return;
+  if (dfVezes(e, NULL) > 1) out->ids[out->n++] = ACT_EPISODIO;
   if (e->dormiuSeg > 0 && (e->flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS))) {
     out->ids[out->n++] = ACT_RETOMAR;
   }
@@ -675,6 +680,10 @@ static void mudarDataEntrada(int deltaDias) {
       break;
     }
   }
+  // Noutro dia a vez pode ficar sozinha e a linha Episodio sai: o foco segue na Data.
+  ListaAcoes la;
+  montarAcoesFolha(&S.folhaEnt, &la);
+  for (i = 0; i < la.n; i++) if (la.ids[i] == ACT_DATA) S.acaoLinha = i;
 }
 
 static void limparSonoEntrada(void) {
@@ -1031,7 +1040,8 @@ static void desenharConfirmarEnvio(float x, float y, float w, float a, int ptr) 
 
 static void clickAcaoItem(int act, int b) {
   (void)b;
-  if (act == ACT_DATA) mudarDataEntrada(-1);
+  if (act == ACT_EPISODIO) dfVezTrocar(1, 1);
+  else if (act == ACT_DATA) mudarDataEntrada(-1);
   else if (act == ACT_RETOMAR) pedirRetomar(&S.folhaEnt);
   else if (act == ACT_NAO_DORMI) limparSonoEntrada();
   else if (act == ACT_APAGAR) apagarEntradaDiario();
@@ -1149,6 +1159,7 @@ static void eventoFolha(SDL_Keycode k, int ok, int voltar) {
     int id = la.ids[S.acaoLinha];
     if (k == SDLK_UP && S.acaoLinha > 0) S.acaoLinha--;
     else if (k == SDLK_DOWN && S.acaoLinha + 1 < la.n) S.acaoLinha++;
+    else if (id == ACT_EPISODIO && (k == SDLK_LEFT || k == SDLK_RIGHT)) dfVezTrocar(k == SDLK_RIGHT ? 1 : -1, 0);
     else if (id == ACT_DATA && k == SDLK_LEFT) mudarDataEntrada(-1);
     else if (id == ACT_DATA && k == SDLK_RIGHT) mudarDataEntrada(1);
     else if (ok) clickAcaoItem(id, 0);
@@ -1290,6 +1301,7 @@ const char *diarioui_foco_chave(void) {
     ListaAcoes la;
     montarAcoesFolha(&S.folhaEnt, &la);
     int id = (S.acaoLinha >= 0 && S.acaoLinha < la.n) ? la.ids[S.acaoLinha] : ACT_DATA;
+    if (id == ACT_EPISODIO) return duChave("acao", "epis", "odio");
     if (id == ACT_DATA) return "acao:data";
     if (id == ACT_RETOMAR) return "acao:retomar";
     if (id == ACT_NAO_DORMI) return duChave("acao", "na", "o-dormiu");

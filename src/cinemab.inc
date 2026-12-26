@@ -874,7 +874,10 @@ static int cbEpPct(const CatEp *e) {
 }
 static void cbEpSincronizar(void) {
   int n = epVisiveis();
-  if (cbEpCol < 0 || cbEpCol >= n) {
+  // On the hero the row follows Play's episode (sincronizarEpisodioPadrao),
+  // which can still change: the next section's artwork is asked for before the
+  // watched marks arrive, and kept the column of the first answer.
+  if (cbEpCol < 0 || cbEpCol >= n || (!nivel && cbEpCol != foco.colunaLembrada[SEC_EPISODIOS])) {
     cbEpCol = foco.colunaLembrada[SEC_EPISODIOS];
     if (cbEpCol < 0 || cbEpCol >= n) cbEpCol = 0;
     cbEpPos = (float)cbEpCol; cbEpPosV = 0.0f;

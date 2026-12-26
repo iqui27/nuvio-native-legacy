@@ -35,7 +35,11 @@ static struct {
   float dt;
 } PM;
 
-static int pmVazio(void) { return !PM.f.n && estado != PERFIL_ESTADO_CARREGANDO && !errosBloqueantesEstado(estado); }
+// O Diario desta TV pode nao ter o mes e a conta ter: as estatisticas valem como mes cheio.
+static int pmSoNumeros(void) {
+  return !PM.f.n && temDados && dados.ano == mesSelAno && dados.mes == mesSelMes && (dados.filmes > 0 || dados.episodios > 0);
+}
+static int pmVazio(void) { return !PM.f.n && !pmSoNumeros() && estado != PERFIL_ESTADO_CARREGANDO && !errosBloqueantesEstado(estado); }
 
 static void pmDados(void) {
   unsigned g = diario_geracao(0) ^ (diario_dono_geracao() << 16);
@@ -179,7 +183,7 @@ static void eventoVisaoGeral(SDL_Keycode k, int ok, int voltar) {
       break;
     case Z1_CARTAO:
       if (dx) { if (cartaoIdx + dx < 0) sair = 1; else if (cartaoIdx + dx < 3) cartaoIdx += dx; }
-      else if (k == SDLK_UP) focoZ1 = PM.f.n ? Z1_FITA : temTentar ? Z1_TENTAR : meio;
+      else if (k == SDLK_UP) focoZ1 = PM.f.n ? Z1_FITA : temTentar ? Z1_TENTAR : vazio ? Z1_VAZIO : Z1_MES;
       else if (ok) pmCartaoAgir(cartaoIdx);
       break;
   }
@@ -264,17 +268,19 @@ static void pmMes(Uint32 agora, float a) {
     return;
   }
   if (carrega) snprintf(s, sizeof s, "%s", i18n("Carregando…"));
-  else if (!PM.f.n) snprintf(s, sizeof s, "%s", i18n("O primeiro filme acende o mês."));
+  else if (!PM.f.n && !pmSoNumeros()) snprintf(s, sizeof s, "%s", i18n("O primeiro filme acende o mês."));
   else {
+    int filmes = PM.f.n ? PM.f.filmes : dados.filmes, eps = PM.f.n ? PM.f.episodios : dados.episodios;
+    int dias = PM.f.n ? PM.f.diasAtivos : dados.diasAtivosMes;
     s[0] = 0;
-    if (PM.f.filmes == 1) snprintf(s, sizeof s, i18n("%d filme"), 1);
-    else if (PM.f.filmes) snprintf(s, sizeof s, i18n("%d filmes"), PM.f.filmes);
-    if (PM.f.episodios == 1) snprintf(e, sizeof e, i18n("%d episódio"), 1);
-    else snprintf(e, sizeof e, i18n("%d episódios"), PM.f.episodios);
-    if (PM.f.episodios) snprintf(s + strlen(s), sizeof s - strlen(s), "%s%s", s[0] ? " · " : "", e);
-    if (PM.f.diasAtivos == 1) snprintf(e, sizeof e, "%s", i18n("1 dia"));
-    else snprintf(e, sizeof e, i18n("%d dias"), PM.f.diasAtivos);
-    snprintf(s + strlen(s), sizeof s - strlen(s), " · %s", e);
+    if (filmes == 1) snprintf(s, sizeof s, i18n("%d filme"), 1);
+    else if (filmes) snprintf(s, sizeof s, i18n("%d filmes"), filmes);
+    if (eps == 1) snprintf(e, sizeof e, i18n("%d episódio"), 1);
+    else snprintf(e, sizeof e, i18n("%d episódios"), eps);
+    if (eps) snprintf(s + strlen(s), sizeof s - strlen(s), "%s%s", s[0] ? " · " : "", e);
+    if (dias == 1) snprintf(e, sizeof e, "%s", i18n("1 dia"));
+    else snprintf(e, sizeof e, i18n("%d dias"), dias);
+    if (dias) snprintf(s + strlen(s), sizeof s - strlen(s), " · %s", e);
   }
   escreverTokBruta(papelTitle(), s, NV_C_GLASS_FG_88, x, 308.0f + dy, 1400.0f, a * u);
 }
@@ -318,10 +324,10 @@ static void pmFita(Uint32 agora, float a) {
     fita_cartaz(r, PM.f.v[i].poster, .80f + .20f * anim_clamp(e, 0, 1), .5f * e, a);
     // Um numero por dia, e so quando cabe.
     if (i && PM.f.v[i - 1].dia == PM.f.v[i].dia) continue;
-    int fim = i;
-    char s[8];
-    while (fim + 1 < PM.f.n && PM.f.v[fim + 1].dia == PM.f.v[i].dia) fim++;
-    snprintf(s, sizeof s, "%d", PM.f.v[i].dia);
+    int fim = i, aprox = fita_aprox(&PM.f.v[i]);
+    char s[16];
+    while (fim + 1 < PM.f.n && PM.f.v[fim + 1].dia == PM.f.v[i].dia) aprox &= fita_aprox(&PM.f.v[++fim]);
+    snprintf(s, sizeof s, aprox ? "~%d" : "%d", PM.f.v[i].dia);
     float tn = (float)txt_largura_familia(papelBody(), s, txt_fonte_interface()), cx = (p[i].cx + p[fim].cx) * .5f;
     if (cx - tn * .5f < ultimo + 10.0f) continue;
     ultimo = cx + tn * .5f;

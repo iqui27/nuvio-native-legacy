@@ -390,8 +390,11 @@ int txt_largura(TxtEstilo estilo, const char *s) {
   (void)estilo;
   return s ? (int)strlen(s) * 11 : 0;
 }
+static const char *gProcura;            // conta as linhas da tela que comecam assim
+static int gAchou;
 static TxtLinha linhaFalsa(const char *s) {
   TxtLinha l;
+  if (s && gProcura && !strncmp(s, gProcura, strlen(gProcura))) gAchou++;
   if (s && !strcmp(s, "Para enviar novas notas, reconecte em Ajustes"))
     gAvisosReconectar++;
   memset(&l, 0, sizeof l);
@@ -690,6 +693,100 @@ static void testeFita(void) {
   gModalIlha = 0;
   desenharQuadro(); assert(gNAlvos > 0 && gFocosPintados == 1);
   tecla(SDLK_ESCAPE); assert(diarioui_quer_sair());
+  diarioui_fechar();
+  diario_esquecer();
+  fsZerar();
+}
+
+static int naTela(const char *s) {
+  gProcura = s; gAchou = 0;
+  desenharQuadro();
+  gProcura = NULL;
+  return gAchou;
+}
+
+static int vezDe(int ep, DiarioEntrada *s) {
+  for (int i = 0; i < diarioui_teste_n(); i++) if (diarioui_teste_item(i, s) && s->episodio == ep) return 1;
+  return 0;
+}
+
+// O cartaz junta os episodios do dia; as Opcoes chegam a cada um deles.
+static void testeVezesDoDia(void) {
+  DiarioEntrada it;
+  iniciarCenario("conta-vezes");
+  for (int e = 1; e <= 3; e++)
+    addEntrada("tt2001", DIARIO_SERIE, 1, e, dataLocal(2026, 10, 12, 17 + e, 0), 0, 0, 0, 0, 2400, DIARIO_ORIG_PLAYER, 0, 0, "Maratona");
+  diarioui_abrir();
+  assert(diarioui_teste_fita_n() == 1 && focoEm("diario:tt2001:1:3"));
+  tecla(SDLK_RETURN);
+  for (int i = 0; i < 3; i++) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN); assert(diarioui_teste_folha() == 2 && focoEm("acao:episodio"));
+  assert(naTela("S1 · E3 · 3 de 3"));
+  tecla(SDLK_RIGHT); assert(naTela("S1 · E3 · 3 de 3"));          // o ultimo do dia
+  tecla(SDLK_LEFT); assert(naTela("S1 · E2 · 2 de 3"));
+  tecla(SDLK_LEFT); tecla(SDLK_LEFT); assert(naTela("S1 · E1 · 1 de 3"));
+  tecla(SDLK_RETURN); assert(naTela("S1 · E2 · 2 de 3"));         // OK (e o toque) passa para o seguinte
+
+  // Nota no do meio; os outros ficam como estavam, e a folha nao troca de vez.
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN); assert(focoEm("acao:nota"));
+  tecla(SDLK_RETURN);
+  for (int i = 0; i < 8; i++) tecla(SDLK_RIGHT);
+  tecla(SDLK_DOWN);
+  desenharQuadro(); desenharQuadro();
+  for (int i = 0; i < 4; i++) tecla(SDLK_DOWN);
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  assert(vezDe(2, &it) && it.nota10 == 8 && (it.flags & DIARIO_F_CORACAO));
+  assert(naTela("Nos favoritos"));
+  assert(vezDe(1, &it) && !it.nota10 && vezDe(3, &it) && !it.nota10 && !(it.flags & DIARIO_F_CORACAO));
+  tecla(SDLK_ESCAPE);
+
+  // Mudar o dia do primeiro: ele vira cartaz proprio e o foco fica na Data.
+  assert(focoEm("diario:acao:acoes"));
+  tecla(SDLK_RETURN); tecla(SDLK_LEFT); tecla(SDLK_LEFT);
+  tecla(SDLK_DOWN); assert(focoEm("acao:data"));
+  tecla(SDLK_LEFT); assert(focoEm("acao:data"));
+  desenharQuadro();
+  tecla(SDLK_UP); assert(focoEm("acao:data"));
+  assert(vezDe(1, &it) && it.quando == dataLocal(2026, 10, 11, 18, 0));
+  tecla(SDLK_ESCAPE); desenharQuadro();
+  assert(diarioui_teste_fita_n() == 2 && diarioui_teste_fita_sel() == 0);
+
+  // Apagar um do dia deixa o outro.
+  tecla(SDLK_DOWN); tecla(SDLK_RIGHT); assert(focoEm("diario:tt2001:1:3"));
+  tecla(SDLK_RETURN);
+  for (int i = 0; i < 3; i++) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN); tecla(SDLK_LEFT);
+  for (int i = 0; i < 8; i++) tecla(SDLK_DOWN);
+  assert(focoEm("acao:apagar"));
+  tecla(SDLK_RETURN); desenharQuadro();
+  assert(!vezDe(2, &it) && vezDe(1, &it) && vezDe(3, &it) && diarioui_teste_fita_n() == 2);
+  diarioui_fechar();
+  diario_esquecer();
+  fsZerar();
+}
+
+// Conta sem hora: a tela diz que a data e aproximada e o dia nao entra na conta.
+static void testeDataAprox(void) {
+  DiarioEntrada it;
+  iniciarCenario("conta-aprox");
+  addEntrada("tt3001", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 5, 20, 0), 0, DIARIO_F_DATA_APROX, 0, 0, 7200, DIARIO_ORIG_TRAKT, 0, 0, "Sem data");
+  addEntrada("tt3002", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 8, 20, 0), 0, 0, 0, 0, 7200, DIARIO_ORIG_PLAYER, 0, 0, "Com data");
+  diarioui_abrir();
+  assert(diarioui_teste_fita_n() == 2 && focoEm("diario:tt3002"));
+  assert(!naTela("data aprox.") && naTela("Quinta, "));
+  assert(naTela("~5"));                                          // o dia do cartaz e palpite
+  tecla(SDLK_LEFT); desenharQuadro();
+  assert(naTela("data aprox.") && !naTela("Segunda, "));
+  tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_RETURN);
+  assert(diarioui_teste_folha() == 4 && naTela("1 dia · ") && naTela("data aprox."));
+  tecla(SDLK_RETURN); tecla(SDLK_RETURN);
+  for (int i = 0; i < 3; i++) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN); assert(focoEm("acao:data"));
+  assert(naTela("data aprox.") == 2);                           // no titulo e na linha Data
+  // Escolher o dia faz a data valer.
+  tecla(SDLK_RIGHT);
+  assert(!naTela("data aprox.") && naTela("Terça, ") == 2);
+  assert(diarioui_teste_item(1, &it) && !strcmp(it.id, "tt3001") && !(it.flags & DIARIO_F_DATA_APROX));
   diarioui_fechar();
   diario_esquecer();
   fsZerar();
@@ -1014,6 +1111,8 @@ int main(void) {
     cb.vinculo = cbUiVinculo; cb.aplicavel = cbUiAplicavel; cb.enviar = cbUiEnviar;
     diario_provedores_registrar(&cb); }
   testeFita();
+  testeVezesDoDia();
+  testeDataAprox();
   testeSono();
   testeRecusaComAviso();
   testeStatusNotaLegada();

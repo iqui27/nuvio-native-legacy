@@ -56,7 +56,8 @@ static uint32_t alvoBase = 0xFFFFFFFFu, alvoLuz, alvoBotao, alvoSombra;
 static Uint32 t0;
 static int iniciado;
 
-void homeluz_alvo(const char *arte, Uint32 agora) {
+void homeluz_alvo(const char *arte, Uint32 agora) { homeluz_alvo_em(arte, agora, -1.0f); }
+void homeluz_alvo_em(const char *arte, Uint32 agora, float mistura) {
   F01Paleta p;
   if (!paletaDe(arte, &p)) {
     // Sem a grade ainda: fica com o que esta na tela (nunca pisca no neutro).
@@ -74,11 +75,14 @@ void homeluz_alvo(const char *arte, Uint32 agora) {
     alvoBase = p.base; alvoSombra = p.sombra; alvoLuz = p.luz; alvoBotao = p.botao;
   }
   const int reduz = ajustes_animacoes_reduzidas();
-  const float dur = reduz ? 120.0f : 180.0f;
+  // NO MESMO TEMPO DA ARTE (NV_HERO_LUZ_MS em home.c; dono, 25/12/2026: "a mudanca de
+  // cor do veu e muito dura"): em 180 ms a cor chegava antes da imagem.
+  const float dur = reduz ? 120.0f : 700.0f;
   float t = (float)(agora - t0) / dur;
   if (t > 1.0f) t = 1.0f;
   if (t < 0.0f) t = 0.0f;
-  if (!reduz) t = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+  if (!reduz) t = t * t * (3.0f - 2.0f * t);
+  if (mistura >= 0.0f) t = mistura;
   float *a = &atual.base[0];
   const float *x = &de.base[0], *y = &para.base[0];
   for (int i = 0; i < 12; i++) a[i] = x[i] + (y[i] - x[i]) * t;
@@ -123,8 +127,7 @@ void homeluz_juntar(float alfa) {
   if (alfa > 0.004f) gfx_veu_luz_juntar(&d, c->base, c->luz, c->sombra, alfa);
 }
 
-void homeluz_fundo(GfxRect tela, float pFileira, float cxFileira, float alfa) {
-  const HomeLuzCor *c = homeluz_cor();
+static void fundoDireto(const HomeLuzCor *c, GfxRect tela, float pFileira, float cxFileira, float alfa) {
   const float p = pFileira < 0.0f ? 0.0f : pFileira > 1.0f ? 1.0f : pFileira;
   if (alfa <= 0.004f) return;
   const GfxVeuLuz d = forma(p, cxFileira);
@@ -141,4 +144,15 @@ void homeluz_fundo(GfxRect tela, float pFileira, float cxFileira, float alfa) {
                              homeluz_rgba(c->sombra, byteA(d.aMeio * 255.0f, alfa)),
                              homeluz_rgba(c->base, 0)};
     gfx_degrade_radial(tela, d.cx, d.cy, d.rx, d.ry, 3, pos, cor); }
+}
+
+// Os veus do destaque parado (pFileira 0) moram assados em gfx.c (GFX_VEU_ASSA),
+// com as MESMAS paradas de forma(): mudou uma, mude a outra.
+int homeluz_veus(void) {
+  const HomeLuzCor *c = homeluz_cor();
+  return gfx_veu_assado(c->base, c->sombra, c->luz);
+}
+void homeluz_fundo(GfxRect tela, float pFileira, float cxFileira, float alfa) {
+  if (pFileira <= 0.0f && homeluz_veus()) gfx_veu_assado_desenhar(tela, alfa);
+  else fundoDireto(homeluz_cor(), tela, pFileira, cxFileira, alfa);
 }
