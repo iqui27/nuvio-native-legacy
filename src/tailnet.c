@@ -176,7 +176,7 @@ static void *fio(void *u) {
   L.set_dir(s, d); L.set_nome(s, "nuvio-tv"); L.set_log(s, getenv("NUVIO_TAILNET_LOG") ? 2 : -1);
   if ((e = getenv("NUVIO_TAILNET_CONTROL")) && e[0]) L.set_control(s, e);      // Headscale e testes
   if ((e = getenv("NUVIO_TAILNET_CHAVE")) && e[0]) L.set_chave(s, e);
-  if (L.comecar(s) || L.loopback(s, lo, sizeof lo, credProxy, credApi)) { falhar("nao iniciou", s); L.fechar(s); goto fora; }
+  if (L.comecar(s) || L.loopback(s, lo, sizeof lo, credProxy, credApi)) { falhar("start", s); L.fechar(s); goto fora; }
   pthread_mutex_lock(&trava); sd = s; pthread_mutex_unlock(&trava);
   for (;;) {
     char *j = NULL;
