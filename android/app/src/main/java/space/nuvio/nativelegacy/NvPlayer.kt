@@ -127,7 +127,7 @@ object NvPlayer {
 
     // Tudo abaixo so no fio principal.
     private var player: ExoPlayer? = null
-    private var sessao = 0
+    @Volatile private var sessao = 0
     // Invalida um abrir/seek ainda na fila antes de o fio principal executa-lo.
     // A sessao acima segue protegendo os callbacks do ExoPlayer liberado.
     private val pedidos = AtomicInteger()
@@ -183,6 +183,10 @@ object NvPlayer {
     @JvmStatic external fun nativeIniciar()
     @JvmStatic external fun nativeLimitedStatus(): Int
     @JvmStatic external fun nativeTunneling(): Boolean
+    @JvmStatic external fun nativeAudioAtrasoMs(): Int
+
+    @JvmStatic external fun nativeAudioSaidaReset(geracao: Int)
+    @JvmStatic external fun nativeAudioSaidaModo(geracao: Int, pcmSaida: Boolean, offload: Boolean, tunneling: Boolean)
     @JvmStatic external fun nativeStereoDownmix(): Boolean
     @JvmStatic external fun nativeHdr10pStrip(): Boolean
     @JvmStatic external fun nativeBarrasPretas(): Boolean
@@ -759,6 +763,7 @@ object NvPlayer {
         var liberado = false
         @Volatile var adotado = carga.adotada
         @Volatile var audioFormato = AudioSyncTap.FMT_NENHUM
+        @Volatile var sessaoAdotada = 0
         @Volatile var velocidadePcm = false
         val proc = GanhoAudioProcessor().also { it.normalizar = normalizarVolume }
         val noite = NoiteAudioProcessor()
@@ -794,6 +799,10 @@ object NvPlayer {
         @Volatile var fonteBusca = false
         @Volatile var faixasFonteProntas = false
         var decoderDv = false
+        @Volatile var saidaVista = false
+        @Volatile var saidaPcm = false
+        @Volatile var saidaOffload = false
+        @Volatile var saidaTunneling = false
     }
 
     private fun preparoAtual(s: Preparo) = preparo === s && s.pedido == pedidosPreparo.get()
@@ -925,6 +934,17 @@ object NvPlayer {
                 override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String,
                                                        initializedTimestampMs: Long, initializationDurationMs: Long) {
                     if (preparoAtual(s)) s.decoderDv = decoderDolby(decoderName)
+                }
+                override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
+                    val enc = audioTrackConfig.encoding
+                    s.saidaPcm = enc == android.media.AudioFormat.ENCODING_PCM_16BIT ||
+                        enc == android.media.AudioFormat.ENCODING_PCM_8BIT ||
+                        enc == android.media.AudioFormat.ENCODING_PCM_FLOAT ||
+                        enc == android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED ||
+                        enc == android.media.AudioFormat.ENCODING_PCM_32BIT
+                    s.saidaOffload = audioTrackConfig.offload
+                    s.saidaTunneling = audioTrackConfig.tunneling
+                    s.saidaVista = true
                 }
             }
             s.ouvinte = ouv; s.analitico = ana
@@ -1886,6 +1906,7 @@ object NvPlayer {
             tituloAberto = ""
             afrTitulo = titulo
             val r = preparada?.recursos ?: criarPlayer(act, url, cabecalhos, bufferPreset, cacheMbPedido, false, geracao, titulo = titulo)
+            r.sessaoAdotada = minha
             if (preparada != null) {
                 medidorToken = medidor.sessao(geracao)
                 r.promover(medidorToken)
@@ -1913,6 +1934,16 @@ object NvPlayer {
                 p.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), false)
                 try { nativeAudioEstado(r.audioFormato) } catch (_: UnsatisfiedLinkError) {}
+                // O AudioTrack do pre-carregado inicializou antes da adocao,
+                // entao o evento nao chega com esta sessao: re-reporta o modo
+                // gravado no preparo, ou a saida ficaria "desconhecida" para
+                // sempre nesta sessao.
+                if (BuildConfig.NUVIO_AUDIO_DELAY_EXPERIMENT && preparada.saidaVista) {
+                    try {
+                        nativeAudioSaidaModo(minha, preparada.saidaPcm,
+                            preparada.saidaOffload, preparada.saidaTunneling)
+                    } catch (_: UnsatisfiedLinkError) {}
+                }
             }
             aplicarGanho()
             relatarCache(minha)
@@ -2006,6 +2037,9 @@ object NvPlayer {
         recuperacaoLive?.cancel()
         recuperacaoLive = null
         sessao++
+        if (BuildConfig.NUVIO_AUDIO_DELAY_EXPERIMENT) {
+            try { nativeAudioSaidaReset(sessao) } catch (_: UnsatisfiedLinkError) {}
+        }
         medidor.encerrar()
         val recursos = recursosAtuais
         recursos?.adotado = false
@@ -2886,6 +2920,21 @@ object NvPlayer {
         }
 
         override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
+            if (BuildConfig.NUVIO_AUDIO_DELAY_EXPERIMENT && atual(minha)) {
+                val pcmSaida = audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_16BIT ||
+                    audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_8BIT ||
+                    audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_FLOAT ||
+                    audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED ||
+                    audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_32BIT
+                try {
+                    nativeAudioSaidaModo(
+                        minha,
+                        pcmSaida,
+                        audioTrackConfig.offload,
+                        audioTrackConfig.tunneling,
+                    )
+                } catch (_: UnsatisfiedLinkError) {}
+            }
             relatarAudio(minha, "AudioTrack encoding=${audioTrackConfig.encoding} hz=${audioTrackConfig.sampleRate} canaisMask=${audioTrackConfig.channelConfig} offload=${audioTrackConfig.offload} tunneling=${audioTrackConfig.tunneling}")
         }
 

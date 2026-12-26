@@ -122,6 +122,9 @@ if [ "${NUVIO_LIBASS:-0}" = 1 ]; then
   bash tools/android/libass.sh arm64-v8a armeabi-v7a >&2
   GR+=(-Pnuvio.libass="$CACHE/prefix")
 fi
+# Atraso do audio no player, ligado por padrao (decisao do dono);
+# NV_ANDROID_AUDIO_DELAY_EXPERIMENT=0 compila sem ele.
+GR+=(-Pnuvio.audioDelayExperiment="${NV_ANDROID_AUDIO_DELAY_EXPERIMENT:-1}")
 TAREFAS=()
 [ "$RELEASE_ONLY" = 1 ] || TAREFAS=(assembleDebug)
 # Chave de release FIXA (o Android so atualiza por cima com a mesma

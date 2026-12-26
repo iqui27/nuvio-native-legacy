@@ -86,6 +86,7 @@
 static int aberta, coluna, foco[3];
 // #202: foco na linha da velocidade e o ultimo valor pedido pela folha.
 static int velFoco, velPedidaUi = VEL_NORMAL, volFoco, noiteFoco, atrasoFoco, legAtalhoFoco;
+static char atrasoTitulo[64];   // titulo dono do atraso do audio pedido
 #ifndef NV_VIDEO_AUDIO_ATRASO_STUB_EXTERN
 __attribute__((weak)) int  video_audio_atraso_suportado(void) { return 0; }
 __attribute__((weak)) int  video_audio_atraso_obter(void) { return 0; }
@@ -604,7 +605,13 @@ static void reiniciarFaixas(int preservarPrebusca) {
   legendasui_reiniciar();   // F04: the second subtitle belongs to the session too
   // #202: speed is per playback: a new title starts at 1x.
   volFoco = 0; velFoco = 0; noiteFoco = 0; atrasoFoco = 0; velPedidaUi = VEL_NORMAL; video_velocidade(VEL_NORMAL);
-  if (video_audio_atraso_suportado()) video_audio_atraso_definir(0);
+  // O atraso do audio e do TITULO: reabrir o mesmo (ou ir para outra parte
+  // dele) o mantem. Sem perguntar "suportado": no Android a saida da sessao
+  // nova ainda nao foi confirmada aqui, e o pedido do titulo anterior ficaria.
+  { const CatItem *ci = player_id_canal()[0] ? NULL : cat_item(player_indice());
+    const char *id = ci ? ci->imdb : "";
+    if (!id[0] || strcmp(id, atrasoTitulo)) video_audio_atraso_definir(0);
+    snprintf(atrasoTitulo, sizeof atrasoTitulo, "%s", id); }
 }
 void faixas_reiniciar(void) { reiniciarFaixas(0); }
 #ifdef NV_ANDROID

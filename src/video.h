@@ -690,6 +690,8 @@ int  video_velocidade_bloqueada(void);
 
 // Atraso do audio principal (F11-12, +-5000 ms, passo 50 ms).
 // Alvos sem suporte no pipeline devolvem 0 em suportado e ignoram definir.
+// O valor e do titulo aberto: sobrevive a reconexao e a reabertura, e quem o
+// zera e o titulo novo (faixas_reiniciar), as vezes antes de haver sessao.
 #define VIDEO_AUDIO_ATRASO_MAX_MS   5000
 #define VIDEO_AUDIO_ATRASO_PASSO_MS 50
 int  video_audio_atraso_suportado(void);

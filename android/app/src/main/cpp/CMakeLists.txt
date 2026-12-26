@@ -127,6 +127,10 @@ if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
   endforeach()
 endif()
 target_compile_options(main PRIVATE -O2 -Wno-unused-result)
+set(NV_ANDROID_AUDIO_DELAY_EXPERIMENT ON CACHE BOOL "compiles the local audio/video offset")
+if(NV_ANDROID_AUDIO_DELAY_EXPERIMENT)
+  target_compile_definitions(main PRIVATE NV_ANDROID_AUDIO_DELAY_EXPERIMENT=1)
+endif()
 
 # Chaves (-D) do tools/env.sh. Sem o arquivo, ou com chave vazia, o build sai
 # com strings vazias, como o tools/build-local.sh.
