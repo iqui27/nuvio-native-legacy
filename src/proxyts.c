@@ -1998,7 +1998,6 @@ int  proxyts_dvr_parte(int slot, int i, char *out, size_t n, unsigned long long 
 
 #define DVR_CAP_SLOTS 4
 #define DVR_SEG_VISTO_CAP 128
-#define DVR_PARTES 16
 #define DVR_FILA (188u * 2800)     // ~512 KB, em pacotes TS inteiros
 // Teto de uma parte, multiplo de 188: FAT32 recusa 4 GiB, e um Android de 32
 // bits recusa 2 GiB (off_t de 32 bits).
@@ -2021,8 +2020,8 @@ typedef struct {
   char erroMsg[160];
   char reserva[512];             // para onde ir se `arquivo` falhar; "" = nenhum
   char base[512];                // o destino em uso: `arquivo` ou a reserva
-  char partes[DVR_PARTES][512];
-  uint64_t parteBytes[DVR_PARTES];
+  char partes[PROXYTS_DVR_PARTES][512];
+  uint64_t parteBytes[PROXYTS_DVR_PARTES];
   int nPartes;
   // So o fio da captura mexe daqui ate `gravadoEm`.
   int temParte;                  // a ultima de `partes` aceita escrita
@@ -2121,7 +2120,7 @@ static int dvrAbrirParte(DvrCapSlot *s, const char *base) {
   int n;
   s->temParte = 0;
   if (base != s->base) snprintf(s->base, sizeof s->base, "%s", base);
-  for (n = 1; s->nPartes < DVR_PARTES; n++) {
+  for (n = 1; s->nPartes < PROXYTS_DVR_PARTES; n++) {
     uint64_t tem = 0;
     int i, ja = 0;
     proxyts_dvr_nome_parte(base, n, nome, sizeof nome);

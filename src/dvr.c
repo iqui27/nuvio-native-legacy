@@ -48,7 +48,7 @@ extern int xtream_url(const char *id, char *url, unsigned n);
 #endif
 
 #define DVR_MAX_AG 64
-#define DVR_MAX_GRAV 128
+#define DVR_MAX_GRAV PROXYTS_DVR_PARTES
 #define DVR_ARQ_AGENDA "dvr-agenda.txt"
 #define DVR_ARQ_GRAV "dvr-gravacoes.txt"
 #define DVR_ARQ_SMB "dvr-smb.txt"
@@ -1427,7 +1427,6 @@ static void registrarGravacaoTrava(const DvrAgendamento *a, unsigned long long b
   salvarGravacoes();
 }
 
-#define DVR_MAX_PARTES 48
 typedef struct {
   char arquivo[512];
   unsigned long long bytes;
@@ -1436,7 +1435,7 @@ typedef struct {
 
 static int juntarParte(DvrParte *v, int n, const char *arq, unsigned long long bytes, int fora) {
   for (int i = 0; i < n; i++) if (!strcmp(v[i].arquivo, arq)) return n;
-  if (n >= DVR_MAX_PARTES) return n;
+  if (n >= PROXYTS_DVR_PARTES) return n;
   snprintf(v[n].arquivo, sizeof v[n].arquivo, "%s", arq);
   v[n].bytes = bytes;
   v[n].fora = fora;
@@ -1498,7 +1497,7 @@ static int listarPartesTrava(const DvrAgendamento *a, int slot, DvrParte *v) {
 // Uma linha por parte com dados: cada uma toca, espelha e apaga sozinha.
 static void registrarPartesTrava(const DvrAgendamento *ag, int slot, unsigned long long bytes) {
   DvrAgendamento a = *ag, p = a;   // registrar solta a trava: `ag` pode mudar de lugar
-  DvrParte *v = malloc(DVR_MAX_PARTES * sizeof *v);
+  DvrParte *v = malloc(PROXYTS_DVR_PARTES * sizeof *v);
   int total = v ? listarPartesTrava(&a, slot, v) : 0, n = 0, k = 0;
   for (int i = 0; i < total; i++) {
     if (v[i].bytes || v[i].fora) n++;
@@ -1519,7 +1518,7 @@ static void registrarPartesTrava(const DvrAgendamento *ag, int slot, unsigned lo
 static int guardarRestoTrava(DvrAgendamento *a) {
   DvrParte *v;
   int n, tem = 0;
-  if (!a->arquivo[0] || !(v = malloc(DVR_MAX_PARTES * sizeof *v))) return 0;
+  if (!a->arquivo[0] || !(v = malloc(PROXYTS_DVR_PARTES * sizeof *v))) return 0;
   n = listarPartesTrava(a, 0, v);
   for (int i = 0; i < n; i++) if (v[i].bytes || v[i].fora) tem = 1;
   free(v);

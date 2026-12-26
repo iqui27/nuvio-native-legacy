@@ -101,7 +101,9 @@ int  proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoS
 void proxyts_dvr_reserva(int slot, const char *arquivo);
 // A gravacao e dividida em partes que cabem em FAT32 (< 4 GiB), cortadas entre
 // pacotes TS. Parte 0 = o arquivo pedido; as outras, "<nome>.p2.ts", ".p3.ts"...
-// 1 = existe; `bytes` = tamanho dela.
+// 1 = existe; `bytes` = tamanho dela. O teto e o tamanho da lista de gravacoes
+// de dvr.c: passar dele apagaria as primeiras partes para listar as ultimas.
+#define PROXYTS_DVR_PARTES 128
 int  proxyts_dvr_parte(int slot, int i, char *out, size_t n, unsigned long long *bytes);
 // O nome da parte `n` (1 = a propria `base`). dvr.c o usa para achar no disco,
 // depois de um reinicio, as partes que a vaga nova nao abriu.

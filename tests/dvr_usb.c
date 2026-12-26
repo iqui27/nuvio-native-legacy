@@ -304,6 +304,15 @@ int main(int argc, char **argv) {
     assert(estado("c14") == DVR_AG_ERRO && dvr_listar_gravacoes(g, 64) == 0);
     pendrive(1); porta = viva;
     puts("ok   gravacao que nunca escreveu nada continua em erro"); }
+  // 14. Um evento longo passa de dezesseis partes sem parar de gravar.
+  temUsb = 1; rel = 33000; prox = 0;
+  assert(dvr_agendar("c15", "Canal", "Longo", 33000, 34000, 0));
+  dvr_passo(); esperarPartes(20);
+  rel = 34001; dvr_passo();
+  n = dvr_listar_gravacoes(g, 64); assert(n >= 20);
+  for (int i = 0; i < n; i++) prox = conferir(g[i].arquivoLocal, prox);
+  for (int i = 0; i < n; i++) assert(dvr_apagar_gravacao(g[i].id));
+  printf("ok   %d partes numa gravacao so\n", n);
   dvr_reiniciar_estado();
   puts("dvr_usb: PASS");
   return 0;
