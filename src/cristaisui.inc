@@ -424,6 +424,9 @@ static void pagina_catalogo(float a) {
 typedef struct { SpotPessoa p; int tipo, pronto; char nome[96]; } PesSug;
 static PesSug pesSug[PES_MAX];
 static int pesN, pesPedida = -1, pesDono = -1;
+static int pesFalhou;                    // a ultima consulta de rosto nao saiu: tenta de novo em pesTentar
+static unsigned pesTentar;
+#define PES_NOVA_MS 5000u
 static unsigned pesGer;
 static int pesTopo, pesVolta = -1;
 static int pesPapel[PES_MAX];             // por resultado: indice em PES_TIPO
@@ -478,13 +481,19 @@ static int pesAtual;
 
 // Resolve o rosto das sugestoes, uma consulta por vez, e a previa da pessoa em foco.
 static void pessoas_passo(float dt, unsigned agora) {
-  (void)agora;
   if (!consulta[0]) {
     pessoas_sugerir();
     if (pesPedida >= 0 && pesPedida < pesN) {
       PesSug *p = &pesSug[pesPedida];
       int n = spotpessoa_n(p->nome);
-      if (n != -1) {
+      if (n == SPP_FALHOU) {
+        // Sem rede ninguem fica marcado: a mesma pessoa volta daqui a pouco. O termo vazio
+        // solta a falha, que spotpessoa guarda enquanto o termo nao muda.
+        pesFalhou = 1; pesTentar = agora + PES_NOVA_MS;
+        spotpessoa_pedir("", agora);
+        pesPedida = -1;
+      } else if (n != -1) {
+        pesFalhou = 0;
         p->pronto = 1;
         for (int i = 0; i < n; i++) {
           SpotPessoa r;
@@ -493,9 +502,9 @@ static void pessoas_passo(float dt, unsigned agora) {
         pesPedida = -1;
       }
     }
-    if (pesPedida < 0)
+    if (pesPedida < 0 && (!pesFalhou || (int)(agora - pesTentar) >= 0))
       for (int i = 0; i < pesN; i++)
-        if (!pesSug[i].pronto) { pesPedida = i; spotpessoa_pedir(pesSug[i].nome, SDL_GetTicks()); break; }
+        if (!pesSug[i].pronto) { pesPedida = i; spotpessoa_pedir(pesSug[i].nome, agora); break; }
   }
   if (foco >= B_PESSOA0 && foco < B_PESSOA0 + PES_MAX && pesAtual != foco - B_PESSOA0) { pesAtual = foco - B_PESSOA0; pesAssenta = 0; }
   if (pesAtual >= pes_total()) pesAtual = 0;
@@ -589,7 +598,7 @@ static void pagina_pessoas(float a) {
   ci.tipo = tipo;
   jor_pedra(&ci, e.familia, 96, 696 + dy, 88, tem ? nivel_caca(&ci) : 0, tem ? nivel_caca(&ci) : 0, a * u);
   if (tem) snprintf(s, sizeof s, i18n("%d de %d vistos"), ci.vistos, ci.total);
-  else snprintf(s, sizeof s, "%s", p->tmdb ? i18n(ci.estado == CACA_ERRO ? "Sem conexão" : "Carregando filmografia…") : p->nome);
+  else snprintf(s, sizeof s, "%s", p->tmdb ? i18n(ci.estado == CACA_ERRO ? "Sem conexão" : "Carregando filmografia…") : pesFalhou && !consulta[0] ? i18n("Sem conexão") : p->nome);
   texto(PAPEL(TITLE), s, 208, 704 + dy, 800, PRI, a * u);
   texto(PAPEL(BODY_L), i18n(cheia ? "Limite de jornadas atingido" : ativa >= 0 ? "Abrir jornada" : "Começar jornada"), 208, 744 + dy, 800, SEC, a * u);
   for (int i = 0; i < 4; i++) {
@@ -619,7 +628,7 @@ static void busca_abrir(int volta) {
   pesVolta = volta;
   view = V_BUSCA;
   pesTopo = pesAtual = cheia = 0;
-  pesAssenta = 0; pesPrevia = 0; pesPedida = -1;
+  pesAssenta = 0; pesPrevia = 0; pesPedida = -1; pesFalhou = 0;
   for (int i = 0; i < PES_MAX; i++) pesPapel[i] = 0;
   digitar(NULL, LIMPAR);
   pessoas_sugerir();
@@ -747,7 +756,8 @@ static void ui_ok(void) {
       for (int k = 0; k < PES_MAX; k++) pesPapel[k] = 0;
       return;
     }
-    if (pesAtual >= pes_total() || !pes(pesAtual)->tmdb) return;
+    if (pesAtual >= pes_total()) return;
+    if (!pes(pesAtual)->tmdb) { pesTentar = SDL_GetTicks(); ui_limite(1); return; }   // sem rosto ainda: tenta ja
     const SpotPessoa p = *pes(pesAtual);
     int novo = caca_criar(pes_tipo(pesAtual), p.tmdb, "", p.nome, p.foto);
     if (novo < 0) { cheia = 1; return; }

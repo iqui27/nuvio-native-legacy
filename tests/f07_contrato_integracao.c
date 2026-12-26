@@ -513,11 +513,25 @@ const char *i18n(const char *s) { return s ? s : ""; }
 Uint32 SDL_GetTicks(void) { return gTicks; }
 unsigned cat_revisao_itens(void) { return 0u; }
 int cat_n(void) { return 0; }
-void spotpessoa_pedir(const char *q, Uint32 ag) { (void)q; (void)ag; }
+// Como spotpessoa.c: sem rede a falha fica presa ao termo, e so outro termo a solta.
+static int gPesRede = 1, gPesPedidos, gPesFalhou;
+static char gPesTermo[96];
+void spotpessoa_pedir(const char *q, Uint32 ag) {
+  (void)ag;
+  if (!strcmp(q, gPesTermo)) return;
+  snprintf(gPesTermo, sizeof gPesTermo, "%s", q);
+  gPesFalhou = q[0] && !gPesRede;
+  gPesPedidos += q[0] != 0;
+}
 void spotpessoa_atualizar(Uint32 ag) { (void)ag; }
 unsigned spotpessoa_geracao(void) { return 0u; }
-int spotpessoa_n(const char *t) { (void)t; return 0; }
-int spotpessoa_item(const char *t, int i, SpotPessoa *o) { (void)t; (void)i; (void)o; return 0; }
+int spotpessoa_n(const char *t) { return !t[0] ? 0 : strcmp(t, gPesTermo) ? -1 : gPesFalhou ? SPP_FALHOU : 1; }
+int spotpessoa_item(const char *t, int i, SpotPessoa *o) {
+  if (i) return 0;
+  memset(o, 0, sizeof *o);
+  o->tmdb = 525; snprintf(o->nome, sizeof o->nome, "%s", t);
+  return 1;
+}
 void busca_normalizar(const char *in, char *out, size_t n) { snprintf(out, n, "%s", in ? in : ""); }
 int busca_codepoints(const char *s) { return (int)strlen(s ? s : ""); }
 size_t busca_apagar_ultimo(char *s, size_t n) { (void)n; size_t l = strlen(s); if (l) s[--l] = 0; return l; }
@@ -630,6 +644,22 @@ int main(void) {
   CHECK(foco == B_TECLA0 + 27);
   key(SDLK_RETURN);
   CHECK(!consulta[0]);
+  // Sem rede a sugestao nao morre: nao fica pronta, tenta de novo sozinha e, com OK, na hora.
+  memset(pesSug, 0, sizeof pesSug);
+  pesN = 2; pesPedida = -1; pesDono = perfis_ativo(); pesGer = diario_geracao(0);
+  snprintf(pesSug[0].nome, sizeof pesSug[0].nome, "Christopher Nolan");
+  snprintf(pesSug[1].nome, sizeof pesSug[1].nome, "Hans Zimmer");
+  gPesRede = 0; gPesPedidos = 0;
+  for (int i = 0; i < 100; i++) pessoas_passo(.016f, gTicks += 16);
+  CHECK(gPesPedidos == 1 && !pesSug[0].pronto && !pesSug[1].pronto && pesFalhou);
+  for (int i = 0; i < 300; i++) pessoas_passo(.016f, gTicks += 16);
+  CHECK(gPesPedidos == 2 && !pesSug[0].pronto);
+  gPesRede = 1; foco = B_PESSOA0; pesAtual = 0;
+  key(SDLK_RETURN);
+  CHECK(conquistas_aberto() && view == V_BUSCA);
+  for (int i = 0; i < 4; i++) pessoas_passo(.016f, gTicks += 16);
+  CHECK(pesSug[0].pronto && pesSug[0].p.tmdb == 525 && pesSug[1].p.tmdb == 525 && !pesFalhou);
+  pesN = 0;
   gTicks += 400u;
   key(SDLK_ESCAPE);
   CHECK(!conquistas_aberto());
