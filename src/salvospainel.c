@@ -8647,7 +8647,7 @@ static void senseAcoesCartao(GfxRect r, const SenseCarta *c, int emRow, int row,
   const char *rot[4] = { i18n("Assistir"), i18n(senseWhy ? "Voltar" : "Por que este?"), i18n(salva ? "Salvo" : "Salvar"), i18n("Outra sugestão") };
   const char *ic[4] = { "aj_play", senseWhy ? "aj_chevron-left" : "aj_sparkles", salva ? "aj_check" : "aj_bookmark", "aj_refresh-cw" };
   if (senseRecusa) {   /* D8-21: os tres motivos no lugar das acoes */
-    const char *m[3] = { i18n("Já vi"), i18n("Hoje não"), i18n("Não me interessa") };
+    const char *m[3] = { i18n("Já vi este"), i18n("Hoje não"), i18n("Não me interessa") };
     static const char *const mi[3] = { "aj_check", "aj_moon", "aj_ban" };
     acoesFaixa(r, m, mi, 3, 3, 0, emRow, senseContCol, row, a);
     return;
