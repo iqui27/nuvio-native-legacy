@@ -28,6 +28,9 @@ const char *liveturbo_resolver(const char *fonte, char *buf, size_t n);
 // leva de 3 a 9 s na primeira vez e meio segundo depois.
 void liveturbo_aquecer(const char *fonte, const char *cabs);
 void liveturbo_parar(void);
+// O video desta sessao segue aberto (chamar por quadro). Com o buffer cheio o player
+// passa bem mais que LT_OCIOSO_MS sem pedir nada, e isso nao e abandono.
+void liveturbo_vivo(void);
 // Folga de rede da sessao, em centesimos: 100 = os segmentos chegam no tempo
 // exato do video; abaixo disso vai travar. 0 = ainda sem medida.
 int  liveturbo_folga(void);

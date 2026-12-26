@@ -125,6 +125,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "webosver.h"
 #include "livetv_regras.h"
 #include "livestall.h"
+#include "liveturbo.h"
 #include "bufavanco.h"
 #include "guialembrete.h"   /* aviso do lembrete de programa do guia */
 #include "epg.h"
@@ -12358,7 +12359,15 @@ void app_atualizar(float dt, Uint32 agora) {
       if (paradoMs > NV_LS_PARADO_MS) travaMs = paradoMs + 4000u;
     }
 #endif
-    int morta = player_fonte_falhou() || video_falhou() ||
+    // QUEDA DEPOIS DA IMAGEM (turbo): o erro do player no meio do canal vale como
+    // fim de fluxo, e o vigia reabre a mesma fonte antes de trocar ou mostrar erro.
+    // Conta recusada nao: insistir so piora.
+    // O turbo ja insiste sozinho no segmento: encher o buffer ganha mais prazo antes
+    // de jogar fora o que baixou e reabrir.
+    if (bufferMs && liveturbo_disponivel()) { paradoMs = 20000u; travaMs = 26000u; }
+    int caiu = liveturbo_disponivel() && video_falhou() && !player_fonte_falhou() && (liveStall.andou || liveStall.tentativa) &&
+        !liveturbo_pausa_pedida() && !(limitedError && (strstr(limitedError, "401") || strstr(limitedError, "458") || strstr(limitedError, "509")));
+    int morta = player_fonte_falhou() || (video_falhou() && !caiu) ||
         (player_carregando() && desde > prazo && video_buffer_fim() <= 0.5) ||
         (player_carregando() && desde > teto) ||
         bufferMs > travaMs || semDecoder;
@@ -12385,7 +12394,7 @@ void app_atualizar(float dt, Uint32 agora) {
 #endif
       int estavaPendente = liveStall.pendente;
       ls = nv_ls_passo_buf_prazo(&liveStall, SDL_GetTicks(), livePos,
-                           video_pronto(), player_pausa_pessoa(), video_terminou(),
+                           video_pronto() || caiu, player_pausa_pessoa(), video_terminou() || caiu,
                            bufferMs, liveFim, paradoMs);
       if (morta) {
         nv_ls_zerar(&liveStall);
@@ -12398,7 +12407,9 @@ void app_atualizar(float dt, Uint32 agora) {
                livePos, video_bufferando_ms(), canalFonteIdx, liveStall.tentativa,
                NV_LS_MAX, nv_ls_espera_ms(liveStall.tentativa));
         fflush(stdout);
-        player_toast_ex(i18n("Conexão caiu, reconectando…"), 4000, "aj_wifi-off", 1);
+        // A primeira volta costuma levar um ou dois segundos: so avisa se insistir.
+        if (!liveturbo_disponivel() || liveStall.tentativa > 1)
+          player_toast_ex(i18n("Conexão caiu, reconectando…"), 4000, "aj_wifi-off", 1);
       } else if (ls == NV_LS_REABRIR) {
         const Stream *mesma = stream_item(canalFonteIdx);
         if (mesma) {

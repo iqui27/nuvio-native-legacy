@@ -22,6 +22,7 @@ void liveturbo_definir_cabecalhos(const char *c) { (void)c; }
 const char *liveturbo_resolver(const char *f, char *b, size_t n) { (void)b; (void)n; return f; }
 void liveturbo_aquecer(const char *f, const char *c) { (void)f; (void)c; }
 void liveturbo_parar(void) {}
+void liveturbo_vivo(void) {}
 int  liveturbo_folga(void) { return 0; }
 int  liveturbo_pausa_pedida(void) { return 0; }
 #else
@@ -77,6 +78,8 @@ static LtSessao *atual;
 static unsigned contador;
 static int ouvir = -1, porta;
 static char cabsProx[512];
+static uint64_t vivoEm;              // ultimo quadro com o video aberto
+void liveturbo_vivo(void) { __atomic_store_n(&vivoEm, nv_ticks64(), __ATOMIC_RELAXED); }
 
 #define VIVA(s) (!__atomic_load_n(&(s)->parar, __ATOMIC_ACQUIRE))
 
@@ -226,7 +229,7 @@ static void *fioPlaylist(void *u) {
     char copia[512]; const char *v[16]; RedePedido p = {0}; RedeResposta r = {0};
     int ok, novos = 0; unsigned dorme;
     pthread_mutex_lock(&s->trava);
-    ok = !s->leitores && nv_ticks64() - s->uso > LT_OCIOSO_MS;
+    ok = !s->leitores && nv_ticks64() - s->uso > LT_OCIOSO_MS && nv_ticks64() - __atomic_load_n(&vivoEm, __ATOMIC_RELAXED) > LT_OCIOSO_MS;
     pthread_mutex_unlock(&s->trava);
     if (ok) { printf("[turbo] sem leitor: encerrada\n"); fflush(stdout); break; }
     snprintf(copia, sizeof copia, "%s", s->cabs);
@@ -479,7 +482,7 @@ static int subir(void) {              // com a trava global
   return 1;
 }
 
-int liveturbo_disponivel(void) { return 1; }
+int liveturbo_disponivel(void) { static int v = -1; if (v < 0) v = !getenv("NUVIO_SEM_TURBO"); return v; }   // a variavel so serve para comparar
 void liveturbo_definir_cabecalhos(const char *c) {
   pthread_mutex_lock(&global); snprintf(cabsProx, sizeof cabsProx, "%s", c ? c : ""); pthread_mutex_unlock(&global);
 }

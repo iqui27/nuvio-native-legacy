@@ -2209,6 +2209,44 @@ static int avFailoverTentar(const char *motivo) {
 // quando nem baixando em paralelo os segmentos chegam a tempo, desce para a
 // variante mais leve do mesmo canal em vez de ficar travando.
 #define AV_REDE_LENTA_MS 20000u
+// MEDIDA POR CANAL: sem ela nao da para provar ganho nenhum. Uma linha quando a
+// imagem entra e um resumo por minuto e na saida: travadas, tempo parado e o
+// quanto o player esta atras do fim da playlist.
+static struct { char canal[80]; Uint32 noAr, parou, resumo; unsigned travadas, paradoMs; double atras, pos; Uint32 andou; } avMed;
+static void avMedidaResumo(Uint32 agora, const char *quando) {
+  unsigned noArMs = avMed.noAr ? (unsigned)(agora - avMed.noAr) : 0;
+  if (noArMs < 5000u) return;
+  if (avMed.parou) { avMed.paradoMs += (unsigned)(agora - avMed.parou); avMed.parou = agora ? agora : 1; }   // travada em curso
+  printf("[medida] canal %s: %us no ar, %u travada(s), %.1f%% parado, %.0fs atras\n", quando, noArMs / 1000u,
+         avMed.travadas, 100.0 * avMed.paradoMs / noArMs, avMed.atras);
+  fflush(stdout);
+}
+static void avMedidaPasso(Uint32 agora) {
+  int parada;
+  if (strncmp(avMed.canal, player_id_canal(), sizeof avMed.canal - 1)) {
+    avMedidaResumo(agora, "encerrado");
+    memset(&avMed, 0, sizeof avMed);
+    snprintf(avMed.canal, sizeof avMed.canal, "%s", player_id_canal());
+  }
+  if (!avMed.noAr) {
+    if (!video_pronto() || video_pos() <= 0.0) return;
+    avMed.noAr = avMed.resumo = avMed.andou = agora ? agora : 1;
+    printf("[medida] canal no ar em %u ms (servidor e video %u ms)\n", (unsigned)(agora - abertoEm), loadEm ? (unsigned)(agora - loadEm) : 0u);
+    fflush(stdout);
+  }
+  // Travada = a posicao nao anda por 700 ms, com ou sem o player dizer que enche o buffer.
+  if (player_pausa_pessoa()) { avMed.andou = agora; avMed.parou = 0; }
+  else if (video_pronto() && fabs(video_pos() - avMed.pos) > 0.01) { avMed.pos = video_pos(); avMed.andou = agora; }
+  parada = (Uint32)(agora - avMed.andou) > 700u;
+  if (parada && !avMed.parou) { avMed.parou = avMed.andou ? avMed.andou : 1; avMed.travadas++; }
+  else if (!parada && avMed.parou) {
+    unsigned ms = (unsigned)(agora - avMed.parou);
+    avMed.paradoMs += ms; avMed.parou = 0;
+    printf("[medida] travou %.1f s\n", ms / 1000.0); fflush(stdout);
+  }
+  if (video_pronto() && video_duracao() > video_pos()) avMed.atras = video_duracao() - video_pos();
+  if ((Uint32)(agora - avMed.resumo) > 60000u) { avMed.resumo = agora; avMedidaResumo(agora, "tocando"); }
+}
 static void avTurboPasso(Uint32 agora) {
   static char doCanal[80];
   static Uint32 noAr, lenta;
@@ -8755,6 +8793,7 @@ void player_atualizar(float dt, Uint32 agora) {
     avGestoPasso(agora);
     { int n; if (ltv_dig_pronto(&digitosCanal, agora, &n)) pedNumero = n; }
     avRelogioAoVivo(agora);
+    avMedidaPasso(agora);
     avTurboPasso(agora);
   } else {
     bannerAV = 0.0f;
@@ -8820,7 +8859,9 @@ void player_atualizar(float dt, Uint32 agora) {
     }
   }
   if (aberto && !saindo && ehCanal() && !erroFonte && !mini && !miniGuia) {
-    if (comVideo && video_falhou()) {
+    // Com o turbo, a queda depois da imagem e do vigia do app: a mesma fonte
+    // primeiro, outra variante so quando ela nao voltar.
+    if (comVideo && video_falhou() && !(liveturbo_disponivel() && avMed.noAr && !strncmp(avMed.canal, player_id_canal(), sizeof avMed.canal - 1))) {
       if (avFailoverTentar("video_falhou")) return;
     } else if (comVideo && !esperandoFonte && tocando && video_bufferando_ms() >= 10000) {
       if (avFailoverTentar("stall")) return;

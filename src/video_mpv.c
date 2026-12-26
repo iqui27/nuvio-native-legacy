@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include "liveturbo.h"
 
 // Weak fallback so isolated mpv smoke tests link without juntos.c.
 __attribute__((weak)) int juntos_precarregando(void) { return 0; }
@@ -24,6 +25,8 @@ static int texW, texH, ready, active, failed, ended, played, paused, awaitingSta
 static int width, height, nAudio, nSub, audio = -1, sub = -1, speed = 100, volume = 100, audioDelayMs;
 static int dx, dy, dw = 1920, dh = 1080, sx, sy, sw, sh;
 static double position, duration, bufferEnd, pendingSeek = -1;
+static double relogio, reservaAnt;   // relogio: somado ao time-pos depois que o canal zera o dele
+static Uint64 zerouEm, reservaEm, buscouEm;
 static Uint64 sampleAt, bufferingAt;
 static char currentUrl[NV_MEDIA_URL_MAX], headers[8192], errorText[256];
 static VideoFaixa audios[NV_FAIXA_MAX], subs[NV_FAIXA_MAX];
@@ -238,7 +241,7 @@ void video_parar(void) {
   memset(cached,0,sizeof cached);
   ready = active = failed = ended = played = paused = awaitingStart = 0;
   width = height = nAudio = nSub = 0; audio = sub = -1;
-  position = duration = bufferEnd = 0; sampleAt = bufferingAt = 0;
+  position = duration = bufferEnd = relogio = 0; zerouEm = 0; sampleAt = bufferingAt = 0;
   pendingSeek = -1; currentUrl[0] = errorText[0] = 0;
 }
 int video_tocar(const char *url) {
@@ -296,15 +299,27 @@ void video_bombear(void) {
     }
   }
   if (!active) return;
-  double p = number("time-pos", -1);
-  if (p >= 0 && (p != position || !sampleAt)) { position = p; sampleAt = nv_ticks64(); }
+  liveturbo_vivo();
+  // Canal que zera o relogio no meio (intervalo, virada da contagem): o mpv prende o
+  // time-pos em 0 com a imagem andando, e o vigia reabria um canal bom. Ali a posicao
+  // anda pelo tempo real enquanto a reserva muda; quando o time-pos volta, segue dali.
+  double p = number("time-pos", NAN), reserva = number("demuxer-cache-duration", 0);
+  Uint64 t = nv_ticks64();
+  if (isfinite(p) && p <= 0 && position > 1 && t - buscouEm > 3000) {
+    if (reserva != reservaAnt) { reservaAnt = reserva; reservaEm = t; }
+    if (zerouEm && t - reservaEm < 1500 && !flag("pause") && !flag("paused-for-cache")) { position += (t - zerouEm) / 1000.0; sampleAt = t; }
+    zerouEm = t; relogio = position;
+  } else if (isfinite(p)) {
+    zerouEm = 0; p += relogio;
+    if (p != position || !sampleAt) { position = p; sampleAt = t; }
+  }
   duration = number("duration", 0);
   bufferEnd = position + number("demuxer-cache-duration", 0);
   width = (int)number("video-params/w", 0); height = (int)number("video-params/h", 0);
   paused = flag("pause");
   if (flag("paused-for-cache")) { if (!bufferingAt) bufferingAt = nv_ticks64(); }
   else bufferingAt = 0;
-  if (ready && !paused && !bufferingAt && p >= 0) played = 1;
+  if (ready && !paused && !bufferingAt && isfinite(p)) played = 1;
   static int lastRate;
   int rate=video_taxa_efetiva();
   if (rate!=lastRate) { setNumber("speed",rate/100.0); lastRate=rate; }
@@ -431,6 +446,8 @@ void video_buscar(double seconds) {
   if (!isfinite(seconds)) return;
   if (seconds < 0) seconds = 0;
   if (!ready) { pendingSeek = seconds; return; }
+  buscouEm = nv_ticks64();
+  if (seconds >= relogio) seconds -= relogio; else relogio = 0;
   char value[48]; snprintf(value, sizeof value, "%.6f", seconds);
   const char *cmd[] = {"seek", value, "absolute+exact", NULL};
   check(mpv_command_async(player, 0, cmd));
