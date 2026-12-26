@@ -80,6 +80,10 @@ static int vodOnG;
 // Cabecalhos do addon: os pendentes (proxima sessao) e os da sessao em curso.
 static char cabsPendentes[512], cabsAtual[512];
 static atomic_uint sessaoAtual, sessaoRedirecionada;
+// O &k= da URL local. O loopback e de todos os apps do aparelho e o numero da
+// sessao se adivinha; sem a chave, outro app leria o canal, a gravacao do
+// pendrive ou, no 302, o endereco da fonte com a senha dentro.
+static uint64_t chaveAtual;
 // O download do segmento em curso, para a troca de canal cortar na hora (a
 // conta de 1 tela recusaria o canal novo com o velho ainda baixando).
 static volatile int *cancelarEmCurso;
@@ -1611,13 +1615,26 @@ static void pxServirDisco(PxConexao *c) {
   free(b);
 }
 
+static uint64_t pxChaveNova(void) {
+  uint64_t k = 0;
+  int f = open("/dev/urandom", O_RDONLY);
+  if (f >= 0) { if (read(f, &k, sizeof k) != (ssize_t)sizeof k) k = 0; close(f); }
+  if (!k) {   // sem urandom: relogio + endereco, como em admin.c
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    k = (((uint64_t)tv.tv_sec << 20) ^ (uint64_t)tv.tv_usec ^ (uint64_t)(uintptr_t)&tv) * UINT64_C(6364136223846793005) | 1;
+  }
+  return k;
+}
+
 static void *pxAtender(void *u) {
   PxConexao *c = u;
   char req[4096], cabs[512];
   ssize_t r, tot = 0;
   unsigned s = 0;
+  uint64_t k = 0;
   const char *q;
-  // O PEDIDO: so a primeira linha interessa (GET /live.ts?s=N).
+  // O PEDIDO: so a primeira linha interessa (GET /live.ts?s=N&k=CHAVE).
   while (tot < (ssize_t)sizeof req - 1) {
     r = recv(c->s, req + tot, sizeof req - 1 - (size_t)tot, 0);
     if (r <= 0) break;
@@ -1627,13 +1644,14 @@ static void *pxAtender(void *u) {
   req[tot > 0 ? tot : 0] = 0;
   q = strstr(req, "?s=");
   if (q) s = (unsigned)strtoul(q + 3, NULL, 10);
-  { const char *fimLinha = strpbrk(req, "\r\n"), *a = strstr(req, "&atras=");
+  { const char *fimLinha = strpbrk(req, "\r\n"), *a = strstr(req, "&atras="), *ch = strstr(req, "&k=");
+    if (ch && (!fimLinha || ch < fimLinha)) k = strtoull(ch + 3, NULL, 16);
     if (a && (!fimLinha || a < fimLinha)) {
       long v = strtol(a + 7, NULL, 10);
       c->atrasS = v > 0 ? (v > 86400 ? 86400 : (int)v) : -1;   // 0 explicito = a ponta
     } }
   pthread_mutex_lock(&trava);
-  if (s && s == atomic_load(&sessaoAtual)) snprintf(c->fonte, sizeof c->fonte, "%s", fonteAtual);
+  if (s && s == atomic_load(&sessaoAtual) && k && k == chaveAtual) snprintf(c->fonte, sizeof c->fonte, "%s", fonteAtual);
   else c->fonte[0] = 0;
   snprintf(cabs, sizeof cabs, "%s", c->fonte[0] ? cabsAtual : "");
   pthread_mutex_unlock(&trava);
@@ -1821,7 +1839,8 @@ int proxyts_redirecionou(void) {
 
 int proxyts_url_t(const char *fonte, double t, char *saida, size_t n) {
   unsigned s;
-  if (!fonte || !fonte[0] || !saida || n < 40) return 0;
+  uint64_t k;
+  if (!fonte || !fonte[0] || !saida || n < 80) return 0;
   pthread_mutex_lock(&trava);
   if (!pxSubir()) { pthread_mutex_unlock(&trava); return 0; }
   if (cancelarEmCurso) __atomic_store_n(cancelarEmCurso, 1, __ATOMIC_RELEASE);
@@ -1831,11 +1850,12 @@ int proxyts_url_t(const char *fonte, double t, char *saida, size_t n) {
   vodSeekPendente = t > 0 ? t : 0;
   vodOnG = 0; vodDeslG = 0; vodDurG = -1.0;
   s = atomic_fetch_add(&sessaoAtual, 1) + 1;
+  k = chaveAtual = pxChaveNova();
   pthread_mutex_unlock(&trava);
   // O t= na URL local nao e lido pelo servidor (a ingestao nasce com a sessao);
   // ele torna cada ponto de entrada uma URL distinta para o pipeline do uMS.
-  if (t > 0) snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u&t=%u", porta, s, (unsigned)t);
-  else snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u", porta, s);
+  if (t > 0) snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u&k=%016llx&t=%u", porta, s, (unsigned long long)k, (unsigned)t);
+  else snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u&k=%016llx", porta, s, (unsigned long long)k);
   return 1;
 }
 
@@ -1916,14 +1936,16 @@ int proxyts_timeshift_janela_s(void) {
 
 int proxyts_timeshift_url(int atrasS, char *saida, size_t n) {
   unsigned s = atomic_load(&sessaoAtual);
+  uint64_t k;
   int temFluxo;
-  if (!saida || n < 56) return 0;
+  if (!saida || n < 80) return 0;
   pthread_mutex_lock(&trava);
   // Ao vivo (0) nao depende do disco: e a saida quando a gravacao falha.
+  k = chaveAtual;
   temFluxo = fluxoAtual && !fluxoAtual->encerrado && fonteAtual[0] && (atrasS <= 0 || (fluxoAtual->disco && !fluxoAtual->disco->erro));
   pthread_mutex_unlock(&trava);
   if (!temFluxo) return 0;
-  snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u&atras=%d", porta, s, atrasS > 0 ? atrasS : 0);
+  snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u&k=%016llx&atras=%d", porta, s, (unsigned long long)k, atrasS > 0 ? atrasS : 0);
   return 1;
 }
 

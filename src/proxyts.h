@@ -4,7 +4,8 @@
 // Not Founded"), enquanto um .ts CONTINUO do mesmo provedor toca em 3,4 s.
 //
 // O proxy e um servidor HTTP em 127.0.0.1 (porta livre) dentro do app. O uMS
-// pede http://127.0.0.1:P/live.ts?s=N; o proxy olha a fonte de verdade:
+// pede http://127.0.0.1:P/live.ts?s=N&k=CHAVE (chave nova por sessao; sem ela,
+// 404); o proxy olha a fonte de verdade:
 //   - se ela ja e TS continuo (comeca com 0x47), responde 302 para ela — o
 //     caminho que ja tocava continua igual, sem o app no meio;
 //   - se e playlist HLS (o .m3u8, ou o .ts que o painel responde com
@@ -26,8 +27,8 @@
 // 1 nesta plataforma (webOS, .tpk e Mac; nao no navegador). No Android, so com
 // a pausa da TV ao vivo ligada e um pendrive na TV.
 int  proxyts_disponivel(void);
-// Abre uma sessao para `fonte` e escreve em `saida` a URL local que o player
-// deve tocar. 0 = o proxy nao subiu (use a fonte direto).
+// Abre uma sessao para `fonte` e escreve em `saida` (80 bytes ou mais) a URL
+// local que o player deve tocar. 0 = o proxy nao subiu (use a fonte direto).
 int  proxyts_url(const char *fonte, char *saida, size_t n);
 // Encerra a sessao em curso (troca de canal, saida do player).
 void proxyts_parar(void);
