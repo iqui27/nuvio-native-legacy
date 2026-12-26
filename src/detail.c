@@ -12422,6 +12422,14 @@ int detail_pediu_abrir(void) {
   if (v >= 0 && farolsinal_uso_limpar_alvo) farolsinal_uso_limpar_alvo(NULL);
   return v;
 }
+int detail_credito_episodio(int *temp, int *epis) {
+  int origem = 0;
+  if (!aberto || saindo || pessoaAberta) return -1;
+  if (!episodioPadrao(temp, epis, &origem)) return 0;
+  // Origem 0 e o primeiro da serie, por falta de historico: so vale depois que o
+  // Trakt respondeu, ou quem parou em T3E5 recomecaria em T1E1.
+  return origem || !trakt_ativo() || extras_progresso_pronto() || !extras_carregando();
+}
 int detail_credito_toca(const CatItem *c) {
   return creditotoca_tomar(&tocaCredito, c ? c->imdb : NULL, c ? c->tmdb : 0, c ? c->tipo : NULL);
 }

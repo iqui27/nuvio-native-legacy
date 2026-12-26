@@ -34,6 +34,7 @@
 #include "grupoui.h"
 #include "reacao.h"
 #include "teclavoltar.h"
+#include "creditotoca.h"
 #include "cenas.h"
 #include "deeplink.h"
 #include "android.h"
@@ -7992,6 +7993,36 @@ static void retomarSonoTitulo(const char *id, int t, int e, int seg, int dur) {
   else desc_pedir_titulo(base);
 }
 
+// CONTINUAR OU REVER UMA SERIE NA FICHA DA PESSOA: a que veio pela rede abre sem
+// a lista de episodios, e tocar ja mandava o id cru da serie, que os addons leem
+// como T1E1. O pedido espera na mesma vaga do card (cwEspera 3), entao qualquer
+// outro pedido de tocar o derruba; Voltar ou outra pagina trocam o ciclo.
+static unsigned cwEsperaCiclo;
+static void creditoTocar(const CatItem *c) {
+  if (!detail_aberto()) return;
+  if (!creditotoca_serie(c->tipo)) { detail_pedir_reproduzir(); return; }
+  farolPendCancelar();
+  cwTocarT = cwTocarE = 0; cwRewatch = -1;
+  cwEsperaItem = *c;
+  cwEsperaDesde = SDL_GetTicks();
+  cwEsperaCiclo = detail_ciclo();
+  cwEspera = 3;
+  desc_episodios(detail_indice(), 0);   // a espera segura a busca de fontes, que os pediria
+}
+static void creditoEsperar(void) {
+  int t = 0, e = 0, r = detail_credito_episodio(&t, &e);
+  if (r < 0 || detail_ciclo() != cwEsperaCiclo || player_aberto() || detail_pedido_usuario_pendente()) {
+    cwEspera = 0;
+  } else if (SDL_GetTicks() - cwEsperaDesde > CW_ESPERA_MS) {
+    printf("[pessoa] %s: sem episodio a tempo; fica so a pagina\n", cwEsperaItem.imdb);
+    cwEspera = 0;
+  } else if (r && cat_episodios_finais(detail_indice(), cwEsperaItem.imdb)) {
+    cwEspera = 0;
+    cwTocarT = t; cwTocarE = e;
+    detail_pedir_reproduzir();
+  }
+}
+
 static void trocaDeTituloSeSolicitada(void) {
   int alvo = detail_pediu_abrir();
   if (alvo >= 0) {
@@ -7999,7 +8030,7 @@ static void trocaDeTituloSeSolicitada(void) {
     int toca = detail_credito_toca(c);   // Continuar ou Rever na ficha da pessoa
     if (podeAbrirPorIndice(c)) {
       detail_volta_notar(alvo); abrirItemPorIndice(alvo, c);
-      if (toca && detail_aberto()) detail_pedir_reproduzir();
+      if (toca) creditoTocar(c);
     }
     return;
   }
@@ -8024,7 +8055,7 @@ static void trocaDeTituloSeSolicitada(void) {
         if (player_aberto() || player_retido()) player_encerrar();
         detail_volta_notar(novo);
         abrirItemPorIndice(novo, c);
-        if (toca && detail_aberto()) detail_pedir_reproduzir();
+        if (toca) creditoTocar(c);
 #ifdef NV_ANDROID
         if (tvHomePending.tipo == DL_TOCAR && detail_aberto() &&
             tvHomePending.tvProfile == perfis_ativo() && ajustes_tv_home() && !perfil_infantil_ativo() &&
@@ -11894,7 +11925,8 @@ void app_atualizar(float dt, Uint32 agora) {
 
   // A ESPERA DO PROXIMO (cwEspera, acima). Pagina fechada, player aberto ou
   // prazo vencido desistem: a pagina fica aberta e nada toca.
-  if (cwEspera) {
+  if (cwEspera == 3) creditoEsperar();
+  else if (cwEspera) {
     int k = cat_indice_titulo(cwEsperaItem.imdb, detail_indice());
     unsigned esperou = SDL_GetTicks() - cwEsperaDesde;
     if (!detail_aberto() || player_aberto() || esperou > CW_ESPERA_MS) {

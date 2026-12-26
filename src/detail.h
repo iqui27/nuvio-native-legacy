@@ -79,6 +79,10 @@ int  detail_pediu_abrir(void);
 // Rever)? Consome a intencao, seja qual for a resposta; NULL so a descarta.
 // Chamar ANTES de abrir: a pagina nova a zera.
 int  detail_credito_toca(const CatItem *c);
+// O episodio em que essa serie toca: a reassistida em curso (rewatch_alvo), o
+// parado no meio ou o proximo, sem olhar o foco. 1 = achou; 0 = ainda nao se
+// sabe; -1 = a pagina saiu ou a ficha de uma pessoa a cobriu.
+int  detail_credito_episodio(int *temporada, int *episodio);
 // Chamar ANTES de abrir outro titulo com a pagina aberta: guarda o atual para o
 // Voltar retornar a ele em vez de fechar a pagina.
 void detail_volta_notar(int novo);
