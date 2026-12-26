@@ -1474,7 +1474,7 @@ void gfx_brilho_topo(GfxRect r, float raio, float alcance, float cr, float cg, f
   (void)r; (void)raio; (void)alcance; (void)cr; (void)cg; (void)cb; (void)ca;
 }
 void celb_qr_desenhar_textura(const char *url, float x, float y, float lado, float a) {
-  assert(lado == 344.0f && a > 0 && a <= 1);
+  assert(lado == 560.0f - 2 * NV_R_PANEL && a > 0 && a <= 1);
   (void)x; (void)y; (void)lado; (void)a;
   snprintf(uiQrUrl, sizeof uiQrUrl, "%s", url ? url : "");
 }
