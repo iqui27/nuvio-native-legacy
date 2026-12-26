@@ -531,7 +531,8 @@ GLuint tex_obter_hero(const char *c) { (void)c; return 0; }
 int ajustes_animacoes_reduzidas(void) { return gReduzida; }
 void gfx_transformar(float cx, float cy, float e, float dx, float dy) { (void)cx; (void)cy; (void)e; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
-void gfx_degrade(GfxRect r, float raio, int h, int n, const float *p, const unsigned *c) { (void)r; (void)raio; (void)h; (void)n; (void)p; (void)c; }
+// A placa do foco (pn_foco) e o unico degrade destas telas.
+void gfx_degrade(GfxRect r, float raio, int h, int n, const float *p, const unsigned *c) { (void)r; (void)raio; (void)h; (void)n; (void)p; (void)c; if (raio > 0) gFocosPintados++; }
 void gfx_sombra_caixa_sob(GfxRect r, float raio, float dx, float dy, float b, unsigned c, float a) { (void)r; (void)raio; (void)dx; (void)dy; (void)b; (void)c; (void)a; }
 
 static long long dataLocal(int ano, int mes, int dia, int h, int m) {

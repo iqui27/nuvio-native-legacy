@@ -54,6 +54,9 @@ int ajustes_foco_acento(void) { return 0; }
 void gfx_degrade(GfxRect r, float ra, int h, int n, const float *p, const unsigned *c) { (void)r;(void)ra;(void)h;(void)n;(void)p;(void)c; }
 int gfx_efeitos_minimos(void) { return 1; }
 int companionui_aberta(void) { return 0; }
+int ajustes_menu_topo(void) { return 0; }
+void travaui_perfil_atualizar(float dt) { (void)dt; }
+int travaui_pediu_serie(char *id, size_t tam) { (void)id; (void)tam; return 0; }
 void gfx_sombra_caixa_sob(GfxRect r, float ra, float dx, float dy, float bl, unsigned c, float a) { (void)r;(void)ra;(void)dx;(void)dy;(void)bl;(void)c;(void)a; }
 const char *i18n(const char *s) { return s ? s : ""; }
 int menu_aberto(void) { return 0; }
