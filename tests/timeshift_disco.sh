@@ -4,5 +4,7 @@ export TMPDIR="${TMPDIR:-/tmp}"
 TMPDIR="${TMPDIR%/}"
 set -eu
 cd "$(dirname "$0")/.."
-cc -Wall -Wextra tests/timeshift_disco.c -lpthread -o ${TMPDIR:-/tmp}/nuvio-timeshift-disco
+for solta in 0 1; do   # 1 = como no Android: nenhum arquivo aberto entre acessos
+cc -Wall -Wextra -DTSD_SOLTA=$solta tests/timeshift_disco.c -lpthread -o ${TMPDIR:-/tmp}/nuvio-timeshift-disco
 ${TMPDIR:-/tmp}/nuvio-timeshift-disco "${NUVIO_TS_DIR:-${TMPDIR:-/tmp}/nuvio-timeshift-disco.$$}"
+done
