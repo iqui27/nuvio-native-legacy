@@ -138,6 +138,43 @@ int cat_historico_definir_se_geracao(const char *i, const char *t, int v,
   cat_historico_definir_id(i, t, v); return 1;
 }
 const char *cat_tipo_por_imdb(const char *imdb) { (void)imdb; return "series"; }
+int cat_indice_titulo(const char *imdb, int preferido) { (void)imdb; (void)preferido; return -1; }
+int cat_episodio_tvdb(int i, const char *id, int t, int e) { (void)i; (void)id; (void)t; (void)e; return 0; }
+int cat_episodio_tvdb_qualquer(int i, const char *id, int t, int e) { return cat_episodio_tvdb(i, id, t, e); }
+int cat_id_stream_por_id(const char *id, int t, int e, char *dst, unsigned tam) {
+  (void)id; (void)t; (void)e; if (tam) dst[0] = 0; return 0;
+}
+unsigned cat_versao_episodios(void) { return 0; }
+// Opcionais do app (fracas): o macOS so liga com uma definicao. Nota, diario e
+// importacao do Farol ficam fora desta bancada.
+unsigned long long simklauth_nota_copiar(int p, const char *cliente, char *vinculo, char *tk, size_t tam) {
+  (void)p; (void)cliente; (void)vinculo; (void)tk; (void)tam; return 0;
+}
+int diario_provedor_envio_atual(int destino, int p, unsigned long long rev, const char *dono, const char *vinculo) {
+  (void)destino; (void)p; (void)rev; (void)dono; (void)vinculo; return 0;
+}
+void diario_provedor_concluir(int destino, int p, unsigned long long rev, const char *dono) {
+  (void)destino; (void)p; (void)rev; (void)dono;
+}
+void diario_provedor_liberar(int destino, int p, unsigned long long rev, const char *dono) {
+  (void)destino; (void)p; (void)rev; (void)dono;
+}
+int farolsinal_importacao_pode(int p, FarolNotaOrigem origem, unsigned long long conta,
+                               char *cursor, size_t tam, int *completo) {
+  (void)p; (void)origem; (void)conta; (void)cursor; (void)tam; (void)completo; return 0;
+}
+int farolsinal_importar_notas(int p, uint64_t sessao, const FarolNotaSync *itens, int n) {
+  (void)p; (void)sessao; (void)itens; (void)n; return 1;
+}
+int farolsinal_importacao_marcar(int p, uint64_t sessao, FarolNotaOrigem origem,
+                                 unsigned long long conta, const char *cursor, int completo) {
+  (void)p; (void)sessao; (void)origem; (void)conta; (void)cursor; (void)completo; return 1;
+}
+void farol_gosto_atualizado_fundo(void) {}
+#ifndef NV_SIMKLVISTO_H   // simkl_desmarcar.c liga o modulo de verdade
+void simklvisto_refazer(void) {}
+void simklvisto_esquecer(void) {}
+#endif
 int ajustes_social(void) { return 1; }
 int ajustes_hist_conta(void) { return 1; }
 int ajustes_tmdb_cw(void) { return 0; }
