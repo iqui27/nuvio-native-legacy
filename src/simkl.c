@@ -310,7 +310,11 @@ static int proximoAbsoluto(const char *p, const char *f, char *prox, size_t cap)
   return fim == ini || *fim || n <= 0 || n > INT_MAX ? 0 : (int)n;
 }
 
-static int animeProximoTvdb(const char *lib, const char *p, const char *f, int numero, int *t, int *e);
+// A season's own entry whose next episode still has to be read in the library.
+typedef struct { long long id; int temporada, numero; } ProxTvdb;
+static int animeTemporadaUnica(const char *p, const char *f);
+static long itemSimkl(const char *p, const char *f);
+static void animeProximosTvdb(const char *lib, CatItem *d, const ProxTvdb *q, int n);
 
 // `lib`: the library `json` was taken from, for the episodes its lists leave out.
 static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComHistorico, const char *lib) {
@@ -321,6 +325,7 @@ static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComH
   const char *p;
   int n = 0, k, animeEntries = 0, animeKept = 0;
   CatItem *extra = NULL;
+  ProxTvdb *tvdb = NULL;   // by position in dst
   if (!json || !dst || max <= 0) return 0;
   // Sem nada em "watching" o Simkl responde `null` ou `{}` — js_array devolve
   // NULL e o laco nem comeca.
@@ -369,7 +374,10 @@ static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComH
           idNumOk(js_num(ii, ifim, "tmdb", 0), &tid))
         d->tmdb = tid;
     }
-    if (absoluto && !animeProximoTvdb(lib, p, f, absoluto, &t, &e)) animeAbsoluto(imdb, absoluto, &t, &e);
+    int unica = absoluto ? animeTemporadaUnica(p, f) : 0;
+    if (unica && !tvdb && !(tvdb = calloc((size_t)max, sizeof *tvdb))) goto watchingDropped;
+    if (unica) t = e = 0;   // the title, until the library is read below
+    else if (absoluto) animeAbsoluto(imdb, absoluto, &t, &e);
     d->temporada = t;
     d->episodio = e;
     d->progresso = 0;
@@ -389,10 +397,11 @@ static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComH
     }
     if (d == extra) dst[vaga] = *extra;
     else n++;
+    if (tvdb) tvdb[vaga] = (ProxTvdb){ unica ? itemSimkl(p, f) : 0, unica, absoluto };
     if (k == 1) {
       animeKept++;
       printf("[simkl] anime watching #%d id=%s next=%s: candidate (%s)\n",
-             animeEntries, imdb, prox, e > 0 ? "episode mapped" : "title fallback");
+             animeEntries, imdb, prox, e > 0 ? "episode mapped" : unica ? "season entry" : "title fallback");
     }
     continue;
 watchingDropped:
@@ -401,6 +410,8 @@ watchingDropped:
   }
   printf("[simkl] anime watching: %d entries, %d candidates, %d dropped\n",
          animeEntries, animeKept, animeEntries - animeKept);
+  if (tvdb) animeProximosTvdb(lib, dst, tvdb, n);
+  free(tvdb);
   free(extra);
   return n;
 }
@@ -2486,28 +2497,38 @@ static void bibAchar(const char *lib, const long long *ids, int n, BibOnde *o) {
     }
 }
 
-// The next episode of an entry for one season after the first, in TVDB's numbers.
-// Its own count starts again at 1, and not always with the season (a second
-// part), so it goes by the nearest episode of the entry. 0: not such an entry,
-// and `numero` counts across the show. No such episode: t = e = 0, the title only.
-static int animeProximoTvdb(const char *lib, const char *p, const char *f, int numero, int *t, int *e) {
-  long long id = itemSimkl(p, f);
-  int unica = animeTemporadaUnica(p, f), perto = 0;
+// The next episode of the entries for one season after the first, in TVDB's
+// numbers (q[i].id = 0: not one of them). An entry's own count starts again at
+// 1, and not always with the season (a second part), so it goes by the nearest
+// episode of the entry. No such episode: the item stays as the title only.
+static void animeProximosTvdb(const char *lib, CatItem *d, const ProxTvdb *q, int n) {
+  long long *ids = malloc(sizeof *ids * (size_t)(n > 0 ? n : 1));
+  BibOnde *b = malloc(sizeof *b * (size_t)(n > 0 ? n : 1));
   const char *o, *of;
-  BibOnde b;
-  if (!unica) return 0;
-  *t = *e = 0;
-  bibAchar(lib, &id, 1, &b);
-  for (const char *s = b.p ? arrayRaiz(b.p, b.f, "seasons") : NULL, *sf; s; s = js_prox(sf)) {
-    if (js_int(s, sf = js_fim(s), "number", 0) <= 0) continue;
-    for (const char *x = arrayRaiz(s, sf, "episodes"), *xf; x; x = js_prox(xf)) {
-      int n = js_int(x, xf = js_fim(x), "number", 0);
-      if (n <= perto || n > numero || !objetoRaiz(x, xf, "tvdb", &o, &of) || js_int(o, of, "season", 0) != unica) continue;
-      int ep = js_int(o, of, "episode", 0);
-      if (ep > 0) { perto = n; *t = unica; *e = ep + numero - n; }
+  for (int i = 0; ids && i < n; i++) ids[i] = q[i].id;
+  if (ids && b) bibAchar(lib, ids, n, b);
+  for (int i = 0; ids && b && i < n; i++) {
+    int perto = 0, e = 0;
+    if (q[i].id <= 0) continue;
+    for (const char *s = b[i].p ? arrayRaiz(b[i].p, b[i].f, "seasons") : NULL, *sf; s; s = js_prox(sf)) {
+      if (js_int(s, sf = js_fim(s), "number", 0) <= 0) continue;
+      for (const char *x = arrayRaiz(s, sf, "episodes"), *xf; x; x = js_prox(xf)) {
+        int k = js_int(x, xf = js_fim(x), "number", 0), ep;
+        if (k <= perto || k > q[i].numero || !objetoRaiz(x, xf, "tvdb", &o, &of) ||
+            js_int(o, of, "season", 0) != q[i].temporada) continue;
+        ep = js_int(o, of, "episode", 0);
+        if (ep > 0) { perto = k; e = ep + q[i].numero - k; }
+      }
     }
+    if (e <= 0) continue;
+    char base[sizeof d[i].imdb];
+    snprintf(base, sizeof base, "%s", d[i].imdb);
+    d[i].temporada = q[i].temporada;
+    d[i].episodio = e;
+    snprintf(d[i].imdb, sizeof d[i].imdb, "%.*s:%d:%d", (int)sizeof base - 26, base, q[i].temporada, e);
   }
-  return 1;
+  free(ids);
+  free(b);
 }
 
 // A paused episode as the library counts it: an anime's by the numbers of

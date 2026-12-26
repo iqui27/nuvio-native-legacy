@@ -982,6 +982,8 @@ static void retomadaTemporadas(void) {
     { "season 2 comes first",   TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "1", NOVO))) "," S1, 0, "tt90:2:2" },
     // The season's second part counts from 1 again.
     { "season 2, part 2",       S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "13", NOVO))), 0, "tt90:2:14" },
+    { "seasons 2 and 3",        S1 "," TEMPORADA("91", "2", "\"E13\"", VELHO, TEMP("1", EP("12", "2", "12", VELHO))) ","
+      TEMPORADA("92", "3", "\"E2\"", NOVO, TEMP("1", EP("1", "3", "1", NOVO))), 0, "tt90:3:2" },
     { "the first's part 2",     S1 "," TEMPORADA("91", "1", "null", NOVO, TEMP("1", EP("1", "1", "13", NOVO))), 0, 0 },
     { "season 2 before it",     S1 "," TEMPORADA("91", "2", "\"E2\"", VELHO, TEMP("1", EP("1", "2", "1", VELHO))), 1, 0 },
     { "an earlier episode",     S1 "," TEMPORADA("91", "1", "\"E2\"", NOVO, TEMP("1", EP("1", "1", "3", NOVO))), 1, 0 },
