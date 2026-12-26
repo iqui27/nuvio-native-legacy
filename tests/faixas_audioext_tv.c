@@ -292,7 +292,7 @@ int audioesc_estereo(const AudioCand *c, int n, int escolhida, int origem) { sta
 void audioesc_lembrar_faixa(const char *idioma, const char *codec, const char *rotulo, int canais, int numero) { }
 void cacheboost_backend_ganho(int pct) { }
 int cacheboost_ganho_estado(void) { static int z; return z; }
-int cacheboost_suportado(void) { return somCompleto; }
+int cacheboost_suportado(void) { static int z; return z; }
 int cacheboost_volume(void) { static int z; return z; }
 int cacheboost_volume_passo(int dir) { static int z; return z; }
 const CatEp  * cat_episodio(int indiceItem, int i) { return NULL; }
@@ -345,7 +345,7 @@ int ling_tem_nome(const char *codigo) { return codigo && codigo[0]; }
 void mkvass_iniciar_ordinal(const char *url, int ordinalFaixa) { }
 void mkvass_parar(void) { }
 int modonoite_capacidade(void) { static int z; return z; }
-int modonoite_suportado(void) { return somCompleto; }
+int modonoite_suportado(void) { static int z; return z; }
 int player_aberto(void) { static int z; return z; }
 int player_indice(void) { static int z; return z; }
 void player_legenda_sobre_veu(void) { }
@@ -411,7 +411,7 @@ void video_tpk_tba_soltar(void) { }
 void video_velocidade(int centesimos) { }
 int video_velocidade_atual(void) { static int z; return z; }
 int video_velocidade_bloqueada(void) { static int z; return z; }
-int video_velocidade_suportada(void) { return somCompleto; }
+int video_velocidade_suportada(void) { static int z; return z; }
 int xtream_url_limitada(const char *url) { static int z; return z; }
 #pragma GCC diagnostic pop
 

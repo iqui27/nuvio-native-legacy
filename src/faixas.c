@@ -712,23 +712,10 @@ static int velFocavel(void) { return velVisivel() && !video_velocidade_bloqueada
 static int noiteVisivel(void) {
   return modonoite_suportado() && (modonoite_capacidade() == MN_CAP_PROCESSA || !player_id_canal()[0]);
 }
-// No .tpk quem aplica e o remuxer, a partir do proximo video (ajustes_audio_offset_ms); nos
-// outros o backend aplica na hora.
 static int atrasoVisivel(void) {
-  if (player_id_canal()[0]) return 0;
-#ifdef NV_TPK
-  return !audioext_tocando() && !audioext_carregando();
-#else
-  return video_audio_atraso_suportado();
-#endif
+  return video_audio_atraso_suportado() && !player_id_canal()[0];
 }
-static int atrasoMs(void) {
-#ifdef NV_TPK
-  return ajustes_audio_offset_ms();
-#else
-  return video_audio_atraso_obter();
-#endif
-}
+static int atrasoMs(void) { return video_audio_atraso_obter(); }
 
 static void extMontar(int forcar);
 #if defined(NV_TPK) || defined(NV_WEBOS)
@@ -2594,10 +2581,6 @@ static void passoNoite(int d) {
 }
 static void passoAtrasoAudio(int d) {
   if (!atrasoVisivel()) return;
-#ifdef NV_TPK
-  ajustes_audio_offset_definir(audsync_offset_ms(ajustes_audio_offset_ms() + d * AUDSYNC_OFFSET_STEP_MS));
-  return;
-#endif
   int v = video_audio_atraso_obter() + d * VIDEO_AUDIO_ATRASO_PASSO_MS;
   if (v < -VIDEO_AUDIO_ATRASO_MAX_MS) v = -VIDEO_AUDIO_ATRASO_MAX_MS;
   if (v > VIDEO_AUDIO_ATRASO_MAX_MS) v = VIDEO_AUDIO_ATRASO_MAX_MS;

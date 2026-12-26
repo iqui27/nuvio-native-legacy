@@ -229,17 +229,6 @@ int main(void) {
   }
   assert(mesmoGrupo(linhas[1].idioma, "pt") && mesmoGrupo(linhas[2].idioma, "en"));
   assert(linhas[1].n == 5 && linhas[2].n == 3);            // pt: 2 embutidas + 3 addons; en: 1 + 2
-  int focoInicial = foco;
-  buscaEstado = 1;
-  focarChave("online");
-  assert(linhas[foco].tipo == LR_BUSCA);
-  tecla(SDLK_RETURN); tecla(SDLK_RETURN);
-  assert(pedidosBusca == 1 && buscaEstado == 2 && !strcmp(linhas[foco].chave, "online"));
-  assert(escolhidaEmb == -99 && !escolhidasExt);
-  buscaEstado = 0;
-  montarLinhas();
-  assert(linhaDe("online") < 0);
-  focar(focoInicial);
   // Every frame rebuilds the rows; the list is copied again only when it changed.
   { int c0 = copias, n0 = nGruposV;
     montarLinhas(); montarLinhas();

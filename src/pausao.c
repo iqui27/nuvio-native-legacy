@@ -465,8 +465,8 @@ static void passoComentario(int d) {
   base = comManual >= 0 && comManual < ultimoNCom ? comManual : comAtualVisivel;
   novo = (base + d + ultimoNCom) % ultimoNCom;
   comManual = novo;
-  focoZona = PAUSAO_FOCO_COM;
-  senseFoco = 0; comFoco = 1;
+  if (ptvAtivo()) { senseFoco = 0; comFoco = 1; }   // o painel da TV tem o proprio foco; focoZona fica nas acoes
+  else focoZona = PAUSAO_FOCO_COM;
   iniciarTrocaComentario(novo);
 }
 
@@ -496,7 +496,7 @@ int pausao_evento(const SDL_Event *e) {
 
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
     int d = (k == SDLK_RIGHT) ? 1 : -1;
-    if (focoZona == PAUSAO_FOCO_COM || comFoco) {
+    if (focoZona == PAUSAO_FOCO_COM || (ptvAtivo() && comFoco)) {
       if (ultimoNCom > 1) passoComentario(d);
       return PAUSAO_INTERNO;
     }
@@ -543,11 +543,11 @@ int pausao_evento(const SDL_Event *e) {
   }
 
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-    if (focoZona == PAUSAO_FOCO_SENSE || senseFoco) {
+    if (focoZona == PAUSAO_FOCO_SENSE || (ptvAtivo() && senseFoco)) {
       sensePedido = 1;
       return PAUSAO_SENSE;
     }
-    if (focoZona == PAUSAO_FOCO_COM || comFoco) {
+    if (focoZona == PAUSAO_FOCO_COM || (ptvAtivo() && comFoco)) {
       if (ultimoNCom > 1) passoComentario(1);
       return PAUSAO_INTERNO;
     }

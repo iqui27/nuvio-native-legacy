@@ -46,6 +46,8 @@ extern __attribute__((weak)) int travaui_abrir_espera(int idxCat, int t, int e);
 extern __attribute__((weak)) int player_opcoes_aberta(void);
 #else
 #include "travaui.h"
+void app_cena_congelar(void);
+int  player_opcoes_aberta(void);
 #endif
 #include <math.h>
 #include <stdio.h>

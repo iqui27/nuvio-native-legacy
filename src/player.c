@@ -7828,10 +7828,6 @@ void player_evento(const SDL_Event *e) {
   { int r = partescartao_evento(e);
     if (r) { if (r == 2) acordar(); return; } }
   { int r = posplay_evento(e);
-    if (r == 3) {
-      reacao_player_avaliar(cat_item(idxAtual()), epT, epE, SDL_GetTicks());
-      return;
-    }
     if (r) { if (r == 2) acordar(); return; } }
   if (aberto && !saindo && !ehCanal() && posplay_visivel() && posplay_quer_play_pause() &&
       e->type == SDL_KEYDOWN && !e->key.repeat) {

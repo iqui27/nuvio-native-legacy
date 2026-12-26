@@ -542,6 +542,14 @@ static void testarMotionM5(void) {
   assert(fabsf(a60 - a120) < 0.01f);
 }
 
+// O painel novo da TV (pausao_tv.inc) fica fora daqui: vale o painel de sempre.
+int layout_modo_mobile(void) { return 1; }
+void gfx_veu_css(GfxRect r, int d, float a, float b, float c) { (void)r; (void)d; (void)a; (void)b; (void)c; }
+float notasui_plano_largura(const NotasPlano *p, float v) { (void)p; (void)v; return 0; }
+float notasui_desenhar_linha_vao(const NotasPlano *p, float x, float y, float v, float a) { (void)p; (void)x; (void)y; (void)v; (void)a; return 0; }
+void plrui_foco_cinza(GfxRect r, float raio, float a) { (void)r; (void)raio; (void)a; }
+void plrui_foco_claro(GfxRect r, float raio, float a) { (void)r; (void)raio; (void)a; }
+
 int main(void) {
   assert(PAUSAO_ACOES_H_PX == 60.0f);
   assert(PAUSAO_SENSE_W_PX == 728.0f);

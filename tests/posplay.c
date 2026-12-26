@@ -111,22 +111,6 @@ int main(void) {
   assert(!posplay_aguarda_escolha(0)); // dismissal exits immediately
   posplay_fechar();
 
-  abrirPainel();
-  assert(tecla(SDLK_RIGHT) == 1 && foco == 1);
-  assert(tecla(SDLK_RIGHT) == 1 && foco == 1);
-  assert(tecla(SDLK_LEFT) == 1 && foco == 0);
-  assert(tecla(SDLK_UP) == 3 && posplay_visivel());
-  assert(tecla(SDLK_SPACE) == 0);
-  fecharEm = 5000;
-  posplay_suspender(2000, 1);
-  posplay_suspender(12000, 1);
-  posplay_suspender(12500, 0);
-  assert(fecharEm == 15500);
-  ponteiroCena(1, 0);
-  assert(foco == 1 && tecla(SDLK_RETURN) == 1);
-  assert(!posplay_visivel() && !posplay_pediu_episodio(&t, &e) && !fecharEm);
-  posplay_fechar();
-
   // 1. OK ARMA O PEDIDO. E o issue #14: posplay_evento gravava pedT/pedE e
   //    chamava posplay_fechar em seguida, que zerava os dois.
   abrirPainel();

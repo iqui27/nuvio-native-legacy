@@ -2,9 +2,8 @@
 // so precisa ligar o executavel. Inclua depois de "../src/faixas.c".
 const int VEL_LISTA[VEL_N] = { 75, 100, 125, 150, 175, 200 };
 int addons_legendas_busca_manual(int p) { (void)p; return 0; }
-#ifndef NV_TPK   // no .tpk o proprio teste define
-int ajustes_audio_offset_ms(void) { return 0; }
-#endif
+__attribute__((weak)) int ajustes_audio_offset_ms(void) { return 0; }
+__attribute__((weak)) void ajustes_audio_offset_definir(int ms) { (void)ms; }
 const char *audioinfo_canais(int n) { (void)n; return ""; }
 const char *audioinfo_codec(const char *c) { (void)c; return ""; }
 void ftv_cartao(GfxRect r, float raio, float f, float g, float a) { (void)r; (void)raio; (void)f; (void)g; (void)a; }
@@ -31,3 +30,22 @@ PlruiSobre plrui_sobre_ini(int on) { PlruiSobre s = { 0, 1.0f }; (void)on; retur
 void plrui_sobre_fim(PlruiSobre *a) { (void)a; }
 int video_tem_atmos(void) { return 0; }
 int addons_legendas_copiar(Legenda *d, int m, unsigned *g, int *p) { (void)d; (void)m; (void)g; (void)p; return 0; }
+// O que as listas novas (faixas_lista_tv.inc) chamam. Fracos: o teste que tem o seu, vale o dele.
+#define FRACO __attribute__((weak))
+FRACO int ajustes_animacoes_reduzidas(void) { return 0; }
+FRACO int ajustes_player_foco;
+FRACO void ftv_chave(float x, float y, float l, float f, float a) { (void)x; (void)y; (void)l; (void)f; (void)a; }
+FRACO float ftv_viva_altura(const FtvViva *l, int n) { (void)l; return (float)n; }
+FRACO float ftv_viva_luz(GfxRect r, float f, float a) { (void)r; (void)a; return f; }
+FRACO void ftv_viva_passo(FtvViva *l, int c, int n, int f, float j) { (void)l; (void)c; (void)n; (void)f; (void)j; }
+FRACO void ftv_viva_textos(float f, float *c, float *k) { *c = 1 - f; *k = f; }
+FRACO float ftv_viva_y(const FtvViva *l, int i, float *h) { (void)l; if (h) *h = 1; return (float)i; }
+FRACO void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
+FRACO void legendasui_abrir_busca(void) {}
+FRACO void legendasui_abrir_todas(void) {}
+FRACO const char *legendasui_tv_titulo(void) { return NULL; }
+FRACO void ponteiro_alvo_faixa(float x, float y, float w, float h, float a, float b, PonteiroFn f, PonteiroFn g, int i, int j) { (void)x; (void)y; (void)w; (void)h; (void)a; (void)b; (void)f; (void)g; (void)i; (void)j; }
+FRACO float stream_marcas_fileira(const Stream *s, float x, float y, float c, float m, int r, float f, float a) { (void)s; (void)x; (void)y; (void)c; (void)m; (void)r; (void)f; (void)a; return 0; }
+FRACO void stream_qualidade_texto(const Stream *s, char *b, size_t n) { (void)s; if (n) b[0] = 0; }
+FRACO float txt_bloco_corta_bruto(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) { (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)l; (void)a; (void)n; return 0; }
+FRACO void ftv_abas(GfxRect r, const char *const *rot, int n, int sel, FtvMola *f, int on, float dt, float a) { (void)r; (void)rot; (void)n; (void)sel; (void)f; (void)on; (void)dt; (void)a; }
