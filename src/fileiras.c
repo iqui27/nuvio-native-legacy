@@ -2166,7 +2166,9 @@ void fil_alternar(int i) {
 void fil_ciclar_tipo(int i) {
   pthread_mutex_lock(&trava);
   if (i >= 0 && i < nLinhas && !formaFixa(linhas[i].chave)) {
-    linhas[i].tipo = (linhas[i].tipo + 1) % FIL_TIPO_N;
+    int t = linhas[i].tipo;
+    do t = (t + 1) % FIL_TIPO_N; while (t != FIL_TIPO_AUTO && t != linhas[i].tipo && !tipoValido(linhas[i].chave, t));
+    linhas[i].tipo = t;
     gravar();
   }
   pthread_mutex_unlock(&trava);

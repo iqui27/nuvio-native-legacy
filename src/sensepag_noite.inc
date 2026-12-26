@@ -2,30 +2,44 @@
 // Baixo trocam o bloco em foco; OK toca o bloco.
 #define NB 3
 typedef struct { Tit t; int min, T, E; char frase[96]; } Bloco;
-static struct { Bloco b[NB][3]; int nOp[NB], op[NB], n, f; Mola x[NB], w[NB]; float troca[NB]; int dir[NB]; } Nt;
+static struct { Bloco b[NB][3]; int nOp[NB], op[NB], n, f, resta, filme; Mola x[NB], w[NB]; float troca[NB]; int dir[NB]; } Nt;
+// O orcamento e um so: trocado um bloco, o filme passa a ser o primeiro que ainda cabe, e sem
+// nenhum a noite acaba antes.
+static void noCaber(void) {
+  int soma = 0; const int k = Nt.filme;
+  if (k < 0) return;
+  for (int i = 0; i < k; i++) soma += Nt.b[i][Nt.op[i]].min;
+  if (soma + Nt.b[k][Nt.op[k]].min > Nt.resta) { int o = -1; for (int j = 0; j < Nt.nOp[k] && o < 0; j++) if (soma + Nt.b[k][j].min <= Nt.resta) o = j; if (o >= 0) Nt.op[k] = o; Nt.n = o >= 0 ? k + 1 : k; }
+  else Nt.n = k + 1;
+}
 static int noMontar(int pf) {
   static ProgRegistro pr[64]; const int np = prog_ler(pr, 64); int soma = 0; const long long ag = (long long)time(NULL); struct tm tm; time_t t = (time_t)ag; int resta; (void)pf;
   localtime_r(&t, &tm); resta = (tm.tm_hour < 5 ? 5 * 60 : 24 * 60 + 60) - (tm.tm_hour * 60 + tm.tm_min); if (resta > 300) resta = 300;
-  memset(&Nt, 0, sizeof Nt);
+  memset(&Nt, 0, sizeof Nt); Nt.resta = resta; Nt.filme = -1;
   // Terminar o que ficou aberto; depois, um filme que caiba.
   for (int i = 0; i < np && (Nt.nOp[0] < 3 || Nt.nOp[1] < 3); i++) {
     const int m = pr[i].durSeg > 60 ? (int)((pr[i].durSeg - pr[i].posSeg) / 60) + 1 : 0; Bloco *b; int k;
-    if (m < 3 || m > 75 || pr[i].posSeg < 60 || pr[i].posSeg > pr[i].durSeg * .9 || ag - pr[i].lastWatchedMs / 1000 > 90 * 86400LL || !faroldica_permitido(pr[i].contentId, pr[i].tipo)) continue;
+    if (m < 3 || m > 75 || m > resta || pr[i].posSeg < 60 || pr[i].posSeg > pr[i].durSeg * .9 || ag - pr[i].lastWatchedMs / 1000 > 90 * 86400LL || !faroldica_permitido(pr[i].contentId, pr[i].tipo)) continue;
     k = Nt.nOp[0] <= Nt.nOp[1] ? 0 : 1; b = &Nt.b[k][Nt.nOp[k]]; deId(&b->t, pr[i].contentId, !strcmp(pr[i].tipo, "series")); if (!b->t.nome[0]) continue;
     b->min = m; b->T = pr[i].temporada; b->E = pr[i].episodio; if (b->E > 0) { char ep[32]; snprintf(ep, sizeof ep, i18n("T%d E%d"), b->T, b->E); snprintf(b->frase, sizeof b->frase, i18n("Terminar %s"), ep); } else snprintf(b->frase, sizeof b->frase, i18n("Terminar %s"), b->t.nome); Nt.nOp[k]++;
   }
-  Nt.n = Nt.nOp[1] ? 2 : Nt.nOp[0] ? 1 : 0; for (int k = 0; k < Nt.n; k++) soma += Nt.b[k][0].min;
+  Nt.n = Nt.nOp[1] ? 2 : Nt.nOp[0] ? 1 : 0;
+  // Os dois de terminar tem de caber juntos em qualquer combinacao.
+  if (Nt.n == 2) { int a = 0, b = 0; for (int j = 0; j < Nt.nOp[0]; j++) if (Nt.b[0][j].min > a) a = Nt.b[0][j].min; for (int j = 0; j < Nt.nOp[1]; j++) if (Nt.b[1][j].min > b) b = Nt.b[1][j].min; if (a + b > resta) { Nt.n = 1; Nt.nOp[1] = 0; } }
+  for (int k = 0; k < Nt.n; k++) soma += Nt.b[k][0].min;
   { const int cabe = resta - soma, k = Nt.n;
     for (int f = 0; f < cat_n_fileiras() && Nt.nOp[k] < 3; f++) { const CatFileira *q = cat_fileira(f); if (!q || !farol_fileira(q->chave)) continue;
       for (int i = 0; i < q->n && Nt.nOp[k] < 3; i++) { const CatItem *c = cat_item(q->ini + i); int m, rep = 0; Bloco *b; if (!c || strcmp(c->tipo, "movie") || cat_visto(c)) continue; m = farolacha_minutos_meta(c->meta); if (m < 60 || m > cabe || !faroldica_permitido(c->imdb, c->tipo)) continue;
         for (int j = 0; j < Nt.nOp[k]; j++) rep |= !strcmp(Nt.b[k][j].t.imdb, c->imdb); if (rep) continue; b = &Nt.b[k][Nt.nOp[k]++]; deItem(&b->t, c); b->min = m; snprintf(b->frase, sizeof b->frase, "%s", c->titulo); } }
-    if (Nt.nOp[k]) Nt.n++; }
+    if (Nt.nOp[k]) { Nt.filme = k; Nt.n++; } }
   return Nt.n;
 }
 static int noAbrir(void) { if (noMontar(perfil()) < 1) return 0; Nt.f = 0; for (int i = 0; i < NB; i++) { Nt.x[i].x = 120; Nt.troca[i] = 1; } return 1; }
 static void noFoco(int l, int c) { (void)l; if (c >= 0 && c < Nt.n) Nt.f = c; }
 static void noAtiva(int l, int c) { const Bloco *b; noFoco(l, c); b = &Nt.b[Nt.f][Nt.op[Nt.f]]; pedir(b->t.imdb, b->t.tipo, b->t.nome, b->t.poster, b->T, b->E, 1); }
-static void noTecla(int t) { const int f = Nt.f; if (t == 'o') noAtiva(0, f); else if (t == 'e') noFoco(0, f - 1); else if (t == 'd') noFoco(0, f + 1); else if (Nt.nOp[f] > 1) { Nt.op[f] = (Nt.op[f] + (t == 'c' ? 1 : Nt.nOp[f] - 1)) % Nt.nOp[f]; Nt.troca[f] = 0; Nt.dir[f] = t == 'c' ? 1 : -1; } }
+static void noTecla(int t) { const int f = Nt.f; if (t == 'o') noAtiva(0, f); else if (t == 'e') noFoco(0, f - 1); else if (t == 'd') noFoco(0, f + 1); else if (Nt.nOp[f] > 1) { const int anda = t == 'c' ? 1 : Nt.nOp[f] - 1; int soma = 0; for (int i = 0; i < Nt.filme && f == Nt.filme; i++) soma += Nt.b[i][Nt.op[i]].min;
+    for (int v = 0; v < Nt.nOp[f]; v++) { Nt.op[f] = (Nt.op[f] + anda) % Nt.nOp[f]; if (f != Nt.filme || soma + Nt.b[f][Nt.op[f]].min <= Nt.resta) break; }
+    noCaber(); if (Nt.f >= Nt.n) Nt.f = Nt.n - 1; Nt.troca[f] = 0; Nt.dir[f] = t == 'c' ? 1 : -1; } }
 static void noDesenhar(float a) {
   int total = 0, m = 0; const long long ag = (long long)time(NULL); char b[80], h[8]; float fim = 0;
   for (int i = 0; i < Nt.n; i++) total += Nt.b[i][Nt.op[i]].min;

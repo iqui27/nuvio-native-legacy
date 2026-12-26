@@ -107,7 +107,7 @@ static void *fio(void *arg) {
 
 static void juntar(SfPedido *p, const char *id, int t, int e, long long quando) {
   int i, k = -1;
-  if (strncmp(id, "tt", 2) || strlen(id) >= sizeof p->c[0].imdb || t < 1 || e < 1 || quando <= 0) return;
+  if (strncmp(id, "tt", 2) || strlen(id) >= sizeof p->c[0].imdb || t < 1 || e < 0 || quando <= 0) return;
   for (i = 0; i < p->n; i++) if (!strcmp(p->c[i].imdb, id)) k = i;
   if (k >= 0) {
     if (quando < p->c[k].quando) return;
@@ -135,7 +135,10 @@ int sensefatos_pronto(int perfil, int dia) {
   if (!(p = calloc(1, sizeof *p))) return 1;
   p->perfil = perfil; p->dia = dia;
   { static ProgRegistro pr[64]; const int np = prog_ler(pr, 64);
-    for (int i = 0; i < np; i++) if (!strcmp(pr[i].tipo, "series")) juntar(p, pr[i].contentId, pr[i].temporada, pr[i].episodio, pr[i].lastWatchedMs / 1000); }
+    for (int i = 0; i < np; i++) if (!strcmp(pr[i].tipo, "series")) {
+      // Parado no meio, o episodio ainda falta: o ultimo visto e o anterior (0 = nenhum da temporada).
+      const int meio = pr[i].durSeg > 0 && pr[i].posSeg / pr[i].durSeg < 0.9;
+      juntar(p, pr[i].contentId, pr[i].temporada, pr[i].episodio - meio, pr[i].lastWatchedMs / 1000); } }
   { DiarioTitulo t; const int nt = diario_n_titulos(perfil);
     for (int i = 0; i < nt; i++) {
       int T, E; long long q;

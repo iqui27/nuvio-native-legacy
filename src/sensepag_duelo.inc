@@ -6,7 +6,7 @@ static const char *const EX_R[3][2] = { { "Até 2 horas", "Um filme longo" }, { 
 typedef struct { Tit t; signed char r[3]; char gosto[96]; int salvo, usado; } Conc;
 #define DU_MAX 36
 static Conc du[DU_MAX]; static int duN;
-static struct { int n, f, par[2], eixo, feitos, trava, fim, ganhou; char sab[3][48]; int nSab; float tT, tSab, tPerg, giro, tResp[2]; Mola x, ap[2], inf[2], gi, lz; int trocou; } D;
+static struct { int n, f, par[2], eixo, feitos, trava, fim, ganhou; char sab[3][48]; int nSab, quer[3]; float tT, tSab, tPerg, giro, tResp[2]; Mola x, ap[2], inf[2], gi, lz; int trocou; } D;
 static int climaDe(const CatItem *c) {
   static const char *const T[] = { "Terror", "Suspense", "Crime", "Ação", "Guerra", "Mistério" }; FarolFicha f; extern const char *farol_genero_nome(long id);
   if (!farolficha_ler_item(c, &f) || !f.nGenero) return -1;
@@ -23,9 +23,9 @@ static void duJuntar(const CatItem *c) {
   { const int l = farolfio_de(perfil(), c, &fio); k->r[EX_NOVO] = (signed char)(l || k->salvo); if (l) snprintf(k->gosto, sizeof k->gosto, i18n(fio.liga == FFIO_PESSOA ? "Com %s, que você acompanha." : "Você gosta de %s."), fio.quem); { const size_t L = strlen(k->gosto); if (L && k->gosto[L - 1] == '.') k->gosto[L - 1] = 0; } }
   duN++;
 }
-static int duDesafia(int v, int ex) {   // o primeiro ainda nao visto que discorda; na final, um do mesmo lado
-  for (int i = 0; i < duN; i++) if (!du[i].usado && (ex == EX_FIM ? du[i].r[EX_TEMPO] == du[v].r[EX_TEMPO] : du[i].r[ex] >= 0 && du[v].r[ex] >= 0 && du[i].r[ex] != du[v].r[ex])) return i;
-  if (ex == EX_FIM) for (int i = 0; i < duN; i++) if (!du[i].usado) return i;
+static int duServe(int i) { for (int e = 0; e < 3; e++) if (D.feitos & (1 << e) && D.quer[e] >= 0 && du[i].r[e] != D.quer[e]) return 0; return !du[i].usado; }   // com tudo o que ja foi respondido
+static int duDesafia(int v, int ex) {   // o primeiro que discorda so nesta pergunta; na final, qualquer um que sirva
+  for (int i = 0; i < duN; i++) if (duServe(i) && (ex == EX_FIM || (du[i].r[ex] >= 0 && du[v].r[ex] >= 0 && du[i].r[ex] != du[v].r[ex]))) return i;
   return -1;
 }
 // A pergunta seguinte e a primeira que ainda separa alguem do vencedor.
@@ -48,7 +48,7 @@ static int duAbrir(void) {
 static void duFoco(int l, int c) { (void)l; if (!D.trava && D.fim < 0 && D.f != c) { D.f = c; D.giro += 1; } }
 static void duEscolhe(void) {
   const int i = D.f; D.trava = 1; D.tT = 0; D.ganhou = i; D.giro += 2; D.trocou = 0;
-  if (D.eixo != EX_FIM) { const int r = du[D.par[i]].r[D.eixo]; D.feitos |= 1 << D.eixo; if (r >= 0 && D.nSab < 3) { snprintf(D.sab[D.nSab++], sizeof D.sab[0], "%s", i18n(EX_R[D.eixo][r])); D.tSab = 0; } }
+  if (D.eixo != EX_FIM) { const int r = du[D.par[i]].r[D.eixo]; D.feitos |= 1 << D.eixo; D.quer[D.eixo] = r; if (r >= 0 && D.nSab < 3) { snprintf(D.sab[D.nSab++], sizeof D.sab[0], "%s", i18n(EX_R[D.eixo][r])); D.tSab = 0; } }
   D.n++;
   if (D.n >= 4 || D.eixo == EX_FIM) { D.fim = D.par[i]; D.tT = 0; { const int k = cat_indice_por_imdb(du[D.fim].t.imdb); if (k >= 0) farolsinal_interesse(cat_item(k)); } }
 }
@@ -57,7 +57,7 @@ static void duTecla(int t) {
   if (t == 'o') { duAtiva(0, D.f); return; }
   if (D.fim >= 0 || D.trava) return;
   if (t == 'e' || t == 'd') duFoco(0, t == 'd');
-  if (t == 'b') { int a = -1, b, ex; for (int i = 0; i < duN && a < 0; i++) if (!du[i].usado) a = i;   // pula o par
+  if (t == 'b') { int a = -1, b, ex; for (int i = 0; i < duN && a < 0; i++) if (duServe(i)) a = i;   // pula o par
     if (a < 0) return; du[a].usado = 1; b = duProxima(a, &ex); if (b < 0) { du[a].usado = 0; return; } du[b].usado = 1; D.par[0] = a; D.par[1] = b; D.eixo = ex; D.ap[0].x = D.ap[1].x = 1; D.inf[0].x = D.inf[1].x = 0; D.giro += 2; D.tPerg = D.tResp[0] = D.tResp[1] = 0; }
 }
 static void duLado(int i, float x, float o, float a) {

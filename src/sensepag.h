@@ -17,6 +17,7 @@ int  sensepag_pediu(FarolDica *alvo, int *tocar);
 // O card do dia quando ele e uma destas paginas: Sua Home (uma vez por mes, com 14 noites),
 // A semana (domingo) ou A noite (sexta e sabado). 0 = o dia e das dicas de sempre.
 int  sensepag_proposta(int perfil, int dia, FarolDica *d);
+void sensepag_esquecer(void);         // a conta saiu: fecha e solta o que era dela
 int  sensepag_pode_desfazer(void);
 int  sensepag_desfazer(void);         // a Home de antes da ultima proposta aceita
 #endif

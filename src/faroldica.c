@@ -56,6 +56,7 @@ __attribute__((weak)) int sensefatos_ler(int perfil, SenseFato *out, int max) { 
 __attribute__((weak)) int sensefatos_de(int perfil, const char *imdb, SenseFato *out) { (void)perfil; (void)imdb; (void)out; return 0; }
 __attribute__((weak)) void sensefatos_esquecer(void) {}
 extern __attribute__((weak)) void usofil_esquecer(void);
+extern __attribute__((weak)) void sensepag_esquecer(void);
 extern __attribute__((weak)) int sensepag_proposta(int perfil, int dia, FarolDica *d);
 
 #define FD_DIA_EPOCA    1767225600LL  // 1/1/2026 UTC (mesma epoca de farol.c/farolsinal.c)
@@ -901,7 +902,10 @@ int faroldica_preparar(void) {
   // 0) Uma pagina do Sense e o assunto do dia? A cota e a mesma: um card por dia.
   if (sensepag_proposta) {
     static FarolDica pg; char idCota[FAROL_ID_TAM] = ""; const int temCota = cotaDoDia(perfil, dia, idCota, sizeof idCota);
-    if ((!temCota || !strncmp(idCota, "d_home", 6) || !strncmp(idCota, "d_semana", 8) || !strncmp(idCota, "d_noite", 7)) && sensepag_proposta(perfil, dia, &pg) && (!temCota || !strcmp(idCota, pg.id)) && !faroldica_dispensada(pg.id)) {
+    const int cotaPag = temCota && (!strncmp(idCota, "d_home", 6) || !strncmp(idCota, "d_semana", 8) || !strncmp(idCota, "d_noite", 7) || !strcmp(idCota, "adiada"));
+    // A cota vira a meia-noite UTC e a pagina segue o dia da semana LOCAL: uma dica comum
+    // adotada na vespera nao tira a vez dela. Uma pagina por dia continua valendo.
+    if (sensepag_proposta(perfil, dia, &pg) && (!cotaPag || !strcmp(idCota, pg.id)) && !faroldica_dispensada(pg.id)) {
       pg.ativa = pg.focavel = 1;
       cotaRegistrar(perfil, dia, pg.id);
       pthread_mutex_lock(&travaDica); dicaAtiva = pg; prepPerfil = perfil; prepDia = dia; pthread_mutex_unlock(&travaDica);
@@ -1380,6 +1384,13 @@ void faroldica_esquecer_disco(void) {
   pthread_mutex_unlock(&travaDica);
   dados_gravar(FAROLDICA_ARQ, "");
   for (int p = 1; p <= FD_PERFIS_MAX; p++) { char a[48]; snprintf(a, sizeof a, "sense-fatos-p%d.txt", p); dados_apagar(a); }
+  // O uso da Home, a proposta do mes e o desfazer sao da conta que saiu.
+  if (sensepag_esquecer) sensepag_esquecer();
+  if (usofil_esquecer) usofil_esquecer();
+  for (int p = 0; p <= FD_PERFIS_MAX; p++) {
+    static const char *const N[3] = { "uso-home-p%d.txt", "sense-home-p%d.txt", "sense-home-undo-p%d.txt" }; char a[48];
+    for (int i = 0; i < 3; i++) { snprintf(a, sizeof a, N[i], p); dados_apagar(a); }
+  }
   bumpGeracao();
 }
 

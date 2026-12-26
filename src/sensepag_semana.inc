@@ -27,10 +27,9 @@ static void seMontar(int pf) {
       for (int i = 0; i < n; i++) if (!strcmp(e[i].id, x->id)) eps++;
       for (int i = 0; i < np; i++) if (!strcmp(pr[i].contentId, x->id) && pr[i].durSeg > 60 && pr[i].posSeg > 60 && pr[i].posSeg < pr[i].durSeg * .9) { r = i; break; }
       if (r >= 0) { const int m = (int)((pr[r].durSeg - pr[r].posSeg) / 60) + 1; char ep[32] = ""; if (pr[r].episodio > 0) snprintf(ep, sizeof ep, i18n("T%d E%d"), pr[r].temporada, pr[r].episodio); if (ep[0]) snprintf(d->frase, sizeof d->frase, "%s · ", ep); { const size_t L = strlen(d->frase); snprintf(d->frase + L, sizeof d->frase - L, i18n("%d min restantes"), m); } d->bt = "Retomar"; d->ic = "aj_play"; d->acao = SA_TOCAR; d->T = pr[r].temporada; d->E = pr[r].episodio; if (!falta || m < falta) { falta = m; snprintf(nomeFalta, sizeof nomeFalta, "%s", d->t.nome); } }
-      else if (x->tipo == DIARIO_SERIE) { snprintf(d->frase, sizeof d->frase, i18n(eps == 1 ? "%d episódio" : "%d episódios"), eps); d->bt = "Próximo episódio"; d->ic = "aj_play"; }
-      else if (diario_titulo(pf, x->id, &dt) && dt.nota10 >= 8) { snprintf(d->frase, sizeof d->frase, i18n("Você deu nota %d"), dt.nota10); d->bt = "Ver parecidos"; d->ic = "aj_sparkles"; }
-      else if (dt.nota10 > 0) { snprintf(d->frase, sizeof d->frase, i18n("Você deu nota %d"), dt.nota10); d->bt = "Detalhes"; d->ic = "aj_info"; }
-      else { snprintf(d->frase, sizeof d->frase, "%s", i18n("Você terminou. O que achou?")); d->bt = "Dar nota"; d->ic = "aj_star"; } }
+      else if (x->tipo == DIARIO_SERIE) { snprintf(d->frase, sizeof d->frase, i18n(eps == 1 ? "%d episódio" : "%d episódios"), eps); SenseFato sf; if (sensefatos_de(pf, x->id, &sf)) { d->bt = "Próximo episódio"; d->ic = "aj_play"; d->acao = SA_TOCAR; d->T = sf.temporada; d->E = sf.episodio; } else { d->bt = "Detalhes"; d->ic = "aj_info"; } }
+      else if (diario_titulo(pf, x->id, &dt) && dt.nota10 > 0) { snprintf(d->frase, sizeof d->frase, i18n("Você deu nota %d"), dt.nota10); d->bt = "Detalhes"; d->ic = "aj_info"; }
+      else { snprintf(d->frase, sizeof d->frase, "%s", i18n("Você terminou. O que achou?")); d->bt = "Detalhes"; d->ic = "aj_star"; } }
     if (E7.melhor < 0 || d->min > E7.d[E7.melhor].min) E7.melhor = c;
   }
   { long long soma = 0; const int n = diario_por_periodo(pf, inicioDia(13), inicioDia(6), e, 80); for (int i = 0; i < n; i++) soma += e[i].seg > 0 ? e[i].seg : e[i].durSeg; E7.antes = (int)(soma / 60); }
