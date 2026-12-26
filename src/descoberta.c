@@ -11915,6 +11915,9 @@ static void *fioVerTudo(void *u) {
                 if (nex<VT_LOTE_MAX) {
                   desc_trakt_extra_ler(p,f,&exLote[nex]);
                   snprintf(exImdb[nex],sizeof exImdb[nex],"%s",lote[nl].imdb);
+                  // Na ordem rank a posicao e a do dono da lista: o corte por
+                  // tipo e os vistos ocultos nao a renumeram.
+                  if (!fonte.ordenar[0]||!strcasecmp(fonte.ordenar,"rank")) lote[nl].ranking=exLote[nex].rank;
                   nex++;
                 }
                 nl++;

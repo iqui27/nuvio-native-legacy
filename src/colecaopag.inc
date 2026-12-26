@@ -393,7 +393,13 @@ static void cpMuralTrocas(int n) {
 }
 static int cpNota(const CatItem *it) { return imdbnota_obter(it->imdb, it->nota, !strcmp(it->tipo, "series")); }
 // Ranking de uma lista que nao e um ranking pronto: a ordem e a nota.
-static int cpPorNota(void) { return cpAtivo() && lay == VT_LAY_RANKING && !ranked; }
+// Lista do Trakt ou do MDBList pedida na ordem do dono (rank): ela ja e a
+// classificacao. Outra ordem pedida (added, title...) nao numera nada.
+static int cpOrdemDoDono(void) {
+  const ColSource *s = fonteAtual();
+  return (!strcmp(s->prov, "trakt") || !strcmp(s->prov, "mdblist")) && (!s->ordenar[0] || !strcasecmp(s->ordenar, "rank"));
+}
+static int cpPorNota(void) { return cpAtivo() && lay == VT_LAY_RANKING && !ranked && !cpOrdemDoDono(); }
 static int cpFim(void) { return desc_vertudo_fim() || desc_vertudo_erro(); }
 static int cpMontarPrecisa(void) { return cpAtivo() && lay == VT_LAY_MURAL && cpMuralFim != cpFim(); }
 // "A seguir" e o mais antigo que falta ver, qualquer que seja a ordem na tela.
@@ -887,7 +893,7 @@ static void cpCartazRanking(int i, const CatItem *it, GfxRect r0, float a, float
   char k[16];
   TxtLinha l;
   float cr, cg, cb;
-  snprintf(k, sizeof k, "%d", ranked && it->ranking > 0 ? it->ranking : i + 1);
+  snprintf(k, sizeof k, "%d", !cpPorNota() && it->ranking > 0 ? it->ranking : i + 1);
   l = txt_linha_bruta(TXT_CB_112B, k, 255, 255, 255, 255);
   cr = anim_mistura(GFX_TOK_R(NV_C_V3_FG3), GFX_TOK_R(NV_C_GLASS_FG), f); cg = anim_mistura(GFX_TOK_G(NV_C_V3_FG3), GFX_TOK_G(NV_C_GLASS_FG), f);
   cb = anim_mistura(GFX_TOK_B(NV_C_V3_FG3), GFX_TOK_B(NV_C_GLASS_FG), f);
