@@ -90,7 +90,7 @@ static int psMontarH(int pag, float W, PsAl *al, float *alt, float cartH) {
   if (p->chave >= 0 && psTem(p->chave)) al[n++] = (PsAl){ NULL, p->chave, W - 40.0f - 430.0f, 36.0f, 430.0f, 60.0f, 0 };
   for (i = 0; i < PS_IT_N && p->it[i].t; i = j) {
     int t = p->it[i].t, q[PS_IT_N], nq = 0;
-    float g = t == PS_CARTAO ? 18.0f : t == PS_PASSO ? 28.0f : 12.0f, h = t == PS_CARTAO ? cartH : t == PS_CAMPO ? 84.0f : t == PS_LINHA ? (lgEh(pag) ? 70.0f : 80.0f) : t == PS_FUNC ? 62.0f : t == PS_BOTAO ? 58.0f : t == PS_SUB ? 34.0f : t == PS_PASSO ? 92.0f : 34.0f;
+    float g = t == PS_CARTAO ? 18.0f : t == PS_PASSO ? (lgPeca(pag, "tailnet") ? 4.0f : 28.0f) : 12.0f, h = t == PS_CARTAO ? cartH : t == PS_FOTO ? 134.0f : t == PS_CAMPO ? 84.0f : t == PS_LINHA ? (lgEh(pag) ? 70.0f : 80.0f) : t == PS_FUNC ? 62.0f : t == PS_BOTAO ? 58.0f : t == PS_SUB ? 34.0f : t == PS_PASSO ? 92.0f : 34.0f;
     for (j = i; j < PS_IT_N && p->it[j].t == t; j++) if (t == PS_SUB || t == PS_PASSO || t == PS_NOTA || psOpDe(&p->it[j]) != -1) q[nq++] = j;
     if (t == PS_DICA || t == PS_EX || t == PS_VIT || !nq) continue;
     if (t == PS_SUB) {   // titulo de um grupo que esta TV nao tem
@@ -102,7 +102,7 @@ static int psMontarH(int pag, float W, PsAl *al, float *alt, float cartH) {
     for (k = 0; k < nq && n < PS_AL_N; k++) {
       const PsItem *it = &p->it[q[k]];
       PsAl a = { it, psOpDe(it), 40.0f, y, wl, h, k + 1 };
-      if (t == PS_CARTAO || t == PS_PASSO) { a.w = (wl - g * (float)(nq - 1)) / (float)nq; a.x = 40.0f + (a.w + g) * (float)k; }
+      if (t == PS_CARTAO || (t == PS_PASSO && !lgPeca(pag, "tailnet")) || t == PS_FOTO) { a.w = (wl - g * (float)(nq - 1)) / (float)nq; a.x = 40.0f + (a.w + g) * (float)k; }
       else if ((t == PS_LINHA && nq == 2 && !dir) || (t == PS_FUNC && !dir)) { a.w = (wl - 20.0f) * 0.5f; a.x = 40.0f + (a.w + 20.0f) * (float)(k % 2); a.y = y + (h + (t == PS_FUNC ? 4.0f : g)) * (float)(k / 2); }
       else if (t == PS_BOTAO) { a.w = (float)txt_largura(AJ_TEXTO(TXT_G21B), psRotBotao(it, a.op)) + 92.0f; a.x = x; x += a.w + 12.0f; }
       else a.y = y + (h + g) * (float)k;
@@ -338,6 +338,8 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
     l = txt_linha_bruta(AJ_TEXTO(TXT_G21B), num, AJ_TX); txt_desenhar_alpha(l, r.x + 22.0f - l.w * 0.5f, r.y + 22.0f - l.h * 0.5f, a);
     { float h = psTexto(TXT_G21B, i18n(it->a), r.x + 60.0f, r.y + 6.0f, r.w - 66.0f, 26.0f, a, 2);
       psTexto(TXT_AJ_18, i18n(it->b), r.x + 60.0f, r.y + 10.0f + h, r.w - 66.0f, 24.0f, 0.62f * a, 2); }
+  } else if (t == PS_FOTO) {
+    lgFoto(al->op, r, foco, a);
   } else if (t == PS_NOTA) {
     ajIcone(it->ic, r.x, r.y + 4.0f, 22.0f, 0.6f * a);
     psTexto(TXT_AJ_18, i18n(it->a), r.x + 34.0f, r.y + 4.0f, r.w - 40.0f, 24.0f, 0.62f * a, 2);
@@ -412,7 +414,7 @@ static void psDesenhar(GfxRect b, float viva, float a) {
       int t = al[i].it ? al[i].it->t : PS_FUNC;
       perto = r2FocoV(fo);
       r2Erguer(r, fo);
-      if (t != PS_CARTAO && t != PS_BOTAO) { r2PlacaDesenhar(r, perto); r2Tinta = r2TintaDe(perto); }
+      if (t != PS_CARTAO && t != PS_BOTAO && t != PS_FOTO) { r2PlacaDesenhar(r, perto); r2Tinta = r2TintaDe(perto); }
     }
     if (psFocavel(&al[i])) la *= r2Apaga(R2A_PAG, f >= 0, fo, al[i].it && al[i].it->t == PS_CARTAO ? R2A_CARTAO : R2A_LINHA);
     psDesenharItem(&al[i], r, perto, la);

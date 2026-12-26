@@ -7,7 +7,15 @@
 #define LG_SINC    (-304)   // sincronizar os add-ons
 #define LG_AGENDA  (-400)   // -400 - i: a gravacao agendada i
 #define LG_SALVA   (-440)   // -440 - i: a gravacao salva i
-#define LG_FIM     (-480)
+#define LG_PROC    (-305)   // procurar NAS na rede
+#define LG_PASTAS  (-306)
+#define LG_CRIAR   (-307)
+#define LG_TN      (-308)   // LG.armado: sair do Tailscale
+#define LG_TN_PAR  (-310)   // -310 - i: um aparelho da rede
+#define LG_NAS     (-460)   // -460 - i: o NAS i
+#define LG_PASTA   (-470)   // -470 - i: a pasta i
+#define LG_FOTO    (-490)   // -490 - i: a miniatura i
+#define LG_FIM     (-500)
 static int psLink;
 static float psTexto(TxtEstilo e, const char *s, float x, float y, float w, float lh, float a, int linhas);   // ajustes_r2_servicos.inc
 static struct { int armado, viu; char id[96]; Lugar l[LUGAR_N]; } LG;
@@ -24,9 +32,20 @@ static int lgAgendadas(DvrAgendamento *o, int n) { return dvr_listar_agendados(o
 static int lgSalvas(DvrGravacao *o, int n) { return dvr_listar_gravacoes(o, n); }
 static int lgCancelar(const DvrAgendamento *a) { return dvr_cancelar(a->canalId, a->ini); }
 static int lgApagarGrav(const char *id) { return dvr_apagar_gravacao(id); }
+static int lgProcurar(NasRede *o, int n) { return nasrede_procurar(o, n); }
+static int lgPastas(DvrPasta *o, int n, char *e, size_t ne) { return dvr_rede_pastas(o, n, e, ne); }
+static int lgFotos(double *p, long *o) { return acertafotos_ler(p, o); }
+static double lgFotoT(int i) { return acertafotos_tempo(i); }
+static void lgFotoDes(int i, GfxRect r, float raio, float a) { acertafotos_desenhar(i, r, raio, a); }
+static int lgCompart(OpenSeekCompartInfo *c) { return openseek_compart_info(c); }
+static int lgMover(long ms) { return openseek_compart_ajustar(ms); }
+static void tnInfo(TailnetInfo *o) { tailnet_info(o); }
+static int tnLigar(void) { return tailnet_conectar(); }
+static void tnDesistir(void) { tailnet_cancelar(); }
+static void tnDeixar(void) { tailnet_sair(); }
 #endif
 static int lgPeca(int pag, const char *n) { return pag > 0 && !strcmp(PS_PAGINAS[pag - 1].peca, n); }
-static int lgEh(int pag) { return lgPeca(pag, "armazenamento") || lgPeca(pag, "armusos") || lgPeca(pag, "armliberar") || lgPeca(pag, "gravacao"); }   // linhas de 70
+static int lgEh(int pag) { return lgPeca(pag, "armazenamento") || lgPeca(pag, "armusos") || lgPeca(pag, "armliberar") || lgPeca(pag, "gravacao") || lgPeca(pag, "gravrede") || lgPeca(pag, "tailnet"); }   // linhas de 70
 static int lgVit(int pag) { return lgEh(pag); }
 static int adVazio(void) { return sessao_logada() && addons_n() == 0; }
 static void lgLer(void) { LG.viu = lgMedir(LG.l); }
@@ -153,7 +172,6 @@ static void lgGravLer(void) {   // as salvas, da mais nova
 static const PsPagina *lgGravacoes(void) {
   static PsPagina p;
   static char d[LG_AG_N + LG_GR_N][220], motivo[200];
-  static const int SMB[] = { AJ_DVR_SMB_ATIVO, AJ_DVR_SMB_HOST, AJ_DVR_SMB_SHARE, AJ_DVR_SMB_USER, AJ_DVR_SMB_PASS, AJ_DVR_SMB_TESTAR };
   int n = 0, i, pode = dvr_suportado(motivo, sizeof motivo);
   char a[32], b[16], e[16], c[24];
   lgLer(); lgGravLer();
@@ -172,34 +190,99 @@ static const PsPagina *lgGravacoes(void) {
       else snprintf(d[i], sizeof d[i], "%s · %s, %s–%s · %s", lgAg[i].canalNome, a, b, e, i18n(lgAg[i].estado == DVR_AG_GRAVANDO ? "Gravando" : lgAg[i].estado == DVR_AG_CONCLUIDO ? "Salva" : lgAg[i].estado == DVR_AG_ERRO ? "Falhou" : "Agendada"));
       LG_IT(PS_LINHA, (short)op, -1, lgAg[i].titulo[0] ? lgAg[i].titulo : lgAg[i].canalNome, d[i], lgAg[i].estado == DVR_AG_GRAVANDO ? "aj_circle-dot" : "aj_calendar-clock");
     }
-    if (lgGrN) LG_IT(PS_SUB, -1, -1, "Salvas");
+    if (lgGrN) LG_IT(PS_SUB, -1, -1, "Salvas · OK toca, a seta para a direita apaga");
     for (i = 0; i < lgGrN; i++) {
       int op = LG_SALVA - i;
       char *q = d[LG_AG_N + i];
       lgDia(lgGr[i].ini, a, sizeof a);
-      if (LG.armado == op) snprintf(q, sizeof d[0], "%s", i18n("OK de novo apaga este programa. Qualquer seta cancela."));
+      if (LG.armado == op) snprintf(q, sizeof d[0], "%s", i18n("OK apaga este programa. Qualquer seta cancela."));
       else snprintf(q, sizeof d[0], "%s · %s · %s · %s", lgGr[i].canalNome, a, lgTam(lgGr[i].bytes, c, sizeof c),
                     i18n(lgGr[i].smbEstado == DVR_SMB_ENVIADO ? "Copiada na rede" : lgGr[i].smbEstado == DVR_SMB_PENDENTE ? "Envio pendente" : lgGr[i].smbEstado == DVR_SMB_ERRO ? "O envio falhou" : strstr(lgGr[i].arquivoLocal, "/Nuvio/Gravacoes/") ? "No pendrive" : "Só nesta TV"));
       LG_IT(PS_LINHA, (short)op, -1, lgGr[i].titulo[0] ? lgGr[i].titulo : lgGr[i].canalNome, q, "aj_play");
     }
+    LG_IT(PS_SUB, -1, -1, "Cópia na rede");
   }
-  LG_IT(PS_SUB, -1, -1, "Cópia na rede");
-  for (i = 0; i < (int)(sizeof SMB / sizeof *SMB); i++) LG_IT(PS_FUNC, (short)SMB[i], -1);
+  LG_IT(PS_FUNC, AJ_DVR_SMB_ATIVO, -1);
+  LG_IT(PS_VIT, -1, -1);
+  return &p;
+}
+// --- COPIA NA REDE: achar o NAS, entrar e escolher a pasta (OvbNn, i1A1y) -------------------
+#define LG_NAS_N 6
+#define LG_PASTA_N 10
+static struct { atomic_int fio; int achou, listou, n, np, erroP; NasRede nas[LG_NAS_N]; DvrPasta pasta[LG_PASTA_N]; char erro[160]; } LR;   // fio: 1 procurando, 2 listando, 3/4 prontos
+static NasRede lrNas[LG_NAS_N];     // so do fio
+static DvrPasta lrPasta[LG_PASTA_N];
+static int lrN;
+static char lrErro[160];
+static void *lrProcurar(void *u) { (void)u; lrN = lgProcurar(lrNas, LG_NAS_N); atomic_store(&LR.fio, 3); return NULL; }
+static void *lrListar(void *u) { (void)u; lrErro[0] = 0; lrN = lgPastas(lrPasta, LG_PASTA_N, lrErro, sizeof lrErro); atomic_store(&LR.fio, 4); return NULL; }
+static void lrPasso(void) {
+  int f = atomic_load(&LR.fio);
+  if (f == 3) { memcpy(LR.nas, lrNas, sizeof LR.nas); LR.n = lrN; LR.achou = 1; }
+  else if (f == 4) { memcpy(LR.pasta, lrPasta, sizeof LR.pasta); LR.np = lrN > 0 ? lrN : 0; LR.erroP = lrN < 0; snprintf(LR.erro, sizeof LR.erro, "%s", lrErro); LR.listou = 1; }
+  else return;
+  atomic_store(&LR.fio, 0);
+}
+static void lrIniciar(int qual) {
+  pthread_t t;
+  if (atomic_load(&LR.fio)) return;
+  if (qual == 1) { LR.n = 0; LR.achou = 0; } else { LR.np = 0; LR.listou = 0; }
+  atomic_store(&LR.fio, qual);
+  if (pthread_create(&t, NULL, qual == 1 ? lrProcurar : lrListar, NULL)) atomic_store(&LR.fio, 0); else pthread_detach(t);
+}
+static void lrPastaUsar(const char *nome) {   // so a pasta Nuvio e nossa: dentro da escolhida
+  char p[128];
+  snprintf(p, sizeof p, "%s%sNuvio", nome, nome[0] ? "/" : "");
+  if (ajDvrSmbDefinirCampo(1, p)) { LR.np = LR.listou = 0; dvrSmbTesteMsg[0] = 0; uxNotificar("Pasta escolhida. Teste para conferir."); focar(psItemDe(AJ_DVR_SMB_TESTAR)); psLink = 0; }
+  else uxNotificar("Não foi possível salvar. O valor anterior foi mantido.");
+}
+static const PsPagina *lgRede(void) {
+  static PsPagina p;
+  static char d[LG_NAS_N][120], motivo[200], host[160], share[128];
+  int n = 0, i, f = atomic_load(&LR.fio), pode = dvr_suportado(motivo, sizeof motivo);
+  host[0] = share[0] = 0;
+  ajDvrSmbInfo(host, sizeof host, share, sizeof share, NULL, 0, NULL);
+  lgLer();
+  memset(&p, 0, sizeof p);
+  p.peca = "gravrede"; p.tit = "Cópia na rede"; p.chave = -1;
+  p.res = pode ? "Cada gravação ganha uma cópia no seu NAS ou computador." : motivo;
+  if (pode) {
+    LG_IT(PS_FUNC, AJ_DVR_SMB_ATIVO, -1);
+    LG_IT(PS_SUB, -1, -1, "Onde está");
+    LG_IT(PS_LINHA, LG_PROC, -1, "Procurar na rede", f == 1 ? "Procurando…" : LR.achou && !LR.n ? "Nada encontrado. Confira se ele está ligado ou digite o endereço." : "Acha os NAS e computadores ligados agora", "aj_radar");
+    for (i = 0; i < LR.n; i++) {
+      snprintf(d[i], sizeof d[i], "%s", LR.nas[i].url[0] ? LR.nas[i].url : i18n("Sem WebDAV. Ligue o WebDAV nele e procure de novo."));
+      LG_IT(PS_LINHA, (short)(LG_NAS - i), -1, LR.nas[i].nome, d[i], "aj_server");
+    }
+    LG_IT(PS_FUNC, AJ_DVR_SMB_HOST, -1); LG_IT(PS_FUNC, AJ_DVR_SMB_USER, -1); LG_IT(PS_FUNC, AJ_DVR_SMB_PASS, -1);
+    LG_IT(PS_SUB, -1, -1, "Pasta");
+    LG_IT(PS_LINHA, LG_PASTAS, -1, "Escolher a pasta", f == 2 ? "Abrindo o servidor…" : LR.listou && LR.erroP ? LR.erro : LR.listou && !LR.np ? "Nenhuma pasta à vista neste servidor." : share[0] ? share : "Mostra as pastas do servidor", "aj_folder-open");
+    if (LR.listou && !LR.erroP) LG_IT(PS_LINHA, LG_CRIAR, -1, "Criar a pasta Nuvio", "Na raiz do servidor", "aj_plus");
+    for (i = 0; i < LR.np; i++) LG_IT(PS_LINHA, (short)(LG_PASTA - i), -1, LR.pasta[i].nome, "O Nuvio cria a própria pasta dentro dela", "aj_folder");
+    LG_IT(PS_FUNC, AJ_DVR_SMB_SHARE, -1); LG_IT(PS_FUNC, AJ_DVR_SMB_TESTAR, -1);
+  }
   LG_IT(PS_VIT, -1, -1);
   return &p;
 }
 // --- ACERTAR A MINIATURA -------------------------------------------------------------------
 static const PsPagina *lgAcertar(void) {
   static PsPagina p;
-  static char est[200];
+  static char est[200], ped[160];
   OpenSeekCompartInfo c;
-  int n = 0, tem = openseek_compart_info(&c);
+  double pos;
+  long off;
+  int n = 0, i, tem = lgCompart(&c), nf = tem ? lgFotos(&pos, &off) : 0;
   long s = tem ? -c.offsetMs / 1000 : 0;
   memset(&p, 0, sizeof p);
-  p.peca = "acertar"; p.tit = "As duas cenas estão iguais?"; p.res = "Mova até a miniatura mostrar a mesma cena que o vídeo."; p.chave = -1;
-  if (!tem) snprintf(est, sizeof est, "%s", i18n("Toque um vídeo com miniaturas compartilhadas e volte aqui."));
+  p.peca = "acertar"; p.tit = nf > 1 ? "Acertar a miniatura" : "As duas cenas estão iguais?"; p.res = nf > 1 ? "Escolha a cena em que o vídeo parou. Depois acerte os segundos, se precisar." : "Mova até a miniatura mostrar a mesma cena que o vídeo."; p.chave = -1;
+  if (!tem) snprintf(est, sizeof est, "%s", i18n("Pause um vídeo com miniaturas compartilhadas e volte aqui."));
   else if (!s) snprintf(est, sizeof est, "%s", i18n("Sem ajuste: a miniatura está no tempo original."));
   else snprintf(est, sizeof est, i18n(s > 0 ? "Miniatura %ld s mais tarde" : "Miniatura %ld s mais cedo"), labs(s));
+  if (nf > 1) {
+    snprintf(ped, sizeof ped, i18n("Qual destas é a cena em que o vídeo parou, em %d:%02d?"), (int)pos / 60, (int)pos % 60);
+    LG_IT(PS_SUB, -1, -1, ped);
+    for (i = 0; i < nf; i++) LG_IT(PS_FOTO, (short)(LG_FOTO - i), -1, "");
+  }
   LG_IT(PS_SUB, -1, -1, "A miniatura mostra uma cena que ainda vem");
   LG_IT(PS_BOTAO, AJ_OPENSEEK_AJ_M30, -1, "−30 s", NULL, "aj_chevrons-left"); LG_IT(PS_BOTAO, AJ_OPENSEEK_AJ_M5, -1, "−5 s", NULL, "aj_chevron-left"); LG_IT(PS_BOTAO, AJ_OPENSEEK_AJ_M1, -1, "−1 s", NULL, "aj_minus");
   LG_IT(PS_SUB, -1, -1, "A miniatura mostra uma cena que já passou");
@@ -208,6 +291,29 @@ static const PsPagina *lgAcertar(void) {
   LG_IT(PS_BOTAO, AJ_OPENSEEK_DESFAZER, -1, "Voltar ao original", NULL, "aj_undo-2"); LG_IT(PS_BOTAO, AJ_OPENSEEK_REJEITAR, -1, "É outro filme", NULL, "aj_ban");
   LG_IT(PS_NOTA, -1, -1, "Vale só para este aparelho e este vídeo.", NULL, "aj_tv");
   return &p;
+}
+// Quanto as miniaturas ja andaram desde que foram guardadas, em segundos (mais = mais tarde).
+static double lgAndou(long off) { OpenSeekCompartInfo c; return lgCompart(&c) ? (double)(off - c.offsetMs) / 1000.0 : 0; }
+static void lgFotoEscolher(int i) {
+  double pos;
+  long off;
+  if (i < 0 || i >= lgFotos(&pos, &off)) return;
+  if (!lgMover(lround((pos - lgFotoT(i) - lgAndou(off)) * 1000.0))) uxNotificar("Não há fonte compartilhada para ajustar agora");
+}
+static void lgFoto(int op, GfxRect r, float foco, float a) {   // a imagem, o tempo dela e a marca da que esta valendo
+  double pos, m = 1e9;
+  long off;
+  int i, k = LG_FOTO - op, certa = -1, n = lgFotos(&pos, &off);
+  float h = r.w * 9.0f / 16.0f;
+  char s[24];
+  TxtLinha l;
+  for (i = 0; i < n; i++) { double q = fabs(lgFotoT(i) + lgAndou(off) - pos); if (q < m) { m = q; certa = i; } }
+  if (foco > 0.01f) foco_papel((GfxRect){ r.x - 5.0f, r.y - 5.0f, r.w + 10.0f, h + 10.0f }, 17, foco * a);
+  lgFotoDes(k, (GfxRect){ r.x, r.y, r.w, h }, 13, a);
+  snprintf(s, sizeof s, "%d:%02d", (int)lgFotoT(k) / 60, (int)lgFotoT(k) % 60);
+  l = txt_linha_bruta(AJ_TEXTO(TXT_AJ_18), s, AJ_TX);
+  if (k == certa) gfx_icone((GfxRect){ r.x + r.w * 0.5f - l.w * 0.5f - 28.0f, r.y + h + 13.0f, 20.0f, 20.0f }, "aj_check", GFX_TOK_RGB(NV_C_V3_OK), a);
+  txt_desenhar_alpha(l, r.x + (r.w - l.w) * 0.5f, r.y + h + 23.0f - l.h * 0.5f, (k == certa ? 1.0f : 0.62f) * a);
 }
 // --- SEM ADD-ONS ---------------------------------------------------------------------------
 static const PsPagina *lgSemAddons(void) {
@@ -222,19 +328,57 @@ static const PsPagina *lgSemAddons(void) {
   LG_IT(PS_BOTAO, AJ_ADDONS, -1, "Conectar ou importar", NULL, "aj_plus");
   return &p;
 }
+#include "ajustes_r2_tailnet.inc"
 #undef LG_IT
 static const PsPagina *psViva(const char *pc) {
   return !strcmp(pc, "armazenamento") ? lgLugares() : !strcmp(pc, "armusos") ? lgUsos() : !strcmp(pc, "armliberar") ? lgLiberar() :
-         !strcmp(pc, "gravacao") ? lgGravacoes() : !strcmp(pc, "acertar") ? lgAcertar() : !strcmp(pc, "addons") ? lgSemAddons() : NULL;
+         !strcmp(pc, "gravacao") ? lgGravacoes() : !strcmp(pc, "gravrede") ? lgRede() : !strcmp(pc, "acertar") ? lgAcertar() : !strcmp(pc, "tailnet") ? tnPagina() : !strcmp(pc, "addons") ? lgSemAddons() : NULL;
 }
 // No fim da linha, o que o OK faz: medir de novo ou apagar.
-static const char *lgIcone(int op) { return op == AJ_ARMAZENAMENTO || op == LG_USB ? "aj_refresh-cw" : op == LG_TESTE ? "aj_activity" : op == LG_FILMES || op == LG_IMAGENS || (op <= LG_AGENDA && op > LG_FIM) ? "aj_trash-2" : NULL; }
+static const char *lgIcone(int op) { return op == AJ_ARMAZENAMENTO || op == LG_USB ? "aj_refresh-cw" : op == LG_TESTE ? "aj_activity" : op == LG_FILMES || op == LG_IMAGENS || (op <= LG_AGENDA && op > LG_NAS) ? "aj_trash-2" : op == LG_PROC ? "aj_refresh-cw" : NULL; }
+static DvrGravacao lgTocar;
+static int lgTocarPediu;
+int ajustes_pediu_gravacao(char *id, size_t nid, char *tit, size_t ntit, char *arq, size_t narq) {
+  if (!lgTocarPediu) return 0;
+  lgTocarPediu = 0;
+  snprintf(id, nid, "%s", lgTocar.id); snprintf(tit, ntit, "%s", lgTocar.titulo[0] ? lgTocar.titulo : lgTocar.canalNome); snprintf(arq, narq, "%s", lgTocar.arquivoLocal);
+  return 1;
+}
 // 1 = a tecla ja foi. O resto segue o caminho das paginas.
 static int lgEvento(SDL_Keycode k) {
   int q = psLink == LG_FILMES ? LUGAR_FILMES : psLink == LG_IMAGENS ? LUGAR_IMAGENS : 0, ok = 1;
-  if (!uxOk(k)) { int tinha = LG.armado; LG.armado = 0; return tinha && uxVoltar(k); }
+  if (!uxOk(k)) {
+    int tinha = LG.armado, i = LG_SALVA - psLink;
+    LG.armado = 0;
+    if (k == SDLK_RIGHT && !tinha && i >= 0 && i < lgGrN) { LG.armado = psLink; snprintf(LG.id, sizeof LG.id, "%s", lgGr[i].id); return 1; }
+    return tinha && (uxVoltar(k) || k == SDLK_LEFT);
+  }
+  // A chave da copia mora em Programas e aparece tambem na Copia na rede: muda aqui mesmo.
+  if (psLink == 1000 + AJ_DVR_SMB_ATIVO && !inativa(AJ_DVR_SMB_ATIVO)) { if (!definirValorDireto(AJ_DVR_SMB_ATIVO, lig(AJ_DVR_SMB_ATIVO))) uxNotificar("Não foi possível salvar. O valor anterior foi mantido."); return 1; }
   if (psLink > LG_USB || psLink <= LG_FIM) return 0;
   if (psLink == LG_USB) { lugares_medir(1); return 1; }
+  if (psLink <= LG_TN_PAR && psLink > LG_AGENDA) { tnUsar(LG_TN_PAR - psLink); return 1; }
+  if (psLink == LG_PROC) { lrIniciar(1); return 1; }
+  if (psLink == LG_PASTAS) { if (atomic_load(&LR.fio) != 2) lrIniciar(2); return 1; }
+  if (psLink == LG_CRIAR) { lrPastaUsar(""); return 1; }
+  if (psLink <= LG_FOTO) { lgFotoEscolher(LG_FOTO - psLink); return 1; }
+  if (psLink <= LG_PASTA) { int i = LG_PASTA - psLink; if (i < LR.np) lrPastaUsar(LR.pasta[i].nome); return 1; }
+  if (psLink <= LG_NAS) {
+    int i = LG_NAS - psLink;
+    if (i >= LR.n) return 1;
+    if (!LR.nas[i].url[0]) { uxNotificar("Este aparelho está sem WebDAV."); return 1; }
+    if (!definirValorDireto(AJ_DVR_SMB_ATIVO, 0) || !ajDvrSmbDefinirCampo(0, LR.nas[i].url)) { uxNotificar("Não foi possível salvar. O valor anterior foi mantido."); return 1; }
+    LR.np = LR.listou = 0; dvrSmbTesteMsg[0] = 0;
+    uxNotificar("Agora digite o usuário e a senha dele.");
+    psLink = 0; focar(psItemDe(AJ_DVR_SMB_USER));
+    return 1;
+  }
+  { int i = LG_SALVA - psLink;   // OK toca; com a seta para a direita, OK apaga
+    if (i >= 0 && i < lgGrN && LG.armado != psLink) {
+      if (!lgGr[i].arquivoLocal[0] || access(lgGr[i].arquivoLocal, R_OK)) uxNotificar("Arquivo de gravação indisponível");
+      else { lgTocar = lgGr[i]; lgTocarPediu = 1; }
+      return 1;
+    } }
   if (psLink == LG_SINC) { if (sync_estado() != SYNC_RODANDO) sync_iniciar(); return 1; }
   if (psLink == LG_TESTE) {
     if (lgTocando()) uxNotificar("Feche o vídeo antes de testar o pendrive."); else lugares_testar();
@@ -350,6 +494,12 @@ static void lgVitrine(GfxRect r) {
   int vg, vl, ve = lgVel(&vg, &vl), grav = lgPeca(psPag, "gravacao");
   static const unsigned COR[] = { NV_C_GLASS_FG, NV_C_AJ_PECA_8FB8FF, NV_C_AJ_PECA_B79CFF, NV_C_AJ_PECA_5C6270 };
   if (lgPeca(psPag, "armusos")) { lgMapa(r); return; }
+  if (lgPeca(psPag, "tailnet")) { tnVitrine(r); return; }
+  if (lgPeca(psPag, "gravrede")) {
+    int ok = lig(AJ_DVR_SMB_ATIVO) && ajDvrSmbInfo(NULL, 0, NULL, 0, NULL, 0, NULL);
+    tnPonte(r, "aj_server", ok, "A TV grava, o NAS guarda", "Precisa do WebDAV ligado. No Synology, instale o WebDAV Server. No QNAP, ligue em Painel de Controle.");
+    return;
+  }
   int q = lgLugar(), i, sai = psLink == LG_FILMES ? 2 : psLink == LG_IMAGENS ? 1 : -1;
   const Lugar *l = &LG.l[q];
   const char *const NOME[] = { "Gravações", q == LUGAR_USB ? "Pausa da TV ao vivo" : "Imagens e miniaturas", "Cache de filmes", "Outros arquivos" };
@@ -462,7 +612,7 @@ void ajustes_abrir_no_armazenamento(void) { ajustes_abrir_opcao(AJ_COPIA_AJUSTES
 int ajustes_lugares_passo(Uint32 agora, int ocupado) {
   static Uint32 copiou;
   int ev;
-  dvrTesteRecolher();
+  dvrTesteRecolher(); lrPasso();
   dvr_definir_so_tv(valor[AJ_GRAV_LUGAR] == 1);
   ev = lugares_passo(agora, lig(AJ_CACHE_AUTO), ocupado);
   // Uma vez por hora pergunta; lugares.c so escreve se a ultima tem uma semana.

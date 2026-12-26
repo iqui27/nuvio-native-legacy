@@ -47,3 +47,21 @@ static int lgSalvas(DvrGravacao *o, int n) {
 }
 static int lgCancelar(const DvrAgendamento *a) { (void)a; lgCancelou++; return 1; }
 static int lgApagarGrav(const char *id) { (void)id; lgApagou++; return 1; }
+static int lgProcurar(NasRede *o, int n) { (void)n; SDL_Delay(5); o[0] = (NasRede){ "NAS-SALA", "192.168.0.20", "https://192.168.0.20:5006" }; o[1] = (NasRede){ "PC-ESCRITORIO", "192.168.0.34", "" }; return 2; }
+static int lgPastas(DvrPasta *o, int n, char *e, size_t ne) { (void)n; (void)e; (void)ne; SDL_Delay(5); snprintf(o[0].nome, sizeof o[0].nome, "Filmes"); snprintf(o[1].nome, sizeof o[1].nome, "Backup"); return 2; }
+static long lgOff, lgMoveu;
+static int lgFotos(double *p, long *o) { *p = 2530; *o = 0; return getenv("NUVIO_LUG_FOTO") ? 7 : 0; }
+static double lgFotoT(int i) { return 2500 + 10 * i; }
+static void lgFotoDes(int i, GfxRect r, float raio, float a) { gfx_cor(r, raio / r.h, 0.2f + 0.1f * (float)i, 0.25f, 0.6f - 0.07f * (float)i, a); }
+static int lgCompart(OpenSeekCompartInfo *c) { memset(c, 0, sizeof *c); c->valido = 1; c->offsetMs = lgOff; return getenv("NUVIO_LUG_FOTO") != NULL; }
+static int lgMover(long ms) { lgMoveu = ms; lgOff -= ms; return 1; }
+static int tnLigou, tnSaiu, tnDesistiu;
+static void tnInfo(TailnetInfo *o) {   // NUVIO_LUG_TN: 0 fora, 1 desligado, 2 ligando, 3 esperando, 4 conectado
+  const char *e = getenv("NUVIO_LUG_TN");
+  memset(o, 0, sizeof *o); o->estado = e ? atoi(e) : TAILNET_DESLIGADO;
+  if (o->estado == TAILNET_AGUARDANDO) snprintf(o->url, sizeof o->url, "https://login.tailscale.com/a/exemplo");
+  if (o->estado == TAILNET_CONECTADO) { snprintf(o->conta, sizeof o->conta, "ana@exemplo.com"); o->nPares = 3; o->par[0] = (TailnetPar){ "nas-sala", "100.101.2.3", 1, 1 }; o->par[1] = (TailnetPar){ "pc-escritorio", "100.101.2.4", 0, 0 }; o->par[2] = (TailnetPar){ "servidor", "100.101.2.9", 1, 2 }; }
+}
+static int tnLigar(void) { return ++tnLigou; }
+static void tnDesistir(void) { tnDesistiu++; }
+static void tnDeixar(void) { tnSaiu++; }

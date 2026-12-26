@@ -33,6 +33,7 @@ void proxyts_timeshift_encerrar(void) {}
 void proxyts_timeshift_segurar(int s) { (void)s; }
 int  proxyts_timeshift_janela_s(void) { return 0; }
 int  proxyts_timeshift_url(int a, char *s, size_t n) { (void)a; (void)s; (void)n; return 0; }
+void proxyts_definir_local(const char *(*f)(const char *, char *, size_t)) { (void)f; }
 const char *proxyts_resolver(const char *url, char *buf, size_t n) {
   (void)buf; (void)n;
   return url && !strncmp(url, PROXYTS_PREFIXO, 8) ? url + 8 : url;
@@ -1926,6 +1927,8 @@ int proxyts_e_url(const char *url) {
   return url && !strncmp(url, "http://127.0.0.1:", 17) && strstr(url, "/live.ts?s=");
 }
 
+static const char *(*localDe)(const char *, char *, size_t);   // definido no arranque
+void proxyts_definir_local(const char *(*f)(const char *, char *, size_t)) { localDe = f; }
 const char *proxyts_resolver(const char *url, char *buf, size_t n) {
   if (url && !strncmp(url, PROXYTS_PREFIXO, 8)) {
     if (proxyts_url(url + 8, buf, n)) return buf;
@@ -1943,7 +1946,7 @@ const char *proxyts_resolver(const char *url, char *buf, size_t n) {
   }
 #endif
   if (atomic_load(&sessaoAtual) && fonteAtual[0]) proxyts_parar();
-  return url;
+  return url && localDe ? localDe(url, buf, n) : url;
 }
 
 #endif

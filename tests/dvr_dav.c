@@ -32,6 +32,11 @@ int main(int c, char **v) {
   snprintf(dav, sizeof dav, "%s/dav/Meu NAS/Gravações/jogo 1.ts", v[1]); assert(access(dav, F_OK));
   snprintf(g.pass, sizeof g.pass, "errada"); assert(!smbEnviarArquivo(&g, NULL, 0, loc, out, sizeof out, err, sizeof err) && err[0]); puts(err);
   snprintf(g.host, sizeof g.host, "http://127.0.0.1:1"); err[0] = 0; assert(!smbEnviarArquivo(&g, NULL, 0, loc, out, sizeof out, err, sizeof err) && err[0]); puts(err);
+  { DvrPasta p[8]; int n = dvr_rede_pastas(p, 8, err, sizeof err), tem = 0;   // so pastas, e sem as do proprio NAS
+    for (int i = 0; i < n; i++) { puts(p[i].nome); tem += !strcmp(p[i].nome, "Meu NAS") || !strcmp(p[i].nome, "Filmes & Séries"); assert(p[i].nome[0] != '#' && strcmp(p[i].nome, "solto.txt")); }
+    assert(n == 2 && tem == 2); }
+  assert(davLocal("https://192.168.0.2:5006") && davLocal("http://nas/") && davLocal("https://100.101.2.3") && davLocal("https://nas.local:1"));
+  assert(!davLocal("https://nas.exemplo.com") && !davLocal("https://8.8.8.8") && !davLocal("https://192.168.0.2.exemplo.com"));
   puts("dvr_dav: PASS");
   return 0;
 }

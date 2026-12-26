@@ -498,6 +498,7 @@ static const char *const R2_ICONES[AJ_N][2] = {
   [AJ_CACHE_AUTO] = { "aj_brush", NULL },
   [AJ_COPIA_AJUSTES] = { "aj_settings", NULL },
   [AJ_COPIA_TRAZER] = { "aj_undo-2", NULL },
+  [AJ_TAILNET] = { "aj_globe", NULL },
   [AJ_NUVIO_BACKEND_URL] = { "aj_server", NULL },
   [AJ_RESOLUCAO] = { "aj_monitor", NULL },
   [AJ_GPU_EFEITOS] = { "aj_sparkles", NULL },

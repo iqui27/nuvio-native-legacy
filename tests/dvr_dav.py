@@ -32,6 +32,14 @@ class S(http.server.BaseHTTPRequestHandler):
         b = self.corpo()
         if not os.path.isdir(os.path.dirname(self.arq())): return self.fim(409)
         open(self.arq(), 'wb').write(b); self.fim(201)
+    def do_PROPFIND(self):
+        if not self.pode(): return
+        d = self.arq(); r = ''
+        for n in [''] + sorted(os.listdir(d)):
+            f = os.path.join(d, n); e = os.path.isdir(f)
+            r += '<D:response><D:href>/' + urllib.parse.quote(n) + ('/' if e and n else '') + '</D:href><D:propstat><D:prop><D:resourcetype>' + ('<D:collection/>' if e else '') + '</D:resourcetype></D:prop></D:propstat></D:response>'
+        b = ('<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">' + r + '</D:multistatus>').encode()
+        self.send_response(207); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
         if self.pode(): self.fim(200, open(self.arq(), 'rb').read()) if os.path.isfile(self.arq()) else self.fim(404)
     def do_DELETE(self):

@@ -33,6 +33,8 @@ void proxyts_parar(void);
 // curso e volta como veio. Chamar logo antes de cada video_tocar.
 #define PROXYTS_PREFIXO "nvproxy:"
 const char *proxyts_resolver(const char *url, char *buf, size_t n);
+// A rede da casa (tailnet.c): o player nativo nao fala com o proxy dela, e recebe a porta local.
+void proxyts_definir_local(const char *(*f)(const char *url, char *buf, size_t n));
 // 1 quando `url` e uma URL deste proxy.
 int  proxyts_e_url(const char *url);
 // CABECALHOS DA PROXIMA SESSAO (#283): as linhas "Nome: valor" que o addon

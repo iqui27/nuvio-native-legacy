@@ -41,7 +41,35 @@ int main(void) {
   psLink = LG_AGENDA; lgEvento(SDLK_RETURN); assert(LG.armado == LG_AGENDA && !lgCancelou);
   snprintf(lgAg[0].canalId, sizeof lgAg[0].canalId, "outro"); lgEvento(SDLK_RETURN); assert(!lgCancelou);   // a lista andou: pergunta de novo
   lgEvento(SDLK_RETURN); assert(lgCancelou == 1);
-  psLink = LG_SALVA; lgEvento(SDLK_RETURN); assert(!lgEvento(SDLK_DOWN) && !lgApagou); lgEvento(SDLK_RETURN); lgEvento(SDLK_RETURN); assert(lgApagou == 1);
+  psLink = LG_SALVA; lgEvento(SDLK_RETURN); assert(!LG.armado && !lgTocarPediu && !lgApagou);   // OK toca (aqui o arquivo nao existe)
+  { FILE *f; char arq[600]; char id[96], tit[160], q[600]; snprintf(arq, sizeof arq, "%s/g.ts", dir); f = fopen(arq, "w"); fclose(f);
+    snprintf(lgGr[0].arquivoLocal, sizeof lgGr[0].arquivoLocal, "%s", arq); lgEvento(SDLK_RETURN);
+    assert(ajustes_pediu_gravacao(id, sizeof id, tit, sizeof tit, q, sizeof q) && !strcmp(q, arq) && !strcmp(tit, "Severance") && !ajustes_pediu_gravacao(id, sizeof id, tit, sizeof tit, q, sizeof q)); }
+  assert(lgEvento(SDLK_RIGHT) && LG.armado == LG_SALVA && lgEvento(SDLK_LEFT) && !LG.armado && !lgApagou);
+  lgEvento(SDLK_RIGHT); lgEvento(SDLK_RETURN); assert(lgApagou == 1);
+  // NAS: procurar, escolher, listar e usar uma pasta.
+  p = lgRede(); assert(item(p, LG_PROC) >= 0 && item(p, LG_NAS) < 0);
+  psLink = LG_PROC; lgEvento(SDLK_RETURN); for (int i = 0; i < 200 && !LR.achou; i++) { SDL_Delay(5); lrPasso(); }
+  p = lgRede(); assert(LR.n == 2 && item(p, LG_NAS - 1) >= 0);
+  psLink = LG_NAS - 1; lgEvento(SDLK_RETURN); assert(psLink == LG_NAS - 1);             // sem WebDAV: nada muda
+  psLink = LG_NAS; lgEvento(SDLK_RETURN);
+  { char h[160] = ""; ajDvrSmbInfo(h, sizeof h, NULL, 0, NULL, 0, NULL); assert(!strcmp(h, "https://192.168.0.20:5006") && !valor[AJ_DVR_SMB_ATIVO] && focoOp == AJ_DVR_SMB_USER); }
+  psLink = LG_PASTAS; lgEvento(SDLK_RETURN); for (int i = 0; i < 200 && !LR.listou; i++) { SDL_Delay(5); lrPasso(); }
+  p = lgRede(); assert(LR.np == 2 && item(p, LG_CRIAR) >= 0 && item(p, LG_PASTA - 1) >= 0);
+  psLink = LG_PASTA; lgEvento(SDLK_RETURN);
+  { char h[160] = "", c[128] = ""; ajDvrSmbInfo(h, sizeof h, c, sizeof c, NULL, 0, NULL); assert(!strcmp(c, "Filmes/Nuvio") && focoOp == AJ_DVR_SMB_TESTAR); }
+  { int v = valor[AJ_DVR_SMB_ATIVO]; psLink = 1000 + AJ_DVR_SMB_ATIVO; assert(lgEvento(SDLK_RETURN) && valor[AJ_DVR_SMB_ATIVO] == !v && psLink == 1000 + AJ_DVR_SMB_ATIVO); lgEvento(SDLK_RETURN); assert(valor[AJ_DVR_SMB_ATIVO] == v); }
+  // Fora de casa: OK conecta, cancela enquanto espera e, conectado, so o segundo OK sai.
+  setenv("NUVIO_LUG_TN", "0", 1); assert(!ajOpcaoDisponivel(AJ_TAILNET)); setenv("NUVIO_LUG_TN", "1", 1); assert(ajOpcaoDisponivel(AJ_TAILNET));
+  psLink = 0; focoOp = AJ_TAILNET; p = tnPagina(); assert(item(p, AJ_TAILNET) >= 0); tnOk(); assert(tnLigou == 1);
+  setenv("NUVIO_LUG_TN", "3", 1); p = tnPagina(); assert(!strcmp(p->it[item(p, AJ_TAILNET)].a, "Cancelar")); tnOk(); assert(tnDesistiu == 1 && tnLigou == 1);
+  setenv("NUVIO_LUG_TN", "4", 1); p = tnPagina(); assert(item(p, LG_TN_PAR - 2) >= 0);
+  tnOk(); assert(!tnSaiu && LG.armado == LG_TN); lgEvento(SDLK_LEFT); assert(!LG.armado);
+  tnOk(); tnOk(); assert(tnSaiu == 1); unsetenv("NUVIO_LUG_TN");
+  // Acertar: o video parou em 2530 e a cena dele aparece em 2550: 20 s mais cedo. De novo na mesma: nada a mover.
+  assert(item(lgAcertar(), LG_FOTO) < 0); setenv("NUVIO_LUG_FOTO", "1", 1); p = lgAcertar(); assert(item(p, LG_FOTO - 6) >= 0);
+  psLink = LG_FOTO - 5; lgEvento(SDLK_RETURN); assert(lgMoveu == -20000);
+  lgEvento(SDLK_RETURN); assert(lgMoveu == 0); psLink = LG_FOTO; lgEvento(SDLK_RETURN); assert(lgMoveu == 50000);
   // A copia: ida e volta, sem senha nem chave, e lixo nao muda nada.
   { char *t = lgCopiaTexto();
     int op = AJ_QUALIDADE, v = valor[op];

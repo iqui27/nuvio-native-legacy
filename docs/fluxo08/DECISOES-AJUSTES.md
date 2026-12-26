@@ -134,8 +134,6 @@ Prompts dos 22 cartões: `images/ajustes-tour/PROMPTS.md`.
 
 **Decidido em 25/12**
 
-- Armazenamento: falta o Tailscale embutido no app, tocar uma gravação a partir dos Ajustes e procurar NAS na rede.
-- Acertar a miniatura: as duas imagens lado a lado da prancha. Com os Ajustes abertos não há quadro do vídeo para comparar.
 - O motor do Sense dos Ajustes vai para o Sense completo, em PR separado.
 
 **Trabalho que falta**
@@ -167,6 +165,19 @@ Os três primeiros e o `DECISOES.md` ficam na pasta de trabalho, fora do reposit
 - "Apagar cache sozinho" nasce ligado, como na prancha: só com menos de 10% livres, sem vídeo e sem o motor P2P de pé.
 - "Copiar os ajustes" nasce desligado. A cópia leva só o que `ajustePortavel` deixa ir para a conta: nenhuma senha, chave ou conta. Trazer valida cada valor.
 - Cópia das gravações na rede por WebDAV (`https://`), porque o SMB do curl é a versão 1, que os NAS de hoje desligam. Em `http://` a senha só vai por Digest. O teste grava, lê e apaga 32 MB.
-- Tailscale: com o app oficial na TV, o endereço 100.x ou `.ts.net` serve no campo do servidor. A biblioteca embutida não entrou.
+- Gravações: OK toca. A seta para a direita pede para apagar, e só o OK seguinte apaga.
+- Procurar NAS: mDNS (`_webdavs`, `_webdav`, `_smb`) e as portas 5006 e 5005 (`src/nasrede.c`). Na pasta escolhida o app cria a sua, `Nuvio`, e só mexe nela.
+- Certificado: não é conferido em endereço de casa; em endereço público é.
+- Acertar a miniatura: a TV não deixa copiar o quadro do vídeo. Com o vídeo pausado o app guarda até 7 miniaturas em volta do ponto, a pessoa aponta a cena em que parou, e a diferença vira o ajuste (`src/acertafotos.c`).
+
+## Fora de casa: o Tailscale dentro do app (26/12/2026)
+
+- Só o Nuvio entra na rede, sem VPN na TV. A biblioteca é um arquivo à parte (`libnuviotail.so`, 23 MB; 9 MB comprimida) que só abre quando a pessoa conecta. Sem o arquivo no pacote, o menu some.
+- Fazer a biblioteca: `tools/tailnet/build.sh lg` e `build.sh android`. Provar sem conta de ninguém: `tools/tailnet/prova.sh` (Headscale em docker).
+- A telemetria da Tailscale é desligada dentro da biblioteca (`sem_telemetria.go`). Pelo ambiente do C não funciona: o Go só lê o ambiente de quando o processo nasceu.
+- Android 11 ou mais novo não deixa o app usar netlink. A lista de redes vem do `getifaddrs` (`redes_android.go`).
+- Pedidos do app vão pelo proxy da biblioteca. O player nativo recebe uma porta local, só para `http://`: em `https://` o certificado é do nome do servidor, e o vídeo não abre por aqui.
+- Desconectar encerra a chave na conta e apaga a pasta `tailnet`. O nome da TV continua na lista da conta até a pessoa remover.
+- Samsung e iPhone não têm a biblioteca: o menu não aparece.
 - O aviso de pendrive novo não muda nada sozinho. Procurar o pendrive grava uma prova nele; por isso só se procura quando a lista de discos montados muda.
 - Ajustes travados: página inteira, sem os Ajustes por trás. A conferência é a mesma de `ajustes_ux_perfil.inc`. Ela não abre o teclado do app, que escondido engoliria as teclas.

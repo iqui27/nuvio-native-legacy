@@ -5,6 +5,7 @@
 #include "usbsonda.h"
 
 #include <math.h>
+#include "rede.h"
 #include <ctype.h>
 #include <errno.h>
 #include <stdint.h>
@@ -939,6 +940,7 @@ static size_t curlDescCb(char *ptr, size_t size, size_t nmemb, void *userdata) {
   (void)ptr; (void)userdata; return size * nmemb;
 }
 
+static void davErro(int rc, char *err, size_t n);
 static int curlEnviarSmb(const DvrSmbCfg *cfg, const char *localPath, const char *remoteName,
                          char *remoteOut, size_t nout, char *err, size_t nerr) {
   DvrCurl c;
@@ -977,6 +979,7 @@ static int curlEnviarSmb(const DvrSmbCfg *cfg, const char *localPath, const char
   rc = c.perform(eh);
   c.cleanup(eh);
   fclose(fp);
+  if (rc == 1) { davErro(rc, err, nerr); return 0; }   // a libcurl do Android so fala HTTP
   if (rc != 0) {
     snprintf(err, nerr, i18n("Falha no envio SMB (código %d)"), rc);
     return 0;
@@ -1021,12 +1024,39 @@ static int davVoltar(void *u, long long pos, int de) {   // o servidor pediu a s
   d->resta = d->total - pos;
   return 0;
 }
+// A rede de casa costuma ter certificado proprio: la ele nao e conferido, como nos servidores
+// pessoais (rede.h, tls_pessoal). Endereco publico continua conferido.
+static int davLocal(const char *url) {
+  const char *h = strstr(url, "://");
+  char n[160];
+  struct in_addr a;
+  uint32_t ip;
+  size_t k;
+  h = h ? h + 3 : url;
+  k = strcspn(h, ":/");
+  if (!k || k >= sizeof n) return 0;
+  memcpy(n, h, k); n[k] = 0;
+  if (inet_pton(AF_INET, n, &a) == 1) {
+    ip = ntohl(a.s_addr);
+    return (ip >> 24) == 10 || (ip >> 24) == 127 || (ip >> 20) == 0xAC1 || (ip >> 16) == 0xC0A8 || (ip >> 22) == (0x64400000u >> 22);
+  }
+  return !strchr(n, '.') || (k > 6 && !strcasecmp(n + k - 6, ".local"));   // .ts.net tem certificado de verdade
+}
+typedef struct { char *b; size_t n, cap; } DavTexto;
+static size_t davGuardar(char *p, size_t a, size_t b, void *u) {
+  DavTexto *t = u;
+  size_t n = a * b;
+  if (t->n + n + 1 > (1u << 20)) return 0;
+  if (t->n + n + 1 > t->cap) { size_t c = (t->n + n + 1) * 2; char *q = realloc(t->b, c); if (!q) return 0; t->b = q; t->cap = c; }
+  memcpy(t->b + t->n, p, n); t->n += n; t->b[t->n] = 0;
+  return n;
+}
 static double davAgora(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
 // verbo NULL = PUT de `fonte` (ou GET quando fonte e NULL). Devolve o codigo do curl.
-static int davPedir(const DvrSmbCfg *cfg, const char *nome, const char *verbo, DavFonte *fonte, long prazo) {
+static int davPedirEm(const DvrSmbCfg *cfg, const char *nome, const char *verbo, DavFonte *fonte, long prazo, DavTexto *txt) {
   DvrCurl c;
   char url[900];
-  void *eh;
+  void *eh, *cab = NULL;
   int rc;
   if (!dvrCurlCarregar(&c) || !(eh = c.init())) return 2;
   davUrl(cfg, nome, url, sizeof url);
@@ -1037,23 +1067,31 @@ static int davPedir(const DvrSmbCfg *cfg, const char *nome, const char *verbo, D
   c.setopt(eh, 107 /* HTTPAUTH */, !strncmp(cfg->host, "https", 5) ? (1L | 2L) : 2L);
   c.setopt(eh, 45 /* FAILONERROR */, 1L);
   c.setopt(eh, 99 /* NOSIGNAL */, 1L);
-  if (verbo) { c.setopt(eh, 10036 /* CUSTOMREQUEST */, verbo); c.setopt(eh, 44 /* NOBODY */, 1L); }
+  if (davLocal(cfg->host)) { c.setopt(eh, 64 /* SSL_VERIFYPEER */, 0L); c.setopt(eh, 81 /* SSL_VERIFYHOST */, 0L); }
+  else if (rede_ca_arquivo()[0]) c.setopt(eh, 10065 /* CAINFO */, rede_ca_arquivo());
+  { char px[160]; if (rede_proxy_de(url, px, sizeof px)[0]) c.setopt(eh, 10004 /* PROXY */, px); }   // NAS pela rede da casa
+  if (verbo) c.setopt(eh, 10036 /* CUSTOMREQUEST */, verbo);
+  if (txt && c.slist_append) { cab = c.slist_append(NULL, "Depth: 1"); c.setopt(eh, 10023 /* HTTPHEADER */, cab); }
+  else if (verbo) c.setopt(eh, 44 /* NOBODY */, 1L);
   else if (fonte) {
     c.setopt(eh, 46 /* UPLOAD */, 1L);
     c.setopt(eh, 20012, (CurlReadFn)davLer); c.setopt(eh, 10009, fonte);
     c.setopt(eh, 20167 /* SEEKFUNCTION */, davVoltar); c.setopt(eh, 10168 /* SEEKDATA */, fonte);
     c.setopt(eh, 30115 /* INFILESIZE_LARGE */, fonte->total);
   }
-  c.setopt(eh, 20011, (CurlWriteFn)curlDescCb);
+  c.setopt(eh, 20011, txt ? (CurlWriteFn)davGuardar : (CurlWriteFn)curlDescCb);
+  if (txt) c.setopt(eh, 10001 /* WRITEDATA */, txt);
   c.setopt(eh, 78 /* CONNECTTIMEOUT */, 5L);
   if (prazo) c.setopt(eh, 13 /* TIMEOUT */, prazo);
   else { c.setopt(eh, 19, 1024L); c.setopt(eh, 20, 60L); }
   rc = c.perform(eh);
   c.cleanup(eh);
+  if (cab && c.slist_free) c.slist_free(cab);
   return rc;
 }
+static int davPedir(const DvrSmbCfg *cfg, const char *nome, const char *verbo, DavFonte *fonte, long prazo) { return davPedirEm(cfg, nome, verbo, fonte, prazo, NULL); }
 static void davErro(int rc, char *err, size_t n) {
-  snprintf(err, n, "%s", rc == 6 || rc == 7 || rc == 28 ? i18n("O servidor não respondeu. Confira o endereço.") :
+  snprintf(err, n, "%s", rc == 1 ? i18n("Neste aparelho a cópia usa WebDAV. Digite o endereço com https://.") : rc == 6 || rc == 7 || rc == 28 ? i18n("O servidor não respondeu. Confira o endereço.") :
            rc == 22 || rc == 67 ? i18n("O servidor recusou. Confira o usuário, a senha e a pasta.") :
            rc == 35 || rc == 51 || rc == 60 ? i18n("A conexão segura falhou. Confira o certificado do servidor.") : i18n("O envio para a rede falhou."));
 }
@@ -1069,6 +1107,38 @@ static int davEnviar(const DvrSmbCfg *cfg, const char *local, const char *nome, 
   if (rc) { davErro(rc, err, nerr); return 0; }
   davUrl(cfg, nome, out, nout);
   return 1;
+}
+static int hexa(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+// As colecoes de uma resposta PROPFIND, menos a propria raiz.
+static int davColecoes(const char *x, DvrPasta *out, int max) {
+  int n = 0;
+  while (n < max && (x = strstr(x, "response>"))) {
+    const char *fim, *h, *p;
+    char u[300], nome[96];
+    size_t k = 0, i;
+    x += 9;
+    fim = strstr(x, "response>");
+    if (!fim) break;
+    h = strstr(x, "href>");
+    if (h && h < fim && (p = strstr(x, "collection")) && p < fim) {
+      for (h += 5; *h && *h != '<' && k + 1 < sizeof u; h++) {
+        if (*h == '%' && hexa(h[1]) >= 0 && hexa(h[2]) >= 0) { u[k++] = (char)(hexa(h[1]) << 4 | hexa(h[2])); h += 2; }
+        else if (!strncmp(h, "&amp;", 5)) { u[k++] = '&'; h += 4; }
+        else u[k++] = *h;
+      }
+      while (k && u[k - 1] == '/') k--;
+      u[k] = 0;
+      h = strstr(u, "://"); h = h ? strchr(h + 3, '/') : u;
+      p = h ? strrchr(h, '/') : NULL;
+      if (p && p[1] && p[1] != '.' && p[1] != '#' && p[1] != '@') {   // .Trash, #recycle e @eaDir sao do NAS
+        snprintf(nome, sizeof nome, "%s", p + 1);
+        for (i = 0; i < (size_t)n && strcmp(out[i].nome, nome); i++) {}
+        if (i == (size_t)n) snprintf(out[n++].nome, sizeof out[0].nome, "%s", nome);
+      }
+    }
+    x = fim + 9;
+  }
+  return n;
 }
 // Grava, le e apaga 32 MB. Diz a velocidade em Mbps.
 static int davTestar(const DvrSmbCfg *cfg, char *msg, size_t n) {
@@ -1206,6 +1276,25 @@ int dvr_smb_testar(char *msg, size_t n) {
 #else
   if (msg && n) snprintf(msg, n, "%s", i18n("Teste de conexão SMB não suportado nesta plataforma"));
   return 0;
+#endif
+}
+
+int dvr_rede_pastas(DvrPasta *out, int max, char *err, size_t nerr) {
+#if defined(_WIN32)
+  (void)out; (void)max; if (nerr) err[0] = 0; return -1;
+#else
+  DvrSmbCfg c;
+  DavTexto t = { 0 };
+  int rc, n;
+  DVR_TRAVA(); carregarDados(); c = smbCfg; DVR_DESTRAVA();
+  err[0] = 0;
+  if (!ehDav(&c)) { snprintf(err, nerr, "%s", i18n("Para ver as pastas, use o endereço WebDAV, com https://.")); return -1; }
+  c.share[0] = 0;
+  rc = davPedirEm(&c, "", "PROPFIND", NULL, 15, &t);
+  if (rc) { davErro(rc, err, nerr); free(t.b); return -1; }
+  n = t.b ? davColecoes(t.b, out, max) : 0;
+  free(t.b);
+  return n;
 #endif
 }
 

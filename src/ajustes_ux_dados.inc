@@ -235,6 +235,7 @@ static const char *uxSinonimos(int op) {
     case AJ_GRAV_LUGAR: return "gravacao gravacoes gravar pendrive usb onde guardar lugar disco dvr recording location";
     case AJ_CACHE_AUTO: return "apagar limpar cache automatico sozinho espaco cheio auto clear";
     case AJ_COPIA_AJUSTES: case AJ_COPIA_TRAZER: return "copia backup ajustes salvar exportar importar restaurar trazer trocar tv nova pendrive export import restore";
+    case AJ_TAILNET: return "tailscale vpn fora de casa remoto acesso nas jellyfin servidor viagem rede remote access away home network";
     case AJ_ARMAZENAMENTO: return "armazenamento espaco livre disco cheio memoria pendrive usb limpar apagar cache imagens gravacoes storage space free full drive clear";
     case AJ_CEL_CONECTAR: return "celular celulares telefone companion parear conectar qr controle remoto digitar aparelho desconectar phone pair connect remote";
     case AJ_SESSAO_SALA: return "sessao sala celular qr escolher filme grupo votar sim nao deslizar movie night session phone vote swipe";
