@@ -12,14 +12,20 @@
 // que acabou de abrir e apertariam o Pausar dele.
 #define AV_SEGURA_MS 500u
 #define AV_GESTO_SILENCIO_MS 400u   // KEYUP perdido: sem repeticao por isto, soltou
+#define AV_GESTO_PRIMEIRA_MS 600u   // a primeira repeticao demora mais que as outras
 enum { AV_T_NADA, AV_T_OK, AV_T_CIMA, AV_T_BAIXO };
 enum { AV_G_NADA, AV_G_TOQUE, AV_G_SEGURO };
 typedef struct { int tecla, repetiu, feito; Uint32 desde, ultimo; } AoVivoGesto;
 // 1 quando a tecla ja virou "segurar" e quem chama deve ignora-la.
 static inline int aovivo_gesto_morta(AoVivoGesto *g, int tecla, Uint32 agora) {
-  if (!g->feito || g->tecla != tecla || (Uint32)(agora - g->ultimo) > AV_GESTO_SILENCIO_MS) return 0;
+  if (!g->feito || g->tecla != tecla || (Sint32)(agora - g->ultimo) > (Sint32)AV_GESTO_SILENCIO_MS) return 0;
   g->ultimo = agora;
   return 1;
+}
+// A tecla ja agiu no KEYDOWN (CIMA fechando os controles): morta ate soltar.
+static inline void aovivo_gesto_gastar(AoVivoGesto *g, int tecla, Uint32 agora) {
+  g->tecla = tecla; g->repetiu = 0; g->feito = 1; g->desde = agora;
+  g->ultimo = agora + (AV_GESTO_PRIMEIRA_MS - AV_GESTO_SILENCIO_MS);
 }
 static inline void aovivo_gesto_baixar(AoVivoGesto *g, int tecla, Uint32 agora) {
   if (aovivo_gesto_morta(g, tecla, agora)) return;

@@ -29,6 +29,17 @@ int main(void) {
   // UP closes them; UP again shows them.
   toque(SDLK_UP); assert(!visivel);
   toque(SDLK_UP); assert(visivel && !pedZap);
+  // Holding UP over the controls only closes them: the repeats of that same press,
+  // flagged or not, neither bring them back nor change the channel.
+  for (int rep = 0; rep < 2; rep++) {
+    zerar(); visivel = 1; tecla(SDL_KEYDOWN, SDLK_UP, 0); assert(!visivel);
+    for (int i = 0; i < 8; i++) { tecla(SDL_KEYDOWN, SDLK_UP, rep); passar(500u + 100u * (Uint32)i); }
+    assert(!pedZap && !visivel);
+    tecla(SDL_KEYUP, SDLK_UP, 0); assert(!pedZap && !visivel && !avGesto.tecla);
+    toque(SDLK_UP); assert(visivel); }
+  // A flagged repeat after a long gap is still the same press.
+  zerar(); visivel = 1; tecla(SDL_KEYDOWN, SDLK_UP, 0); avGesto.ultimo -= 5000u;
+  tecla(SDL_KEYDOWN, SDLK_UP, 1); passar(500); assert(!pedZap && !visivel);
   // DOWN opens the quick guide, from clear video and from the controls.
   zerar(); toque(SDLK_DOWN); assert(pedGuia && !pedZap);
   zerar(); visivel = 1; tecla(SDL_KEYDOWN, SDLK_DOWN, 0); assert(pedGuia);

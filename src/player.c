@@ -7094,7 +7094,13 @@ static void avTecla(SDL_Keycode k) {
     acordar();
     return;
   }
-  if (k == SDLK_UP) { esconderControles(); return; }
+  if (k == SDLK_UP) {
+    // As repeticoes deste aperto caem no video ja limpo: sem isto, segurar
+    // reabriria os controles ou trocaria de canal.
+    aovivo_gesto_gastar(&avGesto, AV_T_CIMA, SDL_GetTicks());
+    esconderControles();
+    return;
+  }
   if (k == SDLK_LEFT && botaoAV > 0) {
     botaoAV--;
     avFocoId = ids[botaoAV];
@@ -8181,7 +8187,7 @@ void player_evento(const SDL_Event *e) {
     if (gesto && aovivo_gesto_morta(&avGesto, gesto, SDL_GetTicks())) return;
     if (gesto && avVideoLimpo()) {
       // Repeticao de uma tecla apertada em outra tela nao comeca gesto aqui.
-      if (!e->key.repeat || avGesto.tecla == gesto) aovivo_gesto_baixar(&avGesto, gesto, SDL_GetTicks());
+      if (!e->key.repeat || (avGesto.tecla == gesto && !avGesto.feito)) aovivo_gesto_baixar(&avGesto, gesto, SDL_GetTicks());
       return;
     }
     if (sc == NV_SCANCODE_CH_UP   || k == SDLK_PAGEUP)   { avZap(1);  return; }
