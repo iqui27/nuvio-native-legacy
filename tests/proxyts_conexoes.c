@@ -92,7 +92,7 @@ static void iniciarCliente(int par[2], pthread_t *fio) {
   assert(c && socketpair(AF_UNIX, SOCK_STREAM, 0, par) == 0);
   setsockopt(par[0], SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
   c->s = par[1];
-  snprintf(req, sizeof req, "GET /live.ts?s=%u HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-\r\n\r\n",
+  snprintf(req, sizeof req, "GET /live.ts?s=%u&k=1 HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-\r\n\r\n",
            sessaoPedido ? sessaoPedido : atomic_load(&sessaoAtual));
   assert(send(par[0], req, strlen(req), 0) == (ssize_t)strlen(req));
   assert(pthread_create(fio, NULL, pxAtender, c) == 0);
@@ -106,6 +106,7 @@ int main(void) {
   ssize_t n;
   signal(SIGPIPE, SIG_IGN);
   atomic_store(&sessaoAtual, 1);
+  chaveAtual = 1;
   snprintf(fonteAtual, sizeof fonteAtual, "http://fixture.invalid/canal.m3u8");
   iniciarCliente(principal, &f1);
   do {

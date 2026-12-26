@@ -4437,7 +4437,7 @@ static int ajOpcaoDisponivel(int op) {
 #if defined(__EMSCRIPTEN__) || defined(_WIN32)
   if (op == AJ_SESSAO_SALA || op == AJ_CASA_USAR || op == AJ_CASA_AJUDAR) return 0;
 #endif
-#if defined(__EMSCRIPTEN__) || defined(NV_ANDROID) || defined(_WIN32)
+#if defined(__EMSCRIPTEN__) || defined(_WIN32)
   if (op == AJ_TIMESHIFT_LOCAL) return 0;
 #endif
   if (op == AJ_SESSAO_SALA) return !edPerfil;
@@ -9191,7 +9191,7 @@ static int foraDestaPlataforma(int op) {
 #if defined(__EMSCRIPTEN__) || defined(_WIN32)
   if (op == AJ_CASA_USAR || op == AJ_CASA_AJUDAR) return 1;
 #endif
-#if defined(__EMSCRIPTEN__) || defined(NV_ANDROID) || defined(_WIN32)
+#if defined(__EMSCRIPTEN__) || defined(_WIN32)
   if (op == AJ_TIMESHIFT_LOCAL) return 1;
 #endif
   return 0;

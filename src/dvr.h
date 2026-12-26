@@ -31,6 +31,7 @@ typedef struct {
   int slotId;       // slot ativo em proxyts_dvr_* (>0 quando gravando)
   char arquivo[512];
   char erroMsg[160];
+  int nPartes;      // partes com dados em `arquivo`, para as achar sem o pendrive
 } DvrAgendamento;
 
 typedef struct {
