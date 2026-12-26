@@ -78,11 +78,16 @@ int dvr_smb_info(char *host, size_t nhost, char *share, size_t nshare,
                  char *user, size_t nuser, int *temPass);
 int dvr_smb_limpar(void);
 
+// 1 = as proximas gravacoes ficam nesta TV mesmo com um pendrive conectado.
+void dvr_definir_so_tv(int so);
 void dvr_definir_pasta(const char *pasta);
 const char *dvr_pasta(void);
 void dvr_definir_resolvedor(int (*resolver)(const char *canalId, char *url, size_t nurl));
 void dvr_definir_agora(time_t (*agoraFn)(void));
 void dvr_smb_definir_ops(const DvrSmbOps *ops);
+// As pastas que o servidor WebDAV configurado mostra na raiz. BLOQUEIA: fio proprio.
+typedef struct { char nome[96]; } DvrPasta;
+int dvr_rede_pastas(DvrPasta *out, int max, char *err, size_t nerr);
 void dvr_reiniciar_estado(void);
 
 #endif

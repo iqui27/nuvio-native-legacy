@@ -308,7 +308,13 @@ int main(void) {
     dvr_passo();
 
     DvrGravacao gravs[8];
-    int ng = dvr_listar_gravacoes(gravs, 8);
+    int ng = 0;
+    // The upload runs in its own thread, one recording at a time: wait for both.
+    for (int i = 0; i < 300; i++) {
+        ng = dvr_listar_gravacoes(gravs, 8);
+        if (ng == 2 && gravs[0].smbEstado == DVR_SMB_ENVIADO && gravs[1].smbEstado == DVR_SMB_ENVIADO) break;
+        dvr_passo(); usleep(10000);
+    }
     assert(ng == 2);
     assert(gravs[0].bytes >= 188 && gravs[1].bytes >= 188);
     assert(gravs[0].smbEstado == DVR_SMB_ENVIADO && existeArq(gravs[0].caminhoSmb));
@@ -330,7 +336,11 @@ int main(void) {
     dvr_passo();
     dvr_passo();
 
-    ng = dvr_listar_gravacoes(gravs, 8);
+    for (int i = 0; i < 300; i++) {
+        ng = dvr_listar_gravacoes(gravs, 8);
+        if (ng == 2 && gravs[1].ini == t3 && gravs[1].smbEstado == DVR_SMB_ENVIADO) break;
+        dvr_passo(); usleep(10000);
+    }
     assert(ng == 2);
     assert(!existeArq(local1) && !existeArq(smb1));
     assert(existeArq(local2) && existeArq(smb2));

@@ -4,6 +4,8 @@
 #include "proxyts.h"
 #include "usbsonda.h"
 
+#include <math.h>
+#include "rede.h"
 #include <ctype.h>
 #include <errno.h>
 #include <stdint.h>
@@ -32,12 +34,14 @@ extern int dados_gravar(const char *, const char *) __attribute__((weak_import))
 extern int guia_m3u_canal(const char *id, char *url, size_t nu, char *ua, size_t nua,
                           char *ref, size_t nr) __attribute__((weak_import));
 extern int xtream_url(const char *id, char *url, unsigned n) __attribute__((weak_import));
+extern int p2pmotor_usb_volume(char *out, size_t n) __attribute__((weak_import));
 #elif (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
 extern int ajustes_dvr_smb_ativo(void) __attribute__((weak));
 extern int dados_gravar(const char *, const char *) __attribute__((weak));
 extern int guia_m3u_canal(const char *id, char *url, size_t nu, char *ua, size_t nua,
                           char *ref, size_t nr) __attribute__((weak));
 extern int xtream_url(const char *id, char *url, unsigned n) __attribute__((weak));
+extern int p2pmotor_usb_volume(char *out, size_t n) __attribute__((weak));
 #else
 extern int ajustes_dvr_smb_ativo(void);
 extern int guia_m3u_canal(const char *id, char *url, size_t nu, char *ua, size_t nua,
@@ -429,7 +433,7 @@ static void carregarSmb(void) {
                     smbCfg.pass[off + j] = (char)(cipher[off + j] ^ ks[j]);
                 }
                 smbCfg.pass[nc] = 0;
-                smbCfg.configurado = (smbCfg.host[0] && smbCfg.share[0]) ? 1 : 0;
+                smbCfg.configurado = (smbCfg.host[0] && (smbCfg.share[0] || !strncmp(smbCfg.host, "http", 4))) ? 1 : 0;
                 macOk = 1;
               }
             }
@@ -757,7 +761,7 @@ int dvr_smb_definir_campo(int campo, const char *val) {
   else if (campo == 1) normalizarShare(v, smbCfg.share, sizeof smbCfg.share);
   else if (campo == 2) limparTab(smbCfg.user, sizeof smbCfg.user, v);
   else snprintf(smbCfg.pass, sizeof smbCfg.pass, "%s", v);
-  smbCfg.configurado = (smbCfg.host[0] && smbCfg.share[0]) ? 1 : 0;
+  smbCfg.configurado = (smbCfg.host[0] && (smbCfg.share[0] || !strncmp(smbCfg.host, "http", 4))) ? 1 : 0;
   int ok = salvarSmb();
   if (!ok) smbCfg = antes;
   DVR_DESTRAVA();
@@ -936,6 +940,7 @@ static size_t curlDescCb(char *ptr, size_t size, size_t nmemb, void *userdata) {
   (void)ptr; (void)userdata; return size * nmemb;
 }
 
+static void davErro(int rc, char *err, size_t n);
 static int curlEnviarSmb(const DvrSmbCfg *cfg, const char *localPath, const char *remoteName,
                          char *remoteOut, size_t nout, char *err, size_t nerr) {
   DvrCurl c;
@@ -968,10 +973,13 @@ static int curlEnviarSmb(const DvrSmbCfg *cfg, const char *localPath, const char
   c.setopt(eh, 10009 /* CURLOPT_READDATA */, fp);
   c.setopt(eh, 30115 /* CURLOPT_INFILESIZE_LARGE */, (long long)st.st_size);
   c.setopt(eh, 78 /* CURLOPT_CONNECTTIMEOUT */, 5L);
-  c.setopt(eh, 13 /* CURLOPT_TIMEOUT */, 120L);
+  // Sem prazo total: um jogo de 8 GB leva mais de 2 minutos. Cai so se parar.
+  c.setopt(eh, 19 /* CURLOPT_LOW_SPEED_LIMIT */, 1024L);
+  c.setopt(eh, 20 /* CURLOPT_LOW_SPEED_TIME */, 60L);
   rc = c.perform(eh);
   c.cleanup(eh);
   fclose(fp);
+  if (rc == 1) { davErro(rc, err, nerr); return 0; }   // a libcurl do Android so fala HTTP
   if (rc != 0) {
     snprintf(err, nerr, i18n("Falha no envio SMB (código %d)"), rc);
     return 0;
@@ -980,6 +988,173 @@ static int curlEnviarSmb(const DvrSmbCfg *cfg, const char *localPath, const char
   return 1;
 }
 
+// WEBDAV: o caminho que os NAS de hoje aceitam (o SMB do curl e o antigo, versao 1).
+// Vale quando o endereco comeca com http:// ou https://, inclusive o do Tailscale.
+static int ehDav(const DvrSmbCfg *c) { return !strncmp(c->host, "http://", 7) || !strncmp(c->host, "https://", 8); }
+static void davUrl(const DvrSmbCfg *c, const char *nome, char *o, size_t n) {
+  static const char HEX[] = "0123456789ABCDEF";
+  const char *parte[2] = { c->share, nome };
+  size_t k = strlen(c->host);
+  while (k && c->host[k - 1] == '/') k--;
+  snprintf(o, n, "%.*s", (int)k, c->host);
+  k = strlen(o);
+  for (int i = 0; i < 2; i++) {
+    const unsigned char *p = (const unsigned char *)(parte[i] ? parte[i] : "");
+    if (*p && k + 1 < n) o[k++] = '/';
+    for (; *p && k + 4 < n; p++) {
+      if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || strchr("-_.~/", *p)) o[k++] = (char)*p;
+      else { o[k++] = '%'; o[k++] = HEX[*p >> 4]; o[k++] = HEX[*p & 15]; }
+    }
+    o[k] = 0;
+  }
+}
+typedef struct { FILE *f; long long resta, total; } DavFonte;   // f NULL = zeros (teste)
+static size_t davLer(char *p, size_t a, size_t b, void *u) {
+  DavFonte *d = u;
+  size_t n = a * b;
+  if (d->f) return fread(p, 1, n, d->f);
+  if ((long long)n > d->resta) n = (size_t)d->resta;
+  memset(p, 0x5a, n); d->resta -= (long long)n;
+  return n;
+}
+static int davVoltar(void *u, long long pos, int de) {   // o servidor pediu a senha: comeca de novo
+  DavFonte *d = u;
+  if (de != SEEK_SET) return 1;
+  if (d->f) return fseeko(d->f, (off_t)pos, SEEK_SET) ? 1 : 0;
+  d->resta = d->total - pos;
+  return 0;
+}
+// A rede de casa costuma ter certificado proprio: la ele nao e conferido, como nos servidores
+// pessoais (rede.h, tls_pessoal). Endereco publico continua conferido.
+static int davLocal(const char *url) {
+  const char *h = strstr(url, "://");
+  char n[160];
+  struct in_addr a;
+  uint32_t ip;
+  size_t k;
+  h = h ? h + 3 : url;
+  k = strcspn(h, ":/");
+  if (!k || k >= sizeof n) return 0;
+  memcpy(n, h, k); n[k] = 0;
+  if (inet_pton(AF_INET, n, &a) == 1) {
+    ip = ntohl(a.s_addr);
+    return (ip >> 24) == 10 || (ip >> 24) == 127 || (ip >> 20) == 0xAC1 || (ip >> 16) == 0xC0A8 || (ip >> 22) == (0x64400000u >> 22);
+  }
+  return !strchr(n, '.') || (k > 6 && !strcasecmp(n + k - 6, ".local"));   // .ts.net tem certificado de verdade
+}
+typedef struct { char *b; size_t n, cap; } DavTexto;
+static size_t davGuardar(char *p, size_t a, size_t b, void *u) {
+  DavTexto *t = u;
+  size_t n = a * b;
+  if (t->n + n + 1 > (1u << 20)) return 0;
+  if (t->n + n + 1 > t->cap) { size_t c = (t->n + n + 1) * 2; char *q = realloc(t->b, c); if (!q) return 0; t->b = q; t->cap = c; }
+  memcpy(t->b + t->n, p, n); t->n += n; t->b[t->n] = 0;
+  return n;
+}
+static double davAgora(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
+// verbo NULL = PUT de `fonte` (ou GET quando fonte e NULL). Devolve o codigo do curl.
+static int davPedirEm(const DvrSmbCfg *cfg, const char *nome, const char *verbo, DavFonte *fonte, long prazo, DavTexto *txt) {
+  DvrCurl c;
+  char url[900];
+  void *eh, *cab = NULL;
+  int rc;
+  if (!dvrCurlCarregar(&c) || !(eh = c.init())) return 2;
+  davUrl(cfg, nome, url, sizeof url);
+  c.setopt(eh, 10002 /* URL */, url);
+  if (cfg->user[0]) c.setopt(eh, 10173, cfg->user);
+  if (cfg->pass[0]) c.setopt(eh, 10174, cfg->pass);
+  // Senha sem embaralhar so por https: em http, so o Digest.
+  c.setopt(eh, 107 /* HTTPAUTH */, !strncmp(cfg->host, "https", 5) ? (1L | 2L) : 2L);
+  c.setopt(eh, 45 /* FAILONERROR */, 1L);
+  c.setopt(eh, 99 /* NOSIGNAL */, 1L);
+  if (davLocal(cfg->host)) { c.setopt(eh, 64 /* SSL_VERIFYPEER */, 0L); c.setopt(eh, 81 /* SSL_VERIFYHOST */, 0L); }
+  else if (rede_ca_arquivo()[0]) c.setopt(eh, 10065 /* CAINFO */, rede_ca_arquivo());
+  { char px[160]; if (rede_proxy_de(url, px, sizeof px)[0]) c.setopt(eh, 10004 /* PROXY */, px); }   // NAS pela rede da casa
+  if (verbo) c.setopt(eh, 10036 /* CUSTOMREQUEST */, verbo);
+  if (txt && c.slist_append) { cab = c.slist_append(NULL, "Depth: 1"); c.setopt(eh, 10023 /* HTTPHEADER */, cab); }
+  else if (verbo) c.setopt(eh, 44 /* NOBODY */, 1L);
+  else if (fonte) {
+    c.setopt(eh, 46 /* UPLOAD */, 1L);
+    c.setopt(eh, 20012, (CurlReadFn)davLer); c.setopt(eh, 10009, fonte);
+    c.setopt(eh, 20167 /* SEEKFUNCTION */, davVoltar); c.setopt(eh, 10168 /* SEEKDATA */, fonte);
+    c.setopt(eh, 30115 /* INFILESIZE_LARGE */, fonte->total);
+  }
+  c.setopt(eh, 20011, txt ? (CurlWriteFn)davGuardar : (CurlWriteFn)curlDescCb);
+  if (txt) c.setopt(eh, 10001 /* WRITEDATA */, txt);
+  c.setopt(eh, 78 /* CONNECTTIMEOUT */, 5L);
+  if (prazo) c.setopt(eh, 13 /* TIMEOUT */, prazo);
+  else { c.setopt(eh, 19, 1024L); c.setopt(eh, 20, 60L); }
+  rc = c.perform(eh);
+  c.cleanup(eh);
+  if (cab && c.slist_free) c.slist_free(cab);
+  return rc;
+}
+static int davPedir(const DvrSmbCfg *cfg, const char *nome, const char *verbo, DavFonte *fonte, long prazo) { return davPedirEm(cfg, nome, verbo, fonte, prazo, NULL); }
+static void davErro(int rc, char *err, size_t n) {
+  snprintf(err, n, "%s", rc == 1 ? i18n("Neste aparelho a cópia usa WebDAV. Digite o endereço com https://.") : rc == 6 || rc == 7 || rc == 28 ? i18n("O servidor não respondeu. Confira o endereço.") :
+           rc == 22 || rc == 67 ? i18n("O servidor recusou. Confira o usuário, a senha e a pasta.") :
+           rc == 35 || rc == 51 || rc == 60 ? i18n("A conexão segura falhou. Confira o certificado do servidor.") : i18n("O envio para a rede falhou."));
+}
+static int davEnviar(const DvrSmbCfg *cfg, const char *local, const char *nome, char *out, size_t nout, char *err, size_t nerr) {
+  DavFonte f = { 0 };
+  struct stat st;
+  int rc;
+  if (stat(local, &st) || !(f.f = fopen(local, "rb"))) { snprintf(err, nerr, "%s", i18n("Arquivo local de gravação não encontrado")); return 0; }
+  f.total = (long long)st.st_size;
+  if (cfg->share[0]) davPedir(cfg, "", "MKCOL", NULL, 10);   // ja existe: o servidor recusa, e tudo bem
+  rc = davPedir(cfg, nome, NULL, &f, 0);
+  fclose(f.f);
+  if (rc) { davErro(rc, err, nerr); return 0; }
+  davUrl(cfg, nome, out, nout);
+  return 1;
+}
+static int hexa(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+// As colecoes de uma resposta PROPFIND, menos a propria raiz.
+static int davColecoes(const char *x, DvrPasta *out, int max) {
+  int n = 0;
+  while (n < max && (x = strstr(x, "response>"))) {
+    const char *fim, *h, *p;
+    char u[300], nome[96];
+    size_t k = 0, i;
+    x += 9;
+    fim = strstr(x, "response>");
+    if (!fim) break;
+    h = strstr(x, "href>");
+    if (h && h < fim && (p = strstr(x, "collection")) && p < fim) {
+      for (h += 5; *h && *h != '<' && k + 1 < sizeof u; h++) {
+        if (*h == '%' && hexa(h[1]) >= 0 && hexa(h[2]) >= 0) { u[k++] = (char)(hexa(h[1]) << 4 | hexa(h[2])); h += 2; }
+        else if (!strncmp(h, "&amp;", 5)) { u[k++] = '&'; h += 4; }
+        else u[k++] = *h;
+      }
+      while (k && u[k - 1] == '/') k--;
+      u[k] = 0;
+      h = strstr(u, "://"); h = h ? strchr(h + 3, '/') : u;
+      p = h ? strrchr(h, '/') : NULL;
+      if (p && p[1] && p[1] != '.' && p[1] != '#' && p[1] != '@') {   // .Trash, #recycle e @eaDir sao do NAS
+        snprintf(nome, sizeof nome, "%s", p + 1);
+        for (i = 0; i < (size_t)n && strcmp(out[i].nome, nome); i++) {}
+        if (i == (size_t)n) snprintf(out[n++].nome, sizeof out[0].nome, "%s", nome);
+      }
+    }
+    x = fim + 9;
+  }
+  return n;
+}
+// Grava, le e apaga 32 MB. Diz a velocidade em Mbps.
+static int davTestar(const DvrSmbCfg *cfg, char *msg, size_t n) {
+  static const char NOME[] = "nuvio-teste.tmp";
+  DavFonte f = { NULL, 32LL << 20, 32LL << 20 };
+  char err[160] = "";
+  double t0, t1, t2;
+  int rc;
+  if (cfg->share[0]) davPedir(cfg, "", "MKCOL", NULL, 10);
+  t0 = davAgora(); rc = davPedir(cfg, NOME, NULL, &f, 90);
+  t1 = davAgora(); if (!rc) rc = davPedir(cfg, NOME, NULL, NULL, 90);
+  t2 = davAgora(); davPedir(cfg, NOME, "DELETE", NULL, 10);
+  if (rc) { davErro(rc, err, sizeof err); if (msg && n) snprintf(msg, n, "%s", err); return 0; }
+  if (msg && n) snprintf(msg, n, i18n("Gravou a %d Mbps e leu a %d Mbps"), (int)(268.0 / fmax(t1 - t0, 0.001)), (int)(268.0 / fmax(t2 - t1, 0.001)));
+  return 1;
+}
 static int curlApagarSmb(const DvrSmbCfg *cfg, const char *remoteName, char *err, size_t nerr) {
   DvrCurl c;
   void *eh, *slist = NULL;
@@ -1065,7 +1240,7 @@ int dvr_smb_testar(char *msg, size_t n) {
   ops = smbOps;
   hasOps = temSmbOps;
   DVR_DESTRAVA();
-  if (!cfg.configurado || !cfg.host[0] || !cfg.share[0]) {
+  if (!cfg.configurado || !cfg.host[0] || (!cfg.share[0] && strncmp(cfg.host, "http", 4))) {
     if (msg && n) snprintf(msg, n, "%s", i18n("Configure o servidor e o compartilhamento SMB antes de testar."));
     return 0;
   }
@@ -1090,6 +1265,7 @@ int dvr_smb_testar(char *msg, size_t n) {
 #if !defined(_WIN32)
   {
     char err[160] = "";
+    if (ehDav(&cfg)) return davTestar(&cfg, msg, n);
     if (!smbTcpNegociar(cfg.host, 2500, err, sizeof err)) {
       if (msg && n) snprintf(msg, n, "%s", err);
       return 0;
@@ -1100,6 +1276,25 @@ int dvr_smb_testar(char *msg, size_t n) {
 #else
   if (msg && n) snprintf(msg, n, "%s", i18n("Teste de conexão SMB não suportado nesta plataforma"));
   return 0;
+#endif
+}
+
+int dvr_rede_pastas(DvrPasta *out, int max, char *err, size_t nerr) {
+#if defined(_WIN32)
+  (void)out; (void)max; if (nerr) err[0] = 0; return -1;
+#else
+  DvrSmbCfg c;
+  DavTexto t = { 0 };
+  int rc, n;
+  DVR_TRAVA(); carregarDados(); c = smbCfg; DVR_DESTRAVA();
+  err[0] = 0;
+  if (!ehDav(&c)) { snprintf(err, nerr, "%s", i18n("Para ver as pastas, use o endereço WebDAV, com https://.")); return -1; }
+  c.share[0] = 0;
+  rc = davPedirEm(&c, "", "PROPFIND", NULL, 15, &t);
+  if (rc) { davErro(rc, err, nerr); free(t.b); return -1; }
+  n = t.b ? davColecoes(t.b, out, max) : 0;
+  free(t.b);
+  return n;
 #endif
 }
 
@@ -1119,6 +1314,7 @@ static int smbEnviarArquivo(const DvrSmbCfg *cfg, const DvrSmbOps *ops, int hasO
   if (hostEhLocal(cfg, localDir, sizeof localDir))
     return copiaLocal(localPath, localDir, base, remoteOut, nout, err, nerr);
 #if !defined(_WIN32)
+  if (ehDav(cfg)) return davEnviar(cfg, localPath, base, remoteOut, nout, err, nerr);
   return curlEnviarSmb(cfg, localPath, base, remoteOut, nout, err, nerr);
 #else
   (void)err; (void)nerr; (void)remoteOut; (void)nout; return 0;
@@ -1141,6 +1337,7 @@ static int smbApagarArquivo(const DvrSmbCfg *cfg, const DvrSmbOps *ops, int hasO
     return 0;
   }
 #if !defined(_WIN32)
+  if (ehDav(cfg)) { int rc = davPedir(cfg, base, "DELETE", NULL, 15); if (rc) davErro(rc, err, nerr); return !rc; }
   return curlApagarSmb(cfg, base, err, nerr);
 #else
   (void)err; (void)nerr; return 0;
@@ -1188,6 +1385,13 @@ static void *smbEnvioFio(void *p) {
   return NULL;
 }
 #endif
+
+// Apaga todas as partes de uma captura parada; sem slot, so o arquivo base.
+static void apagarPartes(int slot, const char *arq) {
+  char p[512];
+  for (int i = 0; slot > 0 && proxyts_dvr_parte(slot, i, p, sizeof p, NULL); i++) remove(p);
+  if (arq && arq[0]) remove(arq);
+}
 
 static int apagarGravacaoIndiceTrava(int idx) {
   DvrGravacao g;
@@ -1245,7 +1449,11 @@ static void aplicarRetencaoTrava(const char *canalId, int manterN) {
     int count = 0, oldest = -1;
     for (int i = 0; i < gravTotal; i++) {
       if (!strcmp(gravLista[i].canalId, canalId) && gravLista[i].smbEstado != DVR_SMB_REMOVIDO) {
-        count++;
+        int outraParte = 0;   // partes do mesmo programa contam uma vez
+        for (int j = 0; j < i; j++)
+          if (gravLista[j].ini == gravLista[i].ini && !strcmp(gravLista[j].canalId, canalId) &&
+              gravLista[j].smbEstado != DVR_SMB_REMOVIDO) outraParte = 1;
+        if (!outraParte) count++;
         if (oldest < 0 || gravLista[i].ini < gravLista[oldest].ini) oldest = i;
       }
     }
@@ -1269,7 +1477,7 @@ int dvr_cancelar(const char *canalId, time_t ini) {
       salvarAgenda();
       DVR_DESTRAVA();
       if (slot > 0) proxyts_dvr_parar(slot);
-      if (arq[0]) remove(arq);
+      apagarPartes(slot, arq);
       return 1;
     }
   }
@@ -1358,6 +1566,25 @@ static int resolverCanalUrl(const char *canalId, char *url, size_t nurl, char *c
   return 0;
 }
 
+// Pasta das gravacoes: a escolhida, senao o pendrive (se aceita gravar e tem
+// espaco), senao esta TV. 1 = pendrive, que precisa de reserva.
+static int soTv;
+void dvr_definir_so_tv(int so) { __atomic_store_n(&soTv, so != 0, __ATOMIC_RELAXED); }
+static int pastaGravacao(char *dir, size_t n) {
+#if !defined(_WIN32)
+  char vol[384] = "";
+  int (*usb)(char *, size_t) = p2pmotor_usb_volume;
+  if (!pastaOverride[0] && !__atomic_load_n(&soTv, __ATOMIC_RELAXED) && usb && usb(vol, sizeof vol) &&
+      snprintf(dir, n, "%s/Nuvio/Gravacoes", vol) < (int)n) {
+    criarPastaRec(dir);
+    if (usbsonda_estado_timeshift(NULL, dir, NULL, 0, NULL) == USB_TS_PRONTO) return 1;
+  }
+#endif
+  if (pastaOverride[0]) snprintf(dir, n, "%s", pastaOverride);
+  else snprintf(dir, n, "%.360s/dvr", baseDados());
+  return 0;
+}
+
 static void registrarGravacaoTrava(const DvrAgendamento *a, unsigned long long bytes) {
   DvrGravacao g;
   memset(&g, 0, sizeof g);
@@ -1379,6 +1606,27 @@ static void registrarGravacaoTrava(const DvrAgendamento *a, unsigned long long b
   }
   aplicarRetencaoTrava(a->canalId, a->manterN);
   salvarGravacoes();
+}
+
+// Uma linha por parte com dados: cada uma toca, espelha e apaga sozinha.
+static void registrarPartesTrava(const DvrAgendamento *a, int slot, unsigned long long bytes) {
+  DvrAgendamento p = *a;
+  unsigned long long b;
+  int n = 0, k = 0;
+  for (int i = 0; proxyts_dvr_parte(slot, i, p.arquivo, sizeof p.arquivo, &b); i++) if (b) n++;
+  if (n < 2) {
+    p = *a;
+    for (int i = 0; proxyts_dvr_parte(slot, i, p.arquivo, sizeof p.arquivo, &b); i++)
+      if (b) { registrarGravacaoTrava(&p, b); return; }
+    p = *a;
+    registrarGravacaoTrava(&p, bytes);
+    return;
+  }
+  for (int i = 0; proxyts_dvr_parte(slot, i, p.arquivo, sizeof p.arquivo, &b); i++) {
+    if (!b) { remove(p.arquivo); continue; }
+    snprintf(p.titulo, sizeof p.titulo, "%.140s · %d/%d", a->titulo[0] ? a->titulo : a->canalNome, ++k, n);
+    registrarGravacaoTrava(&p, b);
+  }
 }
 
 void dvr_passo(void) {
@@ -1414,10 +1662,10 @@ void dvr_passo(void) {
           if (tem && st.erro && bytes == 0) {
             agLista[j].estado = DVR_AG_ERRO;
             snprintf(agLista[j].erroMsg, sizeof agLista[j].erroMsg, "%s", st.erroMsg);
-            if (agLista[j].arquivo[0]) remove(agLista[j].arquivo);
+            apagarPartes(slot, agLista[j].arquivo);
           } else {
             agLista[j].estado = DVR_AG_CONCLUIDO;
-            registrarGravacaoTrava(&agLista[j], bytes);
+            registrarPartesTrava(&agLista[j], slot, bytes);
           }
           salvarAgenda();
           break;
@@ -1441,8 +1689,8 @@ void dvr_passo(void) {
       char canalId[96];
       time_t ini = agLista[i].ini, fim = agLista[i].fim;
       snprintf(canalId, sizeof canalId, "%s", agLista[i].canalId);
-      snprintf(dir, sizeof dir, "%.383s", pastaOverride[0] ? pastaOverride : baseDados());
-      if (!pastaOverride[0]) snprintf(dir, sizeof dir, "%.360s/dvr", baseDados());
+      char antes[512];
+      snprintf(antes, sizeof antes, "%s", agLista[i].arquivo);
       DVR_DESTRAVA();
       if (!resolverCanalUrl(canalId, url, sizeof url, cabs, sizeof cabs) || !url[0]) {
         DVR_TRAVA();
@@ -1458,12 +1706,24 @@ void dvr_passo(void) {
         }
         continue;
       }
+      int noUsb = pastaGravacao(dir, sizeof dir);
       criarPastaRec(dir);
       limparNomeArq(canalId, idSafe, sizeof idSafe);
       snprintf(arq, sizeof arq, "%s/%s_%lld.ts", dir, idSafe, (long long)ini);
+#if !defined(_WIN32)
+      // Retomada: continua no arquivo que ja existe, mesmo que o lugar tenha mudado.
+      if (antes[0] && access(antes, W_OK) == 0) snprintf(arq, sizeof arq, "%s", antes);
+#endif
       {
         long long wallFim = (long long)time(NULL) + (long long)(fim > agora ? (fim - agora) : 1);
         int slot = proxyts_dvr_iniciar(url, cabs[0] ? cabs : NULL, arq, wallFim);
+        if (slot > 0 && noUsb) {
+          char res[512];
+          snprintf(res, sizeof res, "%.360s/dvr", baseDados());
+          criarPastaRec(res);
+          snprintf(res, sizeof res, "%.360s/dvr/%s_%lld.r.ts", baseDados(), idSafe, (long long)ini);
+          proxyts_dvr_reserva(slot, res);
+        }
       DVR_TRAVA();
       for (int j = 0; j < agTotal; j++) {
         if (!strcmp(agLista[j].canalId, canalId) && agLista[j].ini == ini &&

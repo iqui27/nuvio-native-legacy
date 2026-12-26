@@ -27,6 +27,8 @@
 #include "travarede.h"
 #include "travaui.h"
 #include "companion.h"
+#include "tailnet.h"
+#include "acertafotos.h"
 #include "js.h"
 #include "iptvfontes.h"
 #include "companionui.h"
@@ -237,6 +239,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "fontefalha.h"
 #include "p2p.h"
 #include "p2pmotor.h"
+#include "lugares.h"
 #include "perdifio.h"
 #include "player.h"
 #include "farolacao_rede.h"
@@ -2123,6 +2126,14 @@ static double fitRuntimeMeta(const char *alvo) {
 // REAL MEDIA DURATION of the player's own source (player_duracao_midia), for
 // the player's exact target. A new file or target clears the previous media
 // duration first; metadata of that target stays. Every frame, cheap.
+static void acertaFotosPasso(Uint32 agora) {   // Ajustes › Acertar a miniatura
+  char a[64], c[96];
+  int t = 0, e = 0;
+  if (!player_aberto() || player_id_canal()[0]) { acertafotos_passo(NULL, 0, 0, agora); return; }
+  alvoPlayer(a, sizeof a); player_episodio_atual(&t, &e);
+  snprintf(c, sizeof c, "%s:%d:%d", a, t, e);
+  acertafotos_passo(c, player_posicao_filme_seg(), player_pausado(), agora);
+}
 static void fitDuracaoMidia(void) {
   static char ultAlvo[64];
   static unsigned long ultUrl;
@@ -6415,6 +6426,7 @@ int app_iniciar(const char *dirArte) {
   farolsinal_busca(mapa_detalhe_json);  // a fila de fichas usa o transporte do mapa (FAROL38B)
   travarede_iniciar();   // trava de serie: arquivo da conta, fila e ouvinte do visto
   tecladocel_ligar();
+  rede_definir_proxy(tailnet_proxy); proxyts_definir_local(tailnet_local); tailnet_arranque();   // a rede da casa, para quem conectou
   companion_iniciar();   // Nuvio Companion (pareamento celular + WebSocket + Web Push)
   grupo_iniciar();       // Escolher em grupo (/v1/grupo + /grupo/ws)
   // O envio da atividade segue o nivel de privacidade (alcance) do Social: a
@@ -9456,6 +9468,35 @@ static void companionSincronizarContexto(void) {
   }
 }
 
+// Pendrive que entra ou sai (Armazenamento). O convite leva a escolher os usos; nada muda
+// sozinho. Na LG o pendrive so aparece se ja estava na TV ao ligar, entao nao ha aviso la.
+static void pendrivePasso(Uint32 agora) {
+  int ev = ajustes_lugares_passo(agora, player_aberto());
+  static char tam[40];
+  Lugar l[LUGAR_N];
+  if (ev > 0) {
+    IlhaModal m;
+    IlhaAvisoEx a;
+    memset(&m, 0, sizeof m); memset(&a, 0, sizeof a);
+    lugares_ler(l);
+    snprintf(tam, sizeof tam, "%u GB", (unsigned)((l[LUGAR_USB].total + (512u << 20)) >> 30));
+    snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Pendrive novo"));
+    snprintf(m.linha, sizeof m.linha, "%s", tam);
+    snprintf(m.texto, sizeof m.texto, "%s", i18n("Pode guardar o cache de filmes, a pausa da TV ao vivo e uma cópia dos ajustes. Nada do que está nele muda."));
+    snprintf(m.icone, sizeof m.icone, "aj_usb");
+    m.nBotoes = 2;
+    snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Escolher usos"));
+    snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Agora não"));
+    a.chave = "pendrive"; a.tipo = ILHA_INFO; a.icone = "aj_usb"; a.texto = i18n("Pendrive novo"); a.meta = tam; a.ms = 9000u; a.modal = &m;
+    ilha_avisar_ex(&a);
+  } else if (ev < 0) {
+    int k, n = dvr_listar_agendados(NULL, 0), gravando = 0;
+    DvrAgendamento *g = n > 0 ? malloc((size_t)n * sizeof *g) : NULL;
+    if (g) { n = dvr_listar_agendados(g, n); for (k = 0; k < n; k++) gravando |= g[k].estado == DVR_AG_GRAVANDO; free(g); }
+    ilha_retirar("pendrive");
+    if (gravando) ilha_avisar("pendrive-saiu", ILHA_INFO, "aj_usb", i18n("O pendrive saiu. A gravação continua nesta TV."), 7000u, 0);
+  }
+}
 static void companionPasso(float dt, Uint32 agora) {
   if ((companionui_aberta() || companionui_folha_fechando()) && !celularesPermitidos())
     companionui_fechar_imediato();
@@ -10045,6 +10086,14 @@ static int guiaFolhaVod(void) {
 static void guiaVodEntrada(void) {
   CatItem item; char url[4096];
   if (aguardandoFonte != 2 && g5ui_play(&item, url, sizeof url)) guiaTocarVod(&item, url);
+  { char id[96], tit[160];   // uma gravacao, pelos Ajustes: o mesmo item que o Guia monta
+    if (aguardandoFonte != 2 && ajustes_pediu_gravacao(id, sizeof id, tit, sizeof tit, url, sizeof url)) {
+      memset(&item, 0, sizeof item);
+      snprintf(item.imdb, sizeof item.imdb, "dvr:%s", id);
+      snprintf(item.titulo, sizeof item.titulo, "%s", tit[0] ? tit : i18n("Gravação DVR"));
+      snprintf(item.tipo, sizeof item.tipo, "movie");
+      guiaTocarVod(&item, url);
+    } }
 }
 
 // A correspondencia do Next so vale para a sonda. Na folha, a unica
@@ -11040,6 +11089,12 @@ void app_atualizar(float dt, Uint32 agora) {
     if (ilhasinais_pediu_trakt() && !player_aberto()) {
       if (detail_aberto()) detail_fechar_seco();
       ajustes_abrir_no_trakt();
+      trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
+    }
+    pendrivePasso(agora);
+    if (ilhasinais_pediu_pendrive() && !player_aberto()) {
+      if (detail_aberto()) detail_fechar_seco();
+      ajustes_abrir_no_armazenamento();
       trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
     }
     // O aviso do Farol (issue 20): AZUL/CH+ abre o Farol ja no veredito.
@@ -12544,6 +12599,7 @@ void app_atualizar(float dt, Uint32 agora) {
   guardarPosicaoFonteFalha();
   registrarFonteVODTocando();
   fitDuracaoMidia();
+  acertaFotosPasso(agora);
   fitPassivaPermitir();
   addonguia_atualizar(tela == TELA_HOME && homePronta && !player_aberto() &&
       !detail_aberto() && !resolver_aberto() && !novcartao_aberto() && !comecar_aberto());

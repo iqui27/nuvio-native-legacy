@@ -321,6 +321,10 @@ int  ajustes_vidro_contorno(void);
 int  ajustes_foco_acento(void);          // o foco tingido saiu (AJ_FOCO_ESTILO): sempre 0, ate as telas deixarem de perguntar
 enum { AJ_FOCO_CLARO = 0, AJ_FOCO_DISCRETO };
 int  ajustes_foco_estilo(void);
+// Todo quadro: pendrive que entra ou sai, limpeza e copia dos ajustes (lugares.h). 1 = entrou, -1 = saiu.
+int  ajustes_lugares_passo(Uint32 agora, int ocupado);
+void ajustes_abrir_no_armazenamento(void);
+int  ajustes_pediu_gravacao(char *id, size_t nid, char *tit, size_t ntit, char *arq, size_t narq);   // tocar uma gravacao
 int  ajustes_pediu_celulares(void);      // abrir a tela de Celulares (fora das colunas)
 int  ajustes_celular_pareando(void);     // a pagina Celulares responde ao pedido de pareamento
 void ajustes_foco_estilo_trocar(void);   // salva como nos Ajustes

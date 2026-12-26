@@ -370,6 +370,8 @@ static const char *ajVisualIcone(int op) {
     case AJ_FAROL_LLM_SO_ESTA_TV: return "aj_shield";
     case AJ_DICASCONTROLE: return "aj_circle-dot";
     case AJ_NOVIDADES20: return "aj_sparkles";
+    case AJ_ARMAZENAMENTO: case AJ_GRAV_LUGAR: case AJ_CACHE_AUTO: case AJ_COPIA_AJUSTES: case AJ_COPIA_TRAZER: return "aj_hard-drive";
+    case AJ_TAILNET: return "aj_globe";
     case AJ_SESSAO_SALA: case AJ_CEL_CONECTAR: return "aj_smartphone";
     case AJ_APOIAR: return "aj_heart";
     case AJ_VERSAO_I: return "aj_info";
@@ -425,14 +427,14 @@ static TxtEstilo ajEstiloPxS(float px, int forte) { return ajEstiloPx(px < 6.0f 
 static const signed char AJ_ARTE_SEC[AJS_N + 1][AJ_ARTE_BLOCOS] = {
   { 18,  7, 22, 22, 22, 22, 32, 18, 19, -1 },   // Reproducao: Imagem e som, Escolha da fonte, Painel, Capitulos, Abertura e fim, Teclas coloridas, Miniatura; som e video, P2P
   { 21, 34, 34, 34, 24, -1, -1, -1, -1, -1 },   // Idiomas e legendas: Idioma e audio, Legenda automatica, Sincronia, Legenda principal, Segunda legenda
-  {  5, 28, 37, 10, -1, -1, -1, -1, -1, -1 },   // Fontes e addons: Addons, Falha na reproducao, Debrid, Servidores
+  {  5, 28, 37, 10, 10, -1, -1, -1, -1, -1 },   // Fontes e addons: Addons, Falha na reproducao, Debrid, Servidores, Fora de casa
   {  2, 19, 19, 19, 19, 19, 14, -1, -1, -1 },   // TV ao vivo: Contas, Fontes, Exibicao, Esportes, Teclas do guia, DVR, Se o canal nao abre
   { 12,  0, 29, 20,  1, 31, -1, -1, -1, -1 },   // Tela inicial: Estilo, Fileiras, Colecoes, Continuar, Barra lateral, Escolha de perfil
   {  9, 38,  6,  3, 39, 11, 38, -1, -1, -1 },   // Aparencia: Cores e vidro, Texto e tamanho, Movimento e relogio, Pagina do titulo, Logo e abertura, Tela de descanso, Modo e teclado
   {  3,  4, 17, -1, -1, -1, -1, -1, -1, -1 },   // Pagina do titulo: O que aparece, Notas, Dados do titulo
   { 13, 35, 27, 15, 16, -1, -1, -1, -1, -1 },   // Cartazes e trailers: Cartaz em foco, Forma, Arte, Trailers, Som e imagem
   { 23, 23, 33, 28, 28, 23,  8, -1, -1, -1 },   // Conta e servicos: Perfil, Celulares, Trakt e Simkl, Conquistas, Notificacoes, Sessao, Servidor Nuvio
-  { 26, 26, -1, -1, -1, -1, -1, -1, -1, -1 },   // Esta TV: Tela e imagem, Diagnostico e memoria
+  { 26, 26, 26, -1, -1, -1, -1, -1, -1, -1 },   // Esta TV: Tela e imagem, Armazenamento, Diagnostico e memoria
   { 30, 30, 36, 25, -1, -1, -1, -1, -1, -1 },   // Sobre e ajuda: Ajuda, Sense, App, Registro
   { 15, 16, -1, -1, -1, -1, -1, -1, -1, -1 },   // (cena) Trailers: Onde toca, Som e imagem
 };

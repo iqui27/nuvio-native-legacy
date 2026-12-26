@@ -598,6 +598,11 @@ unsigned rede_cache_geracao(void);   // sobe a cada rede_zerar_cache (testes/log
 // Login TLS falhou: sonda CONNECT_ONLY (bundle/sistema/semca) so para log (#737).
 int rede_sonda_tls(const char *url, int r3[3]);
 
+// O arquivo de certificados raiz do pacote, "" sem ele (dvr.c).
+const char *rede_ca_arquivo(void);
+// O proxy de um endereco da rede da casa (tailnet.c), "" quando nao ha. Vale em todo pedido.
+void rede_definir_proxy(const char *(*f)(const char *url, char *buf, size_t n));
+const char *rede_proxy_de(const char *url, char *buf, size_t n);
 #endif
 
 // Transferencias reais iniciadas neste fio (pedir2, apos o negcache).

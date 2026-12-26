@@ -91,6 +91,9 @@ for abi in arm64-v8a armeabi-v7a; do
       echo "ERRO: $abi/libcurl.so ausente em $CACHE/prefix (NUVIO_SEM_CURL=1 para seguir sem)" >&2; exit 1
     else echo "  aviso: $abi/$so ausente em $CACHE/prefix (o APK segue sem ela)"; fi
   done
+  # Tailscale (tools/tailnet/build.sh android). Sem ele, "Fora de casa" some dos Ajustes.
+  f="${NUVIO_TAILNET:-$HOME/.cache/nuvio-tailnet}/$abi/libnuviotail.so"
+  if [ -f "$f" ]; then mkdir -p "$EST/jnilibs/$abi"; cp "$f" "$EST/jnilibs/$abi/"; else echo "  aviso: $abi sem Tailscale"; fi
 done
 
 echo "[4/5] gradle"

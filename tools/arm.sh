@@ -280,6 +280,13 @@ while IFS='=' read -r NOME VALOR; do
 done < "$ENVF"
 
 cp nuvio-proto.arm deploy/app/nuvio-proto
+# Tailscale (tools/tailnet/build.sh lg): vai ao lado do binario. Sem ele, "Fora de casa" some dos Ajustes.
+TAIL="${NUVIO_TAILNET:-$HOME/.cache/nuvio-tailnet}"
+rm -f deploy/app/libnuviotail.so
+if [ -f "$TAIL/arm/libnuviotail.so" ]; then
+  cp "$TAIL/arm/libnuviotail.so" deploy/app/
+  echo "    com Tailscale"
+else echo "    sem Tailscale (tools/tailnet/build.sh lg)"; fi
 
 # O .ipk so interessa para DISTRIBUIR (instalar em outra TV, publicar). O ciclo
 # de desenvolvimento nao passa por ele — ver a nota abaixo.
@@ -373,6 +380,7 @@ if [ "$1" = "--ipk" ]; then
   # abrir em toda TV (#224, #225). A C9 do dono nao pegou porque la o binario e
   # trocado com chmod 755 a mao.
   chmod 755 "$PALCO/app/nuvio-proto"
+  [ ! -f "$PALCO/app/libnuviotail.so" ] || chmod 755 "$PALCO/app/libnuviotail.so"
 
   IPK_OUT="${NUVIO_RELEASE_OUT:-$PWD}"
   mkdir -p "$IPK_OUT"

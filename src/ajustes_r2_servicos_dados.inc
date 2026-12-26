@@ -1,10 +1,11 @@
 // AJUSTES · RODADA 2: O CONTEUDO DAS PAGINAS DE SERVICO (pranchas rCFcd, b3QaFg, UzC28...).
 // Cada item aponta para uma opcao de verdade: o estado escrito e o dela, e OK faz o que a
 // linha dela faz. Uma opcao que nao existe nesta TV nao ocupa lugar.
-enum { PS_CARTAO = 1, PS_CAMPO, PS_LINHA, PS_FUNC, PS_BOTAO, PS_SUB, PS_PASSO, PS_NOTA, PS_DICA, PS_EX };
+enum { PS_CARTAO = 1, PS_CAMPO, PS_LINHA, PS_FUNC, PS_BOTAO, PS_SUB, PS_PASSO, PS_NOTA, PS_DICA, PS_EX, PS_VIT, PS_FOTO };
 enum { PS_AJ_DEBRID = -10, PS_AJ_SRV = -11, PS_AJ_IPTV = -12, PS_AJ_TRAKT = -13, PS_AJ_CEL = -14 };
 typedef struct { unsigned char t; short op, op2; const char *a, *b, *ic, *bt; unsigned cor; } PsItem;
-typedef struct { const char *peca, *tit, *res; short chave; const char *mais; PsItem it[20]; } PsPagina;
+#define PS_IT_N 34
+typedef struct { const char *peca, *tit, *res; short chave; const char *mais; PsItem it[PS_IT_N]; } PsPagina;
 static const PsPagina PS_PAGINAS[] = {
   { "debrid", "Seus serviços de Debrid", "Eles baixam por você e entregam o vídeo pronto, sem travar. Conecte os que você assina.", AJ_DEBRID_LIGADO, NULL, {
     { PS_CARTAO, AJ_DEBRID_RD, -1, "Real-Debrid", "real-debrid.com", "realdebrid", "Conectar", NV_C_AJ_MARCA_REALDEBRID },
@@ -74,6 +75,10 @@ static const PsPagina PS_PAGINAS[] = {
   { "sessao", "O que a gente vai ver hoje?", "Todo mundo vota pelo celular. A TV abre o primeiro título que agradar a todos.", -1, NULL, {
     { PS_PASSO, -1, -1, "A TV mostra um código", "Cada pessoa entra pelo celular, sem instalar nada." }, { PS_PASSO, -1, -1, "Todos veem os mesmos títulos", "Cada um diz sim ou não no próprio celular." }, { PS_PASSO, -1, -1, "Deu sim de todo mundo", "O título abre aqui, pronto para tocar." },
     { PS_BOTAO, AJ_SESSAO_SALA, -1, "Criar sala", NULL, "aj_users" } } },
+  // Os itens destas vem do estado (psViva, ajustes_r2_lugares.inc).
+  { "armazenamento", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } }, { "armusos", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } }, { "armliberar", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } },
+  { "tailnet", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } },
+  { "gravacao", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } }, { "gravrede", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } }, { "acertar", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } }, { "addons", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } },
   { "celulares", "Seu celular junto da TV", "", -1, NULL, { { PS_BOTAO, AJ_CEL_CONECTAR, -1, "Conectar celular", NULL, "aj_plus" } } },   // os itens vem de clPagina
   { "servidor", "Servidor da sua conta", "Quase ninguém precisa mexer aqui.", -1, NULL, {
     { PS_CAMPO, AJ_NUVIO_BACKEND_URL, -1, "Endereço em uso", NULL, "aj_server" }, { PS_NOTA, -1, -1, "Só aceita https, ou http dentro da sua rede.", NULL, "aj_shield-check" },

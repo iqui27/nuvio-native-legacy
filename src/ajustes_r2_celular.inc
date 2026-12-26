@@ -91,7 +91,11 @@ static const PsPagina *clPagina(void) {
 #undef CL_IT
   return &p;
 }
-static const PsPagina *psPg(int pag) { return strcmp(PS_PAGINAS[pag - 1].peca, "celulares") ? &PS_PAGINAS[pag - 1] : clPagina(); }
+static const PsPagina *psViva(const char *peca);   // ajustes_r2_lugares.inc
+static const PsPagina *psPg(int pag) {
+  const PsPagina *p = &PS_PAGINAS[pag - 1], *v = !strcmp(p->peca, "celulares") ? clPagina() : psViva(p->peca);
+  return v ? v : p;
+}
 
 // --- CONECTAR E GERENCIAR -----------------------------------------------------------------
 static int clFalhou(void) { return CL.par.estado == COMP_PAR_EXPIRADO || CL.par.estado == COMP_PAR_ERRO || CL.par.estado == COMP_PAR_RECUSADO || CL.par.estado == COMP_PAR_BLOQUEADO; }

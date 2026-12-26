@@ -545,7 +545,7 @@ static void servicos(void) {
         } }
       if (achou != total) fprintf(stderr, "sem alcance: %s %d de %d\n", TELA[m].titulo, achou, total);
       assert(achou == total);
-      for (int i = 0; i < n; i++) if (al[i].op < -1) {   // the answers open, move and close
+      for (int i = 0; i < n; i++) if (al[i].op < -1 && al[i].op > CL_LINHA) {   // the answers open, move and close
         psFocar(&al[i]); key(SDLK_RETURN); assert(psAjuda == al[i].op);
         for (int k = 0; k < 8; k++) key(SDLK_DOWN);
         assert(PS_DUVIDAS[psDuv].de == psAjuda); settle();

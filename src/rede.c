@@ -1687,12 +1687,21 @@ static void tmdbLigou(void) {
     fflush(stdout);
   }
 }
+static const char *(*proxyDe)(const char *, char *, size_t);
+void rede_definir_proxy(const char *(*f)(const char *, char *, size_t)) { __atomic_store_n(&proxyDe, f, __ATOMIC_RELEASE); }
+const char *rede_proxy_de(const char *url, char *b, size_t n) {
+  const char *(*f)(const char *, char *, size_t) = __atomic_load_n(&proxyDe, __ATOMIC_ACQUIRE);
+  if (n) b[0] = 0;
+  return f ? f(url, b, n) : b;
+}
 static int urlSetopt(void *c, const char *url) {
   url = nv_media_url(url);
   char *grande = nv_longa_expandir(url);
   char *alias = __atomic_load_n(&tmdbAlternativo, __ATOMIC_ACQUIRE) ?
                 tmdbUrl(grande ? grande : url) : NULL;
   int r = curl_setopt_f(c, 10002 /* OPT_URL */, alias ? alias : grande ? grande : url);
+  // Sempre, e nao so com proxy: o mesmo handle pode seguir para outro endereco.
+  { char px[160]; const char *p = rede_proxy_de(grande ? grande : url, px, sizeof px); curl_setopt_f(c, 10004 /* CURLOPT_PROXY */, p[0] ? p : (const char *)NULL); }
   free(alias); free(grande);
   return r;
 }
@@ -6072,3 +6081,6 @@ char *rede_baixar_bin_medido_controle(const char *url, int segundos,
   redeBytesLocal = 0;
   return corpo;
 }
+#ifndef __EMSCRIPTEN__
+const char *rede_ca_arquivo(void) { return discordCa; }
+#endif

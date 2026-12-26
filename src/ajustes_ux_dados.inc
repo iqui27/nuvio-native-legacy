@@ -232,6 +232,11 @@ static const char *uxSinonimos(int op) {
     case AJ_BRILHO_PLAYER: return "brilho interface player controles barra escurecer forte claro oled hdr osd luz";
     case AJ_DICASCONTROLE: return "controle dicas atalhos remote tips CH+ CH- toque";
     case AJ_NOVIDADES20: return "novidades novo versao 2.0 tour guia o que mudou mudancas whats new";
+    case AJ_GRAV_LUGAR: return "gravacao gravacoes gravar pendrive usb onde guardar lugar disco dvr recording location";
+    case AJ_CACHE_AUTO: return "apagar limpar cache automatico sozinho espaco cheio auto clear";
+    case AJ_COPIA_AJUSTES: case AJ_COPIA_TRAZER: return "copia backup ajustes salvar exportar importar restaurar trazer trocar tv nova pendrive export import restore";
+    case AJ_TAILNET: return "tailscale vpn fora de casa remoto acesso nas jellyfin servidor viagem rede remote access away home network";
+    case AJ_ARMAZENAMENTO: return "armazenamento espaco livre disco cheio memoria pendrive usb limpar apagar cache imagens gravacoes storage space free full drive clear";
     case AJ_CEL_CONECTAR: return "celular celulares telefone companion parear conectar qr controle remoto digitar aparelho desconectar phone pair connect remote";
     case AJ_SESSAO_SALA: return "sessao sala celular qr escolher filme grupo votar sim nao deslizar movie night session phone vote swipe";
     case AJ_DTS_AC3: return "dts truehd convertido ac3 aac dolby digital 5.1 surround estereo audio som barra de som receiver arc earc conversao lg samsung desligado converted stereo off original passthrough";
