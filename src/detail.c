@@ -1722,13 +1722,21 @@ static int notasCatNumero(int t, int i) {
   return 0;
 }
 static int notasCatNEps(int t) {
+  // One pass over the list: this runs several times a frame, and a search of
+  // it for each rating is 80,000 steps for a season of One Piece.
   int num = notasCatTemp(t), et = notasExtraTemp(num), n = 0;
-  for (int k = 0; k < cat_n_episodios(idx); k++) {
+  int nEx = et >= 0 ? extras_n_eps(et) : 0, nCat = cat_n_episodios(idx);
+  unsigned char tem[4096 / 8] = {0};
+  for (int k = 0; k < nCat; k++) {
     const CatEp *ep = cat_episodio(idx, k);
-    if (ep && ep->temporada == num) n++;
+    if (!ep || ep->temporada != num) continue;
+    n++;
+    if (ep->episodio >= 0 && ep->episodio < 4096) tem[ep->episodio >> 3] |= (unsigned char)(1u << (ep->episodio & 7));
   }
-  if (et >= 0) for (int k = 0; k < extras_n_eps(et); k++)
-    if (!notasCatPorNumero(num, extras_ep_numero(et, k))) n++;
+  for (int k = 0; k < nEx; k++) {
+    int e = extras_ep_numero(et, k);
+    if (e >= 0 && e < 4096 ? !(tem[e >> 3] & (1u << (e & 7))) : !notasCatPorNumero(num, e)) n++;
+  }
   return n;
 }
 static int notasCatNota(int t, int i) {
@@ -2631,10 +2639,15 @@ int detail_pediu_social(void) { return 0; }
 // por baixo da folha ate ser coberta.
 float detail_progresso(void) { return aberto && !carro ? t : 0.0f; }
 
+static int epAntes(const CatEp *a, const CatEp *b) {
+  return a->temporada < b->temporada || (a->temporada == b->temporada && a->episodio < b->episodio);
+}
+
 // The episode after the last one watched, in watch order. The list is not
 // kept in that order, so both are searched for. Episodes not aired yet are
 // left out: caught up on a show still airing, Play would open one with no
-// sources. One without a date counts as aired.
+// sources. One without a date counts as aired, unless one still to air comes
+// before it (One-Punch Man: S3E13 and E14 dated, E15 on without a date).
 //
 // It also runs on the early list (epsParciais), before the add-on's final
 // list arrives. On a show whose add-on list renumbers the seasons (anime:
@@ -2643,7 +2656,7 @@ float detail_progresso(void) { return aberto && !carro ? t : 0.0f; }
 // the other, and Play may show a wrong episode until the final list
 // replaces the early one.
 static int proximoDosVistosContar(const CatItem *ci, long long agora, int *temp, int *epis) {
-  const CatEp *ultimo = NULL, *prox = NULL;
+  const CatEp *ultimo = NULL, *prox = NULL, *futuro = NULL, *semData = NULL;
   int n = vistoep_conhecido(ci->imdb) ? cat_n_episodios(idx) : 0, i;
   for (i = 0; i < n; i++) {
     const CatEp *x = cat_episodio(idx, i);
@@ -2659,11 +2672,10 @@ static int proximoDosVistosContar(const CatItem *ci, long long agora, int *temp,
         x->temporada < ultimo->temporada ||
         (x->temporada == ultimo->temporada && x->episodio <= ultimo->episodio)) continue;
     { long long estreia = prox_episodio_data_ms(x);
-      if (estreia != PROX_SEM_DATA && estreia > agora) continue; }
-    if (!prox || x->temporada < prox->temporada ||
-        (x->temporada == prox->temporada && x->episodio < prox->episodio))
-      prox = x;
+      const CatEp **p = estreia == PROX_SEM_DATA ? &semData : estreia > agora ? &futuro : &prox;
+      if (!*p || epAntes(x, *p)) *p = x; }
   }
+  if (semData && (!futuro || epAntes(semData, futuro)) && (!prox || epAntes(semData, prox))) prox = semData;
   if (!prox) return 0;
   if (temp) *temp = prox->temporada;
   if (epis) *epis = prox->episodio;
@@ -3424,8 +3436,9 @@ static int secaoN(int r) {
         return n < SA_EP_MAX ? n : SA_EP_MAX;
       }
       int pos = 0, num = extras_temporada_numero(t);
-      while (pos < notasDados()->nTemp && notasDados()->tempNum(pos) != num) pos++;
-      n = pos < notasDados()->nTemp ? notasDados()->nEps(pos) : 0;
+      const NotasSecao *s = notasDados();   // once: it goes through all the seasons itself
+      while (pos < s->nTemp && s->tempNum(pos) != num) pos++;
+      n = pos < s->nTemp ? s->nEps(pos) : 0;
       return n < SA_EP_MAX ? n : SA_EP_MAX;
     }
     case SEC_AUD_RADAR:
@@ -11003,7 +11016,8 @@ static SaBloco dadosNumeros(int sel) {
   memset(&b, 0, sizeof b);
   b.temporada = numero;
   b.tempIdx = 0;
-  while (b.tempIdx < notasDados()->nTemp && notasDados()->tempNum(b.tempIdx) != numero) b.tempIdx++;
+  const NotasSecao *notas = notasDados();   // once, as in secaoN
+  while (b.tempIdx < notas->nTemp && notas->tempNum(b.tempIdx) != numero) b.tempIdx++;
   b.sel = sel;
   if (b.sel < 0 || b.sel >= secaoN(SEC_NUMEROS)) b.sel = 0;
   b.selEp = notasDados()->epNum(b.tempIdx, b.sel);
