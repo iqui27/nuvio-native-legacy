@@ -8918,9 +8918,20 @@ const char *guia_nome_tela(const char *raw, char *out, size_t cap) {
 typedef struct { char chave[LTV_CHAVE]; char id[80]; int hits; int disp; } GCanalHist;
 static GCanalHist gHist[G_MAX_HIST];
 static int nHist, histLido, histPerfil = -999;
+// OS DOIS ULTIMOS CANAIS VISTOS, do mais novo, para o "ultimo canal" depois de
+// reabrir o app. A parte do historico: o CH+ nao conta como escolha no guia (os
+// recentes e a sugestao de fixar saem de la).
+typedef struct { char chave[LTV_CHAVE]; char id[80]; } GVisto;
+#define VISTO_N 3   // dois canais e o id cru de um deles (guia_notar_no_ar)
+static GVisto gVisto[VISTO_N];
+static int vistoPerfil = -999;
+static GVisto vistoAntes[VISTO_N];  // como estava antes de anotar o canal no ar
+static int vistoCru = -1;     // nCanais quando ele nao estava na lista; -1 = estava
+static char vistoNoAr[80];   // o ultimo id anotado, para nao repetir a cada quadro
 
 void guia_rec_sessao_zerar_interno_(void) {
   nHist = 0; histLido = 0; histPerfil = -999;
+  vistoPerfil = -999;
 }
 
 static void histLer(void) {
@@ -8982,8 +8993,72 @@ static int histAcharIdx(const char *id, const char *chave) {
   return -1;
 }
 
+static void vistoLer(void) {
+  int p = perfis_ativo(), n = 0;
+  if (vistoPerfil == p) return;
+  memset(gVisto, 0, sizeof gVisto); vistoNoAr[0] = 0; vistoPerfil = p;
+  char nome[48];
+  arquivoPerfil("visto", nome, sizeof nome);
+  char *t = dados_ler(nome);
+  for (char *l = t, *fim; l && *l && n < VISTO_N; l = fim) {
+    char *sep;
+    fim = l + strcspn(l, "\n");
+    if (*fim) *fim++ = 0;
+    sep = strchr(l, '\t');
+    if (!sep || !sep[1]) continue;
+    *sep = 0;
+    snprintf(gVisto[n].chave, sizeof gVisto[n].chave, "%s", l);
+    snprintf(gVisto[n++].id, sizeof gVisto[0].id, "%s", sep + 1);
+  }
+  free(t);
+}
+
+// Um id gravado antes de a lista carregar pode ser o de uma variante.
+static void vistoNaRaiz(GVisto *v) {
+  GCanal *c = canalPorId(v->id);
+  if (!c) return;
+  snprintf(v->chave, sizeof v->chave, "%s", chaveDo(c));
+  snprintf(v->id, sizeof v->id, "%s", canais[varianteRaiz((int)(c - canais))].id);
+}
+
+void guia_notar_no_ar(const char *id) {
+  if (!id || !id[0]) return;
+  vistoLer();
+  // Sem a lista carregada so ha o id cru, que pode ser o de uma variante: quando
+  // ela chega, o canal no ar e anotado de novo, pela raiz.
+  int mesmo = !strcmp(vistoNoAr, id);
+  if (mesmo && (vistoCru < 0 || vistoCru == nCanais)) return;
+  snprintf(vistoNoAr, sizeof vistoNoAr, "%s", id);
+  if (mesmo) memcpy(gVisto, vistoAntes, sizeof gVisto);
+  else memcpy(vistoAntes, gVisto, sizeof vistoAntes);
+  GCanal *c = canalPorId(id);
+  vistoCru = c ? -1 : nCanais;
+  for (int i = 0; i < VISTO_N; i++) vistoNaRaiz(&gVisto[i]);
+  GVisto v = {0};
+  snprintf(v.chave, sizeof v.chave, "%s", c ? chaveDo(c) : "");
+  snprintf(v.id, sizeof v.id, "%s", c ? canais[varianteRaiz((int)(c - canais))].id : id);
+  if (!mesmo && !strcmp(gVisto[0].id, v.id)) return;
+  // v na frente e os outros atras, cada canal uma vez.
+  GVisto novo[VISTO_N] = { v };
+  char buf[VISTO_N * (sizeof(GVisto) + 2)], nome[48];
+  int m = 1;
+  size_t n = 0;
+  for (int i = 0; i < VISTO_N && m < VISTO_N; i++) {
+    int ja = !gVisto[i].id[0];
+    for (int k = 0; k < m && !ja; k++) ja = !strcmp(novo[k].id, gVisto[i].id);
+    if (!ja) novo[m++] = gVisto[i];
+  }
+  memcpy(gVisto, novo, sizeof gVisto);
+  buf[0] = 0;
+  for (int i = 0; i < m; i++)
+    n += (size_t)snprintf(buf + n, sizeof buf - n, "%s\t%s\n", gVisto[i].chave, gVisto[i].id);
+  arquivoPerfil("visto", nome, sizeof nome);
+  dados_gravar(nome, buf);
+}
+
 void guia_registrar_reproducao(const char *id) {
   if (!id || !id[0]) return;
+  guia_notar_no_ar(id);
   histLer();
   GCanal *c = canalPorId(id);
   const char *ch = c ? chaveDo(c) : "";
@@ -9047,23 +9122,45 @@ void guia_sugestao_fixar_dispensar(const char *id) {
   if (idx >= 0) { gHist[idx].disp = 1; histGravar(); }
 }
 
+// O canal guardado, se ainda esta na lista e pode aparecer; -1 = nao.
+static int guardadoIdx(const char *id, const char *chave) {
+  for (int j = 0; j < nCanais; j++) {
+    if (strcmp(canais[j].id, id)) continue;
+    if (chave[0] && strcmp(chaveDo(&canais[j]), chave)) continue;
+    int r = varianteRaiz(j);
+    if (!fonteAtiva(canais[r].fonte) || categoriaOculta(canais[r].cat) || !gLiberado(&canais[r])) continue;
+    return r;
+  }
+  return -1;
+}
+
 int guia_canais_recentes(int *indices, int max) {
   if (!indices || max < 1) return 0;
   histLer();
   int out = 0;
   for (int i = 0; i < nHist && out < max; i++) {
-    for (int j = 0; j < nCanais; j++) {
-      if (strcmp(canais[j].id, gHist[i].id)) continue;
-      if (gHist[i].chave[0] && strcmp(chaveDo(&canais[j]), gHist[i].chave)) continue;
-      int r = varianteRaiz(j);
-      if (!fonteAtiva(canais[r].fonte) || categoriaOculta(canais[r].cat) || !gLiberado(&canais[r])) continue;
-      int dup = 0;
-      for (int k = 0; k < out; k++) if (indices[k] == r) { dup = 1; break; }
-      if (!dup) indices[out++] = r;
-      break;
-    }
+    int r = guardadoIdx(gHist[i].id, gHist[i].chave), dup = r < 0;
+    for (int k = 0; k < out && !dup; k++) dup = indices[k] == r;
+    if (!dup) indices[out++] = r;
   }
   return out;
+}
+
+int guia_canal_anterior(const char *atual, CatItem *it) {
+  int rec[VISTO_N + 4], n = 0;
+  const char *grupo = guia_canal_grupo_id(atual ? atual : "");
+  vistoLer();
+  for (int i = 0; i < VISTO_N; i++) {
+    int r = gVisto[i].id[0] ? guardadoIdx(gVisto[i].id, gVisto[i].chave) : -1;
+    if (r >= 0) rec[n++] = r;
+  }
+  n += guia_canais_recentes(rec + n, 4);   // sem registro (versao anterior): o historico
+  for (int i = 0; i < n; i++) {
+    GCanal *c = &canais[rec[i]];
+    if (!strcmp(guia_canal_grupo_id(c->id), grupo)) continue;
+    return guia_item_do_canal(c->id, c->nome, c->base, it);
+  }
+  return 0;
 }
 
 int guia_fixar_id(const char *id, int fixar) {

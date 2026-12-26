@@ -227,6 +227,7 @@ extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #include "pausao.h"
 #include "relogiofim.h"
 #include "aovivo.h"
+#include "avgesto.h"
 #include "ltv.h"
 #include "botoes.h"
 #include "velocidade.h"
@@ -1227,6 +1228,7 @@ static int pedGuia, pedZap, pedGuiaCheio;   // pedidos de canal: overlay do guia
 // troca depois do debounce; `pedZap` passa a ser um DESLOCAMENTO (pode ser 3 ou
 // -2), 0 = nenhum. `pedRecarregar` refaz a busca de fonte do mesmo canal.
 static AoVivoZap zapEst;
+static AoVivoGesto avGesto;    // tocar ou segurar; atravessa a troca de canal
 static float bannerAV;         // 0..1, a entrada do banner do zapping
 static int botaoAV, infoAV, pedRecarregar, pedUltimo;
 static LtvDigitos digitosCanal;   // numero digitado na Live TV (M7)
@@ -1488,7 +1490,11 @@ int  player_pediu_guia(void) { int v = pedGuia; pedGuia = 0; return v; }
 int  player_pediu_guia_cheio(void) { int v = pedGuiaCheio; pedGuiaCheio = 0; return v; }
 static int pedMarcarCena;
 int  player_pediu_marcar_cena(void) { int v = pedMarcarCena; pedMarcarCena = 0; return v; }
-int  player_pediu_zap(void)  { int v = pedZap;  pedZap  = 0; return v; }
+// Total a andar: o que o app ainda nao leu mais a sequencia no debounce.
+static int avZapSalto(void) { return pedZap + zapEst.pend; }
+// Com a sequencia ainda aberta o pedido espera por ela: abrir o canal agora
+// zeraria os toques que o banner ja somou.
+int  player_pediu_zap(void)  { int v = pedZap; if (aberto && zapEst.pend) return 0; pedZap = 0; return v; }
 int  player_pediu_recarregar(void) { int v = pedRecarregar; pedRecarregar = 0; return v; }
 int  player_pediu_ultimo(void) { int v = pedUltimo; pedUltimo = 0; return v; }
 int  player_pediu_numero(void) { int v = pedNumero; pedNumero = 0; return v; }
@@ -3662,7 +3668,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   cine.calado = 1;
   erroTitulo[0] = erroDica[0] = 0; erroDicaGeral = 0;
   pedGuia = pedZap = pedGuiaCheio = 0;
-  memset(&zapEst, 0, sizeof zapEst); bannerAV = 0.0f; botaoAV = 0; infoAV = 0; pedRecarregar = 0; pedUltimo = 0; pedNumero = 0; ltv_dig_limpar(&digitosCanal);
+  zapEst.pend = 0; bannerAV = 0.0f; botaoAV = 0; infoAV = 0; pedRecarregar = 0; pedUltimo = 0; pedNumero = 0; ltv_dig_limpar(&digitosCanal);
   avLat0 = -1.0; avAtraso = 0.0; avPausaDesde = 0;
   retomadaAplicada=0; semRetomada=0; retomarFonteSeg = -1.0; baseT = baseE = -1;
   // O ponto antigo do Start over so vale para a sessao que o armou (a troca de
@@ -6807,6 +6813,9 @@ static int avTsAbrir(int atrasS) {
 // Segundos atras do ao vivo agora (0 no ao vivo ou sem janela).
 static int avAtrasoS(Uint32 agora) {
   double t = avAtraso;
+#ifdef NV_TESTE_ATRASO
+  if (NV_TESTE_ATRASO) return NV_TESTE_ATRASO;
+#endif
   if (!avPodePausar()) return 0;
   if (!tocando && avPausaDesde) t += (double)(agora - avPausaDesde) / 1000.0;
   { double jan = avTsLocal() ? (double)proxyts_timeshift_janela_s() : video_duracao();
@@ -6864,6 +6873,8 @@ static void avVoltarAoVivo(void) {
 // Mostrar "Voltar ao vivo" a partir de 10 s atras: abaixo disso o atraso e
 // ruido de rede, e o botao piscaria.
 #define AV_ATRASO_BOTAO_S 10
+#define AV_VOLTOU_MS 4000u
+static Uint32 avVoltouEm;   // quando o Voltar pediu o ao vivo
 static int avBotoes(int *ids) {
   int n = 0;
   int atraso = avAtrasoS(SDL_GetTicks());
@@ -6891,9 +6902,25 @@ static int avBotoes(int *ids) {
   return n;
 }
 
-// CH+/CH-, PgUp/PgDn e os botoes "Canal -/+": nenhum troca na hora, todos
-// somam ao debounce (aovivo.h).
-static void avZap(int dir) { aovivo_zap_apertar(&zapEst, dir, SDL_GetTicks()); }
+// CONTA DE UMA CONEXAO (issue 205): abrir o canal seguinte na hora e o escolhido
+// logo depois pede duas conexoes, e o provedor recusa a que ficaria. Vale o canal
+// no ar OU o alvo, cada um pela conta dele: a ordem do guia mistura contas Xtream
+// e as outras fontes.
+static int avZapUmaConexao(void) {
+  CatItem alvo;
+  return xtream_canal_limitado(player_id_canal()) ||
+         (guia_zap_ver(player_id_canal(), avZapSalto(), &alvo) && xtream_canal_limitado(alvo.imdb));
+}
+// CH+/CH-, PgUp/PgDn e os botoes "Canal -/+": o toque sozinho troca na hora, os
+// seguidos somam ao debounce (aovivo.h). Com uma conexao so, todos esperam.
+static void avZap(int dir) {
+  pedUltimo = 0;   // o ultimo pedido vence, como em avPedirUltimo
+  aovivo_zap_apertar(&zapEst, dir, SDL_GetTicks());
+  if (zapEst.sozinho && avZapUmaConexao()) zapEst.sozinho = 0;
+}
+
+// O ultimo pedido vence: um zap ainda na fila levaria para outro canal.
+static void avPedirUltimo(void) { pedUltimo = 1; pedZap = 0; zapEst.pend = 0; }
 
 static void avAtivar(int b) {
   switch (b) {
@@ -6918,7 +6945,7 @@ static void avAtivar(int b) {
     case AV_B_LEGENDA: pedFaixas = 2; break;
     case AV_B_INFO: infoAV = !infoAV; break;
     case AV_B_RECARREGAR: pedRecarregar = 1; break;
-    case AV_B_ULTIMO: pedUltimo = 1; break;
+    case AV_B_ULTIMO: avPedirUltimo(); break;
     case AV_B_FONTE: pedFontes = 1; break;
   }
 }
@@ -7027,6 +7054,40 @@ static void avMontarOsd(AoVivoOsd *o) {
   }
 }
 
+// OK, CIMA e BAIXO com o video limpo (aovivo.h): a acao do toque e a de segurar.
+static int avGestoTecla(SDL_Keycode k) {
+  return k == SDLK_RETURN || k == SDLK_KP_ENTER ? AV_T_OK
+       : k == SDLK_UP ? AV_T_CIMA : k == SDLK_DOWN ? AV_T_BAIXO : AV_T_NADA;
+}
+static int avVideoLimpo(void) {
+  return aberto && !saindo && !mini && ehCanal() && !visivel && !erroFonte &&
+         !faixas_aberta() && !episodios_aberto() && !stream_folha_aberta();
+}
+static void avGestoAgir(int tecla, int gesto) {
+  if (gesto == AV_G_NADA || !avVideoLimpo()) return;
+  if (gesto == AV_G_SEGURO) {
+    printf("[livetv] segurou %s\n", tecla == AV_T_OK ? "OK: ultimo canal"
+           : tecla == AV_T_CIMA ? "CIMA: canal anterior" : "BAIXO: proximo canal");
+    fflush(stdout);
+    if (tecla == AV_T_OK) avPedirUltimo();
+    else { pedUltimo = 0; pedZap += tecla == AV_T_CIMA ? -1 : 1; }
+    return;
+  }
+  if (tecla == AV_T_BAIXO) { pedGuia = 1; return; }
+  // Os controles sobem sempre com o foco no Pausar, e nao onde ficou.
+  if (tecla == AV_T_OK) { botaoAV = avFocoPosAnt = 0; avFocoId = AV_B_PAUSA; }
+  soBarra = 0;
+  acordar();
+}
+// `agora` vem do laco logo depois da leitura das teclas (segurar.h): um quadro
+// lento nao transforma um toque em segurar.
+static void avGestoPasso(Uint32 agora) {
+  int t = avGesto.tecla;
+  if (!t || avGesto.feito) return;
+  if (!avVideoLimpo()) { memset(&avGesto, 0, sizeof avGesto); return; }
+  avGestoAgir(t, aovivo_gesto_passo(&avGesto, agora));
+}
+
 // Teclas do OSD do canal (CH+/-, azul e BAIXO ja foram tratados antes).
 static void avTecla(SDL_Keycode k) {
   int ids[AV_B_N], n = avBotoes(ids);
@@ -7042,7 +7103,6 @@ static void avTecla(SDL_Keycode k) {
   avResolverFoco(ids, n);
   if (!visivel) {
     soBarra = 0;
-    // E-08: com OSD oculto, OK apenas revela os controles sem pausar direto.
     acordar();
     return;
   }
@@ -7052,6 +7112,13 @@ static void avTecla(SDL_Keycode k) {
     n = avBotoes(ids);
     avResolverFoco(ids, n);
     acordar();
+    return;
+  }
+  if (k == SDLK_UP) {
+    // As repeticoes deste aperto caem no video ja limpo: sem isto, segurar
+    // reabriria os controles ou trocaria de canal.
+    aovivo_gesto_gastar(&avGesto, AV_T_CIMA, SDL_GetTicks());
+    esconderControles();
     return;
   }
   if (k == SDLK_LEFT && botaoAV > 0) {
@@ -7817,6 +7884,11 @@ void player_evento(const SDL_Event *e) {
     }
   }
   if (aberto && !saindo && opcoesEvento(e)) return;
+  // Soltar decide o toque; vale mesmo com a sessao trocando, para desarmar.
+  if (e->type == SDL_KEYUP && avGestoTecla(e->key.keysym.sym)) {
+    int t = avGestoTecla(e->key.keysym.sym);
+    avGestoAgir(t, aovivo_gesto_soltar(&avGesto, t));
+  }
   if (!aberto || saindo || e->type != SDL_KEYDOWN) return;
   SDL_Keycode k = e->key.keysym.sym;
   // LEFT/RIGHT PRESSED WHILE THE APP WAS FROZEN, on the button row (owner
@@ -7950,6 +8022,14 @@ void player_evento(const SDL_Event *e) {
       if (visivel || anim > 0.004f) {
         esconderControles();
         intro_botao_esconder(monoSeg());
+        return;
+      }
+      // CANAL ATRASADO: Voltar leva ao vivo e o seguinte sai. O prazo garante a
+      // saida mesmo que a TV recuse o salto e o atraso continue la.
+      if (ehCanal() && avAtrasoS(SDL_GetTicks()) >= AV_ATRASO_BOTAO_S &&
+          (!avVoltouEm || (Sint32)(SDL_GetTicks() - avVoltouEm) > (Sint32)AV_VOLTOU_MS)) {
+        avVoltouEm = SDL_GetTicks() | 1u;
+        avVoltarAoVivo();
         return;
       }
       if (trechoPulavel(NULL)) { intro_botao_esconder(monoSeg()); return; }
@@ -8103,7 +8183,7 @@ void player_evento(const SDL_Event *e) {
   // NA LIVE TV o "0" e o ULTIMO CANAL (decisao 5 do dono, plano do guia M7): e
   // o atalho mais usado de TV paga. A proporcao do canal fica no botao do OSD.
   // No filme continua a proporcao.
-  if ((k == SDLK_0 || k == SDLK_KP_0) && ehCanal()) { pedUltimo = 1; return; }
+  if ((k == SDLK_0 || k == SDLK_KP_0) && ehCanal()) { avPedirUltimo(); return; }
   if (k == SDLK_0 || k == SDLK_KP_0) { player_aspecto_ciclar(); return; }
   // MARCAR CENA (cenas.h): amarela no controle (F5 no Android e na Samsung), M no teclado. So em filme/episodio.
   if (!ehCanal() && (k == SDLK_m || k == SDLK_F5 || e->key.keysym.scancode == NV_SCANCODE_YELLOW) &&
@@ -8115,23 +8195,26 @@ void player_evento(const SDL_Event *e) {
   // CANAL AO VIVO: OSD proprio (aovivo.h) e teclas proprias. BAIXO e o botao
   // AZUL abrem o overlay do guia em qualquer estado — e la que mora "o que esta
   // passando / trocar de canal". CH+/- (scancodes 480/481 do SDL_webOS.h da LG)
-  // e PgUp/PgDn zapeiam na ordem do guia: cada toque soma ao debounce e o canal
-  // so troca 600 ms depois do ultimo, com um banner dizendo quem vai tocar. No
-  // Tizen o CH+ ja chega aqui como "s" pela casca (tizen-shell.html).
-  // CIMA/BAIXO NAO zapeiam: BAIXO ja era o guia (decisao do dono) e CIMA acorda
-  // o OSD; trocar isso quebraria o gesto que a mao ja sabe.
+  // e PgUp/PgDn zapeiam na ordem do guia: o toque sozinho troca na hora; em
+  // sequencia, cada um soma ao debounce e o canal so troca 600 ms depois do
+  // ultimo, com um banner dizendo quem vai tocar. No Tizen o CH+ ja chega aqui
+  // como "s" pela casca (tizen-shell.html).
+  // Com o video limpo (dono, 28/12): OK mostra os controles e, segurado, volta
+  // ao ultimo canal; CIMA mostra os controles e BAIXO o guia, e segurados trocam
+  // de canal. Com os controles em pe, CIMA os fecha.
   if (ehCanal()) {
-    int sc = e->key.keysym.scancode;
+    int sc = e->key.keysym.scancode, gesto = avGestoTecla(k);
+    if (gesto && aovivo_gesto_morta(&avGesto, gesto, SDL_GetTicks())) return;
+    if (gesto && avVideoLimpo()) {
+      // Repeticao de uma tecla apertada em outra tela nao comeca gesto aqui.
+      if (!e->key.repeat || (avGesto.tecla == gesto && !avGesto.feito)) aovivo_gesto_baixar(&avGesto, gesto, SDL_GetTicks());
+      return;
+    }
     if (sc == NV_SCANCODE_CH_UP   || k == SDLK_PAGEUP)   { avZap(1);  return; }
     if (sc == NV_SCANCODE_CH_DOWN || k == SDLK_PAGEDOWN) { avZap(-1); return; }
     if (k == SDLK_F10 || k == SDLK_MENU) { pedGuiaCheio = 1; return; }
     if (k == SDLK_DOWN || k == SDLK_s || sc == NV_SCANCODE_BLUE) {
       pedGuia = 1; return;
-    }
-    // Remotes without colour keys open the band with OK; visible panels keep OK.
-    if (!visivel && !erroFonte && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) {
-      if (!e->key.repeat) pedGuia = 1;
-      return;
     }
     avTecla(k);
     return;
@@ -8629,8 +8712,9 @@ void player_atualizar(float dt, Uint32 agora) {
   // ha troca pendente; o deslocamento vira o pedido que o app executa.
   if (ehCanal()) {
     int off = 0;
-    bannerAV = anim_mola(bannerAV, zapEst.pend ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
-    if (aovivo_zap_pronto(&zapEst, agora, &off)) pedZap = off;
+    bannerAV = anim_mola(bannerAV, avZapSalto() ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
+    if (aovivo_zap_pronto(&zapEst, agora, &off)) pedZap += off;   // app.c pode ainda nao ter lido o anterior
+    avGestoPasso(agora);
     { int n; if (ltv_dig_pronto(&digitosCanal, agora, &n)) pedNumero = n; }
     avRelogioAoVivo(agora);
   } else {
@@ -10886,7 +10970,7 @@ static float erroLargura(void) {
 static int avToquePode(int erro) {
   return telefoneui_ativo() && aberto && !mini && !saindo && ehCanal() &&
          erroFonte == erro && modalToquePode() && !stream_folha_aberta() &&
-         !faixas_aberta() && !episodios_aberto() && !zapEst.pend &&
+         !faixas_aberta() && !episodios_aberto() && !avZapSalto() &&
          (erro || anim * entrada > .99f);
 }
 static void avToqueAcao(int acao, int erro, int quadro) {
@@ -12254,18 +12338,18 @@ void player_desenhar(Uint32 agora) {
                              1.0f - (float)(Sint32)(agora - digitosCanal.desde) / (float)LTV_DIG_MS);
       aovivo_numero_desenhar(sp, achou ? alvo.titulo : NULL, achou ? fonte : "", entrada);
     }
-    if (zapEst.pend && bannerAV > 0.004f) {
+    if (avZapSalto() && bannerAV > 0.004f) {
       CatItem alvo;
       AoVivoBanner bn;
       EpgProg ep;
       char ag[160] = "";
       int num = 0;
-      if (guia_zap_ver(player_id_canal(), zapEst.pend, &alvo)) {
+      if (guia_zap_ver(player_id_canal(), avZapSalto(), &alvo)) {
         if (guia_programa_agora(alvo.imdb, time(NULL), &ep) && ep.titulo)
           snprintf(ag, sizeof ag, "%s", ep.titulo);
         guia_info_canal(alvo.imdb, &num, NULL, NULL, 0);
         bn.nome = alvo.titulo; bn.logo = alvo.poster; bn.agoraTit = ag;
-        bn.numero = num; bn.salto = zapEst.pend;
+        bn.numero = num; bn.salto = avZapSalto();
         aovivo_banner_desenhar(&bn, entrada);
       }
     }
@@ -12275,7 +12359,7 @@ void player_desenhar(Uint32 agora) {
       // depois desta funcao, e enquanto encolhe (aovivo.h).
       static AoVivoOsd o;
       desenharLegendaExterna();
-      if (!zapEst.pend) {
+      if (!avZapSalto()) {
         avMontarOsd(&o);
 #ifdef NV_TOUCH_UI
         avToquePreparar(0);

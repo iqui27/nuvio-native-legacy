@@ -234,6 +234,11 @@ int  guia_canal_reproducoes(const char *id);
 int  guia_sugerir_fixar(const char *id);
 void guia_sugestao_fixar_dispensar(const char *id);
 int  guia_canais_recentes(int *indices, int max);
+// O canal que esta em tela cheia com imagem, venha de onde vier (guia, CH+/-,
+// numero). Pode ser chamada por quadro: so grava na troca.
+void guia_notar_no_ar(const char *id);
+// O canal visto antes de `atual`, pelo que o perfil guardou. 0 = nenhum.
+int  guia_canal_anterior(const char *atual, CatItem *it);
 int  guia_fixar_id(const char *id, int fixar);
 int  guia_canal_epg_estado(const char *id);
 int  guia_epg_carregando(void);

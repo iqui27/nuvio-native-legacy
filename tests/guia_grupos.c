@@ -52,6 +52,9 @@ static void semear(void) {
   adotarStaging();
 }
 static void rotulo(int i,const char *s){assert(!strcmp(linhaNome(i),s));}
+#ifndef CHANNEL_VARIANTS_TEST
+int g5ui_channel_allowed(const char *id,const char *name,const char *group,const char *source){return 1;}
+#endif
 int main(int argc,char **argv) {
   assert(argc==2);pasta=argv[1];semear();
   assert(nCanais==4 && nCats==4 && nLinhas()==4);
@@ -77,6 +80,40 @@ int main(int argc,char **argv) {
   assert(guia_categorias_definir(cs,4));assert(nLinhas()==0 && nCanais==4);
   for(int i=0;i<4;i++)cs[i].oculta=0;assert(guia_categorias_definir(cs,4));assert(nLinhas()==4);
   fonteEscolhida=2;vistaMontar();assert(nLinhas()==0);fonteEscolhida=1;vistaMontar();assert(nLinhas()==4);fonteEscolhida=0;
+  // The last channel comes from the history and never is the one on air.
+  { char a0[80],a1[80];CatItem it;snprintf(a0,sizeof a0,"%s",canais[0].id);snprintf(a1,sizeof a1,"%s",canais[1].id);
+    assert(!guia_canal_anterior(a0,&it));
+    guia_registrar_reproducao(a0);assert(!guia_canal_anterior(a0,&it));
+    guia_registrar_reproducao(a1);
+    assert(guia_canal_anterior(a1,&it)&&!strcmp(it.imdb,a0));
+    assert(guia_canal_anterior(a0,&it)&&!strcmp(it.imdb,a1));
+    // CH+ tunes without the guide: a1 picked, a2 zapped to, app restarted, a3 picked.
+    char a2[80],a3[80];snprintf(a2,sizeof a2,"%s",canais[2].id);snprintf(a3,sizeof a3,"%s",canais[3].id);
+    int hits=guia_canal_reproducoes(a2),rec[8],nrec=guia_canais_recentes(rec,8);
+    for(int i=0;i<3;i++)guia_notar_no_ar(a2);
+    assert(guia_canal_reproducoes(a2)==hits&&guia_canais_recentes(rec,8)==nrec);   // not a guide pick
+    guia_rec_sessao_zerar_interno_();
+    guia_registrar_reproducao(a3);assert(guia_canal_anterior(a3,&it)&&!strcmp(it.imdb,a2));
+    guia_notar_no_ar(a3);assert(guia_canal_anterior(a3,&it)&&!strcmp(it.imdb,a2));
+    // Playing before the list is loaded: only the raw id is known, here of a
+    // variant. Once the list is in, it is its group's channel, noted once.
+    int nc=nCanais,ic=canalIndiceCap,vg=canais[0].varianteGrupo;
+    canais[0].varianteGrupo=3+1;   // a0 as a variant of a3
+    guia_rec_sessao_zerar_interno_();nCanais=0;canalIndiceCap=0;
+    for(int i=0;i<3;i++)guia_notar_no_ar(a0);
+    nCanais=nc;canalIndiceCap=ic;
+    for(int i=0;i<3;i++)guia_notar_no_ar(a0);
+    assert(!strcmp(gVisto[0].id,a3)&&!strcmp(gVisto[1].id,a2));
+    guia_rec_sessao_zerar_interno_();vistoLer();assert(!strcmp(gVisto[0].id,a3)&&!strcmp(gVisto[1].id,a2));
+    // Closed before the list came: the raw id of the last session is the same channel.
+    guia_rec_sessao_zerar_interno_();nCanais=0;canalIndiceCap=0;guia_notar_no_ar(a0);
+    nCanais=nc;canalIndiceCap=ic;guia_rec_sessao_zerar_interno_();
+    guia_notar_no_ar(a0);assert(guia_canal_anterior(a3,&it)&&!strcmp(it.imdb,a2));
+    canais[0].varianteGrupo=vg;
+    // Another profile has its own; without the record, the history still answers.
+    perfilTeste=2;assert(!guia_canal_anterior(a3,&it));perfilTeste=1;
+    assert(dados_gravar("guia-visto-p1.txt",""));guia_rec_sessao_zerar_interno_();
+    assert(guia_canal_anterior(a3,&it)&&!strcmp(it.imdb,a1)); }
   contasTeste[0].ativa=0;empacotar();assert(nCanais==2 && nLinhas()==2);contasTeste[0].ativa=1;
   // Old per-profile favorites and guide presentation migrate without account leakage.
   assert(dados_gravar("guia-fav-p1.txt", "xtream:@0000000b:1\n"));
