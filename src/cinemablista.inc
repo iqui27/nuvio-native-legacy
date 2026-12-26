@@ -561,8 +561,7 @@ static void cbFoOk(int q, int acao) {
   if (q == CB_FO_EPI) {
     const CatEp *ep = cbEp(cbEpCol);
     if (!ep) return;
-    if (acao == 0) { detail_selecionar_episodio(ep->temporada, ep->episodio); pedReproduzir = 1; pedReproduzirExterno = 0; }
-    else if (acao == 1) episodios_marcar_episodio(idx, ep->temporada, ep->episodio, !cbEpVisto(ep));
+    if (acao == 1) episodios_marcar_episodio(idx, ep->temporada, ep->episodio, !cbEpVisto(ep));
     else episodios_menu_visto(idx, ep->temporada, ep->episodio, epOculto(ep) ? "" : ep->nome);
   } else if (q == CB_FO_RESEN) {
     if (acao == 1) cbRwCurtir(cbReFoco); else { cbFo = 0; cbRwAbrir(acao ? CB_RW_ESCREVER : CB_RW_LER); }
@@ -576,6 +575,10 @@ static int cbFoEvento(const SDL_Event *e) {
   int rep = e->key.repeat != 0, ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER) && !rep, v = k == SDLK_UP || k == SDLK_DOWN, h = k == SDLK_LEFT || k == SDLK_RIGHT, d = k == SDLK_DOWN || k == SDLK_RIGHT ? 1 : -1;
   int q = cbFo, n, cur, col = cbLiGeo(q).col;
   const CatItem *ci = cat_item(idx);
+  // O OK no episodio e o da pagina, como na fila de cartoes: tocar na soltura, segurar
+  // para revelar o escondido ou abrir o menu (detail_evento).
+  if (q == CB_FO_EPI && (k == SDLK_RETURN || k == SDLK_KP_ENTER) && cbFoN(q) > 0 &&
+      (cbFoZona == FO_LINHAS || (cbFoZona == FO_LADO && !cbFoAcao))) { cbEpSincronizar(); return 0; }
   if (e->type != SDL_KEYDOWN) return 1;
   if (cbVoltar(k, e)) { if (cbFoQr) cbFoQr = 0; else if (cbFoZona == FO_LADO) cbFoZona = FO_LINHAS; else cbFoFechar(); return 1; }
   if (q == CB_FO_MUSICA && cbFoQr) { if (ok) cbFoQr = 0; return 1; }
