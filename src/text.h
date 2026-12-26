@@ -643,6 +643,9 @@ float txt_glifos_largura(TxtEstilo estilo, const char *s);
 size_t txt_token_tam(const char *s);
 
 // Com alpha = 0, os blocos so medem: mesma quebra, sem rasterizacao nem GL.
+// Brilho do texto desta TV (calibra.h): multiplica a tinta CLARA; a escura, sobre placa,
+// nao muda. 1 = como o app sempre foi.
+void txt_brilho(float k);
 float txt_bloco(TxtEstilo estilo, const char *s, int r, int g, int b,
                 float x, float y, float larg, float leading, float alpha, int maxLinhas);
 // Wrap provider content without translating the text or individual lines.

@@ -3317,9 +3317,13 @@ static TxtLinha linhaTinta(TxtLinha l, int tinta, int r, int g, int b) {
   return l;
 }
 
+static float txtBrilho = 1.0f;
+void txt_brilho(float k) { txtBrilho = k; }
 static void corDaLinha(const TxtLinha *l, float *cr, float *cg, float *cb) {
-  if (!l->tinta) return;
-  *cr *= l->corR / 255.0f; *cg *= l->corG / 255.0f; *cb *= l->corB / 255.0f;
+  if (l->tinta) { *cr *= l->corR / 255.0f; *cg *= l->corG / 255.0f; *cb *= l->corB / 255.0f; }
+  if (txtBrilho != 1.0f && fmaxf(*cr, fmaxf(*cg, *cb)) > 0.45f) {
+    *cr = fminf(*cr * txtBrilho, 1.0f); *cg = fminf(*cg * txtBrilho, 1.0f); *cb = fminf(*cb * txtBrilho, 1.0f);
+  }
 }
 
 // A largura de txt_tracking sem montar a linha: a que ele devolve quando a linha fica
