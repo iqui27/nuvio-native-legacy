@@ -413,6 +413,7 @@ static const Item TELA[] = {
         OPCA(AJ_LIVETV_MODO),
         OPCA(AJ_LIVETV_PROXY),
         OPCA(AJ_TIMESHIFT_LOCAL),
+        OPCA(AJ_LIVETV_TURBO),
     MAIS(),
   SEC("Tela inicial", "O destaque, as fileiras e a barra lateral.", "aj_layout-dashboard"),
     SUB("Estilo", "O layout da Home e o destaque do topo.", "aj_layout-dashboard", ""),

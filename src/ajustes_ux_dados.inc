@@ -397,6 +397,8 @@ static const char *uxSinonimos(int op) {
       return "guia tv ordem canais categorias contas";
     case AJ_EPG_MEMORIA:
       return "guia tv epg programacao memoria ram automatica baixa";
+    case AJ_LIVETV_TURBO:
+      return "live tv turbo travando paralelo velocidade conexao hls buffer canal";
     case AJ_TIMESHIFT_LOCAL:
       return "live tv timeshift pausar voltar pendrive usb gravar proxy ao vivo";
     case AJ_MINIATURA_RES: case AJ_PREVIA_PROVEDOR: case AJ_OPENSEEK_SERVIDOR: case AJ_OPENSEEK_PAREAR: case AJ_OPENSEEK_ESTADO:

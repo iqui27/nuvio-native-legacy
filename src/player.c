@@ -939,7 +939,8 @@ static int ehCanal(void) { return canalSessao; }
 // Canal HLS passa pelo turbo (liveturbo.h) onde ele existe; o resto segue como veio.
 static const char *fonteDoCanal(const char *url) {
   static char local[96];
-  if (!ehCanal() || !liveturbo_disponivel()) { liveturbo_parar(); return url; }
+  // Conta de uma tela so: duas conexoes derrubam o canal.
+  if (!ehCanal() || !liveturbo_disponivel() || xtream_url_limitada(url)) { liveturbo_parar(); return url; }
   liveturbo_definir_cabecalhos(video_cabecalhos());
   return liveturbo_resolver(url, local, sizeof local);
 }

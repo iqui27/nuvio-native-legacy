@@ -17,7 +17,8 @@
 #define NV_LIVETURBO_H
 #include <stddef.h>
 
-// 1 quando a plataforma usa o turbo.
+// 1 quando a plataforma usa o turbo: sempre no PC; nas TVs, com "Baixar canais em
+// paralelo" ligado (Ajustes > TV ao vivo > Se o canal nao abre). Nunca no navegador.
 int  liveturbo_disponivel(void);
 // Cabecalhos ("Nome: valor" por linha) da proxima sessao. NULL ou "" = nenhum.
 void liveturbo_definir_cabecalhos(const char *cabs);

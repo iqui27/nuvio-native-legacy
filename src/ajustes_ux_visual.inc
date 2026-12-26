@@ -302,6 +302,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_LIVETV_FORMATO: return "aj_stethoscope";
     case AJ_LIVETV_MODO: return "aj_stethoscope";
     case AJ_LIVETV_PROXY: return "aj_stethoscope";
+    case AJ_LIVETV_TURBO: return "aj_wifi";
     case AJ_TIMESHIFT_LOCAL: case AJ_DVR_SMB_ATIVO: return "aj_layers";
     case AJ_DVR_SMB_HOST: case AJ_DVR_SMB_SHARE: case AJ_DVR_SMB_USER: case AJ_DVR_SMB_PASS: return "aj_hard-drive";
     case AJ_DVR_SMB_TESTAR: return "aj_stethoscope";

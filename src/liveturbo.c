@@ -16,7 +16,7 @@ int liveturbo_esconder_regra(int segmentos, int folga) {
   return sobra < folga ? sobra : folga;
 }
 
-#if !defined(NV_DESKTOP_MPV)
+#if defined(__EMSCRIPTEN__) || (defined(_WIN32) && !defined(NV_DESKTOP_MPV))
 int  liveturbo_disponivel(void) { return 0; }
 void liveturbo_definir_cabecalhos(const char *c) { (void)c; }
 const char *liveturbo_resolver(const char *f, char *b, size_t n) { (void)b; (void)n; return f; }
@@ -30,6 +30,7 @@ int  liveturbo_pausa_pedida(void) { return 0; }
 #include "nv_ticks.h"
 #include "livetv_regras.h"
 extern int ajustes_livetv_resolucao(void);
+extern int ajustes_livetv_turbo(void);
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
@@ -46,8 +47,15 @@ int liveturbo_pausa_pedida(void) { return atomic_load(&pausaPedida); }
 #include <time.h>
 #include <unistd.h>
 
+#ifdef NV_DESKTOP_MPV
 #define LT_PAR        5              // segmentos ao mesmo tempo, no maximo
 #define LT_PAR_INI    3              // e no comeco
+#define LT_ATRAS      6              // segmentos ja tocados que ficam na memoria
+#else                                // TV: pouca memoria e, em geral, conta com menos conexoes
+#define LT_PAR        3
+#define LT_PAR_INI    2
+#define LT_ATRAS      1
+#endif
 #define LT_FOLGA      2              // segmentos novos escondidos do player
 #define LT_SEGS       96
 #define LT_OCIOSO_MS  6000u          // sem leitor por isto: para de baixar
@@ -104,7 +112,11 @@ static void sessaoParar(LtSessao *s) {
 }
 static void esperar(LtSessao *s, unsigned ms) {   // com a trava
   struct timespec t;
+#ifdef _WIN32
   timespec_get(&t, TIME_UTC);
+#else
+  clock_gettime(CLOCK_REALTIME, &t);   // timespec_get falta no Android antigo e no webOS
+#endif
   t.tv_sec += ms / 1000; t.tv_nsec += (long)(ms % 1000) * 1000000L;
   if (t.tv_nsec >= 1000000000L) { t.tv_nsec -= 1000000000L; t.tv_sec++; }
   pthread_cond_timedwait(&s->sinal, &s->trava, &t);
@@ -215,8 +227,8 @@ static int midia(LtSessao *s, const char *x, const char *base, int *alvo) {
   if (strstr(x, "#EXT-X-ENDLIST") && junto.n) por(&t, junto.p, junto.n);
   free(junto.p);
   if (t.p) { free(s->txt); s->txt = t.p; s->txtN = t.n; }
-  // Memoria: fica o que a playlist ainda lista e mais 6 para tras.
-  while (s->nSegs > total + 6 && s->segs[0]->refs == 1 && (s->segs[0]->fim || s->segs[0]->pego < 0)) {
+  // Memoria: fica o que a playlist ainda lista e mais LT_ATRAS para tras.
+  while (s->nSegs > total + LT_ATRAS && s->segs[0]->refs == 1 && (s->segs[0]->fim || s->segs[0]->pego < 0)) {
     segSoltar(s->segs[0]); memmove(s->segs, s->segs + 1, sizeof *s->segs * (size_t)(s->nSegs - 1)); s->nSegs--;
   }
   return novos;
@@ -482,7 +494,11 @@ static int subir(void) {              // com a trava global
   return 1;
 }
 
+#ifdef NV_DESKTOP_MPV
 int liveturbo_disponivel(void) { static int v = -1; if (v < 0) v = !getenv("NUVIO_SEM_TURBO"); return v; }   // a variavel so serve para comparar
+#else
+int liveturbo_disponivel(void) { return ajustes_livetv_turbo(); }
+#endif
 void liveturbo_definir_cabecalhos(const char *c) {
   pthread_mutex_lock(&global); snprintf(cabsProx, sizeof cabsProx, "%s", c ? c : ""); pthread_mutex_unlock(&global);
 }

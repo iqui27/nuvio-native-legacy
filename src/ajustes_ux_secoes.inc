@@ -257,7 +257,7 @@ static int ajCenaSecao(int op) {
     case AJ_URL_LISTA: case AJ_URL_M3U_ADD: case AJ_URL_XMLTV_ADD: case AJ_URL_REM:
       return AJC_TV_PROVEDOR;
     case AJ_LIVETV_DIAG: case AJ_LIVETV_RES: case AJ_LIVETV_ESPERA: case AJ_LIVETV_FORMATO: case AJ_LIVETV_MODO:
-    case AJ_LIVETV_PROXY: case AJ_TIMESHIFT_LOCAL:
+    case AJ_LIVETV_PROXY: case AJ_TIMESHIFT_LOCAL: case AJ_LIVETV_TURBO:
     case AJ_DVR_SMB_ATIVO: case AJ_DVR_SMB_HOST: case AJ_DVR_SMB_SHARE:
     case AJ_DVR_SMB_USER: case AJ_DVR_SMB_PASS: case AJ_DVR_SMB_TESTAR:
       return AJC_TV_PROBLEMAS;

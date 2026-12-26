@@ -294,6 +294,7 @@ static const char *const R2_ICONES[AJ_N][2] = {
   [AJ_LIVETV_MODO] = { "aj_monitor-cog", NULL },
   [AJ_LIVETV_PROXY] = { "aj_waypoints", NULL },
   [AJ_TIMESHIFT_LOCAL] = { "aj_rotate-ccw", NULL },
+  [AJ_LIVETV_TURBO] = { "aj_wifi", NULL },
   [AJ_HOME_LAYOUT] = { "aj_layout-dashboard", NULL },
   [AJ_LANDSCAPE] = { "aj_rectangle-horizontal", "aj_rectangle-vertical" },
   [AJ_FUNDO_DIN] = { "aj_wallpaper", NULL },

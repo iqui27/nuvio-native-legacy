@@ -1379,6 +1379,8 @@ static void voltarAoPainel(void) {
 }
 #if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
 static int uiPreview;
+#else
+#define uiPreview 0
 #endif
 static int sair = 0;
 
@@ -12359,6 +12361,7 @@ void app_atualizar(float dt, Uint32 agora) {
       if (paradoMs > NV_LS_PARADO_MS) travaMs = paradoMs + 4000u;
     }
 #endif
+    if (!video_falhou() && !video_terminou()) liveturbo_vivo();
     // QUEDA DEPOIS DA IMAGEM (turbo): o erro do player no meio do canal vale como
     // fim de fluxo, e o vigia reabre a mesma fonte antes de trocar ou mostrar erro.
     // Conta recusada nao: insistir so piora.

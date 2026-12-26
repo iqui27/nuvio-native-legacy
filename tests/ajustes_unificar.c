@@ -75,6 +75,7 @@ static const struct { int op; const char *bloco; } AVANCADAS[] = {
   { AJ_LIVETV_MODO, "Se o canal não abre" },
   { AJ_LIVETV_PROXY, "Se o canal não abre" },
   { AJ_TIMESHIFT_LOCAL, "Se o canal não abre" },
+  { AJ_LIVETV_TURBO, "Se o canal não abre" },
   { AJ_HERO_TRANSICAO, "Estilo" },
   { AJ_HERO_LISTA, "Estilo" },
   { AJ_ROTULOS, "Fileiras" },
