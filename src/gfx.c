@@ -5823,6 +5823,51 @@ void gfx_sense_fio(const float *xy, int n, float w0, float w1, float ate, float 
   glDisableVertexAttribArray(1); glBindBuffer(GL_ARRAY_BUFFER, quadVbo); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
   ambIntacta = 0;
 }
+static const char *CENA_FS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\nprecision highp float;\n#endif\n"
+  "varying vec2 vUv;\nuniform float uAlfa;\nuniform vec4 A;\nuniform vec4 B;\nuniform sampler2D uTex;\n"   // A = centro, raio, brilho; B = escala da arte, canto do texto
+  "void main(){\n"
+  " vec2 p=vUv*vec2(1920.,1080.);float d=distance(p,A.xy);\n"
+  " vec3 c=texture2D(uTex,(vUv-.5)*B.xy+.5).rgb;\n"
+  " float v=length((vUv-B.zw)/vec2(1.1,1.2));v=v<.34?mix(.96,.76,v/.34):.76*(1.-smoothstep(.34,.74,v));\n"
+  " c=c*(1.-v)*(1.-smoothstep(A.z*.72,A.z,d));\n"
+  " float x=d/(A.z*1.02);c+=vec3(.725,.776,1.)*.22*A.w*max(0.,1.-abs(x-.865)/.135);\n"
+  " c+=(fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5)/255.;\n"
+  " gl_FragColor=vec4(max(c,0.),uAlfa);\n"
+  "}\n";
+void gfx_sense_cena(GLuint t, float asp, float cx, float cy, float r, int canto, float brilho, float a) {
+  static GLuint prog; static int falhou; static GLint u[5]; float x0, y0, x1, y1; const float e = escAtiva, R = r * 1.02f + 2.0f;
+  a *= gfx_opacidade_grupo;
+  if (!t || asp <= 0.0f || a <= 0.004f || r < 2.0f || falhou) return;
+  if (!prog) {
+    static const char *const N[5] = { "uTela", "uAlfa", "A", "B", "uTex" }; GLint ok = 0;
+    GLuint vs = compila(GL_VERTEX_SHADER, FLUXO_VS), fs = compila(GL_FRAGMENT_SHADER, CENA_FS), p = glCreateProgram();
+    glAttachShader(p, vs); glAttachShader(p, fs); glBindAttribLocation(p, 0, "aPos"); glBindAttribLocation(p, 1, "aUv"); linkOcorreu = 1;
+    glLinkProgram(p); glGetProgramiv(p, GL_LINK_STATUS, &ok); glDeleteShader(vs); glDeleteShader(fs);
+    if (!ok) { char log[700]; glGetProgramInfoLog(p, 700, NULL, log); printf("gfx link cena do descanso: %s\n", log); glDeleteProgram(p); falhou = 1; return; }
+    prog = p; for (int i = 0; i < 5; i++) u[i] = glGetUniformLocation(p, N[i]);
+    progAtual = -1; if (!fluxoVbo) glGenBuffers(1, &fluxoVbo);
+  }
+  x0 = fmaxf(cx - R, 0); y0 = fmaxf(cy - R, 0); x1 = fminf(cx + R, 1920); y1 = fminf(cy + R, 1080);
+  if (x1 <= x0 || y1 <= y0) return;
+  { const float tela = 1920.0f / 1080.0f, sx = asp > tela ? tela / asp : 1.0f, sy = asp > tela ? 1.0f : asp / tela;
+    const float u0 = x0 / 1920, v0 = y0 / 1080, u1 = x1 / 1920, v1 = y1 / 1080;
+    const GLfloat q[24] = { x0*e, y0*e, u0, v0,  x1*e, y0*e, u1, v0,  x0*e, y1*e, u0, v1,  x1*e, y0*e, u1, v0,  x1*e, y1*e, u1, v1,  x0*e, y1*e, u0, v1 };
+    if (dinPendente) dinDescarregar();
+    if (ambPendente) gfx_ambiente_descarregar();
+    gfx_n_rect++; glUseProgram(prog); progAtual = -1; gfx_n_prog++;
+    glUniform2f(u[0], uTelaW, uTelaH); glUniform1f(u[1], a); glUniform4f(u[2], cx, cy, r, brilho); glUniform4f(u[3], sx, sy, canto == 1 ? 1.0f : 0.0f, canto == 2 ? 0.0f : 1.0f);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, t); glUniform1i(u[4], 0); gfx_tex_esquecer(0);
+    if (a >= 0.999f) glDisable(GL_BLEND);
+    glBindBuffer(GL_ARRAY_BUFFER, fluxoVbo); glEnableVertexAttribArray(1);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)(2 * sizeof(GLfloat)));
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof q, q, GL_STREAM_DRAW); glDrawArrays(GL_TRIANGLES, 0, 6);
+    glDisableVertexAttribArray(1); glBindBuffer(GL_ARRAY_BUFFER, quadVbo); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
+    if (a >= 0.999f) glEnable(GL_BLEND); }
+  ambIntacta = 0;
+}
 static const char *COST_FS =
   NV_GLSL_PREFIXO
   "#ifdef GL_ES\nprecision highp float;\n#endif\n"
