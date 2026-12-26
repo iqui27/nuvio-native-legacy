@@ -2267,6 +2267,16 @@ static const char *urlCanalRota(const Stream *s, char *buf, size_t n) {
   return s->url;
 }
 
+// O que Ajustes diz da rota dos canais. Quando muda, o que se lembrava de cada
+// host foi aprendido com outra rota. No Android o proxy so existe para a pausa.
+static int ajusteRotaCanal(void) {
+#ifdef NV_ANDROID
+  return ajustes_livetv_proxy() && ajustes_timeshift_local();
+#else
+  return ajustes_livetv_proxy();
+#endif
+}
+
 static const char *urlCanal(const Stream *s, char *buf, size_t n) {
   const char *url = urlCanalRota(s, buf, n);
   const char *id = player_id_canal();
@@ -11208,7 +11218,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // DIAGNOSTICO DA LIVE TV: de Ajustes (Conteudo > Live TV) ou do VERDE no
   // guia. O Voltar devolve a quem abriu.
   { static int ultProxyAjuste = -1, ultResAjuste = -1;
-    int px = ajustes_livetv_proxy(), rs = ajustes_livetv_resolucao();
+    int px = ajusteRotaCanal(), rs = ajustes_livetv_resolucao();
     if (ultProxyAjuste >= 0 && px != ultProxyAjuste) rotahost_limpar();
     ultProxyAjuste = px;
     if (rs != ultResAjuste) { ultResAjuste = rs; guia_definir_res_preferida(rs); }
@@ -12170,6 +12180,11 @@ void app_atualizar(float dt, Uint32 agora) {
       if (!video_pronto()) tocouUrl[0] = 0; }
     if (video_pronto() && !canalMemorizado) {
       const Stream *atual = stream_item(canalFonteIdx);
+#ifdef NV_ANDROID
+      // Sem o proxy para comparar (pausa desligada ou sem pendrive), "direto" nao
+      // e escolha: lembrado, tiraria a pausa deste host quando o pendrive chegasse.
+      if (!proxyts_disponivel()) atual = NULL;
+#endif
       if (atual) rotahost_funcionou(atual->url, canalViaProxy, player_modo_canal_usado());
       canalMemorizado = 1;
     }

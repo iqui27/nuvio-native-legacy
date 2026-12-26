@@ -23,7 +23,8 @@
 #include <stdio.h>
 #include <string.h>
 
-// 1 nesta plataforma (webOS, .tpk e Mac; nao no navegador nem no Android).
+// 1 nesta plataforma (webOS, .tpk e Mac; nao no navegador). No Android, so com
+// a pausa da TV ao vivo ligada e um pendrive na TV.
 int  proxyts_disponivel(void);
 // Abre uma sessao para `fonte` e escreve em `saida` a URL local que o player
 // deve tocar. 0 = o proxy nao subiu (use a fonte direto).

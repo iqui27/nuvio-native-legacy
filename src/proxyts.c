@@ -1795,10 +1795,15 @@ static int pxSubir(void) {
 }
 
 // Android: o player da TV ja toca HLS sozinho, e o proxy so entra para gravar a
-// pausa da TV ao vivo. Desligada a pausa, a rota dos canais e a de sempre.
+// pausa da TV ao vivo. Desligada a pausa, ou sem pendrive onde gravar, a rota
+// dos canais e a de sempre.
 #ifdef NV_ANDROID
 extern int ajustes_timeshift_local(void);
-int proxyts_disponivel(void) { return ajustes_timeshift_local(); }
+extern int p2pmotor_usb_volume(char *out, size_t n);
+int proxyts_disponivel(void) {
+  char vol[700];
+  return ajustes_timeshift_local() && p2pmotor_usb_volume(vol, sizeof vol);
+}
 #else
 int proxyts_disponivel(void) { return 1; }
 #endif

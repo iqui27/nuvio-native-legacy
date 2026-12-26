@@ -41,4 +41,32 @@ rodar(teste, "-DTEM=1")
 rodar(teste, "-DTEM=0", "-D__EMSCRIPTEN__")
 rodar(teste, "-DTEM=0", "-D_WIN32")
 
+# 2. No Android o proxy so entra com a pausa ligada E um pendrive: sem ele o
+# canal vai direto ao player. Nas outras plataformas ele nao depende de nada.
+proxyts = ler("proxyts.c")
+ini = proxyts.index("#ifdef NV_ANDROID\nextern int ajustes_timeshift_local")
+teste = ("#include <assert.h>\n#include <stddef.h>\nstatic int pausa, usb;\n"
+         "int ajustes_timeshift_local(void) { return pausa; }\n"
+         "int p2pmotor_usb_volume(char *o, size_t n) { (void)n; o[0] = 0; return usb; }\n"
+         + proxyts[ini:proxyts.index("#endif\n", ini) + 7] +
+         "int main(void) {\n  for (pausa = 0; pausa < 2; pausa++) for (usb = 0; usb < 2; usb++)\n"
+         "    assert(!!proxyts_disponivel() == (ANDROID ? pausa && usb : 1));\n  return 0;\n}\n")
+rodar(teste, "-DANDROID=1", "-DNV_ANDROID")
+rodar(teste, "-DANDROID=0")
+
+# 3. Ligar a pausa zera a rota lembrada dos hosts so no Android, e sem proxy
+# para comparar nenhum host e lembrado como "direto".
+app = ler("app.c")
+teste = ("#include <assert.h>\nstatic int pausa, proxy;\n"
+         "int ajustes_timeshift_local(void) { return pausa; }\nint ajustes_livetv_proxy(void) { return proxy; }\n"
+         + funcao(app, "static int ajusteRotaCanal(void) {") +
+         "int main(void) {\n  proxy = 1; int antes = ajusteRotaCanal(); pausa = 1;\n"
+         "  assert((ajusteRotaCanal() != antes) == ANDROID);\n"
+         "  antes = ajusteRotaCanal(); proxy = 0; assert(ajusteRotaCanal() != antes);\n  return 0;\n}\n")
+rodar(teste, "-DANDROID=1", "-DNV_ANDROID")
+rodar(teste, "-DANDROID=0")
+assert "int px = ajusteRotaCanal()" in app
+assert re.search(r"#ifdef NV_ANDROID\n(?: *//[^\n]*\n)* *if \(!proxyts_disponivel\(\)\) atual = NULL;\n#endif\n"
+                 r" *if \(atual\) rotahost_funcionou\(", app)
+
 print("pausa_ao_vivo_android: passed")
