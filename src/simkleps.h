@@ -79,7 +79,8 @@ int simkleps_casar(const SimklepsEp *eps, int n, SimklepsFonte fonte,
 // compared: every numbering says the same.
 int simkleps_diferem(const SimklepsEp *eps, int n);
 
-// The very same title, but for case and signs? "Episode 5" is nobody's: 0.
+// The very same title, part number included, but for case and signs? "Episode 5"
+// is nobody's: 0.
 int simkleps_titulo_igual(const char *a, const char *b);
 
 // Row that directly follows `atual`: the next number in the season, or the

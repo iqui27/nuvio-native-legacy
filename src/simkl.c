@@ -2451,9 +2451,18 @@ static int numRaiz(const char *p, const char *f, const char *chave) {
   return valorRaiz(p, f, chave, &v, &vf) ? atoi(v) : 0;
 }
 
-// Is the entry the show `titulo` ("tt1234567" or "tmdb:1234")? TMDB numbers
-// films and shows apart, so the same number can be both: an anime film never is
-// the show, and "tmdbtv" is there when "tmdb" is a film's.
+// The entry's TMDB id as a show, 0 = none. TMDB numbers films and shows apart, so
+// the same number can be both: an anime film never is the show, and "tmdbtv" is
+// there when "tmdb" is a film's.
+static long tmdbDaSerie(const char *p, const char *f, int anime, const char *ids, const char *idsF) {
+  char v[24] = "";
+  js_texto_raiz_em(p, f, "anime_type", v, sizeof v);
+  if (anime && !strcmp(v, "movie")) return 0;
+  long id = (long)js_num(ids, idsF, "tmdbtv", 0);
+  return id > 0 ? id : (long)js_num(ids, idsF, "tmdb", 0);
+}
+
+// Is the entry the show `titulo` ("tt1234567" or "tmdb:1234")?
 static int entradaE(const char *p, const char *f, int anime, const char *ids,
                     const char *idsF, const char *titulo) {
   char v[24] = "";
@@ -2461,11 +2470,8 @@ static int entradaE(const char *p, const char *f, int anime, const char *ids,
     js_texto(ids, idsF, "imdb", v, sizeof v);
     return v[0] && !strcmp(v, titulo);
   }
-  long tmdb = strtol(titulo + 5, NULL, 10), id = (long)js_num(ids, idsF, "tmdbtv", 0);
-  if (tmdb <= 0) return 0;
-  js_texto_raiz_em(p, f, "anime_type", v, sizeof v);
-  if (anime && !strcmp(v, "movie")) return 0;
-  return tmdb == (id > 0 ? id : (long)js_num(ids, idsF, "tmdb", 0));
+  long tmdb = strtol(titulo + 5, NULL, 10);
+  return tmdb > 0 && tmdb == tmdbDaSerie(p, f, anime, ids, idsF);
 }
 
 // The watched episodes of the show `titulo` in a library body, all its entries.
@@ -3077,19 +3083,24 @@ static Pausas *lerPausas(const char *play, const char *lib, int *n) {
 // The last time any season of this show was watched, or 0. When a season ends
 // Simkl moves the next one to watching: nothing watched in it, so no date, and
 // its card would sort last and be the first cut from a full row.
-static long long animeVistoNaSerie(const char *lib, const CatItem *card) {
-  char base[24], tmdb[24];
+// `lista`: the one the card came from, for the ids the card does not keep.
+static long long animeVistoNaSerie(const char *lib, const char *lista, const CatItem *card) {
+  char base[24], tmdb[24] = "", id[24];
+  const char *oi, *of, *ii, *ifim;
   long long maior = 0;
   snprintf(base, sizeof base, "%.*s", (int)idbase_len(card->imdb), card->imdb);
-  snprintf(tmdb, sizeof tmdb, "tmdb:%ld", (long)card->tmdb);
-  if (!strncmp(base, "simkl:", 6)) base[0] = 0;   // one season's id, not the show's
+  for (const char *p = js_array(lista, NULL, "anime"); p && *p == '{' && !tmdb[0]; p = js_prox(js_fim(p))) {
+    const char *f = js_fim(p);
+    if (!obraDeAssistindo(p, f, 1, "anime", &oi, &of) || !lerIdsSimkl(oi, of, id, sizeof id, NULL) || strcmp(id, base)) continue;
+    if (objetoRaiz(oi, of, "ids", &ii, &ifim)) snprintf(tmdb, sizeof tmdb, "tmdb:%ld", tmdbDaSerie(p, f, 1, ii, ifim));
+  }
   for (const char *p = js_array(lib, NULL, "anime"); p && *p == '{'; p = js_prox(js_fim(p))) {
-    const char *f = js_fim(p), *oi, *of, *ii, *ifim;
+    const char *f = js_fim(p);
     char quando[40] = "";
     long long ms;
     if (!js_texto_raiz_em(p, f, "last_watched_at", quando, sizeof quando) || (ms = js_ms_iso(quando)) <= maior) continue;
     if (!obraDeAssistindo(p, f, 1, "anime", &oi, &of) || !objetoRaiz(oi, of, "ids", &ii, &ifim)) continue;
-    if ((base[0] && entradaE(p, f, 1, ii, ifim, base)) || (card->tmdb > 0 && entradaE(p, f, 1, ii, ifim, tmdb))) maior = ms;
+    if ((!strncmp(base, "tt", 2) && entradaE(p, f, 1, ii, ifim, base)) || (tmdb[0] && entradaE(p, f, 1, ii, ifim, tmdb))) maior = ms;
   }
   return maior;
 }
@@ -3176,7 +3187,7 @@ int simkl_continuar(CatItem *saida, int max) {
       }
     }
     for (k = nP; k < nP + nA; k++)
-      if (prox[k].retomadoMs <= 0) prox[k].retomadoMs = animeVistoNaSerie(lib, &prox[k]);
+      if (prox[k].retomadoMs <= 0) prox[k].retomadoMs = animeVistoNaSerie(lib, cAnime, &prox[k]);
     nP += nA;
     // Plan to Watch semeado por historico: entra so com last_watched_at no
     // proprio titulo (retomadoMs > 0 — a prova de que a pessoa ja viu algo

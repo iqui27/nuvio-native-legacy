@@ -341,10 +341,16 @@ int main(void) {
       "{\"last_watched_at\":\"2026-11-19T21:02:49Z\",\"show\":{\"title\":\"T one\",\"ids\":{\"simkl\":71,\"tmdb\":900}}},"
       "{\"last_watched_at\":\"2026-11-18T21:02:49Z\",\"title\":\"R one\",\"ids\":{\"simkl\":73,\"imdb\":\"tt900\"}},"
       "{\"last_watched_at\":\"2026-12-01T21:02:49Z\",\"anime_type\":\"movie\",\"show\":{\"title\":\"Film\",\"ids\":{\"simkl\":75,\"tmdb\":901}}},"
-      "{\"last_watched_at\":\"2026-11-17T21:02:49Z\",\"show\":{\"title\":\"M one\",\"ids\":{\"simkl\":78,\"tmdb\":902}}}]}";
+      "{\"last_watched_at\":\"2026-11-17T21:02:49Z\",\"show\":{\"title\":\"M one\",\"ids\":{\"simkl\":78,\"tmdb\":902}}},"
+      // With "tmdbtv", "tmdb" is a film's number: 77 here is another show.
+      "{\"last_watched_at\":\"2026-12-02T21:02:49Z\",\"show\":{\"title\":\"Unrelated\",\"ids\":{\"simkl\":60,\"tmdb\":77}}},"
+      "{\"last_watched_at\":\"2026-11-16T21:02:49Z\",\"show\":{\"title\":\"V one\",\"ids\":{\"simkl\":64,\"tmdb\":78}}}]}";
     WATCHING_ANIME = "{\"anime\":["
       "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"Not the film\",\"ids\":{\"simkl\":76,\"tmdb\":901}}},"
       "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"M two\",\"ids\":{\"simkl\":79,\"imdb\":\"tt902\",\"tmdb\":902}}},"
+      "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"V two\",\"ids\":{\"simkl\":65,\"imdb\":\"tt903\",\"tmdb\":77,\"tmdbtv\":78}}},"
+      "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"V three\",\"ids\":{\"simkl\":67,\"tmdb\":77,\"tmdbtv\":78}}},"
+      "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"anime_type\":\"movie\",\"show\":{\"title\":\"A film\",\"ids\":{\"simkl\":66,\"imdb\":\"tt904\",\"tmdb\":900}}},"
       "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"Only Simkl\",\"ids\":{\"simkl\":77}}},"
       "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"T two\",\"ids\":{\"simkl\":72,\"tmdb\":900}}},"
       "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"title\":\"R two\",\"ids\":{\"simkl\":74,\"imdb\":\"tt900\"}}]}";
@@ -355,9 +361,11 @@ int main(void) {
       if (!strcmp(v[i].imdb, "tmdb:900")) { achados++; assert(v[i].retomadoMs == js_ms_iso("2026-11-19T21:02:49Z")); }
       if (!strcmp(v[i].imdb, "tt900")) { achados++; assert(v[i].retomadoMs == js_ms_iso("2026-11-18T21:02:49Z")); }
       if (!strcmp(v[i].imdb, "tt902")) { achados++; assert(v[i].retomadoMs == js_ms_iso("2026-11-17T21:02:49Z")); }
+      if (!strcmp(v[i].imdb, "tt903") || !strcmp(v[i].imdb, "tmdb:77")) { achados++; assert(v[i].retomadoMs == js_ms_iso("2026-11-16T21:02:49Z")); }
+      if (!strcmp(v[i].imdb, "tt904")) { achados++; assert(!v[i].retomadoMs); }
       if (!strcmp(v[i].imdb, "tmdb:901") || !strcmp(v[i].imdb, "simkl:77")) { achados++; assert(!v[i].retomadoMs); }
     }
-    assert(achados == 5);
+    assert(achados == 8);
     FEITO_ANIME = feito; WATCHING_ANIME = vendo;
     simkl_esquecer(); free(bibTexto); bibTexto = NULL; }
 

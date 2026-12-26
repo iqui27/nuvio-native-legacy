@@ -207,6 +207,13 @@ static void regra(void) {
   // Two halves with one title, aired together: the count says which.
   l3[1].nome = "The Trial (1)"; l3[2].nome = "The Trial (2)"; p.titulo = "The Trial (1)";
   OK(ESC() == 1 && r.e == 2, "two parts in one day");
+  // The catalogs write the halves in different ways: "(2)" is "Part 2".
+  l3[1].nome = "The Trial Part 2"; l3[2].nome = "The Trial (1)"; p.titulo = "The Trial (2)";
+  OK(ESC() == 1 && r.e == 2, "two parts, written in two ways");
+  p.titulo = "The Trial (1)";
+  OK(ESC() == 0, "two parts, the other way round: S%dE%d", r.t, r.e);
+  l3[1].nome = "The Trial (1)"; l3[2].nome = "The Trial (2)"; p.titulo = "The Trial";
+  OK(ESC() == 1 && r.e == 2, "two parts here, no part number on Simkl");
   l3[1].nome = "The Escape"; l3[2].nome = "The Trial";
   // The title of an episode of another day is no reason to doubt the date.
   p.titulo = "One";
