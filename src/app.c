@@ -6694,7 +6694,7 @@ int app_no_login(void) { return tela == TELA_LOGIN; }
 int app_na_home(void) {
   return tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() &&
          !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() &&
-         !novcartao_aberto() && !resolver_aberto() && !comecar_aberto() && !dicascontrole_ocupado();
+         !novcartao_aberto() && !resolver_aberto() && !comecar_aberto() && !calibra_aberta() && !dicascontrole_ocupado();
 }
 
 // ONDE A AZUL/CH+ ABRE O PAINEL DE SALVOS/AVISOS (dono, 04/10: "tem que dar
@@ -7292,6 +7292,9 @@ void app_evento(const SDL_Event *e) {
   // O painel de envio do registro (Ajustes > Enviar registro, ou o "Enviar
   // agora" do painel): modal, come o teclado enquanto aberto.
   if (registro_envio_evento(e)) return;
+  // A CALIBRACAO recebe as teclas quando e ela que esta na tela, na mesma regra
+  // de app_desenhar: antes das camadas que ela cobre, e nunca sob o player.
+  if (calibra_aberta() && !player_aberto()) { calibra_evento(e); return; }
   if (companionui_aberta()) {
     if (!celularesPermitidos()) companionui_fechar_imediato();
     else if (tela == TELA_PERFIL && perfil_celulares_abertos()) perfil_evento(e);
@@ -7399,7 +7402,6 @@ void app_evento(const SDL_Event *e) {
   // O CARTAO DA VERSAO ATUAL (novidades_cartao.h, 2.0.3 em diante) tambem.
   // O COMECAR da 2.1 (comecar.h): primeiro uso guiado, tela inteira, come o
   // teclado todo. O tour do fim e o guia da 2.0 reaberto pelo pedido.
-  if (calibra_aberta()) { calibra_evento(e); return; }
   if (sensecard_aberta()) { sensecard_evento(e); return; }
   if (sensepag_aberta()) { sensepag_evento(e); return; }
   if (comecar_aberto()) {
@@ -14226,7 +14228,8 @@ int app_central_pode(void) {
          !teclado_aberto() && !diagnostico_intro_aberto() && !novidades20_aberto() &&
          !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() &&
          !resolver_aberto() && !comecar_aberto() && !conquistas_aberto() && !trilhas_aberta() &&
-         !dicascontrole_ocupado() && !companionui_aberta() && !grupoui_aberta();
+         !dicascontrole_ocupado() && !companionui_aberta() && !grupoui_aberta() &&
+         (!calibra_aberta() || player_aberto());   // sob o video ela nem aparece
 }
 
 void app_encerrar(void) {
