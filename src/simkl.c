@@ -2552,8 +2552,49 @@ static const char *pausaVencida(const CatItem *d, const BibOnde *b, PausaEp anim
 typedef struct {
   long long ids[SMK_PROX_MAX], simkl[SMK_PROX_MAX];
   BibOnde onde[SMK_PROX_MAX];
+  int avancou[SMK_PROX_MAX];
   CatItem d[];
 } Pausas;
+
+// Different Simkl entries can be seasons of one anime. Only TVDB numbers
+// are comparable across entries. Status and specials stay with the exact ID.
+static void outrasTemporadas(Pausas *t, int n, const char *lib, const char *play) {
+  int candidatos[SMK_PROX_MAX], total = 0;
+  for (int i = 0; i < n; i++) {
+    const CatItem *d = &t->d[i];
+    t->avancou[i] = 0;
+    if (d->temporada > 0 && d->episodio > 0 && d->retomadoMs > 0 &&
+        (!t->onde[i].p || t->onde[i].lista == 1) && !pausaAnime(play, t->ids[i]).especial)
+      candidatos[total++] = i;
+  }
+  if (!lib || !total) return;
+  for (const char *p = js_array(lib, NULL, "anime"), *f; p && *p == '{'; p = js_prox(f)) {
+    const char *ids, *fim;
+    char imdb[32];
+    f = js_fim(p);
+    if (!itemIds(p, f, &ids, &fim) || !idOutro(ids, fim, "imdb", imdb, sizeof imdb)) continue;
+    size_t len = strlen(imdb);
+    for (int j = 0; j < total; j++) {
+      int i = candidatos[j];
+      const CatItem *d = &t->d[i];
+      if (t->avancou[i] || t->onde[i].p == p || strncmp(d->imdb, imdb, len) || d->imdb[len] != ':') continue;
+      for (const char *s = arrayRaiz(p, f, "seasons"), *sf; s; s = js_prox(sf)) {
+        sf = js_fim(s);
+        if (js_int(s, sf, "number", 0) <= 0) continue;
+        for (const char *x = arrayRaiz(s, sf, "episodes"), *xf; x; x = js_prox(xf)) {
+          const char *tv, *tf;
+          char quando[40];
+          xf = js_fim(x);
+          if (!objetoRaiz(x, xf, "tvdb", &tv, &tf)) continue;
+          int temp = js_int(tv, tf, "season", 0), ep = js_int(tv, tf, "episode", 0);
+          if (temp < d->temporada || ep <= 0 || (temp == d->temporada && ep < d->episodio)) continue;
+          if (js_texto_raiz_em(x, xf, "watched_at", quando, sizeof quando) && js_ms_iso(quando) >= d->retomadoMs)
+            t->avancou[i] = 1;
+        }
+      }
+    }
+  }
+}
 
 static Pausas *lerPausas(const char *play, const char *lib, int *n) {
   int total = 0;
@@ -2562,6 +2603,7 @@ static Pausas *lerPausas(const char *play, const char *lib, int *n) {
   if (!t) return NULL;
   *n = simkl_ler_playback_ids(play, t->d, t->ids, t->simkl, total);
   bibAchar(lib, t->simkl, *n, t->onde);
+  outrasTemporadas(t, *n, lib, play);
   return t;
 }
 
@@ -2620,6 +2662,7 @@ int simkl_continuar(CatItem *saida, int max) {
   Pausas *lidas = lerPausas(cPlay, lib, &nLidas);
   for (i = n = 0; i < nLidas && n < max; i++) {
     const char *motivo = pausaVencida(&lidas->d[i], &lidas->onde[i], pausaAnime(cPlay, lidas->ids[i]), ativ);
+    if (lidas->avancou[i]) motivo = "watched past it";
     if (motivo) { printf("[simkl] paused id=%s: dropped (%s)\n", lidas->d[i].imdb, motivo); continue; }
     saida[n] = lidas->d[i]; ids[n] = lidas->ids[i]; simklPausados[n++] = lidas->simkl[i];
   }

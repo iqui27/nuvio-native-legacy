@@ -929,6 +929,15 @@ static void retomadaPausaVelha(void) {
   assert(!temCartao(v, n, "tt71:0:1", 45)); assert(!temCartao(v, n, "tt73:0:2", 45)); assert(!temCartao(v, n, "tt70:0:3", 45));
   assert(temCartao(v, n, "tt76:0:1", 45)); assert(temCartao(v, n, "tt77:0:2", 45)); assert(temCartao(v, n, "tt78:0:1", 45));
   assert(temCartao(v, n, "tt79:2:17", 45)); assert(temCartao(v, n, "tt80:0:3", 45));
+  PLAYBACK = "[" PAUSA("82", "anime", "71", "10", "1", "10") "]";
+  WATCHING_ANIME = "{\"anime\":[" UM("\"E11\"", VELHO, "71") ","
+    "{\"show\":{\"title\":\"P S2\",\"ids\":{\"simkl\":72,\"imdb\":\"tt71\"}},"
+    "\"seasons\":[" TEMP("1", EP("1", "2", "1", NOVO)) "]}]}";
+  n = refazerRetomada(v, 16);
+  assert(!temCartao(v, n, "tt71:1:10", 45));
+  WATCHING_ANIME = ANIME("\"E11\"", VELHO);
+  n = refazerRetomada(v, 16);
+  assert(temCartao(v, n, "tt71:1:10", 45));
   // Many at once, in another order than the library: each has its own answer.
   // tt75 is not in the library, and tt74 was dropped.
   PLAYBACK = "[" PAUSA("91", "show", "75", "5", "1", "5") "," PAUSA("92", "anime", "73", "5", "2", "17") ","
