@@ -51,9 +51,14 @@ int  vertudo_pediu_abrir(void);
 // painel lateral (B8), ou -1. Consumido uma vez: o roteador abre e inicia a
 // reproducao.
 int  vertudo_pediu_reproduzir(void);
+// Pagina da colecao: "Trailer" (indice do catalogo ou -1), "Abrir addons" e "Abrir ajustes".
+int  vertudo_pediu_trailer(void);
+int  vertudo_pediu_addons(void);
+int  vertudo_pediu_ajustes(void);   // 0, ou o servico de ajustes_abrir_no_servico
 // Consome a resolucao de um titulo pedido via TMDB ("tmdb:<id>") pelo botao
-// "Reproduzir" do painel lateral (B8). Devolve 1 quando a resposta corresponde
-// ao pedido pendente desta geracao/sessao (armando vertudo_pediu_reproduzir()
+// "Reproduzir" do painel lateral (B8) ou pelo "Trailer" da pagina da colecao.
+// Devolve 1 quando a resposta corresponde ao pedido pendente desta
+// geracao/sessao (armando vertudo_pediu_reproduzir() ou vertudo_pediu_trailer()
 // para consumo unico), ou 0 para o fluxo normal (ex.: "Detalhes").
 int  vertudo_tomar_titulo_tmdb(int idx);
 // 1 uma vez: ESQUERDA na coluna 0 pediu a barra lateral (abre por cima).
@@ -62,4 +67,5 @@ int  vertudo_pediu_relogio(void);
 // Posicao do cartao em foco na grade (testes: o foco volta ao mesmo cartao
 // depois do menu do cartaz).
 int  vertudo_foco(void);
+void vertudo_foco_fora(int fora);   // o relogio ou o menu tem o foco
 #endif

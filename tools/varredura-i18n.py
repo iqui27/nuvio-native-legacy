@@ -1067,6 +1067,8 @@ IGNORAR = {
 IGNORAR_POR_ARQUIVO = {
     # Palavras que nomeLimpo() tira do nome da saga vindo do TMDB; nunca aparecem.
     "src/sagas.c": {" - Coleção", " (Coleção)", " - Colección", " Coleção", "Coleção ", "Colección "},
+    # Radical comparado com o nome da lista para escolher o icone (cpTemTxt); nunca aparece.
+    "src/colecaopag.inc": {"Clássic"},
     # Estado de prova das telas de servidor: nomes de pessoa e de aparelho.
     "src/srvsetup_teste.inc": {"marina@exemplo.com", "Escritório"},
     # Previas dos Ajustes: estilo da pagina (strcmp), sigla de legenda, duracao e elenco.

@@ -4648,6 +4648,20 @@ void detail_acao_barra(int acao) {
   else if (acao == DETAIL_BARRA_LISTA) pedMarcar = 1;
 }
 
+int detail_trailer_a_caminho(void) {
+  const CatItem *ci = cat_item(idx);
+  if (!aberto || !ci) return 0;
+#ifdef NV_TRAILERIO
+  { const int ajuste = trailerfonte_ajuste();
+    if ((ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) && trailerio_id(ci->imdb, ci->tipo)) return 0; }
+#endif
+  if (trailer_suportado()) {
+    if (trailerFonte(0, NULL, 1, NULL)) return 0;
+    if (!trailerapple_respondeu(ci->imdb) || !trailerimdb_respondeu(ci->imdb)) return 1;
+  }
+  return extras_n_trailers() < 1 && extras_carregando();
+}
+
 // VITRINE x PONTEIRO (revisao da ponta 8c05c2373): o deslocamento que mantem
 // o cartao focado dentro da margem direita existe para o controle remoto. Com
 // o foco vindo do ponteiro (hover/toque), mover a fileira desloca o alvo de

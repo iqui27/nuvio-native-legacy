@@ -505,6 +505,7 @@ static int tela = TELA_HOME;
 static void trocarTela(int t) { tela = t; }
 static int homeAcaoDet = -1;
 static Uint32 homeAcaoDetEm = 0;
+static void acaoDetArmar(int acao) { homeAcaoDet = acao; homeAcaoDetEm = SDL_GetTicks(); }
 static int cwRewatch, cwTocarT, cwTocarE, cwEspera;
 static CatItem cwEsperaItem;
 static Uint32 cwEsperaDesde;

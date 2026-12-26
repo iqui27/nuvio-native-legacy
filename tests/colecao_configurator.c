@@ -86,43 +86,31 @@ int main(int argc, char **argv) {
       assert(desc_vertudo_erro() && !desc_vertudo_n());
       falhar = 0;
       tecla(pasta ? SDLK_KP_ENTER : SDLK_RETURN);
-      // Menu with two catalogs: OK opens the selector even while failed.
-      assert(ddAberto == (estilo == VT_AB_MENU && !pasta));
-      if (ddAberto) tecla(SDLK_RETURN); // Select the same failed catalog.
+      // The TV collection page retries in place whatever the tab style is.
+      assert(!ddAberto);
       esperar();
       assert(!desc_vertudo_erro() && desc_vertudo_n() == 1);
       CatItem it;
       assert(desc_vertudo_item(0, &it) && !strcmp(it.titulo, "Offline title"));
-      if (estilo == VT_AB_MENU) {
-        // The dropdown can already be open when the in-flight request fails.
-        falhar = 1;
-        desc_vertudo_abrir("https://example.invalid", "movie", "recent"); esperar();
-        openSource(); esperar();
-        assert(desc_vertudo_erro());
-        tabFocus = 1; tabCursor = cursorInicial(); ddAberto = 0;
-        falhar = 0;
-        tecla(SDLK_RETURN);
-        assert(ddAberto == !pasta);
-        if (ddAberto) tecla(SDLK_RETURN);
-        esperar();
-        assert(!ddAberto && !desc_vertudo_erro() && desc_vertudo_n() == 1);
-      }
+      // The rail retries the failed list under focus too.
+      falhar = 1;
+      desc_vertudo_abrir("https://example.invalid", "movie", "recent"); esperar();
+      openSource(); esperar();
+      assert(desc_vertudo_erro());
+      tabFocus = 1; cp.topo = CP_TRILHO; cp.seg = source;
+      falhar = 0;
+      tecla(SDLK_RETURN); esperar();
+      assert(source == 0 && !desc_vertudo_erro() && desc_vertudo_n() == 1);
       // A failed catalog must not hijack the layout button or a different tab.
       falhar = 1;
       desc_vertudo_abrir("https://example.invalid", "movie", "recent"); esperar();
       openSource(); esperar();
       assert(desc_vertudo_erro());
-      tabFocus = 1; tabCursor = cabN();
+      tabFocus = 1; cp.topo = CP_EXIB;
       tecla(SDLK_RETURN); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);   // abre o seletor e escolhe
-      assert(lay == VT_LAY_LINHA && tabCursor == cabN() && desc_vertudo_erro());
+      assert(lay == VT_LAY_LINHA && tabFocus == 1 && cp.topo == CP_EXIB && desc_vertudo_erro());
       falhar = 0;
-      if (estilo == VT_AB_MENU && !pasta) {
-        // Persistent failure: the selector still reaches the second catalog.
-        falhar = 1;
-        tabCursor = cursorInicial();
-        tecla(SDLK_RETURN); assert(ddAberto && ddCursor == 0);
-        tecla(SDLK_DOWN); falhar = 0;
-      } else tabCursor = 1;
+      cp.topo = CP_TRILHO; cp.seg = 1;
       tecla(SDLK_RETURN);
       esperar();
       assert(source == 1 && !desc_vertudo_erro() && desc_vertudo_n() == 1);

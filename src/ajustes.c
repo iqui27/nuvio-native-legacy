@@ -3807,6 +3807,9 @@ void ajustes_abrir_opcao_acao(int op, int subacao) {
   uxAbrirOp = op; uxAbrirSubacao = subacao; uxVeioBusca = 1; uxBuscaLocal = 0;
 }
 void ajustes_abrir_opcao(int op) { ajustes_abrir_opcao_acao(op, 0); }
+void ajustes_abrir_no_servico(int servico) {
+  ajustes_abrir_opcao(servico == 1 ? AJ_TMDB_LIGADO : servico == 2 ? AJ_MDB_CHAVE : AJ_TRAKT);
+}
 void ajustes_abrir_no_simkl(void) { ajustes_abrir_opcao(AJ_SIMKL); }
 
 

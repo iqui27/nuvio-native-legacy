@@ -548,6 +548,12 @@ static void cenaPainelAssociarFicha(const CatItem *ci);
 static int cenaPainelParaFicha(const CatItem *ci, int *t, int *e);
 static int homeAcaoDet = -1;   // home_pediu_acao_detalhe, esperando a pagina
 static Uint32 homeAcaoDetEm;
+static unsigned homeAcaoDetCiclo;   // a abertura da pagina a que a acao pertence
+#define ACAO_DET_TRAILER_MS 8000u   // teto da espera pela fonte do trailer
+// Chamar com a pagina recem-aberta.
+static void acaoDetArmar(int acao) {
+  homeAcaoDet = acao; homeAcaoDetEm = SDL_GetTicks(); homeAcaoDetCiclo = detail_ciclo();
+}
 static int cwRewatch = -1;
 static int senseFontes;   // o diagnostico do Sense pediu a lista de fontes do player
 static int senseTentar;   // e aqui, "Tentar de novo": reabrir a fonte da sessao
@@ -2009,6 +2015,14 @@ static void abrirTelaFilha(Tela nova) {
   if(routeCount<32){routeHistory[routeCount].page=tela;routeHistory[routeCount].menu=parentMenu;routeHistory[routeCount++].profile=perfis_ativo();}
   // Suspended pages retain their own focus and scroll until Back resumes them.
   routeOpening=1;trocarTela(nova);routeOpening=0;
+}
+// Um aviso da colecao leva a outra tela. A colecao (e o detalhe, quando ela
+// abriu de um estudio dele) fica por cima da tela da vez e come o controle: os
+// dois fecham, como num destino do menu. A copia sai antes, com ela na tela.
+static void colecaoSairPara(void) {
+  trocaCongelar();
+  if (detail_aberto()) detail_fechar_seco();
+  vertudo_fechar_seco();
 }
 static void voltarTela(void) {
   if(routeCount && routeHistory[routeCount-1].profile==perfis_ativo()){
@@ -7116,6 +7130,17 @@ static int celebracaoCoberta(void) {
 #define MAO_PARADA_MS 600u
 #define MAO_TETO_MS  5000u
 static Uint32 maoEm;
+// A ultima tecla apertada de novo: segurar repete o KEYDOWN, e ha controle que
+// nao marca a repeticao.
+static Uint32 teclaNovaEm;
+static SDL_Keycode teclaPresa;
+static void teclaNotar(const SDL_Event *e) {
+  if (e->type == SDL_KEYUP) teclaPresa = 0;
+  if (e->type != SDL_KEYDOWN) return;
+  maoEm = SDL_GetTicks();
+  if (!e->key.repeat && e->key.keysym.sym != teclaPresa) teclaNovaEm = maoEm;
+  teclaPresa = e->key.keysym.sym;
+}
 static int maoParada(Uint32 *ultimo, Uint32 agora) {
   // (Sint32): `agora` e o do inicio do quadro e a tecla pode ser mais nova.
   if (maoEm && (Sint32)(agora - maoEm) < (Sint32)MAO_PARADA_MS && agora - *ultimo < MAO_TETO_MS) return 0;
@@ -7124,7 +7149,7 @@ static int maoParada(Uint32 *ultimo, Uint32 agora) {
 }
 
 void app_evento(const SDL_Event *e) {
-  if (e->type == SDL_KEYDOWN) maoEm = SDL_GetTicks();
+  teclaNotar(e);
   ilha_ciclo_evento(e);
   // A janela pode parar de receber quadros antes da próxima atualização.
   if (ilha_janela_suspensa()) conquistas_aviso_suspender(1);
@@ -11587,8 +11612,16 @@ void app_atualizar(float dt, Uint32 agora) {
   // acao entra quando ela ja assentou, pelo mesmo caminho da barra do iOS.
   if (homeAcaoDet >= 0) {
     Uint32 t = SDL_GetTicks() - homeAcaoDetEm;
-    if (detail_aberto() && t >= 450) { detail_acao_barra(homeAcaoDet); homeAcaoDet = -1; }
-    else if (!detail_aberto() && t >= 1000) homeAcaoDet = -1;
+    const int trailer = homeAcaoDet == DETAIL_BARRA_TRAILER;
+    // O trailer so toca com a fonte achada. Num titulo que acabou de resolver a
+    // busca comeca na abertura: a acao espera por ela, e desiste se a pagina ja
+    // e outra, se a pessoa seguiu com o controle ou se algo ja toca.
+    if (!detail_aberto()) { if (t >= 1000) homeAcaoDet = -1; }
+    else if (t >= 450 && trailer && (detail_ciclo() != homeAcaoDetCiclo || player_aberto() ||
+                                     (Sint32)(teclaNovaEm - homeAcaoDetEm) > 0)) homeAcaoDet = -1;
+    else if (t >= 450 && !(trailer && t < ACAO_DET_TRAILER_MS && detail_trailer_a_caminho())) {
+      detail_acao_barra(homeAcaoDet); homeAcaoDet = -1;
+    }
   }
   if (menu_escolheu()) {
     tituloDoPainel = 0;
@@ -11679,7 +11712,7 @@ void app_atualizar(float dt, Uint32 agora) {
       if (home_item_focado(&it)) {
         const CatItem *ci = cat_item(it.indice);
         abrirTitulo(&it, !(ci && ci->imdb[0]), 1);
-        if (acaoDet >= 0) { homeAcaoDet = acaoDet; homeAcaoDetEm = SDL_GetTicks(); }
+        if (acaoDet >= 0) acaoDetArmar(acaoDet);
       }
     } else if (tela == TELA_EXPLORAR && (explorar_pediu_abrir_ep(&idx, &eT, &eE))) {
       abrirPorIndice(idx);
@@ -13090,6 +13123,7 @@ void app_atualizar(float dt, Uint32 agora) {
       abrirTitulo(&it, 0, 0);
     } }
 
+  vertudo_foco_fora(relogioFoco.ativo || menu_aberto() || ilha_modal_aberto() || senseui_aberto() || central_aberta() || spainel_aberto());
   vertudo_atualizar(dt, agora);
   // O guia publica o fio de carga e bombeia o EPG mesmo fechado — barato, e e
   // o que deixa o zap por CH+/- responder na segunda tecla em vez de na
@@ -13105,7 +13139,7 @@ void app_atualizar(float dt, Uint32 agora) {
   { int action,index=ctx_desktop_pedido(&action);
     if(index>=0 && abrirPorIndice(index)) {
       if(action==1) detail_pedir_reproduzir();
-      if(action==2) { homeAcaoDet=DETAIL_BARRA_TRAILER;homeAcaoDetEm=agora; }
+      if(action==2) acaoDetArmar(DETAIL_BARRA_TRAILER);
     }
   }
 #endif
@@ -13133,6 +13167,12 @@ void app_atualizar(float dt, Uint32 agora) {
     if (idx >= 0 && abrirPorIndice(idx))
       detail_pedir_reproduzir();
   }
+  // Pagina da colecao: o botao Trailer do card e as saidas dos avisos.
+  { int idx = vertudo_pediu_trailer();
+    if (idx >= 0 && abrirPorIndice(idx)) acaoDetArmar(DETAIL_BARRA_TRAILER); }
+  if (vertudo_pediu_addons()) { colecaoSairPara(); addonsui_abrir(); trocarTela(TELA_ADDONS); }
+  { int servico = vertudo_pediu_ajustes();
+    if (servico) { colecaoSairPara(); ajustes_abrir_no_servico(servico); abrirTelaFilha(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); } }
   srvsetup_atualizar(agora);
   if (tela == TELA_BIBLIOTECA) srvsetup_ligar_biblioteca();
   APP_TEMPO("menu-e-pos-play");

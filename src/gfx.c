@@ -62,8 +62,8 @@ typedef struct {
   GLint g4c[4], g4p;   // uG4c0..3 e uG4p: GFX_GRAD4, GFX_SOMBRA_CX, GFX_BRILHO
   GLint g4d, g4q;      // uG4d[4] e uG4q: o segundo degrade do GFX_DEGRADE_PAR
   GLint rampa;         // uRampa[4]: o PV_GRAD (ver rampaReta)
-  GLint giro;    // uGiro do VS: rotacao de grupo (gfx_girar)
-  float giroAtual[4];
+  GLint giro, vira;    // uGiro e uVira do VS: rotacao de grupo (gfx_girar, gfx_virar)
+  float giroAtual[4], viraAtual[4];
   float ditherAtual;
   float altAtual, margemAtual, leveAtual;  // o ultimo valor enviado: so chama o GL se mudar
   float telaAtual[2];       // o uTela enviado (muda so dentro de uma miniatura)
@@ -331,11 +331,34 @@ int gfx_transformado(void) { return gfxTr.on; }
 // = (1, 0, 0, 0). Aplicado no vertice, depois do fator da camada.
 static float giroLayout[3];          // angulo e pivo como quem chamou pediu
 static int   giroOn;
+static float viraLayout[4];          // gfx_virar: pivo, cos - 1 e sin / distancia
+// giroOn: bit 0 = gfx_girar, bit 1 = gfx_virar. Os atalhos do gfx so perguntam
+// se ha giro, e os dois os desligam do mesmo jeito.
 void gfx_girar(float rad, float cx, float cy) {
-  giroOn = rad != 0.0f;
+  giroOn = (giroOn & 2) | (rad != 0.0f);
   giroLayout[0] = rad; giroLayout[1] = cx; giroLayout[2] = cy;
 }
-void gfx_sem_girar(void) { giroOn = 0; }
+void gfx_sem_girar(void) { giroOn &= 2; }
+void gfx_virar(float rad, float cx, float cy, float dist) {
+  giroOn = (giroOn & 1) | (rad != 0.0f ? 2 : 0);
+  viraLayout[0] = cx; viraLayout[1] = cy;
+  viraLayout[2] = cosf(rad) - 1.0f; viraLayout[3] = sinf(rad) / dist;
+}
+void gfx_sem_virar(void) { giroOn &= 1; }
+// cos/sin do giro no plano e os quatro numeros do uVira, em pixels do alvo.
+static void giroUniformes(float g[4], float v[4]) {
+  float e = escAtiva;
+  g[0] = 1.0f; g[1] = g[2] = g[3] = 0.0f;
+  v[0] = v[1] = v[2] = v[3] = 0.0f;
+  if (giroOn & 1) {
+    g[0] = cosf(giroLayout[0]); g[1] = sinf(giroLayout[0]);
+    g[2] = giroLayout[1] * e;   g[3] = giroLayout[2] * e;
+  }
+  if (giroOn & 2) {
+    v[0] = viraLayout[0] * e; v[1] = viraLayout[1] * e;
+    v[2] = viraLayout[2];     v[3] = viraLayout[3] / e;
+  }
+}
 #define GFX_TR_RECT(x, y, w, h) do { if (gfxTr.on) { \
     x = gfxTr.ox + ((x) - gfxTr.ox) * gfxTr.s + gfxTr.dx; \
     y = gfxTr.oy + ((y) - gfxTr.oy) * gfxTr.s + gfxTr.dy + gfxCascDy(y); \
@@ -396,6 +419,10 @@ static const char *VS =
   // default de um uniform recem-linkado e 0, e por isso gfx_iniciar manda
   // (1, 0, 0, 0) a todo programa: com cos 0 tudo colapsaria no pivo.
   "uniform vec4 uGiro;\n"
+  // uVira: giro em torno do eixo vertical (gfx_virar) — pivo, cos - 1 e
+  // sin / distancia. Zero, o default do GL, e a identidade. O w do vertice
+  // leva a perspectiva: a arte e o texto afinam junto, sem dobrar na diagonal.
+  "uniform vec4 uVira;\n"
   // O density solve do GFX_VIDRO, uma vez por retangulo em vez de uma vez por
   // fragmento. As cinco amostras e o resultado sao uniformes no desenho; em
   // GPUs com vertex texture units isso tira cinco leituras redundantes de cada
@@ -424,8 +451,11 @@ static const char *VS =
   "  vec2 p = uRect.xy + a * uRect.zw + e;\n"
   "  vec2 dg = p - uGiro.zw;\n"
   "  p = uGiro.zw + vec2(dg.x*uGiro.x - dg.y*uGiro.y, dg.x*uGiro.y + dg.y*uGiro.x);\n"
+  "  vec2 dv = p - uVira.xy;\n"
+  "  float w = 1.0 + dv.x*uVira.w;\n"
+  "  p = uVira.xy + vec2(dv.x + dv.x*uVira.z, dv.y) / w;\n"
   "  vAmb = vec2(p.x/uTela.x, 1.0-p.y/uTela.y);\n"
-  "  gl_Position = vec4(p.x/uTela.x*2.0-1.0, 1.0-p.y/uTela.y*2.0, 0.0, 1.0);\n"
+  "  gl_Position = vec4((p.x/uTela.x*2.0-1.0)*w, (1.0-p.y/uTela.y*2.0)*w, 0.0, w);\n"
   "}\n";
 
 // O SDF corrige pela proporcao do rect (uAspect), senao o canto de um card
@@ -2786,7 +2816,7 @@ static GLuint compila(GLenum tipo, const char *src) {
 static GLuint vsProg;
 static GLuint quadVbo = 0;
 static GLuint loteProg = 0, loteVbo = 0;
-static float loteTelaAnt[2] = { -1.0f, -1.0f }, loteGAnt[4] = { -1.0f, 0.0f, 0.0f, 0.0f };
+static float loteTelaAnt[2] = { -1.0f, -1.0f }, loteGAnt[4], loteVAnt[4] = { -1.0f, 0.0f, 0.0f, 0.0f };
 static float loteCorAnt[4] = { -1.0f, 0.0f, 0.0f, 0.0f }, loteFocoAnt = -1.0f;
 static int loteUniformesProntos;
 static void loteCacheLimpar(void) {
@@ -2795,7 +2825,7 @@ static void loteCacheLimpar(void) {
   loteUniformesProntos = 0;
 }
 
-static GLint loteTela = -1, loteGiro = -1, loteTex = -1, loteCor = -1, loteFoco = -1;
+static GLint loteTela = -1, loteGiro = -1, loteVira = -1, loteTex = -1, loteCor = -1, loteFoco = -1;
 static int loteFalhou = 0;
 static int gfxVtex;
 static int linkOcorreu;
@@ -2868,6 +2898,7 @@ static int progMontarDef(Programa *dst, int m, int usarBayer, const char *defs) 
   dst->jan    = glGetUniformLocation(p, "uJan");
   dst->sub    = glGetUniformLocation(p, "uSub");
   dst->giro   = glGetUniformLocation(p, "uGiro");
+  dst->vira   = glGetUniformLocation(p, "uVira");
   dst->din    = glGetUniformLocation(p, "uDin");
   dst->g4c[0] = glGetUniformLocation(p, "uG4c0");
   dst->g4c[1] = glGetUniformLocation(p, "uG4c1");
@@ -2896,6 +2927,7 @@ static int progMontarDef(Programa *dst, int m, int usarBayer, const char *defs) 
   if (dst->giro >= 0) glUniform4f(dst->giro, 1.0f, 0.0f, 0.0f, 0.0f);
   dst->giroAtual[0] = 1.0f;
   dst->giroAtual[1] = dst->giroAtual[2] = dst->giroAtual[3] = 0.0f;
+  memset(dst->viraAtual, 0, sizeof dst->viraAtual);
   glUniform1i(dst->tex, 0);
   if (dst->amb >= 0) glUniform1i(dst->amb, 1);
   if (dst->texB >= 0) glUniform1i(dst->texB, 2);
@@ -3009,7 +3041,7 @@ void gfx_encerrar(void) {
   if (loteProg) { glDeleteProgram(loteProg); loteProg = 0; }
   if (loteVbo) { glDeleteBuffers(1, &loteVbo); loteVbo = 0; }
   if (quadVbo) { glDeleteBuffers(1, &quadVbo); quadVbo = 0; }
-  loteTela = loteGiro = loteTex = loteCor = loteFoco = -1;
+  loteTela = loteGiro = loteVira = loteTex = loteCor = loteFoco = -1;
   loteFalhou = 0;
   for (int m = 0; m < GFX_NMODOS; m++)
     if (progs[m].prog) { glDeleteProgram(progs[m].prog); progs[m].prog = 0; }
@@ -4884,15 +4916,15 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     if (P->alt >= 0 && alt != P->altAtual) { glUniform1f(P->alt, alt); P->altAtual = alt; }
     if (P->margem >= 0 && mg != P->margemAtual) { glUniform1f(P->margem, mg); P->margemAtual = mg; } }
   if (P->giro >= 0) {
-    float g[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
-    if (giroOn) {
-      float e = escAtiva;
-      g[0] = cosf(giroLayout[0]); g[1] = sinf(giroLayout[0]);
-      g[2] = giroLayout[1] * e;   g[3] = giroLayout[2] * e;
-    }
+    float g[4], v[4];
+    giroUniformes(g, v);
     if (memcmp(P->giroAtual, g, sizeof g)) {
       glUniform4f(P->giro, g[0], g[1], g[2], g[3]);
       memcpy(P->giroAtual, g, sizeof g);
+    }
+    if (P->vira >= 0 && memcmp(P->viraAtual, v, sizeof v)) {
+      glUniform4f(P->vira, v[0], v[1], v[2], v[3]);
+      memcpy(P->viraAtual, v, sizeof v);
     }
   }
   if (P->sub >= 0 && memcmp(P->subAtual, subAtual, sizeof subAtual)) {
@@ -4966,11 +4998,15 @@ static const char *LOTE_VS =
   LOTE_UV
   "uniform vec2 uTela;\n"
   "uniform vec4 uGiro;\n"
+  "uniform vec4 uVira;\n"
   "void main(){\n"
   "  vUv = aUv;\n"
   "  vec2 dg = aPos - uGiro.zw;\n"
   "  vec2 p = uGiro.zw + vec2(dg.x*uGiro.x - dg.y*uGiro.y, dg.x*uGiro.y + dg.y*uGiro.x);\n"
-  "  gl_Position = vec4(p.x/uTela.x*2.0-1.0, 1.0-p.y/uTela.y*2.0, 0.0, 1.0);\n"
+  "  vec2 dv = p - uVira.xy;\n"
+  "  float w = 1.0 + dv.x*uVira.w;\n"
+  "  p = uVira.xy + vec2(dv.x + dv.x*uVira.z, dv.y) / w;\n"
+  "  gl_Position = vec4((p.x/uTela.x*2.0-1.0)*w, (1.0-p.y/uTela.y*2.0)*w, 0.0, w);\n"
   "}\n";
 
 static const char *LOTE_FS =
@@ -5023,6 +5059,7 @@ static int loteMontar(void) {
   loteProg = p;
   loteTela = glGetUniformLocation(p, "uTela");
   loteGiro = glGetUniformLocation(p, "uGiro");
+  loteVira = glGetUniformLocation(p, "uVira");
   loteTex  = glGetUniformLocation(p, "uTex");
   loteCor  = glGetUniformLocation(p, "uCor");
   loteFoco = glGetUniformLocation(p, "uFoco");
@@ -5097,15 +5134,15 @@ int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
     loteTelaAnt[0] = uTelaW; loteTelaAnt[1] = uTelaH;
   }
   {
-    float g[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
-    if (giroOn) {
-      float e = escAtiva;
-      g[0] = cosf(giroLayout[0]); g[1] = sinf(giroLayout[0]);
-      g[2] = giroLayout[1] * e;   g[3] = giroLayout[2] * e;
-    }
+    float g[4], v[4];
+    giroUniformes(g, v);
     if (!loteUniformesProntos || memcmp(loteGAnt, g, sizeof g)) {
       glUniform4f(loteGiro, g[0], g[1], g[2], g[3]);
       memcpy(loteGAnt, g, sizeof g);
+    }
+    if (!loteUniformesProntos || memcmp(loteVAnt, v, sizeof v)) {
+      glUniform4f(loteVira, v[0], v[1], v[2], v[3]);
+      memcpy(loteVAnt, v, sizeof v);
     }
   }
   { float cor[4] = { cr, cg, cb, ca * gfx_opacidade_grupo };

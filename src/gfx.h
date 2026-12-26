@@ -465,6 +465,11 @@ int  gfx_transformado(void);
 // (tesoura) NAO gira. Nao aninha; passadas internas ficam de fora.
 void gfx_girar(float rad, float cx, float cy);
 void gfx_sem_girar(void);
+// GIRO EM TORNO DO EIXO VERTICAL que passa por (cx, cy), com perspectiva: a
+// carta que vira (Mural da colecao). `dist` e a distancia do olho em unidades
+// de layout. As mesmas regras do gfx_girar; o recorte tambem nao acompanha.
+void gfx_virar(float rad, float cx, float cy, float dist);
+void gfx_sem_virar(void);
 // Janela do GFX_JANELA: x, y, w, h do rect no quadro da arte em tela cheia,
 // em fracao (0..1). Quem desenha devolve a {0,0,1,1}.
 extern float gfx_janela_atual[4];

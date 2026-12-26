@@ -45,6 +45,7 @@ SVG="$DIR/lucide"
 # fileiras. O menu do cartaz (ctxmenu.c) usa info/library/eye/eye-off/users/
 # x/rows-3/folders, o traco do mockup "ilha" tela 7.
 NOMES="
+gallery-horizontal-end gallery-vertical rocket laugh siren ghost ticket popcorn cassette-tape disc-3 flag
 circle-play columns-2 pin-off file-text folders house
 images info layout-dashboard monitor-cog palette panel-top plug puzzle
 rotate-ccw-clock rows-3 star user-round mic keyboard smartphone shuffle undo-2
@@ -144,6 +145,8 @@ LOCAIS="farol smile"
 # barra do mes. SVG da tag 1.48.0 transcritos a mao, como os da trava.
 # A linha "link-2 vote" e da ILHA na TV (fluxo 09, 22/12): Trakt reconectado
 # (qmFBZ) e a enquete (M5YocL). SVG da tag 1.48.0 transcritos a mao.
+# A linha "gallery-horizontal-end gallery-vertical ..." e da PAGINA DA COLECAO
+# (24/12): exibicoes, generos e listas. SVG da tag 1.48.0 transcritos a mao.
 # Conferencia: todo aj_* citado em src/ tem de estar em NOMES, e todo NOMES
 # tem de ser citado — senao sobra PNG morto no pacote ou falta icone na tela
 # (gfx_icone falha em silencio).
