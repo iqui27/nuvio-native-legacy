@@ -58,6 +58,14 @@ char *fichameta_ler(const char *key, long ttl) {
 }
 void fichameta_gravar(const char *key, const char *body) { (void)key; (void)body; }
 
+// simklvisto.c, fake: told once the library is gone, and only then.
+static int semMarcas;
+void simklvisto_esquecer(void) {
+  SimklepsEp *e; long long *m;
+  assert(simkl_eps_vistos("tt0388629", &e, &m, 1) == -1);
+  semMarcas++;
+}
+
 int main(void) {
   // Unsorted provider episodes, including a special: absolute 26 is S02E01.
   char meta[4096] = "{\"meta\":{\"videos\":[{\"season\":0,\"episode\":1},{\"season\":2,\"episode\":1}";
@@ -151,6 +159,11 @@ int main(void) {
       "{\"shows\":[{\"next_to_watch\":\"S01E02\","
       "\"ids\":{\"tmdb\":105248},\"title\":\"Not anime\"}]}"
       , mapped, 1) == 0);
+  semMarcas = 0;
+  simkl_abrir_sessao();
+  assert(!semMarcas);
+  simkl_esquecer();
+  assert(semMarcas == 1);
   puts("PASS: absolute anime provider mapping, title fallback, dedup and next-up setting");
   return 0;
 }

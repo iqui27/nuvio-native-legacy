@@ -7,6 +7,8 @@
 #include "streams.h"
 #include "marco.h"
 #include "vistoep.h"
+// Weak: a few tests link this file with a stand-in for the map.
+extern __attribute__((weak)) int vistoep_contar_sem_simkl(const char *imdb);
 #include "perfisessao.h"
 #include "contalib.h"
 #include "trakt.h"
@@ -310,6 +312,16 @@ static int epsBase;
 // Revisao do mapa vistoep na leitura do Trakt: se mudou, o que o Trakt disse do
 // "proximo episodio" e da matriz `vistos` ficou velho e o mapa manda.
 static unsigned epsRev;
+// Episodes that only Simkl has are not in Trakt's count nor in its "next". They
+// have to weigh the same whether they reached the map before Trakt's answer or
+// after it: out of the base, and with a revision that is already behind, so
+// extras_proximo_episodio asks the map.
+static int contarBase(const char *id) {
+  return vistoep_contar_sem_simkl ? vistoep_contar_sem_simkl(id) : vistoep_contar(id);
+}
+static unsigned revisaoLida(const char *id) {
+  return vistoep_revisao() - (vistoep_contar(id) > contarBase(id));
+}
 static int  nRel;
 // nota = Trakt pura; notaTmdb = a do TMDB, que chega depois preenchendo a
 // temporada. Antes o TMDB era fundido DENTRO da nota quando o Trakt nao tinha:
@@ -1101,8 +1113,8 @@ static void *buscar(void *arg) {
         memcpy(vistos, novo, sizeof vistos);
         proximoT = pt; proximoE = pe; progressoPronto = 1;
         epsExibidos = exib; epsVistos = vist;
-        epsBase = vistoep_contar(id);
-        epsRev = vistoep_revisao();
+        epsBase = contarBase(id);
+        epsRev = revisaoLida(id);
       }
       pthread_mutex_unlock(&trava);
     } else {
@@ -1165,7 +1177,7 @@ static void *buscar(void *arg) {
             epsVistos = vistoep_contar(id);
             epsBase = epsVistos;
           }
-          epsRev = vistoep_revisao();
+          epsRev = revisaoLida(id);
           progressoPronto = 1;
         }
         pthread_mutex_unlock(&trava);

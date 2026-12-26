@@ -205,7 +205,27 @@ int   trakt_e_a_seguir(const char *i)      { (void)i; return 0; }
 int   trakt_cw_concluiu(const char *i, long long ms) { (void)i; (void)ms; return 0; }
 int   trakt_continuar_falhou(void)        { return 0; }
 // Simkl (issue #110): sem vinculo nos testes de fileira, como o Trakt acima.
-int   simkl_ativo(void)                    { return 0; }
+static int simklLigado;
+int   simkl_ativo(void)                    { return simklLigado; }
+// What simklvisto.c would receive: whose list, and which one.
+static int smkListas, smkFonte, smkCedo, smkAntes;
+static int nPedidos;
+static char smkId[32], *smkCorpo;
+static char *(*smkRef)(const char *, SimklepsFonte);
+void simklvisto_referencia(char *(*f)(const char *, SimklepsFonte)) { smkRef = f; }
+void simklvisto_antecipar(const char *imdb, uint64_t sessao) {
+  (void)sessao;
+  smkCedo++;
+  smkAntes = smkRef && !strcmp(imdb, "tt13293588") && !nPedidos;
+}
+static int smkReabertas;
+void simklvisto_reaberta(void) { smkReabertas++; }
+void simklvisto_lista(const char *imdb, SimklepsFonte fonte, const char *corpo, uint64_t sessao) {
+  (void)sessao;
+  smkListas++; smkFonte = fonte;
+  snprintf(smkId, sizeof smkId, "%s", imdb);
+  free(smkCorpo); smkCorpo = strdup(corpo);
+}
 
 // "A seguir" da conta (#199): so para linkar; sem vistos, nada semeia.
 int   trakt_ativo(void)                    { return 1; }
@@ -428,6 +448,10 @@ static void abrir(void) {
   fioEpVivo = 1;
   buscarEps(NULL);
 }
+
+#define SMK_PREPARAR() do { limparCacheMeta(); metaprov_zerar_pausa(); nRotas = 0; nFake = 0; \
+  addonMeta = 0; addonResp = NULL; simklLigado = 1; smkListas = 0; smkCedo = 0; smkFonte = -1; \
+  catalogoCom("tt13293588", "series", "Show"); } while (0)
 
 int main(void) {
   // #524: provider mappings and nested IDs must not replace catalog identity.
@@ -1463,6 +1487,85 @@ int main(void) {
     fakeTmdbElenco = 0; tmdbFind = NULL; tmdbChave[0] = 0; nRotas = 0;
     limparCacheMeta();
     puts("ok  #205: cast IDs, refresh after addon metadata, and integration scheduling gates"); }
+
+  // SIMKL'S MARKS: one call per page, with the list that won and whose it is.
+  { static const char NUVIO[] = "{\"meta\":{\"id\":\"tt13293588\",\"type\":\"series\",\"name\":\"N\",\"videos\":["
+      "{\"season\":1,\"episode\":1,\"title\":\"A\",\"seasonPoster\":\"x\"},{\"season\":1,\"episode\":2,\"title\":\"B\",\"seasonPoster\":\"x\"}]}}";
+    static const char CINE[] = "{\"meta\":{\"id\":\"tt13293588\",\"type\":\"series\",\"name\":\"C\",\"videos\":["
+      "{\"season\":1,\"number\":1,\"episode\":1,\"name\":\"A\"},{\"season\":2,\"number\":1,\"episode\":1,\"name\":\"B\"}]}}";
+    char *c;
+    SMK_PREPARAR();
+    simklLigado = 0;
+    rota("catalog.nuvio.tv", NUVIO);
+    abrir();   // not linked: the list is handed over all the same, for when it is
+    assert(smkListas == 1 && smkFonte == SIMKLEPS_NUVIO && !smkCedo);
+
+    SMK_PREPARAR();
+    rota("catalog.nuvio.tv", NUVIO);
+    abrir();
+    assert(smkListas == 1 && smkFonte == SIMKLEPS_NUVIO && !strcmp(smkId, "tt13293588") && !strcmp(smkCorpo, NUVIO));
+    // From the cache the provider is still known.
+    abrir();
+    assert(smkListas == 2 && smkFonte == SIMKLEPS_NUVIO && !pediu("catalog.nuvio.tv"));
+    // Opened again with the list in memory: no request, but Simkl may have news.
+    assert(cat_n_episodios(0) > 0 && !cat_item(0)->epsParciais);
+    fioEpVivo = 0; smkReabertas = 0;
+    { int antes = nPedidos;
+      desc_episodios_garantir(0);
+      desc_episodios(0, 1);
+      assert(smkReabertas == 2 && smkListas == 2 && nPedidos == antes && !fioEpVivo); }
+    // Its own list for a comparison: Nuvio's from that cache, Cinemeta's once.
+    rota("cinemeta", CINE);
+    nPedidos = 0;
+    c = smkRef("tt13293588", SIMKLEPS_NUVIO);    assert(c && !strcmp(c, NUVIO) && nPedidos == 0); free(c);
+    c = smkRef("tt13293588", SIMKLEPS_CINEMETA); assert(c && !strcmp(c, CINE) && nPedidos == 1); free(c);
+    c = smkRef("tt13293588", SIMKLEPS_CINEMETA); assert(c && nPedidos == 1); free(c);
+    c = smkRef("tmdb:77", SIMKLEPS_CINEMETA); assert(!c && nPedidos == 1);   // it knows IMDb only
+
+    SMK_PREPARAR();
+    rota("catalog.nuvio.tv", NULL); rota("cinemeta", CINE);
+    abrir();
+    assert(smkListas == 1 && smkFonte == SIMKLEPS_CINEMETA && !strcmp(smkCorpo, CINE));
+    // Nuvio does not answer: never Cinemeta's list under Nuvio's name.
+    c = smkRef("tt13293588", SIMKLEPS_NUVIO); assert(!c);
+
+    // An add-on with more episodes replaces the list, and is called an add-on.
+    SMK_PREPARAR();
+    rota("catalog.nuvio.tv", NUVIO);
+    addonMeta = 1; addonTipo = "/series/"; addonResp = META_SERIE_ADDON;
+    abrir();
+    assert(smkListas == 1 && smkFonte == SIMKLEPS_ADDON && !strcmp(smkCorpo, META_SERIE_ADDON));
+    // The same add-on without an answer: back to Nuvio's.
+    SMK_PREPARAR();
+    rota("catalog.nuvio.tv", NUVIO);
+    fakeMetaExterno = 0;
+    addonMeta = 1; addonResp = NULL;
+    abrir();
+    assert(smkListas == 1 && smkFonte == SIMKLEPS_NUVIO);
+    assert(!smkCedo);   // Nuvio's list came with the page: nothing to ask for ahead
+    // "Prioritize external metadata": only the add-on's list comes, so the one
+    // to compare it with is asked for before the add-on answers.
+    SMK_PREPARAR();
+    fakeMetaExterno = 1;
+    addonMeta = 1; addonTipo = "/series/"; addonResp = META_SERIE_ADDON;
+    abrir();
+    assert(smkCedo == 1 && smkAntes && smkListas == 1 && smkFonte == SIMKLEPS_ADDON);
+    // What the comparison downloaded serves the page too, if the add-on then
+    // has nothing.
+    SMK_PREPARAR();
+    rota("catalog.nuvio.tv", NUVIO);
+    nPedidos = 0;
+    c = smkRef("tt13293588", SIMKLEPS_NUVIO); assert(c && nPedidos == 1); free(c);
+    addonMeta = 1; addonResp = NULL;
+    abrir();
+    assert(smkFonte == SIMKLEPS_NUVIO && !pediu("catalog.nuvio.tv"));
+    SMK_PREPARAR();   // the same setting without an add-on for it
+    rota("catalog.nuvio.tv", NUVIO);
+    abrir();
+    assert(!smkCedo && smkListas == 1 && smkFonte == SIMKLEPS_NUVIO);
+    fakeMetaExterno = 0;
+    addonMeta = 0; simklLigado = 0; free(smkCorpo); smkCorpo = NULL; }
+  puts("ok  Simkl's marks: the final list and its source, once per page");
 
   puts("detalheanime: tudo ok");
   return 0;

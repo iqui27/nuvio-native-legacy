@@ -10,6 +10,8 @@
 #include "cotacat.h"
 #include "fileiras.h"
 #include "farol.h"      // farol_home_fileiras, farol_ativo (issue 45)
+#include "simkleps.h"
+#include <stdint.h>
 // Os fixtures de teste que incluem descoberta.c sem linkar src/farol.c so
 // existem se estes simbolos forem opcionais: fraco no PONTO DE USO (o mesmo
 // esquema de tend_registrar em catalogo.c), nunca uma definicao fraca aqui —
@@ -19,6 +21,12 @@ extern __attribute__((weak)) void
 farol_home_fileiras(CatItem *lote, int *n, int cap,
                     CatFileira *fils, int *nFils, int capFils);
 extern __attribute__((weak)) int farol_ativo(void);
+// The same for Simkl's marks (simklvisto.h).
+extern __attribute__((weak)) void simklvisto_lista(const char *imdb, SimklepsFonte fonte,
+                                                   const char *corpo, uint64_t sessao);
+extern __attribute__((weak)) void simklvisto_reaberta(void);
+extern __attribute__((weak)) void simklvisto_antecipar(const char *imdb, uint64_t sessao);
+extern __attribute__((weak)) void simklvisto_referencia(char *(*f)(const char *, SimklepsFonte));
 extern __attribute__((weak)) unsigned farol_selo(void);
 extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 #include "homeestado.h"
@@ -9500,7 +9508,72 @@ fim:
 // temporadas 1-3 com UMA aba (o Nuvio junta tudo na 1), e detail.c so mostra
 // episodio de temporada que tem aba. Cada publicacao regrava estas abas; quem
 // publica por ultimo e quem as define.
-typedef struct { int n, t[CAT_TEMP_MAX]; } TempsPub;
+typedef struct {
+  int n, t[CAT_TEMP_MAX];
+  // The body that decided which episodes exist and how they are numbered, and
+  // whose it is, for simklMarcar(). A copy: its owners free theirs earlier.
+  char *lista;
+  SimklepsFonte fonte;
+} TempsPub;
+
+// `geral`: the body came from metaprov (the Nuvio catalog or Cinemeta), not
+// from an add-on.
+static void tempsListaDe(TempsPub *tp, const char *corpo, int geral) {
+  int quem = geral ? metaprov_quem(corpo) : -1;
+  if (!simklvisto_lista || !corpo) return;
+  free(tp->lista);
+  tp->lista = strdup(corpo);
+  tp->fonte = quem == METAPROV_NUVIO ? SIMKLEPS_NUVIO
+            : quem == METAPROV_CINEMETA ? SIMKLEPS_CINEMETA : SIMKLEPS_ADDON;
+}
+
+// The show's list in one provider's own numbering, from the page's cache when
+// that is the one it has. Runs in simklvisto.c's own thread.
+static char *simklReferencia(const char *id, SimklepsFonte fonte) {
+  int quer = fonte == SIMKLEPS_NUVIO ? METAPROV_NUVIO : METAPROV_CINEMETA, prov = -1;
+  char chave[96], pagina[96], *c;
+  desc_meta_chave(pagina, sizeof pagina, "series", id);
+  c = metaCacheObter(pagina);
+  if (c && metaprov_quem(c) == quer) return c;
+  free(c);
+  if (quer == METAPROV_CINEMETA && !idbase_e_imdb(id)) return NULL;   // it knows no other
+  snprintf(chave, sizeof chave, "ref%d/series/%s", quer, id);
+  if ((c = metaCacheObter(chave))) return c;
+  if (metaNegAtiva(chave)) return NULL;
+  // The page's own limit: Nuvio is paused for everyone when it runs out.
+  if (quer == METAPROV_NUVIO) {
+    c = metaprov_meta("series", id, 25, &prov);
+    if (c && prov != quer) {   // Cinemeta's instead: kept for when that one is asked for
+      char outra[96];
+      snprintf(outra, sizeof outra, "ref%d/series/%s", METAPROV_CINEMETA, id);
+      if (prov == METAPROV_CINEMETA && metaprov_meta_valido(c)) metaCacheGuardar(outra, c);
+      free(c); c = NULL;
+    }
+  } else c = metaprov_meta_cinemeta_com("series", id, 25, NULL, NULL, NULL);
+  // Nuvio's under the page's own key: the page takes it from there if the
+  // add-on turns out to have nothing.
+  if (c) metaCacheGuardar(quer == METAPROV_NUVIO ? pagina : chave, c);
+  else metaNegGuardar(chave);
+  return c;
+}
+
+// The page will show an add-on's list without having Nuvio's: Simkl's marks may
+// need that one too, so it comes at the same time and not after.
+static void simklAntecipar(const char *id) {
+  if (!simklvisto_antecipar) return;
+  simklvisto_referencia(simklReferencia);
+  simklvisto_antecipar(id, descSessao());
+}
+
+// The list is final: Simkl's watched episodes find their rows in it.
+static void simklMarcar(TempsPub *tp, const char *id) {
+  if (tp->lista && !epPedidoSaiu()) {
+    simklvisto_referencia(simklReferencia);
+    simklvisto_lista(id, tp->fonte, tp->lista, descSessao());
+  }
+  free(tp->lista);
+  tp->lista = NULL;
+}
 
 static void temporadasDosEps(const CatEp *eps, int n, TempsPub *tp) {
   int i, j, k;
@@ -9861,8 +9934,13 @@ static int publicarEpisodiosPendentes(const char *corpo, int alvoItem,
 // a consulta seguinte do fluxo nao repete pedido.
 static char *metaExternoDeAddon(const char *serie) {
   char *melhor = NULL;
-  int melhorN = 0, i, n = addons_n();
+  int melhorN = 0, i, n = addons_n(), avisado = 0;
   for (i = 0; i < n; i++) {
+    if (!avisado && addons_ativo(i) && addons_sondado(i) && addons_fornece(i, ADD_META) &&
+        addons_base(i) && !strstr(addons_base(i), "cinemeta")) {
+      simklAntecipar(serie);
+      avisado = 1;
+    }
     char *c2 = metaDoAddon(i, "series", serie);
     int n2, brutos = 0;
     if (!c2) continue;
@@ -9936,6 +10014,7 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
     fflush(stdout);
     publicarEpisodiosSubstituir(melhorCorpo, alvoItem, titulo, corpoCine,
                                 DESC_MESCLA_TEXTO, tp);
+    tempsListaDe(tp, melhorCorpo, 0);
     arte_reserva_episodios(serie, melhorCorpo);
   } else if (melhor > nCine || (aplicar && melhor >= nCine)) {
     printf("[desc] %s: %s tem %d episodios contra %d do Cinemeta; usando a lista do addon\n",
@@ -9944,6 +10023,7 @@ static int episodiosDoAddon(int alvoItem, const char *serie, const char *titulo,
     publicarEpisodiosSubstituir(melhorCorpo, alvoItem, titulo,
                                 corpoCine,
                                 DESC_MESCLA_VAZIOS, tp);
+    tempsListaDe(tp, melhorCorpo, 0);
     arte_reserva_episodios(serie, melhorCorpo);
     usouTexto = aplicar;
   } else if (aplicar) {
@@ -10585,6 +10665,7 @@ static int episodiosDoCatalogo(int alvoItem, const char *titulo, const char *ser
   publicarEpisodiosSubstituir(mf->corpo[fonte], alvoItem, titulo,
                               outro >= 0 ? mf->corpo[outro] : NULL,
                               modo, tp);
+  tempsListaDe(tp, mf->corpo[fonte], mf->cine[fonte]);
   arte_reserva_episodios(serie, mf->corpo[fonte]);
   // Lista de arquivos nao e "texto do addon" (como em episodiosDoAddon): com 1
   // o TMDB so preencheria vazios e os nomes de arquivo que sobraram ficariam.
@@ -10756,10 +10837,12 @@ static void *buscarEps(void *u) {
     if (corpoExt) {
       publicarEpisodiosSubstituir(corpo, alvoItem, it->titulo, NULL,
                                   DESC_MESCLA_VAZIOS, &tp);
+      tempsListaDe(&tp, corpo, 0);
       arte_reserva_episodios(serie, corpo);
       epsDoAddon = aplicar;
     } else {
     int nCine = publicarEpisodiosPendentes(corpo, alvoItem, it->titulo, &tp);
+    tempsListaDe(&tp, corpo, 1);
     // Temporada e data de cada episodio para a reserva do still: quando o
     // TMDB divide a serie em outras temporadas (One Piece), e por elas que o
     // still do TMDB e achado (artereserva.h).
@@ -10896,6 +10979,7 @@ static void *buscarEps(void *u) {
     // escreve pelo id guardado em meuId (epAlvoDe), nao pelo global.
     solto = 1;
     epConcluir();
+    simklMarcar(&tp, serie);
     { char idBase[24];
       const char *dp;
       snprintf(idBase, sizeof idBase, "%s", it->imdb);
@@ -12302,10 +12386,15 @@ void desc_episodios(int indiceItem, int temporada) {
     int noCorpo = epCorpoTempEpisodios(indiceItem, temporada);
     if (noCorpo > 0 && epTempResidente(indiceItem, temporada) < noCorpo)
       appendTemporadaCorpo(indiceItem, temporada);
-    if (noCorpo > 0 && epTempResidente(indiceItem, temporada) >= noCorpo)
+    if (noCorpo > 0 && epTempResidente(indiceItem, temporada) >= noCorpo) {
+      if (simklvisto_reaberta) simklvisto_reaberta();
       return;
+    }
   }
-  if (cat_n_episodios(indiceItem) > 0 && !atual.epsParciais) return;
+  if (cat_n_episodios(indiceItem) > 0 && !atual.epsParciais) {
+    if (simklvisto_reaberta) simklvisto_reaberta();
+    return;
+  }
   EpPedido *p = calloc(1, sizeof *p);
   if (!p) return;
   p->item = indiceItem;
