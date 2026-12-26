@@ -168,7 +168,7 @@ static const Item TELA[] = {
   SEC("Fontes e addons", "Addons, debrid e servidores pessoais", "aj_puzzle"),
     ROT("Addons"),
       OPC(AJ_ADDONS_LIGADO), OPC(AJ_ADDONS), OPC(AJ_PLUGINS), OPC(AJ_ADDONS_PRINCIPAL), OPCA(AJ_AJUSTES_DO_PRINCIPAL), OPC(AJ_BUSCA_CINEMETA),
-      OPC(AJ_BUSCA_NUVIO), OPC(AJ_BUSCA_ORIGEM),   // #311
+      OPC(AJ_BUSCA_NUVIO), OPC(AJ_BUSCA_ORIGEM), OPC(AJ_BUSCA_CELULAR),   // #311
     ROT("Falha na reprodução"),
       OPC(AJ_FILTROS_FONTES),
       OPC(AJ_FALHA_PROVEDORES), OPC(AJ_FALHA_PROVEDOR_ORDEM),

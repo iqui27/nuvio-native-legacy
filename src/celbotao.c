@@ -139,7 +139,10 @@ void celb_botao(int d, GfxRect r, int focado, PonteiroFn focar, int a, int b, fl
   if (k > 0.01f)
     gfx_rect((GfxRect){ c.x - 12, c.y - 12, c.w + 24, c.h + 24 }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f,
              ar, ag, ab, 0.30f * k * alpha);
-  gfx_cor(c, 0.5f, anim_mistura(0.18f, ar, k), anim_mistura(0.185f, ag, k),
+  if (layout_tv_ativo() && ajustes_vidro()) {   // sobre a ilha de vidro: branco a 8 %, nao um cinza azulado
+    gfx_cor(c, 0.5f, 1, 1, 1, 0.08f * (1.0f - k) * alpha);
+    gfx_cor(c, 0.5f, ar, ag, ab, k * alpha);
+  } else gfx_cor(c, 0.5f, anim_mistura(0.18f, ar, k), anim_mistura(0.185f, ag, k),
           anim_mistura(0.205f, ab, k), alpha);
   t = k > 0.5f ? ajustes_tinta_foco() : 224;
   gfx_icone((GfxRect){ c.x + c.w * 0.26f, c.y + c.h * 0.26f, c.w * 0.48f, c.h * 0.48f }, "aj_smartphone",

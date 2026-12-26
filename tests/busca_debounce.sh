@@ -11,7 +11,7 @@ flags=(-DNV_TRAKT_CLIENT_ID='"chave-de-teste"' -O1 -g -Isrc
 redir=()
 for f in desc_buscar desc_busca_n_alvos desc_busca_alvo_n desc_busca_alvo_item desc_busca_alvo_titulo \
          desc_busca_alvo_addon desc_busca_alvo_nuvio desc_busca_n_fontes desc_busca_base_oculta \
-         desc_busca_n desc_busca_chegou cat_acrescentar_lote; do
+         desc_busca_n desc_busca_chegou cat_acrescentar_lote companion_pegar_busca; do
   redir+=("-D$f=teste_$f")
 done
 # cat_acrescentar_lote: o stub chama o REAL, entao o nome do stub e teste_cat_lote

@@ -9,6 +9,11 @@
 void companionui_abrir_gerenciar(void);
 void companionui_abrir_gerenciar_p5(void);
 void companionui_abrir_parear(void);
+/* A folha "Digitar pelo celular" (Iikw8) por cima da Busca ou do Spotlight.
+ * `onde` ja no idioma de quem ve. */
+void companionui_abrir_digitar(const char *onde);
+/* 1 UMA VEZ, quando o celular pareou por essa folha (que ja fechou). */
+int  companionui_digitar_conectou(void);
 /* S-21: somente informa o bloqueio, sem abrir uma sessão ou listar aparelhos. */
 void companionui_abrir_bloqueio(void);
 int  companionui_bloqueio(void);

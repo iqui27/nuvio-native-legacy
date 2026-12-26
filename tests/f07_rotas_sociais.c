@@ -64,6 +64,11 @@ static void companionui_desenhar(Uint32 agora) { assert(agora); desenhos++; }
 static void companionui_desenhar_folha_saida(void) { saidas++; }
 static void companionui_atualizar(float dt, Uint32 agora) { assert(dt > 0 && agora); passos++; }
 static void companion_atualizar(Uint32 agora) { assert(agora); }
+static int digitarConectou, digitarChamou;
+static int companionui_digitar_conectou(void) { int c = digitarConectou; digitarConectou = 0; return c; }
+static int digitarcel_chamar(void) { digitarChamou++; return 1; }
+static void busca_celular_novo(void) {}
+static void spot_celular_novo(void) {}
 #define ilha_avisar(...) (++avisos)
 #define CAMADA_SE(x) ((void)(x))
 
@@ -161,7 +166,9 @@ static void testarGrupo(void) {
   assert(fechou == 1 && !grupo && deJuntos == 1 && !passou);
   abrirGrupoDe(GRUPO_JUNTOS);
   pin = 1;
+  digitarConectou = 1;   // pareou pela folha da Busca: o celular e chamado uma vez
   companionPasso(.016f, 100);
+  assert(digitarChamou == 1);
   pin = 0;
   assert(!grupo && fechou == 2);
   abrirGrupoDe(GRUPO_SALVOS);

@@ -18,9 +18,11 @@
 #ifndef NV_SPOTPESSOA_H
 #define NV_SPOTPESSOA_H
 
+#include "catalogo.h"
+
 #define SPP_MAX       5
 #define SPP_ESPERA_MS 350u
-#define SPP_MIN_CP    3       // codepoints antes de perguntar
+#define SPP_MIN_CP    2       // codepoints antes de perguntar
 #define SPP_FALHOU    (-2)
 
 typedef struct {
@@ -30,7 +32,34 @@ typedef struct {
   char conhecido[200];     // "Duna · Wolverine · O Grande Truque"
   long tituloTmdb;         // o primeiro titulo conhecido: e por ele que a
   char tituloTipo[8];      // filmografia abre ("movie" / "tv")
+  struct { char nome[96], poster[64]; } filmes[3];   // os titulos de `conhecido`; caminho do TMDB
 } SpotPessoa;
+
+// TITULOS DO TMDB PARA A MESMA BUSCA. Nao viram resultado sozinhos: dizem quais
+// dos resultados dos addons sao obras conhecidas (votos, popularidade) e qual e a
+// arte certa de cada uma. "silo" tem dez titulos de nome igual; um tem 3.018
+// votos e os outros, de 0 a 10.
+#define SPT_MAX 40
+typedef struct {
+  long  tmdb;
+  int   serie, ano, votos, nota;     // nota x10; ano 0 = sem data
+  float pop;
+  char  nomeN[120], origN[120];      // normalizados: idioma do app e original
+  char  poster[64], fundo[64];       // caminhos ("/abc.jpg") ou ""
+} SpotTitulo;
+int  spottitulo_extrair(const char *json, int serie, SpotTitulo *out, int max);
+// -1 enquanto pendente (ou falhou), senao quantos.
+int  spottitulo_n(const char *termo);
+// O titulo do TMDB que e `ci`: mesmo id, ou mesmo nome e tipo com ano a no maximo
+// um de distancia. Sem ano no resultado, so casa sem homonimo
+// ou com um que tenha 20 vezes mais votos que os outros somados.
+int  spottitulo_casa(const SpotTitulo *v, int n, const CatItem *ci);
+// Copia a lista do termo (para pontuar varios sem tomar a trava a cada um).
+int  spottitulo_lista(const char *termo, SpotTitulo *out, int max);
+// Placar 0..1000 de `ci` para o termo ja normalizado. `t` = o casado ou NULL.
+int  spottitulo_placar(const char *alvo, const CatItem *ci, const SpotTitulo *t, int daPessoa);
+// 100 igual, 90 igual sem artigo, 80 comeca, 70, 60 palavra no meio, 40, 0.
+int  spottitulo_nome(const char *t, const char *alvo);
 
 // Le a resposta de /search/person. Pura (testes). So entra quem tem id e um
 // titulo conhecido com id (sem ele nao ha pagina onde abrir a filmografia).
@@ -44,6 +73,8 @@ void spotpessoa_atualizar(unsigned agora);
 // Quantas pessoas ha para `termo`, -1 enquanto pendente ou SPP_FALHOU.
 // Uma falha vale apenas ate mudar o termo normalizado, inclusive ao limpar.
 int  spotpessoa_n(const char *termo);
+// 1 = ha chave e a resposta de `termo` ainda nao veio nem falhou: vale esperar.
+int  spotpessoa_vem(const char *termo);
 int  spotpessoa_item(const char *termo, int i, SpotPessoa *out);
 // Muda quando chega resposta nova: o Spotlight remonta.
 unsigned spotpessoa_geracao(void);

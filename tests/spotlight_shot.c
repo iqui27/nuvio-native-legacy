@@ -39,6 +39,7 @@
 #include "ajustes.h"
 #include "ajustes_ux.h"
 #include "gfx.h"
+#include "anim.h"
 #include "text.h"
 #include "tex_cache.h"
 #include "catalogo.h"
@@ -124,6 +125,7 @@ static void quadro(void) {
   tex_novo_quadro();
   tex_bombear(16);
   gfx_novo_quadro();
+  anim_dt_quadro = 1.0f / 60.0f;
   spot_atualizar(1.0f / 60.0f, agora);
   glClearColor(0.051f, 0.051f, 0.051f, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT);
@@ -194,6 +196,10 @@ int main(int argc, char **argv) {
   gfx_icones_dir("deploy/app/art");
   dados_iniciar(dir);
   assert(!strcmp(dados_dir(), dir));
+  if (getenv("NUVIO_SHOT_TEMA")) {   // indice de TEMA_ACENTO, para ver com o acento de quem reclamou
+    char ta[700]; FILE *tf; snprintf(ta, sizeof ta, "%s/ajustes.txt", dir);
+    if ((tf = fopen(ta, "w"))) { fprintf(tf, "selected_theme %s\n", getenv("NUVIO_SHOT_TEMA")); fclose(tf); }
+  }
   ajustes_iniciar();
   // NUVIO_SHOT_PT=1: interface em portugues (a lingua dos mockups), para a
   // comparacao lado a lado medir o mesmo texto.
@@ -203,6 +209,32 @@ int main(int argc, char **argv) {
     snprintf(aj, sizeof aj, "%s/ajustes.txt", dados_dir());
     if ((f = fopen(aj, "w"))) { fprintf(f, "idioma 0\n"); fclose(f); }
     ajustes_dir(dados_dir());
+  }
+  // NUVIO_SHOT_VIVO="silo,batman" com NUVIO_TMDB_DIR: so estas buscas, na rede de
+  // verdade (TMDB e Cinemeta), para olhar ordem e artes. Sem conta.
+  if (getenv("NUVIO_SHOT_VIVO") && getenv("NUVIO_TMDB_DIR")) {
+    char termos[200], cd[700], nm[80], *t, *ctx = NULL;
+    desc_tmdb(getenv("NUVIO_TMDB_DIR"));
+    desc_alvos_busca_zerar();
+    { static CatItem sem; memset(&sem, 0, sizeof sem);   // sem Home o catalogo recusa os itens da busca
+      snprintf(sem.imdb, sizeof sem.imdb, "tt0000001"); snprintf(sem.titulo, sizeof sem.titulo, "zzz");
+      snprintf(sem.tipo, sizeof sem.tipo, "movie"); cat_definir(&sem, 1); }
+    snprintf(cd, sizeof cd, "%s/img", dir); mkdir(cd, 0755); tex_cache_dir(cd);
+    ajustes_definir_vidro(1);
+    snprintf(termos, sizeof termos, "%s", getenv("NUVIO_SHOT_VIVO"));
+    for (t = strtok_r(termos, ",", &ctx); t; t = strtok_r(NULL, ",", &ctx)) {
+      int i;
+      spot_abrir(0); digitar(t);
+      snprintf(nm, sizeof nm, "vivo-%s", t); capturaEm(saida, "vivo-espera", 5000);
+      paraLista(); capturaEm(saida, nm, 5000);
+      for (i = 0; i < spot_n_linhas(); i++) printf("vivo %s: tipo %d %s\n", t, spot_linha_tipo(i), spot_linha_texto(i));
+      if ((i = achar(T_PESSOA, NULL)) >= 0) {
+        int k; for (k = 0; k < 30 && spot_linha_focada() != i; k++) tecla(SDLK_DOWN);
+        snprintf(nm, sizeof nm, "vivo-%s-pessoa", t); capturaEm(saida, nm, 4000);
+      }
+      spot_fechar();
+    }
+    return 0;
   }
   ajustes_definir_vidro(0);   // as capturas comuns sao do solido; -vidro* liga
 
@@ -256,12 +288,18 @@ int main(int argc, char **argv) {
   assert(spot_n_linhas() == 0 && spot_altura_corpo() < 1.0f);
   fechar();
 
-  { static const char *termos[] = { "duna", "breaking bad", "interestelar", "the office" };
-    int i; for (i = 0; i < 4; i++) buscasrec_registrar(termos[i]); }
+  { static const char *termos[] = { "duna", "the martian", "fallout", "the prestige", "the office" };
+    int i; for (i = 0; i < 5; i++) buscasrec_registrar(termos[i]); }
 
   spot_abrir(0);
   capturaQuadros(saida, "entrada", 5);
   captura(saida, "vazio");
+  if (getenv("NUVIO_SHOT_RECENTES")) {   // so as recentes, com foco e com o teclado
+    ajustes_definir_vidro(1); captura(saida, "rec-vidro");
+    tecla(SDLK_DOWN); tecla(SDLK_RIGHT); captura(saida, "rec-foco");
+    tecla(SDLK_ESCAPE); tecla(SDLK_RETURN); captura(saida, "rec-teclado"); fechar(); spot_abrir(0); captura(saida, "vazio");
+    ajustes_definir_vidro(0);
+  }
   assert(achar(T_RECENTE, "the office") >= 0);
 
   { float h0 = spot_altura_corpo(), h1;
@@ -306,6 +344,17 @@ int main(int argc, char **argv) {
   assert(!spot_consulta()[0] && spot_aberto() && spot_foco_campo() == 0);
   digitar("the");
   captura(saida, "teclado-app");
+  // As trocas de pagina: sinais (4a tecla da fileira de baixo) e alfabeto (5a).
+  { int i;
+    for (i = 0; i < 6; i++) tecla(SDLK_DOWN);
+    for (i = 0; i < 3; i++) tecla(SDLK_RIGHT);
+    tecla(SDLK_RETURN); captura(saida, "teclado-sinais"); tecla(SDLK_RETURN);
+    tecla(SDLK_RIGHT);
+    tecla(SDLK_RETURN); captura(saida, "teclado-alfabeto2");
+    tecla(SDLK_RETURN); captura(saida, "teclado-alfabeto3");
+    tecla(SDLK_RETURN);
+    ajustes_definir_vidro(1); captura(saida, "teclado-vidro"); ajustes_definir_vidro(0); }
+  assert(!strcmp(spot_consulta(), "the"));
   { int i; for (i = 0; i < 6; i++) tecla(SDLK_RIGHT); }   // passa da ultima coluna
   assert(spot_linha_focada() >= 0 && !spot_teclado_app_aberto());
   fechar();
