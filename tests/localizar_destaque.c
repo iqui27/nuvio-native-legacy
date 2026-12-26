@@ -69,6 +69,9 @@ int main(void) {
               "\"images\":{\"logos\":[{\"iso_639_1\":\"pt\",\"file_path\":\"/pt.png\"}]}}";
 
   item(&v[0], "tt0000201");
+  char chave[64];
+  locChave(chave, sizeof chave, "movie", v[0].imdb);
+  locGuardar(chave, v[0].titulo, v[0].sinopse, v[0].logo, "", 1);
   cat_definir_tudo(v, 1, NULL, 0);
   pedir();
   assert(!strcmp(cat_item(0)->titulo, "Titulo em portugues"));
@@ -89,6 +92,15 @@ int main(void) {
   assert(!strcmp(v[0].logo, "https://image.tmdb.org/t/p/w500/pt.png"));
   assert(!strcmp(v[0].backdrop, "https://a.test/fundo.jpg"));
   puts("ok  lote novo do addon ja sai traduzido");
+  item(v, "tt0000201");
+  strcpy(v[0].origem, "addon");
+  fakeLogoAddon = 1;
+  assert(aplicarLocItem(v));
+  assert(!strcmp(v[0].logo, "https://a.test/en.png"));
+  v[0].logo[0] = 0;
+  assert(aplicarLocItem(v));
+  assert(!strcmp(v[0].logo, "https://image.tmdb.org/t/p/w500/pt.png"));
+  fakeLogoAddon = 0;
 
   tmdbFilme = "{\"id\":278,\"title\":\"\xeb\x8d\x94 \xec\xa7\x80\",\"overview\":\"\",\"images\":{\"logos\":[]}}";
   item(&v[0], "tt0000202");

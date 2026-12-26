@@ -533,6 +533,9 @@ int main(void) {
       if (strcmp(ultima, player)) { snprintf(ultima, sizeof ultima, "%s", player); gets++; }
     }
     assert(gets == 1);
+    snprintf(a.logo, sizeof a.logo, "%s", "https://image.tmdb.org/t/p/w500/pt.png");
+    assert(!strcmp(artehero_logo_sessao(&a), ultima));
+    assert(!strcmp(artehero_logo_sessao_observar(&a), "https://image.tmdb.org/t/p/w1280/pt.png"));
     { CatItem b = item("", "", "tt-logo-2");
       snprintf(b.tipo, sizeof b.tipo, "%s", "movie");
       snprintf(b.logo, sizeof b.logo,
@@ -547,7 +550,7 @@ int main(void) {
   // Contratos de transição: sem logo na abertura, a primeira boa entra; uma
   // URL enriquecida diferente não troca a arte já escolhida; identidade/tipo
   // diferentes não herdam a seleção; e falha definitiva libera a nova URL.
-  { CatItem vazio = item("", "", "tt-logo-empty");
+  { CatItem vazio = item("", "", "local-logo-empty");
     snprintf(vazio.tipo, sizeof vazio.tipo, "%s", "movie");
     artehero_logo_sessao_iniciar(&vazio);
     assert(artehero_logo_sessao(&vazio) == NULL);

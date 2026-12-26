@@ -817,6 +817,11 @@ const char *artehero_logo_sessao_observar(const CatItem *item) {
     snprintf(logoSessao.imdb, sizeof logoSessao.imdb, "%s", item->imdb);
     snprintf(logoSessao.tipo, sizeof logoSessao.tipo, "%s", item->tipo);
   }
+  // So a Home em primeiro plano observa a arte recebida depois do foco.
+  // Detalhe e player continuam lendo o snapshot sem atualiza-lo.
+  const char *atual = artehero_url_logo(item->logo);
+  if (atual && atual[0] && strcmp(atual, logoSessao.url) && !falhou(atual))
+    logo_sessao_guardar(atual);
   if (logoSessao.url[0] && !falhou(logoSessao.url)) return logoSessao.url;
   logoSessao.url[0] = 0;
   const char *url = logoAutomatico(item);

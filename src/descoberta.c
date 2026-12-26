@@ -7811,21 +7811,34 @@ static int locValoresTipo(const char *tipo, const char *id, char *tit, size_t nt
   return locLerParcial(chave, tit, nt, sin, ns, logo, nl, fundo, nf);
 }
 
+// A entrada do Continuar pode ser inteiramente do addon. A do destaque
+// registra que o TMDB ja foi consultado, inclusive quando so trouxe texto.
+static void ldChave(char *dst, size_t n, const char *tipo, const char *id) {
+  char chave[64];
+  locChave(chave, sizeof chave, tipo, id);
+  snprintf(dst, n, "ld:%.60s", chave);
+}
+
 static int locValoresDoItem(const CatItem *c, char *tit, size_t nt, char *sin, size_t ns,
                             char *logo, size_t nl, char *fundo, size_t nf) {
-  char id[24];
+  char id[24], chave[64], t[160], s[900], l[512];
   const char *tipo;
+  int ok = 0, tem;
   if (!locChaveDoItem(c, id, sizeof id, &tipo)) return 0;
   locLerDisco();
-  if (locValoresTipo(tipo, id, tit, nt, sin, ns, logo, nl, fundo, nf))
-    return 1;
-  // Tipo incerto ("anime", por exemplo) entra aqui como series pelo
-  // locChaveDoItem, mas a ficha pode ter provado filme e gravado sob movie.
-  // So esse caso procura o outro tipo: em movie/series exatos uma traducao do
-  // tipo oposto seria outro titulo com o mesmo IMDb, nao uma boa reserva.
-  if (strcmp(c->tipo, "movie") && strcmp(c->tipo, "series"))
-    return locValoresTipo("movie", id, tit, nt, sin, ns, logo, nl, fundo, nf);
-  return 0;
+  tem = locValoresTipo(tipo, id, tit, nt, sin, ns, logo, nl, fundo, nf);
+  if (!tem && strcmp(c->tipo, "movie") && strcmp(c->tipo, "series"))
+    tem = locValoresTipo("movie", id, tit, nt, sin, ns, logo, nl, fundo, nf);
+  ldChave(chave, sizeof chave, tipo, id);
+  if (locLerEx(chave, t, sizeof t, s, sizeof s, l, sizeof l, NULL, 0, &ok, 1) && ok) {
+    if (!tem) tit[0] = sin[0] = logo[0] = fundo[0] = 0;
+    if (t[0]) snprintf(tit, nt, "%s", t);
+    if (s[0]) snprintf(sin, ns, "%s", s);
+    if (l[0]) snprintf(logo, nl, "%s", l);
+    tem = 1;
+  }
+  if (tem && ajustes_logo_addon() && c->origem[0] && c->logo[0]) logo[0] = 0;
+  return tem;
 }
 static int aplicarLocItem(CatItem *c) {
   char tit[160], sin[900], logo[512], fundo[512];
@@ -8138,7 +8151,6 @@ static int ldValores(const CatItem *c, char *tit, size_t nt, char *sin, size_t n
   char fundo[512];
   if (!locValoresDoItem(c, tit, nt, sin, ns, logo, nl, fundo, sizeof fundo)) return 0;
   if (!sin[0]) tit[0] = 0;
-  if (ajustes_logo_addon() && c->origem[0] && c->logo[0]) logo[0] = 0;
   return (tit[0] && strcmp(tit, c->titulo)) || (sin[0] && strcmp(sin, c->sinopse)) ||
          (logo[0] && strcmp(logo, c->logo));
 }
@@ -8165,10 +8177,10 @@ static int ldFalta(const CatItem *c, int *rede) {
   int ok = 0;
   *rede = 0;
   if (!locChaveDoItem(c, id, sizeof id, &tipo)) return 0;
-  if (ldValores(c, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo)) return 1;
-  locChave(chave, sizeof chave, tipo, id);
+  ldChave(chave, sizeof chave, tipo, id);
   if (locLerEx(chave, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo,
-               fundo, sizeof fundo, &ok, 1)) return 0;
+               fundo, sizeof fundo, &ok, 1))
+    return ldValores(c, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo);
   snprintf(neg, sizeof neg, "l:%.21s", id);
   if (hsNegativo(neg)) return 0;
   *rede = 1;
@@ -8207,7 +8219,7 @@ static void *fioLocalizarDestaque(void *u) {
         SDL_Delay(HSIN_PAUSA_MS);          // quem so passa pelo card nao gera pedido
         if (ldMudou()) { free(e); break; }
         locChaveDoItem(e, id, sizeof id, &tipo);
-        locChave(chave, sizeof chave, tipo, id);
+        ldChave(chave, sizeof chave, tipo, id);
         tit[0] = sin[0] = logo[0] = 0;
         if (!textoDoTmdb(tipo, id, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo)) {
           snprintf(neg, sizeof neg, "l:%.21s", id);
