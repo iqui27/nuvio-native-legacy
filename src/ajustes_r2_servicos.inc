@@ -212,11 +212,13 @@ static int psEvento(SDL_Keycode k) {
   if (dy) r2Bater(dy);
   return 1;
 }
+static void lkAtualizar(float dt, int red);   // ajustes_r2_pin.inc
 static void psAtualizar(float dt, int red, int abrindo) {
   int q = psQuer(), i;
   if (q) psPag = q;
   psCenaAtualizar(dt, red);
   lgAtualizar(dt, red);
+  lkAtualizar(dt, red);
   if (!psAtiva()) { psAjuda = 0; psLink = 0; }
   if (red || abrindo) { psL = q ? 1.0f : 0.0f; psLV = 0; }
   else psL = r2Mola(&psLV, psL, q ? 1.0f : 0.0f, dt, NV_MOTION_AJ_PAINEL_W);

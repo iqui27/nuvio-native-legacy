@@ -316,7 +316,7 @@ int lugares_passo(uint32_t agora, int autoLimpar, int ocupado) {
   if (i || !lugares_ler(o)) return 0;
   if (tinha >= 0 && o[LUGAR_USB].existe != tinha) ev = o[LUGAR_USB].existe ? 1 : -1;
   tinha = o[LUGAR_USB].existe;
-  if (autoLimpar && !ocupado)
+  if (autoLimpar && !ocupado && !p2pmotor_ativo())   // de pe sem player: pode estar ajudando outra TV
     for (i = 0; i < LUGAR_N; i++)
       if (o[i].existe && o[i].livre < o[i].total / 10 && o[i].filmes > (256u << 20)) { lugares_limpar(LUGAR_FILMES); break; }
   return ev;

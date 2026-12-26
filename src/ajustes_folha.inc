@@ -147,7 +147,7 @@ static void afAvatar(GfxRect r, int i, float a) {
   while (n < sizeof ini - 1 && ((unsigned char)p->nome[n] & 192) == 128) n++;
   memcpy(ini, p->nome, n);
   if (n == 1) ini[0] = (char)toupper((unsigned char)ini[0]);
-  { TxtLinha t = txt_linha_bruta(TXT_VOD_22B, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+  { TxtLinha t = txt_linha_bruta(r.w > 100.0f ? TXT_VOD_52B : TXT_VOD_22B, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
     txt_desenhar_alpha(t, r.x + (r.w - t.w) * 0.5f, r.y + (r.h - t.h) * 0.5f, a); }
 }
 static void ajPinDono(int indice) {

@@ -11,6 +11,7 @@ const char *dados_dir(void) { return tv; }
 const char *dvr_pasta(void) { return dvr; }
 long tex_cache_disco_bytes(void) { return imgs ? 0 : 3 << 20; }
 long cachearte_nativo_limpar(long *b) { (void)b; imgs++; return 1; }
+int p2pmotor_ativo(void) { return 0; }
 void p2pmotor_parar(void) { parou++; }
 void p2pmotor_limpar_sobra(void) { sobra++; }
 int p2pmotor_usb_volume(char *o, size_t n) { if (!temUsb) return 0; snprintf(o, n, "%s", usb); return 1; }

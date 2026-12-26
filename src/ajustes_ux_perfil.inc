@@ -98,7 +98,9 @@ static int pfPedidoAtual(void) {
   return p && !strcmp(p->nome, pfPendNome);
 }
 
+static int pfSemTeclado;   // quem pergunta tem o proprio teclado (ajustes_r2_pin.inc)
 static void pfAbrirPin(const char *titulo, const char *dica) {
+  if (pfSemTeclado) return;
   teclado_abrir_com(titulo, dica, ADMIN_PIN_MAX, "0123456789", NULL);
   teclado_tipo(TECLADO_TIPO_SENHA);
   teclado_mascarar(1);teclado_ocultar_contador(1);

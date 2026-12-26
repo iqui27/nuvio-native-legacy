@@ -3239,6 +3239,8 @@ static void pfPinCancelado(void);
 static int  pfDigitado(const char *pin);
 static int  pfTela;
 static void pfDesenhar(void);
+static int lkAtiva(void);   // ajustes_r2_pin.inc: a pagina dos Ajustes travados
+static void lkEvento(SDL_Keycode k), lkDesenhar(void);
 #ifdef AJUSTES_TESTE
 void perfis_teste_definir(const char *const *nomes, const int *pin, int quantos, int ativo);
 static void pfAbrirPin(const char *titulo, const char *dica);
@@ -13638,6 +13640,7 @@ static void eventoTela(const SDL_Event *e) {
       return;
     } }
   // A folha de aviso de memoria (mais fileiras/itens) e modal e vem antes de tudo.
+  if (lkAtiva()) { lkEvento(k); return; }
   if (pfTela) { pfEvento(k); return; }
   if (afCt.passo) { afCtEvento(k); return; }
   if (riscoFolha) { riscoFolhaEvento(k); return; }
@@ -15182,6 +15185,7 @@ static int ajFolhaVisivel(void);
 static void ajFolhaAviso(const char *t);
 #include "ajustes_ux_desenho.inc"
 #include "ajustes_ux_perfil_desenho.inc"
+#include "ajustes_r2_pin.inc"
 #include "ajustes_tri_desenho.inc"
 #include "ajustes_folha.inc"
 
@@ -15447,6 +15451,7 @@ static void ajDesenharTudo(Uint32 agora) {
   if (ajQuadroPlugins) { AjPluginsVista v = { 0, ajQuadroPlugins - 1, 0, 0, "" }; ajustes_desenhar_plugins(&v); return; }
 #endif
   montarTela();
+  if (lkAtiva()) { ponteiro_camada(); tfSumir(&ajFolha); lkDesenhar(); return; }   // nada dos Ajustes por tras
   if (triBladeLayout() && guiaAberto && guiaVis > .99f) { ponteiro_camada(); guiaTvDesenhar(1); ajFolhaDesenhar(); return; }
   if (guiaAberto && !triBladeLayout()) { ponteiro_camada(); guiaDesenhar(); return; }
   int piso = triBladeLayout() && ajPisoPronto();   // com a folha aberta, a pagina de tras vem da copia

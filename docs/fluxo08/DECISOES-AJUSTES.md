@@ -134,7 +134,8 @@ Prompts dos 22 cartões: `images/ajustes-tour/PROMPTS.md`.
 
 **Decidido em 25/12**
 
-- Armazenamento (Esta TV): só a primeira etapa. Faltam pasta na rede, Tailscale, o aviso de pendrive novo, escolher onde ficam as gravações, a velocidade medida e apagar sozinho.
+- Armazenamento: falta o Tailscale embutido no app, tocar uma gravação a partir dos Ajustes e procurar NAS na rede.
+- Acertar a miniatura: as duas imagens lado a lado da prancha. Com os Ajustes abertos não há quadro do vídeo para comparar.
 - O motor do Sense dos Ajustes vai para o Sense completo, em PR separado.
 
 **Trabalho que falta**
@@ -158,10 +159,14 @@ Prompts dos 22 cartões: `images/ajustes-tour/PROMPTS.md`.
 
 Os três primeiros e o `DECISOES.md` ficam na pasta de trabalho, fora do repositório.
 
-## Armazenamento (25/12/2026)
+## Armazenamento, Gravações e PIN (25/12/2026)
 
-- Uma página só, em Esta TV › Armazenamento, com o que existe hoje: esta TV e o pendrive. As pranchas `Y7JXXk` e `XfS1C` viraram uma tela, porque com dois lugares duas telas seriam quase vazias.
-- Os números são medidos (`src/lugares.c`), num fio próprio e com prazo. O que não couber no prazo conta como "Outros arquivos". Uma pasta `p2p` sem a nossa marca é da pessoa.
-- "Cache do P2P", "Limite de espaço do P2P", "Cache USB para links diretos" e "Limpar cache" vieram para cá com a mesma chave salva. Seguem dependendo do P2P: soltar isso faria quem já tem um pendrive passar a receber cache sem pedir.
-- "Pausar e voltar a TV ao vivo" continua em TV ao vivo.
-- Apagar pede OK duas vezes, e uma seta cancela. Só sai o que o app baixa de novo: gravações, pausa, contas e progresso ficam. Com um vídeo aberto, o cache de filmes não sai.
+- Armazenamento tem três páginas: Lugares, O que vai para onde e Liberar espaço. Os números são medidos (`src/lugares.c`), num fio próprio e com prazo. Uma pasta `p2p` sem a nossa marca é da pessoa.
+- As opções de cache do P2P mudaram de lugar com a mesma chave salva e seguem dependendo do P2P: soltar isso faria quem já tem um pendrive passar a receber cache sem pedir.
+- Apagar pede OK duas vezes, para o mesmo item; uma seta cancela. Com um vídeo aberto, o cache de filmes não sai.
+- "Apagar cache sozinho" nasce ligado, como na prancha: só com menos de 10% livres, sem vídeo e sem o motor P2P de pé.
+- "Copiar os ajustes" nasce desligado. A cópia leva só o que `ajustePortavel` deixa ir para a conta: nenhuma senha, chave ou conta. Trazer valida cada valor.
+- Cópia das gravações na rede por WebDAV (`https://`), porque o SMB do curl é a versão 1, que os NAS de hoje desligam. Em `http://` a senha só vai por Digest. O teste grava, lê e apaga 32 MB.
+- Tailscale: com o app oficial na TV, o endereço 100.x ou `.ts.net` serve no campo do servidor. A biblioteca embutida não entrou.
+- O aviso de pendrive novo não muda nada sozinho. Procurar o pendrive grava uma prova nele; por isso só se procura quando a lista de discos montados muda.
+- Ajustes travados: página inteira, sem os Ajustes por trás. A conferência é a mesma de `ajustes_ux_perfil.inc`. Ela não abre o teclado do app, que escondido engoliria as teclas.
