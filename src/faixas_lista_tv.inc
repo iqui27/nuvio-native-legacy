@@ -54,7 +54,7 @@ static void auvFaixa(int i, GfxRect r, float dt, float a) {
     snprintf(val, sizeof val, "%d", g->nF + g->nV);
   } else { seta = 1; ic = "aj_layers"; snprintf(nome, sizeof nome, "%s", i18n("All languages")); snprintf(sub, sizeof sub, i18n("%d languages, with the other sources' versions"), auGN);
 #else
-  } else if (tipo == FXA_DOPASUJ) { ic = "aj_zap"; snprintf(nome, sizeof nome, "%s", i18n(audioext_dopasuj_ativo() ? "Matching automatically\xe2\x80\xa6" : "Match automatically")); snprintf(sub, sizeof sub, "%s", i18n("Compares both audios, in the same language when it can (about 40 s)"));
+  } else if (tipo == FXA_DOPASUJ) { ic = "aj_zap"; snprintf(nome, sizeof nome, "%s", i18n(audioext_dopasuj_ativo() ? "Matching automatically\xe2\x80\xa6" : "Match automatically")); snprintf(sub, sizeof sub, "%s", i18n("Compares both audios, in the same language when it can (about 2 min)"));
 #endif
   }
   if (sub[0] && strlen(sub) <= 5) for (char *c = sub; *c; c++) if (*c >= 'a' && *c <= 'z') *c -= 32;   // so a sigla: "aac"
