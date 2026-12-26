@@ -406,6 +406,11 @@ static void dfData(long long quando, char *s, size_t tam) {
   snprintf(s, tam, "%s, %s", i18n(DIAS_SEM[sem]), d);
 }
 
+static void dfQuando(long long quando, int aprox, char *s, size_t tam) {
+  if (aprox) snprintf(s, tam, "%s", i18n("data aprox."));
+  else dfData(quando, s, tam);
+}
+
 // Tres linhas: quando foi; duracao e nota; a musica e o que ficou.
 static void dfTexto(float a) {
   const FitaItem *t = &D.f.v[D.vis];
@@ -423,7 +428,7 @@ static void dfTexto(float a) {
     gfx_tex_aspect_atual = 0;
   } else escreverTokBruta(F00_TXT(HERO), nome, NV_C_GLASS_FG, x, 346.0f, 1100.0f, a);
 
-  dfData(t->e.quando, s, sizeof s);
+  dfQuando(t->e.quando, fita_aprox(t), s, sizeof s);
   if (ep[0]) snprintf(s + strlen(s), sizeof s - strlen(s), " · %s", ep);
   escreverTokBruta(papelTitle(), s, NV_C_GLASS_FG_88, x, y, 1100.0f, a);
 
@@ -498,7 +503,7 @@ static void dfFita(float a, int ptr) {
     fita_cartaz(r, D.f.v[i].poster, D.fora[i] ? .45f : i == D.sel ? 1 : .82f, f, a * c);
     if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ptrDfItem, 0, i);
     if (D.fora[i] || (i && D.f.v[i - 1].dia == D.f.v[i].dia && !D.fora[i - 1] && i != D.sel && r.w < 60)) continue;
-    snprintf(s, sizeof s, "%d", D.f.v[i].dia);
+    snprintf(s, sizeof s, fita_aprox(&D.f.v[i]) ? "~%d" : "%d", D.f.v[i].dia);
     TxtEstilo e = i == D.sel ? papelTitle() : papelBody();
     float w = (float)txt_largura_familia(e, s, txt_fonte_interface());
     escreverTokBruta(e, s, i == D.sel ? NV_C_GLASS_FG : NV_C_GLASS_FG_45, r.x + (r.w - w) * .5f, FITA_DIA_Y + (i == D.sel ? 14 : 20), 0, a * c);
@@ -542,7 +547,7 @@ static void dfNota(float v, float a, int ptr) {
   acento(&ar, &ag, &ab);
   dfTitulo(&t, nome, sizeof nome, ep, sizeof ep);
   escreverTokBruta(F00_TXT(HERO), nome, NV_C_GLASS_FG, x, 228.0f, 1290.0f, k);
-  dfData(t.e.quando, s, sizeof s);
+  dfQuando(t.e.quando, t.e.flags & DIARIO_F_DATA_APROX, s, sizeof s);
   if (t.e.durSeg >= 60) formatarDuracaoCol(t.e.durSeg / 60, dur, sizeof dur);
   if (ep[0]) snprintf(s + strlen(s), sizeof s - strlen(s), " · %s", ep);
   if (dur[0]) snprintf(s + strlen(s), sizeof s - strlen(s), " · %s", dur);
@@ -612,7 +617,7 @@ static void dfAcoes(float v, float a, int ptr) {
   montarAcoesFolha(&S.folhaEnt, &la);
   dfTitulo(&t, nome, sizeof nome, ep, sizeof ep);
   escreverTokBruta(F00_TXT(HERO), nome, NV_C_GLASS_FG, x, 228.0f, 1290.0f, k);
-  dfData(t.e.quando, s, sizeof s);
+  dfQuando(t.e.quando, t.e.flags & DIARIO_F_DATA_APROX, s, sizeof s);
   if (ep[0]) snprintf(s + strlen(s), sizeof s - strlen(s), " · %s", ep);
   if (t.e.dormiuSeg > 0 && (t.e.flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS))) {
     char d[80];
@@ -643,7 +648,7 @@ static void dfAcoes(float v, float a, int ptr) {
       snprintf(dsc, sizeof dsc, i18n("de %s"), m);
       ico = "aj_play"; rot = i18n("Retomar de onde dormiu"); desc = dsc;
     } else if (id == ACT_NAO_DORMI) { ico = "aj_moon"; rot = i18n("Não dormi"); desc = i18n("remove a marca de sono"); }
-    else if (id == ACT_DATA) { rot = i18n("Data"); dfData(S.folhaEnt.quando, dsc, sizeof dsc); desc = dsc; }
+    else if (id == ACT_DATA) { rot = i18n("Data"); dfQuando(S.folhaEnt.quando, S.folhaEnt.flags & DIARIO_F_DATA_APROX, dsc, sizeof dsc); desc = dsc; }
     else if (id == ACT_NOTA) {
       ico = "aj_star"; rot = i18n("Nota e tags");
       if (S.folhaEnt.nota10) { snprintf(dsc, sizeof dsc, "%s: %d", i18n("Sua nota"), S.folhaEnt.nota10); desc = dsc; }
@@ -758,9 +763,10 @@ static void dfDias(float v, float a, int ptr) {
   float k = dfK(v, 0) * a, x = 1320.0f;
   diaSemanaEpoch(S.ano, S.mes, 1, &sem);
   escreverTokBruta(papelDisplay(), i18n("Diário"), NV_C_GLASS_FG_66, FITA_X, 58.0f, 600.0f, k);
-  snprintf(s, sizeof s, D.f.diasAtivos == 1 ? i18n("1 dia") : i18n("%d dias"), D.f.diasAtivos);
+  s[0] = 0;                               // so datas aproximadas: nenhum dia a contar
+  if (D.f.diasAtivos) snprintf(s, sizeof s, D.f.diasAtivos == 1 ? i18n("1 dia") : i18n("%d dias"), D.f.diasAtivos);
   idioma_mes_ano(idi, i18n(MESES[S.mes - 1]), S.ano, e, sizeof e);
-  snprintf(s + strlen(s), sizeof s - strlen(s), " · %s", e);
+  snprintf(s + strlen(s), sizeof s - strlen(s), "%s%s", s[0] ? " · " : "", e);
   escreverTokBruta(F00_TXT(HERO), s, NV_C_GLASS_FG, FITA_X, 124.0f, 1500.0f, k);
   for (int d = 0; d < 7; d++) {
     static const char *const CURTO[7] = { "Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb" };
@@ -812,6 +818,7 @@ static void dfDias(float v, float a, int ptr) {
     escreverTokBruta(papelTitle(), nome, NV_C_GLASS_FG, x + 136.0f, y + 36.0f, 368.0f, k);
     if (D.f.v[j].nota) snprintf(s, sizeof s, "%s%s%s: %d", ep, ep[0] ? " · " : "", i18n("Sua nota"), D.f.v[j].nota);
     else snprintf(s, sizeof s, "%s", ep);
+    if (fita_aprox(&D.f.v[j])) snprintf(s + strlen(s), sizeof s - strlen(s), "%s%s", s[0] ? " · " : "", i18n("data aprox."));
     escreverTokBruta(papelBodyL(), s, NV_C_GLASS_FG_66, x + 136.0f, y + 78.0f, 368.0f, k);
     y += 190.0f; n++;
   }

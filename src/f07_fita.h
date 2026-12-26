@@ -31,6 +31,7 @@
 typedef struct {
   DiarioEntrada e;                // a vez mais recente deste titulo neste dia
   int dia, n;                     // n = episodios vistos no dia
+  int aprox;                      // quantos deles sem data de verdade (conta sem hora)
   int epDe, epAte;                // faixa de episodios da mesma temporada; 0 = varias
   unsigned flags;
   int nota;
@@ -40,7 +41,8 @@ typedef struct {
 typedef struct {
   FitaItem *v;
   int n, ano, mes, dias;
-  int filmes, episodios, diasAtivos;
+  int filmes, episodios;
+  int diasCom, diasAtivos;        // dias com cartaz; e, desses, os de data certa
 } Fita;
 
 typedef struct { float cx, w; } FitaPos;
@@ -73,6 +75,9 @@ static inline int fita_dia(long long quando) {
   return m.tm_mday;
 }
 
+// Data de verdade em nenhuma das vezes: o dia do cartaz e so um palpite.
+static inline int fita_aprox(const FitaItem *t) { return t->aprox == t->n; }
+
 typedef struct { Fita *f; } FitaCtx;
 static inline int fita_visita(const DiarioEntrada *e, void *ctx) {
   Fita *f = ((FitaCtx *)ctx)->f;
@@ -91,6 +96,7 @@ static inline int fita_visita(const DiarioEntrada *e, void *ctx) {
   }
   FitaItem *t = &f->v[i];
   t->n++;
+  t->aprox += (e->flags & DIARIO_F_DATA_APROX) != 0;
   if (e->temporada != t->e.temporada) t->epDe = t->epAte = 0;
   else if (t->epDe) {
     if (e->episodio < t->epDe) t->epDe = e->episodio;
@@ -113,23 +119,24 @@ static inline void fita_carregar(Fita *f, int ano, int mes) {
   DiarioFiltro q;
   FitaCtx c = { f };
   if (!f->v && !(f->v = (FitaItem *)calloc(FITA_MAX, sizeof *f->v))) return;
-  f->n = f->filmes = f->episodios = f->diasAtivos = 0;
+  f->n = f->filmes = f->episodios = f->diasCom = f->diasAtivos = 0;
   f->ano = ano; f->mes = mes; f->dias = fita_dias_mes(ano, mes);
   memset(&q, 0, sizeof q);
   q.de = fita_inicio(ano, mes);
   q.ate = fita_inicio(ano, mes + 1);
   diario_percorrer(0, &q, fita_visita, &c);
   // Os nomes tem trava propria: so depois de sair do Diario.
-  for (int i = 0; i < f->n; i++) {
+  for (int i = 0, certo = 0; i < f->n; i++) {
     fita_poster(&f->v[i]);
-    if (!i || f->v[i].dia != f->v[i - 1].dia) f->diasAtivos++;
+    if (!i || f->v[i].dia != f->v[i - 1].dia) { f->diasCom++; certo = 0; }
+    if (!certo && !fita_aprox(&f->v[i])) { f->diasAtivos++; certo = 1; }
   }
 }
 
 // Perfil: a fita inteira em FITA_W. Os dias vazios dividem o que sobra; mes
 // cheio encolhe os cartazes, nunca corta nenhum.
 static inline float fita_hub(const Fita *f, FitaPos *p, float *riscos, int *nRiscos) {
-  int vazios = f->dias - f->diasAtivos, i = 0;
+  int vazios = f->dias - f->diasCom, i = 0;
   float w, vao, x = FITA_X;
   *nRiscos = 0;
   if (!f->n) return 0;

@@ -274,7 +274,7 @@ static void pmMes(Uint32 agora, float a) {
     if (PM.f.episodios) snprintf(s + strlen(s), sizeof s - strlen(s), "%s%s", s[0] ? " · " : "", e);
     if (PM.f.diasAtivos == 1) snprintf(e, sizeof e, "%s", i18n("1 dia"));
     else snprintf(e, sizeof e, i18n("%d dias"), PM.f.diasAtivos);
-    snprintf(s + strlen(s), sizeof s - strlen(s), " · %s", e);
+    if (PM.f.diasAtivos) snprintf(s + strlen(s), sizeof s - strlen(s), " · %s", e);
   }
   escreverTokBruta(papelTitle(), s, NV_C_GLASS_FG_88, x, 308.0f + dy, 1400.0f, a * u);
 }
@@ -318,10 +318,10 @@ static void pmFita(Uint32 agora, float a) {
     fita_cartaz(r, PM.f.v[i].poster, .80f + .20f * anim_clamp(e, 0, 1), .5f * e, a);
     // Um numero por dia, e so quando cabe.
     if (i && PM.f.v[i - 1].dia == PM.f.v[i].dia) continue;
-    int fim = i;
-    char s[8];
-    while (fim + 1 < PM.f.n && PM.f.v[fim + 1].dia == PM.f.v[i].dia) fim++;
-    snprintf(s, sizeof s, "%d", PM.f.v[i].dia);
+    int fim = i, aprox = fita_aprox(&PM.f.v[i]);
+    char s[16];
+    while (fim + 1 < PM.f.n && PM.f.v[fim + 1].dia == PM.f.v[i].dia) aprox &= fita_aprox(&PM.f.v[++fim]);
+    snprintf(s, sizeof s, aprox ? "~%d" : "%d", PM.f.v[i].dia);
     float tn = (float)txt_largura_familia(papelBody(), s, txt_fonte_interface()), cx = (p[i].cx + p[fim].cx) * .5f;
     if (cx - tn * .5f < ultimo + 10.0f) continue;
     ultimo = cx + tn * .5f;

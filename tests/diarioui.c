@@ -765,6 +765,33 @@ static void testeVezesDoDia(void) {
   fsZerar();
 }
 
+// Conta sem hora: a tela diz que a data e aproximada e o dia nao entra na conta.
+static void testeDataAprox(void) {
+  DiarioEntrada it;
+  iniciarCenario("conta-aprox");
+  addEntrada("tt3001", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 5, 20, 0), 0, DIARIO_F_DATA_APROX, 0, 0, 7200, DIARIO_ORIG_TRAKT, 0, 0, "Sem data");
+  addEntrada("tt3002", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 8, 20, 0), 0, 0, 0, 0, 7200, DIARIO_ORIG_PLAYER, 0, 0, "Com data");
+  diarioui_abrir();
+  assert(diarioui_teste_fita_n() == 2 && focoEm("diario:tt3002"));
+  assert(!naTela("data aprox.") && naTela("Quinta, "));
+  assert(naTela("~5"));                                          // o dia do cartaz e palpite
+  tecla(SDLK_LEFT); desenharQuadro();
+  assert(naTela("data aprox.") && !naTela("Segunda, "));
+  tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_RETURN);
+  assert(diarioui_teste_folha() == 4 && naTela("1 dia · ") && naTela("data aprox."));
+  tecla(SDLK_RETURN); tecla(SDLK_RETURN);
+  for (int i = 0; i < 3; i++) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN); assert(focoEm("acao:data"));
+  assert(naTela("data aprox.") == 2);                           // no titulo e na linha Data
+  // Escolher o dia faz a data valer.
+  tecla(SDLK_RIGHT);
+  assert(!naTela("data aprox.") && naTela("Terça, ") == 2);
+  assert(diarioui_teste_item(1, &it) && !strcmp(it.id, "tt3001") && !(it.flags & DIARIO_F_DATA_APROX));
+  diarioui_fechar();
+  diario_esquecer();
+  fsZerar();
+}
+
 // Quem dormiu retoma do ponto; "nao dormi" tira a marca.
 static void testeSono(void) {
   DiarioEntrada it;
@@ -1085,6 +1112,7 @@ int main(void) {
     diario_provedores_registrar(&cb); }
   testeFita();
   testeVezesDoDia();
+  testeDataAprox();
   testeSono();
   testeRecusaComAviso();
   testeStatusNotaLegada();
