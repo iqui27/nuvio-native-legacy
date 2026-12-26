@@ -5162,6 +5162,7 @@ void home_sob_menu(int sim) { homeSobMenu = sim ? 1 : 0; }
 // baixa. Barato no quadro: depois de pedidos os dois, so compara dois inteiros;
 // enquanto a URL nao resolve (catalogo chegando) tenta no maximo a cada 250 ms.
 static void heroPedirLogo(const CatItem *ci, int lay, int cheio);
+extern __attribute__((weak)) void desc_localizar_destaque(const int *idx, int n);
 static int heroInfoItem = -1;
 static void heroPreBuscarInfo(int indice) {
   if (indice < 0 || heroInfoItem == indice) return;
@@ -5178,6 +5179,7 @@ static void heroPreBuscarInfo(int indice) {
     }
   }
   desc_sinopse_hero(lista, n);
+  if (desc_localizar_destaque) desc_localizar_destaque(lista, n);
   heroPedirLogo(cat_item_exato(indice), ajustes_home_layout(), focoHero);
   // Logo dos vizinhos: nivel de logo (fura os fundos) e o MESMO teto do hero,
   // para a chegada nao promover nem decodificar de novo.
@@ -6384,6 +6386,15 @@ static void heroPedirLogo(const CatItem *ci, int lay, int cheio) {
   }
 }
 
+// O logo do titulo em primeiro plano. Quando o traduzido chega depois de o
+// destaque ja estar na tela, o antigo fica ate o novo decodificar: trocar antes
+// deixava o lugar do logo vazio.
+static const char *heroLogoObservar(const CatItem *ci, float maxW) {
+  const char *novo = artehero_logo_sessao_troca(ci);
+  if (novo && tex_obter_logo_larg_qualquer(novo, maxW)) artehero_logo_sessao_trocar(ci, novo);
+  return artehero_logo_sessao_observar(ci);
+}
+
 // A LINHA DE META DO DESTAQUE, pronta para desenhar: o episodio em andamento
 // ("S1 E2 nome", dono 20/09/2026: "A SEGUIR" e o PROXIMO episodio, quem
 // parou no meio "continua de onde parou"), o genero (com o ajuste "Mostrar
@@ -6622,7 +6633,7 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   // O titulo que SAI deslizando so e lido: quem observa e o que fica.
   const char *urlLogo = ci ? ((!principal || detail_aberto() || player_aberto())
                               ? artehero_logo_sessao(ci)
-                              : artehero_logo_sessao_observar(ci)) : NULL;
+                              : heroLogoObservar(ci, heroLogoMaxW(lay, cheio))) : NULL;
   float maxWLogo = heroLogoMaxW(lay, cheio);
   // Durante a troca de enquadramento o decode pede a largura maior (uma textura
   // so) e o desenho mistura as duas larguras junto com a arte.
@@ -6973,7 +6984,7 @@ static void desenhaCopiaRetrato(const CatItem *ci, int principal, float cx, floa
 
   // Logo (o mesmo pedido e o mesmo cache do destaque largo), centrado.
   const char *urlLogo = (!principal || detail_aberto() || player_aberto())
-                      ? artehero_logo_sessao(ci) : artehero_logo_sessao_observar(ci);
+                      ? artehero_logo_sessao(ci) : heroLogoObservar(ci, heroLogoMaxW(lay, cheio));
   float maxWLogo = heroLogoMaxW(lay, cheio);
   GLuint tlogo = urlLogo ? tex_obter_logo_larg_qualquer(urlLogo, maxWLogo) : 0;
   if (principal) {

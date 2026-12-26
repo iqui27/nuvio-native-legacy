@@ -378,6 +378,10 @@ void desc_localizar_indices(const int *idx, int n);
 // /meta do detalhe, em fio proprio e um pedido por vez. Quem falha segue sem
 // sinopse, com a falha no log. Ver o bloco em descoberta.c.
 void desc_sinopse_hero(const int *idx, int n);
+// Titulo, sinopse e logo do TMDB no idioma dos metadados para o titulo em
+// destaque e os vizinhos (home e tela de descanso), em fio proprio. Em ingles,
+// ou com o TMDB desligado, nao faz nada. Barata e repetivel.
+void desc_localizar_destaque(const int *idx, int n);
 // Direcao, generos, duracao e sinopse dos titulos do Explorar (Para agora),
 // do mesmo /meta da pagina do titulo, em fio proprio. So lacunas.
 void desc_ficha_curta(const int *idx, int n);

@@ -1,5 +1,6 @@
 #include "artehero.h"
 #include "artereserva.h"
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -822,6 +823,46 @@ const char *artehero_logo_sessao_observar(const CatItem *item) {
   const char *url = logoAutomatico(item);
   if (url) logo_sessao_guardar(url);
   return url;
+}
+
+// Um lote do destaque (8) ou do Continuar assistindo (32) tem o titulo em foco e
+// outros, e qualquer deles pode ser o da sessao quando o aviso chega: ficam os
+// ultimos.
+#define LOGO_LOC_N 40
+static struct { char imdb[sizeof(((CatItem *)0)->imdb)]; char logo[sizeof(((CatItem *)0)->logo)]; }
+  logoLoc[LOGO_LOC_N];
+static int logoLocProx, logoLocHa;
+static pthread_mutex_t logoLocTrava = PTHREAD_MUTEX_INITIALIZER;
+
+void artehero_logo_sessao_localizado(const char *imdb, const char *logo) {
+  int i;
+  if (!imdb || !imdb[0] || !logo || !logo[0]) return;
+  pthread_mutex_lock(&logoLocTrava);
+  for (i = 0; i < LOGO_LOC_N && strcmp(logoLoc[i].imdb, imdb); i++) ;
+  if (i == LOGO_LOC_N) { i = logoLocProx; logoLocProx = (logoLocProx + 1) % LOGO_LOC_N; }
+  snprintf(logoLoc[i].imdb, sizeof logoLoc[i].imdb, "%s", imdb);
+  snprintf(logoLoc[i].logo, sizeof logoLoc[i].logo, "%s", logo);
+  __atomic_store_n(&logoLocHa, 1, __ATOMIC_RELEASE);
+  pthread_mutex_unlock(&logoLocTrava);
+}
+
+const char *artehero_logo_sessao_troca(const CatItem *item) {
+  const char *url;
+  int i, meu = 0;
+  if (!__atomic_load_n(&logoLocHa, __ATOMIC_ACQUIRE) || !logo_sessao_mesma(item) ||
+      !logoSessao.url[0] || artehero_logo_escolhido(item)) return NULL;
+  // So o logo que o item mostra agora: o catalogo pode ter mudado depois do aviso.
+  pthread_mutex_lock(&logoLocTrava);
+  for (i = 0; i < LOGO_LOC_N && !meu; i++)
+    meu = !strcmp(logoLoc[i].imdb, item->imdb) && !strcmp(logoLoc[i].logo, item->logo);
+  pthread_mutex_unlock(&logoLocTrava);
+  if (!meu) return NULL;
+  url = artehero_url_logo(item->logo);
+  return url && strcmp(url, logoSessao.url) && !falhou(url) ? url : NULL;
+}
+
+void artehero_logo_sessao_trocar(const CatItem *item, const char *url) {
+  if (logo_sessao_mesma(item)) logo_sessao_guardar(url);
 }
 
 const char *artehero_logo_sessao_larg(const CatItem *item, float larg) {

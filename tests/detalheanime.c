@@ -139,7 +139,8 @@ int   ajustes_meta_externo(void)           { return fakeMetaExterno; }
 static int fakeSoCinemeta;
 int   ajustes_meta_so_cinemeta(void)        { return fakeSoCinemeta; }
 int   ajustes_fundo_addon(void)            { return 0; }
-int   ajustes_logo_addon(void)             { return 0; }
+static int fakeLogoAddon;
+int   ajustes_logo_addon(void)             { return fakeLogoAddon; }
 int   ajustes_tmdb_basico(void)            { return fakeTmdbBasico; }
 static int fakeTmdbArte;
 int   ajustes_tmdb_arte(void)              { return fakeTmdbArte; }
