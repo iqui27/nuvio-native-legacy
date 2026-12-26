@@ -196,6 +196,7 @@ static void navigationRange(float,float,float,float,float,float,PonteiroFn,Ponte
 #include "homekitapp.h"
 #include "nvbackend.h"
 #include "p2pmotor.h"
+#include "lugares.h"
 #include "pessoas.h"
 #include "recenviar.h"
 #include "recomenda.h"
@@ -1059,6 +1060,8 @@ typedef enum {
   AJ_FUNDO_ACENTO,
   // Celulares do companion em Conta e servicos (dono, 25/12/2026). Acao; append-only.
   AJ_CEL_CONECTAR,
+  // Armazenamento em Esta TV (dono, 25/12/2026): quanto espaco ha e o que o ocupa. Acao; append-only.
+  AJ_ARMAZENAMENTO,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -2438,6 +2441,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Brilho dos cartões", V_LIGA, 2),                 // local: brilhoCartaoLocal (17/12/2026)
   ESC("Fundo na cor de destaque", V_LIGA, 2),           // local: fundoAcentoLocal
   ACAO("Conectar celular"),
+  ACAO("Espaço nesta TV"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2899,6 +2903,7 @@ static const char *CHAVE[] = {
   "brilhoCartaoLocal",
   "fundoAcentoLocal",
   "-celulares",
+  "-armazenamento",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3109,6 +3114,7 @@ static void uxNotificar(const char *s);
 static int clAberta(void);                 // ajustes_r2_celular.inc
 static void clConectar(void), clFechar(void), clEvento(SDL_Keycode k);
 static const char *clResumo(void);
+static const char *lgResumo(void);         // ajustes_r2_lugares.inc
 static const char *dvrSmbTexto(int op) {
   static char buf[160];
   char host[160] = "", share[128] = "", user[96] = "";
@@ -3234,6 +3240,7 @@ static int valor[] = {
   0, /* brilhoCartaoLocal: Ligado (17/12/2026) */
   1, /* fundoAcentoLocal: Desligado */
   0, /* celulares: acao */
+  0, /* armazenamento: acao */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3257,6 +3264,7 @@ static const int valorPadrao[] = {
   0, /* brilhoCartaoLocal: Ligado (17/12/2026) */
   1, /* fundoAcentoLocal: Desligado */
   0, /* celulares: acao */
+  0, /* armazenamento: acao */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -4454,6 +4462,11 @@ static int ajOpcaoDisponivel(int op) {
   if (op == AJ_TIMESHIFT_LOCAL) return 0;
 #endif
   if (op == AJ_SESSAO_SALA || op == AJ_CEL_CONECTAR) return !edPerfil;
+#ifdef __EMSCRIPTEN__
+  if (op == AJ_ARMAZENAMENTO) return 0;   // no .wgt nao ha disco do app para medir
+#else
+  if (op == AJ_ARMAZENAMENTO) return !edPerfil;
+#endif
   if (op == AJ_MENU_ESPORTES && !layout_modo_mobile() && !layout_desktop_ativo()) return 0;
   if ((op == AJ_PECA || op == AJ_PECA_PAREAR) && !pecatv_disponivel()) return 0;
   if (op == AJ_PECA_PAREAR && valor[AJ_PECA] != 0) return 0;
@@ -11186,6 +11199,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_SENSE_BYOK_APAGAR:
       return FT_SENSE_BYOK_SO_NESTA_TV;
     case AJ_DICASCONTROLE: return "Dicas do controle";
+    case AJ_ARMAZENAMENTO: return "Mostra quanto espaço livre há nesta TV e no pendrive, e o que o Nuvio guarda em cada um. OK mede de novo.";
     case AJ_CEL_CONECTAR: return "Conecte o celular para digitar, buscar e controlar esta TV. A página do Nuvio abre no navegador, sem instalar nada, e você permite com o controle.";
     case AJ_SESSAO_SALA: return "A TV mostra um código. Cada pessoa entra pelo celular, sem instalar nada, e diz sim ou não aos mesmos títulos. A TV abre o primeiro em que todos disseram sim.";
     case AJ_NOVIDADES20: return "O tour do que mudou na 2.0, capítulo por capítulo, com o que vale neste aparelho. Abre do começo.";
@@ -13667,6 +13681,7 @@ static void eventoTela(const SDL_Event *e) {
     if (focoOp == AJ_DICASCONTROLE) { pediuDicasControle = 1; return; }
     if (focoOp == AJ_SESSAO_SALA) { pediuSessaoSala = 1; return; }
     if (focoOp == AJ_CEL_CONECTAR) { clConectar(); return; }
+    if (focoOp == AJ_ARMAZENAMENTO) { lugares_medir(1); return; }
     if (focoOp == AJ_NOVIDADES20) { pediuNovidades20 = 1; return; }
     if (focoOp == AJ_APOIAR) { apoioAbrir(); return; }
     if (focoOp == AJ_ADDONS) { pediuAddons = 1; return; }
@@ -15053,7 +15068,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_PERFIL_ATIVO: case AJ_REMEMBER_PROFILE: case AJ_AJUSTES_DO_PRINCIPAL: case AJ_SYNC: case AJ_SAIR: case AJ_LOGIN_CODIGO:
     case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_ADDONS_LIGADO: case AJ_DEBRID_LIGADO: case AJ_ADDONS_PRINCIPAL: case AJ_PROVEDORES_ESCOPO: case AJ_ENQUETES:
     case AJ_AMIGOS_PERFIS:
-    case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: case AJ_SESSAO_SALA: case AJ_CEL_CONECTAR:
+    case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: case AJ_SESSAO_SALA: case AJ_CEL_CONECTAR: case AJ_ARMAZENAMENTO:
       return AJPV_CONTA;
     case AJ_SALVOS_DEST: case AJ_TRAKT: case AJ_SIMKL: case AJ_DISCORD: case AJ_HIST_CONTA: case AJ_SOCIAL: case AJ_DIARIO_NUVEM:
       return AJPV_RASTREIO;

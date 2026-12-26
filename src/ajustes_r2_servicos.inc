@@ -5,6 +5,7 @@
 #include "ajustes_r2_servicos_dados.inc"
 #include "ajustes_cena.h"
 #include "ajustes_r2_celular.inc"
+#include "ajustes_r2_lugares.inc"
 #define PS_AL_N 40
 typedef struct { const PsItem *it; int op; float x, y, w, h; int passo; } PsAl;
 static int psPag;                      // a pagina mostrada (1..), fica ate sair de cena
@@ -82,14 +83,14 @@ static int psMontarH(int pag, float W, PsAl *al, float *alt, float cartH) {
   const PsPagina *p = psPg(pag);
   float y = 158.0f, Wi = W - 80.0f, wl = Wi, x;
   int n = 0, i, j, k, dir = 0, menu = psMenu();
-  for (i = 0; i < 20 && p->it[i].t; i++) if (p->it[i].t == PS_DICA || p->it[i].t == PS_EX) dir = 1;
+  for (i = 0; i < 20 && p->it[i].t; i++) if (p->it[i].t == PS_DICA || p->it[i].t == PS_EX || p->it[i].t == PS_VIT) dir = 1;
   if (dir) wl = (Wi - 28.0f) * 0.5f;
   if (p->chave >= 0 && psTem(p->chave)) al[n++] = (PsAl){ NULL, p->chave, W - 40.0f - 430.0f, 36.0f, 430.0f, 60.0f, 0 };
   for (i = 0; i < 20 && p->it[i].t; i = j) {
     int t = p->it[i].t, q[20], nq = 0;
-    float g = t == PS_CARTAO ? 18.0f : t == PS_PASSO ? 28.0f : 12.0f, h = t == PS_CARTAO ? cartH : t == PS_CAMPO ? 84.0f : t == PS_LINHA ? 80.0f : t == PS_FUNC ? 62.0f : t == PS_BOTAO ? 58.0f : t == PS_SUB ? 34.0f : t == PS_PASSO ? 92.0f : 34.0f;
+    float g = t == PS_CARTAO ? 18.0f : t == PS_PASSO ? 28.0f : 12.0f, h = t == PS_CARTAO ? cartH : t == PS_CAMPO ? 84.0f : t == PS_LINHA ? (lgEh(pag) ? 70.0f : 80.0f) : t == PS_FUNC ? 62.0f : t == PS_BOTAO ? 58.0f : t == PS_SUB ? 34.0f : t == PS_PASSO ? 92.0f : 34.0f;
     for (j = i; j < 20 && p->it[j].t == t; j++) if (t == PS_SUB || t == PS_PASSO || t == PS_NOTA || psOpDe(&p->it[j]) != -1) q[nq++] = j;
-    if (t == PS_DICA || t == PS_EX || !nq) continue;
+    if (t == PS_DICA || t == PS_EX || t == PS_VIT || !nq) continue;
     if (t == PS_SUB) {   // titulo de um grupo que esta TV nao tem
       int m, tem = 0;
       for (m = j; m < 20 && p->it[m].t == p->it[j].t; m++) if (psOpDe(&p->it[m]) != -1 || p->it[m].t == PS_NOTA) tem = 1;
@@ -100,12 +101,12 @@ static int psMontarH(int pag, float W, PsAl *al, float *alt, float cartH) {
       const PsItem *it = &p->it[q[k]];
       PsAl a = { it, psOpDe(it), 40.0f, y, wl, h, k + 1 };
       if (t == PS_CARTAO || t == PS_PASSO) { a.w = (wl - g * (float)(nq - 1)) / (float)nq; a.x = 40.0f + (a.w + g) * (float)k; }
-      else if ((t == PS_LINHA && nq == 2) || (t == PS_FUNC && !dir)) { a.w = (wl - 20.0f) * 0.5f; a.x = 40.0f + (a.w + 20.0f) * (float)(k % 2); a.y = y + (h + (t == PS_FUNC ? 4.0f : g)) * (float)(k / 2); }
+      else if ((t == PS_LINHA && nq == 2 && !dir) || (t == PS_FUNC && !dir)) { a.w = (wl - 20.0f) * 0.5f; a.x = 40.0f + (a.w + 20.0f) * (float)(k % 2); a.y = y + (h + (t == PS_FUNC ? 4.0f : g)) * (float)(k / 2); }
       else if (t == PS_BOTAO) { a.w = (float)txt_largura(AJ_TEXTO(TXT_G21B), psRotBotao(it, a.op)) + 92.0f; a.x = x; x += a.w + 12.0f; }
       else a.y = y + (h + g) * (float)k;
       al[n++] = a;
     }
-    y = al[n - 1].y + h + (t == PS_SUB ? 10.0f : 28.0f);
+    y = al[n - 1].y + h + (t == PS_SUB ? (lgEh(pag) ? 4.0f : 10.0f) : lgEh(pag) ? 12.0f : 28.0f);
   }
   // O que a pagina nao previu continua ao alcance.
   { int pri = 1, col = 0;
@@ -131,7 +132,7 @@ static int psMontar(int pag, float W, PsAl *al, float *alt) {
   sobra = c[2].h - 28.0f - *alt;
   if (sobra != 0) n = psMontarH(pag, W, al, alt, 300.0f + triClamp(sobra, -60.0f, 72.0f));
   d = c[2].h - 28.0f - *alt;
-  if (d > 0 && n > 1 && al[n - 1].it && al[n - 1].it->t == PS_LINHA && al[n - 1].y > 420.0f) {
+  if (d > 0 && n > 1 && !lgEh(pag) && al[n - 1].it && al[n - 1].it->t == PS_LINHA && al[n - 1].y > 420.0f) {
     float y = al[n - 1].y;
     for (i = n - 1; i >= 0 && al[i].it && al[i].it->t == PS_LINHA && al[i].y >= y - 1; i--) al[i].y += d;
     *alt += d;
@@ -183,6 +184,7 @@ static int psEvento(SDL_Keycode k) {
     if (chave < 0 || !definirValorDireto(chave, 0)) { uxNotificar("Não foi possível salvar. O valor anterior foi mantido."); return 1; }
     psLink = 0; focar(psItemDe(op)); return 0;
   }
+  if (lgEh(psQuer())) { int r = lgEvento(k); if (r) return 1; }
   if (uxOk(k) && psLink <= CL_LINHA) { clGerir(CL_LINHA - psLink); return 1; }
   if (uxOk(k) && psLink) {
     psAjuda = psLink;
@@ -212,6 +214,7 @@ static void psAtualizar(float dt, int red, int abrindo) {
   int q = psQuer(), i;
   if (q) psPag = q;
   psCenaAtualizar(dt, red);
+  lgAtualizar(dt, red);
   if (!psAtiva()) { psAjuda = 0; psLink = 0; }
   if (red || abrindo) { psL = q ? 1.0f : 0.0f; psLV = 0; }
   else psL = r2Mola(&psLV, psL, q ? 1.0f : 0.0f, dt, NV_MOTION_AJ_PAINEL_W);
@@ -307,7 +310,7 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
     v = txt_linha_corta_bruta(AJ_TEXTO(t == PS_CAMPO ? TXT_G23B : TXT_AJ_18), val, AJ_TX, r.w - 150.0f);
     txt_desenhar_alpha(u, r.x + 72.0f, yc - 14.0f - u.h * 0.5f, (t == PS_CAMPO ? 0.62f : 1.0f) * a);
     txt_desenhar_alpha(v, r.x + 72.0f, yc + 15.0f - v.h * 0.5f, (t == PS_CAMPO ? (lig ? 1.0f : 0.5f) : 0.62f) * a);
-    ajIcone(t == PS_CAMPO && forte ? "aj_pencil-line" : "aj_chevron-right", r.x + r.w - 46.0f, yc - 11.0f, 22.0f, (0.45f + 0.5f * foco) * a);
+    ajIcone(t == PS_CAMPO && forte ? "aj_pencil-line" : lgIcone(al->op) ? lgIcone(al->op) : "aj_chevron-right", r.x + r.w - 46.0f, yc - 11.0f, 22.0f, (0.45f + 0.5f * foco) * a);
   } else if (t == PS_BOTAO) {
     const char *rb = psRotBotao(it, al->op);
     TxtLinha l = forte ? txt_linha_bruta(AJ_TEXTO(TXT_G21B), rb, GFX_TOK_BYTES(foco_tinta()), 255) : txt_linha_bruta(AJ_TEXTO(TXT_G21B), rb, AJ_TX);
@@ -444,6 +447,7 @@ static void psDesenhar(GfxRect b, float viva, float a) {
         y += psTexto(TXT_AJ_SUB, i18n(p->it[k].a), x + 68.0f, y, w - 98.0f, 28.0f, 0.82f, 3) + 20.0f;
       }
     } }
+  if (lgEh(psPag)) lgVitrine((GfxRect){ b.x + 40.0f + (b.w - 80.0f + 28.0f) * 0.5f, b.y + 158.0f, (b.w - 108.0f) * 0.5f, b.h - 198.0f });
   gfx_recorte_voltar(ra);
   gfx_opacidade_grupo = gt;
 }

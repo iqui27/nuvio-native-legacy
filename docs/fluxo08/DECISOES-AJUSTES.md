@@ -134,7 +134,7 @@ Prompts dos 22 cartões: `images/ajustes-tour/PROMPTS.md`.
 
 **Decidido em 25/12**
 
-- Armazenamento fica para o próximo PR.
+- Armazenamento (Esta TV): só a primeira etapa. Faltam pasta na rede, Tailscale, o aviso de pendrive novo, escolher onde ficam as gravações, a velocidade medida e apagar sozinho.
 - O motor do Sense dos Ajustes vai para o Sense completo, em PR separado.
 
 **Trabalho que falta**
@@ -157,3 +157,11 @@ Prompts dos 22 cartões: `images/ajustes-tour/PROMPTS.md`.
 | `docs/DECISOES.md`, D02 | o anel de 3 px na cor de destaque; continua valendo para cartazes fora dos Ajustes |
 
 Os três primeiros e o `DECISOES.md` ficam na pasta de trabalho, fora do repositório.
+
+## Armazenamento (25/12/2026)
+
+- Uma página só, em Esta TV › Armazenamento, com o que existe hoje: esta TV e o pendrive. As pranchas `Y7JXXk` e `XfS1C` viraram uma tela, porque com dois lugares duas telas seriam quase vazias.
+- Os números são medidos (`src/lugares.c`), num fio próprio e com prazo. O que não couber no prazo conta como "Outros arquivos". Uma pasta `p2p` sem a nossa marca é da pessoa.
+- "Cache do P2P", "Limite de espaço do P2P", "Cache USB para links diretos" e "Limpar cache" vieram para cá com a mesma chave salva. Seguem dependendo do P2P: soltar isso faria quem já tem um pendrive passar a receber cache sem pedir.
+- "Pausar e voltar a TV ao vivo" continua em TV ao vivo.
+- Apagar pede OK duas vezes, e uma seta cancela. Só sai o que o app baixa de novo: gravações, pausa, contas e progresso ficam. Com um vídeo aberto, o cache de filmes não sai.

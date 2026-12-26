@@ -225,10 +225,7 @@ static const Item TELA[] = {
         OPCA(AJ_P2P_TESTAR),
 #endif
 #if (!defined(__EMSCRIPTEN__) && (!defined(NV_ANDROID) || defined(NV_P2P_MOTOR)))
-        OPCA(AJ_P2P_LIMITE),
-        OPCA(AJ_P2P_DESTINO),
         OPCA(AJ_P2P_PRAZO_META),
-        OPCA(AJ_DIRECT_CACHE_USB),
 #endif
 #if (!defined(__EMSCRIPTEN__) && !defined(_WIN32))
         OPCA(AJ_CASA_USAR),
@@ -693,6 +690,16 @@ static const Item TELA[] = {
         OPCA(AJ_AMPLIACAO_NITIDEZ),
         OPCA(AJ_QUALIDADE_IMG),
         OPCA(AJ_NAV_RAPIDA),
+    SUB("Armazenamento", "Espaço livre, cache e o que dá para apagar.", "aj_hard-drive", "armazenamento"),
+        OPC(AJ_ARMAZENAMENTO),
+#if (!defined(__EMSCRIPTEN__) && (!defined(NV_ANDROID) || defined(NV_P2P_MOTOR)))
+        OPCA(AJ_P2P_DESTINO),
+        OPCA(AJ_P2P_LIMITE),
+        OPCA(AJ_DIRECT_CACHE_USB),
+#endif
+#if defined(NV_ANDROID)
+        OPC(AJ_LIMPAR_CACHE),
+#endif
     SUB("Diagnóstico e memória", "Testar a rede e ver quanto o app usa.", "aj_stethoscope", "diagnostico"),
         OPC(AJ_DIAGNOSTICO),
         OPC(AJ_VELOCIDADE),
@@ -701,7 +708,6 @@ static const Item TELA[] = {
         OPCA(AJ_TEX_MB),
 #if defined(NV_ANDROID)
         OPC(AJ_TV_HOME),
-        OPC(AJ_LIMPAR_CACHE),
 #endif
     MAIS(),
   SEC("Sobre e ajuda", "Aprender, atualizar e pedir ajuda.", "aj_info"),

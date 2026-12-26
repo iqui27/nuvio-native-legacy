@@ -493,6 +493,7 @@ static const char *const R2_ICONES[AJ_N][2] = {
   [AJ_ENQUETES] = { "aj_vote", NULL },
   [AJ_SESSAO_SALA] = { "aj_vote", NULL },
   [AJ_CEL_CONECTAR] = { "aj_smartphone", NULL },
+  [AJ_ARMAZENAMENTO] = { "aj_tv", NULL },
   [AJ_NUVIO_BACKEND_URL] = { "aj_server", NULL },
   [AJ_RESOLUCAO] = { "aj_monitor", NULL },
   [AJ_GPU_EFEITOS] = { "aj_sparkles", NULL },
