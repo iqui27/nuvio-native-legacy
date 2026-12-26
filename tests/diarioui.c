@@ -270,6 +270,7 @@ void ilha_avisar(const char *chave, int tipo, const char *icone,
 const char *i18n(const char *s) { return s ? s : ""; }
 
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; return 0.0f; }
 void ajustes_acento_marca(float *r, float *g, float *b) { *r = 0.4f; *g = 0.8f; *b = 1.0f; }
 int ajustes_tinta_foco(void) { gTintasFoco++; return 20; }
 int ajustes_animacoes_reduzidas_usuario(void) { return gReduzida; }
@@ -277,6 +278,8 @@ int ajustes_idioma(void) { return 0; }
 int ajustes_menu_topo(void) { return gMenuTopo; }
 int ajustes_vidro(void) { return gVidro; }
 float ajustes_vidro_opacidade(void) { return 0.78f; }
+GLuint tex_obter_logo_larg_qualquer(const char *c, float l) { (void)c; (void)l; return 0; }
+int tex_marca_escura(const char *c) { (void)c; return 0; }
 int ajustes_foco_acento(void) { return 0; }
 void ajustes_area_conteudo(float padEsq, float padDir, float *x, float *w) {
   if (x) *x = padEsq;

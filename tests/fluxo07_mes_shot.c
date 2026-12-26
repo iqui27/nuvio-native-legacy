@@ -307,7 +307,8 @@ int main(int argc, char **argv) {
   while (diarioui_teste_fita_sel() > 10) tecla(SDLK_LEFT);
   tecla(SDLK_UP); foto_("diario-sono", 60);
   tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); espera("diario:acao:acoes");
-  tecla(SDLK_RETURN); espera("acao:retomar"); foto_("acoes", 60);
+  tecla(SDLK_RETURN); espera("acao:episodio"); foto_("acoes", 60);   // dois episodios no dia: escolhe qual antes
+  tecla(SDLK_DOWN); espera("acao:retomar");
   tecla(SDLK_DOWN); tecla(SDLK_DOWN); espera("acao:data"); foto_("acoes-data", 20);
   tecla(SDLK_ESCAPE); for (int i = 0; i < 40; i++) q2();
   tecla(SDLK_UP);
