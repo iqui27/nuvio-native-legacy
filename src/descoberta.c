@@ -150,6 +150,9 @@ static int descCatLocalizado(int i, const char *id, const char *tit,
   DESC_PUBLICAR(r = cat_aplicar_localizado(i, id, tit, sin, logo, fundo));
   return r;
 }
+static void descCatLocalizadoLote(const CatLocalizado *v, int n) {
+  if (n > 0) DESC_PUBLICAR(cat_aplicar_localizado_lote(v, n));
+}
 static void descCwoDefinir(void (*f)(const char *const *, int), const char *const *ids, int n) {
   DESC_PUBLICAR(f(ids, n));
 }
@@ -8164,10 +8167,11 @@ static int ldMudou(void) {
 }
 
 static void *fioLocalizarDestaque(void *u) {
+  static CatLocalizado prontos[LD_LOTE];   // um fio por vez (ldVivo)
   int novos = 0;
   (void)u;
   for (;;) {
-    int lista[LD_LOTE], n, k;
+    int lista[LD_LOTE], n, k, nProntos = 0;
     pthread_mutex_lock(&ldTrava);
     n = ldN;
     NvPerfilSessao sessao = ldSessao;
@@ -8200,10 +8204,19 @@ static void *fioLocalizarDestaque(void *u) {
                                         sin[0] != 0, logo[0] != 0));
         novos++;
       }
-      if (ldValores(e, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo))
-        descCatLocalizado(lista[k], e->imdb, tit, sin, logo, NULL);
+      if (ldValores(e, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo)) {
+        CatLocalizado *p = &prontos[nProntos++];
+        p->indice = lista[k];
+        snprintf(p->imdb, sizeof p->imdb, "%s", e->imdb);
+        snprintf(p->titulo, sizeof p->titulo, "%s", tit);
+        snprintf(p->sinopse, sizeof p->sinopse, "%s", sin);
+        snprintf(p->logo, sizeof p->logo, "%s", logo);
+      }
       free(e);
     }
+    // O lote inteiro numa revisao so; com o foco ja em outro titulo, sai o que
+    // ficou pronto (ninguem voltaria a pedir estes indices).
+    descCatLocalizadoLote(prontos, nProntos);
     if (ldMudou()) continue;
     if (novos && descSessaoAtual()) locSalvarDisco();
     novos = 0;

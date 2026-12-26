@@ -3586,14 +3586,9 @@ int cat_completar_basico(int i, const CatItem *c) {
 // fundo (backdrop e backdropCatalogo), cada um so se veio e e diferente — campo
 // vazio nao apaga, como aplicarLocItem. Revalida a identidade sob a trava;
 // nenhum outro campo do item e tocado (revisao 2.0.3, como cat_completar_sinopse).
-int cat_aplicar_localizado(int i, const char *imdb, const char *titulo,
-                           const char *sinopse, const char *logo, const char *fundo) {
-  char id[sizeof itens->imdb];
+static int localizarTravado(int i, const char *id, const char *titulo,
+                            const char *sinopse, const char *logo, const char *fundo) {
   int ok = 0;
-  if (!imdb || !imdb[0]) return 0;
-  snprintf(id, sizeof id, "%s", imdb);
-  CAT_TESTE_ANTES_TRAVA();
-  catTravar();
   if (itens && i >= 0 && i < n && !strcmp(itens[i].imdb, id)) {
     CatItem *c = &itens[i];
     if (titulo && titulo[0] && strcmp(titulo, c->titulo)) {
@@ -3607,8 +3602,33 @@ int cat_aplicar_localizado(int i, const char *imdb, const char *titulo,
       snprintf(c->backdropCatalogo, sizeof c->backdropCatalogo, "%s", fundo);
       ok = 1;
     }
-    if (ok) mudou();
   }
+  return ok;
+}
+int cat_aplicar_localizado(int i, const char *imdb, const char *titulo,
+                           const char *sinopse, const char *logo, const char *fundo) {
+  char id[sizeof itens->imdb];
+  int ok;
+  if (!imdb || !imdb[0]) return 0;
+  snprintf(id, sizeof id, "%s", imdb);
+  CAT_TESTE_ANTES_TRAVA();
+  catTravar();
+  ok = localizarTravado(i, id, titulo, sinopse, logo, fundo);
+  if (ok) mudou();
+  pthread_mutex_unlock(&pubTrava);
+  return ok;
+}
+// Cada revisao de conteudo refaz as fileiras da Home no fio de desenho: varios
+// titulos prontos juntos saem numa so.
+int cat_aplicar_localizado_lote(const CatLocalizado *v, int qtd) {
+  int k, ok = 0;
+  if (!v || qtd < 1) return 0;
+  CAT_TESTE_ANTES_TRAVA();
+  catTravar();
+  for (k = 0; k < qtd; k++)
+    if (v[k].imdb[0])
+      ok += localizarTravado(v[k].indice, v[k].imdb, v[k].titulo, v[k].sinopse, v[k].logo, NULL);
+  if (ok) mudou();
   pthread_mutex_unlock(&pubTrava);
   return ok;
 }

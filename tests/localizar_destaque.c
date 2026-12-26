@@ -8,7 +8,9 @@
 //   3. o lote novo do addon (ingles de novo) sai ja traduzido, sem rede;
 //   4. sem sinopse no idioma, o titulo original do TMDB nao entra;
 //   5. falha nao repete o pedido;
-//   6. em ingles, ou com texto e arte do TMDB desligados, nada acontece.
+//   6. foco e vizinhos saem com UMA revisao do catalogo, e o que ja estava
+//      pronto sai mesmo quando o foco muda no meio do lote;
+//   7. em ingles, ou com texto e arte do TMDB desligados, nada acontece.
 //
 //   bash tests/localizar_destaque.sh
 #define main detalheanime_main
@@ -89,6 +91,33 @@ int main(void) {
   igualIngles(cat_item(0));
   assert(nPedidos == antes);
   puts("ok  falha nao repete o pedido");
+
+  { static CatItem w[4];
+    int tres[3] = { 0, 1, 2 }, outro[1] = { 3 }, i;
+    unsigned rev;
+    char id[24];
+    tmdbFind = "{\"movie_results\":[{\"id\":278}]}";
+    tmdbFilme = "{\"id\":278,\"title\":\"Titulo em portugues\",\"overview\":\"Sinopse em portugues.\","
+                "\"images\":{\"logos\":[{\"iso_639_1\":\"pt\",\"file_path\":\"/pt.png\"}]}}";
+    for (i = 0; i < 4; i++) { snprintf(id, sizeof id, "tt000021%d", i); item(&w[i], id); }
+    cat_definir_tudo(w, 4, NULL, 0);
+    rev = cat_revisao_conteudo();
+    desc_localizar_destaque(tres, 3); esperar();
+    for (i = 0; i < 3; i++) assert(!strcmp(cat_item(i)->titulo, "Titulo em portugues"));
+    igualIngles(cat_item(3));
+    assert(cat_revisao_conteudo() == rev + 1);
+    puts("ok  foco e vizinhos: uma revisao do catalogo");
+
+    for (i = 0; i < 4; i++) { snprintf(id, sizeof id, "tt000022%d", i); item(&w[i], id); }
+    cat_definir_tudo(w, 4, NULL, 0);
+    antes = nPedidos;
+    desc_localizar_destaque(tres, 3);
+    for (i = 0; i < 2000 && nPedidos == antes; i++) usleep(1000);
+    desc_localizar_destaque(outro, 1); esperar();
+    assert(!strcmp(cat_item(0)->titulo, "Titulo em portugues"));
+    assert(!strcmp(cat_item(3)->titulo, "Titulo em portugues"));
+    puts("ok  foco que muda no meio do lote nao perde o texto pronto");
+    antes = nPedidos; }
 
   item(&v[0], "tt0000204");
   cat_definir_tudo(v, 1, NULL, 0);
