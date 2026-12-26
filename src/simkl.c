@@ -303,7 +303,9 @@ static long itemSimkl(const char *p, const char *f);
 static void animeProximosTvdb(const char *lib, CatItem *d, const ProxTvdb *q, int n);
 
 // `lib`: the library `json` was taken from, for the episodes its lists leave out.
-static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComHistorico, const char *lib) {
+// `origem`, if not NULL: the entry in `json` each card came from.
+static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComHistorico, const char *lib,
+                             const char **origem) {
   // O Simkl guarda anime num terceiro tipo: /sync/all-items/anime/<estado>
   // devolve a raiz "anime" e o objeto interno tambem se chama "anime".
   static const char *vetores[] = { "shows", "anime" };
@@ -384,6 +386,7 @@ static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComH
     }
     if (d == extra) dst[vaga] = *extra;
     else n++;
+    if (origem) origem[vaga] = p;
     if (tvdb) tvdb[vaga] = (ProxTvdb){ unica ? itemSimkl(p, f) : 0, unica, absoluto };
     if (k == 1) {
       animeKept++;
@@ -404,7 +407,7 @@ watchingDropped:
 }
 
 int simkl_ler_assistindo(const char *json, CatItem *dst, int max) {
-  return lerAssistindoImpl(json, dst, max, 0, NULL);
+  return lerAssistindoImpl(json, dst, max, 0, NULL, NULL);
 }
 
 static int contarListaGerada(const char *json, const char *lista) {
@@ -3083,24 +3086,22 @@ static Pausas *lerPausas(const char *play, const char *lib, int *n) {
 // The last time any season of this show was watched, or 0. When a season ends
 // Simkl moves the next one to watching: nothing watched in it, so no date, and
 // its card would sort last and be the first cut from a full row.
-// `lista`: the one the card came from, for the ids the card does not keep.
-static long long animeVistoNaSerie(const char *lib, const char *lista, const CatItem *card) {
-  char base[24], tmdb[24] = "", id[24];
-  const char *oi, *of, *ii, *ifim;
+// `p`: the season's own entry. The card's id is not enough: TMDB gives a film and
+// a show the same number.
+static long long animeVistoNaSerie(const char *lib, const char *p) {
+  char imdb[24] = "", tmdb[24];
+  const char *f, *oi, *of, *ii, *ifim;
   long long maior = 0;
-  snprintf(base, sizeof base, "%.*s", (int)idbase_len(card->imdb), card->imdb);
-  for (const char *p = js_array(lista, NULL, "anime"); p && *p == '{' && !tmdb[0]; p = js_prox(js_fim(p))) {
-    const char *f = js_fim(p);
-    if (!obraDeAssistindo(p, f, 1, "anime", &oi, &of) || !lerIdsSimkl(oi, of, id, sizeof id, NULL) || strcmp(id, base)) continue;
-    if (objetoRaiz(oi, of, "ids", &ii, &ifim)) snprintf(tmdb, sizeof tmdb, "tmdb:%ld", tmdbDaSerie(p, f, 1, ii, ifim));
-  }
-  for (const char *p = js_array(lib, NULL, "anime"); p && *p == '{'; p = js_prox(js_fim(p))) {
-    const char *f = js_fim(p);
+  if (!p || !obraDeAssistindo(p, f = js_fim(p), 1, "anime", &oi, &of) || !objetoRaiz(oi, of, "ids", &ii, &ifim)) return 0;
+  js_texto(ii, ifim, "imdb", imdb, sizeof imdb);
+  snprintf(tmdb, sizeof tmdb, "tmdb:%ld", tmdbDaSerie(p, f, 1, ii, ifim));
+  for (p = js_array(lib, NULL, "anime"); p && *p == '{'; p = js_prox(f)) {
     char quando[40] = "";
     long long ms;
+    f = js_fim(p);
     if (!js_texto_raiz_em(p, f, "last_watched_at", quando, sizeof quando) || (ms = js_ms_iso(quando)) <= maior) continue;
     if (!obraDeAssistindo(p, f, 1, "anime", &oi, &of) || !objetoRaiz(oi, of, "ids", &ii, &ifim)) continue;
-    if ((!strncmp(base, "tt", 2) && entradaE(p, f, 1, ii, ifim, base)) || (tmdb[0] && entradaE(p, f, 1, ii, ifim, tmdb))) maior = ms;
+    if ((!strncmp(imdb, "tt", 2) && entradaE(p, f, 1, ii, ifim, imdb)) || entradaE(p, f, 1, ii, ifim, tmdb)) maior = ms;
   }
   return maior;
 }
@@ -3173,21 +3174,23 @@ int simkl_continuar(CatItem *saida, int max) {
   if (!prox || !ajustes_cw_proximo())
     printf("[simkl] anime watching: skipped (%s)\n", prox ? "next-up disabled" : "allocation failed");
   if (prox && ajustes_cw_proximo()) {
-    nA = lerAssistindoImpl(cAnime, prox + nP, SMK_PLAY_MAX, 0, lib);
+    const char *origem[SMK_PLAY_MAX];   // of prox[nP + i]
+    nA = lerAssistindoImpl(cAnime, prox + nP, SMK_PLAY_MAX, 0, lib, origem);
     for (k = nP; k < nP + nA; k++) {
       int j, ja = 0;
       for (j = 0; j < k && !ja; j++) ja = mesmaSerie(prox[j].imdb, prox[k].imdb);
       if (ja) {
         // Two seasons being watched are two entries of one show: the last one
         // watched stays.
-        if (--j >= nP && prox[k].retomadoMs > prox[j].retomadoMs) prox[j] = prox[k];
+        if (--j >= nP && prox[k].retomadoMs > prox[j].retomadoMs) { prox[j] = prox[k]; origem[j - nP] = origem[k - nP]; }
         printf("[simkl] anime watching id=%s: dropped (duplicate show)\n", prox[k].imdb);
         memmove(prox + k, prox + k + 1, sizeof prox[0] * (size_t)(nP + nA - k - 1));
+        memmove(origem + k - nP, origem + k - nP + 1, sizeof origem[0] * (size_t)(nP + nA - k - 1));
         nA--; k--;
       }
     }
     for (k = nP; k < nP + nA; k++)
-      if (prox[k].retomadoMs <= 0) prox[k].retomadoMs = animeVistoNaSerie(lib, cAnime, &prox[k]);
+      if (prox[k].retomadoMs <= 0) prox[k].retomadoMs = animeVistoNaSerie(lib, origem[k - nP]);
     nP += nA;
     // Plan to Watch semeado por historico: entra so com last_watched_at no
     // proprio titulo (retomadoMs > 0 — a prova de que a pessoa ja viu algo
@@ -3200,8 +3203,8 @@ int simkl_continuar(CatItem *saida, int max) {
       // teto, e uma fatia nao pode deixar a outra de fora.
       CatItem *ptwS = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
       CatItem *ptwA = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
-      int nS = ptwS && cPtwS ? lerAssistindoImpl(cPtwS, ptwS, SMK_PLAY_MAX, 1, lib) : 0;
-      int nA2 = ptwA && cPtwA ? lerAssistindoImpl(cPtwA, ptwA, SMK_PLAY_MAX, 1, lib) : 0;
+      int nS = ptwS && cPtwS ? lerAssistindoImpl(cPtwS, ptwS, SMK_PLAY_MAX, 1, lib, NULL) : 0;
+      int nA2 = ptwA && cPtwA ? lerAssistindoImpl(cPtwA, ptwA, SMK_PLAY_MAX, 1, lib, NULL) : 0;
       int fatia, total = nS + nA2;
       for (fatia = 0; fatia < 2 && nP < SMK_PROX_MAX; fatia++) {
         CatItem *ptw = fatia ? ptwA : ptwS;

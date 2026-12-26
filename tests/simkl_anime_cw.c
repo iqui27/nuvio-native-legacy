@@ -346,12 +346,18 @@ int main(void) {
       "{\"last_watched_at\":\"2026-12-02T21:02:49Z\",\"show\":{\"title\":\"Unrelated\",\"ids\":{\"simkl\":60,\"tmdb\":77}}},"
       "{\"last_watched_at\":\"2026-11-16T21:02:49Z\",\"show\":{\"title\":\"V one\",\"ids\":{\"simkl\":64,\"tmdb\":78}}}]}";
     WATCHING_ANIME = "{\"anime\":["
+      // One show twice: the cards after it move up a place.
+      "{\"next_to_watch\":\"E3\",\"last_watched_at\":\"2026-10-01T10:00:00Z\"," SHOW("Twice", "tt905", "91") "},"
+      "{\"next_to_watch\":\"E4\",\"last_watched_at\":\"2026-10-02T10:00:00Z\"," SHOW("Twice, season 2", "tt905", "92") "},"
       "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"Not the film\",\"ids\":{\"simkl\":76,\"tmdb\":901}}},"
       "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"M two\",\"ids\":{\"simkl\":79,\"imdb\":\"tt902\",\"tmdb\":902}}},"
       "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"V two\",\"ids\":{\"simkl\":65,\"imdb\":\"tt903\",\"tmdb\":77,\"tmdbtv\":78}}},"
+      "{\"next_to_watch\":null,\"last_watched_at\":null,\"show\":{\"title\":\"Film 77, show 79\",\"ids\":{\"simkl\":69,\"tmdb\":77,\"tmdbtv\":79}}},"
       "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"V three\",\"ids\":{\"simkl\":67,\"tmdb\":77,\"tmdbtv\":78}}},"
       "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"anime_type\":\"movie\",\"show\":{\"title\":\"A film\",\"ids\":{\"simkl\":66,\"imdb\":\"tt904\",\"tmdb\":900}}},"
       "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"Only Simkl\",\"ids\":{\"simkl\":77}}},"
+      // Not a card: no next episode. Its TMDB number is the next show's too.
+      "{\"next_to_watch\":null,\"last_watched_at\":null,\"anime_type\":\"movie\",\"show\":{\"title\":\"Film 900\",\"ids\":{\"simkl\":68,\"tmdb\":900}}},"
       "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"show\":{\"title\":\"T two\",\"ids\":{\"simkl\":72,\"tmdb\":900}}},"
       "{\"next_to_watch\":\"E1\",\"last_watched_at\":null,\"title\":\"R two\",\"ids\":{\"simkl\":74,\"imdb\":\"tt900\"}}]}";
     simkl_esquecer(); free(bibTexto); bibTexto = NULL;
