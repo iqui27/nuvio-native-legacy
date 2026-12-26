@@ -1,3 +1,6 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE   // dladdr
+#endif
 #include "tailnet.h"
 #include <stdint.h>
 #include <stdio.h>
