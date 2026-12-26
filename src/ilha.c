@@ -2415,8 +2415,8 @@ static float layoutModalResumo(GfxRect m, float a, int desenha) {
   }
   tx = x + lw + 24.0f; tw = cw - lw - 24.0f; ty = y;
   if (t1[0]) { TxtLinha l = txt_linha_corta(modalAviso ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_TITLE, t1, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw); if (desenha) txt_desenhar_alpha(l, tx, ty, ad); ty += (float)l.h + 6.0f; }
-  if (t2[0]) ty += txt_bloco_corta_bruto(TXT_PAPEL_BODY, t2, GFX_TOK_BYTES(NV_C_GLASS_FG), tx, ty, tw, 27.0f, ad * GFX_TOK_A(NV_C_GLASS_FG_88), modalAviso ? 2 : 1) + 6.0f;
-  if (t3[0]) ty += txt_bloco_corta_bruto(TXT_PAPEL_LABEL_S, t3, GFX_TOK_BYTES(NV_C_GLASS_FG), tx, ty, tw, 24.0f, ad * GFX_TOK_A(NV_C_GLASS_FG_66), modalAviso ? 2 : 1);
+  if (t2[0]) ty += txt_bloco_corta(TXT_PAPEL_BODY, t2, GFX_TOK_BYTES(NV_C_GLASS_FG), tx, ty, tw, 27.0f, ad * GFX_TOK_A(NV_C_GLASS_FG_88), modalAviso ? 2 : 1) + 6.0f;
+  if (t3[0]) ty += txt_bloco_corta(TXT_PAPEL_LABEL_S, t3, GFX_TOK_BYTES(NV_C_GLASS_FG), tx, ty, tw, 24.0f, ad * GFX_TOK_A(NV_C_GLASS_FG_66), modalAviso ? 2 : 1);
   y = fmaxf(y + 108.0f, ty) + 20.0f;
   if (desenha) gfx_cor((GfxRect){ x, y, cw, 1.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
   y += 21.0f;

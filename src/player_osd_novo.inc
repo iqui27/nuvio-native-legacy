@@ -452,8 +452,8 @@ static void osdNovoDesenhar(Uint32 agora, float a, float ac, const CatItem *c) {
   nc = g.nc; filme = g.filme; x0 = g.x0; x1 = g.x1; frac = g.frac; off = g.off; tot = g.tot;
 
   // Titulo no alto: logo, filete e episodio. Com a Ilha a esquerda, comeca depois dela.
-  // Na busca e nos capitulos ele fica (oIJVR, EzpDq): quem procura um ponto quer saber em que.
-  float alto = a;
+  // Vem com os controles; a busca a partir da tela limpa mostra so a barra (contrato M2).
+  float alto = ac;
   if (alto > 0.005f) {
     const char *marca = c ? artehero_logo_sessao(c) : NULL;
     GLuint logo = marca ? tex_obter_larg_qualquer(marca, 480) : 0;
@@ -503,6 +503,6 @@ static void osdNovoDesenhar(Uint32 agora, float a, float ac, const CatItem *c) {
   seekrMiniatura(x0, x1 - x0, frac, OSDN_BARRA_Y, a);
   desenharFileiraCap(agora, x0, x1 - x0, frac, OSDN_BARRA_Y, a);
   if (ac > 0.01f) osdnBotoes(agora, dt, ac);
-  plrilha_relogio(a,
+  plrilha_relogio(a * fmaxf(cheio, abre),
                   vel_tempo_real((filme ? tot - off : (double)duracaoSeg) - (scrubbing ? scrubInicio : (double)posSeg), velMed.efetiva));
 }
