@@ -969,6 +969,47 @@ static void retomadaPausaVelha(void) {
   OK("a pause left behind goes; one newer than the library stays");
 }
 
+// One show, one Simkl entry per season, one IMDb ID: Kaiju No. 8. A pause in the
+// first (S1E10) goes once a later episode is watched in another entry.
+static void retomadaTemporadas(void) {
+#define TEMPORADA(simkl, mapa, prox, quando, eps) "{\"status\":\"watching\",\"mapped_tvdb_seasons\":[" mapa "],\"next_to_watch\":" prox \
+  ",\"last_watched_at\":\"" quando "\",\"show\":{\"title\":\"K\",\"ids\":{\"simkl\":" simkl ",\"imdb\":\"tt90\"}},\"seasons\":[" eps "]}"
+#define S1 TEMPORADA("90", "1", "\"E10\"", VELHO, TEMP("1", EP("9", "1", "9", VELHO)))
+  const char *a = WATCHING, *b = WATCHING_ANIME, *c = FEITO_SERIES, *d = FEITO_ANIME, *h = HOLD, *x = DROPPED, *p = PLAYBACK;
+  static CatItem v[16];
+  static const struct { const char *nome, *anime; int pausa; } casos[] = {
+    { "season 2 watched since", S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "1", NOVO))), 0 },
+    { "season 2 comes first",   TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "1", NOVO))) "," S1, 0 },
+    // The season's second part counts from 1 again.
+    { "season 2, part 2",       S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "2", "13", NOVO))), 0 },
+    { "the first's part 2",     S1 "," TEMPORADA("91", "1", "null", NOVO, TEMP("1", EP("1", "1", "13", NOVO))), 0 },
+    { "season 2 before it",     S1 "," TEMPORADA("91", "2", "\"E2\"", VELHO, TEMP("1", EP("1", "2", "1", VELHO))), 1 },
+    { "an earlier episode",     S1 "," TEMPORADA("91", "1", "\"E2\"", NOVO, TEMP("1", EP("1", "1", "3", NOVO))), 1 },
+    { "a special, by TVDB",     S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("1", EP("1", "0", "3", NOVO))), 1 },
+    { "a special, by Simkl",    S1 "," TEMPORADA("91", "2", "\"E2\"", NOVO, TEMP("0", EP("1", "2", "3", NOVO))), 1 },
+    { "without TVDB's numbers", S1 "," TEMPORADA("91", "2", "\"E12\"", NOVO, TEMP("1", VIU("11"))), 1 } };
+  FEITO_SERIES = FEITO_ANIME = HOLD = DROPPED = WATCHING = NADA; atividadesInteiras = NULL;
+  for (size_t i = 0; i < sizeof casos / sizeof *casos; i++) {
+    char lib[2000];
+    snprintf(lib, sizeof lib, "{\"anime\":[%s]}", casos[i].anime);
+    WATCHING_ANIME = lib;
+    PLAYBACK = "[" PAUSA("81", "anime", "90", "10", "1", "10") "]";
+    int n = refazerRetomada(v, 16), nela = 0;
+    for (int j = 0; j < n; j++) nela += !strncmp(v[j].imdb, "tt90", 4);
+    if (temCartao(v, n, "tt90:1:10", 45) != casos[i].pausa || nela != 1) {
+      fprintf(stderr, "seasons apart: %s\n", casos[i].nome);
+      assert(0);
+    }
+    // A paused special asks for itself only.
+    PLAYBACK = "[" ESPECIAL("82", "90", "0", "1", "0", "1") "," ESPECIAL("83", "90", "0", "2", "1", "11") "]";
+    n = refazerRetomada(v, 16);
+    assert(temCartao(v, n, "tt90:0:1", 45)); assert(temCartao(v, n, "tt90:1:11", 45));
+  }
+  WATCHING = a; WATCHING_ANIME = b; FEITO_SERIES = c; FEITO_ANIME = d; HOLD = h; DROPPED = x; PLAYBACK = p;
+  simkl_esquecer(); free(bibTexto); bibTexto = NULL;
+  OK("one entry per season: a pause goes for a later season");
+}
+
 static void maisMenos(void) {
   char corpo[200];
   CatItem v[12];
@@ -1544,6 +1585,7 @@ int main(int argc, char **argv) {
   OK("retomadaCheia: 64 nunca-iniciados nao bloqueiam quem tem historico");
   retomadaListaLonga();
   retomadaPausaVelha();
+  retomadaTemporadas();
   printf("simkl_cw: tudo ok\n");
   return 0;
 }

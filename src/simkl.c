@@ -2470,7 +2470,7 @@ static int mesmaSerie(const char *a, const char *b) {
 
 // Where the library has each of these Simkl ids: the item, and its list in
 // bibTipos. p = NULL: not there. One walk for all: it is the slow part.
-typedef struct { const char *p, *f; int lista; } BibOnde;
+typedef struct { const char *p, *f; int lista, adiante; } BibOnde;
 static void bibAchar(const char *lib, const long long *ids, int n, BibOnde *o) {
   int faltam = 0;
   for (int i = 0; i < n; i++) { o[i] = (BibOnde){0}; faltam += ids[i] > 0; }
@@ -2523,6 +2523,25 @@ static int vistoDepois(const char *p, const char *f, PausaEp q, long long ms) {
   return 0;
 }
 
+// The same for another entry of the show. Only TVDB's numbers compare across
+// entries, so an episode without them says nothing.
+static int irmaVistaDepois(const char *p, const char *f, const CatItem *d) {
+  char quando[40];
+  const char *o, *of;
+  for (const char *s = arrayRaiz(p, f, "seasons"), *sf; s; s = js_prox(sf)) {
+    sf = js_fim(s);
+    if (js_int(s, sf, "number", 0) <= 0) continue;
+    for (const char *x = arrayRaiz(s, sf, "episodes"), *xf; x; x = js_prox(xf)) {
+      xf = js_fim(x);
+      if (!objetoRaiz(x, xf, "tvdb", &o, &of)) continue;
+      int t = js_int(o, of, "season", 0), e = js_int(o, of, "episode", 0);
+      if (e <= 0 || t < d->temporada || (t == d->temporada && e < d->episodio)) continue;
+      if (js_texto_raiz_em(x, xf, "watched_at", quando, sizeof quando) && js_ms_iso(quando) >= d->retomadoMs) return 1;
+    }
+  }
+  return 0;
+}
+
 // Why a paused item no longer belongs in the row, or NULL. Simkl leaves out a
 // pause once that item is watched, but not one of a title put on hold or
 // dropped, or of an episode the person went past; and the answer kept here can
@@ -2540,6 +2559,7 @@ static const char *pausaVencida(const CatItem *d, const BibOnde *b, PausaEp anim
     if (quando[0] && d->retomadoMs > js_ms_iso(quando)) return NULL;
     return estado[0] == 'h' ? "on hold" : "dropped";
   }
+  if (b->adiante && !anime.especial) return "watched a later season";
   if (d->retomadoMs <= 0 || !js_texto_raiz_em(p, f, "last_watched_at", quando, sizeof quando) ||
       js_ms_iso(quando) < d->retomadoMs) return NULL;
   if (d->episodio <= 0) return !strcmp(estado, "completed") ? "finished after the pause" : NULL;
@@ -2555,6 +2575,24 @@ typedef struct {
   CatItem d[];
 } Pausas;
 
+// Simkl can have one entry per season of an anime, all with the show's IMDb ID:
+// a season watched since is not in the paused entry. One walk for all.
+static void marcarIrmas(const char *lib, Pausas *t, int n) {
+  char imdb[24];
+  int ha = 0;
+  for (int i = 0; i < n; i++) ha |= t->onde[i].p && t->onde[i].lista == 1;
+  for (const char *p = ha ? js_array(lib, NULL, "anime") : NULL, *f, *ids, *idsf; p && *p == '{'; p = js_prox(f)) {
+    f = js_fim(p);
+    if (!itemIds(p, f, &ids, &idsf) || !js_texto(ids, idsf, "imdb", imdb, sizeof imdb) || imdb[0] != 't') continue;
+    for (int i = 0; i < n; i++) {
+      const CatItem *d = &t->d[i];
+      BibOnde *b = &t->onde[i];
+      if (b->p && b->p != p && b->lista == 1 && !b->adiante && d->temporada > 0 && d->retomadoMs > 0 && mesmaSerie(d->imdb, imdb))
+        b->adiante = irmaVistaDepois(p, f, d);
+    }
+  }
+}
+
 static Pausas *lerPausas(const char *play, const char *lib, int *n) {
   int total = 0;
   for (const char *p = js_raiz_array(play); p && *p == '{' && total < SMK_PROX_MAX; p = js_prox(js_fim(p))) total++;
@@ -2562,6 +2600,7 @@ static Pausas *lerPausas(const char *play, const char *lib, int *n) {
   if (!t) return NULL;
   *n = simkl_ler_playback_ids(play, t->d, t->ids, t->simkl, total);
   bibAchar(lib, t->simkl, *n, t->onde);
+  marcarIrmas(lib, t, *n);
   return t;
 }
 
