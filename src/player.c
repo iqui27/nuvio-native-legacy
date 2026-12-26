@@ -1479,7 +1479,11 @@ int  player_pediu_guia(void) { int v = pedGuia; pedGuia = 0; return v; }
 int  player_pediu_guia_cheio(void) { int v = pedGuiaCheio; pedGuiaCheio = 0; return v; }
 static int pedMarcarCena;
 int  player_pediu_marcar_cena(void) { int v = pedMarcarCena; pedMarcarCena = 0; return v; }
-int  player_pediu_zap(void)  { int v = pedZap;  pedZap  = 0; return v; }
+// Total a andar: o que o app ainda nao leu mais a sequencia no debounce.
+static int avZapSalto(void) { return pedZap + zapEst.pend; }
+// Com a sequencia ainda aberta o pedido espera por ela: abrir o canal agora
+// zeraria os toques que o banner ja somou.
+int  player_pediu_zap(void)  { int v = pedZap; if (aberto && zapEst.pend) return 0; pedZap = 0; return v; }
 int  player_pediu_recarregar(void) { int v = pedRecarregar; pedRecarregar = 0; return v; }
 int  player_pediu_ultimo(void) { int v = pedUltimo; pedUltimo = 0; return v; }
 int  player_pediu_numero(void) { int v = pedNumero; pedNumero = 0; return v; }
@@ -6893,11 +6897,12 @@ static int avZapUmaConexao(void) {
   CatItem alvo;
   if (!xtream_conexoes_limitadas()) return 0;
   return xtream_e_id(player_id_canal()) ||
-         (guia_zap_ver(player_id_canal(), zapEst.pend, &alvo) && xtream_e_id(alvo.imdb));
+         (guia_zap_ver(player_id_canal(), avZapSalto(), &alvo) && xtream_e_id(alvo.imdb));
 }
 // CH+/CH-, PgUp/PgDn e os botoes "Canal -/+": o toque sozinho troca na hora, os
 // seguidos somam ao debounce (aovivo.h). Com uma conexao so, todos esperam.
 static void avZap(int dir) {
+  pedUltimo = 0;   // o ultimo pedido vence, como em avPedirUltimo
   aovivo_zap_apertar(&zapEst, dir, SDL_GetTicks());
   if (zapEst.sozinho && avZapUmaConexao()) zapEst.sozinho = 0;
 }
@@ -7053,7 +7058,7 @@ static void avGestoAgir(int tecla, int gesto) {
            : tecla == AV_T_CIMA ? "CIMA: canal anterior" : "BAIXO: proximo canal");
     fflush(stdout);
     if (tecla == AV_T_OK) avPedirUltimo();
-    else pedZap += tecla == AV_T_CIMA ? -1 : 1;
+    else { pedUltimo = 0; pedZap += tecla == AV_T_CIMA ? -1 : 1; }
     return;
   }
   if (tecla == AV_T_BAIXO) { pedGuia = 1; return; }
@@ -8695,7 +8700,7 @@ void player_atualizar(float dt, Uint32 agora) {
   // ha troca pendente; o deslocamento vira o pedido que o app executa.
   if (ehCanal()) {
     int off = 0;
-    bannerAV = anim_mola(bannerAV, zapEst.pend ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
+    bannerAV = anim_mola(bannerAV, avZapSalto() ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
     if (aovivo_zap_pronto(&zapEst, agora, &off)) pedZap += off;   // app.c pode ainda nao ter lido o anterior
     avGestoPasso(agora);
     { int n; if (ltv_dig_pronto(&digitosCanal, agora, &n)) pedNumero = n; }
@@ -10953,7 +10958,7 @@ static float erroLargura(void) {
 static int avToquePode(int erro) {
   return telefoneui_ativo() && aberto && !mini && !saindo && ehCanal() &&
          erroFonte == erro && modalToquePode() && !stream_folha_aberta() &&
-         !faixas_aberta() && !episodios_aberto() && !zapEst.pend &&
+         !faixas_aberta() && !episodios_aberto() && !avZapSalto() &&
          (erro || anim * entrada > .99f);
 }
 static void avToqueAcao(int acao, int erro, int quadro) {
@@ -12321,18 +12326,18 @@ void player_desenhar(Uint32 agora) {
                              1.0f - (float)(Sint32)(agora - digitosCanal.desde) / (float)LTV_DIG_MS);
       aovivo_numero_desenhar(sp, achou ? alvo.titulo : NULL, achou ? fonte : "", entrada);
     }
-    if (zapEst.pend && bannerAV > 0.004f) {
+    if (avZapSalto() && bannerAV > 0.004f) {
       CatItem alvo;
       AoVivoBanner bn;
       EpgProg ep;
       char ag[160] = "";
       int num = 0;
-      if (guia_zap_ver(player_id_canal(), zapEst.pend, &alvo)) {
+      if (guia_zap_ver(player_id_canal(), avZapSalto(), &alvo)) {
         if (guia_programa_agora(alvo.imdb, time(NULL), &ep) && ep.titulo)
           snprintf(ag, sizeof ag, "%s", ep.titulo);
         guia_info_canal(alvo.imdb, &num, NULL, NULL, 0);
         bn.nome = alvo.titulo; bn.logo = alvo.poster; bn.agoraTit = ag;
-        bn.numero = num; bn.salto = zapEst.pend;
+        bn.numero = num; bn.salto = avZapSalto();
         aovivo_banner_desenhar(&bn, entrada);
       }
     }
@@ -12342,7 +12347,7 @@ void player_desenhar(Uint32 agora) {
       // depois desta funcao, e enquanto encolhe (aovivo.h).
       static AoVivoOsd o;
       desenharLegendaExterna();
-      if (!zapEst.pend) {
+      if (!avZapSalto()) {
         avMontarOsd(&o);
 #ifdef NV_TOUCH_UI
         avToquePreparar(0);
