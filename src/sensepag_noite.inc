@@ -2,7 +2,12 @@
 // Baixo trocam o bloco em foco; OK toca o bloco.
 #define NB 3
 typedef struct { Tit t; int min, T, E; char frase[96]; } Bloco;
-static struct { Bloco b[NB][3]; int nOp[NB], op[NB], n, f, resta, filme; Mola x[NB], w[NB]; float troca[NB]; int dir[NB]; } Nt;
+typedef struct { Bloco b[NB][3]; int nOp[NB], op[NB], n, f, resta, filme; Mola x[NB], w[NB]; float troca[NB]; int dir[NB]; float conta; } Plano;
+static Plano Nt;
+// OS BLOCOS SE EMENDAM: o plano fica guardado quando um deles toca. Quando ele termina e o player
+// fecha, a pagina volta ja no seguinte, com a contagem de "proximo episodio" da pessoa. Sair no
+// meio encerra a noite.
+static struct { int ativo; long long desde; char imdb[64]; Plano p; } Seg;
 // O orcamento e um so: trocado um bloco, o filme passa a ser o primeiro que ainda cabe, e sem
 // nenhum a noite acaba antes.
 static void noCaber(void) {
@@ -38,8 +43,31 @@ static int noMontar(int pf) { return noMontarAte(pf, 0); }
 // O card pode ter sido oferecido horas antes: tarde demais para caber algo, vale o que ha.
 static int noAbrir(void) { if (noMontar(perfil()) < 1 && noMontarAte(perfil(), 200) < 1) return 0; Nt.f = 0; for (int i = 0; i < NB; i++) { Nt.x[i].x = 120; Nt.troca[i] = 1; } return 1; }
 static void noFoco(int l, int c) { (void)l; if (c >= 0 && c < Nt.n) Nt.f = c; }
-static void noAtiva(int l, int c) { const Bloco *b; noFoco(l, c); b = &Nt.b[Nt.f][Nt.op[Nt.f]]; pedir(b->t.imdb, b->t.tipo, b->t.nome, b->t.poster, b->T, b->E, 1); }
-static void noTecla(int t) { const int f = Nt.f; if (t == 'o') noAtiva(0, f); else if (t == 'e') noFoco(0, f - 1); else if (t == 'd') noFoco(0, f + 1); else if (Nt.nOp[f] > 1) { const int anda = t == 'c' ? 1 : Nt.nOp[f] - 1; int soma = 0; for (int i = 0; i < Nt.filme && f == Nt.filme; i++) soma += Nt.b[i][Nt.op[i]].min;
+static int noMinutosAteFechar(void) { struct tm tm; time_t t = time(NULL); localtime_r(&t, &tm); return (tm.tm_hour < 5 ? 5 * 60 : 24 * 60 + 60) - (tm.tm_hour * 60 + tm.tm_min); }
+static void noGuardar(const Bloco *b) {
+  Seg.ativo = Nt.f + 1 < Nt.n; if (!Seg.ativo) return;
+  Seg.p = Nt; Seg.p.conta = 0; Seg.desde = (long long)time(NULL); snprintf(Seg.imdb, sizeof Seg.imdb, "%s", b->t.imdb);
+}
+int sensepag_noite_tocando(const char *imdb) { return Seg.ativo && imdb && !strcmp(Seg.imdb, imdb); }
+int sensepag_noite_saiu(const char *imdb, int terminou, int contagem) {
+  const int e = Seg.p.f + 1; int k = 0;
+  if (!Seg.ativo) return 0;
+  Seg.ativo = 0;
+  if (!terminou || !imdb || strcmp(Seg.imdb, imdb) || P.qual || (long long)time(NULL) - Seg.desde > 6 * 3600) return 0;
+  memset(&Nt, 0, sizeof Nt);
+  for (int i = e; i < Seg.p.n; i++, k++) { memcpy(Nt.b[k], Seg.p.b[i], sizeof Nt.b[k]); Nt.nOp[k] = Seg.p.nOp[i]; Nt.op[k] = Seg.p.op[i]; }
+  Nt.n = k; Nt.filme = Seg.p.filme >= e ? Seg.p.filme - e : -1; Nt.resta = noMinutosAteFechar();
+  // Ficou tarde: meia hora alem da hora de dormir ainda vale oferecer, mais que isso nao.
+  if (k < 1 || Nt.b[0][Nt.op[0]].min > Nt.resta + 30) return 0;
+  if (Nt.resta < Nt.b[0][Nt.op[0]].min) Nt.resta = Nt.b[0][Nt.op[0]].min;
+  for (int i = 0; i < NB; i++) { Nt.x[i].x = 120; Nt.troca[i] = 1; }
+  Nt.conta = (float)contagem;
+  P.qual = SPG_NOITE; P.fechando = P.armado = P.pedido = 0; P.t = P.op = 0;
+  printf("[sense] noite: %s terminou, segue %s (%d blocos, contagem %d s)\n", imdb, Nt.b[0][Nt.op[0]].t.imdb, k, contagem); fflush(stdout);
+  return 1;
+}
+static void noAtiva(int l, int c) { const Bloco *b; noFoco(l, c); Nt.conta = 0; b = &Nt.b[Nt.f][Nt.op[Nt.f]]; noGuardar(b); pedir(b->t.imdb, b->t.tipo, b->t.nome, b->t.poster, b->T, b->E, 1); }
+static void noTecla(int t) { const int f = Nt.f; Nt.conta = 0; if (t == 'o') noAtiva(0, f); else if (t == 'e') noFoco(0, f - 1); else if (t == 'd') noFoco(0, f + 1); else if (Nt.nOp[f] > 1) { const int anda = t == 'c' ? 1 : Nt.nOp[f] - 1; int soma = 0; for (int i = 0; i < Nt.filme && f == Nt.filme; i++) soma += Nt.b[i][Nt.op[i]].min;
     for (int v = 0; v < Nt.nOp[f]; v++) { Nt.op[f] = (Nt.op[f] + anda) % Nt.nOp[f]; if (f != Nt.filme || soma + Nt.b[f][Nt.op[f]].min <= Nt.resta) break; }
     noCaber(); if (Nt.f >= Nt.n) Nt.f = Nt.n - 1; Nt.troca[f] = 0; Nt.dir[f] = t == 'c' ? 1 : -1; } }
 static void noDesenhar(float a) {
@@ -48,7 +76,9 @@ static void noDesenhar(float a) {
   // A largura e o tempo, com um minimo para o bloco curto caber na leitura.
   float escala = 1680.0f / fmaxf((float)total + 45.0f, 150.0f), larg[NB], px[NB], soma = 0;
   for (int v = 0; v < 4; v++) { soma = 0; for (int i = 0; i < Nt.n; i++) { larg[i] = fmaxf((float)Nt.b[i][Nt.op[i]].min * escala, 190); px[i] = 120 + soma; soma += larg[i]; } if (soma > 1500) escala *= 1500 / soma; }
-  fundo(NULL, a); cabecalho(i18n("Sua noite"), i18n("Cima e Baixo trocam. OK toca."), a);
+  if (Nt.conta > 0 && !P.fechando) { Nt.conta -= P.dt; if (Nt.conta <= 0) { noAtiva(0, Nt.f); } }
+  if (Nt.conta > 0) snprintf(b, sizeof b, i18n("A seguir em %d s"), (int)ceilf(Nt.conta)); else snprintf(b, sizeof b, "%s", i18n("Cima e Baixo trocam. OK toca."));
+  fundo(NULL, a); cabecalho(i18n("Sua noite"), b, a);
   hora(h, sizeof h, ag + total * 60); snprintf(b, sizeof b, i18n("Termina às %s"), h); tx(TXT_G28B, b, 1800, 176, EM_DIR, 500, NV_C_GLASS_FG, a);
   cor((GfxRect){ 120, 792, 1680, 4 }, 2, NV_C_SENSE_BRANCO_18, a);
   for (int i = 0; i < Nt.n; i++) {

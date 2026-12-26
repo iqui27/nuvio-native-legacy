@@ -13002,6 +13002,9 @@ void app_atualizar(float dt, Uint32 agora) {
   if (player_quer_sair() && player_eh_canal() && player_com_video() &&
       tela == TELA_GUIA && guia_aberta())
     guiaComCanalNoAr();
+  // Um bloco de A noite fecha sozinho no fim: quem vem depois ja esta escolhido.
+  if (player_aberto()) { const CatItem *cn = player_indice() >= 0 ? cat_item(player_indice()) : NULL;
+    if (cn && sensepag_noite_tocando(cn->imdb)) player_fim_proprio(1); }
   if (player_quer_sair() && !player_minimizavel() && ajustes_saida_player_home())
     player_preparar_retencao();
   if (player_quer_sair() && !player_aberto()) {
@@ -13030,7 +13033,15 @@ void app_atualizar(float dt, Uint32 agora) {
       if (!ajustes_saida_player_home() || !player_suspender()) player_encerrar();
       // Titulo visto: arma o aviso das Conquistas (so se ligado em Ajustes).
       celebracaoSaiuDoPlayer();
-      if (player_saiu_visto()) conquistas_aviso_armar();
+      const int visto = player_saiu_visto();
+      if (visto) conquistas_aviso_armar();
+      if (!eraPassivo && !juntos_no_player() && sensepag_noite_saiu(imdbSaiu, visto, ajustes_proximo_auto() ? ajustes_proximo_contagem() : 0)) {
+        if (detail_aberto()) detail_fechar_seco();
+        if (vertudo_aberta()) vertudo_fechar_seco();
+        if (menu_aberto()) menu_fechar();
+        trocarTela(TELA_HOME);
+        menu_definir_destino(MENU_INICIO);
+      }
       // UM LUGAR SO (cwretido.h): o cartao da ilha / a faixa "Retomar agora"
       // acabaram de pegar o titulo (player_encerrar -> ilhacart_player_saiu,
       // home_registrar_retorno) e ele NAO entra em "Continuar assistindo"

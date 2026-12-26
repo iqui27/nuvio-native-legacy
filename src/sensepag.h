@@ -17,6 +17,11 @@ int  sensepag_pediu(FarolDica *alvo, int *tocar);
 // O card do dia quando ele e uma destas paginas: Sua Home (uma vez por mes, com 14 noites),
 // A semana (domingo) ou A noite (sexta e sabado). 0 = o dia e das dicas de sempre.
 int  sensepag_proposta(int perfil, int dia, FarolDica *d);
+// A NOITE EMENDADA. `imdb` toca como um bloco dela (o player fecha sozinho no fim); e, ao sair do
+// player, 1 = terminou e a pagina ja esta aberta no bloco seguinte, tocando em `contagem` s
+// (0 = espera o OK).
+int  sensepag_noite_tocando(const char *imdb);
+int  sensepag_noite_saiu(const char *imdb, int terminou, int contagem);
 void sensepag_esquecer(void);         // a conta saiu: fecha e solta o que era dela
 int  sensepag_pode_desfazer(void);
 int  sensepag_desfazer(void);         // a Home de antes da ultima proposta aceita
