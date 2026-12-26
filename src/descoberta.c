@@ -7396,7 +7396,10 @@ static int arteDoAddon(const char *tipo, const char *id, char *logo, size_t nl,
 // passear por elas nao pode expulsar o texto do Continuar assistindo.
 #define LOC_N 192
 typedef struct { char chave[64]; char titulo[160]; char sinopse[900];
-                 char logo[512]; char fundo[512]; int ok, doDisco; long quando; } LocEntrada;
+                 char logo[512]; char fundo[512]; int ok, doDisco, logoTmdb; long quando; } LocEntrada;
+// De onde veio o logo da entrada. O do addon (#213) serve para mostrar, mas nao
+// prova que o TMDB foi perguntado: o destaque ainda pede o do idioma.
+enum { LOC_LOGO_ADDON, LOC_LOGO_SEM_TMDB, LOC_LOGO_TMDB };
 static LocEntrada locCache[LOC_N];
 static int locProx;
 static pthread_mutex_t locTrava = PTHREAD_MUTEX_INITIALIZER;
@@ -7489,12 +7492,21 @@ static int locLerParcial(const char *chave, char *tit, size_t nt, char *sin, siz
 }
 
 static void locGuardar(const char *chave, const char *tit, const char *sin,
-                       const char *logo, const char *fundo, int ok) {
-  int i, vaga = -1;
+                       const char *logo, const char *fundo, int ok, int logoTmdb) {
+  char ficou[512];
+  int i, vaga = -1, antes = LOC_LOGO_ADDON;
   pthread_mutex_lock(&locTrava);
   for (i = 0; i < LOC_N; i++)
-    if (!strcmp(locCache[i].chave, chave)) { vaga = i; break; }
+    if (!strcmp(locCache[i].chave, chave)) { vaga = i; antes = locCache[i].logoTmdb; break; }
   if (vaga < 0) { vaga = locProx; locProx = (locProx + 1) % LOC_N; }
+  // O destaque ja trouxe o logo do idioma: o do addon que o Continuar rele nao
+  // o desfaz, senao os dois se revezavam no mesmo titulo.
+  if (antes == LOC_LOGO_TMDB && logoTmdb != LOC_LOGO_TMDB && !ajustes_logo_addon()) {
+    snprintf(ficou, sizeof ficou, "%s", locCache[vaga].logo);
+    logo = ficou;
+    logoTmdb = LOC_LOGO_TMDB;
+  } else if (antes == LOC_LOGO_SEM_TMDB && logoTmdb == LOC_LOGO_ADDON) logoTmdb = antes;
+  locCache[vaga].logoTmdb = ok ? logoTmdb : LOC_LOGO_ADDON;
   snprintf(locCache[vaga].chave, sizeof locCache[vaga].chave, "%s", chave);
   snprintf(locCache[vaga].titulo, sizeof locCache[vaga].titulo, "%s", ok ? tit : "");
   snprintf(locCache[vaga].sinopse, sizeof locCache[vaga].sinopse, "%s", ok ? sin : "");
@@ -7585,7 +7597,7 @@ static void locSalvarDisco(void) {
     locEscapar(f, copia[i].titulo);  fputc('\t', f);
     locEscapar(f, copia[i].sinopse); fputc('\t', f);
     locEscapar(f, copia[i].logo);    fputc('\t', f);
-    locEscapar(f, copia[i].fundo);   fputc('\n', f);
+    locEscapar(f, copia[i].fundo);   fprintf(f, "\t%d\n", copia[i].logoTmdb);
   }
   if (fclose(f) != 0 || rename(tmp, caminho) != 0) remove(tmp);
   LOC_FS_LIBERAR();
@@ -7618,7 +7630,7 @@ static void locLerDisco(void) {
   }
   pthread_mutex_lock(&locTrava);
   while (fgets(linha, sizeof linha, f) && n < LOC_N) {
-    char chave[64], *p = linha;
+    char chave[64], origem[4], *p = linha;
     int i, vaga = -1;
     p = locCampo(p, chave, sizeof chave);
     if (!chave[0]) continue;
@@ -7630,7 +7642,9 @@ static void locLerDisco(void) {
     p = locCampo(p, locCache[vaga].titulo, sizeof locCache[vaga].titulo);
     p = locCampo(p, locCache[vaga].sinopse, sizeof locCache[vaga].sinopse);
     p = locCampo(p, locCache[vaga].logo, sizeof locCache[vaga].logo);
-    locCampo(p, locCache[vaga].fundo, sizeof locCache[vaga].fundo);
+    p = locCampo(p, locCache[vaga].fundo, sizeof locCache[vaga].fundo);
+    locCampo(p, origem, sizeof origem);   // arquivo antigo nao tem: pergunta uma vez
+    locCache[vaga].logoTmdb = atoi(origem);
     locCache[vaga].ok = 1;
     locCache[vaga].doDisco = 1;
     locCache[vaga].quando = (long)time(NULL);
@@ -7714,8 +7728,9 @@ static int localizarTexto(const char *tipo, const char *id, char *tit, size_t nt
     }
   }
   if (arteDoAddon(tipo, id, logo, nl, fundo, nf)) ok = 1;
+  int origem = logo[0] ? LOC_LOGO_ADDON : logoTmdb[0] ? LOC_LOGO_TMDB : LOC_LOGO_SEM_TMDB;
   if (!logo[0] && logoTmdb[0]) { snprintf(logo, nl, "%s", logoTmdb); ok = 1; }
-  DESC_PUBLICAR(locGuardar(chave, tit, sin, logo, fundo, ok));
+  DESC_PUBLICAR(locGuardar(chave, tit, sin, logo, fundo, ok, origem));
   return ok;
 }
 
@@ -7725,7 +7740,7 @@ static int localizarTexto(const char *tipo, const char *id, char *tit, size_t nt
 // Continuar gravou entre a leitura e a escrita.
 static int locGuardarDetalhe(const char *chave, const char *tit, const char *sin,
                              const char *logo, int titMudou, int sinMudou,
-                             int logoMudou) {
+                             int logoMudou, int logoTmdb) {
   char tituloF[160], sinopseF[900], logoF[512], fundoF[512];
   int i, vaga = -1, achou = 0, tinha = 0, igual;
   pthread_mutex_lock(&locTrava);
@@ -7752,6 +7767,10 @@ static int locGuardarDetalhe(const char *chave, const char *tit, const char *sin
           !strcmp(sinopseF, locCache[vaga].sinopse) &&
           !strcmp(logoF, locCache[vaga].logo) &&
           !strcmp(fundoF, locCache[vaga].fundo);
+  // Pedido sem logo no idioma: o do addon fica, e ninguem pergunta de novo.
+  if (!tinha || logoMudou || !locCache[vaga].logo[0] ||
+      (logoTmdb == LOC_LOGO_SEM_TMDB && locCache[vaga].logoTmdb == LOC_LOGO_ADDON))
+    locCache[vaga].logoTmdb = logoTmdb;
   if (!igual) {
     snprintf(locCache[vaga].chave, sizeof locCache[vaga].chave, "%s", chave);
     snprintf(locCache[vaga].titulo, sizeof locCache[vaga].titulo, "%s", tituloF);
@@ -7791,7 +7810,11 @@ static void locDetalheGuardar(const char *tituloAntes, const char *sinopseAntes,
   locLerDisco();
   locChave(chave, sizeof chave, tipo, id);
   if (locGuardarDetalhe(chave, depois->titulo, depois->sinopse, depois->logo,
-                        titMudou, sinMudou, logoMudou))
+                        titMudou, sinMudou, logoMudou,
+                        // Em ingles ou sem idioma, o TMDB nao tinha o pedido.
+                        !depois->logo[0] || strcmp(depois->logo, depois->logoIdiomaUrl) ? LOC_LOGO_ADDON
+                          : strncmp(depois->logoIdioma, desc_tmdb_idioma(), 2) ? LOC_LOGO_SEM_TMDB
+                          : LOC_LOGO_TMDB))
     locSalvarDisco();
 }
 
@@ -7815,17 +7838,20 @@ static int locValoresDoItem(const CatItem *c, char *tit, size_t nt, char *sin, s
                             char *logo, size_t nl, char *fundo, size_t nf) {
   char id[24];
   const char *tipo;
+  int r;
   if (!locChaveDoItem(c, id, sizeof id, &tipo)) return 0;
   locLerDisco();
-  if (locValoresTipo(tipo, id, tit, nt, sin, ns, logo, nl, fundo, nf))
-    return 1;
+  r = locValoresTipo(tipo, id, tit, nt, sin, ns, logo, nl, fundo, nf);
   // Tipo incerto ("anime", por exemplo) entra aqui como series pelo
   // locChaveDoItem, mas a ficha pode ter provado filme e gravado sob movie.
   // So esse caso procura o outro tipo: em movie/series exatos uma traducao do
   // tipo oposto seria outro titulo com o mesmo IMDb, nao uma boa reserva.
-  if (strcmp(c->tipo, "movie") && strcmp(c->tipo, "series"))
-    return locValoresTipo("movie", id, tit, nt, sin, ns, logo, nl, fundo, nf);
-  return 0;
+  if (!r && strcmp(c->tipo, "movie") && strcmp(c->tipo, "series"))
+    r = locValoresTipo("movie", id, tit, nt, sin, ns, logo, nl, fundo, nf);
+  // Com "Logo do addon", o logo que o addon mandou fica, aqui e no arranque: o
+  // do TMDB segue no cache para quem nao tem o seu.
+  if (r && ajustes_logo_addon() && c->origem[0] && c->logo[0]) logo[0] = 0;
+  return r;
 }
 static int aplicarLocItem(CatItem *c) {
   char tit[160], sin[900], logo[512], fundo[512];
@@ -8131,14 +8157,12 @@ static int ldLigado(void) {
 }
 
 // O que o cache sabe do item, pronto para aplicar. Sem sinopse no idioma o
-// TMDB devolve o titulo ORIGINAL (coreano, japones...): ele nao entra. Com
-// "Logo do addon", o logo que o addon mandou fica.
+// TMDB devolve o titulo ORIGINAL (coreano, japones...): ele nao entra.
 static int ldValores(const CatItem *c, char *tit, size_t nt, char *sin, size_t ns,
                      char *logo, size_t nl) {
   char fundo[512];
   if (!locValoresDoItem(c, tit, nt, sin, ns, logo, nl, fundo, sizeof fundo)) return 0;
   if (!sin[0]) tit[0] = 0;
-  if (ajustes_logo_addon() && c->origem[0] && c->logo[0]) logo[0] = 0;
   return (tit[0] && strcmp(tit, c->titulo)) || (sin[0] && strcmp(sin, c->sinopse)) ||
          (logo[0] && strcmp(logo, c->logo));
 }
@@ -8157,20 +8181,36 @@ static void aplicarLocTexto(CatItem *v, int n) {
   }
 }
 
+// 1 = o logo que o cache tem e do addon, e o TMDB, que vem antes dele com "Logo
+// do addon" desligado, ainda nao foi perguntado.
+static int ldLogoPendente(const char *chave) {
+  int i, r = 0;
+  if (!ajustes_tmdb_arte() || ajustes_logo_addon()) return 0;
+  pthread_mutex_lock(&locTrava);
+  for (i = 0; i < LOC_N; i++)
+    if (!strcmp(locCache[i].chave, chave)) {
+      r = locCache[i].ok && locCache[i].logo[0] && locCache[i].logoTmdb == LOC_LOGO_ADDON;
+      break;
+    }
+  pthread_mutex_unlock(&locTrava);
+  return r;
+}
+
 // 1 = ha o que fazer: ou o cache tem texto que o item ainda nao mostra, ou
 // ninguem perguntou por este titulo. Falha recente nao repete o pedido.
 static int ldFalta(const CatItem *c, int *rede) {
   char id[24], chave[64], neg[24], tit[160], sin[900], logo[512], fundo[512];
   const char *tipo;
-  int ok = 0;
+  int ok = 0, mostrar;
   *rede = 0;
   if (!locChaveDoItem(c, id, sizeof id, &tipo)) return 0;
-  if (ldValores(c, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo)) return 1;
+  mostrar = ldValores(c, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo);
   locChave(chave, sizeof chave, tipo, id);
-  if (locLerEx(chave, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo,
-               fundo, sizeof fundo, &ok, 1)) return 0;
+  if (!ldLogoPendente(chave) &&
+      (mostrar || locLerEx(chave, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo,
+                           fundo, sizeof fundo, &ok, 1))) return mostrar;
   snprintf(neg, sizeof neg, "l:%.21s", id);
-  if (hsNegativo(neg)) return 0;
+  if (hsNegativo(neg)) return mostrar;
   *rede = 1;
   return 1;
 }
@@ -8212,12 +8252,13 @@ static void *fioLocalizarDestaque(void *u) {
         if (!textoDoTmdb(tipo, id, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo)) {
           snprintf(neg, sizeof neg, "l:%.21s", id);
           DESC_PUBLICAR(hsNegGuardar(neg));
-          free(e); continue;
+        } else {
+          if (!sin[0]) tit[0] = 0;
+          DESC_PUBLICAR(locGuardarDetalhe(chave, tit, sin, logo, tit[0] != 0,
+                                          sin[0] != 0, logo[0] != 0,
+                                          logo[0] ? LOC_LOGO_TMDB : LOC_LOGO_SEM_TMDB));
+          novos++;
         }
-        if (!sin[0]) tit[0] = 0;
-        DESC_PUBLICAR(locGuardarDetalhe(chave, tit, sin, logo, tit[0] != 0,
-                                        sin[0] != 0, logo[0] != 0));
-        novos++;
       }
       if (ldValores(e, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo)) {
         CatLocalizado *p = &prontos[nProntos++];

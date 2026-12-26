@@ -49,7 +49,7 @@ int main(void) {
   // Entrada anterior do Continuar com fundo proprio: a fusao da ficha nao
   // pode apagar essa arte ao acrescentar titulo/sinopse/logo.
   locGuardar("movie/tt0000178/ar-SA/0/11", "", "", "",
-             "https://img.test/fundo-cw.jpg", 1);
+             "https://img.test/fundo-cw.jpg", 1, LOC_LOGO_ADDON);
   cat_definir_tudo(&original, 1, NULL, 0);
   abrir();
 
@@ -114,9 +114,9 @@ int main(void) {
   fakeTmdbArte = 0;
   limparLoc();
   locGuardar("movie/tt0000178/ar-SA/0/01", "عنوان الإضافة", "وصف الإضافة.",
-             "", "", 1);
+             "", "", 1, LOC_LOGO_ADDON);
   locGuardar("movie/tt0000178/ar-SA/0/11", "عنوان TMDB", "وصف TMDB.",
-             "", "", 1);
+             "", "", 1, LOC_LOGO_ADDON);
   cat_definir_tudo(&original, 1, NULL, 0);
   assert(desc_localizar_catalogo_cache() == 1);
   assert(!strcmp(cat_item(0)->titulo, "عنوان TMDB"));

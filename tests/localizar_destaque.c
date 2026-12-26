@@ -11,7 +11,10 @@
 //   6. foco e vizinhos saem com UMA revisao do catalogo, e o que ja estava
 //      pronto sai mesmo quando o foco muda no meio do lote;
 //   7. a gravacao do arquivo nao segura a trava que o fio de desenho pega;
-//   8. em ingles, ou com texto e arte do TMDB desligados, nada acontece.
+//   8. em ingles, ou com texto e arte do TMDB desligados, nada acontece;
+//   9. o logo do addon guardado pelo Continuar nao dispensa o pedido ao TMDB, e
+//      o Continuar nao desfaz depois o logo que veio;
+//  10. com "Logo do addon", o logo do addon tambem sobrevive ao arranque.
 //
 //   bash tests/localizar_destaque.sh
 #include <errno.h>
@@ -54,6 +57,12 @@ static void igualIngles(const CatItem *c) {
   assert(!strcmp(c->sinopse, "English plot."));
   assert(!strcmp(c->logo, "https://a.test/en.png"));
 }
+
+#define LOGO_PT "https://image.tmdb.org/t/p/w500/pt.png"
+#define LOGO_ADDON "https://a.test/en.png"
+
+// Uma abertura nova: a memoria do cache some, o arquivo fica.
+static void reabrir(void) { memset(locCache, 0, sizeof locCache); locDiscoLido = 0; }
 
 static void pedir(void) { int um[1] = { 0 }; desc_localizar_destaque(um, 1); esperar(); }
 
@@ -157,6 +166,73 @@ int main(void) {
   assert(nPedidos == antes);
   igualIngles(cat_item(0));
   puts("ok  ingles ou TMDB desligado: nada muda");
+  fakeTmdbBasico = fakeTmdbArte = 1;
+  { char dir[] = "/tmp/nuvio-loc-XXXXXX";
+    CatItem cw;
+    fakeDados = mkdtemp(dir); assert(fakeDados);
+    addonMeta = 1; addonTipo = "/meta/movie/";
+    addonResp = "{\"meta\":{\"id\":\"tt0000241\",\"type\":\"movie\",\"name\":\"Addon\",\"logo\":\"" LOGO_ADDON "\"}}";
+    item(&v[0], "tt0000241");
+    snprintf(v[0].logo, sizeof v[0].logo, "https://images.metahub.space/logo/medium/tt0000241/img");
+    cat_definir_tudo(v, 1, NULL, 0);
+    desc_localizar_indices((int[]){ 0 }, 1);
+    while (locVivo) usleep(2000);
+    assert(!strcmp(cat_item(0)->logo, LOGO_ADDON));             // #213: o do addon primeiro
+    pedir();
+    assert(!strcmp(cat_item(0)->logo, LOGO_PT));
+    antes = nPedidos;
+    pedir();
+    assert(nPedidos == antes);
+    puts("ok  logo do addon no cache nao dispensa o do idioma");
+
+    reabrir();
+    cw = v[0];
+    assert(aplicarLocCache(&cw, 1) == 1 && !strcmp(cw.logo, LOGO_PT));
+    cat_definir_tudo(&cw, 1, NULL, 0);
+    desc_localizar_indices((int[]){ 0 }, 1);                    // a rede refaz uma vez por sessao
+    while (locVivo) usleep(2000);
+    assert(!strcmp(cat_item(0)->logo, LOGO_PT));
+    antes = nPedidos;
+    pedir();
+    assert(nPedidos == antes && !strcmp(cat_item(0)->logo, LOGO_PT));
+    puts("ok  o Continuar nao desfaz o logo do idioma, nem noutra abertura");
+
+    { const char *comLogo = tmdbFilme;
+      tmdbFilme = "{\"id\":278,\"title\":\"Titulo em portugues\",\"overview\":\"Sinopse em portugues.\",\"images\":{\"logos\":[]}}";
+      item(&v[0], "tt0000242");
+      v[0].logo[0] = 0;
+      cat_definir_tudo(v, 1, NULL, 0);
+      desc_localizar_indices((int[]){ 0 }, 1);
+      while (locVivo) usleep(2000);
+      antes = nPedidos;
+      pedir();
+      assert(nPedidos > antes && !strcmp(cat_item(0)->logo, LOGO_ADDON));
+      antes = nPedidos;
+      pedir();
+      assert(nPedidos == antes);
+      tmdbFilme = comLogo; }
+    puts("ok  TMDB sem logo no idioma: o do addon fica, e o pedido nao se repete");
+    addonMeta = 0; addonResp = NULL;   // daqui em diante, so o addon da fileira
+
+    fakeLogoAddon = 1;
+    item(&v[0], "tt0000251");
+    snprintf(v[0].origem, sizeof v[0].origem, "org.addon");
+    cat_definir_tudo(v, 1, NULL, 0);
+    pedir();
+    assert(!strcmp(cat_item(0)->sinopse, "Sinopse em portugues.") && !strcmp(cat_item(0)->logo, LOGO_ADDON));
+    reabrir();
+    cat_definir_tudo(v, 1, NULL, 0);
+    assert(desc_localizar_catalogo_cache() == 1);
+    assert(!strcmp(cat_item(0)->sinopse, "Sinopse em portugues.") && !strcmp(cat_item(0)->logo, LOGO_ADDON));
+    item(&v[0], "tt0000251");                                   // sem logo proprio: o do TMDB serve
+    snprintf(v[0].origem, sizeof v[0].origem, "org.addon");
+    v[0].logo[0] = 0;
+    cat_definir_tudo(v, 1, NULL, 0);
+    assert(desc_localizar_catalogo_cache() == 1 && !strcmp(cat_item(0)->logo, LOGO_PT));
+    fakeLogoAddon = 0;
+    { char limpa[64]; snprintf(limpa, sizeof limpa, "rm -rf '%s'", dir); assert(system(limpa) == 0); }
+    fakeDados = "";
+    puts("ok  com \"Logo do addon\", o arranque tambem mantem o dele"); }
   puts("localizar_destaque: PASS");
   return 0;
 }
