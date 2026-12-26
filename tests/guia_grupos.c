@@ -105,6 +105,10 @@ int main(int argc,char **argv) {
     for(int i=0;i<3;i++)guia_notar_no_ar(a0);
     assert(!strcmp(gVisto[0].id,a3)&&!strcmp(gVisto[1].id,a2));
     guia_rec_sessao_zerar_interno_();vistoLer();assert(!strcmp(gVisto[0].id,a3)&&!strcmp(gVisto[1].id,a2));
+    // Closed before the list came: the raw id of the last session is the same channel.
+    guia_rec_sessao_zerar_interno_();nCanais=0;canalIndiceCap=0;guia_notar_no_ar(a0);
+    nCanais=nc;canalIndiceCap=ic;guia_rec_sessao_zerar_interno_();
+    guia_notar_no_ar(a0);assert(guia_canal_anterior(a3,&it)&&!strcmp(it.imdb,a2));
     canais[0].varianteGrupo=vg;
     // Another profile has its own; without the record, the history still answers.
     perfilTeste=2;assert(!guia_canal_anterior(a3,&it));perfilTeste=1;
