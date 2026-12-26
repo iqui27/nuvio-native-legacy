@@ -69,4 +69,32 @@ assert "int px = ajusteRotaCanal()" in app
 assert re.search(r"#ifdef NV_ANDROID\n(?: *//[^\n]*\n)* *if \(!proxyts_disponivel\(\)\) atual = NULL;\n#endif\n"
                  r" *if \(atual\) rotahost_funcionou\(", app)
 
+# 4. Com o pendrive pronto, o canal comeca sem janela gravada. Isso nao e falta
+# de pendrive: o aviso so entra se a gravacao existia e parou.
+player = ler("player.c")
+teste = ("""#include <assert.h>
+typedef unsigned Uint32;
+#include "usbsonda.h"
+static int canal = 1, janela, tocando = 1, avTsUsado, avTsGravou, avTsUsbEstado = USB_TS_PRONTO, avTsAtrasoS, avisos;
+static double avLat0, avAtraso; static Uint32 avPausaDesde;
+static int ehCanal(void) { return canal; }
+static void avCanalSincronizar(void) {}
+static double video_duracao(void) { return 0; }
+static double video_pos(void) { return 0; }
+static int avTsLocal(void) { return janela > 0; }
+static int avPodePausar(void) { return avTsLocal(); }
+static void avRecuperarSemUsb(int i) { (void)i; avisos++; avTsUsado = 0; avTsUsbEstado = USB_TS_SEM_DISCO; }
+""" + funcao(player, "static void avRelogioAoVivo(Uint32 agora) {") + """
+int main(void) {
+  for (int i = 0; i < 100; i++) avRelogioAoVivo(i);
+  assert(!avisos && avTsUsbEstado == USB_TS_PRONTO);   // ainda abrindo
+  janela = 6; avRelogioAoVivo(100); assert(!avisos);
+  janela = 0; avRelogioAoVivo(101); avRelogioAoVivo(102); assert(avisos == 1);   // arrancado
+  avTsUsbEstado = USB_TS_PRONTO; avTsGravou = 0; avTsUsado = 1;
+  avRelogioAoVivo(103); assert(avisos == 2);
+  return 0;
+}
+""")
+rodar(teste, "-I" + str(ROOT / "src"))
+
 print("pausa_ao_vivo_android: passed")

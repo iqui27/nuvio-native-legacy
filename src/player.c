@@ -1285,6 +1285,9 @@ static int avTsAtrasoS;
 // A pessoa pausou ou voltou nesta sessao: se a gravacao falhar, o player
 // reabre o ao vivo em vez de ficar parado (avRelogioAoVivo).
 static int avTsUsado;
+// O canal no ar ja teve janela gravada: so entao a falta dela e uma falha, e
+// nao o comeco da gravacao.
+static int avTsGravou;
 // A pasta da gravacao: NUVIO_TIMESHIFT_DIR (teste no PC) ou o pendrive que o
 // cache USB ja achou (p2pmotor). 0 = sem disco gravavel.
 static int avTsPasta(char *out, size_t n) {
@@ -1310,7 +1313,7 @@ static char avTsUsbAviso[96];
 // Antes de cada abertura: diz ao proxy onde gravar ("" = nao grava).
 static void avTsArmar(int canal) {
   char d[700] = "";
-  avTsAtrasoS = 0; avTsUsado = 0;
+  avTsAtrasoS = 0; avTsUsado = avTsGravou = 0;
   avTsUsbEstado = USB_TS_DESLIGADO;
   avTsUsbAviso[0] = 0;
   proxyts_timeshift_segurar(0);
@@ -6776,8 +6779,9 @@ static void avRelogioAoVivo(Uint32 agora) {
   if (ehCanal()) avCanalSincronizar();
   // A gravacao falhou (pendrive cheio, arrancado em quente) com o canal pausado,
   // atrasado ou armado em timeshift local: recupera para D-06 sem trava falsa.
+  if (ehCanal() && avTsLocal()) avTsGravou = 1;
   if (ehCanal() && video_duracao() <= 0.5 &&
-      (avTsUsado || avTsUsbEstado == USB_TS_PRONTO) &&
+      (avTsUsado || (avTsGravou && avTsUsbEstado == USB_TS_PRONTO)) &&
       !avTsLocal()) {
     int estavaInterrompido = avTsUsado || !tocando;
     avRecuperarSemUsb(estavaInterrompido);
