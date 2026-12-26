@@ -169,7 +169,7 @@ static int psEvento(SDL_Keycode k) {
     return 1;
   }
   n = psMontar(psQuer(), psLarg(), al, &alt); f = psFoco(al, n);
-  if (uxOk(k) && psLink > 0) {   // liga a chave do cabecalho e segue como se a linha ja estivesse la
+  if (uxOk(k) && psLink > 0 && psLink != 1000 + AJ_DVR_SMB_ATIVO) {   // (essa muda aqui mesmo, em lgEvento) liga a chave do cabecalho e segue como se a linha ja estivesse la
     int op = psLink - 1000, chave = PS_PAGINAS[psQuer() - 1].chave;
     if (psCampoConta(op)) {
       int tipo = ajIptvCampoTipo(op);

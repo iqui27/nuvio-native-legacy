@@ -251,7 +251,7 @@ static const PsPagina *lgRede(void) {
     LG_IT(PS_SUB, -1, -1, "Onde está");
     LG_IT(PS_LINHA, LG_PROC, -1, "Procurar na rede", f == 1 ? "Procurando…" : LR.achou && !LR.n ? "Nada encontrado. Confira se ele está ligado ou digite o endereço." : "Acha os NAS e computadores ligados agora", "aj_radar");
     for (i = 0; i < LR.n; i++) {
-      snprintf(d[i], sizeof d[i], "%s", LR.nas[i].url[0] ? LR.nas[i].url : i18n("Sem WebDAV. Ligue o WebDAV nele e procure de novo."));
+      snprintf(d[i], sizeof d[i], "%s", LR.nas[i].url[0] ? LR.nas[i].url : i18n("Este aparelho está sem WebDAV."));
       LG_IT(PS_LINHA, (short)(LG_NAS - i), -1, LR.nas[i].nome, d[i], "aj_server");
     }
     LG_IT(PS_FUNC, AJ_DVR_SMB_HOST, -1); LG_IT(PS_FUNC, AJ_DVR_SMB_USER, -1); LG_IT(PS_FUNC, AJ_DVR_SMB_PASS, -1);

@@ -58,7 +58,7 @@ int main(void) {
   p = lgRede(); assert(LR.np == 2 && item(p, LG_CRIAR) >= 0 && item(p, LG_PASTA - 1) >= 0);
   psLink = LG_PASTA; lgEvento(SDLK_RETURN);
   { char h[160] = "", c[128] = ""; ajDvrSmbInfo(h, sizeof h, c, sizeof c, NULL, 0, NULL); assert(!strcmp(c, "Filmes/Nuvio") && focoOp == AJ_DVR_SMB_TESTAR); }
-  { int v = valor[AJ_DVR_SMB_ATIVO]; psLink = 1000 + AJ_DVR_SMB_ATIVO; assert(lgEvento(SDLK_RETURN) && valor[AJ_DVR_SMB_ATIVO] == !v && psLink == 1000 + AJ_DVR_SMB_ATIVO); lgEvento(SDLK_RETURN); assert(valor[AJ_DVR_SMB_ATIVO] == v); }
+  { int v = valor[AJ_DVR_SMB_ATIVO]; triSubmenu = triDono(psItemDe(AJ_DVR_SMB_HOST)); focar(psItemDe(AJ_DVR_SMB_HOST)); psLink = 1000 + AJ_DVR_SMB_ATIVO; assert(psEvento(SDLK_RETURN) && valor[AJ_DVR_SMB_ATIVO] == !v && psLink == 1000 + AJ_DVR_SMB_ATIVO); lgEvento(SDLK_RETURN); assert(valor[AJ_DVR_SMB_ATIVO] == v); }
   // Fora de casa: OK conecta, cancela enquanto espera e, conectado, so o segundo OK sai.
   setenv("NUVIO_LUG_TN", "0", 1); assert(!ajOpcaoDisponivel(AJ_TAILNET)); setenv("NUVIO_LUG_TN", "1", 1); assert(ajOpcaoDisponivel(AJ_TAILNET));
   psLink = 0; focoOp = AJ_TAILNET; p = tnPagina(); assert(item(p, AJ_TAILNET) >= 0); tnOk(); assert(tnLigou == 1);
