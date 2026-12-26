@@ -307,7 +307,7 @@ static const Item TELA[] = {
   // Cartazes e arte + Trailers numa categoria so (mockup v3, tela 01).
   SEC("Cartazes e trailers", "Cartaz em foco, de onde vem a arte e trailers", "aj_clapperboard"),
     ROT("Cartaz em foco"),
-      OPC(AJ_EXPANDIR), OPC(AJ_EXPANDIR_ATRASO), OPC(AJ_MENU_CARTAZ), OPC(AJ_BRILHO_CARTAO),
+      OPC(AJ_EXPANDIR), OPC(AJ_EXPANDIR_ATRASO), OPC(AJ_MENU_CARTAZ), OPC(AJ_CARTAO_ACAB),
       OPCA(AJ_GRAD_CLASSICO), OPCA(AJ_MURAL_TITULOS),
     ROT("Forma"),
       OPC(AJ_LARGURA_DP), OPC(AJ_RAIO_DP), OPC(AJ_PROF), OPCA(AJ_PROF_BRILHO),
@@ -348,6 +348,7 @@ static const Item TELA[] = {
     { IT_ROT, -1, "Sessão", NULL, NULL, 0 }, OPC(AJ_SESSAO_SALA, 0),
 
   SEC("Esta TV", "Resolução, imagens, efeitos e diagnóstico", "aj_monitor-cog"),
+    OPC(AJ_CALIBRAR), OPC(AJ_LUZ_FUNDO), OPC(AJ_TEXTO_BRILHO),
     OPC(AJ_RESOLUCAO), OPCA(AJ_GPU_EFEITOS), OPC(AJ_AMPLIAR_UI), OPCA(AJ_AMPLIACAO_ALGO), OPCA(AJ_AMPLIACAO_NITIDEZ), OPCA(AJ_HDR_INTERFACE), OPCA(AJ_QUALIDADE_IMG),
     OPCA(AJ_NAV_RAPIDA), OPCA(AJ_MEDIDOR), OPC(AJ_DIAGNOSTICO), OPC(AJ_VELOCIDADE), OPC(AJ_ESPACO),
 #ifdef NV_ANDROID
