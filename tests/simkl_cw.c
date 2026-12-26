@@ -859,6 +859,9 @@ static void retomadaPausaVelha(void) {
 #define NOVO "2026-11-20T10:00:00Z"
 #define SERIE_ANTES(prox) "{\"shows\":[" UM3(prox, NOVO, "70", VISTOS(NOVO, VELHO)) "]}"
 #define ANIME_ANTES(prox) "{\"anime\":[" UM3(prox, NOVO, "71", VISTOS(NOVO, VELHO)) "]}"
+// As Simkl sends some titles: the show's block first, with a "seasons" of its own.
+#define UM_EXT(prox, id) "{\"show\":{\"title\":\"P\",\"ids\":{\"simkl\":" id ",\"imdb\":\"tt" id "\"},\"ext_ids\":{\"x\":{\"seasons\":[0],\"episodes\":[1]}}}," \
+  "\"next_to_watch\":" prox ",\"last_watched_at\":\"" NOVO "\"," VISTOS(VELHO, NOVO) "}"
 #define NADA "{\"shows\":[],\"anime\":[]}"
   const char *a = WATCHING, *b = WATCHING_ANIME, *c = FEITO_SERIES, *d = FEITO_ANIME, *h = HOLD, *x = DROPPED, *p = PLAYBACK;
   static CatItem v[16];
@@ -869,6 +872,7 @@ static void retomadaPausaVelha(void) {
     { "earlier one watched", SERIE_ANTES("\"S01E08\""), ANIME_ANTES("\"E8\""), 0, 0, 0, 0, 0, 1, 1, 0 },
     { "earlier, all done",   0, 0, SERIE_ANTES("null"), ANIME_ANTES("null"), 0, 0, 0, 1, 1, 0 },
     { "watched past it",     SERIE("\"S01E08\"", "2026-11-20T10:00:00Z"), ANIME("\"E8\"", "2026-11-20T10:00:00Z"), 0, 0, 0, 0, 0, 0, 0, "tt70:1:8" },
+    { "past, ext_ids first", "{\"shows\":[" UM_EXT("\"S01E08\"", "70") "]}", "{\"anime\":[" UM_EXT("\"E8\"", "71") "]}", 0, 0, 0, 0, 0, 0, 0, "tt70:1:8" },
     { "past, then paused",   SERIE("\"S01E08\"", "2026-11-09T10:00:00Z"), ANIME("\"E8\"", "2026-11-09T10:00:00Z"), 0, 0, 0, 0, 0, 1, 1, 0 },
     { "finished",            0, 0, SERIE("null", "2026-11-20T10:00:00Z"), ANIME("null", "2026-11-20T10:00:00Z"), 0, 0, 0, 0, 0, 0 },
     { "watched again",       0, 0, SERIE("null", "2026-11-09T10:00:00Z"), ANIME("null", "2026-11-09T10:00:00Z"), 0, 0, 0, 1, 1, 0 },
