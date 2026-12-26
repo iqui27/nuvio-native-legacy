@@ -1521,7 +1521,7 @@ static int guardarRestoTrava(DvrAgendamento *a) {
   int n, tem = 0;
   if (!a->arquivo[0] || !(v = malloc(DVR_MAX_PARTES * sizeof *v))) return 0;
   n = listarPartesTrava(a, 0, v);
-  for (int i = 0; i < n; i++) if (v[i].bytes) tem = 1;
+  for (int i = 0; i < n; i++) if (v[i].bytes || v[i].fora) tem = 1;
   free(v);
   if (!tem) return 0;
   a->estado = DVR_AG_CONCLUIDO;
@@ -1559,7 +1559,12 @@ void dvr_passo(void) {
         if (!strcmp(agLista[j].canalId, copia.canalId) && agLista[j].ini == copia.ini &&
             agLista[j].estado == DVR_AG_GRAVANDO && agLista[j].slotId == slot) {
           agLista[j].slotId = 0;
-          if (tem && st.erro && bytes == 0) {
+          // A vaga que foi para a reserva nao sabe o que ficou de antes no
+          // destino; a que abriu o proprio destino sabe que ele esta vazio.
+          if (tem && st.erro && bytes == 0 && strcmp(st.arquivo, copia.arquivo) &&
+              guardarRestoTrava(&agLista[j])) {
+            // o que ja estava gravado entrou na lista
+          } else if (tem && st.erro && bytes == 0) {
             agLista[j].estado = DVR_AG_ERRO;
             snprintf(agLista[j].erroMsg, sizeof agLista[j].erroMsg, "%s", st.erroMsg);
             apagarPartes(slot, &agLista[j]);

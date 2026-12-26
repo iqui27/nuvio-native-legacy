@@ -105,6 +105,16 @@ static int contar(DvrGravacao *g, const char *interna, int *noUsb, int *naTv) {
   }
   return n;
 }
+static int estado(const char *id) {
+  DvrAgendamento v[32]; int n = dvr_listar_agendados(v, 32);
+  for (int i = 0; i < n; i++) if (!strcmp(v[i].canalId, id)) return v[i].estado;
+  return -1;
+}
+static void esperarErro(void) {
+  ProxytsDvrEstado e = {0};
+  for (int i = 0; i < 1000 && !(proxyts_dvr_estado(vaga(), &e) && e.erro && !e.ativo); i++) usleep(20000);
+  assert(e.erro && !e.ativo && !e.bytes);
+}
 
 int main(int argc, char **argv) {
   char dados[512], interna[600], p[700];
@@ -246,6 +256,54 @@ int main(int argc, char **argv) {
   snprintf(p, sizeof p, "%s/c10_21000.r.ts", interna); assert(access(p, F_OK));
   snprintf(p, sizeof p, "%s/Nuvio/Gravacoes/c10_21000.ts", usb); assert(access(p, F_OK));
   puts("ok   cancelar depois do reinicio apaga a reserva");
+
+  // 11. O programa acabou com o app fechado e o pendrive esta fora: o trecho
+  // entra na lista, volta com o pendrive e pode ser apagado sem ele.
+  for (int volta = 0; volta < 2; volta++) {
+    struct stat st;
+    temUsb = 1; rel = 23000 + volta * 2000;
+    assert(dvr_agendar(volta ? "c11b" : "c11", "Canal", "Corte", rel, rel + 1000, 0));
+    dvr_passo(); esperarPartes(1); usleep(100000);
+    dvr_reiniciar_estado(); pendrive(0); reiniciar(); rel += 1001; dvr_passo();
+    assert(estado(volta ? "c11b" : "c11") == DVR_AG_CONCLUIDO);
+    n = contar(g, interna, &noUsb, &naTv);
+    assert(n == 1 && noUsb == 1 && !strcmp(g[0].titulo, "Corte"));
+    if (volta) { assert(dvr_apagar_gravacao(g[0].id)); pendrive(1); remove(g[0].arquivoLocal); }
+    else { pendrive(1); assert(!stat(g[0].arquivoLocal, &st) && st.st_size > 0); assert(dvr_apagar_gravacao(g[0].id)); }
+    reiniciar();
+    assert(dvr_listar_gravacoes(g, 64) == 0);
+  }
+  puts("ok   pendrive fora depois do fim do programa: o trecho entra na lista e pode ser apagado");
+
+  // 12. Volta ainda no horario, com o pendrive fora e o canal fora do ar: a
+  // reserva fica vazia, mas o trecho do pendrive nao se perde.
+  { struct stat st; int viva = porta;
+    temUsb = 1; rel = 27000;
+    assert(dvr_agendar("c12", "Canal", "Corte", 27000, 28000, 0));
+    dvr_passo(); esperarPartes(1); usleep(100000);
+    dvr_reiniciar_estado(); pendrive(0); reiniciar(); porta = 1;
+    dvr_passo(); esperarErro(); dvr_passo();
+    assert(estado("c12") == DVR_AG_CONCLUIDO);
+    n = contar(g, interna, &noUsb, &naTv);
+    assert(n == 1 && noUsb == 1);
+    snprintf(p, sizeof p, "%s/c12_27000.r.ts", interna); assert(access(p, F_OK));
+    pendrive(1);
+    assert(!stat(g[0].arquivoLocal, &st) && st.st_size > 0);
+    assert(dvr_apagar_gravacao(g[0].id));
+    puts("ok   canal fora do ar na volta sem o pendrive: o trecho dele fica na lista");
+
+    // 13. Nunca gravou nada: continua em erro, com o pendrive na TV ou nao.
+    rel = 29000;
+    assert(dvr_agendar("c13", "Canal", "Nada", 29000, 30000, 0));
+    dvr_passo(); esperarErro(); dvr_passo();
+    assert(estado("c13") == DVR_AG_ERRO && dvr_listar_gravacoes(g, 64) == 0);
+    snprintf(p, sizeof p, "%s/Nuvio/Gravacoes/c13_29000.ts", usb); assert(access(p, F_OK));
+    rel = 31000;
+    assert(dvr_agendar("c14", "Canal", "Nada", 31000, 32000, 0));
+    dvr_passo(); esperarErro(); pendrive(0); dvr_passo();
+    assert(estado("c14") == DVR_AG_ERRO && dvr_listar_gravacoes(g, 64) == 0);
+    pendrive(1); porta = viva;
+    puts("ok   gravacao que nunca escreveu nada continua em erro"); }
   dvr_reiniciar_estado();
   puts("dvr_usb: PASS");
   return 0;
